@@ -143,3 +143,7 @@
 #define	SIOCGETPFSYNC	_IOWR('i', 248, struct ifreq)
 
 #endif /* !_SYS_SOCKIO_H_ */
+
+#ifndef SIOCPEELOFF
+#define SIOCPEELOFF	_IOWR('s', 10, int)
+#endif

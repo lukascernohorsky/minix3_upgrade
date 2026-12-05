@@ -135,12 +135,20 @@ set_signal_handler(int sig, void (*handler)(int, siginfo_t*, void*)) {
     memset(&act, 0, sizeof(act));
     if (handler) {
         act.sa_sigaction = handler;
+#if !defined(__minix)
         act.sa_flags = SA_SIGINFO;
+#endif /* !defined(__minix) */
     }
     else {
         /* Ignore the signal only if the signal doesn't have a
          * handler. */
+#if !defined(__minix)
         if (!(saved->sa_flags & SA_SIGINFO) && saved->sa_handler == SIG_DFL)
+#else
+        /* MINIX kernel does not support SA_SIGINFO; the saved
+         * handler is always a plain one. */
+        if (saved->sa_handler == SIG_DFL)
+#endif /* !defined(__minix) */
             act.sa_handler = SIG_IGN;
         else
             return 0;
@@ -169,7 +177,13 @@ restore_signal_handler(int sig, void (*handler)(int, siginfo_t*, void*)) {
     /* Has the sigaction changed since we installed our handler? Do
      * nothing if so. */
     if (handler) {
+#if !defined(__minix)
         if (!(oact.sa_flags & SA_SIGINFO) || oact.sa_sigaction != handler)
+#else
+        /* MINIX kernel does not support SA_SIGINFO; compare the
+         * handler pointer only. */
+        if (oact.sa_sigaction != handler)
+#endif /* !defined(__minix) */
             goto done;
     }
     else {
@@ -212,9 +226,11 @@ exit_handler(int sig, siginfo_t* info, void* ctx) {
     assert(saved != NULL);
 
     if (saved->sa_handler != SIG_DFL && saved->sa_handler != SIG_IGN) {
+#if !defined(__minix)
         if (saved->sa_flags & SA_SIGINFO)
             saved->sa_sigaction(sig, info, ctx);
         else
+#endif /* !defined(__minix) */
             saved->sa_handler(sig);
     }
 }

@@ -134,11 +134,13 @@ do {								\
 } while (/*CONSTCOND*/0)
 #endif	/* LIBSA_PRINTF_LONGLONG_SUPPORT */
 
+#if !defined(__minix)
 static void
 null_sputchar(int c)
 {
 	sbuf++;
 }
+#endif
 
 static void
 sputchar(int c)

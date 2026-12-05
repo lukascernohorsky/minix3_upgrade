@@ -148,7 +148,11 @@ enum {
 	_C_TOUPPER_TAB_GUARD = _CTYPE_GUARD_SIZE/sizeof(_C_toupper_tab_[0]),
 };
 
+#  if defined(__minix)
+#    define __ctype_table __used __aligned(_CTYPE_GUARD_SIZE)
+#  else
 #  define	__ctype_table	__aligned(_CTYPE_GUARD_SIZE)
+#  endif
 #  define	__ctype_table_guarded(name, guard, nelem, elemsize)	      \
 	__ctype_table_object(name);					      \
 	__asm(".global " _C_LABEL_STRING(#name));			      \

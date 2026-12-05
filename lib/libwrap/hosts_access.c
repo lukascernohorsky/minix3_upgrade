@@ -37,7 +37,13 @@ __RCSID("$NetBSD: hosts_access.c,v 1.24 2021/03/18 01:49:09 christos Exp $");
 #endif
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#if !defined(__minix)
 #include <blocklist.h>
+#else
+/* MINIX3: blocklistd/libblocklist v MINIX neni; akcni hodnota
+ * BLOCKLIST_AUTH_FAIL (=1, upstream enum) jen pro kompatibilitu volani. */
+#define BLOCKLIST_AUTH_FAIL 1
+#endif /* !defined(__minix) */
 #include <stdio.h>
 #include <stdlib.h>
 #include <syslog.h>
@@ -104,6 +110,7 @@ static int masked_match6(char *, char *, char *);
 
 #define	BUFLEN 2048
 
+#if !defined(__minix)
 static void
 pfilter_notify(struct request_info *request, int b)
 {
@@ -120,6 +127,16 @@ pfilter_notify(struct request_info *request, int b)
 	    blocklist_r(blstate, b, fd, request->daemon);
     }
 }
+#else
+/* MINIX3: blocklistd/libblocklist v MINIX neni;
+ * pfilter_notify je no-op. */
+static void
+pfilter_notify(struct request_info *request, int b)
+{
+	(void)request;
+	(void)b;
+}
+#endif /* !defined(__minix) */
 
 /* hosts_access - host access control facility */
 

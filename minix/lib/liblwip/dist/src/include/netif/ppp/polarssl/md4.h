@@ -95,3 +95,8 @@ void md4( unsigned char *input, int ilen, unsigned char output[16] );
 #endif /* LWIP_INCLUDED_POLARSSL_MD4_H */
 
 #endif /* LWIP_INCLUDED_POLARSSL_MD4 */
+
+/* fix-batch-au: MD4_BLOCK_LENGTH (netbsd-11 sys/sys/md4.h) */
+#ifndef MD4_BLOCK_LENGTH
+#define	MD4_BLOCK_LENGTH	64
+#endif

@@ -62,3 +62,8 @@ void MD5_Update (struct md5 *m, const void *p, size_t len);
 void MD5_Final (void *res, struct md5 *m); /* uint32_t res[4] */
 
 #endif /* HEIM_MD5_H */
+
+/* fix-batch-au: MD5_BLOCK_LENGTH (netbsd-11 sys/sys/md5.h) */
+#ifndef MD5_BLOCK_LENGTH
+#define	MD5_BLOCK_LENGTH	64
+#endif

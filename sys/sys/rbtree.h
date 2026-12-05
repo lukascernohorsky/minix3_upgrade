@@ -117,12 +117,15 @@ TAILQ_HEAD(rb_node_qh, rb_node);
 #define	RB_TAILQ_INSERT_HEAD(a, b, c)		TAILQ_INSERT_HEAD(a, b, c)
 #define	RB_TAILQ_INSERT_BEFORE(a, b, c)		TAILQ_INSERT_BEFORE(a, b, c)
 #define	RB_TAILQ_INSERT_AFTER(a, b, c, d)	TAILQ_INSERT_AFTER(a, b, c, d)
+#define	RBDEBUG_TREE_INITIALIZER(t) \
+	.rbt_nodes = TAILQ_HEAD_INITIALIZER((t).rbt_nodes),
 #else
 #define	RB_TAILQ_REMOVE(a, b, c)		do { } while (/*CONSTCOND*/0)
 #define	RB_TAILQ_INIT(a)			do { } while (/*CONSTCOND*/0)
 #define	RB_TAILQ_INSERT_HEAD(a, b, c)		do { } while (/*CONSTCOND*/0)
 #define	RB_TAILQ_INSERT_BEFORE(a, b, c)		do { } while (/*CONSTCOND*/0)
 #define	RB_TAILQ_INSERT_AFTER(a, b, c, d)	do { } while (/*CONSTCOND*/0)
+#define	RBDEBUG_TREE_INITIALIZER(t)
 #endif /* RBDEBUG */
 
 /*
@@ -164,6 +167,14 @@ typedef struct rb_tree {
 	unsigned int rbt_removal_rebalance_passes;
 #endif
 } rb_tree_t;
+#define	RB_TREE_INIT_TYPECHECK(t) \
+	0*sizeof(&(t) - (struct rb_tree *)0)
+
+#define	RB_TREE_INITIALIZER(t, ops) \
+{ \
+	.rbt_ops = (ops) + RB_TREE_INIT_TYPECHECK(t), \
+	RBDEBUG_TREE_INITIALIZER(t) \
+}
 
 #ifdef RBSTATS
 #define	RBSTAT_INC(v)	((void)((v)++))

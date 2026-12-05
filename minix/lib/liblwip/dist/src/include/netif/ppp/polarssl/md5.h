@@ -94,3 +94,8 @@ void md5( unsigned char *input, int ilen, unsigned char output[16] );
 #endif /* LWIP_INCLUDED_POLARSSL_MD5_H */
 
 #endif /* LWIP_INCLUDED_POLARSSL_MD5 */
+
+/* fix-batch-au: MD5_BLOCK_LENGTH (netbsd-11 sys/sys/md5.h) */
+#ifndef MD5_BLOCK_LENGTH
+#define	MD5_BLOCK_LENGTH	64
+#endif

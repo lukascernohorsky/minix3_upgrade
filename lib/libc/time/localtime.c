@@ -343,7 +343,7 @@ rwlock_t __lcl_lock = RWLOCK_INITIALIZER;
 static struct tm	tm;
 # endif
 
-# if 2 <= HAVE_TZNAME + TZ_TIME_T || defined(__NetBSD__)
+# if 2 <= HAVE_TZNAME + TZ_TIME_T || defined(__NetBSD__) || defined(__minix)
 #  if !defined(__LIBC12_SOURCE__)
 __aconst char *tzname[2] = { 
 	(__aconst char *) UNCONST(wildabbr),
@@ -356,7 +356,7 @@ extern __aconst char *	tzname[2];
 #  endif /* __LIBC12_SOURCE__ */
 # endif
 
-# if 2 <= USG_COMPAT + TZ_TIME_T || defined(__NetBSD__)
+# if 2 <= USG_COMPAT + TZ_TIME_T || defined(__NetBSD__) || defined(__minix)
 #  if !defined(__LIBC12_SOURCE__)
 long 			timezone = 0;
 int			daylight = 0;

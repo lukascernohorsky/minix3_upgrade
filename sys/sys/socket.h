@@ -670,3 +670,5 @@ __END_DECLS
 #endif /* !_KERNEL */
 
 #endif /* !_SYS_SOCKET_H_ */
+
+int getsockopt2(int, int, int, void *__restrict, socklen_t * __restrict);

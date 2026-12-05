@@ -525,6 +525,29 @@ double	drem(double, double);
  */
 double	gamma_r(double, int *);
 double	lgamma_r(double, int *);
+long double	lgammal_r(long double, int *);
+
+/*
+ * MINIX3: netbsd-11 math.h (v1.72) pridal lgammal_r, sinpi familiu
+ * (sinpi/cospi/tanpi + f/l varianty) a sincos familiu. Stary header
+ * (v1.63) je nema, takze libm pada na implicitnich deklaracich
+ * (_lgammal_r) a na -Wmissing-prototypes u definici (_sinpil,
+ * _cospil, _tanpil, _sincos ...). namespace.h se includuje PRED
+ * math.h, takze se deklarace remapnou stejne jako definice/volani.
+ */
+void	sincos(double, double *, double *);
+void	sincosf(float, float *, float *);
+void	sincosl(long double, long double *, long double *);
+
+double	sinpi(double);
+float	sinpif(float);
+long double	sinpil(long double);
+double	cospi(double);
+float	cospif(float);
+long double	cospil(long double);
+double	tanpi(double);
+float	tanpif(float);
+long double	tanpil(long double);
 #endif /* _NETBSD_SOURCE || _REENTRANT */
 
 

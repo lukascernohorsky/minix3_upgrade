@@ -553,12 +553,12 @@
 
 #ifndef __ASSEMBLER__
 /* __BIT(n): nth bit, where __BIT(0) == 0x1. */
-#define	__BIT(__n)	\
-    (((uintmax_t)(__n) >= NBBY * sizeof(uintmax_t)) ? 0 : ((uintmax_t)1 << (uintmax_t)((__n) & (NBBY * sizeof(uintmax_t) - 1))))
+#define	__BIT(__n)	(((__UINTMAX_TYPE__)(__n) >= __CHAR_BIT__ * sizeof(__UINTMAX_TYPE__)) ? 0 : ((__UINTMAX_TYPE__)1 << (__UINTMAX_TYPE__)((__n) & (__CHAR_BIT__ * sizeof(__UINTMAX_TYPE__) - 1))))
 
 /* __BITS(m, n): bits m through n, m < n. */
 #define	__BITS(__m, __n)	\
-	((__BIT(MAX((__m), (__n)) + 1) - 1) ^ (__BIT(MIN((__m), (__n))) - 1))
+	((__BIT((((__m) >= (__n)) ? (__m) : (__n)) + 1) - 1) ^ \
+	(__BIT(((__m) < (__n)) ? (__m) : (__n)) - 1))
 #endif /* !__ASSEMBLER__ */
 
 /* find least significant bit that is set */
@@ -626,3 +626,16 @@ static __inline unsigned long long __zeroull(void) { return 0; }
     __type_fit_s(t, a) : __type_fit_u(t, a))
 
 #endif /* !_SYS_CDEFS_H_ */
+
+/* fix-batch-ap: __nothing (netbsd-11 sys/sys/cdefs.h) */
+#ifndef __nothing
+#define __nothing (/*LINTED*/(void)0)
+#endif
+
+/* fix-batch-as: __sysloglike (netbsd-11 sys/sys/cdefs.h) */
+#ifndef __sysloglike
+#ifndef __syslog__
+#define __syslog__ __printf__
+#endif
+#define __sysloglike(fmtarg, firstvararg) __attribute__((__format__ (__syslog__, fmtarg, firstvararg)))
+#endif

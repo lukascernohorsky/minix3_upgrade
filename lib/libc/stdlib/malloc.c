@@ -280,7 +280,7 @@ static int suicide;
 static int malloc_realloc;
 
 /* pass the kernel a hint on free pages ?  */
-#if defined(MADV_FREE)
+#if defined(MADV_FREE) && !defined(__minix)
 static int malloc_hint = 0;
 #endif
 
@@ -338,6 +338,8 @@ static void *imalloc(size_t size);
 static void ifree(void *ptr);
 static void *irealloc(void *ptr, size_t size);
 
+#ifndef MALLOC_NO_SYSCALLS
+
 static void
 wrtmessage(const char *p1, const char *p2, const char *p3, const char *p4)
 {
@@ -370,6 +372,8 @@ wrtwarning(const char *p)
     if (malloc_abort || issetugid() || getuid() == 0 || getgid() == 0)
 	wrterror(p);
 }
+
+#endif /* !MALLOC_NO_SYSCALLS */
 
 /*
  * Allocate a number of pages from the OS
@@ -481,16 +485,22 @@ extend_pgdir(size_t idx)
 static void
 malloc_init(void)
 {
+#ifndef MALLOC_NO_SYSCALLS
     const char *p;
     char b[64];
     size_t i;
     ssize_t j;
+#endif
     int serrno = errno;
+#ifndef MALLOC_NO_SYSCALLS
 
     /*
      * Compute page-size related variables.
      */
     malloc_pagesize = getpagesize();
+#else
+    malloc_pagesize = PAGE_SIZE;
+#endif
     malloc_pagemask = malloc_pagesize - 1;
     for (malloc_pageshift = 0;
 	 (1UL << malloc_pageshift) != malloc_pagesize;
@@ -503,6 +513,7 @@ malloc_init(void)
     malloc_junk = 1;
 #endif /* MALLOC_EXTRA_SANITY */
 
+#ifndef MALLOC_NO_SYSCALLS
     for (i = 0; i < 3; i++) {
 	if (i == 0) {
 	    j = readlink("/etc/malloc.conf", b, sizeof b - 1);
@@ -528,7 +539,9 @@ malloc_init(void)
 #if !defined(__minix)
 		case 'h': malloc_hint    = 0; break;
 #endif /* !defined(__minix) */
+#if !defined(__minix)
 		case 'H': malloc_hint    = 1; break;
+#endif /* !defined(__minix) */
 		case 'r': malloc_realloc = 0; break;
 		case 'R': malloc_realloc = 1; break;
 		case 'j': malloc_junk    = 0; break;
@@ -550,6 +563,8 @@ malloc_init(void)
 	    }
 	}
     }
+
+#endif /* !MALLOC_NO_SYSCALLS */
 
     UTRACE(0, 0, 0);
 
@@ -827,8 +842,8 @@ imalloc(size_t size)
 	result = NULL;
 #ifndef __minix
     else if ((size + malloc_pagesize) >= (uintptr_t)page_dir)
-#endif /* !__minix */
 	result = NULL;
+#endif /* !__minix */
     else if (size <= malloc_maxsize)
 	result = malloc_bytes(size);
     else

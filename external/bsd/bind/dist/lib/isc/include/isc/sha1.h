@@ -73,3 +73,8 @@ isc_sha1_final(isc_sha1_t *ctx, unsigned char *digest);
 ISC_LANG_ENDDECLS
 
 #endif /* ISC_SHA1_H */
+
+/* fix-batch-au: SHA1_BLOCK_LENGTH (netbsd-11 sys/sys/sha1.h) */
+#ifndef SHA1_BLOCK_LENGTH
+#define	SHA1_BLOCK_LENGTH	64
+#endif

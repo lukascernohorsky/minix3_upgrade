@@ -31,6 +31,8 @@ struct r_debug {
 		RT_ADD,			/* adding a shared library */
 		RT_DELETE		/* removing a shared library */
 	} r_state;
+	/* MINIX: r_ldbase (sync netbsd-11) */
+	void *r_ldbase;			/* base address of RTLD */
 };
 
 struct dl_phdr_info

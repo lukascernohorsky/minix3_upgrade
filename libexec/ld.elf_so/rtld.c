@@ -2333,14 +2333,17 @@ _lwp_self(void)
 }
 
 int
-_lwp_park(clockid_t, int, struct timespec *, lwpid_t,
-	    const void *, const void *)
+	/* MINIX: param names (C11) */
+_lwp_park(clockid_t clock_id __unused, int flags __unused,
+	    struct timespec *ts __unused, lwpid_t lid __unused,
+	    const void *unused1 __unused, const void *unused2 __unused)
 {
 	return -1;
 }
 
 int
-_lwp_unpark(lwpid_t, const void *)
+	/* MINIX: param names (C11) */
+_lwp_unpark(lwpid_t lid __unused, const void *unused __unused)
 {
 	return 0;
 }

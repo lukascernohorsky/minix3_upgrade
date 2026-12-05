@@ -260,7 +260,7 @@ CLEANFILES+= ${f:C/\.o/.bc/}
 .for f in \
 	abort.o atexit.o _env.o exit.o getenv.o \
 	ldiv.o malloc.o setenv.o \
-	reallocarr.o _rand48.o lrand48.o srand48.o
+	reallocarr.o reallocarray.o _rand48.o lrand48.o srand48.o
 ${f} ${f:C/\.o/.bc/}:	${LIBCDIR}/stdlib/${f:C/\.o/.c/}
 ${f} ${f:C/\.o/.go/}:	${LIBCDIR}/stdlib/${f:C/\.o/.c/}
 OBJS+=	${f}
@@ -344,3 +344,24 @@ ARCHSUBDIR=${MACHINE_CPU}
 .include "${NETBSDSRCDIR}/minix/lib/libc/arch/${MACHINE_CPU}/Makefile.inc"
 
 .include <bsd.lib.mk>
+
+# MINIX3: netbsd-11 _env.c includes "csu-common.h" (environ/__progname
+# common symbols moved out of _env.c in netbsd-11); libminc imports _env.o
+# from lib/libc/stdlib but lacks the csu include path that libc has.
+CPPFLAGS._env.c+= -I${NETBSDSRCDIR}/lib/csu/common
+
+# MINIX3: netbsd-11 moved environ/__progname/__ps_strings common symbols to
+# lib/csu/common/csu-common.h; several imported sources include it
+# (_env.c, getprogname.c, setprogname.c, ...). Global include path for all
+# imported libc sources — csu-common.h contains only extern declarations,
+# so this cannot break anything.
+CPPFLAGS+= -I${NETBSDSRCDIR}/lib/csu/common
+
+# MINIX3: netbsd-11 regcomp.c (v1.49) calls reallocarray() at six places
+# (allocset, CHadd, CHaddrange, CHaddtype, enlarge, stripsnug). The host
+# include/stdlib.h (still v1.115) declares it only under _OPENBSD_SOURCE;
+# upstream netbsd-11 stdlib.h (v1.130) also under _NETBSD_SOURCE. The libc
+# build never noticed because lib/libc/Makefile.inc sets NOGCCERROR for
+# __MINIX (no -Werror); libminc builds with -Werror. Same approach as
+# reallocarray.c itself: "#define _OPENBSD_SOURCE".
+CPPFLAGS.regcomp.c+= -D_OPENBSD_SOURCE

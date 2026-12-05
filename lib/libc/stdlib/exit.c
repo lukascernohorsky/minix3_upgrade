@@ -55,8 +55,10 @@ exit(int status)
 {
 
 #ifdef _LIBC
+#if !defined(__minix)
 	if (__cxa_thread_atexit_used)
 		__cxa_thread_run_atexit();
+#endif /* !defined(__minix) */
 	__cxa_finalize(NULL);
 #endif
 	if (__cleanup)

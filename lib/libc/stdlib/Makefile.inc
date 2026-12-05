@@ -119,3 +119,10 @@ MLINKS+=tsearch.3 tfind.3 tsearch.3 twalk.3 tsearch.3 tdelete.3
 # lint(1) spuriously complains about `*s == CHAR_MAX' even though *s
 # has type char.
 LINTFLAGS.strfmon.c += -X 230
+
+# MINIX3: cxa_thread_atexit.c uses __thread (i386 GD model needs
+# ___tls_get_addr from libc tls.c); tls is not built on MINIX and this file
+# did not exist in the old tree. Exclude it from the build.
+.if defined(__MINIX)
+SRCS:= ${SRCS:Ncxa_thread_atexit.c}
+.endif

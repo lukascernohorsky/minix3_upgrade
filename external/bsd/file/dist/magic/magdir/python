@@ -36,7 +36,7 @@
 
 
 # from module.submodule import func1, func2
-0	regex	\^from\\s+(\\w|\\.)+\\s+import.*$	Python script text executable
+0	regex	\^from\[[:space:]]+([[:alnum:]_]|\\.)+\[[:space:]]+import.*$	Python script text executable
 !:mime text/x-python
 
 # def __init__ (self, ...):
@@ -57,12 +57,12 @@
 # except: or finally:
 # block
 0	search/4096	try:
->&0	regex	\^\\s*except.*:	Python script text executable
+>&0	regex	\^\[[:space:]]*except.*:	Python script text executable
 !:mime text/x-python
 >&0	search/4096	finally:	Python script text executable
 !:mime text/x-python
 
 # def name(args, args):
-0	regex	 \^(\ |\\t){0,50}def\ {1,50}[a-zA-Z]{1,100}
+0	regex	 \^[[:space:]]{0,50}def[[:space:]]{1,50}[a-zA-Z]{1,100}
 >&0	regex	\ {0,50}\\(([a-zA-Z]|,|\ ){1,255}\\):$ Python script text executable
 !:mime text/x-python

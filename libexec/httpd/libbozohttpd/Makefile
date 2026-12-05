@@ -8,6 +8,7 @@ COPTS+=	-I$(.CURDIR)/..
 
 COPTS+=	-DDO_HTPASSWD
 CPPFLAGS+= -DDO_HTPASSWD
+CPPFLAGS+=	-DNO_BLOCKLIST_SUPPORT
 SRCS=	bozohttpd.c ssl-bozo.c auth-bozo.c cgi-bozo.c daemon-bozo.c
 SRCS+=	tilde-luzah-bozo.c dir-index-bozo.c content-bozo.c
 SRCS+=	lua-bozo.c
@@ -21,17 +22,9 @@ WARNS=	4
 INCS=	bozohttpd.h
 INCSDIR=	/usr/include
 
-.include <bsd.own.mk>
-
-.if ${MKCRYPTO} != "no"
-
 LDADD+=	-lssl -lcrypto
 DPADD+=	${LIBSSL} ${LIBCRYPTO}
 
-.else
-
-COPTS+=	-DNO_SSL_SUPPORT
-
-.endif
+COPTS.ssl-bozo.c+= -Wno-error=deprecated-declarations
 
 .include <bsd.lib.mk>

@@ -73,7 +73,9 @@ openpty(int *amaster, int *aslave, char *name, struct termios *term,
 	mode_t mode;
 	struct group grs, *grp;
 	char grbuf[1024];
+	#if !defined(__minix)
 	struct ptmget pt;
+	#endif /* !defined(__minix) */
 
 	_DIAGASSERT(amaster != NULL);
 	_DIAGASSERT(aslave != NULL);

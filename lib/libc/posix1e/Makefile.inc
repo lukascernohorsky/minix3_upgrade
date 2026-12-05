@@ -25,7 +25,8 @@ SRCS+=	acl_branding.c			\
 	acl_to_text.c			\
 	acl_to_text_nfs4.c              \
 	acl_valid.c			\
-	subr_acl_nfs4.c
+	subr_acl_nfs4.c \
+	acl_shim.c
 
 MAN+=	acl.3				\
 	acl_add_flag_np.3		\

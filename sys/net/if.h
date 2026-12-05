@@ -619,6 +619,7 @@ struct ifa_msghdr {
 	int	ifam_flags;	/* value of ifa_flags */
 	int	ifam_metric;	/* value of ifa_metric */
 	u_short	ifam_index;	/* index for associated ifp */
+	int	ifam_addrflags;	/* family specific address flags */
 };
 
 /*

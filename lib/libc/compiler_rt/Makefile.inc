@@ -227,6 +227,7 @@ GENERIC_SRCS+= \
 	umoddi3.c
 .endif
 
+.if !defined(__MINIX)
 GENERIC_SRCS+= \
 	GCDAProfiling.c \
 	InstrProfiling.c \
@@ -236,6 +237,7 @@ GENERIC_SRCS+= \
 	InstrProfilingUtil.c \
 	InstrProfilingValue.c \
 	InstrProfilingWriter.c
+.endif # !defined(__MINIX)
 
 .if ${MKPROFILE} != "no"
 POBJS+= InstrProfilingRuntime.po

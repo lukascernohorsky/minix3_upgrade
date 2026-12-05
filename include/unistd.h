@@ -410,7 +410,9 @@ __aconst char *strsignal(int);
 int	 swapctl(int, void *, int);
 int	 swapon(const char *);			/* obsoleted by swapctl() */
 #endif /* !defined(__minix) */
+#if !defined(__minix)
 int	 syscall(int, ...);
+#endif /* !defined(__minix) */
 quad_t	 __syscall(quad_t, ...);
 int	 undelete(const char *);
 
@@ -431,5 +433,10 @@ extern	 int optreset;		/* getopt(3) external variable */
 extern	 char *suboptarg;	/* getsubopt(3) external variable */
 #endif
 
+/* MINIX: _LIBC_INTERNAL fork decls (sync netbsd-11) */
+#ifdef _LIBC_INTERNAL
+pid_t	__fork(void);
+pid_t	__locked_fork(int *) __weak;
+#endif /* _LIBC_INTERNAL */
 __END_DECLS
 #endif /* !_UNISTD_H_ */

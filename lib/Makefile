@@ -276,6 +276,8 @@ SUBDIR+=	../external/bsd/fetch/lib	# depends on libssl
 SUBDIR+=	../external/bsd/openldap/lib	# depends on libcrypto, ...
 .endif
 
+SUBDIR+=	../libexec/httpd/libbozohttpd	# depends on libssl & libcrypto
+
 #==================== 3rd library dependency barrier ====================
 SUBDIR+=	.WAIT
 

@@ -94,3 +94,8 @@ void sha1( unsigned char *input, int ilen, unsigned char output[20] );
 #endif /* LWIP_INCLUDED_POLARSSL_SHA1_H */
 
 #endif /* LWIP_INCLUDED_POLARSSL_SHA1 */
+
+/* fix-batch-au: SHA1_BLOCK_LENGTH (netbsd-11 sys/sys/sha1.h) */
+#ifndef SHA1_BLOCK_LENGTH
+#define	SHA1_BLOCK_LENGTH	64
+#endif

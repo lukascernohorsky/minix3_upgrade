@@ -153,3 +153,4 @@ MAN+=	sctp_bindx.3 sctp_connectx.3 sctp_freepaddrs.3 sctp_getaddrlen.3 \
 
 COPTS.getaddrinfo.c+=		${CC_WNO_STRINGOP_OVERFLOW}
 COPTS.sctp_sys_calls.c+=	${CC_WNO_ADDRESS_OF_PACKED_MEMBER}
+SRCS+=	getsockopt2.c

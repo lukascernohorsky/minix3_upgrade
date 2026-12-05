@@ -39,6 +39,9 @@ __RCSID("$NetBSD: s_ilogbl.c,v 1.4 2016/08/26 08:20:31 christos Exp $");
 #define __TEST_FENV
 #include <fenv.h>
 #ifndef __HAVE_FENV
+#ifdef feraiseexcept
+#undef feraiseexcept
+#endif
 #define feraiseexcept(a)
 #endif
 #include <machine/ieee.h>

@@ -577,7 +577,6 @@ MLINKS+=frexp.3 frexpf.3 \
 
 COPTS.compat_cabs.c+=	${${ACTIVE_CC} == "clang":? -Wno-incompatible-library-redeclaration :}
 COPTS.compat_cabsf.c+=	${${ACTIVE_CC} == "clang":? -Wno-incompatible-library-redeclaration :}
-CWARNFLAGS.clang+=		-Wno-error=implicit-int-float-conversion
 
 .include "${.CURDIR}/compiler_rt/Makefile.inc"
 .include "${.CURDIR}/gen/Makefile.inc"

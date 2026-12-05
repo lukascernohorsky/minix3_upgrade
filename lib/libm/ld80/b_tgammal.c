@@ -56,6 +56,19 @@
 #include "math.h"
 #include "math_private.h"
 
+/*
+ * MINIX3: hosti include/math.h (v1.63) jeste nedeclaruje sinpi familiu
+ * (pridala ji az netbsd-11 math.h v1.72). netbsd-11 b_tgammal.c proto
+ * nema deklarace pro sinpil/cospil a remap z libm namespace.h z volani
+ * dela _sinpil/_cospil (definice v s_sinpil.o/s_cospil.o, weak aliasy
+ * sinpil/cospil). Deklarace se expanduji stejne jako volani; explicitni
+ * _sinpil/_cospil jsou pojistka pro pripad neaktivniho remapu.
+ */
+long double sinpil(long double);
+long double cospil(long double);
+long double _sinpil(long double);
+long double _cospil(long double);
+
 /* Used in b_log.c and below. */
 struct LDouble {
 	long double a;

@@ -212,6 +212,10 @@
 
 /* From OpenSolaris, used by SEEK_DATA/SEEK_HOLE. */
 #define	_PC_MIN_HOLE_SIZE	15
+#ifdef _NETBSD_SOURCE
+#define	_PC_ACL_PATH_MAX	16
+#define	_PC_ACL_NFS4	17
+#endif
 
 /* configurable system variables; use as argument to sysconf(3) */
 /*
@@ -326,3 +330,68 @@
 #define	_CS_PATH		 1
 
 #endif /* !_SYS_UNISTD_H_ */
+
+/* fix-batch-as: _SC_TIMER_MAX (netbsd-11 sys/sys/unistd.h) */
+#ifndef _SC_TIMER_MAX
+#define	_SC_TIMER_MAX		88
+#endif
+
+/* fix-batch-as: _SC_SEM_NSEMS_MAX (netbsd-11 sys/sys/unistd.h) */
+#ifndef _SC_SEM_NSEMS_MAX
+#define	_SC_SEM_NSEMS_MAX		89
+#endif
+
+/* fix-batch-as: _SC_CPUTIME (netbsd-11 sys/sys/unistd.h) */
+#ifndef _SC_CPUTIME
+#define	_SC_CPUTIME		90
+#endif
+
+/* fix-batch-as: _SC_THREAD_CPUTIME (netbsd-11 sys/sys/unistd.h) */
+#ifndef _SC_THREAD_CPUTIME
+#define	_SC_THREAD_CPUTIME		91
+#endif
+
+/* fix-batch-as: _SC_DELAYTIMER_MAX (netbsd-11 sys/sys/unistd.h) */
+#ifndef _SC_DELAYTIMER_MAX
+#define	_SC_DELAYTIMER_MAX		92
+#endif
+
+/* fix-batch-as: _SC_SIGQUEUE_MAX (netbsd-11 sys/sys/unistd.h) */
+#ifndef _SC_SIGQUEUE_MAX
+#define	_SC_SIGQUEUE_MAX		93
+#endif
+
+/* fix-batch-as: _SC_REALTIME_SIGNALS (netbsd-11 sys/sys/unistd.h) */
+#ifndef _SC_REALTIME_SIGNALS
+#define	_SC_REALTIME_SIGNALS		94
+#endif
+
+/* fix-batch-as: _SC_RTSIG_MAX (netbsd-11 sys/sys/unistd.h) */
+#ifndef _SC_RTSIG_MAX
+#define	_SC_RTSIG_MAX		95
+#endif
+
+/* fix-batch-as: _SC_AVPHYS_PAGES (netbsd-11 sys/sys/unistd.h) */
+#ifndef _SC_AVPHYS_PAGES
+#define	_SC_AVPHYS_PAGES		122
+#endif
+
+/* fix-batch-as: _POSIX_SPAWN (netbsd-11 sys/sys/unistd.h) */
+#ifndef _POSIX_SPAWN
+#define	_POSIX_SPAWN		200809L
+#endif
+
+/* fix-batch-as: _POSIX_CPUTIME (netbsd-11 sys/sys/unistd.h) */
+#ifndef _POSIX_CPUTIME
+#define	_POSIX_CPUTIME		200112L
+#endif
+
+/* fix-batch-as: _POSIX_THREAD_CPUTIME (netbsd-11 sys/sys/unistd.h) */
+#ifndef _POSIX_THREAD_CPUTIME
+#define	_POSIX_THREAD_CPUTIME		200112L
+#endif
+
+/* fix-batch-as: _POSIX_THREAD_PRIO_PROTECT (netbsd-11 sys/sys/unistd.h) */
+#ifndef _POSIX_THREAD_PRIO_PROTECT
+#define	_POSIX_THREAD_PRIO_PROTECT		200112L
+#endif

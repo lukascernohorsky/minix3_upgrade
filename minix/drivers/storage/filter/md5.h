@@ -24,3 +24,8 @@ void MD5Final(unsigned char digest[16],
 void MD5Transform(uint32 buf[4], const unsigned char in[64]);
 
 #endif /* !MD5_H */
+
+/* fix-batch-au: MD5_BLOCK_LENGTH (netbsd-11 sys/sys/md5.h) */
+#ifndef MD5_BLOCK_LENGTH
+#define	MD5_BLOCK_LENGTH	64
+#endif

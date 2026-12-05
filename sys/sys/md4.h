@@ -56,3 +56,8 @@ char	*MD4Data(const unsigned char *, unsigned int, char *);
 __END_DECLS
 
 #endif /* _SYS_MD4_H_ */
+
+/* fix-batch-au: MD4_BLOCK_LENGTH (netbsd-11 sys/sys/md4.h) */
+#ifndef MD4_BLOCK_LENGTH
+#define	MD4_BLOCK_LENGTH	64
+#endif

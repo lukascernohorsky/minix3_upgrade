@@ -632,3 +632,7 @@ int	sin_print(char *, size_t, const void *);
 #endif
 
 #endif /* !_NETINET_IN_H_ */
+
+#ifndef IPPROTO_SCTP
+#define IPPROTO_SCTP 132
+#endif

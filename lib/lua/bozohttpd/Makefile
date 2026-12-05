@@ -8,6 +8,7 @@ LUA_DPLIBS+=		bozohttpd \
 EXTDIST= 		${.CURDIR}/../../../libexec/httpd
 
 CPPFLAGS+= 		-I${EXTDIST}
+CPPFLAGS+=	-DNO_BLOCKLIST_SUPPORT
 
 .PATH: ${EXTDIST}/lua
 

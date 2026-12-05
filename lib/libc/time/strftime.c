@@ -118,7 +118,7 @@ __RCSID("$NetBSD: strftime.c,v 1.57 2025/01/23 22:44:22 christos Exp $");
 static_assert(MKTIME_MIGHT_OVERFLOW
 	      || MKTIME_FITS_IN(TIME_T_MIN, TIME_T_MAX));
 
-#if MKTIME_MIGHT_OVERFLOW
+#if MKTIME_MIGHT_OVERFLOW && !defined(__minix)
 /* Do this after system includes as it redefines time_t, mktime, timeoff.  */
 # define USE_TIMEX_T true
 # include "localtime.c"
@@ -749,11 +749,6 @@ label:
 				}
 #endif
 				continue;
-#if defined(__minix)
-			case '+':
-				pt = _fmt(sp, _TIME_LOCALE(loc)->c_fmt, t, pt, ptlim, warnp, loc);
-				continue;
-#endif /* defined(__minix) */
 			case '+':
 #ifdef notyet
 				/* XXX: no date_fmt in _TimeLocale */

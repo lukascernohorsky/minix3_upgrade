@@ -40,6 +40,14 @@
 #include <sys/cdefs.h>
 #include <sys/featuretest.h>
 #include <machine/int_types.h>
+/*
+ * MINIX3: netbsd-11 i386 types.h (v1.95, 2025) pridal
+ * typedef __register_t; stary header (v1.83, 2015) ho
+ * nema, ale lib/libpuffs/puffs.h (v1.130) ho pouziva
+ * → unknown type name '__register_t'.
+ */
+typedef int		__register_t;
+
 
 #if defined(_KERNEL)
 typedef struct label_t {

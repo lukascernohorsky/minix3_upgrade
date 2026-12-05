@@ -288,3 +288,36 @@ __END_DECLS
 #endif /* defined(__minix) && defined(_NETBSD_SOURCE) */
 
 #endif	/* !_SYS_SIGNAL_H_ */
+
+/* fix-batch-al: trampoline ABI verze (netbsd-11 sys/sys/signal.h) */
+#ifndef __SIGTRAMP_SIGCODE_VERSION
+#define __SIGTRAMP_SIGCODE_VERSION 0
+#endif
+#ifndef __SIGTRAMP_SIGCONTEXT_VERSION_MIN
+#define __SIGTRAMP_SIGCONTEXT_VERSION_MIN 1
+#endif
+#ifndef __SIGTRAMP_SIGCONTEXT_VERSION_MAX
+#define __SIGTRAMP_SIGCONTEXT_VERSION_MAX 1
+#endif
+#ifndef __SIGTRAMP_SIGCONTEXT_VERSION
+#define __SIGTRAMP_SIGCONTEXT_VERSION 1
+#endif
+#ifndef __SIGTRAMP_SIGINFO_VERSION_MIN
+#define __SIGTRAMP_SIGINFO_VERSION_MIN 2
+#endif
+#ifndef __SIGTRAMP_SIGINFO_VERSION_MAX
+#define __SIGTRAMP_SIGINFO_VERSION_MAX 2
+#endif
+#ifndef __SIGTRAMP_SIGINFO_VERSION
+#define __SIGTRAMP_SIGINFO_VERSION 2
+#endif
+
+/* fix-batch-as: SIGRTMIN (netbsd-11 sys/sys/signal.h) */
+#ifndef SIGRTMIN
+#define	SIGRTMIN		33
+#endif
+
+/* fix-batch-as: SIGRTMAX (netbsd-11 sys/sys/signal.h) */
+#ifndef SIGRTMAX
+#define	SIGRTMAX		63
+#endif

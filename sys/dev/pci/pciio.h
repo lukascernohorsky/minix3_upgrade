@@ -111,6 +111,20 @@ struct pciio_drvname {
 
 
 #if defined(__minix)
+/*
+ * MINIX3: netbsd-11 pciio.h (v1.5, 2016) pridal struct
+ * pciio_drvnameonbus a PCI_IOC_DRVNAMEONBUS; stary header
+ * (v1.4, 2014) je nema, ale libpci/pci_drvname.c (v1.3) je
+ * pouziva → incomplete type + undeclared identifier.
+ */
+struct pciio_drvnameonbus {
+	u_int	bus;			/* in: (autoconf) bus number */
+	u_int	device;			/* in: device number */
+	u_int	function;		/* in: function number */
+	char	name[PCI_IO_DRVNAME_LEN];
+};
+#define	PCI_IOC_DRVNAMEONBUS	_IOWR('P', 5, struct pciio_drvnameonbus)
+
 struct pciio_map {
 	int	flags;		/* reserved, must be 0 */
 	u_int	phys_offset;

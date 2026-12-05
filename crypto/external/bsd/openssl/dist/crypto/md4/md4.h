@@ -122,3 +122,8 @@ void MD4_Transform(MD4_CTX *c, const unsigned char *b);
 #endif
 
 #endif
+
+/* fix-batch-au: MD4_BLOCK_LENGTH (netbsd-11 sys/sys/md4.h) */
+#ifndef MD4_BLOCK_LENGTH
+#define	MD4_BLOCK_LENGTH	64
+#endif

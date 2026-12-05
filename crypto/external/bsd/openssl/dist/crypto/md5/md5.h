@@ -122,3 +122,8 @@ void MD5_Transform(MD5_CTX *c, const unsigned char *b);
 #endif
 
 #endif
+
+/* fix-batch-au: MD5_BLOCK_LENGTH (netbsd-11 sys/sys/md5.h) */
+#ifndef MD5_BLOCK_LENGTH
+#define	MD5_BLOCK_LENGTH	64
+#endif

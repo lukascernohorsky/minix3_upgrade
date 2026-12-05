@@ -56,3 +56,8 @@ char	*RMD160Data(const u_char *, size_t, char *);
 __END_DECLS
 
 #endif  /* _RMD160_H */
+
+/* fix-batch-au: RMD160_BLOCK_LENGTH (netbsd-11 sys/sys/rmd160.h) */
+#ifndef RMD160_BLOCK_LENGTH
+#define	RMD160_BLOCK_LENGTH	64
+#endif

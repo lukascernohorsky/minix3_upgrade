@@ -1147,4 +1147,10 @@ extern rwlock_t __lcl_lock;
 #endif
 #endif
 
+#if defined(__minix) && !defined(_LIBC)
+/* MINIX3: netbsd-11 tzcode added tzset_unlocked(); declared above only
+ * under _LIBC (with __tzset_unlocked50 remap). libminc imports
+ * localtime.c without _LIBC and needs the plain declaration. */
+void tzset_unlocked(void);
+#endif
 #endif /* !defined PRIVATE_H */

@@ -1446,6 +1446,9 @@ struct sysctldesc {
 	char		descr_str[1];	/* not really 1...see above */
 };
 
+/* MINIX3: sysctldesc helper macros (from netbsd-11 sys/sys/sysctl.h). */
+#define __sysc_desc_len(l) (offsetof(struct sysctldesc, descr_str) + __sysc_desc_roundup(l))
+
 #define __sysc_desc_roundup(x) ((((x) - 1) | (sizeof(int32_t) - 1)) + 1)
 #define __sysc_desc_adv(d, l) \
 	(/*XXXUNCONST ptr cast*/(struct sysctldesc *) \
@@ -1462,3 +1465,19 @@ sysctl_rootof(const struct sysctlnode *n)
 }
 
 #endif	/* !_SYS_SYSCTL_H_ */
+
+/* fix-batch-aq: KERN_ENTROPY/KERN_ENTROPY_EPOCH (netbsd-11 sys/sys/sysctl.h) */
+#ifndef KERN_ENTROPY
+#define	KERN_ENTROPY		86	/* node: entropy(9) subsystem */
+#endif
+#ifndef KERN_ENTROPY_EPOCH
+#define	KERN_ENTROPY_EPOCH	1	/* int: PRNG reseed epoch (kern.entropy.epoch) */
+#endif
+
+/* fix-batch-aq: KERN_ENTROPY/KERN_ENTROPY_EPOCH (netbsd-11 sys/sys/sysctl.h) */
+#ifndef KERN_ENTROPY
+#define	KERN_ENTROPY		86	/* node: entropy(9) subsystem */
+#endif
+#ifndef KERN_ENTROPY_EPOCH
+#define	KERN_ENTROPY_EPOCH	1	/* int: PRNG reseed epoch (kern.entropy.epoch) */
+#endif

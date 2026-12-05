@@ -88,3 +88,8 @@ isc_md5_final(isc_md5_t *ctx, unsigned char *digest);
 ISC_LANG_ENDDECLS
 
 #endif /* ISC_MD5_H */
+
+/* fix-batch-au: MD5_BLOCK_LENGTH (netbsd-11 sys/sys/md5.h) */
+#ifndef MD5_BLOCK_LENGTH
+#define	MD5_BLOCK_LENGTH	64
+#endif

@@ -330,3 +330,8 @@ __END_DECLS
 #endif /* defined(__minix) */
 
 #endif /* !_SYS_FCNTL_H_ */
+
+/* fix-batch-al: O_REGULAR (netbsd-11 sys/sys/fcntl.h) */
+#ifndef O_REGULAR
+#define O_REGULAR 0x02000000 /* fail if not a regular file */
+#endif

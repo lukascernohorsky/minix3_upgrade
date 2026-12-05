@@ -58,3 +58,8 @@ char	*MD5Data(const unsigned char *, unsigned int, char *);
 __END_DECLS
 
 #endif /* _SYS_MD5_H_ */
+
+/* fix-batch-au: MD5_BLOCK_LENGTH (netbsd-11 sys/sys/md5.h) */
+#ifndef MD5_BLOCK_LENGTH
+#define	MD5_BLOCK_LENGTH	64
+#endif

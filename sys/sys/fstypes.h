@@ -99,6 +99,15 @@ typedef struct fhandle	fhandle_t;
 #define	MNT_EXTATTR	0x01000000	/* enable extended attributes */
 #define	MNT_LOG		0x02000000	/* Use logging */
 #define	MNT_NOATIME	0x04000000	/* Never update access times in fs */
+/*
+ * MINIX3: netbsd-11 fstypes.h (v1.41, 2021) pridal
+ * MNT_AUTOMOUNTED (0x10000000, bit zamerne sdileny s
+ * MNT_EXPUBLIC — shodne s upstreamem); stary header
+ * (v1.33, 2015) ho nema, ale mntopts.h MOPT_AUTOMOUNTED
+ * ho pouziva (expanze MOPT_STDOPTS v libpuffs/puffs.c).
+ */
+#define	MNT_AUTOMOUNTED 0x10000000	/* mounted by automountd(8) */
+
 #define	MNT_SYMPERM	0x20000000	/* recognize symlink permission */
 #define	MNT_NODEVMTIME	0x40000000	/* Never update mod times for devs */
 #define	MNT_SOFTDEP	0x80000000	/* Use soft dependencies */

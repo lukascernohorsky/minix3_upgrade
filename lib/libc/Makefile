@@ -54,7 +54,9 @@ SUBDIR=compat
 .include <bsd.subdir.mk>
 .else
 COMPATDIR=${.CURDIR}/compat
+.if !defined(__MINIX)
 .include "${.CURDIR}/compat/Makefile.inc"
+.endif # !defined(__MINIX)
 # Marker for compat code that can't be easily isolated
 CPPFLAGS+=	-D__BUILD_LEGACY
 .endif

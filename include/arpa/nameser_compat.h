@@ -230,3 +230,6 @@ typedef struct {
 #define	PUTLONG			NS_PUT32
 
 #endif /* _ARPA_NAMESER_COMPAT_ */
+#ifndef T_DNAME
+#define	T_DNAME	ns_t_dname
+#endif /* T_DNAME */

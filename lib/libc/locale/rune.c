@@ -93,8 +93,10 @@ alloc_guarded(size_t elemsize, size_t nelem)
 		goto fail;
 	if (allow_ctype_abuse())
 		memset(p, 0xff, page_size);
+#if !defined(__minix)
 	else if (mprotect(p, page_size, PROT_NONE) == -1)
 		goto fail;
+#endif /* !defined(__minix) */
 	q = (char *)p + page_size;
 	return q;
 

@@ -122,6 +122,7 @@ lock(const struct syslog_data *data)
 	return rv;
 #endif /* !defined(__minix) */
 	return rv;
+	return 0;
 }
 
 static int
@@ -134,6 +135,7 @@ unlock(const struct syslog_data *data)
 	return rv;
 #endif /* !defined(__minix) */
 	return rv;
+	return 0;
 }
 
 static struct syslog_fun _syslog_fun = {

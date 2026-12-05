@@ -99,7 +99,9 @@ _rtld_map_object(const char *path, int fd, const struct stat *sb)
 	int i;
 #ifdef RTLD_LOADER
 	Elf_Addr	 clear_vaddr;
+#if !defined(__minix)	/* MINIX: clear_page unused (bss zeroing via clear_addr; MINIX maps writable, no mprotect) */
 	caddr_t	 	 clear_page;
+#endif /* !defined(__minix) */
 	caddr_t		 clear_addr;
 	size_t		 nclear;
 #endif

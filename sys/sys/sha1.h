@@ -35,3 +35,8 @@ char	*SHA1Data(const uint8_t *, size_t, char *);
 __END_DECLS
 
 #endif /* _SYS_SHA1_H_ */
+
+/* fix-batch-au: SHA1_BLOCK_LENGTH (netbsd-11 sys/sys/sha1.h) */
+#ifndef SHA1_BLOCK_LENGTH
+#define	SHA1_BLOCK_LENGTH	64
+#endif

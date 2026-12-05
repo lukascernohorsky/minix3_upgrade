@@ -261,3 +261,10 @@ CPPFLAGS.tolower_.c+=	-I${LIBCDIR}/locale
 CPPFLAGS.toupper_.c+=	-I${LIBCDIR}/locale
 
 errlist.c: errlist.awk ${NETBSDSRCDIR}/sys/sys/errno.h
+
+# MINIX3: netbsd-11 syslog signal-safe backend + xsyslog (v1.7); the minix
+# SRCS branch above does not include these files (the netbsd-11 branch does,
+# but is not built on MINIX). Needed for _vxsyslogp_r, _openlog_unlocked_r,
+# _closelog_unlocked_r, __setlogmask_r60, _syslog_ss (misc/stack_protector.c).
+# Appended at the end so it applies in both branches.
+SRCS+= syslog_ss.c xsyslog.c
