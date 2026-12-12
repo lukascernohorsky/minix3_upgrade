@@ -9,6 +9,9 @@
 __weak_alias(fork, _fork)
 #endif
 
+/* Internal raw fork entry used by the NetBSD runtime linker. */
+__strong_alias(__fork, _fork)
+
 pid_t fork(void)
 {
   message m;
