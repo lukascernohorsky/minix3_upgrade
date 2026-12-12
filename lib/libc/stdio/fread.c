@@ -43,6 +43,7 @@ __RCSID("$NetBSD: fread.c,v 1.27 2024/01/20 14:52:49 christos Exp $");
 
 #include <assert.h>
 #include <errno.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include "reentrant.h"
