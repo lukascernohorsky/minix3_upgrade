@@ -547,18 +547,32 @@ arc4random_prng_addrandom(struct arc4random_prng *prng, const void *data,
 	SHA256_Update(&ctx, buf, sizeof buf);
 
 #if defined(__minix)
-	/* LSC: We do not have a compatibility layer for the 
-	 * KERN_ARND call, so do it the old way... */
+	/* MINIX has no KERN_ARND: obtain a full seed from its random driver.
+	 * Fail closed on missing entropy, as the NetBSD sysctl path does.
+	 */
 	int fd;
+	size_t off = 0;
+	ssize_t n;
 
-	fd = open("/dev/urandom", O_RDONLY);
-	if (fd != -1) {
-		(void)read(fd, buf, buflen);
-		close(fd);
+	do {
+		fd = open("/dev/urandom", O_RDONLY);
+	} while (fd == -1 && errno == EINTR);
+	if (fd == -1)
+		abort();
+	while (off < sizeof buf) {
+		n = read(fd, buf + off, sizeof buf - off);
+		if (n == -1 && errno == EINTR)
+			continue;
+		if (n <= 0) {
+			(void)close(fd);
+			(void)explicit_memset(buf, 0, sizeof buf);
+			(void)explicit_memset(&ctx, 0, sizeof ctx);
+			abort();
+		}
+		off += (size_t)n;
 	}
-
-        /* fd < 0 or failed sysctl ?  Ah, what the heck. We will just take
-         * whatever was on the stack... */
+	(void)close(fd);
+	buflen = off;
 #else
 	if (sysctl(mib, (u_int)__arraycount(mib), buf, &buflen, NULL, 0) == -1)
 		abort();
@@ -624,6 +638,7 @@ struct arc4random_global_state arc4random_global = {
 	.once		= ONCE_INITIALIZER,
 };
 
+#ifndef __minix
 static void
 arc4random_atfork_prepare(void)
 {
@@ -646,6 +661,7 @@ arc4random_atfork_child(void)
 
 	mutex_init(&arc4random_global.lock, NULL);
 }
+#endif /* !__minix */
 
 #ifdef _REENTRANT
 static void

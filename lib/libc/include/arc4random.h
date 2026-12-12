@@ -47,8 +47,10 @@ struct arc4random_prng {
 };
 
 struct arc4random_global_state {
+#ifndef __minix
 	mutex_t			lock;
 	thread_key_t		thread_key;
+#endif
 	struct arc4random_prng	prng;
 	once_t			once;
 	bool			initialized;
