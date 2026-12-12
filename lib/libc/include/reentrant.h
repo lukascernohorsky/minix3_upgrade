@@ -94,6 +94,8 @@
 #ifndef	_LIBC_REENTRANT_H_
 #define	_LIBC_REENTRANT_H_
 
+#ifndef __minix
+
 #include <pthread.h>
 #include <signal.h>
 
@@ -122,7 +124,7 @@
 
 #define	thrattr_t		pthread_attr_t
 
-#ifndef __minix
+#define	once_t			pthread_once_t
 #define	ONCE_INITIALIZER	PTHREAD_ONCE_INIT
 #else /* __minix */
 
