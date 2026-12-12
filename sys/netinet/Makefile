@@ -7,6 +7,7 @@ INCS=	icmp6.h icmp_var.h if_ether.h if_inarp.h igmp.h \
 	in_systm.h \
 	in_var.h ip.h ip_carp.h ip6.h \
 	ip_icmp.h ip_mroute.h ip_var.h pim_var.h \
+	sctp.h sctp_uio.h \
 	tcp.h tcp_debug.h tcp_fsm.h tcp_seq.h tcp_timer.h tcp_var.h \
 	tcpip.h udp.h udp_var.h \
 	tcp_vtw.h
