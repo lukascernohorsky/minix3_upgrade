@@ -58,7 +58,6 @@ __RCSID("$NetBSD: arc4random.c,v 1.50.2.1 2026/06/27 19:17:28 martin Exp $");
 
 #include <sys/bitops.h>
 #include <sys/endian.h>
-#include <sys/errno.h>
 #if defined(__minix)
 #include <sys/fcntl.h>
 #endif
@@ -66,6 +65,7 @@ __RCSID("$NetBSD: arc4random.c,v 1.50.2.1 2026/06/27 19:17:28 martin Exp $");
 #include <sys/sysctl.h>
 
 #include <assert.h>
+#include <errno.h>
 #include <sha2.h>
 #include <stdbool.h>
 #include <stdint.h>
