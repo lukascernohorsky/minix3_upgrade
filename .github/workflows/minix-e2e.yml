@@ -1,0 +1,127 @@
+name: MINIX clean end-to-end build
+on:
+  push:
+    branches: [build-e2e]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    env:
+      JOBS: '2'
+      LC_ALL: C
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Host prerequisites
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/minix-results"
+          {
+            uname -a
+            df -h
+            free -h
+            git rev-parse HEAD
+            git status --short
+            gcc --version
+            sudo apt-get update
+            sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils
+          } 2>&1 | tee "$RUNNER_TEMP/minix-results/00-host.log"
+      - name: Build cross-toolchain
+        shell: bash
+        run: |
+          sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no tools 2>&1 | tee "$RUNNER_TEMP/minix-results/01-tools.log"
+      - name: Build complete release
+        shell: bash
+        run: |
+          sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no release 2>&1 | tee "$RUNNER_TEMP/minix-results/02-release.log"
+      - name: Build raw HDD image
+        shell: bash
+        run: |
+          CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86.img bash releasetools/x86_hdimage.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/03-hdd.log"
+          test -s minix_x86.img
+          qemu-img info -f raw minix_x86.img | tee "$RUNNER_TEMP/minix-results/03-hdd-info.log"
+      - name: Build installation ISO
+        shell: bash
+        run: |
+          CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86.iso bash releasetools/x86_cdimage.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/04-iso.log"
+          test -s minix_x86.iso
+          file minix_x86.iso | tee "$RUNNER_TEMP/minix-results/04-iso-info.log"
+      - name: Boot raw image and ISO in QEMU (capture evidence)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, socket, subprocess, time
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "minix-results"
+          for label, image, extra in [
+              ("hdd", "minix_x86.img", ["-drive", "file=minix_x86.img,format=raw,if=ide", "-boot", "c"]),
+              ("iso", "minix_x86.iso", ["-cdrom", "minix_x86.iso", "-boot", "d"])]:
+              if not pathlib.Path(image).is_file():
+                  continue
+              sockpath = str(out / (label + ".sock"))
+              with (out / (label + "-qemu.log")).open("w") as log:
+                  proc = subprocess.Popen(["qemu-system-i386", "-accel", "tcg", "-m", "512", "-display", "none", "-nic", "none", "-snapshot", "-no-reboot", "-serial", "file:" + str(out / (label + "-serial.log")), "-qmp", "unix:" + sockpath + ",server=on,wait=off"] + extra, stdout=log, stderr=subprocess.STDOUT)
+                  try:
+                      for _ in range(100):
+                          if pathlib.Path(sockpath).exists(): break
+                          if proc.poll() is not None: raise RuntimeError("QEMU exited early")
+                          time.sleep(.1)
+                      with socket.socket(socket.AF_UNIX) as s:
+                          s.settimeout(10)
+                          s.connect(sockpath)
+                          f = s.makefile("rwb", buffering=0)
+                          f.readline()
+                          def cmd(name, args=None):
+                              req = {"execute": name}
+                              if args is not None: req["arguments"] = args
+                              f.write((json.dumps(req) + "\n").encode())
+                              while True:
+                                  line = f.readline()
+                                  if not line: raise RuntimeError("QMP closed")
+                                  msg = json.loads(line)
+                                  if "error" in msg: raise RuntimeError(str(msg))
+                                  if "return" in msg: return msg["return"]
+                          cmd("qmp_capabilities")
+                          for i, delay in enumerate([10, 20, 40, 50]):
+                              time.sleep(delay)
+                              cmd("screendump", {"filename": str(out / (label + "-" + str(i) + ".ppm"))})
+                          log.write("Capture completed; guest boot success requires inspection.\n")
+                  finally:
+                      proc.terminate()
+                      try: proc.wait(timeout=10)
+                      except subprocess.TimeoutExpired:
+                          proc.kill()
+                          proc.wait()
+                      if pathlib.Path(sockpath).exists(): pathlib.Path(sockpath).unlink()
+          PY
+      - name: Package images
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/minix-images"
+          for image in minix_x86.img minix_x86.iso; do
+            if test -s "$image"; then
+              sha256sum "$image" >> "$RUNNER_TEMP/minix-images/SHA256SUMS.raw"
+              gzip -1 -c "$image" > "$RUNNER_TEMP/minix-images/$image.gz"
+            fi
+          done
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-build-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+      - name: Upload images
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-images
+          path: ${{ runner.temp }}/minix-images
+          compression-level: 0
+          if-no-files-found: warn
