@@ -7,6 +7,9 @@ PROG=	zdump
 SRCS=	zdump.c
 MAN=	zdump.8
 
+LDADD+= -lintl
+DPADD+= ${LIBINTL}
+
 TZVERSION!= ${TOOL_CAT} ${NETBSDSRCDIR}/lib/libc/time/version
 CPPFLAGS+=-DPKGVERSION='"(tzcode) "' -DTZVERSION='"${TZVERSION}"'
 
