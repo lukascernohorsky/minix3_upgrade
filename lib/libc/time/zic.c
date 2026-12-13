@@ -2436,7 +2436,7 @@ writezone(const char *const name, const char *const string, char version,
 				      alignof(zic_t)));
 	void *typesptr = ats + timecnt;
 	unsigned char *types = typesptr;
-	struct timerange rangeall = {0}, range32, range64;
+	struct timerange rangeall = {0, 0, 0, 0, 0, false}, range32, range64;
 
 	/*
 	** Sort.
