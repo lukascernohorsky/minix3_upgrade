@@ -13,4 +13,9 @@ CPPFLAGS+=-DPKGVERSION='"(tzcode) "' -DTZVERSION='"${TZVERSION}"'
 
 .PATH: ${NETBSDSRCDIR}/lib/libc/time
 
+.if !defined(HOSTPROG)
+LDADD+= -lintl
+DPADD+= ${LIBINTL}
+.endif
+
 .include <bsd.prog.mk>

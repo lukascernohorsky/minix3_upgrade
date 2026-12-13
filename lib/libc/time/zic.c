@@ -1250,6 +1250,12 @@ namecheck(const char *name)
 static uint_fast64_t
 get_rand_u64(void)
 {
+#if defined(__minix)
+  /* MINIX provides arc4random_buf, not the getrandom syscall.  */
+  uint_fast64_t result;
+  arc4random_buf(&result, sizeof result);
+  return result;
+#else
 #if HAVE_GETRANDOM
   static uint_fast64_t entropy_buffer[max(1, 256 / sizeof(uint_fast64_t))];
   static int nwords;
@@ -1300,6 +1306,7 @@ get_rand_u64(void)
 
     return r;
   }
+#endif /* !defined(__minix) */
 }
 
 /* Generate a randomish name in the same directory as *NAME.  If
@@ -1466,6 +1473,7 @@ relname(char const *target, char const *linkname)
   return result;
 }
 
+#if !defined(__minix)
 /* Return true if A and B must have the same parent dir if A and B exist.
    Return false if this is not necessarily true (though it might be true).
    Keep it simple, and do not inspect the file system.  */
@@ -1477,6 +1485,8 @@ same_parent_dirs(char const *a, char const *b)
       return true;
   return ! (strchr(a, '/') || strchr(b, '/'));
 }
+
+#endif /* !defined(__minix) */
 
 static void
 dolink(char const *target, char const *linkname, bool staysymlink)
@@ -1502,6 +1512,14 @@ dolink(char const *target, char const *linkname, bool staysymlink)
 	}
 
 	while (true) {
+#if defined(__minix)
+	  /* VFS_LINK follows the source symlink, as required here.  */
+	  if (link(target, outname) == 0) {
+	    link_errno = 0;
+	    break;
+	  }
+	  link_errno = errno;
+#else
 	  if (linkat(AT_FDCWD, target, AT_FDCWD, outname, AT_SYMLINK_FOLLOW)
 	      == 0) {
 	    link_errno = 0;
@@ -1527,6 +1545,7 @@ dolink(char const *target, char const *linkname, bool staysymlink)
 	    link_errno = errno;
 	  }
 #endif
+#endif /* !defined(__minix) */
 	  if (link_errno == EXDEV || link_errno == ENOTSUP)
 	    break;
 
