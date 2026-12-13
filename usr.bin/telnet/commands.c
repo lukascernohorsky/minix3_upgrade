@@ -158,7 +158,7 @@ static int slccmd(int, char *[]);
 static struct env_lst *env_help(const unsigned char *, unsigned char *);
 static struct envlist *getenvcmd(char *);
 #ifdef AUTHENTICATION
-static int auth_help(char *);
+static int auth_help(const char *);
 #endif
 #ifdef TN3270
 static void filestuff(int);
@@ -1278,7 +1278,7 @@ display(int  argc, char *argv[])
     }
 /*@*/optionstatus();
 #ifdef	ENCRYPTION
-    EncryptStatus();
+    EncryptStatus(NULL, NULL);
 #endif	/* ENCRYPTION */
     return 1;
 #undef	doset
@@ -1855,7 +1855,7 @@ unknown:
 struct authlist {
 	const char	*name;
 	const char	*help;
-	int	(*handler)(char *);
+	int	(*handler)(const char *);
 	int	narg;
 };
 
@@ -1872,7 +1872,7 @@ struct authlist AuthList[] = {
 };
 
 static int
-auth_help(char *s)
+auth_help(const char *s)
 {
     struct authlist *c;
 
