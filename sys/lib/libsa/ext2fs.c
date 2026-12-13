@@ -187,7 +187,8 @@ read_inode(ino32_t inumber, struct open_file *f)
 
 	dip = (struct ext2fs_dinode *)(buf +
 	    EXT2_DINODE_SIZE(fs) * ino_to_fsbo(fs, inumber));
-	e2fs_iload(dip, &fp->f_di, EXT2_DINODE_SIZE(fs));
+	/* The retained EXT2 inode layout is the fixed-size on-disk prefix. */
+	e2fs_iload(dip, &fp->f_di);
 
 	/*
 	 * Clear out the old buffers
@@ -448,7 +449,7 @@ read_sblock(struct open_file *f, struct m_ext2fs *fs)
 	fs->e2fs_bmask = ~fs->e2fs_qbmask;
 	fs->e2fs_ngdb =
 	    howmany(fs->e2fs_ncg, fs->e2fs_bsize / sizeof(struct ext2_gd));
-	fs->e2fs_ipb = fs->e2fs_bsize / ext2fs.e2fs_inode_size;
+	fs->e2fs_ipb = fs->e2fs_bsize / EXT2_DINODE_SIZE(fs);
 	fs->e2fs_itpg = fs->e2fs.e2fs_ipg / fs->e2fs_ipb;
 
 	return 0;
@@ -892,7 +893,7 @@ ext2fs_load_mods(struct open_file *f, const char *pattern,
  * XXX: We should use src/sys/ufs/ext2fs/ext2fs_bswap.c
  */
 
-/* These functions are only needed if native byte order is not big endian */
+/* These functions are only needed if native byte order is not little endian */
 #if BYTE_ORDER == BIG_ENDIAN
 void
 e2fs_sb_bswap(struct ext2fs *old, struct ext2fs *new)
@@ -935,13 +936,23 @@ e2fs_sb_bswap(struct ext2fs *old, struct ext2fs *new)
 	new->e2fs_reserved_ngdb	=	bswap16(old->e2fs_reserved_ngdb);
 }
 
-void e2fs_i_bswap(struct ext2fs_dinode *old, struct ext2fs_dinode *new,
-    size_t isize)
+void e2fs_cg_bswap(struct ext2_gd *old, struct ext2_gd *new, int size)
 {
-	/* preserve non-swapped and unused fields */
-	memcpy(new, old, isize);
+	int i;
 
-	/* swap what needs to be swapped */
+	for (i = 0; i < (size / (int)sizeof(struct  ext2_gd)); i++) {
+		new[i].ext2bgd_b_bitmap	= bswap32(old[i].ext2bgd_b_bitmap);
+		new[i].ext2bgd_i_bitmap	= bswap32(old[i].ext2bgd_i_bitmap);
+		new[i].ext2bgd_i_tables	= bswap32(old[i].ext2bgd_i_tables);
+		new[i].ext2bgd_nbfree	= bswap16(old[i].ext2bgd_nbfree);
+		new[i].ext2bgd_nifree	= bswap16(old[i].ext2bgd_nifree);
+		new[i].ext2bgd_ndirs	= bswap16(old[i].ext2bgd_ndirs);
+	}
+}
+
+void e2fs_i_bswap(struct ext2fs_dinode *old, struct ext2fs_dinode *new)
+{
+
 	new->e2di_mode		=	bswap16(old->e2di_mode);
 	new->e2di_uid		=	bswap16(old->e2di_uid);
 	new->e2di_gid		=	bswap16(old->e2di_gid);
@@ -956,38 +967,14 @@ void e2fs_i_bswap(struct ext2fs_dinode *old, struct ext2fs_dinode *new,
 	new->e2di_version	=	bswap32(old->e2di_version);
 	new->e2di_gen		=	bswap32(old->e2di_gen);
 	new->e2di_facl		=	bswap32(old->e2di_facl);
-	new->e2di_size_high	=	bswap32(old->e2di_size_high);
+	new->e2di_dacl		=	bswap32(old->e2di_dacl);
+	new->e2di_faddr		=	bswap32(old->e2di_faddr);
 	new->e2di_nblock_high	=	bswap16(old->e2di_nblock_high);
 	new->e2di_facl_high	=	bswap16(old->e2di_facl_high);
 	new->e2di_uid_high	=	bswap16(old->e2di_uid_high);
 	new->e2di_gid_high	=	bswap16(old->e2di_gid_high);
-	new->e2di_checksum_low  = 	bswap16(old->e2di_checksum_low);
-
-	/*
-	 * Following fields are only supported for inode sizes bigger
-	 * than the old ext2 one
-	 */
-	if (isize == EXT2_REV0_DINODE_SIZE)
-		return;
-
-	new->e2di_extra_isize   = bswap16(old->e2di_extra_isize);
-	new->e2di_checksum_high = bswap16(old->e2di_checksum_high);
-
-	/* Following fields are ext4, might not be actually present */
-	if (EXT2_DINODE_FITS(new, e2di_ctime_extra, isize))
-		new->e2di_ctime_extra   = bswap32(old->e2di_ctime_extra);
-	if (EXT2_DINODE_FITS(new, e2di_mtime_extra, isize))
-		new->e2di_mtime_extra	= bswap32(old->e2di_mtime_extra);
-	if (EXT2_DINODE_FITS(new, e2di_atime_extra, isize))
-		new->e2di_atime_extra	= bswap32(old->e2di_atime_extra);
-	if (EXT2_DINODE_FITS(new, e2di_crtime, isize))
-		new->e2di_crtime	= bswap32(old->e2di_crtime);
-	if (EXT2_DINODE_FITS(new, e2di_crtime_extra, isize))
-		new->e2di_crtime_extra	= bswap32(old->e2di_crtime_extra);
-	if (EXT2_DINODE_FITS(new, e2di_version_high, isize))
-		new->e2di_version_high	= bswap32(old->e2di_version_high);
-	if (EXT2_DINODE_FITS(new, e2di_projid, isize))
-		new->e2di_projid	= bswap32(old->e2di_projid);
+	memcpy(&new->e2di_blocks[0], &old->e2di_blocks[0],
+	    (EXT2FS_NDADDR + EXT2FS_NIADDR) * sizeof(uint32_t));
 }
 #endif
 
