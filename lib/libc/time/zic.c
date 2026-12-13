@@ -1495,7 +1495,10 @@ dolink(char const *target, char const *linkname, bool staysymlink)
 	int link_errno;
 	char *tempname = NULL;
 	char const *outname = linkname;
-	int targetissym = -2, linknameissym = -2;
+#if !defined(__minix) && HAVE_LINK
+	int targetissym = -2;
+#endif
+	int linknameissym = -2;
 
 	check_for_signal();
 
