@@ -95,7 +95,7 @@ raw2int(SCR *sp, const char * str, ssize_t len, CONVWIN *cw, size_t *tolen,
 	char *bp = buffer;						\
 	outleft = CONV_BUFFER_SIZE;					\
 	errno = 0;							\
-	if (iconv(id, (const char **)&str, &left, &bp, &outleft) 	\
+	if (iconv(id, (char **)(void *)&str, &left, &bp, &outleft) 	\
 	    == (size_t)-1 /* && errno != E2BIG */)			\
 		HANDLE_ICONV_ERROR(bp, str, outleft, left);		\
 	if ((len = CONV_BUFFER_SIZE - outleft) == 0) {			\
@@ -271,7 +271,7 @@ default_int2char(SCR *sp, const CHAR_T * str, ssize_t len, CONVWIN *cw,
 		BINC_RETC(NULL, cw->bp1, cw->blen1, nlen);		\
 	    }						    		\
 	    errno = 0;						    	\
-	    if (iconv(id, &bp, &len, &obp, &outleft) == (size_t)-1 &&	\
+	    if (iconv(id, (char **)(void *)&bp, &len, &obp, &outleft) == (size_t)-1 &&	\
 		errno != E2BIG) 					\
 		    HANDLE_ICONV_ERROR(obp, bp, outleft, len);		\
 	    offset = cw->blen1 - outleft;			        \
