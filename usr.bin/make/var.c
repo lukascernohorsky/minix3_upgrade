@@ -311,7 +311,7 @@ static Boolean VarLoopExpand(GNode *, Var_Parse_State *,
 static char *VarGetPattern(GNode *, Var_Parse_State *,
 			   int, const char **, int, int *, int *,
 			   VarPattern *);
-static char *VarQuote(char *);
+static char *VarQuote(char *, Boolean);
 static char *VarHash(char *);
 static char *VarModify(GNode *, Var_Parse_State *,
     const char *,
@@ -2252,7 +2252,7 @@ VarGetPattern(GNode *ctxt, Var_Parse_State *vpstate MAKE_ATTR_UNUSED,
  *-----------------------------------------------------------------------
  */
 static char *
-VarQuote(char *str)
+VarQuote(char *str, Boolean quoteDollar)
 {
 
     Buffer  	  buf;
@@ -2273,6 +2273,10 @@ VarQuote(char *str)
 	if (isspace((unsigned char)*str) || ismeta((unsigned char)*str))
 	    Buf_AddByte(&buf, '\\');
 	Buf_AddByte(&buf, *str);
+	if (quoteDollar && *str == '$') {
+	    Buf_AddByte(&buf, '\\');
+	    Buf_AddByte(&buf, '$');
+	}
     }
 
     str = Buf_Destroy(&buf, FALSE);
@@ -3336,8 +3340,9 @@ ApplyModifiers(char *nstr, const char *tstr,
 	    }
 #endif
 	case 'Q':
+	case 'q':
 	    if (tstr[1] == endc || tstr[1] == ':') {
-		newStr = VarQuote(nstr);
+		newStr = VarQuote(nstr, *tstr == 'q');
 		cp = tstr + 1;
 		termc = *cp;
 		break;
