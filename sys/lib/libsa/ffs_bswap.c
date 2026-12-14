@@ -53,7 +53,7 @@ libsa_ffs_csumtotal_swap(const struct csum_total *o, struct csum_total *n)
 }
 
 void
-ffs_sb_swap(const struct fs *o, struct fs *n)
+ffs_sb_swap(struct fs *o, struct fs *n)
 {
 	size_t i;
 	const u_int32_t *o32;
