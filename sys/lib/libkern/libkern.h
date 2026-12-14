@@ -465,6 +465,13 @@ unsigned int	popcount64(uint64_t) __constfunc;
 void	*explicit_memset(void *, int, size_t);
 int	consttime_memequal(const void *, const void *, size_t);
 
+/* Standalone disklabel helpers imported from NetBSD libkern. */
+#if defined(_STANDALONE) && !defined(_KERNEL)
+struct disklabel;
+uint16_t dkcksum(const struct disklabel *);
+uint16_t dkcksum_sized(const struct disklabel *, size_t);
+#endif
+
 #ifdef notyet
 /*
  * LZF hashtable/state size: on uncompressible data and on a system with

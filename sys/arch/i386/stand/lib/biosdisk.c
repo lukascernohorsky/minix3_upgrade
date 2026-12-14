@@ -389,7 +389,8 @@ check_label(struct biosdisk *d, daddr_t sector)
 		return EIO;
 	}
 	lp = (struct disklabel *) (d->buf + LABELOFFSET);
-	if (lp->d_magic != DISKMAGIC || dkcksum(lp)) {
+	if (lp->d_magic != DISKMAGIC || lp->d_magic2 != DISKMAGIC ||
+	    lp->d_npartitions > MAXPARTITIONS || dkcksum(lp)) {
 #ifdef DISK_DEBUG
 		printf("warning: no disklabel in sector %"PRId64"\n", sector);
 #endif

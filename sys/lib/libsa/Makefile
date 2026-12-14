@@ -101,7 +101,7 @@ SRCS+=	ufs.c
 
 .if defined(__MINIX)
 # NetBSD has it in libkern, MINIX lacks it
-SRCS+=	xlat_mbr_fstype.c
+SRCS+=	xlat_mbr_fstype.c dkcksum.c
 .PATH.c: ${NETBSDSRCDIR}/sys/lib/libkern
 
 # NetBSD has it in libkern, MINIX has it in libc but not libminc...
