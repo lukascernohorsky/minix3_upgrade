@@ -43,6 +43,72 @@
 #include <wctype.h>
 #else
 #include <ctype.h>
+
+#ifdef _LIBMINC
+/*
+ * MINIX servers use a single-byte C locale.  libminc supplies the
+ * C-locale ctype tables but not the locale-aware libc entry points.
+ * In particular, regcomp's character-class table needs addressable
+ * functions rather than the function-like macros from <ctype.h>.
+ */
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ctype_bits.h>
+
+#undef MB_CUR_MAX
+#define MB_CUR_MAX 1
+/* C-locale collation is unsigned-byte lexicographic order. */
+#define strcoll strcmp
+
+#define REGEX_MINC_CTYPE(name, mask) \
+static __inline int \
+regex_minc_is ## name(int c) \
+{ \
+	return (unsigned int)c <= UCHAR_MAX && \
+	    (_ctype_tab_[c + 1] & (mask)) != 0; \
+}
+
+REGEX_MINC_CTYPE(alnum, (_CTYPE_A | _CTYPE_D))
+REGEX_MINC_CTYPE(alpha, _CTYPE_A)
+REGEX_MINC_CTYPE(blank, _CTYPE_BL)
+REGEX_MINC_CTYPE(cntrl, _CTYPE_C)
+REGEX_MINC_CTYPE(digit, _CTYPE_D)
+REGEX_MINC_CTYPE(graph, _CTYPE_G)
+REGEX_MINC_CTYPE(lower, _CTYPE_L)
+REGEX_MINC_CTYPE(print, _CTYPE_R)
+REGEX_MINC_CTYPE(punct, _CTYPE_P)
+REGEX_MINC_CTYPE(space, _CTYPE_S)
+REGEX_MINC_CTYPE(upper, _CTYPE_U)
+REGEX_MINC_CTYPE(xdigit, _CTYPE_X)
+#undef REGEX_MINC_CTYPE
+
+#undef isalnum
+#define isalnum regex_minc_isalnum
+#undef isalpha
+#define isalpha regex_minc_isalpha
+#undef isblank
+#define isblank regex_minc_isblank
+#undef iscntrl
+#define iscntrl regex_minc_iscntrl
+#undef isdigit
+#define isdigit regex_minc_isdigit
+#undef isgraph
+#define isgraph regex_minc_isgraph
+#undef islower
+#define islower regex_minc_islower
+#undef isprint
+#define isprint regex_minc_isprint
+#undef ispunct
+#define ispunct regex_minc_ispunct
+#undef isspace
+#define isspace regex_minc_isspace
+#undef isupper
+#define isupper regex_minc_isupper
+#undef isxdigit
+#define isxdigit regex_minc_isxdigit
+#endif /* _LIBMINC */
+
 #define wint_t regex_wint_t
 #define mbstate_t regex_mbstate_t
 #define wctype_t regex_wctype_t
