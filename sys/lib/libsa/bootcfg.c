@@ -151,7 +151,7 @@ perform_bootcfg(const char *conf, bootcfg_command command, const off_t maxsz)
 	off = 0;
 	resid = st.st_size;
 	do {
-		len = read(fd, bc + off, uimin(1024, resid));
+		len = read(fd, bc + off, MIN(1024, resid));
 		if (len <= 0)
 			break;
 		off += len;
