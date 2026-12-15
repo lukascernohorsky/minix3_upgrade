@@ -3,6 +3,11 @@ on:
   push:
     branches: [build-e2e]
   workflow_dispatch:
+    inputs:
+      clean:
+        description: Ignore toolchain cache and build from scratch
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
@@ -11,6 +16,7 @@ jobs:
     timeout-minutes: 180
     env:
       JOBS: '2'
+      CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
       LC_ALL: C
       TZ: UTC
     steps:
@@ -31,14 +37,92 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils
           } 2>&1 | tee "$RUNNER_TEMP/minix-results/00-host.log"
-      - name: Build cross-toolchain
+      - name: Select build parallelism and cache identity
+        id: build-config
         shell: bash
         run: |
-          sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no tools 2>&1 | tee "$RUNNER_TEMP/minix-results/01-tools.log"
+          python3 - <<'PYCONFIG'
+          import os, pathlib
+          cpu = len(os.sched_getaffinity(0))
+          mem = int(next(l.split()[1] for l in pathlib.Path('/proc/meminfo').read_text().splitlines() if l.startswith('MemAvailable:'))) * 1024
+          for p in (pathlib.Path('/sys/fs/cgroup/memory.max'), pathlib.Path('/sys/fs/cgroup/memory/memory.limit_in_bytes')):
+              if p.is_file():
+                  value = p.read_text().strip()
+                  if value.isdigit():
+                      mem = min(mem, int(value))
+          jobs = max(1, min(cpu, max(1, (mem - 1024**3) // (2 * 1024**3))))
+          with open(os.environ['GITHUB_ENV'], 'a') as f:
+              f.write(f'JOBS={jobs}\n')
+          print(f'Build parallelism: {jobs} (available CPUs: {cpu}, RAM: {mem // 1024**2} MiB)')
+          PYCONFIG
+          # Default deny: invalidate on every tracked change except inspected
+          # target-only translation units. No fallback restore key.
+          source_key=$(python3 - <<'PYKEY'
+          import hashlib, subprocess
+          exclude = {b'minix/drivers/clock/readclock/readclock.c',
+                     b'minix/commands/readclock/readclock.c'}
+          h = hashlib.sha256()
+          for entry in subprocess.check_output(['git', 'ls-tree', '-r', '-z', 'HEAD']).split(b'\0'):
+              if entry and entry.split(b'\t', 1)[1] not in exclude:
+                  h.update(entry + b'\0')
+          print(h.hexdigest())
+          PYKEY
+          )
+          host_key=$({ uname -srm; cat /etc/os-release; gcc --version; printf '%s\n' "$GITHUB_WORKSPACE" "${ImageOS:-}" "${ImageVersion:-}"; dpkg-query -W -f='${Package}=${Version}\n' | sort; } | sha256sum | cut -d' ' -f1)
+          echo "key=minix-tools-v1-i386-${host_key}-${source_key}" >> "$GITHUB_OUTPUT"
+          echo "path=$(realpath -m "../obj.i386/tooldir.$(uname -s)-$(uname -r)-$(uname -m)")" >> "$GITHUB_OUTPUT"
+      - name: Restore exact compatible toolchain
+        id: tools-cache
+        if: ${{ env.CLEAN_BUILD != 'true' }}
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.build-config.outputs.path }}
+          key: ${{ steps.build-config.outputs.key }}
+      - name: Build cross-toolchain
+        id: build-tools
+        shell: bash
+        run: |
+          toolroot='${{ steps.build-config.outputs.path }}'
+          valid_tools() {
+            test -x "$toolroot/bin/nbmake" &&
+              test -x "$toolroot/bin/i586-elf32-minix-clang" &&
+              test -x "$toolroot/bin/i586-elf32-minix-addr2line" &&
+              test -x "$toolroot/bin/nbmkfs.mfs" &&
+              test -x "$toolroot/bin/nbpartition" &&
+              test -x "$toolroot/bin/nbinstallboot" &&
+              "$toolroot/bin/nbmake" -r -f /dev/null -V .MAKE.VERSION >/dev/null &&
+              "$toolroot/bin/i586-elf32-minix-clang" --version >/dev/null &&
+              "$toolroot/bin/i586-elf32-minix-addr2line" --version >/dev/null
+          }
+          if [ '${{ steps.tools-cache.outputs.cache-hit }}' = true ] && valid_tools &&
+             test "$(cat "$toolroot/.minix-ci-key" 2>/dev/null)" = '${{ steps.build-config.outputs.key }}'; then
+            echo 'Validated exact toolchain cache hit' | tee "$RUNNER_TEMP/minix-results/01-tools.log"
+            echo 'reused=true' >> "$GITHUB_OUTPUT"
+          else
+            if [ '${{ steps.tools-cache.outputs.cache-hit }}' = true ]; then
+              rm -rf -- "$toolroot"
+            fi
+            /usr/bin/time -p sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no tools 2>&1 | tee "$RUNNER_TEMP/minix-results/01-tools.log"
+            valid_tools
+            printf '%s\n' '${{ steps.build-config.outputs.key }}' > "$toolroot/.minix-ci-key"
+            echo 'reused=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save successfully built toolchain before boot tests
+        if: ${{ env.CLEAN_BUILD != 'true' && steps.tools-cache.outputs.cache-hit != 'true' && steps.build-tools.outputs.reused == 'false' }}
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: ${{ steps.build-config.outputs.path }}
+          key: ${{ steps.build-config.outputs.key }}
       - name: Build complete release
         shell: bash
         run: |
-          sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no release 2>&1 | tee "$RUNNER_TEMP/minix-results/02-release.log"
+          reuse=()
+          if [ '${{ steps.build-tools.outputs.reused }}' = true ]; then
+            # tools/Makefile supports disabling host-tool rebuilds.
+            reuse=(-V MKTOOLS=no)
+          fi
+          /usr/bin/time -p sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no "${reuse[@]}" release 2>&1 | tee "$RUNNER_TEMP/minix-results/02-release.log"
       - name: Build raw HDD image
         shell: bash
         run: |
@@ -56,6 +140,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os, pathlib, re, socket, subprocess, time
+          from concurrent.futures import ThreadPoolExecutor
           
           out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "minix-results"
           moddir = pathlib.Path("../obj.i386/destdir.i386/boot/minix/.temp").resolve()
@@ -182,28 +267,36 @@ jobs:
                       if sockpath.exists():
                           sockpath.unlink()
               print(label + ": " + json.dumps(status), flush=True)
-              if not status["login"] and console.exists():
-                  print("\n".join(line for line in console.read_text().splitlines()
-                                  if line.strip())[-4000:], flush=True)
+              if not status["login"]:
+                  report = [label + " failure diagnostics:"]
+                  for p in (console, serial, out / (label + "-registers.txt")):
+                      if p.exists():
+                          report.append(str(p.name) + ":\n" + p.read_text(errors="replace")[-6000:])
+                  print("\n".join(report), flush=True)
               return status
           
-          results = {}
-          for label, image, extra, order, args in media:
+          def test_medium(item):
+              label, image, extra, order, args = item
+              result = {}
               if not pathlib.Path(image).is_file():
-                  results[label] = {"login": False, "reason": "image missing"}
-                  continue
-              results[label] = boot(label, extra + ["-boot", order])
-              if not results[label]["login"]:
-                  # Diagnostic only: a direct boot cannot make a broken BIOS image pass.
+                  return {label: {"login": False, "reason": "image missing"}}
+              result[label] = boot(label, extra + ["-boot", order])
+              if not result[label]["login"]:
                   files = [moddir / "kernel"] + [moddir / m for m in modules]
                   if all(p.is_file() for p in files):
-                      results[label + "-direct"] = boot(
+                      result[label + "-direct"] = boot(
                           label + "-direct", extra + ["-kernel", str(files[0]),
                           "-append", args, "-initrd", ",".join(str(p) for p in files[1:])])
                   else:
-                      results[label + "-direct"] = {
+                      result[label + "-direct"] = {
                           "login": False, "reason": "kernel or boot modules missing"}
-          
+              return result
+
+          results = {}
+          with ThreadPoolExecutor(max_workers=min(2, int(os.environ.get("JOBS", "1")))) as executor:
+              for result in executor.map(test_medium, media):
+                  results.update(result)
+
           (out / "boot-status.json").write_text(json.dumps(results, indent=2) + "\n")
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
               summary.write("### MINIX runtime boot checks\n\n")
