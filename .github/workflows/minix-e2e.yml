@@ -51,53 +51,167 @@ jobs:
           CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86.iso bash releasetools/x86_cdimage.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/04-iso.log"
           test -s minix_x86.iso
           file minix_x86.iso | tee "$RUNNER_TEMP/minix-results/04-iso-info.log"
-      - name: Boot raw image and ISO in QEMU (capture evidence)
-        if: ${{ !cancelled() }}
+      - name: Verify raw HDD and ISO reach guest login in QEMU
         shell: bash
         run: |
           python3 - <<'PY'
-          import json, os, pathlib, socket, subprocess, time
+          import json, os, pathlib, re, socket, subprocess, time
+          
           out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "minix-results"
-          for label, image, extra in [
-              ("hdd", "minix_x86.img", ["-drive", "file=minix_x86.img,format=raw,if=ide", "-boot", "c"]),
-              ("iso", "minix_x86.iso", ["-cdrom", "minix_x86.iso", "-boot", "d"])]:
-              if not pathlib.Path(image).is_file():
-                  continue
-              sockpath = str(out / (label + ".sock"))
+          moddir = pathlib.Path("../obj.i386/destdir.i386/boot/minix/.temp").resolve()
+          modules = ["mod01_ds", "mod02_rs", "mod03_pm", "mod04_sched",
+                     "mod05_vfs", "mod06_memory", "mod07_tty", "mod08_mib",
+                     "mod09_vm", "mod10_pfs", "mod11_mfs", "mod12_init"]
+          media = [
+              ("hdd", "minix_x86.img",
+               ["-drive", "file=minix_x86.img,format=raw,if=ide"], "c",
+               "rootdevname=c0d0p0"),
+              ("iso", "minix_x86.iso", ["-cdrom", "minix_x86.iso"], "d",
+               "bootcd=1 cdproberoot=1"),
+          ]
+          
+          def vga_text(raw):
+              # VGA text memory stores character/attribute byte pairs.
+              chars = "".join(chr(c) if 32 <= c < 127 else " " for c in raw[::2])
+              return "\n".join(chars[i:i+80].rstrip() for i in range(0, len(chars), 80))
+          
+          def login_prompt(s):
+              # Do not accept the BIOS menu, kernel banner, or installation instructions.
+              return bool(re.search(r"(?:^|[ \t])login:[ \t]*$", s.replace("\r", "\n"),
+                                    re.MULTILINE | re.IGNORECASE))
+          
+          # Exercise the positive and negative verdict paths before launching QEMU.
+          sample = b"".join(bytes((c, 7)) for c in b"minix login: ".ljust(80))
+          assert login_prompt(vga_text(sample))
+          assert login_prompt("MINIX/i386\r\nminix login: ")
+          assert not login_prompt("Loading mod12_init\nWelcome to MINIX")
+          assert not login_prompt('Type "root" at the login prompt, and hit enter.')
+          assert not login_prompt("login: failed")
+          
+          def boot(label, extra):
+              sockpath = out / (label + ".sock")
+              serial = out / (label + "-serial.log")
+              raw = out / (label + "-vga.bin")
+              console = out / (label + "-console.txt")
+              status = {"login": False, "reason": "boot deadline exceeded"}
+              proc = None
               with (out / (label + "-qemu.log")).open("w") as log:
-                  proc = subprocess.Popen(["qemu-system-i386", "-accel", "tcg", "-m", "512", "-display", "none", "-nic", "none", "-snapshot", "-no-reboot", "-serial", "file:" + str(out / (label + "-serial.log")), "-qmp", "unix:" + sockpath + ",server=on,wait=off"] + extra, stdout=log, stderr=subprocess.STDOUT)
                   try:
+                      proc = subprocess.Popen([
+                          "qemu-system-i386", "-accel", "tcg", "-m", "512",
+                          "-display", "none", "-nic", "none", "-snapshot",
+                          "-no-reboot", "-serial", "file:" + str(serial),
+                          "-d", "cpu_reset", "-D", str(out / (label + "-cpu-reset.log")),
+                          "-qmp", "unix:" + str(sockpath) + ",server=on,wait=off",
+                      ] + extra, stdout=log, stderr=subprocess.STDOUT)
                       for _ in range(100):
-                          if pathlib.Path(sockpath).exists(): break
-                          if proc.poll() is not None: raise RuntimeError("QEMU exited early")
+                          if sockpath.exists():
+                              break
+                          if proc.poll() is not None:
+                              raise RuntimeError("QEMU exited early: " + str(proc.returncode))
                           time.sleep(.1)
                       with socket.socket(socket.AF_UNIX) as s:
                           s.settimeout(10)
-                          s.connect(sockpath)
-                          f = s.makefile("rwb", buffering=0)
-                          f.readline()
-                          def cmd(name, args=None):
-                              req = {"execute": name}
-                              if args is not None: req["arguments"] = args
-                              f.write((json.dumps(req) + "\n").encode())
+                          s.connect(str(sockpath))
+                          with s.makefile("rwb", buffering=0) as f:
+                              greeting = json.loads(f.readline())
+                              if "QMP" not in greeting:
+                                  raise RuntimeError("Invalid QMP greeting")
+          
+                              def cmd(name, args=None):
+                                  req = {"execute": name}
+                                  if args is not None:
+                                      req["arguments"] = args
+                                  f.write((json.dumps(req) + "\n").encode())
+                                  while True:
+                                      line = f.readline()
+                                      if not line:
+                                          raise RuntimeError("QMP closed")
+                                      msg = json.loads(line)
+                                      if "error" in msg:
+                                          raise RuntimeError(str(msg["error"]))
+                                      if "return" in msg:
+                                          return msg["return"]
+          
+                              cmd("qmp_capabilities")
+                              start = time.monotonic()
+                              next_capture = 0
+                              captures = (10, 30, 60, 120, 180)
                               while True:
-                                  line = f.readline()
-                                  if not line: raise RuntimeError("QMP closed")
-                                  msg = json.loads(line)
-                                  if "error" in msg: raise RuntimeError(str(msg))
-                                  if "return" in msg: return msg["return"]
-                          cmd("qmp_capabilities")
-                          for i, delay in enumerate([10, 20, 40, 50]):
-                              time.sleep(delay)
-                              cmd("screendump", {"filename": str(out / (label + "-" + str(i) + ".ppm"))})
-                          log.write("Capture completed; guest boot success requires inspection.\n")
+                                  if proc.poll() is not None:
+                                      raise RuntimeError("QEMU exited: " + str(proc.returncode))
+                                  elapsed = time.monotonic() - start
+                                  # Read the full VGA color text aperture, including scrollback.
+                                  cmd("pmemsave", {"val": 0xb8000, "size": 32768,
+                                                   "filename": str(raw)})
+                                  screen = vga_text(raw.read_bytes())
+                                  console.write_text(screen)
+                                  serial_text = (serial.read_text(errors="replace")
+                                                 if serial.exists() else "")
+                                  matched = login_prompt(screen) or login_prompt(serial_text)
+                                  vm_status = cmd("query-status")
+                                  if not vm_status.get("running"):
+                                      raise RuntimeError("QEMU stopped: " + str(vm_status))
+                                  if matched or elapsed >= 180 or (
+                                          next_capture < len(captures) and
+                                          elapsed >= captures[next_capture]):
+                                      cmd("screendump", {"filename": str(
+                                          out / (label + "-" + str(int(elapsed)) + ".ppm"))})
+                                      if next_capture < len(captures):
+                                          next_capture += 1
+                                  if matched:
+                                      status = {"login": True, "reason": "guest login prompt",
+                                                "seconds": round(elapsed, 1)}
+                                      break
+                                  if elapsed >= 180:
+                                      registers = cmd("human-monitor-command",
+                                                      {"command-line": "info registers"})
+                                      (out / (label + "-registers.txt")).write_text(registers)
+                                      break
+                                  time.sleep(5)
+                  except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+                      status = {"login": False, "reason": str(exc)}
                   finally:
-                      proc.terminate()
-                      try: proc.wait(timeout=10)
-                      except subprocess.TimeoutExpired:
-                          proc.kill()
-                          proc.wait()
-                      if pathlib.Path(sockpath).exists(): pathlib.Path(sockpath).unlink()
+                      if proc is not None and proc.poll() is None:
+                          proc.terminate()
+                          try:
+                              proc.wait(timeout=10)
+                          except subprocess.TimeoutExpired:
+                              proc.kill()
+                              proc.wait()
+                      if sockpath.exists():
+                          sockpath.unlink()
+              print(label + ": " + json.dumps(status), flush=True)
+              if not status["login"] and console.exists():
+                  print("\n".join(line for line in console.read_text().splitlines()
+                                  if line.strip())[-4000:], flush=True)
+              return status
+          
+          results = {}
+          for label, image, extra, order, args in media:
+              if not pathlib.Path(image).is_file():
+                  results[label] = {"login": False, "reason": "image missing"}
+                  continue
+              results[label] = boot(label, extra + ["-boot", order])
+              if not results[label]["login"]:
+                  # Diagnostic only: a direct boot cannot make a broken BIOS image pass.
+                  files = [moddir / "kernel"] + [moddir / m for m in modules]
+                  if all(p.is_file() for p in files):
+                      results[label + "-direct"] = boot(
+                          label + "-direct", extra + ["-kernel", str(files[0]),
+                          "-append", args, "-initrd", ",".join(str(p) for p in files[1:])])
+                  else:
+                      results[label + "-direct"] = {
+                          "login": False, "reason": "kernel or boot modules missing"}
+          
+          (out / "boot-status.json").write_text(json.dumps(results, indent=2) + "\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("### MINIX runtime boot checks\n\n")
+              for label, result in results.items():
+                  summary.write("- " + label + ": " + ("PASS" if result["login"] else "FAIL")
+                                + " (" + result["reason"].replace("\n", " ") + ")\n")
+          if not all(results[label]["login"] for label, *_ in media):
+              raise SystemExit("BIOS boot did not reach guest login on both images")
           PY
       - name: Package images
         if: ${{ !cancelled() }}
