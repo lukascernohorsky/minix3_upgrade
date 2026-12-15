@@ -50,6 +50,7 @@ else:
 nvram = out / "vars.fd"
 shutil.copyfile(vars_src, nvram)
 serial = out / "serial.log"
+kernel_serial = out / "kernel-serial.log"
 stages = out / "stages.log"
 sock = out / "qmp.sock"
 args = ["qemu-system-x86_64", "-machine", "pc,accel=tcg", "-m", "512",
@@ -57,7 +58,8 @@ args = ["qemu-system-x86_64", "-machine", "pc,accel=tcg", "-m", "512",
         "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={code}",
         "-drive", f"if=pflash,unit=1,format=raw,file={nvram}",
         "-drive", f"file={disk},if=ide,format=raw,snapshot=on",
-        "-boot", "order=c,strict=on", "-serial", "stdio", "-monitor", "none",
+        "-boot", "order=c,strict=on", "-serial", f"file:{kernel_serial}",
+        "-serial", "stdio", "-monitor", "none",
         "-debugcon", f"file:{stages}", "-global", "isa-debugcon.iobase=0xe9",
         "-qmp", f"unix:{sock},server=on,wait=off",
         "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"]
@@ -103,7 +105,8 @@ def capture():
 def read(p):
     return p.read_text(errors="replace") if p.exists() else ""
 
-# Serial console is redirected to tty00 via boot args. /dev/console
+# COM1 is reserved for kernel debug, COM2 (tty01) is the user console.
+# Serial console is redirected to tty01 via boot args. /dev/console
 # is mapped to that line by MINIX TTY, and the reference /etc/ttys
 # already runs getty on console. No filesystem modifications needed.
 ansi = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
@@ -141,6 +144,7 @@ fatal = re.compile(
     r"ERROR: ABORTING BOOT|MINIX startup failure:|"
     r"MINIX boot:(?! RTC initialization failed; using fallback date)|"
     r"PM: coredump signal|VM: pagefault: SIGSEGV|"
+    r"core system service died|kernel panic:|"
     r"minixrc exited with code [1-9][0-9]*",
     re.IGNORECASE)
 nonce = "m" + secrets.token_hex(5)
@@ -178,7 +182,7 @@ with (out/"qemu.log").open("w") as log, serial.open("wb") as serial_log:
                     data.extend(chunk)
                 if len(data) > 4 * 1024 * 1024:
                     raise RuntimeError("excessive serial output")
-                text = data.decode("ascii", "replace")
+                text = read(kernel_serial) + "\n" + data.decode("ascii", "replace")
                 status["kernel"] = (("EK" + "m"*12 + "J") in read(stages)
                                     and "MINIX is open source software" in text)
                 if fatal.search(text):
@@ -213,7 +217,8 @@ with (out/"qemu.log").open("w") as log, serial.open("wb") as serial_log:
                         send(checks[index][0])
                         deadline = time.monotonic() + 30
         if not status["authenticated"] and status["failure"] is None:
-            status["failure"] = f"{phase}: timeout or QEMU exit ({p.poll()})"
+            error = fatal.search(read(kernel_serial) + "\n" + read(serial))
+            status["failure"] = error.group(0) if error else f"{phase}: timeout or QEMU exit ({p.poll()})"
     except (OSError, RuntimeError) as e:
         status["failure"] = str(e)
     finally:
@@ -226,7 +231,17 @@ with (out/"qemu.log").open("w") as log, serial.open("wb") as serial_log:
                 p.kill()
                 p.wait()
         print("EFI stages:", read(stages))
-        print("Serial output:", read(serial))
+        print("Kernel serial:", read(kernel_serial))
+        print("Console serial:", read(serial))
+        # Decode service stacks against the exact newly built modules.
+        for line in read(kernel_serial).splitlines():
+            match = re.match(r"^\s*(tty|rs)\s+\d+\s+((?:0x[0-9a-fA-F]+\s*)+)$", line)
+            if match:
+                module = kernel.parent / {"tty": "mod07_tty", "rs": "mod02_rs"}[match.group(1)]
+                addresses = match.group(2).split()
+                result = subprocess.run(["addr2line", "-f", "-C", "-e", str(module)] + addresses,
+                                        capture_output=True, text=True)
+                print("Service stack:", match.group(1), result.stdout, result.stderr)
         print("QEMU exit:", p.returncode)
         (out/"boot-status.txt").write_text(json.dumps(status, indent=2))
         print("Boot status:", json.dumps(status, indent=2))

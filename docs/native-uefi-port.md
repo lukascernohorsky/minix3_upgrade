@@ -144,3 +144,17 @@ candidate fix pending real boot CI, not a confirmed root cause.
 The synthetic payload verifies xAPIC state where applicable. CI now
 symbolizes the previous PC and captures live PIC/LAPIC/IRQ and kernel
 PC diagnostics. RSDP handoff and x2APIC-only hardware remain unresolved.
+
+CI 49656367895 advanced through PIT calibration but TTY aborted, then RS
+and kernel panicked. CI 49656367891 passed. Split kernel debug COM1 and
+user console COM2; reserve tty00 only for debug. Add novga=1 and validate
+BIOS data before any VGA hook publication. Inactive VGA lines do not
+receive keyboard events, video open/close rejects unavailable VGA, and
+serial interrupt dispatch skips uninitialized lines. No VGA emulation or
+GOP implementation yet. CI symbolizes old TTY frames, then builds a fresh
+release and HDD in the current branch; boot files come from the actual HDD
+staging directory, SHA comparison and new diagnostic string verify TTY.
+Fresh module build is intentional, since reusing the reference ISO would
+not test the TTY correction. The rebuilt artifact is retained before boot
+so later EFI-only iterations can reuse it without a full release build.
+ACPI RSDP is a separate pending task.

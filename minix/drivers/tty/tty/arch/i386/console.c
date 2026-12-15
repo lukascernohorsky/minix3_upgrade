@@ -823,6 +823,7 @@ static void beep()
 static int video_open(devminor_t minor, int UNUSED(access),
 	endpoint_t UNUSED(user_endpt))
 {
+  if (nr_cons == 0) return ENXIO;
   /* Should grant IOPL */
   disable_console();
   return OK;
@@ -833,6 +834,7 @@ static int video_open(devminor_t minor, int UNUSED(access),
  *===========================================================================*/
 static int video_close(devminor_t minor)
 {
+  if (nr_cons == 0) return ENXIO;
   reenable_console();
   return OK;
 }
@@ -915,75 +917,83 @@ tty_t *tp;
   u16_t bios_columns, bios_crtbase, bios_fontlines;
   u8_t bios_rows;
   int line;
-  int s;
   static int vdu_initialized = 0;
   static unsigned page_size;
 
-  /* Associate console and TTY. */
+  /* Probe the display once, before publishing any console hooks. */
   line = tp - &tty_table[0];
+  if (!vdu_initialized++) {
+	long novga = 0;
+
+	(void) env_parse("novga", "d", 0, &novga, 0, 1);
+	if (novga) {
+		nr_cons = 0;
+		printf("TTY: VGA disabled by boot parameter\n");
+		return;
+	}
+
+	/* A native EFI boot has no guaranteed BIOS Data Area. */
+	if (sys_readbios(VDU_SCREEN_COLS_ADDR, &bios_columns,
+	    VDU_SCREEN_COLS_SIZE) != OK ||
+	    sys_readbios(VDU_CRT_BASE_ADDR, &bios_crtbase,
+	    VDU_CRT_BASE_SIZE) != OK ||
+	    sys_readbios(VDU_SCREEN_ROWS_ADDR, &bios_rows,
+	    VDU_SCREEN_ROWS_SIZE) != OK ||
+	    sys_readbios(VDU_FONTLINES_ADDR, &bios_fontlines,
+	    VDU_FONTLINES_SIZE) != OK ||
+	    bios_columns == 0 || bios_columns > 160 ||
+	    bios_rows == 0 || bios_rows >= 100 ||
+	    bios_fontlines == 0 || bios_fontlines > 32 ||
+	    (bios_crtbase != C_6845 && bios_crtbase != M_6845)) {
+		printf("TTY: no valid BIOS VGA geometry; disabling text consoles\n");
+		nr_cons = 0;
+		return;
+	}
+
+	vid_port = bios_crtbase;
+	scr_width = bios_columns;
+	font_lines = bios_fontlines;
+	scr_lines = bios_rows + 1;
+	vid_base = color ? COLOR_BASE : MONO_BASE;
+	vid_size = EGA_SIZE;
+	wrap = 0;
+	scr_size = scr_lines * scr_width;
+	if (scr_size > vid_size / 2) {
+		nr_cons = 0;
+		return;
+	}
+
+	console_memory = vm_map_phys(SELF, (void *)vid_base, vid_size);
+	if (console_memory == MAP_FAILED) {
+		console_memory = NULL;
+		nr_cons = 0;
+		printf("TTY: could not map VGA memory\n");
+		return;
+	}
+	font_memory = vm_map_phys(SELF, (void *)GA_VIDEO_ADDRESS, GA_FONT_SIZE);
+	if (font_memory == MAP_FAILED) {
+		(void) vm_unmap_phys(SELF, console_memory, vid_size);
+		console_memory = font_memory = NULL;
+		nr_cons = 0;
+		printf("TTY: could not map VGA font memory\n");
+		return;
+	}
+
+	vid_size >>= 1;
+	vid_mask = vid_size - 1;
+	nr_cons = vid_size / scr_size;
+	if (nr_cons > NR_CONS) nr_cons = NR_CONS;
+	page_size = vid_size / nr_cons;
+  }
   if (line >= nr_cons) return;
+
   cons = &cons_table[line];
   cons->c_tty = tp;
   cons->c_line = line;
   tp->tty_priv = cons;
-
-  /* Fill in TTY function hooks. */
   tp->tty_devwrite = cons_write;
   tp->tty_echo = cons_echo;
   tp->tty_ioctl = cons_ioctl;
-
-  /* Get the BIOS parameters that describe the VDU. */
-  if (! vdu_initialized++) {
-
-	/* FIXME: How about error checking? What to do on failure??? */
-  	s=sys_readbios(VDU_SCREEN_COLS_ADDR, &bios_columns,
-		VDU_SCREEN_COLS_SIZE);
-  	s=sys_readbios(VDU_CRT_BASE_ADDR, &bios_crtbase,
-		VDU_CRT_BASE_SIZE);
-  	s=sys_readbios( VDU_SCREEN_ROWS_ADDR, &bios_rows,
-		VDU_SCREEN_ROWS_SIZE);
-  	s=sys_readbios(VDU_FONTLINES_ADDR, &bios_fontlines,
-		VDU_FONTLINES_SIZE);
-
-  	vid_port = bios_crtbase;
-  	scr_width = bios_columns;
-  	font_lines = bios_fontlines;
-	scr_lines = bios_rows+1;
-
-  	if (color) {
-		vid_base = COLOR_BASE;
-		vid_size = COLOR_SIZE;
-  	} else {
-		vid_base = MONO_BASE;
-		vid_size = MONO_SIZE;
-  	}
-	vid_size = EGA_SIZE;
-	wrap = 0;
-
-	console_memory = vm_map_phys(SELF, (void *) vid_base, vid_size);
-
-	if(console_memory == MAP_FAILED) 
-  		panic("Console couldn't map video memory");
-
-	font_memory = vm_map_phys(SELF, (void *)GA_VIDEO_ADDRESS, GA_FONT_SIZE);
-
-	if(font_memory == MAP_FAILED) 
-  		panic("Console couldn't map font memory");
-
-  	vid_size >>= 1;		/* word count */
-  	vid_mask = vid_size - 1;
-
-  	/* Size of the screen (number of displayed characters.) */
-  	scr_size = scr_lines * scr_width;
-
-  	/* There can be as many consoles as video memory allows. */
-  	nr_cons = vid_size / scr_size;
-
-  	if (nr_cons > NR_CONS) nr_cons = NR_CONS;
-  	if (nr_cons > 1) wrap = 0;
-	if (nr_cons < 1) panic("no consoles");
-  	page_size = vid_size / nr_cons;
-  }
 
   cons->c_start = line * page_size;
   cons->c_limit = cons->c_start + page_size;
@@ -1013,6 +1023,7 @@ void toggle_scroll()
 {
 /* Toggle between hardware and software scroll. */
 
+  if (nr_cons == 0) return;
   cons_org0();
   softscroll = !softscroll;
   printf("%sware scrolling enabled.\n", softscroll ? "Soft" : "Hard");
@@ -1024,6 +1035,7 @@ void toggle_scroll()
 void cons_stop()
 {
 /* Prepare for halt or reboot. */
+  if (nr_cons == 0) return;
   cons_org0();
   softscroll = 1;
   select_console(0);
@@ -1133,6 +1145,7 @@ int con_loadfont(endpoint_t endpt, cp_grant_id_t grant)
 
   seq2[6].value= color ? 0x0E : 0x0A;
 
+  if (nr_cons == 0) return ENXIO;
   r = ga_program(seq1);		/* bring font memory into view */
   if (r != OK) return r;
 

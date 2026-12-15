@@ -561,7 +561,7 @@ void rs_interrupt(message *m)
 	irq_set= m->m_notify.interrupts;
 	for (i= 0, rs = rs_lines; i<NR_RS_LINES; i++, rs++)
 	{
-		if (irq_set & (1 << rs->irq))
+		if (rs->tty != NULL && (irq_set & (1 << rs->irq)))
 			rs232_handler(rs);
 	}
 }

@@ -158,7 +158,7 @@ int main(void)
   while (TRUE) {
 	/* Check for and handle any events on any of the ttys. */
 	for (tp = FIRST_TTY; tp < END_TTY; tp++) {
-		if (tp->tty_events) handle_events(tp);
+		if (tty_active(tp) && tp->tty_events) handle_events(tp);
 	}
 
 	/* Get a request message. */
@@ -208,6 +208,8 @@ int main(void)
 		continue;
 	case TTY_INPUT_UP:
 	case TTY_INPUT_EVENT:
+		if (tty_mess.m_type == TTY_INPUT_EVENT &&
+		    !tty_active(&tty_table[ccurrent])) continue;
 		do_input(&tty_mess);
 		continue;
 	default:			/* should be a driver request */
@@ -327,6 +329,25 @@ static int sef_cb_init_fresh(int UNUSED(type), sef_init_info_t *UNUSED(info))
 
   /* Initialize the TTY driver. */
   tty_init();
+
+#if defined(__i386__)
+  /* For absent VGA, select an available serial port instead of leaving
+   * /dev/console and /dev/log attached to a non-existent device. */
+  if (line2tty(CONS_MINOR) == NULL) {
+#if NR_RS_LINES > 0
+	int i;
+	for (i = 0; i < NR_RS_LINES; i++) {
+		if (tty_active(tty_addr(NR_CONS + i))) {
+			consoleline = RS232_MINOR + i;
+			printf("TTY: fallback to serial console tty0%d\n", i);
+			break;
+		}
+	}
+#endif
+	if (line2tty(CONS_MINOR) == NULL)
+		panic("TTY: no active console device");
+  }
+#endif
 
   /* Final one-time keyboard initialization. */
   kb_init_once();
@@ -1558,8 +1579,12 @@ static void tty_init()
   	if (tp < tty_addr(NR_CONS)) {
 		scr_init(tp);
 
-		/* Initialize the keyboard driver. */
+		/* No keyboard on a disabled or absent text console. */
+#if defined(__i386__)
+		if (tp->tty_devwrite != NULL) kb_init(tp);
+#else
 		kb_init(tp);
+#endif
 
   		tp->tty_minor = CONS_MINOR + s;
   	} else {

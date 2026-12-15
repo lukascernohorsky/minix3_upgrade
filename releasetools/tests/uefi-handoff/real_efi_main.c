@@ -94,7 +94,7 @@ efi_main(EFI_HANDLE ih, EFI_SYSTEM_TABLE *st)
 	if (!EFI_ERROR(status)) {
 		files = (struct minix_boot_files){fs, open_image, close_image, progress};
 		status = minix_efi_boot(bs, ih, &files, "/MINIX/kernel",
-		    "rootdevname=c0d0p0 cttyline=0 cttybaud=115200 console=tty00");
+		    "rootdevname=c0d0p0 cttyline=0 cttybaud=115200 console=tty01 novga=1");
 	}
 	emit('F');
 	for (shift = 60; shift >= 0; shift -= 4)
