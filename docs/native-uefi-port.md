@@ -121,3 +121,13 @@ The OVMF gate requires a serial kernel banner and all twelve load stages;
 it does not establish root login. Production media still must not duplicate
 kernel/modules on ESP. The first implementation uses the existing fixed
 12-module release layout; alternate module lists need separate support.
+
+Run 49650427752 verified actual kernel execution (ELF entry 0x400000,
+210 pages, all 12 modules, serial MINIX 3.4.0 banner) and handoff regression
+49650427789 passed. ACPI warning remains: kernel get_acpi_rsdp only scans
+legacy BIOS areas rather than EFI configuration tables. Extend the real
+kernel integration gate to a serial login and nonce-based shell checks
+(id -u, uname -a, pwd, /etc/passwd readability), using the existing
+console=tty00 configuration and untouched reference /etc/ttys. Preserve
+banner, serial and QMP diagnostics on failure; no VGA-text assumption under
+GOP. The test ESP still contains copies of kernel/modules, not production.

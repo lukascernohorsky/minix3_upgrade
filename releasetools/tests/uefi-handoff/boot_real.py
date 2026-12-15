@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
-"""Boot a test-only ESP on a verified reference HDD, never claim login."""
+"""Boot a test-only ESP and verify root authentication over serial."""
 import json
+import os
+import re
+import secrets
+import selectors
 import pathlib
 import shutil
 import socket
@@ -52,7 +56,7 @@ args = ["qemu-system-x86_64", "-machine", "pc,accel=tcg", "-m", "512",
         "-drive", f"if=pflash,unit=0,format=raw,readonly=on,file={code}",
         "-drive", f"if=pflash,unit=1,format=raw,file={nvram}",
         "-drive", f"file={disk},if=ide,format=raw,snapshot=on",
-        "-boot", "order=c,strict=on", "-serial", f"file:{serial}",
+        "-boot", "order=c,strict=on", "-serial", "stdio", "-monitor", "none",
         "-debugcon", f"file:{stages}", "-global", "isa-debugcon.iobase=0xe9",
         "-qmp", f"unix:{sock},server=on,wait=off",
         "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"]
@@ -83,20 +87,122 @@ def capture():
 def read(p):
     return p.read_text(errors="replace") if p.exists() else ""
 
-with (out/"qemu.log").open("w") as log:
-    p = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT)
-    success = False
+# Serial console is redirected to tty00 via boot args. /dev/console
+# is mapped to that line by MINIX TTY, and the reference /etc/ttys
+# already runs getty on console. No filesystem modifications needed.
+ansi = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+def lines_of(data):
+    clean = ansi.sub("", data.decode("ascii", "replace"))
+    clean = clean.replace("\r\n", "\n").replace("\r", "\n")
+    return [s.strip(" \t") for s in clean.split("\n")]
+
+def login_prompt(s):
+    return bool(re.fullmatch(r"(?:[A-Za-z0-9_.-]+[ \t]+)?login:", s,
+                             re.IGNORECASE))
+
+def shell_prompt(s):
+    return bool(re.fullmatch(r"(?:minix)?#", s))
+
+def check_output(data, marker, pattern):
+    lines = lines_of(data)
+    if not shell_prompt(lines[-1]) or marker not in lines[:-1]:
+        return False
+    if pattern is None:
+        return True
+    before = lines[:lines.index(marker)]
+    return any(re.search(pattern, line, re.IGNORECASE) for line in before)
+
+assert login_prompt("minix login:") and not login_prompt("login: root")
+assert shell_prompt("minix#") and not shell_prompt("minix# echo x")
+assert not check_output(b"minix# echo nonce-0\r\nminix# ", "nonce-0", None)
+assert not check_output(b"nonce-0\r\nlogin: ", "nonce-0", None)
+assert check_output(b"\r\nnonce-0\r\nminix# ", "nonce-0", None)
+assert not check_output(b"nonce-u\r\nminix# ", "nonce-u", r"^minix[ \t]+")
+assert check_output(b"Minix minix 3.4.0 i386\r\nnonce-u\r\nminix# ",
+                    "nonce-u", r"^minix[ \t]+")
+
+fatal = re.compile(
+    r"ERROR: ABORTING BOOT|MINIX startup failure:|"
+    r"MINIX boot:(?! RTC initialization failed; using fallback date)|"
+    r"PM: coredump signal|VM: pagefault: SIGSEGV|"
+    r"minixrc exited with code [1-9][0-9]*",
+    re.IGNORECASE)
+nonce = "m" + secrets.token_hex(5)
+checks = [
+    (f"echo {nonce}-$(id -u)", f"{nonce}-0", None),
+    (f"uname -a && echo {nonce}-u", f"{nonce}-u", r"^minix[ \t]+"),
+    (f"pwd && echo {nonce}-p", f"{nonce}-p", r"^/[^ \t]*$"),
+    (f"test -r /etc/passwd && echo {nonce}-r", f"{nonce}-r", None),
+]
+status = {"kernel": False, "login_prompt": False, "root_prompt": False,
+          "authenticated": False, "commands": [], "failure": None}
+phase = "boot"
+index = 0
+data = bytearray()
+response_start = 0
+with (out/"qemu.log").open("w") as log, serial.open("wb") as serial_log:
+    p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=log, bufsize=0)
     try:
-        deadline = time.monotonic() + 120
-        while time.monotonic() < deadline and p.poll() is None:
-            if ("EK" + "m"*12 + "J") in read(stages) and "MINIX is open source software" in read(serial):
-                success = True
-                break
-            time.sleep(.5)
-        if p.poll() is None:
-            capture()
+        def send(s):
+            p.stdin.write((s + "\r").encode("ascii"))
+            p.stdin.flush()
+
+        with selectors.DefaultSelector() as sel:
+            sel.register(p.stdout, selectors.EVENT_READ)
+            deadline = time.monotonic() + 180
+            while time.monotonic() < deadline and p.poll() is None:
+                for key, _ in sel.select(.25):
+                    chunk = os.read(key.fd, 65536)
+                    if not chunk:
+                        sel.unregister(key.fileobj)
+                        break
+                    serial_log.write(chunk)
+                    serial_log.flush()
+                    data.extend(chunk)
+                if len(data) > 4 * 1024 * 1024:
+                    raise RuntimeError("excessive serial output")
+                text = data.decode("ascii", "replace")
+                status["kernel"] = (("EK" + "m"*12 + "J") in read(stages)
+                                    and "MINIX is open source software" in text)
+                if fatal.search(text):
+                    status["failure"] = fatal.search(text).group(0)
+                    break
+                current = lines_of(data)[-1]
+                if phase == "boot" and status["kernel"] and login_prompt(current):
+                    status["login_prompt"] = True
+                    send("root")
+                    phase = "auth"
+                    deadline = time.monotonic() + 30
+                elif phase == "auth":
+                    if shell_prompt(current):
+                        status["root_prompt"] = True
+                        response_start = len(data)
+                        send(checks[index][0])
+                        phase = "commands"
+                        deadline = time.monotonic() + 30
+                    elif current.lower() == "password:":
+                        # Reference root account should not require a password.
+                        status["failure"] = "unexpected root password prompt"
+                        break
+                elif phase == "commands":
+                    command, marker, pattern = checks[index]
+                    if check_output(data[response_start:], marker, pattern):
+                        status["commands"].append(command)
+                        index += 1
+                        if index == len(checks):
+                            status["authenticated"] = True
+                            break
+                        response_start = len(data)
+                        send(checks[index][0])
+                        deadline = time.monotonic() + 30
+        if not status["authenticated"] and status["failure"] is None:
+            status["failure"] = f"{phase}: timeout or QEMU exit ({p.poll()})"
+    except (OSError, RuntimeError) as e:
+        status["failure"] = str(e)
     finally:
         if p.poll() is None:
+            capture()
             p.terminate()
             try:
                 p.wait(timeout=5)
@@ -106,6 +212,8 @@ with (out/"qemu.log").open("w") as log:
         print("EFI stages:", read(stages))
         print("Serial output:", read(serial))
         print("QEMU exit:", p.returncode)
-if not success:
-    raise SystemExit("Real MINIX kernel banner not verified under UEFI")
-print("Real MINIX kernel banner verified; root login not tested")
+        (out/"boot-status.txt").write_text(json.dumps(status, indent=2))
+        print("Boot status:", json.dumps(status, indent=2))
+if not status["authenticated"]:
+    raise SystemExit("Real MINIX UEFI root login not verified")
+print("Real MINIX kernel, root login and four shell checks verified under UEFI")

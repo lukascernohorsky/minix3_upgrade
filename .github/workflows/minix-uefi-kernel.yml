@@ -71,7 +71,7 @@ jobs:
           done
           ld -mi386pep --subsystem 10 --entry efi_main --image-base 0x10000000 --enable-reloc-section -o "$out/BOOTX64.EFI" "$out"/*.o
           python3 releasetools/tests/uefi-handoff/check_pe.py "$out/BOOTX64.EFI"
-      - name: Boot real MINIX kernel under OVMF (kernel banner gate)
+      - name: Boot real MINIX under OVMF and verify root login
         shell: bash
         run: |
           set -eux
