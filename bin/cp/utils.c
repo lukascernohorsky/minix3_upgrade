@@ -370,7 +370,7 @@ setfile(struct stat *fs, int fd)
 #if !defined(__minix)
 	islink = S_ISLNK(fs->st_mode);
 #endif /* !defined(__minix) */
-	fs->st_mode &= S_ISUID | S_ISGID | S_IRWXU | S_IRWXG | S_IRWXO;
+	fs->st_mode &= S_ISUID | S_ISGID | S_ISVTX | S_IRWXU | S_IRWXG | S_IRWXO;
 
 	/*
 	 * Changing the ownership probably won't succeed, unless we're root

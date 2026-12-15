@@ -553,6 +553,7 @@ arc4random_prng_addrandom(struct arc4random_prng *prng, const void *data,
 	int fd;
 	size_t off = 0;
 	ssize_t n;
+	unsigned retries = 0;
 
 	do {
 		fd = open("/dev/urandom", O_RDONLY);
@@ -563,6 +564,13 @@ arc4random_prng_addrandom(struct arc4random_prng *prng, const void *data,
 		n = read(fd, buf + off, sizeof buf - off);
 		if (n == -1 && errno == EINTR)
 			continue;
+		/* The MINIX driver returns EAGAIN until its first reseed.
+		 * Give it time to collect entropy, never substitute weak bytes. */
+		if (n == -1 && errno == EAGAIN && retries < 180) {
+			++retries;
+			(void)sleep(1);
+			continue;
+		}
 		if (n <= 0) {
 			(void)close(fd);
 			(void)explicit_memset(buf, 0, sizeof buf);

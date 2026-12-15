@@ -29,6 +29,7 @@ jobs:
           sh -n etc/rc.minix
           sh -n etc/rc.cd
           sh -n etc/usr/rc
+          sh -n etc/rc.d/minixrc
       - name: Host prerequisites
         shell: bash
         run: |

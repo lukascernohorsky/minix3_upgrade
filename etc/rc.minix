@@ -147,8 +147,10 @@ start)
     fi
 
     # Start real time clock driver & set system time, otherwise default date.
-    up readclock.drv
-    readclock -q || date 201301010000
+    if ! up readclock.drv || ! readclock -q; then
+        echo "MINIX boot: RTC initialization failed; using fallback date" >&2
+        date 201301010000
+    fi
 
     # We are not shutting down.
     if [ -f /etc/nologin ]
@@ -174,8 +176,10 @@ start)
     fi
 
     # Initialize files.
-    >/var/run/utmp				# /etc/utmp keeps track of logins
-    >/var/run/utmpx				# /etc/utmpx keeps track of logins
+    if ! : > /var/run/utmp || ! : > /var/run/utmpx; then
+        echo "MINIX boot: cannot initialize login accounting" >&2
+        exit 1
+    fi
 
     # Edit settings for boot system services
     if [ "`sysenv skip_boot_config`" != 1 ]
@@ -248,7 +252,9 @@ stop)
 esac
 
 # Further initialization.
-test -f /usr/etc/rc && sh /usr/etc/rc $action
+if [ -f /usr/etc/rc ]; then
+    sh /usr/etc/rc "$action" || exit 1
+fi
 test -f /usr/local/etc/rc && sh /usr/local/etc/rc $action
 
 # Any messages?

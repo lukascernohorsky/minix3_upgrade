@@ -207,7 +207,10 @@ fix_iplt(void)
 }
 #endif
 
-#if defined(__x86_64__) || defined(__i386__)
+/* MINIX's exec loaders do not provide AT_PHDR/AT_PHNUM for static PIE.
+ * Do not interpret an unsupported startup ABI as a relocation table.
+ * Normal ET_EXEC binaries and the dynamic loader have their own paths. */
+#if (defined(__x86_64__) || defined(__i386__)) && !defined(__minix)
 #  define HAS_RELOCATE_SELF
 #  if defined(__x86_64__)
 #  define RELA

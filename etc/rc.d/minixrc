@@ -10,8 +10,13 @@
 $_rc_subr_loaded . /etc/rc.subr
 
 name="minixrc"
-start_cmd="sh /etc/rc.minix start"
+start_cmd="minixrc_start"
 stop_cmd="sh /etc/rc.minix stop"
+
+minixrc_start()
+{
+	sh /etc/rc.minix start || stop_boot
+}
 
 load_rc_config $name
 run_rc_command "$1"

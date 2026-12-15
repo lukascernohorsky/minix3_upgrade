@@ -25,6 +25,13 @@ create_ramdisk()
 		return 1
 	fi
 
+	# Validate before mounting over the original /var.
+	if [ "$2" = /var ] && [ ! -d /mnt/run ]; then
+		echo "MINIX boot: /var/run missing in RAM disk" >&2
+		umount /mnt > /dev/null || :
+		return 1
+	fi
+
 	if ! umount /mnt > /dev/null ||
 	   ! mount "/dev/$1" "$2" > /dev/null; then
 		echo "MINIX boot: cannot mount RAM disk for $2" >&2

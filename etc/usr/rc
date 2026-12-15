@@ -314,7 +314,11 @@ start)
     else	mkdir /tmp/log
     		rm -f /var/log || true
 		ln -s /tmp/log /var/log || true
-		. /etc/rc.cd
+		# The boot CD RAM disks are already mounted by /etc/rc.minix.
+		# Reformatting a mounted RAM disk would destroy its contents.
+		if [ -z "$bootcd" ]; then
+		    . /etc/rc.cd || exit 1
+		fi
     fi
 
     echo .
