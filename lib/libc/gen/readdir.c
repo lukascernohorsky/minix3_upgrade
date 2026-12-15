@@ -97,7 +97,6 @@ _readdir_unlocked(DIR *dirp, int skipdeleted)
 		if (dp->d_type == DT_WHT && (dirp->dd_flags & DTF_HIDEW))
 			continue;
 #endif /* !defined(__minix) */
-			continue;
 		return dp;
 	}
 
