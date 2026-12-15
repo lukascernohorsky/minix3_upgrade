@@ -142,7 +142,7 @@ jobs:
           CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86.iso bash releasetools/x86_cdimage.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/04-iso.log"
           test -s minix_x86.iso
           file minix_x86.iso | tee "$RUNNER_TEMP/minix-results/04-iso-info.log"
-      - name: Verify raw HDD and ISO reach guest login in QEMU
+      - name: Verify native HDD and ISO console authentication in QEMU
         shell: bash
         run: |
           python3 - <<'PY'
@@ -172,6 +172,15 @@ jobs:
               return bool(re.search(r"(?:^|[ \t])login:[ \t]*$", s.replace("\r", "\n"),
                                     re.MULTILINE | re.IGNORECASE))
           
+          def shell_prompt(s):
+              return bool(re.search(r"(?:^|[ \t])#[ \t]*$", s.replace("\r", "\n"),
+                                    re.MULTILINE))
+
+          def root_shell_verified(s):
+              # The command line itself contains a substitution, not this token.
+              return bool(re.search(r"^minix-0-ok[ \t]*$", s.replace("\r", "\n"),
+                                    re.MULTILINE))
+
           # Exercise the positive and negative verdict paths before launching QEMU.
           sample = b"".join(bytes((c, 7)) for c in b"minix login: ".ljust(80))
           assert login_prompt(vga_text(sample))
@@ -179,13 +188,19 @@ jobs:
           assert not login_prompt("Loading mod12_init\nWelcome to MINIX")
           assert not login_prompt('Type "root" at the login prompt, and hit enter.')
           assert not login_prompt("login: failed")
+          assert shell_prompt("Welcome to MINIX\n# ")
+          assert not root_shell_verified("# echo minix-$(id -u)-ok")
+          assert not root_shell_verified("minix-100-ok")
+          assert root_shell_verified("# echo minix-$(id -u)-ok\nminix-0-ok\n# ")
           
           def boot(label, extra):
               sockpath = out / (label + ".sock")
               serial = out / (label + "-serial.log")
               raw = out / (label + "-vga.bin")
               console = out / (label + "-console.txt")
-              status = {"login": False, "reason": "boot deadline exceeded"}
+              status = {"login": False, "prompt": False, "reason": "boot deadline exceeded"}
+              phase = "boot"
+              phase_deadline = None
               # CD initialization may have to wait for the real random driver.
               deadline = 420 if label.startswith("iso") else 180
               proc = None
@@ -227,6 +242,19 @@ jobs:
                                       if "return" in msg:
                                           return msg["return"]
           
+                              def type_console(value):
+                                  specials = {" ": ("spc",), "\n": ("ret",),
+                                              "-": ("minus",), "$": ("shift", "4"),
+                                              "(": ("shift", "9"), ")": ("shift", "0")}
+                                  for ch in value:
+                                      keys = specials.get(ch, (ch,))
+                                      cmd("send-key", {
+                                          "keys": [{"type": "qcode", "data": k}
+                                                   for k in keys],
+                                          "hold-time": 50,
+                                      })
+                                      time.sleep(.12)
+
                               cmd("qmp_capabilities")
                               start = time.monotonic()
                               next_capture = 0
@@ -250,7 +278,10 @@ jobs:
                                   vm_status = cmd("query-status")
                                   if not vm_status.get("running"):
                                       raise RuntimeError("QEMU stopped: " + str(vm_status))
-                                  if fatal or matched or elapsed >= deadline or (
+                                  verified = (phase == "command" and root_shell_verified(screen))
+                                  expired = (elapsed >= deadline if phase == "boot" else
+                                             elapsed >= phase_deadline)
+                                  if fatal or verified or (phase == "boot" and matched) or expired or (
                                           next_capture < len(captures) and
                                           elapsed >= captures[next_capture]):
                                       cmd("screendump", {"filename": str(
@@ -258,22 +289,34 @@ jobs:
                                       if next_capture < len(captures):
                                           next_capture += 1
                                   if fatal:
-                                      status = {"login": False,
+                                      status = {"login": False, "prompt": phase != "boot",
                                                 "reason": "guest startup error: " + fatal.group(0),
                                                 "seconds": round(elapsed, 1)}
                                       break
-                                  if matched:
-                                      status = {"login": True, "reason": "guest login prompt",
+                                  if verified:
+                                      status = {"login": True, "prompt": True,
+                                                "reason": "root authenticated; shell command returned UID 0",
                                                 "seconds": round(elapsed, 1)}
                                       break
-                                  if elapsed >= deadline:
+                                  if expired:
+                                      status = {"login": False, "prompt": phase != "boot",
+                                                "reason": ("boot deadline exceeded" if phase == "boot"
+                                                           else "console login/command deadline: " + phase)}
                                       registers = cmd("human-monitor-command",
                                                       {"command-line": "info registers"})
                                       (out / (label + "-registers.txt")).write_text(registers)
                                       break
-                                  time.sleep(5)
+                                  if phase == "boot" and login_prompt(screen):
+                                      type_console("root\n")
+                                      phase = "authenticate"
+                                      phase_deadline = elapsed + 60
+                                  elif phase == "authenticate" and shell_prompt(screen):
+                                      type_console("echo minix-$(id -u)-ok\n")
+                                      phase = "command"
+                                      phase_deadline = elapsed + 60
+                                  time.sleep(5 if phase == "boot" else 1)
                   except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-                      status = {"login": False, "reason": str(exc)}
+                      status = {"login": False, "prompt": phase != "boot", "reason": str(exc)}
                   finally:
                       if proc is not None and proc.poll() is None:
                           proc.terminate()
@@ -300,7 +343,7 @@ jobs:
                   return {label: {"login": False, "reason": "image missing"}}
               result[label] = boot(label, extra + ["-boot", order])
               # A direct-kernel retry cannot fix an observed userland crash.
-              if (not result[label]["login"] and
+              if (not result[label]["login"] and not result[label].get("prompt") and
                       not result[label]["reason"].startswith("guest startup error:")):
                   files = [moddir / "kernel"] + [moddir / m for m in modules]
                   if all(p.is_file() for p in files):
@@ -324,7 +367,7 @@ jobs:
                   summary.write("- " + label + ": " + ("PASS" if result["login"] else "FAIL")
                                 + " (" + result["reason"].replace("\n", " ") + ")\n")
           if not all(results[label]["login"] for label, *_ in media):
-              raise SystemExit("BIOS boot did not reach guest login on both images")
+              raise SystemExit("Native BIOS boot did not authenticate and execute a root shell command on both images")
           PY
       - name: Symbolize MINIX userspace boot crashes
         if: ${{ failure() && !cancelled() }}
