@@ -101,3 +101,12 @@ before ExitBootServices, and retries a stale key without allocation. The
 caller still needs to load the real kernel and modules. The x64 build itself
 is not yet verified: the MINIX source tree lacks sys/arch/amd64 headers and
 several newer shared disk/boot interfaces used by the imported EFI frontend.
+
+Run 49647683388 passed the shared EFI launch regression. Add the bounded
+MINIX ELF32 image loader to bootx64 sources. It validates Multiboot v1,
+ELF program headers, physical destinations and entry, reserves the exact
+physical kernel range through EFI AllocateAddress, zeroes BSS and loads
+modules separately below 4 GiB. The file reader abstraction is intended
+for the native libsa filesystem interface. Focused CI uses the exact
+successful BIOS release ISO and verifies bytes and BSS with mocked EFI
+page allocation. This is not yet a production loader build or kernel boot.

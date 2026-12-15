@@ -6,6 +6,7 @@ NEWVERSWHAT=	"EFI Boot (x64)"
 
 EXTRA_SOURCES=	efibootx64.c startprog64.S multiboot64.S
 EXTRA_SOURCES+=	minix_mb1.c minix_efi_launch.c minix_multiboot1.S
+EXTRA_SOURCES+=	minix_efi_image.c
 
 COPTS+=		-mno-red-zone
 CPPFLAGS+=	-DEFI_FUNCTION_WRAPPER
