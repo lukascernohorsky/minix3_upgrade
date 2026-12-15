@@ -32,9 +32,9 @@ root authentication is verified. Do not treat firmware execution as a pass.
   on the ESP; load them from the MINIX filesystem.
 * Add a native FAT boot image to the installation ISO using the
   EFI El Torito platform ID 0xef, retaining the existing BIOS entry.
-  The current makefs cd9660 implementation only recognizes i386,
-  powerpc and mac variants; update and test its catalog generation
-  or use a verified compatible image builder.
+  The makefs cd9660 implementation now recognizes `bootimage=efi;file`;
+  verify the new catalog regression test against a built `nbmakefs`
+  before integrating native ESP generation into the release scripts.
 * Verify HDD and ISO independently under OVMF without CSM, then run
   the existing BIOS regression. Require authenticated root shell
   and command output, not firmware screenshots alone.

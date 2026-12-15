@@ -69,7 +69,7 @@ cd9660_add_boot_disk(iso9660_disk *diskStructure, const char *boot_info)
 	char *temp;
 	char *sysname;
 	char *filename;
-	struct cd9660_boot_image *new_image, *tmp_image;
+	struct cd9660_boot_image *new_image, *tmp_image, *last_match = NULL;
 
 	assert(boot_info != NULL);
 
@@ -103,6 +103,8 @@ cd9660_add_boot_disk(iso9660_disk *diskStructure, const char *boot_info)
 	/* Decode System */
 	if (strcmp(sysname, "i386") == 0)
 		new_image->system = ET_SYS_X86;
+	else if (strcmp(sysname, "efi") == 0)
+		new_image->system = ET_SYS_EFI;
 	else if (strcmp(sysname, "powerpc") == 0)
 		new_image->system = ET_SYS_PPC;
 	else if (strcmp(sysname, "macppc") == 0 ||
@@ -110,7 +112,7 @@ cd9660_add_boot_disk(iso9660_disk *diskStructure, const char *boot_info)
 		new_image->system = ET_SYS_MAC;
 	else {
 		warnx("boot disk system must be "
-		      "i386, powerpc, macppc, or mac68k");
+		      "i386, efi, powerpc, macppc, or mac68k");
 		free(temp);
 		free(new_image);
 		return 0;
@@ -148,6 +150,16 @@ cd9660_add_boot_disk(iso9660_disk *diskStructure, const char *boot_info)
 	if (diskStructure->verbose_level > 0)
 		printf("%s\n", mode_msg);
 
+	/* EFI El Torito images are non-emulated FAT images.  The 16-bit
+	 * load-sector count is in 512-byte units, rounded to ISO blocks. */
+	if (new_image->system == ET_SYS_EFI) {
+		if (stbuf.st_size <= 0 ||
+		    stbuf.st_size > (off_t)(65535 / 4) * 2048 ||
+		    stbuf.st_size % 512 != 0)
+			errx(EXIT_FAILURE, "invalid EFI El Torito image size");
+		new_image->targetMode = ET_MEDIA_NOEM;
+	}
+
 	new_image->size = stbuf.st_size;
 	new_image->num_sectors =
 	    howmany(new_image->size, diskStructure->sectorSize) *
@@ -161,17 +173,18 @@ cd9660_add_boot_disk(iso9660_disk *diskStructure, const char *boot_info)
 	new_image->bootable = ET_BOOTABLE;
 	/* Add boot disk */
 
-	/* Group images for the same platform together. */
+	/* Keep platform groups contiguous and preserve the first boot image
+	 * as the default.  In particular, adding EFI must not replace BIOS. */
 	TAILQ_FOREACH(tmp_image, &diskStructure->boot_images, image_list) {
-		if (tmp_image->system != new_image->system)
-			break;
+		if (tmp_image->system == new_image->system)
+			last_match = tmp_image;
 	}
-
-	if (tmp_image == NULL) {
-		TAILQ_INSERT_HEAD(&diskStructure->boot_images, new_image,
+	if (last_match != NULL)
+		TAILQ_INSERT_AFTER(&diskStructure->boot_images, last_match,
+		    new_image, image_list);
+	else
+		TAILQ_INSERT_TAIL(&diskStructure->boot_images, new_image,
 		    image_list);
-	} else
-		TAILQ_INSERT_BEFORE(tmp_image, new_image, image_list);
 
 	new_image->serialno = diskStructure->image_serialno++;
 
@@ -272,7 +285,7 @@ cd9660_boot_setup_default_entry(struct cd9660_boot_image *disk)
 	ie->boot_indicator[0] = disk->bootable;
 	ie->media_type[0] = disk->targetMode;
 	cd9660_721(disk->loadSegment, ie->load_segment);
-	ie->system_type[0] = disk->system;
+	ie->system_type[0] = disk->system == ET_SYS_EFI ? 0 : disk->system;
 	cd9660_721(disk->num_sectors, ie->sector_count);
 	cd9660_731(disk->sector, ie->load_rba);
 
@@ -312,7 +325,7 @@ cd9660_boot_setup_section_entry(struct cd9660_boot_image *disk)
 
 	se = &entry->entry_data.SE;
 
-	se->boot_indicator[0] = ET_BOOTABLE;
+	se->boot_indicator[0] = disk->bootable;
 	se->media_type[0] = disk->targetMode;
 	cd9660_721(disk->loadSegment, se->load_segment);
 	cd9660_721(disk->num_sectors, se->sector_count);
@@ -338,131 +351,85 @@ cd9660_boot_get_system_type(struct cd9660_boot_image *disk)
 int
 cd9660_setup_boot(iso9660_disk *diskStructure, int first_sector)
 {
-	int sector;
-	int used_sectors;
-	int num_entries = 0;
-	int catalog_sectors;
-	struct boot_catalog_entry *x86_head, *mac_head, *ppc_head,
-		*valid_entry, *default_entry, *temp, *head, **headp, *next;
-	struct cd9660_boot_image *tmp_disk;
+	int sector, used_sectors, num_entries, catalog_sectors;
+	int last_platform, section_count;
+	struct boot_catalog_entry *valid_entry, *default_entry, *tail, *head;
+	struct cd9660_boot_image *first, *tmp_disk;
 
-	headp = NULL;
-	x86_head = mac_head = ppc_head = NULL;
-
-	/* If there are no boot disks, don't bother building boot information */
-	if (TAILQ_EMPTY(&diskStructure->boot_images))
+	first = TAILQ_FIRST(&diskStructure->boot_images);
+	if (first == NULL)
 		return 0;
 
-	/* Point to catalog: For now assume it consumes one sector */
-	ELTORITO_DPRINTF(("Boot catalog will go in sector %d\n", first_sector));
 	diskStructure->boot_catalog_sector = first_sector;
 	cd9660_bothendian_dword(first_sector,
-		diskStructure->boot_descriptor->boot_catalog_pointer);
+	    diskStructure->boot_descriptor->boot_catalog_pointer);
 
-	/* Step 1: Generate boot catalog */
-	/* Step 1a: Validation entry */
-	valid_entry = cd9660_boot_setup_validation_entry(ET_SYS_X86);
+	valid_entry = cd9660_boot_setup_validation_entry(first->system);
 	if (valid_entry == NULL)
 		return -1;
 
-	/*
-	 * Count how many boot images there are,
-	 * and how many sectors they consume.
-	 */
-	num_entries = 1;
+	/* One validation entry, one initial entry, and a section header
+	 * for each subsequent platform group (including the initial
+	 * platform if it has more than one image). */
+	num_entries = 2;
 	used_sectors = 0;
-
+	last_platform = -1;
 	TAILQ_FOREACH(tmp_disk, &diskStructure->boot_images, image_list) {
-		used_sectors += tmp_disk->num_sectors;
-
-		/* One default entry per image */
+		/* Image offsets use ISO logical blocks, not 512-byte sectors. */
+		used_sectors += howmany(tmp_disk->size, diskStructure->sectorSize);
+		if (tmp_disk == first)
+			continue;
 		num_entries++;
+		if (last_platform != tmp_disk->system) {
+			num_entries++;
+			last_platform = tmp_disk->system;
+		}
 	}
-	catalog_sectors = howmany(num_entries * 0x20, diskStructure->sectorSize);
+	catalog_sectors = howmany(num_entries * ET_BOOT_ENTRY_SIZE,
+	    diskStructure->sectorSize);
 	used_sectors += catalog_sectors;
 
-	if (diskStructure->verbose_level > 0) {
-		printf("%s: there will be %i entries consuming %i sectors. "
-		       "Catalog is %i sectors\n", __func__, num_entries,
-		       used_sectors, catalog_sectors);
-	}
-
-	/* Populate sector numbers */
 	sector = first_sector + catalog_sectors;
 	TAILQ_FOREACH(tmp_disk, &diskStructure->boot_images, image_list) {
 		tmp_disk->sector = sector;
-		sector += tmp_disk->num_sectors;
+		sector += howmany(tmp_disk->size, diskStructure->sectorSize);
 	}
 
 	LIST_INSERT_HEAD(&diskStructure->boot_entries, valid_entry, ll_struct);
-
-	/* Step 1b: Initial/default entry */
-	/* TODO : PARAM */
-	tmp_disk = TAILQ_FIRST(&diskStructure->boot_images);
-	default_entry = cd9660_boot_setup_default_entry(tmp_disk);
-	if (default_entry == NULL) {
-		warnx("Error: memory allocation failed in cd9660_setup_boot");
+	default_entry = cd9660_boot_setup_default_entry(first);
+	if (default_entry == NULL)
 		return -1;
-	}
-
 	LIST_INSERT_AFTER(valid_entry, default_entry, ll_struct);
+	tail = default_entry;
+	head = NULL;
+	section_count = 0;
 
-	/* Todo: multiple default entries? */
+	for (tmp_disk = TAILQ_NEXT(first, image_list); tmp_disk != NULL;
+	    tmp_disk = TAILQ_NEXT(tmp_disk, image_list)) {
+		struct boot_catalog_entry *entry;
 
-	tmp_disk = TAILQ_NEXT(tmp_disk, image_list);
-
-	temp = default_entry;
-
-	/* If multiple boot images are given : */
-	while (tmp_disk != NULL) {
-		/* Step 2: Section header */
-		switch (tmp_disk->system) {
-		case ET_SYS_X86:
-			headp = &x86_head;
-			break;
-		case ET_SYS_PPC:
-			headp = &ppc_head;
-			break;
-		case ET_SYS_MAC:
-			headp = &mac_head;
-			break;
-		default:
-			warnx("%s: internal error: unknown system type",
-			    __func__);
-			return -1;
-		}
-
-		if (*headp == NULL) {
-			head =
-			    cd9660_boot_setup_section_head(tmp_disk->system);
-			if (head == NULL) {
-				warnx("Error: memory allocation failed in "
-				      "cd9660_setup_boot");
+		if (head == NULL ||
+		    head->entry_data.SH.platform_id[0] != tmp_disk->system) {
+			head = cd9660_boot_setup_section_head(tmp_disk->system);
+			if (head == NULL)
 				return -1;
-			}
-			LIST_INSERT_AFTER(default_entry, head, ll_struct);
-			*headp = head;
-		} else
-			head = *headp;
-
-		head->entry_data.SH.num_section_entries[0]++;
-
-		/* Step 2a: Section entry and extensions */
-		temp = cd9660_boot_setup_section_entry(tmp_disk);
-		if (temp == NULL) {
-			warn("%s: cd9660_boot_setup_section_entry", __func__);
-			return -1;
+			LIST_INSERT_AFTER(tail, head, ll_struct);
+			tail = head;
+			section_count = 0;
 		}
+		if (section_count == 65535)
+			errx(EXIT_FAILURE, "too many El Torito section entries");
+		cd9660_721(++section_count,
+		    head->entry_data.SH.num_section_entries);
 
-		while ((next = LIST_NEXT(head, ll_struct)) != NULL &&
-		       next->entry_type == ET_ENTRY_SE)
-			head = next;
-
-		LIST_INSERT_AFTER(head, temp, ll_struct);
-		tmp_disk = TAILQ_NEXT(tmp_disk, image_list);
+		entry = cd9660_boot_setup_section_entry(tmp_disk);
+		if (entry == NULL)
+			return -1;
+		LIST_INSERT_AFTER(tail, entry, ll_struct);
+		tail = entry;
 	}
-
-	/* TODO: Remaining boot disks when implemented */
+	if (head != NULL)
+		head->entry_data.SH.header_indicator[0] = ET_SECTION_HEADER_LAST;
 
 	return first_sector + used_sectors;
 }
