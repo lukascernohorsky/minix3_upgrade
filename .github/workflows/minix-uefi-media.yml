@@ -1,0 +1,50 @@
+name: MINIX native EFI media checks
+on:
+  push:
+    branches: [build-e2e-uefi-probe]
+    paths:
+      - '.github/workflows/minix-uefi-media.yml'
+      - 'usr.sbin/makefs/**'
+      - 'releasetools/x86_hdimage.sh'
+      - 'releasetools/image.functions'
+      - 'releasetools/tests/test_uefi_eltorito.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  media:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      LC_ALL: C
+      TZ: UTC
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release scripts
+        run: |
+          bash -n releasetools/x86_hdimage.sh
+          bash -n releasetools/image.functions
+          ! grep -Ei 'grub' releasetools/x86_hdimage.sh releasetools/image.functions
+          python3 -m py_compile releasetools/tests/test_uefi_eltorito.py
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex gawk zlib1g-dev libncurses-dev libssl-dev python3 perl
+      - name: Bootstrap only the host tools required for makefs
+        shell: bash
+        run: |
+          sh build.sh -O "$RUNNER_TEMP/obj" -T "$RUNNER_TEMP/tools" -D "$RUNNER_TEMP/dest" -m i386 -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no makewrapper
+          make="$RUNNER_TEMP/tools/bin/nbmake-i386"
+          "$make" -C tools obj-host-mkdep obj-compat obj-binstall
+          "$make" -C tools -j 2 dependall-host-mkdep dependall-compat dependall-binstall
+          "$make" -C tools install-host-mkdep install-compat install-binstall
+          for tool in mktemp sed pax makefs; do
+            "$make" -C tools "obj-$tool"
+            "$make" -C tools -j 2 "dependall-$tool"
+            "$make" -C tools "install-$tool"
+          done
+          test -x "$RUNNER_TEMP/tools/bin/nbmakefs"
+      - name: Test BIOS-only, EFI-only and hybrid El Torito catalogs
+        run: python3 releasetools/tests/test_uefi_eltorito.py "$RUNNER_TEMP/tools/bin/nbmakefs"
