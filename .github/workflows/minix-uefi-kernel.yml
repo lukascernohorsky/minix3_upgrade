@@ -5,6 +5,11 @@ on:
     paths:
       - '.github/workflows/minix-uefi-kernel.yml'
       - 'sys/arch/i386/stand/efiboot/minix_efi_image.*'
+      - 'sys/arch/i386/stand/efiboot/minix_efi_boot.*'
+      - 'sys/arch/i386/stand/efiboot/minix_efi_launch.*'
+      - 'sys/arch/i386/stand/efiboot/minix_mb1.*'
+      - 'releasetools/tests/uefi-handoff/real_efi_main.c'
+      - 'releasetools/tests/uefi-handoff/boot_real.py'
       - 'releasetools/tests/uefi-handoff/test_image.c'
   workflow_dispatch:
 permissions:
@@ -13,7 +18,7 @@ permissions:
 jobs:
   kernel:
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,14 +33,14 @@ jobs:
       - name: Install host prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential xorriso
+          sudo apt-get install -y build-essential xorriso qemu-system-x86 ovmf dosfstools mtools
       - name: Extract the real kernel and twelve boot modules
         shell: bash
         run: |
           set -eux
           cd images
-          gzip -d minix_x86.iso.gz
-          grep ' minix_x86.iso$' SHA256SUMS.raw | sha256sum -c -
+          gzip -d minix_x86.iso.gz minix_x86.img.gz
+          sha256sum -c SHA256SUMS.raw
           xorriso -osirrox on -indev minix_x86.iso -extract /boot/minix_default "$RUNNER_TEMP/minix-kernel"
           readelf -h -l "$RUNNER_TEMP/minix-kernel/kernel"
       - name: Exercise production image loader with real MINIX files
@@ -47,3 +52,43 @@ jobs:
           gcc -std=c11 -O2 -Wall -Wextra -Werror -fshort-wchar -DGNU_EFI_USE_MS_ABI -I"$inc" -I"$inc/x86_64" -I"$inc/protocol" -I"$src" "$src/minix_efi_image.c" releasetools/tests/uefi-handoff/test_image.c -o "$RUNNER_TEMP/test-image"
           cd "$RUNNER_TEMP/minix-kernel"
           "$RUNNER_TEMP/test-image" kernel mod01_ds mod02_rs mod03_pm mod04_sched mod05_vfs mod06_memory mod07_tty mod08_mib mod09_vm mod10_pfs mod11_mfs mod12_init
+      - name: Build integration EFI application using shared production sources
+        shell: bash
+        run: |
+          set -eux
+          out="$RUNNER_TEMP/real-efi"
+          mkdir -p "$out"
+          inc=sys/external/bsd/gnu-efi/dist/inc
+          src=sys/arch/i386/stand/efiboot
+          flags=(-m64 -O2 -Wall -Wextra -Werror -ffreestanding -fshort-wchar -fpie -mno-red-zone -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -DGNU_EFI_USE_MS_ABI -I"$inc" -I"$inc/x86_64" -I"$inc/protocol" -I"$src")
+          for unit in minix_mb1 minix_efi_launch minix_efi_image minix_efi_boot; do
+            gcc "${flags[@]}" -c "$src/$unit.c" -o "$out/$unit.o"
+          done
+          gcc "${flags[@]}" -c releasetools/tests/uefi-handoff/real_efi_main.c -o "$out/main.o"
+          gcc -c -m64 "$src/bootx64/minix_multiboot1.S" -o "$out/handoff.o"
+          for obj in "$out"/*.o; do
+            objcopy --remove-section .comment --remove-section .note.GNU-stack "$obj"
+          done
+          ld -mi386pep --subsystem 10 --entry efi_main --image-base 0x10000000 --enable-reloc-section -o "$out/BOOTX64.EFI" "$out"/*.o
+          python3 releasetools/tests/uefi-handoff/check_pe.py "$out/BOOTX64.EFI"
+      - name: Boot real MINIX kernel under OVMF (kernel banner gate)
+        shell: bash
+        run: |
+          set -eux
+          out="$RUNNER_TEMP/real-efi"
+          truncate -s 64M "$out/esp.img"
+          mkfs.fat -F 32 -s 1 "$out/esp.img"
+          mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT ::/MINIX
+          mcopy -i "$out/esp.img" "$out/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+          mcopy -i "$out/esp.img" "$RUNNER_TEMP/minix-kernel/kernel" "$RUNNER_TEMP/minix-kernel"/mod* ::/MINIX/
+          python3 releasetools/tests/uefi-handoff/boot_real.py images/minix_x86.img "$out"
+      - name: Preserve real kernel boot evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-real-uefi-probe
+          path: |
+            ${{ runner.temp }}/real-efi/*.log
+            ${{ runner.temp }}/real-efi/*.ppm
+            ${{ runner.temp }}/real-efi/*.txt
+          if-no-files-found: warn

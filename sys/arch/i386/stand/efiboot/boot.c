@@ -661,7 +661,11 @@ command_multiboot(char *arg)
 	char *filename;
 
 	filename = arg;
+	#ifdef MINIX_EFI_NATIVE
+	if (minix_efi_exec(filename, gettrailer(arg)) < 0)
+#else
 	if (exec_multiboot(filename, gettrailer(arg)) < 0)
+#endif
 		printf("multiboot: %s: %s\n", sprint_bootsel(filename),
 		       strerror(errno));
 	else

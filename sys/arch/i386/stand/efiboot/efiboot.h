@@ -62,6 +62,9 @@ extern enum efi_reloc_type {
 extern u_long efi_kernel_size;
 extern bool efi_cleanuped;
 void efi_cleanup(void);
+#ifdef MINIX_EFI_NATIVE
+int minix_efi_exec(const char *, const char *);
+#endif
 
 /* efichar.c */
 size_t ucs2len(const CHAR16 *);

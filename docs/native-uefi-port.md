@@ -110,3 +110,14 @@ modules separately below 4 GiB. The file reader abstraction is intended
 for the native libsa filesystem interface. Focused CI uses the exact
 successful BIOS release ISO and verifies bytes and BSS with mocked EFI
 page allocation. This is not yet a production loader build or kernel boot.
+
+Both runs 49649495284 and 49649495050 passed. Add minix_efi_boot to share
+ordered kernel/server loading and cleanup. The native x64 multiboot command
+now calls a libsa file adapter (not yet a verified complete native build).
+A separate integration EFI application reads the same real files from a
+TEMPORARY FAT ESP appended to a disposable copy of the exact BIOS HDD;
+this deliberately isolates kernel execution from native MINIXFS3 issues.
+The OVMF gate requires a serial kernel banner and all twelve load stages;
+it does not establish root login. Production media still must not duplicate
+kernel/modules on ESP. The first implementation uses the existing fixed
+12-module release layout; alternate module lists need separate support.
