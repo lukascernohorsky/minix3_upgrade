@@ -148,6 +148,7 @@
 ./usr/include/i386/kcore.h                              minix-comp
 ./usr/include/i386/limits.h                             minix-comp
 ./usr/include/i386/lock.h                               minix-comp
+./usr/include/i386/lwp_private.h                        minix-comp
 ./usr/include/i386/math.h                               minix-comp
 ./usr/include/i386/mcontext.h                           minix-comp
 ./usr/include/i386/memory.h                             minix-comp
@@ -207,6 +208,7 @@
 ./usr/include/x86/intr.h                                minix-comp
 ./usr/include/x86/intrdefs.h                            minix-comp
 ./usr/include/x86/lock.h                                minix-comp
+./usr/include/x86/lwp_private.h                         minix-comp
 ./usr/include/x86/math.h                                minix-comp
 ./usr/include/x86/mtrr.h                                minix-comp
 ./usr/include/x86/mutex.h                               minix-comp

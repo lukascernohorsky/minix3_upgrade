@@ -814,6 +814,9 @@
 ./usr/lib/libblacklist.so.0                             minix-base
 ./usr/lib/libblacklist.so.0.0                           minix-base
 ./usr/lib/libblacklist_pic.a                            minix-base
+./usr/lib/libbozohttpd.so                               minix-base
+./usr/lib/libbozohttpd.so.1                             minix-base
+./usr/lib/libbozohttpd.so.1.0                           minix-base
 ./usr/lib/libbz2.so                                     minix-base
 ./usr/lib/libbz2.so.1                                   minix-base
 ./usr/lib/libbz2.so.1.1                                 minix-base
@@ -1022,7 +1025,9 @@
 ./usr/lib/lua/5.1/sqlite.so                             minix-base      obsolete
 ./usr/lib/lua/5.1/syslog.so                             minix-base      obsolete
 ./usr/lib/lua/5.3                                       minix-base
+./usr/lib/lua/5.3/bozohttpd.so                          minix-base
 ./usr/lib/lua/5.3/gpio.so                               minix-base
+./usr/lib/lua/5.3/libm.so                               minix-base
 ./usr/lib/lua/5.3/sqlite.so                             minix-base
 ./usr/lib/lua/5.3/syslog.so                             minix-base
 ./usr/lib/minlib.pc                                     minix-base      obsolete
@@ -1032,6 +1037,7 @@
 ./usr/lib/pkgconfig/atf-sh.pc                           minix-base      atf
 ./usr/lib/pkgconfig/kyua-testers.pc                     minix-base      kyua
 ./usr/lib/pkgconfig/libcrypto.pc                        minix-base      crypto
+./usr/lib/pkgconfig/libedit.pc                          minix-base
 ./usr/lib/pkgconfig/libssl.pc                           minix-base      crypto
 ./usr/lib/pkgconfig/lutok.pc                            minix-base      kyua
 ./usr/lib/pkgconfig/openssl.pc                          minix-base      crypto

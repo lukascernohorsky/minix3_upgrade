@@ -80,6 +80,7 @@
 ./usr/include/bitstring.h                               minix-comp
 ./usr/include/blacklist.h                               minix-comp
 ./usr/include/bm.h                                      minix-comp
+./usr/include/bozohttpd.h                               minix-comp
 ./usr/include/bzlib.h                                   minix-comp
 ./usr/include/c++                                       minix-comp      libcxx
 ./usr/include/c++/__bit_reference                       minix-comp      libcxx
@@ -292,6 +293,7 @@
 ./usr/include/disktab.h                                 minix-comp
 ./usr/include/dlfcn.h                                   minix-comp
 ./usr/include/elf.h                                     minix-comp
+./usr/include/endian.h                                  minix-comp
 ./usr/include/env.h                                     minix-comp      obsolete
 ./usr/include/err.h                                     minix-comp
 ./usr/include/errno.h                                   minix-comp
@@ -350,6 +352,8 @@
 ./usr/include/fts.h                                     minix-comp
 ./usr/include/ftw.h                                     minix-comp
 ./usr/include/fuse.h                                    minix-comp
+./usr/include/fuse_log.h                                minix-comp
+./usr/include/fuse_lowlevel.h                           minix-comp
 ./usr/include/fuse_opt.h                                minix-comp
 ./usr/include/g++                                       minix-comp
 ./usr/include/g++/FlexLexer.h                           minix-comp
@@ -1357,6 +1361,8 @@
 ./usr/include/netinet/ip_mroute.h                       minix-comp
 ./usr/include/netinet/ip_var.h                          minix-comp
 ./usr/include/netinet/pim_var.h                         minix-comp
+./usr/include/netinet/sctp.h                            minix-comp
+./usr/include/netinet/sctp_uio.h                        minix-comp
 ./usr/include/netinet/tcp.h                             minix-comp
 ./usr/include/netinet/tcp_debug.h                       minix-comp
 ./usr/include/netinet/tcp_fsm.h                         minix-comp
@@ -1519,6 +1525,26 @@
 ./usr/include/readline                                  minix-comp
 ./usr/include/readline/history.h                        minix-comp
 ./usr/include/readline/readline.h                       minix-comp
+./usr/include/refuse                                    minix-comp
+./usr/include/refuse/buf.h                              minix-comp
+./usr/include/refuse/chan.h                             minix-comp
+./usr/include/refuse/fs.h                               minix-comp
+./usr/include/refuse/legacy.h                           minix-comp
+./usr/include/refuse/poll.h                             minix-comp
+./usr/include/refuse/session.h                          minix-comp
+./usr/include/refuse/v11.h                              minix-comp
+./usr/include/refuse/v21.h                              minix-comp
+./usr/include/refuse/v22.h                              minix-comp
+./usr/include/refuse/v23.h                              minix-comp
+./usr/include/refuse/v25.h                              minix-comp
+./usr/include/refuse/v26.h                              minix-comp
+./usr/include/refuse/v28.h                              minix-comp
+./usr/include/refuse/v29.h                              minix-comp
+./usr/include/refuse/v30.h                              minix-comp
+./usr/include/refuse/v32.h                              minix-comp
+./usr/include/refuse/v34.h                              minix-comp
+./usr/include/refuse/v35.h                              minix-comp
+./usr/include/refuse/v38.h                              minix-comp
 ./usr/include/regex.h                                   minix-comp
 ./usr/include/regexp.h                                  minix-comp
 ./usr/include/res_update.h                              minix-comp
@@ -1547,18 +1573,21 @@
 ./usr/include/ssp/strings.h                             minix-comp
 ./usr/include/ssp/unistd.h                              minix-comp
 ./usr/include/stab.h                                    minix-comp
+./usr/include/stdalign.h                                minix-comp
 ./usr/include/stdarg.h                                  minix-comp
 ./usr/include/stdbool.h                                 minix-comp
 ./usr/include/stddef.h                                  minix-comp
 ./usr/include/stdint.h                                  minix-comp
 ./usr/include/stdio.h                                   minix-comp
 ./usr/include/stdlib.h                                  minix-comp
+./usr/include/stdnoreturn.h                             minix-comp
 ./usr/include/string.h                                  minix-comp
 ./usr/include/stringlist.h                              minix-comp
 ./usr/include/strings.h                                 minix-comp
 ./usr/include/struct.h                                  minix-comp
 ./usr/include/sys                                       minix-comp
 ./usr/include/sys/acct.h                                minix-comp
+./usr/include/sys/acl.h                                 minix-comp
 ./usr/include/sys/agpio.h                               minix-comp
 ./usr/include/sys/aio.h                                 minix-comp
 ./usr/include/sys/ansi.h                                minix-comp
@@ -1592,6 +1621,7 @@
 ./usr/include/sys/common_wchar_limits.h                 minix-comp
 ./usr/include/sys/condvar.h                             minix-comp
 ./usr/include/sys/conf.h                                minix-comp
+./usr/include/sys/container_of.h                        minix-comp
 ./usr/include/sys/core.h                                minix-comp
 ./usr/include/sys/cpufreq.h                             minix-comp
 ./usr/include/sys/cpuio.h                               minix-comp
@@ -1612,6 +1642,7 @@
 ./usr/include/sys/domain.h                              minix-comp
 ./usr/include/sys/drvctlio.h                            minix-comp
 ./usr/include/sys/dvdio.h                               minix-comp
+./usr/include/sys/efiio.h                               minix-comp
 ./usr/include/sys/elf64.h                               minix-comp
 ./usr/include/sys/elf_common.h                          minix-comp
 ./usr/include/sys/elf_core.h                            minix-comp
@@ -1621,6 +1652,7 @@
 ./usr/include/sys/errno.h                               minix-comp
 ./usr/include/sys/evcnt.h                               minix-comp
 ./usr/include/sys/event.h                               minix-comp
+./usr/include/sys/eventfd.h                             minix-comp
 ./usr/include/sys/exec.h                                minix-comp
 ./usr/include/sys/exec_aout.h                           minix-comp
 ./usr/include/sys/exec_coff.h                           minix-comp
@@ -1629,6 +1661,7 @@
 ./usr/include/sys/exec_script.h                         minix-comp
 ./usr/include/sys/extattr.h                             minix-comp
 ./usr/include/sys/extent.h                              minix-comp
+./usr/include/sys/fault.h                               minix-comp
 ./usr/include/sys/fcntl.h                               minix-comp
 ./usr/include/sys/fd_set.h                              minix-comp
 ./usr/include/sys/fdio.h                                minix-comp
@@ -1639,10 +1672,13 @@
 ./usr/include/sys/flashio.h                             minix-comp
 ./usr/include/sys/float_ieee754.h                       minix-comp
 ./usr/include/sys/fstypes.h                             minix-comp
+./usr/include/sys/futex.h                               minix-comp
 ./usr/include/sys/gcq.h                                 minix-comp
 ./usr/include/sys/gmon.h                                minix-comp
 ./usr/include/sys/gpio.h                                minix-comp
 ./usr/include/sys/hash.h                                minix-comp
+./usr/include/sys/hook.h                                minix-comp
+./usr/include/sys/idtype.h                              minix-comp
 ./usr/include/sys/ieee754.h                             minix-comp
 ./usr/include/sys/intr.h                                minix-comp
 ./usr/include/sys/intrio.h                              minix-comp
@@ -1661,16 +1697,19 @@
 ./usr/include/sys/ioctl_compat.h                        minix-comp
 ./usr/include/sys/iostat.h                              minix-comp
 ./usr/include/sys/ipc.h                                 minix-comp
+./usr/include/sys/ipmi.h                                minix-comp
 ./usr/include/sys/jmp_buf.h                             minix-comp      obsolete
 ./usr/include/sys/joystick.h                            minix-comp
 ./usr/include/sys/kbdio.h                               minix-comp
 ./usr/include/sys/kcore.h                               minix-comp
+./usr/include/sys/kcov.h                                minix-comp
 ./usr/include/sys/kcpuset.h                             minix-comp
 ./usr/include/sys/kgdb.h                                minix-comp
 ./usr/include/sys/kmem.h                                minix-comp
 ./usr/include/sys/ksem.h                                minix-comp
 ./usr/include/sys/ksyms.h                               minix-comp
 ./usr/include/sys/ktrace.h                              minix-comp
+./usr/include/sys/localcount.h                          minix-comp
 ./usr/include/sys/localedef.h                           minix-comp
 ./usr/include/sys/lock.h                                minix-comp
 ./usr/include/sys/lockf.h                               minix-comp
@@ -1697,6 +1736,7 @@
 ./usr/include/sys/pcu.h                                 minix-comp
 ./usr/include/sys/pipe.h                                minix-comp
 ./usr/include/sys/pmc.h                                 minix-comp
+./usr/include/sys/pmf.h                                 minix-comp
 ./usr/include/sys/poll.h                                minix-comp
 ./usr/include/sys/pool.h                                minix-comp
 ./usr/include/sys/power.h                               minix-comp
@@ -1704,12 +1744,15 @@
 ./usr/include/sys/procfs.h                              minix-comp
 ./usr/include/sys/protosw.h                             minix-comp
 ./usr/include/sys/pset.h                                minix-comp
+./usr/include/sys/psref.h                               minix-comp
 ./usr/include/sys/ptrace.h                              minix-comp
 ./usr/include/sys/ptree.h                               minix-comp
 ./usr/include/sys/queue.h                               minix-comp
 ./usr/include/sys/quota.h                               minix-comp
 ./usr/include/sys/quotactl.h                            minix-comp
 ./usr/include/sys/radioio.h                             minix-comp
+./usr/include/sys/radixtree.h                           minix-comp
+./usr/include/sys/random.h                              minix-comp
 ./usr/include/sys/ras.h                                 minix-comp
 ./usr/include/sys/rbtree.h                              minix-comp
 ./usr/include/sys/reboot.h                              minix-comp
@@ -1726,8 +1769,10 @@
 ./usr/include/sys/select.h                              minix-comp
 ./usr/include/sys/selinfo.h                             minix-comp
 ./usr/include/sys/sem.h                                 minix-comp
+./usr/include/sys/semaphore.h                           minix-comp
 ./usr/include/sys/sha1.h                                minix-comp
 ./usr/include/sys/sha2.h                                minix-comp
+./usr/include/sys/sha3.h                                minix-comp
 ./usr/include/sys/shm.h                                 minix-comp
 ./usr/include/sys/siginfo.h                             minix-comp
 ./usr/include/sys/signal.h                              minix-comp
@@ -1744,8 +1789,10 @@
 ./usr/include/sys/stat.h                                minix-comp
 ./usr/include/sys/statfs.h                              minix-comp
 ./usr/include/sys/statvfs.h                             minix-comp
+./usr/include/sys/stdalign.h                            minix-comp
 ./usr/include/sys/stdarg.h                              minix-comp
 ./usr/include/sys/stdbool.h                             minix-comp
+./usr/include/sys/stddef.h                              minix-comp
 ./usr/include/sys/stdint.h                              minix-comp
 ./usr/include/sys/svrctl.h                              minix-comp
 ./usr/include/sys/swap.h                                minix-comp
@@ -1760,6 +1807,7 @@
 ./usr/include/sys/time.h                                minix-comp
 ./usr/include/sys/timeb.h                               minix-comp
 ./usr/include/sys/timepps.h                             minix-comp
+./usr/include/sys/timerfd.h                             minix-comp
 ./usr/include/sys/times.h                               minix-comp
 ./usr/include/sys/timespec.h                            minix-comp
 ./usr/include/sys/timex.h                               minix-comp
@@ -1789,9 +1837,11 @@
 ./usr/include/sys/vmmeter.h                             minix-comp
 ./usr/include/sys/vnode.h                               minix-comp
 ./usr/include/sys/vnode_if.h                            minix-comp
+./usr/include/sys/vnode_impl.h                          minix-comp
 ./usr/include/sys/wait.h                                minix-comp
 ./usr/include/sys/wapbl.h                               minix-comp
 ./usr/include/sys/wapbl_replay.h                        minix-comp
+./usr/include/sys/wchan.h                               minix-comp
 ./usr/include/sys/wdog.h                                minix-comp
 ./usr/include/sys/xattr.h                               minix-comp
 ./usr/include/sysexits.h                                minix-comp
@@ -1804,6 +1854,7 @@
 ./usr/include/time.h                                    minix-comp
 ./usr/include/ttyent.h                                  minix-comp
 ./usr/include/tzfile.h                                  minix-comp
+./usr/include/uchar.h                                   minix-comp
 ./usr/include/ucontext.h                                minix-comp
 ./usr/include/ucontextoffsets.h                         minix-comp
 ./usr/include/ufs                                       minix-comp
@@ -2022,6 +2073,8 @@
 ./usr/lib/libbind9_pic.a                                minix-comp
 ./usr/lib/libblockdriver.a                              minix-comp
 ./usr/lib/libblockdriver_pic.a                          minix-comp
+./usr/lib/libbozohttpd.a                                minix-comp
+./usr/lib/libbozohttpd_pic.a                            minix-comp
 ./usr/lib/libbz2.a                                      minix-comp
 ./usr/lib/libbz2_pic.a                                  minix-comp
 ./usr/lib/libc++.a                                      minix-comp      libcxx
@@ -2155,6 +2208,7 @@
 ./usr/lib/libwrap_pic.a                                 minix-comp
 ./usr/lib/libz.a                                        minix-comp
 ./usr/lib/libz_pic.a                                    minix-comp
+./usr/lib/sysident.o                                    minix-comp
 ./usr/libexec/cc1                                       minix-comp      gcccmds
 ./usr/libexec/cc1obj                                    minix-comp      gcccmds
 ./usr/libexec/cc1plus                                   minix-comp      gcccmds
