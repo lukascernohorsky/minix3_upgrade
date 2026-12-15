@@ -15,6 +15,7 @@ import time
 
 disk = pathlib.Path(sys.argv[1]).resolve()
 out = pathlib.Path(sys.argv[2]).resolve()
+kernel = pathlib.Path(sys.argv[3]).resolve()
 esp = out / "esp.img"
 # This is a disposable artifact copy verified against the reference SHA.
 with disk.open("r+b") as f:
@@ -81,6 +82,21 @@ def capture():
                 cmd("screendump", {"filename": str(out/"screen.ppm")})
                 regs = cmd("human-monitor-command", {"command-line": "info registers"})
                 (out/"registers.txt").write_text(json.dumps(regs, indent=2))
+                print("Registers:", regs)
+                for name in ("pic", "lapic", "irq"):
+                    info = cmd("human-monitor-command", {"command-line": "info " + name})
+                    (out/(name+".txt")).write_text(json.dumps(info, indent=2))
+                    print(name + ":", info)
+                pc = re.search(r"\bEIP=([0-9a-fA-F]+)", regs.get("return", ""))
+                if pc:
+                    address = int(pc.group(1), 16)
+                    with (out/"kernel-pc.txt").open("w") as trace:
+                        for argv in (["addr2line", "-f", "-C", "-e", str(kernel), hex(address)],
+                                     ["objdump", "-d", "--start-address="+hex(max(0, address-32)),
+                                      "--stop-address="+hex(address+32), str(kernel)]):
+                            result = subprocess.run(argv, capture_output=True, text=True)
+                            trace.write(result.stdout + result.stderr)
+                    print("Kernel PC:", (out/"kernel-pc.txt").read_text())
     except (OSError, ValueError) as e:
         print("QMP diagnostics unavailable:", e)
 

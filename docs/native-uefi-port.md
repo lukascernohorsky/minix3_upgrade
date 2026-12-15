@@ -131,3 +131,16 @@ kernel integration gate to a serial login and nonce-based shell checks
 console=tty00 configuration and untouched reference /etc/ttys. Preserve
 banner, serial and QMP diagnostics on failure; no VGA-text assumption under
 GOP. The test ESP still contains copies of kernel/modules, not production.
+
+Run 49654631697 timed out after the real kernel banner; the handoff run
+49654631712 passed. The captured i386 kernel PC was 0xf041fa81, CPL0,
+EFLAGS.IF=1, not halted. MINIX cstart defaults config_no_apic to 1 and
+bsp_finish_booting calibrates the PIT using PIC IRQ0. The EFI firmware
+need not leave LINT0 in virtual-wire mode. Normalize enabled xAPIC
+LINT0 to unmasked ExtINT, mask local timer/error vectors, stop the old
+local timer, clear TPR and enable the spurious vector before entering
+MINIX. No APIC MMIO if disabled, x2APIC, or above 4 GiB. This is a
+candidate fix pending real boot CI, not a confirmed root cause.
+The synthetic payload verifies xAPIC state where applicable. CI now
+symbolizes the previous PC and captures live PIC/LAPIC/IRQ and kernel
+PC diagnostics. RSDP handoff and x2APIC-only hardware remain unresolved.

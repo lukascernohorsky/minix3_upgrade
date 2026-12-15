@@ -88,6 +88,32 @@ test_payload_start:
 	popl	%eax
 	testl	$((1<<9)|(1<<10)), %eax
 	jnz	.Lfail
+	/* Check the same xAPIC virtual-wire state expected by MINIX. */
+	movl	$1, %eax
+	cpuid
+	testl	$(1<<9), %edx
+	jz	.Lpic_checked
+	movl	$0x1b, %ecx
+	rdmsr
+	testl	%edx, %edx
+	jnz	.Lpic_checked
+	movl	%eax, %ecx
+	andl	$((1<<11)|(1<<10)), %ecx
+	cmpl	$(1<<11), %ecx
+	jne	.Lpic_checked
+	andl	$0xfffff000, %eax
+	jz	.Lpic_checked
+	movl	0x350(%eax), %ecx
+	andl	$0x10700, %ecx
+	cmpl	$0x700, %ecx
+	jne	.Lfail
+	testl	$0x100, 0xf0(%eax)
+	jz	.Lfail
+	cmpl	$0, 0x80(%eax)
+	jne	.Lfail
+	testl	$0x10000, 0x320(%eax)
+	jz	.Lfail
+.Lpic_checked:
 	movb	$0x48, %al
 	outb	%al, $0xe9
 	movl	$0x10, %eax

@@ -8,6 +8,7 @@ on:
       - 'sys/arch/i386/stand/efiboot/minix_efi_boot.*'
       - 'sys/arch/i386/stand/efiboot/minix_efi_launch.*'
       - 'sys/arch/i386/stand/efiboot/minix_mb1.*'
+      - 'sys/arch/i386/stand/efiboot/bootx64/minix_multiboot1.S'
       - 'releasetools/tests/uefi-handoff/real_efi_main.c'
       - 'releasetools/tests/uefi-handoff/boot_real.py'
       - 'releasetools/tests/uefi-handoff/test_image.c'
@@ -43,6 +44,10 @@ jobs:
           sha256sum -c SHA256SUMS.raw
           xorriso -osirrox on -indev minix_x86.iso -extract /boot/minix_default "$RUNNER_TEMP/minix-kernel"
           readelf -h -l "$RUNNER_TEMP/minix-kernel/kernel"
+          # Symbolize the exact PC from the previous failure using the same
+          # verified reference kernel. Stripped images may only disassemble.
+          addr2line -f -C -e "$RUNNER_TEMP/minix-kernel/kernel" 0xf041fa81
+          objdump -d --start-address=0xf041fa60 --stop-address=0xf041faa0 "$RUNNER_TEMP/minix-kernel/kernel"
       - name: Exercise production image loader with real MINIX files
         shell: bash
         run: |
@@ -81,7 +86,7 @@ jobs:
           mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT ::/MINIX
           mcopy -i "$out/esp.img" "$out/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
           mcopy -i "$out/esp.img" "$RUNNER_TEMP/minix-kernel/kernel" "$RUNNER_TEMP/minix-kernel"/mod* ::/MINIX/
-          python3 releasetools/tests/uefi-handoff/boot_real.py images/minix_x86.img "$out"
+          python3 releasetools/tests/uefi-handoff/boot_real.py images/minix_x86.img "$out" "$RUNNER_TEMP/minix-kernel/kernel"
       - name: Preserve real kernel boot evidence
         if: always()
         uses: actions/upload-artifact@v4
