@@ -1,0 +1,81 @@
+name: MINIX native EFI handoff
+on:
+  push:
+    branches: [build-e2e-uefi-probe]
+    paths:
+      - '.github/workflows/minix-uefi-handoff.yml'
+      - 'sys/arch/i386/stand/efiboot/bootx64/minix_multiboot1.S'
+      - 'releasetools/tests/uefi-handoff/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  handoff:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install firmware and test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential qemu-system-x86 ovmf dosfstools mtools
+      - name: Build standalone x64 EFI handoff test
+        shell: bash
+        run: |
+          set -eux
+          out="$RUNNER_TEMP/handoff"
+          mkdir -p "$out"
+          inc=sys/external/bsd/gnu-efi/dist/inc
+          gcc -c -m64 -O2 -Wall -Wextra -Werror -ffreestanding -fshort-wchar -fpie -mno-red-zone -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -DGNU_EFI_USE_MS_ABI -I"$inc" -I"$inc/x86_64" -I"$inc/protocol" releasetools/tests/uefi-handoff/efi_main.c -o "$out/main.o"
+          gcc -c -m64 sys/arch/i386/stand/efiboot/bootx64/minix_multiboot1.S -o "$out/handoff.o"
+          gcc -c -m64 releasetools/tests/uefi-handoff/payload.S -o "$out/payload.o"
+          objcopy --remove-section .comment "$out/main.o"
+          ld -mi386pep --subsystem 10 --entry efi_main --image-base 0x10000000 --enable-reloc-section -o "$out/BOOTX64.EFI" "$out/main.o" "$out/handoff.o" "$out/payload.o"
+          objdump -p "$out/BOOTX64.EFI" | tee "$out/pe.txt"
+          grep -q 'EFI application' "$out/pe.txt"
+      - name: Boot the test application from an MBR EFI partition
+        shell: bash
+        run: |
+          set -eux
+          out="$RUNNER_TEMP/handoff"
+          truncate -s 16M "$out/esp.img"
+          mkfs.fat -F 16 "$out/esp.img"
+          mmd -i "$out/esp.img" ::/EFI ::/EFI/BOOT
+          mcopy -i "$out/esp.img" "$out/BOOTX64.EFI" ::/EFI/BOOT/BOOTX64.EFI
+          python3 - "$out" <<'PY'
+          import pathlib, struct, sys
+          out = pathlib.Path(sys.argv[1])
+          esp = (out / 'esp.img').read_bytes()
+          mbr = bytearray(512)
+          struct.pack_into('<B3sB3sII', mbr, 446, 0, b'\xff'*3, 0xef, b'\xff'*3, 2048, len(esp)//512)
+          mbr[510:] = b'\x55\xaa'
+          with (out / 'disk.img').open('wb') as f:
+              f.write(mbr)
+              f.seek(2048*512)
+              f.write(esp)
+          PY
+          code=/usr/share/OVMF/OVMF_CODE_4M.fd
+          vars=/usr/share/OVMF/OVMF_VARS_4M.fd
+          if [ ! -f "$code" ] || [ ! -f "$vars" ]; then
+            code=/usr/share/OVMF/OVMF_CODE.fd
+            vars=/usr/share/OVMF/OVMF_VARS.fd
+          fi
+          cp "$vars" "$out/vars.fd"
+          set +e
+          timeout 90s qemu-system-x86_64 -machine pc,accel=tcg -m 512 -nic none -no-reboot -display none -serial stdio -monitor none -drive "if=pflash,unit=0,format=raw,readonly=on,file=$code" -drive "if=pflash,unit=1,format=raw,file=$out/vars.fd" -drive "file=$out/disk.img,if=ide,format=raw" -boot order=c,strict=on -device isa-debug-exit,iobase=0xf4,iosize=0x04 > "$out/qemu.log" 2>&1
+          rc=$?
+          set -e
+          cat "$out/qemu.log"
+          echo "QEMU exit status: $rc"
+          test "$rc" -eq 33
+      - name: Preserve handoff diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-efi-handoff-diagnostics
+          path: |
+            ${{ runner.temp }}/handoff/pe.txt
+            ${{ runner.temp }}/handoff/qemu.log
+          if-no-files-found: warn
