@@ -453,12 +453,15 @@ start)
     fi
 
     # Load the stored hostname into the sysctl database.
+    echo "MINIX startup: configure hostname"
     test -r /etc/hostname.file && hostname $(cat /etc/hostname.file)
 
     # Recover files being edited when the system crashed.
+    echo "MINIX startup: recover editor files"
     test -f /usr/bin/elvprsv && elvprsv /usr/tmp/elv*
 
     # Run the daily cleanup on systems that are not on at night.
+    echo "MINIX startup: launch daily cleanup"
     test -f /usr/etc/daily && sh /usr/etc/daily boot &
 ;;
 stop)
@@ -473,3 +476,9 @@ stop)
 	  fi
 	fi
 esac
+# Preserve the original exit status rather than hiding a failure.
+status=$?
+if [ "$action" = start ]; then
+    printf 'MINIX startup: /usr/etc/rc completed with status %s\n' "$status"
+fi
+exit "$status"

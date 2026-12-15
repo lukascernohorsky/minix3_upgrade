@@ -120,6 +120,7 @@ stop_boot()
 {
 	if [ "$autoboot" = yes ]; then
 		echo "ERROR: ABORTING BOOT (sending SIGTERM to parent)!"
+		printf 'MINIX startup failure: stop_boot caller=%s script=%s\n' "${name:-unknown}" "$0" >&2
 		kill -TERM ${RC_PID}
 	fi
 	exit 1

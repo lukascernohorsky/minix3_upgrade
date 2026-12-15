@@ -15,7 +15,13 @@ stop_cmd="sh /etc/rc.minix stop"
 
 minixrc_start()
 {
-	sh /etc/rc.minix start || stop_boot
+	if sh /etc/rc.minix start; then
+		return 0
+	else
+		status=$?
+		printf 'MINIX startup failure: /etc/rc.minix start exited %s\n' "$status" >&2
+		stop_boot
+	fi
 }
 
 load_rc_config $name

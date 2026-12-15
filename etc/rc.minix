@@ -253,7 +253,13 @@ esac
 
 # Further initialization.
 if [ -f /usr/etc/rc ]; then
-    sh /usr/etc/rc "$action" || exit 1
+    if sh /usr/etc/rc "$action"; then
+        :
+    else
+        status=$?
+        printf 'MINIX startup failure: /usr/etc/rc %s exited %s\n' "$action" "$status" >&2
+        exit "$status"
+    fi
 fi
 test -f /usr/local/etc/rc && sh /usr/local/etc/rc $action
 

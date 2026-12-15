@@ -8,6 +8,10 @@ on:
         description: Ignore toolchain cache and build from scratch
         type: boolean
         default: true
+      upload_failed_images:
+        description: Preserve large HDD/ISO images even if runtime tests fail
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -30,6 +34,7 @@ jobs:
           sh -n etc/rc.cd
           sh -n etc/usr/rc
           sh -n etc/rc.d/minixrc
+          sh -n etc/rc.subr
       - name: Host prerequisites
         shell: bash
         run: |
@@ -63,20 +68,33 @@ jobs:
           print(f'Build parallelism: {jobs} (available CPUs: {cpu}, RAM: {mem // 1024**2} MiB)')
           PYCONFIG
           # Default deny: invalidate on every tracked change except inspected
-          # target-only translation units. No fallback restore key.
+          # target-only runtime scripts and translation units. For this workflow,
+          # hash the entire build configuration up to the runtime test step.
+          # Post-build diagnostics cannot change the host toolchain. No fallback key.
           source_key=$(python3 - <<'PYKEY'
           import hashlib, subprocess
           exclude = {b'minix/drivers/clock/readclock/readclock.c',
-                     b'minix/commands/readclock/readclock.c'}
+                     b'minix/commands/readclock/readclock.c',
+                     b'etc/rc.minix', b'etc/rc.cd', b'etc/rc.subr',
+                     b'etc/rc.d/minixrc', b'etc/usr/rc'}
+          workflow = b'.github/workflows/minix-e2e.yml'
+          marker = b'      - name: Verify native HDD and ISO console authentication in QEMU\n'
           h = hashlib.sha256()
           for entry in subprocess.check_output(['git', 'ls-tree', '-r', '-z', 'HEAD']).split(b'\0'):
-              if entry and entry.split(b'\t', 1)[1] not in exclude:
+              if not entry:
+                  continue
+              path = entry.split(b'\t', 1)[1]
+              if path == workflow:
+                  data = subprocess.check_output(['git', 'show', 'HEAD:' + workflow.decode()])
+                  assert data.count(marker) == 1, 'runtime test boundary changed'
+                  h.update(workflow + b'\0' + data.split(marker, 1)[0] + b'\0')
+              elif path not in exclude:
                   h.update(entry + b'\0')
           print(h.hexdigest())
           PYKEY
           )
           host_key=$({ uname -srm; cat /etc/os-release; gcc --version; printf '%s\n' "$GITHUB_WORKSPACE" "${ImageOS:-}" "${ImageVersion:-}"; dpkg-query -W -f='${Package}=${Version}\n' | sort; } | sha256sum | cut -d' ' -f1)
-          echo "key=minix-tools-v1-i386-${host_key}-${source_key}" >> "$GITHUB_OUTPUT"
+          echo "key=minix-tools-v2-i386-${host_key}-${source_key}" >> "$GITHUB_OUTPUT"
           echo "path=$(realpath -m "../obj.i386/tooldir.$(uname -s)-$(uname -r)-$(uname -m)")" >> "$GITHUB_OUTPUT"
       - name: Restore exact compatible toolchain
         id: tools-cache
@@ -143,6 +161,7 @@ jobs:
           test -s minix_x86.iso
           file minix_x86.iso | tee "$RUNNER_TEMP/minix-results/04-iso-info.log"
       - name: Verify native HDD and ISO console authentication in QEMU
+        id: boot-test
         shell: bash
         run: |
           python3 - <<'PY'
@@ -181,6 +200,24 @@ jobs:
               return bool(re.search(r"^minix-0-ok[ \t]*$", s.replace("\r", "\n"),
                                     re.MULTILINE))
 
+          def startup_error(s):
+              # Match definitive errors, not an explicitly recoverable RTC warning.
+              return re.search(
+                  r"ERROR: ABORTING BOOT[^\r\n]*|MINIX startup failure:[^\r\n]*|"
+                  r"MINIX boot:(?! RTC initialization failed; using fallback date)[^\r\n]*|"
+                  r"PM: coredump signal[^\r\n]*|VM: pagefault: SIGSEGV[^\r\n]*|"
+                  r"minixrc exited with code [1-9][0-9]*",
+                  s)
+
+          def kernel_started(s):
+              return bool(re.search(r"MINIX 3\.[0-9]|Started VFS:|Multiuser startup in progress", s))
+
+          def direct_retry(status):
+              # Retry only a timeout before the kernel starts. Guest errors,
+              # authentication errors and QMP/host failures need no second boot.
+              return (not status["login"] and
+                      status.get("failure_kind") == "pre-kernel-timeout")
+
           # Exercise the positive and negative verdict paths before launching QEMU.
           sample = b"".join(bytes((c, 7)) for c in b"minix login: ".ljust(80))
           assert login_prompt(vga_text(sample))
@@ -192,6 +229,19 @@ jobs:
           assert not root_shell_verified("# echo minix-$(id -u)-ok")
           assert not root_shell_verified("minix-100-ok")
           assert root_shell_verified("# echo minix-$(id -u)-ok\nminix-0-ok\n# ")
+          assert startup_error("Starting daemons: update cron.\nERROR: ABORTING BOOT (sending SIGTERM to parent)!")
+          assert startup_error("MINIX startup failure: /usr/etc/rc start exited 2")
+          assert startup_error("PM: coredump signal 11")
+          assert startup_error("VM: pagefault: SIGSEGV")
+          assert startup_error("MINIX boot: cannot initialize login accounting")
+          assert not startup_error("MINIX boot: RTC initialization failed; using fallback date")
+          assert not startup_error("Starting daemons: update cron.")
+          assert kernel_started("MINIX 3.4.0. Copyright")
+          assert not kernel_started("Start MINIX 3")
+          assert direct_retry({"login": False, "failure_kind": "pre-kernel-timeout"})
+          for kind in ("guest-startup", "guest-timeout", "authentication", "host-error"):
+              assert not direct_retry({"login": False, "failure_kind": kind})
+          assert not direct_retry({"login": True, "failure_kind": "pre-kernel-timeout"})
           
           def boot(label, extra):
               sockpath = out / (label + ".sock")
@@ -201,6 +251,7 @@ jobs:
               status = {"login": False, "prompt": False, "reason": "boot deadline exceeded"}
               phase = "boot"
               phase_deadline = None
+              seen_kernel = False
               # CD initialization may have to wait for the real random driver.
               deadline = 420 if label.startswith("iso") else 180
               proc = None
@@ -271,10 +322,9 @@ jobs:
                                   serial_text = (serial.read_text(errors="replace")
                                                  if serial.exists() else "")
                                   matched = login_prompt(screen) or login_prompt(serial_text)
-                                  fatal = re.search(
-                                      r"MINIX boot:|PM: coredump signal|VM: pagefault: SIGSEGV|"
-                                      r"minixrc exited with code [1-9]",
-                                      screen + "\n" + serial_text)
+                                  guest_output = screen + "\n" + serial_text
+                                  seen_kernel = seen_kernel or kernel_started(guest_output)
+                                  fatal = startup_error(guest_output)
                                   vm_status = cmd("query-status")
                                   if not vm_status.get("running"):
                                       raise RuntimeError("QEMU stopped: " + str(vm_status))
@@ -290,8 +340,15 @@ jobs:
                                           next_capture += 1
                                   if fatal:
                                       status = {"login": False, "prompt": phase != "boot",
-                                                "reason": "guest startup error: " + fatal.group(0),
+                                                "reason": "guest startup error: " + fatal.group(0).strip(),
+                                                "failure_kind": "guest-startup",
                                                 "seconds": round(elapsed, 1)}
+                                      try:
+                                          registers = cmd("human-monitor-command",
+                                                          {"command-line": "info registers"})
+                                          (out / (label + "-registers.txt")).write_text(registers)
+                                      except (OSError, RuntimeError, ValueError):
+                                          pass  # Preserve the original guest failure.
                                       break
                                   if verified:
                                       status = {"login": True, "prompt": True,
@@ -301,7 +358,11 @@ jobs:
                                   if expired:
                                       status = {"login": False, "prompt": phase != "boot",
                                                 "reason": ("boot deadline exceeded" if phase == "boot"
-                                                           else "console login/command deadline: " + phase)}
+                                                           else "console login/command deadline: " + phase),
+                                                "failure_kind": ("authentication" if phase != "boot"
+                                                                 else "guest-timeout" if seen_kernel
+                                                                 else "pre-kernel-timeout"),
+                                                "seconds": round(elapsed, 1)}
                                       registers = cmd("human-monitor-command",
                                                       {"command-line": "info registers"})
                                       (out / (label + "-registers.txt")).write_text(registers)
@@ -316,7 +377,8 @@ jobs:
                                       phase_deadline = elapsed + 60
                                   time.sleep(5 if phase == "boot" else 1)
                   except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-                      status = {"login": False, "prompt": phase != "boot", "reason": str(exc)}
+                      status = {"login": False, "prompt": phase != "boot", "reason": str(exc),
+                                "failure_kind": "host-error"}
                   finally:
                       if proc is not None and proc.poll() is None:
                           proc.terminate()
@@ -342,9 +404,8 @@ jobs:
               if not pathlib.Path(image).is_file():
                   return {label: {"login": False, "reason": "image missing"}}
               result[label] = boot(label, extra + ["-boot", order])
-              # A direct-kernel retry cannot fix an observed userland crash.
-              if (not result[label]["login"] and not result[label].get("prompt") and
-                      not result[label]["reason"].startswith("guest startup error:")):
+              # Direct boot is diagnostic only and never satisfies native boot.
+              if direct_retry(result[label]):
                   files = [moddir / "kernel"] + [moddir / m for m in modules]
                   if all(p.is_file() for p in files):
                       result[label + "-direct"] = boot(
@@ -370,11 +431,15 @@ jobs:
               raise SystemExit("Native BIOS boot did not authenticate and execute a root shell command on both images")
           PY
       - name: Symbolize MINIX userspace boot crashes
-        if: ${{ failure() && !cancelled() }}
+        if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
         shell: bash
         run: |
           out="$RUNNER_TEMP/minix-results"
           mkdir -p "$out"
+          if ! grep -Eqs 'PM: coredump signal|VM: pagefault: SIGSEGV' "$out"/*-console.txt "$out"/*-serial.log; then
+            echo "No observed userspace crash to symbolize" | tee "$out/boot-symbols.log"
+            exit 0
+          fi
           # Use the unstripped target objects, not the host pax tool or stripped image.
           tools=(../obj.i386/tooldir.*/bin/i586-elf32-minix-addr2line)
           a2l="${tools[0]}"
@@ -404,7 +469,7 @@ jobs:
             done
           } 2>&1 | tee "$out/boot-symbols.log"
       - name: Package images
-        if: ${{ !cancelled() }}
+        if: ${{ success() || (failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.upload_failed_images) }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/minix-images"
@@ -422,7 +487,7 @@ jobs:
           path: ${{ runner.temp }}/minix-results
           if-no-files-found: warn
       - name: Upload images
-        if: ${{ !cancelled() }}
+        if: ${{ success() || (failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.upload_failed_images) }}
         uses: actions/upload-artifact@v4
         with:
           name: minix-images
