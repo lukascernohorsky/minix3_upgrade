@@ -99,7 +99,29 @@ start)
     # If booting from CD, we want some directories to be ramdisks
     if [ ! -z "$bootcd" ]
     then
-	. /etc/rc.cd
+	# pax(1) uses mkstemp(3), which needs the seeded random driver.
+	# The normal /usr/etc/rc startup of random is too late for a CD.
+	if ! up random -dev /dev/random -period 3HZ; then
+	    echo "MINIX boot: cannot start random service" >&2
+	    exit 1
+	fi
+
+	# The MINIX driver returns EAGAIN until it has collected entropy.
+	# Never seed it with public data merely to make startup proceed.
+	echo "Waiting for random service entropy..."
+	entropy_tries=0
+	while :; do
+	    entropy_bytes=$(dd if=/dev/urandom bs=32 count=1 2>/dev/null | wc -c)
+	    [ "$entropy_bytes" -eq 32 ] && break
+	    entropy_tries=$((entropy_tries + 1))
+	    if [ "$entropy_tries" -ge 300 ]; then
+		echo "MINIX boot: random service has no usable entropy" >&2
+		exit 1
+	    fi
+	    sleep 1
+	done
+	echo "Random service ready."
+	. /etc/rc.cd || exit 1
     fi
 
     # National keyboard?

@@ -11,21 +11,37 @@ echo -n "Creating ramdisks:"
 create_ramdisk()
 {
 	echo -n " $2"
-	ramdisk $3 /dev/$1 > /dev/null
-	mkfs.mfs /dev/$1 > /dev/null
+	if ! ramdisk "$3" "/dev/$1" > /dev/null ||
+	   ! mkfs.mfs "/dev/$1" > /dev/null ||
+	   ! mount "/dev/$1" /mnt > /dev/null; then
+		echo "MINIX boot: cannot prepare RAM disk for $2" >&2
+		return 1
+	fi
 
-	# copy files
-	mount /dev/$1 /mnt > /dev/null
-	(cd $2 && pax -rw . /mnt)
+	# Never hide the original directory with an incomplete copy.
+	if ! (cd "$2" && pax -rw . /mnt); then
+		echo "MINIX boot: RAM disk copy failed for $2" >&2
+		umount /mnt > /dev/null || :
+		return 1
+	fi
 
-	umount /mnt > /dev/null
-	mount /dev/$1 $2 > /dev/null
+	if ! umount /mnt > /dev/null ||
+	   ! mount "/dev/$1" "$2" > /dev/null; then
+		echo "MINIX boot: cannot mount RAM disk for $2" >&2
+		return 1
+	fi
+	return 0
 }
 
 # Create /var ramdisk
-create_ramdisk ram0 /var 768
-create_ramdisk ram1 /tmp 128
-create_ramdisk ram2 /usr/run 64
-create_ramdisk ram3 /root 512
+create_ramdisk ram0 /var 768 || return 1
+create_ramdisk ram1 /tmp 128 || return 1
+create_ramdisk ram2 /usr/run 64 || return 1
+create_ramdisk ram3 /root 512 || return 1
+
+if [ ! -d /var/run ]; then
+	echo "MINIX boot: /var/run missing after RAM disk copy" >&2
+	return 1
+fi
 
 echo

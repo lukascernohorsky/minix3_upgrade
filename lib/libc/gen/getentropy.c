@@ -35,7 +35,11 @@ __RCSID("$NetBSD: getentropy.c,v 1.3 2022/05/31 13:42:59 riastradh Exp $");
 #include "namespace.h"
 
 #include <sys/param.h>
+#if defined(__minix)
+#include <sys/fcntl.h>
+#else
 #include <sys/sysctl.h>
+#endif
 
 #include <errno.h>
 #include <limits.h>
@@ -50,8 +54,14 @@ __CTASSERT(GETENTROPY_MAX == 256);
 int
 getentropy(void *buf, size_t buflen)
 {
+#if defined(__minix)
+	size_t off = 0;
+	ssize_t n;
+	int fd, error;
+#else
 	size_t len = buflen;
 	int name[2] = { CTL_KERN, KERN_ARND };
+#endif
 
 	if (buf == NULL && buflen > 0) {
 		errno = EFAULT;
@@ -63,5 +73,32 @@ getentropy(void *buf, size_t buflen)
 		return -1;
 	}
 
+#if defined(__minix)
+	/* MINIX exposes entropy through its random driver, not KERN_ARND.
+	 * Do not fabricate entropy or report a short read as success.
+	 */
+	if (buflen == 0)
+		return 0;
+	do {
+		fd = open("/dev/urandom", O_RDONLY);
+	} while (fd == -1 && errno == EINTR);
+	if (fd == -1)
+		return -1;
+	while (off < buflen) {
+		n = read(fd, (char *)buf + off, buflen - off);
+		if (n == -1 && errno == EINTR)
+			continue;
+		if (n <= 0) {
+			error = n == 0 ? EIO : errno;
+			(void)close(fd);
+			errno = error;
+			return -1;
+		}
+		off += (size_t)n;
+	}
+	(void)close(fd);
+	return 0;
+#else
 	return sysctl(name, 2, buf, &len, NULL, 0);
+#endif
 }

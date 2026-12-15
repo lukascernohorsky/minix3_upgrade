@@ -227,19 +227,23 @@ start)
 
     # Start servers and drivers set at the boot monitor.
     echo -n "Starting services:"
-    up -n random -dev /dev/random -period 3HZ
+    # CD boot already started and verified random in /etc/rc.minix.
+    # Do not start it again or credit public ISO contents as entropy.
+    if [ -z "$bootcd" ]; then
+	    up -n random -dev /dev/random -period 3HZ
 
-    # load random number generator
-    if [ -f $RANDOM_FILE ]
-    then
-    	cat < $RANDOM_FILE >/dev/random
-    	# overwrite $RANDOM_FILE. We don't want to use this data again
-    	dd if=/dev/random of=$RANDOM_FILE bs=1024 count=1 2> /dev/null
-    else
-	# We couldn't find the old state to restart from, so use a binary
-	# file and the current date instead, even if this is less than ideal.
-	cat /bin/sh >> /dev/urandom
-	date >> /dev/urandom
+	    # load random number generator
+	    if [ -f $RANDOM_FILE ]
+	    then
+	    	cat < $RANDOM_FILE >/dev/random
+	    	# overwrite $RANDOM_FILE. We don't want to use this data again
+	    	dd if=/dev/random of=$RANDOM_FILE bs=1024 count=1 2> /dev/null
+	    else
+		# We couldn't find the old state to restart from, so use a binary
+		# file and the current date instead, even if this is less than ideal.
+		cat /bin/sh >> /dev/urandom
+		date >> /dev/urandom
+	    fi
     fi
 
     # start network driver instances for all detected ethernet devices

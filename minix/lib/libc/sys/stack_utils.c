@@ -132,6 +132,12 @@ void minix_stack_fill(const char *path, int argc, char * const *argv,
 	/* Virtual address of the stack pointer, in new memory space. */
 	*vsp = minix_get_user_sp() - stack_size;
 
+	/* RS and static exec do not populate the reserved ELF auxiliary
+	 * vectors.  AT_NULL is zero: clear the complete frame so crt0 sees
+	 * a terminated vector and we never copy stale heap data to a child.
+	 */
+	memset(frame, 0, stack_size);
+
 	/* Fill in the frame now. */
 	fpw = (char **) frame;
 	*fpw++ = (char *) argc;

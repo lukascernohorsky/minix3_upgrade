@@ -23,6 +23,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Validate startup shell syntax
+        shell: bash
+        run: |
+          sh -n etc/rc.minix
+          sh -n etc/rc.cd
+          sh -n etc/usr/rc
       - name: Host prerequisites
         shell: bash
         run: |
@@ -179,6 +185,8 @@ jobs:
               raw = out / (label + "-vga.bin")
               console = out / (label + "-console.txt")
               status = {"login": False, "reason": "boot deadline exceeded"}
+              # CD initialization may have to wait for the real random driver.
+              deadline = 420 if label.startswith("iso") else 180
               proc = None
               with (out / (label + "-qemu.log")).open("w") as log:
                   try:
@@ -221,7 +229,7 @@ jobs:
                               cmd("qmp_capabilities")
                               start = time.monotonic()
                               next_capture = 0
-                              captures = (10, 30, 60, 120, 180)
+                              captures = (10, 30, 60, 120, 180, 300, 420)
                               while True:
                                   if proc.poll() is not None:
                                       raise RuntimeError("QEMU exited: " + str(proc.returncode))
@@ -234,21 +242,30 @@ jobs:
                                   serial_text = (serial.read_text(errors="replace")
                                                  if serial.exists() else "")
                                   matched = login_prompt(screen) or login_prompt(serial_text)
+                                  fatal = re.search(
+                                      r"MINIX boot:|PM: coredump signal|VM: pagefault: SIGSEGV|"
+                                      r"minixrc exited with code [1-9]",
+                                      screen + "\n" + serial_text)
                                   vm_status = cmd("query-status")
                                   if not vm_status.get("running"):
                                       raise RuntimeError("QEMU stopped: " + str(vm_status))
-                                  if matched or elapsed >= 180 or (
+                                  if fatal or matched or elapsed >= deadline or (
                                           next_capture < len(captures) and
                                           elapsed >= captures[next_capture]):
                                       cmd("screendump", {"filename": str(
                                           out / (label + "-" + str(int(elapsed)) + ".ppm"))})
                                       if next_capture < len(captures):
                                           next_capture += 1
+                                  if fatal:
+                                      status = {"login": False,
+                                                "reason": "guest startup error: " + fatal.group(0),
+                                                "seconds": round(elapsed, 1)}
+                                      break
                                   if matched:
                                       status = {"login": True, "reason": "guest login prompt",
                                                 "seconds": round(elapsed, 1)}
                                       break
-                                  if elapsed >= 180:
+                                  if elapsed >= deadline:
                                       registers = cmd("human-monitor-command",
                                                       {"command-line": "info registers"})
                                       (out / (label + "-registers.txt")).write_text(registers)
@@ -281,7 +298,9 @@ jobs:
               if not pathlib.Path(image).is_file():
                   return {label: {"login": False, "reason": "image missing"}}
               result[label] = boot(label, extra + ["-boot", order])
-              if not result[label]["login"]:
+              # A direct-kernel retry cannot fix an observed userland crash.
+              if (not result[label]["login"] and
+                      not result[label]["reason"].startswith("guest startup error:")):
                   files = [moddir / "kernel"] + [moddir / m for m in modules]
                   if all(p.is_file() for p in files):
                       result[label + "-direct"] = boot(
