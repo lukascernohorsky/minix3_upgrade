@@ -65,3 +65,13 @@ The linker reported an ELF .comment section below the PE image base.
 Strip ELF metadata from all test objects and validate the PE layout before
 booting. Debug port 0xe9 records E (entry), M (MBI prepared), X (boot
 services exited), H (handoff), F (failure). These are test-only markers.
+
+## Native ESP generation
+
+The standalone releasetools/native_efi_esp.sh helper accepts an existing
+native loader and boot.cfg. It stages only EFI binaries and configuration,
+uses nbmakefs (FAT32 64 MiB HDD / FAT16 16 MiB optical), and publishes
+only a completed image. It does not duplicate kernel or server modules.
+The helper is not yet wired into the default release scripts. The media
+CI verifies FAT contents independently using mtools and fsck.fat (test
+only dependencies); production ESP creation uses the existing makefs.

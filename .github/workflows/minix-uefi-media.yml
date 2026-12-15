@@ -8,6 +8,8 @@ on:
       - 'releasetools/x86_hdimage.sh'
       - 'releasetools/image.functions'
       - 'releasetools/tests/test_uefi_eltorito.py'
+      - 'releasetools/native_efi_esp.sh'
+      - 'releasetools/tests/test_native_efi_esp.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,12 +28,13 @@ jobs:
         run: |
           bash -n releasetools/x86_hdimage.sh
           bash -n releasetools/image.functions
+          sh -n releasetools/native_efi_esp.sh
           ! grep -Ei 'grub' releasetools/x86_hdimage.sh releasetools/image.functions
           python3 -m py_compile releasetools/tests/test_uefi_eltorito.py
       - name: Install host prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential bison flex gawk zlib1g-dev libncurses-dev libssl-dev python3 perl
+          sudo apt-get install -y build-essential bison flex gawk zlib1g-dev libncurses-dev libssl-dev python3 perl dosfstools mtools
       - name: Bootstrap only the host tools required for makefs
         shell: bash
         run: |
@@ -48,3 +51,5 @@ jobs:
           test -x "$RUNNER_TEMP/tools/bin/nbmakefs"
       - name: Test BIOS-only, EFI-only and hybrid El Torito catalogs
         run: python3 releasetools/tests/test_uefi_eltorito.py "$RUNNER_TEMP/tools/bin/nbmakefs"
+      - name: Test native FAT16 and FAT32 ESP generation
+        run: python3 releasetools/tests/test_native_efi_esp.py "$RUNNER_TEMP/tools/bin/nbmakefs"
