@@ -10,14 +10,16 @@ root authentication is verified. Do not treat firmware execution as a pass.
 
 ## Port prerequisites
 
-* Restore a consistent NetBSD 11 EFI source set, including
-  `external/bsd/gnu-efi/dist`, `sys/lib/libgnuefi`,
-  `sys/conf/newvers_stand.mk` and the missing
-  `sys/arch/i386/stand/lib/exec_multiboot1.c` and
-  `exec_multiboot2.c` or their compatible implementation.
-  Do not simply enable the existing efiboot subdirectory: its
-  interfaces are newer than the existing MINIX BIOS exec.c.
-* Enable MINIXFS3 in the EFI standalone filesystem configuration and
+* The existing `sys/external/bsd/gnu-efi/dist` tree is identical to
+  NetBSD 11 (tree 267228da515722ba6181d8c6da5878185c3c3769).
+  Its missing `sys/lib/libgnuefi` build glue has been imported from
+  NetBSD/src commit 75c11851fda493c1472674e1b5782558d3ef25e9. The EFI version rule
+  uses the existing MINIX newvers_stand.sh interface.
+  The missing exec_multiboot1.c / exec_multiboot2.c cannot be added
+  blindly: their interfaces and shared disk/boot code differ from MINIX.
+  Port the MINIX Multiboot v1 path first; do not enable EFI in the
+  default build until its isolated build and handoff tests pass.
+* MINIXFS3 is enabled in the EFI standalone filesystem configuration;
   verify MBR MINIX partition discovery. Preserve ordered loading of
   all 12 MINIX boot modules and the Multiboot v1 ABI.
 * Build an x86-64 PE/COFF EFI application independently of the i386

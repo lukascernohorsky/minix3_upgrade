@@ -62,6 +62,7 @@ CPPFLAGS+= -DSUPPORT_CD9660
 CPPFLAGS+= -D"devb2cdb(bno)=(bno)"
 CPPFLAGS+= -DSUPPORT_DOSFS
 CPPFLAGS+= -DSUPPORT_EXT2FS
+CPPFLAGS+= -DSUPPORT_MINIXFS3
 CPPFLAGS+= -DSUPPORT_BOOTP
 CPPFLAGS+= -DSUPPORT_DHCP
 CPPFLAGS+= -DSUPPORT_NFS
@@ -125,8 +126,13 @@ cleanlibdir:
 
 LIBLIST= ${LIBGNUEFI} ${LIBSA} ${LIBZ} ${LIBKERN} ${LIBSA}
 
-VERSIONMACHINE=x86
-.include "${S}/conf/newvers_stand.mk"
+# Keep the existing MINIX newvers_stand.sh calling convention.
+# The newer NetBSD make fragment expects options not understood here.
+VERSIONFILE=${.CURDIR}/../version
+SRCS+= vers.c
+CLEANFILES+= vers.c
+vers.c: ${VERSIONFILE} ${S}/conf/newvers_stand.sh
+	${HOST_SH} ${S}/conf/newvers_stand.sh ${VERSIONFILE} x86 ${NEWVERSWHAT}
 
 CLEANFILES+=	${PROG}.so ${PROG}.tmp
 
