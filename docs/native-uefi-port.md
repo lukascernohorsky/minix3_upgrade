@@ -83,3 +83,11 @@ FAT16. The makefs MSDOS backend now exits nonzero when mkfs_msdos fails;
 ESP publication also checks the boot signature before atomic rename.
 Regression tests cover invalid geometry, computed cluster counts, and
 preservation of the previous image on failure.
+
+Run 49646579710 formatted the FAT32 ESP but fsck.fat rejected it:
+129024 data clusters, only 129022 addressable data clusters. The old
+mkfs_msdos formula could undersize the FAT by truncating an intermediate
+estimate and then silently capping its local cluster count without
+adjusting the BPB. Compute the minimal valid FAT by monotonic binary
+search and reject undersized explicit FAT sizes. The regression checks
+capacity including both reserved FAT entries and retains fsck.fat.

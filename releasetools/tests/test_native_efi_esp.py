@@ -28,6 +28,15 @@ def main():
                              capture_output=True)
         assert bad.returncode != 0, bad.stdout
         assert b"too few clusters" in bad.stderr, bad.stderr
+        # The previous automatic calculation produced 1008 FAT sectors:
+        # only 129024 entries for 129024 data clusters PLUS two reserved.
+        bad = subprocess.run([makefs, "-t", "msdos", "-S", "512",
+                              "-s", "67108864", "-o",
+                              "fat_type=32,sectors_per_cluster=1,sectors_per_fat=1008",
+                              str(root / "undersized-fat.img"), str(empty)],
+                             capture_output=True)
+        assert bad.returncode != 0, bad.stdout
+        assert b"sectors/FAT too small" in bad.stderr, bad.stderr
         for media, size, fat, spc in (("hdd", 67108864, 32, 1),
                                        ("iso", 16777216, 16, 2)):
             image = root / (media + ".img")
@@ -51,6 +60,11 @@ def main():
                      struct.unpack_from("<I", bpb, 32)[0])
             clusters = (total - reserved - fats * fat_sectors -
                         (entries * 32 + 511) // 512) // spc
+            assert fat_sectors * 512 * 8 // fat >= clusters + 2
+            # Verify auto-sizing is minimal for this geometry.
+            previous_clusters = (total - reserved - fats * (fat_sectors - 1) -
+                                 (entries * 32 + 511) // 512) // spc
+            assert (fat_sectors - 1) * 512 * 8 // fat < previous_clusters + 2
             if fat == 32:
                 assert bpb[82:90] == b"FAT32   " and clusters >= 65525
             else:

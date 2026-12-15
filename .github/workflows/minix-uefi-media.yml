@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/minix-uefi-media.yml'
       - 'usr.sbin/makefs/**'
+      - 'sbin/newfs_msdos/**'
       - 'releasetools/x86_hdimage.sh'
       - 'releasetools/image.functions'
       - 'releasetools/tests/test_uefi_eltorito.py'

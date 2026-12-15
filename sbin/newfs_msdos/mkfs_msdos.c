@@ -260,7 +260,7 @@ mkfs_msdos(const char *fname, const char *dtype, const struct msdos_options *op)
     const char *bname;
     ssize_t n;
     time_t now;
-    u_int bss, rds, cls, dir, lsn, x, x1, x2;
+    u_int bss, rds, cls, dir, lsn, x, x1;
     int ch, fd, fd1;
     struct msdos_options o = *op;
     int oflags = O_RDWR | O_CREAT;
@@ -540,32 +540,49 @@ mkfs_msdos(const char *fname, const char *dtype, const struct msdos_options *op)
 	     rds +
 	     (u_int64_t)(maxcls(o.fat_type) + 1) * bpb.spc <= bpb.bsec;
 	     bpb.spc <<= 1);
+    /*
+     * Find the smallest FAT that can address every data cluster plus the
+     * two reserved entries. The old continuous estimate rounded down
+     * before rounding the FAT length up, which could leave the BPB
+     * advertising more clusters than the FAT can actually address.
+     *
+     * For a candidate FAT size, data clusters decrease monotonically
+     * while FAT capacity increases. Binary search the feasible range.
+     * Use 64-bit arithmetic for sector and bit counts (including FAT12).
+     */
+    x1 = bpb.res + rds;
+    if (x1 >= bpb.bsec || (bpb.bsec - x1) / bpb.nft == 0) {
+	warnx("meta data exceeds file system size");
+	return -1;
+    }
+    if (!bpb.bspf) {
+	u_int lo = 1, hi = (bpb.bsec - x1) / bpb.nft;
+	while (lo < hi) {
+	    u_int mid = lo + (hi - lo) / 2;
+	    u_int64_t data = (bpb.bsec - x1 -
+		(u_int64_t)mid * bpb.nft) / bpb.spc;
+	    u_int64_t capacity = (u_int64_t)mid * bpb.bps * 8 /
+		o.fat_type;
+	    if (capacity >= data + RESFTE)
+		hi = mid;
+	    else
+		lo = mid + 1;
+	}
+	bpb.bspf = lo;
+    }
     if (o.fat_type != 32 && bpb.bspf > MAXU16) {
 	warnx("too many sectors/FAT for FAT12/16");
 	return -1;
     }
-    x1 = bpb.res + rds;
-    x = bpb.bspf ? bpb.bspf : 1;
-    if (x1 + (u_int64_t)x * bpb.nft > bpb.bsec) {
+    if ((u_int64_t)x1 + (u_int64_t)bpb.bspf * bpb.nft > bpb.bsec) {
 	warnx("meta data exceeds file system size");
 	return -1;
     }
-    x1 += x * bpb.nft;
-    x = (u_int64_t)(bpb.bsec - x1) * bpb.bps * NPB /
-	(bpb.spc * bpb.bps * NPB + o.fat_type / BPN * bpb.nft);
-    x2 = howmany((RESFTE + MIN(x, maxcls(o.fat_type))) * (o.fat_type / BPN),
-		 bpb.bps * NPB);
-    if (!bpb.bspf) {
-	bpb.bspf = x2;
-	x1 += (bpb.bspf - 1) * bpb.nft;
-    }
+    x1 += bpb.bspf * bpb.nft;
     cls = (bpb.bsec - x1) / bpb.spc;
-    x = (u_int64_t)bpb.bspf * bpb.bps * NPB / (o.fat_type / BPN) - RESFTE;
-    if (cls > x)
-	cls = x;
-    if (bpb.bspf < x2) {
-	warnx("warning: sectors/FAT limits file system to %u clusters",
-	      cls);
+    if ((u_int64_t)bpb.bspf * bpb.bps * 8 / o.fat_type <
+	(u_int64_t)cls + RESFTE) {
+	warnx("sectors/FAT too small for %u data clusters", cls);
 	return -1;
     }
     if (cls < mincls(o.fat_type)) {
