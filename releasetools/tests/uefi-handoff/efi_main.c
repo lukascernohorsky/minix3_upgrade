@@ -20,8 +20,15 @@ copy_bytes(volatile unsigned char *dst, const unsigned char *src, UINTN size)
 }
 
 static void
+stage(unsigned char c)
+{
+	__asm__ volatile ("outb %0, %w1" : : "a"(c), "Nd"(0xe9));
+}
+
+static void
 fail(void)
 {
+	stage('F');
 	__asm__ volatile ("outl %0, %w1" : : "a"(0x11U), "Nd"(0xf4));
 	for (;;)
 		__asm__ volatile ("cli; hlt");
@@ -42,6 +49,7 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 	struct minix_mb1_handoff *handoff;
 	struct minix_mb1_module mods[2];
 
+	stage('E');
 	if (reloc_anchor != map_buffer || code_len == 0 || code_len > 4096 ||
 	    payload_len == 0 || payload_len > 4096 || sizeof(*handoff) > 8192)
 		fail();
@@ -61,6 +69,7 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 	if (minix_mb1_init(handoff, base + 8192, "rootdev=ram", mods, 2))
 		fail();
 
+	stage('M');
 	/* All allocations are complete; refresh the key on a stale-map retry. */
 	for (attempt = 0; attempt < 2; attempt++) {
 		size = sizeof(map_buffer);
@@ -71,8 +80,10 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 			fail();
 		status = bs->ExitBootServices(image, key);
 		if (!EFI_ERROR(status)) {
+			stage('X');
 			if (minix_mb1_convert_map(handoff, map_buffer, size, desc_size))
 				fail();
+			stage('H');
 			((handoff_fn)(UINTN)base)(base + 4096, base + 8192,
 			    base + 24576);
 			fail();

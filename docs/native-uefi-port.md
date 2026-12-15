@@ -59,3 +59,9 @@ The 1024-byte command-line buffer matches the kernel's fixed copy.
 The extended OVMF test passes real EFI descriptors and two synthetic
 modules to a 32-bit verifier. This is not yet a production loader;
 module file loading, relocation and MINIX kernel execution remain.
+
+Run 49641364109 passed the host ABI/map tests but OVMF returned Load Error.
+The linker reported an ELF .comment section below the PE image base.
+Strip ELF metadata from all test objects and validate the PE layout before
+booting. Debug port 0xe9 records E (entry), M (MBI prepared), X (boot
+services exited), H (handoff), F (failure). These are test-only markers.
