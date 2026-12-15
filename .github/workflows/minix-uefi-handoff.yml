@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/minix-uefi-handoff.yml'
       - 'sys/arch/i386/stand/efiboot/bootx64/minix_multiboot1.S'
+      - 'sys/arch/i386/stand/efiboot/minix_mb1.*'
       - 'releasetools/tests/uefi-handoff/**'
   workflow_dispatch:
 permissions:
@@ -21,6 +22,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential qemu-system-x86 ovmf dosfstools mtools
+      - name: Test wire ABI and malformed EFI maps on host
+        run: |
+          set -eux
+          inc=sys/external/bsd/gnu-efi/dist/inc
+          src=sys/arch/i386/stand/efiboot
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -fshort-wchar -I"$inc" -I"$inc/x86_64" -I"$inc/protocol" -I"$src" "$src/minix_mb1.c" releasetools/tests/uefi-handoff/test_mb1.c -o "$RUNNER_TEMP/test-mb1"
+          "$RUNNER_TEMP/test-mb1"
       - name: Build standalone x64 EFI handoff test
         shell: bash
         run: |
@@ -28,11 +36,12 @@ jobs:
           out="$RUNNER_TEMP/handoff"
           mkdir -p "$out"
           inc=sys/external/bsd/gnu-efi/dist/inc
-          gcc -c -m64 -O2 -Wall -Wextra -Werror -ffreestanding -fshort-wchar -fpie -mno-red-zone -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -DGNU_EFI_USE_MS_ABI -I"$inc" -I"$inc/x86_64" -I"$inc/protocol" releasetools/tests/uefi-handoff/efi_main.c -o "$out/main.o"
+          gcc -c -m64 -O2 -Wall -Wextra -Werror -ffreestanding -fshort-wchar -fpie -mno-red-zone -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -DGNU_EFI_USE_MS_ABI -I"$inc" -I"$inc/x86_64" -I"$inc/protocol" -Isys/arch/i386/stand/efiboot releasetools/tests/uefi-handoff/efi_main.c -o "$out/main.o"
+          gcc -c -m64 -O2 -Wall -Wextra -Werror -ffreestanding -fshort-wchar -fpie -mno-red-zone -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -DGNU_EFI_USE_MS_ABI -I"$inc" -I"$inc/x86_64" -I"$inc/protocol" sys/arch/i386/stand/efiboot/minix_mb1.c -o "$out/mb1.o"
           gcc -c -m64 sys/arch/i386/stand/efiboot/bootx64/minix_multiboot1.S -o "$out/handoff.o"
           gcc -c -m64 releasetools/tests/uefi-handoff/payload.S -o "$out/payload.o"
           objcopy --remove-section .comment "$out/main.o"
-          ld -mi386pep --subsystem 10 --entry efi_main --image-base 0x10000000 --enable-reloc-section -o "$out/BOOTX64.EFI" "$out/main.o" "$out/handoff.o" "$out/payload.o"
+          ld -mi386pep --subsystem 10 --entry efi_main --image-base 0x10000000 --enable-reloc-section -o "$out/BOOTX64.EFI" "$out/main.o" "$out/mb1.o" "$out/handoff.o" "$out/payload.o"
           objdump -p "$out/BOOTX64.EFI" | tee "$out/pe.txt"
           grep -q 'EFI application' "$out/pe.txt"
       - name: Boot the test application from an MBR EFI partition

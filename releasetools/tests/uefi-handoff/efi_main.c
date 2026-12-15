@@ -2,6 +2,7 @@
  * Minimal EFI test application; not a production bootloader.
  */
 #include <efi.h>
+#include "minix_mb1.h"
 
 extern const unsigned char minix_multiboot1_start[], minix_multiboot1_end[];
 extern const unsigned char test_payload_start[], test_payload_end[];
@@ -38,17 +39,27 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 	    (UINTN)minix_multiboot1_start;
 	UINTN payload_len = (UINTN)test_payload_end - (UINTN)test_payload_start;
 	unsigned char *mem;
+	struct minix_mb1_handoff *handoff;
+	struct minix_mb1_module mods[2];
 
 	if (reloc_anchor != map_buffer || code_len == 0 || code_len > 4096 ||
-	    payload_len == 0 || payload_len > 4096)
+	    payload_len == 0 || payload_len > 4096 || sizeof(*handoff) > 8192)
 		fail();
-	status = bs->AllocatePages(AllocateMaxAddress, EfiLoaderCode, 4, &base);
-	if (EFI_ERROR(status) || base > 0xffffbfffULL)
+	status = bs->AllocatePages(AllocateMaxAddress, EfiLoaderCode, 8, &base);
+	if (EFI_ERROR(status) || base > 0xffff7fffULL)
 		fail();
 	mem = (unsigned char *)(UINTN)base;
 	copy_bytes(mem, minix_multiboot1_start, code_len);
 	copy_bytes(mem + 4096, test_payload_start, payload_len);
-	*(volatile UINT32 *)(mem + 8192) = 0x1234abcdU;
+	handoff = (struct minix_mb1_handoff *)(mem + 8192);
+	mods[0] = (struct minix_mb1_module){(UINT32)(base + 24576),
+	    (UINT32)(base + 28672), 0, 0};
+	mods[1] = (struct minix_mb1_module){(UINT32)(base + 28672),
+	    (UINT32)(base + 32768), 0, 0};
+	*(volatile UINT32 *)(mem + 24576) = 0x1234abcdU;
+	*(volatile UINT32 *)(mem + 28672) = 0x5678efabU;
+	if (minix_mb1_init(handoff, base + 8192, "rootdev=ram", mods, 2))
+		fail();
 
 	/* All allocations are complete; refresh the key on a stale-map retry. */
 	for (attempt = 0; attempt < 2; attempt++) {
@@ -60,8 +71,10 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 			fail();
 		status = bs->ExitBootServices(image, key);
 		if (!EFI_ERROR(status)) {
+			if (minix_mb1_convert_map(handoff, map_buffer, size, desc_size))
+				fail();
 			((handoff_fn)(UINTN)base)(base + 4096, base + 8192,
-			    base + 16384);
+			    base + 24576);
 			fail();
 		}
 		if (status != EFI_INVALID_PARAMETER)
