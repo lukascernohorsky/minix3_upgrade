@@ -91,3 +91,13 @@ estimate and then silently capping its local cluster count without
 adjusting the BPB. Compute the minimal valid FAT by monotonic binary
 search and reject undersized explicit FAT sizes. The regression checks
 capacity including both reserved FAT entries and retains fsck.fat.
+
+Run 49647024551 confirmed FAT16 and FAT32 media generation and independent
+filesystem checks. The production x64 makefile now includes minix_efi_launch.c,
+minix_mb1.c and the tested trampoline. The isolated test calls the same launch
+function, not its own ExitBootServices implementation. It allocates executable
+code separately from writable MBI, map and stack, validates the final map
+before ExitBootServices, and retries a stale key without allocation. The
+caller still needs to load the real kernel and modules. The x64 build itself
+is not yet verified: the MINIX source tree lacks sys/arch/amd64 headers and
+several newer shared disk/boot interfaces used by the imported EFI frontend.

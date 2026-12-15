@@ -2,15 +2,13 @@
  * Minimal EFI test application; not a production bootloader.
  */
 #include <efi.h>
-#include "minix_mb1.h"
+#include "minix_efi_launch.h"
 
-extern const unsigned char minix_multiboot1_start[], minix_multiboot1_end[];
 extern const unsigned char test_payload_start[], test_payload_end[];
-typedef void (__attribute__((sysv_abi)) *handoff_fn)(UINT64, UINT64, UINT64);
 
-static UINT64 map_buffer[8192];
+static UINT64 reloc_storage;
 /* Force a PE base relocation so OVMF can relocate the application. */
-static void *volatile reloc_anchor = map_buffer;
+static void *volatile reloc_anchor = &reloc_storage;
 
 static void
 copy_bytes(volatile unsigned char *dst, const unsigned char *src, UINTN size)
@@ -38,59 +36,32 @@ EFI_STATUS EFIAPI
 efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
 {
 	EFI_BOOT_SERVICES *bs = st->BootServices;
-	EFI_PHYSICAL_ADDRESS base = 0xffffffffULL;
+	EFI_PHYSICAL_ADDRESS base = MINIX_MB1_LIMIT - 1;
 	EFI_STATUS status;
-	UINTN size, key, desc_size, attempt;
-	UINT32 version;
-	UINTN code_len = (UINTN)minix_multiboot1_end -
-	    (UINTN)minix_multiboot1_start;
 	UINTN payload_len = (UINTN)test_payload_end - (UINTN)test_payload_start;
 	unsigned char *mem;
-	struct minix_mb1_handoff *handoff;
 	struct minix_mb1_module mods[2];
 
 	stage('E');
-	if (reloc_anchor != map_buffer || code_len == 0 || code_len > 4096 ||
-	    payload_len == 0 || payload_len > 4096 || sizeof(*handoff) > 8192)
+	if (reloc_anchor != &reloc_storage ||
+	    payload_len == 0 || payload_len > 4096)
 		fail();
-	status = bs->AllocatePages(AllocateMaxAddress, EfiLoaderCode, 8, &base);
-	if (EFI_ERROR(status) || base > 0xffff7fffULL)
+	status = bs->AllocatePages(AllocateMaxAddress, EfiLoaderCode, 3, &base);
+	if (EFI_ERROR(status) || base > MINIX_MB1_LIMIT - 12288)
 		fail();
 	mem = (unsigned char *)(UINTN)base;
-	copy_bytes(mem, minix_multiboot1_start, code_len);
-	copy_bytes(mem + 4096, test_payload_start, payload_len);
-	handoff = (struct minix_mb1_handoff *)(mem + 8192);
-	mods[0] = (struct minix_mb1_module){(UINT32)(base + 24576),
-	    (UINT32)(base + 28672), 0, 0};
-	mods[1] = (struct minix_mb1_module){(UINT32)(base + 28672),
-	    (UINT32)(base + 32768), 0, 0};
-	*(volatile UINT32 *)(mem + 24576) = 0x1234abcdU;
-	*(volatile UINT32 *)(mem + 28672) = 0x5678efabU;
-	if (minix_mb1_init(handoff, base + 8192, "rootdev=ram", mods, 2))
-		fail();
-
+	copy_bytes(mem, test_payload_start, payload_len);
+	mods[0] = (struct minix_mb1_module){(UINT32)(base + 4096),
+	    (UINT32)(base + 8192), 0, 0};
+	mods[1] = (struct minix_mb1_module){(UINT32)(base + 8192),
+	    (UINT32)(base + 12288), 0, 0};
+	*(volatile UINT32 *)(mem + 4096) = 0x1234abcdU;
+	*(volatile UINT32 *)(mem + 8192) = 0x5678efabU;
 	stage('M');
-	/* All allocations are complete; refresh the key on a stale-map retry. */
-	for (attempt = 0; attempt < 2; attempt++) {
-		size = sizeof(map_buffer);
-		status = bs->GetMemoryMap(&size,
-		    (EFI_MEMORY_DESCRIPTOR *)map_buffer, &key, &desc_size,
-		    &version);
-		if (EFI_ERROR(status))
-			fail();
-		status = bs->ExitBootServices(image, key);
-		if (!EFI_ERROR(status)) {
-			stage('X');
-			if (minix_mb1_convert_map(handoff, map_buffer, size, desc_size))
-				fail();
-			stage('H');
-			((handoff_fn)(UINTN)base)(base + 4096, base + 8192,
-			    base + 24576);
-			fail();
-		}
-		if (status != EFI_INVALID_PARAMETER)
-			fail();
-	}
+	status = minix_efi_launch(bs, image, (UINT32)base, "rootdev=ram",
+	    mods, 2);
+	/* A returned status means launch failed before ExitBootServices. */
+	(void)status;
 	fail();
 	return EFI_LOAD_ERROR;
 }

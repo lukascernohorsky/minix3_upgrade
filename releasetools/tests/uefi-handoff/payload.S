@@ -61,7 +61,7 @@ test_payload_start:
 	jne	.Lfail
 	testl	$15, %esp
 	jnz	.Lfail
-	leal	16384(%ebx), %eax
+	leal	24576(%ebx), %eax
 	cmpl	%eax, %esp
 	jne	.Lfail
 	movl	%cr0, %eax
@@ -88,6 +88,8 @@ test_payload_start:
 	popl	%eax
 	testl	$((1<<9)|(1<<10)), %eax
 	jnz	.Lfail
+	movb	$0x48, %al
+	outb	%al, $0xe9
 	movl	$0x10, %eax
 	jmp	.Lexit
 .Lfail:

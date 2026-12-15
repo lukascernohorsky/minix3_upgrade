@@ -6,6 +6,8 @@ on:
       - '.github/workflows/minix-uefi-handoff.yml'
       - 'sys/arch/i386/stand/efiboot/bootx64/minix_multiboot1.S'
       - 'sys/arch/i386/stand/efiboot/minix_mb1.*'
+      - 'sys/arch/i386/stand/efiboot/minix_efi_launch.*'
+      - 'sys/arch/i386/stand/efiboot/bootx64/Makefile'
       - 'releasetools/tests/uefi-handoff/**'
   workflow_dispatch:
 permissions:
@@ -38,14 +40,15 @@ jobs:
           inc=sys/external/bsd/gnu-efi/dist/inc
           gcc -c -m64 -O2 -Wall -Wextra -Werror -ffreestanding -fshort-wchar -fpie -mno-red-zone -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -DGNU_EFI_USE_MS_ABI -I"$inc" -I"$inc/x86_64" -I"$inc/protocol" -Isys/arch/i386/stand/efiboot releasetools/tests/uefi-handoff/efi_main.c -o "$out/main.o"
           gcc -c -m64 -O2 -Wall -Wextra -Werror -ffreestanding -fshort-wchar -fpie -mno-red-zone -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -DGNU_EFI_USE_MS_ABI -I"$inc" -I"$inc/x86_64" -I"$inc/protocol" sys/arch/i386/stand/efiboot/minix_mb1.c -o "$out/mb1.o"
+          gcc -c -m64 -O2 -Wall -Wextra -Werror -ffreestanding -fshort-wchar -fpie -mno-red-zone -fno-stack-protector -fno-asynchronous-unwind-tables -fno-unwind-tables -DGNU_EFI_USE_MS_ABI -I"$inc" -I"$inc/x86_64" -I"$inc/protocol" sys/arch/i386/stand/efiboot/minix_efi_launch.c -o "$out/launch.o"
           gcc -c -m64 sys/arch/i386/stand/efiboot/bootx64/minix_multiboot1.S -o "$out/handoff.o"
           gcc -c -m64 releasetools/tests/uefi-handoff/payload.S -o "$out/payload.o"
           # ELF compiler metadata has no valid PE image RVA. Remove it
           # from every input, including newly added helper objects.
-          for obj in "$out/main.o" "$out/mb1.o" "$out/handoff.o" "$out/payload.o"; do
+          for obj in "$out/main.o" "$out/mb1.o" "$out/launch.o" "$out/handoff.o" "$out/payload.o"; do
             objcopy --remove-section .comment --remove-section .note.GNU-stack "$obj"
           done
-          ld -mi386pep --subsystem 10 --entry efi_main --image-base 0x10000000 --enable-reloc-section -o "$out/BOOTX64.EFI" "$out/main.o" "$out/mb1.o" "$out/handoff.o" "$out/payload.o"
+          ld -mi386pep --subsystem 10 --entry efi_main --image-base 0x10000000 --enable-reloc-section -o "$out/BOOTX64.EFI" "$out/main.o" "$out/mb1.o" "$out/launch.o" "$out/handoff.o" "$out/payload.o"
           objdump -p "$out/BOOTX64.EFI" | tee "$out/pe.txt"
           grep -q 'EFI application' "$out/pe.txt"
           python3 releasetools/tests/uefi-handoff/check_pe.py "$out/BOOTX64.EFI"
@@ -85,6 +88,7 @@ jobs:
           cat "$out/stages.log"
           echo "QEMU exit status: $rc"
           test "$rc" -eq 33
+          grep -q EMH "$out/stages.log"
       - name: Preserve handoff diagnostics
         if: always()
         uses: actions/upload-artifact@v4
