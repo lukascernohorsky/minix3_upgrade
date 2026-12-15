@@ -1,0 +1,168 @@
+name: MINIX UEFI baseline probe
+on:
+  push:
+    branches: [build-e2e-uefi-probe]
+    paths: ['.github/workflows/minix-uefi-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact BIOS baseline images (run 40)
+        uses: actions/download-artifact@v4
+        with:
+          name: minix-images
+          run-id: 49613834868
+          github-token: ${{ github.token }}
+          path: images
+      - name: Install UEFI firmware and diagnostics
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf xorriso
+      - name: Verify unchanged images
+        run: |
+          cd images
+          gzip -d minix_x86.img.gz minix_x86.iso.gz
+          sha256sum -c SHA256SUMS.raw
+      - name: Inspect boot media and probe UEFI without BIOS fallback
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/uefi-probe"
+          xorriso -indev images/minix_x86.iso -report_el_torito plain \
+            > "$RUNNER_TEMP/uefi-probe/iso-eltorito.txt" 2>&1
+          cat "$RUNNER_TEMP/uefi-probe/iso-eltorito.txt"
+          python3 - <<'PY'
+          import concurrent.futures, json, os, pathlib, re, shutil, socket, struct, subprocess, time
+
+          out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "uefi-probe"
+          fw = pathlib.Path("/usr/share/OVMF")
+          for suffix in ("_4M", ""):
+              code = fw / ("OVMF_CODE" + suffix + ".fd")
+              vars_template = fw / ("OVMF_VARS" + suffix + ".fd")
+              if code.is_file() and vars_template.is_file():
+                  break
+          else:
+              raise SystemExit("Matching non-Secure-Boot OVMF code/vars files missing")
+          with open("images/minix_x86.img", "rb") as f:
+              mbr = f.read(512)
+          if len(mbr) != 512 or mbr[510:] != b"\x55\xaa":
+              raise SystemExit("Invalid MBR")
+          partitions = [
+              {"type": hex(mbr[446 + i*16 + 4]),
+               "start": struct.unpack_from("<I", mbr, 446 + i*16 + 8)[0],
+               "sectors": struct.unpack_from("<I", mbr, 446 + i*16 + 12)[0]}
+              for i in range(4)]
+          iso_report = (out / "iso-eltorito.txt").read_text()
+          esp = any(p["type"] == "0xef" and p["sectors"] for p in partitions)
+          gpt = any(p["type"] == "0xee" for p in partitions)
+          efi_cd = bool(re.search(r"El Torito boot img\s*:\s*\d+\s+UEFI\b", iso_report))
+          inventory = {"mbr_partitions": partitions, "mbr_esp": esp,
+                       "protective_gpt_mbr": gpt, "iso_uefi_entry": efi_cd,
+                       "firmware": str(code), "baseline_sha": "23c96ff2f3832582e2b1322aa3dd37cfd96c8585"}
+          (out / "inventory.json").write_text(json.dumps(inventory, indent=2))
+          print(json.dumps(inventory), flush=True)
+
+          def probe(label, media, order):
+              nvram = out / (label + "-vars.fd")
+              shutil.copyfile(vars_template, nvram)
+              sock = out / (label + ".sock")
+              serial = out / (label + "-serial.log")
+              log_path = out / (label + "-qemu.log")
+              args = ["qemu-system-x86_64", "-machine", "pc,accel=tcg",
+                      "-m", "512", "-display", "none", "-nic", "none",
+                      "-no-reboot", "-boot", "order=" + order + ",strict=on",
+                      "-drive", "if=pflash,unit=0,format=raw,readonly=on,file=" + str(code),
+                      "-drive", "if=pflash,unit=1,format=raw,file=" + str(nvram),
+                      "-serial", "file:" + str(serial),
+                      "-qmp", "unix:" + str(sock) + ",server=on,wait=off"] + media
+              with log_path.open("w") as log:
+                  proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT)
+                  try:
+                      for _ in range(150):
+                          if proc.poll() is not None:
+                              raise RuntimeError("QEMU exited early; see " + str(log_path))
+                          if sock.exists():
+                              break
+                          time.sleep(.1)
+                      with socket.socket(socket.AF_UNIX) as s:
+                          s.settimeout(10)
+                          s.connect(str(sock))
+                          with s.makefile("rwb", buffering=0) as f:
+                              if "QMP" not in json.loads(f.readline()):
+                                  raise RuntimeError("Missing QMP greeting")
+                              def cmd(name, arguments=None):
+                                  request = {"execute": name}
+                                  if arguments is not None:
+                                      request["arguments"] = arguments
+                                  f.write((json.dumps(request) + "\n").encode())
+                                  while True:
+                                      line = f.readline()
+                                      if not line:
+                                          raise RuntimeError("QMP closed")
+                                      msg = json.loads(line)
+                                      if "error" in msg:
+                                          raise RuntimeError(str(msg["error"]))
+                                      if "return" in msg:
+                                          return msg["return"]
+                              cmd("qmp_capabilities")
+                              start = time.monotonic()
+                              for sec in (15, 45, 90):
+                                  time.sleep(max(0, sec - (time.monotonic() - start)))
+                                  cmd("screendump", {"filename": str(out / f"{label}-{sec}.ppm")})
+                                  state = cmd("query-status")
+                                  (out / f"{label}-{sec}-status.json").write_text(json.dumps(state))
+                                  if not state.get("running"):
+                                      raise RuntimeError("Guest stopped: " + str(state))
+                              regs = cmd("human-monitor-command", {"command-line": "info registers"})
+                              (out / (label + "-registers.txt")).write_text(regs)
+                      return {"probe_completed": True, "root_authenticated": False,
+                              "reason": "Firmware observation only; no verified root shell"}
+                  finally:
+                      if proc.poll() is None:
+                          proc.terminate()
+                          try:
+                              proc.wait(timeout=10)
+                          except subprocess.TimeoutExpired:
+                              proc.kill()
+                              proc.wait()
+                      if sock.exists():
+                          sock.unlink()
+                      nvram.unlink(missing_ok=True)
+
+          media = [
+              ("hdd", ["-drive", "file=images/minix_x86.img,format=raw,if=ide,snapshot=on"], "c"),
+              ("iso", ["-cdrom", "images/minix_x86.iso"], "d")]
+          results = {}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+              futures = {pool.submit(probe, *item): item[0] for item in media}
+              for future in concurrent.futures.as_completed(futures):
+                  label = futures[future]
+                  try:
+                      results[label] = future.result()
+                  except Exception as exc:
+                      results[label] = {"probe_completed": False, "root_authenticated": False,
+                                        "reason": str(exc)}
+          if not esp and not gpt:
+              results["hdd"]["media_limitation"] = "No MBR EFI system partition or GPT"
+          if not efi_cd:
+              results["iso"]["media_limitation"] = "No UEFI El Torito entry"
+          (out / "uefi-status.json").write_text(json.dumps(results, indent=2) + "\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("### UEFI-only baseline probe (not a native boot pass)\n\n")
+              for label, result in results.items():
+                  summary.write(f"- {label}: {result}\n")
+          print(json.dumps(results, indent=2))
+          # A firmware-only probe must never be reported as a successful MINIX boot.
+          raise SystemExit("Native UEFI authentication has not been verified")
+          PY
+      - name: Preserve UEFI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-uefi-baseline-probe
+          path: ${{ runner.temp }}/uefi-probe
+          if-no-files-found: warn
