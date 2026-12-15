@@ -213,6 +213,40 @@ jobs:
           if not all(results[label]["login"] for label, *_ in media):
               raise SystemExit("BIOS boot did not reach guest login on both images")
           PY
+      - name: Symbolize MINIX userspace boot crashes
+        if: ${{ failure() && !cancelled() }}
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/minix-results"
+          mkdir -p "$out"
+          # Use the unstripped target objects, not the host pax tool or stripped image.
+          tools=(../obj.i386/tooldir.*/bin/i586-elf32-minix-addr2line)
+          a2l="${tools[0]}"
+          if ! test -x "$a2l"; then
+            echo "Target addr2line not found" | tee "$out/boot-symbols.log"
+            exit 0
+          fi
+          nm="${a2l%addr2line}nm"
+          readelf="${a2l%addr2line}readelf"
+          {
+            for prog in pax readclock.drv readclock; do
+              while IFS= read -r -d '' exe; do
+                header=$("$readelf" -h "$exe" 2>/dev/null) || continue
+                grep -q 'Intel 80386' <<< "$header" || continue
+                grep -q 'EXEC (Executable file)' <<< "$header" || continue
+                echo "=== $exe ==="
+                "$readelf" -S "$exe" | grep -E '\.symtab|\.debug_' || true
+                case "$prog" in
+                  pax) addresses=(0x80a20a1 0x80a0513 0x80a0207 0x80a0035 0x8091d4a 0x8091739 0x8091a94 0x808fb26 0x808fa50 0x804d81e 0x804c1d7 0x8053ff2 0x804824b 0x8048117) ;;
+                  *) addresses=(0x8048293 0x804813f 0x8048117) ;;
+                esac
+                "$a2l" -a -f -C -i -e "$exe" "${addresses[@]}" || true
+                # Preserve the complete address map for any new crash addresses.
+                name=$(printf '%s' "$exe" | tr '/ ' '__')
+                "$nm" -n "$exe" > "$out/$name.nm" 2>/dev/null || true
+              done < <(find ../obj.i386 -type f -name "$prog" ! -path '*/destdir.i386/*' ! -path '*/tooldir.*/*' -print0)
+            done
+          } 2>&1 | tee "$out/boot-symbols.log"
       - name: Package images
         if: ${{ !cancelled() }}
         shell: bash
