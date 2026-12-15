@@ -17,8 +17,19 @@ def main():
         loader.write_bytes(b"synthetic x64 payload\0" * 123)
         ia32.write_bytes(b"synthetic ia32 payload\0" * 78)
         cfg.write_bytes(b"timeout=5\n")
-        for media, size, fat in (("hdd", 67108864, 32),
-                                  ("iso", 16777216, 16)):
+        empty = root / "empty"
+        empty.mkdir()
+        # Invalid FAT32 geometry must fail even when a file of the
+        # requested size was already created by mkfs_msdos.
+        bad = subprocess.run([makefs, "-t", "msdos", "-S", "512",
+                              "-s", "67108864", "-o",
+                              "fat_type=32,sectors_per_cluster=8",
+                              str(root / "bad.img"), str(empty)],
+                             capture_output=True)
+        assert bad.returncode != 0, bad.stdout
+        assert b"too few clusters" in bad.stderr, bad.stderr
+        for media, size, fat, spc in (("hdd", 67108864, 32, 1),
+                                       ("iso", 16777216, 16, 2)):
             image = root / (media + ".img")
             cmd = ["sh", str(script), makefs, media, str(image),
                    str(loader), str(cfg)]
@@ -30,7 +41,20 @@ def main():
                 bpb = f.read(512)
             assert bpb[510:512] == b"\x55\xaa"
             assert struct.unpack_from("<H", bpb, 11)[0] == 512
-            assert bpb[82:90] == b"FAT32   " if fat == 32 else bpb[54:62] == b"FAT16   "
+            assert bpb[13] == spc
+            reserved = struct.unpack_from("<H", bpb, 14)[0]
+            fats = bpb[16]
+            entries = struct.unpack_from("<H", bpb, 17)[0]
+            fat_sectors = (struct.unpack_from("<I", bpb, 36)[0] if fat == 32
+                           else struct.unpack_from("<H", bpb, 22)[0])
+            total = (struct.unpack_from("<H", bpb, 19)[0] or
+                     struct.unpack_from("<I", bpb, 32)[0])
+            clusters = (total - reserved - fats * fat_sectors -
+                        (entries * 32 + 511) // 512) // spc
+            if fat == 32:
+                assert bpb[82:90] == b"FAT32   " and clusters >= 65525
+            else:
+                assert bpb[54:62] == b"FAT16   " and 4085 <= clusters < 65525
             subprocess.run(["fsck.fat", "-n", str(image)], check=True)
             for path, source in (("EFI/BOOT/BOOTX64.EFI", loader),
                                  ("EFI/NetBSD/boot.cfg", cfg)):
@@ -42,10 +66,10 @@ def main():
                 assert result.returncode == 0 and result.stdout == ia32.read_bytes()
             else:
                 assert result.returncode != 0
-            before = image.stat().st_size
+            before = image.read_bytes()
             cmd[5] = str(root / "missing.efi")
             assert subprocess.run(cmd, capture_output=True).returncode != 0
-            assert image.stat().st_size == before
+            assert image.read_bytes() == before
     print("Native makefs FAT16/FAT32 ESP checks passed")
 
 if __name__ == "__main__":

@@ -75,3 +75,11 @@ only a completed image. It does not duplicate kernel or server modules.
 The helper is not yet wired into the default release scripts. The media
 CI verifies FAT contents independently using mtools and fsck.fat (test
 only dependencies); production ESP creation uses the existing makefs.
+
+Run 49644823995 exposed invalid FAT32 geometry: the formatter selected
+8 sectors/cluster for a 64 MiB image, leaving only 16348 clusters.
+Specify one 512-byte sector per cluster for HDD FAT32 and two for ISO
+FAT16. The makefs MSDOS backend now exits nonzero when mkfs_msdos fails;
+ESP publication also checks the boot signature before atomic rename.
+Regression tests cover invalid geometry, computed cluster counts, and
+preservation of the previous image on failure.
