@@ -1,0 +1,31 @@
+name: MINIX UEFI handoff unit checks
+on:
+  push:
+    branches: [uefi-loader]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  handoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate fixed-width ABI and EFI map conversion
+        run: |
+          set -eu
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -o /tmp/test_mb1 sys/arch/i386/stand/efiboot/tests/test_mb1.c
+          /tmp/test_mb1
+      - name: Assemble position-independent x64 handoff
+        run: |
+          set -eu
+          # NetBSD amd64 headers have not yet been imported. The stub supplies
+          # only the ELF symbol macros, not any CPU instructions.
+          mkdir -p /tmp/efi-include/machine
+          printf '%s\n' '#define _C_LABEL(x) x' '#define ENTRY(x) .globl x; x:' > /tmp/efi-include/machine/asm.h
+          cc -m64 -I/tmp/efi-include -c sys/arch/i386/stand/efiboot/bootx64/multiboot64.S -o /tmp/mb64.o
+          readelf -rW /tmp/mb64.o | tee /tmp/relocs
+          grep -q 'There are no relocations' /tmp/relocs
+          objdump -d /tmp/mb64.o
+      - name: Scope of validation
+        run: echo 'Host ABI tests and assembly only; no EFI firmware or MINIX boot has been executed.' >> "$GITHUB_STEP_SUMMARY"
