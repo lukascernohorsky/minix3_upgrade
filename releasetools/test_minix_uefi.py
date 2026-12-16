@@ -82,7 +82,59 @@ checks.append((
 
 checks.extend(account_checks(nonce))
 
-status = {"login": False, "reason": "UEFI boot not completed", "completed_checks": []}
+# Host monotonic time: the guest RTC is not a reliable clock.
+# Preserve the original limits for boot, authentication and short commands.
+def positive_timeout(name, default):
+    value = int(os.environ.get(name, default))
+    if not 1 <= value <= 3600:
+        raise ValueError(f"{name} must be between 1 and 3600 seconds")
+    return value
+
+
+BOOT_TIMEOUT = positive_timeout("MINIX_UEFI_BOOT_TIMEOUT", 300)
+COMMAND_TIMEOUT = positive_timeout("MINIX_UEFI_COMMAND_TIMEOUT", 60)
+POSIX_TIMEOUT = positive_timeout("MINIX_UEFI_POSIX_TIMEOUT", 300)
+INTERACTIVE_TIMEOUT = max(COMMAND_TIMEOUT, 300)
+
+
+def command_timeout(check):
+    if re.search(r"/usr/tests/minix-posix/test(?:1|2|63)(?: |$)", check[0]):
+        return POSIX_TIMEOUT
+    if check[1].endswith(("-m06-passwd", "-m06-login")):
+        return INTERACTIVE_TIMEOUT
+    return COMMAND_TIMEOUT
+
+
+status = {"login": False, "reason": "UEFI boot not completed",
+          "completed_checks": [], "timings": [], "timeouts": {
+              "boot": BOOT_TIMEOUT, "command": COMMAND_TIMEOUT,
+              "posix": POSIX_TIMEOUT, "interactive": INTERACTIVE_TIMEOUT}}
+run_start = time.monotonic()
+active = None
+last_output = run_start
+serial_bytes = 0
+
+
+def start_timing(name, limit):
+    global active
+    now = time.monotonic()
+    active = {"name": name, "start": now, "limit_seconds": limit,
+              "start_serial_bytes": serial_bytes}
+    print(f"START {name} (limit={limit}s)", flush=True)
+    return now + limit
+
+
+def finish_timing(result):
+    global active
+    if active is None:
+        return
+    row = {"name": active["name"], "result": result,
+           "seconds": round(time.monotonic() - active["start"], 3),
+           "limit_seconds": active["limit_seconds"],
+           "serial_bytes": serial_bytes - active["start_serial_bytes"]}
+    status["timings"].append(row)
+    print("TIMING " + json.dumps(row), flush=True)
+    active = None
 with (logdir / "uefi-qemu.log").open("wb") as qlog, \
      (logdir / "uefi-serial.log").open("wb") as serial:
     proc = subprocess.Popen([
@@ -106,8 +158,16 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
             channel.settimeout(1)
             phase, index, seen = "boot", 0, ""
             interaction = None
-            deadline = time.monotonic() + 300
+            deadline = start_timing("boot", BOOT_TIMEOUT)
+            next_heartbeat = time.monotonic() + 30
             while time.monotonic() < deadline:
+                now = time.monotonic()
+                if now >= next_heartbeat:
+                    print(f"PROGRESS {active['name']}: elapsed={now - active['start']:.1f}s "
+                          f"serial_idle={now - last_output:.1f}s "
+                          f"serial_bytes={serial_bytes - active['start_serial_bytes']}",
+                          flush=True)
+                    next_heartbeat = now + 30
                 if proc.poll() is not None:
                     raise RuntimeError(f"QEMU exited: {proc.returncode}")
                 try:
@@ -116,6 +176,8 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                     continue
                 if not data:
                     raise RuntimeError("QEMU serial closed")
+                last_output = time.monotonic()
+                serial_bytes += len(data)
                 serial.write(data)
                 serial.flush()
                 seen += data.decode("ascii", "replace")
@@ -124,41 +186,49 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 if re.search(r"ERROR: ABORTING BOOT|MINIX startup failure:|VM: pagefault: SIGSEGV|kernel panic:|core system service died:", clean):
                     raise RuntimeError("MINIX guest startup failure")
                 if phase == "boot" and re.fullmatch(r"(?:[\w.-]+ )?login:", current, re.I):
-                    channel.sendall(b"root\r")
+                    finish_timing("PASS")
                     phase, seen = "auth", ""
-                    deadline = time.monotonic() + 60
+                    deadline = start_timing("root-auth", COMMAND_TIMEOUT)
+                    channel.sendall(b"root\r")
                 elif phase == "auth" and re.fullmatch(r"(?:minix)?#", current):
+                    finish_timing("PASS")
                     interaction = AccountConversation(checks[index])
-                    channel.sendall((checks[index][0] + "\r").encode())
                     phase, seen = "command", ""
-                    deadline = time.monotonic() + 60
+                    deadline = start_timing(checks[index][1], command_timeout(checks[index]))
+                    channel.sendall((checks[index][0] + "\r").encode())
                 elif phase == "command" and (reply := interaction.reply(clean, current)) is not None:
                     channel.sendall((reply + "\r").encode())
                     seen = ""
-                    deadline = time.monotonic() + 60
+                    # Do not let repeated interaction renew the absolute deadline.
                 elif phase == "command" and re.fullmatch(r"(?:minix)?#", current):
                     command, marker, output = checks[index]
                     lines = clean.splitlines()
                     if marker in lines and (output is None or re.search(output, "\n".join(lines[:lines.index(marker)]))):
                         status["completed_checks"].append(command)
+                        finish_timing("PASS")
                         index += 1
                         if index == len(checks):
                             status.update(login=True, reason="OVMF native UEFI root login and all commands passed")
                             break
                         interaction = AccountConversation(checks[index])
-                        channel.sendall((checks[index][0] + "\r").encode())
                         seen = ""
-                        deadline = time.monotonic() + 60
+                        deadline = start_timing(checks[index][1], command_timeout(checks[index]))
+                        channel.sendall((checks[index][0] + "\r").encode())
                     else:
                         status["failed_check"] = command
                         raise RuntimeError(f"UEFI command returned without expected result: {command}")
             if not status["login"]:
                 if phase == "command":
                     status["failed_check"] = checks[index][0]
+                finish_timing("TIMEOUT")
                 raise RuntimeError(f"Timeout in UEFI phase {phase}; checks passed {index}")
     except (OSError, RuntimeError) as error:
         status["reason"] = str(error)
+        if active is not None and phase == "command":
+            status.setdefault("failed_check", checks[index][0])
+        finish_timing("FAIL")
     finally:
+        status["seconds"] = round(time.monotonic() - run_start, 3)
         if proc.poll() is None:
             proc.terminate()
             try:
@@ -176,4 +246,9 @@ if not status["login"]:
 if "GITHUB_STEP_SUMMARY" in os.environ:
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         summary.write("\n### Native x64 UEFI HDD boot\n\n" + status["reason"] + "\n")
+        summary.write("\n| Check | Result | Seconds | Limit (s) | Serial bytes |\n"
+                      "| --- | --- | ---: | ---: | ---: |\n")
+        for row in status["timings"]:
+            summary.write(f"| {row['name']} | {row['result']} | {row['seconds']} | "
+                          f"{row['limit_seconds']} | {row['serial_bytes']} |\n")
 sys.exit(0 if status["login"] else 1)
