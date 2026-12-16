@@ -131,6 +131,8 @@ int ccurrent;			/* currently active console */
 struct machine machine;		/* kernel environment variables */
 u32_t system_hz;
 u32_t consoleline = CONS_MINOR;
+/* Explicit boot profile for firmware without a legacy VGA text console. */
+static int serial_only;
 u32_t kernel_msg_color = 0;
 
 static const char lined[TTLINEDNAMELEN] = "termios";	/* line discipline */
@@ -208,7 +210,8 @@ int main(void)
 		continue;
 	case TTY_INPUT_UP:
 	case TTY_INPUT_EVENT:
-		do_input(&tty_mess);
+		if (!serial_only)
+			do_input(&tty_mess);
 		continue;
 	default:			/* should be a driver request */
 		;			/* do nothing; end switch */
@@ -225,7 +228,7 @@ int main(void)
 	if (OK != chardriver_get_minor(&tty_mess, &line))
 		continue;
 
-	if (line == VIDEO_MINOR) {
+	if (line == VIDEO_MINOR && !serial_only) {
 		do_video(&tty_mess, ipc_status);
 		continue;
 	}
@@ -325,8 +328,18 @@ static int sef_cb_init_fresh(int UNUSED(type), sef_init_info_t *UNUSED(info))
 	set_kernel_color(val);
   }
 
+  /* A UEFI serial console must not read BIOS VGA geometry or map VGA RAM. */
+  if (env_get_param("serial_only", val, sizeof(val)) == OK &&
+      !strcmp(val, "1")) {
+	serial_only = 1;
+	if (consoleline < RS232_MINOR || consoleline >= RS232_MINOR + NR_RS_LINES)
+		return EINVAL;
+  }
+
   /* Initialize the TTY driver. */
   tty_init();
+  if (serial_only && line2tty(consoleline) == NULL)
+	return ENXIO;
 
   /* Final one-time keyboard initialization. */
   kb_init_once();
@@ -458,7 +471,8 @@ static void sef_cb_signal_handler(int signo)
       break;
       /* Switch to primary console on termination. */
       case SIGTERM:
-          cons_stop();
+          if (!serial_only)
+              cons_stop();
       break;
   }
 }
@@ -1556,10 +1570,11 @@ static void tty_init()
   	tp->tty_icancel = tp->tty_ocancel = tp->tty_ioctl = tp->tty_close =
 			  tp->tty_open = tty_devnop;
   	if (tp < tty_addr(NR_CONS)) {
-		scr_init(tp);
-
-		/* Initialize the keyboard driver. */
-		kb_init(tp);
+		if (!serial_only) {
+			scr_init(tp);
+			/* Initialize the keyboard driver. */
+			kb_init(tp);
+		}
 
   		tp->tty_minor = CONS_MINOR + s;
   	} else {

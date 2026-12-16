@@ -59,7 +59,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 seen += data.decode("ascii", "replace")
                 clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", seen).replace("\r", "")
                 current = clean.rsplit("\n", 1)[-1].strip()
-                if re.search(r"ERROR: ABORTING BOOT|MINIX startup failure:|VM: pagefault: SIGSEGV", clean):
+                if re.search(r"ERROR: ABORTING BOOT|MINIX startup failure:|VM: pagefault: SIGSEGV|kernel panic:|core system service died:", clean):
                     raise RuntimeError("MINIX guest startup failure")
                 if phase == "boot" and re.fullmatch(r"(?:[\w.-]+ )?login:", current, re.I):
                     channel.sendall(b"root\r")
@@ -96,6 +96,10 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         sockpath.unlink(missing_ok=True)
 (logdir / "uefi-boot-status.json").write_text(json.dumps(status, indent=2) + "\n")
 print(json.dumps(status), flush=True)
+if not status["login"]:
+    for name in ("uefi-serial.log", "uefi-qemu.log", "uefi-cpu-reset.log"):
+        print(f"--- {name} (tail) ---", flush=True)
+        print((logdir / name).read_text(errors="replace")[-6000:], flush=True)
 if "GITHUB_STEP_SUMMARY" in os.environ:
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         summary.write("\n### Native x64 UEFI HDD boot\n\n" + status["reason"] + "\n")

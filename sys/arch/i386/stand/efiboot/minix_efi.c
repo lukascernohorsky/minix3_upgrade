@@ -49,7 +49,7 @@ static const char *const names[MAX_MODULES] = {
     "mod09_vm", "mod10_pfs", "mod11_mfs", "mod12_init"
 };
 static const char cmdline[] =
-    "kernel rootdevname=c0d0p0 console=tty00 consdev=com0 cttyline=0 ttybaud=115200";
+    "kernel rootdevname=c0d0p0 console=tty00 serial_only=1";
 
 extern char multiboot64_start[];
 extern uint32_t multiboot64_size;
