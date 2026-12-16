@@ -20,6 +20,17 @@ checks = [
     (f"uname -a && echo {nonce}-u", nonce + "-u", r"(?im)^minix[ \t]+"),
     (f"pwd && echo {nonce}-p", nonce + "-p", r"(?m)^/[^ \t\r\n]*$"),
     (f"test -r /etc/passwd && echo {nonce}-r", nonce + "-r", None),
+    # Exercise process creation, wait status and a real pipe through userland.
+    (f'(exit 7) & p=$!; wait "$p"; test "$?" -eq 7 && echo {nonce}-w',
+     nonce + "-w", None),
+    (f'test "$(printf abc | tr a-z A-Z)" = ABC && echo {nonce}-i',
+     nonce + "-i", None),
+    # Use a unique directory on the snapshot-backed guest filesystem.
+    # Require successful write, rename, read-back and cleanup.
+    (f'd=/tmp/{nonce}; (umask 077; mkdir "$d" && cd "$d" && '
+     f'printf %s {nonce} > a && mv a b && test "$(cat b)" = {nonce} && '
+     f'rm b && cd / && rmdir "$d") && echo {nonce}-f',
+     nonce + "-f", None),
 ]
 status = {"login": False, "reason": "UEFI boot not completed", "completed_checks": []}
 with (logdir / "uefi-qemu.log").open("wb") as qlog, \
