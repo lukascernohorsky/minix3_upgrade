@@ -13,6 +13,7 @@ on:
       - 'releasetools/tests/uefi-handoff/boot_real.py'
       - 'releasetools/tests/uefi-handoff/test_image.c'
       - 'minix/drivers/tty/tty/**'
+      - 'minix/kernel/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,37 +21,66 @@ permissions:
 jobs:
   kernel:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Fetch exact rebuilt MINIX release with corrected TTY
+      - name: Fetch previous verified rebuilt release
         uses: actions/download-artifact@v4
         with:
           name: minix-uefi-rebuilt
           run-id: 49659793768
           github-token: ${{ github.token }}
-          path: images
-      - name: Verify source compatibility and artifact hashes
+          path: previous
+      - name: Verify previous kernel provenance
         shell: bash
         run: |
           set -euxo pipefail
-          base=ef29bb57bdd0603f4d3848f2332c6596e40a1e3f
-          git cat-file -e "$base^{commit}"
-          # Refuse stale guest artifacts if any guest source changed.
-          git diff --name-only "$base" HEAD | python3 -c 'import sys; allowed=("sys/arch/i386/stand/efiboot/", "releasetools/tests/uefi-handoff/", ".github/workflows/minix-uefi-", "docs/native-uefi-port.md"); bad=[p.strip() for p in sys.stdin if not p.strip().startswith(allowed)]; assert not bad, bad'
-          cd images
-          test "$(cat SOURCE_SHA)" = "$base"
+          cd previous
+          test "$(cat SOURCE_SHA)" = ef29bb57bdd0603f4d3848f2332c6596e40a1e3f
           sha256sum -c SHA256SUMS
-          gzip -d minix_x86.img.gz
-          mv minix-kernel "$RUNNER_TEMP/minix-kernel"
-          strings "$RUNNER_TEMP/minix-kernel/mod07_tty" | grep -Fx 'TTY: VGA disabled by boot parameter'
+          sha256sum minix-kernel/kernel | cut -d ' ' -f1 > "$RUNNER_TEMP/previous-kernel.sha"
+          cd ..
+          rm -rf previous
       - name: Install host prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential qemu-system-x86 ovmf dosfstools mtools
+          sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev python3 perl xz-utils bzip2 xorriso qemu-system-x86 qemu-utils ovmf dosfstools mtools
+      - name: Build current MINIX release with corrected PIT calibration
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p "$RUNNER_TEMP/real-efi" images
+          sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j 2 -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no tools 2>&1 | tee "$RUNNER_TEMP/real-efi/tools.log"
+          sh external/gpl3/binutils/fetch.sh
+          sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j 2 -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no release 2>&1 | tee "$RUNNER_TEMP/real-efi/release.log"
+          CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=images/minix_x86.img bash releasetools/x86_hdimage.sh 2>&1 | tee "$RUNNER_TEMP/real-efi/hdd.log"
+          test -s images/minix_x86.img
+          cp -a ../obj.i386/work/fs/boot/minix_default "$RUNNER_TEMP/minix-kernel"
+          test -s "$RUNNER_TEMP/minix-kernel/kernel"
+          test "$(sha256sum "$RUNNER_TEMP/minix-kernel/kernel" | cut -d ' ' -f1)" != "$(cat "$RUNNER_TEMP/previous-kernel.sha")"
+          strings "$RUNNER_TEMP/minix-kernel/mod07_tty" | grep -Fx 'TTY: VGA disabled by boot parameter'
+          sha256sum "$RUNNER_TEMP/minix-kernel/"* | tee "$RUNNER_TEMP/real-efi/module-sha256.txt"
+          objdump -d --disassemble=estimate_cpu_freq "$RUNNER_TEMP/minix-kernel/kernel" > "$RUNNER_TEMP/real-efi/calibration.txt"
+          python3 -m py_compile releasetools/tests/uefi-handoff/boot_real.py
+      - name: Preserve exact rebuilt HDD and modules for subsequent focused CI
+        shell: bash
+        run: |
+          set -euxo pipefail
+          bundle="$RUNNER_TEMP/uefi-built"
+          mkdir -p "$bundle"
+          gzip -1 -c images/minix_x86.img > "$bundle/minix_x86.img.gz"
+          cp -a "$RUNNER_TEMP/minix-kernel" "$bundle/"
+          git rev-parse HEAD > "$bundle/SOURCE_SHA"
+          cd "$bundle"
+          sha256sum minix_x86.img.gz minix-kernel/* SOURCE_SHA > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minix-uefi-rebuilt
+          path: ${{ runner.temp }}/uefi-built/
+          compression-level: 0
+          if-no-files-found: error
       - name: Exercise production image loader with real MINIX files
         shell: bash
         run: |

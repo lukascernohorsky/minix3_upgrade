@@ -181,3 +181,17 @@ This is a candidate fix, not a confirmed root cause or hardware validation.
 Future APIC/SMP support requires an explicit firmware-to-kernel contract;
 x2APIC is outside this regression's supported configuration. No guest
 files or reference BIOS images are changed.
+
+Runs 49720159483 and 49720159519 disproved the global APIC-disable
+experiment: the synthetic test timed out at EM, while the real kernel
+still stalled at intr_enable with IRQ0 pending. Restore the virtual-wire
+handoff from d13f7ad. The real kernel's calibration loop repeatedly calls
+intr_enable (STI); the captured interrupt-inhibit state II=1 suggests
+that this is worth removing, but does not prove causation. Make probe_ticks
+volatile, reset it before registering IRQ0, enable interrupts once and
+wait with arch_pause. Match the PIC initialization and waiting behavior
+in the synthetic test. Rebuild the guest release (verify prior artifact
+provenance and different kernel digest) and preserve it before boot.
+On timeout, inspect probe_ticks via QMP if its symbol is present.
+No success criteria are weakened; root login and actual commands remain
+mandatory. BIOS reference, ACPI handoff and SMP/x2APIC support unchanged.

@@ -89,6 +89,14 @@ def capture():
                     info = cmd("human-monitor-command", {"command-line": "info " + name})
                     (out/(name+".txt")).write_text(json.dumps(info, indent=2))
                     print(name + ":", info)
+                symbols = subprocess.run(["nm", "-an", str(kernel)],
+                                         capture_output=True, text=True)
+                probe = re.search(r"(?m)^([0-9a-fA-F]+)\s+\w\s+probe_ticks$", symbols.stdout)
+                if probe:
+                    sample = cmd("human-monitor-command",
+                                 {"command-line": "x /1wx 0x" + probe.group(1)})
+                    (out/"pit-probe.txt").write_text(json.dumps(sample, indent=2))
+                    print("PIT probe_ticks:", sample)
                 pc = re.search(r"\bEIP=([0-9a-fA-F]+)", regs.get("return", ""))
                 if pc:
                     address = int(pc.group(1), 16)

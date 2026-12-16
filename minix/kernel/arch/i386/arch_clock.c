@@ -34,7 +34,8 @@
 
 static irq_hook_t pic_timer_hook;		/* interrupt handler hook */
 
-static unsigned probe_ticks;
+/* Written by IRQ0 while the calibration loop is running. */
+static volatile unsigned probe_ticks;
 static u64_t tsc0, tsc1;
 #define PROBE_TICKS	(system_hz / 10)
 
@@ -100,6 +101,8 @@ static void estimate_cpu_freq(void)
 
 	irq_hook_t calib_cpu;
 
+	/* Start a fresh sample before registering and unmasking IRQ0. */
+	probe_ticks = 0;
 	/* set the probe, we use the legacy timer, IRQ 0 */
 	put_irq_handler(&calib_cpu, CLOCK_IRQ, calib_cpu_handler);
 
@@ -108,10 +111,9 @@ static void estimate_cpu_freq(void)
 	/* set the PIC timer to get some time */
 	intr_enable();
 
-	/* loop for some time to get a sample */
-	while(probe_ticks < PROBE_TICKS) {
-		intr_enable();
-	}
+	/* IF is already set. Repeated STI creates needless interrupt shadows. */
+	while (probe_ticks < PROBE_TICKS)
+		arch_pause();
 
 	intr_disable();
 	/* just in case we are in an SMP single cpu fallback mode */

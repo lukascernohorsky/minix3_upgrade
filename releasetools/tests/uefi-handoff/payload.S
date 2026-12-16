@@ -88,15 +88,31 @@ test_payload_start:
 	popl	%eax
 	testl	$((1<<9)|(1<<10)), %eax
 	jnz	.Lfail
-	/* The legacy-PIC handoff must disable an enabled xAPIC. */
+	/* Check the same xAPIC virtual-wire state expected by MINIX. */
 	movl	$1, %eax
 	cpuid
 	testl	$(1<<9), %edx
 	jz	.Lpic_checked
 	movl	$0x1b, %ecx
 	rdmsr
-	testl	$(1<<11), %eax
-	jnz	.Lfail		/* x2APIC is not supported by this test */
+	testl	%edx, %edx
+	jnz	.Lpic_checked
+	movl	%eax, %ecx
+	andl	$((1<<11)|(1<<10)), %ecx
+	cmpl	$(1<<11), %ecx
+	jne	.Lpic_checked
+	andl	$0xfffff000, %eax
+	jz	.Lpic_checked
+	movl	0x350(%eax), %ecx
+	andl	$0x10700, %ecx
+	cmpl	$0x700, %ecx
+	jne	.Lfail
+	testl	$0x100, 0xf0(%eax)
+	jz	.Lfail
+	cmpl	$0, 0x80(%eax)
+	jne	.Lfail
+	testl	$0x10000, 0x320(%eax)
+	jz	.Lfail
 .Lpic_checked:
 	/* Functional regression: not just configuration registers.
 	 * Install a private 32-bit IDT and receive five real PIT IRQ0s.
@@ -162,9 +178,10 @@ test_payload_start:
 	xorl	%ebp, %ebp
 	movb	$0xfa, %al
 	outb	%al, $0x21
+	sti
 .Lwait_irq:
-	/* Match estimate_cpu_freq(): busy wait through sti/ret. */
-	call	.Lenable
+	/* Match the corrected kernel: IF enabled once, then pause. */
+	pause
 	cmpl	$5, %ebp
 	jb	.Lwait_irq
 	cli
@@ -176,9 +193,6 @@ test_payload_start:
 	outb	%al, $0xe9
 	movl	$0x10, %eax
 	jmp	.Lexit
-.Lenable:
-	sti
-	ret
 .Lirq0:
 	pushl	%eax
 	incl	%ebp
