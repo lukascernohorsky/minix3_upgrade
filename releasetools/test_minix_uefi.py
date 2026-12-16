@@ -16,6 +16,8 @@ image, code, variables, logdir = map(Path, sys.argv[1:])
 logdir.mkdir(parents=True, exist_ok=True)
 sockpath = logdir / "uefi-serial.sock"
 sockpath.unlink(missing_ok=True)
+qmppath = logdir / "uefi-qmp.sock"
+qmppath.unlink(missing_ok=True)
 nonce = "uefi" + secrets.token_hex(4)
 checks = [
     (f"echo {nonce}-$(id -u)", nonce + "-0", None),
@@ -105,6 +107,46 @@ def command_timeout(check):
     return COMMAND_TIMEOUT
 
 
+def collect_qmp():
+    """Capture CPU and interrupt state before terminating QEMU."""
+    report = {}
+    try:
+        with socket.socket(socket.AF_UNIX) as monitor:
+            monitor.settimeout(5)
+            monitor.connect(str(qmppath))
+            with monitor.makefile("rwb", buffering=0) as stream:
+                greeting = json.loads(stream.readline())
+                if "QMP" not in greeting:
+                    raise RuntimeError("Invalid QMP greeting")
+
+                def command(name, args=None):
+                    request = {"execute": name}
+                    if args is not None:
+                        request["arguments"] = args
+                    stream.write((json.dumps(request) + "\n").encode())
+                    while True:
+                        raw = stream.readline()
+                        if not raw:
+                            raise RuntimeError("QMP closed")
+                        msg = json.loads(raw)
+                        if "error" in msg:
+                            raise RuntimeError(str(msg["error"]))
+                        if "return" in msg:
+                            return msg["return"]
+
+                command("qmp_capabilities")
+                report["status"] = command("query-status")
+                for name in ("info registers", "info pic", "info irq"):
+                    try:
+                        report[name] = command("human-monitor-command", {"command-line": name})
+                    except (OSError, RuntimeError, ValueError) as error:
+                        report[name] = str(error)
+    except (OSError, RuntimeError, ValueError) as error:
+        report["error"] = str(error)
+    (logdir / "uefi-timeout-qmp.json").write_text(json.dumps(report, indent=2) + "\n")
+    print("QMP diagnostics: " + json.dumps(report), flush=True)
+
+
 status = {"login": False, "reason": "UEFI boot not completed",
           "completed_checks": [], "timings": [], "timeouts": {
               "boot": BOOT_TIMEOUT, "command": COMMAND_TIMEOUT,
@@ -145,6 +187,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         "-drive", f"file={image},format=raw,if=ide,snapshot=on",
         "-chardev", f"socket,id=console,path={sockpath},server=on,wait=on",
         "-serial", "chardev:console",
+        "-qmp", f"unix:{qmppath},server=on,wait=off",
         "-d", "cpu_reset", "-D", str(logdir / "uefi-cpu-reset.log"),
     ], stdout=qlog, stderr=subprocess.STDOUT)
     try:
@@ -221,6 +264,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 if phase == "command":
                     status["failed_check"] = checks[index][0]
                 finish_timing("TIMEOUT")
+                collect_qmp()
                 raise RuntimeError(f"Timeout in UEFI phase {phase}; checks passed {index}")
     except (OSError, RuntimeError) as error:
         status["reason"] = str(error)
@@ -237,6 +281,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 proc.kill()
                 proc.wait()
         sockpath.unlink(missing_ok=True)
+        qmppath.unlink(missing_ok=True)
 (logdir / "uefi-boot-status.json").write_text(json.dumps(status, indent=2) + "\n")
 print(json.dumps(status), flush=True)
 if not status["login"]:

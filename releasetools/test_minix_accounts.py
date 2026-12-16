@@ -14,7 +14,8 @@ def account_checks(nonce):
     commands = [
         ("preflight", "! userinfo -e m06test && ! userinfo -e 23451"),
         ("group-preflight", "! groupinfo -e 23452 && ! groupinfo -e 23453"),
-        ("group-add", "groupadd -g 23452 m06primary && groupadd -g 23453 m06extra"),
+        ("group-add-primary", "groupadd -g 23452 m06primary"),
+        ("group-add-extra", "groupadd -g 23453 m06extra"),
         ("group-mod", "groupmod -n m06more m06extra && ! groupinfo -e m06extra"),
         ("group-lookup", "groupinfo -e m06primary && groupinfo -e 23453"),
         ("user-add", "useradd -m -d /tmp/m06test -s /bin/sh -u 23451 -g m06primary m06test"),
@@ -28,7 +29,8 @@ def account_checks(nonce):
         ("login", "exit"),
         ("user-del", "userdel -r -p false m06test"),
         ("user-removed", "! userinfo -e m06test && ! userinfo -e 23451 && test ! -e /tmp/m06test"),
-        ("group-del", "groupdel m06more && groupdel m06primary"),
+        ("group-del-extra", "groupdel m06more"),
+        ("group-del-primary", "groupdel m06primary"),
         ("groups-removed", "! groupinfo -e 23452 && ! groupinfo -e 23453"),
         ("root-intact", 'test "$(id -u root)" = 0 && test "$(id -u)" = 0'),
     ]
