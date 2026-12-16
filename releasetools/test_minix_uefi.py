@@ -93,6 +93,8 @@ if cd_boot:
     checks = checks[:4] + [
         (f"test -r /i386/binary/sets/minix-base.tgz && echo {nonce}-cd", nonce + "-cd", None),
         (f"command -v setup && echo {nonce}-setup", nonce + "-setup", None),
+        (f"test -r /i386/binary/uefi-esp.img && test -s /i386/binary/uefi-esp.img && echo {nonce}-esp",
+         nonce + "-esp", None),
     ]
     medium_args = ["-cdrom", str(image), "-boot", "d"]
 else:

@@ -23,6 +23,9 @@ UEFI status is experimental until the OVMF gate passes. Physical hardware,
 GOP/keyboard console, IA32 UEFI and Secure Boot are not validated by this
 profile. Secure Boot must be disabled.
 
+The QEMU gate passed in [CI #54](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/49887658387)
+for both BIOS and UEFI HDD/ISO. That result does not cover physical hardware.
+
 ## M08a: native UEFI installation medium (experimental)
 
 The `cd` build profile uses `bootcd=1 cdproberoot=1` rather than a fixed HDD
@@ -32,6 +35,15 @@ The original BIOS ISO and HDD profile remain unchanged. CI must boot the
 new ISO with OVMF, no HDD and fresh firmware variables, authenticate root,
 verify the installation set and locate `setup`. This gate does not install a system.
 
-M08b remains open: create a MINIX partition and an EFI System Partition on
+## M08b: installing to a fresh target disk
+
+The UEFI ISO carries a separate 64 MiB FAT32 installer payload at
+`/i386/binary/uefi-esp.img`. It contains the **HDD** EFI profile (not the
+El Torito CD profile) and the matching release kernel/modules. The ISO
+builder verifies the embedded image byte-for-byte, and the OVMF CD check
+requires it to be readable in the guest. The current installer does not
+write this payload. It must not be used to replace an existing ESP.
+
+The remaining acceptance criteria are to create a MINIX partition and an EFI System Partition on
 an empty target disk, install the native loader and payload, and independently
 boot the installed disk with fresh OVMF variables and no ISO.
