@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Native BIOS HDD/ISO QEMU tests."""
-import json, os, pathlib, re, secrets, socket, subprocess, sys, time
+import json, os, pathlib, re, secrets, socket, subprocess, sys, tempfile, time
 from test_minix_accounts import AccountConversation, account_checks
 from concurrent.futures import ThreadPoolExecutor
 
@@ -195,7 +195,73 @@ for kind in ("guest-startup", "guest-timeout", "authentication", "host-error"):
     assert not direct_retry({"login": False, "failure_kind": kind})
 assert not direct_retry({"login": True, "failure_kind": "pre-kernel-timeout"})
 
-def boot(label, extra):
+# M07: respond only to the current installer prompt, in order.
+INSTALL_STAGES = (
+    "welcome", "keyboard", "mode", "disk", "region", "confirm",
+    "home", "home-confirm", "block", "network",
+)
+
+def installer_answer(stage, screen, current):
+    prompt = current.strip()
+    if stage == "welcome" and prompt == ":" and "Welcome to the MINIX 3 setup script" in screen:
+        return ""
+    if stage == "keyboard" and re.search(r"Keyboard type\? \[us-std\]\s*$", prompt):
+        return "us-std"
+    if stage == "mode" and re.search(r"Press ENTER for automatic mode, or type 'expert':\s*$", prompt):
+        return ""
+    if stage == "disk" and re.search(r"Enter the disk number to use:\s*\[0\]\s*$", prompt):
+        if not re.search(r"Disk \[0\]:\s+(?:/dev/)?c0d0,", screen) or re.search(r"Disk \[[1-9]", screen):
+            raise RuntimeError("M07 refuses unexpected installer disk list")
+        return "0"
+    if stage == "region" and re.search(r"Enter the region number to use or type 'delete':\s*\[0\]\s*$", prompt):
+        if not re.search(r"\[0\]\s+Free space", screen) or re.search(r"\[[1-9]\d*\]\s+(?:Free space|In use by)", screen):
+            raise RuntimeError("M07 refuses unexpected partition layout")
+        return "0"
+    if stage == "confirm" and re.search(r"Please enter 'yes' or 'no':\s*$", prompt):
+        if not re.search(r"region 0 of disk (?:/dev/)?c0d0\b", screen):
+            raise RuntimeError("M07 refuses unexpected partition confirmation")
+        return "yes"
+    if stage == "home" and re.search(r"How big do you want your /home to be in MB.*\]\s*$", prompt):
+        return "64"
+    if stage == "home-confirm" and re.search(r"64 MB Ok\? \[Y\]\s*$", prompt):
+        return "y"
+    if stage == "block" and re.search(r"Block size in kilobytes\? \[4\]\s*$", prompt):
+        return "4"
+    if stage == "network" and re.search(r"Interface choice\? \[2\]\s*$", prompt):
+        if not re.search(r"^\s*2\. Quit\s*$", screen, re.MULTILINE):
+            raise RuntimeError("M07 cannot verify network quit choice")
+        return "2"
+    return None
+
+assert installer_answer("keyboard", "", "Keyboard type? [us-std] ") == "us-std"
+assert installer_answer("mode", "", "Press ENTER for automatic mode, or type 'expert': ") == ""
+assert installer_answer("disk", "Disk [0]:  /dev/c0d0, 4 GB", "Enter the disk number to use: [0] ") == "0"
+assert installer_answer("region", "[0] Free space", "Enter the region number to use or type 'delete':  [0] ") == "0"
+assert installer_answer("confirm", "into region 0 of disk /dev/c0d0.", "Please enter 'yes' or 'no': ") == "yes"
+assert installer_answer("keyboard", "Keyboard type? [us-std]", "# ") is None
+for stage, screen, prompt in (
+    ("disk", "Disk [0]: /dev/c0d1, 4 GB", "Enter the disk number to use: [0] "),
+    ("region", "[0] In use by MINIX", "Enter the region number to use or type 'delete': [0] "),
+    ("confirm", "into region 1 of disk /dev/c0d0", "Please enter 'yes' or 'no': "),
+):
+    try:
+        installer_answer(stage, screen, prompt)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("M07 accepted unsafe " + stage)
+
+def installed_checks(nonce):
+    return [
+        (f"test ! -e /.usrkb && echo {nonce}-not-cd", f"{nonce}-not-cd", None),
+        (f"grep -q /dev/c0d0p0s0 /etc/fstab && grep -q /dev/c0d0p0s2 /etc/fstab && echo {nonce}-fstab",
+         f"{nonce}-fstab", None),
+        (f"mount | grep /dev/c0d0p0s1 && echo {nonce}-home", f"{nonce}-home", r"/dev/c0d0p0s1"),
+        (f"touch /tmp/{nonce} && test -f /tmp/{nonce} && rm /tmp/{nonce} && echo {nonce}-write",
+         f"{nonce}-write", None),
+    ]
+
+def boot(label, extra, *, install=False, installed=False):
     sockpath = out / (label + ".sock")
     serial = out / (label + "-serial.log")
     raw = out / (label + "-vga.bin")
@@ -209,22 +275,26 @@ def boot(label, extra):
     # only on snapshot-backed HDDs, including diagnostic direct boot.
     if label.startswith("hdd"):
         checks.extend(account_checks(nonce))
+    if installed:
+        checks.extend(installed_checks(nonce))
+    installer_index = 0
+    installer_marker = nonce + "-setup-done"
     check_index = 0
     interaction = AccountConversation(checks[check_index])
     completed_checks = []
     seen_kernel = False
     # CD initialization may have to wait for the real random driver.
-    deadline = 420 if label.startswith("iso") else 180
+    deadline = 420 if label.startswith("iso") or install or installed else 180
     proc = None
     with (out / (label + "-qemu.log")).open("w") as log:
         try:
             proc = subprocess.Popen([
                 "qemu-system-i386", "-accel", "tcg", "-m", "512",
-                "-display", "none", "-nic", "none", "-snapshot",
+                "-display", "none", "-nic", "none",
                 "-no-reboot", "-serial", "file:" + str(serial),
                 "-d", "cpu_reset", "-D", str(out / (label + "-cpu-reset.log")),
                 "-qmp", "unix:" + str(sockpath) + ",server=on,wait=off",
-            ] + extra, stdout=log, stderr=subprocess.STDOUT)
+            ] + ([] if install else ["-snapshot"]) + extra, stdout=log, stderr=subprocess.STDOUT)
             for _ in range(100):
                 if sockpath.exists():
                     break
@@ -286,6 +356,12 @@ def boot(label, extra):
                     captures = (10, 30, 60, 120, 180, 300, 420)
                     while True:
                         if proc.poll() is not None:
+                            if phase == "install-reboot" and proc.returncode == 0:
+                                status = {"login": True, "prompt": True,
+                                          "installer_completed": True, "rebooted": True,
+                                          "reason": "setup completed and guest requested reboot",
+                                          "seconds": round(time.monotonic() - start, 1)}
+                                break
                             raise RuntimeError("QEMU exited: " + str(proc.returncode))
                         elapsed = time.monotonic() - start
                         screen, current = active_console(cmd, raw)
@@ -328,10 +404,33 @@ def boot(label, extra):
                             except (OSError, RuntimeError, ValueError):
                                 pass  # Preserve the original guest failure.
                             break
+                        if phase == "installer" and not expired:
+                            if installer_index < len(INSTALL_STAGES):
+                                stage = INSTALL_STAGES[installer_index]
+                                answer = installer_answer(stage, screen, current)
+                                if answer is not None:
+                                    print(label + ": installer " + stage + " accepted", flush=True)
+                                    type_console(answer + "\n")
+                                    installer_index += 1
+                                    phase_deadline = time.monotonic() - start + (1800 if stage == "block" else 180)
+                                    continue
+                            elif (shell_prompt(current) and installer_marker in screen.splitlines()
+                                  and "This ends the MINIX 3 setup script." in screen):
+                                print(label + ": installer finished; requesting guest reboot", flush=True)
+                                completed_checks.append("setup")
+                                phase = "install-reboot"
+                                phase_deadline = time.monotonic() - start + 180
+                                type_console("sync && shutdown -r now\n")
+                                continue
                         if verified:
                             completed_checks.append(checks[check_index][0])
                             check_index += 1
                             if check_index == len(checks):
+                                if install:
+                                    phase = "installer"
+                                    type_console("setup && echo " + installer_marker + "\n")
+                                    phase_deadline = time.monotonic() - start + 180
+                                    continue
                                 status = {"login": True, "prompt": True,
                                           "reason": "root authenticated; UID 0 and all shell checks passed",
                                           "seconds": round(elapsed, 1)}
@@ -359,7 +458,7 @@ def boot(label, extra):
                                     pass
                             status = {"login": False, "prompt": phase != "boot",
                                       "reason": ("boot deadline exceeded" if phase == "boot"
-                                                 else "console login/command deadline: " + phase),
+                                                 else "console deadline: " + phase + (" / " + INSTALL_STAGES[installer_index] if phase == "installer" and installer_index < len(INSTALL_STAGES) else "")),
                                       "failure_kind": ("authentication" if phase != "boot"
                                                        else "guest-timeout" if seen_kernel
                                                        else "pre-kernel-timeout"),
@@ -375,8 +474,17 @@ def boot(label, extra):
                             phase_deadline = time.monotonic() - start + 60
                         time.sleep(5 if phase == "boot" else 1)
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
-            status = {"login": False, "prompt": phase != "boot", "reason": str(exc),
-                      "failure_kind": "host-error"}
+            if phase == "install-reboot" and proc is not None:
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    pass
+            if phase == "install-reboot" and proc is not None and proc.poll() == 0:
+                status = {"login": True, "prompt": True, "installer_completed": True,
+                          "rebooted": True, "reason": "setup completed and guest requested reboot"}
+            else:
+                status = {"login": False, "prompt": phase != "boot", "reason": str(exc),
+                          "failure_kind": "host-error"}
         finally:
             if proc is not None and proc.poll() is None:
                 proc.terminate()
@@ -388,6 +496,8 @@ def boot(label, extra):
             if sockpath.exists():
                 sockpath.unlink()
     status["completed_checks"] = completed_checks
+    if install:
+        status["installer_stages_completed"] = list(INSTALL_STAGES[:installer_index])
     print(label + ": " + json.dumps(status), flush=True)
     if not status["login"]:
         report = [label + " failure diagnostics:"]
@@ -428,3 +538,36 @@ with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
                       + " (" + result["reason"].replace("\n", " ") + ")\n")
 if not all(results[label]["login"] for label, *_ in media):
     raise SystemExit("Native BIOS boot did not authenticate and execute a root shell command on both images")
+
+# M07: exactly one newly-created raw disk. No preinstalled HDD, host
+# block device, direct-kernel fallback or snapshot can satisfy installation.
+# The second VM has no CD attached.
+def test_installation():
+    with tempfile.TemporaryDirectory(prefix="minix-m07-", dir=os.environ["RUNNER_TEMP"]) as tmp:
+        disk = pathlib.Path(tmp) / "blank.img"
+        with disk.open("xb") as f:
+            f.truncate(4 * 1024**3)
+        drive = ["-drive", f"file={disk},format=raw,if=ide,index=0"]
+        result = {"install": boot("m07-install", drive + ["-cdrom", "minix_x86.iso", "-boot", "d"], install=True)}
+        if result["install"].get("rebooted"):
+            with disk.open("rb") as f:
+                mbr = f.read(512)
+            if (len(mbr) != 512 or mbr[510:512] != b"\x55\xaa"
+                    or not any(mbr[i+4] == 0x81 and mbr[i+12:i+16] != b"\0"*4
+                               for i in range(446, 510, 16))):
+                result["installed"] = {"login": False, "reason": "missing MINIX partition in installed MBR"}
+            else:
+                result["installed"] = boot("m07-installed", drive + ["-boot", "c"], installed=True)
+        else:
+            result["installed"] = {"login": False, "reason": "installer did not complete and reboot"}
+        return result
+
+installation = test_installation()
+(out / "m07-install-status.json").write_text(json.dumps(installation, indent=2) + "\n")
+with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+    summary.write("\n### M07 installation from ISO onto a blank disk\n\n")
+    for label, result in installation.items():
+        summary.write("- " + label + ": " + ("PASS" if result["login"] else "FAIL")
+                      + " (" + result["reason"].replace("\n", " ") + ")\n")
+if not (installation["install"].get("rebooted") and installation["installed"]["login"]):
+    raise SystemExit("M07: installation onto a blank disk or independent HDD boot failed")
