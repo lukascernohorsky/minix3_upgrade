@@ -34,9 +34,18 @@
 
 static irq_hook_t pic_timer_hook;		/* interrupt handler hook */
 
-static unsigned probe_ticks;
-static u64_t tsc0, tsc1;
+/* Updated asynchronously by the IRQ0 calibration handler. */
+static volatile unsigned probe_ticks;
+static volatile u64_t tsc0, tsc1;
 #define PROBE_TICKS	(system_hz / 10)
+#define CALIBRATION_MAX_CYCLES 10000000000ULL
+#define CALIBRATION_MAX_POLLS 100000000U
+#define PIT2_POLL_LIMIT 2000000U
+#define PIT2_GATE 0x01
+#define PIT2_SPEAKER 0x02
+#define PIT2_OUT 0x20
+#define PIT2_MODE0 0xb0
+#define PIT2_COUNT (TIMER_FREQ / 20) /* roughly 50 ms */
 
 static unsigned tsc_per_ms[CONFIG_MAX_CPUS];
 static unsigned tsc_per_tick[CONFIG_MAX_CPUS];
@@ -93,39 +102,109 @@ static int calib_cpu_handler(irq_hook_t * UNUSED(hook))
 	return 1;
 }
 
-static void estimate_cpu_freq(void)
+/* Channel 2 does not depend on IRQ0 delivery. At boot the speaker
+ * is not in use; save its gate/enable bits and restore them on exit.
+ */
+static int
+pit2_wait(unsigned level)
 {
-	u64_t tsc_delta;
-	u64_t cpu_freq;
+	unsigned i;
 
+	for (i = 0; i < PIT2_POLL_LIMIT; i++)
+		if ((inb(PORT_B) & PIT2_OUT) == level)
+			return 0;
+	return -1;
+}
+
+static int
+estimate_cpu_freq_pit2(u64_t *freq)
+{
+	unsigned saved = inb(PORT_B);
+	unsigned control = saved & ~(PIT2_GATE | PIT2_SPEAKER);
+	u64_t begin, end, delta;
+	int result = -1;
+
+	outb(PORT_B, control);
+	outb(TIMER_MODE, PIT2_MODE0);
+	outb(TIMER2, PIT2_COUNT & 0xff);
+	outb(TIMER2, PIT2_COUNT >> 8);
+	if (pit2_wait(0) != 0)
+		goto out;
+
+	read_tsc_64(&begin);
+	outb(PORT_B, control | PIT2_GATE);
+	if (pit2_wait(PIT2_OUT) != 0)
+		goto out;
+	read_tsc_64(&end);
+
+	if (end <= begin)
+		goto out;
+	delta = end - begin;
+	/* Bound the multiply and reject a broken sample. */
+	if (delta > CALIBRATION_MAX_CYCLES)
+		goto out;
+	*freq = delta * TIMER_FREQ / PIT2_COUNT;
+	if (*freq < 1000)
+		goto out;
+	result = 0;
+out:
+	outb(PORT_B, (inb(PORT_B) & ~(PIT2_GATE | PIT2_SPEAKER)) |
+	    (saved & (PIT2_GATE | PIT2_SPEAKER)));
+	return result;
+}
+
+static int
+estimate_cpu_freq(void)
+{
+	u64_t tsc_delta, cpu_freq = 0, begin, now;
+	unsigned polls = 0, ticks;
 	irq_hook_t calib_cpu;
 
-	/* set the probe, we use the legacy timer, IRQ 0 */
-	put_irq_handler(&calib_cpu, CLOCK_IRQ, calib_cpu_handler);
-
-	/* just in case we are in an SMP single cpu fallback mode */
-	BKL_UNLOCK();
-	/* set the PIC timer to get some time */
-	intr_enable();
-
-	/* loop for some time to get a sample */
-	while(probe_ticks < PROBE_TICKS) {
+	probe_ticks = 0;
+	tsc0 = tsc1 = 0;
+	if (PROBE_TICKS > 1) {
+		put_irq_handler(&calib_cpu, CLOCK_IRQ, calib_cpu_handler);
+		BKL_UNLOCK();
+		read_tsc_64(&begin);
 		intr_enable();
+
+		while (probe_ticks < PROBE_TICKS &&
+		    polls < CALIBRATION_MAX_POLLS) {
+			intr_enable();
+			if ((++polls & 1023U) == 0) {
+				read_tsc_64(&now);
+				if (now < begin ||
+				    now - begin >= CALIBRATION_MAX_CYCLES)
+					break;
+			}
+		}
+
+		intr_disable();
+		BKL_LOCK();
+		ticks = probe_ticks;
+		rm_irq_handler(&calib_cpu);
+
+		if (ticks >= PROBE_TICKS && tsc1 > tsc0) {
+			tsc_delta = tsc1 - tsc0;
+			if (tsc_delta <= CALIBRATION_MAX_CYCLES)
+				cpu_freq = tsc_delta * TIMER_FREQ /
+				    ((u64_t)(PROBE_TICKS - 1) *
+				    TIMER_COUNT(system_hz));
+		}
+		if (cpu_freq < 1000)
+			printf("MINIX clock: IRQ0 calibration incomplete (%u/%u ticks), trying PIT channel 2\n",
+			    ticks, PROBE_TICKS);
 	}
 
-	intr_disable();
-	/* just in case we are in an SMP single cpu fallback mode */
-	BKL_LOCK();
+	if (cpu_freq < 1000 && estimate_cpu_freq_pit2(&cpu_freq) != 0) {
+		printf("MINIX clock: PIT channel 2 calibration failed\n");
+		return -1;
+	}
 
-	/* remove the probe */
-	rm_irq_handler(&calib_cpu);
-
-	tsc_delta = tsc1 - tsc0;
-
-	cpu_freq = (tsc_delta / (PROBE_TICKS - 1)) * system_hz;
 	cpu_set_freq(cpuid, cpu_freq);
 	cpu_info[cpuid].freq = (unsigned long)(cpu_freq / 1000000);
 	BOOT_VERBOSE(cpu_print_freq(cpuid));
+	return 0;
 }
 
 int init_local_timer(unsigned freq)
@@ -143,7 +222,10 @@ int init_local_timer(unsigned freq)
 	{
 #endif
 		init_8253A_timer(freq);
-		estimate_cpu_freq();
+		if (estimate_cpu_freq() != 0)
+			return -1;
+		/* Restart the periodic clock after calibration. */
+		init_8253A_timer(freq);
 		/* always only 1 cpu in the system */
 		tsc_per_ms[0] = (unsigned long)(cpu_get_freq(0) / 1000);
 		tsc_per_tick[0] = (unsigned)(cpu_get_freq(0) / system_hz);

@@ -297,6 +297,15 @@ jobs:
           def kernel_started(s):
               return bool(re.search(r"MINIX 3\.[0-9]|Started VFS:|Multiuser startup in progress", s))
 
+          def kernel_registers(registers):
+              # The MINIX linker script maps the running kernel at 0xf0400000.
+              # A stale bootloader screen is not proof of a pre-kernel hang.
+              pc = re.search(r"\bEIP=([0-9a-fA-F]+)", registers)
+              cr0 = re.search(r"\bCR0=([0-9a-fA-F]+)", registers)
+              return bool(pc and cr0 and
+                          0xf0400000 <= int(pc.group(1), 16) < 0xf1000000 and
+                          (int(cr0.group(1), 16) & 0x80000001) == 0x80000001)
+
           def direct_retry(status):
               # Retry only a timeout before the kernel starts. Guest errors,
               # authentication errors and QMP/host failures need no second boot.
@@ -351,6 +360,10 @@ jobs:
           assert not startup_error("Starting daemons: update cron.")
           assert kernel_started("MINIX 3.4.0. Copyright")
           assert not kernel_started("Start MINIX 3")
+          assert kernel_registers("EIP=f041fa81 CR0=80010011")
+          assert not kernel_registers("EIP=00007c00 CR0=00000011")
+          assert not kernel_registers("EIP=f041fa81 CR0=00000011")
+          assert not kernel_registers("")
           assert direct_retry({"login": False, "failure_kind": "pre-kernel-timeout"})
           for kind in ("guest-startup", "guest-timeout", "authentication", "host-error"):
               assert not direct_retry({"login": False, "failure_kind": kind})
@@ -454,6 +467,11 @@ jobs:
                                           out / (label + "-" + str(int(elapsed)) + ".ppm"))})
                                       if next_capture < len(captures):
                                           next_capture += 1
+                                      if phase == "boot":
+                                          regs = cmd("human-monitor-command",
+                                                     {"command-line": "info registers"})
+                                          (out / (label + "-registers-" + str(int(elapsed)) + ".txt")).write_text(regs)
+                                          seen_kernel = seen_kernel or kernel_registers(regs)
                                   if fatal:
                                       status = {"login": False, "prompt": phase != "boot",
                                                 "reason": "guest startup error: " + fatal.group(0).strip(),
@@ -478,6 +496,16 @@ jobs:
                                       phase_deadline = time.monotonic() - start + 60
                                       continue
                                   if expired:
+                                      registers = cmd("human-monitor-command",
+                                                      {"command-line": "info registers"})
+                                      (out / (label + "-registers.txt")).write_text(registers)
+                                      seen_kernel = seen_kernel or kernel_registers(registers)
+                                      for command, suffix in (("info pic", "pic"), ("info irq", "irq")):
+                                          try:
+                                              details = cmd("human-monitor-command", {"command-line": command})
+                                              (out / (label + "-" + suffix + ".txt")).write_text(details)
+                                          except (OSError, RuntimeError, ValueError):
+                                              pass
                                       status = {"login": False, "prompt": phase != "boot",
                                                 "reason": ("boot deadline exceeded" if phase == "boot"
                                                            else "console login/command deadline: " + phase),
@@ -485,9 +513,6 @@ jobs:
                                                                  else "guest-timeout" if seen_kernel
                                                                  else "pre-kernel-timeout"),
                                                 "seconds": round(elapsed, 1)}
-                                      registers = cmd("human-monitor-command",
-                                                      {"command-line": "info registers"})
-                                      (out / (label + "-registers.txt")).write_text(registers)
                                       break
                                   if phase == "boot" and matched:
                                       type_console("root\n")
@@ -553,6 +578,37 @@ jobs:
           if not all(results[label]["login"] for label, *_ in media):
               raise SystemExit("Native BIOS boot did not authenticate and execute a root shell command on both images")
           PY
+      - name: Symbolize MINIX kernel boot timeouts
+        if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/minix-results"
+          tools=(../obj.i386/tooldir.*/bin/i586-elf32-minix-addr2line)
+          a2l="${tools[0]}"
+          if ! test -x "$a2l"; then
+            echo "Target addr2line not found" | tee "$out/kernel-symbols.log"
+            exit 0
+          fi
+          nm="${a2l%addr2line}nm"
+          objdump="${a2l%addr2line}objdump"
+          readelf="${a2l%addr2line}readelf"
+          mapfile -t addresses < <(grep -hoE 'EIP=[0-9a-fA-F]+' "$out"/*-registers*.txt 2>/dev/null | cut -d= -f2 | sort -u)
+          {
+            while IFS= read -r -d '' exe; do
+              header=$("$readelf" -h "$exe" 2>/dev/null) || continue
+              grep -q 'Intel 80386' <<< "$header" || continue
+              grep -q 'EXEC (Executable file)' <<< "$header" || continue
+              echo "=== $exe ==="
+              "$nm" -n "$exe" > "$out/kernel.nm" || true
+              for pc in "${addresses[@]}"; do
+                [[ "$pc" =~ ^[0-9a-fA-F]{8}$ ]] || continue
+                addr=$((16#$pc))
+                (( addr >= 0xf0400000 && addr < 0xf1000000 )) || continue
+                "$a2l" -a -f -C -i -e "$exe" "0x$pc" || true
+                "$objdump" -d --start-address=$((addr-32)) --stop-address=$((addr+32)) "$exe" || true
+              done
+            done < <(find ../obj.i386/minix/kernel -type f -name kernel -print0)
+          } 2>&1 | tee "$out/kernel-symbols.log"
       - name: Symbolize MINIX userspace boot crashes
         if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
         shell: bash
