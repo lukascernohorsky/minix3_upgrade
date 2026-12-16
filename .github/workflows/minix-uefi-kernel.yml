@@ -30,7 +30,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: minix-uefi-rebuilt
-          run-id: 49659793768
+          run-id: 49721379375
           github-token: ${{ github.token }}
           path: previous
       - name: Verify previous kernel provenance
@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euxo pipefail
           cd previous
-          test "$(cat SOURCE_SHA)" = ef29bb57bdd0603f4d3848f2332c6596e40a1e3f
+          test "$(cat SOURCE_SHA)" = ac05cef6fc002e2659fba7ab65abb6a1d803cf3b
           sha256sum -c SHA256SUMS
           sha256sum minix-kernel/kernel | cut -d ' ' -f1 > "$RUNNER_TEMP/previous-kernel.sha"
           cd ..

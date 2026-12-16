@@ -195,3 +195,13 @@ provenance and different kernel digest) and preserve it before boot.
 On timeout, inspect probe_ticks via QMP if its symbol is present.
 No success criteria are weakened; root login and actual commands remain
 mandatory. BIOS reference, ACPI handoff and SMP/x2APIC support unchanged.
+
+Run 49721379375 reached the real MINIX banner, then timed out in
+arch_pause with probe_ticks=1, EFLAGS.IF=0 and IRQ0 pending in the PIC.
+The kernel-mode IRQ stubs in mpx.S deliberately clear saved IF before
+IRET. The one-time STI calibration therefore cannot receive a second
+tick. Use the existing halt_cpu() (STI; HLT) once per iteration and
+make the synthetic IRQ handler clear saved IF as well. This keeps the
+normal kernel interrupt-return and BKL contract intact. The handoff
+configuration is unchanged. Full real-kernel authentication is still
+required; this correction is not a verified boot until CI passes.

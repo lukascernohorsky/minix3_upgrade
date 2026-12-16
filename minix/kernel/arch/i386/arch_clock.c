@@ -108,12 +108,14 @@ static void estimate_cpu_freq(void)
 
 	/* just in case we are in an SMP single cpu fallback mode */
 	BKL_UNLOCK();
-	/* set the PIC timer to get some time */
-	intr_enable();
-
-	/* IF is already set. Repeated STI creates needless interrupt shadows. */
+	/*
+	 * The kernel-mode IRQ entry clears IF in the saved EFLAGS before
+	 * IRET.  Each sample must therefore re-enable interrupts.  The
+	 * existing halt_cpu() uses STI; HLT, so no interrupt can be lost
+	 * between enabling interrupts and sleeping for the next tick.
+	 */
 	while (probe_ticks < PROBE_TICKS)
-		arch_pause();
+		halt_cpu();
 
 	intr_disable();
 	/* just in case we are in an SMP single cpu fallback mode */

@@ -178,10 +178,15 @@ test_payload_start:
 	xorl	%ebp, %ebp
 	movb	$0xfa, %al
 	outb	%al, $0x21
-	sti
+
 .Lwait_irq:
-	/* Match the corrected kernel: IF enabled once, then pause. */
-	pause
+	/* Match halt_cpu() and the kernel-mode IRQ return semantics. */
+	sti
+	hlt
+	pushfl
+	popl	%eax
+	testl	$(1<<9), %eax
+	jnz	.Lfail
 	cmpl	$5, %ebp
 	jb	.Lwait_irq
 	cli
@@ -198,6 +203,8 @@ test_payload_start:
 	incl	%ebp
 	movb	$0x20, %al
 	outb	%al, $0x20
+	/* mpx.S CLEAR_IF: saved EFLAGS after our one register push. */
+	andl	$~(1<<9), 12(%esp)
 	popl	%eax
 	iret
 .Lfail:
