@@ -16,6 +16,11 @@ jobs:
           set -eu
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -o /tmp/test_mb1 sys/arch/i386/stand/efiboot/tests/test_mb1.c
           /tmp/test_mb1
+      - name: Validate ELF32 physical load plan
+        run: |
+          set -eu
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -o /tmp/test_elf sys/arch/i386/stand/efiboot/tests/test_elf.c
+          /tmp/test_elf
       - name: Assemble position-independent x64 handoff
         run: |
           set -eu

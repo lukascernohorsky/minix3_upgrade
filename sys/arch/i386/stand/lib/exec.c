@@ -666,6 +666,7 @@ userconf_init(void)
 	}
 }
 
+#ifndef EFIBOOT /* EFI uses minix_multiboot.c and the firmware memory map. */
 #if defined(PASS_MEMMAP) && defined(__minix)
 /*
  * Construct a memory map for the multiboot info structure, with memory ranges
@@ -804,3 +805,4 @@ x86_progress(const char *fmt, ...)
 	vprintf(fmt, ap);
 	va_end(ap);
 }
+#endif /* !EFIBOOT */

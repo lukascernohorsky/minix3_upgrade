@@ -36,7 +36,11 @@ physaddr_t vtophys(void *);
 
 ssize_t pread(int, void *, size_t);
 void startprog(physaddr_t, uint32_t, uint32_t *, physaddr_t);
+#ifdef EFIBOOT
+void multiboot(physaddr_t, physaddr_t, physaddr_t, uint32_t);
+#else
 void multiboot(physaddr_t, physaddr_t, physaddr_t);
+#endif
 
 int exec_netbsd(const char *, physaddr_t, int, int, void (*)(void));
 int exec_multiboot(const char *, char *);

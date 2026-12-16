@@ -60,7 +60,7 @@ efi_md_init(void)
 	addr = EFI_ALLOCATE_MAX_ADDRESS;
 	sz = EFI_SIZE_TO_PAGES(multiboot64_size);
 	status = uefi_call_wrapper(BS->AllocatePages, 4, AllocateMaxAddress,
-	    EfiLoaderData, sz, &addr);
+	    EfiLoaderCode, sz, &addr);
 	if (EFI_ERROR(status))
 		panic("%s: AllocatePages() failed: %d page(s): %" PRIxMAX,
 		    __func__, sz, (uintmax_t)status);
