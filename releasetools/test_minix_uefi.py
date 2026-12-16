@@ -10,6 +10,8 @@ import subprocess
 import sys
 import time
 
+from test_minix_accounts import AccountConversation, account_checks
+
 image, code, variables, logdir = map(Path, sys.argv[1:])
 logdir.mkdir(parents=True, exist_ok=True)
 sockpath = logdir / "uefi-serial.sock"
@@ -78,6 +80,8 @@ checks.append((
     f'/usr/sbin/pwd_mkdb -p "$p" && test "$(id -u root)" = 0) && echo {nonce}-pw-live',
     nonce + "-pw-live", None))
 
+checks.extend(account_checks(nonce))
+
 status = {"login": False, "reason": "UEFI boot not completed", "completed_checks": []}
 with (logdir / "uefi-qemu.log").open("wb") as qlog, \
      (logdir / "uefi-serial.log").open("wb") as serial:
@@ -101,6 +105,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
             channel.connect(str(sockpath))
             channel.settimeout(1)
             phase, index, seen = "boot", 0, ""
+            interaction = None
             deadline = time.monotonic() + 300
             while time.monotonic() < deadline:
                 if proc.poll() is not None:
@@ -123,8 +128,13 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                     phase, seen = "auth", ""
                     deadline = time.monotonic() + 60
                 elif phase == "auth" and re.fullmatch(r"(?:minix)?#", current):
+                    interaction = AccountConversation(checks[index])
                     channel.sendall((checks[index][0] + "\r").encode())
                     phase, seen = "command", ""
+                    deadline = time.monotonic() + 60
+                elif phase == "command" and (reply := interaction.reply(clean, current)) is not None:
+                    channel.sendall((reply + "\r").encode())
+                    seen = ""
                     deadline = time.monotonic() + 60
                 elif phase == "command" and re.fullmatch(r"(?:minix)?#", current):
                     command, marker, output = checks[index]
@@ -135,6 +145,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                         if index == len(checks):
                             status.update(login=True, reason="OVMF native UEFI root login and all commands passed")
                             break
+                        interaction = AccountConversation(checks[index])
                         channel.sendall((checks[index][0] + "\r").encode())
                         seen = ""
                         deadline = time.monotonic() + 60

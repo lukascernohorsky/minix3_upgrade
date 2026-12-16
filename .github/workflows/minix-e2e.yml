@@ -180,8 +180,12 @@ jobs:
         id: boot-test
         shell: bash
         run: |
+          python3 releasetools/test_minix_accounts.py
+          python3 -m py_compile releasetools/test_minix_accounts.py releasetools/test_minix_uefi.py
           python3 - <<'PY'
-          import json, os, pathlib, re, secrets, socket, subprocess, time
+          import json, os, pathlib, re, secrets, socket, subprocess, sys, time
+          sys.path.insert(0, 'releasetools')
+          from test_minix_accounts import AccountConversation, account_checks
           from concurrent.futures import ThreadPoolExecutor
           
           out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "minix-results"
@@ -381,8 +385,14 @@ jobs:
               status = {"login": False, "prompt": False, "reason": "boot deadline exceeded"}
               phase = "boot"
               phase_deadline = None
-              checks = command_checks("m" + secrets.token_hex(4))
+              nonce = "m" + secrets.token_hex(4)
+              checks = command_checks(nonce)
+              # The installation CD is read-only. Exercise account mutations
+              # only on snapshot-backed HDDs, including diagnostic direct boot.
+              if label.startswith("hdd"):
+                  checks.extend(account_checks(nonce))
               check_index = 0
+              interaction = AccountConversation(checks[check_index])
               completed_checks = []
               seen_kernel = False
               # CD initialization may have to wait for the real random driver.
@@ -430,9 +440,21 @@ jobs:
                                   specials = {" ": ("spc",), "\n": ("ret",),
                                               "-": ("minus",), "$": ("shift", "4"),
                                               "(": ("shift", "9"), ")": ("shift", "0"),
-                                              "&": ("shift", "7"), "/": ("slash",)}
+                                              "&": ("shift", "7"), "/": ("slash",),
+                                              "=": ("equal",), "!": ("shift", "1"),
+                                              "'": ("apostrophe",), '"': ("shift", "apostrophe"),
+                                              "|": ("shift", "backslash"), ".": ("dot",),
+                                              ":": ("shift", "semicolon"), "*": ("shift", "8"),
+                                              "^": ("shift", "6")}
                                   for ch in value:
-                                      keys = specials.get(ch, (ch,))
+                                      if ch.isascii() and ch.isupper():
+                                          keys = ("shift", ch.lower())
+                                      elif ch in specials:
+                                          keys = specials[ch]
+                                      elif ch.isascii() and ch.isalnum():
+                                          keys = (ch,)
+                                      else:
+                                          raise ValueError("Unsupported console key: " + repr(ch))
                                       cmd("send-key", {
                                           "keys": [{"type": "qcode", "data": k}
                                                    for k in keys],
@@ -496,9 +518,16 @@ jobs:
                                                     "reason": "root authenticated; UID 0 and all shell checks passed",
                                                     "seconds": round(elapsed, 1)}
                                           break
+                                      interaction = AccountConversation(checks[check_index])
                                       type_console(checks[check_index][0] + "\n")
                                       phase_deadline = time.monotonic() - start + 60
                                       continue
+                                  if phase == "command" and not expired:
+                                      reply = interaction.reply(screen, current)
+                                      if reply is not None:
+                                          type_console(reply + "\n")
+                                          phase_deadline = time.monotonic() - start + 60
+                                          continue
                                   if expired:
                                       registers = cmd("human-monitor-command",
                                                       {"command-line": "info registers"})
