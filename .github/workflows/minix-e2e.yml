@@ -27,6 +27,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Validate native EFI packaging (host tests only)
+        shell: bash
+        run: |
+          bash -n releasetools/x86_hdimage.sh
+          bash -n releasetools/image.functions
+          python3 -m unittest discover -s releasetools -p test_prepare_esp.py -v
       - name: Validate startup shell syntax
         shell: bash
         run: |

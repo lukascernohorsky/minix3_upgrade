@@ -26,7 +26,14 @@ fi
 : ${ROOT_SIZE=$((  128*(2**20) - ${BOOTXX_SECS} * 512 ))}
 : ${HOME_SIZE=$((  128*(2**20) ))}
 : ${USR_SIZE=$((  1792*(2**20) ))}
-: ${EFI_SIZE=$((  0  ))}
+# EFI is opt-in until the native loader has passed the MINIX handoff test.
+# EFI_BOOTX64 / EFI_BOOTIA32 may point at separately built native loaders.
+: "${EFI_SIZE:=0}"
+if ! [[ "$EFI_SIZE" =~ ^(0|[1-9][0-9]*)$ ]] ||
+   (( EFI_SIZE != 0 && (EFI_SIZE < 64*1024*1024 || EFI_SIZE % 512 != 0) )); then
+    echo "EFI_SIZE must be zero or a multiple of 512, at least 64 MiB" >&2
+    exit 1
+fi
 
 # set up disk creation environment
 . releasetools/image.defaults
@@ -81,16 +88,28 @@ ROOTSIZEARG="-b $((${ROOT_SIZE} / 512 / 8))"
 USRSIZEARG="-b $((${USR_SIZE} / 512 / 8))"
 HOMESIZEARG="-b $((${HOME_SIZE} / 512 / 8))"
 
-if [ ${EFI_SIZE} -ge 512 ]
-then
-       fetch_and_build_grub
-
-       : ${EFI_DIR=$OBJ/efi}
-       rm -rf ${EFI_DIR} && mkdir -p ${EFI_DIR}/boot/minix_default ${EFI_DIR}/boot/efi
-       create_grub_cfg
-       cp ${MODDIR}/* ${EFI_DIR}/boot/minix_default/
-       cp ${RELEASETOOLSDIR}/grub/grub-core/booti386.efi ${EFI_DIR}/boot/efi
-       cp ${RELEASETOOLSDIR}/grub/grub-core/*.mod ${EFI_DIR}/boot/efi
+if (( EFI_SIZE > 0 )); then
+    esp_work=$(mktemp -d "$OBJ/esp.XXXXXX")
+    trap 'rm -rf -- "$esp_work"' EXIT
+    efi_args=()
+    if [[ -n ${EFI_BOOTX64:-} ]]; then
+        efi_args+=(--bootx64 "$EFI_BOOTX64")
+    elif [[ -f "$DESTDIR/usr/mdec/bootx64.efi" ]]; then
+        efi_args+=(--bootx64 "$DESTDIR/usr/mdec/bootx64.efi")
+    fi
+    if [[ -n ${EFI_BOOTIA32:-} ]]; then
+        efi_args+=(--bootia32 "$EFI_BOOTIA32")
+    elif [[ -f "$DESTDIR/usr/mdec/bootia32.efi" ]]; then
+        efi_args+=(--bootia32 "$DESTDIR/usr/mdec/bootia32.efi")
+    fi
+    python3 releasetools/prepare_esp.py --kernel-dir "$ROOT_DIR/boot/minix_default" \
+        --output "$esp_work/tree" "${efi_args[@]}"
+    "$CROSS_TOOLS/nbmakefs" -t msdos -s "$EFI_SIZE" -o "F=32,c=1" \
+        "$esp_work/esp.img" "$esp_work/tree"
+    if [[ $(wc -c < "$esp_work/esp.img") -ne "$EFI_SIZE" ]]; then
+        echo "Unexpected ESP image length" >&2
+        exit 1
+    fi
 fi
 
 ROOT_START=${BOOTXX_SECS}
@@ -110,14 +129,12 @@ _HOME_SIZE=$(($_HOME_SIZE / 512))
 # Write the partition table using the natively compiled
 # minix partition utility
 #
-if [ ${EFI_SIZE} -ge 512 ]
-then
-       dd if=/dev/zero bs=${EFI_SIZE} count=1 > ${OBJ}/efi.img
-       EFI_START=$((${HOME_START} + ${_HOME_SIZE}))
-       echo " * EFI"
-       ${CROSS_TOOLS}/nbmakefs -t msdos -s ${EFI_SIZE} -o "F=32,c=1" ${OBJ}/efi.img ${EFI_DIR}
-       dd if=${OBJ}/efi.img >> ${IMG}
-       ${CROSS_TOOLS}/nbpartition -m ${IMG} ${BOOTXX_SECS} 81:${_ROOT_SIZE}* 81:${_USR_SIZE} 81:${_HOME_SIZE} EF:1+
+if (( EFI_SIZE > 0 )); then
+       EFI_START=$((HOME_START + _HOME_SIZE))
+       EFI_SECS=$((EFI_SIZE / 512))
+       echo " * EFI (native NetBSD loader)"
+       dd if="$esp_work/esp.img" of="$IMG" bs=512 seek="$EFI_START" conv=notrunc
+       "$CROSS_TOOLS/nbpartition" -m "$IMG" "$BOOTXX_SECS" "81:${_ROOT_SIZE}*" "81:${_USR_SIZE}" "81:${_HOME_SIZE}" "EF:${EFI_SECS}"
 else
        ${CROSS_TOOLS}/nbpartition -m ${IMG} ${BOOTXX_SECS} 81:${_ROOT_SIZE}* 81:${_USR_SIZE} 81:${_HOME_SIZE}
 fi
@@ -132,5 +149,7 @@ echo "qemu-system-i386 --enable-kvm -m 256 -hda `pwd`/${IMG}"
 echo ""
 echo "To boot this image on kvm:"
 echo "cd ${MODDIR} && qemu-system-i386 --enable-kvm -m 256M -kernel kernel -append \"rootdevname=c0d0p0\" -initrd \"${mods}\" -hda `pwd`/${IMG}"
-echo "To boot this image on kvm with EFI (tianocore OVMF):"
-echo "qemu-system-i386 -L . -bios OVMF-i32.fd -m 256M -drive file=minix_x86.img,if=ide,format=raw"
+if (( EFI_SIZE > 0 )); then
+    echo "ESP packaged; use matching IA32/x64 UEFI firmware with Secure Boot disabled."
+    echo "Packaging alone does not establish a successful MINIX UEFI boot."
+fi
