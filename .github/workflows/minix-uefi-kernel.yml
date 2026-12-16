@@ -20,78 +20,37 @@ permissions:
 jobs:
   kernel:
     runs-on: ubuntu-22.04
-    timeout-minutes: 180
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fetch exact successful BIOS reference release
+          fetch-depth: 0
+      - name: Fetch exact rebuilt MINIX release with corrected TTY
         uses: actions/download-artifact@v4
         with:
-          name: minix-images
-          run-id: 49613834868
+          name: minix-uefi-rebuilt
+          run-id: 49659793768
           github-token: ${{ github.token }}
           path: images
+      - name: Verify source compatibility and artifact hashes
+        shell: bash
+        run: |
+          set -euxo pipefail
+          base=ef29bb57bdd0603f4d3848f2332c6596e40a1e3f
+          git cat-file -e "$base^{commit}"
+          # Refuse stale guest artifacts if any guest source changed.
+          git diff --name-only "$base" HEAD | python3 -c 'import sys; allowed=("sys/arch/i386/stand/efiboot/", "releasetools/tests/uefi-handoff/", ".github/workflows/minix-uefi-", "docs/native-uefi-port.md"); bad=[p.strip() for p in sys.stdin if not p.strip().startswith(allowed)]; assert not bad, bad'
+          cd images
+          test "$(cat SOURCE_SHA)" = "$base"
+          sha256sum -c SHA256SUMS
+          gzip -d minix_x86.img.gz
+          mv minix-kernel "$RUNNER_TEMP/minix-kernel"
+          strings "$RUNNER_TEMP/minix-kernel/mod07_tty" | grep -Fx 'TTY: VGA disabled by boot parameter'
       - name: Install host prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev python3 perl xz-utils bzip2 xorriso qemu-system-x86 qemu-utils ovmf dosfstools mtools
-      - name: Extract the real kernel and twelve boot modules
-        shell: bash
-        run: |
-          set -eux
-          cd images
-          gzip -d minix_x86.iso.gz minix_x86.img.gz
-          sha256sum -c SHA256SUMS.raw
-          xorriso -osirrox on -indev minix_x86.iso -extract /boot/minix_default "$RUNNER_TEMP/minix-kernel"
-          readelf -h -l "$RUNNER_TEMP/minix-kernel/kernel"
-          # Symbolize the exact PC from the previous failure using the same
-          # verified reference kernel. Stripped images may only disassemble.
-          addr2line -f -C -e "$RUNNER_TEMP/minix-kernel/kernel" 0xf041fa81
-          objdump -d --start-address=0xf041fa60 --stop-address=0xf041faa0 "$RUNNER_TEMP/minix-kernel/kernel"
-          addr2line -f -C -e "$RUNNER_TEMP/minix-kernel/mod07_tty" 0x8048740 0x804d522 0x8050e94 0x8051012 0x8051712 0x804c1e5 0x804823b 0x8048117
-          sha256sum "$RUNNER_TEMP/minix-kernel/mod07_tty" > "$RUNNER_TEMP/reference-tty.sha"
-          rm -f minix_x86.iso minix_x86.img
-      - name: Build current MINIX release with corrected TTY
-        shell: bash
-        run: |
-          set -euxo pipefail
-          mkdir -p "$RUNNER_TEMP/real-efi"
-          sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j 2 -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no tools 2>&1 | tee "$RUNNER_TEMP/real-efi/tools.log"
-          sh external/gpl3/binutils/fetch.sh
-          sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j 2 -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no release 2>&1 | tee "$RUNNER_TEMP/real-efi/release.log"
-          CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=images/minix_x86.img bash releasetools/x86_hdimage.sh 2>&1 | tee "$RUNNER_TEMP/real-efi/hdd.log"
-          test -s images/minix_x86.img
-          # Use the exact files staged into this HDD, not the old ISO modules.
-          rm -rf "$RUNNER_TEMP/minix-kernel"
-          cp -a ../obj.i386/work/fs/boot/minix_default "$RUNNER_TEMP/minix-kernel"
-          test -s "$RUNNER_TEMP/minix-kernel/mod07_tty"
-          if sha256sum -c "$RUNNER_TEMP/reference-tty.sha"; then
-            echo "ERROR: TTY module was not rebuilt" >&2
-            exit 1
-          fi
-          git rev-parse HEAD
-          sha256sum "$RUNNER_TEMP/minix-kernel/"* | tee "$RUNNER_TEMP/real-efi/module-sha256.txt"
-          readelf -h "$RUNNER_TEMP/minix-kernel/mod07_tty"
-          strings "$RUNNER_TEMP/minix-kernel/mod07_tty" | grep -Fx 'TTY: VGA disabled by boot parameter'
-          python3 -m py_compile releasetools/tests/uefi-handoff/boot_real.py
-      - name: Preserve exact rebuilt HDD and modules for subsequent focused CI
-        shell: bash
-        run: |
-          set -euxo pipefail
-          bundle="$RUNNER_TEMP/uefi-built"
-          mkdir -p "$bundle"
-          gzip -1 -c images/minix_x86.img > "$bundle/minix_x86.img.gz"
-          cp -a "$RUNNER_TEMP/minix-kernel" "$bundle/"
-          git rev-parse HEAD > "$bundle/SOURCE_SHA"
-          cd "$bundle"
-          sha256sum minix_x86.img.gz minix-kernel/* SOURCE_SHA > SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: minix-uefi-rebuilt
-          path: ${{ runner.temp }}/uefi-built/
-          compression-level: 0
-          if-no-files-found: error
+          sudo apt-get install -y build-essential qemu-system-x86 ovmf dosfstools mtools
       - name: Exercise production image loader with real MINIX files
         shell: bash
         run: |

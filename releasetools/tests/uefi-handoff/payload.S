@@ -114,10 +114,67 @@ test_payload_start:
 	testl	$0x10000, 0x320(%eax)
 	jz	.Lfail
 .Lpic_checked:
+	/* Functional regression: not just configuration registers.
+	 * Install a private 32-bit IDT and receive five real PIT IRQ0s.
+	 * No firmware services, and no use of hard-coded load addresses.
+	 */
+	inb	$0x21, %al
+	cmpb	$0xff, %al
+	jne	.Lfail
+	inb	$0xa1, %al
+	cmpb	$0xff, %al
+	jne	.Lfail
+	subl	$2048, %esp
+	movl	%esp, %edi
+	xorl	%eax, %eax
+	movl	$512, %ecx
+	rep stosl
+	call	.Lpc
+.Lpc:
+	popl	%eax
+	addl	$(.Lirq0-.Lpc), %eax
+	movw	%ax, 0x280(%esp)
+	movw	$8, 0x282(%esp)
+	movw	$0x8e00, 0x284(%esp)
+	shrl	$16, %eax
+	movw	%ax, 0x286(%esp)
+	subl	$8, %esp
+	movw	$2047, (%esp)
+	leal	8(%esp), %eax
+	movl	%eax, 2(%esp)
+	lidt	(%esp)
+	addl	$8, %esp
+	/* PIT channel 0, mode 3, 100 Hz (11932 divisor). */
+	movb	$0x36, %al
+	outb	%al, $0x43
+	movb	$0x9c, %al
+	outb	%al, $0x40
+	movb	$0x2e, %al
+	outb	%al, $0x40
+	xorl	%ebp, %ebp
+	movb	$0xfe, %al
+	outb	%al, $0x21
+.Lwait_irq:
+	sti
+	hlt
+	cli
+	cmpl	$5, %ebp
+	jb	.Lwait_irq
+	movb	$0xff, %al
+	outb	%al, $0x21
+	movb	$0x49, %al	/* I = actual interrupt delivery */
+	outb	%al, $0xe9
 	movb	$0x48, %al
 	outb	%al, $0xe9
 	movl	$0x10, %eax
 	jmp	.Lexit
+.Lirq0:
+	pushl	%eax
+	incl	%ebp
+	movb	$0x20, %al
+	outb	%al, $0x20
+	popl	%eax
+	iret
 .Lfail:
 	movl	$0x11, %eax
 .Lexit:

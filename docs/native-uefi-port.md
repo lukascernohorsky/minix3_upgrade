@@ -158,3 +158,14 @@ Fresh module build is intentional, since reusing the reference ISO would
 not test the TTY correction. The rebuilt artifact is retained before boot
 so later EFI-only iterations can reuse it without a full release build.
 ACPI RSDP is a separate pending task.
+
+Run 49659793768 successfully rebuilt TTY and published verified artifact
+16940577188. Old TTY stack resolves to scr_init and sef_cb_init_fresh.
+New boot timed out in intr_enable again; PIC IRR=01 IMR=fa ISR=00,
+LAPIC LINT0=700, SVR=1ff, IRR/ISR empty, 10830 IRQ0 source events.
+Mask the PIC before touching LAPIC, enable LINT0 after SVR, reinitialize
+both PICs with all IRQs masked. Candidate fix pending CI. Extend synthetic
+handoff to actually receive and acknowledge five PIT interrupts rather than
+only inspect state. Subsequent EFI-only CI reuses the exact ef29bb5 artifact
+with checksum and source-diff gate; guest changes require a fresh build.
+ACPI RSDP and root login are still pending.

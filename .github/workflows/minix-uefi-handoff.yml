@@ -88,7 +88,7 @@ jobs:
           cat "$out/stages.log"
           echo "QEMU exit status: $rc"
           test "$rc" -eq 33
-          grep -q EMH "$out/stages.log"
+          grep -q EMIH "$out/stages.log"
       - name: Preserve handoff diagnostics
         if: always()
         uses: actions/upload-artifact@v4

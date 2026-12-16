@@ -68,6 +68,14 @@ minix_multiboot1_start:
 	 * APIC disabled, in x2APIC mode, or with a base above 4 GiB.
 	 * EDI and ESI retain the kernel entry and MBI address.
 	 */
+	/*
+	 * Lower the legacy PIC output before changing LAPIC routing.
+	 * The kernel reprograms both PICs and unmasks IRQ0 itself.
+	 * Do not leave an asserted firmware interrupt on ExtINT.
+	 */
+	movb	$0xff, %al
+	outb	%al, $0xa1
+	outb	%al, $0x21
 	movl	$1, %eax
 	cpuid
 	testl	$(1<<9), %edx
@@ -91,12 +99,35 @@ minix_multiboot1_start:
 	movl	%ecx, 0x370(%eax)
 	movl	$0, 0x380(%eax)	/* timer initial count */
 	movl	$0, 0x80(%eax)		/* task priority */
-	movl	$0x700, 0x350(%eax)	/* LINT0: unmasked ExtINT */
 	movl	0xf0(%eax), %ecx
 	andl	$~0x1ff, %ecx
 	orl	$0x1ff, %ecx		/* software enabled, vector ff */
 	movl	%ecx, 0xf0(%eax)
+	/* Enable LINT0 only after SVR and TPR are initialized. */
+	movl	$0x700, 0x350(%eax)
 .Lpic_ready:
+	/*
+	 * Reset the 8259 in cascade mode, clear firmware ISR/IRR and
+	 * leave all lines masked. MINIX will install its own vectors
+	 * (0x50/0x70) and unmask the appropriate lines.
+	 */
+	movb	$0x11, %al
+	outb	%al, $0x20
+	outb	%al, $0xa0
+	movb	$0x50, %al
+	outb	%al, $0x21
+	movb	$0x70, %al
+	outb	%al, $0xa1
+	movb	$4, %al
+	outb	%al, $0x21
+	movb	$2, %al
+	outb	%al, $0xa1
+	movb	$1, %al
+	outb	%al, $0x21
+	outb	%al, $0xa1
+	movb	$0xff, %al
+	outb	%al, $0xa1
+	outb	%al, $0x21
 
 	/* Multiboot v1 machine state. */
 	movl	%esi, %ebx
