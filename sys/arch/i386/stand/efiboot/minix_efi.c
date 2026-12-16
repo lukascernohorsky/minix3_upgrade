@@ -48,8 +48,13 @@ static const char *const names[MAX_MODULES] = {
     "mod05_vfs", "mod06_memory", "mod07_tty", "mod08_mib",
     "mod09_vm", "mod10_pfs", "mod11_mfs", "mod12_init"
 };
+#ifdef MINIX_EFI_CD
+static const char cmdline[] =
+    "kernel bootcd=1 cdproberoot=1 console=tty00 serial_only=1";
+#else
 static const char cmdline[] =
     "kernel rootdevname=c0d0p0 console=tty00 serial_only=1";
+#endif
 
 extern char multiboot64_start[];
 extern uint32_t multiboot64_size;

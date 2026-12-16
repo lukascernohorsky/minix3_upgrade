@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Boot the actual HDD through x64 OVMF; never use QEMU -kernel."""
+"""Boot the actual HDD or installation ISO through x64 OVMF; never use QEMU -kernel."""
 import json
 import os
 from pathlib import Path
@@ -12,7 +12,11 @@ import time
 
 from test_minix_accounts import AccountConversation, account_checks
 
-image, code, variables, logdir = map(Path, sys.argv[1:])
+args = sys.argv[1:]
+cd_boot = bool(args and args[0] == "--cdrom")
+if cd_boot:
+    args = args[1:]
+image, code, variables, logdir = map(Path, args)
 logdir.mkdir(parents=True, exist_ok=True)
 sockpath = logdir / "uefi-serial.sock"
 sockpath.unlink(missing_ok=True)
@@ -84,6 +88,16 @@ checks.append((
 
 checks.extend(account_checks(nonce))
 
+if cd_boot:
+    # The installation CD is read-only and has no preinstalled disk.
+    checks = checks[:4] + [
+        (f"test -r /i386/binary/sets/minix-base.tgz && echo {nonce}-cd", nonce + "-cd", None),
+        (f"command -v setup && echo {nonce}-setup", nonce + "-setup", None),
+    ]
+    medium_args = ["-cdrom", str(image), "-boot", "d"]
+else:
+    medium_args = ["-drive", f"file={image},format=raw,if=ide,snapshot=on"]
+
 # Host monotonic time: the guest RTC is not a reliable clock.
 # Preserve the original limits for boot, authentication and short commands.
 def positive_timeout(name, default):
@@ -147,7 +161,7 @@ def collect_qmp():
     print("QMP diagnostics: " + json.dumps(report), flush=True)
 
 
-status = {"login": False, "reason": "UEFI boot not completed",
+status = {"medium": "cdrom" if cd_boot else "hdd", "login": False, "reason": "UEFI boot not completed",
           "completed_checks": [], "timings": [], "timeouts": {
               "boot": BOOT_TIMEOUT, "command": COMMAND_TIMEOUT,
               "posix": POSIX_TIMEOUT, "interactive": INTERACTIVE_TIMEOUT}}
@@ -184,7 +198,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         "-m", "512", "-display", "none", "-nic", "none", "-no-reboot",
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
         "-drive", f"if=pflash,format=raw,file={variables}",
-        "-drive", f"file={image},format=raw,if=ide,snapshot=on",
+        *medium_args,
         "-chardev", f"socket,id=console,path={sockpath},server=on,wait=on",
         "-serial", "chardev:console",
         "-qmp", f"unix:{qmppath},server=on,wait=off",
@@ -290,7 +304,7 @@ if not status["login"]:
         print((logdir / name).read_text(errors="replace")[-6000:], flush=True)
 if "GITHUB_STEP_SUMMARY" in os.environ:
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-        summary.write("\n### Native x64 UEFI HDD boot\n\n" + status["reason"] + "\n")
+        summary.write("\n### Native x64 UEFI " + ("installation ISO" if cd_boot else "HDD") + " boot\n\n" + status["reason"] + "\n")
         summary.write("\n| Check | Result | Seconds | Limit (s) | Serial bytes |\n"
                       "| --- | --- | ---: | ---: | ---: |\n")
         for row in status["timings"]:

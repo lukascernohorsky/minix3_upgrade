@@ -3,7 +3,16 @@
 # The legacy i386 cross-toolchain cannot link a PE32+ application.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    echo "usage: $0 output.efi [hdd|cd]" >&2
+    exit 2
+fi
 out=$(realpath -m "$1")
+case ${2:-hdd} in
+    hdd) profile_flag= ;;
+    cd) profile_flag=-DMINIX_EFI_CD ;;
+    *) echo "Invalid EFI boot profile: $2" >&2; exit 2 ;;
+esac
 lib=${EFI_LIBDIR:-/usr/lib}
 inc=${EFI_INCLUDEDIR:-/usr/include/efi}
 tmp=$(mktemp -d)
@@ -15,7 +24,7 @@ cat > "$tmp/machine/asm.h" <<'HEADER'
 HEADER
 : > "$tmp/machine/specialreg.h"
 cc -m64 -I"$tmp" -c "$root/sys/arch/i386/stand/efiboot/bootx64/multiboot64.S" -o "$tmp/trampoline.o"
-cc -m64 -I"$inc" -I"$inc/x86_64" -DEFI_FUNCTION_WRAPPER \
+cc -m64 -I"$inc" -I"$inc/x86_64" -DEFI_FUNCTION_WRAPPER $profile_flag \
     -fpic -ffreestanding -fshort-wchar -fno-stack-protector -fno-strict-aliasing \
     -fno-builtin -mno-red-zone -Wall -Wextra -Werror -O2 \
     -c "$root/sys/arch/i386/stand/efiboot/minix_efi.c" -o "$tmp/minix.o"

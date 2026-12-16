@@ -52,6 +52,17 @@ class StageTest(unittest.TestCase):
         stage(self.output, self.kernel, self.x64)
         self.assertFalse((self.output / "EFI/BOOT/BOOTIA32.EFI").exists())
 
+    def test_cd_profile(self):
+        stage(self.output, self.kernel, self.x64, profile="cd")
+        config = (self.output / "EFI/NetBSD/boot.cfg").read_text()
+        self.assertIn("bootcd=1 cdproberoot=1", config)
+        self.assertNotIn("rootdevname=", config)
+
+    def test_invalid_profile(self):
+        with self.assertRaises(ValueError):
+            stage(self.output, self.kernel, self.x64, profile="invalid")
+        self.assertFalse(self.output.exists())
+
     def test_no_loader(self):
         with self.assertRaises(ValueError):
             stage(self.output, self.kernel)

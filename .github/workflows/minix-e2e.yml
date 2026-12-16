@@ -31,6 +31,8 @@ jobs:
         shell: bash
         run: |
           bash -n releasetools/x86_hdimage.sh
+          sh -n releasetools/build_minix_uefi_iso.sh
+          sh -n releasetools/build_minix_efi.sh
           bash -n releasetools/image.functions
           python3 -m unittest discover -s releasetools -p test_prepare_esp.py -v
       - name: Validate startup shell syntax
@@ -58,7 +60,7 @@ jobs:
             git status --short
             gcc --version
             sudo apt-get update
-            sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils gnu-efi ovmf
+            sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils gnu-efi ovmf xorriso
           } 2>&1 | tee "$RUNNER_TEMP/minix-results/00-host.log"
       - name: Verify native EFI Multiboot CPU handoff
         shell: bash
@@ -98,6 +100,7 @@ jobs:
             minix_x86.img
             minix_x86.iso
             minix_x86_uefi.img
+            minix_x86_uefi.iso
             .ci-image-key
             .ci-image-manifest
             .ci-boot-modules
@@ -108,17 +111,18 @@ jobs:
         run: |
           if [ '${{ steps.image-cache.outputs.cache-hit }}' = true ] &&
              test "$(cat .ci-image-key 2>/dev/null)" = '${{ steps.build-config.outputs.images_key }}' &&
-             test -s minix_x86.img && test -s minix_x86.iso && test -s minix_x86_uefi.img &&
+             test -s minix_x86.img && test -s minix_x86.iso && test -s minix_x86_uefi.img && test -s minix_x86_uefi.iso &&
              test -s .ci-image-manifest &&
              grep -Eq '^[0-9a-f]{64}  minix_x86\.img$' .ci-image-manifest &&
              grep -Eq '^[0-9a-f]{64}  minix_x86\.iso$' .ci-image-manifest &&
              grep -Eq '^[0-9a-f]{64}  minix_x86_uefi\.img$' .ci-image-manifest &&
+             grep -Eq '^[0-9a-f]{64}  minix_x86_uefi\.iso$' .ci-image-manifest &&
              sha256sum --strict -c .ci-image-manifest; then
             echo 'Validated exact image cache hit; all runtime tests will run again.'
             echo 'reused=true' >> "$GITHUB_OUTPUT"
             echo 'Image cache hit: unstripped build objects are unavailable; use clean dispatch for full symbols.' >> "$GITHUB_STEP_SUMMARY"
           else
-            rm -f -- minix_x86.img minix_x86.iso minix_x86_uefi.img .ci-image-key .ci-image-manifest
+            rm -f -- minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso .ci-image-key .ci-image-manifest
             rm -rf -- .ci-boot-modules
             echo 'reused=false' >> "$GITHUB_OUTPUT"
           fi
@@ -208,6 +212,12 @@ jobs:
         run: |
           CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86_uefi.img EFI_SIZE=67108864 EFI_BOOTX64="$RUNNER_TEMP/bootx64.efi" bash releasetools/x86_hdimage.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/05-efi-hdd.log"
           test -s minix_x86_uefi.img
+      - name: Build native UEFI installation ISO (M08a)
+        if: steps.image-cache-check.outputs.reused != 'true'
+        shell: bash
+        run: |
+          sh releasetools/build_minix_uefi_iso.sh minix_x86.iso minix_x86_uefi.iso ../obj.i386/destdir.i386/boot/minix/.temp "${{ steps.build-config.outputs.path }}/bin/nbmakefs" 2>&1 | tee "$RUNNER_TEMP/minix-results/05-efi-iso.log"
+          test -s minix_x86_uefi.iso
       - name: Record image checksums and diagnostic boot modules
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash
@@ -222,7 +232,7 @@ jobs:
               fi
             done
           fi
-          sha256sum minix_x86.img minix_x86.iso minix_x86_uefi.img > .ci-image-manifest
+          sha256sum minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso > .ci-image-manifest
           find .ci-boot-modules -type f -print0 | sort -z | xargs -0 -r sha256sum >> .ci-image-manifest
       - name: Save exact images before runtime tests
         if: ${{ env.CLEAN_BUILD != 'true' && steps.image-cache-check.outputs.reused != 'true' && steps.image-cache.outputs.cache-hit != 'true' }}
@@ -233,6 +243,7 @@ jobs:
             minix_x86.img
             minix_x86.iso
             minix_x86_uefi.img
+            minix_x86_uefi.iso
             .ci-image-key
             .ci-image-manifest
             .ci-boot-modules
@@ -243,17 +254,22 @@ jobs:
         run: |
           bios_status=0
           uefi_status=0
+          uefi_cd_status=0
           cp /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/OVMF_VARS.fd"
           uefi_test() {
             python3 releasetools/test_minix_uefi.py minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd "$RUNNER_TEMP/OVMF_VARS.fd" "$RUNNER_TEMP/minix-results"
           }
           # Isolate UEFI from competing TCG guests. Keep BIOS HDD/ISO parallel.
           uefi_test > "$RUNNER_TEMP/minix-results/uefi-test.log" 2>&1 || uefi_status=$?
+          cp /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd"
+          mkdir -p "$RUNNER_TEMP/minix-results/uefi-cd"
+          python3 releasetools/test_minix_uefi.py --cdrom minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd" "$RUNNER_TEMP/minix-results/uefi-cd" > "$RUNNER_TEMP/minix-results/uefi-cd-test.log" 2>&1 || uefi_cd_status=$?
           MINIX_BOOT_JOBS=$((JOBS >= 2 ? 2 : 1)) python3 releasetools/test_minix_bios.py > "$RUNNER_TEMP/minix-results/bios-test.log" 2>&1 || bios_status=$?
           cat "$RUNNER_TEMP/minix-results/bios-test.log"
           cat "$RUNNER_TEMP/minix-results/uefi-test.log"
-          printf 'BIOS exit=%s; UEFI exit=%s\n' "$bios_status" "$uefi_status"
-          test "$bios_status" -eq 0 && test "$uefi_status" -eq 0
+          cat "$RUNNER_TEMP/minix-results/uefi-cd-test.log"
+          printf 'BIOS exit=%s; UEFI HDD exit=%s; UEFI ISO exit=%s\n' "$bios_status" "$uefi_status" "$uefi_cd_status"
+          test "$bios_status" -eq 0 && test "$uefi_status" -eq 0 && test "$uefi_cd_status" -eq 0
       - name: Symbolize MINIX kernel boot timeouts
         if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
         shell: bash
@@ -328,7 +344,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/minix-images"
-          for image in minix_x86.img minix_x86.iso minix_x86_uefi.img; do
+          for image in minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso; do
             if test -s "$image"; then
               sha256sum "$image" >> "$RUNNER_TEMP/minix-images/SHA256SUMS.raw"
               gzip -1 -c "$image" > "$RUNNER_TEMP/minix-images/$image.gz"

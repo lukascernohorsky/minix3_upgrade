@@ -20,5 +20,18 @@ For a release image supply `EFI_SIZE=67108864 EFI_BOOTX64=/tmp/bootx64.efi`
 to the existing x86 HDD image script.
 
 UEFI status is experimental until the OVMF gate passes. Physical hardware,
-GOP/keyboard console, IA32 UEFI, UEFI installer ISO and Secure Boot are not
-validated by this profile. Secure Boot must be disabled.
+GOP/keyboard console, IA32 UEFI and Secure Boot are not validated by this
+profile. Secure Boot must be disabled.
+
+## M08a: native UEFI installation medium (experimental)
+
+The `cd` build profile uses `bootcd=1 cdproberoot=1` rather than a fixed HDD
+root. `build_minix_uefi_iso.sh` creates a separate UEFI-only El Torito ISO
+from the existing installation ISO using the real release kernel and modules.
+The original BIOS ISO and HDD profile remain unchanged. CI must boot the
+new ISO with OVMF, no HDD and fresh firmware variables, authenticate root,
+verify the installation set and locate `setup`. This gate does not install a system.
+
+M08b remains open: create a MINIX partition and an EFI System Partition on
+an empty target disk, install the native loader and payload, and independently
+boot the installed disk with fresh OVMF variables and no ISO.

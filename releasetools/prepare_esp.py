@@ -39,7 +39,10 @@ def validate_efi(path, machine, magic):
             raise ValueError(f"{path}: not an EFI application")
 
 
-def stage(output, kernel_dir, bootx64=None, bootia32=None):
+def stage(output, kernel_dir, bootx64=None, bootia32=None, profile="hdd"):
+    if profile not in ("hdd", "cd"):
+        raise ValueError(f"Unknown EFI profile: {profile}")
+    bootargs = "bootcd=1 cdproberoot=1" if profile == "cd" else "rootdevname=c0d0p0"
     loaders = [(bootx64, "BOOTX64.EFI", 0x8664, 0x20B),
                (bootia32, "BOOTIA32.EFI", 0x014C, 0x10B)]
     loaders = [item for item in loaders if item[0] is not None]
@@ -67,8 +70,8 @@ def stage(output, kernel_dir, bootx64=None, bootia32=None):
         lines = [
             "banner=MINIX 3 native UEFI (experimental)",
             "timeout=5", "default=1",
-            f"menu=Start MINIX 3:multiboot {BOOT}kernel rootdevname=c0d0p0",
-            f"menu=Start MINIX 3 (serial):multiboot {BOOT}kernel rootdevname=c0d0p0 cttyline=0 ttybaud=115200 console=tty00 consdev=com0",
+            f"menu=Start MINIX 3:multiboot {BOOT}kernel {bootargs}",
+            f"menu=Start MINIX 3 (serial):multiboot {BOOT}kernel {bootargs} cttyline=0 ttybaud=115200 console=tty00 consdev=com0",
             "menu=Drop to boot prompt:prompt",
         ] + [f"load={BOOT}{name}" for name in MODULES]
         (config / "boot.cfg").write_text("\n".join(lines) + "\n", encoding="ascii")
@@ -83,9 +86,10 @@ def main():
     parser.add_argument("--kernel-dir", type=Path, required=True)
     parser.add_argument("--bootx64", type=Path)
     parser.add_argument("--bootia32", type=Path)
+    parser.add_argument("--profile", choices=("hdd", "cd"), default="hdd")
     args = parser.parse_args()
     try:
-        stage(args.output, args.kernel_dir, args.bootx64, args.bootia32)
+        stage(args.output, args.kernel_dir, args.bootx64, args.bootia32, args.profile)
     except (OSError, ValueError) as error:
         print(f"prepare_esp: {error}", file=sys.stderr)
         return 1
