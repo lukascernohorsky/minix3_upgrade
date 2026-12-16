@@ -55,6 +55,10 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils
           } 2>&1 | tee "$RUNNER_TEMP/minix-results/00-host.log"
+      - name: Verify native EFI Multiboot CPU handoff
+        shell: bash
+        run: |
+          sh releasetools/test_efi_multiboot.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/00-efi-multiboot.log"
       - name: Select build parallelism and cache identity
         id: build-config
         shell: bash
