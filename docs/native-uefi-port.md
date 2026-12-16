@@ -169,3 +169,15 @@ handoff to actually receive and acknowledge five PIT interrupts rather than
 only inspect state. Subsequent EFI-only CI reuses the exact ef29bb5 artifact
 with checksum and source-diff gate; guest changes require a fresh build.
 ACPI RSDP and root login are still pending.
+
+Run 49719128540 passed the functional PIT handoff; real kernel run
+49719128537 still stopped in intr_enable with IRQ0 pending (PIC IRR=01,
+IMR=fa, ISR=00), LAPIC ExtINT and 10816 source events. The kernel defaults
+to legacy PIC mode. Test the alternative of disabling xAPIC globally
+before the PIC reset, rather than inheriting firmware virtual-wire state.
+The synthetic gate now requires APIC disabled and repeats the kernel PIC
+initialization and sti/ret busy loop before requiring five delivered IRQ0s.
+This is a candidate fix, not a confirmed root cause or hardware validation.
+Future APIC/SMP support requires an explicit firmware-to-kernel contract;
+x2APIC is outside this regression's supported configuration. No guest
+files or reference BIOS images are changed.

@@ -60,18 +60,14 @@ minix_multiboot1_start:
 	movl	%eax, %cr4
 
 	/*
-	 * The MINIX i386 kernel starts with the legacy 8259 PIC and
-	 * calibrates its clock using IRQ0, even when it later enables APIC.
-	 * EFI may leave an enabled xAPIC with LINT0 masked and its timer
-	 * running. Restore virtual-wire delivery before MINIX initializes
-	 * the PIC. Do not access APIC MMIO on a CPU without xAPIC, with
-	 * APIC disabled, in x2APIC mode, or with a base above 4 GiB.
+	 * This MINIX port currently boots in legacy PIC mode (no_apic).
+	 * A virtual-wire LAPIC can still retain firmware delivery state:
+	 * the real kernel stalled with IRQ0 pending in the PIC even
+	 * though LINT0 was ExtINT and the synthetic PIT test passed.
+	 * Mask both PICs, then disable an enabled xAPIC at its MSR so
+	 * the legacy PIC reaches the CPU directly. Do not touch x2APIC
+	 * here; that mode requires a separate kernel/firmware contract.
 	 * EDI and ESI retain the kernel entry and MBI address.
-	 */
-	/*
-	 * Lower the legacy PIC output before changing LAPIC routing.
-	 * The kernel reprograms both PICs and unmasks IRQ0 itself.
-	 * Do not leave an asserted firmware interrupt on ExtINT.
 	 */
 	movb	$0xff, %al
 	outb	%al, $0xa1
@@ -82,29 +78,12 @@ minix_multiboot1_start:
 	jz	.Lpic_ready
 	movl	$0x1b, %ecx		/* IA32_APIC_BASE */
 	rdmsr
-	testl	%edx, %edx
-	jnz	.Lpic_ready
-	movl	%eax, %ecx
-	andl	$((1<<11)|(1<<10)), %ecx
-	cmpl	$(1<<11), %ecx		/* enabled xAPIC only */
+	movl	%eax, %ebx
+	andl	$((1<<11)|(1<<10)), %ebx
+	cmpl	$(1<<11), %ebx		/* enabled xAPIC only */
 	jne	.Lpic_ready
-	andl	$0xfffff000, %eax
-	jz	.Lpic_ready
-	/* Quiesce the firmware local timer and error interrupt. */
-	movl	0x320(%eax), %ecx
-	orl	$(1<<16), %ecx
-	movl	%ecx, 0x320(%eax)
-	movl	0x370(%eax), %ecx
-	orl	$(1<<16), %ecx
-	movl	%ecx, 0x370(%eax)
-	movl	$0, 0x380(%eax)	/* timer initial count */
-	movl	$0, 0x80(%eax)		/* task priority */
-	movl	0xf0(%eax), %ecx
-	andl	$~0x1ff, %ecx
-	orl	$0x1ff, %ecx		/* software enabled, vector ff */
-	movl	%ecx, 0xf0(%eax)
-	/* Enable LINT0 only after SVR and TPR are initialized. */
-	movl	$0x700, 0x350(%eax)
+	andl	$~(1<<11), %eax	/* global APIC enable */
+	wrmsr
 .Lpic_ready:
 	/*
 	 * Reset the 8259 in cascade mode, clear firmware ISR/IRR and
