@@ -45,6 +45,39 @@ checks = [
      f'cd / && rmdir "$d") && echo {nonce}-dl',
      nonce + "-dl", r"(?m)^Test +63 +ok[ \t]*$"),
 ]
+
+# M05: test both database versions under an alternate root. The live
+# /etc databases cannot supply the version for both fixtures.
+for version in (0, 1):
+    root = f"/tmp/{nonce}-pw{version}"
+    marker = f"{nonce}-pw{version}"
+    record = "m05:*:1234:1234::0:0:M05:/tmp:/bin/sh"
+    updated = "m05:*:1235:1234::0:0:M05:/tmp:/bin/sh"
+    checks.extend([
+        (f'd={root}; (umask 077; mkdir "$d" && mkdir "$d/etc" && '
+         f"printf '%s\\n' '{record}' > \"$d/etc/ptmp\" && "
+         f'/usr/sbin/pwd_mkdb -V {version} -p -d "$d" "$d/etc/ptmp") && echo {marker}-create',
+         marker + "-create", None),
+        (f'd={root}; cp "$d/etc/master.passwd" "$d/etc/ptmp" && '
+         f'/usr/sbin/pwd_mkdb -p -d "$d" "$d/etc/ptmp" && echo {marker}-rebuild',
+         marker + "-rebuild", None),
+        (f'd={root}; (umask 077; '
+         f"printf '%s\\n' '{updated}' > \"$d/etc/ptmp\" && "
+         f'/usr/sbin/pwd_mkdb -u m05 -V {version} -p -d "$d" "$d/etc/ptmp") '
+         f'&& echo {marker}-update', marker + "-update", None),
+        (f'd={root}; test -s "$d/etc/pwd.db" && test -s "$d/etc/spwd.db" && '
+         f'grep "^m05:[*]:1235:1234:" "$d/etc/passwd" && '
+         f'test ! -e "$d/etc/pwd.db.tmp" && test ! -e "$d/etc/spwd.db.tmp" && '
+         f'rm -r "$d" && echo {marker}-verify', marker + "-verify", None),
+    ])
+
+# Rebuild the guest's real databases on its disposable QEMU snapshot.
+# Preserve all account entries and check libc lookup after regeneration.
+checks.append((
+    f'(umask 077; p=/etc/{nonce}-ptmp; cp /etc/master.passwd "$p" && '
+    f'/usr/sbin/pwd_mkdb -p "$p" && test "$(id -u root)" = 0) && echo {nonce}-pw-live',
+    nonce + "-pw-live", None))
+
 status = {"login": False, "reason": "UEFI boot not completed", "completed_checks": []}
 with (logdir / "uefi-qemu.log").open("wb") as qlog, \
      (logdir / "uefi-serial.log").open("wb") as serial:

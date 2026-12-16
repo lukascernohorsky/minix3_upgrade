@@ -211,20 +211,20 @@ opendb(struct pwddb *db, const char *dbname, const char *username,
 {
 	char buf[MAXPATHLEN];
 
-	(void)snprintf(db->dbname, sizeof(db->dbname), "%s%s.tmp", prefix,
-	    dbname);
-
-	if (username != NULL) {
-		(void)snprintf(buf, sizeof(buf), "%s%s", prefix, dbname);
-		cp(buf, db->dbname, perm);
+	if (snprintf(db->dbname, sizeof(db->dbname), "%s%s.tmp", prefix,
+	    dbname) >= (int)sizeof(db->dbname)) {
+		errno = ENAMETOOLONG;
+		mkpw_error("Temporary database path too long");
+	}
+	if (snprintf(buf, sizeof(buf), "%s%s", prefix, dbname) >=
+	    (int)sizeof(buf)) {
+		errno = ENAMETOOLONG;
+		mkpw_error("Database path too long");
 	}
 
-	db->db = dbopen(db->dbname, flags, perm, DB_HASH, &openinfo);
-	if (db->db == NULL)
-		mkpw_error("Cannot open `%s'", db->dbname);
-
+	/* Read the target database, not the build host's /etc. */
 	db->fname = dbname;
-	db->rversion = getversion(dbname);
+	db->rversion = getversion(buf);
 	if (req_version == ~0U)
 		db->wversion = db->rversion;
 	else
@@ -252,6 +252,14 @@ opendb(struct pwddb *db, const char *dbname, const char *username,
 			    db->fname, db->rversion, db->wversion);
 	}
 
+	if (username != NULL)
+		cp(buf, db->dbname, perm);
+
+	db->db = dbopen(db->dbname, flags, perm, DB_HASH, &openinfo);
+	if (db->db == NULL)
+		mkpw_error("Cannot open `%s'", db->dbname);
+	/* Track ownership before writing VERSION, which can fail. */
+	clean |= db == &idb ? FILE_INSECURE : FILE_SECURE;
 	setversion(db);
 }
 
@@ -295,7 +303,10 @@ main(int argc, char *argv[])
 			cachesize = atoi(optarg) * 1024 * 1024;
 			break;
 		case 'd':			/* set prefix */
-			(void)strlcpy(prefix, optarg, sizeof(prefix));
+			if (strlcpy(prefix, optarg, sizeof(prefix)) >= sizeof(prefix)) {
+				errno = ENAMETOOLONG;
+				mkpw_error("Root directory path too long");
+			}
 			break;
 		case 'l':
 			openlog(getprogname(), LOG_PID, LOG_AUTH);
@@ -384,13 +395,11 @@ main(int argc, char *argv[])
 	if (!secureonly) {
 		opendb(&idb, _PATH_MP_DB, username, req_version,
 		    flags, PERM_INSECURE);
-		clean |= FILE_INSECURE;
 	}
 		 
 
 	/* Open the temporary encrypted password database. */
 	opendb(&sdb, _PATH_SMP_DB, username, req_version, flags, PERM_SECURE);
-	clean |= FILE_SECURE;
 
 	/*
 	 * Open file for old password file.  Minor trickiness -- don't want to
@@ -740,8 +749,8 @@ getversion(const char *fname)
 
 	db = dbopen(fname, O_RDONLY, PERM_INSECURE, DB_HASH, NULL);
 	if (db == NULL) {
-		/* If we are building on a separate root, assume version 1 */
-		if ((errno == EACCES && prefix[0]) || errno == ENOENT)
+		/* A new database starts in version 1. */
+		if (errno == ENOENT)
 			return 1;
 		mkpw_warning("Cannot open database `%s'", fname);
 		bailout();
