@@ -1,0 +1,349 @@
+/*
+ * MINIX profile of the native NetBSD x86 EFI boot path.
+ *
+ * The imported NetBSD EFI front end and the old MINIX BIOS libi386
+ * currently have incompatible interfaces. Use EFI Simple File System
+ * directly in this profile, and the same NetBSD bootx64/multiboot64.S
+ * handoff. No BIOS interrupts, GRUB, or firmware calls after exit.
+ */
+#include <efi.h>
+#include <efilib.h>
+#include <elf.h>
+#include <stdint.h>
+
+#define PAGE 4096UL
+#define LIMIT 0xfffff000ULL
+#define MAX_FILE (64UL * 1024 * 1024)
+#define MAP_BYTES (128UL * 1024)
+#define MAX_MODULES 12
+#define MB_MAGIC 0x2badb002U
+#define MB_HEADER 0x1badb002U
+
+struct mb_module {
+    uint32_t start, end, string, reserved;
+};
+struct mb_range {
+    uint32_t size;
+    uint64_t base, length;
+    uint32_t type;
+} __attribute__((packed));
+struct mb_info {
+    uint32_t flags, lower, upper, bootdev, cmdline, mods_count, mods_addr;
+    uint32_t symbols[4], mmap_length, mmap_addr;
+    uint8_t reserved[128]; /* zero all optional Multiboot fields */
+};
+struct handoff {
+    struct mb_info info;
+    struct mb_module mods[MAX_MODULES];
+    char names[MAX_MODULES][32];
+    char cmdline[1024]; /* MINIX pre_init copies all 1024 bytes */
+    struct mb_range ranges[MAP_BYTES / sizeof(EFI_MEMORY_DESCRIPTOR) + 2];
+};
+_Static_assert(sizeof(struct mb_range) == 24, "Multiboot map ABI");
+_Static_assert(__builtin_offsetof(struct mb_info, mmap_addr) == 48, "Multiboot info ABI");
+_Static_assert(sizeof(struct mb_module) == 16, "Multiboot module ABI");
+
+static const char *const names[MAX_MODULES] = {
+    "mod01_ds", "mod02_rs", "mod03_pm", "mod04_sched",
+    "mod05_vfs", "mod06_memory", "mod07_tty", "mod08_mib",
+    "mod09_vm", "mod10_pfs", "mod11_mfs", "mod12_init"
+};
+static const char cmdline[] =
+    "kernel rootdevname=c0d0p0 console=tty00 consdev=com0 cttyline=0 ttybaud=115200";
+
+extern char multiboot64_start[];
+extern uint32_t multiboot64_size;
+typedef void (*handoff_fn)(UINTN, UINTN, uint32_t);
+
+struct allocation { EFI_PHYSICAL_ADDRESS addr; UINTN pages; };
+static struct allocation allocations[MAX_MODULES + 4];
+static UINTN allocated;
+
+static EFI_STATUS
+pages(EFI_ALLOCATE_TYPE how, EFI_MEMORY_TYPE type, UINTN bytes,
+      EFI_PHYSICAL_ADDRESS *address)
+{
+    EFI_STATUS s;
+    UINTN n = EFI_SIZE_TO_PAGES(bytes);
+    if (!n || allocated >= sizeof(allocations) / sizeof(allocations[0]))
+        return EFI_OUT_OF_RESOURCES;
+    if (how == AllocateMaxAddress)
+        *address = LIMIT - 1;
+    s = uefi_call_wrapper(BS->AllocatePages, 4, how, type, n, address);
+    if (!EFI_ERROR(s)) {
+        allocations[allocated++] = (struct allocation){*address, n};
+    }
+    return s;
+}
+
+static EFI_STATUS
+read_file(EFI_FILE_HANDLE root, const char *name, void **data, UINTN *bytes)
+{
+    static const CHAR16 prefix[] = L"\\boot\\minix_default\\";
+    CHAR16 path[128];
+    EFI_FILE_HANDLE f;
+    EFI_FILE_INFO *info;
+    EFI_STATUS s;
+    UINTN i = 0, j = 0, n;
+    *data = NULL;
+    while (prefix[i]) { path[i] = prefix[i]; i++; }
+    while (name[j] && i + 1 < sizeof(path) / sizeof(path[0]))
+        path[i++] = (CHAR16)name[j++];
+    if (name[j]) return EFI_INVALID_PARAMETER;
+    path[i] = 0;
+    s = uefi_call_wrapper(root->Open, 5, root, &f, path,
+                          EFI_FILE_MODE_READ, 0);
+    if (EFI_ERROR(s)) return s;
+    info = LibFileInfo(f);
+    if (info == NULL) {
+        s = EFI_DEVICE_ERROR;
+        goto close;
+    }
+    if (info->FileSize == 0 || info->FileSize > MAX_FILE) {
+        s = EFI_LOAD_ERROR;
+        FreePool(info);
+        goto close;
+    }
+    n = (UINTN)info->FileSize;
+    FreePool(info);
+    *bytes = n;
+    *data = AllocatePool(n);
+    if (*data == NULL) {
+        s = EFI_OUT_OF_RESOURCES;
+        goto close;
+    }
+    s = uefi_call_wrapper(f->Read, 3, f, &n, *data);
+    if (!EFI_ERROR(s) && n != *bytes) s = EFI_LOAD_ERROR;
+    if (EFI_ERROR(s)) {
+        FreePool(*data);
+        *data = NULL;
+    }
+close:
+    uefi_call_wrapper(f->Close, 1, f);
+    return s;
+}
+
+static EFI_STATUS
+load_kernel(const void *data, UINTN length, uint32_t *entry)
+{
+    const Elf32_Ehdr *e = data;
+    const Elf32_Phdr *p;
+    EFI_PHYSICAL_ADDRESS base = LIMIT, end = 0, address;
+    EFI_STATUS s;
+    UINTN i, j;
+    int header = 0, executable_entry = 0;
+
+    /* Only the actual MINIX ELF32/Multiboot1 format is accepted. */
+    if (length < sizeof(*e) || e->e_ident[EI_MAG0] != ELFMAG0 ||
+        e->e_ident[EI_MAG1] != ELFMAG1 || e->e_ident[EI_MAG2] != ELFMAG2 ||
+        e->e_ident[EI_MAG3] != ELFMAG3 ||
+        e->e_ident[EI_CLASS] != ELFCLASS32 ||
+        e->e_ident[EI_DATA] != ELFDATA2LSB ||
+        e->e_ident[EI_VERSION] != EV_CURRENT ||
+        e->e_version != EV_CURRENT || e->e_type != ET_EXEC ||
+        e->e_machine != EM_386 || e->e_phentsize != sizeof(*p) ||
+        e->e_phoff > length || e->e_phnum == 0 ||
+        e->e_phnum > (length - e->e_phoff) / sizeof(*p))
+        return EFI_LOAD_ERROR;
+    for (i = 0; i + 12 <= length && i + 12 <= 8192; i += 4) {
+        uint32_t words[3];
+        CopyMem(words, (const char *)data + i, sizeof(words));
+        if (words[0] == MB_HEADER && words[0] + words[1] + words[2] == 0 &&
+            (words[1] & ~3U) == 0) {
+            header = 1;
+            break;
+        }
+    }
+    if (!header) return EFI_LOAD_ERROR;
+    p = (const Elf32_Phdr *)((const char *)data + e->e_phoff);
+    for (i = 0; i < e->e_phnum; i++) {
+        uint64_t start, stop;
+        if (p[i].p_type != PT_LOAD || !p[i].p_memsz) continue;
+        start = p[i].p_paddr;
+        stop = start + p[i].p_memsz;
+        if (start < 0x100000 || stop > LIMIT ||
+            p[i].p_filesz > p[i].p_memsz || p[i].p_offset > length ||
+            p[i].p_filesz > length - p[i].p_offset)
+            return EFI_LOAD_ERROR;
+        for (j = 0; j < i; j++) {
+            if (p[j].p_type == PT_LOAD && p[j].p_memsz &&
+                start < (uint64_t)p[j].p_paddr + p[j].p_memsz &&
+                p[j].p_paddr < stop)
+                return EFI_LOAD_ERROR;
+        }
+        if (start < base) base = start;
+        if (stop > end) end = stop;
+        if ((p[i].p_flags & PF_X) && e->e_entry >= p[i].p_vaddr &&
+            (uint64_t)e->e_entry < (uint64_t)p[i].p_vaddr + p[i].p_filesz) {
+            *entry = p[i].p_paddr + (e->e_entry - p[i].p_vaddr);
+            executable_entry = 1;
+        }
+    }
+    if (!executable_entry || end <= base) return EFI_LOAD_ERROR;
+    base &= ~(PAGE - 1);
+    end = (end + PAGE - 1) & ~(PAGE - 1);
+    if (end - base > MAX_FILE) return EFI_LOAD_ERROR;
+    address = base;
+    s = pages(AllocateAddress, EfiLoaderData, end - base, &address);
+    if (EFI_ERROR(s)) return s;
+    SetMem((void *)(UINTN)base, end - base, 0);
+    for (i = 0; i < e->e_phnum; i++) {
+        if (p[i].p_type != PT_LOAD || !p[i].p_filesz) continue;
+        CopyMem((void *)(UINTN)p[i].p_paddr,
+                (const char *)data + p[i].p_offset, p[i].p_filesz);
+    }
+    return EFI_SUCCESS;
+}
+
+static uint32_t
+memory_type(const EFI_MEMORY_DESCRIPTOR *d)
+{
+    switch (d->Type) {
+    case EfiLoaderCode:
+    case EfiLoaderData:
+    case EfiBootServicesCode:
+    case EfiBootServicesData:
+    case EfiConventionalMemory:
+        return (d->Attribute & EFI_MEMORY_WB) ? 1 : 2;
+    case EfiACPIReclaimMemory: return 3;
+    case EfiACPIMemoryNVS: return 4;
+    case EfiUnusableMemory: return 5;
+    default: return 2;
+    }
+}
+
+static EFI_STATUS
+make_map(struct handoff *h, const void *map, UINTN bytes, UINTN stride)
+{
+    UINTN i, n = 0, j, merged = 0;
+    struct mb_range *r = h->ranges;
+    if (stride < sizeof(EFI_MEMORY_DESCRIPTOR) || bytes % stride)
+        return EFI_LOAD_ERROR;
+    for (i = 0; i < bytes; i += stride) {
+        const EFI_MEMORY_DESCRIPTOR *d =
+            (const EFI_MEMORY_DESCRIPTOR *)((const char *)map + i);
+        uint64_t start = d->PhysicalStart, len;
+        if (start >= LIMIT || d->NumberOfPages == 0) continue;
+        len = d->NumberOfPages > (LIMIT - start) / PAGE ?
+              LIMIT - start : d->NumberOfPages * PAGE;
+        if (n == sizeof(h->ranges) / sizeof(r[0])) return EFI_OUT_OF_RESOURCES;
+        r[n++] = (struct mb_range){20, start, len, memory_type(d)};
+    }
+    /* Firmware is not required to return descriptors in address order. */
+    for (i = 1; i < n; i++) {
+        struct mb_range v = r[i];
+        for (j = i; j && r[j-1].base > v.base; j--) r[j] = r[j-1];
+        r[j] = v;
+    }
+    for (i = 0; i < n; i++) {
+        if (merged && r[merged-1].base + r[merged-1].length == r[i].base &&
+            r[merged-1].type == r[i].type)
+            r[merged-1].length += r[i].length;
+        else
+            r[merged++] = r[i];
+    }
+    h->info.lower = h->info.upper = 0;
+    for (i = 0; i < merged; i++) {
+        uint64_t stop = r[i].base + r[i].length;
+        if (r[i].type != 1) continue;
+        if (r[i].base == 0)
+            h->info.lower = (stop < 0xa0000 ? stop : 0xa0000) / 1024;
+        if (r[i].base <= 0x100000 && stop > 0x100000)
+            h->info.upper = (stop - 0x100000) / 1024;
+    }
+    h->info.mmap_addr = (uint32_t)(UINTN)r;
+    h->info.mmap_length = merged * sizeof(r[0]);
+    return merged ? EFI_SUCCESS : EFI_LOAD_ERROR;
+}
+
+EFI_STATUS
+efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
+{
+    EFI_LOADED_IMAGE *loaded;
+    EFI_FILE_HANDLE root = NULL;
+    EFI_STATUS s;
+    EFI_PHYSICAL_ADDRESS hpa = 0, mpa = 0, tpa = 0, addr;
+    struct handoff *h;
+    void *file = NULL;
+    UINTN bytes, i, map_bytes, key, stride;
+    UINT32 version;
+    uint32_t entry = 0;
+
+    InitializeLib(image, system);
+    Print(L"MINIX native NetBSD EFI profile (Multiboot1)\r\n");
+    s = uefi_call_wrapper(BS->HandleProtocol, 3, image,
+                          &LoadedImageProtocol, (void **)&loaded);
+    if (EFI_ERROR(s)) goto fail;
+    root = LibOpenRoot(loaded->DeviceHandle);
+    if (root == NULL) { s = EFI_NOT_FOUND; goto fail; }
+
+    s = read_file(root, "kernel", &file, &bytes);
+    if (EFI_ERROR(s)) goto fail;
+    s = load_kernel(file, bytes, &entry);
+    FreePool(file); file = NULL;
+    if (EFI_ERROR(s)) goto fail;
+
+    s = pages(AllocateMaxAddress, EfiLoaderData, sizeof(*h), &hpa);
+    if (EFI_ERROR(s)) goto fail;
+    h = (void *)(UINTN)hpa;
+    SetMem(h, sizeof(*h), 0);
+    CopyMem(h->cmdline, cmdline, sizeof(cmdline));
+    h->info.flags = 0x4d; /* memory, command line, modules, memory map */
+    h->info.cmdline = (uint32_t)(UINTN)h->cmdline;
+    h->info.mods_count = MAX_MODULES;
+    h->info.mods_addr = (uint32_t)(UINTN)h->mods;
+    for (i = 0; i < MAX_MODULES; i++) {
+        UINTN j = 0;
+        s = read_file(root, names[i], &file, &bytes);
+        if (EFI_ERROR(s)) goto fail;
+        s = pages(AllocateMaxAddress, EfiLoaderData, bytes, &addr);
+        if (EFI_ERROR(s)) goto fail;
+        CopyMem((void *)(UINTN)addr, file, bytes);
+        FreePool(file); file = NULL;
+        while (names[i][j]) { h->names[i][j] = names[i][j]; j++; }
+        h->mods[i].start = (uint32_t)addr;
+        h->mods[i].end = (uint32_t)(addr + bytes);
+        h->mods[i].string = (uint32_t)(UINTN)h->names[i];
+    }
+    uefi_call_wrapper(root->Close, 1, root);
+    root = NULL;
+
+    if (!multiboot64_size || multiboot64_size > PAGE) {
+        s = EFI_LOAD_ERROR;
+        goto fail;
+    }
+    s = pages(AllocateMaxAddress, EfiLoaderCode, PAGE, &tpa);
+    if (EFI_ERROR(s)) goto fail;
+    CopyMem((void *)(UINTN)tpa, multiboot64_start, multiboot64_size);
+    s = pages(AllocateMaxAddress, EfiLoaderData, MAP_BYTES, &mpa);
+    if (EFI_ERROR(s)) goto fail;
+    Print(L"MINIX: kernel and 12 modules loaded; exiting boot services\r\n");
+
+    /* No allocation, printing, or file I/O between GetMemoryMap and exit. */
+    for (i = 0; i < 4; i++) {
+        map_bytes = MAP_BYTES;
+        s = uefi_call_wrapper(BS->GetMemoryMap, 5, &map_bytes,
+                              (void *)(UINTN)mpa, &key, &stride, &version);
+        if (EFI_ERROR(s)) break;
+        s = make_map(h, (const void *)(UINTN)mpa, map_bytes, stride);
+        if (EFI_ERROR(s)) break;
+        s = uefi_call_wrapper(BS->ExitBootServices, 2, image, key);
+        if (!EFI_ERROR(s)) {
+            ((handoff_fn)(UINTN)tpa)(entry, hpa, MB_MAGIC);
+            break;
+        }
+        if (s != EFI_INVALID_PARAMETER) break;
+    }
+    /* Firmware may have partially shut down even if exit failed. */
+    for (;;) __asm__ volatile ("cli; hlt");
+fail:
+    Print(L"MINIX EFI load failed: %r\r\n", s);
+    if (file != NULL) FreePool(file);
+    if (root != NULL) uefi_call_wrapper(root->Close, 1, root);
+    while (allocated) {
+        allocated--;
+        uefi_call_wrapper(BS->FreePages, 2, allocations[allocated].addr,
+                          allocations[allocated].pages);
+    }
+    return s;
+}
