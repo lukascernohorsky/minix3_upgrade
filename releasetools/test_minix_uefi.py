@@ -31,6 +31,19 @@ checks = [
      f'printf %s {nonce} > a && mv a b && test "$(cat b)" = {nonce} && '
      f'rm b && cd / && rmdir "$d") && echo {nonce}-f',
      nonce + "-f", None),
+    # Run the installed MINIX POSIX tests, not just shell builtins.
+    # Each test works in an isolated directory; test63 needs an absolute
+    # module path because common.start() changes the working directory.
+    (f'd=/tmp/{nonce}-p1; (umask 077; mkdir "$d" && cd "$d" && '
+     f'/usr/tests/minix-posix/test1 && cd / && rmdir "$d") && echo {nonce}-t1',
+     nonce + "-t1", r"(?m)^Test +1 +ok[ \t]*$"),
+    (f'd=/tmp/{nonce}-p2; (umask 077; mkdir "$d" && cd "$d" && '
+     f'/usr/tests/minix-posix/test2 && cd / && rmdir "$d") && echo {nonce}-t2',
+     nonce + "-t2", r"(?m)^Test +2 +ok[ \t]*$"),
+    (f'd=/tmp/{nonce}-dl; (umask 077; mkdir "$d" && cd "$d" && '
+     f'/usr/tests/minix-posix/test63 /usr/tests/minix-posix/mod && '
+     f'cd / && rmdir "$d") && echo {nonce}-dl',
+     nonce + "-dl", r"(?m)^Test +63 +ok[ \t]*$"),
 ]
 status = {"login": False, "reason": "UEFI boot not completed", "completed_checks": []}
 with (logdir / "uefi-qemu.log").open("wb") as qlog, \
@@ -92,7 +105,12 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                         channel.sendall((checks[index][0] + "\r").encode())
                         seen = ""
                         deadline = time.monotonic() + 60
+                    else:
+                        status["failed_check"] = command
+                        raise RuntimeError(f"UEFI command returned without expected result: {command}")
             if not status["login"]:
+                if phase == "command":
+                    status["failed_check"] = checks[index][0]
                 raise RuntimeError(f"Timeout in UEFI phase {phase}; checks passed {index}")
     except (OSError, RuntimeError) as error:
         status["reason"] = str(error)
