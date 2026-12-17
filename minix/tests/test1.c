@@ -8,21 +8,21 @@
 #include <unistd.h>
 #include <stdio.h>
 
-#define SIGNUM 10
+#define SIGNUM SIGUSR1
 int max_error = 4;
 #include "common.h"
 
 #define ITERATIONS 10
 
-volatile int glov, gct;
+volatile sig_atomic_t glov, gct;
 int subtest;
 
 int main(int argc, char *argv []);
 void test1a(void);
-void parent(void);
+void parent(pid_t childpid, int expected);
 void child(int i);
 void test1b(void);
-void parent1(int childpid);
+void parent1(pid_t childpid);
 void func(int s);
 void child1(void);
 
@@ -47,7 +47,8 @@ char *argv[];
 
 void test1a()
 {
-  int i, n, pid;
+  int i, n;
+  pid_t pid;
 
   subtest = 1;
   n = 4;
@@ -57,19 +58,29 @@ void test1a()
 			printf("\nTest 1 fork failed\n");
 			exit(1);
 		}
-		parent();
+		parent(pid, 100+i);
 	} else
 		child(i);
   }
 }
 
-void parent()
+void parent(pid_t childpid, int expected)
 {
+  int status;
+  pid_t r;
 
-  int n;
-
-  n = getpid();
-  wait(&n);
+  do {
+	r = waitpid(childpid, &status, 0);
+  } while (r < 0 && errno == EINTR);
+  if (r != childpid) {
+	perror("Test 1 waitpid");
+	exit(1);
+  }
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != expected) {
+	fprintf(stderr, "Test 1 child status %#x, expected exit %d\n",
+	    status, expected);
+	exit(1);
+  }
 }
 
 void child(i)
@@ -81,12 +92,16 @@ int i;
 
 void test1b()
 {
-  int i, k;
+  int i;
+  pid_t k;
 
   subtest = 2;
   for (i = 0; i < 4; i++) {
-	glov = 0;
-	signal(SIGNUM, func);
+	glov = gct = 0;
+	if (signal(SIGNUM, func) == SIG_ERR) {
+		perror("Test 1 signal");
+		exit(1);
+	}
 	if ((k = fork())) {
 		if (k < 0) {
 			printf("Test 1 fork failed\n");
@@ -98,16 +113,18 @@ void test1b()
   }
 }
 
-void parent1(childpid)
-int childpid;
+void parent1(pid_t childpid)
 {
+  int r;
 
-  int n;
-
-  for (n = 0; n < 5000; n++);
-  while (kill(childpid, SIGNUM) < 0)	/* null statement */
-	;
-  wait(&n);
+  do {
+	r = kill(childpid, SIGNUM);
+  } while (r < 0 && errno == EINTR);
+  if (r < 0) {
+	perror("Test 1 kill");
+	exit(1);
+  }
+  parent(childpid, 1);
 }
 
 void func(s)

@@ -49,6 +49,7 @@ jobs:
         run: |
           python3 -m py_compile releasetools/ci_cache_keys.py releasetools/test_minix_accounts.py releasetools/test_minix_bios.py releasetools/test_minix_uefi.py
           python3 releasetools/test_minix_accounts.py
+          python3 releasetools/test_ci_uefi_install.py
       - name: Host prerequisites
         shell: bash
         run: |
@@ -266,35 +267,10 @@ jobs:
           cp /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd"
           mkdir -p "$RUNNER_TEMP/minix-results/uefi-cd"
           python3 releasetools/test_minix_uefi.py --cdrom minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd" "$RUNNER_TEMP/minix-results/uefi-cd" > "$RUNNER_TEMP/minix-results/uefi-cd-test.log" 2>&1 || uefi_cd_status=$?
-          uefi_install_test() (
-            set -e
-            work=$(mktemp -d "$RUNNER_TEMP/minix-uefi-install.XXXXXX") || exit $?
-            trap 'rm -rf "$work"' EXIT
-            truncate -s 4G "$work/target.img" || exit $?
-            cp /usr/share/OVMF/OVMF_VARS.fd "$work/install-vars.fd" || exit $?
-            cp /usr/share/OVMF/OVMF_VARS.fd "$work/boot-vars.fd" || exit $?
-            reject_install() {
-              cp /usr/share/OVMF/OVMF_VARS.fd "$work/reject-vars.fd" || return $?
-              python3 releasetools/test_minix_uefi.py --install-to "$work/target.img" --reject "$1" \
-                minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd "$work/reject-vars.fd" \
-                "$RUNNER_TEMP/minix-results/uefi-reject-$1"
-            }
-            reject_install confirmation || exit $?
-            python3 releasetools/test_minix_uefi.py --install-to "$work/target.img" \
-              minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd "$work/install-vars.fd" \
-              "$RUNNER_TEMP/minix-results/uefi-install" || exit $?
-            python3 releasetools/test_minix_uefi.py --installed \
-              "$work/target.img" /usr/share/OVMF/OVMF_CODE.fd "$work/boot-vars.fd" \
-              "$RUNNER_TEMP/minix-results/uefi-installed" || exit $?
-            reject_install partitioned || exit $?
-            reject_install mounted || exit $?
-            cp /usr/share/OVMF/OVMF_VARS.fd "$work/ahci-vars.fd" || exit $?
-            python3 releasetools/test_minix_uefi.py --installed --ahci \
-              "$work/target.img" /usr/share/OVMF/OVMF_CODE.fd "$work/ahci-vars.fd" \
-              "$RUNNER_TEMP/minix-results/uefi-installed-ahci"
-          )
           if [ "$uefi_cd_status" -eq 0 ]; then
-            uefi_install_test > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || uefi_install_status=$?
+            TMPDIR="$RUNNER_TEMP" bash releasetools/ci_test_minix_uefi_install.sh \
+              minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd \
+              "$RUNNER_TEMP/minix-results" > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || uefi_install_status=$?
           else
             echo "UEFI install not run because ISO boot failed." > "$RUNNER_TEMP/minix-results/uefi-install-test.log"
             uefi_install_status=1

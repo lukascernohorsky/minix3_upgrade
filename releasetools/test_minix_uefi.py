@@ -22,6 +22,8 @@ modes.add_argument("--install-to", type=Path, metavar="DISPOSABLE_RAW_DISK")
 modes.add_argument("--installed", action="store_true")
 parser.add_argument("--ahci", action="store_true",
                     help="attach the installed HDD through a SATA/AHCI controller")
+parser.add_argument("--storage-only", action="store_true",
+                    help="verify installed boot, mounts and basic I/O without userland regressions")
 parser.add_argument("--reject", choices=("confirmation", "partitioned", "mounted"),
                     help="expect this installer refusal on a disposable --install-to disk")
 for field in ("image", "code", "variables", "logdir"):
@@ -31,6 +33,8 @@ image, code, variables, logdir = args.image, args.code, args.variables, args.log
 cd_boot = args.cdrom or args.install_to is not None
 install = args.install_to is not None
 reject = args.reject
+if args.storage_only and not args.installed:
+    parser.error("--storage-only requires --installed")
 if args.ahci and not args.installed:
     parser.error("--ahci requires --installed")
 if reject and not install:
@@ -96,12 +100,16 @@ checks = [
      f'printf %s {nonce} > a && mv a b && test "$(cat b)" = {nonce} && '
      f'rm b && cd / && rmdir "$d") && echo {nonce}-f',
      nonce + "-f", None),
-    # Run the installed MINIX POSIX tests, not just shell builtins.
-    # Each test works in an isolated directory; test63 needs an absolute
-    # module path because common.start() changes the working directory.
-    (f'd=/tmp/{nonce}-p1; (umask 077; mkdir "$d" && cd "$d" && '
-     f'/usr/tests/minix-posix/test1 && cd / && rmdir "$d") && echo {nonce}-t1',
-     nonce + "-t1", r"(?m)^Test +1 +ok[ \t]*$"),
+]
+storage_checks = checks.copy()
+checks.extend([
+    # Test fork/wait and signal delivery separately. Both must pass.
+    (f'd=/tmp/{nonce}-p1a; (umask 077; mkdir "$d" && cd "$d" && '
+     f'/usr/tests/minix-posix/test1 1 && cd / && rmdir "$d") && echo {nonce}-t1-fork',
+     nonce + "-t1-fork", r"(?m)^Test +1 +ok[ \t]*$"),
+    (f'd=/tmp/{nonce}-p1b; (umask 077; mkdir "$d" && cd "$d" && '
+     f'/usr/tests/minix-posix/test1 2 && cd / && rmdir "$d") && echo {nonce}-t1-signal',
+     nonce + "-t1-signal", r"(?m)^Test +1 +ok[ \t]*$"),
     (f'd=/tmp/{nonce}-p2; (umask 077; mkdir "$d" && cd "$d" && '
      f'/usr/tests/minix-posix/test2 && cd / && rmdir "$d") && echo {nonce}-t2',
      nonce + "-t2", r"(?m)^Test +2 +ok[ \t]*$"),
@@ -109,7 +117,7 @@ checks = [
      f'/usr/tests/minix-posix/test63 /usr/tests/minix-posix/mod && '
      f'cd / && rmdir "$d") && echo {nonce}-dl',
      nonce + "-dl", r"(?m)^Test +63 +ok[ \t]*$"),
-]
+])
 
 # M05: test both database versions under an alternate root. The live
 # /etc databases cannot supply the version for both fixtures.
@@ -144,6 +152,9 @@ checks.append((
     nonce + "-pw-live", None))
 
 checks.extend(account_checks(nonce))
+
+if args.storage_only:
+    checks = storage_checks
 
 if cd_boot:
     # The installation CD is read-only and has no preinstalled disk.
@@ -284,7 +295,8 @@ def collect_qmp():
 medium = (f"installer refusal ({reject})" if reject else "install" if install else
           "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
           "cdrom" if cd_boot else "hdd")
-status = {"medium": medium, "login": False, "reason": "UEFI boot not completed",
+status = {"medium": medium, "storage_only": args.storage_only, "login": False,
+          "reason": "UEFI boot not completed",
           "completed_checks": [], "timings": [], "timeouts": {
               "boot": BOOT_TIMEOUT, "install": INSTALL_TIMEOUT, "command": COMMAND_TIMEOUT,
               "posix": POSIX_TIMEOUT, "interactive": INTERACTIVE_TIMEOUT}}
