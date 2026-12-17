@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Build a USB-only installer: hand a RAM-root memory service to MINIX
+# so the guest does not need a USB controller driver after EFI exits.
+set -euo pipefail
+
+if (( $# != 3 )); then
+    echo "usage: $0 uefi-install.iso output.img cross-tools-bin" >&2
+    exit 2
+fi
+iso=$(realpath "$1")
+out=$(realpath -m "$2")
+CROSS_TOOLS=$(realpath "$3")
+test ! -e "$out"
+ARCH=i386
+OBJ=$(realpath ../obj.i386)
+TOOLCHAIN_TRIPLET=i586-elf32-minix-
+SETS=minix-base
+BUNDLE_SETS=1
+WORK_DIR=$(mktemp -d)
+trap 'rm -rf "$WORK_DIR"' EXIT
+ROOT_DIR=$WORK_DIR/root
+# Older general-purpose image helpers assume optional variables are defined.
+. releasetools/image.defaults
+. releasetools/image.functions
+
+build_workdir "$SETS"
+workdir_add_ramdisk_files
+cp releasetools/release/cd/etc/issue "$ROOT_DIR/etc/issue"
+add_file_spec etc/issue extra.cdfiles
+# Keep the USB-specific RAM service out of the SSD's normal installed ESP.
+payload=usr/i386/binary/uefi-esp.img
+xorriso -abort_on FAILURE -osirrox on -indev "$iso" -extract "/$payload" "$ROOT_DIR/$payload"
+test "$(wc -c < "$ROOT_DIR/$payload")" -eq 67108864
+add_file_spec "$payload" extra.sets
+create_input_spec
+create_protos ""
+cp -L "$MODDIR/kernel" "$MODDIR"/mod[0-9][0-9]_* "$WORK_DIR/"
+create_ramdisk_image ""
+ram_module="$WORK_DIR/mod06_memory"
+test "$(wc -c < "$ram_module")" -le $((896 * 1024 * 1024))
+sh releasetools/build_minix_efi.sh "$WORK_DIR/bootx64.efi" usb
+python3 releasetools/prepare_esp.py --profile usb --bootx64 "$WORK_DIR/bootx64.efi" \
+    --kernel-dir "$WORK_DIR" --output "$WORK_DIR/esp"
+bytes=$(du -sb "$WORK_DIR/esp" | cut -f1)
+fat_size=$(( ((bytes + 1048575) / 1048576 + 64) * 1048576 ))
+"$CROSS_TOOLS/nbmakefs" -t msdos -s "$fat_size" -o "F=32,c=8,hidden_sectors=2048" \
+    "$WORK_DIR/usb-fat.img" "$WORK_DIR/esp"
+# 1 MiB-aligned FAT32 ESP in an MBR disk image, with no legacy boot code.
+python3 - "$WORK_DIR/usb-fat.img" "$WORK_DIR/usb.img" <<'PYIMG'
+from pathlib import Path
+import shutil
+import struct
+import sys
+fat, output = map(Path, sys.argv[1:])
+sectors, tail = divmod(fat.stat().st_size, 512)
+assert not tail and 0 < sectors < 2**32 - 2048
+mbr = bytearray(512)
+struct.pack_into("<B3sB3sII", mbr, 446, 0, b"\xfe\xff\xff", 0xef,
+                 b"\xfe\xff\xff", 2048, sectors)
+mbr[510:] = b"\x55\xaa"
+with fat.open("rb") as src, output.open("xb") as dst:
+    bpb = src.read(512)
+    assert bpb[82:90] == b"FAT32   " and bpb[510:] == b"\x55\xaa"
+    assert struct.unpack_from("<I", bpb, 28)[0] == 2048
+    src.seek(0)
+    dst.write(mbr)
+    dst.seek(2048 * 512)
+    shutil.copyfileobj(src, dst, 1024 * 1024)
+PYIMG
+mv "$WORK_DIR/usb.img" "$out"

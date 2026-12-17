@@ -262,7 +262,7 @@ create_protos()
 create_ramdisk_image()
 {
 	PATH=$(cd ${CROSS_TOOLS}; pwd):$PATH
-	if [ -z $1 ]
+	if [ -z "${1:-}" ]
 	then
 		RAMSIZE="-x 5"
 	else

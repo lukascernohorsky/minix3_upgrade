@@ -14,6 +14,7 @@
 #define PAGE 4096UL
 #define LIMIT 0xfffff000ULL
 #define MAX_FILE (64UL * 1024 * 1024)
+#define MAX_USB_MEMORY_MODULE (896UL * 1024 * 1024)
 #define MAP_BYTES (128UL * 1024)
 #define MAX_MODULES 12
 #define MB_MAGIC 0x2badb002U
@@ -51,6 +52,9 @@ static const char *const names[MAX_MODULES] = {
 #ifdef MINIX_EFI_CD
 static const char cmdline[] =
     "kernel bootcd=1 cdproberoot=1 console=tty00 serial_only=1";
+#elif defined(MINIX_EFI_USB)
+static const char cmdline[] =
+    "kernel bootramdisk=1 ahci=yes console=tty00 serial_only=1";
 #elif defined(MINIX_EFI_INSTALLED)
 static const char cmdline[] =
     "kernel rootdevname=c0d0p0s0 console=tty00 serial_only=1";
@@ -59,7 +63,7 @@ static const char cmdline[] =
     "kernel rootdevname=c0d0p0 console=tty00 serial_only=1";
 #endif
 
-#ifndef MINIX_EFI_CD
+#if !defined(MINIX_EFI_CD) && !defined(MINIX_EFI_USB)
 static const char ahci_argument[] = " ahci=yes ahci_verbose=2";
 _Static_assert(sizeof(cmdline) + sizeof(ahci_argument) - 1 <=
     sizeof(((struct handoff *)0)->cmdline), "AHCI boot command line fits");
@@ -125,7 +129,10 @@ read_file(EFI_FILE_HANDLE root, const char *name, void **data, UINTN *bytes)
     EFI_FILE_HANDLE f;
     EFI_FILE_INFO *info;
     EFI_STATUS s;
-    UINTN i = 0, j = 0, n;
+    UINTN i = 0, j = 0, n, limit = MAX_FILE;
+#ifdef MINIX_EFI_USB
+    if (name == names[5]) limit = MAX_USB_MEMORY_MODULE;
+#endif
     *data = NULL;
     while (prefix[i]) { path[i] = prefix[i]; i++; }
     while (name[j] && i + 1 < sizeof(path) / sizeof(path[0]))
@@ -140,7 +147,7 @@ read_file(EFI_FILE_HANDLE root, const char *name, void **data, UINTN *bytes)
         s = EFI_DEVICE_ERROR;
         goto close;
     }
-    if (info->FileSize == 0 || info->FileSize > MAX_FILE) {
+    if (info->FileSize == 0 || info->FileSize > limit) {
         s = EFI_LOAD_ERROR;
         FreePool(info);
         goto close;
@@ -329,7 +336,7 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
     h = (void *)(UINTN)hpa;
     SetMem(h, sizeof(*h), 0);
     CopyMem(h->cmdline, cmdline, sizeof(cmdline));
-#ifndef MINIX_EFI_CD
+#if !defined(MINIX_EFI_CD) && !defined(MINIX_EFI_USB)
     if (efi_boot_from_sata(loaded->DeviceHandle)) {
         CopyMem(h->cmdline + sizeof(cmdline) - 1, ahci_argument,
                 sizeof(ahci_argument));

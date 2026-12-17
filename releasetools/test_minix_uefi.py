@@ -24,6 +24,8 @@ parser.add_argument("--ahci", action="store_true",
                     help="attach the installed HDD through a SATA/AHCI controller")
 parser.add_argument("--storage-only", action="store_true",
                     help="verify installed boot, mounts and basic I/O without userland regressions")
+parser.add_argument("--usb-install", action="store_true",
+                    help="install to a SATA target from a RAM-root USB image")
 parser.add_argument("--reject", choices=("confirmation", "partitioned", "mounted"),
                     help="expect this installer refusal on a disposable --install-to disk")
 for field in ("image", "code", "variables", "logdir"):
@@ -33,6 +35,8 @@ image, code, variables, logdir = args.image, args.code, args.variables, args.log
 cd_boot = args.cdrom or args.install_to is not None
 install = args.install_to is not None
 reject = args.reject
+if args.usb_install and (not install or reject):
+    parser.error("--usb-install requires --install-to without --reject")
 if args.storage_only and not args.installed:
     parser.error("--storage-only requires --installed")
 if args.ahci and not args.installed:
@@ -164,8 +168,24 @@ if cd_boot:
         (f"test -r /i386/binary/uefi-esp.img && test -s /i386/binary/uefi-esp.img && echo {nonce}-esp",
          nonce + "-esp", None),
     ]
-    medium_args = ["-cdrom", str(image), "-boot", "d"]
-    if install:
+    if args.usb_install:
+        checks.extend([
+            (f"sysenv bootramdisk && echo {nonce}-ramroot", nonce + "-ramroot", None),
+            (f'test "$(sysenv ahci)" = yes && echo {nonce}-installer-ahci',
+             nonce + "-installer-ahci", None),
+            (f"test ! -e /CD && echo {nonce}-no-cd", nonce + "-no-cd", None),
+        ])
+        medium_args = [
+            "-device", "qemu-xhci,id=usb",
+            "-drive", f"file={image},format=raw,if=none,id=stick,readonly=on",
+            "-device", "usb-storage,bus=usb.0,drive=stick,bootindex=1",
+            "-device", "ich9-ahci,id=sata",
+            "-drive", f"file={target},format=raw,if=none,id=target",
+            "-device", "ide-hd,bus=sata.0,drive=target",
+        ]
+    else:
+        medium_args = ["-cdrom", str(image), "-boot", "d"]
+    if install and not args.usb_install:
         # No snapshot or read-only flag: unintended writes must reach the image.
         writable = ",cache=writethrough" if reject else ""
         medium_args += ["-drive", f"file={target},format=raw,if=ide,index=0{writable}"]
@@ -292,7 +312,7 @@ def collect_qmp():
     print("QMP diagnostics: " + json.dumps(report), flush=True)
 
 
-medium = (f"installer refusal ({reject})" if reject else "install" if install else
+medium = (f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
           "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
           "cdrom" if cd_boot else "hdd")
 status = {"medium": medium, "storage_only": args.storage_only, "login": False,
@@ -332,7 +352,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
      (logdir / "uefi-serial.log").open("wb") as serial:
     proc = subprocess.Popen([
         "qemu-system-x86_64", "-machine", "pc,accel=tcg", "-cpu", "qemu64",
-        "-m", "512", "-display", "none", "-nic", "none", "-no-reboot",
+        "-m", "3072" if args.usb_install else "512", "-display", "none", "-nic", "none", "-no-reboot",
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
         "-drive", f"if=pflash,format=raw,file={variables}",
         *medium_args,

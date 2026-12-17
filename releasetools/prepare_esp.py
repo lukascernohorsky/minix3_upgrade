@@ -44,6 +44,7 @@ def stage(output, kernel_dir, bootx64=None, bootia32=None, profile="hdd"):
         "hdd": "rootdevname=c0d0p0",
         "cd": "bootcd=1 cdproberoot=1",
         "installed": "rootdevname=c0d0p0s0",
+        "usb": "bootramdisk=1 ahci=yes",
     }
     if profile not in profiles:
         raise ValueError(f"Unknown EFI profile: {profile}")
@@ -91,7 +92,7 @@ def main():
     parser.add_argument("--kernel-dir", type=Path, required=True)
     parser.add_argument("--bootx64", type=Path)
     parser.add_argument("--bootia32", type=Path)
-    parser.add_argument("--profile", choices=("hdd", "cd", "installed"), default="hdd")
+    parser.add_argument("--profile", choices=("hdd", "cd", "installed", "usb"), default="hdd")
     args = parser.parse_args()
     try:
         stage(args.output, args.kernel_dir, args.bootx64, args.bootia32, args.profile)

@@ -4,7 +4,7 @@
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
-    echo "usage: $0 output.efi [hdd|cd|installed]" >&2
+    echo "usage: $0 output.efi [hdd|cd|installed|usb]" >&2
     exit 2
 fi
 out=$(realpath -m "$1")
@@ -12,6 +12,7 @@ case ${2:-hdd} in
     hdd) profile_flag= ;;
     cd) profile_flag=-DMINIX_EFI_CD ;;
     installed) profile_flag=-DMINIX_EFI_INSTALLED ;;
+    usb) profile_flag=-DMINIX_EFI_USB ;;
     *) echo "Invalid EFI boot profile: $2" >&2; exit 2 ;;
 esac
 lib=${EFI_LIBDIR:-/usr/lib}

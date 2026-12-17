@@ -64,6 +64,13 @@ class StageTest(unittest.TestCase):
         self.assertIn("rootdevname=c0d0p0s0", config)
         self.assertNotIn("bootcd=", config)
 
+    def test_usb_profile_uses_ram_and_sata_not_cd(self):
+        stage(self.output, self.kernel, self.x64, profile="usb")
+        config = (self.output / "EFI/NetBSD/boot.cfg").read_text()
+        self.assertIn("bootramdisk=1 ahci=yes", config)
+        self.assertNotIn("cdproberoot", config)
+        self.assertNotIn("rootdevname=", config)
+
     def test_invalid_profile(self):
         with self.assertRaises(ValueError):
             stage(self.output, self.kernel, self.x64, profile="invalid")
