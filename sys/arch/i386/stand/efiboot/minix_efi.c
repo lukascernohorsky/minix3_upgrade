@@ -20,6 +20,13 @@
 #define MB_MAGIC 0x2badb002U
 #define MB_HEADER 0x1badb002U
 
+/* GNU-EFI releases differ in const qualification of CopyMem's source. */
+static void
+copy_bytes(void *dst, const void *src, UINTN bytes)
+{
+    CopyMem(dst, (void *)src, bytes);
+}
+
 struct mb_module {
     uint32_t start, end, string, reserved;
 };
@@ -49,23 +56,89 @@ static const char *const names[MAX_MODULES] = {
     "mod05_vfs", "mod06_memory", "mod07_tty", "mod08_mib",
     "mod09_vm", "mod10_pfs", "mod11_mfs", "mod12_init"
 };
-#ifdef MINIX_EFI_CD
-static const char cmdline[] =
-    "kernel bootcd=1 cdproberoot=1 console=tty00 serial_only=1";
+#if defined(MINIX_EFI_CD)
+#define BOOT_ARGS "kernel bootcd=1 cdproberoot=1"
 #elif defined(MINIX_EFI_USB)
-static const char cmdline[] =
-    "kernel bootramdisk=1 ahci=yes console=tty00 serial_only=1";
+#define BOOT_ARGS "kernel bootramdisk=1 ahci=yes"
 #elif defined(MINIX_EFI_INSTALLED)
-static const char cmdline[] =
-    "kernel rootdevname=c0d0p0s0 console=tty00 serial_only=1";
+#define BOOT_ARGS "kernel rootdevname=c0d0p0s0"
 #else
-static const char cmdline[] =
-    "kernel rootdevname=c0d0p0 console=tty00 serial_only=1";
+#define BOOT_ARGS "kernel rootdevname=c0d0p0"
+#endif
+static const char serial_argument[] = " console=tty00 serial_only=1";
+
+#ifdef MINIX_EFI_DISPLAY
+static char *
+append_num(char *out, unsigned int value, unsigned int base)
+{
+    static const char digits[] = "0123456789abcdef";
+    char reverse[10];
+    unsigned int n = 0;
+
+    do {
+        reverse[n++] = digits[value % base];
+        value /= base;
+    } while (value);
+    while (n) *out++ = reverse[--n];
+    return out;
+}
+
+/*
+ * UEFI's text output stops at ExitBootServices. Carry only the validated
+ * linear scanout to the user-space TTY in private boot parameters; the
+ * Multiboot handoff, kernel/user ABI and BIOS path do not change.
+ */
+static BOOLEAN
+efi_display(char *args, UINTN bytes)
+{
+    static EFI_GUID guid = EFI_GRAPHICS_OUTPUT_PROTOCOL_GUID;
+    EFI_GRAPHICS_OUTPUT_PROTOCOL *gop;
+    EFI_GRAPHICS_OUTPUT_MODE_INFORMATION *m;
+    EFI_STATUS s;
+    UINTN frame, size, row_bytes;
+    static const char prefix[] = " gopfb=";
+    char *end;
+
+    s = uefi_call_wrapper(BS->HandleProtocol, 3, ST->ConsoleOutHandle,
+                          &guid, (void **)&gop);
+    if (EFI_ERROR(s))
+        s = uefi_call_wrapper(BS->LocateProtocol, 3, &guid, NULL,
+                              (void **)&gop);
+    if (EFI_ERROR(s) || gop == NULL || gop->Mode == NULL ||
+        gop->Mode->Info == NULL ||
+        gop->Mode->SizeOfInfo < sizeof(*m))
+        return FALSE;
+    m = gop->Mode->Info;
+    frame = gop->Mode->FrameBufferBase;
+    if (m->PixelFormat != PixelRedGreenBlueReserved8BitPerColor &&
+        m->PixelFormat != PixelBlueGreenRedReserved8BitPerColor)
+        return FALSE;
+    if (m->HorizontalResolution < 640 || m->HorizontalResolution > 8192 ||
+        m->VerticalResolution < 400 || m->VerticalResolution > 8192 ||
+        m->PixelsPerScanLine < m->HorizontalResolution ||
+        m->PixelsPerScanLine > 8192)
+        return FALSE;
+    row_bytes = (UINTN)m->PixelsPerScanLine * 4;
+    size = row_bytes * 400; /* TTY uses only an 80x25 grid */
+    if (frame < 0x100000 || (frame & (PAGE - 1)) ||
+        frame > LIMIT || size > LIMIT - frame ||
+        size > gop->Mode->FrameBufferSize)
+        return FALSE;
+    if (bytes < 32) return FALSE;
+    copy_bytes(args, prefix, sizeof(prefix) - 1);
+    end = append_num(args + sizeof(prefix) - 1, (unsigned int)frame, 16);
+    *end++ = ',';
+    end = append_num(end, m->PixelsPerScanLine, 10);
+    *end++ = ',';
+    *end++ = '0' + m->PixelFormat;
+    *end = 0;
+    return TRUE;
+}
 #endif
 
 #if !defined(MINIX_EFI_CD) && !defined(MINIX_EFI_USB)
 static const char ahci_argument[] = " ahci=yes ahci_verbose=2";
-_Static_assert(sizeof(cmdline) + sizeof(ahci_argument) - 1 <=
+_Static_assert(sizeof(BOOT_ARGS) + sizeof(serial_argument) + sizeof(ahci_argument) + 64 <=
     sizeof(((struct handoff *)0)->cmdline), "AHCI boot command line fits");
 
 /*
@@ -195,7 +268,7 @@ load_kernel(const void *data, UINTN length, uint32_t *entry)
         return EFI_LOAD_ERROR;
     for (i = 0; i + 12 <= length && i + 12 <= 8192; i += 4) {
         uint32_t words[3];
-        CopyMem(words, (const char *)data + i, sizeof(words));
+        copy_bytes(words, (const char *)data + i, sizeof(words));
         if (words[0] == MB_HEADER && words[0] + words[1] + words[2] == 0 &&
             (words[1] & ~3U) == 0) {
             header = 1;
@@ -237,7 +310,7 @@ load_kernel(const void *data, UINTN length, uint32_t *entry)
     SetMem((void *)(UINTN)base, end - base, 0);
     for (i = 0; i < e->e_phnum; i++) {
         if (p[i].p_type != PT_LOAD || !p[i].p_filesz) continue;
-        CopyMem((void *)(UINTN)p[i].p_paddr,
+        copy_bytes((void *)(UINTN)p[i].p_paddr,
                 (const char *)data + p[i].p_offset, p[i].p_filesz);
     }
     return EFI_SUCCESS;
@@ -313,7 +386,7 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
     EFI_PHYSICAL_ADDRESS hpa = 0, mpa = 0, tpa = 0, addr;
     struct handoff *h;
     void *file = NULL;
-    UINTN bytes, i, map_bytes, key, stride;
+    UINTN bytes, i, map_bytes, key, stride, arg_end;
     UINT32 version;
     uint32_t entry = 0;
 
@@ -335,13 +408,25 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
     if (EFI_ERROR(s)) goto fail;
     h = (void *)(UINTN)hpa;
     SetMem(h, sizeof(*h), 0);
-    CopyMem(h->cmdline, cmdline, sizeof(cmdline));
+    copy_bytes(h->cmdline, BOOT_ARGS, sizeof(BOOT_ARGS));
+    arg_end = sizeof(BOOT_ARGS) - 1;
 #if !defined(MINIX_EFI_CD) && !defined(MINIX_EFI_USB)
     if (efi_boot_from_sata(loaded->DeviceHandle)) {
-        CopyMem(h->cmdline + sizeof(cmdline) - 1, ahci_argument,
+        copy_bytes(h->cmdline + arg_end, ahci_argument,
                 sizeof(ahci_argument));
+        arg_end += sizeof(ahci_argument) - 1;
         Print(L"MINIX: using AHCI for SATA boot disk\r\n");
     }
+#endif
+#ifdef MINIX_EFI_DISPLAY
+    if (efi_display(h->cmdline + arg_end, sizeof(h->cmdline) - arg_end)) {
+        Print(L"MINIX: using the UEFI display and PC keyboard\r\n");
+    } else {
+        Print(L"MINIX: no compatible UEFI framebuffer; using serial\r\n");
+        copy_bytes(h->cmdline + arg_end, serial_argument, sizeof(serial_argument));
+    }
+#else
+    copy_bytes(h->cmdline + arg_end, serial_argument, sizeof(serial_argument));
 #endif
     h->info.flags = 0x4d; /* memory, command line, modules, memory map */
     h->info.cmdline = (uint32_t)(UINTN)h->cmdline;
@@ -353,7 +438,7 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
         if (EFI_ERROR(s)) goto fail;
         s = pages(AllocateMaxAddress, EfiLoaderData, bytes, &addr);
         if (EFI_ERROR(s)) goto fail;
-        CopyMem((void *)(UINTN)addr, file, bytes);
+        copy_bytes((void *)(UINTN)addr, file, bytes);
         FreePool(file); file = NULL;
         while (names[i][j]) { h->names[i][j] = names[i][j]; j++; }
         h->mods[i].start = (uint32_t)addr;
@@ -369,7 +454,7 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
     }
     s = pages(AllocateMaxAddress, EfiLoaderCode, PAGE, &tpa);
     if (EFI_ERROR(s)) goto fail;
-    CopyMem((void *)(UINTN)tpa, multiboot64_start, multiboot64_size);
+    copy_bytes((void *)(UINTN)tpa, multiboot64_start, multiboot64_size);
     s = pages(AllocateMaxAddress, EfiLoaderData, MAP_BYTES, &mpa);
     if (EFI_ERROR(s)) goto fail;
     Print(L"MINIX: kernel and 12 modules loaded; exiting boot services\r\n");

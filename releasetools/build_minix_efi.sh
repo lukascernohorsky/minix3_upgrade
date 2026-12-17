@@ -15,6 +15,11 @@ case ${2:-hdd} in
     usb) profile_flag=-DMINIX_EFI_USB ;;
     *) echo "Invalid EFI boot profile: $2" >&2; exit 2 ;;
 esac
+case ${MINIX_EFI_CONSOLE:-serial} in
+    serial) console_flag= ;;
+    display) console_flag=-DMINIX_EFI_DISPLAY ;;
+    *) echo "Invalid EFI console profile: $MINIX_EFI_CONSOLE" >&2; exit 2 ;;
+esac
 lib=${EFI_LIBDIR:-/usr/lib}
 inc=${EFI_INCLUDEDIR:-/usr/include/efi}
 tmp=$(mktemp -d)
@@ -26,7 +31,7 @@ cat > "$tmp/machine/asm.h" <<'HEADER'
 HEADER
 : > "$tmp/machine/specialreg.h"
 cc -m64 -I"$tmp" -c "$root/sys/arch/i386/stand/efiboot/bootx64/multiboot64.S" -o "$tmp/trampoline.o"
-cc -m64 -I"$inc" -I"$inc/x86_64" -DEFI_FUNCTION_WRAPPER $profile_flag \
+cc -m64 -I"$inc" -I"$inc/x86_64" -DEFI_FUNCTION_WRAPPER $profile_flag $console_flag \
     -fpic -ffreestanding -fshort-wchar -fno-stack-protector -fno-strict-aliasing \
     -fno-builtin -mno-red-zone -Wall -Wextra -Werror -O2 \
     -c "$root/sys/arch/i386/stand/efiboot/minix_efi.c" -o "$tmp/minix.o"

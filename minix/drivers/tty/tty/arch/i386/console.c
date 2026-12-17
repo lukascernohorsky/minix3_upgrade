@@ -23,6 +23,7 @@
 #include <sys/video.h>
 #include <sys/mman.h>
 #include <sys/termios.h>
+#include <stdlib.h>
 #include <minix/callnr.h>
 #include <minix/com.h>
 #include <minix/sys_config.h>
@@ -105,6 +106,112 @@ static console_t cons_table[NR_CONS];
 static console_t *curcons = NULL;	/* currently visible */
 
 static int shutting_down = FALSE;	/* don't allow console switches */
+
+/*
+ * The optional EFI scanout is a view of the existing text consoles.
+ * Keep its character/attribute shadow in TTY, not in the kernel.
+ */
+#define GOP_COLS 80
+#define GOP_ROWS 25
+#define GOP_CELL_H 16
+#define GOP_PAGE_WORDS 2048
+extern const unsigned char gop_cp437[256 * GOP_CELL_H];
+static u16_t gop_text[GOP_PAGE_WORDS * NR_CONS];
+static volatile uint32_t *gop_pixels;
+static unsigned gop_stride, gop_cursor = (unsigned)-1;
+static int gop_rgb;
+static const uint32_t gop_palette[16] = {
+  0x000000, 0x0000aa, 0x00aa00, 0x00aaaa,
+  0xaa0000, 0xaa00aa, 0xaa5500, 0xaaaaaa,
+  0x555555, 0x5555ff, 0x55ff55, 0x55ffff,
+  0xff5555, 0xff55ff, 0xffff55, 0xffffff,
+};
+
+static uint32_t
+gop_color(unsigned index)
+{
+  uint32_t c = gop_palette[index];
+
+  /* VGA palette is 0xRRGGBB; EFI RGB stores its red byte first. */
+  return gop_rgb ? ((c & 0xff) << 16) | (c & 0xff00) | (c >> 16) : c;
+}
+
+static void
+gop_redraw(unsigned first, unsigned count)
+{
+  unsigned pos, end;
+
+  if (gop_pixels == NULL || curcons == NULL ||
+      first + count <= curcons->c_org)
+    return;
+  end = first + count;
+  if (end > curcons->c_org + scr_size) end = curcons->c_org + scr_size;
+  if (first < curcons->c_org) first = curcons->c_org;
+  for (pos = first; pos < end; pos++) {
+    unsigned cell = pos - curcons->c_org;
+    unsigned word = gop_text[pos];
+    unsigned y, x;
+    const unsigned char *glyph = gop_cp437 + (word & 255) * GOP_CELL_H;
+    volatile uint32_t *dst = gop_pixels + cell / GOP_COLS *
+        GOP_CELL_H * gop_stride + cell % GOP_COLS * 8;
+    uint32_t fg = gop_color((word >> 8) & 15);
+    uint32_t bg = gop_color((word >> 12) & 7);
+
+    for (y = 0; y < GOP_CELL_H; y++, dst += gop_stride) {
+      unsigned bits = (pos == gop_cursor && y >= 14) ? 255 : glyph[y];
+      for (x = 0; x < 8; x++)
+        dst[x] = (bits & (0x80 >> x)) ? fg : bg;
+    }
+  }
+}
+
+static int
+gop_init(void)
+{
+  char param[64], *end, *next;
+  unsigned long base, stride, format, bytes;
+  unsigned y, x;
+  void *mapped;
+
+  if (env_get_param("gopfb", param, sizeof(param)) != OK)
+    return 0;
+  base = strtoul(param, &end, 16);
+  if (end == param || *end != ',' || base < 0x100000 ||
+      base > 0xfffff000UL || (base & 4095))
+    panic("Invalid EFI console base");
+  next = end + 1;
+  stride = strtoul(next, &end, 10);
+  if (end == next || *end != ',' || stride < GOP_COLS * 8 || stride > 8192)
+    panic("Invalid EFI console stride");
+  next = end + 1;
+  format = strtoul(next, &end, 10);
+  if (end == next || *end != 0 || format > 1)
+    panic("Invalid EFI console pixel format");
+  bytes = stride * GOP_ROWS * GOP_CELL_H * sizeof(uint32_t);
+  if (bytes > 0xfffff000UL - base)
+    panic("Invalid EFI console extent");
+  mapped = vm_map_phys(SELF, (void *)base, bytes);
+  if (mapped == MAP_FAILED)
+    panic("Cannot map EFI console");
+  gop_pixels = mapped;
+  gop_stride = stride;
+  gop_rgb = format == 0;
+  for (y = 0; y < GOP_ROWS * GOP_CELL_H; y++)
+    for (x = 0; x < GOP_COLS * 8; x++)
+      gop_pixels[y * gop_stride + x] = 0;
+
+  console_memory = (char *)gop_text;
+  vid_size = sizeof(gop_text) / sizeof(gop_text[0]);
+  vid_mask = vid_size - 1;
+  scr_width = GOP_COLS;
+  scr_lines = GOP_ROWS;
+  font_lines = GOP_CELL_H;
+  scr_size = GOP_COLS * GOP_ROWS;
+  nr_cons = NR_CONS;
+  softscroll = 1;
+  disable_beep = 1;
+  return 1;
+}
 
 /* Color if using a color controller. */
 #define color	(vid_port == C_6845)
@@ -740,6 +847,18 @@ unsigned val;			/* 16-bit value to set it to */
  * Registers 14-15 tell the 6845 where to put the cursor
  */
   pvb_pair_t char_out[4];
+
+  if (gop_pixels != NULL) {
+    if (reg == CURSOR) {
+      unsigned old = gop_cursor;
+      gop_cursor = val;
+      if (old < vid_size) gop_redraw(old, 1);
+      gop_redraw(val, 1);
+    } else {
+      gop_redraw(val, scr_size);
+    }
+    return;
+  }
   pv_set(char_out[0], vid_port + INDEX, reg);	/* set index register */
   pv_set(char_out[1], vid_port + DATA, (val>>8) & BYTE);    /* high byte */
   pv_set(char_out[2], vid_port + INDEX, reg + 1);	    /* again */
@@ -934,6 +1053,9 @@ tty_t *tp;
 
   /* Get the BIOS parameters that describe the VDU. */
   if (! vdu_initialized++) {
+    if (gop_init()) {
+      page_size = GOP_PAGE_WORDS;
+    } else {
 
 	/* FIXME: How about error checking? What to do on failure??? */
   	s=sys_readbios(VDU_SCREEN_COLS_ADDR, &bios_columns,
@@ -983,6 +1105,7 @@ tty_t *tp;
   	if (nr_cons > 1) wrap = 0;
 	if (nr_cons < 1) panic("no consoles");
   	page_size = vid_size / nr_cons;
+    }
   }
 
   cons->c_start = line * page_size;
@@ -1013,6 +1136,7 @@ void toggle_scroll()
 {
 /* Toggle between hardware and software scroll. */
 
+  if (gop_pixels != NULL) return;
   cons_org0();
   softscroll = !softscroll;
   printf("%sware scrolling enabled.\n", softscroll ? "Soft" : "Hard");
@@ -1131,6 +1255,8 @@ int con_loadfont(endpoint_t endpt, cp_grant_id_t grant)
 	{ GA_GRAPHICS_INDEX, 0x06,    0 },
   };
 
+  if (gop_pixels != NULL) return ENOTTY;
+
   seq2[6].value= color ? 0x0E : 0x0A;
 
   r = ga_program(seq1);		/* bring font memory into view */
@@ -1197,6 +1323,7 @@ static void mem_vid_copy(vir_bytes src, int dst_index, int count)
 		else
 			for(i = 0; i < subcount; i++)
 				*dst_mem++ = *src_mem++;
+		gop_redraw(dst_index, subcount);
 		count -= subcount;
 		dst_index += subcount;
 	}
@@ -1226,6 +1353,7 @@ static void vid_vid_copy(int src_index, int dst_index, int count)
 			for(i = 0; i < subcount; i++)
 				*dst_mem++ = *src_mem++;
 		}
+		gop_redraw(dst_index, subcount);
 		count -= subcount;
 		dst_index += subcount;
 		src_index += subcount;

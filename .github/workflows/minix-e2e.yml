@@ -52,6 +52,7 @@ jobs:
           python3 releasetools/test_ci_uefi_install.py
           python3 releasetools/test_build_minix_uefi_usb.py
           sh releasetools/test_setup_mountpoint.sh
+          python3 releasetools/test_minix_uefi_display.py --self-test
       - name: Host prerequisites
         shell: bash
         run: |
@@ -272,6 +273,28 @@ jobs:
           mkdir -p "$RUNNER_TEMP/minix-usb-image"
           sha256sum minix_x86_usb.img > "$RUNNER_TEMP/minix-usb-image/SHA256SUMS.raw"
           gzip -1 -c minix_x86_usb.img > "$RUNNER_TEMP/minix-usb-image/minix_x86_usb.img.gz"
+          # Preserve the serial run above; publish the display variant only
+          # after a keyboard-driven login to both its USB and installed ESP.
+          MINIX_EFI_CONSOLE=display MINIX_TEST_DISPLAY_ESP="$work/display-esp.img" \
+            bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso "$work/minix_x86_usb_display.img" \
+            "${{ steps.build-config.outputs.path }}/bin" 2>&1 | tee "$out/usb-display-build.log"
+          cp /usr/share/OVMF/OVMF_VARS.fd "$work/usb-display-vars.fd"
+          python3 releasetools/test_minix_uefi_display.py \
+            "$work/minix_x86_usb_display.img" /usr/share/OVMF/OVMF_CODE.fd \
+            "$work/usb-display-vars.fd" "$out/usb-display"
+          cp /usr/share/OVMF/OVMF_VARS.fd "$work/sata-display-vars.fd"
+          python3 releasetools/test_minix_uefi_display.py --sata \
+            --replace-test-esp "$work/display-esp.img" "$work/sata.img" /usr/share/OVMF/OVMF_CODE.fd \
+            "$work/sata-display-vars.fd" "$out/sata-display"
+          mkdir -p "$RUNNER_TEMP/minix-usb-display-image"
+          (cd "$work" && sha256sum minix_x86_usb_display.img) > "$RUNNER_TEMP/minix-usb-display-image/SHA256SUMS.raw"
+          gzip -1 -c "$work/minix_x86_usb_display.img" > "$RUNNER_TEMP/minix-usb-display-image/minix_x86_usb_display.img.gz"
+      - uses: actions/upload-artifact@v4
+        if: steps.usb-install.outcome == 'success'
+        with:
+          name: minix-usb-display-image
+          path: ${{ runner.temp }}/minix-usb-display-image
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         if: steps.usb-install.outcome == 'success'
         with:

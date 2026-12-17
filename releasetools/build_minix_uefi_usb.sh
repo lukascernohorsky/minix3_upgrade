@@ -31,7 +31,28 @@ cp releasetools/release/cd/etc/issue "$ROOT_DIR/etc/issue"
 add_file_spec etc/issue extra.cdfiles
 # Keep the USB-specific RAM service out of the SSD's normal installed ESP.
 payload=usr/i386/binary/uefi-esp.img
-xorriso -abort_on FAILURE -osirrox on -indev "$iso" -extract "/$payload" "$ROOT_DIR/$payload"
+case ${MINIX_EFI_CONSOLE:-serial} in
+    serial)
+        xorriso -abort_on FAILURE -osirrox on -indev "$iso" -extract "/$payload" "$ROOT_DIR/$payload"
+        ;;
+    display)
+        # Match the USB console on the installed disk, but use the normal
+        # storage-root modules rather than the enlarged USB memory service.
+        sh releasetools/build_minix_efi.sh "$WORK_DIR/installedx64.efi" installed
+        python3 releasetools/prepare_esp.py --profile installed \
+            --bootx64 "$WORK_DIR/installedx64.efi" --kernel-dir "$MODDIR" \
+            --output "$WORK_DIR/install-tree"
+        "$CROSS_TOOLS/nbmakefs" -t msdos -s 67108864 -o "F=32,c=1" \
+            "$ROOT_DIR/$payload" "$WORK_DIR/install-tree"
+        # Optional CI sidecar: test the exact embedded ESP on the freshly
+        # installed disposable SATA root, without a second 5-minute copy.
+        if [[ -n ${MINIX_TEST_DISPLAY_ESP:-} ]]; then
+            cp -n "$ROOT_DIR/$payload" "$MINIX_TEST_DISPLAY_ESP"
+            cmp "$ROOT_DIR/$payload" "$MINIX_TEST_DISPLAY_ESP"
+        fi
+        ;;
+    *) echo "Invalid EFI console profile: $MINIX_EFI_CONSOLE" >&2; exit 2 ;;
+esac
 test "$(wc -c < "$ROOT_DIR/$payload")" -eq 67108864
 add_file_spec "$payload" extra.sets
 create_input_spec
