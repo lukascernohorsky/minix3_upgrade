@@ -20,6 +20,8 @@ modes = parser.add_mutually_exclusive_group()
 modes.add_argument("--cdrom", action="store_true")
 modes.add_argument("--install-to", type=Path, metavar="DISPOSABLE_RAW_DISK")
 modes.add_argument("--installed", action="store_true")
+parser.add_argument("--ahci", action="store_true",
+                    help="attach the installed HDD through a SATA/AHCI controller")
 parser.add_argument("--reject", choices=("confirmation", "partitioned", "mounted"),
                     help="expect this installer refusal on a disposable --install-to disk")
 for field in ("image", "code", "variables", "logdir"):
@@ -29,6 +31,8 @@ image, code, variables, logdir = args.image, args.code, args.variables, args.log
 cd_boot = args.cdrom or args.install_to is not None
 install = args.install_to is not None
 reject = args.reject
+if args.ahci and not args.installed:
+    parser.error("--ahci requires --installed")
 if reject and not install:
     parser.error("--reject requires --install-to")
 
@@ -165,6 +169,12 @@ if cd_boot:
             "test -b /dev/c0d0p0 && devsize /dev/c0d0p0 >/dev/null && "
             "! grep -q '^/dev/c0d0' /etc/mtab && " + f"echo {nonce}-unmounted",
             nonce + "-unmounted", None))
+elif args.ahci:
+    medium_args = [
+        "-device", "ich9-ahci,id=sata",
+        "-drive", f"file={image},format=raw,if=none,id=minix-sata,snapshot=on",
+        "-device", "ide-hd,bus=sata.0,drive=minix-sata,bootindex=1",
+    ]
 else:
     medium_args = ["-drive", f"file={image},format=raw,if=ide,snapshot=on"]
 
@@ -178,6 +188,9 @@ if args.installed:
          nonce + "-homedisk", None),
         (f"test ! -e /CD && echo {nonce}-not-cd", nonce + "-not-cd", None),
     ] + checks[4:]
+    if args.ahci:
+        checks.insert(4, (f'test "$(sysenv ahci)" = yes && echo {nonce}-ahci',
+                          nonce + "-ahci", None))
 
 
 INSTALL_PROMPTS = (
@@ -269,7 +282,8 @@ def collect_qmp():
 
 
 medium = (f"installer refusal ({reject})" if reject else "install" if install else
-          "installed HDD" if args.installed else "cdrom" if cd_boot else "hdd")
+          "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
+          "cdrom" if cd_boot else "hdd")
 status = {"medium": medium, "login": False, "reason": "UEFI boot not completed",
           "completed_checks": [], "timings": [], "timeouts": {
               "boot": BOOT_TIMEOUT, "install": INSTALL_TIMEOUT, "command": COMMAND_TIMEOUT,

@@ -59,6 +59,39 @@ static const char cmdline[] =
     "kernel rootdevname=c0d0p0 console=tty00 serial_only=1";
 #endif
 
+#ifndef MINIX_EFI_CD
+static const char ahci_argument[] = " ahci=yes";
+_Static_assert(sizeof(cmdline) + sizeof(ahci_argument) - 1 <=
+    sizeof(((struct handoff *)0)->cmdline), "AHCI boot command line fits");
+
+/*
+ * Match only a standard SATA messaging node on the device from which
+ * this application actually loaded. A generic hard-disk media node
+ * is not enough: IDE and other controllers also produce that node.
+ */
+static BOOLEAN
+efi_boot_from_sata(EFI_HANDLE device)
+{
+    EFI_DEVICE_PATH *node;
+    EFI_STATUS s;
+    UINTN i;
+
+    s = uefi_call_wrapper(BS->HandleProtocol, 3, device,
+                          &DevicePathProtocol, (void **)&node);
+    if (EFI_ERROR(s) || node == NULL) return FALSE;
+    for (i = 0; i < 64 && !IsDevicePathEnd(node); i++) {
+        UINTN len = DevicePathNodeLength(node);
+
+        if (len < sizeof(*node)) return FALSE;
+        if (DevicePathType(node) == MESSAGING_DEVICE_PATH &&
+            DevicePathSubType(node) == MSG_SATA_DP)
+            return len == sizeof(SATA_DEVICE_PATH);
+        node = NextDevicePathNode(node);
+    }
+    return FALSE;
+}
+#endif
+
 extern char multiboot64_start[];
 extern uint32_t multiboot64_size;
 typedef void (*handoff_fn)(UINTN, UINTN, uint32_t);
@@ -296,6 +329,13 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
     h = (void *)(UINTN)hpa;
     SetMem(h, sizeof(*h), 0);
     CopyMem(h->cmdline, cmdline, sizeof(cmdline));
+#ifndef MINIX_EFI_CD
+    if (efi_boot_from_sata(loaded->DeviceHandle)) {
+        CopyMem(h->cmdline + sizeof(cmdline) - 1, ahci_argument,
+                sizeof(ahci_argument));
+        Print(L"MINIX: using AHCI for SATA boot disk\r\n");
+    }
+#endif
     h->info.flags = 0x4d; /* memory, command line, modules, memory map */
     h->info.cmdline = (uint32_t)(UINTN)h->cmdline;
     h->info.mods_count = MAX_MODULES;

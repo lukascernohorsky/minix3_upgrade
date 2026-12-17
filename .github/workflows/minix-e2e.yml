@@ -287,7 +287,11 @@ jobs:
               "$work/target.img" /usr/share/OVMF/OVMF_CODE.fd "$work/boot-vars.fd" \
               "$RUNNER_TEMP/minix-results/uefi-installed" || exit $?
             reject_install partitioned || exit $?
-            reject_install mounted
+            reject_install mounted || exit $?
+            cp /usr/share/OVMF/OVMF_VARS.fd "$work/ahci-vars.fd" || exit $?
+            python3 releasetools/test_minix_uefi.py --installed --ahci \
+              "$work/target.img" /usr/share/OVMF/OVMF_CODE.fd "$work/ahci-vars.fd" \
+              "$RUNNER_TEMP/minix-results/uefi-installed-ahci"
           )
           if [ "$uefi_cd_status" -eq 0 ]; then
             uefi_install_test > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || uefi_install_status=$?
