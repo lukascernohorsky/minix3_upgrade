@@ -273,12 +273,21 @@ jobs:
             truncate -s 4G "$work/target.img" || exit $?
             cp /usr/share/OVMF/OVMF_VARS.fd "$work/install-vars.fd" || exit $?
             cp /usr/share/OVMF/OVMF_VARS.fd "$work/boot-vars.fd" || exit $?
+            reject_install() {
+              cp /usr/share/OVMF/OVMF_VARS.fd "$work/reject-vars.fd" || return $?
+              python3 releasetools/test_minix_uefi.py --install-to "$work/target.img" --reject "$1" \
+                minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd "$work/reject-vars.fd" \
+                "$RUNNER_TEMP/minix-results/uefi-reject-$1"
+            }
+            reject_install confirmation || exit $?
             python3 releasetools/test_minix_uefi.py --install-to "$work/target.img" \
               minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd "$work/install-vars.fd" \
               "$RUNNER_TEMP/minix-results/uefi-install" || exit $?
             python3 releasetools/test_minix_uefi.py --installed \
               "$work/target.img" /usr/share/OVMF/OVMF_CODE.fd "$work/boot-vars.fd" \
-              "$RUNNER_TEMP/minix-results/uefi-installed"
+              "$RUNNER_TEMP/minix-results/uefi-installed" || exit $?
+            reject_install partitioned || exit $?
+            reject_install mounted
           )
           if [ "$uefi_cd_status" -eq 0 ]; then
             uefi_install_test > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || uefi_install_status=$?

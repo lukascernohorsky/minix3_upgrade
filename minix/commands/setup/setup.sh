@@ -101,12 +101,20 @@ uefi_disk_is_empty()
 {
     # Fail closed on a mounted target, read error, or nonzero partition
     # metadata at either end (including protective MBR and backup GPT).
-    mounted=$(awk '$1 ~ /^\/dev\/c0d0(p[0-3](s[0-3])?)?$/ { print $1 }' /etc/mtab) ||
+    mounted=$(awk '$1 ~ /^\/dev\/c0d0(p[0-3](s[0-3])?)?$/ { print $1 }' /etc/mtab) || {
+        echo "UEFI setup cannot verify the mount table." >&2
         return 1
-    [ -z "$mounted" ] || return 1
-    dd if="$uefi_disk" bs=512 count=128 2>/dev/null | cmp -s - "$uefi_zero" &&
+    }
+    if [ -n "$mounted" ]; then
+        echo "UEFI setup refuses a mounted target disk." >&2
+        return 1
+    fi
+    if ! { dd if="$uefi_disk" bs=512 count=128 2>/dev/null | cmp -s - "$uefi_zero" &&
         dd if="$uefi_disk" bs=512 skip="$((uefi_disk_sectors - 128))" count=128 2>/dev/null |
-            cmp -s - "$uefi_zero"
+            cmp -s - "$uefi_zero"; }; then
+        echo "UEFI setup refuses an unreadable or non-empty partition table." >&2
+        return 1
+    fi
 }
 
 uefi_partition_target()
@@ -125,14 +133,14 @@ uefi_partition_target()
     trap 'exit 1' HUP INT TERM
     uefi_zero=$uefi_tmp/zero
     dd if=/dev/zero of="$uefi_zero" bs=65536 count=1 2>/dev/null || exit 1
-    if ! uefi_disk_is_empty; then
-        echo "UEFI setup refuses a mounted, unreadable or non-empty partition table." >&2
-        exit 1
-    fi
+    uefi_disk_is_empty || exit 1
     echo "UEFI setup will write MINIX and EFI partitions to $uefi_disk."
     echo "Use only a dedicated blank disk. Existing data on that disk will be lost."
     printf 'Type %s to confirm: ' "$uefi_disk"
-    read -r confirm && [ "$confirm" = "$uefi_disk" ] || exit 1
+    if ! read -r confirm || [ "$confirm" != "$uefi_disk" ]; then
+        echo "UEFI setup cancelled: target disk was not confirmed." >&2
+        exit 1
+    fi
     uefi_disk_is_empty || exit 1
     partition -m "$uefi_disk" 2048 "81:${minix_sectors}*" "EF:$uefi_esp_sectors" || exit 1
     # Opening the devices again lets the IDE driver reread the MBR.

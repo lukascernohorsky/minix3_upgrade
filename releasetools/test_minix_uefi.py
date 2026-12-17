@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Boot the actual HDD or installation ISO through x64 OVMF; never use QEMU -kernel."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,24 +18,42 @@ from test_minix_accounts import AccountConversation, account_checks
 parser = argparse.ArgumentParser(description=__doc__)
 modes = parser.add_mutually_exclusive_group()
 modes.add_argument("--cdrom", action="store_true")
-modes.add_argument("--install-to", type=Path, metavar="BLANK_RAW_DISK")
+modes.add_argument("--install-to", type=Path, metavar="DISPOSABLE_RAW_DISK")
 modes.add_argument("--installed", action="store_true")
+parser.add_argument("--reject", choices=("confirmation", "partitioned", "mounted"),
+                    help="expect this installer refusal on a disposable --install-to disk")
 for field in ("image", "code", "variables", "logdir"):
     parser.add_argument(field, type=Path)
 args = parser.parse_args()
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
 cd_boot = args.cdrom or args.install_to is not None
 install = args.install_to is not None
+reject = args.reject
+if reject and not install:
+    parser.error("--reject requires --install-to")
+
+
+def disk_sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as disk:
+        for chunk in iter(lambda: disk.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 if install:
     target = args.install_to
-    # CI creates the target; never take a prebuilt image or host block device.
+    # CI creates the target; never take a host block device.
     if not target.is_file() or target.is_symlink() or target.stat().st_size != 4 * 1024**3:
-        parser.error("--install-to must be a fresh 4 GiB raw file")
+        parser.error("--install-to must be a disposable regular 4 GiB raw file")
     with target.open("rb") as disk:
         blank = not any(disk.read(65536))
         disk.seek(-65536, 2)
         blank = blank and not any(disk.read(65536))
-    if not blank:
+    if reject in ("partitioned", "mounted"):
+        if blank:
+            parser.error(f"--reject {reject} needs a disk with existing partitions")
+    elif not blank:
         parser.error("--install-to already has disk metadata")
 if args.installed:
     with image.open("rb") as disk:
@@ -132,7 +151,20 @@ if cd_boot:
     ]
     medium_args = ["-cdrom", str(image), "-boot", "d"]
     if install:
-        medium_args += ["-drive", f"file={target},format=raw,if=ide,index=0"]
+        # No snapshot or read-only flag: unintended writes must reach the image.
+        writable = ",cache=writethrough" if reject else ""
+        medium_args += ["-drive", f"file={target},format=raw,if=ide,index=0{writable}"]
+    if reject == "mounted":
+        mountpoint = f"/tmp/{nonce}-mounted"
+        checks.append((
+            f'mkdir {mountpoint} && mount -r /dev/c0d0p0s2 {mountpoint} && '
+            f"grep '^/dev/c0d0p0s2[[:space:]]' /etc/mtab && echo {nonce}-mounted",
+            nonce + "-mounted", None))
+    elif reject == "partitioned":
+        checks.append((
+            "test -b /dev/c0d0p0 && devsize /dev/c0d0p0 >/dev/null && "
+            "! grep -q '^/dev/c0d0' /etc/mtab && " + f"echo {nonce}-unmounted",
+            nonce + "-unmounted", None))
 else:
     medium_args = ["-drive", f"file={image},format=raw,if=ide,snapshot=on"]
 
@@ -158,6 +190,18 @@ INSTALL_PROMPTS = (
     (r"Block size in kilobytes\? \[4\]", "4", None),
     (r"Interface choice\? \[2\]", "2", "2. Quit"),
 )
+REJECTION_MESSAGES = {
+    "confirmation": "UEFI setup cancelled: target disk was not confirmed.",
+    "partitioned": "UEFI setup refuses an unreadable or non-empty partition table.",
+    "mounted": "UEFI setup refuses a mounted target disk.",
+}
+if reject == "confirmation":
+    INSTALL_PROMPTS = INSTALL_PROMPTS[:2] + (
+        (INSTALL_PROMPTS[2][0], "/dev/c0d1", INSTALL_PROMPTS[2][2]),
+    )
+elif reject:
+    INSTALL_PROMPTS = INSTALL_PROMPTS[:2]
+
 installer_marker = nonce + "-setup-done"
 
 # Host monotonic time: the guest RTC is not a reliable clock.
@@ -224,11 +268,14 @@ def collect_qmp():
     print("QMP diagnostics: " + json.dumps(report), flush=True)
 
 
-medium = "install" if install else "installed HDD" if args.installed else "cdrom" if cd_boot else "hdd"
+medium = (f"installer refusal ({reject})" if reject else "install" if install else
+          "installed HDD" if args.installed else "cdrom" if cd_boot else "hdd")
 status = {"medium": medium, "login": False, "reason": "UEFI boot not completed",
           "completed_checks": [], "timings": [], "timeouts": {
               "boot": BOOT_TIMEOUT, "install": INSTALL_TIMEOUT, "command": COMMAND_TIMEOUT,
               "posix": POSIX_TIMEOUT, "interactive": INTERACTIVE_TIMEOUT}}
+if reject:
+    status["target_sha256_before"] = disk_sha256(target)
 run_start = time.monotonic()
 active = None
 last_output = run_start
@@ -330,8 +377,19 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             seen = ""
                             channel.sendall((reply + "\r").encode())
                             continue
+                    if reject and re.fullmatch(r"Type /dev/c0d0 to confirm:", current):
+                        raise RuntimeError(f"Unexpected confirmation prompt for {reject}")
                     if re.fullmatch(r"(?:minix)?#", current):
                         lines = clean.splitlines()
+                        if reject:
+                            if (installer_index != len(INSTALL_PROMPTS) or
+                                    installer_marker + "-1" not in lines or
+                                    REJECTION_MESSAGES[reject] not in lines):
+                                raise RuntimeError(f"UEFI installer did not refuse {reject} as expected")
+                            status.update(login=True, refusal=reject,
+                                          reason=f"UEFI setup rejected {reject} with exit status 1")
+                            finish_timing("PASS")
+                            break
                         if (installer_index != len(INSTALL_PROMPTS) or
                                 installer_marker not in lines or
                                 "UEFI system partition installed and verified on /dev/c0d0p1." not in lines):
@@ -353,8 +411,14 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                         index += 1
                         if index == len(checks) and install:
                             phase, seen = "installer", ""
-                            deadline = start_timing("uefi-setup", INSTALL_TIMEOUT)
-                            channel.sendall((f"setup -E /dev/c0d0 && echo {installer_marker}\r").encode())
+                            if reject:
+                                deadline = start_timing(f"uefi-reject-{reject}", COMMAND_TIMEOUT)
+                                cmd = (f'setup -E /dev/c0d0; rc=$?; '
+                                       f'sync && echo {installer_marker}-$rc')
+                            else:
+                                deadline = start_timing("uefi-setup", INSTALL_TIMEOUT)
+                                cmd = f"setup -E /dev/c0d0 && echo {installer_marker}"
+                            channel.sendall((cmd + "\r").encode())
                             continue
                         if index == len(checks):
                             status.update(login=True, reason="OVMF native UEFI root login and all commands passed")
@@ -388,12 +452,23 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 proc.wait()
         sockpath.unlink(missing_ok=True)
         qmppath.unlink(missing_ok=True)
+if reject:
+    # Read the entire raw device only after QEMU exits, including the area
+    # between the partition tables. Never run this assertion on a snapshot.
+    status["target_sha256_after"] = disk_sha256(target)
+    status["target_unchanged"] = status["target_sha256_before"] == status["target_sha256_after"]
+    if not status["target_unchanged"]:
+        status.update(login=False, reason=f"Raw target changed during {reject} refusal test")
+    elif status["login"]:
+        status["reason"] += "; full raw image unchanged"
 (logdir / "uefi-boot-status.json").write_text(json.dumps(status, indent=2) + "\n")
 print(json.dumps(status), flush=True)
 if not status["login"]:
     for name in ("uefi-serial.log", "uefi-qemu.log", "uefi-cpu-reset.log"):
         print(f"--- {name} (tail) ---", flush=True)
-        print((logdir / name).read_text(errors="replace")[-6000:], flush=True)
+        log = logdir / name
+        print(log.read_text(errors="replace")[-6000:] if log.exists() else "(missing)",
+              flush=True)
 if "GITHUB_STEP_SUMMARY" in os.environ:
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         summary.write("\n### Native x64 UEFI " + medium + " test\n\n" + status["reason"] + "\n")
