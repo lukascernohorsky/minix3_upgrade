@@ -51,6 +51,9 @@ static const char *const names[MAX_MODULES] = {
 #ifdef MINIX_EFI_CD
 static const char cmdline[] =
     "kernel bootcd=1 cdproberoot=1 console=tty00 serial_only=1";
+#elif defined(MINIX_EFI_INSTALLED)
+static const char cmdline[] =
+    "kernel rootdevname=c0d0p0s0 console=tty00 serial_only=1";
 #else
 static const char cmdline[] =
     "kernel rootdevname=c0d0p0 console=tty00 serial_only=1";

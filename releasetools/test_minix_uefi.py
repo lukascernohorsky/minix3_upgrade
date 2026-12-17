@@ -1,22 +1,56 @@
 #!/usr/bin/env python3
 """Boot the actual HDD or installation ISO through x64 OVMF; never use QEMU -kernel."""
+import argparse
 import json
 import os
 from pathlib import Path
 import re
 import secrets
 import socket
+import struct
 import subprocess
 import sys
 import time
 
 from test_minix_accounts import AccountConversation, account_checks
 
-args = sys.argv[1:]
-cd_boot = bool(args and args[0] == "--cdrom")
-if cd_boot:
-    args = args[1:]
-image, code, variables, logdir = map(Path, args)
+parser = argparse.ArgumentParser(description=__doc__)
+modes = parser.add_mutually_exclusive_group()
+modes.add_argument("--cdrom", action="store_true")
+modes.add_argument("--install-to", type=Path, metavar="BLANK_RAW_DISK")
+modes.add_argument("--installed", action="store_true")
+for field in ("image", "code", "variables", "logdir"):
+    parser.add_argument(field, type=Path)
+args = parser.parse_args()
+image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
+cd_boot = args.cdrom or args.install_to is not None
+install = args.install_to is not None
+if install:
+    target = args.install_to
+    # CI creates the target; never take a prebuilt image or host block device.
+    if not target.is_file() or target.is_symlink() or target.stat().st_size != 4 * 1024**3:
+        parser.error("--install-to must be a fresh 4 GiB raw file")
+    with target.open("rb") as disk:
+        blank = not any(disk.read(65536))
+        disk.seek(-65536, 2)
+        blank = blank and not any(disk.read(65536))
+    if not blank:
+        parser.error("--install-to already has disk metadata")
+if args.installed:
+    with image.open("rb") as disk:
+        mbr = disk.read(512)
+        if len(mbr) != 512 or mbr[510:] != b"\x55\xaa":
+            parser.error("installed HDD has no valid MBR")
+        first, esp = struct.unpack_from("<B3xB3xII", mbr, 446), struct.unpack_from(
+            "<B3xB3xII", mbr, 462)
+        if (first[:3] != (0x80, 0x81, 2048) or esp[:2] != (0, 0xEF) or
+                first[3] <= 0 or first[2] + first[3] != esp[2] or esp[3] != 131072 or
+                (esp[2] + esp[3]) * 512 > image.stat().st_size or any(mbr[478:510])):
+            parser.error("installed HDD does not contain the expected MINIX + EFI layout")
+        disk.seek(esp[2] * 512)
+        boot_sector = disk.read(512)
+        if boot_sector[510:] != b"\x55\xaa" or boot_sector[82:90] != b"FAT32   ":
+            parser.error("installed EFI partition has no FAT32 boot sector")
 logdir.mkdir(parents=True, exist_ok=True)
 sockpath = logdir / "uefi-serial.sock"
 sockpath.unlink(missing_ok=True)
@@ -97,8 +131,34 @@ if cd_boot:
          nonce + "-esp", None),
     ]
     medium_args = ["-cdrom", str(image), "-boot", "d"]
+    if install:
+        medium_args += ["-drive", f"file={target},format=raw,if=ide,index=0"]
 else:
     medium_args = ["-drive", f"file={image},format=raw,if=ide,snapshot=on"]
+
+if args.installed:
+    checks = checks[:4] + [
+        (f"mount | grep '^/dev/c0d0p0s0 on / ' && echo {nonce}-rootdisk",
+         nonce + "-rootdisk", None),
+        (f"mount | grep '^/dev/c0d0p0s2 on /usr ' && echo {nonce}-usrdisk",
+         nonce + "-usrdisk", None),
+        (f"mount | grep '^/dev/c0d0p0s1 on /home ' && echo {nonce}-homedisk",
+         nonce + "-homedisk", None),
+        (f"test ! -e /CD && echo {nonce}-not-cd", nonce + "-not-cd", None),
+    ] + checks[4:]
+
+
+INSTALL_PROMPTS = (
+    (r":", "", "Welcome to the MINIX 3 setup script"),
+    (r"Keyboard type\? \[us-std\]", "us-std", None),
+    (r"Type /dev/c0d0 to confirm:", "/dev/c0d0",
+     "UEFI setup will write MINIX and EFI partitions to /dev/c0d0."),
+    (r"How big do you want your /home to be in MB.*\]", "64", None),
+    (r"64 MB Ok\? \[Y\]", "y", None),
+    (r"Block size in kilobytes\? \[4\]", "4", None),
+    (r"Interface choice\? \[2\]", "2", "2. Quit"),
+)
+installer_marker = nonce + "-setup-done"
 
 # Host monotonic time: the guest RTC is not a reliable clock.
 # Preserve the original limits for boot, authentication and short commands.
@@ -113,6 +173,7 @@ BOOT_TIMEOUT = positive_timeout("MINIX_UEFI_BOOT_TIMEOUT", 300)
 COMMAND_TIMEOUT = positive_timeout("MINIX_UEFI_COMMAND_TIMEOUT", 60)
 POSIX_TIMEOUT = positive_timeout("MINIX_UEFI_POSIX_TIMEOUT", 300)
 INTERACTIVE_TIMEOUT = max(COMMAND_TIMEOUT, 300)
+INSTALL_TIMEOUT = positive_timeout("MINIX_UEFI_INSTALL_TIMEOUT", 900)
 
 
 def command_timeout(check):
@@ -163,9 +224,10 @@ def collect_qmp():
     print("QMP diagnostics: " + json.dumps(report), flush=True)
 
 
-status = {"medium": "cdrom" if cd_boot else "hdd", "login": False, "reason": "UEFI boot not completed",
+medium = "install" if install else "installed HDD" if args.installed else "cdrom" if cd_boot else "hdd"
+status = {"medium": medium, "login": False, "reason": "UEFI boot not completed",
           "completed_checks": [], "timings": [], "timeouts": {
-              "boot": BOOT_TIMEOUT, "command": COMMAND_TIMEOUT,
+              "boot": BOOT_TIMEOUT, "install": INSTALL_TIMEOUT, "command": COMMAND_TIMEOUT,
               "posix": POSIX_TIMEOUT, "interactive": INTERACTIVE_TIMEOUT}}
 run_start = time.monotonic()
 active = None
@@ -206,6 +268,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         "-qmp", f"unix:{qmppath},server=on,wait=off",
         "-d", "cpu_reset", "-D", str(logdir / "uefi-cpu-reset.log"),
     ], stdout=qlog, stderr=subprocess.STDOUT)
+    phase = "boot"
     try:
         until = time.monotonic() + 15
         while not sockpath.exists():
@@ -217,6 +280,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
             channel.settimeout(1)
             phase, index, seen = "boot", 0, ""
             interaction = None
+            installer_index = 0
             deadline = start_timing("boot", BOOT_TIMEOUT)
             next_heartbeat = time.monotonic() + 30
             while time.monotonic() < deadline:
@@ -255,6 +319,27 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                     phase, seen = "command", ""
                     deadline = start_timing(checks[index][1], command_timeout(checks[index]))
                     channel.sendall((checks[index][0] + "\r").encode())
+                elif phase == "installer":
+                    if installer_index < len(INSTALL_PROMPTS):
+                        prompt, reply, context = INSTALL_PROMPTS[installer_index]
+                        if re.fullmatch(prompt, current):
+                            if context is not None and context not in clean:
+                                raise RuntimeError(f"Unexpected installer context for {prompt}")
+                            status.setdefault("installer_prompts", []).append(current)
+                            installer_index += 1
+                            seen = ""
+                            channel.sendall((reply + "\r").encode())
+                            continue
+                    if re.fullmatch(r"(?:minix)?#", current):
+                        lines = clean.splitlines()
+                        if (installer_index != len(INSTALL_PROMPTS) or
+                                installer_marker not in lines or
+                                "UEFI system partition installed and verified on /dev/c0d0p1." not in lines):
+                            raise RuntimeError("UEFI installer returned without completing all steps")
+                        status.update(login=True, installer_completed=True,
+                                      reason="UEFI setup finished and read back its EFI partition")
+                        finish_timing("PASS")
+                        break
                 elif phase == "command" and (reply := interaction.reply(clean, current)) is not None:
                     channel.sendall((reply + "\r").encode())
                     seen = ""
@@ -266,6 +351,11 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                         status["completed_checks"].append(command)
                         finish_timing("PASS")
                         index += 1
+                        if index == len(checks) and install:
+                            phase, seen = "installer", ""
+                            deadline = start_timing("uefi-setup", INSTALL_TIMEOUT)
+                            channel.sendall((f"setup -E /dev/c0d0 && echo {installer_marker}\r").encode())
+                            continue
                         if index == len(checks):
                             status.update(login=True, reason="OVMF native UEFI root login and all commands passed")
                             break
@@ -306,7 +396,7 @@ if not status["login"]:
         print((logdir / name).read_text(errors="replace")[-6000:], flush=True)
 if "GITHUB_STEP_SUMMARY" in os.environ:
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-        summary.write("\n### Native x64 UEFI " + ("installation ISO" if cd_boot else "HDD") + " boot\n\n" + status["reason"] + "\n")
+        summary.write("\n### Native x64 UEFI " + medium + " test\n\n" + status["reason"] + "\n")
         summary.write("\n| Check | Result | Seconds | Limit (s) | Serial bytes |\n"
                       "| --- | --- | ---: | ---: | ---: |\n")
         for row in status["timings"]:

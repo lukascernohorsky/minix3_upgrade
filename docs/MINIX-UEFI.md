@@ -41,12 +41,28 @@ The UEFI ISO carries a separate 64 MiB FAT32 installer payload at
 `/usr/i386/binary/uefi-esp.img`, also accessible through the original
 `/i386` symlink. Mapping below that symlink during ISO mastering would
 replace it with a directory and hide the release sets from `setup`. The
-builder verifies that the symlink survives. The installer payload contains the **HDD** EFI profile (not the
-El Torito CD profile) and the matching release kernel/modules. The ISO
-builder verifies the embedded image byte-for-byte, and the OVMF CD check
-requires it to be readable in the guest. The current installer does not
-write this payload. It must not be used to replace an existing ESP.
+builder verifies that the symlink survives and that the embedded image is
+identical to the staged image. The payload uses the native **installed**
+loader profile, whose root is `c0d0p0s0`. The prebuilt HDD image still uses
+`c0d0p0`, and the El Torito loader still probes for the CD.
 
-The remaining acceptance criteria are to create a MINIX partition and an EFI System Partition on
-an empty target disk, install the native loader and payload, and independently
-boot the installed disk with fresh OVMF variables and no ISO.
+Boot the UEFI ISO, log in as root on the serial console, and run
+`setup -E /dev/c0d0`. This is a **fresh-disk-only** installation. Use a
+dedicated empty first IDE disk, not a disk with data to keep. Setup only
+accepts that device and requires typing its full name to confirm. It
+refuses a mounted target or any nonzero data in the first or last 64 KiB
+where supported partition tables are detected. This is not a scan of all
+disk contents. Setup creates a MiB-aligned MINIX primary partition and a
+64 MiB MBR EFI System Partition (type `0xef`). It creates the usual
+root, /usr and optional /home subpartitions, then writes and reads back
+the FAT32 EFI payload after unmounting the installed filesystems. It never
+reuses an existing ESP. After setup finishes, shut down, remove the ISO,
+and boot the target disk.
+
+CI installs onto an empty disposable 4 GiB QEMU disk. It then verifies
+the MBR and ESP and boots that disk in a separate OVMF process using
+fresh firmware variables, without the ISO. It checks the mounted root,
+/usr and /home and runs the normal root and userland regression checks.
+The ordinary BIOS `setup` flow and prebuilt UEFI HDD remain separate
+gates. Existing-disk installation, GPT, EFI upgrades and physical hardware
+remain outside this profile.

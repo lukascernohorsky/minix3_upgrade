@@ -23,9 +23,9 @@ python3 releasetools/prepare_esp.py --profile cd --bootx64 "$tmp/bootx64.efi" \
 # Keep the FAT image below the El Torito 16-bit sector-count limit.
 "$makefs" -t msdos -s 32505856 -o "F=16,c=4" "$tmp/efi.img" "$tmp/tree"
 test "$(wc -c < "$tmp/efi.img")" -eq 32505856
-# The installed disk must not boot with the CD loader's bootcd arguments.
-sh releasetools/build_minix_efi.sh "$tmp/hddx64.efi" hdd
-python3 releasetools/prepare_esp.py --profile hdd --bootx64 "$tmp/hddx64.efi" \
+# setup creates a nested root (p0s0), unlike the prebuilt HDD image (p0).
+sh releasetools/build_minix_efi.sh "$tmp/installedx64.efi" installed
+python3 releasetools/prepare_esp.py --profile installed --bootx64 "$tmp/installedx64.efi" \
     --kernel-dir "$kernel" --output "$tmp/install-tree"
 "$makefs" -t msdos -s 67108864 -o "F=32,c=1" "$tmp/uefi-esp.img" "$tmp/install-tree"
 test "$(wc -c < "$tmp/uefi-esp.img")" -eq 67108864

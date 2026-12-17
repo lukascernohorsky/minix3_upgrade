@@ -58,6 +58,12 @@ class StageTest(unittest.TestCase):
         self.assertIn("bootcd=1 cdproberoot=1", config)
         self.assertNotIn("rootdevname=", config)
 
+    def test_installed_profile_uses_nested_root(self):
+        stage(self.output, self.kernel, self.x64, profile="installed")
+        config = (self.output / "EFI/NetBSD/boot.cfg").read_text()
+        self.assertIn("rootdevname=c0d0p0s0", config)
+        self.assertNotIn("bootcd=", config)
+
     def test_invalid_profile(self):
         with self.assertRaises(ValueError):
             stage(self.output, self.kernel, self.x64, profile="invalid")

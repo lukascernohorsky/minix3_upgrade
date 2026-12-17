@@ -32,6 +32,7 @@ jobs:
         run: |
           bash -n releasetools/x86_hdimage.sh
           sh -n releasetools/build_minix_uefi_iso.sh
+          sh -n minix/commands/setup/setup.sh
           sh -n releasetools/build_minix_efi.sh
           bash -n releasetools/image.functions
           python3 -m unittest discover -s releasetools -p test_prepare_esp.py -v
@@ -248,13 +249,14 @@ jobs:
             .ci-image-manifest
             .ci-boot-modules
           key: ${{ steps.build-config.outputs.images_key }}
-      - name: Verify native BIOS HDD/ISO and UEFI authentication in QEMU
+      - name: Verify native BIOS and UEFI boot and installation in QEMU
         id: boot-test
         shell: bash
         run: |
           bios_status=0
           uefi_status=0
           uefi_cd_status=0
+          uefi_install_status=0
           cp /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/OVMF_VARS.fd"
           uefi_test() {
             python3 releasetools/test_minix_uefi.py minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd "$RUNNER_TEMP/OVMF_VARS.fd" "$RUNNER_TEMP/minix-results"
@@ -264,12 +266,33 @@ jobs:
           cp /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd"
           mkdir -p "$RUNNER_TEMP/minix-results/uefi-cd"
           python3 releasetools/test_minix_uefi.py --cdrom minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd" "$RUNNER_TEMP/minix-results/uefi-cd" > "$RUNNER_TEMP/minix-results/uefi-cd-test.log" 2>&1 || uefi_cd_status=$?
+          uefi_install_test() (
+            set -e
+            work=$(mktemp -d "$RUNNER_TEMP/minix-uefi-install.XXXXXX") || exit $?
+            trap 'rm -rf "$work"' EXIT
+            truncate -s 4G "$work/target.img" || exit $?
+            cp /usr/share/OVMF/OVMF_VARS.fd "$work/install-vars.fd" || exit $?
+            cp /usr/share/OVMF/OVMF_VARS.fd "$work/boot-vars.fd" || exit $?
+            python3 releasetools/test_minix_uefi.py --install-to "$work/target.img" \
+              minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd "$work/install-vars.fd" \
+              "$RUNNER_TEMP/minix-results/uefi-install" || exit $?
+            python3 releasetools/test_minix_uefi.py --installed \
+              "$work/target.img" /usr/share/OVMF/OVMF_CODE.fd "$work/boot-vars.fd" \
+              "$RUNNER_TEMP/minix-results/uefi-installed"
+          )
+          if [ "$uefi_cd_status" -eq 0 ]; then
+            uefi_install_test > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || uefi_install_status=$?
+          else
+            echo "UEFI install not run because ISO boot failed." > "$RUNNER_TEMP/minix-results/uefi-install-test.log"
+            uefi_install_status=1
+          fi
           MINIX_BOOT_JOBS=$((JOBS >= 2 ? 2 : 1)) python3 releasetools/test_minix_bios.py > "$RUNNER_TEMP/minix-results/bios-test.log" 2>&1 || bios_status=$?
           cat "$RUNNER_TEMP/minix-results/bios-test.log"
           cat "$RUNNER_TEMP/minix-results/uefi-test.log"
           cat "$RUNNER_TEMP/minix-results/uefi-cd-test.log"
-          printf 'BIOS exit=%s; UEFI HDD exit=%s; UEFI ISO exit=%s\n' "$bios_status" "$uefi_status" "$uefi_cd_status"
-          test "$bios_status" -eq 0 && test "$uefi_status" -eq 0 && test "$uefi_cd_status" -eq 0
+          cat "$RUNNER_TEMP/minix-results/uefi-install-test.log"
+          printf 'BIOS exit=%s; UEFI HDD exit=%s; UEFI ISO exit=%s; UEFI install exit=%s\n' "$bios_status" "$uefi_status" "$uefi_cd_status" "$uefi_install_status"
+          test "$bios_status" -eq 0 && test "$uefi_status" -eq 0 && test "$uefi_cd_status" -eq 0 && test "$uefi_install_status" -eq 0
       - name: Symbolize MINIX kernel boot timeouts
         if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
         shell: bash

@@ -40,9 +40,14 @@ def validate_efi(path, machine, magic):
 
 
 def stage(output, kernel_dir, bootx64=None, bootia32=None, profile="hdd"):
-    if profile not in ("hdd", "cd"):
+    profiles = {
+        "hdd": "rootdevname=c0d0p0",
+        "cd": "bootcd=1 cdproberoot=1",
+        "installed": "rootdevname=c0d0p0s0",
+    }
+    if profile not in profiles:
         raise ValueError(f"Unknown EFI profile: {profile}")
-    bootargs = "bootcd=1 cdproberoot=1" if profile == "cd" else "rootdevname=c0d0p0"
+    bootargs = profiles[profile]
     loaders = [(bootx64, "BOOTX64.EFI", 0x8664, 0x20B),
                (bootia32, "BOOTIA32.EFI", 0x014C, 0x10B)]
     loaders = [item for item in loaders if item[0] is not None]
@@ -86,7 +91,7 @@ def main():
     parser.add_argument("--kernel-dir", type=Path, required=True)
     parser.add_argument("--bootx64", type=Path)
     parser.add_argument("--bootia32", type=Path)
-    parser.add_argument("--profile", choices=("hdd", "cd"), default="hdd")
+    parser.add_argument("--profile", choices=("hdd", "cd", "installed"), default="hdd")
     args = parser.parse_args()
     try:
         stage(args.output, args.kernel_dir, args.bootx64, args.bootia32, args.profile)

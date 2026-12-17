@@ -36,6 +36,7 @@ usage()
 {
     cat >&2 <<'EOF'
 Usage:	setup		# Install a skeleton system on the hard disk.
+	setup -E /dev/c0d0 # Install in UEFI mode on a dedicated empty first IDE disk.
 	setup /usr	# Install the rest of the system (binaries or sources).
 
 	# To install from other things then floppies:
@@ -81,13 +82,76 @@ check_mbr()
 
 }
 
-# No options.
-while getopts '' opt; do usage; done
-shift `expr $OPTIND - 1`
+# The native installed EFI profile currently boots /dev/c0d0p0s0.
+# Do not allow this mode to target another disk or an existing partition.
+uefi_disk=
+while getopts 'E:' opt; do
+    case "$opt" in
+      E) [ "$OPTARG" = /dev/c0d0 ] || usage; uefi_disk=$OPTARG ;;
+      *) usage ;;
+    esac
+done
+shift $((OPTIND - 1))
+
+uefi_payload=/i386/binary/uefi-esp.img
+uefi_esp_sectors=131072
+uefi_esp_blocks=1024    # 64 MiB in 64 KiB blocks
+
+uefi_disk_is_empty()
+{
+    # Fail closed on a mounted target, read error, or nonzero partition
+    # metadata at either end (including protective MBR and backup GPT).
+    mounted=$(awk '$1 ~ /^\/dev\/c0d0(p[0-3](s[0-3])?)?$/ { print $1 }' /etc/mtab) ||
+        return 1
+    [ -z "$mounted" ] || return 1
+    dd if="$uefi_disk" bs=512 count=128 2>/dev/null | cmp -s - "$uefi_zero" &&
+        dd if="$uefi_disk" bs=512 skip="$((uefi_disk_sectors - 128))" count=128 2>/dev/null |
+            cmp -s - "$uefi_zero"
+}
+
+uefi_partition_target()
+(
+    uefi_disk_sectors=$(devsize "$uefi_disk") || exit 1
+    case "$uefi_disk_sectors" in ''|*[!0-9]*) exit 1 ;; esac
+    # Keep both partitions MiB-aligned, with a MiB spare at each end.
+    [ "$uefi_disk_sectors" -le 2147483647 ] || exit 1
+    minix_sectors=$((uefi_disk_sectors / 2048 * 2048 - uefi_esp_sectors - 4096))
+    if [ "$minix_sectors" -lt "$((TOTALMB * 2048))" ]; then
+        echo "The UEFI target is too small for MINIX and its EFI partition." >&2
+        exit 1
+    fi
+    uefi_tmp=$(mktemp -d /tmp/setup-uefi.XXXXXX) || exit 1
+    trap 'rm -rf "$uefi_tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    uefi_zero=$uefi_tmp/zero
+    dd if=/dev/zero of="$uefi_zero" bs=65536 count=1 2>/dev/null || exit 1
+    if ! uefi_disk_is_empty; then
+        echo "UEFI setup refuses a mounted, unreadable or non-empty partition table." >&2
+        exit 1
+    fi
+    echo "UEFI setup will write MINIX and EFI partitions to $uefi_disk."
+    echo "Use only a dedicated blank disk. Existing data on that disk will be lost."
+    printf 'Type %s to confirm: ' "$uefi_disk"
+    read -r confirm && [ "$confirm" = "$uefi_disk" ] || exit 1
+    uefi_disk_is_empty || exit 1
+    partition -m "$uefi_disk" 2048 "81:${minix_sectors}*" "EF:$uefi_esp_sectors" || exit 1
+    # Opening the devices again lets the IDE driver reread the MBR.
+    [ "$(devsize "${uefi_disk}p0")" = "$minix_sectors" ] &&
+        [ "$(devsize "${uefi_disk}p1")" = "$uefi_esp_sectors" ]
+)
 
 if [ "$USER" != root ]
 then	echo "Please run setup as root."
 	exit 1
+fi
+
+if [ -n "$uefi_disk" ]; then
+    [ "$#" -eq 0 ] || usage
+    if [ ! -b "$uefi_disk" ] || [ ! -f "$uefi_payload" ] ||
+       [ "$(stat -f %z "$uefi_payload")" != "$((uefi_esp_sectors * 512))" ]; then
+        echo "UEFI setup requires the native installation ISO and a first IDE disk." >&2
+        exit 1
+    fi
 fi
 
 # Find out what we are running from.
@@ -134,7 +198,14 @@ while [ "$step1" != ok ]
 do
     echo -n "Keyboard type? [us-std] "; read keymap
     test -n "$keymap" || keymap=us-std
-    if loadkeys "/usr/lib/keymaps/$keymap.map" 2>/dev/null 
+    if [ -n "$uefi_disk" ]; then
+        # The native UEFI profile uses serial, not the keyboard driver.
+        case "$keymap" in
+          *[!A-Za-z0-9_-]*) warn "invalid keyboard"; continue ;;
+        esac
+        if [ -f "/usr/lib/keymaps/$keymap.map" ]; then step1=ok
+        else warn "invalid keyboard"; fi
+    elif loadkeys "/usr/lib/keymaps/$keymap.map" 2>/dev/null
     then step1=ok 
     else warn "invalid keyboard"
     fi
@@ -172,6 +243,11 @@ echo ""
 nobigsource=""
 
 # begin Step 3
+if [ -n "$uefi_disk" ]; then
+    uefi_partition_target || exit 1
+    primary=c0d0p0
+    devsize=$(devsize "/dev/$primary") || exit 1
+else
 step3=""
 while [ "$step3" != ok ]
 do
@@ -291,6 +367,7 @@ Please finish the name of the primary partition you have created:
 		fi
 	fi
 done	# while step3 != ok
+fi
 # end Step 3
 
 root=${primary}s0
@@ -463,7 +540,7 @@ blocksizebytes="`expr $blocksize '*' 1024`"
 
 bootsectors=$BOOTXXSECTS
 
-check_mbr
+[ -n "$uefi_disk" ] || check_mbr
 
 echo "
 You have selected to (re)install MINIX 3 in the partition /dev/$primary.
@@ -517,8 +594,14 @@ fi
 # Running from the installation CD.
 for set in /i386/binary/sets/*.tgz; do
 	echo "Extracting $(basename "$set")..."
-	COUNT_FILES=$(cat $(echo "$set" | sed -e "s/\.tgz/\.count/"))
-	(cd /mnt; pax -rz -f $set -v -pe 2>&1 | progressbar "$COUNT_FILES" || exit)
+	if [ -n "$uefi_disk" ]; then
+		# A serial progress stream is noisy, and the pipeline would hide
+		# pax errors. Never publish an ESP after an incomplete extract.
+		(cd /mnt && pax -rz -f "$set" -pe) || exit 1
+	else
+		COUNT_FILES=$(cat $(echo "$set" | sed -e "s/\.tgz/\.count/"))
+		(cd /mnt; pax -rz -f $set -v -pe 2>&1 | progressbar "$COUNT_FILES" || exit)
+	fi
 done;
 
 echo "Creating device nodes..."
@@ -547,7 +630,9 @@ test -n "$keymap" && cp -p "/usr/lib/keymaps/$keymap.map" /mnt/etc/keymap
 
 # XXX we have to use "-f" here, because installboot worries about BPB, which
 # we don't have...
-installboot_nbsd -f /dev/$primary /usr/mdec/bootxx_minixfs3 >/dev/null || exit
+if [ -z "$uefi_disk" ]; then
+    installboot_nbsd -f /dev/$primary /usr/mdec/bootxx_minixfs3 >/dev/null || exit
+fi
 # give the install the boot loader
 cp /usr/mdec/boot_monitor /mnt/
 minixdir=/mnt/boot/minix_default
@@ -587,11 +672,26 @@ else
 	echo "Package dir not found, skipping pkgin installation..."
 fi
 
-if [ "$nohome" = 0 ]; then
-	umount /dev/$home && echo Unmounted $home
+# The ESP goes live only after all installed filesystems unmount cleanly.
+if [ -n "$uefi_disk" ]; then
+    if [ "$nohome" = 0 ]; then umount "/dev/$home" || exit 1; fi
+    umount "/dev/$usr" && umount "/dev/$root" || exit 1
+    esp=${uefi_disk}p1
+    [ "$(devsize "$esp")" = "$uefi_esp_sectors" ] || exit 1
+    dd if="$uefi_payload" of="$esp" bs=65536 count="$uefi_esp_blocks" || exit 1
+    sync
+    if ! dd if="$esp" bs=65536 count="$uefi_esp_blocks" | cmp -s - "$uefi_payload"; then
+        echo "EFI partition read-back did not match the installation payload." >&2
+        exit 1
+    fi
+    echo "UEFI system partition installed and verified on $esp."
+else
+    if [ "$nohome" = 0 ]; then
+        umount /dev/$home && echo Unmounted $home
+    fi
+    umount /dev/$usr && echo Unmounted $usr
+    umount /dev/$root && echo Unmounted $root
 fi
-umount /dev/$usr && echo Unmounted $usr
-umount /dev/$root && echo Unmounted $root
 
 echo "
 Please type 'shutdown -r now' to exit MINIX 3 and reboot. To boot into
