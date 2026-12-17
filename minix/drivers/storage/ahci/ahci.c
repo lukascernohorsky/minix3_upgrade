@@ -1739,13 +1739,22 @@ static void port_timeout(int arg)
 	 * detection and only look for hot plug events from now on.
 	 */
 	if (ps->state == STATE_SPIN_UP) {
-		/* One exception: if the PCS interrupt bit is set here, then we
-		 * are probably running on VirtualBox, which is currently not
-		 * always raising interrupts when setting interrupt bits (!).
+		u32_t pis = port_read(ps, AHCI_PORT_IS);
+		u32_t ssts = port_read(ps, AHCI_PORT_SSTS);
+		u32_t det = ssts & AHCI_PORT_SSTS_DET_MASK;
+
+		/*
+		 * Firmware may have already initialized the link, and a
+		 * connect event is not guaranteed to reach us after reset.
+		 * Reuse normal readiness checks when the hardware still
+		 * reports a detected device, even without a latched PCS.
 		 */
-		if (port_read(ps, AHCI_PORT_IS) & AHCI_PORT_IS_PCS) {
-			dprintf(V_INFO, ("%s: bad controller, no interrupt\n",
-				ahci_portname(ps)));
+		if ((pis & AHCI_PORT_IS_PCS) ||
+		    det == AHCI_PORT_SSTS_DET_PHY ||
+		    det == AHCI_PORT_SSTS_DET_DET) {
+			dprintf(V_INFO, ("%s: polling after spin-up without "
+				"interrupt (IS=%08x SSTS=%08x)\n",
+				ahci_portname(ps), pis, ssts));
 
 			ps->state = STATE_WAIT_DEV;
 			ps->left = ahci_device_checks;
@@ -2489,8 +2498,16 @@ static int ahci_open(devminor_t minor, int access)
 		port_wait(ps);
 
 	/* The device may only be opened if it is now properly functioning. */
-	if (ps->state != STATE_GOOD_DEV)
+	if (ps->state != STATE_GOOD_DEV) {
+		dprintf(V_INFO, ("%s: open minor %d refused (state=%d)\n",
+			ahci_portname(ps), (int)minor, ps->state));
+		if (ps->state != STATE_NO_PORT)
+			dprintf(V_INFO, ("%s: SSTS=%08x TFD=%08x IS=%08x\n",
+				ahci_portname(ps), port_read(ps, AHCI_PORT_SSTS),
+				port_read(ps, AHCI_PORT_TFD),
+				port_read(ps, AHCI_PORT_IS)));
 		return ENXIO;
+	}
 
 	/* Some devices may only be opened in read-only mode. */
 	if ((ps->flags & FLAG_READONLY) && (access & BDEV_W_BIT))

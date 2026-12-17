@@ -270,7 +270,7 @@ def collect_qmp():
 
                 command("qmp_capabilities")
                 report["status"] = command("query-status")
-                for name in ("info registers", "info pic", "info irq"):
+                for name in ("info registers", "info pic", "info irq", "info pci"):
                     try:
                         report[name] = command("human-monitor-command", {"command-line": name})
                     except (OSError, RuntimeError, ValueError) as error:
@@ -369,6 +369,9 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 current = clean.rsplit("\n", 1)[-1].strip()
                 if re.search(r"ERROR: ABORTING BOOT|MINIX startup failure:|VM: pagefault: SIGSEGV|kernel panic:|core system service died:", clean):
                     raise RuntimeError("MINIX guest startup failure")
+                if args.ahci and phase == "boot" and "couldn't open device to fsck" in clean:
+                    collect_qmp()
+                    raise RuntimeError("AHCI boot could not open the root device for fsck")
                 if phase == "boot" and re.fullmatch(r"(?:[\w.-]+ )?login:", current, re.I):
                     finish_timing("PASS")
                     phase, seen = "auth", ""

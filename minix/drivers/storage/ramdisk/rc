@@ -31,7 +31,7 @@ then	if [ -e $ACPI -a -n "`sysenv acpi`" ]
 	minix-service -cn up /service/floppy -dev /dev/fd0
 	if [ X`sysenv ahci` = Xyes ]
 	then
-		# this is here temporarily, for testing purposes
+		echo "Starting AHCI controller 0 for /dev/c0d0"
 		minix-service -c up /service/ahci -dev /dev/c0d0 -label ahci_0 -args instance=0
 	elif [ X"$virtio_blk" = Xyes ]
 	then

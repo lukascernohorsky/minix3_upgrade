@@ -60,7 +60,7 @@ static const char cmdline[] =
 #endif
 
 #ifndef MINIX_EFI_CD
-static const char ahci_argument[] = " ahci=yes";
+static const char ahci_argument[] = " ahci=yes ahci_verbose=2";
 _Static_assert(sizeof(cmdline) + sizeof(ahci_argument) - 1 <=
     sizeof(((struct handoff *)0)->cmdline), "AHCI boot command line fits");
 
