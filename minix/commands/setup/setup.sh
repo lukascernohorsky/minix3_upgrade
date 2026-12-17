@@ -36,7 +36,7 @@ usage()
 {
     cat >&2 <<'EOF'
 Usage:	setup		# Install a skeleton system on the hard disk.
-	setup -E /dev/c0d0 # Install in UEFI mode on a dedicated empty first IDE disk.
+	setup -E /dev/c0d0 # Install in UEFI mode on a dedicated empty first disk.
 	setup /usr	# Install the rest of the system (binaries or sources).
 
 	# To install from other things then floppies:
@@ -143,9 +143,46 @@ uefi_partition_target()
     fi
     uefi_disk_is_empty || exit 1
     partition -m "$uefi_disk" 2048 "81:${minix_sectors}*" "EF:$uefi_esp_sectors" || exit 1
-    # Opening the devices again lets the IDE driver reread the MBR.
+    # Opening the devices again lets the disk driver reread the MBR.
     [ "$(devsize "${uefi_disk}p0")" = "$minix_sectors" ] &&
         [ "$(devsize "${uefi_disk}p1")" = "$uefi_esp_sectors" ]
+)
+
+# /mnt is the final install mountpoint, never a disposable probe directory.
+# Check it before writing any UEFI target partition metadata.
+setup_mountpoint()
+{
+    mountpoint=$1
+    if [ -L "$mountpoint" ] ||
+       { [ ! -d "$mountpoint" ] && ! mkdir "$mountpoint"; }; then
+        echo "Setup cannot use $mountpoint as its mountpoint." >&2
+        return 1
+    fi
+    mounts=$(mount) || {
+        echo "Setup could not verify the mount table." >&2
+        return 1
+    }
+    busy=$(printf '%s\n' "$mounts" | awk -v dir="$mountpoint" '
+        $2 == "on" && ($3 == dir || index($3, dir "/") == 1) { print $3 }') ||
+        return 1
+    if [ -n "$busy" ]; then
+        echo "Setup refuses an existing mount on or below $mountpoint." >&2
+        return 1
+    fi
+}
+
+# A blank disk in UEFI mode has no previous /home to preserve. The legacy
+# reinstall probe uses a separate temporary directory, even on a RAM root.
+probe_existing_home()
+(
+    [ -z "$1" ] || exit 1
+    probe=$(mktemp -d /tmp/setup-home.XXXXXX) || exit 2
+    trap 'rmdir "$probe"' EXIT
+    if ! mount -r "/dev/$2" "$probe" >/dev/null 2>&1; then
+        exit 1
+    fi
+    umount "/dev/$2" >/dev/null || exit 2
+    exit 0
 )
 
 if [ "$USER" != root ]
@@ -157,7 +194,7 @@ if [ -n "$uefi_disk" ]; then
     [ "$#" -eq 0 ] || usage
     if [ ! -b "$uefi_disk" ] || [ ! -f "$uefi_payload" ] ||
        [ "$(stat -f %z "$uefi_payload")" != "$((uefi_esp_sectors * 512))" ]; then
-        echo "UEFI setup requires the native installation ISO and a first IDE disk." >&2
+        echo "UEFI setup requires native installation media and a supported first disk." >&2
         exit 1
     fi
 fi
@@ -252,6 +289,7 @@ nobigsource=""
 
 # begin Step 3
 if [ -n "$uefi_disk" ]; then
+    setup_mountpoint /mnt || exit 1
     uefi_partition_target || exit 1
     primary=c0d0p0
     devsize=$(devsize "/dev/$primary") || exit 1
@@ -399,8 +437,7 @@ then	echo "Note: you can't have /home with that size partition."
 	maxhome=0
 fi
 
-TMPMP=/mnt
-mkdir $TMPMP >/dev/null 2>&1
+[ -n "$uefi_disk" ] || setup_mountpoint /mnt || exit 1
 
 confirm=""
 
@@ -409,8 +446,8 @@ do
 	auto=""
 	echo ""
 echo " --- Step 4: Reinstall choice ------------------------------------------"
-	if mount -r /dev/$home $TMPMP >/dev/null 2>&1
-	then	umount /dev/$home >/dev/null 2>&1
+	if probe_existing_home "$uefi_disk" "$home"
+	then
 		echo ""
 		echo "You have selected an existing MINIX 3 partition."
 		echo "Type F for full installation (to overwrite entire partition)"
@@ -424,15 +461,14 @@ echo " --- Step 4: Reinstall choice ------------------------------------------"
 		[Ff]*)	confirm="ok"; auto="" ;;
 		esac
 
-	else	echo ""
+	else	[ "$?" -eq 1 ] || exit 1
+		echo ""
 		echo "No old /home found. Doing full install."
 		echo ""
 		confirm="ok";
 	fi
 
 done
-
-rmdir $TMPMP
 
 nohome="0"
 

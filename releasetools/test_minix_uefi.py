@@ -174,6 +174,7 @@ if cd_boot:
             (f'test "$(sysenv ahci)" = yes && echo {nonce}-installer-ahci',
              nonce + "-installer-ahci", None),
             (f"test ! -e /CD && echo {nonce}-no-cd", nonce + "-no-cd", None),
+            (f"test -d /mnt && echo {nonce}-mountpoint", nonce + "-mountpoint", None),
         ])
         medium_args = [
             "-device", "qemu-xhci,id=usb",
@@ -466,7 +467,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                                        f'sync && echo {installer_marker}-$rc')
                             else:
                                 deadline = start_timing("uefi-setup", INSTALL_TIMEOUT)
-                                cmd = f"setup -E /dev/c0d0 && echo {installer_marker}"
+                                cmd = f"setup -E /dev/c0d0 && test -d /mnt && echo {installer_marker}"
                             channel.sendall((cmd + "\r").encode())
                             continue
                         if index == len(checks):

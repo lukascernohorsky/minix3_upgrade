@@ -51,6 +51,7 @@ jobs:
           python3 releasetools/test_minix_accounts.py
           python3 releasetools/test_ci_uefi_install.py
           python3 releasetools/test_build_minix_uefi_usb.py
+          sh releasetools/test_setup_mountpoint.sh
       - name: Host prerequisites
         shell: bash
         run: |
