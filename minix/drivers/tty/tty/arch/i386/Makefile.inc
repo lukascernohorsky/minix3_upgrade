@@ -7,6 +7,6 @@ HERE=${.CURDIR}/arch/${MACHINE_ARCH}
 SRCS +=	console.c keyboard.c rs232.c
 
 SRCS +=	gop_font.S
-# The assembler uses its include search path for .incbin as well.
-AFLAGS.gop_font.S+=	-Wa,-I,${NETBSDSRCDIR}
+# Resolve the font relative to the source tree, even when building in objdir.
+AFLAGS.gop_font.S+=	-DGOP_FONT_FILE='"${NETBSDSRCDIR}/etc/fonts/cp437.fnt"'
 gop_font.o: ${NETBSDSRCDIR}/etc/fonts/cp437.fnt

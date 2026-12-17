@@ -175,6 +175,18 @@ jobs:
         with:
           path: ${{ steps.build-config.outputs.path }}
           key: ${{ steps.build-config.outputs.key }}
+      - name: Assemble console font with the MINIX cross compiler
+        if: steps.image-cache-check.outputs.reused != 'true'
+        shell: bash
+        run: |
+          tools='${{ steps.build-config.outputs.path }}/bin'
+          font="$GITHUB_WORKSPACE/etc/fonts/cp437.fnt"
+          src="$GITHUB_WORKSPACE/minix/drivers/tty/tty/arch/i386/gop_font.S"
+          cd "$RUNNER_TEMP"
+          "$tools/i586-elf32-minix-clang" "-DGOP_FONT_FILE=\"$font\"" \
+            -c "$src" -o gop-font-check.o
+          "$tools/i586-elf32-minix-objcopy" -O binary -j .rodata gop-font-check.o gop-font-check.bin
+          cmp "$font" gop-font-check.bin
       - name: Prepare Binutils sources before release
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash

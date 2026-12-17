@@ -115,7 +115,7 @@ static int shutting_down = FALSE;	/* don't allow console switches */
 #define GOP_ROWS 25
 #define GOP_CELL_H 16
 #define GOP_PAGE_WORDS 2048
-extern const unsigned char gop_cp437[256 * GOP_CELL_H];
+extern const unsigned char gop_cp437[];
 static u16_t gop_text[GOP_PAGE_WORDS * NR_CONS];
 static volatile uint32_t *gop_pixels;
 static unsigned gop_stride, gop_cursor = (unsigned)-1;
