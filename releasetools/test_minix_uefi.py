@@ -24,6 +24,9 @@ parser.add_argument("--ahci", action="store_true",
                     help="attach the installed HDD through a SATA/AHCI controller")
 parser.add_argument("--storage-only", action="store_true",
                     help="verify installed boot, mounts and basic I/O without userland regressions")
+parser.add_argument("--runtime-check", choices=("elf", "ldd-small", "ldd-cc",
+                    "cc-version", "compile-run", "isolation"),
+                    help="run one independent compiler diagnostic on an installed snapshot")
 parser.add_argument("--usb-install", action="store_true",
                     help="install to a SATA target from a RAM-root USB image")
 parser.add_argument("--reject", choices=("confirmation", "partitioned", "mounted"),
@@ -39,6 +42,8 @@ if args.usb_install and (not install or reject):
     parser.error("--usb-install requires --install-to without --reject")
 if args.storage_only and not args.installed:
     parser.error("--storage-only requires --installed")
+if args.runtime_check and not (args.installed and args.ahci):
+    parser.error("--runtime-check requires --installed --ahci")
 if args.ahci and not args.installed:
     parser.error("--ahci requires --installed")
 if reject and not install:
@@ -201,6 +206,11 @@ if cd_boot:
             "test -b /dev/c0d0p0 && devsize /dev/c0d0p0 >/dev/null && "
             "! grep -q '^/dev/c0d0' /etc/mtab && " + f"echo {nonce}-unmounted",
             nonce + "-unmounted", None))
+elif args.runtime_check:
+    medium_args = [
+        "-drive", f"file={image},format=raw,if=none,id=minix-sata,snapshot=on",
+        "-device", "ide-hd,bus=ide.0,drive=minix-sata,bootindex=1",
+    ]
 elif args.ahci:
     medium_args = [
         "-device", "ich9-ahci,id=sata",
@@ -223,6 +233,36 @@ if args.installed:
     if args.ahci:
         checks.insert(4, (f'test "$(sysenv ahci)" = yes && echo {nonce}-ahci',
                           nonce + "-ahci", None))
+
+
+if args.runtime_check:
+    # Each invocation uses a fresh snapshot and executes only one risky probe.
+    probes = {
+        "elf": "ls -l /usr/bin/cc /usr/bin/clang*; file /usr/bin/cc; "
+               "readelf -h /usr/bin/cc && readelf -l /usr/bin/cc && readelf -d /usr/bin/cc",
+        "ldd-small": "ldd /bin/ls",
+        "ldd-cc": "ldd /usr/bin/cc",
+        "cc-version": "cc --version",
+        "compile-run": "d=/tmp/" + nonce + "; mkdir \"$d\" && cd \"$d\" && "
+                       "printf '%s\\n' '#include <stdio.h>' "
+                       "'int main(void){puts(\"MINIX_CC_OK\");return 0;}' > main.c && "
+                       "cc main.c -o main && ./main",
+        "isolation": "(kill -SEGV $$) & p=$!; wait \"$p\"; test \"$?\" -ne 0",
+    }
+    # The isolation probe must signal its own child, not the parent shell.
+    probes["isolation"] = "sh -c 'kill -SEGV $$' & p=$!; wait \"$p\"; test \"$?\" -ne 0"
+    marker = nonce + "-runtime"
+    probe = probes[args.runtime_check]
+    expected = r"(?m)^MINIX_CC_OK[ \t]*$" if args.runtime_check == "compile-run" else None
+    checks = [
+        (f"echo {nonce}-$(id -u)", nonce + "-0", None),
+        (f"uname -a && echo {nonce}-u", nonce + "-u", r"(?im)^minix[ \t]+"),
+        (f"mount | grep '^/dev/c0d0p0s0 on / ' && echo {nonce}-rootdisk", nonce + "-rootdisk", None),
+        (f"mount | grep '^/dev/c0d0p0s2 on /usr ' && echo {nonce}-usrdisk", nonce + "-usrdisk", None),
+        (f"({probe}); rc=$?; echo runtime-exit-$rc; test \"$rc\" -eq 0 && echo {marker}",
+         marker, expected),
+        (f"echo {nonce}-alive-$(id -u)", nonce + "-alive-0", None),
+    ]
 
 
 INSTALL_PROMPTS = (
@@ -266,6 +306,8 @@ INSTALL_TIMEOUT = positive_timeout("MINIX_UEFI_INSTALL_TIMEOUT", 900)
 
 
 def command_timeout(check):
+    if args.runtime_check and check[1] == nonce + "-runtime":
+        return positive_timeout("MINIX_RUNTIME_TIMEOUT", 180)
     if re.search(r"/usr/tests/minix-posix/test(?:1|2|63)(?: |$)", check[0]):
         return POSIX_TIMEOUT
     if check[1].endswith(("-m06-passwd", "-m06-login")):
@@ -302,7 +344,7 @@ def collect_qmp():
 
                 command("qmp_capabilities")
                 report["status"] = command("query-status")
-                for name in ("info registers", "info pic", "info irq", "info pci"):
+                for name in ("info registers", "info pic", "info irq", "info pci", "info mem", "info cpus"):
                     try:
                         report[name] = command("human-monitor-command", {"command-line": name})
                     except (OSError, RuntimeError, ValueError) as error:
@@ -316,7 +358,7 @@ def collect_qmp():
 medium = (f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
           "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
           "cdrom" if cd_boot else "hdd")
-status = {"medium": medium, "storage_only": args.storage_only, "login": False,
+status = {"medium": medium, "runtime_check": args.runtime_check, "storage_only": args.storage_only, "login": False,
           "reason": "UEFI boot not completed",
           "completed_checks": [], "timings": [], "timeouts": {
               "boot": BOOT_TIMEOUT, "install": INSTALL_TIMEOUT, "command": COMMAND_TIMEOUT,
@@ -352,15 +394,19 @@ def finish_timing(result):
 with (logdir / "uefi-qemu.log").open("wb") as qlog, \
      (logdir / "uefi-serial.log").open("wb") as serial:
     proc = subprocess.Popen([
-        "qemu-system-x86_64", "-machine", "pc,accel=tcg", "-cpu", "qemu64",
-        "-m", "3072" if args.usb_install else "512", "-display", "none", "-nic", "none", "-no-reboot",
+        "qemu-system-x86_64", "-machine",
+        "q35,accel=tcg" if args.runtime_check else "pc,accel=tcg", "-cpu", "qemu64",
+        "-m", "2048" if args.runtime_check else "3072" if args.usb_install else "512",
+        "-display", "none", "-nic", "none", "-no-reboot",
+        *(["-no-shutdown", "-smp", "1"] if args.runtime_check else []),
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
         "-drive", f"if=pflash,format=raw,file={variables}",
         *medium_args,
         "-chardev", f"socket,id=console,path={sockpath},server=on,wait=on",
         "-serial", "chardev:console",
         "-qmp", f"unix:{qmppath},server=on,wait=off",
-        "-d", "cpu_reset", "-D", str(logdir / "uefi-cpu-reset.log"),
+        "-d", "guest_errors,cpu_reset" if args.runtime_check else "cpu_reset",
+        "-D", str(logdir / "uefi-cpu-reset.log"),
     ], stdout=qlog, stderr=subprocess.STDOUT)
     phase = "boot"
     try:
@@ -400,7 +446,10 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 seen += data.decode("ascii", "replace")
                 clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", seen).replace("\r", "")
                 current = clean.rsplit("\n", 1)[-1].strip()
-                if re.search(r"ERROR: ABORTING BOOT|MINIX startup failure:|VM: pagefault: SIGSEGV|kernel panic:|core system service died:", clean):
+                fatal_pattern = r"ERROR: ABORTING BOOT|MINIX startup failure:|kernel panic:|core system service died:"
+                if args.runtime_check != "isolation":
+                    fatal_pattern += r"|VM: pagefault: SIGSEGV"
+                if re.search(fatal_pattern, clean):
                     raise RuntimeError("MINIX guest startup failure")
                 if args.ahci and phase == "boot" and "couldn't open device to fsck" in clean:
                     collect_qmp()
@@ -492,6 +541,10 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
             status.setdefault("failed_check", checks[index][0])
         finish_timing("FAIL")
     finally:
+        if args.runtime_check:
+            status["qemu_returncode_before_cleanup"] = proc.poll()
+            if not status["login"] and not (logdir / "uefi-timeout-qmp.json").exists():
+                collect_qmp()
         status["seconds"] = round(time.monotonic() - run_start, 3)
         if proc.poll() is None:
             proc.terminate()

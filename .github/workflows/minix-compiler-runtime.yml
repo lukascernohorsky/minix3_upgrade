@@ -1,0 +1,73 @@
+name: MINIX compiler runtime diagnostics
+on:
+  push:
+    branches: [test/compiler-runtime]
+    paths:
+      - .github/workflows/minix-compiler-runtime.yml
+      - releasetools/test_minix_uefi.py
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 55
+    env:
+      SOURCE_RUN: '50146551998'
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate diagnostic harness
+        run: python3 -m py_compile releasetools/test_minix_uefi.py
+      - name: Install host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf
+      - name: Retrieve known-good USB installation image (run 66)
+        uses: actions/download-artifact@v4
+        with:
+          name: minix-usb-install-image
+          github-token: ${{ github.token }}
+          run-id: ${{ env.SOURCE_RUN }}
+          path: usb-artifact
+      - name: Install onto disposable SATA image
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostics/install
+          printf 'Source run: %s\n' "$SOURCE_RUN" > diagnostics/provenance.txt
+          git rev-parse HEAD >> diagnostics/provenance.txt
+          gzip -dc usb-artifact/minix_x86_usb.img.gz > minix_x86_usb.img
+          sha256sum --strict -c usb-artifact/SHA256SUMS.raw
+          truncate -s 4G sata.img
+          cp /usr/share/OVMF/OVMF_VARS.fd install-vars.fd
+          python3 releasetools/test_minix_uefi.py --install-to sata.img --usb-install \
+            minix_x86_usb.img /usr/share/OVMF/OVMF_CODE.fd install-vars.fd diagnostics/install \
+            2>&1 | tee diagnostics/install/host.log
+      - name: Independent compiler and linker reproductions (Q35, 2 GiB)
+        shell: bash
+        run: |
+          set -uo pipefail
+          rc=0
+          for probe in elf ldd-small ldd-cc cc-version compile-run isolation; do
+            mkdir -p "diagnostics/$probe"
+            cp /usr/share/OVMF/OVMF_VARS.fd "$probe-vars.fd"
+            python3 releasetools/test_minix_uefi.py --installed --ahci --runtime-check "$probe" \
+              sata.img /usr/share/OVMF/OVMF_CODE.fd "$probe-vars.fd" "diagnostics/$probe" \
+              2>&1 | tee "diagnostics/$probe/host.log"
+            result=$?
+            printf '%s\t%s\n' "$probe" "$result" | tee -a diagnostics/results.tsv
+            if [ "$result" -ne 0 ]; then rc=1; fi
+          done
+          exit "$rc"
+      - name: Upload diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-compiler-runtime-diagnostics
+          path: diagnostics/
+          if-no-files-found: warn
+          retention-days: 7
