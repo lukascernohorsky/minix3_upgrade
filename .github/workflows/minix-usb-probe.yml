@@ -1,0 +1,37 @@
+name: MINIX UEFI USB diagnostic
+on:
+  push:
+    branches: [test/uefi-usb-iso]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  usb:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download verified #61 ISO
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 50040860318 --name minix-images --dir original
+          grep -E '  minix_x86_uefi\.iso$' original/SHA256SUMS.raw > iso.sha256
+          gzip -dc original/minix_x86_uefi.iso.gz > minix_x86_uefi.iso
+          sha256sum -c iso.sha256
+      - name: Inspect image as disk media and probe USB boot
+        run: |
+          mkdir -p usb-results
+          sudo apt-get update -qq
+          sudo apt-get install -y qemu-system-x86 ovmf xorriso
+          iso=minix_x86_uefi.iso
+          xorriso -indev "$iso" -report_system_area plain -report_el_torito plain 2>&1 | tee usb-results/original-layout.log
+          cp /usr/share/OVMF/OVMF_VARS.fd vars.fd
+          MINIX_UEFI_BOOT_TIMEOUT=100 python3 releasetools/test_minix_uefi.py --usb-probe "$iso" /usr/share/OVMF/OVMF_CODE.fd vars.fd usb-results/original
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: minix-usb-diagnostics
+          path: usb-results

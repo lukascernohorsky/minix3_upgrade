@@ -18,6 +18,8 @@ from test_minix_accounts import AccountConversation, account_checks
 parser = argparse.ArgumentParser(description=__doc__)
 modes = parser.add_mutually_exclusive_group()
 modes.add_argument("--cdrom", action="store_true")
+modes.add_argument("--usb-probe", action="store_true",
+                   help="probe the installation ISO as a raw USB mass-storage disk")
 modes.add_argument("--install-to", type=Path, metavar="DISPOSABLE_RAW_DISK")
 modes.add_argument("--installed", action="store_true")
 parser.add_argument("--ahci", action="store_true",
@@ -30,7 +32,7 @@ for field in ("image", "code", "variables", "logdir"):
     parser.add_argument(field, type=Path)
 args = parser.parse_args()
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
-cd_boot = args.cdrom or args.install_to is not None
+cd_boot = args.cdrom or args.usb_probe or args.install_to is not None
 install = args.install_to is not None
 reject = args.reject
 if args.storage_only and not args.installed:
@@ -164,7 +166,14 @@ if cd_boot:
         (f"test -r /i386/binary/uefi-esp.img && test -s /i386/binary/uefi-esp.img && echo {nonce}-esp",
          nonce + "-esp", None),
     ]
-    medium_args = ["-cdrom", str(image), "-boot", "d"]
+    if args.usb_probe:
+        medium_args = [
+            "-device", "qemu-xhci,id=usb",
+            "-drive", f"file={image},format=raw,if=none,id=stick,readonly=on",
+            "-device", "usb-storage,bus=usb.0,drive=stick,bootindex=1",
+        ]
+    else:
+        medium_args = ["-cdrom", str(image), "-boot", "d"]
     if install:
         # No snapshot or read-only flag: unintended writes must reach the image.
         writable = ",cache=writethrough" if reject else ""
@@ -294,7 +303,7 @@ def collect_qmp():
 
 medium = (f"installer refusal ({reject})" if reject else "install" if install else
           "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
-          "cdrom" if cd_boot else "hdd")
+          "USB mass-storage" if args.usb_probe else "cdrom" if cd_boot else "hdd")
 status = {"medium": medium, "storage_only": args.storage_only, "login": False,
           "reason": "UEFI boot not completed",
           "completed_checks": [], "timings": [], "timeouts": {
