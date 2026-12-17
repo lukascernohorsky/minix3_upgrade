@@ -29,7 +29,9 @@ python3 releasetools/prepare_esp.py --profile hdd --bootx64 "$tmp/hddx64.efi" \
     --kernel-dir "$kernel" --output "$tmp/install-tree"
 "$makefs" -t msdos -s 67108864 -o "F=32,c=1" "$tmp/uefi-esp.img" "$tmp/install-tree"
 test "$(wc -c < "$tmp/uefi-esp.img")" -eq 67108864
-install_payload=/i386/binary/uefi-esp.img
+# makefs stores the release sets below /usr/i386; /i386 is a Rock Ridge
+# symlink. Mapping through /i386 would replace it with a directory.
+install_payload=/usr/i386/binary/uefi-esp.img
 xorriso -abort_on FAILURE -indev "$base" -outdev "$tmp/output.iso" \
     -boot_image any discard -map "$tmp/efi.img" /efi-boot.img \
     -map "$tmp/uefi-esp.img" "$install_payload" \
@@ -39,7 +41,10 @@ cat "$tmp/catalog.txt"
 grep -Eq 'El Torito boot img.*UEFI.* y .*none' "$tmp/catalog.txt"
 # Verify the separately mapped installer payload survived ISO mastering.
 xorriso -abort_on FAILURE -osirrox on -indev "$tmp/output.iso" \
+    -extract /i386 "$tmp/arch-link" \
     -extract "$install_payload" "$tmp/extracted-esp.img"
+test -L "$tmp/arch-link"
+test "$(readlink "$tmp/arch-link")" = usr/i386
 cmp "$tmp/uefi-esp.img" "$tmp/extracted-esp.img"
 test -s "$tmp/output.iso"
 mv "$tmp/output.iso" "$output"

@@ -38,7 +38,10 @@ verify the installation set and locate `setup`. This gate does not install a sys
 ## M08b: installing to a fresh target disk
 
 The UEFI ISO carries a separate 64 MiB FAT32 installer payload at
-`/i386/binary/uefi-esp.img`. It contains the **HDD** EFI profile (not the
+`/usr/i386/binary/uefi-esp.img`, also accessible through the original
+`/i386` symlink. Mapping below that symlink during ISO mastering would
+replace it with a directory and hide the release sets from `setup`. The
+builder verifies that the symlink survives. The installer payload contains the **HDD** EFI profile (not the
 El Torito CD profile) and the matching release kernel/modules. The ISO
 builder verifies the embedded image byte-for-byte, and the OVMF CD check
 requires it to be readable in the guest. The current installer does not
