@@ -10,16 +10,18 @@ fi
 iso=$(realpath "$1")
 out=$(realpath -m "$2")
 CROSS_TOOLS=$(realpath "$3")
+test -f "$iso"
 test ! -e "$out"
+set -- # The shared helper must not parse this script's three operands.
 ARCH=i386
 OBJ=$(realpath ../obj.i386)
 TOOLCHAIN_TRIPLET=i586-elf32-minix-
 SETS=minix-base
 BUNDLE_SETS=1
+# Consume the cross tools and release already built by the caller.
+CREATE_IMAGE_ONLY=1
 WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
-ROOT_DIR=$WORK_DIR/root
-# Older general-purpose image helpers assume optional variables are defined.
 . releasetools/image.defaults
 . releasetools/image.functions
 

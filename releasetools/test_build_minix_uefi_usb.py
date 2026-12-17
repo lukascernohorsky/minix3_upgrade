@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Exercise the actual USB packager with small stand-ins for the build tools."""
+import os
+from pathlib import Path
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+
+from prepare_esp import PAYLOAD
+
+
+REPO = Path(__file__).resolve().parent.parent
+
+# Keep the real image helper, shell control flow, EFI staging and MBR writer.
+TOOLS = {
+    "nbpax": """case "$1" in
+      -rnz) mkdir -p etc/mtree usr/bin
+            touch etc/mtree/set.base etc/master.passwd
+            printf '#!/bin/sh\nexit 0\n' > usr/bin/MAKEDEV
+            chmod +x usr/bin/MAKEDEV ;;
+      -zvf) echo 'a b c d 1024' ;;
+      *) exit 88 ;;
+      esac""",
+    "nbpwd_mkdb": ":",
+    "nbawk": 'exec awk "$@"',
+    "nbmtree": "cat",
+    "nbtoproto": 'cat > "$4"',
+    "nbmkfs.mfs": 'printf ramdisk > "$6"',
+    "i586-elf32-minix-objcopy": 'cp "$4" "$5"',
+    "i586-elf32-minix-clang": 'cp "$8" "$6"',
+    "xorriso": '''for out do :; done
+        truncate -s 67108864 "$out"''',
+}
+
+
+class PackagerTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.src = root / "src"
+        self.src.mkdir()
+        self.iso = root / "original.iso"
+        self.iso.write_bytes(b"fixture")
+        self.output = root / "usb.img"
+        self.tools = root / "tools"
+        self.tools.mkdir()
+        self.env = {**os.environ, "PATH": f"{self.tools}:{os.environ['PATH']}",
+                    "CREATE_IMAGE_ONLY": "0", "BUILDSH": "./must-not-build",
+                    "RELEASE_VERSION": "test", "TMPDIR": tmp.name}
+        (self.src / "must-not-build").write_text("echo unexpected source build >&2; exit 97\n")
+        self.obj = root / "obj.i386"
+        self.obj.mkdir()
+        for rel in (
+            "releasetools/build_minix_uefi_usb.sh", "releasetools/image.defaults",
+            "releasetools/image.functions", "releasetools/prepare_esp.py",
+            "releasetools/release/cd/etc/issue", "releasetools/release/cd/README.TXT",
+            "minix/drivers/storage/ramdisk/rc",
+        ):
+            target = self.src / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(REPO / rel, target)
+        for name, body in TOOLS.items():
+            self.executable(self.tools / name, "#!/bin/sh\nset -eu\n" + body + "\n")
+
+    @staticmethod
+    def executable(path, text):
+        path.write_text(text)
+        path.chmod(0o755)
+
+    def invoke_builder(self):
+        return subprocess.run(
+            ["bash", "releasetools/build_minix_uefi_usb.sh", str(self.iso),
+             str(self.output), str(self.tools)], cwd=self.src, env=self.env,
+            capture_output=True, text=True, timeout=30)
+
+    def test_requires_existing_release(self):
+        result = self.invoke_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("doesn't appear to have been built", result.stdout)
+        self.assertNotIn("unbound variable", result.stderr)
+        self.assertNotIn("unexpected source build", result.stderr)
+        self.assertFalse(self.output.exists())
+
+    def test_packages_prebuilt_release_without_rebuilding(self):
+        boot = self.obj / "destdir.i386/boot/minix/.temp"
+        boot.mkdir(parents=True)
+        for name in PAYLOAD:
+            (boot / name).write_bytes(b"boot fixture")
+        sets = self.obj / "releasedir/i386/binary/sets"
+        sets.mkdir(parents=True)
+        for name in ("minix-base.tgz", "MD5", "SHA512"):
+            (sets / name).touch()
+
+        loader = self.src / "releasetools/build_minix_efi.sh"
+        loader.write_text("""exec python3 - "$1" "$2" <<'PYEFI'
+import struct, sys
+assert sys.argv[2] == "usb"
+data = bytearray(224)
+data[:2] = b"MZ"
+struct.pack_into("<I", data, 60, 64)
+data[64:68] = b"PE\\0\\0"
+struct.pack_into("<H", data, 68, 0x8664)
+struct.pack_into("<H", data, 84, 128)
+struct.pack_into("<H", data, 88, 0x20b)
+struct.pack_into("<H", data, 156, 10)
+with open(sys.argv[1], "wb") as f:
+    f.write(data)
+PYEFI
+""")
+        self.executable(self.tools / "nbmakefs", """#!/usr/bin/env python3
+from pathlib import Path
+import struct, sys
+assert sys.argv[1:7] == ["-t", "msdos", "-s", sys.argv[4], "-o", "F=32,c=8,hidden_sectors=2048"]
+assert (Path(sys.argv[8]) / "boot/minix_default/mod06_memory").read_bytes() == b"ramdisk"
+data = bytearray(512)
+struct.pack_into("<I", data, 28, 2048)
+data[82:90] = b"FAT32   "
+data[510:] = b"\\x55\\xaa"
+with open(sys.argv[7], "wb") as f:
+    f.write(data)
+    f.truncate(4096)
+""")
+        result = self.invoke_builder()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("Going to build Minix", result.stdout)
+        with self.output.open("rb") as f:
+            mbr = f.read(512)
+            self.assertEqual(mbr[510:], b"\x55\xaa")
+            self.assertEqual(mbr[450], 0xEF)
+            self.assertEqual(struct.unpack_from("<II", mbr, 454), (2048, 8))
+            f.seek(2048 * 512 + 82)
+            self.assertEqual(f.read(8), b"FAT32   ")
+
+
+if __name__ == "__main__":
+    unittest.main()
