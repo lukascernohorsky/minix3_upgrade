@@ -88,6 +88,10 @@ if args.installed:
         mbr = disk.read(512)
         if len(mbr) != 512 or mbr[510:] != b"\x55\xaa":
             parser.error("installed HDD has no valid MBR")
+        signature = mbr[440:444].hex()
+        # Runtime-only diagnostics can also inspect pre-signature artifacts.
+        if signature == "00000000" and not args.runtime_check:
+            parser.error("missing installed MBR signature")
         first, esp = struct.unpack_from("<B3xB3xII", mbr, 446), struct.unpack_from(
             "<B3xB3xII", mbr, 462)
         if (first[:3] != (0x80, 0x81, 2048) or esp[:2] != (0, 0xEF) or
@@ -513,6 +517,9 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                     collect_qmp()
                     raise RuntimeError("AHCI boot could not open the root device for fsck")
                 if phase == "boot" and re.fullmatch(r"(?:[\w.-]+ )?login:", current, re.I):
+                    if (args.installed and not args.runtime_check and
+                            f"MINIX boot: MBR {signature} selected {device}p0s0" not in clean):
+                        raise RuntimeError("installed root was not resolved by MBR signature")
                     finish_timing("PASS")
                     phase, seen = "auth", ""
                     deadline = start_timing("root-auth", COMMAND_TIMEOUT)

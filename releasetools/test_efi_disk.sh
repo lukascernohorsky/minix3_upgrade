@@ -58,7 +58,12 @@ typedef struct { UINT8 data[10]; } SATA_DEVICE_PATH;
 #define MESSAGING_DEVICE_PATH 3
 #define MSG_SATA_DP 18
 #define MSG_ATAPI_DP 1
+#define MEDIA_DEVICE_PATH 4
+#define MEDIA_HARDDRIVE_DP 1
 C
+sed -n '/^boot_mbr(EFI_HANDLE/,/^}/p' sys/arch/i386/stand/efiboot/minix_efi.c > "$work/mbr-body"
+echo 'static EFI_STATUS' >> "$work/path.c"
+cat "$work/mbr-body" >> "$work/path.c"
 sed -n '/^boot_disk(EFI_HANDLE/,/^}/p' sys/arch/i386/stand/efiboot/minix_efi.c > "$work/body"
 echo 'static EFI_STATUS' >> "$work/path.c"
 cat "$work/body" >> "$work/path.c"
@@ -66,6 +71,16 @@ cat >> "$work/path.c" <<'C'
 int main(void) {
     UINT8 path[] = {1,1,4,0, 3,18,10,0,1,0,255,255,0,0, 127,255,4,0};
     UINT8 ide[] = {3,1,8,0,0,1,0,0, 127,255,4,0};
+    UINT8 hd[46] = {4,1,42,0,[24]=0x12,0xab,0,0xff,[40]=1,1,127,255,4,0};
+    char id[9] = {0};
+    assert(boot_mbr(hd,id)==0 && !__builtin_strcmp(id,"12ab00ff"));
+    hd[41]=2;
+    assert(boot_mbr(hd,id)==EFI_UNSUPPORTED);
+    hd[41]=1;
+    hd[24]=hd[25]=hd[27]=0;
+    assert(boot_mbr(hd,id)==EFI_UNSUPPORTED);
+    hd[2]=24;
+    assert(boot_mbr(hd,id)==EFI_UNSUPPORTED);
     BOOLEAN sata;
     UINTN d;
     assert(boot_disk(path,&sata,&d)==0 && sata && d==1);
@@ -86,3 +101,33 @@ C
 cc -std=c99 -Wall -Wextra -Werror "$work/path.c" -o "$work/path"
 "$work/path"
 echo 'EFI disk path and fstab checks passed'
+
+# Exercise the installer and resolver on regular files in a private directory.
+sed -n '/^uefi_disk_signature()/,/^)/p' minix/commands/setup/setup.sh > "$work/sign"
+sed 's|"/dev/c0d0"|"./devc0d0"|' minix/commands/cdprobe/cdprobe.c > "$work/probe.c"
+cc -Wall -Wextra -Werror "$work/probe.c" -o "$work/probe"
+(
+    cd "$work"
+    . ./sign
+    if ! stat -f %z sign >/dev/null 2>&1; then
+        stat() { command stat -c %s "$3"; }
+    fi
+    dd if=/dev/zero of=devc0d0 bs=1024 count=1 2>/dev/null
+    printf '\201' | dd of=devc0d0 bs=1 seek=450 conv=notrunc 2>/dev/null
+    printf '\357' | dd of=devc0d0 bs=1 seek=466 conv=notrunc 2>/dev/null
+    printf '\125\252' | dd of=devc0d0 bs=1 seek=510 conv=notrunc 2>/dev/null
+    cp devc0d0 original
+    uefi_disk_signature devc0d0 .
+    dd if=id of=original bs=1 seek=440 conv=notrunc 2>/dev/null
+    cmp devc0d0 original
+    signature=$(od -An -tx1 id | tr -d ' \n')
+    test "$(./probe -M "$signature")" = /dev/c0d0p0s0
+    mv devc0d0 devc0d1
+    test "$(./probe -M "$signature")" = /dev/c0d1p0s0
+    cp devc0d1 devc0d0
+    if ./probe -M "$signature"; then exit 1; fi
+    rm devc0d0 devc0d1
+    if ./probe -M "$signature"; then exit 1; fi
+    if ./probe -M 00000000; then exit 1; fi
+)
+echo 'MBR signature fixtures passed'

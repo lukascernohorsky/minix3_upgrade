@@ -119,6 +119,23 @@ uefi_disk_is_empty()
     fi
 }
 
+# Patch a copy of the complete sector. Block drivers may reject unaligned
+# writes. Only the four MBR disk signature bytes at offset 440 may change.
+uefi_disk_signature()
+(
+    disk=$1
+    tmp=$2
+    dd if="$disk" of="$tmp/mbr" bs=512 count=1 2>/dev/null || exit 1
+    [ "$(stat -f %z "$tmp/mbr")" = 512 ] || exit 1
+    dd if=/dev/urandom of="$tmp/id" bs=4 count=1 2>/dev/null || exit 1
+    [ "$(stat -f %z "$tmp/id")" = 4 ] || exit 1
+    dd if=/dev/zero of="$tmp/nullid" bs=4 count=1 2>/dev/null || exit 1
+    if cmp -s "$tmp/id" "$tmp/nullid"; then exit 1; fi
+    dd if="$tmp/id" of="$tmp/mbr" bs=1 seek=440 conv=notrunc 2>/dev/null || exit 1
+    dd if="$tmp/mbr" of="$disk" bs=512 count=1 conv=notrunc 2>/dev/null || exit 1
+    dd if="$disk" bs=512 count=1 2>/dev/null | cmp -s - "$tmp/mbr"
+)
+
 uefi_partition_target()
 (
     uefi_disk_sectors=$(devsize "$uefi_disk") || exit 1
@@ -145,6 +162,7 @@ uefi_partition_target()
     fi
     uefi_disk_is_empty || exit 1
     partition -m "$uefi_disk" 2048 "81:${minix_sectors}*" "EF:$uefi_esp_sectors" || exit 1
+    uefi_disk_signature "$uefi_disk" "$uefi_tmp" || exit 1
     # Opening the devices again lets the disk driver reread the MBR.
     [ "$(devsize "${uefi_disk}p0")" = "$minix_sectors" ] &&
         [ "$(devsize "${uefi_disk}p1")" = "$uefi_esp_sectors" ]

@@ -24,13 +24,66 @@
 #include <string.h>
 #include <unistd.h>
 
-int main(void)
+/* Installed EFI media use the raw MBR disk signature in byte order.
+ * Probe only the two supported slots, and never choose between clones. */
+static int
+find_mbr(const char *id)
+{
+	char path[] = "/dev/c0d0", actual[9];
+	unsigned char mbr[512];
+	int fd, disk, match = -1;
+	ssize_t n;
+
+	if (strlen(id) != 8 || strspn(id, "0123456789abcdef") != 8 ||
+	    strcmp(id, "00000000") == 0)
+		return 1;
+	for (disk = 0; disk < 2; disk++) {
+		path[8] = '0' + disk;
+		fd = open(path, O_RDONLY);
+		if (fd < 0) {
+			if (errno == ENXIO || errno == ENODEV || errno == ENOENT)
+				continue;
+			perror(path);
+			return 1;
+		}
+		n = read(fd, mbr, sizeof(mbr));
+		close(fd);
+		if (n != (ssize_t)sizeof(mbr)) {
+			fprintf(stderr, "Cannot read MBR on %s\n", path);
+			return 1;
+		}
+		if (mbr[510] != 0x55 || mbr[511] != 0xaa)
+			continue;
+		snprintf(actual, sizeof(actual), "%02x%02x%02x%02x",
+		    mbr[440], mbr[441], mbr[442], mbr[443]);
+		if (strcmp(id, actual) != 0)
+			continue;
+		if (match >= 0) {
+			fprintf(stderr, "Duplicate boot disk signature %s\n", id);
+			return 1;
+		}
+		if (mbr[450] != 0x81 || mbr[466] != 0xef)
+			return 1;
+		match = disk;
+	}
+	if (match < 0)
+		return 1;
+	printf("/dev/c0d%dp0s0\n", match);
+	return 0;
+}
+
+int main(int argc, char **argv)
 {
 	const int probelist[AT_MINORS] = { 2, 3, 1, 0, 6, 7, 5, 4 };
 	int controller, disk, r, fd;
 	off_t pos;
 	char name[] = "/dev/c0dX";
 	char pvd[CD_SECTOR];
+
+	if (argc == 3 && strcmp(argv[1], "-M") == 0)
+		return find_mbr(argv[2]);
+	if (argc != 1)
+		return 1;
 
 	for(controller = 0; controller <= 1; controller++) {
 		name[6] = '0' + controller;

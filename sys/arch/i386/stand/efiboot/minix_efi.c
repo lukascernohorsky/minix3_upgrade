@@ -61,8 +61,8 @@ static const char *const names[MAX_MODULES] = {
 #elif defined(MINIX_EFI_USB)
 #define BOOT_ARGS "kernel bootramdisk=1 ahci=yes"
 #elif defined(MINIX_EFI_INSTALLED)
-#define ROOT_PREFIX "kernel rootdevname=c0d"
-#define BOOT_ARGS ROOT_PREFIX "0p0s0"
+#define ROOT_PREFIX "kernel rootmbr="
+#define BOOT_ARGS ROOT_PREFIX "00000000"
 #else
 #define BOOT_ARGS "kernel rootdevname=c0d0p0"
 #endif
@@ -141,6 +141,42 @@ efi_display(char *args, UINTN bytes)
 static const char ahci_argument[] = " ahci=yes ahci_verbose=2";
 _Static_assert(sizeof(BOOT_ARGS) + sizeof(serial_argument) + sizeof(ahci_argument) + 64 <=
     sizeof(((struct handoff *)0)->cmdline), "AHCI boot command line fits");
+
+#ifdef MINIX_EFI_INSTALLED
+/* UEFI Hard Drive Media Device Path, MBR signature at bytes 24..27.
+ * Keep the on-disk byte order identical to cdprobe -M. */
+static EFI_STATUS
+boot_mbr(EFI_HANDLE device, char *out)
+{
+    static const char hex[] = "0123456789abcdef";
+    EFI_DEVICE_PATH *node;
+    EFI_STATUS s;
+    UINTN i, j;
+
+    s = uefi_call_wrapper(BS->HandleProtocol, 3, device,
+                          &DevicePathProtocol, (void **)&node);
+    if (EFI_ERROR(s) || node == NULL) return EFI_NOT_FOUND;
+    for (i = 0; i < 64 && !IsDevicePathEnd(node); i++) {
+        const UINT8 *raw = (const UINT8 *)node;
+        UINTN len = DevicePathNodeLength(node);
+
+        if (len < sizeof(*node)) return EFI_INVALID_PARAMETER;
+        if (DevicePathType(node) == MEDIA_DEVICE_PATH &&
+            DevicePathSubType(node) == MEDIA_HARDDRIVE_DP) {
+            if (len != 42 || raw[40] != 1 || raw[41] != 1 ||
+                !(raw[24] | raw[25] | raw[26] | raw[27]))
+                return EFI_UNSUPPORTED;
+            for (j = 0; j < 4; j++) {
+                out[2*j] = hex[raw[24+j] >> 4];
+                out[2*j+1] = hex[raw[24+j] & 15];
+            }
+            return EFI_SUCCESS;
+        }
+        node = NextDevicePathNode(node);
+    }
+    return EFI_NOT_FOUND;
+}
+#endif
 
 /* Use the hardware path of the loaded ESP, never the order in which
  * firmware enumerates filesystems. IDE primary master/slave and AHCI
@@ -434,7 +470,11 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
         s = EFI_UNSUPPORTED;
         goto fail;
     }
-    h->cmdline[sizeof(ROOT_PREFIX) - 1] = '0' + disk;
+    s = boot_mbr(loaded->DeviceHandle, h->cmdline + sizeof(ROOT_PREFIX) - 1);
+    if (EFI_ERROR(s)) {
+        Print(L"MINIX: installed ESP lacks a valid MBR disk signature\r\n");
+        goto fail;
+    }
 #endif
     if (!EFI_ERROR(s) && sata) {
         copy_bytes(h->cmdline + arg_end, ahci_argument,

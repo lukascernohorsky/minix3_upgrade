@@ -53,7 +53,14 @@ fi
 # the MIB service, this will eventually become obsolete.
 minix-service up /service/procfs || echo "WARNING: couldn't start procfs"
 
-if sysenv rootdevname >/dev/null
+if rootmbr=$(sysenv rootmbr 2>/dev/null)
+then
+	rootdevname=$(cdprobe -M "$rootmbr") || {
+		echo "ERROR: ABORTING BOOT: cannot uniquely resolve MBR $rootmbr" >&2
+		exit 1
+	}
+	echo "MINIX boot: MBR $rootmbr selected $rootdevname"
+elif sysenv rootdevname >/dev/null
 then	rootdevname=/dev/`sysenv rootdevname`
 else
 	if ! sysenv cdproberoot >/dev/null && ! sysenv bootramdisk >/dev/null
