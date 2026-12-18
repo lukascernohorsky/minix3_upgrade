@@ -136,7 +136,28 @@ int s;				/* for ANSI */
 
 void child1()
 {
-  while (glov == 0);
-  exit(gct);
+  sigset_t blocked, waiting;
+
+  /* Keep the immediate post-fork delivery test. SIGUSR1 may already
+   * have run. Block it while checking glov, then atomically unblock
+   * and sleep so a signal between the check and sleep cannot be lost. */
+  if (sigemptyset(&blocked) < 0 || sigaddset(&blocked, SIGNUM) < 0 ||
+      sigprocmask(SIG_BLOCK, &blocked, &waiting) < 0 ||
+      sigdelset(&waiting, SIGNUM) < 0 || sigdelset(&waiting, SIGALRM) < 0 ||
+      signal(SIGALRM, SIG_DFL) == SIG_ERR) {
+	perror("Test 1 signal mask");
+	_exit(2);
+  }
+
+  /* Let parent() report a signaled child instead of spinning forever. */
+  alarm(15);
+  while (glov == 0) {
+	if (sigsuspend(&waiting) != -1 || errno != EINTR) {
+		perror("Test 1 sigsuspend");
+		_exit(2);
+	}
+  }
+  alarm(0);
+  _exit(gct);
 }
 
