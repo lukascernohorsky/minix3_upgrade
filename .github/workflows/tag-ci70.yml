@@ -1,0 +1,24 @@
+name: Tag verified MINIX CI 70
+on:
+  push:
+    branches: [release/tag-ci70-20261218]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify the tested revision and create the stable tag once
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo=lukascernohorsky/minix3_upgrade
+          test "$GITHUB_REPOSITORY" = "$repo"
+          sha=fdb7f761236149085213f875f27abadd13833d43
+          tag=stable/ci-2026-12-18
+          test "$(gh api "repos/$repo/actions/runs/50340264769" --jq '[.run_number,.conclusion,.head_sha] | @tsv')" = "$(printf '70\tsuccess\t%s' "$sha")"
+          gh api --method POST "repos/$repo/git/refs" -f ref="refs/tags/$tag" -f sha="$sha"
+          test "$(gh api "repos/$repo/git/ref/tags/$tag" --jq .object.sha)" = "$sha"
