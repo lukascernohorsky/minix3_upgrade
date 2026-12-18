@@ -11,19 +11,6 @@
 ROOTMB=128
 ROOTSECTS="`expr $ROOTMB '*' 1024 '*' 2`"
 BOOTXXSECTS=32
-#LSC: Slight over shoot, as files for / are taken into account, although
-#     metadata is not, all in all should be pretty accurate.
-USRKB=$(cat /i386/binary/sets/*.size | awk '{s+=$1} END{print (s/1024)}')
-TOTALMB="`expr 3 + $USRKB / 1024 + $ROOTMB`"
-TOTALFILES="`find -x / | wc -l`"
-
-# /usr/install isn't copied onto the new system; compensate
-INSTALLDIR=/usr/install
-if [ -d $INSTALLDIR ]
-then	USRFILES=$(($USRFILES - `find -x $INSTALLDIR | wc -l`))
-	USRKB=$(($USRKB - `du -sxk $INSTALLDIR | awk '{ print $1 }'`))
-fi
-
 if [ -z "$FSTYPE" ]
 then	FSTYPE=mfs
 fi
@@ -219,6 +206,58 @@ if [ -n "$uefi_disk" ]; then
     fi
 fi
 
+# The installed HDD also ships /bin/setup, but has no distribution sets.
+# Check before autopart or the first write to a dedicated EFI disk.
+check_sets()
+(
+    dir=$1
+    for file in "$dir"/minix-base.tgz "$dir"/minix-kernel.tgz \
+        "$dir"/*.tgz "$dir"/*.count "$dir"/*.size; do
+        [ -f "$file" ] && [ -r "$file" ] && [ -s "$file" ] || {
+            echo "Missing or empty installation file: $file" >&2
+            exit 1
+        }
+        case "$file" in
+            *.tgz) continue ;;
+        esac
+        [ -s "${file%.*}.tgz" ] || exit 1
+    done
+    for archive in "$dir"/*.tgz; do
+        for meta in "${archive%.tgz}.count" "${archive%.tgz}.size"; do
+            awk 'NF != 1 || $1 !~ /^[0-9]+$/ || $1 < 1 {exit 1}
+                 END {if (NR != 1) exit 1}' "$meta" || {
+                echo "Invalid installation metadata: $meta" >&2
+                exit 1
+            }
+        done
+        gzip -t "$archive" || exit 1
+    done
+    awk '{bytes += $1} END {printf "%.0f\n", int((bytes+1023)/1024)}' "$dir"/*.size
+)
+
+extract_sets()
+(
+    dir=$1
+    cd "$2" || exit 1
+    for archive in "$dir"/*.tgz; do
+        echo "Extracting ${archive##*/}..."
+        # A progressbar pipeline used to hide the exit status of pax.
+        [ -s "$archive" ] && pax -Orz -f "$archive" -pe || {
+            echo "Extraction failed: $archive" >&2
+            exit 1
+        }
+    done
+    [ -d dev ] && [ -d etc ] && [ -x bin/sh ] && [ -s boot/minix/.temp/kernel ]
+)
+
+sets=/i386/binary/sets
+echo "Checking installation archives in $sets..."
+USRKB=$(check_sets "$sets") || {
+    echo "Setup aborted before disk selection. Boot the installation USB or CD." >&2
+    exit 1
+}
+TOTALMB=$((3 + (USRKB + 1023) / 1024 + ROOTMB))
+
 # Find out what we are running from.
 exec 9<&0 </etc/mtab			# Mounted file table.
 read thisroot rest			# Current root (/dev/ram or /dev/fd?)
@@ -263,7 +302,7 @@ while [ "$step1" != ok ]
 do
     echo -n "Keyboard type? [us-std] "; read keymap
     test -n "$keymap" || keymap=us-std
-    if [ -n "$uefi_disk" ]; then
+    if [ -n "$uefi_disk" ] || [ "$(sysenv serial_only)" = 1 ]; then
         # The native UEFI profile uses serial, not the keyboard driver.
         case "$keymap" in
           *[!A-Za-z0-9_-]*) warn "invalid keyboard"; continue ;;
@@ -474,7 +513,7 @@ echo " --- Step 4: Reinstall choice ------------------------------------------"
 		echo "Type R for a reinstallation (existing /home will not be affected)"
 		echo ""
 		echo -n "(F)ull or (R)einstall? [R] "
-		read conf
+		read conf || exit 1
 		case "$conf" in
 		"") 	confirm="ok"; auto="r"; ;;
 		[Rr]*)	confirm="ok"; auto="r"; ;;
@@ -483,6 +522,12 @@ echo " --- Step 4: Reinstall choice ------------------------------------------"
 
 	else	[ "$?" -eq 1 ] || exit 1
 		echo ""
+        # A failed mount is not evidence that an existing s1 is empty.
+        if [ -z "$uefi_disk" ] && [ "$(devsize "/dev/$home" 2>/dev/null)" != 0 ]; then
+            echo "Cannot verify existing /home. Full installation will erase this partition."
+            printf 'Type F to erase it or press ENTER to cancel: '
+            read -r answer && [ "$answer" = F ] || exit 1
+        fi
 		echo "No old /home found. Doing full install."
 		echo ""
 		confirm="ok";
@@ -490,6 +535,7 @@ echo " --- Step 4: Reinstall choice ------------------------------------------"
 
 done
 
+follow_root=no
 nohome="0"
 
 homesize=""
@@ -546,14 +592,20 @@ else
 		echo "be able to benefit from the new default."
 	fi
 
-	# Check if enough space for new boot (even if old used)
-	bootspace=$((`devsize /dev/$primary`-`devsize /dev/$root`-`devsize /dev/$home`-`devsize /dev/$usr`)) >/dev/null
-	if [ $bootspace -lt $BOOTXXSECTS ]
-	then
-		echo "Root partition size will be reduced by up to 16Kb to fit new bootloader."
-		echo "This is not a problem."
-		ROOTSECTS=`expr $ROOTSECTS - $BOOTXXSECTS + $bootspace`
-	fi
+    # Keep all offsets (in particular s1) and the existing EFI boot policy.
+    if ! [ "$(devsize /dev/$usr)" -ge "$((USRKB * 2))" ]; then
+        echo "Existing /usr is too small for this distribution." >&2
+        exit 1
+    fi
+    mount -r "/dev/$root" /mnt || exit 1
+    if grep -qx '# MINIX EFI follow root disk' /mnt/etc/fstab; then
+        follow_root=yes
+    elif [ "$?" -ne 1 ]; then
+        umount "/dev/$root"
+        echo "Cannot read existing fstab. Reinstallation cancelled." >&2
+        exit 1
+    fi
+    umount "/dev/$root" || exit 1
 
 	# Recompute totals based on root size
 	TOTALMB="`expr 3 + $USRKB / 1024 + $ROOTMB`"
@@ -608,7 +660,7 @@ bootsectors=$BOOTXXSECTS
 
 echo "
 You have selected to (re)install MINIX 3 in the partition /dev/$primary.
-The following subpartitions are now being created on /dev/$primary:
+Subpartitions on /dev/$primary:
 
     Root subpartition:	/dev/$root	$ROOTMB MB
     /home subpartition:	/dev/$home	$homemb
@@ -618,7 +670,9 @@ The following subpartitions are now being created on /dev/$primary:
 # New boot doesn't require mbr on pN (bootxx will be there)
 # When necessarily mbr is installed on dN by partition.
 					# Partition the primary.
-partition /dev/$primary $bootsectors 81:${ROOTSECTS}* 81:$homesize 81:0+ > /dev/null || exit
+if [ "$auto" != r ]; then
+    partition /dev/$primary $bootsectors 81:${ROOTSECTS}* 81:$homesize 81:0+ > /dev/null || exit 1
+fi
 
 echo "Creating /dev/$root for / .."
 mkfs.mfs /dev/$root || exit
@@ -650,26 +704,20 @@ echo ""
 mount /dev/$root /mnt >/dev/null || exit
 mkdir -p /mnt/usr
 mount /dev/$usr /mnt/usr >/dev/null || exit		# Mount the intended /usr.
-if [ "$nohome" = 0 ]; then
-	mkdir -p /mnt/home
-	mount /dev/$home /mnt/home >/dev/null || exit		# Mount the intended /home
+# Keep a preserved home offline throughout extraction.
+mkdir -p /mnt/home || exit 1
+if [ "$nohome" = 0 ] && [ "$auto" != r ]; then
+    mount "/dev/$home" /mnt/home >/dev/null || exit 1
 fi
 
-# Running from the installation CD.
-for set in /i386/binary/sets/*.tgz; do
-	echo "Extracting $(basename "$set")..."
-	if [ -n "$uefi_disk" ]; then
-		# A serial progress stream is noisy, and the pipeline would hide
-		# pax errors. Never publish an ESP after an incomplete extract.
-		(cd /mnt && pax -rz -f "$set" -pe) || exit 1
-	else
-		COUNT_FILES=$(cat $(echo "$set" | sed -e "s/\.tgz/\.count/"))
-		(cd /mnt; pax -rz -f $set -v -pe 2>&1 | progressbar "$COUNT_FILES" || exit)
-	fi
-done;
-
-echo "Creating device nodes..."
-(cd /mnt/dev; MAKEDEV -s all)
+extract_sets "$sets" /mnt && (cd /mnt/dev && MAKEDEV -s all) || {
+    echo "Installation incomplete. Do not boot this target." >&2
+    cd /
+    if [ "$nohome" = 0 ] && [ "$auto" != r ]; then umount "/dev/$home"; fi
+    umount "/dev/$usr"
+    umount "/dev/$root"
+    exit 1
+}
 
 # Fix permissions
 chmod $(stat -f %Lp /usr) /mnt/usr
@@ -688,7 +736,7 @@ echo >/mnt/etc/fstab "/dev/$root	/		mfs	rw			0	1
 $fshome
 none		/sys		devman	rw,rslabel=devman	0	0
 none		/dev/pts	ptyfs	rw,rslabel=ptyfs	0	0" || exit 1
-if [ -n "$uefi_disk" ]; then
+if [ -n "$uefi_disk" ] || [ "$follow_root" = yes ]; then
     echo '# MINIX EFI follow root disk' >> /mnt/etc/fstab || exit 1
 fi
 
@@ -697,18 +745,18 @@ test -n "$keymap" && cp -p "/usr/lib/keymaps/$keymap.map" /mnt/etc/keymap
 
 # XXX we have to use "-f" here, because installboot worries about BPB, which
 # we don't have...
-if [ -z "$uefi_disk" ]; then
+if [ -z "$uefi_disk" ] && [ "$follow_root" != yes ]; then
     installboot_nbsd -f /dev/$primary /usr/mdec/bootxx_minixfs3 >/dev/null || exit
 fi
 # give the install the boot loader
-cp /usr/mdec/boot_monitor /mnt/
+cp /usr/mdec/boot_monitor /mnt/ || exit 1
 minixdir=/mnt/boot/minix_default
 if [ ! -f $minixdir/kernel ]
 then	rm -rf $minixdir
-	cp -r /mnt/boot/minix/.temp $minixdir
+	cp -r /mnt/boot/minix/.temp $minixdir || exit 1
 fi
 if [ ! -e /mnt/boot/minix_latest ]
-then	ln -sf minix_default /mnt/boot/minix_latest
+then	ln -sf minix_default /mnt/boot/minix_latest || exit 1
 fi
 chroot /mnt update_bootcfg
 
@@ -753,11 +801,11 @@ if [ -n "$uefi_disk" ]; then
     fi
     echo "UEFI system partition installed and verified on $esp."
 else
-    if [ "$nohome" = 0 ]; then
-        umount /dev/$home && echo Unmounted $home
+    if [ "$nohome" = 0 ] && [ "$auto" != r ]; then
+        umount /dev/$home || exit 1
     fi
-    umount /dev/$usr && echo Unmounted $usr
-    umount /dev/$root && echo Unmounted $root
+    umount /dev/$usr || exit 1
+    umount /dev/$root || exit 1
 fi
 
 echo "

@@ -1,0 +1,54 @@
+#!/bin/sh
+# Exercise production helpers and both early exits without accessing disks.
+set -eu
+src=minix/commands/setup/setup.sh
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+sed -n '/^check_sets()/,/^)/p; /^extract_sets()/,/^)/p' "$src" > "$work/helpers"
+. "$work/helpers"
+dir=$work/sets
+target=$work/target
+mkdir "$dir" "$target"
+echo untouched > "$target/marker"
+reject()
+{
+    if check_sets "$dir"; then echo "accepted invalid media" >&2; exit 1; fi
+    test "$(cat "$target/marker")" = untouched
+}
+reject
+for name in minix-base minix-kernel; do
+    echo "$name" | gzip > "$dir/$name.tgz"
+    echo '    1' > "$dir/$name.count"
+    echo 1025 > "$dir/$name.size"
+done
+test "$(check_sets "$dir")" = 3
+rm "$dir/minix-base.count"
+reject
+echo 1 > "$dir/minix-base.count"
+echo bad > "$dir/minix-kernel.size"
+reject
+echo 1025 > "$dir/minix-kernel.size"
+mv "$dir/minix-base.tgz" "$work/saved"
+reject
+echo broken > "$dir/minix-base.tgz"
+reject
+mv "$work/saved" "$dir/minix-base.tgz"
+pax() { test "$1" = -Orz || exit 2; echo "$3" >> "$work/calls"; return "${failure:-0}"; }
+failure=9
+if extract_sets "$dir" "$target"; then exit 1; fi
+test "$(wc -l < "$work/calls")" -eq 1
+failure=0
+if extract_sets "$dir" "$target"; then exit 1; fi
+mkdir -p "$target/dev" "$target/etc" "$target/bin" "$target/boot/minix/.temp"
+echo test > "$target/boot/minix/.temp/kernel"
+touch "$target/bin/sh"
+chmod +x "$target/bin/sh"
+extract_sets "$dir" "$target"
+# Stop the script at the first possible interactive stage even if it regresses.
+sed -e "s|^sets=.*|sets=$work/missing|" -e '/^# Find out what we are running from/,$d' "$src" > "$work/setup"
+echo 'exit 77' >> "$work/setup"
+rc=0
+USER=root sh "$work/setup" </dev/null > "$work/out" 2>&1 || rc=$?
+test "$rc" = 1
+grep -q 'Setup aborted before disk selection' "$work/out"
+echo 'Setup archive fixtures passed'
