@@ -872,12 +872,109 @@ softfault_partial(void)
 	close(fd);
 }
 
+/*
+ * Shrinking a mapping from its low end must preserve the remaining
+ * page metadata, without reading past the VM server's physblocks array.
+ * Exercise both anonymous and lazy file-backed mappings.
+ */
+static unsigned char
+prefix_unmap_value(size_t i, size_t pages)
+{
+	return (i % 31 == 0 || i == pages - 1) ?
+	    (unsigned char)(i % 251 + 1) : 0;
+}
+
+static int
+prefix_unmap_regression(void)
+{
+	static const size_t cuts[] = { 1, 1023, 2048 };
+	const size_t pages = 8192;
+	size_t ps = (size_t)getpagesize();
+	size_t begin, i, j;
+	unsigned char *buf, value;
+	int fd, mode;
+
+	for (mode = 0; mode < 2; mode++) {
+		fd = -1;
+		if (mode) {
+			char name[] = "/tmp/vm-prefix.XXXXXX";
+			if ((fd = mkstemp(name)) < 0 ||
+			    unlink(name) < 0 ||
+			    ftruncate(fd, (off_t)(pages * ps)) < 0) {
+				perror("prefix unmap: prepare file");
+				return 1;
+			}
+			for (i = 0; i < pages; i++) {
+				value = prefix_unmap_value(i, pages);
+				if (value != 0 &&
+				    pwrite(fd, &value, 1, (off_t)(i * ps)) != 1) {
+					perror("prefix unmap: pwrite");
+					return 1;
+				}
+			}
+		}
+
+		buf = mmap(NULL, pages * ps, PROT_READ | PROT_WRITE,
+		    MAP_PRIVATE | (mode ? MAP_FILE : MAP_ANON), fd, 0);
+		if (buf == MAP_FAILED) {
+			perror("prefix unmap: mmap");
+			return 1;
+		}
+		if (!mode) {
+			for (i = 0; i < pages; i++) {
+				value = prefix_unmap_value(i, pages);
+				if (value != 0)
+					buf[i * ps] = value;
+			}
+		}
+		/* Keep at least one resident page; leave file pages lazy. */
+		if (buf[(pages - 1) * ps] !=
+		    prefix_unmap_value(pages - 1, pages))
+			return 1;
+
+		begin = 0;
+		for (j = 0; j < sizeof(cuts) / sizeof(cuts[0]); j++) {
+			if (munmap(buf + begin * ps, cuts[j] * ps) != 0) {
+				perror("prefix unmap: munmap");
+				return 1;
+			}
+			begin += cuts[j];
+			for (i = begin; i < pages; i++) {
+				value = prefix_unmap_value(i, pages);
+				if ((i == begin || value != 0) &&
+				    buf[i * ps] != value) {
+					fprintf(stderr, "prefix unmap: data mismatch\n");
+					return 1;
+				}
+			}
+		}
+		if (munmap(buf + begin * ps, (pages - begin) * ps) != 0) {
+			perror("prefix unmap: final munmap");
+			return 1;
+		}
+		if (fd >= 0)
+			close(fd);
+	}
+
+	return 0;
+}
+
 int
 main(int argc, char *argv[])
 {
 	int i, iter = 2;
 
+	if (argc == 2 && strcmp(argv[1], "--prefix-unmap") == 0) {
+		if (prefix_unmap_regression() != 0)
+			return EXIT_FAILURE;
+		puts("MINIX_VM_PREFIX_OK");
+		return EXIT_SUCCESS;
+	}
+
 	start(74);
+
+	if (prefix_unmap_regression() != 0)
+		e(0);
 
 	basic_regression();
 

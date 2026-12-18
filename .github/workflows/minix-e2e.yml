@@ -1,7 +1,7 @@
 name: MINIX clean end-to-end build
 on:
   push:
-    branches: [build-e2e, test/uefi-usb-installer]
+    branches: [build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix]
   workflow_dispatch:
     inputs:
       clean:
@@ -98,7 +98,7 @@ jobs:
           echo "path=$(realpath -m "../obj.i386/tooldir.$(uname -s)-$(uname -r)-$(uname -m)")" >> "$GITHUB_OUTPUT"
       - name: Restore exact compatible images
         id: image-cache
-        if: ${{ env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' }}
+        if: ${{ env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' }}
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -267,7 +267,7 @@ jobs:
           key: ${{ steps.build-config.outputs.images_key }}
       - name: Build and verify USB RAM installation to SATA, no CD
         id: usb-install
-        if: github.ref == 'refs/heads/test/uefi-usb-installer'
+        if: github.ref == 'refs/heads/test/uefi-usb-installer' || github.ref == 'refs/heads/fix/vm-unmap-prefix'
         shell: bash
         run: |
           out="$RUNNER_TEMP/minix-results"
@@ -282,6 +282,31 @@ jobs:
           cp /usr/share/OVMF/OVMF_VARS.fd "$work/sata-vars.fd"
           python3 releasetools/test_minix_uefi.py --installed --ahci "$work/sata.img" \
             /usr/share/OVMF/OVMF_CODE.fd "$work/sata-vars.fd" "$out/usb-installed-ahci"
+          # The fix branch must test newly built VM code, not the known-bad
+          # installation artifact used by minix-compiler-runtime.yml.
+          if [ "$GITHUB_REF" = 'refs/heads/fix/vm-unmap-prefix' ]; then
+            rc=0
+            printf 'probe\tram_mib\texit\n' > "$out/vm-runtime-results.tsv"
+            for spec in vm-prefix:2048 ldd-cc:2048 cc-version:2048 compile-run:2048 isolation:2048 ldd-cc:512 ldd-cc:1024; do
+              probe=${spec%:*}
+              ram=${spec#*:}
+              label="$probe-$ram"
+              mkdir -p "$out/$label"
+              cp /usr/share/OVMF/OVMF_VARS.fd "$work/$label-vars.fd"
+              if python3 releasetools/test_minix_uefi.py --installed --ahci \
+                --runtime-check "$probe" --runtime-memory "$ram" "$work/sata.img" \
+                /usr/share/OVMF/OVMF_CODE.fd "$work/$label-vars.fd" "$out/$label" \
+                2>&1 | tee "$out/$label/host.log"; then
+                result=0
+              else
+                result=$?
+                rc=1
+              fi
+              printf '%s\t%s\t%s\n' "$probe" "$ram" "$result" | tee -a "$out/vm-runtime-results.tsv"
+            done
+            cat "$out/vm-runtime-results.tsv" >> "$GITHUB_STEP_SUMMARY"
+            test "$rc" -eq 0
+          fi
           mkdir -p "$RUNNER_TEMP/minix-usb-image"
           sha256sum minix_x86_usb.img > "$RUNNER_TEMP/minix-usb-image/SHA256SUMS.raw"
           gzip -1 -c minix_x86_usb.img > "$RUNNER_TEMP/minix-usb-image/minix_x86_usb.img.gz"
@@ -314,7 +339,7 @@ jobs:
           path: ${{ runner.temp }}/minix-usb-image
           compression-level: 0
       - name: Verify native BIOS and UEFI boot and installation in QEMU
-        if: github.ref != 'refs/heads/test/uefi-usb-installer'
+        if: github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix'
         id: boot-test
         shell: bash
         run: |
@@ -416,7 +441,7 @@ jobs:
             done
           } 2>&1 | tee "$out/boot-symbols.log"
       - name: Package images
-        if: ${{ github.ref != 'refs/heads/test/uefi-usb-installer' && (success() || (failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.upload_failed_images)) }}
+        if: ${{ github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && (success() || (failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.upload_failed_images)) }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/minix-images"
@@ -434,7 +459,7 @@ jobs:
           path: ${{ runner.temp }}/minix-results
           if-no-files-found: warn
       - name: Upload images
-        if: ${{ github.ref != 'refs/heads/test/uefi-usb-installer' && (success() || (failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.upload_failed_images)) }}
+        if: ${{ github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && (success() || (failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.upload_failed_images)) }}
         uses: actions/upload-artifact@v4
         with:
           name: minix-images

@@ -27,7 +27,7 @@ parser.add_argument("--storage-only", action="store_true",
 parser.add_argument("--runtime-memory", type=int, choices=(512, 1024, 2048), default=2048,
                     help="RAM in MiB for independent compiler diagnostics")
 parser.add_argument("--runtime-check", choices=("elf", "kernel-symbols", "ldd-small", "ldd-cc",
-                    "cc-version", "compile-run", "isolation"),
+                    "cc-version", "compile-run", "isolation", "vm-prefix"),
                     help="run one independent compiler diagnostic on an installed snapshot")
 parser.add_argument("--usb-install", action="store_true",
                     help="install to a SATA target from a RAM-root USB image")
@@ -248,6 +248,7 @@ if args.runtime_check:
         "ldd-small": "ldd /bin/ls",
         "ldd-cc": "ldd /usr/bin/cc",
         "cc-version": "cc --version",
+        "vm-prefix": "/usr/tests/minix-posix/test74 --prefix-unmap",
         "compile-run": "d=/tmp/" + nonce + "; mkdir \"$d\" && cd \"$d\" && "
                        "printf '%s\\n' '#include <stdio.h>' "
                        "'int main(void){puts(\"MINIX_CC_OK\");return 0;}' > main.c && "
@@ -258,7 +259,12 @@ if args.runtime_check:
     probes["isolation"] = "sh -c 'kill -SEGV $$; exit 0' & p=$!; wait \"$p\"; test \"$?\" -gt 128"
     marker = nonce + "-runtime"
     probe = probes[args.runtime_check]
-    expected = r"(?m)^MINIX_CC_OK[ \t]*$" if args.runtime_check == "compile-run" else None
+    expected = {
+        "compile-run": r"(?m)^MINIX_CC_OK[ \t]*$",
+        "vm-prefix": r"(?m)^MINIX_VM_PREFIX_OK[ \t]*$",
+        "cc-version": r"(?im)^.*clang version ",
+        "ldd-cc": r"(?m)^.*libc\.so\.12",
+    }.get(args.runtime_check)
     checks = [
         (f"echo {nonce}-$(id -u)", nonce + "-0", None),
         (f"uname -a && echo {nonce}-u", nonce + "-u", r"(?im)^minix[ \t]+"),

@@ -1110,7 +1110,8 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
 		USE(r,
 		r->vaddr += len;);
 
-		remslots = phys_slot(r->length);
+		/* Only the slots after the removed prefix are still valid. */
+		remslots = phys_slot(r->length - len);
 
 		region_insert(&vmp->vm_regions_avl, r);
 
@@ -1127,7 +1128,10 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
 		}
 		if(remslots)
 			memmove(r->physblocks, r->physblocks + freeslots,
-				remslots * sizeof(struct phys_region *));
+				remslots * sizeof(*r->physblocks));
+		/* Clear the vacated slots; they no longer own references. */
+		memset(r->physblocks + remslots, 0,
+			freeslots * sizeof(*r->physblocks));
 		USE(r, r->length -= len;);
 	} else if(offset + len == r->length) {
 		assert(len <= r->length);
