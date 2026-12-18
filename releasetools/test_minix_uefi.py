@@ -20,6 +20,9 @@ modes = parser.add_mutually_exclusive_group()
 modes.add_argument("--cdrom", action="store_true")
 modes.add_argument("--install-to", type=Path, metavar="DISPOSABLE_RAW_DISK")
 modes.add_argument("--installed", action="store_true")
+parser.add_argument("--disk-slot", type=int, choices=(0, 1), default=0,
+                    help="attach the target at this IDE/AHCI slot")
+parser.add_argument("--keep-cd", type=Path, help="keep installer ISO behind the boot HDD")
 parser.add_argument("--ahci", action="store_true",
                     help="attach the installed HDD through a SATA/AHCI controller")
 parser.add_argument("--storage-only", action="store_true",
@@ -40,6 +43,12 @@ image, code, variables, logdir = args.image, args.code, args.variables, args.log
 cd_boot = args.cdrom or args.install_to is not None
 install = args.install_to is not None
 reject = args.reject
+slot = args.disk_slot
+device = f"/dev/c0d{slot}"
+if slot and (not (install or args.installed) or args.runtime_check):
+    parser.error("--disk-slot 1 requires installation or a non-runtime installed probe")
+if args.keep_cd and (not args.installed or args.ahci or not args.keep_cd.is_file()):
+    parser.error("--keep-cd requires an installed IDE disk and an ISO")
 if args.usb_install and (not install or reject):
     parser.error("--usb-install requires --install-to without --reject")
 if args.storage_only and not args.installed:
@@ -189,24 +198,24 @@ if cd_boot:
             "-device", "usb-storage,bus=usb.0,drive=stick,bootindex=1",
             "-device", "ich9-ahci,id=sata",
             "-drive", f"file={target},format=raw,if=none,id=target",
-            "-device", "ide-hd,bus=sata.0,drive=target",
+            "-device", f"ide-hd,bus=sata.{slot},drive=target",
         ]
     else:
         medium_args = ["-cdrom", str(image), "-boot", "d"]
     if install and not args.usb_install:
         # No snapshot or read-only flag: unintended writes must reach the image.
         writable = ",cache=writethrough" if reject else ""
-        medium_args += ["-drive", f"file={target},format=raw,if=ide,index=0{writable}"]
+        medium_args += ["-drive", f"file={target},format=raw,if=ide,index={slot}{writable}"]
     if reject == "mounted":
         mountpoint = f"/tmp/{nonce}-mounted"
         checks.append((
-            f'mkdir {mountpoint} && mount -r /dev/c0d0p0s2 {mountpoint} && '
-            f"grep '^/dev/c0d0p0s2[[:space:]]' /etc/mtab && echo {nonce}-mounted",
+            f'mkdir {mountpoint} && mount -r {device}p0s2 {mountpoint} && '
+            f"grep '^{device}p0s2[[:space:]]' /etc/mtab && echo {nonce}-mounted",
             nonce + "-mounted", None))
     elif reject == "partitioned":
         checks.append((
-            "test -b /dev/c0d0p0 && devsize /dev/c0d0p0 >/dev/null && "
-            "! grep -q '^/dev/c0d0' /etc/mtab && " + f"echo {nonce}-unmounted",
+            f"test -b {device}p0 && devsize {device}p0 >/dev/null && "
+            f"! grep -q '^{device}' /etc/mtab && " + f"echo {nonce}-unmounted",
             nonce + "-unmounted", None))
 elif args.runtime_check:
     medium_args = [
@@ -217,18 +226,39 @@ elif args.ahci:
     medium_args = [
         "-device", "ich9-ahci,id=sata",
         "-drive", f"file={image},format=raw,if=none,id=minix-sata,snapshot=on",
-        "-device", "ide-hd,bus=sata.0,drive=minix-sata,bootindex=1",
+        "-device", f"ide-hd,bus=sata.{slot},drive=minix-sata,bootindex=1",
     ]
+elif args.installed:
+    medium_args = [
+        "-drive", f"file={image},format=raw,if=none,id=osdisk,snapshot=on",
+        "-device", f"ide-hd,bus=ide.0,unit={slot},drive=osdisk,bootindex=1",
+    ]
+    if args.keep_cd:
+        medium_args += [
+            "-drive", f"file={args.keep_cd},format=raw,if=none,id=installer,readonly=on",
+            "-device", "ide-cd,bus=ide.1,drive=installer,bootindex=2",
+        ]
 else:
     medium_args = ["-drive", f"file={image},format=raw,if=ide,snapshot=on"]
 
+if slot:
+    # A real first disk prevents firmware from treating a lone slave as master.
+    spare = logdir / "spare.img"
+    with spare.open("xb") as stream:
+        stream.truncate(16 * 1024**2)
+    medium_args += [
+        "-drive", f"file={spare},format=raw,if=none,id=spare,snapshot=on",
+        "-device", ("ide-hd,bus=sata.0" if args.ahci or args.usb_install else
+                    "ide-hd,bus=ide.0,unit=0") + ",drive=spare",
+    ]
+
 if args.installed:
     checks = checks[:4] + [
-        (f"mount | grep '^/dev/c0d0p0s0 on / ' && echo {nonce}-rootdisk",
+        (f"mount | grep '^{device}p0s0 on / ' && echo {nonce}-rootdisk",
          nonce + "-rootdisk", None),
-        (f"mount | grep '^/dev/c0d0p0s2 on /usr ' && echo {nonce}-usrdisk",
+        (f"mount | grep '^{device}p0s2 on /usr ' && echo {nonce}-usrdisk",
          nonce + "-usrdisk", None),
-        (f"mount | grep '^/dev/c0d0p0s1 on /home ' && echo {nonce}-homedisk",
+        (f"mount | grep '^{device}p0s1 on /home ' && echo {nonce}-homedisk",
          nonce + "-homedisk", None),
         (f"test ! -e /CD && echo {nonce}-not-cd", nonce + "-not-cd", None),
     ] + checks[4:]
@@ -268,8 +298,8 @@ if args.runtime_check:
     checks = [
         (f"echo {nonce}-$(id -u)", nonce + "-0", None),
         (f"uname -a && echo {nonce}-u", nonce + "-u", r"(?im)^minix[ \t]+"),
-        (f"mount | grep '^/dev/c0d0p0s0 on / ' && echo {nonce}-rootdisk", nonce + "-rootdisk", None),
-        (f"mount | grep '^/dev/c0d0p0s2 on /usr ' && echo {nonce}-usrdisk", nonce + "-usrdisk", None),
+        (f"mount | grep '^{device}p0s0 on / ' && echo {nonce}-rootdisk", nonce + "-rootdisk", None),
+        (f"mount | grep '^{device}p0s2 on /usr ' && echo {nonce}-usrdisk", nonce + "-usrdisk", None),
         (f"({probe}); rc=$?; echo runtime-exit-$rc; test \"$rc\" -eq 0 && echo {marker}",
          marker, expected),
         (f"echo {nonce}-alive-$(id -u)", nonce + "-alive-0", None),
@@ -279,8 +309,8 @@ if args.runtime_check:
 INSTALL_PROMPTS = (
     (r":", "", "Welcome to the MINIX 3 setup script"),
     (r"Keyboard type\? \[us-std\]", "us-std", None),
-    (r"Type /dev/c0d0 to confirm:", "/dev/c0d0",
-     "UEFI setup will write MINIX and EFI partitions to /dev/c0d0."),
+    (f"Type {device} to confirm:", device,
+     f"UEFI setup will write MINIX and EFI partitions to {device}."),
     (r"How big do you want your /home to be in MB.*\]", "64", None),
     (r"64 MB Ok\? \[Y\]", "y", None),
     (r"Block size in kilobytes\? \[4\]", "4", None),
@@ -293,7 +323,7 @@ REJECTION_MESSAGES = {
 }
 if reject == "confirmation":
     INSTALL_PROMPTS = INSTALL_PROMPTS[:2] + (
-        (INSTALL_PROMPTS[2][0], "/dev/c0d1", INSTALL_PROMPTS[2][2]),
+        (INSTALL_PROMPTS[2][0], f"/dev/c0d{1-slot}", INSTALL_PROMPTS[2][2]),
     )
 elif reject:
     INSTALL_PROMPTS = INSTALL_PROMPTS[:2]
@@ -504,7 +534,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             seen = ""
                             channel.sendall((reply + "\r").encode())
                             continue
-                    if reject and re.fullmatch(r"Type /dev/c0d0 to confirm:", current):
+                    if reject and re.fullmatch(f"Type {device} to confirm:", current):
                         raise RuntimeError(f"Unexpected confirmation prompt for {reject}")
                     if re.fullmatch(r"(?:minix)?#", current):
                         lines = clean.splitlines()
@@ -519,7 +549,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             break
                         if (installer_index != len(INSTALL_PROMPTS) or
                                 installer_marker not in lines or
-                                "UEFI system partition installed and verified on /dev/c0d0p1." not in lines):
+                                f"UEFI system partition installed and verified on {device}p1." not in lines):
                             raise RuntimeError("UEFI installer returned without completing all steps")
                         status.update(login=True, installer_completed=True,
                                       reason="UEFI setup finished and read back its EFI partition")
@@ -540,11 +570,11 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             phase, seen = "installer", ""
                             if reject:
                                 deadline = start_timing(f"uefi-reject-{reject}", COMMAND_TIMEOUT)
-                                cmd = (f'setup -E /dev/c0d0; rc=$?; '
+                                cmd = (f'setup -E {device}; rc=$?; '
                                        f'sync && echo {installer_marker}-$rc')
                             else:
                                 deadline = start_timing("uefi-setup", INSTALL_TIMEOUT)
-                                cmd = f"setup -E /dev/c0d0 && test -d /mnt && echo {installer_marker}"
+                                cmd = f"setup -E {device} && test -d /mnt && echo {installer_marker}"
                             channel.sendall((cmd + "\r").encode())
                             continue
                         if index == len(checks):

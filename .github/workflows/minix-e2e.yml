@@ -1,7 +1,7 @@
 name: MINIX clean end-to-end build
 on:
   push:
-    branches: [build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix]
+    branches: [build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk]
   workflow_dispatch:
     inputs:
       clean:
@@ -52,6 +52,7 @@ jobs:
           python3 releasetools/test_ci_uefi_install.py
           python3 releasetools/test_build_minix_uefi_usb.py
           sh releasetools/test_setup_mountpoint.sh
+          sh releasetools/test_efi_disk.sh
           python3 releasetools/test_minix_uefi_display.py --self-test
       - name: Host prerequisites
         shell: bash

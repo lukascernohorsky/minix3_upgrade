@@ -36,7 +36,7 @@ usage()
 {
     cat >&2 <<'EOF'
 Usage:	setup		# Install a skeleton system on the hard disk.
-	setup -E /dev/c0d0 # Install in UEFI mode on a dedicated empty first disk.
+	setup -E /dev/c0dN # UEFI on a dedicated empty IDE/SATA disk (N=0 or 1).
 	setup /usr	# Install the rest of the system (binaries or sources).
 
 	# To install from other things then floppies:
@@ -82,12 +82,14 @@ check_mbr()
 
 }
 
-# The native installed EFI profile currently boots /dev/c0d0p0s0.
-# Do not allow this mode to target another disk or an existing partition.
+# Only whole disks supported by the installed EFI profile.
 uefi_disk=
 while getopts 'E:' opt; do
     case "$opt" in
-      E) [ "$OPTARG" = /dev/c0d0 ] || usage; uefi_disk=$OPTARG ;;
+      E) case "$OPTARG" in
+             /dev/c0d[01]) uefi_disk=$OPTARG ;;
+             *) usage ;;
+         esac ;;
       *) usage ;;
     esac
 done
@@ -101,7 +103,7 @@ uefi_disk_is_empty()
 {
     # Fail closed on a mounted target, read error, or nonzero partition
     # metadata at either end (including protective MBR and backup GPT).
-    mounted=$(awk '$1 ~ /^\/dev\/c0d0(p[0-3](s[0-3])?)?$/ { print $1 }' /etc/mtab) || {
+    mounted=$(awk -v disk="$uefi_disk" '$1 ~ ("^" disk "(p[0-3](s[0-3])?)?$") { print $1 }' /etc/mtab) || {
         echo "UEFI setup cannot verify the mount table." >&2
         return 1
     }
@@ -194,7 +196,7 @@ if [ -n "$uefi_disk" ]; then
     [ "$#" -eq 0 ] || usage
     if [ ! -b "$uefi_disk" ] || [ ! -f "$uefi_payload" ] ||
        [ "$(stat -f %z "$uefi_payload")" != "$((uefi_esp_sectors * 512))" ]; then
-        echo "UEFI setup requires native installation media and a supported first disk." >&2
+        echo "UEFI setup requires native installation media and a supported disk." >&2
         exit 1
     fi
 fi
@@ -291,7 +293,7 @@ nobigsource=""
 if [ -n "$uefi_disk" ]; then
     setup_mountpoint /mnt || exit 1
     uefi_partition_target || exit 1
-    primary=c0d0p0
+    primary=${uefi_disk#/dev/}p0
     devsize=$(devsize "/dev/$primary") || exit 1
 else
 step3=""
@@ -667,7 +669,10 @@ echo >/mnt/etc/fstab "/dev/$root	/		mfs	rw			0	1
 /dev/$usr	/usr		$FSTYPE	rw			0	2
 $fshome
 none		/sys		devman	rw,rslabel=devman	0	0
-none		/dev/pts	ptyfs	rw,rslabel=ptyfs	0	0"
+none		/dev/pts	ptyfs	rw,rslabel=ptyfs	0	0" || exit 1
+if [ -n "$uefi_disk" ]; then
+    echo '# MINIX EFI follow root disk' >> /mnt/etc/fstab || exit 1
+fi
 
 					# National keyboard map.
 test -n "$keymap" && cp -p "/usr/lib/keymaps/$keymap.map" /mnt/etc/keymap
@@ -747,4 +752,3 @@ installation steps, such as local testing and configuration.
 Please consult the user manual for more information.
 
 "
-

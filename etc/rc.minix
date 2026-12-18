@@ -27,6 +27,44 @@ export TERM PATH
 # Local variables
 ARCH="`sysenv arch`"
 
+# Only setup -E opts in. /usr is not mounted yet, so use shell builtins
+# and /bin tools. Follow a moved root for the three standard entries only.
+efi_fstab()
+(
+    table=$1
+    managed=no
+    while IFS= read -r line; do
+        [ "$line" != '# MINIX EFI follow root disk' ] || managed=yes
+    done < "$table" || return 1
+    [ "$managed" = yes ] || return 0
+    current=$(printroot -r) || return 1
+    case "$current" in /dev/c0d[01]p0s0) ;; *) return 1 ;; esac
+    IFS=' 	' read -r old point rest < "$table" || return 1
+    case "$old:$point" in /dev/c0d[01]p0s0:/) ;; *) return 1 ;; esac
+    [ "$old" != "$current" ] || return 0
+    before=${old%s0}
+    after=${current%s0}
+    tmp=$table.efi.$$
+    set -C
+    umask 022
+    managed=no
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            '# MINIX EFI follow root disk') managed=yes ;;
+            "$before"s[012][[:space:]]*)
+                IFS=' 	' read -r dev point rest <<ENTRY
+$line
+ENTRY
+                case "$dev:$point" in
+                    "${before}s0:/"|"${before}s1:/home"|"${before}s2:/usr")
+                        line=$after${line#"$before"} ;;
+                esac ;;
+        esac
+        printf '%s\n' "$line" || return 1
+    done < "$table" > "$tmp" || return 1
+    [ "$managed" = yes ] && mv -f "$tmp" "$table"
+)
+
 usage()
 {
     echo >&2 "Usage: $0 [-saf] [start|stop]"
@@ -162,6 +200,11 @@ start)
     if [ "`sysenv bin_img`" = 1 ]
     then
         bin_img="-i "
+    fi
+
+    if [ -f /etc/fstab ] && ! efi_fstab /etc/fstab; then
+        echo "MINIX boot: cannot align fstab with EFI root disk" >&2
+        exit 1
     fi
 
     # fsck + mount using /etc/fstab.

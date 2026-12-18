@@ -67,5 +67,19 @@ else
         printf '%s\tSKIP (installation failed)\t-\n' "$name" >> "$summary"
     done
 fi
+# Separate installation: primary slave with the CD still on secondary IDE.
+# Boot from that disk first with the ISO attached, then via AHCI, then move
+# it to slot zero. Each probe starts with the original installed snapshot.
+second=$work/second.img
+truncate -s 4G "$second"
+if run_case uefi-install-second --disk-slot 1 --install-to "$second" "$iso"; then
+    run_case uefi-second-with-cd --installed --storage-only --disk-slot 1 --keep-cd "$iso" "$second" || :
+    run_case uefi-second-ahci --installed --storage-only --disk-slot 1 --ahci "$second" || :
+    run_case uefi-moved-first --installed --storage-only "$second" || :
+else
+    for name in uefi-second-with-cd uefi-second-ahci uefi-moved-first; do
+        printf '%s\tSKIP (installation failed)\t-\n' "$name" >> "$summary"
+    done
+fi
 cat "$summary"
 exit "$failed"

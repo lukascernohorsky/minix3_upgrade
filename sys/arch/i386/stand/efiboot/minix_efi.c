@@ -61,7 +61,8 @@ static const char *const names[MAX_MODULES] = {
 #elif defined(MINIX_EFI_USB)
 #define BOOT_ARGS "kernel bootramdisk=1 ahci=yes"
 #elif defined(MINIX_EFI_INSTALLED)
-#define BOOT_ARGS "kernel rootdevname=c0d0p0s0"
+#define ROOT_PREFIX "kernel rootdevname=c0d"
+#define BOOT_ARGS ROOT_PREFIX "0p0s0"
 #else
 #define BOOT_ARGS "kernel rootdevname=c0d0p0"
 #endif
@@ -141,13 +142,11 @@ static const char ahci_argument[] = " ahci=yes ahci_verbose=2";
 _Static_assert(sizeof(BOOT_ARGS) + sizeof(serial_argument) + sizeof(ahci_argument) + 64 <=
     sizeof(((struct handoff *)0)->cmdline), "AHCI boot command line fits");
 
-/*
- * Match only a standard SATA messaging node on the device from which
- * this application actually loaded. A generic hard-disk media node
- * is not enough: IDE and other controllers also produce that node.
- */
-static BOOLEAN
-efi_boot_from_sata(EFI_HANDLE device)
+/* Use the hardware path of the loaded ESP, never the order in which
+ * firmware enumerates filesystems. IDE primary master/slave and AHCI
+ * ports 0/1 on controller zero are the supported installation layouts. */
+static EFI_STATUS
+boot_disk(EFI_HANDLE device, BOOLEAN *sata, UINTN *disk)
 {
     EFI_DEVICE_PATH *node;
     EFI_STATUS s;
@@ -155,17 +154,32 @@ efi_boot_from_sata(EFI_HANDLE device)
 
     s = uefi_call_wrapper(BS->HandleProtocol, 3, device,
                           &DevicePathProtocol, (void **)&node);
-    if (EFI_ERROR(s) || node == NULL) return FALSE;
+    if (EFI_ERROR(s) || node == NULL) return EFI_NOT_FOUND;
+    *sata = FALSE;
     for (i = 0; i < 64 && !IsDevicePathEnd(node); i++) {
         UINTN len = DevicePathNodeLength(node);
+        const UINT8 *raw = (const UINT8 *)node;
 
-        if (len < sizeof(*node)) return FALSE;
-        if (DevicePathType(node) == MESSAGING_DEVICE_PATH &&
-            DevicePathSubType(node) == MSG_SATA_DP)
-            return len == sizeof(SATA_DEVICE_PATH);
+        if (len < sizeof(*node)) return EFI_INVALID_PARAMETER;
+        if (DevicePathType(node) == MESSAGING_DEVICE_PATH) {
+            /* UEFI messaging payload follows the four-byte node header.
+             * Read bytes to avoid unaligned multi-byte accesses. */
+            if (DevicePathSubType(node) == MSG_SATA_DP) {
+                if (len != sizeof(SATA_DEVICE_PATH)) return EFI_INVALID_PARAMETER;
+                *sata = TRUE;
+                *disk = raw[4] | ((UINTN)raw[5] << 8);
+                return EFI_SUCCESS;
+            }
+            if (DevicePathSubType(node) == MSG_ATAPI_DP) {
+                if (len != 8 || raw[4] > 1 || raw[5] > 1)
+                    return EFI_INVALID_PARAMETER;
+                *disk = 2 * raw[4] + raw[5];
+                return EFI_SUCCESS;
+            }
+        }
         node = NextDevicePathNode(node);
     }
-    return FALSE;
+    return EFI_UNSUPPORTED;
 }
 #endif
 
@@ -411,7 +425,18 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
     copy_bytes(h->cmdline, BOOT_ARGS, sizeof(BOOT_ARGS));
     arg_end = sizeof(BOOT_ARGS) - 1;
 #if !defined(MINIX_EFI_CD) && !defined(MINIX_EFI_USB)
-    if (efi_boot_from_sata(loaded->DeviceHandle)) {
+    BOOLEAN sata = FALSE;
+    UINTN disk = 0;
+    s = boot_disk(loaded->DeviceHandle, &sata, &disk);
+#ifdef MINIX_EFI_INSTALLED
+    if (EFI_ERROR(s) || disk > 1) {
+        Print(L"MINIX: unsupported installed boot device\r\n");
+        s = EFI_UNSUPPORTED;
+        goto fail;
+    }
+    h->cmdline[sizeof(ROOT_PREFIX) - 1] = '0' + disk;
+#endif
+    if (!EFI_ERROR(s) && sata) {
         copy_bytes(h->cmdline + arg_end, ahci_argument,
                 sizeof(ahci_argument));
         arg_end += sizeof(ahci_argument) - 1;

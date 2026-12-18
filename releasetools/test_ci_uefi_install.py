@@ -17,18 +17,27 @@ args = sys.argv[1:]
 case = Path(args[-1]).name
 assert Path(args[-2]).read_bytes() == b"pristine"
 Path(args[-2]).write_bytes(b"used")
+if case in {"uefi-install-second", "uefi-second-with-cd", "uefi-second-ahci"}:
+    assert args[args.index("--disk-slot") + 1] == "1"
+else:
+    assert "--disk-slot" not in args
+if case == "uefi-second-with-cd":
+    assert args[args.index("--keep-cd") + 1] == "dummy.iso"
+else:
+    assert "--keep-cd" not in args
 if "--install-to" in args:
     disk = Path(args[args.index("--install-to") + 1])
     assert disk.stat().st_size == 4 * 1024**3
     with disk.open("r+b") as f:
         assert f.read(4) == (b"\x00" * 4 if case in
-            {"uefi-install", "uefi-reject-confirmation"} else b"minx")
+            {"uefi-install", "uefi-install-second", "uefi-reject-confirmation"} else b"minx")
         f.seek(0)
-        f.write(b"minx" if case == "uefi-install" else b"oops")
+        f.write(b"minx" if case in {"uefi-install", "uefi-install-second"} else b"oops")
 else:
     assert Path(args[-4]).open("rb").read(4) == b"minx"
     assert ("--storage-only" in args) == (case in
-        {"uefi-installed-ide-boot", "uefi-installed-ahci"})
+        {"uefi-installed-ide-boot", "uefi-installed-ahci", "uefi-second-with-cd",
+         "uefi-second-ahci", "uefi-moved-first"})
     assert ("--ahci" in args) == ("ahci" in case)
 sys.exit(23 if case in os.environ["FAIL_CASES"].split() else 0)
 """
@@ -63,7 +72,7 @@ class RunCases(unittest.TestCase):
     def test_all_pass_and_keep_full_coverage(self):
         rc, results = self.run_cases()
         self.assertEqual(rc, 0)
-        self.assertEqual(len(results), 8)
+        self.assertEqual(len(results), 12)
         self.assertEqual(set(results.values()), {("PASS", "0")})
 
     def test_ide_and_posix_failures_do_not_hide_ahci(self):
@@ -88,7 +97,17 @@ class RunCases(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(results.pop("uefi-reject-confirmation"), ("PASS", "0"))
         self.assertEqual(results.pop("uefi-install"), ("FAIL", "23"))
+        for name in ("uefi-install-second", "uefi-second-with-cd", "uefi-second-ahci", "uefi-moved-first"):
+            self.assertEqual(results.pop(name), ("PASS", "0"))
         self.assertEqual(set(results.values()), {("SKIP (installation failed)", "-")})
+
+    def test_second_install_failure_skips_only_its_boot_probes(self):
+        rc, results = self.run_cases("uefi-install-second")
+        self.assertEqual(rc, 1)
+        self.assertEqual(results.pop("uefi-install-second"), ("FAIL", "23"))
+        for name in ("uefi-second-with-cd", "uefi-second-ahci", "uefi-moved-first"):
+            self.assertEqual(results.pop(name), ("SKIP (installation failed)", "-"))
+        self.assertEqual(set(results.values()), {("PASS", "0")})
 
     def test_failed_confirmation_does_not_touch_real_install_target(self):
         rc, results = self.run_cases("uefi-reject-confirmation")
