@@ -4,6 +4,10 @@ on:
     branches: [build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id]
   workflow_dispatch:
     inputs:
+      reinstall:
+        description: Run USB reinstall and verify home, EFI identity and moved SATA boot
+        type: boolean
+        default: false
       clean:
         description: Ignore toolchain and image caches and build from scratch
         type: boolean
@@ -52,6 +56,8 @@ jobs:
           python3 releasetools/test_ci_uefi_install.py
           python3 releasetools/test_build_minix_uefi_usb.py
           sh releasetools/test_setup_mountpoint.sh
+          sh releasetools/test_setup_sets.sh
+          sh releasetools/test_efi_rtc.sh
           sh releasetools/test_efi_disk.sh
           python3 releasetools/test_minix_uefi_display.py --self-test
       - name: Host prerequisites
@@ -99,7 +105,7 @@ jobs:
           echo "path=$(realpath -m "../obj.i386/tooldir.$(uname -s)-$(uname -r)-$(uname -m)")" >> "$GITHUB_OUTPUT"
       - name: Restore exact compatible images
         id: image-cache
-        if: ${{ env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' }}
+        if: ${{ inputs.reinstall != true && env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' }}
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -266,6 +272,13 @@ jobs:
             .ci-image-manifest
             .ci-boot-modules
           key: ${{ steps.build-config.outputs.images_key }}
+      - name: Reinstall from serial USB on an existing MINIX partition
+        if: github.event_name == 'workflow_dispatch' && inputs.reinstall
+        shell: bash
+        run: |
+          bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso reinstall.img "${{ steps.build-config.outputs.path }}/bin"
+          python3 releasetools/test_minix_uefi.py --reinstall reinstall.img \
+            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/reinstall"
       - name: Build and verify USB RAM installation to SATA, no CD
         id: usb-install
         if: github.ref == 'refs/heads/test/uefi-usb-installer' || github.ref == 'refs/heads/fix/vm-unmap-prefix' || github.ref == 'refs/heads/fix/signal-runtime'
