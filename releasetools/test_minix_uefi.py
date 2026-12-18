@@ -24,7 +24,9 @@ parser.add_argument("--ahci", action="store_true",
                     help="attach the installed HDD through a SATA/AHCI controller")
 parser.add_argument("--storage-only", action="store_true",
                     help="verify installed boot, mounts and basic I/O without userland regressions")
-parser.add_argument("--runtime-check", choices=("elf", "ldd-small", "ldd-cc",
+parser.add_argument("--runtime-memory", type=int, choices=(512, 1024, 2048), default=2048,
+                    help="RAM in MiB for independent compiler diagnostics")
+parser.add_argument("--runtime-check", choices=("elf", "kernel-symbols", "ldd-small", "ldd-cc",
                     "cc-version", "compile-run", "isolation"),
                     help="run one independent compiler diagnostic on an installed snapshot")
 parser.add_argument("--usb-install", action="store_true",
@@ -240,6 +242,9 @@ if args.runtime_check:
     probes = {
         "elf": "ls -l /usr/bin/cc /usr/bin/clang*; file /usr/bin/cc; "
                "readelf -h /usr/bin/cc && readelf -l /usr/bin/cc && readelf -d /usr/bin/cc",
+        "kernel-symbols": "k=/boot/minix_latest/kernel; ls -l \"$k\" && file \"$k\" && "
+                          "nm -n \"$k\" | awk '$1 ~ /^[0-9a-fA-F]+$/ && "
+                          "\"x\" $1 >= \"xf041e000\" && \"x\" $1 <= \"xf0422000\" {print}'",
         "ldd-small": "ldd /bin/ls",
         "ldd-cc": "ldd /usr/bin/cc",
         "cc-version": "cc --version",
@@ -250,7 +255,7 @@ if args.runtime_check:
         "isolation": "(kill -SEGV $$) & p=$!; wait \"$p\"; test \"$?\" -ne 0",
     }
     # The isolation probe must signal its own child, not the parent shell.
-    probes["isolation"] = "sh -c 'kill -SEGV $$' & p=$!; wait \"$p\"; test \"$?\" -ne 0"
+    probes["isolation"] = "sh -c 'kill -SEGV $$; exit 0' & p=$!; wait \"$p\"; test \"$?\" -gt 128"
     marker = nonce + "-runtime"
     probe = probes[args.runtime_check]
     expected = r"(?m)^MINIX_CC_OK[ \t]*$" if args.runtime_check == "compile-run" else None
@@ -344,6 +349,23 @@ def collect_qmp():
 
                 command("qmp_capabilities")
                 report["status"] = command("query-status")
+                if args.runtime_check:
+                    # Multiple live PC samples distinguish a stuck instruction
+                    # from a running guest. Freeze for a coherent stack snapshot.
+                    report["register_samples"] = []
+                    for _ in range(3):
+                        report["register_samples"].append(command(
+                            "human-monitor-command", {"command-line": "info registers"}))
+                        time.sleep(0.25)
+                    command("stop")
+                    report["frozen_status"] = command("query-status")
+                    for name in ("x /32wx $esp", "x /16i $eip", "info registers"):
+                        try:
+                            report["frozen " + name] = command(
+                                "human-monitor-command", {"command-line": name})
+                        except (OSError, RuntimeError, ValueError) as error:
+                            report["frozen " + name] = str(error)
+                    # QEMU is deliberately left paused; the caller terminates it.
                 for name in ("info registers", "info pic", "info irq", "info pci", "info mem", "info cpus"):
                     try:
                         report[name] = command("human-monitor-command", {"command-line": name})
@@ -396,7 +418,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
     proc = subprocess.Popen([
         "qemu-system-x86_64", "-machine",
         "q35,accel=tcg" if args.runtime_check else "pc,accel=tcg", "-cpu", "qemu64",
-        "-m", "2048" if args.runtime_check else "3072" if args.usb_install else "512",
+        "-m", str(args.runtime_memory) if args.runtime_check else "3072" if args.usb_install else "512",
         "-display", "none", "-nic", "none", "-no-reboot",
         *(["-no-shutdown", "-smp", "1"] if args.runtime_check else []),
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",

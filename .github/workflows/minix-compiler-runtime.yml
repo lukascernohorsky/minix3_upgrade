@@ -52,16 +52,26 @@ jobs:
         run: |
           set -uo pipefail
           rc=0
-          for probe in elf ldd-small ldd-cc cc-version compile-run isolation; do
-            mkdir -p "diagnostics/$probe"
-            cp /usr/share/OVMF/OVMF_VARS.fd "$probe-vars.fd"
-            python3 releasetools/test_minix_uefi.py --installed --ahci --runtime-check "$probe" \
-              sata.img /usr/share/OVMF/OVMF_CODE.fd "$probe-vars.fd" "diagnostics/$probe" \
-              2>&1 | tee "diagnostics/$probe/host.log"
-            result=$?
-            printf '%s\t%s\n' "$probe" "$result" | tee -a diagnostics/results.tsv
-            if [ "$result" -ne 0 ]; then rc=1; fi
+          printf 'probe\tram_mib\texit\n' > diagnostics/results.tsv
+          for spec in elf:2048 kernel-symbols:2048 ldd-small:2048 ldd-cc:2048 cc-version:2048 compile-run:2048 isolation:2048 ldd-cc:512 ldd-cc:1024; do
+            probe=${spec%:*}
+            ram=${spec#*:}
+            label="$probe-$ram"
+            mkdir -p "diagnostics/$label"
+            cp /usr/share/OVMF/OVMF_VARS.fd "$label-vars.fd"
+            # GitHub invokes bash -e. A conditional pipeline prevents
+            # an expected guest failure from aborting the remaining probes.
+            if python3 releasetools/test_minix_uefi.py --installed --ahci --runtime-check "$probe" \
+              --runtime-memory "$ram" sata.img /usr/share/OVMF/OVMF_CODE.fd "$label-vars.fd" \
+              "diagnostics/$label" 2>&1 | tee "diagnostics/$label/host.log"; then
+              result=0
+            else
+              result=$?
+              rc=1
+            fi
+            printf '%s\t%s\t%s\n' "$probe" "$ram" "$result" | tee -a diagnostics/results.tsv
           done
+          cat diagnostics/results.tsv >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
       - name: Upload diagnostics even on failure
         if: always()
