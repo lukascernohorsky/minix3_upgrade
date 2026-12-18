@@ -7,10 +7,12 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 from test_minix_accounts import AccountConversation, account_checks
@@ -19,6 +21,9 @@ parser = argparse.ArgumentParser(description=__doc__)
 modes = parser.add_mutually_exclusive_group()
 modes.add_argument("--cdrom", action="store_true")
 modes.add_argument("--install-to", type=Path, metavar="DISPOSABLE_RAW_DISK")
+modes.add_argument("--reinstall", action="store_true",
+                   help="USB install, standalone boot, R reinstall and boot in both SATA slots")
+parser.add_argument("--check-home", help=argparse.SUPPRESS)
 modes.add_argument("--installed", action="store_true")
 parser.add_argument("--disk-slot", type=int, choices=(0, 1), default=0,
                     help="attach the target at this IDE/AHCI slot")
@@ -40,6 +45,49 @@ for field in ("image", "code", "variables", "logdir"):
     parser.add_argument(field, type=Path)
 args = parser.parse_args()
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
+if args.check_home and (not args.installed or not re.fullmatch("uefi[0-9a-f]{8}", args.check_home)):
+    parser.error("invalid home marker")
+
+
+def boot_disk(name, index, marker=None):
+    run_guest(name, "--installed", "--storage-only", "--ahci", "--disk-slot", str(index),
+              *(["--check-home", marker] if marker else []), str(target))
+
+
+def run_guest(name, *options):
+    nvram = Path(work.name) / (name + ".fd")
+    shutil.copyfile(template, nvram)
+    subprocess.run([sys.executable, __file__, *options, str(code), str(nvram),
+                    str(logdir / name)], check=True)
+
+
+def efi_identity(path):
+    with path.open("rb") as stream:
+        mbr = stream.read(512)
+        offset, sectors = struct.unpack_from("<II", mbr, 470)
+        if sectors != 131072 or not offset:
+            raise RuntimeError("unexpected ESP layout")
+        stream.seek(offset * 512)
+        return mbr[440:], hashlib.sha256(stream.read(sectors * 512)).digest()
+
+
+if args.reinstall:
+    if any((args.usb_install, args.disk_slot, args.reject, args.runtime_check,
+            args.keep_cd, args.ahci, args.storage_only)):
+        parser.error("--reinstall manages its own disposable drives")
+    work = tempfile.TemporaryDirectory()
+    target = Path(work.name) / "sata.img"
+    with target.open("xb") as disk:
+        disk.truncate(4 * 1024**3)
+    template = variables
+    variables = Path(work.name) / "reinstall.fd"
+    shutil.copyfile(template, variables)
+    run_guest("first", "--usb-install", "--install-to", str(target), str(image))
+    boot_disk("before", 0)
+    identity = efi_identity(target)
+    args.install_to = target
+    args.usb_install = True
+
 cd_boot = args.cdrom or args.install_to is not None
 install = args.install_to is not None
 reject = args.reject
@@ -81,7 +129,7 @@ if install:
     if reject in ("partitioned", "mounted"):
         if blank:
             parser.error(f"--reject {reject} needs a disk with existing partitions")
-    elif not blank:
+    elif not blank and not args.reinstall:
         parser.error("--install-to already has disk metadata")
 if args.installed:
     with image.open("rb") as disk:
@@ -271,6 +319,21 @@ if args.installed:
                           nonce + "-ahci", None))
 
 
+if args.reinstall:
+    # Seed markers offline. Installed probes use snapshots by design.
+    for part in (0, 1, 2):
+        checks.append((f"mount {device}p0s{part} /mnt && echo {nonce} > /mnt/reinstall-id "
+                       f"&& umount {device}p0s{part} && echo {nonce}-seed{part}",
+                       f"{nonce}-seed{part}", None))
+if args.check_home:
+    checks.extend([
+        (f'test "$(cat /home/reinstall-id)" = {args.check_home} && '
+         f'test ! -e /reinstall-id && test ! -e /usr/reinstall-id && echo {nonce}-markers',
+         nonce + "-markers", None),
+        (f'setup </dev/null; test $? -eq 1 && echo {nonce}-no-source',
+         nonce + "-no-source", "Setup aborted before disk selection"),
+    ])
+
 if args.runtime_check:
     # Each invocation uses a fresh snapshot and executes only one risky probe.
     probes = {
@@ -320,6 +383,16 @@ INSTALL_PROMPTS = (
     (r"Block size in kilobytes\? \[4\]", "4", None),
     (r"Interface choice\? \[2\]", "2", "2. Quit"),
 )
+if args.reinstall:
+    INSTALL_PROMPTS = INSTALL_PROMPTS[:2] + (
+        (r"Press ENTER for automatic mode, or type 'expert':", "", None),
+        (r"Enter the disk number to use: \[0\]", "0", f"Disk [0]:  {device},"),
+        (r"Enter the region number to use or type 'delete':(?: +\[0\])?", None, None),
+        (r"Are you sure you want to continue\? +Please enter 'yes' or 'no':", "yes",
+         f"of disk {device}."),
+        (r"\(F\)ull or \(R\)einstall\? \[R\]", "R", "existing /home will not be affected"),
+        INSTALL_PROMPTS[-1],
+    )
 REJECTION_MESSAGES = {
     "confirmation": "UEFI setup cancelled: target disk was not confirmed.",
     "partitioned": "UEFI setup refuses an unreadable or non-empty partition table.",
@@ -417,7 +490,7 @@ def collect_qmp():
     print("QMP diagnostics: " + json.dumps(report), flush=True)
 
 
-medium = (f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
+medium = ("USB reinstall" if args.reinstall else f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
           "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
           "cdrom" if cd_boot else "hdd")
 status = {"medium": medium, "runtime_check": args.runtime_check, "storage_only": args.storage_only, "login": False,
@@ -531,9 +604,18 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                     deadline = start_timing(checks[index][1], command_timeout(checks[index]))
                     channel.sendall((checks[index][0] + "\r").encode())
                 elif phase == "installer":
+                    if any(msg in clean for msg in ("Archive name >", "Extraction failed:",
+                                                      "Cannot verify existing /home",
+                                                      "Setup aborted before disk selection")):
+                        raise RuntimeError("installer archive failure")
                     if installer_index < len(INSTALL_PROMPTS):
                         prompt, reply, context = INSTALL_PROMPTS[installer_index]
                         if re.fullmatch(prompt, current):
+                            if reply is None:
+                                regions = re.findall(r"\[(\d+)\] +In use by MINIX\b", clean)
+                                if len(regions) != 1:
+                                    raise RuntimeError("expected exactly one existing MINIX partition")
+                                reply = regions[0]
                             if context is not None and context not in clean:
                                 raise RuntimeError(f"Unexpected installer context for {prompt}")
                             status.setdefault("installer_prompts", []).append(current)
@@ -554,12 +636,13 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                                           reason=f"UEFI setup rejected {reject} with exit status 1")
                             finish_timing("PASS")
                             break
+                        completion = ("This ends the MINIX 3 setup script." if args.reinstall else
+                                      f"UEFI system partition installed and verified on {device}p1.")
                         if (installer_index != len(INSTALL_PROMPTS) or
-                                installer_marker not in lines or
-                                f"UEFI system partition installed and verified on {device}p1." not in lines):
+                                installer_marker not in lines or completion not in clean):
                             raise RuntimeError("UEFI installer returned without completing all steps")
                         status.update(login=True, installer_completed=True,
-                                      reason="UEFI setup finished and read back its EFI partition")
+                                      reason=completion)
                         finish_timing("PASS")
                         break
                 elif phase == "command" and (reply := interaction.reply(clean, current)) is not None:
@@ -581,7 +664,8 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                                        f'sync && echo {installer_marker}-$rc')
                             else:
                                 deadline = start_timing("uefi-setup", INSTALL_TIMEOUT)
-                                cmd = f"setup -E {device} && test -d /mnt && echo {installer_marker}"
+                                setup_cmd = "setup" if args.reinstall else f"setup -E {device}"
+                                cmd = f"{setup_cmd} && test -d /mnt && echo {installer_marker}"
                             channel.sendall((cmd + "\r").encode())
                             continue
                         if index == len(checks):
@@ -620,6 +704,14 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 proc.wait()
         sockpath.unlink(missing_ok=True)
         qmppath.unlink(missing_ok=True)
+if args.reinstall and status["login"]:
+    try:
+        if efi_identity(target) != identity:
+            raise RuntimeError("reinstall changed MBR identity, partitions or ESP")
+        boot_disk("after", 0, nonce)
+        boot_disk("moved", 1, nonce)
+    except (RuntimeError, subprocess.CalledProcessError) as error:
+        status.update(login=False, reason=str(error))
 if reject:
     # Read the entire raw device only after QEMU exits, including the area
     # between the partition tables. Never run this assertion on a snapshot.
