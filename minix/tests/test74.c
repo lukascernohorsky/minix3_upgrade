@@ -948,7 +948,22 @@ prefix_unmap_regression(void)
 				}
 			}
 		}
-		if (munmap(buf + begin * ps, (pages - begin) * ps) != 0) {
+		/* Split the remaining region. Check data on both sides, including
+		 * a private write that must survive the metadata transfer. */
+		i = begin + 1024;
+		buf[(i - 1) * ps] = 77;
+		buf[(i + 1) * ps] = 93;
+		if (munmap(buf + i * ps, ps) != 0) {
+			perror("middle unmap");
+			return 1;
+		}
+		if (buf[(i - 1) * ps] != 77 || buf[(i + 1) * ps] != 93 ||
+		    buf[(pages - 1) * ps] != prefix_unmap_value(pages - 1, pages)) {
+			fprintf(stderr, "middle unmap: data mismatch\n");
+			return 1;
+		}
+		if (munmap(buf + begin * ps, (i - begin) * ps) != 0 ||
+		    munmap(buf + (i + 1) * ps, (pages - i - 1) * ps) != 0) {
 			perror("prefix unmap: final munmap");
 			return 1;
 		}

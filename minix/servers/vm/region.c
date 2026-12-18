@@ -533,7 +533,7 @@ static int map_subfree(struct vir_region *region,
 
 #if SANITYCHECKS
 	SLABSANE(region);
-	for(voffset = 0; voffset < phys_slot(region->length);
+	for(voffset = 0; voffset < region->length;
 		voffset += VM_PAGE_SIZE) {
 		struct phys_region *others;
 		struct phys_block *pb;
@@ -565,7 +565,9 @@ static int map_subfree(struct vir_region *region,
 /*===========================================================================*
  *				map_free				     *
  *===========================================================================*/
-int map_free(struct vir_region *region)
+/* Split candidates own page references immediately, but acquire their
+ * memory-type resources only when ev_split commits both halves. */
+static int free_region(struct vir_region *region, int initialized)
 {
 	int r;
 
@@ -574,13 +576,18 @@ int map_free(struct vir_region *region)
 		return r;
 	}
 
-	if(region->def_memtype->ev_delete)
+	if(initialized && region->def_memtype->ev_delete)
 		region->def_memtype->ev_delete(region);
 	free(region->physblocks);
 	region->physblocks = NULL;
 	SLABFREE(region);
 
 	return OK;
+}
+
+int map_free(struct vir_region *region)
+{
+	return free_region(region, 1);
 }
 
 /*========================================================================*
@@ -1156,9 +1163,7 @@ static int split_region(struct vmproc *vmp, struct vir_region *vr,
 {
 	struct vir_region *r1 = NULL, *r2 = NULL;
 	vir_bytes rem_len = vr->length - split_len;
-	int slots1, slots2;
 	vir_bytes voffset;
-	int n1 = 0, n2 = 0;
 
 	assert(!(split_len % VM_PAGE_SIZE));
 	assert(!(rem_len % VM_PAGE_SIZE));
@@ -1172,9 +1177,6 @@ static int split_region(struct vmproc *vmp, struct vir_region *vr,
 		return EINVAL;
 	}
 
-	slots1 = phys_slot(split_len);
-	slots2 = phys_slot(rem_len);
-
 	if(!(r1 = region_new(vmp, vr->vaddr, split_len, vr->flags,
 		vr->def_memtype))) {
 		goto bail;
@@ -1182,7 +1184,6 @@ static int split_region(struct vmproc *vmp, struct vir_region *vr,
 
 	if(!(r2 = region_new(vmp, vr->vaddr+split_len, rem_len, vr->flags,
 		vr->def_memtype))) {
-		map_free(r1);
 		goto bail;
 	}
 
@@ -1191,7 +1192,6 @@ static int split_region(struct vmproc *vmp, struct vir_region *vr,
 		if(!(ph = physblock_get(vr, voffset))) continue;
 		if(!(phn = pb_reference(ph->ph, voffset, r1, ph->memtype)))
 			goto bail;
-		n1++;
 	}
 
 	for(voffset = 0; voffset < r2->length; voffset += VM_PAGE_SIZE) {
@@ -1199,7 +1199,6 @@ static int split_region(struct vmproc *vmp, struct vir_region *vr,
 		if(!(ph = physblock_get(vr, split_len + voffset))) continue;
 		if(!(phn = pb_reference(ph->ph, voffset, r2, ph->memtype)))
 			goto bail;
-		n2++;
 	}
 
 	vr->def_memtype->ev_split(vmp, vr, r1, r2);
@@ -1215,8 +1214,8 @@ static int split_region(struct vmproc *vmp, struct vir_region *vr,
 	return OK;
 
   bail:
-	if(r1) map_free(r1);
-	if(r2) map_free(r2);
+	if(r1) free_region(r1, 0);
+	if(r2) free_region(r2, 0);
 
 	printf("split_region: failed\n");
 
