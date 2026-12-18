@@ -187,7 +187,7 @@ start)
     # Start real time clock driver & set system time, otherwise default date.
     if ! up readclock.drv || ! readclock -q; then
         echo "MINIX boot: RTC initialization failed; using fallback date" >&2
-        date 201301010000
+        date -n 201301010000
     fi
 
     # We are not shutting down.

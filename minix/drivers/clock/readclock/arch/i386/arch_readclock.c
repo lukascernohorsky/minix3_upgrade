@@ -3,33 +3,8 @@
  * Changed to be user-space driver.
  */
 
-/************************************************************************/
-/*									*/
-/*   readclock.c							*/
-/*									*/
-/*		Read the clock value from the 64 byte CMOS RAM		*/
-/*		area, then set system time.				*/
-/*									*/
-/*		If the machine ID byte is 0xFC or 0xF8, the device	*/
-/*		/dev/mem exists and can be opened for reading,		*/
-/*		and no errors in the CMOS RAM are reported by the	*/
-/*		RTC, then the time is read from the clock RAM		*/
-/*		area maintained by the RTC.				*/
-/*									*/
-/*		The clock RAM values are decoded and fed to mktime	*/
-/*		to make a time_t value, then stime(2) is called.	*/
-/*									*/
-/*		This fails if:						*/
-/*									*/
-/*		If the machine ID does not match 0xFC or 0xF8 (no	*/
-/*		error message.)						*/
-/*									*/
-/*		If the machine ID is 0xFC or 0xF8 and /dev/mem		*/
-/*		is missing, or cannot be accessed.			*/
-/*									*/
-/*		If the RTC reports errors in the CMOS RAM.		*/
-/*									*/
-/************************************************************************/
+/* Legacy BIOS supplies a machine ID. Native EFI may leave the ROM
+ * byte erased, in which case probe the AT-compatible clock directly. */
 /*    origination          1987-Dec-29              efth                */
 /*    robustness	   1990-Oct-06		    C. Sylvain		*/
 /* incorp. B. Evans ideas  1991-Jul-06		    C. Sylvain		*/
@@ -54,6 +29,8 @@
 
 #include "readclock.h"
 
+#define RTC_REG_D_ADDR 0x0d
+#define RTC_VALID_TIME 0x80
 #define MACH_ID_ADDR	0xFFFFE	/* BIOS Machine ID at FFFF:000E */
 
 #define PC_AT		   0xFC	/* Machine ID byte for PC/AT,
@@ -109,7 +86,20 @@ arch_init(void)
 		return -1;
 	}
 
-	if (mach_id != PS_386 && mach_id != PC_AT) {
+	if (mach_id == 0xff) {
+		int a = read_register(RTC_REG_A);
+		int b = read_register(RTC_REG_B);
+		int d = read_register(RTC_REG_D_ADDR);
+
+		/* Reject floating I/O, a stopped divider, a frozen clock,
+		 * unsupported 12-hour mode or invalid battery-backed data. */
+		if (a < 0 || (a & RTC_A_DV) != RTC_A_DV_OK ||
+		    b < 0 || (b & (RTC_B_SET | RTC_B_24)) != RTC_B_24 ||
+		    d != RTC_VALID_TIME) {
+			log_warn(&log, "No valid AT-compatible RTC detected.\n");
+			return -1;
+		}
+	} else if (mach_id != PS_386 && mach_id != PC_AT) {
 		log_warn(&log, "Machine ID unknown.");
 		log_warn(&log, "Machine ID byte = %02x\n", mach_id);
 
@@ -150,12 +140,16 @@ arch_init(void)
 static int
 arch_get_time(struct tm *t, int flags)
 {
-	int osec, n;
+	int osec, n, mode;
+	clock_t start = getticks();
+	unsigned long limit = 3UL * sys_hz();
 
 	do {
 		osec = -1;
 		n = 0;
 		do {
+			if ((unsigned long)getticks() - (unsigned long)start >= limit)
+				return ETIMEDOUT;
 			/* Clock update in progress? */
 			if (read_register(RTC_REG_A) & RTC_A_UIP)
 				continue;
@@ -186,7 +180,11 @@ arch_get_time(struct tm *t, int flags)
 	    || read_register(RTC_MONTH) != t->tm_mon
 	    || read_register(RTC_YEAR) != t->tm_year);
 
-	if ((read_register(RTC_REG_B) & RTC_B_DM_BCD) == 0) {
+	mode = read_register(RTC_REG_B);
+	if (mode < 0 || t->tm_sec < 0 || t->tm_min < 0 || t->tm_hour < 0 ||
+	    t->tm_mday < 0 || t->tm_mon < 0 || t->tm_year < 0)
+		return EIO;
+	if ((mode & RTC_B_DM_BCD) == 0) {
 		/* Convert BCD to binary (default RTC mode). */
 		t->tm_year = bcd_to_dec(t->tm_year);
 		t->tm_mon = bcd_to_dec(t->tm_mon);
@@ -195,6 +193,10 @@ arch_get_time(struct tm *t, int flags)
 		t->tm_min = bcd_to_dec(t->tm_min);
 		t->tm_sec = bcd_to_dec(t->tm_sec);
 	}
+	if (t->tm_sec > 59 || t->tm_min > 59 || t->tm_hour > 23 ||
+	    t->tm_mday < 1 || t->tm_mday > 31 || t->tm_mon < 1 ||
+	    t->tm_mon > 12 || t->tm_year > 99)
+		return EINVAL;
 	t->tm_mon--;		/* Counts from 0. */
 
 	/* Correct the year, good until 2080. */
@@ -317,4 +319,3 @@ arch_exit(void)
 	/* Nothing to clean up here */
 	log_debug(&log, "Exiting...");
 }
-
