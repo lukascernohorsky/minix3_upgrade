@@ -352,3 +352,22 @@ Host fixtures exercise the production GPT checks, refusal of mounted
 or undersized targets, bad ESP or changed partition metadata, and the
 existing ESP update/restore path. Full guest R/F reinstall and identity
 preservation across reboot still require QEMU verification.
+
+### GPT stage 7: opt-in QEMU acceptance matrix
+
+With a GPT-capable UEFI USB installer image and QEMU/OVMF installed:
+
+    python3 releasetools/test_minix_uefi.py --gpt --reinstall USB.img OVMF_CODE.fd OVMF_VARS.fd logs/gpt-R
+    python3 releasetools/test_minix_uefi.py --gpt --reinstall --full-reinstall USB.img OVMF_CODE.fd OVMF_VARS.fd logs/gpt-F
+
+Each run creates a new disposable 4 GiB raw SATA disk, installs with
+setup -G, boots it without the installer, seeds markers on the three
+MINIX filesystems, reinstalls with setup -U, checks both GPT copies
+and ensures the entire reserved metadata regions are unchanged. It boots
+the result on SATA slots 0, 1 and 3, checking the ESP GUID handoff,
+root/home/usr mounts, home policy and removal of old root/usr markers.
+
+The optional workflow_dispatch input gpt_reinstall selects R, F, both or
+off (default). No push or PR trigger was added. The host fixtures validate
+the independent image parser; guest acceptance still needs an actual
+build and manual run.

@@ -8,6 +8,8 @@ import unittest
 import uuid
 import zlib
 
+from minix_gpt_image import inspect_gpt_image
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SECTOR = 512
 MIB = 1024**2
@@ -125,6 +127,28 @@ class GPTSetup(unittest.TestCase):
         self.invoke("create", self.disk, 128, 64, 128, self.disk, good=False)
         self.assertEqual(self.read_at(0, 34*SECTOR), protected)
         self.assertEqual(created, self.invoke("inspect", self.disk))
+
+    def test_installed_gpt_image_identity(self):
+        self.image()
+        fields = self.invoke("create", self.disk, 128, 64, 128, self.disk)
+        with self.assertRaisesRegex(RuntimeError, "ESP boot sector"):
+            inspect_gpt_image(self.disk)
+        fat = bytearray(SECTOR)
+        fat[82:90] = b"FAT32   "
+        fat[510:512] = b"\x55\xaa"
+        self.modify(MIB, fat)
+        before = inspect_gpt_image(self.disk)
+        self.assertEqual(before.esp_guid, fields[4])
+        self.modify(MIB + SECTOR, b"new payload")
+        after = inspect_gpt_image(self.disk)
+        self.assertEqual(before.metadata_hash, after.metadata_hash)
+        self.assertNotEqual(before.esp_hash, after.esp_hash)
+        self.modify(100, b"X")
+        changed = inspect_gpt_image(self.disk)
+        self.assertNotEqual(after.metadata_hash, changed.metadata_hash)
+        self.modify(512*MIB - SECTOR + 16, bytes(4))
+        with self.assertRaisesRegex(RuntimeError, "header CRC"):
+            inspect_gpt_image(self.disk)
 
     def test_sparse_three_tib(self):
         self.image(3*TIB)

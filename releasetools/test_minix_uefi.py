@@ -17,6 +17,7 @@ import time
 
 from test_minix_accounts import AccountConversation, account_checks
 from minix_qemu_poweroff import verify_poweroff
+from minix_gpt_image import inspect_gpt_image
 
 parser = argparse.ArgumentParser(description=__doc__)
 modes = parser.add_mutually_exclusive_group()
@@ -25,6 +26,7 @@ modes.add_argument("--install-to", type=Path, metavar="DISPOSABLE_RAW_DISK")
 modes.add_argument("--reinstall", action="store_true",
                    help="USB install, standalone boot, R reinstall and boot in both SATA slots")
 parser.add_argument("--check-home", help=argparse.SUPPRESS)
+parser.add_argument("--gpt", action="store_true", help="use the native GPT install/reinstall profile")
 parser.add_argument("--full-reinstall", action="store_true", help="erase home during --reinstall")
 parser.add_argument("--upgrade-from", type=Path, help="first install a different USB image before --reinstall")
 modes.add_argument("--installed", action="store_true")
@@ -73,6 +75,9 @@ if (args.poweroff or args.virtio_net) and (args.cdrom or args.install_to or args
     parser.error("--poweroff and --virtio-net require a standalone HDD snapshot")
 if args.reinstall and (args.cpus != 1 or args.require_acpi_service):
     parser.error("--reinstall has its own boot matrix; run these probes separately")
+if args.gpt and (not (args.install_to or args.reinstall or args.installed) or
+                 args.reject or args.runtime_check):
+    parser.error("--gpt requires install/reinstall/installed without rejection or runtime probes")
 if args.check_home and (not args.installed or not re.fullmatch("absent|uefi[0-9a-f]{8}", args.check_home)):
     parser.error("invalid home marker")
 
@@ -85,11 +90,15 @@ def boot_disk(name, index, marker=None):
 def run_guest(name, *options):
     nvram = Path(work.name) / (name + ".fd")
     shutil.copyfile(template, nvram)
-    subprocess.run([sys.executable, __file__, *options, str(code), str(nvram),
+    subprocess.run([sys.executable, __file__, *(["--gpt"] if args.gpt else []),
+                    *options, str(code), str(nvram),
                     str(logdir / name)], check=True)
 
 
 def efi_identity(path):
+    if args.gpt:
+        info = inspect_gpt_image(path)
+        return info.metadata_hash, info.esp_hash
     with path.open("rb") as stream:
         mbr = stream.read(512)
         offset, sectors = struct.unpack_from("<II", mbr, 470)
@@ -123,6 +132,10 @@ slot = args.disk_slot
 if slot > 1 and (not (args.ahci or args.usb_install) or args.reject):
     parser.error("slots 2..5 require AHCI or USB/SATA install without refusal mode")
 device = f"/dev/c0d{slot}"
+partitions = [f"{device}p{i+1}" if args.gpt else f"{device}p0s{i}" for i in range(3)]
+root_device, home_device, usr_device = partitions
+esp_device = f"{device}p{0 if args.gpt else 1}"
+setup_install = f"setup -{'G' if args.gpt else 'E'} {device}"
 if slot and (not (install or args.installed) or args.runtime_check):
     parser.error("--disk-slot 1 requires installation or a non-runtime installed probe")
 if args.keep_cd and (not args.installed or args.ahci or not args.keep_cd.is_file()):
@@ -161,7 +174,13 @@ if install:
             parser.error(f"--reject {reject} needs a disk with existing partitions")
     elif not blank and not args.reinstall:
         parser.error("--install-to already has disk metadata")
-if args.installed:
+if args.installed and args.gpt:
+    try:
+        gpt = inspect_gpt_image(image)
+    except (RuntimeError, OSError) as exc:
+        parser.error(str(exc))
+    root_handoff = f"MINIX boot: GPT ESP {gpt.esp_guid} selected {root_device}"
+elif args.installed:
     with image.open("rb") as disk:
         mbr = disk.read(512)
         if len(mbr) != 512 or mbr[510:] != b"\x55\xaa":
@@ -180,6 +199,7 @@ if args.installed:
         boot_sector = disk.read(512)
         if boot_sector[510:] != b"\x55\xaa" or boot_sector[82:90] != b"FAT32   ":
             parser.error("installed EFI partition has no FAT32 boot sector")
+    root_handoff = f"MINIX boot: MBR {signature} selected {root_device}"
 logdir.mkdir(parents=True, exist_ok=True)
 sockpath = logdir / "uefi-serial.sock"
 sockpath.unlink(missing_ok=True)
@@ -291,8 +311,8 @@ if cd_boot:
     if reject == "mounted":
         mountpoint = f"/tmp/{nonce}-mounted"
         checks.append((
-            f'mkdir {mountpoint} && mount -r {device}p0s2 {mountpoint} && '
-            f"grep '^{device}p0s2[[:space:]]' /etc/mtab && echo {nonce}-mounted",
+            f'mkdir {mountpoint} && mount -r {usr_device} {mountpoint} && '
+            f"grep '^{usr_device}[[:space:]]' /etc/mtab && echo {nonce}-mounted",
             nonce + "-mounted", None))
     elif reject == "partitioned":
         checks.append((
@@ -352,11 +372,11 @@ if slot:
 
 if args.installed:
     checks = checks[:4] + [
-        (f"mount | grep '^{device}p0s0 on / ' && echo {nonce}-rootdisk",
+        (f"mount | grep '^{root_device} on / ' && echo {nonce}-rootdisk",
          nonce + "-rootdisk", None),
-        (f"mount | grep '^{device}p0s2 on /usr ' && echo {nonce}-usrdisk",
+        (f"mount | grep '^{usr_device} on /usr ' && echo {nonce}-usrdisk",
          nonce + "-usrdisk", None),
-        (f"mount | grep '^{device}p0s1 on /home ' && echo {nonce}-homedisk",
+        (f"mount | grep '^{home_device} on /home ' && echo {nonce}-homedisk",
          nonce + "-homedisk", None),
         (f"test ! -e /CD && echo {nonce}-not-cd", nonce + "-not-cd", None),
     ] + checks[4:]
@@ -367,9 +387,9 @@ if args.installed:
 
 if args.reinstall:
     # Seed markers offline. Installed probes use snapshots by design.
-    for part in (0, 1, 2):
-        checks.append((f"mount {device}p0s{part} /mnt && echo {nonce} > /mnt/reinstall-id "
-                       f"&& umount {device}p0s{part} && echo {nonce}-seed{part}",
+    for part, partition in enumerate(partitions):
+        checks.append((f"mount {partition} /mnt && echo {nonce} > /mnt/reinstall-id "
+                       f"&& umount {partition} && echo {nonce}-seed{part}",
                        f"{nonce}-seed{part}", None))
 if args.check_home:
     home_check = ("test ! -e /home/reinstall-id" if args.check_home == "absent" else
@@ -435,8 +455,8 @@ if args.runtime_check:
     checks = [
         (f"echo {nonce}-$(id -u)", nonce + "-0", None),
         (f"uname -a && echo {nonce}-u", nonce + "-u", r"(?im)^minix[ \t]+"),
-        (f"mount | grep '^{device}p0s0 on / ' && echo {nonce}-rootdisk", nonce + "-rootdisk", None),
-        (f"mount | grep '^{device}p0s2 on /usr ' && echo {nonce}-usrdisk", nonce + "-usrdisk", None),
+        (f"mount | grep '^{root_device} on / ' && echo {nonce}-rootdisk", nonce + "-rootdisk", None),
+        (f"mount | grep '^{usr_device} on /usr ' && echo {nonce}-usrdisk", nonce + "-usrdisk", None),
         (f"({probe}); rc=$?; echo runtime-exit-$rc; test \"$rc\" -eq 0 && echo {marker}",
          marker, expected),
         (f"echo {nonce}-alive-$(id -u)", nonce + "-alive-0", None),
@@ -480,7 +500,14 @@ if args.reinstall:
          f"UEFI setup will reinstall MINIX and update the EFI partition on {device}."),
         (r"\(F\)ull or \(R\)einstall\? \[R\]", "F" if args.full_reinstall else "R",
          "existing /home will not be affected"),
-        *(INSTALL_PROMPTS[3:6] if args.full_reinstall else ()),
+        *((INSTALL_PROMPTS[5:6] if args.gpt else INSTALL_PROMPTS[3:6])
+          if args.full_reinstall else ()),
+        INSTALL_PROMPTS[-1],
+    )
+elif args.gpt:
+    INSTALL_PROMPTS = INSTALL_PROMPTS[:2] + INSTALL_PROMPTS[3:6] + (
+        (f"Type {device} to confirm:", device,
+         f"UEFI setup will create GPT partitions on {device}."),
         INSTALL_PROMPTS[-1],
     )
 REJECTION_MESSAGES = {
@@ -583,7 +610,7 @@ def collect_qmp():
 medium = ("USB reinstall" if args.reinstall else f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
           "native NVMe HDD" if args.nvme_root else "native USB HDD" if args.usb_root else "virtio HDD" if args.virtio else "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
           "cdrom" if cd_boot else "hdd")
-status = {"medium": medium, "cpus": args.cpus, "runtime_check": args.runtime_check, "storage_only": args.storage_only, "login": False,
+status = {"medium": medium, "gpt": args.gpt, "cpus": args.cpus, "runtime_check": args.runtime_check, "storage_only": args.storage_only, "login": False,
           "reason": "UEFI boot not completed",
           "completed_checks": [], "timings": [], "timeouts": {
               "boot": BOOT_TIMEOUT, "install": INSTALL_TIMEOUT, "command": COMMAND_TIMEOUT,
@@ -704,8 +731,8 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                     if args.virtio and "defaulting to using found virtio device" not in clean:
                         raise RuntimeError("VirtIO block selection not confirmed")
                     if (args.installed and not args.runtime_check and
-                            f"MINIX boot: MBR {signature} selected {device}p0s0" not in clean):
-                        raise RuntimeError("installed root was not resolved by MBR signature")
+                            root_handoff not in clean):
+                        raise RuntimeError("installed root was not resolved by its disk identity")
                     finish_timing("PASS")
                     phase, seen = "auth", ""
                     deadline = start_timing("root-auth", COMMAND_TIMEOUT)
@@ -749,7 +776,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                                           reason=f"UEFI setup rejected {reject} with exit status 1")
                             finish_timing("PASS")
                             break
-                        completion = f"UEFI system partition installed and verified on {device}p1."
+                        completion = f"UEFI system partition installed and verified on {esp_device}."
                         if (installer_index != len(INSTALL_PROMPTS) or
                                 installer_marker not in lines or completion not in clean):
                             raise RuntimeError("UEFI installer returned without completing all steps")
@@ -776,8 +803,8 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                                        f'sync && echo {installer_marker}-$rc')
                             else:
                                 deadline = start_timing("uefi-setup", INSTALL_TIMEOUT)
-                                setup_cmd = f"setup -U {device}" if args.reinstall else f"setup -E {device}"
-                                cmd = f"{setup_cmd} && test -d /mnt && echo {installer_marker}"
+                                setup_cmd = f"setup -U {device}" if args.reinstall else setup_install
+                                cmd = f"{setup_cmd} && sync && test -d /mnt && echo {installer_marker}"
                             channel.sendall((cmd + "\r").encode())
                             continue
                         if index == len(checks):
@@ -819,11 +846,18 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 proc.wait()
         sockpath.unlink(missing_ok=True)
         qmppath.unlink(missing_ok=True)
+if install and args.gpt and status["login"]:
+    try:
+        gpt_result = inspect_gpt_image(target)
+        status["esp_guid"] = gpt_result.esp_guid
+        status["gpt_metadata_sha256"] = gpt_result.metadata_hash.hex()
+    except (RuntimeError, OSError) as error:
+        status.update(login=False, reason=str(error))
 if args.reinstall and status["login"]:
     try:
         after = efi_identity(target)
         if after[0] != identity[0]:
-            raise RuntimeError("reinstall changed MBR identity or primary partitions")
+            raise RuntimeError("reinstall changed disk identity or partition metadata")
         if args.upgrade_from and after[1] == identity[1]:
             raise RuntimeError("different release did not change ESP; check the input images")
         marker = "absent" if args.full_reinstall else nonce
