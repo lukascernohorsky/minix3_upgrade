@@ -8,6 +8,11 @@ on:
         description: Run USB reinstall and verify home, EFI identity and moved SATA boot
         type: boolean
         default: false
+      gpt_reinstall:
+        description: Optional GPT USB reinstall matrix (R preserves home; F erases home)
+        type: choice
+        options: ['off', 'R', 'F', 'both']
+        default: 'off'
       clean:
         description: Ignore toolchain and image caches and build from scratch
         type: boolean
@@ -68,7 +73,14 @@ jobs:
           sh releasetools/test_efi_disk.sh
           sh releasetools/test_usb_storage_limits.sh
           sh releasetools/test_nvme_wire.sh
+          sh releasetools/test_blockdriver_mbr.sh
           python3 releasetools/test_gpt_probe.py
+          python3 releasetools/test_gpt_setup.py
+          sh releasetools/test_devsize.sh
+          sh releasetools/test_setup_gpt.sh
+          python3 releasetools/test_legacy_guard.py
+          sh releasetools/test_autopart_regions.sh
+          sh releasetools/test_vm_checked_range.sh
           python3 releasetools/test_minix_uefi_display.py --self-test
       - name: Host prerequisites
         shell: bash
@@ -115,7 +127,7 @@ jobs:
           echo "path=$(realpath -m "../obj.i386/tooldir.$(uname -s)-$(uname -r)-$(uname -m)")" >> "$GITHUB_OUTPUT"
       - name: Restore exact compatible images
         id: image-cache
-        if: ${{ inputs.reinstall != true && env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' }}
+        if: ${{ inputs.reinstall != true && (inputs.gpt_reinstall == 'off' || inputs.gpt_reinstall == '') && env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' }}
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -289,6 +301,23 @@ jobs:
           bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso reinstall.img "${{ steps.build-config.outputs.path }}/bin"
           python3 releasetools/test_minix_uefi.py --reinstall reinstall.img \
             /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/reinstall"
+      - name: GPT USB reinstall and relocated boot (manual opt-in)
+        if: github.event_name == 'workflow_dispatch' && inputs.gpt_reinstall != 'off'
+        shell: bash
+        env:
+          GPT_REINSTALL: ${{ inputs.gpt_reinstall }}
+        run: |
+          bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso gpt-reinstall.img "${{ steps.build-config.outputs.path }}/bin"
+          result=0
+          if [[ "$GPT_REINSTALL" == R || "$GPT_REINSTALL" == both ]]; then
+            python3 releasetools/test_minix_uefi.py --gpt --reinstall gpt-reinstall.img \
+              /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-R" || result=1
+          fi
+          if [[ "$GPT_REINSTALL" == F || "$GPT_REINSTALL" == both ]]; then
+            python3 releasetools/test_minix_uefi.py --gpt --reinstall --full-reinstall gpt-reinstall.img \
+              /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-F" || result=1
+          fi
+          exit "$result"
       - name: Build and verify USB RAM installation to SATA, no CD
         id: usb-install
         if: github.ref == 'refs/heads/test/uefi-usb-installer' || github.ref == 'refs/heads/fix/vm-unmap-prefix' || github.ref == 'refs/heads/fix/signal-runtime'

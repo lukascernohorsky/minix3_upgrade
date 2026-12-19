@@ -53,7 +53,18 @@ fi
 # the MIB service, this will eventually become obsolete.
 minix-service up /service/procfs || echo "WARNING: couldn't start procfs"
 
-if rootmbr=$(sysenv rootmbr 2>/dev/null)
+if rootesp=$(sysenv rootesp 2>/dev/null)
+then
+    if sysenv rootmbr >/dev/null 2>&1; then
+        echo "ERROR: conflicting GPT and MBR boot identities" >&2
+        exit 1
+    fi
+    rootdevname=$(cdprobe -P "$rootesp") || {
+        echo "ERROR: ABORTING BOOT: cannot uniquely resolve GPT ESP $rootesp" >&2
+        exit 1
+    }
+    echo "MINIX boot: GPT ESP $rootesp selected $rootdevname"
+elif rootmbr=$(sysenv rootmbr 2>/dev/null)
 then
 	rootdevname=$(cdprobe -M "$rootmbr") || {
 		echo "ERROR: ABORTING BOOT: cannot uniquely resolve MBR $rootmbr" >&2
@@ -121,3 +132,4 @@ mount -e -n -t procfs none /proc || echo "WARNING: couldn't mount procfs"
 if ! sysenv bootramdisk >/dev/null; then
 	exec sh /etc/rc "$@"
 fi
+

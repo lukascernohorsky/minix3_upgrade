@@ -29,6 +29,7 @@
 #include "memlist.h"
 #include "memtype.h"
 #include "regionavl.h"
+#include "checked_range.h"
 
 static struct vir_region *map_copy_region(struct vmproc *vmp, struct
 	vir_region *vr);
@@ -309,33 +310,15 @@ static vir_bytes region_find_slot_range(struct vmproc *vmp,
 
 	SANITYCHECK(SCL_FUNCTIONS);
 
-	/* Length must be reasonable. */
-	assert(length > 0);
-
-	/* Special case: allow caller to set maxv to 0 meaning 'I want
-	 * it to be mapped in right here.'
-	 */
-        if(maxv == 0) {
-                maxv = minv + length;
-
-                /* Sanity check. */
-                if(maxv <= minv) {
-                        printf("region_find_slot: minv 0x%lx and bytes 0x%lx\n",
-                                minv, length);
-                        return SLOT_FAIL;
-                }
-        }
-
-	/* Basic input sanity checks. */
-	assert(!(length % VM_PAGE_SIZE));
-	if(minv >= maxv) {
-		printf("VM: 1 minv: 0x%lx maxv: 0x%lx length: 0x%lx\n",
-			minv, maxv, length);
+	/* Avoid wrapping the exclusive end or an impossible fixed request. */
+	if (!length || length % VM_PAGE_SIZE || minv % VM_PAGE_SIZE)
+		return SLOT_FAIL;
+	if (maxv == 0) {
+		if (length > (vir_bytes)-1 - minv)
+			return SLOT_FAIL;
+		maxv = minv + length;
 	}
-
-	assert(minv < maxv);
-
-	if(minv + length > maxv)
+	if (minv >= maxv || length > maxv - minv)
 		return SLOT_FAIL;
 
 #define FREEVRANGE_TRY(rangestart, rangeend) {		\
@@ -347,13 +330,17 @@ static vir_bytes region_find_slot_range(struct vmproc *vmp,
 		foundflag = 1;					\
 	} }
 
-#define FREEVRANGE(start, end) {					\
-	assert(!foundflag);						\
-	FREEVRANGE_TRY(((start)+VM_PAGE_SIZE), ((end)-VM_PAGE_SIZE));	\
-	if(!foundflag) {						\
-		FREEVRANGE_TRY((start), (end));				\
-	}								\
+#define FREEVRANGE(start, end) { \
+	vir_bytes gapstart = (start), gapend = (end); \
+	assert(!foundflag); \
+	if (gapend > gapstart && gapend - gapstart >= 2 * VM_PAGE_SIZE) { \
+		FREEVRANGE_TRY(gapstart + VM_PAGE_SIZE, gapend - VM_PAGE_SIZE); \
+	} \
+	if(!foundflag) { \
+		FREEVRANGE_TRY(gapstart, gapend); \
+	} \
 }
+
 
 	/* find region after maxv. */
 	region_start_iter(&vmp->vm_regions_avl, &iter, maxv, AVL_GREATER_EQUAL);
@@ -1008,12 +995,15 @@ int map_proc_copy_range(struct vmproc *dst, struct vmproc *src,
 
 int map_region_extend_upto_v(struct vmproc *vmp, vir_bytes v)
 {
-	vir_bytes offset = v, limit, extralen;
+	vir_bytes offset, limit, extralen;
+	uint64_t rounded;
 	struct vir_region *vr, *nextvr;
 	struct phys_region **newpr;
 	int newslots, prevslots, addedslots, r;
 
-	offset = roundup(offset, VM_PAGE_SIZE);
+	if (!vm_checked_round_up(v, VM_PAGE_SIZE, (vir_bytes)-1, &rounded))
+		return ENOMEM;
+	offset = (vir_bytes)rounded;
 
 	if(!(vr = region_search(&vmp->vm_regions_avl, offset, AVL_LESS))) {
 		printf("VM: nothing to extend\n");
@@ -1032,10 +1022,7 @@ int map_region_extend_upto_v(struct vmproc *vmp, vir_bytes v)
 	extralen = offset - limit;
 	assert(extralen > 0);
 
-	if((nextvr = getnextvr(vr))) {
-		assert(offset <= nextvr->vaddr);
-	}
-
+	nextvr = getnextvr(vr);
 	if(nextvr && nextvr->vaddr < offset) {
 		printf("VM: can't grow into next region\n");
 		return ENOMEM;
@@ -1076,18 +1063,31 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
  * memory it used to reference if any.
  */
 	vir_bytes regionstart;
-	int freeslots = phys_slot(len);
+	int freeslots;
 
 	SANITYCHECK(SCL_FUNCTIONS);
 
-	if(offset+len > r->length || (len % VM_PAGE_SIZE)) {
-		printf("VM: bogus length 0x%lx\n", len);
+	/* Only whole regions or prefixes/suffixes may reach this function.
+	 * The caller splits interior holes before invoking it. */
+	if (!vm_unmap_shape(r->length, offset, len, VM_PAGE_SIZE))
 		return EINVAL;
-	}
-
+	freeslots = phys_slot(len);
 	regionstart = r->vaddr + offset;
 
-	/* unreference its memory */
+	/* Reject unsupported prefix shrinking before dropping any reference.
+	 * Existing low-shrink callbacks adjust metadata, not page tables. */
+	if (offset == 0 && len < r->length) {
+		if (!r->def_memtype->ev_lowshrink ||
+		    r->def_memtype->ev_lowshrink(r, len) != OK)
+			return EINVAL;
+	}
+
+	/* A plain MAP_NONE clear does not allocate page tables. Remove
+	 * mappings before freeing their underlying physical references. */
+	if (pt_writemap(vmp, &vmp->vm_pt, regionstart,
+	    MAP_NONE, len, 0, WMF_OVERWRITE) != OK)
+		return ENOMEM;
+
 	map_subfree(r, offset, len);
 
 	/* if unmap was at start/end of this region, it actually shrinks */
@@ -1099,18 +1099,6 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
 		struct phys_region *pr;
 		vir_bytes voffset;
 		int remslots;
-
-		if(!r->def_memtype->ev_lowshrink) {
-			printf("VM: low-shrinking not implemented for %s\n",
-				r->def_memtype->name);
-			return EINVAL;
-		}
-
-		if(r->def_memtype->ev_lowshrink(r, len) != OK) {
-			printf("VM: low-shrinking failed for %s\n",
-				r->def_memtype->name);
-			return EINVAL;
-		}
 
 		region_remove(&vmp->vm_regions_avl, r->vaddr);
 
@@ -1146,12 +1134,6 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
 	}
 
 	SANITYCHECK(SCL_DETAIL);
-
-	if(pt_writemap(vmp, &vmp->vm_pt, regionstart,
-	  MAP_NONE, len, 0, WMF_OVERWRITE) != OK) {
-	    printf("VM: map_unmap_region: pt_writemap failed\n");
-	    return ENOMEM;
-	}
 
 	SANITYCHECK(SCL_FUNCTIONS);
 
@@ -1224,17 +1206,17 @@ static int split_region(struct vmproc *vmp, struct vir_region *vr,
 
 int map_unmap_range(struct vmproc *vmp, vir_bytes unmap_start, vir_bytes length)
 {
-	vir_bytes o = unmap_start % VM_PAGE_SIZE, unmap_limit;
+	vir_bytes unmap_limit;
+	uint64_t base, rounded;
 	region_iter v_iter;
 	struct vir_region *vr, *nextvr;
 
-	unmap_start -= o;
-	length += o;
-	length = roundup(length, VM_PAGE_SIZE);
-	unmap_limit = length + unmap_start;
-
-	if(length < VM_PAGE_SIZE) return EINVAL;
-	if(unmap_limit <= unmap_start) return EINVAL;
+	if (!vm_checked_page_range(unmap_start, length, VM_PAGE_SIZE,
+	    (vir_bytes)-1, &base, &rounded))
+		return EINVAL;
+	unmap_start = (vir_bytes)base;
+	length = (vir_bytes)rounded;
+	unmap_limit = unmap_start + length;
 
 	region_start_iter(&vmp->vm_regions_avl, &v_iter, unmap_start, AVL_LESS_EQUAL);
 
@@ -1556,3 +1538,4 @@ unsigned int physregions(struct vir_region *vr)
 	}
 	return n;
 }
+
