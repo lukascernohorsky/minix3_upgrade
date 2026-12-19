@@ -31,6 +31,7 @@
 #include "proto.h"
 #include "util.h"
 #include "region.h"
+#include "checked_range.h"
 
 
 static struct vir_region *mmap_region(struct vmproc *vmp, vir_bytes addr,
@@ -39,6 +40,7 @@ static struct vir_region *mmap_region(struct vmproc *vmp, vir_bytes addr,
 {
 	u32_t mfflags = 0;
 	struct vir_region *vr = NULL;
+	uint64_t rounded;
 
 	if(vmm_flags & MAP_LOWER16M) vrflags |= VR_LOWER16MB;
 	if(vmm_flags & MAP_LOWER1M)  vrflags |= VR_LOWER1MB;
@@ -49,12 +51,12 @@ static struct vir_region *mmap_region(struct vmproc *vmp, vir_bytes addr,
 		vrflags |= VR_UNINITIALIZED;
 	}
 
-	if(len <= 0) {
+	if (!len || !vm_checked_round_up(len, VM_PAGE_SIZE,
+	    (vir_bytes)-1, &rounded))
 		return NULL;
-	}
-
-	if(len % VM_PAGE_SIZE)
-		len += VM_PAGE_SIZE - (len % VM_PAGE_SIZE);
+	len = (size_t)rounded;
+	if ((vmm_flags & MAP_FIXED) && addr % VM_PAGE_SIZE)
+		return NULL;
 
 	if (addr && (vmm_flags & MAP_FIXED)) {
 		int r = map_unmap_range(vmp, addr, len);
@@ -89,18 +91,22 @@ static int mmap_file(struct vmproc *vmp,
 /* VFS has replied to a VMVFSREQ_FDLOOKUP request. */
 	struct vir_region *vr;
 	u64_t page_offset;
+	uint64_t base, rounded;
 	int result = OK;
 	u32_t vrflags = 0;
 
 	if(writable) vrflags |= VR_WRITABLE;
 
-	/* Do some page alignments. */
-	if((page_offset = (file_offset % VM_PAGE_SIZE))) {
-		file_offset -= page_offset;
-		len += page_offset;
-	}
-
-	len = roundup(len, VM_PAGE_SIZE);
+	/* File offsets are signed; align the length plus intra-page offset
+	 * without wrapping the guest's virtual address width. */
+	if (file_offset < 0)
+		return EINVAL;
+	page_offset = file_offset % VM_PAGE_SIZE;
+	if (!vm_checked_page_range(page_offset, len, VM_PAGE_SIZE,
+	    (vir_bytes)-1, &base, &rounded))
+		return EINVAL;
+	file_offset -= page_offset;
+	len = (vir_bytes)rounded;
 
 	/* All numbers should be page-aligned now. */
 	assert(!(len % VM_PAGE_SIZE));
@@ -252,6 +258,14 @@ int do_mmap(message *m)
 			return ENOMEM;
 		}
 	} else {
+		uint64_t base, rounded;
+
+		/* Reject invalid file ranges before requesting an FD from VFS. */
+		if (m->m_mmap.offset < 0 ||
+		    !vm_checked_page_range(m->m_mmap.offset % VM_PAGE_SIZE,
+		    len, VM_PAGE_SIZE, (vir_bytes)-1, &base, &rounded))
+			return EINVAL;
+
 		/* File mapping might be disabled */
 		if(!enable_filemap) return ENXIO;
 
@@ -515,6 +529,7 @@ int do_munmap(message *m)
         struct vmproc *vmp;
 	struct vir_region *vr;
         vir_bytes addr, len;
+	uint64_t base, rounded;
 	endpoint_t target = SELF;
 
 	if(m->m_type == VM_UNMAP_PHYS) {
@@ -532,27 +547,39 @@ int do_munmap(message *m)
 
         vmp = &vmproc[n];
 
-	if(m->m_source == VM_PROC_NR) {
-		/* VM munmap is a special case, the region we want to
-		 * munmap may or may not be there in our data structures,
-		 * depending on whether this is an updated VM instance or not.
-		 */
-		if(!region_search_root(&vmp->vm_regions_avl)) {
-			munmap_vm_lin(addr, m->VMUM_LEN);
-		}
-		else if((vr = map_lookup(vmp, addr, NULL))) {
-			if(map_unmap_region(vmp, vr, 0, m->VMUM_LEN) != OK) {
-				printf("VM: self map_unmap_region failed\n");
-			}
-		}
-		return SUSPEND;
-	}
-
+	/* Decode the address BEFORE the VM-self path. Previously addr was
+	 * uninitialized there, so libc's own unmap could select an unrelated
+	 * region or use a random linear address. */
 	if(m->m_type == VM_UNMAP_PHYS) {
 		addr = (vir_bytes) m->m_lsys_vm_unmap_phys.vaddr;
 	} else if(m->m_type == VM_SHM_UNMAP) {
 		addr = (vir_bytes) m->m_lc_vm_shm_unmap.addr;
-	} else	addr = (vir_bytes) m->VMUM_ADDR;
+	} else addr = (vir_bytes) m->VMUM_ADDR;
+
+	if(m->m_source == VM_PROC_NR) {
+		/* Self-unmaps are asynchronous and must not allocate a split
+		 * region recursively inside the VM allocator. */
+		if (addr % VM_PAGE_SIZE ||
+		    !vm_checked_page_range(addr, m->VMUM_LEN, VM_PAGE_SIZE,
+		    (vir_bytes)-1, &base, &rounded)) {
+			printf("VM: invalid self-unmap range\n");
+			return SUSPEND;
+		}
+		len = (vir_bytes)rounded;
+		if(!region_search_root(&vmp->vm_regions_avl)) {
+			munmap_vm_lin(addr, len);
+		}
+		else if((vr = map_lookup(vmp, addr, NULL))) {
+			vir_bytes offset = addr - vr->vaddr;
+			/* The requested range must stay in this region and
+			 * touch an edge; never discard an unrelated prefix. */
+			if (len > vr->length - offset ||
+			    (offset && len != vr->length - offset) ||
+			    map_unmap_region(vmp, vr, offset, len) != OK)
+				printf("VM: self map_unmap_region failed\n");
+		}
+		return SUSPEND;
+	}
 
 	if(addr % VM_PAGE_SIZE)
 		return EFAULT;
@@ -566,8 +593,9 @@ int do_munmap(message *m)
 	                return EFAULT;
 		}
 		len = vr->length;
-	} else len = roundup(m->VMUM_LEN, VM_PAGE_SIZE);
+	} else len = m->VMUM_LEN; /* map_unmap_range checks rounding. */
 
 	return map_unmap_range(vmp, addr, len);
 }
+
 
