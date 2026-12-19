@@ -1,7 +1,7 @@
 name: MINIX clean end-to-end build
 on:
   push:
-    branches: [build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id]
+    branches: [build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id, ci/uefi-acpi-20261219]
   workflow_dispatch:
     inputs:
       reinstall:
@@ -274,13 +274,6 @@ jobs:
             .ci-image-manifest
             .ci-boot-modules
           key: ${{ steps.build-config.outputs.images_key }}
-      - name: Reinstall from serial USB on an existing MINIX partition
-        if: github.event_name == 'workflow_dispatch' && inputs.reinstall
-        shell: bash
-        run: |
-          bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso reinstall.img "${{ steps.build-config.outputs.path }}/bin"
-          python3 releasetools/test_minix_uefi.py --reinstall reinstall.img \
-            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/reinstall"
       - name: Build and verify USB RAM installation to SATA, no CD
         id: usb-install
         if: github.ref == 'refs/heads/test/uefi-usb-installer' || github.ref == 'refs/heads/fix/vm-unmap-prefix' || github.ref == 'refs/heads/fix/signal-runtime'
@@ -388,6 +381,23 @@ jobs:
           cat "$RUNNER_TEMP/minix-results/uefi-install-test.log"
           printf 'BIOS exit=%s; UEFI HDD exit=%s; UEFI ISO exit=%s; UEFI install exit=%s\n' "$bios_status" "$uefi_status" "$uefi_cd_status" "$uefi_install_status"
           test "$bios_status" -eq 0 && test "$uefi_status" -eq 0 && test "$uefi_cd_status" -eq 0 && test "$uefi_install_status" -eq 0
+      - name: Reinstall from serial USB on an existing MINIX partition
+        id: reinstall
+        if: (github.event_name == 'workflow_dispatch' && inputs.reinstall) || github.ref == 'refs/heads/ci/uefi-acpi-20261219'
+        shell: bash
+        run: |
+          bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso minix_x86_usb.img "${{ steps.build-config.outputs.path }}/bin"
+          python3 releasetools/test_minix_uefi.py --reinstall minix_x86_usb.img \
+            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/reinstall"
+          mkdir -p "$RUNNER_TEMP/minix-reinstall-image"
+          sha256sum minix_x86_usb.img > "$RUNNER_TEMP/minix-reinstall-image/SHA256SUMS.raw"
+          gzip -1 -c minix_x86_usb.img > "$RUNNER_TEMP/minix-reinstall-image/minix_x86_usb.img.gz"
+      - uses: actions/upload-artifact@v4
+        if: steps.reinstall.outcome == 'success'
+        with:
+          name: minix-usb-reinstall-image
+          path: ${{ runner.temp }}/minix-reinstall-image
+          compression-level: 0
       - name: Symbolize MINIX kernel boot timeouts
         if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
         shell: bash
