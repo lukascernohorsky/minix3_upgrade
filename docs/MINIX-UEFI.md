@@ -396,3 +396,21 @@ backup or prevent unrelated raw-write tools from modifying a disk.
 Host tests cover protective/hybrid MBRs, EFI entries, damaged/absent MBR,
 primary and backup GPT headers, short reads, large byte offsets,
 unsupported sizes and stale metadata.
+
+### Legacy automatic region selection: checked MBR extents
+
+Before offering regions, autopart now validates that every populated
+primary extent starts beyond the MBR, has positive size, is contained
+in the real disk capacity and does not overlap another primary. A
+nonempty partition table with an invalid MBR signature is rejected
+instead of being automatically reset. Unknown CHS geometry is also
+rejected: use expert repair on a backed-up disk.
+
+Free ranges are computed and rounded using 64-bit half-open arithmetic
+before conversion to the old signed sector representation. Gaps that
+disappear during cylinder alignment are not offered. This retains the
+first-track reserve and avoids wrapping tiny gaps near the signed
+sector limit. The proposed table is validated again before writing.
+Menu input is checked for integer overflow and trailing garbage.
+The automatic editor still uses the conservative legacy disk cap;
+the native GPT writer is not affected.

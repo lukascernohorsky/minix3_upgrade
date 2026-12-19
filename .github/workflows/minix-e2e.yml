@@ -79,6 +79,7 @@ jobs:
           sh releasetools/test_devsize.sh
           sh releasetools/test_setup_gpt.sh
           python3 releasetools/test_legacy_guard.py
+          sh releasetools/test_autopart_regions.sh
           python3 releasetools/test_minix_uefi_display.py --self-test
       - name: Host prerequisites
         shell: bash
