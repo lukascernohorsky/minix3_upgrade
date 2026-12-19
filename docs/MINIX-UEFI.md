@@ -66,3 +66,27 @@ fresh firmware variables, without the ISO. It checks the mounted root,
 The ordinary BIOS `setup` flow and prebuilt UEFI HDD remain separate
 gates. Existing-disk installation, GPT, EFI upgrades and physical hardware
 remain outside this profile.
+
+
+## Native UEFI ACPI handoff
+
+The MINIX x64 EFI profile discovers the ACPI 2.x RSDP via the firmware
+configuration table, falling back to the ACPI 1.0 GUID. Both checksums
+are validated for an extended RSDP. A copy remains in ACPI-reclaim memory
+below the i386 kernel mapping and is passed as `acpirsdp` via the existing
+Multiboot1 command line; ACPI table memory remains excluded from the RAM
+allocator. BIOS loaders continue using the EBDA and BIOS ROM scan.
+
+The early kernel accepts validated XSDT or RSDT entries and checks table
+lengths and checksums. Unrepresentable addresses are rejected rather than
+truncated. The legacy poweroff path accepts only bounded constant S5
+packages; general AML and hardware-reduced ACPI are not implemented by
+this early parser. The userspace ACPI service receives the physical RSDP
+address through the existing machine information ABI.
+
+Host fixtures: `sh releasetools/test_efi_acpi.sh`. With
+`MINIX_REQUIRE_UEFI_ACPI=1`, the native OVMF boot harness requires
+`ACPI: UEFI RSDP, XSDT, ... valid tables` (or RSDT) before login.
+Physical firmware, full power-management support, and tables entirely
+above the 32-bit addressable range still require validation or further
+development.

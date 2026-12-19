@@ -590,6 +590,16 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                     collect_qmp()
                     raise RuntimeError("AHCI boot could not open the root device for fsck")
                 if phase == "boot" and re.fullmatch(r"(?:[\w.-]+ )?login:", current, re.I):
+                    # Keep diagnostics using historical images compatible; all
+                    # newly built images in CI must prove the native handoff.
+                    if os.environ.get("MINIX_REQUIRE_UEFI_ACPI") == "1":
+                        match = re.search(
+                            r"(?m)^ACPI: UEFI RSDP, (XSDT|RSDT), ([1-9][0-9]*) valid tables$", clean)
+                        if (not match or
+                                "WARNING : Cannot configure ACPI" in clean):
+                            raise RuntimeError("native UEFI ACPI table discovery not verified")
+                        status["acpi"] = {"source": "UEFI", "root": match.group(1),
+                                          "tables": int(match.group(2))}
                     if (args.installed and not args.runtime_check and
                             f"MINIX boot: MBR {signature} selected {device}p0s0" not in clean):
                         raise RuntimeError("installed root was not resolved by MBR signature")

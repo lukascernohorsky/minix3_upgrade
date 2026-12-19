@@ -25,6 +25,7 @@ jobs:
     env:
       JOBS: '2'
       CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
+      MINIX_REQUIRE_UEFI_ACPI: '1'
       LC_ALL: C
       TZ: UTC
     steps:
@@ -58,6 +59,7 @@ jobs:
           sh releasetools/test_setup_mountpoint.sh
           sh releasetools/test_setup_sets.sh
           sh releasetools/test_efi_rtc.sh
+          sh releasetools/test_efi_acpi.sh
           sh releasetools/test_efi_disk.sh
           python3 releasetools/test_minix_uefi_display.py --self-test
       - name: Host prerequisites

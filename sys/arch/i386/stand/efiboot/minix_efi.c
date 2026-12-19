@@ -16,6 +16,8 @@
 #define MAX_FILE (64UL * 1024 * 1024)
 #define MAX_USB_MEMORY_MODULE (896UL * 1024 * 1024)
 #define MAP_BYTES (128UL * 1024)
+/* The early i386 kernel maps itself high; preserve RSDP below that range. */
+#define ACPI_LIMIT 0xf0000000UL
 #define MAX_MODULES 12
 #define MB_MAGIC 0x2badb002U
 #define MB_HEADER 0x1badb002U
@@ -67,6 +69,76 @@ static const char *const names[MAX_MODULES] = {
 #define BOOT_ARGS "kernel rootdevname=c0d0p0"
 #endif
 static const char serial_argument[] = " console=tty00 serial_only=1";
+
+/* Prefer the ACPI 2.0+ configuration table and fall back to ACPI 1.0. */
+static const EFI_GUID acpi_guids[] = {
+    {0x8868e871, 0xe4f1, 0x11d3, {0xbc, 0x22, 0, 0x80, 0xc7, 0x3c, 0x88, 0x81}},
+    {0xeb9d2d30, 0x2d88, 0x11d3, {0x9a, 0x16, 0, 0x90, 0x27, 0x3f, 0xc1, 0x4d}},
+};
+
+static int
+rsdp_checksum(const UINT8 *p, UINTN length)
+{
+    UINT8 sum = 0;
+    while (length--) sum += *p++;
+    return sum == 0;
+}
+
+static UINTN
+rsdp_length(const void *table)
+{
+    const UINT8 *p = table;
+    UINTN addr = (UINTN)table, n, i;
+    static const char sig[] = "RSD PTR ";
+
+    if (!addr || addr > ~(UINTN)0 - 20) return 0;
+    for (i = 0; i < sizeof(sig) - 1; i++)
+        if (p[i] != (UINT8)sig[i]) return 0;
+    if (!rsdp_checksum(p, 20)) return 0;
+    if (p[15] < 2) return 20;
+    if (addr > ~(UINTN)0 - 36) return 0;
+    n = p[20] | ((UINTN)p[21] << 8) | ((UINTN)p[22] << 16) |
+        ((UINTN)p[23] << 24);
+    if (n < 36 || n > PAGE || n > ~(UINTN)0 - addr ||
+        !rsdp_checksum(p, n))
+        return 0;
+    return n;
+}
+
+static const void *
+efi_acpi_rsdp(const EFI_SYSTEM_TABLE *system, UINTN *length)
+{
+    UINTN guid, i;
+    *length = 0;
+    if (system->ConfigurationTable == NULL) return NULL;
+    for (guid = 0; guid < sizeof(acpi_guids) / sizeof(acpi_guids[0]); guid++) {
+        for (i = 0; i < system->NumberOfTableEntries; i++) {
+            const EFI_CONFIGURATION_TABLE *entry = &system->ConfigurationTable[i];
+            if (CompareMem((void *)&entry->VendorGuid,
+                          (void *)&acpi_guids[guid], sizeof(EFI_GUID)) != 0)
+                continue;
+            *length = rsdp_length(entry->VendorTable);
+            if (*length && (guid != 0 || *length >= 36))
+                return entry->VendorTable;
+        }
+    }
+    *length = 0;
+    return NULL;
+}
+
+static void
+append_acpi_rsdp(char *out, uint32_t address)
+{
+    static const char prefix[] = " acpirsdp=";
+    static const char hex[] = "0123456789abcdef";
+    UINTN i;
+
+    copy_bytes(out, prefix, sizeof(prefix) - 1);
+    out += sizeof(prefix) - 1;
+    for (i = 0; i < 8; i++)
+        out[i] = hex[(address >> (28 - i * 4)) & 15];
+    out[8] = 0;
+}
 
 #ifdef MINIX_EFI_DISPLAY
 static char *
@@ -224,7 +296,7 @@ extern uint32_t multiboot64_size;
 typedef void (*handoff_fn)(UINTN, UINTN, uint32_t);
 
 struct allocation { EFI_PHYSICAL_ADDRESS addr; UINTN pages; };
-static struct allocation allocations[MAX_MODULES + 4];
+static struct allocation allocations[MAX_MODULES + 5];
 static UINTN allocated;
 
 static EFI_STATUS
@@ -236,7 +308,7 @@ pages(EFI_ALLOCATE_TYPE how, EFI_MEMORY_TYPE type, UINTN bytes,
     if (!n || allocated >= sizeof(allocations) / sizeof(allocations[0]))
         return EFI_OUT_OF_RESOURCES;
     if (how == AllocateMaxAddress)
-        *address = LIMIT - 1;
+        *address = type == EfiACPIReclaimMemory ? ACPI_LIMIT - 1 : LIMIT - 1;
     s = uefi_call_wrapper(BS->AllocatePages, 4, how, type, n, address);
     if (!EFI_ERROR(s)) {
         allocations[allocated++] = (struct allocation){*address, n};
@@ -493,6 +565,29 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
 #else
     copy_bytes(h->cmdline + arg_end, serial_argument, sizeof(serial_argument));
 #endif
+    /* Preserve RSDP beyond ExitBootServices in memory excluded from RAM
+     * allocation by make_map(). The ACPI tables remain in firmware memory. */
+    {
+        UINTN rsdp_bytes = 0;
+        const void *rsdp = efi_acpi_rsdp(system, &rsdp_bytes);
+        if (rsdp != NULL) {
+            s = pages(AllocateMaxAddress, EfiACPIReclaimMemory, rsdp_bytes, &addr);
+            if (!EFI_ERROR(s)) {
+                SetMem((void *)(UINTN)addr, PAGE, 0);
+                copy_bytes((void *)(UINTN)addr, rsdp, rsdp_bytes);
+                arg_end = 0;
+                while (h->cmdline[arg_end]) arg_end++;
+                if (sizeof(h->cmdline) - arg_end >= sizeof(" acpirsdp=00000000")) {
+                    append_acpi_rsdp(h->cmdline + arg_end, (uint32_t)addr);
+                    Print(L"MINIX: ACPI RSDP from UEFI configuration table\r\n");
+                }
+            } else {
+                Print(L"MINIX: unable to preserve ACPI RSDP\r\n");
+            }
+        } else {
+            Print(L"MINIX: no usable UEFI ACPI configuration table\r\n");
+        }
+    }
     h->info.flags = 0x4d; /* memory, command line, modules, memory map */
     h->info.cmdline = (uint32_t)(UINTN)h->cmdline;
     h->info.mods_count = MAX_MODULES;

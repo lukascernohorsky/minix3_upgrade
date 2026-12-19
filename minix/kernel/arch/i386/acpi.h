@@ -11,7 +11,10 @@ struct acpi_rsdp {
 	u8_t	revision;
 	u32_t	rsdt_addr;
 	u32_t	length;
-}; 
+	u64_t	xsdt_addr;
+	u8_t	extended_checksum;
+	u8_t	reserved[3];
+} __attribute__((packed));
 
 #define ACPI_SDT_SIGNATURE_LEN	4
 
@@ -28,7 +31,7 @@ struct acpi_sdt_header {
 	u32_t	oem_revision;
 	u32_t	creator_id;
 	u32_t	creator_revision;
-};
+} __attribute__((packed));
 
 struct acpi_generic_address {
 	u8_t address_space_id;
@@ -36,7 +39,7 @@ struct acpi_generic_address {
 	u8_t register_bit_offset;
 	u8_t access_size;
 	u64_t address;
-};
+} __attribute__((packed));
 
 struct acpi_fadt_header
 {
@@ -92,13 +95,13 @@ struct acpi_fadt_header
 	struct acpi_generic_address xpm_tmr_blk;
 	struct acpi_generic_address xgpe0_blk;
 	struct acpi_generic_address xgpe1_blk;
-};
+} __attribute__((packed));
 
 struct acpi_madt_hdr {
 	struct acpi_sdt_header	hdr;
 	u32_t			local_apic_address;
 	u32_t			flags;
-};
+} __attribute__((packed));
 
 #define ACPI_MADT_TYPE_LAPIC		0
 #define ACPI_MADT_TYPE_IOAPIC		1
@@ -122,7 +125,7 @@ struct acpi_madt_lapic {
 	u8_t	acpi_cpu_id;
 	u8_t	apic_id;
 	u32_t	flags;
-};
+} __attribute__((packed));
 
 struct acpi_madt_ioapic {
 	struct acpi_madt_item_hdr hdr;
@@ -130,7 +133,7 @@ struct acpi_madt_ioapic {
 	u8_t	__reserved;
 	u32_t	address;
 	u32_t	global_int_base;
-};
+} __attribute__((packed));
 
 struct acpi_madt_int_src {
 	struct acpi_madt_item_hdr hdr;
@@ -138,13 +141,13 @@ struct acpi_madt_int_src {
 	u8_t	bus_int;
 	u32_t	global_int;
 	u16_t	mps_flags;
-};
+} __attribute__((packed));
 
 struct acpi_madt_nmi {
 	struct acpi_madt_item_hdr hdr;
 	u16_t	flags;
 	u32_t	global_int;
-};
+} __attribute__((packed));
 
 void acpi_init(void);
 
