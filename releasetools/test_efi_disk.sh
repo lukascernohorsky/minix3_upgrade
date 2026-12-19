@@ -37,11 +37,30 @@ root=/dev/unknown
 if efi_fstab "$work/table"; then exit 1; fi
 cmp "$work/original" "$work/table"
 
+# Direct GPT root fstab uses a separate marker and preserves custom mounts.
+cat > "$work/gpt-table" <<'TABLE'
+/dev/c0d1p1 / mfs rw 0 1
+/dev/c0d1p3 /usr mfs rw 0 2
+/dev/c0d1p2 /home mfs rw 0 2
+/dev/c0d1p0 /efi msdos rw 0 0
+# MINIX EFI GPT follow root disk
+TABLE
+cp "$work/gpt-table" "$work/gpt-original"
+root=/dev/c0d7p1
+efi_fstab "$work/gpt-table"
+sed '1,3s/c0d1/c0d7/' "$work/gpt-original" > "$work/gpt-expected"
+cmp "$work/gpt-table" "$work/gpt-expected"
+root=/dev/c0d0p0s0
+if efi_fstab "$work/gpt-table"; then exit 1; fi
+cmp "$work/gpt-table" "$work/gpt-expected"
+
 # Compile the production path decoder against synthetic UEFI nodes.
 cat > "$work/path.c" <<'C'
 #include <assert.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <string.h>
+#define copy_bytes memcpy
 typedef unsigned long UINTN;
 typedef uint8_t UINT8;
 typedef int BOOLEAN, EFI_STATUS;
@@ -67,7 +86,7 @@ typedef struct { UINT8 data[10]; } SATA_DEVICE_PATH;
 #define MEDIA_DEVICE_PATH 4
 #define MEDIA_HARDDRIVE_DP 1
 C
-sed -n '/^boot_mbr(EFI_HANDLE/,/^}/p' sys/arch/i386/stand/efiboot/minix_efi.c > "$work/mbr-body"
+sed -n '/^boot_identity(EFI_HANDLE/,/^}/p' sys/arch/i386/stand/efiboot/minix_efi.c > "$work/mbr-body"
 echo 'static EFI_STATUS' >> "$work/path.c"
 cat "$work/mbr-body" >> "$work/path.c"
 sed -n '/^boot_disk(EFI_HANDLE/,/^}/p' sys/arch/i386/stand/efiboot/minix_efi.c > "$work/body"
@@ -78,15 +97,19 @@ int main(void) {
     UINT8 path[] = {1,1,4,0, 3,18,10,0,1,0,255,255,0,0, 127,255,4,0};
     UINT8 ide[] = {3,1,8,0,0,1,0,0, 127,255,4,0};
     UINT8 hd[46] = {4,1,42,0,[24]=0x12,0xab,0,0xff,[40]=1,1,127,255,4,0};
-    char id[9] = {0};
-    assert(boot_mbr(hd,id)==0 && !__builtin_strcmp(id,"12ab00ff"));
+    char id[64] = {0};
+    assert(boot_identity(hd,id,sizeof(id))==0 && !strcmp(id,"kernel rootmbr=12ab00ff"));
     hd[41]=2;
-    assert(boot_mbr(hd,id)==EFI_UNSUPPORTED);
-    hd[41]=1;
-    hd[24]=hd[25]=hd[27]=0;
-    assert(boot_mbr(hd,id)==EFI_UNSUPPORTED);
+    assert(boot_identity(hd,id,sizeof(id))==EFI_UNSUPPORTED);
+    hd[40]=2;
+    hd[39]=0x42;
+    assert(boot_identity(hd,id,sizeof(id))==0);
+    assert(!strcmp(id,"kernel rootesp=12ab00ff000000000000000000000042"));
+    assert(boot_identity(hd,id,10)==EFI_INVALID_PARAMETER);
+    memset(hd+24,0,16);
+    assert(boot_identity(hd,id,sizeof(id))==EFI_UNSUPPORTED);
     hd[2]=24;
-    assert(boot_mbr(hd,id)==EFI_UNSUPPORTED);
+    assert(boot_identity(hd,id,sizeof(id))==EFI_INVALID_PARAMETER);
     BOOLEAN sata;
     UINTN d;
     assert(boot_disk(path,&sata,&d)==0 && sata && d==1);
@@ -139,3 +162,35 @@ cc -Wall -Wextra -Werror -Iminix/include -Iminix/commands/cdprobe "$work/probe.c
     if ./probe -M 00000000; then exit 1; fi
 )
 echo 'MBR signature fixtures passed'
+
+PYTHONPATH=releasetools python3 - "$work" <<'PYTEST'
+import pathlib
+import sys
+from test_gpt_probe import image, GUID
+p=pathlib.Path(sys.argv[1])
+(p/"gpt-good").write_bytes(image(profile=True))
+(p/"gpt-wrong").write_bytes(image())
+bad=image(profile=True); bad[-512+16] ^= 1
+(p/"gpt-badcrc").write_bytes(bad)
+(p/"esp-id").write_text(GUID.hex())
+PYTEST
+(
+    cd "$work"
+    id=$(cat esp-id)
+    cp gpt-good devc0d1
+    test "$(./probe -P "$id")" = /dev/c0d1p1
+    mv devc0d1 devc0d7
+    test "$(./probe -P "$id")" = /dev/c0d7p1
+    cmp devc0d7 gpt-good
+    cp devc0d7 devc0d0
+    if ./probe -P "$id"; then exit 1; fi
+    rm devc0d0 devc0d7
+    cp gpt-wrong devc0d0
+    if ./probe -P "$id"; then exit 1; fi
+    cp gpt-badcrc devc0d0
+    if ./probe -P "$id"; then exit 1; fi
+    rm devc0d0
+    if ./probe -P "$id"; then exit 1; fi
+    if ./probe -P 00000000000000000000000000000000; then exit 1; fi
+)
+echo 'GPT boot identity fixtures passed'
