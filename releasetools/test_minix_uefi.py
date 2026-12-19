@@ -53,7 +53,7 @@ parser.add_argument("--storage-only", action="store_true",
 parser.add_argument("--runtime-memory", type=int, choices=(512, 1024, 2048), default=2048,
                     help="RAM in MiB for independent compiler diagnostics")
 parser.add_argument("--runtime-check", choices=("elf", "kernel-symbols", "ldd-small", "ldd-cc",
-                    "cc-version", "compile-run", "static-compile", "cxx-compile", "parallel-vm", "service-refresh", "isolation", "vm-prefix"),
+                    "cc-version", "compile-run", "static-compile", "cxx-compile", "parallel-vm", "service-refresh", "isolation", "vm-prefix", "vm-range", "vm-unmap-ownership"),
                     help="run one independent compiler diagnostic on an installed snapshot")
 parser.add_argument("--usb-install", action="store_true",
                     help="install to a SATA target from a RAM-root USB image")
@@ -416,6 +416,8 @@ if args.runtime_check:
         "ldd-cc": "ldd /usr/bin/cc",
         "cc-version": "cc --version",
         "vm-prefix": "/usr/tests/minix-posix/test74 --prefix-unmap",
+        "vm-range": "/usr/tests/minix-posix/test74 --invalid-range",
+        "vm-unmap-ownership": "/usr/tests/minix-posix/test74 --unmap-ownership",
         "compile-run": "d=/tmp/" + nonce + "; mkdir \"$d\" && cd \"$d\" && "
                        "printf '%s\\n' '#include <stdio.h>' "
                        "'int main(void){puts(\"MINIX_CC_OK\");return 0;}' > main.c && "
@@ -449,6 +451,8 @@ if args.runtime_check:
     expected = {
         "compile-run": r"(?m)^MINIX_CC_OK[ \t]*$",
         "vm-prefix": r"(?m)^MINIX_VM_PREFIX_OK[ \t]*$",
+        "vm-range": r"(?m)^MINIX_VM_RANGE_OK[ \t]*$",
+        "vm-unmap-ownership": r"(?m)^MINIX_VM_UNMAP_OWNERSHIP_OK[ \t]*$",
         "cc-version": r"(?im)^.*clang version ",
         "ldd-cc": r"(?m)^.*libc\.so\.12",
     }.get(args.runtime_check)

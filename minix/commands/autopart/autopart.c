@@ -32,6 +32,7 @@
 #include <termios.h>
 #include <stdarg.h>
 #include "../part/legacy_guard.h"
+#include "regions.h"
 
 /* Declare prototype. */
 void printstep(int step, char *message);
@@ -1410,114 +1411,73 @@ ssize_t boot_readwrite(int rw)
 	return r;
 }
 
-int cylinderalign(region_t *reg)
+/* Validate all populated primary extents before any region arithmetic.
+ * No disk-derived unsigned value is narrowed to an int until it is
+ * known to fit the actual disk and all other entries are disjoint. */
+static int
+regions_valid(void)
 {
-	if(reg->is_used_part) {
-		if(reg->used_part.lowsec != table[0].lowsec + sectors
-			&& (reg->used_part.lowsec % secpcyl)) {
-			int extra;
-			extra = secpcyl - (reg->used_part.lowsec % secpcyl);
-			reg->used_part.lowsec += extra;
-			reg->used_part.size -= extra;
-		}
-		if((reg->used_part.size+1) % secpcyl) {
-			reg->used_part.size -= secpcyl - ((reg->used_part.size + 1) % secpcyl);
-		}
-		return reg->used_part.size > 0;
-	}
+	struct autopart_extent extents[NR_PARTITIONS];
+	int i;
 
-	if(reg->free_sec_start != table[0].lowsec + sectors && (reg->free_sec_start % secpcyl)) {
-		/* Start is unaligned. Round up. */
-		reg->free_sec_start += secpcyl - (reg->free_sec_start % secpcyl);
+	if (!precise || table[0].lowsec != 0 ||
+	    heads < 1 || heads > 256 || sectors < 1 || sectors > 63 ||
+	    secpcyl != heads * sectors)
+		return 0;
+	for (i = 0; i < NR_PARTITIONS; i++) {
+		extents[i].used = table[i+1].sysind != NO_PART;
+		extents[i].start = table[i+1].lowsec;
+		extents[i].size = table[i+1].size;
 	}
-	if((reg->free_sec_last+1) % secpcyl) {
-		/* End is unaligned. Round down. */
-		reg->free_sec_last -= (reg->free_sec_last+1) % secpcyl;
-	}
-	
-	/* Return nonzero if anything remains of the region after rounding. */
-	return reg->free_sec_last > reg->free_sec_start;
+	return autopart_extents_valid(extents, NR_PARTITIONS, table[0].size);
 }
 
-void regionize(void)
+static void
+add_free_region(uint64_t start, uint64_t end)
 {
-	int free_sec, i, si;
+	region_t *r;
 
-	sort();
-
-	free_sec = table[0].lowsec + sectors;
-
-	/* Create region data used in autopart mode. */
-	free_regions = used_regions = nr_regions = nr_partitions = 0;
-	if(table[0].lowsec > table[sort_order[1]].lowsec &&
-		table[sort_order[1]].sysind != NO_PART) {
-		printf("\nSanity check failed on %s - first partition starts before disk.\n"
-			"Please use expert mode to correct it.\n", curdev->name);
-		exit(1);
+	if (nr_regions >= NR_REGIONS) return;
+	r = &regions[nr_regions];
+	if (autopart_align_free(start, end, sectors, secpcyl,
+	    &r->free_sec_start, &r->free_sec_last)) {
+		r->is_used_part = 0;
+		nr_regions++;
+		free_regions++;
 	}
-	for(si = 1; si <= NR_PARTITIONS; si++) {
+}
+
+int regionize(void)
+{
+	uint64_t free_sec, end;
+	int i, si;
+
+	free_regions = used_regions = nr_regions = nr_partitions = 0;
+	if (!regions_valid()) {
+		fprintf(stderr, "%s: invalid or overlapping MBR extents or geometry; use expert mode\n",
+		    curdev->name);
+		return 0;
+	}
+	sort();
+	free_sec = sectors; /* Keep at least the first track reserved. */
+	for (si = 1; si <= NR_PARTITIONS; si++) {
 		i = sort_order[si];
-		if(i < 1 || i > NR_PARTITIONS) {
-			printf("Sorry, something unexpected has happened (%d out of range).\n", i);
-			exit(1);
-		}
-
-		if(table[i].sysind == NO_PART)
-			break;
-
-		/* Free space before this partition? */
-		if(table[i].lowsec > free_sec) {
-			/* Free region before this partition. */
-			regions[nr_regions].free_sec_start = free_sec;
-			regions[nr_regions].free_sec_last = table[i].lowsec-1;
-			regions[nr_regions].is_used_part = 0;
-			if(cylinderalign(&regions[nr_regions])) {
-				nr_regions++;
-				free_regions++;
-			}
-		}
-
-		/* Sanity check. */
-		if(si > 1) {
-			if(table[i].lowsec < table[sort_order[si-1]].lowsec ||
-			   table[i].lowsec < table[sort_order[si-1]].lowsec + table[sort_order[si-1]].size) {
-				printf("\nSanity check failed on %s - partitions overlap.\n"
-					"Please use expert mode to correct it.\n", curdev->name);
-				exit(1);
-			}
-		}
-		if(table[i].size > table[0].size) {
-			printf("\nSanity check failed on %s - partition is larger than disk.\n"
-				"Please use expert mode to correct it.\n", curdev->name);
-			exit(1);
-		}
-		if(table[i].size < 1) {
-			printf("\nSanity check failed on %s - zero-sized partition.\n"
-				"Please use expert mode to correct it.\n", curdev->name);
-			exit(1);
-		} 
-
-		/* Remember used region. */
-		memcpy(&regions[nr_regions].used_part, &table[i], sizeof(table[i]));
-		free_sec = table[i].lowsec+table[i].size;
+		if (i < 1 || i > NR_PARTITIONS) return 0;
+		if (table[i].sysind == NO_PART) break;
+		if (table[i].lowsec > free_sec)
+			add_free_region(free_sec, table[i].lowsec);
+		if (nr_regions >= NR_REGIONS) return 0;
+		regions[nr_regions].used_part = table[i];
 		regions[nr_regions].is_used_part = 1;
 		regions[nr_regions].tableno = i;
 		nr_partitions++;
 		nr_regions++;
 		used_regions++;
+		end = (uint64_t)table[i].lowsec + table[i].size;
+		if (end > free_sec) free_sec = end;
 	}
-
-	/* Special case: space after partitions. */
-	if(free_sec <   table[0].lowsec + table[0].size-1) {
-		regions[nr_regions].free_sec_start = free_sec;
-		regions[nr_regions].free_sec_last = table[0].lowsec + table[0].size-1;
-		regions[nr_regions].is_used_part = 0;
-		if(cylinderalign(&regions[nr_regions])) {
-			nr_regions++;
-			free_regions++;
-		}
-	}
-
+	add_free_region(free_sec, table[0].size);
+	return 1;
 }
 
 void m_read(int ev, int *biosdrive)
@@ -1576,8 +1536,17 @@ void m_read(int ev, int *biosdrive)
 	memcpy(table+1, bootblock+PART_TABLE_OFF,
 					NR_PARTITIONS * sizeof(table[1]));
 	if (bootblock[510] != 0x55 || bootblock[511] != 0xAA) {
-		/* Invalid boot block, install bootstrap, wipe partition table.
-		 */
+		/* A damaged MBR with nonempty entries is not free space.
+		 * Leave repair to the explicitly selected expert editor. */
+		for (i = PART_TABLE_OFF; i < 510; i++) {
+			if (bootblock[i] != 0) {
+				fprintf(stderr, "%s: invalid MBR signature with existing entries\n",
+				    curdev->name);
+				close(device);
+				device = -1;
+				return;
+			}
+		}
 		memset(bootblock, 0, sizeof(bootblock));
 		installboot(bootblock, MASTERBOOT);
 		memset(table+1, 0, NR_PARTITIONS * sizeof(table[1]));
@@ -1602,7 +1571,10 @@ void m_read(int ev, int *biosdrive)
 		stat_end(5);
 	}
 
-	regionize();
+	if (!regionize()) {
+		close(device);
+		device = -1;
+	}
 }
 
 void m_write(int ev, object_t *op)
@@ -1628,6 +1600,8 @@ void m_write(int ev, object_t *op)
 		printf("You have changed an extended partition.  Bad Idea.");
 		stat_end(5);
 	}
+
+	if (!regions_valid()) return;
 
 	/* Recheck after the user's confirmation and before the first
 	 * sector write. A target may have changed since discovery. */
@@ -1913,12 +1887,11 @@ may_kill_region(void)
 	printregions(regions, 3, nr_partitions, free_regions, nr_regions, 1);
 	printf("\nEnter the region number to delete or ENTER to continue: ");
 	fflush(NULL);
-	fgets(line, sizeof(line)-2, stdin);
-	if(!isdigit(line[0]))
+	if (!fgets(line, sizeof(line)-2, stdin)) exit(1);
+	if(!isdigit((unsigned char)line[0]))
 		return 1;
 
-	r=atoi(line);
-	if(r < 0 || r >= nr_regions) {
+	if (!autopart_parse_index(line, nr_regions, &r)) {
 		printf("This choice is out of range.\n");
 		return 0;
 	}
@@ -1941,7 +1914,7 @@ may_kill_region(void)
 
 		table[i].sysind = NO_PART;
 		dirty = 1;
-		regionize();
+		if (!regionize()) exit(1);
 
 	/* User may go again. */
 	return 0;
@@ -1996,13 +1969,8 @@ select_region(void)
 				return NULL;
 			}
 
-			if(sscanf(line, "%d", &rn) != 1)  {
-				warn("invalid choice");
-				continue;
-			}
-
-			if(rn < 0 || rn >= nr_regions) {
-				warn("out of range");
+			if (!autopart_parse_index(line, nr_regions, &rn)) {
+				warn("invalid choice or out of range");
 				continue;
 			}
 
@@ -2013,6 +1981,18 @@ select_region(void)
 
 			done = 1;
 		} 
+		if (done) {
+			const region_t *r = &regions[rn];
+			uint64_t count = r->is_used_part ? r->used_part.size :
+			    (uint64_t)r->free_sec_last - r->free_sec_start + 1;
+			if (nofree && !r->is_used_part) {
+				warn("not available");
+				done = 0;
+			} else if (count < (uint64_t)MIN_REGION_SECTORS) {
+				warn("region too small for the selected distribution");
+				done = 0;
+			}
+		}
 	} while(! done);
 
 	return(&regions[rn]);
@@ -2094,12 +2074,8 @@ select_disk(void)
 				choice = 0;
 				done = 1;
 			} else {
-			    if(sscanf(line, "%d", &choice) != 1) {
-				warn("choose a disk");
-			 	continue;
-			    }
-			    if(choice < 0 || choice >= i) {
-				warn("out of range");
+			    if (!autopart_parse_index(line, i, &choice)) {
+				warn("choose a disk in range");
 				continue;
 			    }
 			    done = 1;

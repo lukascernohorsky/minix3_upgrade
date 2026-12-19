@@ -396,3 +396,51 @@ backup or prevent unrelated raw-write tools from modifying a disk.
 Host tests cover protective/hybrid MBRs, EFI entries, damaged/absent MBR,
 primary and backup GPT headers, short reads, large byte offsets,
 unsupported sizes and stale metadata.
+
+### Legacy automatic region selection: checked MBR extents
+
+Before offering regions, autopart now validates that every populated
+primary extent starts beyond the MBR, has positive size, is contained
+in the real disk capacity and does not overlap another primary. A
+nonempty partition table with an invalid MBR signature is rejected
+instead of being automatically reset. Unknown CHS geometry is also
+rejected: use expert repair on a backed-up disk.
+
+Free ranges are computed and rounded using 64-bit half-open arithmetic
+before conversion to the old signed sector representation. Gaps that
+disappear during cylinder alignment are not offered. This retains the
+first-track reserve and avoids wrapping tiny gaps near the signed
+sector limit. The proposed table is validated again before writing.
+Menu input is checked for integer overflow and trailing garbage.
+The automatic editor still uses the conservative legacy disk cap;
+the native GPT writer is not affected.
+
+## M07: VM checked mapping ranges and self-unmap
+
+The VM self-unmap path now decodes the request address before using
+it. It validates the complete range and uses the offset within the
+actual region rather than always deleting the region's prefix. Self
+unmaps are asynchronous; unsupported interior splits are rejected
+rather than allocating split metadata recursively in VM's allocator.
+
+Checked rounding and exclusive-end arithmetic reject overflow in
+mmap/munmap, file offsets, fixed mappings and brk growth. Fixed
+unaligned requests are rejected before existing mappings can be
+removed. The VM region selector checks gap bounds before adding
+guard pages.
+
+Host arithmetic fixtures: `sh releasetools/test_vm_checked_range.sh`.
+Guest regression: `/usr/tests/minix-posix/test74 --invalid-range`, or
+the isolated QEMU `--runtime-check vm-range` probe. It checks that
+invalid requests fail without destroying an allocated mapping.
+Actual guest and compiler stability still requires an end-to-end run.
+
+### VM unmap ownership regression
+
+A rejected partial unmap must not release physical references. Plain page-table
+clearing now skips absent page tables rather than allocating them and clears
+mapped entries before releasing the corresponding region references.
+`test74 --unmap-ownership` checks a rejected contiguous-memory prefix,
+subsequent allocation, and unmapping a sparse anonymous region. The CI probe
+is `--runtime-check vm-unmap-ownership`. This does not make an unmap spanning
+multiple independent regions transactional.
