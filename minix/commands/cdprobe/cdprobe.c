@@ -23,6 +23,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "gpt.h"
 
 /* Installed EFI media use the raw MBR disk signature in byte order.
  * Probe the AHCI driver's eight minor slots (IDE has four), and never
@@ -81,6 +82,8 @@ int main(int argc, char **argv)
 	char name[] = "/dev/c0dX";
 	char pvd[CD_SECTOR];
 
+	if (argc == 5 && strcmp(argv[1], "-G") == 0)
+		return gpt_probe(argv[2], argv[3], argv[4]);
 	if (argc == 3 && strcmp(argv[1], "-M") == 0)
 		return find_mbr(argv[2]);
 	if (argc != 1)

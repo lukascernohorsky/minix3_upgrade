@@ -160,3 +160,20 @@ FreeBSD: run the prebuilt image on a disposable copy with
 `sh releasetools/boot_minix_bhyve.sh prebuilt.img /path/to/BHYVE_UEFI.fd 2`
 as root, with vmm loaded. This manual test does not write the source
 image or require access to any real disk.
+
+## GPT stage 1: read-only identity audit
+
+`cdprobe -G disk sector_count raw_esp_guid` reads a protective MBR, both
+GPT headers and both partition entry arrays. It requires valid CRCs,
+consistent primary and backup copies, in-range and nonoverlapping entries,
+and a unique EFI System Partition GUID. GUID input is 32 lowercase hex
+characters in raw EFI device-path byte order (not canonical UUID text).
+The output is the ESP start LBA and number of sectors. Presently the
+audit is limited to 512-byte logical sectors and bounded table sizes;
+hybrid MBR and damaged copies are deliberately refused. It never writes.
+
+This is an initial GPT primitive, not GPT installation or boot support.
+Integration still needs an assigned MINIX root partition type, driver
+partition/minor mapping, passing the ESP GUID through the loader to the
+root resolver, installer alignment/partition creation, and duplicate
+identity checks across all disks. Existing MBR boot is unchanged.
