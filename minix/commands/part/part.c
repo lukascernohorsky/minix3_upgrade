@@ -24,6 +24,7 @@
 #include <minix/partition.h>
 #include <machine/partition.h>
 #include <termios.h>
+#include "legacy_guard.h"
 
 /* True if a partition is an extended partition. */
 #define ext_part(s)	((s) == 0x05 || (s) == 0x0F)
@@ -298,6 +299,7 @@ void getdevices(void)
 
 int dirty= 0;
 unsigned char bootblock[SECTOR_SIZE];
+static unsigned char original_bootblock[SECTOR_SIZE];
 struct part_entry table[1 + NR_PARTITIONS];
 int existing[1 + NR_PARTITIONS];
 unsigned long offset= 0, extbase= 0, extsize;
@@ -1593,6 +1595,7 @@ void m_read(int ev, object_t *op)
 /* Read the partition table from the current device. */
 {
 	int i, mode, n;
+	enum legacy_guard_result guard;
 	struct part_entry *pe;
 
 	if (ev != 'r' || device >= 0) return;
@@ -1621,6 +1624,15 @@ void m_read(int ev, object_t *op)
 		printf("%s: Readonly", curdev->name);
 		stat_end(5);
 	}
+	guard = legacy_guard_device(device);
+	if (guard != LEGACY_OK) {
+		stat_start(1);
+		printf("%s: %s", curdev->name, legacy_guard_reason(guard));
+		stat_end(5);
+		close(device);
+		device = -1;
+		return;
+	}
 	memset(bootblock, 0, sizeof(bootblock));
 
 	n= boot_readwrite(0);
@@ -1634,8 +1646,12 @@ void m_read(int ev, object_t *op)
 	if (n < SECTOR_SIZE) printf("%s: Unexpected EOF", curdev->subname);
 	if (n <= 0) stat_end(5);
 
-	if (n < SECTOR_SIZE) n= SECTOR_SIZE;
+	if (n < SECTOR_SIZE) {
+		if (device >= 0) { close(device); device = -1; }
+		return;
+	}
 
+	memcpy(original_bootblock, bootblock, sizeof(original_bootblock));
 	memcpy(table+1, bootblock+PART_TABLE_OFF,
 					NR_PARTITIONS * sizeof(table[1]));
 	for (i= 1; i <= NR_PARTITIONS; i++) {
@@ -1715,6 +1731,21 @@ void m_write(int ev, object_t *op)
 	if (c == 'n' && ev == E_WRITE) dirty= 0;
 	if (c != 'y') return;
 
+	/* Keep the whole-disk guard active even when editing a nested
+	 * legacy table, and recheck after explicit confirmation. */
+	enum legacy_guard_result guard = legacy_guard_device(device);
+	if (guard != LEGACY_OK) {
+		stat_start(1);
+		printf("%s: %s", curdev->name, legacy_guard_reason(guard));
+		stat_end(5);
+		return;
+	}
+	if (!legacy_guard_same_sector(device, offset, original_bootblock)) {
+		stat_start(1);
+		printf("%s: partition table changed since it was read", curdev->name);
+		stat_end(5);
+		return;
+	}
 	memcpy(new_table, table+1, NR_PARTITIONS * sizeof(table[1]));
 	for (pe= new_table; pe < new_table + NR_PARTITIONS; pe++) {
 		if (pe->sysind == NO_PART) {
@@ -1733,12 +1764,13 @@ void m_write(int ev, object_t *op)
 	bootblock[510]= 0x55;
 	bootblock[511]= 0xAA;
 
-	if (boot_readwrite(1) < 0) {
+	if (boot_readwrite(1) != SECTOR_SIZE) {
 		stat_start(1);
 		printf("%s: %s", curdev->name, strerror(errno));
 		stat_end(5);
 		return;
 	}
+	memcpy(original_bootblock, bootblock, sizeof(original_bootblock));
 	dirty= 0;
 }
 
@@ -2063,3 +2095,4 @@ int main(int argc, char **argv)
 	}
 	exit(0);
 }
+
