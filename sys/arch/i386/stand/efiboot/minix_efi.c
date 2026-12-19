@@ -140,20 +140,22 @@ append_acpi_rsdp(char *out, uint32_t address)
     out[8] = 0;
 }
 
-/* Serialize a validated firmware clock before ExitBootServices. Only
- * UTC or unspecified timezone is supported (the latter uses guest TZ).
- * The RTC remains the preferred source when it works. */
+/* Serialize a validated firmware clock before ExitBootServices.
+ * UEFI defines UTC = local time + TimeZone (minutes); the offset already
+ * includes any active daylight adjustment. Keep unspecified local time
+ * for the guest TZ. The CMOS RTC remains the preferred source. */
 static int
 efi_clock_arg(const EFI_TIME *t, char *out, UINTN bytes)
 {
     static const char prefix[] = " efi_clock=";
     static const unsigned days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
     unsigned vals[6], width, i, j, last;
+    int minutes;
     char *p;
     if (t->Year < 1970 || t->Year > 2099 || t->Month < 1 ||
         t->Month > 12 || t->Day < 1 || t->Hour > 23 ||
         t->Minute > 59 || t->Second > 59 ||
-        (t->TimeZone != 0 && t->TimeZone != 2047))
+        (t->TimeZone != 2047 && (t->TimeZone < -1440 || t->TimeZone > 1440)))
         return 0;
     last = days[t->Month - 1];
     if (t->Month == 2 && t->Year % 4 == 0 &&
@@ -163,6 +165,33 @@ efi_clock_arg(const EFI_TIME *t, char *out, UINTN bytes)
         return 0;
     vals[0] = t->Year; vals[1] = t->Month; vals[2] = t->Day;
     vals[3] = t->Hour; vals[4] = t->Minute; vals[5] = t->Second;
+    if (t->TimeZone != 2047) {
+        minutes = (int)t->Hour * 60 + t->Minute + t->TimeZone;
+        if (minutes < 0) {
+            minutes += 1440;
+            if (--vals[2] == 0) {
+                if (--vals[1] == 0) {
+                    vals[1] = 12;
+                    if (--vals[0] < 1970) return 0;
+                }
+                vals[2] = days[vals[1] - 1];
+                if (vals[1] == 2 && vals[0] % 4 == 0 &&
+                    (vals[0] % 100 != 0 || vals[0] % 400 == 0))
+                    vals[2]++;
+            }
+        } else if (minutes >= 1440) {
+            minutes -= 1440;
+            if (++vals[2] > last) {
+                vals[2] = 1;
+                if (++vals[1] > 12) {
+                    vals[1] = 1;
+                    if (++vals[0] > 2099) return 0;
+                }
+            }
+        }
+        vals[3] = (unsigned)minutes / 60;
+        vals[4] = (unsigned)minutes % 60;
+    }
     copy_bytes(out, prefix, sizeof(prefix) - 1);
     p = out + sizeof(prefix) - 1;
     for (i = 0; i < 6; i++) {
@@ -175,7 +204,7 @@ efi_clock_arg(const EFI_TIME *t, char *out, UINTN bytes)
         p += width;
     }
     *p = 0;
-    if (t->TimeZone == 0)
+    if (t->TimeZone != 2047)
         copy_bytes(p, " efi_clock_utc=1", sizeof(" efi_clock_utc=1"));
     return 1;
 }

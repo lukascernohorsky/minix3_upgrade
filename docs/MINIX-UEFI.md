@@ -133,8 +133,10 @@ calls GetTime before ExitBootServices and passes a validated calendar
 value to startup. If CMOS initialization fails, startup tries that
 value before the fixed emergency date. Explicit UTC is honored;
 unspecified firmware timezone is interpreted using the guest timezone.
-Nonzero firmware timezone offsets are deliberately not consumed yet.
-The host fixtures validate leap days, field bounds and command quoting;
+Specified firmware timezone offsets (-1440..1440 minutes) are normalized
+to UTC in the loader, including previous/next day, month, year and leap
+day transitions. Daylight adjustment is already included in the offset.
+The host fixtures validate offsets, leap days, field bounds and command quoting;
 MINIX_REQUIRE_RTC=1 verifies live guest time against host time at login
 and rejects the fixed emergency date in QEMU.
 
