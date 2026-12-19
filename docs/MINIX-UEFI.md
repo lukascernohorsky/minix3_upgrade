@@ -371,3 +371,28 @@ The optional workflow_dispatch input gpt_reinstall selects R, F, both or
 off (default). No push or PR trigger was added. The host fixtures validate
 the independent image parser; guest acceptance still needs an actual
 build and manual run.
+
+### GPT stage 8: keep legacy partition editors away from GPT and EFI disks
+
+Ordinary MBR-only setup runs a read-only `autopart -C /dev/cNdN`
+check on its selected whole disk, once after selection and again before
+the legacy bootstrap/partition writes. Both autopart and interactive
+part also refuse editing if they find any protective GPT entry, either
+standard GPT header signature (including damaged headers), or a valid
+MBR containing an EFI partition. They refuse unsupported or unreadable
+geometry; the native GPT-aware installer uses the dedicated -G/-U paths
+instead. Automatic selection excludes these disks before displaying
+regions. Use the whole disk when editing an ordinary MBR and navigate
+into its partitions from there; opening a partition device directly
+in the legacy editor is no longer supported.
+
+The MBR tools retain a limit of 2^31-1 512-byte sectors because their
+region arithmetic still uses signed int values. Opening and rechecking
+the disk and comparing the original sector before saving prevent stale
+table commits but do not constitute an exclusive lock against another
+raw writer. These checks detect recognizable GPT metadata, not arbitrary
+disk corruption or an erased partition table. They do not replace a
+backup or prevent unrelated raw-write tools from modifying a disk.
+Host tests cover protective/hybrid MBRs, EFI entries, damaged/absent MBR,
+primary and backup GPT headers, short reads, large byte offsets,
+unsupported sizes and stale metadata.

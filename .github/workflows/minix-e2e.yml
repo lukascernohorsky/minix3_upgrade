@@ -78,6 +78,7 @@ jobs:
           python3 releasetools/test_gpt_setup.py
           sh releasetools/test_devsize.sh
           sh releasetools/test_setup_gpt.sh
+          python3 releasetools/test_legacy_guard.py
           python3 releasetools/test_minix_uefi_display.py --self-test
       - name: Host prerequisites
         shell: bash

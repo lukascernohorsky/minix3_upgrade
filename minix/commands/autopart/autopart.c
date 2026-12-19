@@ -31,6 +31,7 @@
 #include <machine/partition.h>
 #include <termios.h>
 #include <stdarg.h>
+#include "../part/legacy_guard.h"
 
 /* Declare prototype. */
 void printstep(int step, char *message);
@@ -60,7 +61,7 @@ Num Sort   Type
 
 int min_region_mb = 500;
 
-#define MIN_REGION_SECTORS (1024*1024*min_region_mb/SECTOR_SIZE)
+#define MIN_REGION_SECTORS (2048 * min_region_mb)
 
 #define arraysize(a)	(sizeof(a) / sizeof((a)[0]))
 #define arraylimit(a)	((a) + arraysize(a))
@@ -104,8 +105,8 @@ int open_ct_ok(int fd)
 {
 	int c = -1;
 	if(ioctl(fd, DIOCOPENCT, &c) < 0) {
-		printf("Warning: couldn't verify opencount, continuing\n");
-		return 1;
+		printf("Cannot verify disk open count; refusing automatic partitioning\n");
+		return 0;
 	}
 
 	if(c == 1) return 1;
@@ -347,6 +348,7 @@ void getdevices(void)
 
 int dirty= 0;
 unsigned char bootblock[SECTOR_SIZE];
+static unsigned char original_bootblock[SECTOR_SIZE];
 struct part_entry table[1 + NR_PARTITIONS];
 int existing[1 + NR_PARTITIONS];
 unsigned long offset= 0, extbase= 0, extsize;
@@ -1397,7 +1399,7 @@ ssize_t boot_readwrite(int rw)
 {
 	int r = 0;
 
-	if (lseek(device, offset * SECTOR_SIZE, SEEK_SET) < 0)
+	if (lseek(device, (off_t)offset * SECTOR_SIZE, SEEK_SET) < 0)
 		return -1;
 
 	switch (rw) {
@@ -1522,6 +1524,7 @@ void m_read(int ev, int *biosdrive)
 /* Read the partition table from the current device. */
 {
 	int i, n, v;
+	enum legacy_guard_result guard;
 	struct part_entry *pe;
 	u32_t system_hz;
 
@@ -1544,21 +1547,22 @@ void m_read(int ev, int *biosdrive)
 
 	n= boot_readwrite(0);
 
-	if (n <= 0) stat_start(1);
-	if (n < 0) {
+	if (n != SECTOR_SIZE) {
 		close(device);
-		device= -1;
-	} else
-	if (n < SECTOR_SIZE) {
-		close(device);
-		device= -1;
+		device = -1;
 		return;
 	}
-	if (n <= 0) stat_end(5);
-
-	if (n < SECTOR_SIZE) n= SECTOR_SIZE;
 
 	if(biosdrive) (*biosdrive)++;
+
+	guard = legacy_guard_device(device);
+	if (guard != LEGACY_OK) {
+		printf("\n%s: %s; skipping it.\n", curdev->subname,
+		    legacy_guard_reason(guard));
+		close(device);
+		device = -1;
+		return;
+	}
 
 	if(!open_ct_ok(device)) {
 		printf("\n%s: device in use! skipping it.", curdev->subname);
@@ -1568,6 +1572,7 @@ void m_read(int ev, int *biosdrive)
 		return;
 	}
 
+	memcpy(original_bootblock, bootblock, sizeof(original_bootblock));
 	memcpy(table+1, bootblock+PART_TABLE_OFF,
 					NR_PARTITIONS * sizeof(table[1]));
 	if (bootblock[510] != 0x55 || bootblock[511] != 0xAA) {
@@ -1606,7 +1611,7 @@ void m_write(int ev, object_t *op)
 	struct part_entry new_table[NR_PARTITIONS], *pe;
 
 	if (ev != 'w' && ev != E_WRITE) return;
-	if (device < 0) { dirty= 0; return; }
+	if (device < 0) return;
 	if (!dirty) {
 		if (ev == 'w') {
 			stat_start(1);
@@ -1624,6 +1629,19 @@ void m_write(int ev, object_t *op)
 		stat_end(5);
 	}
 
+	/* Recheck after the user's confirmation and before the first
+	 * sector write. A target may have changed since discovery. */
+	enum legacy_guard_result guard = legacy_guard_device(device);
+	if (guard != LEGACY_OK || !open_ct_ok(device)) {
+		fprintf(stderr, "%s: refusing write: %s\n", curdev->name,
+		    guard != LEGACY_OK ? legacy_guard_reason(guard) : "disk in use");
+		return;
+	}
+	if (!legacy_guard_same_sector(device, offset, original_bootblock)) {
+		fprintf(stderr, "%s: partition table changed since it was read\n",
+		    curdev->name);
+		return;
+	}
 	memcpy(new_table, table+1, NR_PARTITIONS * sizeof(table[1]));
 	for (pe= new_table; pe < new_table + NR_PARTITIONS; pe++) {
 		if (pe->sysind == NO_PART) {
@@ -1642,12 +1660,13 @@ void m_write(int ev, object_t *op)
 	bootblock[510]= 0x55;
 	bootblock[511]= 0xAA;
 
-	if (boot_readwrite(1) < 0) {
+	if (boot_readwrite(1) != SECTOR_SIZE) {
 		stat_start(1);
 		printf("%s: %s", curdev->name, strerror(errno));
 		stat_end(5);
 		return;
 	}
+	memcpy(original_bootblock, bootblock, sizeof(original_bootblock));
 	dirty= 0;
 }
 
@@ -2136,6 +2155,7 @@ sanitycheck_failed(char *dev, struct part_entry *pe)
 	if (ioctl(fd, DIOCGETP, &part) < 0) {
 		fprintf(stderr, "DIOCGETP failed\n");
 		perror(dev);
+		close(fd);
 		return 1;
 	}
 
@@ -2184,6 +2204,10 @@ do_autopart(int resultfd)
 	recompute0();
 
 	m_read('r', NULL);
+	if (device < 0) {
+		fprintf(stderr, "Selected disk is no longer safe to partition.\n");
+		return 1;
+	}
 
 	memcpy(orig_table, table, sizeof(table));
 
@@ -2252,10 +2276,7 @@ do_autopart(int resultfd)
 		sprintf(partbuf, "%sp%d d%dp%d\n", name, found-1,
 			curdev->biosdrive, found-1);
 		sprintf(devname, "/dev/%sp%d", name, found-1);
-		if(resultfd >= 0 && write(resultfd, partbuf, strlen(partbuf)) < strlen(partbuf)) {
-			fprintf(stderr, "Autopart internal error (couldn't write result).\n");
-			exit(1);
-		}
+
 		if(device >= 0) {
 			close(device);
 			device = -1;
@@ -2276,14 +2297,23 @@ do_autopart(int resultfd)
 			int fd;
 			if((fd=open(devname, O_WRONLY)) < 0) {
 				perror(devname);
+				return 1;
 			} else {
 				/* Clear any subpartitioning. */
 				static unsigned char sub[2048];
 				sub[510] = 0x55;
 				sub[511] = 0xAA;
-				write(fd, sub, sizeof(sub));
-				close(fd);
+				if (write(fd, sub, sizeof(sub)) != (ssize_t)sizeof(sub)) {
+					fprintf(stderr, "%s: failed to clear old subpartitions\n", devname);
+					close(fd);
+					return 1;
+				}
+				if (close(fd) < 0) return 1;
 			}
+		}
+		if(resultfd >= 0 && write(resultfd, partbuf, strlen(partbuf)) != (ssize_t)strlen(partbuf)) {
+			fprintf(stderr, "Autopart internal error (couldn't write result).\n");
+			exit(1);
 		}
 		return 0;
 	}
@@ -2297,12 +2327,35 @@ int main(int argc, char **argv)
 	int i, key;
 	int resultfd = -1;
 
+	/* Read-only check used by setup before it accepts any chosen
+	 * primary partition, including manually entered expert paths. */
+	if (argc == 3 && strcmp(argv[1], "-C") == 0) {
+		enum legacy_guard_result guard;
+		int fd = open(argv[2], O_RDONLY);
+		if (fd < 0) { perror(argv[2]); return 1; }
+		guard = legacy_guard_device(fd);
+		close(fd);
+		if (guard == LEGACY_OK) return 0;
+		fprintf(stderr, "%s: %s\n", argv[2], legacy_guard_reason(guard));
+		return 1;
+	}
+
      	/* autopart uses getopt() */
      	while((c = getopt(argc, argv, "m:f:")) != EOF) {
      		switch(c) {
-			case 'm':
-				min_region_mb = atoi(optarg);
+			case 'm': {
+				char *end;
+				long mb;
+				errno = 0;
+				mb = strtol(optarg, &end, 10);
+				if (errno || end == optarg || *end || mb <= 0 ||
+				    mb > INT_MAX / 2048) {
+					fprintf(stderr, "Invalid minimum region size\n");
+					return 1;
+				}
+				min_region_mb = (int)mb;
 				break;
+			}
      			case 'f':
 				/* Make sure old data file is gone. */
      				unlink(optarg);
@@ -2345,3 +2398,4 @@ int main(int argc, char **argv)
 
 	exit(0);
 }
+
