@@ -95,9 +95,9 @@ development.
 ## Updating an existing native UEFI installation
 
 Boot the new installation medium and use `setup -U /dev/c0dN` (currently
-N=0..7 within controller 0, as supported by the driver). The installer accepts only the native MBR layout produced by
-`setup -E`, verifies that the target is unmounted and requires explicit
-confirmation. Choose R to retain /home (root and /usr are reformatted) or
+N=0..7 within controller 0, as supported by the driver). The installer accepts the native MBR layout produced by
+`setup -E` and the four-role GPT profile produced by `setup -G`, verifies
+that the target is unmounted and requires explicit confirmation. Choose R to retain /home (root and /usr are reformatted) or
 F to erase the old installation, including /home. The original 64 MiB
 ESP is backed up before formatting; failure to make the backup aborts.
 
@@ -324,6 +324,123 @@ validated in the guest. The standalone GPT writer supports larger
 layouts, and devsize now reports 64-bit sector counts.
 
 Existing GPT layouts are not overwritten by this fresh installation
-mode. Use of an existing GPT for reinstallation is a separate stage.
+mode. Use `setup -U` for the supported existing GPT layout (see stage 6).
 The host fixtures cover the plan, confirmation and minor-size checks;
 a complete QEMU install and boot is still required.
+
+
+### GPT stage 6: reinstall without changing partition identity
+
+`setup -U /dev/c0dN` detects the native GPT profile and rechecks both GPT
+copies, the actual partition minors, existing FAT32 ESP, filesystem
+capacity and mount table. It snapshots and compares the first and last
+MiB (including all GPT GUIDs and partition geometry). It never recreates
+the table. Both R and F retain the original partition sizes; R requires
+a readable existing home and managed GPT fstab policy, and does not
+format or mount home for archive extraction. F formats all three MINIX
+filesystems, including home. If home cannot be verified, explicitly
+choose F or cancel.
+
+The ESP is backed up and checked before any formatting and compared
+again immediately before the final update. Its previous contents are
+saved in /usr/adm/minix-efi-previous.img, as in the MBR upgrade.
+The table is checked again after the update. This is not transactional
+root/usr rollback; a failed reinstall can leave these filesystems
+incomplete. Keep a separate backup with any valuable data.
+
+Host fixtures exercise the production GPT checks, refusal of mounted
+or undersized targets, bad ESP or changed partition metadata, and the
+existing ESP update/restore path. Full guest R/F reinstall and identity
+preservation across reboot still require QEMU verification.
+
+### GPT stage 7: opt-in QEMU acceptance matrix
+
+With a GPT-capable UEFI USB installer image and QEMU/OVMF installed:
+
+    python3 releasetools/test_minix_uefi.py --gpt --reinstall USB.img OVMF_CODE.fd OVMF_VARS.fd logs/gpt-R
+    python3 releasetools/test_minix_uefi.py --gpt --reinstall --full-reinstall USB.img OVMF_CODE.fd OVMF_VARS.fd logs/gpt-F
+
+Each run creates a new disposable 4 GiB raw SATA disk, installs with
+setup -G, boots it without the installer, seeds markers on the three
+MINIX filesystems, reinstalls with setup -U, checks both GPT copies
+and ensures the entire reserved metadata regions are unchanged. It boots
+the result on SATA slots 0, 1 and 3, checking the ESP GUID handoff,
+root/home/usr mounts, home policy and removal of old root/usr markers.
+
+The optional workflow_dispatch input gpt_reinstall selects R, F, both or
+off (default). No push or PR trigger was added. The host fixtures validate
+the independent image parser; guest acceptance still needs an actual
+build and manual run.
+
+### GPT stage 8: keep legacy partition editors away from GPT and EFI disks
+
+Ordinary MBR-only setup runs a read-only `autopart -C /dev/cNdN`
+check on its selected whole disk, once after selection and again before
+the legacy bootstrap/partition writes. Both autopart and interactive
+part also refuse editing if they find any protective GPT entry, either
+standard GPT header signature (including damaged headers), or a valid
+MBR containing an EFI partition. They refuse unsupported or unreadable
+geometry; the native GPT-aware installer uses the dedicated -G/-U paths
+instead. Automatic selection excludes these disks before displaying
+regions. Use the whole disk when editing an ordinary MBR and navigate
+into its partitions from there; opening a partition device directly
+in the legacy editor is no longer supported.
+
+The MBR tools retain a limit of 2^31-1 512-byte sectors because their
+region arithmetic still uses signed int values. Opening and rechecking
+the disk and comparing the original sector before saving prevent stale
+table commits but do not constitute an exclusive lock against another
+raw writer. These checks detect recognizable GPT metadata, not arbitrary
+disk corruption or an erased partition table. They do not replace a
+backup or prevent unrelated raw-write tools from modifying a disk.
+Host tests cover protective/hybrid MBRs, EFI entries, damaged/absent MBR,
+primary and backup GPT headers, short reads, large byte offsets,
+unsupported sizes and stale metadata.
+
+### Legacy automatic region selection: checked MBR extents
+
+Before offering regions, autopart now validates that every populated
+primary extent starts beyond the MBR, has positive size, is contained
+in the real disk capacity and does not overlap another primary. A
+nonempty partition table with an invalid MBR signature is rejected
+instead of being automatically reset. Unknown CHS geometry is also
+rejected: use expert repair on a backed-up disk.
+
+Free ranges are computed and rounded using 64-bit half-open arithmetic
+before conversion to the old signed sector representation. Gaps that
+disappear during cylinder alignment are not offered. This retains the
+first-track reserve and avoids wrapping tiny gaps near the signed
+sector limit. The proposed table is validated again before writing.
+Menu input is checked for integer overflow and trailing garbage.
+The automatic editor still uses the conservative legacy disk cap;
+the native GPT writer is not affected.
+
+## M07: VM checked mapping ranges and self-unmap
+
+The VM self-unmap path now decodes the request address before using
+it. It validates the complete range and uses the offset within the
+actual region rather than always deleting the region's prefix. Self
+unmaps are asynchronous; unsupported interior splits are rejected
+rather than allocating split metadata recursively in VM's allocator.
+
+Checked rounding and exclusive-end arithmetic reject overflow in
+mmap/munmap, file offsets, fixed mappings and brk growth. Fixed
+unaligned requests are rejected before existing mappings can be
+removed. The VM region selector checks gap bounds before adding
+guard pages.
+
+Host arithmetic fixtures: `sh releasetools/test_vm_checked_range.sh`.
+Guest regression: `/usr/tests/minix-posix/test74 --invalid-range`, or
+the isolated QEMU `--runtime-check vm-range` probe. It checks that
+invalid requests fail without destroying an allocated mapping.
+Actual guest and compiler stability still requires an end-to-end run.
+
+### VM unmap ownership regression
+
+A rejected partial unmap must not release physical references. Plain page-table
+clearing now skips absent page tables rather than allocating them and clears
+mapped entries before releasing the corresponding region references.
+`test74 --unmap-ownership` checks a rejected contiguous-memory prefix,
+subsequent allocation, and unmapping a sparse anonymous region. The CI probe
+is `--runtime-check vm-unmap-ownership`. This does not make an unmap spanning
+multiple independent regions transactional.
