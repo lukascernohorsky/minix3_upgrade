@@ -125,3 +125,15 @@ and updates only installer-managed root, /usr and /home entries when the
 resolved disk changes. The QEMU harness can relocate an AHCI installation
 to port 3 and checks that root and /home follow it. Additional controllers,
 USB-storage and NVMe namespaces require explicit driver enumeration support.
+
+## Clock initialization
+
+The CMOS RTC is still the primary clock source. The EFI loader also
+calls GetTime before ExitBootServices and passes a validated calendar
+value to startup. If CMOS initialization fails, startup tries that
+value before the fixed emergency date. Explicit UTC is honored;
+unspecified firmware timezone is interpreted using the guest timezone.
+Nonzero firmware timezone offsets are deliberately not consumed yet.
+The host fixtures validate leap days, field bounds and command quoting;
+MINIX_REQUIRE_RTC=1 verifies live guest time against host time at login
+and rejects the fixed emergency date in QEMU.

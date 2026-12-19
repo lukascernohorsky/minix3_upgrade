@@ -27,6 +27,24 @@ export TERM PATH
 # Local variables
 ARCH="`sysenv arch`"
 
+# UEFI GetTime is a fallback when a PC-compatible CMOS RTC is absent.
+# Validate the shape, then let date validate calendar values. If firmware
+# did not specify its timezone, interpret it using the configured guest TZ.
+efi_fallback_clock()
+(
+    stamp=$(sysenv efi_clock 2>/dev/null) || exit 1
+    case "$stamp" in
+      [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9][0-9]) ;;
+      *) exit 1 ;;
+    esac
+    if [ "$(sysenv efi_clock_utc 2>/dev/null)" = 1 ]; then
+        date -u -n "$stamp" || exit 1
+    else
+        date -n "$stamp" || exit 1
+    fi
+    echo "MINIX boot: using UEFI firmware clock"
+)
+
 # Only setup -E opts in. /usr is not mounted yet, so use shell builtins
 # and /bin tools. Follow a moved root for the three standard entries only.
 efi_fstab()
@@ -186,8 +204,10 @@ start)
 
     # Start real time clock driver & set system time, otherwise default date.
     if ! up readclock.drv || ! readclock -q; then
-        echo "MINIX boot: RTC initialization failed; using fallback date" >&2
-        date -n 201301010000
+        if ! efi_fallback_clock; then
+            echo "MINIX boot: RTC initialization failed; using fallback date" >&2
+            date -n 201301010000
+        fi
     fi
 
     # We are not shutting down.

@@ -140,6 +140,46 @@ append_acpi_rsdp(char *out, uint32_t address)
     out[8] = 0;
 }
 
+/* Serialize a validated firmware clock before ExitBootServices. Only
+ * UTC or unspecified timezone is supported (the latter uses guest TZ).
+ * The RTC remains the preferred source when it works. */
+static int
+efi_clock_arg(const EFI_TIME *t, char *out, UINTN bytes)
+{
+    static const char prefix[] = " efi_clock=";
+    static const unsigned days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
+    unsigned vals[6], width, i, j, last;
+    char *p;
+    if (t->Year < 1970 || t->Year > 2099 || t->Month < 1 ||
+        t->Month > 12 || t->Day < 1 || t->Hour > 23 ||
+        t->Minute > 59 || t->Second > 59 ||
+        (t->TimeZone != 0 && t->TimeZone != 2047))
+        return 0;
+    last = days[t->Month - 1];
+    if (t->Month == 2 && t->Year % 4 == 0 &&
+        (t->Year % 100 != 0 || t->Year % 400 == 0))
+        last++;
+    if (t->Day > last || bytes < sizeof(" efi_clock=000000000000.00 efi_clock_utc=1"))
+        return 0;
+    vals[0] = t->Year; vals[1] = t->Month; vals[2] = t->Day;
+    vals[3] = t->Hour; vals[4] = t->Minute; vals[5] = t->Second;
+    copy_bytes(out, prefix, sizeof(prefix) - 1);
+    p = out + sizeof(prefix) - 1;
+    for (i = 0; i < 6; i++) {
+        width = i == 0 ? 4 : 2;
+        if (i == 5) *p++ = '.';
+        for (j = width; j; j--) {
+            p[j-1] = '0' + vals[i] % 10;
+            vals[i] /= 10;
+        }
+        p += width;
+    }
+    *p = 0;
+    if (t->TimeZone == 0)
+        copy_bytes(p, " efi_clock_utc=1", sizeof(" efi_clock_utc=1"));
+    return 1;
+}
+
 #ifdef MINIX_EFI_DISPLAY
 static char *
 append_num(char *out, unsigned int value, unsigned int base)
@@ -587,6 +627,15 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
         } else {
             Print(L"MINIX: no usable UEFI ACPI configuration table\r\n");
         }
+    }
+    {
+        EFI_TIME now;
+        arg_end = 0;
+        while (h->cmdline[arg_end]) arg_end++;
+        if (!EFI_ERROR(uefi_call_wrapper(system->RuntimeServices->GetTime,
+                                         2, &now, NULL)))
+            (void)efi_clock_arg(&now, h->cmdline + arg_end,
+                                sizeof(h->cmdline) - arg_end);
     }
     h->info.flags = 0x4d; /* memory, command line, modules, memory map */
     h->info.cmdline = (uint32_t)(UINTN)h->cmdline;

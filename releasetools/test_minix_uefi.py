@@ -382,6 +382,12 @@ if args.runtime_check:
         (f"echo {nonce}-alive-$(id -u)", nonce + "-alive-0", None),
     ]
 
+if os.environ.get("MINIX_REQUIRE_RTC") == "1":
+    host_now = int(time.time())
+    checks.insert(0, (f't=$(date -u +%s) && test "$t" -ge {host_now - 120} && '
+                      f'test "$t" -le {host_now + 600} && echo {nonce}-clock',
+                      nonce + "-clock", None))
+
 
 INSTALL_PROMPTS = (
     (r":", "", "Welcome to the MINIX 3 setup script"),
@@ -609,6 +615,11 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             raise RuntimeError("native UEFI ACPI table discovery not verified")
                         status["acpi"] = {"source": "UEFI", "root": match.group(1),
                                           "tables": int(match.group(2))}
+                    if os.environ.get("MINIX_REQUIRE_RTC") == "1":
+                        if "RTC initialization failed; using fallback date" in clean:
+                            raise RuntimeError("guest clock fell back to the fixed 2013 date")
+                        status["clock_source"] = ("UEFI firmware" if
+                            "MINIX boot: using UEFI firmware clock" in clean else "RTC")
                     if (args.installed and not args.runtime_check and
                             f"MINIX boot: MBR {signature} selected {device}p0s0" not in clean):
                         raise RuntimeError("installed root was not resolved by MBR signature")
