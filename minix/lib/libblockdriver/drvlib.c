@@ -7,6 +7,9 @@
 #include <minix/blockdriver.h>
 #include <minix/drvlib.h>
 #include <unistd.h>
+#include <stdint.h>
+
+#define MAX_EBR_HOPS 128
 
 /* Extended partition? */
 #define ext_part(s)	((s) == 0x05 || (s) == 0x0F)
@@ -15,10 +18,10 @@ static void parse_part_table(struct blockdriver *bdp, int device,
 	int style, int atapi, u8_t *tmp_buf);
 
 static void extpartition(struct blockdriver *bdp, int extdev,
-	unsigned long extbase, u8_t *tmp_buf);
+	u8_t *tmp_buf);
 
 static int get_part_table(struct blockdriver *bdp, int device,
-	unsigned long offset, struct part_entry *table, u8_t *tmp_buf);
+	uint64_t offset, struct part_entry *table, u8_t *tmp_buf);
 
 static void sort(struct part_entry *table);
 
@@ -44,8 +47,10 @@ void partition(
    * different devices in parallel. Hence we need a separate temporary buffer
    * for each request.
    */
-  if (!(tmp_buf = alloc_contig(CD_SECTOR_SIZE, AC_ALIGN4K, NULL)))
-	panic("partition: unable to allocate temporary buffer");
+  if (!(tmp_buf = alloc_contig(CD_SECTOR_SIZE, AC_ALIGN4K, NULL))) {
+	printf("partition: unable to allocate temporary buffer\n");
+	return;
+  }
 
   parse_part_table(bdp, device, style, atapi, tmp_buf);
 
@@ -71,61 +76,82 @@ static void parse_part_table(
  * systems that expect this.
  */
   struct part_entry table[NR_PARTITIONS], *pe;
-  int disk, par;
+  int disk, par, parent = device, subdev;
   struct device *dv;
-  unsigned long base, limit, part_limit;
+  uint64_t base, sectors, first, count;
 
-  /* Get the geometry of the device to partition */
-  if ((dv = (*bdp->bdr_part)(device)) == NULL
-				|| dv->dv_size == 0) return;
-  base = (unsigned long)(dv->dv_base / SECTOR_SIZE);
-  limit = base + (unsigned long)(dv->dv_size / SECTOR_SIZE);
+  /* Get geometry before changing minors or making recursive calls. */
+  if ((dv = (*bdp->bdr_part)(parent)) == NULL)
+	return;
+  base = dv->dv_base / SECTOR_SIZE;
+  sectors = dv->dv_size / SECTOR_SIZE;
+  if (dv->dv_base % SECTOR_SIZE || dv->dv_size % SECTOR_SIZE ||
+      base > UINT64_MAX / SECTOR_SIZE - sectors)
+	return;
 
-  /* Read the partition table for the device. */
-  if(!get_part_table(bdp, device, 0L, table, tmp_buf)) {
-	  return;
-  }
-
-  /* Compute the device number of the first partition. */
   switch (style) {
   case P_FLOPPY:
 	device += MINOR_fd0p0;
 	break;
   case P_PRIMARY:
-	sort(table);		/* sort a primary partition table */
 	device += 1;
 	break;
   case P_SUB:
 	disk = device / DEV_PER_DRIVE;
 	par = device % DEV_PER_DRIVE - 1;
 	device = MINOR_d0p0s0 + (disk * NR_PARTITIONS + par) * NR_PARTITIONS;
+	break;
+  default:
+	return;
   }
 
-  /* Find an array of devices. */
-  if ((dv = (*bdp->bdr_part)(device)) == NULL) return;
+  /* An invalid or empty replacement medium must not retain old minors.
+   * Invalidate both levels before reading its partition table. */
+  for (par = 0; par < NR_PARTITIONS; par++) {
+	if ((dv = (*bdp->bdr_part)(device + par)) != NULL)
+		dv->dv_base = dv->dv_size = 0;
+	if (style == P_PRIMARY) {
+		subdev = MINOR_d0p0s0 +
+		    ((parent / DEV_PER_DRIVE) * NR_PARTITIONS + par) *
+		    NR_PARTITIONS;
+		for (disk = 0; disk < NR_PARTITIONS; disk++)
+			if ((dv = (*bdp->bdr_part)(subdev + disk)) != NULL)
+				dv->dv_base = dv->dv_size = 0;
+	}
+  }
+  if (!sectors || !get_part_table(bdp, parent, 0, table, tmp_buf))
+	return;
 
-  /* Set the geometry of the partitions from the partition table. */
-  for (par = 0; par < NR_PARTITIONS; par++, dv++) {
-	/* Shrink the partition to fit within the device. */
+  if (style == P_PRIMARY) {
+	/* An MBR-only parser must never expose an unverified hybrid GPT. */
+	for (par = 0; par < NR_PARTITIONS; par++)
+		if (table[par].sysind == 0xee)
+			return;
+	sort(table);
+  }
+
+  for (par = 0; par < NR_PARTITIONS; par++) {
 	pe = &table[par];
-	part_limit = pe->lowsec + pe->size;
-	if (part_limit < pe->lowsec) part_limit = limit;
-	if (part_limit > limit) part_limit = limit;
-	if (pe->lowsec < base) pe->lowsec = base;
-	if (part_limit < pe->lowsec) part_limit = pe->lowsec;
-
-	dv->dv_base = (u64_t)pe->lowsec * SECTOR_SIZE;
-	dv->dv_size = (u64_t)(part_limit - pe->lowsec) * SECTOR_SIZE;
+	first = pe->lowsec;
+	count = pe->size;
+	/* GPT protective entries must not expose the entire GPT disk as
+	 * a writable MBR partition. A GPT parser may handle them separately.
+	 * MBR and MINIX subpartition addresses are absolute disk LBAs. */
+	if (pe->sysind == NO_PART || pe->sysind == 0xee || !count ||
+	    first < base || first - base >= sectors ||
+	    count > sectors - (first - base))
+		continue;
+	if ((dv = (*bdp->bdr_part)(device + par)) == NULL)
+		continue;
+	dv->dv_base = first * SECTOR_SIZE;
+	dv->dv_size = count * SECTOR_SIZE;
 
 	if (style == P_PRIMARY) {
-		/* Each Minix primary partition can be subpartitioned. */
 		if (pe->sysind == MINIX_PART)
 			parse_part_table(bdp, device + par, P_SUB, atapi,
 				tmp_buf);
-
-		/* An extended partition has logical partitions. */
 		if (ext_part(pe->sysind))
-			extpartition(bdp, device + par, pe->lowsec, tmp_buf);
+			extpartition(bdp, device + par, tmp_buf);
 	}
   }
 }
@@ -134,50 +160,85 @@ static void parse_part_table(
  *				extpartition				      *
  *============================================================================*/
 static void extpartition(
-	struct blockdriver *bdp,	/* device dependent entry points */
-	int extdev,             	/* extended partition to scan */
-	unsigned long extbase,  	/* sector offset of the base ext. partition */
-	u8_t *tmp_buf           	/* temporary buffer */
+	struct blockdriver *bdp,
+	int extdev,
+	u8_t *tmp_buf
 )
 {
-/* Extended partitions cannot be ignored alas, because people like to move
- * files to and from DOS partitions.  Avoid reading this code, it's no fun.
- */
   struct part_entry table[NR_PARTITIONS], *pe;
-  int subdev, disk, par;
   struct device *dv;
-  unsigned long offset, nextoffset;
+  uint64_t extbase, sectors, offset = 0, next, start, size;
+  uint64_t seen[MAX_EBR_HOPS];
+  struct { uint64_t first, count; } logical[NR_PARTITIONS];
+  unsigned hops = 0, found = 0, i, j;
+  int disk, par, subdev;
 
+  if ((dv = (*bdp->bdr_part)(extdev)) == NULL)
+	return;
+  extbase = dv->dv_base / SECTOR_SIZE;
+  sectors = dv->dv_size / SECTOR_SIZE;
   disk = extdev / DEV_PER_DRIVE;
   par = extdev % DEV_PER_DRIVE - 1;
   subdev = MINOR_d0p0s0 + (disk * NR_PARTITIONS + par) * NR_PARTITIONS;
 
-  offset = 0;
+  /* EBR links are relative to the extended partition; logical data
+   * addresses are relative to the current EBR. Never publish results
+   * from a cyclic, ambiguous or out-of-range chain. */
   do {
-	if (!get_part_table(bdp, extdev, offset, table, tmp_buf)) return;
-	sort(table);
+	if (hops == MAX_EBR_HOPS || offset >= sectors)
+		return;
+	for (i = 0; i < hops; i++)
+		if (seen[i] == offset)
+			return;
+	seen[hops++] = offset;
+	if (!get_part_table(bdp, extdev, offset, table, tmp_buf))
+		return;
 
-	/* The table should contain one logical partition and optionally
-	 * another extended partition.  (It's a linked list.)
-	 */
-	nextoffset = 0;
-	for (par = 0; par < NR_PARTITIONS; par++) {
-		pe = &table[par];
+	next = 0;
+	for (i = 0; i < NR_PARTITIONS; i++) {
+		pe = &table[i];
+		if (pe->sysind == NO_PART)
+			continue;
 		if (ext_part(pe->sysind)) {
-			nextoffset = pe->lowsec;
-		} else
-		if (pe->sysind != NO_PART) {
-			if ((dv = (*bdp->bdr_part)(subdev)) == NULL) return;
-
-			dv->dv_base = (u64_t)(extbase + offset + pe->lowsec) *
-								SECTOR_SIZE;
-			dv->dv_size = (u64_t)pe->size * SECTOR_SIZE;
-
-			/* Out of devices? */
-			if (++subdev % NR_PARTITIONS == 0) return;
+			if (next || !pe->lowsec || pe->lowsec >= sectors ||
+			    !pe->size || pe->size > sectors - pe->lowsec)
+				return;
+			next = pe->lowsec;
+			continue;
 		}
+		if (pe->sysind == 0xee || found == NR_PARTITIONS ||
+		    !pe->lowsec || !pe->size || pe->lowsec >= sectors - offset)
+			return;
+		start = offset + pe->lowsec;
+		size = pe->size;
+		if (size > sectors - start)
+			return;
+		for (j = 0; j < found; j++)
+			if (start < logical[j].first + logical[j].count &&
+			    logical[j].first < start + size)
+				return;
+		logical[found].first = start;
+		logical[found++].count = size;
 	}
-  } while ((offset = nextoffset) != 0);
+	/* Keep the established four-subminor limit. More valid logical
+	 * partitions require a new minor namespace, not silent aliasing. */
+	if (found == NR_PARTITIONS && next)
+		return;
+	offset = next;
+  } while (offset);
+
+  /* EBR sectors themselves must not be inside an exposed data partition. */
+  for (i = 0; i < found; i++)
+	for (j = 0; j < hops; j++)
+		if (seen[j] >= logical[i].first &&
+		    seen[j] - logical[i].first < logical[i].count)
+			return;
+  for (i = 0; i < found; i++) {
+	if ((dv = (*bdp->bdr_part)(subdev + i)) != NULL) {
+		dv->dv_base = (extbase + logical[i].first) * SECTOR_SIZE;
+		dv->dv_size = logical[i].count * SECTOR_SIZE;
+	}
+  }
 }
 
 /*============================================================================*
@@ -186,7 +247,7 @@ static void extpartition(
 static int get_part_table(
 	struct blockdriver *bdp,
 	int device,
-	unsigned long offset,    	/* sector offset to the table */
+	uint64_t offset,          	/* sector offset to the table */
 	struct part_entry *table,	/* four entries */
 	u8_t *tmp_buf)           	/* temporary buffer */
 {
@@ -196,8 +257,14 @@ static int get_part_table(
   iovec_t iovec1;
   u64_t position;
   int r;
+  struct device *dv;
 
-  position = (u64_t)offset * SECTOR_SIZE;
+  if ((dv = (*bdp->bdr_part)(device)) == NULL ||
+      offset > UINT64_MAX / SECTOR_SIZE)
+	return 0;
+  position = offset * SECTOR_SIZE;
+  if (position > dv->dv_size || CD_SECTOR_SIZE > dv->dv_size - position)
+	return 0;
   iovec1.iov_addr = (vir_bytes) tmp_buf;
   iovec1.iov_size = CD_SECTOR_SIZE;
   r = (*bdp->bdr_transfer)(device, FALSE /*do_write*/, position, SELF,
@@ -232,3 +299,4 @@ static void sort(struct part_entry *table)
 	}
   } while (--n > 0);
 }
+

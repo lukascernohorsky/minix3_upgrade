@@ -220,3 +220,15 @@ helpers do not replace the required DMA memory barriers.
 is an opt-in acceptance gate with only the NVMe disk attached; RAM-root
 login fails. Native boot is not implemented yet; keep this probe outside
 default CI until the service and root routing exist.
+
+### MBR safety before GPT mapping
+The common blockdriver partition parser now uses 64-bit sector arithmetic
+and validates each device range before transfer. It clears stale minors
+on rescans, rejects invalid out-of-range entries rather than clipping
+them, and does not expose a protective/hybrid MBR as a writable partition.
+Extended partition chains are bounded, checked for cycles/overlaps and
+published only after validation; chains above the existing four-logical
+minor limit are refused instead of aliased. The current MINIX subpartition
+format still uses absolute 32-bit LBA fields. Host fixtures compile the
+actual driver parser against a mock block device:
+`sh releasetools/test_blockdriver_mbr.sh`.
