@@ -414,3 +414,23 @@ sector limit. The proposed table is validated again before writing.
 Menu input is checked for integer overflow and trailing garbage.
 The automatic editor still uses the conservative legacy disk cap;
 the native GPT writer is not affected.
+
+## M07: VM checked mapping ranges and self-unmap
+
+The VM self-unmap path now decodes the request address before using
+it. It validates the complete range and uses the offset within the
+actual region rather than always deleting the region's prefix. Self
+unmaps are asynchronous; unsupported interior splits are rejected
+rather than allocating split metadata recursively in VM's allocator.
+
+Checked rounding and exclusive-end arithmetic reject overflow in
+mmap/munmap, file offsets, fixed mappings and brk growth. Fixed
+unaligned requests are rejected before existing mappings can be
+removed. The VM region selector checks gap bounds before adding
+guard pages.
+
+Host arithmetic fixtures: `sh releasetools/test_vm_checked_range.sh`.
+Guest regression: `/usr/tests/minix-posix/test74 --invalid-range`, or
+the isolated QEMU `--runtime-check vm-range` probe. It checks that
+invalid requests fail without destroying an allocated mapping.
+Actual guest and compiler stability still requires an end-to-end run.

@@ -974,11 +974,43 @@ prefix_unmap_regression(void)
 	return 0;
 }
 
+/* Overflowing or unaligned requests must be rejected before they can
+ * unmap a real mapping or make VM operate on an unrelated address. */
+static int
+invalid_range_regression(void)
+{
+	size_t ps = (size_t)getpagesize();
+	unsigned char *buf, *result;
+	buf = mmap(NULL, 2 * ps, PROT_READ | PROT_WRITE,
+	    MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (buf == MAP_FAILED) return 1;
+	buf[0] = 17;
+	buf[ps] = 93;
+	if (munmap(buf, (size_t)-1) == 0 ||
+	    munmap(buf, 0) == 0 || munmap(buf + 1, ps) == 0)
+		return 1;
+	if (buf[0] != 17 || buf[ps] != 93) return 1;
+	result = mmap(buf, (size_t)-1, PROT_READ | PROT_WRITE,
+	    MAP_FIXED | MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (result != MAP_FAILED) return 1;
+	result = mmap(buf + 1, ps, PROT_READ | PROT_WRITE,
+	    MAP_FIXED | MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (result != MAP_FAILED) return 1;
+	if (buf[0] != 17 || buf[ps] != 93) return 1;
+	return munmap(buf, 2 * ps) != 0;
+}
+
 int
 main(int argc, char *argv[])
 {
 	int i, iter = 2;
 
+	if (argc == 2 && strcmp(argv[1], "--invalid-range") == 0) {
+		if (invalid_range_regression() != 0)
+			return EXIT_FAILURE;
+		puts("MINIX_VM_RANGE_OK");
+		return EXIT_SUCCESS;
+	}
 	if (argc == 2 && strcmp(argv[1], "--prefix-unmap") == 0) {
 		if (prefix_unmap_regression() != 0)
 			return EXIT_FAILURE;
@@ -989,6 +1021,8 @@ main(int argc, char *argv[])
 	start(74);
 
 	if (prefix_unmap_regression() != 0)
+		e(0);
+	if (invalid_range_regression() != 0)
 		e(0);
 
 	basic_regression();
@@ -1037,4 +1071,5 @@ main(int argc, char *argv[])
 
 	return 0;
 }
+
 
