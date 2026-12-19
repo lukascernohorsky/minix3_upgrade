@@ -305,3 +305,25 @@ read-only plans, clone-resistant random identifiers, rejection of
 nonblank metadata/undersized disks and 64-bit LBAs on a sparse 3 TiB
 image. This is partition-table support only; it is not evidence that
 MFS, the installer or an actual controller can yet use a 3 TiB filesystem.
+
+### GPT stage 5: fresh installation
+
+Boot the new UEFI installation medium and run `setup -G /dev/c0dN`,
+substituting the dedicated blank target disk. It follows the ordinary
+distribution and filesystem prompts, requires at least 16 MiB for
+/home, and asks for the exact disk path immediately before creating
+the GPT. Do not select the installation medium or a disk with data.
+
+The installer verifies the native partition minors against the new
+GPT before formatting: p0 is the FAT32 ESP, p1 is /, p2 is /home, and
+p3 is /usr. It does not create MBR subpartitions or install BIOS boot
+code. The installed fstab records GPT root-disk identity policy.
+The initial installer retains a conservative limit of 2^31-1
+512-byte sectors (just below 1 TiB) until larger filesystem I/O is
+validated in the guest. The standalone GPT writer supports larger
+layouts, and devsize now reports 64-bit sector counts.
+
+Existing GPT layouts are not overwritten by this fresh installation
+mode. Use of an existing GPT for reinstallation is a separate stage.
+The host fixtures cover the plan, confirmation and minor-size checks;
+a complete QEMU install and boot is still required.

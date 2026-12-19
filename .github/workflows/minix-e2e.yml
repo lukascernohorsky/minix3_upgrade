@@ -71,6 +71,8 @@ jobs:
           sh releasetools/test_blockdriver_mbr.sh
           python3 releasetools/test_gpt_probe.py
           python3 releasetools/test_gpt_setup.py
+          sh releasetools/test_devsize.sh
+          sh releasetools/test_setup_gpt.sh
           python3 releasetools/test_minix_uefi_display.py --self-test
       - name: Host prerequisites
         shell: bash
