@@ -1,0 +1,101 @@
+# Sestavení MINIXu 3 a příprava obrazů
+
+[English](BUILD.md) | **Čeština**
+
+[README](../../README.cs.md) · [Instalace](INSTALL.cs.md) · [Testování](TESTING.cs.md)
+
+## 1. Hostitelský systém a zdrojové kódy
+
+Referenční host pro tento postup je **Ubuntu 22.04, amd64** jako v GitHub Actions. Cíl je **MINIX i386**. Pro x64 EFI část je potřeba hostitelský 64bitový překladač, binutils a GNU-EFI. Na FreeBSD je pro stejný postup nejjistější Ubuntu ve VM. Nativní FreeBSD sestavení zde není ověřeno; pouhé nahrazení `apt` za `pkg` nestačí, protože příprava obrazů očekává i GNU nástroje.
+
+Připrav dost místa na zdrojový strom, vedlejší adresář s buildem i několik velkých obrazů. Pro celý postup plánuj desítky GiB volného místa; nejde o změřené minimum. K sestavení jsou potřeba stahované závislosti a zdroje Binutils. Nepoužívej `sudo` pro vlastní build.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y git build-essential bison flex gawk texinfo \
+  zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev \
+  python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils gnu-efi ovmf xorriso
+
+mkdir -p "$HOME/src/minix-build"
+cd "$HOME/src/minix-build"
+git clone https://github.com/lukascernohorsky/minix3_upgrade.git
+cd minix3_upgrade
+git switch --detach 401ace0f86cfabc7d709392b933dbd2db7086222
+git rev-parse HEAD
+df -h . ..
+```
+
+Příkazy níže spouštěj z kořene repozitáře v Bashi. Pro novější sestavení zafixuj a zaznamenej požadovaný commit. Pracuj v samostatném adresáři, aby se nesmíchaly různé verze ve společném `../obj.i386`. Při čistém opakování použij nový nadřazený adresář místo mazání neověřené cesty. Na menší VM nastav `JOBS=1`; více paralelních úloh zvyšuje spotřebu RAM.
+
+## 2. Křížové nástroje a release
+
+```bash
+set -euo pipefail
+export LC_ALL=C TZ=UTC
+JOBS=2
+
+sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 \
+  -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no tools
+
+TOOLS="$PWD/../obj.i386/tooldir.$(uname -s)-$(uname -r)-$(uname -m)/bin"
+test -x "$TOOLS/nbmake"
+test -x "$TOOLS/nbmakefs"
+"$TOOLS/i586-elf32-minix-clang" --version
+
+# Dotažení a příprava Binutils před paralelním sestavením release.
+sh external/gpl3/binutils/fetch.sh
+
+sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 \
+  -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no release
+```
+
+První krok vytvoří nástroje jako `nbmake` a cílový Clang. Druhý velký krok sestaví jádro a uživatelské prostředí včetně instalačních sad. Cílový strom je v `../obj.i386/destdir.i386`. Pokud začneš v novém shellu, nastav znovu proměnnou `TOOLS` a `set -euo pipefail`.
+
+## 3. Obrazy pro Legacy BIOS a UEFI
+
+Po úspěšném release, stále z kořene repozitáře:
+
+```bash
+CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86.img \
+  bash releasetools/x86_hdimage.sh
+CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86.iso \
+  bash releasetools/x86_cdimage.sh
+
+sh releasetools/build_minix_efi.sh "$PWD/bootx64.efi"
+CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86_uefi.img \
+  EFI_SIZE=67108864 EFI_BOOTX64="$PWD/bootx64.efi" \
+  bash releasetools/x86_hdimage.sh
+
+sh releasetools/build_minix_uefi_iso.sh minix_x86.iso minix_x86_uefi.iso \
+  ../obj.i386/destdir.i386/boot/minix/.temp "$TOOLS/nbmakefs"
+```
+
+Pro USB je nutné nejprve sestavit UEFI ISO, protože USB skript využívá instalační prostředí a navazuje na stejný release. ISO samo o sobě na flash disk nezapisuj.
+
+## 4. Instalační USB
+
+Podle potřeby vytvoř sériovou nebo obrazovou variantu. Výstupní `.img` nesmí už existovat. Použij nové jméno nebo přesuň starší výstup stranou.
+
+```bash
+MINIX_EFI_CONSOLE=serial bash releasetools/build_minix_uefi_usb.sh \
+  minix_x86_uefi.iso minix_x86_usb.img "$TOOLS"
+
+MINIX_EFI_CONSOLE=display bash releasetools/build_minix_uefi_usb.sh \
+  minix_x86_uefi.iso minix_x86_usb_display.img "$TOOLS"
+```
+
+Při volbě `display` dostane obrazový profil jak USB, tak EFI oddíl, který instalátor přenese na cílový disk. Varianta `serial` je výchozí. Sestavovací příkazy vytvářejí soubory v pracovním adresáři; žádný z nich nesměruj na zařízení v `/dev`.
+
+## 5. Kontrola výstupu a předání
+
+```bash
+file bootx64.efi minix_x86.iso minix_x86_uefi.iso
+qemu-img info -f raw minix_x86_uefi.img
+qemu-img info -f raw minix_x86_usb_display.img
+sha256sum minix_x86_usb_display.img > SHA256SUMS.raw
+gzip -1 -c minix_x86_usb_display.img > minix_x86_usb_display.img.gz
+```
+
+Příklad je pro obrazovou USB variantu; pro jinou sadu vytvoř soupis s odpovídajícími názvy. Zaznamenej commit a původ obrazu. Kontrolní součet potvrzuje shodu se soupisem, ne nezávislou pravost vydavatele. Po sestavení proveď alespoň [test startu v QEMU](TESTING.cs.md), než obraz použiješ na fyzickém PC.
+
+Zdroj: [workflow referenčního běhu](https://github.com/lukascernohorsky/minix3_upgrade/blob/401ace0f86cfabc7d709392b933dbd2db7086222/.github/workflows/minix-e2e.yml) a [skript pro UEFI USB](https://github.com/lukascernohorsky/minix3_upgrade/blob/401ace0f86cfabc7d709392b933dbd2db7086222/releasetools/build_minix_uefi_usb.sh).

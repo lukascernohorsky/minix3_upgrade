@@ -1,32 +1,34 @@
 # MINIX 3 Upgrade
 
-Vývojová větev MINIXu 3 s přechodem na uživatelské prostředí NetBSD 11. Cílem je modernizovat uživatelské nástroje při zachování mikrojádra MINIX a jeho IPC a ABI. Dokumentovaný systém je **i386**. Na strojích s UEFI jej spouští nativní **x86-64 EFI zavaděč odvozený z NetBSD**, bez GRUBu. To neznamená, že je jádro 64bitové.
+**English** | [Čeština](README.cs.md)
 
-## Kde začít
+This development project is moving MINIX 3 to the NetBSD 11 userland while retaining the MINIX microkernel, IPC and ABI. The documented system targets **i386**. On UEFI systems it boots through a native **x86-64 EFI loader derived from NetBSD**, without GRUB. The EFI loader does not make the kernel 64-bit.
 
-- **Chci sestavit vlastní obraz:** [Sestavení a příprava obrazů](docs/minix3/BUILD.md).
-- **Chci MINIX vyzkoušet nebo nainstalovat:** [Instalace z USB, z ISO a přeinstalace](docs/minix3/INSTALL.md).
-- **Chci ověřit, že obrazy fungují:** [QEMU a GitHub Actions](docs/minix3/TESTING.md).
-- **MINIX nenabootuje nebo nevidí disk:** [Diagnostika](docs/minix3/TROUBLESHOOTING.md).
+## Start here
 
-## Který obraz použít
+- [Build MINIX and create boot images](docs/minix3/BUILD.md)
+- [Install from USB or CD, or reinstall an existing system](docs/minix3/INSTALL.md)
+- [Run tests in QEMU and read GitHub Actions results](docs/minix3/TESTING.md)
+- [Troubleshoot builds, boot and installation](docs/minix3/TROUBLESHOOTING.md)
 
-| Soubor po rozbalení | K čemu je | Čím není |
+## Choose an image
+
+| Extracted file | What it is for | What it is not |
 | --- | --- | --- |
-| `minix_x86_usb_display.img` | Instalační USB pro x64 UEFI, s obrazovkou a klávesnicí; nejlepší volba pro první pokus na PC | Není to obraz pro Legacy BIOS |
-| `minix_x86_usb.img` | Instalační USB pro x64 UEFI, se sériovou konzolí; vhodné pro QEMU a sběr logů | Na stroji bez dostupného sériového výstupu nemusí být nic vidět |
-| `minix_x86_uefi.iso` | Instalační CD/DVD nebo virtuální optická mechanika pro x64 UEFI | Není to USB obraz |
-| `minix_x86.iso` | Instalační CD/DVD nebo virtuální optická mechanika pro Legacy BIOS | Není to UEFI ani USB obraz |
-| `minix_x86.img`, `minix_x86_uefi.img` | Předem sestavené systémové disky hlavně pro VM a vývoj; první pro BIOS, druhý pro BIOS i UEFI | Nejsou to instalační USB |
+| `minix_x86_usb_display.img` | x64 UEFI USB installer with screen and keyboard support. Start here for a first PC test. | A Legacy BIOS image |
+| `minix_x86_usb.img` | x64 UEFI USB installer with a serial console. Use it for automated QEMU tests and logs. | A reliable way to see output on a machine without an accessible serial console |
+| `minix_x86_uefi.iso` | x64 UEFI installation CD/DVD or virtual optical media | A USB image |
+| `minix_x86.iso` | Legacy BIOS installation CD/DVD or virtual optical media | A UEFI or USB image |
+| `minix_x86.img`, `minix_x86_uefi.img` | Prebuilt system disks, mainly for VMs and development. The first is for BIOS; the second supports BIOS and UEFI. | USB installers |
 
-Obrazy sestav podle návodu nebo vyber dokončený běh v [GitHub Actions](https://github.com/lukascernohorsky/minix3_upgrade/actions) a stáhni příslušný artefakt z části **Artifacts**. Artefakt je svázaný s konkrétním commitem, jeho dostupnost je časově omezená a stažení může vyžadovat přihlášení.
+Build the images yourself or download the relevant artifact from a completed [GitHub Actions run](https://github.com/lukascernohorsky/minix3_upgrade/actions). Artifacts belong to a specific commit, expire and may require sign-in.
 
-## Co je ověřené
+## What has been tested
 
-- [CI #66](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50146551998) ověřilo v QEMU přihlášení přes obrazovku a vstup z klávesnice při startu z USB i z disku. [CI #70](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50340264769) ověřilo také instalaci z USB na SATA/AHCI, následný start bez USB a testy nainstalovaného systému.
-- [CI #73](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50514602395) ověřilo BIOS a UEFI/CD na integrační větvi, ale ne čistou instalaci USB → SATA ani obě varianty přeinstalace GPT. Pro kombinovanou sadu se řiď výsledkem jednotlivých kroků v [CI #74](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50528701384), nikoli výsledkem starších běhů.
-- QEMU není ověření konkrétního fyzického počítače. Vestavěná klávesnice, USB klávesnice a obrazový výstup na reálném stroji se musí prověřit zvlášť. UEFI USB instalátor používá instalační prostředí v RAM. Jeho funkčnost nedokazuje obecnou podporu USB disků za běhu MINIXu ani hotový boot z NVMe.
+- [CI #66](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50146551998) tested login on the display and keyboard input in QEMU after USB and SATA boot. [CI #70](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50340264769) also tested USB-to-SATA/AHCI installation, boot without USB, and checks on the installed system.
+- [CI #73](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50514602395) tested BIOS and UEFI/CD on the integration branch, but skipped clean USB-to-SATA installation and the GPT reinstall modes. For the combined suite, check individual results in [CI #74](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50528701384). Earlier passing runs do not establish that the combined suite passes.
+- QEMU results do not establish compatibility with a specific PC. The built-in keyboard, USB keyboard and display must be tested separately on hardware. The UEFI installer runs from RAM after boot; that does not imply general USB storage support in a running MINIX system or production-ready NVMe boot.
 
-**Při prvním fyzickém startu nespouštěj instalátor.** Ověř přihlášení z USB a teprve poté zkoušej instalaci na samostatný prázdný SATA SSD. [Podrobný postup](docs/minix3/INSTALL.md).
+**Do not run the installer on your first hardware boot.** Verify that you can log in from USB, then test installation on a dedicated, empty SATA SSD. See [the installation guide](docs/minix3/INSTALL.md).
 
-Příkazy jsou sladěné se [zdrojovým snapshotem `401ace0f`](https://github.com/lukascernohorsky/minix3_upgrade/tree/401ace0f86cfabc7d709392b933dbd2db7086222). Je to vývojový bod, ne označení stabilního vydání.
+These commands match [source snapshot `401ace0f`](https://github.com/lukascernohorsky/minix3_upgrade/tree/401ace0f86cfabc7d709392b933dbd2db7086222), a development revision rather than a stable release.

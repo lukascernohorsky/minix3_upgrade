@@ -1,20 +1,22 @@
-# Instalace MINIXu 3
+# Install MINIX 3
 
-[README](../../README.md) · [Sestavení](BUILD.md) · [Diagnostika](TROUBLESHOOTING.md)
+**English** | [Čeština](INSTALL.cs.md)
 
-> **Dva různé cíle zápisu:** příprava flashky přepíše USB zařízení, instalace MINIXu přepíše vybraný SSD. Obě zařízení ověř nezávisle. Zálohuj data a před prvním testem odpoj ostatní interní a externí úložiště, pokud je to možné. Jde o vývojový systém; nepoužívej produkční SSD ani disk s jiným OS.
+[README](../../README.md) · [Build](BUILD.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
-## 1. Stažení a ověření instalačního média
+> **Two different write targets.** Creating the installer overwrites the USB drive. Installing MINIX overwrites the selected SSD. Verify both devices separately, back up your data and disconnect unrelated internal and external drives if possible. Use neither a production SSD nor a drive containing another operating system.
 
-V dokončeném [běhu GitHub Actions](https://github.com/lukascernohorsky/minix3_upgrade/actions) otevři **Artifacts**. Pro fyzické PC s x64 UEFI hledej `minix-usb-display-image`. Pro VM se sériovou konzolí použij `minix-usb-install-image`. Pro optickou mechaniku hledej `minix-images` a vyber `minix_x86_uefi.iso` pro UEFI nebo `minix_x86.iso` pro Legacy BIOS. Přesný obsah se liší podle běhu. Jako zdokumentovaný příklad pro obrazové USB slouží [artefakt CI #70](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50340264769/artifacts/17249430994); nejde o výsledek úplné sady GPT.
+## 1. Download and verify the image
 
-Rozbal stažený ZIP. Pokud je uvnitř `.gz`, rozbal i ten. Pokud máš přímo hotový `.img` nebo `.iso`, tento krok přeskoč. **Pouhé přejmenování `.iso` na `.img` nefunguje.**
+Open **Artifacts** on a completed [GitHub Actions run](https://github.com/lukascernohorsky/minix3_upgrade/actions). For a physical x64 UEFI PC choose `minix-usb-display-image`; for a serial-console VM choose `minix-usb-install-image`. For optical media, look in `minix-images` for `minix_x86_uefi.iso` (UEFI) or `minix_x86.iso` (Legacy BIOS). Contents vary by run. The [CI #70 display USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50340264769/artifacts/17249430994) is an example, not the result of the full GPT suite.
+
+Extract the downloaded ZIP and decompress the image if it ends in `.gz`. If you already have the raw `.img` or `.iso`, skip decompression. Renaming `.iso` to `.img` does not convert it.
 
 ```sh
 gzip -dc minix_x86_usb_display.img.gz > minix_x86_usb_display.img
 ```
 
-Porovnej SHA-256 rozbaleného souboru s řádkem pro stejný název v `SHA256SUMS.raw`. ZIP může mít v GitHubu vlastní, jiný součet.
+Compare the SHA-256 of the extracted file with the matching line in `SHA256SUMS.raw`. GitHub may show a different checksum for the enclosing ZIP.
 
 ```sh
 # Linux:
@@ -25,51 +27,53 @@ sha256 minix_x86_usb_display.img
 shasum -a 256 minix_x86_usb_display.img
 ```
 
-Pokud se hodnoty neshodují nebo nevíš, z jakého běhu soubor je, nepoužívej ho.
+Do not use the image if the checksums differ or its originating run is unknown.
 
-## 2. Zápis obrazu na USB
+## 2. Write the image to a USB drive
 
-1. Připoj prázdnou flashku. Zkontroluj její velikost a model, ideálně porovnej seznam zařízení před připojením a po něm. Na Linuxu pomůže `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,RM,MOUNTPOINTS`, na FreeBSD `camcontrol devlist` a `geom disk list`, na macOS `diskutil list external physical`.
-2. Odpoj připojené souborové systémy flashky. V nástroji pro zápis obrazů vyber rozbalený `.img` a fyzické USB zařízení. Zápis musí směřovat na **celou flashku**, nikoli na její oddíl nebo do adresáře na flashce.
-3. Ještě před potvrzením znovu ověř model, kapacitu a identitu cíle. Po dokončení zápisu flashku bezpečně vysuň. Když host po zápisu nabídne formátování, odmítni.
+1. Plug in an empty flash drive. Identify it by model and capacity, preferably by comparing the device list before and after plugging it in. On Linux use `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,RM,MOUNTPOINTS`; on FreeBSD use `camcontrol devlist` and `geom disk list`; on macOS use `diskutil list external physical`.
+2. Unmount any filesystems on the flash drive. In your image writer, select the extracted `.img` and the **whole USB device**, not a partition or a folder on it.
+3. Check the target again before confirming. Eject the drive once the write completes. If the host offers to format it afterward, decline.
 
-Na Windows můžeš použít nástroj s režimem zápisu obrazu v nezměněné podobě. Varování o přepsání zařízení musí jmenovat právě tvoji flashku, ne SATA SSD. Pro ISO obraz použij optické médium nebo nastavení virtuální CD/DVD mechaniky místo této cesty.
+On Windows, use an image writer that supports writing the raw image as-is; confirm the destination is the flash drive, not the SATA SSD. Use an optical medium or a VM's CD/DVD drive for an ISO.
 
-## 3. První start: nic neinstalovat
+## 3. First boot: do not install yet
 
-1. V nabídce bootování zvol položku pro **UEFI USB**, nikoli Legacy/CSM. USB má vlastní EFI zavaděč pro x64; podporu 32bitového UEFI tento postup neslibuje. Pokud firmware sestavení odmítne kvůli ověřování podpisu, použij pro první zkoušku QEMU/OVMF nebo sestavení důvěryhodné pro danou platformu. Referenční build nepřidává podpis Secure Boot.
-2. Vyčkej na `login:` nebo `minix#`. Pokud vidíš přihlášení, zkus `root` v čistém instalačním prostředí. Ověř vstup, ne jen vykreslení:
+1. Choose **UEFI USB** in the firmware boot menu, not Legacy or CSM. The USB image targets x64 UEFI; this procedure does not cover 32-bit UEFI. If firmware rejects the image due to signature verification, use QEMU/OVMF or a build trusted by the platform. The reference build does not add a Secure Boot signature.
+2. Wait for `login:` or `minix#`. If prompted, try `root` in the clean installer. Verify keyboard input, not just the visible display:
+
    ```sh
    id -u
    uname -a
    ```
-   Očekávej UID `0` a výstup s MINIXem. **Nespouštěj `setup`**, pokud zatím chceš potvrdit pouze start.
-3. Pokud se zobrazila jen černá obrazovka, ověř variantu obrazu. Sériový obraz není vhodný pro notebook bez dostupné sériové konzole. Ani úspěch v emulaci neprokazuje funkčnost fyzické klávesnice, USB HID nebo konkrétního framebufferu.
 
-## 4. Čistá instalace na dedikovaný SATA SSD
+   Expect UID `0` and a MINIX version string. **Do not run `setup`** for a boot-only test.
+3. A black screen may mean you used the serial image on a machine without an accessible serial console. Emulator results do not establish that the physical keyboard, USB HID or display framebuffer works.
 
-Použij disk, který je už prázdný a není používaný jiným systémem. Ověř SATA/AHCI v konfiguraci stroje. Nesahej na konfiguraci řadiče stávajícího systému, pokud nevíš, co to udělá s jeho bootem. V referenčním QEMU má cílový disk 4 GiB; to je velikost testovacího obrazu, ne stanovené minimum pro veškerý hardware.
+## 4. Clean installation on a dedicated SATA SSD
 
-V MINIXu si ověř, který **celý** disk odpovídá prázdnému cíli. Pomůže seznam zařízení, kapacita a bootovací výpis; samotná existence uzlu v `/dev` nedokazuje přítomnost disku. Číslo není pevně dáno. Záměna `c0d0` a `c0d1` může poškodit jiný disk. Ve virtuálním testu používej jen dočasný raw soubor.
+Use an already empty disk dedicated to MINIX. Check that the hardware presents the controller as SATA/AHCI. Do not change the controller settings of an existing system without understanding how that affects its boot. The reference QEMU test uses a 4 GiB disk image; this is the test size, not a general hardware minimum.
 
-| Režim | Příkaz, pokud je bezpečně potvrzený celý disk `/dev/c0d0` | Rozložení |
+In MINIX, identify the **whole disk** using the detected capacity and boot messages. A device node under `/dev` does not establish that the disk is present. Drive numbering is not fixed, and confusing `c0d0` with `c0d1` can overwrite the wrong disk. Use only a disposable raw file when testing in a VM.
+
+| Mode | Command, only if `/dev/c0d0` is the verified target | Layout |
 | --- | --- | --- |
-| Čistá UEFI instalace s MBR | `setup -E /dev/c0d0` | `p0` je MINIX oddíl; `p0s0` je `/`, `p0s1` je `/home`, `p0s2` je `/usr`; `p1` je EFI systémový oddíl |
-| Čistá UEFI instalace s GPT | `setup -G /dev/c0d0` | `p0` EFI systémový oddíl, `p1` `/`, `p2` `/home`, `p3` `/usr` |
-| Legacy BIOS z BIOS ISO | `setup` | Řiď se nabídkou instalátoru a ověř cílový oddíl před potvrzením |
+| Clean UEFI install with MBR | `setup -E /dev/c0d0` | MINIX partition `p0`: `p0s0` is `/`, `p0s1` is `/home`, `p0s2` is `/usr`. `p1` is the EFI system partition. |
+| Clean UEFI install with GPT | `setup -G /dev/c0d0` | `p0` is the EFI system partition, `p1` is `/`, `p2` is `/home`, `p3` is `/usr`. |
+| Legacy BIOS from BIOS ISO | `setup` | Follow the installer menus and verify the partition before confirming. |
 
-Pro první hardwarový pokus použij dříve ověřenou cestu **UEFI USB → prázdný SATA disk s MBR**. GPT zkoušej až podle potvrzeného výsledku odpovídajícího CI. GPT instalační profil má navíc limit kapacity 2³¹−1 sektorů po 512 B, přibližně 1 TiB; nejde o limit formátu GPT obecně. UEFI může fungovat s MBR i GPT, pokud je přítomný použitelný EFI systémový oddíl.
+For a first hardware test, choose the previously tested **UEFI USB to empty MBR SATA disk** route. Test GPT after checking the corresponding CI result. The current GPT installer profile caps the disk at 2³¹−1 512-byte sectors, about 1 TiB; this is not an inherent GPT limit. UEFI can boot from MBR or GPT provided there is a usable EFI system partition.
 
-1. Nabootuj z obrazového instalačního USB. U příkazu z tabulky dosaď pouze skutečně potvrzený cíl. Jako argument nedávej zařízení oddílu, např. `/dev/c0d0p0s0`.
-2. Přečti varování, zkontroluj disk a zadej přesné jméno zařízení pouze tehdy, když souhlasí. Projdi nabídky velikostí a instalaci sad. Pokud instalátor odmítne neprázdný nebo připojený disk, **neobcházej ochranu**.
-3. Po dokončení vypni VM nebo počítač, odeber instalační USB či ISO a zvol v UEFI start z cílového SATA SSD. Nabootování z instalátoru není totéž co nabootování z disku.
-4. Přihlas se. Spusť `id -u`, `uname -a` a `mount`. Zkontroluj, že `/`, `/usr` a `/home` jsou na očekávaném disku, ne v dočasném instalačním prostředí. Zaznamenej, zda nezávisle fungoval obraz i klávesnice.
+1. Boot the display USB image. Substitute the verified whole-disk device in the appropriate command. Do not pass a partition device such as `/dev/c0d0p0s0`.
+2. Read the warning, check the target and type the exact device only if it matches. Follow the prompts for sizes and installation sets. If the installer rejects a non-empty or mounted disk, **stop and do not bypass the guard**.
+3. After installation, shut down, disconnect the USB drive or detach the ISO and boot the SATA SSD from the firmware boot menu. Booting the installer is not proof of booting the installed system.
+4. Log in and run `id -u`, `uname -a` and `mount`. Verify that `/`, `/usr` and `/home` are on the intended disk, not the temporary installer environment. Record whether display and keyboard worked independently.
 
-## 5. Přeinstalace nativní UEFI instalace
+## 5. Reinstall an existing native UEFI installation
 
-**Zálohuj `/home` i další data mimo cílový disk, a to i pro volbu R.** Přeinstalace není obecná migrace schématu oddílů, není duální boot a není zálohovací mechanismus. Nespouštěj ji z právě nainstalovaného systému; použij instalační médium s odpovídající verzí.
+**Back up `/home` and other data to a different drive, even for mode R.** Reinstall is not a general repartitioning or dual-boot mechanism, nor is it a backup. Boot compatible installation media rather than running this procedure from the installed system.
 
-1. Nabootuj z USB nebo UEFI instalačního média. Cíl nesmí být připojený k souborovému systému. Zkontroluj původní rozložení a stav odpovídajícího testu.
-2. Pro existující, nativně připravený UEFI disk použij `setup -U /dev/c0d0` **jen když je `c0d0` skutečně cílový disk**. Instalační skript sám ověřuje popis oddílů a typ nativního profilu. Nepoužívej tento režim k převodu MBR ↔ GPT.
-3. Pokud instalátor nabídne **R**, přeinstaluje systémové oblasti a má zachovat `/home`. **F** zformátuje i `/home`. U nativního GPT ponechávají obě volby geometrii oddílů. Pokud instalátor stávající rozložení nebo `/home` nedokáže ověřit, zastav se místo volby F.
-4. Po dokončení ověř boot bez média, mounty a podle volby i zachování nebo odstranění vlastního kontrolního souboru v `/home`. Při selhání aktualizace EFI oddílu nezaměňuj případnou obnovu původního EFI za obnovu systému a dat.
+1. Boot from USB or native UEFI installation media. The target must not be mounted. Check its existing layout and the matching CI test result.
+2. Run `setup -U /dev/c0d0` only if `c0d0` is the verified existing MINIX disk. The installer checks the layout and native profile. Do not use this to convert MBR to GPT or vice versa.
+3. **R** reinstalls the system areas and is intended to keep `/home`; **F** formats `/home` as well. On native GPT, both keep the existing partition geometry. If the installer cannot verify the layout or `/home`, stop rather than choosing F.
+4. Boot without the installation medium and check the mounts. Verify that a test file in `/home` survived R or disappeared after F. If the EFI update fails, restoration of the original EFI partition does not restore the system or your data.

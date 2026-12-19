@@ -1,27 +1,29 @@
-# Ověření v QEMU a GitHub Actions
+# Test in QEMU and GitHub Actions
 
-[README](../../README.md) · [Sestavení](BUILD.md) · [Instalace](INSTALL.md) · [Diagnostika](TROUBLESHOOTING.md)
+**English** | [Čeština](TESTING.cs.md)
 
-Nejdřív ověř skutečný start ze zvoleného obrazu. Pro důkaz funkční instalace založ prázdný disk, nainstaluj systém a až pak spusť nový virtuální stroj bez instalačního média. Nepoužívej přímé načtení jádra pomocí `-kernel`; přeskočil bys zavaděč.
+[README](../../README.md) · [Build](BUILD.md) · [Installation](INSTALL.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
-## Příprava
+Verify boot from the actual image. To prove installation works, start with a blank virtual disk, install the system, then start a new VM without installation media. Do not pass QEMU's `-kernel` option: it bypasses the bootloader being tested.
 
-Příkazy níže spouštěj v Bashi z kořene repozitáře, s obrazy ze stejného sestavení. Při použití stažených artefaktů je nejprve rozbal a zkontroluj jejich SHA-256. Referenční příkazy jsou pro QEMU na Ubuntu. Jinde nastav skutečné cesty k odpovídajícímu páru OVMF CODE/VARS stejné varianty a velikosti. Šablonu VARS nekopíruj z běžící VM ani ji nedávej QEMU k přímému zápisu.
+## Prepare the host
+
+Run the commands in Bash from the repository root with images from the same build. Extract and verify any downloaded artifacts first. The reference commands use QEMU on Ubuntu. Elsewhere, substitute a matching OVMF CODE/VARS pair of the same firmware variant and size. Do not copy VARS from a running VM or point QEMU at the master VARS template for writes.
 
 ```bash
 set -euo pipefail
 export LC_ALL=C TZ=UTC
 work=$(mktemp -d)
-echo "Výsledky testů: $work"
+echo "Test results: $work"
 fw_code=/usr/share/OVMF/OVMF_CODE.fd
 fw_vars=/usr/share/OVMF/OVMF_VARS.fd
 test -r "$fw_code"
 test -r "$fw_vars"
 ```
 
-Pracovní adresář se ponechává kvůli důkazům. Po vyhodnocení odstraň jen tento konkrétní dočasný adresář.
+Keep the temporary directory until you have reviewed the logs. Remove only that exact test directory when finished.
 
-## 1. BIOS a UEFI z hotových obrazů
+## 1. Boot the BIOS and UEFI images
 
 ```bash
 MINIX_BOOT_JOBS=1 python3 releasetools/test_minix_bios.py
@@ -35,7 +37,7 @@ python3 releasetools/test_minix_uefi.py --cdrom minix_x86_uefi.iso \
   "$fw_code" "$work/cd-vars.fd" "$work/uefi-cd"
 ```
 
-Testovací skript očekává sériový profil dodávaný výchozím buildem. Pro stejnou přísnost kontroly předání ACPI a inicializace RTC jako v aktuálním CI můžeš před spuštěním skriptů nastavit `export MINIX_REQUIRE_UEFI_ACPI=1 MINIX_REQUIRE_RTC=1`. Zkoušku skutečné UEFI instalace z ISO a ochrany před nechtěným přepsáním disku provede:
+The UEFI harness expects the serial profile produced by the default build. To require the same ACPI handoff and RTC checks as the current workflow, set `export MINIX_REQUIRE_UEFI_ACPI=1 MINIX_REQUIRE_RTC=1` before running the harness. Run this additional check for actual UEFI installation from ISO and installer safeguards:
 
 ```bash
 mkdir -p "$work/cd-install"
@@ -43,9 +45,9 @@ TMPDIR="$work" bash releasetools/ci_test_minix_uefi_install.sh \
   minix_x86_uefi.iso "$fw_code" "$fw_vars" "$work/cd-install"
 ```
 
-## 2. Čistá instalace z USB na SATA/AHCI
+## 2. Clean USB-to-SATA/AHCI installation
 
-Sériový USB obraz umožní automatizovanému testu použít skutečné interaktivní `setup`. Cíl musí být nový 4GiB raw soubor, ne skutečné zařízení. Test instaluje bez CD, pak spustí MINIX pouze z výsledného disku.
+The serial USB image lets the test harness drive the interactive installer. The target must be a new 4 GiB raw file, not a physical device. The harness installs without a CD, then starts MINIX from the resulting disk alone.
 
 ```bash
 truncate -s 4G "$work/sata.img"
@@ -59,9 +61,9 @@ python3 releasetools/test_minix_uefi.py --installed --ahci "$work/sata.img" \
   "$fw_code" "$work/installed-vars.fd" "$work/installed-ahci"
 ```
 
-`--installed --ahci` ověřuje přihlášení a nainstalované prostředí, včetně POSIX testů. Pro samostatný test čisté GPT instalace vytvoř **jiný** prázdný soubor a přidej `--gpt` jak k instalačnímu, tak k následnému příkazu pro boot z disku. `--storage-only` je užší test datových cest a nesmí se vydávat za plnou regresní sadu.
+`--installed --ahci` checks login and the installed environment, including POSIX tests. For a separate clean GPT test, create a **different** blank file and add `--gpt` to both the installation command and the subsequent installed-boot command. `--storage-only` runs narrower storage checks and does not replace the POSIX suite.
 
-### Obrazová konzole
+### Display console
 
 ```bash
 cp "$fw_vars" "$work/display-vars.fd"
@@ -69,11 +71,11 @@ python3 releasetools/test_minix_uefi_display.py minix_x86_usb_display.img \
   "$fw_code" "$work/display-vars.fd" "$work/usb-display"
 ```
 
-Toto ověří viditelný start a vstup přes emulovanou klávesnici. CI navíc ověřuje obrazový profil nainstalovaného SATA disku. Používá instalační kopii EFI oddílu z obrazu testovaného USB, nasazenou na jednorázový nainstalovaný disk prostřednictvím `--replace-test-esp`. Nejde o ověření vestavěné klávesnice notebooku ani USB HID ovladače na fyzickém stroji.
+This checks visible boot and emulated keyboard input. CI also checks the display profile on a disposable installed SATA disk using the EFI partition embedded in the same USB image and the harness's `--replace-test-esp` option. It does not prove that a laptop's built-in keyboard or a physical USB HID device works.
 
-## 3. Přeinstalace a start po přemístění disku
+## 3. Reinstall and boot with the disk moved
 
-Skript si pro každý příkaz založí **svůj vlastní** dočasný disk a provede první instalaci, kontrolní start, přeinstalaci a start po přemístění disku. Nespouštěj tyto testy na fyzickém úložišti. Používají šablonu OVMF VARS, kterou si skript interně kopíruje.
+Each command creates **its own** disposable disk, performs an initial installation and boot, reinstalls, and boots again after moving the disk. Do not run these tests on physical storage. The harness makes its own copies of the OVMF VARS template.
 
 ```bash
 TMPDIR="$work" python3 releasetools/test_minix_uefi.py \
@@ -87,11 +89,11 @@ TMPDIR="$work" python3 releasetools/test_minix_uefi.py \
   "$fw_code" "$fw_vars" "$work/gpt-reinstall-F"
 ```
 
-První příkaz ověřuje MBR, druhý GPT se zachováním `/home`, třetí GPT s formátováním `/home`. Při ověřování přechodu mezi dvěma skutečnými verzemi lze u režimu `--reinstall` použít `--upgrade-from` se starším kompatibilním USB obrazem; samotné výše uvedené příkazy ověřují přeinstalaci stejného sestavení.
+The first command tests MBR; the second tests GPT preserving `/home`; the third tests GPT formatting `/home`. These commands reinstall the same build. To test upgrades between two actual builds, supply an older compatible USB image through `--upgrade-from` with `--reinstall`.
 
-## 4. Samostatná diagnostika běhu programů
+## 4. Isolate runtime failures
 
-Pokud projde boot, ale padá `cc`, `ldd` či testy správy paměti, opakuj jen zvolený test na nainstalovaném SATA obrazu:
+If boot succeeds but `cc`, `ldd` or memory-management tests fail, run a targeted check on the installed SATA image:
 
 ```bash
 cp "$fw_vars" "$work/runtime-vars.fd"
@@ -100,11 +102,11 @@ python3 releasetools/test_minix_uefi.py --installed --ahci \
   "$fw_code" "$work/runtime-vars.fd" "$work/cc-version"
 ```
 
-Další kontroly v úplném workflow: `ldd-cc`, `compile-run`, `isolation`, `vm-prefix`, `vm-range` a `vm-unmap-ownership`. Každé opakování dej vlastní logovací adresář a čerstvou kopii VARS. Tyto kontroly nejsou náhradou za instalaci nebo test obrazu s displejem.
+The full workflow also checks `ldd-cc`, `compile-run`, `isolation`, `vm-prefix`, `vm-range` and `vm-unmap-ownership`. Use a fresh VARS copy and log directory for each run. These checks do not replace installation, boot or display tests.
 
-## 5. Vyhodnocení GitHub Actions
+## 5. Read the GitHub Actions results
 
-- [Pinned workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/401ace0f86cfabc7d709392b933dbd2db7086222/.github/workflows/minix-e2e.yml) spouští úplný režim ve větvi `test/full-e2e`. Pokud je tato verze workflow dostupná pro ruční spuštění, režim zapne i vstup `full=true`. V běžných větvích se výběr testů může lišit. Ruční spuštění z rozhraní závisí na tom, zda je workflow na výchozí větvi repozitáře.
-- V [referenčním úplném běhu #74](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50528701384/job/155910086454) je pro přijetí nutné ověřit jednotlivě: BIOS/UEFI/CD a instalaci, USB → SATA a start bez USB včetně kontroly konzole a programů, MBR přeinstalaci, GPT R a GPT F. Krok **Require every full-suite test to pass** nesmí být přeskočen. Výsledek `skipped` není úspěch.
-- `minix-build-diagnostics` obsahuje logy z kompilace, startu, konzolí a testů. Poznamenej si první chybující krok, commit, testovací profil a výstup. Úspěch staršího běhu nelze automaticky přenést na jiné sestavení nebo jiný řadič.
-- Na fyzickém PC potvrď zvlášť boot z USB bez instalace, grafický výstup, vstup z klávesnice, rozpoznání SATA SSD, instalaci a následný start bez instalačního média.
+- The [pinned workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/401ace0f86cfabc7d709392b933dbd2db7086222/.github/workflows/minix-e2e.yml) enables the full suite on `test/full-e2e`. When this version is available for manual dispatch, `full=true` also enables it. Ordinary branches may run a different set of checks. GitHub's manual dispatch UI depends on whether the workflow is on the default branch.
+- In the [reference full-suite run #74](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50528701384/job/155910086454), acceptance requires separate passing results for BIOS/UEFI/CD and installation, USB-to-SATA and boot without the installer including console and runtime checks, MBR reinstall, GPT R, and GPT F. The gate **Require every full-suite test to pass** must pass. A skipped step is not a pass.
+- The `minix-build-diagnostics` artifact contains build logs, boot and console output, and test diagnostics. Record the first failing step, revision, scenario and output. A pass on one revision or storage controller does not apply to another.
+- On actual hardware, check each phase separately: boot from USB without installing, display, keyboard, SATA SSD detection, installation, and boot without the installer.
