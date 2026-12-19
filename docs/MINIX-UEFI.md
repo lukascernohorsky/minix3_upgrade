@@ -434,3 +434,13 @@ Guest regression: `/usr/tests/minix-posix/test74 --invalid-range`, or
 the isolated QEMU `--runtime-check vm-range` probe. It checks that
 invalid requests fail without destroying an allocated mapping.
 Actual guest and compiler stability still requires an end-to-end run.
+
+### VM unmap ownership regression
+
+A rejected partial unmap must not release physical references. Plain page-table
+clearing now skips absent page tables rather than allocating them and clears
+mapped entries before releasing the corresponding region references.
+`test74 --unmap-ownership` checks a rejected contiguous-memory prefix,
+subsequent allocation, and unmapping a sparse anonymous region. The CI probe
+is `--runtime-check vm-unmap-ownership`. This does not make an unmap spanning
+multiple independent regions transactional.

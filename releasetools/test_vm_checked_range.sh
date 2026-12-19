@@ -27,6 +27,14 @@ int main(void)
             assert(b % 4096 == 0 && n % 4096 == 0 &&
                    b <= m-i && n > 0 && n <= m-b);
     }
+    assert(vm_unmap_shape(12288, 0, 4096, 4096));
+    assert(vm_unmap_shape(12288, 4096, 8192, 4096));
+    assert(vm_unmap_shape(12288, 0, 12288, 4096));
+    assert(!vm_unmap_shape(12288, 4096, 4096, 4096));
+    assert(!vm_unmap_shape(12288, 1, 4096, 4096));
+    assert(!vm_unmap_shape(12288, 0, 0, 4096));
+    assert(!vm_unmap_shape(12288, UINT64_MAX, 4096, 4096));
+    assert(!vm_unmap_shape(12288, 4096, UINT64_MAX, 4096));
     puts("VM checked address and length fixtures passed");
     return 0;
 }

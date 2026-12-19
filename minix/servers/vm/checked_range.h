@@ -40,4 +40,13 @@ vm_checked_page_range(uint64_t start, uint64_t length, uint64_t page,
 	return 1;
 }
 
+/* Validate the shape before touching page references or region metadata. */
+static inline int
+vm_unmap_shape(uint64_t total, uint64_t offset, uint64_t len, uint64_t page)
+{
+	return page && len && !(offset % page) && !(len % page) &&
+	    offset <= total && len <= total - offset &&
+	    (offset == 0 || len == total - offset);
+}
+
 #endif
