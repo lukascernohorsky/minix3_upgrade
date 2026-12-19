@@ -137,3 +137,26 @@ Nonzero firmware timezone offsets are deliberately not consumed yet.
 The host fixtures validate leap days, field bounds and command quoting;
 MINIX_REQUIRE_RTC=1 verifies live guest time against host time at login
 and rejects the fixed emergency date in QEMU.
+
+## Opt-in runtime matrix
+
+Use existing disposable installed and prebuilt HDD images. The matrix
+always snapshots inputs, creates fresh OVMF variables for each case,
+continues after failures and records PASS/FAIL independently:
+
+    python3 releasetools/qa_minix_runtime.py installed.img prebuilt.img \
+        OVMF_CODE.fd OVMF_VARS.fd results
+
+Optional flags: --smp checks 2/4/8 online CPUs (requires an SMP kernel);
+--virtio checks transitional VirtIO block on the prebuilt image and a
+restricted user-network NIC on the installed image; --acpi-service checks
+the userspace ACPI service with images built using
+MINIX_EFI_ACPI_SERVICE=1. The default matrix tests actual ACPI shutdown
+via QMP, static C and C++ compilation, parallel VM regressions, process
+isolation and RS refresh of the random driver. These are acceptance
+tests, not claims that currently untested configurations already work.
+
+FreeBSD: run the prebuilt image on a disposable copy with
+`sh releasetools/boot_minix_bhyve.sh prebuilt.img /path/to/BHYVE_UEFI.fd 2`
+as root, with vmm loaded. This manual test does not write the source
+image or require access to any real disk.

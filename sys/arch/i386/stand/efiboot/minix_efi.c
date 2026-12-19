@@ -619,6 +619,13 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
                 while (h->cmdline[arg_end]) arg_end++;
                 if (sizeof(h->cmdline) - arg_end >= sizeof(" acpirsdp=00000000")) {
                     append_acpi_rsdp(h->cmdline + arg_end, (uint32_t)addr);
+#ifdef MINIX_EFI_ACPI_SERVICE
+                    /* Experimental userspace ACPICA: opt in only after
+                     * passing a validated RSDP, not merely on UEFI boot. */
+                    arg_end += sizeof(" acpirsdp=00000000") - 1;
+                    if (sizeof(h->cmdline) - arg_end >= sizeof(" acpi=yes"))
+                        copy_bytes(h->cmdline + arg_end, " acpi=yes", sizeof(" acpi=yes"));
+#endif
                     Print(L"MINIX: ACPI RSDP from UEFI configuration table\r\n");
                 }
             } else {

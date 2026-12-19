@@ -16,6 +16,7 @@ import tempfile
 import time
 
 from test_minix_accounts import AccountConversation, account_checks
+from minix_qemu_poweroff import verify_poweroff
 
 parser = argparse.ArgumentParser(description=__doc__)
 modes = parser.add_mutually_exclusive_group()
@@ -29,6 +30,15 @@ parser.add_argument("--upgrade-from", type=Path, help="first install a different
 modes.add_argument("--installed", action="store_true")
 parser.add_argument("--disk-slot", type=int, choices=range(6), default=0,
                     help="attach the target at this AHCI slot (IDE: 0 or 1)")
+parser.add_argument("--cpus", type=int, choices=(1, 2, 4, 8), default=1,
+                    help="require this many online CPUs in the guest")
+parser.add_argument("--virtio", action="store_true",
+                    help="boot prebuilt HDD over transitional VirtIO block (not installed ESP)")
+parser.add_argument("--virtio-net", action="store_true", help="probe one restricted VirtIO NIC")
+parser.add_argument("--poweroff", action="store_true",
+                    help="require a guest-shutdown QMP event after checks")
+parser.add_argument("--require-acpi-service", action="store_true",
+                    help="require the experimental ACPI userspace service to initialize")
 parser.add_argument("--keep-cd", type=Path, help="keep installer ISO behind the boot HDD")
 parser.add_argument("--ahci", action="store_true",
                     help="attach the installed HDD through a SATA/AHCI controller")
@@ -37,7 +47,7 @@ parser.add_argument("--storage-only", action="store_true",
 parser.add_argument("--runtime-memory", type=int, choices=(512, 1024, 2048), default=2048,
                     help="RAM in MiB for independent compiler diagnostics")
 parser.add_argument("--runtime-check", choices=("elf", "kernel-symbols", "ldd-small", "ldd-cc",
-                    "cc-version", "compile-run", "isolation", "vm-prefix"),
+                    "cc-version", "compile-run", "static-compile", "cxx-compile", "parallel-vm", "service-refresh", "isolation", "vm-prefix"),
                     help="run one independent compiler diagnostic on an installed snapshot")
 parser.add_argument("--usb-install", action="store_true",
                     help="install to a SATA target from a RAM-root USB image")
@@ -49,6 +59,12 @@ args = parser.parse_args()
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
 if (args.full_reinstall or args.upgrade_from) and not args.reinstall:
     parser.error("--full-reinstall and --upgrade-from require --reinstall")
+if args.virtio and (args.cdrom or args.install_to or args.reinstall or args.installed or args.ahci):
+    parser.error("--virtio currently tests the prebuilt HDD only")
+if (args.poweroff or args.virtio_net) and (args.cdrom or args.install_to or args.reinstall):
+    parser.error("--poweroff and --virtio-net require a standalone HDD snapshot")
+if args.reinstall and (args.cpus != 1 or args.require_acpi_service):
+    parser.error("--reinstall has its own boot matrix; run these probes separately")
 if args.check_home and (not args.installed or not re.fullmatch("absent|uefi[0-9a-f]{8}", args.check_home)):
     parser.error("invalid home marker")
 
@@ -286,6 +302,11 @@ elif args.ahci:
         "-drive", f"file={image},format=raw,if=none,id=minix-sata,snapshot=on",
         "-device", f"ide-hd,bus=sata.{slot},drive=minix-sata,bootindex=1",
     ]
+elif args.virtio:
+    medium_args = [
+        "-drive", f"file={image},format=raw,if=none,id=virtio-disk,snapshot=on",
+        "-device", "virtio-blk-pci,disable-modern=on,drive=virtio-disk,bootindex=1",
+    ]
 elif args.installed:
     medium_args = [
         "-drive", f"file={image},format=raw,if=none,id=osdisk,snapshot=on",
@@ -362,6 +383,26 @@ if args.runtime_check:
                        "cc main.c -o main && ./main",
         "isolation": "(kill -SEGV $$) & p=$!; wait \"$p\"; test \"$?\" -ne 0",
     }
+    probes["static-compile"] = (
+        f'd=/tmp/{nonce}; mkdir "$d" && cd "$d" && '
+        "printf '%s\\n' 'int main(void){return 0;}' > main.c && "
+        "cc -static main.c -o main && ./main")
+    probes["cxx-compile"] = (
+        f'd=/tmp/{nonce}; mkdir "$d" && cd "$d" && '
+        "printf '%s\\n' '#include <iostream>' 'int main(){std::cout << 42;}' > main.cc && "
+        'c++ main.cc -o main && test "$(./main)" = 42')
+    probes["parallel-vm"] = (
+        f'd=/tmp/{nonce}; mkdir "$d" && cd "$d" && '
+        'pids=""; for n in 1 2 3 4; do '
+        '(mkdir "$n" && cd "$n" && /usr/tests/minix-posix/test74 --prefix-unmap) & '
+        'pids="$pids $!"; done; rc=0; for p in $pids; do wait "$p" || rc=1; done; '
+        'test "$rc" = 0')
+    # Only a non-core driver, on a disposable snapshot. RS refresh
+    # terminates/restarts this service; ensure the device works afterwards.
+    probes["service-refresh"] = (
+        'dd if=/dev/urandom of=/dev/null bs=32 count=1 && '
+        'minix-service refresh random && '
+        'dd if=/dev/urandom of=/dev/null bs=32 count=1')
     # The isolation probe must signal its own child, not the parent shell.
     probes["isolation"] = "sh -c 'kill -SEGV $$; exit 0' & p=$!; wait \"$p\"; test \"$?\" -gt 128"
     marker = nonce + "-runtime"
@@ -381,6 +422,16 @@ if args.runtime_check:
          marker, expected),
         (f"echo {nonce}-alive-$(id -u)", nonce + "-alive-0", None),
     ]
+
+if args.virtio_net:
+    checks.append((
+        'set -- $(ifconfig -l | tr " " "\\n" | grep -v "^lo[0-9]"); '
+        'test "$#" = 1 && ifconfig "$1" inet 10.0.2.15 netmask 255.255.255.0 up && '
+        f'ping -n -c 1 10.0.2.2 && echo {nonce}-virtio-net',
+        nonce + "-virtio-net", None))
+if args.cpus > 1:
+    checks.insert(0, (f'test "$(sysctl -n hw.ncpuonline)" = {args.cpus} && echo {nonce}-smp',
+                      nonce + "-smp", None))
 
 if os.environ.get("MINIX_REQUIRE_RTC") == "1":
     host_now = int(time.time())
@@ -440,7 +491,7 @@ INSTALL_TIMEOUT = positive_timeout("MINIX_UEFI_INSTALL_TIMEOUT", 900)
 
 def command_timeout(check):
     if args.runtime_check and check[1] == nonce + "-runtime":
-        return positive_timeout("MINIX_RUNTIME_TIMEOUT", 180)
+        return positive_timeout("MINIX_RUNTIME_TIMEOUT", 300)
     if re.search(r"/usr/tests/minix-posix/test(?:1|2|63)(?: |$)", check[0]):
         return POSIX_TIMEOUT
     if check[1].endswith(("-m06-passwd", "-m06-login")):
@@ -506,9 +557,9 @@ def collect_qmp():
 
 
 medium = ("USB reinstall" if args.reinstall else f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
-          "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
+          "virtio HDD" if args.virtio else "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
           "cdrom" if cd_boot else "hdd")
-status = {"medium": medium, "runtime_check": args.runtime_check, "storage_only": args.storage_only, "login": False,
+status = {"medium": medium, "cpus": args.cpus, "runtime_check": args.runtime_check, "storage_only": args.storage_only, "login": False,
           "reason": "UEFI boot not completed",
           "completed_checks": [], "timings": [], "timeouts": {
               "boot": BOOT_TIMEOUT, "install": INSTALL_TIMEOUT, "command": COMMAND_TIMEOUT,
@@ -547,8 +598,12 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         "qemu-system-x86_64", "-machine",
         "q35,accel=tcg" if args.runtime_check else "pc,accel=tcg", "-cpu", "qemu64",
         "-m", str(args.runtime_memory) if args.runtime_check else "3072" if args.usb_install else "512",
-        "-display", "none", "-nic", "none", "-no-reboot",
-        *(["-no-shutdown", "-smp", "1"] if args.runtime_check else []),
+        "-display", "none", "-no-reboot",
+        *(["-netdev", "user,id=minixnet,restrict=on",
+           "-device", "virtio-net-pci,netdev=minixnet,disable-modern=on"]
+          if args.virtio_net else ["-nic", "none"]),
+        "-smp", str(args.cpus),
+        *(["-no-shutdown"] if args.runtime_check or args.poweroff else []),
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
         "-drive", f"if=pflash,format=raw,file={variables}",
         *medium_args,
@@ -620,6 +675,10 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             raise RuntimeError("guest clock fell back to the fixed 2013 date")
                         status["clock_source"] = ("UEFI firmware" if
                             "MINIX boot: using UEFI firmware clock" in clean else "RTC")
+                    if args.require_acpi_service and "ACPI: ACPI enabled" not in clean:
+                        raise RuntimeError("userspace ACPI service did not initialize")
+                    if args.virtio and "defaulting to using found virtio device" not in clean:
+                        raise RuntimeError("VirtIO block selection not confirmed")
                     if (args.installed and not args.runtime_check and
                             f"MINIX boot: MBR {signature} selected {device}p0s0" not in clean):
                         raise RuntimeError("installed root was not resolved by MBR signature")
@@ -698,6 +757,9 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             channel.sendall((cmd + "\r").encode())
                             continue
                         if index == len(checks):
+                            if args.poweroff:
+                                verify_poweroff(qmppath, channel)
+                                status["poweroff"] = "guest-shutdown"
                             status.update(login=True, reason="OVMF native UEFI root login and all commands passed")
                             break
                         interaction = AccountConversation(checks[index])

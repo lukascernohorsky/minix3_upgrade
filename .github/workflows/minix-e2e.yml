@@ -55,6 +55,8 @@ jobs:
         run: |
           python3 -m py_compile releasetools/ci_cache_keys.py releasetools/test_minix_accounts.py releasetools/test_minix_bios.py releasetools/test_minix_uefi.py
           python3 releasetools/test_minix_accounts.py
+          python3 releasetools/test_qemu_poweroff.py
+          python3 -m py_compile releasetools/qa_minix_runtime.py
           python3 releasetools/test_ci_uefi_install.py
           python3 releasetools/test_build_minix_uefi_usb.py
           sh releasetools/test_setup_mountpoint.sh
