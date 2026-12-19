@@ -617,7 +617,7 @@ do
     while [ "$ok" = "" ]
     do
 	    echo -n "Press ENTER for automatic mode, or type 'expert': "
-	    read mode
+	    read -r mode || exit 1
 	    if [ -z "$mode" ]; then auto="1"; ok="yes"; fi 
 	    if [ "$mode" = expert ]; then auto=""; ok="yes"; fi
 	    if [ "$ok" != yes ]; then warn "try again"; fi 
@@ -643,7 +643,7 @@ touch an existing partition unless you know precisely what you are doing!
 Please note the name of the partition (e.g. c0d0p1, c0d1p3, c1d1p0) you
 make.  (See the devices section in usage(8) on MINIX device names.)
 :"
-		read ret
+		read -r ret || exit 1
 
 		while [ -z "$primary" ]
 		do
@@ -652,7 +652,7 @@ make.  (See the devices section in usage(8) on MINIX device names.)
 		    echo -n "
 Please finish the name of the primary partition you have created:
 (Just type ENTER if you want to rerun \"part\")                   /dev/"
-		    read primary
+		    read -r primary || exit 1
 		done
 		echo ""
 		echo "This is the point of no return.  You have selected to install MINIX"
@@ -668,7 +668,7 @@ Please finish the name of the primary partition you have created:
 		while [ -z "$confirmation" -o "$confirmation" != yes -a "$confirmation" != no ]
 		do
 			echo -n "Are you sure you want to continue? Please enter 'yes' or 'no': "
-			read confirmation
+			read -r confirmation || exit 1
 			if [ "$confirmation" = yes ]; then step3=ok; fi
 		done
 		biosdrivename="Actual BIOS device name unknown, due to expert mode."
@@ -691,7 +691,8 @@ Please finish the name of the primary partition you have created:
 				else
 					echo "Didn't find output from autopart."
 				fi 
-			else	echo "Autopart tool failed. Trying again."
+			else	echo "Autopart refused or failed; no automatic retry."
+				exit 1
 			fi
 
 			# Reset at retries and timeouts in case autopart left
@@ -717,25 +718,16 @@ done	# while step3 != ok
 fi
 # end Step 3
 
-# On installation media with an ESP payload, never let ordinary setup
-# silently leave old EFI kernel/modules paired with newly installed files,
-# or subpartition a direct GPT filesystem.
-if [ -z "$uefi_disk" ] && [ -f "$uefi_payload" ]; then
+# Check the actual whole disk again, even if an expert manually entered a
+# primary minor. This is independent of the installation medium/ESP payload
+# and catches detectable damaged GPTs as well as native EFI MBR layouts.
+if [ -z "$uefi_disk" ]; then
     case "$primary" in
-      c0d[0-7]p[0-3])
-        disk=/dev/${primary%p?}
-        bytes=$(dd if="$disk" bs=512 count=1 2>/dev/null |
-            od -An -v -tu1 -j 446 -N 64) || exit 1
-        set -- $bytes
-        [ "$#" -eq 64 ] || exit 1
-        if [ "$5" = 238 ] || [ "${21}" = 238 ] || [ "${37}" = 238 ] || [ "${53}" = 238 ]; then
-            echo "GPT disk detected. Ordinary MBR setup refuses this layout." >&2
-            exit 1
-        fi
-        if [ "$primary" = "${primary%p?}p0" ] && [ "${21}" = 239 ]; then
-            echo "Existing EFI partition detected. Use setup -U $disk." >&2
-            exit 1
-        fi ;;
+      c[0-9]d[0-9]p[0-3])
+        autopart -C "/dev/${primary%p?}" || exit 1 ;;
+      *)
+        echo "Unsupported primary partition name: /dev/$primary" >&2
+        exit 1 ;;
     esac
 fi
 
@@ -960,7 +952,11 @@ blocksizebytes="`expr $blocksize '*' 1024`"
 
 bootsectors=$BOOTXXSECTS
 
-[ -n "$uefi_disk" ] || check_mbr
+if [ -z "$uefi_disk" ]; then
+    # Revalidate immediately before any legacy bootstrap/partition writes.
+    autopart -C "/dev/${primary%p?}" || exit 1
+    check_mbr
+fi
 
 if [ "$uefi_gpt" = yes ]; then
     echo "GPT partitions on $uefi_disk: p0 EFI, p1 /, p2 /home, p3 /usr."
