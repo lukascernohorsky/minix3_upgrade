@@ -1063,18 +1063,31 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
  * memory it used to reference if any.
  */
 	vir_bytes regionstart;
-	int freeslots = phys_slot(len);
+	int freeslots;
 
 	SANITYCHECK(SCL_FUNCTIONS);
 
-	if(offset+len > r->length || (len % VM_PAGE_SIZE)) {
-		printf("VM: bogus length 0x%lx\n", len);
+	/* Only whole regions or prefixes/suffixes may reach this function.
+	 * The caller splits interior holes before invoking it. */
+	if (!vm_unmap_shape(r->length, offset, len, VM_PAGE_SIZE))
 		return EINVAL;
-	}
-
+	freeslots = phys_slot(len);
 	regionstart = r->vaddr + offset;
 
-	/* unreference its memory */
+	/* Reject unsupported prefix shrinking before dropping any reference.
+	 * Existing low-shrink callbacks adjust metadata, not page tables. */
+	if (offset == 0 && len < r->length) {
+		if (!r->def_memtype->ev_lowshrink ||
+		    r->def_memtype->ev_lowshrink(r, len) != OK)
+			return EINVAL;
+	}
+
+	/* A plain MAP_NONE clear does not allocate page tables. Remove
+	 * mappings before freeing their underlying physical references. */
+	if (pt_writemap(vmp, &vmp->vm_pt, regionstart,
+	    MAP_NONE, len, 0, WMF_OVERWRITE) != OK)
+		return ENOMEM;
+
 	map_subfree(r, offset, len);
 
 	/* if unmap was at start/end of this region, it actually shrinks */
@@ -1086,18 +1099,6 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
 		struct phys_region *pr;
 		vir_bytes voffset;
 		int remslots;
-
-		if(!r->def_memtype->ev_lowshrink) {
-			printf("VM: low-shrinking not implemented for %s\n",
-				r->def_memtype->name);
-			return EINVAL;
-		}
-
-		if(r->def_memtype->ev_lowshrink(r, len) != OK) {
-			printf("VM: low-shrinking failed for %s\n",
-				r->def_memtype->name);
-			return EINVAL;
-		}
 
 		region_remove(&vmp->vm_regions_avl, r->vaddr);
 
@@ -1133,12 +1134,6 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *r,
 	}
 
 	SANITYCHECK(SCL_DETAIL);
-
-	if(pt_writemap(vmp, &vmp->vm_pt, regionstart,
-	  MAP_NONE, len, 0, WMF_OVERWRITE) != OK) {
-	    printf("VM: map_unmap_region: pt_writemap failed\n");
-	    return ENOMEM;
-	}
 
 	SANITYCHECK(SCL_FUNCTIONS);
 

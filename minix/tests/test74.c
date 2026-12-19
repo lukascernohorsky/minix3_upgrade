@@ -1000,11 +1000,50 @@ invalid_range_regression(void)
 	return munmap(buf, 2 * ps) != 0;
 }
 
+/* A rejected prefix of a physically contiguous region must retain its
+ * references. Exercise a fresh allocation before checking all old bytes. */
+static int
+unmap_ownership_regression(void)
+{
+	size_t ps = (size_t)getpagesize(), i;
+	unsigned char *buf, *other;
+
+	buf = mmap(NULL, 3 * ps, PROT_READ | PROT_WRITE,
+	    MAP_ANON | MAP_PRIVATE | MAP_CONTIG | MAP_PREALLOC, -1, 0);
+	if (buf == MAP_FAILED) return 1;
+	memset(buf, 0x5a, 3 * ps);
+	if (munmap(buf, ps) == 0) return 1;
+	other = mmap(NULL, ps, PROT_READ | PROT_WRITE,
+	    MAP_ANON | MAP_PRIVATE | MAP_PREALLOC, -1, 0);
+	if (other == MAP_FAILED) return 1;
+	memset(other, 0x3c, ps);
+	for (i = 0; i < 3 * ps; i++)
+		if (buf[i] != 0x5a) return 1;
+	if (munmap(other, ps) != 0 || munmap(buf, 3 * ps) != 0)
+		return 1;
+
+	/* Sparse mapping: clear a range spanning missing page tables. */
+	buf = mmap(NULL, 2048 * ps, PROT_READ | PROT_WRITE,
+	    MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (buf == MAP_FAILED) return 1;
+	buf[0] = 27;
+	buf[2047 * ps] = 91;
+	if (munmap(buf, 2047 * ps) != 0 || buf[2047 * ps] != 91)
+		return 1;
+	return munmap(buf + 2047 * ps, ps) != 0;
+}
+
 int
 main(int argc, char *argv[])
 {
 	int i, iter = 2;
 
+	if (argc == 2 && strcmp(argv[1], "--unmap-ownership") == 0) {
+		if (unmap_ownership_regression() != 0)
+			return EXIT_FAILURE;
+		puts("MINIX_VM_UNMAP_OWNERSHIP_OK");
+		return EXIT_SUCCESS;
+	}
 	if (argc == 2 && strcmp(argv[1], "--invalid-range") == 0) {
 		if (invalid_range_regression() != 0)
 			return EXIT_FAILURE;
