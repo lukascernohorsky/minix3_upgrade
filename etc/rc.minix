@@ -38,9 +38,9 @@ efi_fstab()
     done < "$table" || return 1
     [ "$managed" = yes ] || return 0
     current=$(printroot -r) || return 1
-    case "$current" in /dev/c0d[01]p0s0) ;; *) return 1 ;; esac
+    case "$current" in /dev/c0d[0-7]p0s0) ;; *) return 1 ;; esac
     IFS=' 	' read -r old point rest < "$table" || return 1
-    case "$old:$point" in /dev/c0d[01]p0s0:/) ;; *) return 1 ;; esac
+    case "$old:$point" in /dev/c0d[0-7]p0s0:/) ;; *) return 1 ;; esac
     [ "$old" != "$current" ] || return 0
     before=${old%s0}
     after=${current%s0}

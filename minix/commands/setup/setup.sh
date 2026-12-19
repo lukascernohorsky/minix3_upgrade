@@ -23,7 +23,7 @@ usage()
 {
     cat >&2 <<'EOF'
 Usage:	setup		# Install a skeleton system on the hard disk.
-	setup -E /dev/c0dN # UEFI on a dedicated empty IDE/SATA disk (N=0 or 1).
+	setup -E /dev/c0dN # UEFI on a dedicated empty IDE/SATA disk (N=0..7, as supported by the driver).
 	setup -U /dev/c0dN # Reinstall on an existing native UEFI MINIX disk.
 	setup /usr	# Install the rest of the system (binaries or sources).
 
@@ -79,7 +79,7 @@ while getopts 'E:U:' opt; do
       E|U) [ -z "$uefi_mode" ] || usage
          uefi_mode=$opt
          case "$OPTARG" in
-             /dev/c0d[01]) uefi_disk=$OPTARG ;;
+             /dev/c0d[0-7]) uefi_disk=$OPTARG ;;
              *) usage ;;
          esac ;;
       *) usage ;;
@@ -576,7 +576,7 @@ fi
 # silently leave old EFI kernel/modules paired with newly installed files.
 if [ -z "$uefi_disk" ] && [ -f "$uefi_payload" ]; then
     case "$primary" in
-      c0d[01]p0)
+      c0d[0-7]p0)
         if [ "$(dd if="/dev/${primary%p0}" bs=512 count=1 2>/dev/null |
             od -An -v -tu1 -j 466 -N 1 | tr -d '[:space:]')" = 239 ]; then
             echo "Existing EFI partition detected. Use setup -U /dev/${primary%p0}." >&2

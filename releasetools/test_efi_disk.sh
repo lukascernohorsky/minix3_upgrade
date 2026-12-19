@@ -27,6 +27,12 @@ cmp "$work/expected" "$work/table"
 root=/dev/c0d1p0s0
 efi_fstab "$work/table"
 cmp "$work/original" "$work/table"
+root=/dev/c0d7p0s0
+efi_fstab "$work/table"
+sed '1,3s/c0d1/c0d7/' "$work/original" > "$work/expected"
+cmp "$work/expected" "$work/table"
+root=/dev/c0d1p0s0
+efi_fstab "$work/table"
 root=/dev/unknown
 if efi_fstab "$work/table"; then exit 1; fi
 cmp "$work/original" "$work/table"
@@ -124,9 +130,11 @@ cc -Wall -Wextra -Werror "$work/probe.c" -o "$work/probe"
     test "$(./probe -M "$signature")" = /dev/c0d0p0s0
     mv devc0d0 devc0d1
     test "$(./probe -M "$signature")" = /dev/c0d1p0s0
-    cp devc0d1 devc0d0
+    mv devc0d1 devc0d7
+    test "$(./probe -M "$signature")" = /dev/c0d7p0s0
+    cp devc0d7 devc0d0
     if ./probe -M "$signature"; then exit 1; fi
-    rm devc0d0 devc0d1
+    rm devc0d0 devc0d7
     if ./probe -M "$signature"; then exit 1; fi
     if ./probe -M 00000000; then exit 1; fi
 )

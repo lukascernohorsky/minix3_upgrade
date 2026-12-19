@@ -95,7 +95,7 @@ development.
 ## Updating an existing native UEFI installation
 
 Boot the new installation medium and use `setup -U /dev/c0dN` (currently
-N=0 or 1). The installer accepts only the native MBR layout produced by
+N=0..7 within controller 0, as supported by the driver). The installer accepts only the native MBR layout produced by
 `setup -E`, verifies that the target is unmounted and requires explicit
 confirmation. Choose R to retain /home (root and /usr are reformatted) or
 F to erase the old installation, including /home. The original 64 MiB
@@ -114,3 +114,14 @@ QEMU targets, `test_minix_uefi.py --reinstall` verifies retained home;
 `--reinstall --full-reinstall` verifies erased home; and
 `--reinstall --upgrade-from OLD.img NEW.img ...` exercises distinct
 releases. The last case requires an ESP payload that actually differs.
+
+
+## Disk relocation beyond the first two slots
+
+The installed EFI path uses its MBR signature, not the SATA port number.
+Controller 0 may expose up to eight AHCI minors (four for the IDE driver).
+The early root resolver checks each minor, refuses duplicate signatures,
+and updates only installer-managed root, /usr and /home entries when the
+resolved disk changes. The QEMU harness can relocate an AHCI installation
+to port 3 and checks that root and /home follow it. Additional controllers,
+USB-storage and NVMe namespaces require explicit driver enumeration support.

@@ -25,19 +25,20 @@
 #include <unistd.h>
 
 /* Installed EFI media use the raw MBR disk signature in byte order.
- * Probe only the two supported slots, and never choose between clones. */
+ * Probe the AHCI driver's eight minor slots (IDE has four), and never
+ * choose between clones. Firmware port numbers are not MINIX disk numbers. */
 static int
 find_mbr(const char *id)
 {
 	char path[] = "/dev/c0d0", actual[9];
-	unsigned char mbr[512];
+	unsigned char mbr[CD_SECTOR];
 	int fd, disk, match = -1;
 	ssize_t n;
 
 	if (strlen(id) != 8 || strspn(id, "0123456789abcdef") != 8 ||
 	    strcmp(id, "00000000") == 0)
 		return 1;
-	for (disk = 0; disk < 2; disk++) {
+	for (disk = 0; disk < AT_MINORS; disk++) {
 		path[8] = '0' + disk;
 		fd = open(path, O_RDONLY);
 		if (fd < 0) {
@@ -48,7 +49,7 @@ find_mbr(const char *id)
 		}
 		n = read(fd, mbr, sizeof(mbr));
 		close(fd);
-		if (n != (ssize_t)sizeof(mbr)) {
+		if (n < 512) {
 			fprintf(stderr, "Cannot read MBR on %s\n", path);
 			return 1;
 		}

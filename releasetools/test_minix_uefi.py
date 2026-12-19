@@ -27,8 +27,8 @@ parser.add_argument("--check-home", help=argparse.SUPPRESS)
 parser.add_argument("--full-reinstall", action="store_true", help="erase home during --reinstall")
 parser.add_argument("--upgrade-from", type=Path, help="first install a different USB image before --reinstall")
 modes.add_argument("--installed", action="store_true")
-parser.add_argument("--disk-slot", type=int, choices=(0, 1), default=0,
-                    help="attach the target at this IDE/AHCI slot")
+parser.add_argument("--disk-slot", type=int, choices=range(6), default=0,
+                    help="attach the target at this AHCI slot (IDE: 0 or 1)")
 parser.add_argument("--keep-cd", type=Path, help="keep installer ISO behind the boot HDD")
 parser.add_argument("--ahci", action="store_true",
                     help="attach the installed HDD through a SATA/AHCI controller")
@@ -96,6 +96,8 @@ cd_boot = args.cdrom or args.install_to is not None
 install = args.install_to is not None
 reject = args.reject
 slot = args.disk_slot
+if slot > 1 and (not (args.ahci or args.usb_install) or args.reject):
+    parser.error("slots 2..5 require AHCI or USB/SATA install without refusal mode")
 device = f"/dev/c0d{slot}"
 if slot and (not (install or args.installed) or args.runtime_check):
     parser.error("--disk-slot 1 requires installation or a non-runtime installed probe")
@@ -730,6 +732,7 @@ if args.reinstall and status["login"]:
         marker = "absent" if args.full_reinstall else nonce
         boot_disk("after", 0, marker)
         boot_disk("moved", 1, marker)
+        boot_disk("moved-third", 3, marker)
     except (RuntimeError, subprocess.CalledProcessError) as error:
         status.update(login=False, reason=str(error))
 if reject:

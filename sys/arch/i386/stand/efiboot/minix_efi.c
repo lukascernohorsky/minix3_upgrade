@@ -252,7 +252,7 @@ boot_mbr(EFI_HANDLE device, char *out)
 
 /* Use the hardware path of the loaded ESP, never the order in which
  * firmware enumerates filesystems. IDE primary master/slave and AHCI
- * ports 0/1 on controller zero are the supported installation layouts. */
+ * ports are not MINIX device numbers; rootmbr resolves the actual disk. */
 static EFI_STATUS
 boot_disk(EFI_HANDLE device, BOOLEAN *sata, UINTN *disk)
 {
@@ -537,7 +537,7 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
     UINTN disk = 0;
     s = boot_disk(loaded->DeviceHandle, &sata, &disk);
 #ifdef MINIX_EFI_INSTALLED
-    if (EFI_ERROR(s) || disk > 1) {
+    if (EFI_ERROR(s)) {
         Print(L"MINIX: unsupported installed boot device\r\n");
         s = EFI_UNSUPPORTED;
         goto fail;
