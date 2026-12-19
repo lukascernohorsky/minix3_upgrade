@@ -232,3 +232,18 @@ minor limit are refused instead of aliased. The current MINIX subpartition
 format still uses absolute 32-bit LBA fields. Host fixtures compile the
 actual driver parser against a mock block device:
 `sh releasetools/test_blockdriver_mbr.sh`.
+
+### GPT stage 2: common blockdriver partition mapping
+The same read-only primary/backup validator is now shared by cdprobe
+and libblockdriver. On a GPT disk the four existing primary minors
+p0..p3 represent GPT table entries 1..4 directly, without sorting
+or compacting holes. The service refuses an entire mapping if any
+later slot is populated, since the current minor ABI cannot represent
+it safely. Corruption, overlapping/duplicate entries and hybrid MBR
+are refused. GPT partitions are exposed directly, not interpreted as
+MINIX MBR containers with nested subpartitions. Initial support is
+for 512-byte logical sectors, no GPT writes or GPT root handoff yet.
+This makes a four-partition ESP/root/home/usr layout possible after
+the installer and root identity stages are implemented. Host fixtures
+verify valid mapping, holes, high-entry refusal and corruption through
+the actual driver parser, plus existing MBR regressions.

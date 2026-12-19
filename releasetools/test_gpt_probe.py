@@ -17,13 +17,13 @@ DISK = uuid.UUID("87654321-abcd-4abc-9234-fedcba987654").bytes_le
 OTHER = uuid.UUID("11111111-2222-4333-8444-555555555555").bytes_le
 
 
-def image(overlap=False, duplicate=False, wrong_type=False, split=False):
+def image(overlap=False, duplicate=False, wrong_type=False, split=False, slot2=1):
     data = bytearray(SECTORS * 512)
     data[510:512] = b"\x55\xaa"
     struct.pack_into("<B3xB3xII", data, 446, 0, 0xee, 1, SECTORS - 1)
     entries = bytearray(128 * 128)
     struct.pack_into("<16s16sQQ", entries, 0, OTHER if wrong_type else ESP, GUID, 2048, 2175)
-    struct.pack_into("<16s16sQQ", entries, 128, OTHER, GUID if duplicate else OTHER,
+    struct.pack_into("<16s16sQQ", entries, slot2 * 128, OTHER, GUID if duplicate else OTHER,
                      2100 if overlap else 2200, 2400)
     for backup in (False, True):
         header_lba, table_lba = (SECTORS - 1, SECTORS - 33) if backup else (1, 2)
@@ -47,7 +47,7 @@ class GPTProbe(unittest.TestCase):
         cls.work = tempfile.TemporaryDirectory()
         cls.probe = pathlib.Path(cls.work.name) / "cdprobe"
         subprocess.run(["cc", "-D_POSIX_C_SOURCE=200809L", "-std=c99", "-Wall", "-Wextra",
-                        "-Werror", str(SRC/"cdprobe.c"), str(SRC/"gpt.c"),
+                        "-Werror", "-I", str(ROOT/"minix/include"), str(SRC/"cdprobe.c"), str(SRC/"gpt.c"),
                         "-o", str(cls.probe)], check=True)
 
     @classmethod

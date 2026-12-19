@@ -8,6 +8,7 @@
 #include <minix/drvlib.h>
 #include <unistd.h>
 #include <stdint.h>
+#include <minix/gpt_layout.h>
 
 #define MAX_EBR_HOPS 128
 
@@ -24,6 +25,77 @@ static int get_part_table(struct blockdriver *bdp, int device,
 	uint64_t offset, struct part_entry *table, u8_t *tmp_buf);
 
 static void sort(struct part_entry *table);
+
+/* Use the per-request DMA buffer for each blockdriver transfer. GPT
+ * tables themselves are ordinary heap memory and are never DMA targets. */
+struct gpt_io {
+  struct blockdriver *bdp;
+  int device;
+  uint64_t sectors;
+  u8_t *tmp_buf;
+};
+
+static int read_gpt_blocks(void *ctx, uint64_t lba, void *data, size_t bytes)
+{
+  struct gpt_io *io = ctx;
+  uint8_t *p = data;
+  iovec_t iov;
+  ssize_t r;
+
+  if (bytes % SECTOR_SIZE || lba >= io->sectors ||
+      bytes / SECTOR_SIZE > io->sectors - lba)
+	return 0;
+  while (bytes) {
+	iov.iov_addr = (vir_bytes)io->tmp_buf;
+	iov.iov_size = bytes > CD_SECTOR_SIZE ? CD_SECTOR_SIZE : bytes;
+	r = (*io->bdp->bdr_transfer)(io->device, FALSE,
+	    lba * SECTOR_SIZE, SELF, &iov, 1, BDEV_NOFLAGS);
+	if (r < 0 || (size_t)r != iov.iov_size)
+		return 0;
+	memcpy(p, io->tmp_buf, iov.iov_size);
+	p += iov.iov_size;
+	bytes -= iov.iov_size;
+	lba += iov.iov_size / SECTOR_SIZE;
+  }
+  return 1;
+}
+
+static void map_gpt(struct blockdriver *bdp, int parent, int firstminor,
+    uint64_t sectors, u8_t *tmp_buf)
+{
+  struct gpt_io io = { bdp, parent, sectors, tmp_buf };
+  struct minix_gpt g;
+  struct device *dev[NR_PARTITIONS];
+  const uint8_t *p;
+  unsigned i;
+  uint64_t first, count;
+
+  if (!minix_gpt_scan(read_gpt_blocks, &io, sectors, &g))
+	return;
+
+  /* The historical ABI has only four primary partition minors per disk.
+   * GPT slots 1..4 map directly to p0..p3, including holes. Never alias
+   * higher numbered entries by compacting or silently hiding them. */
+  for (i = NR_PARTITIONS; i < g.count; i++)
+	if (minix_gpt_nonzero(g.entries+(size_t)i*g.stride,16))
+		goto done;
+  for (i = 0; i < NR_PARTITIONS; i++) {
+	dev[i] = (*bdp->bdr_part)(firstminor+i);
+	if (!dev[i])
+		goto done;
+  }
+  for (i = 0; i < NR_PARTITIONS && i < g.count; i++) {
+	p = g.entries+(size_t)i*g.stride;
+	if (!minix_gpt_nonzero(p,16))
+		continue;
+	first = minix_gpt_le64(p+32);
+	count = minix_gpt_le64(p+40) - first + 1;
+	dev[i]->dv_base = first * SECTOR_SIZE;
+	dev[i]->dv_size = count * SECTOR_SIZE;
+  }
+done:
+  minix_gpt_release(&g);
+}
 
 /*============================================================================*
  *				partition				      *
@@ -123,10 +195,14 @@ static void parse_part_table(
 	return;
 
   if (style == P_PRIMARY) {
-	/* An MBR-only parser must never expose an unverified hybrid GPT. */
+	/* Protective MBR: use verified GPT, never its protective range.
+	 * Direct GPT partitions are not recursively treated as MBR minors. */
 	for (par = 0; par < NR_PARTITIONS; par++)
-		if (table[par].sysind == 0xee)
+		if (table[par].sysind == 0xee) {
+			if (!base && !atapi)
+				map_gpt(bdp, parent, device, sectors, tmp_buf);
 			return;
+		}
 	sort(table);
   }
 
