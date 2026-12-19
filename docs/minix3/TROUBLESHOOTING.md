@@ -1,37 +1,39 @@
-# Diagnostika sestavení, bootu a instalace
+# Troubleshoot builds, boot and installation
 
-[README](../../README.md) · [Sestavení](BUILD.md) · [Instalace](INSTALL.md) · [Testování](TESTING.md)
+**English** | [Čeština](TROUBLESHOOTING.cs.md)
 
-Nejdřív zařaď závadu do fáze: **build → tvorba obrazu → firmware → zavaděč → jádro → instalátor → první start ze SSD → programy v nainstalovaném systému**. První odchylku zaznamenej dříve, než zkusíš další změnu.
+[README](../../README.md) · [Build](BUILD.md) · [Installation](INSTALL.md) · [Testing](TESTING.md)
 
-## Sestavení a příprava média
+Start by identifying the failing phase: **build → image creation → firmware → bootloader → kernel → installer → first SSD boot → programs in the installed system**. Record the first unexpected result before changing anything else.
 
-| Příznak | Co ověřit |
+## Build and media creation
+
+| Symptom | What to check |
 | --- | --- |
-| Chybí `nbmake` nebo `nbmakefs` | Zda prošel cíl `tools` a zda `TOOLS` ukazuje na skutečný i386 toolchain pro tento hostitelský systém. |
-| Chyba při sestavení Binutils | Použij přípravný `external/gpl3/binutils/fetch.sh` před paralelním release. Čti první chybu, ne jen poslední chybu `make`. |
-| Chybí hlavičky EFI nebo `crt0-efi-x86_64.o` | Zkontroluj GNU-EFI a amd64 host. Build skript v případě nestandardní instalace přijímá `EFI_INCLUDEDIR` a `EFI_LIBDIR`. |
-| Build končí bez jasné chyby překladače | Zkontroluj volné místo, RAM a případný zásah OOM. Opakuj s `JOBS=1` nebo v novém čistém adresáři. |
-| Skript pro USB končí hned na začátku | Zkontroluj existenci vstupního UEFI ISO, nástrojů a cílového adresáře. Výstupní `.img` nesmí existovat. Nenahrazuj chybějící vstup ISO jiného commitu. |
-| Flashka se v menu neukáže | Zkontroluj ověřený raw USB obraz a zápis na celé zařízení. ZIP, gzip ani optické ISO nebudou náhradou za rozbalený raw obraz. |
+| `nbmake` or `nbmakefs` is missing | Check whether the `tools` target completed and whether `TOOLS` points to the i386 toolchain built for this host. |
+| Binutils fails to build | Run `external/gpl3/binutils/fetch.sh` before the parallel release build. Look for the first error rather than the final `make` message. |
+| EFI headers or `crt0-efi-x86_64.o` are missing | Check GNU-EFI and the amd64 host. For non-standard layouts the build script accepts `EFI_INCLUDEDIR` and `EFI_LIBDIR`. |
+| Build stops without a clear compiler error | Check available disk space and RAM, including whether the host killed a process due to memory pressure. Try `JOBS=1` or a new clean build directory. |
+| USB builder exits immediately | Check the UEFI ISO, cross-tools and output directory. The output `.img` must not exist yet. Do not substitute an ISO built from a different revision. |
+| Flash drive does not appear in the boot menu | Check that you verified the raw USB image and wrote it to the whole device. A ZIP, gzip file or optical ISO is not the extracted raw USB image. |
 
-## Start a instalace
+## Boot and installation
 
-| Příznak | Co ověřit |
+| Symptom | What to check |
 | --- | --- |
-| Firmware odmítá EFI obraz | Zkontroluj x64 UEFI, původ a integritu média. UEFI USB profil má FAT32 ESP s `EFI/BOOT/BOOTX64.EFI`; Legacy BIOS z tohoto média nestartuje. Při chybě ověření podpisu použij QEMU nebo kompatibilní důvěryhodné sestavení. |
-| Černá obrazovka | Nejdřív vyluč sériovou variantu. Pokud máš obrazovou, zaznamenej poslední viditelnou zprávu a zda firmware vůbec vybral USB. Test v QEMU nenahrazuje fyzický test obrazu. |
-| Na obrazovce je prompt, ale nejde psát | Zaznamenej typ klávesnice a připojení. QEMU test potvrzuje emulovaný vstup. Neoznačuj to automaticky za chybu disku nebo neúspěšný boot jádra. |
-| Instalační prostředí hledá CD | Zkontroluj, zda opravdu používáš USB `.img` s RAM-root, ne optické ISO zapsané jako USB. Pro variantu CD ponech ISO jako virtuální nebo skutečnou optickou mechaniku. |
-| Cíl se nenajde nebo je `Device not configured` | Ověř řadič SATA/AHCI a správný celý disk. Uzel `/dev/c0d0p0s0` je u nativního MBR **kořenový pododdíl**, ne SSD. U GPT je kořen na `p1`. Staré číslo disku z jiného stroje nepřebírej. |
-| Nelze připojit kořen při instalaci | Ulož celý výstup od výběru cíle. Zkontroluj režim MBR/GPT, skutečné rozložení a to, zda instalátor doběhl k vytvoření oddílů. Nepouštěj formátování nebo opravu souborového systému podle odhadnutého názvu zařízení. |
-| Po instalaci startuje znovu instalační médium | Vypni stroj, odpoj USB i ISO, zvol SATA v UEFI a znovu nastartuj. Pokud selže jen start bez média, sbírej log z této druhé fáze. |
-| Selže ACPI nebo RTC | Zapiš přesné zprávy, verzi firmware/hypervizoru a konkrétní commit. Fallback data a varování RTC nejsou důkaz příčiny pozdější závady; sleduj, zda MINIX došel k přihlášení. |
-| Přeinstalace odmítne oddíl nebo selže aktualizace EFI | Zastav se a zálohuj, než cokoliv zopakuješ. Původní EFI oddíl může být obnoven, ale tím se neobnoví `/`, `/usr` ani data smazaná volbou F. |
+| Firmware rejects the EFI image | Check for x64 UEFI and verify the image's origin and integrity. The USB profile contains `EFI/BOOT/BOOTX64.EFI` in a FAT32 ESP and does not boot in Legacy BIOS mode. For signature verification errors, use QEMU or a compatible build trusted by the platform. |
+| Black screen | Rule out the serial image first. If you have the display image, note the last visible message and verify that the firmware selected the USB drive. QEMU is not a substitute for testing the physical display. |
+| Prompt is visible but the keyboard does not work | Record the keyboard type and connection. QEMU confirms emulated input. This symptom alone does not establish a disk or kernel boot failure. |
+| Installer looks for a CD | Confirm that you booted the RAM-root USB `.img`, not an optical ISO written to USB. Use the ISO in a real or virtual optical drive. |
+| Target missing or `Device not configured` | Check SATA/AHCI and identify the correct whole disk. In native MBR, `/dev/c0d0p0s0` is the **root subpartition**, not the SSD. GPT root is `p1`. Do not reuse a disk number from another machine. |
+| Root fails to mount during installation | Capture all output starting with target selection. Check whether MBR or GPT was selected, the actual partition layout and whether the installer finished creating partitions. Do not format or repair a device identified only by guessing its name. |
+| Installer boots again after installation | Shut down, remove USB and ISO, choose SATA in the firmware boot menu and start again. If boot fails only after removing the media, capture logs from that second boot. |
+| ACPI or RTC errors | Record the exact messages, firmware or hypervisor version, and commit. A date fallback or RTC warning does not by itself explain later failures; check whether MINIX reaches login. |
+| Reinstall rejects the layout or fails to update EFI | Stop and back up before repeating anything. The original EFI partition may have been restored, but that does not restore `/`, `/usr` or data deleted by mode F. |
 
-## Co přiložit k hlášení
+## What to attach to a report
 
-- Commit SHA nebo odkaz na konkrétní běh Actions, jméno obrazu a SHA-256 rozbaleného souboru.
-- QEMU a OVMF, nebo typ stroje a verzi firmware. Uveď UEFI/BIOS, SATA/AHCI, RAM, MBR/GPT a USB/ISO.
-- Přesnou fázi, příkaz, výsledek a první chybovou hlášku. U bootu přilož snímek nebo sériový log; u CI odkaz na selhavší krok a případně výřez z `minix-build-diagnostics`.
-- Pokud dojdeš k promptu, přilož výstup `uname -a`, `id -u` a při bootu z disku i `mount`. Při hlášení o přeinstalaci uveď volbu R/F a zda byl kontrolní soubor v `/home` zachován. Nezveřejňuj citlivá data z konzole nebo obsah zálohy.
+- Commit SHA or a link to the specific Actions run, image filename and SHA-256 of the extracted image.
+- QEMU and OVMF versions, or physical machine model and firmware version. Include UEFI/BIOS, SATA/AHCI, RAM size, MBR/GPT and the USB or ISO image used.
+- Exact phase, command, status and first error. Attach a boot screenshot or serial log; for CI, link to the failing step and include the relevant excerpt from `minix-build-diagnostics`.
+- If you reach a prompt, include `uname -a`, `id -u` and `mount` after SSD boot. For a reinstall, report R or F and whether the test file in `/home` survived. Do not publish sensitive console data or backup contents.
