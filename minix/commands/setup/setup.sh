@@ -23,7 +23,9 @@ usage()
 {
     cat >&2 <<'EOF'
 Usage:	setup		# Install a skeleton system on the hard disk.
-	setup -E /dev/c0dN # UEFI on a dedicated empty IDE/SATA disk (N=0 or 1).
+	setup -E /dev/c0dN # UEFI on a dedicated empty IDE/SATA disk (N=0..7, as supported by the driver).
+	setup -U /dev/c0dN # Reinstall on an existing native UEFI MINIX disk.
+	setup -G /dev/c0dN # Fresh UEFI/GPT install on a dedicated empty disk.
 	setup /usr	# Install the rest of the system (binaries or sources).
 
 	# To install from other things then floppies:
@@ -58,7 +60,7 @@ check_mbr()
 			echo "Warning: you have MBR which doesn't support multiple MINIX 3 partitions!"
 			echo "You will be able to boot from the first one only!"
 			echo -n "Do you want to install new MBR into $disk? [Y] "
-			read ok
+			read -r ok || exit 1
 			if [ "$ok" = Y -o "$ok" = y -o "$ok" = "" ]
 			then
 				installboot_nbsd -m "$disk" /usr/mdec/mbr >/dev/null
@@ -71,10 +73,16 @@ check_mbr()
 
 # Only whole disks supported by the installed EFI profile.
 uefi_disk=
-while getopts 'E:' opt; do
+uefi_mode=
+uefi_gpt=no
+uefi_backup=
+while getopts 'E:U:G:' opt; do
     case "$opt" in
-      E) case "$OPTARG" in
-             /dev/c0d[01]) uefi_disk=$OPTARG ;;
+      E|U|G) [ -z "$uefi_mode" ] || usage
+         uefi_mode=$opt
+         [ "$opt" != G ] || uefi_gpt=yes
+         case "$OPTARG" in
+             /dev/c0d[0-7]) uefi_disk=$OPTARG ;;
              *) usage ;;
          esac ;;
       *) usage ;;
@@ -86,10 +94,9 @@ uefi_payload=/i386/binary/uefi-esp.img
 uefi_esp_sectors=131072
 uefi_esp_blocks=1024    # 64 MiB in 64 KiB blocks
 
-uefi_disk_is_empty()
+uefi_disk_is_unmounted()
 {
-    # Fail closed on a mounted target, read error, or nonzero partition
-    # metadata at either end (including protective MBR and backup GPT).
+    # Never unmount someone else's filesystems to take ownership of a disk.
     mounted=$(awk -v disk="$uefi_disk" '$1 ~ ("^" disk "(p[0-3](s[0-3])?)?$") { print $1 }' /etc/mtab) || {
         echo "UEFI setup cannot verify the mount table." >&2
         return 1
@@ -98,6 +105,11 @@ uefi_disk_is_empty()
         echo "UEFI setup refuses a mounted target disk." >&2
         return 1
     fi
+}
+
+uefi_disk_is_empty()
+{
+    uefi_disk_is_unmounted || return 1
     if ! { dd if="$uefi_disk" bs=512 count=128 2>/dev/null | cmp -s - "$uefi_zero" &&
         dd if="$uefi_disk" bs=512 skip="$((uefi_disk_sectors - 128))" count=128 2>/dev/null |
             cmp -s - "$uefi_zero"; }; then
@@ -154,6 +166,192 @@ uefi_partition_target()
     [ "$(devsize "${uefi_disk}p0")" = "$minix_sectors" ] &&
         [ "$(devsize "${uefi_disk}p1")" = "$uefi_esp_sectors" ]
 )
+
+# GPT metadata can represent >2 TiB, but the first installer profile
+# intentionally retains the proven <=2^31-1 sector cap until mkfs and
+# filesystem I/O have been exercised with larger guest disks.
+uefi_gpt_initial()
+(
+    command -v gptsetup >/dev/null || exit 1
+    sectors=$(devsize "$uefi_disk") || exit 1
+    case "$sectors" in ''|*[!0-9]*) exit 1 ;; esac
+    [ "${#sectors}" -le 10 ] && [ "$sectors" -le 2147483647 ] || {
+        echo "GPT installation on disks above the current filesystem test limit is not enabled." >&2
+        exit 1
+    }
+    sizes=$(gptsetup plan "$uefi_disk" "$ROOTMB" 17 "$((TOTALMB - ROOTMB))") || exit 1
+    set -- $sizes
+    [ "$#" -eq 4 ] || exit 1
+    for n do
+        case "$n" in ''|*[!0-9]*) exit 1 ;; esac
+        [ "${#n}" -le 10 ] && [ "$n" -gt 0 ] && [ "$n" -le "$sectors" ] || exit 1
+    done
+    [ "$1" = "$uefi_esp_sectors" ] && [ "$2" = "$ROOTSECTS" ] || exit 1
+    total=$(($2 + $3 + $4))
+    [ "$total" -le "$sectors" ] || exit 1
+    printf '%s\n' "$total"
+)
+
+# Validate the actual partition minors after closing the whole-disk writer.
+# This catches a stale partition map or an unexpected blockdriver geometry
+# before mkfs receives any device paths.
+uefi_gpt_minors()
+(
+    [ "$#" -eq 5 ] || exit 1
+    disk=$1
+    shift
+    for minor in 0 1 2 3; do
+        case "$1" in ''|*[!0-9]*) exit 1 ;; esac
+        [ "$1" -gt 0 ] && [ "$(devsize "${disk}p$minor")" = "$1" ] || exit 1
+        shift
+    done
+)
+
+uefi_gpt_create()
+(
+    uefi_disk_is_unmounted || exit 1
+    plan=$(gptsetup plan "$uefi_disk" "$ROOTMB" "$gpt_home_mb" "$((TOTALMB - ROOTMB))") || exit 1
+    set -- $plan
+    [ "$#" -eq 4 ] && [ "$1" = "$uefi_esp_sectors" ] &&
+        [ "$2" = "$ROOTSECTS" ] && [ "$3" = "$homesize" ] || exit 1
+    echo "UEFI setup will create GPT partitions on $uefi_disk."
+    echo "Use only a dedicated blank disk. Existing data on that disk will be lost."
+    printf 'Type %s to confirm: ' "$uefi_disk"
+    read -r confirm && [ "$confirm" = "$uefi_disk" ] || exit 1
+    uefi_disk_is_unmounted || exit 1
+    result=$(gptsetup create "$uefi_disk" "$ROOTMB" "$gpt_home_mb" "$((TOTALMB - ROOTMB))" "$confirm") || exit 1
+    [ "$(gptsetup inspect "$uefi_disk")" = "$result" ] || exit 1
+    set -- $result
+    [ "$#" -eq 5 ] && [ "$1 $2 $3 $4" = "$plan" ] || exit 1
+    [ "${#5}" -eq 32 ] || exit 1
+    uefi_gpt_minors "$uefi_disk" "$1" "$2" "$3" "$4" || exit 1
+    echo "GPT partition table installed and verified on $uefi_disk."
+)
+
+# Inspect only the native four-role GPT profile, within the current
+# installer filesystem capacity limit. Also check the exposed minors and
+# existing EFI filesystem before allowing any destructive operation.
+uefi_gpt_existing()
+(
+    disk=$1
+    tmp=$2
+    sectors=$(devsize "$disk") || exit 1
+    case "$sectors" in ''|*[!0-9]*) exit 1 ;; esac
+    [ "${#sectors}" -le 10 ] && [ "$sectors" -le 2147483647 ] || exit 1
+    info=$(gptsetup inspect "$disk") || exit 1
+    set -- $info
+    [ "$#" -eq 5 ] && [ "$1" = "$uefi_esp_sectors" ] || exit 1
+    [ "$2" -ge "$ROOTSECTS" ] && [ "$3" -ge 32768 ] &&
+        [ "$4" -ge "$(( ( (USRKB + 1023) / 1024 + 3) * 2048 ))" ] || exit 1
+    uefi_gpt_minors "$disk" "$1" "$2" "$3" "$4" || exit 1
+    dd if="${disk}p0" of="$tmp/gpt-fat" bs=512 count=1 2>/dev/null || exit 1
+    [ "$(stat -f %z "$tmp/gpt-fat")" = 512 ] || exit 1
+    [ "$(dd if="$tmp/gpt-fat" bs=1 skip=82 count=8 2>/dev/null)" = 'FAT32   ' ] || exit 1
+    set -- $(od -An -v -tu1 -j 510 -N 2 "$tmp/gpt-fat")
+    [ "$#" = 2 ] && [ "$1" = 85 ] && [ "$2" = 170 ] || exit 1
+    printf '%s\n' "$info"
+)
+
+# Preserve and compare whole metadata regions, not just sizes and the
+# ESP GUID. These regions contain all four unique GUIDs and both GPTs.
+# The native profile reserves a MiB at each end outside all partitions.
+uefi_gpt_snapshot()
+(
+    disk=$1
+    tmp=$2
+    sectors=$(devsize "$disk") || exit 1
+    [ "$sectors" -ge 4096 ] && [ "$sectors" -le 2147483647 ] || exit 1
+    dd if="$disk" of="$tmp/gpt-first" bs=512 count=2048 2>/dev/null || exit 1
+    dd if="$disk" of="$tmp/gpt-last" bs=512 skip="$((sectors - 2048))" count=2048 2>/dev/null || exit 1
+    [ "$(stat -f %z "$tmp/gpt-first")" = 1048576 ] &&
+        [ "$(stat -f %z "$tmp/gpt-last")" = 1048576 ] || exit 1
+    printf '%s\n' "$sectors" > "$tmp/gpt-sectors"
+)
+
+uefi_gpt_unchanged()
+(
+    disk=$1
+    tmp=$2
+    sectors=$(devsize "$disk") || exit 1
+    [ "$sectors" = "$(cat "$tmp/gpt-sectors")" ] || exit 1
+    dd if="$disk" bs=512 count=2048 2>/dev/null | cmp -s - "$tmp/gpt-first" &&
+        dd if="$disk" bs=512 skip="$((sectors - 2048))" count=2048 2>/dev/null |
+            cmp -s - "$tmp/gpt-last"
+)
+
+uefi_gpt_reinstall_ready()
+(
+    uefi_disk_is_unmounted || exit 1
+    [ "$(uefi_gpt_existing "$uefi_disk" "$uefi_backup_dir")" = "$uefi_gpt_original" ] &&
+        uefi_gpt_unchanged "$uefi_disk" "$uefi_backup_dir"
+)
+
+# Accept exactly the native layout created by setup -E: active MINIX
+# primary starting at sector 2048, adjacent 64 MiB ESP, two unused entries.
+# Validate actual device sizes as well as the raw MBR before any writes.
+uefi_existing_layout()
+(
+    disk=$1
+    tmp=$2
+    dd if="$disk" of="$tmp/mbr" bs=512 count=1 2>/dev/null || exit 1
+    [ "$(stat -f %z "$tmp/mbr")" = 512 ] || exit 1
+    set -- $(od -An -v -tu1 -j 440 -N 4 "$tmp/mbr")
+    [ "$#" = 4 ] && [ "$(($1 + $2 + $3 + $4))" -ne 0 ] || exit 1
+    set -- $(od -An -v -tu1 -j 446 -N 32 "$tmp/mbr")
+    [ "$#" = 32 ] || exit 1
+    [ "$1" = 128 ] && [ "$5" = 129 ] &&
+        [ "${17}" = 0 ] && [ "${21}" = 239 ] || exit 1
+    first=$(($9 + ${10} * 256 + ${11} * 65536 + ${12} * 16777216))
+    length=$((${13} + ${14} * 256 + ${15} * 65536 + ${16} * 16777216))
+    start=$((${25} + ${26} * 256 + ${27} * 65536 + ${28} * 16777216))
+    esp_length=$((${29} + ${30} * 256 + ${31} * 65536 + ${32} * 16777216))
+    [ "$first" = 2048 ] && [ "$length" -gt 0 ] &&
+        [ "$start" = "$((first + length))" ] &&
+        [ "$esp_length" = "$uefi_esp_sectors" ] || exit 1
+    set -- $(od -An -v -tu1 -j 478 -N 34 "$tmp/mbr")
+    [ "$#" = 34 ] || exit 1
+    while [ "$#" -gt 2 ]; do [ "$1" = 0 ] || exit 1; shift; done
+    [ "$1" = 85 ] && [ "$2" = 170 ] || exit 1
+    sectors=$(devsize "$disk") || exit 1
+    [ "$sectors" -le 2147483647 ] &&
+        [ "$((start + esp_length))" -le "$sectors" ] &&
+        [ "$(devsize "${disk}p0")" = "$length" ] &&
+        [ "$(devsize "${disk}p1")" = "$esp_length" ] || exit 1
+    dd if="${disk}p1" of="$tmp/fat" bs=512 count=1 2>/dev/null || exit 1
+    [ "$(stat -f %z "$tmp/fat")" = 512 ] || exit 1
+    [ "$(dd if="$tmp/fat" bs=1 skip=82 count=8 2>/dev/null)" = 'FAT32   ' ] || exit 1
+    set -- $(od -An -v -tu1 -j 510 -N 2 "$tmp/fat")
+    [ "$#" = 2 ] && [ "$1" = 85 ] && [ "$2" = 170 ]
+)
+
+uefi_readback()
+{
+    dd if="$1" bs=65536 count="$uefi_esp_blocks" 2>/dev/null | cmp -s - "$2"
+}
+
+# A failed update must never report success, even if the old ESP is
+# successfully restored. This is I/O-error recovery, not atomic power-loss
+# protection or a rollback of the reformatted root and /usr.
+uefi_write_payload()
+{
+    target=$1
+    payload=$2
+    backup=$3
+    if dd if="$payload" of="$target" bs=65536 count="$uefi_esp_blocks" &&
+        sync && uefi_readback "$target" "$payload"; then
+        return 0
+    fi
+    echo "EFI partition update failed; do not boot the target." >&2
+    if [ -n "$backup" ]; then
+        if dd if="$backup" of="$target" bs=65536 count="$uefi_esp_blocks" &&
+            sync && uefi_readback "$target" "$backup"; then
+            echo "Original EFI partition restored; root and /usr may differ." >&2
+        else
+            echo "EFI rollback failed. Recover using the preserved ESP image from /usr/adm." >&2
+        fi
+    fi
+    return 1
+}
 
 # /mnt is the final install mountpoint, never a disposable probe directory.
 # Check it before writing any UEFI target partition metadata.
@@ -349,9 +547,53 @@ nobigsource=""
 # begin Step 3
 if [ -n "$uefi_disk" ]; then
     setup_mountpoint /mnt || exit 1
-    uefi_partition_target || exit 1
-    primary=${uefi_disk#/dev/}p0
-    devsize=$(devsize "/dev/$primary") || exit 1
+    if [ "$uefi_mode" = E ]; then
+        uefi_partition_target || exit 1
+    elif [ "$uefi_mode" = G ]; then
+        uefi_disk_is_unmounted || exit 1
+        devsize=$(uefi_gpt_initial) || exit 1
+        echo "Selected dedicated GPT disk $uefi_disk (no changes yet)."
+    else
+        uefi_disk_is_unmounted || exit 1
+        uefi_backup_dir=$(mktemp -d /tmp/setup-efi-backup.XXXXXX) || exit 1
+        trap 'rm -rf "$uefi_backup_dir"' EXIT
+        trap 'exit 1' HUP INT TERM
+        if uefi_gpt_original=$(uefi_gpt_existing "$uefi_disk" "$uefi_backup_dir"); then
+            uefi_gpt=yes
+            # Snapshot all GPT metadata before confirmation; never recreate it.
+            uefi_gpt_snapshot "$uefi_disk" "$uefi_backup_dir" || exit 1
+            uefi_gpt_reinstall_ready || exit 1
+            set -- $uefi_gpt_original
+            devsize=$(($2 + $3 + $4))
+            esp=${uefi_disk}p0
+        else
+            uefi_existing_layout "$uefi_disk" "$uefi_backup_dir" || {
+                echo "UEFI upgrade refuses an unknown or inconsistent disk layout." >&2
+                exit 1
+            }
+            esp=${uefi_disk}p1
+        fi
+        echo "UEFI setup will reinstall MINIX and update the EFI partition on $uefi_disk."
+        printf 'Type %s to confirm: ' "$uefi_disk"
+        read -r confirm && [ "$confirm" = "$uefi_disk" ] || exit 1
+        if [ "$uefi_gpt" = yes ]; then
+            uefi_gpt_reinstall_ready || exit 1
+        else
+            uefi_disk_is_unmounted && uefi_existing_layout "$uefi_disk" "$uefi_backup_dir" || exit 1
+        fi
+        uefi_backup=$uefi_backup_dir/esp.img
+        # A RAM installer must have enough space for the backup before
+        # the root partition is formatted. Failure is non-destructive.
+        dd if="$esp" of="$uefi_backup" bs=65536 count="$uefi_esp_blocks" || exit 1
+        [ "$(stat -f %z "$uefi_backup")" = "$((uefi_esp_sectors * 512))" ] || exit 1
+        uefi_readback "$esp" "$uefi_backup" || exit 1
+    fi
+    if [ "$uefi_gpt" = yes ]; then
+        primary=${uefi_disk#/dev/}
+    else
+        primary=${uefi_disk#/dev/}p0
+        devsize=$(devsize "/dev/$primary") || exit 1
+    fi
 else
 step3=""
 while [ "$step3" != ok ]
@@ -375,7 +617,7 @@ do
     while [ "$ok" = "" ]
     do
 	    echo -n "Press ENTER for automatic mode, or type 'expert': "
-	    read mode
+	    read -r mode || exit 1
 	    if [ -z "$mode" ]; then auto="1"; ok="yes"; fi 
 	    if [ "$mode" = expert ]; then auto=""; ok="yes"; fi
 	    if [ "$ok" != yes ]; then warn "try again"; fi 
@@ -401,7 +643,7 @@ touch an existing partition unless you know precisely what you are doing!
 Please note the name of the partition (e.g. c0d0p1, c0d1p3, c1d1p0) you
 make.  (See the devices section in usage(8) on MINIX device names.)
 :"
-		read ret
+		read -r ret || exit 1
 
 		while [ -z "$primary" ]
 		do
@@ -410,7 +652,7 @@ make.  (See the devices section in usage(8) on MINIX device names.)
 		    echo -n "
 Please finish the name of the primary partition you have created:
 (Just type ENTER if you want to rerun \"part\")                   /dev/"
-		    read primary
+		    read -r primary || exit 1
 		done
 		echo ""
 		echo "This is the point of no return.  You have selected to install MINIX"
@@ -426,7 +668,7 @@ Please finish the name of the primary partition you have created:
 		while [ -z "$confirmation" -o "$confirmation" != yes -a "$confirmation" != no ]
 		do
 			echo -n "Are you sure you want to continue? Please enter 'yes' or 'no': "
-			read confirmation
+			read -r confirmation || exit 1
 			if [ "$confirmation" = yes ]; then step3=ok; fi
 		done
 		biosdrivename="Actual BIOS device name unknown, due to expert mode."
@@ -449,7 +691,8 @@ Please finish the name of the primary partition you have created:
 				else
 					echo "Didn't find output from autopart."
 				fi 
-			else	echo "Autopart tool failed. Trying again."
+			else	echo "Autopart refused or failed; no automatic retry."
+				exit 1
 			fi
 
 			# Reset at retries and timeouts in case autopart left
@@ -475,12 +718,33 @@ done	# while step3 != ok
 fi
 # end Step 3
 
-root=${primary}s0
-home=${primary}s1
-usr=${primary}s2
-umount /dev/$home 2>/dev/null && echo "Unmounted $home for you."
-umount /dev/$usr 2>/dev/null && echo "Unmounted $usr for you."
-umount /dev/$root 2>/dev/null && echo "Unmounted $root for you."
+# Check the actual whole disk again, even if an expert manually entered a
+# primary minor. This is independent of the installation medium/ESP payload
+# and catches detectable damaged GPTs as well as native EFI MBR layouts.
+if [ -z "$uefi_disk" ]; then
+    case "$primary" in
+      c[0-9]d[0-9]p[0-3])
+        autopart -C "/dev/${primary%p?}" || exit 1 ;;
+      *)
+        echo "Unsupported primary partition name: /dev/$primary" >&2
+        exit 1 ;;
+    esac
+fi
+
+if [ "$uefi_gpt" = yes ]; then
+    root=${primary}p1
+    home=${primary}p2
+    usr=${primary}p3
+else
+    root=${primary}s0
+    home=${primary}s1
+    usr=${primary}s2
+fi
+if [ -z "$uefi_disk" ]; then
+    umount /dev/$home 2>/dev/null && echo "Unmounted $home for you."
+    umount /dev/$usr 2>/dev/null && echo "Unmounted $usr for you."
+    umount /dev/$root 2>/dev/null && echo "Unmounted $root for you."
+fi
 
 devsizemb="`expr $devsize / 1024 / 2`"
 maxhome="`expr $devsizemb - $TOTALMB - 1`"
@@ -505,7 +769,7 @@ do
 	auto=""
 	echo ""
 echo " --- Step 4: Reinstall choice ------------------------------------------"
-	if probe_existing_home "$uefi_disk" "$home"
+	if probe_existing_home "$( case "$uefi_mode" in E|G) echo fresh ;; esac )" "$home"
 	then
 		echo ""
 		echo "You have selected an existing MINIX 3 partition."
@@ -523,7 +787,7 @@ echo " --- Step 4: Reinstall choice ------------------------------------------"
 	else	[ "$?" -eq 1 ] || exit 1
 		echo ""
         # A failed mount is not evidence that an existing s1 is empty.
-        if [ -z "$uefi_disk" ] && [ "$(devsize "/dev/$home" 2>/dev/null)" != 0 ]; then
+        if [ "$uefi_mode" != E ] && [ "$uefi_mode" != G ] && [ "$(devsize "/dev/$home" 2>/dev/null)" != 0 ]; then
             echo "Cannot verify existing /home. Full installation will erase this partition."
             printf 'Type F to erase it or press ENTER to cancel: '
             read -r answer && [ "$answer" = F ] || exit 1
@@ -539,7 +803,26 @@ follow_root=no
 nohome="0"
 
 homesize=""
-if [ ! "$auto" = r ]
+if [ "$uefi_gpt" = yes ] && [ "$uefi_mode" = U ]; then
+    # Both F and R keep the existing GPT geometry. Only R preserves /home.
+    # Require the managed GPT fstab policy before a preserve-home reinstall.
+    set -- $uefi_gpt_original
+    gpt_home_sectors=$3
+    homemb="$((gpt_home_sectors / 2048)) MB (unchanged)"
+    if [ "$auto" = r ]; then
+        mount -r "/dev/$root" /mnt || exit 1
+        if ! grep -qx '# MINIX EFI GPT follow root disk' /mnt/etc/fstab; then
+            umount "/dev/$root"
+            echo "Cannot verify the GPT installation policy. Reinstallation cancelled." >&2
+            exit 1
+        fi
+        umount "/dev/$root" || exit 1
+        homesize=exist
+    else
+        homesize=$gpt_home_sectors
+    fi
+    echo "Keeping the existing GPT partition table; /home size: $homemb."
+elif [ ! "$auto" = r ]
 then	
 echo ""
 echo " --- Step 5: Select the size of /home ----------------------------------"
@@ -549,6 +832,7 @@ echo " --- Step 5: Select the size of /home ----------------------------------"
 		# 20% of what is left over after / and /usr
 		# are taken.
 		defmb="`expr $maxhome / 5`"
+		if [ "$uefi_gpt" = yes ] && [ "$defmb" -lt 16 ]; then defmb=16; fi
 		if [ "$defmb" -gt "$maxhome" ]
 		then
 			defmb=$maxhome
@@ -557,8 +841,17 @@ echo " --- Step 5: Select the size of /home ----------------------------------"
 		echo ""
 		echo "MINIX will take up $TOTALMB MB, without /home."
 		echo -n "How big do you want your /home to be in MB (0-$maxhome) ? [$defmb] "
-		read homesize
+		read -r homesize || exit 1
 		if [ "$homesize" = "" ] ; then homesize=$defmb; fi
+        case "$homesize" in
+            *[!0-9]*) warn "Enter a whole number of MiB."; homesize=""; continue ;;
+        esac
+        if [ "${#homesize}" -gt 9 ]; then homesize=""; continue; fi
+        if [ "$uefi_gpt" = yes ] && [ "$homesize" -lt 16 ]; then
+            warn "The GPT profile requires at least 16 MiB for /home."
+            homesize=""
+            continue
+        fi
 		if [ "$homesize" -lt 1 ]
 		then	nohome=1
 			echo "Ok, not making a /home."
@@ -570,13 +863,14 @@ echo " --- Step 5: Select the size of /home ----------------------------------"
 			else
 				echo ""
 				echo -n "$homesize MB Ok? [Y] "
-				read ok
+				read -r ok || exit 1
 				[ "$ok" = Y -o "$ok" = y -o "$ok" = "" ] || homesize=""
 			fi
 		fi
 		echo ""
 	done
 	# Homesize in sectors
+    gpt_home_mb=$homesize
 	homemb="$homesize MB"
 	homesize="`expr $homesize '*' 1024 '*' 2`"
 else
@@ -640,8 +934,10 @@ echo " --- Step 6: Select a block size ---------------------------------------"
 	
 	while [ -z "$blocksize" ]
 	do	
-		echo -n "Block size in kilobytes? [$blockdefault] "; read blocksize
+		echo -n "Block size in kilobytes? [$blockdefault] "; read -r blocksize || exit 1
 		test -z "$blocksize" && blocksize=$blockdefault
+        case "$blocksize" in *[!0-9]*) blocksize=""; continue ;; esac
+        if [ "${#blocksize}" -gt 2 ]; then blocksize=""; continue; fi
 		if [ "$blocksize" -lt $minblocksize -o "$blocksize" -gt $maxblocksize ]
 		then	
 			warn "At least $minblocksize kB and at most $maxblocksize kB please."
@@ -656,8 +952,21 @@ blocksizebytes="`expr $blocksize '*' 1024`"
 
 bootsectors=$BOOTXXSECTS
 
-[ -n "$uefi_disk" ] || check_mbr
+if [ -z "$uefi_disk" ]; then
+    # Revalidate immediately before any legacy bootstrap/partition writes.
+    autopart -C "/dev/${primary%p?}" || exit 1
+    check_mbr
+fi
 
+if [ "$uefi_gpt" = yes ]; then
+    echo "GPT partitions on $uefi_disk: p0 EFI, p1 /, p2 /home, p3 /usr."
+    if [ "$uefi_mode" = G ]; then
+        uefi_gpt_create || exit 1
+    else
+        uefi_gpt_reinstall_ready || exit 1
+        uefi_readback "${uefi_disk}p0" "$uefi_backup" || exit 1
+    fi
+else
 echo "
 You have selected to (re)install MINIX 3 in the partition /dev/$primary.
 Subpartitions on /dev/$primary:
@@ -672,6 +981,7 @@ Subpartitions on /dev/$primary:
 					# Partition the primary.
 if [ "$auto" != r ]; then
     partition /dev/$primary $bootsectors 81:${ROOTSECTS}* 81:$homesize 81:0+ > /dev/null || exit 1
+fi
 fi
 
 echo "Creating /dev/$root for / .."
@@ -736,7 +1046,9 @@ echo >/mnt/etc/fstab "/dev/$root	/		mfs	rw			0	1
 $fshome
 none		/sys		devman	rw,rslabel=devman	0	0
 none		/dev/pts	ptyfs	rw,rslabel=ptyfs	0	0" || exit 1
-if [ -n "$uefi_disk" ] || [ "$follow_root" = yes ]; then
+if [ "$uefi_gpt" = yes ]; then
+    echo '# MINIX EFI GPT follow root disk' >> /mnt/etc/fstab || exit 1
+elif [ -n "$uefi_disk" ] || [ "$follow_root" = yes ]; then
     echo '# MINIX EFI follow root disk' >> /mnt/etc/fstab || exit 1
 fi
 
@@ -758,7 +1070,7 @@ fi
 if [ ! -e /mnt/boot/minix_latest ]
 then	ln -sf minix_default /mnt/boot/minix_latest || exit 1
 fi
-chroot /mnt update_bootcfg
+chroot /mnt update_bootcfg || exit 1
 
 bios="`echo $primary | sed -e 's/d./dX/g' -e 's/c.//g'`"
 
@@ -789,15 +1101,22 @@ fi
 
 # The ESP goes live only after all installed filesystems unmount cleanly.
 if [ -n "$uefi_disk" ]; then
-    if [ "$nohome" = 0 ]; then umount "/dev/$home" || exit 1; fi
+    if [ "$uefi_mode" = U ]; then
+        mkdir -p /mnt/usr/adm || exit 1
+        cp "$uefi_backup" /mnt/usr/adm/minix-efi-previous.img || exit 1
+        cmp -s "$uefi_backup" /mnt/usr/adm/minix-efi-previous.img || exit 1
+    fi
+    if [ "$nohome" = 0 ] && [ "$auto" != r ]; then umount "/dev/$home" || exit 1; fi
     umount "/dev/$usr" && umount "/dev/$root" || exit 1
-    esp=${uefi_disk}p1
+    if [ "$uefi_gpt" = yes ]; then esp=${uefi_disk}p0; else esp=${uefi_disk}p1; fi
     [ "$(devsize "$esp")" = "$uefi_esp_sectors" ] || exit 1
-    dd if="$uefi_payload" of="$esp" bs=65536 count="$uefi_esp_blocks" || exit 1
-    sync
-    if ! dd if="$esp" bs=65536 count="$uefi_esp_blocks" | cmp -s - "$uefi_payload"; then
-        echo "EFI partition read-back did not match the installation payload." >&2
-        exit 1
+    if [ "$uefi_gpt" = yes ] && [ "$uefi_mode" = U ]; then
+        uefi_gpt_reinstall_ready || exit 1
+        uefi_readback "$esp" "$uefi_backup" || exit 1
+    fi
+    uefi_write_payload "$esp" "$uefi_payload" "${uefi_backup:-}" || exit 1
+    if [ "$uefi_gpt" = yes ] && [ "$uefi_mode" = U ]; then
+        uefi_gpt_reinstall_ready || exit 1
     fi
     echo "UEFI system partition installed and verified on $esp."
 else

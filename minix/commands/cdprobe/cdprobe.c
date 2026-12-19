@@ -23,21 +23,23 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "gpt.h"
 
 /* Installed EFI media use the raw MBR disk signature in byte order.
- * Probe only the two supported slots, and never choose between clones. */
+ * Probe the AHCI driver's eight minor slots (IDE has four), and never
+ * choose between clones. Firmware port numbers are not MINIX disk numbers. */
 static int
 find_mbr(const char *id)
 {
 	char path[] = "/dev/c0d0", actual[9];
-	unsigned char mbr[512];
+	unsigned char mbr[CD_SECTOR];
 	int fd, disk, match = -1;
 	ssize_t n;
 
 	if (strlen(id) != 8 || strspn(id, "0123456789abcdef") != 8 ||
 	    strcmp(id, "00000000") == 0)
 		return 1;
-	for (disk = 0; disk < 2; disk++) {
+	for (disk = 0; disk < AT_MINORS; disk++) {
 		path[8] = '0' + disk;
 		fd = open(path, O_RDONLY);
 		if (fd < 0) {
@@ -48,7 +50,7 @@ find_mbr(const char *id)
 		}
 		n = read(fd, mbr, sizeof(mbr));
 		close(fd);
-		if (n != (ssize_t)sizeof(mbr)) {
+		if (n < 512) {
 			fprintf(stderr, "Cannot read MBR on %s\n", path);
 			return 1;
 		}
@@ -72,6 +74,35 @@ find_mbr(const char *id)
 	return 0;
 }
 
+/* Resolve a fixed-profile GPT root by the unique ESP partition GUID.
+ * Scan all supported controller-0 minors; refuse duplicate disk identities. */
+static int
+find_gpt(const char *id)
+{
+    char path[] = "/dev/c0d0";
+    int disk, match = -1, r;
+    if (strlen(id)!=32 || strspn(id,"0123456789abcdef")!=32 ||
+        strcmp(id,"00000000000000000000000000000000")==0)
+        return 1;
+    for (disk=0; disk<AT_MINORS; disk++) {
+        path[8]='0'+disk;
+        r=gpt_root_disk(path,id);
+        if (r<0) {
+            fprintf(stderr,"Cannot safely resolve GPT on %s\n",path);
+            return 1;
+        }
+        if (!r) continue;
+        if (match>=0) {
+            fprintf(stderr,"Duplicate GPT ESP identity %s\n",id);
+            return 1;
+        }
+        match=disk;
+    }
+    if (match<0) return 1;
+    printf("/dev/c0d%dp1\n",match);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const int probelist[AT_MINORS] = { 2, 3, 1, 0, 6, 7, 5, 4 };
@@ -80,6 +111,10 @@ int main(int argc, char **argv)
 	char name[] = "/dev/c0dX";
 	char pvd[CD_SECTOR];
 
+	if (argc == 5 && strcmp(argv[1], "-G") == 0)
+		return gpt_probe(argv[2], argv[3], argv[4]);
+	if (argc == 3 && strcmp(argv[1], "-P") == 0)
+		return find_gpt(argv[2]);
 	if (argc == 3 && strcmp(argv[1], "-M") == 0)
 		return find_mbr(argv[2]);
 	if (argc != 1)

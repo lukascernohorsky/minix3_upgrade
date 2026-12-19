@@ -33,4 +33,9 @@ SUBDIR=	at backup \
 	autopart part partition playwave  \
 	recwave repartition screendump
 
+.if ${MACHINE_ARCH} == "i386"
+SUBDIR+= gptsetup
+.endif
+
 .include <bsd.subdir.mk>
+

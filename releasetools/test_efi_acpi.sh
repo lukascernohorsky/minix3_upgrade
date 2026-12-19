@@ -48,7 +48,7 @@ typedef struct { EFI_CONFIGURATION_TABLE *ConfigurationTable; UINTN NumberOfTabl
 #define copy_bytes memcpy
 C
 # Test the exact production discovery functions, without requiring EFI headers.
-sed -n '/^static const EFI_GUID acpi_guids\[\]/,/^#ifdef MINIX_EFI_DISPLAY/{ /^#ifdef MINIX_EFI_DISPLAY/!p; }' \
+sed -n '/^static const EFI_GUID acpi_guids\[\]/,/^\/\* Serialize a validated firmware clock/{ /^\/\* Serialize a validated firmware clock/!p; }' \
     "$root/sys/arch/i386/stand/efiboot/minix_efi.c" >> "$tmp/test.c"
 cat >> "$tmp/test.c" <<'C'
 static void checksum(void *ptr, size_t n, size_t offset) {

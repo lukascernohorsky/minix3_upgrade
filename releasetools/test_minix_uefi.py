@@ -16,6 +16,8 @@ import tempfile
 import time
 
 from test_minix_accounts import AccountConversation, account_checks
+from minix_qemu_poweroff import verify_poweroff
+from minix_gpt_image import inspect_gpt_image
 
 parser = argparse.ArgumentParser(description=__doc__)
 modes = parser.add_mutually_exclusive_group()
@@ -24,9 +26,25 @@ modes.add_argument("--install-to", type=Path, metavar="DISPOSABLE_RAW_DISK")
 modes.add_argument("--reinstall", action="store_true",
                    help="USB install, standalone boot, R reinstall and boot in both SATA slots")
 parser.add_argument("--check-home", help=argparse.SUPPRESS)
+parser.add_argument("--gpt", action="store_true", help="use the native GPT install/reinstall profile")
+parser.add_argument("--full-reinstall", action="store_true", help="erase home during --reinstall")
+parser.add_argument("--upgrade-from", type=Path, help="first install a different USB image before --reinstall")
 modes.add_argument("--installed", action="store_true")
-parser.add_argument("--disk-slot", type=int, choices=(0, 1), default=0,
-                    help="attach the target at this IDE/AHCI slot")
+parser.add_argument("--disk-slot", type=int, choices=range(6), default=0,
+                    help="attach the target at this AHCI slot (IDE: 0 or 1)")
+parser.add_argument("--cpus", type=int, choices=(1, 2, 4, 8), default=1,
+                    help="require this many online CPUs in the guest")
+parser.add_argument("--virtio", action="store_true",
+                    help="boot prebuilt HDD over transitional VirtIO block (not installed ESP)")
+parser.add_argument("--nvme-root", action="store_true",
+                    help="experimental native NVMe root, no alternate boot disks")
+parser.add_argument("--usb-root", action="store_true",
+                    help="experimental native USB root, no SATA or RAM-root fallback")
+parser.add_argument("--virtio-net", action="store_true", help="probe one restricted VirtIO NIC")
+parser.add_argument("--poweroff", action="store_true",
+                    help="require a guest-shutdown QMP event after checks")
+parser.add_argument("--require-acpi-service", action="store_true",
+                    help="require the experimental ACPI userspace service to initialize")
 parser.add_argument("--keep-cd", type=Path, help="keep installer ISO behind the boot HDD")
 parser.add_argument("--ahci", action="store_true",
                     help="attach the installed HDD through a SATA/AHCI controller")
@@ -35,7 +53,7 @@ parser.add_argument("--storage-only", action="store_true",
 parser.add_argument("--runtime-memory", type=int, choices=(512, 1024, 2048), default=2048,
                     help="RAM in MiB for independent compiler diagnostics")
 parser.add_argument("--runtime-check", choices=("elf", "kernel-symbols", "ldd-small", "ldd-cc",
-                    "cc-version", "compile-run", "isolation", "vm-prefix"),
+                    "cc-version", "compile-run", "static-compile", "cxx-compile", "parallel-vm", "service-refresh", "isolation", "vm-prefix", "vm-range", "vm-unmap-ownership"),
                     help="run one independent compiler diagnostic on an installed snapshot")
 parser.add_argument("--usb-install", action="store_true",
                     help="install to a SATA target from a RAM-root USB image")
@@ -45,7 +63,22 @@ for field in ("image", "code", "variables", "logdir"):
     parser.add_argument(field, type=Path)
 args = parser.parse_args()
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
-if args.check_home and (not args.installed or not re.fullmatch("uefi[0-9a-f]{8}", args.check_home)):
+if (args.full_reinstall or args.upgrade_from) and not args.reinstall:
+    parser.error("--full-reinstall and --upgrade-from require --reinstall")
+if args.usb_root and args.nvme_root:
+    parser.error("select only one experimental root transport")
+if (args.usb_root or args.nvme_root) and (args.virtio or args.ahci or args.installed or args.cdrom or args.install_to or args.reinstall or args.runtime_check or args.disk_slot or args.keep_cd or args.usb_install):
+    parser.error("experimental roots require a prebuilt HDD image and no alternate disks")
+if args.virtio and (args.cdrom or args.install_to or args.reinstall or args.installed or args.ahci):
+    parser.error("--virtio currently tests the prebuilt HDD only")
+if (args.poweroff or args.virtio_net) and (args.cdrom or args.install_to or args.reinstall):
+    parser.error("--poweroff and --virtio-net require a standalone HDD snapshot")
+if args.reinstall and (args.cpus != 1 or args.require_acpi_service):
+    parser.error("--reinstall has its own boot matrix; run these probes separately")
+if args.gpt and (not (args.install_to or args.reinstall or args.installed) or
+                 args.reject or args.runtime_check):
+    parser.error("--gpt requires install/reinstall/installed without rejection or runtime probes")
+if args.check_home and (not args.installed or not re.fullmatch("absent|uefi[0-9a-f]{8}", args.check_home)):
     parser.error("invalid home marker")
 
 
@@ -57,11 +90,15 @@ def boot_disk(name, index, marker=None):
 def run_guest(name, *options):
     nvram = Path(work.name) / (name + ".fd")
     shutil.copyfile(template, nvram)
-    subprocess.run([sys.executable, __file__, *options, str(code), str(nvram),
+    subprocess.run([sys.executable, __file__, *(["--gpt"] if args.gpt else []),
+                    *options, str(code), str(nvram),
                     str(logdir / name)], check=True)
 
 
 def efi_identity(path):
+    if args.gpt:
+        info = inspect_gpt_image(path)
+        return info.metadata_hash, info.esp_hash
     with path.open("rb") as stream:
         mbr = stream.read(512)
         offset, sectors = struct.unpack_from("<II", mbr, 470)
@@ -82,7 +119,7 @@ if args.reinstall:
     template = variables
     variables = Path(work.name) / "reinstall.fd"
     shutil.copyfile(template, variables)
-    run_guest("first", "--usb-install", "--install-to", str(target), str(image))
+    run_guest("first", "--usb-install", "--install-to", str(target), str(args.upgrade_from or image))
     boot_disk("before", 0)
     identity = efi_identity(target)
     args.install_to = target
@@ -92,7 +129,13 @@ cd_boot = args.cdrom or args.install_to is not None
 install = args.install_to is not None
 reject = args.reject
 slot = args.disk_slot
+if slot > 1 and (not (args.ahci or args.usb_install) or args.reject):
+    parser.error("slots 2..5 require AHCI or USB/SATA install without refusal mode")
 device = f"/dev/c0d{slot}"
+partitions = [f"{device}p{i+1}" if args.gpt else f"{device}p0s{i}" for i in range(3)]
+root_device, home_device, usr_device = partitions
+esp_device = f"{device}p{0 if args.gpt else 1}"
+setup_install = f"setup -{'G' if args.gpt else 'E'} {device}"
 if slot and (not (install or args.installed) or args.runtime_check):
     parser.error("--disk-slot 1 requires installation or a non-runtime installed probe")
 if args.keep_cd and (not args.installed or args.ahci or not args.keep_cd.is_file()):
@@ -131,7 +174,13 @@ if install:
             parser.error(f"--reject {reject} needs a disk with existing partitions")
     elif not blank and not args.reinstall:
         parser.error("--install-to already has disk metadata")
-if args.installed:
+if args.installed and args.gpt:
+    try:
+        gpt = inspect_gpt_image(image)
+    except (RuntimeError, OSError) as exc:
+        parser.error(str(exc))
+    root_handoff = f"MINIX boot: GPT ESP {gpt.esp_guid} selected {root_device}"
+elif args.installed:
     with image.open("rb") as disk:
         mbr = disk.read(512)
         if len(mbr) != 512 or mbr[510:] != b"\x55\xaa":
@@ -150,6 +199,7 @@ if args.installed:
         boot_sector = disk.read(512)
         if boot_sector[510:] != b"\x55\xaa" or boot_sector[82:90] != b"FAT32   ":
             parser.error("installed EFI partition has no FAT32 boot sector")
+    root_handoff = f"MINIX boot: MBR {signature} selected {root_device}"
 logdir.mkdir(parents=True, exist_ok=True)
 sockpath = logdir / "uefi-serial.sock"
 sockpath.unlink(missing_ok=True)
@@ -261,8 +311,8 @@ if cd_boot:
     if reject == "mounted":
         mountpoint = f"/tmp/{nonce}-mounted"
         checks.append((
-            f'mkdir {mountpoint} && mount -r {device}p0s2 {mountpoint} && '
-            f"grep '^{device}p0s2[[:space:]]' /etc/mtab && echo {nonce}-mounted",
+            f'mkdir {mountpoint} && mount -r {usr_device} {mountpoint} && '
+            f"grep '^{usr_device}[[:space:]]' /etc/mtab && echo {nonce}-mounted",
             nonce + "-mounted", None))
     elif reject == "partitioned":
         checks.append((
@@ -279,6 +329,22 @@ elif args.ahci:
         "-device", "ich9-ahci,id=sata",
         "-drive", f"file={image},format=raw,if=none,id=minix-sata,snapshot=on",
         "-device", f"ide-hd,bus=sata.{slot},drive=minix-sata,bootindex=1",
+    ]
+elif args.nvme_root:
+    medium_args = [
+        "-drive", f"file={image},format=raw,if=none,id=nvme-disk,snapshot=on",
+        "-device", "nvme,drive=nvme-disk,serial=MINIXNVME001,bootindex=1",
+    ]
+elif args.usb_root:
+    medium_args = [
+        "-device", "qemu-xhci,id=usb",
+        "-drive", f"file={image},format=raw,if=none,id=stick,snapshot=on",
+        "-device", "usb-storage,bus=usb.0,drive=stick,bootindex=1",
+    ]
+elif args.virtio:
+    medium_args = [
+        "-drive", f"file={image},format=raw,if=none,id=virtio-disk,snapshot=on",
+        "-device", "virtio-blk-pci,disable-modern=on,drive=virtio-disk,bootindex=1",
     ]
 elif args.installed:
     medium_args = [
@@ -306,11 +372,11 @@ if slot:
 
 if args.installed:
     checks = checks[:4] + [
-        (f"mount | grep '^{device}p0s0 on / ' && echo {nonce}-rootdisk",
+        (f"mount | grep '^{root_device} on / ' && echo {nonce}-rootdisk",
          nonce + "-rootdisk", None),
-        (f"mount | grep '^{device}p0s2 on /usr ' && echo {nonce}-usrdisk",
+        (f"mount | grep '^{usr_device} on /usr ' && echo {nonce}-usrdisk",
          nonce + "-usrdisk", None),
-        (f"mount | grep '^{device}p0s1 on /home ' && echo {nonce}-homedisk",
+        (f"mount | grep '^{home_device} on /home ' && echo {nonce}-homedisk",
          nonce + "-homedisk", None),
         (f"test ! -e /CD && echo {nonce}-not-cd", nonce + "-not-cd", None),
     ] + checks[4:]
@@ -321,15 +387,19 @@ if args.installed:
 
 if args.reinstall:
     # Seed markers offline. Installed probes use snapshots by design.
-    for part in (0, 1, 2):
-        checks.append((f"mount {device}p0s{part} /mnt && echo {nonce} > /mnt/reinstall-id "
-                       f"&& umount {device}p0s{part} && echo {nonce}-seed{part}",
+    for part, partition in enumerate(partitions):
+        checks.append((f"mount {partition} /mnt && echo {nonce} > /mnt/reinstall-id "
+                       f"&& umount {partition} && echo {nonce}-seed{part}",
                        f"{nonce}-seed{part}", None))
 if args.check_home:
+    home_check = ("test ! -e /home/reinstall-id" if args.check_home == "absent" else
+                  f'test "$(cat /home/reinstall-id)" = {args.check_home}')
     checks.extend([
-        (f'test "$(cat /home/reinstall-id)" = {args.check_home} && '
+        (f"{home_check} && "
          f'test ! -e /reinstall-id && test ! -e /usr/reinstall-id && echo {nonce}-markers',
          nonce + "-markers", None),
+        (f'test -s /usr/adm/minix-efi-previous.img && echo {nonce}-esp-backup',
+         nonce + "-esp-backup", None),
         (f'setup </dev/null; test $? -eq 1 && echo {nonce}-no-source',
          nonce + "-no-source", "Setup aborted before disk selection"),
     ])
@@ -346,12 +416,34 @@ if args.runtime_check:
         "ldd-cc": "ldd /usr/bin/cc",
         "cc-version": "cc --version",
         "vm-prefix": "/usr/tests/minix-posix/test74 --prefix-unmap",
+        "vm-range": "/usr/tests/minix-posix/test74 --invalid-range",
+        "vm-unmap-ownership": "/usr/tests/minix-posix/test74 --unmap-ownership",
         "compile-run": "d=/tmp/" + nonce + "; mkdir \"$d\" && cd \"$d\" && "
                        "printf '%s\\n' '#include <stdio.h>' "
                        "'int main(void){puts(\"MINIX_CC_OK\");return 0;}' > main.c && "
                        "cc main.c -o main && ./main",
         "isolation": "(kill -SEGV $$) & p=$!; wait \"$p\"; test \"$?\" -ne 0",
     }
+    probes["static-compile"] = (
+        f'd=/tmp/{nonce}; mkdir "$d" && cd "$d" && '
+        "printf '%s\\n' 'int main(void){return 0;}' > main.c && "
+        "cc -static main.c -o main && ./main")
+    probes["cxx-compile"] = (
+        f'd=/tmp/{nonce}; mkdir "$d" && cd "$d" && '
+        "printf '%s\\n' '#include <iostream>' 'int main(){std::cout << 42;}' > main.cc && "
+        'c++ main.cc -o main && test "$(./main)" = 42')
+    probes["parallel-vm"] = (
+        f'd=/tmp/{nonce}; mkdir "$d" && cd "$d" && '
+        'pids=""; for n in 1 2 3 4; do '
+        '(mkdir "$n" && cd "$n" && /usr/tests/minix-posix/test74 --prefix-unmap) & '
+        'pids="$pids $!"; done; rc=0; for p in $pids; do wait "$p" || rc=1; done; '
+        'test "$rc" = 0')
+    # Only a non-core driver, on a disposable snapshot. RS refresh
+    # terminates/restarts this service; ensure the device works afterwards.
+    probes["service-refresh"] = (
+        'dd if=/dev/urandom of=/dev/null bs=32 count=1 && '
+        'minix-service refresh random && '
+        'dd if=/dev/urandom of=/dev/null bs=32 count=1')
     # The isolation probe must signal its own child, not the parent shell.
     probes["isolation"] = "sh -c 'kill -SEGV $$; exit 0' & p=$!; wait \"$p\"; test \"$?\" -gt 128"
     marker = nonce + "-runtime"
@@ -359,18 +451,41 @@ if args.runtime_check:
     expected = {
         "compile-run": r"(?m)^MINIX_CC_OK[ \t]*$",
         "vm-prefix": r"(?m)^MINIX_VM_PREFIX_OK[ \t]*$",
+        "vm-range": r"(?m)^MINIX_VM_RANGE_OK[ \t]*$",
+        "vm-unmap-ownership": r"(?m)^MINIX_VM_UNMAP_OWNERSHIP_OK[ \t]*$",
         "cc-version": r"(?im)^.*clang version ",
         "ldd-cc": r"(?m)^.*libc\.so\.12",
     }.get(args.runtime_check)
     checks = [
         (f"echo {nonce}-$(id -u)", nonce + "-0", None),
         (f"uname -a && echo {nonce}-u", nonce + "-u", r"(?im)^minix[ \t]+"),
-        (f"mount | grep '^{device}p0s0 on / ' && echo {nonce}-rootdisk", nonce + "-rootdisk", None),
-        (f"mount | grep '^{device}p0s2 on /usr ' && echo {nonce}-usrdisk", nonce + "-usrdisk", None),
+        (f"mount | grep '^{root_device} on / ' && echo {nonce}-rootdisk", nonce + "-rootdisk", None),
+        (f"mount | grep '^{usr_device} on /usr ' && echo {nonce}-usrdisk", nonce + "-usrdisk", None),
         (f"({probe}); rc=$?; echo runtime-exit-$rc; test \"$rc\" -eq 0 && echo {marker}",
          marker, expected),
         (f"echo {nonce}-alive-$(id -u)", nonce + "-alive-0", None),
     ]
+
+if args.usb_root or args.nvme_root:
+    checks.insert(0, (
+        f"mount | grep '^/dev/.* on / ' && "
+        f"test \"$(sysenv bootramdisk 2>/dev/null)\" != 1 && echo {nonce}-native-root",
+        nonce + "-native-root", None))
+if args.virtio_net:
+    checks.append((
+        'set -- $(ifconfig -l | tr " " "\\n" | grep -v "^lo[0-9]"); '
+        'test "$#" = 1 && ifconfig "$1" inet 10.0.2.15 netmask 255.255.255.0 up && '
+        f'ping -n -c 1 10.0.2.2 && echo {nonce}-virtio-net',
+        nonce + "-virtio-net", None))
+if args.cpus > 1:
+    checks.insert(0, (f'test "$(sysctl -n hw.ncpuonline)" = {args.cpus} && echo {nonce}-smp',
+                      nonce + "-smp", None))
+
+if os.environ.get("MINIX_REQUIRE_RTC") == "1":
+    host_now = int(time.time())
+    checks.insert(0, (f't=$(date -u +%s) && test "$t" -ge {host_now - 120} && '
+                      f'test "$t" -le {host_now + 600} && echo {nonce}-clock',
+                      nonce + "-clock", None))
 
 
 INSTALL_PROMPTS = (
@@ -385,12 +500,18 @@ INSTALL_PROMPTS = (
 )
 if args.reinstall:
     INSTALL_PROMPTS = INSTALL_PROMPTS[:2] + (
-        (r"Press ENTER for automatic mode, or type 'expert':", "", None),
-        (r"Enter the disk number to use: \[0\]", "0", f"Disk [0]:  {device},"),
-        (r"Enter the region number to use or type 'delete':(?: +\[0\])?", None, None),
-        (r"Are you sure you want to continue\? +Please enter 'yes' or 'no':", "yes",
-         f"of disk {device}."),
-        (r"\(F\)ull or \(R\)einstall\? \[R\]", "R", "existing /home will not be affected"),
+        (f"Type {device} to confirm:", device,
+         f"UEFI setup will reinstall MINIX and update the EFI partition on {device}."),
+        (r"\(F\)ull or \(R\)einstall\? \[R\]", "F" if args.full_reinstall else "R",
+         "existing /home will not be affected"),
+        *((INSTALL_PROMPTS[5:6] if args.gpt else INSTALL_PROMPTS[3:6])
+          if args.full_reinstall else ()),
+        INSTALL_PROMPTS[-1],
+    )
+elif args.gpt:
+    INSTALL_PROMPTS = INSTALL_PROMPTS[:2] + INSTALL_PROMPTS[3:6] + (
+        (f"Type {device} to confirm:", device,
+         f"UEFI setup will create GPT partitions on {device}."),
         INSTALL_PROMPTS[-1],
     )
 REJECTION_MESSAGES = {
@@ -425,7 +546,7 @@ INSTALL_TIMEOUT = positive_timeout("MINIX_UEFI_INSTALL_TIMEOUT", 900)
 
 def command_timeout(check):
     if args.runtime_check and check[1] == nonce + "-runtime":
-        return positive_timeout("MINIX_RUNTIME_TIMEOUT", 180)
+        return positive_timeout("MINIX_RUNTIME_TIMEOUT", 300)
     if re.search(r"/usr/tests/minix-posix/test(?:1|2|63)(?: |$)", check[0]):
         return POSIX_TIMEOUT
     if check[1].endswith(("-m06-passwd", "-m06-login")):
@@ -491,9 +612,9 @@ def collect_qmp():
 
 
 medium = ("USB reinstall" if args.reinstall else f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
-          "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
+          "native NVMe HDD" if args.nvme_root else "native USB HDD" if args.usb_root else "virtio HDD" if args.virtio else "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
           "cdrom" if cd_boot else "hdd")
-status = {"medium": medium, "runtime_check": args.runtime_check, "storage_only": args.storage_only, "login": False,
+status = {"medium": medium, "gpt": args.gpt, "cpus": args.cpus, "runtime_check": args.runtime_check, "storage_only": args.storage_only, "login": False,
           "reason": "UEFI boot not completed",
           "completed_checks": [], "timings": [], "timeouts": {
               "boot": BOOT_TIMEOUT, "install": INSTALL_TIMEOUT, "command": COMMAND_TIMEOUT,
@@ -532,8 +653,12 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         "qemu-system-x86_64", "-machine",
         "q35,accel=tcg" if args.runtime_check else "pc,accel=tcg", "-cpu", "qemu64",
         "-m", str(args.runtime_memory) if args.runtime_check else "3072" if args.usb_install else "512",
-        "-display", "none", "-nic", "none", "-no-reboot",
-        *(["-no-shutdown", "-smp", "1"] if args.runtime_check else []),
+        "-display", "none", "-no-reboot",
+        *(["-netdev", "user,id=minixnet,restrict=on",
+           "-device", "virtio-net-pci,netdev=minixnet,disable-modern=on"]
+          if args.virtio_net else ["-nic", "none"]),
+        "-smp", str(args.cpus),
+        *(["-no-shutdown"] if args.runtime_check or args.poweroff else []),
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
         "-drive", f"if=pflash,format=raw,file={variables}",
         *medium_args,
@@ -600,9 +725,18 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             raise RuntimeError("native UEFI ACPI table discovery not verified")
                         status["acpi"] = {"source": "UEFI", "root": match.group(1),
                                           "tables": int(match.group(2))}
+                    if os.environ.get("MINIX_REQUIRE_RTC") == "1":
+                        if "RTC initialization failed; using fallback date" in clean:
+                            raise RuntimeError("guest clock fell back to the fixed 2013 date")
+                        status["clock_source"] = ("UEFI firmware" if
+                            "MINIX boot: using UEFI firmware clock" in clean else "RTC")
+                    if args.require_acpi_service and "ACPI: ACPI enabled" not in clean:
+                        raise RuntimeError("userspace ACPI service did not initialize")
+                    if args.virtio and "defaulting to using found virtio device" not in clean:
+                        raise RuntimeError("VirtIO block selection not confirmed")
                     if (args.installed and not args.runtime_check and
-                            f"MINIX boot: MBR {signature} selected {device}p0s0" not in clean):
-                        raise RuntimeError("installed root was not resolved by MBR signature")
+                            root_handoff not in clean):
+                        raise RuntimeError("installed root was not resolved by its disk identity")
                     finish_timing("PASS")
                     phase, seen = "auth", ""
                     deadline = start_timing("root-auth", COMMAND_TIMEOUT)
@@ -646,8 +780,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                                           reason=f"UEFI setup rejected {reject} with exit status 1")
                             finish_timing("PASS")
                             break
-                        completion = ("This ends the MINIX 3 setup script." if args.reinstall else
-                                      f"UEFI system partition installed and verified on {device}p1.")
+                        completion = f"UEFI system partition installed and verified on {esp_device}."
                         if (installer_index != len(INSTALL_PROMPTS) or
                                 installer_marker not in lines or completion not in clean):
                             raise RuntimeError("UEFI installer returned without completing all steps")
@@ -674,11 +807,14 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                                        f'sync && echo {installer_marker}-$rc')
                             else:
                                 deadline = start_timing("uefi-setup", INSTALL_TIMEOUT)
-                                setup_cmd = "setup" if args.reinstall else f"setup -E {device}"
-                                cmd = f"{setup_cmd} && test -d /mnt && echo {installer_marker}"
+                                setup_cmd = f"setup -U {device}" if args.reinstall else setup_install
+                                cmd = f"{setup_cmd} && sync && test -d /mnt && echo {installer_marker}"
                             channel.sendall((cmd + "\r").encode())
                             continue
                         if index == len(checks):
+                            if args.poweroff:
+                                verify_poweroff(qmppath, channel)
+                                status["poweroff"] = "guest-shutdown"
                             status.update(login=True, reason="OVMF native UEFI root login and all commands passed")
                             break
                         interaction = AccountConversation(checks[index])
@@ -714,12 +850,24 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 proc.wait()
         sockpath.unlink(missing_ok=True)
         qmppath.unlink(missing_ok=True)
+if install and args.gpt and status["login"]:
+    try:
+        gpt_result = inspect_gpt_image(target)
+        status["esp_guid"] = gpt_result.esp_guid
+        status["gpt_metadata_sha256"] = gpt_result.metadata_hash.hex()
+    except (RuntimeError, OSError) as error:
+        status.update(login=False, reason=str(error))
 if args.reinstall and status["login"]:
     try:
-        if efi_identity(target) != identity:
-            raise RuntimeError("reinstall changed MBR identity, partitions or ESP")
-        boot_disk("after", 0, nonce)
-        boot_disk("moved", 1, nonce)
+        after = efi_identity(target)
+        if after[0] != identity[0]:
+            raise RuntimeError("reinstall changed disk identity or partition metadata")
+        if args.upgrade_from and after[1] == identity[1]:
+            raise RuntimeError("different release did not change ESP; check the input images")
+        marker = "absent" if args.full_reinstall else nonce
+        boot_disk("after", 0, marker)
+        boot_disk("moved", 1, marker)
+        boot_disk("moved-third", 3, marker)
     except (RuntimeError, subprocess.CalledProcessError) as error:
         status.update(login=False, reason=str(error))
 if reject:

@@ -27,43 +27,78 @@ export TERM PATH
 # Local variables
 ARCH="`sysenv arch`"
 
-# Only setup -E opts in. /usr is not mounted yet, so use shell builtins
-# and /bin tools. Follow a moved root for the three standard entries only.
+# UEFI GetTime is a fallback when a PC-compatible CMOS RTC is absent.
+# Validate the shape, then let date validate calendar values. If firmware
+# did not specify its timezone, interpret it using the configured guest TZ.
+efi_fallback_clock()
+(
+    stamp=$(sysenv efi_clock 2>/dev/null) || exit 1
+    case "$stamp" in
+      [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[0-9][0-9]) ;;
+      *) exit 1 ;;
+    esac
+    if [ "$(sysenv efi_clock_utc 2>/dev/null)" = 1 ]; then
+        date -u -n "$stamp" || exit 1
+    else
+        date -n "$stamp" || exit 1
+    fi
+    echo "MINIX boot: using UEFI firmware clock"
+)
+
+# Only installer-managed layouts opt in. /usr is not mounted yet,
+# so use shell builtins and /bin tools. Follow a moved root disk for
+# the three standard entries only (MBR subpartitions or direct GPT).
 efi_fstab()
 (
     table=$1
-    managed=no
+    layout=
     while IFS= read -r line; do
-        [ "$line" != '# MINIX EFI follow root disk' ] || managed=yes
+        case "$line" in
+            '# MINIX EFI follow root disk')
+                [ -z "$layout" ] || return 1
+                layout=mbr ;;
+            '# MINIX EFI GPT follow root disk')
+                [ -z "$layout" ] || return 1
+                layout=gpt ;;
+        esac
     done < "$table" || return 1
-    [ "$managed" = yes ] || return 0
+    [ -n "$layout" ] || return 0
     current=$(printroot -r) || return 1
-    case "$current" in /dev/c0d[01]p0s0) ;; *) return 1 ;; esac
     IFS=' 	' read -r old point rest < "$table" || return 1
-    case "$old:$point" in /dev/c0d[01]p0s0:/) ;; *) return 1 ;; esac
+    case "$layout" in
+        mbr)
+            case "$current" in /dev/c0d[0-7]p0s0) ;; *) return 1 ;; esac
+            case "$old:$point" in /dev/c0d[0-7]p0s0:/) ;; *) return 1 ;; esac
+            before=${old%s0}
+            after=${current%s0}
+            root=s0 home=s1 usr=s2 ;;
+        gpt)
+            case "$current" in /dev/c0d[0-7]p1) ;; *) return 1 ;; esac
+            case "$old:$point" in /dev/c0d[0-7]p1:/) ;; *) return 1 ;; esac
+            before=${old%p1}
+            after=${current%p1}
+            root=p1 home=p2 usr=p3 ;;
+    esac
     [ "$old" != "$current" ] || return 0
-    before=${old%s0}
-    after=${current%s0}
     tmp=$table.efi.$$
     set -C
     umask 022
-    managed=no
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
-            '# MINIX EFI follow root disk') managed=yes ;;
-            "$before"s[012][[:space:]]*)
+            "$before"$root[[:space:]]*|"$before"$home[[:space:]]*|"$before"$usr[[:space:]]*)
                 IFS=' 	' read -r dev point rest <<ENTRY
 $line
 ENTRY
                 case "$dev:$point" in
-                    "${before}s0:/"|"${before}s1:/home"|"${before}s2:/usr")
+                    "${before}$root:/"|"${before}$home:/home"|"${before}$usr:/usr")
                         line=$after${line#"$before"} ;;
                 esac ;;
         esac
         printf '%s\n' "$line" || return 1
     done < "$table" > "$tmp" || return 1
-    [ "$managed" = yes ] && mv -f "$tmp" "$table"
+    mv -f "$tmp" "$table"
 )
+
 
 usage()
 {
@@ -186,8 +221,10 @@ start)
 
     # Start real time clock driver & set system time, otherwise default date.
     if ! up readclock.drv || ! readclock -q; then
-        echo "MINIX boot: RTC initialization failed; using fallback date" >&2
-        date -n 201301010000
+        if ! efi_fallback_clock; then
+            echo "MINIX boot: RTC initialization failed; using fallback date" >&2
+            date -n 201301010000
+        fi
     fi
 
     # We are not shutting down.
