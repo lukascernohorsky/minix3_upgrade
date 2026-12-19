@@ -247,8 +247,9 @@ uefi_gpt_existing()
     dd if="${disk}p0" of="$tmp/gpt-fat" bs=512 count=1 2>/dev/null || exit 1
     [ "$(stat -f %z "$tmp/gpt-fat")" = 512 ] || exit 1
     [ "$(dd if="$tmp/gpt-fat" bs=1 skip=82 count=8 2>/dev/null)" = 'FAT32   ' ] || exit 1
-    set -- $(od -An -v -tu1 -j 510 -N 2 "$tmp/gpt-fat")
-    [ "$#" = 2 ] && [ "$1" = 85 ] && [ "$2" = 170 ] || exit 1
+    bytes=$(od -An -v -tx1 -j 510 -N 2 "$tmp/gpt-fat") || exit 1
+    set -- $bytes
+    [ "$#" = 2 ] && [ "$1" = 55 ] && [ "$2" = aa ] || exit 1
     printf '%s\n' "$info"
 )
 
@@ -295,23 +296,28 @@ uefi_existing_layout()
     tmp=$2
     dd if="$disk" of="$tmp/mbr" bs=512 count=1 2>/dev/null || exit 1
     [ "$(stat -f %z "$tmp/mbr")" = 512 ] || exit 1
-    set -- $(od -An -v -tu1 -j 440 -N 4 "$tmp/mbr")
-    [ "$#" = 4 ] && [ "$(($1 + $2 + $3 + $4))" -ne 0 ] || exit 1
-    set -- $(od -An -v -tu1 -j 446 -N 32 "$tmp/mbr")
+    # NetBSD od zero-pads decimal bytes (e.g. 085). Hex byte strings
+    # avoid both decimal string mismatches and implicit shell octal.
+    bytes=$(od -An -v -tx1 -j 440 -N 4 "$tmp/mbr") || exit 1
+    set -- $bytes
+    [ "$#" = 4 ] && [ "$((0x$1 + 0x$2 + 0x$3 + 0x$4))" -ne 0 ] || exit 1
+    bytes=$(od -An -v -tx1 -j 446 -N 32 "$tmp/mbr") || exit 1
+    set -- $bytes
     [ "$#" = 32 ] || exit 1
-    [ "$1" = 128 ] && [ "$5" = 129 ] &&
-        [ "${17}" = 0 ] && [ "${21}" = 239 ] || exit 1
-    first=$(($9 + ${10} * 256 + ${11} * 65536 + ${12} * 16777216))
-    length=$((${13} + ${14} * 256 + ${15} * 65536 + ${16} * 16777216))
-    start=$((${25} + ${26} * 256 + ${27} * 65536 + ${28} * 16777216))
-    esp_length=$((${29} + ${30} * 256 + ${31} * 65536 + ${32} * 16777216))
+    [ "$1" = 80 ] && [ "$5" = 81 ] &&
+        [ "${17}" = 00 ] && [ "${21}" = ef ] || exit 1
+    first=$((0x${9} + (0x${10} << 8) + (0x${11} << 16) + (0x${12} << 24)))
+    length=$((0x${13} + (0x${14} << 8) + (0x${15} << 16) + (0x${16} << 24)))
+    start=$((0x${25} + (0x${26} << 8) + (0x${27} << 16) + (0x${28} << 24)))
+    esp_length=$((0x${29} + (0x${30} << 8) + (0x${31} << 16) + (0x${32} << 24)))
     [ "$first" = 2048 ] && [ "$length" -gt 0 ] &&
         [ "$start" = "$((first + length))" ] &&
         [ "$esp_length" = "$uefi_esp_sectors" ] || exit 1
-    set -- $(od -An -v -tu1 -j 478 -N 34 "$tmp/mbr")
+    bytes=$(od -An -v -tx1 -j 478 -N 34 "$tmp/mbr") || exit 1
+    set -- $bytes
     [ "$#" = 34 ] || exit 1
-    while [ "$#" -gt 2 ]; do [ "$1" = 0 ] || exit 1; shift; done
-    [ "$1" = 85 ] && [ "$2" = 170 ] || exit 1
+    while [ "$#" -gt 2 ]; do [ "$1" = 00 ] || exit 1; shift; done
+    [ "$1" = 55 ] && [ "$2" = aa ] || exit 1
     sectors=$(devsize "$disk") || exit 1
     [ "$sectors" -le 2147483647 ] &&
         [ "$((start + esp_length))" -le "$sectors" ] &&
@@ -320,8 +326,9 @@ uefi_existing_layout()
     dd if="${disk}p1" of="$tmp/fat" bs=512 count=1 2>/dev/null || exit 1
     [ "$(stat -f %z "$tmp/fat")" = 512 ] || exit 1
     [ "$(dd if="$tmp/fat" bs=1 skip=82 count=8 2>/dev/null)" = 'FAT32   ' ] || exit 1
-    set -- $(od -An -v -tu1 -j 510 -N 2 "$tmp/fat")
-    [ "$#" = 2 ] && [ "$1" = 85 ] && [ "$2" = 170 ]
+    bytes=$(od -An -v -tx1 -j 510 -N 2 "$tmp/fat") || exit 1
+    set -- $bytes
+    [ "$#" = 2 ] && [ "$1" = 55 ] && [ "$2" = aa ]
 )
 
 uefi_readback()
