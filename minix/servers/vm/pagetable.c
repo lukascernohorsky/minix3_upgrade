@@ -794,6 +794,8 @@ int pt_writemap(struct vmproc * vmp,
 	int p, pages;
 	int verify = 0;
 	int ret = OK;
+	int clear_only = physaddr == MAP_NONE && flags == 0 &&
+	    writemapflags == WMF_OVERWRITE;
 
 #ifdef CONFIG_SMP
 	int vminhibit_clear = 0;
@@ -828,10 +830,14 @@ int pt_writemap(struct vmproc * vmp,
 	 * before we start writing in any of them, because it's a pain
 	 * to undo our work properly.
 	 */
-	ret = pt_ptalloc_in_range(pt, v, v + VM_PAGE_SIZE*pages, flags, verify);
-	if(ret != OK) {
-		printf("VM: writemap: pt_ptalloc_in_range failed\n");
-		goto resume_exit;
+	/* Unmapping absent pages needs no new page tables. This also makes
+	 * a plain clear allocation-free under memory pressure. */
+	if (!clear_only) {
+		ret = pt_ptalloc_in_range(pt, v, v + VM_PAGE_SIZE*pages, flags, verify);
+		if(ret != OK) {
+			printf("VM: writemap: pt_ptalloc_in_range failed\n");
+			goto resume_exit;
+		}
 	}
 
 	/* Now write in them. */
@@ -844,6 +850,12 @@ int pt_writemap(struct vmproc * vmp,
 		assert(pte >= 0 && pte < ARCH_VM_PT_ENTRIES);
 		assert(pde >= 0 && pde < ARCH_VM_DIR_ENTRIES);
 
+		/* Missing page tables already describe an unmapped range. */
+		if (clear_only && !(pt->pt_dir[pde] & ARCH_VM_PDE_PRESENT)) {
+			v += VM_PAGE_SIZE;
+			continue;
+		}
+
 		/* Page table has to be there. */
 		assert(pt->pt_dir[pde] & ARCH_VM_PDE_PRESENT);
 
@@ -854,6 +866,12 @@ int pt_writemap(struct vmproc * vmp,
 		 * is marked present and page table entry is available.
 		 */
 		assert(pt->pt_pt[pde]);
+
+		if (clear_only) {
+			pt->pt_pt[pde][pte] = 0;
+			v += VM_PAGE_SIZE;
+			continue;
+		}
 
 		if(writemapflags & (WMF_WRITEFLAGSONLY|WMF_FREE)) {
 #if defined(__i386__)
@@ -1498,3 +1516,4 @@ int pt_mapkernel(pt_t *pt)
 }
 
 int get_vm_self_pages(void) { return vm_self_pages; }
+

@@ -120,8 +120,9 @@ create_write_scsi_cmd(mass_storage_cbw * cbw, scsi_transfer * info)
 {
 	MASS_DEBUG_DUMP;
 
-	assert(NULL != info);
-	assert(0 == (info->length % SECTOR_SIZE));
+	if (info == NULL || !info->length || info->length % SECTOR_SIZE ||
+	    info->length / SECTOR_SIZE > 65535)
+		return EXIT_FAILURE;
 
 	cbw->dCBWDataTransferLength = info->length;
 	cbw->bCBWFlags = CBW_FLAGS_OUT;
@@ -143,8 +144,9 @@ create_read_scsi_cmd(mass_storage_cbw * cbw, scsi_transfer * info)
 {
 	MASS_DEBUG_DUMP;
 
-	assert(NULL != info);
-	assert(0 == (info->length % SECTOR_SIZE));
+	if (info == NULL || !info->length || info->length % SECTOR_SIZE ||
+	    info->length / SECTOR_SIZE > 65535)
+		return EXIT_FAILURE;
 
 	cbw->dCBWDataTransferLength = info->length;
 	cbw->bCBWFlags = CBW_FLAGS_IN;
