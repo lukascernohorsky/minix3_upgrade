@@ -177,3 +177,22 @@ Integration still needs an assigned MINIX root partition type, driver
 partition/minor mapping, passing the ESP GUID through the loader to the
 root resolver, installer alignment/partition creation, and duplicate
 identity checks across all disks. Existing MBR boot is unchanged.
+
+
+### Native USB mass-storage root (M08, partial)
+The USB storage service now calculates READ CAPACITY(10) with a 64-bit
+block count, rejects unsupported sector sizes and the READ CAPACITY(16)
+sentinel, checks partition/LBA bounds and vector totals, and avoids a
+driver panic for a failed open-count copy. Host regression:
+`sh releasetools/test_usb_storage_limits.sh`.
+
+This does not implement a native i386 xHCI host controller or 4Kn media.
+Firmware USB file access to load the RAM installer is not proof of
+post-ExitBootServices USB I/O. Once a native controller and block-service
+boot profile exist, use the prebuilt HDD with:
+`python3 releasetools/test_minix_uefi.py --usb-root IMAGE CODE VARS LOGDIR`.
+The probe attaches only USB storage and rejects a RAM-root login. It is
+opt-in, expected to fail until the missing controller and boot routing
+are implemented; do not activate it in the current build. On actual
+hardware also test unplug/replug, flush, and safe I/O error recovery
+after installation, using a disposable USB drive.
