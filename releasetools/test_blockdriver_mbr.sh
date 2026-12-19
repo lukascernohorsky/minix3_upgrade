@@ -29,7 +29,7 @@ struct blockdriver {
 H
 # Use the actual MINIX on-disk structure and minor numbering.
 cp minix/include/arch/i386/include/partition.h "$work/machine/partition.h"
-cp minix/include/minix/drvlib.h "$work/minix/drvlib.h"
+cp minix/include/minix/drvlib.h minix/include/minix/gpt_layout.h "$work/minix/"
 cat > "$work/test.c" <<'C'
 #include <assert.h>
 #include <minix/blockdriver.h>
@@ -38,6 +38,7 @@ cat > "$work/test.c" <<'C'
 static struct device devs[256];
 static struct { uint64_t lba; uint8_t sector[2048]; } tables[8];
 static unsigned ntables, reads;
+static FILE *raw;
 static struct device *part(int n) { return n>=0 && n<256 ? &devs[n] : NULL; }
 static ssize_t transfer(int n,int write,uint64_t pos,int e,
     iovec_t *iov,unsigned count,int flags)
@@ -47,6 +48,10 @@ static ssize_t transfer(int n,int write,uint64_t pos,int e,
     assert(!write && count==1);
     assert(pos<=devs[n].dv_size && iov->iov_size<=devs[n].dv_size-pos);
     reads++;
+    if(raw) {
+        if(fseek(raw,(long)(devs[n].dv_base+pos),SEEK_SET)) return -1;
+        return fread((void *)iov->iov_addr,1,iov->iov_size,raw);
+    }
     for(i=0;i<ntables;i++)
         if(tables[i].lba==(devs[n].dv_base+pos)/512) {
             memcpy((void *)iov->iov_addr,tables[i].sector,iov->iov_size);
@@ -71,8 +76,29 @@ static void entry(struct part_entry *t,unsigned i,unsigned type,
     struct part_entry e={0}; e.sysind=type; e.lowsec=start; e.size=count;
     memcpy((uint8_t *)t+i*sizeof(e),&e,sizeof(e));
 }
-int main(void) {
+int main(int argc,char **argv) {
     struct part_entry *t;
+    if(argc==3) {
+        long size;
+        raw=fopen(argv[1],"rb"); assert(raw);
+        assert(!fseek(raw,0,SEEK_END)); size=ftell(raw);
+        assert(size>0 && size%512==0);
+        reset((uint64_t)size/512);
+        /* Pre-existing subminor from another medium must be cleared. */
+        devs[128].dv_base=4096; devs[128].dv_size=512;
+        partition(&bd,0,P_PRIMARY,0);
+        if(!strcmp(argv[2],"valid")) {
+            assert(devs[1].dv_base==2048*512ULL && devs[1].dv_size==128*512ULL);
+            assert(!devs[2].dv_size && !devs[3].dv_size);
+            assert(devs[4].dv_base==2200*512ULL && devs[4].dv_size==201*512ULL);
+        } else {
+            assert(!devs[1].dv_size && !devs[2].dv_size &&
+                !devs[3].dv_size && !devs[4].dv_size);
+        }
+        assert(!devs[128].dv_size);
+        fclose(raw);
+        return 0;
+    }
     reset(10000); t=table(0);
     entry(t,1,0x81,2048,4096); entry(t,0,0x0c,128,64);
     t=table(2048); entry(t,0,0x81,2052,128); entry(t,1,0x81,2200,512);
@@ -122,3 +148,28 @@ C
 cc -std=c99 -Wall -Wextra -Werror -I"$work" "$work/test.c" \
     minix/lib/libblockdriver/drvlib.c -o "$work/test"
 "$work/test"
+
+# Exercise GPT through the real driver parser, using the same CRC-valid
+# fixtures as cdprobe. No writes or real physical disks are involved.
+PYTHONPATH=releasetools python3 - "$work" <<'PYTEST'
+import pathlib
+import sys
+from test_gpt_probe import image, SECTORS
+out = pathlib.Path(sys.argv[1])
+(out/"valid").write_bytes(image(slot2=3))
+(out/"highslot").write_bytes(image(slot2=4))
+(out/"overlap").write_bytes(image(overlap=True, slot2=3))
+(out/"duplicate").write_bytes(image(duplicate=True, slot2=3))
+(out/"split").write_bytes(image(split=True, slot2=3))
+bad = image(slot2=3)
+bad[(SECTORS-1)*512+16] ^= 1
+(out/"badcrc").write_bytes(bad)
+bad = image(slot2=3)
+bad[466] = 0x81
+(out/"hybrid").write_bytes(bad)
+PYTEST
+"$work/test" "$work/valid" valid
+for name in highslot overlap duplicate split badcrc hybrid; do
+    "$work/test" "$work/$name" invalid
+done
+echo 'blockdriver GPT mapping fixtures passed'
