@@ -90,3 +90,27 @@ Host fixtures: `sh releasetools/test_efi_acpi.sh`. With
 Physical firmware, full power-management support, and tables entirely
 above the 32-bit addressable range still require validation or further
 development.
+
+
+## Updating an existing native UEFI installation
+
+Boot the new installation medium and use `setup -U /dev/c0dN` (currently
+N=0 or 1). The installer accepts only the native MBR layout produced by
+`setup -E`, verifies that the target is unmounted and requires explicit
+confirmation. Choose R to retain /home (root and /usr are reformatted) or
+F to erase the old installation, including /home. The original 64 MiB
+ESP is backed up before formatting; failure to make the backup aborts.
+
+After installing and verifying the new files, the installer writes and
+verifies the matching ESP image, preserving the disk identity and primary
+partitions. A copy of the previous ESP remains in
+`/usr/adm/minix-efi-previous.img`. On write/readback failure it attempts
+to restore the old ESP and reports failure, not success. This is not a
+transactional OS rollback: old boot modules may not match the new root,
+and sudden power loss still requires rescue media.
+
+Host fixtures: `sh releasetools/test_efi_upgrade.sh`. With disposable
+QEMU targets, `test_minix_uefi.py --reinstall` verifies retained home;
+`--reinstall --full-reinstall` verifies erased home; and
+`--reinstall --upgrade-from OLD.img NEW.img ...` exercises distinct
+releases. The last case requires an ESP payload that actually differs.

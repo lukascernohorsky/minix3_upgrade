@@ -24,6 +24,8 @@ modes.add_argument("--install-to", type=Path, metavar="DISPOSABLE_RAW_DISK")
 modes.add_argument("--reinstall", action="store_true",
                    help="USB install, standalone boot, R reinstall and boot in both SATA slots")
 parser.add_argument("--check-home", help=argparse.SUPPRESS)
+parser.add_argument("--full-reinstall", action="store_true", help="erase home during --reinstall")
+parser.add_argument("--upgrade-from", type=Path, help="first install a different USB image before --reinstall")
 modes.add_argument("--installed", action="store_true")
 parser.add_argument("--disk-slot", type=int, choices=(0, 1), default=0,
                     help="attach the target at this IDE/AHCI slot")
@@ -45,7 +47,9 @@ for field in ("image", "code", "variables", "logdir"):
     parser.add_argument(field, type=Path)
 args = parser.parse_args()
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
-if args.check_home and (not args.installed or not re.fullmatch("uefi[0-9a-f]{8}", args.check_home)):
+if (args.full_reinstall or args.upgrade_from) and not args.reinstall:
+    parser.error("--full-reinstall and --upgrade-from require --reinstall")
+if args.check_home and (not args.installed or not re.fullmatch("absent|uefi[0-9a-f]{8}", args.check_home)):
     parser.error("invalid home marker")
 
 
@@ -82,7 +86,7 @@ if args.reinstall:
     template = variables
     variables = Path(work.name) / "reinstall.fd"
     shutil.copyfile(template, variables)
-    run_guest("first", "--usb-install", "--install-to", str(target), str(image))
+    run_guest("first", "--usb-install", "--install-to", str(target), str(args.upgrade_from or image))
     boot_disk("before", 0)
     identity = efi_identity(target)
     args.install_to = target
@@ -326,10 +330,14 @@ if args.reinstall:
                        f"&& umount {device}p0s{part} && echo {nonce}-seed{part}",
                        f"{nonce}-seed{part}", None))
 if args.check_home:
+    home_check = ("test ! -e /home/reinstall-id" if args.check_home == "absent" else
+                  f'test "$(cat /home/reinstall-id)" = {args.check_home}')
     checks.extend([
-        (f'test "$(cat /home/reinstall-id)" = {args.check_home} && '
+        (f"{home_check} && "
          f'test ! -e /reinstall-id && test ! -e /usr/reinstall-id && echo {nonce}-markers',
          nonce + "-markers", None),
+        (f'test -s /usr/adm/minix-efi-previous.img && echo {nonce}-esp-backup',
+         nonce + "-esp-backup", None),
         (f'setup </dev/null; test $? -eq 1 && echo {nonce}-no-source',
          nonce + "-no-source", "Setup aborted before disk selection"),
     ])
@@ -385,12 +393,11 @@ INSTALL_PROMPTS = (
 )
 if args.reinstall:
     INSTALL_PROMPTS = INSTALL_PROMPTS[:2] + (
-        (r"Press ENTER for automatic mode, or type 'expert':", "", None),
-        (r"Enter the disk number to use: \[0\]", "0", f"Disk [0]:  {device},"),
-        (r"Enter the region number to use or type 'delete':(?: +\[0\])?", None, None),
-        (r"Are you sure you want to continue\? +Please enter 'yes' or 'no':", "yes",
-         f"of disk {device}."),
-        (r"\(F\)ull or \(R\)einstall\? \[R\]", "R", "existing /home will not be affected"),
+        (f"Type {device} to confirm:", device,
+         f"UEFI setup will reinstall MINIX and update the EFI partition on {device}."),
+        (r"\(F\)ull or \(R\)einstall\? \[R\]", "F" if args.full_reinstall else "R",
+         "existing /home will not be affected"),
+        *(INSTALL_PROMPTS[3:6] if args.full_reinstall else ()),
         INSTALL_PROMPTS[-1],
     )
 REJECTION_MESSAGES = {
@@ -646,8 +653,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                                           reason=f"UEFI setup rejected {reject} with exit status 1")
                             finish_timing("PASS")
                             break
-                        completion = ("This ends the MINIX 3 setup script." if args.reinstall else
-                                      f"UEFI system partition installed and verified on {device}p1.")
+                        completion = f"UEFI system partition installed and verified on {device}p1."
                         if (installer_index != len(INSTALL_PROMPTS) or
                                 installer_marker not in lines or completion not in clean):
                             raise RuntimeError("UEFI installer returned without completing all steps")
@@ -674,7 +680,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                                        f'sync && echo {installer_marker}-$rc')
                             else:
                                 deadline = start_timing("uefi-setup", INSTALL_TIMEOUT)
-                                setup_cmd = "setup" if args.reinstall else f"setup -E {device}"
+                                setup_cmd = f"setup -U {device}" if args.reinstall else f"setup -E {device}"
                                 cmd = f"{setup_cmd} && test -d /mnt && echo {installer_marker}"
                             channel.sendall((cmd + "\r").encode())
                             continue
@@ -716,10 +722,14 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         qmppath.unlink(missing_ok=True)
 if args.reinstall and status["login"]:
     try:
-        if efi_identity(target) != identity:
-            raise RuntimeError("reinstall changed MBR identity, partitions or ESP")
-        boot_disk("after", 0, nonce)
-        boot_disk("moved", 1, nonce)
+        after = efi_identity(target)
+        if after[0] != identity[0]:
+            raise RuntimeError("reinstall changed MBR identity or primary partitions")
+        if args.upgrade_from and after[1] == identity[1]:
+            raise RuntimeError("different release did not change ESP; check the input images")
+        marker = "absent" if args.full_reinstall else nonce
+        boot_disk("after", 0, marker)
+        boot_disk("moved", 1, marker)
     except (RuntimeError, subprocess.CalledProcessError) as error:
         status.update(login=False, reason=str(error))
 if reject:

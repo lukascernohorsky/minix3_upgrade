@@ -24,6 +24,7 @@ usage()
     cat >&2 <<'EOF'
 Usage:	setup		# Install a skeleton system on the hard disk.
 	setup -E /dev/c0dN # UEFI on a dedicated empty IDE/SATA disk (N=0 or 1).
+	setup -U /dev/c0dN # Reinstall on an existing native UEFI MINIX disk.
 	setup /usr	# Install the rest of the system (binaries or sources).
 
 	# To install from other things then floppies:
@@ -71,9 +72,13 @@ check_mbr()
 
 # Only whole disks supported by the installed EFI profile.
 uefi_disk=
-while getopts 'E:' opt; do
+uefi_mode=
+uefi_backup=
+while getopts 'E:U:' opt; do
     case "$opt" in
-      E) case "$OPTARG" in
+      E|U) [ -z "$uefi_mode" ] || usage
+         uefi_mode=$opt
+         case "$OPTARG" in
              /dev/c0d[01]) uefi_disk=$OPTARG ;;
              *) usage ;;
          esac ;;
@@ -86,10 +91,9 @@ uefi_payload=/i386/binary/uefi-esp.img
 uefi_esp_sectors=131072
 uefi_esp_blocks=1024    # 64 MiB in 64 KiB blocks
 
-uefi_disk_is_empty()
+uefi_disk_is_unmounted()
 {
-    # Fail closed on a mounted target, read error, or nonzero partition
-    # metadata at either end (including protective MBR and backup GPT).
+    # Never unmount someone else's filesystems to take ownership of a disk.
     mounted=$(awk -v disk="$uefi_disk" '$1 ~ ("^" disk "(p[0-3](s[0-3])?)?$") { print $1 }' /etc/mtab) || {
         echo "UEFI setup cannot verify the mount table." >&2
         return 1
@@ -98,6 +102,11 @@ uefi_disk_is_empty()
         echo "UEFI setup refuses a mounted target disk." >&2
         return 1
     fi
+}
+
+uefi_disk_is_empty()
+{
+    uefi_disk_is_unmounted || return 1
     if ! { dd if="$uefi_disk" bs=512 count=128 2>/dev/null | cmp -s - "$uefi_zero" &&
         dd if="$uefi_disk" bs=512 skip="$((uefi_disk_sectors - 128))" count=128 2>/dev/null |
             cmp -s - "$uefi_zero"; }; then
@@ -154,6 +163,73 @@ uefi_partition_target()
     [ "$(devsize "${uefi_disk}p0")" = "$minix_sectors" ] &&
         [ "$(devsize "${uefi_disk}p1")" = "$uefi_esp_sectors" ]
 )
+
+# Accept exactly the native layout created by setup -E: active MINIX
+# primary starting at sector 2048, adjacent 64 MiB ESP, two unused entries.
+# Validate actual device sizes as well as the raw MBR before any writes.
+uefi_existing_layout()
+(
+    disk=$1
+    tmp=$2
+    dd if="$disk" of="$tmp/mbr" bs=512 count=1 2>/dev/null || exit 1
+    [ "$(stat -f %z "$tmp/mbr")" = 512 ] || exit 1
+    set -- $(od -An -v -tu1 -j 440 -N 4 "$tmp/mbr")
+    [ "$#" = 4 ] && [ "$(($1 + $2 + $3 + $4))" -ne 0 ] || exit 1
+    set -- $(od -An -v -tu1 -j 446 -N 32 "$tmp/mbr")
+    [ "$#" = 32 ] || exit 1
+    [ "$1" = 128 ] && [ "$5" = 129 ] &&
+        [ "${17}" = 0 ] && [ "${21}" = 239 ] || exit 1
+    first=$(($9 + ${10} * 256 + ${11} * 65536 + ${12} * 16777216))
+    length=$((${13} + ${14} * 256 + ${15} * 65536 + ${16} * 16777216))
+    start=$((${25} + ${26} * 256 + ${27} * 65536 + ${28} * 16777216))
+    esp_length=$((${29} + ${30} * 256 + ${31} * 65536 + ${32} * 16777216))
+    [ "$first" = 2048 ] && [ "$length" -gt 0 ] &&
+        [ "$start" = "$((first + length))" ] &&
+        [ "$esp_length" = "$uefi_esp_sectors" ] || exit 1
+    set -- $(od -An -v -tu1 -j 478 -N 34 "$tmp/mbr")
+    [ "$#" = 34 ] || exit 1
+    while [ "$#" -gt 2 ]; do [ "$1" = 0 ] || exit 1; shift; done
+    [ "$1" = 85 ] && [ "$2" = 170 ] || exit 1
+    sectors=$(devsize "$disk") || exit 1
+    [ "$sectors" -le 2147483647 ] &&
+        [ "$((start + esp_length))" -le "$sectors" ] &&
+        [ "$(devsize "${disk}p0")" = "$length" ] &&
+        [ "$(devsize "${disk}p1")" = "$esp_length" ] || exit 1
+    dd if="${disk}p1" of="$tmp/fat" bs=512 count=1 2>/dev/null || exit 1
+    [ "$(stat -f %z "$tmp/fat")" = 512 ] || exit 1
+    [ "$(dd if="$tmp/fat" bs=1 skip=82 count=8 2>/dev/null)" = 'FAT32   ' ] || exit 1
+    set -- $(od -An -v -tu1 -j 510 -N 2 "$tmp/fat")
+    [ "$#" = 2 ] && [ "$1" = 85 ] && [ "$2" = 170 ]
+)
+
+uefi_readback()
+{
+    dd if="$1" bs=65536 count="$uefi_esp_blocks" 2>/dev/null | cmp -s - "$2"
+}
+
+# A failed update must never report success, even if the old ESP is
+# successfully restored. This is I/O-error recovery, not atomic power-loss
+# protection or a rollback of the reformatted root and /usr.
+uefi_write_payload()
+{
+    target=$1
+    payload=$2
+    backup=$3
+    if dd if="$payload" of="$target" bs=65536 count="$uefi_esp_blocks" &&
+        sync && uefi_readback "$target" "$payload"; then
+        return 0
+    fi
+    echo "EFI partition update failed; do not boot the target." >&2
+    if [ -n "$backup" ]; then
+        if dd if="$backup" of="$target" bs=65536 count="$uefi_esp_blocks" &&
+            sync && uefi_readback "$target" "$backup"; then
+            echo "Original EFI partition restored; root and /usr may differ." >&2
+        else
+            echo "EFI rollback failed. Recover using the preserved ESP image from /usr/adm." >&2
+        fi
+    fi
+    return 1
+}
 
 # /mnt is the final install mountpoint, never a disposable probe directory.
 # Check it before writing any UEFI target partition metadata.
@@ -349,7 +425,28 @@ nobigsource=""
 # begin Step 3
 if [ -n "$uefi_disk" ]; then
     setup_mountpoint /mnt || exit 1
-    uefi_partition_target || exit 1
+    if [ "$uefi_mode" = E ]; then
+        uefi_partition_target || exit 1
+    else
+        uefi_disk_is_unmounted || exit 1
+        uefi_backup_dir=$(mktemp -d /tmp/setup-efi-backup.XXXXXX) || exit 1
+        trap 'rm -rf "$uefi_backup_dir"' EXIT
+        trap 'exit 1' HUP INT TERM
+        uefi_existing_layout "$uefi_disk" "$uefi_backup_dir" || {
+            echo "UEFI upgrade refuses an unknown or inconsistent disk layout." >&2
+            exit 1
+        }
+        echo "UEFI setup will reinstall MINIX and update the EFI partition on $uefi_disk."
+        printf 'Type %s to confirm: ' "$uefi_disk"
+        read -r confirm && [ "$confirm" = "$uefi_disk" ] || exit 1
+        uefi_disk_is_unmounted && uefi_existing_layout "$uefi_disk" "$uefi_backup_dir" || exit 1
+        uefi_backup=$uefi_backup_dir/esp.img
+        # A RAM installer must have enough space for the backup before
+        # the root partition is formatted. Failure is non-destructive.
+        dd if="${uefi_disk}p1" of="$uefi_backup" bs=65536 count="$uefi_esp_blocks" || exit 1
+        [ "$(stat -f %z "$uefi_backup")" = "$((uefi_esp_sectors * 512))" ] || exit 1
+        uefi_readback "${uefi_disk}p1" "$uefi_backup" || exit 1
+    fi
     primary=${uefi_disk#/dev/}p0
     devsize=$(devsize "/dev/$primary") || exit 1
 else
@@ -475,6 +572,19 @@ done	# while step3 != ok
 fi
 # end Step 3
 
+# On installation media with an ESP payload, never let ordinary setup
+# silently leave old EFI kernel/modules paired with newly installed files.
+if [ -z "$uefi_disk" ] && [ -f "$uefi_payload" ]; then
+    case "$primary" in
+      c0d[01]p0)
+        if [ "$(dd if="/dev/${primary%p0}" bs=512 count=1 2>/dev/null |
+            od -An -v -tu1 -j 466 -N 1 | tr -d '[:space:]')" = 239 ]; then
+            echo "Existing EFI partition detected. Use setup -U /dev/${primary%p0}." >&2
+            exit 1
+        fi ;;
+    esac
+fi
+
 root=${primary}s0
 home=${primary}s1
 usr=${primary}s2
@@ -505,7 +615,7 @@ do
 	auto=""
 	echo ""
 echo " --- Step 4: Reinstall choice ------------------------------------------"
-	if probe_existing_home "$uefi_disk" "$home"
+	if probe_existing_home "$( [ "$uefi_mode" = E ] && echo fresh )" "$home"
 	then
 		echo ""
 		echo "You have selected an existing MINIX 3 partition."
@@ -523,7 +633,7 @@ echo " --- Step 4: Reinstall choice ------------------------------------------"
 	else	[ "$?" -eq 1 ] || exit 1
 		echo ""
         # A failed mount is not evidence that an existing s1 is empty.
-        if [ -z "$uefi_disk" ] && [ "$(devsize "/dev/$home" 2>/dev/null)" != 0 ]; then
+        if [ "$uefi_mode" != E ] && [ "$(devsize "/dev/$home" 2>/dev/null)" != 0 ]; then
             echo "Cannot verify existing /home. Full installation will erase this partition."
             printf 'Type F to erase it or press ENTER to cancel: '
             read -r answer && [ "$answer" = F ] || exit 1
@@ -758,7 +868,7 @@ fi
 if [ ! -e /mnt/boot/minix_latest ]
 then	ln -sf minix_default /mnt/boot/minix_latest || exit 1
 fi
-chroot /mnt update_bootcfg
+chroot /mnt update_bootcfg || exit 1
 
 bios="`echo $primary | sed -e 's/d./dX/g' -e 's/c.//g'`"
 
@@ -789,16 +899,16 @@ fi
 
 # The ESP goes live only after all installed filesystems unmount cleanly.
 if [ -n "$uefi_disk" ]; then
-    if [ "$nohome" = 0 ]; then umount "/dev/$home" || exit 1; fi
+    if [ "$uefi_mode" = U ]; then
+        mkdir -p /mnt/usr/adm || exit 1
+        cp "$uefi_backup" /mnt/usr/adm/minix-efi-previous.img || exit 1
+        cmp -s "$uefi_backup" /mnt/usr/adm/minix-efi-previous.img || exit 1
+    fi
+    if [ "$nohome" = 0 ] && [ "$auto" != r ]; then umount "/dev/$home" || exit 1; fi
     umount "/dev/$usr" && umount "/dev/$root" || exit 1
     esp=${uefi_disk}p1
     [ "$(devsize "$esp")" = "$uefi_esp_sectors" ] || exit 1
-    dd if="$uefi_payload" of="$esp" bs=65536 count="$uefi_esp_blocks" || exit 1
-    sync
-    if ! dd if="$esp" bs=65536 count="$uefi_esp_blocks" | cmp -s - "$uefi_payload"; then
-        echo "EFI partition read-back did not match the installation payload." >&2
-        exit 1
-    fi
+    uefi_write_payload "$esp" "$uefi_payload" "${uefi_backup:-}" || exit 1
     echo "UEFI system partition installed and verified on $esp."
 else
     if [ "$nohome" = 0 ] && [ "$auto" != r ]; then

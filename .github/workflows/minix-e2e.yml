@@ -58,6 +58,7 @@ jobs:
           python3 releasetools/test_build_minix_uefi_usb.py
           sh releasetools/test_setup_mountpoint.sh
           sh releasetools/test_setup_sets.sh
+          sh releasetools/test_efi_upgrade.sh
           sh releasetools/test_efi_rtc.sh
           sh releasetools/test_efi_acpi.sh
           sh releasetools/test_efi_disk.sh
