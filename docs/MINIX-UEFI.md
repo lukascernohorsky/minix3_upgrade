@@ -95,9 +95,9 @@ development.
 ## Updating an existing native UEFI installation
 
 Boot the new installation medium and use `setup -U /dev/c0dN` (currently
-N=0..7 within controller 0, as supported by the driver). The installer accepts only the native MBR layout produced by
-`setup -E`, verifies that the target is unmounted and requires explicit
-confirmation. Choose R to retain /home (root and /usr are reformatted) or
+N=0..7 within controller 0, as supported by the driver). The installer accepts the native MBR layout produced by
+`setup -E` and the four-role GPT profile produced by `setup -G`, verifies
+that the target is unmounted and requires explicit confirmation. Choose R to retain /home (root and /usr are reformatted) or
 F to erase the old installation, including /home. The original 64 MiB
 ESP is backed up before formatting; failure to make the backup aborts.
 
@@ -324,6 +324,31 @@ validated in the guest. The standalone GPT writer supports larger
 layouts, and devsize now reports 64-bit sector counts.
 
 Existing GPT layouts are not overwritten by this fresh installation
-mode. Use of an existing GPT for reinstallation is a separate stage.
+mode. Use `setup -U` for the supported existing GPT layout (see stage 6).
 The host fixtures cover the plan, confirmation and minor-size checks;
 a complete QEMU install and boot is still required.
+
+
+### GPT stage 6: reinstall without changing partition identity
+
+`setup -U /dev/c0dN` detects the native GPT profile and rechecks both GPT
+copies, the actual partition minors, existing FAT32 ESP, filesystem
+capacity and mount table. It snapshots and compares the first and last
+MiB (including all GPT GUIDs and partition geometry). It never recreates
+the table. Both R and F retain the original partition sizes; R requires
+a readable existing home and managed GPT fstab policy, and does not
+format or mount home for archive extraction. F formats all three MINIX
+filesystems, including home. If home cannot be verified, explicitly
+choose F or cancel.
+
+The ESP is backed up and checked before any formatting and compared
+again immediately before the final update. Its previous contents are
+saved in /usr/adm/minix-efi-previous.img, as in the MBR upgrade.
+The table is checked again after the update. This is not transactional
+root/usr rollback; a failed reinstall can leave these filesystems
+incomplete. Keep a separate backup with any valuable data.
+
+Host fixtures exercise the production GPT checks, refusal of mounted
+or undersized targets, bad ESP or changed partition metadata, and the
+existing ESP update/restore path. Full guest R/F reinstall and identity
+preservation across reboot still require QEMU verification.
