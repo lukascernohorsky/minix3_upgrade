@@ -8,6 +8,8 @@
 #include <machine/partition.h>
 #include <minix/partition.h>
 #include <sys/ioctl.h>
+#include <stdint.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -17,7 +19,7 @@
 #include <time.h>
 #include <unistd.h>
 
-unsigned long sizeup(char *);
+uint64_t sizeup(char *);
 
 int main(int argc, char *argv[])
 {
@@ -26,16 +28,16 @@ int main(int argc, char *argv[])
 	return 1;
   }
 
-  printf("%lu\n", sizeup(argv[1]));
+  printf("%" PRIu64 "\n", sizeup(argv[1]));
   return 0;
 }	
 
 
-unsigned long sizeup(char *device)
+uint64_t sizeup(char *device)
 {
   int fd;
   struct part_geom entry;
-  unsigned long d;
+  uint64_t d;
 
   if ((fd = open(device, O_RDONLY)) == -1) {
   	perror("sizeup open");
@@ -49,3 +51,4 @@ unsigned long sizeup(char *device)
   d = entry.size / 512;
   return d;
 }
+

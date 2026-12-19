@@ -15,10 +15,6 @@
 #include <minix/gpt_layout.h>
 #include "gpt.h"
 
-static const uint8_t esp_type[16] = {
-    0x28,0x73,0x2a,0xc1,0x1f,0xf8,0xd2,0x11,0xba,0x4b,0,0xa0,0xc9,0x3e,0xc9,0x3b
-};
-
 static int read_at(void *ctx, uint64_t lba, void *data, size_t bytes)
 {
     int fd = *(int *)ctx;
@@ -61,7 +57,7 @@ int gpt_probe(const char *path, const char *size, const char *id)
     if (fd<0 || !minix_gpt_scan(read_at,&fd,sectors,&g)) goto out;
     for (i=0;i<g.count;i++) {
         const uint8_t *p=g.entries+(size_t)i*g.stride;
-        if (!memcmp(p,esp_type,16) && !memcmp(p+16,guid,16)) {
+        if (!memcmp(p,minix_gpt_role_type(0),16) && !memcmp(p+16,guid,16)) {
             first=minix_gpt_le64(p+32);
             count=minix_gpt_le64(p+40)-first+1;
             break;
@@ -76,14 +72,6 @@ out:
     if (result) fprintf(stderr,"GPT audit refused invalid, inconsistent or unmatched ESP identity\n");
     return result;
 }
-
-/* Private, provisional project partition type GUIDs, not filesystem IDs.
- * Fixed profile: ESP / root / home / usr in GPT slots 1..4. */
-static const uint8_t minix_roles[3][16] = {
-    {0x4b,0x2e,0x7d,0x5e,0x60,0x4c,0x60,0x4f,0x88,0xb4,0x09,0xb2,0x96,0xdd,0x3a,0xe2},
-    {0xa7,0x1a,0xda,0xe1,0x78,0x93,0x63,0x4d,0x93,0x0a,0xcb,0xd4,0xf6,0x10,0xef,0x5c},
-    {0x76,0xb6,0xa1,0xc6,0x69,0x73,0x8e,0x46,0xa3,0xf5,0x41,0x3b,0x0b,0x66,0xef,0x87}
-};
 
 static int disk_sectors(int fd, uint64_t *sectors)
 {
@@ -140,9 +128,9 @@ int gpt_root_disk(const char *path, const char *id)
         if (minix_gpt_nonzero(e,16) && !memcmp(e+16,guid,16)) break;
     }
     if (i==g.count) { result=0; goto done; }
-    if (i!=0 || g.count<4 || memcmp(g.entries,esp_type,16)) goto done;
+    if (i!=0 || g.count<4 || memcmp(g.entries,minix_gpt_role_type(0),16)) goto done;
     for (i=1;i<4;i++)
-        if (memcmp(g.entries+(size_t)i*g.stride,minix_roles[i-1],16))
+        if (memcmp(g.entries+(size_t)i*g.stride,minix_gpt_role_type(i),16))
             goto done;
     for (i=4;i<g.count;i++)
         if (minix_gpt_nonzero(g.entries+(size_t)i*g.stride,16))
