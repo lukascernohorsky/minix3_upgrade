@@ -70,6 +70,7 @@ jobs:
           sh releasetools/test_nvme_wire.sh
           sh releasetools/test_blockdriver_mbr.sh
           python3 releasetools/test_gpt_probe.py
+          python3 releasetools/test_gpt_setup.py
           python3 releasetools/test_minix_uefi_display.py --self-test
       - name: Host prerequisites
         shell: bash

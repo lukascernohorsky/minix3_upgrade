@@ -277,3 +277,31 @@ current MBR installer is unchanged, and the complete GPT installer and
 end-to-end boot image remain to be built. Host tests use ordinary files,
 exercise boot device-path decoding, duplicate GUID refusal, relocated
 root resolution and GPT/MBR fstab rewriting.
+
+### GPT stage 4: native partition-table writer
+
+The i386 installation media now builds and ships `gptsetup`. It plans,
+creates and inspects the fixed four-role profile. Sizes are in MiB on the
+command line; output reports sectors (512 bytes) in ESP/root/home/usr
+order, plus the raw ESP GUID for creation and inspection.
+
+    gptsetup plan /dev/c0d1 128 1024 4096
+    gptsetup inspect /dev/c0d1
+
+The plan and inspect commands are read-only. Creation requires an explicit
+matching confirmation path, positive root/home/minimum-usr sizes, an
+unopened dedicated whole disk (DIOCOPENCT=1 while held open), and zero
+metadata in the first and last MiB. Zero metadata alone is not proof
+there are no old data blocks; never use creation on a disk with valuable
+data. The helper accepts regular files for image tests; outside MINIX it
+refuses physical block devices. It generates distinct random UUIDs,
+aligns all four partitions to MiB boundaries, writes the backup then the
+primary GPT with cache flushes, publishes the protective MBR last and
+verifies the resulting layout by reading both GPT copies. There is no
+automatic destructive recovery after a partial write or power loss.
+
+The host regression suite checks independent CRC/geometry decoding,
+read-only plans, clone-resistant random identifiers, rejection of
+nonblank metadata/undersized disks and 64-bit LBAs on a sparse 3 TiB
+image. This is partition-table support only; it is not evidence that
+MFS, the installer or an actual controller can yet use a 3 TiB filesystem.

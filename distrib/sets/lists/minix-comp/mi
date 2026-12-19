@@ -1209,6 +1209,7 @@
 ./usr/include/minix/fslib.h                             minix-comp
 ./usr/include/minix/gcov.h                              minix-comp
 ./usr/include/minix/gpio.h                              minix-comp
+./usr/include/minix/gpt_layout.h                        minix-comp
 ./usr/include/minix/hash.h                              minix-comp
 ./usr/include/minix/hgfs.h                              minix-comp
 ./usr/include/minix/i2c.h                               minix-comp
