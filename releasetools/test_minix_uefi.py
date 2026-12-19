@@ -34,6 +34,8 @@ parser.add_argument("--cpus", type=int, choices=(1, 2, 4, 8), default=1,
                     help="require this many online CPUs in the guest")
 parser.add_argument("--virtio", action="store_true",
                     help="boot prebuilt HDD over transitional VirtIO block (not installed ESP)")
+parser.add_argument("--nvme-root", action="store_true",
+                    help="experimental native NVMe root, no alternate boot disks")
 parser.add_argument("--usb-root", action="store_true",
                     help="experimental native USB root, no SATA or RAM-root fallback")
 parser.add_argument("--virtio-net", action="store_true", help="probe one restricted VirtIO NIC")
@@ -61,8 +63,10 @@ args = parser.parse_args()
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
 if (args.full_reinstall or args.upgrade_from) and not args.reinstall:
     parser.error("--full-reinstall and --upgrade-from require --reinstall")
-if args.usb_root and (args.virtio or args.ahci or args.installed or args.cdrom or args.install_to or args.reinstall or args.runtime_check or args.disk_slot or args.keep_cd or args.usb_install):
-    parser.error("--usb-root requires a prebuilt HDD image and no alternate disks")
+if args.usb_root and args.nvme_root:
+    parser.error("select only one experimental root transport")
+if (args.usb_root or args.nvme_root) and (args.virtio or args.ahci or args.installed or args.cdrom or args.install_to or args.reinstall or args.runtime_check or args.disk_slot or args.keep_cd or args.usb_install):
+    parser.error("experimental roots require a prebuilt HDD image and no alternate disks")
 if args.virtio and (args.cdrom or args.install_to or args.reinstall or args.installed or args.ahci):
     parser.error("--virtio currently tests the prebuilt HDD only")
 if (args.poweroff or args.virtio_net) and (args.cdrom or args.install_to or args.reinstall):
@@ -306,6 +310,11 @@ elif args.ahci:
         "-drive", f"file={image},format=raw,if=none,id=minix-sata,snapshot=on",
         "-device", f"ide-hd,bus=sata.{slot},drive=minix-sata,bootindex=1",
     ]
+elif args.nvme_root:
+    medium_args = [
+        "-drive", f"file={image},format=raw,if=none,id=nvme-disk,snapshot=on",
+        "-device", "nvme,drive=nvme-disk,serial=MINIXNVME001,bootindex=1",
+    ]
 elif args.usb_root:
     medium_args = [
         "-device", "qemu-xhci,id=usb",
@@ -433,11 +442,11 @@ if args.runtime_check:
         (f"echo {nonce}-alive-$(id -u)", nonce + "-alive-0", None),
     ]
 
-if args.usb_root:
+if args.usb_root or args.nvme_root:
     checks.insert(0, (
         f"mount | grep '^/dev/.* on / ' && "
-        f"test \"$(sysenv bootramdisk 2>/dev/null)\" != 1 && echo {nonce}-usb-root",
-        nonce + "-usb-root", None))
+        f"test \"$(sysenv bootramdisk 2>/dev/null)\" != 1 && echo {nonce}-native-root",
+        nonce + "-native-root", None))
 if args.virtio_net:
     checks.append((
         'set -- $(ifconfig -l | tr " " "\\n" | grep -v "^lo[0-9]"); '
@@ -572,7 +581,7 @@ def collect_qmp():
 
 
 medium = ("USB reinstall" if args.reinstall else f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
-          "native USB HDD" if args.usb_root else "virtio HDD" if args.virtio else "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
+          "native NVMe HDD" if args.nvme_root else "native USB HDD" if args.usb_root else "virtio HDD" if args.virtio else "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
           "cdrom" if cd_boot else "hdd")
 status = {"medium": medium, "cpus": args.cpus, "runtime_check": args.runtime_check, "storage_only": args.storage_only, "login": False,
           "reason": "UEFI boot not completed",

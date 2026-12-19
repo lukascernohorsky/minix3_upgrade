@@ -196,3 +196,27 @@ opt-in, expected to fail until the missing controller and boot routing
 are implemented; do not activate it in the current build. On actual
 hardware also test unplug/replug, flush, and safe I/O error recovery
 after installation, using a disposable USB drive.
+
+### NVMe stage 0 (M12)
+The wire helpers in minix/drivers/storage/nvme/nvme_wire.h are
+driver-independent and not registered as a boot service. They validate
+Identify Namespace geometry (initially 512-byte sectors without metadata),
+encode bounded read/write commands without host struct layout assumptions,
+and reject stale or mismatched completion records. The field layout follows
+[NVM Express NVM Command Set 1.0e](https://nvmexpress.org/wp-content/uploads/NVM-Express-NVM-Command-Set-Specification-1.0e-2024.07.29-Ratified.pdf).
+Run `sh releasetools/test_nvme_wire.sh` for host regressions.
+
+Next stages: PCI discovery and MMIO mapping with restricted privileges;
+controller reset with deadline and ownership of DMA buffers; admin and I/O
+queues with phase wrap, interrupts and bounded timeout; PRP lists checked
+against pinned DMA pages and controller transfer limits; blockdriver
+registration, partition mapping and stable root identity; then RS restart
+with outstanding I/O cancellation, queue reset and flush semantics. Never
+reuse a stale DMA mapping or copy untrusted PRPs from a client. Keep these
+functions in an isolated userspace driver, not the kernel. Completion
+helpers do not replace the required DMA memory barriers.
+
+`python3 releasetools/test_minix_uefi.py --nvme-root IMAGE CODE VARS LOGDIR`
+is an opt-in acceptance gate with only the NVMe disk attached; RAM-root
+login fails. Native boot is not implemented yet; keep this probe outside
+default CI until the service and root routing exist.
