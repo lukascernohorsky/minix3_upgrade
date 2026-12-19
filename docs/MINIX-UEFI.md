@@ -249,3 +249,31 @@ This makes a four-partition ESP/root/home/usr layout possible after
 the installer and root identity stages are implemented. Host fixtures
 verify valid mapping, holes, high-entry refusal and corruption through
 the actual driver parser, plus existing MBR regressions.
+
+### GPT stage 3: installed EFI identity handoff
+An installed EFI loader now accepts either the MBR disk signature or a
+GPT hard-drive device-path signature. The latter is the **unique ESP
+partition GUID**, passed as raw lowercase hex in `rootesp`. The initial
+ramdisk runs `cdprobe -P raw_esp_guid` across controller-0 disks, refuses
+clones, malformed protective GPTs, wrong role layout, or missing identity,
+and mounts the matching p1 directly. The MBR path remains unchanged.
+
+For this first four-slot GPT profile the type GUIDs identify partition
+roles, not filesystem types. These are provisional project-owned UUIDs,
+not a claim of official MINIX GUID registration:
+
+| Slot / minor | Purpose | Partition type GUID |
+| --- | --- | --- |
+| 1 / p0 | EFI System Partition | c12a7328-f81f-11d2-ba4b-00a0c93ec93b |
+| 2 / p1 | MINIX root | 5e7d2e4b-4c60-4f60-88b4-09b296dd3ae2 |
+| 3 / p2 | MINIX home | e1da1aa7-9378-4d63-930a-cbd4f610ef5c |
+| 4 / p3 | MINIX usr | c6a1b676-7369-468e-a3f5-413b0b66ef87 |
+
+Each entry also needs its own unique partition GUID and the disk needs
+a unique disk GUID. A future GPT installer will write the profile and
+the `# MINIX EFI GPT follow root disk` marker in fstab; startup then
+changes only managed root/home/usr paths when the disk has moved. The
+current MBR installer is unchanged, and the complete GPT installer and
+end-to-end boot image remain to be built. Host tests use ordinary files,
+exercise boot device-path decoding, duplicate GUID refusal, relocated
+root resolution and GPT/MBR fstab rewriting.

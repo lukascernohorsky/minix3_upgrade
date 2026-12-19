@@ -63,8 +63,7 @@ static const char *const names[MAX_MODULES] = {
 #elif defined(MINIX_EFI_USB)
 #define BOOT_ARGS "kernel bootramdisk=1 ahci=yes"
 #elif defined(MINIX_EFI_INSTALLED)
-#define ROOT_PREFIX "kernel rootmbr="
-#define BOOT_ARGS ROOT_PREFIX "00000000"
+#define BOOT_ARGS "kernel"
 #else
 #define BOOT_ARGS "kernel rootdevname=c0d0p0"
 #endif
@@ -280,19 +279,22 @@ efi_display(char *args, UINTN bytes)
 
 #if !defined(MINIX_EFI_CD) && !defined(MINIX_EFI_USB)
 static const char ahci_argument[] = " ahci=yes ahci_verbose=2";
-_Static_assert(sizeof(BOOT_ARGS) + sizeof(serial_argument) + sizeof(ahci_argument) + 64 <=
+_Static_assert(sizeof("kernel rootesp=00000000000000000000000000000000") +
+    sizeof(serial_argument) + sizeof(ahci_argument) + 64 <=
     sizeof(((struct handoff *)0)->cmdline), "AHCI boot command line fits");
 
 #ifdef MINIX_EFI_INSTALLED
-/* UEFI Hard Drive Media Device Path, MBR signature at bytes 24..27.
- * Keep the on-disk byte order identical to cdprobe -M. */
+/* UEFI Hard Drive Media Device Path: raw MBR disk signature or GPT
+ * partition GUID. Keep disk byte order identical to cdprobe -M/-P. */
 static EFI_STATUS
-boot_mbr(EFI_HANDLE device, char *out)
+boot_identity(EFI_HANDLE device, char *out, UINTN bytes)
 {
     static const char hex[] = "0123456789abcdef";
     EFI_DEVICE_PATH *node;
     EFI_STATUS s;
-    UINTN i, j;
+    UINTN i, j, count, prefix_bytes;
+    const char *prefix;
+    UINT8 nonzero;
 
     s = uefi_call_wrapper(BS->HandleProtocol, 3, device,
                           &DevicePathProtocol, (void **)&node);
@@ -304,13 +306,28 @@ boot_mbr(EFI_HANDLE device, char *out)
         if (len < sizeof(*node)) return EFI_INVALID_PARAMETER;
         if (DevicePathType(node) == MEDIA_DEVICE_PATH &&
             DevicePathSubType(node) == MEDIA_HARDDRIVE_DP) {
-            if (len != 42 || raw[40] != 1 || raw[41] != 1 ||
-                !(raw[24] | raw[25] | raw[26] | raw[27]))
-                return EFI_UNSUPPORTED;
-            for (j = 0; j < 4; j++) {
+            if (len != 42) return EFI_INVALID_PARAMETER;
+            if (raw[40] == 1 && raw[41] == 1) {
+                prefix = "kernel rootmbr=";
+                prefix_bytes = sizeof("kernel rootmbr=") - 1;
+                count = 4;
+            } else if (raw[40] == 2 && raw[41] == 2) {
+                prefix = "kernel rootesp=";
+                prefix_bytes = sizeof("kernel rootesp=") - 1;
+                count = 16;
+            } else return EFI_UNSUPPORTED;
+            nonzero = 0;
+            for (j = 0; j < count; j++) nonzero |= raw[24+j];
+            if (!nonzero) return EFI_UNSUPPORTED;
+            if (bytes < prefix_bytes + 2*count + 1)
+                return EFI_INVALID_PARAMETER;
+            copy_bytes(out, prefix, prefix_bytes);
+            out += prefix_bytes;
+            for (j = 0; j < count; j++) {
                 out[2*j] = hex[raw[24+j] >> 4];
                 out[2*j+1] = hex[raw[24+j] & 15];
             }
+            out[2*count] = 0;
             return EFI_SUCCESS;
         }
         node = NextDevicePathNode(node);
@@ -321,7 +338,7 @@ boot_mbr(EFI_HANDLE device, char *out)
 
 /* Use the hardware path of the loaded ESP, never the order in which
  * firmware enumerates filesystems. IDE primary master/slave and AHCI
- * ports are not MINIX device numbers; rootmbr resolves the actual disk. */
+ * ports are not MINIX device numbers; rootmbr/rootesp resolve the disk. */
 static EFI_STATUS
 boot_disk(EFI_HANDLE device, BOOLEAN *sata, UINTN *disk)
 {
@@ -611,11 +628,13 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
         s = EFI_UNSUPPORTED;
         goto fail;
     }
-    s = boot_mbr(loaded->DeviceHandle, h->cmdline + sizeof(ROOT_PREFIX) - 1);
+    s = boot_identity(loaded->DeviceHandle, h->cmdline, sizeof(h->cmdline));
     if (EFI_ERROR(s)) {
-        Print(L"MINIX: installed ESP lacks a valid MBR disk signature\r\n");
+        Print(L"MINIX: installed ESP lacks a valid disk identity\r\n");
         goto fail;
     }
+    arg_end = 0;
+    while (h->cmdline[arg_end]) arg_end++;
 #endif
     if (!EFI_ERROR(s) && sata) {
         copy_bytes(h->cmdline + arg_end, ahci_argument,

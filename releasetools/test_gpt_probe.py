@@ -17,7 +17,7 @@ DISK = uuid.UUID("87654321-abcd-4abc-9234-fedcba987654").bytes_le
 OTHER = uuid.UUID("11111111-2222-4333-8444-555555555555").bytes_le
 
 
-def image(overlap=False, duplicate=False, wrong_type=False, split=False, slot2=1):
+def image(overlap=False, duplicate=False, wrong_type=False, split=False, slot2=1, profile=False):
     data = bytearray(SECTORS * 512)
     data[510:512] = b"\x55\xaa"
     struct.pack_into("<B3xB3xII", data, 446, 0, 0xee, 1, SECTORS - 1)
@@ -25,6 +25,14 @@ def image(overlap=False, duplicate=False, wrong_type=False, split=False, slot2=1
     struct.pack_into("<16s16sQQ", entries, 0, OTHER if wrong_type else ESP, GUID, 2048, 2175)
     struct.pack_into("<16s16sQQ", entries, slot2 * 128, OTHER, GUID if duplicate else OTHER,
                      2100 if overlap else 2200, 2400)
+    if profile:
+        entries = bytearray(128 * 128)
+        struct.pack_into("<16s16sQQ", entries, 0, ESP, GUID, 2048, 2175)
+        for i, t in enumerate(("5e7d2e4b-4c60-4f60-88b4-09b296dd3ae2",
+                               "e1da1aa7-9378-4d63-930a-cbd4f610ef5c",
+                               "c6a1b676-7369-468e-a3f5-413b0b66ef87"), 1):
+            struct.pack_into("<16s16sQQ", entries, i*128, uuid.UUID(t).bytes_le,
+                             uuid.UUID(int=i+100).bytes_le, 2200+(i-1)*300, 2400+(i-1)*300)
     for backup in (False, True):
         header_lba, table_lba = (SECTORS - 1, SECTORS - 33) if backup else (1, 2)
         table = bytearray(entries)
