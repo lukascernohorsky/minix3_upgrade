@@ -32,6 +32,7 @@
 #include "usb_storage.h"
 #include "urb_helper.h"
 #include "scsi.h"
+#include "storage_limits.h"
 
 
 /*---------------------------*
@@ -724,6 +725,8 @@ mass_storage_try_first_open()
 {
 	unsigned int llba;
 	unsigned int blen;
+	uint64_t capacity_bytes;
+	int r;
 	unsigned char inquiry[SCSI_INQUIRY_DATA_LEN];
 	unsigned char capacity[SCSI_READ_CAPACITY_DATA_LEN];
 
@@ -776,13 +779,13 @@ mass_storage_try_first_open()
 	if (check_read_capacity_reply(capacity, &llba, &blen))
 		return EIO;
 
-	/* For now only Minix's default SECTOR_SIZE is supported */
-	if (SECTOR_SIZE != blen)
-		panic("Invalid block size used by USB device!");
+	/* Reject unsupported formats without crashing the driver. */
+	r = usb_storage_capacity(llba, blen, &capacity_bytes);
+	if (r != 0)
+		return r;
 
-	/* Get information about capacity from reply */
 	driver_state.cur_drive->disk.dv_base = 0;
-	driver_state.cur_drive->disk.dv_size = llba * blen;
+	driver_state.cur_drive->disk.dv_size = capacity_bytes;
 
 	return EXIT_SUCCESS;
 }
@@ -898,7 +901,7 @@ mass_storage_write(unsigned long sector_number,
 				/* Copy as much as it is possible from vector
 				 * and at most the amount that can be
 				 * put in buffer */
-				copy_len = MIN(sizeof(buffer) - buf_offset,
+				copy_len = MIN(MIN(sizeof(buffer), bytes_left) - buf_offset,
 						cur_iov.remaining_bytes);
 
 				/* This distinction is required as transfer can
@@ -929,20 +932,14 @@ mass_storage_write(unsigned long sector_number,
 				cur_iov.remaining_bytes -= copy_len;
 
 				/* Buffer was filled */
-				if (sizeof(buffer) == buf_offset)
+				if (MIN(sizeof(buffer), bytes_left) == buf_offset)
 					break;
 			}
 
-			/* Determine how many bytes from copied buffer we wish
-			 * to write, buf_offset represents total amount of
-			 * bytes copied above */
-			if (bytes_left >= buf_offset) {
-				bytes_to_write = buf_offset;
-				bytes_left -= buf_offset;
-			} else {
-				bytes_to_write = bytes_left;
-				bytes_left = 0;
-			}
+			if (buf_offset != MIN(sizeof(buffer), bytes_left))
+				return EINVAL;
+			bytes_to_write = buf_offset;
+			bytes_left -= buf_offset;
 		}
 
 		/* Send URB and alter sector number */
@@ -1085,8 +1082,7 @@ mass_storage_read(unsigned long sector_number,
 						 * bytes_left. Being here means
 						 * that everything should
 						 * have been copied already */
-						assert(0 == bytes_left);
-						break;
+						return EINVAL;
 					}
 				}
 
@@ -1257,9 +1253,8 @@ mass_storage_transfer(devminor_t minor,		/* device minor number */
 		unsigned int iov_count,		/* how many vectors */
 		int UNUSED(flags))		/* transfer flags */
 {
-	u64_t temp_sector_number;
+	uint32_t sector_number;
 	unsigned long bytes;
-	unsigned long sector_number;
 	unsigned int cur_iov_idx;
 	int r;
 
@@ -1287,14 +1282,9 @@ mass_storage_transfer(devminor_t minor,		/* device minor number */
 			return EINVAL;
 		}
 
-		/* Requirements were met, more bytes can be transferred */
-		bytes += iov[cur_iov_idx].iov_size;
-
-		/* Request size must never overflow */
-		if ((signed long)bytes <= 0) {
-			MASS_MSG("Transfer request length overflowed");
+		if (iov[cur_iov_idx].iov_size > (unsigned long)LONG_MAX - bytes)
 			return EINVAL;
-		}
+		bytes += iov[cur_iov_idx].iov_size;
 	}
 
 	/* Check if reading beyond device/partition */
@@ -1308,18 +1298,12 @@ mass_storage_transfer(devminor_t minor,		/* device minor number */
 	if ((r = mass_storage_transfer_restrictions(pos, bytes)))
 		return r;
 
-	/* If 'hard' requirements above were met, do additional
-	 * limiting to device/partition boundary */
-	if ((pos + bytes) > driver_state.cur_device->dv_size)
-		bytes = (driver_state.cur_device->dv_size - pos) &
-			~SECTOR_MASK;
-
-	/* We have to obtain sector number of given position
-	 * and limit it to what URB can handle */
-	temp_sector_number = (driver_state.cur_device->dv_base + pos) /
-				SECTOR_SIZE;
-	assert(temp_sector_number < ULONG_MAX); /* LBA is limited to 32B */
-	sector_number = (unsigned long)temp_sector_number;
+	r = usb_storage_window(driver_state.cur_device->dv_base,
+	    driver_state.cur_device->dv_size, pos, &bytes, &sector_number);
+	if (r != 0)
+		return r;
+	if (!bytes)
+		return 0;
 
 	if (do_write)
 		return mass_storage_write(sector_number, endpt, iov,
@@ -1345,12 +1329,9 @@ mass_storage_ioctl(devminor_t minor, unsigned long request, endpoint_t endpt,
 
 	switch (request) {
 		case DIOCOPENCT:
-			if (sys_safecopyto(endpt, grant, 0,
+			return sys_safecopyto(endpt, grant, 0,
 				(vir_bytes) &(driver_state.cur_drive->open_ct),
-				sizeof(driver_state.cur_drive->open_ct)))
-				panic("sys_safecopyto failed!");
-
-			return EXIT_SUCCESS;
+				sizeof(driver_state.cur_drive->open_ct));
 
 		default:
 			MASS_MSG("Unimplemented IOCTL request: 0x%X",

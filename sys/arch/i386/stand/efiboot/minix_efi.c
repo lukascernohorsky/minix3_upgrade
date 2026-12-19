@@ -63,8 +63,7 @@ static const char *const names[MAX_MODULES] = {
 #elif defined(MINIX_EFI_USB)
 #define BOOT_ARGS "kernel bootramdisk=1 ahci=yes"
 #elif defined(MINIX_EFI_INSTALLED)
-#define ROOT_PREFIX "kernel rootmbr="
-#define BOOT_ARGS ROOT_PREFIX "00000000"
+#define BOOT_ARGS "kernel"
 #else
 #define BOOT_ARGS "kernel rootdevname=c0d0p0"
 #endif
@@ -140,20 +139,22 @@ append_acpi_rsdp(char *out, uint32_t address)
     out[8] = 0;
 }
 
-/* Serialize a validated firmware clock before ExitBootServices. Only
- * UTC or unspecified timezone is supported (the latter uses guest TZ).
- * The RTC remains the preferred source when it works. */
+/* Serialize a validated firmware clock before ExitBootServices.
+ * UEFI defines UTC = local time + TimeZone (minutes); the offset already
+ * includes any active daylight adjustment. Keep unspecified local time
+ * for the guest TZ. The CMOS RTC remains the preferred source. */
 static int
 efi_clock_arg(const EFI_TIME *t, char *out, UINTN bytes)
 {
     static const char prefix[] = " efi_clock=";
     static const unsigned days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
     unsigned vals[6], width, i, j, last;
+    int minutes;
     char *p;
     if (t->Year < 1970 || t->Year > 2099 || t->Month < 1 ||
         t->Month > 12 || t->Day < 1 || t->Hour > 23 ||
         t->Minute > 59 || t->Second > 59 ||
-        (t->TimeZone != 0 && t->TimeZone != 2047))
+        (t->TimeZone != 2047 && (t->TimeZone < -1440 || t->TimeZone > 1440)))
         return 0;
     last = days[t->Month - 1];
     if (t->Month == 2 && t->Year % 4 == 0 &&
@@ -163,6 +164,33 @@ efi_clock_arg(const EFI_TIME *t, char *out, UINTN bytes)
         return 0;
     vals[0] = t->Year; vals[1] = t->Month; vals[2] = t->Day;
     vals[3] = t->Hour; vals[4] = t->Minute; vals[5] = t->Second;
+    if (t->TimeZone != 2047) {
+        minutes = (int)t->Hour * 60 + t->Minute + t->TimeZone;
+        if (minutes < 0) {
+            minutes += 1440;
+            if (--vals[2] == 0) {
+                if (--vals[1] == 0) {
+                    vals[1] = 12;
+                    if (--vals[0] < 1970) return 0;
+                }
+                vals[2] = days[vals[1] - 1];
+                if (vals[1] == 2 && vals[0] % 4 == 0 &&
+                    (vals[0] % 100 != 0 || vals[0] % 400 == 0))
+                    vals[2]++;
+            }
+        } else if (minutes >= 1440) {
+            minutes -= 1440;
+            if (++vals[2] > last) {
+                vals[2] = 1;
+                if (++vals[1] > 12) {
+                    vals[1] = 1;
+                    if (++vals[0] > 2099) return 0;
+                }
+            }
+        }
+        vals[3] = (unsigned)minutes / 60;
+        vals[4] = (unsigned)minutes % 60;
+    }
     copy_bytes(out, prefix, sizeof(prefix) - 1);
     p = out + sizeof(prefix) - 1;
     for (i = 0; i < 6; i++) {
@@ -175,7 +203,7 @@ efi_clock_arg(const EFI_TIME *t, char *out, UINTN bytes)
         p += width;
     }
     *p = 0;
-    if (t->TimeZone == 0)
+    if (t->TimeZone != 2047)
         copy_bytes(p, " efi_clock_utc=1", sizeof(" efi_clock_utc=1"));
     return 1;
 }
@@ -251,19 +279,22 @@ efi_display(char *args, UINTN bytes)
 
 #if !defined(MINIX_EFI_CD) && !defined(MINIX_EFI_USB)
 static const char ahci_argument[] = " ahci=yes ahci_verbose=2";
-_Static_assert(sizeof(BOOT_ARGS) + sizeof(serial_argument) + sizeof(ahci_argument) + 64 <=
+_Static_assert(sizeof("kernel rootesp=00000000000000000000000000000000") +
+    sizeof(serial_argument) + sizeof(ahci_argument) + 64 <=
     sizeof(((struct handoff *)0)->cmdline), "AHCI boot command line fits");
 
 #ifdef MINIX_EFI_INSTALLED
-/* UEFI Hard Drive Media Device Path, MBR signature at bytes 24..27.
- * Keep the on-disk byte order identical to cdprobe -M. */
+/* UEFI Hard Drive Media Device Path: raw MBR disk signature or GPT
+ * partition GUID. Keep disk byte order identical to cdprobe -M/-P. */
 static EFI_STATUS
-boot_mbr(EFI_HANDLE device, char *out)
+boot_identity(EFI_HANDLE device, char *out, UINTN bytes)
 {
     static const char hex[] = "0123456789abcdef";
     EFI_DEVICE_PATH *node;
     EFI_STATUS s;
-    UINTN i, j;
+    UINTN i, j, count, prefix_bytes;
+    const char *prefix;
+    UINT8 nonzero;
 
     s = uefi_call_wrapper(BS->HandleProtocol, 3, device,
                           &DevicePathProtocol, (void **)&node);
@@ -275,13 +306,28 @@ boot_mbr(EFI_HANDLE device, char *out)
         if (len < sizeof(*node)) return EFI_INVALID_PARAMETER;
         if (DevicePathType(node) == MEDIA_DEVICE_PATH &&
             DevicePathSubType(node) == MEDIA_HARDDRIVE_DP) {
-            if (len != 42 || raw[40] != 1 || raw[41] != 1 ||
-                !(raw[24] | raw[25] | raw[26] | raw[27]))
-                return EFI_UNSUPPORTED;
-            for (j = 0; j < 4; j++) {
+            if (len != 42) return EFI_INVALID_PARAMETER;
+            if (raw[40] == 1 && raw[41] == 1) {
+                prefix = "kernel rootmbr=";
+                prefix_bytes = sizeof("kernel rootmbr=") - 1;
+                count = 4;
+            } else if (raw[40] == 2 && raw[41] == 2) {
+                prefix = "kernel rootesp=";
+                prefix_bytes = sizeof("kernel rootesp=") - 1;
+                count = 16;
+            } else return EFI_UNSUPPORTED;
+            nonzero = 0;
+            for (j = 0; j < count; j++) nonzero |= raw[24+j];
+            if (!nonzero) return EFI_UNSUPPORTED;
+            if (bytes < prefix_bytes + 2*count + 1)
+                return EFI_INVALID_PARAMETER;
+            copy_bytes(out, prefix, prefix_bytes);
+            out += prefix_bytes;
+            for (j = 0; j < count; j++) {
                 out[2*j] = hex[raw[24+j] >> 4];
                 out[2*j+1] = hex[raw[24+j] & 15];
             }
+            out[2*count] = 0;
             return EFI_SUCCESS;
         }
         node = NextDevicePathNode(node);
@@ -292,7 +338,7 @@ boot_mbr(EFI_HANDLE device, char *out)
 
 /* Use the hardware path of the loaded ESP, never the order in which
  * firmware enumerates filesystems. IDE primary master/slave and AHCI
- * ports are not MINIX device numbers; rootmbr resolves the actual disk. */
+ * ports are not MINIX device numbers; rootmbr/rootesp resolve the disk. */
 static EFI_STATUS
 boot_disk(EFI_HANDLE device, BOOLEAN *sata, UINTN *disk)
 {
@@ -582,11 +628,13 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
         s = EFI_UNSUPPORTED;
         goto fail;
     }
-    s = boot_mbr(loaded->DeviceHandle, h->cmdline + sizeof(ROOT_PREFIX) - 1);
+    s = boot_identity(loaded->DeviceHandle, h->cmdline, sizeof(h->cmdline));
     if (EFI_ERROR(s)) {
-        Print(L"MINIX: installed ESP lacks a valid MBR disk signature\r\n");
+        Print(L"MINIX: installed ESP lacks a valid disk identity\r\n");
         goto fail;
     }
+    arg_end = 0;
+    while (h->cmdline[arg_end]) arg_end++;
 #endif
     if (!EFI_ERROR(s) && sata) {
         copy_bytes(h->cmdline + arg_end, ahci_argument,
