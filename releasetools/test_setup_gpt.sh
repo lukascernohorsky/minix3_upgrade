@@ -1,6 +1,18 @@
 #!/bin/sh
 # Execute the production GPT setup helpers on disposable regular images.
 set -eu
+# Match NetBSD od's decimal formatting even on GNU hosts. Its unsigned
+# one-byte format emits 000, 085, etc. rather than unpadded integers.
+od()
+{
+    case " $* " in
+        *' -tu1 '*)
+            values=$(command od "$@") || return 1
+            printf '%s\n' "$values" | awk '{for (i=1; i<=NF; i++) printf " %03d", $i; print ""}'
+            ;;
+        *) command od "$@" ;;
+    esac
+}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cc -D_POSIX_C_SOURCE=200809L -std=c99 -Wall -Wextra -Werror -Iminix/include \
@@ -43,7 +55,7 @@ devsize() {
 truncate -s 512M "$uefi_disk"
 initial=$(uefi_gpt_initial)
 test "$initial" = 913408
-test "$(od -An -v -tu1 -j 510 -N 2 "$uefi_disk" | tr -d '[:space:]')" = 00
+test "$(od -An -v -tx1 -j 510 -N 2 "$uefi_disk" | tr -d '[:space:]')" = 0000
 if printf 'wrong\n' | uefi_gpt_create; then exit 1; fi
 if gptsetup inspect "$uefi_disk"; then exit 1; fi
 mounted=yes

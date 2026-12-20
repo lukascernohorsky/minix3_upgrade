@@ -11,8 +11,11 @@ import sys
 
 def cases(args):
     installed = ["--installed", "--ahci"]
-    for probe in ("vm-prefix", "ldd-cc", "cc-version", "compile-run",
-                  "static-compile", "cxx-compile", "parallel-vm", "isolation", "service-refresh"):
+    probes = ["static-compile", "cxx-compile", "parallel-vm", "service-refresh"]
+    if not args.additional_only:
+        probes = ["vm-prefix", "vm-range", "vm-unmap-ownership", "ldd-cc",
+                  "cc-version", "compile-run", "isolation"] + probes
+    for probe in probes:
         yield probe, [*installed, "--runtime-check", probe], args.installed
     yield "acpi-poweroff", [*installed, "--storage-only", "--poweroff"], args.installed
     if args.acpi_service:
@@ -29,6 +32,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("installed", "prebuilt", "code", "variables", "out"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--additional-only", action="store_true",
+                        help="omit probes already run by the full USB installation suite")
     parser.add_argument("--smp", action="store_true")
     parser.add_argument("--virtio", action="store_true")
     parser.add_argument("--acpi-service", action="store_true",

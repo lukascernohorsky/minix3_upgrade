@@ -1,6 +1,18 @@
 #!/bin/sh
 # Exercise production layout checking, ESP update and rollback on regular files.
 set -eu
+# Match NetBSD od's decimal formatting even on GNU hosts. Its unsigned
+# one-byte format emits 000, 085, etc. rather than unpadded integers.
+od()
+{
+    case " $* " in
+        *' -tu1 '*)
+            values=$(command od "$@") || return 1
+            printf '%s\n' "$values" | awk '{for (i=1; i<=NF; i++) printf " %03d", $i; print ""}'
+            ;;
+        *) command od "$@" ;;
+    esac
+}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 sed -n '/^uefi_existing_layout()/,/^)/p; /^uefi_readback()/,/^}/p; /^uefi_write_payload()/,/^}/p' minix/commands/setup/setup.sh > "$work/helpers"

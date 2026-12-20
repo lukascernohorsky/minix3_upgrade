@@ -12,6 +12,7 @@ out=$(realpath -m "$2")
 CROSS_TOOLS=$(realpath "$3")
 test -f "$iso"
 test ! -e "$out"
+export MINIX_EFI_CONSOLE=${MINIX_EFI_CONSOLE:-auto}
 set -- # The shared helper must not parse this script's three operands.
 ARCH=i386
 OBJ=$(realpath ../obj.i386)
@@ -31,11 +32,11 @@ cp releasetools/release/cd/etc/issue "$ROOT_DIR/etc/issue"
 add_file_spec etc/issue extra.cdfiles
 # Keep the USB-specific RAM service out of the SSD's normal installed ESP.
 payload=usr/i386/binary/uefi-esp.img
-case ${MINIX_EFI_CONSOLE:-serial} in
+case $MINIX_EFI_CONSOLE in
     serial)
         xorriso -abort_on FAILURE -osirrox on -indev "$iso" -extract "/$payload" "$ROOT_DIR/$payload"
         ;;
-    display)
+    display|auto)
         # Match the USB console on the installed disk, but use the normal
         # storage-root modules rather than the enlarged USB memory service.
         sh releasetools/build_minix_efi.sh "$WORK_DIR/installedx64.efi" installed
@@ -58,7 +59,8 @@ add_file_spec "$payload" extra.sets
 create_input_spec
 create_protos ""
 cp -L "$MODDIR/kernel" "$MODDIR"/mod[0-9][0-9]_* "$WORK_DIR/"
-create_ramdisk_image ""
+# Keep a full 64 MiB ESP backup and separate scratch space in RAM.
+create_ramdisk_image "" $((96 * 1024 * 1024))
 ram_module="$WORK_DIR/mod06_memory"
 test "$(wc -c < "$ram_module")" -le $((896 * 1024 * 1024))
 sh releasetools/build_minix_efi.sh "$WORK_DIR/bootx64.efi" usb
