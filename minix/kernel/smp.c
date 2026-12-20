@@ -3,6 +3,7 @@
 #include "smp.h"
 #include "interrupt.h"
 #include "clock.h"
+#include <minix/u64.h>
 
 unsigned ncpus;
 unsigned ht_per_core;
@@ -27,6 +28,46 @@ static volatile unsigned ap_cpus_booted;
 SPINLOCK_DEFINE(big_kernel_lock)
 SPINLOCK_DEFINE(boot_lock)
 
+/* Timer interrupts may be unavailable while VM switches mappings.
+ * Use the calibrated TSC and an independent ceiling for a stalled TSC. */
+static u64_t boot_cycles(void)
+{
+	u64_t now;
+
+	read_tsc_64(&now);
+	return now;
+}
+
+static void wait_for_boot_lock(unsigned expected)
+{
+	u64_t start = boot_cycles();
+	u64_t budget = ms_2_cpu_time(10000);
+	unsigned polls = 200000000U;
+
+	for (;;) {
+		if (ap_cpus_booted == expected) {
+#if CONFIG_MAX_CPUS > 1
+			/* Same zero-to-one exchange as arch_spinlock_lock. Do not
+			 * block indefinitely on an AP that never left the kernel. */
+			if (!__sync_lock_test_and_set(&big_kernel_lock.val, 1)) {
+				barrier();
+				return;
+			}
+#else
+			return;
+#endif
+		}
+		if (!--polls || (budget && boot_cycles() - start >= budget)) {
+			/* An AP could own the BKL. Never continue or enter the
+			 * ordinary panic shutdown path as if we held it. */
+			printf("SMP: boot timeout, %u of %u APs finished\n",
+			    ap_cpus_booted, expected);
+			reset();
+		}
+		arch_pause();
+	}
+}
+
 void wait_for_APs_to_finish_booting(void)
 {
 	unsigned n = 0;
@@ -40,12 +81,14 @@ void wait_for_APs_to_finish_booting(void)
 	if (n != ncpus)
 		printf("WARNING only %d out of %d cpus booted\n", n, ncpus);
 
-	/* we must let the other CPUs to run in kernel mode first */
+	if (!n)
+		panic("SMP: no bootstrap CPU");
+	if (n == 1)
+		return;
+
+	/* Let APs acquire the kernel lock to finish initialization. */
 	BKL_UNLOCK();
-	while (ap_cpus_booted != (n - 1))
-		arch_pause();
-	/* now we have to take the lock again as we continue execution */
-	BKL_LOCK();
+	wait_for_boot_lock(n - 1);
 }
 
 void ap_boot_finished(unsigned cpu)
