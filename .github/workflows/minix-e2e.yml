@@ -76,6 +76,10 @@ jobs:
           python3 releasetools/test_build_minix_uefi_usb.py
           sh releasetools/test_setup_mountpoint.sh
           sh releasetools/test_setup_sets.sh
+          python3 releasetools/test_m07i.py
+          for probe in releasetools/test_m07{f,g,h}.py; do
+            if [[ -f "$probe" ]]; then python3 "$probe"; fi
+          done
           sh releasetools/test_efi_upgrade.sh
           sh releasetools/test_efi_rtc.sh
           sh releasetools/test_efi_firmware_clock.sh
