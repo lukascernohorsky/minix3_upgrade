@@ -4,6 +4,7 @@
 #include <minix/acpi.h>
 
 #include "acpi_globals.h"
+#include "pci.h"
 
 #define PCI_MAX_DEVICES	32
 #define PCI_MAX_PINS	4
@@ -311,15 +312,15 @@ static ACPI_STATUS add_pci_root_dev(ACPI_HANDLE handle,
 	return status;
 }
 
-void pci_scan_devices(void)
+ACPI_STATUS pci_scan_devices(void)
 {
 	ACPI_STATUS status;
 
 	/* do not scan devices in PIC mode */
 	if (!machine.apic_enabled)
-		return;
+		return AE_OK;
 
 	/* get the root first */
 	status = AcpiGetDevices("PNP0A03", add_pci_root_dev, NULL, NULL);
-	assert(ACPI_SUCCESS(status));
+	return status;
 }
