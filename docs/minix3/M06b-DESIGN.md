@@ -1,0 +1,31 @@
+# M06b – Zprovoznění ACPICA a ověření vypnutí
+
+**Návrh implementace k revizi.** Výchozí stav [build-e2e @ 0f55511](https://github.com/lukascernohorsky/minix3_upgrade/tree/0f55511ba9b5c00e78c83fd809a87977c02f8fac). Popisované změny a kritéria čekají na implementaci a ověření.
+
+## Výchozí stav
+
+`minix/kernel/arch/i386/acpi.c` již předává fyzickou adresu RSDP. V `minix/drivers/power/acpi/acpi.c` má inicializace ACPICA několik samostatných kroků. Úspěšné načtení XSDT samo o sobě nedokládá, že služba odpovídá.
+
+## Postup po samostatně kontrolovatelných změnách
+
+1. V `acpi.c` zaznamenat první selhání, název kroku a ACPI_STATUS od AcpiInitializeSubsystem po AcpiInitializeObjects. Příznak připravenosti zveřejnit až po dokončení inicializace a přípravě směrování IRQ.
+2. V `osminixxf.c` ověřit párování mapování a odmapování tabulek, zarovnání a konec fyzického rozsahu na i386. Zachovat stávající ABI `machine.acpi_rsdp` a BIOS vyhledávání.
+3. Přidat do testu služby neinvazivní požadavek s ověřením odpovědi. Oddělit výsledek od testu vypnutí. Obecné AML ponechat službě, podporu uspání řešit později.
+
+## Akceptační testy
+
+- [ ] `sh releasetools/test_efi_acpi.sh` doplnit o chybné délky, kontrolní součet a nepřístupnou XSDT s platnou RSDT. Očekávat odmítnutí vadné tabulky bez pádu.
+- [ ] Na obrazu s `MINIX_EFI_ACPI_SERVICE=1` ověřit `--require-acpi-service`. V samostatném snapshotu spustit `--poweroff` a vyžadovat QMP guest-shutdown. Reset ani časový limit nesmí projít.
+- [ ] Vynutit chybu inicializace v testovací sestavě. Ověřit nepřipravený stav služby, diagnostiku a start s původním směrováním PCI, pokud je dostupné.
+
+## Závislosti a postup při regresi
+
+Nezávislé na SMP. M07b využije ověřené tabulky MADT. Při regresi vypnout volitelnou službu a zopakovat BIOS i UEFI boot.
+
+## Doklady pro přijetí
+
+Do implementačního PR přiložit revizi a konfiguraci sestavení, příkazy, výsledky jednotlivých testů a odkaz na diagnostiku bez soukromých údajů. Rozlišit simulaci, QEMU a fyzický stroj. Přeskočený povinný test označit jako neověřený. Pro zápisové testy používat výhradně dočasné obrazy.
+
+## English summary
+
+Keep AML in the ACPI service. Check table discovery, service readiness and QMP-confirmed shutdown independently. This proposal changes documentation only. The acceptance checklist above is pending.
