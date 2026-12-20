@@ -23,6 +23,8 @@ def cases(args):
     if args.smp:
         for count in (2, 4, 8):
             yield f"smp-{count}", [*installed, "--storage-only", "--cpus", str(count)], args.installed
+        yield "smp-poweroff-2", [*installed, "--storage-only", "--cpus", "2",
+                                 "--poweroff"], args.installed
         yield "vm-smp-4", [*installed, "--runtime-check", "vm-smp", "--cpus", "4"], args.installed
     if args.virtio:
         yield "virtio-block", ["--virtio"], args.prebuilt
