@@ -106,7 +106,8 @@ static void smp_start_aps(void)
 
 	/* TODO hack around the alignment problem */
 
-	phys_copy(0x467, (phys_bytes) &biosresetvector, sizeof(u32_t));
+	if (phys_copy(0x467, (phys_bytes)&biosresetvector, sizeof(biosresetvector)))
+		panic("SMP: cannot save BIOS reset vector");
 
 	/* set the bios shutdown code to 0xA */
 	outb(RTC_INDEX, 0xF);
@@ -122,9 +123,6 @@ static void smp_start_aps(void)
 	/* New locations for cpu id, pagetable root */
 	__ap_id_phys = trampoline_base +
 		(phys_bytes) &__ap_id - (phys_bytes)&trampoline;
-
-	/* setup the warm reset vector */
-	phys_copy((phys_bytes) &trampoline_base, 0x467, sizeof(u32_t));
 
 	/* okay, we're ready to go.  boot all of the ap's now.  we loop through
 	 * using the processor's apic id values.
@@ -160,7 +158,8 @@ static void smp_start_aps(void)
 		}
 	}
 
-	phys_copy((phys_bytes) &biosresetvector, 0x467, sizeof(u32_t));
+	if (phys_copy((phys_bytes)&biosresetvector, 0x467, sizeof(biosresetvector)))
+		panic("SMP: cannot restore BIOS reset vector");
 
 	outb(RTC_INDEX, 0xF);
 	outb(RTC_IO, 0);
