@@ -133,7 +133,7 @@ jobs:
           [[ "$source_key" =~ ^[0-9a-f]{64}$ && "$image_source_key" =~ ^[0-9a-f]{64}$ ]]
           host_key=$({ uname -srm; cat /etc/os-release; gcc --version; printf '%s\n' "$GITHUB_WORKSPACE" "${ImageOS:-}" "${ImageVersion:-}"; dpkg-query -W -f='${Package}=${Version}\n' | sort; } | sha256sum | cut -d' ' -f1)
           echo "key=minix-tools-v3-i386-${host_key}-${source_key}" >> "$GITHUB_OUTPUT"
-          echo "images_key=minix-images-v1-i386-${host_key}-${image_source_key}" >> "$GITHUB_OUTPUT"
+          echo "images_key=minix-images-v2-i386-${EXTENDED_CI}-${host_key}-${image_source_key}" >> "$GITHUB_OUTPUT"
           echo "path=$(realpath -m "../obj.i386/tooldir.$(uname -s)-$(uname -r)-$(uname -m)")" >> "$GITHUB_OUTPUT"
       - name: Restore exact compatible images
         id: image-cache
@@ -241,6 +241,9 @@ jobs:
           if [ '${{ steps.build-tools.outputs.reused }}' = true ]; then
             # tools/Makefile supports disabling host-tool rebuilds.
             reuse=(-V MKTOOLS=no)
+          fi
+          if [[ "$EXTENDED_CI" == true ]]; then
+            reuse+=(-V CONFIG_SMP=yes -V CONFIG_MAX_CPUS=8)
           fi
           /usr/bin/time -p sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no "${reuse[@]}" release 2>&1 | tee "$RUNNER_TEMP/minix-results/02-release.log"
       - name: Build raw HDD image
