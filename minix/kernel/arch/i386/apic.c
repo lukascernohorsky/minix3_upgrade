@@ -183,7 +183,7 @@ static void ioapic_write(u32_t ioa_base, u8_t reg, u32_t val)
 	*((volatile u32_t *)(ioa_base + IOAPIC_IOWIN)) = val;
 }
 
-void lapic_microsec_sleep(unsigned count);
+int lapic_microsec_sleep(unsigned count);
 void apic_idt_init(const int reset);
 
 static void ioapic_enable_pin(vir_bytes ioapic_addr, int pin)
@@ -352,7 +352,8 @@ void ioapic_disable_all(void)
 		outb(0x23, 0x00);
 	}
 
-	lapic_microsec_sleep(200); /* to enable APIC to switch to PIC */
+	if (lapic_microsec_sleep(200))
+		printf("APIC: PIC transition delay failed\n");
 
 	apic_idt_init(TRUE); /* reset */
 	idt_reload();
@@ -578,11 +579,25 @@ void lapic_restart_timer(void)
 		lapic_set_timer_one_shot(1000000/system_hz);
 }
 
-void lapic_microsec_sleep(unsigned count)
+int lapic_microsec_sleep(unsigned count)
 {
+	unsigned polls = 10000000U;
+	u32_t rate;
+
+	if (!count)
+		return 0;
+	/* Reject an uncalibrated or overflowing one-shot before arming it. */
+	rate = lapic_bus_freq[cpuid] / 1000000U;
+	if (!rate || config_apic_timer_x <= 0 ||
+	    (u32_t)config_apic_timer_x > 0xffffffffU / rate / count)
+		return -1;
 	lapic_set_timer_one_shot(count);
-	while (lapic_read(LAPIC_TIMER_CCR))
+	while (lapic_read(LAPIC_TIMER_CCR)) {
+		if (!--polls)
+			return -1;
 		arch_pause();
+	}
+	return 0;
 }
 
 static  u32_t lapic_errstatus(void)
@@ -1029,7 +1044,8 @@ int apic_send_startup_ipi(unsigned cpu, phys_bytes trampoline)
 		timeout = 1000;
 
 		/* wait for 200 micro-seconds*/
-		lapic_microsec_sleep (200);
+		if (lapic_microsec_sleep(200))
+			return -1;
 		errstatus = 0;
 
 		while ((lapic_read(LAPIC_ICR1) & APIC_ICR_DELIVERY_PENDING) &&
@@ -1074,7 +1090,8 @@ int apic_send_init_ipi(unsigned cpu, phys_bytes trampoline)
 	timeout = 1000;
 
 	/* sleep for 200 micro-seconds */
-	lapic_microsec_sleep(200);
+	if (lapic_microsec_sleep(200))
+		return -1;
 
 	errstatus = 0;
 
@@ -1100,7 +1117,8 @@ int apic_send_init_ipi(unsigned cpu, phys_bytes trampoline)
 	errstatus = 0;
 
 	/* sleep for 200 micro-seconds */
-	lapic_microsec_sleep(200);
+	if (lapic_microsec_sleep(200))
+		return -1;
 
 	while ((lapic_read(LAPIC_ICR1)&APIC_ICR_DELIVERY_PENDING) && !errstatus) {
 		errstatus = lapic_errstatus();
@@ -1115,7 +1133,8 @@ int apic_send_init_ipi(unsigned cpu, phys_bytes trampoline)
 	(void) lapic_errstatus();
 
 	/* wait 10ms */
-	lapic_microsec_sleep (10000);
+	if (lapic_microsec_sleep(10000))
+		return -1;
 
 	return 0;
 }
