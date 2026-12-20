@@ -523,42 +523,43 @@ static void apic_calibrate_clocks(unsigned cpu)
 	BOOT_VERBOSE(cpu_print_freq(cpuid));
 }
 
+/* Convert before applying the slowdown multiplier. Split whole and
+ * fractional ticks so even a large multiplier cannot wrap the product.
+ * A zero duration explicitly disarms the timer. */
+static u32_t lapic_count(u32_t rate, u32_t units, u32_t divisor, int factor)
+{
+	u64_t product, whole, rem, ticks;
+
+	if (!rate || !units || !divisor || factor <= 0)
+		return 0;
+	product = (u64_t)rate * units;
+	whole = product / divisor;
+	if (whole > 0xffffffffU / (u32_t)factor)
+		return 0xffffffffU;
+	rem = product - whole * divisor;
+	ticks = whole * (u32_t)factor +
+	    (rem * (u32_t)factor + divisor - 1) / divisor;
+	return ticks > 0xffffffffU ? 0xffffffffU : (u32_t)ticks;
+}
+
 void lapic_set_timer_one_shot(const u32_t usec)
 {
-	/* sleep in micro seconds */
-	u32_t lvtt;
-	u32_t ticks_per_us;
-	const u8_t cpu = cpuid;
+	u32_t ticks = lapic_count(lapic_bus_freq[cpuid], usec, 1000000U,
+	    config_apic_timer_x);
 
-	ticks_per_us = (lapic_bus_freq[cpu] / 1000000) * config_apic_timer_x;
-
-	lapic_write(LAPIC_TIMER_ICR, usec * ticks_per_us);
-
-	lvtt = APIC_TDCR_1;
-	lapic_write(LAPIC_TIMER_DCR, lvtt);
-
-	/* configure timer as one-shot */
-	lvtt = APIC_TIMER_INT_VECTOR;
-	lapic_write(LAPIC_LVTTR, lvtt);
+	lapic_write(LAPIC_TIMER_DCR, APIC_TDCR_1);
+	lapic_write(LAPIC_LVTTR, APIC_TIMER_INT_VECTOR);
+	lapic_write(LAPIC_TIMER_ICR, ticks);
 }
 
 void lapic_set_timer_periodic(const unsigned freq)
 {
-	/* sleep in micro seconds */
-	u32_t lvtt;
-	u32_t lapic_ticks_per_clock_tick;
-	const u8_t cpu = cpuid;
+	u32_t ticks = lapic_count(lapic_bus_freq[cpuid], 1, freq,
+	    config_apic_timer_x);
 
-	lapic_ticks_per_clock_tick = (lapic_bus_freq[cpu] / freq) * config_apic_timer_x;
-
-	lvtt = APIC_TDCR_1;
-	lapic_write(LAPIC_TIMER_DCR, lvtt);
-
-	/* configure timer as periodic */
-	lvtt = APIC_LVTT_TM | APIC_TIMER_INT_VECTOR;
-	lapic_write(LAPIC_LVTTR, lvtt);
-
-	lapic_write(LAPIC_TIMER_ICR, lapic_ticks_per_clock_tick);
+	lapic_write(LAPIC_TIMER_DCR, APIC_TDCR_1);
+	lapic_write(LAPIC_LVTTR, APIC_LVTT_TM | APIC_TIMER_INT_VECTOR);
+	lapic_write(LAPIC_TIMER_ICR, ticks);
 }
 
 void lapic_stop_timer(void)
@@ -568,7 +569,6 @@ void lapic_stop_timer(void)
 	lapic_write(LAPIC_LVTTR, lvtt | APIC_LVTT_MASK);
 	/* zero the current counter so it can be restarted again */
 	lapic_write(LAPIC_TIMER_ICR, 0);
-	lapic_write(LAPIC_TIMER_CCR, 0);
 }
 
 void lapic_restart_timer(void)
