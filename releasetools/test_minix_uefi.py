@@ -654,6 +654,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         "q35,accel=tcg" if args.runtime_check else "pc,accel=tcg", "-cpu", "qemu64",
         "-m", str(args.runtime_memory) if args.runtime_check else "3072" if args.usb_install else "512",
         "-display", "none", "-no-reboot",
+        *(["-vga", "none"] if os.environ.get("MINIX_TEST_HEADLESS") == "1" else []),
         *(["-netdev", "user,id=minixnet,restrict=on",
            "-device", "virtio-net-pci,netdev=minixnet,disable-modern=on"]
           if args.virtio_net else ["-nic", "none"]),

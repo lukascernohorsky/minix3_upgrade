@@ -27,7 +27,13 @@ TOOLS = {
     "nbawk": 'exec awk "$@"',
     "nbmtree": "cat",
     "nbtoproto": 'cat > "$4"',
-    "nbmkfs.mfs": 'printf ramdisk > "$6"',
+    "nbmkfs.mfs": """case "$*" in
+      '-d -x 5 -I 0 '*) truncate -s 1048576 "$6" ;;
+      '-d -B 4096 -b 24832 -I 0 '*)
+          test ! -e "$8"
+          truncate -s 101711872 "$8" ;;
+      *) exit 89 ;;
+    esac""",
     "i586-elf32-minix-objcopy": 'cp "$4" "$5"',
     "i586-elf32-minix-clang": 'cp "$8" "$6"',
     "xorriso": '''for out do :; done
@@ -50,6 +56,7 @@ class PackagerTest(unittest.TestCase):
         self.env = {**os.environ, "PATH": f"{self.tools}:{os.environ['PATH']}",
                     "CREATE_IMAGE_ONLY": "0", "BUILDSH": "./must-not-build",
                     "RELEASE_VERSION": "test", "TMPDIR": tmp.name}
+        self.env.pop("MINIX_EFI_CONSOLE", None)
         (self.src / "must-not-build").write_text("echo unexpected source build >&2; exit 97\n")
         self.obj = root / "obj.i386"
         self.obj.mkdir()
@@ -96,8 +103,9 @@ class PackagerTest(unittest.TestCase):
 
         loader = self.src / "releasetools/build_minix_efi.sh"
         loader.write_text("""exec python3 - "$1" "$2" <<'PYEFI'
-import struct, sys
-assert sys.argv[2] == "usb"
+import os, struct, sys
+assert os.environ["MINIX_EFI_CONSOLE"] == "auto"
+assert sys.argv[2] in ("installed", "usb")
 data = bytearray(224)
 data[:2] = b"MZ"
 struct.pack_into("<I", data, 60, 64)
@@ -113,8 +121,20 @@ PYEFI
         self.executable(self.tools / "nbmakefs", """#!/usr/bin/env python3
 from pathlib import Path
 import struct, sys
+mode = sys.argv[6]
+payload = Path(sys.argv[8]) / "boot/minix_default/mod06_memory"
+if mode == "F=32,c=1":
+    assert sys.argv[4] == "67108864"
+    assert payload.read_bytes() == b"boot fixture"
+    Path(sys.argv[7]).touch()
+    with Path(sys.argv[7]).open("r+b") as f:
+        f.truncate(67108864)
+    marker = Path(sys.argv[8]).parent / "installed-built"
+    marker.touch()
+    sys.exit(0)
 assert sys.argv[1:7] == ["-t", "msdos", "-s", sys.argv[4], "-o", "F=32,c=8,hidden_sectors=2048"]
-assert (Path(sys.argv[8]) / "boot/minix_default/mod06_memory").read_bytes() == b"ramdisk"
+assert (Path(sys.argv[7]).parent / "installed-built").exists()
+assert payload.stat().st_size == 101711872
 data = bytearray(512)
 struct.pack_into("<I", data, 28, 2048)
 data[82:90] = b"FAT32   "
@@ -126,6 +146,7 @@ with open(sys.argv[7], "wb") as f:
         result = self.invoke_builder()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("Going to build Minix", result.stdout)
+        self.assertIn("100663296 bytes added for reinstall scratch", result.stdout)
         with self.output.open("rb") as f:
             mbr = f.read(512)
             self.assertEqual(mbr[510:], b"\x55\xaa")

@@ -18,6 +18,7 @@ esac
 case ${MINIX_EFI_CONSOLE:-serial} in
     serial) console_flag= ;;
     display) console_flag=-DMINIX_EFI_DISPLAY ;;
+    auto) console_flag="-DMINIX_EFI_DISPLAY -DMINIX_EFI_CONSOLE_MENU" ;;
     *) echo "Invalid EFI console profile: $MINIX_EFI_CONSOLE" >&2; exit 2 ;;
 esac
 case ${MINIX_EFI_ACPI_SERVICE:-0} in

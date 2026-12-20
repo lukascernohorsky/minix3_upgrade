@@ -208,6 +208,50 @@ efi_clock_arg(const EFI_TIME *t, char *out, UINTN bytes)
     return 1;
 }
 
+#ifdef MINIX_EFI_CONSOLE_MENU
+/* Choose on firmware input before ExitBootServices. A headless machine
+ * never waits for the menu; a display boot times out to the screen. */
+static BOOLEAN
+efi_choose_serial(void)
+{
+    EFI_EVENT events[2];
+    EFI_INPUT_KEY key;
+    EFI_STATUS s;
+    UINTN index;
+    BOOLEAN serial = FALSE;
+
+    if (ST->ConIn == NULL || ST->ConIn->WaitForKey == NULL)
+        return FALSE;
+    s = uefi_call_wrapper(BS->CreateEvent, 5, EVT_TIMER, TPL_APPLICATION,
+                          NULL, NULL, &events[0]);
+    if (EFI_ERROR(s))
+        return FALSE;
+    s = uefi_call_wrapper(BS->SetTimer, 3, events[0], TimerRelative,
+                          50000000ULL); /* 5 seconds in 100 ns units */
+    if (!EFI_ERROR(s)) {
+        events[1] = ST->ConIn->WaitForKey;
+        Print(L"MINIX console: 1 = display (default), 2 = serial [5s]\r\n");
+        for (;;) {
+            s = uefi_call_wrapper(BS->WaitForEvent, 3, 2, events, &index);
+            if (EFI_ERROR(s) || index == 0)
+                break;
+            s = uefi_call_wrapper(ST->ConIn->ReadKeyStroke, 2, ST->ConIn, &key);
+            if (EFI_ERROR(s))
+                continue;
+            if (key.UnicodeChar == L'2' || key.UnicodeChar == L's' ||
+                key.UnicodeChar == L'S') {
+                serial = TRUE;
+                break;
+            }
+            if (key.UnicodeChar == L'1' || key.UnicodeChar == L'\r')
+                break;
+        }
+    }
+    uefi_call_wrapper(BS->CloseEvent, 1, events[0]);
+    return serial;
+}
+#endif
+
 #ifdef MINIX_EFI_DISPLAY
 static char *
 append_num(char *out, unsigned int value, unsigned int base)
@@ -645,7 +689,16 @@ efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *system)
 #endif
 #ifdef MINIX_EFI_DISPLAY
     if (efi_display(h->cmdline + arg_end, sizeof(h->cmdline) - arg_end)) {
-        Print(L"MINIX: using the UEFI display and PC keyboard\r\n");
+#ifdef MINIX_EFI_CONSOLE_MENU
+        if (efi_choose_serial()) {
+            /* Replace the tentative GOP argument rather than appending
+             * two mutually exclusive console requests to the kernel. */
+            copy_bytes(h->cmdline + arg_end, serial_argument,
+                       sizeof(serial_argument));
+            Print(L"MINIX: using the serial console\r\n");
+        } else
+#endif
+            Print(L"MINIX: using the UEFI display and PC keyboard\r\n");
     } else {
         Print(L"MINIX: no compatible UEFI framebuffer; using serial\r\n");
         copy_bytes(h->cmdline + arg_end, serial_argument, sizeof(serial_argument));

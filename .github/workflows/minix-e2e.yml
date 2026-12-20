@@ -300,7 +300,7 @@ jobs:
             .ci-image-manifest
             .ci-boot-modules
           key: ${{ steps.build-config.outputs.images_key }}
-      - name: Build serial USB installer once
+      - name: Build unified UEFI USB installer once
         id: usb-build
         if: ${{ !cancelled() && (steps.image-cache-check.outputs.reused == 'true' || steps.image-manifest.outcome == 'success') && (env.FULL_CI == 'true' || (github.event_name == 'workflow_dispatch' && inputs.reinstall) || (github.event_name == 'workflow_dispatch' && (inputs.gpt_reinstall == 'R' || inputs.gpt_reinstall == 'F' || inputs.gpt_reinstall == 'both')) || github.ref == 'refs/heads/test/uefi-usb-installer' || github.ref == 'refs/heads/fix/vm-unmap-prefix' || github.ref == 'refs/heads/fix/signal-runtime') }}
         shell: bash
@@ -312,6 +312,8 @@ jobs:
         id: mbr-reinstall
         if: ${{ !cancelled() && steps.usb-build.outcome == 'success' && (env.FULL_CI == 'true' || (github.event_name == 'workflow_dispatch' && inputs.reinstall)) }}
         shell: bash
+        env:
+          MINIX_TEST_HEADLESS: '1'
         run: |
           TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --reinstall minix_x86_usb.img \
             /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/mbr-reinstall"
@@ -319,6 +321,8 @@ jobs:
         id: gpt-reinstall-r
         if: ${{ !cancelled() && steps.usb-build.outcome == 'success' && (env.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' && (inputs.gpt_reinstall == 'R' || inputs.gpt_reinstall == 'both')) }}
         shell: bash
+        env:
+          MINIX_TEST_HEADLESS: '1'
         run: |
           TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --gpt --reinstall minix_x86_usb.img \
             /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-r"
@@ -326,6 +330,8 @@ jobs:
         id: gpt-reinstall-f
         if: ${{ !cancelled() && steps.usb-build.outcome == 'success' && (env.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' && (inputs.gpt_reinstall == 'F' || inputs.gpt_reinstall == 'both')) }}
         shell: bash
+        env:
+          MINIX_TEST_HEADLESS: '1'
         run: |
           TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --gpt --reinstall --full-reinstall minix_x86_usb.img \
             /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-f"
@@ -333,14 +339,17 @@ jobs:
         id: usb-install
         if: ${{ !cancelled() && steps.usb-build.outcome == 'success' && (env.FULL_CI == 'true' || github.ref == 'refs/heads/test/uefi-usb-installer' || github.ref == 'refs/heads/fix/vm-unmap-prefix' || github.ref == 'refs/heads/fix/signal-runtime') }}
         shell: bash
+        env:
+          MINIX_TEST_HEADLESS: '1'
         run: |
           out="$RUNNER_TEMP/minix-results"
           work=$(mktemp -d "$RUNNER_TEMP/usb-test.XXXXXX")
-          trap 'rm -rf "$work"' EXIT
+          echo "work=$work" >> "$GITHUB_OUTPUT"
           truncate -s 4G "$work/sata.img"
           cp /usr/share/OVMF/OVMF_VARS.fd "$work/usb-vars.fd"
           python3 releasetools/test_minix_uefi.py --install-to "$work/sata.img" --usb-install \
             minix_x86_usb.img /usr/share/OVMF/OVMF_CODE.fd "$work/usb-vars.fd" "$out/usb-install"
+          echo "installed=true" >> "$GITHUB_OUTPUT"
           rc=0
           cp /usr/share/OVMF/OVMF_VARS.fd "$work/sata-vars.fd"
           python3 releasetools/test_minix_uefi.py --installed --ahci "$work/sata.img" \
@@ -369,34 +378,35 @@ jobs:
             done
             cat "$out/vm-runtime-results.tsv" >> "$GITHUB_STEP_SUMMARY"
           fi
+          test "$rc" -eq 0
+      - name: Verify USB and installed SATA display and keyboard from the same image
+        id: usb-display
+        if: ${{ !cancelled() && steps.usb-build.outcome == 'success' && (env.FULL_CI == 'true' || github.ref == 'refs/heads/test/uefi-usb-installer' || github.ref == 'refs/heads/fix/vm-unmap-prefix' || github.ref == 'refs/heads/fix/signal-runtime') }}
+        shell: bash
+        env:
+          USB_TEST_WORK: ${{ steps.usb-install.outputs.work }}
+          USB_TEST_INSTALLED: ${{ steps.usb-install.outputs.installed }}
+        run: |
+          out="$RUNNER_TEMP/minix-results"
+          vars=$(mktemp "$RUNNER_TEMP/usb-display-vars.XXXXXX")
+          trap 'rm -f "$vars"; if [ -n "$USB_TEST_WORK" ]; then rm -rf "$USB_TEST_WORK"; fi' EXIT
+          cp /usr/share/OVMF/OVMF_VARS.fd "$vars"
+          python3 releasetools/test_minix_uefi_display.py minix_x86_usb.img \
+            /usr/share/OVMF/OVMF_CODE.fd "$vars" "$out/usb-display"
+          test "$USB_TEST_INSTALLED" = true
+          cp /usr/share/OVMF/OVMF_VARS.fd "$vars"
+          python3 releasetools/test_minix_uefi_display.py --sata "$USB_TEST_WORK/sata.img" \
+            /usr/share/OVMF/OVMF_CODE.fd "$vars" "$out/sata-display"
+      - name: Package verified unified USB image
+        id: usb-package
+        if: ${{ !cancelled() && steps.usb-install.outcome == 'success' && steps.usb-display.outcome == 'success' }}
+        shell: bash
+        run: |
           mkdir -p "$RUNNER_TEMP/minix-usb-image"
           sha256sum minix_x86_usb.img > "$RUNNER_TEMP/minix-usb-image/SHA256SUMS.raw"
           gzip -1 -c minix_x86_usb.img > "$RUNNER_TEMP/minix-usb-image/minix_x86_usb.img.gz"
-          # Preserve the serial run above; publish the display variant only
-          # after a keyboard-driven login to both its USB and installed ESP.
-          MINIX_EFI_CONSOLE=display MINIX_TEST_DISPLAY_ESP="$work/display-esp.img" \
-            bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso "$work/minix_x86_usb_display.img" \
-            "${{ steps.build-config.outputs.path }}/bin" 2>&1 | tee "$out/usb-display-build.log"
-          cp /usr/share/OVMF/OVMF_VARS.fd "$work/usb-display-vars.fd"
-          python3 releasetools/test_minix_uefi_display.py \
-            "$work/minix_x86_usb_display.img" /usr/share/OVMF/OVMF_CODE.fd \
-            "$work/usb-display-vars.fd" "$out/usb-display"
-          cp /usr/share/OVMF/OVMF_VARS.fd "$work/sata-display-vars.fd"
-          python3 releasetools/test_minix_uefi_display.py --sata \
-            --replace-test-esp "$work/display-esp.img" "$work/sata.img" /usr/share/OVMF/OVMF_CODE.fd \
-            "$work/sata-display-vars.fd" "$out/sata-display"
-          mkdir -p "$RUNNER_TEMP/minix-usb-display-image"
-          (cd "$work" && sha256sum minix_x86_usb_display.img) > "$RUNNER_TEMP/minix-usb-display-image/SHA256SUMS.raw"
-          gzip -1 -c "$work/minix_x86_usb_display.img" > "$RUNNER_TEMP/minix-usb-display-image/minix_x86_usb_display.img.gz"
-          test "$rc" -eq 0
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && steps.usb-install.outcome == 'success' }}
-        with:
-          name: minix-usb-display-image
-          path: ${{ runner.temp }}/minix-usb-display-image
-          compression-level: 0
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && steps.usb-install.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.usb-package.outcome == 'success' }}
         with:
           name: minix-usb-install-image
           path: ${{ runner.temp }}/minix-usb-image
@@ -512,8 +522,10 @@ jobs:
             echo '### Full MINIX acceptance suite'
             printf -- '- BIOS / UEFI HDD / UEFI CD and installation: %s\n' '${{ steps.boot-test.outcome }}'
             [[ '${{ steps.boot-test.outcome }}' == success ]] || result=1
-            printf -- '- Clean USB to SATA, display, POSIX and runtime: %s\n' '${{ steps.usb-install.outcome }}'
+            printf -- '- Serial console and clean USB to SATA, POSIX and runtime: %s\n' '${{ steps.usb-install.outcome }}'
             [[ '${{ steps.usb-install.outcome }}' == success ]] || result=1
+            printf -- '- Display and keyboard from USB and installed SATA: %s\n' '${{ steps.usb-display.outcome }}'
+            [[ '${{ steps.usb-display.outcome }}' == success ]] || result=1
             printf -- '- MBR reinstall and relocated boot: %s\n' '${{ steps.mbr-reinstall.outcome }}'
             [[ '${{ steps.mbr-reinstall.outcome }}' == success ]] || result=1
             printf -- '- GPT reinstall R and relocated boot: %s\n' '${{ steps.gpt-reinstall-r.outcome }}'

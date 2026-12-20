@@ -258,7 +258,8 @@ create_protos()
 #
 # Create ramdisk image from root directory
 #
-# $1 : size of ramdisk (optional)
+# $1 : size of ramdisk in bytes (optional)
+# $2 : additional free bytes above auto sizing (optional, 4 KiB aligned)
 create_ramdisk_image()
 {
 	PATH=$(cd ${CROSS_TOOLS}; pwd):$PATH
@@ -270,7 +271,18 @@ create_ramdisk_image()
 	fi
 
 	# Build image
-	_RAMDISKSIZE=$(${CROSS_TOOLS}/nbmkfs.mfs -d ${RAMSIZE} -I 0 ${WORK_DIR}/imgrd.mfs ${WORK_DIR}/proto.root)
+	_RAMDISKSIZE=$("${CROSS_TOOLS}/nbmkfs.mfs" -d ${RAMSIZE} -I 0 "${WORK_DIR}/imgrd.mfs" "${WORK_DIR}/proto.root") || return 1
+	if [ "${2:-0}" -ne 0 ]; then
+		[ -z "${1:-}" ] && [ "$2" -gt 0 ] && [ "$(( $2 % 4096 ))" -eq 0 ] || return 1
+		auto_bytes=$(wc -c < "${WORK_DIR}/imgrd.mfs") || return 1
+		[ "$auto_bytes" -gt 0 ] && [ "$((auto_bytes % 4096))" -eq 0 ] || return 1
+		target_bytes=$((auto_bytes + $2))
+		rm -f -- "${WORK_DIR}/imgrd.mfs" || return 1
+		_RAMDISKSIZE=$("${CROSS_TOOLS}/nbmkfs.mfs" -d -B 4096 -b "$((target_bytes / 4096))" -I 0 \
+		    "${WORK_DIR}/imgrd.mfs" "${WORK_DIR}/proto.root") || return 1
+		[ "$(wc -c < "${WORK_DIR}/imgrd.mfs")" -eq "$target_bytes" ] || return 1
+		printf 'RAM-root image: %s bytes (%s bytes added for reinstall scratch)\n' "$target_bytes" "$2"
+	fi
 	(cd ${WORK_DIR}; ${TOOLCHAIN_TRIPLET}objcopy -Ibinary -Bi386 -Oi586-elf32-minix imgrd.mfs imgrd.o)
 	${TOOLCHAIN_TRIPLET}clang --sysroot=${DESTDIR} -L ${DESTDIR}/usr/lib -static -o ${WORK_DIR}/mod06_memory ${OBJ}/minix/drivers/storage/memory/memory.o ${WORK_DIR}/imgrd.o -nodefaultlibs -lblockdriver -lchardriver -lsys -lminc
 }
