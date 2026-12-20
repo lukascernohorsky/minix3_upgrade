@@ -37,3 +37,7 @@ Do implementačního PR přiložit revizi a konfiguraci sestavení, příkazy, v
 ## English summary
 
 Keep AML in the ACPI service. Check table discovery, service readiness and QMP-confirmed shutdown independently. Host C test covered six failed stages, APIC, PIC and missing RSDP. Native service build, IPC and shutdown still need a guest.
+
+## Kontrola mapování ACPICA
+
+VM vrací u nezarovnaných fyzických adres ukazatel s posunem, zatímco odmapování vyžaduje začátek stránky. OS vrstva proto předává libsys zarovnanou oblast, uchová posun pro ACPICA a při uvolnění obnoví základní adresu. Převádí MAP_FAILED na NULL a ověřuje rozsah před převodem na i386. Hostitelská zkouška `python3 releasetools/test_acpica_map.py` prošla pro 4096 posunů, překročení hranice stránky, přetečení a odmítnutí mapování. Nativní ověření zbývá. Časový limit při vypínání v CI #79 předcházel této změně a jeho souvislost s mapováním nebyla prokázána.
