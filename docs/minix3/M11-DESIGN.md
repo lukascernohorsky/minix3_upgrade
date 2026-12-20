@@ -38,3 +38,11 @@ Do implementačního PR přiložit revizi a konfiguraci sestavení, příkazy, v
 ## English summary
 
 Exercise unexpected termination of a disposable test service. Check endpoint replacement, client recovery and restart throttling separately from controlled refresh. The SEF stub and transcript checks passed. This standalone test service exits after fresh initialization only. Real RS restart, grant cleanup and client reconnection remain unverified.
+
+## Obnova random po [CI #79](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50621027575)
+
+První čtení 32 bajtů a refresh uspěly. Druhé čtení vrátilo EAGAIN. Ovladač může tuto chybu vracet, dokud znovu nezíská dostatek entropie. Jeho pravidla se nemění.
+
+Sonda service-refresh vyžaduje jeden celý 32bajtový blok před restartem i po něm. Pouze po úspěšném restartu opakuje čtení při hlášení EAGAIN v locale C, nejvýše po 30 sekundových prodlevách. Chyba restartu, jiné chyby čtení a krátký blok test ukončí neúspěchem. Výstup dd zůstává v sériovém protokolu bez obsahu náhodných dat.
+
+Hostitelský test `python3 releasetools/test_qa_minix_runtime.py` spouští skutečný příkaz sondy se simulovanými zařízeními. Prošlo všech šest variant včetně přechodné a trvalé nedostupnosti. V rozšířeném CI zbývá ověřit obnovení služby a následnou odezvu shellu.
