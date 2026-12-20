@@ -67,48 +67,64 @@ void smp_schedule(unsigned cpu)
 
 void smp_sched_handler(void);
 
-/*
- * tell another cpu about a task to do and return only after the cpu acks that
- * the task is finished. Also wait before it finishes task sent by another cpu
- * to the same one.
- */
-static void smp_schedule_sync(struct proc * p, unsigned task)
+/* The caller owns the BKL on entry and return. A timeout is fatal:
+ * the remote CPU may still be saving the FPU state through the published
+ * pointer. Never reclaim that slot or resume migration on a timeout. */
+static void wait_sched_slot(unsigned cpu, unsigned mycpu)
+{
+	u64_t start, now, budget = ms_2_cpu_time(10000);
+	unsigned polls = 200000000U;
+
+	read_tsc_64(&start);
+	BKL_UNLOCK();
+	for (;;) {
+		if (!sched_ipi_data[cpu].flags || sched_ipi_data[mycpu].flags) {
+			/* Recheck under the lock. A competing sender may have
+			 * acquired the slot while we were waiting for the BKL. */
+#if CONFIG_MAX_CPUS > 1
+			if (!__sync_lock_test_and_set(&big_kernel_lock.val, 1))
+#endif
+			{
+				barrier();
+				if (sched_ipi_data[mycpu].flags)
+					smp_sched_handler();
+				if (!sched_ipi_data[cpu].flags)
+					return;
+				BKL_UNLOCK();
+			}
+		}
+		read_tsc_64(&now);
+		if (!--polls || (budget && now - start >= budget)) {
+			printf("SMP: CPU %u timed out waiting for CPU %u, flags %x\n",
+			    mycpu, cpu, sched_ipi_data[cpu].flags);
+			reset();
+		}
+		arch_pause();
+	}
+}
+
+static void smp_schedule_sync(struct proc *p, unsigned task)
 {
 	unsigned cpu = p->p_cpu;
 	unsigned mycpu = cpuid;
 
 	assert(cpu != mycpu);
-	/*
-	 * if some other cpu made a request to the same cpu, wait until it is
-	 * done before proceeding
-	 */
-	if (sched_ipi_data[cpu].flags != 0) {
-		BKL_UNLOCK();
-		while (sched_ipi_data[cpu].flags != 0) {
-			if (sched_ipi_data[mycpu].flags) {
-				BKL_LOCK();
-				smp_sched_handler();
-				BKL_UNLOCK();
-			}
-		}
-		BKL_LOCK();
-	}
+	if (cpu >= ncpus || !cpu_is_ready(cpu))
+		panic("SMP: invalid synchronous IPI target %u", cpu);
 
-	sched_ipi_data[cpu].data = (u32_t) p;
-	sched_ipi_data[cpu].flags |= task;
-	__insn_barrier();
+	if (sched_ipi_data[cpu].flags)
+		wait_sched_slot(cpu, mycpu);
+	if (p->p_cpu != cpu || !cpu_is_ready(cpu))
+		panic("SMP: CPU ownership changed before IPI to %u", cpu);
+
+	sched_ipi_data[cpu].data = (u32_t)p;
+	barrier();
+	sched_ipi_data[cpu].flags = task;
+	barrier();
 	arch_send_smp_schedule_ipi(cpu);
-
-	/* wait until the destination cpu finishes its job */
-	BKL_UNLOCK();
-	while (sched_ipi_data[cpu].flags != 0) {
-		if (sched_ipi_data[mycpu].flags) {
-			BKL_LOCK();
-			smp_sched_handler();
-			BKL_UNLOCK();
-		}
-	}
-	BKL_LOCK();
+	wait_sched_slot(cpu, mycpu);
+	if (p->p_cpu != cpu)
+		panic("SMP: CPU ownership changed during IPI to %u", cpu);
 }
 
 void smp_schedule_stop_proc(struct proc * p)
@@ -182,7 +198,7 @@ void smp_sched_handler(void)
 		}
 	}
 
-	__insn_barrier();
+	barrier();
 	sched_ipi_data[cpu].flags = 0;
 }
 
