@@ -980,7 +980,7 @@ void apic_send_ipi(unsigned vector, unsigned cpu, int type)
 		case APIC_IPI_DEST:
 			if (!cpu_is_ready(cpu))
 				return;
-			lapic_write_icr2(icr2 |	(cpuid2apicid[cpu] << 24));
+			lapic_write_icr2(icr2 |	((u32_t)cpuid2apicid[cpu] << 24));
 			lapic_write_icr1(icr1 |	APIC_ICR_DEST_FIELD | vector);
 			break;
 		case APIC_IPI_SELF:
@@ -1017,7 +1017,7 @@ int apic_send_startup_ipi(unsigned cpu, phys_bytes trampoline)
 
 		/* set target pe */
 		val = lapic_read(LAPIC_ICR2) & 0xFFFFFF;
-		val |= cpuid2apicid[cpu] << 24;
+		val |= (u32_t)cpuid2apicid[cpu] << 24;
 		lapic_write(LAPIC_ICR2, val);
 
 		/* send SIPI */
@@ -1067,7 +1067,7 @@ int apic_send_init_ipi(unsigned cpu, phys_bytes trampoline)
 
 	/* assert INIT IPI , No Shorthand, destination mode : physical */
 	lapic_write(LAPIC_ICR2, (lapic_read (LAPIC_ICR2) & 0xFFFFFF) |
-					(cpuid2apicid[cpu] << 24));
+					((u32_t)cpuid2apicid[cpu] << 24));
 	lapic_write(LAPIC_ICR1, (lapic_read (LAPIC_ICR1) & 0xFFF32000) |
 		APIC_ICR_DM_INIT | APIC_ICR_TM_LEVEL | APIC_ICR_LEVEL_ASSERT);
 
@@ -1092,7 +1092,7 @@ int apic_send_init_ipi(unsigned cpu, phys_bytes trampoline)
 
 	/* deassert INIT IPI , No Shorthand, destination mode : physical */
 	lapic_write(LAPIC_ICR2, (lapic_read (LAPIC_ICR2) & 0xFFFFFF) |
-					(cpuid2apicid[cpu] << 24));
+					((u32_t)cpuid2apicid[cpu] << 24));
 	lapic_write(LAPIC_ICR1, (lapic_read (LAPIC_ICR1) & 0xFFF32000) |
 		APIC_ICR_DEST_ALL | APIC_ICR_TM_LEVEL);
 
