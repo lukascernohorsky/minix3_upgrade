@@ -1,6 +1,14 @@
 # M07b – Zátěžové testy virtuální paměti na více CPU
 
-**Návrh implementace k revizi.** Výchozí stav [build-e2e @ 0f55511](https://github.com/lukascernohorsky/minix3_upgrade/tree/0f55511ba9b5c00e78c83fd809a87977c02f8fac). Popisované změny a kritéria čekají na implementaci a ověření.
+**Návrh implementace k revizi.** Výchozí stav [build-e2e @ 0f55511](https://github.com/lukascernohorsky/minix3_upgrade/tree/0f55511ba9b5c00e78c83fd809a87977c02f8fac). Stav první implementace je popsán níže.
+
+## První implementace
+
+Nový režim `/usr/tests/minix-posix/test74 --smp-stress` provede osm kol po čtyřech potomcích nad 128 stránkami. Roura uvolní potomky po vytvoření všech procesů. Každý potomek přepíše vlastní kopii a rodič ověří původní vzor.
+
+Lokální test spustíte z kořene repozitáře příkazem `sh releasetools/test_vm_smp.sh`.
+
+Na hostiteli prošel výřez kódu včetně vynuceného neúspěchu potomka. V QEMU přidat k instalovanému SATA obrazu parametry `--installed --ahci --runtime-check vm-smp --cpus 2 --runtime-memory 512` v test_minix_uefi.py. Opakovat s 1 CPU a dále 2/4/8 CPU při 2048 MiB. Vyžaduje se počet online CPU a MINIX_VM_SMP_OK. Sdílené mapování a další varianty unmap zůstávají otevřené.
 
 ## Výchozí stav
 
@@ -28,4 +36,4 @@ Do implementačního PR přiložit revizi a konfiguraci sestavení, příkazy, v
 
 ## English summary
 
-Combine the online CPU check and a bounded fork/mapping workload in one guest. Retain the seed and first mismatch for replay. This proposal changes documentation only. The acceptance checklist above is pending.
+Combine the online CPU check and a bounded fork/mapping workload in one guest. Retain the seed and first mismatch for replay. Host test passed with a deliberate worker failure as a negative control. Use --runtime-check vm-smp with --installed --ahci and --cpus. Native SMP and shared-memory tests remain pending.
