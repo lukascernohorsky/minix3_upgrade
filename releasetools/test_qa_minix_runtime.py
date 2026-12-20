@@ -47,10 +47,12 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(set(calls), {"static-compile", "cxx-compile", "parallel-vm",
                                      "service-refresh", "acpi-poweroff",
-                                     "smp-2", "smp-4", "smp-8"})
+                                     "smp-2", "smp-4", "smp-8", "vm-smp-4"})
         self.assertIn("--poweroff", calls["acpi-poweroff"])
         for n in ("2", "4", "8"):
-            self.assertEqual(calls["smp-" + n][-2:], ["--cpus", n])
+            self.assertEqual(calls["smp-" + n][-3:], ["--storage-only", "--cpus", n])
+        self.assertEqual(calls["vm-smp-4"][-4:],
+                         ["--runtime-check", "vm-smp", "--cpus", "4"])
 
     def test_default_covers_vm_regressions(self):
         rc, calls = self.run_matrix()

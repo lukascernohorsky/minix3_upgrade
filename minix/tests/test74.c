@@ -32,6 +32,8 @@
  */
 
 #include <sys/types.h>
+#include <sys/wait.h>
+#include <errno.h>
 #include <sys/mman.h>
 #include <sys/ioctl.h>
 #include <sys/ioc_memory.h>
@@ -1033,10 +1035,87 @@ unmap_ownership_regression(void)
 	return munmap(buf + 2047 * ps, ps) != 0;
 }
 
+/* A pipe barrier keeps all COW mappings alive until the last fork. */
+static int
+smp_stress(void)
+{
+	enum { WORKERS = 4, PAGES = 128, ROUNDS = 8 };
+	int gate[2], n, r, i, status, failed = 0;
+	pid_t child[WORKERS], pid;
+	size_t len = PAGES * PAGE_SIZE;
+	volatile unsigned char *p;
+	char token;
+
+	for (r = 0; r < ROUNDS; r++) {
+		p = mmap(NULL, len, PROT_READ | PROT_WRITE,
+		    MAP_PRIVATE | MAP_ANON, -1, 0);
+		if (p == MAP_FAILED || pipe(gate) < 0)
+			return 1;
+		for (i = 0; i < PAGES; i++)
+			p[i * PAGE_SIZE] = (unsigned char)(i ^ r);
+		for (n = 0; n < WORKERS; n++) {
+			pid = fork();
+			if (pid < 0) {
+				failed = 1;
+				break;
+			}
+			if (pid == 0) {
+				close(gate[1]);
+				if (read(gate[0], &token, 1) != 0)
+					_exit(2);
+				close(gate[0]);
+				for (i = 0; i < PAGES; i++) {
+					if (p[i * PAGE_SIZE] != (unsigned char)(i ^ r))
+						_exit(3);
+					p[i * PAGE_SIZE] ^= (unsigned char)(n + 1);
+				}
+				for (i = PAGES - 1; i >= 0; i--)
+					if (p[i * PAGE_SIZE] !=
+					    (unsigned char)(i ^ r ^ (n + 1)))
+						_exit(4);
+				if (munmap((void *)p, len) != 0)
+					_exit(5);
+				_exit(0);
+			}
+			child[n] = pid;
+		}
+		close(gate[0]);
+		close(gate[1]);
+		while (n > 0) {
+			n--;
+			do {
+				pid = waitpid(child[n], &status, 0);
+			} while (pid < 0 && errno == EINTR);
+			if (pid != child[n] || !WIFEXITED(status) ||
+			    WEXITSTATUS(status) != 0) {
+				fprintf(stderr, "COW round %d worker %d status %d\n",
+				    r, n, pid < 0 ? -1 : status);
+				failed = 1;
+			}
+		}
+		for (i = 0; i < PAGES; i++)
+			if (p[i * PAGE_SIZE] != (unsigned char)(i ^ r)) {
+				fprintf(stderr, "COW round %d parent page %d\n", r, i);
+				failed = 1;
+				break;
+			}
+		if (munmap((void *)p, len) != 0 || failed)
+			return 1;
+	}
+	return 0;
+}
+
 int
 main(int argc, char *argv[])
 {
 	int i, iter = 2;
+
+	if (argc == 2 && strcmp(argv[1], "--smp-stress") == 0) {
+		if (smp_stress() != 0)
+			return EXIT_FAILURE;
+		puts("MINIX_VM_SMP_OK");
+		return EXIT_SUCCESS;
+	}
 
 	if (argc == 2 && strcmp(argv[1], "--unmap-ownership") == 0) {
 		if (unmap_ownership_regression() != 0)
@@ -1110,5 +1189,3 @@ main(int argc, char *argv[])
 
 	return 0;
 }
-
-

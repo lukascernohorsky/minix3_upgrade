@@ -444,7 +444,11 @@ void cstart(void)
   if(value)
 	config_no_apic = atoi(value);
   else
+#ifdef CONFIG_SMP
+	config_no_apic = 0; /* SMP requires the local APIC. */
+#else
 	config_no_apic = 1;
+#endif
   value = env_get("apic_timer_x");
   if(value)
 	config_apic_timer_x = atoi(value);
@@ -459,13 +463,8 @@ void cstart(void)
 #endif
 
 #ifdef CONFIG_SMP
-  if (config_no_apic)
-	  config_no_smp = 1;
   value = env_get("no_smp");
-  if(value)
-	config_no_smp = atoi(value);
-  else
-	config_no_smp = 0;
+  config_no_smp = config_no_apic || (value && atoi(value));
 #endif
   DEBUGEXTRA(("intr_init(0)\n"));
 
@@ -519,4 +518,3 @@ int is_fpu(void)
 {
         return get_cpulocal_var(fpu_presence);
 }
-

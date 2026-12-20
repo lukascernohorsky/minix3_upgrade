@@ -53,7 +53,7 @@ parser.add_argument("--storage-only", action="store_true",
 parser.add_argument("--runtime-memory", type=int, choices=(512, 1024, 2048), default=2048,
                     help="RAM in MiB for independent compiler diagnostics")
 parser.add_argument("--runtime-check", choices=("elf", "kernel-symbols", "ldd-small", "ldd-cc",
-                    "cc-version", "compile-run", "static-compile", "cxx-compile", "parallel-vm", "service-refresh", "isolation", "vm-prefix", "vm-range", "vm-unmap-ownership"),
+                    "cc-version", "compile-run", "static-compile", "cxx-compile", "parallel-vm", "service-refresh", "isolation", "vm-smp", "vm-prefix", "vm-range", "vm-unmap-ownership"),
                     help="run one independent compiler diagnostic on an installed snapshot")
 parser.add_argument("--usb-install", action="store_true",
                     help="install to a SATA target from a RAM-root USB image")
@@ -415,6 +415,7 @@ if args.runtime_check:
         "ldd-small": "ldd /bin/ls",
         "ldd-cc": "ldd /usr/bin/cc",
         "cc-version": "cc --version",
+        "vm-smp": "/usr/tests/minix-posix/test74 --smp-stress",
         "vm-prefix": "/usr/tests/minix-posix/test74 --prefix-unmap",
         "vm-range": "/usr/tests/minix-posix/test74 --invalid-range",
         "vm-unmap-ownership": "/usr/tests/minix-posix/test74 --unmap-ownership",
@@ -456,6 +457,7 @@ if args.runtime_check:
     probe = probes[args.runtime_check]
     expected = {
         "compile-run": r"(?m)^MINIX_CC_OK[ \t]*$",
+        "vm-smp": r"(?m)^MINIX_VM_SMP_OK[ \t]*$",
         "vm-prefix": r"(?m)^MINIX_VM_PREFIX_OK[ \t]*$",
         "vm-range": r"(?m)^MINIX_VM_RANGE_OK[ \t]*$",
         "vm-unmap-ownership": r"(?m)^MINIX_VM_UNMAP_OWNERSHIP_OK[ \t]*$",
@@ -483,8 +485,9 @@ if args.virtio_net:
         'test "$#" = 1 && ifconfig "$1" inet 10.0.2.15 netmask 255.255.255.0 up && '
         f'ping -n -c 1 10.0.2.2 && echo {nonce}-virtio-net',
         nonce + "-virtio-net", None))
-if args.cpus > 1:
-    checks.insert(0, (f'test "$(sysctl -n hw.ncpuonline)" = {args.cpus} && echo {nonce}-smp',
+if args.cpus > 1 or args.runtime_check == "vm-smp":
+    checks.insert(0, (f'n=$(sysctl -n hw.ncpuonline) && echo online="$n" expected={args.cpus} && '
+                      f'test "$n" = {args.cpus} && echo {nonce}-smp',
                       nonce + "-smp", None))
 
 if os.environ.get("MINIX_REQUIRE_RTC") == "1":
