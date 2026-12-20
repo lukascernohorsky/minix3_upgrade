@@ -1,0 +1,31 @@
+# M07b – Zátěžové testy virtuální paměti na více CPU
+
+**Návrh implementace k revizi.** Výchozí stav [build-e2e @ 0f55511](https://github.com/lukascernohorsky/minix3_upgrade/tree/0f55511ba9b5c00e78c83fd809a87977c02f8fac). Popisované změny a kritéria čekají na implementaci a ověření.
+
+## Výchozí stav
+
+`minix/tests/test74.c` pokrývá prefix, neplatné rozsahy a vlastnictví stránek. V `releasetools/test_minix_uefi.py` se počet online CPU a souběžná práce s pamětí kontrolují odděleně.
+
+## Postup po samostatně kontrolovatelných změnách
+
+1. Přidat do test74 režim `--smp-stress` s pevným seedem, počtem procesů a limitem iterací. Každý proces zapisuje vlastní vzor a hlásí první chybný offset. Omezit celkovou alokaci na 64 MiB pro úvodní profil.
+2. Přes roury synchronizovat rodiče a potomky po fork. V soukromých mapováních ověřit copy-on-write, u sdílených viditelnost po synchronizaci. Střídat prefix, střed a konec rozsahu s opětovnou alokací.
+3. Pro každou kombinaci propojit `--cpus` s novou runtime sondou a ověřit hw.ncpuonline ve stejném hostu. Při nesouladu uložit seed, PID, CPU profil a fázi. Úpravy `minix/servers/vm/region.c` a `pagetable.c` vázat na konkrétní reprodukci.
+
+## Akceptační testy
+
+- [ ] Krátká sada 1 a 2 CPU při 512 MiB, rozšířená 2, 4 a 8 CPU při 2048 MiB. V každém profilu vyžadovat dokončení všech potomků a kontrolu vzorů.
+- [ ] Zopakovat `vm-prefix`, `vm-range` a `vm-unmap-ownership`. Po odmítnutém požadavku kontrolovat původní data. U více regionů nepředpokládat transakčnost.
+- [ ] V testovacím běhu úmyslně změnit jeden kontrolní vzor a ověřit, že agregace zachytí chybu. Timeout a chybějící potvrzení jsou neúspěch.
+
+## Závislosti a postup při regresi
+
+Jednoprocesorová sada může běžet ihned. Víceprocesorové výsledky podmínit skutečným počtem online CPU. Při chybě zachovat reprodukční test a izolovat změny VM.
+
+## Doklady pro přijetí
+
+Do implementačního PR přiložit revizi a konfiguraci sestavení, příkazy, výsledky jednotlivých testů a odkaz na diagnostiku bez soukromých údajů. Rozlišit simulaci, QEMU a fyzický stroj. Přeskočený povinný test označit jako neověřený. Pro zápisové testy používat výhradně dočasné obrazy.
+
+## English summary
+
+Combine the online CPU check and a bounded fork/mapping workload in one guest. Retain the seed and first mismatch for replay. This proposal changes documentation only. The acceptance checklist above is pending.
