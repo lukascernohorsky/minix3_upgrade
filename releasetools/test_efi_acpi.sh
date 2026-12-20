@@ -160,7 +160,15 @@ int main(void) {
     assert(!acpi_madt_get_typed_item(madt, ACPI_MADT_TYPE_IOAPIC, 0));
     dsdt->length = sizeof(*dsdt)+7;
     uint16_t a, b;
-    assert(!acpi_s5_types(dsdt, &a, &b));
+    assert(!acpi_s5_types(dsdt, 0, &a, &b));
+    aml[6] = 3; aml[7] = 1; aml[8] = 0;
+    memcpy(dsdt+1, aml, 9);
+    dsdt->length = sizeof(*dsdt)+9;
+    assert(acpi_s5_types(dsdt, 0, &a, &b) && a == 0 && b == 0);
+    assert(!acpi_s5_types(dsdt, 1, &a, &b));
+    aml[7] = 2;
+    memcpy(dsdt+1, aml, 9);
+    assert(!acpi_s5_types(dsdt, 0, &a, &b));
     madt->hdr.length = 1;
     assert(!acpi_table_at(phys(madt), "APIC"));
     assert(acpi_load_root(phys(rsdtp), 4) && sdt_count == 1);
