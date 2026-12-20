@@ -83,13 +83,12 @@ mib_hw_ncpuonline(struct mib_call * call __unused,
 	struct mib_node * node __unused, struct mib_oldp * oldp,
 	struct mib_newp * newp __unused)
 {
-	struct machine machine;
 	int ncpuonline;
+	int r;
 
-	if (sys_getmachine(&machine) != OK)
-		return EINVAL;
-
-	ncpuonline = machine.processors_count;
+	/* Logical CPU slots can have holes after an AP startup failure. */
+	if ((r = sys_getncpuonline(&ncpuonline)) != OK)
+		return r;
 
 	return mib_copyout(oldp, 0, &ncpuonline, sizeof(ncpuonline));
 }
