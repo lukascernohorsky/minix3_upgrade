@@ -1,5 +1,7 @@
 """Host tests for the installed MINIX runtime matrix. No QEMU required."""
+import ast
 import json
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -56,6 +58,42 @@ class RuntimeTests(unittest.TestCase):
         for probe in ("vm-prefix", "vm-range", "vm-unmap-ownership"):
             self.assertEqual(calls[probe][-2:], ["--runtime-check", probe])
         self.assertNotIn("smp-2", calls)
+
+    def test_refresh(self):
+        tree = ast.parse(Path(__file__).with_name("test_minix_uefi.py").read_text())
+        probe, = [ast.literal_eval(node.value) for node in ast.walk(tree)
+                  if isinstance(node, ast.Assign) and
+                  ast.unparse(node.targets[0]) == "probes['service-refresh']"]
+        script = """
+        sleep() { echo retry; }
+        dd() {
+            if test -e restarted; then
+                case "$mode" in
+                    error) echo 'I/O error' >&2; return 1;;
+                    short) echo '0+1 records out' >&2; return 0;;
+                    transient|timeout)
+                        if test "$mode" = timeout || test "$tries" -gt 28; then
+                            echo 'Resource temporarily unavailable' >&2; return 1
+                        fi;;
+                esac
+            fi
+            echo '1+0 records out' >&2
+        }
+        """
+        for mode, ok, retries in [('ready', True, 0), ('transient', True, 2),
+                                  ('timeout', False, 30), ('short', False, 0),
+                                  ('error', False, 0), ('refresh', False, 0)]:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                service = Path(tmp, "minix-service")
+                service.write_text('#!/bin/sh\ntest "$*" = "refresh random" && '
+                                   'test "$mode" != refresh && touch restarted\n')
+                service.chmod(0o755)
+                cmd = 'export mode=$1 PATH="$PWD:$PATH"; ' + script + probe
+                result = subprocess.run(["sh", "-c", cmd, "probe", mode], cwd=tmp,
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                self.assertEqual(result.stdout.count("retry"), retries)
+                self.assertEqual(Path(tmp, "restarted").exists(), mode != "refresh")
 
 
 if __name__ == "__main__":
