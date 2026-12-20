@@ -47,8 +47,11 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(set(calls), {"static-compile", "cxx-compile", "parallel-vm",
                                      "service-refresh", "acpi-poweroff",
-                                     "smp-2", "smp-4", "smp-8", "vm-smp-4"})
+                                     "smp-2", "smp-4", "smp-8", "vm-smp-4",
+                                     "smp-poweroff-2"})
         self.assertIn("--poweroff", calls["acpi-poweroff"])
+        self.assertEqual(calls["smp-poweroff-2"][-4:],
+                         ["--storage-only", "--cpus", "2", "--poweroff"])
         for n in ("2", "4", "8"):
             self.assertEqual(calls["smp-" + n][-3:], ["--storage-only", "--cpus", n])
         self.assertEqual(calls["vm-smp-4"][-4:],
@@ -60,6 +63,7 @@ class RuntimeTests(unittest.TestCase):
         for probe in ("vm-prefix", "vm-range", "vm-unmap-ownership"):
             self.assertEqual(calls[probe][-2:], ["--runtime-check", probe])
         self.assertNotIn("smp-2", calls)
+        self.assertNotIn("smp-poweroff-2", calls)
 
     def test_refresh(self):
         tree = ast.parse(Path(__file__).with_name("test_minix_uefi.py").read_text())
