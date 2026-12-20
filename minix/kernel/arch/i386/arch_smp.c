@@ -101,6 +101,8 @@ static void smp_start_aps(void)
 {
 	unsigned cpu;
 	u32_t biosresetvector;
+	int failed = 0;
+	unsigned polls, intervals;
 	phys_bytes __ap_id_phys;
 	struct proc *bootstrap_pt = get_cpulocal_var(ptproc);
 
@@ -142,21 +144,30 @@ static void smp_start_aps(void)
 		mfence();
 		if (apic_send_init_ipi(cpu, trampoline_base) ||
 				apic_send_startup_ipi(cpu, trampoline_base)) {
-			printf("WARNING cannot boot cpu %d\n", cpu);
-			continue;
+			printf("SMP: failed to signal CPU %u\n", cpu);
+			failed = 1;
+			break;
 		}
 
-		/* wait for 5 secs for the processors to boot */
-		lapic_set_timer_one_shot(5000000); 
-
-		while (lapic_read(LAPIC_TIMER_CCR)) {
+		/* Five seconds in short slices, plus a stalled timer guard. */
+		polls = 100000000U;
+		intervals = 50;
+		lapic_set_timer_one_shot(100000);
+		while (polls && intervals) {
 			if (ap_cpu_ready == cpu) {
 				cpu_set_flag(cpu, CPU_IS_READY);
 				break;
 			}
+			--polls;
+			if (!lapic_read(LAPIC_TIMER_CCR) && --intervals)
+				lapic_set_timer_one_shot(100000);
+			arch_pause();
 		}
-		if (ap_cpu_ready == -1) {
-			printf("WARNING : CPU %d didn't boot\n", cpu);
+		if (!polls || !intervals) {
+			/* A late AP could consume the next CPU's trampoline ID. */
+			printf("SMP: timeout entering CPU %u\n", cpu);
+			failed = 1;
+			break;
 		}
 	}
 
@@ -165,6 +176,8 @@ static void smp_start_aps(void)
 	outb(RTC_INDEX, 0xF);
 	outb(RTC_IO, 0);
 
+	if (failed)
+		reset();
 	bsp_finish_booting();
 	NOT_REACHABLE;
 }
