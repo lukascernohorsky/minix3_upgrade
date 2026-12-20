@@ -480,7 +480,8 @@ if args.virtio_net:
         f'ping -n -c 1 10.0.2.2 && echo {nonce}-virtio-net',
         nonce + "-virtio-net", None))
 if args.cpus > 1 or args.runtime_check == "vm-smp":
-    checks.insert(0, (f'test "$(sysctl -n hw.ncpuonline)" = {args.cpus} && echo {nonce}-smp',
+    checks.insert(0, (f'n=$(sysctl -n hw.ncpuonline) && echo online="$n" expected={args.cpus} && '
+                      f'test "$n" = {args.cpus} && echo {nonce}-smp',
                       nonce + "-smp", None))
 
 if os.environ.get("MINIX_REQUIRE_RTC") == "1":
