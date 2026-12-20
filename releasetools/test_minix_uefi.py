@@ -814,7 +814,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             continue
                         if index == len(checks):
                             if args.poweroff:
-                                verify_poweroff(qmppath, channel)
+                                verify_poweroff(qmppath, channel, serial=serial)
                                 status["poweroff"] = "guest-shutdown"
                             status.update(login=True, reason="OVMF native UEFI root login and all commands passed")
                             break
