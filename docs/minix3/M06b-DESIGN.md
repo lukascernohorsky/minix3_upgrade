@@ -41,3 +41,11 @@ Keep AML in the ACPI service. Check table discovery, service readiness and QMP-c
 ## Kontrola mapování ACPICA
 
 VM vrací u nezarovnaných fyzických adres ukazatel s posunem, zatímco odmapování vyžaduje začátek stránky. OS vrstva proto předává libsys zarovnanou oblast, uchová posun pro ACPICA a při uvolnění obnoví základní adresu. Převádí MAP_FAILED na NULL a ověřuje rozsah před převodem na i386. Hostitelská zkouška `python3 releasetools/test_acpica_map.py` prošla pro 4096 posunů, překročení hranice stránky, přetečení a odmítnutí mapování. Nativní ověření zbývá. Časový limit při vypínání v CI #79 předcházel této změně a jeho souvislost s mapováním nebyla prokázána.
+
+## Vypnutí po instalaci v [CI #79](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50621027575)
+
+Host načetl z konzole UEFI, XSDT a čtyři tabulky. Po posledním příkazu vypršel limit 90 s. Záznam neobsahoval průběh vypínání, takže příčina zůstává otevřená.
+
+Na dočasném obrazu voláme přímo `/sbin/halt -p` s běžnou synchronizací. Tento test ověřuje cestu RB_POWERDOWN, plánování přes `shutdown -p now` tím nepokrýváme. Sériový záznam pokračuje při čekání na QMP. Úspěch vyžaduje SHUTDOWN s důvodem guest-shutdown. Reset, vypršení limitu i vypnutí hostitelem znamenají chybu. Zpráva `ACPI: S5 ready` potvrzuje jen nalezení parametrů. Jádro nově přijme jednoduchý balíček s jednou hodnotou pouze bez PM1b. Skutečný tvar AML v běhu #79 neznáme.
+
+Prošly `sh releasetools/test_efi_acpi.sh` a `python3 releasetools/test_qemu_poweroff.py` na hostiteli. V rozšířeném CI ověřit acpi-poweroff a při chybě porovnat uefi-serial.log s host.log. Fyzický stroj a nativní vypnutí zbývají.
