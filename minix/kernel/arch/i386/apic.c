@@ -147,10 +147,6 @@ vir_bytes lapic_addr;
 vir_bytes lapic_eoi_addr;
 int bsp_lapic_id;
 
-static volatile unsigned probe_ticks;
-static	u64_t tsc0, tsc1;
-static	u32_t lapic_tctr0, lapic_tctr1;
-
 static unsigned apic_imcrp;
 static const unsigned nlints = 0;
 
@@ -165,8 +161,6 @@ void arch_eoi(void)
  * have at as an array until we resolve the cpulocals properly
  */
 static u32_t lapic_bus_freq[CONFIG_MAX_CPUS];
-/* the probe period will be roughly 100ms */
-#define PROBE_TICKS	(system_hz / 10)
 
 #define IOAPIC_IOREGSEL	0x0
 #define IOAPIC_IOWIN	0x10
@@ -407,120 +401,30 @@ unsigned int apicid(void)
 	return lapic_read(LAPIC_ID) >> 24;
 }
 
-static int calib_clk_handler(irq_hook_t * UNUSED(hook))
+/* BSP runs before AP launch. APs serialize this shared PIT2 measurement
+ * under boot_lock and the BKL. IRQ0 need not reach the sampling CPU. */
+static int apic_calibrate_clocks(unsigned cpu)
 {
-	u32_t tcrt;
-	u64_t tsc;
-
-	probe_ticks++;
-	read_tsc_64(&tsc);
-	tcrt = lapic_read(LAPIC_TIMER_CCR);
-
-
-	if (probe_ticks == 1) {
-		lapic_tctr0 = tcrt;
-		tsc0 = tsc;
-	}
-	else if (probe_ticks == PROBE_TICKS) {
-		lapic_tctr1 = tcrt;
-		tsc1 = tsc;
-		stop_8253A_timer();
-	}
-
-	BKL_UNLOCK();
-	return 1;
-}
-
-static int spurious_irq_handler(irq_hook_t * UNUSED(hook))
-{
-	/*
-	 * Do nothing, only unlock the kernel so we do not deadlock!
-	 */
-	BKL_UNLOCK();
-	return 1;
-}
-
-static void apic_calibrate_clocks(unsigned cpu)
-{
-	u32_t lvtt, val, lapic_delta;
-	u64_t tsc_delta;
+	u32_t bus_hz;
 	u64_t cpu_freq;
+	int result;
 
-	irq_hook_t calib_clk, spurious_irq;
-
-	BOOT_VERBOSE(printf("Calibrating clock\n"));
-	/*
-	 * Set Initial count register to the highest value so it does not
-	 * underflow during the testing period
-	 * */
-	val = 0xffffffff;
-	lapic_write (LAPIC_TIMER_ICR, val);
-
-	/* Set Current count register */
-	val = 0;
-	lapic_write (LAPIC_TIMER_CCR, val);
-
-	lvtt = lapic_read(LAPIC_TIMER_DCR) & ~0x0b;
-	 /* Set Divide configuration register to 1 */
-	lvtt = APIC_TDCR_1;
-	lapic_write(LAPIC_TIMER_DCR, lvtt);
-
-	/*
-	 * mask the APIC timer interrupt in the LVT Timer Register so that we
-	 * don't get an interrupt upon underflow which we don't know how to
-	 * handle right know. If underflow happens, the system will not continue
-	 * as something is wrong with the clock IRQ 0 and we cannot calibrate
-	 * the clock which mean that we cannot run processes
-	 */
-	lvtt = lapic_read (LAPIC_LVTTR);
-	lvtt |= APIC_LVTT_MASK;
-	lapic_write (LAPIC_LVTTR, lvtt);
-
-	/* set the probe, we use the legacy timer, IRQ 0 */
-	put_irq_handler(&calib_clk, CLOCK_IRQ, calib_clk_handler);
-
-	/*
-	 * A spurious interrupt may occur during the clock calibration. Since we
-	 * do this calibration in kernel, we need a special handler which will
-	 * leave the BKL unlocked like the clock handler. This is a corner case,
-	 * boot time only situation
-	 */
-	put_irq_handler(&spurious_irq, SPURIOUS_IRQ, spurious_irq_handler);
-
-	/* set the PIC timer to get some time */
-	init_8253A_timer(system_hz);
-
-	/*
-	 * We must unlock BKL here as the in-kernel interrupt will lock it
-	 * again. The handler will unlock it after it is done. This is
-	 * absolutely safe as only the BSP is running. It is just a workaround a
-	 * corner case for APIC timer calibration
-	 */
-	BKL_UNLOCK();
-	intr_enable();
-
-	/* loop for some time to get a sample */
-	while(probe_ticks < PROBE_TICKS) {
-		intr_enable();
+	lapic_write(LAPIC_LVTTR, APIC_LVTT_MASK | APIC_TIMER_INT_VECTOR);
+	lapic_write(LAPIC_TIMER_DCR, APIC_TDCR_1);
+	lapic_write(LAPIC_TIMER_ICR, 0xffffffffU);
+	result = estimate_cpu_freq_pit2(&cpu_freq, &bus_hz);
+	lapic_write(LAPIC_TIMER_ICR, 0);
+	if (result != 0) {
+		printf("APIC: PIT2 calibration failed on CPU %u\n", cpu);
+		return 0;
 	}
 
-	intr_disable();
-	BKL_LOCK();
-
-	/* remove the probe */
-	rm_irq_handler(&calib_clk);
-	rm_irq_handler(&spurious_irq);
-
-	lapic_delta = lapic_tctr0 - lapic_tctr1;
-	tsc_delta = tsc1 - tsc0;
-
-	lapic_bus_freq[cpuid] = system_hz * lapic_delta / (PROBE_TICKS - 1);
-	BOOT_VERBOSE(printf("APIC bus freq %u MHz\n",
-				lapic_bus_freq[cpuid] / 1000000));
-	cpu_freq = (tsc_delta / (PROBE_TICKS - 1)) * make64(system_hz, 0);
-	cpu_set_freq(cpuid, cpu_freq);
-	cpu_info[cpuid].freq = (unsigned long)(cpu_freq / 1000000);
-	BOOT_VERBOSE(cpu_print_freq(cpuid));
+	lapic_bus_freq[cpu] = bus_hz;
+	cpu_set_freq(cpu, cpu_freq);
+	cpu_info[cpu].freq = (unsigned long)(cpu_freq / 1000000);
+	BOOT_VERBOSE(printf("CPU %u LAPIC bus frequency %u Hz\n", cpu, bus_hz));
+	BOOT_VERBOSE(cpu_print_freq(cpu));
+	return 1;
 }
 
 void lapic_set_timer_one_shot(const u32_t usec)
@@ -736,7 +640,10 @@ int lapic_enable(unsigned cpu)
 	(void) lapic_read (LAPIC_SIVR);
 	apic_eoi();
 
-	apic_calibrate_clocks(cpu);
+	if (!apic_calibrate_clocks(cpu)) {
+		lapic_disable();
+		return 0;
+	}
 	BOOT_VERBOSE(printf("APIC timer calibrated\n"));
 
 	return 1;
