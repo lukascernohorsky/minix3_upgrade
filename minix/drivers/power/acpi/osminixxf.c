@@ -45,6 +45,9 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/time.h>
+#include <sys/param.h>
+#include <sys/mman.h>
+#include <stdint.h>
 
 #include "acpi.h"
 #include "accommon.h"
@@ -362,12 +365,38 @@ AcpiOsGetLine (
  *
  *****************************************************************************/
 
+/* VM_UNMAP_PHYS needs a page base. Register that same base with
+ * libsys at map time so that SEF can remove the region by address.
+ * Check the i386 range before narrowing an ACPICA physical address. */
+static int
+acpi_page_span(uint64_t addr, uint64_t len, size_t *off, size_t *span)
+{
+	uint64_t rounded;
+
+	if (!len || addr > UINT32_MAX || len - 1 > UINT32_MAX - addr)
+		return 0;
+	*off = addr % PAGE_SIZE;
+	rounded = (len + *off + PAGE_SIZE - 1) / PAGE_SIZE * PAGE_SIZE;
+	if (rounded > UINT32_MAX)
+		return 0;
+	*span = (size_t)rounded;
+	return 1;
+}
+
 void *
 AcpiOsMapMemory (
     ACPI_PHYSICAL_ADDRESS   where,  /* not page aligned */
     ACPI_SIZE               length) /* in bytes, not page-aligned */
 {
-	return vm_map_phys(SELF, (void *) where, length);
+	size_t off, span;
+	void *base;
+
+	if (!acpi_page_span(where, length, &off, &span))
+		return NULL;
+	base = vm_map_phys(SELF, (void *)(uintptr_t)(where - off), span);
+	if (base == MAP_FAILED || base == NULL)
+		return NULL;
+	return (unsigned char *)base + off;
 }
 
 
@@ -390,7 +419,15 @@ AcpiOsUnmapMemory (
     void                    *where,
     ACPI_SIZE               length)
 {
-	vm_unmap_phys(SELF, where, length);
+	size_t off, span;
+	int err;
+
+	if (!where || where == MAP_FAILED ||
+	    !acpi_page_span((uintptr_t)where, length, &off, &span))
+		return;
+	err = vm_unmap_phys(SELF, (void *)((uintptr_t)where - off), span);
+	if (err != OK)
+		printf("ACPI: vm_unmap_phys failed (%d)\n", err);
 }
 
 

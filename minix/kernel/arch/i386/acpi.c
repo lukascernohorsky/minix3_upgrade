@@ -221,14 +221,15 @@ static int acpi_aml_sleep_type(const u8_t **ptr, const u8_t *end, u16_t *value)
 	return 1;
 }
 
-static int acpi_s5_types(const struct acpi_sdt_header *dsdt, u16_t *a, u16_t *b)
+static int acpi_s5_types(const struct acpi_sdt_header *dsdt,
+    int has_pm1b, u16_t *a, u16_t *b)
 {
 	const u8_t *start = (const u8_t *)(dsdt + 1);
 	const u8_t *end = (const u8_t *)dsdt + dsdt->length;
 	const u8_t *p;
 	for (p = start + (start < end); end - p >= 6; p++) {
 		const u8_t *q, *pkgend;
-		unsigned extra, len, i;
+		unsigned extra, len, i, count;
 		if (memcmp(p, "_S5_", 4) || p[4] != 0x12 ||
 		    !(p[-1] == 0x08 ||
 		      (p - start >= 2 && p[-2] == 0x08 && p[-1] == 0x5c)))
@@ -244,8 +245,15 @@ static int acpi_s5_types(const struct acpi_sdt_header *dsdt, u16_t *a, u16_t *b)
 			continue;
 		pkgend = q + len;
 		q += extra + 1;
-		if (*q++ >= 2 && acpi_aml_sleep_type(&q, pkgend, a) &&
-		    acpi_aml_sleep_type(&q, pkgend, b))
+		/* A single sleep type is sufficient only for PM1a-only hardware. */
+		count = *q++;
+		if (!count || !acpi_aml_sleep_type(&q, pkgend, a))
+			continue;
+		if (count == 1 && !has_pm1b && q == pkgend) {
+			*b = 0;
+			return 1;
+		}
+		if (count >= 2 && acpi_aml_sleep_type(&q, pkgend, b))
 			return 1;
 	}
 	return 0;
@@ -267,7 +275,7 @@ static void acpi_init_poweroff(void)
 		dsdt = acpi_table_at(fadt->xdsdt, "DSDT");
 	if (!dsdt)
 		dsdt = acpi_table_at(fadt->dsdt, "DSDT");
-	if (!dsdt || !acpi_s5_types(dsdt, &a, &b))
+	if (!dsdt || !acpi_s5_types(dsdt, fadt->pm1b_cnt_blk != 0, &a, &b))
 		return;
 	pm1a_cnt_blk = fadt->pm1a_cnt_blk;
 	pm1b_cnt_blk = fadt->pm1b_cnt_blk;
@@ -293,6 +301,7 @@ void acpi_init(void)
 			    from_efi ? "UEFI" : "BIOS", xsdt ? "XSDT" : "RSDT",
 			    sdt_count);
 			acpi_init_poweroff();
+			printf("ACPI: S5 %s\n", pm1a_cnt_blk ? "ready" : "unavailable");
 			return;
 		}
 	}

@@ -2,11 +2,12 @@
 #define __ACPI_PCI_H__
 
 #include <minix/ipc.h>
+#include <acpi.h>
 
 void do_map_bridge(message *m);
 void do_get_irq(message *m);
 
-void pci_scan_devices(void);
+ACPI_STATUS pci_scan_devices(void);
 
 
 #endif /* __ACPI_PCI_H__ */

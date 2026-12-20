@@ -40,40 +40,46 @@ static void set_machine_mode(void)
 			    machine.apic_enabled ? "APIC" : "PIC");
 }
 
-static ACPI_STATUS init_acpica(void)
+static ACPI_STATUS init_acpica(const char **stage)
 {
 	ACPI_STATUS status;
 
+	*stage = "AcpiInitializeSubsystem";
 	status = AcpiInitializeSubsystem();
 	if (ACPI_FAILURE(status))
 		return status;
 
+	*stage = "AcpiInitializeTables";
 	status = AcpiInitializeTables(NULL, 16, FALSE);
 	if (ACPI_FAILURE(status))
 		return status;
 
+	*stage = "AcpiLoadTables";
 	status = AcpiLoadTables();
 	if (ACPI_FAILURE(status))
 		return status;
 
+	*stage = "AcpiEnableSubsystem";
 	status = AcpiEnableSubsystem(0);
 	if (ACPI_FAILURE(status))
 		return status;
 
+	*stage = "AcpiInitializeObjects";
 	status = AcpiInitializeObjects(0);
 	if (ACPI_FAILURE(status))
 		return status;
 
 	set_machine_mode();
-	
-	pci_scan_devices();
-
-	return AE_OK;
+	*stage = "AcpiGetDevices";
+	return pci_scan_devices();
 }
 
 void init_acpi(void)
 {
 	ACPI_STATUS acpi_err;
+	const char *stage;
+
+	acpi_enabled = 0;
 	/* test conditions for acpi */
 	if (sys_getmachine(&machine)) {
 		printf("ACPI: no machine\n");
@@ -88,13 +94,13 @@ void init_acpi(void)
 		return;
 	}
 
-	if ((acpi_err = init_acpica()) == AE_OK) {
+	if ((acpi_err = init_acpica(&stage)) == AE_OK) {
 		acpi_enabled = 1;
 		printf("ACPI: ACPI enabled\n");
 	}
 	else {
-		acpi_enabled = 0;
-		printf("ACPI: ACPI failed with err %d\n", acpi_err);
+		printf("ACPI: ACPI failed with err %u at %s\n",
+		    (unsigned)acpi_err, stage);
 	}
 }
 
@@ -147,10 +153,16 @@ int main(void)
 
 		switch (((struct acpi_request_hdr *)&m)->request) {
 		case ACPI_REQ_GET_IRQ:
-			do_get_irq(&m);
+			if (acpi_enabled)
+				do_get_irq(&m);
+			else
+				((struct acpi_get_irq_resp *)&m)->irq = -1;
 			break;
 		case ACPI_REQ_MAP_BRIDGE:
-			do_map_bridge(&m);
+			if (acpi_enabled)
+				do_map_bridge(&m);
+			else
+				((struct acpi_map_bridge_resp *)&m)->err = ENODEV;
 			break;
 		default:
 			printf("ACPI: ignoring unsupported request %d "
