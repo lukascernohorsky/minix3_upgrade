@@ -7,6 +7,9 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 src = (root / "minix/kernel/arch/i386/apic.c").read_text()
 
+arch = (root / "minix/kernel/arch/i386/arch_smp.c").read_text()
+assert "if (phys_copy((phys_bytes)trampoline," in arch
+assert "if (phys_copy((phys_bytes)&__ap_id," in arch
 defs = '\n'.join(line for line in src.splitlines() if line.startswith(
     ('#define APIC_ICR_', '#define IS_SET', '#define IS_CLEAR')))
 code = '''
