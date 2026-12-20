@@ -116,13 +116,20 @@ pit2_wait(unsigned level)
 	return -1;
 }
 
-static int
-estimate_cpu_freq_pit2(u64_t *freq)
+int
+estimate_cpu_freq_pit2(u64_t *freq, u32_t *bus_hz)
 {
 	unsigned saved = inb(PORT_B);
 	unsigned control = saved & ~(PIT2_GATE | PIT2_SPEAKER);
 	u64_t begin, end, delta;
 	int result = -1;
+#ifdef USE_APIC
+	u32_t first = 0, last = 0;
+	u64_t rate = 0;
+#else
+	if (bus_hz != NULL)
+		return -1;
+#endif
 
 	outb(PORT_B, control);
 	outb(TIMER_MODE, PIT2_MODE0);
@@ -131,11 +138,26 @@ estimate_cpu_freq_pit2(u64_t *freq)
 	if (pit2_wait(0) != 0)
 		goto out;
 
+#ifdef USE_APIC
+	if (bus_hz != NULL)
+		first = lapic_read(LAPIC_TIMER_CCR);
+#endif
 	read_tsc_64(&begin);
 	outb(PORT_B, control | PIT2_GATE);
 	if (pit2_wait(PIT2_OUT) != 0)
 		goto out;
 	read_tsc_64(&end);
+#ifdef USE_APIC
+	if (bus_hz != NULL) {
+		last = lapic_read(LAPIC_TIMER_CCR);
+		if (!last || first <= last)
+			goto out;
+		/* Widen before multiplying. PIT2_COUNT is nonzero and fixed. */
+		rate = (u64_t)(first - last) * TIMER_FREQ / PIT2_COUNT;
+		if (rate < 1000000U || rate > 0xffffffffU)
+			goto out;
+	}
+#endif
 
 	if (end <= begin)
 		goto out;
@@ -146,6 +168,10 @@ estimate_cpu_freq_pit2(u64_t *freq)
 	*freq = delta * TIMER_FREQ / PIT2_COUNT;
 	if (*freq < 1000)
 		goto out;
+#ifdef USE_APIC
+	if (bus_hz != NULL)
+		*bus_hz = (u32_t)rate;
+#endif
 	result = 0;
 out:
 	outb(PORT_B, (inb(PORT_B) & ~(PIT2_GATE | PIT2_SPEAKER)) |
@@ -196,7 +222,7 @@ estimate_cpu_freq(void)
 			    ticks, PROBE_TICKS);
 	}
 
-	if (cpu_freq < 1000 && estimate_cpu_freq_pit2(&cpu_freq) != 0) {
+	if (cpu_freq < 1000 && estimate_cpu_freq_pit2(&cpu_freq, NULL) != 0) {
 		printf("MINIX clock: PIT channel 2 calibration failed\n");
 		return -1;
 	}
