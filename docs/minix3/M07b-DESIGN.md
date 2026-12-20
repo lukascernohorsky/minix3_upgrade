@@ -37,3 +37,9 @@ Do implementačního PR přiložit revizi a konfiguraci sestavení, příkazy, v
 ## English summary
 
 Combine the online CPU check and a bounded fork/mapping workload in one guest. Retain the seed and first mismatch for replay. Host test passed with a deliberate worker failure as a negative control. Use --runtime-check vm-smp with --installed --ahci and --cpus. Native SMP and shared-memory tests remain pending.
+
+## Více procesorů po [CI #79](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50621027575)
+
+Všechny tři virtuální stroje dosáhly shellu. Překlad jádra postrádal CONFIG_SMP a výchozí nastavení jádra vypínalo APIC. Rozšířený profil nyní předává sestavení celé distribuce `-V CONFIG_SMP=yes -V CONFIG_MAX_CPUS=8` a používá oddělený klíč obrazů. U sestavení s CONFIG_SMP je APIC implicitně zapnutý. Explicitní `no_apic=1` vypíná i SMP. Běžné jednoprocesorové sestavení zachovává původní nastavení.
+
+Původní smp-2, smp-4 a smp-8 ponechávají PC a AHCI. Vypisují očekávaný i skutečný výsledek hw.ncpuonline a vyžadují přesnou shodu. Samostatný vm-smp-4 ověří také test74 na Q35. Prošla hostitelská matice `python3 releasetools/test_qa_minix_runtime.py`, kontrola syntaxe workflow a čtyři kombinace profilu a opětovného použití nástrojů. Nativní překlad, spuštění dalších CPU a regresní boot jednoho CPU vyžadují nové CI s extended_runtime=true.
