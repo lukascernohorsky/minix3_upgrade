@@ -1,6 +1,14 @@
 # M06b – Zprovoznění ACPICA a ověření vypnutí
 
-**Návrh implementace k revizi.** Výchozí stav [build-e2e @ 0f55511](https://github.com/lukascernohorsky/minix3_upgrade/tree/0f55511ba9b5c00e78c83fd809a87977c02f8fac). Popisované změny a kritéria čekají na implementaci a ověření.
+**Návrh implementace k revizi.** Výchozí stav [build-e2e @ 0f55511](https://github.com/lukascernohorsky/minix3_upgrade/tree/0f55511ba9b5c00e78c83fd809a87977c02f8fac). Stav první implementace je popsán níže.
+
+## První implementace
+
+Služba zapíše první neúspěšný krok a kód ACPICA. Chybu AcpiGetDevices předává volajícímu. Při nedokončené inicializaci vrací pro IRQ hodnotu -1 a pro mapování mostu ENODEV. Volitelná metoda _PIC si zachovává dosavadní chování.
+
+Lokální test spustíte z kořene repozitáře příkazem `python3 releasetools/test_acpica_init.py`.
+
+Hostitelský test kompiluje části skutečného kódu s náhradou firmware. Prošlo šest vynucených chyb, APIC, PIC a chybějící RSDP. Zbývá nativní sestavení, ověření IPC, mapování a vypnutí.
 
 ## Výchozí stav
 
@@ -28,4 +36,4 @@ Do implementačního PR přiložit revizi a konfiguraci sestavení, příkazy, v
 
 ## English summary
 
-Keep AML in the ACPI service. Check table discovery, service readiness and QMP-confirmed shutdown independently. This proposal changes documentation only. The acceptance checklist above is pending.
+Keep AML in the ACPI service. Check table discovery, service readiness and QMP-confirmed shutdown independently. Host C test covered six failed stages, APIC, PIC and missing RSDP. Native service build, IPC and shutdown still need a guest.
