@@ -4,6 +4,10 @@ on:
     branches: [build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id, test/full-e2e]
   workflow_dispatch:
     inputs:
+      extended_runtime:
+        description: Include full suite plus ACPI shutdown, SMP, compilers, parallel VM and RS refresh
+        type: boolean
+        default: false
       full:
         description: Run BIOS/UEFI, USB to SATA, runtime, and all reinstall scenarios
         type: boolean
@@ -33,7 +37,8 @@ jobs:
     timeout-minutes: 180
     env:
       JOBS: '2'
-      FULL_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true }}
+      FULL_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
+      EXTENDED_CI: ${{ inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
       CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
       MINIX_REQUIRE_UEFI_ACPI: '1'
       MINIX_REQUIRE_RTC: '1'
@@ -66,7 +71,7 @@ jobs:
           python3 -m py_compile releasetools/ci_cache_keys.py releasetools/test_minix_accounts.py releasetools/test_minix_bios.py releasetools/test_minix_uefi.py
           python3 releasetools/test_minix_accounts.py
           python3 releasetools/test_qemu_poweroff.py
-          python3 -m py_compile releasetools/qa_minix_runtime.py
+          python3 releasetools/test_qa_minix_runtime.py
           python3 releasetools/test_ci_uefi_install.py
           python3 releasetools/test_build_minix_uefi_usb.py
           sh releasetools/test_setup_mountpoint.sh
@@ -379,6 +384,20 @@ jobs:
             cat "$out/vm-runtime-results.tsv" >> "$GITHUB_STEP_SUMMARY"
           fi
           test "$rc" -eq 0
+      - name: Check additional runtime scenarios on fresh SATA snapshots
+        id: extended-runtime
+        if: ${{ !cancelled() && env.EXTENDED_CI == 'true' && steps.usb-install.outputs.installed == 'true' }}
+        shell: bash
+        env:
+          MINIX_TEST_HEADLESS: '1'
+          USB_TEST_WORK: ${{ steps.usb-install.outputs.work }}
+        run: |
+          test -n "$USB_TEST_WORK"
+          out="$RUNNER_TEMP/minix-results/extended-runtime"
+          python3 releasetools/qa_minix_runtime.py --additional-only --smp \
+            "$USB_TEST_WORK/sata.img" minix_x86_uefi.img \
+            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$out" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify USB and installed SATA display and keyboard from the same image
         id: usb-display
         if: ${{ !cancelled() && steps.usb-build.outcome == 'success' && (env.FULL_CI == 'true' || github.ref == 'refs/heads/test/uefi-usb-installer' || github.ref == 'refs/heads/fix/vm-unmap-prefix' || github.ref == 'refs/heads/fix/signal-runtime') }}
@@ -520,6 +539,10 @@ jobs:
           result=0
           {
             echo '### Full MINIX acceptance suite'
+            if [[ "$EXTENDED_CI" == true ]]; then
+              printf -- '- Extended runtime: %s\n' '${{ steps.extended-runtime.outcome }}'
+              [[ '${{ steps.extended-runtime.outcome }}' == success ]] || result=1
+            fi
             printf -- '- BIOS / UEFI HDD / UEFI CD and installation: %s\n' '${{ steps.boot-test.outcome }}'
             [[ '${{ steps.boot-test.outcome }}' == success ]] || result=1
             printf -- '- Serial console and clean USB to SATA, POSIX and runtime: %s\n' '${{ steps.usb-install.outcome }}'
