@@ -440,10 +440,16 @@ if args.runtime_check:
         'test "$rc" = 0')
     # Only a non-core driver, on a disposable snapshot. RS refresh
     # terminates/restarts this service; ensure the device works afterwards.
+    # A restarted random driver returns EAGAIN until it has enough entropy.
+    # Do not retry a failed refresh, a short read or any other device error.
     probes["service-refresh"] = (
-        'dd if=/dev/urandom of=/dev/null bs=32 count=1 && '
-        'minix-service refresh random && '
-        'dd if=/dev/urandom of=/dev/null bs=32 count=1')
+        'read32() { tries=$1; while :; do '
+        'if msg=$(LC_ALL=C dd if=/dev/urandom of=/dev/null bs=32 count=1 2>&1); '
+        'then echo "$msg"; echo "$msg" | grep -qx "1+0 records out"; return $?; fi; '
+        'echo "$msg"; case "$msg" in *"Resource temporarily unavailable"*) '
+        'test "$tries" -gt 0 || return 1; tries=$((tries-1)); sleep 1 || return 1;; '
+        '*) return 1;; esac; done; }; '
+        'read32 0 && minix-service refresh random && read32 30')
     # The isolation probe must signal its own child, not the parent shell.
     probes["isolation"] = "sh -c 'kill -SEGV $$; exit 0' & p=$!; wait \"$p\"; test \"$?\" -gt 128"
     marker = nonce + "-runtime"
