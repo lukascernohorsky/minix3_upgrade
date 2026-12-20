@@ -53,11 +53,28 @@ int do_getinfo(struct proc * caller, message * m_ptr)
   vir_bytes src_vir; 
   int nr_e, nr, r;
   int wipe_rnd_bin = -1;
+  int online;
+  uint64_t ticks[MINIX_CPUSTATES];
   struct proc *p;
   struct rusage r_usage;
 
   /* Set source address and length based on request type. */
   switch (m_ptr->m_lsys_krn_sys_getinfo.request) {
+    case GET_NCPUONLINE: {
+#ifdef CONFIG_SMP
+	unsigned int cpu;
+
+	online = 0;
+	for (cpu = 0; cpu < ncpus; cpu++)
+		if (cpu_is_ready(cpu))
+			online++;
+#else
+	online = 1;
+#endif
+	length = sizeof(online);
+	src_vir = (vir_bytes)&online;
+	break;
+    }
     case GET_MACHINE: {
         length = sizeof(struct machine);
         src_vir = (vir_bytes) &machine;
@@ -190,11 +207,14 @@ int do_getinfo(struct proc * caller, message * m_ptr)
         break;
     }
     case GET_CPUTICKS: {
-	uint64_t ticks[MINIX_CPUSTATES];
 	unsigned int cpu;
 	cpu = (unsigned int)m_ptr->m_lsys_krn_sys_getinfo.val_len2_e;
 	if (cpu >= CONFIG_MAX_CPUS)
 		return EINVAL;
+#ifdef CONFIG_SMP
+	if (cpu >= ncpus || !cpu_is_ready(cpu))
+		return EINVAL;
+#endif
 	get_cpu_ticks(cpu, ticks);
 	length = sizeof(ticks);
 	src_vir = (vir_bytes)ticks;
