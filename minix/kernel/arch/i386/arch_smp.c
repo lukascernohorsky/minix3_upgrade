@@ -218,12 +218,7 @@ static void ap_finish_booting(void)
 	/* inform the world of our presence. */
 	ap_cpu_ready = cpu;
 
-	/*
-	 * Finish processor initialisation.  CPUs must be excluded from running.
-	 * lapic timer calibration locks and unlocks the BKL because of the
-	 * nested interrupts used for calibration. Therefore BKL is not good
-	 * enough, the boot_lock must be held.
-	 */
+	/* Serialize the shared PIT channel 2 across booting CPUs. */
 	spinlock_lock(&boot_lock);
 	BKL_LOCK();
 
