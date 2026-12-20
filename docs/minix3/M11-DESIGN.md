@@ -1,6 +1,14 @@
 # M11 – Obnova služby po neočekávaném ukončení
 
-**Návrh implementace k revizi.** Výchozí stav [build-e2e @ 0f55511](https://github.com/lukascernohorsky/minix3_upgrade/tree/0f55511ba9b5c00e78c83fd809a87977c02f8fac). Popisované změny a kritéria čekají na implementaci a ověření.
+**Návrh implementace k revizi.** Výchozí stav [build-e2e @ 0f55511](https://github.com/lukascernohorsky/minix3_upgrade/tree/0f55511ba9b5c00e78c83fd809a87977c02f8fac). Stav první implementace je popsán níže.
+
+## První implementace
+
+Samostatná služba `rsprobe` po čerstvém startu zavolá sef_exit(1) až po návratu ze sef_startup. Po SEF_INIT_RESTART čeká na zprávy. Nepřidává příkaz pro pád ani se neinstaluje do produkčního obrazu.
+
+Lokální test spustíte z kořene repozitáře příkazem `python3 releasetools/rs_probe/test_probe.py`.
+
+Hostitelská náhrada SEF a kontrola pořadí značek prošly. Pro nativní ověření sestavit `releasetools/rs_probe` pomocí nbmake-i386 v připraveném stromu. Do jednorázového hosta zkopírovat rsprobe a rsprobe.conf do /tmp. Na samostatné sériové konzoli spustit `echo RS_PROBE_BEGIN` a `minix-service up /tmp/rsprobe -config /tmp/rsprobe.conf`. Po hlášení restarted ověřit odezvu systému a spustit `minix-service down rsprobe && echo RS_PROBE_DOWN_OK`. Při chybě zahodit snapshot. Na hostiteli spustit `python3 releasetools/rs_probe/check.py serial.log`. RS může zachovat endpoint. Značky samy nedokládají obnovu klientského IPC, grantů ani chování při opakovaných pádech.
 
 ## Výchozí stav
 
@@ -29,4 +37,4 @@ Do implementačního PR přiložit revizi a konfiguraci sestavení, příkazy, v
 
 ## English summary
 
-Exercise unexpected termination of a disposable test service. Check endpoint replacement, client recovery and restart throttling separately from controlled refresh. This proposal changes documentation only. The acceptance checklist above is pending.
+Exercise unexpected termination of a disposable test service. Check endpoint replacement, client recovery and restart throttling separately from controlled refresh. The SEF stub and transcript checks passed. This standalone test service exits after fresh initialization only. Real RS restart, grant cleanup and client reconnection remain unverified.
