@@ -1,6 +1,14 @@
 # M08b – Uživatelský ovladač xHCI pro i386
 
-**Návrh implementace k revizi.** Výchozí stav [build-e2e @ 0f55511](https://github.com/lukascernohorsky/minix3_upgrade/tree/0f55511ba9b5c00e78c83fd809a87977c02f8fac). Popisované změny a kritéria čekají na implementaci a ověření.
+**Návrh implementace k revizi.** Výchozí stav [build-e2e @ 0f55511](https://github.com/lukascernohorsky/minix3_upgrade/tree/0f55511ba9b5c00e78c83fd809a87977c02f8fac). Stav první implementace je popsán níže.
+
+## První implementace
+
+Hlavička `minix/drivers/usb/usbd/base/i386/xhci_ring.h` eviduje pozice v jednosegmentové příkazové frontě. Poslední TRB je vyhrazen pro Link a jedna další pozice odlišuje plný a prázdný stav. Volající serializuje přístup, uchovává údaje požadavku a při wrap nastaví Link s Toggle Cycle.
+
+Lokální test spustíte z kořene repozitáře příkazem `sh releasetools/test_xhci_ring.sh`.
+
+Hostitelský test prošel pro 3000 dvojic odebrání a vložení, chybné pořadí, duplicitu a starou generaci. Generace je softwarová, hardware ji nevrací. Před novým použitím adres je nutné zastavit DMA a vyprázdnit události. Kód zatím není připojen k řadiči. PCI, TRB, DMA, IRQ a enumerace zbývají.
 
 ## Výchozí stav
 
@@ -29,4 +37,4 @@ Do implementačního PR přiložit revizi a konfiguraci sestavení, příkazy, v
 
 ## English summary
 
-Port the USB service boundary to i386, then implement xHCI enumeration and bulk transfers against a secondary disk before enabling root boot. This proposal changes documentation only. The acceptance checklist above is pending.
+Port the USB service boundary to i386, then implement xHCI enumeration and bulk transfers against a secondary disk before enabling root boot. Host test passed for 3000 retire/reserve pairs and invalid tickets. This is serialized bookkeeping only. DMA, controller reset, event processing and enumeration remain pending.
