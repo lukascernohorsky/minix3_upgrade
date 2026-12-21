@@ -959,6 +959,15 @@ blocksizebytes="`expr $blocksize '*' 1024`"
 
 bootsectors=$BOOTXXSECTS
 
+# UEFI upgrade may have waited for user input since the initial media check.
+# Recheck before partitioning or formatting an existing MINIX installation.
+if [ "$uefi_mode" = U ]; then
+    current_kb=$(check_sets "$sets") && [ "$current_kb" = "$USRKB" ] || {
+        echo "Reinstall aborted before formatting. Check installation USB or CD and restart setup." >&2
+        exit 1
+    }
+fi
+
 if [ -z "$uefi_disk" ]; then
     # Revalidate immediately before any legacy bootstrap/partition writes.
     autopart -C "/dev/${primary%p?}" || exit 1

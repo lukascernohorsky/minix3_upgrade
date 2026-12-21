@@ -51,4 +51,24 @@ rc=0
 USER=root sh "$work/setup" </dev/null > "$work/out" 2>&1 || rc=$?
 test "$rc" = 1
 grep -q 'Setup aborted before disk selection' "$work/out"
+# Simulate losing a set after initial validation. Never execute disk tools.
+sed -n '/^# UEFI upgrade may have waited/,/^fi$/p' "$src" > "$work/preformat"
+test -s "$work/preformat"
+preformat()
+(
+    uefi_mode=U
+    sets=$dir
+    USRKB=3
+    . "$work/preformat"
+)
+preformat
+mv "$dir/minix-base.count" "$work/count"
+if preformat; then exit 1; fi
+mv "$work/count" "$dir/minix-base.count"
+echo 4096 > "$dir/minix-base.size"
+if preformat; then exit 1; fi
+echo 1025 > "$dir/minix-base.size"
+echo damaged > "$dir/minix-kernel.tgz"
+if preformat; then exit 1; fi
+test "$(cat "$target/marker")" = untouched
 echo 'Setup archive fixtures passed'
