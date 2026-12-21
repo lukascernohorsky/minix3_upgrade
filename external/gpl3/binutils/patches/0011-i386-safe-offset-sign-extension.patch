@@ -1,0 +1,68 @@
+--- a/gas/config/tc-i386.c
++++ b/gas/config/tc-i386.c
+@@ -1809,8 +1809,7 @@
+ #ifndef BFD64
+   return 1;
+ #else
+-  return (!(((offsetT) -1 << 31) & num)
+-	  || (((offsetT) -1 << 31) & num) == ((offsetT) -1 << 31));
++  return num >= (-2147483647L - 1) && num <= 2147483647L;
+ #endif
+ }				/* fits_in_signed_long() */
+ 
+@@ -1820,10 +1819,22 @@
+ #ifndef BFD64
+   return 1;
+ #else
+-  return (num & (((offsetT) 2 << 31) - 1)) == num;
++  return num >= 0 && (addressT) num <= 0xffffffffUL;
+ #endif
+ }				/* fits_in_unsigned_long() */
+ 
++/* Interpret the low 32 bits as a signed value.  Avoid shifts into or
++   beyond the sign bit of offsetT, which is 32 bits on i386 MINIX.  */
++static INLINE offsetT
++sign_extend_32 (offsetT num)
++{
++  addressT low = (addressT) num & (addressT) 0xffffffffUL;
++
++  if (low & (addressT) 0x80000000UL)
++    return -1 - (offsetT) ((~low) & (addressT) 0x7fffffffUL);
++  return (offsetT) low;
++}
++
+ static INLINE int
+ fits_in_imm4 (offsetT num)
+ {
+@@ -3811,12 +3822,10 @@
+ 		  (((i.op[op].imms->X_add_number & 0xffff) ^ 0x8000) - 0x8000);
+ 	      }
+ 	    if ((i.types[op].bitfield.imm32)
+-		&& ((i.op[op].imms->X_add_number & ~(((offsetT) 2 << 31) - 1))
+-		    == 0))
++		&& fits_in_unsigned_long (i.op[op].imms->X_add_number))
+ 	      {
+-		i.op[op].imms->X_add_number = ((i.op[op].imms->X_add_number
+-						^ ((offsetT) 1 << 31))
+-					       - ((offsetT) 1 << 31));
++		i.op[op].imms->X_add_number =
++		  sign_extend_32 (i.op[op].imms->X_add_number);
+ 	      }
+ 	    i.types[op]
+ 	      = operand_type_or (i.types[op],
+@@ -3899,13 +3908,12 @@
+ 		i.types[op].bitfield.disp64 = 0;
+ 	      }
+ 	    if (i.types[op].bitfield.disp32
+-		&& (op_disp & ~(((offsetT) 2 << 31) - 1)) == 0)
++		&& fits_in_unsigned_long (op_disp))
+ 	      {
+ 		/* If this operand is at most 32 bits, convert
+ 		   to a signed 32 bit number and don't use 64bit
+ 		   displacement.  */
+-		op_disp &= (((offsetT) 2 << 31) - 1);
+-		op_disp = (op_disp ^ ((offsetT) 1 << 31)) - ((addressT) 1 << 31);
++		op_disp = sign_extend_32 (op_disp);
+ 		i.types[op].bitfield.disp64 = 0;
+ 	      }
+ 	    if (!op_disp && i.types[op].bitfield.baseindex)
