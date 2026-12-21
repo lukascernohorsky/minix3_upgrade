@@ -151,7 +151,7 @@ static void smp_start_aps(void)
 
 		while (lapic_read(LAPIC_TIMER_CCR)) {
 			if (ap_cpu_ready == cpu) {
-				cpu_set_flag(cpu, CPU_IS_READY);
+				cpu_set_flag(cpu, CPU_HAS_ENTERED);
 				break;
 			}
 		}
@@ -230,8 +230,9 @@ static void ap_finish_booting(void)
 {
 	unsigned cpu = cpuid;
 
-	/* inform the world of our presence. */
-	ap_cpu_ready = cpu;
+	/* The BSP may reuse the trampoline now. This is not online status. */
+	barrier();
+	ap_cpu_ready = (int)cpu;
 
 	/*
 	 * Finish processor initialisation.  CPUs must be excluded from running.
@@ -242,11 +243,10 @@ static void ap_finish_booting(void)
 	spinlock_lock(&boot_lock);
 	BKL_LOCK();
 
-	printf("CPU %d is up\n", cpu);
-
 	cpu_identify();
 
-	lapic_enable(cpu);
+	if (!lapic_enable(cpu))
+		panic("SMP: cannot enable LAPIC on CPU %u", cpu);
 	fpu_init();
 
 	if (app_cpu_init_timer(system_hz)) {
@@ -259,6 +259,7 @@ static void ap_finish_booting(void)
 	get_cpulocal_var(bill_ptr) = get_cpulocal_var_ptr(idle_proc);
 
 	ap_boot_finished(cpu);
+	printf("CPU %u is up\n", cpu);
 	spinlock_unlock(&boot_lock);
 
 	switch_to_user();

@@ -34,7 +34,7 @@ void wait_for_APs_to_finish_booting(void)
 
 	/* check how many cpus are actually alive */
 	for (i = 0 ; i < ncpus ; i++) {
-		if (cpu_test_flag(i, CPU_IS_READY))
+		if (cpu_test_flag(i, CPU_IS_READY | CPU_HAS_ENTERED))
 			n++;
 	}
 	if (n != ncpus)
@@ -50,6 +50,12 @@ void wait_for_APs_to_finish_booting(void)
 
 void ap_boot_finished(unsigned cpu)
 {
+	/* Called with the BKL after LAPIC, FPU, timer and idle setup. */
+	assert(cpu < ncpus && cpu_test_flag(cpu, CPU_HAS_ENTERED));
+	assert(!cpu_is_ready(cpu));
+	cpu_clear_flag(cpu, CPU_HAS_ENTERED);
+	cpu_set_flag(cpu, CPU_IS_READY);
+	barrier();
 	ap_cpus_booted++;
 }
 

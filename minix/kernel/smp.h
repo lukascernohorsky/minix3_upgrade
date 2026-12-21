@@ -30,6 +30,7 @@ void smp_init(void);
 
 #define CPU_IS_BSP	1
 #define CPU_IS_READY	2
+#define CPU_HAS_ENTERED	4	/* on a private stack, awaiting the BKL */
 
 struct cpu {
 	u32_t flags;
