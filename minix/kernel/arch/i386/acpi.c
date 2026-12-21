@@ -10,7 +10,9 @@
 #define MAX_RSDT 256
 #define MAX_SDT_SIZE (16U * 1024 * 1024)
 #define MAX_RSDP_SIZE 4096
-#define SLP_EN_CODE (1 << 13)
+#define SLP_EN_CODE (1U << 13)
+#define SLP_TYP_MASK (7U << 10)
+#define ACPI_PM1_GBL_RLS (1U << 2)
 #define ACPI_HW_REDUCED (1U << 20)
 
 static struct acpi_rsdp acpi_rsdp;
@@ -373,11 +375,21 @@ void __k_unpaged_acpi_poweroff(void)
 
 void acpi_poweroff(void)
 {
-	if (pm1a_cnt_blk == 0) {
+	u16_t cnta, cntb = 0;
+	const unsigned clear = SLP_TYP_MASK | SLP_EN_CODE | ACPI_PM1_GBL_RLS;
+
+	if (pm1a_cnt_blk == 0)
 		return;
-	}
-	outw(pm1a_cnt_blk, slp_typa | SLP_EN_CODE);
-	if (pm1b_cnt_blk != 0) {
-		outw(pm1b_cnt_blk, slp_typb | SLP_EN_CODE);
-	}
+
+	cnta = (inw(pm1a_cnt_blk) & ~clear) | slp_typa;
+	if (pm1b_cnt_blk != 0)
+		cntb = (inw(pm1b_cnt_blk) & ~clear) | slp_typb;
+
+	/* Program both sleep types before asserting either sleep enable. */
+	outw(pm1a_cnt_blk, cnta);
+	if (pm1b_cnt_blk != 0)
+		outw(pm1b_cnt_blk, cntb);
+	outw(pm1a_cnt_blk, cnta | SLP_EN_CODE);
+	if (pm1b_cnt_blk != 0)
+		outw(pm1b_cnt_blk, cntb | SLP_EN_CODE);
 }
