@@ -225,7 +225,8 @@ void idt_copy_vectors(struct gate_table_s * first);
 void idt_copy_vectors_pic(void);
 void idt_reload(void);
 
-EXTERN void * k_stacks_start;
+/* Address of the stack reservation in mpx.S. */
+extern char k_stacks_start;
 extern void * k_stacks;
 
 #define get_k_stack_top(cpu)	((void *)(((char*)(k_stacks)) \
