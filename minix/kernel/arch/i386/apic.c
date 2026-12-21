@@ -580,6 +580,19 @@ static int lapic_enable_in_msr(void)
 	return 1;
 }
 
+/* LVTER is local even though the interrupt gate is shared. */
+static void lapic_error_vector(int enable)
+{
+	u32_t val = lapic_read(LAPIC_LVTER);
+
+	val &= ~(0xffU | APIC_ICR_INT_MASK);
+	val |= APIC_ERROR_INT_VECTOR;
+	if (!enable)
+		val |= APIC_ICR_INT_MASK;
+	lapic_write(LAPIC_LVTER, val);
+	(void) lapic_read(LAPIC_LVTER);
+}
+
 int lapic_enable(unsigned cpu)
 {
 	u32_t val, nlvt;
@@ -622,8 +635,12 @@ int lapic_enable(unsigned cpu)
 	val = lapic_read(LAPIC_DFR) | 0xF0000000;
 	lapic_write (LAPIC_DFR, val);
 
-	val = lapic_read (LAPIC_LVTER) & 0xFFFFFF00;
-	lapic_write (LAPIC_LVTER, val);
+	/* Only APs already have the BSP's completed IDT at this point. */
+#ifdef CONFIG_SMP
+	lapic_error_vector(cpu != bsp_cpu_id);
+#else
+	lapic_error_vector(0);
+#endif
 
 	nlvt = (lapic_read(LAPIC_VERSION)>>16) & 0xFF;
 
@@ -779,8 +796,6 @@ static void lapic_set_dummy_handlers(void)
 /* Build descriptors for interrupt gates in IDT. */
 void apic_idt_init(const int reset)
 {
-	u32_t val;
-
 	/* Set up idt tables for smp mode.
 	 */
 	int is_bsp;
@@ -811,12 +826,8 @@ void apic_idt_init(const int reset)
 	idt_copy_vectors(gate_table_smp);
 #endif
 
-	/* Setup error interrupt vector */
-	val = lapic_read(LAPIC_LVTER);
-	val |= APIC_ERROR_INT_VECTOR;
-	val &= ~ APIC_ICR_INT_MASK;
-	lapic_write(LAPIC_LVTER, val);
-	(void) lapic_read(LAPIC_LVTER);
+	/* The shared gate is installed. Unmask the BSP's local vector. */
+	lapic_error_vector(1);
 
 	/* configure the timer interupt handler */
 	if (is_bsp) {
