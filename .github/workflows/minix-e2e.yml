@@ -94,6 +94,7 @@ jobs:
           sh releasetools/test_efi_acpi.sh
           sh releasetools/test_efi_disk.sh
           python3 releasetools/test_kernel_symbol_ownership.py
+          python3 releasetools/test_vm_phys_ranges.py
           python3 releasetools/test_m07m.py
           for probe in releasetools/test_m07{j,k,l}.py; do
             if [[ -f "$probe" ]]; then python3 "$probe"; fi
