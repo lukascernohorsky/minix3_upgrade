@@ -61,7 +61,7 @@ touch "$target/bin/sh"
 chmod +x "$target/bin/sh"
 extract_sets "$dir" "$target"
 # Stop the script at the first possible interactive stage even if it regresses.
-sed -e "s|^sets=.*|sets=$work/missing|" -e '/^# Find out what we are running from/,$d' "$src" > "$work/setup"
+sed -e "s|^sets=.*|sets=$work/missing|" -e '/^# \/etc\/mtab is a compatibility/,$d' "$src" > "$work/setup"
 echo 'exit 77' >> "$work/setup"
 rc=0
 USER=root sh "$work/setup" </dev/null > "$work/out" 2>&1 || rc=$?
