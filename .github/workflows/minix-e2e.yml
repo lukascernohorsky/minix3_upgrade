@@ -264,6 +264,25 @@ jobs:
           # Finish fetching and patching before any parallel library make starts.
           sh external/gpl3/binutils/fetch.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/01-binutils-sources.log"
           python3 releasetools/test_binutils_i386_offsets.py
+      - name: Prepare Texinfo sources before release
+        if: steps.image-cache-check.outputs.reused != 'true'
+        shell: bash
+        run: |
+          # Restoring the host binaries does not restore the GNU source tree.
+          # The release still builds makedoc with MKTOOLS=no.
+          if [ ! -d gnu/dist/texinfo ]; then
+            archive=gnu/dist/texinfo-4.8.tar.bz2
+            if [ ! -f "$archive" ]; then
+              curl --fail --silent --show-error --location --retry 3 \
+                https://ftp.gnu.org/gnu/texinfo/texinfo-4.8.tar.bz2 -o "$archive.tmp"
+              mv "$archive.tmp" "$archive"
+            fi
+            printf '%s  %s\n' f6bb61fb9c1d6a65523c786a4a74ab61e455420469e09a86929f2d403d9a21bb "$archive" | sha256sum --strict -c -
+            sh gnu/dist/fetch.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/01-texinfo-sources.log"
+          fi
+          for source in info/makedoc.c lib/xexit.c lib/xmalloc.c lib/xstrdup.c; do
+            test -s "gnu/dist/texinfo/$source"
+          done
       - name: Build complete release
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash
