@@ -17,7 +17,7 @@ code = '''
 typedef uint32_t u32_t, vir_bytes, phys_bytes;
 #define IOAPIC_REDIR_TABLE 16
 #define APIC_ICR_INT_MASK (1U<<16)
-''' + header[header.index('struct io_apic {'):header.index('EXTERN struct io_apic')] + '''
+''' + header[header.index('struct io_apic {'):header.index('extern struct io_apic')] + '''
 static struct io_apic io_apic[3];
 static unsigned writes, reads;
 static u32_t ioapic_read(unsigned addr, unsigned reg) {
