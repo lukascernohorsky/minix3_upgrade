@@ -330,6 +330,7 @@ int do_map_phys(message *m)
 	vir_bytes len;
 	phys_bytes startaddr;
 	size_t offset;
+	uint64_t rounded;
 
 	target = m->m_lsys_vm_map_phys.ep;
 	len = m->m_lsys_vm_map_phys.len;
@@ -342,7 +343,18 @@ int do_map_phys(message *m)
 	if((r=vm_isokendpt(target, &n)) != OK)
 		return EINVAL;
 
-	startaddr = (vir_bytes)m->m_lsys_vm_map_phys.phaddr;
+	startaddr = m->m_lsys_vm_map_phys.phaddr;
+	offset = startaddr % VM_PAGE_SIZE;
+
+	/* Check the inclusive physical end, then the aligned length before
+	 * either the permission query or any narrowing arithmetic. The last
+	 * physical page is valid; its exclusive end need not be representable. */
+	if (len - 1 > (phys_bytes)-1 - startaddr ||
+	    len > (vir_bytes)-1 - offset ||
+	    !vm_checked_round_up((uint64_t)len + offset, VM_PAGE_SIZE,
+	    (vir_bytes)-1, &rounded) ||
+	    rounded - 1 > (phys_bytes)-1 - (startaddr - offset))
+		return EINVAL;
 
 	/* First check permission, then round range down/up. Caller can't
 	 * help it if we can't map in lower than page granularity.
@@ -355,12 +367,8 @@ int do_map_phys(message *m)
 
 	vmp = &vmproc[n];
 
-	offset = startaddr % VM_PAGE_SIZE;
-	len += offset;
 	startaddr -= offset;
-
-	if(len % VM_PAGE_SIZE)
-		len += VM_PAGE_SIZE - (len % VM_PAGE_SIZE);
+	len = (vir_bytes)rounded;
 
 	if(!(vr = map_page_region(vmp, VM_MMAPBASE, VM_MMAPTOP, len,
 		VR_DIRECT | VR_WRITABLE, 0, &mem_type_directphys))) {
@@ -592,6 +600,11 @@ int do_munmap(message *m)
 			sys_diagctl_stacktrace(target);
 	                return EFAULT;
 		}
+		/* These requests remove the complete mapping, not a byte
+		 * range. An interior address plus vr->length would extend
+		 * beyond this region and could unmap its neighbour. */
+		if (addr != vr->vaddr)
+			return EFAULT;
 		len = vr->length;
 	} else len = m->VMUM_LEN; /* map_unmap_range checks rounding. */
 
