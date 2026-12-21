@@ -9,12 +9,13 @@
 #include "arch_smp.h"
 #include "spinlock.h"
 
-/* number of CPUs (execution strands in the system */
-EXTERN unsigned ncpus;
+/* SMP state is defined in smp.c, not allocated by table.c. */
+/* number of CPUs (execution strands in the system) */
+extern unsigned ncpus;
 /* Number of virtual strands per physical core */
-EXTERN unsigned ht_per_core;
+extern unsigned ht_per_core;
 /* which cpu is bootstrapping */
-EXTERN unsigned bsp_cpu_id;
+extern unsigned bsp_cpu_id;
 
 #define cpu_is_bsp(cpu)	(bsp_cpu_id == cpu)
 
@@ -36,7 +37,7 @@ struct cpu {
 	u32_t flags;
 };
 
-EXTERN struct cpu cpus[CONFIG_MAX_CPUS];
+extern struct cpu cpus[CONFIG_MAX_CPUS];
 
 #define cpu_set_flag(cpu, flag)	do { cpus[cpu].flags |= (flag); } while(0)
 #define cpu_clear_flag(cpu, flag) do { cpus[cpu].flags &= ~(flag); } while(0)
