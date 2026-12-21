@@ -219,6 +219,16 @@ void	syslogp_r(int, struct syslog_data *, const char *, const char *,
     const char *, ...) __RENAME(__syslogp_r60) __printflike(5, 6);
 void	vsyslogp_r(int, struct syslog_data *, const char *, const char *,
     const char *, __va_list) __RENAME(__vsyslogp_r60) __printflike(5, 0);
+/* MINIX already exports these signal-safe implementations with the
+ * leading-underscore names from libc's namespace.h. Keep that ABI. */
+void	syslog_ss(int, struct syslog_data *, const char *, ...)
+    __RENAME(_syslog_ss) __printflike(3, 4);
+void	vsyslog_ss(int, struct syslog_data *, const char *, __va_list)
+    __RENAME(_vsyslog_ss) __printflike(3, 0);
+void	syslogp_ss(int, struct syslog_data *, const char *, const char *,
+    const char *, ...) __RENAME(_syslogp_ss) __printflike(5, 6);
+void	vsyslogp_ss(int, struct syslog_data *, const char *, const char *,
+    const char *, __va_list) __RENAME(_vsyslogp_ss) __printflike(5, 0);
 #endif
 void	syslogp(int, const char *, const char *, const char *, ...)
     __printflike(4, 5);
