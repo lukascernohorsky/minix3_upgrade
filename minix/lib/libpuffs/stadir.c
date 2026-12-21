@@ -64,7 +64,7 @@ int fs_stat(ino_t ino_nr, struct stat *statbuf)
  *===========================================================================*/
 int fs_statvfs(struct statvfs *st)
 {
-  struct puffs_statvfs svfs = {0};
+  struct puffs_statvfs svfs = { .f_flag = 0 };
 
   if (global_pu->pu_ops.puffs_fs_statvfs == NULL ||
       global_pu->pu_ops.puffs_fs_statvfs(global_pu, &svfs) != 0) {

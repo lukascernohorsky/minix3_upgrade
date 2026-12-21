@@ -403,13 +403,15 @@ ENTRY(restore_user_context_sysenter)
 	mov	AXREG(%ebp), %eax	/* trap return value */
 	mov	BXREG(%ebp), %ebx	/* secondary return value */
 
-        /* restore PSW */
-        movl    PSWREG(%ebp), %edi      /* load desired PSW to EDI */
-        push    %edi
-        popf
-
-	sti				/* enable interrupts */
-	sysexit				/* jump to EIP in user */
+	/* The saved user PSW has IF set. A timer interrupt after POPF
+	 * would take the idle path and reacquire the BKL before we leave
+	 * the kernel. Keep IF clear so STI shadows exactly SYSEXIT. */
+	movl	PSWREG(%ebp), %edi
+	andl	$~IF_MASK, %edi
+	push	%edi
+	popf
+	sti
+	sysexit
 
 ENTRY(restore_user_context_syscall)
 	/* return to userspace using sysret.
@@ -419,10 +421,12 @@ ENTRY(restore_user_context_syscall)
 	 */
 	mov	4(%esp), %ebp		/* retrieve proc ptr arg */
 
-        /* restore PSW (before we switch to user stack!) */
-        movl    PSWREG(%ebp), %edi      /* load desired PSW to EDI */
-        push    %edi
-        popf
+	/* Legacy 32-bit SYSRET sets IF on return. Do not enable IRQs
+	 * here, especially while ESP is being changed to the user stack. */
+	movl	PSWREG(%ebp), %edi
+	andl	$~IF_MASK, %edi
+	push	%edi
+	popf
 
 	mov	PCREG(%ebp), %ecx	/* sysret restores EIP using ECX */
 	mov	SPREG(%ebp), %esp	/* restore ESP directly */

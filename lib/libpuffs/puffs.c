@@ -672,7 +672,7 @@ puffs_init(struct puffs_ops *pops, const char *mntfromname,
 {
 	struct puffs_usermount *pu;
 	struct puffs_kargs *pargs;
-	struct puffs_statvfs initial_svfs = {0};
+	struct puffs_statvfs initial_svfs = { .f_flag = 0 };
 	int sverrno;
 
 	if (puffsname == PUFFS_DEFER)
