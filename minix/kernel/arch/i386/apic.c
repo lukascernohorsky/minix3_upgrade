@@ -311,7 +311,7 @@ static void ioapic_disable(struct io_apic * ioapic)
 {
 	unsigned p;
 	
-	for (p = 0; p < io_apic->pins; p++) {
+	for (p = 0; p < ioapic->pins; p++) {
 		u32_t low_32, hi_32;
 		low_32 = ioapic_read((u32_t)ioapic->addr,
 				(uint8_t) (IOAPIC_REDIR_TABLE + p * 2));
@@ -838,11 +838,30 @@ void apic_idt_init(const int reset)
 
 }
 
+/* IOREGSEL is eight bits. Each pin consumes two adjacent registers. */
+static int ioapic_range_valid(const struct io_apic *ioa, unsigned n)
+{
+	unsigned i, first = ioa[n].gsi_base, pins = ioa[n].pins;
+
+	if (!pins || pins > (256U - IOAPIC_REDIR_TABLE) / 2 ||
+	    first > ~0U - (pins - 1))
+		return 0;
+	for (i = 0; i < n; i++) {
+		unsigned other = ioa[i].gsi_base;
+		if (ioa[n].paddr == ioa[i].paddr ||
+		    (first >= other ? first - other < ioa[i].pins :
+		    other - first < pins))
+			return 0;
+	}
+	return 1;
+}
+
 static int acpi_get_ioapics(struct io_apic * ioa, unsigned * nioa, unsigned max)
 {
 	unsigned n = 0;
 	struct acpi_madt_ioapic * acpi_ioa;
 
+	*nioa = 0;
 	while (n < max) {
 		acpi_ioa = acpi_get_ioapic_next();
 		if (acpi_ioa == NULL)
@@ -856,12 +875,21 @@ static int acpi_get_ioapics(struct io_apic * ioa, unsigned * nioa, unsigned max)
 		ioa[n].gsi_base = acpi_ioa->global_int_base;
 		ioa[n].pins = ((ioapic_read(ioa[n].addr,
 				IOAPIC_VERSION) & 0xff0000) >> 16)+1;
+		if (!ioapic_range_valid(ioa, n)) {
+			printf("IO APIC: invalid or overlapping range at GSI %u, %u pins\n",
+			    ioa[n].gsi_base, ioa[n].pins);
+			return 0;
+		}
 		printf("IO APIC idx %d id %d addr 0x%lx paddr 0x%lx pins %d\n",
 				n, acpi_ioa->id, ioa[n].addr, ioa[n].paddr,
 				ioa[n].pins);
 		n++;
 	}
 
+	if (n == max && acpi_get_ioapic_next() != NULL) {
+		printf("IO APIC: controller table exceeds capacity\n");
+		return 0;
+	}
 	*nioa = n;
 	return n;
 }
@@ -1151,8 +1179,7 @@ void ioapic_set_irq(unsigned irq)
 
 	for (ioa = 0; ioa < nioapics; ioa++) {
 		if (io_apic[ioa].gsi_base <= irq &&
-				io_apic[ioa].gsi_base +
-				io_apic[ioa].pins > irq) {
+				irq - io_apic[ioa].gsi_base < io_apic[ioa].pins) {
 			u32_t hi_32, low_32;
 
 			io_apic_irq[irq].ioa = &io_apic[ioa];
@@ -1164,9 +1191,10 @@ void ioapic_set_irq(unsigned irq)
 			/*
 			 * route the interrupts to the bsp by default
 			 */
-			hi_32 = bsp_lapic_id << 24;
+			hi_32 = (u32_t)bsp_lapic_id << 24;
 			ioapic_redirt_entry_write((void *) io_apic[ioa].addr,
 					io_apic_irq[irq].pin, hi_32, low_32);
+			return;
 		}
 	}
 }

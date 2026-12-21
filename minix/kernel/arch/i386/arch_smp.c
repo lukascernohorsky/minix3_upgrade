@@ -331,7 +331,7 @@ void smp_init (void)
 	int bsp;
 
 	/* read the MP configuration */
-	if (!discover_cpus()) {
+	if (!cpu_feature_apic_on_chip() || !discover_cpus()) {
 		ncpus = 1;
 		goto uniproc_fallback;
 	}
