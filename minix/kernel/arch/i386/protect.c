@@ -302,7 +302,6 @@ void prot_load_selectors(void)
    * everything is set up the same except for the TSS that is per-CPU.
    */
   x86_lgdt(&gdt_desc);	/* Load gdt */ 
-  idt_init();
   idt_reload();
   x86_lldt(LDT_SELECTOR); 	/* Load bogus ldt */
   x86_ltr(TSS_SELECTOR(booting_cpu));
@@ -350,6 +349,9 @@ void prot_init(void)
    * let's replace them with the ones from our own GDT so we test
    * right away whether they work as expected.
    */
+  /* Only the BSP builds the shared IDT. APs load the installed gates
+   * without overwriting IOAPIC vectors with legacy PIC handlers. */
+  idt_init();
   prot_load_selectors();
 
   /* Set up a new post-relocate bootstrap pagetable so that
