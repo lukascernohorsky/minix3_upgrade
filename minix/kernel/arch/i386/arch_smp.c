@@ -169,46 +169,60 @@ static void smp_start_aps(void)
 	NOT_REACHABLE;
 }
 
-void smp_halt_cpu (void) 
+/* No scheduler ticks are required during shutdown. Also bound the number
+ * of polls in case the local timer is stuck. The ordinary IPI path waits
+ * indefinitely for the ICR, so use a dedicated shutdown transaction. */
+static int stop_peer(unsigned cpu)
 {
-	NOT_IMPLEMENTED;
+	unsigned polls = 10000000;
+	u32_t hi;
+
+	cpu_down = -1;
+	barrier();
+	lapic_set_timer_one_shot(1000000);
+	while (lapic_read(LAPIC_ICR1) & APIC_ICR_DELIVERY_PENDING) {
+		if (!--polls || !lapic_read(LAPIC_TIMER_CCR))
+			return 0;
+		arch_pause();
+	}
+
+	hi = lapic_read(LAPIC_ICR2) & 0x00ffffffU;
+	lapic_write(LAPIC_ICR2, hi | ((u32_t)cpuid2apicid[cpu] << 24));
+	lapic_write(LAPIC_ICR1, APIC_ICR_DEST_FIELD | APIC_SMP_CPU_HALT_VECTOR);
+	while (cpu_down != (int)cpu) {
+		if (!--polls || !lapic_read(LAPIC_TIMER_CCR))
+			return 0;
+		arch_pause();
+	}
+	barrier();
+	return 1;
 }
 
-void smp_shutdown_aps(void)
+int smp_shutdown_aps(void)
 {
 	unsigned cpu;
 
-	if (ncpus == 1)
-		goto exit_shutdown_aps;
-
-	/* we must let the other cpus enter the kernel mode */
-	BKL_UNLOCK();
-
-	for (cpu = 0; cpu < ncpus; cpu++) {
-		if (cpu == cpuid)
-			continue;
-		if (!cpu_test_flag(cpu, CPU_IS_READY)) {
-			printf("CPU %d didn't boot\n", cpu);
-			continue;
+	if (ncpus > 1) {
+		/* The target must acquire and release the kernel lock. */
+		BKL_UNLOCK();
+		for (cpu = 0; cpu < ncpus; cpu++) {
+			if (cpu == cpuid || !cpu_is_ready(cpu))
+				continue;
+			if (!stop_peer(cpu)) {
+				printf("SMP: timeout stopping CPU %u, APIC %u\n",
+				    cpu, (unsigned)cpuid2apicid[cpu]);
+				/* Do not claim a stopped CPU or tear down shared
+				 * interrupt routing while a peer may still run. */
+				return 0;
+			}
+			cpu_clear_flag(cpu, CPU_IS_READY);
 		}
-
-		cpu_down = -1;
-		barrier();
-		apic_send_ipi(APIC_SMP_CPU_HALT_VECTOR, cpu, APIC_IPI_DEST);
-		/* wait for the cpu to be down */
-		while (cpu_down != cpu);
-		printf("CPU %d is down\n", cpu);
-		cpu_clear_flag(cpu, CPU_IS_READY);
 	}
-
-exit_shutdown_aps:
 	ioapic_disable_all();
-
 	lapic_disable();
-
-	ncpus = 1; /* hopefully !!! */
+	ncpus = 1;
 	lapic_addr = lapic_eoi_addr = 0;
-	return;
+	return 1;
 }
 
 static void ap_finish_booting(void)
@@ -367,12 +381,17 @@ uniproc_fallback:
 	
 void arch_smp_halt_cpu(void)
 {
-	/* say that we are down */
-	cpu_down = cpuid;
-	barrier();
-	/* unlock the BKL and don't continue */
+	unsigned cpu = cpuid;
+
+	/* The interrupt handler has acknowledged the IPI and stopped its
+	 * timer. Publish completion only after relinquishing the kernel lock.
+	 * halt_cpu() enables interrupts and is unsuitable for a stopped AP. */
+	__asm__ volatile ("cli" ::: "memory");
 	BKL_UNLOCK();
-	for(;;);
+	barrier();
+	cpu_down = (int)cpu;
+	for (;;)
+		__asm__ volatile ("hlt" ::: "memory");
 }
 
 void arch_send_smp_schedule_ipi(unsigned cpu)

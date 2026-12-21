@@ -379,8 +379,12 @@ void minix_shutdown(int how)
    * such a state that we can perform the whole boot process once restarted from
    * monitor again
    */
-  if (ncpus > 1)
-	  smp_shutdown_aps();
+  if (ncpus > 1 && !smp_shutdown_aps()) {
+	  /* A peer did not acknowledge. Skip shared controller teardown
+	   * and preserve the original halt, reset or poweroff request. */
+	  stop_local_timer();
+	  arch_shutdown(how);
+  }
 #endif
   hw_intr_disable_all();
   stop_local_timer();
