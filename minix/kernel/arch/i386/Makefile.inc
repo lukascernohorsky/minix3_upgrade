@@ -49,7 +49,7 @@ CPPFLAGS.subr_prf.c+= -DLIBSA_PRINTF_LONGLONG_SUPPORT -DLIBSA_PRINTF_WIDTH_SUPPO
 # that must live in their own unique namespace.
 #
 .for unpaged_obj in head.o pre_init.o direct_tty_utils.o \
-	pg_utils.o klib.o utility.o arch_reset.o \
+	pg_utils.o klib.o utility.o arch_reset_unpaged.o \
 	io_inb.o io_outb.o \
 	${MINLIB_OBJS_UNPAGED} ${MINC_OBJS_UNPAGED} ${SYS_OBJS_UNPAGED}
 
@@ -71,6 +71,10 @@ ORIG_UNPAGED_OBJS += ${unpaged_obj}
 .endfor
 
 CLEANFILES+= ${ORIG_UNPAGED_OBJS}
+
+# The wrapper includes the common implementation. Rebuild it on changes
+# to that source or to the headers tracked by the normal object.
+arch_reset_unpaged.o: ${HERE}/arch_reset_unpaged.c ${HERE}/arch_reset.c arch_reset.o
 
 SRCS+=	mpx.S arch_clock.c arch_do_vmctl.c arch_system.c \
 	klib.S memory.c protect.c direct_tty_utils.c arch_reset.c pg_utils.c
