@@ -98,6 +98,7 @@ jobs:
           python3 releasetools/test_acpi_os_memory.py
           sh releasetools/test_efi_disk.sh
           python3 releasetools/test_kernel_symbol_ownership.py
+          python3 releasetools/test_vm_phys_ranges.py
           python3 releasetools/test_m07m.py
           python3 releasetools/test_puffs_statvfs.py
           for probe in releasetools/test_m07{j,k,l}.py; do
