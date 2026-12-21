@@ -257,6 +257,7 @@ jobs:
           # A toolchain cache contains executables, not the fetched source tree.
           # Finish fetching and patching before any parallel library make starts.
           sh external/gpl3/binutils/fetch.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/01-binutils-sources.log"
+          python3 releasetools/test_binutils_i386_offsets.py
       - name: Build complete release
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash
