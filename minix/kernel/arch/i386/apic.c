@@ -992,8 +992,8 @@ int apic_send_startup_ipi(unsigned cpu, phys_bytes trampoline)
 			if (!timeout) return -1;
 		}
 
-		/* skip this one and continue with another cpu */
-		if (errstatus)
+		/* Delivery may have completed before the first ICR poll. */
+		if (errstatus || lapic_errstatus())
 			return -1;
 	}
 
@@ -1041,7 +1041,7 @@ int apic_send_init_ipi(unsigned cpu, phys_bytes trampoline)
 		if (!timeout) return -1;
 	}
 
-	if (errstatus) 
+	if (errstatus || lapic_errstatus())
 		return -1; /* to continue with a new processor */
 
 	/* clear error state register. */
@@ -1066,7 +1066,7 @@ int apic_send_init_ipi(unsigned cpu, phys_bytes trampoline)
 		if (!timeout) return -1;
 	}
 
-	if (errstatus) 
+	if (errstatus || lapic_errstatus())
 		return -1; /* with the new processor */
 
 	/* clear error state register.  */
