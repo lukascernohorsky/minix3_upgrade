@@ -97,15 +97,14 @@
 
 #include "kernel/kernel.h"
 
-EXTERN vir_bytes lapic_addr;
-EXTERN vir_bytes lapic_eoi_addr;
-EXTERN int ioapic_enabled;
-EXTERN int bsp_lapic_id;
+/* APIC state is defined in apic.c. */
+extern vir_bytes lapic_addr;
+extern vir_bytes lapic_eoi_addr;
+extern int ioapic_enabled;
+extern int bsp_lapic_id;
 
 #define MAX_NR_IOAPICS		32
 #define MAX_IOAPIC_IRQS		64
-
-EXTERN int ioapic_enabled;
 
 struct io_apic {
 	unsigned	id;
@@ -116,10 +115,10 @@ struct io_apic {
 	unsigned	gsi_base;
 };
 
-EXTERN struct io_apic io_apic[MAX_NR_IOAPICS];
-EXTERN unsigned nioapics;
+extern struct io_apic io_apic[MAX_NR_IOAPICS];
+extern unsigned nioapics;
 
-EXTERN u32_t lapic_addr_vaddr; /* we remember the virtual address here until we
+extern u32_t lapic_addr_vaddr; /* we remember the virtual address here until we
 				  switch to paging */
 
 int lapic_enable(unsigned cpu);
@@ -127,14 +126,10 @@ void ioapic_unmask_irq(unsigned irq);
 void ioapic_mask_irq(unsigned irq);
 void ioapic_reset_pic(void);
 
-EXTERN int ioapic_enabled;
-EXTERN unsigned nioapics;
-
 int lapic_microsec_sleep(unsigned count);
 void ioapic_disable_irqs(u32_t irqs);
 void ioapic_enable_irqs(u32_t irqs);
 
-int lapic_enable(unsigned cpu);
 void lapic_disable(void);
 
 void ioapic_disable_all(void);

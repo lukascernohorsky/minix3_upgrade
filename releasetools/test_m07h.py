@@ -17,10 +17,10 @@ code = '''
 #include <assert.h>
 typedef unsigned u32_t;
 #define CONFIG_MAX_CPUS 8
-#define EXTERN
 #define barrier() __sync_synchronize()
 static unsigned ncpus = 8, ap_cpus_booted;
 ''' + header[header.index('#define CPU_IS_BSP'):header.index('/*\n * Big Kernel Lock')] + \
+    'struct cpu cpus[CONFIG_MAX_CPUS];\n' + \
     src[src.index('void ap_boot_finished'):src.index('void smp_ipi_halt_handler')] + '''
 int main(void) {
     cpu_set_flag(0, CPU_IS_READY);
