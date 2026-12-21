@@ -92,6 +92,7 @@ jobs:
           sh releasetools/test_efi_rtc.sh
           sh releasetools/test_efi_firmware_clock.sh
           sh releasetools/test_efi_acpi.sh
+          python3 releasetools/test_acpi_os_memory.py
           sh releasetools/test_efi_disk.sh
           python3 releasetools/test_kernel_symbol_ownership.py
           python3 releasetools/test_m07m.py
