@@ -96,6 +96,8 @@ jobs:
           sh releasetools/test_usb_storage_limits.sh
           sh releasetools/test_nvme_wire.sh
           sh releasetools/test_blockdriver_mbr.sh
+          python3 releasetools/test_m07o.py
+          if [[ -f releasetools/test_m07n.py ]]; then python3 releasetools/test_m07n.py; fi
           python3 releasetools/test_gpt_probe.py
           python3 releasetools/test_gpt_setup.py
           sh releasetools/test_devsize.sh
