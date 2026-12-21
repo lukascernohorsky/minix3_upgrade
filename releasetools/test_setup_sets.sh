@@ -15,9 +15,26 @@ reject()
     if check_sets "$dir"; then echo "accepted invalid media" >&2; exit 1; fi
     test "$(cat "$target/marker")" = untouched
 }
+pax()
+{
+    case "$1" in
+        -Oz)
+            test "$#" -eq 5 && test "$2" = -E && test "$3" = 0 &&
+                test "$4" = -f || return 2
+            tar -tzf "$5"
+            ;;
+        -Orz)
+            echo "$3" >> "$work/calls"
+            return "${failure:-0}"
+            ;;
+        *) return 2 ;;
+    esac
+}
 reject
+mkdir "$work/archive"
 for name in minix-base minix-kernel; do
-    echo "$name" | gzip > "$dir/$name.tgz"
+    echo "$name" > "$work/archive/$name"
+    tar -czf "$dir/$name.tgz" -C "$work/archive" "$name"
     echo '    1' > "$dir/$name.count"
     echo 1025 > "$dir/$name.size"
 done
@@ -33,7 +50,6 @@ reject
 echo broken > "$dir/minix-base.tgz"
 reject
 mv "$work/saved" "$dir/minix-base.tgz"
-pax() { test "$1" = -Orz || exit 2; echo "$3" >> "$work/calls"; return "${failure:-0}"; }
 failure=9
 if extract_sets "$dir" "$target"; then exit 1; fi
 test "$(wc -l < "$work/calls")" -eq 1
@@ -68,7 +84,12 @@ mv "$work/count" "$dir/minix-base.count"
 echo 4096 > "$dir/minix-base.size"
 if preformat; then exit 1; fi
 echo 1025 > "$dir/minix-base.size"
-echo damaged > "$dir/minix-kernel.tgz"
+cp "$dir/minix-kernel.tgz" "$work/kernel.tgz"
+printf '%s\n' 'valid gzip, not a tar archive' | gzip > "$dir/minix-kernel.tgz"
+gzip -t "$dir/minix-kernel.tgz"
+reject
 if preformat; then exit 1; fi
+cp "$work/kernel.tgz" "$dir/minix-kernel.tgz"
+preformat
 test "$(cat "$target/marker")" = untouched
 echo 'Setup archive fixtures passed'
