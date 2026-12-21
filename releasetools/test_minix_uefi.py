@@ -675,7 +675,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         "-chardev", f"socket,id=console,path={sockpath},server=on,wait=on",
         "-serial", "chardev:console",
         "-qmp", f"unix:{qmppath},server=on,wait=off",
-        "-d", "guest_errors,cpu_reset" if args.runtime_check else "cpu_reset",
+        "-d", "guest_errors,cpu_reset" if args.runtime_check else "int,cpu_reset",
         "-D", str(logdir / "uefi-cpu-reset.log"),
     ], stdout=qlog, stderr=subprocess.STDOUT)
     phase = "boot"

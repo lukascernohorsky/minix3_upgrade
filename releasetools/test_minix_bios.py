@@ -292,7 +292,7 @@ def boot(label, extra, *, install=False, installed=False):
                 "qemu-system-i386", "-accel", "tcg", "-m", "512",
                 "-display", "none", "-nic", "none",
                 "-no-reboot", "-serial", "file:" + str(serial),
-                "-d", "cpu_reset", "-D", str(out / (label + "-cpu-reset.log")),
+                "-d", "int,cpu_reset", "-D", str(out / (label + "-cpu-reset.log")),
                 "-qmp", "unix:" + str(sockpath) + ",server=on,wait=off",
             ] + ([] if install else ["-snapshot"]) + extra, stdout=log, stderr=subprocess.STDOUT)
             for _ in range(100):
