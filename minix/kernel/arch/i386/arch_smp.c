@@ -176,6 +176,12 @@ static void smp_start_aps(void)
 
 	outb(RTC_INDEX, 0xF);
 	outb(RTC_IO, 0);
+	/* A break (including a failed trampoline ID copy) leaves
+	 * the BSP waiting for APs that were never started. */
+	if (cpu < ncpus) {
+		printf("SMP: incomplete launch at CPU %u\n", cpu);
+		reset();
+	}
 
 	if (failed)
 		reset();

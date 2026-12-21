@@ -104,6 +104,10 @@ jobs:
           sh releasetools/test_setup_gpt.sh
           python3 releasetools/test_legacy_guard.py
           sh releasetools/test_autopart_regions.sh
+          for probe in releasetools/test_m07{p,q,r,s}.py; do
+            if [[ -f "$probe" ]]; then python3 "$probe"; fi
+          done
+          python3 releasetools/test_m07t.py
           sh releasetools/test_vm_checked_range.sh
           python3 releasetools/test_minix_uefi_display.py --self-test
       - name: Host prerequisites
