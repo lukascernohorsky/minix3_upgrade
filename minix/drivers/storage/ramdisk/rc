@@ -7,9 +7,12 @@ FSCK=/bin/fsck_mfs
 ACPI=/service/acpi
 
 if [ X`sysenv arch` = Xi386 ]
-then	if [ -e $ACPI -a -n "`sysenv acpi`" ]
+then
+	# PCI in APIC mode needs the ACPI service, even without an acpi
+	# boot parameter (APIC is the default in SMP builds).
+	if [ -x "$ACPI" ]
 	then
-		minix-service -c up $ACPI
+		minix-service -c up "$ACPI"
 	fi
 	minix-service -c up /service/pci -dev /dev/pci
 
