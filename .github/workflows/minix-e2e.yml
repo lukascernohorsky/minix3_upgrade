@@ -77,6 +77,7 @@ jobs:
           for probe in releasetools/test_m06c.py releasetools/test_m07{c,e}.py; do
             if [[ -f "$probe" ]]; then python3 "$probe"; fi
           done
+          python3 releasetools/test_libc_spawn_actions.py
           python3 releasetools/test_qa_minix_runtime.py
           for probe in releasetools/test_m07{u,v,w}.py; do
             if [[ -f "$probe" ]]; then python3 "$probe"; fi

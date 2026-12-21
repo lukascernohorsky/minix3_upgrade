@@ -70,6 +70,8 @@ posix_spawn_file_actions_destroy(posix_spawn_file_actions_t *fa)
 	for (i = 0; i < fa->len; i++) {
 		if (fa->fae[i].fae_action == FAE_OPEN)
 			free(fa->fae[i].fae_path);
+		else if (fa->fae[i].fae_action == FAE_CHDIR)
+			free(fa->fae[i].fae_chdir_path);
 	}
 
 	free(fa->fae);
