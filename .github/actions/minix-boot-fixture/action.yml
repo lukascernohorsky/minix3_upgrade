@@ -1,0 +1,44 @@
+name: Restore MINIX CI fixture
+description: Restore verified images built by this workflow run
+inputs:
+  installed:
+    description: Also restore the clean installation's SATA snapshot
+    default: 'false'
+  qemu:
+    description: Install QEMU test prerequisites
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: minix-ci-boot-fixture
+        path: ${{ runner.temp }}/minix-boot-fixture
+    - name: Verify and restore boot images
+      shell: bash
+      run: |
+        fixture="$RUNNER_TEMP/minix-boot-fixture"
+        (cd "$fixture" && sha256sum --check SHA256SUMS)
+        tar -xzf "$fixture/images.tar.gz"
+        sha256sum --check .ci-fixture-sha256
+        mkdir -p "$RUNNER_TEMP/minix-results"
+    - uses: actions/download-artifact@v4
+      if: inputs.installed == 'true'
+      with:
+        name: minix-ci-installed-sata
+        path: ${{ runner.temp }}/minix-installed-fixture
+    - name: Restore installed SATA
+      if: inputs.installed == 'true'
+      shell: bash
+      run: |
+        fixture="$RUNNER_TEMP/minix-installed-fixture"
+        (cd "$fixture" && sha256sum --check SHA256SUMS)
+        mkdir -p "$RUNNER_TEMP/minix-sata"
+        tar -xzf "$fixture/sata.tar.gz" -C "$RUNNER_TEMP/minix-sata"
+        test -s "$RUNNER_TEMP/minix-sata/sata.img"
+    - name: Install QEMU prerequisites
+      if: inputs.qemu == 'true'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso binutils

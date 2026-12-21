@@ -31,20 +31,53 @@ on:
         default: false
 permissions:
   contents: read
+env:
+  JOBS: '2'
+  FULL_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
+  EXTENDED_CI: ${{ inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
+  CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
+  MINIX_REQUIRE_UEFI_ACPI: '1'
+  MINIX_REQUIRE_RTC: '1'
+  LC_ALL: C
+  TZ: UTC
 jobs:
   build:
     runs-on: ubuntu-22.04
     timeout-minutes: 180
-    env:
-      JOBS: '2'
-      FULL_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
-      EXTENDED_CI: ${{ inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
-      CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
-      MINIX_REQUIRE_UEFI_ACPI: '1'
-      MINIX_REQUIRE_RTC: '1'
-      LC_ALL: C
-      TZ: UTC
+    outputs:
+      boot: ${{ steps.plan.outputs.boot }}
+      usb: ${{ steps.plan.outputs.usb }}
+      mbr: ${{ steps.plan.outputs.mbr }}
+      gpt_r: ${{ steps.plan.outputs.gpt_r }}
+      gpt_f: ${{ steps.plan.outputs.gpt_f }}
+      extended: ${{ steps.plan.outputs.extended }}
+      publish: ${{ steps.plan.outputs.publish }}
+      publish_failed: ${{ steps.plan.outputs.publish_failed }}
     steps:
+      - name: Select CI lanes
+        id: plan
+        shell: bash
+        env:
+          REQUEST_REINSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.reinstall }}
+          REQUEST_GPT: ${{ inputs.gpt_reinstall }}
+          REQUEST_FAILED_IMAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_failed_images }}
+        run: |
+          targeted=false
+          case "$GITHUB_REF" in
+            refs/heads/test/uefi-usb-installer|refs/heads/fix/vm-unmap-prefix|refs/heads/fix/signal-runtime) targeted=true ;;
+          esac
+          yesif() { if "$@"; then echo true; else echo false; fi; }
+          full() { [[ "$FULL_CI" == true ]]; }
+          {
+            echo "boot=$(if full || ! $targeted; then echo true; else echo false; fi)"
+            echo "usb=$(if full || $targeted; then echo true; else echo false; fi)"
+            echo "mbr=$(if full || [[ "$REQUEST_REINSTALL" == true ]]; then echo true; else echo false; fi)"
+            echo "gpt_r=$(if full || [[ "$REQUEST_GPT" == R || "$REQUEST_GPT" == both ]]; then echo true; else echo false; fi)"
+            echo "gpt_f=$(if full || [[ "$REQUEST_GPT" == F || "$REQUEST_GPT" == both ]]; then echo true; else echo false; fi)"
+            echo "extended=$EXTENDED_CI"
+            echo "publish=$(yesif test "$targeted" = false)"
+            echo "publish_failed=$REQUEST_FAILED_IMAGES"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -377,131 +410,69 @@ jobs:
           key: ${{ steps.build-config.outputs.images_key }}
       - name: Build unified UEFI USB installer once
         id: usb-build
-        if: ${{ !cancelled() && (steps.image-cache-check.outputs.reused == 'true' || steps.image-manifest.outcome == 'success') && (env.FULL_CI == 'true' || (github.event_name == 'workflow_dispatch' && inputs.reinstall) || (github.event_name == 'workflow_dispatch' && (inputs.gpt_reinstall == 'R' || inputs.gpt_reinstall == 'F' || inputs.gpt_reinstall == 'both')) || github.ref == 'refs/heads/test/uefi-usb-installer' || github.ref == 'refs/heads/fix/vm-unmap-prefix' || github.ref == 'refs/heads/fix/signal-runtime') }}
+        if: steps.plan.outputs.usb == 'true' || steps.plan.outputs.mbr == 'true' || steps.plan.outputs.gpt_r == 'true' || steps.plan.outputs.gpt_f == 'true'
         shell: bash
         run: |
           bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso minix_x86_usb.img \
             "${{ steps.build-config.outputs.path }}/bin" 2>&1 | tee "$RUNNER_TEMP/minix-results/usb-build.log"
           test -s minix_x86_usb.img
-      - name: MBR USB reinstall and relocated boot
-        id: mbr-reinstall
-        if: ${{ !cancelled() && steps.usb-build.outcome == 'success' && (env.FULL_CI == 'true' || (github.event_name == 'workflow_dispatch' && inputs.reinstall)) }}
+
+      - name: Pack exact images and debug symbols for test jobs
         shell: bash
-        env:
-          MINIX_TEST_HEADLESS: '1'
         run: |
-          TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --reinstall minix_x86_usb.img \
-            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/mbr-reinstall"
-      - name: GPT USB reinstall R (preserve home)
-        id: gpt-reinstall-r
-        if: ${{ !cancelled() && steps.usb-build.outcome == 'success' && (env.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' && (inputs.gpt_reinstall == 'R' || inputs.gpt_reinstall == 'both')) }}
-        shell: bash
-        env:
-          MINIX_TEST_HEADLESS: '1'
-        run: |
-          TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --gpt --reinstall minix_x86_usb.img \
-            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-r"
-      - name: GPT USB reinstall F (format home)
-        id: gpt-reinstall-f
-        if: ${{ !cancelled() && steps.usb-build.outcome == 'success' && (env.FULL_CI == 'true' || github.event_name == 'workflow_dispatch' && (inputs.gpt_reinstall == 'F' || inputs.gpt_reinstall == 'both')) }}
-        shell: bash
-        env:
-          MINIX_TEST_HEADLESS: '1'
-        run: |
-          TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --gpt --reinstall --full-reinstall minix_x86_usb.img \
-            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-f"
-      - name: Verify clean USB RAM installation to SATA, no CD
-        id: usb-install
-        if: ${{ !cancelled() && steps.usb-build.outcome == 'success' && (env.FULL_CI == 'true' || github.ref == 'refs/heads/test/uefi-usb-installer' || github.ref == 'refs/heads/fix/vm-unmap-prefix' || github.ref == 'refs/heads/fix/signal-runtime') }}
-        shell: bash
-        env:
-          MINIX_TEST_HEADLESS: '1'
-        run: |
-          out="$RUNNER_TEMP/minix-results"
-          work=$(mktemp -d "$RUNNER_TEMP/usb-test.XXXXXX")
-          echo "work=$work" >> "$GITHUB_OUTPUT"
-          truncate -s 4G "$work/sata.img"
-          cp /usr/share/OVMF/OVMF_VARS.fd "$work/usb-vars.fd"
-          python3 releasetools/test_minix_uefi.py --install-to "$work/sata.img" --usb-install \
-            minix_x86_usb.img /usr/share/OVMF/OVMF_CODE.fd "$work/usb-vars.fd" "$out/usb-install"
-          echo "installed=true" >> "$GITHUB_OUTPUT"
-          rc=0
-          cp /usr/share/OVMF/OVMF_VARS.fd "$work/sata-vars.fd"
-          python3 releasetools/test_minix_uefi.py --installed --ahci "$work/sata.img" \
-            /usr/share/OVMF/OVMF_CODE.fd "$work/sata-vars.fd" "$out/usb-installed-ahci" || rc=$?
-          # Test newly built VM code, not the known-bad
-          # installation artifact used by minix-compiler-runtime.yml.
-          if [[ "$FULL_CI" == true || "$GITHUB_REF" == refs/heads/fix/vm-unmap-prefix || "$GITHUB_REF" == refs/heads/fix/signal-runtime ]]; then
-            printf 'probe\tram_mib\texit\n' > "$out/vm-runtime-results.tsv"
-            printf 'installed-posix\t512\t%s\n' "$rc" >> "$out/vm-runtime-results.tsv"
-            for spec in vm-prefix:2048 vm-range:2048 vm-unmap-ownership:2048 ldd-cc:2048 cc-version:2048 compile-run:2048 isolation:2048 ldd-cc:512 ldd-cc:1024; do
-              probe=${spec%:*}
-              ram=${spec#*:}
-              label="$probe-$ram"
-              mkdir -p "$out/$label"
-              cp /usr/share/OVMF/OVMF_VARS.fd "$work/$label-vars.fd"
-              if python3 releasetools/test_minix_uefi.py --installed --ahci \
-                --runtime-check "$probe" --runtime-memory "$ram" "$work/sata.img" \
-                /usr/share/OVMF/OVMF_CODE.fd "$work/$label-vars.fd" "$out/$label" \
-                2>&1 | tee "$out/$label/host.log"; then
-                result=0
-              else
-                result=$?
-                rc=1
-              fi
-              printf '%s\t%s\t%s\n' "$probe" "$ram" "$result" | tee -a "$out/vm-runtime-results.tsv"
+          fixture="$RUNNER_TEMP/minix-boot-fixture"
+          mkdir -p "$fixture" .ci-symbols
+          # Keep actual debug binaries when available, with boot modules as a
+          # fallback on a build that reused already verified cached images.
+          for obj in ../obj.i386/minix/kernel/kernel .ci-boot-modules/kernel; do
+            if test -f "$obj"; then cp -L "$obj" .ci-symbols/kernel; break; fi
+          done
+          if test -d ../obj.i386; then
+            for prog in pax readclock.drv readclock; do
+              while IFS= read -r -d '' exe; do
+                header=$(readelf -h "$exe" 2>/dev/null) || continue
+                grep -q 'Intel 80386' <<< "$header" || continue
+                grep -q 'EXEC (Executable file)' <<< "$header" || continue
+                label=$(printf '%s' "$exe" | tr '/' '_')
+                cp -L "$exe" ".ci-symbols/$label-$prog"
+              done < <(find ../obj.i386 -type f -name "$prog" ! -path '*/destdir.i386/*' ! -path '*/tooldir.*/*' -print0)
             done
-            cat "$out/vm-runtime-results.tsv" >> "$GITHUB_STEP_SUMMARY"
           fi
-          test "$rc" -eq 0
-      - name: Check additional runtime scenarios on fresh SATA snapshots
-        id: extended-runtime
-        if: ${{ !cancelled() && env.EXTENDED_CI == 'true' && steps.usb-install.outputs.installed == 'true' }}
-        shell: bash
-        env:
-          MINIX_TEST_HEADLESS: '1'
-          USB_TEST_WORK: ${{ steps.usb-install.outputs.work }}
-        run: |
-          test -n "$USB_TEST_WORK"
-          out="$RUNNER_TEMP/minix-results/extended-runtime"
-          python3 releasetools/qa_minix_runtime.py --additional-only --smp \
-            "$USB_TEST_WORK/sata.img" minix_x86_uefi.img \
-            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$out" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Verify USB and installed SATA display and keyboard from the same image
-        id: usb-display
-        if: ${{ !cancelled() && steps.usb-build.outcome == 'success' && (env.FULL_CI == 'true' || github.ref == 'refs/heads/test/uefi-usb-installer' || github.ref == 'refs/heads/fix/vm-unmap-prefix' || github.ref == 'refs/heads/fix/signal-runtime') }}
-        shell: bash
-        env:
-          USB_TEST_WORK: ${{ steps.usb-install.outputs.work }}
-          USB_TEST_INSTALLED: ${{ steps.usb-install.outputs.installed }}
-        run: |
-          out="$RUNNER_TEMP/minix-results"
-          vars=$(mktemp "$RUNNER_TEMP/usb-display-vars.XXXXXX")
-          trap 'rm -f "$vars"; if [ -n "$USB_TEST_WORK" ]; then rm -rf "$USB_TEST_WORK"; fi' EXIT
-          cp /usr/share/OVMF/OVMF_VARS.fd "$vars"
-          python3 releasetools/test_minix_uefi_display.py minix_x86_usb.img \
-            /usr/share/OVMF/OVMF_CODE.fd "$vars" "$out/usb-display"
-          test "$USB_TEST_INSTALLED" = true
-          cp /usr/share/OVMF/OVMF_VARS.fd "$vars"
-          python3 releasetools/test_minix_uefi_display.py --sata "$USB_TEST_WORK/sata.img" \
-            /usr/share/OVMF/OVMF_CODE.fd "$vars" "$out/sata-display"
-      - name: Package verified unified USB image
-        id: usb-package
-        if: ${{ !cancelled() && steps.usb-install.outcome == 'success' && steps.usb-display.outcome == 'success' }}
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/minix-usb-image"
-          sha256sum minix_x86_usb.img > "$RUNNER_TEMP/minix-usb-image/SHA256SUMS.raw"
-          gzip -1 -c minix_x86_usb.img > "$RUNNER_TEMP/minix-usb-image/minix_x86_usb.img.gz"
+          images=(minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso)
+          if test -s minix_x86_usb.img; then images+=(minix_x86_usb.img); fi
+          sha256sum "${images[@]}" > .ci-fixture-sha256
+          tar --sparse -czf "$fixture/images.tar.gz" .ci-fixture-sha256 .ci-symbols "${images[@]}"
+          (cd "$fixture" && sha256sum images.tar.gz > SHA256SUMS)
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() && steps.usb-package.outcome == 'success' }}
         with:
-          name: minix-usb-install-image
-          path: ${{ runner.temp }}/minix-usb-image
+          name: minix-ci-boot-fixture
+          path: ${{ runner.temp }}/minix-boot-fixture
           compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-build-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  boot:
+    name: BIOS and UEFI boot
+    needs: build
+    if: needs.build.outputs.boot == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
       - name: Verify native BIOS and UEFI boot and installation in QEMU
-        if: ${{ !cancelled() && (steps.image-cache-check.outputs.reused == 'true' || steps.image-manifest.outcome == 'success') && (env.FULL_CI == 'true' || (github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime')) }}
         id: boot-test
         shell: bash
         run: |
@@ -538,15 +509,10 @@ jobs:
         shell: bash
         run: |
           out="$RUNNER_TEMP/minix-results"
-          tools=(../obj.i386/tooldir.*/bin/i586-elf32-minix-addr2line)
-          a2l="${tools[0]}"
-          if ! test -x "$a2l"; then
-            echo "Target addr2line not found" | tee "$out/kernel-symbols.log"
-            exit 0
-          fi
-          nm="${a2l%addr2line}nm"
-          objdump="${a2l%addr2line}objdump"
-          readelf="${a2l%addr2line}readelf"
+          a2l=addr2line
+          nm=nm
+          objdump=objdump
+          readelf=readelf
           # Include the interrupted PC, not only the later spinlock sample.
           mapfile -t addresses < <(
             {
@@ -572,7 +538,7 @@ jobs:
                 "$a2l" -a -f -C -i -e "$exe" "0x$pc" || true
                 "$objdump" -d --start-address=$((addr-32)) --stop-address=$((addr+32)) "$exe" || true
               done
-            done < <(find ../obj.i386/minix/kernel -type f -name kernel -print0)
+            done < <(find .ci-symbols -type f -name kernel -print0)
           } 2>&1 | tee "$out/kernel-symbols.log"
       - name: Symbolize MINIX userspace boot crashes
         if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
@@ -584,15 +550,9 @@ jobs:
             echo "No observed userspace crash to symbolize" | tee "$out/boot-symbols.log"
             exit 0
           fi
-          # Use the unstripped target objects, not the host pax tool or stripped image.
-          tools=(../obj.i386/tooldir.*/bin/i586-elf32-minix-addr2line)
-          a2l="${tools[0]}"
-          if ! test -x "$a2l"; then
-            echo "Target addr2line not found" | tee "$out/boot-symbols.log"
-            exit 0
-          fi
-          nm="${a2l%addr2line}nm"
-          readelf="${a2l%addr2line}readelf"
+          a2l=addr2line
+          nm=nm
+          readelf=readelf
           {
             for prog in pax readclock.drv readclock; do
               while IFS= read -r -d '' exe; do
@@ -609,36 +569,366 @@ jobs:
                 # Preserve the complete address map for any new crash addresses.
                 name=$(printf '%s' "$exe" | tr '/ ' '__')
                 "$nm" -n "$exe" > "$out/$name.nm" 2>/dev/null || true
-              done < <(find ../obj.i386 -type f -name "$prog" ! -path '*/destdir.i386/*' ! -path '*/tooldir.*/*' -print0)
+              done < <(find .ci-symbols -type f -name "*-$prog" -print0)
             done
           } 2>&1 | tee "$out/boot-symbols.log"
-      - name: Require every full-suite test to pass
-        if: ${{ !cancelled() && env.FULL_CI == 'true' }}
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-boot-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  mbr-reinstall:
+    name: MBR USB reinstall and relocated boot
+    needs: build
+    if: needs.build.outputs.mbr == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+      - name: MBR USB reinstall and relocated boot
+        id: mbr-reinstall
+        shell: bash
+        env:
+          MINIX_TEST_HEADLESS: '1'
+        run: |
+          TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --reinstall minix_x86_usb.img \
+            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/mbr-reinstall"
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-mbr-reinstall-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  gpt-reinstall-r:
+    name: GPT USB reinstall R (preserve home)
+    needs: build
+    if: needs.build.outputs.gpt_r == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+      - name: GPT USB reinstall R (preserve home)
+        id: gpt-reinstall-r
+        shell: bash
+        env:
+          MINIX_TEST_HEADLESS: '1'
+        run: |
+          TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --gpt --reinstall minix_x86_usb.img \
+            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-r"
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-gpt-reinstall-r-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  gpt-reinstall-f:
+    name: GPT USB reinstall F (format home)
+    needs: build
+    if: needs.build.outputs.gpt_f == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+      - name: GPT USB reinstall F (format home)
+        id: gpt-reinstall-f
+        shell: bash
+        env:
+          MINIX_TEST_HEADLESS: '1'
+        run: |
+          TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --gpt --reinstall --full-reinstall minix_x86_usb.img \
+            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-f"
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-gpt-reinstall-f-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  usb-install:
+    name: Clean USB to SATA installation
+    needs: build
+    if: needs.build.outputs.usb == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+      - name: Verify clean USB RAM installation to SATA, no CD
+        id: usb-install
+        shell: bash
+        env:
+          MINIX_TEST_HEADLESS: '1'
+        run: |
+          out="$RUNNER_TEMP/minix-results"
+          work="$RUNNER_TEMP/minix-sata"
+          mkdir -p "$work"
+          truncate -s 4G "$work/sata.img"
+          cp /usr/share/OVMF/OVMF_VARS.fd "$work/usb-vars.fd"
+          python3 releasetools/test_minix_uefi.py --install-to "$work/sata.img" --usb-install \
+            minix_x86_usb.img /usr/share/OVMF/OVMF_CODE.fd "$work/usb-vars.fd" "$out/usb-install"
+
+      - name: Pack the clean installed SATA snapshot
         shell: bash
         run: |
-          result=0
-          {
-            echo '### Full MINIX acceptance suite'
-            if [[ "$EXTENDED_CI" == true ]]; then
-              printf -- '- Extended runtime: %s\n' '${{ steps.extended-runtime.outcome }}'
-              [[ '${{ steps.extended-runtime.outcome }}' == success ]] || result=1
-            fi
-            printf -- '- BIOS / UEFI HDD / UEFI CD and installation: %s\n' '${{ steps.boot-test.outcome }}'
-            [[ '${{ steps.boot-test.outcome }}' == success ]] || result=1
-            printf -- '- Serial console and clean USB to SATA, POSIX and runtime: %s\n' '${{ steps.usb-install.outcome }}'
-            [[ '${{ steps.usb-install.outcome }}' == success ]] || result=1
-            printf -- '- Display and keyboard from USB and installed SATA: %s\n' '${{ steps.usb-display.outcome }}'
-            [[ '${{ steps.usb-display.outcome }}' == success ]] || result=1
-            printf -- '- MBR reinstall and relocated boot: %s\n' '${{ steps.mbr-reinstall.outcome }}'
-            [[ '${{ steps.mbr-reinstall.outcome }}' == success ]] || result=1
-            printf -- '- GPT reinstall R and relocated boot: %s\n' '${{ steps.gpt-reinstall-r.outcome }}'
-            [[ '${{ steps.gpt-reinstall-r.outcome }}' == success ]] || result=1
-            printf -- '- GPT reinstall F and relocated boot: %s\n' '${{ steps.gpt-reinstall-f.outcome }}'
-            [[ '${{ steps.gpt-reinstall-f.outcome }}' == success ]] || result=1
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit "$result"
+          fixture="$RUNNER_TEMP/minix-installed-fixture"
+          mkdir -p "$fixture"
+          tar --sparse -czf "$fixture/sata.tar.gz" -C "$RUNNER_TEMP/minix-sata" sata.img
+          (cd "$fixture" && sha256sum sata.tar.gz > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minix-ci-installed-sata
+          path: ${{ runner.temp }}/minix-installed-fixture
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-usb-install-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  sata-runtime:
+    name: Installed SATA boot, POSIX and VM checks
+    needs: [build, usb-install]
+    if: needs.build.outputs.usb == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 95
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+        with:
+          installed: 'true'
+
+      - name: Boot the installed SATA disk and run runtime checks
+        shell: bash
+        env:
+          MINIX_TEST_HEADLESS: '1'
+        run: |
+          out="$RUNNER_TEMP/minix-results"
+          work="$RUNNER_TEMP/minix-sata"
+          rc=0
+          cp /usr/share/OVMF/OVMF_VARS.fd "$work/sata-vars.fd"
+          python3 releasetools/test_minix_uefi.py --installed --ahci "$work/sata.img" \
+            /usr/share/OVMF/OVMF_CODE.fd "$work/sata-vars.fd" "$out/usb-installed-ahci" || rc=$?
+          # Test newly built VM code, not the known-bad
+          # installation artifact used by minix-compiler-runtime.yml.
+          if [[ "$FULL_CI" == true || "$GITHUB_REF" == refs/heads/fix/vm-unmap-prefix || "$GITHUB_REF" == refs/heads/fix/signal-runtime ]]; then
+            printf 'probe\tram_mib\texit\n' > "$out/vm-runtime-results.tsv"
+            printf 'installed-posix\t512\t%s\n' "$rc" >> "$out/vm-runtime-results.tsv"
+            for spec in vm-prefix:2048 vm-range:2048 vm-unmap-ownership:2048 ldd-cc:2048 cc-version:2048 compile-run:2048 isolation:2048 ldd-cc:512 ldd-cc:1024; do
+              probe=${spec%:*}
+              ram=${spec#*:}
+              label="$probe-$ram"
+              mkdir -p "$out/$label"
+              cp /usr/share/OVMF/OVMF_VARS.fd "$work/$label-vars.fd"
+              if python3 releasetools/test_minix_uefi.py --installed --ahci \
+                --runtime-check "$probe" --runtime-memory "$ram" "$work/sata.img" \
+                /usr/share/OVMF/OVMF_CODE.fd "$work/$label-vars.fd" "$out/$label" \
+                2>&1 | tee "$out/$label/host.log"; then
+                result=0
+              else
+                result=$?
+                rc=1
+              fi
+              printf '%s\t%s\t%s\n' "$probe" "$ram" "$result" | tee -a "$out/vm-runtime-results.tsv"
+            done
+            cat "$out/vm-runtime-results.tsv" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          test "$rc" -eq 0
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-sata-runtime-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  extended-runtime:
+    name: Extended runtime and SMP
+    needs: [build, usb-install]
+    if: needs.build.outputs.extended == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 125
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+        with:
+          installed: 'true'
+      - name: Check additional runtime scenarios on fresh SATA snapshots
+        id: extended-runtime
+        shell: bash
+        env:
+          MINIX_TEST_HEADLESS: '1'
+        run: |
+          out="$RUNNER_TEMP/minix-results/extended-runtime"
+          python3 releasetools/qa_minix_runtime.py --additional-only --smp \
+            "$RUNNER_TEMP/minix-sata/sata.img" minix_x86_uefi.img \
+            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$out" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-extended-runtime-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  usb-display:
+    name: USB display and keyboard
+    needs: build
+    if: needs.build.outputs.usb == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+      - name: Verify USB display and keyboard
+        id: usb-display
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/minix-results"
+          vars=$(mktemp "$RUNNER_TEMP/usb-display-vars.XXXXXX")
+          trap 'rm -f "$vars"' EXIT
+          cp /usr/share/OVMF/OVMF_VARS.fd "$vars"
+          python3 releasetools/test_minix_uefi_display.py minix_x86_usb.img \
+            /usr/share/OVMF/OVMF_CODE.fd "$vars" "$out/usb-display"
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-usb-display-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  sata-display:
+    name: Installed SATA display and keyboard
+    needs: [build, usb-install]
+    if: needs.build.outputs.usb == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+        with:
+          installed: 'true'
+      - name: Verify installed SATA display and keyboard
+        id: usb-display
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/minix-results"
+          vars=$(mktemp "$RUNNER_TEMP/usb-display-vars.XXXXXX")
+          trap 'rm -f "$vars"' EXIT
+          cp /usr/share/OVMF/OVMF_VARS.fd "$vars"
+          python3 releasetools/test_minix_uefi_display.py --sata "$RUNNER_TEMP/minix-sata/sata.img" \
+            /usr/share/OVMF/OVMF_CODE.fd "$vars" "$out/sata-display"
+
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-sata-display-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
+  acceptance:
+    name: Require each selected MINIX test lane
+    needs: [build, boot, mbr-reinstall, gpt-reinstall-r, gpt-reinstall-f, usb-install, sata-runtime, extended-runtime, usb-display, sata-display]
+    if: always()
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Report and enforce acceptance
+        shell: bash
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, os, sys
+          jobs = json.loads(os.environ["RESULTS"])
+          plan = jobs["build"]["outputs"]
+          required = {"build"}
+          valid_plan = True
+          for key, names in {
+              "boot": ["boot"], "mbr": ["mbr-reinstall"],
+              "gpt_r": ["gpt-reinstall-r"], "gpt_f": ["gpt-reinstall-f"],
+              "usb": ["usb-install", "sata-runtime", "usb-display", "sata-display"],
+              "extended": ["extended-runtime"],
+          }.items():
+              if plan.get(key) == "true":
+                  required.update(names)
+              elif plan.get(key) != "false":
+                  valid_plan = False
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print("### MINIX acceptance lanes", file=summary)
+              if not valid_plan:
+                  print("- Incomplete lane selection from the build job.", file=summary)
+              for job, info in jobs.items():
+                  print(f"- {job}: {info['result']}"
+                        + (" (required)" if job in required else ""), file=summary)
+          sys.exit(not valid_plan or any(jobs[j]["result"] != "success" for j in required))
+          PYTHON
+
+  publish:
+    name: Package boot images
+    needs: [build, acceptance]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.publish == 'true' && (needs.acceptance.result == 'success' || (needs.acceptance.result == 'failure' && needs.build.outputs.publish_failed == 'true')) }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+        with:
+          qemu: 'false'
       - name: Package images
-        if: ${{ github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' && (success() || (failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.upload_failed_images)) }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/minix-images"
@@ -648,18 +938,40 @@ jobs:
               gzip -1 -c "$image" > "$RUNNER_TEMP/minix-images/$image.gz"
             fi
           done
-      - name: Upload diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: minix-build-diagnostics
-          path: ${{ runner.temp }}/minix-results
-          if-no-files-found: warn
       - name: Upload images
-        if: ${{ github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' && (success() || (failure() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.upload_failed_images)) }}
         uses: actions/upload-artifact@v4
         with:
           name: minix-images
           path: ${{ runner.temp }}/minix-images
           compression-level: 0
-          if-no-files-found: warn
+          if-no-files-found: error
+          overwrite: true
+
+  publish-usb:
+    name: Package verified USB image
+    needs: [build, usb-install, sata-runtime, usb-display, sata-display]
+    if: needs.build.outputs.usb == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+        with:
+          qemu: 'false'
+      - name: Package verified unified USB image
+        id: usb-package
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/minix-usb-image"
+          sha256sum minix_x86_usb.img > "$RUNNER_TEMP/minix-usb-image/SHA256SUMS.raw"
+          gzip -1 -c minix_x86_usb.img > "$RUNNER_TEMP/minix-usb-image/minix_x86_usb.img.gz"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minix-usb-install-image
+          path: ${{ runner.temp }}/minix-usb-image
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
