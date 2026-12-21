@@ -167,8 +167,13 @@ mib_kern_cp_time(struct mib_call * call, struct mib_node * node __unused,
 		memset(&sum, 0, sizeof(sum));
 
 	for (cpu = 0; cpu < CONFIG_MAX_CPUS; cpu++) {
-		if ((r = sys_getcputicks(ticks, cpu)) != OK)
-			return r;
+		if ((r = sys_getcputicks(ticks, cpu)) != OK) {
+			/* In-range inactive slots return EINVAL. Preserve the
+			 * hw.ncpu array layout and add zero to the sum. */
+			if (r != EINVAL)
+				return r;
+			memset(ticks, 0, sizeof(ticks));
+		}
 
 		if (do_sum) {
 			for (i = 0; i < MINIX_CPUSTATES; i++)
