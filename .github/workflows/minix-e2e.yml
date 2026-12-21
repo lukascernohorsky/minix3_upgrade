@@ -246,6 +246,13 @@ jobs:
             reuse+=(-V CONFIG_SMP=yes -V CONFIG_MAX_CPUS=8)
           fi
           /usr/bin/time -p sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no "${reuse[@]}" release 2>&1 | tee "$RUNNER_TEMP/minix-results/02-release.log"
+      - name: Compile the installed bitmap header with and without SMP
+        if: steps.image-cache-check.outputs.reused != 'true'
+        shell: bash
+        run: |
+          sh releasetools/test_minix_bitmap.sh \
+            '${{ steps.build-config.outputs.path }}/bin/i586-elf32-minix-clang' \
+            "$(realpath ../obj.i386/destdir.i386)"
       - name: Build raw HDD image
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash
