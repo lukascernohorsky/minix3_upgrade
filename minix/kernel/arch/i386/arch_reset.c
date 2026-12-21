@@ -1,6 +1,8 @@
 
 #include "kernel/kernel.h"
+#ifndef MINIX_RESET_UNPAGED
 #include "kernel/clock.h"
+#endif
 
 #include <ctype.h>
 #include <string.h>
@@ -28,19 +30,32 @@
 
 int cpu_has_tsc;
 
-/* Reset must progress even when the clock that triggered recovery has
- * stopped. Bound every delay separately and avoid uncalibrated TSC reads. */
-static void reset_delay(unsigned ms)
+/* Without calibrated timing, give the controller a bounded opportunity
+ * to act. This also works before paging and clock initialization. */
+static void
+reset_delay_uncalibrated(void)
 {
+	unsigned polls;
+
+	for (polls = 0; polls < 100000U; polls++)
+		arch_pause();
+}
+
+/* Do not rely on clock interrupts or wait forever for a stopped TSC. */
+static void
+reset_delay(unsigned ms)
+{
+#ifdef MINIX_RESET_UNPAGED
+	/* The normal clock helpers and their state are not mapped here. */
+	(void)ms;
+	reset_delay_uncalibrated();
+#else
 	u64_t start, now, cycles;
 	unsigned polls = 10000000U;
 
 	if ((!cpu_has_tsc && !_cpufeature(_CPUF_I386_TSC)) ||
 	    !(cycles = ms_2_cpu_time(ms))) {
-		/* No calibrated counter yet. Give the controller a short
-		 * bounded opportunity to act before the next reset method. */
-		for (polls = 0; polls < 100000U; polls++)
-			arch_pause();
+		reset_delay_uncalibrated();
 		return;
 	}
 	read_tsc_64(&start);
@@ -48,6 +63,7 @@ static void reset_delay(unsigned ms)
 		arch_pause();
 		read_tsc_64(&now);
 	} while (now - start < cycles && --polls);
+#endif
 }
 
 void
