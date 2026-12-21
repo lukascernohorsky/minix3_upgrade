@@ -98,6 +98,7 @@ jobs:
           python3 releasetools/test_acpi_os_memory.py
           sh releasetools/test_efi_disk.sh
           python3 releasetools/test_kernel_symbol_ownership.py
+          python3 releasetools/test_i386_fast_return.py
           python3 releasetools/test_vm_phys_ranges.py
           python3 releasetools/test_m07m.py
           python3 releasetools/test_puffs_statvfs.py
@@ -297,6 +298,13 @@ jobs:
             reuse+=(-V CONFIG_SMP=yes -V CONFIG_MAX_CPUS=8)
           fi
           /usr/bin/time -p sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no "${reuse[@]}" release 2>&1 | tee "$RUNNER_TEMP/minix-results/02-release.log"
+      - name: Verify i386 interrupt masking in the linked kernel
+        if: steps.image-cache-check.outputs.reused != 'true'
+        shell: bash
+        run: |
+          python3 releasetools/test_i386_fast_return.py \
+            '${{ steps.build-config.outputs.path }}/bin/i586-elf32-minix-objdump' \
+            ../obj.i386/minix/kernel/kernel
       - name: Compile the installed bitmap header with and without SMP
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash
@@ -538,7 +546,17 @@ jobs:
           nm="${a2l%addr2line}nm"
           objdump="${a2l%addr2line}objdump"
           readelf="${a2l%addr2line}readelf"
-          mapfile -t addresses < <(grep -hoE 'EIP=[0-9a-fA-F]+' "$out"/*-registers*.txt 2>/dev/null | cut -d= -f2 | sort -u)
+          # Include the interrupted PC, not only the later spinlock sample.
+          mapfile -t addresses < <(
+            {
+              grep -hoE 'EIP=[0-9a-fA-F]+' "$out"/*-registers*.txt 2>/dev/null | cut -d= -f2
+              find "$out" -name '*-cpu-reset.log' -type f -print0 |
+                while IFS= read -r -d '' trace; do
+                  tail -n 100 "$trace" | sed -nE 's/.*cpl=0 IP=0008:(00000000)?([[:xdigit:]]{8}) .*/\2/p' | tail -n 1
+                done
+              find "$out" -name 'uefi-timeout-qmp.json' -type f -exec grep -hoE 'EIP=[0-9a-fA-F]{8}' {} + | cut -d= -f2
+            } | sort -u
+          )
           {
             while IFS= read -r -d '' exe; do
               header=$("$readelf" -h "$exe" 2>/dev/null) || continue
