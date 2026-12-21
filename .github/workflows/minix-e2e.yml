@@ -89,6 +89,10 @@ jobs:
           sh releasetools/test_efi_firmware_clock.sh
           sh releasetools/test_efi_acpi.sh
           sh releasetools/test_efi_disk.sh
+          python3 releasetools/test_m07m.py
+          for probe in releasetools/test_m07{j,k,l}.py; do
+            if [[ -f "$probe" ]]; then python3 "$probe"; fi
+          done
           sh releasetools/test_usb_storage_limits.sh
           sh releasetools/test_nvme_wire.sh
           sh releasetools/test_blockdriver_mbr.sh

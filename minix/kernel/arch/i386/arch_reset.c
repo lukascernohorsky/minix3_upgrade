@@ -1,5 +1,6 @@
 
 #include "kernel/kernel.h"
+#include "kernel/clock.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -27,6 +28,28 @@
 
 int cpu_has_tsc;
 
+/* Reset must progress even when the clock that triggered recovery has
+ * stopped. Bound every delay separately and avoid uncalibrated TSC reads. */
+static void reset_delay(unsigned ms)
+{
+	u64_t start, now, cycles;
+	unsigned polls = 10000000U;
+
+	if ((!cpu_has_tsc && !_cpufeature(_CPUF_I386_TSC)) ||
+	    !(cycles = ms_2_cpu_time(ms))) {
+		/* No calibrated counter yet. Give the controller a short
+		 * bounded opportunity to act before the next reset method. */
+		for (polls = 0; polls < 100000U; polls++)
+			arch_pause();
+		return;
+	}
+	read_tsc_64(&start);
+	do {
+		arch_pause();
+		read_tsc_64(&now);
+	} while (now - start < cycles && --polls);
+}
+
 void
 reset(void)
 {
@@ -37,9 +60,9 @@ reset(void)
          * keyboard controller to pulse this line a couple of times.
          */
         outb(IO_KBD + KBCMDP, KBC_PULSE0);
-        busy_delay_ms(100);
+        reset_delay(100);
         outb(IO_KBD + KBCMDP, KBC_PULSE0);
-        busy_delay_ms(100);
+        reset_delay(100);
 
         /*
          * Attempt to force a reset via the Reset Control register at
@@ -53,7 +76,7 @@ reset(void)
          */
         outb(0xcf9, 0x2);
         outb(0xcf9, 0x6);
-        busy_delay_ms(500);  /* wait 0.5 sec to see if that did it */
+        reset_delay(500);  /* wait 0.5 sec to see if that did it */
 
         /*
          * Attempt to force a reset via the Fast A20 and Init register
@@ -67,7 +90,7 @@ reset(void)
                 if ((b & 0x1) != 0)
                         outb(0x92, b & 0xfe);
                 outb(0x92, b | 0x1);
-                busy_delay_ms(500);  /* wait 0.5 sec to see if that did it */
+                reset_delay(500);  /* wait 0.5 sec to see if that did it */
         }
 
 	/* Triple fault */
