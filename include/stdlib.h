@@ -125,6 +125,8 @@ unsigned long
 	 strtoul(const char * __restrict, char ** __restrict, int);
 #ifdef _OPENBSD_SOURCE
 long long strtonum(const char *, long long, long long, const char **);
+#endif
+#if defined(_NETBSD_SOURCE) || defined(_OPENBSD_SOURCE)
 void	*reallocarray(void *, size_t, size_t);
 #endif
 int	 system(const char *);
