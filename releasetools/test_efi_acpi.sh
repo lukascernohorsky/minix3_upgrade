@@ -23,7 +23,13 @@ static char param[9];
 static char *env_get(const char *name) { (void)name; return param; }
 static void panic(const char *msg) __attribute__((noreturn));
 static void panic(const char *msg) { fprintf(stderr, "%s\n", msg); abort(); }
-static void outw(unsigned port, unsigned value) { (void)port; (void)value; }
+static unsigned io_count, io_port[4], io_value[4];
+static inline unsigned inw(unsigned port) { return port == 0x604 ? 0x3c07 : 0x3c06; }
+static void outw(unsigned port, unsigned value) {
+    if (io_count >= 4) abort();
+    io_port[io_count] = port;
+    io_value[io_count++] = value;
+}
 static int platform_tbl_checksum_ok(void *ptr, unsigned length) {
     unsigned char sum = 0, *p = ptr;
     while (length--) sum += *p++;
@@ -142,6 +148,19 @@ int main(void) {
     assert(acpi_get_table_length("APIC") == madt->hdr.length);
     assert(acpi_get_ioapic_next() == io && !acpi_get_ioapic_next());
     assert(pm1a_cnt_blk == 0x604 && slp_typa == 5 << 10);
+    acpi_poweroff();
+    assert(io_count == 2 && io_port[0] == 0x604 && io_port[1] == 0x604);
+    assert(io_value[0] == 0x1403 && io_value[1] == 0x3403);
+    io_count = 0;
+    pm1b_cnt_blk = 0x608;
+    slp_typb = 3 << 10;
+    acpi_poweroff();
+    assert(io_count == 4);
+    assert(io_port[0] == 0x604 && io_port[1] == 0x608 &&
+           io_port[2] == 0x604 && io_port[3] == 0x608);
+    assert(io_value[0] == 0x1403 && io_value[1] == 0x0c02 &&
+           io_value[2] == 0x3403 && io_value[3] == 0x2c02);
+    pm1b_cnt_blk = 0;
     acpi_init();
     assert(sdt_count == 2);
     xsdt->checksum ^= 1;

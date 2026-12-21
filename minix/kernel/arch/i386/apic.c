@@ -784,7 +784,8 @@ static void lapic_set_dummy_handlers(void)
 
 	handler = &lapic_intr_dummy_handles_start;
 	handler += vect * LAPIC_INTR_DUMMY_HANDLER_SIZE;
-	for(; handler < &lapic_intr_dummy_handles_end;
+	/* Never write a gate beyond the hardware IDT. */
+	for (; vect < IDT_SIZE && handler < &lapic_intr_dummy_handles_end;
 			handler += LAPIC_INTR_DUMMY_HANDLER_SIZE) {
 		int_gate_idt(vect++, (vir_bytes) handler,
 				PRESENT | INT_GATE_TYPE |

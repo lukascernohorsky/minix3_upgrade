@@ -106,6 +106,7 @@ jobs:
           done
           sh releasetools/test_usb_storage_limits.sh
           sh releasetools/test_xhci_ring.sh
+          python3 releasetools/test_apic_idt_layout.py
           sh releasetools/test_nvme_wire.sh
           sh releasetools/test_blockdriver_mbr.sh
           python3 releasetools/test_m07o.py

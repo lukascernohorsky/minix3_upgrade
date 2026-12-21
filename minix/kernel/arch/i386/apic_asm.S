@@ -166,6 +166,8 @@ apic_hwint(61)
 apic_hwint(62)
 apic_hwint(63)
 
+	/* C indexes the fallback table in fixed-size slots. */
+	.balign LAPIC_INTR_DUMMY_HANDLER_SIZE
 LABEL(lapic_intr_dummy_handles_start)
 	LAPIC_INTR_DUMMY_HANDLER(0)
 	LAPIC_INTR_DUMMY_HANDLER(1)

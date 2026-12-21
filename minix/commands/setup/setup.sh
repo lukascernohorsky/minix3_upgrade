@@ -416,6 +416,8 @@ fi
 check_sets()
 (
     dir=$1
+    listing=$(mktemp /tmp/setup-sets.XXXXXX) || exit 1
+    trap 'rm -f "$listing"' EXIT
     for file in "$dir"/minix-base.tgz "$dir"/minix-kernel.tgz \
         "$dir"/*.tgz "$dir"/*.count "$dir"/*.size; do
         [ -f "$file" ] && [ -r "$file" ] && [ -s "$file" ] || {
@@ -436,6 +438,12 @@ check_sets()
             }
         done
         gzip -t "$archive" || exit 1
+        # Gzip integrity alone does not prove that pax can read the archive.
+        if ! pax -Oz -E 0 -f "$archive" </dev/null >"$listing" ||
+            [ ! -s "$listing" ]; then
+            echo "Invalid installation archive: $archive" >&2
+            exit 1
+        fi
     done
     awk '{bytes += $1} END {printf "%.0f\n", int((bytes+1023)/1024)}' "$dir"/*.size
 )
