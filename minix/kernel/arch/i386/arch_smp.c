@@ -39,8 +39,8 @@ extern int panicking;
 static int volatile ap_cpu_ready;
 static int volatile cpu_down;
 
-/* there can be at most 255 local APIC ids, each fits in 8 bits */
-static unsigned char apicid2cpuid[255];
+/* xAPIC physical destination 0xff is reserved for broadcast. */
+#define APIC_BROADCAST_ID 0xffU
 unsigned char cpuid2apicid[CONFIG_MAX_CPUS];
 
 SPINLOCK_DEFINE(smp_cpu_lock)
@@ -86,7 +86,7 @@ void copy_trampoline(void)
 	 */
 	assert(prot_init_done);
 	memcpy(&__ap_gdt_tab, gdt, sizeof(gdt));
-	memcpy(&__ap_idt_tab, gdt, sizeof(idt));
+	memcpy(&__ap_idt_tab, idt, sizeof(idt));
 	__ap_gdt.base = ap_lin_addr(&__ap_gdt_tab);
 	__ap_gdt.limit = sizeof(gdt)-1;
 	__ap_idt.base = ap_lin_addr(&__ap_idt_tab);
@@ -272,12 +272,28 @@ static void tss_init_all(void)
 		tss_init(cpu, get_k_stack_top(cpu)); 
 }
 
+/* Search only populated slots. Never infer CPU zero from a missing ID. */
+static int logical_cpu(unsigned id)
+{
+	unsigned i;
+
+	for (i = 0; i < ncpus; i++)
+		if (cpuid2apicid[i] == id)
+			return (int)i;
+	return -1;
+}
+
 static int discover_cpus(void)
 {
 	struct acpi_madt_lapic * cpu;
 
 	while (ncpus < CONFIG_MAX_CPUS && (cpu = acpi_get_lapic_next())) {
-		apicid2cpuid[cpu->apic_id] = ncpus;
+		if (cpu->apic_id == APIC_BROADCAST_ID ||
+		    logical_cpu(cpu->apic_id) >= 0) {
+			printf("SMP: skipping invalid or duplicate APIC ID %u\n",
+			    (unsigned)cpu->apic_id);
+			continue;
+		}
 		cpuid2apicid[ncpus] = cpu->apic_id;
 		printf("CPU %3d local APIC id %3d\n", ncpus, cpu->apic_id);
 		ncpus++;
@@ -288,6 +304,8 @@ static int discover_cpus(void)
 
 void smp_init (void)
 {
+	int bsp;
+
 	/* read the MP configuration */
 	if (!discover_cpus()) {
 		ncpus = 1;
@@ -297,13 +315,14 @@ void smp_init (void)
 	lapic_addr = LOCAL_APIC_DEF_ADDR;
 	ioapic_enabled = 0;
 
+	bsp = logical_cpu(apicid());
+	if (bsp < 0) {
+		printf("SMP: boot APIC missing from usable MADT entries\n");
+		lapic_addr = 0;
+		goto uniproc_fallback;
+	}
+	bsp_cpu_id = (unsigned)bsp;
 	tss_init_all();
-
-	/* 
-	 * we still run on the boot stack and we cannot use cpuid as its value
-	 * wasn't set yet. apicid2cpuid initialized in mps_init()
-	 */
-	bsp_cpu_id = apicid2cpuid[apicid()];
 
 	if (!lapic_enable(bsp_cpu_id)) {
 		printf("ERROR : failed to initialize BSP Local APIC\n");
@@ -337,6 +356,8 @@ void smp_init (void)
 	return;
 
 uniproc_fallback:
+	bsp_cpu_id = 0;
+	tss_init(0, get_k_stack_top(0));
 	apic_idt_init(1); /* Reset to PIC idt ! */
 	idt_reload();
 	smp_reinit_vars (); /* revert to a single proc system. */
