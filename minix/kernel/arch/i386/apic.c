@@ -980,13 +980,20 @@ int detect_ioapics(void)
 void apic_send_ipi(unsigned vector, unsigned cpu, int type)
 {
 	u32_t icr1, icr2;
+	unsigned polls = 10000000U;
 
 	if (ncpus == 1)
 		/* no need of sending an IPI */
 		return;
 
-	while (lapic_read_icr1() & APIC_ICR_DELIVERY_PENDING) 
+	while (lapic_read_icr1() & APIC_ICR_DELIVERY_PENDING) {
+		if (!--polls) {
+			printf("SMP: ICR stuck sending vector %u to CPU %u\n",
+			    vector, cpu);
+			reset();
+		}
 		arch_pause();
+	}
 
 	icr1 = lapic_read_icr1() & 0xFFF0F800;
 	icr2 = lapic_read_icr2() & 0xFFFFFF;
