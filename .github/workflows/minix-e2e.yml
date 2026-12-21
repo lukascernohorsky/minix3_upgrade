@@ -69,12 +69,15 @@ jobs:
         shell: bash
         run: |
           python3 -m py_compile releasetools/ci_cache_keys.py releasetools/test_minix_accounts.py releasetools/test_minix_bios.py releasetools/test_minix_uefi.py
+          python3 releasetools/test_libc_reallocarray.py
           python3 releasetools/test_minix_accounts.py
+          python3 releasetools/test_libc_syslog_ss.py
           python3 releasetools/test_qemu_poweroff.py
           python3 releasetools/test_m07d.py
           for probe in releasetools/test_m06c.py releasetools/test_m07{c,e}.py; do
             if [[ -f "$probe" ]]; then python3 "$probe"; fi
           done
+          python3 releasetools/test_libc_spawn_actions.py
           python3 releasetools/test_qa_minix_runtime.py
           for probe in releasetools/test_m07{u,v,w}.py; do
             if [[ -f "$probe" ]]; then python3 "$probe"; fi
@@ -92,9 +95,12 @@ jobs:
           sh releasetools/test_efi_rtc.sh
           sh releasetools/test_efi_firmware_clock.sh
           sh releasetools/test_efi_acpi.sh
+          python3 releasetools/test_acpi_os_memory.py
           sh releasetools/test_efi_disk.sh
           python3 releasetools/test_kernel_symbol_ownership.py
+          python3 releasetools/test_vm_phys_ranges.py
           python3 releasetools/test_m07m.py
+          python3 releasetools/test_puffs_statvfs.py
           for probe in releasetools/test_m07{j,k,l}.py; do
             if [[ -f "$probe" ]]; then python3 "$probe"; fi
           done
@@ -257,6 +263,7 @@ jobs:
           # A toolchain cache contains executables, not the fetched source tree.
           # Finish fetching and patching before any parallel library make starts.
           sh external/gpl3/binutils/fetch.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/01-binutils-sources.log"
+          python3 releasetools/test_binutils_i386_offsets.py
       - name: Build complete release
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash

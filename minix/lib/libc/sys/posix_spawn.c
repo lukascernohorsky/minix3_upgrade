@@ -122,6 +122,14 @@ move_fd_up(int * statusfd)
 	newstatusfd = fcntl(*statusfd, F_DUPFD, *statusfd+1);
 	if (newstatusfd == -1)
 		return -1;
+	/* F_DUPFD clears FD_CLOEXEC. Without it the parent may wait
+	 * for the entire spawned program instead of just exec(). */
+	if (fcntl(newstatusfd, F_SETFD, FD_CLOEXEC) == -1) {
+		int saved_errno = errno;
+		close(newstatusfd);
+		errno = saved_errno;
+		return -1;
+	}
 
 	close(*statusfd);
 	*statusfd = newstatusfd;
@@ -174,11 +182,27 @@ process_file_actions_entry(posix_spawn_file_actions_entry_t * fae,
 			return errno;
 		break;
 
+	case FAE_CHDIR:
+		if (chdir(fae->fae_chdir_path) == -1)
+			return errno;
+		break;
+
+	case FAE_FCHDIR:
+		/* The status pipe is not part of the caller's descriptor table. */
+		if (fae->fae_fildes == *statusfd)
+			return EBADF;
+		if (fchdir(fae->fae_fildes) == -1)
+			return errno;
+		break;
+
 	case FAE_CLOSE:
 		/* Perform a close(), do not fail if already closed */
 		if (fae->fae_fildes != *statusfd)
 			(void)close(fae->fae_fildes);
 		break;
+
+	default:
+		return EINVAL;
 	}
 	return 0;
 }
@@ -199,6 +223,42 @@ process_file_actions(const posix_spawn_file_actions_t * fa, int * statusfd)
 	return 0;
 }
 
+/*
+ * The child sends one errno value, or closes the pipe on successful exec.
+ * A signal can interrupt the parent while it is waiting for that value.
+ */
+static int
+read_spawn_status(int fd)
+{
+	int error;
+	size_t total = 0;
+	ssize_t n;
+
+	while (total < sizeof(error)) {
+		n = read(fd, (char *)&error + total, sizeof(error) - total);
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			return errno;
+		}
+		if (n == 0)
+			return total == 0 ? 0 : EIO;
+		total += (size_t)n;
+	}
+	return error;
+}
+
+static void
+write_spawn_status(int fd, int error)
+{
+	ssize_t n;
+
+	/* sizeof(error) is smaller than PIPE_BUF; this is an atomic write. */
+	do {
+		n = write(fd, &error, sizeof(error));
+	} while (n < 0 && errno == EINTR);
+}
+
 int
 posix_spawn(pid_t * __restrict pid, const char * __restrict path,
 	const posix_spawn_file_actions_t * fa,
@@ -206,7 +266,7 @@ posix_spawn(pid_t * __restrict pid, const char * __restrict path,
 	char * const * __restrict argv, char * const * __restrict envp)
 {
 	pid_t p;
-	int r, error, pfd[2];
+	int error, pfd[2];
 
 	/*
 	 * Due to the lack of vfork() in Minix, an alternative solution with
@@ -225,10 +285,11 @@ posix_spawn(pid_t * __restrict pid, const char * __restrict path,
 	p = fork();
 	switch (p) {
 	case -1:
+		error = errno;
 		close(pfd[0]);
 		close(pfd[1]);
 
-		return errno;
+		return error;
 
 	case 0:
 		close(pfd[0]);
@@ -258,15 +319,13 @@ posix_spawn(pid_t * __restrict pid, const char * __restrict path,
 		close(pfd[1]);
 
 		/* Retrieve child process status through pipe. */
-		r = read(pfd[0], &error, sizeof(error));
-		if (r == 0)
-			error = 0;
-		else if (r == -1)
-			error = errno;
+		error = read_spawn_status(pfd[0]);
 		close(pfd[0]);
 
-		if (error != 0)
-			(void)waitpid(p, NULL, 0);
+		if (error != 0) {
+			while (waitpid(p, NULL, 0) == -1 && errno == EINTR)
+				continue;
+		}
 
 		if (pid != NULL)
 			*pid = p;
@@ -274,7 +333,7 @@ posix_spawn(pid_t * __restrict pid, const char * __restrict path,
 	}
 
 	/* Child failed somewhere, propagate error through pipe and exit. */
-	write(pfd[1], &error, sizeof(error));
+	write_spawn_status(pfd[1], error);
 	close(pfd[1]);
 	_exit(127);
 }

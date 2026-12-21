@@ -672,6 +672,7 @@ puffs_init(struct puffs_ops *pops, const char *mntfromname,
 {
 	struct puffs_usermount *pu;
 	struct puffs_kargs *pargs;
+	struct puffs_statvfs initial_svfs = {0};
 	int sverrno;
 
 	if (puffsname == PUFFS_DEFER)
@@ -696,7 +697,8 @@ puffs_init(struct puffs_ops *pops, const char *mntfromname,
 	fillvnopmask(pops, pargs);
 	puffs_setmntinfo(pu, mntfromname, puffsname);
 
-	puffs_zerostatvfs(&pargs->pa_svfsb);
+	puffs_zerostatvfs(&initial_svfs);
+	puffs_statvfs_to_statvfs(&initial_svfs, &pargs->pa_svfsb);
 	pargs->pa_root_cookie = NULL;
 	pargs->pa_root_vtype = VDIR;
 	pargs->pa_root_vsize = 0;
