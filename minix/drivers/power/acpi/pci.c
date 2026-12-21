@@ -169,29 +169,34 @@ static ACPI_STATUS get_irq_resource(ACPI_RESOURCE *res, void *context)
 static ACPI_STATUS get_pci_irq_routing(struct pci_bridge * bridge)
 {
 	ACPI_STATUS status;
-	ACPI_BUFFER abuff;
-	char buff[4096];
+	ACPI_BUFFER routes = { ACPI_ALLOCATE_BUFFER, NULL };
 	ACPI_PCI_ROUTING_TABLE *tbl;
 	ACPI_DEVICE_INFO *info;
 	int i;
 
-	abuff.Length = sizeof(buff);
-	abuff.Pointer = buff;
-
-	status = AcpiGetIrqRoutingTable(bridge->handle, &abuff);
+	/* Named link paths and the terminating entry can put even the
+	 * standard 128-entry QEMU root table above 4096 bytes. */
+	status = AcpiGetIrqRoutingTable(bridge->handle, &routes);
 	if (ACPI_FAILURE(status)) {
+		if (status != AE_NOT_FOUND)
+			printf("ACPI: failed to load PCI _PRT: %s\n",
+			    AcpiFormatException(status));
+		if (routes.Pointer != NULL)
+			AcpiOsFree(routes.Pointer);
 		return AE_OK;
 	}
 
-	info = abuff.Pointer;
 	status = AcpiGetObjectInfo(bridge->handle, &info);
-	if (ACPI_FAILURE(status))
+	if (ACPI_FAILURE(status)) {
+		AcpiOsFree(routes.Pointer);
 		return status;
+	}
 	/*
 	 * Decode the device number (upper half of the address) and attach the
 	 * new bridge in the children list of its parent
 	 */
 	bridge->device = info->Address >> 16;
+	AcpiOsFree(info);
 	if (bridge != &pci_root_bridge) {
 		bridge->parent->children[bridge->device] = bridge;
 		bridge->primary_bus = bridge->secondary_bus = -1;
@@ -201,7 +206,7 @@ static ACPI_STATUS get_pci_irq_routing(struct pci_bridge * bridge)
 	for (i = 0; i < PCI_MAX_DEVICES; i++)
 		bridge->children[i] = NULL;
 
-	for (tbl = (ACPI_PCI_ROUTING_TABLE *)abuff.Pointer; tbl->Length;
+	for (tbl = (ACPI_PCI_ROUTING_TABLE *)routes.Pointer; tbl->Length;
 			tbl = (ACPI_PCI_ROUTING_TABLE *)
 			((char *)tbl + tbl->Length)) {
 		ACPI_HANDLE src_handle;
@@ -228,6 +233,7 @@ static ACPI_STATUS get_pci_irq_routing(struct pci_bridge * bridge)
 		}
 	}
 
+	AcpiOsFree(routes.Pointer);
 	return AE_OK;
 }
 
