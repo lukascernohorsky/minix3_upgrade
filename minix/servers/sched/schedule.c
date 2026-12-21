@@ -34,50 +34,67 @@ static int schedule_process(struct schedproc * rmp, unsigned flags);
 #define schedule_process_migrate(p)	\
 	schedule_process(p, SCHEDULE_CHANGE_CPU)
 
-#define CPU_DEAD	-1
-
-#define cpu_is_available(c)	(cpu_proc[c] >= 0)
-
 #define DEFAULT_USER_TIME_SLICE 200
 
 /* processes created by RS are sysytem processes */
 #define is_system_proc(p)	((p)->parent == RS_PROC_NR)
 
+#ifdef CONFIG_SMP
+/* Keep assignment counts independent of kernel CPU readiness. */
 static unsigned cpu_proc[CONFIG_MAX_CPUS];
 
-static void pick_cpu(struct schedproc * proc)
+static int pick_cpu(struct schedproc *proc, const unsigned char *rejected)
 {
-#ifdef CONFIG_SMP
-	unsigned cpu, c;
-	unsigned cpu_load = (unsigned) -1;
-	
-	if (machine.processors_count == 1) {
-		proc->cpu = machine.bsp_id;
-		return;
-	}
+	unsigned c, count = machine.processors_count, bsp = machine.bsp_id;
+	unsigned best = CONFIG_MAX_CPUS;
 
-	/* schedule sysytem processes only on the boot cpu */
-	if (is_system_proc(proc)) {
-		proc->cpu = machine.bsp_id;
-		return;
-	}
+	if (count > CONFIG_MAX_CPUS || bsp >= count)
+		return EBADCPU;
 
-	/* if no other cpu available, try BSP */
-	cpu = machine.bsp_id;
-	for (c = 0; c < machine.processors_count; c++) {
-		/* skip dead cpus */
-		if (!cpu_is_available(c))
-			continue;
-		if (c != machine.bsp_id && cpu_load > cpu_proc[c]) {
-			cpu_load = cpu_proc[c];
-			cpu = c;
+	/* Prefer an AP for users. System processes require the BSP. */
+	if (!is_system_proc(proc)) {
+		for (c = 0; c < count; c++) {
+			if (c == bsp || rejected[c])
+				continue;
+			if (best == CONFIG_MAX_CPUS || cpu_proc[c] < cpu_proc[best])
+				best = c;
 		}
 	}
-	proc->cpu = cpu;
-	cpu_proc[cpu]++;
-#else
-	proc->cpu = 0;
+	if (best == CONFIG_MAX_CPUS) {
+		if (rejected[bsp])
+			return EBADCPU;
+		best = bsp;
+	}
+	proc->cpu = best;
+	return OK;
+}
 #endif
+
+static int start_on_cpu(struct schedproc *rmp)
+{
+	int rv;
+
+#ifdef CONFIG_SMP
+	unsigned char rejected[CONFIG_MAX_CPUS] = { 0 };
+
+	/* Each EBADCPU removes one candidate, including the BSP. */
+	while ((rv = pick_cpu(rmp, rejected)) == OK) {
+		rv = schedule_process(rmp, SCHEDULE_CHANGE_ALL);
+		if (rv == EBADCPU) {
+			rejected[rmp->cpu] = 1;
+			continue;
+		}
+		if (rv == OK)
+			cpu_proc[rmp->cpu]++;
+		break;
+	}
+#else
+	rmp->cpu = 0;
+	rv = schedule_process(rmp, SCHEDULE_CHANGE_ALL);
+#endif
+	if (rv == OK)
+		rmp->flags = IN_USE;
+	return rv;
 }
 
 /*===========================================================================*
@@ -130,7 +147,8 @@ int do_stop_scheduling(message *m_ptr)
 
 	rmp = &schedproc[proc_nr_n];
 #ifdef CONFIG_SMP
-	cpu_proc[rmp->cpu]--;
+	if (rmp->cpu < CONFIG_MAX_CPUS && cpu_proc[rmp->cpu] != 0)
+		cpu_proc[rmp->cpu]--;
 #endif
 	rmp->flags = 0; /*&= ~IN_USE;*/
 
@@ -223,17 +241,8 @@ int do_start_scheduling(message *m_ptr)
 			rmp->endpoint, rv);
 		return rv;
 	}
-	rmp->flags = IN_USE;
 
-	/* Schedule the process, giving it some quantum */
-	pick_cpu(rmp);
-	while ((rv = schedule_process(rmp, SCHEDULE_CHANGE_ALL)) == EBADCPU) {
-		/* don't try this CPU ever again */
-		cpu_proc[rmp->cpu] = CPU_DEAD;
-		pick_cpu(rmp);
-	}
-
-	if (rv != OK) {
+	if ((rv = start_on_cpu(rmp)) != OK) {
 		printf("Sched: Error while scheduling process, kernel replied %d\n",
 			rv);
 		return rv;
@@ -301,8 +310,6 @@ static int schedule_process(struct schedproc * rmp, unsigned flags)
 {
 	int err;
 	int new_prio, new_quantum, new_cpu, niced;
-
-	pick_cpu(rmp);
 
 	if (flags & SCHEDULE_CHANGE_PRIO)
 		new_prio = rmp->priority;
