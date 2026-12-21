@@ -64,11 +64,15 @@ int fs_stat(ino_t ino_nr, struct stat *statbuf)
  *===========================================================================*/
 int fs_statvfs(struct statvfs *st)
 {
+  struct puffs_statvfs svfs = {0};
 
-  if (global_pu->pu_ops.puffs_fs_statvfs(global_pu, st) != 0) {
+  if (global_pu->pu_ops.puffs_fs_statvfs == NULL ||
+      global_pu->pu_ops.puffs_fs_statvfs(global_pu, &svfs) != 0) {
 	lpuffs_debug("statvfs failed\n");
 	return(EINVAL);
   }
+
+  puffs_statvfs_to_statvfs(&svfs, st);
 
   /* libpuffs doesn't truncate filenames */
   st->f_flag |= ST_NOTRUNC;
