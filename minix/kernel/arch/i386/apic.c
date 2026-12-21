@@ -236,7 +236,7 @@ static void ioapic_redirt_entry_write(void * ioapic_addr,
 #define apic_read_isr_vector(vec) \
 		lapic_read(LAPIC_ISR + 0x10 * ((vec) >> 5))
 
-#define lapic_test_delivery_val(val, vector) ((val) & (1 << ((vector) & 0x1f)))
+#define lapic_test_delivery_val(val, vector) ((val) & (1U << ((vector) & 0x1f)))
 
 static void ioapic_eoi_level(struct irq * irq)
 {
@@ -250,33 +250,17 @@ static void ioapic_eoi_level(struct irq * irq)
 	 * edge exec the workaround for broken chipsets
 	 */
 	if (!lapic_test_delivery_val(tmr, irq->vector)) {
-		int is_masked;
-		u32_t lo;
-		
-		panic("EDGE instead of LEVEL!");
+		/* Preserve the programmed polarity, vector and mask. Toggle
+		 * only a route that is still configured for level delivery. */
+		unsigned reg = IOAPIC_REDIR_TABLE + irq->pin * 2;
+		u32_t lo = ioapic_read(irq->ioa->addr, reg);
 
-		lo = ioapic_read(irq->ioa->addr,
-				IOAPIC_REDIR_TABLE + irq->pin * 2);
-
-		is_masked = lo & APIC_ICR_INT_MASK;
-
-		/* set mask and edge */
-		lo |= APIC_ICR_INT_MASK;
-		lo &= ~APIC_ICR_TRIGGER;
-		ioapic_write(irq->ioa->addr,
-				IOAPIC_REDIR_TABLE + irq->pin * 2, lo);
-
-		/* set back to level and restore the mask bit */
-		lo = ioapic_read(irq->ioa->addr,
-				IOAPIC_REDIR_TABLE + irq->pin * 2);
-
-		lo |= APIC_ICR_TRIGGER;
-		if (is_masked)
-			lo |= APIC_ICR_INT_MASK;
-		else
-			lo &= ~APIC_ICR_INT_MASK;
-		ioapic_write(irq->ioa->addr,
-				IOAPIC_REDIR_TABLE + irq->pin * 2, lo);
+		if ((lo & APIC_ICR_TRIGGER) &&
+		    (lo & APIC_ICR_VECTOR) == irq->vector) {
+			ioapic_write(irq->ioa->addr, reg,
+			    (lo | APIC_ICR_INT_MASK) & ~APIC_ICR_TRIGGER);
+			ioapic_write(irq->ioa->addr, reg, lo);
+		}
 	}
 }
 
@@ -288,6 +272,12 @@ static void ioapic_eoi_edge(__unused struct irq * irq)
 void ioapic_eoi(int irq)
 {
 	if (ioapic_enabled) {
+		/* A delivered vector may outlive ioapic_unset_irq(). */
+		if ((unsigned)irq >= NR_IRQ_VECTORS ||
+		    !io_apic_irq[irq].ioa || !io_apic_irq[irq].eoi) {
+			apic_eoi();
+			return;
+		}
 		io_apic_irq[irq].eoi(&io_apic_irq[irq]);
 	}
 	else
@@ -1237,6 +1227,7 @@ void ioapic_unset_irq(unsigned irq)
 	ioapic_disable_irq(irq);
 	io_apic_irq[irq].ioa = NULL;
 	io_apic_irq[irq].eoi = NULL;
+	io_apic_irq[irq].state = 0;
 }
 
 void ioapic_reset_pic(void)
