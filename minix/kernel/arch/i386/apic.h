@@ -130,7 +130,7 @@ void ioapic_reset_pic(void);
 EXTERN int ioapic_enabled;
 EXTERN unsigned nioapics;
 
-void lapic_microsec_sleep(unsigned count);
+int lapic_microsec_sleep(unsigned count);
 void ioapic_disable_irqs(u32_t irqs);
 void ioapic_enable_irqs(u32_t irqs);
 
