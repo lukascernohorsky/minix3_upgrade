@@ -247,6 +247,8 @@ reg_t read_ebp(void);
 /*
  * sets up TSS for a cpu and assigns kernel stack and cpu id
  */
+int tss_prepare(unsigned cpu, void *kernel_stack);
+void tss_load_local(unsigned cpu);
 int tss_init(unsigned cpu, void * kernel_stack);
 
 void int_gate_idt(unsigned vec_nr, vir_bytes offset, unsigned dpl_type);

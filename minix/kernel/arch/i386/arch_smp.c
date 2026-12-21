@@ -299,7 +299,7 @@ static void tss_init_all(void)
 	unsigned cpu;
 
 	for(cpu = 0; cpu < ncpus ; cpu++)
-		tss_init(cpu, get_k_stack_top(cpu)); 
+		tss_prepare(cpu, get_k_stack_top(cpu));
 }
 
 /* Search only populated slots. Never infer CPU zero from a missing ID. */
@@ -380,6 +380,8 @@ void smp_init (void)
 
 	BOOT_VERBOSE(printf("SMP initialized\n"));
 
+	/* tss_init_all rebuilt available descriptors, including the BSP. */
+	tss_load_local(bsp_cpu_id);
 	switch_k_stack((char *)get_k_stack_top(bsp_cpu_id) -
 			X86_STACK_TOP_RESERVED, smp_start_aps);
 	

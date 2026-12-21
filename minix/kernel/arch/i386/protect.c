@@ -151,7 +151,7 @@ static struct gate_table_s gate_table_exceptions[] = {
 	{ NULL, 0, 0}
 };
 
-int tss_init(unsigned cpu, void * kernel_stack)
+int tss_prepare(unsigned cpu, void * kernel_stack)
 {
 	struct tss_s * t = &tss[cpu];
 	int index = TSS_INDEX(cpu);
@@ -179,6 +179,15 @@ int tss_init(unsigned cpu, void * kernel_stack)
 	 * this stack in use when we trap to kernel
 	 */
 	*((reg_t *)(t->sp0 + 1 * sizeof(reg_t))) = cpu;
+
+	return SEG_SELECTOR(index);
+}
+
+/* MSRs belong to the executing CPU. Never program them in the loop
+ * that constructs descriptors for other processors. */
+static void local_ipc_init(unsigned cpu)
+{
+	struct tss_s *t = &tss[cpu];
 
 	/* Set up Intel SYSENTER support if available. */
 	if(minix_feature_flags & MKF_I386_INTEL_SYSENTER) {
@@ -212,7 +221,21 @@ int tss_init(unsigned cpu, void * kernel_stack)
 		assert(CONFIG_MAX_CPUS <= 8);
   	}
 
-	return SEG_SELECTOR(index);
+}
+
+/* Single-CPU startup and fallback update the current stack in place. */
+int tss_init(unsigned cpu, void *kernel_stack)
+{
+	int selector = tss_prepare(cpu, kernel_stack);
+
+	local_ipc_init(cpu);
+	return selector;
+}
+
+void tss_load_local(unsigned cpu)
+{
+	x86_ltr(TSS_SELECTOR(cpu));
+	local_ipc_init(cpu);
 }
 
 phys_bytes init_segdesc(int gdt_index, void *base, int size)
@@ -304,7 +327,7 @@ void prot_load_selectors(void)
   x86_lgdt(&gdt_desc);	/* Load gdt */ 
   idt_reload();
   x86_lldt(LDT_SELECTOR); 	/* Load bogus ldt */
-  x86_ltr(TSS_SELECTOR(booting_cpu));
+  tss_load_local(booting_cpu);
 
   x86_load_kerncs();
   x86_load_ds(KERN_DS_SELECTOR);
@@ -334,7 +357,7 @@ void prot_init(void)
   gdt_desc.limit = sizeof(gdt)-1;
   idt_desc.base = (u32_t) idt;
   idt_desc.limit = sizeof(idt)-1;
-  tss_init(0, &k_boot_stktop);
+  tss_prepare(0, &k_boot_stktop);
 
   /* Build GDT */
   init_param_dataseg(&gdt[LDT_INDEX],
