@@ -367,7 +367,9 @@ AcpiOsGetLine (
 
 /* VM_UNMAP_PHYS needs a page base. Register that same base with
  * libsys at map time so that SEF can remove the region by address.
- * Check the i386 range before narrowing an ACPICA physical address. */
+ * CLICK_SIZE is the public MINIX memory allocation unit, available
+ * in drivers through <minix/driver.h>. Check the i386 range before
+ * narrowing an ACPICA physical address. */
 static int
 acpi_page_span(uint64_t addr, uint64_t len, size_t *off, size_t *span)
 {
@@ -375,8 +377,8 @@ acpi_page_span(uint64_t addr, uint64_t len, size_t *off, size_t *span)
 
 	if (!len || addr > UINT32_MAX || len - 1 > UINT32_MAX - addr)
 		return 0;
-	*off = addr % PAGE_SIZE;
-	rounded = (len + *off + PAGE_SIZE - 1) / PAGE_SIZE * PAGE_SIZE;
+	*off = addr % CLICK_SIZE;
+	rounded = (len + *off + CLICK_SIZE - 1) / CLICK_SIZE * CLICK_SIZE;
 	if (rounded > UINT32_MAX)
 		return 0;
 	*span = (size_t)rounded;
