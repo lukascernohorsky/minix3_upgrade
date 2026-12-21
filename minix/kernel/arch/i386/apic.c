@@ -78,7 +78,7 @@
 #define APIC_ICR_LEVEL_DEASSERT		(0 << 14)
 
 #define APIC_ICR_TRIGGER		(1 << 15)
-#define APIC_ICR_TM_LEVEL		IS_CLEAR(APIC_ICR_TRIGGER)
+#define APIC_ICR_TM_LEVEL		IS_SET(APIC_ICR_TRIGGER)
 #define APIC_ICR_TM_EDGE		IS_CLEAR(APIC_ICR_TRIGGER)
 
 #define APIC_ICR_INT_MASK		(1 << 16)
@@ -1007,6 +1007,11 @@ int apic_send_startup_ipi(unsigned cpu, phys_bytes trampoline)
 	u32_t errstatus = 0;
 	int i;
 
+	/* Never overwrite an ICR that still owns a pending transaction. */
+	if ((trampoline & 0xfffU) || trampoline >= 0x100000U ||
+	    (lapic_read(LAPIC_ICR1) & APIC_ICR_DELIVERY_PENDING))
+		return -1;
+
 	/* INIT-SIPI-SIPI sequence */
 
 	for (i = 0; i < 2; i++) {
@@ -1036,7 +1041,7 @@ int apic_send_startup_ipi(unsigned cpu, phys_bytes trampoline)
 				!errstatus) {
 			errstatus = lapic_errstatus();
 			timeout--;
-			if (!timeout) break;
+			if (!timeout) return -1;
 		}
 
 		/* skip this one and continue with another cpu */
@@ -1052,17 +1057,20 @@ int apic_send_init_ipi(unsigned cpu, phys_bytes trampoline)
 	u32_t ptr, errstatus = 0;
 	int timeout;
 
-	/* set the warm reset vector */
-	ptr = (u32_t)(trampoline & 0xF);
-	phys_copy(0x467, vir2phys(&ptr), sizeof(u16_t ));
-	ptr = (u32_t)(trampoline >> 4);
-	phys_copy(0x469, vir2phys(&ptr), sizeof(u16_t ));
+	/* BIOS warm vector is offset:segment in little-endian memory.
+	 * SIPI also needs a page-aligned address in the first MiB. */
+	if ((trampoline & 0xfffU) || trampoline >= 0x100000U)
+		return -1;
+	ptr = ((u32_t)trampoline >> 4) << 16;
+	if (phys_copy(vir2phys(&ptr), 0x467, sizeof(ptr)) != 0)
+		return -1;
 
 	/* set shutdown code */
 	outb (RTC_INDEX, 0xF);
 	outb (RTC_IO, 0xA);
 
-	/* clear error state register. */
+	if (lapic_read(LAPIC_ICR1) & APIC_ICR_DELIVERY_PENDING)
+		return -1;
 	(void) lapic_errstatus();
 
 	/* assert INIT IPI , No Shorthand, destination mode : physical */
@@ -1081,7 +1089,7 @@ int apic_send_init_ipi(unsigned cpu, phys_bytes trampoline)
 	while ((lapic_read(LAPIC_ICR1) & APIC_ICR_DELIVERY_PENDING) && !errstatus) {
 		errstatus = lapic_errstatus();
 		timeout--;
-		if (!timeout) break;
+		if (!timeout) return -1;
 	}
 
 	if (errstatus) 
@@ -1094,7 +1102,7 @@ int apic_send_init_ipi(unsigned cpu, phys_bytes trampoline)
 	lapic_write(LAPIC_ICR2, (lapic_read (LAPIC_ICR2) & 0xFFFFFF) |
 					((u32_t)cpuid2apicid[cpu] << 24));
 	lapic_write(LAPIC_ICR1, (lapic_read (LAPIC_ICR1) & 0xFFF32000) |
-		APIC_ICR_DEST_ALL | APIC_ICR_TM_LEVEL);
+		APIC_ICR_DM_INIT | APIC_ICR_DEST_ALL | APIC_ICR_TM_LEVEL);
 
 	timeout = 1000;
 	errstatus = 0;
@@ -1105,7 +1113,7 @@ int apic_send_init_ipi(unsigned cpu, phys_bytes trampoline)
 	while ((lapic_read(LAPIC_ICR1)&APIC_ICR_DELIVERY_PENDING) && !errstatus) {
 		errstatus = lapic_errstatus();
 		timeout--;
-		if(!timeout) break;
+		if (!timeout) return -1;
 	}
 
 	if (errstatus) 
