@@ -207,7 +207,8 @@ do_reboot(void)
   abort_flag = m_in.m_lc_pm_reboot.how;
 
   /* notify readclock (some arm systems power off via RTC alarms) */
-  if (abort_flag & RB_POWERDOWN) {
+  /* RB_POWERDOWN includes RB_HALT, which by itself must not arm RTC. */
+  if ((abort_flag & RB_POWERDOWN) == RB_POWERDOWN) {
 	endpoint_t readclock_ep;
 	if (ds_retrieve_label_endpt("readclock.drv", &readclock_ep) == OK) {
 		message m; /* no params to set, nothing we can do if it fails */
