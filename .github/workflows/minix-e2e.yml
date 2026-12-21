@@ -72,6 +72,10 @@ jobs:
           python3 releasetools/test_minix_accounts.py
           python3 releasetools/test_qemu_poweroff.py
           python3 releasetools/test_qa_minix_runtime.py
+          for probe in releasetools/test_m07{u,v,w}.py; do
+            if [[ -f "$probe" ]]; then python3 "$probe"; fi
+          done
+          python3 releasetools/test_m07x.py
           python3 releasetools/test_ci_uefi_install.py
           python3 releasetools/test_build_minix_uefi_usb.py
           sh releasetools/test_setup_mountpoint.sh
