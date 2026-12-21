@@ -293,6 +293,8 @@ if cd_boot:
              nonce + "-installer-ahci", None),
             (f"test ! -e /CD && echo {nonce}-no-cd", nonce + "-no-cd", None),
             (f"test -d /mnt && echo {nonce}-mountpoint", nonce + "-mountpoint", None),
+            (f"grep -q ' on / type ' /proc/mounts && echo {nonce}-live-mount-table",
+             nonce + "-live-mount-table", None),
         ])
         medium_args = [
             "-device", "qemu-xhci,id=usb",

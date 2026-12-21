@@ -94,13 +94,26 @@ uefi_payload=/i386/binary/uefi-esp.img
 uefi_esp_sectors=131072
 uefi_esp_blocks=1024    # 64 MiB in 64 KiB blocks
 
+setup_mount_table()
+(
+    disk=$1
+    table=$2
+    # ProcFS prints the live mounts. An empty listing (for example after
+    # getvfsstat fails) is not evidence that the disk is unmounted.
+    awk -v disk="$disk" '
+        $2 == "on" && $3 == "/" && $4 == "type" { root = 1 }
+        disk != "" && $1 ~ ("^" disk "(p[0-3](s[0-3])?)?$") { print $1 }
+        END { if (!root) exit 1 }
+    ' "$table" || {
+        echo "Setup cannot verify the live mount table in $table." >&2
+        exit 1
+    }
+)
+
 uefi_disk_is_unmounted()
 {
     # Never unmount someone else's filesystems to take ownership of a disk.
-    mounted=$(awk -v disk="$uefi_disk" '$1 ~ ("^" disk "(p[0-3](s[0-3])?)?$") { print $1 }' /etc/mtab) || {
-        echo "UEFI setup cannot verify the mount table." >&2
-        return 1
-    }
+    mounted=$(setup_mount_table "$uefi_disk" /proc/mounts) || return 1
     if [ -n "$mounted" ]; then
         echo "UEFI setup refuses a mounted target disk." >&2
         return 1
@@ -471,24 +484,10 @@ USRKB=$(check_sets "$sets") || {
 }
 TOTALMB=$((3 + (USRKB + 1023) / 1024 + ROOTMB))
 
-# Find out what we are running from.
-exec 9<&0 </etc/mtab			# Mounted file table.
-read thisroot rest			# Current root (/dev/ram or /dev/fd?)
-read fdusr rest				# USR (/dev/fd? or /dev/fd?p2)
-exec 0<&9 9<&-
-
-# What do we know about ROOT?
-case $thisroot:$fdusr in
-/dev/ram:/dev/fd0p2)	fdroot=/dev/fd0		# Combined ROOT+USR in drive 0
-			;;
-/dev/ram:/dev/fd1p2)	fdroot=/dev/fd1		# Combined ROOT+USR in drive 1
-			;;
-/dev/ram:/dev/fd*)	fdroot=unknown		# ROOT is some other floppy
-			;;
-/dev/fd*:/dev/fd*)	fdroot=$thisroot	# ROOT is mounted directly
-			;;
-*)			fdroot=$thisroot	# ?
-esac
+# /etc/mtab is a compatibility symlink to /proc/mounts. Read the
+# live table directly, and stop before disk selection if startup did not
+# make it available. UEFI checks it again immediately before disk changes.
+setup_mount_table "" /proc/mounts >/dev/null || exit 1
 
 echo -n "
 Welcome to the MINIX 3 setup script.  This script will guide you in setting up

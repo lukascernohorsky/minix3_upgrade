@@ -15,6 +15,22 @@ od()
 }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# Test the production parser using ProcFS-format data, without mounting
+# anything on the host. Missing, empty or rootless tables must fail closed.
+sed -n '/^setup_mount_table()/,/^)/p' minix/commands/setup/setup.sh > "$work/mount-helper"
+. "$work/mount-helper"
+table=$work/mounts
+if setup_mount_table /dev/c0d0 "$table"; then exit 1; fi
+: > "$table"
+if setup_mount_table /dev/c0d0 "$table"; then exit 1; fi
+printf '%s\n' '/dev/c0d1p0 on /usr type mfs (rw)' > "$table"
+if setup_mount_table /dev/c0d0 "$table"; then exit 1; fi
+printf '%s\n' 'bootramdisk on / type mfs (rw)' >> "$table"
+test -z "$(setup_mount_table /dev/c0d0 "$table")"
+for dev in /dev/c0d0 /dev/c0d0p0 /dev/c0d0p0s2; do
+    printf '%s\n' "$dev on /mnt type mfs (rw)" >> "$table"
+done
+test "$(setup_mount_table /dev/c0d0 "$table" | wc -l)" -eq 3
 cc -D_POSIX_C_SOURCE=200809L -std=c99 -Wall -Wextra -Werror -Iminix/include \
     minix/commands/gptsetup/gptsetup.c -o "$work/gptsetup"
 export PATH="$work:$PATH"
