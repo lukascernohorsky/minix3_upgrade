@@ -104,11 +104,18 @@ test -s "$work/preformat"
 preformat()
 (
     uefi_mode=U
+    uefi_gpt=no
+    esp=$work/esp
+    uefi_backup=$work/backup
+    uefi_mbr_reinstall_ready() { [ "${fixture_mbr_ready:-yes}" = yes ]; }
+    uefi_readback() { [ "${fixture_esp_ready:-yes}" = yes ]; }
     sets=$dir
     USRKB=3
     . "$work/preformat"
 )
 preformat
+if fixture_mbr_ready=no preformat; then exit 1; fi
+if fixture_esp_ready=no preformat; then exit 1; fi
 mv "$dir/minix-base.count" "$work/count"
 if preformat; then exit 1; fi
 mv "$work/count" "$dir/minix-base.count"

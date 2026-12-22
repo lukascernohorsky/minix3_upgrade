@@ -132,7 +132,7 @@ cc -std=c99 -Wall -Wextra -Werror "$work/path.c" -o "$work/path"
 echo 'EFI disk path and fstab checks passed'
 
 # Exercise the installer and resolver on regular files in a private directory.
-sed -n '/^uefi_disk_signature()/,/^)/p' minix/commands/setup/setup.sh > "$work/sign"
+sed -n '/^uefi_compare_region()/,/^}/p; /^uefi_disk_signature()/,/^)/p' minix/commands/setup/setup.sh > "$work/sign"
 sed 's|"/dev/c0d0"|"./devc0d0"|' minix/commands/cdprobe/cdprobe.c > "$work/probe.c"
 cc -Wall -Wextra -Werror -Iminix/include -Iminix/commands/cdprobe "$work/probe.c" minix/commands/cdprobe/gpt.c -o "$work/probe"
 (

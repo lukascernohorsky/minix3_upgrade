@@ -120,12 +120,32 @@ uefi_disk_is_unmounted()
     fi
 }
 
+# Compare a fixed-size raw region without hiding errors from dd behind cmp.
+# POSIX sh has no pipefail; a one-line status file avoids buffering a second
+# copy of the large ESP in the installer's RAM root.
+uefi_compare_region()
+{
+    (
+        device=$1 expected=$2 block=$3 blocks=$4 offset=${5:-0}
+        [ -f "$expected" ] &&
+            [ "$(stat -f %z "$expected")" = "$((block * blocks))" ] || exit 1
+        read_status=$(mktemp /tmp/setup-efi-read.XXXXXX) || exit 1
+        trap 'rm -f "$read_status"' EXIT
+        trap 'exit 1' HUP INT TERM
+        if (dd if="$device" bs="$block" skip="$offset" count="$blocks" 2>/dev/null &&
+            printf '%s\n' ok >"$read_status") | cmp -s - "$expected"; then
+            [ "$(cat "$read_status")" = ok ]
+        else
+            exit 1
+        fi
+    )
+}
+
 uefi_disk_is_empty()
 {
     uefi_disk_is_unmounted || return 1
-    if ! { dd if="$uefi_disk" bs=512 count=128 2>/dev/null | cmp -s - "$uefi_zero" &&
-        dd if="$uefi_disk" bs=512 skip="$((uefi_disk_sectors - 128))" count=128 2>/dev/null |
-            cmp -s - "$uefi_zero"; }; then
+    if ! { uefi_compare_region "$uefi_disk" "$uefi_zero" 512 128 &&
+        uefi_compare_region "$uefi_disk" "$uefi_zero" 512 128 "$((uefi_disk_sectors - 128))"; }; then
         echo "UEFI setup refuses an unreadable or non-empty partition table." >&2
         return 1
     fi
@@ -145,7 +165,7 @@ uefi_disk_signature()
     if cmp -s "$tmp/id" "$tmp/nullid"; then exit 1; fi
     dd if="$tmp/id" of="$tmp/mbr" bs=1 seek=440 conv=notrunc 2>/dev/null || exit 1
     dd if="$tmp/mbr" of="$disk" bs=512 count=1 conv=notrunc 2>/dev/null || exit 1
-    dd if="$disk" bs=512 count=1 2>/dev/null | cmp -s - "$tmp/mbr"
+    uefi_compare_region "$disk" "$tmp/mbr" 512 1
 )
 
 uefi_partition_target()
@@ -288,9 +308,8 @@ uefi_gpt_unchanged()
     tmp=$2
     sectors=$(devsize "$disk") || exit 1
     [ "$sectors" = "$(cat "$tmp/gpt-sectors")" ] || exit 1
-    dd if="$disk" bs=512 count=2048 2>/dev/null | cmp -s - "$tmp/gpt-first" &&
-        dd if="$disk" bs=512 skip="$((sectors - 2048))" count=2048 2>/dev/null |
-            cmp -s - "$tmp/gpt-last"
+    uefi_compare_region "$disk" "$tmp/gpt-first" 512 2048 &&
+        uefi_compare_region "$disk" "$tmp/gpt-last" 512 2048 "$((sectors - 2048))"
 )
 
 uefi_gpt_reinstall_ready()
@@ -344,9 +363,21 @@ uefi_existing_layout()
     [ "$#" = 2 ] && [ "$1" = 55 ] && [ "$2" = aa ]
 )
 
+# Like GPT, retain the exact primary partition metadata from before
+# confirmation. A structurally valid but different MBR is not the same disk.
+uefi_mbr_reinstall_ready()
+(
+    uefi_disk_is_unmounted || exit 1
+    uefi_existing_layout "$uefi_disk" "$uefi_backup_dir" || exit 1
+    cmp -s "$uefi_backup_dir/mbr" "$uefi_backup_dir/mbr-original" || {
+        echo "UEFI setup refuses changed MBR metadata; do not boot the target." >&2
+        exit 1
+    }
+)
+
 uefi_readback()
 {
-    dd if="$1" bs=65536 count="$uefi_esp_blocks" 2>/dev/null | cmp -s - "$2"
+    uefi_compare_region "$1" "$2" 65536 "$uefi_esp_blocks"
 }
 
 # A failed update must never report success, even if the old ESP is
@@ -357,6 +388,17 @@ uefi_write_payload()
     target=$1
     payload=$2
     backup=$3
+    # Do not begin an update with a truncated/oversized payload or with a
+    # backup that no longer matches the original target bytes.
+    if [ ! -f "$payload" ] ||
+        [ "$(stat -f %z "$payload")" != "$((65536 * uefi_esp_blocks))" ]; then
+        echo "EFI payload size is invalid; refusing to write." >&2
+        return 1
+    fi
+    if [ -n "$backup" ] && ! uefi_readback "$target" "$backup"; then
+        echo "EFI backup no longer matches the target; refusing to write." >&2
+        return 1
+    fi
     if dd if="$payload" of="$target" bs=65536 count="$uefi_esp_blocks" &&
         sync && uefi_readback "$target" "$payload"; then
         return 0
@@ -613,6 +655,7 @@ if [ -n "$uefi_disk" ]; then
                 echo "UEFI upgrade refuses an unknown or inconsistent disk layout." >&2
                 exit 1
             }
+            cp "$uefi_backup_dir/mbr" "$uefi_backup_dir/mbr-original" || exit 1
             esp=${uefi_disk}p1
         fi
         echo "UEFI setup will reinstall MINIX and update the EFI partition on $uefi_disk."
@@ -621,7 +664,7 @@ if [ -n "$uefi_disk" ]; then
         if [ "$uefi_gpt" = yes ]; then
             uefi_gpt_reinstall_ready || exit 1
         else
-            uefi_disk_is_unmounted && uefi_existing_layout "$uefi_disk" "$uefi_backup_dir" || exit 1
+            uefi_mbr_reinstall_ready || exit 1
         fi
         uefi_backup=$uefi_backup_dir/esp.img
         # A RAM installer must have enough space for the backup before
@@ -1001,6 +1044,10 @@ if [ "$uefi_mode" = U ]; then
         echo "Reinstall aborted before formatting. Check installation USB or CD and restart setup." >&2
         exit 1
     }
+    if [ "$uefi_gpt" != yes ]; then
+        uefi_mbr_reinstall_ready || exit 1
+        uefi_readback "$esp" "$uefi_backup" || exit 1
+    fi
 fi
 
 if [ -z "$uefi_disk" ]; then
@@ -1191,14 +1238,22 @@ if [ -n "$uefi_disk" ]; then
     if [ "$nohome" = 0 ] && [ "$auto" != r ]; then setup_unmount_target "/dev/$home" || exit 1; fi
     setup_unmount_target "/dev/$usr" && setup_unmount_target "/dev/$root" || exit 1
     if [ "$uefi_gpt" = yes ]; then esp=${uefi_disk}p0; else esp=${uefi_disk}p1; fi
+    uefi_disk_is_unmounted || exit 1
     [ "$(devsize "$esp")" = "$uefi_esp_sectors" ] || exit 1
-    if [ "$uefi_gpt" = yes ] && [ "$uefi_mode" = U ]; then
-        uefi_gpt_reinstall_ready || exit 1
-        uefi_readback "$esp" "$uefi_backup" || exit 1
+    if [ "$uefi_mode" = U ]; then
+        if [ "$uefi_gpt" = yes ]; then
+            uefi_gpt_reinstall_ready || exit 1
+        else
+            uefi_mbr_reinstall_ready || exit 1
+        fi
     fi
     uefi_write_payload "$esp" "$uefi_payload" "${uefi_backup:-}" || exit 1
-    if [ "$uefi_gpt" = yes ] && [ "$uefi_mode" = U ]; then
-        uefi_gpt_reinstall_ready || exit 1
+    if [ "$uefi_mode" = U ]; then
+        if [ "$uefi_gpt" = yes ]; then
+            uefi_gpt_reinstall_ready || exit 1
+        else
+            uefi_mbr_reinstall_ready || exit 1
+        fi
     fi
     echo "UEFI system partition installed and verified on $esp."
 else
