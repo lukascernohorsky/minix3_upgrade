@@ -29,6 +29,10 @@ on:
         description: Experimental native BIOS USB install on a 2 GiB Atom N270 profile
         type: boolean
         default: false
+      irq_trace:
+        description: Enable verbose QEMU interrupt tracing for BIOS/UEFI diagnostics (slow)
+        type: boolean
+        default: false
       upload_failed_images:
         description: Preserve large HDD/ISO images even if runtime tests fail
         type: boolean
@@ -42,6 +46,7 @@ env:
   CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
   MINIX_REQUIRE_UEFI_ACPI: '1'
   MINIX_REQUIRE_RTC: '1'
+  MINIX_QEMU_IRQ_TRACE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.irq_trace) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-irq-trace]'))) && '1' || '0' }}
   LC_ALL: C
   TZ: UTC
 jobs:
@@ -461,7 +466,7 @@ jobs:
             if test -f "$obj"; then cp -L "$obj" .ci-symbols/kernel; break; fi
           done
           if test -d ../obj.i386; then
-            for prog in pax readclock.drv readclock; do
+            for prog in pax readclock.drv readclock sh awk sync umount devsize cmp dd stat; do
               while IFS= read -r -d '' exe; do
                 header=$(readelf -h "$exe" 2>/dev/null) || continue
                 grep -q 'Intel 80386' <<< "$header" || continue
@@ -499,13 +504,13 @@ jobs:
           overwrite: true
 
   boot:
-    name: ${{ matrix.firmware == 'bios' && 'BIOS boot and installation' || 'UEFI boot and installation' }}
+    name: ${{ matrix.firmware == 'bios' && 'BIOS boot and installation' || matrix.firmware == 'uefi' && 'UEFI boot and primary installation' || 'UEFI secondary installation and moved disk' }}
     needs: build
     if: needs.build.outputs.boot == 'true'
     strategy:
       fail-fast: false
       matrix:
-        firmware: [bios, uefi]
+        firmware: [bios, uefi, uefi-secondary]
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     steps:
@@ -526,6 +531,14 @@ jobs:
             printf 'BIOS exit=%s\n' "$bios_status"
             exit "$bios_status"
           fi
+          if [ "$FIRMWARE" = uefi-secondary ]; then
+            secondary_status=0
+            TMPDIR="$RUNNER_TEMP" bash releasetools/ci_test_minix_uefi_install.sh \
+              minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd \
+              "$RUNNER_TEMP/minix-results" secondary > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || secondary_status=$?
+            cat "$RUNNER_TEMP/minix-results/uefi-install-test.log"
+            exit "$secondary_status"
+          fi
           test "$FIRMWARE" = uefi
           uefi_status=0
           uefi_cd_status=0
@@ -542,7 +555,7 @@ jobs:
           if [ "$uefi_cd_status" -eq 0 ]; then
             TMPDIR="$RUNNER_TEMP" bash releasetools/ci_test_minix_uefi_install.sh \
               minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd \
-              "$RUNNER_TEMP/minix-results" > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || uefi_install_status=$?
+              "$RUNNER_TEMP/minix-results" primary > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || uefi_install_status=$?
           else
             echo "UEFI install not run because ISO boot failed." > "$RUNNER_TEMP/minix-results/uefi-install-test.log"
             uefi_install_status=1
@@ -594,7 +607,8 @@ jobs:
         run: |
           out="$RUNNER_TEMP/minix-results"
           mkdir -p "$out"
-          if ! grep -Eqs 'PM: coredump signal|VM: pagefault: SIGSEGV' "$out"/*-console.txt "$out"/*-serial.log; then
+          if ! find "$out" -type f \( -name '*-console.txt' -o -name '*-serial.log' \) \
+              -exec grep -El 'PM: coredump signal|VM: pagefault: SIGSEGV' {} \; | awk 'END {exit (NR==0)}'; then
             echo "No observed userspace crash to symbolize" | tee "$out/boot-symbols.log"
             exit 0
           fi
@@ -602,7 +616,7 @@ jobs:
           nm=nm
           readelf=readelf
           {
-            for prog in pax readclock.drv readclock; do
+            for prog in pax readclock.drv readclock sh awk sync umount devsize cmp dd stat; do
               while IFS= read -r -d '' exe; do
                 header=$("$readelf" -h "$exe" 2>/dev/null) || continue
                 grep -q 'Intel 80386' <<< "$header" || continue
@@ -613,6 +627,8 @@ jobs:
                   pax) addresses=(0x80a20a1 0x80a0513 0x80a0207 0x80a0035 0x8091d4a 0x8091739 0x8091a94 0x808fb26 0x808fa50 0x804d81e 0x804c1d7 0x8053ff2 0x804824b 0x8048117) ;;
                   *) addresses=(0x8048293 0x804813f 0x8048117) ;;
                 esac
+                # CI #99 reported this same ring-3 PC in both UEFI ISO installs.
+                addresses+=(0x8048b30)
                 "$a2l" -a -f -C -i -e "$exe" "${addresses[@]}" || true
                 # Preserve the complete address map for any new crash addresses.
                 name=$(printf '%s' "$exe" | tr '/ ' '__')

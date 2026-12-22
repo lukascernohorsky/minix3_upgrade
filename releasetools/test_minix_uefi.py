@@ -777,7 +777,8 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         "-chardev", f"socket,id=console,path={sockpath},server=on,wait=on",
         "-serial", "chardev:console",
         "-qmp", f"unix:{qmppath},server=on,wait=off",
-        "-d", "guest_errors,cpu_reset" if args.runtime_check else "int,cpu_reset",
+        "-d", "int,cpu_reset" if os.environ.get("MINIX_QEMU_IRQ_TRACE") == "1"
+        and not args.runtime_check else "guest_errors,cpu_reset",
         "-D", str(logdir / "uefi-cpu-reset.log"),
     ], stdout=qlog, stderr=subprocess.STDOUT)
     phase = "boot"
@@ -821,8 +822,34 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 fatal_pattern = r"ERROR: ABORTING BOOT|MINIX startup failure:|kernel panic:|core system service died:"
                 if args.runtime_check != "isolation":
                     fatal_pattern += r"|VM: pagefault: SIGSEGV"
-                if re.search(fatal_pattern, clean):
-                    raise RuntimeError("MINIX guest startup failure")
+                fatal = re.search(fatal_pattern, clean)
+                if fatal:
+                    # Do not terminate as soon as the first serial fragment
+                    # matches SIGSEGV: VM emits the endpoint, address and
+                    # stacktrace after the prefix. This is diagnostic only,
+                    # bounded in time and bytes, and never accepts a crash.
+                    capture_until = time.monotonic() + 2.0
+                    extra_bytes = 0
+                    while time.monotonic() < capture_until and extra_bytes < 32768:
+                        channel.settimeout(min(0.25, max(0.01,
+                            capture_until - time.monotonic())))
+                        try:
+                            part = channel.recv(min(8192, 32768 - extra_bytes))
+                        except socket.timeout:
+                            continue
+                        except OSError:
+                            break
+                        if not part:
+                            break
+                        serial.write(part)
+                        serial.flush()
+                        seen += part.decode("ascii", "replace")
+                        extra_bytes += len(part)
+                        serial_bytes += len(part)
+                    clean = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", seen).replace("\r", "")
+                    status["fatal_output"] = clean[fatal.start():fatal.start()+4096]
+                    collect_qmp()
+                    raise RuntimeError("MINIX guest failure during " + phase)
                 if args.ahci and phase == "boot" and "couldn't open device to fsck" in clean:
                     collect_qmp()
                     raise RuntimeError("AHCI boot could not open the root device for fsck")
@@ -1021,8 +1048,12 @@ if not status["login"]:
     for name in ("uefi-serial.log", "uefi-qemu.log", "uefi-cpu-reset.log"):
         print(f"--- {name} (tail) ---", flush=True)
         log = logdir / name
-        print(log.read_text(errors="replace")[-6000:] if log.exists() else "(missing)",
-              flush=True)
+        if log.exists():
+            with log.open("rb") as stream:
+                stream.seek(max(0, log.stat().st_size - 6000))
+                print(stream.read().decode("utf-8", errors="replace"), flush=True)
+        else:
+            print("(missing)", flush=True)
 if "GITHUB_STEP_SUMMARY" in os.environ:
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         summary.write("\n### Native x64 UEFI " + medium + " test\n\n" + status["reason"] + "\n")

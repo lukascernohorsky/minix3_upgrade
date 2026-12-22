@@ -694,6 +694,7 @@ check_set_checksums()
     # Keep only the small manifest in memory; cksum streams the archive.
     # Check its exit status separately, even if it printed a full digest.
     while IFS=' ' read -r name expected; do
+        echo "Setup verification: SHA512 $name" >&2
         digest=$(LC_ALL=C cksum -a sha512 -q "./$name") &&
             [ "$digest" = "$expected" ] || {
             echo "Installation set SHA512 verification failed: $name" >&2
@@ -709,8 +710,11 @@ EOF
 check_sets()
 (
     dir=$1
-    pax_status=$(mktemp /tmp/setup-sets.XXXXXX) || exit 1
-    trap 'rm -f "$pax_status"' EXIT
+    status_dir=$(mktemp -d /tmp/setup-sets.XXXXXX) || exit 1
+    pax_status=$status_dir/pax
+    gzip_status=$status_dir/gzip
+    trap 'rm -rf "$status_dir"' EXIT
+    trap 'exit 1' HUP INT TERM
     for file in "$dir"/minix-base.tgz "$dir"/minix-kernel.tgz \
         "$dir"/*.tgz "$dir"/*.count "$dir"/*.size; do
         [ -f "$file" ] && [ -r "$file" ] && [ -s "$file" ] || {
@@ -731,15 +735,21 @@ check_sets()
                 exit 1
             }
         done
-        gzip -t "$archive" || exit 1
-        # Gzip integrity alone does not prove that pax can read the archive.
-        # The optical installer has a small RAM root. Drain the entire listing
-        # rather than storing every pathname there. POSIX sh reports only the
-        # last pipeline status; keep pax's successful exit in a separate,
-        # constant-size file and require nonempty output as before.
-        : >"$pax_status" || exit 1
-        if ! (pax -Oz -E 0 -f "$archive" </dev/null &&
-            printf '%s\n' ok >"$pax_status") | awk 'END {exit (NR == 0)}' ||
+        echo "Setup verification: archive ${archive##*/}" >&2
+        # Validate gzip CRC/length and the pax archive in one optical read.
+        # Pax can stop at the tar end marker before gzip reaches its trailer.
+        # Drain the remaining decompressed stream even when pax exits early.
+        # Capture both exit statuses independently: POSIX sh reports only
+        # the last pipeline status. Never store a full listing in RAM.
+        : >"$pax_status" && : >"$gzip_status" || exit 1
+        if ! (gzip -dc "$archive" &&
+            printf '%s\n' ok >"$gzip_status") |
+            (pax_ok=no
+             pax -O -E 0 && pax_ok=yes
+             cat >/dev/null && [ "$pax_ok" = yes ] &&
+                printf '%s\n' ok >"$pax_status") |
+            awk 'END {exit (NR == 0)}' ||
+            [ "$(cat "$gzip_status")" != ok ] ||
             [ "$(cat "$pax_status")" != ok ]; then
             echo "Invalid installation archive: $archive" >&2
             exit 1
@@ -1459,7 +1469,8 @@ fi
 
 # Do not retain a working directory below the install target.
 cd / || exit 1
-sync
+echo "Synchronizing installed filesystems..."
+sync || exit 1
 
 # The ESP goes live only after all installed filesystems unmount cleanly.
 if [ -n "$uefi_disk" ]; then
@@ -1468,6 +1479,7 @@ if [ -n "$uefi_disk" ]; then
         cp "$uefi_backup" /mnt/usr/adm/minix-efi-previous.img || exit 1
         cmp -s "$uefi_backup" /mnt/usr/adm/minix-efi-previous.img || exit 1
     fi
+    echo "Unmounting installed filesystems..."
     setup_unmount_owned home && setup_unmount_owned usr && setup_unmount_owned root || exit 1
     if [ "$uefi_gpt" = yes ]; then esp=${uefi_disk}p0; else esp=${uefi_disk}p1; fi
     uefi_disk_is_unmounted || exit 1
@@ -1479,6 +1491,7 @@ if [ -n "$uefi_disk" ]; then
             uefi_mbr_reinstall_ready || exit 1
         fi
     fi
+    echo "Writing and verifying the EFI system partition on $esp..."
     uefi_write_payload "$esp" "$uefi_payload" "${uefi_backup:-}" || exit 1
     if [ "$uefi_mode" = U ]; then
         if [ "$uefi_gpt" = yes ]; then

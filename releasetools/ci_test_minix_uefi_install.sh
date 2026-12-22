@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Run installed disk checks serially without letting one failure hide another.
+# Run one independent installation group (or both for local use).
 set -euo pipefail
 
 iso=$1
 code=$2
 vars_template=$3
 out=$4
+mode=${5:-all}
+case "$mode" in all|primary|secondary) ;; *) echo "Invalid UEFI install group" >&2; exit 2 ;; esac
 harness="$(dirname "$0")/test_minix_uefi.py"
 mkdir -p "$out"
 work=$(mktemp -d "${TMPDIR:-/tmp}/minix-uefi-install.XXXXXX")
@@ -32,6 +34,7 @@ run_case() {
     return "$rc"
 }
 
+if [ "$mode" != secondary ]; then
 # A broken guard must not modify the disk used for the real installation.
 truncate -s 4G "$work/unconfirmed.img" "$disk"
 run_case uefi-reject-confirmation --install-to "$work/unconfirmed.img" --reject confirmation "$iso" || :
@@ -67,6 +70,8 @@ else
         printf '%s\tSKIP (installation failed)\t-\n' "$name" >> "$summary"
     done
 fi
+fi
+if [ "$mode" != primary ]; then
 # Separate installation: primary slave with the CD still on secondary IDE.
 # Boot from that disk first with the ISO attached, then via AHCI, then move
 # it to slot zero. Each probe starts with the original installed snapshot.
@@ -80,6 +85,7 @@ else
     for name in uefi-second-with-cd uefi-second-ahci uefi-moved-first; do
         printf '%s\tSKIP (installation failed)\t-\n' "$name" >> "$summary"
     done
+fi
 fi
 cat "$summary"
 exit "$failed"
