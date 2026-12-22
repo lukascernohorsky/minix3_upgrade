@@ -1,6 +1,6 @@
 # Native x86 USB 2.0 controller attachment service (opt-in).
 PROG=	usb2hcd
-SRCS=	main.c usb2.c
+SRCS=	main.c usb2.c root_port.c
 
 FILES=	${PROG}.conf
 FILESNAME= ${PROG}

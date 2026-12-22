@@ -13,7 +13,9 @@ struct regs {
 	volatile uint8_t *mmio;
 };
 
-static int reset_requested, require_both;
+static struct usb2_options options;
+static int reserved[32];
+static unsigned nr_reserved;
 
 static int
 valid_access(const struct regs *r, unsigned off, unsigned width)
@@ -92,16 +94,41 @@ result_name(enum usb2_result result)
 	case USB2_IO: return "register/configuration I/O or verification";
 	case USB2_TIMEOUT: return "controller timeout";
 	case USB2_FIRMWARE: return "firmware ownership refused";
+	case USB2_NO_DEVICE: return "port disconnected";
+	case USB2_PORT_BUSY: return "controller/port not quiesced";
+	case USB2_OVERCURRENT: return "port overcurrent";
+	case USB2_COMPANION: return "requires companion UHCI";
+	case USB2_UNSUPPORTED: return "port speed/routing unsupported";
 	default: return "unknown";
 	}
 }
 
+/* pci_reserve_ok grants BAR/IRQ privileges even when called again
+ * by the same endpoint. Avoid duplicating grants during the multiple
+ * read-only preflight, controller reset and root-port passes. */
+static int
+reserve_once(int devind)
+{
+	unsigned i;
+	int r;
+	for (i = 0; i < nr_reserved; i++)
+		if (reserved[i] == devind)
+			return OK;
+	if (nr_reserved >= sizeof(reserved) / sizeof(reserved[0]))
+		return ENOSPC;
+	r = pci_reserve_ok(devind);
+	if (r == OK)
+		reserved[nr_reserved++] = devind;
+	return r;
+}
+
 static int
 attach_one(int devind, uint16_t vendor, uint16_t device,
-	enum usb2_kind kind, int reset)
+	enum usb2_kind kind, int reset, unsigned port, struct usb2_info *inspection)
 {
 	struct regs r = {0};
 	struct usb2_info result;
+	struct usb2_port_info port_result;
 	struct usb2_bus bus = {
 		.ctx = &r, .read = reg_read, .write = reg_write,
 		.cfg_read = cfg_read, .cfg_write = cfg_write, .delay_ms = delay_ms
@@ -112,7 +139,7 @@ attach_one(int devind, uint16_t vendor, uint16_t device,
 	int bar, cleanup = OK;
 
 	r.devind = devind;
-	if (pci_reserve_ok(devind) != OK) {
+	if (reserve_once(devind) != OK) {
 		printf("usb2hcd: %04x:%04x reservation refused\n",
 		    (unsigned)vendor, (unsigned)device);
 		return EBUSY;
@@ -150,10 +177,24 @@ attach_one(int devind, uint16_t vendor, uint16_t device,
 			return EIO;
 		}
 	}
-	rc = reset ? usb2_reset(&bus, kind, r.size, &result) :
-	    usb2_inspect(&bus, kind, r.size, &result);
+	if (port)
+		rc = usb2_port_reset(&bus, kind, r.size, port, &port_result);
+	else
+		rc = reset ? usb2_reset(&bus, kind, r.size, &result) :
+		    usb2_inspect(&bus, kind, r.size, &result);
 	if (!r.io)
 		cleanup = vm_unmap_phys(SELF, (void *)r.mmio, r.size);
+	if (port) {
+		const char *speed = port_result.speed == USB2_SPEED_HIGH ? "high" :
+		    port_result.speed == USB2_SPEED_FULL ? "full" :
+		    port_result.speed == USB2_SPEED_LOW ? "low" : "none";
+		printf("usb2hcd: %04x:%04x port=%u reset result=%s speed=%s status=%lx unmap=%d\n",
+		    (unsigned)vendor, (unsigned)device, port, result_name(rc),
+		    speed, (unsigned long)port_result.status, cleanup);
+		/* Companion routing is not a successful EHCI reset. No actual
+		 * descriptor/control transfer was made on either controller. */
+		return rc == USB2_OK && cleanup == OK ? OK : EIO;
+	}
 	if (rc != USB2_OK || cleanup != OK) {
 		printf("usb2hcd: %04x:%04x %s failed: %s (%d), unmap=%d\n",
 		    (unsigned)vendor, (unsigned)device,
@@ -162,6 +203,8 @@ attach_one(int devind, uint16_t vendor, uint16_t device,
 		return EIO;
 	}
 
+	if (inspection != NULL)
+		*inspection = result;
 	printf("usb2hcd: %04x:%04x %s %s ports=%u connected=%lx enabled=%lx companion=%lx halted=%d irq=%u\n",
 	    (unsigned)vendor, (unsigned)device,
 	    kind == USB2_EHCI ? "EHCI" : "UHCI",
@@ -177,7 +220,10 @@ sef_cb_init(int type, sef_init_info_t *UNUSED(info))
 {
 	unsigned count = 0, failures = 0, ehci = 0, uhci = 0;
 	unsigned ehci_found = 0, uhci_found = 0, ehci_failures = 0;
-	int present, devind, reset, pass;
+	unsigned port_matches = 0, port_mode;
+	int present, devind, reset, pass, port_devind = -1;
+	enum usb2_kind port_kind = USB2_NONE;
+	struct usb2_info observed;
 	uint16_t vendor, device;
 	uint32_t class_code;
 	enum usb2_kind kind, target;
@@ -186,7 +232,9 @@ sef_cb_init(int type, sef_init_info_t *UNUSED(info))
 	 * old argument vector. Live update is deliberately unsupported. */
 	if (type == SEF_INIT_LU)
 		return ENOSYS;
-	reset = type == SEF_INIT_FRESH && reset_requested;
+	reset = type == SEF_INIT_FRESH && options.reset;
+	port_mode = reset && options.port;
+	nr_reserved = 0;
 	pci_init();
 
 	/* A guest qualification requiring both kinds must not reset a
@@ -199,9 +247,39 @@ sef_cb_init(int type, sef_init_info_t *UNUSED(info))
 			ehci_found++;
 		else if (kind == USB2_UHCI)
 			uhci_found++;
+		if (port_mode && kind != USB2_NONE && device == options.product) {
+			port_matches++;
+			port_devind = devind;
+			port_kind = kind;
+		}
 	}
-	if (present != 0 || (require_both && (!ehci_found || !uhci_found)))
+	if (present != 0 || (options.require_both && (!ehci_found || !uhci_found)))
 		return ENXIO;
+
+	/* A port test selects one unique PCI product instance. Preflight
+	 * every matching controller by inspection before any resets so
+	 * a busy or invalid BAR, bad port number, or missing companion
+	 * cannot begin a partly configured port-qualification run. */
+	if (port_mode) {
+		if (port_matches != 1 || ehci_found != 1)
+			return EINVAL;
+		for (present = pci_first_dev(&devind, &vendor, &device);
+		    present == 1;
+		    present = pci_next_dev(&devind, &vendor, &device)) {
+			kind = usb2_match(vendor, device,
+			    pci_attr_r32(devind, PCI_REV) >> 8);
+			if (kind == USB2_NONE)
+				continue;
+			if (attach_one(devind, vendor, device, kind, 0, 0,
+			    &observed) != OK)
+				return EIO;
+			if ((devind == port_devind && options.port > observed.ports) ||
+			    (kind == USB2_EHCI && observed.companions != uhci_found))
+				return EINVAL;
+		}
+		if (present != 0)
+			return EIO;
+	}
 
 	/* Quiesce EHCI and obtain its legacy ownership before touching
 	 * companion UHCI functions. If an EHCI refuses handoff, do not
@@ -220,7 +298,7 @@ sef_cb_init(int type, sef_init_info_t *UNUSED(info))
 				printf("usb2hcd: %04x:%04x companion left untouched after EHCI failure\n",
 				    (unsigned)vendor, (unsigned)device);
 				failures++;
-			} else if (attach_one(devind, vendor, device, kind, reset) != OK) {
+			} else if (attach_one(devind, vendor, device, kind, reset, 0, NULL) != OK) {
 				failures++;
 				if (kind == USB2_EHCI)
 					ehci_failures++;
@@ -234,9 +312,14 @@ sef_cb_init(int type, sef_init_info_t *UNUSED(info))
 	}
 	printf("usb2hcd: %s complete controllers=%u failures=%u ehci=%u uhci=%u (no DMA/IRQ/USB enumeration)\n",
 	    reset ? "reset" : "inspect", count, failures, ehci, uhci);
-	if (require_both && (!ehci || !uhci))
+	if (options.require_both && (!ehci || !uhci))
 		return ENXIO;
-	return count ? (failures ? EIO : OK) : ENXIO;
+	if (!count || failures)
+		return count ? EIO : ENXIO;
+	if (port_mode)
+		return attach_one(port_devind, 0x8086, options.product, port_kind,
+		    0, options.port, NULL);
+	return OK;
 }
 
 static void
@@ -252,20 +335,11 @@ int
 main(int argc, char **argv)
 {
 	message msg;
-	int status, i, reset_seen = 0;
+	int status;
 
-	/* Accept only an explicit service argument; unlike env_parse this
-	 * cannot inherit a reset policy from boot monitor parameters. */
-	for (i = 1; i < argc; i++) {
-		if (!reset_seen && (strcmp(argv[i], "reset=1") == 0 ||
-		    strcmp(argv[i], "reset=0") == 0)) {
-			reset_requested = argv[i][6] == '1';
-			reset_seen = 1;
-		} else if (!require_both && strcmp(argv[i], "require=both") == 0)
-			require_both = 1;
-		else
-			return 1;
-	}
+	/* No port or controller reset without explicit startup options. */
+	if (!usb2_parse_options(argc, argv, &options))
+		return 1;
 
 	sef_setcb_init_fresh(sef_cb_init);
 	sef_setcb_init_restart(sef_cb_init);

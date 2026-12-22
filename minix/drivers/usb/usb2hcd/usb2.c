@@ -147,6 +147,8 @@ usb2_inspect(const struct usb2_bus *b, enum usb2_kind kind, uint32_t size,
 		    hcs == UINT32_MAX || v == UINT32_MAX)
 			return USB2_IO;
 		found.ports = hcs & 0xfU;
+		found.power_control = !!(hcs & 0x10U);
+		found.companions = (hcs >> 12) & 0xfU;
 		found.eecp = (v >> 8) & 0xffU;
 		if (!found.ports || found.opbase + EHCI_PORTSC +
 		    4U * found.ports > size)
