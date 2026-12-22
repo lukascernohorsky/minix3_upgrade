@@ -155,8 +155,10 @@ int main(void)
 		case ACPI_REQ_GET_IRQ:
 			if (acpi_enabled)
 				do_get_irq(&m);
-			else
+			else {
 				((struct acpi_get_irq_resp *)&m)->irq = -1;
+				((struct acpi_get_irq_resp *)&m)->mode = 0;
+			}
 			break;
 		case ACPI_REQ_MAP_BRIDGE:
 			if (acpi_enabled)

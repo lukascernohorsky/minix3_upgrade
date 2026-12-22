@@ -16,12 +16,21 @@ helpers = re.search(
     r"^static void add_irq\(.*?(?=^static ACPI_STATUS get_pci_irq_routing)",
     pci.read_text(), re.M | re.S,
 ).group()
+ipc_header = (root.parents[2] / "include/minix/acpi.h").read_text()
+ipc_layout = "\n".join(re.findall(
+    r"^struct acpi_(?:request_hdr|get_irq_req|get_irq_resp|map_bridge_req|map_bridge_resp) \{.*?^};",
+    ipc_header, re.M | re.S))
+lookup = "\n".join(re.search(pattern, pci.read_text(), re.M | re.S).group()
+    for pattern in (r"^static struct pci_bridge \* find_bridge\(.*?^}",
+                    r"^void do_map_bridge\(.*?^}",
+                    r"^void do_get_irq\(.*?^}"))
 table_layout = re.search(
     r"^typedef struct acpi_pci_routing_table\b.*?} ACPI_PCI_ROUTING_TABLE;",
     (root / "include/acrestyp.h").read_text(), re.M | re.S
 ).group()
 c = r"""
 #include <assert.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,7 +40,13 @@ typedef uint64_t UINT64;
 typedef int ACPI_STATUS;
 typedef void *ACPI_HANDLE;
 typedef struct { size_t Length; void *Pointer; } ACPI_BUFFER;
-typedef struct { unsigned Address; } ACPI_DEVICE_INFO;
+typedef struct { UINT64 Address; unsigned Valid; } ACPI_DEVICE_INFO;
+#define ACPI_VALID_ADR 2
+#define OK 0
+typedef int32_t endpoint_t;
+typedef int32_t i32_t;
+typedef uint32_t u32_t;
+typedef struct { uint32_t words[16]; } message;
 #define AE_OK 0
 #define AE_NOT_FOUND 1
 #define AE_BUFFER_OVERFLOW 2
@@ -53,7 +68,7 @@ typedef struct { unsigned InterruptCount, Triggering, Polarity; unsigned Interru
 typedef ACPI_RESOURCE_IRQ ACPI_RESOURCE_EXTENDED_IRQ;
 typedef struct { unsigned Type; union { ACPI_RESOURCE_IRQ Irq; ACPI_RESOURCE_EXTENDED_IRQ ExtendedIrq; } Data; } ACPI_RESOURCE;
 typedef unsigned char u8_t;
-""" + table_layout + r"""
+""" + table_layout + ipc_layout + r"""
 struct pci_bridge {
     ACPI_HANDLE handle;
     unsigned device;
@@ -65,6 +80,8 @@ struct pci_bridge {
 struct irq_resource { struct pci_bridge *bridge; ACPI_PCI_ROUTING_TABLE *tbl; UINT32 resource_index; };
 static struct pci_bridge pci_root_bridge;
 static int table_status, fail_info;
+static UINT64 device_address;
+static unsigned device_valid = ACPI_VALID_ADR;
 static unsigned outstanding;
 static void AcpiOsFree(void *p) {
     assert(p && outstanding);
@@ -108,6 +125,8 @@ static ACPI_STATUS AcpiGetObjectInfo(ACPI_HANDLE h, ACPI_DEVICE_INFO **i) {
     if (fail_info) return AE_ERROR;
     *i = calloc(1, sizeof(**i));
     assert(*i);
+    (*i)->Address = device_address;
+    (*i)->Valid = device_valid;
     outstanding++;
     return AE_OK;
 }
@@ -128,7 +147,7 @@ static ACPI_STATUS AcpiWalkResources(ACPI_HANDLE h, const char *method,
     assert(fn(&io, ctx) == AE_OK);
     return fn(&irq, ctx);
 }
-""" + reader + r"""
+""" + reader + lookup + r"""
 int main(void) {
     assert(get_pci_irq_routing(&pci_root_bridge) == AE_OK);
     for (unsigned i = 0; i < PCI_MAX_DEVICES * PCI_MAX_PINS; i++)
@@ -159,7 +178,43 @@ int main(void) {
     fail_info = 1;
     assert(get_pci_irq_routing(&pci_root_bridge) == AE_ERROR);
     assert(outstanding == 0);
-    puts("ACPI PCI: all 128 routes and buffer cleanup passed");
+    fail_info = 0;
+    struct pci_bridge child = {.parent = &pci_root_bridge};
+    table_status = AE_NOT_FOUND;
+    assert(get_pci_irq_routing(&child) == AE_NOT_FOUND);
+    assert(outstanding == 0);
+    table_status = AE_OK;
+    device_valid = 0;
+    assert(get_pci_irq_routing(&child) == AE_NOT_FOUND);
+    assert(pci_root_bridge.children[0] == NULL && outstanding == 0);
+    device_valid = ACPI_VALID_ADR;
+    device_address = (UINT64)32 << 16;
+    assert(get_pci_irq_routing(&child) == AE_NOT_FOUND);
+    assert(outstanding == 0);
+    device_address = (UINT64)3 << 16;
+    assert(get_pci_irq_routing(&child) == AE_OK);
+    assert(pci_root_bridge.children[3] == &child && outstanding == 0);
+    message m;
+    memset(&m, 0, sizeof(m));
+    ((struct acpi_map_bridge_req *)&m)->device = 32;
+    do_map_bridge(&m);
+    assert(((struct acpi_map_bridge_resp *)&m)->err == EINVAL);
+    memset(&m, 0, sizeof(m));
+    ((struct acpi_map_bridge_req *)&m)->device = 3;
+    ((struct acpi_map_bridge_req *)&m)->secondary_bus = 2;
+    do_map_bridge(&m);
+    assert(((struct acpi_map_bridge_resp *)&m)->err == OK);
+    memset(&m, 0, sizeof(m));
+    ((struct acpi_get_irq_req *)&m)->bus = 2;
+    do_get_irq(&m);
+    assert(((struct acpi_get_irq_resp *)&m)->irq == 16);
+    assert(((struct acpi_get_irq_resp *)&m)->mode == IRQ_ROUTE_LEVEL);
+    memset(&m, 0, sizeof(m));
+    ((struct acpi_get_irq_req *)&m)->pin = 4;
+    do_get_irq(&m);
+    assert(((struct acpi_get_irq_resp *)&m)->irq == -1);
+    assert(((struct acpi_get_irq_resp *)&m)->mode == 0);
+    puts("ACPI PCI: all 128 routes, buffer cleanup and bridge bounds passed");
     return 0;
 }
 """

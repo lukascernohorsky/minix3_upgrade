@@ -81,6 +81,10 @@ void do_map_bridge(message *m)
 
 	struct pci_bridge * bridge;
 
+	if (dev >= PCI_MAX_DEVICES || pbnr > 255 || sbnr > 255) {
+		err = EINVAL;
+		goto map_error;
+	}
 	bridge = find_bridge(&pci_root_bridge, pbnr, dev, -1);
 
 	if (!bridge) {
@@ -126,9 +130,9 @@ void do_get_irq(message *m)
 	unsigned dev = ((struct acpi_get_irq_req *)m)->dev;
 	unsigned pin = ((struct acpi_get_irq_req *)m)->pin;
 
-	assert(dev < PCI_MAX_DEVICES && pin < PCI_MAX_PINS);
-
-	bridge = find_bridge(&pci_root_bridge, -1, -1, bus);
+	bridge = NULL;
+	if (bus <= 255 && dev < PCI_MAX_DEVICES && pin < PCI_MAX_PINS)
+		bridge = find_bridge(&pci_root_bridge, -1, -1, bus);
 
 	if (!bridge)
 		irq = -1;
@@ -212,7 +216,9 @@ static ACPI_STATUS get_pci_irq_routing(struct pci_bridge * bridge)
 			    AcpiFormatException(status));
 		if (routes.Pointer != NULL)
 			AcpiOsFree(routes.Pointer);
-		return AE_OK;
+		/* Non-root devices without a routing table were never reachable
+		 * through the bridge tree. Tell the caller to free them. */
+		return bridge == &pci_root_bridge ? AE_OK : AE_NOT_FOUND;
 	}
 
 	status = AcpiGetObjectInfo(bridge->handle, &info);
@@ -224,6 +230,13 @@ static ACPI_STATUS get_pci_irq_routing(struct pci_bridge * bridge)
 	 * Decode the device number (upper half of the address) and attach the
 	 * new bridge in the children list of its parent
 	 */
+	if (bridge != &pci_root_bridge &&
+	    (!(info->Valid & ACPI_VALID_ADR) ||
+	     (info->Address >> 16) >= PCI_MAX_DEVICES)) {
+		AcpiOsFree(info);
+		AcpiOsFree(routes.Pointer);
+		return AE_NOT_FOUND;
+	}
 	bridge->device = info->Address >> 16;
 	AcpiOsFree(info);
 	if (bridge != &pci_root_bridge) {
@@ -281,8 +294,6 @@ static ACPI_STATUS add_pci_dev(ACPI_HANDLE handle,
 				void **retval)
 {
 	ACPI_STATUS status;
-	ACPI_BUFFER abuff;
-	char buff[4096];
 	ACPI_HANDLE parent_handle;
 	struct pci_bridge * bridge;
 	struct pci_bridge * parent_bridge = (struct pci_bridge *) context;
@@ -299,9 +310,6 @@ static ACPI_STATUS add_pci_dev(ACPI_HANDLE handle,
 	if (parent_handle != parent_bridge->handle)
 		return AE_OK;
 
-	abuff.Length = sizeof(buff);
-	abuff.Pointer = buff;
-
 	bridge = malloc(sizeof(struct pci_bridge));
 	if (!bridge)
 		return AE_NO_MEMORY;
@@ -312,7 +320,7 @@ static ACPI_STATUS add_pci_dev(ACPI_HANDLE handle,
 	status =  get_pci_irq_routing(bridge);
 	if (!(ACPI_SUCCESS(status))) {
 		free(bridge);
-		return status;
+		return status == AE_NOT_FOUND ? AE_OK : status;
 	}
 
 	/* get the pci bridges */
