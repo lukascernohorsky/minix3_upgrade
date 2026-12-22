@@ -27,6 +27,7 @@ Created:	Jan 2000 by Philip Homburg <philip@cs.vu.nl>
 #include <stdio.h>
 
 #include "pci.h"
+#include "cfg_cycle.h"
 
 #define PCI_VENDORSTR_LEN	64
 #define PCI_PRODUCTSTR_LEN	64
@@ -50,12 +51,12 @@ static struct pcibus
 
 	int pb_devind;
 	int pb_busnr;
-	u8_t (*pb_rreg8)(int busind, int devind, int port);
-	u16_t (*pb_rreg16)(int busind, int devind, int port);
-	u32_t (*pb_rreg32)(int busind, int devind, int port);
-	void (*pb_wreg8)(int busind, int devind, int port, u8_t value);
-	void (*pb_wreg16)(int busind, int devind, int port, u16_t value);
-	void (*pb_wreg32)(int busind, int devind, int port, u32_t value);
+	int (*pb_rreg8)(int busind, int devind, int port, u8_t *);
+	int (*pb_rreg16)(int busind, int devind, int port, u16_t *);
+	int (*pb_rreg32)(int busind, int devind, int port, u32_t *);
+	int (*pb_wreg8)(int busind, int devind, int port, u8_t value);
+	int (*pb_wreg16)(int busind, int devind, int port, u16_t value);
+	int (*pb_wreg32)(int busind, int devind, int port, u32_t value);
 	u16_t (*pb_rsts)(int busind);
 	void (*pb_wsts)(int busind, u16_t value);
 } pcibus[NR_PCIBUS];
@@ -76,6 +77,7 @@ static struct pcidev
 	u8_t pd_ilr;
 
 	u8_t pd_inuse;
+	u8_t pd_cfg_unsafe;
 	endpoint_t pd_proc;
 
 	struct bar
@@ -99,163 +101,103 @@ static struct machine machine;
 /*===========================================================================*
  *			helper functions for I/O			     *
  *===========================================================================*/
-static unsigned
-pci_inb(u16_t port) {
-	u32_t value;
-	int s;
-	if ((s=sys_inb(port, &value)) !=OK)
-		printf("PCI: warning, sys_inb failed: %d\n", s);
-	return value;
-}
-
-static unsigned
-pci_inw(u16_t port) {
-	u32_t value;
-	int s;
-	if ((s=sys_inw(port, &value)) !=OK)
-		printf("PCI: warning, sys_inw failed: %d\n", s);
-	return value;
-}
-
-static unsigned
-pci_inl(u16_t port) {
-	u32_t value;
-	int s;
-	if ((s=sys_inl(port, &value)) !=OK)
-		printf("PCI: warning, sys_inl failed: %d\n", s);
-	return value;
-}
-
-static void
-pci_outb(u16_t port, u8_t value) {
-	int s;
-	if ((s=sys_outb(port, value)) !=OK)
-		printf("PCI: warning, sys_outb failed: %d\n", s);
-}
-
-static void
-pci_outw(u16_t port, u16_t value) {
-	int s;
-	if ((s=sys_outw(port, value)) !=OK)
-		printf("PCI: warning, sys_outw failed: %d\n", s);
-}
-
-static void
-pci_outl(u16_t port, u32_t value) {
-	int s;
-	if ((s=sys_outl(port, value)) !=OK)
-		printf("PCI: warning, sys_outl failed: %d\n", s);
-}
-
-static u8_t
-pcii_rreg8(int busind, int devind, int port)
+static int
+cfg_select(void *UNUSED(ctx), uint32_t value)
 {
-	u8_t v;
-	int s;
-
-	v= PCII_RREG8_(pcibus[busind].pb_busnr,
-		pcidev[devind].pd_dev, pcidev[devind].pd_func,
-		port);
-	if (OK != (s=sys_outl(PCII_CONFADD, PCII_UNSEL)))
-		printf("PCI: warning, sys_outl failed: %d\n", s);
-#if 0
-	printf("pcii_rreg8(%d, %d, 0x%X): %d.%d.%d= 0x%X\n",
-		busind, devind, port,
-		pcibus[busind].pb_bus, pcidev[devind].pd_dev,
-		pcidev[devind].pd_func, v);
-#endif
-	return v;
+	return sys_outl(PCII_CONFADD, value);
 }
 
-static u16_t
-pcii_rreg16(int busind, int devind, int port)
+static int
+cfg_read(void *UNUSED(ctx), unsigned port, unsigned width, uint32_t *value)
 {
-	u16_t v;
-	int s;
-
-	v= PCII_RREG16_(pcibus[busind].pb_busnr,
-		pcidev[devind].pd_dev, pcidev[devind].pd_func,
-		port);
-	if (OK != (s=sys_outl(PCII_CONFADD, PCII_UNSEL)))
-		printf("PCI: warning, sys_outl failed: %d\n", s);
-#if 0
-	printf("pcii_rreg16(%d, %d, 0x%X): %d.%d.%d= 0x%X\n",
-		busind, devind, port,
-		pcibus[busind].pb_bus, pcidev[devind].pd_dev,
-		pcidev[devind].pd_func, v);
-#endif
-	return v;
+	switch (width) {
+	case 1: return sys_inb(port, value);
+	case 2: return sys_inw(port, value);
+	case 4: return sys_inl(port, value);
+	default: return EINVAL;
+	}
 }
 
-static u32_t
-pcii_rreg32(int busind, int devind, int port)
+static int
+cfg_write(void *UNUSED(ctx), unsigned port, unsigned width, uint32_t value)
 {
-	u32_t v;
-	int s;
-
-	v= PCII_RREG32_(pcibus[busind].pb_busnr,
-		pcidev[devind].pd_dev, pcidev[devind].pd_func,
-		port);
-	if (OK != (s=sys_outl(PCII_CONFADD, PCII_UNSEL)))
-		printf("PCI: warning, sys_outl failed: %d\n", s);
-#if 0
-	printf("pcii_rreg32(%d, %d, 0x%X): %d.%d.%d= 0x%X\n",
-		busind, devind, port,
-		pcibus[busind].pb_bus, pcidev[devind].pd_dev,
-		pcidev[devind].pd_func, v);
-#endif
-	return v;
+	switch (width) {
+	case 1: return sys_outb(port, value);
+	case 2: return sys_outw(port, value);
+	case 4: return sys_outl(port, value);
+	default: return EINVAL;
+	}
 }
 
-static void
+static int
+cfg_access(unsigned bus, unsigned dev, unsigned func, unsigned reg,
+	unsigned width, int write, uint32_t *value)
+{
+	const struct pci_cfg_io io = { NULL, cfg_select, cfg_read, cfg_write };
+	int r;
+
+	r = pci_cfg_cycle(&io, bus, dev, func, reg, width, write, value);
+	if (r != OK)
+		printf("PCI: config %s %u.%u.%u reg %#x width %u failed: %d\n",
+		    write ? "write" : "read", bus, dev, func, reg, width, r);
+	return r;
+}
+
+static int
+pcii_rreg8(int busind, int devind, int port, u8_t *out)
+{
+	uint32_t value = UINT32_MAX;
+	int r = cfg_access(pcibus[busind].pb_busnr, pcidev[devind].pd_dev,
+	    pcidev[devind].pd_func, port, 1, 0, &value);
+	if (r == OK)
+		*out = (u8_t)value;
+	return r;
+}
+
+static int
 pcii_wreg8(int busind, int devind, int port, u8_t value)
 {
-	int s;
-#if 0
-	printf("pcii_wreg8(%d, %d, 0x%X, 0x%X): %d.%d.%d\n",
-		busind, devind, port, value,
-		pcibus[busind].pb_bus, pcidev[devind].pd_dev,
-		pcidev[devind].pd_func);
-#endif
-	PCII_WREG8_(pcibus[busind].pb_busnr,
-		pcidev[devind].pd_dev, pcidev[devind].pd_func,
-		port, value);
-	if (OK != (s=sys_outl(PCII_CONFADD, PCII_UNSEL)))
-		printf("PCI: warning, sys_outl failed: %d\n", s);
+	uint32_t data = value;
+	return cfg_access(pcibus[busind].pb_busnr, pcidev[devind].pd_dev,
+	    pcidev[devind].pd_func, port, 1, 1, &data);
 }
 
-static void
+static int
+pcii_rreg16(int busind, int devind, int port, u16_t *out)
+{
+	uint32_t value = UINT32_MAX;
+	int r = cfg_access(pcibus[busind].pb_busnr, pcidev[devind].pd_dev,
+	    pcidev[devind].pd_func, port, 2, 0, &value);
+	if (r == OK)
+		*out = (u16_t)value;
+	return r;
+}
+
+static int
 pcii_wreg16(int busind, int devind, int port, u16_t value)
 {
-	int s;
-#if 0
-	printf("pcii_wreg16(%d, %d, 0x%X, 0x%X): %d.%d.%d\n",
-		busind, devind, port, value,
-		pcibus[busind].pb_bus, pcidev[devind].pd_dev,
-		pcidev[devind].pd_func);
-#endif
-	PCII_WREG16_(pcibus[busind].pb_busnr,
-		pcidev[devind].pd_dev, pcidev[devind].pd_func,
-		port, value);
-	if (OK != (s=sys_outl(PCII_CONFADD, PCII_UNSEL)))
-		printf("PCI: warning, sys_outl failed: %d\n", s);
+	uint32_t data = value;
+	return cfg_access(pcibus[busind].pb_busnr, pcidev[devind].pd_dev,
+	    pcidev[devind].pd_func, port, 2, 1, &data);
 }
 
-static void
+static int
+pcii_rreg32(int busind, int devind, int port, u32_t *out)
+{
+	uint32_t value = UINT32_MAX;
+	int r = cfg_access(pcibus[busind].pb_busnr, pcidev[devind].pd_dev,
+	    pcidev[devind].pd_func, port, 4, 0, &value);
+	if (r == OK)
+		*out = (u32_t)value;
+	return r;
+}
+
+static int
 pcii_wreg32(int busind, int devind, int port, u32_t value)
 {
-	int s;
-#if 0
-	printf("pcii_wreg32(%d, %d, 0x%X, 0x%X): %d.%d.%d\n",
-		busind, devind, port, value,
-		pcibus[busind].pb_busnr, pcidev[devind].pd_dev,
-		pcidev[devind].pd_func);
-#endif
-	PCII_WREG32_(pcibus[busind].pb_busnr,
-		pcidev[devind].pd_dev, pcidev[devind].pd_func,
-		port, value);
-	if (OK != (s=sys_outl(PCII_CONFADD, PCII_UNSEL)))
-		printf("PCI: warning, sys_outl failed: %d\n",s);
+	uint32_t data = value;
+	return cfg_access(pcibus[busind].pb_busnr, pcidev[devind].pd_dev,
+	    pcidev[devind].pd_func, port, 4, 1, &data);
 }
 
 /*===========================================================================*
@@ -321,7 +263,9 @@ __pci_attr_r8(int devind, int port)
 
 	busnr= pcidev[devind].pd_busnr;
 	busind= get_busind(busnr);
-	return pcibus[busind].pb_rreg8(busind, devind, port);
+	u8_t value = (u8_t)-1;
+	(void)pcibus[busind].pb_rreg8(busind, devind, port, &value);
+	return value;
 }
 
 static u16_t
@@ -331,7 +275,9 @@ __pci_attr_r16(int devind, int port)
 
 	busnr= pcidev[devind].pd_busnr;
 	busind= get_busind(busnr);
-	return pcibus[busind].pb_rreg16(busind, devind, port);
+	u16_t value = (u16_t)-1;
+	(void)pcibus[busind].pb_rreg16(busind, devind, port, &value);
+	return value;
 }
 
 static u32_t
@@ -341,7 +287,9 @@ __pci_attr_r32(int devind, int port)
 
 	busnr= pcidev[devind].pd_busnr;
 	busind= get_busind(busnr);
-	return pcibus[busind].pb_rreg32(busind, devind, port);
+	u32_t value = (u32_t)-1;
+	(void)pcibus[busind].pb_rreg32(busind, devind, port, &value);
+	return value;
 }
 
 static void
@@ -400,22 +348,16 @@ pci_attr_wsts(int devind, u16_t value)
 static u16_t
 pcii_rsts(int busind)
 {
-	u16_t v;
-	int s;
-
-	v= PCII_RREG16_(pcibus[busind].pb_busnr, 0, 0, PCI_SR);
-	if (OK != (s=sys_outl(PCII_CONFADD, PCII_UNSEL)))
-		printf("PCI: warning, sys_outl failed: %d\n", s);
-	return v;
+	uint32_t value = UINT32_MAX;
+	(void)cfg_access(pcibus[busind].pb_busnr, 0, 0, PCI_SR, 2, 0, &value);
+	return (u16_t)value;
 }
 
 static void
 pcii_wsts(int busind, u16_t value)
 {
-	int s;
-	PCII_WREG16_(pcibus[busind].pb_busnr, 0, 0, PCI_SR, value);
-	if (OK != (s=sys_outl(PCII_CONFADD, PCII_UNSEL)))
-		printf("PCI: warning, sys_outl failed: %d\n", s);
+	uint32_t data = value;
+	(void)cfg_access(pcibus[busind].pb_busnr, 0, 0, PCI_SR, 2, 1, &data);
 }
 
 static int
@@ -1022,32 +964,49 @@ record_irq(int devind)
 /*===========================================================================*
  *				BAR helpers				     *
  *===========================================================================*/
+/* Probe only from a successfully read original BAR and command. Keep
+ * decoding disabled if the original BAR cannot be restored. */
+static int
+probe_bar_size(int devind, int reg, u32_t original, u16_t decode, u32_t *size)
+{
+	u16_t cmd;
+	int r, restore;
+	r = _pci_attr_r16(devind, PCI_CR, &cmd);
+	if (r != OK)
+		return r;
+	r = _pci_attr_w16(devind, PCI_CR, cmd & ~decode);
+	if (r != OK) {
+		/* Even a reported failed write may have reached hardware. */
+		(void)_pci_attr_w16(devind, PCI_CR, cmd);
+		return r;
+	}
+	r = _pci_attr_w32(devind, reg, UINT32_MAX);
+	if (r == OK)
+		r = _pci_attr_r32(devind, reg, size);
+	restore = _pci_attr_w32(devind, reg, original);
+	if (restore != OK)
+		return restore;
+	restore = _pci_attr_w16(devind, PCI_CR, cmd);
+	return r != OK ? r : restore;
+}
+
 static int
 record_bar(int devind, int bar_nr, int last)
 {
 	int reg, prefetch, type, dev_bar_nr, width;
 	u32_t bar, bar2;
-	u16_t cmd;
 
 	/* Start by assuming that this is a 32-bit bar, taking up one DWORD. */
 	width = 1;
 
 	reg= PCI_BAR+4*bar_nr;
 
-	bar= __pci_attr_r32(devind, reg);
+	if (_pci_attr_r32(devind, reg, &bar) != OK)
+		goto failed;
 	if (bar & PCI_BAR_IO)
 	{
-		/* Disable I/O access before probing for BAR's size */
-		cmd = __pci_attr_r16(devind, PCI_CR);
-		__pci_attr_w16(devind, PCI_CR, cmd & ~PCI_CR_IO_EN);
-
-		/* Probe BAR's size */
-		__pci_attr_w32(devind, reg, 0xffffffff);
-		bar2= __pci_attr_r32(devind, reg);
-
-		/* Restore original state */
-		__pci_attr_w32(devind, reg, bar);
-		__pci_attr_w16(devind, PCI_CR, cmd);
+		if (probe_bar_size(devind, reg, bar, PCI_CR_IO_EN, &bar2) != OK)
+			goto failed;
 
 		bar &= PCI_BAR_IO_MASK;		/* Clear non-address bits */
 		bar2 &= PCI_BAR_IO_MASK;
@@ -1092,7 +1051,8 @@ record_bar(int devind, int bar_nr, int last)
 			}
 			width++;
 
-			bar2= __pci_attr_r32(devind, reg+4);
+			if (_pci_attr_r32(devind, reg+4, &bar2) != OK)
+				goto failed;
 
 			/* If the upper 32 bits of the BAR are not zero, the
 			 * memory is inaccessible to us; ignore the BAR.
@@ -1121,17 +1081,8 @@ record_bar(int devind, int bar_nr, int last)
 			return width;
 		}
 
-		/* Disable mem access before probing for BAR's size */
-		cmd = __pci_attr_r16(devind, PCI_CR);
-		__pci_attr_w16(devind, PCI_CR, cmd & ~PCI_CR_MEM_EN);
-
-		/* Probe BAR's size */
-		__pci_attr_w32(devind, reg, 0xffffffff);
-		bar2= __pci_attr_r32(devind, reg);
-
-		/* Restore original values */
-		__pci_attr_w32(devind, reg, bar);
-		__pci_attr_w16(devind, PCI_CR, cmd);
+		if (probe_bar_size(devind, reg, bar, PCI_CR_MEM_EN, &bar2) != OK)
+			goto failed;
 
 		if (bar2 == 0)
 			return width;	/* Reg. is not implemented */
@@ -1161,6 +1112,12 @@ record_bar(int devind, int bar_nr, int last)
 	}
 
 	return width;
+failed:
+	/* No driver may reserve or obtain BAR access to a device with a
+	 * failed/ambiguous BAR probe. Keep already measured BARs hidden. */
+	pcidev[devind].pd_cfg_unsafe = 1;
+	pcidev[devind].pd_bar_nr = 0;
+	return 0;
 }
 
 static void
@@ -1171,6 +1128,8 @@ record_bars(int devind, int last_reg)
 	for (i= 0, reg= PCI_BAR; reg <= last_reg; i += width, reg += 4 * width)
 	{
 		width = record_bar(devind, i, reg == last_reg);
+		if (width == 0)
+			return;
 	}
 }
 
@@ -1563,9 +1522,12 @@ probe_bus(int busind)
 
 			pci_attr_wsts(devind,
 				PSR_SSE|PSR_RMAS|PSR_RTAS);
-			vid= __pci_attr_r16(devind, PCI_VID);
-			did= __pci_attr_r16(devind, PCI_DID);
-			headt= __pci_attr_r8(devind, PCI_HEADT);
+			/* The device is not yet in the public inventory. Require
+			 * successful identity reads, not sentinel/partial results. */
+			if (pcibus[busind].pb_rreg16(busind, devind, PCI_VID, &vid) != OK ||
+			    pcibus[busind].pb_rreg16(busind, devind, PCI_DID, &did) != OK ||
+			    pcibus[busind].pb_rreg8(busind, devind, PCI_HEADT, &headt) != OK)
+				continue;
 			sts= pci_attr_rsts(devind);
 
 #if 0
@@ -1596,8 +1558,9 @@ probe_bus(int busind)
 				}
 			}
 
-			sub_vid= __pci_attr_r16(devind, PCI_SUBVID);
-			sub_did= __pci_attr_r16(devind, PCI_SUBDID);
+			if (pcibus[busind].pb_rreg16(busind, devind, PCI_SUBVID, &sub_vid) != OK ||
+			    pcibus[busind].pb_rreg16(busind, devind, PCI_SUBDID, &sub_did) != OK)
+				continue;
 
 			dstr= _pci_dev_name(vid, did);
 			if (debug)
@@ -1622,12 +1585,13 @@ probe_bus(int busind)
 					sub_vid, sub_did);
 			}
 
-			baseclass= __pci_attr_r8(devind, PCI_BCR);
-			subclass= __pci_attr_r8(devind, PCI_SCR);
-			infclass= __pci_attr_r8(devind, PCI_PIFR);
-			s=  pci_subclass_name(baseclass << 24 | subclass << 16);
+			if (pcibus[busind].pb_rreg8(busind, devind, PCI_BCR, &baseclass) != OK ||
+			    pcibus[busind].pb_rreg8(busind, devind, PCI_SCR, &subclass) != OK ||
+			    pcibus[busind].pb_rreg8(busind, devind, PCI_PIFR, &infclass) != OK)
+				continue;
+			s=  pci_subclass_name((u32_t)baseclass << 24 | (u32_t)subclass << 16);
 			if (!s)
-				s= pci_baseclass_name(baseclass << 24);
+				s= pci_baseclass_name((u32_t)baseclass << 24);
 			{
 				if (!s)
 					s= "(unknown class)";
@@ -1656,6 +1620,7 @@ probe_bus(int busind)
 			pcidev[devind].pd_sub_vid= sub_vid;
 			pcidev[devind].pd_sub_did= sub_did;
 			pcidev[devind].pd_inuse= 0;
+			pcidev[devind].pd_cfg_unsafe= 0;
 			pcidev[devind].pd_bar_nr= 0;
 			record_irq(devind);
 			switch(headt & PHT_MASK)
@@ -1944,19 +1909,21 @@ pci_intel_init(void)
 	 * Two times the value 0xffff suggests a system without a (compatible)
 	 * PCI controller.
 	 */
-	u32_t bus, dev, func;
+	u32_t bus, dev, func, data;
 	u16_t vid, did;
-	int s, i, r, busind, busnr;
+	int i, r, busind, busnr;
 	const char *dstr;
 
 	bus= 0;
 	dev= 0;
 	func= 0;
 
-	vid= PCII_RREG16_(bus, dev, func, PCI_VID);
-	did= PCII_RREG16_(bus, dev, func, PCI_DID);
-	if (OK != (s=sys_outl(PCII_CONFADD, PCII_UNSEL)))
-		printf("PCI: warning, sys_outl failed: %d\n", s);
+	if (cfg_access(bus, dev, func, PCI_VID, 2, 0, &data) != OK)
+		return;
+	vid = (u16_t)data;
+	if (cfg_access(bus, dev, func, PCI_DID, 2, 0, &data) != OK)
+		return;
+	did = (u16_t)data;
 
 	if (nr_pcibus >= NR_PCIBUS)
 		panic("too many PCI busses: %d", nr_pcibus);
@@ -2279,6 +2246,9 @@ _pci_grant_access(int devind, endpoint_t proc)
 	struct io_range ior;
 	struct minix_mem_range mr;
 
+	if (devind < 0 || devind >= nr_pcidev ||
+	    pcidev[devind].pd_cfg_unsafe)
+		return EIO;
 	for (i= 0; i<pcidev[devind].pd_bar_nr; i++)
 	{
 		if (pcidev[devind].pd_bar[i].pb_flags & PBF_INCOMPLETE)
@@ -2344,6 +2314,8 @@ _pci_reserve(int devind, endpoint_t proc, struct rs_pci *aclp)
 		printf("pci_reserve_a: bad devind: %d\n", devind);
 		return EINVAL;
 	}
+	if (pcidev[devind].pd_cfg_unsafe)
+		return EIO;
 	if (!visible(aclp, devind))
 	{
 		printf("pci_reserve_a: %u is not allowed to reserve %d\n",
@@ -2496,8 +2468,8 @@ _pci_attr_r8(int devind, int port, u8_t *vp)
 	if (port < 0 || port > 256-1)
 		return EINVAL;
 
-	*vp= __pci_attr_r8(devind, port);
-	return OK;
+	int busind = get_busind(pcidev[devind].pd_busnr);
+	return pcibus[busind].pb_rreg8(busind, devind, port, vp);
 }
 
 /*===========================================================================*
@@ -2511,8 +2483,8 @@ _pci_attr_r16(int devind, int port, u16_t *vp)
 	if (port < 0 || port > 256-2)
 		return EINVAL;
 
-	*vp= __pci_attr_r16(devind, port);
-	return OK;
+	int busind = get_busind(pcidev[devind].pd_busnr);
+	return pcibus[busind].pb_rreg16(busind, devind, port, vp);
 }
 
 /*===========================================================================*
@@ -2526,8 +2498,8 @@ _pci_attr_r32(int devind, int port, u32_t *vp)
 	if (port < 0 || port > 256-4)
 		return EINVAL;
 
-	*vp= __pci_attr_r32(devind, port);
-	return OK;
+	int busind = get_busind(pcidev[devind].pd_busnr);
+	return pcibus[busind].pb_rreg32(busind, devind, port, vp);
 }
 
 /*===========================================================================*
@@ -2541,8 +2513,8 @@ _pci_attr_w8(int devind, int port, u8_t value)
 	if (port < 0 || port > 256-1)
 		return EINVAL;
 
-	__pci_attr_w8(devind, port, value);
-	return OK;
+	int busind = get_busind(pcidev[devind].pd_busnr);
+	return pcibus[busind].pb_wreg8(busind, devind, port, value);
 }
 
 /*===========================================================================*
@@ -2556,8 +2528,8 @@ _pci_attr_w16(int devind, int port, u16_t value)
 	if (port < 0 || port > 256-2)
 		return EINVAL;
 
-	__pci_attr_w16(devind, port, value);
-	return OK;
+	int busind = get_busind(pcidev[devind].pd_busnr);
+	return pcibus[busind].pb_wreg16(busind, devind, port, value);
 }
 
 /*===========================================================================*
@@ -2571,6 +2543,6 @@ _pci_attr_w32(int devind, int port, u32_t value)
 	if (port < 0 || port > 256-4)
 		return EINVAL;
 
-	__pci_attr_w32(devind, port, value);
-	return OK;
+	int busind = get_busind(pcidev[devind].pd_busnr);
+	return pcibus[busind].pb_wreg32(busind, devind, port, value);
 }

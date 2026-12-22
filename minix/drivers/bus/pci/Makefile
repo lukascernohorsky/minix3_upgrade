@@ -2,7 +2,7 @@
 
 # Makefile for PCI support
 PROG=	pci
-SRCS=	main.c pci.c pci_table.c
+SRCS=	main.c pci.c pci_table.c cfg_cycle.c
 
 # Directly taken from sys/dev/pci
 SRCS+=	dev_verbose.c pci_subr.c
