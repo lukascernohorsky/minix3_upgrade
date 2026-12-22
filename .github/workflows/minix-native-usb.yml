@@ -1,0 +1,87 @@
+name: MINIX M10 native USB root (experimental)
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: Successful MINIX end-to-end run of this exact commit with minix-images artifact
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-usb-root:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      SOURCE_RUN: ${{ inputs.source_run }}
+      LC_ALL: C
+      MINIX_REQUIRE_UEFI_ACPI: '1'
+      MINIX_REQUIRE_RTC: '1'
+      MINIX_TEST_HEADLESS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate native USB harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/minix-m10/results"
+          (python3 releasetools/test_minix_native_usb.py &&
+            sh releasetools/test_usb_storage_limits.sh &&
+            sh releasetools/test_xhci_ring.sh) 2>&1 | tee "$RUNNER_TEMP/minix-m10/results/host-fixtures.log"
+      - name: Verify source-run provenance
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/minix-m10/results"
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > "$RUNNER_TEMP/minix-m10/run.json"
+          rev=$(git rev-parse HEAD)
+          printf 'Source run: %s\nCheckout commit: %s\n' "$SOURCE_RUN" "$rev" > "$RUNNER_TEMP/minix-m10/results/provenance.txt"
+          jq -r '.head_sha, .status, .conclusion, .path' "$RUNNER_TEMP/minix-m10/run.json" >> "$RUNNER_TEMP/minix-m10/results/provenance.txt"
+          jq -e --arg rev "$rev" '
+            .head_sha == $rev and .status == "completed" and
+            .conclusion == "success" and
+            (.path | split("@")[0]) == ".github/workflows/minix-e2e.yml"
+          ' "$RUNNER_TEMP/minix-m10/run.json"
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf
+      - uses: actions/download-artifact@v4
+        with:
+          name: minix-images
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run }}
+          path: ${{ runner.temp }}/minix-m10/images
+      - name: Test native USB root without another disk or RAM-root
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/minix-m10"
+          gzip -dc "$work/images/minix_x86_uefi.img.gz" > "$work/minix_x86_uefi.img"
+          test -f "$work/minix_x86_uefi.img" && test ! -L "$work/minix_x86_uefi.img"
+          awk '$2=="minix_x86_uefi.img"{n++; line=$0}END{if(n!=1)exit 1;print line}' \
+            "$work/images/SHA256SUMS.raw" > "$work/expected.sha256"
+          (cd "$work" && sha256sum --strict -c expected.sha256)
+          cp /usr/share/OVMF/OVMF_CODE.fd "$work/code.fd"
+          cp /usr/share/OVMF/OVMF_VARS.fd "$work/vars.fd"
+          rc=0
+          python3 releasetools/test_minix_uefi.py --usb-root --storage-only \
+            "$work/minix_x86_uefi.img" "$work/code.fd" "$work/vars.fd" \
+            "$work/results/native-usb" 2>&1 | tee "$work/results/host.log" || rc=$?
+          test -f "$work/minix_x86_uefi.img" && test ! -L "$work/minix_x86_uefi.img" && \
+            (cd "$work" && sha256sum --strict -c expected.sha256) || rc=1
+          exit "$rc"
+      - name: Upload diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-m10-native-usb-diagnostics
+          path: ${{ runner.temp }}/minix-m10/results
+          if-no-files-found: warn
+          retention-days: 7

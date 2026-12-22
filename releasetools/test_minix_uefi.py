@@ -181,8 +181,8 @@ if args.keep_cd and (not args.installed or args.ahci or not args.keep_cd.is_file
     parser.error("--keep-cd requires an installed IDE disk and an ISO")
 if args.usb_install and (not install or reject):
     parser.error("--usb-install requires --install-to without --reject")
-if args.storage_only and not args.installed:
-    parser.error("--storage-only requires --installed")
+if args.storage_only and not (args.installed or args.usb_root or args.nvme_root):
+    parser.error("--storage-only requires installed or native USB/NVMe root")
 if args.runtime_check and not (args.installed and args.ahci):
     parser.error("--runtime-check requires --installed --ahci")
 if args.ahci and not args.installed:
@@ -377,6 +377,9 @@ elif args.nvme_root:
         "-device", "nvme,drive=nvme-disk,serial=MINIXNVME001,bootindex=1",
     ]
 elif args.usb_root:
+    if any(not p.is_file() or p.is_symlink() or not p.stat().st_size or "," in str(p)
+           for p in (image, code, variables)):
+        parser.error("USB probe requires nonempty regular image and firmware files")
     medium_args = [
         "-device", "qemu-xhci,id=usb",
         "-drive", f"file={image},format=raw,if=none,id=stick,snapshot=on",
@@ -528,6 +531,10 @@ if args.cpus > 1 or args.runtime_check == "vm-smp":
     checks.insert(0, (f'n=$(sysctl -n hw.ncpuonline) && echo online="$n" expected={args.cpus} && '
                       f'test "$n" = {args.cpus} && echo {nonce}-smp',
                       nonce + "-smp", None))
+
+if args.usb_root:
+    from minix_native_usb import native_usb_checks
+    checks = native_usb_checks(nonce) + checks
 
 if os.environ.get("MINIX_REQUIRE_RTC") == "1":
     host_now = int(time.time())
