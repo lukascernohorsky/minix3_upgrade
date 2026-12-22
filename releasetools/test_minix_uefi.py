@@ -69,6 +69,8 @@ parser.add_argument("--gpt", action="store_true", help="use the native GPT insta
 parser.add_argument("--full-reinstall", action="store_true", help="erase home during --reinstall")
 parser.add_argument("--upgrade-from", type=Path, help="first install a different USB image before --reinstall")
 modes.add_argument("--installed", action="store_true")
+modes.add_argument("--ahci-recovery", action="store_true",
+                   help="controlled AHCI refresh on a private scratch disk, USB RAM root only")
 parser.add_argument("--disk-slot", type=int, choices=range(6), default=0,
                     help="attach the target at this AHCI slot (IDE: 0 or 1)")
 parser.add_argument("--cpus", type=int, choices=(1, 2, 4, 8), default=1,
@@ -102,6 +104,20 @@ for field in ("image", "code", "variables", "logdir"):
     parser.add_argument(field, type=Path)
 args = parser.parse_args()
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
+if args.ahci_recovery:
+    from qa_ahci_refresh import (guest_script, prepare_scratch, validate_inputs,
+                                 validate_qemu_path, verify_scratch)
+    if (args.full_reinstall or args.upgrade_from or args.check_home or args.gpt or
+            args.usb_install or args.usb_root or args.nvme_root or args.virtio or
+            args.virtio_net or args.ahci or args.storage_only or args.keep_cd or
+            args.disk_slot or args.runtime_check or args.reject or args.poweroff):
+        parser.error("--ahci-recovery uses only the USB RAM installer and an internal scratch disk")
+    try:
+        validate_inputs(image, code, variables)
+        validate_qemu_path(logdir)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+
 if (args.full_reinstall or args.upgrade_from) and not args.reinstall:
     parser.error("--full-reinstall and --upgrade-from require --reinstall")
 if args.usb_root and args.nvme_root:
@@ -317,7 +333,20 @@ checks.extend(account_checks(nonce))
 if args.storage_only:
     checks = storage_checks
 
-if cd_boot:
+if args.ahci_recovery:
+    recovery_directory, recovery_disk = prepare_scratch(nonce)
+    checks = storage_checks[:4] + runtime_probe_checks(
+        guest_script(nonce), nonce, r"(?m)^M12C_RS_REFRESH_COMPLETED\s*$[\s\S]*^M12C_AHCI_DATA_VERIFIED\s*$")
+    medium_args = [
+        "-device", "qemu-xhci,id=usb",
+        "-drive", f"file={image},format=raw,if=none,id=stick,readonly=on",
+        "-device", "usb-storage,bus=usb.0,drive=stick,bootindex=1",
+        "-device", "ich9-ahci,id=sata",
+        # Only this newly created regular file can receive guest disk writes.
+        "-drive", f"file={recovery_disk},format=raw,if=none,id=target,cache=writethrough",
+        "-device", "ide-hd,bus=sata.0,drive=target",
+    ]
+elif cd_boot:
     # The installation CD is read-only and has no preinstalled disk.
     checks = checks[:4] + [
         (f"test -r /i386/binary/sets/minix-base.tgz && echo {nonce}-cd", nonce + "-cd", None),
@@ -600,6 +629,8 @@ def command_timeout(check):
         return POSIX_TIMEOUT
     if check[1].endswith(("-m06-passwd", "-m06-login")):
         return INTERACTIVE_TIMEOUT
+    if getattr(args, "ahci_recovery", False) and check[1] == nonce + "-runtime":
+        return positive_timeout("MINIX_AHCI_REFRESH_TIMEOUT", 240)
     return COMMAND_TIMEOUT
 
 
@@ -660,7 +691,7 @@ def collect_qmp():
     print("QMP diagnostics: " + json.dumps(report), flush=True)
 
 
-medium = ("USB reinstall" if args.reinstall else f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
+medium = ("USB RAM root AHCI controlled refresh" if args.ahci_recovery else "USB reinstall" if args.reinstall else f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
           "native NVMe HDD" if args.nvme_root else "native USB HDD" if args.usb_root else "virtio HDD" if args.virtio else "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
           "cdrom" if cd_boot else "hdd")
 status = {"medium": medium, "gpt": args.gpt, "cpus": args.cpus, "runtime_check": args.runtime_check, "storage_only": args.storage_only, "login": False,
@@ -701,7 +732,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
     proc = subprocess.Popen([
         "qemu-system-x86_64", "-machine",
         "q35,accel=tcg" if args.runtime_check else "pc,accel=tcg", "-cpu", "qemu64",
-        "-m", str(args.runtime_memory) if args.runtime_check else "3072" if args.usb_install else "512",
+        "-m", str(args.runtime_memory) if args.runtime_check else "3072" if (args.usb_install or args.ahci_recovery) else "512",
         "-display", "none", "-no-reboot",
         *(["-vga", "none"] if os.environ.get("MINIX_TEST_HEADLESS") == "1" else []),
         *(["-netdev", "user,id=minixnet,restrict=on",
@@ -932,6 +963,14 @@ if reject:
         status.update(login=False, reason=f"Raw target changed during {reject} refusal test")
     elif status["login"]:
         status["reason"] += "; full raw image unchanged"
+if args.ahci_recovery:
+    if status["login"]:
+        try:
+            status["ahci_scratch_sha256"] = verify_scratch(recovery_disk, nonce)
+            status["ahci_refresh"] = "RS returned and pre/post-refresh data verified"
+        except (RuntimeError, OSError) as error:
+            status.update(login=False, reason=str(error))
+    recovery_directory.cleanup()
 (logdir / "uefi-boot-status.json").write_text(json.dumps(status, indent=2) + "\n")
 print(json.dumps(status), flush=True)
 if not status["login"]:
