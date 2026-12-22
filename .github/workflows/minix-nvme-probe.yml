@@ -1,0 +1,66 @@
+name: MINIX experimental native NVMe root probe
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful MINIX end-to-end run containing minix-images
+        required: true
+        type: string
+      source_sha:
+        description: Exact 40-character commit of that source run (same as checkout)
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  nvme-root:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate source run identity and state
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > "$RUNNER_TEMP/nvme-source.json"
+          jq -e --arg sha "$SOURCE_SHA" '
+            .head_sha == $sha and .status == "completed" and
+            .conclusion == "success" and (.path | split("@")[0]) == ".github/workflows/minix-e2e.yml"
+          ' "$RUNNER_TEMP/nvme-source.json"
+      - name: Validate host-side NVMe wire and evidence fixtures
+        run: |
+          sh releasetools/test_nvme_wire.sh
+          python3 releasetools/test_minix_nvme_probe.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: minix-images
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/minix-nvme-artifact
+      - name: Install QEMU prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf
+      - name: Boot solely from a disposable NVMe snapshot
+        env:
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          python3 releasetools/qa_minix_nvme.py "$RUNNER_TEMP/minix-nvme-artifact" \
+            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd \
+            "$RUNNER_TEMP/minix-nvme-results" --source-sha "$SOURCE_SHA"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: minix-nvme-diagnostics
+          path: ${{ runner.temp }}/minix-nvme-results
+          if-no-files-found: warn

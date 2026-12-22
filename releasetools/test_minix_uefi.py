@@ -181,8 +181,8 @@ if args.keep_cd and (not args.installed or args.ahci or not args.keep_cd.is_file
     parser.error("--keep-cd requires an installed IDE disk and an ISO")
 if args.usb_install and (not install or reject):
     parser.error("--usb-install requires --install-to without --reject")
-if args.storage_only and not args.installed:
-    parser.error("--storage-only requires --installed")
+if args.storage_only and not (args.installed or args.usb_root or args.nvme_root):
+    parser.error("--storage-only requires installed or native USB/NVMe root")
 if args.runtime_check and not (args.installed and args.ahci):
     parser.error("--runtime-check requires --installed --ahci")
 if args.ahci and not args.installed:
@@ -372,6 +372,9 @@ elif args.ahci:
         "-device", f"ide-hd,bus=sata.{slot},drive=minix-sata,bootindex=1",
     ]
 elif args.nvme_root:
+    if any(not p.is_file() or p.is_symlink() or not p.stat().st_size or "," in str(p)
+           for p in (image, code, variables)):
+        parser.error("NVMe probe requires nonempty regular image and firmware files")
     medium_args = [
         "-drive", f"file={image},format=raw,if=none,id=nvme-disk,snapshot=on",
         "-device", "nvme,drive=nvme-disk,serial=MINIXNVME001,bootindex=1",
@@ -518,6 +521,9 @@ if args.usb_root or args.nvme_root:
         f"mount | grep '^/dev/.* on / ' && "
         f"test \"$(sysenv bootramdisk 2>/dev/null)\" != 1 && echo {nonce}-native-root",
         nonce + "-native-root", None))
+if args.nvme_root:
+    from minix_nvme_probe import guest_probe, nvme_block_counters, require_io
+    checks.extend(runtime_probe_checks(guest_probe(nonce), nonce, None))
 if args.virtio_net:
     checks.append((
         'set -- $(ifconfig -l | tr " " "\\n" | grep -v "^lo[0-9]"); '
@@ -594,6 +600,8 @@ INSTALL_TIMEOUT = positive_timeout("MINIX_UEFI_INSTALL_TIMEOUT", 900)
 
 
 def command_timeout(check):
+    if getattr(args, "nvme_root", False) and check[1] == nonce + "-runtime":
+        return positive_timeout("MINIX_NVME_IO_TIMEOUT", 180)
     if args.runtime_check and check[1] == nonce + "-runtime":
         return positive_timeout("MINIX_RUNTIME_TIMEOUT", 300)
     if re.search(r"/usr/tests/minix-posix/test(?:1|2|63)(?: |$)", check[0]):
@@ -792,6 +800,8 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                     deadline = start_timing("root-auth", COMMAND_TIMEOUT)
                     channel.sendall(b"root\r")
                 elif phase == "auth" and re.fullmatch(r"(?:minix)?#", current):
+                    if args.nvme_root:
+                        status["nvme_io_before"] = nvme_block_counters(qmppath)
                     finish_timing("PASS")
                     interaction = AccountConversation(checks[index])
                     phase, seen = "command", ""
@@ -865,6 +875,10 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             channel.sendall((cmd + "\r").encode())
                             continue
                         if index == len(checks):
+                            if args.nvme_root:
+                                status["nvme_io_after"] = nvme_block_counters(qmppath)
+                                status["nvme_io_delta"] = require_io(status["nvme_io_before"],
+                                                                     status["nvme_io_after"])
                             if args.poweroff:
                                 verify_poweroff(qmppath, channel, serial=serial)
                                 status["poweroff"] = "guest-shutdown"
