@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Native BIOS HDD/ISO QEMU tests."""
-import json, os, pathlib, re, secrets, socket, subprocess, sys, tempfile, time
+import hashlib, json, os, pathlib, re, secrets, socket, subprocess, sys, tempfile, time
 from test_minix_accounts import AccountConversation, account_checks
 from concurrent.futures import ThreadPoolExecutor
 from minix_bios_profile import bios_profile_args, bios_profile_checks
@@ -265,7 +265,7 @@ def installed_checks(nonce):
          f"{nonce}-write", None),
     ]
 
-def boot(label, extra, *, install=False, installed=False):
+def boot(label, extra, *, install=False, installed=False, ram_installer=False):
     sockpath = out / (label + ".sock")
     serial = out / (label + "-serial.log")
     raw = out / (label + "-vga.bin")
@@ -281,6 +281,18 @@ def boot(label, extra, *, install=False, installed=False):
         checks.extend(account_checks(nonce))
     if installed:
         checks.extend(installed_checks(nonce))
+    if ram_installer:
+        checks.extend([
+            (f'test "$(sysenv bootramdisk)" = 1 && echo {nonce}-ramroot',
+             nonce + "-ramroot", None),
+            (f'! sysenv cdproberoot && echo {nonce}-no-cd', nonce + "-no-cd", None),
+            (f'test -r /i386/binary/sets/minix-base.tgz && echo {nonce}-base',
+             nonce + "-base", None),
+            (f'test -r /i386/binary/sets/minix-kernel.tgz && echo {nonce}-kernel',
+             nonce + "-kernel", None),
+        ])
+    if installed and label.startswith("bios-usb"):
+        checks.append((f"! sysenv bootramdisk && echo {nonce}-diskroot", nonce + "-diskroot", None))
     installer_index = 0
     installer_marker = nonce + "-setup-done"
     check_index = 0
@@ -288,7 +300,7 @@ def boot(label, extra, *, install=False, installed=False):
     completed_checks = []
     seen_kernel = False
     # CD initialization may have to wait for the real random driver.
-    deadline = 420 if label.startswith("iso") or install or installed else 180
+    deadline = 900 if ram_installer else 420 if label.startswith("iso") or install or installed else 180
     proc = None
     with (out / (label + "-qemu.log")).open("w") as log:
         try:
@@ -529,6 +541,59 @@ def test_medium(item):
             result[label + "-direct"] = {
                 "login": False, "reason": "kernel or boot modules missing"}
     return result
+
+def test_bios_usb_installer(image):
+    """USB is firmware boot media; the only ordinary target is a new IDE disk."""
+    image = pathlib.Path(image)
+    if not image.is_file() or image.is_symlink() or "," in str(image) or not image.stat().st_size:
+        raise ValueError("BIOS USB installer must be a nonempty regular image")
+    if bios_profile not in ("eee1000h-2g-up", "eee1000h-2g-ht"):
+        raise ValueError("Select an explicit 2 GiB Eee BIOS profile")
+    image = image.resolve()
+    def sha256(path):
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    before = sha256(image)
+    with tempfile.TemporaryDirectory(prefix="minix-bios-usb-", dir=os.environ["RUNNER_TEMP"]) as tmp:
+        disk = pathlib.Path(tmp) / "blank.img"
+        with disk.open("xb") as stream:
+            stream.truncate(4 * 1024**3)
+        drive = ["-drive", f"file={disk},format=raw,if=ide,index=0"]
+        medium = ["-device", "ich9-usb-ehci1,id=usb",
+                  "-drive", f"if=none,id=stick,file={image},format=raw,snapshot=on",
+                  "-device", "usb-storage,bus=usb.0,drive=stick,bootindex=1",
+                  "-boot", "strict=on"]
+        result = {"install": boot("bios-usb-install", drive + medium,
+                                  install=True, ram_installer=True)}
+        if result["install"].get("rebooted"):
+            with disk.open("rb") as stream:
+                mbr = stream.read(512)
+            if (len(mbr) == 512 and mbr[510:] == b"\x55\xaa"
+                    and any(mbr[i+4] == 0x81 and mbr[i+12:i+16] != b"\0"*4
+                            for i in range(446, 510, 16))):
+                # No USB device or ISO may satisfy the installed-disk boot.
+                result["installed"] = boot("bios-usb-installed", drive + ["-boot", "c"], installed=True)
+            else:
+                result["installed"] = {"login": False, "reason": "missing MINIX partition in installed MBR"}
+        else:
+            result["installed"] = {"login": False, "reason": "USB setup did not complete and reboot"}
+    result["source_unchanged"] = sha256(image) == before
+    return result
+
+
+# Opt-in only: normal BIOS HDD/ISO tests and deadlines are unchanged.
+if os.environ.get("MINIX_BIOS_USB_IMAGE"):
+    out.mkdir(parents=True, exist_ok=True)
+    usb_result = test_bios_usb_installer(os.environ["MINIX_BIOS_USB_IMAGE"])
+    (out / "bios-usb-install-status.json").write_text(json.dumps(usb_result, indent=2) + "\n")
+    print(json.dumps(usb_result, indent=2), flush=True)
+    if not (usb_result["install"].get("rebooted") and usb_result["installed"]["login"]
+            and usb_result["source_unchanged"]):
+        raise SystemExit("BIOS USB installation or independent disk boot failed")
+    raise SystemExit(0)
 
 results = {}
 with ThreadPoolExecutor(max_workers=max(1, min(2, int(os.environ.get("MINIX_BOOT_JOBS", os.environ.get("JOBS", "1")))))) as executor:

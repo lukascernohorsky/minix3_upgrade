@@ -1,105 +1,119 @@
 #!/usr/bin/env bash
-set -e
+# Native Legacy BIOS installer. BIOS reads the entire memory service from
+# USB; the installer runs from RAM without a native USB storage driver.
+set -eo pipefail
 
-#
-# This script creates a bootable image and should at some point in the future
-# be replaced by the proper NetBSD infrastructure.
-#
+: "${ARCH:=i386}"
+: "${OBJ:=../obj.${ARCH}}"
+: "${TOOLCHAIN_TRIPLET:=i586-elf32-minix-}"
+: "${BUILDSH:=build.sh}"
+: "${SETS:=minix-base}"
+: "${IMG:=minix_x86_usb_bios.img}"
 
-: ${ARCH=i386}
-: ${OBJ=../obj.${ARCH}}
-: ${TOOLCHAIN_TRIPLET=i586-elf32-minix-}
-: ${BUILDSH=build.sh}
-
-: ${SETS="minix-base"}
-: ${IMG=minix_x86_usb.img}
-
-if [ ! -f ${BUILDSH} ]
-then
-	echo "Please invoke me from the root source dir, where ${BUILDSH} is."
-	exit 1
-fi
-
-#: ${RAMDISK_SIZE=$(( 200*(2**20) ))}
-: ${BOOTXX_SECS=32}
-
-# set up disk creation environment
+[[ "$ARCH" == i386 && -f "$BUILDSH" ]] || {
+    echo "Run the i386 BIOS USB builder from the source root" >&2
+    exit 2
+}
+# This is an image builder, never a writer for an existing disk or file.
+[[ ! -e "$IMG" && ! -L "$IMG" ]] || {
+    echo "Refusing to overwrite existing output: $IMG" >&2
+    exit 2
+}
+IMG=$(realpath -m "$IMG")
+parent=$(dirname "$IMG")
+[[ -d "$parent" && "$parent" != *[[:space:]]* ]] || exit 2
+stage=$(mktemp -d "$parent/.minix-bios-usb.XXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+WORK_DIR="$stage/work"
+BUNDLE_SETS=1
+BOOTXX_SECS=32
 . releasetools/image.defaults
 . releasetools/image.functions
 
-# where the kernel & boot modules will be
-MODDIR=${DESTDIR}/boot/minix/.temp
-
-echo "Building work directory..."
 build_workdir "$SETS"
-
-echo "Adding extra files..."
 workdir_add_ramdisk_files
-
-# set correct message of the day (log in and install tip)
-cp releasetools/release/ramdisk/etc/issue ${ROOT_DIR}/etc/issue
-add_file_spec "etc/issue" extra.cdfiles
-
-echo "Bundling packages..."
+cp releasetools/release/cd/etc/issue "$ROOT_DIR/etc/issue"
+add_file_spec etc/issue extra.cdfiles
 bundle_packages "$BUNDLE_PACKAGES"
-
-echo "Creating specification files..."
 create_input_spec
-create_protos
+create_protos ""
 
-echo "Writing ramdisk image..."
-# add the other modules for boot
-cp ${MODDIR}/* ${WORK_DIR}
-create_ramdisk_image ${RAMDISK_SIZE}
-
-echo "Writing USB image..."
-# clear ROOT_DIR
-rm -rf ${ROOT_DIR}/*
-echo ". type=dir uid=0 gid=0 mode=0755" > ${WORK_DIR}/extra.boot
-
-# move all modules back to ROOT_DIR
-mv ${WORK_DIR}/kernel ${WORK_DIR}/mod* ${ROOT_DIR}/
-add_file_spec "kernel" extra.boot
-for i in ${ROOT_DIR}/mod*; do
-	add_file_spec $(basename $i) extra.boot
+# Select exactly the native MINIX boot module sequence. Never copy a
+# wildcard that accidentally includes stale or architecture-specific files.
+modules=(mod01_ds mod02_rs mod03_pm mod04_sched mod05_vfs mod06_memory
+         mod07_tty mod08_mib mod09_vm mod10_pfs mod11_mfs mod12_init)
+for item in kernel "${modules[@]}"; do
+    test -s "$MODDIR/$item"
+    cp -L "$MODDIR/$item" "$WORK_DIR/$item"
 done
 
-# add boot.cfg
-cat >${ROOT_DIR}/boot.cfg <<END_BOOT_CFG
-menu=Start MINIX 3:load_mods /mod*; multiboot /kernel bootramdisk=1
+# As with UEFI, leave space for installer logs and transient files even
+# though this BIOS-only medium has no ESP. A bounded image fits the intended
+# 2 GiB test profile; QEMU and physical qualification are still required.
+if [[ -n ${RAMDISK_SIZE:-} ]]; then
+    [[ "$RAMDISK_SIZE" =~ ^[1-9][0-9]{0,8}$ ]] &&
+        (( RAMDISK_SIZE % 4096 == 0 && RAMDISK_SIZE <= 896*1024*1024 )) || exit 2
+    create_ramdisk_image "$RAMDISK_SIZE"
+else
+    create_ramdisk_image "" $((96 * 1024 * 1024))
+fi
+test -s "$WORK_DIR/mod06_memory"
+test "$(wc -c < "$WORK_DIR/mod06_memory")" -le $((896 * 1024 * 1024))
+
+# Stage only loader files on the outer MFS. Do not copy the unpacked
+# distribution here: it is already inside the memory module.
+ROOT_DIR="$stage/boot"
+mkdir "$ROOT_DIR"
+printf '. type=dir uid=0 gid=0 mode=0755\n' > "$WORK_DIR/extra.boot"
+for item in kernel "${modules[@]}"; do
+    mv "$WORK_DIR/$item" "$ROOT_DIR/$item"
+    add_file_spec "$item" extra.boot
+done
+cat > "$ROOT_DIR/boot.cfg" <<'BOOTCFG'
+banner=MINIX 3 Legacy BIOS USB installer
+menu=Install MINIX 3 (IDE compatible SATA):multiboot /kernel bootramdisk=1
+menu=Install MINIX 3 (AHCI SATA):multiboot /kernel bootramdisk=1 ahci=yes
 menu=Edit menu option:edit
 menu=Drop to boot prompt:prompt
 clear=1
 timeout=5
 default=1
-END_BOOT_CFG
-add_file_spec "boot.cfg" extra.boot
+BOOTCFG
+for module in "${modules[@]}"; do
+    printf 'load=/%s\n' "$module" >> "$ROOT_DIR/boot.cfg"
+done
+cp "$DESTDIR/usr/mdec/boot_monitor" "$ROOT_DIR/boot_monitor"
+add_file_spec boot.cfg extra.boot
+add_file_spec boot_monitor extra.boot
+"$CROSS_TOOLS/nbtoproto" -b "$ROOT_DIR" -o "$WORK_DIR/proto.boot" < "$WORK_DIR/extra.boot"
 
-# add boot monitor
-cp ${DESTDIR}/usr/mdec/boot_monitor ${ROOT_DIR}/boot_monitor
-add_file_spec "boot_monitor" extra.boot
-
-# create proto file
-cat ${WORK_DIR}/extra.boot | ${CROSS_TOOLS}/nbtoproto -b ${ROOT_DIR} -o ${WORK_DIR}/proto.boot
-
-ROOT_START=${BOOTXX_SECS}
-_ROOT_SIZE=$(${CROSS_TOOLS}/nbmkfs.mfs -I $((${ROOT_START} * 512)) ${IMG} ${WORK_DIR}/proto.boot)
-_ROOT_SIZE=$(($_ROOT_SIZE / 512))
-
-#
-# Write the partition table using the natively compiled
-# minix partition utility
-#
-${CROSS_TOOLS}/nbpartition -m ${IMG} ${BOOTXX_SECS} 81:${_ROOT_SIZE}
-${CROSS_TOOLS}/nbinstallboot -f -m ${ARCH} ${IMG} ${DESTDIR}/usr/mdec/bootxx_minixfs3
-
-echo ""
-echo "Universally Supported Boot disk image at `pwd`/${IMG}"
-echo ""
-echo "To boot this image on kvm using the bootloader:"
-# This is really, really slow.
-# echo "qemu-system-i386 --enable-kvm -m 1G -usbdevice disk:`pwd`/${IMG}"
-echo "qemu-system-i386 --enable-kvm -m 1G -hda `pwd`/${IMG}"
-echo ""
-echo "To boot this image on kvm:"
-echo "cd ${ROOT_DIR} && qemu-system-i386 --enable-kvm -m 1G -kernel kernel -append \"bootramdisk=1\" -initrd \"${mods}\""
+raw="$stage/usb.img"
+bytes=$("$CROSS_TOOLS/nbmkfs.mfs" -d -I "$((BOOTXX_SECS * 512))" "$raw" "$WORK_DIR/proto.boot")
+[[ "$bytes" =~ ^[1-9][0-9]{0,9}$ ]] && (( bytes % 512 == 0 )) || exit 1
+sectors=$((bytes / 512))
+"$CROSS_TOOLS/nbpartition" -m "$raw" "$BOOTXX_SECS" "81:${sectors}*"
+"$CROSS_TOOLS/nbinstallboot" -f -m i386 "$raw" "$DESTDIR/usr/mdec/bootxx_minixfs3"
+# Validate the actual raw MBR, including the active partition, rather than
+# merely trusting a zero exit status from the tools.
+python3 - "$raw" "$BOOTXX_SECS" "$sectors" <<'PYIMG'
+from pathlib import Path
+import struct
+import sys
+path, start, count = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+with path.open("rb") as stream:
+    mbr = stream.read(512)
+if (len(mbr) != 512 or mbr[510:] != b"\x55\xaa"
+        or not any(mbr[:440]) or mbr[446] != 0x80 or mbr[450] != 0x81
+        or struct.unpack_from("<II", mbr, 454) != (start, count)
+        or any(mbr[462:510]) or path.stat().st_size != (start + count) * 512):
+    raise SystemExit("Invalid BIOS USB image MBR or partition extent")
+PYIMG
+# Same-filesystem exclusive publication. A racing or dangling destination
+# must fail, rather than replacing an unrelated file.
+python3 - "$raw" "$IMG" <<'PYPUBLISH'
+import os
+import sys
+os.link(sys.argv[1], sys.argv[2])
+PYPUBLISH
+printf 'Experimental BIOS USB installer: %s\n' "$IMG"
+printf 'Native USB boot and installation must pass QEMU before physical use.\n'
