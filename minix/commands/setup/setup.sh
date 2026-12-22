@@ -396,17 +396,174 @@ setup_mountpoint()
     fi
 }
 
+# Inspect the live mount table before claiming ownership or unmounting.
+# Require a root entry, exact source and mountpoint, and no unknown children.
+setup_mount_state()
+(
+    device=$1 point=$2 table=${3:-/proc/mounts}
+    awk -v device="$device" -v point="$point" '
+        $2 == "on" && $4 == "type" {
+            if ($3 == "/") root = 1
+            if ($1 == device && $3 == point) exact++
+            else if ($1 == device || $3 == point || index($3, point "/") == 1)
+                conflict = 1
+        }
+        END {
+            if (!root || exact > 1 || conflict) exit 1
+            print (exact == 1 ? "owned" : "absent")
+        }' "$table" || {
+            echo "Setup cannot verify $device at $point in $table." >&2
+            exit 1
+        }
+)
+
+# A just-exited chroot helper or outstanding FS work may temporarily keep a
+# vnode busy. Verify ownership before each retry; never force an unmount.
+setup_unmount_target()
+(
+    target=$1 point=${2:-}
+    attempt=1
+    while :; do
+        if [ -n "$point" ]; then
+            state=$(setup_mount_state "$target" "$point") || {
+                echo "Setup cannot verify exclusive mount $target on $point; leaving it alone." >&2
+                return 1
+            }
+            case "$state" in
+                owned) ;;
+                absent) return 0 ;;
+                *) return 1 ;;
+            esac
+        fi
+        if output=$(LC_ALL=C umount "$target" 2>&1); then
+            if [ -n "$point" ]; then
+                state=$(setup_mount_state "$target" "$point") || return 1
+                [ "$state" = absent ] || {
+                    echo "Setup could not verify unmount of $target from $point." >&2
+                    return 1
+                }
+            fi
+            return 0
+        fi
+        printf '%s: %s\n' "$target" "$output" >&2
+        case "$output" in
+            *"Device busy"*) ;;
+            *) return 1 ;;
+        esac
+        [ "$attempt" -lt 5 ] || {
+            echo "Setup cannot safely unmount $target; do not boot this target." >&2
+            mount >&2
+            return 1
+        }
+        sync
+        sleep 1 || return 1
+        attempt=$((attempt + 1))
+    done
+)
+
+setup_owned_root=
+setup_owned_usr=
+setup_owned_home=
+
+# Record ownership only after a successful mount at an initially free point.
+setup_mount_owned()
+{
+    setup_role=$1 setup_device=$2 setup_access=${3:-rw}
+    case "$setup_role" in
+        root) setup_point=/mnt; [ -z "$setup_owned_root" ] || return 1 ;;
+        usr) setup_point=/mnt/usr; [ -z "$setup_owned_usr" ] || return 1 ;;
+        home) setup_point=/mnt/home; [ -z "$setup_owned_home" ] || return 1 ;;
+        *) return 1 ;;
+    esac
+    setup_state=$(setup_mount_state "$setup_device" "$setup_point") || return 1
+    [ "$setup_state" = absent ] || {
+        echo "Setup refuses an existing or unverifiable mount at $setup_point." >&2
+        return 1
+    }
+    case "$setup_access" in
+        ro) mount -r "$setup_device" "$setup_point" >/dev/null || return 1 ;;
+        rw) mount "$setup_device" "$setup_point" >/dev/null || return 1 ;;
+        *) return 1 ;;
+    esac
+    case "$setup_role" in
+        root) setup_owned_root=$setup_device ;;
+        usr) setup_owned_usr=$setup_device ;;
+        home) setup_owned_home=$setup_device ;;
+    esac
+    setup_state=$(setup_mount_state "$setup_device" "$setup_point") || return 1
+    [ "$setup_state" = owned ] || {
+        echo "Setup could not verify mount of $setup_device on $setup_point." >&2
+        return 1
+    }
+}
+
+setup_unmount_owned()
+{
+    case "$1" in
+        root) setup_device=$setup_owned_root; setup_point=/mnt ;;
+        usr) setup_device=$setup_owned_usr; setup_point=/mnt/usr ;;
+        home) setup_device=$setup_owned_home; setup_point=/mnt/home ;;
+        *) return 1 ;;
+    esac
+    [ -n "$setup_device" ] || return 0
+    setup_unmount_target "$setup_device" "$setup_point" || return 1
+    case "$1" in
+        root) setup_owned_root= ;;
+        usr) setup_owned_usr= ;;
+        home) setup_owned_home= ;;
+    esac
+}
+
+# Single EXIT handler for fresh installs and reinstalls, including errors
+# after partial mounting, configuration and signals. Never unmount others.
+setup_exit_cleanup()
+{
+    setup_rc=$1
+    trap - EXIT
+    trap '' HUP INT TERM
+    if [ -n "$setup_owned_root$setup_owned_usr$setup_owned_home" ]; then
+        [ "$setup_rc" -ne 0 ] || setup_rc=1
+        echo "Installation incomplete; cleaning up owned mounts. Do not boot this target." >&2
+        if cd /; then
+            sync
+            setup_unmount_owned home || setup_rc=1
+            setup_unmount_owned usr || setup_rc=1
+            if [ -z "$setup_owned_home$setup_owned_usr" ]; then
+                setup_unmount_owned root || setup_rc=1
+            else
+                echo "Setup leaves the root mounted because a child could not be unmounted." >&2
+                setup_rc=1
+            fi
+        else
+            setup_rc=1
+        fi
+    fi
+    if [ -n "${uefi_backup_dir:-}" ]; then
+        rm -rf "$uefi_backup_dir" || setup_rc=1
+    fi
+    exit "$setup_rc"
+}
+
 # A blank disk in UEFI mode has no previous /home to preserve. The legacy
 # reinstall probe uses a separate temporary directory, even on a RAM root.
 probe_existing_home()
 (
     [ -z "$1" ] || exit 1
     probe=$(mktemp -d /tmp/setup-home.XXXXXX) || exit 2
-    trap 'rmdir "$probe"' EXIT
-    if ! mount -r "/dev/$2" "$probe" >/dev/null 2>&1; then
+    probe_device=/dev/$2
+    probe_owned=no
+    trap 'probe_rc=$?; trap - EXIT; trap "" HUP INT TERM;
+        if [ "$probe_owned" = yes ]; then
+            if ! setup_unmount_target "$probe_device" "$probe"; then exit 2; fi
+        fi
+        rmdir "$probe" || exit 2; exit "$probe_rc"' EXIT
+    trap 'exit 2' HUP INT TERM
+    probe_state=$(setup_mount_state "$probe_device" "$probe") || exit 2
+    [ "$probe_state" = absent ] || exit 2
+    if ! mount -r "$probe_device" "$probe" >/dev/null 2>&1; then
         exit 1
     fi
-    umount "/dev/$2" >/dev/null || exit 2
+    probe_owned=yes
     exit 0
 )
 
@@ -516,6 +673,8 @@ TOTALMB=$((3 + (USRKB + 1023) / 1024 + ROOTMB))
 # live table directly, and stop before disk selection if startup did not
 # make it available. UEFI checks it again immediately before disk changes.
 setup_mount_table "" /proc/mounts >/dev/null || exit 1
+trap 'setup_exit_cleanup "$?"' EXIT
+trap 'exit 1' HUP INT TERM
 
 echo -n "
 Welcome to the MINIX 3 setup script.  This script will guide you in setting up
@@ -598,8 +757,6 @@ if [ -n "$uefi_disk" ]; then
     else
         uefi_disk_is_unmounted || exit 1
         uefi_backup_dir=$(mktemp -d /tmp/setup-efi-backup.XXXXXX) || exit 1
-        trap 'rm -rf "$uefi_backup_dir"' EXIT
-        trap 'exit 1' HUP INT TERM
         if uefi_gpt_original=$(uefi_gpt_existing "$uefi_disk" "$uefi_backup_dir"); then
             uefi_gpt=yes
             # Snapshot all GPT metadata before confirmation; never recreate it.
@@ -783,9 +940,11 @@ else
     usr=${primary}s2
 fi
 if [ -z "$uefi_disk" ]; then
-    umount /dev/$home 2>/dev/null && echo "Unmounted $home for you."
-    umount /dev/$usr 2>/dev/null && echo "Unmounted $usr for you."
-    umount /dev/$root 2>/dev/null && echo "Unmounted $root for you."
+    mounted=$(setup_mount_table "/dev/${primary%p?}" /proc/mounts) || exit 1
+    if [ -n "$mounted" ]; then
+        echo "Setup refuses a mounted target disk; unmount it before restarting setup." >&2
+        exit 1
+    fi
 fi
 
 devsizemb="`expr $devsize / 1024 / 2`"
@@ -852,13 +1011,12 @@ if [ "$uefi_gpt" = yes ] && [ "$uefi_mode" = U ]; then
     gpt_home_sectors=$3
     homemb="$((gpt_home_sectors / 2048)) MB (unchanged)"
     if [ "$auto" = r ]; then
-        mount -r "/dev/$root" /mnt || exit 1
+        setup_mount_owned root "/dev/$root" ro || exit 1
         if ! grep -qx '# MINIX EFI GPT follow root disk' /mnt/etc/fstab; then
-            umount "/dev/$root"
             echo "Cannot verify the GPT installation policy. Reinstallation cancelled." >&2
             exit 1
         fi
-        umount "/dev/$root" || exit 1
+        setup_unmount_owned root || exit 1
         homesize=exist
     else
         homesize=$gpt_home_sectors
@@ -933,15 +1091,14 @@ else
         echo "Existing /usr is too small for this distribution." >&2
         exit 1
     fi
-    mount -r "/dev/$root" /mnt || exit 1
+    setup_mount_owned root "/dev/$root" ro || exit 1
     if grep -qx '# MINIX EFI follow root disk' /mnt/etc/fstab; then
         follow_root=yes
     elif [ "$?" -ne 1 ]; then
-        umount "/dev/$root"
         echo "Cannot read existing fstab. Reinstallation cancelled." >&2
         exit 1
     fi
-    umount "/dev/$root" || exit 1
+    setup_unmount_owned root || exit 1
 
 	# Recompute totals based on root size
 	TOTALMB="`expr 3 + $USRKB / 1024 + $ROOTMB`"
@@ -1062,21 +1219,17 @@ echo ""
 echo "All files will now be copied to your hard disk. This may take a while."
 echo ""
 
-mount /dev/$root /mnt >/dev/null || exit
-mkdir -p /mnt/usr
-mount /dev/$usr /mnt/usr >/dev/null || exit		# Mount the intended /usr.
+setup_mount_owned root "/dev/$root" || exit 1
+mkdir -p /mnt/usr || exit 1
+setup_mount_owned usr "/dev/$usr" || exit 1
 # Keep a preserved home offline throughout extraction.
 mkdir -p /mnt/home || exit 1
 if [ "$nohome" = 0 ] && [ "$auto" != r ]; then
-    mount "/dev/$home" /mnt/home >/dev/null || exit 1
+    setup_mount_owned home "/dev/$home" || exit 1
 fi
 
 extract_sets "$sets" /mnt && (cd /mnt/dev && MAKEDEV -s all) || {
     echo "Installation incomplete. Do not boot this target." >&2
-    cd /
-    if [ "$nohome" = 0 ] && [ "$auto" != r ]; then umount "/dev/$home"; fi
-    umount "/dev/$usr"
-    umount "/dev/$root"
     exit 1
 }
 
@@ -1150,33 +1303,6 @@ else
 	echo "Package dir not found, skipping pkgin installation..."
 fi
 
-# A just-exited chroot helper or outstanding FS work may temporarily keep a
-# vnode busy. Only retry EBUSY, and only for the target we mounted. Never use
-# forced unmount or publish the ESP if the target stays busy.
-setup_unmount_target()
-(
-    target=$1
-    attempt=1
-    while :; do
-        if output=$(LC_ALL=C umount "$target" 2>&1); then
-            return 0
-        fi
-        printf '%s: %s\n' "$target" "$output" >&2
-        case "$output" in
-            *"Device busy"*) ;;
-            *) return 1 ;;
-        esac
-        [ "$attempt" -lt 5 ] || {
-            echo "Setup cannot safely unmount $target; do not boot this target." >&2
-            mount >&2
-            return 1
-        }
-        sync
-        sleep 1 || return 1
-        attempt=$((attempt + 1))
-    done
-)
-
 # Do not retain a working directory below the install target.
 cd / || exit 1
 sync
@@ -1188,8 +1314,7 @@ if [ -n "$uefi_disk" ]; then
         cp "$uefi_backup" /mnt/usr/adm/minix-efi-previous.img || exit 1
         cmp -s "$uefi_backup" /mnt/usr/adm/minix-efi-previous.img || exit 1
     fi
-    if [ "$nohome" = 0 ] && [ "$auto" != r ]; then setup_unmount_target "/dev/$home" || exit 1; fi
-    setup_unmount_target "/dev/$usr" && setup_unmount_target "/dev/$root" || exit 1
+    setup_unmount_owned home && setup_unmount_owned usr && setup_unmount_owned root || exit 1
     if [ "$uefi_gpt" = yes ]; then esp=${uefi_disk}p0; else esp=${uefi_disk}p1; fi
     [ "$(devsize "$esp")" = "$uefi_esp_sectors" ] || exit 1
     if [ "$uefi_gpt" = yes ] && [ "$uefi_mode" = U ]; then
@@ -1202,11 +1327,7 @@ if [ -n "$uefi_disk" ]; then
     fi
     echo "UEFI system partition installed and verified on $esp."
 else
-    if [ "$nohome" = 0 ] && [ "$auto" != r ]; then
-        umount /dev/$home || exit 1
-    fi
-    umount /dev/$usr || exit 1
-    umount /dev/$root || exit 1
+    setup_unmount_owned home && setup_unmount_owned usr && setup_unmount_owned root || exit 1
 fi
 
 echo "
