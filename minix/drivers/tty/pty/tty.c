@@ -861,6 +861,14 @@ int count;			/* number of input characters */
 		}
 	}
 
+	/* In canonical mode reserve the last slot for a line terminator
+	 * when no complete line is queued. Otherwise a full unterminated
+	 * line would discard even its newline/EOF and block the reader.
+	 */
+	if ((tp->tty_termios.c_lflag & ICANON) && !(ch & IN_EOT) &&
+	    tp->tty_eotct == 0 &&
+	    tp->tty_incount == buflen(tp->tty_inbuf) - 1) continue;
+
 	/* Is there space in the input buffer? */
 	if (tp->tty_incount == buflen(tp->tty_inbuf)) {
 		/* No space; discard in canonical mode, keep in raw mode. */

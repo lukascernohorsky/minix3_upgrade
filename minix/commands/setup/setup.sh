@@ -424,6 +424,27 @@ if [ -n "$uefi_disk" ]; then
     fi
 fi
 
+# Reject unsafe explicit targets before reading every archive from a slow CD.
+# This is only an early read-only check. The original size, mount and blank
+# checks still run at partitioning time and again after confirmation.
+uefi_preflight_target()
+(
+    [ -n "$uefi_disk" ] || exit 0
+    uefi_disk_is_unmounted || exit 1
+    [ "$uefi_mode" = E ] || exit 0
+    uefi_disk_sectors=$(devsize "$uefi_disk") || exit 1
+    case "$uefi_disk_sectors" in ''|*[!0-9]*) exit 1 ;; esac
+    [ "${#uefi_disk_sectors}" -le 10 ] &&
+        [ "$uefi_disk_sectors" -ge 4096 ] &&
+        [ "$uefi_disk_sectors" -le 2147483647 ] || exit 1
+    uefi_tmp=$(mktemp -d /tmp/setup-uefi-check.XXXXXX) || exit 1
+    trap 'rm -rf "$uefi_tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    uefi_zero=$uefi_tmp/zero
+    dd if=/dev/zero of="$uefi_zero" bs=65536 count=1 2>/dev/null || exit 1
+    uefi_disk_is_empty
+)
+
 # The installed HDD also ships /bin/setup, but has no distribution sets.
 # Check before autopart or the first write to a dedicated EFI disk.
 check_sets()
@@ -483,6 +504,7 @@ extract_sets()
 )
 
 sets=/i386/binary/sets
+uefi_preflight_target || exit 1
 echo "Checking installation archives in $sets..."
 USRKB=$(check_sets "$sets") || {
     echo "Setup aborted before disk selection. Boot the installation USB or CD." >&2

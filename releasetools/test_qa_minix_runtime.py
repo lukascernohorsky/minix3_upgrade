@@ -1,6 +1,7 @@
 """Host tests for the installed MINIX runtime matrix. No QEMU required."""
 import ast
 import json
+import shlex
 import subprocess
 from pathlib import Path
 import tempfile
@@ -64,6 +65,33 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(calls[probe][-2:], ["--runtime-check", probe])
         self.assertNotIn("smp-2", calls)
         self.assertNotIn("smp-poweroff-2", calls)
+
+    def test_runtime_console_framing(self):
+        tree = ast.parse(Path(__file__).with_name("test_minix_uefi.py").read_text())
+        nodes = [node for node in tree.body if
+                 isinstance(node, ast.FunctionDef) and node.name == "runtime_probe_checks"
+                 or isinstance(node, ast.Assign) and
+                 ast.unparse(node.targets[0]) == "CONSOLE_COMMAND_MAX"]
+        scope = {"shlex": shlex}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "<framing>", "exec"), scope)
+        for probe, ok in [("true", True), ("false", False),
+                          ("printf '%s' " + shlex.quote("x'\\ " * 120), True),
+                          ("false #" + "'" * 400, False)]:
+            with self.subTest(probe=probe[:16]), tempfile.TemporaryDirectory() as tmp:
+                checks = scope["runtime_probe_checks"](probe, "uefi12345678", None)
+                for command, label, _ in checks:
+                    self.assertLessEqual(len(command.encode("ascii")), 240)
+                    result = subprocess.run(
+                        ["sh", "-c", command.replace("/tmp/uefi12345678-probe",
+                                                     tmp + "/probe")],
+                        capture_output=True, text=True, timeout=5)
+                    if label != "uefi12345678-runtime":
+                        self.assertEqual(result.returncode, 0)
+                        self.assertIn(label, result.stdout)
+                if len(checks) > 1:
+                    self.assertEqual(Path(tmp, "probe").read_text(), probe)
+                self.assertEqual(result.returncode == 0, ok)
+                self.assertEqual("uefi12345678-runtime" in result.stdout, ok)
 
     def test_refresh(self):
         tree = ast.parse(Path(__file__).with_name("test_minix_uefi.py").read_text())

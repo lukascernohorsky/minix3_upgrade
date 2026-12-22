@@ -68,6 +68,7 @@ static struct wini {		/* main drive struct, one entry per drive */
   unsigned char dma;		/* if set, drive supports dma */
   unsigned char dma_intseen;	/* if set, drive has seen an interrupt */
   int irq_hook_id;		/* id of irq hook at the kernel */
+  unsigned irq_notify_id;	/* bit index in HARDWARE notification */
   unsigned cylinders;		/* physical number of cylinders */
   unsigned heads;		/* physical number of heads */
   unsigned sectors;		/* physical number of sectors per track */
@@ -285,7 +286,7 @@ static int init_params(void)
  *				init_drive				     *
  *===========================================================================*/
 static void init_drive(int drive, int base_cmd, int base_ctl, int base_dma,
-	int native, int hook)
+	int native, int hook, unsigned notify_id)
 {
   struct wini *w;
 
@@ -302,6 +303,7 @@ static void init_drive(int drive, int base_cmd, int base_ctl, int base_dma,
 		w->base_dma);
   w->native = native;
   w->irq_hook_id = hook;
+  w->irq_notify_id = notify_id;
   w->ldhpref = ldh_init(drive);
   w->max_count = MAX_SECS << SECTOR_SHIFT;
   w->lba48 = 0;
@@ -356,6 +358,7 @@ static void w_init(int devind, u16_t vid, u16_t did)
  * from the PCI slot if it is there.
  */
   int r, irq, native_hook, compat_hook, is_ide, nhooks;
+  unsigned native_notify = 0, compat_notify;
   u8_t bcr, scr, interface;
   u16_t cr;
   u32_t base_cmd, base_ctl, base_dma;
@@ -369,11 +372,12 @@ static void w_init(int devind, u16_t vid, u16_t did)
   irq = pci_attr_r8(devind, PCI_ILR);
   base_dma = pci_attr_r32(devind, PCI_BAR_5) & PCI_BAR_IO_MASK;
 
-  nhooks = 0;	/* we don't care about notify IDs, but they must be unique */
+  nhooks = 0;	/* notify IDs must be unique and preserved separately */
 
   /* Any native drives? Then register their native IRQ first. */
   if (!is_ide || (interface & (ATA_IF_NATIVE0 | ATA_IF_NATIVE1))) {
-	native_hook = nhooks++;
+	native_notify = nhooks++;
+	native_hook = native_notify;
 	if ((r = sys_irqsetpolicy(irq, 0, &native_hook)) != OK)
 		panic("couldn't set native IRQ policy %d: %d", irq, r);
 	if ((r = sys_irqenable(&native_hook)) != OK)
@@ -386,16 +390,17 @@ static void w_init(int devind, u16_t vid, u16_t did)
 	base_ctl = pci_attr_r32(devind, PCI_BAR_2) & PCI_BAR_IO_MASK;
 
 	init_drive(0, base_cmd, base_ctl+PCI_CTL_OFF, base_dma, TRUE,
-		native_hook);
+		native_hook, native_notify);
 	init_drive(1, base_cmd, base_ctl+PCI_CTL_OFF, base_dma, TRUE,
-		native_hook);
+		native_hook, native_notify);
 
 	if (w_pci_debug)
 		printf("at_wini%ld: native 0 on %d: 0x%x 0x%x irq %d\n",
 			w_instance, devind, base_cmd, base_ctl, irq);
   } else {
 	/* Register first compatibility IRQ. */
-	compat_hook = nhooks++;
+	compat_notify = nhooks++;
+	compat_hook = compat_notify;
 	if ((r = sys_irqsetpolicy(AT_WINI_0_IRQ, IRQ_REENABLE,
 		&compat_hook)) != OK)
 		panic("couldn't set compat(0) IRQ policy: %d", r);
@@ -403,9 +408,9 @@ static void w_init(int devind, u16_t vid, u16_t did)
 		panic("couldn't enable compat(0) IRQ line: %d", r);
 
 	init_drive(0, REG_CMD_BASE0, REG_CTL_BASE0, base_dma, FALSE,
-		compat_hook);
+		compat_hook, compat_notify);
 	init_drive(1, REG_CMD_BASE0, REG_CTL_BASE0, base_dma, FALSE,
-		compat_hook);
+		compat_hook, compat_notify);
 
 	if (w_pci_debug)
 		printf("at_wini%ld: compat 0 on %d\n", w_instance, devind);
@@ -418,15 +423,16 @@ static void w_init(int devind, u16_t vid, u16_t did)
 	base_cmd = pci_attr_r32(devind, PCI_BAR_3) & PCI_BAR_IO_MASK;
 	base_ctl = pci_attr_r32(devind, PCI_BAR_4) & PCI_BAR_IO_MASK;
 	init_drive(2, base_cmd, base_ctl+PCI_CTL_OFF, base_dma, TRUE,
-		native_hook);
+		native_hook, native_notify);
 	init_drive(3, base_cmd, base_ctl+PCI_CTL_OFF, base_dma, TRUE,
-		native_hook);
+		native_hook, native_notify);
 	if (w_pci_debug)
 		printf("at_wini%ld: native 1 on %d: 0x%x 0x%x irq %d\n",
 			w_instance, devind, base_cmd, base_ctl, irq);
   } else {
 	/* Register secondary compatibility IRQ. */
-	compat_hook = nhooks++;
+	compat_notify = nhooks++;
+	compat_hook = compat_notify;
 	if ((r = sys_irqsetpolicy(AT_WINI_1_IRQ, IRQ_REENABLE,
 		&compat_hook)) != OK)
 		panic("couldn't set compat(1) IRQ policy: %d", r);
@@ -434,9 +440,9 @@ static void w_init(int devind, u16_t vid, u16_t did)
 		panic("couldn't enable compat(1) IRQ line: %d", r);
 
 	init_drive(2, REG_CMD_BASE1, REG_CTL_BASE1, base_dma, FALSE,
-		compat_hook);
+		compat_hook, compat_notify);
 	init_drive(3, REG_CMD_BASE1, REG_CTL_BASE1, base_dma, FALSE,
-		compat_hook);
+		compat_hook, compat_notify);
 
 	if (w_pci_debug)
 		printf("at_wini%ld: compat 1 on %d\n", w_instance, devind);
@@ -657,6 +663,8 @@ static int w_identify(void)
   int prev_wakeup;
   int r;
 
+  /* IDENTIFY has no task-file parameters; do not program stack garbage. */
+  memset(&cmd, 0, sizeof(cmd));
   /* Try to identify the device. */
   cmd.ldh     = wn->ldhpref;
   cmd.command = ATA_IDENTIFY;
@@ -835,6 +843,7 @@ static int w_specify(void)
   }
 
   if (!(wn->state & ATAPI)) {
+	memset(&cmd, 0, sizeof(cmd));
 	/* Specify parameters: precompensation, number of heads and sectors. */
 	cmd.precomp = 0;
 	cmd.count   = wn->sectors;
@@ -973,12 +982,13 @@ static int error_dma(const struct wini *wn)
 	r= sys_inb(wn->base_dma + DMA_STATUS, &v);
 	if (r != 0) panic("w_transfer: sys_inb failed: %d", r);
 
+	if (v & DMA_ST_ERROR) {
+		DMAERR("DMA error");
+	}
 	if (!wn->dma_intseen) {
 		/* DMA did not complete successfully */
 		if (v & DMA_ST_BM_ACTIVE) {
 			DMAERR("DMA did not complete");
-		} else if (v & DMA_ST_ERROR) {
-			DMAERR("DMA error");
 		} else {
 			DMAERR("DMA buffer too small");
 		}
@@ -1572,7 +1582,6 @@ static void w_intr_wait(void)
 /* Wait for a task completion interrupt. */
 
   int r;
-  u32_t w_status;
   message m;
   int ipc_status;
 
@@ -1590,12 +1599,7 @@ static void w_intr_wait(void)
 					w_timeout(); /* a.o. set w_status */
 					break;
 				case HARDWARE:
-					/* Interrupt. */
-					r= sys_inb(w_wn->base_cmd +
-							REG_STATUS, &w_status);
-					if (r != 0)
-						panic("sys_inb failed: %d", r);
-					w_wn->w_status= w_status;
+					/* Only the notified channel can complete this command. */
 					w_hw_int(m.m_notify.interrupts);
 					break;
 				default:
@@ -2099,6 +2103,8 @@ static int w_ioctl(devminor_t minor, unsigned long request, endpoint_t endpt,
 		if (!(w_wn->state & INITIALIZED) && w_specify() != OK)
 			return EIO;
 
+		memset(&cmd, 0, sizeof(cmd));
+		cmd.ldh = w_wn->ldhpref;
 		cmd.command = CMD_FLUSH_CACHE;
 
 		if (com_simple(&cmd) != OK || !w_waitfor(STATUS_BSY, 0))
@@ -2113,28 +2119,50 @@ static int w_ioctl(devminor_t minor, unsigned long request, endpoint_t endpt,
 /*===========================================================================*
  *				w_hw_int				     *
  *===========================================================================*/
-static void w_hw_int(unsigned int UNUSED(irqs))
+static void w_hw_int(unsigned int irqs)
 {
-  /* Leftover interrupt(s) received; ack it/them.  For native drives only. */
-  unsigned int drive;
-  u32_t w_status;
+  unsigned int drive, enabled = 0;
+  u32_t status, dma_status;
+  struct wini *channel;
 
-  for (drive = 0; drive < MAX_DRIVES; drive++) {
-	if (!(wini[drive].state & IGNORING) && wini[drive].native) {
-		if (sys_inb((wini[drive].base_cmd + REG_STATUS),
-			&w_status) != OK)
-		{
-		  	panic("couldn't ack irq on drive: %d", drive);
+  /* A channel shares its registers between master and slave. Acknowledge
+   * each notified channel once, including compatibility channels and channels
+   * whose drives have been marked IGNORING. Reading REG_STATUS acknowledges
+   * the ATA interrupt; reading an unrelated channel does not.
+   */
+  for (drive = 0; drive < MAX_DRIVES; drive += 2) {
+	channel = &wini[drive];
+	if (!channel->base_cmd || !(irqs & (1U << channel->irq_notify_id)))
+		continue;
+	if (sys_inb(channel->base_cmd + REG_STATUS, &status) != OK)
+		panic("couldn't ack irq on channel: %d", drive);
+	if (w_wn && w_wn->base_cmd == channel->base_cmd)
+		w_wn->w_status = status;
+	if (channel->base_dma) {
+		if (sys_inb(channel->base_dma + DMA_STATUS, &dma_status) != OK)
+			panic("couldn't read DMA status on channel: %d", drive);
+		if (dma_status & DMA_ST_INT) {
+			if (sys_outb(channel->base_dma + DMA_STATUS, DMA_ST_INT) != OK)
+				panic("couldn't ack DMA irq on channel: %d", drive);
+			if (w_wn && w_wn->base_cmd == channel->base_cmd)
+				w_wn->dma_intseen = 1;
 		}
-		wini[drive].w_status= w_status;
-  		sys_inb(wini[drive].base_dma + DMA_STATUS, &w_status);
-  		if(w_status & DMA_ST_INT) {
-	  		sys_outb(wini[drive].base_dma + DMA_STATUS, DMA_ST_INT);
-	  		wini[drive].dma_intseen = 1;
-  		}
-	 	if (sys_irqenable(&wini[drive].irq_hook_id) != OK)
-		  	printf("couldn't re-enable drive %d\n", drive);
 	}
+  }
+
+  /* Native channels can share one IRQ. Reenable it only once, after
+   * acknowledging all matching channels. Compatibility hooks retain the
+   * existing kernel IRQ_REENABLE policy.
+   */
+  for (drive = 0; drive < MAX_DRIVES; drive += 2) {
+	channel = &wini[drive];
+	if (!channel->base_cmd || !channel->native ||
+	    !(irqs & (1U << channel->irq_notify_id)) ||
+	    (enabled & (1U << channel->irq_notify_id)))
+		continue;
+	enabled |= 1U << channel->irq_notify_id;
+	if (sys_irqenable(&channel->irq_hook_id) != OK)
+		printf("couldn't re-enable drive %d\n", drive);
   }
 }
 

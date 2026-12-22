@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shlex
 import shutil
 import socket
 import struct
@@ -18,6 +19,44 @@ import time
 from test_minix_accounts import AccountConversation, account_checks
 from minix_qemu_poweroff import verify_poweroff
 from minix_gpt_image import inspect_gpt_image
+
+# MINIX console canonical input has a 256-entry queue, including the
+# terminating newline.  Keep commands comfortably below MAX_CANON.
+CONSOLE_COMMAND_MAX = 240
+
+
+def runtime_probe_checks(probe, nonce, expected):
+    marker = nonce + "-runtime"
+    def finished(command):
+        return (f'({command}); rc=$?; echo runtime-exit-$rc; '
+                f'test "$rc" -eq 0 && echo {marker}', marker, expected)
+
+    check = finished(probe)
+    if len(check[0].encode("ascii")) <= CONSOLE_COMMAND_MAX:
+        return [check]
+
+    # Reassemble the exact script using separately acknowledged short lines.
+    # printf %s (not echo) preserves quotes, backslashes and spaces.
+    path = "/tmp/" + nonce + "-probe"
+    ready = nonce + "-probe-ready"
+    checks = [(f"umask 077; : > {path} && echo {ready}", ready, None)]
+    offset = 0
+    while offset < len(probe):
+        label = nonce + "-probe-" + str(offset)
+        end = min(offset + 100, len(probe))
+        while True:
+            command = (f"printf %s {shlex.quote(probe[offset:end])} >> {path}"
+                       f" && echo {label}")
+            if len(command.encode("ascii")) <= CONSOLE_COMMAND_MAX:
+                break
+            end -= 1
+            if end == offset:
+                raise ValueError("cannot frame runtime probe for MINIX console")
+        checks.append((command, label, None))
+        offset = end
+    checks.append(finished("sh " + path))
+    return checks
+
 
 parser = argparse.ArgumentParser(description=__doc__)
 modes = parser.add_mutually_exclusive_group()
@@ -455,7 +494,6 @@ if args.runtime_check:
         'read32 0 && minix-service refresh random && read32 30')
     # The isolation probe must signal its own child, not the parent shell.
     probes["isolation"] = "sh -c 'kill -SEGV $$; exit 0' & p=$!; wait \"$p\"; test \"$?\" -gt 128"
-    marker = nonce + "-runtime"
     probe = probes[args.runtime_check]
     expected = {
         "compile-run": r"(?m)^MINIX_CC_OK[ \t]*$",
@@ -471,8 +509,7 @@ if args.runtime_check:
         (f"uname -a && echo {nonce}-u", nonce + "-u", r"(?im)^minix[ \t]+"),
         (f"mount | grep '^{root_device} on / ' && echo {nonce}-rootdisk", nonce + "-rootdisk", None),
         (f"mount | grep '^{usr_device} on /usr ' && echo {nonce}-usrdisk", nonce + "-usrdisk", None),
-        (f"({probe}); rc=$?; echo runtime-exit-$rc; test \"$rc\" -eq 0 && echo {marker}",
-         marker, expected),
+        *runtime_probe_checks(probe, nonce, expected),
         (f"echo {nonce}-alive-$(id -u)", nonce + "-alive-0", None),
     ]
 
@@ -535,7 +572,8 @@ if reject == "confirmation":
         (INSTALL_PROMPTS[2][0], f"/dev/c0d{1-slot}", INSTALL_PROMPTS[2][2]),
     )
 elif reject:
-    INSTALL_PROMPTS = INSTALL_PROMPTS[:2]
+    # Mounted/nonblank disks now fail the read-only preflight before prompts.
+    INSTALL_PROMPTS = ()
 
 installer_marker = nonce + "-setup-done"
 
@@ -814,7 +852,10 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                         if index == len(checks) and install:
                             phase, seen = "installer", ""
                             if reject:
-                                deadline = start_timing(f"uefi-reject-{reject}", COMMAND_TIMEOUT)
+                                # Confirmation follows media validation, just as a normal install.
+                                # Early mounted/nonblank refusals remain short checks.
+                                deadline = start_timing(f"uefi-reject-{reject}",
+                                    INSTALL_TIMEOUT if reject == "confirmation" else COMMAND_TIMEOUT)
                                 cmd = (f'setup -E {device}; rc=$?; '
                                        f'sync && echo {installer_marker}-$rc')
                             else:

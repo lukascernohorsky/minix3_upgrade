@@ -124,3 +124,25 @@ cp "$work/kernel.tgz" "$dir/minix-kernel.tgz"
 preformat
 test "$(cat "$target/marker")" = untouched
 echo 'Setup archive fixtures passed'
+
+# Explicit unsafe targets must be rejected before the full optical scan.
+sed -n '/^uefi_preflight_target()/,/^)/p' "$src" > "$work/preflight"
+. "$work/preflight"
+uefi_disk="$work/target"
+uefi_mode=E
+devsize() { echo "${fixture_size:-8192}"; }
+uefi_disk_is_unmounted() { [ "${fixture_mounted:-no}" = no ]; }
+uefi_disk_is_empty() { [ "${fixture_blank:-yes}" = yes ] && [ -s "$uefi_zero" ]; }
+uefi_preflight_target
+if fixture_mounted=yes uefi_preflight_target; then exit 1; fi
+if fixture_blank=no uefi_preflight_target; then exit 1; fi
+if fixture_size=invalid uefi_preflight_target; then exit 1; fi
+if fixture_size=100 uefi_preflight_target; then exit 1; fi
+uefi_mode=U
+fixture_blank=no uefi_preflight_target
+python3 - "$src" <<'PY'
+import sys
+from pathlib import Path
+s=Path(sys.argv[1]).read_text()
+assert s.index("uefi_preflight_target || exit 1") < s.index('USRKB=$(check_sets')
+PY

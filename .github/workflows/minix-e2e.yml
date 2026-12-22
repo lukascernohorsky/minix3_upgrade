@@ -112,6 +112,8 @@ jobs:
           done
           python3 releasetools/test_libc_spawn_actions.py
           python3 releasetools/test_qa_minix_runtime.py
+          python3 releasetools/test_at_wini_irq.py
+          python3 releasetools/test_tty_canonical_limit.py
           for probe in releasetools/test_m07{u,v,w}.py; do
             if [[ -f "$probe" ]]; then python3 "$probe"; fi
           done
@@ -465,9 +467,13 @@ jobs:
           overwrite: true
 
   boot:
-    name: BIOS and UEFI boot
+    name: ${{ matrix.firmware == 'bios' && 'BIOS boot and installation' || 'UEFI boot and installation' }}
     needs: build
     if: needs.build.outputs.boot == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        firmware: [bios, uefi]
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     steps:
@@ -475,11 +481,20 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/minix-boot-fixture
-      - name: Verify native BIOS and UEFI boot and installation in QEMU
+      - name: Verify native boot and installation in QEMU
         id: boot-test
         shell: bash
+        env:
+          FIRMWARE: ${{ matrix.firmware }}
         run: |
-          bios_status=0
+          if [ "$FIRMWARE" = bios ]; then
+            bios_status=0
+            MINIX_BOOT_JOBS=$((JOBS >= 2 ? 2 : 1)) python3 releasetools/test_minix_bios.py > "$RUNNER_TEMP/minix-results/bios-test.log" 2>&1 || bios_status=$?
+            cat "$RUNNER_TEMP/minix-results/bios-test.log"
+            printf 'BIOS exit=%s\n' "$bios_status"
+            exit "$bios_status"
+          fi
+          test "$FIRMWARE" = uefi
           uefi_status=0
           uefi_cd_status=0
           uefi_install_status=0
@@ -487,7 +502,7 @@ jobs:
           uefi_test() {
             python3 releasetools/test_minix_uefi.py minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd "$RUNNER_TEMP/OVMF_VARS.fd" "$RUNNER_TEMP/minix-results"
           }
-          # Isolate UEFI from competing TCG guests. Keep BIOS HDD/ISO parallel.
+          # UEFI runs on its own runner, isolated from BIOS TCG guests.
           uefi_test > "$RUNNER_TEMP/minix-results/uefi-test.log" 2>&1 || uefi_status=$?
           cp /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd"
           mkdir -p "$RUNNER_TEMP/minix-results/uefi-cd"
@@ -500,13 +515,11 @@ jobs:
             echo "UEFI install not run because ISO boot failed." > "$RUNNER_TEMP/minix-results/uefi-install-test.log"
             uefi_install_status=1
           fi
-          MINIX_BOOT_JOBS=$((JOBS >= 2 ? 2 : 1)) python3 releasetools/test_minix_bios.py > "$RUNNER_TEMP/minix-results/bios-test.log" 2>&1 || bios_status=$?
-          cat "$RUNNER_TEMP/minix-results/bios-test.log"
           cat "$RUNNER_TEMP/minix-results/uefi-test.log"
           cat "$RUNNER_TEMP/minix-results/uefi-cd-test.log"
           cat "$RUNNER_TEMP/minix-results/uefi-install-test.log"
-          printf 'BIOS exit=%s; UEFI HDD exit=%s; UEFI ISO exit=%s; UEFI install exit=%s\n' "$bios_status" "$uefi_status" "$uefi_cd_status" "$uefi_install_status"
-          test "$bios_status" -eq 0 && test "$uefi_status" -eq 0 && test "$uefi_cd_status" -eq 0 && test "$uefi_install_status" -eq 0
+          printf 'UEFI HDD exit=%s; UEFI ISO exit=%s; UEFI install exit=%s\n' "$uefi_status" "$uefi_cd_status" "$uefi_install_status"
+          test "$uefi_status" -eq 0 && test "$uefi_cd_status" -eq 0 && test "$uefi_install_status" -eq 0
       - name: Symbolize MINIX kernel boot timeouts
         if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
         shell: bash
@@ -580,7 +593,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: minix-boot-diagnostics
+          name: minix-boot-${{ matrix.firmware }}-diagnostics
           path: ${{ runner.temp }}/minix-results
           if-no-files-found: warn
           overwrite: true
