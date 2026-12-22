@@ -8,3 +8,4 @@ cc -std=c99 -Wall -Wextra -Werror -I"$ata" "$ata/dma_prdt.c" \
     releasetools/test_at_dma_prdt.c -o "$tmp/ata"
 "$tmp/ata"
 python3 releasetools/test_at_dma_setup.py
+python3 releasetools/test_at_dma_wait.py

@@ -49,6 +49,7 @@ static long w_pci_debug = 0;
 static long w_instance = 0;
 static long disable_dma = 0;
 static int dma_poisoned; /* Shared PRDT cannot be reused after unverified stop. */
+static int irq_io_error; /* Current waiter must reach its normal DMA cleanup. */
 static long atapi_debug = 0;
 static long w_identify_wakeup_ticks;
 static long wakeup_ticks;
@@ -457,6 +458,7 @@ static int w_do_open(devminor_t minor, int access)
 
   struct wini *wn;
 
+  if (dma_poisoned) return(EIO);
   if (w_prepare(minor) == NULL) return(ENXIO);
 
   wn = w_wn;
@@ -1297,7 +1299,7 @@ struct command *cmd;		/* Command block */
   pvb_pair_t outbyte[7];		/* vector for sys_voutb() */
   int s;				/* status for sys_(v)outb() */
 
-  if (w_wn->state & IGNORING) return ERR;
+  if (dma_poisoned || (w_wn->state & IGNORING)) return ERR;
 
   if (!w_waitfor(STATUS_BSY, 0)) {
 	printf("%s: controller not ready\n", w_name());
@@ -1348,7 +1350,7 @@ struct command *cmd;		/* Command block */
   pvb_pair_t outbyte[11];		/* vector for sys_voutb() */
   int s;				/* status for sys_(v)outb() */
 
-  if (w_wn->state & IGNORING) return ERR;
+  if (dma_poisoned || (w_wn->state & IGNORING)) return ERR;
 
   if (!w_waitfor(STATUS_BSY, 0)) {
 	printf("%s: controller not ready\n", w_name());
@@ -1492,7 +1494,7 @@ struct command *cmd;		/* Command block */
 /* A simple controller command, only one interrupt and no data-out phase. */
   int r;
 
-  if (w_wn->state & IGNORING) return ERR;
+  if (dma_poisoned || (w_wn->state & IGNORING)) return ERR;
 
   if ((r = com_out(cmd)) == OK) r = at_intr_wait();
   w_command = CMD_IDLE;
@@ -1544,7 +1546,7 @@ static int w_reset(void)
   struct wini *wn = w_wn;
 
   /* Don't bother if this drive is forgotten. */
-  if (w_wn->state & IGNORING) return ERR;
+  if (dma_poisoned || (w_wn->state & IGNORING)) return ERR;
 
   /* Wait for any internal drive recovery. */
   tickdelay(RECOVERY_TICKS);
@@ -1594,8 +1596,11 @@ static int w_intr_wait(void)
 	 * (w_timeout() also clears w_status.)
 	 */
 	while (w_wn->w_status & (STATUS_ADMBSY|STATUS_BSY)) {
-		if ((r=driver_receive(ANY, &m, &ipc_status)) != OK)
-			panic("driver_receive failed: %d", r);
+		if ((r=driver_receive(ANY, &m, &ipc_status)) != OK) {
+			printf("at_wini: driver_receive failed: %d\n", r);
+			w_need_reset();
+			return ERR;
+		}
 		if (is_ipc_notify(ipc_status)) {
 			switch (_ENDPOINT_P(m.m_source)) {
 				case CLOCK:
@@ -1604,7 +1609,12 @@ static int w_intr_wait(void)
 					return ERR;
 				case HARDWARE:
 					/* Only the notified channel can complete this command. */
+					irq_io_error = 0;
 					w_hw_int(m.m_notify.interrupts);
+					if (irq_io_error) {
+						w_need_reset();
+						return ERR;
+					}
 					break;
 				default:
 					/* 
@@ -1642,8 +1652,11 @@ static int at_intr_wait(void)
   if ((w_wn->w_status & (STATUS_BSY | STATUS_WF | STATUS_ERR)) == 0) {
 	r = OK;
   } else {
-  	if ((s=sys_inb(w_wn->base_cmd + REG_ERROR, &inbval)) != OK)
-  		panic("Couldn't read register: %d", s);
+	if ((s=sys_inb(w_wn->base_cmd + REG_ERROR, &inbval)) != OK ||
+	    inbval == 0xffU) {
+		w_need_reset();
+		return ERR;
+	}
   	if ((w_wn->w_status & STATUS_ERR) && (inbval & ERROR_BB)) {
   		r = ERR_BAD_SECTOR;	/* sector marked bad, retries won't help */
   	} else {
@@ -1668,8 +1681,9 @@ int value;			/* required status */
   int s;
 
   SPIN_FOR(&spin, timeout_usecs) {
-	if ((s=sys_inb(w_wn->base_cmd + REG_STATUS, &w_status)) != OK)
-		panic("Couldn't read register: %d", s);
+	if ((s=sys_inb(w_wn->base_cmd + REG_STATUS, &w_status)) != OK ||
+	    w_status == 0xffU)
+		break;
 	w_wn->w_status= w_status;
 	if ((w_wn->w_status & mask) == value) {
         	return 1;
@@ -1884,7 +1898,13 @@ static int atapi_transfer(
 
 	if(do_dma) {
 		wn->dma_intseen = 0;
-		if (start_dma(wn, 0) != OK || w_intr_wait() != OK) {
+		if (start_dma(wn, 0) != OK) {
+			if (!stop_dma(wn)) { w_command = CMD_IDLE; return EIO; }
+			wn->dma = 0;
+			w_need_reset();
+			goto err;
+		}
+		if (w_intr_wait() != OK) {
 			if (!stop_dma(wn)) { w_command = CMD_IDLE; return EIO; }
 			wn->dma = 0;
 			w_need_reset();
@@ -2014,7 +2034,7 @@ int do_dma;
   pvb_pair_t outbyte[6];		/* vector for sys_voutb() */
   int s;
 
-  if (wn->state & IGNORING) return ERR;
+  if (dma_poisoned || (wn->state & IGNORING)) return ERR;
 
   /* Select Master/Slave drive */
   if ((s=sys_outb(wn->base_cmd + REG_DRIVE, wn->ldhpref)) != OK)
@@ -2122,6 +2142,7 @@ static int w_ioctl(devminor_t minor, unsigned long request, endpoint_t endpt,
 		return OK;
 
 	case DIOCFLUSH:
+		if (dma_poisoned) return EIO;
 		if (w_prepare(minor) == NULL) return ENXIO;
 
 		if (w_wn->state & ATAPI) return EINVAL;
@@ -2147,48 +2168,59 @@ static int w_ioctl(devminor_t minor, unsigned long request, endpoint_t endpt,
  *===========================================================================*/
 static void w_hw_int(unsigned int irqs)
 {
-  unsigned int drive, enabled = 0;
+  unsigned int drive, enabled = 0, failed = 0, bit;
   u32_t status, dma_status;
   struct wini *channel;
 
-  /* A channel shares its registers between master and slave. Acknowledge
-   * each notified channel once, including compatibility channels and channels
-   * whose drives have been marked IGNORING. Reading REG_STATUS acknowledges
-   * the ATA interrupt; reading an unrelated channel does not.
-   */
+  /* A channel shares registers between master/slave. Acknowledge only
+   * notified channels; an I/O failure must reach the waiter so any
+   * active DMA request can stop rather than panicking in this callback. */
   for (drive = 0; drive < MAX_DRIVES; drive += 2) {
 	channel = &wini[drive];
-	if (!channel->base_cmd || !(irqs & (1U << channel->irq_notify_id)))
+	if (!channel->base_cmd || channel->irq_notify_id >= sizeof(irqs)*CHAR_BIT)
 		continue;
-	if (sys_inb(channel->base_cmd + REG_STATUS, &status) != OK)
-		panic("couldn't ack irq on channel: %d", drive);
+	bit = 1U << channel->irq_notify_id;
+	if (!(irqs & bit))
+		continue;
+	if (sys_inb(channel->base_cmd + REG_STATUS, &status) != OK ||
+	    status == 0xffU)
+		goto ack_failed;
 	if (w_wn && w_wn->base_cmd == channel->base_cmd)
 		w_wn->w_status = status;
 	if (channel->base_dma) {
-		if (sys_inb(channel->base_dma + DMA_STATUS, &dma_status) != OK)
-			panic("couldn't read DMA status on channel: %d", drive);
+		if (sys_inb(channel->base_dma + DMA_STATUS, &dma_status) != OK ||
+		    dma_status == 0xffU)
+			goto ack_failed;
 		if (dma_status & DMA_ST_INT) {
 			if (sys_outb(channel->base_dma + DMA_STATUS, DMA_ST_INT) != OK)
-				panic("couldn't ack DMA irq on channel: %d", drive);
+				goto ack_failed;
 			if (w_wn && w_wn->base_cmd == channel->base_cmd)
 				w_wn->dma_intseen = 1;
 		}
 	}
+	continue;
+ack_failed:
+	printf("at_wini: couldn't acknowledge channel %u IRQ\n", drive);
+	irq_io_error = 1;
+	failed |= bit;
   }
 
-  /* Native channels can share one IRQ. Reenable it only once, after
-   * acknowledging all matching channels. Compatibility hooks retain the
-   * existing kernel IRQ_REENABLE policy.
-   */
+  /* Native channels may share an IRQ. Rearm each hook only once, and
+   * leave a failed shared acknowledgement disabled until device reset.
+   * Compatibility hooks retain existing kernel IRQ_REENABLE policy. */
   for (drive = 0; drive < MAX_DRIVES; drive += 2) {
 	channel = &wini[drive];
 	if (!channel->base_cmd || !channel->native ||
-	    !(irqs & (1U << channel->irq_notify_id)) ||
-	    (enabled & (1U << channel->irq_notify_id)))
+	    channel->irq_notify_id >= sizeof(irqs)*CHAR_BIT)
 		continue;
-	enabled |= 1U << channel->irq_notify_id;
-	if (sys_irqenable(&channel->irq_hook_id) != OK)
+	bit = 1U << channel->irq_notify_id;
+	if (!(irqs & bit) || (enabled & bit) || (failed & bit))
+		continue;
+	enabled |= bit;
+	if (sys_irqenable(&channel->irq_hook_id) != OK) {
 		printf("couldn't re-enable drive %d\n", drive);
+		irq_io_error = 1;
+	}
   }
 }
 

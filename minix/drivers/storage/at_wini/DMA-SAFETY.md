@@ -50,3 +50,16 @@ builder and extracted production setup/stop functions against mock
 MINIX syscalls, not hardware. It tests grant offset/direction,
 partial vectors, 64-KiB boundary, table capacity, invalid physical
 addresses, no publication on mapping failure and stop failure.
+
+Second-stage review extends poisoned state to new open, flush, reset
+and all central ATA/ATAPI command helpers. Metadata queries and close
+accounting need not perform a hardware transfer. An interrupt status
+read, acknowledge, native IRQ rearm, error-register read or driver
+receive failure must not panic before the DMA request can stop its
+engine. The waiter now receives an error and invalidates device
+initialization for recovery; native shared IRQs with a failed
+acknowledgement are not rearmed by that callback. The existing
+compatibility-hook IRQ_REENABLE policy remains unchanged. Floating
+all-ones status is rejected, and out-of-range notification IDs
+cannot be used in a bit shift. Existing ATA IDENTIFY and shared IRQ
+regressions remain required along with new fault-injection fixtures.
