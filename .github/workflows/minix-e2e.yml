@@ -25,6 +25,10 @@ on:
         description: Ignore toolchain and image caches and build from scratch
         type: boolean
         default: true
+      virtio_runtime:
+        description: Verify both legacy and modern-only VirtIO disk and NIC in QEMU
+        type: boolean
+        default: false
       bios_usb:
         description: Experimental native BIOS USB install on a 2 GiB Atom N270 profile
         type: boolean
@@ -58,6 +62,7 @@ jobs:
       publish: ${{ steps.plan.outputs.publish }}
       publish_failed: ${{ steps.plan.outputs.publish_failed }}
       bios_usb: ${{ steps.plan.outputs.bios_usb }}
+      virtio_runtime: ${{ steps.plan.outputs.virtio_runtime }}
     steps:
       - name: Select CI lanes
         id: plan
@@ -66,6 +71,7 @@ jobs:
           REQUEST_REINSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.reinstall }}
           REQUEST_GPT: ${{ inputs.gpt_reinstall }}
           REQUEST_BIOS_USB: ${{ (github.event_name == 'workflow_dispatch' && inputs.bios_usb) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-bios-usb]')) }}
+          REQUEST_VIRTIO: ${{ (github.event_name == 'workflow_dispatch' && inputs.virtio_runtime) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-virtio]')) }}
           REQUEST_FAILED_IMAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_failed_images }}
         run: |
           targeted=false
@@ -84,6 +90,7 @@ jobs:
             echo "publish=$(yesif test "$targeted" = false)"
             echo "publish_failed=$REQUEST_FAILED_IMAGES"
             echo "bios_usb=$(yesif test "$REQUEST_BIOS_USB" = true)"
+            echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true ]]; then echo true; else echo false; fi)"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -118,6 +125,7 @@ jobs:
           python3 releasetools/test_libc_reallocarray.py
           python3 releasetools/test_virtio_lifecycle.py
           python3 releasetools/test_virtio_pci.py
+          sh releasetools/test_virtio_modern.sh
           python3 releasetools/test_minix_accounts.py
           python3 releasetools/test_libc_syslog_ss.py
           python3 releasetools/test_qemu_poweroff.py
@@ -976,9 +984,47 @@ jobs:
           path: ${{ runner.temp }}/minix-results
           if-no-files-found: warn
 
+  virtio-runtime:
+    name: VirtIO block and network (${{ matrix.transport }})
+    needs: build
+    if: needs.build.outputs.virtio_runtime == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        transport: [legacy, modern]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+      - name: Boot from VirtIO disk and communicate with restricted NIC
+        shell: bash
+        env:
+          TRANSPORT: ${{ matrix.transport }}
+        run: |
+          out="$RUNNER_TEMP/minix-results"
+          vars=$(mktemp "$RUNNER_TEMP/virtio-vars.XXXXXX")
+          trap 'rm -f "$vars"' EXIT
+          cp /usr/share/OVMF/OVMF_VARS.fd "$vars"
+          options=(--virtio --virtio-net)
+          if [ "$TRANSPORT" = modern ]; then options+=(--virtio-modern); fi
+          python3 releasetools/test_minix_uefi.py "${options[@]}" minix_x86_uefi.img \
+            /usr/share/OVMF/OVMF_CODE.fd "$vars" "$out"
+          sha256sum --strict -c .ci-fixture-sha256
+      - name: Upload VirtIO diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-virtio-${{ matrix.transport }}-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
   acceptance:
     name: Require each selected MINIX test lane
-    needs: [build, boot, mbr-reinstall, gpt-reinstall-r, gpt-reinstall-f, usb-install, sata-runtime, extended-runtime, usb-display, sata-display, bios-usb-install]
+    needs: [build, boot, mbr-reinstall, gpt-reinstall-r, gpt-reinstall-f, usb-install, sata-runtime, extended-runtime, usb-display, sata-display, bios-usb-install, virtio-runtime]
     if: always()
     runs-on: ubuntu-22.04
     timeout-minutes: 5
@@ -1000,6 +1046,7 @@ jobs:
               "usb": ["usb-install", "sata-runtime", "usb-display", "sata-display"],
               "extended": ["extended-runtime"],
               "bios_usb": ["bios-usb-install"],
+              "virtio_runtime": ["virtio-runtime"],
           }.items():
               if plan.get(key) == "true":
                   required.update(names)

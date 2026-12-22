@@ -13,15 +13,18 @@
 #include <assert.h>
 #include <errno.h>				/* for OK... */
 #include <string.h>				/* memset() */
+#include <sys/mman.h>
 #include <stdlib.h>				/* malloc() */
 
 #include <machine/pci.h>			/* PCI_ILR, PCI_BAR... */
 #include <machine/vmparam.h>			/* PAGE_SIZE */
 
 #include <minix/syslib.h>			/* umap, vumap, alloc_..*/
+#include <minix/vm.h>
 #include <minix/sysutil.h>			/* panic(), at least */
 #include <minix/virtio.h>			/* virtio system include */
 
+#include "virtio_modern.h"
 #include "virtio_ring.h"			/* virtio types / helper */
 
 /*
@@ -59,6 +62,7 @@ struct virtio_queue {
 
 	u16_t num;				/* number of descriptors */
 	u32_t ring_size;			/* size of ring in bytes */
+	u32_t notify_offset;			/* modern notification BAR offset */
 	struct vring vring;
 
 	u16_t free_num;				/* free descriptors */
@@ -73,7 +77,14 @@ struct virtio_device {
 
 	const char *name;			/* for debugging */
 
-	u16_t  port;				/* io port */
+	u16_t  port;				/* legacy io port */
+	u16_t subdevid;
+	int devind;
+	int modern;
+	struct virtio_modern transport;
+	void *bar_map[VIRTIO_PCI_BAR_COUNT];
+	u32_t bar_size[VIRTIO_PCI_BAR_COUNT];
+	u32_t negotiated;
 
 	struct virtio_feature *features;	/* host / guest features */
 	u8_t num_features;			/* max 32 */
@@ -95,7 +106,12 @@ struct virtio_device {
 
 static int is_matching_device(u16_t expected_sdid, u16_t vid, u16_t did,
 	u16_t sdid);
+#define PCI_CR_INTX_DISABLE 0x0400U
+#define VIRTIO_MAX_BAR_SIZE (16U * 1024U * 1024U)
+
 static void reset_transport(struct virtio_device *dev);
+static void unmap_modern(struct virtio_device *dev);
+static int init_modern_device(int devind, struct virtio_device *dev);
 static int init_device(int devind, struct virtio_device *dev);
 static int init_phys_queues(struct virtio_device *dev);
 static int exchange_features(struct virtio_device *dev);
@@ -133,7 +149,9 @@ virtio_setup_device(u16_t subdevid, const char *name,
 
 	while (r > 0) {
 		sdid = pci_attr_r16(devind, PCI_SUBDID);
-		if (is_matching_device(subdevid, vid, did, sdid)) {
+		if (is_matching_device(subdevid, vid, did, sdid) ||
+		    (vid == VIRTIO_VENDOR_ID && subdevid < 0x40 &&
+		    did == 0x1040 + subdevid)) {
 
 			/* this is the device we are looking for */
 			if (skip == 0)
@@ -158,21 +176,27 @@ virtio_setup_device(u16_t subdevid, const char *name,
 	/* Prepare virtio_device intance */
 	memset(ret, 0, sizeof(*ret));
 	ret->name = name;
+	ret->subdevid = subdevid;
+	ret->devind = devind;
+	ret->modern = (did == 0x1040 + subdevid);
 	ret->features = features;
 	ret->num_features = num_features;
 	ret->threads = threads;
 	/* see comment in the beginning of this file */
 	ret->num_indirect = threads;
 
-	if (init_device(devind, ret) != OK) {
+	if ((ret->modern ? init_modern_device(devind, ret) :
+	    init_device(devind, ret)) != OK) {
 		printf("%s: Could not initialize device\n", ret->name);
 		goto err;
 	}
 
 	/* VirtIO status bits are cumulative, including on legacy devices. */
-	virtio_write8(ret, VIRTIO_DEV_STATUS_OFF, VIRTIO_STATUS_ACK);
-	virtio_write8(ret, VIRTIO_DEV_STATUS_OFF,
-	    VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRV);
+	if (!ret->modern) {
+		virtio_write8(ret, VIRTIO_DEV_STATUS_OFF, VIRTIO_STATUS_ACK);
+		virtio_write8(ret, VIRTIO_DEV_STATUS_OFF,
+		    VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRV);
+	}
 
 	if (exchange_features(ret) != OK) {
 		printf("%s: Could not exchange features\n", ret->name);
@@ -193,8 +217,171 @@ virtio_setup_device(u16_t subdevid, const char *name,
 reset_err:
 	reset_transport(ret);
 err:
+	if (ret->modern)
+		unmap_modern(ret);
 	free(ret);
 	return NULL;
+}
+
+/* MMIO reads/writes are naturally aligned and sized. MINIX i386 is
+ * little endian, as required by the modern register layout.
+ */
+static int
+modern_mmio_read(void *ctx, unsigned bar, uint32_t off, unsigned width,
+    uint32_t *value)
+{
+	struct virtio_device *dev = ctx;
+	volatile uint8_t *p;
+	if (bar >= VIRTIO_PCI_BAR_COUNT || dev->bar_map[bar] == NULL ||
+	    off > dev->bar_size[bar] || width > dev->bar_size[bar] - off ||
+	    (width != 1 && width != 2 && width != 4) || (off & (width - 1)))
+		return EINVAL;
+	p = (volatile uint8_t *)dev->bar_map[bar] + off;
+	switch (width) {
+	case 1: *value = *p; break;
+	case 2: *value = *(volatile uint16_t *)p; break;
+	case 4: *value = *(volatile uint32_t *)p; break;
+	default: return EINVAL;
+	}
+	return OK;
+}
+
+static int
+modern_mmio_write(void *ctx, unsigned bar, uint32_t off, unsigned width,
+    uint32_t value)
+{
+	struct virtio_device *dev = ctx;
+	volatile uint8_t *p;
+	if (bar >= VIRTIO_PCI_BAR_COUNT || dev->bar_map[bar] == NULL ||
+	    off > dev->bar_size[bar] || width > dev->bar_size[bar] - off ||
+	    (width != 1 && width != 2 && width != 4) || (off & (width - 1)))
+		return EINVAL;
+	p = (volatile uint8_t *)dev->bar_map[bar] + off;
+	switch (width) {
+	case 1: *p = (uint8_t)value; break;
+	case 2: *(volatile uint16_t *)p = (uint16_t)value; break;
+	case 4: *(volatile uint32_t *)p = value; break;
+	default: return EINVAL;
+	}
+	return OK;
+}
+
+static void
+modern_delay(void *ctx, unsigned micros)
+{
+	(void)ctx;
+	micro_delay(micros);
+}
+
+static void
+unmap_modern(struct virtio_device *dev)
+{
+	for (unsigned i = 0; i < VIRTIO_PCI_BAR_COUNT; i++) {
+		if (dev->bar_map[i] != NULL) {
+			if (vm_unmap_phys(SELF, dev->bar_map[i], dev->bar_size[i]) != OK)
+				panic("%s: cannot unmap VirtIO BAR", dev->name);
+			dev->bar_map[i] = NULL;
+			dev->bar_size[i] = 0;
+		}
+	}
+}
+
+/* Keep a single INTx path on both transports. Some firmware leaves MSI
+ * or MSI-X enabled; the legacy device-specific offsets otherwise differ.
+ */
+static int
+disable_pci_msi(int devind)
+{
+	uint8_t visited[64] = {0};
+	unsigned pos, id, next;
+	if (!(pci_attr_r16(devind, 0x06) & 0x10))
+		return OK;
+	for (pos = pci_attr_r8(devind, 0x34); pos; pos = next) {
+		if (pos < 0x40 || pos > 0xfc || (pos & 3) || visited[pos / 4])
+			return EINVAL;
+		visited[pos / 4] = 1;
+		id = pci_attr_r8(devind, pos);
+		next = pci_attr_r8(devind, pos + 1);
+		if (id == 0x05 || id == 0x11) {
+			uint16_t ctrl = pci_attr_r16(devind, pos + 2);
+			ctrl &= id == 0x05 ? ~1U : ~0x8000U;
+			pci_attr_w16(devind, pos + 2, ctrl);
+		}
+	}
+	return OK;
+}
+
+static int
+init_modern_device(int devind, struct virtio_device *dev)
+{
+	uint8_t config[VIRTIO_PCI_CONFIG_BYTES];
+	struct virtio_pci_bar bars[VIRTIO_PCI_BAR_COUNT];
+	u32_t base[VIRTIO_PCI_BAR_COUNT], size;
+	uint16_t command;
+	int iof, r;
+	struct virtio_pci_layout *layout = &dev->transport.layout;
+	struct virtio_pci_region *regions[] = {
+	    &layout->common, &layout->notify, &layout->isr, &layout->device };
+
+	pci_reserve(devind);
+	/* PCI service verifies BAR ownership and cannot expose memory above
+	 * the 32-bit physical aperture. Never truncate such a BAR.
+	 */
+	command = pci_attr_r16(devind, PCI_CR);
+	command = (command | PCI_CR_INTX_DISABLE | PCI_CR_MEM_EN) &
+	    ~PCI_CR_MAST_EN;
+	pci_attr_w16(devind, PCI_CR, command);
+	for (unsigned i = 0; i < sizeof(config); i++)
+		config[i] = pci_attr_r8(devind, i);
+	memset(bars, 0, sizeof(bars));
+	memset(base, 0, sizeof(base));
+	for (unsigned i = 0; i < VIRTIO_PCI_BAR_COUNT; i++) {
+		if (pci_get_bar(devind, PCI_BAR + i * 4, &base[i], &size, &iof) != OK)
+			continue;
+		if (iof || base[i] == 0 || size == 0 ||
+		    (uint64_t)base[i] + size > UINT64_C(0x100000000))
+			continue;
+		bars[i].memory = 1;
+		bars[i].size = size;
+	}
+	if ((r = virtio_pci_parse(config, bars, layout)) != OK) {
+		printf("%s: invalid or inaccessible modern PCI capabilities (%d)\n",
+		    dev->name, r);
+		return r;
+	}
+	/* blk and net require device-specific config; e.g. RNG need not
+	 * provide any, so keep the common transport reusable.
+	 */
+	if ((dev->subdevid == 1 || dev->subdevid == 2) &&
+	    layout->device.length == 0)
+		return EINVAL;
+	if ((r = disable_pci_msi(devind)) != OK)
+		return r;
+
+	for (unsigned i = 0; i < sizeof(regions) / sizeof(regions[0]); i++) {
+		unsigned bar = regions[i]->bar;
+		if (!regions[i]->length || dev->bar_map[bar])
+			continue;
+		if (bars[bar].size > VIRTIO_MAX_BAR_SIZE)
+			return EINVAL;
+		dev->bar_map[bar] = vm_map_phys(SELF,
+		    (void *)(uintptr_t)base[bar], (size_t)bars[bar].size);
+		if (dev->bar_map[bar] == MAP_FAILED) {
+			dev->bar_map[bar] = NULL;
+			return ENOMEM;
+		}
+		dev->bar_size[bar] = (u32_t)bars[bar].size;
+	}
+	dev->transport.io.ctx = dev;
+	dev->transport.io.read = modern_mmio_read;
+	dev->transport.io.write = modern_mmio_write;
+	dev->transport.io.delay = modern_delay;
+	dev->irq = pci_attr_r8(devind, PCI_ILR);
+	if (dev->irq == 0xff || dev->irq == 0)
+		return EINVAL;
+	reset_transport(dev);
+	printf("%s: VirtIO 1.x modern PCI transport\n", dev->name);
+	return OK;
 }
 
 static int
@@ -221,7 +408,14 @@ init_device(int devind, struct virtio_device *dev)
 		return EINVAL;
 	}
 
-	/* store the I/O port */
+	/* Enable the legacy I/O BAR explicitly rather than depending on the
+	 * boot firmware. Keep DMA/INTx disabled until queues are ready.
+	 */
+	u16_t command = pci_attr_r16(devind, PCI_CR);
+	pci_attr_w16(devind, PCI_CR,
+	    (command | PCI_CR_IO_EN | PCI_CR_INTX_DISABLE) & ~PCI_CR_MAST_EN);
+	if ((r = disable_pci_msi(devind)) != OK)
+		return r;
 	dev->port = base;
 
 	/* Reset the device before beginning negotiation. */
@@ -236,30 +430,36 @@ init_device(int devind, struct virtio_device *dev)
 static int
 exchange_features(struct virtio_device *dev)
 {
-	u32_t guest_features = 0, host_features = 0;
+	u32_t wanted = (u32_t)1 << VIRTIO_RING_F_INDIRECT_DESC;
+	u32_t guest_features, host_features;
 	struct virtio_feature *f;
-
-	host_features = virtio_read32(dev, VIRTIO_HOST_F_OFF);
+	int r;
 
 	for (int i = 0; i < dev->num_features; i++) {
 		f = &dev->features[i];
-
-		/* Never offer a feature the device did not advertise. */
-		f->host_support = (host_features >> f->bit) & 1U;
-		if (f->guest_support && f->host_support)
-			guest_features |= (u32_t)1 << f->bit;
+		if (f->guest_support)
+			wanted |= (u32_t)1 << f->bit;
 	}
+	/* Block bit 0 (BARRIER) is a legacy-only feature. */
+	if (dev->modern && dev->subdevid == 2)
+		wanted &= ~1U;
 
-	/* Indirect tables are part of this transport, not a driver feature.
-	 * Do not put an INDIRECT descriptor on the wire without negotiation.
-	 */
+	if (dev->modern) {
+		if ((r = virtio_modern_negotiate(&dev->transport, wanted,
+		    &host_features, &guest_features)) != OK)
+			return r;
+	} else {
+		host_features = virtio_read32(dev, VIRTIO_HOST_F_OFF);
+		guest_features = host_features & wanted;
+		virtio_write32(dev, VIRTIO_GUEST_F_OFF, guest_features);
+	}
+	for (int i = 0; i < dev->num_features; i++) {
+		f = &dev->features[i];
+		f->host_support = (host_features >> f->bit) & 1U;
+	}
+	dev->negotiated = guest_features;
 	dev->indirect_supported =
-	    (host_features >> VIRTIO_RING_F_INDIRECT_DESC) & 1U;
-	if (dev->indirect_supported)
-		guest_features |= (u32_t)1 << VIRTIO_RING_F_INDIRECT_DESC;
-
-	/* let the device know about our features */
-	virtio_write32(dev, VIRTIO_GUEST_F_OFF, guest_features);
+	    (guest_features >> VIRTIO_RING_F_INDIRECT_DESC) & 1U;
 
 	return OK;
 }
@@ -306,8 +506,14 @@ init_phys_queues(struct virtio_device *dev)
 	for (i = 0; i < dev->num_queues; i++) {
 		q = &dev->queues[i];
 		/* select the queue */
-		virtio_write16(dev, VIRTIO_QSEL_OFF, i);
-		q->num = virtio_read16(dev, VIRTIO_QSIZE_OFF);
+		if (dev->modern) {
+			r = virtio_modern_queue_size(&dev->transport, i, &q->num);
+			if (r != OK)
+				goto free_phys_queues;
+		} else {
+			virtio_write16(dev, VIRTIO_QSEL_OFF, i);
+			q->num = virtio_read16(dev, VIRTIO_QSIZE_OFF);
+		}
 
 		if (q->num == 0 || (q->num & (q->num - 1))) {
 			printf("%s: Queue %d num=%d not ^2", dev->name, i,
@@ -322,7 +528,17 @@ init_phys_queues(struct virtio_device *dev)
 		init_phys_queue(q);
 
 		/* Let the host know about the guest physical page */
-		virtio_write32(dev, VIRTIO_QADDR_OFF, q->page);
+		if (dev->modern) {
+			uint64_t p = q->paddr;
+			uint64_t avail = p + ((char *)q->vring.avail - (char *)q->vaddr);
+			uint64_t used = p + ((char *)q->vring.used - (char *)q->vaddr);
+			r = virtio_modern_queue_setup(&dev->transport, i, q->num,
+			    p, avail, used, &q->notify_offset);
+			if (r != OK)
+				goto free_phys_queues;
+		} else {
+			virtio_write32(dev, VIRTIO_QADDR_OFF, q->page);
+		}
 	}
 
 	return OK;
@@ -333,8 +549,9 @@ free_phys_queues:
 	 * Reset before returning any published memory to VM.
 	 */
 	reset_transport(dev);
-	for (j = 0; j < i; j++)
-		free_phys_queue(&dev->queues[j]);
+	for (j = 0; j < dev->num_queues; j++)
+		if (dev->queues[j].vaddr != NULL)
+			free_phys_queue(&dev->queues[j]);
 
 	return r;
 }
@@ -372,9 +589,20 @@ virtio_device_ready(struct virtio_device *dev)
 	/* Register IRQ line */
 	virtio_irq_register(dev);
 
-	/* Driver is ready to go! */
-	virtio_write8(dev, VIRTIO_DEV_STATUS_OFF,
-	    VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRV | VIRTIO_STATUS_DRV_OK);
+	/* Enable bus mastering and INTx only after configuring the rings. */
+	uint16_t command = pci_attr_r16(dev->devind, PCI_CR);
+	pci_attr_w16(dev->devind, PCI_CR,
+	    (command | (dev->modern ? PCI_CR_MEM_EN : PCI_CR_IO_EN) |
+	    PCI_CR_MAST_EN) & ~PCI_CR_INTX_DISABLE);
+	if (dev->modern) {
+		if (virtio_modern_ready(&dev->transport) != OK) {
+			reset_transport(dev);
+			panic("%s: modern VirtIO DRIVER_OK rejected", dev->name);
+		}
+	} else {
+		virtio_write8(dev, VIRTIO_DEV_STATUS_OFF,
+		    VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRV | VIRTIO_STATUS_DRV_OK);
+	}
 }
 
 void
@@ -456,6 +684,8 @@ virtio_free_device(struct virtio_device *dev)
 
 	free(dev->indirect);
 	dev->indirect = NULL;
+	if (dev->modern)
+		unmap_modern(dev);
 
 	free(dev);
 }
@@ -768,14 +998,23 @@ virtio_from_queue(struct virtio_device *dev, int qidx, void **data,
 int
 virtio_had_irq(struct virtio_device *dev)
 {
+	if (dev->modern) {
+		uint8_t isr;
+		if (virtio_modern_isr(&dev->transport, &isr) != OK)
+			panic("%s: modern ISR read failed", dev->name);
+		return isr & 1;
+	}
 	return virtio_read8(dev, VIRTIO_ISR_STATUS_OFF) & 1;
 }
 
 void
 virtio_reset_device(struct virtio_device *dev)
 {
-	if (dev->irq_registered)
+	if (dev->irq_registered) {
+		uint16_t command = pci_attr_r16(dev->devind, PCI_CR);
+		pci_attr_w16(dev->devind, PCI_CR, command | PCI_CR_INTX_DISABLE);
 		virtio_irq_unregister(dev);
+	}
 	reset_transport(dev);
 }
 
@@ -808,8 +1047,15 @@ kick_queue(struct virtio_device *dev, int qidx)
 {
 	assert(0 <= qidx && qidx < dev->num_queues);
 
-	if (wants_kick(&dev->queues[qidx]))
-		virtio_write16(dev, VIRTIO_QNOTFIY_OFF, qidx);
+	if (wants_kick(&dev->queues[qidx])) {
+		if (dev->modern) {
+			if (virtio_modern_notify(&dev->transport,
+			    dev->queues[qidx].notify_offset, qidx) != OK)
+				panic("%s: modern queue notify failed", dev->name);
+		} else {
+			virtio_write16(dev, VIRTIO_QNOTFIY_OFF, qidx);
+		}
+	}
 
 	return;
 }
@@ -817,12 +1063,34 @@ kick_queue(struct virtio_device *dev, int qidx)
 static void
 reset_transport(struct virtio_device *dev)
 {
+	if (dev->modern) {
+		if (virtio_modern_reset(&dev->transport) != OK) {
+			/* Stop bus mastering even if the device failed to reset;
+			 * do not return published DMA memory as though it had.
+			 */
+			uint16_t failed = pci_attr_r16(dev->devind, PCI_CR);
+			pci_attr_w16(dev->devind, PCI_CR,
+			    (failed | PCI_CR_INTX_DISABLE) & ~PCI_CR_MAST_EN);
+			panic("%s: modern VirtIO reset failed", dev->name);
+		}
+		uint16_t command = pci_attr_r16(dev->devind, PCI_CR);
+		pci_attr_w16(dev->devind, PCI_CR,
+		    (command | PCI_CR_INTX_DISABLE) & ~PCI_CR_MAST_EN);
+		return;
+	}
 	virtio_write8(dev, VIRTIO_DEV_STATUS_OFF, 0);
 	for (unsigned i = 0; i < 100; i++) {
-		if (virtio_read8(dev, VIRTIO_DEV_STATUS_OFF) == 0)
+		if (virtio_read8(dev, VIRTIO_DEV_STATUS_OFF) == 0) {
+			uint16_t command = pci_attr_r16(dev->devind, PCI_CR);
+			pci_attr_w16(dev->devind, PCI_CR,
+			    (command | PCI_CR_INTX_DISABLE) & ~PCI_CR_MAST_EN);
 			return;
+		}
 		micro_delay(10000);
 	}
+	uint16_t command = pci_attr_r16(dev->devind, PCI_CR);
+	pci_attr_w16(dev->devind, PCI_CR,
+	    (command | PCI_CR_INTX_DISABLE) & ~PCI_CR_MAST_EN);
 	panic("%s: virtio device did not acknowledge reset", dev->name);
 }
 
@@ -874,7 +1142,9 @@ virtio_host_supports(struct virtio_device *dev, int bit)
 int
 virtio_guest_supports(struct virtio_device *dev, int bit)
 {
-	return _supports(dev, bit, 0);
+	if (bit < 0 || bit >= 32)
+		return 0;
+	return (dev->negotiated >> bit) & 1U;
 }
 
 
@@ -922,6 +1192,13 @@ virtio_sread##xx(struct virtio_device *dev, i32_t off)			\
 {									\
 	int r;								\
 	u32_t ret;							\
+	if (dev->modern) {						\
+		uint64_t value;						\
+		if (off < 0 || virtio_modern_config_read(&dev->transport,	\
+		    (uint32_t)off, xx / 8, &value) != OK)			\
+			panic("%s: modern config read failed", dev->name);	\
+		return (u##xx##_t)value;					\
+	}								\
 	off += VIRTIO_DEV_SPECIFIC_OFF; 				\
 									\
 	if (dev->msi)							\
@@ -946,6 +1223,8 @@ void									\
 virtio_swrite##xx(struct virtio_device *dev, i32_t off, u##xx##_t val)	\
 {									\
 	int r;								\
+	if (dev->modern)						\
+		panic("%s: unsupported modern config write", dev->name);	\
 	off += VIRTIO_DEV_SPECIFIC_OFF; 				\
 									\
 	if (dev->msi)							\
@@ -961,3 +1240,42 @@ virtio_swrite##xx(struct virtio_device *dev, i32_t off, u##xx##_t val)	\
 VIRTIO_SWRITE_XX(32, l)
 VIRTIO_SWRITE_XX(16, w)
 VIRTIO_SWRITE_XX(8, b)
+
+int
+virtio_is_modern(struct virtio_device *dev)
+{
+	return dev->modern;
+}
+
+u64_t
+virtio_sread64(struct virtio_device *dev, i32_t offset)
+{
+	uint64_t value;
+	if (dev->modern) {
+		if (offset < 0 || virtio_modern_config_read(&dev->transport,
+		    (uint32_t)offset, 8, &value) != OK)
+			panic("%s: modern config read64 failed", dev->name);
+		return value;
+	}
+	/* Legacy devices have no generation register. Read twice and retry
+	 * if capacity changed during the reads.
+	 */
+	for (unsigned i = 0; i < 100; i++) {
+		u32_t high = virtio_sread32(dev, offset + 4);
+		u32_t low = virtio_sread32(dev, offset);
+		if (high == virtio_sread32(dev, offset + 4) &&
+		    low == virtio_sread32(dev, offset))
+			return ((u64_t)high << 32) | low;
+	}
+	panic("%s: unstable legacy config read64", dev->name);
+}
+
+int
+virtio_config_mac(struct virtio_device *dev, u8_t mac[6])
+{
+	if (dev->modern)
+		return virtio_modern_config_mac(&dev->transport, mac);
+	for (unsigned i = 0; i < 6; i++)
+		mac[i] = virtio_sread8(dev, i);
+	return OK;
+}

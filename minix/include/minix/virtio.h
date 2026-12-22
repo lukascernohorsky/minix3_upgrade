@@ -131,6 +131,9 @@ void virtio_write8(struct virtio_device *dev, i32_t offset, u8_t val);
  * Something like:
  * read(off) --> readX(20 + (msi ? 4 : 0) + off)
  */
+int virtio_is_modern(struct virtio_device *dev);
+u64_t virtio_sread64(struct virtio_device *dev, i32_t offset);
+int virtio_config_mac(struct virtio_device *dev, u8_t mac[6]);
 u32_t virtio_sread32(struct virtio_device *dev, i32_t offset);
 u16_t virtio_sread16(struct virtio_device *dev, i32_t offset);
 u8_t virtio_sread8(struct virtio_device *dev, i32_t offset);

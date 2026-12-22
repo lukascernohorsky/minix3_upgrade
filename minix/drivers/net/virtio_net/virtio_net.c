@@ -47,7 +47,7 @@ enum queue {RX_Q, TX_Q, CTRL_Q};
 
 struct packet {
 	int idx;
-	struct virtio_net_hdr *vhdr;
+	struct virtio_net_hdr_mrg_rxbuf *vhdr;
 	phys_bytes phdr;
 	char *vdata;
 	phys_bytes pdata;
@@ -58,7 +58,8 @@ struct packet {
 /* Allocated data chunks */
 static char *data_vir;
 static phys_bytes data_phys;
-static struct virtio_net_hdr *hdrs_vir;
+static struct virtio_net_hdr_mrg_rxbuf *hdrs_vir;
+static size_t header_len;
 static phys_bytes hdrs_phys;
 static struct packet *packets;
 static int in_rx;
@@ -74,7 +75,7 @@ static int spurious_interrupt;
 
 /* Prototypes */
 static int virtio_net_probe(unsigned int skip);
-static void virtio_net_config(netdriver_addr_t *addr);
+static int virtio_net_config(netdriver_addr_t *addr);
 static int virtio_net_alloc_bufs(void);
 static void virtio_net_init_queues(void);
 
@@ -102,8 +103,8 @@ static const struct netdriver virtio_net_table = {
 static struct virtio_feature netf[] = {
 	{ "partial csum",	VIRTIO_NET_F_CSUM,	0,	0	},
 	{ "given mac",		VIRTIO_NET_F_MAC,	0,	1	},
-	{ "status ",		VIRTIO_NET_F_STATUS,	0,	0	},
-	{ "control channel",	VIRTIO_NET_F_CTRL_VQ,	0,	1	},
+	{ "status ",		VIRTIO_NET_F_STATUS,	0,	1	},
+	{ "control channel",	VIRTIO_NET_F_CTRL_VQ,	0,	0	},
 	{ "control channel rx",	VIRTIO_NET_F_CTRL_RX,	0,	0	}
 };
 
@@ -119,49 +120,44 @@ virtio_net_probe(unsigned int skip)
 		return ENXIO;
 
 	/* If the host supports the control queue, allocate it as well */
-	if (virtio_host_supports(net_dev, VIRTIO_NET_F_CTRL_VQ))
+	if (virtio_guest_supports(net_dev, VIRTIO_NET_F_CTRL_VQ))
 		queues += 1;
 
 	if (virtio_alloc_queues(net_dev, queues) != OK) {
 		virtio_free_device(net_dev);
+		net_dev = NULL;
 		return ENOMEM;
 	}
 
 	return OK;
 }
 
-static void
-virtio_net_config(netdriver_addr_t * addr)
+static int
+virtio_net_config(netdriver_addr_t *addr)
 {
-	u32_t mac14;
-	u32_t mac56;
-	int i;
+	u8_t mac[6];
+	int r;
 
-	if (virtio_host_supports(net_dev, VIRTIO_NET_F_MAC)) {
-		dprintf(("Mac set by host: "));
-		mac14 = virtio_sread32(net_dev, 0);
-		mac56 = virtio_sread32(net_dev, 4);
-		memcpy(&addr->na_addr[0], &mac14, 4);
-		memcpy(&addr->na_addr[4], &mac56, 2);
-
-		for (i = 0; i < 6; i++)
-			dprintf(("%02x%s", addr->na_addr[i],
-					 i == 5 ? "\n" : ":"));
-	} else {
-		dput(("No mac"));
-	}
-
-	if (virtio_host_supports(net_dev, VIRTIO_NET_F_STATUS)) {
+	/* MAC is the only supported source of a device address for now. */
+	if (!virtio_guest_supports(net_dev, VIRTIO_NET_F_MAC))
+		return ENXIO;
+	if ((r = virtio_config_mac(net_dev, mac)) != OK)
+		return r;
+	if ((mac[0] & 1) ||
+	    !(mac[0] | mac[1] | mac[2] | mac[3] | mac[4] | mac[5]))
+		return EINVAL;
+	memcpy(addr->na_addr, mac, sizeof(mac));
+	if (virtio_guest_supports(net_dev, VIRTIO_NET_F_STATUS))
 		dput(("Current Status %x", (u32_t)virtio_sread16(net_dev, 6)));
-	} else {
-		dput(("No status"));
-	}
 
-	if (virtio_host_supports(net_dev, VIRTIO_NET_F_CTRL_VQ))
-		dput(("Host supports control channel"));
-
-	if (virtio_host_supports(net_dev, VIRTIO_NET_F_CTRL_RX))
-		dput(("Host supports control channel for RX"));
+	/* Modern VirtIO always has the trailing num_buffers field even
+	 * when merged receive buffers were not negotiated; legacy does not.
+	 * Allocate the full aligned slot for both transports, exposing only
+	 * the negotiated wire-header length in each descriptor.
+	 */
+	header_len = virtio_is_modern(net_dev) ? sizeof(struct virtio_net_hdr_mrg_rxbuf)
+	    : sizeof(struct virtio_net_hdr);
+	return OK;
 }
 
 static int
@@ -226,7 +222,7 @@ virtio_net_refill_rx_queue(void)
 
 		phys[0].vp_addr = p->phdr;
 		assert(!(phys[0].vp_addr & 1));
-		phys[0].vp_size = sizeof(struct virtio_net_hdr);
+		phys[0].vp_size = header_len;
 
 		phys[1].vp_addr = p->pdata;
 		assert(!(phys[1].vp_addr & 1));
@@ -259,8 +255,8 @@ virtio_net_check_queues(void)
 		/* The host supplies the used length. Never let a malformed
 		 * completion make the driver copy beyond the DMA buffer.
 		 */
-		if (len < sizeof(struct virtio_net_hdr) ||
-		    len > sizeof(struct virtio_net_hdr) + MAX_PACK_SIZE) {
+		if (len < header_len ||
+		    len > header_len + MAX_PACK_SIZE) {
 			memset(p->vhdr, 0, sizeof(*p->vhdr));
 			memset(p->vdata, 0, MAX_PACK_SIZE);
 			STAILQ_INSERT_HEAD(&free_list, p, next);
@@ -339,7 +335,7 @@ virtio_net_send(struct netdriver_data * data, size_t len)
 
 	phys[0].vp_addr = p->phdr;
 	assert(!(phys[0].vp_addr & 1));
-	phys[0].vp_size = sizeof(struct virtio_net_hdr);
+	phys[0].vp_size = header_len;
 	phys[1].vp_addr = p->pdata;
 	assert(!(phys[1].vp_addr & 1));
 	phys[1].vp_size = len;
@@ -369,9 +365,9 @@ virtio_net_recv(struct netdriver_data * data, size_t max)
 	STAILQ_REMOVE_HEAD(&recv_list, next);
 
 	/* Copy out the packet contents. */
-	if (p->len < sizeof(struct virtio_net_hdr))
+	if (p->len < header_len)
 		panic("received packet does not have virtio header");
-	len = p->len - sizeof(struct virtio_net_hdr);
+	len = p->len - header_len;
 	if ((size_t)len > max)
 		len = (ssize_t)max;
 
@@ -410,7 +406,12 @@ virtio_net_init(unsigned int instance, netdriver_addr_t * addr,
 	if ((r = virtio_net_probe(instance)) != OK)
 		return r;
 
-	virtio_net_config(addr);
+	if ((r = virtio_net_config(addr)) != OK) {
+		virtio_free_queues(net_dev);
+		virtio_free_device(net_dev);
+		net_dev = NULL;
+		return r;
+	}
 
 	if ((r = virtio_net_alloc_bufs()) != OK) {
 		virtio_free_queues(net_dev);

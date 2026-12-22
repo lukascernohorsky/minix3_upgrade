@@ -31,6 +31,11 @@ struct vumap_phys { phys_bytes vp_addr; size_t vp_size; };
 #define PCI_SUBDID 0x2e
 #define PCI_BAR 0x10
 #define PCI_ILR 0x3c
+#define PCI_CR 4
+#define PCI_CR_MEM_EN 2
+#define PCI_CR_IO_EN 1
+#define PCI_CR_MAST_EN 4
+#define SELF 0
 #define __insn_barrier() __asm__ volatile("" ::: "memory")
 static jmp_buf panic_env;
 static int expecting_panic;
@@ -42,6 +47,27 @@ static unsigned irq_set, irq_removed, irq_status, reset_stuck;
 static u32_t host_features, guest_features;
 static u16_t selected, queue_sizes[4] = {4,4,0,0};
 static unsigned serial, port = 0xc000;
+static int modern_mode, bad_modern_bar;
+static uint8_t pci_cfg[256];
+static uint8_t *mapped;
+static unsigned maps, unmaps;
+static void store32(uint8_t *p,uint32_t v) {
+    for(unsigned i=0;i<4;i++) p[i]=(uint8_t)(v>>(i*8));
+}
+static void cap(unsigned pos,unsigned next,unsigned type,uint32_t off,uint32_t len) {
+    pci_cfg[pos]=9; pci_cfg[pos+1]=next; pci_cfg[pos+2]=type==2?20:16;
+    pci_cfg[pos+3]=type; pci_cfg[pos+4]=4;
+    store32(pci_cfg+pos+8,off);store32(pci_cfg+pos+12,len);
+}
+static void modern_config(void) {
+    memset(pci_cfg,0,sizeof(pci_cfg));
+    pci_cfg[0]=0xf4;pci_cfg[1]=0x1a;pci_cfg[2]=0x42;pci_cfg[3]=0x10;
+    pci_cfg[4]=6;pci_cfg[6]=0x10;pci_cfg[0x34]=0x40;pci_cfg[0x3c]=11;
+    cap(0x40,0x50,1,0,56);cap(0x50,0x64,2,0x1000,0x100);store32(pci_cfg+0x60,4);
+    cap(0x64,0x74,3,0x100,1);cap(0x74,0,4,0x200,64);
+    modern_mode=1;
+}
+
 static void *alloc_contig(size_t n, unsigned flags, phys_bytes *phys) {
     (void)flags;
     if (++attempts == fail_on) return NULL;
@@ -61,16 +87,38 @@ static void free_contig(void *p,size_t n) {
 }
 static void pci_init(void) {}
 static int pci_first_dev(int *i,u16_t *vid,u16_t *did) {
-    *i=0; *vid=0x1af4; *did=0x1001; return 1;
+    *i=0; *vid=0x1af4; *did=modern_mode?0x1042:0x1001; return 1;
 }
 static int pci_next_dev(int *i,u16_t *vid,u16_t *did) {
     (void)i; (void)vid; (void)did; return 0;
 }
-static u16_t pci_attr_r16(int i,int r) { (void)i; (void)r; return 2; }
-static u8_t pci_attr_r8(int i,int r) { (void)i; (void)r; return 11; }
+static u16_t pci_attr_r16(int i,int r) {
+    (void)i; return modern_mode?(pci_cfg[r]|(uint16_t)pci_cfg[r+1]<<8):2;
+}
+static u8_t pci_attr_r8(int i,int r) { (void)i; return modern_mode?pci_cfg[r]:11; }
 static void pci_reserve(int i) { (void)i; }
+static void pci_attr_w16(int i,int r,u16_t value) {
+    (void)i; pci_cfg[r]=(uint8_t)value; pci_cfg[r+1]=(uint8_t)(value>>8);
+}
+static void *vm_map_phys(int who,void *base,size_t size) {
+    (void)who; assert(modern_mode && !mapped && (uintptr_t)base==0x10000000 && size==0x4000);
+    assert(!(pci_cfg[4]&4)); /* busmaster is off before mapping */
+    mapped=calloc(1,size);assert(mapped);
+    store32(mapped+4,1); /* selector-indexed features: both words fake bit 0 */
+    mapped[0x12]=1;mapped[0x18]=4;mapped[0x1e]=3;
+    store32(mapped+0x200,1000);maps++;return mapped;
+}
+static int vm_unmap_phys(int who,void *base,size_t size) {
+    (void)who; assert(base==mapped && size==0x4000 && !(pci_cfg[4]&4));
+    free(mapped);mapped=NULL;unmaps++;return OK;
+}
 static int pci_get_bar(int i,int r,u32_t *base,u32_t *size,int *io) {
-    (void)i; (void)r; *base=port; *size=0x40; *io=1; return OK;
+    (void)i;
+    if(modern_mode) {
+        if(r!=PCI_BAR+16 || bad_modern_bar) return 1;
+        *base=0x10000000; *size=0x4000; *io=0; return OK;
+    }
+    (void)r; *base=port; *size=0x40; *io=1; return OK;
 }
 static int micro_delay(u32_t n) { assert(n==10000); delay_calls++; return OK; }
 static int sys_irqsetpolicy(int irq,int policy,int *hook) {
@@ -220,6 +268,24 @@ int main(void) {
     assert(virtio_from_queue(d,0,&data,NULL)==0 && data==&tokens[0]);
     assert(q->free_num==1 && d->indirect[0].in_use==0);
     clean(d);
+    /* Actual PCI discovery/MMIO mapping path for modern-only hardware.
+     * Bad BAR cannot fall back to the legacy port interface.
+     */
+    modern_config();bad_modern_bar=1;
+    assert(device()==NULL && maps==0 && !(pci_cfg[4]&4));
+    modern_config();bad_modern_bar=0;
+    d=device();assert(d && virtio_is_modern(d) && maps==1 && mapped);
+    assert(virtio_sread64(d,0)==1000 && mapped[0x14]==11);
+    assert(virtio_alloc_queues(d,1)==OK && mapped[0x1c]==1);
+    virtio_device_ready(d);
+    assert(mapped[0x14]==15 && (pci_cfg[4]&4) && !(pci_cfg[5]&4));
+    mapped[0x100c]=0xff;mapped[0x100d]=0xff;
+    assert(virtio_to_queue(d,0,&buffer,1,&tokens[0])==OK);
+    assert(mapped[0x100c]==0 && mapped[0x100d]==0);
+    q=&d->queues[0];q->vring.used->ring[0]=(struct vring_used_elem){0,32};
+    q->vring.used->idx=1;mapped[0x100]=1;
+    assert(virtio_had_irq(d)&&virtio_from_queue(d,0,&data,NULL)==0 && data==&tokens[0]);
+    clean(d);assert(!mapped && unmaps==1 && !(pci_cfg[4]&4) && (pci_cfg[5]&4));
     puts("VirtIO queue, reset, allocation, negotiation and malformed completion fixtures passed");
     return 0;
 }
@@ -228,7 +294,7 @@ int main(void) {
 with tempfile.TemporaryDirectory() as tmp:
     path = Path(tmp)
     (path / "stub.h").write_text(STUB)
-    for name in ("machine/pci.h", "machine/vmparam.h", "minix/syslib.h", "minix/sysutil.h"):
+    for name in ("machine/pci.h", "machine/vmparam.h", "minix/syslib.h", "minix/sysutil.h", "minix/vm.h"):
         p = path / name
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text('#include "stub.h"\n')
@@ -236,7 +302,8 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["cc", "-std=gnu99", "-O1", "-g", "-fsanitize=undefined",
                     "-fno-sanitize-recover=all", "-I", str(path),
                     "-I", str(LIB), "-I", str(ROOT / "minix/include"),
-                    str(path / "fixture.c"), "-o", str(path / "fixture")], check=True)
+                    str(path / "fixture.c"), str(LIB / "virtio_modern.c"),
+                    str(LIB / "virtio_pci.c"), "-o", str(path / "fixture")], check=True)
     subprocess.run([str(path / "fixture")], check=True)
 
 # These application buffers are referenced by live descriptor chains. The

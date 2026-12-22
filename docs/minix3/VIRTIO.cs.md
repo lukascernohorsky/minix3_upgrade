@@ -1,0 +1,64 @@
+# Ověření disku a sítě VirtIO
+
+[English](VIRTIO.md) | **Čeština**
+
+[Sestavení](BUILD.cs.md) · [Testování](TESTING.cs.md)
+
+MINIX zachovává původní PCI transport a tato změna přidává nativní VirtIO 1.x
+PCI MMIO pro netranzitivní disk (1af4:1042) a síť (1af4:1041). Tranzitivní
+zařízení nadále používají legacy transport. Oba používají dělené fronty
+a INTx. Implementace i386 vyžaduje MMIO pod 4 GiB. Packed fronty, MSI-X,
+mapování přes IOMMU, více front a síťové offloady nejsou zde ověřeny.
+
+## QEMU
+
+Použijte raw obraz nainstalovaného systému ze stejného sestavení a
+odpovídající dvojici OVMF CODE/VARS. Test používá dočasný snapshot disku
+a izolovanou virtuální síť. Ověřuje start, zápis do souborového systému,
+POSIX testy a dostupnost brány virtuální sítě QEMU.
+
+```sh
+work=$(mktemp -d)
+cp /usr/share/OVMF/OVMF_VARS.fd "$work/legacy-vars.fd"
+cp /usr/share/OVMF/OVMF_VARS.fd "$work/modern-vars.fd"
+python3 releasetools/test_minix_uefi.py --virtio --virtio-net \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd \
+  "$work/legacy-vars.fd" "$work/legacy"
+python3 releasetools/test_minix_uefi.py --virtio --virtio-net --virtio-modern \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd \
+  "$work/modern-vars.fd" "$work/modern"
+```
+
+Moderní test vypíná legacy transport a požaduje alokaci PCI MMIO pod 4 GiB.
+Firmware musí tuto volbu podporovat. V `uefi-serial.log` musí být značky
+inicializace obou moderních ovladačů a stavový JSON musí potvrdit úspěch.
+V úplném CI běží oba testy paralelně z jediného sestavení. Přeskočení
+vybraného testu znamená neúspěch akceptace.
+
+## FreeBSD bhyve
+
+Na FreeBSD musí být načten VMM a k dispozici odpovídající UEFI firmware.
+Skript vytvoří kopii obrazu v dočasném adresáři, ukončí pouze vlastní VM
+a dočasný disk po skončení odstraní.
+
+```sh
+sh releasetools/boot_minix_bhyve.sh minix_x86_uefi.img /path/to/BHYVE_UEFI.fd 1 virtio-blk
+# Volitelně použijte již připravené izolované rozhraní TAP.
+MINIX_BHYVE_TAP=tap0 sh releasetools/boot_minix_bhyve.sh \
+  minix_x86_uefi.img /path/to/BHYVE_UEFI.fd 1 virtio-blk
+```
+
+Nastavte adresy izolovaného spoje na hostiteli i v hostovaném systému.
+Ověřte `id -u`, `uname -a`, `mount`, `ifconfig` a ping na adresu hostitele.
+Skript nevytváří TAP ani bridge a nemění síť hostitele.
+Verze bhyve určuje nabízený transport; moderní režim v bhyve zatím nebyl
+ověřen skutečným během.
+
+## Výkon a omezení
+
+Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí
+čtení a zápisu do dočasného souboru a přenosu proti řízenému síťovému
+protějšku. Neprovádějte zápisový benchmark na fyzickém disku.
+Zaznamenejte propustnost, latenci, zatížení CPU a správnost výsledků.
+Hostitelské testy registrů a front samy o sobě výkon nedokládají; je nutné
+měření v QEMU a bhyve.

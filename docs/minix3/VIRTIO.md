@@ -1,0 +1,64 @@
+# VirtIO disk and network qualification
+
+**English** | [Čeština](VIRTIO.cs.md)
+
+[Build](BUILD.md) · [Testing](TESTING.md)
+
+MINIX supports the legacy PCI transport and this change adds native VirtIO 1.x
+PCI MMIO for non-transitional block (1af4:1042) and network (1af4:1041)
+devices. Transitional devices continue using the legacy transport.
+Both use split queues and INTx. The i386 implementation requires the MMIO
+regions below 4 GiB. Packed queues, MSI-X, indirect IOMMU mappings, multiqueue
+and network offloads are not qualified here.
+
+## QEMU
+
+Use a raw installed-system HDD image from the same build, and a matching
+OVMF CODE/VARS pair. The test harness uses a disposable disk snapshot
+and a restricted virtual network; it checks the real boot, guest filesystem
+writes, POSIX tests and connectivity to the QEMU user network gateway.
+
+```sh
+work=$(mktemp -d)
+cp /usr/share/OVMF/OVMF_VARS.fd "$work/legacy-vars.fd"
+cp /usr/share/OVMF/OVMF_VARS.fd "$work/modern-vars.fd"
+python3 releasetools/test_minix_uefi.py --virtio --virtio-net \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd \
+  "$work/legacy-vars.fd" "$work/legacy"
+python3 releasetools/test_minix_uefi.py --virtio --virtio-net --virtio-modern \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd \
+  "$work/modern-vars.fd" "$work/modern"
+```
+
+The modern lane disables legacy transport and asks OVMF to allocate PCI
+MMIO below 4 GiB; the firmware must support this option. Both driver
+initialization markers must appear in `uefi-serial.log`, and the status JSON
+must report success. The full CI runs both lanes in parallel from one build;
+a selected lane cannot be skipped without failing acceptance.
+
+## FreeBSD bhyve
+
+Use a FreeBSD host with VMM loaded and an appropriate UEFI firmware file.
+The launcher copies the input image into a temporary directory, destroys
+only its own VM and removes its temporary disk when it exits.
+
+```sh
+sh releasetools/boot_minix_bhyve.sh minix_x86_uefi.img /path/to/BHYVE_UEFI.fd 1 virtio-blk
+# Optional: use an already configured, isolated host TAP interface.
+MINIX_BHYVE_TAP=tap0 sh releasetools/boot_minix_bhyve.sh \
+  minix_x86_uefi.img /path/to/BHYVE_UEFI.fd 1 virtio-blk
+```
+
+Configure addresses for the isolated link on host and guest. Check `id -u`,
+`uname -a`, `mount`, `ifconfig` and ping the host address on that link.
+The launcher does not create TAP devices, bridges or alter host networking.
+The supplied bhyve version determines which transport its devices expose;
+modern-only bhyve runtime compatibility has not been demonstrated.
+
+## Performance and limits
+
+Compare identical guest images, CPU counts, RAM and host storage using
+ordinary temporary-file reads/writes and a controlled network peer. Do not
+benchmark writes to a raw physical disk. Record throughput, latency, CPU
+usage and correctness. Host-side register and queue fixtures do not establish
+guest performance; QEMU and bhyve runtime measurements remain necessary.
