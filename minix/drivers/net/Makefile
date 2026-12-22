@@ -2,6 +2,7 @@
 
 .if ${MACHINE_ARCH} == "i386"
 SUBDIR+=	3c90x
+SUBDIR+=	ale_probe
 SUBDIR+=	atl2
 SUBDIR+=	dec21140A
 SUBDIR+=	dp8390
