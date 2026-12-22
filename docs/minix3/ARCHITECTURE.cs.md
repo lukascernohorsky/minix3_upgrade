@@ -69,11 +69,22 @@ jako ELF32 i ELF64 objekty, bez běhu MINIXu či multilib knihoven:
 
 | Struktura | i386 | x86_64 LP64 |
 |---|---:|---:|
-| mess_1 | 56 B | 80 B |
+| mess_1 | 56 B | 56 B |
 | mess_3 | 56 B | 64 B |
-| mess_4 | 56 B | 80 B |
-| mess_7 | 56 B | 72 B |
+| mess_4 | 56 B | 56 B |
+| mess_7 | 56 B | 56 B |
 | mess_u64 | 56 B | 56 B |
+| mess_9 | 56 B | 80 B |
+| mess_10 | 56 B | 56 B |
+| mess_vmmcp_reply | 56 B | 56 B |
+
+První dílčí migrace využívá původní rezervované místo v pěti strukturách
+pro nativní 64bitové ukazatele a typ long. Odlišné zarovnání je explicitní;
+32bitové položky mají stejné offsety jako před změnou. Test kontroluje
+velikosti, offsety a šířky vybraných položek v obou datových modelech a
+překládá úplnou i386 IPC hlavičku. Zbývající typy (například mess_2,
+mess_3 a mess_9) vyžadují další audit; rozhraní mezi 32bitovými a 64bitovými
+procesy není podporováno.
 
 Nejde o zkoušku 64bitového jádra. V této revizi je 256 kontrolovaných typů
 IPC payloadu; projít všechny jejich položky a uživatele protokolu, zejména

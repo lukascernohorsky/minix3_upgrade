@@ -34,11 +34,20 @@ typedef struct {
 } mess_u64;
 _ASSERT_MSG_SIZE(mess_u64);
 
+/* Keep the i386 layout exactly as published. Native LP64 uses the
+ * formerly unused payload space for wider pointers/longs. These are native
+ * layouts, not a translation layer for mixed-bitness processes.
+ */
 typedef struct {
 	uint64_t m1ull1;
 	int m1i1, m1i2, m1i3;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	char *m1p1, *m1p2, *m1p3, *m1p4;
+#ifndef __LP64__
 	uint8_t padding[20];
+#endif
 } mess_1;
 _ASSERT_MSG_SIZE(mess_1);
 
@@ -63,14 +72,25 @@ _ASSERT_MSG_SIZE(mess_3);
 typedef struct {
 	int64_t m4ll1;
 	long m4l1, m4l2, m4l3, m4l4, m4l5;
+#ifdef __LP64__
+	uint8_t padding[8];
+#else
 	uint8_t padding[28];
+#endif
 } mess_4;
 _ASSERT_MSG_SIZE(mess_4);
 
 typedef struct {
 	int m7i1, m7i2, m7i3, m7i4, m7i5;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	char *m7p1, *m7p2;
+#ifdef __LP64__
+	uint8_t padding[16];
+#else
 	uint8_t padding[28];
+#endif
 } mess_7;
 _ASSERT_MSG_SIZE(mess_7);
 
@@ -86,7 +106,11 @@ typedef struct {
 	u64_t m10ull1;
 	int m10i1, m10i2, m10i3, m10i4;
 	long m10l1, m10l2, m10l3;
+#ifdef __LP64__
+	uint8_t padding[8];
+#else
 	uint8_t padding[20];
+#endif
 } mess_10;
 _ASSERT_MSG_SIZE(mess_10);
 
@@ -2396,7 +2420,11 @@ _ASSERT_MSG_SIZE(mess_vmmcp);
 typedef struct {
 	void *addr;
 	u8_t flags;
+#ifdef __LP64__
+	uint8_t padding[47];
+#else
 	uint8_t padding[51];
+#endif
 } mess_vmmcp_reply;
 _ASSERT_MSG_SIZE(mess_vmmcp_reply);
 

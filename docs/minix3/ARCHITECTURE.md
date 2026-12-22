@@ -71,11 +71,21 @@ guest or multilib runtime required. For example:
 
 | Payload | i386 | x86_64 LP64 |
 |---|---:|---:|
-| mess_1 | 56 B | 80 B |
+| mess_1 | 56 B | 56 B |
 | mess_3 | 56 B | 64 B |
-| mess_4 | 56 B | 80 B |
-| mess_7 | 56 B | 72 B |
+| mess_4 | 56 B | 56 B |
+| mess_7 | 56 B | 56 B |
 | mess_u64 | 56 B | 56 B |
+| mess_9 | 56 B | 80 B |
+| mess_10 | 56 B | 56 B |
+| mess_vmmcp_reply | 56 B | 56 B |
+
+The first incremental migration reuses reserved payload space in five
+structures for native-width pointers and longs. LP64 alignment is explicit
+and i386 member offsets remain unchanged. The test verifies sizes, member
+offsets and widths under both data models and compiles the complete i386
+IPC header. Remaining types (including mess_2, mess_3 and mess_9) need further
+audit; mixed-bitness IPC compatibility is not provided.
 
 These results are not a 64-bit kernel test. There are 256 asserted message
 payload types in this snapshot; audit every field and all protocol users,
