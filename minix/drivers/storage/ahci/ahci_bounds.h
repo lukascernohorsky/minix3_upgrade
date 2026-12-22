@@ -40,4 +40,15 @@ ahci_partition_valid(uint64_t capacity, uint64_t base, uint64_t size)
 	return base <= capacity && size <= capacity - base;
 }
 
+/* An absent/unreadable register or a simultaneous error must not turn a
+ * cleared command-issue bit into a false positive completion.
+ */
+static inline int
+ahci_irq_success(uint32_t status, uint32_t enabled, uint32_t tfd,
+    uint32_t fatal, uint32_t detach, uint32_t device_error)
+{
+	return status != UINT32_MAX && tfd != UINT32_MAX &&
+	    !(status & fatal) && !(enabled & detach) && !(tfd & device_error);
+}
+
 #endif

@@ -297,6 +297,7 @@ enum {
 #define FLAG_HAS_FUA		0x00000400	/* is WRITE DMA FUA EX sup.? */
 #define FLAG_HAS_NCQ		0x00000800	/* is NCQ supported? */
 #define FLAG_NCQ_MODE		0x00001000	/* issuing NCQ commands? */
+#define FLAG_DMA_UNSAFE		0x00002000	/* halt unconfirmed; do not reuse */
 
 /* Mapping between devices and ports. */
 #define NO_PORT		-1	/* this device maps to no port */
