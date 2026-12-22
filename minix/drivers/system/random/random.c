@@ -49,6 +49,9 @@ void random_init()
 	}
 	for (i= 0; i<NR_POOLS; i++)
 		SHA256_Init(&pool_ctx[i]);
+	samples= 0;
+	got_seeded= 0;
+	memset(random_key, 0, sizeof(random_key));
 	count_lo= 0;
 	count_hi= 0;
 	reseed_count= 0;

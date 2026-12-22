@@ -146,3 +146,33 @@ from pathlib import Path
 s=Path(sys.argv[1]).read_text()
 assert s.index("uefi_preflight_target || exit 1") < s.index('USRKB=$(check_sets')
 PY
+
+# Final unmount is bounded, device-specific and never forced. Non-busy
+# failures must stop immediately; no ESP write is allowed after failure.
+sed -n '/^setup_unmount_target()/,/^)/p' "$src" > "$work/unmount-helper"
+. "$work/unmount-helper"
+UMOUNT_CALLS="$work/unmount-calls"
+umount() {
+    [ "$#" = 1 ] && [ "$1" = /dev/c0d0p0s2 ] || exit 2
+    echo "$1" >> "$UMOUNT_CALLS"
+    calls=$(wc -l < "$UMOUNT_CALLS")
+    case "$fixture_umount" in
+        busy-once) [ "$calls" -gt 1 ] && return 0 ;;
+        busy) ;;
+        error) echo 'umount: I/O error' >&2; return 1 ;;
+    esac
+    echo 'umount: Device busy' >&2
+    return 1
+}
+sync() { :; }
+sleep() { :; }
+mount() { :; }
+: > "$UMOUNT_CALLS"
+fixture_umount=busy-once setup_unmount_target /dev/c0d0p0s2
+test "$(wc -l < "$UMOUNT_CALLS")" -eq 2
+: > "$UMOUNT_CALLS"
+if fixture_umount=busy setup_unmount_target /dev/c0d0p0s2; then exit 1; fi
+test "$(wc -l < "$UMOUNT_CALLS")" -eq 5
+: > "$UMOUNT_CALLS"
+if fixture_umount=error setup_unmount_target /dev/c0d0p0s2; then exit 1; fi
+test "$(wc -l < "$UMOUNT_CALLS")" -eq 1

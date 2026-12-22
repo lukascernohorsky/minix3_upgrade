@@ -106,7 +106,7 @@ class RuntimeTests(unittest.TestCase):
                     error) echo 'I/O error' >&2; return 1;;
                     short) echo '0+1 records out' >&2; return 0;;
                     transient|timeout)
-                        if test "$mode" = timeout || test "$tries" -gt 28; then
+                        if test "$mode" = timeout || test "$tries" -gt 238; then
                             echo 'Resource temporarily unavailable' >&2; return 1
                         fi;;
                 esac
@@ -115,7 +115,7 @@ class RuntimeTests(unittest.TestCase):
         }
         """
         for mode, ok, retries in [('ready', True, 0), ('transient', True, 2),
-                                  ('timeout', False, 30), ('short', False, 0),
+                                  ('timeout', False, 240), ('short', False, 0),
                                   ('error', False, 0), ('refresh', False, 0)]:
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 service = Path(tmp, "minix-service")

@@ -1150,6 +1150,37 @@ else
 	echo "Package dir not found, skipping pkgin installation..."
 fi
 
+# A just-exited chroot helper or outstanding FS work may temporarily keep a
+# vnode busy. Only retry EBUSY, and only for the target we mounted. Never use
+# forced unmount or publish the ESP if the target stays busy.
+setup_unmount_target()
+(
+    target=$1
+    attempt=1
+    while :; do
+        if output=$(LC_ALL=C umount "$target" 2>&1); then
+            return 0
+        fi
+        printf '%s: %s\n' "$target" "$output" >&2
+        case "$output" in
+            *"Device busy"*) ;;
+            *) return 1 ;;
+        esac
+        [ "$attempt" -lt 5 ] || {
+            echo "Setup cannot safely unmount $target; do not boot this target." >&2
+            mount >&2
+            return 1
+        }
+        sync
+        sleep 1 || return 1
+        attempt=$((attempt + 1))
+    done
+)
+
+# Do not retain a working directory below the install target.
+cd / || exit 1
+sync
+
 # The ESP goes live only after all installed filesystems unmount cleanly.
 if [ -n "$uefi_disk" ]; then
     if [ "$uefi_mode" = U ]; then
@@ -1157,8 +1188,8 @@ if [ -n "$uefi_disk" ]; then
         cp "$uefi_backup" /mnt/usr/adm/minix-efi-previous.img || exit 1
         cmp -s "$uefi_backup" /mnt/usr/adm/minix-efi-previous.img || exit 1
     fi
-    if [ "$nohome" = 0 ] && [ "$auto" != r ]; then umount "/dev/$home" || exit 1; fi
-    umount "/dev/$usr" && umount "/dev/$root" || exit 1
+    if [ "$nohome" = 0 ] && [ "$auto" != r ]; then setup_unmount_target "/dev/$home" || exit 1; fi
+    setup_unmount_target "/dev/$usr" && setup_unmount_target "/dev/$root" || exit 1
     if [ "$uefi_gpt" = yes ]; then esp=${uefi_disk}p0; else esp=${uefi_disk}p1; fi
     [ "$(devsize "$esp")" = "$uefi_esp_sectors" ] || exit 1
     if [ "$uefi_gpt" = yes ] && [ "$uefi_mode" = U ]; then

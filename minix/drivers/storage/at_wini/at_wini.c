@@ -133,7 +133,7 @@ static void w_hw_int(unsigned int irqs);
 static int com_simple(struct command *cmd);
 static void w_timeout(void);
 static int w_reset(void);
-static void w_intr_wait(void);
+static int w_intr_wait(void);
 static int at_intr_wait(void);
 static int w_waitfor(int mask, int value);
 static int w_waitfor_dma(unsigned int mask, unsigned int value);
@@ -481,7 +481,11 @@ static int w_do_open(devminor_t minor, int access)
 #endif
 		if (wn->state & DEAF){
 			int err = w_reset();
-			if( err != OK ){
+			if (err != OK) {
+				/* Do not reprobe a failed slot indefinitely during
+				 * root discovery. Other slots remain recoverable.
+				 */
+				wn->state = IGNORING;
 				return err;
 			}
 		}
@@ -649,6 +653,34 @@ check_dma(struct wini *wn)
 /*===========================================================================*
  *				w_identify				     *
  *===========================================================================*/
+/* IDENTIFY is a probe, not ordinary data I/O. A zero status after
+ * command completion means no device; ERR on ATA IDENTIFY is normal for
+ * ATAPI devices. Neither should mark the entire channel deaf.
+ */
+enum identify_result { ID_ABSENT = -1, ID_REJECTED, ID_READY };
+
+static enum identify_result w_identify_data(void)
+{
+  u32_t status;
+  spin_t spin;
+
+  SPIN_FOR(&spin, timeout_usecs) {
+	if (sys_inb(w_wn->base_cmd + REG_STATUS, &status) != OK)
+		panic("couldn't read IDENTIFY status");
+	w_wn->w_status = status;
+	if (status == 0 || status == 0xff)
+		return ID_ABSENT;
+	if (status & STATUS_BSY)
+		continue;
+	if (status & (STATUS_ERR | STATUS_WF))
+		return ID_REJECTED;
+	if (status & STATUS_DRQ)
+		return ID_READY;
+  }
+  w_need_reset(); /* actual nonresponding controller */
+  return ID_REJECTED;
+}
+
 static int w_identify(void)
 {
 /* Find out if a device exists, if it is an old AT disk, or a newer ATA
@@ -662,6 +694,7 @@ static int w_identify(void)
   unsigned long size;
   int prev_wakeup;
   int r;
+  enum identify_result id_result;
 
   /* IDENTIFY has no task-file parameters; do not program stack garbage. */
   memset(&cmd, 0, sizeof(cmd));
@@ -676,9 +709,9 @@ static int w_identify(void)
   prev_wakeup = wakeup_ticks;
   wakeup_ticks = w_identify_wakeup_ticks;
   r = com_simple(&cmd);
+  id_result = r == OK ? w_identify_data() : ID_REJECTED;
 
-  if (r == OK && w_waitfor(STATUS_DRQ, STATUS_DRQ) &&
-	!(wn->w_status & (STATUS_ERR|STATUS_WF))) {
+  if (id_result == ID_READY) {
 
 	/* Device information. */
 	if ((s=sys_insw(wn->base_cmd + REG_DATA, SELF, tmp_buf, SECTOR_SIZE)) != OK)
@@ -724,9 +757,9 @@ static int w_identify(void)
 
 		check_dma(wn);
 	}
-  } else if (cmd.command = ATAPI_IDENTIFY,
-	com_simple(&cmd) == OK && w_waitfor(STATUS_DRQ, STATUS_DRQ) &&
-	!(wn->w_status & (STATUS_ERR|STATUS_WF))) {
+  } else if (id_result != ID_ABSENT &&
+	(cmd.command = ATAPI_IDENTIFY, com_simple(&cmd) == OK &&
+	 w_identify_data() == ID_READY)) {
 	/* An ATAPI device. */
 	wn->state |= ATAPI;
 
@@ -1577,7 +1610,7 @@ static int w_reset(void)
 /*===========================================================================*
  *				w_intr_wait				     *
  *===========================================================================*/
-static void w_intr_wait(void)
+static int w_intr_wait(void)
 {
 /* Wait for a task completion interrupt. */
 
@@ -1597,7 +1630,7 @@ static void w_intr_wait(void)
 				case CLOCK:
 					/* Timeout. */
 					w_timeout(); /* a.o. set w_status */
-					break;
+					return ERR;
 				case HARDWARE:
 					/* Only the notified channel can complete this command. */
 					w_hw_int(m.m_notify.interrupts);
@@ -1620,8 +1653,9 @@ static void w_intr_wait(void)
 	}
   } else {
 	/* Device not yet identified; use polling. */
-	(void) w_waitfor(STATUS_BSY, 0);
+	if (!w_waitfor(STATUS_BSY, 0)) return ERR;
   }
+  return OK;
 }
 
 /*===========================================================================*
@@ -1633,7 +1667,7 @@ static int at_intr_wait(void)
   int r, s;
   u32_t inbval;
 
-  w_intr_wait();
+  if (w_intr_wait() != OK) return ERR;
   if ((w_wn->w_status & (STATUS_BSY | STATUS_WF | STATUS_ERR)) == 0) {
 	r = OK;
   } else {
@@ -1868,7 +1902,11 @@ static int atapi_transfer(
 	if(do_dma) {
 		wn->dma_intseen = 0;
 		start_dma(wn, 0);
-		w_intr_wait();
+		if (w_intr_wait() != OK) {
+			stop_dma(wn);
+			wn->dma = 0;
+			goto err;
+		}
 		if(!wn->dma_intseen) {
 			if(w_waitfor_dma(DMA_ST_INT, DMA_ST_INT)) {
 				wn->dma_intseen = 1;
@@ -2216,7 +2254,7 @@ static int atapi_intr_wait(int UNUSED(do_dma), size_t UNUSED(max))
   int r;
   int phase;
 
-  w_intr_wait();
+  if (w_intr_wait() != OK) return ERR;
 
   /* Request series of device I/O. */
   inbyte[0].port = wn->base_cmd + REG_ERROR;

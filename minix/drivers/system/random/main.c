@@ -87,7 +87,6 @@ static int sef_cb_init_fresh(int UNUSED(type), sef_init_info_t *UNUSED(info))
   int i, s;
 
   random_init();
-  r_random(0);				/* also set periodic timer */
 
   /* Retrieve first randomness buffer with parameters. */
   if (OK != (s=sys_getrandomness(&krandom))) {
@@ -107,6 +106,8 @@ static int sef_cb_init_fresh(int UNUSED(type), sef_init_info_t *UNUSED(info))
   /* Feed initial batch. */
   for(i = 0; i < RANDOM_SOURCES; i++)
 	r_updatebin(i, &krandom.bin[i]);
+
+  r_random(0); /* start periodic collection after consuming initial batch */
 
   /* Announce we are up! */
   chardriver_announce();
@@ -195,7 +196,7 @@ static int r_open(devminor_t minor, int access, endpoint_t UNUSED(user_endpt))
 			assert(high >= item);				\
 			assert(high >= 0 && high < RANDOM_ELEMENTS);	\
 			r = &bp->r_buf[item];		\
-	  		random_update(binnumber, r, n);			\
+		random_update(RANDOM_SOURCES_INTERNAL + binnumber, r, n);			\
 		}							\
 }
 
@@ -212,6 +213,10 @@ static void r_updatebin(int source, struct k_randomness_bin *rb)
 	assert(r_next >= 0 && r_next < RANDOM_ELEMENTS);
 	assert(r_size >= 0 && r_size <= RANDOM_ELEMENTS);
 
+  /* r_next is the next insertion index, not the oldest sample.
+   * In a partial bin, using it directly reads unused/stale entries.
+   */
+  r_next = (r_next + RANDOM_ELEMENTS - r_size) % RANDOM_ELEMENTS;
   	r_high= r_next+r_size;
 
   	if (r_high <= RANDOM_ELEMENTS) {
@@ -234,14 +239,25 @@ static void r_random(clock_t UNUSED(stamp))
   int s;
   static int bin = 0;
   static struct k_randomness_bin krandom_bin;
+  static struct k_randomness batch;
+  int i;
   u32_t hi, lo;
   rand_t r;
   int nextperiod = random_isseeded() ? KRANDOM_PERIOD*500 : KRANDOM_PERIOD;
 
-  bin = (bin+1) % RANDOM_SOURCES;
-
-  if(sys_getrandom_bin(&krandom_bin, bin) == OK)
-	r_updatebin(bin, &krandom_bin);
+  if (!random_isseeded()) {
+	/* Recovery must not wait for each individual bin to become full.
+	 * Drain partial batches of actual kernel samples, without crediting
+	 * unused slots or reducing the generator's reseed threshold.
+	 */
+	if (sys_getrandomness(&batch) == OK)
+		for (i = 0; i < RANDOM_SOURCES; i++)
+			r_updatebin(i, &batch.bin[i]);
+  } else {
+	bin = (bin+1) % RANDOM_SOURCES;
+	if (sys_getrandom_bin(&krandom_bin, bin) == OK)
+		r_updatebin(bin, &krandom_bin);
+  }
 
   /* Add our own timing source. */
   read_tsc(&hi, &lo);

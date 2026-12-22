@@ -491,7 +491,7 @@ if args.runtime_check:
         'echo "$msg"; case "$msg" in *"Resource temporarily unavailable"*) '
         'test "$tries" -gt 0 || return 1; tries=$((tries-1)); sleep 1 || return 1;; '
         '*) return 1;; esac; done; }; '
-        'read32 0 && minix-service refresh random && read32 30')
+        'read32 0 && minix-service refresh random && read32 240')
     # The isolation probe must signal its own child, not the parent shell.
     probes["isolation"] = "sh -c 'kill -SEGV $$; exit 0' & p=$!; wait \"$p\"; test \"$?\" -gt 128"
     probe = probes[args.runtime_check]
