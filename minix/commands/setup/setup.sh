@@ -488,6 +488,39 @@ check_sets()
     awk '{bytes += $1} END {printf "%.0f\n", int((bytes+1023)/1024)}' "$dir"/*.size
 )
 
+# Copy mountpoint attributes only after successfully reading them. Ownership
+# changes precede chmod so that they cannot silently strip special mode bits.
+setup_copy_attrs()
+(
+    source=$1 destination=$2
+    mode=$(stat -f %Lp "$source") || exit 1
+    uid=$(stat -f %u "$source") || exit 1
+    gid=$(stat -f %g "$source") || exit 1
+    case "$mode" in ''|*[!0-7]*) exit 1 ;; esac
+    case "$uid" in ''|*[!0-9]*) exit 1 ;; esac
+    case "$gid" in ''|*[!0-9]*) exit 1 ;; esac
+    chown "$uid" "$destination" && chgrp "$gid" "$destination" && chmod "$mode" "$destination"
+)
+
+# Never publish a partial or world-readable seed file. Keep the temporary
+# file beside the final path, then rename only after a complete random read.
+setup_save_random()
+(
+    seed=$1
+    umask 077
+    [ ! -d "$seed" ] || exit 1
+    mkdir -p "${seed%/*}" || exit 1
+    seed_tmp=$(mktemp "${seed%/*}/.random.dat.XXXXXX") || exit 1
+    trap 'rm -f "$seed_tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    dd if=/dev/random of="$seed_tmp" bs=1024 count=1 || exit 1
+    [ "$(stat -f %z "$seed_tmp")" = 1024 ] || exit 1
+    chmod 600 "$seed_tmp" || exit 1
+    mv -f "$seed_tmp" "$seed" || exit 1
+    [ -f "$seed" ] && [ ! -L "$seed" ] &&
+        [ "$(stat -f %z "$seed")" = 1024 ]
+)
+
 extract_sets()
 (
     dir=$1
@@ -1080,14 +1113,16 @@ extract_sets "$sets" /mnt && (cd /mnt/dev && MAKEDEV -s all) || {
     exit 1
 }
 
-# Fix permissions
-chmod $(stat -f %Lp /usr) /mnt/usr
-chown $(stat -f %u /usr) /mnt/usr
-chgrp $(stat -f %g /usr) /mnt/usr
+# Required mountpoint permissions; do not report an incomplete install as OK.
+setup_copy_attrs /usr /mnt/usr || {
+    echo "Cannot set /usr ownership or permissions. Installation incomplete." >&2
+    exit 1
+}
 if [ "$nohome" = 0 ]; then
-	chmod $(stat -f %Lp /home) /mnt/home
-	chown $(stat -f %u /home) /mnt/home
-	chgrp $(stat -f %g /home) /mnt/home
+    setup_copy_attrs /home /mnt/home || {
+        echo "Cannot set /home ownership or permissions. Installation incomplete." >&2
+        exit 1
+    }
 fi
 
 # CD remnants that aren't for the installed system
@@ -1104,7 +1139,12 @@ elif [ -n "$uefi_disk" ] || [ "$follow_root" = yes ]; then
 fi
 
 					# National keyboard map.
-test -n "$keymap" && cp -p "/usr/lib/keymaps/$keymap.map" /mnt/etc/keymap
+if [ -n "$keymap" ]; then
+    cp -p "/usr/lib/keymaps/$keymap.map" /mnt/etc/keymap || {
+        echo "Cannot save selected keyboard map. Installation incomplete." >&2
+        exit 1
+    }
+fi
 
 # XXX we have to use "-f" here, because installboot worries about BPB, which
 # we don't have...
@@ -1126,7 +1166,10 @@ chroot /mnt update_bootcfg || exit 1
 bios="`echo $primary | sed -e 's/d./dX/g' -e 's/c.//g'`"
 
 echo "Saving random data.."
-dd if=/dev/random of=/mnt/usr/adm/random.dat bs=1024 count=1
+setup_save_random /mnt/usr/adm/random.dat || {
+    echo "Cannot save a complete random seed. Installation incomplete." >&2
+    exit 1
+}
 
 # Networking.
 echo ""
@@ -1139,13 +1182,16 @@ PACKAGES_DIR="/packages/$(uname -v | cut -f2 -d' ')/$(uname -p)/All"
 if [ -e "$PACKAGES_DIR" ]
 then
 	echo "Installing pkgin..."
-	sh -c "cp $PACKAGES_DIR/pkgin-* $PACKAGES_DIR/pkg_install-* $PACKAGES_DIR/libarchive-* /mnt/tmp &&
-	 chroot /mnt pkg_add /tmp/pkgin-*"
+	if ! sh -c "cp $PACKAGES_DIR/pkgin-* $PACKAGES_DIR/pkg_install-* $PACKAGES_DIR/libarchive-* /mnt/tmp &&
+	 chroot /mnt pkg_add /tmp/pkgin-*"; then
+        echo "Optional pkgin installation failed; install pkgin after boot." >&2
+    fi
 	rm -f /mnt/tmp/*
 
 	# Save name of CD drive
 	cddrive=$(mount | grep ' on / ' | cut -f1 -d' ')
-	echo "cddrive=$cddrive" >>/mnt/usr/etc/rc.package
+	echo "cddrive=$cddrive" >>/mnt/usr/etc/rc.package ||
+        echo "Optional package configuration could not be saved." >&2
 else
 	echo "Package dir not found, skipping pkgin installation..."
 fi
