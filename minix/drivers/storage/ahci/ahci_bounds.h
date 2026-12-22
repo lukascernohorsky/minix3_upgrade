@@ -51,4 +51,19 @@ ahci_irq_success(uint32_t status, uint32_t enabled, uint32_t tfd,
 	    !(status & fatal) && !(enabled & detach) && !(tfd & device_error);
 }
 
+/* i386 AHCI emits a zero upper physical-address dword. */
+static inline int
+ahci_dma_range(uint64_t base, uint64_t bytes, uint64_t maximum)
+{
+	return base != 0 && bytes != 0 && bytes <= maximum &&
+	    base <= UINT32_MAX && bytes - 1 <= UINT32_MAX - base;
+}
+
+static inline int
+ahci_port_mask_valid(uint32_t mask, unsigned ports)
+{
+	return ports > 0 && ports <= 32 &&
+	    (ports == 32 || (mask >> ports) == 0);
+}
+
 #endif

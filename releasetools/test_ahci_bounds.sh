@@ -19,6 +19,7 @@ cat > "$tmp/test.c" <<'EOT'
 #define EINVAL (-22)
 #define ENOMEM (-12)
 #define NR_PRDS 66
+#define MAX_PRD_BYTES (1U<<22)
 #define SELF (-1)
 #define VUA_READ 1
 #define VUA_WRITE 2
@@ -61,6 +62,11 @@ int main(void)
 	assert(ahci_be32(upper)==UINT32_MAX);
 	assert(ahci_bit(31)==UINT32_C(0x80000000));
 	assert(ahci_bit(32)==0);
+	assert(ahci_dma_range(0x1000,4096,4194304));
+	assert(!ahci_dma_range(UINT32_MAX-1,4,4194304));
+	assert(!ahci_dma_range(0,4096,4194304));
+	assert(ahci_port_mask_valid(0x80000000U,32));
+	assert(!ahci_port_mask_valid(0x80000000U,31));
 	assert(ahci_capacity_valid(1000,512,512,4194304));
 	assert(!ahci_capacity_valid(0,512,512,4194304));
 	assert(!ahci_capacity_valid(1,0,0,4194304));

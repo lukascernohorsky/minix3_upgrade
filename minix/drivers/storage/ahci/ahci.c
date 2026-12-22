@@ -130,6 +130,7 @@ static struct {
 	int has_ncq;		/* NCQ support flag */
 	int has_clo;		/* CLO support flag */
 
+	int devind;		/* reserved PCI device */
 	int irq;		/* IRQ number */
 	int hook_id;		/* IRQ hook ID */
 } hba_state;
@@ -1010,6 +1011,12 @@ static int port_get_padbuf(struct port_state *ps, size_t size)
 	ps->pad_size = size;
 	ps->pad_base = alloc_contig(ps->pad_size, 0, &ps->pad_phys);
 
+	if (ps->pad_base != NULL && !ahci_dma_range(ps->pad_phys,
+	    ps->pad_size, 2U * MAX_TRANSFER)) {
+		free_contig(ps->pad_base, ps->pad_size);
+		ps->pad_base = NULL;
+		return EINVAL;
+	}
 	if (ps->pad_base == NULL) {
 		dprintf(V_ERR, ("%s: unable to allocate a padding buffer of "
 			"size %lu\n", ahci_portname(ps),
@@ -1133,7 +1140,9 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
 			return EINVAL;
 		}
 
-		if (prdt[nr_prds].vp_addr & 1) {
+		if ((prdt[nr_prds].vp_addr & 1) ||
+		    !ahci_dma_range(prdt[nr_prds].vp_addr,
+		    prdt[nr_prds].vp_size, MAX_PRD_BYTES)) {
 			dprintf(V_ERR, ("%s: bad physical address from %d\n",
 				ahci_portname(ps), endpt));
 			return EINVAL;
@@ -1984,6 +1993,8 @@ static void port_alloc(struct port_state *ps)
 	ps->mem_base = alloc_contig(ps->mem_size, AC_ALIGN4K, &ps->mem_phys);
 	if (ps->mem_base == NULL)
 		panic("unable to allocate port memory");
+	if (!ahci_dma_range(ps->mem_phys, ps->mem_size, UINT32_MAX))
+		panic("port memory outside 32-bit DMA aperture");
 	memset(ps->mem_base, 0, ps->mem_size);
 
 	ps->cl_base = (u32_t *) ps->mem_base;
@@ -2004,16 +2015,31 @@ static void port_alloc(struct port_state *ps)
 		assert(ps->ct_phys[i] % AHCI_CT_ALIGN == 0);
 	}
 
-	/* Tell the controller about some of the physical addresses. */
+	/* No BAR/ring publication is allowed while either engine is active.
+	 * PCI bus mastering remains disabled until all ports are prepared.
+	 */
+	cmd = port_read(ps, AHCI_PORT_CMD);
+	if (cmd == UINT32_MAX || (cmd & (AHCI_PORT_CMD_ST | AHCI_PORT_CMD_CR |
+	    AHCI_PORT_CMD_FRE | AHCI_PORT_CMD_FR)))
+		panic("AHCI port engines not stopped before DMA setup");
 	port_write(ps, AHCI_PORT_FBU, 0);
 	port_write(ps, AHCI_PORT_FB, ps->fis_phys);
 
 	port_write(ps, AHCI_PORT_CLBU, 0);
 	port_write(ps, AHCI_PORT_CLB, ps->cl_phys);
+	if (port_read(ps, AHCI_PORT_FBU) != 0 ||
+	    port_read(ps, AHCI_PORT_CLBU) != 0 ||
+	    port_read(ps, AHCI_PORT_FB) != ps->fis_phys ||
+	    port_read(ps, AHCI_PORT_CLB) != ps->cl_phys)
+		panic("AHCI DMA base readback failed");
 
 	/* Enable FIS receive. */
 	cmd = port_read(ps, AHCI_PORT_CMD);
 	port_write(ps, AHCI_PORT_CMD, cmd | AHCI_PORT_CMD_FRE);
+	cmd = port_read(ps, AHCI_PORT_CMD);
+	if (cmd == UINT32_MAX || !(cmd & AHCI_PORT_CMD_FRE) ||
+	    (cmd & (AHCI_PORT_CMD_ST | AHCI_PORT_CMD_CR)))
+		panic("AHCI FIS receive setup unconfirmed");
 
 	ps->pad_base = NULL;
 	ps->pad_size = 0;
@@ -2154,6 +2180,26 @@ static int ahci_reset(void)
 /*===========================================================================*
  *				ahci_init				     *
  *===========================================================================*/
+/* Keep PCI bus mastering disabled while any port buffers are still
+ * being prepared. The PCI scalar API may itself fail terminally; this
+ * is not a substitute for VM/PCI crash-safe ownership.
+ */
+static int ahci_set_master(int devind, int enable)
+{
+	u16_t command, expected;
+	command = pci_attr_r16(devind, PCI_CR);
+	if (command == UINT16_MAX)
+		return EIO;
+	expected = PCI_CR_MEM_EN | (enable ? PCI_CR_MAST_EN : 0);
+	command = (command & ~(PCI_CR_MEM_EN | PCI_CR_MAST_EN)) | expected;
+	pci_attr_w16(devind, PCI_CR, command);
+	command = pci_attr_r16(devind, PCI_CR);
+	if (command == UINT16_MAX ||
+	    (command & (PCI_CR_MEM_EN | PCI_CR_MAST_EN)) != expected)
+		return EIO;
+	return OK;
+}
+
 static void ahci_init(int devind)
 {
 	/* Initialize the device.
@@ -2164,8 +2210,8 @@ static void ahci_init(int devind)
 	if ((r = pci_get_bar(devind, PCI_BAR_6, &base, &size, &ioflag)) != OK)
 		panic("unable to retrieve BAR: %d", r);
 
-	if (ioflag)
-		panic("invalid BAR type");
+	if (ioflag || !ahci_dma_range(base, size, UINT32_MAX))
+		panic("invalid AHCI memory BAR");
 
 	/* There must be at least one port, and at most NR_PORTS ports. Limit
 	 * the actual total number of ports to the size of the exposed area.
@@ -2176,6 +2222,12 @@ static void ahci_init(int devind)
 	size = MIN(size, AHCI_MEM_BASE_SIZE + AHCI_MEM_PORT_SIZE * NR_PORTS);
 
 	hba_state.nr_ports = (size - AHCI_MEM_BASE_SIZE) / AHCI_MEM_PORT_SIZE;
+	hba_state.devind = devind;
+	/* A failed setup must never leave previously initialized FIS
+	 * buffers exposed when this process exits during allocation.
+	 */
+	if (ahci_set_master(devind, 0) != OK)
+		panic("unable to disable AHCI bus mastering before setup");
 
 	/* Map the register area into local memory. */
 	hba_state.base = (u32_t *) vm_map_phys(SELF, (void *) base, size);
@@ -2204,6 +2256,8 @@ static void ahci_init(int devind)
 	/* Limit the maximum number of commands to the controller's value. */
 	/* Note that we currently use only one command anyway. */
 	cap = hba_read(AHCI_HBA_CAP);
+	if (cap == UINT32_MAX)
+		panic("AHCI capabilities unreadable");
 	hba_state.has_ncq = !!(cap & AHCI_HBA_CAP_SNCQ);
 	hba_state.has_clo = !!(cap & AHCI_HBA_CAP_SCLO);
 	hba_state.nr_cmds = MIN(NR_CMDS,
@@ -2225,6 +2279,23 @@ static void ahci_init(int devind)
 
 	/* Initialize each of the implemented ports. We ignore CAP.NP. */
 	mask = hba_read(AHCI_HBA_PI);
+	if (!ahci_port_mask_valid(mask, hba_state.nr_ports))
+		panic("AHCI implemented ports exceed mapped register window");
+
+	/* Preflight all implemented command/FIS engines before publishing
+	 * any DMA addresses; HR readback alone is not proof of halt.
+	 */
+	for (port = 0; port < hba_state.nr_ports; port++) {
+		u32_t cmdreg;
+		if (!(mask & ahci_bit(port)))
+			continue;
+		port_state[port].reg = (u32_t *)((u8_t *)hba_state.base +
+		    AHCI_MEM_BASE_SIZE + AHCI_MEM_PORT_SIZE * port);
+		cmdreg = port_read(&port_state[port], AHCI_PORT_CMD);
+		if (cmdreg == UINT32_MAX || (cmdreg & (AHCI_PORT_CMD_ST |
+		    AHCI_PORT_CMD_CR | AHCI_PORT_CMD_FRE | AHCI_PORT_CMD_FR)))
+			panic("AHCI port engine still active after reset");
+	}
 
 	for (port = 0; port < hba_state.nr_ports; port++) {
 		port_state[port].device = NO_DEVICE;
@@ -2232,6 +2303,17 @@ static void ahci_init(int devind)
 
 		if (mask & (ahci_bit(port)))
 			port_init(&port_state[port]);
+	}
+	/* Every implemented port now has valid DMA backing. If enabling
+	 * bus mastering is not confirmed, retain the backing and prevent
+	 * any commands rather than exiting with potentially active FIS DMA.
+	 */
+	if (ahci_set_master(devind, 1) != OK) {
+		(void)ahci_set_master(devind, 0);
+		ahci_shutdown_started = TRUE;
+		for (port = 0; port < hba_state.nr_ports; port++)
+			if (port_state[port].state != STATE_NO_PORT)
+				port_dma_unsafe(&port_state[port]);
 	}
 }
 
@@ -2258,7 +2340,8 @@ static int ahci_stop(void)
 		if (port_stop(ps) != OK || port_disable_fis(ps) != OK)
 			failed = 1;
 	}
-	if (failed || ahci_reset() != OK) {
+	if (failed || ahci_reset() != OK ||
+	    ahci_set_master(hba_state.devind, 0) != OK) {
 		printf("AHCI: shutdown halt unconfirmed; keep DMA allocations\n");
 		return EIO;
 	}

@@ -66,9 +66,9 @@ struct port_state {
 	int stuck_cmd, stuck_fis;
 };
 static struct port_state port_state[2];
-static struct { int nr_ports; void *base; size_t size; int hook_id; } hba_state={2,0,0,0};
+static struct { int nr_ports; void *base; size_t size; int hook_id, devind; } hba_state={2,0,0,0,0};
 static int ahci_shutdown_started, ahci_device_checks;
-static int fails, starts, frees, resets, successes, reset_failure, last_fail_state;
+static int fails, starts, frees, resets, successes, reset_failure, master_failure, last_fail_state;
 static unsigned port_read(struct port_state *ps,int reg)
 {
 	return ps->regs[reg];
@@ -99,6 +99,7 @@ static void port_id_check(struct port_state *ps,int success) { (void)ps; (void)s
 static void cancel_timer(int *t) { (void)t; }
 static void port_dev_check(struct port_state *ps) { (void)ps; }
 static int ahci_reset(void) { ++resets; return reset_failure?EIO:OK; }
+static int ahci_set_master(int devind,int enable) { (void)devind; assert(!enable); return master_failure?EIO:OK; }
 static void port_free(struct port_state *ps)
 {
 	assert(resets==1 && !reset_failure);
@@ -123,7 +124,7 @@ static void init(void)
 		port_state[i].pending=1;
 		port_state[i].regs[AHCI_PORT_IE]=UINT32_MAX;
 	}
-	fails=starts=frees=resets=successes=reset_failure=ahci_shutdown_started=last_fail_state=0;
+	fails=starts=frees=resets=successes=reset_failure=master_failure=ahci_shutdown_started=last_fail_state=0;
 }
 int main(void)
 {
@@ -148,6 +149,8 @@ int main(void)
 	init(); port_state[1].stuck_fis=1;
 	assert(ahci_stop()==EIO && frees==0 && resets==0);
 	init(); reset_failure=1;
+	assert(ahci_stop()==EIO && frees==0 && resets==1);
+	init(); master_failure=1;
 	assert(ahci_stop()==EIO && frees==0 && resets==1);
 	init(); assert(ahci_stop()==OK && frees==2 && resets==1);
 	puts("AHCI fatal completion, stop readback and two-phase shutdown fixtures passed");
