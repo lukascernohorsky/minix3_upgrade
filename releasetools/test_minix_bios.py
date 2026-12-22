@@ -3,6 +3,10 @@
 import json, os, pathlib, re, secrets, socket, subprocess, sys, tempfile, time
 from test_minix_accounts import AccountConversation, account_checks
 from concurrent.futures import ThreadPoolExecutor
+from minix_bios_profile import bios_profile_args, bios_profile_checks
+
+bios_profile = os.environ.get("MINIX_BIOS_PROFILE", "reference")
+profile_args = bios_profile_args(bios_profile)
 
 out = pathlib.Path(os.environ["RUNNER_TEMP"]) / "minix-results"
 moddir = pathlib.Path("../obj.i386/destdir.i386/boot/minix/.temp").resolve()
@@ -270,7 +274,7 @@ def boot(label, extra, *, install=False, installed=False):
     phase = "boot"
     phase_deadline = None
     nonce = "m" + secrets.token_hex(4)
-    checks = command_checks(nonce)
+    checks = command_checks(nonce) + bios_profile_checks(bios_profile, nonce, label == "hdd")
     # The installation CD is read-only. Exercise account mutations
     # only on snapshot-backed HDDs, including diagnostic direct boot.
     if label.startswith("hdd"):
@@ -289,7 +293,7 @@ def boot(label, extra, *, install=False, installed=False):
     with (out / (label + "-qemu.log")).open("w") as log:
         try:
             proc = subprocess.Popen([
-                "qemu-system-i386", "-accel", "tcg", "-m", "512",
+                "qemu-system-i386", "-accel", "tcg", *profile_args,
                 "-display", "none", "-nic", "none",
                 "-no-reboot", "-serial", "file:" + str(serial),
                 "-d", "int,cpu_reset", "-D", str(out / (label + "-cpu-reset.log")),
@@ -495,6 +499,7 @@ def boot(label, extra, *, install=False, installed=False):
                     proc.wait()
             if sockpath.exists():
                 sockpath.unlink()
+    status["bios_profile"] = bios_profile
     status["completed_checks"] = completed_checks
     if install:
         status["installer_stages_completed"] = list(INSTALL_STAGES[:installer_index])

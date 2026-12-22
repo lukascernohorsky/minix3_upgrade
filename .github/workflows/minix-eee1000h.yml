@@ -1,0 +1,86 @@
+name: MINIX M09 Eee PC 1000H BIOS compatibility (experimental)
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Successful extended MINIX E2E run containing minix-images
+        required: true
+        type: string
+      source_sha:
+        description: Exact full commit SHA of the source image run
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  atom-bios:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [eee1000h-2g-up, eee1000h-2g-ht]
+    name: ${{ matrix.profile }} BIOS HDD, VGA, IDE install
+    runs-on: ubuntu-22.04
+    timeout-minutes: 100
+    env:
+      MINIX_BIOS_PROFILE: ${{ matrix.profile }}
+      MINIX_BOOT_JOBS: '1'
+      LC_ALL: C
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate source run identity and profile fixtures
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          mkdir -p "$RUNNER_TEMP/minix-results"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > "$RUNNER_TEMP/minix-results/source-run.json"
+          jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .status == "completed" and .conclusion == "success" and (.path | split("@")[0]) == ".github/workflows/minix-e2e.yml"' "$RUNNER_TEMP/minix-results/source-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs?per_page=100" > "$RUNNER_TEMP/minix-results/source-jobs.json"
+          jq -e 'any(.jobs[]; .name == "Extended runtime and SMP" and .conclusion == "success")' "$RUNNER_TEMP/minix-results/source-jobs.json"
+          git rev-parse HEAD > "$RUNNER_TEMP/minix-results/harness-sha"
+          python3 releasetools/test_minix_bios_profile.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: minix-images
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.source_run_id }}
+          path: ${{ runner.temp }}/minix-eee-image
+      - name: Verify raw Legacy BIOS media
+        shell: bash
+        run: |
+          set -euo pipefail
+          image_dir="$RUNNER_TEMP/minix-eee-image"
+          for image in minix_x86.img minix_x86.iso; do
+            test ! -e "$image"
+            gzip -dc "$image_dir/$image.gz" > "$image"
+            test -f "$image" && test ! -L "$image"
+          done
+          awk '$2=="minix_x86.img"{hdd++;print} $2=="minix_x86.iso"{cd++;print} END{if(hdd!=1 || cd!=1)exit 1}' "$image_dir/SHA256SUMS.raw" > "$RUNNER_TEMP/minix-results/raw-checksums"
+          sha256sum --strict -c "$RUNNER_TEMP/minix-results/raw-checksums"
+      - name: Install QEMU prerequisites and check Atom model
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86
+          qemu-system-i386 -cpu help | grep -E '(^|[[:space:]])n270([[:space:]]|$)'
+      - name: Test actual BIOS boot and clean IDE install on Atom profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          rc=0
+          python3 releasetools/test_minix_bios.py 2>&1 | tee "$RUNNER_TEMP/minix-results/host.log" || rc=$?
+          sha256sum --strict -c "$RUNNER_TEMP/minix-results/raw-checksums" || rc=1
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: minix-eee1000h-${{ matrix.profile }}-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
