@@ -15,22 +15,22 @@
 #define CTL_SHORTNAME 8 /* max sysctl(2) name length that fits in message */
 
 typedef struct {
-	uint8_t data[56];
+	uint8_t data[MINIX_IPC_PAYLOAD_BYTES];
 } mess_u8;
 _ASSERT_MSG_SIZE(mess_u8);
 
 typedef struct {
-	uint16_t data[28];
+	uint16_t data[MINIX_IPC_PAYLOAD_BYTES / sizeof(uint16_t)];
 } mess_u16;
 _ASSERT_MSG_SIZE(mess_u16);
 
 typedef struct {
-	uint32_t data[14];
+	uint32_t data[MINIX_IPC_PAYLOAD_BYTES / sizeof(uint32_t)];
 } mess_u32;
 _ASSERT_MSG_SIZE(mess_u32);
 
 typedef struct {
-	uint64_t data[7];
+	uint64_t data[MINIX_IPC_PAYLOAD_BYTES / sizeof(uint64_t)];
 } mess_u64;
 _ASSERT_MSG_SIZE(mess_u64);
 
@@ -2667,12 +2667,20 @@ typedef struct noxfer_message {
 		mess_vmmcp		m_vmmcp;
 		mess_vmmcp_reply	m_vmmcp_reply;
 
-		u8_t size[56];	/* message payload may have 56 bytes at most */
+		u8_t size[MINIX_IPC_PAYLOAD_BYTES];
 	};
 } message __ALIGNED(16);
 
 /* Ensure the complete union respects the IPC assumptions. */
-typedef int _ASSERT_message[/* CONSTCOND */sizeof(message) == 64 ? 1 : -1];
+typedef int _ASSERT_message[/* CONSTCOND */
+    sizeof(message) == MINIX_IPC_MESSAGE_BYTES ? 1 : -1];
+typedef int _ASSERT_message_source[/* CONSTCOND */
+    sizeof(endpoint_t) == 4 && offsetof(message, m_source) == 0 ? 1 : -1];
+typedef int _ASSERT_message_type[/* CONSTCOND */
+    sizeof(((message *)0)->m_type) == 4 &&
+    offsetof(message, m_type) == 4 ? 1 : -1];
+typedef int _ASSERT_message_payload[/* CONSTCOND */
+    offsetof(message, m_u8) == MINIX_IPC_HEADER_BYTES ? 1 : -1];
 
 /* The following defines provide names for useful members. */
 #define m1_i1  m_m1.m1i1

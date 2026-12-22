@@ -4,6 +4,11 @@ on:
     branches: [build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id, test/full-e2e]
   workflow_dispatch:
     inputs:
+      target_bits:
+        description: Target kernel and userland bitness (64-bit port not ready)
+        type: choice
+        options: ['32', '64']
+        default: '32'
       extended_runtime:
         description: Include full suite plus ACPI shutdown, SMP, compilers, parallel VM and RS refresh
         type: boolean
@@ -37,6 +42,7 @@ permissions:
   contents: read
 env:
   JOBS: '2'
+  MINIX_TARGET_BITS: ${{ inputs.target_bits || '32' }}
   FULL_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   EXTENDED_CI: ${{ inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
@@ -88,6 +94,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check selected MINIX target architecture
+        shell: bash
+        run: python3 releasetools/build_minix_arch.py --arch "$MINIX_TARGET_BITS" --check
+      - name: Validate x86 build selection and IPC data model
+        shell: bash
+        run: python3 releasetools/test_x86_build_target.py
       - name: Validate native EFI packaging (host tests only)
         shell: bash
         run: |

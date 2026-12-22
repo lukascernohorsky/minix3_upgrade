@@ -4,6 +4,13 @@
 
 [README](../../README.cs.md) · [Instalace](INSTALL.cs.md) · [Testování](TESTING.cs.md)
 
+## Vyberte cíl sestavení
+
+[Výběr architektury](ARCHITECTURE.cs.md) umožňuje explicitní volbu 32/64
+bitů a oddělené build adresáře. Pro současný MINIX použijte `--arch 32`;
+volba nativního 64bitového cíle se zatím zastaví s výpisem nedokončených
+částí portu. EFI zavaděč x64 není 64bitové jádro.
+
 ## 1. Hostitelský systém a zdrojové kódy
 
 Referenční host pro tento postup je **Ubuntu 22.04, amd64** jako v GitHub Actions. Cíl je **MINIX i386**. Pro x64 EFI část je potřeba hostitelský 64bitový překladač, binutils a GNU-EFI. Na FreeBSD je pro stejný postup nejjistější Ubuntu ve VM. Nativní FreeBSD sestavení zde není ověřeno; pouhé nahrazení `apt` za `pkg` nestačí, protože příprava obrazů očekává i GNU nástroje.

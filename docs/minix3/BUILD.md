@@ -4,6 +4,13 @@
 
 [README](../../README.md) · [Installation](INSTALL.md) · [Testing](TESTING.md)
 
+## Select the target
+
+The [architecture selector](ARCHITECTURE.md) provides an explicit 32/64
+choice with separate build directories. Use `--arch 32` for current
+MINIX builds; native 64-bit requests fail early with a list of incomplete
+port components. A 64-bit EFI loader is not a 64-bit kernel.
+
 ## 1. Host and source checkout
 
 The reference host is **Ubuntu 22.04 on amd64**, as used by GitHub Actions. The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
