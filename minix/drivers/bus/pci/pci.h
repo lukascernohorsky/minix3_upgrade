@@ -58,6 +58,14 @@ int _pci_get_bar(int devind, int port, u32_t *base, u32_t *size, int
 int _pci_slot_name(int devind, char **cpp);
 int _pci_ids(int devind, u16_t *vidp, u16_t *didp);
 
+/* Internal USB2-only containment preflight. No public IPC or cleanup
+ * path invokes these; they do not prove DMA quiescence. */
+#include "dma_fence.h"
+enum pci_dma_result _pci_dma_capture(int devind, endpoint_t owner,
+	struct pci_dma_identity *);
+enum pci_dma_result _pci_dma_contain(int devind,
+	const struct pci_dma_identity *);
+
 /* PCI Config Read functions */
 int _pci_attr_r8(int devind, int port, u8_t *vp);
 int _pci_attr_r16(int devind, int port, u16_t *vp);

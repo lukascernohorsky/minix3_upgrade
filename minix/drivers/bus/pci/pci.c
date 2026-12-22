@@ -25,6 +25,13 @@ Created:	Jan 2000 by Philip Homburg <philip@cs.vu.nl>
 #include <pci.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
+#include <minix/endpoint.h>
+#include <minix/timers.h>
+#include <machine/archtypes.h>
+#include "kernel/const.h"
+#include "kernel/config.h"
+#include "kernel/proc.h"
 
 #include "pci.h"
 
@@ -2358,6 +2365,150 @@ _pci_reserve(int devind, endpoint_t proc, struct rs_pci *aclp)
 	pcidev[devind].pd_proc= proc;
 
 	return  _pci_grant_access(devind, proc);
+}
+
+/*
+ * Uncalled, explicit experimental DMA containment backend. All operations
+ * are serialized by the PCI server event loop. They intentionally bypass
+ * legacy config helpers that discard syscall errors.
+ */
+static int
+dma_binding(void *ctx, struct pci_dma_binding *b)
+{
+	int devind = *(int *)ctx, i, j, count = 0;
+	struct pcidev *d;
+	struct proc proc;
+	struct rs_pci *acl = NULL;
+
+	memset(b, 0, sizeof(*b));
+	if (devind < 0 || devind >= nr_pcidev)
+		return -1;
+	d = &pcidev[devind];
+	if (d->pd_dev > 31 || d->pd_func > 7)
+		return -1;
+	b->id.owner = d->pd_proc;
+	b->id.bdf = (d->pd_busnr << 8) | (d->pd_dev << 3) | d->pd_func;
+	b->id.vendor = d->pd_vid;
+	b->id.product = d->pd_did;
+	b->id.class_code = (d->pd_baseclass << 16) |
+	    (d->pd_subclass << 8) | d->pd_infclass;
+	b->reserved = d->pd_inuse && d->pd_proc > 0;
+	if (!b->reserved)
+		return 0;
+	/* No class-only or missing ACL: require one unique full-endpoint
+	 * RS ACL of the explicitly opted-in experimental service. */
+	for (i = 0; i < NR_DRIVERS; i++)
+		if (pci_acl[i].inuse &&
+		    pci_acl[i].acl.rsp_endpoint == b->id.owner) {
+			acl = &pci_acl[i].acl;
+			count++;
+		}
+	if (count != 1 || strncmp(acl->rsp_label, "usb2hcd",
+	    sizeof(acl->rsp_label)) != 0 || acl->rsp_nr_device <= 0 ||
+	    acl->rsp_nr_device > RS_NR_PCI_DEVICE)
+		return 0;
+	for (j = 0; j < acl->rsp_nr_device; j++) {
+		const struct rs_pci_id *id = &acl->rsp_device[j];
+		if (id->vid == d->pd_vid && id->did == d->pd_did &&
+		    (id->sub_vid == NO_SUB_VID || id->sub_vid == d->pd_sub_vid) &&
+		    (id->sub_did == NO_SUB_DID || id->sub_did == d->pd_sub_did))
+			b->exact_acl = 1;
+	}
+	/* Exact kernel endpoint check is required, not the slot alone.
+	 * Failure (including a dead endpoint) permits no writes. */
+	if (sys_getproc(&proc, b->id.owner) != OK ||
+	    proc.p_endpoint != b->id.owner ||
+	    (proc.p_rts_flags & (RTS_SLOT_FREE | RTS_NO_ENDPOINT)))
+		return 0;
+	b->owner_live = 1;
+	b->owner_stopped = !!(proc.p_rts_flags & RTS_PROC_STOP);
+	return 0;
+}
+
+static int
+dma_config_addr(void *ctx, unsigned off, u32_t *addr)
+{
+	int devind = *(int *)ctx, i;
+	struct pcidev *d;
+	if (devind < 0 || devind >= nr_pcidev ||
+	    (off != 0 && off != 4 && off != 8))
+		return -1;
+	d = &pcidev[devind];
+	/* Only the x86 configuration mechanism 1 backend is qualified. */
+	for (i = 0; i < nr_pcibus; i++)
+		if (pcibus[i].pb_busnr == d->pd_busnr &&
+		    pcibus[i].pb_rreg32 == pcii_rreg32 &&
+		    pcibus[i].pb_rreg16 == pcii_rreg16 &&
+		    pcibus[i].pb_wreg16 == pcii_wreg16) {
+			*addr = PCII_SELREG_(d->pd_busnr, d->pd_dev,
+			    d->pd_func, off);
+			return 0;
+		}
+	return -1;
+}
+
+static int
+dma_read32(void *ctx, unsigned off, uint32_t *out)
+{
+	u32_t addr, value = 0;
+	int result;
+	if ((off != 0 && off != 8) || dma_config_addr(ctx, off, &addr))
+		return -1;
+	result = sys_outl(PCII_CONFADD, addr);
+	if (result == OK)
+		result = sys_inl(PCII_CONFDATA, &value);
+	if (sys_outl(PCII_CONFADD, PCII_UNSEL) != OK || result != OK)
+		return -1;
+	*out = value;
+	return 0;
+}
+
+static int
+dma_read16(void *ctx, unsigned off, uint16_t *out)
+{
+	u32_t addr, value = 0;
+	int result;
+	if (off != PCI_CR || dma_config_addr(ctx, off, &addr))
+		return -1;
+	result = sys_outl(PCII_CONFADD, addr);
+	if (result == OK)
+		result = sys_inw(PCII_CONFDATA, &value);
+	if (sys_outl(PCII_CONFADD, PCII_UNSEL) != OK || result != OK)
+		return -1;
+	*out = (uint16_t)value;
+	return 0;
+}
+
+static int
+dma_write16(void *ctx, unsigned off, uint16_t value)
+{
+	u32_t addr;
+	int result;
+	if (off != PCI_CR || (value & PCI_CR_MAST_EN) ||
+	    dma_config_addr(ctx, off, &addr))
+		return -1;
+	result = sys_outl(PCII_CONFADD, addr);
+	if (result == OK)
+		result = sys_outw(PCII_CONFDATA, value);
+	if (sys_outl(PCII_CONFADD, PCII_UNSEL) != OK || result != OK)
+		return -1;
+	return 0;
+}
+
+enum pci_dma_result
+_pci_dma_capture(int devind, endpoint_t owner, struct pci_dma_identity *id)
+{
+	const struct pci_dma_backend b = { &devind, dma_binding,
+	    dma_read32, dma_read16, dma_write16 };
+	return pci_dma_capture(&b, owner, id);
+}
+
+enum pci_dma_result
+_pci_dma_contain(int devind, const struct pci_dma_identity *id)
+{
+	const struct pci_dma_backend b = { &devind, dma_binding,
+	    dma_read32, dma_read16, dma_write16 };
+	return pci_dma_contain(&b, id);
 }
 
 /*===========================================================================*
