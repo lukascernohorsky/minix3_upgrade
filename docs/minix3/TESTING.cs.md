@@ -132,3 +132,26 @@ Ověřuje statické sestavení v MINIXu, C++, paralelní VM, skutečný restart 
 - [Referenční CI #96](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441) prošlo 14/14 úloh včetně rozšířených a balení obrazů. Úspěch se vztahuje na commit `6af8c58`, nikoli automaticky na jiné sestavení.
 - Logy jsou v `minix-build-diagnostics` a jednotlivých `minix-*-diagnostics` (např. `minix-boot-bios-diagnostics`, `minix-boot-uefi-diagnostics`, `minix-extended-runtime-diagnostics`). Zapiš první skutečnou chybu, commit, testovací režim a výstup.
 - Fyzické PC vyžaduje samostatné ověření bootu, klávesnice, obrazu, SATA a instalace se startem bez média.
+
+## Pořadí ověřování virtualizace
+
+1. **QEMU** zůstává povinným referenčním prostředím (SeaBIOS/OVMF, IDE/AHCI, stávající VirtIO a síťové testy). Podmínkou úspěchu je nativní boot a po instalaci boot bez instalačního média.
+2. **bhyve na FreeBSD**: porovnat stejný ověřený UEFI HDD obraz v oddělených dočasných kopiích, nejprve s jedním a následně dvěma vCPU. Porovnat kompatibilní VirtIO s emulovaným AHCI. Zdrojový obraz není připojen pro zápis. Pro AHCI musí bootovací volba MINIXu obsahovat `ahci=yes`; launcher ji sám nemění. Ověřit skutečné mounty, login, I/O, počet CPU a vypnutí, nejen zobrazení firmware.
+
+   ```sh
+   sudo sh releasetools/boot_minix_bhyve.sh minix_x86_uefi.img /path/to/BHYVE_UEFI.fd 1 virtio-blk
+   sudo sh releasetools/boot_minix_bhyve.sh minix_x86_uefi.img /path/to/BHYVE_UEFI.fd 2 ahci-hd
+   ```
+
+   Viz [bhyve(8)](https://man.freebsd.org/cgi/man.cgi?apropos=0&manpath=FreeBSD+15.0-RELEASE&query=bhyve&sektion=8).
+3. **Xen HVM**: nejprve emulované IDE a SeaBIOS, poté AHCI a OVMF; vybrat odpovídající obraz a bootovací parametr řadiče. Generátor připraví soukromou zapisovatelnou kopii bez síťových karet nebo passthrough, s VNC pouze na loopback. Doménu nespouští:
+
+   ```sh
+   python3 releasetools/prepare_minix_xen.py minix_x86.img /tmp/minix-xen-bios
+   python3 releasetools/prepare_minix_xen.py minix_x86_uefi.img /tmp/minix-xen-uefi --firmware ovmf --controller ahci --cpus 2
+   ```
+
+   Zkontrolovat vygenerovaný `minix.cfg` před spuštěním `xl create /tmp/minix-xen-bios/minix.cfg` v řídicí doméně Xen. Použít lokální VNC nebo sériovou konzoli a zaznamenat boot i runtime testy. Dočasnou kopii odstranit až po zastavení domény. Viz [konfigurace Xen HVM](https://xenbits.xen.org/docs/4.19-testing/man/xl.cfg.5.html) a [syntaxe disku](https://xenbits.xen.org/docs/4.17-testing/man/xl-disk-configuration.5.html). Xen PV/PVH vyžaduje samostatnou podporu hostovaného systému, nejde o její implementaci.
+4. Další BSD hypervizory: nejprve použít stejné kontroly bootu, systémového disku, I/O a obnovy služeb, teprve poté přidat jejich vlastní CI úlohu.
+
+Host testy přípravy prostředí bhyve a Xen se spouštějí v běžném CI. Nenahrazují skutečný boot na FreeBSD nebo Xen hostiteli; tato změna jej zatím neověřila.

@@ -547,9 +547,17 @@ distrib-dirs: .PHONY check_DESTDIR
 #
 release snapshot: .PHONY .MAKE check_DESTDIR check_RELEASEDIR snap_md_post
 	${MAKEDIRTARGET} ${NETBSDSRCDIR}/distrib/sets sets
-	${MAKESUMS} -A -t ${RELEASEDIR}/${RELEASEMACHINEDIR}/binary/sets \
-		${KERNEL_SETS:@.SETS.@kern-${.SETS.}.tgz@}
-	${MAKESUMS} -t ${RELEASEDIR}/${RELEASEMACHINEDIR}/binary/kernel '*.gz'
+	# With no separate kernel sets, makesums with no operands defaults to
+	# *.tgz. Appending it would duplicate every base release checksum.
+	if [ -n "${KERNEL_SETS}" ]; then \
+		${MAKESUMS} -A -t ${RELEASEDIR}/${RELEASEMACHINEDIR}/binary/sets \
+			${KERNEL_SETS:@.SETS.@kern-${.SETS.}.tgz@}; \
+	fi
+	# MINIX's kernel is in minix-kernel.tgz, not a separate kernel directory.
+	# If the port does declare standalone kernels, missing output is an error.
+	if [ -n "${KERNEL_SETS}" ] || [ -n "${EXTRA_KERNELS}" ]; then \
+		${MAKESUMS} -t ${RELEASEDIR}/${RELEASEMACHINEDIR}/binary/kernel '*.gz'; \
+	fi
 
 
 .if !defined(__MINIX)

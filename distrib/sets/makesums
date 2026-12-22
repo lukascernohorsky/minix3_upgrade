@@ -64,7 +64,7 @@ if [ -z "${targetdir}" ]; then
 	exit 1
 fi
 
-cd "${targetdir}"
+cd "${targetdir}" || exit 1
 pat="$*"
 if [ "${dash_all}" = yes ]; then
 	pat='*'
@@ -74,6 +74,6 @@ fi
 lists="$(${FIND} ${pat} -prune \( -type f -o -type l \) \
 	\! -name '*SUM' \! -name MD5 \! -name SHA512 2>/dev/null)"
 if [ -n "${lists}" ]; then
-	eval ${CKSUM} -a md5  ${lists} ${append} MD5
-	eval ${CKSUM} -a sha512  ${lists} ${append} SHA512
+	eval ${CKSUM} -a md5  ${lists} ${append} MD5 || exit 1
+	eval ${CKSUM} -a sha512  ${lists} ${append} SHA512 || exit 1
 fi

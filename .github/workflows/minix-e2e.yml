@@ -65,7 +65,7 @@ jobs:
         env:
           REQUEST_REINSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.reinstall }}
           REQUEST_GPT: ${{ inputs.gpt_reinstall }}
-          REQUEST_BIOS_USB: ${{ github.event_name == 'workflow_dispatch' && inputs.bios_usb }}
+          REQUEST_BIOS_USB: ${{ (github.event_name == 'workflow_dispatch' && inputs.bios_usb) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-bios-usb]')) }}
           REQUEST_FAILED_IMAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_failed_images }}
         run: |
           targeted=false
@@ -94,6 +94,9 @@ jobs:
           bash -n releasetools/x86_hdimage.sh
           bash -n releasetools/x86_usbimage.sh
           python3 releasetools/test_build_minix_bios_usb.py
+          python3 releasetools/test_release_checksums.py
+          python3 releasetools/test_boot_minix_bhyve.py
+          python3 releasetools/test_prepare_minix_xen.py
           python3 releasetools/test_bios_usb_install.py
           sh -n releasetools/build_minix_uefi_iso.sh
           sh -n minix/commands/setup/setup.sh
