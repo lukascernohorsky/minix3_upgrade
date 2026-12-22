@@ -12,10 +12,18 @@
 #define MINIX_KERNINFO     6    /* request kernel info structure */
 #define SENDA		   16	/* asynchronous send */
 #define IPCNO_HIGHEST	SENDA
+/* The transport envelope is independent of CPU register or pointer width.
+ * Future native 64-bit payload variants must respect these limits; do not
+ * relax the existing i386 layout to make an LP64 build compile.
+ */
+#define MINIX_IPC_MESSAGE_BYTES 64
+#define MINIX_IPC_HEADER_BYTES 8
+#define MINIX_IPC_PAYLOAD_BYTES (MINIX_IPC_MESSAGE_BYTES - MINIX_IPC_HEADER_BYTES)
+
 /* Check that the message payload type doesn't grow past the maximum IPC payload size.
  * This is a compile time check. */
 #define _ASSERT_MSG_SIZE(msg_type) \
-    typedef int _ASSERT_##msg_type[/* CONSTCOND */sizeof(msg_type) == 56 ? 1 : -1]
+    typedef int _ASSERT_##msg_type[/* CONSTCOND */sizeof(msg_type) == MINIX_IPC_PAYLOAD_BYTES ? 1 : -1]
 
 /* Macros for IPC status code manipulation. */
 #define IPC_STATUS_CALL_SHIFT	0

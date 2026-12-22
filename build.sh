@@ -1050,6 +1050,7 @@ Usage: ${progname} [-EhnorUuxy] [-a arch] [-B buildid] [-C cdextras]
     disk-image=target   Create bootable disk image in
                         RELEASEDIR/RELEASEMACHINEDIR/binary/gzimg/target.img.gz.
     params              Display various make(1) parameters.
+    target-check        Check MINIX port readiness without building tools.
     list-arch           Display a list of valid MACHINE/MACHINE_ARCH values,
                         and exit.  The list may be narrowed by passing glob
                         patterns or exact values in MACHINE or MACHINE_ARCH.
@@ -1365,6 +1366,7 @@ parseoptions()
 		sets|\
 		sourcesets|\
 		syspkgs|\
+		target-check|\
 		tools)
 			;;
 
@@ -1405,6 +1407,33 @@ parseoptions()
 	export MAKEFLAGS MACHINE MACHINE_ARCH
 	setmakeenv USETOOLS "yes"
 	setmakeenv MAKEWRAPPERMACHINE "${makewrappermachine:-${MACHINE}}"
+}
+
+# minix_target_check --
+# Keep the inherited NetBSD machine names but do not build a native amd64
+# release until its actual MINIX kernel, IPC, VM and userland are qualified.
+# This is intentionally a source-controlled gate, not an environment bypass.
+#
+minix_target_check()
+{
+	case "${MACHINE}:${MACHINE_ARCH}" in
+	amd64:x86_64)
+		echo "MINIX native 64-bit target: amd64 / x86_64" >&2
+		for component in \
+		    minix/kernel/arch/x86_64/Makefile.inc \
+		    minix/kernel/arch/x86_64/kernel.lds \
+		    minix/servers/vm/arch/x86_64/pagetable.h \
+		    minix/include/arch/x86_64/include/ipcconst.h \
+		    minix/lib/libsys/arch/x86_64/Makefile.inc \
+		    minix/lib/libc/arch/x86_64/Makefile.inc \
+		    sys/arch/amd64/include
+		do
+			[ -e "${TOP}/${component}" ] ||
+			    echo "Missing: ${component}" >&2
+		done
+		bomb "Native x86-64 MINIX port is not qualified; no toolchain or release was built."
+		;;
+	esac
 }
 
 # sanitycheck --
@@ -2181,6 +2210,18 @@ main()
 	initdefaults
 	_args=$@
 	parseoptions "$@"
+
+	# This operation is a read-only check, independent of host tools and
+	# object directories. Other operations retain NetBSD build.sh semantics.
+	if [ "${operations# }" = "target-check" ]; then
+		minix_target_check
+		echo "MINIX target: ${MACHINE} / ${MACHINE_ARCH}"
+		exit 0
+	fi
+	case " ${operations} " in
+	*" target-check "*) bomb "target-check must be used alone." ;;
+	esac
+	minix_target_check
 
 	sanitycheck
 

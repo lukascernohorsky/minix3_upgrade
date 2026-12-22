@@ -7,6 +7,7 @@ This development project is moving MINIX 3 to the NetBSD 11 userland while retai
 ## Start here
 
 - [Build MINIX and create boot images](docs/minix3/BUILD.md)
+- [32-bit and planned native 64-bit build targets](docs/minix3/ARCHITECTURE.md)
 - [Install from USB or CD, or reinstall an existing system](docs/minix3/INSTALL.md)
 - [Run tests in QEMU and read GitHub Actions results](docs/minix3/TESTING.md)
 - [Troubleshoot builds, boot and installation](docs/minix3/TROUBLESHOOTING.md)

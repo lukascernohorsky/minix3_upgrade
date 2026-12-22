@@ -7,6 +7,7 @@ Vývojová větev MINIXu 3 s přechodem na uživatelské prostředí NetBSD 11. 
 ## Kde začít
 
 - **Chci sestavit vlastní obraz:** [Sestavení a příprava obrazů](docs/minix3/BUILD.cs.md).
+- [32bitový a plánovaný nativní 64bitový cíl sestavení](docs/minix3/ARCHITECTURE.cs.md).
 - **Chci MINIX vyzkoušet nebo nainstalovat:** [Instalace z USB, z ISO a přeinstalace](docs/minix3/INSTALL.cs.md).
 - **Chci ověřit, že obrazy fungují:** [QEMU a GitHub Actions](docs/minix3/TESTING.cs.md).
 - **MINIX nenabootuje nebo nevidí disk:** [Diagnostika](docs/minix3/TROUBLESHOOTING.cs.md).

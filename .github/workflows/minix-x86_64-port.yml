@@ -1,0 +1,37 @@
+name: MINIX isolated x86-64 port checks
+on:
+  push:
+    branches: [arch/x86_64]
+  pull_request:
+    branches: [arch/x86_64]
+  workflow_dispatch:
+    inputs:
+      target_bits:
+        description: Native build.sh readiness check (64-bit port not qualified yet)
+        type: choice
+        options: ['32', '64']
+        default: '32'
+permissions:
+  contents: read
+jobs:
+  architecture-contract:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate native build selection and IPC data model
+        shell: sh
+        run: sh releasetools/test_x86_build_target.sh
+      - name: Check explicitly selected native target
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TARGET_BITS: ${{ inputs.target_bits }}
+        shell: sh
+        run: |
+          case "$TARGET_BITS" in
+            32) sh build.sh -m i386 -a i386 target-check ;;
+            64) sh build.sh -m amd64 -a x86_64 target-check ;;
+            *) exit 2 ;;
+          esac

@@ -4,6 +4,13 @@
 
 [README](../../README.md) · [Installation](INSTALL.md) · [Testing](TESTING.md)
 
+## Select the target
+
+Use the native NetBSD-style `build.sh -m i386 -a i386` for current
+32-bit builds. The [native 64-bit port](ARCHITECTURE.md) is isolated
+on `arch/x86_64`; `-m amd64 -a x86_64` remains explicitly unqualified.
+A 64-bit EFI loader is not a 64-bit kernel.
+
 ## 1. Host and source checkout
 
 The reference host is **Ubuntu 22.04 on amd64**, as used by GitHub Actions. The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
