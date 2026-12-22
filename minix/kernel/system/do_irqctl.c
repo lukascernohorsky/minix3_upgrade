@@ -12,6 +12,9 @@
 #include "kernel/system.h"
 
 #include <minix/endpoint.h>
+#if defined(__i386__) && defined(USE_APIC)
+#include "kernel/arch/i386/apic.h"
+#endif
 
 #if USE_IRQCTL
 
@@ -169,6 +172,22 @@ static int generic_handler(irq_hook_t * hook)
   /* Build notification message and return. */
   mini_notify(proc_addr(HARDWARE), hook->proc_nr_e);
   return(hook->policy & IRQ_REENABLE);
+}
+
+/* Separate kernel-call capability: only PCI may publish firmware routes. */
+int
+do_irqroute(struct proc *caller, message *m_ptr)
+{
+    (void)caller;
+#if defined(__i386__) && defined(USE_APIC)
+    if (!machine.apic_enabled)
+        return ENOSYS;
+    return ioapic_configure_irq(m_ptr->m_lsys_krn_sys_irqctl.vector,
+        m_ptr->m_lsys_krn_sys_irqctl.policy);
+#else
+    (void)m_ptr;
+    return ENOSYS;
+#endif
 }
 
 #endif /* USE_IRQCTL */

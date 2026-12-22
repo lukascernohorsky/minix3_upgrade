@@ -209,6 +209,7 @@ void system_init(void)
   map(SYS_SIGRETURN, do_sigreturn);	/* return from POSIX-style signal */
 
   /* Device I/O. */
+  map(SYS_IRQROUTE, do_irqroute);
   map(SYS_IRQCTL, do_irqctl);  		/* interrupt control operations */
 #if defined(__i386__)
   map(SYS_DEVIO, do_devio);   		/* inb, inw, inl, outb, outw, outl */

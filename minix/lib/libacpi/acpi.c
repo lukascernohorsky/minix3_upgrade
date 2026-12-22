@@ -27,7 +27,8 @@ acpi_init(void)
  *				IRQ handling				     *
  *===========================================================================*/
 int
-acpi_get_irq(unsigned bus, unsigned dev, unsigned pin)
+acpi_get_irq_route(unsigned bus, unsigned dev, unsigned pin,
+    unsigned *mode)
 {
 	int err;
 	message m;
@@ -50,7 +51,16 @@ acpi_get_irq(unsigned bus, unsigned dev, unsigned pin)
 	if ((err = ipc_sendrec(acpi_ep, &m)) != OK)
 		panic("libacpi: error %d while receiving from ACPI\n", err);
 
+	*mode = ((struct acpi_get_irq_resp *)&m)->mode;
 	return ((struct acpi_get_irq_resp *)&m)->irq;
+}
+
+int
+acpi_get_irq(unsigned bus, unsigned dev, unsigned pin)
+{
+	unsigned mode;
+
+	return acpi_get_irq_route(bus, dev, pin, &mode);
 }
 
 /*

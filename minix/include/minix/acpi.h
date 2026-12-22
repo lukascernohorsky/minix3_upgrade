@@ -25,7 +25,8 @@ struct acpi_get_irq_req {
 struct acpi_get_irq_resp {
 	endpoint_t 	m_source; /* message header */
 	i32_t		irq;
-	u32_t		__padding[7];
+	u32_t		mode;
+	u32_t		__padding[6];
 };
 
 /* message format for pci bridge mappings to acpi */
@@ -45,4 +46,6 @@ struct acpi_map_bridge_resp {
 
 int acpi_init(void);
 int acpi_get_irq(unsigned bus, unsigned dev, unsigned pin);
+int acpi_get_irq_route(unsigned bus, unsigned dev, unsigned pin,
+    unsigned *mode);
 void acpi_map_bridge(unsigned int pbnr, unsigned int dev, unsigned int sbnr);

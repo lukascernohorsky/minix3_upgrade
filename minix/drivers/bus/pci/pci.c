@@ -6,7 +6,9 @@ Configure devices on the PCI bus
 Created:	Jan 2000 by Philip Homburg <philip@cs.vu.nl>
 */
 #include <minix/acpi.h>
+#include <minix/com.h>
 #include <minix/chardriver.h>
+#include <minix/syslib.h>
 #include <minix/driver.h>
 #include <minix/param.h>
 #include <minix/rs.h>
@@ -889,21 +891,26 @@ do_isabridge(int busind)
 }
 
 static int
-derive_irq(struct pcidev * dev, int pin)
+derive_irq(struct pcidev * dev, int pin, unsigned *mode)
 {
 	struct pcidev * parent_bridge;
 	int slot;
 
-	parent_bridge = &pcidev[pcibus[get_busind(dev->pd_busnr)].pb_devind];
+	int bus = get_busind(dev->pd_busnr);
+
+	if (bus < 0 || pcibus[bus].pb_devind < 0 ||
+	    pcibus[bus].pb_devind >= nr_pcidev)
+		return -1;
+	parent_bridge = &pcidev[pcibus[bus].pb_devind];
 
 	/*
 	 * We don't support PCI-Express, no ARI, decode the slot of the device
 	 * and mangle the pin as the device is behind a bridge
 	 */
-	slot = ((dev->pd_func) >> 3) & 0x1f;
+	slot = dev->pd_dev;
 
-	return acpi_get_irq(parent_bridge->pd_busnr,
-			parent_bridge->pd_dev, (pin + slot) % 4);
+	return acpi_get_irq_route(parent_bridge->pd_busnr,
+			parent_bridge->pd_dev, (pin + slot) % 4, mode);
 }
 
 static void
@@ -914,17 +921,26 @@ record_irq(int devind)
 	ilr= __pci_attr_r8(devind, PCI_ILR);
 	ipr= __pci_attr_r8(devind, PCI_IPR);
 
-	if (ipr && machine.apic_enabled) {
+	if (ipr >= 1 && ipr <= 4 && machine.apic_enabled) {
 		int irq;
+		unsigned mode;
 
-		irq = acpi_get_irq(pcidev[devind].pd_busnr,
-				pcidev[devind].pd_dev, ipr - 1);
+		irq = acpi_get_irq_route(pcidev[devind].pd_busnr,
+				pcidev[devind].pd_dev, ipr - 1, &mode);
 
 		if (irq < 0)
-			irq = derive_irq(&pcidev[devind], ipr - 1);
+			irq = derive_irq(&pcidev[devind], ipr - 1, &mode);
 
 		if (irq >= 0) {
-			ilr = irq;
+			message m = {0};
+			int r;
+
+			m.m_lsys_krn_sys_irqctl.vector = irq;
+			m.m_lsys_krn_sys_irqctl.policy = mode;
+			r = _kernel_call(SYS_IRQROUTE, &m);
+			if (r != OK)
+				printf("PCI: rejected GSI %d mode %u: %d\n", irq, mode, r);
+			ilr = r == OK ? irq : PCI_ILR_UNKNOWN;
 			__pci_attr_w8(devind, PCI_ILR, ilr);
 			if (debug)
 				printf("PCI: ACPI IRQ %d for "

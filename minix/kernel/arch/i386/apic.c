@@ -5,6 +5,7 @@
 
 #include <unistd.h>
 #include <minix/portio.h>
+#include <minix/com.h>
 
 #include <minix/syslib.h>
 #include <machine/cmos.h>
@@ -117,6 +118,9 @@ struct irq {
 };
 
 static struct irq io_apic_irq[NR_IRQ_VECTORS];
+/* Persist a firmware route independently of the current driver hooks. */
+static unsigned char irq_route[NR_IRQ_VECTORS];
+#define IRQ_ROUTE_VALID 0x80
 
 /* 
  * to make APIC work if SMP is not configured, we need to set the maximal number
@@ -1128,42 +1132,53 @@ int apic_single_cpu_init(void)
 }
 #endif
 
-static eoi_method_t set_eoi_method(unsigned irq)
+static unsigned
+ioapic_irq_mode(unsigned irq)
 {
-	/*
-	 * in APIC mode the lowest 16 IRQs are reserved for legacy (E)ISA edge
-	 * triggered interrupts. All the rest is for PCI level triggered
-	 * interrupts
-	 */
-	if (irq < 16)
-		return ioapic_eoi_edge;
-	else
-		return ioapic_eoi_level;
+	if (irq_route[irq] & IRQ_ROUTE_VALID)
+		return irq_route[irq] & ~IRQ_ROUTE_VALID;
+	/* Retain legacy ISA and PCI defaults when there is no firmware route. */
+	return irq < 16 ? 0 : IRQ_ROUTE_LEVEL | IRQ_ROUTE_LOW;
 }
 
-void set_irq_redir_low(unsigned irq, u32_t * low)
+int
+ioapic_configure_irq(unsigned irq, unsigned mode)
 {
-	u32_t val = 0;
+	unsigned i;
 
-	/* clear the polarity, trigger, mask and vector fields */
-	val &= ~(APIC_ICR_VECTOR | APIC_ICR_INT_MASK |
-			APIC_ICR_TRIGGER | APIC_ICR_INT_POLARITY);
+	if (irq >= NR_IRQ_VECTORS ||
+	    (mode & ~(IRQ_ROUTE_LEVEL | IRQ_ROUTE_LOW)))
+		return EINVAL;
+	for (i = 0; i < nioapics; i++)
+		if (io_apic[i].gsi_base <= irq &&
+		    irq - io_apic[i].gsi_base < io_apic[i].pins)
+			break;
+	if (i == nioapics)
+		return ENXIO;
 
-	if (irq < 16) {
-		/* ISA active-high */
-		val &= ~APIC_ICR_INT_POLARITY;
-		/* ISA edge triggered */
-		val &= ~APIC_ICR_TRIGGER;
-	}
-	else {
-		/* PCI active-low */
-		val |= APIC_ICR_INT_POLARITY;
-		/* PCI level triggered */
+	/* Never rewrite an active pin or replace a registered shared route. */
+	if ((irq_route[irq] || io_apic_irq[irq].ioa) &&
+	    mode != ioapic_irq_mode(irq))
+		return EBUSY;
+	irq_route[irq] = IRQ_ROUTE_VALID | mode;
+	return OK;
+}
+
+static eoi_method_t set_eoi_method(unsigned irq)
+{
+	return (ioapic_irq_mode(irq) & IRQ_ROUTE_LEVEL) ?
+	    ioapic_eoi_level : ioapic_eoi_edge;
+}
+
+void set_irq_redir_low(unsigned irq, u32_t *low)
+{
+	unsigned mode = ioapic_irq_mode(irq);
+	u32_t val = io_apic_irq[irq].vector;
+
+	if (mode & IRQ_ROUTE_LEVEL)
 		val |= APIC_ICR_TRIGGER;
-	}
-
-	val |= io_apic_irq[irq].vector;
-
+	if (mode & IRQ_ROUTE_LOW)
+		val |= APIC_ICR_INT_POLARITY;
 	*low = val;
 }
 

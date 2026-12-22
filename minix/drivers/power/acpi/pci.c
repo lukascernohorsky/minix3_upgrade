@@ -1,4 +1,5 @@
 #include <minix/driver.h>
+#include <minix/com.h>
 #include <acpi.h>
 #include <assert.h>
 #include <minix/acpi.h>
@@ -14,6 +15,7 @@
 struct pci_bridge {
 	ACPI_HANDLE		handle;
 	int			irqtable[IRQ_TABLE_ENTRIES];
+	unsigned		irqmode[IRQ_TABLE_ENTRIES];
 	int			primary_bus;
 	int			secondary_bus;
 	unsigned		device;
@@ -134,23 +136,37 @@ void do_get_irq(message *m)
 		irq = bridge->irqtable[dev * PCI_MAX_PINS + pin];
 
 	((struct acpi_get_irq_resp *)m)->irq = irq;
+	((struct acpi_get_irq_resp *)m)->mode = irq < 0 ? 0 :
+	    bridge->irqmode[dev * PCI_MAX_PINS + pin];
 }
 
 static void add_irq(struct pci_bridge * bridge,
 			unsigned dev,
 			unsigned pin,
-			UINT32 gsi)
+			UINT32 gsi, unsigned mode)
 {
 	/* PCI's current interrupt-line ABI reserves 255 as unknown. */
 	if (dev >= PCI_MAX_DEVICES || pin >= PCI_MAX_PINS || gsi >= 255)
 		return;
 
 	bridge->irqtable[dev * PCI_MAX_PINS + pin] = gsi;
+	bridge->irqmode[dev * PCI_MAX_PINS + pin] = mode;
+}
+
+static int
+route_mode(unsigned trigger, unsigned polarity)
+{
+	if ((trigger != ACPI_LEVEL_SENSITIVE && trigger != ACPI_EDGE_SENSITIVE) ||
+	    (polarity != ACPI_ACTIVE_HIGH && polarity != ACPI_ACTIVE_LOW))
+		return -1;
+	return (trigger == ACPI_LEVEL_SENSITIVE ? IRQ_ROUTE_LEVEL : 0) |
+	    (polarity == ACPI_ACTIVE_LOW ? IRQ_ROUTE_LOW : 0);
 }
 
 static ACPI_STATUS get_irq_resource(ACPI_RESOURCE *res, void *context)
 {
 	struct irq_resource * ires = (struct irq_resource *) context;
+	int mode;
 
 	/* _PRT SourceIndex selects a descriptor, not a member of its IRQ list. */
 	if (ires->resource_index++ != ires->tbl->SourceIndex)
@@ -160,18 +176,20 @@ static ACPI_STATUS get_irq_resource(ACPI_RESOURCE *res, void *context)
 		ACPI_RESOURCE_IRQ *irq;
 
 		irq = &res->Data.Irq;
-		if (irq->InterruptCount != 1)
+		mode = route_mode(irq->Triggering, irq->Polarity);
+		if (irq->InterruptCount != 1 || mode < 0)
 			return AE_OK;
 		add_irq(ires->bridge, ires->tbl->Address >> 16, ires->tbl->Pin,
-				irq->Interrupts[0]);
+				irq->Interrupts[0], mode);
 	} else if (res->Type == ACPI_RESOURCE_TYPE_EXTENDED_IRQ) {
 		ACPI_RESOURCE_EXTENDED_IRQ *irq;
 
 		irq = &res->Data.ExtendedIrq;
-		if (irq->InterruptCount != 1)
+		mode = route_mode(irq->Triggering, irq->Polarity);
+		if (irq->InterruptCount != 1 || mode < 0)
 			return AE_OK;
 		add_irq(ires->bridge, ires->tbl->Address >> 16, ires->tbl->Pin,
-				irq->Interrupts[0]);
+				irq->Interrupts[0], mode);
 	}
 
 	return AE_OK;
@@ -225,7 +243,7 @@ static ACPI_STATUS get_pci_irq_routing(struct pci_bridge * bridge)
 
 		if (*(char*)tbl->Source == '\0') {
 			add_irq(bridge, tbl->Address >> 16,
-					tbl->Pin, tbl->SourceIndex);
+					tbl->Pin, tbl->SourceIndex, IRQ_ROUTE_LEVEL | IRQ_ROUTE_LOW);
 			continue;
 		}
 

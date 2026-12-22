@@ -267,7 +267,10 @@
 #  define SYS_PADCONF (KERNEL_CALL + 57)	/* sys_padconf() */
 
 /* Total */
-#define NR_SYS_CALLS	58	/* number of kernel calls */
+#  define SYS_IRQROUTE (KERNEL_CALL + 58)	/* firmware PCI IRQ routing */
+#define IRQ_ROUTE_LEVEL 0x01
+#define IRQ_ROUTE_LOW   0x02
+#define NR_SYS_CALLS	59	/* number of kernel calls */
 
 #define SYS_CALL_MASK_SIZE BITMAP_CHUNKS(NR_SYS_CALLS)
 

@@ -41,9 +41,15 @@ typedef struct { unsigned Address; } ACPI_DEVICE_INFO;
 #define METHOD_NAME__CRS "_CRS"
 #define PCI_MAX_DEVICES 32
 #define PCI_MAX_PINS 4
+#define IRQ_ROUTE_LEVEL 1
+#define IRQ_ROUTE_LOW 2
+#define ACPI_LEVEL_SENSITIVE 0
+#define ACPI_EDGE_SENSITIVE 1
+#define ACPI_ACTIVE_HIGH 0
+#define ACPI_ACTIVE_LOW 1
 #define ACPI_RESOURCE_TYPE_IRQ 1
 #define ACPI_RESOURCE_TYPE_EXTENDED_IRQ 2
-typedef struct { unsigned InterruptCount; unsigned Interrupts[2]; } ACPI_RESOURCE_IRQ;
+typedef struct { unsigned InterruptCount, Triggering, Polarity; unsigned Interrupts[2]; } ACPI_RESOURCE_IRQ;
 typedef ACPI_RESOURCE_IRQ ACPI_RESOURCE_EXTENDED_IRQ;
 typedef struct { unsigned Type; union { ACPI_RESOURCE_IRQ Irq; ACPI_RESOURCE_EXTENDED_IRQ ExtendedIrq; } Data; } ACPI_RESOURCE;
 typedef unsigned char u8_t;
@@ -54,6 +60,7 @@ struct pci_bridge {
     int primary_bus, secondary_bus;
     struct pci_bridge *parent, *children[PCI_MAX_DEVICES];
     int irqtable[PCI_MAX_DEVICES * PCI_MAX_PINS];
+    unsigned irqmode[PCI_MAX_DEVICES * PCI_MAX_PINS];
 };
 struct irq_resource { struct pci_bridge *bridge; ACPI_PCI_ROUTING_TABLE *tbl; UINT32 resource_index; };
 static struct pci_bridge pci_root_bridge;
@@ -117,7 +124,7 @@ static ACPI_STATUS AcpiWalkResources(ACPI_HANDLE h, const char *method,
     assert(strcmp(method, "_CRS") == 0);
     ACPI_RESOURCE io = {0};
     ACPI_RESOURCE irq = {.Type = ACPI_RESOURCE_TYPE_EXTENDED_IRQ,
-                         .Data.ExtendedIrq = {1, {16, 77}}};
+                         .Data.ExtendedIrq = {1, ACPI_LEVEL_SENSITIVE, ACPI_ACTIVE_HIGH, {16, 77}}};
     assert(fn(&io, ctx) == AE_OK);
     return fn(&irq, ctx);
 }
@@ -130,12 +137,15 @@ int main(void) {
             return 1;
         }
     assert(outstanding == 0);
-    add_irq(&pci_root_bridge, 0, 0, 256);
+    assert(pci_root_bridge.irqmode[0] == IRQ_ROUTE_LEVEL);
+    assert(route_mode(ACPI_EDGE_SENSITIVE, ACPI_ACTIVE_LOW) == IRQ_ROUTE_LOW);
+    assert(route_mode(5, ACPI_ACTIVE_LOW) == -1);
+    add_irq(&pci_root_bridge, 0, 0, 256, 0);
     assert(pci_root_bridge.irqtable[0] == 16);
     ACPI_PCI_ROUTING_TABLE t = {.SourceIndex = 1};
     struct irq_resource r = {&pci_root_bridge, &t, 0};
     ACPI_RESOURCE irq = {.Type = ACPI_RESOURCE_TYPE_IRQ,
-                         .Data.Irq = {2, {9, 10}}};
+                         .Data.Irq = {2, ACPI_LEVEL_SENSITIVE, ACPI_ACTIVE_LOW, {9, 10}}};
     assert(get_irq_resource(&irq, &r) == AE_OK);
     assert(get_irq_resource(&irq, &r) == AE_OK);
     assert(pci_root_bridge.irqtable[0] == 16);

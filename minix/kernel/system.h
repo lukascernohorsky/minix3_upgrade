@@ -108,9 +108,11 @@ int do_privctl(struct proc * caller, message *m_ptr);
 #define do_privctl NULL
 #endif
 
+int do_irqroute(struct proc *caller, message *m_ptr);
 int do_irqctl(struct proc * caller, message *m_ptr);
 #if ! USE_IRQCTL
 #define do_irqctl NULL
+#define do_irqroute NULL
 #endif
 
 int do_devio(struct proc * caller, message *m_ptr);
