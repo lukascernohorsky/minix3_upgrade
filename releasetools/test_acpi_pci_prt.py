@@ -12,6 +12,10 @@ pci = Path(sys.argv[1]) if len(sys.argv) > 1 else root / "pci.c"
 reader = re.search(
     r"^static ACPI_STATUS get_pci_irq_routing\(.*?^}", pci.read_text(), re.M | re.S
 ).group()
+helpers = re.search(
+    r"^static void add_irq\(.*?(?=^static ACPI_STATUS get_pci_irq_routing)",
+    pci.read_text(), re.M | re.S,
+).group()
 table_layout = re.search(
     r"^typedef struct acpi_pci_routing_table\b.*?} ACPI_PCI_ROUTING_TABLE;",
     (root / "include/acrestyp.h").read_text(), re.M | re.S
@@ -37,6 +41,12 @@ typedef struct { unsigned Address; } ACPI_DEVICE_INFO;
 #define METHOD_NAME__CRS "_CRS"
 #define PCI_MAX_DEVICES 32
 #define PCI_MAX_PINS 4
+#define ACPI_RESOURCE_TYPE_IRQ 1
+#define ACPI_RESOURCE_TYPE_EXTENDED_IRQ 2
+typedef struct { unsigned InterruptCount; unsigned Interrupts[2]; } ACPI_RESOURCE_IRQ;
+typedef ACPI_RESOURCE_IRQ ACPI_RESOURCE_EXTENDED_IRQ;
+typedef struct { unsigned Type; union { ACPI_RESOURCE_IRQ Irq; ACPI_RESOURCE_EXTENDED_IRQ ExtendedIrq; } Data; } ACPI_RESOURCE;
+typedef unsigned char u8_t;
 """ + table_layout + r"""
 struct pci_bridge {
     ACPI_HANDLE handle;
@@ -45,7 +55,7 @@ struct pci_bridge {
     struct pci_bridge *parent, *children[PCI_MAX_DEVICES];
     int irqtable[PCI_MAX_DEVICES * PCI_MAX_PINS];
 };
-struct irq_resource { struct pci_bridge *bridge; ACPI_PCI_ROUTING_TABLE *tbl; };
+struct irq_resource { struct pci_bridge *bridge; ACPI_PCI_ROUTING_TABLE *tbl; UINT32 resource_index; };
 static struct pci_bridge pci_root_bridge;
 static int table_status, fail_info;
 static unsigned outstanding;
@@ -81,6 +91,7 @@ static ACPI_STATUS AcpiGetIrqRoutingTable(ACPI_HANDLE h, ACPI_BUFFER *out) {
         t->Length = entry;
         t->Address = (UINT64)(i / PCI_MAX_PINS) << 16;
         t->Pin = i % PCI_MAX_PINS;
+        t->SourceIndex = 1;
         memcpy((char *)t + offsetof(ACPI_PCI_ROUTING_TABLE, Source), name, sizeof(name));
     }
     return AE_OK;
@@ -93,27 +104,22 @@ static ACPI_STATUS AcpiGetObjectInfo(ACPI_HANDLE h, ACPI_DEVICE_INFO **i) {
     outstanding++;
     return AE_OK;
 }
-static void add_irq(struct pci_bridge *b, unsigned dev, unsigned pin, unsigned irq) {
-    assert(dev < PCI_MAX_DEVICES && pin < PCI_MAX_PINS);
-    b->irqtable[dev * PCI_MAX_PINS + pin] = irq;
-}
+""" + helpers + r"""
 static ACPI_STATUS AcpiGetHandle(ACPI_HANDLE h, const char *name, ACPI_HANDLE *out) {
     (void)h;
     assert(strcmp(name, "\\_SB_.GSIA") == 0);
     *out = NULL;
     return AE_OK;
 }
-static ACPI_STATUS get_irq_resource(void *unused, void *ctx) {
-    (void)unused;
-    struct irq_resource *r = ctx;
-    add_irq(r->bridge, r->tbl->Address >> 16, r->tbl->Pin, 16);
-    return AE_OK;
-}
 static ACPI_STATUS AcpiWalkResources(ACPI_HANDLE h, const char *method,
-                                ACPI_STATUS (*fn)(void *, void *), void *ctx) {
+                                ACPI_STATUS (*fn)(ACPI_RESOURCE *, void *), void *ctx) {
     (void)h;
     assert(strcmp(method, "_CRS") == 0);
-    return fn(NULL, ctx);
+    ACPI_RESOURCE io = {0};
+    ACPI_RESOURCE irq = {.Type = ACPI_RESOURCE_TYPE_EXTENDED_IRQ,
+                         .Data.ExtendedIrq = {1, {16, 77}}};
+    assert(fn(&io, ctx) == AE_OK);
+    return fn(&irq, ctx);
 }
 """ + reader + r"""
 int main(void) {
@@ -124,6 +130,15 @@ int main(void) {
             return 1;
         }
     assert(outstanding == 0);
+    add_irq(&pci_root_bridge, 0, 0, 256);
+    assert(pci_root_bridge.irqtable[0] == 16);
+    ACPI_PCI_ROUTING_TABLE t = {.SourceIndex = 1};
+    struct irq_resource r = {&pci_root_bridge, &t, 0};
+    ACPI_RESOURCE irq = {.Type = ACPI_RESOURCE_TYPE_IRQ,
+                         .Data.Irq = {2, {9, 10}}};
+    assert(get_irq_resource(&irq, &r) == AE_OK);
+    assert(get_irq_resource(&irq, &r) == AE_OK);
+    assert(pci_root_bridge.irqtable[0] == 16);
     table_status = AE_NOT_FOUND;
     assert(get_pci_irq_routing(&pci_root_bridge) == AE_OK);
     assert(outstanding == 0);
