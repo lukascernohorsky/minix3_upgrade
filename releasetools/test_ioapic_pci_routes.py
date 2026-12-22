@@ -70,4 +70,61 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["cc", "-std=c99", "-Wall", "-Wextra", "-Werror",
                     str(work / "test.c"), "-o", str(work / "test")], check=True)
     subprocess.run([str(work / "test")], check=True)
-print("IOAPIC PCI route polarity, trigger and conflicts passed")
+# Compile the actual message-construction block, not a second implementation.
+# The installed MINIX clang treats the partial aggregate initializer {0}
+# as a missing-field error. Require explicit whole-object initialization
+# even on host GCC, which makes an exception for {0}.
+pci = (root / "minix/drivers/bus/pci/pci.c").read_text()
+start = pci.index("if (irq >= 0) {", pci.index("static void\nrecord_irq("))
+end = pci.index("if (r != OK)", start)
+route_send = pci[start + len("if (irq >= 0) {"):end]
+assert "memset(&m, 0, sizeof(m));" in route_send
+ipc = (root / "minix/include/minix/ipc.h").read_text()
+payload = re.search(
+    r"typedef struct \{[^{}]*\} mess_lsys_krn_sys_irqctl;", ipc
+).group()
+# MINIX message starts with two ints followed by a 56-byte union. Use the
+# actual request payload and check every byte sent to the kernel.
+send_fixture = r"""
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+#define SYS_IRQROUTE 0x63a
+""" + payload + r"""
+typedef struct {
+    int m_source, m_type;
+    union {
+        mess_lsys_krn_sys_irqctl m_lsys_krn_sys_irqctl;
+        unsigned char raw[56];
+    };
+} message;
+static int _kernel_call(int call, message *m)
+{
+    message expected;
+    memset(&expected, 0, sizeof(expected));
+    expected.m_lsys_krn_sys_irqctl.vector = 16;
+    expected.m_lsys_krn_sys_irqctl.policy = 1;
+    assert(call == SYS_IRQROUTE);
+    assert(sizeof(*m) == 64);
+    assert(memcmp(m, &expected, sizeof(*m)) == 0);
+    return 17;
+}
+static int send_route(int irq, unsigned mode)
+{
+""" + route_send + r"""
+    return r;
+}
+int main(void)
+{
+    assert(send_route(16, 1) == 17);
+    return 0;
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    work = Path(tmp)
+    (work / "send.c").write_text(send_fixture)
+    subprocess.run(["cc", "-std=gnu99", "-Wall", "-Wextra",
+                    "-Wmissing-field-initializers", "-Werror",
+                    str(work / "send.c"), "-o", str(work / "send")], check=True)
+    subprocess.run([str(work / "send")], check=True)
+print("IOAPIC PCI route polarity, trigger, conflicts and message initialization passed")

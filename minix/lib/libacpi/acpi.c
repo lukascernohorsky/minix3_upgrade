@@ -1,6 +1,7 @@
 #define _SYSTEM
 
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 
 #include <minix/acpi.h>
@@ -43,6 +44,7 @@ acpi_get_irq_route(unsigned bus, unsigned dev, unsigned pin,
 		}
 	}
 
+	memset(&m, 0, sizeof(m));
 	((struct acpi_get_irq_req *)&m)->hdr.request = ACPI_REQ_GET_IRQ;
 	((struct acpi_get_irq_req *)&m)->bus = bus;
 	((struct acpi_get_irq_req *)&m)->dev = dev;
@@ -51,8 +53,9 @@ acpi_get_irq_route(unsigned bus, unsigned dev, unsigned pin,
 	if ((err = ipc_sendrec(acpi_ep, &m)) != OK)
 		panic("libacpi: error %d while receiving from ACPI\n", err);
 
-	*mode = ((struct acpi_get_irq_resp *)&m)->mode;
-	return ((struct acpi_get_irq_resp *)&m)->irq;
+	err = ((struct acpi_get_irq_resp *)&m)->irq;
+	*mode = err < 0 ? 0 : ((struct acpi_get_irq_resp *)&m)->mode;
+	return err;
 }
 
 int
@@ -81,6 +84,7 @@ acpi_map_bridge(unsigned int pbnr, unsigned int dev, unsigned int sbnr)
 		}
 	}
 
+	memset(&m, 0, sizeof(m));
 	((struct acpi_map_bridge_req *)&m)->hdr.request = ACPI_REQ_MAP_BRIDGE;
 	((struct acpi_map_bridge_req *)&m)->primary_bus = pbnr;
 	((struct acpi_map_bridge_req *)&m)->secondary_bus = sbnr;
