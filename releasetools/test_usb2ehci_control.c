@@ -79,28 +79,37 @@ static void builder(void)
 		assert(!page.word[SETUP/4+i] && !page.word[DATA/4+i]);
 		assert(!page.word[STATUS/4+i]);
 	}
-	assert(usb2_ehci_complete(&page,USB2_GET_DESCRIPTOR)==USB2_PENDING);
+	assert(usb2_ehci_complete(&page,PHYS,USB2_GET_DESCRIPTOR,0,0)==USB2_PENDING);
 	page.word[TOKEN(SETUP)] &= ~0x7fff0080U;
 	page.word[TOKEN(DATA)] &= ~0x7fff0080U;
 	page.word[TOKEN(STATUS)] &= ~0x80U;
-	assert(usb2_ehci_complete(&page,USB2_GET_DESCRIPTOR)==USB2_TRANSFER);
+	assert(usb2_ehci_complete(&page,PHYS,USB2_GET_DESCRIPTOR,0,0)==USB2_TRANSFER);
 	data[0]=18; data[1]=1; data[7]=64;
-	assert(usb2_ehci_complete(&page,USB2_GET_DESCRIPTOR)==USB2_OK);
+	assert(usb2_ehci_complete(&page,PHYS,USB2_GET_DESCRIPTOR,0,0)==USB2_OK);
 	page.word[TOKEN(DATA)] |= 1U<<16;
-	assert(usb2_ehci_complete(&page,USB2_GET_DESCRIPTOR)==USB2_TRANSFER);
+	assert(usb2_ehci_complete(&page,PHYS,USB2_GET_DESCRIPTOR,0,0)==USB2_TRANSFER);
 	page.word[TOKEN(DATA)] &= ~(1U<<16);
 	page.word[TOKEN(STATUS)] |= 0x40;
-	assert(usb2_ehci_complete(&page,USB2_GET_DESCRIPTOR)==USB2_TRANSFER);
+	assert(usb2_ehci_complete(&page,PHYS,USB2_GET_DESCRIPTOR,0,0)==USB2_TRANSFER);
 
 	assert(usb2_ehci_build(&page,PHYS,USB2_SET_ADDRESS,0,127)==USB2_OK);
 	assert(!memcmp(setup,address,sizeof(address)));
 	assert(page.word[SETUP/4]==PHYS+STATUS);
 	assert(page.word[TOKEN(STATUS)]==(1U<<31|1U<<15|3U<<10|1U<<8|0x80));
 	for(i=0;i<13;i++) assert(!page.word[DATA/4+i]);
-	assert(usb2_ehci_complete(&page,USB2_SET_ADDRESS)==USB2_PENDING);
+	assert(usb2_ehci_complete(&page,PHYS,USB2_SET_ADDRESS,0,127)==USB2_PENDING);
 	page.word[TOKEN(SETUP)] &= ~0x7fff0080U;
 	page.word[TOKEN(STATUS)] &= ~0x80U;
-	assert(usb2_ehci_complete(&page,USB2_SET_ADDRESS)==USB2_OK);
+	assert(usb2_ehci_complete(&page,PHYS,USB2_SET_ADDRESS,0,127)==USB2_OK);
+	/* Regression: zero/unsubmitted memory has zero completion status
+	 * but is not a valid submission. Reject mismatched intent and links. */
+	assert(usb2_ehci_complete(&page,PHYS,USB2_SET_ADDRESS,0,126)==USB2_TRANSFER);
+	assert(usb2_ehci_complete(&page,PHYS+4096,USB2_SET_ADDRESS,0,127)==USB2_TRANSFER);
+	page.word[SETUP/4] = 1;
+	assert(usb2_ehci_complete(&page,PHYS,USB2_SET_ADDRESS,0,127)==USB2_TRANSFER);
+	memset(&page,0,sizeof(page));
+	assert(usb2_ehci_complete(&page,PHYS,USB2_SET_ADDRESS,0,127)==USB2_TRANSFER);
+	assert(usb2_ehci_complete(&page,PHYS,USB2_GET_DESCRIPTOR,0,0)==USB2_TRANSFER);
 	assert(usb2_ehci_build(&page,PHYS,USB2_GET_DESCRIPTOR,1,0)==USB2_OK);
 	assert((page.word[1]&127)==1);
 	assert(usb2_ehci_build(&page,PHYS+1,USB2_GET_DESCRIPTOR,0,0)==USB2_INVALID);
@@ -119,7 +128,7 @@ int main(void)
 	builder();
 	init();
 	assert(usb2_ehci_prepare(&b,4096,1,&page,PHYS)==USB2_OK);
-	assert(usb2_ehci_complete(&page,USB2_GET_DESCRIPTOR)==USB2_PENDING);
+	assert(usb2_ehci_complete(&page,PHYS,USB2_GET_DESCRIPTOR,0,0)==USB2_PENDING);
 	pci |=4;
 	assert(usb2_ehci_prepare(&b,4096,1,&page,PHYS)==USB2_PORT_BUSY);
 	init(); regs[0x20/4]=0x20;

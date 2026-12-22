@@ -76,9 +76,10 @@ struct usb2_ehci_page {
 enum usb2_result usb2_ehci_build(struct usb2_ehci_page *, uint32_t,
 	enum usb2_ehci_request, unsigned, unsigned);
 /* Inspect only after DMA quiescence. Never treat a completed token alone
- * as proof of a valid descriptor or successful address assignment. */
+ * as proof of a valid descriptor or successful address assignment. Supply
+ * the original lease physical address and exact submitted request arguments. */
 enum usb2_result usb2_ehci_complete(const volatile struct usb2_ehci_page *,
-	enum usb2_ehci_request);
+	uint32_t, enum usb2_ehci_request, unsigned, unsigned);
 enum usb2_result usb2_ehci_prepare(const struct usb2_bus *, uint32_t,
 	unsigned, struct usb2_ehci_page *, uint32_t);
 

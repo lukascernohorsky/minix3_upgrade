@@ -257,3 +257,11 @@ lease. If a stop proof fails, quarantine the lease and report failure.
 A real QEMU USB device must return a valid descriptor and acknowledge
 SET_ADDRESS before advancing to general enumeration or physical Eee
 PC testing. Default and automatic RS restarts must stay non-invasive.
+
+The completion decoder additionally verifies the original lease physical
+address, device address and request against immutable QH/qTD links,
+endpoint parameters, PIDs and setup packet bytes before interpreting
+writeback tokens. A zero or unrelated page cannot masquerade as a
+successful SET_ADDRESS. This does not distinguish an identical stale
+submission by itself; the future lease/submit lifecycle must enforce
+unique ownership and ensure quiescence.
