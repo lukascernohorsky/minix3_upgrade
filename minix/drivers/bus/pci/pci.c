@@ -932,9 +932,10 @@ record_irq(int devind)
 			irq = derive_irq(&pcidev[devind], ipr - 1, &mode);
 
 		if (irq >= 0) {
-			message m = {0};
+			message m;
 			int r;
 
+			memset(&m, 0, sizeof(m));
 			m.m_lsys_krn_sys_irqctl.vector = irq;
 			m.m_lsys_krn_sys_irqctl.policy = mode;
 			r = _kernel_call(SYS_IRQROUTE, &m);
