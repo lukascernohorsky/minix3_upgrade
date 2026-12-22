@@ -161,6 +161,7 @@ jobs:
           done
           sh releasetools/test_usb_storage_limits.sh
           sh releasetools/test_xhci_ring.sh
+          sh releasetools/test_usb2hcd.sh
           python3 releasetools/test_apic_idt_layout.py
           python3 releasetools/test_ramdisk_acpi_start.py
           python3 releasetools/test_acpi_pci_prt.py
