@@ -44,7 +44,7 @@ sys.exit(23 if case in os.environ["FAIL_CASES"].split() else 0)
 
 
 class RunCases(unittest.TestCase):
-    def run_cases(self, failures=""):
+    def run_cases(self, failures="", mode="all"):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             shutil.copyfile(RUNNER, root / RUNNER.name)
@@ -52,7 +52,7 @@ class RunCases(unittest.TestCase):
             (root / "vars").write_bytes(b"pristine")
             out = root / "logs"
             proc = subprocess.run(
-                ["bash", str(root / RUNNER.name), "dummy.iso", "code", str(root / "vars"), str(out)],
+                ["bash", str(root / RUNNER.name), "dummy.iso", "code", str(root / "vars"), str(out), mode],
                 env={**os.environ, "TMPDIR": tmp, "FAIL_CASES": failures},
                 text=True, capture_output=True, timeout=30)
             lines = (out / "uefi-install-results.tsv").read_text().splitlines()
@@ -74,6 +74,26 @@ class RunCases(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(len(results), 12)
         self.assertEqual(set(results.values()), {("PASS", "0")})
+
+    def test_independent_lanes_exactly_cover_original_suite(self):
+        rc, original = self.run_cases()
+        primary_rc, primary = self.run_cases(mode="primary")
+        secondary_rc, secondary = self.run_cases(mode="secondary")
+        self.assertEqual((rc, primary_rc, secondary_rc), (0, 0, 0))
+        self.assertEqual(len(primary), 8)
+        self.assertEqual(len(secondary), 4)
+        self.assertFalse(set(primary) & set(secondary))
+        self.assertEqual({**primary, **secondary}, original)
+
+    def test_group_failure_is_not_hidden(self):
+        rc, results = self.run_cases("uefi-install-second", mode="secondary")
+        self.assertEqual(rc, 1)
+        self.assertEqual(results["uefi-install-second"], ("FAIL", "23"))
+        self.assertEqual(len(results), 4)
+        rc, results = self.run_cases("uefi-install", mode="primary")
+        self.assertEqual(rc, 1)
+        self.assertEqual(results["uefi-install"], ("FAIL", "23"))
+        self.assertEqual(len(results), 8)
 
     def test_ide_and_posix_failures_do_not_hide_ahci(self):
         rc, results = self.run_cases("uefi-installed-ide-boot uefi-installed")

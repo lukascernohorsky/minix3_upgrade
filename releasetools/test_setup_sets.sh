@@ -45,13 +45,13 @@ PYMANIFEST
 pax()
 {
     case "$1" in
-        -Oz)
-            test "$#" -eq 5 && test "$2" = -E && test "$3" = 0 &&
-                test "$4" = -f || return 2
+        -O)
+            test "$#" -eq 3 && test "$2" = -E && test "$3" = 0 || return 2
             case ${listing_mode:-normal} in
                 partial-error) printf '%s\n' partial; return 3 ;;
                 empty) return 0 ;;
-                normal) tar -tzf "$5" ;;
+                early-success) printf '%s\n' partial; return 0 ;;
+                normal) tar -tf - ;;
                 *) return 2 ;;
             esac
             ;;
@@ -128,7 +128,7 @@ test "$(tar -tzf "$dir/minix-base.tgz" | wc -c)" -gt 1024
 (
     trap '' XFSZ
     ulimit -f 1
-    test "$(check_sets "$dir")" = 3
+    test "$(check_sets "$dir" 2>/dev/null)" = 3
 )
 cp "$work/base.tgz" "$dir/minix-base.tgz"
 refresh_manifest
@@ -139,6 +139,26 @@ reject
 listing_mode=empty
 reject
 listing_mode=normal
+test "$(check_sets "$dir")" = 3
+# A valid tar listing can end before gzip checks its CRC. Even a consumer
+# that exits successfully without reading the stream must not hide a
+# corrupt gzip trailer (with a matching SHA512 manifest).
+cp "$dir/minix-base.tgz" "$work/trailer-original.tgz"
+python3 - "$dir/minix-base.tgz" <<'PYCRC'
+from pathlib import Path
+import sys
+p = Path(sys.argv[1])
+b = bytearray(p.read_bytes())
+b[-8] ^= 1
+p.write_bytes(b)
+PYCRC
+refresh_manifest
+listing_mode=early-success
+reject
+listing_mode=normal
+reject
+cp "$work/trailer-original.tgz" "$dir/minix-base.tgz"
+refresh_manifest
 test "$(check_sets "$dir")" = 3
 rm "$dir/minix-base.count"
 reject

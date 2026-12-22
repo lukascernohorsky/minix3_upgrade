@@ -4,9 +4,43 @@ import ast
 import hashlib
 import os
 import pathlib
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
+
+
+class BIOSArchiveDeadlineTest(unittest.TestCase):
+    def setUp(self):
+        path = pathlib.Path(__file__).with_name("test_minix_bios.py")
+        names = {"archive_progress", "archive_deadline", "timeout_kind"}
+        nodes = [n for n in ast.parse(path.read_text()).body
+                 if isinstance(n, ast.FunctionDef) and n.name in names]
+        self.assertEqual(len(nodes), len(names))
+        self.ns = {"re": re}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), str(path), "exec"), self.ns)
+
+    def test_only_new_archive_markers_refresh_deadline(self):
+        progress = self.ns["archive_deadline"]
+        seen = set()
+        sha = "Setup verification: SHA512 minix-base.tgz"
+        pax = "Setup verification: archive minix-base.tgz"
+        self.assertEqual(progress(100, 900, 180, sha, seen), (280, [sha]))
+        self.assertEqual(progress(200, 900, 280, sha, seen), (280, []))
+        self.assertEqual(progress(250, 900, 280, sha + "\n" + pax, seen),
+                         (430, [pax]))
+        self.assertEqual(progress(420, 900, 430, "unrelated progress", seen),
+                         (430, []))
+        late = "Setup verification: archive minix-kernel.tgz"
+        self.assertEqual(progress(890, 900, 899, late, seen), (900, [late]))
+        self.assertEqual(progress(900, 900, 900, late, seen), (900, []))
+
+    def test_installer_deadline_is_not_authentication(self):
+        kind = self.ns["timeout_kind"]
+        self.assertEqual(kind("installer", True), "installer-timeout")
+        self.assertEqual(kind("authenticate", True), "authentication")
+        self.assertEqual(kind("boot", False), "pre-kernel-timeout")
+        self.assertEqual(kind("boot", True), "guest-timeout")
 
 
 class BIOSUSBInstallTest(unittest.TestCase):
