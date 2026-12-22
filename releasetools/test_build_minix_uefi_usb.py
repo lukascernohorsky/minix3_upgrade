@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise the actual USB packager with small stand-ins for the build tools."""
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -25,6 +26,9 @@ TOOLS = {
       esac""",
     "nbpwd_mkdb": ":",
     "nbawk": 'exec awk "$@"',
+    "nbcksum": '''test "$1" = -a && test "$2" = sha512
+        shift 2
+        exec sha512sum --tag "$@"''',
     "nbmtree": "cat",
     "nbtoproto": 'cat > "$4"',
     "nbmkfs.mfs": """case "$*" in
@@ -98,8 +102,12 @@ class PackagerTest(unittest.TestCase):
             (boot / name).write_bytes(b"boot fixture")
         sets = self.obj / "releasedir/i386/binary/sets"
         sets.mkdir(parents=True)
-        for name in ("minix-base.tgz", "MD5", "SHA512"):
-            (sets / name).touch()
+        payload = b"fixture set archive"
+        (sets / "minix-base.tgz").write_bytes(payload)
+        (sets / "MD5").write_text("fixture")
+        manifest = sets / "SHA512"
+        expected = f"SHA512 (minix-base.tgz) = {hashlib.sha512(payload).hexdigest()}\n"
+        manifest.write_text(expected)
 
         loader = self.src / "releasetools/build_minix_efi.sh"
         loader.write_text("""exec python3 - "$1" "$2" <<'PYEFI'
@@ -143,6 +151,12 @@ with open(sys.argv[7], "wb") as f:
     f.write(data)
     f.truncate(4096)
 """)
+        manifest.write_text("SHA512 (minix-base.tgz) = " + "0" * 128 + "\n")
+        result = self.invoke_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Bundled installation sets do not match", result.stderr)
+        self.assertFalse(self.output.exists())
+        manifest.write_text(expected)
         result = self.invoke_builder()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn("Going to build Minix", result.stdout)

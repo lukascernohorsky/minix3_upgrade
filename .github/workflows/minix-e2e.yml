@@ -260,6 +260,7 @@ jobs:
             test -x "$toolroot/bin/nbmake" &&
               test -x "$toolroot/bin/i586-elf32-minix-clang" &&
               test -x "$toolroot/bin/i586-elf32-minix-addr2line" &&
+              test -x "$toolroot/bin/nbcksum" &&
               test -x "$toolroot/bin/nbmkfs.mfs" &&
               test -x "$toolroot/bin/nbpartition" &&
               test -x "$toolroot/bin/nbinstallboot" &&

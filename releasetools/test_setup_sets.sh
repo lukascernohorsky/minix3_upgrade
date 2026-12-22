@@ -4,7 +4,7 @@ set -eu
 src=minix/commands/setup/setup.sh
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-sed -n '/^check_sets()/,/^)/p; /^extract_sets()/,/^)/p' "$src" > "$work/helpers"
+sed -n '/^check_set_checksums()/,/^)/p; /^check_sets()/,/^)/p; /^extract_sets()/,/^)/p' "$src" > "$work/helpers"
 . "$work/helpers"
 dir=$work/sets
 target=$work/target
@@ -15,6 +15,33 @@ reject()
     if check_sets "$dir"; then echo "accepted invalid media" >&2; exit 1; fi
     test "$(cat "$target/marker")" = untouched
 }
+# Host fixture for the actual native cksum -a sha512 -q file interface.
+# Use real SHA512 bytes, not a canned success; a late producer error is
+# deliberately injected after the correct digest has already been printed.
+cksum()
+{
+    [ "$#" = 4 ] && [ "$1" = -a ] && [ "$2" = sha512 ] &&
+        [ "$3" = -q ] || return 2
+    python3 - "$4" <<'PYCKSUM' || return 1
+import hashlib
+import pathlib
+import sys
+print(hashlib.sha512(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())
+PYCKSUM
+    [ "${checksum_mode:-normal}" = normal ]
+}
+refresh_manifest()
+(
+    cd "$dir" || exit 1
+    python3 - <<'PYMANIFEST'
+import hashlib
+import pathlib
+with open("SHA512", "w") as out:
+    for path in sorted(pathlib.Path(".").glob("*.tgz")):
+        print(f"SHA512 ({path.name}) = {hashlib.sha512(path.read_bytes()).hexdigest()}",
+              file=out)
+PYMANIFEST
+)
 pax()
 {
     case "$1" in
@@ -43,6 +70,47 @@ for name in minix-base minix-kernel; do
     echo '    1' > "$dir/$name.count"
     echo 1025 > "$dir/$name.size"
 done
+# This was accepted by the old helper: all archives are readable and have
+# valid metadata, but the manifest is absent.
+reject
+refresh_manifest
+test "$(check_sets "$dir")" = 3
+cp "$dir/SHA512" "$work/manifest"
+: > "$dir/SHA512"
+reject
+head -n 1 "$work/manifest" > "$dir/SHA512"
+reject
+cp "$work/manifest" "$dir/SHA512"
+head -n 1 "$work/manifest" >> "$dir/SHA512"
+reject
+sed '1s/SHA512 /MD5 /' "$work/manifest" > "$dir/SHA512"
+reject
+sed '1s/ = .*$/ = 1234/' "$work/manifest" > "$dir/SHA512"
+reject
+sed '1s/ (minix/ (..\/minix/' "$work/manifest" > "$dir/SHA512"
+reject
+sed '1s/minix-base.tgz/unknown.tgz/' "$work/manifest" > "$dir/SHA512"
+reject
+sed '1s/$/ /' "$work/manifest" > "$dir/SHA512"
+reject
+sed '1s/ = .*$/ = 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000/' "$work/manifest" > "$dir/SHA512"
+reject
+cp "$work/manifest" "$dir/SHA512"
+checksum_mode=late-error
+reject
+checksum_mode=normal
+# A different but well-formed gzip/tar, with the old size metadata and
+# original manifest, must be rejected before the first destructive action.
+cp "$dir/minix-base.tgz" "$work/original-base.tgz"
+echo 'different but valid content' > "$work/archive/minix-base"
+tar -czf "$dir/minix-base.tgz" -C "$work/archive" minix-base
+reject
+cp "$work/original-base.tgz" "$dir/minix-base.tgz"
+cp "$dir/minix-base.tgz" "$dir/minix-extra.tgz"
+echo 1 > "$dir/minix-extra.count"
+echo 1025 > "$dir/minix-extra.size"
+reject
+rm "$dir/minix-extra.tgz" "$dir/minix-extra.count" "$dir/minix-extra.size"
 test "$(check_sets "$dir")" = 3
 # An optical RAM root can have less free space than the pathname listing.
 # Cap regular file output at 1 KiB (pipes are not subject to this limit).
@@ -55,6 +123,7 @@ while [ "$i" -lt 100 ]; do
     i=$((i + 1))
 done
 tar -czf "$dir/minix-base.tgz" -C "$work/large" .
+refresh_manifest
 test "$(tar -tzf "$dir/minix-base.tgz" | wc -c)" -gt 1024
 (
     trap '' XFSZ
@@ -62,6 +131,7 @@ test "$(tar -tzf "$dir/minix-base.tgz" | wc -c)" -gt 1024
     test "$(check_sets "$dir")" = 3
 )
 cp "$work/base.tgz" "$dir/minix-base.tgz"
+refresh_manifest
 # A successful consumer must not mask a failed producer, even after it
 # has emitted a plausible listing, and an empty listing remains invalid.
 listing_mode=partial-error
@@ -79,8 +149,10 @@ echo 1025 > "$dir/minix-kernel.size"
 mv "$dir/minix-base.tgz" "$work/saved"
 reject
 echo broken > "$dir/minix-base.tgz"
+refresh_manifest
 reject
 mv "$work/saved" "$dir/minix-base.tgz"
+refresh_manifest
 failure=9
 if extract_sets "$dir" "$target"; then exit 1; fi
 test "$(wc -l < "$work/calls")" -eq 1
@@ -118,9 +190,11 @@ echo 1025 > "$dir/minix-base.size"
 cp "$dir/minix-kernel.tgz" "$work/kernel.tgz"
 printf '%s\n' 'valid gzip, not a tar archive' | gzip > "$dir/minix-kernel.tgz"
 gzip -t "$dir/minix-kernel.tgz"
+refresh_manifest
 reject
 if preformat; then exit 1; fi
 cp "$work/kernel.tgz" "$dir/minix-kernel.tgz"
+refresh_manifest
 preformat
 test "$(cat "$target/marker")" = untouched
 echo 'Setup archive fixtures passed'

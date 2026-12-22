@@ -445,6 +445,66 @@ uefi_preflight_target()
     uefi_disk_is_empty
 )
 
+# Release makesums uses NetBSD cksum -a sha512, producing one
+# "SHA512 (name.tgz) = digest" record per set. Validate the complete
+# manifest before invoking cksum: no missing, duplicate or unrelated paths,
+# and never feed an unchecked manifest to cksum -c (which accepts other
+# algorithms and opens the paths contained in the input).
+check_set_checksums()
+(
+    cd "$1" || exit 1
+    [ -f SHA512 ] && [ -r SHA512 ] && [ -s SHA512 ] || {
+        echo "Missing or empty installation SHA512 manifest." >&2
+        exit 1
+    }
+    records=$(LC_ALL=C awk '
+        BEGIN {
+            for (i = 2; i < ARGC; i++) {
+                name = substr(ARGV[i], 3)
+                if (name !~ /^[A-Za-z0-9][A-Za-z0-9._+-]*\.tgz$/)
+                    invalid = 1
+                files[name] = 1
+                delete ARGV[i]
+            }
+        }
+        {
+            if (NF != 4 || $1 != "SHA512" || $3 != "=" ||
+                $2 !~ /^\([A-Za-z0-9][A-Za-z0-9._+-]*\.tgz\)$/ ||
+                length($4) != 128 || $4 !~ /^[0-9a-f]+$/) {
+                invalid = 1
+                next
+            }
+            name = substr($2, 2, length($2) - 2)
+            if ($0 != "SHA512 (" name ") = " $4 ||
+                !(name in files) || ++seen[name] != 1) {
+                invalid = 1
+                next
+            }
+            print name, $4
+        }
+        END {
+            for (name in files)
+                if (seen[name] != 1)
+                    invalid = 1
+            if (invalid)
+                exit 1
+        }' SHA512 ./*.tgz) || {
+        echo "Invalid or incomplete installation SHA512 manifest." >&2
+        exit 1
+    }
+    # Keep only the small manifest in memory; cksum streams the archive.
+    # Check its exit status separately, even if it printed a full digest.
+    while IFS=' ' read -r name expected; do
+        digest=$(LC_ALL=C cksum -a sha512 -q "./$name") &&
+            [ "$digest" = "$expected" ] || {
+            echo "Installation set SHA512 verification failed: $name" >&2
+            exit 1
+        }
+    done <<EOF
+$records
+EOF
+)
+
 # The installed HDD also ships /bin/setup, but has no distribution sets.
 # Check before autopart or the first write to a dedicated EFI disk.
 check_sets()
@@ -463,6 +523,7 @@ check_sets()
         esac
         [ -s "${file%.*}.tgz" ] || exit 1
     done
+    check_set_checksums "$dir" || exit 1
     for archive in "$dir"/*.tgz; do
         for meta in "${archive%.tgz}.count" "${archive%.tgz}.size"; do
             awk 'NF != 1 || $1 !~ /^[0-9]+$/ || $1 < 1 {exit 1}
