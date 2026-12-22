@@ -166,9 +166,15 @@ test_options(void)
 		{"usb2hcd", "port=1", "controller=27cc", "reset=1", "reset=1"},
 		{"usb2hcd", "port=1", "controller=27cc", "require=both", "require=both"},
 	};
+	char *prepare[] = {"usb2hcd", "port=2", "controller=27CC",
+	    "reset=1", "require=both", "prepare=descriptor", "prepare=descriptor"};
+	char *prepare_only[] = {"usb2hcd", "prepare=descriptor"};
 	unsigned i;
+	assert(!usb2_parse_options(2, prepare_only, &o));
+	assert(usb2_parse_options(6, prepare, &o) && o.prepare_descriptor);
+	assert(!usb2_parse_options(7, prepare, &o));
 	assert(usb2_parse_options(1, inspect, &o));
-	assert(!o.reset && !o.port && !o.product);
+	assert(!o.reset && !o.port && !o.product && !o.prepare_descriptor);
 	assert(usb2_parse_options(3, reset, &o));
 	assert(o.reset && !o.port && !o.product && o.require_both);
 	assert(usb2_parse_options(5, valid, &o));

@@ -515,6 +515,8 @@ usb2_parse_options(int argc, char *const *argv, struct usb2_options *out)
 		    strcmp(argv[i], "reset=0") == 0)) {
 			o.reset = argv[i][6] == '1';
 			reset_seen = 1;
+		} else if (!o.prepare_descriptor && strcmp(argv[i], "prepare=descriptor") == 0) {
+			o.prepare_descriptor = 1;
 		} else if (!o.require_both && strcmp(argv[i], "require=both") == 0) {
 			o.require_both = 1;
 		} else if (!o.product && strncmp(argv[i], "controller=", 11) == 0 &&
@@ -530,6 +532,8 @@ usb2_parse_options(int argc, char *const *argv, struct usb2_options *out)
 	}
 	if ((o.port || o.product) &&
 	    (!o.port || !o.product || !o.reset || !o.require_both))
+		return 0;
+	if (o.prepare_descriptor && !o.port)
 		return 0;
 	*out = o;
 	return 1;

@@ -164,3 +164,96 @@ cleanup. QEMU guest/hardware results remain pending. The next implementation
 stage will allocate DMA-safe empty schedules, test start/stop, and only
 then submit a control transfer for obtaining the first device descriptor
 and assigning an address.
+
+## Stage 3: EHCI endpoint-zero control queue preparation (DMA disabled)
+
+This stage constructs native EHCI hardware layouts for the standard
+high-speed endpoint-zero GET_DESCRIPTOR (18-byte device descriptor) and
+SET_ADDRESS request. The async queue head is self-linked, the setup,
+optional IN and opposite-direction status qTDs have explicit data
+toggles and terminating links, and a short IN routes to status. The
+completion decoder rejects active or errored qTDs, residual lengths and
+invalid device descriptor length/type/max-packet fields. SET_ADDRESS is
+only constructed for address zero and a new address 1–127; the caller
+must wait for completion of its status phase before using the new
+address and honor the USB address recovery interval. There is no
+address transition in this release.
+
+The only newly exposed service option is a **preparation** test in the
+same disposable QEMU guest as stage 2, using an EHCI high-speed port
+only. A fresh explicit start is required:
+
+```sh
+minix-service up /service/usb2hcd -config /etc/system.conf.d/usb2hcd -args 'require=both reset=1 controller=293a port=1 prepare=descriptor'
+minix-service down usb2hcd
+```
+
+As before inspect the IDs and port before choosing them and do not test
+on a necessary USB device. Run this in a fresh guest rather than reusing
+the stage-2 reset state. The service allocates one contiguous 4 KiB
+page, checks its 32-bit physical address and alignment, re-reads halted
+controller state, disabled schedules, interrupts and PCI bus master,
+and checks the uniquely enabled EHCI device on the selected port.
+It builds the GET_DESCRIPTOR queue in that page and releases it
+without writing any queue address into hardware or enabling DMA.
+The expected line is:
+
+```text
+usb2hcd: EHCI GET_DESCRIPTOR queue prepared; DMA activation blocked (no persistent lease)
+```
+
+This is not a successful USB transaction. The completion decoder and
+SET_ADDRESS construction are exercised only by host C fixtures, not
+device responses. UHCI data transfers, address assignment on a live
+device, IRQ operation, USB storage and HID still are not implemented.
+No guest QEMU runtime or physical test is claimed.
+
+### Required system change before starting any DMA
+
+The current MINIX tree cannot guarantee that controller-owned pages
+remain allocated if the driver dies before it can quiesce hardware:
+
+* `minix/lib/libsys/alloc_util.c`: `alloc_contig` maps ordinary
+  process-owned contiguous pages and obtains the physical address with
+  `sys_umap`; `free_contig` unmaps them.
+* `minix/servers/vm/exit.c`: `do_exit` calls `free_proc`, which
+  releases all process mappings. The older VM_ADDDMA/DELDMA/GETDMA
+  message numbers and declarations are present, but no matching
+  VM CALLMAP/handlers exist.
+* `minix/drivers/bus/pci/pci.c`: `_pci_release` clears the owner's
+  reservation flag without disabling bus mastering; RS cleanup calls
+  `pci_del_acl` only during service cleanup, not as a VM page-free fence.
+
+A bounded normal stop in driver code alone cannot close this death
+race. The minimum follow-up should introduce a device-bound DMA lease
+with VM-owned pinned pages (or an equivalent separate persistent owner),
+not merely an ordinary contiguous process mapping. Only a service with
+a valid exclusive PCI reservation may create a lease. Record endpoint
+generation, PCI device identity, physical span and state. Preserve
+physical allocation on exit, restart or live-update independently of
+the original virtual mapping. Restrict mappings to the lease owner and
+prevent duplicate ownership. PCI/RS cleanup must block new ownership
+before quiescence and revoke MASTER in PCI command with readback, fence
+outstanding DMA using the device's stop/reset-confirmation mechanism,
+then VM may release the lease. A failed reset, hot-unplug ambiguity
+or unreadable config must leave the lease quarantined instead of
+allowing address reuse; don't free pages merely because the owner
+endpoint disappears. Lock ordering and synchronous IPC must avoid
+cycles among VM/PCI/RS/PM. Where an IOMMU is available, revoke/fence its
+device mappings as well; do not make an IOMMU a requirement for ICH7.
+
+Once the lease is implemented and independently tested for normal
+teardown, forced owner death, name/endpoint reuse, failure to stop,
+and subsequent RS restart, add actual async schedule submission:
+verify the selected port and firmware ownership, write the queue
+address with PCI MASTER still disabled, set up the required frame-list
+and segment registers, ensure descriptor visibility, enable MASTER
+with readback, then start RUN and async schedule. Poll bounded by a
+monotonic deadline and check controller/port errors. On every exit
+disable scheduling, verify async schedule inactive, halt and verify
+HCHalted, revoke MASTER with readback and fence outstanding accesses;
+only after that examine completion and release or rebuild the DMA
+lease. If a stop proof fails, quarantine the lease and report failure.
+A real QEMU USB device must return a valid descriptor and acknowledge
+SET_ADDRESS before advancing to general enumeration or physical Eee
+PC testing. Default and automatic RS restarts must stay non-invasive.

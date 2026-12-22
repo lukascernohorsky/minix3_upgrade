@@ -98,6 +98,8 @@ result_name(enum usb2_result result)
 	case USB2_PORT_BUSY: return "controller/port not quiesced";
 	case USB2_OVERCURRENT: return "port overcurrent";
 	case USB2_COMPANION: return "requires companion UHCI";
+	case USB2_PENDING: return "transfer pending";
+	case USB2_TRANSFER: return "transfer failed";
 	case USB2_UNSUPPORTED: return "port speed/routing unsupported";
 	default: return "unknown";
 	}
@@ -134,6 +136,8 @@ attach_one(int devind, uint16_t vendor, uint16_t device,
 		.cfg_read = cfg_read, .cfg_write = cfg_write, .delay_ms = delay_ms
 	};
 	enum usb2_result rc;
+	struct usb2_ehci_page *page;
+	phys_bytes physical;
 	uint16_t command;
 	uint32_t raw_bar;
 	int bar, cleanup = OK;
@@ -182,6 +186,26 @@ attach_one(int devind, uint16_t vendor, uint16_t device,
 	else
 		rc = reset ? usb2_reset(&bus, kind, r.size, &result) :
 		    usb2_inspect(&bus, kind, r.size, &result);
+	/* Opt-in descriptor construction after a selected high-speed reset.
+	 * No DMA or register pointer is installed; ordinary VM allocation is
+	 * not safe to publish to hardware until crash-proof pinning exists. */
+	if (port && rc == USB2_OK && options.prepare_descriptor) {
+		if (kind != USB2_EHCI || port_result.speed != USB2_SPEED_HIGH)
+			rc = USB2_UNSUPPORTED;
+		else {
+			page = alloc_contig(sizeof(*page), AC_ALIGN4K, &physical);
+			if (!page)
+				rc = USB2_IO;
+			else {
+				rc = usb2_ehci_prepare(&bus, r.size, port, page,
+				    (uint32_t)physical);
+				if (rc == USB2_OK)
+					printf("usb2hcd: EHCI GET_DESCRIPTOR queue prepared; DMA activation blocked (no persistent lease)\n");
+				if (free_contig(page, sizeof(*page)) != OK)
+					rc = USB2_IO;
+			}
+		}
+	}
 	if (!r.io)
 		cleanup = vm_unmap_phys(SELF, (void *)r.mmio, r.size);
 	if (port) {
@@ -261,7 +285,8 @@ sef_cb_init(int type, sef_init_info_t *UNUSED(info))
 	 * a busy or invalid BAR, bad port number, or missing companion
 	 * cannot begin a partly configured port-qualification run. */
 	if (port_mode) {
-		if (port_matches != 1 || ehci_found != 1)
+		if (port_matches != 1 || ehci_found != 1 ||
+		    (options.prepare_descriptor && port_kind != USB2_EHCI))
 			return EINVAL;
 		for (present = pci_first_dev(&devind, &vendor, &device);
 		    present == 1;
@@ -325,7 +350,7 @@ sef_cb_init(int type, sef_init_info_t *UNUSED(info))
 static void
 on_signal(int signo)
 {
-	/* No DMA allocations or IRQ hooks exist. BAR mappings were already
+	/* No live DMA allocations or IRQ hooks exist. BAR mappings were already
 	 * released at initialization, and RS releases PCI reservations. */
 	if (signo == SIGTERM)
 		sef_exit(0);

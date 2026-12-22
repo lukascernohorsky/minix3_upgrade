@@ -8,7 +8,7 @@ enum usb2_kind { USB2_NONE, USB2_UHCI, USB2_EHCI };
 enum usb2_result {
 	USB2_OK, USB2_INVALID, USB2_IO, USB2_TIMEOUT, USB2_FIRMWARE,
 	USB2_NO_DEVICE, USB2_PORT_BUSY, USB2_OVERCURRENT, USB2_COMPANION,
-	USB2_UNSUPPORTED
+	USB2_UNSUPPORTED, USB2_PENDING, USB2_TRANSFER
 };
 
 /* The register backend validates the BAR and every width/offset. No callback
@@ -35,7 +35,7 @@ struct usb2_info {
 
 struct usb2_options {
 	unsigned product, port;
-	int reset, require_both;
+	int reset, require_both, prepare_descriptor;
 };
 
 /* Parse explicit service arguments only, no boot monitor inheritance. */
@@ -59,5 +59,27 @@ enum usb2_result usb2_inspect(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, struct usb2_info *);
 enum usb2_result usb2_reset(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, struct usb2_info *);
+
+/* EHCI high-speed endpoint-zero requests. The page is physically
+ * contiguous, 4KiB aligned, and never shared with other DMA data. */
+#define USB2_EHCI_PAGE_SIZE 4096U
+#define USB2_EHCI_SETUP_QTD 0x80U
+#define USB2_EHCI_DATA_QTD 0xc0U
+#define USB2_EHCI_STATUS_QTD 0x100U
+#define USB2_EHCI_SETUP_BUF 0x180U
+#define USB2_EHCI_DATA_BUF 0x200U
+#define USB2_EHCI_TOKEN 8U
+enum usb2_ehci_request { USB2_GET_DESCRIPTOR, USB2_SET_ADDRESS };
+struct usb2_ehci_page {
+	uint32_t word[USB2_EHCI_PAGE_SIZE / sizeof(uint32_t)];
+};
+enum usb2_result usb2_ehci_build(struct usb2_ehci_page *, uint32_t,
+	enum usb2_ehci_request, unsigned, unsigned);
+/* Inspect only after DMA quiescence. Never treat a completed token alone
+ * as proof of a valid descriptor or successful address assignment. */
+enum usb2_result usb2_ehci_complete(const volatile struct usb2_ehci_page *,
+	enum usb2_ehci_request);
+enum usb2_result usb2_ehci_prepare(const struct usb2_bus *, uint32_t,
+	unsigned, struct usb2_ehci_page *, uint32_t);
 
 #endif
