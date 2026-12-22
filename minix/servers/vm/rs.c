@@ -88,6 +88,12 @@ int do_rs_prepare(message *m_ptr)
 	dst_e = m_ptr->m_lsys_vm_update.dst;
         sys_upd_flags = m_ptr->m_lsys_vm_update.flags;
 
+	/* Do not transfer an experimental lease or its VM allocator state
+	 * until VM/PCI/RS live-update recovery has been qualified. */
+	if (vm_dma_has_owner(src_e) || vm_dma_has_owner(dst_e) ||
+	    (vm_dma_has_any() && (src_e == VM_PROC_NR || dst_e == VM_PROC_NR)))
+		return EBUSY;
+
 	/* Lookup slots for source and destination process. */
 	if(vm_isokendpt(src_e, &src_p) != OK) {
 		printf("VM: do_rs_prepare: bad src endpoint %d\n", src_e);
@@ -158,6 +164,12 @@ int do_rs_update(message *m_ptr)
 	dst_e = m_ptr->m_lsys_vm_update.dst;
         sys_upd_flags = m_ptr->m_lsys_vm_update.flags;
         reply_e = m_ptr->m_source;
+
+	/* Do not transfer an experimental lease or its VM allocator state
+	 * until VM/PCI/RS live-update recovery has been qualified. */
+	if (vm_dma_has_owner(src_e) || vm_dma_has_owner(dst_e) ||
+	    (vm_dma_has_any() && (src_e == VM_PROC_NR || dst_e == VM_PROC_NR)))
+		return EBUSY;
 
 	/* Lookup slots for source and destination process. */
 	if(vm_isokendpt(src_e, &src_p) != OK) {
@@ -372,6 +384,8 @@ int do_rs_memctl(message *m_ptr)
 		r = map_pin_memory(vmp);
 		return r;
 	case VM_RS_MEM_MAKE_VM:
+		if (vm_dma_has_any())
+			return EBUSY;
 		r = rs_memctl_make_vm_instance(vmp);
 		return r;
 	case VM_RS_MEM_HEAP_PREALLOC:

@@ -1,4 +1,5 @@
 #include <sys/types.h>
+#include <string.h>
 
 #include <dev/pci/pciio.h>
 
@@ -36,6 +37,7 @@ reply(message *mp, int result)
 	int r;
 	message m;
 
+	memset(&m, 0, sizeof(m));
 	m.m_type= result;
 	r= ipc_send(mp->m_source, &m);
 	if (r != 0)
@@ -139,7 +141,7 @@ static void
 do_ids(message *mp)
 {
 	int r, devind;
-	u16_t vid, did;
+	u16_t vid = 0xffffU, did = 0xffffU;
 
 	devind= mp->m1_i1;
 
@@ -174,6 +176,10 @@ do_dev_name(message *mp)
 	name_len= mp->m7_i3;
 	name_gid= mp->m7_i4;
 
+	if (name_len <= 0) {
+		reply(mp, EINVAL);
+		return;
+	}
 	name= _pci_dev_name(vid, did);
 	if (name == NULL)
 	{
@@ -209,6 +215,10 @@ do_slot_name(message *mp)
 	name_len= mp->m1_i2;
 	gid= mp->m1_i3;
 
+	if (name_len <= 0) {
+		reply(mp, EINVAL);
+		return;
+	}
 	r= _pci_slot_name(devind, &name);
 	if (r != OK)
 	{
@@ -341,7 +351,7 @@ static void
 do_attr_r8(message *mp)
 {
 	int r, devind, port;
-	u8_t v;
+	u8_t v = (u8_t)-1;
 
 	devind= mp->m2_i1;
 	port= mp->m2_i2;
@@ -367,7 +377,7 @@ static void
 do_attr_r16(message *mp)
 {
 	int r, devind, port;
-	u16_t v;
+	u16_t v = (u16_t)-1;
 
 	devind= mp->m2_i1;
 	port= mp->m2_i2;
@@ -380,7 +390,7 @@ do_attr_r16(message *mp)
 			devind, port, r);
 	}
 	mp->m2_l1= v;
-	mp->m_type= OK;
+	mp->m_type= r;
 	r= ipc_send(mp->m_source, mp);
 	if (r != 0)
 	{
@@ -393,7 +403,7 @@ static void
 do_attr_r32(message *mp)
 {
 	int r, devind, port;
-	u32_t v;
+	u32_t v = (u32_t)-1;
 
 	devind= mp->m2_i1;
 	port= mp->m2_i2;
@@ -406,7 +416,7 @@ do_attr_r32(message *mp)
 			devind, port, r);
 	}
 	mp->m2_l1= v;
-	mp->m_type= OK;
+	mp->m_type= r;
 	r= ipc_send(mp->m_source, mp);
 	if (r != 0)
 	{
@@ -425,8 +435,8 @@ do_attr_w8(message *mp)
 	port= mp->m2_i2;
 	v= mp->m2_l1;
 
-	_pci_attr_w8(devind, port, v);
-	mp->m_type= OK;
+	r= _pci_attr_w8(devind, port, v);
+	mp->m_type= r;
 	r= ipc_send(mp->m_source, mp);
 	if (r != 0)
 	{
@@ -445,8 +455,8 @@ do_attr_w16(message *mp)
 	port= mp->m2_i2;
 	v= mp->m2_l1;
 
-	_pci_attr_w16(devind, port, v);
-	mp->m_type= OK;
+	r= _pci_attr_w16(devind, port, v);
+	mp->m_type= r;
 	r= ipc_send(mp->m_source, mp);
 	if (r != 0)
 	{
@@ -465,8 +475,8 @@ do_attr_w32(message *mp)
 	port= mp->m2_i2;
 	v= mp->m2_l1;
 
-	_pci_attr_w32(devind, port, v);
-	mp->m_type= OK;
+	r= _pci_attr_w32(devind, port, v);
+	mp->m_type= r;
 	r= ipc_send(mp->m_source, mp);
 	if (r != 0)
 	{
@@ -579,8 +589,7 @@ pci_ioctl(devminor_t minor, unsigned long request, endpoint_t endpt,
 			break;
 		}
 
-		_pci_attr_w32(devind, bdf.cfgreg.reg, bdf.cfgreg.val);
-		r = OK;
+		r = _pci_attr_w32(devind, bdf.cfgreg.reg, bdf.cfgreg.val);
 		break;
 	}
 	case PCI_IOC_BUSINFO:

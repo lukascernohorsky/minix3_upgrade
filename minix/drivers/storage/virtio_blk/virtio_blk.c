@@ -42,16 +42,15 @@ static struct virtio_device *blk_dev;
 static struct virtio_blk_config blk_config;
 
 struct virtio_feature blkf[] = {
-	{ "barrier",	VIRTIO_BLK_F_BARRIER,	0,	0	},
+	{ "barrier",	VIRTIO_BLK_F_BARRIER,	0,	1	},
 	{ "sizemax",	VIRTIO_BLK_F_SIZE_MAX,	0,	0	},
 	{ "segmax",	VIRTIO_BLK_F_SEG_MAX,	0,	0	},
-	{ "geometry",	VIRTIO_BLK_F_GEOMETRY,	0,	0	},
-	{ "read-only",	VIRTIO_BLK_F_RO,	0,	0	},
+	{ "geometry",	VIRTIO_BLK_F_GEOMETRY,	0,	1	},
+	{ "read-only",	VIRTIO_BLK_F_RO,	0,	1	},
 	{ "blocksize",	VIRTIO_BLK_F_BLK_SIZE,	0,	0	},
 	{ "scsi",	VIRTIO_BLK_F_SCSI,	0,	0	},
-	{ "flush",	VIRTIO_BLK_F_FLUSH,	0,	0	},
-	{ "topology",	VIRTIO_BLK_F_TOPOLOGY,	0,	0	},
-	{ "idbytes",	VIRTIO_BLK_ID_BYTES,	0,	0	}
+	{ "flush",	VIRTIO_BLK_F_FLUSH,	0,	1	},
+	{ "topology",	VIRTIO_BLK_F_TOPOLOGY,	0,	0	}
 };
 
 /* State information */
@@ -125,7 +124,7 @@ virtio_blk_open(devminor_t minor, int access)
 
 	/* Read only devices should only be mounted... read-only */
 	if ((access & BDEV_W_BIT) &&
-	    virtio_host_supports(blk_dev, VIRTIO_BLK_F_RO))
+	    virtio_guest_supports(blk_dev, VIRTIO_BLK_F_RO))
 		return EACCES;
 
 	/* Partition magic when opened the first time or re-opened after
@@ -357,7 +356,8 @@ virtio_blk_transfer(devminor_t minor, int write, u64_t position,
 	phys[1 + pcnt].vp_addr |= 1;
 
 	/* Send addresses to queue */
-	virtio_to_queue(blk_dev, 0, phys, 2 + pcnt, &tid);
+	if ((r = virtio_to_queue(blk_dev, 0, phys, 2 + pcnt, &tid)) != OK)
+		return r;
 
 	/* Wait for completion */
 	blockdriver_mt_sleep();
@@ -425,7 +425,7 @@ virtio_blk_geometry(devminor_t minor, struct part_geom *entry)
 		return;
 
 	/* Only if the host supports it */
-	if(!virtio_host_supports(blk_dev, VIRTIO_BLK_F_GEOMETRY))
+	if(!virtio_guest_supports(blk_dev, VIRTIO_BLK_F_GEOMETRY))
 		return;
 
 	entry->cylinders = blk_config.geometry.cylinders;
@@ -489,7 +489,7 @@ virtio_blk_flush(void)
 	thread_id_t tid = blockdriver_mt_get_tid();
 
 	/* Host may not support flushing */
-	if (!virtio_host_supports(blk_dev, VIRTIO_BLK_F_FLUSH))
+	if (!virtio_guest_supports(blk_dev, VIRTIO_BLK_F_FLUSH))
 		return EOPNOTSUPP;
 
 	/* Prepare the header */
@@ -497,7 +497,7 @@ virtio_blk_flush(void)
 	hdrs_vir[tid].type = VIRTIO_BLK_T_FLUSH;
 
 	/* Let this be a barrier if the host supports it */
-	if (virtio_host_supports(blk_dev, VIRTIO_BLK_F_BARRIER))
+	if (virtio_guest_supports(blk_dev, VIRTIO_BLK_F_BARRIER))
 		hdrs_vir[tid].type |= VIRTIO_BLK_T_BARRIER;
 
 	/* Header and status for the queue */
@@ -510,7 +510,9 @@ virtio_blk_flush(void)
 	phys[1].vp_addr |= 1;
 
 	/* Send flush request to queue */
-	virtio_to_queue(blk_dev, 0, phys, phys_cnt, &tid);
+	int r = virtio_to_queue(blk_dev, 0, phys, phys_cnt, &tid);
+	if (r != OK)
+		return r;
 
 	blockdriver_mt_sleep();
 
@@ -537,9 +539,9 @@ virtio_blk_terminate(void)
 static void
 virtio_blk_cleanup(void)
 {
-	/* Just free the memory we allocated */
-	virtio_blk_free_requests();
+	/* The device must release DMA access before returning request buffers. */
 	virtio_reset_device(blk_dev);
+	virtio_blk_free_requests();
 	virtio_free_queues(blk_dev);
 	virtio_free_device(blk_dev);
 	blk_dev = NULL;
@@ -598,12 +600,12 @@ virtio_blk_feature_setup(void)
 	 * FIXME: Besides the geometry, everything is just debug output
 	 * FIXME2: magic numbers
 	 */
-	if (virtio_host_supports(blk_dev, VIRTIO_BLK_F_SEG_MAX)) {
+	if (virtio_guest_supports(blk_dev, VIRTIO_BLK_F_SEG_MAX)) {
 		blk_config.seg_max = virtio_sread32(blk_dev, 12);
 		dprintf(("Seg Max: %d", blk_config.seg_max));
 	}
 
-	if (virtio_host_supports(blk_dev, VIRTIO_BLK_F_GEOMETRY)) {
+	if (virtio_guest_supports(blk_dev, VIRTIO_BLK_F_GEOMETRY)) {
 		blk_config.geometry.cylinders = virtio_sread16(blk_dev, 16);
 		blk_config.geometry.heads = virtio_sread8(blk_dev, 18);
 		blk_config.geometry.sectors = virtio_sread8(blk_dev, 19);
@@ -614,18 +616,18 @@ virtio_blk_feature_setup(void)
 					blk_config.geometry.sectors));
 	}
 
-	if (virtio_host_supports(blk_dev, VIRTIO_BLK_F_SIZE_MAX))
+	if (virtio_guest_supports(blk_dev, VIRTIO_BLK_F_SIZE_MAX))
 		dprintf(("Has size max"));
 
-	if (virtio_host_supports(blk_dev, VIRTIO_BLK_F_FLUSH))
+	if (virtio_guest_supports(blk_dev, VIRTIO_BLK_F_FLUSH))
 		dprintf(("Supports flushing"));
 
-	if (virtio_host_supports(blk_dev, VIRTIO_BLK_F_BLK_SIZE)) {
+	if (virtio_guest_supports(blk_dev, VIRTIO_BLK_F_BLK_SIZE)) {
 		blk_config.blk_size = virtio_sread32(blk_dev, 20);
 		dprintf(("Block Size: %d", blk_config.blk_size));
 	}
 
-	if (virtio_host_supports(blk_dev, VIRTIO_BLK_F_BARRIER))
+	if (virtio_guest_supports(blk_dev, VIRTIO_BLK_F_BARRIER))
 		dprintf(("Supports barrier"));
 
 	return 0;
@@ -634,12 +636,13 @@ virtio_blk_feature_setup(void)
 static int
 virtio_blk_config(void)
 {
-	u32_t sectors_low, sectors_high, size_mbs;
+	u32_t size_mbs;
 
 	/* capacity is always there */
-	sectors_low = virtio_sread32(blk_dev, 0);
-	sectors_high = virtio_sread32(blk_dev, 4);
-	blk_config.capacity = ((u64_t)sectors_high << 32) | sectors_low;
+	blk_config.capacity = virtio_sread64(blk_dev, 0);
+	if (blk_config.capacity == 0 ||
+	    blk_config.capacity > UINT64_MAX / VIRTIO_BLK_BLOCK_SIZE)
+		return EINVAL;
 
 	/* If this gets truncated, you have a big disk... */
 	size_mbs = (u32_t)(blk_config.capacity * 512 / 1024 / 1024);
@@ -675,7 +678,10 @@ virtio_blk_probe(int skip)
 		return r;
 	}
 
-	virtio_blk_config();
+	if ((r = virtio_blk_config()) != OK) {
+		virtio_blk_cleanup();
+		return r;
+	}
 
 	/* Let the host now that we are ready */
 	virtio_device_ready(blk_dev);

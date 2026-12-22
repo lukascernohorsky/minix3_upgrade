@@ -154,7 +154,7 @@
 #define 	AHCI_HBA_CAP_NP_SHIFT	0		/* Nr of Ports */
 #define 	AHCI_HBA_CAP_NP_MASK	0x1FL
 #define AHCI_HBA_GHC	1		/* Global Host Control */
-#define 	AHCI_HBA_GHC_AE		(1L << 31)	/* AHCI Enable */
+#define 	AHCI_HBA_GHC_AE		(1UL << 31)	/* AHCI Enable */
 #define 	AHCI_HBA_GHC_IE		(1L <<  1)	/* Interrupt Enable */
 #define 	AHCI_HBA_GHC_HR		(1L <<  0)	/* HBA Reset */
 #define AHCI_HBA_IS	2		/* Interrupt Status */
@@ -297,6 +297,7 @@ enum {
 #define FLAG_HAS_FUA		0x00000400	/* is WRITE DMA FUA EX sup.? */
 #define FLAG_HAS_NCQ		0x00000800	/* is NCQ supported? */
 #define FLAG_NCQ_MODE		0x00001000	/* issuing NCQ commands? */
+#define FLAG_DMA_UNSAFE		0x00002000	/* halt unconfirmed; do not reuse */
 
 /* Mapping between devices and ports. */
 #define NO_PORT		-1	/* this device maps to no port */

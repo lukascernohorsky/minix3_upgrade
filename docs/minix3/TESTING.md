@@ -2,7 +2,7 @@
 
 **English** | [Čeština](TESTING.cs.md)
 
-[README](../../README.md) · [Build](BUILD.md) · [Installation](INSTALL.md) · [Troubleshooting](TROUBLESHOOTING.md)
+[README](../../README.md) · [Build](BUILD.md) · [Installation](INSTALL.md) · [Troubleshooting](TROUBLESHOOTING.md) · [VirtIO](VIRTIO.md)
 
 Verify boot from the actual image. To prove installation works, start with a blank virtual disk, install the system, then start a new VM without installation media. Do not pass QEMU's `-kernel` option: it bypasses the bootloader being tested.
 

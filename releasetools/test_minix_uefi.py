@@ -83,6 +83,8 @@ parser.add_argument("--nvme-root", action="store_true",
 parser.add_argument("--usb-root", action="store_true",
                     help="experimental native USB root, no SATA or RAM-root fallback")
 parser.add_argument("--virtio-net", action="store_true", help="probe one restricted VirtIO NIC")
+parser.add_argument("--virtio-modern", action="store_true",
+                    help="require modern-only VirtIO PCI for selected disk and/or NIC")
 parser.add_argument("--poweroff", action="store_true",
                     help="require a guest-shutdown QMP event after checks")
 parser.add_argument("--require-acpi-service", action="store_true",
@@ -104,6 +106,9 @@ parser.add_argument("--reject", choices=("confirmation", "partitioned", "mounted
 for field in ("image", "code", "variables", "logdir"):
     parser.add_argument(field, type=Path)
 args = parser.parse_args()
+if args.virtio_modern and not (args.virtio or args.virtio_net):
+    parser.error("--virtio-modern requires --virtio or --virtio-net")
+virtio_mode = "disable-legacy=on,disable-modern=off" if args.virtio_modern else "disable-modern=on"
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
 if args.ahci_recovery:
     from qa_ahci_refresh import (guest_script, prepare_scratch, validate_inputs,
@@ -422,7 +427,7 @@ elif args.usb_root:
 elif args.virtio:
     medium_args = [
         "-drive", f"file={image},format=raw,if=none,id=virtio-disk,snapshot=on",
-        "-device", "virtio-blk-pci,disable-modern=on,drive=virtio-disk,bootindex=1",
+        "-device", f"virtio-blk-pci,{virtio_mode},drive=virtio-disk,bootindex=1",
     ]
 elif args.installed:
     medium_args = [
@@ -765,9 +770,13 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         "q35,accel=tcg" if args.runtime_check else "pc,accel=tcg", "-cpu", "qemu64",
         "-m", str(args.runtime_memory) if args.runtime_check else "3072" if (args.usb_install or args.ahci_recovery) else "512",
         "-display", "none", "-no-reboot",
+        # MINIX i386 cannot map BARs above 4 GiB. Ask OVMF to allocate
+        # this modern PCI qualification's MMIO window below 4 GiB.
+        *(["-fw_cfg", "name=opt/ovmf/X-PciMmio64Mb,string=0"]
+          if args.virtio_modern else []),
         *(["-vga", "none"] if os.environ.get("MINIX_TEST_HEADLESS") == "1" else []),
         *(["-netdev", "user,id=minixnet,restrict=on",
-           "-device", "virtio-net-pci,netdev=minixnet,disable-modern=on"]
+           "-device", f"virtio-net-pci,netdev=minixnet,{virtio_mode}"]
           if args.virtio_net else ["-nic", "none"]),
         "-smp", str(args.cpus),
         *(["-no-shutdown"] if args.runtime_check or args.poweroff else []),
@@ -1042,6 +1051,17 @@ if args.ahci_recovery:
         except (RuntimeError, OSError) as error:
             status.update(login=False, reason=str(error))
     recovery_directory.cleanup()
+if args.virtio_modern and status["login"]:
+    whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
+    expected = []
+    if args.virtio:
+        expected.append(r"virtio-blk: VirtIO 1\.x modern PCI transport")
+    if args.virtio_net:
+        expected.append(r"vio[0-9]+: VirtIO 1\.x modern PCI transport")
+    if not all(re.search(marker, whole_console) for marker in expected):
+        status.update(login=False, reason="Native modern VirtIO driver marker not observed")
+    else:
+        status["virtio_transport"] = "modern-only PCI; requested disk/network checks passed"
 (logdir / "uefi-boot-status.json").write_text(json.dumps(status, indent=2) + "\n")
 print(json.dumps(status), flush=True)
 if not status["login"]:
