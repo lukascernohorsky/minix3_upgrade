@@ -40,7 +40,7 @@ sed -n '/^uefi_gpt_create()/,/^)/p' minix/commands/setup/setup.sh > "$work/creat
 . "$work/initial"
 . "$work/minors"
 . "$work/create"
-sed -n '/^uefi_gpt_existing()/,/^)/p; /^uefi_gpt_snapshot()/,/^)/p; /^uefi_gpt_unchanged()/,/^)/p; /^uefi_gpt_reinstall_ready()/,/^)/p' minix/commands/setup/setup.sh > "$work/reinstall"
+sed -n '/^uefi_compare_region()/,/^}/p; /^uefi_gpt_existing()/,/^)/p; /^uefi_gpt_snapshot()/,/^)/p; /^uefi_gpt_unchanged()/,/^)/p; /^uefi_gpt_reinstall_ready()/,/^)/p' minix/commands/setup/setup.sh > "$work/reinstall"
 . "$work/reinstall"
 if ! stat -f %z "$work/create" >/dev/null 2>&1; then
     stat() { command stat -c %s "$3"; }
@@ -103,6 +103,15 @@ uefi_gpt_original=$(uefi_gpt_existing "$uefi_disk" "$uefi_backup_dir")
 test "$uefi_gpt_original" = "$before"
 uefi_gpt_snapshot "$uefi_disk" "$uefi_backup_dir"
 uefi_gpt_reinstall_ready
+# Even a complete stream with a late read error cannot verify either GPT.
+for failed_skip in 0 $((512*1024*1024/512-2048)); do
+    dd() {
+        command dd "$@" || return 1
+        case " $* " in *" skip=$failed_skip "*) return 1 ;; esac
+    }
+    if uefi_gpt_unchanged "$uefi_disk" "$uefi_backup_dir"; then exit 1; fi
+    unset -f dd
+done
 mounted=yes
 if uefi_gpt_reinstall_ready; then exit 1; fi
 mounted=no

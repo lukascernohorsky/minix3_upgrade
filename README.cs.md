@@ -15,8 +15,7 @@ Vývojová větev MINIXu 3 s přechodem na uživatelské prostředí NetBSD 11. 
 
 | Soubor po rozbalení | K čemu je | Čím není |
 | --- | --- | --- |
-| `minix_x86_usb_display.img` | Instalační USB pro x64 UEFI, s obrazovkou a klávesnicí; nejlepší volba pro první pokus na PC | Není to obraz pro Legacy BIOS |
-| `minix_x86_usb.img` | Instalační USB pro x64 UEFI, se sériovou konzolí; vhodné pro QEMU a sběr logů | Na stroji bez dostupného sériového výstupu nemusí být nic vidět |
+| `minix_x86_usb.img` | Jednotný instalační USB obraz pro x64 UEFI, výchozí obrazovka a klávesnice; v nabídce lze zvolit sériovou konzoli. | Není to obraz pro Legacy BIOS |
 | `minix_x86_uefi.iso` | Instalační CD/DVD nebo virtuální optická mechanika pro x64 UEFI | Není to USB obraz |
 | `minix_x86.iso` | Instalační CD/DVD nebo virtuální optická mechanika pro Legacy BIOS | Není to UEFI ani USB obraz |
 | `minix_x86.img`, `minix_x86_uefi.img` | Předem sestavené systémové disky hlavně pro VM a vývoj; první pro BIOS, druhý pro BIOS i UEFI | Nejsou to instalační USB |
@@ -25,10 +24,16 @@ Obrazy sestav podle návodu nebo vyber dokončený běh v [GitHub Actions](https
 
 ## Co je ověřené
 
-- [CI #66](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50146551998) ověřilo v QEMU přihlášení přes obrazovku a vstup z klávesnice při startu z USB i z disku. [CI #70](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50340264769) ověřilo také instalaci z USB na SATA/AHCI, následný start bez USB a testy nainstalovaného systému.
-- [CI #73](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50514602395) ověřilo BIOS a UEFI/CD na integrační větvi, ale ne čistou instalaci USB → SATA ani obě varianty přeinstalace GPT. Pro kombinovanou sadu se řiď výsledkem jednotlivých kroků v [CI #74](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50528701384), nikoli výsledkem starších běhů.
-- QEMU není ověření konkrétního fyzického počítače. Vestavěná klávesnice, USB klávesnice a obrazový výstup na reálném stroji se musí prověřit zvlášť. UEFI USB instalátor používá instalační prostředí v RAM. Jeho funkčnost nedokazuje obecnou podporu USB disků za běhu MINIXu ani hotový boot z NVMe.
+Referenční vývojový bod [`stable/ci-2026-12-22`](https://github.com/lukascernohorsky/minix3_upgrade/tree/stable/ci-2026-12-22) (`6af8c58`) prošel [CI #96](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441): 14/14 úloh (bez přeskočené požadované testovací větve).
+
+- BIOS a UEFI v samostatných paralelních úlohách, instalace z ISO a start instalovaného systému na IDE/SATA.
+- Čistá instalace USB → SATA/AHCI, přeinstalace MBR a GPT (R zachová /home, F jej formátuje), start po přemístění disku a ochrany instalátoru.
+- Obě konzole na stejném USB obrazu, obraz a emulovaná klávesnice i po instalaci.
+- POSIX, testy VM, C/C++, paralelní procesy, restart služby random, ACPI vypnutí a SMP s 2/4/8 CPU.
+- [Ověřený USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17543557905) a [HDD/ISO obrazy](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17545491424). Artefakty mohou expirovat.
+
+QEMU není ověření konkrétního fyzického počítače. Vestavěná klávesnice, USB klávesnice a obrazový výstup na reálném stroji se musí prověřit zvlášť. UEFI USB instalátor běží z RAM; nedokazuje obecnou podporu USB disků za běhu MINIXu ani hotový boot z NVMe.
 
 **Při prvním fyzickém startu nespouštěj instalátor.** Ověř přihlášení z USB a teprve poté zkoušej instalaci na samostatný prázdný SATA SSD. [Podrobný postup](docs/minix3/INSTALL.cs.md).
 
-Příkazy jsou sladěné se [zdrojovým snapshotem `401ace0f`](https://github.com/lukascernohorsky/minix3_upgrade/tree/401ace0f86cfabc7d709392b933dbd2db7086222). Je to vývojový bod, ne označení stabilního vydání.
+Příkazy jsou sladěné se [zdrojovým snapshotem `6af8c58`](https://github.com/lukascernohorsky/minix3_upgrade/tree/6af8c58f98307fc1b381f20e5032209c0ca05d55). Je to vývojový bod, ne označení stabilního vydání.

@@ -37,7 +37,7 @@ python3 releasetools/test_minix_uefi.py --cdrom minix_x86_uefi.iso \
   "$fw_code" "$work/cd-vars.fd" "$work/uefi-cd"
 ```
 
-Testovací skript očekává sériový profil dodávaný výchozím buildem. Pro stejnou přísnost kontroly předání ACPI a inicializace RTC jako v aktuálním CI můžeš před spuštěním skriptů nastavit `export MINIX_REQUIRE_UEFI_ACPI=1 MINIX_REQUIRE_RTC=1`. Zkoušku skutečné UEFI instalace z ISO a ochrany před nechtěným přepsáním disku provede:
+Testovací skript používá sériovou konzoli. U jednotného USB obrazu vybere odpovídající režim v nabídce. Pro stejnou přísnost kontroly předání ACPI a inicializace RTC jako v aktuálním CI můžeš před spuštěním skriptů nastavit `export MINIX_REQUIRE_UEFI_ACPI=1 MINIX_REQUIRE_RTC=1`. Zkoušku skutečné UEFI instalace z ISO a ochrany před nechtěným přepsáním disku provede:
 
 ```bash
 mkdir -p "$work/cd-install"
@@ -47,7 +47,7 @@ TMPDIR="$work" bash releasetools/ci_test_minix_uefi_install.sh \
 
 ## 2. Čistá instalace z USB na SATA/AHCI
 
-Sériový USB obraz umožní automatizovanému testu použít skutečné interaktivní `setup`. Cíl musí být nový 4GiB raw soubor, ne skutečné zařízení. Test instaluje bez CD, pak spustí MINIX pouze z výsledného disku.
+Jednotný USB obraz umožní automatizovanému testu použít skutečné interaktivní `setup`. Cíl musí být nový 4GiB raw soubor, ne skutečné zařízení. Test instaluje bez CD, pak spustí MINIX pouze z výsledného disku.
 
 ```bash
 truncate -s 4G "$work/sata.img"
@@ -67,11 +67,20 @@ python3 releasetools/test_minix_uefi.py --installed --ahci "$work/sata.img" \
 
 ```bash
 cp "$fw_vars" "$work/display-vars.fd"
-python3 releasetools/test_minix_uefi_display.py minix_x86_usb_display.img \
+python3 releasetools/test_minix_uefi_display.py minix_x86_usb.img \
   "$fw_code" "$work/display-vars.fd" "$work/usb-display"
 ```
 
-Toto ověří viditelný start a vstup přes emulovanou klávesnici. CI navíc ověřuje obrazový profil nainstalovaného SATA disku. Používá instalační kopii EFI oddílu z obrazu testovaného USB, nasazenou na jednorázový nainstalovaný disk prostřednictvím `--replace-test-esp`. Nejde o ověření vestavěné klávesnice notebooku ani USB HID ovladače na fyzickém stroji.
+Toto ověří viditelný start a emulovanou klávesnici ze stejného obrazu. Pro test nainstalovaného SATA disku uspokojivě dokonči čistou instalaci z části 2, pak použij oddělenou kopii:
+
+```bash
+cp --sparse=always "$work/sata.img" "$work/sata-display.img"
+cp "$fw_vars" "$work/sata-display-vars.fd"
+python3 releasetools/test_minix_uefi_display.py --sata "$work/sata-display.img" \
+  "$fw_code" "$work/sata-display-vars.fd" "$work/sata-display"
+```
+
+Nejde o ověření fyzické klávesnice ani USB HID.
 
 ## 3. Přeinstalace a start po přemístění disku
 
@@ -104,9 +113,22 @@ python3 releasetools/test_minix_uefi.py --installed --ahci \
 
 Další kontroly v úplném workflow: `ldd-cc`, `compile-run`, `isolation`, `vm-prefix`, `vm-range` a `vm-unmap-ownership`. Každé opakování dej vlastní logovací adresář a čerstvou kopii VARS. Tyto kontroly nejsou náhradou za instalaci nebo test obrazu s displejem.
 
-## 5. Vyhodnocení GitHub Actions
+## 5. Rozšířené testy
 
-- [Pinned workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/401ace0f86cfabc7d709392b933dbd2db7086222/.github/workflows/minix-e2e.yml) spouští úplný režim ve větvi `test/full-e2e`. Pokud je tato verze workflow dostupná pro ruční spuštění, režim zapne i vstup `full=true`. V běžných větvích se výběr testů může lišit. Ruční spuštění z rozhraní závisí na tom, zda je workflow na výchozí větvi repozitáře.
-- V [referenčním úplném běhu #74](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50528701384/job/155910086454) je pro přijetí nutné ověřit jednotlivě: BIOS/UEFI/CD a instalaci, USB → SATA a start bez USB včetně kontroly konzole a programů, MBR přeinstalaci, GPT R a GPT F. Krok **Require every full-suite test to pass** nesmí být přeskočen. Výsledek `skipped` není úspěch.
-- `minix-build-diagnostics` obsahuje logy z kompilace, startu, konzolí a testů. Poznamenej si první chybující krok, commit, testovací profil a výstup. Úspěch staršího běhu nelze automaticky přenést na jiné sestavení nebo jiný řadič.
-- Na fyzickém PC potvrď zvlášť boot z USB bez instalace, grafický výstup, vstup z klávesnice, rozpoznání SATA SSD, instalaci a následný start bez instalačního média.
+Pro obraz sestavený s SMP (viz návod na sestavení) a čistý nainstalovaný SATA disk:
+
+```bash
+python3 releasetools/qa_minix_runtime.py --additional-only --smp \
+  "$work/sata.img" minix_x86_uefi.img "$fw_code" "$fw_vars" \
+  "$work/extended-runtime"
+```
+
+Ověřuje statické sestavení v MINIXu, C++, paralelní VM, skutečný restart služby random, ACPI vypnutí, SMP 2/4/8 CPU a SMP zátěž. Služba random může po restartu vracet dočasné EAGAIN, dokud nenasbírá dost entropie; test čeká omezeně a neobchází kontrolu.
+
+## 6. Vyhodnocení GitHub Actions
+
+- [Aktuální workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml): `test/full-e2e` nebo ruční `full=true` zapne základní úplnou sadu; `extended_runtime=true` nebo push s `[minix-extended]` v commit zprávě zapne i SMP a rozšířené testy. Ruční spuštění závisí na dostupnosti workflow na výchozí větvi.
+- BIOS a UEFI běží paralelně nad jedním sestavením. Samostatné úlohy jsou USB→SATA, MBR, GPT R/F, SATA běh programů, obě obrazové konzole a rozšířené testy. Krok **Require each selected MINIX test lane** musí projít. `skipped` není úspěšně provedený test.
+- [Referenční CI #96](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441) prošlo 14/14 úloh včetně rozšířených a balení obrazů. Úspěch se vztahuje na commit `6af8c58`, nikoli automaticky na jiné sestavení.
+- Logy jsou v `minix-build-diagnostics` a jednotlivých `minix-*-diagnostics` (např. `minix-boot-bios-diagnostics`, `minix-boot-uefi-diagnostics`, `minix-extended-runtime-diagnostics`). Zapiš první skutečnou chybu, commit, testovací režim a výstup.
+- Fyzické PC vyžaduje samostatné ověření bootu, klávesnice, obrazu, SATA a instalace se startem bez média.

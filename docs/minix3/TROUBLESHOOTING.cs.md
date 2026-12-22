@@ -22,7 +22,7 @@ Nejdřív zařaď závadu do fáze: **build → tvorba obrazu → firmware → z
 | Příznak | Co ověřit |
 | --- | --- |
 | Firmware odmítá EFI obraz | Zkontroluj x64 UEFI, původ a integritu média. UEFI USB profil má FAT32 ESP s `EFI/BOOT/BOOTX64.EFI`; Legacy BIOS z tohoto média nestartuje. Při chybě ověření podpisu použij QEMU nebo kompatibilní důvěryhodné sestavení. |
-| Černá obrazovka | Nejdřív vyluč sériovou variantu. Pokud máš obrazovou, zaznamenej poslední viditelnou zprávu a zda firmware vůbec vybral USB. Test v QEMU nenahrazuje fyzický test obrazu. |
+| Černá obrazovka | Jednotný USB obraz se běžně spouští s obrazovou konzolí; volba 2 zapíná sériovou. Ověř poslední viditelnou zprávu, výběr USB ve firmware a případný fallback na sériový výstup. QEMU nenahrazuje fyzický test. |
 | Na obrazovce je prompt, ale nejde psát | Zaznamenej typ klávesnice a připojení. QEMU test potvrzuje emulovaný vstup. Neoznačuj to automaticky za chybu disku nebo neúspěšný boot jádra. |
 | Instalační prostředí hledá CD | Zkontroluj, zda opravdu používáš USB `.img` s RAM-root, ne optické ISO zapsané jako USB. Pro variantu CD ponech ISO jako virtuální nebo skutečnou optickou mechaniku. |
 | Cíl se nenajde nebo je `Device not configured` | Ověř řadič SATA/AHCI a správný celý disk. Uzel `/dev/c0d0p0s0` je u nativního MBR **kořenový pododdíl**, ne SSD. U GPT je kořen na `p1`. Staré číslo disku z jiného stroje nepřebírej. |
@@ -31,9 +31,19 @@ Nejdřív zařaď závadu do fáze: **build → tvorba obrazu → firmware → z
 | Selže ACPI nebo RTC | Zapiš přesné zprávy, verzi firmware/hypervizoru a konkrétní commit. Fallback data a varování RTC nejsou důkaz příčiny pozdější závady; sleduj, zda MINIX došel k přihlášení. |
 | Přeinstalace odmítne oddíl nebo selže aktualizace EFI | Zastav se a zálohuj, než cokoliv zopakuješ. Původní EFI oddíl může být obnoven, ale tím se neobnoví `/`, `/usr` ani data smazaná volbou F. |
 
+## Nové regresní kontroly
+
+| Příznak | Co ověřit |
+| --- | --- |
+| Chybí `makedoc`/zdroje Texinfo | I při obnovení toolchain cache musí být připravené kompletní zdroje Texinfo 4.8; viz [sestavení](BUILD.cs.md). |
+| `Probing for disks` nebo IDE timeout | Zapiš, který IDE/ATAPI port je použit, výpis bootu a QMP, pokud běžíš v QEMU. CI #96 ověřilo opravu detekce nepřítomného zařízení a propagaci timeoutů; podobný příznak může mít jinou příčinu. |
+| `No space left on device` v instalátoru | Ověř, že používáš aktuální USB obraz s rozšířeným RAM-rootem; na starších verzích nepomůže jen větší SSD. |
+| `umount: Device busy` při přeinstalaci | Ulož jméno zařízení a výpis mountů. Instalátor provádí omezené opakování, při trvalé chybě nedokončí EFI. Nepoužívej násilné odpojení. |
+| EAGAIN při čtení /dev/urandom po restartu služby | Ověř skutečný restart a sběr entropie. Neoslabuj prahovou hodnotu ani nevkládej umělou entropii kvůli testu. |
+
 ## Co přiložit k hlášení
 
 - Commit SHA nebo odkaz na konkrétní běh Actions, jméno obrazu a SHA-256 rozbaleného souboru.
 - QEMU a OVMF, nebo typ stroje a verzi firmware. Uveď UEFI/BIOS, SATA/AHCI, RAM, MBR/GPT a USB/ISO.
-- Přesnou fázi, příkaz, výsledek a první chybovou hlášku. U bootu přilož snímek nebo sériový log; u CI odkaz na selhavší krok a případně výřez z `minix-build-diagnostics`.
+- Přesnou fázi, příkaz, výsledek a první chybovou hlášku. U bootu přilož snímek nebo sériový log; u CI odkaz na selhavší krok a případně výřez z `minix-build-diagnostics` nebo příslušného samostatného `minix-*-diagnostics`.
 - Pokud dojdeš k promptu, přilož výstup `uname -a`, `id -u` a při bootu z disku i `mount`. Při hlášení o přeinstalaci uveď volbu R/F a zda byl kontrolní soubor v `/home` zachován. Nezveřejňuj citlivá data z konzole nebo obsah zálohy.

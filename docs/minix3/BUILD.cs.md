@@ -8,11 +8,11 @@
 
 Referenční host pro tento postup je **Ubuntu 22.04, amd64** jako v GitHub Actions. Cíl je **MINIX i386**. Pro x64 EFI část je potřeba hostitelský 64bitový překladač, binutils a GNU-EFI. Na FreeBSD je pro stejný postup nejjistější Ubuntu ve VM. Nativní FreeBSD sestavení zde není ověřeno; pouhé nahrazení `apt` za `pkg` nestačí, protože příprava obrazů očekává i GNU nástroje.
 
-Připrav dost místa na zdrojový strom, vedlejší adresář s buildem i několik velkých obrazů. Pro celý postup plánuj desítky GiB volného místa; nejde o změřené minimum. K sestavení jsou potřeba stahované závislosti a zdroje Binutils. Nepoužívej `sudo` pro vlastní build.
+Připrav dost místa na zdrojový strom, vedlejší adresář s buildem i několik velkých obrazů. Pro celý postup plánuj desítky GiB volného místa; nejde o změřené minimum. K sestavení jsou potřeba stahované závislosti a zdroje Binutils a Texinfo. Nepoužívej `sudo` pro vlastní build.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y git build-essential bison flex gawk texinfo \
+sudo apt-get install -y git curl build-essential bison flex gawk texinfo \
   zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev \
   python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils gnu-efi ovmf xorriso
 
@@ -20,7 +20,7 @@ mkdir -p "$HOME/src/minix-build"
 cd "$HOME/src/minix-build"
 git clone https://github.com/lukascernohorsky/minix3_upgrade.git
 cd minix3_upgrade
-git switch --detach 401ace0f86cfabc7d709392b933dbd2db7086222
+git switch --detach 6af8c58f98307fc1b381f20e5032209c0ca05d55
 git rev-parse HEAD
 df -h . ..
 ```
@@ -45,11 +45,27 @@ test -x "$TOOLS/nbmakefs"
 # Dotažení a příprava Binutils před paralelním sestavením release.
 sh external/gpl3/binutils/fetch.sh
 
+# Texinfo 4.8: ověřený zdrojový archiv podle CI #96.
+if [ ! -d gnu/dist/texinfo ]; then
+  archive=gnu/dist/texinfo-4.8.tar.bz2
+  if [ ! -f "$archive" ]; then
+    curl --fail --silent --show-error --location --retry 3 \
+      https://ftp.gnu.org/gnu/texinfo/texinfo-4.8.tar.bz2 -o "$archive.tmp"
+    mv "$archive.tmp" "$archive"
+  fi
+  printf '%s  %s\n' f6bb61fb9c1d6a65523c786a4a74ab61e455420469e09a86929f2d403d9a21bb "$archive" | sha256sum --strict -c -
+  sh gnu/dist/fetch.sh
+fi
+for source in info/makedoc.c lib/xexit.c lib/xmalloc.c lib/xstrdup.c; do
+  test -s "gnu/dist/texinfo/$source"
+done
+
 sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 \
-  -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no release
+  -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no \
+  -V CONFIG_SMP=yes -V CONFIG_MAX_CPUS=8 release
 ```
 
-První krok vytvoří nástroje jako `nbmake` a cílový Clang. Druhý velký krok sestaví jádro a uživatelské prostředí včetně instalačních sad. Cílový strom je v `../obj.i386/destdir.i386`. Pokud začneš v novém shellu, nastav znovu proměnnou `TOOLS` a `set -euo pipefail`.
+Parametry `CONFIG_SMP=yes` a `CONFIG_MAX_CPUS=8` odpovídají rozšířenému CI #96. První krok vytvoří nástroje jako `nbmake` a cílový Clang. Druhý velký krok sestaví jádro a uživatelské prostředí včetně instalačních sad. Cílový strom je v `../obj.i386/destdir.i386`. Pokud začneš v novém shellu, nastav znovu proměnnou `TOOLS` a `set -euo pipefail`.
 
 ## 3. Obrazy pro Legacy BIOS a UEFI
 
@@ -72,30 +88,27 @@ sh releasetools/build_minix_uefi_iso.sh minix_x86.iso minix_x86_uefi.iso \
 
 Pro USB je nutné nejprve sestavit UEFI ISO, protože USB skript využívá instalační prostředí a navazuje na stejný release. ISO samo o sobě na flash disk nezapisuj.
 
-## 4. Instalační USB
+## 4. Jednotné instalační USB
 
-Podle potřeby vytvoř sériovou nebo obrazovou variantu. Výstupní `.img` nesmí už existovat. Použij nové jméno nebo přesuň starší výstup stranou.
+CI sestavuje jeden obraz pro oba konzolové režimy. Výstupní `.img` nesmí už existovat.
 
 ```bash
-MINIX_EFI_CONSOLE=serial bash releasetools/build_minix_uefi_usb.sh \
+MINIX_EFI_CONSOLE=auto bash releasetools/build_minix_uefi_usb.sh \
   minix_x86_uefi.iso minix_x86_usb.img "$TOOLS"
-
-MINIX_EFI_CONSOLE=display bash releasetools/build_minix_uefi_usb.sh \
-  minix_x86_uefi.iso minix_x86_usb_display.img "$TOOLS"
 ```
 
-Při volbě `display` dostane obrazový profil jak USB, tak EFI oddíl, který instalátor přenese na cílový disk. Varianta `serial` je výchozí. Sestavovací příkazy vytvářejí soubory v pracovním adresáři; žádný z nich nesměruj na zařízení v `/dev`.
+Výchozí volba je `auto`: obraz a klávesnice, volba 2 v pětisekundové nabídce přepne na sériovou konzoli, v případě nefunkční grafické konzole se použije sériová. Profil se přenese i do EFI oddílu instalovaného disku. Explicitní režimy `serial` a `display` zůstávají pro diagnostická sestavení; nevytvářej druhý obraz pro běžné testy. Skript přidává 96 MiB pracovního prostoru do instalačního RAM-rootu pro 64MiB zálohu EFI oddílu a další dočasná data. Velikost USB roste podle obsahu release. Nezadávej jako výstup zařízení v `/dev`.
 
 ## 5. Kontrola výstupu a předání
 
 ```bash
 file bootx64.efi minix_x86.iso minix_x86_uefi.iso
 qemu-img info -f raw minix_x86_uefi.img
-qemu-img info -f raw minix_x86_usb_display.img
-sha256sum minix_x86_usb_display.img > SHA256SUMS.raw
-gzip -1 -c minix_x86_usb_display.img > minix_x86_usb_display.img.gz
+qemu-img info -f raw minix_x86_usb.img
+sha256sum minix_x86_usb.img > SHA256SUMS.raw
+gzip -1 -c minix_x86_usb.img > minix_x86_usb.img.gz
 ```
 
-Příklad je pro obrazovou USB variantu; pro jinou sadu vytvoř soupis s odpovídajícími názvy. Zaznamenej commit a původ obrazu. Kontrolní součet potvrzuje shodu se soupisem, ne nezávislou pravost vydavatele. Po sestavení proveď alespoň [test startu v QEMU](TESTING.cs.md), než obraz použiješ na fyzickém PC.
+Příklad je pro jednotný USB obraz; pro jinou sadu vytvoř soupis s odpovídajícími názvy. Zaznamenej commit a původ obrazu. Kontrolní součet potvrzuje shodu se soupisem, ne nezávislou pravost vydavatele. Po sestavení proveď alespoň [test startu v QEMU](TESTING.cs.md), než obraz použiješ na fyzickém PC.
 
-Zdroj: [workflow referenčního běhu](https://github.com/lukascernohorsky/minix3_upgrade/blob/401ace0f86cfabc7d709392b933dbd2db7086222/.github/workflows/minix-e2e.yml) a [skript pro UEFI USB](https://github.com/lukascernohorsky/minix3_upgrade/blob/401ace0f86cfabc7d709392b933dbd2db7086222/releasetools/build_minix_uefi_usb.sh).
+Zdroj: [workflow referenčního běhu](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml) a [skript pro UEFI USB](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/releasetools/build_minix_uefi_usb.sh).

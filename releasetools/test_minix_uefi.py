@@ -19,6 +19,7 @@ import time
 from test_minix_accounts import AccountConversation, account_checks
 from minix_qemu_poweroff import verify_poweroff
 from minix_gpt_image import inspect_gpt_image
+from minix_rs_crash_probe import rs_crash_probe
 
 # MINIX console canonical input has a 256-entry queue, including the
 # terminating newline.  Keep commands comfortably below MAX_CANON.
@@ -63,12 +64,14 @@ modes = parser.add_mutually_exclusive_group()
 modes.add_argument("--cdrom", action="store_true")
 modes.add_argument("--install-to", type=Path, metavar="DISPOSABLE_RAW_DISK")
 modes.add_argument("--reinstall", action="store_true",
-                   help="USB install, standalone boot, R reinstall and boot in both SATA slots")
+                   help="USB install, standalone boot, R/F reinstall and boot across SATA slots")
 parser.add_argument("--check-home", help=argparse.SUPPRESS)
 parser.add_argument("--gpt", action="store_true", help="use the native GPT install/reinstall profile")
 parser.add_argument("--full-reinstall", action="store_true", help="erase home during --reinstall")
 parser.add_argument("--upgrade-from", type=Path, help="first install a different USB image before --reinstall")
 modes.add_argument("--installed", action="store_true")
+modes.add_argument("--ahci-recovery", action="store_true",
+                   help="controlled AHCI refresh on a private scratch disk, USB RAM root only")
 parser.add_argument("--disk-slot", type=int, choices=range(6), default=0,
                     help="attach the target at this AHCI slot (IDE: 0 or 1)")
 parser.add_argument("--cpus", type=int, choices=(1, 2, 4, 8), default=1,
@@ -91,8 +94,8 @@ parser.add_argument("--storage-only", action="store_true",
                     help="verify installed boot, mounts and basic I/O without userland regressions")
 parser.add_argument("--runtime-memory", type=int, choices=(512, 1024, 2048), default=2048,
                     help="RAM in MiB for independent compiler diagnostics")
-parser.add_argument("--runtime-check", choices=("elf", "kernel-symbols", "ldd-small", "ldd-cc",
-                    "cc-version", "compile-run", "static-compile", "cxx-compile", "parallel-vm", "service-refresh", "isolation", "vm-smp", "vm-prefix", "vm-range", "vm-unmap-ownership"),
+parser.add_argument("--runtime-check", choices=("elf", "kernel-symbols", "ldd-small", "ldd-cc", "rs-crash-recovery",
+                    "cc-version", "compile-run", "static-compile", "cxx-compile", "parallel-vm", "service-refresh", "service-refresh-repeat", "isolation", "vm-smp", "vm-prefix", "vm-range", "vm-unmap-ownership"),
                     help="run one independent compiler diagnostic on an installed snapshot")
 parser.add_argument("--usb-install", action="store_true",
                     help="install to a SATA target from a RAM-root USB image")
@@ -102,6 +105,20 @@ for field in ("image", "code", "variables", "logdir"):
     parser.add_argument(field, type=Path)
 args = parser.parse_args()
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
+if args.ahci_recovery:
+    from qa_ahci_refresh import (guest_script, prepare_scratch, validate_inputs,
+                                 validate_qemu_path, verify_scratch)
+    if (args.full_reinstall or args.upgrade_from or args.check_home or args.gpt or
+            args.usb_install or args.usb_root or args.nvme_root or args.virtio or
+            args.virtio_net or args.ahci or args.storage_only or args.keep_cd or
+            args.disk_slot or args.runtime_check or args.reject or args.poweroff):
+        parser.error("--ahci-recovery uses only the USB RAM installer and an internal scratch disk")
+    try:
+        validate_inputs(image, code, variables)
+        validate_qemu_path(logdir)
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+
 if (args.full_reinstall or args.upgrade_from) and not args.reinstall:
     parser.error("--full-reinstall and --upgrade-from require --reinstall")
 if args.usb_root and args.nvme_root:
@@ -148,7 +165,7 @@ def efi_identity(path):
 
 
 if args.reinstall:
-    if any((args.usb_install, args.disk_slot, args.reject, args.runtime_check,
+    if any((args.usb_install, args.reject, args.runtime_check,
             args.keep_cd, args.ahci, args.storage_only)):
         parser.error("--reinstall manages its own disposable drives")
     work = tempfile.TemporaryDirectory()
@@ -158,8 +175,9 @@ if args.reinstall:
     template = variables
     variables = Path(work.name) / "reinstall.fd"
     shutil.copyfile(template, variables)
-    run_guest("first", "--usb-install", "--install-to", str(target), str(args.upgrade_from or image))
-    boot_disk("before", 0)
+    run_guest("first", "--usb-install", "--install-to", str(target),
+              "--disk-slot", str(args.disk_slot), str(args.upgrade_from or image))
+    boot_disk("before", args.disk_slot)
     identity = efi_identity(target)
     args.install_to = target
     args.usb_install = True
@@ -181,8 +199,8 @@ if args.keep_cd and (not args.installed or args.ahci or not args.keep_cd.is_file
     parser.error("--keep-cd requires an installed IDE disk and an ISO")
 if args.usb_install and (not install or reject):
     parser.error("--usb-install requires --install-to without --reject")
-if args.storage_only and not args.installed:
-    parser.error("--storage-only requires --installed")
+if args.storage_only and not (args.installed or args.usb_root or args.nvme_root):
+    parser.error("--storage-only requires installed or native USB/NVMe root")
 if args.runtime_check and not (args.installed and args.ahci):
     parser.error("--runtime-check requires --installed --ahci")
 if args.ahci and not args.installed:
@@ -317,7 +335,20 @@ checks.extend(account_checks(nonce))
 if args.storage_only:
     checks = storage_checks
 
-if cd_boot:
+if args.ahci_recovery:
+    recovery_directory, recovery_disk = prepare_scratch(nonce)
+    checks = storage_checks[:4] + runtime_probe_checks(
+        guest_script(nonce), nonce, r"(?m)^M12C_RS_REFRESH_COMPLETED\s*$[\s\S]*^M12C_AHCI_DATA_VERIFIED\s*$")
+    medium_args = [
+        "-device", "qemu-xhci,id=usb",
+        "-drive", f"file={image},format=raw,if=none,id=stick,readonly=on",
+        "-device", "usb-storage,bus=usb.0,drive=stick,bootindex=1",
+        "-device", "ich9-ahci,id=sata",
+        # Only this newly created regular file can receive guest disk writes.
+        "-drive", f"file={recovery_disk},format=raw,if=none,id=target,cache=writethrough",
+        "-device", "ide-hd,bus=sata.0,drive=target",
+    ]
+elif cd_boot:
     # The installation CD is read-only and has no preinstalled disk.
     checks = checks[:4] + [
         (f"test -r /i386/binary/sets/minix-base.tgz && echo {nonce}-cd", nonce + "-cd", None),
@@ -372,11 +403,17 @@ elif args.ahci:
         "-device", f"ide-hd,bus=sata.{slot},drive=minix-sata,bootindex=1",
     ]
 elif args.nvme_root:
+    if any(not p.is_file() or p.is_symlink() or not p.stat().st_size or "," in str(p)
+           for p in (image, code, variables)):
+        parser.error("NVMe probe requires nonempty regular image and firmware files")
     medium_args = [
         "-drive", f"file={image},format=raw,if=none,id=nvme-disk,snapshot=on",
         "-device", "nvme,drive=nvme-disk,serial=MINIXNVME001,bootindex=1",
     ]
 elif args.usb_root:
+    if any(not p.is_file() or p.is_symlink() or not p.stat().st_size or "," in str(p)
+           for p in (image, code, variables)):
+        parser.error("USB probe requires nonempty regular image and firmware files")
     medium_args = [
         "-device", "qemu-xhci,id=usb",
         "-drive", f"file={image},format=raw,if=none,id=stick,snapshot=on",
@@ -400,13 +437,19 @@ elif args.installed:
 else:
     medium_args = ["-drive", f"file={image},format=raw,if=ide,snapshot=on"]
 
+spare = None
 if slot:
-    # A real first disk prevents firmware from treating a lone slave as master.
+    # A disposable first disk prevents treating a lone IDE slave as master.
+    # Do NOT use snapshot=on for this disk: writes must reach the raw file so
+    # the test can detect accidental changes to an unrelated disk.
     spare = logdir / "spare.img"
     with spare.open("xb") as stream:
         stream.truncate(16 * 1024**2)
+        stream.seek(1024 * 1024)
+        stream.write(b"MINIX neighboring disk canary\n")
+    spare_before = disk_sha256(spare)
     medium_args += [
-        "-drive", f"file={spare},format=raw,if=none,id=spare,snapshot=on",
+        "-drive", f"file={spare},format=raw,if=none,id=spare,cache=writethrough",
         "-device", ("ide-hd,bus=sata.0" if args.ahci or args.usb_install else
                     "ide-hd,bus=ide.0,unit=0") + ",drive=spare",
     ]
@@ -466,6 +509,7 @@ if args.runtime_check:
                        "cc main.c -o main && ./main",
         "isolation": "(kill -SEGV $$) & p=$!; wait \"$p\"; test \"$?\" -ne 0",
     }
+    probes["rs-crash-recovery"] = rs_crash_probe(nonce)
     probes["static-compile"] = (
         f'd=/tmp/{nonce}; mkdir "$d" && cd "$d" && '
         "printf '%s\\n' 'int main(void){return 0;}' > main.c && "
@@ -492,11 +536,16 @@ if args.runtime_check:
         'test "$tries" -gt 0 || return 1; tries=$((tries-1)); sleep 1 || return 1;; '
         '*) return 1;; esac; done; }; '
         'read32 0 && minix-service refresh random && read32 240')
+    # Exercise a second restart on the same live guest, after successful
+    # reseeding. A failure from either cycle stops the probe immediately.
+    probes["service-refresh-repeat"] = (probes["service-refresh"] +
+        ' && minix-service refresh random && read32 240')
     # The isolation probe must signal its own child, not the parent shell.
     probes["isolation"] = "sh -c 'kill -SEGV $$; exit 0' & p=$!; wait \"$p\"; test \"$?\" -gt 128"
     probe = probes[args.runtime_check]
     expected = {
         "compile-run": r"(?m)^MINIX_CC_OK[ \t]*$",
+        "rs-crash-recovery": r"(?m)^MINIX_RS_CRASH_RECOVERY_OK[ \t]*$",
         "vm-smp": r"(?m)^MINIX_VM_SMP_OK[ \t]*$",
         "vm-prefix": r"(?m)^MINIX_VM_PREFIX_OK[ \t]*$",
         "vm-range": r"(?m)^MINIX_VM_RANGE_OK[ \t]*$",
@@ -518,6 +567,9 @@ if args.usb_root or args.nvme_root:
         f"mount | grep '^/dev/.* on / ' && "
         f"test \"$(sysenv bootramdisk 2>/dev/null)\" != 1 && echo {nonce}-native-root",
         nonce + "-native-root", None))
+if args.nvme_root:
+    from minix_nvme_probe import guest_probe, nvme_block_counters, require_io
+    checks.extend(runtime_probe_checks(guest_probe(nonce), nonce, None))
 if args.virtio_net:
     checks.append((
         'set -- $(ifconfig -l | tr " " "\\n" | grep -v "^lo[0-9]"); '
@@ -528,6 +580,10 @@ if args.cpus > 1 or args.runtime_check == "vm-smp":
     checks.insert(0, (f'n=$(sysctl -n hw.ncpuonline) && echo online="$n" expected={args.cpus} && '
                       f'test "$n" = {args.cpus} && echo {nonce}-smp',
                       nonce + "-smp", None))
+
+if args.usb_root:
+    from minix_native_usb import native_usb_checks
+    checks = native_usb_checks(nonce) + checks
 
 if os.environ.get("MINIX_REQUIRE_RTC") == "1":
     host_now = int(time.time())
@@ -594,12 +650,18 @@ INSTALL_TIMEOUT = positive_timeout("MINIX_UEFI_INSTALL_TIMEOUT", 900)
 
 
 def command_timeout(check):
+    if getattr(args, "nvme_root", False) and check[1] == nonce + "-runtime":
+        return positive_timeout("MINIX_NVME_IO_TIMEOUT", 180)
     if args.runtime_check and check[1] == nonce + "-runtime":
-        return positive_timeout("MINIX_RUNTIME_TIMEOUT", 300)
+        # Two bounded reseeding periods in the repeated-refresh case only.
+        default = 540 if args.runtime_check == "service-refresh-repeat" else 300
+        return positive_timeout("MINIX_RUNTIME_TIMEOUT", default)
     if re.search(r"/usr/tests/minix-posix/test(?:1|2|63)(?: |$)", check[0]):
         return POSIX_TIMEOUT
     if check[1].endswith(("-m06-passwd", "-m06-login")):
         return INTERACTIVE_TIMEOUT
+    if getattr(args, "ahci_recovery", False) and check[1] == nonce + "-runtime":
+        return positive_timeout("MINIX_AHCI_REFRESH_TIMEOUT", 240)
     return COMMAND_TIMEOUT
 
 
@@ -660,7 +722,7 @@ def collect_qmp():
     print("QMP diagnostics: " + json.dumps(report), flush=True)
 
 
-medium = ("USB reinstall" if args.reinstall else f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
+medium = ("USB RAM root AHCI controlled refresh" if args.ahci_recovery else "USB reinstall" if args.reinstall else f"installer refusal ({reject})" if reject else "USB RAM to SATA install" if args.usb_install else "install" if install else
           "native NVMe HDD" if args.nvme_root else "native USB HDD" if args.usb_root else "virtio HDD" if args.virtio else "installed SATA/AHCI HDD" if args.ahci else "installed HDD" if args.installed else
           "cdrom" if cd_boot else "hdd")
 status = {"medium": medium, "gpt": args.gpt, "cpus": args.cpus, "runtime_check": args.runtime_check, "storage_only": args.storage_only, "login": False,
@@ -701,7 +763,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
     proc = subprocess.Popen([
         "qemu-system-x86_64", "-machine",
         "q35,accel=tcg" if args.runtime_check else "pc,accel=tcg", "-cpu", "qemu64",
-        "-m", str(args.runtime_memory) if args.runtime_check else "3072" if args.usb_install else "512",
+        "-m", str(args.runtime_memory) if args.runtime_check else "3072" if (args.usb_install or args.ahci_recovery) else "512",
         "-display", "none", "-no-reboot",
         *(["-vga", "none"] if os.environ.get("MINIX_TEST_HEADLESS") == "1" else []),
         *(["-netdev", "user,id=minixnet,restrict=on",
@@ -792,6 +854,8 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                     deadline = start_timing("root-auth", COMMAND_TIMEOUT)
                     channel.sendall(b"root\r")
                 elif phase == "auth" and re.fullmatch(r"(?:minix)?#", current):
+                    if args.nvme_root:
+                        status["nvme_io_before"] = nvme_block_counters(qmppath)
                     finish_timing("PASS")
                     interaction = AccountConversation(checks[index])
                     phase, seen = "command", ""
@@ -865,6 +929,10 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             channel.sendall((cmd + "\r").encode())
                             continue
                         if index == len(checks):
+                            if args.nvme_root:
+                                status["nvme_io_after"] = nvme_block_counters(qmppath)
+                                status["nvme_io_delta"] = require_io(status["nvme_io_before"],
+                                                                     status["nvme_io_after"])
                             if args.poweroff:
                                 verify_poweroff(qmppath, channel, serial=serial)
                                 status["poweroff"] = "guest-shutdown"
@@ -903,6 +971,13 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 proc.wait()
         sockpath.unlink(missing_ok=True)
         qmppath.unlink(missing_ok=True)
+if spare is not None:
+    # QEMU has exited; compare all bytes, not just the partition table/canary.
+    status["spare_sha256_before"] = spare_before
+    status["spare_sha256_after"] = disk_sha256(spare)
+    status["spare_unchanged"] = spare_before == status["spare_sha256_after"]
+    if not status["spare_unchanged"]:
+        status.update(login=False, reason="Unrelated raw disk was modified")
 if install and args.gpt and status["login"]:
     try:
         gpt_result = inspect_gpt_image(target)
@@ -932,6 +1007,14 @@ if reject:
         status.update(login=False, reason=f"Raw target changed during {reject} refusal test")
     elif status["login"]:
         status["reason"] += "; full raw image unchanged"
+if args.ahci_recovery:
+    if status["login"]:
+        try:
+            status["ahci_scratch_sha256"] = verify_scratch(recovery_disk, nonce)
+            status["ahci_refresh"] = "RS returned and pre/post-refresh data verified"
+        except (RuntimeError, OSError) as error:
+            status.update(login=False, reason=str(error))
+    recovery_directory.cleanup()
 (logdir / "uefi-boot-status.json").write_text(json.dumps(status, indent=2) + "\n")
 print(json.dumps(status), flush=True)
 if not status["login"]:

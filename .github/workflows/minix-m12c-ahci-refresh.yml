@@ -1,0 +1,86 @@
+name: MINIX M12c controlled AHCI refresh
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: Completed successful MINIX E2E run containing minix-usb-install-image
+        required: true
+        type: string
+      source_sha:
+        description: Full commit SHA of that source run (not necessarily the test-harness SHA)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  ahci-refresh:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate source run identity and host fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          mkdir -p "$RUNNER_TEMP/minix-m12c-results"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" > "$RUNNER_TEMP/minix-m12c-results/source-run.json"
+          jq -e --arg sha "$SOURCE_SHA" --arg repo "$GITHUB_REPOSITORY" '
+            .head_sha == $sha and .status == "completed" and .conclusion == "success"
+            and (.path | split("@")[0]) == ".github/workflows/minix-e2e.yml"
+            and .repository.full_name == $repo
+          ' "$RUNNER_TEMP/minix-m12c-results/source-run.json" >/dev/null
+          git rev-parse HEAD > "$RUNNER_TEMP/minix-m12c-results/test-harness-sha"
+          python3 releasetools/test_qa_ahci_refresh.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: minix-usb-install-image
+          path: ${{ runner.temp }}/minix-m12c-image
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+      - name: Verify the exact raw installer and install QEMU
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/minix-m12c-image"
+          gzip -dc minix_x86_usb.img.gz > minix_x86_usb.img
+          test "$(wc -l < SHA256SUMS.raw)" -eq 1
+          grep -Ex '[0-9a-f]{64}  minix_x86_usb\.img' SHA256SUMS.raw
+          sha256sum --strict --check SHA256SUMS.raw
+          cp SHA256SUMS.raw "$RUNNER_TEMP/minix-m12c-results/"
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 ovmf
+      - name: Test controlled AHCI refresh on disposable raw disk
+        env:
+          MINIX_TEST_HEADLESS: '1'
+          MINIX_REQUIRE_UEFI_ACPI: '1'
+          MINIX_REQUIRE_RTC: '1'
+        run: |
+          set -euo pipefail
+          firmware=/usr/share/OVMF/OVMF_CODE.fd
+          variables=/usr/share/OVMF/OVMF_VARS.fd
+          test -f "$firmware"
+          cp "$firmware" "$RUNNER_TEMP/m12c-code.fd"
+          cp "$variables" "$RUNNER_TEMP/m12c-vars.fd"
+          rc=0
+          python3 releasetools/test_minix_uefi.py --ahci-recovery \
+            "$RUNNER_TEMP/minix-m12c-image/minix_x86_usb.img" \
+            "$RUNNER_TEMP/m12c-code.fd" "$RUNNER_TEMP/m12c-vars.fd" "$RUNNER_TEMP/minix-m12c-results/guest" || rc=$?
+          (cd "$RUNNER_TEMP/minix-m12c-image" && sha256sum --strict --check SHA256SUMS.raw) || rc=1
+          exit "$rc"
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-m12c-ahci-refresh-diagnostics
+          path: ${{ runner.temp }}/minix-m12c-results
+          if-no-files-found: warn

@@ -97,7 +97,7 @@ workdir_add_sets()
 	DEST_SETS_DIR="usr/${ARCH}/binary/sets"
 	for set in ${SETS_DIR}/*.tgz; do
 		# Copy set itself
-		cp ${set} ${ROOT_DIR}/${DEST_SETS_DIR}
+		cp "${set}" "${ROOT_DIR}/${DEST_SETS_DIR}" || exit 1
 		add_file_spec "${DEST_SETS_DIR}/$(basename ${set})" extra.sets
 
 		# Add file count
@@ -121,7 +121,21 @@ workdir_add_sets()
 	# Add checksums
 	cp ${SETS_DIR}/MD5 ${ROOT_DIR}/${DEST_SETS_DIR}
 	add_file_spec "${DEST_SETS_DIR}/MD5" extra.sets
-	cp ${SETS_DIR}/SHA512 ${ROOT_DIR}/${DEST_SETS_DIR}
+	cp "${SETS_DIR}/SHA512" "${ROOT_DIR}/${DEST_SETS_DIR}" || exit 1
+	# The release's manifest, not a freshly generated replacement, must
+	# describe the exact archive bytes and names now bundled into the media.
+	# Both optical and USB installers use this helper.
+	(
+		cd "${ROOT_DIR}/${DEST_SETS_DIR}" || exit 1
+		[ -s SHA512 ] || exit 1
+		LC_ALL=C "${CROSS_TOOLS}/nbcksum" -a sha512 *.tgz > "${WORK_DIR}/bundled-sha512" || exit 1
+		LC_ALL=C sort "${WORK_DIR}/bundled-sha512" > "${WORK_DIR}/bundled-sha512.sorted" || exit 1
+		LC_ALL=C sort SHA512 > "${WORK_DIR}/release-sha512.sorted" || exit 1
+		cmp -s "${WORK_DIR}/bundled-sha512.sorted" "${WORK_DIR}/release-sha512.sorted"
+	) || {
+		echo "Bundled installation sets do not match the release SHA512 manifest." >&2
+		exit 1
+	}
 	add_file_spec "${DEST_SETS_DIR}/SHA512" extra.sets
 }
 
