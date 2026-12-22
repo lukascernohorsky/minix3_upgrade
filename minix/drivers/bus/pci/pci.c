@@ -969,14 +969,20 @@ record_irq(int devind)
 static int
 probe_bar_size(int devind, int reg, u32_t original, u16_t decode, u32_t *size)
 {
-	u16_t cmd;
+	u16_t cmd, readcmd;
+	u32_t readbar;
 	int r, restore;
 	r = _pci_attr_r16(devind, PCI_CR, &cmd);
 	if (r != OK)
 		return r;
 	r = _pci_attr_w16(devind, PCI_CR, cmd & ~decode);
+	if (r == OK)
+		r = _pci_attr_r16(devind, PCI_CR, &readcmd);
+	if (r == OK && readcmd != (cmd & ~decode))
+		r = EIO;
 	if (r != OK) {
-		/* Even a reported failed write may have reached hardware. */
+		/* Even a reported failed write may have reached hardware.
+		 * BAR has not been touched, so restore its original decode. */
 		(void)_pci_attr_w16(devind, PCI_CR, cmd);
 		return r;
 	}
@@ -984,9 +990,17 @@ probe_bar_size(int devind, int reg, u32_t original, u16_t decode, u32_t *size)
 	if (r == OK)
 		r = _pci_attr_r32(devind, reg, size);
 	restore = _pci_attr_w32(devind, reg, original);
-	if (restore != OK)
-		return restore;
+	if (restore == OK)
+		restore = _pci_attr_r32(devind, reg, &readbar);
+	if (restore != OK || readbar != original)
+		return restore != OK ? restore : EIO;
+	/* Successful port I/O does not prove that the device accepted the
+	 * BAR write. Only restore decode after matching BAR readback. */
 	restore = _pci_attr_w16(devind, PCI_CR, cmd);
+	if (restore == OK)
+		restore = _pci_attr_r16(devind, PCI_CR, &readcmd);
+	if (restore == OK && readcmd != cmd)
+		restore = EIO;
 	return r != OK ? r : restore;
 }
 

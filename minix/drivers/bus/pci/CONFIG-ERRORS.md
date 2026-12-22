@@ -18,9 +18,12 @@ different register. Successful valid transactions use the same ports
 and register addresses as before.
 
 PCI discovery skips incomplete identity reads. BAR probing now requires
-successful original BAR/command reads, restores the exact original BAR
-before restoring command decode, and will not re-enable decode if BAR
-restoration fails. A failed/ambiguous probe marks that device unsafe,
+successful original BAR/command reads, verifies that COMMAND decode is actually disabled before writing the
+probe BAR, restores and reads back the exact original BAR before
+restoring command decode, and will not re-enable decode if BAR
+restoration fails or the readback mismatches. COMMAND restoration
+is also verified. Successful port I/O alone does not prove that the
+hardware accepted the register write. A failed/ambiguous probe marks that device unsafe,
 hides measured BARs and rejects reservation/resource-grant attempts.
 This is conservative; if transport itself fails during restoration the
 software cannot prove the device state. It is not a DMA fence.
