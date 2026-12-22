@@ -135,6 +135,14 @@ all 38 relocation numbers in the existing LLVM table. This describes
 the object format, not a loader, relocation engine, or 32-bit process
 compatibility on a 64-bit kernel.
 
+The common native address and vector ABI now lives in
+`<minix/addr_types.h>`, independent of the legacy Multiboot and interrupt
+headers. The public `<minix/type.h>` still includes it. Compile checks
+use the real header on both targets and verify endpoint/grant widths,
+copy vectors, VM map vectors and I/O vectors, including offsets and
+sizes. Historical click counts remain 32-bit pending the VM audit;
+this does not establish a native amd64 VM or driver runtime.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

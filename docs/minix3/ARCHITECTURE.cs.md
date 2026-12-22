@@ -132,6 +132,14 @@ třídu a stroj přeložených objektů a všech 38 čísel relokací z existuj�
 LLVM tabulky. Jde o popis formátu objektů, nikoli implementaci
 zavaděče, linkeru nebo podporu 32bitových procesů pod 64bitovým jádrem.
 
+Společné nativní adresní a vektorové ABI je nyní v
+`<minix/addr_types.h>`, nezávisle na historických hlavičkách Multiboot
+a přerušení. Veřejná hlavička `<minix/type.h>` jej nadále zahrnuje.
+Překlad ověřuje skutečnou hlavičku pro oba cíle, šířky endpointů a
+grantů, kopírovací, mapovací a I/O vektory, jejich velikosti a offsety.
+Historické počty stránek (clicks) zůstávají 32bitové do auditu VM;
+nejde o hotový nativní VM ani běh ovladačů amd64.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

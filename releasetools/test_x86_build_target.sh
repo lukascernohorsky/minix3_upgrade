@@ -65,9 +65,7 @@ ln -s "$PWD/sys/arch/amd64/include" "$work/include64/machine"
 {
     grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
-    # Native address, grant and endpoint definitions are taken from MINIX.
-    grep -E '^typedef .* (phys_bytes|vir_bytes|endpoint_t|cp_grant_id_t);' \
-        minix/include/minix/type.h
+    printf '#include <minix/addr_types.h>\n'
     awk '
         BEGIN {
             expected["mess_u64"]=56; expected["mess_1"]=56;

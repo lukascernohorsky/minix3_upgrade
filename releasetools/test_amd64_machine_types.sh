@@ -25,6 +25,7 @@ cat > "$work/types.c" <<'C_TYPES'
 #include <inttypes.h>
 #include <sys/exec_elf.h>
 #include <machine/float.h>
+#include <minix/addr_types.h>
 #define WIDTH(type, bits) _Static_assert(sizeof(type) * CHAR_BIT == (bits), #type)
 WIDTH(void *, TEST_BITS);
 WIDTH(size_t, TEST_BITS);
@@ -46,6 +47,30 @@ WIDTH(uint64_t, 64);
 WIDTH(uint32_t, 32);
 WIDTH(paddr_t, 64); /* userland i386 also has 64-bit NetBSD physical addresses */
 WIDTH(psize_t, 64);
+WIDTH(vir_bytes, TEST_BITS);
+WIDTH(phys_bytes, TEST_BITS);
+WIDTH(endpoint_t, 32);
+WIDTH(cp_grant_id_t, 32);
+WIDTH(vir_clicks, 32);
+WIDTH(phys_clicks, 32);
+#define NATIVE_BYTES (TEST_BITS / CHAR_BIT)
+_Static_assert(sizeof(struct vir_addr) == 2 * NATIVE_BYTES, "vir_addr");
+_Static_assert(offsetof(struct vir_addr, proc_nr_e) == 0, "endpoint offset");
+_Static_assert(offsetof(struct vir_addr, offset) == NATIVE_BYTES, "address offset");
+_Static_assert(sizeof(struct vir_cp_req) == 5 * NATIVE_BYTES, "copy vector");
+_Static_assert(offsetof(struct vir_cp_req, dst) == 2 * NATIVE_BYTES, "dest");
+_Static_assert(offsetof(struct vir_cp_req, count) == 4 * NATIVE_BYTES, "count");
+_Static_assert(sizeof(struct phys_cp_req) == sizeof(struct vir_cp_req), "alias");
+_Static_assert(sizeof(struct vumap_vir) == 2 * NATIVE_BYTES, "VM virtual vector");
+_Static_assert(offsetof(struct vumap_vir, vv_grant) == 0, "grant offset");
+_Static_assert(offsetof(struct vumap_vir, vv_addr) == 0, "address union");
+_Static_assert(offsetof(struct vumap_vir, vv_size) == NATIVE_BYTES, "VM size");
+_Static_assert(sizeof(struct vumap_phys) == 2 * NATIVE_BYTES, "VM physical vector");
+_Static_assert(offsetof(struct vumap_phys, vp_size) == NATIVE_BYTES, "physical size");
+_Static_assert(sizeof(iovec_t) == 2 * NATIVE_BYTES, "native I/O vector");
+_Static_assert(offsetof(iovec_t, iov_size) == NATIVE_BYTES, "I/O size");
+_Static_assert(sizeof(iovec_s_t) == 2 * NATIVE_BYTES, "grant I/O vector");
+_Static_assert(offsetof(iovec_s_t, iov_size) == NATIVE_BYTES, "grant I/O size");
 WIDTH(Elf_Addr, TEST_BITS);
 WIDTH(Elf_Off, TEST_BITS);
 _Static_assert(ARCH_ELFSIZE == TEST_BITS && KERN_ELFSIZE == TEST_BITS,
