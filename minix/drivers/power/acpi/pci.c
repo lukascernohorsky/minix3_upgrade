@@ -26,6 +26,7 @@ static struct pci_bridge pci_root_bridge;
 struct irq_resource {
 	struct pci_bridge	* bridge;
 	ACPI_PCI_ROUTING_TABLE	* tbl;
+	UINT32			resource_index;
 };
 
 static struct pci_bridge * find_bridge(struct pci_bridge * root,
@@ -138,29 +139,39 @@ void do_get_irq(message *m)
 static void add_irq(struct pci_bridge * bridge,
 			unsigned dev,
 			unsigned pin,
-			u8_t irq)
+			UINT32 gsi)
 {
-	assert(dev < PCI_MAX_DEVICES && pin < PCI_MAX_PINS);
+	/* PCI's current interrupt-line ABI reserves 255 as unknown. */
+	if (dev >= PCI_MAX_DEVICES || pin >= PCI_MAX_PINS || gsi >= 255)
+		return;
 
-	bridge->irqtable[dev * PCI_MAX_PINS + pin] = irq;
+	bridge->irqtable[dev * PCI_MAX_PINS + pin] = gsi;
 }
 
 static ACPI_STATUS get_irq_resource(ACPI_RESOURCE *res, void *context)
 {
 	struct irq_resource * ires = (struct irq_resource *) context;
 
+	/* _PRT SourceIndex selects a descriptor, not a member of its IRQ list. */
+	if (ires->resource_index++ != ires->tbl->SourceIndex)
+		return AE_OK;
+
 	if (res->Type == ACPI_RESOURCE_TYPE_IRQ) {
 		ACPI_RESOURCE_IRQ *irq;
 
 		irq = &res->Data.Irq;
+		if (irq->InterruptCount != 1)
+			return AE_OK;
 		add_irq(ires->bridge, ires->tbl->Address >> 16, ires->tbl->Pin,
-				irq->Interrupts[ires->tbl->SourceIndex]);
+				irq->Interrupts[0]);
 	} else if (res->Type == ACPI_RESOURCE_TYPE_EXTENDED_IRQ) {
 		ACPI_RESOURCE_EXTENDED_IRQ *irq;
 
 		irq = &res->Data.ExtendedIrq;
+		if (irq->InterruptCount != 1)
+			return AE_OK;
 		add_irq(ires->bridge, ires->tbl->Address >> 16, ires->tbl->Pin,
-				irq->Interrupts[ires->tbl->SourceIndex]);
+				irq->Interrupts[0]);
 	}
 
 	return AE_OK;
@@ -225,6 +236,7 @@ static ACPI_STATUS get_pci_irq_routing(struct pci_bridge * bridge)
 		}
 		ires.bridge = bridge;
 		ires.tbl = tbl;
+		ires.resource_index = 0;
 		status = AcpiWalkResources(src_handle, METHOD_NAME__CRS,
 				get_irq_resource, &ires);
 		if (ACPI_FAILURE(status)) {
