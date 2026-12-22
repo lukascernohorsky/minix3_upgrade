@@ -43,7 +43,8 @@ static int expecting_panic;
 struct allocation { void *p; size_t size; };
 static struct allocation allocations[128];
 static unsigned nlive, attempts, fail_on, frees, delay_calls;
-static unsigned irq_set, irq_removed, irq_status, reset_stuck;
+static unsigned irq_set, irq_removed, irq_status, reset_stuck, irq_remove_fail;
+static unsigned config_reads, legacy_bar_size=0x40;
 static u32_t host_features, guest_features;
 static u16_t selected, queue_sizes[4] = {4,4,0,0};
 static unsigned serial, port = 0xc000;
@@ -118,16 +119,17 @@ static int pci_get_bar(int i,int r,u32_t *base,u32_t *size,int *io) {
         if(r!=PCI_BAR+16 || bad_modern_bar) return 1;
         *base=0x10000000; *size=0x4000; *io=0; return OK;
     }
-    (void)r; *base=port; *size=0x40; *io=1; return OK;
+    (void)r; *base=port; *size=legacy_bar_size; *io=1; return OK;
 }
 static int micro_delay(u32_t n) { assert(n==10000); delay_calls++; return OK; }
 static int sys_irqsetpolicy(int irq,int policy,int *hook) {
     (void)irq; (void)policy; *hook=1; irq_set++; return OK;
 }
-static int sys_irqrmpolicy(int *hook) { assert(*hook==1); irq_removed++; return OK; }
+static int sys_irqrmpolicy(int *hook) { assert(*hook==1); if (irq_remove_fail) return 1; irq_removed++; return OK; }
 static int sys_irqenable(int *hook) { (void)hook; return OK; }
 static int sys_irqdisable(int *hook) { (void)hook; return OK; }
 static int sys_inb(int p,u32_t *r) {
+    if(p >= (int)port+0x14) config_reads++;
     *r = p==(int)port+0x12 ? irq_status : 0; return OK;
 }
 static int sys_inw(int p,u32_t *r) {
@@ -198,6 +200,33 @@ int main(void) {
     clean(d);
     assert(irq_removed==1);
 
+    /* A failed IRQ cleanup cannot skip transport reset. */
+    d=device(); assert(d && virtio_alloc_queues(d,1)==OK);
+    virtio_device_ready(d);
+    irq_remove_fail=1;
+    expecting_panic=1;
+    if (setjmp(panic_env)==0) {
+        virtio_reset_device(d);
+        abort();
+    }
+    expecting_panic=0;
+    assert(irq_status==0 && !(pci_cfg[4]&4) && d->irq_registered);
+    irq_remove_fail=0;
+    clean(d);
+
+    /* The optional legacy config area is bounded by the BAR. */
+    legacy_bar_size=0x14;
+    d=device(); assert(d);
+    u8_t mac[6]={1,2,3,4,5,6};
+    config_reads=0;
+    assert(virtio_config_mac(d,mac)==EINVAL && config_reads==0);
+    assert(mac[0]==1 && mac[5]==6);
+    clean(d);
+    legacy_bar_size=0x40;
+    d=device(); assert(d);
+    assert(virtio_config_mac(d,mac)==OK && config_reads==6);
+    clean(d);
+
     d=device(); assert(d && virtio_alloc_queues(d,1)==OK);
     reset_stuck=1; delay_calls=0;
     expecting_panic=1;
@@ -211,6 +240,7 @@ int main(void) {
     clean(d);
 
     d=device(); assert(d && virtio_alloc_queues(d,1)==OK);
+    virtio_device_ready(d);
     struct virtio_queue *q=&d->queues[0];
     struct vumap_phys buffer={0x200000,32};
     int tokens[4]={1,2,3,4};
@@ -243,11 +273,13 @@ int main(void) {
     q->vring.used->ring[0]=(struct vring_used_elem){4,0};
     q->vring.used->idx=1;
     expect_panic_on_completion(d);
+    assert(irq_status==0 && !(pci_cfg[4]&4));
     assert(q->last_used==0 && q->free_num==3);
     q->vring.used->ring[0].id=head;
     q->vring.desc[head].flags=VRING_DESC_F_NEXT;
     q->vring.desc[head].next=head;
     expect_panic_on_completion(d);
+    assert(irq_status==0 && !(pci_cfg[4]&4));
     assert(q->last_used==0 && q->free_num==3);
     clean(d);
 

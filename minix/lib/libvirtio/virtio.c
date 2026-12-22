@@ -78,6 +78,7 @@ struct virtio_device {
 	const char *name;			/* for debugging */
 
 	u16_t  port;				/* legacy io port */
+	u32_t port_size;			/* legacy PCI I/O BAR size */
 	u16_t subdevid;
 	int devind;
 	int modern;
@@ -121,7 +122,8 @@ static void init_phys_queue(struct virtio_queue *q);
 static int init_indirect_desc_table(struct indirect_desc_table *desc);
 static int init_indirect_desc_tables(struct virtio_device *dev);
 static void virtio_irq_register(struct virtio_device *dev);
-static void virtio_irq_unregister(struct virtio_device *dev);
+static int virtio_irq_unregister(struct virtio_device *dev);
+static void virtio_fail(struct virtio_device *dev, const char *reason) __attribute__((noreturn));
 static int wants_kick(struct virtio_queue *q);
 static void kick_queue(struct virtio_device *dev, int qidx);
 
@@ -417,6 +419,7 @@ init_device(int devind, struct virtio_device *dev)
 	if ((r = disable_pci_msi(devind)) != OK)
 		return r;
 	dev->port = base;
+	dev->port_size = size;
 
 	/* Reset the device before beginning negotiation. */
 	reset_transport(dev);
@@ -745,23 +748,21 @@ clear_indirect_table(struct virtio_device *dev, struct vring_desc *vd)
 	int i;
 	struct indirect_desc_table *desc;
 
-	assert(vd->len > 0);
-	assert(vd->flags & VRING_DESC_F_INDIRECT);
-	vd->flags = vd->flags & ~VRING_DESC_F_INDIRECT;
-	vd->len = 0;;
-
+	if (!vd->len || !(vd->flags & VRING_DESC_F_INDIRECT))
+		virtio_fail(dev, "invalid indirect descriptor state");
 	for (i = 0; i < dev->num_indirect; i++) {
 		desc = &dev->indirect[i];
 
 		if (desc->paddr == vd->addr) {
-			assert(desc->in_use);
+			if (!desc->in_use || vd->len > desc->len)
+				virtio_fail(dev, "invalid indirect descriptor ownership");
 			desc->in_use = 0;
-			break;
+			vd->flags &= ~VRING_DESC_F_INDIRECT;
+			vd->len = 0;
+			return;
 		}
 	}
-
-	if (i >= dev->num_indirect)
-		panic("Could not clear indirect descriptor table ");
+	virtio_fail(dev, "unknown indirect descriptor table");
 }
 
 
@@ -833,8 +834,8 @@ set_indirect_descriptors(struct virtio_device *dev, struct virtio_queue *q,
 }
 
 static void
-set_direct_descriptors(struct virtio_queue *q, struct vumap_phys *bufs,
-	size_t num)
+set_direct_descriptors(struct virtio_device *dev, struct virtio_queue *q,
+	struct vumap_phys *bufs, size_t num)
 {
 	u16_t i;
 	size_t count;
@@ -844,19 +845,23 @@ set_direct_descriptors(struct virtio_queue *q, struct vumap_phys *bufs,
 	if (0 == num)
 		return;
 
-	for (i = q->free_head, count = 0; count < num; count++) {
-
+	i = q->free_head;
+	count = 0;
+	do {
 		/* The next free descriptor */
+		if (i >= q->num)
+			virtio_fail(dev, "invalid free descriptor index");
 		vd = &vring->desc[i];
 
 		/* The descriptor is linked in the free list, so
 		 * it always has the next bit set.
 		 */
-		assert(vd->flags & VRING_DESC_F_NEXT);
+		if (!(vd->flags & VRING_DESC_F_NEXT))
+			virtio_fail(dev, "invalid free descriptor link");
 
 		use_vring_desc(vd, &bufs[count]);
 		i = vd->next;
-	}
+	} while (++count < num);
 
 	/* Unset the next bit of the last descriptor */
 	vd->flags = vd->flags & ~VRING_DESC_F_NEXT;
@@ -880,11 +885,23 @@ virtio_to_queue(struct virtio_device *dev, int qidx, struct vumap_phys *bufs,
 	vring = &q->vring;
 
 	if (!data || !bufs || num == 0 || num > MAPVEC_NR + MAPVEC_NR / 2)
-		panic("%s: invalid buffers for queue %d", dev->name, qidx);
+		virtio_fail(dev, "invalid queue buffers");
+	if (!q->num || q->free_num > q->num)
+		virtio_fail(dev, "invalid queue descriptor count");
+	for (size_t i = 0; i < num; i++) {
+		if (!bufs[i].vp_size)
+			virtio_fail(dev, "invalid queue buffer size");
+#if SIZE_MAX > UINT32_MAX
+		if (bufs[i].vp_size > UINT32_MAX)
+			virtio_fail(dev, "queue buffer exceeds descriptor size");
+#endif
+	}
 	if (!q->free_num)
 		return EAGAIN;
 
 	free_first = q->free_head;
+	if (free_first >= q->num || q->data[free_first] != NULL)
+		virtio_fail(dev, "invalid free descriptor head");
 
 	left = (int)q->free_num - (int)num;
 
@@ -895,7 +912,7 @@ virtio_to_queue(struct virtio_device *dev, int qidx, struct vumap_phys *bufs,
 		 */
 		if (num > q->free_num)
 			return EAGAIN;
-		set_direct_descriptors(q, bufs, num);
+		set_direct_descriptors(dev, q, bufs, num);
 	}
 
 	/* Next index for host is old free_head */
@@ -935,6 +952,8 @@ virtio_from_queue(struct virtio_device *dev, int qidx, void **data,
 
 	q = &dev->queues[qidx];
 	vring = &q->vring;
+	if (!q->num || q->free_num > q->num)
+		virtio_fail(dev, "invalid queue descriptor count");
 
 	/* Make sure we see changes done by the host */
 	__insn_barrier();
@@ -946,13 +965,13 @@ virtio_from_queue(struct virtio_device *dev, int qidx, void **data,
 	if (q->last_used == used_idx)
 		return -1;
 	if ((u16_t)(used_idx - q->last_used) > q->num - q->free_num)
-		panic("%s: invalid completion count on queue %d", dev->name, qidx);
+		virtio_fail(dev, "invalid completion count");
 
 	uel = &vring->used->ring[q->last_used % q->num];
 	id = uel->id;
 	length = uel->len;
 	if (id >= q->num || q->data[id] == NULL)
-		panic("%s: invalid completion ID on queue %d", dev->name, qidx);
+		virtio_fail(dev, "invalid completion ID");
 
 	/* Validate the chain before changing the free list. Never follow a
 	 * device-derived invalid index or loop forever on a corrupt chain.
@@ -962,11 +981,11 @@ virtio_from_queue(struct virtio_device *dev, int qidx, void **data,
 		vd = &vring->desc[idx];
 		count++;
 		if (count > q->num - q->free_num)
-			panic("%s: invalid descriptor chain", dev->name);
+			virtio_fail(dev, "invalid descriptor chain");
 		if (!(vd->flags & VRING_DESC_F_NEXT))
 			break;
 		if (vd->next >= q->num || (vd->flags & VRING_DESC_F_INDIRECT))
-			panic("%s: invalid descriptor link", dev->name);
+			virtio_fail(dev, "invalid descriptor link");
 		idx = vd->next;
 	}
 
@@ -974,7 +993,9 @@ virtio_from_queue(struct virtio_device *dev, int qidx, void **data,
 	 * owned by the driver. Rebuild the list from this completed chain.
 	 */
 	if (q->free_num) {
-		assert(vring->desc[q->free_tail].flags & VRING_DESC_F_NEXT);
+		if (q->free_tail >= q->num ||
+		    !(vring->desc[q->free_tail].flags & VRING_DESC_F_NEXT))
+			virtio_fail(dev, "invalid free descriptor tail");
 		vring->desc[q->free_tail].next = (u16_t)id;
 	} else {
 		q->free_head = (u16_t)id;
@@ -1001,7 +1022,7 @@ virtio_had_irq(struct virtio_device *dev)
 	if (dev->modern) {
 		uint8_t isr;
 		if (virtio_modern_isr(&dev->transport, &isr) != OK)
-			panic("%s: modern ISR read failed", dev->name);
+			virtio_fail(dev, "modern ISR read failed");
 		return isr & 1;
 	}
 	return virtio_read8(dev, VIRTIO_ISR_STATUS_OFF) & 1;
@@ -1010,12 +1031,26 @@ virtio_had_irq(struct virtio_device *dev)
 void
 virtio_reset_device(struct virtio_device *dev)
 {
+	int r = OK;
 	if (dev->irq_registered) {
 		uint16_t command = pci_attr_r16(dev->devind, PCI_CR);
 		pci_attr_w16(dev->devind, PCI_CR, command | PCI_CR_INTX_DISABLE);
-		virtio_irq_unregister(dev);
+		r = virtio_irq_unregister(dev);
 	}
+	/* An IRQ-policy error must not skip the DMA reset. */
 	reset_transport(dev);
+	if (r != OK)
+		panic("%s: Unable to unregister IRQ %d", dev->name, r);
+}
+
+static void
+virtio_fail(struct virtio_device *dev, const char *reason)
+{
+	/* A confirmed transport reset prevents further ordinary DMA before
+	 * service recovery. Unconfirmed reset still needs VM/PCI fencing.
+	 */
+	virtio_reset_device(dev);
+	panic("%s: %s", dev->name, reason);
 }
 
 
@@ -1024,7 +1059,7 @@ virtio_irq_enable(struct virtio_device *dev)
 {
 	int r;
 	if ((r = sys_irqenable(&dev->irq_hook)) != OK)
-		panic("%s Unable to enable IRQ %d", dev->name, r);
+		virtio_fail(dev, "unable to enable IRQ");
 }
 
 void
@@ -1032,7 +1067,7 @@ virtio_irq_disable(struct virtio_device *dev)
 {
 	int r;
 	if ((r = sys_irqdisable(&dev->irq_hook)) != OK)
-		panic("%s: Unable to disable IRQ %d", dev->name, r);
+		virtio_fail(dev, "unable to disable IRQ");
 }
 
 static int
@@ -1051,7 +1086,7 @@ kick_queue(struct virtio_device *dev, int qidx)
 		if (dev->modern) {
 			if (virtio_modern_notify(&dev->transport,
 			    dev->queues[qidx].notify_offset, qidx) != OK)
-				panic("%s: modern queue notify failed", dev->name);
+				virtio_fail(dev, "modern queue notify failed");
 		} else {
 			virtio_write16(dev, VIRTIO_QNOTFIY_OFF, qidx);
 		}
@@ -1111,13 +1146,13 @@ virtio_irq_register(struct virtio_device *dev)
 	dev->irq_registered = 1;
 }
 
-static void
+static int
 virtio_irq_unregister(struct virtio_device *dev)
 {
-	int r;
-	if ((r = sys_irqrmpolicy(&dev->irq_hook)) != OK)
-		panic("%s: Unable to unregister IRQ %d", dev->name, r);
-	dev->irq_registered = 0;
+	int r = sys_irqrmpolicy(&dev->irq_hook);
+	if (r == OK)
+		dev->irq_registered = 0;
+	return r;
 }
 
 static int
@@ -1185,31 +1220,39 @@ VIRTIO_WRITE_XX(32, l)
 VIRTIO_WRITE_XX(16, w)
 VIRTIO_WRITE_XX(8, b)
 
-/* Just some wrappers around sys_read */
+/* Device-specific config accesses must stay within the reserved BAR.
+ * Never compute an I/O port from a signed overflowing offset.
+ */
+static int
+legacy_config_port(struct virtio_device *dev, i32_t offset,
+    unsigned width, u32_t *port)
+{
+	u32_t start = VIRTIO_DEV_SPECIFIC_OFF;
+	if (dev->msi)
+		start += VIRTIO_MSI_ADD_OFF;
+	if (offset < 0 || !width || start > dev->port_size ||
+	    (u32_t)offset > dev->port_size - start ||
+	    width > dev->port_size - start - (u32_t)offset)
+		return EINVAL;
+	*port = (u32_t)dev->port + start + (u32_t)offset;
+	return OK;
+}
+
 #define VIRTIO_SREAD_XX(xx, suff)					\
 u##xx##_t								\
 virtio_sread##xx(struct virtio_device *dev, i32_t off)			\
 {									\
-	int r;								\
-	u32_t ret;							\
+	u32_t ret, port;							\
 	if (dev->modern) {						\
 		uint64_t value;						\
 		if (off < 0 || virtio_modern_config_read(&dev->transport,	\
 		    (uint32_t)off, xx / 8, &value) != OK)			\
-			panic("%s: modern config read failed", dev->name);	\
+			virtio_fail(dev, "modern config read failed");	\
 		return (u##xx##_t)value;					\
 	}								\
-	off += VIRTIO_DEV_SPECIFIC_OFF; 				\
-									\
-	if (dev->msi)							\
-		off += VIRTIO_MSI_ADD_OFF;				\
-									\
-	if ((r = sys_in##suff(dev->port + off, &ret)) != OK)		\
-		panic("%s: Read failed %d %d r=%d", dev->name,		\
-						    dev->port,		\
-						    off,		\
-						    r);			\
-									\
+	if (legacy_config_port(dev, off, xx / 8, &port) != OK ||		\
+	    sys_in##suff(port, &ret) != OK)					\
+		virtio_fail(dev, "legacy config read failed");		\
 	return ret;							\
 }
 
@@ -1217,24 +1260,16 @@ VIRTIO_SREAD_XX(32, l)
 VIRTIO_SREAD_XX(16, w)
 VIRTIO_SREAD_XX(8, b)
 
-/* Just some wrappers around sys_write */
 #define VIRTIO_SWRITE_XX(xx, suff)					\
 void									\
 virtio_swrite##xx(struct virtio_device *dev, i32_t off, u##xx##_t val)	\
 {									\
-	int r;								\
+	u32_t port;							\
 	if (dev->modern)						\
-		panic("%s: unsupported modern config write", dev->name);	\
-	off += VIRTIO_DEV_SPECIFIC_OFF; 				\
-									\
-	if (dev->msi)							\
-		off += VIRTIO_MSI_ADD_OFF;				\
-									\
-	if ((r = sys_out##suff(dev->port + off, val)) != OK)		\
-		panic("%s: Write failed %d %d r=%d", dev->name,		\
-						     dev->port,		\
-						     off,		\
-						     r);		\
+		virtio_fail(dev, "unsupported modern config write");	\
+	if (legacy_config_port(dev, off, xx / 8, &port) != OK ||		\
+	    sys_out##suff(port, val) != OK)					\
+		virtio_fail(dev, "legacy config write failed");		\
 }
 
 VIRTIO_SWRITE_XX(32, l)
@@ -1254,9 +1289,12 @@ virtio_sread64(struct virtio_device *dev, i32_t offset)
 	if (dev->modern) {
 		if (offset < 0 || virtio_modern_config_read(&dev->transport,
 		    (uint32_t)offset, 8, &value) != OK)
-			panic("%s: modern config read64 failed", dev->name);
+			virtio_fail(dev, "modern config read64 failed");
 		return value;
 	}
+	u32_t port;
+	if (legacy_config_port(dev, offset, 8, &port) != OK)
+		virtio_fail(dev, "legacy config read64 out of range");
 	/* Legacy devices have no generation register. Read twice and retry
 	 * if capacity changed during the reads.
 	 */
@@ -1267,7 +1305,7 @@ virtio_sread64(struct virtio_device *dev, i32_t offset)
 		    low == virtio_sread32(dev, offset))
 			return ((u64_t)high << 32) | low;
 	}
-	panic("%s: unstable legacy config read64", dev->name);
+	virtio_fail(dev, "unstable legacy config read64");
 }
 
 int
@@ -1275,7 +1313,16 @@ virtio_config_mac(struct virtio_device *dev, u8_t mac[6])
 {
 	if (dev->modern)
 		return virtio_modern_config_mac(&dev->transport, mac);
-	for (unsigned i = 0; i < 6; i++)
-		mac[i] = virtio_sread8(dev, i);
+	u32_t port, value;
+	u8_t temp[6];
+	int r;
+	if ((r = legacy_config_port(dev, 0, sizeof(temp), &port)) != OK)
+		return r;
+	for (unsigned i = 0; i < sizeof(temp); i++) {
+		if ((r = sys_inb(port + i, &value)) != OK)
+			return r;
+		temp[i] = (u8_t)value;
+	}
+	memcpy(mac, temp, sizeof(temp));
 	return OK;
 }
