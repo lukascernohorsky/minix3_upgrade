@@ -17,6 +17,7 @@ def cases(args):
                   "cc-version", "compile-run", "isolation"] + probes
     for probe in probes:
         yield probe, [*installed, "--runtime-check", probe], args.installed
+    yield "rs-crash-recovery", [*installed, "--runtime-check", "rs-crash-recovery"], args.installed
     yield "acpi-poweroff", [*installed, "--storage-only", "--poweroff"], args.installed
     if args.acpi_service:
         yield "acpica-service", [*installed, "--storage-only", "--require-acpi-service"], args.installed

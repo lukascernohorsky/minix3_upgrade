@@ -47,7 +47,7 @@ class RuntimeTests(unittest.TestCase):
         rc, calls = self.run_matrix("--additional-only", "--smp", fail="acpi-poweroff")
         self.assertEqual(rc, 1)
         self.assertEqual(set(calls), {"static-compile", "cxx-compile", "parallel-vm",
-                                     "service-refresh", "acpi-poweroff",
+                                     "service-refresh", "acpi-poweroff", "rs-crash-recovery",
                                      "smp-2", "smp-4", "smp-8", "vm-smp-4",
                                      "smp-poweroff-2", "service-refresh-repeat-smp-2",
                                      "parallel-vm-smp-4"})

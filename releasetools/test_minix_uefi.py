@@ -19,6 +19,7 @@ import time
 from test_minix_accounts import AccountConversation, account_checks
 from minix_qemu_poweroff import verify_poweroff
 from minix_gpt_image import inspect_gpt_image
+from minix_rs_crash_probe import rs_crash_probe
 
 # MINIX console canonical input has a 256-entry queue, including the
 # terminating newline.  Keep commands comfortably below MAX_CANON.
@@ -91,7 +92,7 @@ parser.add_argument("--storage-only", action="store_true",
                     help="verify installed boot, mounts and basic I/O without userland regressions")
 parser.add_argument("--runtime-memory", type=int, choices=(512, 1024, 2048), default=2048,
                     help="RAM in MiB for independent compiler diagnostics")
-parser.add_argument("--runtime-check", choices=("elf", "kernel-symbols", "ldd-small", "ldd-cc",
+parser.add_argument("--runtime-check", choices=("elf", "kernel-symbols", "ldd-small", "ldd-cc", "rs-crash-recovery",
                     "cc-version", "compile-run", "static-compile", "cxx-compile", "parallel-vm", "service-refresh", "service-refresh-repeat", "isolation", "vm-smp", "vm-prefix", "vm-range", "vm-unmap-ownership"),
                     help="run one independent compiler diagnostic on an installed snapshot")
 parser.add_argument("--usb-install", action="store_true",
@@ -466,6 +467,7 @@ if args.runtime_check:
                        "cc main.c -o main && ./main",
         "isolation": "(kill -SEGV $$) & p=$!; wait \"$p\"; test \"$?\" -ne 0",
     }
+    probes["rs-crash-recovery"] = rs_crash_probe(nonce)
     probes["static-compile"] = (
         f'd=/tmp/{nonce}; mkdir "$d" && cd "$d" && '
         "printf '%s\\n' 'int main(void){return 0;}' > main.c && "
@@ -501,6 +503,7 @@ if args.runtime_check:
     probe = probes[args.runtime_check]
     expected = {
         "compile-run": r"(?m)^MINIX_CC_OK[ \t]*$",
+        "rs-crash-recovery": r"(?m)^MINIX_RS_CRASH_RECOVERY_OK[ \t]*$",
         "vm-smp": r"(?m)^MINIX_VM_SMP_OK[ \t]*$",
         "vm-prefix": r"(?m)^MINIX_VM_PREFIX_OK[ \t]*$",
         "vm-range": r"(?m)^MINIX_VM_RANGE_OK[ \t]*$",

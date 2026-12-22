@@ -112,6 +112,7 @@ jobs:
           done
           python3 releasetools/test_libc_spawn_actions.py
           python3 releasetools/test_qa_minix_runtime.py
+          python3 releasetools/test_minix_rs_crash_probe.py
           python3 releasetools/test_at_wini_irq.py
           python3 releasetools/test_at_wini_probe.py
           python3 releasetools/test_random_bins.py
