@@ -1,0 +1,43 @@
+/* AHCI transfer arithmetic; independent of MMIO for regression testing. */
+#ifndef MINIX_AHCI_BOUNDS_H
+#define MINIX_AHCI_BOUNDS_H
+
+#include <stdint.h>
+
+static inline uint32_t
+ahci_bit(unsigned n)
+{
+	return n < 32 ? UINT32_C(1) << n : 0;
+}
+
+static inline uint32_t
+ahci_be32(const uint8_t bytes[4])
+{
+	return (uint32_t)bytes[0] << 24 | (uint32_t)bytes[1] << 16 |
+	    (uint32_t)bytes[2] << 8 | (uint32_t)bytes[3];
+}
+
+static inline int
+ahci_capacity_valid(uint64_t blocks, uint64_t sector, uint32_t minimum,
+    uint32_t maximum)
+{
+	return blocks != 0 && sector != 0 && sector >= minimum && sector <= maximum &&
+	    !(sector & 1) && blocks <= UINT64_MAX / sector;
+}
+
+/* Return the number of bytes discarded from the end of the final sector.
+ * Use a nonnegative remainder even for non-power-of-two sector sizes.
+ */
+static inline uint32_t
+ahci_trailing(uint32_t sector, uint32_t lead, uint32_t size)
+{
+	return (sector - ((uint64_t)lead + size) % sector) % sector;
+}
+
+static inline int
+ahci_partition_valid(uint64_t capacity, uint64_t base, uint64_t size)
+{
+	return base <= capacity && size <= capacity - base;
+}
+
+#endif

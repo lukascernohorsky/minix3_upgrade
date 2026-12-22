@@ -1,0 +1,102 @@
+#!/bin/sh
+# Exercise real AHCI transfer-vector preparation with mocked VM mapping.
+set -eu
+root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+src="$root/minix/drivers/storage/ahci"
+awk '/^static int setup_prdt\(/ { on=1 }
+     on { print }
+     on && /^}/ { exit }' "$src/ahci.c" > "$tmp/prdt.inc"
+cat > "$tmp/test.c" <<'EOT'
+#include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "ahci_bounds.h"
+#define OK 0
+#define EINVAL (-22)
+#define ENOMEM (-12)
+#define NR_PRDS 66
+#define SELF (-1)
+#define VUA_READ 1
+#define VUA_WRITE 2
+#define MIN(a,b) ((a)<(b)?(a):(b))
+#define dprintf(...) ((void)0)
+typedef int endpoint_t;
+typedef uintptr_t vir_bytes;
+typedef struct { uintptr_t iov_grant; size_t iov_size; } iovec_s_t;
+struct vumap_vir { union { uintptr_t vv_addr, vv_grant; }; size_t vv_size; };
+typedef struct { uintptr_t vp_addr; size_t vp_size; } prd_t;
+struct port_state { unsigned sector_size; uintptr_t pad_phys; };
+static size_t alloc_size;
+static int partial, alloc_fail, odd_address, wrong_length;
+static int port_get_padbuf(struct port_state *ps, size_t size)
+{
+	alloc_size=size;
+	if (alloc_fail) return ENOMEM;
+	ps->pad_phys=0x20000;
+	return OK;
+}
+static int sys_vumap(endpoint_t ep, struct vumap_vir *v, int n,
+    int off, int access, prd_t *p, int *count)
+{
+	(void)ep; (void)off; (void)access;
+	assert(n == *count && n > 0);
+	for (int i=0; i<n; i++) {
+		p[i].vp_addr=0x100000+(unsigned)i*4096 + odd_address;
+		p[i].vp_size=v[i].vv_size - wrong_length;
+	}
+	if (partial) --*count;
+	return OK;
+}
+#include "prdt.inc"
+int main(void)
+{
+	struct port_state ps={512,0};
+	iovec_s_t v[2]={{0,2},{0,2}};
+	prd_t prdt[NR_PRDS];
+	uint8_t upper[4]={0xff,0xff,0xff,0xff};
+	assert(ahci_be32(upper)==UINT32_MAX);
+	assert(ahci_bit(31)==UINT32_C(0x80000000));
+	assert(ahci_bit(32)==0);
+	assert(ahci_capacity_valid(1000,512,512,4194304));
+	assert(!ahci_capacity_valid(0,512,512,4194304));
+	assert(!ahci_capacity_valid(1,0,0,4194304));
+	assert(!ahci_capacity_valid(UINT64_MAX,512,512,4194304));
+	assert(!ahci_capacity_valid(1,UINT64_C(0x100000000),512,4194304));
+	assert(!ahci_capacity_valid(1,513,512,4194304));
+	assert(!ahci_partition_valid(100,90,20));
+	assert(ahci_partition_valid(100,90,10));
+	memset(prdt,0,sizeof(prdt));
+	/* No leading padding: a short read still needs allocated trailing DMA. */
+	assert(setup_prdt(&ps,SELF,v,1,2,0,0,prdt)==2);
+	assert(alloc_size==1024 && prdt[1].vp_addr==ps.pad_phys);
+	assert(prdt[1].vp_size==510);
+	/* A four-byte read spanning two sectors requires over one sector of padding. */
+	alloc_size=0;
+	assert(setup_prdt(&ps,SELF,v,2,4,510,0,prdt)==4);
+	assert(alloc_size==1024 && prdt[0].vp_size==510);
+	assert(prdt[3].vp_addr==ps.pad_phys+510 && prdt[3].vp_size==510);
+	assert(prdt[3].vp_addr+prdt[3].vp_size<=ps.pad_phys+alloc_size);
+	assert(ahci_trailing(520,0,522)==518);
+	alloc_fail=1;
+	assert(setup_prdt(&ps,SELF,v,1,2,0,0,prdt)==ENOMEM);
+	alloc_fail=0; partial=1;
+	assert(setup_prdt(&ps,SELF,v,2,4,510,0,prdt)==EINVAL);
+	partial=0; odd_address=1;
+	assert(setup_prdt(&ps,SELF,v,2,4,510,0,prdt)==EINVAL);
+	odd_address=0; wrong_length=1;
+	assert(setup_prdt(&ps,SELF,v,2,4,510,0,prdt)==EINVAL);
+	puts("AHCI capacity, NCQ mask, padding and partial DMA map fixtures passed");
+	return 0;
+}
+EOT
+${CC:-cc} -std=c99 -O1 -Wall -Wextra -Werror -Wno-unused-parameter \
+    -fsanitize=undefined -fno-sanitize-recover=all -I"$src" -I"$tmp" \
+    "$tmp/test.c" -o "$tmp/test"
+"$tmp/test"
+# Only commands actually declared NCQ may set SACT.
+sed -n '/^static void port_issue(/,/^}/p' "$src/ahci.c" |
+    grep -q 'if (ps->flags & FLAG_NCQ_MODE)'

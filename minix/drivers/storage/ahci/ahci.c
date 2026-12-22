@@ -118,6 +118,7 @@
 #include <assert.h>
 
 #include "ahci.h"
+#include "ahci_bounds.h"
 
 /* Host Bus Adapter (HBA) state. */
 static struct {
@@ -376,12 +377,16 @@ static int atapi_read_capacity(struct port_state *ps, int cmd)
 
 	/* Store the number of LBA blocks and sector size. */
 	buf = ps->tmp_base;
-	ps->lba_count = (u64_t) ((buf[0] << 24) | (buf[1] << 16) |
-		(buf[2] << 8) | buf[3]) + 1;
-	ps->sector_size =
-		(buf[4] << 24) | (buf[5] << 16) | (buf[6] << 8) | buf[7];
+	/* READ CAPACITY(10) uses all ones to request READ CAPACITY(16),
+	 * which this READ(10) driver does not implement. Do not truncate.
+	 */
+	if (ahci_be32(buf) == UINT32_MAX)
+		return EOPNOTSUPP;
+	ps->lba_count = (u64_t)ahci_be32(buf) + 1;
+	ps->sector_size = ahci_be32(buf + 4);
 
-	if (ps->sector_size == 0 || (ps->sector_size & 1)) {
+	if (!ahci_capacity_valid(ps->lba_count, ps->sector_size, 2,
+	    MAX_TRANSFER)) {
 		dprintf(V_ERR, ("%s: invalid medium sector size %u\n",
 			ahci_portname(ps), ps->sector_size));
 
@@ -573,13 +578,18 @@ static int ata_id_check(struct port_state *ps, u16_t *buf)
 	 * support may be added later. Note that the given value is in words.
 	 */
 	if ((buf[ATA_ID_PLSS] & (ATA_ID_PLSS_VALID_MASK | ATA_ID_PLSS_LLS)) ==
-		(ATA_ID_PLSS_VALID | ATA_ID_PLSS_LLS))
-		ps->sector_size =
-			((buf[ATA_ID_LSS1] << 16) | buf[ATA_ID_LSS0]) << 1;
-	else
+		(ATA_ID_PLSS_VALID | ATA_ID_PLSS_LLS)) {
+		uint64_t bytes = ((uint64_t)buf[ATA_ID_LSS1] << 16 |
+		    buf[ATA_ID_LSS0]) * 2;
+		if (bytes > MAX_TRANSFER)
+			return FALSE;
+		ps->sector_size = (unsigned int)bytes;
+	} else
 		ps->sector_size = ATA_SECTOR_SIZE;
 
-	if (ps->sector_size < ATA_SECTOR_SIZE) {
+	if (ps->lba_count > (UINT64_C(1) << 48) ||
+	    !ahci_capacity_valid(ps->lba_count, ps->sector_size,
+	    ATA_SECTOR_SIZE, MAX_TRANSFER)) {
 		dprintf(V_ERR, ("%s: invalid sector size %u\n",
 			ahci_portname(ps), ps->sector_size));
 
@@ -910,8 +920,8 @@ static void port_finish_cmd(struct port_state *ps, int cmd, int result)
 	/* Update the command result, and clear it from the pending list. */
 	ps->cmd_info[cmd].result = result;
 
-	assert(ps->pend_mask & (1 << cmd));
-	ps->pend_mask &= ~(1 << cmd);
+	assert(ps->pend_mask & (ahci_bit(cmd)));
+	ps->pend_mask &= ~(ahci_bit(cmd));
 
 	/* Wake up the thread, unless it is the main thread. This can happen
 	 * during initialization, as the gen_identify function is called by the
@@ -931,7 +941,7 @@ static void port_fail_cmds(struct port_state *ps)
 	int i;
 
 	for (i = 0; ps->pend_mask != 0 && i < ps->queue_depth; i++)
-		if (ps->pend_mask & (1 << i))
+		if (ps->pend_mask & (ahci_bit(i)))
 			port_finish_cmd(ps, i, RESULT_FAILURE);
 }
 
@@ -955,7 +965,7 @@ static void port_check_cmds(struct port_state *ps)
 	done = ps->pend_mask & ~mask;
 
 	for (i = 0; i < ps->queue_depth; i++)
-		if (done & (1 << i))
+		if (done & (ahci_bit(i)))
 			port_finish_cmd(ps, i, RESULT_SUCCESS);
 }
 
@@ -969,7 +979,7 @@ static int port_find_cmd(struct port_state *ps)
 	int i;
 
 	for (i = 0; i < ps->queue_depth; i++)
-		if (!(ps->pend_mask & (1 << i)))
+		if (!(ps->pend_mask & (ahci_bit(i))))
 			break;
 
 	/* We should always be able to find a free slot, since a thread runs
@@ -1037,13 +1047,12 @@ static int sum_iovec(struct port_state *ps, endpoint_t endpt,
 			return EINVAL;
 		}
 
-		bytes += size;
-
-		if (bytes > LONG_MAX) {
+		if (bytes > LONG_MAX - size) {
 			dprintf(V_ERR, ("%s: iovec size overflow from %d\n",
 				ahci_portname(ps), endpt));
 			return EINVAL;
 		}
+		bytes += size;
 	}
 
 	*total = bytes;
@@ -1068,18 +1077,21 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
 	size_t bytes, trail;
 	int i, r, pcount, nr_prds = 0;
 
-	if (lead > 0) {
-		/* Allocate a buffer for the data we don't want. */
-		if ((r = port_get_padbuf(ps, ps->sector_size)) != OK)
+	/* Both ends may need padding, including a sector-aligned short
+	 * read with no leading pad. A read spanning two sectors can have
+	 * lead + trail greater than one sector. Allocate a uniform two
+	 * sector buffer so concurrent requests never need to resize it.
+	 */
+	trail = ahci_trailing(ps->sector_size, lead, size);
+	if (lead || trail) {
+		if ((r = port_get_padbuf(ps, 2U * ps->sector_size)) != OK)
 			return r;
-
+	}
+	if (lead > 0) {
 		prdt[nr_prds].vp_addr = ps->pad_phys;
 		prdt[nr_prds].vp_size = lead;
 		nr_prds++;
 	}
-
-	/* The sum of lead, size, trail has to be sector-aligned. */
-	trail = (ps->sector_size - (lead + size)) % ps->sector_size;
 
 	/* Get the physical addresses of the given buffers. */
 	for (i = 0; i < nr_req && size > 0; i++) {
@@ -1104,7 +1116,13 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
 		return r;
 	}
 
-	assert(pcount > 0 && pcount <= i);
+	/* SYS_VUMAP may return a successful partial mapping when its
+	 * physical-vector capacity is exhausted. Never issue a command
+	 * using only a prefix of the requested buffers.
+	 */
+	if (pcount <= 0 || pcount != i ||
+	    pcount > NR_PRDS - nr_prds - (trail != 0))
+		return EINVAL;
 
 	/* Make sure all buffers are physically contiguous and word-aligned. */
 	for (i = 0; i < pcount; i++) {
@@ -1168,8 +1186,14 @@ static ssize_t port_transfer(struct port_state *ps, u64_t pos, u64_t eof,
 	 * extend beyond the end of the partition. The caller already
 	 * guarantees that the starting position lies within the partition.
 	 */
-	if (pos + size > eof)
-		size = (vir_bytes) (eof - pos);
+	if (pos >= eof)
+		return 0;
+	if (size > eof - pos)
+		size = (vir_bytes)(eof - pos);
+	if (!size)
+		return 0;
+	if (size & 1)
+		return EINVAL;
 
 	start_lba = pos / ps->sector_size;
 	lead = (vir_bytes) (pos % ps->sector_size);
@@ -1823,8 +1847,8 @@ static void port_issue(struct port_state *ps, int cmd, clock_t timeout)
 	 */
 
 	/* Set the corresponding NCQ command bit, if applicable. */
-	if (ps->flags & FLAG_HAS_NCQ)
-		port_write(ps, AHCI_PORT_SACT, 1 << cmd);
+	if (ps->flags & FLAG_NCQ_MODE)
+		port_write(ps, AHCI_PORT_SACT, ahci_bit(cmd));
 
 	/* Make sure that the compiler does not delay any previous write
 	 * operations until after the write to the command issue register.
@@ -1832,10 +1856,10 @@ static void port_issue(struct port_state *ps, int cmd, clock_t timeout)
 	__insn_barrier();
 
 	/* Tell the controller that a new command is ready. */
-	port_write(ps, AHCI_PORT_CI, 1 << cmd);
+	port_write(ps, AHCI_PORT_CI, ahci_bit(cmd));
 
 	/* Update pending commands. */
-	ps->pend_mask |= 1 << cmd;
+	ps->pend_mask |= ahci_bit(cmd);
 
 	/* Set a timer in case the command does not complete at all. */
 	set_timer(&ps->cmd_info[cmd].timer, timeout, port_timeout,
@@ -2144,7 +2168,7 @@ static void ahci_init(int devind)
 		port_state[port].device = NO_DEVICE;
 		port_state[port].state = STATE_NO_PORT;
 
-		if (mask & (1 << port))
+		if (mask & (ahci_bit(port)))
 			port_init(&port_state[port]);
 	}
 }
@@ -2206,7 +2230,7 @@ static void ahci_intr(unsigned int UNUSED(mask))
 	mask = hba_read(AHCI_HBA_IS);
 
 	for (port = 0; port < hba_state.nr_ports; port++) {
-		if (mask & (1 << port)) {
+		if (mask & (ahci_bit(port))) {
 			ps = &port_state[port];
 
 			port_intr(ps);
@@ -2634,6 +2658,14 @@ static ssize_t ahci_transfer(devminor_t minor, int do_write, u64_t position,
 	if (position >= dv->dv_size)
 		return OK;
 
+	/* Reject corrupt/unrepresentable partition geometry before
+	 * constructing LBA offsets. The identified capacity is checked.
+	 */
+	if (!ahci_capacity_valid(ps->lba_count, ps->sector_size, 2,
+	    MAX_TRANSFER) ||
+	    !ahci_partition_valid(ps->lba_count * ps->sector_size,
+	    dv->dv_base, dv->dv_size))
+		return EINVAL;
 	pos = dv->dv_base + position;
 	eof = dv->dv_base + dv->dv_size;
 
