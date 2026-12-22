@@ -1,7 +1,7 @@
 name: MINIX isolated x86-64 port checks
 on:
   push:
-    branches: [arch/x86_64]
+    branches: [arch/x86_64, 'arch/x86_64-*']
   pull_request:
     branches: [arch/x86_64]
   workflow_dispatch:
