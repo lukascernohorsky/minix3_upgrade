@@ -8,23 +8,23 @@
 
 ## 1. Stažení a ověření instalačního média
 
-V dokončeném [běhu GitHub Actions](https://github.com/lukascernohorsky/minix3_upgrade/actions) otevři **Artifacts**. Pro fyzické PC s x64 UEFI hledej `minix-usb-display-image`. Pro VM se sériovou konzolí použij `minix-usb-install-image`. Pro optickou mechaniku hledej `minix-images` a vyber `minix_x86_uefi.iso` pro UEFI nebo `minix_x86.iso` pro Legacy BIOS. Přesný obsah se liší podle běhu. Jako zdokumentovaný příklad pro obrazové USB slouží [artefakt CI #70](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50340264769/artifacts/17249430994); nejde o výsledek úplné sady GPT.
+Pro fyzické PC s x64 UEFI i sériovou VM stáhni [`minix-usb-install-image` z CI #96](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17543557905) s jednotným obrazem `minix_x86_usb.img.gz`. Pro optickou mechaniku stáhni [`minix-images`](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17545491424) a vyber `minix_x86_uefi.iso.gz` (UEFI) nebo `minix_x86.iso.gz` (Legacy BIOS). Referenční běh odpovídá commitu `6af8c58`. Pokud artefakt expiroval, vyber jiný ověřený běh nebo obraz sestav podle návodu.
 
 Rozbal stažený ZIP. Pokud je uvnitř `.gz`, rozbal i ten. Pokud máš přímo hotový `.img` nebo `.iso`, tento krok přeskoč. **Pouhé přejmenování `.iso` na `.img` nefunguje.**
 
 ```sh
-gzip -dc minix_x86_usb_display.img.gz > minix_x86_usb_display.img
+gzip -dc minix_x86_usb.img.gz > minix_x86_usb.img
 ```
 
 Porovnej SHA-256 rozbaleného souboru s řádkem pro stejný název v `SHA256SUMS.raw`. ZIP může mít v GitHubu vlastní, jiný součet.
 
 ```sh
 # Linux:
-sha256sum minix_x86_usb_display.img
+sha256sum minix_x86_usb.img
 # FreeBSD:
-sha256 minix_x86_usb_display.img
+sha256 minix_x86_usb.img
 # macOS:
-shasum -a 256 minix_x86_usb_display.img
+shasum -a 256 minix_x86_usb.img
 ```
 
 Pokud se hodnoty neshodují nebo nevíš, z jakého běhu soubor je, nepoužívej ho.
@@ -46,7 +46,7 @@ Na Windows můžeš použít nástroj s režimem zápisu obrazu v nezměněné p
    uname -a
    ```
    Očekávej UID `0` a výstup s MINIXem. **Nespouštěj `setup`**, pokud zatím chceš potvrdit pouze start.
-3. Pokud se zobrazila jen černá obrazovka, ověř variantu obrazu. Sériový obraz není vhodný pro notebook bez dostupné sériové konzole. Ani úspěch v emulaci neprokazuje funkčnost fyzické klávesnice, USB HID nebo konkrétního framebufferu.
+3. Jednotný obraz používá výchozí obrazovou konzoli. Pro sériovou konzoli lze v nabídce `MINIX console` během pěti sekund stisknout 2; při nedostupné grafické konzoli může nastat fallback na sériovou. Černá obrazovka sama o sobě neprokazuje chybu jádra. Emulátor neověřuje fyzický framebuffer ani USB HID.
 
 ## 4. Čistá instalace na dedikovaný SATA SSD
 
@@ -60,9 +60,9 @@ V MINIXu si ověř, který **celý** disk odpovídá prázdnému cíli. Pomůže
 | Čistá UEFI instalace s GPT | `setup -G /dev/c0d0` | `p0` EFI systémový oddíl, `p1` `/`, `p2` `/home`, `p3` `/usr` |
 | Legacy BIOS z BIOS ISO | `setup` | Řiď se nabídkou instalátoru a ověř cílový oddíl před potvrzením |
 
-Pro první hardwarový pokus použij dříve ověřenou cestu **UEFI USB → prázdný SATA disk s MBR**. GPT zkoušej až podle potvrzeného výsledku odpovídajícího CI. GPT instalační profil má navíc limit kapacity 2³¹−1 sektorů po 512 B, přibližně 1 TiB; nejde o limit formátu GPT obecně. UEFI může fungovat s MBR i GPT, pokud je přítomný použitelný EFI systémový oddíl.
+Pro první hardwarový pokus použij dříve ověřenou cestu **UEFI USB → prázdný SATA disk s MBR**. CI #96 ověřilo také obě varianty přeinstalace GPT; fyzické testování GPT však zbývá. GPT instalační profil má navíc limit kapacity 2³¹−1 sektorů po 512 B, přibližně 1 TiB; nejde o limit formátu GPT obecně. UEFI může fungovat s MBR i GPT, pokud je přítomný použitelný EFI systémový oddíl.
 
-1. Nabootuj z obrazového instalačního USB. U příkazu z tabulky dosaď pouze skutečně potvrzený cíl. Jako argument nedávej zařízení oddílu, např. `/dev/c0d0p0s0`.
+1. Nabootuj z jednotného instalačního USB. U příkazu z tabulky dosaď pouze skutečně potvrzený cíl. Jako argument nedávej zařízení oddílu, např. `/dev/c0d0p0s0`.
 2. Přečti varování, zkontroluj disk a zadej přesné jméno zařízení pouze tehdy, když souhlasí. Projdi nabídky velikostí a instalaci sad. Pokud instalátor odmítne neprázdný nebo připojený disk, **neobcházej ochranu**.
 3. Po dokončení vypni VM nebo počítač, odeber instalační USB či ISO a zvol v UEFI start z cílového SATA SSD. Nabootování z instalátoru není totéž co nabootování z disku.
 4. Přihlas se. Spusť `id -u`, `uname -a` a `mount`. Zkontroluj, že `/`, `/usr` a `/home` jsou na očekávaném disku, ne v dočasném instalačním prostředí. Zaznamenej, zda nezávisle fungoval obraz i klávesnice.
@@ -75,3 +75,5 @@ Pro první hardwarový pokus použij dříve ověřenou cestu **UEFI USB → pr�
 2. Pro existující, nativně připravený UEFI disk použij `setup -U /dev/c0d0` **jen když je `c0d0` skutečně cílový disk**. Instalační skript sám ověřuje popis oddílů a typ nativního profilu. Nepoužívej tento režim k převodu MBR ↔ GPT.
 3. Pokud instalátor nabídne **R**, přeinstaluje systémové oblasti a má zachovat `/home`. **F** zformátuje i `/home`. U nativního GPT ponechávají obě volby geometrii oddílů. Pokud instalátor stávající rozložení nebo `/home` nedokáže ověřit, zastav se místo volby F.
 4. Po dokončení ověř boot bez média, mounty a podle volby i zachování nebo odstranění vlastního kontrolního souboru v `/home`. Při selhání aktualizace EFI oddílu nezaměňuj případnou obnovu původního EFI za obnovu systému a dat.
+
+Instalátor má ve sjednoceném obrazu 96 MiB dodatečného RAM-root prostoru pro úplnou 64MiB zálohu EFI oddílu a dočasná data; nenahrazuje vlastní zálohu na jiném zařízení. Pokud závěrečné odpojení souborových systémů opakovaně hlásí `Device busy`, instalátor ukončí operaci s chybou a nedokončí publikaci EFI. Neodpojuj oddíly násilně.

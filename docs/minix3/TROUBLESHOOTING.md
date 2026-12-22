@@ -22,7 +22,7 @@ Start by identifying the failing phase: **build → image creation → firmware 
 | Symptom | What to check |
 | --- | --- |
 | Firmware rejects the EFI image | Check for x64 UEFI and verify the image's origin and integrity. The USB profile contains `EFI/BOOT/BOOTX64.EFI` in a FAT32 ESP and does not boot in Legacy BIOS mode. For signature verification errors, use QEMU or a compatible build trusted by the platform. |
-| Black screen | Rule out the serial image first. If you have the display image, note the last visible message and verify that the firmware selected the USB drive. QEMU is not a substitute for testing the physical display. |
+| Black screen | The unified USB image defaults to display; option 2 selects serial. Record the last visible message, firmware USB selection and any fallback to serial. QEMU does not replace physical testing. |
 | Prompt is visible but the keyboard does not work | Record the keyboard type and connection. QEMU confirms emulated input. This symptom alone does not establish a disk or kernel boot failure. |
 | Installer looks for a CD | Confirm that you booted the RAM-root USB `.img`, not an optical ISO written to USB. Use the ISO in a real or virtual optical drive. |
 | Target missing or `Device not configured` | Check SATA/AHCI and identify the correct whole disk. In native MBR, `/dev/c0d0p0s0` is the **root subpartition**, not the SSD. GPT root is `p1`. Do not reuse a disk number from another machine. |
@@ -31,9 +31,19 @@ Start by identifying the failing phase: **build → image creation → firmware 
 | ACPI or RTC errors | Record the exact messages, firmware or hypervisor version, and commit. A date fallback or RTC warning does not by itself explain later failures; check whether MINIX reaches login. |
 | Reinstall rejects the layout or fails to update EFI | Stop and back up before repeating anything. The original EFI partition may have been restored, but that does not restore `/`, `/usr` or data deleted by mode F. |
 
+## Recent regression checks
+
+| Symptom | What to check |
+| --- | --- |
+| Missing `makedoc` or Texinfo sources | A restored toolchain cache does not restore Texinfo 4.8 sources; see [build](BUILD.md). |
+| `Probing for disks` or IDE timeout | Record the IDE/ATAPI port, boot output and QMP diagnostics in QEMU. CI #96 tested corrected absent-device detection and timeout propagation; similar symptoms can have other causes. |
+| Installer `No space left on device` | Check for the current unified installer with expanded RAM-root; a larger SSD alone cannot solve older RAM-root exhaustion. |
+| `umount: Device busy` during reinstall | Capture the target device and mount listing. The installer uses bounded retries and does not complete EFI publication on persistent failure. Do not force unmounts. |
+| EAGAIN reading /dev/urandom after service restart | Verify the actual restart and entropy collection. Do not lower the threshold or inject fake entropy to make a test pass. |
+
 ## What to attach to a report
 
 - Commit SHA or a link to the specific Actions run, image filename and SHA-256 of the extracted image.
 - QEMU and OVMF versions, or physical machine model and firmware version. Include UEFI/BIOS, SATA/AHCI, RAM size, MBR/GPT and the USB or ISO image used.
-- Exact phase, command, status and first error. Attach a boot screenshot or serial log; for CI, link to the failing step and include the relevant excerpt from `minix-build-diagnostics`.
+- Exact phase, command, status and first error. Attach a boot screenshot or serial log; for CI, link to the failing step and include the relevant excerpt from `minix-build-diagnostics` or the appropriate per-lane `minix-*-diagnostics`.
 - If you reach a prompt, include `uname -a`, `id -u` and `mount` after SSD boot. For a reinstall, report R or F and whether the test file in `/home` survived. Do not publish sensitive console data or backup contents.

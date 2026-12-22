@@ -8,23 +8,23 @@
 
 ## 1. Download and verify the image
 
-Open **Artifacts** on a completed [GitHub Actions run](https://github.com/lukascernohorsky/minix3_upgrade/actions). For a physical x64 UEFI PC choose `minix-usb-display-image`; for a serial-console VM choose `minix-usb-install-image`. For optical media, look in `minix-images` for `minix_x86_uefi.iso` (UEFI) or `minix_x86.iso` (Legacy BIOS). Contents vary by run. The [CI #70 display USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/50340264769/artifacts/17249430994) is an example, not the result of the full GPT suite.
+For both physical x64 UEFI PCs and serial-console VMs, download [`minix-usb-install-image` from CI #96](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17543557905), containing the unified `minix_x86_usb.img.gz`. For optical media download [`minix-images`](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17545491424) and choose `minix_x86_uefi.iso.gz` (UEFI) or `minix_x86.iso.gz` (Legacy BIOS). This reference run corresponds to commit `6af8c58`. If an artifact has expired, select another verified run or build the image from source.
 
 Extract the downloaded ZIP and decompress the image if it ends in `.gz`. If you already have the raw `.img` or `.iso`, skip decompression. Renaming `.iso` to `.img` does not convert it.
 
 ```sh
-gzip -dc minix_x86_usb_display.img.gz > minix_x86_usb_display.img
+gzip -dc minix_x86_usb.img.gz > minix_x86_usb.img
 ```
 
 Compare the SHA-256 of the extracted file with the matching line in `SHA256SUMS.raw`. GitHub may show a different checksum for the enclosing ZIP.
 
 ```sh
 # Linux:
-sha256sum minix_x86_usb_display.img
+sha256sum minix_x86_usb.img
 # FreeBSD:
-sha256 minix_x86_usb_display.img
+sha256 minix_x86_usb.img
 # macOS:
-shasum -a 256 minix_x86_usb_display.img
+shasum -a 256 minix_x86_usb.img
 ```
 
 Do not use the image if the checksums differ or its originating run is unknown.
@@ -48,7 +48,7 @@ On Windows, use an image writer that supports writing the raw image as-is; confi
    ```
 
    Expect UID `0` and a MINIX version string. **Do not run `setup`** for a boot-only test.
-3. A black screen may mean you used the serial image on a machine without an accessible serial console. Emulator results do not establish that the physical keyboard, USB HID or display framebuffer works.
+3. The unified image uses the display console by default. To choose serial, press 2 within five seconds at `MINIX console`; unavailable graphics can fall back to serial. A black screen alone does not establish a kernel failure. Emulator results do not prove physical framebuffer or USB HID compatibility.
 
 ## 4. Clean installation on a dedicated SATA SSD
 
@@ -62,9 +62,9 @@ In MINIX, identify the **whole disk** using the detected capacity and boot messa
 | Clean UEFI install with GPT | `setup -G /dev/c0d0` | `p0` is the EFI system partition, `p1` is `/`, `p2` is `/home`, `p3` is `/usr`. |
 | Legacy BIOS from BIOS ISO | `setup` | Follow the installer menus and verify the partition before confirming. |
 
-For a first hardware test, choose the previously tested **UEFI USB to empty MBR SATA disk** route. Test GPT after checking the corresponding CI result. The current GPT installer profile caps the disk at 2³¹−1 512-byte sectors, about 1 TiB; this is not an inherent GPT limit. UEFI can boot from MBR or GPT provided there is a usable EFI system partition.
+For a first hardware test, choose the previously tested **UEFI USB to empty MBR SATA disk** route. CI #96 also verified both GPT reinstall modes; physical GPT testing remains outstanding. The current GPT installer profile caps the disk at 2³¹−1 512-byte sectors, about 1 TiB; this is not an inherent GPT limit. UEFI can boot from MBR or GPT provided there is a usable EFI system partition.
 
-1. Boot the display USB image. Substitute the verified whole-disk device in the appropriate command. Do not pass a partition device such as `/dev/c0d0p0s0`.
+1. Boot the unified USB image. Substitute the verified whole-disk device in the appropriate command. Do not pass a partition device such as `/dev/c0d0p0s0`.
 2. Read the warning, check the target and type the exact device only if it matches. Follow the prompts for sizes and installation sets. If the installer rejects a non-empty or mounted disk, **stop and do not bypass the guard**.
 3. After installation, shut down, disconnect the USB drive or detach the ISO and boot the SATA SSD from the firmware boot menu. Booting the installer is not proof of booting the installed system.
 4. Log in and run `id -u`, `uname -a` and `mount`. Verify that `/`, `/usr` and `/home` are on the intended disk, not the temporary installer environment. Record whether display and keyboard worked independently.
@@ -77,3 +77,5 @@ For a first hardware test, choose the previously tested **UEFI USB to empty MBR 
 2. Run `setup -U /dev/c0d0` only if `c0d0` is the verified existing MINIX disk. The installer checks the layout and native profile. Do not use this to convert MBR to GPT or vice versa.
 3. **R** reinstalls the system areas and is intended to keep `/home`; **F** formats `/home` as well. On native GPT, both keep the existing partition geometry. If the installer cannot verify the layout or `/home`, stop rather than choosing F.
 4. Boot without the installation medium and check the mounts. Verify that a test file in `/home` survived R or disappeared after F. If the EFI update fails, restoration of the original EFI partition does not restore the system or your data.
+
+The unified installer adds 96 MiB of RAM-root capacity for a full 64 MiB ESP backup and scratch data; this is not a substitute for your own backup on another device. If final target unmount repeatedly reports `Device busy`, setup fails without completing EFI publication. Do not force unmounts.
