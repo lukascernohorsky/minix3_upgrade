@@ -49,7 +49,8 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(set(calls), {"static-compile", "cxx-compile", "parallel-vm",
                                      "service-refresh", "acpi-poweroff",
                                      "smp-2", "smp-4", "smp-8", "vm-smp-4",
-                                     "smp-poweroff-2"})
+                                     "smp-poweroff-2", "service-refresh-repeat-smp-2",
+                                     "parallel-vm-smp-4"})
         self.assertIn("--poweroff", calls["acpi-poweroff"])
         self.assertEqual(calls["smp-poweroff-2"][-4:],
                          ["--storage-only", "--cpus", "2", "--poweroff"])
@@ -57,6 +58,10 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(calls["smp-" + n][-3:], ["--storage-only", "--cpus", n])
         self.assertEqual(calls["vm-smp-4"][-4:],
                          ["--runtime-check", "vm-smp", "--cpus", "4"])
+        self.assertEqual(calls["service-refresh-repeat-smp-2"][-4:],
+                         ["--runtime-check", "service-refresh-repeat", "--cpus", "2"])
+        self.assertEqual(calls["parallel-vm-smp-4"][-4:],
+                         ["--runtime-check", "parallel-vm", "--cpus", "4"])
 
     def test_default_covers_vm_regressions(self):
         rc, calls = self.run_matrix()
@@ -65,6 +70,8 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(calls[probe][-2:], ["--runtime-check", probe])
         self.assertNotIn("smp-2", calls)
         self.assertNotIn("smp-poweroff-2", calls)
+        self.assertNotIn("service-refresh-repeat-smp-2", calls)
+        self.assertNotIn("parallel-vm-smp-4", calls)
 
     def test_runtime_console_framing(self):
         tree = ast.parse(Path(__file__).with_name("test_minix_uefi.py").read_text())
@@ -128,6 +135,70 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(result.returncode == 0, ok, result.stderr)
                 self.assertEqual(result.stdout.count("retry"), retries)
                 self.assertEqual(Path(tmp, "restarted").exists(), mode != "refresh")
+
+
+    def test_repeated_refresh_fails_closed_on_either_cycle(self):
+        tree = ast.parse(Path(__file__).with_name("test_minix_uefi.py").read_text())
+        nodes = [node for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                 and ast.unparse(node.targets[0]) in (
+                     "probes['service-refresh']", "probes['service-refresh-repeat']")]
+        scope = {"probes": {}}
+        exec(compile(ast.Module(body=nodes, type_ignores=[]), "<refresh>", "exec"), scope)
+        probe = scope["probes"]["service-refresh-repeat"]
+        script = """
+        sleep() { echo retry; }
+        dd() {
+            cycle=$(cat refreshes 2>/dev/null || echo 0)
+            if test "$cycle" = 1 && test "$mode" = first-error; then
+                echo 'I/O error' >&2; return 1
+            fi
+            if test "$cycle" = 2; then
+                case "$mode" in
+                    second-short) echo '0+1 records out' >&2; return 0;;
+                    second-error) echo 'I/O error' >&2; return 1;;
+                    second-timeout) echo 'Resource temporarily unavailable' >&2; return 1;;
+                    transient)
+                        if test "$tries" -gt 238; then
+                            echo 'Resource temporarily unavailable' >&2; return 1
+                        fi;;
+                esac
+            fi
+            echo '1+0 records out' >&2
+        }
+        """
+        service_code = """#!/bin/sh
+        test "$*" = "refresh random" || exit 1
+        n=$(cat refreshes 2>/dev/null || echo 0)
+        n=$((n+1))
+        echo "$n" > refreshes
+        test "$mode" != second-refresh-fails || test "$n" != 2
+        """
+        for mode, ok, refreshes, retries in [
+                ("ready", True, 2, 0), ("transient", True, 2, 2),
+                ("first-error", False, 1, 0), ("second-short", False, 2, 0),
+                ("second-error", False, 2, 0), ("second-timeout", False, 2, 240),
+                ("second-refresh-fails", False, 2, 0)]:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                service = Path(tmp, "minix-service")
+                service.write_text(service_code)
+                service.chmod(0o755)
+                cmd = 'export mode=$1 PATH="$PWD:$PATH"; ' + script + probe
+                result = subprocess.run(["sh", "-c", cmd, "probe", mode], cwd=tmp,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                self.assertEqual(int(Path(tmp, "refreshes").read_text()), refreshes)
+                self.assertEqual(result.stdout.count("retry"), retries)
+
+    def test_repeated_refresh_only_gets_larger_deadline(self):
+        tree = ast.parse(Path(__file__).with_name("test_minix_uefi.py").read_text())
+        func, = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                 and node.name == "command_timeout"]
+        for check, seconds in [("service-refresh-repeat", 540), ("service-refresh", 300),
+                               ("cc-version", 300)]:
+            scope = {"args": type("Args", (), {"runtime_check": check})(),
+                     "nonce": "n", "positive_timeout": lambda name, default: default}
+            exec(compile(ast.Module(body=[func], type_ignores=[]), "<timeout>", "exec"), scope)
+            self.assertEqual(scope["command_timeout"](("cmd", "n-runtime", None)), seconds)
 
 
 if __name__ == "__main__":

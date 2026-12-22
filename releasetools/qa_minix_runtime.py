@@ -26,6 +26,10 @@ def cases(args):
         yield "smp-poweroff-2", [*installed, "--storage-only", "--cpus", "2",
                                  "--poweroff"], args.installed
         yield "vm-smp-4", [*installed, "--runtime-check", "vm-smp", "--cpus", "4"], args.installed
+        yield "service-refresh-repeat-smp-2", [*installed, "--runtime-check", "service-refresh-repeat",
+                                               "--cpus", "2"], args.installed
+        yield "parallel-vm-smp-4", [*installed, "--runtime-check", "parallel-vm",
+                                    "--cpus", "4"], args.installed
     if args.virtio:
         yield "virtio-block", ["--virtio"], args.prebuilt
         yield "virtio-net", [*installed, "--storage-only", "--virtio-net"], args.installed

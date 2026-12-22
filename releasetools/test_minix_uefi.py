@@ -92,7 +92,7 @@ parser.add_argument("--storage-only", action="store_true",
 parser.add_argument("--runtime-memory", type=int, choices=(512, 1024, 2048), default=2048,
                     help="RAM in MiB for independent compiler diagnostics")
 parser.add_argument("--runtime-check", choices=("elf", "kernel-symbols", "ldd-small", "ldd-cc",
-                    "cc-version", "compile-run", "static-compile", "cxx-compile", "parallel-vm", "service-refresh", "isolation", "vm-smp", "vm-prefix", "vm-range", "vm-unmap-ownership"),
+                    "cc-version", "compile-run", "static-compile", "cxx-compile", "parallel-vm", "service-refresh", "service-refresh-repeat", "isolation", "vm-smp", "vm-prefix", "vm-range", "vm-unmap-ownership"),
                     help="run one independent compiler diagnostic on an installed snapshot")
 parser.add_argument("--usb-install", action="store_true",
                     help="install to a SATA target from a RAM-root USB image")
@@ -492,6 +492,10 @@ if args.runtime_check:
         'test "$tries" -gt 0 || return 1; tries=$((tries-1)); sleep 1 || return 1;; '
         '*) return 1;; esac; done; }; '
         'read32 0 && minix-service refresh random && read32 240')
+    # Exercise a second restart on the same live guest, after successful
+    # reseeding. A failure from either cycle stops the probe immediately.
+    probes["service-refresh-repeat"] = (probes["service-refresh"] +
+        ' && minix-service refresh random && read32 240')
     # The isolation probe must signal its own child, not the parent shell.
     probes["isolation"] = "sh -c 'kill -SEGV $$; exit 0' & p=$!; wait \"$p\"; test \"$?\" -gt 128"
     probe = probes[args.runtime_check]
@@ -595,7 +599,9 @@ INSTALL_TIMEOUT = positive_timeout("MINIX_UEFI_INSTALL_TIMEOUT", 900)
 
 def command_timeout(check):
     if args.runtime_check and check[1] == nonce + "-runtime":
-        return positive_timeout("MINIX_RUNTIME_TIMEOUT", 300)
+        # Two bounded reseeding periods in the repeated-refresh case only.
+        default = 540 if args.runtime_check == "service-refresh-repeat" else 300
+        return positive_timeout("MINIX_RUNTIME_TIMEOUT", default)
     if re.search(r"/usr/tests/minix-posix/test(?:1|2|63)(?: |$)", check[0]):
         return POSIX_TIMEOUT
     if check[1].endswith(("-m06-passwd", "-m06-login")):
