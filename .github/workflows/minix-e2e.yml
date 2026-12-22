@@ -112,6 +112,7 @@ jobs:
           done
           python3 releasetools/test_libc_spawn_actions.py
           python3 releasetools/test_qa_minix_runtime.py
+          python3 releasetools/test_reinstall_matrix.py
           python3 releasetools/test_at_wini_irq.py
           python3 releasetools/test_at_wini_probe.py
           python3 releasetools/test_random_bins.py
@@ -601,9 +602,13 @@ jobs:
           overwrite: true
 
   mbr-reinstall:
-    name: MBR USB reinstall and relocated boot
+    name: ${{ matrix.mode == 'R' && 'MBR USB reinstall R (preserve home)' || 'MBR USB reinstall F (format home, secondary disk)' }}
     needs: build
     if: needs.build.outputs.mbr == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [R, F]
     runs-on: ubuntu-22.04
     timeout-minutes: 75
     steps:
@@ -616,15 +621,22 @@ jobs:
         shell: bash
         env:
           MINIX_TEST_HEADLESS: '1'
+          REINSTALL_MODE: ${{ matrix.mode }}
         run: |
-          TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --reinstall minix_x86_usb.img \
-            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/mbr-reinstall"
+          options=()
+          case "$REINSTALL_MODE" in
+            R) ;;
+            F) options=(--full-reinstall --disk-slot 1) ;;
+            *) exit 2 ;;
+          esac
+          TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --reinstall "${options[@]}" minix_x86_usb.img \
+            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/mbr-reinstall-$REINSTALL_MODE"
 
       - name: Upload diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: minix-mbr-reinstall-diagnostics
+          name: minix-mbr-reinstall-${{ matrix.mode }}-diagnostics
           path: ${{ runner.temp }}/minix-results
           if-no-files-found: warn
           overwrite: true

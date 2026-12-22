@@ -63,7 +63,7 @@ modes = parser.add_mutually_exclusive_group()
 modes.add_argument("--cdrom", action="store_true")
 modes.add_argument("--install-to", type=Path, metavar="DISPOSABLE_RAW_DISK")
 modes.add_argument("--reinstall", action="store_true",
-                   help="USB install, standalone boot, R reinstall and boot in both SATA slots")
+                   help="USB install, standalone boot, R/F reinstall and boot across SATA slots")
 parser.add_argument("--check-home", help=argparse.SUPPRESS)
 parser.add_argument("--gpt", action="store_true", help="use the native GPT install/reinstall profile")
 parser.add_argument("--full-reinstall", action="store_true", help="erase home during --reinstall")
@@ -148,7 +148,7 @@ def efi_identity(path):
 
 
 if args.reinstall:
-    if any((args.usb_install, args.disk_slot, args.reject, args.runtime_check,
+    if any((args.usb_install, args.reject, args.runtime_check,
             args.keep_cd, args.ahci, args.storage_only)):
         parser.error("--reinstall manages its own disposable drives")
     work = tempfile.TemporaryDirectory()
@@ -158,8 +158,9 @@ if args.reinstall:
     template = variables
     variables = Path(work.name) / "reinstall.fd"
     shutil.copyfile(template, variables)
-    run_guest("first", "--usb-install", "--install-to", str(target), str(args.upgrade_from or image))
-    boot_disk("before", 0)
+    run_guest("first", "--usb-install", "--install-to", str(target),
+              "--disk-slot", str(args.disk_slot), str(args.upgrade_from or image))
+    boot_disk("before", args.disk_slot)
     identity = efi_identity(target)
     args.install_to = target
     args.usb_install = True
@@ -400,13 +401,19 @@ elif args.installed:
 else:
     medium_args = ["-drive", f"file={image},format=raw,if=ide,snapshot=on"]
 
+spare = None
 if slot:
-    # A real first disk prevents firmware from treating a lone slave as master.
+    # A disposable first disk prevents treating a lone IDE slave as master.
+    # Do NOT use snapshot=on for this disk: writes must reach the raw file so
+    # the test can detect accidental changes to an unrelated disk.
     spare = logdir / "spare.img"
     with spare.open("xb") as stream:
         stream.truncate(16 * 1024**2)
+        stream.seek(1024 * 1024)
+        stream.write(b"MINIX neighboring disk canary\n")
+    spare_before = disk_sha256(spare)
     medium_args += [
-        "-drive", f"file={spare},format=raw,if=none,id=spare,snapshot=on",
+        "-drive", f"file={spare},format=raw,if=none,id=spare,cache=writethrough",
         "-device", ("ide-hd,bus=sata.0" if args.ahci or args.usb_install else
                     "ide-hd,bus=ide.0,unit=0") + ",drive=spare",
     ]
@@ -903,6 +910,13 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                 proc.wait()
         sockpath.unlink(missing_ok=True)
         qmppath.unlink(missing_ok=True)
+if spare is not None:
+    # QEMU has exited; compare all bytes, not just the partition table/canary.
+    status["spare_sha256_before"] = spare_before
+    status["spare_sha256_after"] = disk_sha256(spare)
+    status["spare_unchanged"] = spare_before == status["spare_sha256_after"]
+    if not status["spare_unchanged"]:
+        status.update(login=False, reason="Unrelated raw disk was modified")
 if install and args.gpt and status["login"]:
     try:
         gpt_result = inspect_gpt_image(target)
