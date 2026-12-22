@@ -77,6 +77,8 @@ struct virtio_device {
 
 	struct virtio_feature *features;	/* host / guest features */
 	u8_t num_features;			/* max 32 */
+	int indirect_supported;			/* negotiated, not merely offered */
+	int irq_registered;
 
 	struct virtio_queue *queues;		/* our queues */
 	u16_t num_queues;
@@ -91,7 +93,9 @@ struct virtio_device {
 	int num_indirect;
 };
 
-static int is_matching_device(u16_t expected_sdid, u16_t vid, u16_t sdid);
+static int is_matching_device(u16_t expected_sdid, u16_t vid, u16_t did,
+	u16_t sdid);
+static void reset_transport(struct virtio_device *dev);
 static int init_device(int devind, struct virtio_device *dev);
 static int init_phys_queues(struct virtio_device *dev);
 static int exchange_features(struct virtio_device *dev);
@@ -115,8 +119,13 @@ virtio_setup_device(u16_t subdevid, const char *name,
 	struct virtio_device *ret;
 
 	/* bogus values? */
-	if (skip < 0 || name == NULL || num_features < 0 || threads <= 0)
+	if (skip < 0 || name == NULL || num_features < 0 || num_features > 32 ||
+	    (num_features != 0 && features == NULL) || threads <= 0 ||
+	    threads > 256)
 		return NULL;
+	for (int i = 0; i < num_features; i++)
+		if (features[i].bit >= 32 || features[i].guest_support > 1)
+			return NULL;
 
 	pci_init();
 
@@ -124,7 +133,7 @@ virtio_setup_device(u16_t subdevid, const char *name,
 
 	while (r > 0) {
 		sdid = pci_attr_r16(devind, PCI_SUBDID);
-		if (is_matching_device(subdevid, vid, sdid)) {
+		if (is_matching_device(subdevid, vid, did, sdid)) {
 
 			/* this is the device we are looking for */
 			if (skip == 0)
@@ -137,7 +146,7 @@ virtio_setup_device(u16_t subdevid, const char *name,
 	}
 
 	/* pci_[first|next_dev()] return 0 if no device was found */
-	if (r == 0 || skip > 0)
+	if (r <= 0 || skip > 0)
 		return NULL;
 
 	/* allocate and set known info about the device */
@@ -160,25 +169,29 @@ virtio_setup_device(u16_t subdevid, const char *name,
 		goto err;
 	}
 
-	/* Ack the device */
+	/* VirtIO status bits are cumulative, including on legacy devices. */
 	virtio_write8(ret, VIRTIO_DEV_STATUS_OFF, VIRTIO_STATUS_ACK);
+	virtio_write8(ret, VIRTIO_DEV_STATUS_OFF,
+	    VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRV);
 
 	if (exchange_features(ret) != OK) {
 		printf("%s: Could not exchange features\n", ret->name);
-		goto err;
+		goto reset_err;
 	}
 
-	if (init_indirect_desc_tables(ret) != OK) {
+	if (ret->indirect_supported && init_indirect_desc_tables(ret) != OK) {
 		printf("%s: Could not initialize indirect tables\n", ret->name);
-		goto err;
+		goto reset_err;
 	}
 
-	/* We know how to drive the device... */
-	virtio_write8(ret, VIRTIO_DEV_STATUS_OFF, VIRTIO_STATUS_DRV);
+	if (!ret->indirect_supported)
+		ret->num_indirect = 0;
 
 	return ret;
 
 /* Error path */
+reset_err:
+	reset_transport(ret);
 err:
 	free(ret);
 	return NULL;
@@ -202,7 +215,8 @@ init_device(int devind, struct virtio_device *dev)
 		return EINVAL;
 	}
 
-	if (base & 0xFFFF0000) {
+	if (base & 0xFFFF0000 || size < VIRTIO_DEV_SPECIFIC_OFF ||
+	    size > 0x10000U - base) {
 		printf("%s: IO port weird (%08x)", dev->name, base);
 		return EINVAL;
 	}
@@ -210,8 +224,8 @@ init_device(int devind, struct virtio_device *dev)
 	/* store the I/O port */
 	dev->port = base;
 
-	/* Reset the device */
-	virtio_write8(dev, VIRTIO_DEV_STATUS_OFF, 0);
+	/* Reset the device before beginning negotiation. */
+	reset_transport(dev);
 
 	/* Read IRQ line */
 	dev->irq = pci_attr_r8(devind, PCI_ILR);
@@ -230,12 +244,19 @@ exchange_features(struct virtio_device *dev)
 	for (int i = 0; i < dev->num_features; i++) {
 		f = &dev->features[i];
 
-		/* prepare the features the driver supports */
-		guest_features |= (f->guest_support << f->bit);
-
-		/* just load the host feature int the struct */
-		f->host_support =  ((host_features >> f->bit) & 1);
+		/* Never offer a feature the device did not advertise. */
+		f->host_support = (host_features >> f->bit) & 1U;
+		if (f->guest_support && f->host_support)
+			guest_features |= (u32_t)1 << f->bit;
 	}
+
+	/* Indirect tables are part of this transport, not a driver feature.
+	 * Do not put an INDIRECT descriptor on the wire without negotiation.
+	 */
+	dev->indirect_supported =
+	    (host_features >> VIRTIO_RING_F_INDIRECT_DESC) & 1U;
+	if (dev->indirect_supported)
+		guest_features |= (u32_t)1 << VIRTIO_RING_F_INDIRECT_DESC;
 
 	/* let the device know about our features */
 	virtio_write32(dev, VIRTIO_GUEST_F_OFF, guest_features);
@@ -251,10 +272,11 @@ virtio_alloc_queues(struct virtio_device *dev, int num_queues)
 	assert(dev != NULL);
 
 	/* Assume there's no device with more than 256 queues */
-	if (num_queues < 0 || num_queues > 256)
+	if (num_queues <= 0 || num_queues > 256)
 		return EINVAL;
+	if (dev->queues != NULL)
+		return EBUSY;
 
-	dev->num_queues = num_queues;
 	/* allocate queue memory */
 	dev->queues = malloc(num_queues * sizeof(dev->queues[0]));
 
@@ -262,11 +284,13 @@ virtio_alloc_queues(struct virtio_device *dev, int num_queues)
 		return ENOMEM;
 
 	memset(dev->queues, 0, num_queues * sizeof(dev->queues[0]));
+	dev->num_queues = num_queues;
 
 	if ((r = init_phys_queues(dev)) != OK) {
 		printf("%s: Could not initialize queues (%d)\n", dev->name, r);
 		free(dev->queues);
 		dev->queues = NULL;
+		dev->num_queues = 0;
 	}
 
 	return r;
@@ -285,7 +309,7 @@ init_phys_queues(struct virtio_device *dev)
 		virtio_write16(dev, VIRTIO_QSEL_OFF, i);
 		q->num = virtio_read16(dev, VIRTIO_QSIZE_OFF);
 
-		if (q->num & (q->num - 1)) {
+		if (q->num == 0 || (q->num & (q->num - 1))) {
 			printf("%s: Queue %d num=%d not ^2", dev->name, i,
 							     q->num);
 			r = EINVAL;
@@ -305,8 +329,12 @@ init_phys_queues(struct virtio_device *dev)
 
 /* Error path */
 free_phys_queues:
+	/* A queue already published to the device may still be DMA-visible.
+	 * Reset before returning any published memory to VM.
+	 */
+	reset_transport(dev);
 	for (j = 0; j < i; j++)
-		free_phys_queue(&dev->queues[i]);
+		free_phys_queue(&dev->queues[j]);
 
 	return r;
 }
@@ -345,7 +373,8 @@ virtio_device_ready(struct virtio_device *dev)
 	virtio_irq_register(dev);
 
 	/* Driver is ready to go! */
-	virtio_write8(dev, VIRTIO_DEV_STATUS_OFF, VIRTIO_STATUS_DRV_OK);
+	virtio_write8(dev, VIRTIO_DEV_STATUS_OFF,
+	    VIRTIO_STATUS_ACK | VIRTIO_STATUS_DRV | VIRTIO_STATUS_DRV_OK);
 }
 
 void
@@ -356,9 +385,12 @@ virtio_free_queues(struct virtio_device *dev)
 	assert(dev->queues != NULL);
 	assert(dev->num_queues > 0);
 
+	/* Also safe on initialization failure before IRQ registration. */
+	virtio_reset_device(dev);
 	for (i = 0; i < dev->num_queues; i++)
 		free_phys_queue(&dev->queues[i]);
 
+	free(dev->queues);
 	dev->num_queues = 0;
 	dev->queues = NULL;
 }
@@ -372,8 +404,8 @@ free_phys_queue(struct virtio_queue *q)
 	free_contig(q->vaddr, q->ring_size);
 	q->vaddr = NULL;
 	q->paddr = 0;
+	free_contig(q->data, sizeof(q->data[0]) * q->num);
 	q->num = 0;
-	free_contig(q->data, sizeof(q->data[0]));
 	q->data = NULL;
 }
 
@@ -411,7 +443,9 @@ virtio_free_device(struct virtio_device *dev)
 
 	assert(dev != NULL);
 
-	assert(dev->num_indirect > 0);
+	assert(dev->queues == NULL);
+	/* A driver may have failed before marking the device ready. */
+	virtio_reset_device(dev);
 
 	for (i = 0; i < dev->num_indirect; i++) {
 		desc = &dev->indirect[i];
@@ -420,7 +454,6 @@ virtio_free_device(struct virtio_device *dev)
 
 	dev->num_indirect = 0;
 
-	assert(dev->indirect != NULL);
 	free(dev->indirect);
 	dev->indirect = NULL;
 
@@ -434,10 +467,9 @@ init_indirect_desc_table(struct indirect_desc_table *desc)
 	desc->len = (MAPVEC_NR + MAPVEC_NR / 2) * sizeof(struct vring_desc);
 
 	desc->descs = alloc_contig(desc->len, AC_ALIGN4K, &desc->paddr);
-	memset(desc->descs, 0, desc->len);
-
 	if (desc->descs == NULL)
 		return ENOMEM;
+	memset(desc->descs, 0, desc->len);
 
 	return OK;
 }
@@ -468,6 +500,7 @@ init_indirect_desc_tables(struct virtio_device *dev)
 			}
 
 			free(dev->indirect);
+			dev->indirect = NULL;
 
 			return r;
 		}
@@ -513,7 +546,7 @@ use_vring_desc(struct vring_desc *vd, struct vumap_phys *vp)
 		vd->flags |= VRING_DESC_F_WRITE;
 }
 
-static void
+static int
 set_indirect_descriptors(struct virtio_device *dev, struct virtio_queue *q,
 	struct vumap_phys *bufs, size_t num)
 {
@@ -523,8 +556,8 @@ set_indirect_descriptors(struct virtio_device *dev, struct virtio_queue *q,
 	struct vring *vring = &q->vring;
 	struct vring_desc *vd, *ivd = NULL;
 
-	if (0 == num)
-		return;
+	if (num == 0)
+		return EINVAL;
 
 	/* Find the first unused indirect descriptor table */
 	for (i = 0; i < dev->num_indirect; i++) {
@@ -541,7 +574,7 @@ set_indirect_descriptors(struct virtio_device *dev, struct virtio_queue *q,
 
 	/* Sanity check */
 	if (i >= dev->num_indirect)
-		panic("No indirect descriptor tables left");
+		return EAGAIN;
 
 	/* For indirect descriptor tables, only a single descriptor from
 	 * the main ring is used.
@@ -566,6 +599,7 @@ set_indirect_descriptors(struct virtio_device *dev, struct virtio_queue *q,
 	/* Update queue, only a single descriptor was used */
 	q->free_num -= 1;
 	q->free_head = vd->next;
+	return OK;
 }
 
 static void
@@ -608,22 +642,31 @@ virtio_to_queue(struct virtio_device *dev, int qidx, struct vumap_phys *bufs,
 {
 	u16_t free_first;
 	int left;
-	struct virtio_queue *q = &dev->queues[qidx];
-	struct vring *vring = &q->vring;
+	struct virtio_queue *q;
+	struct vring *vring;
 
-	assert(0 <= qidx && qidx <= dev->num_queues);
+	assert(dev != NULL && 0 <= qidx && qidx < dev->num_queues);
+	q = &dev->queues[qidx];
+	vring = &q->vring;
 
-	if (!data)
-		panic("%s: NULL data received queue %d", dev->name, qidx);
+	if (!data || !bufs || num == 0 || num > MAPVEC_NR + MAPVEC_NR / 2)
+		panic("%s: invalid buffers for queue %d", dev->name, qidx);
+	if (!q->free_num)
+		return EAGAIN;
 
 	free_first = q->free_head;
 
 	left = (int)q->free_num - (int)num;
 
-	if (left < dev->threads)
-		set_indirect_descriptors(dev, q, bufs, num);
-	else
+	if (!(left < dev->threads && dev->indirect_supported &&
+	    set_indirect_descriptors(dev, q, bufs, num) == OK)) {
+		/* If every indirect table is busy, direct descriptors are still
+		 * usable. No descriptor or caller data is consumed on EAGAIN.
+		 */
+		if (num > q->free_num)
+			return EAGAIN;
 		set_direct_descriptors(q, bufs, num);
+	}
 
 	/* Next index for host is old free_head */
 	vring->avail->ring[vring->avail->idx % q->num] = free_first;
@@ -656,8 +699,9 @@ virtio_from_queue(struct virtio_device *dev, int qidx, void **data,
 	int count = 0;
 	u16_t idx;
 	u16_t used_idx;
+	u32_t id, length;
 
-	assert(0 <= qidx && qidx < dev->num_queues);
+	assert(dev != NULL && 0 <= qidx && qidx < dev->num_queues);
 
 	q = &dev->queues[qidx];
 	vring = &q->vring;
@@ -665,69 +709,58 @@ virtio_from_queue(struct virtio_device *dev, int qidx, void **data,
 	/* Make sure we see changes done by the host */
 	__insn_barrier();
 
-	/* The index from the host */
-	used_idx = vring->used->idx % q->num;
-
-	/* We already saw this one, nothing to do here */
+	/* Keep the 16-bit monotonically wrapping index, not its modulo.
+	 * Exactly one full ring of completions is not an empty queue.
+	 */
+	used_idx = vring->used->idx;
 	if (q->last_used == used_idx)
 		return -1;
+	if ((u16_t)(used_idx - q->last_used) > q->num - q->free_num)
+		panic("%s: invalid completion count on queue %d", dev->name, qidx);
 
-	/* Get the vring_used element */
-	uel = &q->vring.used->ring[q->last_used];
+	uel = &vring->used->ring[q->last_used % q->num];
+	id = uel->id;
+	length = uel->len;
+	if (id >= q->num || q->data[id] == NULL)
+		panic("%s: invalid completion ID on queue %d", dev->name, qidx);
 
-	/* Update the last used element */
-	q->last_used = (q->last_used + 1) % q->num;
-
-	/* index of the used element */
-	idx = uel->id % q->num;
-
-	assert(q->data[idx] != NULL);
-
-	/* Get the descriptor */
-	vd = &vring->desc[idx];
-
-	/* Unconditionally set the tail->next to the first used one */
-	assert(vring->desc[q->free_tail].flags & VRING_DESC_F_NEXT);
-	vring->desc[q->free_tail].next = idx;
-
-	/* Find the last index, eventually there has to be one
-	 * without a the next flag.
-	 *
-	 * FIXME: Protect from endless loop
+	/* Validate the chain before changing the free list. Never follow a
+	 * device-derived invalid index or loop forever on a corrupt chain.
 	 */
-	while (vd->flags & VRING_DESC_F_NEXT) {
-
-		if (vd->flags & VRING_DESC_F_INDIRECT)
-			clear_indirect_table(dev, vd);
-
-		idx = vd->next;
+	idx = (u16_t)id;
+	for (;;) {
 		vd = &vring->desc[idx];
 		count++;
+		if (count > q->num - q->free_num)
+			panic("%s: invalid descriptor chain", dev->name);
+		if (!(vd->flags & VRING_DESC_F_NEXT))
+			break;
+		if (vd->next >= q->num || (vd->flags & VRING_DESC_F_INDIRECT))
+			panic("%s: invalid descriptor link", dev->name);
+		idx = vd->next;
 	}
 
-	/* Didn't count the last one */
-	count++;
-
+	/* The free list can be empty, in which case its old tail is not
+	 * owned by the driver. Rebuild the list from this completed chain.
+	 */
+	if (q->free_num) {
+		assert(vring->desc[q->free_tail].flags & VRING_DESC_F_NEXT);
+		vring->desc[q->free_tail].next = (u16_t)id;
+	} else {
+		q->free_head = (u16_t)id;
+	}
 	if (vd->flags & VRING_DESC_F_INDIRECT)
 		clear_indirect_table(dev, vd);
-
-	/* idx points to the tail now, update the queue */
 	q->free_tail = idx;
-	assert(!(vd->flags & VRING_DESC_F_NEXT));
-
-	/* We can always connect the tail with the head */
-	vring->desc[q->free_tail].next = q->free_head;
-	vring->desc[q->free_tail].flags = VRING_DESC_F_NEXT;
-
+	vd->next = q->free_head;
+	vd->flags = VRING_DESC_F_NEXT;
 	q->free_num += count;
+	q->last_used++;
 
-	assert(q->free_num <= q->num);
-
-	*data = q->data[uel->id];
-	q->data[uel->id] = NULL;
-
+	*data = q->data[id];
+	q->data[id] = NULL;
 	if (len != NULL)
-		*len = uel->len;
+		*len = length;
 
 	return 0;
 }
@@ -741,8 +774,9 @@ virtio_had_irq(struct virtio_device *dev)
 void
 virtio_reset_device(struct virtio_device *dev)
 {
-	virtio_irq_unregister(dev);
-	virtio_write8(dev, VIRTIO_DEV_STATUS_OFF, 0);
+	if (dev->irq_registered)
+		virtio_irq_unregister(dev);
+	reset_transport(dev);
 }
 
 
@@ -780,10 +814,24 @@ kick_queue(struct virtio_device *dev, int qidx)
 	return;
 }
 
-static int
-is_matching_device(u16_t expected_sdid, u16_t vid, u16_t sdid)
+static void
+reset_transport(struct virtio_device *dev)
 {
-	return vid == VIRTIO_VENDOR_ID && sdid == expected_sdid;
+	virtio_write8(dev, VIRTIO_DEV_STATUS_OFF, 0);
+	for (unsigned i = 0; i < 100; i++) {
+		if (virtio_read8(dev, VIRTIO_DEV_STATUS_OFF) == 0)
+			return;
+		micro_delay(10000);
+	}
+	panic("%s: virtio device did not acknowledge reset", dev->name);
+}
+
+static int
+is_matching_device(u16_t expected_sdid, u16_t vid, u16_t did, u16_t sdid)
+{
+	/* A modern-only PCI BAR is not a legacy port-I/O register window. */
+	return vid == VIRTIO_VENDOR_ID && did >= 0x1000 && did <= 0x103f &&
+	    sdid == expected_sdid;
 }
 
 static void
@@ -792,6 +840,7 @@ virtio_irq_register(struct virtio_device *dev)
 	int r;
 	if ((r = sys_irqsetpolicy(dev->irq, 0, &dev->irq_hook)) != OK)
 		panic("%s: Unable to register IRQ %d", dev->name, r);
+	dev->irq_registered = 1;
 }
 
 static void
@@ -800,6 +849,7 @@ virtio_irq_unregister(struct virtio_device *dev)
 	int r;
 	if ((r = sys_irqrmpolicy(&dev->irq_hook)) != OK)
 		panic("%s: Unable to unregister IRQ %d", dev->name, r);
+	dev->irq_registered = 0;
 }
 
 static int

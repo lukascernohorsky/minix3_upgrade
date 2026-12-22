@@ -85,7 +85,8 @@ int virtio_host_supports(struct virtio_device *dev, int bit);
  * Use num vumap_phys elements and chain these as vring_desc elements
  * into the vring.
  *
- * Kick the queue if needed.
+ * Kick the queue if needed. Returns EAGAIN without queuing a request when
+ * there are insufficient free descriptors.
  *
  * data is opaque and returned by virtio_from_queue() when the host
  * processed the descriptor chain.

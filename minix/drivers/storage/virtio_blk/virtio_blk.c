@@ -357,7 +357,8 @@ virtio_blk_transfer(devminor_t minor, int write, u64_t position,
 	phys[1 + pcnt].vp_addr |= 1;
 
 	/* Send addresses to queue */
-	virtio_to_queue(blk_dev, 0, phys, 2 + pcnt, &tid);
+	if ((r = virtio_to_queue(blk_dev, 0, phys, 2 + pcnt, &tid)) != OK)
+		return r;
 
 	/* Wait for completion */
 	blockdriver_mt_sleep();
@@ -510,7 +511,9 @@ virtio_blk_flush(void)
 	phys[1].vp_addr |= 1;
 
 	/* Send flush request to queue */
-	virtio_to_queue(blk_dev, 0, phys, phys_cnt, &tid);
+	int r = virtio_to_queue(blk_dev, 0, phys, phys_cnt, &tid);
+	if (r != OK)
+		return r;
 
 	blockdriver_mt_sleep();
 
@@ -537,9 +540,9 @@ virtio_blk_terminate(void)
 static void
 virtio_blk_cleanup(void)
 {
-	/* Just free the memory we allocated */
-	virtio_blk_free_requests();
+	/* The device must release DMA access before returning request buffers. */
 	virtio_reset_device(blk_dev);
+	virtio_blk_free_requests();
 	virtio_free_queues(blk_dev);
 	virtio_free_device(blk_dev);
 	blk_dev = NULL;

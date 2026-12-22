@@ -236,7 +236,10 @@ virtio_net_refill_rx_queue(void)
 		phys[0].vp_addr |= 1;
 		phys[1].vp_addr |= 1;
 
-		virtio_to_queue(net_dev, RX_Q, phys, 2, p);
+		if (virtio_to_queue(net_dev, RX_Q, phys, 2, p) != OK) {
+			STAILQ_INSERT_HEAD(&free_list, p, next);
+			break;
+		}
 		in_rx++;
 	}
 
@@ -252,9 +255,19 @@ virtio_net_check_queues(void)
 
 	/* Put the received packets into the recv list */
 	while (virtio_from_queue(net_dev, RX_Q, (void **)&p, &len) == 0) {
+		in_rx--;
+		/* The host supplies the used length. Never let a malformed
+		 * completion make the driver copy beyond the DMA buffer.
+		 */
+		if (len < sizeof(struct virtio_net_hdr) ||
+		    len > sizeof(struct virtio_net_hdr) + MAX_PACK_SIZE) {
+			memset(p->vhdr, 0, sizeof(*p->vhdr));
+			memset(p->vdata, 0, MAX_PACK_SIZE);
+			STAILQ_INSERT_HEAD(&free_list, p, next);
+			continue;
+		}
 		p->len = len;
 		STAILQ_INSERT_TAIL(&recv_list, p, next);
-		in_rx--;
 	}
 
 	/*
@@ -330,7 +343,10 @@ virtio_net_send(struct netdriver_data * data, size_t len)
 	phys[1].vp_addr = p->pdata;
 	assert(!(phys[1].vp_addr & 1));
 	phys[1].vp_size = len;
-	virtio_to_queue(net_dev, TX_Q, phys, 2, p);
+	if (virtio_to_queue(net_dev, TX_Q, phys, 2, p) != OK) {
+		STAILQ_INSERT_HEAD(&free_list, p, next);
+		return SUSPEND;
+	}
 
 	return OK;
 }
@@ -396,15 +412,19 @@ virtio_net_init(unsigned int instance, netdriver_addr_t * addr,
 
 	virtio_net_config(addr);
 
-	if (virtio_net_alloc_bufs() != OK)
-		panic("%s: Buffer allocation failed", netdriver_name());
+	if ((r = virtio_net_alloc_bufs()) != OK) {
+		virtio_free_queues(net_dev);
+		virtio_free_device(net_dev);
+		net_dev = NULL;
+		return r;
+	}
 
 	virtio_net_init_queues();
 
-	/* Add packets to the receive queue. */
-	virtio_net_refill_rx_queue();
-
 	virtio_device_ready(net_dev);
+
+	/* Never notify the device before DRIVER_OK. */
+	virtio_net_refill_rx_queue();
 
 	virtio_irq_enable(net_dev);
 
@@ -421,11 +441,11 @@ virtio_net_stop(void)
 
 	dput(("Terminating"));
 
+	virtio_reset_device(net_dev);
 	free_contig(data_vir, PACKET_BUF_SZ);
 	free_contig(hdrs_vir, BUF_PACKETS * sizeof(hdrs_vir[0]));
 	free(packets);
 
-	virtio_reset_device(net_dev);
 	virtio_free_queues(net_dev);
 	virtio_free_device(net_dev);
 	net_dev = NULL;
