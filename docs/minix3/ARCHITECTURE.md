@@ -127,6 +127,14 @@ fundamental typedefs. The complete LP64 IPC header, machine/kernel
 interfaces, CPU context, native boot and release are not ready; the
 `build.sh` qualification gate remains active.
 
+Native `inttypes.h` formats for GCC and compilers that supply format
+macros, ELF64 metadata and the shared x86 floating-point header are now
+available. Host checks use `-Wformat=2 -Werror` for printf/scanf formats,
+native ELF structure sizes, the actual object class and machine, and
+all 38 relocation numbers in the existing LLVM table. This describes
+the object format, not a loader, relocation engine, or 32-bit process
+compatibility on a 64-bit kernel.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

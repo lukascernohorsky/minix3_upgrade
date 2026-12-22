@@ -124,6 +124,14 @@ ne ruční náhrady základních typedefů. Úplná hlavička IPC pro LP64,
 strojové rozhraní jádra, kontext procesoru, zavádění a překlad celého
 systému dosud chybí; ochrana v `build.sh` zůstává aktivní.
 
+Doplněny jsou také nativní formáty `inttypes.h` pro GCC i překladače
+s formátovacími makry, metadata ELF64 a sdílené x86 hlavičky pro
+plovoucí desetinnou čárku. Hostitelská kontrola ověřuje formáty
+printf/scanf s `-Wformat=2 -Werror`, reálné velikosti ELF struktur,
+třídu a stroj přeložených objektů a všech 38 čísel relokací z existující
+LLVM tabulky. Jde o popis formátu objektů, nikoli implementaci
+zavaděče, linkeru nebo podporu 32bitových procesů pod 64bitovým jádrem.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
