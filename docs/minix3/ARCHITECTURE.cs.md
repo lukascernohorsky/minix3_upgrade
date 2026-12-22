@@ -86,6 +86,17 @@ překládá úplnou i386 IPC hlavičku. Zbývající typy (například mess_2,
 mess_3 a mess_9) vyžadují další audit; rozhraní mezi 32bitovými a 64bitovými
 procesy není podporováno.
 
+Další dílčí migrace přenáší dvanáct nativních IPC struktur jádra a služeb:
+účtování plánovače, SYS_FORK, SYS_TRACE, SYS_UMAP, požadavky blokových
+ovladačů, PM exec, groups, itimer, mcontext, ptrace, rusage a signály.
+Adresy, délky a hodnoty long zachovávají nativní šířku, endpointy, granty
+a další pevně široké položky zachovávají původní šířku. Test kontroluje
+offsety a šířky položek v obou datových modelech a stejné kontroly
+překládá proti úplné produkční i386 hlavičce. Celkem test pokrývá
+20 struktur (17 migrovaných, jednu již nezávislou na šířce slova a dvě
+dosud nekompatibilní). Nejde ještě o kvalifikaci 64bitového IPC ani o
+port samotných funkcí jádra.
+
 Nejde o zkoušku 64bitového jádra. V této revizi je 256 kontrolovaných typů
 IPC payloadu; projít všechny jejich položky a uživatele protokolu, zejména
 ukazatele a velikosti. Statické kontroly se nesmí odstranit ani adresy

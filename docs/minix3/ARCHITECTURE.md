@@ -87,6 +87,18 @@ offsets and widths under both data models and compiles the complete i386
 IPC header. Remaining types (including mess_2, mess_3 and mess_9) need further
 audit; mixed-bitness IPC compatibility is not provided.
 
+The next increment ports twelve native kernel/service payloads:
+scheduler accounting, SYS_FORK, SYS_TRACE, SYS_UMAP, block-driver
+requests, PM exec, groups, itimer, mcontext, ptrace, rusage and signal
+requests. Native addresses, lengths and long values retain the machine
+width; endpoint/grant IDs and other fixed-width fields keep their original
+width. It checks all meaningful member offsets and widths of these
+payloads in both data models. The same offset checks compile with the
+complete production i386 header. In total the host probe covers 20
+payload layouts (17 migrated, one already width-independent, two
+deliberately still recorded as incompatible). This does not qualify
+native 64-bit IPC or port the actual kernel routines.
+
 These results are not a 64-bit kernel test. There are 256 asserted message
 payload types in this snapshot; audit every field and all protocol users,
 including pointer and length conversions. Do not remove the assertions

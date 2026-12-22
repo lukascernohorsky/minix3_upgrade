@@ -55,17 +55,39 @@ grep -q 'target-check must be used alone' "$work/multiple.log"
     grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h
     cat <<'C_TYPES'
 typedef __UINT8_TYPE__ uint8_t;
+typedef __UINT32_TYPE__ uint32_t;
+typedef __INT32_TYPE__ int32_t;
 typedef __UINT64_TYPE__ uint64_t;
 typedef __INT64_TYPE__ int64_t;
 typedef uint64_t u64_t;
 typedef uint8_t u8_t;
+typedef __SIZE_TYPE__ size_t;
+/* MINIX/NetBSD fixed-width types: sys/sys/ansi.h and machine/ansi.h. */
+typedef int64_t off_t;
+typedef int64_t time_t;
+typedef int32_t pid_t;
 C_TYPES
+    # Native address, grant and endpoint definitions are taken from MINIX.
+    grep -E '^typedef .* (phys_bytes|vir_bytes|endpoint_t|cp_grant_id_t);' \
+        minix/include/minix/type.h
     awk '
         BEGIN {
             expected["mess_u64"]=56; expected["mess_1"]=56;
             expected["mess_3"]=64; expected["mess_4"]=56;
             expected["mess_7"]=56; expected["mess_9"]=80;
             expected["mess_10"]=56; expected["mess_vmmcp_reply"]=56;
+            expected["mess_krn_lsys_schedule"]=56;
+            expected["mess_krn_lsys_sys_fork"]=56;
+            expected["mess_krn_lsys_sys_trace"]=56;
+            expected["mess_krn_lsys_sys_umap"]=56;
+            expected["mess_lbdev_lblockdriver_msg"]=56;
+            expected["mess_lc_pm_exec"]=56;
+            expected["mess_lc_pm_groups"]=56;
+            expected["mess_lc_pm_itimer"]=56;
+            expected["mess_lc_pm_mcontext"]=56;
+            expected["mess_lc_pm_ptrace"]=56;
+            expected["mess_lc_pm_rusage"]=56;
+            expected["mess_lc_pm_sig"]=56;
         }
         /^typedef struct \{/ { capture=1; block=$0; next }
         capture {
@@ -80,9 +102,10 @@ C_TYPES
                 capture=0;
             }
         }
-        END { if (count != 8) exit 1 }
+        END { if (count != 20) exit 1 }
     ' minix/include/minix/ipc.h
-    cat <<'C_LAYOUT'
+} > "$work/probe.c"
+cat <<'C_LAYOUT' > "$work/layout.h"
 _Static_assert(sizeof(void *) * 8 == TEST_BITS, "wrong target ABI");
 _Static_assert(sizeof(long) * 8 == TEST_BITS, "wrong long width");
 #define OFF(type, member, x32, x64) \
@@ -131,8 +154,95 @@ WIDTH(mess_10, m10l3);
 OFF(mess_vmmcp_reply, addr, 0, 0);
 OFF(mess_vmmcp_reply, flags, 4, 8);
 WIDTH(mess_vmmcp_reply, addr);
+#define FIXED_WIDTH(type, member, bits) \
+    _Static_assert(sizeof(((type *)0)->member) * 8 == (bits), \
+        #type "." #member " fixed width")
+OFF(mess_krn_lsys_schedule, acnt_queue, 0, 0);
+FIXED_WIDTH(mess_krn_lsys_schedule, acnt_queue, 64);
+OFF(mess_krn_lsys_schedule, acnt_deqs, 8, 8);
+WIDTH(mess_krn_lsys_schedule, acnt_deqs);
+OFF(mess_krn_lsys_schedule, acnt_ipc_sync, 12, 16);
+WIDTH(mess_krn_lsys_schedule, acnt_ipc_sync);
+OFF(mess_krn_lsys_schedule, acnt_ipc_async, 16, 24);
+WIDTH(mess_krn_lsys_schedule, acnt_ipc_async);
+OFF(mess_krn_lsys_schedule, acnt_preempt, 20, 32);
+WIDTH(mess_krn_lsys_schedule, acnt_preempt);
+OFF(mess_krn_lsys_schedule, acnt_cpu, 24, 40);
+FIXED_WIDTH(mess_krn_lsys_schedule, acnt_cpu, 32);
+OFF(mess_krn_lsys_schedule, acnt_cpu_load, 28, 44);
+FIXED_WIDTH(mess_krn_lsys_schedule, acnt_cpu_load, 32);
+OFF(mess_krn_lsys_sys_fork, endpt, 0, 0);
+FIXED_WIDTH(mess_krn_lsys_sys_fork, endpt, 32);
+OFF(mess_krn_lsys_sys_fork, msgaddr, 4, 8);
+WIDTH(mess_krn_lsys_sys_fork, msgaddr);
+OFF(mess_krn_lsys_sys_trace, data, 0, 0);
+WIDTH(mess_krn_lsys_sys_trace, data);
+OFF(mess_krn_lsys_sys_umap, dst_addr, 0, 0);
+WIDTH(mess_krn_lsys_sys_umap, dst_addr);
+OFF(mess_lbdev_lblockdriver_msg, pos, 0, 0);
+FIXED_WIDTH(mess_lbdev_lblockdriver_msg, pos, 64);
+OFF(mess_lbdev_lblockdriver_msg, minor, 8, 8);
+FIXED_WIDTH(mess_lbdev_lblockdriver_msg, minor, 32);
+OFF(mess_lbdev_lblockdriver_msg, id, 12, 12);
+FIXED_WIDTH(mess_lbdev_lblockdriver_msg, id, 32);
+OFF(mess_lbdev_lblockdriver_msg, access, 16, 16);
+FIXED_WIDTH(mess_lbdev_lblockdriver_msg, access, 32);
+OFF(mess_lbdev_lblockdriver_msg, count, 20, 20);
+FIXED_WIDTH(mess_lbdev_lblockdriver_msg, count, 32);
+OFF(mess_lbdev_lblockdriver_msg, grant, 24, 24);
+FIXED_WIDTH(mess_lbdev_lblockdriver_msg, grant, 32);
+OFF(mess_lbdev_lblockdriver_msg, flags, 28, 28);
+FIXED_WIDTH(mess_lbdev_lblockdriver_msg, flags, 32);
+OFF(mess_lbdev_lblockdriver_msg, user, 32, 32);
+FIXED_WIDTH(mess_lbdev_lblockdriver_msg, user, 32);
+OFF(mess_lbdev_lblockdriver_msg, request, 36, 40);
+WIDTH(mess_lbdev_lblockdriver_msg, request);
+OFF(mess_lc_pm_exec, name, 0, 0);
+WIDTH(mess_lc_pm_exec, name);
+OFF(mess_lc_pm_exec, namelen, 4, 8);
+WIDTH(mess_lc_pm_exec, namelen);
+OFF(mess_lc_pm_exec, frame, 8, 16);
+WIDTH(mess_lc_pm_exec, frame);
+OFF(mess_lc_pm_exec, framelen, 12, 24);
+WIDTH(mess_lc_pm_exec, framelen);
+OFF(mess_lc_pm_exec, ps_str, 16, 32);
+WIDTH(mess_lc_pm_exec, ps_str);
+OFF(mess_lc_pm_groups, num, 0, 0);
+FIXED_WIDTH(mess_lc_pm_groups, num, 32);
+OFF(mess_lc_pm_groups, ptr, 4, 8);
+WIDTH(mess_lc_pm_groups, ptr);
+OFF(mess_lc_pm_itimer, which, 0, 0);
+FIXED_WIDTH(mess_lc_pm_itimer, which, 32);
+OFF(mess_lc_pm_itimer, value, 4, 8);
+WIDTH(mess_lc_pm_itimer, value);
+OFF(mess_lc_pm_itimer, ovalue, 8, 16);
+WIDTH(mess_lc_pm_itimer, ovalue);
+OFF(mess_lc_pm_mcontext, ctx, 0, 0);
+WIDTH(mess_lc_pm_mcontext, ctx);
+OFF(mess_lc_pm_ptrace, pid, 0, 0);
+FIXED_WIDTH(mess_lc_pm_ptrace, pid, 32);
+OFF(mess_lc_pm_ptrace, req, 4, 4);
+FIXED_WIDTH(mess_lc_pm_ptrace, req, 32);
+OFF(mess_lc_pm_ptrace, addr, 8, 8);
+WIDTH(mess_lc_pm_ptrace, addr);
+OFF(mess_lc_pm_ptrace, data, 12, 16);
+WIDTH(mess_lc_pm_ptrace, data);
+OFF(mess_lc_pm_rusage, who, 0, 0);
+FIXED_WIDTH(mess_lc_pm_rusage, who, 32);
+OFF(mess_lc_pm_rusage, addr, 4, 8);
+WIDTH(mess_lc_pm_rusage, addr);
+OFF(mess_lc_pm_sig, pid, 0, 0);
+FIXED_WIDTH(mess_lc_pm_sig, pid, 32);
+OFF(mess_lc_pm_sig, nr, 4, 4);
+FIXED_WIDTH(mess_lc_pm_sig, nr, 32);
+OFF(mess_lc_pm_sig, act, 8, 8);
+WIDTH(mess_lc_pm_sig, act);
+OFF(mess_lc_pm_sig, oact, 12, 16);
+WIDTH(mess_lc_pm_sig, oact);
+OFF(mess_lc_pm_sig, ret, 16, 24);
+WIDTH(mess_lc_pm_sig, ret);
 C_LAYOUT
-} > "$work/probe.c"
+printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
     "${CC:-cc}" -m"$bits" -ffreestanding -Wall -Wextra -Werror -DTEST_BITS="$bits" \
         -c "$work/probe.c" -o "$work/probe$bits.o"
@@ -150,9 +260,9 @@ for dir in sys/arch/i386/include minix/include/arch/i386/include; do
 done
 ln -s "$PWD/sys/arch/i386/include" "$work/include/i386"
 ln -s "$PWD/sys/arch/x86/include" "$work/include/x86"
-printf '#include <minix/ipc.h>\nmessage native_message;\n' > "$work/ipc32.c"
+printf '#include <minix/ipc.h>\n#include "layout.h"\nmessage native_message;\n' > "$work/ipc32.c"
 "${CC:-cc}" -m32 -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
-    -D__minix -D__NetBSD__ -D_MINIX -I"$work/include" \
+    -DTEST_BITS=32 -D__minix -D__NetBSD__ -D_MINIX -I"$work/include" \
     -Iminix/include -Iinclude -Isys -c "$work/ipc32.c" -o "$work/ipc32.o"
 "${READELF:-readelf}" -h "$work/ipc32.o" | grep -Eq 'Class:[[:space:]]+ELF32'
 echo 'Complete i386 IPC header compiled'

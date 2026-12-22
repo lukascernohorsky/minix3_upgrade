@@ -292,7 +292,11 @@ typedef struct {
 	uint32_t acnt_cpu;
 	uint32_t acnt_cpu_load;
 
+#ifdef __LP64__
+	uint8_t padding[8];
+#else
 	uint8_t padding[24];
+#endif
 } mess_krn_lsys_schedule;
 _ASSERT_MSG_SIZE(mess_krn_lsys_schedule);
 
@@ -305,9 +309,16 @@ _ASSERT_MSG_SIZE(mess_krn_lsys_sys_devio);
 
 typedef struct {
 	endpoint_t endpt;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	vir_bytes msgaddr;
 
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t padding[48];
+#endif
 } mess_krn_lsys_sys_fork;
 _ASSERT_MSG_SIZE(mess_krn_lsys_sys_fork);
 
@@ -341,14 +352,22 @@ _ASSERT_MSG_SIZE(mess_krn_lsys_sys_times);
 typedef struct {
 	long int data;
 
+#ifdef __LP64__
+	uint8_t padding[48];
+#else
 	uint8_t padding[52];
+#endif
 } mess_krn_lsys_sys_trace;
 _ASSERT_MSG_SIZE(mess_krn_lsys_sys_trace);
 
 typedef struct {
 	phys_bytes dst_addr;
 
+#ifdef __LP64__
+	uint8_t padding[48];
+#else
 	uint8_t padding[52];
+#endif
 } mess_krn_lsys_sys_umap;
 _ASSERT_MSG_SIZE(mess_krn_lsys_sys_umap);
 
@@ -371,9 +390,16 @@ typedef struct {
 	int flags;
 
 	endpoint_t user;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	unsigned long request;
 
+#ifdef __LP64__
+	uint8_t padding[8];
+#else
 	uint8_t padding[16];
+#endif
 } mess_lbdev_lblockdriver_msg;
 _ASSERT_MSG_SIZE(mess_lbdev_lblockdriver_msg);
 
@@ -463,7 +489,11 @@ typedef struct {
 	size_t framelen;
 	vir_bytes ps_str;
 
+#ifdef __LP64__
+	uint8_t padding[16];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lc_pm_exec;
 _ASSERT_MSG_SIZE(mess_lc_pm_exec);
 
@@ -483,25 +513,43 @@ _ASSERT_MSG_SIZE(mess_lc_pm_getsid);
 
 typedef struct {
 	int num;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	vir_bytes ptr;		/* gid_t * */
 
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t padding[48];
+#endif
 } mess_lc_pm_groups;
 _ASSERT_MSG_SIZE(mess_lc_pm_groups);
 
 typedef struct {
 	int which;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	vir_bytes value;	/* const struct itimerval * */
 	vir_bytes ovalue;	/* struct itimerval * */
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lc_pm_itimer;
 _ASSERT_MSG_SIZE(mess_lc_pm_itimer);
 
 typedef struct {
 	vir_bytes ctx;		/* mcontext_t * */
 
+#ifdef __LP64__
+	uint8_t padding[48];
+#else
 	uint8_t padding[52];
+#endif
 } mess_lc_pm_mcontext;
 _ASSERT_MSG_SIZE(mess_lc_pm_mcontext);
 
@@ -520,7 +568,11 @@ typedef struct {
 	vir_bytes addr;
 	long data;
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lc_pm_ptrace;
 _ASSERT_MSG_SIZE(mess_lc_pm_ptrace);
 
@@ -533,9 +585,16 @@ _ASSERT_MSG_SIZE(mess_lc_pm_reboot);
 
 typedef struct {
 	endpoint_t who;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	vir_bytes addr;
 
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t padding[48];
+#endif
 } mess_lc_pm_rusage;
 _ASSERT_MSG_SIZE(mess_lc_pm_rusage);
 
@@ -560,7 +619,11 @@ typedef struct {
 	vir_bytes oact;		/* struct sigaction * */
 	vir_bytes ret;		/* int (*)(void) */
 
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lc_pm_sig;
 _ASSERT_MSG_SIZE(mess_lc_pm_sig);
 
