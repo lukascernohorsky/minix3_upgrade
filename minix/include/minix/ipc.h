@@ -144,7 +144,11 @@ typedef struct {
 
 	size_t nbytes;
 
+#ifdef __LP64__
+	uint8_t data[40];
+#else
 	uint8_t data[44];
+#endif
 } mess_fs_vfs_breadwrite;
 _ASSERT_MSG_SIZE(mess_fs_vfs_breadwrite);
 
@@ -179,7 +183,11 @@ typedef struct {
 
 	size_t nbytes;
 
+#ifdef __LP64__
+	uint8_t data[40];
+#else
 	uint8_t data[44];
+#endif
 } mess_fs_vfs_getdents;
 _ASSERT_MSG_SIZE(mess_fs_vfs_getdents);
 
@@ -215,7 +223,11 @@ _ASSERT_MSG_SIZE(mess_fs_vfs_newnode);
 typedef struct {
 	size_t nbytes;
 
+#ifdef __LP64__
+	uint8_t data[48];
+#else
 	uint8_t data[52];
+#endif
 } mess_fs_vfs_rdlink;
 _ASSERT_MSG_SIZE(mess_fs_vfs_rdlink);
 
@@ -240,7 +252,11 @@ typedef struct {
 
 	size_t nbytes;
 
+#ifdef __LP64__
+	uint8_t data[40];
+#else
 	uint8_t data[44];
+#endif
 } mess_fs_vfs_readwrite;
 _ASSERT_MSG_SIZE(mess_fs_vfs_readwrite);
 
@@ -2160,9 +2176,16 @@ typedef struct {
 	dev_t device;
 
 	cp_grant_id_t grant;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t path_len;
 
+#ifdef __LP64__
+	uint8_t data[32];
+#else
 	uint8_t data[40];
+#endif
 } mess_vfs_fs_new_driver;
 _ASSERT_MSG_SIZE(mess_vfs_fs_new_driver);
 
@@ -2189,9 +2212,16 @@ typedef struct {
 	ino_t inode;
 
 	cp_grant_id_t grant;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t mem_size;
 
+#ifdef __LP64__
+	uint8_t data[32];
+#else
 	uint8_t data[40];
+#endif
 } mess_vfs_fs_rdlink;
 _ASSERT_MSG_SIZE(mess_vfs_fs_rdlink);
 
@@ -2199,10 +2229,17 @@ typedef struct {
 	dev_t device;
 
 	uint32_t flags;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t path_len;
 	cp_grant_id_t grant;
 
+#ifdef __LP64__
+	uint8_t data[28];
+#else
 	uint8_t data[36];
+#endif
 } mess_vfs_fs_readsuper;
 _ASSERT_MSG_SIZE(mess_vfs_fs_readsuper);
 
@@ -2211,9 +2248,16 @@ typedef struct {
 	off_t seek_pos;
 
 	cp_grant_id_t grant;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t nbytes;
 
+#ifdef __LP64__
+	uint8_t data[24];
+#else
 	uint8_t data[32];
+#endif
 } mess_vfs_fs_readwrite;
 _ASSERT_MSG_SIZE(mess_vfs_fs_readwrite);
 
@@ -2226,7 +2270,11 @@ typedef struct {
 	cp_grant_id_t grant_old;
 	cp_grant_id_t grant_new;
 
+#ifdef __LP64__
+	uint8_t data[16];
+#else
 	uint8_t data[24];
+#endif
 } mess_vfs_fs_rename;
 _ASSERT_MSG_SIZE(mess_vfs_fs_rename);
 
@@ -2240,7 +2288,11 @@ typedef struct {
 	uid_t uid;
 	gid_t gid;
 
+#ifdef __LP64__
+	uint8_t data[16];
+#else
 	uint8_t data[24];
+#endif
 } mess_vfs_fs_slink;
 _ASSERT_MSG_SIZE(mess_vfs_fs_slink);
 
@@ -2264,9 +2316,16 @@ typedef struct {
 	ino_t inode;
 
 	cp_grant_id_t grant;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t path_len;
 
+#ifdef __LP64__
+	uint8_t data[32];
+#else
 	uint8_t data[40];
+#endif
 } mess_vfs_fs_unlink;
 _ASSERT_MSG_SIZE(mess_vfs_fs_unlink);
 
@@ -2325,6 +2384,9 @@ _ASSERT_MSG_SIZE(mess_vfs_lchardriver_openclose);
 typedef struct {
 	off_t pos;
 	cp_grant_id_t grant;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t count;
 	unsigned long request;
 	int flags;
@@ -2332,7 +2394,11 @@ typedef struct {
 	endpoint_t user;
 	devminor_t minor;
 
+#ifdef __LP64__
+	uint8_t padding[8];
+#else
 	uint8_t padding[20];
+#endif
 } mess_vfs_lchardriver_readwrite;
 _ASSERT_MSG_SIZE(mess_vfs_lchardriver_readwrite);
 
@@ -2376,7 +2442,11 @@ typedef struct {
 	endpoint_t user_endpt;
 	int sflags;
 
+#ifdef __LP64__
+	uint8_t padding[28];
+#else
 	uint8_t padding[32];
+#endif
 } mess_vfs_lsockdriver_ioctl;
 _ASSERT_MSG_SIZE(mess_vfs_lsockdriver_ioctl);
 
@@ -2392,6 +2462,9 @@ typedef struct {
 	int32_t req_id;
 	int32_t sock_id;
 	cp_grant_id_t data_grant;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t data_len;
 	cp_grant_id_t ctl_grant;
 	unsigned int ctl_len;
@@ -2400,7 +2473,11 @@ typedef struct {
 	endpoint_t user_endpt;
 	int flags;
 
+#ifdef __LP64__
+	uint8_t padding[8];
+#else
 	uint8_t padding[16];
+#endif
 } mess_vfs_lsockdriver_sendrecv;
 _ASSERT_MSG_SIZE(mess_vfs_lsockdriver_sendrecv);
 
@@ -2426,9 +2503,16 @@ _ASSERT_MSG_SIZE(mess_vfs_lsockdriver_socket);
 
 typedef struct {
 	cp_grant_id_t grant;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t size;
 
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t padding[48];
+#endif
 } mess_vfs_lsys_gcov;
 _ASSERT_MSG_SIZE(mess_vfs_lsys_gcov);
 
@@ -2476,7 +2560,11 @@ typedef struct {
 	u32_t *flags_ptr;
 	u8_t pages;
 	u8_t flags;
+#ifdef __LP64__
+	uint8_t padding[6];
+#else
 	uint8_t padding[12];
+#endif
 } mess_vmmcp;
 _ASSERT_MSG_SIZE(mess_vmmcp);
 

@@ -97,6 +97,16 @@ překládá proti úplné produkční i386 hlavičce. Celkem test pokrývá
 dosud nekompatibilní). Nejde ještě o kvalifikaci 64bitového IPC ani o
 port samotných funkcí jádra.
 
+Třetí etapa upravuje dalších šestnáct IPC struktur souborových systémů,
+VFS, znakových a socketových ovladačů, gcov a VM cache. Velikosti
+`size_t` a ukazatele jsou nativní, identifikátory grantů a endpointů
+zůstávají 32bitové, čísla zařízení a inode 64bitová. Rozložení i386
+zůstává totožné. Test nyní kontroluje 36 struktur (33 migrovaných,
+jednu již šířkově nezávislou a dvě dosud nekompatibilní) a překládá
+deset skutečných i386 zdrojových souborů používajících tato rozhraní.
+Nativní LP64 kód služeb jednotlivě stále vyžaduje kontrolu; například
+mess_vm_vfs_mmap s explicitně 32bitovými adresami zatím neměníme.
+
 Nejde o zkoušku 64bitového jádra. V této revizi je 256 kontrolovaných typů
 IPC payloadu; projít všechny jejich položky a uživatele protokolu, zejména
 ukazatele a velikosti. Statické kontroly se nesmí odstranit ani adresy

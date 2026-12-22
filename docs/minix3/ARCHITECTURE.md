@@ -99,6 +99,16 @@ payload layouts (17 migrated, one already width-independent, two
 deliberately still recorded as incompatible). This does not qualify
 native 64-bit IPC or port the actual kernel routines.
 
+The third increment ports sixteen more IPC payloads for file systems,
+VFS, character/socket drivers, gcov and the VM cache. Sizes and pointers
+remain native-width; grant and endpoint IDs remain 32-bit, and device
+and inode numbers remain 64-bit. Existing i386 offsets are unchanged.
+The host test now covers 36 payloads (33 migrated, one previously
+width-independent and two still incompatible), and compiles ten actual
+i386 source files that use these interfaces. Native LP64 service code
+still needs review; for example, mess_vm_vfs_mmap uses explicit 32-bit
+addresses and is intentionally not changed here.
+
 These results are not a 64-bit kernel test. There are 256 asserted message
 payload types in this snapshot; audit every field and all protocol users,
 including pointer and length conversions. Do not remove the assertions

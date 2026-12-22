@@ -61,11 +61,17 @@ typedef __UINT64_TYPE__ uint64_t;
 typedef __INT64_TYPE__ int64_t;
 typedef uint64_t u64_t;
 typedef uint8_t u8_t;
+typedef uint32_t u32_t;
 typedef __SIZE_TYPE__ size_t;
 /* MINIX/NetBSD fixed-width types: sys/sys/ansi.h and machine/ansi.h. */
 typedef int64_t off_t;
 typedef int64_t time_t;
 typedef int32_t pid_t;
+typedef uint64_t dev_t;
+typedef uint64_t ino_t;
+typedef uint32_t uid_t;
+typedef uint32_t gid_t;
+typedef int32_t devminor_t;
 C_TYPES
     # Native address, grant and endpoint definitions are taken from MINIX.
     grep -E '^typedef .* (phys_bytes|vir_bytes|endpoint_t|cp_grant_id_t);' \
@@ -88,6 +94,22 @@ C_TYPES
             expected["mess_lc_pm_ptrace"]=56;
             expected["mess_lc_pm_rusage"]=56;
             expected["mess_lc_pm_sig"]=56;
+            expected["mess_fs_vfs_breadwrite"]=56;
+            expected["mess_fs_vfs_getdents"]=56;
+            expected["mess_fs_vfs_readwrite"]=56;
+            expected["mess_fs_vfs_rdlink"]=56;
+            expected["mess_vfs_fs_new_driver"]=56;
+            expected["mess_vfs_fs_rdlink"]=56;
+            expected["mess_vfs_fs_unlink"]=56;
+            expected["mess_vfs_fs_readsuper"]=56;
+            expected["mess_vfs_fs_readwrite"]=56;
+            expected["mess_vfs_fs_rename"]=56;
+            expected["mess_vfs_fs_slink"]=56;
+            expected["mess_vfs_lchardriver_readwrite"]=56;
+            expected["mess_vfs_lsockdriver_ioctl"]=56;
+            expected["mess_vfs_lsockdriver_sendrecv"]=56;
+            expected["mess_vfs_lsys_gcov"]=56;
+            expected["mess_vmmcp"]=56;
         }
         /^typedef struct \{/ { capture=1; block=$0; next }
         capture {
@@ -102,7 +124,7 @@ C_TYPES
                 capture=0;
             }
         }
-        END { if (count != 20) exit 1 }
+        END { if (count != 36) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -241,6 +263,148 @@ OFF(mess_lc_pm_sig, oact, 12, 16);
 WIDTH(mess_lc_pm_sig, oact);
 OFF(mess_lc_pm_sig, ret, 16, 24);
 WIDTH(mess_lc_pm_sig, ret);
+OFF(mess_fs_vfs_breadwrite, seek_pos, 0, 0);
+FIXED_WIDTH(mess_fs_vfs_breadwrite, seek_pos, 64);
+OFF(mess_fs_vfs_breadwrite, nbytes, 8, 8);
+WIDTH(mess_fs_vfs_breadwrite, nbytes);
+OFF(mess_fs_vfs_getdents, seek_pos, 0, 0);
+FIXED_WIDTH(mess_fs_vfs_getdents, seek_pos, 64);
+OFF(mess_fs_vfs_getdents, nbytes, 8, 8);
+WIDTH(mess_fs_vfs_getdents, nbytes);
+OFF(mess_fs_vfs_readwrite, seek_pos, 0, 0);
+FIXED_WIDTH(mess_fs_vfs_readwrite, seek_pos, 64);
+OFF(mess_fs_vfs_readwrite, nbytes, 8, 8);
+WIDTH(mess_fs_vfs_readwrite, nbytes);
+OFF(mess_fs_vfs_rdlink, nbytes, 0, 0);
+WIDTH(mess_fs_vfs_rdlink, nbytes);
+OFF(mess_vfs_fs_new_driver, device, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_new_driver, device, 64);
+OFF(mess_vfs_fs_new_driver, grant, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_new_driver, grant, 32);
+OFF(mess_vfs_fs_new_driver, path_len, 12, 16);
+WIDTH(mess_vfs_fs_new_driver, path_len);
+OFF(mess_vfs_fs_rdlink, inode, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_rdlink, inode, 64);
+OFF(mess_vfs_fs_rdlink, grant, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_rdlink, grant, 32);
+OFF(mess_vfs_fs_rdlink, mem_size, 12, 16);
+WIDTH(mess_vfs_fs_rdlink, mem_size);
+OFF(mess_vfs_fs_readsuper, device, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_readsuper, device, 64);
+OFF(mess_vfs_fs_readsuper, flags, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_readsuper, flags, 32);
+OFF(mess_vfs_fs_readsuper, path_len, 12, 16);
+WIDTH(mess_vfs_fs_readsuper, path_len);
+OFF(mess_vfs_fs_readsuper, grant, 16, 24);
+FIXED_WIDTH(mess_vfs_fs_readsuper, grant, 32);
+OFF(mess_vfs_fs_readwrite, inode, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_readwrite, inode, 64);
+OFF(mess_vfs_fs_readwrite, seek_pos, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_readwrite, seek_pos, 64);
+OFF(mess_vfs_fs_readwrite, grant, 16, 16);
+FIXED_WIDTH(mess_vfs_fs_readwrite, grant, 32);
+OFF(mess_vfs_fs_readwrite, nbytes, 20, 24);
+WIDTH(mess_vfs_fs_readwrite, nbytes);
+OFF(mess_vfs_fs_rename, dir_old, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_rename, dir_old, 64);
+OFF(mess_vfs_fs_rename, dir_new, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_rename, dir_new, 64);
+OFF(mess_vfs_fs_rename, len_old, 16, 16);
+WIDTH(mess_vfs_fs_rename, len_old);
+OFF(mess_vfs_fs_rename, len_new, 20, 24);
+WIDTH(mess_vfs_fs_rename, len_new);
+OFF(mess_vfs_fs_rename, grant_old, 24, 32);
+FIXED_WIDTH(mess_vfs_fs_rename, grant_old, 32);
+OFF(mess_vfs_fs_rename, grant_new, 28, 36);
+FIXED_WIDTH(mess_vfs_fs_rename, grant_new, 32);
+OFF(mess_vfs_fs_slink, inode, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_slink, inode, 64);
+OFF(mess_vfs_fs_slink, path_len, 8, 8);
+WIDTH(mess_vfs_fs_slink, path_len);
+OFF(mess_vfs_fs_slink, mem_size, 12, 16);
+WIDTH(mess_vfs_fs_slink, mem_size);
+OFF(mess_vfs_fs_slink, grant_path, 16, 24);
+FIXED_WIDTH(mess_vfs_fs_slink, grant_path, 32);
+OFF(mess_vfs_fs_slink, grant_target, 20, 28);
+FIXED_WIDTH(mess_vfs_fs_slink, grant_target, 32);
+OFF(mess_vfs_fs_slink, uid, 24, 32);
+FIXED_WIDTH(mess_vfs_fs_slink, uid, 32);
+OFF(mess_vfs_fs_slink, gid, 28, 36);
+FIXED_WIDTH(mess_vfs_fs_slink, gid, 32);
+OFF(mess_vfs_fs_unlink, inode, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_unlink, inode, 64);
+OFF(mess_vfs_fs_unlink, grant, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_unlink, grant, 32);
+OFF(mess_vfs_fs_unlink, path_len, 12, 16);
+WIDTH(mess_vfs_fs_unlink, path_len);
+OFF(mess_vfs_lchardriver_readwrite, pos, 0, 0);
+FIXED_WIDTH(mess_vfs_lchardriver_readwrite, pos, 64);
+OFF(mess_vfs_lchardriver_readwrite, grant, 8, 8);
+FIXED_WIDTH(mess_vfs_lchardriver_readwrite, grant, 32);
+OFF(mess_vfs_lchardriver_readwrite, count, 12, 16);
+WIDTH(mess_vfs_lchardriver_readwrite, count);
+OFF(mess_vfs_lchardriver_readwrite, request, 16, 24);
+WIDTH(mess_vfs_lchardriver_readwrite, request);
+OFF(mess_vfs_lchardriver_readwrite, flags, 20, 32);
+FIXED_WIDTH(mess_vfs_lchardriver_readwrite, flags, 32);
+OFF(mess_vfs_lchardriver_readwrite, id, 24, 36);
+FIXED_WIDTH(mess_vfs_lchardriver_readwrite, id, 32);
+OFF(mess_vfs_lchardriver_readwrite, user, 28, 40);
+FIXED_WIDTH(mess_vfs_lchardriver_readwrite, user, 32);
+OFF(mess_vfs_lchardriver_readwrite, minor, 32, 44);
+FIXED_WIDTH(mess_vfs_lchardriver_readwrite, minor, 32);
+OFF(mess_vfs_lsockdriver_ioctl, req_id, 0, 0);
+FIXED_WIDTH(mess_vfs_lsockdriver_ioctl, req_id, 32);
+OFF(mess_vfs_lsockdriver_ioctl, sock_id, 4, 4);
+FIXED_WIDTH(mess_vfs_lsockdriver_ioctl, sock_id, 32);
+OFF(mess_vfs_lsockdriver_ioctl, request, 8, 8);
+WIDTH(mess_vfs_lsockdriver_ioctl, request);
+OFF(mess_vfs_lsockdriver_ioctl, grant, 12, 16);
+FIXED_WIDTH(mess_vfs_lsockdriver_ioctl, grant, 32);
+OFF(mess_vfs_lsockdriver_ioctl, user_endpt, 16, 20);
+FIXED_WIDTH(mess_vfs_lsockdriver_ioctl, user_endpt, 32);
+OFF(mess_vfs_lsockdriver_ioctl, sflags, 20, 24);
+FIXED_WIDTH(mess_vfs_lsockdriver_ioctl, sflags, 32);
+OFF(mess_vfs_lsockdriver_sendrecv, req_id, 0, 0);
+FIXED_WIDTH(mess_vfs_lsockdriver_sendrecv, req_id, 32);
+OFF(mess_vfs_lsockdriver_sendrecv, sock_id, 4, 4);
+FIXED_WIDTH(mess_vfs_lsockdriver_sendrecv, sock_id, 32);
+OFF(mess_vfs_lsockdriver_sendrecv, data_grant, 8, 8);
+FIXED_WIDTH(mess_vfs_lsockdriver_sendrecv, data_grant, 32);
+OFF(mess_vfs_lsockdriver_sendrecv, data_len, 12, 16);
+WIDTH(mess_vfs_lsockdriver_sendrecv, data_len);
+OFF(mess_vfs_lsockdriver_sendrecv, ctl_grant, 16, 24);
+FIXED_WIDTH(mess_vfs_lsockdriver_sendrecv, ctl_grant, 32);
+OFF(mess_vfs_lsockdriver_sendrecv, ctl_len, 20, 28);
+FIXED_WIDTH(mess_vfs_lsockdriver_sendrecv, ctl_len, 32);
+OFF(mess_vfs_lsockdriver_sendrecv, addr_grant, 24, 32);
+FIXED_WIDTH(mess_vfs_lsockdriver_sendrecv, addr_grant, 32);
+OFF(mess_vfs_lsockdriver_sendrecv, addr_len, 28, 36);
+FIXED_WIDTH(mess_vfs_lsockdriver_sendrecv, addr_len, 32);
+OFF(mess_vfs_lsockdriver_sendrecv, user_endpt, 32, 40);
+FIXED_WIDTH(mess_vfs_lsockdriver_sendrecv, user_endpt, 32);
+OFF(mess_vfs_lsockdriver_sendrecv, flags, 36, 44);
+FIXED_WIDTH(mess_vfs_lsockdriver_sendrecv, flags, 32);
+OFF(mess_vfs_lsys_gcov, grant, 0, 0);
+FIXED_WIDTH(mess_vfs_lsys_gcov, grant, 32);
+OFF(mess_vfs_lsys_gcov, size, 4, 8);
+WIDTH(mess_vfs_lsys_gcov, size);
+OFF(mess_vmmcp, dev, 0, 0);
+FIXED_WIDTH(mess_vmmcp, dev, 64);
+OFF(mess_vmmcp, dev_offset, 8, 8);
+FIXED_WIDTH(mess_vmmcp, dev_offset, 64);
+OFF(mess_vmmcp, ino_offset, 16, 16);
+FIXED_WIDTH(mess_vmmcp, ino_offset, 64);
+OFF(mess_vmmcp, ino, 24, 24);
+FIXED_WIDTH(mess_vmmcp, ino, 64);
+OFF(mess_vmmcp, block, 32, 32);
+WIDTH(mess_vmmcp, block);
+OFF(mess_vmmcp, flags_ptr, 36, 40);
+WIDTH(mess_vmmcp, flags_ptr);
+OFF(mess_vmmcp, pages, 40, 48);
+FIXED_WIDTH(mess_vmmcp, pages, 8);
+OFF(mess_vmmcp, flags, 41, 49);
+FIXED_WIDTH(mess_vmmcp, flags, 8);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -266,4 +430,26 @@ printf '#include <minix/ipc.h>\n#include "layout.h"\nmessage native_message;\n' 
     -Iminix/include -Iinclude -Isys -c "$work/ipc32.c" -o "$work/ipc32.o"
 "${READELF:-readelf}" -h "$work/ipc32.o" | grep -Eq 'Class:[[:space:]]+ELF32'
 echo 'Complete i386 IPC header compiled'
+# Compile the production consumers of the newly ported VFS/VM payloads
+# with the existing i386 ABI. Mirror the installed NetBSD header aliases.
+for name in fcntl poll stdarg stdbool stdint syslog termios rmd160 sha1 sha2 md4 md5; do
+    ln -sf "$PWD/sys/sys/$name.h" "$work/include/$name.h"
+done
+ln -sf "$PWD/sys/sys/exec_elf.h" "$work/include/elf.h"
+for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
+    minix/lib/libchardriver/chardriver.c minix/lib/libsockdriver/sockdriver.c \
+    minix/lib/libsys/gcov.c minix/lib/libsys/vm_cache.c \
+    minix/servers/vfs/cdev.c minix/servers/vfs/gcov.c \
+    minix/servers/vfs/sdev.c minix/servers/vm/mem_cache.c; do
+    set --
+    case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM ;; esac
+    case "$src" in */gcov.c) set -- "$@" -DUSE_COVERAGE ;; esac
+    "${CC:-cc}" -m32 -std=gnu99 -ffreestanding -fsyntax-only -Werror \
+        -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
+        -DCONFIG_SMP -DCONFIG_MAX_CPUS=8 "$@" \
+        -isystem "$work/include" -isystem minix/include -isystem include \
+        -isystem sys -isystem common/include -Iminix -Iminix/servers/vm \
+        -Iminix/servers/vm/arch/i386 "$src"
+    echo "i386 IPC consumer compiled: $src"
+done
 echo 'Native build.sh architecture selection and IPC data model checks passed'
