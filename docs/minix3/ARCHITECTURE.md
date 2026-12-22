@@ -114,6 +114,19 @@ payload types in this snapshot; audit every field and all protocol users,
 including pointer and length conversions. Do not remove the assertions
 or truncate addresses to make an LP64 build compile.
 
+## Initial amd64 machine headers
+
+The port now has partial native C/ABI headers in `sys/arch/amd64/include`
+derived from the existing NetBSD headers: ANSI types, limits, fixed-width
+integers, byte order, virtual and physical address types. Real
+`sys/types.h` and `sys/stdint.h` compile as ELF32 and ELF64 with strict
+warnings, including a negative check that amd64 headers reject an i386
+compiler data model. The 36 IPC layout checks now use the real target C
+types on both architectures instead of hand-written substitutes for the
+fundamental typedefs. The complete LP64 IPC header, machine/kernel
+interfaces, CPU context, native boot and release are not ready; the
+`build.sh` qualification gate remains active.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

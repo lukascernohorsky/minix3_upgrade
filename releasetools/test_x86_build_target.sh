@@ -48,31 +48,23 @@ if sh build.sh -m i386 -a i386 target-check tools > "$work/multiple.log" 2>&1; t
 fi
 grep -q 'target-check must be used alone' "$work/multiple.log"
 
+mkdir "$work/include" "$work/include/machine"
+for dir in sys/arch/i386/include minix/include/arch/i386/include; do
+    for header in "$PWD/$dir/"*; do
+        ln -sf "$header" "$work/include/machine/${header##*/}"
+    done
+done
+ln -s "$PWD/sys/arch/i386/include" "$work/include/i386"
+ln -s "$PWD/sys/arch/x86/include" "$work/include/x86"
+mkdir "$work/include64"
+ln -s "$PWD/sys/arch/amd64/include" "$work/include64/machine"
+
 # Pull actual payload structs from production IPC headers. C assertions
 # compile under both data models, without replacing them with mock layouts.
 # Future LP64 port changes must update this evidence deliberately.
 {
     grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h
-    cat <<'C_TYPES'
-typedef __UINT8_TYPE__ uint8_t;
-typedef __UINT32_TYPE__ uint32_t;
-typedef __INT32_TYPE__ int32_t;
-typedef __UINT64_TYPE__ uint64_t;
-typedef __INT64_TYPE__ int64_t;
-typedef uint64_t u64_t;
-typedef uint8_t u8_t;
-typedef uint32_t u32_t;
-typedef __SIZE_TYPE__ size_t;
-/* MINIX/NetBSD fixed-width types: sys/sys/ansi.h and machine/ansi.h. */
-typedef int64_t off_t;
-typedef int64_t time_t;
-typedef int32_t pid_t;
-typedef uint64_t dev_t;
-typedef uint64_t ino_t;
-typedef uint32_t uid_t;
-typedef uint32_t gid_t;
-typedef int32_t devminor_t;
-C_TYPES
+    printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
     # Native address, grant and endpoint definitions are taken from MINIX.
     grep -E '^typedef .* (phys_bytes|vir_bytes|endpoint_t|cp_grant_id_t);' \
         minix/include/minix/type.h
@@ -408,7 +400,11 @@ FIXED_WIDTH(mess_vmmcp, flags, 8);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
-    "${CC:-cc}" -m"$bits" -ffreestanding -Wall -Wextra -Werror -DTEST_BITS="$bits" \
+    inc="$work/include"
+    [ "$bits" = 32 ] || inc="$work/include64"
+    "${CC:-cc}" -m"$bits" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
+        -DTEST_BITS="$bits" -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -I"$inc" -Iminix/include -Iinclude -Isys \
         -c "$work/probe.c" -o "$work/probe$bits.o"
     "${READELF:-readelf}" -h "$work/probe$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
     echo "ELF$bits actual IPC payload data-model assertions passed"
@@ -416,14 +412,6 @@ done
 # Also compile the complete production i386 header, including every payload
 # size assertion and the fixed message header offsets. Use the actual target
 # include tree, not the host libc data model.
-mkdir "$work/include" "$work/include/machine"
-for dir in sys/arch/i386/include minix/include/arch/i386/include; do
-    for header in "$PWD/$dir/"*; do
-        ln -sf "$header" "$work/include/machine/${header##*/}"
-    done
-done
-ln -s "$PWD/sys/arch/i386/include" "$work/include/i386"
-ln -s "$PWD/sys/arch/x86/include" "$work/include/x86"
 printf '#include <minix/ipc.h>\n#include "layout.h"\nmessage native_message;\n' > "$work/ipc32.c"
 "${CC:-cc}" -m32 -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
     -DTEST_BITS=32 -D__minix -D__NetBSD__ -D_MINIX -I"$work/include" \

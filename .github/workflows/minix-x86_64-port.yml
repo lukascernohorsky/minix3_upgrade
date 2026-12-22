@@ -21,6 +21,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Compile real machine headers for i386 and amd64
+        shell: sh
+        run: sh releasetools/test_amd64_machine_types.sh
       - name: Validate native build selection and IPC data model
         shell: sh
         run: sh releasetools/test_x86_build_target.sh

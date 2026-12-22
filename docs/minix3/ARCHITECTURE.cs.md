@@ -112,6 +112,18 @@ IPC payloadu; projít všechny jejich položky a uživatele protokolu, zejména
 ukazatele a velikosti. Statické kontroly se nesmí odstranit ani adresy
 zkracovat na 32 bitů pouze proto, aby překlad prošel.
 
+## První strojové hlavičky amd64
+
+Adresář `sys/arch/amd64/include` má nyní dílčí nativní hlavičky C/ABI
+odvozené od existujících NetBSD hlaviček: ANSI typy, limity, celé typy,
+pořadí bajtů a virtuální/fyzické adresy. Ověřujeme skutečné hlavičky
+`sys/types.h` a `sys/stdint.h` jako ELF32 i ELF64 s přísnými varováními,
+včetně odmítnutí použití amd64 hlaviček s 32bitovým překladačem. Testy
+36 IPC rozložení nově používají skutečné cílové typy obou architektur,
+ne ruční náhrady základních typedefů. Úplná hlavička IPC pro LP64,
+strojové rozhraní jádra, kontext procesoru, zavádění a překlad celého
+systému dosud chybí; ochrana v `build.sh` zůstává aktivní.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
