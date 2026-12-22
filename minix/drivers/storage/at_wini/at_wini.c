@@ -12,6 +12,8 @@
  */
 
 #include "at_wini.h"
+#include "dma_prdt.h"
+#include <limits.h>
 
 #include <minix/sysutil.h>
 #include <minix/type.h>
@@ -46,6 +48,7 @@ static long w_standard_timeouts = 0;
 static long w_pci_debug = 0;
 static long w_instance = 0;
 static long disable_dma = 0;
+static int dma_poisoned; /* Shared PRDT cannot be reused after unverified stop. */
 static long atapi_debug = 0;
 static long w_identify_wakeup_ticks;
 static long wakeup_ticks;
@@ -95,19 +98,10 @@ static phys_bytes dma_buf_phys;
 
 #define N_PRDTE	1024	/* Should be enough for large requests */
 
-struct prdte
-{
-	phys_bytes prdte_base;
-	u16_t prdte_count;
-	u8_t prdte_reserved;
-	u8_t prdte_flags;
-};
-
 #define PRDT_BYTES (sizeof(struct prdte) * N_PRDTE)
 static struct prdte *prdt;
 static phys_bytes prdt_phys;
 
-#define PRDTE_FL_EOT	0x80	/* End of table */
 
 static int w_probe(int skip, u16_t *vidp, u16_t *didp);
 static void w_init(int devind, u16_t vid, u16_t did);
@@ -123,7 +117,7 @@ static ssize_t w_transfer(devminor_t minor, int do_write, u64_t position,
 	endpoint_t proc_nr, iovec_t *iov, unsigned int nr_req, int flags);
 static int com_out(struct command *cmd);
 static int com_out_ext(struct command *cmd);
-static int setup_dma(unsigned *sizep, endpoint_t proc_nr, iovec_t *iov,
+static int setup_dma(unsigned *sizep, endpoint_t proc_nr, iovec_t *iov, unsigned nr_req,
 	size_t addr_offset, int do_write);
 static void w_need_reset(void);
 static int w_do_close(devminor_t minor);
@@ -269,7 +263,7 @@ static int init_params(void)
   } else {
 	/* Ask for anonymous memory for DMA, that is physically contiguous. */
 	dma_buf = alloc_contig(ATA_DMA_BUF_SIZE, 0, &dma_buf_phys);
-	prdt = alloc_contig(PRDT_BYTES, 0, &prdt_phys);
+	prdt = alloc_contig(PRDT_BYTES, AC_ALIGN64K, &prdt_phys);
 	if(!dma_buf || !prdt) {
 		disable_dma = 1;
 		printf("at_wini%ld: no dma\n", w_instance);
@@ -975,29 +969,37 @@ static int do_transfer(const struct wini *wn, unsigned int count,
 	return com_out(&cmd);
 }
 
-static void stop_dma(const struct wini *wn)
+static int stop_dma(const struct wini *wn)
 {
-	int r;
+	u32_t cmd, status;
+	spin_t spin;
 
-	/* Stop bus master operation */
-	r= sys_outb(wn->base_dma + DMA_COMMAND, 0);
-	if (r != 0) panic("stop_dma: sys_outb failed: %d", r);
+	/* Do not release/reuse the request's PRDT while the engine is active.
+	 * Even a failed command write may have reached hardware. */
+	if (sys_outb(wn->base_dma + DMA_COMMAND, 0) == OK) {
+		SPIN_FOR(&spin, timeout_usecs) {
+			if (sys_inb(wn->base_dma + DMA_COMMAND, &cmd) != OK ||
+			    sys_inb(wn->base_dma + DMA_STATUS, &status) != OK ||
+			    cmd == 0xffU || status == 0xffU)
+				break;
+			if (!(cmd & DMA_CMD_START) && !(status & DMA_ST_BM_ACTIVE))
+				return 1;
+		}
+	}
+	/* A controller that cannot be proved stopped must not issue another
+	 * DMA or PIO request: the PRDT is shared across both channels.
+	 * This containment is not a DMA-drain or crash-lifetime proof. */
+	dma_poisoned = 1;
+	printf("at_wini: DMA stop unverified; controller I/O disabled\n");
+	return 0;
 }
 
-static void start_dma(const struct wini *wn, int do_write)
+static int start_dma(const struct wini *wn, int do_write)
 {
-	u32_t v;
-	int r;
-
-	/* Assume disk reads. Start DMA */
-	v= DMA_CMD_START;
+	u32_t v = DMA_CMD_START;
 	if (!do_write)
-	{
-		/* Disk reads generate PCI write cycles. */
-		v |= DMA_CMD_WRITE;	
-	}
-	r= sys_outb(wn->base_dma + DMA_COMMAND, v);
-	if (r != 0) panic("start_dma: sys_outb failed: %d", r);
+		v |= DMA_CMD_WRITE;
+	return sys_outb(wn->base_dma + DMA_COMMAND, v);
 }
 
 static int error_dma(const struct wini *wn)
@@ -1013,7 +1015,9 @@ static int error_dma(const struct wini *wn)
 	return 1;	\
 
 	r= sys_inb(wn->base_dma + DMA_STATUS, &v);
-	if (r != 0) panic("w_transfer: sys_inb failed: %d", r);
+	if (r != OK || v == 0xffU) {
+		DMAERR("DMA status unreadable");
+	}
 
 	if (v & DMA_ST_ERROR) {
 		DMAERR("DMA error");
@@ -1053,10 +1057,10 @@ static ssize_t w_transfer(
   u32_t w_status;
   u64_t dv_size;
   unsigned int n, nbytes;
-  unsigned dma_buf_offset;
   ssize_t total = 0;
   size_t addr_offset = 0;
 
+  if (dma_poisoned) return(EIO);
   if (w_prepare(minor) == NULL) return(ENXIO);
 
   wn = w_wn;
@@ -1072,15 +1076,24 @@ static ssize_t w_transfer(
   errors = 0;
 
   while (nr_req > 0) {
+	int pio_aligned = 1;
 	/* How many bytes to transfer? */
 	nbytes = 0;
-	for (iop = iov; iop < iov_end; iop++) nbytes += iop->iov_size;
+	for (iop = iov; iop < iov_end; iop++) {
+		if (!iop->iov_size || (iop->iov_size & 1) ||
+		    iop->iov_size > UINT_MAX - nbytes)
+			return EINVAL;
+		if (iop->iov_size & SECTOR_MASK)
+			pio_aligned = 0;
+		nbytes += iop->iov_size;
+	}
 	if ((nbytes & SECTOR_MASK) != 0) return(EINVAL);
 
 	/* Which block on disk and how close to EOF? */
 	if (position >= dv_size) return(total);	/* At EOF */
-	if (position + nbytes > dv_size)
+	if (nbytes > dv_size - position)
 		nbytes = (unsigned)(dv_size - position);
+	if (!nbytes || (nbytes & SECTOR_MASK)) return EINVAL;
 	block = (unsigned long)((w_dv->dv_base + position) / SECTOR_SIZE);
 
 	do_dma= wn->dma;
@@ -1094,28 +1107,44 @@ static ssize_t w_transfer(
 	if (!(wn->state & INITIALIZED) && w_specify() != OK) return(EIO);
 
 	if (do_dma) {
-		stop_dma(wn);
-		if (!setup_dma(&nbytes, proc_nr, iov, addr_offset, do_write)) {
-			do_dma = 0;
-		}
+		if (!stop_dma(wn)) { w_command = CMD_IDLE; return EIO; }
+		s = setup_dma(&nbytes, proc_nr, iov, nr_req, addr_offset, do_write);
+		if (s < 0) { w_command = CMD_IDLE; return EIO; }
+		if (!s) do_dma = 0;
 #if 0
 		printf("nbytes = %d\n", nbytes);
 #endif
 	}
 
+	/* DMA supports even fragments; the legacy sector-at-a-time PIO
+	 * path does not. Do not underflow an IOV on a DMA fallback. */
+	if (!do_dma && !pio_aligned)
+		return EINVAL;
 	/* Tell the controller to transfer nbytes bytes. */
 	r = do_transfer(wn, (nbytes >> SECTOR_SHIFT), block, do_write, do_dma);
 
-	if (do_dma)
-		start_dma(wn, do_write);
+	if (r != OK) {
+		if (do_dma && !stop_dma(wn)) { w_command = CMD_IDLE; return EIO; }
+		if (r == ERR_BAD_SECTOR || ++errors == max_errors) {
+			w_command = CMD_IDLE; return EIO;
+		}
+		continue;
+	}
+	if (do_dma) wn->dma_intseen = 0;
+	if (do_dma && start_dma(wn, do_write) != OK) {
+		(void)stop_dma(wn);
+		w_command = CMD_IDLE; return EIO;
+	}
 
 	if (do_write) {
 		/* The specs call for a 400 ns wait after issuing the command.
 		 * Reading the alternate status register is the suggested 
 		 * way to implement this wait.
 		 */
-		if (sys_inb((wn->base_ctl+REG_CTL_ALTSTAT), &w_status) != OK)
-			panic("couldn't get status");
+		if (sys_inb((wn->base_ctl+REG_CTL_ALTSTAT), &w_status) != OK) {
+			if (do_dma) (void)stop_dma(wn);
+			w_command = CMD_IDLE; return EIO;
+		}
 	}
 
 	if (do_dma) {
@@ -1123,9 +1152,10 @@ static ssize_t w_transfer(
 		 * copy out.
 		 */
 
-		wn->dma_intseen = 0;
-		if ((r = at_intr_wait()) != OK) 
+		if ((r = at_intr_wait()) != OK)
 		{
+			if (!stop_dma(wn)) { w_command = CMD_IDLE; return EIO; }
+			w_need_reset();
 			/* Don't retry if sector marked bad or too many
 			 * errors.
 			 */
@@ -1142,14 +1172,14 @@ static ssize_t w_transfer(
 				wn->dma_intseen = 1;
 		} 
 
-		if (error_dma(wn)) {
+		s = error_dma(wn);
+		if (!stop_dma(wn)) { w_command = CMD_IDLE; return EIO; }
+		if (s) {
 			wn->dma = 0;
+			w_need_reset();
 			continue;
 		}
 
-		stop_dma(wn);
-
-		dma_buf_offset= 0;
 		while (r == OK && nbytes > 0)
 		{
 			n= iov->iov_size;
@@ -1164,7 +1194,6 @@ static ssize_t w_transfer(
 			if ((iov->iov_size -= n) == 0) {
 				iov++; nr_req--; addr_offset = 0;
 			}
-			dma_buf_offset += n;
 		}
 	}
 
@@ -1362,123 +1391,65 @@ struct command *cmd;		/* Command block */
 /*===========================================================================*
  *				setup_dma				     *
  *===========================================================================*/
-static int setup_dma(
-  unsigned *sizep,
-  endpoint_t proc_nr,
-  iovec_t *iov,
-  size_t addr_offset,
-  int UNUSED(do_write)
-)
+static int setup_dma(unsigned *sizep, endpoint_t proc_nr, iovec_t *iov,
+    unsigned nr_req, size_t addr_offset, int do_write)
 {
-	phys_bytes user_phys;
-	unsigned n, offset, size;
-	int i, j, r;
+	struct vumap_vir vir;
+	struct vumap_phys phys[MAPVEC_NR];
+	unsigned i, j = 0, size = *sizep;
+	size_t n, offset, mapped;
+	int k, count, access;
 	u32_t v;
 	struct wini *wn = w_wn;
 
-	/* First try direct scatter/gather to the supplied buffers */
-	size= *sizep;
-	i= 0;	/* iov index */
-	j= 0;	/* prdt index */
-	offset= 0;	/* Offset in current iov */
-
-#if VERBOSE_DMA
-	printf("at_wini: setup_dma: proc_nr %d\n", proc_nr);
-#endif
-
-	while (size > 0)
-	{
-#if VERBOSE_DMA
-		printf(
-	"at_wini: setup_dma: iov[%d]: addr 0x%lx, size %ld offset %d, size %d\n",
-			i, iov[i].iov_addr, iov[i].iov_size, offset, size);
-#endif
-			
-		n= iov[i].iov_size-offset;
-		if (n > size)
-			n= size;
-		if (n == 0 || (n & 1))
-			panic("bad size in iov: 0x%lx", iov[i].iov_size);
-		if(proc_nr != SELF) {
-			r= sys_umap(proc_nr, VM_GRANT, iov[i].iov_addr, n,
-				&user_phys);
-			if (r != 0)
-				panic("can't map user buffer (VM_GRANT): %d", r);
-			user_phys += offset + addr_offset;
+	if (dma_poisoned || !size || (size & 1) || !nr_req)
+		return 0;
+	access = do_write ? VUA_READ : VUA_WRITE;
+	for (i = 0; i < nr_req && size; i++) {
+		offset = i == 0 ? addr_offset : 0;
+		n = iov[i].iov_size;
+		if (n > size) n = size;
+		if (!n || (n & 1) || offset > SIZE_MAX - n)
+			return 0;
+		vir.vv_size = offset + n;
+		if (proc_nr == SELF) {
+			if (iov[i].iov_addr > UINTPTR_MAX - (vir.vv_size - 1))
+				return 0;
+			vir.vv_addr = iov[i].iov_addr;
 		} else {
-			r= sys_umap(proc_nr, VM_D,
-				iov[i].iov_addr+offset+addr_offset, n,
-				&user_phys);
-			if (r != 0)
-				panic("can't map user buffer (VM_D): %d", r);
+			if (iov[i].iov_addr > INT32_MAX)
+				return 0;
+			vir.vv_grant = (cp_grant_id_t)iov[i].iov_addr;
 		}
-		if (user_phys & 1)
-		{
-			/* Buffer is not aligned */
-			printf("setup_dma: user buffer is not aligned\n");
+		count = MAPVEC_NR;
+		if (sys_vumap(proc_nr, &vir, 1, offset, access, phys, &count) != OK ||
+		    count <= 0 || count > MAPVEC_NR)
 			return 0;
+		mapped = 0;
+		for (k = 0; k < count; k++) {
+			if (!phys[k].vp_size || phys[k].vp_size > n - mapped ||
+			    !ata_dma_append(prdt, N_PRDTE, &j, phys[k].vp_addr,
+			    phys[k].vp_size))
+				return 0;
+			mapped += phys[k].vp_size;
 		}
-
-		/* vector is not allowed to cross a 64K boundary */
-		if (user_phys/0x10000 != (user_phys+n-1)/0x10000)
-			n= ((user_phys/0x10000)+1)*0x10000 - user_phys;
-
-		/* vector is not allowed to be bigger than 64K, but we get that
-		 * for free.
-		 */
-
-		if (j >= N_PRDTE)
-		{
-			/* Too many entries */
-			printf("setup_dma: user buffer has too many entries\n");
+		/* sys_vumap can fill the vector and return a partial mapping. */
+		if (mapped != n)
 			return 0;
-		}
-
-		prdt[j].prdte_base= user_phys;
-		prdt[j].prdte_count= n;
-		prdt[j].prdte_reserved= 0;
-		prdt[j].prdte_flags= 0;
-		j++;
-
-		offset += n;
-		if (offset >= iov[i].iov_size)
-		{
-			i++;
-			offset= 0;
-			addr_offset= 0;
-		}
-
 		size -= n;
 	}
-
-	if (j <= 0 || j > N_PRDTE)
-		panic("bad prdt index: %d", j);
-	prdt[j-1].prdte_flags |= PRDTE_FL_EOT;
-
-#if VERBOSE_DMA
-	printf("dma not bad\n");
-	for (i= 0; i<j; i++) {
-		printf("prdt[%d]: base 0x%lx, size %d, flags 0x%x\n",
-			i, prdt[i].prdte_base, prdt[i].prdte_count,
-			prdt[i].prdte_flags);
-	}
-#endif
-
-	/* Verify that the bus master is not active */
-	r= sys_inb(wn->base_dma + DMA_STATUS, &v);
-	if (r != 0) panic("setup_dma: sys_inb failed: %d", r);
-	if (v & DMA_ST_BM_ACTIVE)
-		panic("Bus master IDE active");
-
-	if (prdt_phys & 3)
-		panic("prdt not aligned: 0x%lx", prdt_phys);
-	r= sys_outl(wn->base_dma + DMA_PRDTP, prdt_phys);
-	if (r != 0) panic("setup_dma: sys_outl failed: %d", r);
-
-	/* Clear interrupt and error flags */
-	r= sys_outb(wn->base_dma + DMA_STATUS, DMA_ST_INT | DMA_ST_ERROR);
-	if (r != 0) panic("setup_dma: sys_outb failed: %d", r);
-
+	if (size || !j || j > N_PRDTE || (prdt_phys & 3) ||
+	    (uint64_t)prdt_phys + PRDT_BYTES - 1 > UINT32_MAX ||
+	    (prdt_phys & 0xffffU) + PRDT_BYTES > 0x10000U)
+		return 0;
+	prdt[j-1].prdte_flags = PRDTE_FL_EOT;
+	/* Publish only the fully validated table, with a stopped engine. */
+	if (sys_inb(wn->base_dma + DMA_STATUS, &v) != OK ||
+	    v == 0xffU || (v & DMA_ST_BM_ACTIVE))
+		return stop_dma(wn) ? 0 : -1;
+	if (sys_outl(wn->base_dma + DMA_PRDTP, prdt_phys) != OK ||
+	    sys_outb(wn->base_dma + DMA_STATUS, DMA_ST_INT | DMA_ST_ERROR) != OK)
+		return stop_dma(wn) ? 0 : -1;
 	return 1;
 }
 
@@ -1724,7 +1695,9 @@ unsigned value;			/* required status */
 
   SPIN_FOR(&spin, timeout_usecs) {
 	if ((s=sys_inb(w_wn->base_dma + DMA_STATUS, &w_status)) != OK)
-		panic("Couldn't read register: %d", s);
+		return 0;
+	if (w_status == 0xffU)
+		return 0;
 	if ((w_status & mask) == value) {
         	return 1;
 	}
@@ -1834,6 +1807,7 @@ static int atapi_transfer(
   int dmabytes = 0, piobytes = 0;
   ssize_t total = 0;
 
+  if (dma_poisoned) return(EIO);
   if (do_write) return(EINVAL);
 
   errors = fresh = 0;
@@ -1853,6 +1827,9 @@ static int atapi_transfer(
 	/* How many bytes to transfer? */
 	nbytes = 0;
 	for (iop = iov; iop < iov_end; iop++) {
+		if (!iop->iov_size || (iop->iov_size & 1) ||
+		    iop->iov_size > UINT_MAX - nbytes)
+			return EINVAL;
 		nbytes += iop->iov_size;
 		if (iop->iov_size % CD_SECTOR_SIZE)
 			do_dma = 0;
@@ -1863,10 +1840,14 @@ static int atapi_transfer(
 
 	/* Which block on disk and how close to EOF? */
 	if (position >= dv_size) return(total);	/* At EOF */
-	if (position + nbytes > dv_size)
+	if (nbytes > dv_size - position)
 		nbytes = (unsigned)(dv_size - position);
 
+	if (nbytes > UINT_MAX - before - (CD_SECTOR_SIZE - 1))
+		return EINVAL;
 	nblocks = (before + nbytes + CD_SECTOR_SIZE - 1) / CD_SECTOR_SIZE;
+	if (!nblocks || nblocks > UINT16_MAX)
+		return EINVAL;
 
 	/* First check to see if a reinitialization is needed. */
 	if (!(wn->state & INITIALIZED) && w_specify() != OK) return(EIO);
@@ -1886,11 +1867,13 @@ static int atapi_transfer(
 	packet[11] = 0;
 
 	if(do_dma) {
-		stop_dma(wn);
-		if (!setup_dma(&nbytes, proc_nr, iov, addr_offset, 0)) {
+		if (!stop_dma(wn)) { w_command = CMD_IDLE; return EIO; }
+		s = setup_dma(&nbytes, proc_nr, iov, nr_req, addr_offset, 0);
+		if (s < 0) { w_command = CMD_IDLE; return EIO; }
+		if (!s) {
 			do_dma = 0;
 		} else if(nbytes != nblocks * CD_SECTOR_SIZE) {
-			stop_dma(wn);
+			if (!stop_dma(wn)) { w_command = CMD_IDLE; return EIO; }
 			do_dma = 0;
 		}
 	}
@@ -1901,10 +1884,10 @@ static int atapi_transfer(
 
 	if(do_dma) {
 		wn->dma_intseen = 0;
-		start_dma(wn, 0);
-		if (w_intr_wait() != OK) {
-			stop_dma(wn);
+		if (start_dma(wn, 0) != OK || w_intr_wait() != OK) {
+			if (!stop_dma(wn)) { w_command = CMD_IDLE; return EIO; }
 			wn->dma = 0;
+			w_need_reset();
 			goto err;
 		}
 		if(!wn->dma_intseen) {
@@ -1912,9 +1895,12 @@ static int atapi_transfer(
 				wn->dma_intseen = 1;
 			}
 		}
-		if(error_dma(wn)) {
+		s = error_dma(wn);
+		if (!stop_dma(wn)) { w_command = CMD_IDLE; return EIO; }
+		if(s) {
 			printf("Disabling DMA (ATAPI)\n");
 			wn->dma = 0;
+			w_need_reset();
 		} else {
 			dmabytes += nbytes;
 			while (nbytes > 0) {
@@ -1925,9 +1911,11 @@ static int atapi_transfer(
 				position = position + chunk;
 				nbytes -= chunk;
 				total += chunk;
+				addr_offset += chunk;
 				if ((iov->iov_size -= chunk) == 0) {
 					iov++;
 					nr_req--;
+					addr_offset = 0;
 				}
 			}
 		}
