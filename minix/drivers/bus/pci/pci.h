@@ -39,9 +39,9 @@ extern struct pci_acl pci_acl[NR_DRIVERS];
 int sef_cb_init(int type, sef_init_info_t *info);
 int map_service(struct rprocpub *rpub);
 
-int _pci_grant_access(int devind, endpoint_t proc);
-int _pci_reserve(int devind, endpoint_t proc, struct rs_pci *aclp);
-void _pci_release(endpoint_t proc);
+int _pci_grant_access(int devind, endpoint_t owner_endpt);
+int _pci_reserve(int devind, endpoint_t owner_endpt, struct rs_pci *aclp);
+void _pci_release(endpoint_t owner_endpt);
 
 int _pci_first_dev(struct rs_pci *aclp, int *devindp, u16_t *vidp,
 	u16_t *didp);
@@ -77,6 +77,5 @@ int _pci_attr_w16(int devind, int port, u16_t value);
 int _pci_attr_w32(int devind, int port, u32_t value);
 
 /* minix hooks into NetBSD PCI IDS DB */
-typedef uint32_t pcireg_t;
-const char *pci_baseclass_name(pcireg_t reg);
-const char *pci_subclass_name(pcireg_t reg);
+const char *pci_baseclass_name(uint32_t reg);
+const char *pci_subclass_name(uint32_t reg);

@@ -2260,7 +2260,7 @@ _pci_next_dev(struct rs_pci *aclp, int *devindp, u16_t *vidp, u16_t *didp)
  *				_pci_grant_access			     *
  *===========================================================================*/
 int
-_pci_grant_access(int devind, endpoint_t proc)
+_pci_grant_access(int devind, endpoint_t owner_endpt)
 {
 	int i, ilr;
 	int r = OK;
@@ -2286,13 +2286,13 @@ _pci_grant_access(int devind, endpoint_t proc)
 			if(debug) {
 				printf(
 		"pci_reserve_a: for proc %d, adding I/O range [0x%x..0x%x]\n",
-		proc, ior.ior_base, ior.ior_limit);
+		owner_endpt, ior.ior_base, ior.ior_limit);
 			}
-			r= sys_privctl(proc, SYS_PRIV_ADD_IO, &ior);
+			r= sys_privctl(owner_endpt, SYS_PRIV_ADD_IO, &ior);
 			if (r != OK)
 			{
 				printf("sys_privctl failed for proc %d: %d\n",
-					proc, r);
+					owner_endpt, r);
 			}
 		}
 		else
@@ -2301,11 +2301,11 @@ _pci_grant_access(int devind, endpoint_t proc)
 			mr.mr_limit= mr.mr_base +
 				pcidev[devind].pd_bar[i].pb_size-1;
 
-			r= sys_privctl(proc, SYS_PRIV_ADD_MEM, &mr);
+			r= sys_privctl(owner_endpt, SYS_PRIV_ADD_MEM, &mr);
 			if (r != OK)
 			{
 				printf("sys_privctl failed for proc %d: %d\n",
-					proc, r);
+					owner_endpt, r);
 			}
 		}
 	}
@@ -2313,11 +2313,11 @@ _pci_grant_access(int devind, endpoint_t proc)
 	if (ilr != PCI_ILR_UNKNOWN)
 	{
 		if(debug) printf("pci_reserve_a: adding IRQ %d\n", ilr);
-		r= sys_privctl(proc, SYS_PRIV_ADD_IRQ, &ilr);
+		r= sys_privctl(owner_endpt, SYS_PRIV_ADD_IRQ, &ilr);
 		if (r != OK)
 		{
 			printf("sys_privctl failed for proc %d: %d\n",
-				proc, r);
+				owner_endpt, r);
 		}
 	}
 
@@ -2328,7 +2328,7 @@ _pci_grant_access(int devind, endpoint_t proc)
  *				_pci_reserve				     *
  *===========================================================================*/
 int
-_pci_reserve(int devind, endpoint_t proc, struct rs_pci *aclp)
+_pci_reserve(int devind, endpoint_t owner_endpt, struct rs_pci *aclp)
 {
 	if (devind < 0 || devind >= nr_pcidev)
 	{
@@ -2340,17 +2340,17 @@ _pci_reserve(int devind, endpoint_t proc, struct rs_pci *aclp)
 	if (!visible(aclp, devind))
 	{
 		printf("pci_reserve_a: %u is not allowed to reserve %d\n",
-			proc, devind);
+			owner_endpt, devind);
 		return EPERM;
 	}
 
-	if(pcidev[devind].pd_inuse && pcidev[devind].pd_proc != proc)
+	if(pcidev[devind].pd_inuse && pcidev[devind].pd_proc != owner_endpt)
 		return EBUSY;
 
 	pcidev[devind].pd_inuse= 1;
-	pcidev[devind].pd_proc= proc;
+	pcidev[devind].pd_proc= owner_endpt;
 
-	return  _pci_grant_access(devind, proc);
+	return  _pci_grant_access(devind, owner_endpt);
 }
 
 /*
@@ -2363,7 +2363,7 @@ dma_binding(void *ctx, struct pci_dma_binding *b)
 {
 	int devind = *(int *)ctx, i, j, count = 0;
 	struct pcidev *d;
-	struct proc proc;
+	struct proc owner_proc;
 	struct rs_pci *acl = NULL;
 
 	memset(b, 0, sizeof(*b));
@@ -2402,12 +2402,12 @@ dma_binding(void *ctx, struct pci_dma_binding *b)
 	}
 	/* Exact kernel endpoint check is required, not the slot alone.
 	 * Failure (including a dead endpoint) permits no writes. */
-	if (sys_getproc(&proc, b->id.owner) != OK ||
-	    proc.p_endpoint != b->id.owner ||
-	    (proc.p_rts_flags & (RTS_SLOT_FREE | RTS_NO_ENDPOINT)))
+	if (sys_getproc(&owner_proc, b->id.owner) != OK ||
+	    owner_proc.p_endpoint != b->id.owner ||
+	    (owner_proc.p_rts_flags & (RTS_SLOT_FREE | RTS_NO_ENDPOINT)))
 		return 0;
 	b->owner_live = 1;
-	b->owner_stopped = !!(proc.p_rts_flags & RTS_PROC_STOP);
+	b->owner_stopped = !!(owner_proc.p_rts_flags & RTS_PROC_STOP);
 	return 0;
 }
 
@@ -2501,7 +2501,7 @@ _pci_dma_contain(int devind, const struct pci_dma_identity *id)
  *				_pci_release				     *
  *===========================================================================*/
 void
-_pci_release(endpoint_t proc)
+_pci_release(endpoint_t owner_endpt)
 {
 	int i;
 
@@ -2509,7 +2509,7 @@ _pci_release(endpoint_t proc)
 	{
 		if (!pcidev[i].pd_inuse)
 			continue;
-		if (pcidev[i].pd_proc != proc)
+		if (pcidev[i].pd_proc != owner_endpt)
 			continue;
 		pcidev[i].pd_inuse= 0;
 	}

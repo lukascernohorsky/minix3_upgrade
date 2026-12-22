@@ -147,6 +147,7 @@ jobs:
           sh releasetools/test_ahci_quiesce.sh
           sh releasetools/test_ahci_startup.sh
           sh releasetools/test_pci_cfg_cycle.sh
+          sh releasetools/test_pci_i386_compile.sh
           sh releasetools/test_pci_dma_fence.sh
           sh releasetools/test_vm_dma_lease.sh
           sh releasetools/test_at_dma_prdt.sh
