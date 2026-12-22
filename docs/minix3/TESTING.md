@@ -132,3 +132,26 @@ This checks static compilation within MINIX, C++, parallel VM, real random servi
 - [Reference CI #96](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441) passed all 14 jobs including extended tests and image packaging. This applies to commit `6af8c58`, not automatically to other builds.
 - Logs are in `minix-build-diagnostics` and per-lane `minix-*-diagnostics` (e.g. `minix-boot-bios-diagnostics`, `minix-boot-uefi-diagnostics`, `minix-extended-runtime-diagnostics`). Record the first concrete failure, revision, scenario and output.
 - Physical PC verification still requires independent checks of boot, keyboard, display, SATA detection and installation followed by boot without the installation medium.
+
+## Virtualization qualification order
+
+1. **QEMU** is the required reference (SeaBIOS/OVMF, emulated IDE/AHCI, existing VirtIO and network tests). Keep the native boot and no-install-media checks as the acceptance baseline.
+2. **bhyve on FreeBSD**: compare the same verified UEFI HDD image copied to disposable files, with 1 then 2 vCPUs. Start with legacy-compatible VirtIO and contrast it with emulated AHCI. The test launcher never attaches the source image for writes. For AHCI the guest boot entry must select `ahci=yes`; the launcher doesn't modify boot parameters. Verify the actual root mounts, login, I/O, CPU count and shutdown rather than just a firmware banner.
+
+   ```sh
+   sudo sh releasetools/boot_minix_bhyve.sh minix_x86_uefi.img /path/to/BHYVE_UEFI.fd 1 virtio-blk
+   sudo sh releasetools/boot_minix_bhyve.sh minix_x86_uefi.img /path/to/BHYVE_UEFI.fd 2 ahci-hd
+   ```
+
+   See [bhyve(8)](https://man.freebsd.org/cgi/man.cgi?apropos=0&manpath=FreeBSD+15.0-RELEASE&query=bhyve&sektion=8).
+3. **Xen HVM**: first use emulated IDE with SeaBIOS, then AHCI with OVMF, matching the image and guest controller configuration. The generator makes a private writable copy, no network adapters or passthrough, and a loopback-only VNC console. It does not start a domain:
+
+   ```sh
+   python3 releasetools/prepare_minix_xen.py minix_x86.img /tmp/minix-xen-bios
+   python3 releasetools/prepare_minix_xen.py minix_x86_uefi.img /tmp/minix-xen-uefi --firmware ovmf --controller ahci --cpus 2
+   ```
+
+   Review each generated `minix.cfg` before using `xl create /tmp/minix-xen-bios/minix.cfg` on a Xen control domain. Use the domain's local VNC or serial console and record the boot and runtime checks. Only remove the test copy after its domain has stopped. See the [Xen HVM configuration](https://xenbits.xen.org/docs/4.19-testing/man/xl.cfg.5.html) and [disk syntax](https://xenbits.xen.org/docs/4.17-testing/man/xl-disk-configuration.5.html). Xen PV/PVH requires separate guest support; this is not a PV/PVH implementation.
+4. Other BSD host hypervisors: use the same boot, root disk, basic I/O and service recovery verdicts before adding a host-specific test lane.
+
+Host-only fixture checks for bhyve launcher and Xen configuration generation run in normal CI. They are **not** a substitute for actually booting these VMs on FreeBSD or a Xen host. No real bhyve/Xen test is claimed by this change.

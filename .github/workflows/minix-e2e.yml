@@ -25,6 +25,10 @@ on:
         description: Ignore toolchain and image caches and build from scratch
         type: boolean
         default: true
+      bios_usb:
+        description: Experimental native BIOS USB install on a 2 GiB Atom N270 profile
+        type: boolean
+        default: false
       upload_failed_images:
         description: Preserve large HDD/ISO images even if runtime tests fail
         type: boolean
@@ -53,6 +57,7 @@ jobs:
       extended: ${{ steps.plan.outputs.extended }}
       publish: ${{ steps.plan.outputs.publish }}
       publish_failed: ${{ steps.plan.outputs.publish_failed }}
+      bios_usb: ${{ steps.plan.outputs.bios_usb }}
     steps:
       - name: Select CI lanes
         id: plan
@@ -60,6 +65,7 @@ jobs:
         env:
           REQUEST_REINSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.reinstall }}
           REQUEST_GPT: ${{ inputs.gpt_reinstall }}
+          REQUEST_BIOS_USB: ${{ (github.event_name == 'workflow_dispatch' && inputs.bios_usb) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-bios-usb]')) }}
           REQUEST_FAILED_IMAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_failed_images }}
         run: |
           targeted=false
@@ -77,6 +83,7 @@ jobs:
             echo "extended=$EXTENDED_CI"
             echo "publish=$(yesif test "$targeted" = false)"
             echo "publish_failed=$REQUEST_FAILED_IMAGES"
+            echo "bios_usb=$(yesif test "$REQUEST_BIOS_USB" = true)"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -85,6 +92,12 @@ jobs:
         shell: bash
         run: |
           bash -n releasetools/x86_hdimage.sh
+          bash -n releasetools/x86_usbimage.sh
+          python3 releasetools/test_build_minix_bios_usb.py
+          python3 releasetools/test_release_checksums.py
+          python3 releasetools/test_boot_minix_bhyve.py
+          python3 releasetools/test_prepare_minix_xen.py
+          python3 releasetools/test_bios_usb_install.py
           sh -n releasetools/build_minix_uefi_iso.sh
           sh -n minix/commands/setup/setup.sh
           sh -n releasetools/build_minix_efi.sh
@@ -213,7 +226,7 @@ jobs:
           echo "path=$(realpath -m "../obj.i386/tooldir.$(uname -s)-$(uname -r)-$(uname -m)")" >> "$GITHUB_OUTPUT"
       - name: Restore exact compatible images
         id: image-cache
-        if: ${{ env.FULL_CI != 'true' && inputs.reinstall != true && (inputs.gpt_reinstall == 'off' || inputs.gpt_reinstall == '') && env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' }}
+        if: ${{ env.FULL_CI != 'true' && inputs.bios_usb != true && inputs.reinstall != true && (inputs.gpt_reinstall == 'off' || inputs.gpt_reinstall == '') && env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' }}
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -428,6 +441,15 @@ jobs:
             "${{ steps.build-config.outputs.path }}/bin" 2>&1 | tee "$RUNNER_TEMP/minix-results/usb-build.log"
           test -s minix_x86_usb.img
 
+      - name: Build experimental native BIOS USB installer
+        if: steps.plan.outputs.bios_usb == 'true'
+        shell: bash
+        run: |
+          CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86_usb_bios.img \
+            CROSS_TOOLS="${{ steps.build-config.outputs.path }}/bin" \
+            bash releasetools/x86_usbimage.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/bios-usb-build.log"
+          test -s minix_x86_usb_bios.img
+
       - name: Pack exact images and debug symbols for test jobs
         shell: bash
         run: |
@@ -451,6 +473,10 @@ jobs:
           fi
           images=(minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso)
           if test -s minix_x86_usb.img; then images+=(minix_x86_usb.img); fi
+          if [[ "${{ steps.plan.outputs.bios_usb }}" == true ]]; then
+            test -s minix_x86_usb_bios.img
+            images+=(minix_x86_usb_bios.img)
+          fi
           sha256sum "${images[@]}" > .ci-fixture-sha256
           tar --sparse -czf "$fixture/images.tar.gz" .ci-fixture-sha256 .ci-symbols "${images[@]}"
           (cd "$fixture" && sha256sum images.tar.gz > SHA256SUMS)
@@ -910,9 +936,47 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
+  bios-usb-install:
+    name: Experimental BIOS USB installation (Atom N270, 2 GiB)
+    needs: build
+    if: needs.build.outputs.bios_usb == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+      - name: Verify native USB to IDE install and separate disk boot
+        shell: bash
+        env:
+          MINIX_BIOS_PROFILE: eee1000h-2g-up
+          MINIX_BIOS_USB_IMAGE: minix_x86_usb_bios.img
+        run: python3 releasetools/test_minix_bios.py
+      - name: Package verified BIOS USB image
+        shell: bash
+        run: |
+          sha256sum --check .ci-fixture-sha256
+          mkdir -p "$RUNNER_TEMP/minix-bios-usb-image"
+          sha256sum minix_x86_usb_bios.img > "$RUNNER_TEMP/minix-bios-usb-image/SHA256SUMS.raw"
+          gzip -1 -c minix_x86_usb_bios.img > "$RUNNER_TEMP/minix-bios-usb-image/minix_x86_usb_bios.img.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: minix-bios-usb-install-image
+          path: ${{ runner.temp }}/minix-bios-usb-image
+          compression-level: 0
+          if-no-files-found: error
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-bios-usb-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+
   acceptance:
     name: Require each selected MINIX test lane
-    needs: [build, boot, mbr-reinstall, gpt-reinstall-r, gpt-reinstall-f, usb-install, sata-runtime, extended-runtime, usb-display, sata-display]
+    needs: [build, boot, mbr-reinstall, gpt-reinstall-r, gpt-reinstall-f, usb-install, sata-runtime, extended-runtime, usb-display, sata-display, bios-usb-install]
     if: always()
     runs-on: ubuntu-22.04
     timeout-minutes: 5
@@ -933,6 +997,7 @@ jobs:
               "gpt_r": ["gpt-reinstall-r"], "gpt_f": ["gpt-reinstall-f"],
               "usb": ["usb-install", "sata-runtime", "usb-display", "sata-display"],
               "extended": ["extended-runtime"],
+              "bios_usb": ["bios-usb-install"],
           }.items():
               if plan.get(key) == "true":
                   required.update(names)
