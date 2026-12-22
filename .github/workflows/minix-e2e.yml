@@ -116,6 +116,7 @@ jobs:
             if [[ -f "$probe" ]]; then python3 "$probe"; fi
           done
           python3 releasetools/test_m07x.py
+          python3 releasetools/test_m07y.py
           python3 releasetools/test_ci_uefi_install.py
           python3 releasetools/test_build_minix_uefi_usb.py
           sh releasetools/test_setup_mountpoint.sh
@@ -143,6 +144,7 @@ jobs:
           python3 releasetools/test_apic_idt_layout.py
           python3 releasetools/test_ramdisk_acpi_start.py
           python3 releasetools/test_acpi_pci_prt.py
+          python3 releasetools/test_ioapic_pci_routes.py
           sh releasetools/test_nvme_wire.sh
           sh releasetools/test_blockdriver_mbr.sh
           python3 releasetools/test_m07o.py

@@ -257,6 +257,12 @@ static void ap_finish_booting(void)
 	spinlock_lock(&boot_lock);
 	BKL_LOCK();
 
+	/* The trampoline used the bootstrap page directory. The BSP has
+	 * installed VM's replacement and published the virtual MMIO addresses
+	 * before dropping the BKL. Load that same directory on this CPU
+	 * before touching LAPIC registers or printing via mapped video memory. */
+	switch_address_space(proc_addr(VM_PROC_NR));
+
 	cpu_identify();
 
 	if (!lapic_enable(cpu))

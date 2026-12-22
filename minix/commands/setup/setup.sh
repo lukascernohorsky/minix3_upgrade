@@ -429,8 +429,8 @@ fi
 check_sets()
 (
     dir=$1
-    listing=$(mktemp /tmp/setup-sets.XXXXXX) || exit 1
-    trap 'rm -f "$listing"' EXIT
+    pax_status=$(mktemp /tmp/setup-sets.XXXXXX) || exit 1
+    trap 'rm -f "$pax_status"' EXIT
     for file in "$dir"/minix-base.tgz "$dir"/minix-kernel.tgz \
         "$dir"/*.tgz "$dir"/*.count "$dir"/*.size; do
         [ -f "$file" ] && [ -r "$file" ] && [ -s "$file" ] || {
@@ -452,8 +452,14 @@ check_sets()
         done
         gzip -t "$archive" || exit 1
         # Gzip integrity alone does not prove that pax can read the archive.
-        if ! pax -Oz -E 0 -f "$archive" </dev/null >"$listing" ||
-            [ ! -s "$listing" ]; then
+        # The optical installer has a small RAM root. Drain the entire listing
+        # rather than storing every pathname there. POSIX sh reports only the
+        # last pipeline status; keep pax's successful exit in a separate,
+        # constant-size file and require nonempty output as before.
+        : >"$pax_status" || exit 1
+        if ! (pax -Oz -E 0 -f "$archive" </dev/null &&
+            printf '%s\n' ok >"$pax_status") | awk 'END {exit (NR == 0)}' ||
+            [ "$(cat "$pax_status")" != ok ]; then
             echo "Invalid installation archive: $archive" >&2
             exit 1
         fi

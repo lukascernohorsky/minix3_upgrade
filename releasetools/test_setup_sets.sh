@@ -21,7 +21,12 @@ pax()
         -Oz)
             test "$#" -eq 5 && test "$2" = -E && test "$3" = 0 &&
                 test "$4" = -f || return 2
-            tar -tzf "$5"
+            case ${listing_mode:-normal} in
+                partial-error) printf '%s\n' partial; return 3 ;;
+                empty) return 0 ;;
+                normal) tar -tzf "$5" ;;
+                *) return 2 ;;
+            esac
             ;;
         -Orz)
             echo "$3" >> "$work/calls"
@@ -38,6 +43,32 @@ for name in minix-base minix-kernel; do
     echo '    1' > "$dir/$name.count"
     echo 1025 > "$dir/$name.size"
 done
+test "$(check_sets "$dir")" = 3
+# An optical RAM root can have less free space than the pathname listing.
+# Cap regular file output at 1 KiB (pipes are not subject to this limit).
+# The old implementation writes the full listing to /tmp and fails here.
+cp "$dir/minix-base.tgz" "$work/base.tgz"
+mkdir "$work/large"
+i=0
+while [ "$i" -lt 100 ]; do
+    touch "$work/large/file-with-a-long-name-for-the-optical-ram-root-$i"
+    i=$((i + 1))
+done
+tar -czf "$dir/minix-base.tgz" -C "$work/large" .
+test "$(tar -tzf "$dir/minix-base.tgz" | wc -c)" -gt 1024
+(
+    trap '' XFSZ
+    ulimit -f 1
+    test "$(check_sets "$dir")" = 3
+)
+cp "$work/base.tgz" "$dir/minix-base.tgz"
+# A successful consumer must not mask a failed producer, even after it
+# has emitted a plausible listing, and an empty listing remains invalid.
+listing_mode=partial-error
+reject
+listing_mode=empty
+reject
+listing_mode=normal
 test "$(check_sets "$dir")" = 3
 rm "$dir/minix-base.count"
 reject
