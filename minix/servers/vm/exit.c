@@ -32,6 +32,8 @@ static void reset_vm_rusage(struct vmproc *vmp)
 
 void free_proc(struct vmproc *vmp)
 {
+	/* Exit and exec teardown never recycle device-owned pages. */
+	vm_dma_owner_lost(vmp->vm_endpoint);
 	map_free_proc(vmp);
 	pt_free(&vmp->vm_pt);
 	region_init(&vmp->vm_regions_avl);

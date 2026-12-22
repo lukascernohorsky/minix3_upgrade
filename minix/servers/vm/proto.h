@@ -41,6 +41,16 @@ void mem_add_total_pages(int pages);
 
 void mem_init(struct memory *chunks);
 
+/* Internal DMA lease allocator: no public VM IPC ABI. */
+#include "dma_lease.h"
+enum dma_lease_rc vm_dma_lease_acquire(endpoint_t owner, uint32_t bdf,
+	uint32_t bytes, struct dma_lease *result);
+enum dma_lease_rc vm_dma_lease_quarantine(endpoint_t owner, uint32_t bdf,
+	uint32_t token);
+void vm_dma_owner_lost(endpoint_t owner);
+int vm_dma_has_owner(endpoint_t owner);
+int vm_dma_has_any(void);
+
 /* utility.c */
 void get_mem_chunks(struct memory *mem_chunks);
 int vm_isokendpt(endpoint_t ep, int *proc);
