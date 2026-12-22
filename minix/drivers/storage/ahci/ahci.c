@@ -2033,14 +2033,9 @@ static void port_alloc(struct port_state *ps)
 	    port_read(ps, AHCI_PORT_CLB) != ps->cl_phys)
 		panic("AHCI DMA base readback failed");
 
-	/* Enable FIS receive. */
-	cmd = port_read(ps, AHCI_PORT_CMD);
-	port_write(ps, AHCI_PORT_CMD, cmd | AHCI_PORT_CMD_FRE);
-	cmd = port_read(ps, AHCI_PORT_CMD);
-	if (cmd == UINT32_MAX || !(cmd & AHCI_PORT_CMD_FRE) ||
-	    (cmd & (AHCI_PORT_CMD_ST | AHCI_PORT_CMD_CR)))
-		panic("AHCI FIS receive setup unconfirmed");
-
+	/* FIS reception remains disabled until all ports are prepared and
+	 * PCI bus mastering has been confirmed enabled.
+	 */
 	ps->pad_base = NULL;
 	ps->pad_size = 0;
 }
@@ -2086,11 +2081,9 @@ static void port_free(struct port_state *ps)
 /*===========================================================================*
  *				port_init				     *
  *===========================================================================*/
-static void port_init(struct port_state *ps)
+static void port_prepare(struct port_state *ps)
 {
-	/* Initialize the given port.
-	 */
-	u32_t cmd;
+	/* Prepare the port and its DMA buffers without starting engines. */
 	int i;
 
 	/* Initialize the port state structure. */
@@ -2108,6 +2101,24 @@ static void port_init(struct port_state *ps)
 
 	/* Allocate memory for the port. */
 	port_alloc(ps);
+}
+
+/* No allocation occurs here; the HBA and all backing buffers are ready.
+ * Enable FIS reception before link reset, so the first device FIS is
+ * not lost while PCI bus mastering is still disabled.
+ */
+static int port_activate(struct port_state *ps)
+{
+	u32_t cmd;
+	cmd = port_read(ps, AHCI_PORT_CMD);
+	if (cmd == UINT32_MAX || (cmd & (AHCI_PORT_CMD_ST | AHCI_PORT_CMD_CR |
+	    AHCI_PORT_CMD_FRE | AHCI_PORT_CMD_FR)))
+		return EIO;
+	port_write(ps, AHCI_PORT_CMD, cmd | AHCI_PORT_CMD_FRE);
+	cmd = port_read(ps, AHCI_PORT_CMD);
+	if (cmd == UINT32_MAX || !(cmd & AHCI_PORT_CMD_FRE) ||
+	    (cmd & (AHCI_PORT_CMD_ST | AHCI_PORT_CMD_CR)))
+		return EIO;
 
 	/* Just listen for device connection events for now. */
 	port_write(ps, AHCI_PORT_IE, AHCI_PORT_IE_PCE);
@@ -2123,6 +2134,7 @@ static void port_init(struct port_state *ps)
 
 	set_timer(&ps->cmd_info[0].timer, ahci_spinup_timeout,
 		port_timeout, BUILD_ARG(ps - port_state, 0));
+	return OK;
 }
 
 /*===========================================================================*
@@ -2249,9 +2261,15 @@ static void ahci_init(int devind)
 	if (ahci_reset() != OK)
 		panic("unable to reset HBA");
 
-	/* Enable AHCI and interrupts. */
+	/* Enable AHCI, but keep global interrupts masked throughout setup. */
 	ghc = hba_read(AHCI_HBA_GHC);
-	hba_write(AHCI_HBA_GHC, ghc | AHCI_HBA_GHC_AE | AHCI_HBA_GHC_IE);
+	if (ghc == UINT32_MAX)
+		panic("AHCI global control unreadable");
+	hba_write(AHCI_HBA_GHC, (ghc | AHCI_HBA_GHC_AE) & ~AHCI_HBA_GHC_IE);
+	ghc = hba_read(AHCI_HBA_GHC);
+	if (ghc == UINT32_MAX || !(ghc & AHCI_HBA_GHC_AE) ||
+	    (ghc & (AHCI_HBA_GHC_IE | AHCI_HBA_GHC_HR)))
+		panic("AHCI setup control readback failed");
 
 	/* Limit the maximum number of commands to the controller's value. */
 	/* Note that we currently use only one command anyway. */
@@ -2302,19 +2320,43 @@ static void ahci_init(int devind)
 		port_state[port].state = STATE_NO_PORT;
 
 		if (mask & (ahci_bit(port)))
-			port_init(&port_state[port]);
+			port_prepare(&port_state[port]);
 	}
 	/* Every implemented port now has valid DMA backing. If enabling
 	 * bus mastering is not confirmed, retain the backing and prevent
 	 * any commands rather than exiting with potentially active FIS DMA.
 	 */
-	if (ahci_set_master(devind, 1) != OK) {
-		(void)ahci_set_master(devind, 0);
-		ahci_shutdown_started = TRUE;
-		for (port = 0; port < hba_state.nr_ports; port++)
-			if (port_state[port].state != STATE_NO_PORT)
-				port_dma_unsafe(&port_state[port]);
-	}
+	if (ahci_set_master(devind, 1) != OK)
+		goto failed;
+	for (port = 0; port < hba_state.nr_ports; port++)
+		if ((mask & ahci_bit(port)) && port_activate(&port_state[port]) != OK)
+			goto failed;
+
+	/* Connection events can now be delivered, including ones latched
+	 * during link reset. Do not clear the pending status here.
+	 */
+	ghc = hba_read(AHCI_HBA_GHC);
+	if (ghc == UINT32_MAX)
+		goto failed;
+	hba_write(AHCI_HBA_GHC, ghc | AHCI_HBA_GHC_AE | AHCI_HBA_GHC_IE);
+	ghc = hba_read(AHCI_HBA_GHC);
+	if (ghc == UINT32_MAX || (ghc & (AHCI_HBA_GHC_AE | AHCI_HBA_GHC_IE)) !=
+	    (AHCI_HBA_GHC_AE | AHCI_HBA_GHC_IE))
+		goto failed;
+	return;
+
+failed:
+	/* No allocation is freed on unconfirmed activation. Keep all ports
+	 * offline and retain backing even if PCI containment fails.
+	 */
+	ahci_shutdown_started = TRUE;
+	ghc = hba_read(AHCI_HBA_GHC);
+	if (ghc != UINT32_MAX)
+		hba_write(AHCI_HBA_GHC, ghc & ~AHCI_HBA_GHC_IE);
+	(void)ahci_set_master(devind, 0);
+	for (port = 0; port < hba_state.nr_ports; port++)
+		if (port_state[port].state != STATE_NO_PORT)
+			port_dma_unsafe(&port_state[port]);
 }
 
 /*===========================================================================*

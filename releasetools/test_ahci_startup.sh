@@ -8,6 +8,9 @@ src="$root/minix/drivers/storage/ahci/ahci.c"
 awk '/^static int ahci_set_master\(/ { on=1 }
      on { print }
      on && /^}/ { exit }' "$src" > "$tmp/master.inc"
+awk '/^static int port_activate\(/ { on=1 }
+     on { print }
+     on && /^}/ { exit }' "$src" > "$tmp/activate.inc"
 cat > "$tmp/test.c" <<'EOT'
 #include <stdint.h>
 #include <assert.h>
@@ -32,6 +35,45 @@ static void pci_attr_w16(int devind,int off,u16_t value)
 	if (!ignore) command=value;
 }
 #include "master.inc"
+
+typedef uint32_t u32_t;
+#define AHCI_PORT_CMD 0
+#define AHCI_PORT_IE 1
+#define AHCI_PORT_CMD_ST (1U<<0)
+#define AHCI_PORT_CMD_SUD (1U<<1)
+#define AHCI_PORT_CMD_FRE (1U<<4)
+#define AHCI_PORT_CMD_FR (1U<<14)
+#define AHCI_PORT_CMD_CR (1U<<15)
+#define AHCI_PORT_IE_PCE 0x40
+#define BUILD_ARG(port,cmd) ((int)(port)+(cmd))
+struct port_state { u32_t regs[2]; struct { int timer; } cmd_info[1]; };
+static struct port_state port_state[1];
+static int spinups, timers, ignore_fis;
+static int ahci_spinup_timeout=10;
+static u32_t port_read(struct port_state *ps,int reg)
+{
+	return ps->regs[reg];
+}
+static void port_write(struct port_state *ps,int reg,u32_t val)
+{
+	if (reg==AHCI_PORT_CMD && ignore_fis) val &= ~AHCI_PORT_CMD_FRE;
+	ps->regs[reg]=val;
+}
+static void port_hardreset(struct port_state *ps)
+{
+	assert(command & PCI_CR_MAST_EN);
+	assert(ps->regs[AHCI_PORT_CMD]&AHCI_PORT_CMD_FRE);
+	spinups++;
+}
+static void port_timeout(int arg) { (void)arg; }
+static void set_timer(int *timer,int timeout,void (*cb)(int),int arg)
+{
+	(void)timer; (void)timeout; (void)cb; (void)arg;
+	assert(spinups==1);
+	timers++;
+}
+#include "activate.inc"
+
 int main(void)
 {
 	command=PCI_CR_MAST_EN|0x100;
@@ -45,7 +87,12 @@ int main(void)
 	command=UINT16_MAX;
 	int old=writes;
 	assert(ahci_set_master(1,0)==EIO && writes==old);
-	puts("AHCI PCI bus-master readback fixture passed");
+	command=PCI_CR_MEM_EN|PCI_CR_MAST_EN;
+	ignore_fis=1;
+	assert(port_activate(port_state)==EIO && !spinups && !timers);
+	ignore_fis=0;
+	assert(port_activate(port_state)==OK && spinups==1 && timers==1);
+	puts("AHCI bus-master readback and staged FIS activation fixtures passed");
 }
 EOT
 ${CC:-cc} -std=c99 -O1 -Wall -Wextra -Werror -fsanitize=undefined \
@@ -56,6 +103,7 @@ ${CC:-cc} -std=c99 -O1 -Wall -Wextra -Werror -fsanitize=undefined \
 awk '/^static void ahci_init\(/ { ininit=1 }
      ininit && /ahci_set_master\(devind, 0\)/ && !disable { disable=NR }
      ininit && /port engine still active after reset/ { preflight=NR }
-     ininit && /port_init\(&port_state\[port\]\)/ { allocate=NR }
+     ininit && /port_prepare\(&port_state\[port\]\)/ { allocate=NR }
      ininit && /ahci_set_master\(devind, 1\)/ { enable=NR }
-     ininit && /^}/ { exit !(disable && disable < preflight && preflight < allocate && allocate < enable) }' "$src"
+     ininit && /port_activate\(&port_state\[port\]\)/ { activate=NR }
+     ininit && /^}/ { exit !(disable && disable < preflight && preflight < allocate && allocate < enable && enable < activate) }' "$src"
