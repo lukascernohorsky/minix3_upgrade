@@ -337,6 +337,25 @@ hardware runtime. The exhaustive size census is 241/256 amd64 and
 selected layout checks total 116 (113 migrated, one already native,
 two incompatible), and 106 actual i386 consumer source compilations.
 
+Three more payloads fit natively: process startup, remote MIB dispatch
+and driver registration. The latter two put native-width fields first
+only on LP64, retaining all original identifiers, lengths, versions and
+eight driver domains. All i386 offsets and types remain unchanged. The
+census now records 244/256 amd64 and 256/256 i386 payloads fitting,
+12 exact exceptions, 119 selected layouts (116 migrated, one already
+native, two incompatible) and 109 actual i386 consumer compilations.
+
+Seven of the remaining payloads have more than 56 bytes of actual
+fields, even without alignment holes: the three generic legacy layouts
+2, 3 and 9, sysctl, mount, path and filesystem lookup. A future design
+review must select a native protocol representation for larger data
+without narrowing pointers, removing meaningful fields or changing i386.
+Native sender and receiver changes must be coordinated; their compatibility
+and ordinary target operation must be verified before enabling the ABI.
+The other five exceptions remain explicitly tracked for separate review.
+These layout changes do not qualify native process startup, MIB dispatch
+or driver registration at runtime.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

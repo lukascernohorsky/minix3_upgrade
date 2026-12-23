@@ -1521,12 +1521,19 @@ _ASSERT_MSG_SIZE(mess_lsys_krn_sys_diagctl);
 
 typedef struct {
 	endpoint_t endpt;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes ip;
 	vir_bytes stack;
 	vir_bytes name;
 	vir_bytes ps_str;
 
+#ifdef __LP64__
+	uint8_t padding[16];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lsys_krn_sys_exec;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_exec);
 
@@ -1911,13 +1918,22 @@ typedef struct {
 _ASSERT_MSG_SIZE(mess_lsys_vfs_copyfd);
 
 typedef struct {
-	devmajor_t major;
+#ifdef __LP64__
+	/* Place native length and address first to retain the domain list. */
 	size_t labellen;
 	vir_bytes label;
+#endif
+	devmajor_t major;
+#ifndef __LP64__
+	size_t labellen;
+	vir_bytes label;
+#endif
 	int ndomains;
 	int domains[NR_DOMAIN];
 
+#ifndef __LP64__
 	uint8_t padding[8];
+#endif
 } mess_lsys_vfs_mapdriver;
 _ASSERT_MSG_SIZE(mess_lsys_vfs_mapdriver);
 
@@ -2047,19 +2063,30 @@ typedef struct {
 _ASSERT_MSG_SIZE(mess_mib_lc_sysctl);
 
 typedef struct {
+#ifdef __LP64__
+	/* Place native lengths first to avoid alignment holes. */
+	size_t		oldp_len;
+	size_t		newp_len;
+#endif
 	uint32_t	req_id;
 	uint32_t	root_id;
 	cp_grant_id_t	name_grant;
 	unsigned int	name_len;
 	cp_grant_id_t	oldp_grant;
+#ifndef __LP64__
 	size_t		oldp_len;
+#endif
 	cp_grant_id_t	newp_grant;
+#ifndef __LP64__
 	size_t		newp_len;
+#endif
 	endpoint_t	user_endpt;
 	uint32_t	flags;
 	uint32_t	root_ver;
 	uint32_t	tree_ver;
+#ifndef __LP64__
 	uint8_t		padding[8];
+#endif
 } mess_mib_lsys_call;
 _ASSERT_MSG_SIZE(mess_mib_lsys_call);
 

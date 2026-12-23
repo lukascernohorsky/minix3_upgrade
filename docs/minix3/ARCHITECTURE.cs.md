@@ -339,6 +339,25 @@ s 15 přesnými nativními výjimkami. Celkem je 116 vybraných kontrol
 rozložení (113 migrovaných, jedno dříve nativní, dvě nekompatibilní)
 a 106 překladů skutečných klientských zdrojů i386.
 
+Další tři payloady se vejdou nativně: spuštění procesu, vzdálené
+předávání MIB a registrace ovladače. Poslední dva mají pole nativní
+šířky na začátku pouze v LP64, se zachováním všech identifikátorů,
+délek, verzí a osmi domén ovladače. Offsety a typy i386 se nemění.
+Census eviduje 244/256 vyhovujících payloadů amd64 a 256/256 i386,
+12 přesných výjimek, 119 vybraných kontrol rozložení (116 migrovaných,
+jedno dříve nativní, dvě nekompatibilní) a 109 překladů skutečných
+klientů i386.
+
+Sedm zbývajících payloadů obsahuje více než 56 bajtů skutečných polí
+i bez zarovnání: tři generická historická rozložení 2, 3 a 9, sysctl,
+mount, cesta a filesystem lookup. Budoucí návrh musí zvolit nativní
+protokol pro rozsáhlejší data bez zúžení ukazatelů, odstranění
+významových polí či změny i386. Změny nativního odesílatele a příjemce
+se musí koordinovat a před zapnutím ABI ověřit kompatibilitu i běžný
+provoz v cíli. Ostatních pět výjimek zůstává explicitně sledováno pro
+samostatnou kontrolu. Datové změny nekvalifikují nativní spuštění procesu,
+předávání MIB ani registraci ovladače za běhu.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
