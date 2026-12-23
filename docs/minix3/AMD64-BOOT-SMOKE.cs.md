@@ -191,3 +191,18 @@ paměti se nepřiděluje, nemapuje ani nedereferencuje. Izolovaný experimentál
 ELF je kvůli novému objektu optimalizován na velikost, aby zachoval původní
 přísný jednostránkový RX kontrakt linkeru i zavaděče. Nejde o nastavení
 optimalizace produkčního jádra.
+
+## Nativní geometrie stránkování
+
+Sdílená architekturní hlavička `paging_math.h` definuje čisté výpočty pro
+čtyřúrovňové virtuální adresy: kanoničnost, indexy jednotlivých úrovní tabulek,
+složení kanonické adresy z indexů a posunu stránky a dosavadní pravidlo
+zarovnaných rozsahů v dolní polovině adresního prostoru. Nativní plán
+vlastněných oblastí a skutečná konstrukce i procházení vlastních identických
+tabulek používají stejné společné funkce namísto opakování posunů a masek.
+Hostitelské testy ověřují dolní i horní kanonické adresy jako celá čísla,
+zpětné složení adres a konec dolní poloviny. Syntetické adresy se
+nedereferencují ani nemapují. QEMU nadále mapuje pouze vlastní již
+vyhrazené rozsahy v dolní polovině a vyžaduje dosavadní důkaz aktivace
+tabulek a návratu z lokálního přerušení. Podpora výpočtů horní poloviny
+neaktivuje žádná nová mapování.

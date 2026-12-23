@@ -1,4 +1,5 @@
 #include "bootstrap_owned_layout.h"
+#include "paging_math.h"
 
 int
 amd64_bootstrap_owned_layout(uint64_t code, uint64_t data,
@@ -6,9 +7,8 @@ amd64_bootstrap_owned_layout(uint64_t code, uint64_t data,
 {
     const uint64_t page = AMD64_BOOTSTRAP_PAGE_SIZE;
     const uint64_t bytes = AMD64_BOOTSTRAP_DATA_PAGES * page;
-    if (!layout || !code || !data || ((code | data) & (page - 1)) ||
-        code > AMD64_BOOTSTRAP_LOW_END - page ||
-        data > AMD64_BOOTSTRAP_LOW_END - bytes ||
+    if (!layout || !amd64_paging_low_page_range(code, page) ||
+        !amd64_paging_low_page_range(data, bytes) ||
         (code < data + bytes && data < code + page))
         return -1;
 

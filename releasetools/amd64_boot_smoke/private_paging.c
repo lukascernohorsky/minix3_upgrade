@@ -1,12 +1,7 @@
 /* Bounded identity tables for the known QEMU test allocation only. */
 #include "private_paging.h"
+#include "paging_math.h"
 
-static int
-valid_range(uint64_t base, uint64_t bytes)
-{
-    return base != 0 && (base & (SMOKE_PAGE_SIZE - 1)) == 0 &&
-        base < AMD64_BOOTSTRAP_LOW_END && bytes <= AMD64_BOOTSTRAP_LOW_END - base;
-}
 
 static uint64_t *
 owned_table(const struct smoke_tables *tables, uint64_t entry)
@@ -23,8 +18,8 @@ static int
 add_page(struct smoke_tables *tables, uint64_t address, uint64_t flags)
 {
     uint64_t *table = tables->base;
-    for (unsigned int shift = 39; shift >= 21; shift -= 9) {
-        uint64_t *slot = &table[(address >> shift) & 511u];
+    for (unsigned level = AMD64_PAGING_LEVELS; level > 1; --level) {
+        uint64_t *slot = &table[amd64_paging_index(address, level)];
         if (*slot == 0) {
             if (tables->used == SMOKE_TABLE_PAGES)
                 return -1;
@@ -35,7 +30,7 @@ add_page(struct smoke_tables *tables, uint64_t address, uint64_t flags)
         if (!table)
             return -1;
     }
-    uint64_t *slot = &table[(address >> 12) & 511u];
+    uint64_t *slot = &table[amd64_paging_index(address, 1)];
     if (*slot != 0)
         return -1;
     *slot = address | flags | AMD64_BOOTSTRAP_PTE_PRESENT;
@@ -69,13 +64,13 @@ uint64_t
 smoke_leaf(const struct smoke_tables *tables, uint64_t address)
 {
     if (!tables || tables->used == 0 || tables->used > SMOKE_TABLE_PAGES ||
-        !valid_range(address, SMOKE_PAGE_SIZE))
+        !amd64_paging_low_page_range(address, SMOKE_PAGE_SIZE))
         return 0;
     uint64_t *table = tables->base;
-    for (unsigned int shift = 39; shift >= 21; shift -= 9) {
-        table = owned_table(tables, table[(address >> shift) & 511u]);
+    for (unsigned level = AMD64_PAGING_LEVELS; level > 1; --level) {
+        table = owned_table(tables, table[amd64_paging_index(address, level)]);
         if (!table)
             return 0;
     }
-    return table[(address >> 12) & 511u];
+    return table[amd64_paging_index(address, 1)];
 }
