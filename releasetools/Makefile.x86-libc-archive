@@ -46,7 +46,8 @@ LIBC_SRCS:=lib/libc/arch/${FP_ARCH}/gen/fpclassifyl.c \
 .elif ${COHORT} == "length"
 LIBC_SRCS=common/lib/libc/string/strnlen.c lib/libc/string/wcsnlen.c
 .elif ${COHORT} == "wsearch"
-LIBC_SRCS=lib/libc/string/wcschr.c lib/libc/string/wmemchr.c
+LIBC_SRCS=lib/libc/string/wcschr.c lib/libc/string/wmemchr.c \
+    lib/libc/string/wmemcmp.c
 .elif ${COHORT} == "disklabel"
 # Existing libutil checksum over in-memory disk-label data only.
 # Do not link disk I/O, geometry discovery, or installer routines.
@@ -63,6 +64,8 @@ LIBC_CFLAGS=-m${BITS} -std=gnu99 -O2 -Wall -Wextra -Werror \
 LIBC_CFLAGS+= -I"${SRCROOT}/lib/libc/include"
 .elif ${COHORT} == "fpclass"
 LIBC_CFLAGS+= -DLIBC_SCCS
+.elif ${COHORT} == "wsearch"
+LIBC_CFLAGS+= -I"${SRCROOT}/lib/libc/locale"
 .endif
 OBJS=${LIBC_SRCS:T:R:S/$/.${BITS}.o/}
 ARCHIVE=libminix-${COHORT}.${BITS}.a

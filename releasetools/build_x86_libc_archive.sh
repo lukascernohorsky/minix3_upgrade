@@ -143,12 +143,12 @@ for bits in $models; do
             done
             echo "PASS: ELF$bits deterministic libc bounded length archive ($count members)"
         elif [ "$cohort" = wsearch ]; then
-            for symbol in wcschr wmemchr; do
+            for symbol in wcschr wmemchr wmemcmp; do
                 grep -Fx "$symbol $symbol.$bits.o" "$work/actual-symbols"
                 "${NM:-nm}" -u -P "$symbol.$bits.o" > "$work/wsearch-imports"
                 test ! -s "$work/wsearch-imports"
             done
-            echo "PASS: ELF$bits deterministic libc wide search archive ($count members)"
+            echo "PASS: ELF$bits deterministic libc wide search/comparison archive ($count members)"
         else
             grep -Fx "disklabel_dkcksum disklabel_dkcksum.$bits.o" "$work/actual-symbols"
             "${NM:-nm}" -u -P "disklabel_dkcksum.$bits.o" > "$work/disklabel-imports"
@@ -171,7 +171,7 @@ for bits in $models; do
         elif [ "$cohort" = length ]; then
             printf '%s\n' strnlen wcsnlen
         elif [ "$cohort" = wsearch ]; then
-            printf '%s\n' wcschr wmemchr
+            printf '%s\n' wcschr wmemchr wmemcmp
         else
             printf '%s\n' disklabel_dkcksum
         fi | sort > "$work/expected-imports"
@@ -200,7 +200,7 @@ for bits in $models; do
         elif [ "$cohort" = length ]; then
             echo "PASS: ELF$bits archive-only libc bounded length consumer resolves two public references without unresolved symbols"
         elif [ "$cohort" = wsearch ]; then
-            echo "PASS: ELF$bits archive-only libc wide search consumer resolves two public references without unresolved symbols"
+            echo "PASS: ELF$bits archive-only libc wide search/comparison consumer resolves three public references without unresolved symbols"
         else
             echo "PASS: ELF$bits archive-only libutil disk-label checksum consumer resolves typed reference without unresolved symbols"
         fi
