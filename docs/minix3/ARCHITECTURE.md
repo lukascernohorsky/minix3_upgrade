@@ -547,6 +547,20 @@ disk unit calculations above 4 GiB are checked without narrowing.
 Production IPC census, all seven proposals and runtime gate remain
 unchanged.
 
+The existing libc sorting implementation now tests swap alignment
+using the native unsigned address type `uintptr_t` rather than
+subtracting a null pointer. Ordinary aligned and byte-sized record
+sorting behavior and the public i386 ABI are unchanged. Actual
+optimized `qsort.c` and `bsearch.c` sources compile against target
+headers as ELF32 and ELF64. Native host smoke links these actual
+ELF64 objects, sorting signed native-long values above and below
+32-bit limits with duplicates, and three-byte records while
+preserving associated bytes; ordinary successful and unsuccessful
+search cases are checked. No filesystem request, target IPC,
+authority or kernel operation is performed. This qualifies the
+ordinary library objects and not complete native libc or a
+native release. IPC census and runtime gate remain unchanged.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

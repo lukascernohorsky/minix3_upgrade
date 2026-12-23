@@ -888,3 +888,74 @@ for context in _KERNEL _STANDALONE; do
     fi
     grep -q 'Native amd64 kernel/standalone param ABI not qualified' "$work/param-context.log"
 done
+
+# Ordinary existing libc sorting/searching routines: compile with native
+# target headers for both models, then host-smoke the actual ELF64 objects.
+# Numeric and three-byte records exercise native-long and byte swaps.
+for target in "32 i386" "64 amd64"; do
+    set -- $target
+    for src in qsort bsearch; do
+        "${CC:-cc}" -m"$1" -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding \
+            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+            -I"$work/$2" -Iminix/include -Iinclude -Isys \
+            -c "lib/libc/stdlib/$src.c" -o "$work/$src$1.o"
+        LC_ALL=C "${READELF:-readelf}" -h "$work/$src$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    done
+done
+cat > "$work/sort-runtime.c" <<'C_SORT_RUN'
+#include <stdlib.h>
+
+static int cmp_long(const void *ap, const void *bp)
+{
+    const long *a = ap, *b = bp;
+    return (*a > *b) - (*a < *b);
+}
+static int cmp_record(const void *ap, const void *bp)
+{
+    const unsigned char *a = ap, *b = bp;
+    return (a[0] > b[0]) - (a[0] < b[0]);
+}
+
+int main(void)
+{
+    long values[] = {
+        11L, -0x100000001L, 0x200000002L, 0L,
+        11L, 0x100000000L, -42L, 5L, 6L
+    };
+    const long expected[] = {
+        -0x100000001L, -42L, 0L, 5L, 6L, 11L, 11L,
+        0x100000000L, 0x200000002L
+    };
+    unsigned char records[8][3] = {
+        {7, 'h', 1}, {2, 'c', 2}, {5, 'f', 3}, {1, 'b', 4},
+        {0, 'a', 5}, {6, 'g', 6}, {4, 'e', 7}, {3, 'd', 8}
+    };
+    long key = 0x100000000L, missing = 108L;
+    unsigned int i;
+    const unsigned char marks[] = {5, 4, 2, 8, 7, 3, 6, 1};
+
+    qsort(values, sizeof(values) / sizeof(values[0]), sizeof(values[0]), cmp_long);
+    for (i = 0; i < sizeof(values) / sizeof(values[0]); i++)
+        if (values[i] != expected[i])
+            return 1;
+    if (bsearch(&key, values, sizeof(values) / sizeof(values[0]),
+        sizeof(values[0]), cmp_long) != &values[7] ||
+        bsearch(&missing, values, sizeof(values) / sizeof(values[0]),
+        sizeof(values[0]), cmp_long) != NULL)
+        return 2;
+    qsort(records, 8, 3, cmp_record);
+    for (i = 0; i < 8; i++)
+        if (records[i][0] != i || records[i][1] != 'a' + i ||
+            records[i][2] != marks[i])
+            return 3;
+    return 0;
+}
+C_SORT_RUN
+"${CC:-cc}" -m64 -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/sort-runtime.c" -o "$work/sort-runtime.o"
+"${CC:-cc}" -m64 "$work/sort-runtime.o" \
+    "$work/qsort64.o" "$work/bsearch64.o" -o "$work/sort-runtime"
+"$work/sort-runtime"
+echo 'Actual ELF32/ELF64 libc sorting and searching routines and native normal-data host smoke passed'

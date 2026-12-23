@@ -223,3 +223,18 @@ Přísný jednostránkový experimentální ELF zůstává zachován. Sériové
 výpisy sdílejí shodný prefix a sufix při zachování bajtů, pořadí a kontrol
 chyb; duplicitní kontroly velikosti a kroku mapy jsou soustředěny v objektu
 inventáře, který je provádí před čtením známé vlastněné mapy.
+
+## Nativní formát položek bootstrapu
+
+Architekturní objekt `paging_entry.c` poskytuje čisté konstruktory pro
+dosavadní odkazy tabulek v režimu jádra a tři pevné režimy koncových
+položek: čtení a spouštění kódu, čtení nespustitelných metadat a čtení
+a zápis nespustitelného zásobníku. Skutečná konstrukce vlastních tabulek
+používá tyto konstruktory namísto opakovaného skládání bitů. Získání
+adresního pole je nadále čistý číselný výpočet; dosavadní kontrola vlastnictví
+omezuje každou dereferenci tabulky na již vyhrazený prostor. Hostitelské
+testy ověřují přesné hodnoty položek a zpětné získání číselného rámce nad
+4 GiB bez přístupu k této adrese. Dosavadní test tabulek kontroluje
+nezměněná oprávnění všech skutečně mapovaných stránek a přesný počet
+spotřebovaných tabulek. QEMU nadále vyžaduje všech jedenáct markerů.
+Nevznikají nová mapování, adresy, alokace ani režimy přístupu.

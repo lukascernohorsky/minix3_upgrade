@@ -233,3 +233,19 @@ ELF remains in force. Serial markers share their identical prefix and suffix
 with unchanged bytes, order and failure checks; duplicate firmware-map
 size/stride checks are centralized in the inventory object, which verifies
 them before reading the known owned map.
+
+## Native bootstrap page-entry format
+
+The architecture object `paging_entry.c` provides pure constructors for
+the existing supervisor-only table links and three fixed leaf access
+policies: read/execute code, read-only non-executable metadata, and
+read/write non-executable stack. The actual private table builder uses
+these constructors instead of assembling the entry bits at each call
+site. Frame extraction remains a numerical operation; the existing
+owned-table check still restricts every table dereference to its previously
+reserved arena. Host tests check exact entry values and the frame-field
+round trip for ordinary numerical frames above 4 GiB without accessing them.
+The existing host table fixture checks every actual mapped page's unchanged
+permissions and exact footprint; the actual QEMU run must retain the
+eleven existing markers. This introduces no new mappings, addresses,
+allocations or access policies.
