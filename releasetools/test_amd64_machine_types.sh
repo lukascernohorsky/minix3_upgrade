@@ -959,3 +959,57 @@ C_SORT_RUN
     "$work/qsort64.o" "$work/bsearch64.o" -o "$work/sort-runtime"
 "$work/sort-runtime"
 echo 'Actual ELF32/ELF64 libc sorting and searching routines and native normal-data host smoke passed'
+
+# Radix-64 number encoding has a 32-bit representation even on LP64.
+# Compile the actual library sources for both models, then host-smoke
+# their native objects with ordinary numeric conversions.
+for target in "32 i386" "64 amd64"; do
+    set -- $target
+    for src in a64l l64a; do
+        "${CC:-cc}" -m"$1" -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding \
+            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+            -I"$work/$2" -Iminix/include -Iinclude -Isys -Ilib/libc/include \
+            -c "lib/libc/stdlib/$src.c" -o "$work/$src$1.o"
+        LC_ALL=C "${READELF:-readelf}" -h "$work/$src$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    done
+done
+cat > "$work/radix64-runtime.c" <<'C_RADIX_RUN'
+#include <stdlib.h>
+#include <string.h>
+long _a64l(const char *);
+char *_l64a(long);
+int _l64a_r(long, char *, int);
+
+int main(void)
+{
+    char buffer[8];
+    if (strcmp(_l64a(0), "") || _a64l("") != 0 ||
+        strcmp(_l64a(1), "/") || _a64l("/") != 1 ||
+        strcmp(_l64a(64), "./") || _a64l("./") != 64)
+        return 1;
+    if (strcmp(_l64a(0x7fffffffL), "zzzzz/") ||
+        _a64l("zzzzz/") != 0x7fffffffL)
+        return 2;
+    if (strcmp(_l64a(0x80000000L), ".....0") ||
+        _a64l(".....0") != -2147483647L - 1L ||
+        strcmp(_l64a(0xffffffffL), "zzzzz1") ||
+        _a64l("zzzzz1") != -1L)
+        return 3;
+    if (strcmp(_l64a(0x100000001L), "/") ||
+        strcmp(_l64a(0x100000000L), "") ||
+        _a64l(_l64a(0x180000000L)) != -2147483647L - 1L)
+        return 4;
+    if (_l64a_r(0x100000040L, buffer, sizeof(buffer)) ||
+        strcmp(buffer, "./") || _a64l(buffer) != 64)
+        return 5;
+    return 0;
+}
+C_RADIX_RUN
+"${CC:-cc}" -m64 -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/radix64-runtime.c" -o "$work/radix64-runtime.o"
+"${CC:-cc}" -m64 "$work/radix64-runtime.o" \
+    "$work/a64l64.o" "$work/l64a64.o" -o "$work/radix64-runtime"
+"$work/radix64-runtime"
+echo 'Actual ELF32/ELF64 libc radix-64 number conversion and native 32-bit-representation host smoke passed'

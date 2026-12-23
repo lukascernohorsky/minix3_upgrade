@@ -12,6 +12,7 @@ __RCSID("$NetBSD: a64l.c,v 1.10 2012/06/08 11:15:26 abs Exp $");
 
 #include <assert.h>
 #include <stdlib.h>
+#include <stdint.h>
 
 #ifdef __weak_alias
 __weak_alias(a64l,_a64l)
@@ -20,7 +21,8 @@ __weak_alias(a64l,_a64l)
 long
 a64l(const char *s)
 {
-	long value, digit, shift;
+	uint32_t value, digit;
+	unsigned int shift;
 	int i;
 
 	_DIAGASSERT(s != NULL);
@@ -41,5 +43,8 @@ a64l(const char *s)
 		shift += 6;
 	}
 
-	return (long) value;
+	/* The radix-64 representation is 32 bits even when long is wider. */
+	if (value > INT32_MAX)
+		return -1L - (long)(UINT32_MAX - value);
+	return (long)value;
 }

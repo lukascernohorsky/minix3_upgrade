@@ -52,6 +52,12 @@ and
 .Fn l64a
 functions convert between a long integer and its base-64 ASCII string
 representation.
+The representation is limited to 32 bits: on systems with a wider
+.Vt long ,
+.Fn l64a
+encodes the low-order 32 bits and
+.Fn a64l
+returns the sign-extended 32-bit result.
 .Pp
 The characters used to represent ``digits'' are
 `.' for 0,
