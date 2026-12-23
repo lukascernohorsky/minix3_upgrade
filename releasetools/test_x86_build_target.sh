@@ -188,6 +188,11 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_lsys_krn_sys_exec"]=56;
             expected["mess_mib_lsys_call"]=56;
             expected["mess_lsys_vfs_mapdriver"]=56;
+            expected["mess_lsys_fi_ctl"]=56;
+            expected["mess_lsys_krn_sys_privctl"]=56;
+            expected["mess_lsys_krn_sys_setgrant"]=56;
+            expected["mess_lsys_krn_sys_trace"]=56;
+            expected["mess_pm_lc_ptrace"]=56;
         }
         /^typedef struct \{/ { capture=1; block=$0; next }
         capture {
@@ -202,7 +207,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 119) exit 1 }
+        END { if (count != 124) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -1179,6 +1184,36 @@ OFF(mess_lsys_vfs_mapdriver, ndomains, 12, 20);
 FIXED_WIDTH(mess_lsys_vfs_mapdriver, ndomains, 32);
 OFF(mess_lsys_vfs_mapdriver, domains, 16, 24);
 FIXED_WIDTH(mess_lsys_vfs_mapdriver, domains, 256);
+OFF(mess_lsys_fi_ctl, gid, 0, 0);
+FIXED_WIDTH(mess_lsys_fi_ctl, gid, 32);
+OFF(mess_lsys_fi_ctl, size, 4, 8);
+WIDTH(mess_lsys_fi_ctl, size);
+OFF(mess_lsys_fi_ctl, subtype, 8, 16);
+FIXED_WIDTH(mess_lsys_fi_ctl, subtype, 32);
+OFF(mess_lsys_krn_sys_privctl, request, 0, 0);
+FIXED_WIDTH(mess_lsys_krn_sys_privctl, request, 32);
+OFF(mess_lsys_krn_sys_privctl, endpt, 4, 4);
+FIXED_WIDTH(mess_lsys_krn_sys_privctl, endpt, 32);
+OFF(mess_lsys_krn_sys_privctl, arg_ptr, 8, 8);
+WIDTH(mess_lsys_krn_sys_privctl, arg_ptr);
+OFF(mess_lsys_krn_sys_privctl, phys_start, 12, 16);
+WIDTH(mess_lsys_krn_sys_privctl, phys_start);
+OFF(mess_lsys_krn_sys_privctl, phys_len, 16, 24);
+WIDTH(mess_lsys_krn_sys_privctl, phys_len);
+OFF(mess_lsys_krn_sys_setgrant, addr, 0, 0);
+WIDTH(mess_lsys_krn_sys_setgrant, addr);
+OFF(mess_lsys_krn_sys_setgrant, size, 4, 8);
+FIXED_WIDTH(mess_lsys_krn_sys_setgrant, size, 32);
+OFF(mess_lsys_krn_sys_trace, request, 0, 0);
+FIXED_WIDTH(mess_lsys_krn_sys_trace, request, 32);
+OFF(mess_lsys_krn_sys_trace, endpt, 4, 4);
+FIXED_WIDTH(mess_lsys_krn_sys_trace, endpt, 32);
+OFF(mess_lsys_krn_sys_trace, address, 8, 8);
+WIDTH(mess_lsys_krn_sys_trace, address);
+OFF(mess_lsys_krn_sys_trace, data, 12, 16);
+WIDTH(mess_lsys_krn_sys_trace, data);
+OFF(mess_pm_lc_ptrace, data, 0, 0);
+WIDTH(mess_pm_lc_ptrace, data);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -1210,11 +1245,6 @@ done
             exceptional["mess_lc_mib_sysctl"]=80;
             exceptional["mess_lc_vfs_mount"]=96;
             exceptional["mess_lc_vfs_path"]=64;
-            exceptional["mess_lsys_fi_ctl"]=64;
-            exceptional["mess_lsys_krn_sys_privctl"]=72;
-            exceptional["mess_lsys_krn_sys_setgrant"]=64;
-            exceptional["mess_lsys_krn_sys_trace"]=64;
-            exceptional["mess_pm_lc_ptrace"]=64;
             exceptional["mess_vfs_fs_lookup"]=72;
         }
         /^#define M_PATH_STRING_MAX[[:space:]]/ { active=1; started=1 }
@@ -1238,7 +1268,7 @@ done
             print;
         }
         END {
-            if (!started || !ended || declarations != 256 || exceptions != 12)
+            if (!started || !ended || declarations != 256 || exceptions != 7)
                 bad=1;
             for (name in declared)
                 if (tracked[name] != 1) bad=1;
@@ -1257,7 +1287,7 @@ for bits in 32 64; do
         -c "$work/census.c" -o "$work/census$bits.o"
     "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
 done
-echo 'IPC size census: i386 256/256 fit; amd64 244/256 fit, 12 exact tracked exceptions'
+echo 'IPC size census: i386 256/256 fit; amd64 249/256 fit, 7 exact tracked exceptions'
 
 # Also compile the complete production i386 header, including every payload
 # size assertion and the fixed message header offsets. Use the actual target
@@ -1358,7 +1388,15 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/lib/libsys/arch/i386/sys_voutw.c \
     minix/lib/libsys/sys_exec.c \
     minix/lib/libsys/mapdriver.c \
-    minix/servers/vfs/dmap.c; do
+    minix/servers/vfs/dmap.c \
+    minix/lib/libc/sys/ptrace.c \
+    minix/lib/libsys/sef_fi.c \
+    minix/lib/libsys/sys_privctl.c \
+    minix/lib/libsys/sys_setgrant.c \
+    minix/lib/libsys/sys_trace.c \
+    minix/servers/pm/forkexit.c \
+    minix/servers/pm/trace.c \
+    minix/servers/rs/utility.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM -Iminix/lib/libsys ;; esac
     case "$src" in minix/lib/libexec/*) set -- -Iminix/lib/libexec ;; esac

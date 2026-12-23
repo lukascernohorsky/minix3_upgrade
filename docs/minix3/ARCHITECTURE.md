@@ -356,6 +356,26 @@ The other five exceptions remain explicitly tracked for separate review.
 These layout changes do not qualify native process startup, MIB dispatch
 or driver registration at runtime.
 
+The five remaining payloads whose existing fields fit have now passed
+layout checks with LP64 padding changes only. The original authority,
+request meanings, endpoints, field widths and i386 offsets are unchanged;
+no control or diagnostic operation is exercised by these compile checks.
+The census now records 249/256 amd64 and 256/256 i386 payloads fitting,
+seven exact size exceptions, 124 selected layouts (121 migrated, one
+already native, two incompatible), and 117 actual i386 consumer source
+compilations.
+
+For the seven genuinely oversized layouts, the preferred design to
+review is to retain the fixed 64-byte message envelope and introduce an
+explicitly versioned native representation for larger data, using the
+existing checked data-transfer mechanism where appropriate. A per-message
+review should establish the full required widths, object ownership,
+lifetime, completion rules, and ordinary error handling; it should
+qualify both native sender and receiver and preserve the i386 ABI.
+Alternatively a new envelope would require separate whole-system ABI
+review. Neither proposal is implemented here. Production size assertions
+remain in force, and complete native IPC and runtime remain unqualified.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

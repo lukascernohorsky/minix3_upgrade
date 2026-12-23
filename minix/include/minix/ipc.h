@@ -1378,10 +1378,17 @@ _ASSERT_MSG_SIZE(mess_lsockdriver_vfs_socket_reply);
 
 typedef struct {
         cp_grant_id_t gid;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	size_t size;
 	int subtype;
 
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
         uint8_t padding[44];
+#endif
 } mess_lsys_fi_ctl;
 _ASSERT_MSG_SIZE(mess_lsys_fi_ctl);
 
@@ -1618,7 +1625,11 @@ typedef struct {
 	phys_bytes phys_start;
 	phys_bytes phys_len;
 
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lsys_krn_sys_privctl;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_privctl);
 
@@ -1658,7 +1669,11 @@ typedef struct {
 	vir_bytes addr;			/* cp_grant_t * */
 	int size;
 
+#ifdef __LP64__
+	uint8_t padding[44];
+#else
 	uint8_t padding[48];
+#endif
 } mess_lsys_krn_sys_setgrant;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_setgrant);
 
@@ -1744,7 +1759,11 @@ typedef struct {
 	vir_bytes address;
 	long int data;
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lsys_krn_sys_trace;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_trace);
 
@@ -2295,7 +2314,11 @@ _ASSERT_MSG_SIZE(mess_pm_lc_getuid);
 typedef struct {
 	long data;
 
+#ifdef __LP64__
+	uint8_t padding[48];
+#else
 	uint8_t padding[52];
+#endif
 } mess_pm_lc_ptrace;
 _ASSERT_MSG_SIZE(mess_pm_lc_ptrace);
 

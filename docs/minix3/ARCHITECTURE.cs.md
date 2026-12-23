@@ -358,6 +358,26 @@ provoz v cíli. Ostatních pět výjimek zůstává explicitně sledováno pro
 samostatnou kontrolu. Datové změny nekvalifikují nativní spuštění procesu,
 předávání MIB ani registraci ovladače za běhu.
 
+Posledních pět payloadů, jejichž stávající pole se vejdou, prošlo
+kontrolou rozložení pouze změnou výplně LP64. Původní oprávnění,
+význam požadavků, endpointy, šířky polí a offsety i386 se nemění;
+překlady nevykonávají žádné řídicí či diagnostické operace. Census
+eviduje 249/256 vyhovujících payloadů amd64 a 256/256 i386, sedm
+přesných velikostních výjimek, 124 vybraných kontrol rozložení (121
+migrovaných, jedno dříve nativní, dvě nekompatibilní) a 117 překladů
+skutečných klientských zdrojů i386.
+
+Pro sedm skutečně nadměrných rozložení je upřednostněným návrhem
+k posouzení zachování 64bajtové obálky IPC a zavedení explicitně
+verzované nativní reprezentace větších dat s využitím stávajícího
+kontrolovaného mechanismu přenosu dat, kde je vhodný. Posouzení
+jednotlivých zpráv musí stanovit potřebné šířky, vlastnictví objektů,
+životnost, dokončení a běžné zpracování chyb, ověřit nativní příjemce
+i odesílatele a zachovat ABI i386. Alternativní nová obálka by
+vyžadovala samostatné posouzení ABI celého systému. Ani jeden návrh
+zde není implementován. Produkční velikostní aserce zůstávají platné
+a kompletní nativní IPC ani běh nejsou kvalifikovány.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
