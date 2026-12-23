@@ -472,3 +472,84 @@ C_CLASS
 "${CC:-cc}" -m64 "$work/class-runtime.o" "$work/class64/"*.o -o "$work/class-runtime"
 "$work/class-runtime"
 echo 'Actual ELF32/ELF64 libc floating classification sources and native host smoke passed'
+
+# Verify the existing NetBSD disk-label metadata format and native host
+# library checksum on valid, in-memory labels only. No disk I/O or native
+# MINIX storage/installer runtime is involved.
+cat > "$work/disklabel-layout.c" <<'C_LABEL'
+#include <sys/types.h>
+#include <sys/disklabel.h>
+#include <stddef.h>
+_Static_assert(LABELUSESMBR == 1 && LABELSECTOR == 1 && LABELOFFSET == 0,
+    "label location");
+_Static_assert(MAXPARTITIONS == 16 && RAW_PART == 3, "partition count");
+_Static_assert(sizeof(struct partition) == 16, "persistent partition width");
+_Static_assert(offsetof(struct disklabel, d_magic) == 0, "magic offset");
+_Static_assert(offsetof(struct disklabel, d_packname) == 24, "pack name offset");
+_Static_assert(offsetof(struct disklabel, d_secsize) == 40, "geometry offset");
+_Static_assert(offsetof(struct disklabel, d_magic2) == 132, "second magic offset");
+_Static_assert(offsetof(struct disklabel, d_checksum) == 136, "checksum offset");
+_Static_assert(offsetof(struct disklabel, d_npartitions) == 138, "count offset");
+_Static_assert(offsetof(struct disklabel, d_partitions) == 148, "partition offset");
+_Static_assert(offsetof(struct disklabel, d_partitions) + sizeof(((struct disklabel *)0)->d_partitions) == 404,
+    "persistent label bytes exclude native trailing padding");
+_Static_assert(sizeof(struct disklabel) == (TEST_BITS == 32 ? 404 : 408), "native label alignment");
+_Static_assert(DISKUNIT(MAKEDISKDEV(9U, 7U, 12U)) == 7,
+    "native disk unit round trip");
+_Static_assert(DISKPART(MAKEDISKDEV(9U, 7U, 12U)) == 12,
+    "native disk partition round trip");
+_Static_assert(DISKMINOR(7U, 12U) == (TEST_BITS == 32 ? 524348U : 124U),
+    "historical i386 versus native amd64 minor numbering");
+C_LABEL
+for spec in '32 i386' '64 amd64'; do
+    set -- $spec
+    "${CC:-cc}" -m"$1" -std=gnu99 -Werror -Wall -Wextra -ffreestanding \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -DTEST_BITS="$1" \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c "$work/disklabel-layout.c" -o "$work/disklabel-layout$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/disklabel-layout$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    "${CC:-cc}" -m"$1" -std=gnu99 -Werror -Wall -Wextra -ffreestanding \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c lib/libutil/disklabel_dkcksum.c -o "$work/disklabel-checksum$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/disklabel-checksum$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+done
+cat > "$work/disklabel-runtime.c" <<'C_LABEL_RUN'
+#include <sys/types.h>
+#include <sys/disklabel.h>
+#include <util.h>
+int main(void)
+{
+    struct disklabel label = { 0 };
+    label.d_magic = label.d_magic2 = DISKMAGIC;
+    label.d_secsize = 512;
+    label.d_npartitions = MAXPARTITIONS;
+    label.d_partitions[0].p_size = 100;
+    label.d_partitions[0].p_offset = 2048;
+    label.d_partitions[RAW_PART].p_size = 16384;
+    label.d_checksum = disklabel_dkcksum(&label);
+    if (disklabel_dkcksum(&label) != 0)
+        return 1;
+    label.d_partitions[0].p_size = 101;
+    if (disklabel_dkcksum(&label) == 0)
+        return 2;
+    label.d_checksum = 0;
+    label.d_checksum = disklabel_dkcksum(&label);
+    if (disklabel_dkcksum(&label) != 0)
+        return 3;
+    return 0;
+}
+C_LABEL_RUN
+"${CC:-cc}" -m64 -std=gnu99 -Werror -Wall -Wextra -ffreestanding \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/disklabel-runtime.c" -o "$work/disklabel-runtime.o"
+"${CC:-cc}" -m64 "$work/disklabel-runtime.o" "$work/disklabel-checksum64.o" -o "$work/disklabel-runtime"
+"$work/disklabel-runtime"
+echo 'Actual ELF32/ELF64 disk-label layout, libutil checksum and amd64 host smoke passed'
+if printf '#include <machine/disklabel.h>\n' | "${CC:-cc}" -m32 -x c -E \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys - > "$work/disklabel-wrong.log" 2>&1; then
+    echo 'amd64 disk-label header accepted the i386 compiler data model' >&2
+    exit 1
+fi
+grep -q 'Native amd64 disklabel requires the x86-64 LP64 data model' "$work/disklabel-wrong.log"

@@ -220,6 +220,18 @@ native, two incompatible) and compile 62 production i386 consumers.
 This does not qualify execution of native services or widen existing
 fixed-width protocol fields.
 
+The native amd64 disk-label header now follows pinned NetBSD 11
+(sys/arch/amd64/include/disklabel.h, commit
+654655e59c0a07a220db08a3e12954e2dd33b064), with the native LP64-only
+guard and existing host-tool exception. Tests compile the actual public
+disk-label definitions for ELF32/ELF64, check the unchanged 404-byte
+partition metadata extent and field offsets, and distinguish the legacy
+i386 disk-minor mapping from native amd64 numbering. The native structure
+has four trailing padding bytes; those are not persistent metadata.
+The existing libutil checksum implementation compiles on both targets and
+its amd64 host test uses only an ordinary in-memory valid label. This
+does not qualify disk I/O, installation or any storage driver on amd64.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

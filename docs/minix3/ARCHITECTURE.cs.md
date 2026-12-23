@@ -219,6 +219,18 @@ rozložení (75 migrovaných, jedno dříve nativní, dvě nekompatibilní) a
 překládají 62 produkčních klientů i386. Tím není kvalifikován běh
 nativních služeb ani rozšířena existující pole protokolu s pevnou šířkou.
 
+Nativní hlavička disklabel amd64 nyní vychází z připnutého NetBSD 11
+(sys/arch/amd64/include/disklabel.h, commit
+654655e59c0a07a220db08a3e12954e2dd33b064), s podmínkou nativního LP64 a
+stávající výjimkou pro hostitelské nástroje. Testy překládají skutečné
+veřejné definice disklabel pro ELF32/ELF64, kontrolují nezměněný
+404bajtový rozsah metadat oddílů i offsety položek a rozlišují
+historické minor číslování i386 od nativního amd64. Nativní struktura
+má čtyři koncové výplňové bajty, které nejsou trvalými metadaty.
+Původní implementace kontrolního součtu libutil se překládá pro oba
+cíle a amd64 hostitelský test používá pouze běžný platný štítek v paměti.
+Nejde o kvalifikaci diskového I/O, instalace ani ovladačů úložišť amd64.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
