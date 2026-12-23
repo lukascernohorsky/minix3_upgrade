@@ -613,3 +613,108 @@ C_ATOMIC
 "${CC:-cc}" -m64 "$work/atomic-runtime.o" "$work/atomic64.o" -o "$work/atomic-runtime"
 "$work/atomic-runtime"
 echo 'Actual ELF32/ELF64 atomic objects and ordinary native amd64 atomic API host smoke passed'
+
+# Compile actual signal-aware libc jump objects for both native models.
+# Execute the amd64 user-space ABI against a local test-only signal-mask
+# boundary, not a Linux signal system call and not the native MINIX PM.
+for spec in '32 i386 i386' '64 amd64 x86_64'; do
+    set -- $spec
+    case "$1" in
+        32) sources='setjmp sigsetjmp' ;;
+        64) sources='__setjmp14 __sigsetjmp14' ;;
+    esac
+    for src in $sources; do
+        "${CC:-cc}" -m"$1" -fPIC -x assembler-with-cpp -DLIBC_SCCS -D__minix \
+            -I"$work/$2" -Iminix/include -Iinclude -Isys \
+            -Wa,--fatal-warnings,--noexecstack \
+            -c "lib/libc/arch/$3/gen/$src.S" -o "$work/$src-$1.o"
+        LC_ALL=C "${READELF:-readelf}" -h "$work/$src-$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    done
+done
+# The ABI boundary checks the normal stack alignment at a function entry,
+# then delegates to an ordinary C fixture for balanced save/restore calls.
+cat > "$work/jump-mask-boundary.S" <<'ASM_MASK'
+#include <machine/asm.h>
+ENTRY(__sigprocmask14)
+	movq %rsp,%rax
+	andl $15,%eax
+	cmpl $8,%eax
+	jne 1f
+	jmp PIC_PLT(_C_LABEL(minix_test_mask))
+1:
+	movl $-1,%eax
+	ret
+END(__sigprocmask14)
+ASM_MASK
+"${CC:-cc}" -m64 -fPIC -x assembler-with-cpp -I"$work/amd64" \
+    -Wa,--fatal-warnings,--noexecstack \
+    -c "$work/jump-mask-boundary.S" -o "$work/jump-mask-boundary.o"
+cat > "$work/jump-mask-runtime.c" <<'C_MASK'
+#include <setjmp.h>
+#include <sys/sigtypes.h>
+
+static sigset_t state;
+static unsigned saves, restores;
+int minix_test_mask(int how, const sigset_t *set, sigset_t *old)
+{
+    if (how == 0 && !set && old) {
+        *old = state;
+        ++saves;
+        return 0;
+    }
+    if (how == 3 && set && !old) {
+        state = *set;
+        ++restores;
+        return 0;
+    }
+    return -1;
+}
+
+static int check_setjmp(void)
+{
+    jmp_buf env;
+    state.__bits[0] = 4;
+    switch (setjmp(env)) {
+    case 0:
+        state.__bits[0] = 8;
+        longjmp(env, 0);
+    case 1:
+        return state.__bits[0] != 4 || saves != 1 || restores != 1;
+    default:
+        return 1;
+    }
+}
+
+static int check_sigsetjmp(int savemask)
+{
+    sigjmp_buf env;
+    saves = restores = 0;
+    state.__bits[0] = 4;
+    switch (sigsetjmp(env, savemask)) {
+    case 0:
+        state.__bits[0] = 8;
+        siglongjmp(env, 7);
+    case 7:
+        return state.__bits[0] != (savemask ? 4U : 8U) ||
+            saves != (savemask ? 1U : 0U) || restores != (savemask ? 1U : 0U);
+    default:
+        return 1;
+    }
+}
+
+int main(void)
+{
+    return check_setjmp() || check_sigsetjmp(0) || check_sigsetjmp(1);
+}
+C_MASK
+for opt in 0 2; do
+    "${CC:-cc}" -m64 -O"$opt" -std=gnu99 -Wall -Wextra -Werror -fno-builtin \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+        -c "$work/jump-mask-runtime.c" -o "$work/jump-mask-runtime.o"
+    "${CC:-cc}" -m64 "$work/jump-mask-runtime.o" \
+        "$work/__setjmp14-64.o" "$work/__sigsetjmp14-64.o" \
+        "$work/jump-mask-boundary.o" -o "$work/jump-mask-runtime"
+    "$work/jump-mask-runtime"
+done
+echo 'Actual ELF32/ELF64 signal-aware jump objects and amd64 ABI-boundary smoke passed'

@@ -43,6 +43,13 @@
 #error "Native amd64 kernel, standalone and profiling assembler ABI not qualified"
 #endif
 
+/* Userland external calls, matching the native amd64 ELF convention. */
+#ifdef __PIC__
+#define PIC_PLT(x) x@PLT
+#else
+#define PIC_PLT(x) x
+#endif
+
 #define _C_LABEL(x) x
 #define _ASM_LABEL(x) x
 #ifndef _ALIGN_TEXT

@@ -241,6 +241,16 @@ tests exercise ordinary 8/16/32/64-bit compare-and-swap, addition,
 long-width swap, and memory barriers. This qualifies neither kernel
 atomic operations nor target libc startup or MINIX service execution.
 
+The existing native amd64 signal-aware jump assembly now builds with
+the ELF PIC call macro and aligns the caller stack before invoking the
+signal-mask function. The actual i386 and amd64 sources compile as
+ELF32/ELF64 objects. Native host checks exercise ordinary setjmp/longjmp
+and sigsetjmp/siglongjmp with and without saving a mask, at -O0/-O2,
+against a local ABI-boundary fixture that verifies call alignment and
+balanced mask save/restore. This is not the native MINIX PM signal path:
+target signal delivery, actual context restoration by the kernel and
+native libc startup still require qualification.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

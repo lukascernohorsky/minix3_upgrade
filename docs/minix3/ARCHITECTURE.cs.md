@@ -241,6 +241,16 @@ porovnání a záměny v 8/16/32/64 bitech, sčítání, záměnu nativní long
 a paměťové bariéry. Nejde o kvalifikaci jaderných atomických operací,
 startu cílové libc ani běhu služeb MINIX.
 
+Existující nativní assembler amd64 pro skoky ukládající signálovou masku
+se nyní překládá s ELF PIC makrem volání a před voláním funkce pro masku
+zarovnává zásobník volajícího. Skutečné zdroje i386 a amd64 se překládají
+jako objekty ELF32/ELF64. Nativní hostitelské testy ověřují běžné
+setjmp/longjmp a sigsetjmp/siglongjmp s uložením masky i bez něj při
+-O0/-O2 vůči lokální ABI testovací hranici ověřující zarovnání volání
+a vyvážené uložení a obnovu masky. Nejde o nativní signálovou cestu PM
+MINIXu: skutečné doručování signálů, obnova kontextu jádrem a start
+nativní libc ještě vyžadují kvalifikaci.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

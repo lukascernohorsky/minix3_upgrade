@@ -80,7 +80,10 @@ ENTRY(__setjmp14)
 	xorl	%edi,%edi		/* how@edi := 0 (ignored) */
 	xorl	%esi,%esi		/* set@rsi := NULL */
 
+	/* Align the stack before the native ABI call. */
+	subq	$8,%rsp
 	call	PIC_PLT(_C_LABEL(__sigprocmask14))
+	addq	$8,%rsp
 	xorl	%eax,%eax
 	ret
 END(__setjmp14)
