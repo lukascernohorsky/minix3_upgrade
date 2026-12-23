@@ -59,6 +59,10 @@ ověřen skutečným během.
 CPU pomocná část v `libvirtio` rezervuje jeden omezený požadavek,
 přebírá nezávisle dokončenou posloupnost bajtů a vydává pouze tyto
 bajty. Prázdné a krátké dokončení nevytvářejí umělou entropii.
+Každý logický požadavek dostává nenulové rostoucí číslo pouze v rámci
+instance; přijímá se pouze odpovídající dokončení. Neodpovídající
+logické dokončení zastaví pomocnou část bez vydání dat. Číslo není
+oprávněním ani důkazem vlastnictví/dokončení transportu.
 Zastavení pomocné části zahodí uložená data. Tato etapa nezapočítává
 entropii, není napojena na systémový random pool a neobsahuje službu,
 uzel zařízení, přístup k PCI, aktivaci front ani DMA. Budoucí transport
@@ -77,8 +81,11 @@ o běhovou zkoušku zařízení RNG v QEMU nebo bhyve.
 Druhá CPU pomocná část ukládá nezměněné bajty jednoportové konzole
 ve dvou bufferech po 256 bajtech. Příjem přebírá nezávisle dokončenou
 posloupnost celou, nebo vůbec, a vydává bajty v pořadí bez konverze.
-Vysílání rezervuje jeden logický úsek bez odebrání dat; odebere jej
-až po nezávislém dokončení transportu. Obě cesty hlásí nedostatek
+Vysílání rezervuje jeden logický úsek bez odebrání dat a přidělí
+rostoucí číslo v rámci instance; odebere jej pouze při odpovídajícím
+dokončení až po nezávislém potvrzení transportu. Nesouvisející číslo
+zastaví pomocnou část namísto odebrání nesprávného úseku.
+Číslo není identifikátorem zařízení ani oprávněním transportu. Obě cesty hlásí nedostatek
 kapacity namísto tichého zahazování dat. V této etapě není přístup k PCI,
 aktivace front, DMA, služba, uzel zařízení, napojení na hostitelský
 terminál ani systémovou konzoli. Zastavení pomocné části není důkaz

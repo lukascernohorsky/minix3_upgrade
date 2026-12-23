@@ -18,6 +18,7 @@ struct virtio_console_buffer {
 struct virtio_console_core {
 	struct virtio_console_buffer rx, tx;
 	size_t tx_reserved;
+	uint64_t last_tx_ticket, pending_tx_ticket;
 	int stopped;
 };
 
@@ -33,9 +34,12 @@ struct virtio_console_core {
  *
  * TX: write may consume part of caller input; tx_prepare copies a
  * staged prefix without consuming it. Only one logical reservation
- * is allowed. tx_complete removes that exact prefix after the caller
- * independently confirms that the transport completed it. Completion
- * does not mean delivery to a host terminal. An ambiguous transport
+ * is allowed. A nonempty reservation returns a unique increasing local
+ * ticket (zero for a successful empty reservation, unchanged on error).
+ * tx_complete removes that exact prefix only for the matching ticket
+ * after the caller independently confirms transport completion.
+ * Tickets identify reservations within this core instance, not transport
+ * resources, device IDs or delivery to a host terminal. An ambiguous transport
  * result must stop the core rather than blindly retry a prefix.
  *
  * This helper neither owns transport resources nor replaces the system
@@ -50,8 +54,8 @@ int virtio_console_core_read(struct virtio_console_core *, uint8_t *,
 int virtio_console_core_write(struct virtio_console_core *, const uint8_t *,
     size_t, size_t *);
 int virtio_console_core_tx_prepare(struct virtio_console_core *, uint8_t *,
-    size_t, size_t *);
-int virtio_console_core_tx_complete(struct virtio_console_core *);
+    size_t, size_t *, uint64_t *);
+int virtio_console_core_tx_complete(struct virtio_console_core *, uint64_t);
 void virtio_console_core_stop(struct virtio_console_core *);
 
 #endif

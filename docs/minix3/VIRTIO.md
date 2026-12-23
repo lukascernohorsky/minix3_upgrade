@@ -60,7 +60,11 @@ modern-only bhyve runtime compatibility has not been demonstrated.
 The CPU-only staging core in `libvirtio` reserves one bounded request,
 accepts an independently completed byte sequence and consumes only
 those bytes. Empty and short completions do not fabricate entropy.
-Stopping the staging core discards buffered data. There is no entropy
+Every logical request gets a nonzero increasing instance-local ticket;
+only its matching completion is accepted. A mismatched logical completion
+stops the helper without publishing data. These tickets do not authorize
+or prove transport ownership or completion. Stopping the staging core
+discards buffered data. There is no entropy
 credit or connection to the system random pool, and no service, device
 node, PCI access, queue activation or DMA in this stage. The future
 transport must independently prove completion and quiescence. It must
@@ -78,8 +82,11 @@ core object. It is not a QEMU/bhyve entropy-device runtime test.
 A second CPU-only helper stages raw single-port console bytes in two
 256-byte buffers. The receive path accepts an independently completed
 sequence, all or nothing, and returns bytes in order without conversion.
-The transmit path reserves one logical prefix without consuming it;
-the prefix is removed only after independent transport completion.
+The transmit path reserves one logical prefix without consuming it,
+assigning an increasing instance-local ticket; only its matching
+completion removes the prefix, after independent transport completion.
+An unrelated logical ticket stops staging rather than consuming the
+wrong prefix. This is not a device ID or transport authorization.
 Both paths report backpressure instead of silently discarding data.
 No PCI access, queue activation, DMA, service, device node, host terminal
 or system console integration occurs in this stage. Stopping the helper

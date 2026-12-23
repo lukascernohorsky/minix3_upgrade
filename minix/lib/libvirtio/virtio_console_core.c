@@ -111,33 +111,43 @@ virtio_console_core_write(struct virtio_console_core *core,
 
 int
 virtio_console_core_tx_prepare(struct virtio_console_core *core,
-    uint8_t *dest, size_t requested, size_t *copied)
+    uint8_t *dest, size_t requested, size_t *copied, uint64_t *ticket)
 {
 	size_t count;
 
 	if (copied == NULL)
 		return EINVAL;
 	*copied = 0;
-	if (core == NULL || (requested != 0 && dest == NULL))
+	if (core == NULL || ticket == NULL ||
+	    (requested != 0 && dest == NULL))
 		return EINVAL;
 	if (core->stopped)
 		return EIO;
-	if (requested == 0)
-		return 0;
 	if (core->tx_reserved != 0)
 		return EBUSY;
+	if (requested == 0) {
+		*ticket = 0;
+		return 0;
+	}
 	if (core->tx.used == 0)
 		return EAGAIN;
+	if (core->last_tx_ticket == UINT64_MAX) {
+		virtio_console_core_stop(core);
+		return EOVERFLOW;
+	}
 
 	count = requested < core->tx.used ? requested : core->tx.used;
 	memcpy(dest, core->tx.bytes, count);
 	core->tx_reserved = count;
+	core->pending_tx_ticket = ++core->last_tx_ticket;
+	*ticket = core->pending_tx_ticket;
 	*copied = count;
 	return 0;
 }
 
 int
-virtio_console_core_tx_complete(struct virtio_console_core *core)
+virtio_console_core_tx_complete(struct virtio_console_core *core,
+    uint64_t ticket)
 {
 	if (core == NULL)
 		return EINVAL;
@@ -145,9 +155,14 @@ virtio_console_core_tx_complete(struct virtio_console_core *core)
 		return EIO;
 	if (core->tx_reserved == 0)
 		return EINVAL;
+	if (ticket == 0 || ticket != core->pending_tx_ticket) {
+		virtio_console_core_stop(core);
+		return EINVAL;
+	}
 
 	consume(&core->tx, core->tx_reserved);
 	core->tx_reserved = 0;
+	core->pending_tx_ticket = 0;
 	return 0;
 }
 

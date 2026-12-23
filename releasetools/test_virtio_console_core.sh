@@ -19,6 +19,7 @@ int main(void)
 	uint8_t source[VIRTIO_CONSOLE_CHUNK_MAX + 1], dest[sizeof(source)];
 	const uint8_t fragment[] = { 'a', 0, '\n', '\r', 'b' };
 	size_t copied;
+	uint64_t ticket = 0, previous;
 	for (size_t i = 0; i < sizeof(source); i++)
 		source[i] = (uint8_t)i;
 
@@ -48,25 +49,31 @@ int main(void)
 
 	/* TX keeps the selected prefix staged until transport completion.
 	 * Partial writes leave the rejected suffix in caller ownership. */
-	assert(virtio_console_core_tx_prepare(&core, dest, sizeof(dest), &copied)
+	assert(virtio_console_core_tx_prepare(&core, dest, sizeof(dest), &copied, &ticket)
 	    == EAGAIN && copied == 0);
+	assert(virtio_console_core_tx_prepare(&core, NULL, 0, &copied, &ticket)
+	    == 0 && copied == 0 && ticket == 0);
 	assert(virtio_console_core_write(&core, source, sizeof(source), &copied)
 	    == 0 && copied == sizeof(source) - 1);
 	assert(virtio_console_core_write(&core, fragment, sizeof(fragment), &copied)
 	    == EAGAIN && copied == 0);
-	assert(virtio_console_core_tx_prepare(&core, dest, 17, &copied) == 0 &&
-	    copied == 17 && !memcmp(dest, source, 17));
-	assert(virtio_console_core_tx_prepare(&core, dest, 17, &copied) ==
-	    EBUSY && copied == 0);
-	assert(virtio_console_core_tx_complete(&core) == 0);
+	assert(virtio_console_core_tx_prepare(&core, dest, 17, &copied, &ticket) == 0 &&
+	    copied == 17 && ticket == 1 && !memcmp(dest, source, 17));
+	assert(virtio_console_core_tx_prepare(&core, dest, 17, &copied, &ticket) ==
+	    EBUSY && copied == 0 && ticket == 1);
+	assert(virtio_console_core_tx_prepare(&core, NULL, 0, &copied, &ticket)
+	    == EBUSY && copied == 0 && ticket == 1);
+	assert(virtio_console_core_tx_complete(&core, ticket) == 0);
 	assert(virtio_console_core_write(&core, fragment, sizeof(fragment), &copied)
 	    == 0 && copied == sizeof(fragment));
-	assert(virtio_console_core_tx_prepare(&core, dest, sizeof(dest), &copied)
-	    == 0 && copied == sizeof(source) - 1 - 17 + sizeof(fragment) &&
+	previous = ticket;
+	assert(virtio_console_core_tx_prepare(&core, dest, sizeof(dest), &copied, &ticket)
+	    == 0 && ticket > previous &&
+	    copied == sizeof(source) - 1 - 17 + sizeof(fragment) &&
 	    !memcmp(dest, source + 17, sizeof(source) - 1 - 17) &&
 	    !memcmp(dest + sizeof(source) - 1 - 17, fragment, sizeof(fragment)));
-	assert(virtio_console_core_tx_complete(&core) == 0);
-	assert(virtio_console_core_tx_prepare(&core, dest, 1, &copied) == EAGAIN);
+	assert(virtio_console_core_tx_complete(&core, ticket) == 0);
+	assert(virtio_console_core_tx_prepare(&core, dest, 1, &copied, &ticket) == EAGAIN);
 	for (size_t i = 0; i < sizeof(core.tx.bytes); i++)
 		assert(core.tx.bytes[i] == 0);
 
@@ -75,7 +82,7 @@ int main(void)
 	assert(virtio_console_core_rx_accept(&core, fragment, sizeof(fragment)) == 0);
 	assert(virtio_console_core_write(&core, fragment, sizeof(fragment), &copied)
 	    == 0 && copied == sizeof(fragment));
-	assert(virtio_console_core_tx_prepare(&core, dest, sizeof(dest), &copied)
+	assert(virtio_console_core_tx_prepare(&core, dest, sizeof(dest), &copied, &ticket)
 	    == 0 && copied == sizeof(fragment));
 	virtio_console_core_stop(&core);
 	virtio_console_core_stop(&core);
@@ -83,12 +90,27 @@ int main(void)
 	assert(virtio_console_core_read(&core, dest, sizeof(dest), &copied) ==
 	    EIO && copied == 0);
 	assert(virtio_console_core_rx_accept(&core, fragment, sizeof(fragment)) == EIO);
-	assert(virtio_console_core_tx_complete(&core) == EIO);
+	assert(virtio_console_core_tx_complete(&core, ticket) == EIO);
 	assert(virtio_console_core_write(&core, source, 1, &copied) == EIO &&
 	    copied == 0);
 	for (size_t i = 0; i < sizeof(core.rx.bytes); i++)
 		assert(core.rx.bytes[i] == 0 && core.tx.bytes[i] == 0);
-	puts("VirtIO console CPU-only ingress, egress and stop fixtures passed");
+	/* New instance: different logical reservations identify different
+	 * prefixes, even when both hold identical byte sequences. */
+	virtio_console_core_init(&core);
+	assert(virtio_console_core_write(&core, fragment, sizeof(fragment), &copied)
+	    == 0 && copied == sizeof(fragment));
+	assert(virtio_console_core_tx_prepare(&core, dest, sizeof(dest), &copied,
+	    &ticket) == 0);
+	assert(virtio_console_core_tx_complete(&core, ticket) == 0);
+	previous = ticket;
+	assert(virtio_console_core_write(&core, fragment, sizeof(fragment), &copied)
+	    == 0 && copied == sizeof(fragment));
+	assert(virtio_console_core_tx_prepare(&core, dest, sizeof(dest), &copied,
+	    &ticket) == 0 && ticket != previous);
+	assert(virtio_console_core_tx_complete(&core, previous) == EINVAL);
+	assert(virtio_console_core_tx_complete(&core, ticket) == EIO);
+	puts("VirtIO console CPU-only ingress, egress, ticket and stop fixtures passed");
 	return 0;
 }
 C
