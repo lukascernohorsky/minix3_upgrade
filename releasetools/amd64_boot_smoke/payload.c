@@ -4,6 +4,7 @@
 #endif
 #include "serial.h"
 #include "payload_contract.h"
+#include "private_paging.h"
 #include <stddef.h>
 
 static __attribute__((noreturn)) void
@@ -23,6 +24,54 @@ contains(const struct smoke_descriptor *d, uint32_t type,
     span = d->pages * SMOKE_PAGE_SIZE;
     offset = base - d->physical_start;
     return offset <= span && bytes <= span - offset;
+}
+
+/* This experiment deliberately supports only ordinary four-level long-mode
+ * paging in the isolated VM, with NX available and no PCID. */
+static void
+cpuid(uint32_t leaf, uint32_t *a, uint32_t *d)
+{
+    uint32_t b, c;
+    __asm__ volatile("cpuid" : "=a"(*a), "=b"(b), "=c"(c), "=d"(*d) : "a"(leaf), "c"(0));
+}
+
+static int
+activate_private(const struct smoke_handoff *info, const struct smoke_tables *tables)
+{
+    uint32_t a, d, phys_bits, lo, hi;
+    uint64_t cr0, cr3, cr4, max_phys;
+    cpuid(0x80000000u, &a, &d);
+    if (a < 0x80000008u)
+        return -1;
+    cpuid(0x80000001u, &a, &d);
+    if (!(d & (1u << 20))) /* NX */
+        return -1;
+    cpuid(0x80000008u, &a, &d);
+    phys_bits = a & 0xffu;
+    if (phys_bits < 32 || phys_bits > 52)
+        return -1;
+    max_phys = UINT64_C(1) << phys_bits;
+    if (info->code_base > max_phys - SMOKE_PAGE_SIZE ||
+        info->data_base > max_phys - SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE)
+        return -1;
+    __asm__ volatile("mov %%cr4,%0" : "=r"(cr4));
+    if (!(cr4 & (UINT64_C(1) << 5)) || /* PAE */
+        (cr4 & ((UINT64_C(1) << 12) | (UINT64_C(1) << 17)))) /* LA57, PCIDE */
+        return -1;
+
+    /* NXE and supervisor write-protect are enabled before selecting tables.
+     * Flush any inherited global translations by switching PGE off. */
+    __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xc0000080u));
+    lo |= 1u << 11;
+    __asm__ volatile("wrmsr" : : "a"(lo), "d"(hi), "c"(0xc0000080u) : "memory");
+    __asm__ volatile("mov %%cr0,%0" : "=r"(cr0));
+    cr0 |= UINT64_C(1) << 16;
+    __asm__ volatile("mov %0,%%cr0" : : "r"(cr0) : "memory");
+    cr4 &= ~(UINT64_C(1) << 7);
+    __asm__ volatile("mov %0,%%cr4" : : "r"(cr4) : "memory");
+    __asm__ volatile("mov %0,%%cr3" : : "r"((uintptr_t)tables->base) : "memory");
+    __asm__ volatile("mov %%cr3,%0" : "=r"(cr3) : : "memory");
+    return cr3 == (uintptr_t)tables->base ? 0 : -1;
 }
 
 __attribute__((noreturn)) void
@@ -57,6 +106,28 @@ payload_entry(const struct smoke_handoff *info)
     }
     if (!code_owned || !data_owned)
         halt();
-    (void)serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP\r\n");
+    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP\r\n") != 0)
+        halt();
+    struct smoke_tables tables = {
+        (void *)(uintptr_t)(info->stack_base + SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE), 0
+    };
+    uint64_t self = (uintptr_t)&payload_entry;
+    if (self < info->code_base || self - info->code_base >= SMOKE_PAGE_SIZE ||
+        smoke_build_tables(&tables, info->code_base, info->data_base) != 0 ||
+        activate_private(info, &tables) != 0)
+        halt();
+
+    /* Check read-back of the current code and stack leaves; hardware may
+     * have set accessed/dirty bits.  Do not probe a missing mapping. */
+    uint64_t mask = SMOKE_PTE_ADDR | SMOKE_PTE_PRESENT | SMOKE_PTE_WRITE | SMOKE_PTE_NX;
+    uint64_t stack_page;
+    __asm__ volatile("mov %%rsp,%0" : "=r"(sp));
+    stack_page = sp & ~(SMOKE_PAGE_SIZE - 1);
+    if ((smoke_leaf(&tables, info->code_base) & mask) !=
+            (info->code_base | SMOKE_PTE_PRESENT) ||
+        (smoke_leaf(&tables, stack_page) & mask) !=
+            (stack_page | SMOKE_PTE_PRESENT | SMOKE_PTE_WRITE | SMOKE_PTE_NX))
+        halt();
+    (void)serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE\r\n");
     halt();
 }

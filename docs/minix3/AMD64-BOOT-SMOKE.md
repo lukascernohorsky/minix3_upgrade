@@ -40,24 +40,34 @@ serial lines **in order**:
 MINIX AMD64 EFI SMOKE: ENTRY
 MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
+MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 ```
 
 Missing dependencies, failed build or missing markers fail the test. The EFI
 entry validates the embedded test ELF header and one-page segment. It obtains
 separate code and data regions through EFI AllocatePages; the latter includes
-a handoff record, bounded 64 KiB memory-map buffer and 16 KiB stack. All
+a handoff record, bounded 64 KiB memory-map buffer, 16 KiB stack and fixed
+32-page table arena. All
 allocations precede GetMemoryMap; ExitBootServices uses that map's key and
 retries a rejected key up to three total attempts, without allocating again.
 After successful exit there are no firmware calls. Interrupts stay disabled;
 the independent ELF64 payload runs on the reserved SysV stack, checks stack
 bounds and confirms the map covers its reserved code/data ranges before
-printing the final marker and halting. It does not return to firmware. No
+printing the ownership marker. It then builds private four-level identity
+tables for only the reserved code and data pages (RX code, RW/NX stack,
+read-only/NX handoff, map and table pages). The host-only fixture checks the
+actual table builder and permissions without activating it. In QEMU only,
+after checking the CPU mode, the payload enables NX and supervisor write
+protection, selects its own tables, checks CR3 and the code/stack leaves,
+and emits the last serial marker before halting. It does not return to firmware. No
 firmware memory-protection change is made; arbitrary ELF files are not input.
 
 ## Next steps
 
-The test uses mappings left by OVMF, not MINIX-owned page tables. It proves
-only this bounded firmware-exit transition and memory-map/stack handoff, not
+The test initially uses mappings left by OVMF, then only its own bounded
+identity tables. These are not MINIX VM page tables. It proves
+only this bounded firmware-exit, memory-map/stack handoff and private
+translation switch, not
 memory allocation or interrupt handling by MINIX. A production loader must
 load the actual native ELF64 MINIX kernel, pass its proper boot information
 and initialize kernel-owned memory and CPU state. Then bring up VM, interrupts,
