@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "ale_probe.h"
+#include "ale_queue.h"
 
 struct fake {
     uint32_t registers[ALE_MMIO_MIN / 4];
@@ -111,6 +112,60 @@ static struct ale_io init(struct fake *f)
     f->registers[ALE_TXQ_CFG / 4] = TXQ_CFG_ENB;
     f->registers[ALE_DMA_CFG / 4] = DMA_CFG_RXCMB_ENB | DMA_CFG_TXCMB_ENB;
     return io;
+}
+
+/* CPU-only geometry and queue bookkeeping; no device rings or data. */
+static void test_queue_plan(void)
+{
+    struct ale_queue_plan p, saved;
+    struct ale_tx_cursor c;
+    unsigned int i;
+
+    assert(ale_queue_plan_make(ALE_PLAN_TX_DEFAULT, &p) == 0);
+    assert(p.tx_entries == 256 && p.tx_usable_entries == 255);
+    assert(p.tx_ring_bytes == 4096 && p.tx_align == 8);
+    assert(p.rx_pages == 2 && p.rx_page_bytes == 196608);
+    assert(p.rx_backing_bytes == 198144 && p.rx_align == 32);
+    assert(p.cmb_bytes == 4 && p.cmb_align == 32);
+
+    assert(ale_queue_plan_make(ALE_PLAN_TX_MIN, &p) == 0);
+    assert(p.tx_ring_bytes == 512 && p.tx_usable_entries == 31);
+    assert(ale_queue_plan_make(ALE_PLAN_TX_MAX, &p) == 0);
+    assert(p.tx_ring_bytes == 16320 && p.tx_usable_entries == 1019);
+    saved = p;
+    assert(ale_queue_plan_make(33, &p) == EINVAL);
+    assert(memcmp(&p, &saved, sizeof(p)) == 0);
+
+    assert(ale_tx_cursor_init(32, &c) == 0);
+    assert(c.entries == 32 && !c.producer && !c.consumer && !c.pending);
+    assert(ale_tx_cursor_reserve(&c, 28) == 0);
+    assert(c.pending == 28 && c.producer == 28);
+    assert(ale_tx_cursor_retire(&c, 20) == 0);
+    assert(c.pending == 8 && c.consumer == 20);
+    assert(ale_tx_cursor_reserve(&c, 23) == 0);
+    assert(c.pending == 31 && c.producer == 19);
+    assert(ale_tx_cursor_reserve(&c, 1) == ENOSPC);
+    assert(c.pending == 31 && c.producer == 19);
+    assert(ale_tx_cursor_retire(&c, 31) == 0);
+    assert(c.pending == 0 && c.producer == 19 && c.consumer == 19);
+
+    /* Repeated ordinary reservation/retirement cycles across ring wrap. */
+    for (i = 0; i < 100; ++i) {
+        assert(ale_tx_cursor_reserve(&c, 7) == 0);
+        assert(c.pending == 7);
+        assert(ale_tx_cursor_retire(&c, 7) == 0);
+        assert(c.pending == 0 && c.consumer == c.producer);
+    }
+    assert(c.producer == (19 + 700) % 32);
+
+    /* A supported non-power-of-two geometry also wraps by its count. */
+    assert(ale_tx_cursor_init(1020, &c) == 0);
+    assert(ale_tx_cursor_reserve(&c, 1019) == 0);
+    assert(ale_tx_cursor_retire(&c, 1010) == 0);
+    assert(ale_tx_cursor_reserve(&c, 12) == 0);
+    assert(c.pending == 21 && c.producer == 11);
+    assert(ale_tx_cursor_retire(&c, 21) == 0);
+    assert(c.pending == 0 && c.producer == 11 && c.consumer == 11);
 }
 
 int main(void)
@@ -243,6 +298,7 @@ int main(void)
     f.registers[ALE_IDLE_STATUS/4] = 1;
     assert(ale_probe_hw(&io, 0xb0, 1, &info) == ETIMEDOUT);
     assert(f.mdio_calls == 0 && f.master_polls == 0);
-    puts("Atheros L1E control-plane host fixtures passed");
+    test_queue_plan();
+    puts("Atheros L1E control-plane and CPU queue-plan host fixtures passed");
     return 0;
 }

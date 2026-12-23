@@ -41,6 +41,16 @@ Host regression: `sh releasetools/test_ale_probe.sh`.
 Physical qualification is still required: QEMU's ordinary Ethernet
 models do not establish AR81xx PHY/DMA compatibility.
 
+The probe now reports a CPU-only standard Ethernet queue sizing plan:
+256 TX entries (255 usable), two RX pages with a separately sized backing
+tail and completion-mailbox sizes/alignment. This plan follows the
+non-jumbo NetBSD L1E geometry. No backing memory or physical addresses
+are allocated, mapped or passed to the device. Host fixtures exercise
+the software-only TX cursor, leaving one unused entry to distinguish
+full and empty and checking ordinary ring wrap. The cursor is not a
+hardware completion decoder. Neither the size plan nor these tests
+qualify DMA, hardware ownership, interrupts or packet transfer.
+
 Next stage: implement bounded DMA allocation, descriptor/page rings,
 RX and TX, interrupt masking/acknowledgment, netdriver callbacks,
 link negotiation, safe stop/restart and actual packet tests. No DHCP,
@@ -60,6 +70,8 @@ První fáze nativního ovladače Atheros L1E. Službu spusť ručně dle
 příkazu výše pouze na vyhrazeném testovacím stroji. Ověří PCI, reset,
 MAC a PHY; u rozpoznaného a vyjednaného PHY vypíše také vzorek rychlosti
 a duplexu. Nejde o nastavení MAC ani funkční linku pro provoz paketů;
-síťové rozhraní zatím neposkytuje.
+síťové rozhraní zatím neposkytuje. Plán velikostí TX a RX front i test
+softwarového počítadla popisují pouze CPU metadata, nic nemapují
+ani neaktivují na zařízení.
 Po testu službu zastav; karta zůstává bez PCI bus masteringu a s
 maskovaným přerušením. Test na skutečném Eee zatím neproběhl.
