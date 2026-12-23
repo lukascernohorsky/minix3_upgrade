@@ -56,3 +56,7 @@ compile -std=c99 -Wall -Wextra -Werror -I"$driver" \
     "$driver/cdc_line_coding.c" releasetools/test_usb2cdc_line_coding.c \
     -o "$tmp/cdc-line-coding"
 "$tmp/cdc-line-coding"
+compile -std=c99 -Wall -Wextra -Werror -I"$driver" \
+    "$driver/cdc_serial_state.c" releasetools/test_usb2cdc_serial_state.c \
+    -o "$tmp/cdc-serial-state"
+"$tmp/cdc-serial-state"

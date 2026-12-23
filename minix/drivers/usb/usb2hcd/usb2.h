@@ -193,6 +193,20 @@ struct usb2_cdc_line_coding {
 enum usb2_result usb2_decode_cdc_line_coding(const uint8_t *, size_t,
 	struct usb2_cdc_line_coding *);
 
+/* Standard CDC serial-state notification metadata from a complete,
+ * CPU-owned snapshot. The expected communication interface is checked;
+ * the raw status and known bits describe a report, never a line action.
+ */
+#define USB2_CDC_SERIAL_STATE_SIZE 10U
+struct usb2_cdc_serial_state {
+	uint16_t bitmap;
+	uint8_t interface, dcd, dsr, break_detected, ring;
+	uint8_t framing_error, parity_error, overrun;
+};
+
+enum usb2_result usb2_decode_cdc_serial_state(const uint8_t *, size_t,
+	unsigned, struct usb2_cdc_serial_state *);
+
 /* Narrow fixed-format HID boot-protocol support, independent of the
  * transport. A candidate is metadata only; boot protocol must actually
  * be established before decoding input. No input event delivery.
