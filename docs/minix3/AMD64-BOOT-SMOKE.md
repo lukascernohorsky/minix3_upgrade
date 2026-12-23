@@ -349,3 +349,15 @@ ld and readelf are needed. Both compiler and archiver must remain
 unused on the second make of unchanged inputs. The relocatable file
 is not a MINIX service or executable: no runtime device or system
 facility is required or qualified by this check.
+
+The separate link-only consumer fixture now also tests ordinary archive
+selection, rather than only linking all members. It compiles two typed
+references to the existing public balloon unit-conversion and 9P version
+metadata interfaces with the same target headers. An ordinary
+`ld -r` with that fixture and the archive (no whole-archive option)
+must resolve exactly those requested references and preserve the
+definitions from the two selected core members, with no unrelated member
+exports. The resulting `consumer/core-consumer.32.rel` and
+`consumer/core-consumer.64.rel` contain no entry point. They are never
+executed; no function is called, no session or hardware is started, and
+remaining target-library dependencies are not qualified.

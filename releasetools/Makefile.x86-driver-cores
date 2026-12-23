@@ -8,6 +8,12 @@
 
 CC?=cc
 AR?=ar
+LD?=ld
+.if ${BITS} == 32
+CORE_EMULATION=elf_i386
+.else
+CORE_EMULATION=elf_x86_64
+.endif
 CORE_SRCS= \
     minix/lib/libvirtio/virtio_rng_core.c \
     minix/lib/libvirtio/virtio_console_core.c \
@@ -37,7 +43,24 @@ CORE_CFLAGS=-m${BITS} -std=gnu99 -ffreestanding -fno-builtin \
 # Explicit model suffix as another guard against accidental cross-model reuse.
 OBJS=${CORE_SRCS:T:R:S/$/.${BITS}.o/}
 ARCHIVE=libminix-x86-cores.${BITS}.a
-all: ${ARCHIVE}
+CONSUMER_OBJ=consumer/core-consumer.${BITS}.o
+CONSUMER_LINK=consumer/core-consumer.${BITS}.rel
+all: ${ARCHIVE} ${CONSUMER_LINK}
+
+# Ordinary archive extraction from typed references in a distinct fixture.
+# No whole-archive option, no executable or native system service.
+${CONSUMER_OBJ}: ${SRCROOT}/releasetools/x86_driver_core_consumer.c \
+    ${SRCROOT}/releasetools/Makefile.x86-driver-cores
+	mkdir -p consumer
+	${CC} ${CORE_CFLAGS} -I"${SRCROOT}/minix/lib/libvirtio" \
+	    -MMD -MP -MF "${.TARGET}.d" -c "${.ALLSRC:[1]}" -o "${.TARGET}"
+.if exists(${CONSUMER_OBJ}.d)
+.include "${CONSUMER_OBJ}.d"
+.endif
+
+${CONSUMER_LINK}: ${CONSUMER_OBJ} ${ARCHIVE}
+	${LD} -m "${CORE_EMULATION}" -r ${CONSUMER_OBJ} ${ARCHIVE} -o "${.TARGET}"
+
 
 # Recreate rather than update the archive so removed sources cannot leave
 # stale members. Explicit deterministic mode avoids timestamps and IDs.

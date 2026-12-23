@@ -337,3 +337,14 @@ GNU-kompatibilní ar, nm, ld a readelf. Druhý make nezměněných vstupů
 nesmí spustit překladač ani archivátor.
 Relokovatelný výstup není služba MINIXu ani spustitelný program;
 tato kontrola nevyžaduje ani nekvalifikuje hardware či systémové služby.
+
+Samostatný test spotřebitele nyní ověřuje také běžný výběr členů archivu,
+nikoli pouze link všech členů. S cílovými hlavičkami sestaví dva typované
+odkazy na stávající veřejná rozhraní převodu jednotek balloon a metadat
+verze 9P. Běžný `ld -r` s testovacím objektem a archivem (bez volby
+whole-archive) musí vyřešit právě tyto požadované odkazy a zachovat
+definice ze dvou vybraných členů, bez exportů nesouvisejících členů.
+Výstupy `consumer/core-consumer.32.rel` a
+`consumer/core-consumer.64.rel` nemají vstupní bod. Nikdy se nespouštějí,
+nevolají žádnou funkci, nezakládají relaci ani nespouštějí hardware;
+zbývající závislosti cílových knihoven tím nejsou kvalifikovány.
