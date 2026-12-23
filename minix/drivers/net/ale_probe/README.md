@@ -39,7 +39,15 @@ master/slave status, requiring matching advertised duplex, both
 receiver-status indications and no timing-role fault. Non-Gigabit
 links do not read these additional registers. The idle-error count
 is not reported. This is diagnostic only and does not change PHY timing
-role, advertisement, test mode or MAC configuration.
+role, advertisement, test mode or MAC configuration. Copper PHY
+media abilities (10T/100TX and other standard base modes) are now
+reported separately from negotiated speed, with extended 1000T
+ability sampled only on a recognized, active PHY with the BMSR
+extended-status indicator. Unknown/unsampled extended abilities
+are not labeled unsupported. Static capability masks that change
+during the recheck are not reported. This diagnostic can assist in
+confirming the hardware model on an Eee, but says nothing about
+packet transfer or the MAC's supported operating modes.
 Then release its PCI reservation:
 
     minix-service down ale_probe

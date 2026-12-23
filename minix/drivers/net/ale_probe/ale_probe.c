@@ -198,6 +198,40 @@ role_1000t_name(enum ale_1000t_role role)
     return "unknown";
 }
 
+static const char *
+capability_name(uint16_t capabilities, uint16_t mask)
+{
+    return capabilities & mask ? "yes" : "no";
+}
+
+static void
+print_phy_caps(const struct ale_info *hw)
+{
+    uint16_t base = hw->phy_base_caps;
+
+    if (!hw->phy_caps_valid) {
+        printf("ale_probe: PHY capability snapshot unavailable\n");
+        return;
+    }
+    printf("ale_probe: PHY capabilities: autoneg=%s "
+        "10T/H=%s 10T/F=%s 100TX/H=%s 100TX/F=%s\n",
+        capability_name(base, ALE_BMSR_ANEG),
+        capability_name(base, ALE_BMSR_10THDX),
+        capability_name(base, ALE_BMSR_10TFDX),
+        capability_name(base, ALE_BMSR_100TXHDX),
+        capability_name(base, ALE_BMSR_100TXFDX));
+    printf("ale_probe: PHY capabilities: 100T4=%s 100T2/H=%s 100T2/F=%s\n",
+        capability_name(base, ALE_BMSR_100T4),
+        capability_name(base, ALE_BMSR_100T2HDX),
+        capability_name(base, ALE_BMSR_100T2FDX));
+    if (hw->phy_ext_sampled)
+        printf("ale_probe: PHY capabilities: 1000T/H=%s 1000T/F=%s\n",
+            capability_name(hw->phy_ext_caps, ALE_EXTSR_1000THDX),
+            capability_name(hw->phy_ext_caps, ALE_EXTSR_1000TFDX));
+    else
+        printf("ale_probe: PHY extended copper capabilities not sampled\n");
+}
+
 static int
 probe_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
 {
@@ -273,6 +307,7 @@ probe_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
         (unsigned int)hw.phy_id1, (unsigned int)hw.phy_id2,
         (unsigned int)hw.phy_status,
         hw.phy_status & ALE_BMSR_LINK ? "up" : "down");
+    print_phy_caps(&hw);
     printf("ale_probe: PHY media snapshot=%s BMCR=%04x\n",
         media_name(hw.media), (unsigned int)hw.phy_control);
     if (hw.media == ALE_MEDIA_RESOLVED)

@@ -374,6 +374,35 @@ read_1000t_role(const struct ale_io *io, int full_duplex,
     return 0;
 }
 
+/* Record the static copper media abilities separately from a link
+ * status snapshot. Read extended capability status only if the
+ * standard BMSR indicates it and this PHY model is recognized and active.
+ * Nothing here selects an operating mode or changes an advertisement.
+ */
+static int
+read_phy_caps(const struct ale_io *io, struct ale_info *info)
+{
+    uint16_t ext;
+    int error;
+
+    info->phy_base_caps = info->phy_status & ALE_BMSR_CAPS_MASK;
+    info->phy_caps_valid = 1;
+    if (!(info->phy_base_caps & ALE_BMSR_EXTSTAT) ||
+        !is_atphy(info->phy_id1, info->phy_id2) ||
+        (info->phy_control & (ALE_BMCR_RESET | ALE_BMCR_LOOP |
+        ALE_BMCR_PDOWN | ALE_BMCR_ISO)))
+        return 0;
+
+    error = mdio_operation(io, ALE_MDIO_EXTSR, 1, &ext);
+    if (error != 0)
+        return error;
+    if (ext == 0xffffU)
+        return EIO;
+    info->phy_ext_caps = ext & ALE_EXTSR_T_MASK;
+    info->phy_ext_sampled = 1;
+    return 0;
+}
+
 /* Qualify a diagnostic PHY media sample, never change advertisements,
  * restart negotiation, configure the MAC or enable data transfer.
  */
@@ -392,6 +421,8 @@ read_media(const struct ale_io *io, struct ale_info *info)
         return error;
     if (info->phy_control == 0xffffU)
         return EIO;
+    if ((error = read_phy_caps(io, info)) != 0)
+        return error;
 
     if (info->phy_control & (ALE_BMCR_RESET | ALE_BMCR_LOOP |
         ALE_BMCR_PDOWN | ALE_BMCR_ISO)) {
@@ -457,6 +488,16 @@ read_media(const struct ale_io *io, struct ale_info *info)
         return error;
     if (current_ssr == 0xffffU || current_control == 0xffffU)
         return EIO;
+    /* Static capabilities should not change between status samples.
+     * Withhold mismatched capability metadata rather than claim a mode.
+     */
+    if ((info->phy_status & ALE_BMSR_CAPS_MASK) != info->phy_base_caps ||
+        (latched & ALE_BMSR_CAPS_MASK) != info->phy_base_caps) {
+        info->phy_caps_valid = 0;
+        info->phy_ext_sampled = 0;
+        info->phy_base_caps = 0;
+        info->phy_ext_caps = 0;
+    }
     if (!(info->phy_status & ALE_BMSR_LINK)) {
         info->phy_control = current_control;
         info->media = ALE_MEDIA_DOWN;

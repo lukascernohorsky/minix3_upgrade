@@ -13,12 +13,12 @@ struct fake {
     unsigned int writes, delay_calls, master_polls, mdio_calls;
     unsigned int bmsr_reads, ssr_reads, bmcr_reads;
     unsigned int aner_reads, local_reads, partner_reads;
-    unsigned int gtcr_reads, gtsr_reads;
+    unsigned int gtcr_reads, gtsr_reads, extsr_reads;
     uint16_t bmsr, bmcr, ssr, phyid1, phyid2;
     uint16_t aner, local, partner;
-    uint16_t gtcr, gtsr;
+    uint16_t gtcr, gtsr, extsr;
     int link_latch_low, link_changes, link_flaps;
-    int media_changes, control_changes, autoneg_restarts;
+    int media_changes, control_changes, autoneg_restarts, caps_change;
     int bad_reset, bad_mdio, bad_vpd;
 };
 
@@ -54,6 +54,7 @@ static uint32_t read32(void *cookie, uint32_t off)
                 break;
             case ALE_MDIO_GTCR: ++f->gtcr_reads; *p = f->gtcr; break;
             case ALE_MDIO_GTSR: ++f->gtsr_reads; *p = f->gtsr; break;
+            case ALE_MDIO_EXTSR: ++f->extsr_reads; *p = f->extsr; break;
             case ALE_MDIO_ATPHY_SSR:
                 ++f->ssr_reads;
                 *p = f->ssr;
@@ -69,6 +70,8 @@ static uint32_t read32(void *cookie, uint32_t off)
                     *p &= ~ALE_BMSR_LINK;
                 if (f->autoneg_restarts && f->bmsr_reads == 3)
                     *p &= ~ALE_BMSR_ACOMP;
+                if (f->caps_change && f->bmsr_reads >= 3)
+                    *p &= ~ALE_BMSR_100TXFDX;
                 break;
             default: assert(0);
             }
@@ -129,7 +132,8 @@ static struct ale_io init(struct fake *f)
         ALE_GTSR_REMOTE_RX_OK | ALE_GTSR_PEER_FDX;
     f->local = ALE_AN_CSMA | ALE_AN_PAUSE_SYM;
     f->partner = ALE_AN_CSMA | ALE_AN_PAUSE_SYM | ALE_ANLPAR_ACK;
-    f->bmsr = 0x780d | ALE_BMSR_ACOMP;
+    f->bmsr = 0x780d | ALE_BMSR_ACOMP | ALE_BMSR_EXTSTAT;
+    f->extsr = ALE_EXTSR_1000TFDX;
     f->ssr = ALE_ATPHY_SSR_RESOLVED | ALE_ATPHY_SSR_DUPLEX |
         ALE_ATPHY_SSR_1000;
     f->link_latch_low = 1;
@@ -568,6 +572,54 @@ static void test_1000t_role(void)
         info.role_1000t == ALE_1000T_UNKNOWN);
 }
 
+/* Static copper capabilities are distinct from the current PHY media. */
+static void test_phy_caps(void)
+{
+    struct fake f;
+    struct ale_io io;
+    struct ale_info info;
+
+    io = init(&f);
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.phy_caps_valid && info.phy_ext_sampled && f.extsr_reads == 1);
+    assert((info.phy_base_caps & ALE_BMSR_10THDX) &&
+        (info.phy_base_caps & ALE_BMSR_10TFDX) &&
+        (info.phy_base_caps & ALE_BMSR_100TXHDX) &&
+        (info.phy_base_caps & ALE_BMSR_100TXFDX) &&
+        (info.phy_base_caps & ALE_BMSR_ANEG));
+    assert(info.phy_ext_caps == ALE_EXTSR_1000TFDX);
+
+    io = init(&f);
+    f.bmsr &= ~ALE_BMSR_EXTSTAT; /* conventional non-extended PHY sample */
+    f.ssr = ALE_ATPHY_SSR_RESOLVED | ALE_ATPHY_SSR_DUPLEX |
+        ALE_ATPHY_SSR_100;
+    assert(ale_probe_hw(&io, 0xf0, 0, &info) == 0);
+    assert(info.phy_caps_valid && !info.phy_ext_sampled && f.extsr_reads == 0);
+
+    io = init(&f);
+    f.bmsr &= ~ALE_BMSR_LINK; /* capability information independent of link */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_DOWN && info.phy_caps_valid &&
+        info.phy_ext_sampled);
+
+    io = init(&f);
+    f.bmcr |= ALE_BMCR_PDOWN;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_INACTIVE && info.phy_caps_valid &&
+        !info.phy_ext_sampled && f.extsr_reads == 0);
+
+    io = init(&f);
+    f.phyid2 = 0xd092; /* model not on the known atphy list */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNKNOWN_PHY && info.phy_caps_valid &&
+        !info.phy_ext_sampled && f.extsr_reads == 0);
+
+    io = init(&f);
+    f.caps_change = 1; /* inconsistent static capability sample */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(!info.phy_caps_valid && !info.phy_ext_sampled);
+}
+
 int main(void)
 {
     struct fake f;
@@ -598,7 +650,7 @@ int main(void)
     assert(info.phy_status & ALE_BMSR_LINK);
     assert(info.media == ALE_MEDIA_RESOLVED && info.speed_mbps == 1000 &&
         info.full_duplex);
-    assert(f.bmsr_reads == 4 && f.mdio_calls == 25 && f.ssr_reads == 2 &&
+    assert(f.bmsr_reads == 4 && f.mdio_calls == 26 && f.ssr_reads == 2 &&
         f.bmcr_reads == 2);
     assert(info.pause == ALE_PAUSE_BOTH && f.aner_reads == 1 &&
         f.local_reads == 1 && f.partner_reads == 1);
@@ -708,6 +760,7 @@ int main(void)
     test_rx_page_pair();
     test_pause_status();
     test_1000t_role();
+    test_phy_caps();
     puts("Atheros L1E control-plane and CPU queue-plan host fixtures passed");
     return 0;
 }

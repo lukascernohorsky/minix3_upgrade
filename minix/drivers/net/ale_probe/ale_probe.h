@@ -114,6 +114,7 @@
 #define ALE_MDIO_ANER 6U
 #define ALE_MDIO_GTCR 9U
 #define ALE_MDIO_GTSR 10U
+#define ALE_MDIO_EXTSR 15U
 #define ALE_BMCR_RESET 0x8000U
 #define ALE_BMCR_LOOP 0x4000U
 #define ALE_BMCR_AUTOEN 0x1000U
@@ -123,6 +124,23 @@
 #define ALE_BMCR_FDX 0x0100U
 #define ALE_BMSR_LINK 0x0004U
 #define ALE_BMSR_ACOMP 0x0020U
+
+/* Standard copper PHY media capability bits, NetBSD mii.h.
+ * These are abilities, not current advertisements or a working MAC.
+ */
+#define ALE_BMSR_100T4 0x8000U
+#define ALE_BMSR_100TXFDX 0x4000U
+#define ALE_BMSR_100TXHDX 0x2000U
+#define ALE_BMSR_10TFDX 0x1000U
+#define ALE_BMSR_10THDX 0x0800U
+#define ALE_BMSR_100T2FDX 0x0400U
+#define ALE_BMSR_100T2HDX 0x0200U
+#define ALE_BMSR_EXTSTAT 0x0100U
+#define ALE_BMSR_ANEG 0x0008U
+#define ALE_BMSR_CAPS_MASK 0xff08U
+#define ALE_EXTSR_1000TFDX 0x2000U
+#define ALE_EXTSR_1000THDX 0x1000U
+#define ALE_EXTSR_T_MASK (ALE_EXTSR_1000TFDX | ALE_EXTSR_1000THDX)
 
 /* IEEE 802.3 copper base-page fields, NetBSD mii.h. */
 #define ALE_AN_SELECTOR_MASK 0x001fU
@@ -202,6 +220,10 @@ struct ale_info {
     uint16_t phy_id2;
     uint16_t phy_status;
     uint16_t phy_control;
+    uint16_t phy_base_caps;
+    uint16_t phy_ext_caps;
+    int phy_caps_valid;
+    int phy_ext_sampled;
     enum ale_media_state media;
     unsigned int speed_mbps; /* zero unless media == ALE_MEDIA_RESOLVED */
     int full_duplex;
