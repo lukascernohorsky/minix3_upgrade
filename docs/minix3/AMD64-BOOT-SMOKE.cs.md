@@ -6,6 +6,35 @@ Izolovaný vývojový test je záměrně malý krok k nativnímu bootu MINIXu na
 amd64. Nejde o jádro, release ani instalátor. Nemění kvalifikační podmínku
 amd64 v `build.sh`, sestavení ani zavaděč i386.
 
+## Ověřený stav vývoje (CI #97)
+
+Ověřeným experimentálním integračním bodem je
+[CI #97 (2/2 úlohy)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51348393378)
+na commitu `39baa1d37b4a75bb892992de62645193b566f088`.
+Obsahuje přesný stabilní bod masteru i386
+[CI #105 (19/19 úloh)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113)
+na commitu `ef00fc47dbb45ac85d0a196c139ded0420b527b1`.
+
+- Prošlo všech 25 lokálních kontrol vstupních skriptů, včetně sestavení
+  nativního EFI bez spuštění; izolované CI úspěšně dokončilo architekturní
+  kontrolu i QEMU smoke test.
+- Samostatné kontroly částí ovladačů přes bmake sestavují 18 existujících
+  zdrojů pro každý cílový model (36 relokovatelných objektů), včetně
+  zpracování dat řetězcových USB deskriptorů. Ověřují deterministické
+  archivy, obsah členů, indexy symbolů a typované linky pouze z archivů.
+- Samostatné cílové knihovní archivy pokrývají bitové operace, řetězce
+  a radix64, řazení a vyhledávání, klasifikaci rozšířené přesnosti a
+  kontrolní součet disklabel. Jde o kontrolu sestavení a linkování,
+  nikoli o běh v hostovaném systému.
+- QEMU/OVMF s jedním vCPU ověřilo všech 11 sériových etap známého
+  experimentálního payloadu v daném pořadí. Nejde o úplný nativní boot
+  MINIXu amd64.
+
+Zbývá kvalifikovat nativní sestavení a vydání amd64, začlenit nativní
+systémové služby a IPC, ověřit úplný běh a instalátor a samostatně
+provést testy na fyzickém hardwaru. Stabilní bod i386 má vlastní
+end-to-end kvalifikaci; ani jedno CI nenahrazuje fyzické testování.
+
 ## Spuštění
 
 S GCC pro x86-64 a GNU binutils (emulace ELF x86-64 a i386pep):

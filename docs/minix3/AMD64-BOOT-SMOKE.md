@@ -6,6 +6,33 @@ This isolated development test is a deliberately small step toward native
 amd64 MINIX boot. It is not a kernel, release or installer. It does not relax
 `build.sh`'s amd64 qualification gate or change the i386 build or bootloader.
 
+## Verified development status (CI #97)
+
+The tested experimental integration checkpoint is
+[CI #97 (2/2 jobs)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51348393378)
+at commit `39baa1d37b4a75bb892992de62645193b566f088`.
+It includes the exact stable i386 master checkpoint
+[CI #105 (19/19 jobs)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113)
+at `ef00fc47dbb45ac85d0a196c139ded0420b527b1`.
+
+- All 25 local entry-point checks passed, including the native EFI build-only
+  check; isolated hosted CI passed architecture and QEMU smoke jobs.
+- The standalone bmake driver-core checks compile 18 existing sources per
+  target model (36 relocatable objects), including USB string-descriptor
+  data handling. They check deterministic archives, their member bytes
+  and symbol indexes, and typed archive-only consumer links.
+- Standalone target-only library archives cover bit operations, strings and
+  radix64, sorting and searching, extended-precision classification, and
+  disklabel checksums. These are build/link checks, not guest execution.
+- QEMU/OVMF confirmed all 11 ordered serial stages of the known experimental
+  payload with one vCPU. This is not a full native amd64 MINIX boot.
+
+Still to complete: the qualified native amd64 build and release, integration
+of native system services and IPC, full guest runtime and installer
+qualification, and separate physical hardware tests. The i386 stable
+checkpoint retains its own end-to-end qualification; physical testing is
+not implied by either CI run.
+
 ## Run
 
 With x86-64 GCC and GNU binutils (ELF x86-64 and i386pep emulations):
