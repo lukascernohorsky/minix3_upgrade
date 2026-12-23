@@ -330,6 +330,15 @@ výjimek a 256/256 vyhovujících i386. Celkem je 114 vybraných kontrol
 rozložení (111 migrovaných, jedno dříve nativní, dvě nekompatibilní)
 a 99 překladů skutečných klientů i386.
 
+Dvě další datová rozložení I/O ovladačů se vejdou do nativního
+56bajtového payloadu, se zachováním všech offsetů i386 a pevných šířek
+polí požadavku, endpointu a počtu vektorů. Tato změna nepřidává I/O
+operace ani přístupová oprávnění a nekvalifikuje běh hardwaru. Úplný
+census eviduje 241/256 vyhovujících payloadů amd64 a 256/256 i386,
+s 15 přesnými nativními výjimkami. Celkem je 116 vybraných kontrol
+rozložení (113 migrovaných, jedno dříve nativní, dvě nekompatibilní)
+a 106 překladů skutečných klientských zdrojů i386.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

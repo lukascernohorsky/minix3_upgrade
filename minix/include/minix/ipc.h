@@ -1617,13 +1617,23 @@ _ASSERT_MSG_SIZE(mess_lsys_krn_sys_privctl);
 
 typedef struct {
 	int request;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	long int port;
 	endpoint_t vec_endpt;
+#ifdef __LP64__
+	uint8_t align64_1[4];
+#endif
 	phys_bytes vec_addr;
 	vir_bytes vec_size;
 	vir_bytes offset;
 
+#ifdef __LP64__
+	uint8_t padding[8];
+#else
 	uint8_t padding[32];
+#endif
 } mess_lsys_krn_sys_sdevio;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_sdevio);
 
@@ -1752,7 +1762,11 @@ typedef struct {
 	int vec_size;
 	vir_bytes vec_addr;		/* pv{b,w,l}_pair_t * */
 
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lsys_krn_sys_vdevio;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_vdevio);
 

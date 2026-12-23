@@ -328,6 +328,15 @@ The full census now has 239/256 amd64 payloads fitting in 56 bytes,
 checks total 114 (111 migrated, one already native, two incompatible),
 with 99 actual i386 consumer compilations.
 
+Two additional driver I/O data layouts now fit the native 56-byte
+envelope, preserving all i386 field offsets and existing fixed-width
+request, endpoint and vector-count fields. The data-layout change
+adds no I/O operations or access permissions and does not qualify
+hardware runtime. The exhaustive size census is 241/256 amd64 and
+256/256 i386 payloads fitting, with 15 exact native exceptions. The
+selected layout checks total 116 (113 migrated, one already native,
+two incompatible), and 106 actual i386 consumer source compilations.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

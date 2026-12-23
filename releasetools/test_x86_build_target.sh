@@ -183,6 +183,8 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_lsys_krn_sys_diagctl"]=56;
             expected["mess_lsys_krn_sys_getinfo"]=56;
             expected["mess_pci_lsys_busc_get_bar"]=56;
+            expected["mess_lsys_krn_sys_sdevio"]=56;
+            expected["mess_lsys_krn_sys_vdevio"]=56;
         }
         /^typedef struct \{/ { capture=1; block=$0; next }
         capture {
@@ -197,7 +199,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 114) exit 1 }
+        END { if (count != 116) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -1112,6 +1114,24 @@ OFF(mess_pci_lsys_busc_get_bar, size, 4, 8);
 WIDTH(mess_pci_lsys_busc_get_bar, size);
 OFF(mess_pci_lsys_busc_get_bar, flags, 8, 16);
 FIXED_WIDTH(mess_pci_lsys_busc_get_bar, flags, 32);
+OFF(mess_lsys_krn_sys_sdevio, request, 0, 0);
+FIXED_WIDTH(mess_lsys_krn_sys_sdevio, request, 32);
+OFF(mess_lsys_krn_sys_sdevio, port, 4, 8);
+WIDTH(mess_lsys_krn_sys_sdevio, port);
+OFF(mess_lsys_krn_sys_sdevio, vec_endpt, 8, 16);
+FIXED_WIDTH(mess_lsys_krn_sys_sdevio, vec_endpt, 32);
+OFF(mess_lsys_krn_sys_sdevio, vec_addr, 12, 24);
+WIDTH(mess_lsys_krn_sys_sdevio, vec_addr);
+OFF(mess_lsys_krn_sys_sdevio, vec_size, 16, 32);
+WIDTH(mess_lsys_krn_sys_sdevio, vec_size);
+OFF(mess_lsys_krn_sys_sdevio, offset, 20, 40);
+WIDTH(mess_lsys_krn_sys_sdevio, offset);
+OFF(mess_lsys_krn_sys_vdevio, request, 0, 0);
+FIXED_WIDTH(mess_lsys_krn_sys_vdevio, request, 32);
+OFF(mess_lsys_krn_sys_vdevio, vec_size, 4, 4);
+FIXED_WIDTH(mess_lsys_krn_sys_vdevio, vec_size, 32);
+OFF(mess_lsys_krn_sys_vdevio, vec_addr, 8, 8);
+WIDTH(mess_lsys_krn_sys_vdevio, vec_addr);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -1146,10 +1166,8 @@ done
             exceptional["mess_lsys_fi_ctl"]=64;
             exceptional["mess_lsys_krn_sys_exec"]=80;
             exceptional["mess_lsys_krn_sys_privctl"]=72;
-            exceptional["mess_lsys_krn_sys_sdevio"]=80;
             exceptional["mess_lsys_krn_sys_setgrant"]=64;
             exceptional["mess_lsys_krn_sys_trace"]=64;
-            exceptional["mess_lsys_krn_sys_vdevio"]=64;
             exceptional["mess_lsys_vfs_mapdriver"]=72;
             exceptional["mess_mib_lsys_call"]=72;
             exceptional["mess_pm_lc_ptrace"]=64;
@@ -1176,7 +1194,7 @@ done
             print;
         }
         END {
-            if (!started || !ended || declarations != 256 || exceptions != 17)
+            if (!started || !ended || declarations != 256 || exceptions != 15)
                 bad=1;
             for (name in declared)
                 if (tracked[name] != 1) bad=1;
@@ -1195,7 +1213,7 @@ for bits in 32 64; do
         -c "$work/census.c" -o "$work/census$bits.o"
     "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
 done
-echo 'IPC size census: i386 256/256 fit; amd64 239/256 fit, 17 exact tracked exceptions'
+echo 'IPC size census: i386 256/256 fit; amd64 241/256 fit, 15 exact tracked exceptions'
 
 # Also compile the complete production i386 header, including every payload
 # size assertion and the fixed message header offsets. Use the actual target
@@ -1286,7 +1304,14 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/lib/libsys/env_get_prm.c \
     minix/lib/libsys/pci_get_bar.c \
     minix/lib/libsys/sys_diagctl.c \
-    minix/lib/libsys/sys_getinfo.c; do
+    minix/lib/libsys/sys_getinfo.c \
+    minix/lib/libsys/arch/i386/sys_sdevio.c \
+    minix/lib/libsys/arch/i386/sys_vinb.c \
+    minix/lib/libsys/arch/i386/sys_vinl.c \
+    minix/lib/libsys/arch/i386/sys_vinw.c \
+    minix/lib/libsys/arch/i386/sys_voutb.c \
+    minix/lib/libsys/arch/i386/sys_voutl.c \
+    minix/lib/libsys/arch/i386/sys_voutw.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM -Iminix/lib/libsys ;; esac
     case "$src" in minix/lib/libexec/*) set -- -Iminix/lib/libexec ;; esac
