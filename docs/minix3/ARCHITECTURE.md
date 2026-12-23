@@ -611,6 +611,25 @@ normal compilation and host checks. This is a scoped library analysis,
 not a whole-system static review or target runtime qualification.
 Production IPC census and runtime gate remain unchanged.
 
+The public `stdlib.h` now declares the existing context-aware
+`qsort_r` and `mergesort_r` interfaces, with the same feature
+visibility and callback argument order as the pinned NetBSD 11
+header (654655e59c0a07a220db08a3e12954e2dd33b064). The existing
+mergesort alignment calculations now use `uintptr_t` instead
+of null-pointer subtraction. Ordinary valid x86 behavior and
+i386 ABI remain unchanged. Actual optimized qsort and mergesort
+objects compile with native target headers, fatal warnings and
+prototype checks as ELF32 and ELF64. The public qsort_r declaration
+also compiles in POSIX.1-2024 feature mode. Native host smoke links
+these actual ELF64 objects, exercises separate context cookies and
+ascending/descending order with signed long data beyond 32-bit
+limits, and verifies stable equal-key ordering for mergesort.
+Ordinary host allocator support is used, not target allocation or
+IPC. The scoped GCC analyzer cohort extends to 16 ordinary libc
+sources per model; all 32 analyzer compilations pass without
+diagnostics on GCC 14. Production IPC census and runtime gate
+remain unchanged.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

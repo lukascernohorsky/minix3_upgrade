@@ -1181,6 +1181,7 @@ for target in "32 i386" "64 amd64"; do
             lib/libc/string/wmemcpy.c lib/libc/string/wmempcpy.c \
             lib/libc/gen/basename.c lib/libc/gen/dirname.c \
             lib/libc/stdlib/qsort.c lib/libc/stdlib/bsearch.c \
+            lib/libc/stdlib/merge.c \
             lib/libc/stdlib/a64l.c lib/libc/stdlib/l64a.c \
             common/lib/libc/string/ffs.c common/lib/libc/string/ffsl.c \
             common/lib/libc/string/ffsll.c common/lib/libc/string/popcount32.c \
@@ -1192,8 +1193,114 @@ for target in "32 i386" "64 amd64"; do
                 -c "$src" -o "$work/analyzed-$1-${src##*/}.o"
             LC_ALL=C "${READELF:-readelf}" -h "$work/analyzed-$1-${src##*/}.o" | grep -Eq "Class:[[:space:]]+ELF$1"
         done
-        echo "ELF$1 ordinary libc compiler analyzer passed: 15 actual sources"
+        echo "ELF$1 ordinary libc compiler analyzer passed: 16 actual sources"
     else
         echo "ELF$1 optional compiler analyzer unavailable; strict normal compile still required"
     fi
 done
+
+# Context-aware sorting APIs already implemented in libc. Verify their
+# public declarations and real optimized objects on both data models.
+for target in "32 i386" "64 amd64"; do
+    set -- $target
+    for src in qsort merge; do
+        "${CC:-cc}" -m"$1" -std=gnu99 -O2 -Werror -Wall -Wextra \
+            -Wmissing-prototypes -Wstrict-prototypes -ffreestanding -fno-builtin \
+            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+            -I"$work/$2" -Iminix/include -Iinclude -Isys -Ilib/libc/include \
+            -c "lib/libc/stdlib/$src.c" -o "$work/context-$src$1.o"
+        LC_ALL=C "${READELF:-readelf}" -h "$work/context-$src$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    done
+    cat > "$work/context-sort-public.c" <<'C_CONTEXT_PUBLIC'
+#include <stdlib.h>
+void (*quick_context)(void *, size_t, size_t,
+    int (*)(const void *, const void *, void *), void *) = qsort_r;
+int (*merge_context)(void *, size_t, size_t,
+    int (*)(const void *, const void *, void *), void *) = mergesort_r;
+C_CONTEXT_PUBLIC
+    "${CC:-cc}" -m"$1" -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding -fno-builtin \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c "$work/context-sort-public.c" -o "$work/context-sort-public$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/context-sort-public$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    printf '#include <stdlib.h>\nvoid (*q)(void *, size_t, size_t, int (*)(const void *, const void *, void *), void *) = qsort_r;\n' |
+        "${CC:-cc}" -m"$1" -x c -std=gnu99 -Werror -Wall -Wextra -ffreestanding -fno-builtin \
+        -D__minix -D__NetBSD__ -D_MINIX -D_POSIX_C_SOURCE=202405L \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c - -o "$work/context-sort-posix$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/context-sort-posix$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+done
+
+cat > "$work/context-sort-runtime.c" <<'C_CONTEXT_RUN'
+#include <stdlib.h>
+
+struct item {
+    long key;
+    unsigned long original;
+};
+
+struct context {
+    int direction;
+    unsigned int comparisons;
+};
+
+static int compare(const void *ap, const void *bp, void *cookie)
+{
+    const struct item *a = ap, *b = bp;
+    struct context *ctx = cookie;
+    ++ctx->comparisons;
+    return ctx->direction * ((a->key > b->key) - (a->key < b->key));
+}
+
+/* Normal host allocation is supplied by the host C runtime only. */
+static int local_errno;
+int *__errno(void) { return &local_errno; }
+
+void (*volatile sort_quick)(void *, size_t, size_t,
+    int (*)(const void *, const void *, void *), void *) = qsort_r;
+int (*volatile sort_merge)(void *, size_t, size_t,
+    int (*)(const void *, const void *, void *), void *) = mergesort_r;
+
+int main(void)
+{
+    struct context down = {-1, 0}, up = {1, 0};
+    struct item quick[] = {
+        {7, 0}, {-0x100000001L, 1}, {0x200000002L, 2}, {7, 3},
+        {0, 4}, {0x100000000L, 5}, {-42, 6}, {5, 7}
+    };
+    struct item merge[] = {
+        {7, 0}, {-0x100000001L, 1}, {0x200000002L, 2}, {7, 3},
+        {0, 4}, {0x100000000L, 5}, {-42, 6}, {7, 7}
+    };
+    const long quick_expected[] = {
+        0x200000002L, 0x100000000L, 7, 7, 5, 0, -42, -0x100000001L
+    };
+    const unsigned long merge_order[] = {1, 6, 4, 0, 3, 7, 5, 2};
+    const long merge_expected[] = {
+        -0x100000001L, -42, 0, 7, 7, 7, 0x100000000L, 0x200000002L
+    };
+    unsigned int i;
+    sort_quick(quick, 8, sizeof(quick[0]), compare, &down);
+    if (!down.comparisons)
+        return 1;
+    for (i = 0; i < 8; i++)
+        if (quick[i].key != quick_expected[i])
+            return 2;
+    if (sort_merge(merge, 8, sizeof(merge[0]), compare, &up) ||
+        !up.comparisons)
+        return 3;
+    for (i = 0; i < 8; i++)
+        if (merge[i].key != merge_expected[i] ||
+            merge[i].original != merge_order[i])
+            return 4;
+    return 0;
+}
+C_CONTEXT_RUN
+"${CC:-cc}" -m64 -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding -fno-builtin \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/context-sort-runtime.c" -o "$work/context-sort-runtime.o"
+"${CC:-cc}" -m64 "$work/context-sort-runtime.o" \
+    "$work/context-qsort64.o" "$work/context-merge64.o" -o "$work/context-sort-runtime"
+"$work/context-sort-runtime"
+echo 'Actual ELF32/ELF64 public context-aware sorts and native ordinary stable-sort host smoke passed'

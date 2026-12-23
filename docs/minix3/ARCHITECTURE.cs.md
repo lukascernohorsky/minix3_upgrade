@@ -637,6 +637,27 @@ a hostitelskými testy. Jde o vymezenou analýzu knihovny,
 nikoli statickou kontrolu celého systému nebo kvalifikaci
 běhu v cíli. Produkční census IPC a omezení běhu se nemění.
 
+Veřejná hlavička `stdlib.h` nyní deklaruje stávající
+kontextová rozhraní `qsort_r` a `mergesort_r`, se stejnou
+viditelností a pořadím argumentů callbacku jako připnutá
+hlavička NetBSD 11 (654655e59c0a07a220db08a3e12954e2dd33b064).
+Stávající výpočty zarovnání mergesort nyní používají
+`uintptr_t` namísto odečítání nulového ukazatele. Běžné
+platné chování x86 i ABI i386 se nemění. Skutečné
+optimalizované objekty qsort a mergesort se překládají
+s cílovými hlavičkami, fatálními varováními a kontrolou
+prototypů jako ELF32 a ELF64. Veřejná deklarace qsort_r
+se překládá také v režimu POSIX.1-2024. Nativní hostitelský
+test spojuje skutečné objekty ELF64, používá oddělené
+kontexty a vzestupné i sestupné řazení podepsaných hodnot
+long nad hranicemi 32 bitů a ověřuje stabilní pořadí
+shodných klíčů u mergesort. Používá běžnou hostitelskou
+alokaci, nikoli cílovou alokaci nebo IPC. Vymezená skupina
+analyzátoru GCC se rozšiřuje na 16 běžných zdrojů libc
+pro každý model; všech 32 překladů analyzátorem prošlo
+bez diagnostiky s GCC 14. Produkční census IPC a omezení
+běhu se nemění.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
