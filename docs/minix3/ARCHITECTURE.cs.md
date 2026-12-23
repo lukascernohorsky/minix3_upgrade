@@ -515,6 +515,36 @@ sedmi nadměrných typů má návrh pouze k posouzení, nikoli
 produkční migraci; census zůstává 249/256 amd64 a 256/256
 i386, 128 vybraných rozložení a 129 klientů i386.
 
+Sedmý kandidát pouze k posouzení pokrývá generický historický
+typ 2. Pevný 64bajtový datový záznam zachovává podepsanou
+64bitovou hodnotu, obě nativní hodnoty long v podepsané
+64bitové šířce, plnou 64bitovou hodnotu ukazatele, celé
+skutečné 16bajtové úložiště množiny signálů, všechna tři
+32bitová celá čísla se znaménkem i podepsané 16bitové
+pole. Samostatný 56bajtový deskriptor má rezervovanou
+referenci bez přiděleného významu. Skutečné objekty ELF32
+a ELF64 ověřují navržené rozložení a skutečný typ množiny
+signálů; hostitelský test ověřuje každé datové pole i
+všechny bajty množiny jako neprůhledná data. Nedochází
+k dereferenci ukazatele, doručování signálu ani operaci
+zařízení. Původní typ má stále 56 bajtů i386 a 72 amd64,
+jsou ověřeny offsety a šířky každého původního datového
+pole; celkem je 129 vybraných rozložení. Šest skutečných
+zdrojů knihovny PCI i386 s původními aliasy se nyní
+syntakticky překládá, sada obsahuje 135 klientů i386.
+
+Všech sedm nadměrných typů nyní má návrhy pouze
+k posouzení, nikoli produkční migraci. Census zůstává
+249/256 amd64 a 256/256 i386; sedm původních produkčních
+velikostních asercí zůstává platných. Před aktivací je
+nutné určit jednotlivé skutečné pojmenované zprávy a
+zúčastněné nativní odesílatele a příjemce, posoudit
+původní význam dat a oprávnění, vlastnictví a životnost
+záznamu, dokončení a chyby a poté ověřit běžný izolovaný
+provoz v cíli. Čísla protokolů ani význam referencí
+deskriptorů nejsou přiděleny, smíšené IPC ani celé
+nativní jádro nejsou kvalifikovány.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

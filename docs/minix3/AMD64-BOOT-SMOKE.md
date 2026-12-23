@@ -200,3 +200,18 @@ conventional-memory range is granted, mapped or dereferenced. The isolated
 experimental ELF uses size optimization to retain the strict existing
 one-page RX linker/loader contract with the new accounting object. This is
 not the production kernel's optimization setting.
+
+## Native paging geometry
+
+The shared architecture header `paging_math.h` defines pure four-level
+virtual-address calculations: canonicality, per-level table indices,
+composition of a canonical address from indices and a page offset, and the
+existing lower-half aligned range policy. The native owned-region planner
+and actual private identity-table builder/walker use the same common
+range and level-index functions rather than repeating shifts and masks.
+Host tests verify lower and higher canonical integer addresses,
+round-trip address composition and the end of the lower half. They do
+not dereference or map the synthetic addresses. The actual QEMU fixture
+still maps only its own previously reserved lower-half ranges and requires
+the same successful private-table and interrupt-return evidence; supporting
+higher-half integer geometry does not enable any new mappings.

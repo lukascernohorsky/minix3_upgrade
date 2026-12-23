@@ -506,6 +506,31 @@ representations, not production migrations; size census remains
 249/256 amd64 and 256/256 i386, 128 selected layouts and 129
 i386 consumers.
 
+The seventh review-only candidate covers generic legacy type 2. Its
+fixed 64-byte data record retains the signed 64-bit value, both
+signed native long values at 64 bits, the complete 64-bit pointer
+value, the full actual 16-byte signal-set storage, all three signed
+32-bit integers and the signed 16-bit field. Its separate 56-byte
+descriptor reference is reserved and unassigned. Actual ELF32 and
+ELF64 objects verify the proposed shape and actual signal-set type;
+the host fixture checks every data field and all signal-set bytes as
+opaque data. No pointer is dereferenced, signal delivered or device
+operation performed. Legacy type 2 remains 56 bytes i386 and 72
+amd64 with every original data-field offset and width checked,
+bringing selected layouts to 129. Six real i386 PCI library source
+files that use the legacy aliases are now syntax-compiled, bringing
+the real i386 consumer suite to 135.
+
+All seven oversized types now have review-only representations,
+not production migrations. The census remains 249/256 amd64 and
+256/256 i386; the seven original production size assertions remain
+in force. Before any activation, resolve each actual named message
+and participating native sender/receiver, and review original data
+meanings and authority, record ownership and lifetime, completion
+and error handling, then qualify ordinary isolated target operation.
+No protocol numbers or descriptor reference semantics are assigned;
+mixed-width IPC and the full native kernel remain unqualified.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

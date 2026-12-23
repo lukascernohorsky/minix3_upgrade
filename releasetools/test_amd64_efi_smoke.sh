@@ -38,6 +38,10 @@ ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
 "$work/entry-test"
 ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     -I minix/kernel/arch/x86_64/include \
+    minix/kernel/arch/x86_64/experimental/paging_math_test.c -o "$work/paging-math-test"
+"$work/paging-math-test"
+${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+    -I minix/kernel/arch/x86_64/include \
     minix/kernel/arch/x86_64/experimental/bootstrap_cpu_features.c \
     minix/kernel/arch/x86_64/experimental/bootstrap_cpu_features_test.c -o "$work/cpu-features-test"
 "$work/cpu-features-test"
