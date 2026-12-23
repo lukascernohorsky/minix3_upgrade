@@ -95,15 +95,11 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         !inventory.descriptor_count || !inventory.conventional_count ||
         !inventory.conventional_pages || !inventory.region_count)
         halt();
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI\r\n") != 0)
-        halt();
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY\r\n") != 0)
-        halt();
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS\r\n") != 0)
-        halt();
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN\r\n") != 0)
-        halt();
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP\r\n") != 0)
+    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI\r\n"
+        "\r\nMINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY\r\n"
+        "\r\nMINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS\r\n"
+        "\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN\r\n"
+        "\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP\r\n") != 0)
         halt();
     struct amd64_bootstrap_cpu_features cpu;
     if (amd64_bootstrap_cpu_probe(&cpu) != 0 ||

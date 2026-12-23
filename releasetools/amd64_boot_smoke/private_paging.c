@@ -1,6 +1,7 @@
 /* Bounded identity tables for the known QEMU test allocation only. */
 #include "private_paging.h"
 #include "paging_math.h"
+#include "paging_budget.h"
 
 
 static uint64_t *
@@ -44,6 +45,9 @@ smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data)
     if (!tables || amd64_bootstrap_owned_layout(code, data, &layout) != 0 ||
         (uintptr_t)tables->base != layout.table_base)
         return -1;
+    const uint32_t budget = amd64_paging_table_budget(code, data, layout.data_end);
+    if (!budget || budget > SMOKE_TABLE_PAGES)
+        return -1;
     for (size_t i = 0; i < SMOKE_TABLE_PAGES * AMD64_BOOTSTRAP_ENTRIES_PER_TABLE; ++i)
         tables->base[i] = 0;
     tables->used = 1;
@@ -57,7 +61,7 @@ smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data)
         if (add_page(tables, address, flags) != 0)
             return -1;
     }
-    return 0;
+    return tables->used == budget ? 0 : -1;
 }
 
 uint64_t
