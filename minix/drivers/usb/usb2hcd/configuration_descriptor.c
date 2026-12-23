@@ -391,3 +391,87 @@ usb2_find_hid_class_descriptor(const uint8_t *data, size_t length,
 	return usb2_decode_hid_class_descriptor(data + found,
 	    data[found], out);
 }
+
+/* CDC functional descriptors are interface-scoped, not configuration-wide.
+ * A single-member Union identifies the associated data interface number;
+ * its default alternate must describe the CDC data class. Capabilities
+ * remain raw metadata, never a request, endpoint setup or binding decision.
+ */
+enum usb2_result
+usb2_find_cdc_acm(const uint8_t *data, size_t length, unsigned number,
+    unsigned alternate, struct usb2_cdc_acm_metadata *out)
+{
+	struct usb2_cdc_acm_metadata meta = { 0 };
+	struct usb2_interface_descriptor data_iface;
+	size_t first, last, pos;
+	int header = 0, acm = 0, union_seen = 0;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = find_interface_span(data, length, number, alternate,
+	    &first, &last);
+	if (result != USB2_OK)
+		return result;
+	/* Communication class, Abstract Control Model subclass. */
+	if (data[first + 5] != 2 || data[first + 6] != 2)
+		return USB2_UNSUPPORTED;
+	meta.control_interface = (uint8_t)number;
+
+	for (pos = first + data[first]; pos < last; pos += data[pos]) {
+		if (data[pos + 1] != 0x24)
+			continue;
+		if (data[pos] < 3)
+			return USB2_TRANSFER;
+		switch (data[pos + 2]) {
+		case 0:	/* Header */
+			if (data[pos] != 5 || header)
+				return USB2_TRANSFER;
+			meta.cdc_version = (uint16_t)(data[pos + 3] |
+			    ((uint16_t)data[pos + 4] << 8));
+			header = 1;
+			break;
+		case 1:	/* Call Management, optional */
+			if (data[pos] != 5 || meta.call_management_present)
+				return USB2_TRANSFER;
+			meta.call_management_present = 1;
+			meta.call_capabilities = data[pos + 3];
+			meta.call_data_interface = data[pos + 4];
+			break;
+		case 2:	/* Abstract Control Management */
+			if (data[pos] != 4 || acm)
+				return USB2_TRANSFER;
+			meta.acm_capabilities = data[pos + 3];
+			acm = 1;
+			break;
+		case 6:	/* Union (one subordinate interface only) */
+			if (union_seen || data[pos] < 5 ||
+			    data[pos + 3] != number)
+				return USB2_TRANSFER;
+			if (data[pos] != 5)
+				return USB2_UNSUPPORTED;
+			meta.data_interface = data[pos + 4];
+			if (meta.data_interface == number)
+				return USB2_TRANSFER;
+			union_seen = 1;
+			break;
+		default:
+			break;
+		}
+	}
+	if (!header || !acm || !union_seen)
+		return USB2_NOT_FOUND;
+
+	result = usb2_find_interface(data, length, meta.data_interface, 0,
+	    &data_iface);
+	if (result != USB2_OK)
+		return result;
+	if (data_iface.interface_class != 0x0a)
+		return USB2_UNSUPPORTED;
+	if (meta.call_management_present && (meta.call_capabilities & 2U) &&
+	    meta.call_data_interface != meta.data_interface)
+		return USB2_TRANSFER;
+
+	*out = meta;
+	return USB2_OK;
+}

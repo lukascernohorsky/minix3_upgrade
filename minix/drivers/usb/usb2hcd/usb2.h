@@ -162,6 +162,19 @@ enum usb2_result usb2_find_interface(const uint8_t *, size_t, unsigned,
 enum usb2_result usb2_find_endpoint(const uint8_t *, size_t, unsigned,
 	unsigned, unsigned, struct usb2_endpoint_descriptor *);
 
+/* Narrow CDC ACM functional descriptor metadata. Only the standard
+ * single data-interface union is covered. This is a description, not
+ * authorization to bind a serial device or configure a line.
+ */
+struct usb2_cdc_acm_metadata {
+	uint16_t cdc_version;
+	uint8_t control_interface, data_interface, acm_capabilities;
+	uint8_t call_management_present, call_capabilities, call_data_interface;
+};
+
+enum usb2_result usb2_find_cdc_acm(const uint8_t *, size_t,
+	unsigned, unsigned, struct usb2_cdc_acm_metadata *);
+
 /* Narrow fixed-format HID boot-protocol support, independent of the
  * transport. A candidate is metadata only; boot protocol must actually
  * be established before decoding input. No input event delivery.

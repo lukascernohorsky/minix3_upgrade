@@ -52,6 +52,23 @@ int main(void)
 		7, 5, 0x83, 3, 8, 0, 10
 	};
 	struct usb2_interface_association association = { 0 };
+	/* CDC ACM control and data interfaces with standard functional
+	 * descriptors. Packet values are not scheduling information.
+	 */
+	const uint8_t cdc_acm[] = {
+		9, 2, 75, 0, 2, 1, 0, 0x80, 50,
+		8, 11, 0, 2, 2, 2, 1, 4,
+		9, 4, 0, 0, 1, 2, 2, 1, 0,
+		5, 0x24, 0, 0x10, 0x01,
+		5, 0x24, 1, 3, 1,
+		4, 0x24, 2, 6,
+		5, 0x24, 6, 0, 1,
+		7, 5, 0x81, 3, 16, 0, 16,
+		9, 4, 1, 0, 2, 10, 0, 0, 0,
+		7, 5, 0x82, 2, 64, 0, 0,
+		7, 5, 0x02, 2, 64, 0, 0
+	};
+	struct usb2_cdc_acm_metadata cdc = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -171,6 +188,21 @@ int main(void)
 	    0, &association) == USB2_NOT_FOUND);
 	assert(usb2_find_interface(groups, sizeof(groups), 2, 0, &iface) ==
 	    USB2_OK && iface.interface_class == 3);
-	puts("USB2 configuration, interface, endpoint and HID class metadata passed");
+	assert(sizeof(cdc_acm) == 75);
+	assert(usb2_find_cdc_acm(cdc_acm, sizeof(cdc_acm), 0, 0, &cdc)
+	    == USB2_OK);
+	assert(cdc.cdc_version == 0x0110 && cdc.control_interface == 0 &&
+	    cdc.data_interface == 1 && cdc.acm_capabilities == 6 &&
+	    cdc.call_management_present && cdc.call_capabilities == 3 &&
+	    cdc.call_data_interface == 1);
+	/* A standalone control-like interface without CDC function
+	 * descriptors is not classified as a complete ACM candidate.
+	 */
+	assert(usb2_find_cdc_acm(groups, sizeof(groups), 0, 0, &cdc) ==
+	    USB2_NOT_FOUND);
+	assert(usb2_find_cdc_acm(cdc_acm, sizeof(cdc_acm), 1, 0, &cdc) ==
+	    USB2_UNSUPPORTED);
+	assert(cdc.data_interface == 1 && cdc.cdc_version == 0x0110);
+	puts("USB2 configuration, interface, endpoint, HID and CDC class metadata passed");
 	return 0;
 }

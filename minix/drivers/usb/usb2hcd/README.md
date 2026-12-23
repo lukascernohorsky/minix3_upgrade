@@ -522,6 +522,23 @@ diagnostics and a descriptor-format media-change report. No request
 generation, retry decision, reset, storage access, transfer, DMA or IRQ
 activation is introduced.
 
+## Stage 17: CDC ACM serial function descriptor metadata
+
+A CDC Abstract Control Model communication interface advertises class
+version, call management and ACM capabilities, and a Union relating the
+control interface to a data interface. This narrow standard helper reads
+one complete CPU-owned current-speed configuration and checks the exact
+communication interface/alternate scope and single-member Union, with
+the data interface's default alternate confirmed as CDC data class.
+Capabilities are returned raw rather than interpreted as operating
+instructions. Existing configurations without these descriptors remain
+unclassified. The wire definitions were independently implemented after
+reviewing pinned NetBSD 11 `sys/dev/usb/usbcdc.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+An ordinary USB serial control/data configuration fixture covers the
+standard metadata; no serial device node, line control operation,
+endpoint setup, data transfer, DMA, IRQ or hardware activation is added.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all nine groups. It can also be run
