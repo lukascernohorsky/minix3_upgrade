@@ -95,6 +95,16 @@ int main(void)
 	};
 	const uint8_t vpd_minimal[] = {0, 0, 0, 1, 0};
 	struct usb2_mass_vpd_pages pages = { 0 };
+	/* SBC-2 common fields and an extended block limits page. */
+	const uint8_t vpd_limits[] = {
+		0, 0xb0, 0, 12, 0, 0, 0, 8,
+		0, 0, 4, 0, 0, 0, 1, 0
+	};
+	const uint8_t vpd_limits_extended[64] = {
+		0, 0xb0, 0, 60, 0, 0, 0, 16,
+		0, 0, 0, 0, 0, 0, 2, 0
+	};
+	struct usb2_mass_vpd_block_limits limits = { 0 };
 	int supported = 0;
 	struct usb2_bot_completion completion = { 0 };
 	struct usb2_mass_capacity capacity = { 0 };
@@ -266,6 +276,19 @@ int main(void)
 	assert(usb2_mass_decode_logical_geometry(USB2_MASS_GEOMETRY_RC16,
 	    rc16_3tib, sizeof(rc16_3tib), &logical16) == USB2_OK &&
 	    logical16.bytes == UINT64_C(3298534883328));
+	assert(usb2_mass_decode_vpd_block_limits(vpd_limits,
+	    sizeof(vpd_limits), &limits) == USB2_OK);
+	assert(limits.optimal_granularity == 8 && limits.maximum_length == 1024 &&
+	    limits.optimal_length == 256);
+	assert(usb2_mass_decode_vpd_block_limits(vpd_limits_extended,
+	    sizeof(vpd_limits_extended), &limits) == USB2_OK);
+	assert(limits.optimal_granularity == 16 && !limits.maximum_length &&
+	    limits.optimal_length == 512);
+	/* A different VPD metadata page does not replace block limits. */
+	assert(usb2_mass_decode_vpd_block_limits(vpd_minimal,
+	    sizeof(vpd_minimal), &limits) == USB2_UNSUPPORTED);
+	assert(limits.optimal_granularity == 16 && !limits.maximum_length &&
+	    limits.optimal_length == 512);
 	puts("USB2 BOT candidate/status, SCSI capacity, metadata requests, replies, VPD and sense passed");
 	return 0;
 }

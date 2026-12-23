@@ -114,6 +114,13 @@ write emergency output, or attach a terminal. See
 The console fixture checks feature-dependent field validity and a normal
 132-column, 43-row console.
 
+The common console helper also describes the reported text grid of
+port zero, preserving a present zero dimension separately from an
+absent size. Nonzero rows and columns yield a nominal character
+cell count, not a byte buffer size, device readiness, resize event
+or allocation. No default dimensions are fabricated. Ordinary
+fixtures cover 132×43, 80×25, partial and absent size reports.
+
 ## VirtIO 9P read-only metadata preparation (not enabled)
 
 The CPU-only 9P2000.L wire helper prepares version negotiation
@@ -138,6 +145,25 @@ sh releasetools/test_virtio_9p_core.sh
 This checks standard version and metadata messages, an ordinary file
 larger than 4 GiB, and the actual ELF32 core object. Runtime in QEMU or
 bhyve and native filesystem integration remain future work.
+
+The common metadata helper additionally summarizes an already
+decoded 9P2000.L attribute record as a descriptive regular file,
+directory, symlink, other or unknown kind and an optional reported
+byte size. It uses the wire type-bit values rather than native mode
+constants and distinguishes a missing size from a reported zero.
+No permissions, object identities, link targets or paths are
+interpreted, and no server, file or transport operation is performed.
+Wire type reference:
+[Linux v6.12 stat UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/stat.h).
+
+A separate optional timestamp decoder preserves the wire 64-bit
+seconds and a checked nanosecond fraction for access, modification,
+change and birth times present in an already supplied reply.
+Absent time fields remain absent. It does not change the fixed
+request mask, convert to native time, interpret host/guest clock
+trust, or access a file, server or transport. Fixtures include
+fractional times and reported seconds beyond 2038. Wire layout:
+[Linux v6.12 9P structures](https://github.com/torvalds/linux/blob/v6.12/include/net/9p/9p.h).
 
 ## VirtIO-SCSI disk metadata preparation (not enabled)
 

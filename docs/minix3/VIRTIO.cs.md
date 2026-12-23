@@ -112,6 +112,14 @@ nepřipojuje terminál. Viz
 [VirtIO 1.3, oddíl 5.3](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
 Test konzole ověřuje platnost polí podle příznaků a běžný rozměr 132×43.
 
+Pomocná funkce společné konzole navíc popíše ohlášenou textovou
+mřížku portu nula a odliší přítomný nulový rozměr od chybějícího
+údaje. Nenulový počet řádků a sloupců určí nominální počet
+znakových buněk, nikoli bajtovou velikost zásobníku, připravenost
+zařízení, událost změny velikosti nebo alokaci. Výchozí rozměry
+se nevymýšlejí. Běžné testy pokrývají 132×43, 80×25, dílčí
+a chybějící rozměry.
+
 ## Příprava metadat VirtIO 9P pouze pro čtení (nezapnutá)
 
 CPU pomocná část protokolu 9P2000.L připravuje vyjednání verze
@@ -136,6 +144,24 @@ sh releasetools/test_virtio_9p_core.sh
 Test ověřuje běžné verze a metadata, soubor větší než 4 GiB a
 produkční objekt ELF32. Běh v QEMU nebo bhyve a integrace souborového
 systému zůstávají další etapou.
+
+Společná pomocná funkce navíc shrnuje již dekódované atributy 9P2000.L
+jako popis obyčejného souboru, adresáře, symbolického odkazu, jiného či
+neznámého typu a volitelnou ohlášenou velikost v bajtech. Používá
+typové bity přenosového formátu místo nativních konstant a rozlišuje
+chybějící velikost od ohlášené nuly. Neinterpretuje oprávnění,
+identitu objektu, cíl odkazu ani cestu a neprovádí operace se
+serverem, souborem ani přenosem. Reference typových bitů:
+[Linux v6.12 stat UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/stat.h).
+
+Samostatný volitelný dekodér časových údajů zachová 64bitové sekundy
+přenosového formátu a ověřený nanosekundový zlomek pro přítomné časy
+přístupu, změny obsahu, změny atributů a vzniku v již dodané odpovědi.
+Chybějící údaje zůstanou nepřítomné. Nemění pevnou masku požadavku,
+nepřevádí čas na nativní typ, neposuzuje důvěryhodnost hodin a
+nepřistupuje k souboru, serveru ani přenosu. Testy obsahují zlomkové
+časy i ohlášené sekundy přesahující rok 2038. Reference rozložení:
+[Linux v6.12 struktury 9P](https://github.com/torvalds/linux/blob/v6.12/include/net/9p/9p.h).
 
 ## Příprava metadat disku VirtIO-SCSI (nezapnutá)
 

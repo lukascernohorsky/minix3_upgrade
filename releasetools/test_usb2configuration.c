@@ -88,6 +88,31 @@ int main(void)
 	};
 	struct usb2_cdc_ethernet_descriptor ethernet = { 0 };
 	struct usb2_cdc_ecm_group ecm = { 0 };
+	/* Ordinary UVC 1.1 48 MHz, and UVC 1.0 27 MHz control headers. */
+	const uint8_t uvc11[] = {13, 0x24, 1, 0x10, 1, 64, 0,
+	    0, 0x6c, 0xdc, 2, 1, 1};
+	const uint8_t uvc10[] = {13, 0x24, 1, 0, 1, 48, 0,
+	    0xc0, 0xfc, 0x9b, 1, 1, 2};
+	struct usb2_uvc_vc_header video = { 0 };
+	const uint8_t yuy2[] = {27, 0x24, 4, 1, 1, 'Y','U','Y','2',
+	    0,0,0x10,0,0x80,0,0,0xaa,0,0x38,0x9b,0x71,
+	    16,1,0,0,0,0};
+	const uint8_t nv12[] = {27, 0x24, 4, 2, 1, 'N','V','1','2',
+	    0,0,0x10,0,0x80,0,0,0xaa,0,0x38,0x9b,0x71,
+	    12,1,0,0,0,0};
+	const uint8_t mjpeg[] = {11, 0x24, 6, 3, 1, 0, 1, 0, 0, 0, 0};
+	/* Standard 640x480 uncompressed and 320x240 MJPEG frame entries. */
+	const uint8_t vga_frame[] = {30,0x24,5,1,0,0x80,2,0xe0,1,
+	    0,0,0xca,8,0,0,0xca,8,0,0x60,9,0,0x15,0x16,5,0,1,
+	    0x15,0x16,5,0};
+	const uint8_t nv12_frame[] = {30,0x24,5,1,0,0x80,2,0xe0,1,
+	    0,0x80,0x97,6,0,0x80,0x97,6,0,8,7,0,0x15,0x16,5,0,1,
+	    0x15,0x16,5,0};
+	const uint8_t qvga_frame[] = {30,0x24,7,1,0,0x40,1,0xf0,0,
+	    0x40,0x42,0x0f,0,0x80,0x96,0x98,0,0,0x58,2,0,0x15,0x16,5,0,1,
+	    0x15,0x16,5,0};
+	struct usb2_uvc_format_metadata format = { 0 };
+	struct usb2_uvc_frame_metadata frame = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -254,6 +279,27 @@ int main(void)
 	assert(usb2_find_cdc_ecm_group(cdc_acm, sizeof(cdc_acm),
 	    0, 0, 1, &ecm) == USB2_UNSUPPORTED);
 	assert(ecm.data.alternate == 1 && ecm.bulk_input.address == 0x82);
-	puts("USB2 configuration, interface, endpoint, HID and CDC class metadata passed");
+	assert(usb2_decode_uvc_vc_header(uvc11, sizeof(uvc11), &video) == USB2_OK);
+	assert(video.version_bcd == 0x0110 && video.class_total_length == 64 &&
+	    video.clock_hz == 48000000 && video.streaming_interface == 1);
+	assert(usb2_decode_uvc_vc_header(uvc10, sizeof(uvc10), &video) == USB2_OK);
+	assert(video.version_bcd == 0x0100 && video.class_total_length == 48 &&
+	    video.clock_hz == 27000000 && video.streaming_interface == 2);
+	assert(usb2_decode_uvc_format_metadata(yuy2, sizeof(yuy2), &format) == USB2_OK);
+	assert(format.kind == USB2_UVC_FORMAT_YUY2 && format.format_index == 1 &&
+	    format.bits_per_pixel == 16 && format.default_frame == 1 && format.frame_count == 1);
+	assert(usb2_decode_uvc_frame_metadata(vga_frame, sizeof(vga_frame),
+	    format.kind, &frame) == USB2_OK && frame.width == 640 && frame.height == 480);
+	assert(usb2_decode_uvc_format_metadata(nv12, sizeof(nv12), &format) == USB2_OK);
+	assert(format.kind == USB2_UVC_FORMAT_NV12 && format.format_index == 2 &&
+	    format.bits_per_pixel == 12);
+	assert(usb2_decode_uvc_frame_metadata(nv12_frame, sizeof(nv12_frame),
+	    format.kind, &frame) == USB2_OK && frame.frame_index == 1);
+	assert(usb2_decode_uvc_format_metadata(mjpeg, sizeof(mjpeg), &format) == USB2_OK);
+	assert(format.kind == USB2_UVC_FORMAT_MJPEG && format.format_index == 3 &&
+	    !format.bits_per_pixel);
+	assert(usb2_decode_uvc_frame_metadata(qvga_frame, sizeof(qvga_frame),
+	    format.kind, &frame) == USB2_OK && frame.width == 320 && frame.height == 240);
+	puts("USB2 configuration, interface, endpoint, HID, CDC and UVC class metadata passed");
 	return 0;
 }

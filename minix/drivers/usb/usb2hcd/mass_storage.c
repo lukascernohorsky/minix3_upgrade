@@ -332,7 +332,7 @@ usb2_mass_decode_inquiry(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
-/* Both VPD metadata decoders interpret the same complete page header. */
+/* VPD metadata decoders interpret the same complete page header. */
 static enum usb2_result
 decode_vpd_header(const uint8_t *data, size_t length, uint8_t page,
     size_t *payload_length)
@@ -390,6 +390,32 @@ usb2_mass_vpd_page_supported(const struct usb2_mass_vpd_pages *pages,
 	if (!pages || !supported || page > UINT8_MAX)
 		return USB2_INVALID;
 	*supported = (pages->bitmap[page / 8] & (1U << (page % 8))) != 0;
+	return USB2_OK;
+}
+
+/* The initial block-count fields are shared by the original SBC-2
+ * layout and later extended block limits pages. Interpret only that
+ * common prefix of a complete direct-access reply, never its I/O policy.
+ */
+enum usb2_result
+usb2_mass_decode_vpd_block_limits(const uint8_t *data, size_t length,
+    struct usb2_mass_vpd_block_limits *out)
+{
+	struct usb2_mass_vpd_block_limits limits = { 0 };
+	size_t page_length;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = decode_vpd_header(data, length, 0xb0U, &page_length);
+	if (result != USB2_OK)
+		return result;
+	if (data[0] != 0 || page_length < 12)
+		return USB2_UNSUPPORTED;
+	limits.optimal_granularity = (uint16_t)(((uint16_t)data[6] << 8) | data[7]);
+	limits.maximum_length = big32(data + 8);
+	limits.optimal_length = big32(data + 12);
+	*out = limits;
 	return USB2_OK;
 }
 

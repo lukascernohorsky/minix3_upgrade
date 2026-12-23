@@ -223,6 +223,40 @@ enum usb2_result usb2_decode_cdc_ethernet_descriptor(const uint8_t *, size_t,
 enum usb2_result usb2_find_cdc_ethernet_descriptor(const uint8_t *, size_t,
 	unsigned, unsigned, struct usb2_cdc_ethernet_descriptor *);
 
+/* Single-interface UVC 1.0/1.1 VideoControl header metadata only.
+ * The class total length is advertised, not a received buffer length.
+ * No interface selection, stream setup or camera activation.
+ */
+#define USB2_UVC_SINGLE_VC_HEADER_SIZE 13U
+struct usb2_uvc_vc_header {
+	uint16_t version_bcd, class_total_length;
+	uint32_t clock_hz;
+	uint8_t streaming_interface;
+};
+enum usb2_result usb2_decode_uvc_vc_header(const uint8_t *, size_t,
+	struct usb2_uvc_vc_header *);
+
+/* Conventional uncompressed and MJPEG VideoStreaming descriptor metadata.
+ * These are descriptions of advertised formats, never stream parameters.
+ */
+enum usb2_uvc_format_kind {
+	USB2_UVC_FORMAT_YUY2, USB2_UVC_FORMAT_NV12, USB2_UVC_FORMAT_MJPEG
+};
+struct usb2_uvc_format_metadata {
+	enum usb2_uvc_format_kind kind;
+	uint8_t format_index, frame_count, default_frame, bits_per_pixel;
+};
+struct usb2_uvc_frame_metadata {
+	uint16_t width, height;
+	uint8_t frame_index;
+};
+enum usb2_result usb2_decode_uvc_format_metadata(const uint8_t *, size_t,
+	struct usb2_uvc_format_metadata *);
+enum usb2_result usb2_decode_uvc_frame_metadata(const uint8_t *, size_t,
+	enum usb2_uvc_format_kind, struct usb2_uvc_frame_metadata *);
+
+
+
 /* Narrow ECM function group metadata for a single control/data Union,
  * idle data alternate zero and one explicit nonzero data alternate.
  * Endpoint descriptors are raw advertised fields, not transfer setup.
@@ -406,6 +440,18 @@ enum usb2_result usb2_mass_decode_vpd_pages(const uint8_t *, size_t,
 	struct usb2_mass_vpd_pages *);
 enum usb2_result usb2_mass_vpd_page_supported(const struct usb2_mass_vpd_pages *,
 	unsigned, int *);
+
+/* Common direct-access block limits VPD page (0xb0) fields. Values
+ * are advertised logical block counts, not a local transfer policy;
+ * zero maximum means no reported bound, not an unlimited capability.
+ */
+struct usb2_mass_vpd_block_limits {
+	uint16_t optimal_granularity;
+	uint32_t maximum_length, optimal_length;
+};
+
+enum usb2_result usb2_mass_decode_vpd_block_limits(const uint8_t *, size_t,
+	struct usb2_mass_vpd_block_limits *);
 
 /* Narrow VPD unit-serial (page 0x80) textual metadata from a complete,
  * CPU-owned reply. Explicit lengths exclude the four-byte page header.

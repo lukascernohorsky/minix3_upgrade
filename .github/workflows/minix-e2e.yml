@@ -163,6 +163,7 @@ jobs:
           sh releasetools/test_pci_dma_fence.sh
           sh releasetools/test_vm_dma_lease.sh
           sh releasetools/test_at_dma_prdt.sh
+          sh releasetools/test_usb2hcd.sh
           USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh
           sh releasetools/test_usb2_i386_compile.sh
           ALE_UBSAN=1 sh releasetools/test_ale_probe.sh
@@ -176,6 +177,10 @@ jobs:
           NVME_IDENTITY_UBSAN=1 sh releasetools/test_nvme_identity.sh
           sh releasetools/test_acpi_battery_metadata.sh
           ACPI_BATTERY_UBSAN=1 sh releasetools/test_acpi_battery_metadata.sh
+          sh releasetools/test_acpi_power_status_metadata.sh
+          ACPI_POWER_STATUS_UBSAN=1 sh releasetools/test_acpi_power_status_metadata.sh
+          sh releasetools/test_acpi_thermal_metadata.sh
+          ACPI_THERMAL_UBSAN=1 sh releasetools/test_acpi_thermal_metadata.sh
           sh releasetools/test_gma945_metadata.sh
           GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh
           python3 releasetools/test_at_wini_probe.py

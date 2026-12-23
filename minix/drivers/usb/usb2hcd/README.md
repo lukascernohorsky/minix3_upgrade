@@ -692,6 +692,48 @@ changed: the normalized result is informational, not permission to
 read, write, bind or register a medium. No command generation,
 transport, DMA or IRQ is added.
 
+## Stage 28: passive SCSI block limits VPD metadata
+
+The block limits page (0xb0) for ordinary direct-access units reports
+three common logical-block-count fields: preferred granularity, maximum
+length and preferred length. The decoder shares the complete VPD page
+check and interprets only this common prefix, including in longer page
+layouts. A zero maximum is no reported limit, not permission to issue
+an unrestricted transfer. Normal fixtures cover the original 12-byte
+payload and an extended 60-byte payload. Other fields remain opaque.
+The field layout follows the [T10 SBC-2 block limits proposal](https://www.t10.org/ftp/t10/document.03/03-028r2.pdf).
+No I/O policy, disk access, command creation, transport or hardware
+activation is changed.
+
+## Stage 29: passive UVC VideoControl header metadata
+
+For future webcam support the common configuration metadata layer now
+interprets a complete standard UVC 1.0/1.1 VideoControl header for one
+advertised video streaming interface. The returned fields are the BCD
+class revision, advertised class descriptor length, clock frequency,
+and streaming interface number. They are descriptive only: the caller
+must already know the descriptor's class context, and no association,
+format negotiation, camera control, image capture or streaming is
+implemented. The byte layout is independently interpreted using the
+[USB-IF UVC document set](https://www.usb.org/documents?search=Video+Class)
+and [NetBSD 11's descriptor reference](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/usb/uvideoreg.h).
+Normal fixtures cover UVC 1.0 and 1.1 at conventional clock rates. No
+live requests, transport, DMA, IRQ or startup changes.
+
+## Stage 30: passive UVC format and frame descriptions
+
+The CPU-only VideoStreaming metadata helpers recognize conventional
+YUY2 and NV12 uncompressed format GUIDs, plus the MJPEG format subtype.
+They report declared format and default frame indices and frame counts.
+For a corresponding uncompressed or MJPEG frame descriptor, the common
+dimensions prefix supplies the advertised width, height and frame
+index; the layout length is checked but timing and frame buffer size
+information stays opaque. No dimensions are used to allocate memory,
+select a mode, negotiate a stream, or interpret image bytes. Ordinary
+fixtures cover YUY2 and NV12 VGA descriptions and QVGA MJPEG. The
+layout reference is the same pinned NetBSD 11 descriptor header from
+stage 29. This is not a webcam driver or runtime capture support.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run

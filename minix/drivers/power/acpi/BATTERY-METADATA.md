@@ -29,10 +29,23 @@ The independent unknown flag distinguishes unavailable time from a known
 zero result. Last-full capacity is not needed for this estimate. Charging,
 idle, unknown unit/state, missing measurements and zero drain rate do
 not yield a duration. This is a constant-rate projection of reported
-values rather than measured battery life; it is not an alarm, a charging
-estimate, a suspend/shutdown criterion, or a guarantee of how long the
-battery will last. It follows the factual ratio in ACPI 6.5 section
+values rather than measured battery life; it is not an alarm,
+a suspend/shutdown criterion, or a guarantee of how long the battery
+will last. It follows the factual ratio in ACPI 6.5 section
 3.9.3, figure 3.5, without importing upstream implementation code.
+
+An independent nominal charging projection uses the same snapshot only
+when charging, with known positive rate and known nonzero historical
+last-full capacity that is not less than remaining capacity. It divides
+the difference by the current charge rate and truncates to seconds.
+The result is a hypothetical constant-rate duration to the historical
+last-full value, not a firmware charging target or measured time to
+completion. The estimate is omitted for unknown inputs, idle or
+discharging, and conflicting capacity values. Known zero at the
+historical last-full value is not a declaration that charging is complete.
+Actual rate, charge limits and taper may vary. This is local diagnostic
+arithmetic using the ACPI 6.5 chapter 10 scalar units, not an ACPI
+charging-time operation, request, alarm, or power policy.
 
 Independent implementation follows the factual scalar fields in
 [ACPI specification 6.5 chapter 10](https://uefi.org/specs/ACPI/6.5/10_Power_Source_and_Power_Meter_Devices.html)
