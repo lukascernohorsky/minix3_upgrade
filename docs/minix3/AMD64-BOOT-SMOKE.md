@@ -6,6 +6,16 @@ This isolated development test is a deliberately small step toward native
 amd64 MINIX boot. It is not a kernel, release or installer. It does not relax
 `build.sh`'s amd64 qualification gate or change the i386 build or bootloader.
 
+## Verified development status
+
+The latest verified experimental common checkpoint is [AMD64 CI #104 (2/2 jobs)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51360831862) at `aa173a3201a8190e1f84f543b8a7642b7a23464d`. It includes stable i386 [CI #105 (19/19 jobs)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) at `ef00fc47dbb45ac85d0a196c139ded0420b527b1`.
+
+- Standalone bmake checks cover 18 existing machine-independent driver-core sources per target model, deterministic archives and typed archive links.
+- Verified library groups cover bit operations, strings/radix64, sorting, extended-precision classification, disklabel checksums, narrow/wide lengths, wide-character searches/comparison and `swab`. They qualify build/link and selected host function checks, not a complete guest.
+- QEMU confirmed all 11 ordered serial stages of the known experimental payload. Full native kernel boot, userland, IPC and installer remain unqualified.
+
+**Pending candidate:** [AMD64 CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464381971) tests commit `19ce0427de4ff71fa27df136292631a4cca04a40` on Ubuntu 24.04 including `abs/labs/llabs/imaxabs` and `div/ldiv/lldiv/imaxdiv`. Wide division on i386 is currently compile-only. The new CI result is not yet known; i386 [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) is independent. These isolated checks cannot establish a stable native 64-bit release.
+
 ## Run
 
 With x86-64 GCC and GNU binutils (ELF x86-64 and i386pep emulations):
