@@ -210,6 +210,16 @@ sources per architecture also compile; the amd64 host test checks
 ordinary finite, signed zero, subnormal, infinite and NaN values.
 These are user-space host checks, not a native MINIX libc or boot test.
 
+Seven additional native IPC layouts now cover clock requests/replies,
+file timestamps, system-control reply/information and VM resource usage.
+LP64 addresses, lengths, signed status and native long fields keep their
+full widths; clock seconds remain 64-bit, while grant IDs, endpoint IDs,
+file descriptors and flags stay 32-bit. All i386 offsets are unchanged.
+Host tests now check 78 actual payload layouts (75 migrated, one already
+native, two incompatible) and compile 62 production i386 consumers.
+This does not qualify execution of native services or widen existing
+fixed-width protocol fields.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

@@ -1588,7 +1588,11 @@ typedef struct {
 	int now;		/* non-zero for immediate, 0 for adjtime */
 	clockid_t clock_id;
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lsys_krn_sys_settime;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_settime);
 
@@ -1692,8 +1696,15 @@ _ASSERT_MSG_SIZE(mess_lsys_mib_register);
 
 typedef struct {
 	uint32_t	req_id;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	ssize_t		status;
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t		padding[48];
+#endif
 } mess_lsys_mib_reply;
 _ASSERT_MSG_SIZE(mess_lsys_mib_reply);
 
@@ -1821,10 +1832,17 @@ _ASSERT_MSG_SIZE(mess_lsys_vm_map_phys);
 
 typedef struct {
 	endpoint_t	endpt;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes	addr;
 	int		children;
 
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
 	uint8_t		padding[44];
+#endif
 } mess_lsys_vm_rusage;
 _ASSERT_MSG_SIZE(mess_lsys_vm_rusage);
 
@@ -1856,7 +1874,11 @@ _ASSERT_MSG_SIZE(mess_lsys_vm_vmremap);
 
 typedef struct {
 	size_t		oldlen;
+#ifdef __LP64__
+	uint8_t padding[48];
+#else
 	uint8_t		padding[52];
+#endif
 } mess_mib_lc_sysctl;
 _ASSERT_MSG_SIZE(mess_mib_lc_sysctl);
 
@@ -1881,10 +1903,20 @@ typedef struct {
 	uint32_t	req_id;
 	uint32_t	root_id;
 	cp_grant_id_t	name_grant;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	size_t		name_size;
 	cp_grant_id_t	desc_grant;
+#ifdef __LP64__
+	uint8_t align64_1[4];
+#endif
 	size_t		desc_size;
+#ifdef __LP64__
+	uint8_t padding[16];
+#else
 	uint8_t		padding[32];
+#endif
 } mess_mib_lsys_info;
 _ASSERT_MSG_SIZE(mess_mib_lsys_info);
 
@@ -2077,7 +2109,11 @@ typedef struct {
 
 	long nsec;
 
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t padding[44];
+#endif
 } mess_pm_lc_time;
 _ASSERT_MSG_SIZE(mess_pm_lc_time);
 
@@ -2739,7 +2775,9 @@ typedef struct {
 	char *name;
 	int fd;
 	int flags;
+#ifndef __LP64__
 	uint8_t padding[16];
+#endif
 } mess_vfs_utimens;
 _ASSERT_MSG_SIZE(mess_vfs_utimens);
 

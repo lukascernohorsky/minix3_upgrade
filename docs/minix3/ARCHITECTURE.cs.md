@@ -209,6 +209,16 @@ test amd64 kontroluje konečné hodnoty, znaménko nuly, subnormální
 hodnoty, nekonečno a NaN. Jde o hostitelské testy uživatelského prostoru,
 nikoli o kvalifikaci vlastní libc ani boot MINIXu.
 
+Sedm dalších nativních IPC rozložení se týká požadavků a odpovědí
+hodin, souborových časů, odpovědí a informací sysctl a využití prostředků
+VM. LP64 adresy, délky, stav se znaménkem i nativní long mají plnou
+šířku; sekundy zůstávají 64bitové, zatímco granty, endpointy,
+deskriptory souborů a příznaky zůstávají 32bitové. Všechny offsety i386
+jsou nezměněny. Hostitelské testy nyní kontrolují 78 skutečných
+rozložení (75 migrovaných, jedno dříve nativní, dvě nekompatibilní) a
+překládají 62 produkčních klientů i386. Tím není kvalifikován běh
+nativních služeb ani rozšířena existující pole protokolu s pevnou šířkou.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

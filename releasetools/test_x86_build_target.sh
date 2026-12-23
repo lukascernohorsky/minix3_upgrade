@@ -140,6 +140,13 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_lc_vm_brk"]=56;
             expected["mess_lc_vm_shm_unmap"]=56;
             expected["mess_lsys_getsysinfo"]=56;
+            expected["mess_lsys_krn_sys_settime"]=56;
+            expected["mess_lsys_mib_reply"]=56;
+            expected["mess_lsys_vm_rusage"]=56;
+            expected["mess_mib_lc_sysctl"]=56;
+            expected["mess_mib_lsys_info"]=56;
+            expected["mess_pm_lc_time"]=56;
+            expected["mess_vfs_utimens"]=56;
         }
         /^typedef struct \{/ { capture=1; block=$0; next }
         capture {
@@ -154,7 +161,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 71) exit 1 }
+        END { if (count != 78) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -687,6 +694,58 @@ OFF(mess_lsys_getsysinfo, where, 4, 8);
 WIDTH(mess_lsys_getsysinfo, where);
 OFF(mess_lsys_getsysinfo, size, 8, 16);
 WIDTH(mess_lsys_getsysinfo, size);
+OFF(mess_lsys_krn_sys_settime, sec, 0, 0);
+FIXED_WIDTH(mess_lsys_krn_sys_settime, sec, 64);
+OFF(mess_lsys_krn_sys_settime, nsec, 8, 8);
+WIDTH(mess_lsys_krn_sys_settime, nsec);
+OFF(mess_lsys_krn_sys_settime, now, 12, 16);
+FIXED_WIDTH(mess_lsys_krn_sys_settime, now, 32);
+OFF(mess_lsys_krn_sys_settime, clock_id, 16, 20);
+FIXED_WIDTH(mess_lsys_krn_sys_settime, clock_id, 32);
+OFF(mess_lsys_mib_reply, req_id, 0, 0);
+FIXED_WIDTH(mess_lsys_mib_reply, req_id, 32);
+OFF(mess_lsys_mib_reply, status, 4, 8);
+WIDTH(mess_lsys_mib_reply, status);
+OFF(mess_lsys_vm_rusage, endpt, 0, 0);
+FIXED_WIDTH(mess_lsys_vm_rusage, endpt, 32);
+OFF(mess_lsys_vm_rusage, addr, 4, 8);
+WIDTH(mess_lsys_vm_rusage, addr);
+OFF(mess_lsys_vm_rusage, children, 8, 16);
+FIXED_WIDTH(mess_lsys_vm_rusage, children, 32);
+OFF(mess_mib_lc_sysctl, oldlen, 0, 0);
+WIDTH(mess_mib_lc_sysctl, oldlen);
+OFF(mess_mib_lsys_info, req_id, 0, 0);
+FIXED_WIDTH(mess_mib_lsys_info, req_id, 32);
+OFF(mess_mib_lsys_info, root_id, 4, 4);
+FIXED_WIDTH(mess_mib_lsys_info, root_id, 32);
+OFF(mess_mib_lsys_info, name_grant, 8, 8);
+FIXED_WIDTH(mess_mib_lsys_info, name_grant, 32);
+OFF(mess_mib_lsys_info, name_size, 12, 16);
+WIDTH(mess_mib_lsys_info, name_size);
+OFF(mess_mib_lsys_info, desc_grant, 16, 24);
+FIXED_WIDTH(mess_mib_lsys_info, desc_grant, 32);
+OFF(mess_mib_lsys_info, desc_size, 20, 32);
+WIDTH(mess_mib_lsys_info, desc_size);
+OFF(mess_pm_lc_time, sec, 0, 0);
+FIXED_WIDTH(mess_pm_lc_time, sec, 64);
+OFF(mess_pm_lc_time, nsec, 8, 8);
+WIDTH(mess_pm_lc_time, nsec);
+OFF(mess_vfs_utimens, atime, 0, 0);
+FIXED_WIDTH(mess_vfs_utimens, atime, 64);
+OFF(mess_vfs_utimens, mtime, 8, 8);
+FIXED_WIDTH(mess_vfs_utimens, mtime, 64);
+OFF(mess_vfs_utimens, ansec, 16, 16);
+WIDTH(mess_vfs_utimens, ansec);
+OFF(mess_vfs_utimens, mnsec, 20, 24);
+WIDTH(mess_vfs_utimens, mnsec);
+OFF(mess_vfs_utimens, len, 24, 32);
+WIDTH(mess_vfs_utimens, len);
+OFF(mess_vfs_utimens, name, 28, 40);
+WIDTH(mess_vfs_utimens, name);
+OFF(mess_vfs_utimens, fd, 32, 48);
+FIXED_WIDTH(mess_vfs_utimens, fd, 32);
+OFF(mess_vfs_utimens, flags, 36, 52);
+FIXED_WIDTH(mess_vfs_utimens, flags, 32);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -736,7 +795,23 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/lib/libc/sys/brk.c minix/lib/libsys/getsysinfo.c \
     minix/servers/ipc/sem.c minix/servers/ipc/shm.c \
     minix/lib/libc/sys/mmap.c minix/servers/vm/break.c \
-    minix/servers/vm/mmap.c; do
+    minix/servers/vm/mmap.c \
+    minix/lib/libc/sys/clock_getres.c \
+    minix/lib/libc/sys/gettimeofday.c \
+    minix/lib/libc/sys/futimens.c \
+    minix/lib/libc/sys/futimes.c \
+    minix/lib/libc/sys/lutimes.c \
+    minix/lib/libc/sys/utimensat.c \
+    minix/lib/libc/sys/utimes.c \
+    minix/lib/libc/sys/__sysctl.c \
+    minix/lib/libsys/sys_settime.c \
+    minix/lib/libsys/vm_getrusage.c \
+    minix/lib/libsys/rmib.c \
+    minix/servers/pm/time.c \
+    minix/servers/vfs/time.c \
+    minix/servers/vm/utility.c \
+    minix/servers/mib/main.c \
+    minix/servers/mib/remote.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM ;; esac
     case "$src" in */gcov.c) set -- "$@" -DUSE_COVERAGE ;; esac
