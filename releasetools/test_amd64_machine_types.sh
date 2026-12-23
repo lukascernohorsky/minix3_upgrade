@@ -1095,3 +1095,105 @@ C_BIT_RUN
     "$work/popcount3264.o" "$work/popcount6464.o" -o "$work/bit-runtime"
 "$work/bit-runtime"
 echo 'Actual ELF32/ELF64 public bit-scan and population-count library objects and native numeric smoke passed'
+
+# Public declarations of existing memory/string helpers, as in pinned
+# NetBSD. Compile real source objects on both models and host-smoke the
+# native implementations with the actual native memcpy leaf object.
+for target in "32 i386" "64 amd64"; do
+    set -- $target
+    for src in lib/libc/string/mempcpy.c common/lib/libc/string/strchrnul.c \
+        lib/libc/string/wmemcpy.c lib/libc/string/wmempcpy.c; do
+        obj="$work/${src##*/}-$1.o"
+        "${CC:-cc}" -m"$1" -std=gnu99 -O2 -Werror -Wall -Wextra \
+            -Wmissing-prototypes -Wstrict-prototypes -ffreestanding -fno-builtin \
+            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+            -I"$work/$2" -Iminix/include -Iinclude -Isys -Ilib/libc/include \
+            -c "$src" -o "$obj"
+        LC_ALL=C "${READELF:-readelf}" -h "$obj" | grep -Eq "Class:[[:space:]]+ELF$1"
+    done
+    cat > "$work/strings-public.c" <<'C_STR_PUBLIC'
+#include <string.h>
+#include <wchar.h>
+void *(*byte_copy_end)(void *, const void *, size_t) = mempcpy;
+char *(*find_or_end)(const char *, int) = strchrnul;
+wchar_t *(*wide_copy_end)(wchar_t *, const wchar_t *, size_t) = wmempcpy;
+C_STR_PUBLIC
+    "${CC:-cc}" -m"$1" -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding -fno-builtin \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c "$work/strings-public.c" -o "$work/strings-public$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/strings-public$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+done
+
+cat > "$work/strings-end-runtime.c" <<'C_STR_RUN'
+#include <string.h>
+#include <wchar.h>
+void *(*volatile copy_end)(void *, const void *, size_t) = mempcpy;
+char *(*volatile find_end)(const char *, int) = strchrnul;
+wchar_t *(*volatile wide_end)(wchar_t *, const wchar_t *, size_t) = wmempcpy;
+
+int main(void)
+{
+    const unsigned char src[] = {0, 0x7f, 0x80, 0xff};
+    unsigned char dst[] = {1, 2, 3, 4, 5};
+    const char text[] = "abc";
+    const wchar_t wide_src[] = {L'A', 0x010d, L'Z'};
+    wchar_t wide_dst[] = {L'x', L'y', L'z', L'!'};
+    size_t i;
+    if (copy_end(dst, src, 0) != dst || dst[0] != 1 ||
+        copy_end(dst, src, sizeof(src)) != dst + sizeof(src))
+        return 1;
+    for (i = 0; i < sizeof(src); i++)
+        if (dst[i] != src[i])
+            return 2;
+    if (dst[4] != 5 || find_end(text, 'b') != text + 1 ||
+        find_end(text, 'z') != text + 3 || find_end(text, 0) != text + 3)
+        return 3;
+    if (wide_end(wide_dst, wide_src, 0) != wide_dst || wide_dst[0] != L'x' ||
+        wide_end(wide_dst, wide_src, 3) != wide_dst + 3)
+        return 4;
+    for (i = 0; i < 3; i++)
+        if (wide_dst[i] != wide_src[i])
+            return 5;
+    return wide_dst[3] != L'!';
+}
+C_STR_RUN
+"${CC:-cc}" -m64 -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding -fno-builtin \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/strings-end-runtime.c" -o "$work/strings-end-runtime.o"
+"${CC:-cc}" -m64 "$work/strings-end-runtime.o" \
+    "$work/mempcpy.c-64.o" "$work/strchrnul.c-64.o" \
+    "$work/wmemcpy.c-64.o" "$work/wmempcpy.c-64.o" \
+    "$work/asm64/memcpy.S.o" -o "$work/strings-end-runtime"
+"$work/strings-end-runtime"
+echo 'Actual ELF32/ELF64 public memory and string helpers with native dependency and ordinary host smoke passed'
+
+# Revisit the ordinary libc source cohort from the preceding native PRs.
+# GCC analyzer is checked independently of the strict normal compile
+# above; compilers without that optional pass continue the normal tests.
+for target in "32 i386" "64 amd64"; do
+    set -- $target
+    if printf 'int portability_check(void) { return 0; }\n' |
+        "${CC:-cc}" -m"$1" -x c -Werror -fanalyzer -c - -o "$work/analyzer-probe$1.o" \
+        > "$work/analyzer-probe$1.log" 2>&1; then
+        for src in lib/libc/string/mempcpy.c common/lib/libc/string/strchrnul.c \
+            lib/libc/string/wmemcpy.c lib/libc/string/wmempcpy.c \
+            lib/libc/gen/basename.c lib/libc/gen/dirname.c \
+            lib/libc/stdlib/qsort.c lib/libc/stdlib/bsearch.c \
+            lib/libc/stdlib/a64l.c lib/libc/stdlib/l64a.c \
+            common/lib/libc/string/ffs.c common/lib/libc/string/ffsl.c \
+            common/lib/libc/string/ffsll.c common/lib/libc/string/popcount32.c \
+            common/lib/libc/string/popcount64.c; do
+            "${CC:-cc}" -m"$1" -std=gnu99 -O0 -Werror -Wall -Wextra -fanalyzer \
+                -ffreestanding -fno-builtin -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+                -DHAVE_BASENAME=0 -DHAVE_DIRNAME=0 \
+                -I"$work/$2" -Iminix/include -Iinclude -Isys -Ilib/libc/include \
+                -c "$src" -o "$work/analyzed-$1-${src##*/}.o"
+            LC_ALL=C "${READELF:-readelf}" -h "$work/analyzed-$1-${src##*/}.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+        done
+        echo "ELF$1 ordinary libc compiler analyzer passed: 15 actual sources"
+    else
+        echo "ELF$1 optional compiler analyzer unavailable; strict normal compile still required"
+    fi
+done

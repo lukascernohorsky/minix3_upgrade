@@ -611,6 +611,32 @@ ani neprovádí ověření dostupnosti hardwarových instrukcí,
 cílového IPC, oprávnění či běhu jádra. Produkční census
 IPC a omezení běhu se nemění.
 
+Veřejné hlavičky `string.h` a `wchar.h` nyní zpřístupňují
+již sestavovaná rozhraní libc `mempcpy`, `strchrnul` a
+`wmempcpy` podle připnutých deklarací NetBSD 11
+(654655e59c0a07a220db08a3e12954e2dd33b064). Žádná stávající
+signatura ani ABI i386 se nemění. Skutečné optimalizované
+zdroje `mempcpy.c`, `strchrnul.c`, `wmemcpy.c` a
+`wmempcpy.c` se překládají s cílovými hlavičkami jako
+ELF32 a ELF64 s fatálními varováními a kontrolou prototypů.
+Hostitelský test spojuje skutečné nativní objekty i nativní
+implementaci memcpy a ověřuje běžné kopírování bajtů a
+širokých znaků, ukazatele na konec, kopírování nulové
+délky a hledání znaku.
+
+Stejný vstupní test navíc spouští volitelný analyzátor
+překladače nad 15 skutečnými běžnými zdroji libc pro každý
+model: současné řetězcové funkce a dřívější skupiny
+textových cest, třídění, hledání, radix-64 a bitových
+operací. Překlad s analyzátorem GCC používá fatální
+varování, žádné nahrazení vestavěnými funkcemi a ověřuje
+každou třídu ELF. S GCC 14 prošlo 30 překladů analyzátorem
+bez diagnostiky. Překladač bez této volitelné kontroly
+musí nadále projít přísným běžným překladem
+a hostitelskými testy. Jde o vymezenou analýzu knihovny,
+nikoli statickou kontrolu celého systému nebo kvalifikaci
+běhu v cíli. Produkční census IPC a omezení běhu se nemění.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

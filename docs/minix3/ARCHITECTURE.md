@@ -590,6 +590,27 @@ native-width aliases. No hardware instruction availability, target
 IPC, privilege or kernel runtime is assumed or exercised.
 Production IPC census and runtime gate remain unchanged.
 
+Public `string.h` and `wchar.h` now expose the already built libc
+`mempcpy`, `strchrnul` and `wmempcpy` interfaces, following their
+pinned NetBSD 11 declarations (654655e59c0a07a220db08a3e12954e2dd33b064).
+No existing signature or i386 ABI changes. Actual optimized
+`mempcpy.c`, `strchrnul.c`, `wmemcpy.c` and `wmempcpy.c` compile
+against target headers as ELF32 and ELF64 with fatal warnings and
+prototype checks. The host smoke links these actual native objects
+and the native memcpy leaf, verifying ordinary byte and wide-character
+copying, end pointers, zero-length copying and character search.
+
+The same test entry point additionally invokes an optional compiler
+analyzer on 15 actual ordinary libc sources for each model: current
+string helpers and earlier lexical path, sorting, searching, radix-64
+and bit-operation cohorts. GCC analyzer compilation uses fatal
+warnings, no builtin substitution, and verifies each ELF class. On
+GCC 14 the 30 analyzer compilations pass without diagnostics. A
+compiler lacking that optional pass still must pass the strict
+normal compilation and host checks. This is a scoped library analysis,
+not a whole-system static review or target runtime qualification.
+Production IPC census and runtime gate remain unchanged.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing
