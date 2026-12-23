@@ -148,6 +148,15 @@ zaokrouhlení, příznaky výjimek a obnovu prostředí. Kontroluje se i
 rozložení ELF32; nejde zatím o sestavení cílové libm ani ověření
 přepínání FPU kontextu jádrem.
 
+První amd64 ELF assemblerová hlavička poskytuje nativní direktivy
+pro symboly, zarovnání a aliasy uživatelského prostoru. Dvacet dva
+existujících x86-64 libc assemblerových zdrojů pro aritmetiku, řetězce
+a pořadí bajtů se překládá do skutečných ELF64 objektů; hostitelský
+test ověřuje vybrané funkce a LP64 aritmetiku. i386 assembler se
+nemění a jeho existující `abs.S` se rovněž překládá. Jádro, standalone
+a profilování jsou výslovně odmítnuty do samostatného portování;
+nejde o implementaci systémových volání nebo vstupu do jádra.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

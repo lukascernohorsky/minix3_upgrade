@@ -151,6 +151,15 @@ rounding modes, exception flags, and environment restoration. ELF32
 header layout is also checked; this is not yet a target libm build or
 proof of kernel FPU context switching.
 
+An initial amd64 ELF assembler header now supplies native user-space
+entry, alignment, symbol-size and alias directives. Twenty-two existing
+x86-64 libc arithmetic, string and byte-order assembly sources compile
+as genuine ELF64 objects; a host smoke test exercises representative
+leaf functions and LP64 arithmetic. The i386 assembler is unchanged
+and its existing `abs.S` also compiles. Kernel, standalone and
+profiling assembly are explicitly rejected until separately ported;
+no syscall or kernel entry is implemented by this header.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

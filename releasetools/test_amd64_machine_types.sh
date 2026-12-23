@@ -250,3 +250,74 @@ C_RUNTIME
 "${CC:-cc}" -m64 "$work/fenv-runtime.o" "$work/fenv64.o" -o "$work/fenv-runtime"
 "$work/fenv-runtime"
 echo 'Actual ELF32/ELF64 libm header layouts and native x86-64 fenv host smoke passed'
+
+# Assemble actual architecture-specific libc leaf routines, keeping the
+# user-space-only amd64 entry macros separate from unported kernel assembly.
+mkdir "$work/asm64"
+for src in lib/libc/arch/x86_64/stdlib/*.S \
+    lib/libc/arch/x86_64/string/*.S \
+    common/lib/libc/arch/x86_64/gen/*.S \
+    common/lib/libc/arch/x86_64/string/*.S; do
+    obj="$work/asm64/${src##*/}.o"
+    "${CC:-cc}" -m64 -x assembler-with-cpp -DLIBC_SCCS -D__minix \
+        -I"$work/amd64" -Wa,--fatal-warnings,--noexecstack -c "$src" -o "$obj"
+    LC_ALL=C "${READELF:-readelf}" -h "$obj" | grep -Eq 'Class:[[:space:]]+ELF64'
+    LC_ALL=C "${READELF:-readelf}" -h "$obj" | grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64'
+done
+"${CC:-cc}" -m32 -x assembler-with-cpp -DLIBC_SCCS -D__minix \
+    -I"$work/i386" -Wa,--fatal-warnings,--noexecstack \
+    -c lib/libc/arch/i386/stdlib/abs.S -o "$work/abs32.o"
+LC_ALL=C "${READELF:-readelf}" -h "$work/abs32.o" | grep -Eq 'Class:[[:space:]]+ELF32'
+# Unsupported use must not silently compile assembler with incorrect ABI.
+for bad in -m32 -D_KERNEL -D_STANDALONE -DGPROF; do
+    if "${CC:-cc}" -m64 "$bad" -x assembler-with-cpp -I"$work/amd64" \
+        -c lib/libc/arch/x86_64/stdlib/abs.S -o "$work/asm-bad.o" \
+        >"$work/asm-bad.log" 2>&1; then
+        echo "amd64 assembler incorrectly accepted $bad" >&2
+        exit 1
+    fi
+    grep -q 'Native amd64' "$work/asm-bad.log"
+done
+
+# A small, ordinary host smoke test of the actual existing C ABI leaf
+# routines. The system libc provides startup only; our objects provide
+# the tested symbols. Do not treat this as target libc qualification.
+cat > "$work/asm-runtime.c" <<'C_ASM'
+#include <sys/types.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <sys/endian.h>
+
+int main(void)
+{
+    char a[32], b[32];
+    div_t d = div(-19, 4);
+    ldiv_t l = ldiv(0x100000005L, 3);
+    if (abs(-7) != 7 || labs(-0x100000005L) != 0x100000005L ||
+        d.quot != -4 || d.rem != -3 ||
+        l.quot != 1431655767L || l.rem != 0)
+        return 1;
+    volatile uint64_t word = UINT64_C(0x0123456789abcdef);
+    if (bswap64(word) != UINT64_C(0xefcdab8967452301))
+        return 2;
+    if (memset(a, 0, sizeof(a)) != a || strcpy(a, "MINIX") != a ||
+        strlen(a) != 5 || strcat(a, "64") != a || strcmp(a, "MINIX64") ||
+        strncmp(a, "MINIX32", 5))
+        return 3;
+    if (memcpy(b, a, 8) != b || memcmp(a, b, 8) ||
+        strchr(b, 'X') != b + 4 || strrchr(b, 'I') != b + 3 ||
+        memchr(b, '6', 8) != b + 5)
+        return 4;
+    if (memmove(b + 1, b, 8) != b + 1 || strcmp(b, "MMINIX64"))
+        return 5;
+    return 0;
+}
+C_ASM
+"${CC:-cc}" -m64 -std=gnu99 -Wall -Wextra -Werror -fno-builtin \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/asm-runtime.c" -o "$work/asm-runtime.o"
+"${CC:-cc}" -m64 "$work/asm-runtime.o" "$work"/asm64/*.o -o "$work/asm-runtime"
+"$work/asm-runtime"
+echo 'Actual native ELF64 libc assembly leaf routines and host smoke passed'
