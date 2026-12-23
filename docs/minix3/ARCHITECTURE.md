@@ -308,6 +308,16 @@ exact tracked size exceptions. There are 101 selected layout/offset
 checks (98 migrated, one already native, two incompatible) and 80
 actual i386 production consumer compilations.
 
+An additional nine signal-context and service-lifecycle payloads retain
+their i386 offsets and fixed identifiers, while native pointer and address
+fields fit the 56-byte amd64 envelope by reusing unused padding. The
+production size assertions remain unchanged. The exhaustive census now
+records 256/256 i386 and 235/256 amd64 payloads fitting, with 21 exact
+size exceptions. There are 110 selected layouts (107 migrated, one already
+native, two incompatible), and 94 actual i386 consumer compilations.
+These layout and compile checks do not qualify native context restoration,
+service restart behavior, mixed-model IPC, or native boot.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

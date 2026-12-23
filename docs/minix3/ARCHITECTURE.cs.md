@@ -310,6 +310,16 @@ Celkem je 101 vybraných kontrol rozložení/offsetů (98 migrovaných,
 jedno dříve nativní, dvě nekompatibilní) a 80 překladů skutečných
 produkčních klientů i386.
 
+Dalších devět payloadů signálového kontextu a životního cyklu služeb
+zachovává offsety i386 a pevné identifikátory. Nativní adresy a ukazatele
+se vejdou do 56 bajtů amd64 využitím původní nevyužité výplně. Produkční
+velikostní aserce zůstávají beze změny. Úplný census eviduje 256/256
+vyhovujících payloadů i386 a 235/256 amd64, s 21 přesnými velikostními
+výjimkami. Celkem je 110 vybraných kontrol rozložení (107 migrovaných,
+jedno dříve nativní, dvě nekompatibilní) a 94 překladů skutečných klientů
+i386. Tyto kontroly nekvalifikují nativní obnovení kontextu, restart
+služby, smíšené IPC ani nativní boot.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
