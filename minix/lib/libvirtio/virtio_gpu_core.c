@@ -1,0 +1,84 @@
+/* CPU-only VirtIO GPU display metadata helpers. MINIX BSD license. */
+#include <errno.h>
+#include <string.h>
+
+#include "virtio_gpu_core.h"
+
+#define GPU_RESP_OK_DISPLAY_INFO UINT32_C(0x1101)
+#define GPU_RESPONSE_HEADER_BYTES 24U
+#define GPU_SCANOUT_BYTES 24U
+
+static uint32_t
+le32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | (uint32_t)p[1] << 8 |
+	    (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+int
+virtio_gpu_config_decode(const uint8_t *p, size_t len,
+    struct virtio_gpu_config_metadata *config)
+{
+	struct virtio_gpu_config_metadata result;
+
+	if (p == NULL || config == NULL || len != VIRTIO_GPU_CONFIG_BYTES)
+		return EINVAL;
+
+	result.events_pending = le32(p);
+	/* p+4 is events_clear, deliberately not interpreted. */
+	result.num_scanouts = le32(p + 8);
+	result.num_capsets = le32(p + 12);
+	if (result.num_scanouts > VIRTIO_GPU_MAX_SCANOUTS)
+		return EINVAL;
+
+	*config = result;
+	return 0;
+}
+
+int
+virtio_gpu_display_decode(const uint8_t *p, size_t len, uint32_t count,
+    struct virtio_gpu_display_metadata *display)
+{
+	struct virtio_gpu_display_metadata result;
+
+	if (p == NULL || display == NULL || len != VIRTIO_GPU_DISPLAY_REPLY_BYTES ||
+	    count > VIRTIO_GPU_MAX_SCANOUTS)
+		return EINVAL;
+	/* Only the metadata-only, unfenced control response with context
+	 * zero is in scope. Fenced or per-ring context response handling
+	 * belongs to the future transport.
+	 */
+	if (le32(p) != GPU_RESP_OK_DISPLAY_INFO)
+		return EPROTO;
+	if (le32(p + 4) != 0 || le32(p + 16) != 0)
+		return ENOTSUP;
+
+	memset(&result, 0, sizeof(result));
+	result.count = count;
+	for (uint32_t i = 0; i < count; i++) {
+		const uint8_t *entry = p + GPU_RESPONSE_HEADER_BYTES +
+		    i * GPU_SCANOUT_BYTES;
+		struct virtio_gpu_scanout_metadata *mode = &result.scanout[i];
+		uint32_t enabled = le32(entry + 16);
+
+		if (enabled == 0)
+			continue;
+		if (enabled != 1)
+			return EINVAL;
+		mode->x = le32(entry);
+		mode->y = le32(entry + 4);
+		mode->width = le32(entry + 8);
+		mode->height = le32(entry + 12);
+		mode->flags = le32(entry + 20);
+		if (mode->width == 0 || mode->height == 0 ||
+		    mode->width > UINT32_MAX - mode->x ||
+		    mode->height > UINT32_MAX - mode->y)
+			return EINVAL;
+
+		mode->enabled = 1;
+		result.enabled_count++;
+	}
+
+	*display = result;
+	return 0;
+}

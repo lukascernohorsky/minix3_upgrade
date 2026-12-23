@@ -1,0 +1,45 @@
+/*
+ * CPU-only modern VirtIO GPU display configuration metadata.
+ * MINIX BSD license. No rendering, command construction or device actions.
+ */
+#ifndef MINIX_LIBVIRTIO_GPU_CORE_H
+#define MINIX_LIBVIRTIO_GPU_CORE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define VIRTIO_GPU_CONFIG_BYTES 16U
+#define VIRTIO_GPU_MAX_SCANOUTS 16U
+#define VIRTIO_GPU_DISPLAY_REPLY_BYTES 408U
+#define VIRTIO_GPU_DISPLAY_EVENT UINT32_C(1)
+
+struct virtio_gpu_config_metadata {
+	uint32_t events_pending;
+	uint32_t num_scanouts, num_capsets;
+};
+
+struct virtio_gpu_scanout_metadata {
+	uint32_t x, y, width, height, flags;
+	int enabled;
+};
+
+struct virtio_gpu_display_metadata {
+	uint32_t count, enabled_count;
+	struct virtio_gpu_scanout_metadata scanout[VIRTIO_GPU_MAX_SCANOUTS];
+};
+
+/*
+ * Decode an independently obtained coherent modern little-endian config
+ * snapshot or a completed unfenced context-zero DISPLAY_INFO response.
+ * Do not interpret events_clear or acknowledge events; disabled scanouts
+ * are not display modes. These helpers do not allocate resources,
+ * qualify framebuffer dimensions/format or construct GPU commands.
+ * The caller owns transport identity, coherency and completion checks.
+ * Publish output only on success. Input and output must not overlap.
+ */
+int virtio_gpu_config_decode(const uint8_t *, size_t,
+    struct virtio_gpu_config_metadata *);
+int virtio_gpu_display_decode(const uint8_t *, size_t, uint32_t,
+    struct virtio_gpu_display_metadata *);
+
+#endif

@@ -173,6 +173,32 @@ empty capabilities and tablet/joystick axes, including a signed minimum.
 It also compiles the actual ELF32 core. No QEMU/bhyve device runtime is
 claimed.
 
+## VirtIO GPU display metadata preparation (not enabled)
+
+The CPU-only helper decodes the modern little-endian configuration
+snapshot and independently completed unfenced context-zero DISPLAY_INFO
+response. It records pending display flags, supported scanout count
+(up to 16), raw capability-set count and the enabled display rectangles.
+Disabled scanouts are not display modes. It checks logical rectangle
+bounds without using dimensions to allocate resources. No event
+acknowledgement, command construction or execution, rendering, resource
+allocation, framebuffer mapping, queue activation, DMA, interrupt,
+driver service or connection to the existing MINIX framebuffer occurs.
+The future transport must independently prove ownership and completion;
+mode/format/stride validation remains a separate qualification.
+
+Wire definitions were checked against the
+[Linux v6.12 VirtIO GPU UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_gpu.h).
+This is an independent metadata-only implementation.
+
+```sh
+sh releasetools/test_virtio_gpu_core.sh
+```
+
+The test checks ordinary dual-display geometry, a disabled scanout,
+headless metadata and single-display reconfiguration. It also compiles
+the actual ELF32 core; no QEMU or bhyve rendering/device test is claimed.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using

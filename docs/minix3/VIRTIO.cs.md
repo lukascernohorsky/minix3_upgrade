@@ -173,6 +173,33 @@ pohybu, prázdné skupiny a osy tabletu/joysticku včetně záporného
 minima. Překládá také produkční objekt ELF32; nejde o běhové
 ověření zařízení v QEMU nebo bhyve.
 
+## Příprava metadat displeje VirtIO GPU (nezapnutá)
+
+CPU pomocná část dekóduje moderní little-endian snímek konfigurace
+a nezávisle dokončenou odpověď DISPLAY_INFO bez fence s nulovým
+kontextem. Zaznamenává čekající příznaky displeje, počet podporovaných
+výstupů (nejvýše 16), surový počet sad schopností a obdélníky aktivních
+displejů. Vypnuté výstupy nejsou režimy displeje. Logické rozměry
+kontroluje bez alokace prostředků. Nepotvrzuje události, nevytváří
+ani neposílá příkazy, nevykresluje, nealokuje zdroje, nemapuje
+framebuffer, neaktivuje fronty, DMA, přerušení ani službu ovladače;
+není napojena na současný MINIX framebuffer. Budoucí transport musí
+samostatně doložit vlastnictví a dokončení; ověření režimu,
+formátu a stride je zvláštní etapa.
+
+Formát byl porovnán s
+[Linux v6.12 VirtIO GPU UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_gpu.h).
+Jde o samostatnou implementaci pouhého dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_gpu_core.sh
+```
+
+Test ověřuje běžnou geometrii dvou displejů, vypnutý výstup,
+konfiguraci bez displeje a změnu na jeden displej. Zároveň překládá
+produkční objekt ELF32; nejde o běhové ověření nebo vykreslování
+v QEMU či bhyve.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí
