@@ -8,6 +8,7 @@
 #define AMD64_EFI_LOADER_DATA 2u
 #define AMD64_EFI_CONVENTIONAL_MEMORY 7u
 #define AMD64_BOOTSTRAP_MAX_MAP_BYTES UINT64_C(65536)
+#define AMD64_BOOTSTRAP_MAX_CONVENTIONAL_REGIONS 64u
 
 /* Standard native firmware descriptor prefix; the actual stride may be
  * larger. This is independent of the experimental handoff structure. */
@@ -21,10 +22,19 @@ struct amd64_efi_memory_descriptor {
 };
 _Static_assert(sizeof(struct amd64_efi_memory_descriptor) == 40, "EFI descriptor prefix");
 
+/* Half-open physical range; metadata only, never dereferenced here. */
+struct amd64_bootstrap_region {
+    uint64_t base;
+    uint64_t end;
+    uint64_t attributes;
+};
+
 struct amd64_bootstrap_inventory {
     uint64_t descriptor_count;
     uint64_t conventional_count;
     uint64_t conventional_pages;
+    uint64_t region_count;
+    struct amd64_bootstrap_region regions[AMD64_BOOTSTRAP_MAX_CONVENTIONAL_REGIONS];
 };
 
 /* Read-only inventory of an already owned firmware map. The conventional

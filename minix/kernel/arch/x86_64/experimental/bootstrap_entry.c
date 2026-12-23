@@ -112,11 +112,13 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         info->map_size, info->descriptor_size, info->code_base, SMOKE_PAGE_SIZE,
         info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE, &inventory) != 0 ||
         !inventory.descriptor_count || !inventory.conventional_count ||
-        !inventory.conventional_pages)
+        !inventory.conventional_pages || !inventory.region_count)
         halt();
     if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI\r\n") != 0)
         halt();
     if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY\r\n") != 0)
+        halt();
+    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS\r\n") != 0)
         halt();
     if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP\r\n") != 0)
         halt();
