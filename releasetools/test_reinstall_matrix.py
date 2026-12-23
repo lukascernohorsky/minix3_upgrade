@@ -35,8 +35,8 @@ class ReinstallMatrixTests(unittest.TestCase):
                                     env=env, text=True, capture_output=True, check=True)
             self.assertEqual(result.stdout.splitlines(), [
                 'releasetools/test_minix_uefi.py', '--reinstall', *flags,
-                'minix_x86_usb.img', '/usr/share/OVMF/OVMF_CODE.fd',
-                '/usr/share/OVMF/OVMF_VARS.fd', f'/fixture/minix-results/mbr-reinstall-{mode}'])
+                'minix_x86_usb.img', '/usr/share/OVMF/OVMF_CODE_4M.fd',
+                '/usr/share/OVMF/OVMF_VARS_4M.fd', f'/fixture/minix-results/mbr-reinstall-{mode}'])
         result = subprocess.run(['bash', '-eu', '-c', prefix + script],
                                 env=dict(os.environ, REINSTALL_MODE='invalid', RUNNER_TEMP='/fixture'))
         self.assertEqual(result.returncode, 2)
