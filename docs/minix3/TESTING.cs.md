@@ -15,8 +15,8 @@ set -euo pipefail
 export LC_ALL=C TZ=UTC
 work=$(mktemp -d)
 echo "Výsledky testů: $work"
-fw_code=/usr/share/OVMF/OVMF_CODE.fd
-fw_vars=/usr/share/OVMF/OVMF_VARS.fd
+fw_code=/usr/share/OVMF/OVMF_CODE_4M.fd
+fw_vars=/usr/share/OVMF/OVMF_VARS_4M.fd
 test -r "$fw_code"
 test -r "$fw_vars"
 ```
@@ -127,9 +127,9 @@ Ověřuje statické sestavení v MINIXu, C++, paralelní VM, skutečný restart 
 
 ## 6. Vyhodnocení GitHub Actions
 
-- [Aktuální workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml): `test/full-e2e` nebo ruční `full=true` zapne základní úplnou sadu; `extended_runtime=true` nebo push s `[minix-extended]` v commit zprávě zapne i SMP a rozšířené testy. Ruční spuštění závisí na dostupnosti workflow na výchozí větvi.
+- [Kandidátní workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/3499c5c50573957fd30f2e91e772d7bf4dafb6ff/.github/workflows/minix-e2e.yml) na `test/full-e2e` nebo s ručním `full=true` vybírá všech 19 úloh, včetně rozšířených testů, BIOS USB a VirtIO. Ubuntu 24.04 používá odpovídající dvojici 4 MiB OVMF CODE/VARS; ověřuje ji CI #107.
 - BIOS a UEFI běží paralelně nad jedním sestavením. Samostatné úlohy jsou USB→SATA, MBR, GPT R/F, SATA běh programů, obě obrazové konzole a rozšířené testy. Krok **Require each selected MINIX test lane** musí projít. `skipped` není úspěšně provedený test.
-- [Referenční CI #96](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441) prošlo 14/14 úloh včetně rozšířených a balení obrazů. Úspěch se vztahuje na commit `6af8c58`, nikoli automaticky na jiné sestavení.
+- [Referenční CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) prošlo 19/19 na `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) prošlo všechny testy OS i acceptance, avšak balení bylo zrušeno. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) zatím čeká na výsledek; nová stabilní verze se netvrdí.
 - Logy jsou v `minix-build-diagnostics` a jednotlivých `minix-*-diagnostics` (např. `minix-boot-bios-diagnostics`, `minix-boot-uefi-diagnostics`, `minix-extended-runtime-diagnostics`). Zapiš první skutečnou chybu, commit, testovací režim a výstup.
 - Fyzické PC vyžaduje samostatné ověření bootu, klávesnice, obrazu, SATA a instalace se startem bez média.
 
