@@ -172,3 +172,81 @@ if compile 32 amd64 >"$work/wrong.log" 2>&1; then
 fi
 grep -q 'Native amd64 headers require the x86-64 LP64 data model' "$work/wrong.log"
 echo 'amd64 headers reject wrong architecture'
+
+# Check the actual public libm headers, and compile the existing native
+# x86-64 libm implementation. No target libc or kernel is required.
+cat > "$work/fenv-check.c" <<'C_FENV'
+#include <sys/types.h>
+#include <stddef.h>
+#include <math.h>
+#include <fenv.h>
+#include <ieeefp.h>
+#include <machine/ieee.h>
+
+_Static_assert(sizeof(fenv_t) == 32, "x87+SSE environment size");
+_Static_assert(offsetof(fenv_t, x87.control) == 0, "x87 control offset");
+_Static_assert(offsetof(fenv_t, x87.status) == 4, "x87 status offset");
+_Static_assert(offsetof(fenv_t, x87.tag) == 8, "x87 tag offset");
+_Static_assert(offsetof(fenv_t, x87.others) == 12, "x87 remaining words");
+_Static_assert(offsetof(fenv_t, mxcsr) == 28, "SSE control offset");
+_Static_assert(sizeof(fexcept_t) == 4, "exception flags");
+_Static_assert(sizeof(union ieee_ext_u) == sizeof(long double), "IEEE ext ABI");
+_Static_assert(EXT_FRACBITS == 64 && EXT_EXPBITS == 15, "extended precision");
+_Static_assert(FE_ALL_EXCEPT == 0x3f, "exception mask");
+_Static_assert(FP_RN == FE_TONEAREST && FP_RM == FE_DOWNWARD &&
+    FP_RP == FE_UPWARD && FP_RZ == FE_TOWARDZERO, "rounding mode mapping");
+#if TEST_BITS == 64
+_Static_assert(sizeof(((fenv_t *)0)->x87.control) == 4, "reserved bits retained");
+_Static_assert(_SSE_ROUNDING_MASK == 0x6000, "SSE rounding mask");
+#else
+_Static_assert(sizeof(((fenv_t *)0)->x87.control) == 2, "i386 public ABI unchanged");
+#endif
+C_FENV
+for spec in '32 i386' '64 amd64'; do
+    set -- $spec
+    "${CC:-cc}" -m"$1" -std=gnu99 -Werror -Wall -Wextra -ffreestanding \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -DTEST_BITS="$1" \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c "$work/fenv-check.c" -o "$work/fenv-check$1.o"
+done
+"${CC:-cc}" -m64 -std=gnu99 -Werror -Wall -Wextra -ffreestanding \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys -Ilib/libm/src \
+    -c lib/libm/arch/x86_64/fenv.c -o "$work/fenv64.o"
+"${READELF:-readelf}" -h "$work/fenv64.o" | grep -Eq 'Class:[[:space:]]+ELF64'
+# Execute only the portable user-space floating-point operations on the
+# x86-64 host. Use the actual target header and implementation; host libc
+# supplies the startup and memset, not the floating-point environment API.
+cat > "$work/fenv-runtime.c" <<'C_RUNTIME'
+#include <sys/types.h>
+#include <fenv.h>
+
+int main(void)
+{
+    fenv_t original, saved;
+    const int modes[] = { FE_TONEAREST, FE_DOWNWARD, FE_UPWARD, FE_TOWARDZERO };
+    unsigned i;
+    if (fegetenv(&original) != 0 || feholdexcept(&saved) != 0)
+        return 1;
+    for (i = 0; i < sizeof(modes) / sizeof(modes[0]); ++i) {
+        if (fesetround(modes[i]) != 0 || fegetround() != modes[i])
+            return 2;
+    }
+    if (fesetround(-1) == 0 || fegetround() != FE_TOWARDZERO)
+        return 3;
+    if (feclearexcept(FE_ALL_EXCEPT) || fetestexcept(FE_ALL_EXCEPT))
+        return 4;
+    if (feraiseexcept(FE_INEXACT) || !fetestexcept(FE_INEXACT))
+        return 5;
+    if (fesetenv(&original) != 0)
+        return 6;
+    return 0;
+}
+C_RUNTIME
+"${CC:-cc}" -m64 -std=gnu99 -Wall -Wextra -Werror -fno-builtin \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/fenv-runtime.c" -o "$work/fenv-runtime.o"
+"${CC:-cc}" -m64 "$work/fenv-runtime.o" "$work/fenv64.o" -o "$work/fenv-runtime"
+"$work/fenv-runtime"
+echo 'Actual ELF32/ELF64 libm header layouts and native x86-64 fenv host smoke passed'

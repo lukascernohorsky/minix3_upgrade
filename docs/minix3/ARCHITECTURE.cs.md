@@ -140,6 +140,14 @@ grantů, kopírovací, mapovací a I/O vektory, jejich velikosti a offsety.
 Historické počty stránek (clicks) zůstávají 32bitové do auditu VM;
 nejde o hotový nativní VM ani běh ovladačů amd64.
 
+Nativní amd64 hlavičky pro plovoucí desetinnou čárku používají sdílené
+x86 definice matematiky a IEEE a 32bajtové prostředí x87/SSE očekávané
+existující x86-64 libm. Skutečná implementace fenv se překládá do
+ELF64 s přísnými varováními a hostitelský test ověřuje režimy
+zaokrouhlení, příznaky výjimek a obnovu prostředí. Kontroluje se i
+rozložení ELF32; nejde zatím o sestavení cílové libm ani ověření
+přepínání FPU kontextu jádrem.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

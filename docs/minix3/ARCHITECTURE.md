@@ -143,6 +143,14 @@ copy vectors, VM map vectors and I/O vectors, including offsets and
 sizes. Historical click counts remain 32-bit pending the VM audit;
 this does not establish a native amd64 VM or driver runtime.
 
+Native amd64 floating-point headers now expose the existing shared x86
+math and IEEE definitions and the 32-byte x87/SSE environment expected
+by the in-tree x86-64 libm. The actual libm fenv implementation compiles
+as ELF64 with strict warnings and runs a host user-space smoke test of
+rounding modes, exception flags, and environment restoration. ELF32
+header layout is also checked; this is not yet a target libm build or
+proof of kernel FPU context switching.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing
