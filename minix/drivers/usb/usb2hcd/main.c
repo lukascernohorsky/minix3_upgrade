@@ -101,6 +101,7 @@ result_name(enum usb2_result result)
 	case USB2_PENDING: return "transfer pending";
 	case USB2_TRANSFER: return "transfer failed";
 	case USB2_UNSUPPORTED: return "port speed/routing unsupported";
+	case USB2_NOT_FOUND: return "descriptor not found";
 	default: return "unknown";
 	}
 }

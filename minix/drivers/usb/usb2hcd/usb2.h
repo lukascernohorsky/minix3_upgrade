@@ -9,7 +9,7 @@ enum usb2_kind { USB2_NONE, USB2_UHCI, USB2_EHCI };
 enum usb2_result {
 	USB2_OK, USB2_INVALID, USB2_IO, USB2_TIMEOUT, USB2_FIRMWARE,
 	USB2_NO_DEVICE, USB2_PORT_BUSY, USB2_OVERCURRENT, USB2_COMPANION,
-	USB2_UNSUPPORTED, USB2_PENDING, USB2_TRANSFER
+	USB2_UNSUPPORTED, USB2_PENDING, USB2_TRANSFER, USB2_NOT_FOUND
 };
 
 /* The register backend validates the BAR and every width/offset. No callback
@@ -85,6 +85,27 @@ enum usb2_result usb2_decode_configuration_header(const uint8_t *, size_t,
 	struct usb2_configuration_descriptor *);
 enum usb2_result usb2_decode_configuration(const uint8_t *, size_t,
 	struct usb2_configuration_summary *);
+
+/* Metadata lookup for one exact interface number and alternate setting,
+ * or a zero-based endpoint descriptor index within that interface.
+ * Both require the complete stable configuration response and preserve
+ * output on failure. Endpoint fields remain raw USB 2.0 values; no
+ * speed-dependent endpoint configuration or device selection occurs.
+ */
+struct usb2_interface_descriptor {
+	uint8_t number, alternate, endpoints, interface_class;
+	uint8_t interface_subclass, interface_protocol, interface_string;
+};
+
+struct usb2_endpoint_descriptor {
+	uint16_t max_packet_size;
+	uint8_t address, attributes, interval;
+};
+
+enum usb2_result usb2_find_interface(const uint8_t *, size_t, unsigned,
+	unsigned, struct usb2_interface_descriptor *);
+enum usb2_result usb2_find_endpoint(const uint8_t *, size_t, unsigned,
+	unsigned, unsigned, struct usb2_endpoint_descriptor *);
 
 enum usb2_result usb2_port_reset(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, unsigned, struct usb2_port_info *);

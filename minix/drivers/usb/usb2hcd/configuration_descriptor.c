@@ -110,3 +110,107 @@ usb2_decode_configuration(const uint8_t *data, size_t length,
 	*out = summary;
 	return USB2_OK;
 }
+
+/* Validate the entire stream first and identify the selected interface's
+ * descriptor interval without exposing a caller-visible byte pointer.
+ * The caller must supply a stable, CPU-owned response throughout lookup.
+ */
+static enum usb2_result
+find_interface_span(const uint8_t *data, size_t length, unsigned number,
+    unsigned alternate, size_t *first, size_t *last)
+{
+	struct usb2_configuration_summary summary;
+	size_t pos, begin, end;
+	enum usb2_result result;
+
+	if (number > UINT8_MAX || alternate > UINT8_MAX)
+		return USB2_INVALID;
+	result = usb2_decode_configuration(data, length, &summary);
+	if (result != USB2_OK)
+		return result;
+
+	begin = length;
+	end = length;
+	for (pos = USB2_CONFIGURATION_DESCRIPTOR_SIZE; pos < length;
+	    pos += data[pos]) {
+		if (data[pos + 1] != USB2_DESCRIPTOR_INTERFACE)
+			continue;
+		if (begin != length && end == length)
+			end = pos;
+		if (data[pos + 2] != number || data[pos + 3] != alternate)
+			continue;
+		/* Ambiguous interface identity is not a class selection. */
+		if (begin != length)
+			return USB2_TRANSFER;
+		begin = pos;
+	}
+	if (begin == length)
+		return USB2_NOT_FOUND;
+
+	*first = begin;
+	*last = end;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_find_interface(const uint8_t *data, size_t length, unsigned number,
+    unsigned alternate, struct usb2_interface_descriptor *out)
+{
+	struct usb2_interface_descriptor desc = { 0 };
+	size_t first, last;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = find_interface_span(data, length, number, alternate,
+	    &first, &last);
+	if (result != USB2_OK)
+		return result;
+
+	desc.number = data[first + 2];
+	desc.alternate = data[first + 3];
+	desc.endpoints = data[first + 4];
+	desc.interface_class = data[first + 5];
+	desc.interface_subclass = data[first + 6];
+	desc.interface_protocol = data[first + 7];
+	desc.interface_string = data[first + 8];
+	*out = desc;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_find_endpoint(const uint8_t *data, size_t length, unsigned number,
+    unsigned alternate, unsigned index, struct usb2_endpoint_descriptor *out)
+{
+	struct usb2_endpoint_descriptor desc = { 0 };
+	size_t first, last, pos;
+	unsigned endpoint = 0;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = find_interface_span(data, length, number, alternate,
+	    &first, &last);
+	if (result != USB2_OK)
+		return result;
+	if (index >= data[first + 4])
+		return USB2_NOT_FOUND;
+
+	for (pos = first + data[first]; pos < last; pos += data[pos]) {
+		if (data[pos + 1] != USB2_DESCRIPTOR_ENDPOINT)
+			continue;
+		if (endpoint++ != index)
+			continue;
+		desc.address = data[pos + 2];
+		desc.attributes = data[pos + 3];
+		desc.max_packet_size = (uint16_t)(data[pos + 4] |
+		    ((uint16_t)data[pos + 5] << 8));
+		desc.interval = data[pos + 6];
+		*out = desc;
+		return USB2_OK;
+	}
+	/* The complete-stream validator requires the advertised endpoint
+	 * count; the stable response should contain the requested index.
+	 */
+	return USB2_TRANSFER;
+}

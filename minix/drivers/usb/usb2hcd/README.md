@@ -301,3 +301,20 @@ class-driver binder or full configuration semantic validator; endpoint speed
 constraints and device policy must be checked later. No queued request or DMA,
 SET_CONFIGURATION, live device access, automatic startup or class-driver
 activation is added. QEMU and physical hardware qualification remain pending.
+
+## Stage 6: interface and endpoint metadata lookup
+
+Given the complete stable configuration response, the lookup helpers expose
+scalar metadata for one exact interface number and alternate setting, and
+its endpoint descriptors by zero-based index. Future class-service selection
+can inspect the interface class/subclass/protocol and enumerate its advertised
+endpoints without interpreting intervening class/vendor-specific descriptors.
+The endpoint result includes address, raw attributes, raw wMaxPacketSize and
+raw interval. The complete-stream check precedes lookup; absent entries return
+a distinct not-found result, and unsuccessful lookup leaves output unchanged.
+
+The ordinary fixture checks the separate HID interrupt endpoint and the two
+mass-storage bulk endpoints, then locates an active alternate without selecting
+it. This remains metadata only: no binding, speed-specific endpoint validation,
+SET_INTERFACE/SET_CONFIGURATION, transfers, DMA or live device access are
+added. The existing hardware restrictions remain in force.
