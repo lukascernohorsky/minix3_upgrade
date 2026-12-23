@@ -26,6 +26,36 @@
 
  */
 
+/*-
+ * Copyright (c) 1998, 1999, 2000, 2001 The NetBSD Foundation, Inc.
+ * All rights reserved.
+ *
+ * This code is derived from software contributed to The NetBSD Foundation
+ * by Jason R. Thorpe of the Numerical Aerospace Simulation Facility,
+ * NASA Ames Research Center.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE NETBSD FOUNDATION, INC. AND CONTRIBUTORS
+ * ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR CONTRIBUTORS
+ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
 /*
  * Minimal L1E control-plane bring-up derived from NetBSD if_ale.c (v1.44).
  * Reference: NetBSD/src@654655e59c0a07a220db08a3e12954e2dd33b064.
@@ -266,13 +296,55 @@ read_bmsr(const struct ale_io *io, uint16_t *value, uint16_t *latched)
     return *value == 0xffffU ? EIO : 0;
 }
 
+/* Copper pause resolution uses the IEEE 802.3 base page bits from
+ * NetBSD mii.h and the mii_phy_flowstatus rule in mii_physubr.c, pinned.
+ * This only records the negotiated PHY snapshot; no MAC flow control
+ * setting is changed or recommended by this probe.
+ */
+static int
+read_pause(const struct ale_io *io, enum ale_pause_state *pause)
+{
+    uint16_t expansion, local, partner;
+    int error;
+
+    *pause = ALE_PAUSE_UNKNOWN;
+    if ((error = mdio_operation(io, ALE_MDIO_ANER, 1, &expansion)) != 0)
+        return error;
+    if (expansion == 0xffffU)
+        return EIO;
+    if (!(expansion & ALE_ANER_LPAN) || (expansion & ALE_ANER_MLF))
+        return 0; /* no qualified autonegotiation partner */
+    if ((error = mdio_operation(io, ALE_MDIO_ANAR, 1, &local)) != 0 ||
+        (error = mdio_operation(io, ALE_MDIO_ANLPAR, 1, &partner)) != 0)
+        return error;
+    if (local == 0xffffU || partner == 0xffffU)
+        return EIO;
+    if ((local & ALE_AN_SELECTOR_MASK) != ALE_AN_CSMA ||
+        (partner & ALE_AN_SELECTOR_MASK) != ALE_AN_CSMA ||
+        !(partner & ALE_ANLPAR_ACK) ||
+        ((local | partner) & ALE_AN_REMOTE_FAULT))
+        return 0;
+
+    *pause = ALE_PAUSE_NONE;
+    if (local & partner & ALE_AN_PAUSE_SYM)
+        *pause = ALE_PAUSE_BOTH;
+    else if (local & partner & ALE_AN_PAUSE_ASYM) {
+        if (local & ALE_AN_PAUSE_SYM)
+            *pause = ALE_PAUSE_RX;
+        else if (partner & ALE_AN_PAUSE_SYM)
+            *pause = ALE_PAUSE_TX;
+    }
+    return 0;
+}
+
 /* Qualify a diagnostic PHY media sample, never change advertisements,
  * restart negotiation, configure the MAC or enable data transfer.
  */
 static int
 read_media(const struct ale_io *io, struct ale_info *info)
 {
-    uint16_t ssr, latched;
+    uint16_t ssr, latched, current_ssr, current_control;
+    enum ale_pause_state pause = ALE_PAUSE_NOT_APPLICABLE;
     unsigned int speed;
     int error;
 
@@ -313,23 +385,47 @@ read_media(const struct ale_io *io, struct ale_info *info)
     default: return 0;
     }
 
-    /* Do not publish a resolved speed if the link changed while
-     * collecting the vendor status. A later probe can sample again.
+    /* Pause resolution applies only to full-duplex autonegotiation.
+     * Sample the standard advertisement registers without changing them.
      */
-    if ((error = read_bmsr(io, &info->phy_status, &latched)) != 0)
+    if ((ssr & ALE_ATPHY_SSR_DUPLEX) &&
+        (info->phy_control & ALE_BMCR_AUTOEN)) {
+        error = read_pause(io, &pause);
+        if (error != 0)
+            return error;
+    }
+
+    /* Recheck negotiated status, control and current link after the
+     * additional reads. Do not publish stale speed, duplex or pause if
+     * negotiation changes while the probe is collecting the sample.
+     */
+    if ((error = mdio_operation(io, ALE_MDIO_ATPHY_SSR, 1,
+        &current_ssr)) != 0 ||
+        (error = mdio_operation(io, ALE_MDIO_BMCR, 1,
+        &current_control)) != 0 ||
+        (error = read_bmsr(io, &info->phy_status, &latched)) != 0)
         return error;
+    if (current_ssr == 0xffffU || current_control == 0xffffU)
+        return EIO;
     if (!(info->phy_status & ALE_BMSR_LINK)) {
+        info->phy_control = current_control;
         info->media = ALE_MEDIA_DOWN;
         return 0;
     }
-    if (!(latched & ALE_BMSR_LINK) ||
+    if (current_control != info->phy_control ||
+        ((current_ssr ^ ssr) & (ALE_ATPHY_SSR_RESOLVED |
+        ALE_ATPHY_SSR_DUPLEX | ALE_ATPHY_SSR_SPEED_MASK)) ||
+        !(latched & ALE_BMSR_LINK) ||
         ((info->phy_control & ALE_BMCR_AUTOEN) &&
-        !(info->phy_status & ALE_BMSR_ACOMP)))
+        !(info->phy_status & ALE_BMSR_ACOMP))) {
+        info->phy_control = current_control;
         return 0;
+    }
 
     info->media = ALE_MEDIA_RESOLVED;
     info->speed_mbps = speed;
     info->full_duplex = !!(ssr & ALE_ATPHY_SSR_DUPLEX);
+    info->pause = pause;
     return 0;
 }
 

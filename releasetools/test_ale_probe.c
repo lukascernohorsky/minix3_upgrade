@@ -11,9 +11,12 @@
 struct fake {
     uint32_t registers[ALE_MMIO_MIN / 4];
     unsigned int writes, delay_calls, master_polls, mdio_calls;
-    unsigned int bmsr_reads, ssr_reads;
+    unsigned int bmsr_reads, ssr_reads, bmcr_reads;
+    unsigned int aner_reads, local_reads, partner_reads;
     uint16_t bmsr, bmcr, ssr, phyid1, phyid2;
+    uint16_t aner, local, partner;
     int link_latch_low, link_changes, link_flaps;
+    int media_changes, control_changes;
     int bad_reset, bad_mdio, bad_vpd;
 };
 
@@ -35,10 +38,23 @@ static uint32_t read32(void *cookie, uint32_t off)
             switch (reg) {
             case ALE_MDIO_PHYID1: *p = f->phyid1; break;
             case ALE_MDIO_PHYID2: *p = f->phyid2; break;
-            case ALE_MDIO_BMCR: *p = f->bmcr; break;
+            case ALE_MDIO_BMCR:
+                ++f->bmcr_reads;
+                *p = f->bmcr;
+                if (f->control_changes && f->bmcr_reads == 2)
+                    *p &= ~ALE_BMCR_AUTOEN;
+                break;
+            case ALE_MDIO_ANER: ++f->aner_reads; *p = f->aner; break;
+            case ALE_MDIO_ANAR: ++f->local_reads; *p = f->local; break;
+            case ALE_MDIO_ANLPAR:
+                ++f->partner_reads;
+                *p = f->partner;
+                break;
             case ALE_MDIO_ATPHY_SSR:
                 ++f->ssr_reads;
                 *p = f->ssr;
+                if (f->media_changes && f->ssr_reads == 2)
+                    *p = (*p & ~ALE_ATPHY_SSR_SPEED_MASK) | ALE_ATPHY_SSR_100;
                 break;
             case ALE_MDIO_BMSR:
                 ++f->bmsr_reads;
@@ -51,6 +67,10 @@ static uint32_t read32(void *cookie, uint32_t off)
             default: assert(0);
             }
         } else {
+            /* The existing PHY analog initialization writes only debug
+             * registers. New negotiation diagnostics must remain reads.
+             */
+            assert(reg == 0x1dU || reg == 0x1eU);
             *p = 0;
         }
     } else if (off == ALE_TWSI_CTRL && !f->bad_vpd) {
@@ -97,6 +117,9 @@ static struct ale_io init(struct fake *f)
     f->phyid1 = 0x004d;
     f->phyid2 = 0xd072;
     f->bmcr = ALE_BMCR_AUTOEN;
+    f->aner = ALE_ANER_LPAN;
+    f->local = ALE_AN_CSMA | ALE_AN_PAUSE_SYM;
+    f->partner = ALE_AN_CSMA | ALE_AN_PAUSE_SYM | ALE_ANLPAR_ACK;
     f->bmsr = 0x780d | ALE_BMSR_ACOMP;
     f->ssr = ALE_ATPHY_SSR_RESOLVED | ALE_ATPHY_SSR_DUPLEX |
         ALE_ATPHY_SSR_1000;
@@ -281,6 +304,76 @@ static void test_rx_geometry(void)
         r.next_offset == saved.next_offset);
 }
 
+/* Ordinary full-duplex copper base-page pause resolution matrix. */
+static void test_pause_status(void)
+{
+    struct fake f;
+    struct ale_io io;
+    struct ale_info info;
+    unsigned int local, partner;
+    static const uint16_t advertise[] = {
+        0, ALE_AN_PAUSE_SYM, ALE_AN_PAUSE_ASYM,
+        ALE_AN_PAUSE_SYM | ALE_AN_PAUSE_ASYM
+    };
+    static const enum ale_pause_state expected[4][4] = {
+        {ALE_PAUSE_NONE, ALE_PAUSE_NONE, ALE_PAUSE_NONE, ALE_PAUSE_NONE},
+        {ALE_PAUSE_NONE, ALE_PAUSE_BOTH, ALE_PAUSE_NONE, ALE_PAUSE_BOTH},
+        {ALE_PAUSE_NONE, ALE_PAUSE_NONE, ALE_PAUSE_NONE, ALE_PAUSE_TX},
+        {ALE_PAUSE_NONE, ALE_PAUSE_BOTH, ALE_PAUSE_RX, ALE_PAUSE_BOTH}
+    };
+
+    for (local = 0; local < 4; ++local) {
+        for (partner = 0; partner < 4; ++partner) {
+            io = init(&f);
+            f.local = ALE_AN_CSMA | advertise[local];
+            f.partner = ALE_AN_CSMA | ALE_ANLPAR_ACK | advertise[partner];
+            assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+            assert(info.media == ALE_MEDIA_RESOLVED &&
+                info.pause == expected[local][partner]);
+            assert(f.local_reads == 1 && f.partner_reads == 1);
+        }
+    }
+
+    io = init(&f);
+    f.ssr &= ~ALE_ATPHY_SSR_DUPLEX;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.pause == ALE_PAUSE_NOT_APPLICABLE && f.aner_reads == 0);
+
+    io = init(&f);
+    f.bmcr = ALE_BMCR_FDX; /* manually selected 10 Mbps full-duplex link */
+    f.ssr = ALE_ATPHY_SSR_RESOLVED | ALE_ATPHY_SSR_DUPLEX | ALE_ATPHY_SSR_10;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.pause == ALE_PAUSE_NOT_APPLICABLE && f.aner_reads == 0);
+
+    io = init(&f);
+    f.aner = 0; /* partner does not support autonegotiation */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.pause == ALE_PAUSE_UNKNOWN && f.local_reads == 0);
+
+    io = init(&f);
+    f.partner &= ~ALE_ANLPAR_ACK; /* no qualified base-page exchange */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.pause == ALE_PAUSE_UNKNOWN);
+
+    io = init(&f);
+    f.media_changes = 1; /* re-negotiated while sample was collected */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.pause == ALE_PAUSE_UNKNOWN);
+
+    io = init(&f);
+    f.control_changes = 1;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.pause == ALE_PAUSE_UNKNOWN);
+
+    io = init(&f);
+    f.link_flaps = 1;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.pause == ALE_PAUSE_UNKNOWN);
+}
+
 int main(void)
 {
     struct fake f;
@@ -311,7 +404,10 @@ int main(void)
     assert(info.phy_status & ALE_BMSR_LINK);
     assert(info.media == ALE_MEDIA_RESOLVED && info.speed_mbps == 1000 &&
         info.full_duplex);
-    assert(f.bmsr_reads == 4 && f.mdio_calls == 18 && f.ssr_reads == 1);
+    assert(f.bmsr_reads == 4 && f.mdio_calls == 23 && f.ssr_reads == 2 &&
+        f.bmcr_reads == 2);
+    assert(info.pause == ALE_PAUSE_BOTH && f.aner_reads == 1 &&
+        f.local_reads == 1 && f.partner_reads == 1);
     assert(ale_quiesce(&io) == 0);
 
     io = init(&f);
@@ -414,6 +510,7 @@ int main(void)
     test_queue_plan();
     test_tx_packets();
     test_rx_geometry();
+    test_pause_status();
     puts("Atheros L1E control-plane and CPU queue-plan host fixtures passed");
     return 0;
 }

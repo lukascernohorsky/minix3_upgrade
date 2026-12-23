@@ -26,6 +26,13 @@ operational, resolved link. Inactive, disconnected, still-negotiating or
 unknown PHY states do not report a speed. A second current-link sample
 is taken before publishing resolved media. This does not configure the
 MAC, change PHY advertisements or prove packet transmission.
+For a stable, known copper full-duplex autonegotiated sample, the
+probe additionally reports the negotiated pause direction (RX, TX,
+both, none or unknown). Forced/half-duplex modes are not applicable.
+The peer must acknowledge a qualified base-page exchange; the probe
+rechecks control, speed/duplex and link after collecting the sample
+before reporting it. This is diagnostic only and never sets MAC flow
+control.
 Then release its PCI reservation:
 
     minix-service down ale_probe
@@ -74,7 +81,8 @@ Register definitions and PHY setup sequence are adapted from NetBSD
 `sys/dev/pci/if_alereg.h` and `sys/dev/pci/if_ale.c` at commit
 [`654655e59c0a07a220db08a3e12954e2dd33b064`](https://github.com/NetBSD/src/tree/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/pci).
 Read-only media decoding also follows NetBSD `sys/dev/mii/atphy.c`,
-`mii.h` and `miidevs.h` from the same commit.
+`mii.h` and `miidevs.h` from the same commit. Pause direction decoding
+uses the copper base-page rules of `mii_physubr.c` from that commit.
 Their BSD license is retained in source and the installed service
 configuration.
 
