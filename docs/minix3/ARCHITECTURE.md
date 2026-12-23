@@ -376,6 +376,23 @@ Alternatively a new envelope would require separate whole-system ABI
 review. Neither proposal is implemented here. Production size assertions
 remain in force, and complete native IPC and runtime remain unqualified.
 
+A first review-only candidate is the oversized pathname payload. The
+existing sender retains the address even for an inline path, so the
+proposed fixed 64-byte data record retains the full 64-bit address and
+length, 32-bit flags and mode, and all 40 inline bytes. A separate
+56-byte descriptor shape carries version and record size; its reference
+remains reserved and has no assigned interpretation. The test fixture
+checks exact offsets with real ELF32 and ELF64 objects and verifies
+byte preservation on the x86-64 host without dereferencing any value.
+No production declaration, message number, sender or receiver has changed.
+The original pathname message is still 56 bytes on i386 and 64 on amd64;
+its selected offset checks bring the total to 125 (121 migrated, one
+already native, three incompatible), and its actual i386 clients bring
+the compilation total to 124. The census remains 249/256 amd64. Native
+transport, record ownership and lifetime, existing authorization and
+receiver error handling must be reviewed together and tested before any
+runtime activation. Mixed-width IPC remains unsupported.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing
