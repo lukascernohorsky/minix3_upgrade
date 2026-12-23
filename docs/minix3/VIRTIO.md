@@ -73,6 +73,26 @@ sh releasetools/test_virtio_rng_core.sh
 This checks normal staged reads, stop behavior, and the actual ELF32
 core object. It is not a QEMU/bhyve entropy-device runtime test.
 
+## VirtIO console preparation (not enabled)
+
+A second CPU-only helper stages raw single-port console bytes in two
+256-byte buffers. The receive path accepts an independently completed
+sequence, all or nothing, and returns bytes in order without conversion.
+The transmit path reserves one logical prefix without consuming it;
+the prefix is removed only after independent transport completion.
+Both paths report backpressure instead of silently discarding data.
+No PCI access, queue activation, DMA, service, device node, host terminal
+or system console integration occurs in this stage. Stopping the helper
+does not establish that hardware is quiescent.
+
+```sh
+sh releasetools/test_virtio_console_core.sh
+```
+
+This checks independent ingress and egress, partial reads/writes,
+reservation/consumption and stop behavior, plus the actual ELF32 core
+object. A real device service and QEMU/bhyve tests remain future work.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using
