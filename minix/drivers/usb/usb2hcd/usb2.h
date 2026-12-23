@@ -246,6 +246,20 @@ struct usb2_hid_boot_mouse {
 	int16_t dx, dy;
 };
 
+/* Normalized metadata for one boot mouse snapshot. Motion axes indicate
+ * nonzero relative displacement in this report only. Button count
+ * describes the advertised three-button state, not transitions/events.
+ */
+#define USB2_HID_MOUSE_AXIS_X 1U
+#define USB2_HID_MOUSE_AXIS_Y 2U
+struct usb2_hid_boot_mouse_metadata {
+	int16_t dx, dy;
+	uint8_t buttons, buttons_down, motion_axes;
+};
+
+enum usb2_result usb2_hid_decode_boot_mouse_metadata(const uint8_t *, size_t,
+	struct usb2_hid_boot_mouse_metadata *);
+
 enum usb2_result usb2_hid_boot_candidate(const uint8_t *, size_t,
 	unsigned, unsigned, struct usb2_hid_boot_candidate *);
 enum usb2_result usb2_hid_decode_boot_keyboard(const uint8_t *, size_t,

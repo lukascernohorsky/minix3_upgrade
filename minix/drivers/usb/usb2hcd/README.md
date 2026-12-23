@@ -584,6 +584,20 @@ orders, repeated usage, and six occupied slots. The existing rollover
 status refusal is preserved, rather than inventing a partial snapshot.
 No input delivery, device request, transfer, DMA or IRQ is added.
 
+## Stage 21: normalized boot HID mouse snapshot metadata
+
+The boot mouse report decoder already returns signed relative X/Y
+displacements and the known three-button bitmap. The separate pure
+snapshot helper preserves those values and provides an explicit count
+of reported buttons and a mask for axes with nonzero displacement.
+The metadata describes only one CPU-owned report; it does not accumulate
+positions, compare button states, infer a gesture, translate or deliver
+an input event. Ordinary fixtures cover two-axis, horizontal-only,
+vertical-only, buttons-only and idle snapshots. The same established
+report decoder validates input and preserves output on incomplete
+reports. No device requests, input delivery, DMA, IRQ or transfer are
+introduced.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run

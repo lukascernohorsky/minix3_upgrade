@@ -157,3 +157,32 @@ usb2_hid_decode_boot_mouse(const uint8_t *data, size_t length,
 	*out = report;
 	return USB2_OK;
 }
+
+enum usb2_result
+usb2_hid_decode_boot_mouse_metadata(const uint8_t *data, size_t length,
+    struct usb2_hid_boot_mouse_metadata *out)
+{
+	struct usb2_hid_boot_mouse report;
+	struct usb2_hid_boot_mouse_metadata metadata = { 0 };
+	unsigned i;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = usb2_hid_decode_boot_mouse(data, length, &report);
+	if (result != USB2_OK)
+		return result;
+
+	metadata.dx = report.dx;
+	metadata.dy = report.dy;
+	metadata.buttons = report.buttons;
+	for (i = 0; i < 3; i++)
+		if (report.buttons & (1U << i))
+			metadata.buttons_down++;
+	if (report.dx != 0)
+		metadata.motion_axes |= USB2_HID_MOUSE_AXIS_X;
+	if (report.dy != 0)
+		metadata.motion_axes |= USB2_HID_MOUSE_AXIS_Y;
+	*out = metadata;
+	return USB2_OK;
+}
