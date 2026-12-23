@@ -146,6 +146,15 @@ identitu objektu, cíl odkazu ani cestu a neprovádí operace se
 serverem, souborem ani přenosem. Reference typových bitů:
 [Linux v6.12 stat UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/stat.h).
 
+Samostatný volitelný dekodér časových údajů zachová 64bitové sekundy
+přenosového formátu a ověřený nanosekundový zlomek pro přítomné časy
+přístupu, změny obsahu, změny atributů a vzniku v již dodané odpovědi.
+Chybějící údaje zůstanou nepřítomné. Nemění pevnou masku požadavku,
+nepřevádí čas na nativní typ, neposuzuje důvěryhodnost hodin a
+nepřistupuje k souboru, serveru ani přenosu. Testy obsahují zlomkové
+časy i ohlášené sekundy přesahující rok 2038. Reference rozložení:
+[Linux v6.12 struktury 9P](https://github.com/torvalds/linux/blob/v6.12/include/net/9p/9p.h).
+
 ## Příprava metadat disku VirtIO-SCSI (nezapnutá)
 
 CPU pomocná část dekóduje nezávisle zkopírovanou moderní konfiguraci

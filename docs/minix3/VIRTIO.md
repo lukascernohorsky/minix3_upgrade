@@ -149,6 +149,15 @@ interpreted, and no server, file or transport operation is performed.
 Wire type reference:
 [Linux v6.12 stat UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/stat.h).
 
+A separate optional timestamp decoder preserves the wire 64-bit
+seconds and a checked nanosecond fraction for access, modification,
+change and birth times present in an already supplied reply.
+Absent time fields remain absent. It does not change the fixed
+request mask, convert to native time, interpret host/guest clock
+trust, or access a file, server or transport. Fixtures include
+fractional times and reported seconds beyond 2038. Wire layout:
+[Linux v6.12 9P structures](https://github.com/torvalds/linux/blob/v6.12/include/net/9p/9p.h).
+
 ## VirtIO-SCSI disk metadata preparation (not enabled)
 
 The CPU-only helper decodes an independently copied modern little-endian

@@ -26,6 +26,7 @@ int main(void)
 	uint8_t frame[VIRTIO_9P_GETATTR_REPLY_BYTES], req[32];
 	struct virtio_9p_metadata meta;
 	struct virtio_9p_file_summary summary;
+	struct virtio_9p_time_metadata times;
 	uint32_t negotiated;
 	size_t written;
 	static const uint8_t version_request[] = {
@@ -111,6 +112,37 @@ int main(void)
 	assert(virtio_9p_metadata_summary(&meta, &summary) == 0 &&
 	    !summary.mode_present && summary.kind == VIRTIO_9P_KIND_UNKNOWN &&
 	    summary.size_present && summary.reported_size == 0);
+	/* Already supplied time metadata. The existing request mask stays
+	 * unchanged; only the CPU-owned response fields are interpreted. */
+	wire(frame + 7, VIRTIO_9P_TIME_ACCESS | VIRTIO_9P_TIME_MODIFY |
+	    VIRTIO_9P_TIME_CHANGE | VIRTIO_9P_TIME_BIRTH, 8);
+	wire(frame + 80, UINT64_C(1700000000), 8);
+	wire(frame + 88, 123456789, 8);
+	wire(frame + 96, UINT64_C(2200000000), 8);
+	wire(frame + 104, 0, 8);
+	wire(frame + 112, UINT64_C(2200000001), 8);
+	wire(frame + 120, 999999999, 8);
+	wire(frame + 128, UINT64_C(1600000000), 8);
+	wire(frame + 136, 500000000, 8);
+	assert(virtio_9p_getattr_times_reply(frame, sizeof(frame), negotiated, 7,
+	    &times) == 0 &&
+	    times.valid == (VIRTIO_9P_TIME_ACCESS | VIRTIO_9P_TIME_MODIFY |
+	    VIRTIO_9P_TIME_CHANGE | VIRTIO_9P_TIME_BIRTH) &&
+	    times.access.seconds_wire == UINT64_C(1700000000) &&
+	    times.access.nanoseconds == 123456789 &&
+	    times.modify.seconds_wire == UINT64_C(2200000000) &&
+	    times.modify.nanoseconds == 0 &&
+	    times.change.seconds_wire == UINT64_C(2200000001) &&
+	    times.change.nanoseconds == 999999999 &&
+	    times.birth.seconds_wire == UINT64_C(1600000000) &&
+	    times.birth.nanoseconds == 500000000);
+	/* A normal subset omits optional fields, not fabricated times. */
+	wire(frame + 7, VIRTIO_9P_TIME_MODIFY, 8);
+	assert(virtio_9p_getattr_times_reply(frame, sizeof(frame), negotiated, 7,
+	    &times) == 0 && times.valid == VIRTIO_9P_TIME_MODIFY &&
+	    times.modify.seconds_wire == UINT64_C(2200000000) &&
+	    times.access.seconds_wire == 0 && times.birth.seconds_wire == 0 &&
+	    times.change.nanoseconds == 0);
 	puts("VirtIO 9P2000.L CPU-only version and metadata fixtures passed");
 	return 0;
 }
