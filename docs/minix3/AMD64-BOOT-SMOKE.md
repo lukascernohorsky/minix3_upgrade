@@ -569,3 +569,24 @@ magnitudes, including values larger than 32 bits for the wider types.
 ELF32 compilation and link are verified separately. These portable C
 objects do not replace the existing production architecture-specific
 implementations or establish a full native userspace qualification.
+
+### Standalone target integer quotient and remainder
+
+The existing C routines `div`, `ldiv`, `lldiv` and `imaxdiv`
+are checked against actual target headers, including all four result
+structures and native long. The separate target archive links
+`div` and `ldiv` for ELF32, and all four routines for ELF64.
+
+```sh
+mkdir -p ../obj.libc-division
+sh releasetools/build_x86_libc_division.sh both ../obj.libc-division
+sh releasetools/test_x86_libc_division.sh
+```
+
+The runtime test also separately compiles the wide division routines
+for ELF32 and reports compiler-runtime imports. On the tested GCC
+toolchain these include `__divmoddi4`; their ELF32 link is not
+qualified and no host compiler-runtime library is substituted.
+The native amd64 host test uses linked target C objects for normal
+representable integer quotient and remainder cases with nonzero
+denominators. It is not a full native libc or guest runtime test.

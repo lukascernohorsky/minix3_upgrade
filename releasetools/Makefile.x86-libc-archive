@@ -15,7 +15,7 @@ EMULATION=elf_i386
 EMULATION=elf_x86_64
 .endif
 .if !defined(COHORT)
-.error COHORT (bits, strings, sort, fpclass, length, wsearch, swab, magnitude or disklabel) is required
+.error COHORT (bits, strings, sort, fpclass, length, wsearch, swab, magnitude, division or disklabel) is required
 .elif ${COHORT} == "bits"
 LIBC_SRCS=common/lib/libc/string/ffs.c common/lib/libc/string/ffsl.c \
     common/lib/libc/string/ffsll.c common/lib/libc/string/popcount32.c \
@@ -53,12 +53,17 @@ LIBC_SRCS=lib/libc/string/swab.c
 .elif ${COHORT} == "magnitude"
 LIBC_SRCS=lib/libc/stdlib/abs.c lib/libc/stdlib/labs.c \
     lib/libc/stdlib/llabs.c lib/libc/stdlib/imaxabs.c
+.elif ${COHORT} == "division"
+LIBC_SRCS=lib/libc/stdlib/div.c lib/libc/stdlib/ldiv.c
+.if ${BITS} == 64
+LIBC_SRCS+=lib/libc/stdlib/lldiv.c lib/libc/stdlib/imaxdiv.c
+.endif
 .elif ${COHORT} == "disklabel"
 # Existing libutil checksum over in-memory disk-label data only.
 # Do not link disk I/O, geometry discovery, or installer routines.
 LIBC_SRCS=lib/libutil/disklabel_dkcksum.c
 .else
-.error COHORT must be bits, strings, sort, fpclass, length, wsearch, swab, magnitude or disklabel
+.error COHORT must be bits, strings, sort, fpclass, length, wsearch, swab, magnitude, division or disklabel
 .endif
 LIBC_CFLAGS=-m${BITS} -std=gnu99 -O2 -Wall -Wextra -Werror \
     -ffreestanding -fno-builtin -fno-pic -fno-pie -nostdinc \
@@ -71,7 +76,7 @@ LIBC_CFLAGS+= -I"${SRCROOT}/lib/libc/include"
 LIBC_CFLAGS+= -DLIBC_SCCS
 .elif ${COHORT} == "wsearch"
 LIBC_CFLAGS+= -I"${SRCROOT}/lib/libc/locale"
-.elif ${COHORT} == "magnitude"
+.elif ${COHORT} == "magnitude" || ${COHORT} == "division"
 LIBC_CFLAGS+= -I"${SRCROOT}/lib/libc/include"
 .endif
 OBJS=${LIBC_SRCS:T:R:S/$/.${BITS}.o/}

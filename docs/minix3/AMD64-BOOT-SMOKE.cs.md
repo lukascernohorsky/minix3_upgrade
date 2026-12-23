@@ -556,3 +556,23 @@ absolutní hodnotou, včetně hodnot větších než 32 bitů pro širší typy.
 Sestavení a link ELF32 se ověřují samostatně. Přenositelné C objekty
 nenahrazují stávající produkční architekturní implementace ani
 nekvalifikují celý nativní uživatelský prostor.
+
+### Samostatné cílové celočíselné dělení a zbytek
+
+Existující C funkce `div`, `ldiv`, `lldiv` a `imaxdiv` se
+kontrolují proti skutečným cílovým hlavičkám včetně čtyř výsledkových
+struktur a nativního long. Samostatný archiv linkuje `div` a `ldiv`
+pro ELF32 a všechny čtyři funkce pro ELF64.
+
+```sh
+mkdir -p ../obj.libc-division
+sh releasetools/build_x86_libc_division.sh both ../obj.libc-division
+sh releasetools/test_x86_libc_division.sh
+```
+
+Test samostatně sestaví i širší dělení pro ELF32 a vypíše importy
+z běhové podpory překladače. Ověřený GCC vyžaduje `__divmoddi4`;
+jejich link ELF32 zatím není kvalifikován a nenahrazuje se
+knihovnou hostitele. Nativní hostitelský test amd64 využívá slinkované
+cílové C objekty pro běžné reprezentovatelné podíly a zbytky s nenulovým
+dělitelem. Nejde o kvalifikaci celého nativního libc či guest runtime.
