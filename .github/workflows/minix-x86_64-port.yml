@@ -45,3 +45,17 @@ jobs:
             64) sh build.sh -m amd64 -a x86_64 target-check ;;
             *) exit 2 ;;
           esac
+  efi-entry-smoke:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install isolated QEMU and OVMF test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf
+      - name: Compile and execute experimental native amd64 EFI entry
+        shell: sh
+        run: sh releasetools/test_amd64_efi_smoke.sh --qemu
