@@ -93,3 +93,16 @@ virtio_rng_core_take(struct virtio_rng_core *core,
 	*copied = count;
 	return 0;
 }
+
+int
+virtio_rng_core_status(const struct virtio_rng_core *core,
+    struct virtio_rng_status *status)
+{
+	if (core == NULL || status == NULL)
+		return EINVAL;
+
+	status->phase = core->phase;
+	status->requested = core->requested;
+	status->available = core->available;
+	return 0;
+}

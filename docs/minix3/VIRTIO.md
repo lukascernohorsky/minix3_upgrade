@@ -315,6 +315,17 @@ requested-size changes and optional node identity, including an
 empty usable region and the actual ELF32 core. No QEMU/bhyve runtime
 or memory hotplug operation is claimed.
 
+### Local staging status
+
+The CPU-only RNG and console helpers provide read-only snapshots for
+future single-threaded service scheduling. RNG reports its phase,
+requested and buffered byte counts; console reports readable and
+reserved bytes, free unreserved capacity and staged TX including its
+reserved prefix. Stopped instances have no staged bytes or capacity.
+These internal C snapshots do not expose payloads or ticket values, are
+not a wire/IPC format, and do not indicate device readiness or completion.
+The existing RNG and console tests cover their normal lifecycle.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using

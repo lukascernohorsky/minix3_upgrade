@@ -16,6 +16,7 @@ cat > "$tmp/test.c" <<'C'
 int main(void)
 {
 	struct virtio_console_core core;
+	struct virtio_console_status status;
 	uint8_t source[VIRTIO_CONSOLE_CHUNK_MAX + 1], dest[sizeof(source)];
 	const uint8_t fragment[] = { 'a', 0, '\n', '\r', 'b' };
 	size_t copied;
@@ -25,6 +26,11 @@ int main(void)
 		source[i] = (uint8_t)i;
 
 	virtio_console_core_init(&core);
+	assert(virtio_console_core_status(&core, &status) == 0 &&
+	    !status.stopped && status.rx_room == VIRTIO_CONSOLE_CHUNK_MAX &&
+	    status.tx_room == VIRTIO_CONSOLE_CHUNK_MAX &&
+	    status.rx_reserved == 0 && status.tx_reserved == 0 &&
+	    status.rx_readable == 0 && status.tx_staged == 0);
 	assert(virtio_console_core_rx_room(&core) == VIRTIO_CONSOLE_CHUNK_MAX);
 	assert(virtio_console_core_read(&core, dest, sizeof(dest), &copied) ==
 	    EAGAIN && copied == 0);
@@ -33,6 +39,9 @@ int main(void)
 	assert(virtio_console_core_rx_prepare(&core, sizeof(source), &reserved,
 	    &rx_ticket) == 0 && reserved == VIRTIO_CONSOLE_CHUNK_MAX &&
 	    rx_ticket == 1);
+	assert(virtio_console_core_status(&core, &status) == 0 &&
+	    status.rx_reserved == VIRTIO_CONSOLE_CHUNK_MAX &&
+	    status.rx_readable == 0 && status.rx_room == 0);
 	assert(virtio_console_core_rx_room(&core) == 0);
 	assert(virtio_console_core_read(&core, dest, sizeof(dest), &copied) ==
 	    EAGAIN && copied == 0);
@@ -90,6 +99,9 @@ int main(void)
 	    == EAGAIN && copied == 0);
 	assert(virtio_console_core_tx_prepare(&core, dest, 17, &copied, &ticket) == 0 &&
 	    copied == 17 && ticket == 1 && !memcmp(dest, source, 17));
+	assert(virtio_console_core_status(&core, &status) == 0 &&
+	    status.tx_staged == VIRTIO_CONSOLE_CHUNK_MAX &&
+	    status.tx_reserved == 17 && status.tx_room == 0);
 	assert(virtio_console_core_tx_prepare(&core, dest, 17, &copied, &ticket) ==
 	    EBUSY && copied == 0 && ticket == 1);
 	assert(virtio_console_core_tx_prepare(&core, NULL, 0, &copied, &ticket)
@@ -118,6 +130,10 @@ int main(void)
 	    == 0 && copied == sizeof(fragment));
 	virtio_console_core_stop(&core);
 	virtio_console_core_stop(&core);
+	assert(virtio_console_core_status(&core, &status) == 0 &&
+	    status.stopped && status.rx_room == 0 && status.tx_room == 0 &&
+	    status.rx_reserved == 0 && status.tx_reserved == 0 &&
+	    status.rx_readable == 0 && status.tx_staged == 0);
 	assert(virtio_console_core_rx_room(&core) == 0);
 	assert(virtio_console_core_read(&core, dest, sizeof(dest), &copied) ==
 	    EIO && copied == 0);

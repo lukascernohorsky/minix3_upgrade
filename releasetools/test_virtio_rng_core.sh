@@ -16,6 +16,7 @@ cat > "$tmp/test.c" <<'C'
 int main(void)
 {
 	struct virtio_rng_core core;
+	struct virtio_rng_status status;
 	uint8_t source[VIRTIO_RNG_CHUNK_MAX], dest[VIRTIO_RNG_CHUNK_MAX + 1];
 	size_t copied;
 	uint64_t ticket = 0, previous;
@@ -23,20 +24,32 @@ int main(void)
 		source[i] = (uint8_t)(i + 1);
 
 	virtio_rng_core_init(&core);
+	assert(virtio_rng_core_status(&core, &status) == 0 &&
+	    status.phase == VIRTIO_RNG_IDLE && status.requested == 0 &&
+	    status.available == 0);
 	assert(virtio_rng_core_take(&core, dest, sizeof(dest), &copied) ==
 	    EAGAIN && copied == 0);
 	assert(virtio_rng_core_begin(&core, 0, &ticket) == EINVAL);
 	assert(virtio_rng_core_begin(&core, sizeof(source) + 1, &ticket) == EINVAL);
 	assert(virtio_rng_core_begin(&core, sizeof(source), &ticket) == 0 &&
 	    ticket == 1);
+	assert(virtio_rng_core_status(&core, &status) == 0 &&
+	    status.phase == VIRTIO_RNG_WAITING &&
+	    status.requested == sizeof(source) && status.available == 0);
 	assert(virtio_rng_core_begin(&core, 1, &ticket) == EBUSY && ticket == 1);
 	assert(virtio_rng_core_take(&core, dest, sizeof(dest), &copied) ==
 	    EAGAIN && copied == 0);
 	assert(virtio_rng_core_complete(&core, ticket, source, sizeof(source)) == 0);
+	assert(virtio_rng_core_status(&core, &status) == 0 &&
+	    status.phase == VIRTIO_RNG_BUFFERED && status.requested == 0 &&
+	    status.available == sizeof(source));
 	assert(virtio_rng_core_begin(&core, 1, &ticket) == EBUSY);
 	memset(dest, 0xcc, sizeof(dest));
 	assert(virtio_rng_core_take(&core, dest, 17, &copied) == 0 &&
 	    copied == 17 && !memcmp(dest, source, 17) && dest[17] == 0xcc);
+	assert(virtio_rng_core_status(&core, &status) == 0 &&
+	    status.phase == VIRTIO_RNG_BUFFERED &&
+	    status.available == sizeof(source) - 17);
 	assert(virtio_rng_core_take(&core, dest, sizeof(dest), &copied) == 0 &&
 	    copied == sizeof(source) - 17 &&
 	    !memcmp(dest, source + 17, copied) && dest[copied] == 0xcc);
@@ -66,6 +79,9 @@ int main(void)
 	assert(virtio_rng_core_complete(&core, ticket, source, 5) == 0);
 	virtio_rng_core_stop(&core);
 	virtio_rng_core_stop(&core);
+	assert(virtio_rng_core_status(&core, &status) == 0 &&
+	    status.phase == VIRTIO_RNG_STOPPED && status.requested == 0 &&
+	    status.available == 0);
 	assert(virtio_rng_core_take(&core, dest, 5, &copied) == EIO &&
 	    copied == 0);
 	assert(virtio_rng_core_begin(&core, 5, &ticket) == EIO);

@@ -25,6 +25,13 @@ struct virtio_rng_core {
 	uint8_t bytes[VIRTIO_RNG_CHUNK_MAX];
 };
 
+/* Local scheduling snapshot. No entropy data, ticket or device status. */
+struct virtio_rng_status {
+	enum virtio_rng_phase phase;
+	size_t requested;
+	size_t available;
+};
+
 /*
  * Single-threaded service helper. The caller owns all hardware/transport
  * resources. Caller buffers must not overlap the core. init/stop
@@ -47,6 +54,9 @@ int virtio_rng_core_begin(struct virtio_rng_core *, size_t, uint64_t *);
 int virtio_rng_core_complete(struct virtio_rng_core *, uint64_t,
     const uint8_t *, size_t);
 int virtio_rng_core_take(struct virtio_rng_core *, uint8_t *, size_t, size_t *);
+/* The caller serializes access and supplies a separate output object. */
+int virtio_rng_core_status(const struct virtio_rng_core *,
+    struct virtio_rng_status *);
 void virtio_rng_core_stop(struct virtio_rng_core *);
 
 #endif

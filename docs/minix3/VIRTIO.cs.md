@@ -320,6 +320,17 @@ volitelný identifikátor uzlu a prázdnou využitelnou oblast, včetně
 produkčního objektu ELF32. Nejde o běhové ověření ani hotplug
 paměti v QEMU nebo bhyve.
 
+### Stav lokálních zásobníků
+
+Pomocné funkce RNG a konzole poskytují snímek stavu jen pro čtení pro
+budoucí plánování jednovláknové služby. RNG uvádí fázi, počet vyžádaných
+a dostupných bajtů; konzole uvádí čitelné a rezervované bajty, volnou
+nerezervovanou kapacitu a čekající TX včetně rezervovaného začátku.
+Zastavené instance nemají čekající data ani kapacitu. Interní struktury C
+neobsahují data ani čísla rezervací, nejde o formát IPC ani o potvrzení
+připravenosti nebo dokončení zařízení. Běžný životní cyklus ověřují
+existující testy RNG a konzole.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí

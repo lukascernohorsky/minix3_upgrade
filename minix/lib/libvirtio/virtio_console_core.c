@@ -217,3 +217,20 @@ virtio_console_core_stop(struct virtio_console_core *core)
 	memset(core, 0, sizeof(*core));
 	core->stopped = 1;
 }
+
+int
+virtio_console_core_status(const struct virtio_console_core *core,
+    struct virtio_console_status *status)
+{
+	if (core == NULL || status == NULL)
+		return EINVAL;
+
+	status->stopped = core->stopped;
+	status->rx_readable = core->rx.used;
+	status->rx_reserved = core->rx_reserved;
+	status->rx_room = virtio_console_core_rx_room(core);
+	status->tx_staged = core->tx.used;
+	status->tx_reserved = core->tx_reserved;
+	status->tx_room = core->stopped ? 0 : room(&core->tx);
+	return 0;
+}

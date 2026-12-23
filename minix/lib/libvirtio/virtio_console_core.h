@@ -24,6 +24,17 @@ struct virtio_console_core {
 };
 
 /*
+ * Local staging status, not a wire/IPC format or transport status.
+ * rx_room is unreserved capacity; tx_staged includes tx_reserved.
+ * Stopped instances expose zero capacity.
+ */
+struct virtio_console_status {
+	size_t rx_readable, rx_reserved, rx_room;
+	size_t tx_staged, tx_reserved, tx_room;
+	int stopped;
+};
+
+/*
  * Single-threaded raw byte stream helper. Caller buffers must not
  * overlap the core. init/stop require a non-NULL core; init is only for
  * a newly allocated instance. stop discards both directions and is
@@ -65,6 +76,9 @@ int virtio_console_core_write(struct virtio_console_core *, const uint8_t *,
 int virtio_console_core_tx_prepare(struct virtio_console_core *, uint8_t *,
     size_t, size_t *, uint64_t *);
 int virtio_console_core_tx_complete(struct virtio_console_core *, uint64_t);
+/* The caller serializes access and supplies a separate output object. */
+int virtio_console_core_status(const struct virtio_console_core *,
+    struct virtio_console_status *);
 void virtio_console_core_stop(struct virtio_console_core *);
 
 #endif
