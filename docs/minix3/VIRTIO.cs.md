@@ -112,6 +112,14 @@ nepřipojuje terminál. Viz
 [VirtIO 1.3, oddíl 5.3](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
 Test konzole ověřuje platnost polí podle příznaků a běžný rozměr 132×43.
 
+Pomocná funkce společné konzole navíc popíše ohlášenou textovou
+mřížku portu nula a odliší přítomný nulový rozměr od chybějícího
+údaje. Nenulový počet řádků a sloupců určí nominální počet
+znakových buněk, nikoli bajtovou velikost zásobníku, připravenost
+zařízení, událost změny velikosti nebo alokaci. Výchozí rozměry
+se nevymýšlejí. Běžné testy pokrývají 132×43, 80×25, dílčí
+a chybějící rozměry.
+
 ## Příprava metadat VirtIO 9P pouze pro čtení (nezapnutá)
 
 CPU pomocná část protokolu 9P2000.L připravuje vyjednání verze

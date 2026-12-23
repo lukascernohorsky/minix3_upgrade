@@ -114,6 +114,13 @@ write emergency output, or attach a terminal. See
 The console fixture checks feature-dependent field validity and a normal
 132-column, 43-row console.
 
+The common console helper also describes the reported text grid of
+port zero, preserving a present zero dimension separately from an
+absent size. Nonzero rows and columns yield a nominal character
+cell count, not a byte buffer size, device readiness, resize event
+or allocation. No default dimensions are fabricated. Ordinary
+fixtures cover 132×43, 80×25, partial and absent size reports.
+
 ## VirtIO 9P read-only metadata preparation (not enabled)
 
 The CPU-only 9P2000.L wire helper prepares version negotiation

@@ -18,6 +18,7 @@ int main(void)
 	struct virtio_console_core core;
 	struct virtio_console_status status;
 	struct virtio_console_config_metadata config;
+	struct virtio_console_grid_metadata grid;
 	const uint8_t wire[] = { 0x84, 0, 0x2b, 0, 4, 0, 0, 0 };
 	uint8_t source[VIRTIO_CONSOLE_CHUNK_MAX + 1], dest[sizeof(source)];
 	const uint8_t fragment[] = { 'a', 0, '\n', '\r', 'b' };
@@ -47,6 +48,30 @@ int main(void)
 	assert(virtio_console_config_decode(wire, 4,
 	    VIRTIO_CONSOLE_METADATA_MULTIPORT, &config) == EINVAL &&
 	    config.size_present && config.max_ports == 4);
+
+	/* Nominal text geometry from supplied port-zero metadata only. */
+	assert(virtio_console_grid_describe(&config, &grid) == 0 &&
+	    grid.size_present && grid.grid_present && grid.cols == 132 &&
+	    grid.rows == 43 && grid.cells == 5676);
+	{
+		const uint8_t standard[] = {80, 0, 25, 0};
+		const uint8_t no_rows[] = {80, 0, 0, 0};
+
+		assert(virtio_console_config_decode(standard, sizeof(standard),
+		    VIRTIO_CONSOLE_METADATA_SIZE, &config) == 0);
+		assert(virtio_console_grid_describe(&config, &grid) == 0 &&
+		    grid.size_present && grid.grid_present && grid.cols == 80 &&
+		    grid.rows == 25 && grid.cells == 2000);
+		assert(virtio_console_config_decode(no_rows, sizeof(no_rows),
+		    VIRTIO_CONSOLE_METADATA_SIZE, &config) == 0);
+		assert(virtio_console_grid_describe(&config, &grid) == 0 &&
+		    grid.size_present && !grid.grid_present && grid.cols == 80 &&
+		    grid.rows == 0 && grid.cells == 0);
+	}
+	assert(virtio_console_config_decode(NULL, 0, 0, &config) == 0);
+	assert(virtio_console_grid_describe(&config, &grid) == 0 &&
+	    !grid.size_present && !grid.grid_present && grid.cols == 0 &&
+	    grid.rows == 0 && grid.cells == 0);
 
 	virtio_console_core_init(&core);
 	assert(virtio_console_core_status(&core, &status) == 0 &&
