@@ -255,6 +255,32 @@ Test ověřuje běžný krátký a plnošířkový tag, základní a rozšířen
 metadata INIT, identifikátor požadavku nad 32 bitů a produkční
 objekt ELF32. Nejde o běhové ověření zařízení v QEMU nebo bhyve.
 
+## Příprava schopností VirtIO sound (nezapnutá)
+
+CPU pomocná část dekóduje základní moderní little-endian počty
+konfigurace a jeden nezávisle dokončený informační záznam PCM,
+konektoru nebo mapy kanálů. Zachovává 64bitové bitmapy formátů a
+vzorkovacích frekvencí, směr, rozsah počtu kanálů, surová metadata HDA,
+stav připojení a nejvýše 18 pozic kanálů. Tyto záznamy popisují pouze
+inzerované schopnosti: nevybírají zvukový formát, nekvalifikují
+buffer vzorků ani nepovolují záznam či přehrávání. Tato etapa
+nevytváří řídicí požadavky, nezpracovává vzorky ani události,
+neaktivuje fronty, DMA, přerušení, službu, mixer ani nenapojuje
+existující MINIX zvukový ovladač. Volitelné ovládací prvky a
+vlastnictví/dokončení transportu vyžadují zvláštní ověření.
+
+Formát byl porovnán s
+[Linux v6.12 VirtIO sound UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_snd.h).
+Jde o samostatnou implementaci pouhého dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_snd_core.sh
+```
+
+Test ověřuje běžné bitmapy schopností PCM, popisy směru, metadata
+připojení konektoru a stereo mapu, včetně produkčního objektu ELF32.
+Nejde o přehrávání, záznam ani běhové ověření v QEMU nebo bhyve.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí

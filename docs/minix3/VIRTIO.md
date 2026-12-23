@@ -252,6 +252,31 @@ The test checks ordinary short and full-width tags, base and extended
 INIT metadata, a request ID above 32 bits and the actual ELF32 core.
 No QEMU or bhyve device runtime is claimed.
 
+## VirtIO sound capability preparation (not enabled)
+
+The CPU-only helper decodes the base modern little-endian configuration
+counts and one independently completed PCM, jack or channel-map info
+record. It preserves 64-bit format/rate bitmaps, direction, channel
+range, raw HDA metadata, connection state and up to 18 channel positions.
+These records describe advertised capabilities only: they do not
+select an audio format, qualify sample buffering or permit capture or
+playback. No control request construction, sample/event processing,
+queue activation, DMA, interrupt, service, mixer or existing MINIX sound
+driver binding occurs. Optional controls and transport ownership and
+completion remain separately qualified.
+
+Wire definitions were checked against the
+[Linux v6.12 VirtIO sound UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_snd.h).
+This is an independent metadata-only implementation.
+
+```sh
+sh releasetools/test_virtio_snd_core.sh
+```
+
+The test checks ordinary PCM capability flags, direction descriptors,
+jack connection metadata and a stereo map, plus the actual ELF32 core.
+No sound playback, capture or QEMU/bhyve runtime is claimed.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using

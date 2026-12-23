@@ -1,0 +1,59 @@
+/*
+ * CPU-only modern VirtIO sound configuration and capability metadata.
+ * MINIX BSD license. No sound capture, playback or control operations.
+ */
+#ifndef MINIX_LIBVIRTIO_SND_CORE_H
+#define MINIX_LIBVIRTIO_SND_CORE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define VIRTIO_SND_CONFIG_BYTES 12U
+#define VIRTIO_SND_PCM_INFO_BYTES 32U
+#define VIRTIO_SND_JACK_INFO_BYTES 24U
+#define VIRTIO_SND_CHMAP_INFO_BYTES 24U
+#define VIRTIO_SND_CHMAP_MAX_CHANNELS 18U
+#define VIRTIO_SND_DIRECTION_OUTPUT 0U
+#define VIRTIO_SND_DIRECTION_INPUT 1U
+
+struct virtio_snd_config_metadata {
+	uint32_t jacks, streams, channel_maps;
+};
+
+struct virtio_snd_pcm_metadata {
+	uint32_t hda_fn_nid, features;
+	uint64_t formats, rates;
+	uint8_t direction, channels_min, channels_max;
+};
+
+struct virtio_snd_jack_metadata {
+	uint32_t hda_fn_nid, features, hda_reg_defconf, hda_reg_caps;
+	int connected;
+};
+
+struct virtio_snd_chmap_metadata {
+	uint32_t hda_fn_nid;
+	uint8_t direction, channels;
+	uint8_t positions[VIRTIO_SND_CHMAP_MAX_CHANNELS];
+};
+
+/*
+ * Decode an independently obtained coherent modern little-endian base
+ * config snapshot or one independently completed PCM/jack/chmap info
+ * record. Caller owns the transport identity, selected item/status,
+ * feature negotiation and completion checks. Metadata is not a
+ * capability authorization, sample format selection or allocation bound.
+ * No request construction, optional controls, sample/event processing,
+ * device access, playback or capture. Output only on success; input
+ * and output must not overlap.
+ */
+int virtio_snd_config_decode(const uint8_t *, size_t,
+    struct virtio_snd_config_metadata *);
+int virtio_snd_pcm_decode(const uint8_t *, size_t,
+    struct virtio_snd_pcm_metadata *);
+int virtio_snd_jack_decode(const uint8_t *, size_t,
+    struct virtio_snd_jack_metadata *);
+int virtio_snd_chmap_decode(const uint8_t *, size_t,
+    struct virtio_snd_chmap_metadata *);
+
+#endif
