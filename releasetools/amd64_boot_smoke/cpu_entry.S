@@ -19,6 +19,7 @@ smoke_install_cpu_tables:
     .size smoke_install_cpu_tables, .-smoke_install_cpu_tables
 
     .global smoke_local_interrupt
+    .hidden smoke_local_interrupt
     .type smoke_local_interrupt,@function
 smoke_local_interrupt:
     /* No interrupts are enabled and this isolated ring-0 test has exactly

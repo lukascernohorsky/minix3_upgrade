@@ -29,6 +29,6 @@ _Static_assert(sizeof(struct smoke_table_pointer) == 10, "native descriptor poin
 _Static_assert(sizeof(struct smoke_idt_gate) == 16, "native IDT gate");
 int smoke_prepare_cpu_tables(uint64_t area, uint64_t code, uint64_t handler);
 void smoke_install_cpu_tables(const struct smoke_table_pointer *, const struct smoke_table_pointer *);
-void smoke_local_interrupt(void);
+__attribute__((visibility("hidden"))) void smoke_local_interrupt(void);
 #endif
 #endif

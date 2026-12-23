@@ -32,6 +32,9 @@ compile()
         -fno-unwind-tables -fno-builtin -mno-red-zone -fpie -fno-ident "$@"
 }
 compile -c releasetools/amd64_boot_smoke/payload.c -o "$work/payload.o"
+${READELF:-readelf} -rW "$work/payload.o" > "$work/payload-object-relocs.txt"
+grep -Eq 'R_X86_64_PC32[[:space:]]+.*smoke_local_interrupt' "$work/payload-object-relocs.txt"
+! grep -E 'smoke_local_interrupt' "$work/payload-object-relocs.txt" | grep -Eq 'GOTPCREL|R_X86_64_32|R_X86_64_64'
 compile -c releasetools/amd64_boot_smoke/private_paging.c -o "$work/private_paging.o"
 compile -c releasetools/amd64_boot_smoke/cpu_tables.c -o "$work/cpu_tables.o"
 ${CC:-cc} -m64 -c releasetools/amd64_boot_smoke/cpu_entry.S -o "$work/cpu_entry.o"
