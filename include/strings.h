@@ -53,6 +53,10 @@ int	 bcmp(const void *, const void *, size_t);
 void	 bcopy(const void *, void *, size_t);
 void	 bzero(void *, size_t);
 int	 ffs(int);
+#if defined(_NETBSD_SOURCE) || _XOPEN_SOURCE - 0 >= 800
+int	 ffsl(long) __constfunc;
+int	 ffsll(long long) __constfunc;
+#endif
 char	*index(const char *, int);
 unsigned int	popcount(unsigned int) __constfunc;
 unsigned int	popcountl(unsigned long) __constfunc;
