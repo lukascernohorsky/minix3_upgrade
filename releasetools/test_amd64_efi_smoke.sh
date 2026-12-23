@@ -47,6 +47,11 @@ ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
 "$work/paging-budget-test"
 ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     -I minix/kernel/arch/x86_64/include \
+    minix/kernel/arch/x86_64/experimental/paging_entry.c \
+    minix/kernel/arch/x86_64/experimental/paging_entry_test.c -o "$work/paging-entry-test"
+"$work/paging-entry-test"
+${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+    -I minix/kernel/arch/x86_64/include \
     minix/kernel/arch/x86_64/experimental/bootstrap_cpu_features.c \
     minix/kernel/arch/x86_64/experimental/bootstrap_cpu_features_test.c -o "$work/cpu-features-test"
 "$work/cpu-features-test"
@@ -70,6 +75,7 @@ ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     releasetools/amd64_boot_smoke/private_paging.c \
     minix/kernel/arch/x86_64/experimental/bootstrap_owned_layout.c \
     minix/kernel/arch/x86_64/experimental/paging_budget.c \
+    minix/kernel/arch/x86_64/experimental/paging_entry.c \
     releasetools/amd64_boot_smoke/private_paging_test.c -o "$work/pt-test"
 "$work/pt-test"
 ${CC:-cc} -m64 -c -x assembler-with-cpp "-DPAYLOAD_FILE=\"$work/payload.elf\"" \

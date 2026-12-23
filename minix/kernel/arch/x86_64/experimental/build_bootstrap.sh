@@ -31,6 +31,7 @@ compile -c "$arch/experimental/bootstrap_memory.c" -o "$work/bootstrap_memory.o"
 compile -c "$arch/experimental/bootstrap_memory_accounting.c" -o "$work/bootstrap_memory_accounting.o"
 compile -c "$arch/experimental/bootstrap_owned_layout.c" -o "$work/bootstrap_owned_layout.o"
 compile -c "$arch/experimental/paging_budget.c" -o "$work/paging_budget.o"
+compile -c "$arch/experimental/paging_entry.c" -o "$work/paging_entry.o"
 compile -c "$arch/experimental/bootstrap_cpu_features.c" -o "$work/bootstrap_cpu_features.o"
 ${READELF:-readelf} -rW "$work/payload.o" > "$work/relocs.txt"
 grep -Eq 'R_X86_64_PC32[[:space:]]+.*smoke_local_interrupt' "$work/relocs.txt"
@@ -41,7 +42,7 @@ ${CC:-cc} -m64 -c "$arch/experimental/bootstrap_start.S" -o "$work/bootstrap_sta
 ${CC:-cc} -m64 -I "$arch/include" -c "$fixture/cpu_entry.S" -o "$work/cpu_entry.o"
 ${LD:-ld} -m elf_x86_64 -z max-page-size=4096 -nostdlib --fatal-warnings \
     -T "$arch/experimental/bootstrap.lds" -o "$work/payload.elf" \
-    "$work/bootstrap_start.o" "$work/payload.o" "$work/bootstrap_memory.o" "$work/bootstrap_memory_accounting.o" "$work/bootstrap_owned_layout.o" "$work/paging_budget.o" "$work/bootstrap_cpu_features.o" "$work/private_paging.o" "$work/cpu_tables.o" "$work/cpu_entry.o"
+    "$work/bootstrap_start.o" "$work/payload.o" "$work/bootstrap_memory.o" "$work/bootstrap_memory_accounting.o" "$work/bootstrap_owned_layout.o" "$work/paging_budget.o" "$work/paging_entry.o" "$work/bootstrap_cpu_features.o" "$work/private_paging.o" "$work/cpu_tables.o" "$work/cpu_entry.o"
 ${READELF:-readelf} -h "$work/payload.elf" > "$work/header.txt"
 grep -Eq 'Class:[[:space:]]+ELF64' "$work/header.txt"
 grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64' "$work/header.txt"
