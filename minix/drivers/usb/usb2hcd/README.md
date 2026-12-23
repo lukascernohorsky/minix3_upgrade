@@ -522,9 +522,132 @@ diagnostics and a descriptor-format media-change report. No request
 generation, retry decision, reset, storage access, transfer, DMA or IRQ
 activation is introduced.
 
+## Stage 17: CDC ACM serial function descriptor metadata
+
+A CDC Abstract Control Model communication interface advertises class
+version, call management and ACM capabilities, and a Union relating the
+control interface to a data interface. This narrow standard helper reads
+one complete CPU-owned current-speed configuration and checks the exact
+communication interface/alternate scope and single-member Union, with
+the data interface's default alternate confirmed as CDC data class.
+Capabilities are returned raw rather than interpreted as operating
+instructions. Existing configurations without these descriptors remain
+unclassified. The wire definitions were independently implemented after
+reviewing pinned NetBSD 11 `sys/dev/usb/usbcdc.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+An ordinary USB serial control/data configuration fixture covers the
+standard metadata; no serial device node, line control operation,
+endpoint setup, data transfer, DMA, IRQ or hardware activation is added.
+
+## Stage 18: CDC line-coding metadata
+
+The seven-byte CDC line-coding data format is decoded from a complete
+CPU-owned snapshot into a 32-bit baud value, whole/half stop-bit count,
+parity mode and data-bit width. Stop-bit values are normalized as twice
+the number of bits, without floating-point arithmetic; baud remains
+informational and no device-specific accepted-rate policy is inferred.
+Ordinary fixtures cover 9600 8N1, 115200 7E2 and a 1.5-stop-bit mode,
+including explicit little-endian baud decoding. The wire values follow
+the pinned NetBSD 11 `sys/dev/usb/usbcdc.h` reference
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+The same production decoder is included in the independent ELF32/ELF64
+class-core link comparison. No request serialization, line setting,
+serial binding, device access, transfer, DMA or IRQ is added.
+
+## Stage 19: CDC serial-state notification metadata
+
+The standard ten-byte CDC SERIAL_STATE notification consists of an
+eight-byte notification header and a two-byte status bitmap. The pure
+decoder checks the complete CPU-owned snapshot and the expected
+communication interface, then exposes the raw bitmap and its defined
+carrier, break, ring and diagnostic status bits. It does not deliver a
+serial event, set the line, acknowledge a notification or infer a
+recovery action. Unknown bitmap bits remain raw metadata. Ordinary
+fixtures cover a connected session, idle status, serial diagnostics and
+an interface number other than zero. The wire values follow pinned
+NetBSD 11 `sys/dev/usb/usbcdc.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+The same production decoder participates in the independent ELF32/ELF64
+class-core link comparison. No live notification delivery, requests,
+line control, transfer, DMA or IRQ is added.
+
+## Stage 20: normalized boot HID keyboard snapshot metadata
+
+The boot keyboard report decoder returns the six raw usage slots and
+modifier bitmap. A separate pure normalization helper now accepts the
+same CPU-owned snapshot, reuses the established boot report decoder,
+omits empty slots, coalesces duplicate usages and sorts the remaining
+values. Modifier bits remain separate; the helper keeps no previous
+report, emits no input event and does not translate usages to characters.
+Ordinary fixtures cover an idle report, two usages in different slot
+orders, repeated usage, and six occupied slots. The existing rollover
+status refusal is preserved, rather than inventing a partial snapshot.
+No input delivery, device request, transfer, DMA or IRQ is added.
+
+## Stage 21: normalized boot HID mouse snapshot metadata
+
+The boot mouse report decoder already returns signed relative X/Y
+displacements and the known three-button bitmap. The separate pure
+snapshot helper preserves those values and provides an explicit count
+of reported buttons and a mask for axes with nonzero displacement.
+The metadata describes only one CPU-owned report; it does not accumulate
+positions, compare button states, infer a gesture, translate or deliver
+an input event. Ordinary fixtures cover two-axis, horizontal-only,
+vertical-only, buttons-only and idle snapshots. The same established
+report decoder validates input and preserves output on incomplete
+reports. No device requests, input delivery, DMA, IRQ or transfer are
+introduced.
+
+## Stage 22: CDC Ethernet function descriptor metadata
+
+The standard thirteen-byte CDC Ethernet networking functional
+descriptor reports a string index for the MAC address, maximum segment
+size, Ethernet statistics bitmap, raw multicast-filter capability field,
+and power-filter count. The pure decoder reads these CPU-owned wire
+fields; a complete current-speed configuration lookup restricts this
+descriptor to the exact Ethernet Control Model communication interface.
+It does not interpret filter fields as active settings, retrieve the MAC
+string, select the data alternate, configure endpoints or bind a network
+interface. The ordinary fixture describes a communication interface
+and a data alternate pair with a conventional 1514-byte segment size.
+Wire definitions were independently implemented after reviewing pinned
+NetBSD 11 `sys/dev/usb/usbcdc.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+No real network activity, device requests, transfer, DMA or IRQ is added.
+
+## Stage 23: CDC ECM endpoint-group metadata
+
+A narrow standard ECM profile can now be classified from a complete
+CPU-owned configuration snapshot. The helper shares the existing ACM
+single-member Union decoder, checks the exact communication interface,
+and relates it to an idle data alternate zero and the caller's explicit
+nonzero data alternate. It describes one interrupt-IN notification
+endpoint and one bulk-IN/bulk-OUT pair; endpoint descriptors remain raw
+metadata without speed, scheduling or controller configuration decisions.
+A conventional ECM communication/data-alternate fixture verifies the
+advertised roles and distinguishes the idle alternate and unrelated ACM
+function. Other layouts remain outside this narrow profile. It does not
+select the alternate, bind a network interface, request any device
+operation, generate packets, activate transfers, DMA or IRQ.
+
+## Stage 24: passive SCSI READ CAPACITY(16) geometry metadata
+
+The standard 32-byte SCSI READ CAPACITY(16) response describes a 64-bit
+last logical block address, reported logical block size, physical block
+size exponent, lowest aligned LBA and logical provisioning flags. The
+pure decoder reads these CPU-owned bytes, derives block count and byte
+size only when representable, and exposes the reported geometry without
+changing the existing restrictive READ CAPACITY(10) storage path. Normal
+fixtures include a 3 TiB 512e disk and a 16 GiB 4Kn medium. Wire layout
+was checked against pinned NetBSD 11 `sys/dev/scsipi/scsipi_disk.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+The result is informational, not proof of support for large disks,
+different sector sizes or provisioning operations. No command
+serialization/submission, media access, DMA or IRQ is added.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
-The shared fixture entry point covers all nine groups. It can also be run
+The shared fixture entry point covers all eleven groups. It can also be run
 with fail-fast undefined-behavior checks:
 
 ```sh
@@ -540,6 +663,22 @@ every source against real MINIX/NetBSD i386 headers under strict warnings
 for UP and SMP, and combines the actual objects into one ELF32 relocatable
 object. It checks declared public usb2_ functions against linked
 definitions and rejects unresolved internal usb2_ references.
+The class metadata subset (device, configuration, HID, storage, hub and
+string descriptors, and CDC line coding/status) is independently linked from the same C sources for
+both ELF32 and ELF64, comparing the public function symbol sets and
+checking that no internal USB2 reference remains unresolved.
+The default ELF64 check uses host headers; to test actual target headers
+from an independently checked-out amd64 port, run:
+
+```sh
+USB2_AMD64_HEADER_ROOT=/path/to/amd64/checkout sh releasetools/test_usb2_i386_compile.sh
+```
+
+This optional check builds the portable class subset in both UP and SMP
+configurations using the supplied target headers, without changing either
+checkout. It does not claim structure ABI equivalence (CPU-native size
+fields can differ), qualify the i386-specific hardware attachment for
+amd64, or start a guest.
 The storage metadata implementation also checks its fixed wire and
 identity-field sizes against the shared ARM storage definitions at
 compile time. None of these checks bypasses the future native executable

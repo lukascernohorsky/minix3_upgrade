@@ -193,6 +193,14 @@ pohybu, prázdné skupiny a osy tabletu/joysticku včetně záporného
 minima. Překládá také produkční objekt ELF32; nejde o běhové
 ověření zařízení v QEMU nebo bhyve.
 
+Společná funkce absolutních os navíc přepočítá hypotetické číselné
+souřadnice na logický rozsah indexů zadaný volajícím. Krajní hodnoty
+se zobrazí přesně a dílčí indexy se zaokrouhlují dolů; pro výpočet
+se znaménkovou osou používáme široký mezivýsledek. Jde pouze o výpočet
+souřadnic z metadat, nikoli kalibraci, předávání událostí, pohyb
+ukazatele ani přiřazení k displeji. Testy používají běžné rozsahy
+tabletu a znaménkového joysticku.
+
 ## Příprava metadat displeje VirtIO GPU (nezapnutá)
 
 CPU pomocná část dekóduje moderní little-endian snímek konfigurace
@@ -220,6 +228,18 @@ konfiguraci bez displeje a změnu na jeden displej. Zároveň překládá
 produkční objekt ELF32; nejde o běhové ověření nebo vykreslování
 v QEMU či bhyve.
 
+Společné jádro displeje navíc vypočítá ohraničující obdélník zapnutých
+výstupů. Jde pouze o popis ohlášené topologie, včetně nenulového počátku
+a překrývajících se výstupů. Host bez displeje nemá žádný obdélník.
+Nejde o alokaci ani parametry framebufferu. Test ověřuje sousedící,
+překrývající se výstupy a stav bez displeje.
+
+Pomocná geometrická funkce umí přiřadit místní souřadnici pracovní plochy
+k zapnutému výstupu a jeho lokální souřadnici. Při překryvu se použije
+nejnižší index výstupu. Bod mimo výstupy, včetně mezer v ohraničujícím
+obdélníku a stavu bez displeje, nemá přiřazení. Jde pouze o výpočet
+souřadnic; nemění zvolený výstup a nevytváří vstupní ani vykreslovací události.
+
 ## Příprava stavových metadat VirtIO balloon (nezapnutá)
 
 CPU pomocná část dekóduje základní moderní little-endian konfiguraci
@@ -246,6 +266,15 @@ sh releasetools/test_virtio_balloon_core.sh
 Test ověřuje běžné stavové hodnoty a statistiky, 4KiB jednotky v
 reprezentovatelném rozsahu a produkční objekt ELF32. Nejde o běhové
 ověření balloon zařízení v QEMU nebo bhyve.
+
+Pomocná funkce společných statistik porovná dva dodané snímky čítačů,
+pokud je nezávisle doložen stejný zdroj a životní cyklus čítačů.
+Vrací numerické rozdíly bajtů swapu a počtu výpadků stránek pouze
+pro přítomné neklesající čítače. Nedostupný nebo klesající čítač
+nemá rozdíl; aktuální velikosti paměti se za čítače nepovažují.
+Nejde o výpočet rychlosti, posouzení tlaku na paměť ani alokaci či
+uvolňování paměti. Viz
+[VirtIO 1.3, oddíl 5.5.6.4](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
 
 ## Příprava inicializačních metadat VirtIO-fs (nezapnutá)
 
@@ -301,6 +330,29 @@ Test ověřuje běžné bitmapy schopností PCM, popisy směru, metadata
 připojení konektoru a stereo mapu, včetně produkčního objektu ELF32.
 Nejde o přehrávání, záznam ani běhové ověření v QEMU nebo bhyve.
 
+Společné zvukové jádro navíc vypočítá aritmetické údaje pro ohlášené
+kombinace lineárního celočíselného PCM: počet kanálů, platné bity vzorku,
+fyzickou velikost vzorku, velikost rámce, vzorkovací frekvenci a číselný
+datový tok. Rozlišuje zabalený 24bitový vzorek od 24 platných bitů uložených
+v 32bitovém kontejneru. Nevybírá parametry zařízení, neurčuje limity
+zásobníku, nezpracovává vzorky a nezahajuje přehrávání ani záznam.
+Běžné testy pro stereo a mono používají frekvence CD a 48 kHz. Viz
+[VirtIO 1.3, oddíl 5.14.6.6.2](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
+Výpočet délky rámců převádí číselný počet rámců a nenulovou frekvenci
+na samostatné celé sekundy a zlomek v nanosekundách (zaokrouhlený dolů).
+Délka tedy nemusí být vyjádřena jediným nanosekundovým čítačem. Funkce
+neměří hodiny zařízení, neurčuje termín plánovače a neovládá zvukový proud.
+Test ověřuje běžné délky při 44,1/48 kHz, zlomek sekundy, nulový počet
+a dlouhý čítač nad 32 bity.
+
+Další pomocná funkce společného jádra vypočítá průnik ohlášených formátů,
+frekvencí lineárního celočíselného PCM a rozsahů počtu kanálů dvou záznamů.
+Vrací pouze identifikátory s podporovanou číselnou geometrií. Jde o popis
+společné reprezentace dat, nikoli výběr formátu, směrování signálu,
+oprávnění, vyjednávání ani zvukovou operaci. Běžné testy porovnávají
+překrývající se schopnosti stereo a různé rozsahy mono/stereo.
+
 ## Příprava konfiguračních metadat VirtIO memory (nezapnutá)
 
 CPU pomocná část dekóduje moderní little-endian snímek konfigurace:
@@ -329,6 +381,23 @@ volitelný identifikátor uzlu a prázdnou využitelnou oblast, včetně
 produkčního objektu ELF32. Nejde o běhové ověření ani hotplug
 paměti v QEMU nebo bhyve.
 
+## Příprava metadat VirtIO persistent memory (nezapnutá)
+
+Dekodér PMEM pracuje s konzistentním konfiguračním snímkem moderního
+VirtIO v paměti procesoru. Z číselných hodnot začátku a velikosti odvodí
+konec oblasti bez zúžení na 32bitový ukazatel. Prázdné oblasti ani rozsahy,
+jejichž výlučný konec nelze vyjádřit, nezveřejní. Samostatný režim sdílené
+paměti zatím nepodporuje. Neprovádí mapování, pokyny zařízení, alokaci,
+flush ani ukládání dat a nepotvrzuje jejich trvalost. Viz
+[VirtIO 1.3, oddíl 5.19](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
+```sh
+sh releasetools/test_virtio_pmem_core.sh
+```
+
+Test ověřuje běžné údaje oblasti nad 4 GiB, nepodporovaný režim sdílené
+oblasti a překlad skutečného objektu MINIX i386 ELF32.
+
 ### Stav lokálních zásobníků
 
 Pomocné funkce RNG a konzole poskytují snímek stavu jen pro čtení pro
@@ -339,6 +408,35 @@ Zastavené instance nemají čekající data ani kapacitu. Interní struktury C
 neobsahují data ani čísla rezervací, nejde o formát IPC ani o potvrzení
 připravenosti nebo dokončení zařízení. Běžný životní cyklus ověřují
 existující testy RNG a konzole.
+
+## Kontrola společného jádra v obou datových modelech
+
+```sh
+sh releasetools/test_virtio_core_models.sh
+```
+
+Stejné zdrojové soubory C jednotlivých rodin se sestaví jako skutečné
+objekty MINIX i386 ELF32 a hostitelské objekty x86-64 ELF64. Ověřujeme
+tedy přenositelnost společného kódu v paměti procesoru bez zdvojování
+implementace. Kontrola ELF64 používá standardní hostitelské hlavičky,
+nikoli nativní hlavičky MINIX amd64, které jsou v samostatném portu.
+Linkování pro nativní amd64, obnova služby a provoz v hostovaném systému
+zůstávají samostatnými kvalifikačními etapami. Testy jednotlivých rodin
+s UBSan jsou nadále povinné.
+
+Pro doplňující překlad objektů se skutečnými cílovými hlavičkami MINIX
+amd64 použijeme místně staženou neměnnou revizi portu, například:
+
+```sh
+git fetch --depth=1 origin 1c4deea5ddf71207c9ae8224b2c928bc2f810e3b
+MINIX_AMD64_HEADER_REF=1c4deea5ddf71207c9ae8224b2c928bc2f810e3b \
+  sh releasetools/test_virtio_core_models.sh
+```
+
+Volitelný režim vyjme pouze hlavičky z této přesné místní revize a
+přeloží stejné společné zdroje bez náhradních hostitelských hlaviček libc.
+Nepřepíná větve, nemění port ani nelinkuje službu MINIX amd64. Bez volby
+zůstává samostatná kontrola hostitelského LP64 beze změny.
 
 ## Výkon a omezení
 

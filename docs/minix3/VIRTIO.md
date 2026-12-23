@@ -194,6 +194,14 @@ empty capabilities and tablet/joystick axes, including a signed minimum.
 It also compiles the actual ELF32 core. No QEMU/bhyve device runtime is
 claimed.
 
+The common absolute-axis helper additionally projects hypothetical
+numeric coordinates into a caller-supplied logical index interval.
+Endpoints map exactly and intermediate fractional indices round down,
+using a wide intermediate for signed-axis arithmetic. This is purely
+a coordinate calculation from reported metadata, not calibration,
+event delivery, pointer movement or a display association. Fixtures
+use ordinary tablet and signed joystick coordinate intervals.
+
 ## VirtIO GPU display metadata preparation (not enabled)
 
 The CPU-only helper decodes the modern little-endian configuration
@@ -220,6 +228,19 @@ The test checks ordinary dual-display geometry, a disabled scanout,
 headless metadata and single-display reconfiguration. It also compiles
 the actual ELF32 core; no QEMU or bhyve rendering/device test is claimed.
 
+The common display core also calculates the bounding rectangle of
+enabled scanout metadata. It describes the reported topology, including
+nonzero origins and overlapping outputs. It reports no rectangle for
+a headless guest and does not allocate or describe a framebuffer.
+The fixture covers adjacent, overlapping and headless layouts.
+
+The geometry helper also resolves a local desktop coordinate to an
+enabled scanout and a coordinate within its rectangle. Overlap uses
+the lowest scanout index. Uncovered points, including holes in a
+bounding rectangle and headless mode, have no location. This is purely
+a coordinate calculation; it neither changes the selected output nor
+generates input or rendering events.
+
 ## VirtIO balloon reporting metadata preparation (not enabled)
 
 The CPU-only helper decodes the base modern little-endian configuration
@@ -245,6 +266,15 @@ sh releasetools/test_virtio_balloon_core.sh
 The test checks ordinary status values and statistics, 4-KiB units
 through the representable range and the actual ELF32 core. No QEMU or
 bhyve balloon runtime is claimed.
+
+The common statistics helper can also compare two supplied counter
+snapshots when their source and counter lifetime are independently
+established. It reports numerical swap-byte and fault-count differences
+only for present, nondecreasing counters. Unavailable or decreasing
+counters have no delta; memory-size gauges are not treated as counters.
+No rate, memory-pressure assessment or allocation/reclaim operation
+is implied. See
+[VirtIO 1.3, section 5.5.6.4](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
 
 ## VirtIO-fs initialization metadata preparation (not enabled)
 
@@ -298,6 +328,30 @@ The test checks ordinary PCM capability flags, direction descriptors,
 jack connection metadata and a stereo map, plus the actual ELF32 core.
 No sound playback, capture or QEMU/bhyve runtime is claimed.
 
+The common sound core additionally derives arithmetic geometry for
+advertised linear integer PCM combinations: channel count, valid
+sample width, physical sample width, frame size, frame rate and numeric
+byte rate. Packed 24-bit samples and 24-bit values stored in 32-bit
+containers remain distinct. The helper does not choose device parameters,
+set buffer limits, process samples, start playback or capture. The
+ordinary stereo/mono tests use CD and 48 kHz rates. See
+[VirtIO 1.3, section 5.14.6.6.2](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
+Frame-duration arithmetic converts a numerical frame count and nonzero
+rate into separate whole seconds and fractional nanoseconds (rounded
+down). Keeping the fields separate avoids assuming that an entire
+duration fits in a single nanosecond counter. It does not measure a
+device clock, calculate a scheduling deadline or operate a sound stream.
+The fixture covers ordinary 44.1/48 kHz duration, a fractional second,
+an empty count and a long counter above 32 bits.
+
+A further common-core helper intersects the advertised linear integer
+PCM format/rate masks and channel ranges of two stream metadata records.
+Only identifiers with supported numerical geometry are returned. This
+describes common media representation, not a selected format, media
+route, authorization, negotiation or audio operation. Ordinary tests
+compare overlapping stereo capabilities and disjoint mono/stereo ranges.
+
 ## VirtIO memory configuration metadata preparation (not enabled)
 
 The CPU-only helper decodes the modern little-endian configuration
@@ -325,6 +379,24 @@ requested-size changes and optional node identity, including an
 empty usable region and the actual ELF32 core. No QEMU/bhyve runtime
 or memory hotplug operation is claimed.
 
+## VirtIO persistent-memory metadata preparation (not enabled)
+
+The CPU-only PMEM decoder interprets a coherent modern little-endian
+configuration containing a numerical start and size and calculates the
+exclusive end without narrowing to i386 pointers. Empty regions and
+ranges whose exclusive end is not representable are not published.
+The separate shared-memory-region feature is not decoded here. No
+mapping, device access, allocation, flush, storage use or persistence
+guarantee is implied. See
+[VirtIO 1.3, section 5.19](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
+```sh
+sh releasetools/test_virtio_pmem_core.sh
+```
+
+The test checks ordinary region metadata above 4 GiB, the unsupported
+shared-region mode, and actual MINIX i386 ELF32 compilation.
+
 ### Local staging status
 
 The CPU-only RNG and console helpers provide read-only snapshots for
@@ -335,6 +407,34 @@ reserved prefix. Stopped instances have no staged bytes or capacity.
 These internal C snapshots do not expose payloads or ticket values, are
 not a wire/IPC format, and do not indicate device readiness or completion.
 The existing RNG and console tests cover their normal lifecycle.
+
+## Common core data-model build check
+
+```sh
+sh releasetools/test_virtio_core_models.sh
+```
+
+The same device-family C sources are compiled as real MINIX i386 ELF32
+objects and host x86-64 ELF64 objects. This verifies that source-level
+CPU-only code does not require separate 32-bit and 64-bit implementation.
+The x86-64 result uses host standard headers, not native MINIX amd64
+headers (those are maintained in the separate port). Native amd64 linking,
+service recovery and guest runtime remain separate qualification stages.
+The per-family host UBSan fixtures are still required.
+
+For an additional actual MINIX amd64 target-header object check, use a
+locally fetched immutable port revision, for example:
+
+```sh
+git fetch --depth=1 origin 1c4deea5ddf71207c9ae8224b2c928bc2f810e3b
+MINIX_AMD64_HEADER_REF=1c4deea5ddf71207c9ae8224b2c928bc2f810e3b \
+  sh releasetools/test_virtio_core_models.sh
+```
+
+The optional mode extracts only headers from that exact local revision
+and builds the same common sources with no host libc header fallback.
+It never switches branches, changes the port or links a MINIX amd64
+service. Without the option, the separate host LP64 check is unchanged.
 
 ## Performance and limits
 

@@ -52,6 +52,42 @@ int main(void)
 		7, 5, 0x83, 3, 8, 0, 10
 	};
 	struct usb2_interface_association association = { 0 };
+	/* CDC ACM control and data interfaces with standard functional
+	 * descriptors. Packet values are not scheduling information.
+	 */
+	const uint8_t cdc_acm[] = {
+		9, 2, 75, 0, 2, 1, 0, 0x80, 50,
+		8, 11, 0, 2, 2, 2, 1, 4,
+		9, 4, 0, 0, 1, 2, 2, 1, 0,
+		5, 0x24, 0, 0x10, 0x01,
+		5, 0x24, 1, 3, 1,
+		4, 0x24, 2, 6,
+		5, 0x24, 6, 0, 1,
+		7, 5, 0x81, 3, 16, 0, 16,
+		9, 4, 1, 0, 2, 10, 0, 0, 0,
+		7, 5, 0x82, 2, 64, 0, 0,
+		7, 5, 0x02, 2, 64, 0, 0
+	};
+	struct usb2_cdc_acm_metadata cdc = { 0 };
+	/* Ethernet Control Model: control interface and data alternate pair.
+	 * The functional descriptor advertises ordinary link metadata only.
+	 */
+	const uint8_t cdc_ethernet[] = {
+		9, 2, 88, 0, 2, 1, 0, 0x80, 50,
+		8, 11, 0, 2, 2, 6, 0, 4,
+		9, 4, 0, 0, 1, 2, 6, 0, 0,
+		5, 0x24, 0, 0x10, 0x01,
+		5, 0x24, 6, 0, 1,
+		13, 0x24, 0x0f, 5, 1, 0, 0, 1,
+		0xea, 0x05, 0x08, 0x80, 2,
+		7, 5, 0x81, 3, 16, 0, 16,
+		9, 4, 1, 0, 0, 10, 0, 0, 0,
+		9, 4, 1, 1, 2, 10, 0, 0, 0,
+		7, 5, 0x82, 2, 64, 0, 0,
+		7, 5, 0x02, 2, 64, 0, 0
+	};
+	struct usb2_cdc_ethernet_descriptor ethernet = { 0 };
+	struct usb2_cdc_ecm_group ecm = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -171,6 +207,53 @@ int main(void)
 	    0, &association) == USB2_NOT_FOUND);
 	assert(usb2_find_interface(groups, sizeof(groups), 2, 0, &iface) ==
 	    USB2_OK && iface.interface_class == 3);
-	puts("USB2 configuration, interface, endpoint and HID class metadata passed");
+	assert(sizeof(cdc_acm) == 75);
+	assert(usb2_find_cdc_acm(cdc_acm, sizeof(cdc_acm), 0, 0, &cdc)
+	    == USB2_OK);
+	assert(cdc.cdc_version == 0x0110 && cdc.control_interface == 0 &&
+	    cdc.data_interface == 1 && cdc.acm_capabilities == 6 &&
+	    cdc.call_management_present && cdc.call_capabilities == 3 &&
+	    cdc.call_data_interface == 1);
+	/* A standalone control-like interface without CDC function
+	 * descriptors is not classified as a complete ACM candidate.
+	 */
+	assert(usb2_find_cdc_acm(groups, sizeof(groups), 0, 0, &cdc) ==
+	    USB2_NOT_FOUND);
+	assert(usb2_find_cdc_acm(cdc_acm, sizeof(cdc_acm), 1, 0, &cdc) ==
+	    USB2_UNSUPPORTED);
+	assert(cdc.data_interface == 1 && cdc.cdc_version == 0x0110);
+	assert(sizeof(cdc_ethernet) == 88);
+	assert(usb2_decode_cdc_ethernet_descriptor(cdc_ethernet + 36,
+	    USB2_CDC_ETHERNET_DESCRIPTOR_SIZE, &ethernet) == USB2_OK);
+	assert(ethernet.mac_string == 5 && ethernet.max_segment_size == 1514 &&
+	    ethernet.statistics == 0x01000001 &&
+	    ethernet.multicast_filters == 0x8008 && ethernet.power_filters == 2);
+	assert(usb2_find_cdc_ethernet_descriptor(cdc_ethernet,
+	    sizeof(cdc_ethernet), 0, 0, &ethernet) == USB2_OK);
+	assert(ethernet.mac_string == 5 && ethernet.max_segment_size == 1514 &&
+	    ethernet.statistics == 0x01000001 &&
+	    ethernet.multicast_filters == 0x8008 && ethernet.power_filters == 2);
+	assert(usb2_find_cdc_ethernet_descriptor(cdc_ethernet,
+	    sizeof(cdc_ethernet), 1, 1, &ethernet) == USB2_UNSUPPORTED);
+	assert(usb2_find_cdc_ethernet_descriptor(cdc_acm,
+	    sizeof(cdc_acm), 0, 0, &ethernet) == USB2_UNSUPPORTED);
+	assert(ethernet.mac_string == 5 && ethernet.max_segment_size == 1514);
+	assert(usb2_find_cdc_ecm_group(cdc_ethernet, sizeof(cdc_ethernet),
+	    0, 0, 1, &ecm) == USB2_OK);
+	assert(ecm.control.number == 0 && ecm.data.number == 1 &&
+	    ecm.data.alternate == 1 && ecm.ethernet.max_segment_size == 1514);
+	assert(ecm.notification.address == 0x81 &&
+	    ecm.bulk_input.address == 0x82 && ecm.bulk_output.address == 0x02);
+	assert((ecm.notification.attributes & 3U) == 3 &&
+	    (ecm.bulk_input.attributes & 3U) == 2 &&
+	    ecm.bulk_input.max_packet_size == 64 &&
+	    ecm.bulk_output.max_packet_size == 64);
+	/* Idle alternate zero is not a classified active data group. */
+	assert(usb2_find_cdc_ecm_group(cdc_ethernet, sizeof(cdc_ethernet),
+	    0, 0, 0, &ecm) == USB2_UNSUPPORTED);
+	assert(usb2_find_cdc_ecm_group(cdc_acm, sizeof(cdc_acm),
+	    0, 0, 1, &ecm) == USB2_UNSUPPORTED);
+	assert(ecm.data.alternate == 1 && ecm.bulk_input.address == 0x82);
+	puts("USB2 configuration, interface, endpoint, HID and CDC class metadata passed");
 	return 0;
 }

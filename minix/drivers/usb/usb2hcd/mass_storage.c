@@ -160,6 +160,40 @@ usb2_mass_decode_capacity10(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+/* Interpret complete READ CAPACITY(16) reply bytes as geometry only.
+ * Separate from the existing restricted READ CAPACITY(10) storage path,
+ * which remains unchanged. This routine builds or submits no command.
+ */
+enum usb2_result
+usb2_mass_decode_capacity16(const uint8_t *data, size_t length,
+    struct usb2_mass_capacity16_metadata *out)
+{
+	struct usb2_mass_capacity16_metadata capacity = { 0 };
+
+	if (!data || !out || length != USB2_MASS_CAPACITY16_SIZE)
+		return USB2_INVALID;
+	capacity.last_lba = ((uint64_t)big32(data) << 32) | big32(data + 4);
+	capacity.logical_block_size = big32(data + 8);
+	if (!capacity.logical_block_size)
+		return USB2_TRANSFER;
+	if (capacity.last_lba == UINT64_MAX)
+		return USB2_UNSUPPORTED;
+	capacity.blocks = capacity.last_lba + 1;
+	if (capacity.blocks > UINT64_MAX / capacity.logical_block_size)
+		return USB2_UNSUPPORTED;
+	capacity.bytes = capacity.blocks * capacity.logical_block_size;
+
+	capacity.logical_per_physical_exp = data[13] & 0x0fU;
+	capacity.physical_block_size = (uint64_t)capacity.logical_block_size <<
+	    capacity.logical_per_physical_exp;
+	capacity.lowest_aligned_lba = (uint16_t)(((uint16_t)(data[14] & 0x3fU)
+	    << 8) | data[15]);
+	capacity.provisioning_enabled = (data[14] & 0x80U) != 0;
+	capacity.deallocated_reads_zero = (data[14] & 0x40U) != 0;
+	*out = capacity;
+	return USB2_OK;
+}
+
 static void
 put_little32(uint8_t *p, uint32_t value)
 {

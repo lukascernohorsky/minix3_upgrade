@@ -148,3 +148,23 @@ virtio_input_axis_decode(const uint8_t *p, size_t len, uint8_t axis,
 	*info = result;
 	return 0;
 }
+
+int
+virtio_input_axis_project(const struct virtio_input_axis *axis,
+    int32_t value, uint32_t extent, uint32_t *position)
+{
+	uint64_t span, offset;
+
+	if (axis == NULL || position == NULL || extent == 0 ||
+	    axis->minimum >= axis->maximum ||
+	    value < axis->minimum || value > axis->maximum)
+		return EINVAL;
+
+	/* The subtraction is performed at 64 bits before computing
+	 * the ratio. Both factors in the product fit in uint32_t.
+	 */
+	span = (uint64_t)((int64_t)axis->maximum - axis->minimum);
+	offset = (uint64_t)((int64_t)value - axis->minimum);
+	*position = (uint32_t)(offset * (extent - 1U) / span);
+	return 0;
+}

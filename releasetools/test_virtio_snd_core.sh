@@ -8,6 +8,7 @@ trap 'exit 1' HUP INT TERM
 lib=minix/lib/libvirtio
 cat > "$tmp/test.c" <<'C'
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include "virtio_snd_core.h"
@@ -23,20 +24,24 @@ static void wire(uint8_t *p, uint64_t value, size_t n)
 int main(void)
 {
 	struct virtio_snd_config_metadata config;
-	struct virtio_snd_pcm_metadata pcm;
+	struct virtio_snd_pcm_metadata pcm, other;
+	struct virtio_snd_pcm_common_metadata common;
+	struct virtio_snd_pcm_geometry geometry;
+	struct virtio_snd_pcm_duration duration;
 	struct virtio_snd_jack_metadata jack;
 	struct virtio_snd_chmap_metadata chmap;
 	uint8_t cfg[VIRTIO_SND_CONFIG_BYTES] = {2,0,0,0, 2,0,0,0, 2,0,0,0};
 	uint8_t pcm_record[VIRTIO_SND_PCM_INFO_BYTES] = {0};
 	uint8_t jack_record[VIRTIO_SND_JACK_INFO_BYTES] = {0};
 	uint8_t chmap_record[VIRTIO_SND_CHMAP_INFO_BYTES] = {0};
-	const uint64_t formats = (UINT64_C(1) << 5) | (UINT64_C(1) << 17);
+	const uint64_t formats = (UINT64_C(1) << 5) | (UINT64_C(1) << 17) |
+	    (UINT64_C(1) << 11) | (UINT64_C(1) << 15);
 	const uint64_t rates = (UINT64_C(1) << 6) | (UINT64_C(1) << 7);
 
 	assert(virtio_snd_config_decode(cfg, sizeof(cfg), &config) == 0 &&
 	    config.jacks == 2 && config.streams == 2 && config.channel_maps == 2);
 
-	/* Normal PCM capabilities only: 16/32-bit sample formats,
+	/* Normal PCM capabilities only: 16/24/32-bit sample formats,
 	 * 44.1/48 kHz rate flags and mono/stereo output. */
 	wire(pcm_record, 1, 4);
 	wire(pcm_record + 8, formats, 8);
@@ -48,12 +53,68 @@ int main(void)
 	    pcm.hda_fn_nid == 1 && pcm.formats == formats && pcm.rates == rates &&
 	    pcm.direction == VIRTIO_SND_DIRECTION_OUTPUT &&
 	    pcm.channels_min == 1 && pcm.channels_max == 2 && pcm.features == 0);
+	/* Standard stereo CD and 48 kHz sample geometry. Distinguish
+	 * packed 24-bit samples from 24-bit samples stored in 32 bits. */
+	assert(virtio_snd_pcm_geometry(&pcm, 2, 5, 6, &geometry) == 0 &&
+	    geometry.channels == 2 && geometry.sample_bits == 16 &&
+	    geometry.sample_bytes == 2 && geometry.rate_hz == 44100 &&
+	    geometry.frame_bytes == 4 && geometry.bytes_per_second == 176400);
+	assert(virtio_snd_pcm_frame_duration(44100, geometry.rate_hz,
+	    &duration) == 0 && duration.seconds == 1 &&
+	    duration.nanoseconds == 0);
+	assert(virtio_snd_pcm_frame_duration(1, geometry.rate_hz,
+	    &duration) == 0 && duration.seconds == 0 &&
+	    duration.nanoseconds == 22675);
+	assert(virtio_snd_pcm_geometry(&pcm, 2, 11, 7, &geometry) == 0 &&
+	    geometry.sample_bits == 24 && geometry.sample_bytes == 3 &&
+	    geometry.rate_hz == 48000 && geometry.frame_bytes == 6 &&
+	    geometry.bytes_per_second == 288000);
+	assert(virtio_snd_pcm_frame_duration(120000, geometry.rate_hz,
+	    &duration) == 0 && duration.seconds == 2 &&
+	    duration.nanoseconds == 500000000);
+	assert(virtio_snd_pcm_frame_duration(0, geometry.rate_hz,
+	    &duration) == 0 && duration.seconds == 0 &&
+	    duration.nanoseconds == 0);
+	assert(virtio_snd_pcm_geometry(&pcm, 2, 15, 7, &geometry) == 0 &&
+	    geometry.sample_bits == 24 && geometry.sample_bytes == 4 &&
+	    geometry.frame_bytes == 8 && geometry.bytes_per_second == 384000);
+	assert(virtio_snd_pcm_geometry(&pcm, 2, 17, 7, &geometry) == 0 &&
+	    geometry.sample_bits == 32 && geometry.frame_bytes == 8 &&
+	    geometry.bytes_per_second == 384000);
+	/* Another ordinary stream reports stereo-only, 48 kHz,
+	 * 16-bit and packed 24-bit formats. Compare representation,
+	 * without selecting or routing either stream. */
+	pcm_record[24] = VIRTIO_SND_DIRECTION_OUTPUT;
+	pcm_record[25] = 2;
+	wire(pcm_record + 8, (UINT64_C(1) << 5) |
+	    (UINT64_C(1) << 11), 8);
+	wire(pcm_record + 16, UINT64_C(1) << 7, 8);
+	assert(virtio_snd_pcm_decode(pcm_record, sizeof(pcm_record), &other)
+	    == 0);
+	assert(virtio_snd_pcm_common(&pcm, &other, &common) == 0 &&
+	    common.formats == ((UINT64_C(1) << 5) | (UINT64_C(1) << 11)) &&
+	    common.rates == (UINT64_C(1) << 7) &&
+	    common.channels_min == 2 && common.channels_max == 2);
 	/* Input-direction descriptor metadata, never captured samples. */
+	wire(pcm_record + 8, formats, 8);
+	wire(pcm_record + 16, rates, 8);
+	pcm_record[25] = 1;
 	pcm_record[24] = VIRTIO_SND_DIRECTION_INPUT;
 	pcm_record[26] = 1;
 	assert(virtio_snd_pcm_decode(pcm_record, sizeof(pcm_record), &pcm) == 0 &&
 	    pcm.direction == VIRTIO_SND_DIRECTION_INPUT &&
 	    pcm.channels_min == 1 && pcm.channels_max == 1);
+	/* Mono and stereo-only metadata have no common channel range. */
+	assert(virtio_snd_pcm_common(&pcm, &other, &common) == ENOTSUP &&
+	    common.channels_min == 2 && common.channels_max == 2);
+	assert(virtio_snd_pcm_geometry(&pcm, 1, 5, 7, &geometry) == 0 &&
+	    geometry.frame_bytes == 2 && geometry.bytes_per_second == 96000);
+	/* A numerical counter may exceed a single 32-bit word. */
+	assert(virtio_snd_pcm_frame_duration(UINT64_C(4800000000),
+	    geometry.rate_hz, &duration) == 0 && duration.seconds == 100000 &&
+	    duration.nanoseconds == 0);
+	assert(virtio_snd_pcm_geometry(&pcm, 1, 3, 7, &geometry) == ENOTSUP &&
+	    geometry.frame_bytes == 2);
 
 	wire(jack_record, 2, 4);
 	wire(jack_record + 8, UINT32_C(0x01214010), 4);

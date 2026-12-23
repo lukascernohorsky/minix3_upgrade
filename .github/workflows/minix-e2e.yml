@@ -141,6 +141,8 @@ jobs:
           sh releasetools/test_virtio_fs_core.sh
           sh releasetools/test_virtio_snd_core.sh
           sh releasetools/test_virtio_mem_core.sh
+          sh releasetools/test_virtio_pmem_core.sh
+          sh releasetools/test_virtio_core_models.sh
           python3 releasetools/test_minix_accounts.py
           python3 releasetools/test_libc_syslog_ss.py
           python3 releasetools/test_qemu_poweroff.py
@@ -164,6 +166,14 @@ jobs:
           USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh
           sh releasetools/test_usb2_i386_compile.sh
           ALE_UBSAN=1 sh releasetools/test_ale_probe.sh
+          sh releasetools/test_elantech_legacy.sh
+          ELANTECH_UBSAN=1 sh releasetools/test_elantech_legacy.sh
+          sh releasetools/test_hda_metadata.sh
+          HDA_UBSAN=1 sh releasetools/test_hda_metadata.sh
+          sh releasetools/test_ral_metadata.sh
+          RAL_UBSAN=1 sh releasetools/test_ral_metadata.sh
+          sh releasetools/test_nvme_identity.sh
+          NVME_IDENTITY_UBSAN=1 sh releasetools/test_nvme_identity.sh
           python3 releasetools/test_at_wini_probe.py
           python3 releasetools/test_random_bins.py
           python3 releasetools/test_tty_canonical_limit.py

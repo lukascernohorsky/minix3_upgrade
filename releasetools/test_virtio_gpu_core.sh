@@ -8,6 +8,7 @@ trap 'exit 1' HUP INT TERM
 lib=minix/lib/libvirtio
 cat > "$tmp/test.c" <<'C'
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include "virtio_gpu_core.h"
@@ -34,6 +35,8 @@ int main(void)
 {
 	struct virtio_gpu_config_metadata cfg;
 	struct virtio_gpu_display_metadata display;
+	struct virtio_gpu_display_bounds bounds;
+	struct virtio_gpu_display_location location;
 	uint8_t frame[VIRTIO_GPU_DISPLAY_REPLY_BYTES] = {0};
 	uint8_t config[VIRTIO_GPU_CONFIG_BYTES] = {
 		1,0,0,0, 0,0,0,0, 3,0,0,0, 0,0,0,0
@@ -57,6 +60,29 @@ int main(void)
 	assert(!display.scanout[2].enabled && display.scanout[2].width == 0 &&
 	    display.scanout[2].height == 0 && !display.scanout[3].enabled);
 
+	assert(virtio_gpu_display_bounds(&display, &bounds) == 0 &&
+	    bounds.count == 2 && bounds.x == 0 && bounds.y == 0 &&
+	    bounds.width == 3200 && bounds.height == 1080);
+	assert(virtio_gpu_display_locate(&display, 0, 0, &location) == 0 &&
+	    location.scanout == 0 && location.x == 0 && location.y == 0);
+	assert(virtio_gpu_display_locate(&display, 1280, 799, &location) == 0 &&
+	    location.scanout == 1 && location.x == 0 && location.y == 799);
+	/* Empty desktop space beneath the shorter left screen. */
+	assert(virtio_gpu_display_locate(&display, 500, 900, &location) ==
+	    ENOENT && location.scanout == 1 && location.y == 799);
+	/* Reported display rectangles can overlap and have a nonzero
+	 * origin; this is a topology bounding box, not summed pixel area. */
+	mode(frame + 24, 100, 200, 1280, 800);
+	mode(frame + 48, 1000, 300, 1920, 1080);
+	assert(virtio_gpu_display_decode(frame, sizeof(frame), 3, &display) == 0);
+	assert(virtio_gpu_display_bounds(&display, &bounds) == 0 &&
+	    bounds.count == 2 && bounds.x == 100 && bounds.y == 200 &&
+	    bounds.width == 2820 && bounds.height == 1180);
+	assert(virtio_gpu_display_locate(&display, 1100, 400, &location) == 0 &&
+	    location.scanout == 0 && location.x == 1000 && location.y == 200);
+	assert(virtio_gpu_display_locate(&display, 1500, 400, &location) == 0 &&
+	    location.scanout == 1 && location.x == 500 && location.y == 100);
+
 	/* Normal headless configuration, and a single reconfigured
 	 * display snapshot: earlier metadata is not retained. */
 	memset(config, 0, sizeof(config));
@@ -66,6 +92,11 @@ int main(void)
 	wire32(frame, 0x1101);
 	assert(virtio_gpu_display_decode(frame, sizeof(frame), cfg.num_scanouts,
 	    &display) == 0 && display.count == 0 && display.enabled_count == 0);
+	assert(virtio_gpu_display_bounds(&display, &bounds) == 0 &&
+	    bounds.count == 0 && bounds.x == 0 && bounds.y == 0 &&
+	    bounds.width == 0 && bounds.height == 0);
+	assert(virtio_gpu_display_locate(&display, 0, 0, &location) ==
+	    ENOENT && location.scanout == 1 && location.x == 500);
 	wire32(config + 8, 1);
 	assert(virtio_gpu_config_decode(config, sizeof(config), &cfg) == 0);
 	mode(frame + 24, 0, 0, 1024, 768);
@@ -73,6 +104,13 @@ int main(void)
 	    &display) == 0 && display.count == 1 && display.enabled_count == 1 &&
 	    display.scanout[0].width == 1024 && display.scanout[0].height == 768 &&
 	    !display.scanout[1].enabled);
+	assert(virtio_gpu_display_bounds(&display, &bounds) == 0 &&
+	    bounds.count == 1 && bounds.x == 0 && bounds.y == 0 &&
+	    bounds.width == 1024 && bounds.height == 768);
+	assert(virtio_gpu_display_locate(&display, 1023, 767, &location) == 0 &&
+	    location.scanout == 0 && location.x == 1023 && location.y == 767);
+	assert(virtio_gpu_display_locate(&display, 1024, 767, &location) ==
+	    ENOENT && location.x == 1023);
 	puts("VirtIO GPU CPU-only config and display metadata fixtures passed");
 	return 0;
 }

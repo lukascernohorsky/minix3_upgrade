@@ -38,6 +38,17 @@ struct virtio_input_axis {
 };
 
 /*
+ * Project a hypothetical numeric coordinate from a non-degenerate
+ * absolute-axis interval into inclusive indices [0, extent - 1].
+ * The endpoints map exactly and intermediate fractions round down.
+ * This is only metadata arithmetic; no event read/delivery, pointer
+ * movement, axis calibration setting or display association.
+ * Output is unmodified on error. Caller objects must not overlap.
+ */
+int virtio_input_axis_project(const struct virtio_input_axis *, int32_t,
+    uint32_t, uint32_t *);
+
+/*
  * Decode an independently obtained coherent 136-byte configuration
  * snapshot. The caller must select and identify the correct device and
  * requested selector (and verify transport/configuration coherency).
