@@ -226,6 +226,13 @@ nonzero origins and overlapping outputs. It reports no rectangle for
 a headless guest and does not allocate or describe a framebuffer.
 The fixture covers adjacent, overlapping and headless layouts.
 
+The geometry helper also resolves a local desktop coordinate to an
+enabled scanout and a coordinate within its rectangle. Overlap uses
+the lowest scanout index. Uncovered points, including holes in a
+bounding rectangle and headless mode, have no location. This is purely
+a coordinate calculation; it neither changes the selected output nor
+generates input or rendering events.
+
 ## VirtIO balloon reporting metadata preparation (not enabled)
 
 The CPU-only helper decodes the base modern little-endian configuration

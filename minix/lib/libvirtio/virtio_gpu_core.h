@@ -41,6 +41,20 @@ int virtio_gpu_display_bounds(const struct virtio_gpu_display_metadata *,
     struct virtio_gpu_display_bounds *);
 
 /*
+ * Find an enabled scanout covering a reported desktop point. Overlapping
+ * outputs use the lowest scanout index; gaps and headless return ENOENT.
+ * Coordinates are local to the selected rectangle, not input events.
+ * Does not select a hardware output, render, or publish any event.
+ * Output is unmodified on failure; caller objects must not overlap.
+ */
+struct virtio_gpu_display_location {
+	uint32_t scanout, x, y;
+};
+
+int virtio_gpu_display_locate(const struct virtio_gpu_display_metadata *,
+    uint32_t, uint32_t, struct virtio_gpu_display_location *);
+
+/*
  * Decode an independently obtained coherent modern little-endian config
  * snapshot or a completed unfenced context-zero DISPLAY_INFO response.
  * Do not interpret events_clear or acknowledge events; disabled scanouts

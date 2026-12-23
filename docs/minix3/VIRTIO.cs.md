@@ -226,6 +226,12 @@ a překrývajících se výstupů. Host bez displeje nemá žádný obdélník.
 Nejde o alokaci ani parametry framebufferu. Test ověřuje sousedící,
 překrývající se výstupy a stav bez displeje.
 
+Pomocná geometrická funkce umí přiřadit místní souřadnici pracovní plochy
+k zapnutému výstupu a jeho lokální souřadnici. Při překryvu se použije
+nejnižší index výstupu. Bod mimo výstupy, včetně mezer v ohraničujícím
+obdélníku a stavu bez displeje, nemá přiřazení. Jde pouze o výpočet
+souřadnic; nemění zvolený výstup a nevytváří vstupní ani vykreslovací události.
+
 ## Příprava stavových metadat VirtIO balloon (nezapnutá)
 
 CPU pomocná část dekóduje základní moderní little-endian konfiguraci

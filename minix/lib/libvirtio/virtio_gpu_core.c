@@ -125,3 +125,38 @@ virtio_gpu_display_bounds(const struct virtio_gpu_display_metadata *display,
 	*bounds = result;
 	return 0;
 }
+
+int
+virtio_gpu_display_locate(const struct virtio_gpu_display_metadata *display,
+    uint32_t x, uint32_t y, struct virtio_gpu_display_location *location)
+{
+	struct virtio_gpu_display_bounds bounds;
+	struct virtio_gpu_display_location result;
+	int r;
+
+	if (location == NULL)
+		return EINVAL;
+	r = virtio_gpu_display_bounds(display, &bounds);
+	if (r != 0)
+		return r;
+
+	if (bounds.count == 0 || x < bounds.x || y < bounds.y ||
+	    x - bounds.x >= bounds.width || y - bounds.y >= bounds.height)
+		return ENOENT;
+
+	for (uint32_t i = 0; i < display->count; i++) {
+		const struct virtio_gpu_scanout_metadata *mode =
+		    &display->scanout[i];
+
+		if (!mode->enabled || x < mode->x || y < mode->y ||
+		    x - mode->x >= mode->width || y - mode->y >= mode->height)
+			continue;
+
+		result.scanout = i;
+		result.x = x - mode->x;
+		result.y = y - mode->y;
+		*location = result;
+		return 0;
+	}
+	return ENOENT;
+}
