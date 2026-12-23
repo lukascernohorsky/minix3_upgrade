@@ -253,6 +253,21 @@ enum usb2_result usb2_decode_hub_changes(const struct usb2_hub_descriptor *,
 enum usb2_result usb2_hub_port_pending(const struct usb2_hub_changes *,
 	unsigned, int *);
 
+/* Narrow HID class descriptor (not the HID report descriptor body).
+ * Locate the 0x21 descriptor only within one selected HID interface's
+ * validated configuration span. The reported byte length is metadata,
+ * not authorization to allocate, fetch, parse or deliver input.
+ */
+struct usb2_hid_class_descriptor {
+	uint16_t hid_version, report_length;
+	uint8_t country_code, subordinate_count, physical_count;
+};
+
+enum usb2_result usb2_decode_hid_class_descriptor(const uint8_t *, size_t,
+	struct usb2_hid_class_descriptor *);
+enum usb2_result usb2_find_hid_class_descriptor(const uint8_t *, size_t,
+	unsigned, unsigned, struct usb2_hid_class_descriptor *);
+
 enum usb2_result usb2_port_reset(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, unsigned, struct usb2_port_info *);
 

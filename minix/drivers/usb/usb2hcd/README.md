@@ -442,3 +442,26 @@ ARM transport remains unchanged. Ordinary host fixtures exercise a
 high-speed hub endpoint candidate, hub-level and multiple-port
 notification metadata including the second-byte port boundary, and
 an idle snapshot. No transfer or device activation is introduced.
+
+## Stage 12: standard HID class descriptor metadata within an interface
+
+The new decoder handles the HID class descriptor itself (type 0x21),
+not the report descriptor body. It obtains the advertised HID version,
+country, mandatory report descriptor length and number of optional
+physical descriptor entries from complete stable CPU-owned bytes. This
+narrow standard layout expects the report entry first and optional physical
+entries afterwards. It does not allocate or fetch any subordinate
+descriptor, parse report items or deliver an input action.
+
+The interface lookup first checks the complete configuration and exact
+interface/alternate span; descriptor type 0x21 is interpreted only within a
+HID-class interface, not in unrelated class interfaces. It preserves
+output on failure, and duplicate matches are not taken as a selected
+descriptor. Fixed wire definitions were independently implemented after
+reviewing pinned NetBSD 11 `sys/dev/usb/usbhid.h` and
+`sys/dev/usb/usbdi_util.c` (commit
+`654655e59c0a07a220db08a3e12954e2dd33b064`). No code was transplanted.
+Ordinary fixtures cover the standard HID descriptor within a composite
+HID/storage configuration and an optional physical entry with a report
+length above 255 bytes. No live HID requests, report-body parser, event
+injection, IRQ, DMA, transfer or device activation is added.
