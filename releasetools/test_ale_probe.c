@@ -441,6 +441,60 @@ static void test_pause_status(void)
         f.aner_reads == 0);
 }
 
+/* CPU-only lifecycle across the two logical RX page labels. */
+static void test_rx_page_pair(void)
+{
+    struct ale_rx_page_pair pair;
+    struct ale_rx_pair_step step;
+    unsigned int i;
+
+    assert(ale_rx_pair_init(&pair) == 0);
+    assert(pair.active == 0 && !pair.pages[0].finished &&
+        !pair.pages[1].finished);
+    assert(ale_rx_pair_select_next(&pair) == EBUSY);
+    assert(ale_rx_pair_reinit_inactive(&pair, 0) == EBUSY);
+    assert(ale_rx_pair_reinit_inactive(&pair, 1) == EBUSY);
+
+    /* A standard-frame workload fills the first logical page exactly. */
+    for (i = 0; i < 128; ++i) {
+        assert(ale_rx_pair_advance(&pair, 1518, &step) == 0);
+        assert(step.page == 0 && pair.active == 0);
+        assert(pair.pages[1].next_offset == 0);
+    }
+    assert(step.record.page_end && pair.pages[0].finished);
+    assert(ale_rx_pair_advance(&pair, 1518, &step) == ENOSPC);
+    assert(pair.active == 0); /* no automatic page switch */
+    assert(ale_rx_pair_reinit_inactive(&pair, 0) == EBUSY);
+    assert(ale_rx_pair_select_next(&pair) == 0);
+    assert(pair.active == 1 && pair.pages[0].finished);
+
+    /* The second page ends with an ordinary tagged-frame backing tail.
+     * Neither page becomes available automatically or changes its label.
+     */
+    for (i = 0; i < 126; ++i) {
+        assert(ale_rx_pair_advance(&pair, 1522, &step) == 0);
+        assert(step.page == 1 && pair.active == 1);
+    }
+    assert(step.record.page_end && pair.pages[1].finished);
+    assert(ale_rx_pair_select_next(&pair) == ENOSPC);
+    assert(ale_rx_pair_advance(&pair, 1522, &step) == ENOSPC);
+    assert(pair.active == 1 && pair.pages[0].finished);
+
+    /* Explicit software reinitialization of the inactive, already
+     * accounted label and explicit selection, never hardware reuse.
+     */
+    assert(ale_rx_pair_reinit_inactive(&pair, 0) == 0);
+    assert(!pair.pages[0].finished && pair.pages[0].next_offset == 0 &&
+        pair.active == 1 && pair.pages[1].finished);
+    assert(ale_rx_pair_select_next(&pair) == 0);
+    assert(pair.active == 0);
+    assert(ale_rx_pair_advance(&pair, 64, &step) == 0);
+    assert(step.page == 0 && step.record.next_offset == 96);
+    assert(ale_rx_pair_select_next(&pair) == EBUSY);
+    assert(ale_rx_pair_reinit_inactive(&pair, 1) == 0);
+    assert(!pair.pages[1].finished && pair.pages[1].next_offset == 0);
+}
+
 int main(void)
 {
     struct fake f;
@@ -578,6 +632,7 @@ int main(void)
     test_tx_packets();
     test_tx_prefix();
     test_rx_geometry();
+    test_rx_page_pair();
     test_pause_status();
     puts("Atheros L1E control-plane and CPU queue-plan host fixtures passed");
     return 0;

@@ -326,6 +326,16 @@ ale_rx_page_cursor_init(uint32_t page, struct ale_rx_page_cursor *cursor)
     return 0;
 }
 
+static int
+valid_rx_cursor(const struct ale_rx_page_cursor *cursor)
+{
+    return cursor != NULL && cursor->page < ALE_PLAN_RX_PAGES &&
+        cursor->next_offset <= rx_backing_bytes() &&
+        cursor->next_offset % ALE_PLAN_RX_ALIGN == 0 &&
+        (cursor->finished == 0 || cursor->finished == 1) &&
+        cursor->finished == (cursor->next_offset >= rx_page_bytes());
+}
+
 int
 ale_rx_page_cursor_advance(struct ale_rx_page_cursor *cursor,
     uint32_t frame_bytes, struct ale_rx_record_plan *plan)
@@ -333,11 +343,7 @@ ale_rx_page_cursor_advance(struct ale_rx_page_cursor *cursor,
     struct ale_rx_record_plan result;
     int error;
 
-    if (cursor == NULL || plan == NULL || cursor->page >= ALE_PLAN_RX_PAGES ||
-        cursor->next_offset > rx_backing_bytes() ||
-        cursor->next_offset % ALE_PLAN_RX_ALIGN != 0 ||
-        (cursor->finished != 0 && cursor->finished != 1) ||
-        cursor->finished != (cursor->next_offset >= rx_page_bytes()))
+    if (plan == NULL || !valid_rx_cursor(cursor))
         return EINVAL;
     if (cursor->finished)
         return ENOSPC;
@@ -352,4 +358,99 @@ ale_rx_page_cursor_advance(struct ale_rx_page_cursor *cursor,
      */
     *plan = result;
     return 0;
+}
+
+
+static int
+valid_rx_pair(const struct ale_rx_page_pair *pair)
+{
+    uint32_t i;
+
+    if (pair == NULL || pair->active >= ALE_PLAN_RX_PAGES)
+        return 0;
+    for (i = 0; i < ALE_PLAN_RX_PAGES; ++i) {
+        const struct ale_rx_page_cursor *cursor = &pair->pages[i];
+
+        if (!valid_rx_cursor(cursor) || cursor->page != i)
+            return 0;
+        /* An inactive logical page is either fresh or fully accounted;
+         * we never abandon partially accounted records mid-page.
+         */
+        if (i != pair->active && !cursor->finished &&
+            cursor->next_offset != 0)
+            return 0;
+    }
+    return 1;
+}
+
+int
+ale_rx_pair_init(struct ale_rx_page_pair *pair)
+{
+    struct ale_rx_page_pair result = {0};
+    uint32_t i;
+    int error;
+
+    if (pair == NULL)
+        return EINVAL;
+    for (i = 0; i < ALE_PLAN_RX_PAGES; ++i) {
+        error = ale_rx_page_cursor_init(i, &result.pages[i]);
+        if (error != 0)
+            return error;
+    }
+    *pair = result;
+    return 0;
+}
+
+int
+ale_rx_pair_advance(struct ale_rx_page_pair *pair, uint32_t frame_bytes,
+    struct ale_rx_pair_step *step)
+{
+    struct ale_rx_pair_step result;
+    int error;
+
+    if (step == NULL || !valid_rx_pair(pair))
+        return EINVAL;
+    result.page = pair->active;
+    error = ale_rx_page_cursor_advance(&pair->pages[pair->active],
+        frame_bytes, &result.record);
+    if (error != 0)
+        return error;
+
+    /* Only the current software page advances, even at its end. */
+    *step = result;
+    return 0;
+}
+
+int
+ale_rx_pair_select_next(struct ale_rx_page_pair *pair)
+{
+    uint32_t next;
+
+    if (!valid_rx_pair(pair))
+        return EINVAL;
+    if (!pair->pages[pair->active].finished)
+        return EBUSY;
+    next = (pair->active + 1U) % ALE_PLAN_RX_PAGES;
+    if (pair->pages[next].finished)
+        return ENOSPC;
+
+    /* This selects only the next logical label, not a hardware page.
+     * The caller must qualify eventual device ownership separately.
+     */
+    pair->active = next;
+    return 0;
+}
+
+int
+ale_rx_pair_reinit_inactive(struct ale_rx_page_pair *pair, uint32_t page)
+{
+    /* Reset CPU metadata only after an independent caller has finished
+     * bookkeeping. No backing storage, memory or ownership is touched.
+     */
+    if (!valid_rx_pair(pair) || page >= ALE_PLAN_RX_PAGES)
+        return EINVAL;
+    if (page == pair->active || !pair->pages[page].finished)
+        return EBUSY;
+
+    return ale_rx_page_cursor_init(page, &pair->pages[page]);
 }

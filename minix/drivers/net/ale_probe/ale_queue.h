@@ -115,6 +115,20 @@ struct ale_rx_page_cursor {
     int finished;
 };
 
+/* Ordered software accounting across the two logical RX page labels.
+ * A finished cursor stays finished until explicitly reinitialized
+ * while inactive. Neither operation grants or releases device ownership.
+ */
+struct ale_rx_page_pair {
+    struct ale_rx_page_cursor pages[ALE_PLAN_RX_PAGES];
+    uint32_t active;
+};
+
+struct ale_rx_pair_step {
+    uint32_t page;
+    struct ale_rx_record_plan record;
+};
+
 int ale_queue_plan_make(uint32_t, struct ale_queue_plan *);
 int ale_tx_cursor_init(uint32_t, struct ale_tx_cursor *);
 int ale_tx_cursor_reserve(struct ale_tx_cursor *, uint32_t);
@@ -134,5 +148,11 @@ int ale_rx_record_plan_make(uint32_t, uint32_t, struct ale_rx_record_plan *);
 int ale_rx_page_cursor_init(uint32_t, struct ale_rx_page_cursor *);
 int ale_rx_page_cursor_advance(struct ale_rx_page_cursor *, uint32_t,
     struct ale_rx_record_plan *);
+
+int ale_rx_pair_init(struct ale_rx_page_pair *);
+int ale_rx_pair_advance(struct ale_rx_page_pair *, uint32_t,
+    struct ale_rx_pair_step *);
+int ale_rx_pair_select_next(struct ale_rx_page_pair *);
+int ale_rx_pair_reinit_inactive(struct ale_rx_page_pair *, uint32_t);
 
 #endif

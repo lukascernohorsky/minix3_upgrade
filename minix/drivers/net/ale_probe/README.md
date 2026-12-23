@@ -74,8 +74,15 @@ record size. A logical RX page cursor stops when it reaches the nominal
 page end (including any final record's backing tail); it never recycles
 pages or transfers ownership to a device. Geometry tests use numeric
 frame lengths only, never raw packets, descriptor contents or DMA
-memory. This is not a hardware receive/completion parser. Neither the size plan nor these tests
-qualify DMA, hardware ownership, interrupts or packet transfer.
+memory. This is not a hardware receive/completion parser. The two
+logical RX page labels now have a serialized CPU-only accounting
+lifecycle: finishing one page does not switch automatically, no
+partially accounted page can be abandoned, and an exhausted page can
+only be reinitialized explicitly while inactive. Tests exercise both
+pages and exhaustion/reinitialization using only software metadata.
+These operations never allocate, map, release or change ownership of
+real backing memory. Neither the size plan nor these tests qualify DMA,
+hardware ownership, interrupts or packet transfer.
 
 Next stage: implement bounded DMA allocation, descriptor/page rings,
 RX and TX, interrupt masking/acknowledgment, netdriver callbacks,
