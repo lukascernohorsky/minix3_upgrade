@@ -466,9 +466,65 @@ HID/storage configuration and an optional physical entry with a report
 length above 255 bytes. No live HID requests, report-body parser, event
 injection, IRQ, DMA, transfer or device activation is added.
 
+## Stage 13: standard language and string metadata
+
+Descriptor zero advertises LANGIDs; a nonzero string descriptor index
+describes UTF-16LE text. The new pure decoders accept only a complete
+CPU-owned descriptor and retain the language order or the Unicode scalar
+sequence with an explicit count. Supplementary characters are represented
+by one scalar, not two UTF-16 units. The count is authoritative, including
+for empty text. The wire layout follows the existing NetBSD-derived
+`minix/include/minix/usb_ch9.h`; the previous ARM USB implementation is
+unchanged. No string fetch, language negotiation, string rendering or
+logging, device addressing, DMA, IRQ, input action or transfer is added.
+Ordinary fixtures cover English and Czech LANGIDs, Czech letters, a
+supplementary character, empty text and the wire length boundary.
+
+## Stage 14: standard dual-speed device metadata
+
+A USB 2.0 device qualifier describes the opposite full/high-speed
+configuration count and control endpoint packet size. The decoder shares
+the device descriptor's packet-size rules, keeping the advertised speed
+explicit and distinct from the current speed. Other-speed configuration
+(type 7) summaries reuse the existing complete configuration validator;
+the current-speed interface lookup still accepts only type 2.
+The wire descriptor types correspond to the existing NetBSD-derived
+`minix/include/minix/usb_ch9.h`. Ordinary fixtures cover both perspectives
+of a dual-speed device and the opposite-speed bulk interface summary.
+No real descriptor requests, speed changes, endpoint scheduling or
+device activation are introduced.
+
+## Stage 15: composite device function group metadata
+
+The Interface Association Descriptor (IAD, type 11) groups contiguous
+interface numbers into a single advertised function. The new lookup
+returns the association covering an exact interface number from the
+complete current-speed configuration. It checks all association ranges
+and ordering without selecting alternate settings, assigning drivers or
+changing the existing standalone interface lookup. A composite CDC
+communication/data function plus separate HID interface fixture exercises
+both associated members and the unassociated interface. The wire type
+follows the existing NetBSD-derived `minix/include/minix/usb_ch9.h`.
+No CDC protocol, network operation, HID activity, transfer or device
+activation is added.
+
+## Stage 16: read-only SCSI sense metadata
+
+A failed BOT command can be described by a subsequent SCSI sense reply,
+but a status wrapper alone does not establish a retry or recovery policy.
+The portable sense decoder maps complete fixed- or descriptor-format
+CPU-owned responses into current/deferred status, sense key, additional
+sense code and qualifier. Fixed-format information is exposed only if
+marked valid; descriptor extensions remain opaque. It shares the
+existing USB storage fixed sense length, without changing its ARM path.
+Normal fixtures cover absent removable medium, deferred medium-read
+diagnostics and a descriptor-format media-change report. No request
+generation, retry decision, reset, storage access, transfer, DMA or IRQ
+activation is introduced.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
-The shared fixture entry point covers all eight groups. It can also be run
+The shared fixture entry point covers all nine groups. It can also be run
 with fail-fast undefined-behavior checks:
 
 ```sh

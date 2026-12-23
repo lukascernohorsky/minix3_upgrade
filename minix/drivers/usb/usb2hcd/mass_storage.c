@@ -23,6 +23,8 @@ _Static_assert(SCSI_INQUIRY_DATA_LEN == USB2_MASS_INQUIRY_SIZE,
     "SCSI inquiry length");
 _Static_assert(SCSI_READ_CAPACITY_DATA_LEN == USB2_MASS_CAPACITY10_SIZE,
     "SCSI capacity length");
+_Static_assert(SCSI_REQUEST_SENSE_DATA_LEN == USB2_MASS_FIXED_SENSE_SIZE,
+    "SCSI fixed sense length");
 _Static_assert(sizeof(((struct usb2_mass_inquiry *)0)->vendor) ==
     SCSI_INQUIRY_VENDOR_NAME_LEN + 1U, "SCSI vendor string");
 _Static_assert(sizeof(((struct usb2_mass_inquiry *)0)->product) ==
@@ -251,5 +253,53 @@ usb2_mass_decode_inquiry(const uint8_t *data, size_t length,
 	    SCSI_INQUIRY_PRODUCT_NAME_LEN);
 	copy_inquiry_text(inquiry.revision, data + 32, 4);
 	*out = inquiry;
+	return USB2_OK;
+}
+
+/* Decode response-code 0x70/0x71 fixed sense or 0x72/0x73 descriptor
+ * sense. Both carry additional-sense-length in byte seven. Extension
+ * descriptors are deliberately not interpreted.
+ */
+enum usb2_result
+usb2_mass_decode_sense(const uint8_t *data, size_t length,
+    struct usb2_mass_sense *out)
+{
+	struct usb2_mass_sense sense = { 0 };
+	uint8_t response;
+
+	if (!data || !out || length < 8)
+		return USB2_INVALID;
+	if (length != 8U + data[7])
+		return USB2_TRANSFER;
+
+	response = data[0] & 0x7fU;
+	switch (response) {
+	case 0x70:
+	case 0x71:
+		if (length < USB2_MASS_FIXED_SENSE_SIZE)
+			return USB2_TRANSFER;
+		sense.format = USB2_MASS_SENSE_FIXED;
+		sense.deferred = response == 0x71;
+		sense.key = data[2] & 0x0fU;
+		sense.asc = data[12];
+		sense.ascq = data[13];
+		sense.information_valid = (data[0] & 0x80U) != 0;
+		if (sense.information_valid)
+			sense.information = big32(data + 3);
+		break;
+	case 0x72:
+	case 0x73:
+		if (data[0] != response)
+			return USB2_TRANSFER;
+		sense.format = USB2_MASS_SENSE_DESCRIPTOR;
+		sense.deferred = response == 0x73;
+		sense.key = data[1] & 0x0fU;
+		sense.asc = data[2];
+		sense.ascq = data[3];
+		break;
+	default:
+		return USB2_UNSUPPORTED;
+	}
+	*out = sense;
 	return USB2_OK;
 }

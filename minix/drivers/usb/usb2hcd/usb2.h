@@ -65,6 +65,42 @@ struct usb2_device_descriptor {
 enum usb2_result usb2_decode_device(const volatile uint8_t *, size_t,
 	enum usb2_speed, struct usb2_device_descriptor *);
 
+/* Qualifier describes the opposite FULL/HIGH speed, not a transition
+ * request. Requires the complete stable CPU-owned 10-byte response.
+ */
+#define USB2_DEVICE_QUALIFIER_SIZE 10U
+struct usb2_device_qualifier {
+	enum usb2_speed other_speed;
+	uint16_t usb_version;
+	uint8_t device_class, device_subclass, device_protocol, max_packet0;
+	uint8_t configurations;
+};
+
+enum usb2_result usb2_decode_device_qualifier(const uint8_t *, size_t,
+	enum usb2_speed, struct usb2_device_qualifier *);
+
+/* Standard string descriptor data is CPU-owned metadata only. Descriptor
+ * zero is a list of LANGIDs; a nonzero index describes UTF-16LE text.
+ * Decode the complete response, excluding any transfer-buffer padding.
+ * Text is represented by Unicode scalar values with an explicit count:
+ * it is not NUL-terminated, rendered, logged or used as an identifier.
+ */
+#define USB2_STRING_MAX_UNITS 126U
+struct usb2_string_languages {
+	uint16_t language[USB2_STRING_MAX_UNITS];
+	size_t count;
+};
+
+struct usb2_string_text {
+	uint32_t codepoint[USB2_STRING_MAX_UNITS];
+	size_t count;
+};
+
+enum usb2_result usb2_decode_string_languages(const uint8_t *, size_t,
+	struct usb2_string_languages *);
+enum usb2_result usb2_decode_string_text(const uint8_t *, size_t,
+	struct usb2_string_text *);
+
 /* Standard USB 2.0 configuration header and full descriptor-stream
  * metadata. Pass stable, CPU-owned bytes, not a live controller buffer.
  * Header decoding supports the initial nine-byte read; the summary
@@ -85,6 +121,25 @@ enum usb2_result usb2_decode_configuration_header(const uint8_t *, size_t,
 	struct usb2_configuration_descriptor *);
 enum usb2_result usb2_decode_configuration(const uint8_t *, size_t,
 	struct usb2_configuration_summary *);
+/* Other-speed configuration (type 7) uses the identical summary format,
+ * but is kept distinct from the current-speed interface lookup API.
+ */
+enum usb2_result usb2_decode_other_speed_configuration(const uint8_t *,
+	size_t, struct usb2_configuration_summary *);
+
+/* Interface Association Descriptor (IAD) expresses a function grouping
+ * over interface numbers, regardless of each alternate setting. This
+ * lookup needs the complete current-speed descriptor stream, not just
+ * the IAD; returned metadata is not a class binding decision.
+ */
+#define USB2_INTERFACE_ASSOCIATION_SIZE 8U
+struct usb2_interface_association {
+	uint8_t first_interface, interfaces, function_class;
+	uint8_t function_subclass, function_protocol, function_string;
+};
+
+enum usb2_result usb2_find_interface_association(const uint8_t *, size_t,
+	unsigned, struct usb2_interface_association *);
 
 /* Metadata lookup for one exact interface number and alternate setting,
  * or a zero-based endpoint descriptor index within that interface.
@@ -202,6 +257,24 @@ enum usb2_result usb2_mass_build_metadata_request(
 	struct usb2_mass_metadata_request *);
 enum usb2_result usb2_mass_decode_inquiry(const uint8_t *, size_t,
 	struct usb2_mass_inquiry *);
+
+/* SCSI sense metadata from a complete, stable response snapshot. The
+ * fixed-format information field is exposed only when marked valid.
+ * Descriptor-format extensions remain opaque. This is diagnostic data,
+ * not authorization to retry, reset a device or issue a command.
+ */
+#define USB2_MASS_FIXED_SENSE_SIZE 18U
+enum usb2_mass_sense_format {
+	USB2_MASS_SENSE_FIXED, USB2_MASS_SENSE_DESCRIPTOR
+};
+struct usb2_mass_sense {
+	enum usb2_mass_sense_format format;
+	uint8_t deferred, key, asc, ascq, information_valid;
+	uint32_t information;
+};
+
+enum usb2_result usb2_mass_decode_sense(const uint8_t *, size_t,
+	struct usb2_mass_sense *);
 
 /* External USB 2.0 hub class metadata, independent of the controller.
  * Parse complete, stable CPU-owned responses only. No port selection,

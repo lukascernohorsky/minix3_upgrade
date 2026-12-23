@@ -18,29 +18,38 @@ virtio_rng_core_stop(struct virtio_rng_core *core)
 }
 
 int
-virtio_rng_core_begin(struct virtio_rng_core *core, size_t requested)
+virtio_rng_core_begin(struct virtio_rng_core *core, size_t requested,
+    uint64_t *ticket)
 {
-	if (core == NULL || requested == 0 || requested > VIRTIO_RNG_CHUNK_MAX)
+	if (core == NULL || ticket == NULL || requested == 0 ||
+	    requested > VIRTIO_RNG_CHUNK_MAX)
 		return EINVAL;
 	if (core->phase == VIRTIO_RNG_STOPPED)
 		return EIO;
 	if (core->phase != VIRTIO_RNG_IDLE)
 		return EBUSY;
+	if (core->last_ticket == UINT64_MAX) {
+		virtio_rng_core_stop(core);
+		return EOVERFLOW;
+	}
 
 	core->requested = requested;
+	core->pending_ticket = ++core->last_ticket;
 	core->phase = VIRTIO_RNG_WAITING;
+	*ticket = core->pending_ticket;
 	return 0;
 }
 
 int
-virtio_rng_core_complete(struct virtio_rng_core *core,
+virtio_rng_core_complete(struct virtio_rng_core *core, uint64_t ticket,
     const uint8_t *bytes, size_t received)
 {
 	if (core == NULL)
 		return EINVAL;
 	if (core->phase == VIRTIO_RNG_STOPPED)
 		return EIO;
-	if (core->phase != VIRTIO_RNG_WAITING || received > core->requested ||
+	if (core->phase != VIRTIO_RNG_WAITING || ticket == 0 ||
+	    ticket != core->pending_ticket || received > core->requested ||
 	    received > VIRTIO_RNG_CHUNK_MAX || (received != 0 && bytes == NULL)) {
 		virtio_rng_core_stop(core);
 		return EINVAL;
@@ -49,6 +58,7 @@ virtio_rng_core_complete(struct virtio_rng_core *core,
 	if (received != 0)
 		memcpy(core->bytes, bytes, received);
 	core->requested = 0;
+	core->pending_ticket = 0;
 	core->available = received;
 	core->phase = received ? VIRTIO_RNG_BUFFERED : VIRTIO_RNG_IDLE;
 	return 0;
@@ -81,5 +91,18 @@ virtio_rng_core_take(struct virtio_rng_core *core,
 	if (remaining == 0)
 		core->phase = VIRTIO_RNG_IDLE;
 	*copied = count;
+	return 0;
+}
+
+int
+virtio_rng_core_status(const struct virtio_rng_core *core,
+    struct virtio_rng_status *status)
+{
+	if (core == NULL || status == NULL)
+		return EINVAL;
+
+	status->phase = core->phase;
+	status->requested = core->requested;
+	status->available = core->available;
 	return 0;
 }

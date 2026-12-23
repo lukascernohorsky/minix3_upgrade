@@ -143,7 +143,7 @@ valid_packets(const struct ale_tx_packets *queue)
     return queue != NULL && valid_cursor(&queue->cursor) &&
         queue->first < queue->cursor.entries &&
         queue->packets <= queue->cursor.pending &&
-        (queue->packets != 0 || queue->cursor.pending == 0);
+        queue->cursor.pending <= queue->packets * ALE_PLAN_TX_MAX_SEGMENTS;
 }
 
 int
@@ -181,22 +181,30 @@ ale_tx_packets_push(struct ale_tx_packets *queue, uint32_t slots)
     return 0;
 }
 
+static int
+valid_packet_count(uint32_t count, uint32_t pending, uint32_t packets)
+{
+    uint32_t remaining;
+
+    if (packets == 0 || count == 0 ||
+        count > ALE_PLAN_TX_MAX_SEGMENTS || count > pending)
+        return 0;
+    remaining = pending - count;
+    return remaining >= packets - 1U &&
+        remaining <= (packets - 1U) * ALE_PLAN_TX_MAX_SEGMENTS;
+}
+
 int
 ale_tx_packets_peek(const struct ale_tx_packets *queue, uint32_t *slots)
 {
-    uint32_t count, remaining;
+    uint32_t count;
 
     if (slots == NULL || !valid_packets(queue))
         return EINVAL;
     if (queue->packets == 0)
         return ENOENT;
     count = queue->slots[queue->first];
-    if (count == 0 || count > ALE_PLAN_TX_MAX_SEGMENTS ||
-        count > queue->cursor.pending)
-        return EINVAL;
-    remaining = queue->cursor.pending - count;
-    if (remaining < queue->packets - 1U ||
-        remaining > (queue->packets - 1U) * ALE_PLAN_TX_MAX_SEGMENTS)
+    if (!valid_packet_count(count, queue->cursor.pending, queue->packets))
         return EINVAL;
     *slots = count;
     return 0;
@@ -224,6 +232,55 @@ ale_tx_packets_pop(struct ale_tx_packets *queue, uint32_t *slots)
     queue->first = (queue->first + 1U) % queue->cursor.entries;
     queue->packets--;
     *slots = count;
+    return 0;
+}
+
+
+int
+ale_tx_packets_retire_prefix(struct ale_tx_packets *queue, uint32_t budget,
+    struct ale_tx_retire_result *retired)
+{
+    struct ale_tx_retire_result result = {0};
+    uint32_t next, count, i;
+    int error;
+
+    /* Only independent CPU-accounting qualifications may determine this
+     * prefix budget. Stop before a partially covered software packet.
+     * This routine never accepts or interprets a device completion.
+     */
+    if (retired == NULL || !valid_packets(queue) ||
+        budget > queue->cursor.pending)
+        return EINVAL;
+
+    /* Preflight the complete selected prefix before modifying the queue.
+     * Scanning is bounded by the count of pending software packets.
+     */
+    next = queue->first;
+    while (result.packets < queue->packets && result.slots < budget) {
+        count = queue->slots[next];
+        if (!valid_packet_count(count, queue->cursor.pending - result.slots,
+            queue->packets - result.packets))
+            return EINVAL;
+        if (count > budget - result.slots)
+            break;
+
+        result.slots += count;
+        result.packets++;
+        next = (next + 1U) % queue->cursor.entries;
+    }
+
+    if (result.slots != 0) {
+        error = ale_tx_cursor_retire(&queue->cursor, result.slots);
+        if (error != 0)
+            return error;
+        for (i = 0; i < result.packets; ++i) {
+            queue->slots[queue->first] = 0;
+            queue->first = (queue->first + 1U) % queue->cursor.entries;
+        }
+        queue->packets -= result.packets;
+    }
+
+    *retired = result;
     return 0;
 }
 
@@ -269,6 +326,16 @@ ale_rx_page_cursor_init(uint32_t page, struct ale_rx_page_cursor *cursor)
     return 0;
 }
 
+static int
+valid_rx_cursor(const struct ale_rx_page_cursor *cursor)
+{
+    return cursor != NULL && cursor->page < ALE_PLAN_RX_PAGES &&
+        cursor->next_offset <= rx_backing_bytes() &&
+        cursor->next_offset % ALE_PLAN_RX_ALIGN == 0 &&
+        (cursor->finished == 0 || cursor->finished == 1) &&
+        cursor->finished == (cursor->next_offset >= rx_page_bytes());
+}
+
 int
 ale_rx_page_cursor_advance(struct ale_rx_page_cursor *cursor,
     uint32_t frame_bytes, struct ale_rx_record_plan *plan)
@@ -276,11 +343,7 @@ ale_rx_page_cursor_advance(struct ale_rx_page_cursor *cursor,
     struct ale_rx_record_plan result;
     int error;
 
-    if (cursor == NULL || plan == NULL || cursor->page >= ALE_PLAN_RX_PAGES ||
-        cursor->next_offset > rx_backing_bytes() ||
-        cursor->next_offset % ALE_PLAN_RX_ALIGN != 0 ||
-        (cursor->finished != 0 && cursor->finished != 1) ||
-        cursor->finished != (cursor->next_offset >= rx_page_bytes()))
+    if (plan == NULL || !valid_rx_cursor(cursor))
         return EINVAL;
     if (cursor->finished)
         return ENOSPC;
@@ -295,4 +358,99 @@ ale_rx_page_cursor_advance(struct ale_rx_page_cursor *cursor,
      */
     *plan = result;
     return 0;
+}
+
+
+static int
+valid_rx_pair(const struct ale_rx_page_pair *pair)
+{
+    uint32_t i;
+
+    if (pair == NULL || pair->active >= ALE_PLAN_RX_PAGES)
+        return 0;
+    for (i = 0; i < ALE_PLAN_RX_PAGES; ++i) {
+        const struct ale_rx_page_cursor *cursor = &pair->pages[i];
+
+        if (!valid_rx_cursor(cursor) || cursor->page != i)
+            return 0;
+        /* An inactive logical page is either fresh or fully accounted;
+         * we never abandon partially accounted records mid-page.
+         */
+        if (i != pair->active && !cursor->finished &&
+            cursor->next_offset != 0)
+            return 0;
+    }
+    return 1;
+}
+
+int
+ale_rx_pair_init(struct ale_rx_page_pair *pair)
+{
+    struct ale_rx_page_pair result = {0};
+    uint32_t i;
+    int error;
+
+    if (pair == NULL)
+        return EINVAL;
+    for (i = 0; i < ALE_PLAN_RX_PAGES; ++i) {
+        error = ale_rx_page_cursor_init(i, &result.pages[i]);
+        if (error != 0)
+            return error;
+    }
+    *pair = result;
+    return 0;
+}
+
+int
+ale_rx_pair_advance(struct ale_rx_page_pair *pair, uint32_t frame_bytes,
+    struct ale_rx_pair_step *step)
+{
+    struct ale_rx_pair_step result;
+    int error;
+
+    if (step == NULL || !valid_rx_pair(pair))
+        return EINVAL;
+    result.page = pair->active;
+    error = ale_rx_page_cursor_advance(&pair->pages[pair->active],
+        frame_bytes, &result.record);
+    if (error != 0)
+        return error;
+
+    /* Only the current software page advances, even at its end. */
+    *step = result;
+    return 0;
+}
+
+int
+ale_rx_pair_select_next(struct ale_rx_page_pair *pair)
+{
+    uint32_t next;
+
+    if (!valid_rx_pair(pair))
+        return EINVAL;
+    if (!pair->pages[pair->active].finished)
+        return EBUSY;
+    next = (pair->active + 1U) % ALE_PLAN_RX_PAGES;
+    if (pair->pages[next].finished)
+        return ENOSPC;
+
+    /* This selects only the next logical label, not a hardware page.
+     * The caller must qualify eventual device ownership separately.
+     */
+    pair->active = next;
+    return 0;
+}
+
+int
+ale_rx_pair_reinit_inactive(struct ale_rx_page_pair *pair, uint32_t page)
+{
+    /* Reset CPU metadata only after an independent caller has finished
+     * bookkeeping. No backing storage, memory or ownership is touched.
+     */
+    if (!valid_rx_pair(pair) || page >= ALE_PLAN_RX_PAGES)
+        return EINVAL;
+    if (page == pair->active || !pair->pages[page].finished)
+        return EBUSY;
+
+    return ale_rx_page_cursor_init(page, &pair->pages[page]);
 }

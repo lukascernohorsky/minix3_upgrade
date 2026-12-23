@@ -11,6 +11,8 @@ int main(void)
 	};
 	struct usb2_device_descriptor desc = { 0 };
 	const uint8_t full_sizes[] = {8, 16, 32, 64};
+	uint8_t qualifier[] = {10, 6, 0, 2, 0, 0, 0, 64, 2, 0};
+	struct usb2_device_qualifier other = { 0 };
 	unsigned i;
 
 	assert(usb2_decode_device(data, sizeof(data), USB2_SPEED_HIGH,
@@ -49,6 +51,23 @@ int main(void)
 	assert(desc.vendor == 0x1234 && desc.max_packet0 == 8);
 	assert(desc.manufacturer == 0 && desc.product_string == 0 &&
 	    desc.serial_number == 0);
+	/* A dual-speed device at full speed advertises its high-speed
+	 * configuration count and control endpoint packet size.
+	 */
+	assert(usb2_decode_device_qualifier(qualifier, sizeof(qualifier),
+	    USB2_SPEED_FULL, &other) == USB2_OK);
+	assert(other.other_speed == USB2_SPEED_HIGH &&
+	    other.usb_version == 0x0200 && other.max_packet0 == 64 &&
+	    other.configurations == 2);
+	qualifier[7] = 32;
+	qualifier[8] = 1;
+	assert(usb2_decode_device_qualifier(qualifier, sizeof(qualifier),
+	    USB2_SPEED_HIGH, &other) == USB2_OK);
+	assert(other.other_speed == USB2_SPEED_FULL &&
+	    other.max_packet0 == 32 && other.configurations == 1);
+	assert(usb2_decode_device_qualifier(qualifier, sizeof(qualifier),
+	    USB2_SPEED_LOW, &other) == USB2_UNSUPPORTED);
+	assert(other.other_speed == USB2_SPEED_FULL);
 	puts("USB2 standard device descriptor decode passed");
 	return 0;
 }
