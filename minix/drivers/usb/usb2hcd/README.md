@@ -557,6 +557,22 @@ every source against real MINIX/NetBSD i386 headers under strict warnings
 for UP and SMP, and combines the actual objects into one ELF32 relocatable
 object. It checks declared public usb2_ functions against linked
 definitions and rejects unresolved internal usb2_ references.
+The class metadata subset (device, configuration, HID, storage, hub and
+string descriptors) is independently linked from the same C sources for
+both ELF32 and ELF64, comparing the public function symbol sets and
+checking that no internal USB2 reference remains unresolved.
+The default ELF64 check uses host headers; to test actual target headers
+from an independently checked-out amd64 port, run:
+
+```sh
+USB2_AMD64_HEADER_ROOT=/path/to/amd64/checkout sh releasetools/test_usb2_i386_compile.sh
+```
+
+This optional check builds the portable class subset in both UP and SMP
+configurations using the supplied target headers, without changing either
+checkout. It does not claim structure ABI equivalence (CPU-native size
+fields can differ), qualify the i386-specific hardware attachment for
+amd64, or start a guest.
 The storage metadata implementation also checks its fixed wire and
 identity-field sizes against the shared ARM storage definitions at
 compile time. None of these checks bypasses the future native executable

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Compile/link all real service objects using target i386 headers. This
-# deliberately stops at an ELF32 relocatable object, before a native
-# MINIX executable/link or any hardware/guest execution.
+# also checks the same class metadata core as ELF64. Both checks stop
+# at relocatable objects, before native executables or hardware execution.
 set -eu
 set -f
 export LC_ALL=C
@@ -77,3 +77,79 @@ for mode in up smp; do
     fi
     echo "Production USB2 i386 $mode ELF32 object link and public interface passed"
 done
+
+# Independently verify the same architecture-neutral class metadata sources
+# in ELF32 and ELF64. Do not compile the x86 controller/bus/SEF adapter as
+# amd64 just because the pure metadata core can build for both data models.
+core_sources='device_descriptor.c configuration_descriptor.c hid_boot.c
+mass_storage.c hub_metadata.c string_descriptor.c'
+
+core_symbols()
+{
+    "${NM:-nm}" -g --defined-only "$1" |
+        awk '$2=="T" && $3 ~ /^usb2_/ { print $3 }' | sort -u
+}
+
+for mode in up smp; do
+    set --
+    for source in $core_sources; do
+        set -- "$@" "$tmp/$mode/${source%.c}.o"
+    done
+    "${LD:-ld}" -m elf_i386 -r "$@" -o "$tmp/$mode-core32.o"
+    if "${NM:-nm}" -u "$tmp/$mode-core32.o" | grep -Eq '[[:space:]]usb2_'; then
+        echo "Unresolved internal USB2 class reference ($mode ELF32)" >&2
+        exit 1
+    fi
+done
+expected=$(core_symbols "$tmp/up-core32.o")
+test -n "$expected"
+test "$expected" = "$(core_symbols "$tmp/smp-core32.o")"
+
+# The default ELF64 check uses host headers, not an amd64 MINIX release.
+# If an independently checked-out amd64 port is available, explicitly
+# point the test at its real target headers for an additional check.
+compile_core64()
+{
+    label=$1
+    shift
+    mkdir "$tmp/$label"
+    for source in $core_sources; do
+        "${CC:-cc}" -m64 -O2 -std=gnu99 -fno-pie -fno-builtin \
+            -ffreestanding -c "$@" \
+            -Wall -Wstrict-prototypes -Wmissing-prototypes -Wpointer-arith \
+            -Wreturn-type -Wswitch -Wshadow -Wcast-qual -Wwrite-strings \
+            -Wextra -Werror "$driver/$source" \
+            -o "$tmp/$label/${source%.c}.o"
+    done
+    "${LD:-ld}" -m elf_x86_64 -r "$tmp/$label/"*.o -o "$tmp/$label-core64.o"
+    "${READELF:-readelf}" -h "$tmp/$label-core64.o" | grep -Eq 'Class:[[:space:]]+ELF64'
+    "${READELF:-readelf}" -h "$tmp/$label-core64.o" | grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64'
+    test "$expected" = "$(core_symbols "$tmp/$label-core64.o")"
+    if "${NM:-nm}" -u "$tmp/$label-core64.o" | grep -Eq '[[:space:]]usb2_'; then
+        echo "Unresolved internal USB2 class reference ($label ELF64)" >&2
+        exit 1
+    fi
+    echo "Production USB2 class core ELF32/ELF64 symbol/link comparison passed ($label)"
+}
+
+compile_core64 host
+if [ -n "${USB2_AMD64_HEADER_ROOT:-}" ]; then
+    root=$(CDPATH= cd -- "$USB2_AMD64_HEADER_ROOT" && pwd)
+    test -d "$root/sys/arch/amd64/include"
+    test -f "$root/sys/sys/stdint.h"
+    mkdir "$tmp/amd64-headers"
+    ln -s "$root/sys/arch/amd64/include" "$tmp/amd64-headers/machine"
+    ln -s "$root/sys/arch/amd64/include" "$tmp/amd64-headers/amd64"
+    ln -s "$root/sys/arch/x86/include" "$tmp/amd64-headers/x86"
+    ln -s "$root/sys/sys/stdint.h" "$tmp/amd64-headers/stdint.h"
+    for mode in up smp; do
+        set --
+        if [ "$mode" = smp ]; then
+            set -- -DCONFIG_SMP -DCONFIG_MAX_CPUS=8
+        fi
+        compile_core64 "target-$mode" \
+            -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 "$@" \
+            -I"$tmp/amd64-headers" -I"$root/minix/include" -I"$root/include" \
+            -I"$root/sys" -I"$root/minix"
+    done
+fi
