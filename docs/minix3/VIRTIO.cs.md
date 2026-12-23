@@ -200,6 +200,33 @@ konfiguraci bez displeje a změnu na jeden displej. Zároveň překládá
 produkční objekt ELF32; nejde o běhové ověření nebo vykreslování
 v QEMU či bhyve.
 
+## Příprava stavových metadat VirtIO balloon (nezapnutá)
+
+CPU pomocná část dekóduje základní moderní little-endian konfiguraci
+(požadovaný a hlášený počet stránek) a již dostupnou posloupnost
+základních statistických záznamů v CPU paměti. Používá pevnou 4KiB
+jednotku protokolu, včetně hodnot nad 4 GiB na i386, a rozdíl v
+bajtech se znaménkem uvádí pouze jako stavovou informaci. Zpětný
+převod vyžaduje přesný reprezentovatelný počet. Statistiky zachovávají
+původní jednotky a bitmapu přítomnosti; chybějící či nepodporované
+hodnoty nejsou označeny jako platné. Neprovádí alokaci ani uvolnění
+paměti, změnu vlastnictví, zkoumání paměti hosta, práci s volitelnými
+poli konfigurace, publikaci statistik, zápis do zařízení, aktivaci
+front, DMA, přerušení ani integraci VM/RS. Rozdíl není pokynem
+k uvolnění paměti.
+
+Formát byl porovnán s
+[Linux v6.12 VirtIO balloon UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_balloon.h).
+Jde o samostatnou implementaci pouhého dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_balloon_core.sh
+```
+
+Test ověřuje běžné stavové hodnoty a statistiky, 4KiB jednotky v
+reprezentovatelném rozsahu a produkční objekt ELF32. Nejde o běhové
+ověření balloon zařízení v QEMU nebo bhyve.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí

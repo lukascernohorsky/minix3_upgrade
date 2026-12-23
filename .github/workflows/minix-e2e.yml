@@ -137,6 +137,7 @@ jobs:
           sh releasetools/test_virtio_scsi_core.sh
           sh releasetools/test_virtio_input_core.sh
           sh releasetools/test_virtio_gpu_core.sh
+          sh releasetools/test_virtio_balloon_core.sh
           python3 releasetools/test_minix_accounts.py
           python3 releasetools/test_libc_syslog_ss.py
           python3 releasetools/test_qemu_poweroff.py

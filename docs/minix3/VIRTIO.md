@@ -199,6 +199,32 @@ The test checks ordinary dual-display geometry, a disabled scanout,
 headless metadata and single-display reconfiguration. It also compiles
 the actual ELF32 core; no QEMU or bhyve rendering/device test is claimed.
 
+## VirtIO balloon reporting metadata preparation (not enabled)
+
+The CPU-only helper decodes the base modern little-endian configuration
+fields (requested and reported page counts) and an already available
+CPU-owned sequence of basic statistics records. It uses the protocol's
+fixed 4-KiB wire page unit, including values above 4 GiB on i386, and
+reports the signed byte difference as status only. Reverse conversions
+require a representable exact count. Statistics retain original units
+and an explicit presence bitmap; absent or unsupported values are not
+presented as valid. No memory allocation, release, ownership change,
+guest memory examination, optional config field handling, stats
+publication, device write, queue activation, DMA, interrupt, VM or RS
+integration occurs. The difference is not a request to release memory.
+
+Wire definitions were checked against the
+[Linux v6.12 VirtIO balloon UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_balloon.h).
+The helper independently implements only CPU-side metadata.
+
+```sh
+sh releasetools/test_virtio_balloon_core.sh
+```
+
+The test checks ordinary status values and statistics, 4-KiB units
+through the representable range and the actual ELF32 core. No QEMU or
+bhyve balloon runtime is claimed.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using
