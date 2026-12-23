@@ -325,6 +325,24 @@ requested-size changes and optional node identity, including an
 empty usable region and the actual ELF32 core. No QEMU/bhyve runtime
 or memory hotplug operation is claimed.
 
+## VirtIO persistent-memory metadata preparation (not enabled)
+
+The CPU-only PMEM decoder interprets a coherent modern little-endian
+configuration containing a numerical start and size and calculates the
+exclusive end without narrowing to i386 pointers. Empty regions and
+ranges whose exclusive end is not representable are not published.
+The separate shared-memory-region feature is not decoded here. No
+mapping, device access, allocation, flush, storage use or persistence
+guarantee is implied. See
+[VirtIO 1.3, section 5.19](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
+```sh
+sh releasetools/test_virtio_pmem_core.sh
+```
+
+The test checks ordinary region metadata above 4 GiB, the unsupported
+shared-region mode, and actual MINIX i386 ELF32 compilation.
+
 ### Local staging status
 
 The CPU-only RNG and console helpers provide read-only snapshots for

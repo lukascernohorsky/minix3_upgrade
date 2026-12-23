@@ -329,6 +329,23 @@ volitelný identifikátor uzlu a prázdnou využitelnou oblast, včetně
 produkčního objektu ELF32. Nejde o běhové ověření ani hotplug
 paměti v QEMU nebo bhyve.
 
+## Příprava metadat VirtIO persistent memory (nezapnutá)
+
+Dekodér PMEM pracuje s konzistentním konfiguračním snímkem moderního
+VirtIO v paměti procesoru. Z číselných hodnot začátku a velikosti odvodí
+konec oblasti bez zúžení na 32bitový ukazatel. Prázdné oblasti ani rozsahy,
+jejichž výlučný konec nelze vyjádřit, nezveřejní. Samostatný režim sdílené
+paměti zatím nepodporuje. Neprovádí mapování, pokyny zařízení, alokaci,
+flush ani ukládání dat a nepotvrzuje jejich trvalost. Viz
+[VirtIO 1.3, oddíl 5.19](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
+```sh
+sh releasetools/test_virtio_pmem_core.sh
+```
+
+Test ověřuje běžné údaje oblasti nad 4 GiB, nepodporovaný režim sdílené
+oblasti a překlad skutečného objektu MINIX i386 ELF32.
+
 ### Stav lokálních zásobníků
 
 Pomocné funkce RNG a konzole poskytují snímek stavu jen pro čtení pro
