@@ -128,3 +128,32 @@ hda_metadata_widget(uint32_t capabilities_word)
     value.features = (uint16_t)(capabilities_word & UINT32_C(0x1ffe));
     return value;
 }
+
+struct hda_format_metadata
+hda_metadata_format(uint32_t pcm_word, uint32_t stream_word)
+{
+    /* Intel HDA Table 139 and NetBSD hdafg_rate_supported/hdafg_bits_supported.
+     * Report bits as advertised: no mandatory rate is synthesized, and
+     * no stream-format programming or runtime combinations are implied. */
+    static const uint32_t rates[HDA_FORMAT_RATE_MAX] = {
+        8000, 11025, 16000, 22050, 32000, 44100,
+        48000, 88200, 96000, 176400, 192000, 384000
+    };
+    static const uint8_t widths[HDA_FORMAT_WIDTH_MAX] = {
+        8, 16, 20, 24, 32
+    };
+    struct hda_format_metadata value = {0};
+    unsigned int i;
+
+    for (i = 0; i < HDA_FORMAT_RATE_MAX; i++) {
+        if (pcm_word & (UINT32_C(1) << i))
+            value.rates[value.rate_count++] = rates[i];
+    }
+    for (i = 0; i < HDA_FORMAT_WIDTH_MAX; i++) {
+        if (pcm_word & (UINT32_C(1) << (16U + i)))
+            value.widths[value.width_count++] = widths[i];
+    }
+    value.stream_formats = (uint8_t)(stream_word &
+        (HDA_STREAM_PCM | HDA_STREAM_FLOAT32 | HDA_STREAM_AC3));
+    return value;
+}

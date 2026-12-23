@@ -17,6 +17,19 @@ capabilities do not establish an operating mode, route, sample rate or
 usable sound stream; the actual transport must separately establish how
 the values were collected.
 
+Separate format metadata reports the standard advertised frequencies (8 kHz
+through 384 kHz), sample widths (8/16/20/24/32 bits) and PCM, Float32, and
+AC3 format flags. It uses the actual advertised bits, never silently adds
+48 kHz, and preserves the distinction between sample width and memory
+container size. It does not infer a supported combination from independent
+lists. The caller must obtain the applicable function-group or converter
+capability word; inheritance, controller limits and usable formats are
+future runtime work. The rate mapping is cross-checked against the
+[official Intel HDA specification, rev. 1.0a, sections 7.3.4.7–8](https://www.intel.com/content/dam/www/public/us/en/documents/product-specifications/high-definition-audio-specification.pdf)
+and the pinned NetBSD hdafg_rate_supported/hdafg_bits_supported routines.
+176.4 kHz is reported as 176400 Hz. 384 kHz is an advertised capability,
+not a promise that an operating mode is supported.
+
 Reference: pinned NetBSD 11 commit
 [654655e59c0a07a220db08a3e12954e2dd33b064](https://github.com/NetBSD/src/tree/654655e59c0a07a220db08a3e12954e2dd33b064),
 `sys/dev/hdaudio/hdaudioreg.h` (1.4), `hdaudio.c` (1.18.12.1),

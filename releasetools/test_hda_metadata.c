@@ -8,6 +8,12 @@ main(void)
     struct hda_codec_metadata codec;
     struct hda_group_metadata group;
     struct hda_widget_metadata widget;
+    struct hda_format_metadata format;
+    static const uint32_t expected_rates[] = {
+        8000, 11025, 16000, 22050, 32000, 44100,
+        48000, 88200, 96000, 176400, 192000, 384000
+    };
+    static const uint8_t expected_widths[] = { 8, 16, 20, 24, 32 };
     static const enum hda_widget_kind expected[] = {
         HDA_WIDGET_OUTPUT, HDA_WIDGET_INPUT, HDA_WIDGET_MIXER,
         HDA_WIDGET_SELECTOR, HDA_WIDGET_PIN, HDA_WIDGET_POWER,
@@ -52,6 +58,42 @@ main(void)
         widget = hda_metadata_widget(((count >> 1) << 13) | (count & 1U));
         assert(widget.advertised_channels == channel);
     }
-    puts("HDA codec, function group and widget diagnostic metadata passed");
+
+    /* Common 44.1/48/96 kHz, 16/24-bit converter advertisement. */
+    format = hda_metadata_format((1U << 5) | (1U << 6) | (1U << 8) |
+        (1U << 17) | (1U << 19), HDA_STREAM_PCM);
+    assert(format.rate_count == 3 && format.width_count == 2);
+    assert(format.rates[0] == 44100 && format.rates[1] == 48000);
+    assert(format.rates[2] == 96000 && format.widths[0] == 16);
+    assert(format.widths[1] == 24 && format.stream_formats == HDA_STREAM_PCM);
+
+    /* Each standard rate and depth bit is observed independently. */
+    for (unsigned int i = 0; i < HDA_FORMAT_RATE_MAX; i++) {
+        format = hda_metadata_format(UINT32_C(1) << i, HDA_STREAM_PCM);
+        assert(format.rate_count == 1 && format.rates[0] == expected_rates[i]);
+        assert(format.width_count == 0);
+    }
+    for (unsigned int i = 0; i < HDA_FORMAT_WIDTH_MAX; i++) {
+        format = hda_metadata_format(UINT32_C(1) << (16U + i), HDA_STREAM_PCM);
+        assert(format.width_count == 1 && format.widths[0] == expected_widths[i]);
+        assert(format.rate_count == 0);
+    }
+
+    format = hda_metadata_format(0x001f0fffU,
+        HDA_STREAM_PCM | HDA_STREAM_FLOAT32 | HDA_STREAM_AC3);
+    assert(format.rate_count == HDA_FORMAT_RATE_MAX);
+    assert(format.width_count == HDA_FORMAT_WIDTH_MAX);
+    for (unsigned int i = 0; i < HDA_FORMAT_RATE_MAX; i++)
+        assert(format.rates[i] == expected_rates[i]);
+    for (unsigned int i = 0; i < HDA_FORMAT_WIDTH_MAX; i++)
+        assert(format.widths[i] == expected_widths[i]);
+    assert(format.stream_formats ==
+        (HDA_STREAM_PCM | HDA_STREAM_FLOAT32 | HDA_STREAM_AC3));
+
+    /* Non-PCM advertisement remains distinct from integer PCM. */
+    format = hda_metadata_format((1U << 6) | (1U << 20), HDA_STREAM_FLOAT32);
+    assert(format.stream_formats == HDA_STREAM_FLOAT32 &&
+        format.rates[0] == 48000 && format.widths[0] == 32);
+    puts("HDA codec, function group, widget and format metadata passed");
     return 0;
 }

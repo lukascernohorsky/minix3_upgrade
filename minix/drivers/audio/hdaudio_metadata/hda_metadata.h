@@ -62,4 +62,25 @@ bool hda_metadata_codec(uint32_t vendor_word, uint32_t revision_word,
 struct hda_group_metadata hda_metadata_group(uint32_t type_word);
 struct hda_widget_metadata hda_metadata_widget(uint32_t capabilities_word);
 
+#define HDA_FORMAT_RATE_MAX 12U
+#define HDA_FORMAT_WIDTH_MAX 5U
+
+enum hda_stream_format {
+    HDA_STREAM_PCM = 1U << 0,
+    HDA_STREAM_FLOAT32 = 1U << 1,
+    HDA_STREAM_AC3 = 1U << 2
+};
+
+/* Independently advertised frequency, width and encoding observations.
+ * Lists are ascending; only the first count elements are present.
+ * Widths are sample bits, not container bytes or stream combinations. */
+struct hda_format_metadata {
+    uint32_t rates[HDA_FORMAT_RATE_MAX];
+    uint8_t widths[HDA_FORMAT_WIDTH_MAX];
+    uint8_t rate_count, width_count, stream_formats;
+};
+
+struct hda_format_metadata hda_metadata_format(uint32_t pcm_word,
+    uint32_t stream_word);
+
 #endif

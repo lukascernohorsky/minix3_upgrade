@@ -47,6 +47,12 @@ _Static_assert(sizeof(((struct hda_widget_metadata *)0)->advertised_channels) ==
     "channel count width");
 _Static_assert(sizeof(((struct hda_widget_metadata *)0)->features) == 2,
     "widget feature width");
+_Static_assert(sizeof(((struct hda_format_metadata *)0)->rates[0]) == 4,
+    "sample frequency width");
+_Static_assert(sizeof(((struct hda_format_metadata *)0)->widths[0]) == 1,
+    "sample bit-depth width");
+_Static_assert(sizeof(((struct hda_format_metadata *)0)->stream_formats) == 1,
+    "stream-format flag width");
 C_TYPES
 
 compile_target()
