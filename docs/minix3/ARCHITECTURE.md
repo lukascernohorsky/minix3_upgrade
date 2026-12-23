@@ -318,6 +318,16 @@ native, two incompatible), and 94 actual i386 consumer compilations.
 These layout and compile checks do not qualify native context restoration,
 service restart behavior, mixed-model IPC, or native boot.
 
+Four additional information and diagnostic payloads qualify the native
+data layout: firmware information, diagnostic buffer, system information
+and PCI BAR metadata. Their i386 offsets and fixed-width fields are
+unchanged, including the 32-bit BAR base and flags; this does not add
+64-bit BAR addressing or qualify firmware, diagnostic or PCI runtime.
+The full census now has 239/256 amd64 payloads fitting in 56 bytes,
+17 exact exceptions, and 256/256 i386 payloads fitting. Selected layout
+checks total 114 (111 migrated, one already native, two incompatible),
+with 99 actual i386 consumer compilations.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

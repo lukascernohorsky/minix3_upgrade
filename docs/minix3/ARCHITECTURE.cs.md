@@ -320,6 +320,16 @@ jedno dříve nativní, dvě nekompatibilní) a 94 překladů skutečných klien
 i386. Tyto kontroly nekvalifikují nativní obnovení kontextu, restart
 služby, smíšené IPC ani nativní boot.
 
+Další čtyři informační a diagnostické payloady mají ověřené nativní
+rozložení: informace o firmwaru, diagnostický buffer, systémové informace
+a metadata PCI BAR. Offsety i386 a pevné šířky polí se nemění, včetně
+32bitové základny BAR a příznaků; tato změna nepřidává 64bitové adresování
+BAR ani nekvalifikuje běh firmwaru, diagnostiky či PCI. Úplný census
+obsahuje 239/256 vyhovujících 56bajtových payloadů amd64, 17 přesných
+výjimek a 256/256 vyhovujících i386. Celkem je 114 vybraných kontrol
+rozložení (111 migrovaných, jedno dříve nativní, dvě nekompatibilní)
+a 99 překladů skutečných klientů i386.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

@@ -1413,7 +1413,11 @@ typedef struct {
 	phys_bytes addr;
 	vir_bytes buf;
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lsys_krn_readbios;
 _ASSERT_MSG_SIZE(mess_lsys_krn_readbios);
 
@@ -1500,11 +1504,18 @@ _ASSERT_MSG_SIZE(mess_lsys_krn_sys_devio);
 
 typedef struct {
 	int code;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes buf;
 	int len;
 	endpoint_t endpt;
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lsys_krn_sys_diagctl;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_diagctl);
 
@@ -1533,10 +1544,17 @@ typedef struct {
 	endpoint_t endpt;
 	vir_bytes val_ptr;
 	int val_len;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes val_ptr2;
 	int val_len2_e;
 
+#ifdef __LP64__
+	uint8_t padding[20];
+#else
 	uint8_t padding[32];
+#endif
 } mess_lsys_krn_sys_getinfo;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_getinfo);
 
@@ -2198,10 +2216,17 @@ _ASSERT_MSG_SIZE(mess_notify);
 
 typedef struct {
 	int base;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	size_t size;
 	uint32_t flags;
 
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
 	uint8_t padding[44];
+#endif
 } mess_pci_lsys_busc_get_bar;
 _ASSERT_MSG_SIZE(mess_pci_lsys_busc_get_bar);
 
