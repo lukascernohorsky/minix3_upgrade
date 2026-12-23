@@ -47,8 +47,13 @@ tail and completion-mailbox sizes/alignment. This plan follows the
 non-jumbo NetBSD L1E geometry. No backing memory or physical addresses
 are allocated, mapped or passed to the device. Host fixtures exercise
 the software-only TX cursor, leaving one unused entry to distinguish
-full and empty and checking ordinary ring wrap. The cursor is not a
-hardware completion decoder. Neither the size plan nor these tests
+full and empty and checking ordinary ring wrap. The cursor is not a hardware completion decoder. An ordered CPU-only
+packet metadata FIFO now groups slot reservations by software packet,
+with up to 32 slots per packet (or fewer when ring capacity is smaller).
+Peek/pop retire entire independently qualified software packets only;
+the FIFO stores counts, not packet contents or hardware addresses.
+Host fixtures cover mixed slot counts, full/empty states, FIFO order
+and ring wrap. Neither the size plan nor these tests
 qualify DMA, hardware ownership, interrupts or packet transfer.
 
 Next stage: implement bounded DMA allocation, descriptor/page rings,

@@ -123,13 +123,15 @@ static void test_queue_plan(void)
 
     assert(ale_queue_plan_make(ALE_PLAN_TX_DEFAULT, &p) == 0);
     assert(p.tx_entries == 256 && p.tx_usable_entries == 255);
-    assert(p.tx_ring_bytes == 4096 && p.tx_align == 8);
+    assert(p.tx_ring_bytes == 4096 && p.tx_align == 8 &&
+        p.tx_max_segments == 32);
     assert(p.rx_pages == 2 && p.rx_page_bytes == 196608);
     assert(p.rx_backing_bytes == 198144 && p.rx_align == 32);
     assert(p.cmb_bytes == 4 && p.cmb_align == 32);
 
     assert(ale_queue_plan_make(ALE_PLAN_TX_MIN, &p) == 0);
-    assert(p.tx_ring_bytes == 512 && p.tx_usable_entries == 31);
+    assert(p.tx_ring_bytes == 512 && p.tx_usable_entries == 31 &&
+        p.tx_max_segments == 31);
     assert(ale_queue_plan_make(ALE_PLAN_TX_MAX, &p) == 0);
     assert(p.tx_ring_bytes == 16320 && p.tx_usable_entries == 1019);
     saved = p;
@@ -166,6 +168,62 @@ static void test_queue_plan(void)
     assert(c.pending == 21 && c.producer == 11);
     assert(ale_tx_cursor_retire(&c, 21) == 0);
     assert(c.pending == 0 && c.producer == 11 && c.consumer == 11);
+}
+
+/* CPU-only packet FIFO preserves software packet boundaries. */
+static void test_tx_packets(void)
+{
+    struct ale_tx_packets queue;
+    uint32_t slots;
+    unsigned int i;
+
+    assert(ale_tx_packets_init(32, &queue) == 0);
+    assert(queue.packets == 0 && queue.cursor.pending == 0);
+    slots = 99;
+    assert(ale_tx_packets_peek(&queue, &slots) == ENOENT && slots == 99);
+    assert(ale_tx_packets_push(&queue, 32) == ENOSPC);
+    assert(ale_tx_packets_push(&queue, 0) == EINVAL);
+    assert(ale_tx_packets_push(&queue, 33) == EINVAL);
+    assert(queue.packets == 0 && queue.cursor.pending == 0);
+    assert(ale_tx_packets_push(&queue, 5) == 0);
+    assert(ale_tx_packets_push(&queue, 1) == 0);
+    assert(ale_tx_packets_push(&queue, 25) == 0);
+    assert(queue.packets == 3 && queue.cursor.pending == 31);
+    assert(ale_tx_packets_push(&queue, 1) == ENOSPC);
+    assert(ale_tx_packets_peek(&queue, &slots) == 0 && slots == 5);
+    assert(queue.packets == 3 && queue.cursor.pending == 31);
+    assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 5);
+    assert(ale_tx_packets_push(&queue, 3) == 0);
+    assert(queue.packets == 3 && queue.cursor.pending == 29);
+    assert(queue.cursor.producer == 2 && queue.cursor.consumer == 5);
+    assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 1);
+    assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 25);
+    assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 3);
+    assert(queue.packets == 0 && queue.cursor.pending == 0 &&
+        queue.cursor.consumer == queue.cursor.producer);
+
+    /* A one-slot packet workload can wrap the packet metadata independently
+     * of the descriptor count accounting. The FIFO remains in order.
+     */
+    for (i = 0; i < 80; ++i) {
+        assert(ale_tx_packets_push(&queue, 1) == 0);
+        assert(ale_tx_packets_push(&queue, 2) == 0);
+        assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 1);
+        assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 2);
+    }
+    assert(queue.first == (4 + 160) % 32);
+    assert(queue.cursor.consumer == (34 + 240) % 32);
+
+    /* Larger non-power-of-two rings support the default segment bound. */
+    assert(ale_tx_packets_init(1020, &queue) == 0);
+    for (i = 0; i < 100; ++i) {
+        assert(ale_tx_packets_push(&queue, 32) == 0);
+        assert(ale_tx_packets_push(&queue, 7) == 0);
+        assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 32);
+        assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 7);
+    }
+    assert(queue.packets == 0 && queue.cursor.pending == 0);
+    assert(queue.cursor.consumer == 3900 % 1020);
 }
 
 int main(void)
@@ -299,6 +357,7 @@ int main(void)
     assert(ale_probe_hw(&io, 0xb0, 1, &info) == ETIMEDOUT);
     assert(f.mdio_calls == 0 && f.master_polls == 0);
     test_queue_plan();
+    test_tx_packets();
     puts("Atheros L1E control-plane and CPU queue-plan host fixtures passed");
     return 0;
 }

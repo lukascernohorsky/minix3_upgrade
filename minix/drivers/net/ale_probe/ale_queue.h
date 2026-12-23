@@ -40,6 +40,7 @@
 #define ALE_PLAN_TX_MAX 1020U
 #define ALE_PLAN_TX_DESC_BYTES 16U
 #define ALE_PLAN_TX_ALIGN 8U
+#define ALE_PLAN_TX_MAX_SEGMENTS 32U /* software scatter/gather limit */
 #define ALE_PLAN_RX_PAGES 2U
 #define ALE_PLAN_RX_ALIGN 32U
 #define ALE_PLAN_RX_FRAMES 128U
@@ -55,6 +56,7 @@ struct ale_queue_plan {
     uint32_t tx_usable_entries;
     uint32_t tx_ring_bytes;
     uint32_t tx_align;
+    uint32_t tx_max_segments;
     uint32_t rx_pages;
     uint32_t rx_page_bytes;
     uint32_t rx_backing_bytes;
@@ -73,9 +75,25 @@ struct ale_tx_cursor {
     uint32_t pending;
 };
 
+/* Ordered software packet metadata, nothing allocated on the device.
+ * The queue contains only per-packet slot counts, not data or addresses.
+ * Initialize once and use through these serialized CPU operations.
+ */
+struct ale_tx_packets {
+    struct ale_tx_cursor cursor;
+    uint32_t first;
+    uint32_t packets;
+    uint8_t slots[ALE_PLAN_TX_MAX];
+};
+
 int ale_queue_plan_make(uint32_t, struct ale_queue_plan *);
 int ale_tx_cursor_init(uint32_t, struct ale_tx_cursor *);
 int ale_tx_cursor_reserve(struct ale_tx_cursor *, uint32_t);
 int ale_tx_cursor_retire(struct ale_tx_cursor *, uint32_t);
+
+int ale_tx_packets_init(uint32_t, struct ale_tx_packets *);
+int ale_tx_packets_push(struct ale_tx_packets *, uint32_t);
+int ale_tx_packets_peek(const struct ale_tx_packets *, uint32_t *);
+int ale_tx_packets_pop(struct ale_tx_packets *, uint32_t *);
 
 #endif

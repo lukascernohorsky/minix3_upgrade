@@ -59,6 +59,9 @@ ale_queue_plan_make(uint32_t entries, struct ale_queue_plan *plan)
     result.tx_usable_entries = entries - 1U;
     result.tx_ring_bytes = entries * ALE_PLAN_TX_DESC_BYTES;
     result.tx_align = ALE_PLAN_TX_ALIGN;
+    result.tx_max_segments = ALE_PLAN_TX_MAX_SEGMENTS;
+    if (result.tx_max_segments > result.tx_usable_entries)
+        result.tx_max_segments = result.tx_usable_entries;
     result.rx_pages = ALE_PLAN_RX_PAGES;
     result.rx_page_bytes = round_rx_size(ALE_PLAN_MAX_FRAME) *
         ALE_PLAN_RX_FRAMES;
@@ -119,5 +122,96 @@ ale_tx_cursor_retire(struct ale_tx_cursor *cursor, uint32_t count)
         return EINVAL;
     cursor->consumer = (cursor->consumer + count) % cursor->entries;
     cursor->pending -= count;
+    return 0;
+}
+
+
+static int
+valid_packets(const struct ale_tx_packets *queue)
+{
+    return queue != NULL && valid_cursor(&queue->cursor) &&
+        queue->first < queue->cursor.entries &&
+        queue->packets <= queue->cursor.pending &&
+        (queue->packets != 0 || queue->cursor.pending == 0);
+}
+
+int
+ale_tx_packets_init(uint32_t entries, struct ale_tx_packets *queue)
+{
+    struct ale_tx_packets result = {0};
+    int error;
+
+    if (queue == NULL)
+        return EINVAL;
+    error = ale_tx_cursor_init(entries, &result.cursor);
+    if (error != 0)
+        return error;
+    *queue = result;
+    return 0;
+}
+
+int
+ale_tx_packets_push(struct ale_tx_packets *queue, uint32_t slots)
+{
+    uint32_t next;
+    int error;
+
+    if (!valid_packets(queue) || slots == 0 ||
+        slots > ALE_PLAN_TX_MAX_SEGMENTS)
+        return EINVAL;
+    next = (queue->first + queue->packets) % queue->cursor.entries;
+    if (queue->slots[next] != 0)
+        return EINVAL;
+    error = ale_tx_cursor_reserve(&queue->cursor, slots);
+    if (error != 0)
+        return error;
+    queue->slots[next] = (uint8_t)slots;
+    queue->packets++;
+    return 0;
+}
+
+int
+ale_tx_packets_peek(const struct ale_tx_packets *queue, uint32_t *slots)
+{
+    uint32_t count, remaining;
+
+    if (slots == NULL || !valid_packets(queue))
+        return EINVAL;
+    if (queue->packets == 0)
+        return ENOENT;
+    count = queue->slots[queue->first];
+    if (count == 0 || count > ALE_PLAN_TX_MAX_SEGMENTS ||
+        count > queue->cursor.pending)
+        return EINVAL;
+    remaining = queue->cursor.pending - count;
+    if (remaining < queue->packets - 1U ||
+        remaining > (queue->packets - 1U) * ALE_PLAN_TX_MAX_SEGMENTS)
+        return EINVAL;
+    *slots = count;
+    return 0;
+}
+
+int
+ale_tx_packets_pop(struct ale_tx_packets *queue, uint32_t *slots)
+{
+    uint32_t count;
+    int error;
+
+    /* Only software-accounting retirement of one whole packet, after
+     * independent future hardware-completion qualification. This function
+     * takes no hardware index, completion flags or device data.
+     */
+    if (slots == NULL)
+        return EINVAL;
+    error = ale_tx_packets_peek(queue, &count);
+    if (error != 0)
+        return error;
+    error = ale_tx_cursor_retire(&queue->cursor, count);
+    if (error != 0)
+        return error;
+    queue->slots[queue->first] = 0;
+    queue->first = (queue->first + 1U) % queue->cursor.entries;
+    queue->packets--;
+    *slots = count;
     return 0;
 }
