@@ -37,6 +37,7 @@ firmwaru i QEMU proces. Do 90 sekund musí zachytit tyto řádky v tomto pořad�
 ```text
 MINIX AMD64 EFI SMOKE: ENTRY
 MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
+MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
@@ -106,3 +107,15 @@ spustitelný obraz bez zapisovatelných dat nebo BSS; sestavení ověří ELF64,
 nevyřešené symboly, relokace a jediný zaváděný segment. Jde o nezávislý
 experiment, nikoli odemčení produkčního cíle `build.sh`. Nepoužívá Python
 ani GRUB.
+
+## Nativní vstupní ABI
+
+Experimentální ELF nyní vstupuje přes architekturní assemblerový symbol
+`amd64_bootstrap_start`, který zachytí původní ukazatel zásobníku a příznaky,
+zachová registr s předávací strukturou a zavolá nativní C bootstrap přes
+SysV ABI. C bootstrap ověřuje zarovnání a vlastnictví zásobníku a očekávané
+příznaky přerušení a směru před výpisem nového markeru `NATIVE ENTRY ABI`.
+Hostitelské testy kontrolují architekturní kontrakt bez vstupu do
+privilegovaného kódu; QEMU vyžaduje nový marker před ostatními markery
+vlastnictví a tabulek CPU. Sestavení ověřuje, že vstupní adresa ELF odpovídá
+tomuto symbolu. Stále nejde o produkční vstup jádra MINIX.

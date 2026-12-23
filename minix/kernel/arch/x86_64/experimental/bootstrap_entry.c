@@ -6,6 +6,7 @@
 #include "payload_contract.h"
 #include "private_paging.h"
 #include "cpu_tables.h"
+#include "bootstrap_entry_abi.h"
 #include <stddef.h>
 
 static __attribute__((noreturn)) void
@@ -99,7 +100,7 @@ exercise_cpu_tables(uint64_t area)
 }
 
 __attribute__((noreturn)) void
-payload_entry(const struct smoke_handoff *info)
+payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entry_flags)
 {
     uint64_t sp;
     int code_owned = 0, data_owned = 0;
@@ -115,6 +116,8 @@ payload_entry(const struct smoke_handoff *info)
         info->descriptor_size % 8 != 0 ||
         info->map_size % info->descriptor_size != 0 ||
         info->descriptor_version != SMOKE_MEMORY_DESCRIPTOR_VERSION ||
+        !amd64_bootstrap_entry_valid(entry_sp, entry_flags, info->stack_base,
+            SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE) ||
         sp < info->stack_base || sp >= info->stack_base + SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE)
         halt();
     for (uint64_t off = 0; off < info->map_size; off += info->descriptor_size) {
@@ -129,6 +132,8 @@ payload_entry(const struct smoke_handoff *info)
             info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE);
     }
     if (!code_owned || !data_owned)
+        halt();
+    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI\r\n") != 0)
         halt();
     if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP\r\n") != 0)
         halt();

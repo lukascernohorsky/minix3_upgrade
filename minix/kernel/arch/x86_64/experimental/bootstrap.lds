@@ -1,7 +1,7 @@
 /* One bounded executable segment; no relocations or writable data. */
 OUTPUT_FORMAT(elf64-x86-64)
 OUTPUT_ARCH(i386:x86-64)
-ENTRY(payload_entry)
+ENTRY(amd64_bootstrap_start)
 PHDRS { payload PT_LOAD FLAGS(5); }
 SECTIONS {
     . = 0x1000;

@@ -39,6 +39,7 @@ serial lines **in order**:
 ```text
 MINIX AMD64 EFI SMOKE: ENTRY
 MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
+MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
@@ -110,3 +111,16 @@ one-page read/execute image, with no writable data or BSS; the build verifies
 native ELF64 format, absence of unresolved imports and final relocations, and
 the single load segment. This new target is experimental and independent
 of the gated production `build.sh` target. It uses no Python or GRUB.
+
+## Native entry ABI
+
+The experimental ELF entry is now the separate architecture assembler
+symbol `amd64_bootstrap_start`. It observes the incoming stack pointer and
+flags, retains the handoff register, and makes a SysV call into the native
+C bootstrap. The C bootstrap confirms stack alignment and ownership and
+the expected interrupt and direction flags before printing the new
+`NATIVE ENTRY ABI` marker. Pure host tests check the architecture contract
+without entering privileged code; the QEMU harness requires the new marker
+before the existing ownership and CPU-table markers. The build verifies
+that the ELF header points to this exact entry symbol. This is still the known
+experimental bootstrap, not the production MINIX kernel entry.

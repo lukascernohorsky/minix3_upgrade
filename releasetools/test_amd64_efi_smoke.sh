@@ -34,6 +34,10 @@ compile()
 sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh "$work"
 ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     -I minix/kernel/arch/x86_64/include \
+    minix/kernel/arch/x86_64/experimental/bootstrap_entry_test.c -o "$work/entry-test"
+"$work/entry-test"
+${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+    -I minix/kernel/arch/x86_64/include \
     releasetools/amd64_boot_smoke/cpu_tables.c \
     releasetools/amd64_boot_smoke/cpu_tables_test.c -o "$work/cpu-test"
 "$work/cpu-test"
@@ -113,14 +117,16 @@ while [ "$count" -lt 90 ]; do
     if [ -f "$work/serial.log" ] && tr -d '\r' < "$work/serial.log" | awk '
         $0 == "MINIX AMD64 EFI SMOKE: ENTRY" && state == 0 { state = 1; next }
         $0 == "MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES" && state == 1 { state = 2; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP" && state == 2 { state = 3; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE" && state == 3 { state = 4; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN" && state == 4 { state = 5 }
-        END { exit (state != 5) }'; then
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI" && state == 2 { state = 3; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP" && state == 3 { state = 4; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE" && state == 4 { state = 5; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN" && state == 5 { state = 6 }
+        END { exit (state != 6) }'; then
         echo 'PASS: native EFI entry, firmware exit and owned ELF64 payload stack/map, private tables and local interrupt in QEMU (one vCPU)'
         tr -d '\r' < "$work/serial.log" | grep -Fx \
             -e 'MINIX AMD64 EFI SMOKE: ENTRY' \
             -e 'MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES' \
+            -e 'MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN'

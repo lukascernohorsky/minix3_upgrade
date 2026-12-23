@@ -32,14 +32,18 @@ grep -Eq 'R_X86_64_PC32[[:space:]]+.*smoke_local_interrupt' "$work/relocs.txt"
 ! grep -E 'smoke_local_interrupt' "$work/relocs.txt" | grep -Eq 'GOTPCREL|R_X86_64_32|R_X86_64_64'
 compile -c "$fixture/private_paging.c" -o "$work/private_paging.o"
 compile -c "$fixture/cpu_tables.c" -o "$work/cpu_tables.o"
+${CC:-cc} -m64 -c "$arch/experimental/bootstrap_start.S" -o "$work/bootstrap_start.o"
 ${CC:-cc} -m64 -I "$arch/include" -c "$fixture/cpu_entry.S" -o "$work/cpu_entry.o"
 ${LD:-ld} -m elf_x86_64 -z max-page-size=4096 -nostdlib --fatal-warnings \
     -T "$arch/experimental/bootstrap.lds" -o "$work/payload.elf" \
-    "$work/payload.o" "$work/private_paging.o" "$work/cpu_tables.o" "$work/cpu_entry.o"
+    "$work/bootstrap_start.o" "$work/payload.o" "$work/private_paging.o" "$work/cpu_tables.o" "$work/cpu_entry.o"
 ${READELF:-readelf} -h "$work/payload.elf" > "$work/header.txt"
 grep -Eq 'Class:[[:space:]]+ELF64' "$work/header.txt"
 grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64' "$work/header.txt"
 grep -Eq 'Type:[[:space:]]+EXEC' "$work/header.txt"
+entry=$(awk '/Entry point address:/ {print $NF}' "$work/header.txt")
+start=$(${NM:-nm} "$work/payload.elf" | awk '$3 == "amd64_bootstrap_start" {print "0x" $1}')
+[ -n "$entry" ] && [ -n "$start" ] && [ "$((entry))" -eq "$((start))" ]
 ${READELF:-readelf} -lW "$work/payload.elf" > "$work/load.txt"
 [ "$(grep -c '^[[:space:]]*LOAD[[:space:]]' "$work/load.txt")" -eq 1 ]
 ! grep -Eq 'INTERP|DYNAMIC' "$work/load.txt"
