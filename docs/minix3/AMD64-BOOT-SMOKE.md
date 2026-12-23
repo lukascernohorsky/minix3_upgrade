@@ -45,6 +45,7 @@ MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS
 MINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES
+MINIX AMD64 ELF64 PAYLOAD: PHYSICAL MEMORY ACCOUNTING
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
 ```
@@ -186,3 +187,16 @@ activation retains its existing four-level-mode checks and behavior.
 Host fixtures verify normal 48- and 57-bit linear-width descriptions,
 unsupported configurations and actual native host CPUID. The test does not
 enable additional CPU features or alter the kernel release qualification.
+
+## Physical address accounting
+
+The native `bootstrap_memory_accounting.c` object reconciles the normalized
+firmware regions with the physical address limit derived from actual CPUID,
+and counts pages below and at/above the 4 GiB boundary, including a region
+that crosses it. Both counts must sum to the conventional-memory inventory
+before the `PHYSICAL MEMORY ACCOUNTING` marker. Host fixtures cover low-only,
+high-only and crossing-boundary descriptions. This is metadata only; no
+conventional-memory range is granted, mapped or dereferenced. The isolated
+experimental ELF uses size optimization to retain the strict existing
+one-page RX linker/loader contract with the new accounting object. This is
+not the production kernel's optimization setting.

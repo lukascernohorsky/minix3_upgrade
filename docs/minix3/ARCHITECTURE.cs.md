@@ -491,6 +491,30 @@ a chyby. Pět ze sedmi nadměrných typů má návrh pouze k posouzení,
 nikoli produkční migraci: census zůstává 249/256 amd64 a 256/256
 i386; 128 vybraných kontrol rozložení a 126 klientů i386.
 
+Šestý kandidát pouze k posouzení pokrývá generický historický
+typ 9. Pevný 64bajtový datový záznam zachovává obě 64bitová
+pole bez znaménka, všech pět nativních long v podepsané
+64bitové šířce a všechna čtyři 16bitová pole se znaménkem.
+Samostatný 56bajtový deskriptor verze a velikosti má
+rezervovanou referenci bez přiděleného významu. Skutečné
+rozložení ELF32 a ELF64 i zachování bajtů na hostiteli
+jsou ověřeny pouze číselnými vzorky; neprovádí se žádná
+operace VM, přenos ani jiná operace. Původní typ má stále
+56 bajtů i386 a 80 amd64; explicitně se ověřují původní
+offsety a šířky všech polí. Stávající pojmenované aliasy
+identifikují tři skutečné klienty i386 v knihovně, VFS
+a VM, které jsou nyní také syntakticky překládány bez
+provádění operací. Sada obsahuje 129 klientů.
+
+Před volbou nativní reprezentace generického typu 9 je
+nutné posoudit jednotlivá skutečná pojmenovaná použití,
+význam dat, stávající oprávnění, vlastnictví a životnost,
+koordinaci nativních účastníků, dokončení a chyby. Číslo
+protokolu ani význam reference nebyly přiděleny. Šest ze
+sedmi nadměrných typů má návrh pouze k posouzení, nikoli
+produkční migraci; census zůstává 249/256 amd64 a 256/256
+i386, 128 vybraných rozložení a 129 klientů i386.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
