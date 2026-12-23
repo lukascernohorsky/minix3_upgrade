@@ -18,7 +18,7 @@ Rozbal stažený ZIP. Pokud je uvnitř `.gz`, rozbal i ten. Pokud máš přímo 
 gzip -dc minix_x86_usb.img.gz > minix_x86_usb.img
 ```
 
-Porovnej SHA-256 rozbaleného souboru s řádkem pro stejný název v `SHA256SUMS.raw`. ZIP může mít v GitHubu vlastní, jiný součet.
+Pro BIOS USB obraz v příkladech dosaď `minix_x86_usb_bios.img.gz` a `minix_x86_usb_bios.img`. Porovnej SHA-256 rozbaleného souboru s řádkem pro stejný název v `SHA256SUMS.raw`. ZIP může mít v GitHubu vlastní, jiný součet.
 
 ```sh
 # Linux:
@@ -41,7 +41,7 @@ Na Windows můžeš použít nástroj s režimem zápisu obrazu v nezměněné p
 
 ## 3. První start: nic neinstalovat
 
-1. V nabídce bootování zvol položku pro **UEFI USB**, nikoli Legacy/CSM. USB má vlastní EFI zavaděč pro x64; podporu 32bitového UEFI tento postup neslibuje. Pokud firmware sestavení odmítne kvůli ověřování podpisu, použij pro první zkoušku QEMU/OVMF nebo sestavení důvěryhodné pro danou platformu. Referenční build nepřidává podpis Secure Boot.
+1. Zvol nabídku bootování podle skutečného obrazu. Pro `minix_x86_usb.img` zvol **UEFI USB** (x64 UEFI, nikoli Legacy/CSM). Pro Eee PC 1000H s `minix_x86_usb_bios.img` zvol **Legacy BIOS USB**, ne UEFI. Ani jeden obraz nedokládá podporu 32bitového UEFI. Pokud firmware sestavení odmítne kvůli ověřování podpisu, použij pro první zkoušku QEMU/OVMF nebo sestavení důvěryhodné pro danou platformu. Referenční build nepřidává podpis Secure Boot.
 2. Vyčkej na `login:` nebo `minix#`. Pokud vidíš přihlášení, zkus `root` v čistém instalačním prostředí. Ověř vstup, ne jen vykreslení:
    ```sh
    id -u
@@ -62,9 +62,9 @@ V MINIXu si ověř, který **celý** disk odpovídá prázdnému cíli. Pomůže
 | Čistá UEFI instalace s GPT | `setup -G /dev/c0d0` | `p0` EFI systémový oddíl, `p1` `/`, `p2` `/home`, `p3` `/usr` |
 | Legacy BIOS z BIOS ISO | `setup` | Řiď se nabídkou instalátoru a ověř cílový oddíl před potvrzením |
 
-Pro první hardwarový pokus použij dříve ověřenou cestu **UEFI USB → prázdný SATA disk s MBR**. CI #105 ověřilo také obě varianty přeinstalace GPT; fyzické testování GPT však zbývá. GPT instalační profil má navíc limit kapacity 2³¹−1 sektorů po 512 B, přibližně 1 TiB; nejde o limit formátu GPT obecně. UEFI může fungovat s MBR i GPT, pokud je přítomný použitelný EFI systémový oddíl.
+Pro první instalaci na kompatibilním x64 UEFI hardwaru použij cestu ověřenou v QEMU: **UEFI USB → prázdný SATA disk s MBR**. Eee PC používá Legacy BIOS: nejdřív ověř start a vstup bez instalace, nepoužívej režimy setup určené výhradně pro UEFI. Fyzickou instalaci na Eee PC je teprve nutné kvalifikovat. CI #105 ověřilo také obě varianty přeinstalace GPT; fyzické testování GPT však zbývá. GPT instalační profil má navíc limit kapacity 2³¹−1 sektorů po 512 B, přibližně 1 TiB; nejde o limit formátu GPT obecně. UEFI může fungovat s MBR i GPT, pokud je přítomný použitelný EFI systémový oddíl.
 
-1. Nabootuj z jednotného instalačního USB. U příkazu z tabulky dosaď pouze skutečně potvrzený cíl. Jako argument nedávej zařízení oddílu, např. `/dev/c0d0p0s0`.
+1. Nabootuj z instalačního obrazu odpovídajícího režimu firmware. Pro nativní UEFI postupy u příkazu z tabulky dosaď pouze skutečně potvrzený cíl. Jako argument nedávej zařízení oddílu, např. `/dev/c0d0p0s0`.
 2. Přečti varování, zkontroluj disk a zadej přesné jméno zařízení pouze tehdy, když souhlasí. Projdi nabídky velikostí a instalaci sad. Pokud instalátor odmítne neprázdný nebo připojený disk, **neobcházej ochranu**.
 3. Po dokončení vypni VM nebo počítač, odeber instalační USB či ISO a zvol v UEFI start z cílového SATA SSD. Nabootování z instalátoru není totéž co nabootování z disku.
 4. Přihlas se. Spusť `id -u`, `uname -a` a `mount`. Zkontroluj, že `/`, `/usr` a `/home` jsou na očekávaném disku, ne v dočasném instalačním prostředí. Zaznamenej, zda nezávisle fungoval obraz i klávesnice.
