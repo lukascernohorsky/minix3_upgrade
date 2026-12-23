@@ -120,6 +120,16 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_lc_vfs_statvfs1"]=56;
             expected["mess_lc_vfs_truncate"]=56;
             expected["mess_lc_vfs_umount"]=56;
+            expected["mess_lc_vfs_select"]=56;
+            expected["mess_lc_vfs_sendrecv"]=56;
+            expected["mess_lc_vfs_sockaddr"]=56;
+            expected["mess_lc_vfs_sockmsg"]=56;
+            expected["mess_lc_vfs_sockopt"]=56;
+            expected["mess_lc_pm_sysuname"]=56;
+            expected["mess_lc_pm_time"]=56;
+            expected["mess_lc_pm_wait4"]=56;
+            expected["mess_lc_readclock_rtcdev"]=56;
+            expected["mess_lc_svrctl"]=56;
         }
         /^typedef struct \{/ { capture=1; block=$0; next }
         capture {
@@ -134,7 +144,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 51) exit 1 }
+        END { if (count != 61) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -529,6 +539,82 @@ OFF(mess_lc_vfs_umount, label, 8, 16);
 WIDTH(mess_lc_vfs_umount, label);
 OFF(mess_lc_vfs_umount, labellen, 12, 24);
 WIDTH(mess_lc_vfs_umount, labellen);
+OFF(mess_lc_vfs_select, nfds, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_select, nfds, 32);
+OFF(mess_lc_vfs_select, readfds, 4, 8);
+WIDTH(mess_lc_vfs_select, readfds);
+OFF(mess_lc_vfs_select, writefds, 8, 16);
+WIDTH(mess_lc_vfs_select, writefds);
+OFF(mess_lc_vfs_select, errorfds, 12, 24);
+WIDTH(mess_lc_vfs_select, errorfds);
+OFF(mess_lc_vfs_select, timeout, 16, 32);
+WIDTH(mess_lc_vfs_select, timeout);
+OFF(mess_lc_vfs_sendrecv, fd, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_sendrecv, fd, 32);
+OFF(mess_lc_vfs_sendrecv, buf, 4, 8);
+WIDTH(mess_lc_vfs_sendrecv, buf);
+OFF(mess_lc_vfs_sendrecv, len, 8, 16);
+WIDTH(mess_lc_vfs_sendrecv, len);
+OFF(mess_lc_vfs_sendrecv, flags, 12, 24);
+FIXED_WIDTH(mess_lc_vfs_sendrecv, flags, 32);
+OFF(mess_lc_vfs_sendrecv, addr, 16, 32);
+WIDTH(mess_lc_vfs_sendrecv, addr);
+OFF(mess_lc_vfs_sendrecv, addr_len, 20, 40);
+FIXED_WIDTH(mess_lc_vfs_sendrecv, addr_len, 32);
+OFF(mess_lc_vfs_sockaddr, fd, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_sockaddr, fd, 32);
+OFF(mess_lc_vfs_sockaddr, addr, 4, 8);
+WIDTH(mess_lc_vfs_sockaddr, addr);
+OFF(mess_lc_vfs_sockaddr, addr_len, 8, 16);
+FIXED_WIDTH(mess_lc_vfs_sockaddr, addr_len, 32);
+OFF(mess_lc_vfs_sockmsg, fd, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_sockmsg, fd, 32);
+OFF(mess_lc_vfs_sockmsg, msgbuf, 4, 8);
+WIDTH(mess_lc_vfs_sockmsg, msgbuf);
+OFF(mess_lc_vfs_sockmsg, flags, 8, 16);
+FIXED_WIDTH(mess_lc_vfs_sockmsg, flags, 32);
+OFF(mess_lc_vfs_sockopt, fd, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_sockopt, fd, 32);
+OFF(mess_lc_vfs_sockopt, level, 4, 4);
+FIXED_WIDTH(mess_lc_vfs_sockopt, level, 32);
+OFF(mess_lc_vfs_sockopt, name, 8, 8);
+FIXED_WIDTH(mess_lc_vfs_sockopt, name, 32);
+OFF(mess_lc_vfs_sockopt, buf, 12, 16);
+WIDTH(mess_lc_vfs_sockopt, buf);
+OFF(mess_lc_vfs_sockopt, len, 16, 24);
+FIXED_WIDTH(mess_lc_vfs_sockopt, len, 32);
+OFF(mess_lc_pm_sysuname, req, 0, 0);
+FIXED_WIDTH(mess_lc_pm_sysuname, req, 32);
+OFF(mess_lc_pm_sysuname, field, 4, 4);
+FIXED_WIDTH(mess_lc_pm_sysuname, field, 32);
+OFF(mess_lc_pm_sysuname, len, 8, 8);
+WIDTH(mess_lc_pm_sysuname, len);
+OFF(mess_lc_pm_sysuname, value, 12, 16);
+WIDTH(mess_lc_pm_sysuname, value);
+OFF(mess_lc_pm_time, sec, 0, 0);
+FIXED_WIDTH(mess_lc_pm_time, sec, 64);
+OFF(mess_lc_pm_time, clk_id, 8, 8);
+FIXED_WIDTH(mess_lc_pm_time, clk_id, 32);
+OFF(mess_lc_pm_time, now, 12, 12);
+FIXED_WIDTH(mess_lc_pm_time, now, 32);
+OFF(mess_lc_pm_time, nsec, 16, 16);
+WIDTH(mess_lc_pm_time, nsec);
+OFF(mess_lc_pm_wait4, pid, 0, 0);
+FIXED_WIDTH(mess_lc_pm_wait4, pid, 32);
+OFF(mess_lc_pm_wait4, options, 4, 4);
+FIXED_WIDTH(mess_lc_pm_wait4, options, 32);
+OFF(mess_lc_pm_wait4, addr, 8, 8);
+WIDTH(mess_lc_pm_wait4, addr);
+OFF(mess_lc_readclock_rtcdev, grant, 0, 0);
+FIXED_WIDTH(mess_lc_readclock_rtcdev, grant, 32);
+OFF(mess_lc_readclock_rtcdev, tm, 4, 8);
+WIDTH(mess_lc_readclock_rtcdev, tm);
+OFF(mess_lc_readclock_rtcdev, flags, 8, 16);
+FIXED_WIDTH(mess_lc_readclock_rtcdev, flags, 32);
+OFF(mess_lc_svrctl, request, 0, 0);
+WIDTH(mess_lc_svrctl, request);
+OFF(mess_lc_svrctl, arg, 4, 8);
+WIDTH(mess_lc_svrctl, arg);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -566,7 +652,13 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/lib/libc/sys/read.c minix/lib/libc/sys/write.c \
     minix/lib/libc/sys/stat.c minix/lib/libc/sys/fcntl.c \
     minix/lib/libc/sys/link.c minix/lib/libc/sys/readlink.c \
-    minix/lib/libc/sys/getvfsstat.c minix/lib/libc/sys/truncate.c; do
+    minix/lib/libc/sys/getvfsstat.c minix/lib/libc/sys/truncate.c \
+    minix/lib/libc/sys/select.c minix/lib/libc/sys/sendto.c \
+    minix/lib/libc/sys/recvfrom.c minix/lib/libc/sys/sendmsg.c \
+    minix/lib/libc/sys/getsockopt.c minix/lib/libc/sys/getsockname.c \
+    minix/servers/vfs/select.c minix/servers/vfs/socket.c \
+    minix/lib/libc/sys/clock_gettime.c minix/lib/libc/sys/wait4.c \
+    minix/lib/libc/sys/svrctl.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM ;; esac
     case "$src" in */gcov.c) set -- "$@" -DUSE_COVERAGE ;; esac

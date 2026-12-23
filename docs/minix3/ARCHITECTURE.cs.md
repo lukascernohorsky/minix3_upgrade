@@ -176,6 +176,15 @@ nekompatibilní) a překlad 24 i386 produkčních klientů. Mount a zprávy
 s vloženou cestou vyžadují zvláštní návrh protokolu; celá nativní
 hlavička IPC dosud není kvalifikována.
 
+Deset dalších payloadů pokrývá select a socketové operace, informace
+o procesu, požadavky na čas, wait4, službu RTC a svrctl. Nativní adresy,
+délky a hodnoty long mají šířku LP64; pevná ID, deskriptory, příznaky
+a délky socketových adres zůstávají 32bitové. Hostitelské kontroly
+pokrývají 61 skutečných rozložení (58 migrovaných, jedno dříve nativní,
+dvě nekompatibilní) a překlad 35 i386 produkčních klientů. Staré i386
+rozložení je zachováno; nejde o kvalifikaci smíšeného ABI ani běhu
+nativních služeb.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

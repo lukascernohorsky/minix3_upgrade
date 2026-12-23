@@ -670,7 +670,11 @@ typedef struct {
 	size_t len;
 	vir_bytes value;
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lc_pm_sysuname;
 _ASSERT_MSG_SIZE(mess_lc_pm_sysuname);
 
@@ -681,7 +685,11 @@ typedef struct {
 	int now;
 	long nsec;
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lc_pm_time;
 _ASSERT_MSG_SIZE(mess_lc_pm_time);
 
@@ -690,16 +698,27 @@ typedef struct {
 	int options;
 	vir_bytes addr;			/* struct rusage * */
 
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lc_pm_wait4;
 _ASSERT_MSG_SIZE(mess_lc_pm_wait4);
 
 typedef struct {
 	cp_grant_id_t grant;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes tm;			/* struct tm * */
 	int flags;
 
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lc_readclock_rtcdev;
 _ASSERT_MSG_SIZE(mess_lc_readclock_rtcdev);
 
@@ -707,7 +726,11 @@ typedef struct {
 	unsigned long request;
 	vir_bytes arg;
 
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t padding[48];
+#endif
 } mess_lc_svrctl;
 _ASSERT_MSG_SIZE(mess_lc_svrctl);
 
@@ -966,24 +989,41 @@ _ASSERT_MSG_SIZE(mess_lc_vfs_readwrite);
 
 typedef struct {
 	uint32_t nfds;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	fd_set *readfds;
 	fd_set *writefds;
 	fd_set *errorfds;
 	vir_bytes timeout;	/* user-provided 'struct timeval *' */
 
+#ifdef __LP64__
+	uint8_t padding[16];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lc_vfs_select;
 _ASSERT_MSG_SIZE(mess_lc_vfs_select);
 
 typedef struct {
 	int fd;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes buf;		/* void * */
 	size_t len;
 	int flags;
+#ifdef __LP64__
+	uint8_t align64_1[4];
+#endif
 	vir_bytes addr;		/* struct sockaddr * */
 	unsigned int addr_len;	/* socklen_t */
 
+#ifdef __LP64__
+	uint8_t padding[12];
+#else
 	uint8_t padding[32];
+#endif
 } mess_lc_vfs_sendrecv;
 _ASSERT_MSG_SIZE(mess_lc_vfs_sendrecv);
 
@@ -997,10 +1037,17 @@ _ASSERT_MSG_SIZE(mess_lc_vfs_shutdown);
 
 typedef struct {
 	int fd;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes addr;		/* struct sockaddr * */
 	unsigned int addr_len;	/* socklen_t */
 
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lc_vfs_sockaddr;
 _ASSERT_MSG_SIZE(mess_lc_vfs_sockaddr);
 
@@ -1015,10 +1062,17 @@ _ASSERT_MSG_SIZE(mess_lc_vfs_socket);
 
 typedef struct {
 	int fd;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes msgbuf;	/* struct msghdr * */
 	int flags;
 
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lc_vfs_sockmsg;
 _ASSERT_MSG_SIZE(mess_lc_vfs_sockmsg);
 
@@ -1026,10 +1080,17 @@ typedef struct {
 	int fd;
 	int level;
 	int name;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes buf;		/* void * */
 	unsigned int len;	/* socklen_t */
 
+#ifdef __LP64__
+	uint8_t padding[28];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lc_vfs_sockopt;
 _ASSERT_MSG_SIZE(mess_lc_vfs_sockopt);
 

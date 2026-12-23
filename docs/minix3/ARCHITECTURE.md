@@ -179,6 +179,15 @@ incompatible) and 24 i386 production consumers compile. Mount and
 inline-path messages still require a separate protocol redesign;
 the full native message header remains unqualified.
 
+Ten more payload layouts cover select and socket operations, process
+information, clock requests, wait4, the RTC service and svrctl.
+Native addresses, lengths and long values use the LP64 width, while
+fixed IDs, descriptors, flags and socket address lengths stay 32-bit.
+The host checks now cover 61 actual layouts (58 migrated, one already
+native and two incompatible) and compile 35 production i386 consumers.
+This preserves the old i386 wire layout; it does not qualify mixed ABI
+or execution of the native services.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing
