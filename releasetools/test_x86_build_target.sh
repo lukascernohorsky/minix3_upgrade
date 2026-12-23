@@ -190,6 +190,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_mib_lsys_call"]=56;
             expected["mess_lsys_vfs_mapdriver"]=56;
             expected["mess_lc_vfs_path"]=64;
+            expected["mess_lc_vfs_mount"]=96;
             expected["mess_lsys_fi_ctl"]=56;
             expected["mess_lsys_krn_sys_privctl"]=56;
             expected["mess_lsys_krn_sys_setgrant"]=56;
@@ -209,7 +210,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 125) exit 1 }
+        END { if (count != 126) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -1226,6 +1227,24 @@ OFF(mess_lc_vfs_path, mode, 12, 20);
 FIXED_WIDTH(mess_lc_vfs_path, mode, 32);
 OFF(mess_lc_vfs_path, buf, 16, 24);
 FIXED_WIDTH(mess_lc_vfs_path, buf, 320);
+OFF(mess_lc_vfs_mount, flags, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_mount, flags, 32);
+OFF(mess_lc_vfs_mount, devlen, 4, 8);
+WIDTH(mess_lc_vfs_mount, devlen);
+OFF(mess_lc_vfs_mount, pathlen, 8, 16);
+WIDTH(mess_lc_vfs_mount, pathlen);
+OFF(mess_lc_vfs_mount, typelen, 12, 24);
+WIDTH(mess_lc_vfs_mount, typelen);
+OFF(mess_lc_vfs_mount, labellen, 16, 32);
+WIDTH(mess_lc_vfs_mount, labellen);
+OFF(mess_lc_vfs_mount, dev, 20, 40);
+WIDTH(mess_lc_vfs_mount, dev);
+OFF(mess_lc_vfs_mount, path, 24, 48);
+WIDTH(mess_lc_vfs_mount, path);
+OFF(mess_lc_vfs_mount, type, 28, 56);
+WIDTH(mess_lc_vfs_mount, type);
+OFF(mess_lc_vfs_mount, label, 32, 64);
+WIDTH(mess_lc_vfs_mount, label);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -1301,22 +1320,24 @@ for bits in 32 64; do
 done
 echo 'IPC size census: i386 256/256 fit; amd64 249/256 fit, 7 exact tracked exceptions'
 
-# Review-only proposed shape for the oversized path payload.  No runtime
+# Review-only proposed shape for the oversized payloads.  No runtime
 # reference, protocol number or production declarations are changed.
-grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h > "$work/path-envelope.h"
-for bits in 32 64; do
-    inc="$work/include"
-    [ "$bits" = 32 ] || inc="$work/include64"
-    "${CC:-cc}" -m"$bits" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
-        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
-        -I"$inc" -Iminix/include -Iinclude -Isys \
-        -include "$work/path-envelope.h" \
-        -c releasetools/amd64_native_path_layout.c -o "$work/path-v1-$bits.o"
-    "${READELF:-readelf}" -h "$work/path-v1-$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
+grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h > "$work/proposed-envelope.h"
+for candidate in path mount; do
+    for bits in 32 64; do
+        inc="$work/include"
+        [ "$bits" = 32 ] || inc="$work/include64"
+        "${CC:-cc}" -m"$bits" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
+            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+            -I"$inc" -Iminix/include -Iinclude -Isys \
+            -include "$work/proposed-envelope.h" \
+            -c "releasetools/amd64_native_${candidate}_layout.c" -o "$work/$candidate-v1-$bits.o"
+        "${READELF:-readelf}" -h "$work/$candidate-v1-$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
+    done
+    "${CC:-cc}" -m64 "$work/$candidate-v1-64.o" -o "$work/$candidate-v1-host"
+    "$work/$candidate-v1-host"
+    echo "Proposed native $candidate layout: ELF32/ELF64 and host byte-preservation check passed (no runtime IPC)"
 done
-"${CC:-cc}" -m64 "$work/path-v1-64.o" -o "$work/path-v1-host"
-"$work/path-v1-host"
-echo 'Proposed native path layout: ELF32/ELF64 and host byte-preservation check passed (no runtime IPC)'
 
 # Also compile the complete production i386 header, including every payload
 # size assertion and the fixed message header offsets. Use the actual target
@@ -1432,7 +1453,8 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/lib/libc/sys/mkdir.c \
     minix/lib/libc/sys/open.c \
     minix/servers/vfs/protect.c \
-    minix/servers/vfs/utility.c; do
+    minix/servers/vfs/utility.c \
+    minix/lib/libc/sys/mount.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM -Iminix/lib/libsys ;; esac
     case "$src" in minix/lib/libexec/*) set -- -Iminix/lib/libexec ;; esac

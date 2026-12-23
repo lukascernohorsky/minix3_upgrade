@@ -395,6 +395,37 @@ a životnost záznamu, stávající oprávnění a zpracování chyb příjemcem
 se musejí společně posoudit a ověřit před aktivací za běhu. Smíšené
 IPC zůstává nepodporované.
 
+Druhý kandidát pouze k posouzení pokrývá metadata mount. Jeho pevný
+72bajtový záznam zachovává 32bitové příznaky, čtyři plné 64bitové
+délky a čtyři plné 64bitové hodnoty adres. Samostatný 56bajtový
+deskriptor má stejný návrh verze a velikosti, reference zůstává
+rezervovaná bez přiděleného významu. Obě testovací fixture se
+překládají proti skutečným cílovým hlavičkám jako ELF32 a ELF64
+a procházejí hostitelským testem zachování bajtů; žádná adresa
+není dereferencována ani prováděna operace souborového systému.
+Ověřené offsety původního payloadu mount (56 bajtů i386, 96 amd64)
+zvyšují počet vybraných kontrol na 126 (121 migrovaných, jedno
+dříve nativní, čtyři nekompatibilní) a počet překladů skutečných
+klientů i386 na 125. Produkční census zůstává 249/256 amd64,
+256/256 i386; dvě ze sedmi nadměrných struktur mají pouze návrh
+reprezentace, nikoli produkční migraci.
+
+Před aktivací transportu mount je nutné posoudit vlastnictví
+a životnost záznamu při dokončení i chybách, zachování významu
+všech původních dat a stávajících oprávnění a koordinaci nativního
+odesílatele s příjemcem. Číslo protokolu ani význam reference
+nelze přidělit před tímto posouzením a následnými izolovanými
+testy v cíli. ABI i386 a omezení běhu zůstávají nezměněny.
+
+Ověřený stabilní i386 commit CI #103 d7c50d99ba10e271c847ea8fd411e12
+je nyní součástí nezávislé integrační historie amd64, beze změny
+stabilní větve i386. Převzaté hostitelské testy RNG, konzole, USB2 a ALE
+běží v izolovaném workflow; dalších sedm přenositelných produkčních
+ovladačových jader se překládá do skutečných ELF32 a ELF64 objektů s
+hlavičkami příslušného cíle. Překlad objektů ani CPU-only testy
+nekvalifikují nativní běh zařízení, DMA, IRQ, IPC služeb ani aktivaci
+hardwaru. Ochrana plného nativního release zůstává v platnosti.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

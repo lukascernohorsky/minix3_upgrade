@@ -84,7 +84,7 @@ static void builder(void)
 	page.word[TOKEN(DATA)] &= ~0x7fff0080U;
 	page.word[TOKEN(STATUS)] &= ~0x80U;
 	assert(usb2_ehci_complete(&page,PHYS,USB2_GET_DESCRIPTOR,0,0)==USB2_TRANSFER);
-	data[0]=18; data[1]=1; data[7]=64;
+	data[0]=18; data[1]=1; data[7]=64; data[17]=1;
 	assert(usb2_ehci_complete(&page,PHYS,USB2_GET_DESCRIPTOR,0,0)==USB2_OK);
 	page.word[TOKEN(DATA)] |= 1U<<16;
 	assert(usb2_ehci_complete(&page,PHYS,USB2_GET_DESCRIPTOR,0,0)==USB2_TRANSFER);

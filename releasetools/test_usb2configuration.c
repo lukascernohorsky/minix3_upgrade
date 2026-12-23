@@ -1,0 +1,104 @@
+/* Standard configuration metadata with ordinary USB device profiles. */
+#include <assert.h>
+#include <stdio.h>
+#include "usb2.h"
+
+int main(void)
+{
+	/* A self-powered composite HID + USB mass-storage configuration.
+	 * The HID class descriptor is opaque to this standard parser.
+	 */
+	const uint8_t composite[] = {
+		9, 2, 57, 0, 2, 1, 4, 0xc0, 25,
+		9, 4, 0, 0, 1, 3, 0, 0, 0,
+		9, 0x21, 0x11, 0x01, 0, 1, 0x22, 32, 0,
+		7, 5, 0x81, 3, 8, 0, 10,
+		9, 4, 1, 0, 2, 8, 6, 0x50, 0,
+		7, 5, 0x82, 2, 0, 2, 0,
+		7, 5, 0x03, 2, 0, 2, 0
+	};
+	/* Streaming-style alternate setting: default idle, alt 1 active. */
+	const uint8_t alternate[] = {
+		9, 2, 36, 0, 1, 2, 0, 0x80, 50,
+		9, 4, 0, 0, 0, 1, 2, 0, 0,
+		9, 4, 0, 1, 1, 1, 2, 0, 0,
+		9, 5, 0x81, 1, 64, 0, 1, 0, 0
+	};
+	struct usb2_configuration_descriptor header = { 0 };
+	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
+	struct usb2_interface_descriptor iface = { 0 };
+	struct usb2_endpoint_descriptor ep = { 0 };
+
+	assert(sizeof(composite) == 57 && sizeof(alternate) == 36);
+	assert(usb2_decode_configuration_header(composite, 9, &header) ==
+	    USB2_OK);
+	assert(header.total_length == sizeof(composite));
+	assert(header.interfaces == 2 && header.configuration_value == 1);
+	assert(header.configuration_string == 4 && header.attributes == 0xc0);
+	assert(header.max_power_ma == 50);
+	assert(usb2_decode_configuration(composite, sizeof(composite),
+	    &summary) == USB2_OK);
+	assert(summary.header.total_length == header.total_length);
+	assert(summary.header.interfaces == 2 &&
+	    summary.interface_descriptors == 2 &&
+	    summary.endpoint_descriptors == 3);
+
+	assert(usb2_decode_configuration(alternate, sizeof(alternate),
+	    &summary) == USB2_OK);
+	assert(summary.header.interfaces == 1 &&
+	    summary.header.configuration_value == 2 &&
+	    summary.header.max_power_ma == 100);
+	assert(summary.interface_descriptors == 2 &&
+	    summary.endpoint_descriptors == 1);
+
+	/* Initial header read alone is valid for planning a second read,
+	 * not for publishing a complete configuration summary. */
+	assert(usb2_decode_configuration(composite, 9, &summary) ==
+	    USB2_TRANSFER);
+	assert(summary.header.configuration_value == 2 &&
+	    summary.endpoint_descriptors == 1);
+	/* Discover class information and its endpoints without interpreting
+	 * the intervening HID class descriptor.
+	 */
+	assert(usb2_find_interface(composite, sizeof(composite), 0, 0,
+	    &iface) == USB2_OK);
+	assert(iface.number == 0 && iface.alternate == 0 &&
+	    iface.interface_class == 3 && iface.endpoints == 1);
+	assert(usb2_find_endpoint(composite, sizeof(composite), 0, 0, 0,
+	    &ep) == USB2_OK);
+	assert(ep.address == 0x81 && ep.attributes == 3 &&
+	    ep.max_packet_size == 8 && ep.interval == 10);
+
+	assert(usb2_find_interface(composite, sizeof(composite), 1, 0,
+	    &iface) == USB2_OK);
+	assert(iface.number == 1 && iface.endpoints == 2 &&
+	    iface.interface_class == 8 && iface.interface_subclass == 6 &&
+	    iface.interface_protocol == 0x50);
+	assert(usb2_find_endpoint(composite, sizeof(composite), 1, 0, 0,
+	    &ep) == USB2_OK);
+	assert(ep.address == 0x82 && ep.attributes == 2 &&
+	    ep.max_packet_size == 512 && ep.interval == 0);
+	assert(usb2_find_endpoint(composite, sizeof(composite), 1, 0, 1,
+	    &ep) == USB2_OK);
+	assert(ep.address == 0x03 && ep.max_packet_size == 512);
+
+	assert(usb2_find_interface(alternate, sizeof(alternate), 0, 1,
+	    &iface) == USB2_OK);
+	assert(iface.number == 0 && iface.alternate == 1 &&
+	    iface.endpoints == 1);
+	assert(usb2_find_endpoint(alternate, sizeof(alternate), 0, 1, 0,
+	    &ep) == USB2_OK);
+	assert(ep.address == 0x81 && ep.attributes == 1 &&
+	    ep.max_packet_size == 64 && ep.interval == 1);
+	assert(usb2_find_interface(alternate, sizeof(alternate), 0, 0,
+	    &iface) == USB2_OK);
+	assert(iface.alternate == 0 && iface.endpoints == 0);
+	assert(usb2_find_endpoint(alternate, sizeof(alternate), 0, 0, 0,
+	    &ep) == USB2_NOT_FOUND);
+	assert(ep.address == 0x81 && ep.max_packet_size == 64);
+	assert(usb2_find_interface(alternate, sizeof(alternate), 0, 2,
+	    &iface) == USB2_NOT_FOUND);
+	assert(iface.alternate == 0 && iface.endpoints == 0);
+	puts("USB2 configuration header, interface and endpoint metadata passed");
+	return 0;
+}

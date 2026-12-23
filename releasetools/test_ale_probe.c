@@ -10,7 +10,9 @@
 struct fake {
     uint32_t registers[ALE_MMIO_MIN / 4];
     unsigned int writes, delay_calls, master_polls, mdio_calls;
-    unsigned int bmsr_reads;
+    unsigned int bmsr_reads, ssr_reads;
+    uint16_t bmsr, bmcr, ssr, phyid1, phyid2;
+    int link_latch_low, link_changes, link_flaps;
     int bad_reset, bad_mdio, bad_vpd;
 };
 
@@ -30,10 +32,20 @@ static uint32_t read32(void *cookie, uint32_t off)
         reg = (*p >> 16) & 31;
         if (*p & MDIO_OP_READ) {
             switch (reg) {
-            case ALE_MDIO_PHYID1: *p = 0x004d; break;
-            case ALE_MDIO_PHYID2: *p = 0xd072; break;
+            case ALE_MDIO_PHYID1: *p = f->phyid1; break;
+            case ALE_MDIO_PHYID2: *p = f->phyid2; break;
+            case ALE_MDIO_BMCR: *p = f->bmcr; break;
+            case ALE_MDIO_ATPHY_SSR:
+                ++f->ssr_reads;
+                *p = f->ssr;
+                break;
             case ALE_MDIO_BMSR:
-                *p = ++f->bmsr_reads == 1 ? 0x7809 : 0x780d;
+                ++f->bmsr_reads;
+                *p = f->bmsr;
+                if ((f->link_latch_low && f->bmsr_reads == 1) ||
+                    (f->link_changes && f->bmsr_reads >= 3) ||
+                    (f->link_flaps && f->bmsr_reads == 3))
+                    *p &= ~ALE_BMSR_LINK;
                 break;
             default: assert(0);
             }
@@ -81,6 +93,13 @@ static struct ale_io init(struct fake *f)
 {
     struct ale_io io = { f, read32, write32, write16, delay };
     memset(f, 0, sizeof(*f));
+    f->phyid1 = 0x004d;
+    f->phyid2 = 0xd072;
+    f->bmcr = ALE_BMCR_AUTOEN;
+    f->bmsr = 0x780d | ALE_BMSR_ACOMP;
+    f->ssr = ALE_ATPHY_SSR_RESOLVED | ALE_ATPHY_SSR_DUPLEX |
+        ALE_ATPHY_SSR_1000;
+    f->link_latch_low = 1;
     f->registers[ALE_MASTER_CFG / 4] = 0x12340000;
     f->registers[ALE_SRAM_RX_FIFO_LEN / 4] = 2048;
     f->registers[ALE_SRAM_TX_FIFO_LEN / 4] = 1024;
@@ -122,13 +141,71 @@ int main(void)
     assert(info.rx_fifo == 2048 && info.tx_fifo == 1024);
     assert(info.phy_id1 == 0x004d && info.phy_id2 == 0xd072);
     assert(info.phy_status & ALE_BMSR_LINK);
-    assert(f.bmsr_reads == 2 && f.mdio_calls == 14);
+    assert(info.media == ALE_MEDIA_RESOLVED && info.speed_mbps == 1000 &&
+        info.full_duplex);
+    assert(f.bmsr_reads == 4 && f.mdio_calls == 18 && f.ssr_reads == 1);
     assert(ale_quiesce(&io) == 0);
 
     io = init(&f);
     assert(ale_probe_hw(&io, 0xf0, 0, &info) == 0);
     assert(!info.gigabit_variant);
     assert(f.registers[ALE_TWSI_CTRL/4] == 0);
+
+    io = init(&f);
+    f.ssr = ALE_ATPHY_SSR_RESOLVED | ALE_ATPHY_SSR_DUPLEX |
+        ALE_ATPHY_SSR_100;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_RESOLVED && info.speed_mbps == 100 &&
+        info.full_duplex);
+
+    io = init(&f);
+    f.bmcr = 0; /* manually selected mode */
+    f.bmsr &= ~ALE_BMSR_ACOMP;
+    f.ssr = ALE_ATPHY_SSR_RESOLVED | ALE_ATPHY_SSR_10;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_RESOLVED && info.speed_mbps == 10 &&
+        !info.full_duplex);
+
+    io = init(&f);
+    f.bmsr &= ~ALE_BMSR_LINK; /* disconnected physical cable */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_DOWN && info.speed_mbps == 0 &&
+        f.ssr_reads == 0 && f.bmsr_reads == 2);
+
+    io = init(&f);
+    f.bmsr &= ~ALE_BMSR_ACOMP; /* still negotiating */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED && info.speed_mbps == 0 &&
+        f.ssr_reads == 0);
+
+    io = init(&f);
+    f.ssr &= ~ALE_ATPHY_SSR_RESOLVED;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED && info.speed_mbps == 0);
+
+    io = init(&f);
+    f.link_changes = 1; /* cable disconnected during sample */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_DOWN && info.speed_mbps == 0 &&
+        !(info.phy_status & ALE_BMSR_LINK));
+
+    io = init(&f);
+    f.link_flaps = 1; /* link recovered but a new sample is needed */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED && info.speed_mbps == 0 &&
+        (info.phy_status & ALE_BMSR_LINK));
+
+    io = init(&f);
+    f.bmcr |= ALE_BMCR_ISO;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_INACTIVE && info.speed_mbps == 0 &&
+        f.ssr_reads == 0);
+
+    io = init(&f);
+    f.phyid2 = 0xd092; /* model not on the atphy list */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNKNOWN_PHY && info.speed_mbps == 0 &&
+        f.ssr_reads == 0);
 
     memset(&untouched, 0xab, sizeof(untouched));
 

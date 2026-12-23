@@ -31,7 +31,7 @@ jobs:
         shell: sh
         run: |
           set -e
-          for test in test_pci_i386_compile.sh test_ahci_startup.sh test_virtio_modern.sh test_usb2hcd.sh test_ale_probe.sh; do
+          for test in test_pci_i386_compile.sh test_ahci_startup.sh test_virtio_modern.sh test_usb2hcd.sh test_ale_probe.sh test_virtio_rng_core.sh test_virtio_console_core.sh test_x86_stable_driver_cores.sh; do
             sh "releasetools/$test"
           done
       - name: Check explicitly selected native target

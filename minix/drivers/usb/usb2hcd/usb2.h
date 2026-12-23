@@ -2,13 +2,14 @@
 #ifndef MINIX_USB2_HCD_H
 #define MINIX_USB2_HCD_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 enum usb2_kind { USB2_NONE, USB2_UHCI, USB2_EHCI };
 enum usb2_result {
 	USB2_OK, USB2_INVALID, USB2_IO, USB2_TIMEOUT, USB2_FIRMWARE,
 	USB2_NO_DEVICE, USB2_PORT_BUSY, USB2_OVERCURRENT, USB2_COMPANION,
-	USB2_UNSUPPORTED, USB2_PENDING, USB2_TRANSFER
+	USB2_UNSUPPORTED, USB2_PENDING, USB2_TRANSFER, USB2_NOT_FOUND
 };
 
 /* The register backend validates the BAR and every width/offset. No callback
@@ -49,6 +50,158 @@ struct usb2_port_info {
 	enum usb2_speed speed;
 	uint32_t status;
 };
+
+/* Decode the standard 18-byte, little-endian device descriptor into
+ * native scalar fields. Use only a stable post-transfer byte snapshot.
+ * This is independent of the EHCI/UHCI queue and does not enumerate.
+ */
+#define USB2_DEVICE_DESCRIPTOR_SIZE 18U
+struct usb2_device_descriptor {
+	uint16_t usb_version, vendor, product, device_version;
+	uint8_t device_class, device_subclass, device_protocol, max_packet0;
+	uint8_t manufacturer, product_string, serial_number, configurations;
+};
+
+enum usb2_result usb2_decode_device(const volatile uint8_t *, size_t,
+	enum usb2_speed, struct usb2_device_descriptor *);
+
+/* Standard USB 2.0 configuration header and full descriptor-stream
+ * metadata. Pass stable, CPU-owned bytes, not a live controller buffer.
+ * Header decoding supports the initial nine-byte read; the summary
+ * needs the complete response. Neither function selects a configuration.
+ */
+#define USB2_CONFIGURATION_DESCRIPTOR_SIZE 9U
+struct usb2_configuration_descriptor {
+	uint16_t total_length, max_power_ma;
+	uint8_t interfaces, configuration_value, configuration_string, attributes;
+};
+
+struct usb2_configuration_summary {
+	struct usb2_configuration_descriptor header;
+	uint16_t interface_descriptors, endpoint_descriptors;
+};
+
+enum usb2_result usb2_decode_configuration_header(const uint8_t *, size_t,
+	struct usb2_configuration_descriptor *);
+enum usb2_result usb2_decode_configuration(const uint8_t *, size_t,
+	struct usb2_configuration_summary *);
+
+/* Metadata lookup for one exact interface number and alternate setting,
+ * or a zero-based endpoint descriptor index within that interface.
+ * Both require the complete stable configuration response and preserve
+ * output on failure. Endpoint fields remain raw USB 2.0 values; no
+ * speed-dependent endpoint configuration or device selection occurs.
+ */
+struct usb2_interface_descriptor {
+	uint8_t number, alternate, endpoints, interface_class;
+	uint8_t interface_subclass, interface_protocol, interface_string;
+};
+
+struct usb2_endpoint_descriptor {
+	uint16_t max_packet_size;
+	uint8_t address, attributes, interval;
+};
+
+enum usb2_result usb2_find_interface(const uint8_t *, size_t, unsigned,
+	unsigned, struct usb2_interface_descriptor *);
+enum usb2_result usb2_find_endpoint(const uint8_t *, size_t, unsigned,
+	unsigned, unsigned, struct usb2_endpoint_descriptor *);
+
+/* Narrow fixed-format HID boot-protocol support, independent of the
+ * transport. A candidate is metadata only; boot protocol must actually
+ * be established before decoding input. No input event delivery.
+ */
+#define USB2_HID_BOOT_KEYBOARD_SIZE 8U
+#define USB2_HID_BOOT_MOUSE_SIZE 3U
+#define USB2_HID_BOOT_KEY_SLOTS 6U
+enum usb2_hid_boot_kind {
+	USB2_HID_BOOT_NONE, USB2_HID_BOOT_KEYBOARD, USB2_HID_BOOT_MOUSE
+};
+
+struct usb2_hid_boot_candidate {
+	enum usb2_hid_boot_kind kind;
+	struct usb2_interface_descriptor interface;
+	struct usb2_endpoint_descriptor input;
+};
+
+struct usb2_hid_boot_keyboard {
+	uint8_t modifiers;
+	uint8_t usages[USB2_HID_BOOT_KEY_SLOTS];
+};
+
+struct usb2_hid_boot_mouse {
+	uint8_t buttons;
+	int16_t dx, dy;
+};
+
+enum usb2_result usb2_hid_boot_candidate(const uint8_t *, size_t,
+	unsigned, unsigned, struct usb2_hid_boot_candidate *);
+enum usb2_result usb2_hid_decode_boot_keyboard(const uint8_t *, size_t,
+	struct usb2_hid_boot_keyboard *);
+enum usb2_result usb2_hid_decode_boot_mouse(const uint8_t *, size_t,
+	struct usb2_hid_boot_mouse *);
+
+/* Narrow SCSI transparent Bulk-Only Transport metadata. Inputs are
+ * stable CPU-owned bytes, not live controller buffers. The candidate
+ * cannot authorize a transfer, device registration or storage access.
+ */
+#define USB2_MASS_CSW_SIZE 13U
+#define USB2_MASS_CAPACITY10_SIZE 8U
+struct usb2_mass_storage_candidate {
+	struct usb2_interface_descriptor interface;
+	struct usb2_endpoint_descriptor input, output;
+};
+
+enum usb2_bot_status {
+	USB2_BOT_COMMAND_PASSED, USB2_BOT_COMMAND_FAILED, USB2_BOT_PHASE_ERROR
+};
+
+struct usb2_bot_completion {
+	uint32_t tag, residue;
+	enum usb2_bot_status status;
+};
+
+struct usb2_mass_capacity {
+	uint32_t last_lba, block_size;
+	uint64_t bytes;
+};
+
+enum usb2_result usb2_mass_storage_candidate(const uint8_t *, size_t,
+	unsigned, unsigned, struct usb2_mass_storage_candidate *);
+/* USB2_OK means the wrapper was decoded, not that the command passed.
+ * Consumers must inspect status and independently qualify data transfer.
+ */
+enum usb2_result usb2_mass_decode_csw(const uint8_t *, size_t, uint32_t,
+	uint32_t, struct usb2_bot_completion *);
+enum usb2_result usb2_mass_decode_capacity10(const uint8_t *, size_t,
+	struct usb2_mass_capacity *);
+
+/* Narrow, read-only SCSI metadata request bytes and standard INQUIRY
+ * response. Serialization fills CPU-owned memory only; no submission.
+ * The future transport must independently qualify the transfer and CSW.
+ */
+#define USB2_MASS_CBW_SIZE 31U
+#define USB2_MASS_INQUIRY_SIZE 36U
+enum usb2_mass_metadata_command {
+	USB2_MASS_STANDARD_INQUIRY, USB2_MASS_READ_CAPACITY10
+};
+
+struct usb2_mass_metadata_request {
+	uint8_t bytes[USB2_MASS_CBW_SIZE];
+	uint32_t expected_bytes;
+};
+
+struct usb2_mass_inquiry {
+	uint8_t peripheral_qualifier, peripheral_type, removable;
+	uint8_t version, response_format;
+	char vendor[9], product[17], revision[5];
+};
+
+enum usb2_result usb2_mass_build_metadata_request(
+	enum usb2_mass_metadata_command, uint32_t, unsigned,
+	struct usb2_mass_metadata_request *);
+enum usb2_result usb2_mass_decode_inquiry(const uint8_t *, size_t,
+	struct usb2_mass_inquiry *);
 
 enum usb2_result usb2_port_reset(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, unsigned, struct usb2_port_info *);

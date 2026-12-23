@@ -234,6 +234,105 @@ read_station_address(const struct ale_io *io, int has_vpd, uint8_t mac[6])
     return nonzero && !(mac[0] & 1) ? 0 : EIO;
 }
 
+/* Standard PHY ID fields encode the OUI in wire bit order. The
+ * Attansic OUI 00:c8:2e is 0x1374 in this representation, as used
+ * by NetBSD miidevs.h and the mii_oui decoder. Models below are the
+ * four atphy matches in that pinned source (L1, L2, AR8021, AR8035).
+ */
+static int
+is_atphy(uint16_t id1, uint16_t id2)
+{
+    uint32_t oui = ((uint32_t)id1 << 6) | (id2 >> 10);
+    unsigned int model = (id2 >> 4) & 0x3fU;
+
+    return oui == 0x1374U &&
+        (model == 1 || model == 2 || model == 4 || model == 7);
+}
+
+static int
+read_bmsr(const struct ale_io *io, uint16_t *value, uint16_t *latched)
+{
+    int error;
+
+    /* Link is latch-low. Take a second sample of the current status. */
+    if ((error = mdio_operation(io, ALE_MDIO_BMSR, 1, value)) != 0)
+        return error;
+    if (*value == 0xffffU)
+        return EIO;
+    if (latched != NULL)
+        *latched = *value;
+    if ((error = mdio_operation(io, ALE_MDIO_BMSR, 1, value)) != 0)
+        return error;
+    return *value == 0xffffU ? EIO : 0;
+}
+
+/* Qualify a diagnostic PHY media sample, never change advertisements,
+ * restart negotiation, configure the MAC or enable data transfer.
+ */
+static int
+read_media(const struct ale_io *io, struct ale_info *info)
+{
+    uint16_t ssr, latched;
+    unsigned int speed;
+    int error;
+
+    if ((error = read_bmsr(io, &info->phy_status, NULL)) != 0 ||
+        (error = mdio_operation(io, ALE_MDIO_BMCR, 1,
+            &info->phy_control)) != 0)
+        return error;
+    if (info->phy_control == 0xffffU)
+        return EIO;
+
+    if (info->phy_control & (ALE_BMCR_RESET | ALE_BMCR_LOOP |
+        ALE_BMCR_PDOWN | ALE_BMCR_ISO)) {
+        info->media = ALE_MEDIA_INACTIVE;
+        return 0;
+    }
+    if (!(info->phy_status & ALE_BMSR_LINK)) {
+        info->media = ALE_MEDIA_DOWN;
+        return 0;
+    }
+    info->media = ALE_MEDIA_UNRESOLVED;
+    if ((info->phy_control & ALE_BMCR_AUTOEN) &&
+        !(info->phy_status & ALE_BMSR_ACOMP))
+        return 0;
+    if (!is_atphy(info->phy_id1, info->phy_id2)) {
+        info->media = ALE_MEDIA_UNKNOWN_PHY;
+        return 0;
+    }
+    if ((error = mdio_operation(io, ALE_MDIO_ATPHY_SSR, 1, &ssr)) != 0)
+        return error;
+    if (ssr == 0xffffU)
+        return EIO;
+    if (!(ssr & ALE_ATPHY_SSR_RESOLVED))
+        return 0;
+    switch (ssr & ALE_ATPHY_SSR_SPEED_MASK) {
+    case ALE_ATPHY_SSR_10: speed = 10; break;
+    case ALE_ATPHY_SSR_100: speed = 100; break;
+    case ALE_ATPHY_SSR_1000: speed = 1000; break;
+    default: return 0;
+    }
+
+    /* Do not publish a resolved speed if the link changed while
+     * collecting the vendor status. A later probe can sample again.
+     */
+    if ((error = read_bmsr(io, &info->phy_status, &latched)) != 0)
+        return error;
+    if (!(info->phy_status & ALE_BMSR_LINK)) {
+        info->media = ALE_MEDIA_DOWN;
+        return 0;
+    }
+    if (!(latched & ALE_BMSR_LINK) ||
+        ((info->phy_control & ALE_BMCR_AUTOEN) &&
+        !(info->phy_status & ALE_BMSR_ACOMP)))
+        return 0;
+
+    info->media = ALE_MEDIA_RESOLVED;
+    info->speed_mbps = speed;
+    info->full_duplex = !!(ssr & ALE_ATPHY_SSR_DUPLEX);
+    return 0;
+}
+
 int
 ale_probe_hw(const struct ale_io *io, unsigned int revision, int has_vpd,
     struct ale_info *info)
@@ -265,15 +364,13 @@ ale_probe_hw(const struct ale_io *io, unsigned int revision, int has_vpd,
     result.gigabit_variant = revision < 0xf0 && (v & PHY_STATUS_100M) != 0;
     if ((error = read_station_address(io, has_vpd, result.mac)) != 0 ||
         (error = mdio_operation(io, ALE_MDIO_PHYID1, 1, &result.phy_id1)) != 0 ||
-        (error = mdio_operation(io, ALE_MDIO_PHYID2, 1, &result.phy_id2)) != 0 ||
-        (error = mdio_operation(io, ALE_MDIO_BMSR, 1, &result.phy_status)) != 0 ||
-        /* BMSR link status is latch-low; the second read is current. */
-        (error = mdio_operation(io, ALE_MDIO_BMSR, 1, &result.phy_status)) != 0)
+        (error = mdio_operation(io, ALE_MDIO_PHYID2, 1, &result.phy_id2)) != 0)
         return error;
     if ((result.phy_id1 == 0 && result.phy_id2 == 0) ||
-        (result.phy_id1 == 0xffff && result.phy_id2 == 0xffff) ||
-        result.phy_status == 0xffff)
+        (result.phy_id1 == 0xffff && result.phy_id2 == 0xffff))
         return EIO;
+    if ((error = read_media(io, &result)) != 0)
+        return error;
     *info = result;
     return 0;
 }

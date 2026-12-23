@@ -65,7 +65,7 @@ encode_setup(uint8_t *setup, enum usb2_ehci_request request, unsigned address)
 		setup[0] = 0x80; /* standard device-to-host device request */
 		setup[1] = 6;    /* GET_DESCRIPTOR */
 		setup[3] = 1;    /* wValue = device descriptor type, index zero */
-		setup[6] = 18;   /* exact high-speed device descriptor length */
+		setup[6] = USB2_DEVICE_DESCRIPTOR_SIZE; /* exact device length */
 	} else {
 		setup[1] = 5; /* SET_ADDRESS, standard host-to-device */
 		setup[2] = (uint8_t)address;
@@ -97,7 +97,7 @@ usb2_ehci_build(struct usb2_ehci_page *p, uint32_t physical,
 		/* Alternate path after a short IN must still complete status. */
 		qtd(p, USB2_EHCI_DATA_QTD, physical + USB2_EHCI_STATUS_QTD,
 		    physical + USB2_EHCI_STATUS_QTD, QTD_DT1 | QTD_IN |
-		    (18U << 16), physical + USB2_EHCI_DATA_BUF);
+		    (USB2_DEVICE_DESCRIPTOR_SIZE << 16), physical + USB2_EHCI_DATA_BUF);
 	} else {
 		setup_next = physical + USB2_EHCI_STATUS_QTD;
 		status_pid = QTD_IN;
@@ -161,9 +161,10 @@ usb2_ehci_complete(const volatile struct usb2_ehci_page *p,
 	if ((setup | status | input) & QTD_REMAIN)
 		return USB2_TRANSFER;
 	if (request == USB2_GET_DESCRIPTOR) {
+		struct usb2_device_descriptor desc;
 		data = (const volatile uint8_t *)p + USB2_EHCI_DATA_BUF;
-		if (data[0] != 18 || data[1] != 1 || data[7] != 64)
-			return USB2_TRANSFER;
+		return usb2_decode_device(data, USB2_DEVICE_DESCRIPTOR_SIZE,
+		    USB2_SPEED_HIGH, &desc);
 	}
 	return USB2_OK;
 }

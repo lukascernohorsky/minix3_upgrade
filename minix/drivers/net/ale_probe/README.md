@@ -18,8 +18,15 @@ On a dedicated test Eee, from the installed image with the new service:
     minix-service up /service/ale_probe -label ale_probe -config /etc/system.conf.d/ale_probe
 
 Look for `ale_probe:` output on the console or the system log. Note the
-PCI revision, chip revision, MAC, PHY ID and BMSR. A disconnected physical
-link is valid (link=down). Then release its PCI reservation:
+PCI revision, chip revision, MAC, PHY ID, BMSR and BMCR. A disconnected
+physical link is valid (link=down). The new media status line is a
+one-time diagnostic PHY snapshot: resolved 10/100/1000 Mbps and duplex
+are reported only for recognized Attansic/Atheros PHY identities and an
+operational, resolved link. Inactive, disconnected, still-negotiating or
+unknown PHY states do not report a speed. A second current-link sample
+is taken before publishing resolved media. This does not configure the
+MAC, change PHY advertisements or prove packet transmission.
+Then release its PCI reservation:
 
     minix-service down ale_probe
 
@@ -42,6 +49,8 @@ IP traffic or network performance claim is made by this probe.
 Register definitions and PHY setup sequence are adapted from NetBSD
 `sys/dev/pci/if_alereg.h` and `sys/dev/pci/if_ale.c` at commit
 [`654655e59c0a07a220db08a3e12954e2dd33b064`](https://github.com/NetBSD/src/tree/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/pci).
+Read-only media decoding also follows NetBSD `sys/dev/mii/atphy.c`,
+`mii.h` and `miidevs.h` from the same commit.
 Their BSD license is retained in source and the installed service
 configuration.
 
@@ -49,6 +58,8 @@ configuration.
 
 První fáze nativního ovladače Atheros L1E. Službu spusť ručně dle
 příkazu výše pouze na vyhrazeném testovacím stroji. Ověří PCI, reset,
-MAC a PHY; ještě neposkytuje síťové rozhraní ani nepřenáší pakety.
+MAC a PHY; u rozpoznaného a vyjednaného PHY vypíše také vzorek rychlosti
+a duplexu. Nejde o nastavení MAC ani funkční linku pro provoz paketů;
+síťové rozhraní zatím neposkytuje.
 Po testu službu zastav; karta zůstává bez PCI bus masteringu a s
 maskovaným přerušením. Test na skutečném Eee zatím neproběhl.

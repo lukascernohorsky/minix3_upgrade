@@ -265,3 +265,131 @@ writeback tokens. A zero or unrelated page cannot masquerade as a
 successful SET_ADDRESS. This does not distinguish an identical stale
 submission by itself; the future lease/submit lifecycle must enforce
 unique ownership and ensure quiescence.
+
+## Stage 4: standard device metadata decoding
+
+The standard device descriptor now has a controller-independent decoder:
+it converts the complete 18-byte little-endian descriptor into native scalar
+fields (USB/device revision, class/subclass/protocol, endpoint-zero packet
+size, vendor/product, string indexes, and number of configurations).
+It validates the declared descriptor type/length, nonzero configuration
+count and the endpoint-zero packet size for low, full and high speed.
+A failed decode leaves the caller's output unchanged. Strings and
+configuration data are not fetched. EHCI GET_DESCRIPTOR completion calls
+this decoder only after the existing submission and completion checks.
+The decoder also prepares a common interface for a future UHCI control path.
+
+Run `sh releasetools/test_usb2hcd.sh` to compile and exercise the real decoder
+with ordinary synthetic descriptors for all three USB 2.0 speeds.
+This stage is host-tested only: it does not activate DMA, submit a hardware
+transfer, change startup/reset policy, assign an address, enumerate a live
+device, or provide storage/HID functionality. The persistent DMA lifecycle
+and real QEMU qualification remain prerequisites.
+
+## Stage 5: standard configuration metadata
+
+The controller-independent configuration decoder supports both the initial
+nine-byte configuration-header response and the complete follow-up response.
+It decodes the total length, interface count, configuration value, optional
+string index, attributes and advertised bus power in mA. With the full byte
+sequence it checks descriptor boundaries, counts distinct default interfaces
+and counts endpoint descriptors for each alternate interface; class/vendor
+specific descriptors stay opaque. It publishes only a successful summary.
+The C fixtures cover an ordinary composite HID/mass-storage profile and an
+idle/active alternate-interface profile. This is metadata inspection, not a
+class-driver binder or full configuration semantic validator; endpoint speed
+constraints and device policy must be checked later. No queued request or DMA,
+SET_CONFIGURATION, live device access, automatic startup or class-driver
+activation is added. QEMU and physical hardware qualification remain pending.
+
+## Stage 6: interface and endpoint metadata lookup
+
+Given the complete stable configuration response, the lookup helpers expose
+scalar metadata for one exact interface number and alternate setting, and
+its endpoint descriptors by zero-based index. Future class-service selection
+can inspect the interface class/subclass/protocol and enumerate its advertised
+endpoints without interpreting intervening class/vendor-specific descriptors.
+The endpoint result includes address, raw attributes, raw wMaxPacketSize and
+raw interval. The complete-stream check precedes lookup; absent entries return
+a distinct not-found result, and unsuccessful lookup leaves output unchanged.
+
+The ordinary fixture checks the separate HID interrupt endpoint and the two
+mass-storage bulk endpoints, then locates an active alternate without selecting
+it. This remains metadata only: no binding, speed-specific endpoint validation,
+SET_INTERFACE/SET_CONFIGURATION, transfers, DMA or live device access are
+added. The existing hardware restrictions remain in force.
+
+## Stage 7: fixed HID boot-protocol metadata and reports
+
+Boot-capable keyboard/mouse candidates are identified from the standard
+interface metadata and one interrupt IN endpoint with adequate payload size.
+An optional interrupt OUT endpoint is accepted but not used. This is a
+candidate check, not protocol negotiation or speed-specific endpoint validation.
+The controller-independent decoders accept only the standard eight-byte
+keyboard and three-byte mouse boot reports from stable CPU-owned bytes, returning
+raw modifiers/usages or buttons/signed movement. The keyboard error/status
+usages do not produce a new decoded state. No translation to characters,
+input event publication, key injection, LED commands, generic HID report
+descriptors, SET_PROTOCOL, device access or DMA are added. Actual boot protocol
+must be selected and verified by a future transport before using these helpers.
+
+These fixed-format routines are independently implemented. The class/subclass/
+protocol values were checked against NetBSD 11 pinned source
+`654655e59c0a07a220db08a3e12954e2dd33b064:sys/dev/usb/usb.h`.
+NetBSD's `ukbd.c`, `ums.c` and `uhidev.c` support a fuller HID framework;
+their code was not transplanted. The existing MINIX ARM USB stack includes a
+hub and mass-storage service, but no matching USB boot HID decoder in this tree.
+The ordinary host fixture covers keyboard/mouse candidates, non-boot HID,
+idle/held keyboard reports, device-reported rollover and signed mouse motion.
+
+## Stage 8: SCSI-transparent Bulk-Only Transport metadata
+
+A controller-independent candidate helper recognizes a SCSI-transparent
+Bulk-Only Transport interface and its bulk IN/OUT endpoint pair. Link speed
+and endpoint configuration still need qualification. The complete 13-byte
+BOT command-status wrapper decoder checks its expected tag, requested-byte
+residue bound and status, extracting scalar completion metadata from stable
+CPU-owned bytes. A successful decode is not a successful command: passed,
+command failed and phase-error status remain distinct. The data stage and
+transport recovery are not implemented here.
+
+The eight-byte READ CAPACITY(10) reply decoder obtains the last LBA and
+logical block length, then calls the existing USB storage size policy in
+`../usb_storage/storage_limits.h` for the native byte count. Non-512-byte logical
+sectors and the READ CAPACITY(16) sentinel stay unsupported rather than
+changing the ARM storage policy. The existing
+`../usb_storage/bulk.h` supplies the BOT wire signature/status constants.
+No ARM transport code is duplicated or changed. Class protocol constants
+were checked against NetBSD 11 pinned `sys/dev/usb/usb.h` and `umass.c`
+(commit `654655e59c0a07a220db08a3e12954e2dd33b064`).
+
+The host fixtures cover ordinary full/high-speed endpoint metadata, all
+defined command-status values, a 16 GiB 512-byte-sector capacity and the
+existing geometry/RC10 limits. This remains metadata only: no CBW or SCSI
+request issuance, media access, DMA, block-device registration, automatic
+binding or writable storage.
+
+## Stage 9: fixed, read-only SCSI metadata requests and identity response
+
+The next pure helper serializes a complete 31-byte BOT command block into
+CPU-owned memory for exactly two metadata commands: standard INQUIRY and
+READ CAPACITY(10). The target LUN field is limited to the four-bit BOT field;
+actual supported LUN discovery and command admission are future transport
+work. The data direction is fixed to IN, unused CDB bytes are zero, and the
+expected metadata length is explicit. It reuses the established ARM
+`../usb_storage/scsi.h` opcode/length definitions and CDB setters, with
+little-endian wrapper bytes written independently of native struct alignment.
+The existing ARM driver and its transport remain unchanged.
+
+A standard 36-byte INQUIRY response decoder provides peripheral type/
+qualifier, removable flag, version/format and fixed-width identity fields.
+Printable ASCII is retained and trailing padding spaces removed; no raw
+device strings are logged. The complete response must include these fields.
+The metadata decoder alone does not establish device readiness, media
+availability, command success or compatibility. The existing capacity and
+CSW helper policies stay in force.
+
+Ordinary host fixtures verify the two CPU-only wrapper byte layouts and
+standard identity fields. There is still no command submission, USB
+enumeration, DMA, block registration, media reads or writes or automatic
+binding of devices.

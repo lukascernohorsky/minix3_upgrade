@@ -78,10 +78,28 @@
 #define ALE_INTR_STATUS 0x1600U
 #define ALE_INTR_MASK 0x1604U
 
+#define ALE_MDIO_BMCR 0U
 #define ALE_MDIO_BMSR 1U
 #define ALE_MDIO_PHYID1 2U
 #define ALE_MDIO_PHYID2 3U
+#define ALE_BMCR_RESET 0x8000U
+#define ALE_BMCR_LOOP 0x4000U
+#define ALE_BMCR_AUTOEN 0x1000U
+#define ALE_BMCR_PDOWN 0x0800U
+#define ALE_BMCR_ISO 0x0400U
 #define ALE_BMSR_LINK 0x0004U
+#define ALE_BMSR_ACOMP 0x0020U
+
+/* PHY register subset from NetBSD atphy.c v1.32, same pinned source.
+ * Read only after matching the PHY identity, not merely the PCI ID.
+ */
+#define ALE_MDIO_ATPHY_SSR 0x11U
+#define ALE_ATPHY_SSR_RESOLVED 0x0800U
+#define ALE_ATPHY_SSR_DUPLEX 0x2000U
+#define ALE_ATPHY_SSR_SPEED_MASK 0xc000U
+#define ALE_ATPHY_SSR_10 0x0000U
+#define ALE_ATPHY_SSR_100 0x4000U
+#define ALE_ATPHY_SSR_1000 0x8000U
 #define ALE_RESET_POLLS 100U
 #define ALE_IDLE_POLLS 1000U
 #define ALE_MDIO_POLLS 1000U
@@ -96,12 +114,24 @@ struct ale_io {
     void (*delay)(void *, unsigned int);
 };
 
+enum ale_media_state {
+    ALE_MEDIA_DOWN,
+    ALE_MEDIA_INACTIVE,
+    ALE_MEDIA_UNRESOLVED,
+    ALE_MEDIA_UNKNOWN_PHY,
+    ALE_MEDIA_RESOLVED
+};
+
 struct ale_info {
     uint8_t mac[6];
     uint16_t chip;
     uint16_t phy_id1;
     uint16_t phy_id2;
     uint16_t phy_status;
+    uint16_t phy_control;
+    enum ale_media_state media;
+    unsigned int speed_mbps; /* zero unless media == ALE_MEDIA_RESOLVED */
+    int full_duplex;
     uint32_t rx_fifo;
     uint32_t tx_fifo;
     int gigabit_variant;

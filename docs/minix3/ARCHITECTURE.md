@@ -393,6 +393,37 @@ transport, record ownership and lifetime, existing authorization and
 receiver error handling must be reviewed together and tested before any
 runtime activation. Mixed-width IPC remains unsupported.
 
+A second review-only candidate covers mount metadata. Its fixed
+72-byte record retains the 32-bit flags, four complete 64-bit lengths
+and four complete 64-bit address values. The separate 56-byte
+descriptor has the same proposed version and size shape, with the
+reference reserved and unassigned. Both candidate fixtures now compile
+against actual target headers as ELF32 and ELF64 and pass host
+byte-preservation checks; no address is dereferenced or filesystem
+operation performed. Actual legacy mount payload offsets are verified
+(56 bytes i386, 96 amd64), increasing selected checks to 126 (121
+migrated, one already native, four incompatible) and actual i386
+consumer compilations to 125. The production census remains 249/256
+amd64, 256/256 i386; two of seven oversized records have only proposed
+representations, not production migrations.
+
+Before a mount transport can be activated, review its record ownership
+and lifetime through completion and error paths, preservation of all
+original data meanings and existing authorization, and coordination of
+its native sender and receiver. Assign no protocol number or reference
+semantics until that review and subsequent isolated target tests pass.
+The current i386 ABI and runtime gate are unchanged.
+
+The verified stable i386 CI #103 commit d7c50d99ba10e271c847ea8fd411e12
+is now included in the independent amd64 integration history, without
+changing the stable i386 branch. The imported RNG, console, USB2 and
+ALE host fixtures run in the isolated architecture workflow; seven
+portable production driver cores additionally compile to real ELF32
+and ELF64 objects using the respective target headers. Neither object
+compilation nor CPU-only fixture success qualifies native device runtime,
+DMA, IRQs, service IPC or hardware activation. The full native release
+gate remains in force.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

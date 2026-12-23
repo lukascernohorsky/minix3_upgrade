@@ -1,0 +1,159 @@
+/* Portable VirtIO console staging core. MINIX BSD license. */
+#include <errno.h>
+#include <string.h>
+
+#include "virtio_console_core.h"
+
+static size_t
+room(const struct virtio_console_buffer *buffer)
+{
+	return sizeof(buffer->bytes) - buffer->used;
+}
+
+static void
+append(struct virtio_console_buffer *buffer, const uint8_t *source,
+    size_t count)
+{
+	if (count != 0)
+		memcpy(buffer->bytes + buffer->used, source, count);
+	buffer->used += count;
+}
+
+static void
+consume(struct virtio_console_buffer *buffer, size_t count)
+{
+	buffer->used -= count;
+	memmove(buffer->bytes, buffer->bytes + count, buffer->used);
+	memset(buffer->bytes + buffer->used, 0,
+	    sizeof(buffer->bytes) - buffer->used);
+}
+
+void
+virtio_console_core_init(struct virtio_console_core *core)
+{
+	memset(core, 0, sizeof(*core));
+}
+
+size_t
+virtio_console_core_rx_room(const struct virtio_console_core *core)
+{
+	if (core == NULL || core->stopped)
+		return 0;
+	return room(&core->rx);
+}
+
+int
+virtio_console_core_rx_accept(struct virtio_console_core *core,
+    const uint8_t *bytes, size_t count)
+{
+	if (core == NULL || (count != 0 && bytes == NULL))
+		return EINVAL;
+	if (core->stopped)
+		return EIO;
+	if (count > sizeof(core->rx.bytes))
+		return EINVAL;
+	if (count > room(&core->rx))
+		return EAGAIN;
+
+	append(&core->rx, bytes, count);
+	return 0;
+}
+
+int
+virtio_console_core_read(struct virtio_console_core *core,
+    uint8_t *dest, size_t requested, size_t *copied)
+{
+	size_t count;
+
+	if (copied == NULL)
+		return EINVAL;
+	*copied = 0;
+	if (core == NULL || (requested != 0 && dest == NULL))
+		return EINVAL;
+	if (core->stopped)
+		return EIO;
+	if (requested == 0)
+		return 0;
+	if (core->rx.used == 0)
+		return EAGAIN;
+
+	count = requested < core->rx.used ? requested : core->rx.used;
+	memcpy(dest, core->rx.bytes, count);
+	consume(&core->rx, count);
+	*copied = count;
+	return 0;
+}
+
+int
+virtio_console_core_write(struct virtio_console_core *core,
+    const uint8_t *source, size_t requested, size_t *copied)
+{
+	size_t count, available;
+
+	if (copied == NULL)
+		return EINVAL;
+	*copied = 0;
+	if (core == NULL || (requested != 0 && source == NULL))
+		return EINVAL;
+	if (core->stopped)
+		return EIO;
+	if (requested == 0)
+		return 0;
+	available = room(&core->tx);
+	if (available == 0)
+		return EAGAIN;
+
+	count = requested < available ? requested : available;
+	append(&core->tx, source, count);
+	*copied = count;
+	return 0;
+}
+
+int
+virtio_console_core_tx_prepare(struct virtio_console_core *core,
+    uint8_t *dest, size_t requested, size_t *copied)
+{
+	size_t count;
+
+	if (copied == NULL)
+		return EINVAL;
+	*copied = 0;
+	if (core == NULL || (requested != 0 && dest == NULL))
+		return EINVAL;
+	if (core->stopped)
+		return EIO;
+	if (requested == 0)
+		return 0;
+	if (core->tx_reserved != 0)
+		return EBUSY;
+	if (core->tx.used == 0)
+		return EAGAIN;
+
+	count = requested < core->tx.used ? requested : core->tx.used;
+	memcpy(dest, core->tx.bytes, count);
+	core->tx_reserved = count;
+	*copied = count;
+	return 0;
+}
+
+int
+virtio_console_core_tx_complete(struct virtio_console_core *core)
+{
+	if (core == NULL)
+		return EINVAL;
+	if (core->stopped)
+		return EIO;
+	if (core->tx_reserved == 0)
+		return EINVAL;
+
+	consume(&core->tx, core->tx_reserved);
+	core->tx_reserved = 0;
+	return 0;
+}
+
+void
+virtio_console_core_stop(struct virtio_console_core *core)
+{
+	memset(core, 0, sizeof(*core));
+	core->stopped = 1;
+}
