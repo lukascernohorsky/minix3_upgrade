@@ -141,6 +141,41 @@ enum usb2_result usb2_hid_decode_boot_keyboard(const uint8_t *, size_t,
 enum usb2_result usb2_hid_decode_boot_mouse(const uint8_t *, size_t,
 	struct usb2_hid_boot_mouse *);
 
+/* Narrow SCSI transparent Bulk-Only Transport metadata. Inputs are
+ * stable CPU-owned bytes, not live controller buffers. The candidate
+ * cannot authorize a transfer, device registration or storage access.
+ */
+#define USB2_MASS_CSW_SIZE 13U
+#define USB2_MASS_CAPACITY10_SIZE 8U
+struct usb2_mass_storage_candidate {
+	struct usb2_interface_descriptor interface;
+	struct usb2_endpoint_descriptor input, output;
+};
+
+enum usb2_bot_status {
+	USB2_BOT_COMMAND_PASSED, USB2_BOT_COMMAND_FAILED, USB2_BOT_PHASE_ERROR
+};
+
+struct usb2_bot_completion {
+	uint32_t tag, residue;
+	enum usb2_bot_status status;
+};
+
+struct usb2_mass_capacity {
+	uint32_t last_lba, block_size;
+	uint64_t bytes;
+};
+
+enum usb2_result usb2_mass_storage_candidate(const uint8_t *, size_t,
+	unsigned, unsigned, struct usb2_mass_storage_candidate *);
+/* USB2_OK means the wrapper was decoded, not that the command passed.
+ * Consumers must inspect status and independently qualify data transfer.
+ */
+enum usb2_result usb2_mass_decode_csw(const uint8_t *, size_t, uint32_t,
+	uint32_t, struct usb2_bot_completion *);
+enum usb2_result usb2_mass_decode_capacity10(const uint8_t *, size_t,
+	struct usb2_mass_capacity *);
+
 enum usb2_result usb2_port_reset(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, unsigned, struct usb2_port_info *);
 

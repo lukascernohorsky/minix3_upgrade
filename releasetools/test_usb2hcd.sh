@@ -26,3 +26,7 @@ cc -std=c99 -Wall -Wextra -Werror -I"$driver" \
     "$driver/configuration_descriptor.c" "$driver/hid_boot.c" \
     releasetools/test_usb2hid_boot.c -o "$tmp/hid-boot"
 "$tmp/hid-boot"
+cc -std=c99 -Wall -Wextra -Werror -I"$driver" \
+    "$driver/configuration_descriptor.c" "$driver/mass_storage.c" \
+    releasetools/test_usb2mass_storage.c -o "$tmp/mass-storage"
+"$tmp/mass-storage"

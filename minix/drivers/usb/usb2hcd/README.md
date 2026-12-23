@@ -341,3 +341,30 @@ their code was not transplanted. The existing MINIX ARM USB stack includes a
 hub and mass-storage service, but no matching USB boot HID decoder in this tree.
 The ordinary host fixture covers keyboard/mouse candidates, non-boot HID,
 idle/held keyboard reports, device-reported rollover and signed mouse motion.
+
+## Stage 8: SCSI-transparent Bulk-Only Transport metadata
+
+A controller-independent candidate helper recognizes a SCSI-transparent
+Bulk-Only Transport interface and its bulk IN/OUT endpoint pair. Link speed
+and endpoint configuration still need qualification. The complete 13-byte
+BOT command-status wrapper decoder checks its expected tag, requested-byte
+residue bound and status, extracting scalar completion metadata from stable
+CPU-owned bytes. A successful decode is not a successful command: passed,
+command failed and phase-error status remain distinct. The data stage and
+transport recovery are not implemented here.
+
+The eight-byte READ CAPACITY(10) reply decoder obtains the last LBA and
+logical block length, then calls the existing USB storage size policy in
+`../usb_storage/storage_limits.h` for the native byte count. Non-512-byte logical
+sectors and the READ CAPACITY(16) sentinel stay unsupported rather than
+changing the ARM storage policy. The existing
+`../usb_storage/bulk.h` supplies the BOT wire signature/status constants.
+No ARM transport code is duplicated or changed. Class protocol constants
+were checked against NetBSD 11 pinned `sys/dev/usb/usb.h` and `umass.c`
+(commit `654655e59c0a07a220db08a3e12954e2dd33b064`).
+
+The host fixtures cover ordinary full/high-speed endpoint metadata, all
+defined command-status values, a 16 GiB 512-byte-sector capacity and the
+existing geometry/RC10 limits. This remains metadata only: no CBW or SCSI
+request issuance, media access, DMA, block-device registration, automatic
+binding or writable storage.
