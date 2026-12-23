@@ -539,9 +539,24 @@ An ordinary USB serial control/data configuration fixture covers the
 standard metadata; no serial device node, line control operation,
 endpoint setup, data transfer, DMA, IRQ or hardware activation is added.
 
+## Stage 18: CDC line-coding metadata
+
+The seven-byte CDC line-coding data format is decoded from a complete
+CPU-owned snapshot into a 32-bit baud value, whole/half stop-bit count,
+parity mode and data-bit width. Stop-bit values are normalized as twice
+the number of bits, without floating-point arithmetic; baud remains
+informational and no device-specific accepted-rate policy is inferred.
+Ordinary fixtures cover 9600 8N1, 115200 7E2 and a 1.5-stop-bit mode,
+including explicit little-endian baud decoding. The wire values follow
+the pinned NetBSD 11 `sys/dev/usb/usbcdc.h` reference
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+The same production decoder is included in the independent ELF32/ELF64
+class-core link comparison. No request serialization, line setting,
+serial binding, device access, transfer, DMA or IRQ is added.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
-The shared fixture entry point covers all nine groups. It can also be run
+The shared fixture entry point covers all ten groups. It can also be run
 with fail-fast undefined-behavior checks:
 
 ```sh
@@ -558,7 +573,7 @@ for UP and SMP, and combines the actual objects into one ELF32 relocatable
 object. It checks declared public usb2_ functions against linked
 definitions and rejects unresolved internal usb2_ references.
 The class metadata subset (device, configuration, HID, storage, hub and
-string descriptors) is independently linked from the same C sources for
+string descriptors, and CDC line coding) is independently linked from the same C sources for
 both ELF32 and ELF64, comparing the public function symbol sets and
 checking that no internal USB2 reference remains unresolved.
 The default ELF64 check uses host headers; to test actual target headers

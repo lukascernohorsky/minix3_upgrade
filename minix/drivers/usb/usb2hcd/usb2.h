@@ -175,6 +175,24 @@ struct usb2_cdc_acm_metadata {
 enum usb2_result usb2_find_cdc_acm(const uint8_t *, size_t,
 	unsigned, unsigned, struct usb2_cdc_acm_metadata *);
 
+/* Normalized CDC line coding from a complete, CPU-owned snapshot.
+ * Baud is informational, not a supported-rate or line-control decision.
+ * stop_half_bits represents 1, 1.5 or 2 stop bits as 2, 3 or 4.
+ */
+#define USB2_CDC_LINE_CODING_SIZE 7U
+enum usb2_cdc_parity {
+	USB2_CDC_PARITY_NONE, USB2_CDC_PARITY_ODD, USB2_CDC_PARITY_EVEN,
+	USB2_CDC_PARITY_MARK, USB2_CDC_PARITY_SPACE
+};
+
+struct usb2_cdc_line_coding {
+	uint32_t baud;
+	uint8_t stop_half_bits, parity, data_bits;
+};
+
+enum usb2_result usb2_decode_cdc_line_coding(const uint8_t *, size_t,
+	struct usb2_cdc_line_coding *);
+
 /* Narrow fixed-format HID boot-protocol support, independent of the
  * transport. A candidate is metadata only; boot protocol must actually
  * be established before decoding input. No input event delivery.

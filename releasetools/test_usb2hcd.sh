@@ -52,3 +52,7 @@ compile -std=c99 -Wall -Wextra -Werror -I"$driver" \
     "$driver/string_descriptor.c" releasetools/test_usb2string.c \
     -o "$tmp/string-descriptor"
 "$tmp/string-descriptor"
+compile -std=c99 -Wall -Wextra -Werror -I"$driver" \
+    "$driver/cdc_line_coding.c" releasetools/test_usb2cdc_line_coding.c \
+    -o "$tmp/cdc-line-coding"
+"$tmp/cdc-line-coding"
