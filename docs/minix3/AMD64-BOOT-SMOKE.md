@@ -512,3 +512,21 @@ references. A separate native amd64 host test uses the already linked target
 objects for ordinary empty and nonempty string length cases; the host
 provides process startup. This does not qualify a guest userspace or full
 native libc release. ELF32 compilation and link are verified separately.
+
+### Standalone target wide-character search
+
+The shared bmake target builds the existing C routines `wcschr` and
+`wmemchr` against actual target headers.
+
+```sh
+mkdir -p ../obj.libc-wsearch
+sh releasetools/build_x86_libc_wsearch.sh both ../obj.libc-wsearch
+sh releasetools/test_x86_libc_wsearch.sh
+```
+
+The two model-specific archives each contain two target objects. The typed
+consumer validates the target `size_t` and 32-bit `wchar_t` and resolves
+both names in an archive-only relocatable link. A separate amd64-host
+functional test checks ordinary wide-string and wide-array searches using
+the already linked target implementation. ELF32 compilation and link are
+verified separately. This does not qualify a guest userspace or full libc.

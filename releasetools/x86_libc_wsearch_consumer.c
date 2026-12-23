@@ -1,0 +1,8 @@
+/* Typed public references against the actual target header model. */
+#include <limits.h>
+#include <wchar.h>
+
+_Static_assert(sizeof(size_t) * CHAR_BIT == TEST_BITS, "native size_t");
+_Static_assert(sizeof(wchar_t) * CHAR_BIT == 32, "native wchar_t");
+wchar_t *(*const libc_wsearch_test_string)(const wchar_t *, wchar_t) = wcschr;
+wchar_t *(*const libc_wsearch_test_array)(const wchar_t *, wchar_t, size_t) = wmemchr;

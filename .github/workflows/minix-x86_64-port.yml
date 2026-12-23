@@ -43,6 +43,7 @@ jobs:
           sh releasetools/test_x86_libc_sort.sh
           sh releasetools/test_x86_libc_fpclass.sh
           sh releasetools/test_x86_libc_length.sh
+          sh releasetools/test_x86_libc_wsearch.sh
           sh releasetools/test_x86_libutil_disklabel.sh
       - name: Check explicitly selected native target
         if: github.event_name == 'workflow_dispatch'
