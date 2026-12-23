@@ -18,7 +18,7 @@ Extract the downloaded ZIP and decompress the image if it ends in `.gz`. If you 
 gzip -dc minix_x86_usb.img.gz > minix_x86_usb.img
 ```
 
-Compare the SHA-256 of the extracted file with the matching line in `SHA256SUMS.raw`. GitHub may show a different checksum for the enclosing ZIP.
+For the BIOS USB image, substitute `minix_x86_usb_bios.img.gz` and `minix_x86_usb_bios.img` in these examples. Compare the SHA-256 of the extracted file with the matching line in `SHA256SUMS.raw`. GitHub may show a different checksum for the enclosing ZIP.
 
 ```sh
 # Linux:
@@ -41,7 +41,7 @@ On Windows, use an image writer that supports writing the raw image as-is; confi
 
 ## 3. First boot: do not install yet
 
-1. Choose **UEFI USB** in the firmware boot menu, not Legacy or CSM. The USB image targets x64 UEFI; this procedure does not cover 32-bit UEFI. If firmware rejects the image due to signature verification, use QEMU/OVMF or a build trusted by the platform. The reference build does not add a Secure Boot signature.
+1. Match the boot menu to the actual image. For `minix_x86_usb.img`, choose **UEFI USB** (x64 UEFI, not Legacy/CSM). For the Eee PC 1000H with `minix_x86_usb_bios.img`, choose **Legacy BIOS USB**; do not select UEFI. Neither image establishes 32-bit UEFI support. If firmware rejects the image due to signature verification, use QEMU/OVMF or a build trusted by the platform. The reference build does not add a Secure Boot signature.
 2. Wait for `login:` or `minix#`. If prompted, try `root` in the clean installer. Verify keyboard input, not just the visible display:
 
    ```sh
@@ -64,9 +64,9 @@ In MINIX, identify the **whole disk** using the detected capacity and boot messa
 | Clean UEFI install with GPT | `setup -G /dev/c0d0` | `p0` is the EFI system partition, `p1` is `/`, `p2` is `/home`, `p3` is `/usr`. |
 | Legacy BIOS from BIOS ISO | `setup` | Follow the installer menus and verify the partition before confirming. |
 
-For a first hardware test, choose the previously tested **UEFI USB to empty MBR SATA disk** route. CI #105 also verified both GPT reinstall modes; physical GPT testing remains outstanding. The current GPT installer profile caps the disk at 2³¹−1 512-byte sectors, about 1 TiB; this is not an inherent GPT limit. UEFI can boot from MBR or GPT provided there is a usable EFI system partition.
+For a first installation on compatible x64 UEFI hardware, choose the QEMU-tested **UEFI USB to empty MBR SATA disk** route. The Eee PC uses Legacy BIOS: first verify boot and input without installing; do not use the UEFI-only setup modes on it. Its physical installation remains to be qualified. CI #105 also verified both GPT reinstall modes; physical GPT testing remains outstanding. The current GPT installer profile caps the disk at 2³¹−1 512-byte sectors, about 1 TiB; this is not an inherent GPT limit. UEFI can boot from MBR or GPT provided there is a usable EFI system partition.
 
-1. Boot the unified USB image. Substitute the verified whole-disk device in the appropriate command. Do not pass a partition device such as `/dev/c0d0p0s0`.
+1. Boot the installation image matching the firmware mode. For the native UEFI routes, substitute the verified whole-disk device in the appropriate command. Do not pass a partition device such as `/dev/c0d0p0s0`.
 2. Read the warning, check the target and type the exact device only if it matches. Follow the prompts for sizes and installation sets. If the installer rejects a non-empty or mounted disk, **stop and do not bypass the guard**.
 3. After installation, shut down, disconnect the USB drive or detach the ISO and boot the SATA SSD from the firmware boot menu. Booting the installer is not proof of booting the installed system.
 4. Log in and run `id -u`, `uname -a` and `mount`. Verify that `/`, `/usr` and `/home` are on the intended disk, not the temporary installer environment. Record whether display and keyboard worked independently.
