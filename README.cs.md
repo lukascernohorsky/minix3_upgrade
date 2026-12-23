@@ -43,4 +43,4 @@ Podrobný postup sestavení uvádí svůj historický zdrojový snapshot; posled
 
 
 ### Rozpracovaná kvalifikace
-[CI #106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) dokončilo 18/19 úloh včetně acceptance, avšak finální balení ISO/HDD bylo zrušeno; nejde o nový stabilní bod. [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) ověřuje Ubuntu 24.04 a nové návrhy; výsledek zatím není znám. Nativní amd64 je oddělený vývojový port a jeho experimentální boot test není celý běžící MINIX.
+[CI #106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) dokončilo 18/19 úloh včetně acceptance, avšak finální balení ISO/HDD bylo zrušeno; nejde o nový stabilní bod. [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) selhalo v kontrole testovacích skriptů před sestavením, protože očekávaly staré názvy souborů OVMF; běhové testy OS se nespustily. Ubuntu 24.04 zatím není kvalifikováno. Nativní amd64 je oddělený vývojový port a jeho experimentální boot test není celý běžící MINIX.
