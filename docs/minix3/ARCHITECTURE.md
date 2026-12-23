@@ -485,6 +485,27 @@ Five of seven oversized types now have review-only representations,
 not production migrations: census unchanged at 249/256 amd64 and
 256/256 i386; 128 selected layout checks and 126 i386 consumers.
 
+A sixth review-only candidate covers generic legacy type 9. Its fixed
+64-byte data record preserves both unsigned 64-bit fields, all five
+signed native long values at 64 bits, and all four signed 16-bit
+fields. A separate 56-byte version and size descriptor has a
+reserved unassigned reference. Actual ELF32 and ELF64 layout and
+host byte preservation are verified using numeric samples only; no
+VM, transfer or other operation is performed. The original type
+remains 56 bytes i386 and 80 amd64; explicit old offsets and widths
+are now checked for all fields. Existing named aliases identify
+three real i386 library, VFS and VM consumers, now syntax-compiled
+without exercising any operation. The suite contains 129 consumers.
+
+Before a native representation for generic type 9 can be chosen,
+review each actual named use, data meanings, existing authority,
+ownership and lifetime and coordinated native participants and
+completion/error handling. No protocol number or reference semantics
+have been assigned. Six of seven oversized types have review-only
+representations, not production migrations; size census remains
+249/256 amd64 and 256/256 i386, 128 selected layouts and 129
+i386 consumers.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing
