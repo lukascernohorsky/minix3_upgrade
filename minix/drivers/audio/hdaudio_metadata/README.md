@@ -1,0 +1,47 @@
+# Experimental portable HDA metadata
+
+The ASUS Eee PC 1000H may use Intel High Definition Audio with a Realtek
+codec; the physical controller and codec IDs are not confirmed. Unlike the
+existing audio services, this is a staged, machine-independent metadata
+module, not a started or installable audio driver. It does not change the
+audio Makefile, service registry, permissions or boot. No PCI/MMIO access,
+codec commands, controller reset, DMA/IRQ or playback/capture take place.
+
+An eventual bus/service frontend may supply independently obtained codec
+identity, function-group type and widget capability words. This module
+only offers CPU-side observations: vendor/product, specification version,
+revision, stepping, function group and widget types, advertised channel
+count, delay code and named capability flags. Reserved/unknown types remain
+distinct from recognized types and vendor-specific widgets. Advertised
+capabilities do not establish an operating mode, route, sample rate or
+usable sound stream; the actual transport must separately establish how
+the values were collected.
+
+Reference: pinned NetBSD 11 commit
+[654655e59c0a07a220db08a3e12954e2dd33b064](https://github.com/NetBSD/src/tree/654655e59c0a07a220db08a3e12954e2dd33b064),
+`sys/dev/hdaudio/hdaudioreg.h` (1.4), `hdaudio.c` (1.18.12.1),
+`hdafg.c` (1.32.4.1). Applicable NetBSD and FreeBSD-derived source
+notices are retained in hda_metadata.c. This adapts only diagnostic
+field interpretation, not the NetBSD kernel or bus APIs.
+
+Run the shared ordinary fixture and actual MINIX-header i386 UP/SMP objects:
+
+```sh
+sh releasetools/test_hda_metadata.sh
+```
+
+With a separate native amd64 checkout, explicitly verify ELF64 target
+objects using the same source and head revision printed by the tool:
+
+```sh
+HDA_UBSAN=1 sh releasetools/test_hda_metadata.sh --amd64-tree ../minix-amd64-port
+```
+
+Host fixtures and target-header objects are not service linking or
+runtime/physical qualification. Native amd64 headers are optional on the
+i386 branch; an absent target-header check is explicitly reported, not
+treated as a passing native amd64 check.
+
+Further stages require review of actual model IDs, the supported
+controller/frontend and MINIX service boundaries, then independently
+qualified opt-in device operation. This patch does none of these.
