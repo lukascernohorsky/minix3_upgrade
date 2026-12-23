@@ -15,7 +15,7 @@ EMULATION=elf_i386
 EMULATION=elf_x86_64
 .endif
 .if !defined(COHORT)
-.error COHORT (bits, strings or sort) is required
+.error COHORT (bits, strings, sort or fpclass) is required
 .elif ${COHORT} == "bits"
 LIBC_SRCS=common/lib/libc/string/ffs.c common/lib/libc/string/ffsl.c \
     common/lib/libc/string/ffsll.c common/lib/libc/string/popcount32.c \
@@ -30,8 +30,21 @@ LIBC_SRCS=lib/libc/stdlib/a64l.c lib/libc/stdlib/l64a.c \
 # heapsort and mergesort implementations allocate scratch storage,
 # so they deliberately do not belong in this standalone archive.
 LIBC_SRCS=lib/libc/stdlib/qsort.c lib/libc/stdlib/bsearch.c
+.elif ${COHORT} == "fpclass"
+# Use exactly the extended-precision classification implementations
+# already used in the dual-model libc layout checks.
+.if ${BITS} == 32
+FP_ARCH=i386
 .else
-.error COHORT must be bits, strings or sort
+FP_ARCH=x86_64
+.endif
+LIBC_SRCS:=lib/libc/arch/${FP_ARCH}/gen/fpclassifyl.c \
+    lib/libc/arch/${FP_ARCH}/gen/isfinitel.c \
+    lib/libc/arch/${FP_ARCH}/gen/isinfl.c \
+    lib/libc/arch/${FP_ARCH}/gen/isnanl.c \
+    lib/libc/gen/signbitl_ieee754.c
+.else
+.error COHORT must be bits, strings, sort or fpclass
 .endif
 LIBC_CFLAGS=-m${BITS} -std=gnu99 -O2 -Wall -Wextra -Werror \
     -ffreestanding -fno-builtin -fno-pic -fno-pie -nostdinc \
@@ -40,6 +53,8 @@ LIBC_CFLAGS=-m${BITS} -std=gnu99 -O2 -Wall -Wextra -Werror \
     -I"${SRCROOT}/include" -I"${SRCROOT}/sys"
 .if ${COHORT} == "strings"
 LIBC_CFLAGS+= -I"${SRCROOT}/lib/libc/include"
+.elif ${COHORT} == "fpclass"
+LIBC_CFLAGS+= -DLIBC_SCCS
 .endif
 OBJS=${LIBC_SRCS:T:R:S/$/.${BITS}.o/}
 ARCHIVE=libminix-${COHORT}.${BITS}.a

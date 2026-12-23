@@ -425,3 +425,30 @@ symboly bez knihovny hostitele či startovacího objektu a bez
 zbývajících nedefinovaných odkazů. Test se nespouští; dosavadní
 numerické a funkční hostitelské testy zůstávají samostatné a tento
 krok nekvalifikuje celou nativní libc ani vydání.
+
+### Samostatné cílové klasifikační funkce libc pro floating point
+
+Společný rámec bmake sestavuje stávající nativní klasifikační
+implementace s rozšířenou přesností `long double` (`__fpclassifyl`,
+`__isfinitel`, `__isinfl`, `__isnanl` a `__signbitl`).
+První čtyři vybírají skutečný C zdroj i386 nebo x86_64, pátá používá
+obecnou IEEE implementaci již kontrolovanou v nativních testech typů.
+Z kořene repozitáře:
+
+```sh
+mkdir -p ../obj.libc-fpclass
+sh releasetools/build_x86_libc_fpclass.sh 32 ../obj.libc-fpclass
+sh releasetools/build_x86_libc_fpclass.sh 64 ../obj.libc-fpclass
+```
+
+Volba `both` sestaví oba nové externí adresáře modelů. Archivy
+`libminix-fpclass.32.a` a `libminix-fpclass.64.a` obsahují pět
+cílových objektů; kontrolován je obsah členů, index symbolů i absence
+externích závislostí. Typovaný test pouze pro link používá skutečné
+cílové hlavičky math a machine/float, ověřuje 64bitovou mantisu a
+uložení `long double` podle modelu (12 nebo 16 bajtů) a odkazuje na
+všech pět funkcí. Běžné relokovatelné linkování pouze z archivu nesmí
+ponechat nedefinované symboly a nepřipojuje knihovnu hostitele ani
+startovací objekty. Test se nespouští ani nenastavuje prostředí
+floating point; dosavadní numerický hostitelský test zůstává samostatný.
+Tím není kvalifikována celá nativní libc.

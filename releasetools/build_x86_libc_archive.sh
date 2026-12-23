@@ -5,11 +5,11 @@ set -eu
 LC_ALL=C
 export LC_ALL
 [ "$#" -eq 3 ] && [ -d "$3" ] || {
-    echo "usage: $0 bits|strings|sort 32|64|both existing-output-directory" >&2
+    echo "usage: $0 bits|strings|sort|fpclass 32|64|both existing-output-directory" >&2
     exit 2
 }
 case "$1" in
-    bits|strings|sort) cohort=$1 ;;
+    bits|strings|sort|fpclass) cohort=$1 ;;
     *) echo "invalid libc archive cohort" >&2; exit 2 ;;
 esac
 shift
@@ -109,7 +109,7 @@ for bits in $models; do
             grep -Eq '^memcpy[[:space:]]+U([[:space:]]|$)' "$work/mempcpy-imports"
             grep -Eq '^memcpy[[:space:]]+U([[:space:]]|$)' "$work/wmemcpy-imports"
             echo "PASS: ELF$bits deterministic libc string/radix64 archive ($count members) and native memcpy dependency"
-        else
+        elif [ "$cohort" = sort ]; then
             grep -Fx "qsort qsort.$bits.o" "$work/actual-symbols"
             grep -Fx "qsort_r qsort.$bits.o" "$work/actual-symbols"
             grep -Fx "bsearch bsearch.$bits.o" "$work/actual-symbols"
@@ -120,6 +120,17 @@ for bits in $models; do
                 test ! -s "$work/sort-imports"
             done
             echo "PASS: ELF$bits deterministic libc sort/search archive ($count members) without external dependencies"
+        else
+            for symbol in fpclassifyl isfinitel isinfl isnanl; do
+                grep -Fx "__$symbol $symbol.$bits.o" "$work/actual-symbols"
+            done
+            grep -Fx "__signbitl signbitl_ieee754.$bits.o" "$work/actual-symbols"
+            for obj in "fpclassifyl.$bits.o" "isfinitel.$bits.o" "isinfl.$bits.o" \
+                "isnanl.$bits.o" "signbitl_ieee754.$bits.o"; do
+                "${NM:-nm}" -u -P "$obj" > "$work/fpclass-imports"
+                test ! -s "$work/fpclass-imports"
+            done
+            echo "PASS: ELF$bits deterministic libc floating classification archive ($count members) without external dependencies"
         fi
         consumer="consumer/libc-$cohort.$bits.o"
         link="consumer/libc-$cohort.$bits.rel"
@@ -130,8 +141,10 @@ for bits in $models; do
             printf '%s\n' ffs ffsl ffsll popcount popcount32 popcount64 popcountl popcountll
         elif [ "$cohort" = strings ]; then
             printf '%s\n' a64l l64a l64a_r mempcpy strchrnul wmemcpy wmempcpy
-        else
+        elif [ "$cohort" = sort ]; then
             printf '%s\n' qsort qsort_r bsearch
+        else
+            printf '%s\n' __fpclassifyl __isfinitel __isinfl __isnanl __signbitl
         fi | sort > "$work/expected-imports"
         "${NM:-nm}" -u -P "$consumer" > "$work/consumer-imports"
         awk '$2 == "U" { print $1 }' "$work/consumer-imports" | sort > "$work/actual-imports"
@@ -151,8 +164,10 @@ for bits in $models; do
             echo "PASS: ELF$bits archive-only libc bit consumer resolves eight public references without unresolved symbols"
         elif [ "$cohort" = strings ]; then
             echo "PASS: ELF$bits archive-only libc string/radix64 consumer resolves seven public references and native memcpy without unresolved symbols"
-        else
+        elif [ "$cohort" = sort ]; then
             echo "PASS: ELF$bits archive-only libc sort/search consumer resolves three public references without unresolved symbols"
+        else
+            echo "PASS: ELF$bits archive-only libc floating classification consumer resolves five typed references without unresolved symbols"
         fi
     )
 done

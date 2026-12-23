@@ -438,3 +438,30 @@ without linking any host library or startup object and without
 residual undefined references. The consumer is not executed;
 existing numeric/functional host smoke tests remain separate and
 this does not qualify a complete native libc or release.
+
+### Standalone target libc floating classification
+
+The shared bmake framework also builds the existing native long-double
+classification implementations (`__fpclassifyl`, `__isfinitel`,
+`__isinfl`, `__isnanl`, and `__signbitl`). The first four select
+the actual i386 or x86_64 C source; the fifth uses the generic
+IEEE classifier already checked in the native machine-type fixtures.
+From the repository root:
+
+```sh
+mkdir -p ../obj.libc-fpclass
+sh releasetools/build_x86_libc_fpclass.sh 32 ../obj.libc-fpclass
+sh releasetools/build_x86_libc_fpclass.sh 64 ../obj.libc-fpclass
+```
+
+The `both` option builds both fresh external model directories.
+Each `libminix-fpclass.32.a` or `libminix-fpclass.64.a` contains
+five target objects, whose member bytes, symbol index and absence
+of external dependencies are checked. The typed link-only fixture
+uses the actual target math and machine float headers, checks the
+64-bit extended significand and model-specific long-double storage (12
+or 16 bytes), and references all five helpers. The ordinary archive-only
+relocatable link must have no undefined symbols, without host library
+or startup objects. The fixture is never executed, no floating-point
+environment is installed, and the original ordinary host numeric
+smoke remains separate. This does not qualify a complete native libc.
