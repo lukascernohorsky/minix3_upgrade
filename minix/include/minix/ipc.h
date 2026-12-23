@@ -703,11 +703,18 @@ typedef struct {
 	int action;
 	int freq;
 	int intr_type;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes ctl_ptr;
 	vir_bytes mem_ptr;
 	size_t mem_size;
 
+#ifdef __LP64__
+	uint8_t padding[16];
+#else
 	uint8_t padding[32];
+#endif
 } mess_lc_pm_sprof;
 _ASSERT_MSG_SIZE(mess_lc_pm_sprof);
 
@@ -1605,7 +1612,11 @@ typedef struct {
 	vir_bytes mem_ptr;
 	size_t mem_size;
 
+#ifdef __LP64__
+	uint8_t padding[16];
+#else
 	uint8_t padding[28];
+#endif
 } mess_lsys_krn_sys_sprof;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_sprof);
 
@@ -1718,10 +1729,17 @@ _ASSERT_MSG_SIZE(mess_lsys_pci_busc_get_bar);
 
 typedef struct {
 	endpoint_t endpt;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes groups;
 	int ngroups;
 
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lsys_pm_getepinfo;
 _ASSERT_MSG_SIZE(mess_lsys_pm_getepinfo);
 
@@ -1799,15 +1817,26 @@ typedef struct {
 	size_t count;
 	int what;
 
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lsys_vfs_socketpath;
 _ASSERT_MSG_SIZE(mess_lsys_vfs_socketpath);
 
 typedef struct {
 	endpoint_t	endpt;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	void		*addr;
 	int		retc;
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
 	uint8_t		padding[44];
+#endif
 } mess_lsys_vm_getref;
 _ASSERT_MSG_SIZE(mess_lsys_vm_getref);
 
@@ -1815,9 +1844,16 @@ typedef struct {
 	int		what;
 	endpoint_t	ep;
 	int		count;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	void		*ptr;
 	vir_bytes	next;
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t		padding[36];
+#endif
 } mess_lsys_vm_info;
 _ASSERT_MSG_SIZE(mess_lsys_vm_info);
 
@@ -1929,7 +1965,11 @@ typedef struct {
 	int fd;
 	endpoint_t forwhom;
 	void *retaddr;
+#ifdef __LP64__
+	uint8_t padding[8];
+#else
 	u32_t padding[5];
+#endif
 } mess_mmap;
 _ASSERT_MSG_SIZE(mess_mmap);
 

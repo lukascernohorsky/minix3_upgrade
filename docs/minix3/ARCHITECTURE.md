@@ -251,6 +251,17 @@ balanced mask save/restore. This is not the native MINIX PM signal path:
 target signal delivery, actual context restoration by the kernel and
 native libc startup still require qualification.
 
+Seven further native IPC payload layouts now preserve LP64 addresses and
+lengths for mmap, VM information/reference queries, endpoint information,
+socket path and profiling requests. The existing i386 field offsets and
+widths, 64-bit file offset, 32-bit endpoint/grant/descriptor fields, and
+56-byte payload extent remain unchanged. Current tests check 85 actual
+layout definitions (82 migrated, one already native, two incompatible),
+plus 70 real i386 production consumers. The separate VM-to-VFS mmap
+protocol still carries explicitly 32-bit address fields; that protocol
+and native service behavior require further work before qualifying mmap
+on amd64, in particular addresses beyond 4 GiB.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

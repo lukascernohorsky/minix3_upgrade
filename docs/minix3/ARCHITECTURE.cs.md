@@ -251,6 +251,17 @@ a vyvážené uložení a obnovu masky. Nejde o nativní signálovou cestu PM
 MINIXu: skutečné doručování signálů, obnova kontextu jádrem a start
 nativní libc ještě vyžadují kvalifikaci.
 
+Sedm dalších nativních IPC rozložení nyní zachovává LP64 adresy a délky
+pro mmap, informační dotazy VM a jeho referencí, informace endpointu,
+socketovou cestu a požadavky profilování. Původní i386 offsety a šířky,
+64bitový souborový offset, 32bitové položky endpointů, grantů a
+deskriptorů i rozsah payloadu 56 bajtů jsou beze změny. Testy nyní
+kontrolují 85 skutečných rozložení (82 migrovaných, jedno dříve nativní,
+dvě nekompatibilní) a 70 produkčních klientů i386. Samostatný protokol
+mmap mezi VM a VFS nadále obsahuje explicitně 32bitová adresní pole;
+tento protokol a chování nativních služeb vyžadují další práci před
+kvalifikací mmap na amd64, zejména pro adresy nad 4 GiB.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

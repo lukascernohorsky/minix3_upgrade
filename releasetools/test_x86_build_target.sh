@@ -147,6 +147,13 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_mib_lsys_info"]=56;
             expected["mess_pm_lc_time"]=56;
             expected["mess_vfs_utimens"]=56;
+            expected["mess_lc_pm_sprof"]=56;
+            expected["mess_lsys_krn_sys_sprof"]=56;
+            expected["mess_lsys_pm_getepinfo"]=56;
+            expected["mess_lsys_vfs_socketpath"]=56;
+            expected["mess_lsys_vm_getref"]=56;
+            expected["mess_lsys_vm_info"]=56;
+            expected["mess_mmap"]=56;
         }
         /^typedef struct \{/ { capture=1; block=$0; next }
         capture {
@@ -161,7 +168,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 78) exit 1 }
+        END { if (count != 85) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -746,6 +753,78 @@ OFF(mess_vfs_utimens, fd, 32, 48);
 FIXED_WIDTH(mess_vfs_utimens, fd, 32);
 OFF(mess_vfs_utimens, flags, 36, 52);
 FIXED_WIDTH(mess_vfs_utimens, flags, 32);
+OFF(mess_lc_pm_sprof, action, 0, 0);
+FIXED_WIDTH(mess_lc_pm_sprof, action, 32);
+OFF(mess_lc_pm_sprof, freq, 4, 4);
+FIXED_WIDTH(mess_lc_pm_sprof, freq, 32);
+OFF(mess_lc_pm_sprof, intr_type, 8, 8);
+FIXED_WIDTH(mess_lc_pm_sprof, intr_type, 32);
+OFF(mess_lc_pm_sprof, ctl_ptr, 12, 16);
+WIDTH(mess_lc_pm_sprof, ctl_ptr);
+OFF(mess_lc_pm_sprof, mem_ptr, 16, 24);
+WIDTH(mess_lc_pm_sprof, mem_ptr);
+OFF(mess_lc_pm_sprof, mem_size, 20, 32);
+WIDTH(mess_lc_pm_sprof, mem_size);
+OFF(mess_lsys_krn_sys_sprof, action, 0, 0);
+FIXED_WIDTH(mess_lsys_krn_sys_sprof, action, 32);
+OFF(mess_lsys_krn_sys_sprof, freq, 4, 4);
+FIXED_WIDTH(mess_lsys_krn_sys_sprof, freq, 32);
+OFF(mess_lsys_krn_sys_sprof, intr_type, 8, 8);
+FIXED_WIDTH(mess_lsys_krn_sys_sprof, intr_type, 32);
+OFF(mess_lsys_krn_sys_sprof, endpt, 12, 12);
+FIXED_WIDTH(mess_lsys_krn_sys_sprof, endpt, 32);
+OFF(mess_lsys_krn_sys_sprof, ctl_ptr, 16, 16);
+WIDTH(mess_lsys_krn_sys_sprof, ctl_ptr);
+OFF(mess_lsys_krn_sys_sprof, mem_ptr, 20, 24);
+WIDTH(mess_lsys_krn_sys_sprof, mem_ptr);
+OFF(mess_lsys_krn_sys_sprof, mem_size, 24, 32);
+WIDTH(mess_lsys_krn_sys_sprof, mem_size);
+OFF(mess_lsys_pm_getepinfo, endpt, 0, 0);
+FIXED_WIDTH(mess_lsys_pm_getepinfo, endpt, 32);
+OFF(mess_lsys_pm_getepinfo, groups, 4, 8);
+WIDTH(mess_lsys_pm_getepinfo, groups);
+OFF(mess_lsys_pm_getepinfo, ngroups, 8, 16);
+FIXED_WIDTH(mess_lsys_pm_getepinfo, ngroups, 32);
+OFF(mess_lsys_vfs_socketpath, endpt, 0, 0);
+FIXED_WIDTH(mess_lsys_vfs_socketpath, endpt, 32);
+OFF(mess_lsys_vfs_socketpath, grant, 4, 4);
+FIXED_WIDTH(mess_lsys_vfs_socketpath, grant, 32);
+OFF(mess_lsys_vfs_socketpath, count, 8, 8);
+WIDTH(mess_lsys_vfs_socketpath, count);
+OFF(mess_lsys_vfs_socketpath, what, 12, 16);
+FIXED_WIDTH(mess_lsys_vfs_socketpath, what, 32);
+OFF(mess_lsys_vm_getref, endpt, 0, 0);
+FIXED_WIDTH(mess_lsys_vm_getref, endpt, 32);
+OFF(mess_lsys_vm_getref, addr, 4, 8);
+WIDTH(mess_lsys_vm_getref, addr);
+OFF(mess_lsys_vm_getref, retc, 8, 16);
+FIXED_WIDTH(mess_lsys_vm_getref, retc, 32);
+OFF(mess_lsys_vm_info, what, 0, 0);
+FIXED_WIDTH(mess_lsys_vm_info, what, 32);
+OFF(mess_lsys_vm_info, ep, 4, 4);
+FIXED_WIDTH(mess_lsys_vm_info, ep, 32);
+OFF(mess_lsys_vm_info, count, 8, 8);
+FIXED_WIDTH(mess_lsys_vm_info, count, 32);
+OFF(mess_lsys_vm_info, ptr, 12, 16);
+WIDTH(mess_lsys_vm_info, ptr);
+OFF(mess_lsys_vm_info, next, 16, 24);
+WIDTH(mess_lsys_vm_info, next);
+OFF(mess_mmap, offset, 0, 0);
+FIXED_WIDTH(mess_mmap, offset, 64);
+OFF(mess_mmap, addr, 8, 8);
+WIDTH(mess_mmap, addr);
+OFF(mess_mmap, len, 12, 16);
+WIDTH(mess_mmap, len);
+OFF(mess_mmap, prot, 16, 24);
+FIXED_WIDTH(mess_mmap, prot, 32);
+OFF(mess_mmap, flags, 20, 28);
+FIXED_WIDTH(mess_mmap, flags, 32);
+OFF(mess_mmap, fd, 24, 32);
+FIXED_WIDTH(mess_mmap, fd, 32);
+OFF(mess_mmap, forwhom, 28, 36);
+FIXED_WIDTH(mess_mmap, forwhom, 32);
+OFF(mess_mmap, retaddr, 32, 40);
+WIDTH(mess_mmap, retaddr);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -811,7 +890,15 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/servers/vfs/time.c \
     minix/servers/vm/utility.c \
     minix/servers/mib/main.c \
-    minix/servers/mib/remote.c; do
+    minix/servers/mib/remote.c \
+    minix/lib/libc/sys/sprofile.c \
+    minix/lib/libsys/getepinfo.c \
+    minix/lib/libsys/socketpath.c \
+    minix/lib/libsys/sys_sprof.c \
+    minix/lib/libsys/vm_info.c \
+    minix/servers/pm/misc.c \
+    minix/servers/pm/profile.c \
+    minix/servers/vfs/path.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM ;; esac
     case "$src" in */gcov.c) set -- "$@" -DUSE_COVERAGE ;; esac
