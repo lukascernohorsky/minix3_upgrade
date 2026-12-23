@@ -324,3 +324,16 @@ zůstávají samostatné; tento cíl kompiluje pouze 17 původních
 přenositelných částí pro každý model. Nelinkuje celý ovladač ani
 neprovádí přístup k hardwaru, DMA, IRQ či IPC.
 Kvalifikační brána jádra a vydání zůstává nezměněna.
+
+Výstup bmake pro každý model nově obsahuje deterministický statický
+archiv `libminix-x86-cores.32.a` nebo `libminix-x86-cores.64.a`.
+Archiv vždy vzniká z jediného seznamu zdrojů znovu, aby v něm nezůstaly
+staré členy. Sestavení porovnává pořadí a skutečný obsah členů archivu
+s původními objekty, kontroluje úplný index externích symbolů
+a provede relokovatelný link celého archivu
+(`minix-x86-cores.32.rel` nebo `minix-x86-cores.64.rel`), aby ověřilo,
+že sada definovaných symbolů zůstala zachována. Je třeba použít
+GNU-kompatibilní ar, nm, ld a readelf. Druhý make nezměněných vstupů
+nesmí spustit překladač ani archivátor.
+Relokovatelný výstup není služba MINIXu ani spustitelný program;
+tato kontrola nevyžaduje ani nekvalifikuje hardware či systémové služby.

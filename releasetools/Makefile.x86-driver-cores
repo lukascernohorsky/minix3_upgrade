@@ -7,6 +7,7 @@
 .endif
 
 CC?=cc
+AR?=ar
 CORE_SRCS= \
     minix/lib/libvirtio/virtio_rng_core.c \
     minix/lib/libvirtio/virtio_console_core.c \
@@ -35,7 +36,15 @@ CORE_CFLAGS=-m${BITS} -std=gnu99 -ffreestanding -fno-builtin \
 
 # Explicit model suffix as another guard against accidental cross-model reuse.
 OBJS=${CORE_SRCS:T:R:S/$/.${BITS}.o/}
-all: ${OBJS}
+ARCHIVE=libminix-x86-cores.${BITS}.a
+all: ${ARCHIVE}
+
+# Recreate rather than update the archive so removed sources cannot leave
+# stale members. Explicit deterministic mode avoids timestamps and IDs.
+${ARCHIVE}: ${OBJS} ${SRCROOT}/releasetools/Makefile.x86-driver-cores
+	rm -f "${.TARGET}.tmp"
+	${AR} rcsD "${.TARGET}.tmp" ${OBJS}
+	mv "${.TARGET}.tmp" "${.TARGET}"
 
 .for src in ${CORE_SRCS}
 ${src:T:R}.${BITS}.o: ${SRCROOT}/${src} ${SRCROOT}/releasetools/Makefile.x86-driver-cores

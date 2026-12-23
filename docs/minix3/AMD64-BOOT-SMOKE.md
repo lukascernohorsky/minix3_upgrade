@@ -335,3 +335,17 @@ The existing host behavioral fixtures remain distinct checks; this
 standalone target compiles only the 17 existing portable cores per
 model. It neither links a complete driver service nor runs hardware,
 DMA, IRQ or IPC. Native kernel and release qualification are unchanged.
+
+Each model's bmake output also contains a deterministic
+`libminix-x86-cores.32.a` or `libminix-x86-cores.64.a` static archive.
+A fresh archive is constructed from the one source manifest in
+deterministic mode, rather than updating an archive with potentially
+stale members. The build compares archive member order and actual member
+bytes to the original objects, checks the complete external symbol
+index, and makes a relocatable whole-archive link
+(`minix-x86-cores.32.rel` or `minix-x86-cores.64.rel`) to verify that
+the defined symbol set survives the link. GNU-compatible ar, nm,
+ld and readelf are needed. Both compiler and archiver must remain
+unused on the second make of unchanged inputs. The relocatable file
+is not a MINIX service or executable: no runtime device or system
+facility is required or qualified by this check.
