@@ -29,6 +29,18 @@ struct virtio_gpu_display_metadata {
 };
 
 /*
+ * Bounding rectangle of enabled scanouts in reported coordinate space.
+ * A headless display has no rectangle (count and dimensions are zero).
+ * This is display topology metadata, not a framebuffer or resource size.
+ */
+struct virtio_gpu_display_bounds {
+	uint32_t x, y, width, height, count;
+};
+
+int virtio_gpu_display_bounds(const struct virtio_gpu_display_metadata *,
+    struct virtio_gpu_display_bounds *);
+
+/*
  * Decode an independently obtained coherent modern little-endian config
  * snapshot or a completed unfenced context-zero DISPLAY_INFO response.
  * Do not interpret events_clear or acknowledge events; disabled scanouts

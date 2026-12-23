@@ -82,3 +82,46 @@ virtio_gpu_display_decode(const uint8_t *p, size_t len, uint32_t count,
 	*display = result;
 	return 0;
 }
+
+int
+virtio_gpu_display_bounds(const struct virtio_gpu_display_metadata *display,
+    struct virtio_gpu_display_bounds *bounds)
+{
+	struct virtio_gpu_display_bounds result;
+	uint32_t right = 0, bottom = 0;
+
+	if (display == NULL || bounds == NULL ||
+	    display->count > VIRTIO_GPU_MAX_SCANOUTS)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	for (uint32_t i = 0; i < display->count; i++) {
+		const struct virtio_gpu_scanout_metadata *mode =
+		    &display->scanout[i];
+
+		if (!mode->enabled)
+			continue;
+		if (mode->enabled != 1 || mode->width == 0 ||
+		    mode->height == 0 || mode->width > UINT32_MAX - mode->x ||
+		    mode->height > UINT32_MAX - mode->y)
+			return EINVAL;
+
+		if (result.count == 0 || mode->x < result.x)
+			result.x = mode->x;
+		if (result.count == 0 || mode->y < result.y)
+			result.y = mode->y;
+		if (mode->x + mode->width > right)
+			right = mode->x + mode->width;
+		if (mode->y + mode->height > bottom)
+			bottom = mode->y + mode->height;
+		result.count++;
+	}
+	if (result.count != display->enabled_count)
+		return EINVAL;
+	if (result.count) {
+		result.width = right - result.x;
+		result.height = bottom - result.y;
+	}
+	*bounds = result;
+	return 0;
+}

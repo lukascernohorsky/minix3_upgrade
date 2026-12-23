@@ -220,6 +220,12 @@ konfiguraci bez displeje a změnu na jeden displej. Zároveň překládá
 produkční objekt ELF32; nejde o běhové ověření nebo vykreslování
 v QEMU či bhyve.
 
+Společné jádro displeje navíc vypočítá ohraničující obdélník zapnutých
+výstupů. Jde pouze o popis ohlášené topologie, včetně nenulového počátku
+a překrývajících se výstupů. Host bez displeje nemá žádný obdélník.
+Nejde o alokaci ani parametry framebufferu. Test ověřuje sousedící,
+překrývající se výstupy a stav bez displeje.
+
 ## Příprava stavových metadat VirtIO balloon (nezapnutá)
 
 CPU pomocná část dekóduje základní moderní little-endian konfiguraci
@@ -371,6 +377,20 @@ nikoli nativní hlavičky MINIX amd64, které jsou v samostatném portu.
 Linkování pro nativní amd64, obnova služby a provoz v hostovaném systému
 zůstávají samostatnými kvalifikačními etapami. Testy jednotlivých rodin
 s UBSan jsou nadále povinné.
+
+Pro doplňující překlad objektů se skutečnými cílovými hlavičkami MINIX
+amd64 použijeme místně staženou neměnnou revizi portu, například:
+
+```sh
+git fetch --depth=1 origin 1c4deea5ddf71207c9ae8224b2c928bc2f810e3b
+MINIX_AMD64_HEADER_REF=1c4deea5ddf71207c9ae8224b2c928bc2f810e3b \
+  sh releasetools/test_virtio_core_models.sh
+```
+
+Volitelný režim vyjme pouze hlavičky z této přesné místní revize a
+přeloží stejné společné zdroje bez náhradních hostitelských hlaviček libc.
+Nepřepíná větve, nemění port ani nelinkuje službu MINIX amd64. Bez volby
+zůstává samostatná kontrola hostitelského LP64 beze změny.
 
 ## Výkon a omezení
 

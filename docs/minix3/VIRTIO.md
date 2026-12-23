@@ -220,6 +220,12 @@ The test checks ordinary dual-display geometry, a disabled scanout,
 headless metadata and single-display reconfiguration. It also compiles
 the actual ELF32 core; no QEMU or bhyve rendering/device test is claimed.
 
+The common display core also calculates the bounding rectangle of
+enabled scanout metadata. It describes the reported topology, including
+nonzero origins and overlapping outputs. It reports no rectangle for
+a headless guest and does not allocate or describe a framebuffer.
+The fixture covers adjacent, overlapping and headless layouts.
+
 ## VirtIO balloon reporting metadata preparation (not enabled)
 
 The CPU-only helper decodes the base modern little-endian configuration
@@ -367,6 +373,20 @@ The x86-64 result uses host standard headers, not native MINIX amd64
 headers (those are maintained in the separate port). Native amd64 linking,
 service recovery and guest runtime remain separate qualification stages.
 The per-family host UBSan fixtures are still required.
+
+For an additional actual MINIX amd64 target-header object check, use a
+locally fetched immutable port revision, for example:
+
+```sh
+git fetch --depth=1 origin 1c4deea5ddf71207c9ae8224b2c928bc2f810e3b
+MINIX_AMD64_HEADER_REF=1c4deea5ddf71207c9ae8224b2c928bc2f810e3b \
+  sh releasetools/test_virtio_core_models.sh
+```
+
+The optional mode extracts only headers from that exact local revision
+and builds the same common sources with no host libc header fallback.
+It never switches branches, changes the port or links a MINIX amd64
+service. Without the option, the separate host LP64 check is unchanged.
 
 ## Performance and limits
 
