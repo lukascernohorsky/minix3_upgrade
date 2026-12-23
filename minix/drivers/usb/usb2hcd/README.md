@@ -465,3 +465,27 @@ Ordinary fixtures cover the standard HID descriptor within a composite
 HID/storage configuration and an optional physical entry with a report
 length above 255 bytes. No live HID requests, report-body parser, event
 injection, IRQ, DMA, transfer or device activation is added.
+
+## Combined preflight for the complete CPU-only class metadata chain
+
+The shared fixture entry point covers all eight groups. It can also be run
+with fail-fast undefined-behavior checks:
+
+```sh
+sh releasetools/test_usb2hcd.sh
+USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh
+sh releasetools/test_usb2_i386_compile.sh
+```
+
+The full workflow runs the fail-fast UBSan fixture entry point and the i386
+preflight before its release build.
+It checks the service Makefile's actual C source manifest, then compiles
+every source against real MINIX/NetBSD i386 headers under strict warnings
+for UP and SMP, and combines the actual objects into one ELF32 relocatable
+object. It checks declared public usb2_ functions against linked
+definitions and rejects unresolved internal usb2_ references.
+The storage metadata implementation also checks its fixed wire and
+identity-field sizes against the shared ARM storage definitions at
+compile time. None of these checks bypasses the future native executable
+link or guest/runtime qualification. No startup or DMA/IRQ/device
+activation policy changes.

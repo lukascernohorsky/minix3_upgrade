@@ -12,6 +12,22 @@
 #define USB_STORAGE_BOT_PROTOCOL 0x50U
 #define USB_ENDPOINT_BULK 2U
 
+/* Keep the independent byte encoders in step with the shared MINIX
+ * transport constants; this is a build-time contract, not a wire cast.
+ */
+_Static_assert(sizeof(mass_storage_cbw) == USB2_MASS_CBW_SIZE,
+    "USB storage CBW size");
+_Static_assert(sizeof(mass_storage_csw) == USB2_MASS_CSW_SIZE,
+    "USB storage CSW size");
+_Static_assert(SCSI_INQUIRY_DATA_LEN == USB2_MASS_INQUIRY_SIZE,
+    "SCSI inquiry length");
+_Static_assert(SCSI_READ_CAPACITY_DATA_LEN == USB2_MASS_CAPACITY10_SIZE,
+    "SCSI capacity length");
+_Static_assert(sizeof(((struct usb2_mass_inquiry *)0)->vendor) ==
+    SCSI_INQUIRY_VENDOR_NAME_LEN + 1U, "SCSI vendor string");
+_Static_assert(sizeof(((struct usb2_mass_inquiry *)0)->product) ==
+    SCSI_INQUIRY_PRODUCT_NAME_LEN + 1U, "SCSI product string");
+
 enum usb2_result
 usb2_mass_storage_candidate(const uint8_t *data, size_t length,
     unsigned number, unsigned alternate,

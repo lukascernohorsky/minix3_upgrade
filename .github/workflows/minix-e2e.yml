@@ -153,7 +153,8 @@ jobs:
           sh releasetools/test_pci_dma_fence.sh
           sh releasetools/test_vm_dma_lease.sh
           sh releasetools/test_at_dma_prdt.sh
-          sh releasetools/test_usb2hcd.sh
+          USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh
+          sh releasetools/test_usb2_i386_compile.sh
           sh releasetools/test_ale_probe.sh
           python3 releasetools/test_at_wini_probe.py
           python3 releasetools/test_random_bins.py
