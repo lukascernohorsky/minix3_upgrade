@@ -219,6 +219,7 @@ počtu s předpovědí. Hostitelské testy pokrývají sdílené prefixy i běž
 překročení hranic 2 MiB, 1 GiB a 512 GiB jako celá čísla. Dosavadní QEMU
 markery aktivace tabulek a návratu z přerušení nově vyžadují i tuto shodu.
 Nevznikají nové alokace tabulek, mapování ani přístupy k vysokým adresám.
-Přísný jednostránkový experimentální ELF zůstává zachován; po sobě jdoucí
-dosavadní sériové výpisy bez mezilehlé činnosti jsou kvůli místu spojeny
-do jediného volání se stejnými bajty.
+Přísný jednostránkový experimentální ELF zůstává zachován. Sériové
+výpisy sdílejí shodný prefix a sufix při zachování bajtů, pořadí a kontrol
+chyb; duplicitní kontroly velikosti a kroku mapy jsou soustředěny v objektu
+inventáře, který je provádí před čtením známé vlastněné mapy.

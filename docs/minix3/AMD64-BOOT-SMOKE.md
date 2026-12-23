@@ -229,5 +229,7 @@ prefixes and ordinary 2 MiB, 1 GiB and 512 GiB boundary crossings as integers.
 The existing QEMU private-table activation and interrupt-return markers
 now require this exact footprint match. No new table allocation, mappings
 or high-address accesses are enabled. The strict one-page experimental
-ELF remains in force; consecutive existing serial writes with no intervening
-work are emitted in one call with the same bytes to preserve space.
+ELF remains in force. Serial markers share their identical prefix and suffix
+with unchanged bytes, order and failure checks; duplicate firmware-map
+size/stride checks are centralized in the inventory object, which verifies
+them before reading the known owned map.
