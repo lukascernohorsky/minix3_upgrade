@@ -48,3 +48,7 @@ compile -std=c99 -Wall -Wextra -Werror -I"$driver" \
     "$driver/configuration_descriptor.c" releasetools/test_usb2hub_metadata.c \
     -o "$tmp/hub-metadata"
 "$tmp/hub-metadata"
+compile -std=c99 -Wall -Wextra -Werror -I"$driver" \
+    "$driver/string_descriptor.c" releasetools/test_usb2string.c \
+    -o "$tmp/string-descriptor"
+"$tmp/string-descriptor"

@@ -65,6 +65,28 @@ struct usb2_device_descriptor {
 enum usb2_result usb2_decode_device(const volatile uint8_t *, size_t,
 	enum usb2_speed, struct usb2_device_descriptor *);
 
+/* Standard string descriptor data is CPU-owned metadata only. Descriptor
+ * zero is a list of LANGIDs; a nonzero index describes UTF-16LE text.
+ * Decode the complete response, excluding any transfer-buffer padding.
+ * Text is represented by Unicode scalar values with an explicit count:
+ * it is not NUL-terminated, rendered, logged or used as an identifier.
+ */
+#define USB2_STRING_MAX_UNITS 126U
+struct usb2_string_languages {
+	uint16_t language[USB2_STRING_MAX_UNITS];
+	size_t count;
+};
+
+struct usb2_string_text {
+	uint32_t codepoint[USB2_STRING_MAX_UNITS];
+	size_t count;
+};
+
+enum usb2_result usb2_decode_string_languages(const uint8_t *, size_t,
+	struct usb2_string_languages *);
+enum usb2_result usb2_decode_string_text(const uint8_t *, size_t,
+	struct usb2_string_text *);
+
 /* Standard USB 2.0 configuration header and full descriptor-stream
  * metadata. Pass stable, CPU-owned bytes, not a live controller buffer.
  * Header decoding supports the initial nine-byte read; the summary

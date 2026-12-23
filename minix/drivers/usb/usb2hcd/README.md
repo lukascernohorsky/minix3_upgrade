@@ -466,9 +466,23 @@ HID/storage configuration and an optional physical entry with a report
 length above 255 bytes. No live HID requests, report-body parser, event
 injection, IRQ, DMA, transfer or device activation is added.
 
+## Stage 13: standard language and string metadata
+
+Descriptor zero advertises LANGIDs; a nonzero string descriptor index
+describes UTF-16LE text. The new pure decoders accept only a complete
+CPU-owned descriptor and retain the language order or the Unicode scalar
+sequence with an explicit count. Supplementary characters are represented
+by one scalar, not two UTF-16 units. The count is authoritative, including
+for empty text. The wire layout follows the existing NetBSD-derived
+`minix/include/minix/usb_ch9.h`; the previous ARM USB implementation is
+unchanged. No string fetch, language negotiation, string rendering or
+logging, device addressing, DMA, IRQ, input action or transfer is added.
+Ordinary fixtures cover English and Czech LANGIDs, Czech letters, a
+supplementary character, empty text and the wire length boundary.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
-The shared fixture entry point covers all eight groups. It can also be run
+The shared fixture entry point covers all nine groups. It can also be run
 with fail-fast undefined-behavior checks:
 
 ```sh
