@@ -255,6 +255,19 @@ enum usb2_result usb2_decode_uvc_format_metadata(const uint8_t *, size_t,
 enum usb2_result usb2_decode_uvc_frame_metadata(const uint8_t *, size_t,
 	enum usb2_uvc_format_kind, struct usb2_uvc_frame_metadata *);
 
+/* Descriptive UAC 1.0 Type I format metadata. Continuous ranges and
+ * small discrete lists report advertised frequencies only.
+ */
+#define USB2_UAC_MAX_DISCRETE_RATES 8U
+struct usb2_uac_type1_metadata {
+	uint8_t channels, subframe_bytes, resolution_bits, discrete_count;
+	uint32_t min_hz, max_hz;
+	uint32_t discrete_hz[USB2_UAC_MAX_DISCRETE_RATES];
+};
+enum usb2_result usb2_decode_uac_type1_metadata(const uint8_t *, size_t,
+	struct usb2_uac_type1_metadata *);
+
+
 
 
 /* Narrow ECM function group metadata for a single control/data Union,

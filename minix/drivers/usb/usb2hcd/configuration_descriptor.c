@@ -612,6 +612,64 @@ usb2_decode_uvc_frame_metadata(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+static uint32_t
+uac_frequency(const uint8_t *p)
+{
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16);
+}
+
+/* Interpret an already class-scoped UAC 1.0 Type I descriptor. Reject
+ * unsupported profiles instead of representing a partial frequency list.
+ */
+enum usb2_result
+usb2_decode_uac_type1_metadata(const uint8_t *data, size_t length,
+    struct usb2_uac_type1_metadata *out)
+{
+	struct usb2_uac_type1_metadata meta = { 0 };
+	size_t i;
+	uint32_t hz;
+
+	if (!data || !out || length < 8)
+		return USB2_INVALID;
+	if (data[0] != length || data[1] != 0x24U || data[2] != 2)
+		return USB2_TRANSFER;
+	if (data[3] != 1)
+		return USB2_UNSUPPORTED;
+	meta.channels = data[4];
+	meta.subframe_bytes = data[5];
+	meta.resolution_bits = data[6];
+	meta.discrete_count = data[7];
+	if (!meta.channels || !meta.subframe_bytes || meta.subframe_bytes > 4 ||
+	    !meta.resolution_bits || meta.resolution_bits > 8U * meta.subframe_bytes)
+		return USB2_UNSUPPORTED;
+	if (meta.discrete_count > USB2_UAC_MAX_DISCRETE_RATES)
+		return USB2_UNSUPPORTED;
+
+	if (!meta.discrete_count) {
+		if (length != 14)
+			return USB2_TRANSFER;
+		meta.min_hz = uac_frequency(data + 8);
+		meta.max_hz = uac_frequency(data + 11);
+		if (!meta.min_hz || meta.max_hz < meta.min_hz)
+			return USB2_TRANSFER;
+	} else {
+		if (length != 8U + 3U * meta.discrete_count)
+			return USB2_TRANSFER;
+		for (i = 0; i < meta.discrete_count; i++) {
+			hz = uac_frequency(data + 8U + 3U * i);
+			if (!hz)
+				return USB2_TRANSFER;
+			meta.discrete_hz[i] = hz;
+			if (!i || hz < meta.min_hz)
+				meta.min_hz = hz;
+			if (hz > meta.max_hz)
+				meta.max_hz = hz;
+		}
+	}
+	*out = meta;
+	return USB2_OK;
+}
+
 /* Decode the standard CDC Ethernet networking functional descriptor
  * without dereferencing any device string or applying any network setting.
  */
