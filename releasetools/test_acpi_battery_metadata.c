@@ -22,6 +22,13 @@ main(void)
     assert(battery.percent_known && battery.percent == 75);
     duration = acpi_battery_nominal_discharge(&battery);
     assert(duration.known && duration.seconds == 13976);
+    duration = acpi_battery_nominal_charge(&battery);
+    assert(!duration.known);
+
+    observations.state = 2;
+    battery = acpi_battery_normalize(&observations);
+    duration = acpi_battery_nominal_charge(&battery);
+    assert(duration.known && duration.seconds == 4658);
 
     observations.power_unit = 0;
     observations.state = 2;
@@ -32,6 +39,8 @@ main(void)
     assert(battery.unit == ACPI_BATTERY_MWH_MW && battery.flow == ACPI_BATTERY_CHARGING);
     assert(battery.present_rate.known && battery.present_rate.value == 12000);
     assert(battery.percent_known && battery.percent == 80);
+    duration = acpi_battery_nominal_charge(&battery);
+    assert(duration.known && duration.seconds == 3000);
     duration = acpi_battery_nominal_discharge(&battery);
     assert(!duration.known);
 
@@ -46,7 +55,22 @@ main(void)
     battery = acpi_battery_normalize(&observations);
     assert(battery.flow == ACPI_BATTERY_IDLE && battery.percent == 100);
     assert(battery.present_rate.known && battery.present_rate.value == 0);
+    duration = acpi_battery_nominal_charge(&battery);
+    assert(!duration.known);
     duration = acpi_battery_nominal_discharge(&battery);
+    assert(!duration.known);
+
+    /* At the historical full capacity, a positive charge rate yields
+     * known zero time to that historical value, not a charging decision. */
+    observations.state = 2;
+    observations.present_rate = 850;
+    battery = acpi_battery_normalize(&observations);
+    duration = acpi_battery_nominal_charge(&battery);
+    assert(duration.known && duration.seconds == 0);
+
+    observations.present_rate = 0;
+    battery = acpi_battery_normalize(&observations);
+    duration = acpi_battery_nominal_charge(&battery);
     assert(!duration.known);
 
     /* A sampled rate of zero does not establish an infinite run time. */
@@ -98,6 +122,18 @@ main(void)
     /* Last-full capacity is needed for percentage, not a drain estimate. */
     duration = acpi_battery_nominal_discharge(&battery);
     assert(duration.known && duration.seconds == 7200);
-    puts("ACPI battery ordinary scalar observations and nominal discharge estimates passed");
+
+    observations.state = 2;
+    battery = acpi_battery_normalize(&observations);
+    duration = acpi_battery_nominal_charge(&battery);
+    assert(!duration.known); /* Historical full capacity not available. */
+
+    /* When an old last-full measurement and current remaining differ in
+     * this direction, there is no estimate to the historical value. */
+    observations.last_full = 9500;
+    battery = acpi_battery_normalize(&observations);
+    duration = acpi_battery_nominal_charge(&battery);
+    assert(!duration.known);
+    puts("ACPI battery ordinary observations and nominal charge/discharge estimates passed");
     return 0;
 }

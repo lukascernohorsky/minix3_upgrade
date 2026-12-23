@@ -98,3 +98,29 @@ acpi_battery_nominal_discharge(const struct acpi_battery_metadata *battery)
     value.known = true;
     return value;
 }
+
+struct acpi_battery_duration
+acpi_battery_nominal_charge(const struct acpi_battery_metadata *battery)
+{
+    struct acpi_battery_duration value = { false, 0 };
+    uint64_t remaining_to_last_full;
+
+    /* Independent local projection to the historical last-full capacity.
+     * Same-unit observations and a positive, charging rate are required.
+     * This is not a firmware charging target or a charge-control decision. */
+    if (!battery || battery->flow != ACPI_BATTERY_CHARGING ||
+        (battery->unit != ACPI_BATTERY_MWH_MW &&
+         battery->unit != ACPI_BATTERY_MAH_MA) ||
+        !battery->last_full.known || !battery->remaining.known ||
+        !battery->present_rate.known || battery->present_rate.value == 0 ||
+        battery->last_full.value == 0 ||
+        battery->remaining.value > battery->last_full.value)
+        return value;
+
+    remaining_to_last_full = (uint64_t)battery->last_full.value -
+        battery->remaining.value;
+    value.seconds = remaining_to_last_full * UINT64_C(3600) /
+        battery->present_rate.value;
+    value.known = true;
+    return value;
+}

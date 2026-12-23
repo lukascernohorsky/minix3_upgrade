@@ -50,4 +50,8 @@ struct acpi_battery_duration {
 struct acpi_battery_duration acpi_battery_nominal_discharge(
     const struct acpi_battery_metadata *battery);
 
+/* Constant-rate diagnostic projection to historical last-full capacity. */
+struct acpi_battery_duration acpi_battery_nominal_charge(
+    const struct acpi_battery_metadata *battery);
+
 #endif
