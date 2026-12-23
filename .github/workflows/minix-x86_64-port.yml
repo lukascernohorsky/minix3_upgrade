@@ -27,6 +27,13 @@ jobs:
       - name: Validate native build selection and IPC data model
         shell: sh
         run: sh releasetools/test_x86_build_target.sh
+      - name: Check imported stable driver fixtures and i386 PCI compile
+        shell: sh
+        run: |
+          set -e
+          for test in test_pci_i386_compile.sh test_ahci_startup.sh test_virtio_modern.sh test_usb2hcd.sh test_ale_probe.sh; do
+            sh "releasetools/$test"
+          done
       - name: Check explicitly selected native target
         if: github.event_name == 'workflow_dispatch'
         env:

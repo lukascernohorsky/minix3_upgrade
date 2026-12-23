@@ -25,8 +25,16 @@ on:
         description: Ignore toolchain and image caches and build from scratch
         type: boolean
         default: true
+      virtio_runtime:
+        description: Verify both legacy and modern-only VirtIO disk and NIC in QEMU
+        type: boolean
+        default: false
       bios_usb:
         description: Experimental native BIOS USB install on a 2 GiB Atom N270 profile
+        type: boolean
+        default: false
+      irq_trace:
+        description: Enable verbose QEMU interrupt tracing for BIOS/UEFI diagnostics (slow)
         type: boolean
         default: false
       upload_failed_images:
@@ -42,6 +50,7 @@ env:
   CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
   MINIX_REQUIRE_UEFI_ACPI: '1'
   MINIX_REQUIRE_RTC: '1'
+  MINIX_QEMU_IRQ_TRACE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.irq_trace) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-irq-trace]'))) && '1' || '0' }}
   LC_ALL: C
   TZ: UTC
 jobs:
@@ -58,6 +67,7 @@ jobs:
       publish: ${{ steps.plan.outputs.publish }}
       publish_failed: ${{ steps.plan.outputs.publish_failed }}
       bios_usb: ${{ steps.plan.outputs.bios_usb }}
+      virtio_runtime: ${{ steps.plan.outputs.virtio_runtime }}
     steps:
       - name: Select CI lanes
         id: plan
@@ -66,6 +76,7 @@ jobs:
           REQUEST_REINSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.reinstall }}
           REQUEST_GPT: ${{ inputs.gpt_reinstall }}
           REQUEST_BIOS_USB: ${{ (github.event_name == 'workflow_dispatch' && inputs.bios_usb) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-bios-usb]')) }}
+          REQUEST_VIRTIO: ${{ (github.event_name == 'workflow_dispatch' && inputs.virtio_runtime) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-virtio]')) }}
           REQUEST_FAILED_IMAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_failed_images }}
         run: |
           targeted=false
@@ -84,6 +95,7 @@ jobs:
             echo "publish=$(yesif test "$targeted" = false)"
             echo "publish_failed=$REQUEST_FAILED_IMAGES"
             echo "bios_usb=$(yesif test "$REQUEST_BIOS_USB" = true)"
+            echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true ]]; then echo true; else echo false; fi)"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -116,6 +128,9 @@ jobs:
         run: |
           python3 -m py_compile releasetools/ci_cache_keys.py releasetools/test_minix_accounts.py releasetools/test_minix_bios.py releasetools/test_minix_uefi.py
           python3 releasetools/test_libc_reallocarray.py
+          python3 releasetools/test_virtio_lifecycle.py
+          python3 releasetools/test_virtio_pci.py
+          sh releasetools/test_virtio_modern.sh
           python3 releasetools/test_minix_accounts.py
           python3 releasetools/test_libc_syslog_ss.py
           python3 releasetools/test_qemu_poweroff.py
@@ -128,6 +143,16 @@ jobs:
           python3 releasetools/test_reinstall_matrix.py
           python3 releasetools/test_minix_rs_crash_probe.py
           python3 releasetools/test_at_wini_irq.py
+          sh releasetools/test_ahci_bounds.sh
+          sh releasetools/test_ahci_quiesce.sh
+          sh releasetools/test_ahci_startup.sh
+          sh releasetools/test_pci_cfg_cycle.sh
+          sh releasetools/test_pci_i386_compile.sh
+          sh releasetools/test_pci_dma_fence.sh
+          sh releasetools/test_vm_dma_lease.sh
+          sh releasetools/test_at_dma_prdt.sh
+          sh releasetools/test_usb2hcd.sh
+          sh releasetools/test_ale_probe.sh
           python3 releasetools/test_at_wini_probe.py
           python3 releasetools/test_random_bins.py
           python3 releasetools/test_tty_canonical_limit.py
@@ -461,7 +486,7 @@ jobs:
             if test -f "$obj"; then cp -L "$obj" .ci-symbols/kernel; break; fi
           done
           if test -d ../obj.i386; then
-            for prog in pax readclock.drv readclock; do
+            for prog in pax readclock.drv readclock sh awk sync umount devsize cmp dd stat; do
               while IFS= read -r -d '' exe; do
                 header=$(readelf -h "$exe" 2>/dev/null) || continue
                 grep -q 'Intel 80386' <<< "$header" || continue
@@ -499,13 +524,13 @@ jobs:
           overwrite: true
 
   boot:
-    name: ${{ matrix.firmware == 'bios' && 'BIOS boot and installation' || 'UEFI boot and installation' }}
+    name: ${{ matrix.firmware == 'bios' && 'BIOS boot and installation' || matrix.firmware == 'uefi' && 'UEFI boot and primary installation' || 'UEFI secondary installation and moved disk' }}
     needs: build
     if: needs.build.outputs.boot == 'true'
     strategy:
       fail-fast: false
       matrix:
-        firmware: [bios, uefi]
+        firmware: [bios, uefi, uefi-secondary]
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     steps:
@@ -526,6 +551,14 @@ jobs:
             printf 'BIOS exit=%s\n' "$bios_status"
             exit "$bios_status"
           fi
+          if [ "$FIRMWARE" = uefi-secondary ]; then
+            secondary_status=0
+            TMPDIR="$RUNNER_TEMP" bash releasetools/ci_test_minix_uefi_install.sh \
+              minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd \
+              "$RUNNER_TEMP/minix-results" secondary > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || secondary_status=$?
+            cat "$RUNNER_TEMP/minix-results/uefi-install-test.log"
+            exit "$secondary_status"
+          fi
           test "$FIRMWARE" = uefi
           uefi_status=0
           uefi_cd_status=0
@@ -542,7 +575,7 @@ jobs:
           if [ "$uefi_cd_status" -eq 0 ]; then
             TMPDIR="$RUNNER_TEMP" bash releasetools/ci_test_minix_uefi_install.sh \
               minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd \
-              "$RUNNER_TEMP/minix-results" > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || uefi_install_status=$?
+              "$RUNNER_TEMP/minix-results" primary > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || uefi_install_status=$?
           else
             echo "UEFI install not run because ISO boot failed." > "$RUNNER_TEMP/minix-results/uefi-install-test.log"
             uefi_install_status=1
@@ -594,7 +627,8 @@ jobs:
         run: |
           out="$RUNNER_TEMP/minix-results"
           mkdir -p "$out"
-          if ! grep -Eqs 'PM: coredump signal|VM: pagefault: SIGSEGV' "$out"/*-console.txt "$out"/*-serial.log; then
+          if ! find "$out" -type f \( -name '*-console.txt' -o -name '*-serial.log' \) \
+              -exec grep -El 'PM: coredump signal|VM: pagefault: SIGSEGV' {} \; | awk 'END {exit (NR==0)}'; then
             echo "No observed userspace crash to symbolize" | tee "$out/boot-symbols.log"
             exit 0
           fi
@@ -602,7 +636,7 @@ jobs:
           nm=nm
           readelf=readelf
           {
-            for prog in pax readclock.drv readclock; do
+            for prog in pax readclock.drv readclock sh awk sync umount devsize cmp dd stat; do
               while IFS= read -r -d '' exe; do
                 header=$("$readelf" -h "$exe" 2>/dev/null) || continue
                 grep -q 'Intel 80386' <<< "$header" || continue
@@ -613,6 +647,8 @@ jobs:
                   pax) addresses=(0x80a20a1 0x80a0513 0x80a0207 0x80a0035 0x8091d4a 0x8091739 0x8091a94 0x808fb26 0x808fa50 0x804d81e 0x804c1d7 0x8053ff2 0x804824b 0x8048117) ;;
                   *) addresses=(0x8048293 0x804813f 0x8048117) ;;
                 esac
+                # CI #99 reported this same ring-3 PC in both UEFI ISO installs.
+                addresses+=(0x8048b30)
                 "$a2l" -a -f -C -i -e "$exe" "${addresses[@]}" || true
                 # Preserve the complete address map for any new crash addresses.
                 name=$(printf '%s' "$exe" | tr '/ ' '__')
@@ -974,9 +1010,47 @@ jobs:
           path: ${{ runner.temp }}/minix-results
           if-no-files-found: warn
 
+  virtio-runtime:
+    name: VirtIO block and network (${{ matrix.transport }})
+    needs: build
+    if: needs.build.outputs.virtio_runtime == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        transport: [legacy, modern]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/minix-boot-fixture
+      - name: Boot from VirtIO disk and communicate with restricted NIC
+        shell: bash
+        env:
+          TRANSPORT: ${{ matrix.transport }}
+        run: |
+          out="$RUNNER_TEMP/minix-results"
+          vars=$(mktemp "$RUNNER_TEMP/virtio-vars.XXXXXX")
+          trap 'rm -f "$vars"' EXIT
+          cp /usr/share/OVMF/OVMF_VARS.fd "$vars"
+          options=(--virtio --virtio-net)
+          if [ "$TRANSPORT" = modern ]; then options+=(--virtio-modern); fi
+          python3 releasetools/test_minix_uefi.py "${options[@]}" minix_x86_uefi.img \
+            /usr/share/OVMF/OVMF_CODE.fd "$vars" "$out"
+          sha256sum --strict -c .ci-fixture-sha256
+      - name: Upload VirtIO diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-virtio-${{ matrix.transport }}-diagnostics
+          path: ${{ runner.temp }}/minix-results
+          if-no-files-found: warn
+          overwrite: true
+
   acceptance:
     name: Require each selected MINIX test lane
-    needs: [build, boot, mbr-reinstall, gpt-reinstall-r, gpt-reinstall-f, usb-install, sata-runtime, extended-runtime, usb-display, sata-display, bios-usb-install]
+    needs: [build, boot, mbr-reinstall, gpt-reinstall-r, gpt-reinstall-f, usb-install, sata-runtime, extended-runtime, usb-display, sata-display, bios-usb-install, virtio-runtime]
     if: always()
     runs-on: ubuntu-22.04
     timeout-minutes: 5
@@ -998,6 +1072,7 @@ jobs:
               "usb": ["usb-install", "sata-runtime", "usb-display", "sata-display"],
               "extended": ["extended-runtime"],
               "bios_usb": ["bios-usb-install"],
+              "virtio_runtime": ["virtio-runtime"],
           }.items():
               if plan.get(key) == "true":
                   required.update(names)

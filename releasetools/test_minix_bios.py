@@ -255,6 +255,47 @@ for stage, screen, prompt in (
     else:
         raise AssertionError("M07 accepted unsafe " + stage)
 
+# Fixed ordinary prompt deadlines remain strict. Archive preflight can
+# legitimately take longer on optical PIO, but only new, completed stages
+# justify more time; a stuck or repeated screen never refreshes the deadline.
+def archive_progress(screen, seen):
+    markers = set(re.findall(
+        r"^Setup verification: (?:SHA512|archive) [A-Za-z0-9][A-Za-z0-9._+-]*\.tgz$",
+        screen, re.MULTILINE))
+    fresh = markers - seen
+    seen.update(fresh)
+    return sorted(fresh)
+
+
+def archive_deadline(elapsed, hard_deadline, current_deadline, screen, seen):
+    fresh = archive_progress(screen, seen)
+    if fresh:
+        return min(hard_deadline, elapsed + 180), fresh
+    return current_deadline, fresh
+
+
+def timeout_kind(phase, seen_kernel):
+    if phase == "boot":
+        return "guest-timeout" if seen_kernel else "pre-kernel-timeout"
+    if phase == "authenticate":
+        return "authentication"
+    if phase == "installer":
+        return "installer-timeout"
+    return "guest-timeout"
+
+
+assert archive_deadline(170, 900, 180,
+    "Setup verification: SHA512 minix-base.tgz", set())[0] == 350
+_archive_seen = {"Setup verification: SHA512 minix-base.tgz"}
+assert archive_deadline(349, 900, 350,
+    "Setup verification: SHA512 minix-base.tgz", _archive_seen) == (350, [])
+assert archive_deadline(890, 900, 899,
+    "Setup verification: archive minix-kernel.tgz", _archive_seen)[0] == 900
+assert archive_deadline(300, 900, 350, "random output", _archive_seen) == (350, [])
+assert timeout_kind("installer", True) == "installer-timeout"
+assert timeout_kind("authenticate", True) == "authentication"
+
+
 def installed_checks(nonce):
     return [
         (f"test ! -e /.usrkb && echo {nonce}-not-cd", f"{nonce}-not-cd", None),
@@ -273,6 +314,8 @@ def boot(label, extra, *, install=False, installed=False, ram_installer=False):
     status = {"login": False, "prompt": False, "reason": "boot deadline exceeded"}
     phase = "boot"
     phase_deadline = None
+    archive_hard_deadline = None
+    archive_seen = set()
     nonce = "m" + secrets.token_hex(4)
     checks = command_checks(nonce) + bios_profile_checks(bios_profile, nonce, label == "hdd")
     # The installation CD is read-only. Exercise account mutations
@@ -308,7 +351,8 @@ def boot(label, extra, *, install=False, installed=False, ram_installer=False):
                 "qemu-system-i386", "-accel", "tcg", *profile_args,
                 "-display", "none", "-nic", "none",
                 "-no-reboot", "-serial", "file:" + str(serial),
-                "-d", "int,cpu_reset", "-D", str(out / (label + "-cpu-reset.log")),
+                "-d", "int,cpu_reset" if os.environ.get("MINIX_QEMU_IRQ_TRACE") == "1"
+                else "guest_errors,cpu_reset", "-D", str(out / (label + "-cpu-reset.log")),
                 "-qmp", "unix:" + str(sockpath) + ",server=on,wait=off",
             ] + ([] if install else ["-snapshot"]) + extra, stdout=log, stderr=subprocess.STDOUT)
             for _ in range(100):
@@ -394,6 +438,13 @@ def boot(label, extra, *, install=False, installed=False, ram_installer=False):
                             raise RuntimeError("QEMU stopped: " + str(vm_status))
                         verified = (phase == "command" and
                                     command_verified(screen, current, checks[check_index]))
+                        if (phase == "installer" and installer_index == 0
+                                and elapsed < archive_hard_deadline):
+                            phase_deadline, fresh = archive_deadline(
+                                elapsed, archive_hard_deadline, phase_deadline,
+                                screen, archive_seen)
+                            for marker in fresh:
+                                print(label + ": " + marker, flush=True)
                         expired = (elapsed >= deadline if phase == "boot" else
                                    elapsed >= phase_deadline)
                         if fatal or verified or (phase == "boot" and matched) or expired or (
@@ -445,7 +496,9 @@ def boot(label, extra, *, install=False, installed=False, ram_installer=False):
                                 if install:
                                     phase = "installer"
                                     type_console("setup && echo " + installer_marker + "\n")
-                                    phase_deadline = time.monotonic() - start + 180
+                                    began = time.monotonic() - start
+                                    phase_deadline = began + 180
+                                    archive_hard_deadline = began + 900
                                     continue
                                 status = {"login": True, "prompt": True,
                                           "reason": "root authenticated; UID 0 and all shell checks passed",
@@ -475,9 +528,7 @@ def boot(label, extra, *, install=False, installed=False, ram_installer=False):
                             status = {"login": False, "prompt": phase != "boot",
                                       "reason": ("boot deadline exceeded" if phase == "boot"
                                                  else "console deadline: " + phase + (" / " + INSTALL_STAGES[installer_index] if phase == "installer" and installer_index < len(INSTALL_STAGES) else "")),
-                                      "failure_kind": ("authentication" if phase != "boot"
-                                                       else "guest-timeout" if seen_kernel
-                                                       else "pre-kernel-timeout"),
+                                      "failure_kind": timeout_kind(phase, seen_kernel),
                                       "seconds": round(elapsed, 1)}
                             break
                         if phase == "boot" and matched:

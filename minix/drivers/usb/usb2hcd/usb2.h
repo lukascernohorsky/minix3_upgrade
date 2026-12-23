@@ -1,0 +1,86 @@
+/* Native x86 USB 2.0 controller attachment/reset stage. No DMA schedules. */
+#ifndef MINIX_USB2_HCD_H
+#define MINIX_USB2_HCD_H
+
+#include <stdint.h>
+
+enum usb2_kind { USB2_NONE, USB2_UHCI, USB2_EHCI };
+enum usb2_result {
+	USB2_OK, USB2_INVALID, USB2_IO, USB2_TIMEOUT, USB2_FIRMWARE,
+	USB2_NO_DEVICE, USB2_PORT_BUSY, USB2_OVERCURRENT, USB2_COMPANION,
+	USB2_UNSUPPORTED, USB2_PENDING, USB2_TRANSFER
+};
+
+/* The register backend validates the BAR and every width/offset. No callback
+ * has to be provided for DMA, IRQ registration, or any other device. */
+struct usb2_bus {
+	void *ctx;
+	int (*read)(void *, unsigned, unsigned, uint32_t *);
+	int (*write)(void *, unsigned, unsigned, uint32_t);
+	int (*cfg_read)(void *, unsigned, unsigned, uint32_t *);
+	int (*cfg_write)(void *, unsigned, unsigned, uint32_t);
+	int (*delay_ms)(void *);
+};
+
+struct usb2_info {
+	unsigned opbase;
+	unsigned ports;
+	unsigned eecp;
+	unsigned power_control, companions;
+	uint32_t connected;
+	uint32_t enabled;
+	uint32_t companion;
+	int halted;
+};
+
+struct usb2_options {
+	unsigned product, port;
+	int reset, require_both, prepare_descriptor;
+};
+
+/* Parse explicit service arguments only, no boot monitor inheritance. */
+int usb2_parse_options(int, char *const *, struct usb2_options *);
+
+enum usb2_speed { USB2_SPEED_NONE, USB2_SPEED_LOW, USB2_SPEED_FULL,
+	USB2_SPEED_HIGH };
+
+struct usb2_port_info {
+	unsigned port;	/* one-based root hub port */
+	enum usb2_speed speed;
+	uint32_t status;
+};
+
+enum usb2_result usb2_port_reset(const struct usb2_bus *, enum usb2_kind,
+	uint32_t, unsigned, struct usb2_port_info *);
+
+enum usb2_kind usb2_match(uint16_t, uint16_t, uint32_t);
+int usb2_valid_bar(enum usb2_kind, uint32_t, uint32_t, int);
+enum usb2_result usb2_inspect(const struct usb2_bus *, enum usb2_kind,
+	uint32_t, struct usb2_info *);
+enum usb2_result usb2_reset(const struct usb2_bus *, enum usb2_kind,
+	uint32_t, struct usb2_info *);
+
+/* EHCI high-speed endpoint-zero requests. The page is physically
+ * contiguous, 4KiB aligned, and never shared with other DMA data. */
+#define USB2_EHCI_PAGE_SIZE 4096U
+#define USB2_EHCI_SETUP_QTD 0x80U
+#define USB2_EHCI_DATA_QTD 0xc0U
+#define USB2_EHCI_STATUS_QTD 0x100U
+#define USB2_EHCI_SETUP_BUF 0x180U
+#define USB2_EHCI_DATA_BUF 0x200U
+#define USB2_EHCI_TOKEN 8U
+enum usb2_ehci_request { USB2_GET_DESCRIPTOR, USB2_SET_ADDRESS };
+struct usb2_ehci_page {
+	uint32_t word[USB2_EHCI_PAGE_SIZE / sizeof(uint32_t)];
+};
+enum usb2_result usb2_ehci_build(struct usb2_ehci_page *, uint32_t,
+	enum usb2_ehci_request, unsigned, unsigned);
+/* Inspect only after DMA quiescence. Never treat a completed token alone
+ * as proof of a valid descriptor or successful address assignment. Supply
+ * the original lease physical address and exact submitted request arguments. */
+enum usb2_result usb2_ehci_complete(const volatile struct usb2_ehci_page *,
+	uint32_t, enum usb2_ehci_request, unsigned, unsigned);
+enum usb2_result usb2_ehci_prepare(const struct usb2_bus *, uint32_t,
+	unsigned, struct usb2_ehci_page *, uint32_t);
+
+#endif

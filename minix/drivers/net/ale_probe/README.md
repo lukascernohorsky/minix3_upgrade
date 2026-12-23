@@ -1,0 +1,54 @@
+# Experimental Atheros L1E control-plane qualification
+
+The `ale_probe` MINIX service is the first stage of a native driver for
+PCI 1969:1026 (AR8121/AR8113/AR8114). The Eee PC 1000H may have this
+device, but confirm its PCI ID on the actual hardware. The existing
+`atl2` service targets L2 (1969:2048) instead.
+
+The service is deliberately **not an Ethernet interface**. It does not
+register with the network stack, allocate DMA, use IRQs or enable PCI
+bus mastering. It reserves exactly one matching PCI controller, refuses
+invalid BAR/capability or active MSI configurations, disables bus mastering
+and INTx before MMIO, then resets the PHY and Ethernet controller, loads
+and validates the station address, and reads PHY identity and link state
+with bounded polls. Any failure is an error, not a successful link probe.
+
+On a dedicated test Eee, from the installed image with the new service:
+
+    minix-service up /service/ale_probe -label ale_probe -config /etc/system.conf.d/ale_probe
+
+Look for `ale_probe:` output on the console or the system log. Note the
+PCI revision, chip revision, MAC, PHY ID and BMSR. A disconnected physical
+link is valid (link=down). Then release its PCI reservation:
+
+    minix-service down ale_probe
+
+Starting this service resets the selected controller and disables its
+DMA and interrupts; do not run it on a controller in active use. It
+keeps the PCI reservation until stopped even though MMIO is unmapped
+after the probe. PCI bus mastering remains disabled and INTx masked;
+the previous memory decoding state is restored. No automatic startup
+or netconf registration is added. Do not select this for normal networking.
+
+Host regression: `sh releasetools/test_ale_probe.sh`.
+Physical qualification is still required: QEMU's ordinary Ethernet
+models do not establish AR81xx PHY/DMA compatibility.
+
+Next stage: implement bounded DMA allocation, descriptor/page rings,
+RX and TX, interrupt masking/acknowledgment, netdriver callbacks,
+link negotiation, safe stop/restart and actual packet tests. No DHCP,
+IP traffic or network performance claim is made by this probe.
+
+Register definitions and PHY setup sequence are adapted from NetBSD
+`sys/dev/pci/if_alereg.h` and `sys/dev/pci/if_ale.c` at commit
+[`654655e59c0a07a220db08a3e12954e2dd33b064`](https://github.com/NetBSD/src/tree/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/pci).
+Their BSD license is retained in source and the installed service
+configuration.
+
+## Česky
+
+První fáze nativního ovladače Atheros L1E. Službu spusť ručně dle
+příkazu výše pouze na vyhrazeném testovacím stroji. Ověří PCI, reset,
+MAC a PHY; ještě neposkytuje síťové rozhraní ani nepřenáší pakety.
+Po testu službu zastav; karta zůstává bez PCI bus masteringu a s
+maskovaným přerušením. Test na skutečném Eee zatím neproběhl.

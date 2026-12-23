@@ -1,0 +1,118 @@
+/*-
+ * Copyright (c) 2008, Pyun YongHyeon <yongari@FreeBSD.org>
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice unmodified, this list of conditions, and the following
+ *    disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+
+ */
+
+/* Register subset from NetBSD if_alereg.h, revision 1.4.
+ * Upstream: NetBSD/src@654655e59c0a07a220db08a3e12954e2dd33b064
+ */
+#ifndef MINIX_ALE_PROBE_H
+#define MINIX_ALE_PROBE_H
+#include <stdint.h>
+
+#define ALE_VENDOR 0x1969U
+#define ALE_PRODUCT 0x1026U
+#define ALE_MMIO_MIN 0x1608U
+#define ALE_SPI_CTRL 0x0200U
+#define SPI_VPD_ENB 0x00002000U
+#define ALE_TWSI_CTRL 0x0218U
+#define TWSI_CTRL_SW_LD_START 0x00000800U
+#define ALE_PCIE_INIT 0x1008U
+#define PCIE_INIT_VALUE 0x8000U
+#define ALE_MASTER_CFG 0x1400U
+#define MASTER_RESET 0x00000001U
+#define MASTER_CHIP_REV_SHIFT 16
+#define ALE_GPHY_CTRL 0x140cU
+#define GPHY_CTRL_EXT_RESET 0x0001U
+#define GPHY_CTRL_HIB_EN 0x0400U
+#define GPHY_CTRL_HIB_PULSE 0x0800U
+#define GPHY_CTRL_SEL_ANA_RESET 0x1000U
+#define GPHY_CTRL_PHY_PLL_ON 0x2000U
+#define ALE_IDLE_STATUS 0x1410U
+#define ALE_MDIO 0x1414U
+#define MDIO_DATA_MASK 0x0000ffffU
+#define MDIO_OP_READ 0x00200000U
+#define MDIO_SUP_PREAMBLE 0x00400000U
+#define MDIO_OP_EXECUTE 0x00800000U
+#define MDIO_OP_BUSY 0x08000000U
+#define MDIO_REG_ADDR(reg) ((uint32_t)(reg) << 16)
+#define ALE_PHY_STATUS 0x1418U
+#define PHY_STATUS_100M 0x00020000U
+#define ALE_MAC_CFG 0x1480U
+#define MAC_CFG_TX_ENB 0x00000001U
+#define MAC_CFG_RX_ENB 0x00000002U
+#define ALE_PAR0 0x1488U
+#define ALE_PAR1 0x148cU
+#define ALE_SRAM_RX_FIFO_LEN 0x1524U
+#define ALE_SRAM_TX_FIFO_LEN 0x152cU
+#define ALE_TXQ_CFG 0x1580U
+#define TXQ_CFG_ENB 0x00000020U
+#define ALE_RXQ_CFG 0x15a0U
+#define RXQ_CFG_ENB 0x80000000U
+#define ALE_DMA_CFG 0x15c0U
+#define DMA_CFG_TXCMB_ENB 0x00100000U
+#define DMA_CFG_RXCMB_ENB 0x00200000U
+#define ALE_INTR_STATUS 0x1600U
+#define ALE_INTR_MASK 0x1604U
+
+#define ALE_MDIO_BMSR 1U
+#define ALE_MDIO_PHYID1 2U
+#define ALE_MDIO_PHYID2 3U
+#define ALE_BMSR_LINK 0x0004U
+#define ALE_RESET_POLLS 100U
+#define ALE_IDLE_POLLS 1000U
+#define ALE_MDIO_POLLS 1000U
+#define ALE_VPD_POLLS 100U
+
+/* Return native errno values, never touch PCI DMA or register an IRQ. */
+struct ale_io {
+    void *cookie;
+    uint32_t (*read32)(void *, uint32_t);
+    void (*write32)(void *, uint32_t, uint32_t);
+    void (*write16)(void *, uint32_t, uint16_t);
+    void (*delay)(void *, unsigned int);
+};
+
+struct ale_info {
+    uint8_t mac[6];
+    uint16_t chip;
+    uint16_t phy_id1;
+    uint16_t phy_id2;
+    uint16_t phy_status;
+    uint32_t rx_fifo;
+    uint32_t tx_fifo;
+    int gigabit_variant;
+};
+
+int ale_match(unsigned int vendor, unsigned int product, unsigned int class,
+    unsigned int subclass);
+int ale_bar_valid(uint32_t raw_lo, uint32_t raw_hi, uint32_t base,
+    uint32_t size, int io_space);
+int ale_quiesce(const struct ale_io *);
+int ale_probe_hw(const struct ale_io *, unsigned int pci_revision, int has_vpd,
+    struct ale_info *);
+
+#endif

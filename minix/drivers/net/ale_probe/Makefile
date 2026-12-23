@@ -1,0 +1,12 @@
+# Experimental diagnostic service, not an Ethernet interface.
+PROG= ale_probe
+SRCS= ale_probe.c ale_core.c
+
+FILES=${PROG}.conf
+FILESNAME=${PROG}
+FILESDIR= /etc/system.conf.d
+
+DPADD+= ${LIBSYS}
+LDADD+= -lsys
+
+.include <minix.service.mk>

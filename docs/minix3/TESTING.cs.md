@@ -2,7 +2,7 @@
 
 [English](TESTING.md) | **Čeština**
 
-[README](../../README.cs.md) · [Sestavení](BUILD.cs.md) · [Instalace](INSTALL.cs.md) · [Diagnostika](TROUBLESHOOTING.cs.md)
+[README](../../README.cs.md) · [Sestavení](BUILD.cs.md) · [Instalace](INSTALL.cs.md) · [Diagnostika](TROUBLESHOOTING.cs.md) · [VirtIO](VIRTIO.cs.md)
 
 Nejdřív ověř skutečný start ze zvoleného obrazu. Pro důkaz funkční instalace založ prázdný disk, nainstaluj systém a až pak spusť nový virtuální stroj bez instalačního média. Nepoužívej přímé načtení jádra pomocí `-kernel`; přeskočil bys zavaděč.
 

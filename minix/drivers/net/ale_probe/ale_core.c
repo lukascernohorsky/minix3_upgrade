@@ -1,0 +1,279 @@
+/*-
+ * Copyright (c) 2008, Pyun YongHyeon <yongari@FreeBSD.org>
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice unmodified, this list of conditions, and the following
+ *    disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+
+ */
+
+/*
+ * Minimal L1E control-plane bring-up derived from NetBSD if_ale.c (v1.44).
+ * Reference: NetBSD/src@654655e59c0a07a220db08a3e12954e2dd33b064.
+ * Unlike a network driver, this stage never allocates DMA queues or enables
+ * TX/RX. The MINIX service must disable bus mastering before entry.
+ */
+#include <errno.h>
+#include <stddef.h>
+#include "ale_probe.h"
+
+#define R(reg) io->read32(io->cookie, (reg))
+#define W(reg, val) io->write32(io->cookie, (reg), (val))
+#define W16(reg, val) io->write16(io->cookie, (reg), (val))
+#define WAIT(us) io->delay(io->cookie, (us))
+
+int
+ale_match(unsigned int vendor, unsigned int product, unsigned int class,
+    unsigned int subclass)
+{
+    return vendor == ALE_VENDOR && product == ALE_PRODUCT &&
+        class == 0x02 && subclass == 0x00;
+}
+
+int
+ale_bar_valid(uint32_t raw_lo, uint32_t raw_hi, uint32_t base,
+    uint32_t size, int io_space)
+{
+    /* MINIX/i386 may use a 64-bit BAR only when its upper dword is zero. */
+    unsigned int type = raw_lo & 6U;
+    return !io_space && !(raw_lo & 1U) &&
+        (type == 0 || (type == 4 && raw_hi == 0)) &&
+        (raw_lo & 0xfffffff0U) == base &&
+        base != 0 && size >= ALE_MMIO_MIN &&
+        (size & (size - 1U)) == 0 && (base & (size - 1U)) == 0 &&
+        size - 1U <= UINT32_MAX - base;
+}
+
+/* Return an error, never interpret inaccessible MMIO as a completed poll. */
+static int
+poll_clear(const struct ale_io *io, uint32_t off, uint32_t mask,
+    unsigned int polls, unsigned int delay, uint32_t *last)
+{
+    uint32_t value;
+    unsigned int i;
+
+    for (i = 0; i < polls; ++i) {
+        WAIT(delay);
+        value = R(off);
+        if (value == UINT32_MAX)
+            return EIO;
+        if ((value & mask) == 0) {
+            if (last != NULL)
+                *last = value;
+            return 0;
+        }
+    }
+    return ETIMEDOUT;
+}
+
+static int
+clear_bits(const struct ale_io *io, uint32_t off, uint32_t mask)
+{
+    uint32_t value = R(off);
+    if (value == UINT32_MAX)
+        return EIO;
+    W(off, value & ~mask);
+    return 0;
+}
+
+int
+ale_quiesce(const struct ale_io *io)
+{
+    int error = 0;
+    uint32_t value = R(ALE_MASTER_CFG);
+
+    if (value == UINT32_MAX)
+        return EIO;
+
+    W(ALE_INTR_MASK, 0);
+    W(ALE_INTR_STATUS, UINT32_MAX);
+    if (clear_bits(io, ALE_TXQ_CFG, TXQ_CFG_ENB)) error = EIO;
+    if (clear_bits(io, ALE_RXQ_CFG, RXQ_CFG_ENB)) error = EIO;
+    if (clear_bits(io, ALE_DMA_CFG, DMA_CFG_TXCMB_ENB | DMA_CFG_RXCMB_ENB))
+        error = EIO;
+    if (clear_bits(io, ALE_MAC_CFG, MAC_CFG_TX_ENB | MAC_CFG_RX_ENB))
+        error = EIO;
+    W(ALE_INTR_STATUS, UINT32_MAX);
+
+    /* A read also flushes the preceding posted MMIO writes on PCIe. */
+    if (R(ALE_INTR_MASK) != 0)
+        return EIO;
+    if (error)
+        return error;
+    return poll_clear(io, ALE_IDLE_STATUS, UINT32_MAX, ALE_IDLE_POLLS,
+        10, NULL);
+}
+
+static int
+mdio_operation(const struct ale_io *io, unsigned int reg, int read,
+    uint16_t *value)
+{
+    uint32_t command, reply;
+    int error;
+
+    if (reg > 31)
+        return EINVAL;
+    /* Do not overwrite any in-flight operation. */
+    error = poll_clear(io, ALE_MDIO, MDIO_OP_EXECUTE | MDIO_OP_BUSY,
+        ALE_MDIO_POLLS, 5, NULL);
+    if (error)
+        return error;
+    command = MDIO_OP_EXECUTE | MDIO_SUP_PREAMBLE | MDIO_REG_ADDR(reg);
+    command |= read ? MDIO_OP_READ : *value;
+    W(ALE_MDIO, command);
+    error = poll_clear(io, ALE_MDIO, MDIO_OP_EXECUTE | MDIO_OP_BUSY,
+        ALE_MDIO_POLLS, 5, &reply);
+    if (!error && read)
+        *value = (uint16_t)(reply & MDIO_DATA_MASK);
+    return error;
+}
+
+static int
+phy_reset(const struct ale_io *io)
+{
+    /* The L1E/AR81xx PHY analog sequence and debug register programming
+     * used in NetBSD if_ale.c; propagate every timeout rather than proceeding.
+     */
+    const uint16_t power = GPHY_CTRL_HIB_EN | GPHY_CTRL_HIB_PULSE |
+        GPHY_CTRL_SEL_ANA_RESET | GPHY_CTRL_PHY_PLL_ON;
+    static const struct {
+        uint16_t address, value;
+    } settings[] = {
+        { 0x0b, 0xbc00 }, { 0x00, 0x02ef }, { 0x12, 0x4c04 },
+        { 0x04, 0x8bbb }, { 0x05, 0x2c46 }
+    };
+    unsigned int i;
+    uint16_t v;
+    int error;
+
+    W16(ALE_GPHY_CTRL, power);
+    WAIT(1000);
+    W16(ALE_GPHY_CTRL, power | GPHY_CTRL_EXT_RESET);
+    WAIT(1000);
+    for (i = 0; i < sizeof(settings) / sizeof(settings[0]); ++i) {
+        v = settings[i].address;
+        error = mdio_operation(io, 0x1d, 0, &v);
+        if (error)
+            return error;
+        v = settings[i].value;
+        error = mdio_operation(io, 0x1e, 0, &v);
+        if (error)
+            return error;
+    }
+    WAIT(1000);
+    return 0;
+}
+
+static int
+controller_reset(const struct ale_io *io)
+{
+    uint32_t value = R(ALE_PCIE_INIT);
+    int error;
+
+    if (value == UINT32_MAX)
+        return EIO;
+    W(ALE_PCIE_INIT, value | PCIE_INIT_VALUE);
+    W(ALE_MASTER_CFG, MASTER_RESET);
+    error = poll_clear(io, ALE_MASTER_CFG, MASTER_RESET, ALE_RESET_POLLS,
+        10, NULL);
+    if (error)
+        return error;
+    return ale_quiesce(io);
+}
+
+static int
+read_station_address(const struct ale_io *io, int has_vpd, uint8_t mac[6])
+{
+    unsigned int i;
+    uint32_t lo, hi;
+    unsigned int nonzero = 0;
+    int error;
+
+    error = clear_bits(io, ALE_SPI_CTRL, SPI_VPD_ENB);
+    if (error)
+        return error;
+    if (has_vpd) {
+        hi = R(ALE_TWSI_CTRL);
+        if (hi == UINT32_MAX)
+            return EIO;
+        W(ALE_TWSI_CTRL, hi | TWSI_CTRL_SW_LD_START);
+        error = poll_clear(io, ALE_TWSI_CTRL, TWSI_CTRL_SW_LD_START,
+            ALE_VPD_POLLS, 1000, NULL);
+        if (error)
+            return error;
+    }
+    lo = R(ALE_PAR0);
+    hi = R(ALE_PAR1);
+    mac[0] = (uint8_t)(hi >> 8);
+    mac[1] = (uint8_t)hi;
+    for (i = 0; i < 4; ++i)
+        mac[i + 2] = (uint8_t)(lo >> ((3U - i) * 8U));
+    for (i = 0; i < 6; ++i)
+        nonzero |= mac[i];
+
+    /* A zero or multicast/broadcast address is not a valid station MAC. */
+    return nonzero && !(mac[0] & 1) ? 0 : EIO;
+}
+
+int
+ale_probe_hw(const struct ale_io *io, unsigned int revision, int has_vpd,
+    struct ale_info *info)
+{
+    struct ale_info result = {0};
+    uint32_t v;
+    int error;
+
+    /* Avoid any writes to a missing/uninitialized controller. */
+    v = R(ALE_MASTER_CFG);
+    if (v == UINT32_MAX || R(ALE_SRAM_RX_FIFO_LEN) == UINT32_MAX ||
+        R(ALE_SRAM_TX_FIFO_LEN) == UINT32_MAX)
+        return EIO;
+    if ((error = ale_quiesce(io)) != 0 ||
+        (error = phy_reset(io)) != 0 ||
+        (error = controller_reset(io)) != 0)
+        return error;
+
+    v = R(ALE_MASTER_CFG);
+    if (v == UINT32_MAX)
+        return EIO;
+    result.chip = (uint16_t)(v >> MASTER_CHIP_REV_SHIFT);
+    result.rx_fifo = R(ALE_SRAM_RX_FIFO_LEN);
+    result.tx_fifo = R(ALE_SRAM_TX_FIFO_LEN);
+    v = R(ALE_PHY_STATUS);
+    if (result.rx_fifo == UINT32_MAX || result.tx_fifo == UINT32_MAX ||
+        v == UINT32_MAX)
+        return EIO;
+    result.gigabit_variant = revision < 0xf0 && (v & PHY_STATUS_100M) != 0;
+    if ((error = read_station_address(io, has_vpd, result.mac)) != 0 ||
+        (error = mdio_operation(io, ALE_MDIO_PHYID1, 1, &result.phy_id1)) != 0 ||
+        (error = mdio_operation(io, ALE_MDIO_PHYID2, 1, &result.phy_id2)) != 0 ||
+        (error = mdio_operation(io, ALE_MDIO_BMSR, 1, &result.phy_status)) != 0 ||
+        /* BMSR link status is latch-low; the second read is current. */
+        (error = mdio_operation(io, ALE_MDIO_BMSR, 1, &result.phy_status)) != 0)
+        return error;
+    if ((result.phy_id1 == 0 && result.phy_id2 == 0) ||
+        (result.phy_id1 == 0xffff && result.phy_id2 == 0xffff) ||
+        result.phy_status == 0xffff)
+        return EIO;
+    *info = result;
+    return 0;
+}

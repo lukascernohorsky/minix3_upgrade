@@ -1,0 +1,12 @@
+# Native x86 USB 2.0 controller attachment service (opt-in).
+PROG=	usb2hcd
+SRCS=	main.c usb2.c root_port.c ehci_control.c
+
+FILES=	${PROG}.conf
+FILESNAME= ${PROG}
+FILESDIR= /etc/system.conf.d
+
+DPADD+=	${LIBSYS}
+LDADD+=	-lsys
+
+.include <minix.service.mk>
