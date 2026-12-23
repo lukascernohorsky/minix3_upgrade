@@ -272,3 +272,28 @@ jako ELF32 i ELF64 a spustí hostitelský test proti skutečnému EFI enumu.
 Diagnostický objekt se nelinkuje do jednostránkového payloadu a neurčuje,
 které oblasti jsou dostupné, nemapuje, nerezervuje ani neuvolňuje je.
 Jedenáct etap běhu i kvalifikační brána vydání zůstávají nezměněny.
+
+### Samostatná diagnostika přes bmake
+
+Původní přenositelné objekty popisu typu a statistiky paměti mají
+samostatný cíl bmake. Shellový vstupní skript sestaví NetBSD make přímo
+ze zdrojů repozitáře přes `tools/make/configure`; nepotřebuje systémový
+bmake ani Python. Z kořene repozitáře:
+
+```sh
+mkdir -p ../obj.diagnostics
+sh minix/kernel/arch/x86_64/experimental/build_diagnostics.sh 32 ../obj.diagnostics
+sh minix/kernel/arch/x86_64/experimental/build_diagnostics.sh 64 ../obj.diagnostics
+```
+
+Alternativou je jednorázová volba `both` s novým externím adresářem.
+Výstupy jsou oddělené `obj.i386` a `obj.amd64`, každý obsahuje dva
+relokovatelné objekty se správným ELF class a typem procesoru. Existující
+vybraný adresář skript odmítne přepsat. Překladač musí umět sestavit
+freestanding objekty s `-m32` nebo `-m64`; hostitel potřebuje
+`readelf`. Původní bootstrap make vyžaduje cesty bez mezer. Druhý
+běh make se záměrně nefunkčním překladačem ověřuje, že objekty již jsou
+aktuální. Původní EFI smoke spouští stejný postup pro oba cíle před
+dosavadními hostitelskými testy a etapami QEMU. Nevzniká jádro ani nové
+spustitelné programy pro hostovaný systém; kvalifikační brána vydání
+zůstává nezměněna.

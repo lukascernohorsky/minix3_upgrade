@@ -284,3 +284,28 @@ host fixture against the actual EFI enumeration. This diagnostic object
 is not linked into the one-page payload and does not classify regions
 as available, map, reserve or reclaim them. The runtime eleven-stage
 smoke and release qualification gate are unchanged.
+
+### Standalone bmake diagnostics
+
+The existing portable firmware type and memory accounting objects now
+have a separate, explicit bmake target. The shell entry point bootstraps
+the repository's own NetBSD make via `tools/make/configure`; no system
+bmake or Python build tool is required. From the repository root:
+
+```sh
+mkdir -p ../obj.diagnostics
+sh minix/kernel/arch/x86_64/experimental/build_diagnostics.sh 32 ../obj.diagnostics
+sh minix/kernel/arch/x86_64/experimental/build_diagnostics.sh 64 ../obj.diagnostics
+```
+
+Alternatively use `both` once with a fresh external output directory.
+Outputs are separate `obj.i386` and `obj.amd64` directories; each
+contains two relocatable objects with the matching ELF class and machine.
+The build rejects an existing selected directory rather than replacing it.
+The compiler must support `-m32` and/or `-m64` freestanding objects and
+the host must provide `readelf`. The existing in-tree make bootstrap
+requires paths without spaces. A second make with an intentionally failing
+compiler verifies the objects are already up to date. The ordinary EFI
+smoke invokes the same entry point for both targets before executing its
+original host tests and QEMU stages. This builds neither a kernel nor any
+new executables for the guest; the full release gate remains unchanged.

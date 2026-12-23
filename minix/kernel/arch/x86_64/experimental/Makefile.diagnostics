@@ -1,0 +1,28 @@
+# Standalone experimental diagnostics, not the native kernel build.
+# Invoke nbmake/bmake -r from a dedicated object directory.
+.if !defined(ARCHDIR) || !defined(BITS)
+.error ARCHDIR and BITS (32 or 64) are required
+.elif ${BITS} != 32 && ${BITS} != 64
+.error BITS must be 32 or 64
+.endif
+
+CC?=cc
+DIAG_CFLAGS=-m${BITS} -std=c11 -O2 -Wall -Wextra -Werror \
+    -Wstrict-prototypes -Wmissing-prototypes -Wshadow -Wconversion \
+    -Wcast-qual -ffreestanding -fno-builtin
+
+OBJS=bootstrap_memory_type.${BITS}.o bootstrap_memory_accounting.${BITS}.o
+all: ${OBJS}
+
+bootstrap_memory_type.${BITS}.o: ${ARCHDIR}/experimental/bootstrap_memory_type.c \
+    ${ARCHDIR}/include/bootstrap_memory_type.h \
+    ${ARCHDIR}/experimental/Makefile.diagnostics
+	${CC} ${DIAG_CFLAGS} -I "${ARCHDIR}/include" -c "${.ALLSRC:[1]}" -o "${.TARGET}"
+
+bootstrap_memory_accounting.${BITS}.o: ${ARCHDIR}/experimental/bootstrap_memory_accounting.c \
+    ${ARCHDIR}/include/bootstrap_memory_accounting.h \
+    ${ARCHDIR}/include/bootstrap_memory.h ${ARCHDIR}/include/bootstrap_paging.h \
+    ${ARCHDIR}/experimental/Makefile.diagnostics
+	${CC} ${DIAG_CFLAGS} -I "${ARCHDIR}/include" -c "${.ALLSRC:[1]}" -o "${.TARGET}"
+
+.PHONY: all
