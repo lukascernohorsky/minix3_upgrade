@@ -45,25 +45,21 @@ add_page(struct smoke_tables *tables, uint64_t address, uint64_t flags)
 int
 smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data)
 {
-    const uint64_t data_bytes = SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE;
-    const uint64_t stack_first = 1 + SMOKE_MAP_PAGES;
-    const uint64_t stack_end = stack_first + SMOKE_STACK_PAGES;
-    const uint64_t table_first = stack_end + SMOKE_CPU_TABLE_PAGES;
-    if (!tables || !valid_range(code, SMOKE_PAGE_SIZE) ||
-        !valid_range(data, data_bytes) ||
-        (code < data + data_bytes && data < code + SMOKE_PAGE_SIZE) ||
-        (uintptr_t)tables->base != data + table_first * SMOKE_PAGE_SIZE)
+    struct amd64_bootstrap_owned_layout layout;
+    if (!tables || amd64_bootstrap_owned_layout(code, data, &layout) != 0 ||
+        (uintptr_t)tables->base != layout.table_base)
         return -1;
     for (size_t i = 0; i < SMOKE_TABLE_PAGES * AMD64_BOOTSTRAP_ENTRIES_PER_TABLE; ++i)
         tables->base[i] = 0;
     tables->used = 1;
     if (add_page(tables, code, 0) != 0)
         return -1;
-    for (uint64_t page = 0; page < SMOKE_DATA_PAGES; ++page) {
+    for (uint64_t address = data; address < layout.data_end; address += SMOKE_PAGE_SIZE) {
         uint64_t flags = AMD64_BOOTSTRAP_PTE_NX;
-        if (page >= stack_first && page < stack_end)
+        if (address >= layout.stack_base &&
+            address < layout.cpu_base)
             flags |= AMD64_BOOTSTRAP_PTE_WRITE;
-        if (add_page(tables, data + page * SMOKE_PAGE_SIZE, flags) != 0)
+        if (add_page(tables, address, flags) != 0)
             return -1;
     }
     return 0;

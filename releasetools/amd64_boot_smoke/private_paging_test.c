@@ -10,6 +10,13 @@ main(void)
 {
     uint64_t code = (uintptr_t)region;
     uint64_t data = code + 2 * SMOKE_PAGE_SIZE;
+    struct amd64_bootstrap_owned_layout layout;
+    assert(amd64_bootstrap_owned_layout(code, data, &layout) == 0);
+    assert(layout.map_base == data + SMOKE_PAGE_SIZE);
+    assert(layout.stack_base == data + 17 * SMOKE_PAGE_SIZE);
+    assert(layout.cpu_base == data + 21 * SMOKE_PAGE_SIZE);
+    assert(layout.table_base == data + 23 * SMOKE_PAGE_SIZE);
+    assert(layout.data_end == data + 55 * SMOKE_PAGE_SIZE);
     struct smoke_tables tables = {
         (uint64_t *)(uintptr_t)(data + (1 + SMOKE_MAP_PAGES + SMOKE_STACK_PAGES + SMOKE_CPU_TABLE_PAGES) * SMOKE_PAGE_SIZE), 0
     };

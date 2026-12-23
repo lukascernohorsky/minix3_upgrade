@@ -40,6 +40,7 @@ MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
 MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI
 MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY
 MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS
+MINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
@@ -148,3 +149,17 @@ a neprázdný výsledek. Hostitelské testy pokrývají neuspořádané deskript
 sousední oblasti se shodnými i různými atributy a mezery pro kroky 40 a 48
 bajtů. Jedná se pouze o metadata: konvenční paměť firmwaru není automaticky
 přidělena MINIXu a nové adresy nejsou dereferencovány, mapovány ani alokovány.
+
+## Plán vlastněných oblastí bootstrapu
+
+Experimentální architekturní objekt `bootstrap_owned_layout.c` poskytuje
+jeden plán metadat pro známé oblasti vyhrazené prostřednictvím EFI. Sdílené
+konstanty popisují současnou alokaci: jednu předávací stránku, 16 stránek
+mapy, čtyři stránky zásobníku, dvě stránky tabulek deskriptorů a 32 stránek
+stránkovacích tabulek. Zavaděč používá sdílené počty stránek; nativní vstup
+ověřuje adresy mapy a zásobníku podle plánu a konstrukce vlastních tabulek
+používá tento plán pro oblast tabulek i hranice zásobníku. Hostitelský test
+ověřuje skutečné posuny oblastí a dosavadní oprávnění všech stránek. QEMU
+nyní vyžaduje samostatný marker `OWNED REGION PLAN`. Plán nealokuje novou
+paměť ani nevytváří mapování konvenční paměti firmwaru. Sjednocuje pouze
+dříve vyhrazené experimentální oblasti, nikoli produkční rozložení VM.
