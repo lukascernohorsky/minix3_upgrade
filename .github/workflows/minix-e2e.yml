@@ -46,7 +46,7 @@ permissions:
 env:
   JOBS: '2'
   FULL_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
-  EXTENDED_CI: ${{ inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
+  EXTENDED_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
   MINIX_REQUIRE_UEFI_ACPI: '1'
   MINIX_REQUIRE_RTC: '1'
@@ -94,7 +94,7 @@ jobs:
             echo "extended=$EXTENDED_CI"
             echo "publish=$(yesif test "$targeted" = false)"
             echo "publish_failed=$REQUEST_FAILED_IMAGES"
-            echo "bios_usb=$(yesif test "$REQUEST_BIOS_USB" = true)"
+            echo "bios_usb=$(if full || [[ "$REQUEST_BIOS_USB" == true ]]; then echo true; else echo false; fi)"
             echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true ]]; then echo true; else echo false; fi)"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
