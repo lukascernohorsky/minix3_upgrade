@@ -348,3 +348,28 @@ Výstupy `consumer/core-consumer.32.rel` a
 `consumer/core-consumer.64.rel` nemají vstupní bod. Nikdy se nespouštějí,
 nevolají žádnou funkci, nezakládají relaci ani nespouštějí hardware;
 zbývající závislosti cílových knihoven tím nejsou kvalifikovány.
+
+### Samostatné cílové bitové funkce libc
+
+Samostatný archiv bmake sestavuje stávající C implementace
+`ffs`, `ffsl`, `ffsll`, `popcount32` a `popcount64` ze
+společné libc bez hlaviček hostitele a bez startovacích objektů.
+Používá stejný pohled cílových hlaviček jako přenositelné části
+ovladačů. Z kořene repozitáře:
+
+```sh
+mkdir -p ../obj.libc-bits
+sh releasetools/build_x86_libc_bits.sh 32 ../obj.libc-bits
+sh releasetools/build_x86_libc_bits.sh 64 ../obj.libc-bits
+```
+
+Volba `both` jedním během sestaví oba nové externí adresáře modelů.
+Pět relokovatelných objektů pro každý model je zabaleno do
+`libminix-bits.32.a` a `libminix-bits.64.a`. Sestavení ověřuje
+obsah členů, úplný index symbolů i příslušnost nativního aliasu
+`popcountl` k 32bitové nebo 64bitové implementaci.
+Typovaný test odkazuje na všech osm veřejných bitových funkcí.
+Běžné relokovatelné linkování pouze z archivu nesmí ponechat žádný
+nedefinovaný symbol; nepřipojuje libc hostitele ani startovací objekt.
+Dosavadní numerický hostitelský test zůstává samostatný; nový test se
+nespouští a nekvalifikuje celou nativní libc ani vydání.

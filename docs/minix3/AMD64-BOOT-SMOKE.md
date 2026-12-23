@@ -361,3 +361,28 @@ exports. The resulting `consumer/core-consumer.32.rel` and
 `consumer/core-consumer.64.rel` contain no entry point. They are never
 executed; no function is called, no session or hardware is started, and
 remaining target-library dependencies are not qualified.
+
+### Standalone target libc bit routines
+
+A separate bmake archive builds the existing C implementations of
+`ffs`, `ffsl`, `ffsll`, `popcount32` and `popcount64` from common
+libc without host headers or startup files. It shares the exact
+target-header view with the portable driver-core build. From the
+repository root:
+
+```sh
+mkdir -p ../obj.libc-bits
+sh releasetools/build_x86_libc_bits.sh 32 ../obj.libc-bits
+sh releasetools/build_x86_libc_bits.sh 64 ../obj.libc-bits
+```
+
+The `both` option builds both fresh external model directories in one
+run. The five relocatable objects per model are packed into
+`libminix-bits.32.a` and `libminix-bits.64.a`. The build verifies
+member bytes, complete symbol index and which member supplies the
+native-width `popcountl` alias (32-bit or 64-bit). A typed fixture
+references all eight public bit-scan and population-count names.
+The ordinary archive-only relocatable link must have no remaining
+undefined symbols, without linking host libc or a startup object.
+The existing host numeric smoke is a distinct check; the new fixture
+is not executed and does not qualify a complete native libc or release.

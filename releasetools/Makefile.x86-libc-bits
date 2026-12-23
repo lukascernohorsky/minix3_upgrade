@@ -1,0 +1,56 @@
+# A standalone archive of the existing portable common libc bit routines.
+# Not a replacement libc or a complete native userland.
+.if !defined(SRCROOT) || !defined(BITS) || !defined(MODEL_HEADERS)
+.error SRCROOT, MODEL_HEADERS and BITS (32 or 64) are required
+.elif ${BITS} != 32 && ${BITS} != 64
+.error BITS must be 32 or 64
+.endif
+
+CC?=cc
+AR?=ar
+LD?=ld
+.if ${BITS} == 32
+EMULATION=elf_i386
+.else
+EMULATION=elf_x86_64
+.endif
+BIT_SRCS=common/lib/libc/string/ffs.c common/lib/libc/string/ffsl.c \
+    common/lib/libc/string/ffsll.c common/lib/libc/string/popcount32.c \
+    common/lib/libc/string/popcount64.c
+BIT_CFLAGS=-m${BITS} -std=gnu99 -O2 -Wall -Wextra -Werror \
+    -ffreestanding -fno-builtin -fno-pic -fno-pie -nostdinc \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"${MODEL_HEADERS}" -I"${SRCROOT}/minix/include" \
+    -I"${SRCROOT}/include" -I"${SRCROOT}/sys"
+OBJS=${BIT_SRCS:T:R:S/$/.${BITS}.o/}
+ARCHIVE=libminix-bits.${BITS}.a
+CONSUMER=consumer/libc-bits.${BITS}.o
+LINK=consumer/libc-bits.${BITS}.rel
+all: ${LINK}
+
+${ARCHIVE}: ${OBJS} ${SRCROOT}/releasetools/Makefile.x86-libc-bits
+	rm -f "${.TARGET}.tmp"
+	${AR} rcsD "${.TARGET}.tmp" ${OBJS}
+	mv "${.TARGET}.tmp" "${.TARGET}"
+
+${CONSUMER}: ${SRCROOT}/releasetools/x86_libc_bits_consumer.c \
+    ${SRCROOT}/releasetools/Makefile.x86-libc-bits
+	mkdir -p consumer
+	${CC} ${BIT_CFLAGS} -DTEST_BITS=${BITS} -MMD -MP -MF "${.TARGET}.d" \
+	    -c "${.ALLSRC:[1]}" -o "${.TARGET}"
+.if exists(${CONSUMER}.d)
+.include "${CONSUMER}.d"
+.endif
+
+# Normal archive extraction: no host libc, no startup object or executable.
+${LINK}: ${CONSUMER} ${ARCHIVE}
+	${LD} -m "${EMULATION}" -r ${CONSUMER} ${ARCHIVE} -o "${.TARGET}"
+
+.for src in ${BIT_SRCS}
+${src:T:R}.${BITS}.o: ${SRCROOT}/${src} ${SRCROOT}/releasetools/Makefile.x86-libc-bits
+	${CC} ${BIT_CFLAGS} -MMD -MP -MF "${.TARGET}.d" -c "${.ALLSRC:[1]}" -o "${.TARGET}"
+.if exists(${src:T:R}.${BITS}.o.d)
+.include "${src:T:R}.${BITS}.o.d"
+.endif
+.endfor
+.PHONY: all

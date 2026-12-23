@@ -34,23 +34,13 @@ trap 'exit 1' HUP INT TERM
 sh "$root/releasetools/bootstrap_nbmake.sh" "$work"
 for bits in $models; do
     case "$bits" in
-        32) name=obj.i386; machine="Intel 80386"; arch=i386; minixarch=i386 ;;
-        64) name=obj.amd64; machine="Advanced Micro Devices X86-64"; arch=amd64; minixarch=x86_64 ;;
+        32) name=obj.i386; machine="Intel 80386" ;;
+        64) name=obj.amd64; machine="Advanced Micro Devices X86-64" ;;
     esac
     objdir="$out/$name"
     mkdir "$objdir"
     inc="$objdir/target-headers"
-    mkdir -p "$inc/machine"
-    for dir in sys/arch/"$arch"/include minix/include/arch/"$minixarch"/include; do
-        for header in "$root/$dir/"*; do
-            ln -sf "$header" "$inc/machine/${header##*/}"
-        done
-    done
-    ln -s "$root/sys/arch/x86/include" "$inc/x86"
-    if [ "$bits" = 32 ]; then
-        ln -s "$root/sys/arch/i386/include" "$inc/i386"
-    fi
-    ln -s "$root/sys/sys/stdint.h" "$inc/stdint.h"
+    sh "$root/releasetools/prepare_x86_model_headers.sh" "$bits" "$inc"
     (
         cd "$objdir"
         unset MAKEFLAGS MAKEOBJDIR MAKEOBJDIRPREFIX
