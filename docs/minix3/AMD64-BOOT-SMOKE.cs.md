@@ -1,0 +1,108 @@
+# Experimentální test ukončení EFI a vstupu do ELF64 payloadu amd64
+
+[English](AMD64-BOOT-SMOKE.md)
+
+Izolovaný vývojový test je záměrně malý krok k nativnímu bootu MINIXu na
+amd64. Nejde o jádro, release ani instalátor. Nemění kvalifikační podmínku
+amd64 v `build.sh`, sestavení ani zavaděč i386.
+
+## Spuštění
+
+S GCC pro x86-64 a GNU binutils (emulace ELF x86-64 a i386pep):
+
+```sh
+sh releasetools/test_amd64_efi_smoke.sh --build-only
+```
+
+Vytvoří samostatný nativní freestanding ELF64 payload nezávislý na umístění,
+s jedním segmentem pro čtení a spouštění, bez interpreteru, dynamických
+relokací a nevyřešených importů. Tento *známý testovací obraz* vloží do
+objektu EFI zavaděče, který zlinkuje jako ELF64 i PE32+ (formát x64 UEFI).
+Ověří formáty, vstupní bod EFI a relokaci DIR64. To samo neprokazuje běh.
+
+Pro test běhu je potřeba `qemu-system-x86_64` a OVMF bez Secure Boot,
+včetně odpovídajícího obrazu proměnných. V Debianu/Ubuntu poskytují tyto
+závislosti balíčky `qemu-system-x86` a `ovmf`. Spuštění:
+
+```sh
+sh releasetools/test_amd64_efi_smoke.sh --qemu
+```
+
+Pokud dvojice obrazů firmwaru není ve standardním umístění, použijeme
+`OVMF_CODE` a `OVMF_VARS` (obě proměnné musí být zadány). Proměnnou `QEMU`
+lze vybrat jinou binárku. Test používá TCG a jedno vCPU; nepřistupuje ke
+skutečnému disku ani síti a uklidí vlastní dočasný EFI svazek, kopii proměnných
+firmwaru i QEMU proces. Do 90 sekund musí zachytit tyto řádky v tomto pořadí:
+
+```text
+MINIX AMD64 EFI SMOKE: ENTRY
+MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
+MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
+MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
+MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
+```
+
+Chybějící závislosti, neúspěšný build či chybějící řádky znamenají selhání.
+Vstup EFI ověří hlavičku vloženého ELF a jeho jednostránkový segment.
+Vyžádá přes EFI AllocatePages samostatnou oblast pro kód a pro data,
+která obsahuje záznam handoff, omezenou oblast mapy paměti 64 KiB a zásobník
+16 KiB, pevnou oblast 32 stránek pro tabulky a dvě stránky pro CPU deskriptory. Alokace předcházejí GetMemoryMap; ExitBootServices použije její klíč
+při nejvýše třech pokusech bez nové alokace. Po úspěšném ukončení už nejsou
+volány služby firmwaru. Přerušení zůstávají zakázána. Samostatný ELF64
+payload běží na rezervovaném zásobníku SysV, zkontroluje jeho hranice a
+potvrdí pokrytí rezervovaných rozsahů kódu a dat v mapě paměti, vypíše
+řádek o vlastnictví. Poté vytvoří vlastní čtyřúrovňové identity tabulky pouze
+pro rezervované stránky (kód RX, zásobník RW/NX, metadata a tabulky read-only/NX).
+Hostitelský test ověřuje skutečný konstruktor tabulek a oprávnění bez aktivace.
+Pouze v QEMU payload po kontrole režimu CPU zapne NX a supervisor write
+protection, aktivuje vlastní tabulky, ověří CR3 a položky kódu a zásobníku,
+vypíše řádek o přepnutí tabulek. Poté zavede vlastní minimální GDT a IDT,
+ověří GDTR/IDTR a CS/SS, vyvolá jediný softwarový vektor v ring-0 a ověří
+testovací hodnotu po návratu IRETQ. Teprve poté vypíše poslední řádek a zastaví se.
+Hostitelský test ověřuje formát deskriptorů bez jejich instalace; jejich stránky
+jsou po přepnutí tabulek read-only/NX. Neaktivují se hardwarová přerušení, TSS,
+uživatelský režim ani obecné obsluhy výjimek. Nevrací se do firmwaru. Nemění paměťovou ochranu
+firmwaru ani nepřijímá libovolné ELF soubory.
+
+## Další kroky
+
+Test zpočátku používá mapování ponechaná OVMF, pak jen vlastní omezené
+identity tabulky. Nejde o tabulky VM MINIXu.
+Prokazuje omezený přechod od firmwaru, předání mapy se zásobníkem a přepnutí
+vlastního mapování a jeden lokální návrat z přerušení,
+nikoli alokaci paměti či obsluhu přerušení MINIXem. Produkční zavaděč musí
+zavést skutečné nativní ELF64 jádro MINIXu, předat správné boot informace
+a inicializovat vlastní správu paměti a CPU. Poté zbývá VM, přerušení, kontexty,
+nativní služby a IPC. Dosavadní zavaděč i386 EFI stále načítá původní ELF32
+jádro. Ani úspěšný smoke test neznamená úspěšný boot nativního jádra MINIXu.
+Experiment je určen pouze pro QEMU.
+
+## Základ architektury jádra
+
+Nativní formáty deskriptorů a jejich čisté konstruktory spolu s konstantami
+čtyřúrovňového stránkování jsou nyní v
+`minix/kernel/arch/x86_64/include/bootstrap_tables.h` a
+`bootstrap_paging.h`. Experimentální program i hostitelské testy používají
+stejné hlavičky; test deskriptoru ověřuje také syntetickou adresu nad 4 GiB,
+aniž by ji dereferencoval nebo spouštěl. Vlastnictví paměti, pravidla
+mapování, testovací obsluha a aktivace procesoru zůstávají součástí
+experimentu. Produkční sestavení jádra zatím tyto hlavičky nepoužívá.
+
+## Experimentální cíl sestavení architektury
+
+Nativní vstup a linkerový skript jsou nyní v
+`minix/kernel/arch/x86_64/experimental/`. Samostatný cíl vytvoří testovací
+ELF bez konstrukce EFI obrazu:
+
+```sh
+out=$(mktemp -d)
+sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh "$out"
+readelf -h "$out/payload.elf"
+```
+
+Stávající EFI test používá stejný cíl. Sestavuje pouze známý kód repozitáře
+a odmítá přepsat existující výstup. Linker vynucuje jednostránkový
+spustitelný obraz bez zapisovatelných dat nebo BSS; sestavení ověří ELF64,
+nevyřešené symboly, relokace a jediný zaváděný segment. Jde o nezávislý
+experiment, nikoli odemčení produkčního cíle `build.sh`. Nepoužívá Python
+ani GRUB.

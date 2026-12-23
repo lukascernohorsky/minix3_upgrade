@@ -1,0 +1,112 @@
+# Experimental amd64 EFI exit and ELF64 payload smoke test
+
+[Czech](AMD64-BOOT-SMOKE.cs.md)
+
+This isolated development test is a deliberately small step toward native
+amd64 MINIX boot. It is not a kernel, release or installer. It does not relax
+`build.sh`'s amd64 qualification gate or change the i386 build or bootloader.
+
+## Run
+
+With x86-64 GCC and GNU binutils (ELF x86-64 and i386pep emulations):
+
+```sh
+sh releasetools/test_amd64_efi_smoke.sh --build-only
+```
+
+This builds a separate freestanding, position-independent ELF64 payload with
+one read/execute segment, no interpreter, dynamic relocations or unresolved
+imports. It embeds this *known test image* in the native EFI loader object
+and links the latter as ELF64 and PE32+ (the format used by x64 UEFI).
+The script verifies these formats and the EFI entry and DIR64 relocation.
+These checks are not execution proof.
+
+For runtime qualification, install `qemu-system-x86_64` and non-Secure-Boot
+OVMF firmware, including the matching variable-store image. On Debian/Ubuntu
+these are provided by the `qemu-system-x86` and `ovmf` packages. Run:
+
+```sh
+sh releasetools/test_amd64_efi_smoke.sh --qemu
+```
+
+If the matching firmware pair is not at a standard location, specify it with
+`OVMF_CODE` and `OVMF_VARS` (both required). `QEMU` can select an alternate
+QEMU executable. The fixture automatically selects TCG and one vCPU; it uses
+no real disk or network and cleans up its own temporary volume, copied firmware
+variables and QEMU process. Within 90 seconds it must observe these exact
+serial lines **in order**:
+
+```text
+MINIX AMD64 EFI SMOKE: ENTRY
+MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
+MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
+MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
+MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
+```
+
+Missing dependencies, failed build or missing markers fail the test. The EFI
+entry validates the embedded test ELF header and one-page segment. It obtains
+separate code and data regions through EFI AllocatePages; the latter includes
+a handoff record, bounded 64 KiB memory-map buffer, 16 KiB stack and fixed
+32-page table arena and two descriptor-table pages. All
+allocations precede GetMemoryMap; ExitBootServices uses that map's key and
+retries a rejected key up to three total attempts, without allocating again.
+After successful exit there are no firmware calls. Interrupts stay disabled;
+the independent ELF64 payload runs on the reserved SysV stack, checks stack
+bounds and confirms the map covers its reserved code/data ranges before
+printing the ownership marker. It then builds private four-level identity
+tables for only the reserved code and data pages (RX code, RW/NX stack,
+read-only/NX handoff, map and table pages). The host-only fixture checks the
+actual table builder and permissions without activating it. In QEMU only,
+after checking the CPU mode, the payload enables NX and supervisor write
+protection, selects its own tables, checks CR3 and the code/stack leaves,
+and emits the private-table marker. It then installs its own minimal GDT and
+IDT, checks GDTR/IDTR and CS/SS, invokes one ring-0 software vector and
+checks the value returned via IRETQ before the last marker and halt. The host
+fixture validates descriptor bytes without installing tables. CPU descriptor
+pages are read-only/NX after the table switch; no hardware interrupts,
+TSS, user mode or general exception handlers are enabled. It does not return to firmware. No
+firmware memory-protection change is made; arbitrary ELF files are not input.
+
+## Next steps
+
+The test initially uses mappings left by OVMF, then only its own bounded
+identity tables. These are not MINIX VM page tables. It proves
+only this bounded firmware-exit, memory-map/stack handoff and private
+translation switch and one local interrupt return, not
+memory allocation or interrupt handling by MINIX. A production loader must
+load the actual native ELF64 MINIX kernel, pass its proper boot information
+and initialize kernel-owned memory and CPU state. Then bring up VM, interrupts,
+context interfaces and native services/IPC. The current i386 EFI loader still
+targets the established ELF32 kernel. A successful smoke must not be described
+as a successful native MINIX kernel boot. The experiment is for QEMU only.
+
+## Kernel architecture scaffolding
+
+The native descriptor formats and their pure constructors, as well as native
+four-level page-table constants, now live under
+`minix/kernel/arch/x86_64/include/bootstrap_tables.h` and
+`bootstrap_paging.h`. The same headers are compiled by the fixture and
+its host tests; the descriptor fixture also verifies a synthetic offset
+above 4 GiB without executing or dereferencing it. Storage ownership,
+mapping policy, the test handler and CPU activation remain experimental
+smoke code. Neither header is wired into the production kernel build yet.
+
+## Experimental architecture build target
+
+The known freestanding native entry and linker script now reside in
+`minix/kernel/arch/x86_64/experimental/`. The standalone architecture
+builder can produce the test ELF without constructing the EFI image:
+
+```sh
+out=$(mktemp -d)
+sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh "$out"
+readelf -h "$out/payload.elf"
+```
+
+The existing EFI harness calls this same target. It builds only the known
+in-tree code, and refuses an existing output file. The linker enforces a
+one-page read/execute image, with no writable data or BSS; the build verifies
+native ELF64 format, absence of unresolved imports and final relocations, and
+the single load segment. This new target is experimental and independent
+of the gated production `build.sh` target. It uses no Python or GRUB.

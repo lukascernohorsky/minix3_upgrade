@@ -1,0 +1,136 @@
+#!/bin/sh
+# Experimental EFI entry smoke only; not a native MINIX kernel/release.
+set -eu
+LC_ALL=C
+export LC_ALL
+cd "$(dirname "$0")/.."
+mode=${1:---build-only}
+case "$mode" in
+    --build-only|--qemu) ;;
+    *) echo "usage: $0 [--build-only|--qemu]" >&2; exit 2 ;;
+esac
+[ "$#" -le 1 ] || exit 2
+work=$(mktemp -d)
+qpid=
+cleanup()
+{
+    if [ -n "$qpid" ]; then
+        kill "$qpid" 2>/dev/null || :
+        wait "$qpid" 2>/dev/null || :
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+# Build a distinct position-independent ELF64 payload, then embed it in
+# the native EFI application. No arbitrary file input is accepted.
+compile()
+{
+    ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding \
+        -fno-stack-protector -fno-asynchronous-unwind-tables \
+        -fno-unwind-tables -fno-builtin -mno-red-zone -fpie -fno-ident -I minix/kernel/arch/x86_64/include "$@"
+}
+sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh "$work"
+${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+    -I minix/kernel/arch/x86_64/include \
+    releasetools/amd64_boot_smoke/cpu_tables.c \
+    releasetools/amd64_boot_smoke/cpu_tables_test.c -o "$work/cpu-test"
+"$work/cpu-test"
+${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+    -I minix/kernel/arch/x86_64/include \
+    releasetools/amd64_boot_smoke/private_paging.c \
+    releasetools/amd64_boot_smoke/private_paging_test.c -o "$work/pt-test"
+"$work/pt-test"
+${CC:-cc} -m64 -c -x assembler-with-cpp "-DPAYLOAD_FILE=\"$work/payload.elf\"" \
+    releasetools/amd64_boot_smoke/embed.S -o "$work/embed.o"
+${CC:-cc} -m64 -c releasetools/amd64_boot_smoke/handoff.S -o "$work/handoff.o"
+compile -fshort-wchar -DGNU_EFI_USE_MS_ABI \
+    -I sys/external/bsd/gnu-efi/dist/inc \
+    -c releasetools/amd64_boot_smoke/entry.c -o "$work/entry.o"
+${LD:-ld} -m elf_x86_64 -e efi_main -nostdlib --fatal-warnings \
+    -o "$work/entry.elf" "$work/entry.o" "$work/embed.o" "$work/handoff.o"
+${READELF:-readelf} -h "$work/entry.elf" > "$work/elf.txt"
+grep -Eq 'Class:[[:space:]]+ELF64' "$work/elf.txt"
+grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64' "$work/elf.txt"
+grep -Eq 'Type:[[:space:]]+EXEC' "$work/elf.txt"
+${READELF:-readelf} -l "$work/entry.elf" > "$work/elf-load.txt"
+! grep -q INTERP "$work/elf-load.txt"
+${NM:-nm} -u "$work/entry.elf" > "$work/elf-undefined.txt"
+[ ! -s "$work/elf-undefined.txt" ]
+
+mkdir -p "$work/esp/EFI/BOOT"
+image="$work/esp/EFI/BOOT/BOOTX64.EFI"
+${LD:-ld} -mi386pep --subsystem 10 --entry efi_main \
+    --enable-reloc-section --no-insert-timestamp -nostdlib \
+    --fatal-warnings -o "$image" "$work/entry.o" "$work/embed.o" "$work/handoff.o"
+${OBJDUMP:-objdump} -p "$image" > "$work/pe.txt"
+grep -Fq 'file format pei-x86-64' "$work/pe.txt"
+grep -Eq 'Magic[[:space:]]+020b' "$work/pe.txt"
+grep -Eq 'Subsystem[[:space:]]+0000000a[[:space:]]+\(EFI application\)' "$work/pe.txt"
+grep -Eq 'AddressOfEntryPoint[[:space:]]+0*[1-9a-fA-F][0-9a-fA-F]*' "$work/pe.txt"
+grep -Eq 'DIR64' "$work/pe.txt"
+! grep -q 'DLL Name:' "$work/pe.txt"
+echo 'PASS: separate relocation-free ELF64 payload, native ELF64 loader object and PE32+ EFI application'
+if [ "$mode" = --build-only ]; then
+    echo 'Runtime not requested; EFI entry not yet executed.'
+    exit 0
+fi
+
+# QEMU is required for this mode, not a silently skipped test. Custom
+# firmware paths must be supplied as a matching code+variable pair.
+qemu=${QEMU:-qemu-system-x86_64}
+command -v "$qemu" >/dev/null 2>&1 || { echo 'QEMU unavailable' >&2; exit 1; }
+code=${OVMF_CODE:-}
+vars=${OVMF_VARS:-}
+if [ -z "$code" ] && [ -z "$vars" ]; then
+    for dir in /usr/share/OVMF /usr/share/edk2/ovmf; do
+        for suffix in _4M ''; do
+            if [ -r "$dir/OVMF_CODE$suffix.fd" ] && [ -r "$dir/OVMF_VARS$suffix.fd" ]; then
+                code="$dir/OVMF_CODE$suffix.fd"
+                vars="$dir/OVMF_VARS$suffix.fd"
+                break 2
+            fi
+        done
+    done
+fi
+[ -n "$code" ] && [ -n "$vars" ] && [ -r "$code" ] && [ -r "$vars" ] || {
+    echo 'Matching non-Secure-Boot OVMF_CODE and OVMF_VARS images required' >&2
+    exit 1
+}
+cp "$vars" "$work/vars.fd"
+# No physical disk, network, installer or i386 release; temporary EFI
+# volume and copied OVMF variable store only. QEMU TCG works without KVM.
+"$qemu" -machine q35,accel=tcg -cpu qemu64 -smp 1 -m 256 \
+    -display none -monitor none -net none -no-reboot -no-shutdown \
+    -drive "if=pflash,format=raw,readonly=on,file=$code" \
+    -drive "if=pflash,format=raw,file=$work/vars.fd" \
+    -drive "if=ide,format=raw,file=fat:rw:$work/esp" \
+    -serial "file:$work/serial.log" > "$work/qemu.log" 2>&1 &
+qpid=$!
+count=0
+while [ "$count" -lt 90 ]; do
+    if [ -f "$work/serial.log" ] && tr -d '\r' < "$work/serial.log" | awk '
+        $0 == "MINIX AMD64 EFI SMOKE: ENTRY" && state == 0 { state = 1; next }
+        $0 == "MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES" && state == 1 { state = 2; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP" && state == 2 { state = 3; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE" && state == 3 { state = 4; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN" && state == 4 { state = 5 }
+        END { exit (state != 5) }'; then
+        echo 'PASS: native EFI entry, firmware exit and owned ELF64 payload stack/map, private tables and local interrupt in QEMU (one vCPU)'
+        tr -d '\r' < "$work/serial.log" | grep -Fx \
+            -e 'MINIX AMD64 EFI SMOKE: ENTRY' \
+            -e 'MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES' \
+            -e 'MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP' \
+            -e 'MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE' \
+            -e 'MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN'
+        exit 0
+    fi
+    kill -0 "$qpid" 2>/dev/null || break
+    sleep 1
+    count=$((count + 1))
+done
+cat "$work/qemu.log" >&2
+[ ! -f "$work/serial.log" ] || cat "$work/serial.log" >&2
+echo 'FAIL: did not observe the ordered EFI entry, firmware exit and ELF64 owned stack/map, private table and interrupt markers' >&2
+exit 1
