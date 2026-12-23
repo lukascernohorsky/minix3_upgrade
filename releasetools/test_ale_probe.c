@@ -6,13 +6,17 @@
 #include <stdio.h>
 #include <string.h>
 #include "ale_probe.h"
+#include "ale_queue.h"
 
 struct fake {
     uint32_t registers[ALE_MMIO_MIN / 4];
     unsigned int writes, delay_calls, master_polls, mdio_calls;
-    unsigned int bmsr_reads, ssr_reads;
+    unsigned int bmsr_reads, ssr_reads, bmcr_reads;
+    unsigned int aner_reads, local_reads, partner_reads;
     uint16_t bmsr, bmcr, ssr, phyid1, phyid2;
+    uint16_t aner, local, partner;
     int link_latch_low, link_changes, link_flaps;
+    int media_changes, control_changes, autoneg_restarts;
     int bad_reset, bad_mdio, bad_vpd;
 };
 
@@ -34,10 +38,23 @@ static uint32_t read32(void *cookie, uint32_t off)
             switch (reg) {
             case ALE_MDIO_PHYID1: *p = f->phyid1; break;
             case ALE_MDIO_PHYID2: *p = f->phyid2; break;
-            case ALE_MDIO_BMCR: *p = f->bmcr; break;
+            case ALE_MDIO_BMCR:
+                ++f->bmcr_reads;
+                *p = f->bmcr;
+                if (f->control_changes && f->bmcr_reads == 2)
+                    *p &= ~ALE_BMCR_AUTOEN;
+                break;
+            case ALE_MDIO_ANER: ++f->aner_reads; *p = f->aner; break;
+            case ALE_MDIO_ANAR: ++f->local_reads; *p = f->local; break;
+            case ALE_MDIO_ANLPAR:
+                ++f->partner_reads;
+                *p = f->partner;
+                break;
             case ALE_MDIO_ATPHY_SSR:
                 ++f->ssr_reads;
                 *p = f->ssr;
+                if (f->media_changes && f->ssr_reads == 2)
+                    *p = (*p & ~ALE_ATPHY_SSR_SPEED_MASK) | ALE_ATPHY_SSR_100;
                 break;
             case ALE_MDIO_BMSR:
                 ++f->bmsr_reads;
@@ -46,10 +63,16 @@ static uint32_t read32(void *cookie, uint32_t off)
                     (f->link_changes && f->bmsr_reads >= 3) ||
                     (f->link_flaps && f->bmsr_reads == 3))
                     *p &= ~ALE_BMSR_LINK;
+                if (f->autoneg_restarts && f->bmsr_reads == 3)
+                    *p &= ~ALE_BMSR_ACOMP;
                 break;
             default: assert(0);
             }
         } else {
+            /* The existing PHY analog initialization writes only debug
+             * registers. New negotiation diagnostics must remain reads.
+             */
+            assert(reg == 0x1dU || reg == 0x1eU);
             *p = 0;
         }
     } else if (off == ALE_TWSI_CTRL && !f->bad_vpd) {
@@ -96,6 +119,9 @@ static struct ale_io init(struct fake *f)
     f->phyid1 = 0x004d;
     f->phyid2 = 0xd072;
     f->bmcr = ALE_BMCR_AUTOEN;
+    f->aner = ALE_ANER_LPAN;
+    f->local = ALE_AN_CSMA | ALE_AN_PAUSE_SYM;
+    f->partner = ALE_AN_CSMA | ALE_AN_PAUSE_SYM | ALE_ANLPAR_ACK;
     f->bmsr = 0x780d | ALE_BMSR_ACOMP;
     f->ssr = ALE_ATPHY_SSR_RESOLVED | ALE_ATPHY_SSR_DUPLEX |
         ALE_ATPHY_SSR_1000;
@@ -111,6 +137,261 @@ static struct ale_io init(struct fake *f)
     f->registers[ALE_TXQ_CFG / 4] = TXQ_CFG_ENB;
     f->registers[ALE_DMA_CFG / 4] = DMA_CFG_RXCMB_ENB | DMA_CFG_TXCMB_ENB;
     return io;
+}
+
+/* CPU-only geometry and queue bookkeeping; no device rings or data. */
+static void test_queue_plan(void)
+{
+    struct ale_queue_plan p, saved;
+    struct ale_tx_cursor c;
+    unsigned int i;
+
+    assert(ale_queue_plan_make(ALE_PLAN_TX_DEFAULT, &p) == 0);
+    assert(p.tx_entries == 256 && p.tx_usable_entries == 255);
+    assert(p.tx_ring_bytes == 4096 && p.tx_align == 8 &&
+        p.tx_max_segments == 32);
+    assert(p.rx_pages == 2 && p.rx_page_bytes == 196608);
+    assert(p.rx_backing_bytes == 198144 && p.rx_align == 32 &&
+        p.rx_max_record_bytes == 1568);
+    assert(p.cmb_bytes == 4 && p.cmb_align == 32);
+
+    assert(ale_queue_plan_make(ALE_PLAN_TX_MIN, &p) == 0);
+    assert(p.tx_ring_bytes == 512 && p.tx_usable_entries == 31 &&
+        p.tx_max_segments == 31);
+    assert(ale_queue_plan_make(ALE_PLAN_TX_MAX, &p) == 0);
+    assert(p.tx_ring_bytes == 16320 && p.tx_usable_entries == 1019);
+    saved = p;
+    assert(ale_queue_plan_make(33, &p) == EINVAL);
+    assert(memcmp(&p, &saved, sizeof(p)) == 0);
+
+    assert(ale_tx_cursor_init(32, &c) == 0);
+    assert(c.entries == 32 && !c.producer && !c.consumer && !c.pending);
+    assert(ale_tx_cursor_reserve(&c, 28) == 0);
+    assert(c.pending == 28 && c.producer == 28);
+    assert(ale_tx_cursor_retire(&c, 20) == 0);
+    assert(c.pending == 8 && c.consumer == 20);
+    assert(ale_tx_cursor_reserve(&c, 23) == 0);
+    assert(c.pending == 31 && c.producer == 19);
+    assert(ale_tx_cursor_reserve(&c, 1) == ENOSPC);
+    assert(c.pending == 31 && c.producer == 19);
+    assert(ale_tx_cursor_retire(&c, 31) == 0);
+    assert(c.pending == 0 && c.producer == 19 && c.consumer == 19);
+
+    /* Repeated ordinary reservation/retirement cycles across ring wrap. */
+    for (i = 0; i < 100; ++i) {
+        assert(ale_tx_cursor_reserve(&c, 7) == 0);
+        assert(c.pending == 7);
+        assert(ale_tx_cursor_retire(&c, 7) == 0);
+        assert(c.pending == 0 && c.consumer == c.producer);
+    }
+    assert(c.producer == (19 + 700) % 32);
+
+    /* A supported non-power-of-two geometry also wraps by its count. */
+    assert(ale_tx_cursor_init(1020, &c) == 0);
+    assert(ale_tx_cursor_reserve(&c, 1019) == 0);
+    assert(ale_tx_cursor_retire(&c, 1010) == 0);
+    assert(ale_tx_cursor_reserve(&c, 12) == 0);
+    assert(c.pending == 21 && c.producer == 11);
+    assert(ale_tx_cursor_retire(&c, 21) == 0);
+    assert(c.pending == 0 && c.producer == 11 && c.consumer == 11);
+}
+
+/* CPU-only packet FIFO preserves software packet boundaries. */
+static void test_tx_packets(void)
+{
+    struct ale_tx_packets queue;
+    uint32_t slots;
+    unsigned int i;
+
+    assert(ale_tx_packets_init(32, &queue) == 0);
+    assert(queue.packets == 0 && queue.cursor.pending == 0);
+    slots = 99;
+    assert(ale_tx_packets_peek(&queue, &slots) == ENOENT && slots == 99);
+    assert(ale_tx_packets_push(&queue, 32) == ENOSPC);
+    assert(ale_tx_packets_push(&queue, 0) == EINVAL);
+    assert(ale_tx_packets_push(&queue, 33) == EINVAL);
+    assert(queue.packets == 0 && queue.cursor.pending == 0);
+    assert(ale_tx_packets_push(&queue, 5) == 0);
+    assert(ale_tx_packets_push(&queue, 1) == 0);
+    assert(ale_tx_packets_push(&queue, 25) == 0);
+    assert(queue.packets == 3 && queue.cursor.pending == 31);
+    assert(ale_tx_packets_push(&queue, 1) == ENOSPC);
+    assert(ale_tx_packets_peek(&queue, &slots) == 0 && slots == 5);
+    assert(queue.packets == 3 && queue.cursor.pending == 31);
+    assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 5);
+    assert(ale_tx_packets_push(&queue, 3) == 0);
+    assert(queue.packets == 3 && queue.cursor.pending == 29);
+    assert(queue.cursor.producer == 2 && queue.cursor.consumer == 5);
+    assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 1);
+    assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 25);
+    assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 3);
+    assert(queue.packets == 0 && queue.cursor.pending == 0 &&
+        queue.cursor.consumer == queue.cursor.producer);
+
+    /* A one-slot packet workload can wrap the packet metadata independently
+     * of the descriptor count accounting. The FIFO remains in order.
+     */
+    for (i = 0; i < 80; ++i) {
+        assert(ale_tx_packets_push(&queue, 1) == 0);
+        assert(ale_tx_packets_push(&queue, 2) == 0);
+        assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 1);
+        assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 2);
+    }
+    assert(queue.first == (4 + 160) % 32);
+    assert(queue.cursor.consumer == (34 + 240) % 32);
+
+    /* Larger non-power-of-two rings support the default segment bound. */
+    assert(ale_tx_packets_init(1020, &queue) == 0);
+    for (i = 0; i < 100; ++i) {
+        assert(ale_tx_packets_push(&queue, 32) == 0);
+        assert(ale_tx_packets_push(&queue, 7) == 0);
+        assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 32);
+        assert(ale_tx_packets_pop(&queue, &slots) == 0 && slots == 7);
+    }
+    assert(queue.packets == 0 && queue.cursor.pending == 0);
+    assert(queue.cursor.consumer == 3900 % 1020);
+}
+
+/* CPU-only RX geometry and single-page accounting, never device data. */
+static void test_rx_geometry(void)
+{
+    struct ale_rx_record_plan r, saved;
+    struct ale_rx_page_cursor cursor;
+    unsigned int i;
+
+    assert(ale_rx_record_plan_make(0, 64, &r) == 0);
+    assert(r.record_offset == 0 && r.frame_offset == 16 &&
+        r.frame_bytes == 64 && r.frame_no_fcs_bytes == 60 &&
+        r.occupied_bytes == 96 && r.next_offset == 96 && !r.page_end);
+    assert(ale_rx_record_plan_make(96, 1518, &r) == 0);
+    assert(r.frame_bytes == 1518 && r.frame_no_fcs_bytes == 1514 &&
+        r.occupied_bytes == 1536 && r.next_offset == 1632 && !r.page_end);
+    assert(ale_rx_record_plan_make(1632, 1522, &r) == 0);
+    assert(r.frame_bytes == 1522 && r.frame_no_fcs_bytes == 1518 &&
+        r.occupied_bytes == 1568 && r.next_offset == 3200 && !r.page_end);
+    saved = r;
+    assert(ale_rx_record_plan_make(0, 9000, &r) == EINVAL);
+    assert(r.next_offset == saved.next_offset &&
+        r.frame_bytes == saved.frame_bytes);
+
+    /* Standard frames can reach the nominal page end exactly. */
+    assert(ale_rx_page_cursor_init(0, &cursor) == 0);
+    for (i = 0; i < 128; ++i) {
+        assert(ale_rx_page_cursor_advance(&cursor, 1518, &r) == 0);
+        assert(cursor.page == 0 && cursor.next_offset == (i + 1U) * 1536);
+    }
+    assert(cursor.finished && cursor.next_offset == 196608 && r.page_end);
+    saved = r;
+    assert(ale_rx_page_cursor_advance(&cursor, 1518, &r) == ENOSPC);
+    assert(r.next_offset == saved.next_offset && cursor.page == 0);
+
+    /* A final tagged frame can also extend into the separately sized
+     * backing tail; the logical cursor stops rather than recycling.
+     */
+    assert(ale_rx_page_cursor_init(1, &cursor) == 0);
+    for (i = 0; i < 125; ++i)
+        assert(ale_rx_page_cursor_advance(&cursor, 1522, &r) == 0);
+    assert(!cursor.finished && cursor.next_offset == 196000);
+    assert(ale_rx_page_cursor_advance(&cursor, 1522, &r) == 0);
+    assert(cursor.finished && cursor.next_offset == 197568 &&
+        r.page_end && cursor.page == 1);
+    assert(ale_rx_record_plan_make(196608 - 32, 1522, &r) == 0);
+    assert(r.next_offset == 198144 && r.page_end);
+
+    assert(ale_rx_page_cursor_init(0, &cursor) == 0);
+    assert(!cursor.finished && cursor.next_offset == 0 && cursor.page == 0);
+    saved = r;
+    assert(ale_rx_page_cursor_advance(&cursor, 9000, &r) == EINVAL);
+    assert(cursor.next_offset == 0 && !cursor.finished &&
+        r.next_offset == saved.next_offset);
+}
+
+/* Ordinary full-duplex copper base-page pause resolution matrix. */
+static void test_pause_status(void)
+{
+    struct fake f;
+    struct ale_io io;
+    struct ale_info info;
+    unsigned int local, partner;
+    static const uint16_t advertise[] = {
+        0, ALE_AN_PAUSE_SYM, ALE_AN_PAUSE_ASYM,
+        ALE_AN_PAUSE_SYM | ALE_AN_PAUSE_ASYM
+    };
+    static const enum ale_pause_state expected[4][4] = {
+        {ALE_PAUSE_NONE, ALE_PAUSE_NONE, ALE_PAUSE_NONE, ALE_PAUSE_NONE},
+        {ALE_PAUSE_NONE, ALE_PAUSE_BOTH, ALE_PAUSE_NONE, ALE_PAUSE_BOTH},
+        {ALE_PAUSE_NONE, ALE_PAUSE_NONE, ALE_PAUSE_NONE, ALE_PAUSE_TX},
+        {ALE_PAUSE_NONE, ALE_PAUSE_BOTH, ALE_PAUSE_RX, ALE_PAUSE_BOTH}
+    };
+
+    for (local = 0; local < 4; ++local) {
+        for (partner = 0; partner < 4; ++partner) {
+            io = init(&f);
+            f.local = ALE_AN_CSMA | advertise[local];
+            f.partner = ALE_AN_CSMA | ALE_ANLPAR_ACK | advertise[partner];
+            assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+            assert(info.media == ALE_MEDIA_RESOLVED &&
+                info.pause == expected[local][partner]);
+            assert(f.local_reads == 1 && f.partner_reads == 1);
+        }
+    }
+
+    io = init(&f);
+    f.ssr &= ~ALE_ATPHY_SSR_DUPLEX;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.pause == ALE_PAUSE_NOT_APPLICABLE && f.aner_reads == 0);
+
+    io = init(&f);
+    f.bmcr = ALE_BMCR_FDX; /* manually selected 10 Mbps full-duplex link */
+    f.ssr = ALE_ATPHY_SSR_RESOLVED | ALE_ATPHY_SSR_DUPLEX | ALE_ATPHY_SSR_10;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.pause == ALE_PAUSE_NOT_APPLICABLE && f.aner_reads == 0);
+
+    io = init(&f);
+    f.aner = 0; /* partner does not support autonegotiation */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.pause == ALE_PAUSE_UNKNOWN && f.local_reads == 0);
+
+    io = init(&f);
+    f.partner &= ~ALE_ANLPAR_ACK; /* no qualified base-page exchange */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.pause == ALE_PAUSE_UNKNOWN);
+
+    io = init(&f);
+    f.media_changes = 1; /* re-negotiated while sample was collected */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.pause == ALE_PAUSE_UNKNOWN);
+
+    io = init(&f);
+    f.control_changes = 1;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.pause == ALE_PAUSE_UNKNOWN);
+
+    io = init(&f);
+    f.link_flaps = 1;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.pause == ALE_PAUSE_UNKNOWN);
+
+    /* A negotiation restart can be observed while the physical link is
+     * still reported up. A later completed sample does not qualify the
+     * pause direction gathered before that restart.
+     */
+    io = init(&f);
+    f.autoneg_restarts = 1;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.pause == ALE_PAUSE_UNKNOWN);
+    assert(info.phy_status & ALE_BMSR_LINK);
+
+    io = init(&f);
+    f.bmcr |= ALE_BMCR_STARTNEG;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.pause == ALE_PAUSE_UNKNOWN && f.ssr_reads == 0 &&
+        f.aner_reads == 0);
 }
 
 int main(void)
@@ -143,7 +424,10 @@ int main(void)
     assert(info.phy_status & ALE_BMSR_LINK);
     assert(info.media == ALE_MEDIA_RESOLVED && info.speed_mbps == 1000 &&
         info.full_duplex);
-    assert(f.bmsr_reads == 4 && f.mdio_calls == 18 && f.ssr_reads == 1);
+    assert(f.bmsr_reads == 4 && f.mdio_calls == 23 && f.ssr_reads == 2 &&
+        f.bmcr_reads == 2);
+    assert(info.pause == ALE_PAUSE_BOTH && f.aner_reads == 1 &&
+        f.local_reads == 1 && f.partner_reads == 1);
     assert(ale_quiesce(&io) == 0);
 
     io = init(&f);
@@ -243,6 +527,10 @@ int main(void)
     f.registers[ALE_IDLE_STATUS/4] = 1;
     assert(ale_probe_hw(&io, 0xb0, 1, &info) == ETIMEDOUT);
     assert(f.mdio_calls == 0 && f.master_polls == 0);
-    puts("Atheros L1E control-plane host fixtures passed");
+    test_queue_plan();
+    test_tx_packets();
+    test_rx_geometry();
+    test_pause_status();
+    puts("Atheros L1E control-plane and CPU queue-plan host fixtures passed");
     return 0;
 }

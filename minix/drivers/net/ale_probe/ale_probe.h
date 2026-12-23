@@ -26,6 +26,33 @@
 
  */
 
+/*
+ * Copyright (c) 1997 Manuel Bouyer.  All rights reserved.
+ *
+ * Modification to match BSD/OS 3.0 MII interface by Jason R. Thorpe,
+ * Numerical Aerospace Simulation Facility, NASA Ames Research Center.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+ * OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+ * IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+ * NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+ * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+ * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+
 /* Register subset from NetBSD if_alereg.h, revision 1.4.
  * Upstream: NetBSD/src@654655e59c0a07a220db08a3e12954e2dd33b064
  */
@@ -82,13 +109,28 @@
 #define ALE_MDIO_BMSR 1U
 #define ALE_MDIO_PHYID1 2U
 #define ALE_MDIO_PHYID2 3U
+#define ALE_MDIO_ANAR 4U
+#define ALE_MDIO_ANLPAR 5U
+#define ALE_MDIO_ANER 6U
 #define ALE_BMCR_RESET 0x8000U
 #define ALE_BMCR_LOOP 0x4000U
 #define ALE_BMCR_AUTOEN 0x1000U
 #define ALE_BMCR_PDOWN 0x0800U
 #define ALE_BMCR_ISO 0x0400U
+#define ALE_BMCR_STARTNEG 0x0200U
+#define ALE_BMCR_FDX 0x0100U
 #define ALE_BMSR_LINK 0x0004U
 #define ALE_BMSR_ACOMP 0x0020U
+
+/* IEEE 802.3 copper base-page fields, NetBSD mii.h. */
+#define ALE_AN_SELECTOR_MASK 0x001fU
+#define ALE_AN_CSMA 0x0001U
+#define ALE_AN_PAUSE_SYM 0x0400U
+#define ALE_AN_PAUSE_ASYM 0x0800U
+#define ALE_AN_REMOTE_FAULT 0x2000U
+#define ALE_ANLPAR_ACK 0x4000U
+#define ALE_ANER_LPAN 0x0001U
+#define ALE_ANER_MLF 0x0010U
 
 /* PHY register subset from NetBSD atphy.c v1.32, same pinned source.
  * Read only after matching the PHY identity, not merely the PCI ID.
@@ -122,6 +164,16 @@ enum ale_media_state {
     ALE_MEDIA_RESOLVED
 };
 
+/* Diagnostic negotiation result; never take this as MAC configuration. */
+enum ale_pause_state {
+    ALE_PAUSE_UNKNOWN,
+    ALE_PAUSE_NOT_APPLICABLE,
+    ALE_PAUSE_NONE,
+    ALE_PAUSE_RX,
+    ALE_PAUSE_TX,
+    ALE_PAUSE_BOTH
+};
+
 struct ale_info {
     uint8_t mac[6];
     uint16_t chip;
@@ -132,6 +184,7 @@ struct ale_info {
     enum ale_media_state media;
     unsigned int speed_mbps; /* zero unless media == ALE_MEDIA_RESOLVED */
     int full_duplex;
+    enum ale_pause_state pause;
     uint32_t rx_fifo;
     uint32_t tx_fifo;
     int gigabit_variant;

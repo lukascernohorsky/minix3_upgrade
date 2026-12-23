@@ -4,6 +4,12 @@
 #define USB2_DESCRIPTOR_CONFIGURATION 2U
 #define USB2_DESCRIPTOR_INTERFACE 4U
 #define USB2_DESCRIPTOR_ENDPOINT 5U
+#define USB2_HID_CLASS 3U
+#define USB2_HID_DESCRIPTOR 0x21U
+#define USB2_HID_REPORT_DESCRIPTOR 0x22U
+#define USB2_HID_PHYSICAL_DESCRIPTOR 0x23U
+#define USB2_HID_FIXED_SIZE 6U
+#define USB2_HID_SUBORDINATE_SIZE 3U
 
 enum usb2_result
 usb2_decode_configuration_header(const uint8_t *data, size_t length,
@@ -213,4 +219,80 @@ usb2_find_endpoint(const uint8_t *data, size_t length, unsigned number,
 	 * count; the stable response should contain the requested index.
 	 */
 	return USB2_TRANSFER;
+}
+
+enum usb2_result
+usb2_decode_hid_class_descriptor(const uint8_t *data, size_t length,
+    struct usb2_hid_class_descriptor *out)
+{
+	struct usb2_hid_class_descriptor hid = { 0 };
+	size_t pos;
+	unsigned i;
+	uint16_t subordinate_length;
+
+	if (!data || !out || length < USB2_HID_FIXED_SIZE)
+		return USB2_INVALID;
+	if (data[1] != USB2_HID_DESCRIPTOR || data[0] != length ||
+	    data[5] == 0 || length != USB2_HID_FIXED_SIZE +
+	    (size_t)data[5] * USB2_HID_SUBORDINATE_SIZE)
+		return USB2_TRANSFER;
+
+	hid.hid_version = (uint16_t)(data[2] | ((uint16_t)data[3] << 8));
+	hid.country_code = data[4];
+	hid.subordinate_count = data[5];
+	/* This narrow metadata helper accepts the standard mandatory
+	 * report entry first, followed by optional physical descriptor
+	 * entries. No descriptor body is read or fetched here.
+	 */
+	pos = USB2_HID_FIXED_SIZE;
+	for (i = 0; i < hid.subordinate_count;
+	    i++, pos += USB2_HID_SUBORDINATE_SIZE) {
+		subordinate_length = (uint16_t)(data[pos + 1] |
+		    ((uint16_t)data[pos + 2] << 8));
+		if (!subordinate_length)
+			return USB2_TRANSFER;
+		if (i == 0 && data[pos] == USB2_HID_REPORT_DESCRIPTOR)
+			hid.report_length = subordinate_length;
+		else if (i != 0 && data[pos] == USB2_HID_PHYSICAL_DESCRIPTOR)
+			hid.physical_count++;
+		else
+			return USB2_UNSUPPORTED;
+	}
+	*out = hid;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_find_hid_class_descriptor(const uint8_t *data, size_t length,
+    unsigned number, unsigned alternate,
+    struct usb2_hid_class_descriptor *out)
+{
+	size_t first, last, pos, found;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = find_interface_span(data, length, number, alternate,
+	    &first, &last);
+	if (result != USB2_OK)
+		return result;
+
+	/* Type 0x21 has class-specific meanings: do not mistake another
+	 * class interface's descriptor for a HID class descriptor.
+	 */
+	if (data[first + 5] != USB2_HID_CLASS)
+		return USB2_UNSUPPORTED;
+	found = last;
+	for (pos = first + data[first]; pos < last; pos += data[pos]) {
+		if (data[pos + 1] != USB2_HID_DESCRIPTOR)
+			continue;
+		if (found != last)
+			return USB2_TRANSFER;
+		found = pos;
+	}
+	if (found == last)
+		return USB2_NOT_FOUND;
+
+	return usb2_decode_hid_class_descriptor(data + found,
+	    data[found], out);
 }

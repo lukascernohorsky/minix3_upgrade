@@ -1,0 +1,57 @@
+/*
+ * CPU-only modern VirtIO balloon metadata and unit conversion helpers.
+ * MINIX BSD license. No allocation, page ownership or balloon operations.
+ */
+#ifndef MINIX_LIBVIRTIO_BALLOON_CORE_H
+#define MINIX_LIBVIRTIO_BALLOON_CORE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define VIRTIO_BALLOON_BASE_CONFIG_BYTES 8U
+#define VIRTIO_BALLOON_PAGE_BYTES UINT64_C(4096)
+#define VIRTIO_BALLOON_STAT_BYTES 10U
+#define VIRTIO_BALLOON_STAT_MAX_RECORDS 16U
+#define VIRTIO_BALLOON_STAT_BASIC_COUNT 8U
+
+enum virtio_balloon_stat_index {
+	VIRTIO_BALLOON_STAT_SWAP_IN = 0,
+	VIRTIO_BALLOON_STAT_SWAP_OUT,
+	VIRTIO_BALLOON_STAT_MAJOR_FAULTS,
+	VIRTIO_BALLOON_STAT_MINOR_FAULTS,
+	VIRTIO_BALLOON_STAT_FREE_MEMORY,
+	VIRTIO_BALLOON_STAT_TOTAL_MEMORY,
+	VIRTIO_BALLOON_STAT_AVAILABLE_MEMORY,
+	VIRTIO_BALLOON_STAT_CACHES
+};
+
+struct virtio_balloon_config_metadata {
+	uint32_t requested_pages, reported_pages;
+	uint64_t requested_bytes, reported_bytes;
+	/* Signed requested minus reported difference, for status only. */
+	int64_t difference_bytes;
+};
+
+struct virtio_balloon_statistics {
+	uint32_t valid; /* Bits indexed by enum virtio_balloon_stat_index. */
+	/* Wire values unchanged; byte counters and event counters differ. */
+	uint64_t value[VIRTIO_BALLOON_STAT_BASIC_COUNT];
+};
+
+/*
+ * Decode an independently obtained coherent modern little-endian copy of
+ * the base config fields, or an already available CPU-owned statistics
+ * sequence. The fixed 4-KiB wire unit is independent of native page size.
+ * No optional config fields, grant/VM state, device writes, statistics
+ * publication or transport activation. Raw count differences are not a
+ * memory allocation or release recommendation. Caller owns lifecycle and
+ * feature negotiation. Output is published only on success.
+ */
+uint64_t virtio_balloon_pages_to_bytes(uint32_t);
+int virtio_balloon_bytes_to_pages(uint64_t, uint32_t *);
+int virtio_balloon_config_decode(const uint8_t *, size_t,
+    struct virtio_balloon_config_metadata *);
+int virtio_balloon_statistics_decode(const uint8_t *, size_t,
+    struct virtio_balloon_statistics *);
+
+#endif

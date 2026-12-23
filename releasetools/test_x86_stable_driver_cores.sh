@@ -24,6 +24,16 @@ for spec in '32 i386 i386' '64 amd64 x86_64'; do
     ln -s "$PWD/sys/sys/stdint.h" "$inc/stdint.h"
     for src in minix/lib/libvirtio/virtio_rng_core.c \
         minix/lib/libvirtio/virtio_console_core.c \
+        minix/lib/libvirtio/virtio_9p_core.c \
+        minix/lib/libvirtio/virtio_balloon_core.c \
+        minix/lib/libvirtio/virtio_fs_core.c \
+        minix/lib/libvirtio/virtio_gpu_core.c \
+        minix/lib/libvirtio/virtio_input_core.c \
+        minix/lib/libvirtio/virtio_mem_core.c \
+        minix/lib/libvirtio/virtio_scsi_core.c \
+        minix/lib/libvirtio/virtio_snd_core.c \
+        minix/drivers/net/ale_probe/ale_queue.c \
+        minix/drivers/usb/usb2hcd/hub_metadata.c \
         minix/drivers/net/ale_probe/ale_core.c \
         minix/drivers/usb/usb2hcd/device_descriptor.c \
         minix/drivers/usb/usb2hcd/configuration_descriptor.c \
@@ -36,6 +46,11 @@ for spec in '32 i386 i386' '64 amd64 x86_64'; do
             -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes \
             -Wshadow -Wcast-qual -Werror -c "$src" -o "$obj"
         LC_ALL=C "${READELF:-readelf}" -h "$obj" | grep -Eq "Class:[[:space:]]+ELF$bits"
+        case "$bits" in
+            32) machine="Intel 80386" ;;
+            64) machine="Advanced Micro Devices X86-64" ;;
+        esac
+        LC_ALL=C "${READELF:-readelf}" -h "$obj" | grep -Eq "Machine:[[:space:]]+$machine"
         echo "ELF$bits stable driver core compiled: $src"
     done
 done

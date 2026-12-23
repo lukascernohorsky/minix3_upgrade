@@ -1,0 +1,99 @@
+/* CPU-only VirtIO balloon metadata helpers. MINIX BSD license. */
+#include <errno.h>
+#include <string.h>
+
+#include "virtio_balloon_core.h"
+
+static uint16_t
+le16(const uint8_t *p)
+{
+	return (uint16_t)p[0] | (uint16_t)p[1] << 8;
+}
+
+static uint32_t
+le32(const uint8_t *p)
+{
+	return (uint32_t)le16(p) | (uint32_t)le16(p + 2) << 16;
+}
+
+static uint64_t
+le64(const uint8_t *p)
+{
+	return (uint64_t)le32(p) | (uint64_t)le32(p + 4) << 32;
+}
+
+uint64_t
+virtio_balloon_pages_to_bytes(uint32_t pages)
+{
+	/* A uint32_t count in 4-KiB units fits in uint64_t. */
+	return (uint64_t)pages * VIRTIO_BALLOON_PAGE_BYTES;
+}
+
+int
+virtio_balloon_bytes_to_pages(uint64_t bytes, uint32_t *pages)
+{
+	uint64_t count;
+
+	if (pages == NULL || bytes % VIRTIO_BALLOON_PAGE_BYTES != 0)
+		return EINVAL;
+	count = bytes / VIRTIO_BALLOON_PAGE_BYTES;
+	if (count > UINT32_MAX)
+		return EOVERFLOW;
+
+	*pages = (uint32_t)count;
+	return 0;
+}
+
+int
+virtio_balloon_config_decode(const uint8_t *p, size_t len,
+    struct virtio_balloon_config_metadata *config)
+{
+	struct virtio_balloon_config_metadata result;
+
+	if (p == NULL || config == NULL || len != VIRTIO_BALLOON_BASE_CONFIG_BYTES)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	result.requested_pages = le32(p);
+	result.reported_pages = le32(p + 4);
+	result.requested_bytes = virtio_balloon_pages_to_bytes(result.requested_pages);
+	result.reported_bytes = virtio_balloon_pages_to_bytes(result.reported_pages);
+	/* Both byte values fit in int64_t. Report the difference without
+	 * interpreting it as an operation on guest memory.
+	 */
+	result.difference_bytes = (int64_t)result.requested_bytes -
+	    (int64_t)result.reported_bytes;
+	*config = result;
+	return 0;
+}
+
+int
+virtio_balloon_statistics_decode(const uint8_t *p, size_t len,
+    struct virtio_balloon_statistics *stats)
+{
+	struct virtio_balloon_statistics result;
+
+	if (stats == NULL || (p == NULL && len != 0) ||
+	    len % VIRTIO_BALLOON_STAT_BYTES != 0 ||
+	    len / VIRTIO_BALLOON_STAT_BYTES > VIRTIO_BALLOON_STAT_MAX_RECORDS)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	for (size_t offset = 0; offset < len; offset += VIRTIO_BALLOON_STAT_BYTES) {
+		uint16_t tag = le16(p + offset);
+		uint32_t mask;
+
+		/* Preserve only the basic wire statistics. Unknown optional
+		 * record types are not interpreted or exposed as valid.
+		 */
+		if (tag >= VIRTIO_BALLOON_STAT_BASIC_COUNT)
+			continue;
+		mask = UINT32_C(1) << tag;
+		if (result.valid & mask)
+			return EINVAL;
+		result.valid |= mask;
+		result.value[tag] = le64(p + offset + 2);
+	}
+	*stats = result;
+	return 0;
+}

@@ -6,5 +6,5 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 src="$root/minix/drivers/net/ale_probe"
 ${CC:-cc} -std=c99 -Wall -Wextra -Werror -pedantic -I "$src" \
-    "$src/ale_core.c" "$root/releasetools/test_ale_probe.c" -o "$tmp/probe"
+    "$src/ale_core.c" "$src/ale_queue.c" "$root/releasetools/test_ale_probe.c" -o "$tmp/probe"
 "$tmp/probe"
