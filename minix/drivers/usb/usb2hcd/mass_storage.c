@@ -160,6 +160,48 @@ usb2_mass_decode_capacity10(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+/* Normalize logical block geometry identically for both SCSI reply
+ * formats. No request or storage transfer policy is inferred.
+ */
+enum usb2_result
+usb2_mass_decode_logical_geometry(enum usb2_mass_capacity_format format,
+    const uint8_t *data, size_t length, struct usb2_mass_logical_geometry *out)
+{
+	struct usb2_mass_logical_geometry geometry = { 0 };
+
+	if (!data || !out)
+		return USB2_INVALID;
+	switch (format) {
+	case USB2_MASS_GEOMETRY_RC10:
+		if (length != USB2_MASS_CAPACITY10_SIZE)
+			return USB2_INVALID;
+		geometry.last_lba = big32(data);
+		/* All-ones RC10 field means the full geometry is absent. */
+		if (geometry.last_lba == UINT32_MAX)
+			return USB2_UNSUPPORTED;
+		geometry.logical_block_size = big32(data + 4);
+		break;
+	case USB2_MASS_GEOMETRY_RC16:
+		if (length != USB2_MASS_CAPACITY16_SIZE)
+			return USB2_INVALID;
+		geometry.last_lba = ((uint64_t)big32(data) << 32) | big32(data + 4);
+		geometry.logical_block_size = big32(data + 8);
+		break;
+	default:
+		return USB2_INVALID;
+	}
+	if (!geometry.logical_block_size)
+		return USB2_TRANSFER;
+	if (geometry.last_lba == UINT64_MAX)
+		return USB2_UNSUPPORTED;
+	geometry.blocks = geometry.last_lba + 1U;
+	if (geometry.blocks > UINT64_MAX / geometry.logical_block_size)
+		return USB2_UNSUPPORTED;
+	geometry.bytes = geometry.blocks * geometry.logical_block_size;
+	*out = geometry;
+	return USB2_OK;
+}
+
 /* Interpret complete READ CAPACITY(16) reply bytes as geometry only.
  * Separate from the existing restricted READ CAPACITY(10) storage path,
  * which remains unchanged. This routine builds or submits no command.
@@ -169,19 +211,19 @@ usb2_mass_decode_capacity16(const uint8_t *data, size_t length,
     struct usb2_mass_capacity16_metadata *out)
 {
 	struct usb2_mass_capacity16_metadata capacity = { 0 };
+	struct usb2_mass_logical_geometry geometry;
+	enum usb2_result result;
 
-	if (!data || !out || length != USB2_MASS_CAPACITY16_SIZE)
+	if (!out)
 		return USB2_INVALID;
-	capacity.last_lba = ((uint64_t)big32(data) << 32) | big32(data + 4);
-	capacity.logical_block_size = big32(data + 8);
-	if (!capacity.logical_block_size)
-		return USB2_TRANSFER;
-	if (capacity.last_lba == UINT64_MAX)
-		return USB2_UNSUPPORTED;
-	capacity.blocks = capacity.last_lba + 1;
-	if (capacity.blocks > UINT64_MAX / capacity.logical_block_size)
-		return USB2_UNSUPPORTED;
-	capacity.bytes = capacity.blocks * capacity.logical_block_size;
+	result = usb2_mass_decode_logical_geometry(USB2_MASS_GEOMETRY_RC16,
+	    data, length, &geometry);
+	if (result != USB2_OK)
+		return result;
+	capacity.last_lba = geometry.last_lba;
+	capacity.logical_block_size = geometry.logical_block_size;
+	capacity.blocks = geometry.blocks;
+	capacity.bytes = geometry.bytes;
 
 	capacity.logical_per_physical_exp = data[13] & 0x0fU;
 	capacity.physical_block_size = (uint64_t)capacity.logical_block_size <<

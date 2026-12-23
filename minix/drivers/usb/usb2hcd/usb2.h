@@ -347,6 +347,23 @@ struct usb2_mass_capacity16_metadata {
 enum usb2_result usb2_mass_decode_capacity16(const uint8_t *, size_t,
 	struct usb2_mass_capacity16_metadata *);
 
+/* Normalized logical geometry metadata from either complete RC10 or
+ * RC16 reply. The format is explicit; RC10's sentinel has no geometry.
+ * This is independent of the existing restricted storage I/O policy.
+ */
+enum usb2_mass_capacity_format {
+	USB2_MASS_GEOMETRY_RC10, USB2_MASS_GEOMETRY_RC16
+};
+
+struct usb2_mass_logical_geometry {
+	uint64_t last_lba, blocks, bytes;
+	uint32_t logical_block_size;
+};
+
+enum usb2_result usb2_mass_decode_logical_geometry(
+	enum usb2_mass_capacity_format, const uint8_t *, size_t,
+	struct usb2_mass_logical_geometry *);
+
 /* Narrow, read-only SCSI metadata request bytes and standard INQUIRY
  * response. Serialization fills CPU-owned memory only; no submission.
  * The future transport must independently qualify the transfer and CSW.

@@ -677,6 +677,21 @@ An advertised page is metadata only; it does not authorize or
 generate a request, access media, bind a storage device, activate
 transport, DMA or IRQ.
 
+## Stage 27: normalized SCSI logical geometry metadata
+
+The common capacity metadata helper now normalizes complete CPU-owned
+READ CAPACITY(10) and READ CAPACITY(16) replies with an explicit format,
+returning the same last logical block, block count, logical block size
+and total bytes whenever representable. RC10's all-ones sentinel does
+not supply a complete geometry. The more detailed RC16 decoder shares
+the same calculation, avoiding duplicated 64-bit arithmetic. Ordinary
+fixtures cover identical 4Kn logical geometry reported in both formats,
+a conventional 512-byte logical geometry, and a 3 TiB RC16 report.
+The established RC10 storage path and its 512-byte limit are not
+changed: the normalized result is informational, not permission to
+read, write, bind or register a medium. No command generation,
+transport, DMA or IRQ is added.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run

@@ -74,6 +74,9 @@ int main(void)
 		0, 0, 0x10, 0, 0, 0, 0xc0, 0
 	};
 	struct usb2_mass_capacity16_metadata geometry = { 0 };
+	/* Same ordinary 4Kn medium represented by a complete RC10 reply. */
+	const uint8_t rc10_4kn[] = {0, 0x3f, 0xff, 0xff, 0, 0, 0x10, 0};
+	struct usb2_mass_logical_geometry logical10 = { 0 }, logical16 = { 0 };
 	/* Synthetic serial-page display metadata, not a real unit identity. */
 	const uint8_t serial_padded[] = {
 		0, 0x80, 0, 8, 'U', 'S', 'B', ' ', '1', '2', '3', ' '
@@ -238,6 +241,31 @@ int main(void)
 	assert(usb2_mass_decode_vpd_pages(serial_plain,
 	    sizeof(serial_plain), &pages) == USB2_UNSUPPORTED &&
 	    pages.count == 1);
+	assert(usb2_mass_decode_logical_geometry(USB2_MASS_GEOMETRY_RC10,
+	    capacity16g, sizeof(capacity16g), &logical10) == USB2_OK);
+	assert(logical10.last_lba == UINT64_C(0x01ffffff) &&
+	    logical10.blocks == UINT64_C(0x02000000) &&
+	    logical10.logical_block_size == 512 &&
+	    logical10.bytes == UINT64_C(17179869184));
+	assert(usb2_mass_decode_logical_geometry(USB2_MASS_GEOMETRY_RC10,
+	    rc10_4kn, sizeof(rc10_4kn), &logical10) == USB2_OK);
+	assert(usb2_mass_decode_logical_geometry(USB2_MASS_GEOMETRY_RC16,
+	    rc16_4kn, sizeof(rc16_4kn), &logical16) == USB2_OK);
+	assert(logical10.last_lba == logical16.last_lba &&
+	    logical10.blocks == logical16.blocks &&
+	    logical10.logical_block_size == logical16.logical_block_size &&
+	    logical10.bytes == logical16.bytes &&
+	    logical16.logical_block_size == 4096 &&
+	    logical16.bytes == UINT64_C(17179869184));
+	/* Existing storage path remains limited to its original geometry. */
+	assert(usb2_mass_decode_capacity10(rc10_4kn, sizeof(rc10_4kn),
+	    &capacity) == USB2_UNSUPPORTED);
+	assert(usb2_mass_decode_logical_geometry(USB2_MASS_GEOMETRY_RC10,
+	    needs_rc16, sizeof(needs_rc16), &logical10) == USB2_UNSUPPORTED);
+	assert(logical10.logical_block_size == 4096);
+	assert(usb2_mass_decode_logical_geometry(USB2_MASS_GEOMETRY_RC16,
+	    rc16_3tib, sizeof(rc16_3tib), &logical16) == USB2_OK &&
+	    logical16.bytes == UINT64_C(3298534883328));
 	puts("USB2 BOT candidate/status, SCSI capacity, metadata requests, replies, VPD and sense passed");
 	return 0;
 }
