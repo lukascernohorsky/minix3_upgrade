@@ -15,7 +15,7 @@ EMULATION=elf_i386
 EMULATION=elf_x86_64
 .endif
 .if !defined(COHORT)
-.error COHORT (bits, strings, sort or fpclass) is required
+.error COHORT (bits, strings, sort, fpclass or disklabel) is required
 .elif ${COHORT} == "bits"
 LIBC_SRCS=common/lib/libc/string/ffs.c common/lib/libc/string/ffsl.c \
     common/lib/libc/string/ffsll.c common/lib/libc/string/popcount32.c \
@@ -43,8 +43,12 @@ LIBC_SRCS:=lib/libc/arch/${FP_ARCH}/gen/fpclassifyl.c \
     lib/libc/arch/${FP_ARCH}/gen/isinfl.c \
     lib/libc/arch/${FP_ARCH}/gen/isnanl.c \
     lib/libc/gen/signbitl_ieee754.c
+.elif ${COHORT} == "disklabel"
+# Existing libutil checksum over in-memory disk-label data only.
+# Do not link disk I/O, geometry discovery, or installer routines.
+LIBC_SRCS=lib/libutil/disklabel_dkcksum.c
 .else
-.error COHORT must be bits, strings, sort or fpclass
+.error COHORT must be bits, strings, sort, fpclass or disklabel
 .endif
 LIBC_CFLAGS=-m${BITS} -std=gnu99 -O2 -Wall -Wextra -Werror \
     -ffreestanding -fno-builtin -fno-pic -fno-pie -nostdinc \
