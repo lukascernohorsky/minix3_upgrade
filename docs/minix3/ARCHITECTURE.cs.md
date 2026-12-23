@@ -545,6 +545,24 @@ provoz v cíli. Čísla protokolů ani význam referencí
 deskriptorů nejsou přiděleny, smíšené IPC ani celé
 nativní jádro nejsou kvalifikovány.
 
+Nativní veřejná hlavička `machine/param.h` nyní poskytuje
+chybějící identitu architektury uživatelského prostoru, jednotku
+stránky 4 KiB, zarovnání zásobníku 16 bajtů a stávající
+převodní jednotku disku 512 bajtů pro společná makra
+`sys/param.h`. Referencí je amd64 param.h NetBSD 11 v revizi
+654655e59c0a07a220db08a3e12954e2dd33b064; nepřenášejí se
+adresy jádra NetBSD, limity CPU ani předpoklady rozložení VM.
+Hlavička výslovně odmítá režim překladače i386, jádro
+a samostatné prostředí; původní hlavička i ABI i386 se nemění.
+Skutečné stávající zdroje libc `basename.c` a `dirname.c`
+se překládají jako ELF32 a ELF64 s cílovými hlavičkami
+a jejich nativní objekty procházejí hostitelskými čistě
+textovými testy prázdného řetězce, kořene, jediné složky
+a koncových lomítek. Neprovádí se přístup k souborům, IPC
+ani cílový běh. Nativní převody jednotek stránek a disku
+nad 4 GiB jsou ověřeny bez zúžení. Produkční census IPC,
+všech sedm návrhů i omezení běhu zůstávají nezměněny.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
