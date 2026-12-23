@@ -254,3 +254,13 @@ Samostatný test metadat ověřuje všech 56 plánovaných stránek (jednu kódu
 hranice bez dereference. Původní jednostránkový ELF a všech jedenáct QEMU
 markerů zůstávají povinné. Na velikost je laděn pouze experimentální
 payload; nepřidává se nová alokace, mapování ani přístup.
+
+Stejný nativní objekt nyní kromě počtu stránek pod a od hranice 4 GiB výše
+uvádí počet stránek největší normalizované oblasti konvenční paměti. Jde o
+předběžnou statistiku fragmentace: mezera nebo změna atributů firmwaru
+zůstává hranicí oblasti. Experimentální payload před dosavadním markerem
+ověřuje, že největší oblast není prázdná ani větší než celý inventář.
+Hostitelské testy pokrývají obě strany hranice 4 GiB, její překročení a
+sousední oblasti s různými atributy. Žádná oblast není vybrána pro alokaci,
+mapována ani uvolňována; produkční jádro a alokátor VM tuto statistiku
+zatím nepoužívají.

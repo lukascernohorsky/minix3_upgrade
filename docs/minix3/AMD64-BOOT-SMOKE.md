@@ -265,3 +265,13 @@ at ordinary numerical addresses above 4 GiB, along with the known gap and
 end boundaries, without dereferencing any of them. The original one-page
 ELF and all eleven QEMU markers remain required. Only the experimental
 payload is size-tuned; no new allocation, mapping or access is enabled.
+
+The same native accounting object now reports the largest normalized
+conventional-memory region in pages, alongside total pages below and at/above
+4 GiB. This is a preliminary fragmentation statistic: a gap or change in
+firmware attributes remains a region boundary. The experimental payload
+checks that the reported largest region is nonempty and does not exceed the
+inventory total before the existing accounting marker. Host fixtures cover
+both sides of 4 GiB, crossing it, and adjacent regions with different
+attributes. No range is selected for allocation, mapped or reclaimed;
+the production kernel and VM allocator do not yet consume this statistic.

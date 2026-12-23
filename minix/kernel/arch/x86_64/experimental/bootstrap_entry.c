@@ -119,6 +119,8 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     struct amd64_bootstrap_memory_accounting accounting;
     if (amd64_bootstrap_memory_account(&inventory, cpu.physical_limit, &accounting) != 0 ||
         accounting.below_4g_pages + accounting.at_or_above_4g_pages != inventory.conventional_pages ||
+        !accounting.largest_region_pages ||
+        accounting.largest_region_pages > inventory.conventional_pages ||
         serial_marker("PHYSICAL MEMORY ACCOUNTING") != 0)
         halt();
     uint64_t cpu_area = layout.cpu_base;
