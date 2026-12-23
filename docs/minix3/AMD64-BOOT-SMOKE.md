@@ -215,3 +215,21 @@ not dereference or map the synthetic addresses. The actual QEMU fixture
 still maps only its own previously reserved lower-half ranges and requires
 the same successful private-table and interrupt-return evidence; supporting
 higher-half integer geometry does not enable any new mappings.
+
+## Native table-page footprint planning
+
+The architecture object `paging_budget.c` predicts the exact number of
+four-level page-table pages for the known layout: a singleton code page and
+a contiguous data range. It counts distinct prefixes at each of the three
+non-root levels and includes the root page, without reading any page
+tables. The actual private table builder now checks the predicted budget
+before constructing its existing reserved tables and requires that the
+number consumed equals the prediction. Host fixtures cover shared table
+prefixes and ordinary 2 MiB, 1 GiB and 512 GiB boundary crossings as integers.
+The existing QEMU private-table activation and interrupt-return markers
+now require this exact footprint match. No new table allocation, mappings
+or high-address accesses are enabled. The strict one-page experimental
+ELF remains in force. Serial markers share their identical prefix and suffix
+with unchanged bytes, order and failure checks; duplicate firmware-map
+size/stride checks are centralized in the inventory object, which verifies
+them before reading the known owned map.

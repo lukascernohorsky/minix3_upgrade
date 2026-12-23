@@ -1,5 +1,6 @@
 /* Host only: build/walk the exact test tables without activating them. */
 #include "private_paging.h"
+#include "paging_budget.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -22,6 +23,8 @@ main(void)
     };
     assert(smoke_build_tables(&tables, code, data) == 0);
     assert(tables.used <= SMOKE_TABLE_PAGES);
+    assert(tables.used == amd64_paging_table_budget(code, data,
+        data + SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE));
     assert(smoke_leaf(&tables, code) == (code | AMD64_BOOTSTRAP_PTE_PRESENT));
     assert(smoke_leaf(&tables, code + SMOKE_PAGE_SIZE) == 0);
     for (uint64_t page = 0; page < SMOKE_DATA_PAGES; ++page) {

@@ -531,6 +531,22 @@ and error handling, then qualify ordinary isolated target operation.
 No protocol numbers or descriptor reference semantics are assigned;
 mixed-width IPC and the full native kernel remain unqualified.
 
+A native public `machine/param.h` now supplies the missing userland
+machine identity, 4 KiB page units, 16-byte stack alignment and
+existing 512-byte disk conversion unit used by the common
+`sys/param.h` macros. The reference is NetBSD 11 amd64 param.h
+at 654655e59c0a07a220db08a3e12954e2dd33b064; no NetBSD kernel
+addresses, CPU limits or VM-layout assumptions are imported. The
+header explicitly rejects i386 compiler mode, kernel and standalone
+contexts; i386 header and ABI are unchanged. Actual existing libc
+`basename.c` and `dirname.c` now compile as ELF32 and ELF64 against
+the target headers, and their native objects pass host lexical-only
+tests for empty, root, single-component and trailing-slash strings.
+No file access, IPC or target runtime is exercised. Native page and
+disk unit calculations above 4 GiB are checked without narrowing.
+Production IPC census, all seven proposals and runtime gate remain
+unchanged.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

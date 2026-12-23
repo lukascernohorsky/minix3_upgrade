@@ -11,6 +11,17 @@
 #include "bootstrap_memory_accounting.h"
 #include <stddef.h>
 
+/* Share the unchanged serial prefix and suffix to keep the one-page test
+ * payload compact. A write failure still stops the caller. */
+static __attribute__((noinline)) int
+serial_marker(const char *body)
+{
+    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: ") != 0 ||
+        serial_write(body) != 0)
+        return -1;
+    return serial_write("\r\n");
+}
+
 static __attribute__((noreturn)) void
 halt(void)
 {
@@ -80,41 +91,35 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         info->data_base != (uintptr_t)info || info->reserved != 0 ||
         amd64_bootstrap_owned_layout(info->code_base, info->data_base, &layout) != 0 ||
         info->map_addr != layout.map_base || info->stack_base != layout.stack_base ||
-        info->map_size == 0 || info->map_size > SMOKE_MAP_BYTES ||
-        info->descriptor_size < sizeof(struct amd64_efi_memory_descriptor) ||
-        info->descriptor_size % 8 != 0 ||
-        info->map_size % info->descriptor_size != 0 ||
         info->descriptor_version != SMOKE_MEMORY_DESCRIPTOR_VERSION ||
         !amd64_bootstrap_entry_valid(entry_sp, entry_flags, info->stack_base,
             SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE) ||
         sp < info->stack_base || sp >= layout.cpu_base)
         halt();
+    /* The shared inventory checks map size, descriptor stride, offsets and
+     * count before reading the known owned map. Keep that validation in
+     * one place; region_count implies a nonempty conventional inventory. */
     if (amd64_bootstrap_inventory((const void *)(uintptr_t)info->map_addr,
         info->map_size, info->descriptor_size, info->code_base, SMOKE_PAGE_SIZE,
         info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE, &inventory) != 0 ||
-        !inventory.descriptor_count || !inventory.conventional_count ||
-        !inventory.conventional_pages || !inventory.region_count)
+        !inventory.region_count)
         halt();
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI\r\n") != 0)
-        halt();
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY\r\n") != 0)
-        halt();
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS\r\n") != 0)
-        halt();
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN\r\n") != 0)
-        halt();
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP\r\n") != 0)
+    if (serial_marker("NATIVE ENTRY ABI") != 0 ||
+        serial_marker("FIRMWARE MEMORY INVENTORY") != 0 ||
+        serial_marker("NORMALIZED MEMORY REGIONS") != 0 ||
+        serial_marker("OWNED REGION PLAN") != 0 ||
+        serial_marker("OWNED STACK AND MAP") != 0)
         halt();
     struct amd64_bootstrap_cpu_features cpu;
     if (amd64_bootstrap_cpu_probe(&cpu) != 0 ||
         !amd64_bootstrap_cpu_range(&cpu, info->code_base, SMOKE_PAGE_SIZE) ||
         !amd64_bootstrap_cpu_range(&cpu, info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE) ||
-        serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES\r\n") != 0)
+        serial_marker("NATIVE CPU FEATURES") != 0)
         halt();
     struct amd64_bootstrap_memory_accounting accounting;
     if (amd64_bootstrap_memory_account(&inventory, cpu.physical_limit, &accounting) != 0 ||
         accounting.below_4g_pages + accounting.at_or_above_4g_pages != inventory.conventional_pages ||
-        serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: PHYSICAL MEMORY ACCOUNTING\r\n") != 0)
+        serial_marker("PHYSICAL MEMORY ACCOUNTING") != 0)
         halt();
     uint64_t cpu_area = layout.cpu_base;
     struct smoke_tables tables = {
@@ -138,9 +143,9 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         (smoke_leaf(&tables, stack_page) & mask) !=
             (stack_page | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX))
         halt();
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE\r\n") != 0 ||
+    if (serial_marker("PRIVATE PAGE TABLES ACTIVE") != 0 ||
         exercise_cpu_tables(cpu_area) != 0)
         halt();
-    (void)serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN\r\n");
+    (void)serial_marker("GDT IDT AND LOCAL INTERRUPT RETURN");
     halt();
 }

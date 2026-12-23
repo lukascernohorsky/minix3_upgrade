@@ -796,3 +796,95 @@ for hdr in mcontext signal; do
     fi
     grep -q 'Native amd64 kernel/standalone .* ABI not qualified' "$work/signal-kernel.log"
 done
+
+# Public sys/param.h needs the native machine/param.h. Verify ordinary
+# unit conversions and the actual existing libc lexical path helpers.
+# No filesystem requests or target IPC are executed.
+cat > "$work/param.c" <<'C_PARAM'
+#define __EXPOSE_STACK
+#include <sys/param.h>
+#include <sys/aout_mids.h>
+_Static_assert(NBPG == 4096 && PGSHIFT == 12 && PGOFSET == 4095,
+    "common x86 page unit");
+_Static_assert(DEV_BSIZE == 512 && DEV_BSHIFT == 9, "disk conversion unit");
+_Static_assert(ctod(2U) == 16U && dtoc(16U) == 2U, "page/disk units");
+_Static_assert(ctob(3U) == 12288U && btoc(4097U) == 2U, "page units");
+_Static_assert(dbtob(3U) == 1536U && btodb(1536U) == 3U, "disk units");
+#if TEST_BITS == 64
+_Static_assert(MID_MACHINE == MID_X86_64, "native machine");
+_Static_assert(STACK_ALIGNBYTES == 15, "native stack alignment");
+_Static_assert(STACK_LEN_ALIGN(17UL, STACK_ALIGNBYTES) == 32UL,
+    "native stack length");
+_Static_assert(ctob(0x100000UL) == UINT64_C(0x100000000),
+    "preserve native width before unit conversion");
+_Static_assert(dbtob(0x800000UL) == UINT64_C(0x100000000),
+    "preserve native width before disk conversion");
+#else
+_Static_assert(MID_MACHINE == MID_I386, "unchanged i386 machine");
+#endif
+const char *native_machine = MACHINE;
+const char *native_arch = MACHINE_ARCH;
+C_PARAM
+for target in "32 i386" "64 amd64"; do
+    set -- $target
+    "${CC:-cc}" -m"$1" -std=gnu99 -Werror -Wall -Wextra -ffreestanding \
+        -DTEST_BITS="$1" -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c "$work/param.c" -o "$work/param$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/param$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    for src in basename dirname; do
+        "${CC:-cc}" -m"$1" -std=gnu99 -Werror -Wall -Wextra -ffreestanding \
+            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+            -DHAVE_BASENAME=0 -DHAVE_DIRNAME=0 \
+            -I"$work/$2" -Iminix/include -Iinclude -Isys -Ilib/libc/include \
+            -c "lib/libc/gen/$src.c" -o "$work/$src$1.o"
+        LC_ALL=C "${READELF:-readelf}" -h "$work/$src$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    done
+done
+cat > "$work/path-lexical-runtime.c" <<'C_LEXICAL_RUN'
+#include <string.h>
+char *_basename(char *);
+char *_dirname(char *);
+
+int main(void)
+{
+    char middle[] = "alpha/beta///";
+    char root[] = "///";
+    char single[] = "single";
+    char empty[] = "";
+    if (strcmp(_basename(middle), "beta") ||
+        strcmp(_dirname(middle), "alpha"))
+        return 1;
+    if (strcmp(_basename(root), "/") || strcmp(_dirname(root), "/"))
+        return 2;
+    if (strcmp(_basename(single), "single") || strcmp(_dirname(single), "."))
+        return 3;
+    if (strcmp(_basename(empty), ".") || strcmp(_dirname(empty), ".") ||
+        strcmp(_basename(0), ".") || strcmp(_dirname(0), "."))
+        return 4;
+    return 0;
+}
+C_LEXICAL_RUN
+"${CC:-cc}" -m64 -std=gnu99 -Werror -Wall -Wextra -ffreestanding \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/path-lexical-runtime.c" -o "$work/path-lexical-runtime.o"
+"${CC:-cc}" -m64 "$work/path-lexical-runtime.o" \
+    "$work/basename64.o" "$work/dirname64.o" -o "$work/path-lexical-runtime"
+"$work/path-lexical-runtime"
+echo 'Actual ELF32/ELF64 sys/param.h and libc lexical path helpers, native host smoke passed'
+
+if printf '#include <machine/param.h>\n' | "${CC:-cc}" -m32 -x c -E \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys - > "$work/param-wrong.log" 2>&1; then
+    echo 'amd64 param accepted i386 compiler data model' >&2
+    exit 1
+fi
+grep -q 'Native amd64 param requires the x86-64 LP64 data model' "$work/param-wrong.log"
+for context in _KERNEL _STANDALONE; do
+    if printf '#include <machine/param.h>\n' | "${CC:-cc}" -m64 -D"$context" -x c -E \
+        -I"$work/amd64" -Iminix/include -Iinclude -Isys - > "$work/param-context.log" 2>&1; then
+        echo "amd64 param unexpectedly accepted $context" >&2
+        exit 1
+    fi
+    grep -q 'Native amd64 kernel/standalone param ABI not qualified' "$work/param-context.log"
+done

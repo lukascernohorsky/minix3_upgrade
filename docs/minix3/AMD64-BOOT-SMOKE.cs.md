@@ -206,3 +206,20 @@ nedereferencují ani nemapují. QEMU nadále mapuje pouze vlastní již
 vyhrazené rozsahy v dolní polovině a vyžaduje dosavadní důkaz aktivace
 tabulek a návratu z lokálního přerušení. Podpora výpočtů horní poloviny
 neaktivuje žádná nová mapování.
+
+## Plán počtu stránek nativních tabulek
+
+Architekturní objekt `paging_budget.c` předpovídá přesný počet stránek
+čtyřúrovňových stránkovacích tabulek pro známé rozložení: jednu stránku kódu
+a souvislou oblast dat. Počítá odlišné prefixy na třech úrovních pod kořenem
+a započítává samotnou kořenovou stránku, aniž čte jakékoli tabulky.
+Skutečná konstrukce vlastních tabulek nyní předem kontroluje předpovězený
+počet vůči již vyhrazené kapacitě a vyžaduje shodu skutečně spotřebovaného
+počtu s předpovědí. Hostitelské testy pokrývají sdílené prefixy i běžná
+překročení hranic 2 MiB, 1 GiB a 512 GiB jako celá čísla. Dosavadní QEMU
+markery aktivace tabulek a návratu z přerušení nově vyžadují i tuto shodu.
+Nevznikají nové alokace tabulek, mapování ani přístupy k vysokým adresám.
+Přísný jednostránkový experimentální ELF zůstává zachován. Sériové
+výpisy sdílejí shodný prefix a sufix při zachování bajtů, pořadí a kontrol
+chyb; duplicitní kontroly velikosti a kroku mapy jsou soustředěny v objektu
+inventáře, který je provádí před čtením známé vlastněné mapy.
