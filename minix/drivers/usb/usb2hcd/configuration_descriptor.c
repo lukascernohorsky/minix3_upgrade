@@ -1,0 +1,112 @@
+/* Native USB 2.0 standard configuration metadata; no I/O. */
+#include "usb2.h"
+
+#define USB2_DESCRIPTOR_CONFIGURATION 2U
+#define USB2_DESCRIPTOR_INTERFACE 4U
+#define USB2_DESCRIPTOR_ENDPOINT 5U
+
+enum usb2_result
+usb2_decode_configuration_header(const uint8_t *data, size_t length,
+    struct usb2_configuration_descriptor *out)
+{
+	struct usb2_configuration_descriptor desc = { 0 };
+
+	if (!data || !out || length != USB2_CONFIGURATION_DESCRIPTOR_SIZE)
+		return USB2_INVALID;
+	if (data[0] != USB2_CONFIGURATION_DESCRIPTOR_SIZE ||
+	    data[1] != USB2_DESCRIPTOR_CONFIGURATION)
+		return USB2_TRANSFER;
+
+	desc.total_length = (uint16_t)(data[2] | ((uint16_t)data[3] << 8));
+	desc.interfaces = data[4];
+	desc.configuration_value = data[5];
+	desc.configuration_string = data[6];
+	desc.attributes = data[7];
+	desc.max_power_ma = (uint16_t)(2U * data[8]);
+	if (desc.total_length < USB2_CONFIGURATION_DESCRIPTOR_SIZE ||
+	    desc.interfaces == 0 || desc.configuration_value == 0 ||
+	    !(desc.attributes & 0x80U))
+		return USB2_TRANSFER;
+
+	*out = desc;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_decode_configuration(const uint8_t *data, size_t length,
+    struct usb2_configuration_summary *out)
+{
+	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
+	uint8_t defaults[32] = { 0 };
+	unsigned default_count = 0, expected_endpoints = 0, endpoints = 0;
+	unsigned interface, alternate, seen_interface = 0;
+	size_t pos;
+	enum usb2_result result;
+
+	if (!data || !out || length < USB2_CONFIGURATION_DESCRIPTOR_SIZE)
+		return USB2_INVALID;
+	result = usb2_decode_configuration_header(data,
+	    USB2_CONFIGURATION_DESCRIPTOR_SIZE, &summary.header);
+	if (result != USB2_OK)
+		return result;
+	if (length != summary.header.total_length)
+		return USB2_TRANSFER;
+
+	/* All class/vendor-specific descriptors are kept opaque. Standard
+	 * interface counts refer to distinct interface numbers rather than
+	 * the number of alternate descriptors. Endpoint counts belong to
+	 * the current alternate interface.
+	 */
+	pos = USB2_CONFIGURATION_DESCRIPTOR_SIZE;
+	while (pos < length) {
+		uint8_t size, type;
+
+		if (length - pos < 2)
+			return USB2_TRANSFER;
+		size = data[pos];
+		type = data[pos + 1];
+		if (size < 2 || size > length - pos)
+			return USB2_TRANSFER;
+
+		switch (type) {
+		case USB2_DESCRIPTOR_CONFIGURATION:
+			return USB2_TRANSFER;
+		case USB2_DESCRIPTOR_INTERFACE:
+			if (size != 9 || (seen_interface &&
+			    endpoints != expected_endpoints))
+				return USB2_TRANSFER;
+			interface = data[pos + 2];
+			alternate = data[pos + 3];
+			if (interface >= summary.header.interfaces)
+				return USB2_TRANSFER;
+			if (alternate == 0) {
+				uint8_t mask = (uint8_t)(1U << (interface % 8));
+				if (defaults[interface / 8] & mask)
+					return USB2_TRANSFER;
+				defaults[interface / 8] |= mask;
+				default_count++;
+			}
+			expected_endpoints = data[pos + 4];
+			endpoints = 0;
+			seen_interface = 1;
+			summary.interface_descriptors++;
+			break;
+		case USB2_DESCRIPTOR_ENDPOINT:
+			if (size < 7 || !seen_interface ||
+			    endpoints >= expected_endpoints)
+				return USB2_TRANSFER;
+			endpoints++;
+			summary.endpoint_descriptors++;
+			break;
+		default:
+			break;
+		}
+		pos += size;
+	}
+	if (!seen_interface || endpoints != expected_endpoints ||
+	    default_count != summary.header.interfaces)
+		return USB2_TRANSFER;
+
+	*out = summary;
+	return USB2_OK;
+}

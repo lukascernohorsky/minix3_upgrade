@@ -285,3 +285,19 @@ This stage is host-tested only: it does not activate DMA, submit a hardware
 transfer, change startup/reset policy, assign an address, enumerate a live
 device, or provide storage/HID functionality. The persistent DMA lifecycle
 and real QEMU qualification remain prerequisites.
+
+## Stage 5: standard configuration metadata
+
+The controller-independent configuration decoder supports both the initial
+nine-byte configuration-header response and the complete follow-up response.
+It decodes the total length, interface count, configuration value, optional
+string index, attributes and advertised bus power in mA. With the full byte
+sequence it checks descriptor boundaries, counts distinct default interfaces
+and counts endpoint descriptors for each alternate interface; class/vendor
+specific descriptors stay opaque. It publishes only a successful summary.
+The C fixtures cover an ordinary composite HID/mass-storage profile and an
+idle/active alternate-interface profile. This is metadata inspection, not a
+class-driver binder or full configuration semantic validator; endpoint speed
+constraints and device policy must be checked later. No queued request or DMA,
+SET_CONFIGURATION, live device access, automatic startup or class-driver
+activation is added. QEMU and physical hardware qualification remain pending.

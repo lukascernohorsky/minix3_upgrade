@@ -65,6 +65,27 @@ struct usb2_device_descriptor {
 enum usb2_result usb2_decode_device(const volatile uint8_t *, size_t,
 	enum usb2_speed, struct usb2_device_descriptor *);
 
+/* Standard USB 2.0 configuration header and full descriptor-stream
+ * metadata. Pass stable, CPU-owned bytes, not a live controller buffer.
+ * Header decoding supports the initial nine-byte read; the summary
+ * needs the complete response. Neither function selects a configuration.
+ */
+#define USB2_CONFIGURATION_DESCRIPTOR_SIZE 9U
+struct usb2_configuration_descriptor {
+	uint16_t total_length, max_power_ma;
+	uint8_t interfaces, configuration_value, configuration_string, attributes;
+};
+
+struct usb2_configuration_summary {
+	struct usb2_configuration_descriptor header;
+	uint16_t interface_descriptors, endpoint_descriptors;
+};
+
+enum usb2_result usb2_decode_configuration_header(const uint8_t *, size_t,
+	struct usb2_configuration_descriptor *);
+enum usb2_result usb2_decode_configuration(const uint8_t *, size_t,
+	struct usb2_configuration_summary *);
+
 enum usb2_result usb2_port_reset(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, unsigned, struct usb2_port_info *);
 

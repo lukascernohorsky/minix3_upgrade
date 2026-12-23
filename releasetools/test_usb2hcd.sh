@@ -18,3 +18,7 @@ cc -std=c99 -Wall -Wextra -Werror -I"$driver" \
     "$driver/device_descriptor.c" releasetools/test_usb2device_descriptor.c \
     -o "$tmp/device-descriptor"
 "$tmp/device-descriptor"
+cc -std=c99 -Wall -Wextra -Werror -I"$driver" \
+    "$driver/configuration_descriptor.c" releasetools/test_usb2configuration.c \
+    -o "$tmp/configuration-descriptor"
+"$tmp/configuration-descriptor"
