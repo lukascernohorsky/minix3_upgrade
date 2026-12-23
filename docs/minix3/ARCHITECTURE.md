@@ -424,6 +424,26 @@ compilation nor CPU-only fixture success qualifies native device runtime,
 DMA, IRQs, service IPC or hardware activation. The full native release
 gate remains in force.
 
+A third review-only candidate covers filesystem lookup metadata. A
+72-byte data record retains the two original 64-bit inode IDs, all
+three native length fields at 64 bits, the flags, grant and user/group
+identifiers at their actual fixed widths, and all eight inline bytes.
+The 56-byte descriptor reference remains reserved and unassigned.
+The test uses actual MINIX identifier types and compiles as ELF32
+and ELF64, with a host byte-preservation check. These numeric samples
+have no authority; no lookup, credential, grant or transfer operation
+is performed. The original lookup payload is still 56 bytes on i386
+and 72 on amd64; explicit old offsets bring selected checks to 127
+(121 migrated, one already native, five incompatible). Both original
+i386 consumers already compile in the 125-consumer suite.
+
+Before a native lookup protocol can be activated, review preservation
+of the existing data and authority meanings, ownership and lifetime,
+completion and error handling and coordinated native participants.
+The test-only shape defines no runtime protocol or reference semantics.
+Three of seven oversized layouts now have candidate representations;
+production size census remains 249/256 amd64 and 256/256 i386.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing
