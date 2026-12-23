@@ -79,8 +79,12 @@ o běhovou zkoušku zařízení RNG v QEMU nebo bhyve.
 ## Příprava konzole VirtIO (nezapnutá)
 
 Druhá CPU pomocná část ukládá nezměněné bajty jednoportové konzole
-ve dvou bufferech po 256 bajtech. Příjem přebírá nezávisle dokončenou
-posloupnost celou, nebo vůbec, a vydává bajty v pořadí bez konverze.
+ve dvou bufferech po 256 bajtech. Příjem rezervuje nejvýše volnou
+kapacitu před převzetím nezávisle dokončené posloupnosti s odpovídajícím
+číslem příjmu. Krátká či prázdná dokončení uvolňují nevyužitou rezervaci;
+čtení vydává pouze přijaté bajty v pořadí bez konverze. Dříve uložená
+data lze číst i při čekání na jednu rezervaci příjmu. Číselné řady
+příjmu a vysílání jsou nezávislé.
 Vysílání rezervuje jeden logický úsek bez odebrání dat a přidělí
 rostoucí číslo v rámci instance; odebere jej pouze při odpovídajícím
 dokončení až po nezávislém potvrzení transportu. Nesouvisející číslo

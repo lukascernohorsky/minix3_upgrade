@@ -37,25 +37,70 @@ virtio_console_core_init(struct virtio_console_core *core)
 size_t
 virtio_console_core_rx_room(const struct virtio_console_core *core)
 {
+	size_t available;
+
 	if (core == NULL || core->stopped)
 		return 0;
-	return room(&core->rx);
+	available = room(&core->rx);
+	return available >= core->rx_reserved ?
+	    available - core->rx_reserved : 0;
 }
 
 int
-virtio_console_core_rx_accept(struct virtio_console_core *core,
-    const uint8_t *bytes, size_t count)
+virtio_console_core_rx_prepare(struct virtio_console_core *core,
+    size_t requested, size_t *reserved, uint64_t *ticket)
 {
-	if (core == NULL || (count != 0 && bytes == NULL))
+	size_t count, available;
+
+	if (reserved == NULL)
+		return EINVAL;
+	*reserved = 0;
+	if (core == NULL || ticket == NULL)
 		return EINVAL;
 	if (core->stopped)
 		return EIO;
-	if (count > sizeof(core->rx.bytes))
-		return EINVAL;
-	if (count > room(&core->rx))
+	if (core->rx_reserved != 0)
+		return EBUSY;
+	if (requested == 0) {
+		*ticket = 0;
+		return 0;
+	}
+	available = room(&core->rx);
+	if (available == 0)
 		return EAGAIN;
+	if (core->last_rx_ticket == UINT64_MAX) {
+		virtio_console_core_stop(core);
+		return EOVERFLOW;
+	}
+
+	count = requested < available ? requested : available;
+	core->rx_reserved = count;
+	core->pending_rx_ticket = ++core->last_rx_ticket;
+	*reserved = count;
+	*ticket = core->pending_rx_ticket;
+	return 0;
+}
+
+int
+virtio_console_core_rx_complete(struct virtio_console_core *core,
+    uint64_t ticket, const uint8_t *bytes, size_t count)
+{
+	if (core == NULL)
+		return EINVAL;
+	if (core->stopped)
+		return EIO;
+	if (core->rx_reserved == 0)
+		return EINVAL;
+	if (ticket == 0 || ticket != core->pending_rx_ticket ||
+	    count > core->rx_reserved || count > room(&core->rx) ||
+	    (count != 0 && bytes == NULL)) {
+		virtio_console_core_stop(core);
+		return EINVAL;
+	}
 
 	append(&core->rx, bytes, count);
+	core->rx_reserved = 0;
+	core->pending_rx_ticket = 0;
 	return 0;
 }
 

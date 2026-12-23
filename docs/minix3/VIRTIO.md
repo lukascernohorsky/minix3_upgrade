@@ -80,8 +80,12 @@ core object. It is not a QEMU/bhyve entropy-device runtime test.
 ## VirtIO console preparation (not enabled)
 
 A second CPU-only helper stages raw single-port console bytes in two
-256-byte buffers. The receive path accepts an independently completed
-sequence, all or nothing, and returns bytes in order without conversion.
+256-byte buffers. The receive path reserves at most the free capacity
+before accepting an independently completed sequence for the matching
+receive ticket. Short or empty completions release unused reservation
+space; reads consume only accepted bytes, in order without conversion.
+Previously buffered data can be read while one receive reservation is
+pending. The receive and transmit ticket sequences are independent.
 The transmit path reserves one logical prefix without consuming it,
 assigning an increasing instance-local ticket; only its matching
 completion removes the prefix, after independent transport completion.
