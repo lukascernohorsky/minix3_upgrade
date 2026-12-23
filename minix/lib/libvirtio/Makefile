@@ -5,6 +5,7 @@ CPPFLAGS+= -D_MINIX_SYSTEM
 
 LIB=	virtio
 
-SRCS=	virtio.c virtio_pci.c virtio_modern.c
+SRCS=	virtio.c virtio_pci.c virtio_modern.c virtio_rng_core.c \
+	virtio_console_core.c
 
 .include <bsd.lib.mk>

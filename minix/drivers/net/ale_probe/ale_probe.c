@@ -158,6 +158,19 @@ cleanup(void)
     return error;
 }
 
+static const char *
+media_name(enum ale_media_state media)
+{
+    switch (media) {
+    case ALE_MEDIA_DOWN: return "down";
+    case ALE_MEDIA_INACTIVE: return "inactive";
+    case ALE_MEDIA_UNRESOLVED: return "unresolved";
+    case ALE_MEDIA_UNKNOWN_PHY: return "unknown PHY";
+    case ALE_MEDIA_RESOLVED: return "resolved";
+    }
+    return "unknown";
+}
+
 static int
 probe_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
 {
@@ -229,6 +242,11 @@ probe_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
         (unsigned int)hw.phy_id1, (unsigned int)hw.phy_id2,
         (unsigned int)hw.phy_status,
         hw.phy_status & ALE_BMSR_LINK ? "up" : "down");
+    printf("ale_probe: PHY media snapshot=%s BMCR=%04x\n",
+        media_name(hw.media), (unsigned int)hw.phy_control);
+    if (hw.media == ALE_MEDIA_RESOLVED)
+        printf("ale_probe: PHY media=%u Mbps %s duplex\n",
+            hw.speed_mbps, hw.full_duplex ? "full" : "half");
     printf("ale_probe: controller quiescent; DMA and Ethernet unavailable in this stage\n");
     return OK;
 }

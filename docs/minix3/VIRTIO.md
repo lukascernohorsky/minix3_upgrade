@@ -55,6 +55,44 @@ The launcher does not create TAP devices, bridges or alter host networking.
 The supplied bhyve version determines which transport its devices expose;
 modern-only bhyve runtime compatibility has not been demonstrated.
 
+## VirtIO entropy device preparation (not enabled)
+
+The CPU-only staging core in `libvirtio` reserves one bounded request,
+accepts an independently completed byte sequence and consumes only
+those bytes. Empty and short completions do not fabricate entropy.
+Stopping the staging core discards buffered data. There is no entropy
+credit or connection to the system random pool, and no service, device
+node, PCI access, queue activation or DMA in this stage. The future
+transport must independently prove completion and quiescence. It must
+not use this helper's state as proof that hardware is stopped.
+
+```sh
+sh releasetools/test_virtio_rng_core.sh
+```
+
+This checks normal staged reads, stop behavior, and the actual ELF32
+core object. It is not a QEMU/bhyve entropy-device runtime test.
+
+## VirtIO console preparation (not enabled)
+
+A second CPU-only helper stages raw single-port console bytes in two
+256-byte buffers. The receive path accepts an independently completed
+sequence, all or nothing, and returns bytes in order without conversion.
+The transmit path reserves one logical prefix without consuming it;
+the prefix is removed only after independent transport completion.
+Both paths report backpressure instead of silently discarding data.
+No PCI access, queue activation, DMA, service, device node, host terminal
+or system console integration occurs in this stage. Stopping the helper
+does not establish that hardware is quiescent.
+
+```sh
+sh releasetools/test_virtio_console_core.sh
+```
+
+This checks independent ingress and egress, partial reads/writes,
+reservation/consumption and stop behavior, plus the actual ELF32 core
+object. A real device service and QEMU/bhyve tests remain future work.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using

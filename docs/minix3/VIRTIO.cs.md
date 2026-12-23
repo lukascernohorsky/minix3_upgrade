@@ -54,6 +54,44 @@ Skript nevytváří TAP ani bridge a nemění síť hostitele.
 Verze bhyve určuje nabízený transport; moderní režim v bhyve zatím nebyl
 ověřen skutečným během.
 
+## Příprava zařízení VirtIO RNG (nezapnuté)
+
+CPU pomocná část v `libvirtio` rezervuje jeden omezený požadavek,
+přebírá nezávisle dokončenou posloupnost bajtů a vydává pouze tyto
+bajty. Prázdné a krátké dokončení nevytvářejí umělou entropii.
+Zastavení pomocné části zahodí uložená data. Tato etapa nezapočítává
+entropii, není napojena na systémový random pool a neobsahuje službu,
+uzel zařízení, přístup k PCI, aktivaci front ani DMA. Budoucí transport
+musí samostatně prokázat dokončení a zastavení zařízení; stav pomocné
+části není důkaz zastavení hardwaru.
+
+```sh
+sh releasetools/test_virtio_rng_core.sh
+```
+
+Test ověřuje běžné čtení, zastavení a produkční objekt ELF32; nejde
+o běhovou zkoušku zařízení RNG v QEMU nebo bhyve.
+
+## Příprava konzole VirtIO (nezapnutá)
+
+Druhá CPU pomocná část ukládá nezměněné bajty jednoportové konzole
+ve dvou bufferech po 256 bajtech. Příjem přebírá nezávisle dokončenou
+posloupnost celou, nebo vůbec, a vydává bajty v pořadí bez konverze.
+Vysílání rezervuje jeden logický úsek bez odebrání dat; odebere jej
+až po nezávislém dokončení transportu. Obě cesty hlásí nedostatek
+kapacity namísto tichého zahazování dat. V této etapě není přístup k PCI,
+aktivace front, DMA, služba, uzel zařízení, napojení na hostitelský
+terminál ani systémovou konzoli. Zastavení pomocné části není důkaz
+zastavení hardwaru.
+
+```sh
+sh releasetools/test_virtio_console_core.sh
+```
+
+Test ověřuje nezávislý příjem a vysílání, částečné čtení a zápis,
+rezervaci a odebrání dat a zastavení, včetně produkčního objektu
+ELF32. Skutečná služba zařízení a QEMU/bhyve testy zůstávají další etapou.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí
