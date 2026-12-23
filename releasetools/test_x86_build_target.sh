@@ -69,6 +69,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
 # Future LP64 port changes must update this evidence deliberately.
 {
     grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h
+    grep '^#define M_PATH_STRING_MAX' minix/include/minix/ipc.h
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
     printf '#include <minix/type.h>\n#include <minix/const.h>\n'
     awk '
@@ -188,6 +189,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_lsys_krn_sys_exec"]=56;
             expected["mess_mib_lsys_call"]=56;
             expected["mess_lsys_vfs_mapdriver"]=56;
+            expected["mess_lc_vfs_path"]=64;
             expected["mess_lsys_fi_ctl"]=56;
             expected["mess_lsys_krn_sys_privctl"]=56;
             expected["mess_lsys_krn_sys_setgrant"]=56;
@@ -207,7 +209,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 124) exit 1 }
+        END { if (count != 125) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -1214,6 +1216,16 @@ OFF(mess_lsys_krn_sys_trace, data, 12, 16);
 WIDTH(mess_lsys_krn_sys_trace, data);
 OFF(mess_pm_lc_ptrace, data, 0, 0);
 WIDTH(mess_pm_lc_ptrace, data);
+OFF(mess_lc_vfs_path, name, 0, 0);
+WIDTH(mess_lc_vfs_path, name);
+OFF(mess_lc_vfs_path, len, 4, 8);
+WIDTH(mess_lc_vfs_path, len);
+OFF(mess_lc_vfs_path, flags, 8, 16);
+FIXED_WIDTH(mess_lc_vfs_path, flags, 32);
+OFF(mess_lc_vfs_path, mode, 12, 20);
+FIXED_WIDTH(mess_lc_vfs_path, mode, 32);
+OFF(mess_lc_vfs_path, buf, 16, 24);
+FIXED_WIDTH(mess_lc_vfs_path, buf, 320);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -1288,6 +1300,23 @@ for bits in 32 64; do
     "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
 done
 echo 'IPC size census: i386 256/256 fit; amd64 249/256 fit, 7 exact tracked exceptions'
+
+# Review-only proposed shape for the oversized path payload.  No runtime
+# reference, protocol number or production declarations are changed.
+grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h > "$work/path-envelope.h"
+for bits in 32 64; do
+    inc="$work/include"
+    [ "$bits" = 32 ] || inc="$work/include64"
+    "${CC:-cc}" -m"$bits" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -I"$inc" -Iminix/include -Iinclude -Isys \
+        -include "$work/path-envelope.h" \
+        -c releasetools/amd64_native_path_layout.c -o "$work/path-v1-$bits.o"
+    "${READELF:-readelf}" -h "$work/path-v1-$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
+done
+"${CC:-cc}" -m64 "$work/path-v1-64.o" -o "$work/path-v1-host"
+"$work/path-v1-host"
+echo 'Proposed native path layout: ELF32/ELF64 and host byte-preservation check passed (no runtime IPC)'
 
 # Also compile the complete production i386 header, including every payload
 # size assertion and the fixed message header offsets. Use the actual target
@@ -1396,7 +1425,14 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/lib/libsys/sys_trace.c \
     minix/servers/pm/forkexit.c \
     minix/servers/pm/trace.c \
-    minix/servers/rs/utility.c; do
+    minix/servers/rs/utility.c \
+    minix/lib/libc/sys/access.c \
+    minix/lib/libc/sys/chmod.c \
+    minix/lib/libc/sys/loadname.c \
+    minix/lib/libc/sys/mkdir.c \
+    minix/lib/libc/sys/open.c \
+    minix/servers/vfs/protect.c \
+    minix/servers/vfs/utility.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM -Iminix/lib/libsys ;; esac
     case "$src" in minix/lib/libexec/*) set -- -Iminix/lib/libexec ;; esac

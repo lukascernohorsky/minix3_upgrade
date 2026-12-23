@@ -378,6 +378,23 @@ vyžadovala samostatné posouzení ABI celého systému. Ani jeden návrh
 zde není implementován. Produkční velikostní aserce zůstávají platné
 a kompletní nativní IPC ani běh nejsou kvalifikovány.
 
+Prvním kandidátem pouze k posouzení je nadměrný payload cesty.
+Stávající odesílatel zachovává adresu i u cesty vložené do zprávy,
+proto navržený pevný 64bajtový datový záznam zachovává plnou 64bitovou
+adresu a délku, 32bitové příznaky a režim a všech 40 vložených bajtů.
+Samostatný 56bajtový deskriptor obsahuje verzi a velikost záznamu;
+referenční pole zůstává rezervované bez přiděleného významu. Testovací
+fixture ověřuje přesné offsety ve skutečných objektech ELF32 a ELF64
+a zachování bajtů na hostiteli x86-64 bez dereference jakékoliv hodnoty.
+Produkční deklarace, číslo zprávy, odesílatel ani příjemce se nemění.
+Původní zpráva cesty má stále 56 bajtů i386 a 64 amd64; její vybrané
+kontroly offsetů zvyšují celkový počet na 125 (121 migrovaných, jedno
+dříve nativní, tři nekompatibilní) a překlady skutečných klientů i386
+na 124. Census zůstává 249/256 amd64. Nativní transport, vlastnictví
+a životnost záznamu, stávající oprávnění a zpracování chyb příjemcem
+se musejí společně posoudit a ověřit před aktivací za běhu. Smíšené
+IPC zůstává nepodporované.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
