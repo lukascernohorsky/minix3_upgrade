@@ -42,6 +42,7 @@ MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
 MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI
 MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY
 MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS
+MINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
@@ -156,3 +157,18 @@ descriptors, adjacent ranges with equal and different attributes, and gaps,
 for both 40- and 48-byte descriptor strides. This is metadata only:
 firmware-reported conventional memory is not automatically granted to
 MINIX, and no new addresses are dereferenced, mapped or allocated.
+
+## Owned bootstrap region plan
+
+The experimental architecture object `bootstrap_owned_layout.c` provides
+one metadata plan for the known EFI-reserved regions. Its shared constants
+describe the current allocation: one handoff page, 16 map pages, four stack
+pages, two descriptor-table pages, and 32 page-table pages. The loader
+shares the page-count constants; the native entry verifies the provided map
+and stack addresses against the plan, and the private table builder uses
+the same plan for its table arena and stack boundaries. The host fixture
+checks actual region offsets and all existing page permissions. QEMU now
+requires a separate `OWNED REGION PLAN` marker. This does not allocate new
+memory or derive mappings for firmware conventional regions. It only
+consolidates the previously reserved experimental layout, not a production
+kernel VM layout.

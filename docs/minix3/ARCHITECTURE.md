@@ -444,6 +444,26 @@ The test-only shape defines no runtime protocol or reference semantics.
 Three of seven oversized layouts now have candidate representations;
 production size census remains 249/256 amd64 and 256/256 i386.
 
+A fourth review-only candidate covers system information (sysctl)
+metadata. The proposed fixed 80-byte record retains three complete
+64-bit address values, both complete 64-bit lengths, the 32-bit
+name count and all eight original signed 32-bit inline name entries.
+The reference in its 56-byte version and size descriptor remains
+reserved and unassigned. Actual production CTL_SHORTNAME and envelope
+constants drive the ELF32/ELF64 regression and the host byte
+preservation test. No query, update, dereference or data transfer
+is performed. The original sysctl payload remains 56 bytes i386
+and 80 bytes amd64; explicit old offsets bring selected checks to
+128 (121 migrated, one already native, six incompatible). Existing
+libc and MIB consumer sources are both in the 125-consumer suite.
+
+Before activating any native system-information transport, review
+existing data meanings and authority, record ownership and lifetime,
+completion and error handling and coordinated native participants.
+No runtime protocol or reference semantics have been assigned. Four
+of seven oversized layouts now have review-only representations;
+production size census remains 249/256 amd64 and 256/256 i386.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

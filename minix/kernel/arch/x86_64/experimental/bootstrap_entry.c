@@ -92,13 +92,12 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
 {
     uint64_t sp;
     struct amd64_bootstrap_inventory inventory;
+    struct amd64_bootstrap_owned_layout layout;
     __asm__ volatile("mov %%rsp,%0" : "=r"(sp));
     if (!info || info->magic != SMOKE_MAGIC ||
         info->data_base != (uintptr_t)info || info->reserved != 0 ||
-        info->data_base > UINT64_MAX - SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE ||
-        info->code_base > UINT64_MAX - SMOKE_PAGE_SIZE ||
-        info->map_addr != info->data_base + SMOKE_PAGE_SIZE ||
-        info->stack_base != info->map_addr + SMOKE_MAP_BYTES ||
+        amd64_bootstrap_owned_layout(info->code_base, info->data_base, &layout) != 0 ||
+        info->map_addr != layout.map_base || info->stack_base != layout.stack_base ||
         info->map_size == 0 || info->map_size > SMOKE_MAP_BYTES ||
         info->descriptor_size < sizeof(struct amd64_efi_memory_descriptor) ||
         info->descriptor_size % 8 != 0 ||
@@ -106,7 +105,7 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         info->descriptor_version != SMOKE_MEMORY_DESCRIPTOR_VERSION ||
         !amd64_bootstrap_entry_valid(entry_sp, entry_flags, info->stack_base,
             SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE) ||
-        sp < info->stack_base || sp >= info->stack_base + SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE)
+        sp < info->stack_base || sp >= layout.cpu_base)
         halt();
     if (amd64_bootstrap_inventory((const void *)(uintptr_t)info->map_addr,
         info->map_size, info->descriptor_size, info->code_base, SMOKE_PAGE_SIZE,
@@ -120,11 +119,13 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         halt();
     if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS\r\n") != 0)
         halt();
+    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN\r\n") != 0)
+        halt();
     if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP\r\n") != 0)
         halt();
-    uint64_t cpu_area = info->stack_base + SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE;
+    uint64_t cpu_area = layout.cpu_base;
     struct smoke_tables tables = {
-        (void *)(uintptr_t)(cpu_area + SMOKE_CPU_TABLE_PAGES * SMOKE_PAGE_SIZE), 0
+        (void *)(uintptr_t)layout.table_base, 0
     };
     uint64_t self = (uintptr_t)&payload_entry;
     if (self < info->code_base || self - info->code_base >= SMOKE_PAGE_SIZE ||

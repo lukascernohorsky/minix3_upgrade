@@ -448,6 +448,27 @@ rozložení nedefinuje žádný protokol za běhu ani význam reference.
 Tři ze sedmi nadměrných rozložení nyní mají návrh reprezentace;
 produkční census zůstává 249/256 amd64 a 256/256 i386.
 
+Čtvrtý kandidát pouze k posouzení pokrývá metadata systémových
+informací (sysctl). Navržený pevný 80bajtový záznam zachovává tři
+plné 64bitové hodnoty adres, obě plné 64bitové délky, 32bitový
+počet prvků názvu a všech osm původních 32bitových vložených
+prvků názvu se znaménkem. Reference v 56bajtovém deskriptoru
+verze a velikosti zůstává rezervovaná bez přiděleného významu.
+Skutečné produkční konstanty CTL_SHORTNAME a obálky řídí regresi
+ELF32/ELF64 a hostitelskou kontrolu zachování bajtů. Neprovádí
+se dotaz, změna, dereference ani přenos dat. Původní payload
+sysctl má stále 56 bajtů i386 a 80 amd64; explicitní kontroly
+offsetů zvyšují celkový počet na 128 (121 migrovaných, jedno
+dříve nativní, šest nekompatibilních). Stávající klient libc
+i MIB se již překládají v sadě 125 klientů.
+
+Před aktivací nativního transportu systémových informací je
+nutné posoudit stávající význam dat a oprávnění, vlastnictví
+a životnost záznamu, dokončení i chyby a koordinaci nativních
+účastníků. Nebyl přidělen protokol za běhu ani význam reference.
+Čtyři ze sedmi nadměrných rozložení nyní mají návrh pouze k
+posouzení; produkční census zůstává 249/256 amd64 a 256/256 i386.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
