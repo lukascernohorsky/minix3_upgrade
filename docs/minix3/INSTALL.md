@@ -8,7 +8,9 @@
 
 ## 1. Download and verify the image
 
-For both physical x64 UEFI PCs and serial-console VMs, download [`minix-usb-install-image` from CI #96](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17543557905), containing the unified `minix_x86_usb.img.gz`. For optical media download [`minix-images`](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17545491424) and choose `minix_x86_uefi.iso.gz` (UEFI) or `minix_x86.iso.gz` (Legacy BIOS). This reference run corresponds to commit `6af8c58`. If an artifact has expired, select another verified run or build the image from source.
+For both physical x64 UEFI PCs and serial-console VMs, download [`minix-usb-install-image` from CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665035792), containing the unified `minix_x86_usb.img.gz`. For optical media download [`minix-images`](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17668440664) and choose `minix_x86_uefi.iso.gz` (UEFI) or `minix_x86.iso.gz` (Legacy BIOS). This reference run corresponds to commit `ef00fc4`. If an artifact has expired, select another verified run or build the image from source.
+
+For ASUS Eee PC 1000H (Atom N270, 2 GiB, Legacy BIOS), use the [experimental BIOS USB image](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665145237) `minix_x86_usb_bios.img.gz`. The emulated profile passed; physical boot and installation remain unverified. First boot without installing; use a dedicated empty SATA SSD.
 
 Extract the downloaded ZIP and decompress the image if it ends in `.gz`. If you already have the raw `.img` or `.iso`, skip decompression. Renaming `.iso` to `.img` does not convert it.
 
@@ -62,7 +64,7 @@ In MINIX, identify the **whole disk** using the detected capacity and boot messa
 | Clean UEFI install with GPT | `setup -G /dev/c0d0` | `p0` is the EFI system partition, `p1` is `/`, `p2` is `/home`, `p3` is `/usr`. |
 | Legacy BIOS from BIOS ISO | `setup` | Follow the installer menus and verify the partition before confirming. |
 
-For a first hardware test, choose the previously tested **UEFI USB to empty MBR SATA disk** route. CI #96 also verified both GPT reinstall modes; physical GPT testing remains outstanding. The current GPT installer profile caps the disk at 2³¹−1 512-byte sectors, about 1 TiB; this is not an inherent GPT limit. UEFI can boot from MBR or GPT provided there is a usable EFI system partition.
+For a first hardware test, choose the previously tested **UEFI USB to empty MBR SATA disk** route. CI #105 also verified both GPT reinstall modes; physical GPT testing remains outstanding. The current GPT installer profile caps the disk at 2³¹−1 512-byte sectors, about 1 TiB; this is not an inherent GPT limit. UEFI can boot from MBR or GPT provided there is a usable EFI system partition.
 
 1. Boot the unified USB image. Substitute the verified whole-disk device in the appropriate command. Do not pass a partition device such as `/dev/c0d0p0s0`.
 2. Read the warning, check the target and type the exact device only if it matches. Follow the prompts for sizes and installation sets. If the installer rejects a non-empty or mounted disk, **stop and do not bypass the guard**.
