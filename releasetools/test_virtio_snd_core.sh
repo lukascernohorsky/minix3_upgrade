@@ -24,7 +24,8 @@ static void wire(uint8_t *p, uint64_t value, size_t n)
 int main(void)
 {
 	struct virtio_snd_config_metadata config;
-	struct virtio_snd_pcm_metadata pcm;
+	struct virtio_snd_pcm_metadata pcm, other;
+	struct virtio_snd_pcm_common_metadata common;
 	struct virtio_snd_pcm_geometry geometry;
 	struct virtio_snd_pcm_duration duration;
 	struct virtio_snd_jack_metadata jack;
@@ -80,12 +81,32 @@ int main(void)
 	assert(virtio_snd_pcm_geometry(&pcm, 2, 17, 7, &geometry) == 0 &&
 	    geometry.sample_bits == 32 && geometry.frame_bytes == 8 &&
 	    geometry.bytes_per_second == 384000);
+	/* Another ordinary stream reports stereo-only, 48 kHz,
+	 * 16-bit and packed 24-bit formats. Compare representation,
+	 * without selecting or routing either stream. */
+	pcm_record[24] = VIRTIO_SND_DIRECTION_OUTPUT;
+	pcm_record[25] = 2;
+	wire(pcm_record + 8, (UINT64_C(1) << 5) |
+	    (UINT64_C(1) << 11), 8);
+	wire(pcm_record + 16, UINT64_C(1) << 7, 8);
+	assert(virtio_snd_pcm_decode(pcm_record, sizeof(pcm_record), &other)
+	    == 0);
+	assert(virtio_snd_pcm_common(&pcm, &other, &common) == 0 &&
+	    common.formats == ((UINT64_C(1) << 5) | (UINT64_C(1) << 11)) &&
+	    common.rates == (UINT64_C(1) << 7) &&
+	    common.channels_min == 2 && common.channels_max == 2);
 	/* Input-direction descriptor metadata, never captured samples. */
+	wire(pcm_record + 8, formats, 8);
+	wire(pcm_record + 16, rates, 8);
+	pcm_record[25] = 1;
 	pcm_record[24] = VIRTIO_SND_DIRECTION_INPUT;
 	pcm_record[26] = 1;
 	assert(virtio_snd_pcm_decode(pcm_record, sizeof(pcm_record), &pcm) == 0 &&
 	    pcm.direction == VIRTIO_SND_DIRECTION_INPUT &&
 	    pcm.channels_min == 1 && pcm.channels_max == 1);
+	/* Mono and stereo-only metadata have no common channel range. */
+	assert(virtio_snd_pcm_common(&pcm, &other, &common) == ENOTSUP &&
+	    common.channels_min == 2 && common.channels_max == 2);
 	assert(virtio_snd_pcm_geometry(&pcm, 1, 5, 7, &geometry) == 0 &&
 	    geometry.frame_bytes == 2 && geometry.bytes_per_second == 96000);
 	/* A numerical counter may exceed a single 32-bit word. */

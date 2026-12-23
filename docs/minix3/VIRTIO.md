@@ -328,6 +328,13 @@ device clock, calculate a scheduling deadline or operate a sound stream.
 The fixture covers ordinary 44.1/48 kHz duration, a fractional second,
 an empty count and a long counter above 32 bits.
 
+A further common-core helper intersects the advertised linear integer
+PCM format/rate masks and channel ranges of two stream metadata records.
+Only identifiers with supported numerical geometry are returned. This
+describes common media representation, not a selected format, media
+route, authorization, negotiation or audio operation. Ordinary tests
+compare overlapping stereo capabilities and disjoint mono/stereo ranges.
+
 ## VirtIO memory configuration metadata preparation (not enabled)
 
 The CPU-only helper decodes the modern little-endian configuration

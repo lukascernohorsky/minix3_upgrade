@@ -329,6 +329,13 @@ neměří hodiny zařízení, neurčuje termín plánovače a neovládá zvukov�
 Test ověřuje běžné délky při 44,1/48 kHz, zlomek sekundy, nulový počet
 a dlouhý čítač nad 32 bity.
 
+Další pomocná funkce společného jádra vypočítá průnik ohlášených formátů,
+frekvencí lineárního celočíselného PCM a rozsahů počtu kanálů dvou záznamů.
+Vrací pouze identifikátory s podporovanou číselnou geometrií. Jde o popis
+společné reprezentace dat, nikoli výběr formátu, směrování signálu,
+oprávnění, vyjednávání ani zvukovou operaci. Běžné testy porovnávají
+překrývající se schopnosti stereo a různé rozsahy mono/stereo.
+
 ## Příprava konfiguračních metadat VirtIO memory (nezapnutá)
 
 CPU pomocná část dekóduje moderní little-endian snímek konfigurace:

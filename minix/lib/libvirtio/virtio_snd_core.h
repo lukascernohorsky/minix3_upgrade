@@ -73,6 +73,23 @@ int virtio_snd_pcm_frame_duration(uint64_t, uint32_t,
     struct virtio_snd_pcm_duration *);
 
 /*
+ * Intersection of two advertised linear-integer PCM metadata sets.
+ * Only format/rate IDs known to the geometry helper are reported.
+ * This is a descriptive common range, not a chosen format, device
+ * feature negotiation, signal route or authority to use either stream.
+ * Directions may differ: only media representation is compared.
+ * On failure (including no common combination), output is unmodified.
+ */
+struct virtio_snd_pcm_common_metadata {
+	uint64_t formats, rates;
+	uint8_t channels_min, channels_max;
+};
+
+int virtio_snd_pcm_common(const struct virtio_snd_pcm_metadata *,
+    const struct virtio_snd_pcm_metadata *,
+    struct virtio_snd_pcm_common_metadata *);
+
+/*
  * Decode an independently obtained coherent modern little-endian base
  * config snapshot or one independently completed PCM/jack/chmap info
  * record. Caller owns the transport identity, selected item/status,
