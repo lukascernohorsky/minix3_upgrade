@@ -15,18 +15,6 @@ halt(void)
     for (;;) __asm__ volatile("hlt");
 }
 
-static int
-contains(const struct smoke_descriptor *d, uint32_t type,
-    uint64_t base, uint64_t bytes)
-{
-    uint64_t span, offset;
-    if (d->type != type || d->pages > UINT64_MAX / SMOKE_PAGE_SIZE ||
-        base < d->physical_start)
-        return 0;
-    span = d->pages * SMOKE_PAGE_SIZE;
-    offset = base - d->physical_start;
-    return offset <= span && bytes <= span - offset;
-}
 
 /* This experiment deliberately supports only ordinary four-level long-mode
  * paging in the isolated VM, with NX available and no PCID. */
@@ -103,7 +91,7 @@ __attribute__((noreturn)) void
 payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entry_flags)
 {
     uint64_t sp;
-    int code_owned = 0, data_owned = 0;
+    struct amd64_bootstrap_inventory inventory;
     __asm__ volatile("mov %%rsp,%0" : "=r"(sp));
     if (!info || info->magic != SMOKE_MAGIC ||
         info->data_base != (uintptr_t)info || info->reserved != 0 ||
@@ -112,7 +100,7 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         info->map_addr != info->data_base + SMOKE_PAGE_SIZE ||
         info->stack_base != info->map_addr + SMOKE_MAP_BYTES ||
         info->map_size == 0 || info->map_size > SMOKE_MAP_BYTES ||
-        info->descriptor_size < sizeof(struct smoke_descriptor) ||
+        info->descriptor_size < sizeof(struct amd64_efi_memory_descriptor) ||
         info->descriptor_size % 8 != 0 ||
         info->map_size % info->descriptor_size != 0 ||
         info->descriptor_version != SMOKE_MEMORY_DESCRIPTOR_VERSION ||
@@ -120,20 +108,15 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
             SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE) ||
         sp < info->stack_base || sp >= info->stack_base + SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE)
         halt();
-    for (uint64_t off = 0; off < info->map_size; off += info->descriptor_size) {
-        struct smoke_descriptor d;
-        unsigned char *dst = (void *)&d;
-        const unsigned char *src = (const void *)(uintptr_t)(info->map_addr + off);
-        for (size_t i = 0; i < sizeof(d); ++i)
-            dst[i] = src[i];
-        code_owned |= contains(&d, SMOKE_EFI_LOADER_CODE,
-            info->code_base, SMOKE_PAGE_SIZE);
-        data_owned |= contains(&d, SMOKE_EFI_LOADER_DATA,
-            info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE);
-    }
-    if (!code_owned || !data_owned)
+    if (amd64_bootstrap_inventory((const void *)(uintptr_t)info->map_addr,
+        info->map_size, info->descriptor_size, info->code_base, SMOKE_PAGE_SIZE,
+        info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE, &inventory) != 0 ||
+        !inventory.descriptor_count || !inventory.conventional_count ||
+        !inventory.conventional_pages)
         halt();
     if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI\r\n") != 0)
+        halt();
+    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY\r\n") != 0)
         halt();
     if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP\r\n") != 0)
         halt();

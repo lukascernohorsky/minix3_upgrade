@@ -14,8 +14,8 @@ _Static_assert(sizeof(void *) == 8, "native pointers");
 _Static_assert(sizeof(uintptr_t) == 8, "native address model");
 _Static_assert(sizeof(Elf64_Ehdr) == 64, "ELF64 header");
 _Static_assert(sizeof(Elf64_Phdr) == 56, "ELF64 program header");
-_Static_assert(sizeof(EFI_MEMORY_DESCRIPTOR) == sizeof(struct smoke_descriptor), "EFI descriptor ABI");
-_Static_assert(EfiLoaderCode == SMOKE_EFI_LOADER_CODE && EfiLoaderData == SMOKE_EFI_LOADER_DATA, "EFI memory types");
+_Static_assert(sizeof(EFI_MEMORY_DESCRIPTOR) == sizeof(struct amd64_efi_memory_descriptor), "EFI descriptor ABI");
+_Static_assert(EfiLoaderCode == AMD64_EFI_LOADER_CODE && EfiLoaderData == AMD64_EFI_LOADER_DATA && EfiConventionalMemory == AMD64_EFI_CONVENTIONAL_MEMORY, "EFI memory types");
 
 extern __attribute__((noreturn)) void smoke_enter(uint64_t, uint64_t, const struct smoke_handoff *);
 

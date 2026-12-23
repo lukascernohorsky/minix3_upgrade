@@ -40,6 +40,7 @@ serial lines **in order**:
 MINIX AMD64 EFI SMOKE: ENTRY
 MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
 MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI
+MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
@@ -124,3 +125,18 @@ without entering privileged code; the QEMU harness requires the new marker
 before the existing ownership and CPU-table markers. The build verifies
 that the ELF header points to this exact entry symbol. This is still the known
 experimental bootstrap, not the production MINIX kernel entry.
+
+## Native firmware memory inventory
+
+The architecture-specific `bootstrap_memory.c` object now performs the
+read-only inventory of the firmware map before the private table switch.
+The native descriptor prefix is shared by the loader and the architecture
+object. The inventory recognizes the actual descriptor stride, confirms the
+owned loader code and data ranges, and accounts for conventional-memory
+descriptors and their total page count. The new
+`FIRMWARE MEMORY INVENTORY` marker requires both ownership checks and a
+nonempty conventional-memory inventory. Host fixtures use 40- and 48-byte
+strides and ordinary addresses above 4 GiB. These counts describe the
+firmware descriptors; they do not establish which pages MINIX can allocate
+or reclaim. No memory is allocated, mapped or reclaimed by this inventory.
+The production kernel and VM allocator do not yet use this object.

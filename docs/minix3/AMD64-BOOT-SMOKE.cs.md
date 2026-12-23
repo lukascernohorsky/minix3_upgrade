@@ -38,6 +38,7 @@ firmwaru i QEMU proces. Do 90 sekund musí zachytit tyto řádky v tomto pořad�
 MINIX AMD64 EFI SMOKE: ENTRY
 MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
 MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI
+MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
@@ -119,3 +120,17 @@ Hostitelské testy kontrolují architekturní kontrakt bez vstupu do
 privilegovaného kódu; QEMU vyžaduje nový marker před ostatními markery
 vlastnictví a tabulek CPU. Sestavení ověřuje, že vstupní adresa ELF odpovídá
 tomuto symbolu. Stále nejde o produkční vstup jádra MINIX.
+
+## Nativní inventář paměti firmwaru
+
+Architekturní objekt `bootstrap_memory.c` nyní před přepnutím vlastních
+stránkovacích tabulek provádí inventář mapy firmwaru pouze pro čtení.
+Nativní formát deskriptoru sdílí zavaděč i architekturní objekt. Inventář
+zohledňuje skutečný krok deskriptorů, potvrzuje pokrytí oblastí kódu a dat
+vyhrazených zavaděčem a počítá deskriptory konvenční paměti i jejich stránky.
+Marker `FIRMWARE MEMORY INVENTORY` vyžaduje ověření obou vlastněných oblastí
+i neprázdný inventář konvenční paměti. Hostitelské testy používají kroky 40
+a 48 bajtů a běžné adresy nad 4 GiB. Počty popisují deskriptory firmwaru,
+nikoli stránky prokazatelně dostupné alokátoru MINIXu. Inventář žádnou paměť
+nealokuje, nemapuje ani neuvolňuje. Produkční jádro a VM tento objekt
+zatím nepoužívají.
