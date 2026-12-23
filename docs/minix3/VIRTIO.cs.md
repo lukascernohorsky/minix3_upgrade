@@ -227,6 +227,34 @@ Test ověřuje běžné stavové hodnoty a statistiky, 4KiB jednotky v
 reprezentovatelném rozsahu a produkční objekt ELF32. Nejde o běhové
 ověření balloon zařízení v QEMU nebo bhyve.
 
+## Příprava inicializačních metadat VirtIO-fs (nezapnutá)
+
+CPU pomocná část dekóduje moderní little-endian konfiguraci
+(bajty tagu a surový počet front požadavků) a dokončenou plnou
+odpověď FUSE 7.23–7.41 INIT na x86. Zachovává 64bitový identifikátor
+požadavku a surové limity a příznaky včetně rozšířených příznaků,
+pokud jsou přítomny. Tag zůstává omezeným bajtovým polem, není cestou.
+Metadata sama nevybírají schopnosti, neopravňují přístup ani
+nedokládají limity alokace. Tato etapa nevytváří požadavky, session,
+průchod cestami, přístup k souborům, mount, službu, aktivaci front,
+DMA, přerušení, DAX ani mapování. Budoucí transport musí samostatně
+prokázat vlastnictví a identitu odpovědi a služba souborového systému
+musí vynutit přístupovou politiku. Starší varianty INIT nebyly
+kvalifikovány.
+
+Formáty byly porovnány s Linux v6.12
+[konfigurací VirtIO-fs](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_fs.h)
+a [FUSE UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/fuse.h).
+Jde o samostatnou implementaci pouhého dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_fs_core.sh
+```
+
+Test ověřuje běžný krátký a plnošířkový tag, základní a rozšířená
+metadata INIT, identifikátor požadavku nad 32 bitů a produkční
+objekt ELF32. Nejde o běhové ověření zařízení v QEMU nebo bhyve.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí

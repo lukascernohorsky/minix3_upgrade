@@ -225,6 +225,33 @@ The test checks ordinary status values and statistics, 4-KiB units
 through the representable range and the actual ELF32 core. No QEMU or
 bhyve balloon runtime is claimed.
 
+## VirtIO-fs initialization metadata preparation (not enabled)
+
+The CPU-only helper decodes the modern little-endian configuration
+(tag bytes and raw request-queue count) and a completed full-length
+FUSE 7.23–7.41 INIT response on x86, preserving a 64-bit request ID
+and raw limits/flags, including extended flags where present. The tag
+remains a bounded byte field, not a pathname. Metadata alone does not
+select features, authorize access or provide resource allocation limits.
+No request construction, session, path traversal, file access, mount,
+service, queue activation, DMA, interrupt, DAX or mapping occurs.
+The eventual transport must independently establish ownership and
+response identity, and a filesystem service must enforce access policy.
+No older compatibility INIT variant is claimed here.
+
+Wire definitions were checked against Linux v6.12
+[VirtIO-fs configuration](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_fs.h)
+and [FUSE UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/fuse.h).
+The helper independently implements only CPU-side metadata decoding.
+
+```sh
+sh releasetools/test_virtio_fs_core.sh
+```
+
+The test checks ordinary short and full-width tags, base and extended
+INIT metadata, a request ID above 32 bits and the actual ELF32 core.
+No QEMU or bhyve device runtime is claimed.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using
