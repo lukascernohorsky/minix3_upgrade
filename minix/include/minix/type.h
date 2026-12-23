@@ -4,7 +4,11 @@
 #include <sys/types.h>
 #include <sys/endian.h>
 
+/* Preserve legacy include dependencies while making the native common
+ * type declarations independent of the unported amd64 boot protocol. */
+#if !defined(__x86_64__)
 #include <machine/multiboot.h>
+#endif
 
 #ifndef _MINIX_SYS_CONFIG_H
 #include <minix/sys_config.h>
@@ -130,7 +134,9 @@ struct kmessages {
 };
 
 #include <minix/config.h>
+#if !defined(__x86_64__)
 #include <machine/interrupt.h>
+#endif
 
 /* randomness struct: random sources after interrupts: */
 #define RANDOM_SOURCES			16

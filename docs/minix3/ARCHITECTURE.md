@@ -160,6 +160,16 @@ and its existing `abs.S` also compiles. Kernel, standalone and
 profiling assembly are explicitly rejected until separately ported;
 no syscall or kernel entry is implemented by this header.
 
+The complete common MINIX `type.h` and `const.h` now compile on both
+data models. Legacy Multiboot and interrupt header inclusion is retained
+for the existing architectures, but not imported into native amd64
+common declarations. The amd64 MINIX header install target supplies
+the x86 tick configuration and the existing 4 KiB click unit. Native
+click-to-byte conversion widens before shifting; tests cover an
+ordinary address above 4 GiB, native machine/signal/kernel-information
+data layouts and the historical clock offsets. The actual paging,
+timer, interrupt, signal and boot backends remain unported.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

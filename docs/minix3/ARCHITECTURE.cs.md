@@ -157,6 +157,16 @@ nemění a jeho existující `abs.S` se rovněž překládá. Jádro, standalone
 a profilování jsou výslovně odmítnuty do samostatného portování;
 nejde o implementaci systémových volání nebo vstupu do jádra.
 
+Úplné společné MINIX hlavičky `type.h` a `const.h` se nyní
+překládají pro oba datové modely. Historické připojení Multiboot a
+interrupt hlaviček se zachovává pro dosavadní architektury, ale
+nativní amd64 společné deklarace je nepřejímají. Instalační cíl
+MINIX hlavičky amd64 dodává konfiguraci x86 tick a dosavadní jednotku
+click 4 KiB. Převod click na bajty se pro nativní cíl rozšiřuje před
+posunem; testy ověřují běžnou adresu nad 4 GiB, nativní rozložení
+machine/signal/kernel info a historické offsety hodin. Vlastní
+stránkování, časovač, přerušení, signály a boot zůstávají k portování.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

@@ -14,7 +14,12 @@ for dir in sys/arch/i386/include minix/include/arch/i386/include; do
 done
 ln -s "$PWD/sys/arch/i386/include" "$work/i386/i386"
 ln -s "$PWD/sys/arch/x86/include" "$work/i386/x86"
-ln -s "$PWD/sys/arch/amd64/include" "$work/amd64/machine"
+mkdir "$work/amd64/machine"
+for dir in sys/arch/amd64/include minix/include/arch/x86_64/include; do
+    for header in "$PWD/$dir/"*; do
+        ln -sf "$header" "$work/amd64/machine/${header##*/}"
+    done
+done
 ln -s "$PWD/sys/arch/x86/include" "$work/amd64/x86"
 cat > "$work/types.c" <<'C_TYPES'
 #include <sys/types.h>
@@ -26,6 +31,8 @@ cat > "$work/types.c" <<'C_TYPES'
 #include <sys/exec_elf.h>
 #include <machine/float.h>
 #include <minix/addr_types.h>
+#include <minix/type.h>
+#include <minix/const.h>
 #define WIDTH(type, bits) _Static_assert(sizeof(type) * CHAR_BIT == (bits), #type)
 WIDTH(void *, TEST_BITS);
 WIDTH(size_t, TEST_BITS);
@@ -71,6 +78,36 @@ _Static_assert(sizeof(iovec_t) == 2 * NATIVE_BYTES, "native I/O vector");
 _Static_assert(offsetof(iovec_t, iov_size) == NATIVE_BYTES, "I/O size");
 _Static_assert(sizeof(iovec_s_t) == 2 * NATIVE_BYTES, "grant I/O vector");
 _Static_assert(offsetof(iovec_s_t, iov_size) == NATIVE_BYTES, "grant I/O size");
+WIDTH(clock_t, 32);
+_Static_assert(DEFAULT_HZ == 60 && CLICK_SIZE == 4096 && CLICK_SHIFT == 12,
+    "common x86 configuration");
+_Static_assert(CLICK2ABS(3U) == 12288U && ABS2CLICK(12288U) == 3U,
+    "ordinary click conversion");
+#if TEST_BITS == 64
+_Static_assert(CLICK2ABS(0x100000U) == UINT64_C(0x100000000),
+    "width before click shift");
+_Static_assert(CLICK_FLOOR(UINT64_C(0x100000123)) == UINT64_C(0x100000000),
+    "native click floor");
+_Static_assert(CLICK_CEIL(UINT64_C(0x100000123)) == UINT64_C(0x100001000),
+    "native click ceil");
+#endif
+_Static_assert(sizeof(struct sigmsg) == (TEST_BITS == 32 ? 32 : 48), "signal data");
+_Static_assert(offsetof(struct sigmsg, sm_sighandler) == (TEST_BITS == 32 ? 20 : 24),
+    "signal handler pointer");
+_Static_assert(sizeof(struct machine) == (TEST_BITS == 32 ? 24 : 32), "machine info");
+_Static_assert(offsetof(struct machine, acpi_rsdp) == 16, "machine address offset");
+_Static_assert(sizeof(struct boot_image) == (TEST_BITS == 32 ? 32 : 40), "boot image");
+_Static_assert(offsetof(struct boot_image, start_addr) == 24, "boot address offset");
+_Static_assert(sizeof(struct memory) == 2 * NATIVE_BYTES, "memory range");
+_Static_assert(sizeof(struct minix_mem_range) == 2 * NATIVE_BYTES, "native memory range");
+_Static_assert(sizeof(struct kuserinfo) == 2 * NATIVE_BYTES, "user info");
+_Static_assert(offsetof(struct kuserinfo, kui_user_sp) == NATIVE_BYTES, "initial stack");
+_Static_assert(offsetof(struct minix_kerninfo, kinfo) == 24, "kernel info pointer prefix");
+_Static_assert(sizeof(struct minix_kerninfo) == 24 + 8 * NATIVE_BYTES,
+    "kernel info native pointer layout");
+_Static_assert(offsetof(struct kclockinfo, uptime) == 8 &&
+    offsetof(struct kclockinfo, realtime) == 16 &&
+    offsetof(struct kclockinfo, hz) == 24, "clock information legacy offsets");
 WIDTH(Elf_Addr, TEST_BITS);
 WIDTH(Elf_Off, TEST_BITS);
 _Static_assert(ARCH_ELFSIZE == TEST_BITS && KERN_ELFSIZE == TEST_BITS,

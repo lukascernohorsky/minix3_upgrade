@@ -56,8 +56,13 @@ for dir in sys/arch/i386/include minix/include/arch/i386/include; do
 done
 ln -s "$PWD/sys/arch/i386/include" "$work/include/i386"
 ln -s "$PWD/sys/arch/x86/include" "$work/include/x86"
-mkdir "$work/include64"
-ln -s "$PWD/sys/arch/amd64/include" "$work/include64/machine"
+mkdir "$work/include64" "$work/include64/machine"
+for dir in sys/arch/amd64/include minix/include/arch/x86_64/include; do
+    for header in "$PWD/$dir/"*; do
+        ln -sf "$header" "$work/include64/machine/${header##*/}"
+    done
+done
+ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
 
 # Pull actual payload structs from production IPC headers. C assertions
 # compile under both data models, without replacing them with mock layouts.
@@ -65,7 +70,7 @@ ln -s "$PWD/sys/arch/amd64/include" "$work/include64/machine"
 {
     grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
-    printf '#include <minix/addr_types.h>\n'
+    printf '#include <minix/type.h>\n#include <minix/const.h>\n'
     awk '
         BEGIN {
             expected["mess_u64"]=56; expected["mess_1"]=56;

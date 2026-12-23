@@ -80,7 +80,7 @@
 #define HAVE_SCATTERED_IO  1	/* scattered I/O is now standard */
 
 /* Memory is allocated in clicks. */
-#if defined(__i386__) || defined(__arm__)
+#if defined(__i386__) || defined(__arm__) || defined(__x86_64__)
 #define CLICK_SIZE      4096	/* unit in which memory is allocated */
 #define CLICK_SHIFT       12	/* log2 of CLICK_SIZE */
 #else
@@ -97,7 +97,12 @@
 */
 #define NR_MEMS            16
 
+#if defined(__x86_64__)
+/* The native byte address must be wide before shifting legacy click counts. */
+#define CLICK2ABS(v) ((vir_bytes)(v) << CLICK_SHIFT)
+#else
 #define CLICK2ABS(v) ((v) << CLICK_SHIFT)
+#endif
 #define ABS2CLICK(a) ((a) >> CLICK_SHIFT)
 
 /* Flag bits for i_mode in the inode. */
