@@ -492,3 +492,23 @@ the typed reference without host headers/libraries or startup
 objects. The new fixture is not executed; existing host tests on
 valid in-memory label data remain separate. No disk I/O, installer,
 filesystem or full target libutil runtime is qualified.
+
+### Standalone target narrow and wide string lengths
+
+The shared bmake archive now builds the existing C routines `strnlen`
+and `wcsnlen` against the real target headers. The public declaration
+of the already implemented `wcsnlen` is exposed under the existing
+POSIX.1-2008 visibility guard.
+
+```sh
+mkdir -p ../obj.libc-length
+sh releasetools/build_x86_libc_length.sh both ../obj.libc-length
+sh releasetools/test_x86_libc_length.sh
+```
+
+The two model-specific archives each contain two target objects. A typed
+consumer link resolves both functions without a host library or unresolved
+references. A separate native amd64 host test uses the already linked target
+objects for ordinary empty and nonempty string length cases; the host
+provides process startup. This does not qualify a guest userspace or full
+native libc release. ELF32 compilation and link are verified separately.

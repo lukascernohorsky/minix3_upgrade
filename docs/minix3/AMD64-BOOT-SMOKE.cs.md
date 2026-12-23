@@ -479,3 +479,23 @@ bez hlaviček či knihoven hostitele a bez startovacích objektů.
 Nový test se nespouští; dosavadní hostitelské testy s platnými daty
 disklabel v paměti zůstávají samostatné. Nejde o kvalifikaci diskového
 I/O, instalátoru, souborového systému ani celého cílového libutil.
+
+### Samostatné cílové délky běžných a širokých řetězců
+
+Společný rámec bmake sestavuje existující C funkce `strnlen` a
+`wcsnlen` proti skutečným cílovým hlavičkám. Veřejná deklarace již
+implementované funkce `wcsnlen` je doplněna pod stávající podmínku
+viditelnosti POSIX.1-2008.
+
+```sh
+mkdir -p ../obj.libc-length
+sh releasetools/build_x86_libc_length.sh both ../obj.libc-length
+sh releasetools/test_x86_libc_length.sh
+```
+
+Každý archiv obsahuje dva cílové objekty pro daný model. Typovaný link
+vyřeší obě funkce bez knihovny hostitele a nedefinovaných odkazů.
+Samostatný nativní hostitelský test amd64 využije již slinkované cílové
+objekty pro běžné délky prázdných a neprázdných řetězců; hostitel
+poskytne startovací kód procesu. Nejde o kvalifikaci guest userspace ani
+celého nativního vydání libc. Sestavení a link ELF32 se ověřují samostatně.

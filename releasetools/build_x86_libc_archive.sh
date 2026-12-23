@@ -5,11 +5,11 @@ set -eu
 LC_ALL=C
 export LC_ALL
 [ "$#" -eq 3 ] && [ -d "$3" ] || {
-    echo "usage: $0 bits|strings|sort|fpclass|disklabel 32|64|both existing-output-directory" >&2
+    echo "usage: $0 bits|strings|sort|fpclass|length|disklabel 32|64|both existing-output-directory" >&2
     exit 2
 }
 case "$1" in
-    bits|strings|sort|fpclass|disklabel) cohort=$1 ;;
+    bits|strings|sort|fpclass|length|disklabel) cohort=$1 ;;
     *) echo "invalid libc archive cohort" >&2; exit 2 ;;
 esac
 shift
@@ -135,6 +135,13 @@ for bits in $models; do
                 test ! -s "$work/fpclass-imports"
             done
             echo "PASS: ELF$bits deterministic libc floating classification archive ($count members) without external dependencies"
+        elif [ "$cohort" = length ]; then
+            for symbol in strnlen wcsnlen; do
+                grep -Fx "$symbol $symbol.$bits.o" "$work/actual-symbols"
+                "${NM:-nm}" -u -P "$symbol.$bits.o" > "$work/length-imports"
+                test ! -s "$work/length-imports"
+            done
+            echo "PASS: ELF$bits deterministic libc bounded length archive ($count members)"
         else
             grep -Fx "disklabel_dkcksum disklabel_dkcksum.$bits.o" "$work/actual-symbols"
             "${NM:-nm}" -u -P "disklabel_dkcksum.$bits.o" > "$work/disklabel-imports"
@@ -154,6 +161,8 @@ for bits in $models; do
             printf '%s\n' qsort qsort_r bsearch
         elif [ "$cohort" = fpclass ]; then
             printf '%s\n' __fpclassifyl __isfinitel __isinfl __isnanl __signbitl
+        elif [ "$cohort" = length ]; then
+            printf '%s\n' strnlen wcsnlen
         else
             printf '%s\n' disklabel_dkcksum
         fi | sort > "$work/expected-imports"
@@ -179,6 +188,8 @@ for bits in $models; do
             echo "PASS: ELF$bits archive-only libc sort/search consumer resolves three public references without unresolved symbols"
         elif [ "$cohort" = fpclass ]; then
             echo "PASS: ELF$bits archive-only libc floating classification consumer resolves five typed references without unresolved symbols"
+        elif [ "$cohort" = length ]; then
+            echo "PASS: ELF$bits archive-only libc bounded length consumer resolves two public references without unresolved symbols"
         else
             echo "PASS: ELF$bits archive-only libutil disk-label checksum consumer resolves typed reference without unresolved symbols"
         fi

@@ -161,6 +161,7 @@ unsigned long long int wcstoull(const wchar_t * __restrict,
 
 #if (_POSIX_C_SOURCE - 0) >= 200809L || (_XOPEN_SOURCE - 0) >= 700 || \
     defined(_NETBSD_SOURCE)
+size_t	wcsnlen(const wchar_t *, size_t);
 FILE	*open_wmemstream(wchar_t **, size_t *);
 #endif
 
