@@ -127,6 +127,20 @@ enum usb2_result usb2_decode_configuration(const uint8_t *, size_t,
 enum usb2_result usb2_decode_other_speed_configuration(const uint8_t *,
 	size_t, struct usb2_configuration_summary *);
 
+/* Interface Association Descriptor (IAD) expresses a function grouping
+ * over interface numbers, regardless of each alternate setting. This
+ * lookup needs the complete current-speed descriptor stream, not just
+ * the IAD; returned metadata is not a class binding decision.
+ */
+#define USB2_INTERFACE_ASSOCIATION_SIZE 8U
+struct usb2_interface_association {
+	uint8_t first_interface, interfaces, function_class;
+	uint8_t function_subclass, function_protocol, function_string;
+};
+
+enum usb2_result usb2_find_interface_association(const uint8_t *, size_t,
+	unsigned, struct usb2_interface_association *);
+
 /* Metadata lookup for one exact interface number and alternate setting,
  * or a zero-based endpoint descriptor index within that interface.
  * Both require the complete stable configuration response and preserve

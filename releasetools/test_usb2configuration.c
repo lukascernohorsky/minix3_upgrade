@@ -39,6 +39,19 @@ int main(void)
 		7, 5, 0x81, 2, 64, 0, 0,
 		7, 5, 0x02, 2, 64, 0, 0
 	};
+	/* Composite CDC communication/data function and independent HID. */
+	const uint8_t groups[] = {
+		9, 2, 72, 0, 3, 1, 0, 0x80, 50,
+		8, 11, 0, 2, 2, 2, 1, 4,
+		9, 4, 0, 0, 1, 2, 2, 1, 0,
+		7, 5, 0x81, 3, 16, 0, 16,
+		9, 4, 1, 0, 2, 10, 0, 0, 0,
+		7, 5, 0x82, 2, 64, 0, 0,
+		7, 5, 0x02, 2, 64, 0, 0,
+		9, 4, 2, 0, 1, 3, 0, 0, 0,
+		7, 5, 0x83, 3, 8, 0, 10
+	};
+	struct usb2_interface_association association = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -141,6 +154,23 @@ int main(void)
 	assert(usb2_decode_other_speed_configuration(composite,
 	    sizeof(composite), &summary) == USB2_TRANSFER);
 	assert(summary.header.configuration_value == 3);
+	assert(sizeof(groups) == 72);
+	assert(usb2_find_interface_association(groups, sizeof(groups),
+	    0, &association) == USB2_OK);
+	assert(association.first_interface == 0 &&
+	    association.interfaces == 2 && association.function_class == 2 &&
+	    association.function_subclass == 2 &&
+	    association.function_protocol == 1 &&
+	    association.function_string == 4);
+	assert(usb2_find_interface_association(groups, sizeof(groups),
+	    1, &association) == USB2_OK && association.interfaces == 2);
+	assert(usb2_find_interface_association(groups, sizeof(groups),
+	    2, &association) == USB2_NOT_FOUND);
+	assert(association.first_interface == 0 && association.interfaces == 2);
+	assert(usb2_find_interface_association(alternate, sizeof(alternate),
+	    0, &association) == USB2_NOT_FOUND);
+	assert(usb2_find_interface(groups, sizeof(groups), 2, 0, &iface) ==
+	    USB2_OK && iface.interface_class == 3);
 	puts("USB2 configuration, interface, endpoint and HID class metadata passed");
 	return 0;
 }

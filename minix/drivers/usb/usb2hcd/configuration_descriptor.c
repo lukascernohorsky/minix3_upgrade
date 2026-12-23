@@ -5,6 +5,7 @@
 #define USB2_DESCRIPTOR_INTERFACE 4U
 #define USB2_DESCRIPTOR_ENDPOINT 5U
 #define USB2_DESCRIPTOR_OTHER_SPEED 7U
+#define USB2_DESCRIPTOR_INTERFACE_ASSOCIATION 11U
 #define USB2_HID_CLASS 3U
 #define USB2_HID_DESCRIPTOR 0x21U
 #define USB2_HID_REPORT_DESCRIPTOR 0x22U
@@ -141,6 +142,74 @@ usb2_decode_other_speed_configuration(const uint8_t *data, size_t length,
 {
 	return decode_configuration(data, length,
 	    USB2_DESCRIPTOR_OTHER_SPEED, out);
+}
+
+/* Find the function group containing an interface number. Check each
+ * association against the complete, current-speed configuration, without
+ * selecting or binding any interface. The basic configuration decoder
+ * intentionally leaves association-specific semantics to this lookup.
+ */
+enum usb2_result
+usb2_find_interface_association(const uint8_t *data, size_t length,
+    unsigned interface, struct usb2_interface_association *out)
+{
+	struct usb2_configuration_summary summary;
+	struct usb2_interface_association selected = { 0 };
+	uint8_t seen[32] = { 0 }, grouped[32] = { 0 };
+	unsigned first, count, number;
+	size_t pos;
+	uint8_t bit;
+	enum usb2_result result;
+
+	if (!out || interface > UINT8_MAX)
+		return USB2_INVALID;
+	result = usb2_decode_configuration(data, length, &summary);
+	if (result != USB2_OK)
+		return result;
+	if (interface >= summary.header.interfaces)
+		return USB2_NOT_FOUND;
+
+	for (pos = USB2_CONFIGURATION_DESCRIPTOR_SIZE; pos < length;
+	    pos += data[pos]) {
+		switch (data[pos + 1]) {
+		case USB2_DESCRIPTOR_INTERFACE:
+			number = data[pos + 2];
+			seen[number / 8] |= (uint8_t)(1U << (number % 8));
+			break;
+		case USB2_DESCRIPTOR_INTERFACE_ASSOCIATION:
+			if (data[pos] != USB2_INTERFACE_ASSOCIATION_SIZE)
+				return USB2_TRANSFER;
+			first = data[pos + 2];
+			count = data[pos + 3];
+			if (!count || first >= summary.header.interfaces ||
+			    count > summary.header.interfaces - first)
+				return USB2_TRANSFER;
+			/* Associations precede their members. Groups must
+			 * not overlap with each other.
+			 */
+			for (number = first; number < first + count; number++) {
+				bit = (uint8_t)(1U << (number % 8));
+				if ((seen[number / 8] | grouped[number / 8]) & bit)
+					return USB2_TRANSFER;
+				grouped[number / 8] |= bit;
+			}
+			if (interface >= first && interface < first + count) {
+				selected.first_interface = (uint8_t)first;
+				selected.interfaces = (uint8_t)count;
+				selected.function_class = data[pos + 4];
+				selected.function_subclass = data[pos + 5];
+				selected.function_protocol = data[pos + 6];
+				selected.function_string = data[pos + 7];
+			}
+			break;
+		default:
+			break;
+		}
+	}
+	if (!selected.interfaces)
+		return USB2_NOT_FOUND;
+	*out = selected;
+	return USB2_OK;
 }
 
 /* Validate the entire stream first and identify the selected interface's

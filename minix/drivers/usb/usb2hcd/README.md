@@ -494,6 +494,20 @@ of a dual-speed device and the opposite-speed bulk interface summary.
 No real descriptor requests, speed changes, endpoint scheduling or
 device activation are introduced.
 
+## Stage 15: composite device function group metadata
+
+The Interface Association Descriptor (IAD, type 11) groups contiguous
+interface numbers into a single advertised function. The new lookup
+returns the association covering an exact interface number from the
+complete current-speed configuration. It checks all association ranges
+and ordering without selecting alternate settings, assigning drivers or
+changing the existing standalone interface lookup. A composite CDC
+communication/data function plus separate HID interface fixture exercises
+both associated members and the unassociated interface. The wire type
+follows the existing NetBSD-derived `minix/include/minix/usb_ch9.h`.
+No CDC protocol, network operation, HID activity, transfer or device
+activation is added.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all nine groups. It can also be run
