@@ -130,6 +130,16 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_lc_pm_wait4"]=56;
             expected["mess_lc_readclock_rtcdev"]=56;
             expected["mess_lc_svrctl"]=56;
+            expected["mess_lc_ipc_semctl"]=56;
+            expected["mess_lc_ipc_semget"]=56;
+            expected["mess_lc_ipc_semop"]=56;
+            expected["mess_lc_ipc_shmat"]=56;
+            expected["mess_lc_ipc_shmctl"]=56;
+            expected["mess_lc_ipc_shmdt"]=56;
+            expected["mess_lc_ipc_shmget"]=56;
+            expected["mess_lc_vm_brk"]=56;
+            expected["mess_lc_vm_shm_unmap"]=56;
+            expected["mess_lsys_getsysinfo"]=56;
         }
         /^typedef struct \{/ { capture=1; block=$0; next }
         capture {
@@ -144,7 +154,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 61) exit 1 }
+        END { if (count != 71) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -615,6 +625,68 @@ OFF(mess_lc_svrctl, request, 0, 0);
 WIDTH(mess_lc_svrctl, request);
 OFF(mess_lc_svrctl, arg, 4, 8);
 WIDTH(mess_lc_svrctl, arg);
+OFF(mess_lc_ipc_semctl, id, 0, 0);
+FIXED_WIDTH(mess_lc_ipc_semctl, id, 32);
+OFF(mess_lc_ipc_semctl, num, 4, 4);
+FIXED_WIDTH(mess_lc_ipc_semctl, num, 32);
+OFF(mess_lc_ipc_semctl, cmd, 8, 8);
+FIXED_WIDTH(mess_lc_ipc_semctl, cmd, 32);
+OFF(mess_lc_ipc_semctl, opt, 12, 16);
+WIDTH(mess_lc_ipc_semctl, opt);
+OFF(mess_lc_ipc_semctl, ret, 16, 24);
+FIXED_WIDTH(mess_lc_ipc_semctl, ret, 32);
+OFF(mess_lc_ipc_semget, key, 0, 0);
+WIDTH(mess_lc_ipc_semget, key);
+OFF(mess_lc_ipc_semget, nr, 4, 8);
+FIXED_WIDTH(mess_lc_ipc_semget, nr, 32);
+OFF(mess_lc_ipc_semget, flag, 8, 12);
+FIXED_WIDTH(mess_lc_ipc_semget, flag, 32);
+OFF(mess_lc_ipc_semget, retid, 12, 16);
+FIXED_WIDTH(mess_lc_ipc_semget, retid, 32);
+OFF(mess_lc_ipc_semop, id, 0, 0);
+FIXED_WIDTH(mess_lc_ipc_semop, id, 32);
+OFF(mess_lc_ipc_semop, ops, 4, 8);
+WIDTH(mess_lc_ipc_semop, ops);
+OFF(mess_lc_ipc_semop, size, 8, 16);
+FIXED_WIDTH(mess_lc_ipc_semop, size, 32);
+OFF(mess_lc_ipc_shmat, id, 0, 0);
+FIXED_WIDTH(mess_lc_ipc_shmat, id, 32);
+OFF(mess_lc_ipc_shmat, addr, 4, 8);
+WIDTH(mess_lc_ipc_shmat, addr);
+OFF(mess_lc_ipc_shmat, flag, 8, 16);
+FIXED_WIDTH(mess_lc_ipc_shmat, flag, 32);
+OFF(mess_lc_ipc_shmat, retaddr, 12, 24);
+WIDTH(mess_lc_ipc_shmat, retaddr);
+OFF(mess_lc_ipc_shmctl, id, 0, 0);
+FIXED_WIDTH(mess_lc_ipc_shmctl, id, 32);
+OFF(mess_lc_ipc_shmctl, cmd, 4, 4);
+FIXED_WIDTH(mess_lc_ipc_shmctl, cmd, 32);
+OFF(mess_lc_ipc_shmctl, buf, 8, 8);
+WIDTH(mess_lc_ipc_shmctl, buf);
+OFF(mess_lc_ipc_shmctl, ret, 12, 16);
+FIXED_WIDTH(mess_lc_ipc_shmctl, ret, 32);
+OFF(mess_lc_ipc_shmdt, addr, 0, 0);
+WIDTH(mess_lc_ipc_shmdt, addr);
+OFF(mess_lc_ipc_shmget, key, 0, 0);
+WIDTH(mess_lc_ipc_shmget, key);
+OFF(mess_lc_ipc_shmget, size, 4, 8);
+WIDTH(mess_lc_ipc_shmget, size);
+OFF(mess_lc_ipc_shmget, flag, 8, 16);
+FIXED_WIDTH(mess_lc_ipc_shmget, flag, 32);
+OFF(mess_lc_ipc_shmget, retid, 12, 20);
+FIXED_WIDTH(mess_lc_ipc_shmget, retid, 32);
+OFF(mess_lc_vm_brk, addr, 0, 0);
+WIDTH(mess_lc_vm_brk, addr);
+OFF(mess_lc_vm_shm_unmap, forwhom, 0, 0);
+FIXED_WIDTH(mess_lc_vm_shm_unmap, forwhom, 32);
+OFF(mess_lc_vm_shm_unmap, addr, 4, 8);
+WIDTH(mess_lc_vm_shm_unmap, addr);
+OFF(mess_lsys_getsysinfo, what, 0, 0);
+FIXED_WIDTH(mess_lsys_getsysinfo, what, 32);
+OFF(mess_lsys_getsysinfo, where, 4, 8);
+WIDTH(mess_lsys_getsysinfo, where);
+OFF(mess_lsys_getsysinfo, size, 8, 16);
+WIDTH(mess_lsys_getsysinfo, size);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -658,7 +730,13 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/lib/libc/sys/getsockopt.c minix/lib/libc/sys/getsockname.c \
     minix/servers/vfs/select.c minix/servers/vfs/socket.c \
     minix/lib/libc/sys/clock_gettime.c minix/lib/libc/sys/wait4.c \
-    minix/lib/libc/sys/svrctl.c; do
+    minix/lib/libc/sys/svrctl.c \
+    minix/lib/libc/sys/sem.c minix/lib/libc/sys/shmat.c \
+    minix/lib/libc/sys/shmget.c minix/lib/libc/sys/shmctl.c \
+    minix/lib/libc/sys/brk.c minix/lib/libsys/getsysinfo.c \
+    minix/servers/ipc/sem.c minix/servers/ipc/shm.c \
+    minix/lib/libc/sys/mmap.c minix/servers/vm/break.c \
+    minix/servers/vm/mmap.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM ;; esac
     case "$src" in */gcov.c) set -- "$@" -DUSE_COVERAGE ;; esac

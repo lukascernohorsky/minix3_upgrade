@@ -185,6 +185,17 @@ dvě nekompatibilní) a překlad 35 i386 produkčních klientů. Staré i386
 rozložení je zachováno; nejde o kvalifikaci smíšeného ABI ani běhu
 nativních služeb.
 
+Deset dalších payloadů pokrývá System V semafory a sdílenou paměť,
+brk, odmapování sdílené paměti a systémové informace. Nativní key_t,
+ukazatele a délky v bajtech odpovídají datovému modelu cíle; původní
+32bitová ID, příznaky a počet operací semaforu zachovávají šířku.
+Poslední položka ještě vyžaduje samostatnou kontrolu volajících a
+sémantiky před kvalifikací nativního běhu. Všechny offsety i386 zůstávají
+stejné. Hostitelské kontroly pokrývají 71 skutečných rozložení
+(68 migrovaných, jedno dříve nativní, dvě nekompatibilní) a 46
+produkčních i386 klientů. Nativní běh služeb a kvalifikace celého ABI
+zpráv zůstávají otevřené.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

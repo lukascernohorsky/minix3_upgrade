@@ -188,6 +188,16 @@ native and two incompatible) and compile 35 production i386 consumers.
 This preserves the old i386 wire layout; it does not qualify mixed ABI
 or execution of the native services.
 
+Ten more payload layouts cover System V semaphore and shared-memory
+requests, brk, shared-memory unmap, and system information. Native
+key_t, pointers and byte lengths follow the target data model; existing
+32-bit IDs, flags and the semaphore operation count retain their widths.
+The latter still needs a separate caller/semantic audit before native
+runtime qualification. All i386 offsets are unchanged. The host checks
+now cover 71 actual layouts (68 migrated, one already native, two still
+incompatible) and 46 production i386 consumers. Native service execution
+and full-message ABI qualification remain outstanding.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

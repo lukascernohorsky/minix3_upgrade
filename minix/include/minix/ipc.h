@@ -431,9 +431,17 @@ typedef struct {
 	int		id;
 	int		num;
 	int		cmd;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes	opt;
 	int		ret;
+
+#ifdef __LP64__
+	uint8_t padding[28];
+#else
 	uint8_t		padding[36];
+#endif
 } mess_lc_ipc_semctl;
 _ASSERT_MSG_SIZE(mess_lc_ipc_semctl);
 
@@ -442,24 +450,48 @@ typedef struct {
 	int		nr;
 	int		flag;
 	int		retid;
+
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
 	uint8_t		padding[40];
+#endif
 } mess_lc_ipc_semget;
 _ASSERT_MSG_SIZE(mess_lc_ipc_semget);
 
 typedef struct {
 	int		id;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	void		*ops;
 	unsigned int	size;
+
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
 	uint8_t		padding[42];
+#endif
 } mess_lc_ipc_semop;
 _ASSERT_MSG_SIZE(mess_lc_ipc_semop);
 
 typedef struct {
 	int		id;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	const void	*addr;
 	int		flag;
+#ifdef __LP64__
+	uint8_t align64_1[4];
+#endif
 	void		*retaddr;
+
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t		padding[40];
+#endif
 } mess_lc_ipc_shmat;
 _ASSERT_MSG_SIZE(mess_lc_ipc_shmat);
 
@@ -468,13 +500,23 @@ typedef struct {
 	int		cmd;
 	void		*buf;
 	int		ret;
+
+#ifdef __LP64__
+	uint8_t padding[36];
+#else
 	uint8_t		padding[40];
+#endif
 } mess_lc_ipc_shmctl;
 _ASSERT_MSG_SIZE(mess_lc_ipc_shmctl);
 
 typedef struct {
 	const void	*addr;
+
+#ifdef __LP64__
+	uint8_t padding[48];
+#else
 	uint8_t		padding[52];
+#endif
 } mess_lc_ipc_shmdt;
 _ASSERT_MSG_SIZE(mess_lc_ipc_shmdt);
 
@@ -483,7 +525,12 @@ typedef struct {
 	size_t		size;
 	int		flag;
 	int		retid;
+
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t		padding[40];
+#endif
 } mess_lc_ipc_shmget;
 _ASSERT_MSG_SIZE(mess_lc_ipc_shmget);
 
@@ -1163,7 +1210,12 @@ _ASSERT_MSG_SIZE(mess_lc_vfs_umount);
 
 typedef struct {
 	void		*addr;
+
+#ifdef __LP64__
+	uint8_t padding[48];
+#else
 	uint8_t		padding[52];
+#endif
 } mess_lc_vm_brk;
 _ASSERT_MSG_SIZE(mess_lc_vm_brk);
 
@@ -1177,8 +1229,16 @@ _ASSERT_MSG_SIZE(mess_lc_vm_getphys);
 
 typedef struct {
 	endpoint_t	forwhom;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	void		*addr;
+
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t		padding[48];
+#endif
 } mess_lc_vm_shm_unmap;
 _ASSERT_MSG_SIZE(mess_lc_vm_shm_unmap);
 
@@ -1306,10 +1366,17 @@ _ASSERT_MSG_SIZE(mess_lsys_fi_reply);
 
 typedef struct {
 	int what;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes where;
 	size_t size;
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lsys_getsysinfo;
 _ASSERT_MSG_SIZE(mess_lsys_getsysinfo);
 
