@@ -6,6 +6,16 @@ Izolovaný vývojový test je záměrně malý krok k nativnímu bootu MINIXu na
 amd64. Nejde o jádro, release ani instalátor. Nemění kvalifikační podmínku
 amd64 v `build.sh`, sestavení ani zavaděč i386.
 
+## Ověřený stav vývoje
+
+Poslední ověřený společný experimentální bod je [AMD64 CI #104 (2/2 úlohy)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51360831862) na commitu `aa173a3201a8190e1f84f543b8a7642b7a23464d`. Obsahuje stabilní i386 [CI #105 (19/19 úloh)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113), `ef00fc47dbb45ac85d0a196c139ded0420b527b1`.
+
+- Samostatné bmake kontroly ověřují 18 existujících přenositelných zdrojů ovladačů pro každý cílový model, deterministické archivy a typované linkování.
+- Ověřené knihovní skupiny zahrnují bitové operace, řetězce/radix64, řazení, klasifikaci rozšířené přesnosti, disklabel, délky širokých/úzkých řetězců, vyhledávání a porovnávání širokých znaků a `swab`. Jde o sestavení/linkování a vybrané hostitelské funkční testy, nikoli úplný běh guestu.
+- QEMU potvrdilo všech 11 sériových etap známého experimentálního obrazu. Plný nativní boot, userland, IPC a instalátor AMD64 ještě nejsou kvalifikovány.
+
+**Rozpracovaný kandidát:** [AMD64 CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464381971) ověřuje commit `19ce0427de4ff71fa27df136292631a4cca04a40` na Ubuntu 24.04, včetně skupin `abs/labs/llabs/imaxabs` a `div/ldiv/lldiv/imaxdiv`. Široké dělení na i386 bylo dosud ověřeno jen překladem. Výsledek nového CI zatím není znám; i386 [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) probíhá odděleně. Nativní 64bitový systém nelze považovat za stabilní vydání na základě těchto izolovaných testů.
+
 ## Spuštění
 
 S GCC pro x86-64 a GNU binutils (emulace ELF x86-64 a i386pep):
