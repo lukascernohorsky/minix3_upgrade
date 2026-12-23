@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 
-_Alignas(4096) static uint64_t region[(SMOKE_DATA_PAGES + 3) * SMOKE_ENTRIES_PER_TABLE];
+_Alignas(4096) static uint64_t region[(SMOKE_DATA_PAGES + 3) * AMD64_BOOTSTRAP_ENTRIES_PER_TABLE];
 
 int
 main(void)
@@ -15,13 +15,13 @@ main(void)
     };
     assert(smoke_build_tables(&tables, code, data) == 0);
     assert(tables.used <= SMOKE_TABLE_PAGES);
-    assert(smoke_leaf(&tables, code) == (code | SMOKE_PTE_PRESENT));
+    assert(smoke_leaf(&tables, code) == (code | AMD64_BOOTSTRAP_PTE_PRESENT));
     assert(smoke_leaf(&tables, code + SMOKE_PAGE_SIZE) == 0);
     for (uint64_t page = 0; page < SMOKE_DATA_PAGES; ++page) {
         uint64_t address = data + page * SMOKE_PAGE_SIZE;
-        uint64_t expected = address | SMOKE_PTE_PRESENT | SMOKE_PTE_NX;
+        uint64_t expected = address | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_NX;
         if (page >= 1 + SMOKE_MAP_PAGES && page < 1 + SMOKE_MAP_PAGES + SMOKE_STACK_PAGES)
-            expected |= SMOKE_PTE_WRITE;
+            expected |= AMD64_BOOTSTRAP_PTE_WRITE;
         assert(smoke_leaf(&tables, address) == expected);
     }
     assert(smoke_leaf(&tables, data + SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE) == 0);

@@ -80,3 +80,14 @@ and initialize kernel-owned memory and CPU state. Then bring up VM, interrupts,
 context interfaces and native services/IPC. The current i386 EFI loader still
 targets the established ELF32 kernel. A successful smoke must not be described
 as a successful native MINIX kernel boot. The experiment is for QEMU only.
+
+## Kernel architecture scaffolding
+
+The native descriptor formats and their pure constructors, as well as native
+four-level page-table constants, now live under
+`minix/kernel/arch/x86_64/include/bootstrap_tables.h` and
+`bootstrap_paging.h`. The same headers are compiled by the fixture and
+its host tests; the descriptor fixture also verifies a synthetic offset
+above 4 GiB without executing or dereferencing it. Storage ownership,
+mapping policy, the test handler and CPU activation remain experimental
+smoke code. Neither header is wired into the production kernel build yet.

@@ -29,7 +29,7 @@ compile()
 {
     ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding \
         -fno-stack-protector -fno-asynchronous-unwind-tables \
-        -fno-unwind-tables -fno-builtin -mno-red-zone -fpie -fno-ident "$@"
+        -fno-unwind-tables -fno-builtin -mno-red-zone -fpie -fno-ident -I minix/kernel/arch/x86_64/include "$@"
 }
 compile -c releasetools/amd64_boot_smoke/payload.c -o "$work/payload.o"
 ${READELF:-readelf} -rW "$work/payload.o" > "$work/payload-object-relocs.txt"
@@ -37,12 +37,14 @@ grep -Eq 'R_X86_64_PC32[[:space:]]+.*smoke_local_interrupt' "$work/payload-objec
 ! grep -E 'smoke_local_interrupt' "$work/payload-object-relocs.txt" | grep -Eq 'GOTPCREL|R_X86_64_32|R_X86_64_64'
 compile -c releasetools/amd64_boot_smoke/private_paging.c -o "$work/private_paging.o"
 compile -c releasetools/amd64_boot_smoke/cpu_tables.c -o "$work/cpu_tables.o"
-${CC:-cc} -m64 -c releasetools/amd64_boot_smoke/cpu_entry.S -o "$work/cpu_entry.o"
+${CC:-cc} -m64 -I minix/kernel/arch/x86_64/include -c releasetools/amd64_boot_smoke/cpu_entry.S -o "$work/cpu_entry.o"
 ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+    -I minix/kernel/arch/x86_64/include \
     releasetools/amd64_boot_smoke/cpu_tables.c \
     releasetools/amd64_boot_smoke/cpu_tables_test.c -o "$work/cpu-test"
 "$work/cpu-test"
 ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+    -I minix/kernel/arch/x86_64/include \
     releasetools/amd64_boot_smoke/private_paging.c \
     releasetools/amd64_boot_smoke/private_paging_test.c -o "$work/pt-test"
 "$work/pt-test"

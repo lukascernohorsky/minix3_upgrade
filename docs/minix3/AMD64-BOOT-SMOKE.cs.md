@@ -76,3 +76,14 @@ a inicializovat vlastní správu paměti a CPU. Poté zbývá VM, přerušení, 
 nativní služby a IPC. Dosavadní zavaděč i386 EFI stále načítá původní ELF32
 jádro. Ani úspěšný smoke test neznamená úspěšný boot nativního jádra MINIXu.
 Experiment je určen pouze pro QEMU.
+
+## Základ architektury jádra
+
+Nativní formáty deskriptorů a jejich čisté konstruktory spolu s konstantami
+čtyřúrovňového stránkování jsou nyní v
+`minix/kernel/arch/x86_64/include/bootstrap_tables.h` a
+`bootstrap_paging.h`. Experimentální program i hostitelské testy používají
+stejné hlavičky; test deskriptoru ověřuje také syntetickou adresu nad 4 GiB,
+aniž by ji dereferencoval nebo spouštěl. Vlastnictví paměti, pravidla
+mapování, testovací obsluha a aktivace procesoru zůstávají součástí
+experimentu. Produkční sestavení jádra zatím tyto hlavičky nepoužívá.

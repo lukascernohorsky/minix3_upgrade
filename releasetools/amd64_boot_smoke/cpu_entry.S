@@ -5,12 +5,12 @@
     .type smoke_install_cpu_tables,@function
 smoke_install_cpu_tables:
     lgdt (%rdi)
-    pushq $SMOKE_CODE_SELECTOR
+    pushq $AMD64_BOOTSTRAP_CODE_SELECTOR
     leaq 1f(%rip), %rax
     pushq %rax
     lretq
 1:
-    mov $SMOKE_DATA_SELECTOR, %ax
+    mov $AMD64_BOOTSTRAP_DATA_SELECTOR, %ax
     mov %ax, %ds
     mov %ax, %es
     mov %ax, %ss

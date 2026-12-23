@@ -78,9 +78,9 @@ activate_private(const struct smoke_handoff *info, const struct smoke_tables *ta
 static int
 exercise_cpu_tables(uint64_t area)
 {
-    struct smoke_table_pointer gdtr = { SMOKE_GDT_LIMIT, area };
-    struct smoke_table_pointer idtr = { SMOKE_IDT_LIMIT, area + SMOKE_PAGE_SIZE };
-    struct smoke_table_pointer gdt_actual, idt_actual;
+    struct amd64_table_pointer gdtr = { AMD64_BOOTSTRAP_GDT_LIMIT, area };
+    struct amd64_table_pointer idtr = { AMD64_BOOTSTRAP_IDT_LIMIT, area + SMOKE_PAGE_SIZE };
+    struct amd64_table_pointer gdt_actual, idt_actual;
     uint16_t cs, ss;
     uint64_t value;
     smoke_install_cpu_tables(&gdtr, &idtr);
@@ -90,7 +90,7 @@ exercise_cpu_tables(uint64_t area)
     __asm__ volatile("mov %%ss,%0" : "=r"(ss));
     if (gdt_actual.base != gdtr.base || gdt_actual.limit != gdtr.limit ||
         idt_actual.base != idtr.base || idt_actual.limit != idtr.limit ||
-        cs != SMOKE_CODE_SELECTOR || ss != SMOKE_DATA_SELECTOR)
+        cs != AMD64_BOOTSTRAP_CODE_SELECTOR || ss != AMD64_BOOTSTRAP_DATA_SELECTOR)
         return -1;
     /* Exercise one ordinary, local ring-0 software vector. No hardware
      * source is enabled; the handler returns via IRETQ. */
@@ -145,14 +145,14 @@ payload_entry(const struct smoke_handoff *info)
 
     /* Check read-back of the current code and stack leaves; hardware may
      * have set accessed/dirty bits.  Do not probe a missing mapping. */
-    uint64_t mask = SMOKE_PTE_ADDR | SMOKE_PTE_PRESENT | SMOKE_PTE_WRITE | SMOKE_PTE_NX;
+    uint64_t mask = AMD64_BOOTSTRAP_PTE_ADDR | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX;
     uint64_t stack_page;
     __asm__ volatile("mov %%rsp,%0" : "=r"(sp));
     stack_page = sp & ~(SMOKE_PAGE_SIZE - 1);
     if ((smoke_leaf(&tables, info->code_base) & mask) !=
-            (info->code_base | SMOKE_PTE_PRESENT) ||
+            (info->code_base | AMD64_BOOTSTRAP_PTE_PRESENT) ||
         (smoke_leaf(&tables, stack_page) & mask) !=
-            (stack_page | SMOKE_PTE_PRESENT | SMOKE_PTE_WRITE | SMOKE_PTE_NX))
+            (stack_page | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX))
         halt();
     if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE\r\n") != 0 ||
         exercise_cpu_tables(cpu_area) != 0)
