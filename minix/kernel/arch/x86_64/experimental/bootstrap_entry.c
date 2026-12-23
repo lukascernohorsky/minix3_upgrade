@@ -8,6 +8,7 @@
 #include "cpu_tables.h"
 #include "bootstrap_entry_abi.h"
 #include "bootstrap_cpu_features.h"
+#include "bootstrap_memory_accounting.h"
 #include <stddef.h>
 
 static __attribute__((noreturn)) void
@@ -109,6 +110,11 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         !amd64_bootstrap_cpu_range(&cpu, info->code_base, SMOKE_PAGE_SIZE) ||
         !amd64_bootstrap_cpu_range(&cpu, info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE) ||
         serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES\r\n") != 0)
+        halt();
+    struct amd64_bootstrap_memory_accounting accounting;
+    if (amd64_bootstrap_memory_account(&inventory, cpu.physical_limit, &accounting) != 0 ||
+        accounting.below_4g_pages + accounting.at_or_above_4g_pages != inventory.conventional_pages ||
+        serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: PHYSICAL MEMORY ACCOUNTING\r\n") != 0)
         halt();
     uint64_t cpu_area = layout.cpu_base;
     struct smoke_tables tables = {

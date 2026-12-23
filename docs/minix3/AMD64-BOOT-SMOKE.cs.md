@@ -43,6 +43,7 @@ MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS
 MINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES
+MINIX AMD64 ELF64 PAYLOAD: PHYSICAL MEMORY ACCOUNTING
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
 ```
@@ -177,3 +178,16 @@ chování ve čtyřúrovňovém režimu. Hostitelské testy ověřují běžné 
 48bitové a 57bitové lineární šířky, nepodporované konfigurace i skutečné
 nativní CPUID. Test nezapíná další funkce CPU ani nemění kvalifikaci
 produkčního sestavení jádra.
+
+## Evidence fyzických adres
+
+Nativní objekt `bootstrap_memory_accounting.c` porovnává normalizované oblasti
+firmwaru s mezí fyzických adres získanou ze skutečného CPUID a počítá stránky
+pod hranicí 4 GiB a od ní výše včetně oblasti, která ji překračuje. Součet
+obou počtů musí odpovídat inventáři konvenční paměti před výpisem markeru
+`PHYSICAL MEMORY ACCOUNTING`. Hostitelské testy pokrývají oblasti pod hranicí,
+nad hranicí i přes hranici. Jde pouze o metadata; žádná oblast konvenční
+paměti se nepřiděluje, nemapuje ani nedereferencuje. Izolovaný experimentální
+ELF je kvůli novému objektu optimalizován na velikost, aby zachoval původní
+přísný jednostránkový RX kontrakt linkeru i zavaděče. Nejde o nastavení
+optimalizace produkčního jádra.
