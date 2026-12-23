@@ -2,12 +2,15 @@
 #include <wchar.h>
 
 extern wchar_t *(*const libc_wsearch_test_string)(const wchar_t *, wchar_t);
+extern wchar_t *(*const libc_wsearch_test_last)(const wchar_t *, wchar_t);
 extern wchar_t *(*const libc_wsearch_test_array)(const wchar_t *, wchar_t, size_t);
 extern int (*const libc_wsearch_test_compare)(const wchar_t *, const wchar_t *, size_t);
 
 int main(void)
 {
     const wchar_t value[] = L"MINIM";
+    const wchar_t empty[] = L"";
+    const wchar_t unicode[] = {0x010d, 0x20ac, 0x010d, 0};
     const wchar_t chars[] = {L'A', L'B', L'C', L'B'};
     const wchar_t other[] = {L'A', L'B', L'D', L'B'};
 
@@ -27,5 +30,14 @@ int main(void)
         libc_wsearch_test_compare(other, chars, 4) <= 0 ||
         libc_wsearch_test_compare(chars, chars, 4) != 0)
         return 3;
+    if (libc_wsearch_test_last(value, L'M') != value + 4 ||
+        libc_wsearch_test_last(value, L'N') != value + 2 ||
+        libc_wsearch_test_last(value, L'Z') != NULL ||
+        libc_wsearch_test_last(value, L'\0') != value + 5 ||
+        libc_wsearch_test_last(empty, L'A') != NULL ||
+        libc_wsearch_test_last(empty, L'\0') != empty ||
+        libc_wsearch_test_last(unicode, 0x010d) != unicode + 2 ||
+        libc_wsearch_test_last(value, L'I') != value + 3)
+        return 4;
     return 0;
 }

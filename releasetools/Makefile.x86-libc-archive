@@ -46,7 +46,7 @@ LIBC_SRCS:=lib/libc/arch/${FP_ARCH}/gen/fpclassifyl.c \
 .elif ${COHORT} == "length"
 LIBC_SRCS=common/lib/libc/string/strnlen.c lib/libc/string/wcsnlen.c
 .elif ${COHORT} == "wsearch"
-LIBC_SRCS=lib/libc/string/wcschr.c lib/libc/string/wmemchr.c \
+LIBC_SRCS=lib/libc/string/wcschr.c lib/libc/string/wcsrchr.c lib/libc/string/wmemchr.c \
     lib/libc/string/wmemcmp.c
 .elif ${COHORT} == "swab"
 LIBC_SRCS=lib/libc/string/swab.c

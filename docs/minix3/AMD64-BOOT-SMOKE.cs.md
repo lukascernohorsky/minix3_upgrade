@@ -502,7 +502,7 @@ celého nativního vydání libc. Sestavení a link ELF32 se ověřují samostat
 
 ### Samostatné cílové vyhledávání a porovnávání širokých znaků
 
-Společný cíl bmake sestavuje existující C funkce `wcschr` a
+Společný cíl bmake sestavuje existující C funkce `wcschr`, `wcsrchr`,
 `wmemchr` a `wmemcmp` proti skutečným cílovým hlavičkám.
 
 ```sh
@@ -511,9 +511,9 @@ sh releasetools/build_x86_libc_wsearch.sh both ../obj.libc-wsearch
 sh releasetools/test_x86_libc_wsearch.sh
 ```
 
-Každý archiv obsahuje tři cílové objekty pro daný model. Typovaný test
+Každý archiv obsahuje čtyři cílové objekty pro daný model. Typovaný test
 ověřuje cílové `size_t` a 32bitové `wchar_t`; relokovatelný link pouze
-z archivu vyřeší všechny tři funkce. Samostatný funkční test na hostiteli amd64
+z archivu vyřeší všechny čtyři funkce. Samostatný funkční test na hostiteli amd64
 běžně vyhledává a porovnává široké řetězce a pole s již slinkovanou
 cílovou implementací. Sestavení a link ELF32 se ověřují samostatně.
 Nejde o kvalifikaci guest userspace ani celého vydání libc.
