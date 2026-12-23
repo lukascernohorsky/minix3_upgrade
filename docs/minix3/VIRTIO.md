@@ -93,6 +93,31 @@ This checks independent ingress and egress, partial reads/writes,
 reservation/consumption and stop behavior, plus the actual ELF32 core
 object. A real device service and QEMU/bhyve tests remain future work.
 
+## VirtIO 9P read-only metadata preparation (not enabled)
+
+The CPU-only 9P2000.L wire helper prepares version negotiation
+(4–64 KiB messages) and a fixed read-only metadata query for a fid
+already authorized by the future caller. It preserves 64-bit sizes
+and file identifiers even in the i386 build; unsupported metadata
+is not exposed as valid. There is no session, attach, path traversal,
+open/read/write operation, transport activation, mount or device
+service. The eventual service must enforce read-only export policy and
+fid/tag ownership independently. A completed CPU buffer, not a live
+device, is the input to the decoder.
+
+Wire definitions were checked against [QEMU v10.2.0 9P](https://github.com/qemu/qemu/blob/v10.2.0/hw/9pfs/9p.h),
+its [version and getattr handlers](https://github.com/qemu/qemu/blob/v10.2.0/hw/9pfs/9p.c),
+and [Linux v6.12 protocol formats](https://github.com/torvalds/linux/blob/v6.12/net/9p/protocol.c).
+The helper is an independent implementation of these wire definitions.
+
+```sh
+sh releasetools/test_virtio_9p_core.sh
+```
+
+This checks standard version and metadata messages, an ordinary file
+larger than 4 GiB, and the actual ELF32 core object. Runtime in QEMU or
+bhyve and native filesystem integration remain future work.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using

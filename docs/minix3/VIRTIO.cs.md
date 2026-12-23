@@ -92,6 +92,31 @@ Test ověřuje nezávislý příjem a vysílání, částečné čtení a zápis
 rezervaci a odebrání dat a zastavení, včetně produkčního objektu
 ELF32. Skutečná služba zařízení a QEMU/bhyve testy zůstávají další etapou.
 
+## Příprava metadat VirtIO 9P pouze pro čtení (nezapnutá)
+
+CPU pomocná část protokolu 9P2000.L připravuje vyjednání verze
+(zprávy 4–64 KiB) a pevný dotaz na metadata pro fid předem oprávněný
+budoucím volajícím. I na i386 zachovává 64bitové velikosti a
+identifikátory souborů; nepodporovaná metadata neoznačuje jako platná.
+Tato etapa neobsahuje session, attach, průchod cestou, otevření,
+čtení či zápis souboru, aktivaci transportu, mount ani službu zařízení.
+Budoucí služba musí samostatně vynutit export pouze pro čtení a
+vlastnictví fid/tag. Vstup dekodéru tvoří dokončený CPU buffer, nikoli
+živé zařízení.
+
+Formát byl ověřen vůči definicím [QEMU v10.2.0 9P](https://github.com/qemu/qemu/blob/v10.2.0/hw/9pfs/9p.h),
+[obsluze version a getattr](https://github.com/qemu/qemu/blob/v10.2.0/hw/9pfs/9p.c)
+a [formátům Linux v6.12](https://github.com/torvalds/linux/blob/v6.12/net/9p/protocol.c).
+Pomocná část představuje samostatnou implementaci těchto formátů.
+
+```sh
+sh releasetools/test_virtio_9p_core.sh
+```
+
+Test ověřuje běžné verze a metadata, soubor větší než 4 GiB a
+produkční objekt ELF32. Běh v QEMU nebo bhyve a integrace souborového
+systému zůstávají další etapou.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí
