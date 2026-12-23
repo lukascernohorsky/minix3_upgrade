@@ -193,6 +193,14 @@ pohybu, prázdné skupiny a osy tabletu/joysticku včetně záporného
 minima. Překládá také produkční objekt ELF32; nejde o běhové
 ověření zařízení v QEMU nebo bhyve.
 
+Společná funkce absolutních os navíc přepočítá hypotetické číselné
+souřadnice na logický rozsah indexů zadaný volajícím. Krajní hodnoty
+se zobrazí přesně a dílčí indexy se zaokrouhlují dolů; pro výpočet
+se znaménkovou osou používáme široký mezivýsledek. Jde pouze o výpočet
+souřadnic z metadat, nikoli kalibraci, předávání událostí, pohyb
+ukazatele ani přiřazení k displeji. Testy používají běžné rozsahy
+tabletu a znaménkového joysticku.
+
 ## Příprava metadat displeje VirtIO GPU (nezapnutá)
 
 CPU pomocná část dekóduje moderní little-endian snímek konfigurace

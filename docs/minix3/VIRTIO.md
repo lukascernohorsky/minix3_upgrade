@@ -194,6 +194,14 @@ empty capabilities and tablet/joystick axes, including a signed minimum.
 It also compiles the actual ELF32 core. No QEMU/bhyve device runtime is
 claimed.
 
+The common absolute-axis helper additionally projects hypothetical
+numeric coordinates into a caller-supplied logical index interval.
+Endpoints map exactly and intermediate fractional indices round down,
+using a wide intermediate for signed-axis arithmetic. This is purely
+a coordinate calculation from reported metadata, not calibration,
+event delivery, pointer movement or a display association. Fixtures
+use ordinary tablet and signed joystick coordinate intervals.
+
 ## VirtIO GPU display metadata preparation (not enabled)
 
 The CPU-only helper decodes the modern little-endian configuration
