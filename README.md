@@ -43,4 +43,4 @@ The detailed build recipe identifies its historical source snapshot; the latest 
 
 
 ### Qualification in progress
-[CI #106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed 18/19 jobs including acceptance, but final ISO/HDD packaging was cancelled; it is not a new stable checkpoint. [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) tests Ubuntu 24.04 and new proposals; its result is not yet known. Native amd64 is a separate development port; its experimental boot smoke is not a running complete MINIX system.
+[CI #106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed 18/19 jobs including acceptance, but final ISO/HDD packaging was cancelled; it is not a new stable checkpoint. [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) failed in the pre-build test-harness check because its expected OVMF filenames still referred to the old firmware pair; no OS runtime lanes executed. Ubuntu 24.04 remains unqualified. Native amd64 is a separate development port; its experimental boot smoke is not a running complete MINIX system.
