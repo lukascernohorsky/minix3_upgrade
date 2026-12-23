@@ -520,6 +520,98 @@ usb2_decode_uvc_vc_header(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+/* Match two ordinary uncompressed GUIDs and the MJPEG format subtype.
+ * Interpret the class-scoped CPU snapshot without configuring a stream.
+ */
+enum usb2_result
+usb2_decode_uvc_format_metadata(const uint8_t *data, size_t length,
+    struct usb2_uvc_format_metadata *out)
+{
+	static const uint8_t suffix[] = {
+		0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71
+	};
+	struct usb2_uvc_format_metadata meta = { 0 };
+	size_t i;
+
+	if (!data || !out || length < 5)
+		return USB2_INVALID;
+	if (data[0] != length || data[1] != 0x24U)
+		return USB2_TRANSFER;
+	switch (data[2]) {
+	case 4: /* uncompressed */
+		if (length != 27)
+			return USB2_TRANSFER;
+		for (i = 0; i < sizeof(suffix); i++)
+			if (data[9 + i] != suffix[i])
+				return USB2_UNSUPPORTED;
+		if (data[5] == 'Y' && data[6] == 'U' && data[7] == 'Y' &&
+		    data[8] == '2' && data[21] == 16)
+			meta.kind = USB2_UVC_FORMAT_YUY2;
+		else if (data[5] == 'N' && data[6] == 'V' && data[7] == '1' &&
+		    data[8] == '2' && data[21] == 12)
+			meta.kind = USB2_UVC_FORMAT_NV12;
+		else
+			return USB2_UNSUPPORTED;
+		meta.bits_per_pixel = data[21];
+		meta.default_frame = data[22];
+		break;
+	case 6: /* MJPEG */
+		if (length != 11)
+			return USB2_TRANSFER;
+		meta.kind = USB2_UVC_FORMAT_MJPEG;
+		meta.default_frame = data[6];
+		break;
+	default:
+		return USB2_UNSUPPORTED;
+	}
+	meta.format_index = data[3];
+	meta.frame_count = data[4];
+	if (!meta.format_index || !meta.frame_count || !meta.default_frame ||
+	    meta.default_frame > meta.frame_count)
+		return USB2_TRANSFER;
+	*out = meta;
+	return USB2_OK;
+}
+
+/* Uncompressed and MJPEG frame descriptors share the dimensions prefix.
+ * Check the complete discrete/continuous interval layout, but leave all
+ * timing and buffer-size fields opaque. No image bytes are interpreted.
+ */
+enum usb2_result
+usb2_decode_uvc_frame_metadata(const uint8_t *data, size_t length,
+    enum usb2_uvc_format_kind kind, struct usb2_uvc_frame_metadata *out)
+{
+	struct usb2_uvc_frame_metadata meta = { 0 };
+	size_t intervals;
+	uint8_t subtype;
+
+	if (!data || !out || length < 26)
+		return USB2_INVALID;
+	switch (kind) {
+	case USB2_UVC_FORMAT_YUY2:
+	case USB2_UVC_FORMAT_NV12:
+		subtype = 5;
+		break;
+	case USB2_UVC_FORMAT_MJPEG:
+		subtype = 7;
+		break;
+	default:
+		return USB2_UNSUPPORTED;
+	}
+	if (data[0] != length || data[1] != 0x24U || data[2] != subtype)
+		return USB2_TRANSFER;
+	intervals = data[25] ? data[25] : 3U;
+	if (length != 26U + 4U * intervals)
+		return USB2_TRANSFER;
+	meta.frame_index = data[3];
+	meta.width = (uint16_t)(data[5] | ((uint16_t)data[6] << 8));
+	meta.height = (uint16_t)(data[7] | ((uint16_t)data[8] << 8));
+	if (!meta.frame_index || !meta.width || !meta.height)
+		return USB2_TRANSFER;
+	*out = meta;
+	return USB2_OK;
+}
+
 /* Decode the standard CDC Ethernet networking functional descriptor
  * without dereferencing any device string or applying any network setting.
  */

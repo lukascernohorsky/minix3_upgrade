@@ -720,6 +720,20 @@ and [NetBSD 11's descriptor reference](https://github.com/NetBSD/src/blob/654655
 Normal fixtures cover UVC 1.0 and 1.1 at conventional clock rates. No
 live requests, transport, DMA, IRQ or startup changes.
 
+## Stage 30: passive UVC format and frame descriptions
+
+The CPU-only VideoStreaming metadata helpers recognize conventional
+YUY2 and NV12 uncompressed format GUIDs, plus the MJPEG format subtype.
+They report declared format and default frame indices and frame counts.
+For a corresponding uncompressed or MJPEG frame descriptor, the common
+dimensions prefix supplies the advertised width, height and frame
+index; the layout length is checked but timing and frame buffer size
+information stays opaque. No dimensions are used to allocate memory,
+select a mode, negotiate a stream, or interpret image bytes. Ordinary
+fixtures cover YUY2 and NV12 VGA descriptions and QVGA MJPEG. The
+layout reference is the same pinned NetBSD 11 descriptor header from
+stage 29. This is not a webcam driver or runtime capture support.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run
