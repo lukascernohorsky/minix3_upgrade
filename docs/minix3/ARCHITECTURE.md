@@ -262,6 +262,20 @@ protocol still carries explicitly 32-bit address fields; that protocol
 and native service behavior require further work before qualifying mmap
 on amd64, in particular addresses beyond 4 GiB.
 
+Native amd64 public signal and machine-context storage declarations now
+allow ordinary libc signal-set code to compile using actual target headers.
+The data definitions follow pinned NetBSD 11 amd64 mcontext.h, signal.h
+and frame_regs.h (commit 654655e59c0a07a220db08a3e12954e2dd33b064), but do
+not import NetBSD-specific context flags, kernel frame definitions,
+XSAVE semantics or legacy MINIX sigreturn. The explicit userland-only
+guards reject kernel and incorrect data models. Actual ELF32/ELF64
+declarations and libc sigsetops.c compile; amd64 host checks exercise only
+ordinary signal-set operations in local memory. Current i386 MINIX
+ucontext storage is 784 bytes including its existing magic/flags, not
+the historical NetBSD 776; the same amd64 total size does not imply
+mixed-bitness compatibility. Native signal delivery and kernel context
+restoration still require a separately qualified protocol.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

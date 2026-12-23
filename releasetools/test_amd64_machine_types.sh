@@ -718,3 +718,81 @@ for opt in 0 2; do
     "$work/jump-mask-runtime"
 done
 echo 'Actual ELF32/ELF64 signal-aware jump objects and amd64 ABI-boundary smoke passed'
+
+# Public context storage and actual libc signal-set routines. These are
+# userland metadata and ordinary local bitsets, not signal delivery or a
+# kernel context ABI test.
+cat > "$work/signal-layout.c" <<'C_SIG_LAYOUT'
+#include <signal.h>
+#include <sys/ucontext.h>
+#include <stddef.h>
+
+_Static_assert(sizeof(sig_atomic_t) == 4, "native signal atomic type");
+_Static_assert(sizeof(sigset_t) == 16, "signal mask width");
+_Static_assert(sizeof(struct sigaction) == (TEST_BITS == 32 ? 24 : 32), "signal action layout");
+_Static_assert(offsetof(struct sigaction, sa_mask) == (TEST_BITS == 32 ? 4 : 8), "signal mask offset");
+_Static_assert(sizeof(ucontext_t) == 784, "native context storage");
+_Static_assert(offsetof(ucontext_t, uc_mcontext) == (TEST_BITS == 32 ? 36 : 56), "machine context offset");
+#if TEST_BITS == 64
+_Static_assert(sizeof(__greg_t) == 8 && _NGREG == 26, "native register metadata");
+_Static_assert(sizeof(mcontext_t) == 728, "native machine context storage");
+_Static_assert(offsetof(mcontext_t, _mc_tlsbase) == 208, "native TLS metadata offset");
+_Static_assert(offsetof(mcontext_t, __fpregs) == 216 && sizeof(__fpregset_t) == 512, "opaque FP storage");
+#endif
+C_SIG_LAYOUT
+for spec in '32 i386' '64 amd64'; do
+    set -- $spec
+    "${CC:-cc}" -m"$1" -std=gnu99 -Werror -Wall -Wextra -ffreestanding \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -DTEST_BITS="$1" \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c "$work/signal-layout.c" -o "$work/signal-layout$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/signal-layout$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    "${CC:-cc}" -m"$1" -std=gnu99 -Werror -Wall -Wextra -ffreestanding \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c lib/libc/gen/sigsetops.c -o "$work/sigsetops$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/sigsetops$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+done
+cat > "$work/sigset-runtime.c" <<'C_SIG_RUN'
+#include <signal.h>
+static int local_errno;
+int *__errno(void) { return &local_errno; }
+int main(void)
+{
+    sigset_t set;
+    if (sigemptyset(&set) || sigismember(&set, SIGHUP) ||
+        sigaddset(&set, SIGHUP) || sigaddset(&set, SIGUSR1) ||
+        !sigismember(&set, SIGHUP) || !sigismember(&set, SIGUSR1) ||
+        sigismember(&set, SIGUSR2) || sigdelset(&set, SIGHUP) ||
+        sigismember(&set, SIGHUP) || !sigismember(&set, SIGUSR1))
+        return 1;
+    if (sigfillset(&set) || !sigismember(&set, SIGTERM) ||
+        sigemptyset(&set) || sigismember(&set, SIGTERM))
+        return 2;
+    return 0;
+}
+C_SIG_RUN
+"${CC:-cc}" -m64 -std=gnu99 -Werror -Wall -Wextra -ffreestanding -fno-inline \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/sigset-runtime.c" -o "$work/sigset-runtime.o"
+"${CC:-cc}" -m64 "$work/sigset-runtime.o" "$work/sigsetops64.o" -o "$work/sigset-runtime"
+"$work/sigset-runtime"
+echo 'Actual ELF32/ELF64 public signal/context storage and native libc signal-set host smoke passed'
+# Wrong-model and kernel-only inclusion must not silently use userland storage.
+for hdr in mcontext signal; do
+    if printf '#include <machine/%s.h>\n' "$hdr" | "${CC:-cc}" -m32 -x c -E \
+        -I"$work/amd64" -Iminix/include -Iinclude -Isys - > "$work/signal-wrong.log" 2>&1; then
+        echo "amd64 $hdr header accepted i386 compiler data model" >&2
+        exit 1
+    fi
+    grep -q "Native amd64 $hdr requires the x86-64 LP64 data model" "$work/signal-wrong.log"
+done
+for hdr in mcontext signal; do
+    if printf '#include <machine/%s.h>\n' "$hdr" | "${CC:-cc}" -m64 -D_KERNEL -x c -E \
+        -I"$work/amd64" -Iminix/include -Iinclude -Isys - > "$work/signal-kernel.log" 2>&1; then
+        echo "amd64 $hdr header unexpectedly qualified kernel ABI" >&2
+        exit 1
+    fi
+    grep -q 'Native amd64 kernel/standalone .* ABI not qualified' "$work/signal-kernel.log"
+done

@@ -262,6 +262,21 @@ mmap mezi VM a VFS nadále obsahuje explicitně 32bitová adresní pole;
 tento protokol a chování nativních služeb vyžadují další práci před
 kvalifikací mmap na amd64, zejména pro adresy nad 4 GiB.
 
+Nativní veřejné deklarace signálů a úložiště strojového kontextu amd64
+nyní umožňují překlad běžného kódu signálových množin libc se skutečnými
+cílovými hlavičkami. Datové definice vycházejí z připnutého NetBSD 11
+amd64 mcontext.h, signal.h a frame_regs.h (commit
+654655e59c0a07a220db08a3e12954e2dd33b064), ale nepřejímají kontextové
+příznaky NetBSD, jaderné rámce, sémantiku XSAVE ani historický MINIX
+sigreturn. Výslovné podmínky pro uživatelský prostor odmítají jádro
+a nesprávný datový model. Skutečné deklarace a libc sigsetops.c se
+překládají pro ELF32/ELF64; hostitelský test amd64 provádí jen běžné
+operace signálových množin v lokální paměti. Dnešní kontext MINIX i386
+má 784 bajtů včetně stávajících magic/flags, nikoli historických
+776 NetBSD; stejný celkový rozsah amd64 neznamená kompatibilitu ABI.
+Nativní doručování signálů a obnova kontextu jádrem ještě vyžadují
+samostatně kvalifikovaný protokol.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
