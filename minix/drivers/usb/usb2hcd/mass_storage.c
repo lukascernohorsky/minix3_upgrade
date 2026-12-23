@@ -290,6 +290,41 @@ usb2_mass_decode_inquiry(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+/* Decode only the complete standard unit serial number VPD page.
+ * Restrict to printable ASCII and the reference serial field bound;
+ * an absent or blank serial is not a unique unit identifier.
+ */
+enum usb2_result
+usb2_mass_decode_vpd_serial(const uint8_t *data, size_t length,
+    struct usb2_mass_vpd_serial *out)
+{
+	struct usb2_mass_vpd_serial serial = { 0 };
+	size_t page_length, i;
+
+	if (!data || !out || length < 4)
+		return USB2_INVALID;
+	if (data[1] != 0x80U)
+		return USB2_UNSUPPORTED;
+	page_length = ((size_t)data[2] << 8) | data[3];
+	if (page_length != length - 4)
+		return USB2_TRANSFER;
+	if (page_length > USB2_MASS_VPD_SERIAL_MAX)
+		return USB2_UNSUPPORTED;
+	for (i = 0; i < page_length; i++)
+		if (data[4 + i] < 32 || data[4 + i] > 126)
+			return USB2_TRANSFER;
+
+	serial.peripheral_qualifier = (uint8_t)((data[0] >> 5) & 7U);
+	serial.peripheral_type = data[0] & 31U;
+	serial.advertised_length = (uint16_t)page_length;
+	copy_inquiry_text(serial.serial, data + 4, page_length);
+	while (page_length && data[4 + page_length - 1] == ' ')
+		page_length--;
+	serial.text_length = (uint16_t)page_length;
+	*out = serial;
+	return USB2_OK;
+}
+
 /* Decode response-code 0x70/0x71 fixed sense or 0x72/0x73 descriptor
  * sense. Both carry additional-sense-length in byte seven. Extension
  * descriptors are deliberately not interpreted.

@@ -374,6 +374,20 @@ enum usb2_result usb2_mass_build_metadata_request(
 enum usb2_result usb2_mass_decode_inquiry(const uint8_t *, size_t,
 	struct usb2_mass_inquiry *);
 
+/* Narrow VPD unit-serial (page 0x80) textual metadata from a complete,
+ * CPU-owned reply. Explicit lengths exclude the four-byte page header.
+ * This is display metadata, not a unique identifier or a device request.
+ */
+#define USB2_MASS_VPD_SERIAL_MAX 251U
+struct usb2_mass_vpd_serial {
+	uint16_t advertised_length, text_length;
+	uint8_t peripheral_qualifier, peripheral_type;
+	char serial[USB2_MASS_VPD_SERIAL_MAX + 1U];
+};
+
+enum usb2_result usb2_mass_decode_vpd_serial(const uint8_t *, size_t,
+	struct usb2_mass_vpd_serial *);
+
 /* SCSI sense metadata from a complete, stable response snapshot. The
  * fixed-format information field is exposed only when marked valid.
  * Descriptor-format extensions remain opaque. This is diagnostic data,

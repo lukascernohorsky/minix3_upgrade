@@ -645,6 +645,22 @@ The result is informational, not proof of support for large disks,
 different sector sizes or provisioning operations. No command
 serialization/submission, media access, DMA or IRQ is added.
 
+## Stage 25: passive SCSI unit-serial VPD metadata
+
+A separate metadata decoder accepts the complete standard SCSI VPD
+unit-serial page (0x80), checks its advertised payload length and
+supports up to 251 printable ASCII bytes. It retains the page's
+peripheral qualifier/type, advertised length and normalized text
+length, preserving internal spaces and trimming trailing padding
+through the existing standard INQUIRY text helper. Empty text is
+represented explicitly and no serial is logged or treated as a
+unique identifier. Normal synthetic fixtures cover padded, unpadded,
+empty and full-width text. The wire layout and reference field bound
+follow pinned NetBSD 11 `sys/dev/scsipi/scsipi_all.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+No VPD request generation/submission, device discovery, storage access,
+transport, DMA or IRQ is added.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run

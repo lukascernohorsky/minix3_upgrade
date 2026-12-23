@@ -74,6 +74,18 @@ int main(void)
 		0, 0, 0x10, 0, 0, 0, 0xc0, 0
 	};
 	struct usb2_mass_capacity16_metadata geometry = { 0 };
+	/* Synthetic serial-page display metadata, not a real unit identity. */
+	const uint8_t serial_padded[] = {
+		0, 0x80, 0, 8, 'U', 'S', 'B', ' ', '1', '2', '3', ' '
+	};
+	const uint8_t serial_plain[] = {
+		0, 0x80, 0, 5, 'S', 'N', '-', '4', '2'
+	};
+	const uint8_t serial_empty[] = {0, 0x80, 0, 0};
+	uint8_t serial_full[4U + USB2_MASS_VPD_SERIAL_MAX] =
+	    {0, 0x80, 0, USB2_MASS_VPD_SERIAL_MAX};
+	struct usb2_mass_vpd_serial vpd = { 0 };
+	size_t serial_index;
 	struct usb2_bot_completion completion = { 0 };
 	struct usb2_mass_capacity capacity = { 0 };
 	struct usb2_mass_metadata_request request = { { 0 }, 0 };
@@ -173,6 +185,28 @@ int main(void)
 	    &geometry) == USB2_INVALID);
 	assert(geometry.logical_block_size == 4096 &&
 	    geometry.bytes == UINT64_C(17179869184));
-	puts("USB2 BOT candidate/status, SCSI capacity, metadata requests, replies and sense passed");
+	assert(usb2_mass_decode_vpd_serial(serial_padded,
+	    sizeof(serial_padded), &vpd) == USB2_OK);
+	assert(vpd.peripheral_qualifier == 0 && vpd.peripheral_type == 0 &&
+	    vpd.advertised_length == 8 && vpd.text_length == 7 &&
+	    strcmp(vpd.serial, "USB 123") == 0);
+	assert(usb2_mass_decode_vpd_serial(serial_plain,
+	    sizeof(serial_plain), &vpd) == USB2_OK);
+	assert(vpd.advertised_length == 5 && vpd.text_length == 5 &&
+	    strcmp(vpd.serial, "SN-42") == 0);
+	assert(usb2_mass_decode_vpd_serial(serial_empty,
+	    sizeof(serial_empty), &vpd) == USB2_OK);
+	assert(!vpd.advertised_length && !vpd.text_length && vpd.serial[0] == 0);
+	for (serial_index = 4; serial_index < sizeof(serial_full); serial_index++)
+		serial_full[serial_index] = 'X';
+	assert(usb2_mass_decode_vpd_serial(serial_full,
+	    sizeof(serial_full), &vpd) == USB2_OK);
+	assert(vpd.text_length == USB2_MASS_VPD_SERIAL_MAX &&
+	    vpd.serial[USB2_MASS_VPD_SERIAL_MAX - 1] == 'X' &&
+	    vpd.serial[USB2_MASS_VPD_SERIAL_MAX] == 0);
+	assert(usb2_mass_decode_vpd_serial(serial_plain,
+	    sizeof(serial_plain) - 1, &vpd) == USB2_TRANSFER &&
+	    vpd.text_length == USB2_MASS_VPD_SERIAL_MAX);
+	puts("USB2 BOT candidate/status, SCSI capacity, metadata requests, replies, VPD and sense passed");
 	return 0;
 }
