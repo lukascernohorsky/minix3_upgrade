@@ -358,3 +358,117 @@ C_ASM
 "${CC:-cc}" -m64 "$work/asm-runtime.o" "$work"/asm64/*.o -o "$work/asm-runtime"
 "$work/asm-runtime"
 echo 'Actual native ELF64 libc assembly leaf routines and host smoke passed'
+
+# Validate the actual public jump-buffer declarations for both architectures.
+# Only the non-signal-saving user-space entry points are host-executed.
+cat > "$work/setjmp-layout.c" <<'C_JMP'
+#include <setjmp.h>
+#include <sys/sigtypes.h>
+_Static_assert(sizeof(jmp_buf) == (TEST_BITS == 32 ? 52 : 88), "native jump buffer");
+_Static_assert(sizeof(sigjmp_buf) == (TEST_BITS == 32 ? 56 : 96), "native sigjump buffer");
+#if TEST_BITS == 64
+_Static_assert(_JB_SIGMASK * sizeof(long) + sizeof(sigset_t) <= sizeof(jmp_buf),
+    "signal mask fits native buffer");
+#endif
+C_JMP
+for spec in '32 i386' '64 amd64'; do
+    set -- $spec
+    "${CC:-cc}" -m"$1" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -DTEST_BITS="$1" \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c "$work/setjmp-layout.c" -o "$work/setjmp-layout$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/setjmp-layout$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+done
+# Use private names in the host binary so the host C runtime does not call
+# the target implementation accidentally. No target signal system calls.
+"${CC:-cc}" -m64 -x assembler-with-cpp -DLIBC_SCCS -D__minix \
+    -D_setjmp=minix_port_setjmp -D_longjmp=minix_port_longjmp \
+    -I"$work/amd64" -Wa,--fatal-warnings,--noexecstack \
+    -c lib/libc/arch/x86_64/gen/_setjmp.S -o "$work/jump64.o"
+LC_ALL=C "${READELF:-readelf}" -h "$work/jump64.o" | grep -Eq 'Class:[[:space:]]+ELF64'
+cat > "$work/jump-runtime.c" <<'C_JUMP_RUN'
+#include <setjmp.h>
+static int check(int value, int expected)
+{
+    jmp_buf env;
+    switch (_setjmp(env)) {
+    case 0:
+        _longjmp(env, value);
+    case 1:
+        return expected != 1;
+    case 7:
+        return expected != 7;
+    case -3:
+        return expected != -3;
+    default:
+        return 1;
+    }
+}
+int main(void)
+{
+    return check(0, 1) || check(7, 7) || check(-3, -3);
+}
+C_JUMP_RUN
+for opt in 0 2; do
+    "${CC:-cc}" -m64 -O"$opt" -std=gnu99 -Wall -Wextra -Werror -fno-builtin \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -D_setjmp=minix_port_setjmp -D_longjmp=minix_port_longjmp \
+        -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+        -c "$work/jump-runtime.c" -o "$work/jump-runtime.o"
+    "${CC:-cc}" -m64 "$work/jump-runtime.o" "$work/jump64.o" -o "$work/jump-runtime"
+    "$work/jump-runtime"
+done
+echo 'Actual ELF32/ELF64 jump-buffer layouts and native non-signal jump host smoke passed'
+
+# The existing libc Makefiles choose these extended-precision C routines.
+# Compile the actual sources for both targets and exercise ordinary IEEE
+# classifications on the host without attempting target libc startup.
+for spec in '32 i386 i386' '64 amd64 x86_64'; do
+    set -- $spec
+    mkdir "$work/class$1"
+    for src in fpclassifyl isfinitel isinfl isnanl infinityl nanf; do
+        "${CC:-cc}" -m"$1" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
+            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -DLIBC_SCCS \
+            -I"$work/$2" -Iminix/include -Iinclude -Isys \
+            -c "lib/libc/arch/$3/gen/$src.c" -o "$work/class$1/$src.o"
+        LC_ALL=C "${READELF:-readelf}" -h "$work/class$1/$src.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    done
+    "${CC:-cc}" -m"$1" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -DLIBC_SCCS \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c lib/libc/gen/signbitl_ieee754.c -o "$work/class$1/signbitl.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/class$1/signbitl.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+done
+cat > "$work/class-runtime.c" <<'C_CLASS'
+#include <math.h>
+#include <float.h>
+static int check(long double value, int cls, int finite, int inf, int nan, int sign)
+{
+    return __fpclassifyl(value) != cls || __isfinitel(value) != finite ||
+        __isinfl(value) != inf || __isnanl(value) != nan ||
+        __signbitl(value) != sign;
+}
+int main(void)
+{
+    volatile long double smallest = LDBL_MIN;
+    long double subnormal = smallest * 0.5L;
+    long double quiet_nan = __builtin_nanl("");
+    if (check(0.0L, FP_ZERO, 1, 0, 0, 0) ||
+        check(-0.0L, FP_ZERO, 1, 0, 0, 1) ||
+        check(1.25L, FP_NORMAL, 1, 0, 0, 0) ||
+        check(-1.25L, FP_NORMAL, 1, 0, 0, 1) ||
+        check(subnormal, FP_SUBNORMAL, 1, 0, 0, 0) ||
+        check(HUGE_VALL, FP_INFINITE, 0, 1, 0, 0) ||
+        check(-HUGE_VALL, FP_INFINITE, 0, 1, 0, 1) ||
+        check(quiet_nan, FP_NAN, 0, 0, 1, 0))
+        return 1;
+    return 0;
+}
+C_CLASS
+"${CC:-cc}" -m64 -std=gnu99 -Wall -Wextra -Werror -fno-builtin \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/class-runtime.c" -o "$work/class-runtime.o"
+"${CC:-cc}" -m64 "$work/class-runtime.o" "$work/class64/"*.o -o "$work/class-runtime"
+"$work/class-runtime"
+echo 'Actual ELF32/ELF64 libc floating classification sources and native host smoke passed'

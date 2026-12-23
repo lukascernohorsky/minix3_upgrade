@@ -198,6 +198,18 @@ now cover 71 actual layouts (68 migrated, one already native, two still
 incompatible) and 46 production i386 consumers. Native service execution
 and full-message ABI qualification remain outstanding.
 
+The native amd64 libc jump-buffer header is now installed by the
+machine-header manifest. Its definitions follow the pinned NetBSD 11
+source (sys/arch/amd64/include/setjmp.h, commit
+654655e59c0a07a220db08a3e12954e2dd33b064), with a native LP64-only guard.
+The actual public jump-buffer declarations compile for both models, and
+the existing amd64 non-signal-saving libc routine passes host smoke tests
+at -O0 and -O2. Signal-aware jump and context restoration are not yet
+qualified. Seven actual extended-precision classification/constant libc
+sources per architecture also compile; the amd64 host test checks
+ordinary finite, signed zero, subnormal, infinite and NaN values.
+These are user-space host checks, not a native MINIX libc or boot test.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

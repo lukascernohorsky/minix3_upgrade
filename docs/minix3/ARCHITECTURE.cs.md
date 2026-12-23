@@ -196,6 +196,19 @@ stejné. Hostitelské kontroly pokrývají 71 skutečných rozložení
 produkčních i386 klientů. Nativní běh služeb a kvalifikace celého ABI
 zpráv zůstávají otevřené.
 
+Nativní hlavičku libc jump-bufferu amd64 nyní instaluje manifest
+strojových hlaviček. Definice vycházejí z připnutého zdroje NetBSD 11
+(sys/arch/amd64/include/setjmp.h, commit
+654655e59c0a07a220db08a3e12954e2dd33b064), s podmínkou nativního LP64.
+Skutečné veřejné deklarace jump-bufferu se překládají v obou modelech
+a existující rutina amd64 bez ukládání signálů prošla hostitelskými
+testy při -O0 i -O2. Obnova kontextu a signálové varianty ještě nejsou
+kvalifikovány. Dále se překládá sedm skutečných zdrojů libc na každé
+architektuře pro klasifikaci a konstanty rozšířené přesnosti; hostitelský
+test amd64 kontroluje konečné hodnoty, znaménko nuly, subnormální
+hodnoty, nekonečno a NaN. Jde o hostitelské testy uživatelského prostoru,
+nikoli o kvalifikaci vlastní libc ani boot MINIXu.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
