@@ -535,3 +535,24 @@ Nativní hostitelský test amd64 kontroluje běžný převod dvojic bajtů
 v nepřekrývajících se polích sudé a liché délky se slinkovanou
 cílovou implementací. Model ELF32 je sestaven a slinkován samostatně.
 Jde o kontrolu uživatelské knihovny, nikoli kvalifikaci guest či vydání.
+
+### Samostatné cílové celočíselné absolutní hodnoty
+
+Archiv sestavuje existující přenositelné C implementace funkcí `abs`,
+`labs`, `llabs` a `imaxabs`. Typované odkazy používají skutečné
+cílové hlavičky a ověřují 32bitový int, nativní long daného modelu
+a 64bitový long long a intmax_t. Archiv se čtyřmi členy vyřeší všechny
+čtyři veřejné symboly bez externích závislostí pro každý model.
+
+```sh
+mkdir -p ../obj.libc-magnitude
+sh releasetools/build_x86_libc_magnitude.sh both ../obj.libc-magnitude
+sh releasetools/test_x86_libc_magnitude.sh
+```
+
+Nativní hostitelský test amd64 volá slinkované cílové C implementace
+pro běžné kladné, záporné i nulové hodnoty s reprezentovatelnou
+absolutní hodnotou, včetně hodnot větších než 32 bitů pro širší typy.
+Sestavení a link ELF32 se ověřují samostatně. Přenositelné C objekty
+nenahrazují stávající produkční architekturní implementace ani
+nekvalifikují celý nativní uživatelský prostor.

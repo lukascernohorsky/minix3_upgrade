@@ -548,3 +548,24 @@ The native amd64 host test checks ordinary byte-pair conversion of
 non-overlapping arrays of even and odd length using the linked target
 implementation. The ELF32 model is compiled and linked separately.
 This is a user-space library build check, not guest or release qualification.
+
+### Standalone target integer magnitude routines
+
+The archive builds the existing portable C implementations of `abs`,
+`labs`, `llabs` and `imaxabs`. Typed references use actual target
+headers and validate 32-bit int, model-native long, and 64-bit long long
+and intmax_t. The four-member archive resolves all four public names
+without external dependencies in each model.
+
+```sh
+mkdir -p ../obj.libc-magnitude
+sh releasetools/build_x86_libc_magnitude.sh both ../obj.libc-magnitude
+sh releasetools/test_x86_libc_magnitude.sh
+```
+
+The native amd64 host test invokes the linked target C implementations
+on ordinary positive, negative and zero values with representable
+magnitudes, including values larger than 32 bits for the wider types.
+ELF32 compilation and link are verified separately. These portable C
+objects do not replace the existing production architecture-specific
+implementations or establish a full native userspace qualification.
