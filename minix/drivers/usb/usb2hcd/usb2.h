@@ -407,6 +407,18 @@ enum usb2_result usb2_mass_decode_vpd_pages(const uint8_t *, size_t,
 enum usb2_result usb2_mass_vpd_page_supported(const struct usb2_mass_vpd_pages *,
 	unsigned, int *);
 
+/* Common direct-access block limits VPD page (0xb0) fields. Values
+ * are advertised logical block counts, not a local transfer policy;
+ * zero maximum means no reported bound, not an unlimited capability.
+ */
+struct usb2_mass_vpd_block_limits {
+	uint16_t optimal_granularity;
+	uint32_t maximum_length, optimal_length;
+};
+
+enum usb2_result usb2_mass_decode_vpd_block_limits(const uint8_t *, size_t,
+	struct usb2_mass_vpd_block_limits *);
+
 /* Narrow VPD unit-serial (page 0x80) textual metadata from a complete,
  * CPU-owned reply. Explicit lengths exclude the four-byte page header.
  * This is display metadata, not a unique identifier or a device request.
