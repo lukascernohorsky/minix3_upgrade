@@ -187,6 +187,15 @@ protection and provisioning fields are not interpreted. Layout reference:
 The independent metadata fixture covers 4096-byte logical/physical
 blocks and 512-byte logical blocks with reported 4096-byte physical units.
 
+A separate comparison helper reports the ordering and exact unsigned
+byte-count difference of two already decoded capacity descriptions,
+along with equality of logical block size and block count. Equal byte
+capacity need not imply equal logical block geometry. The fixture
+compares independent 512-byte and 4096-byte descriptions of 5 GiB,
+identical metadata, and a larger nominal capacity. This establishes
+neither device identity nor an operation, replacement decision,
+resize, I/O eligibility or alignment policy.
+
 ## VirtIO input capability preparation (not enabled)
 
 The CPU-only helper decodes an independently obtained coherent modern

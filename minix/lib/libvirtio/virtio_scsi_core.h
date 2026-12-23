@@ -33,6 +33,23 @@ struct virtio_scsi_disk_capacity {
 };
 
 /*
+ * Compare two already decoded capacity descriptions. Order describes
+ * the first byte count relative to the second (-1, 0, or 1), with
+ * an exact unsigned distance. Equal bytes do not imply equal block
+ * count or block size. This is metadata comparison only, not a
+ * device identity, media replacement/resize decision or I/O policy.
+ * Output is unmodified on failure; caller objects must not overlap.
+ */
+struct virtio_scsi_capacity_comparison {
+	uint64_t distance_bytes;
+	int byte_order, equal_block_count, equal_logical_block_size;
+};
+
+int virtio_scsi_capacity_compare(const struct virtio_scsi_disk_capacity *,
+    const struct virtio_scsi_disk_capacity *,
+    struct virtio_scsi_capacity_comparison *);
+
+/*
  * Optional READ CAPACITY(16) geometry metadata. The caller must know
  * the response version defines these fields, and independently establish
  * coherent/completed metadata. Values are reported geometry only, not

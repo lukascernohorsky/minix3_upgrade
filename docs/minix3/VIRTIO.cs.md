@@ -185,6 +185,14 @@ Reference rozložení:
 Samostatný test metadat pokrývá 4096bajtové logické/fyzické bloky
 a 512bajtové logické bloky s ohlášenými 4096bajtovými fyzickými jednotkami.
 
+Samostatná porovnávací funkce uvádí pořadí a přesný neznaménkový
+rozdíl počtu bajtů dvou již dekódovaných kapacit, vedle shody
+velikosti a počtu logických bloků. Stejná bajtová kapacita nemusí
+znamenat shodnou logickou geometrii. Test porovnává nezávislé popisy
+5 GiB při 512 a 4096 bajtech na blok, shodná metadata a větší nominální
+kapacitu. Nedokládá identitu zařízení, operaci, výměnu, změnu velikosti
+ani přípustnost I/O či pravidla zarovnání.
+
 ## Příprava schopností VirtIO input (nezapnutá)
 
 CPU pomocná část dekóduje nezávisle získaný konzistentní snímek

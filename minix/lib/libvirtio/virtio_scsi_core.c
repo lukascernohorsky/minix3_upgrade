@@ -192,3 +192,28 @@ virtio_scsi_capacity16_geometry_decode(const uint8_t *p, size_t len,
 	*geometry = result;
 	return 0;
 }
+
+int
+virtio_scsi_capacity_compare(const struct virtio_scsi_disk_capacity *a,
+    const struct virtio_scsi_disk_capacity *b,
+    struct virtio_scsi_capacity_comparison *comparison)
+{
+	struct virtio_scsi_capacity_comparison result;
+
+	if (a == NULL || b == NULL || comparison == NULL)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	if (a->bytes < b->bytes) {
+		result.byte_order = -1;
+		result.distance_bytes = b->bytes - a->bytes;
+	} else if (a->bytes > b->bytes) {
+		result.byte_order = 1;
+		result.distance_bytes = a->bytes - b->bytes;
+	}
+	result.equal_block_count = a->block_count == b->block_count;
+	result.equal_logical_block_size =
+	    a->logical_block_size == b->logical_block_size;
+	*comparison = result;
+	return 0;
+}

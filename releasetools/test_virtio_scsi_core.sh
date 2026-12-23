@@ -18,7 +18,8 @@ int main(void)
 	struct virtio_scsi_config_metadata config;
 	struct virtio_scsi_disk_identity identity;
 	struct virtio_scsi_disk_labels labels;
-	struct virtio_scsi_disk_capacity capacity;
+	struct virtio_scsi_disk_capacity capacity, other;
+	struct virtio_scsi_capacity_comparison comparison;
 	struct virtio_scsi_reported_geometry geometry;
 	static const uint8_t cfg[VIRTIO_SCSI_CONFIG_BYTES] = {
 		1,0,0,0, 128,0,0,0, 255,255,0,0, 128,0,0,0,
@@ -42,6 +43,9 @@ int main(void)
 	 * geometry; no actual device, read, write or alignment operation. */
 	uint8_t cap16_512e[VIRTIO_SCSI_CAPACITY16_BYTES] = {
 		0,0,0,0,0,0x9f,0xff,0xff, 0,0,2,0, 0,3,0,0
+	};
+	static const uint8_t cap16_same_bytes[VIRTIO_SCSI_CAPACITY16_BYTES] = {
+		0,0,0,0,0,0x13,0xff,0xff, 0,0,0x10,0
 	};
 	static const uint8_t cap10_single[VIRTIO_SCSI_CAPACITY10_BYTES] = {
 		0,0,0,0, 0,0,2,0
@@ -119,6 +123,29 @@ int main(void)
 	    geometry.physical_block_bytes == 4096 &&
 	    geometry.lowest_aligned_lba == 1 &&
 	    geometry.lowest_aligned_byte == 512);
+	/* Two ordinary descriptions have the same 5 GiB capacity but
+	 * different logical block sizes and counts. No relationship
+	 * between the actual devices is assumed. */
+	assert(virtio_scsi_capacity10_decode(cap10, sizeof(cap10), &capacity)
+	    == 0);
+	assert(virtio_scsi_capacity16_decode(cap16_same_bytes,
+	    sizeof(cap16_same_bytes), &other) == 0);
+	assert(virtio_scsi_capacity_compare(&capacity, &other, &comparison)
+	    == 0 && comparison.byte_order == 0 &&
+	    comparison.distance_bytes == 0 && !comparison.equal_block_count &&
+	    !comparison.equal_logical_block_size);
+	assert(virtio_scsi_capacity_compare(&capacity, &capacity, &comparison)
+	    == 0 && comparison.byte_order == 0 &&
+	    comparison.distance_bytes == 0 && comparison.equal_block_count &&
+	    comparison.equal_logical_block_size);
+	assert(virtio_scsi_capacity16_decode(cap16, sizeof(cap16), &other) == 0);
+	assert(virtio_scsi_capacity_compare(&capacity, &other, &comparison)
+	    == 0 && comparison.byte_order == -1 &&
+	    comparison.distance_bytes == other.bytes - capacity.bytes &&
+	    !comparison.equal_logical_block_size);
+	assert(virtio_scsi_capacity_compare(&other, &capacity, &comparison)
+	    == 0 && comparison.byte_order == 1 &&
+	    comparison.distance_bytes == other.bytes - capacity.bytes);
 	puts("VirtIO-SCSI CPU-only config, inquiry and capacity fixtures passed");
 	return 0;
 }
