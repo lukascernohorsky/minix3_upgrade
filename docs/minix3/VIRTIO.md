@@ -118,6 +118,35 @@ This checks standard version and metadata messages, an ordinary file
 larger than 4 GiB, and the actual ELF32 core object. Runtime in QEMU or
 bhyve and native filesystem integration remain future work.
 
+## VirtIO-SCSI disk metadata preparation (not enabled)
+
+The CPU-only helper decodes an independently copied modern little-endian
+VirtIO-SCSI configuration and standard direct-access disk INQUIRY and
+READ CAPACITY(10)/(16) metadata in SCSI big-endian order. It retains
+64-bit last LBA, block count and byte capacity on i386, recognizes the
+capacity-10 sentinel, rejects unrepresentable capacity, and retains
+raw fixed-width vendor/product/revision bytes. No SCSI command is
+constructed or issued. No allocation, queue activation, DMA, interrupt,
+storage service, device node or mount occurs. Physical-sector properties,
+protection information, supported logical block sizes and runtime
+transport ownership remain separate qualifications.
+
+Wire definitions were checked against existing MINIX USB storage and
+AHCI SCSI/ATAPI metadata layouts, the pinned NetBSD 11
+[scsipi disk definitions](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_disk.h),
+[INQUIRY definitions](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_all.h)
+and the [Linux v6.12 VirtIO-SCSI configuration](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_scsi.h).
+The helper independently implements only these wire definitions.
+
+```sh
+sh releasetools/test_virtio_scsi_core.sh
+```
+
+This checks standard metadata, including a one-block medium, a disk
+larger than 4 GiB, and 64-bit LBA with 4096-byte logical blocks, plus
+the actual ELF32 core object. It does not qualify QEMU or bhyve SCSI
+device execution.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using

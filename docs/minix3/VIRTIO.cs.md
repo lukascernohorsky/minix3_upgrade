@@ -117,6 +117,35 @@ Test ověřuje běžné verze a metadata, soubor větší než 4 GiB a
 produkční objekt ELF32. Běh v QEMU nebo bhyve a integrace souborového
 systému zůstávají další etapou.
 
+## Příprava metadat disku VirtIO-SCSI (nezapnutá)
+
+CPU pomocná část dekóduje nezávisle zkopírovanou moderní konfiguraci
+VirtIO-SCSI little-endian a standardní metadata disku s přímým
+přístupem INQUIRY a READ CAPACITY(10)/(16) v pořadí bajtů SCSI
+big-endian. Na i386 zachovává 64bitovou poslední LBA, počet bloků a
+kapacitu v bajtech, rozpoznává sentinel capacity-10, odmítá kapacitu
+mimo reprezentovatelný rozsah a zachovává surová pole výrobce,
+produktu a revize. Nevytváří ani neposílá SCSI příkazy. Nevytváří
+fronty, alokace, DMA, přerušení, úložnou službu, uzel zařízení ani mount.
+Parametry fyzických sektorů, ochrana dat, podporované logické velikosti
+bloků a vlastnictví skutečného transportu vyžadují zvláštní ověření.
+
+Formáty byly porovnány s existujícím MINIX USB storage a AHCI
+SCSI/ATAPI, s připnutým NetBSD 11
+[definicemi scsipi disk](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_disk.h),
+[definicemi INQUIRY](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_all.h)
+a [konfigurací Linux v6.12 VirtIO-SCSI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_scsi.h).
+Pomocná část představuje samostatnou implementaci pouze těchto formátů.
+
+```sh
+sh releasetools/test_virtio_scsi_core.sh
+```
+
+Test ověřuje běžná metadata, jednoblokové médium, disk větší než
+4 GiB a 64bitovou LBA při 4096bajtových logických blocích, včetně
+produkčního objektu ELF32. Nejde o běhovou zkoušku SCSI zařízení
+v QEMU nebo bhyve.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí
