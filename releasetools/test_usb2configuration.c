@@ -121,6 +121,11 @@ int main(void)
 	const uint8_t audio_fixed[] = {11,0x24,2,1,1,2,16,1,
 	    0x80,0xbb,0};
 	struct usb2_uac_type1_metadata audio = { 0 };
+	/* Standard AS General header with explicit ordinary encoding tags. */
+	const uint8_t pcm_general[] = {7,0x24,1,2,1,1,0};
+	const uint8_t pcm8_general[] = {7,0x24,1,3,2,2,0};
+	const uint8_t float_general[] = {7,0x24,1,4,0,3,0};
+	struct usb2_uac_as_general general = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -325,6 +330,18 @@ int main(void)
 	assert(audio.channels == 1 && audio.discrete_count == 1 &&
 	    audio.min_hz == 48000 && audio.max_hz == 48000 &&
 	    audio.discrete_hz[0] == 48000 && !audio.discrete_hz[1]);
+	assert(usb2_decode_uac_as_general(pcm_general, sizeof(pcm_general),
+	    &general) == USB2_OK);
+	assert(general.encoding == USB2_UAC_ENCODING_PCM && general.format_tag == 1 &&
+	    general.terminal_link == 2 && general.delay_frames == 1);
+	assert(usb2_decode_uac_as_general(pcm8_general, sizeof(pcm8_general),
+	    &general) == USB2_OK);
+	assert(general.encoding == USB2_UAC_ENCODING_PCM8 && general.format_tag == 2 &&
+	    general.terminal_link == 3 && general.delay_frames == 2);
+	assert(usb2_decode_uac_as_general(float_general, sizeof(float_general),
+	    &general) == USB2_OK);
+	assert(general.encoding == USB2_UAC_ENCODING_IEEE_FLOAT && general.format_tag == 3 &&
+	    general.terminal_link == 4 && !general.delay_frames);
 	puts("USB2 configuration, interface, endpoint, HID, CDC, UVC and UAC class metadata passed");
 	return 0;
 }

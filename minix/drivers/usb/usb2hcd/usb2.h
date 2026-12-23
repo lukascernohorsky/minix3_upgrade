@@ -267,6 +267,22 @@ struct usb2_uac_type1_metadata {
 enum usb2_result usb2_decode_uac_type1_metadata(const uint8_t *, size_t,
 	struct usb2_uac_type1_metadata *);
 
+/* UAC 1.0 AudioStreaming General descriptor, ordinary Type I encodings.
+ * Format tag and terminal link are advertised only; no topology binding.
+ */
+#define USB2_UAC_AS_GENERAL_SIZE 7U
+enum usb2_uac_encoding {
+	USB2_UAC_ENCODING_PCM, USB2_UAC_ENCODING_PCM8, USB2_UAC_ENCODING_IEEE_FLOAT
+};
+struct usb2_uac_as_general {
+	enum usb2_uac_encoding encoding;
+	uint16_t format_tag;
+	uint8_t terminal_link, delay_frames;
+};
+enum usb2_result usb2_decode_uac_as_general(const uint8_t *, size_t,
+	struct usb2_uac_as_general *);
+
+
 
 
 

@@ -612,6 +612,42 @@ usb2_decode_uvc_frame_metadata(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+/* Interpret a class-scoped UAC 1.0 AS General descriptor. The Type I
+ * layout alone does not distinguish PCM, PCM8 and IEEE_FLOAT; the
+ * explicit AS format tag is the descriptive source for that distinction.
+ */
+enum usb2_result
+usb2_decode_uac_as_general(const uint8_t *data, size_t length,
+    struct usb2_uac_as_general *out)
+{
+	struct usb2_uac_as_general meta = { 0 };
+
+	if (!data || !out || length != USB2_UAC_AS_GENERAL_SIZE)
+		return USB2_INVALID;
+	if (data[0] != length || data[1] != 0x24U || data[2] != 1)
+		return USB2_TRANSFER;
+	meta.terminal_link = data[3];
+	meta.delay_frames = data[4];
+	meta.format_tag = (uint16_t)(data[5] | ((uint16_t)data[6] << 8));
+	if (!meta.terminal_link)
+		return USB2_TRANSFER;
+	switch (meta.format_tag) {
+	case 1:
+		meta.encoding = USB2_UAC_ENCODING_PCM;
+		break;
+	case 2:
+		meta.encoding = USB2_UAC_ENCODING_PCM8;
+		break;
+	case 3:
+		meta.encoding = USB2_UAC_ENCODING_IEEE_FLOAT;
+		break;
+	default:
+		return USB2_UNSUPPORTED;
+	}
+	*out = meta;
+	return USB2_OK;
+}
+
 static uint32_t
 uac_frequency(const uint8_t *p)
 {

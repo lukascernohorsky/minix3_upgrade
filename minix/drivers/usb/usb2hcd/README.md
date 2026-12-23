@@ -749,6 +749,20 @@ Ordinary fixtures cover 44.1/48 kHz stereo, an 8–48 kHz mono range, and
 a single 48 kHz mono rate. No sample capture, playback, stream
 configuration, device access, transport or hardware activation.
 
+## Stage 32: passive UAC AudioStreaming General metadata
+
+A separate complete UAC 1.0 AS General descriptor can identify the
+advertised terminal link, processing delay in USB frames and audio
+format tag. Recognize conventional PCM, PCM8 and IEEE_FLOAT Type I
+tags in their explicit field instead of inferring the encoding from
+the Type I format layout. No terminal graph is resolved and neither
+sample handling nor a runtime mode is chosen. Ordinary descriptors
+exercise all three tags and distinct terminal IDs, including zero delay.
+The [USB-IF Audio Class 1.0](https://www.usb.org/sites/default/files/audio10.pdf)
+and [Audio Data Formats 1.0](https://www.usb.org/sites/default/files/frmts10.pdf)
+documents specify this layout and tag list. No audio sample access,
+processing, streaming, transport or hardware activation.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run
