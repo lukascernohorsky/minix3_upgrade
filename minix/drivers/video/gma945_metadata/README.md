@@ -1,0 +1,46 @@
+# Experimental Intel 945 graphics identity metadata
+
+The ASUS Eee PC 1000H may use Intel 945GSE/GM-class integrated graphics
+marketed as GMA 950. The physical PCI function IDs and board are not yet
+confirmed. This machine-independent CPU-only lookup describes already
+supplied vendor, product and PCI base-class numbers. It neither probes a
+device nor registers a graphics service.
+
+The reference table covers Intel 945G, 945GM and 945GME display IDs.
+For display-class entries it reports the upstream i915 generation 3
+classification, not usable graphics capabilities. The additional 945GM
+product label for 0x27a6 is present in the reference PCI database but not
+in the pinned i915 945 attachment list, and is reported as label-only.
+An unknown ID is not classified as unsupported by every possible driver.
+The lookup does not confirm the exact chipset or establish display modes,
+framebuffer, acceleration, outputs or graphics memory.
+
+Pinned [NetBSD 11 source](https://github.com/NetBSD/src/tree/654655e59c0a07a220db08a3e12954e2dd33b064),
+`sys/external/bsd/drm2/dist/include/drm/i915_pciids.h` (1.4) and
+`sys/external/bsd/drm2/dist/drm/i915/i915_pci.c` (1.5) provide the
+static product and generation reference. Applicable Intel permissive
+notices are retained in gma945_metadata.c. The additional factual
+product ID was cross-checked against `sys/dev/pci/pcidevs` (1.1527.2.4);
+the PCI database is not imported. No NetBSD/Linux DRM implementation is
+transplanted.
+
+No actual PCI/MMIO/PIO operations, framebuffer memory access, GPU
+execution, register configuration, IRQ, DMA, service registration,
+build wiring or boot changes are present.
+
+Ordinary host fixture and real MINIX-header i386 objects, UP/SMP:
+
+```sh
+sh releasetools/test_gma945_metadata.sh
+```
+
+With a separate native amd64 header checkout, qualify the same common
+source for ELF64 target objects alongside ELF32:
+
+```sh
+GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd64-port
+```
+
+The exact amd64 header revision is printed, and missing native headers
+on i386 are explicitly reported. Neither host fixtures nor target objects
+qualify a framebuffer, an operating GPU, real hardware or guest runtime.
