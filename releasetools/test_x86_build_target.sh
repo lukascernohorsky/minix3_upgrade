@@ -76,6 +76,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
     awk '
         BEGIN {
             expected["mess_u64"]=56; expected["mess_1"]=56;
+            expected["mess_2"]=72;
             expected["mess_3"]=64; expected["mess_4"]=56;
             expected["mess_7"]=56; expected["mess_9"]=80;
             expected["mess_10"]=56; expected["mess_vmmcp_reply"]=56;
@@ -213,7 +214,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 128) exit 1 }
+        END { if (count != 129) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -1314,6 +1315,24 @@ OFF(mess_9, m9s3, 40, 60);
 FIXED_WIDTH(mess_9, m9s3, 16);
 OFF(mess_9, m9s4, 42, 62);
 FIXED_WIDTH(mess_9, m9s4, 16);
+OFF(mess_2, m2ll1, 0, 0);
+FIXED_WIDTH(mess_2, m2ll1, 64);
+OFF(mess_2, m2i1, 8, 8);
+FIXED_WIDTH(mess_2, m2i1, 32);
+OFF(mess_2, m2i2, 12, 12);
+FIXED_WIDTH(mess_2, m2i2, 32);
+OFF(mess_2, m2i3, 16, 16);
+FIXED_WIDTH(mess_2, m2i3, 32);
+OFF(mess_2, m2l1, 20, 24);
+WIDTH(mess_2, m2l1);
+OFF(mess_2, m2l2, 24, 32);
+WIDTH(mess_2, m2l2);
+OFF(mess_2, m2p1, 28, 40);
+WIDTH(mess_2, m2p1);
+OFF(mess_2, sigset, 32, 48);
+FIXED_WIDTH(mess_2, sigset, 128);
+OFF(mess_2, m2s1, 48, 64);
+FIXED_WIDTH(mess_2, m2s1, 16);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -1393,7 +1412,7 @@ echo 'IPC size census: i386 256/256 fit; amd64 249/256 fit, 7 exact tracked exce
 # reference, protocol number or production declarations are changed.
 grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h > "$work/proposed-envelope.h"
 grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h >> "$work/proposed-envelope.h"
-for candidate in path mount lookup sysctl legacy3 legacy9; do
+for candidate in path mount lookup sysctl legacy3 legacy9 legacy2; do
     for bits in 32 64; do
         inc="$work/include"
         [ "$bits" = 32 ] || inc="$work/include64"
@@ -1528,7 +1547,13 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/lib/libusb/usb.c \
     minix/lib/libsys/vm_procctl.c \
     minix/servers/vfs/comm.c \
-    minix/servers/vm/exit.c; do
+    minix/servers/vm/exit.c \
+    minix/lib/libsys/pci_attr_r8.c \
+    minix/lib/libsys/pci_attr_r16.c \
+    minix/lib/libsys/pci_attr_r32.c \
+    minix/lib/libsys/pci_attr_w8.c \
+    minix/lib/libsys/pci_attr_w16.c \
+    minix/lib/libsys/pci_attr_w32.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM -Iminix/lib/libsys ;; esac
     case "$src" in minix/lib/libexec/*) set -- -Iminix/lib/libexec ;; esac
