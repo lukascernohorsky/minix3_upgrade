@@ -91,3 +91,22 @@ its host tests; the descriptor fixture also verifies a synthetic offset
 above 4 GiB without executing or dereferencing it. Storage ownership,
 mapping policy, the test handler and CPU activation remain experimental
 smoke code. Neither header is wired into the production kernel build yet.
+
+## Experimental architecture build target
+
+The known freestanding native entry and linker script now reside in
+`minix/kernel/arch/x86_64/experimental/`. The standalone architecture
+builder can produce the test ELF without constructing the EFI image:
+
+```sh
+out=$(mktemp -d)
+sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh "$out"
+readelf -h "$out/payload.elf"
+```
+
+The existing EFI harness calls this same target. It builds only the known
+in-tree code, and refuses an existing output file. The linker enforces a
+one-page read/execute image, with no writable data or BSS; the build verifies
+native ELF64 format, absence of unresolved imports and final relocations, and
+the single load segment. This new target is experimental and independent
+of the gated production `build.sh` target. It uses no Python or GRUB.

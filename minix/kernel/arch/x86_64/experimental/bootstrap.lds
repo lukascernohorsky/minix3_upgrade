@@ -6,6 +6,10 @@ PHDRS { payload PT_LOAD FLAGS(5); }
 SECTIONS {
     . = 0x1000;
     .text : { *(.text*) *(.rodata*) } :payload
+    .data : { *(.data*) *(.sdata*) } :payload
+    .bss : { *(.bss*) *(COMMON) } :payload
     /DISCARD/ : { *(.note*) *(.comment*) *(.eh_frame*) }
     ASSERT(SIZEOF(.text) <= 4096, "payload exceeds one page")
+    ASSERT(SIZEOF(.data) == 0, "experimental payload has writable data")
+    ASSERT(SIZEOF(.bss) == 0, "experimental payload has writable BSS")
 }

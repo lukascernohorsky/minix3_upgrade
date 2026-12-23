@@ -31,13 +31,7 @@ compile()
         -fno-stack-protector -fno-asynchronous-unwind-tables \
         -fno-unwind-tables -fno-builtin -mno-red-zone -fpie -fno-ident -I minix/kernel/arch/x86_64/include "$@"
 }
-compile -c releasetools/amd64_boot_smoke/payload.c -o "$work/payload.o"
-${READELF:-readelf} -rW "$work/payload.o" > "$work/payload-object-relocs.txt"
-grep -Eq 'R_X86_64_PC32[[:space:]]+.*smoke_local_interrupt' "$work/payload-object-relocs.txt"
-! grep -E 'smoke_local_interrupt' "$work/payload-object-relocs.txt" | grep -Eq 'GOTPCREL|R_X86_64_32|R_X86_64_64'
-compile -c releasetools/amd64_boot_smoke/private_paging.c -o "$work/private_paging.o"
-compile -c releasetools/amd64_boot_smoke/cpu_tables.c -o "$work/cpu_tables.o"
-${CC:-cc} -m64 -I minix/kernel/arch/x86_64/include -c releasetools/amd64_boot_smoke/cpu_entry.S -o "$work/cpu_entry.o"
+sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh "$work"
 ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     -I minix/kernel/arch/x86_64/include \
     releasetools/amd64_boot_smoke/cpu_tables.c \
@@ -48,19 +42,6 @@ ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     releasetools/amd64_boot_smoke/private_paging.c \
     releasetools/amd64_boot_smoke/private_paging_test.c -o "$work/pt-test"
 "$work/pt-test"
-${LD:-ld} -m elf_x86_64 -z max-page-size=4096 -nostdlib --fatal-warnings \
-    -T releasetools/amd64_boot_smoke/payload.lds -o "$work/payload.elf" "$work/payload.o" "$work/private_paging.o" "$work/cpu_tables.o" "$work/cpu_entry.o"
-${READELF:-readelf} -h "$work/payload.elf" > "$work/payload.txt"
-grep -Eq 'Class:[[:space:]]+ELF64' "$work/payload.txt"
-grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64' "$work/payload.txt"
-grep -Eq 'Type:[[:space:]]+EXEC' "$work/payload.txt"
-${READELF:-readelf} -lW "$work/payload.elf" > "$work/payload-load.txt"
-[ "$(grep -c '^[[:space:]]*LOAD[[:space:]]' "$work/payload-load.txt")" -eq 1 ]
-! grep -Eq 'INTERP|DYNAMIC' "$work/payload-load.txt"
-${READELF:-readelf} -r "$work/payload.elf" > "$work/payload-relocs.txt"
-grep -Fq 'There are no relocations in this file.' "$work/payload-relocs.txt"
-${NM:-nm} -u "$work/payload.elf" > "$work/payload-undefined.txt"
-[ ! -s "$work/payload-undefined.txt" ]
 ${CC:-cc} -m64 -c -x assembler-with-cpp "-DPAYLOAD_FILE=\"$work/payload.elf\"" \
     releasetools/amd64_boot_smoke/embed.S -o "$work/embed.o"
 ${CC:-cc} -m64 -c releasetools/amd64_boot_smoke/handoff.S -o "$work/handoff.o"

@@ -87,3 +87,22 @@ stejné hlavičky; test deskriptoru ověřuje také syntetickou adresu nad 4 GiB
 aniž by ji dereferencoval nebo spouštěl. Vlastnictví paměti, pravidla
 mapování, testovací obsluha a aktivace procesoru zůstávají součástí
 experimentu. Produkční sestavení jádra zatím tyto hlavičky nepoužívá.
+
+## Experimentální cíl sestavení architektury
+
+Nativní vstup a linkerový skript jsou nyní v
+`minix/kernel/arch/x86_64/experimental/`. Samostatný cíl vytvoří testovací
+ELF bez konstrukce EFI obrazu:
+
+```sh
+out=$(mktemp -d)
+sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh "$out"
+readelf -h "$out/payload.elf"
+```
+
+Stávající EFI test používá stejný cíl. Sestavuje pouze známý kód repozitáře
+a odmítá přepsat existující výstup. Linker vynucuje jednostránkový
+spustitelný obraz bez zapisovatelných dat nebo BSS; sestavení ověří ELF64,
+nevyřešené symboly, relokace a jediný zaváděný segment. Jde o nezávislý
+experiment, nikoli odemčení produkčního cíle `build.sh`. Nepoužívá Python
+ani GRUB.
