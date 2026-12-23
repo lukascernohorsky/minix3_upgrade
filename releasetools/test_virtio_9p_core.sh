@@ -25,6 +25,7 @@ int main(void)
 {
 	uint8_t frame[VIRTIO_9P_GETATTR_REPLY_BYTES], req[32];
 	struct virtio_9p_metadata meta;
+	struct virtio_9p_file_summary summary;
 	uint32_t negotiated;
 	size_t written;
 	static const uint8_t version_request[] = {
@@ -77,6 +78,9 @@ int main(void)
 	    meta.mode == 0100644 && meta.uid == 1000 && meta.gid == 1001 &&
 	    meta.nlink == 1 && meta.size == UINT64_C(0x140000000) &&
 	    meta.blksize == 4096 && meta.blocks == UINT64_C(0xa00000));
+	assert(virtio_9p_metadata_summary(&meta, &summary) == 0 &&
+	    summary.mode_present && summary.kind == VIRTIO_9P_KIND_REGULAR &&
+	    summary.size_present && summary.reported_size == UINT64_C(0x140000000));
 	/* Server can return a subset. Absent metadata is not exposed. */
 	wire(frame + 7, VIRTIO_9P_STAT_MODE | VIRTIO_9P_STAT_SIZE, 8);
 	assert(virtio_9p_getattr_reply(frame, sizeof(frame), negotiated, 7,
@@ -85,6 +89,28 @@ int main(void)
 	    meta.mode == 0100644 && meta.size == UINT64_C(0x140000000) &&
 	    meta.uid == 0 && meta.gid == 0 && meta.nlink == 0 &&
 	    meta.blksize == 0 && meta.blocks == 0);
+	/* Ordinary descriptive directory metadata with no reported size. */
+	wire(frame + 7, VIRTIO_9P_STAT_MODE, 8);
+	wire(frame + 28, 0040755, 4);
+	assert(virtio_9p_getattr_reply(frame, sizeof(frame), negotiated, 7,
+	    &meta) == 0);
+	assert(virtio_9p_metadata_summary(&meta, &summary) == 0 &&
+	    summary.mode_present && summary.kind == VIRTIO_9P_KIND_DIRECTORY &&
+	    !summary.size_present && summary.reported_size == 0);
+	/* Symlink type is only a label: no target is read or resolved. */
+	wire(frame + 28, 0120777, 4);
+	assert(virtio_9p_getattr_reply(frame, sizeof(frame), negotiated, 7,
+	    &meta) == 0);
+	assert(virtio_9p_metadata_summary(&meta, &summary) == 0 &&
+	    summary.kind == VIRTIO_9P_KIND_SYMLINK && !summary.size_present);
+	/* A reported zero length is distinct from an absent length. */
+	wire(frame + 7, VIRTIO_9P_STAT_SIZE, 8);
+	wire(frame + 56, 0, 8);
+	assert(virtio_9p_getattr_reply(frame, sizeof(frame), negotiated, 7,
+	    &meta) == 0);
+	assert(virtio_9p_metadata_summary(&meta, &summary) == 0 &&
+	    !summary.mode_present && summary.kind == VIRTIO_9P_KIND_UNKNOWN &&
+	    summary.size_present && summary.reported_size == 0);
 	puts("VirtIO 9P2000.L CPU-only version and metadata fixtures passed");
 	return 0;
 }

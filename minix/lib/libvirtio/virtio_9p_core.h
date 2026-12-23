@@ -36,6 +36,30 @@ struct virtio_9p_metadata {
 };
 
 /*
+ * Display-only summary of already decoded 9P2000.L metadata.
+ * File kind is a descriptive translation of the Linux wire type bits,
+ * not a native mode_t, permission, path, object identity or access right.
+ * Unknown/other kinds are not interpreted as files. Size is preserved
+ * as a reported byte quantity, not proof of available data.
+ */
+enum virtio_9p_file_kind {
+	VIRTIO_9P_KIND_UNKNOWN = 0,
+	VIRTIO_9P_KIND_REGULAR,
+	VIRTIO_9P_KIND_DIRECTORY,
+	VIRTIO_9P_KIND_SYMLINK,
+	VIRTIO_9P_KIND_OTHER
+};
+
+struct virtio_9p_file_summary {
+	enum virtio_9p_file_kind kind;
+	int mode_present, size_present;
+	uint64_t reported_size;
+};
+
+int virtio_9p_metadata_summary(const struct virtio_9p_metadata *,
+    struct virtio_9p_file_summary *);
+
+/*
  * Codec only. The caller must enforce exported-root ownership and
  * authorized fid/tag identity and own the session/transport lifecycle.
  * There are no attach, walk, open, read, write, or mutation operations.

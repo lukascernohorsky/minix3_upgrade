@@ -137,6 +137,15 @@ Test ověřuje běžné verze a metadata, soubor větší než 4 GiB a
 produkční objekt ELF32. Běh v QEMU nebo bhyve a integrace souborového
 systému zůstávají další etapou.
 
+Společná pomocná funkce navíc shrnuje již dekódované atributy 9P2000.L
+jako popis obyčejného souboru, adresáře, symbolického odkazu, jiného či
+neznámého typu a volitelnou ohlášenou velikost v bajtech. Používá
+typové bity přenosového formátu místo nativních konstant a rozlišuje
+chybějící velikost od ohlášené nuly. Neinterpretuje oprávnění,
+identitu objektu, cíl odkazu ani cestu a neprovádí operace se
+serverem, souborem ani přenosem. Reference typových bitů:
+[Linux v6.12 stat UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/stat.h).
+
 ## Příprava metadat disku VirtIO-SCSI (nezapnutá)
 
 CPU pomocná část dekóduje nezávisle zkopírovanou moderní konfiguraci

@@ -139,6 +139,16 @@ This checks standard version and metadata messages, an ordinary file
 larger than 4 GiB, and the actual ELF32 core object. Runtime in QEMU or
 bhyve and native filesystem integration remain future work.
 
+The common metadata helper additionally summarizes an already
+decoded 9P2000.L attribute record as a descriptive regular file,
+directory, symlink, other or unknown kind and an optional reported
+byte size. It uses the wire type-bit values rather than native mode
+constants and distinguishes a missing size from a reported zero.
+No permissions, object identities, link targets or paths are
+interpreted, and no server, file or transport operation is performed.
+Wire type reference:
+[Linux v6.12 stat UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/stat.h).
+
 ## VirtIO-SCSI disk metadata preparation (not enabled)
 
 The CPU-only helper decodes an independently copied modern little-endian
