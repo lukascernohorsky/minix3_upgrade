@@ -70,6 +70,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
 {
     grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h
     grep '^#define M_PATH_STRING_MAX' minix/include/minix/ipc.h
+    grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
     printf '#include <minix/type.h>\n#include <minix/const.h>\n'
     awk '
@@ -192,6 +193,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_lc_vfs_path"]=64;
             expected["mess_lc_vfs_mount"]=96;
             expected["mess_vfs_fs_lookup"]=72;
+            expected["mess_lc_mib_sysctl"]=80;
             expected["mess_lsys_fi_ctl"]=56;
             expected["mess_lsys_krn_sys_privctl"]=56;
             expected["mess_lsys_krn_sys_setgrant"]=56;
@@ -211,7 +213,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 127) exit 1 }
+        END { if (count != 128) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -1268,6 +1270,20 @@ OFF(mess_vfs_fs_lookup, gid, 44, 60);
 FIXED_WIDTH(mess_vfs_fs_lookup, gid, 32);
 OFF(mess_vfs_fs_lookup, data, 48, 64);
 FIXED_WIDTH(mess_vfs_fs_lookup, data, 64);
+OFF(mess_lc_mib_sysctl, oldp, 0, 0);
+WIDTH(mess_lc_mib_sysctl, oldp);
+OFF(mess_lc_mib_sysctl, oldlen, 4, 8);
+WIDTH(mess_lc_mib_sysctl, oldlen);
+OFF(mess_lc_mib_sysctl, newp, 8, 16);
+WIDTH(mess_lc_mib_sysctl, newp);
+OFF(mess_lc_mib_sysctl, newlen, 12, 24);
+WIDTH(mess_lc_mib_sysctl, newlen);
+OFF(mess_lc_mib_sysctl, namelen, 16, 32);
+FIXED_WIDTH(mess_lc_mib_sysctl, namelen, 32);
+OFF(mess_lc_mib_sysctl, namep, 20, 40);
+WIDTH(mess_lc_mib_sysctl, namep);
+OFF(mess_lc_mib_sysctl, name, 24, 48);
+FIXED_WIDTH(mess_lc_mib_sysctl, name, 256);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -1346,7 +1362,8 @@ echo 'IPC size census: i386 256/256 fit; amd64 249/256 fit, 7 exact tracked exce
 # Review-only proposed shape for the oversized payloads.  No runtime
 # reference, protocol number or production declarations are changed.
 grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h > "$work/proposed-envelope.h"
-for candidate in path mount lookup; do
+grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h >> "$work/proposed-envelope.h"
+for candidate in path mount lookup sysctl; do
     for bits in 32 64; do
         inc="$work/include"
         [ "$bits" = 32 ] || inc="$work/include64"
