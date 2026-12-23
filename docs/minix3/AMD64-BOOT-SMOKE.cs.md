@@ -264,3 +264,11 @@ Hostitelské testy pokrývají obě strany hranice 4 GiB, její překročení a
 sousední oblasti s různými atributy. Žádná oblast není vybrána pro alokaci,
 mapována ani uvolňována; produkční jádro a alokátor VM tuto statistiku
 zatím nepoužívají.
+
+Samostatný nativní diagnostický objekt `bootstrap_memory_type.c` poskytuje
+textové názvy patnácti typů paměti z EFI hlavičky v repozitáři a výslovný
+název „unknown“ pro ostatní hodnoty. Vstupní smoke skript sestaví objekt
+jako ELF32 i ELF64 a spustí hostitelský test proti skutečnému EFI enumu.
+Diagnostický objekt se nelinkuje do jednostránkového payloadu a neurčuje,
+které oblasti jsou dostupné, nemapuje, nerezervuje ani neuvolňuje je.
+Jedenáct etap běhu i kvalifikační brána vydání zůstávají nezměněny.
