@@ -530,3 +530,21 @@ all three names in an archive-only relocatable link. A separate amd64-host
 functional test checks ordinary wide-string and wide-array searches and comparisons using
 the already linked target implementation. ELF32 compilation and link are
 verified separately. This does not qualify a guest userspace or full libc.
+
+### Standalone target byte-pair conversion
+
+The existing C routine `swab` is built in a separate archive against
+actual target headers. The typed consumer confirms the model's native
+`ssize_t` and resolves the public symbol in an archive-only relocatable
+link without unresolved imports.
+
+```sh
+mkdir -p ../obj.libc-swab
+sh releasetools/build_x86_libc_swab.sh both ../obj.libc-swab
+sh releasetools/test_x86_libc_swab.sh
+```
+
+The native amd64 host test checks ordinary byte-pair conversion of
+non-overlapping arrays of even and odd length using the linked target
+implementation. The ELF32 model is compiled and linked separately.
+This is a user-space library build check, not guest or release qualification.

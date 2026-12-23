@@ -517,3 +517,21 @@ z archivu vyřeší všechny tři funkce. Samostatný funkční test na hostitel
 běžně vyhledává a porovnává široké řetězce a pole s již slinkovanou
 cílovou implementací. Sestavení a link ELF32 se ověřují samostatně.
 Nejde o kvalifikaci guest userspace ani celého vydání libc.
+
+### Samostatný cílový převod dvojic bajtů
+
+Existující C funkce `swab` se sestavuje do samostatného archivu
+proti skutečným cílovým hlavičkám. Typovaný test ověřuje nativní
+`ssize_t` daného modelu a vyřeší veřejný symbol relokovatelným
+linkem pouze z archivu bez nedefinovaných odkazů.
+
+```sh
+mkdir -p ../obj.libc-swab
+sh releasetools/build_x86_libc_swab.sh both ../obj.libc-swab
+sh releasetools/test_x86_libc_swab.sh
+```
+
+Nativní hostitelský test amd64 kontroluje běžný převod dvojic bajtů
+v nepřekrývajících se polích sudé a liché délky se slinkovanou
+cílovou implementací. Model ELF32 je sestaven a slinkován samostatně.
+Jde o kontrolu uživatelské knihovny, nikoli kvalifikaci guest či vydání.
