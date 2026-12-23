@@ -1,0 +1,105 @@
+/* Adapted from NetBSD elantech.c (rev 1.6) and elantechvar.h (rev 1.2). */
+
+/*-
+ * Copyright (c) 2008 Jared D. McNeill <jmcneill@invisible.ca>
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE NETBSD FOUNDATION, INC. AND CONTRIBUTORS
+ * ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+ * TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION OR CONTRIBUTORS
+ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ * POSSIBILITY OF SUCH DAMAGE.
+ */
+
+#include "elantech_legacy.h"
+
+static enum elantech_legacy_profile
+legacy_profile(uint32_t version)
+{
+    /* Limit this staged decoder to the 2.x firmware family and the
+     * historical minimum 2.0x30. Later protocols need separate evidence. */
+    if ((version >> 16) != 2 || (version & 0xffU) < 0x30U)
+        return 0;
+    return version >= 0x020800U ? ELANTECH_LEGACY_NEW : ELANTECH_LEGACY_OLD;
+}
+
+bool
+elantech_legacy_identify(const uint8_t magic[3], const uint8_t firmware[3],
+    struct elantech_legacy_identity *identity)
+{
+    struct elantech_legacy_identity value;
+
+    if (!magic || !firmware || !identity)
+        return false;
+    if (magic[0] != 0x3c || magic[1] != 0x03 || magic[2] != 0xc8)
+        return false;
+    value.version = ((uint32_t)firmware[0] << 16) |
+        ((uint32_t)firmware[1] << 8) | firmware[2];
+    value.profile = legacy_profile(value.version);
+    if (!value.profile)
+        return false;
+    *identity = value;
+    return true;
+}
+
+bool
+elantech_legacy_decode(const struct elantech_legacy_identity *identity,
+    const uint8_t *packet, size_t length, struct elantech_legacy_sample *sample)
+{
+    struct elantech_legacy_sample value = { ELANTECH_LEGACY_NONE,
+        0, 0, 0, 0, false, false };
+    enum elantech_legacy_profile profile;
+
+    if (!identity || !packet || !sample || length != 6)
+        return false;
+    profile = legacy_profile(identity->version);
+    if (!profile || profile != identity->profile)
+        return false;
+    if (profile == ELANTECH_LEGACY_NEW) {
+        if ((packet[0] & 0x0c) != 0x04 || (packet[3] & 0x0f) != 0x02)
+            return false;
+    } else {
+        if ((packet[0] & 0x0c) != 0x0c || (packet[3] & 0x0e) != 0x08)
+            return false;
+    }
+
+    value.fingers = packet[0] >> 6;
+    value.left = (packet[0] & 1) != 0;
+    value.right = (packet[0] & 2) != 0;
+    switch (value.fingers) {
+    case 0:
+        /* Button observations remain useful; no position without a finger. */
+        break;
+    case 1:
+        value.contact = ELANTECH_LEGACY_POSITION;
+        value.x = (uint16_t)(((uint16_t)(packet[1] & 0x0f) << 8) |
+            packet[2]);
+        value.y = (uint16_t)(((uint16_t)(packet[4] & 0x0f) << 8) |
+            packet[5]);
+        break;
+    case 2:
+        value.contact = ELANTECH_LEGACY_SCROLL_SAMPLE;
+        value.scroll_sample = packet[2];
+        break;
+    default:
+        value.contact = ELANTECH_LEGACY_UNHANDLED;
+        break;
+    }
+    *sample = value;
+    return true;
+}
