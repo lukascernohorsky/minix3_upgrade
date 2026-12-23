@@ -22,6 +22,15 @@ contacts yield the reference's raw scroll sample, and three contacts
 are explicitly unhandled. These observations neither create MINIX
 input events nor claim calibrated geometry or multitouch support.
 
+A separate CPU-only calibration helper maps one-contact observations using
+explicit caller-provided 12-bit per-axis bounds to an inclusive software scale
+0..65535, rounding to nearest and preserving raw axis orientation. Only
+samples inside qualified bounds are mapped; no dimensions are guessed.
+No-contact, scroll and unhandled contacts do not yield a calibrated
+position. This is a local MINIX normalization policy, not a NetBSD-derived
+physical range or an input event; the physical Eee calibration is still
+unverified.
+
 The ordinary fixture runs on a 64-bit x86 host. The same entry point checks
 real MINIX-header i386 UP/SMP ELF32 objects and numeric field widths:
 ```sh
@@ -44,5 +53,5 @@ linking, IPC or guest runtime. The numeric field-width checks do not define
 the native structs as wire-format or IPC ABI.
 
 Future stages: confirm physical firmware, choose the correct protocol,
-design bounded frame assembly and calibration, then qualify opt-in
+design bounded frame assembly and verify raw calibration bounds, then qualify opt-in
 hardware interaction and input-event translation on the physical machine.

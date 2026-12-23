@@ -35,4 +35,20 @@ bool elantech_legacy_identify(const uint8_t magic[3],
 bool elantech_legacy_decode(const struct elantech_legacy_identity *identity,
     const uint8_t *packet, size_t length, struct elantech_legacy_sample *sample);
 
+/* Explicit raw 12-bit bounds, to be supplied from a qualified calibration.
+ * Neither these bounds nor the normalized values are physical dimensions. */
+struct elantech_legacy_bounds {
+    uint16_t x_min, x_max, y_min, y_max;
+};
+
+/* Inclusive software scale 0..65535, independent of CPU word size. */
+struct elantech_legacy_position {
+    uint16_t x, y;
+};
+
+bool elantech_legacy_normalize_position(
+    const struct elantech_legacy_sample *sample,
+    const struct elantech_legacy_bounds *bounds,
+    struct elantech_legacy_position *position);
+
 #endif

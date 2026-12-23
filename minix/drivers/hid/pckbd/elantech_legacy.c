@@ -103,3 +103,38 @@ elantech_legacy_decode(const struct elantech_legacy_identity *identity,
     *sample = value;
     return true;
 }
+
+/*
+ * The legacy decoder above follows the reference packet layout. Calibration
+ * is a separate MINIX software policy, not a NetBSD-derived physical range.
+ */
+static bool
+normalize_axis(uint16_t raw, uint16_t low, uint16_t high, uint16_t *value)
+{
+    uint32_t span, offset;
+
+    if (low >= high || high > 0x0fffU || raw < low || raw > high)
+        return false;
+    span = (uint32_t)high - low;
+    offset = (uint32_t)raw - low;
+    /* Round to nearest; the complete 12-bit range fits in uint32_t. */
+    *value = (uint16_t)((offset * UINT32_C(65535) + span / 2) / span);
+    return true;
+}
+
+bool
+elantech_legacy_normalize_position(const struct elantech_legacy_sample *sample,
+    const struct elantech_legacy_bounds *bounds,
+    struct elantech_legacy_position *position)
+{
+    struct elantech_legacy_position value;
+
+    if (!sample || !bounds || !position ||
+        sample->contact != ELANTECH_LEGACY_POSITION || sample->fingers != 1)
+        return false;
+    if (!normalize_axis(sample->x, bounds->x_min, bounds->x_max, &value.x) ||
+        !normalize_axis(sample->y, bounds->y_min, bounds->y_max, &value.y))
+        return false;
+    *position = value;
+    return true;
+}

@@ -46,6 +46,11 @@ _Static_assert(sizeof(((struct elantech_legacy_sample *)0)->fingers) == 1,
     "contact count width");
 _Static_assert(sizeof(((struct elantech_legacy_sample *)0)->scroll_sample) == 1,
     "scroll sample width");
+_Static_assert(sizeof(((struct elantech_legacy_bounds *)0)->x_min) == 2,
+    "raw bound width");
+_Static_assert(sizeof(((struct elantech_legacy_position *)0)->x) == 2 &&
+    sizeof(((struct elantech_legacy_position *)0)->y) == 2,
+    "normalized coordinate width");
 C_TYPES
 
 compile_target()

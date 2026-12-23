@@ -16,6 +16,10 @@ main(void)
     const uint8_t new_other[] = { 0xc4, 0, 0, 0x02, 0, 0 };
     struct elantech_legacy_identity identity;
     struct elantech_legacy_sample sample;
+    const struct elantech_legacy_bounds bounds = { 0x224, 0x424, 0x392, 0x592 };
+    const struct elantech_legacy_bounds whole = { 0, 0xfff, 0, 0xfff };
+    struct elantech_legacy_position position;
+    struct elantech_legacy_sample logical;
 
     assert(elantech_legacy_identify(magic, old_version, &identity));
     assert(identity.version == 0x020030U && identity.profile == ELANTECH_LEGACY_OLD);
@@ -28,16 +32,44 @@ main(void)
     assert(elantech_legacy_decode(&identity, new_position, sizeof(new_position), &sample));
     assert(sample.contact == ELANTECH_LEGACY_POSITION && sample.fingers == 1);
     assert(sample.x == 0x324 && sample.y == 0x492 && sample.left && !sample.right);
+
+    /* Both axes of the normal captured-style sample lie at the calibrated
+     * midpoint. The scale preserves the raw axis orientation. */
+    assert(elantech_legacy_normalize_position(&sample, &bounds, &position));
+    assert(position.x == 32768 && position.y == 32768);
+    logical = sample;
+    logical.x = bounds.x_min;
+    logical.y = bounds.y_max;
+    assert(elantech_legacy_normalize_position(&logical, &bounds, &position));
+    assert(position.x == 0 && position.y == UINT16_MAX);
+    logical.x = bounds.x_max;
+    logical.y = bounds.y_min;
+    assert(elantech_legacy_normalize_position(&logical, &bounds, &position));
+    assert(position.x == UINT16_MAX && position.y == 0);
+    logical.x = logical.y = 0xfff;
+    assert(elantech_legacy_normalize_position(&logical, &whole, &position));
+    assert(position.x == UINT16_MAX && position.y == UINT16_MAX);
+    /* Monotonic coordinates across the inclusive 12-bit range. */
+    for (uint16_t raw = 0; raw <= 0xfff; raw++) {
+        uint16_t previous = raw == 0 ? 0 : position.x;
+        logical.x = logical.y = raw;
+        assert(elantech_legacy_normalize_position(&logical, &whole, &position));
+        assert(position.x == position.y && position.x >= previous);
+    }
+    assert(position.x == UINT16_MAX);
+
     assert(elantech_legacy_decode(&identity, new_release, sizeof(new_release), &sample));
     assert(sample.contact == ELANTECH_LEGACY_NONE && sample.fingers == 0);
     assert(sample.x == 0 && sample.y == 0 && !sample.left && sample.right);
+    assert(!elantech_legacy_normalize_position(&sample, &bounds, &position));
     assert(elantech_legacy_decode(&identity, new_scroll, sizeof(new_scroll), &sample));
     assert(sample.contact == ELANTECH_LEGACY_SCROLL_SAMPLE && sample.fingers == 2);
     assert(sample.scroll_sample == 0x35 && sample.x == 0 && sample.y == 0);
+    assert(!elantech_legacy_normalize_position(&sample, &bounds, &position));
     assert(elantech_legacy_decode(&identity, new_other, sizeof(new_other), &sample));
     assert(sample.contact == ELANTECH_LEGACY_UNHANDLED && sample.fingers == 3);
     assert(!elantech_legacy_identify(magic, later_version, &identity));
     assert(identity.version == 0x020830U);
-    puts("Elantech legacy identity and ordinary six-byte contact observations passed");
+    puts("Elantech legacy identity, observations and calibrated coordinates passed");
     return 0;
 }
