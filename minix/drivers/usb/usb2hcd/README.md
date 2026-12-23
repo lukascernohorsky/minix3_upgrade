@@ -318,3 +318,26 @@ mass-storage bulk endpoints, then locates an active alternate without selecting
 it. This remains metadata only: no binding, speed-specific endpoint validation,
 SET_INTERFACE/SET_CONFIGURATION, transfers, DMA or live device access are
 added. The existing hardware restrictions remain in force.
+
+## Stage 7: fixed HID boot-protocol metadata and reports
+
+Boot-capable keyboard/mouse candidates are identified from the standard
+interface metadata and one interrupt IN endpoint with adequate payload size.
+An optional interrupt OUT endpoint is accepted but not used. This is a
+candidate check, not protocol negotiation or speed-specific endpoint validation.
+The controller-independent decoders accept only the standard eight-byte
+keyboard and three-byte mouse boot reports from stable CPU-owned bytes, returning
+raw modifiers/usages or buttons/signed movement. The keyboard error/status
+usages do not produce a new decoded state. No translation to characters,
+input event publication, key injection, LED commands, generic HID report
+descriptors, SET_PROTOCOL, device access or DMA are added. Actual boot protocol
+must be selected and verified by a future transport before using these helpers.
+
+These fixed-format routines are independently implemented. The class/subclass/
+protocol values were checked against NetBSD 11 pinned source
+`654655e59c0a07a220db08a3e12954e2dd33b064:sys/dev/usb/usb.h`.
+NetBSD's `ukbd.c`, `ums.c` and `uhidev.c` support a fuller HID framework;
+their code was not transplanted. The existing MINIX ARM USB stack includes a
+hub and mass-storage service, but no matching USB boot HID decoder in this tree.
+The ordinary host fixture covers keyboard/mouse candidates, non-boot HID,
+idle/held keyboard reports, device-reported rollover and signed mouse motion.

@@ -1,0 +1,74 @@
+/* Fixed boot HID metadata and ordinary host report fixtures. */
+#include <assert.h>
+#include <stdio.h>
+#include "usb2.h"
+
+int main(void)
+{
+	const uint8_t keyboard_config[] = {
+		9, 2, 41, 0, 1, 1, 0, 0x80, 50,
+		9, 4, 0, 0, 2, 3, 1, 1, 0,
+		9, 0x21, 0x11, 0x01, 0, 1, 0x22, 32, 0,
+		7, 5, 0x01, 3, 1, 0, 10,
+		7, 5, 0x81, 3, 8, 0, 10
+	};
+	const uint8_t mouse_config[] = {
+		9, 2, 34, 0, 1, 1, 0, 0x80, 25,
+		9, 4, 0, 0, 1, 3, 1, 2, 0,
+		9, 0x21, 0x11, 0x01, 0, 1, 0x22, 32, 0,
+		7, 5, 0x82, 3, 4, 0, 10
+	};
+	const uint8_t nonboot_config[] = {
+		9, 2, 34, 0, 1, 1, 0, 0x80, 25,
+		9, 4, 0, 0, 1, 3, 0, 0, 0,
+		9, 0x21, 0x11, 0x01, 0, 1, 0x22, 32, 0,
+		7, 5, 0x82, 3, 4, 0, 10
+	};
+	const uint8_t idle_key[USB2_HID_BOOT_KEYBOARD_SIZE] = { 0 };
+	const uint8_t held_keys[USB2_HID_BOOT_KEYBOARD_SIZE] =
+	    { 0x02, 0, 4, 5, 0, 0, 0, 0 };
+	const uint8_t rollover[USB2_HID_BOOT_KEYBOARD_SIZE] =
+	    { 0, 0, 1, 1, 1, 1, 1, 1 };
+	const uint8_t mouse_report[USB2_HID_BOOT_MOUSE_SIZE] = { 1, 7, 244 };
+	const uint8_t still_mouse[USB2_HID_BOOT_MOUSE_SIZE] = { 0, 0, 0 };
+	struct usb2_hid_boot_candidate candidate = { 0 };
+	struct usb2_hid_boot_keyboard keyboard = { 0 };
+	struct usb2_hid_boot_mouse mouse = { 0 };
+
+	assert(usb2_hid_boot_candidate(keyboard_config, sizeof(keyboard_config),
+	    0, 0, &candidate) == USB2_OK);
+	assert(candidate.kind == USB2_HID_BOOT_KEYBOARD &&
+	    candidate.input.address == 0x81 &&
+	    candidate.input.max_packet_size == 8);
+	assert(usb2_hid_boot_candidate(mouse_config, sizeof(mouse_config),
+	    0, 0, &candidate) == USB2_OK);
+	assert(candidate.kind == USB2_HID_BOOT_MOUSE &&
+	    candidate.input.address == 0x82 &&
+	    candidate.input.max_packet_size == 4);
+	assert(usb2_hid_boot_candidate(nonboot_config, sizeof(nonboot_config),
+	    0, 0, &candidate) == USB2_UNSUPPORTED);
+	assert(candidate.kind == USB2_HID_BOOT_MOUSE);
+
+	assert(usb2_hid_decode_boot_keyboard(idle_key, sizeof(idle_key),
+	    &keyboard) == USB2_OK);
+	assert(keyboard.modifiers == 0 && keyboard.usages[0] == 0);
+	assert(usb2_hid_decode_boot_keyboard(held_keys, sizeof(held_keys),
+	    &keyboard) == USB2_OK);
+	assert(keyboard.modifiers == 2 && keyboard.usages[0] == 4 &&
+	    keyboard.usages[1] == 5 && keyboard.usages[5] == 0);
+	assert(usb2_hid_decode_boot_keyboard(rollover, sizeof(rollover),
+	    &keyboard) == USB2_TRANSFER);
+	assert(keyboard.modifiers == 2 && keyboard.usages[0] == 4);
+	assert(usb2_hid_decode_boot_keyboard(idle_key, sizeof(idle_key),
+	    &keyboard) == USB2_OK);
+	assert(keyboard.modifiers == 0 && keyboard.usages[0] == 0);
+
+	assert(usb2_hid_decode_boot_mouse(mouse_report, sizeof(mouse_report),
+	    &mouse) == USB2_OK);
+	assert(mouse.buttons == 1 && mouse.dx == 7 && mouse.dy == -12);
+	assert(usb2_hid_decode_boot_mouse(still_mouse, sizeof(still_mouse),
+	    &mouse) == USB2_OK);
+	assert(mouse.buttons == 0 && mouse.dx == 0 && mouse.dy == 0);
+	puts("USB2 boot HID candidate and report metadata passed");
+	return 0;
+}

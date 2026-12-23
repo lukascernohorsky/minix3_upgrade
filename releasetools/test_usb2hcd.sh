@@ -22,3 +22,7 @@ cc -std=c99 -Wall -Wextra -Werror -I"$driver" \
     "$driver/configuration_descriptor.c" releasetools/test_usb2configuration.c \
     -o "$tmp/configuration-descriptor"
 "$tmp/configuration-descriptor"
+cc -std=c99 -Wall -Wextra -Werror -I"$driver" \
+    "$driver/configuration_descriptor.c" "$driver/hid_boot.c" \
+    releasetools/test_usb2hid_boot.c -o "$tmp/hid-boot"
+"$tmp/hid-boot"
