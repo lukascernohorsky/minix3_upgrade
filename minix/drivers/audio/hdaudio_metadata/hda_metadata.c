@@ -157,3 +157,20 @@ hda_metadata_format(uint32_t pcm_word, uint32_t stream_word)
         (HDA_STREAM_PCM | HDA_STREAM_FLOAT32 | HDA_STREAM_AC3));
     return value;
 }
+
+struct hda_pin_metadata
+hda_metadata_pin(uint32_t pin_capabilities_word)
+{
+    struct hda_pin_metadata value = {0};
+
+    /* The caller supplies an applicable Pin Capabilities observation.
+     * This reports static advertised flags, not Pin Sense or Pin Control. */
+    value.features = pin_capabilities_word &
+        (HDA_PIN_IMPEDANCE | HDA_PIN_TRIGGER_REQUIRED |
+        HDA_PIN_PRESENCE_DETECT | HDA_PIN_HEADPHONE_DRIVE |
+        HDA_PIN_OUTPUT | HDA_PIN_INPUT | HDA_PIN_BALANCED_IO |
+        HDA_PIN_HDMI | HDA_PIN_EAPD | HDA_PIN_DISPLAYPORT |
+        HDA_PIN_HIGH_BIT_RATE);
+    value.raw_vref_capabilities = (uint8_t)(pin_capabilities_word >> 8);
+    return value;
+}

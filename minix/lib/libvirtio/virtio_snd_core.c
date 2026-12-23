@@ -217,3 +217,18 @@ virtio_snd_pcm_common(const struct virtio_snd_pcm_metadata *a,
 	*common = result;
 	return 0;
 }
+
+int
+virtio_snd_pcm_frame_count(uint64_t bytes, uint32_t frame_bytes,
+    struct virtio_snd_pcm_frame_count *count)
+{
+	struct virtio_snd_pcm_frame_count result;
+
+	if (count == NULL || frame_bytes == 0)
+		return EINVAL;
+
+	result.whole_frames = bytes / frame_bytes;
+	result.remainder_bytes = (uint32_t)(bytes % frame_bytes);
+	*count = result;
+	return 0;
+}

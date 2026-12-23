@@ -171,6 +171,10 @@ jobs:
           ELANTECH_UBSAN=1 sh releasetools/test_elantech_legacy.sh
           sh releasetools/test_hda_metadata.sh
           HDA_UBSAN=1 sh releasetools/test_hda_metadata.sh
+          make -C releasetools/hda-metadata-report check
+          make -C releasetools/hda-metadata-report clean
+          make -C releasetools/hda-metadata-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
+          make -C releasetools/hda-metadata-report clean
           sh releasetools/test_ral_metadata.sh
           RAL_UBSAN=1 sh releasetools/test_ral_metadata.sh
           sh releasetools/test_nvme_identity.sh

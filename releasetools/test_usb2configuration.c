@@ -113,6 +113,19 @@ int main(void)
 	    0x15,0x16,5,0};
 	struct usb2_uvc_format_metadata format = { 0 };
 	struct usb2_uvc_frame_metadata frame = { 0 };
+	/* UAC 1.0 conventional mono/stereo formats: discrete and range. */
+	const uint8_t audio_rates[] = {14,0x24,2,1,2,2,16,2,
+	    0x44,0xac,0,0x80,0xbb,0};
+	const uint8_t audio_range[] = {14,0x24,2,1,1,3,24,0,
+	    0x40,0x1f,0,0x80,0xbb,0};
+	const uint8_t audio_fixed[] = {11,0x24,2,1,1,2,16,1,
+	    0x80,0xbb,0};
+	struct usb2_uac_type1_metadata audio = { 0 };
+	/* Standard AS General header with explicit ordinary encoding tags. */
+	const uint8_t pcm_general[] = {7,0x24,1,2,1,1,0};
+	const uint8_t pcm8_general[] = {7,0x24,1,3,2,2,0};
+	const uint8_t float_general[] = {7,0x24,1,4,0,3,0};
+	struct usb2_uac_as_general general = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -300,6 +313,35 @@ int main(void)
 	    !format.bits_per_pixel);
 	assert(usb2_decode_uvc_frame_metadata(qvga_frame, sizeof(qvga_frame),
 	    format.kind, &frame) == USB2_OK && frame.width == 320 && frame.height == 240);
-	puts("USB2 configuration, interface, endpoint, HID, CDC and UVC class metadata passed");
+	assert(usb2_decode_uac_type1_metadata(audio_rates,
+	    sizeof(audio_rates), &audio) == USB2_OK);
+	assert(audio.channels == 2 && audio.subframe_bytes == 2 &&
+	    audio.resolution_bits == 16 && audio.discrete_count == 2 &&
+	    audio.min_hz == 44100 && audio.max_hz == 48000 &&
+	    audio.discrete_hz[0] == 44100 && audio.discrete_hz[1] == 48000);
+	assert(usb2_decode_uac_type1_metadata(audio_range,
+	    sizeof(audio_range), &audio) == USB2_OK);
+	assert(audio.channels == 1 && audio.subframe_bytes == 3 &&
+	    audio.resolution_bits == 24 && !audio.discrete_count &&
+	    audio.min_hz == 8000 && audio.max_hz == 48000 &&
+	    !audio.discrete_hz[0]);
+	assert(usb2_decode_uac_type1_metadata(audio_fixed,
+	    sizeof(audio_fixed), &audio) == USB2_OK);
+	assert(audio.channels == 1 && audio.discrete_count == 1 &&
+	    audio.min_hz == 48000 && audio.max_hz == 48000 &&
+	    audio.discrete_hz[0] == 48000 && !audio.discrete_hz[1]);
+	assert(usb2_decode_uac_as_general(pcm_general, sizeof(pcm_general),
+	    &general) == USB2_OK);
+	assert(general.encoding == USB2_UAC_ENCODING_PCM && general.format_tag == 1 &&
+	    general.terminal_link == 2 && general.delay_frames == 1);
+	assert(usb2_decode_uac_as_general(pcm8_general, sizeof(pcm8_general),
+	    &general) == USB2_OK);
+	assert(general.encoding == USB2_UAC_ENCODING_PCM8 && general.format_tag == 2 &&
+	    general.terminal_link == 3 && general.delay_frames == 2);
+	assert(usb2_decode_uac_as_general(float_general, sizeof(float_general),
+	    &general) == USB2_OK);
+	assert(general.encoding == USB2_UAC_ENCODING_IEEE_FLOAT && general.format_tag == 3 &&
+	    general.terminal_link == 4 && !general.delay_frames);
+	puts("USB2 configuration, interface, endpoint, HID, CDC, UVC and UAC class metadata passed");
 	return 0;
 }

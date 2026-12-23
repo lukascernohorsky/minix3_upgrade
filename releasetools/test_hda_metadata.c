@@ -9,6 +9,7 @@ main(void)
     struct hda_group_metadata group;
     struct hda_widget_metadata widget;
     struct hda_format_metadata format;
+    struct hda_pin_metadata pin;
     static const uint32_t expected_rates[] = {
         8000, 11025, 16000, 22050, 32000, 44100,
         48000, 88200, 96000, 176400, 192000, 384000
@@ -94,6 +95,24 @@ main(void)
     format = hda_metadata_format((1U << 6) | (1U << 20), HDA_STREAM_FLOAT32);
     assert(format.stream_formats == HDA_STREAM_FLOAT32 &&
         format.rates[0] == 48000 && format.widths[0] == 32);
-    puts("HDA codec, function group, widget and format metadata passed");
+    /* Illustrative analog headphone jack: drive, output and presence
+     * capability are independent of whether a plug is attached. */
+    pin = hda_metadata_pin(0x0000001cU);
+    assert(pin.features == (HDA_PIN_HEADPHONE_DRIVE | HDA_PIN_OUTPUT |
+        HDA_PIN_PRESENCE_DETECT) && pin.raw_vref_capabilities == 0);
+
+    /* A microphone input with an advertised VRef bitmap. */
+    pin = hda_metadata_pin(0x00002424U);
+    assert(pin.features == (HDA_PIN_INPUT | HDA_PIN_PRESENCE_DETECT));
+    assert(pin.raw_vref_capabilities == 0x24);
+
+    pin = hda_metadata_pin(0x09010080U);
+    assert(pin.features == (HDA_PIN_HDMI | HDA_PIN_EAPD |
+        HDA_PIN_DISPLAYPORT | HDA_PIN_HIGH_BIT_RATE));
+    assert(pin.raw_vref_capabilities == 0);
+
+    pin = hda_metadata_pin(0);
+    assert(pin.features == 0 && pin.raw_vref_capabilities == 0);
+    puts("HDA codec, function group, widget, format and pin metadata passed");
     return 0;
 }

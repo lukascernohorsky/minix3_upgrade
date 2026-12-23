@@ -330,6 +330,14 @@ No rate, memory-pressure assessment or allocation/reclaim operation
 is implied. See
 [VirtIO 1.3, section 5.5.6.4](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
 
+A display-oriented memory summary separates the four reported byte
+gauges (total, free, available and caches) from event counters. It
+preserves the presence markers and includes a numerical total-minus-free
+complement only when both quantities are supplied and comparable.
+It deliberately does not infer a missing available gauge or treat the
+complement as a memory-usage, pressure or reclaim decision. Ordinary
+fixtures cover a large complete pair and a partial available/cache report.
+
 ## VirtIO-fs initialization metadata preparation (not enabled)
 
 The CPU-only helper decodes the modern little-endian configuration
@@ -405,6 +413,13 @@ Only identifiers with supported numerical geometry are returned. This
 describes common media representation, not a selected format, media
 route, authorization, negotiation or audio operation. Ordinary tests
 compare overlapping stereo capabilities and disjoint mono/stereo ranges.
+
+The common PCM helper also decomposes a numerical byte count into
+whole frames and remaining bytes using a nonzero reported frame size.
+It preserves the exact remainder without rounding up, accessing a
+buffer, choosing a transfer length or operating a stream. The ordinary
+fixture covers 16-bit stereo, packed 24-bit stereo, empty quantity
+and a count above 32 bits.
 
 ## VirtIO memory configuration metadata preparation (not enabled)
 
