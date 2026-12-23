@@ -661,6 +661,22 @@ follow pinned NetBSD 11 `sys/dev/scsipi/scsipi_all.h`
 No VPD request generation/submission, device discovery, storage access,
 transport, DMA or IRQ is added.
 
+## Stage 26: passive SCSI advertised VPD page metadata
+
+The standard VPD supported-page list (0x00) advertises which Vital
+Product Data pages a unit describes. The pure metadata decoder shares
+the complete VPD header check with unit-serial metadata, requires the
+standard ascending unique page-code list and retains the peripheral
+qualifier/type, count and a fixed 256-bit membership map. A separate
+read-only query checks whether a code appears in this CPU-owned
+snapshot. Ordinary fixtures cover an advertised block-device list,
+a minimal self-only list and distinction from the serial page.
+Wire layout follows pinned NetBSD 11 `sys/dev/scsipi/scsipi_all.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+An advertised page is metadata only; it does not authorize or
+generate a request, access media, bind a storage device, activate
+transport, DMA or IRQ.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run

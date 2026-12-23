@@ -86,6 +86,13 @@ int main(void)
 	    {0, 0x80, 0, USB2_MASS_VPD_SERIAL_MAX};
 	struct usb2_mass_vpd_serial vpd = { 0 };
 	size_t serial_index;
+	/* Ordinary block-device VPD advertised page list. */
+	const uint8_t vpd_advertised[] = {
+		0, 0, 0, 6, 0, 0x80, 0x83, 0xb0, 0xb1, 0xb2
+	};
+	const uint8_t vpd_minimal[] = {0, 0, 0, 1, 0};
+	struct usb2_mass_vpd_pages pages = { 0 };
+	int supported = 0;
 	struct usb2_bot_completion completion = { 0 };
 	struct usb2_mass_capacity capacity = { 0 };
 	struct usb2_mass_metadata_request request = { { 0 }, 0 };
@@ -207,6 +214,30 @@ int main(void)
 	assert(usb2_mass_decode_vpd_serial(serial_plain,
 	    sizeof(serial_plain) - 1, &vpd) == USB2_TRANSFER &&
 	    vpd.text_length == USB2_MASS_VPD_SERIAL_MAX);
+	assert(usb2_mass_decode_vpd_pages(vpd_advertised,
+	    sizeof(vpd_advertised), &pages) == USB2_OK);
+	assert(pages.count == 6 && pages.peripheral_qualifier == 0 &&
+	    pages.peripheral_type == 0);
+	assert(usb2_mass_vpd_page_supported(&pages, 0x00, &supported) ==
+	    USB2_OK && supported);
+	assert(usb2_mass_vpd_page_supported(&pages, 0x80, &supported) ==
+	    USB2_OK && supported);
+	assert(usb2_mass_vpd_page_supported(&pages, 0x83, &supported) ==
+	    USB2_OK && supported);
+	assert(usb2_mass_vpd_page_supported(&pages, 0xb2, &supported) ==
+	    USB2_OK && supported);
+	assert(usb2_mass_vpd_page_supported(&pages, 0xb3, &supported) ==
+	    USB2_OK && !supported);
+	assert(usb2_mass_decode_vpd_pages(vpd_minimal,
+	    sizeof(vpd_minimal), &pages) == USB2_OK && pages.count == 1);
+	assert(usb2_mass_vpd_page_supported(&pages, 0x00, &supported) ==
+	    USB2_OK && supported);
+	assert(usb2_mass_vpd_page_supported(&pages, 0x80, &supported) ==
+	    USB2_OK && !supported);
+	/* A different VPD metadata page does not replace the page list. */
+	assert(usb2_mass_decode_vpd_pages(serial_plain,
+	    sizeof(serial_plain), &pages) == USB2_UNSUPPORTED &&
+	    pages.count == 1);
 	puts("USB2 BOT candidate/status, SCSI capacity, metadata requests, replies, VPD and sense passed");
 	return 0;
 }

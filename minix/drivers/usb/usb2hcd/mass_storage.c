@@ -290,6 +290,67 @@ usb2_mass_decode_inquiry(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+/* Both VPD metadata decoders interpret the same complete page header. */
+static enum usb2_result
+decode_vpd_header(const uint8_t *data, size_t length, uint8_t page,
+    size_t *payload_length)
+{
+	size_t declared;
+
+	if (!data || length < 4)
+		return USB2_INVALID;
+	if (data[1] != page)
+		return USB2_UNSUPPORTED;
+	declared = ((size_t)data[2] << 8) | data[3];
+	if (declared != length - 4)
+		return USB2_TRANSFER;
+	*payload_length = declared;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_mass_decode_vpd_pages(const uint8_t *data, size_t length,
+    struct usb2_mass_vpd_pages *out)
+{
+	struct usb2_mass_vpd_pages pages = { 0 };
+	size_t count, i;
+	uint8_t code;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = decode_vpd_header(data, length, 0, &count);
+	if (result != USB2_OK)
+		return result;
+	/* The standard list advertises itself first and page codes in
+	 * ascending order. Keep the narrow standard profile explicit.
+	 */
+	if (!count || count > USB2_MASS_VPD_PAGE_BITMAP_BYTES * 8U ||
+	    data[4] != 0)
+		return USB2_TRANSFER;
+	for (i = 0; i < count; i++) {
+		code = data[4 + i];
+		if (i && code <= data[4 + i - 1])
+			return USB2_TRANSFER;
+		pages.bitmap[code / 8] |= (uint8_t)(1U << (code % 8));
+	}
+	pages.count = (uint16_t)count;
+	pages.peripheral_qualifier = (uint8_t)((data[0] >> 5) & 7U);
+	pages.peripheral_type = data[0] & 31U;
+	*out = pages;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_mass_vpd_page_supported(const struct usb2_mass_vpd_pages *pages,
+    unsigned page, int *supported)
+{
+	if (!pages || !supported || page > UINT8_MAX)
+		return USB2_INVALID;
+	*supported = (pages->bitmap[page / 8] & (1U << (page % 8))) != 0;
+	return USB2_OK;
+}
+
 /* Decode only the complete standard unit serial number VPD page.
  * Restrict to printable ASCII and the reference serial field bound;
  * an absent or blank serial is not a unique unit identifier.
@@ -300,14 +361,13 @@ usb2_mass_decode_vpd_serial(const uint8_t *data, size_t length,
 {
 	struct usb2_mass_vpd_serial serial = { 0 };
 	size_t page_length, i;
+	enum usb2_result result;
 
-	if (!data || !out || length < 4)
+	if (!out)
 		return USB2_INVALID;
-	if (data[1] != 0x80U)
-		return USB2_UNSUPPORTED;
-	page_length = ((size_t)data[2] << 8) | data[3];
-	if (page_length != length - 4)
-		return USB2_TRANSFER;
+	result = decode_vpd_header(data, length, 0x80U, &page_length);
+	if (result != USB2_OK)
+		return result;
 	if (page_length > USB2_MASS_VPD_SERIAL_MAX)
 		return USB2_UNSUPPORTED;
 	for (i = 0; i < page_length; i++)

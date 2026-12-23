@@ -374,6 +374,22 @@ enum usb2_result usb2_mass_build_metadata_request(
 enum usb2_result usb2_mass_decode_inquiry(const uint8_t *, size_t,
 	struct usb2_mass_inquiry *);
 
+/* Standard VPD supported page list (page 0x00) from a complete,
+ * CPU-owned reply. Membership describes advertised pages only and is
+ * not authorization to retrieve a page or issue a command.
+ */
+#define USB2_MASS_VPD_PAGE_BITMAP_BYTES 32U
+struct usb2_mass_vpd_pages {
+	uint16_t count;
+	uint8_t peripheral_qualifier, peripheral_type;
+	uint8_t bitmap[USB2_MASS_VPD_PAGE_BITMAP_BYTES];
+};
+
+enum usb2_result usb2_mass_decode_vpd_pages(const uint8_t *, size_t,
+	struct usb2_mass_vpd_pages *);
+enum usb2_result usb2_mass_vpd_page_supported(const struct usb2_mass_vpd_pages *,
+	unsigned, int *);
+
 /* Narrow VPD unit-serial (page 0x80) textual metadata from a complete,
  * CPU-owned reply. Explicit lengths exclude the four-byte page header.
  * This is display metadata, not a unique identifier or a device request.
