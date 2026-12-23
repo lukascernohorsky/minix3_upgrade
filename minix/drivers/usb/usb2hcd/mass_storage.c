@@ -4,7 +4,7 @@
  * READ CAPACITY(10) size/sector policy, without importing its ARM transport.
  */
 #include "usb2.h"
-#include "../usb_storage/bulk.h"
+#include "../usb_storage/scsi.h"
 #include "../usb_storage/storage_limits.h"
 
 #define USB_CLASS_MASS_STORAGE 8U
@@ -139,5 +139,101 @@ usb2_mass_decode_capacity10(const uint8_t *data, size_t length,
 		return USB2_UNSUPPORTED;
 
 	*out = capacity;
+	return USB2_OK;
+}
+
+static void
+put_little32(uint8_t *p, uint32_t value)
+{
+	p[0] = (uint8_t)value;
+	p[1] = (uint8_t)(value >> 8);
+	p[2] = (uint8_t)(value >> 16);
+	p[3] = (uint8_t)(value >> 24);
+}
+
+enum usb2_result
+usb2_mass_build_metadata_request(enum usb2_mass_metadata_command command,
+    uint32_t tag, unsigned lun, struct usb2_mass_metadata_request *out)
+{
+	struct usb2_mass_metadata_request request = { { 0 }, 0 };
+	uint8_t *cdb = request.bytes + 15;
+	uint8_t cdb_length;
+
+	if (!out || lun > 15U)
+		return USB2_INVALID;
+
+	/* Reuse the existing SCSI constants and CDB setters. The CPU
+	 * buffer only accepts these two data-in metadata operations, not
+	 * arbitrary command bytes. The ARM transport path stays untouched.
+	 */
+	switch (command) {
+	case USB2_MASS_STANDARD_INQUIRY:
+		request.expected_bytes = SCSI_INQUIRY_DATA_LEN;
+		cdb_length = SCSI_INQUIRY_CMD_LEN;
+		SCSI_SET_INQUIRY_OP_CODE(cdb);
+		SCSI_SET_INQUIRY_PAGE_CODE(cdb, 0);
+		SCSI_SET_INQUIRY_ALLOC_LEN(cdb, SCSI_INQUIRY_DATA_LEN);
+		break;
+	case USB2_MASS_READ_CAPACITY10:
+		request.expected_bytes = SCSI_READ_CAPACITY_DATA_LEN;
+		cdb_length = SCSI_READ_CAPACITY_CMD_LEN;
+		SCSI_SET_READ_CAPACITY_OP_CODE(cdb);
+		SCSI_SET_READ_CAPACITY_LBA(cdb, 0U);
+		break;
+	default:
+		return USB2_INVALID;
+	}
+
+	put_little32(request.bytes, CBW_SIGNATURE);
+	put_little32(request.bytes + 4, tag);
+	put_little32(request.bytes + 8, request.expected_bytes);
+	request.bytes[12] = CBW_FLAGS_IN;
+	request.bytes[13] = (uint8_t)lun;
+	request.bytes[14] = cdb_length;
+	*out = request;
+	return USB2_OK;
+}
+
+/* Standard INQUIRY text fields are fixed-width, space-padded ASCII.
+ * Preserve printable bytes, trim padding, and terminate independently
+ * of device-provided contents. No device strings are logged here.
+ */
+static void
+copy_inquiry_text(char *out, const uint8_t *src, size_t length)
+{
+	size_t i;
+
+	for (i = 0; i < length; i++)
+		out[i] = src[i] >= 32 && src[i] <= 126 ? (char)src[i] : '?';
+	while (length && out[length - 1] == ' ')
+		length--;
+	out[length] = '\0';
+}
+
+enum usb2_result
+usb2_mass_decode_inquiry(const uint8_t *data, size_t length,
+    struct usb2_mass_inquiry *out)
+{
+	struct usb2_mass_inquiry inquiry = { 0 };
+
+	if (!data || !out || length != SCSI_INQUIRY_DATA_LEN)
+		return USB2_INVALID;
+	/* Additional length counts bytes following byte four; the
+	 * standard fixed-width identification fields end at byte 35.
+	 */
+	if (data[4] < SCSI_INQUIRY_DATA_LEN - 5)
+		return USB2_TRANSFER;
+
+	inquiry.peripheral_qualifier = (uint8_t)((data[0] >> 5) & 7U);
+	inquiry.peripheral_type = data[0] & 31U;
+	inquiry.removable = (data[1] & 0x80U) != 0;
+	inquiry.version = data[2];
+	inquiry.response_format = data[3] & 15U;
+	copy_inquiry_text(inquiry.vendor, data + 8,
+	    SCSI_INQUIRY_VENDOR_NAME_LEN);
+	copy_inquiry_text(inquiry.product, data + 16,
+	    SCSI_INQUIRY_PRODUCT_NAME_LEN);
+	copy_inquiry_text(inquiry.revision, data + 32, 4);
+	*out = inquiry;
 	return USB2_OK;
 }

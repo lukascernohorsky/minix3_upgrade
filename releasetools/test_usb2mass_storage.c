@@ -1,6 +1,7 @@
 /* Metadata only: ordinary USB mass-storage profiles and SCSI replies. */
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "usb2.h"
 
 int main(void)
@@ -34,9 +35,25 @@ int main(void)
 	const uint8_t capacity_one[] = { 0, 0, 0, 0, 0, 0, 2, 0 };
 	const uint8_t needs_rc16[] = { 0xff, 0xff, 0xff, 0xff, 0, 0, 2, 0 };
 	const uint8_t sector4k[] = { 0, 0, 0, 0, 0, 0, 0x10, 0 };
+	const uint8_t inquiry_reply[USB2_MASS_INQUIRY_SIZE] = {
+		0, 0x80, 5, 2, 31, 0, 0, 0,
+		'M','I','N','I','X',' ',' ',' ',
+		'U','S','B',' ','t','e','s','t',' ','d','i','s','k',' ',' ',' ',
+		'1','.','2',' '
+	};
+	const uint8_t inquiry_cbw[USB2_MASS_CBW_SIZE] = {
+		0x55, 0x53, 0x42, 0x43, 0x78, 0x56, 0x34, 0x12,
+		36, 0, 0, 0, 0x80, 0, 6, 0x12, 0, 0, 0, 36, 0
+	};
+	const uint8_t capacity_cbw[USB2_MASS_CBW_SIZE] = {
+		0x55, 0x53, 0x42, 0x43, 0x79, 0x56, 0x34, 0x12,
+		8, 0, 0, 0, 0x80, 1, 10, 0x25
+	};
 	struct usb2_mass_storage_candidate candidate = { 0 };
 	struct usb2_bot_completion completion = { 0 };
 	struct usb2_mass_capacity capacity = { 0 };
+	struct usb2_mass_metadata_request request = { { 0 }, 0 };
+	struct usb2_mass_inquiry inquiry = { 0 };
 
 	assert(usb2_mass_storage_candidate(bot_config, sizeof(bot_config),
 	    0, 0, &candidate) == USB2_OK);
@@ -73,6 +90,23 @@ int main(void)
 	assert(usb2_mass_decode_capacity10(sector4k, sizeof(sector4k),
 	    &capacity) == USB2_UNSUPPORTED);
 	assert(capacity.bytes == 512);
-	puts("USB2 BOT candidate/status and SCSI capacity metadata passed");
+	assert(usb2_mass_build_metadata_request(USB2_MASS_STANDARD_INQUIRY,
+	    0x12345678, 0, &request) == USB2_OK);
+	assert(request.expected_bytes == USB2_MASS_INQUIRY_SIZE &&
+	    memcmp(request.bytes, inquiry_cbw, sizeof(inquiry_cbw)) == 0);
+	assert(usb2_mass_build_metadata_request(USB2_MASS_READ_CAPACITY10,
+	    0x12345679, 1, &request) == USB2_OK);
+	assert(request.expected_bytes == USB2_MASS_CAPACITY10_SIZE &&
+	    memcmp(request.bytes, capacity_cbw, sizeof(capacity_cbw)) == 0);
+
+	assert(usb2_mass_decode_inquiry(inquiry_reply, sizeof(inquiry_reply),
+	    &inquiry) == USB2_OK);
+	assert(inquiry.peripheral_qualifier == 0 &&
+	    inquiry.peripheral_type == 0 && inquiry.removable == 1 &&
+	    inquiry.version == 5 && inquiry.response_format == 2);
+	assert(strcmp(inquiry.vendor, "MINIX") == 0);
+	assert(strcmp(inquiry.product, "USB test disk") == 0);
+	assert(strcmp(inquiry.revision, "1.2") == 0);
+	puts("USB2 BOT candidate/status, SCSI metadata requests and replies passed");
 	return 0;
 }

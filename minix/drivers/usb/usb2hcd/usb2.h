@@ -176,6 +176,33 @@ enum usb2_result usb2_mass_decode_csw(const uint8_t *, size_t, uint32_t,
 enum usb2_result usb2_mass_decode_capacity10(const uint8_t *, size_t,
 	struct usb2_mass_capacity *);
 
+/* Narrow, read-only SCSI metadata request bytes and standard INQUIRY
+ * response. Serialization fills CPU-owned memory only; no submission.
+ * The future transport must independently qualify the transfer and CSW.
+ */
+#define USB2_MASS_CBW_SIZE 31U
+#define USB2_MASS_INQUIRY_SIZE 36U
+enum usb2_mass_metadata_command {
+	USB2_MASS_STANDARD_INQUIRY, USB2_MASS_READ_CAPACITY10
+};
+
+struct usb2_mass_metadata_request {
+	uint8_t bytes[USB2_MASS_CBW_SIZE];
+	uint32_t expected_bytes;
+};
+
+struct usb2_mass_inquiry {
+	uint8_t peripheral_qualifier, peripheral_type, removable;
+	uint8_t version, response_format;
+	char vendor[9], product[17], revision[5];
+};
+
+enum usb2_result usb2_mass_build_metadata_request(
+	enum usb2_mass_metadata_command, uint32_t, unsigned,
+	struct usb2_mass_metadata_request *);
+enum usb2_result usb2_mass_decode_inquiry(const uint8_t *, size_t,
+	struct usb2_mass_inquiry *);
+
 enum usb2_result usb2_port_reset(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, unsigned, struct usb2_port_info *);
 

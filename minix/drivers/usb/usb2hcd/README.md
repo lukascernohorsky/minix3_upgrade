@@ -368,3 +368,28 @@ defined command-status values, a 16 GiB 512-byte-sector capacity and the
 existing geometry/RC10 limits. This remains metadata only: no CBW or SCSI
 request issuance, media access, DMA, block-device registration, automatic
 binding or writable storage.
+
+## Stage 9: fixed, read-only SCSI metadata requests and identity response
+
+The next pure helper serializes a complete 31-byte BOT command block into
+CPU-owned memory for exactly two metadata commands: standard INQUIRY and
+READ CAPACITY(10). The target LUN field is limited to the four-bit BOT field;
+actual supported LUN discovery and command admission are future transport
+work. The data direction is fixed to IN, unused CDB bytes are zero, and the
+expected metadata length is explicit. It reuses the established ARM
+`../usb_storage/scsi.h` opcode/length definitions and CDB setters, with
+little-endian wrapper bytes written independently of native struct alignment.
+The existing ARM driver and its transport remain unchanged.
+
+A standard 36-byte INQUIRY response decoder provides peripheral type/
+qualifier, removable flag, version/format and fixed-width identity fields.
+Printable ASCII is retained and trailing padding spaces removed; no raw
+device strings are logged. The complete response must include these fields.
+The metadata decoder alone does not establish device readiness, media
+availability, command success or compatibility. The existing capacity and
+CSW helper policies stay in force.
+
+Ordinary host fixtures verify the two CPU-only wrapper byte layouts and
+standard identity fields. There is still no command submission, USB
+enumeration, DMA, block registration, media reads or writes or automatic
+binding of devices.
