@@ -630,6 +630,15 @@ sources per model; all 32 analyzer compilations pass without
 diagnostics on GCC 14. Production IPC census and runtime gate
 remain unchanged.
 
+The context-aware userland `heapsort_r` extension now shares the existing
+heap sort algorithm, matching the NetBSD 11 public signature. The original
+heapsort ABI passes its callback through a typed context object; kernel,
+standalone and host-tool variants retain their existing callback signatures.
+Strict actual ELF32/ELF64 objects, public prototypes, ordinary host sorting
+with signed long keys beyond 32 bits and the legacy comparator are tested.
+The scoped analyzer now covers 17 actual ordinary libc sources per model.
+This remains a host qualification, not target execution.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

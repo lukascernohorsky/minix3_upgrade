@@ -69,8 +69,17 @@ __RCSID("$NetBSD: heapsort.c,v 1.3 2008/11/17 10:21:30 jnemeth Exp $");
 
 #ifdef __weak_alias
 __weak_alias(heapsort,_heapsort)
+#if !HAVE_NBTOOL_CONFIG_H
+__weak_alias(heapsort_r,_heapsort_r)
+#endif
 #endif
 #endif	/* _KERNEL || _STANDALONE */
+
+#if defined(_KERNEL) || defined(_STANDALONE) || HAVE_NBTOOL_CONFIG_H
+#define COMPARE(a, b) compar(a, b)
+#else
+#define COMPARE(a, b) compar(a, b, cookie)
+#endif
 
 /*
  * Swap two areas of size number of bytes.  Although qsort(3) permits random
@@ -109,12 +118,12 @@ __weak_alias(heapsort,_heapsort)
 	for (par_i = initval; (child_i = par_i * 2) <= nmemb; \
 	    par_i = child_i) { \
 		child = base + child_i * size; \
-		if (child_i < nmemb && compar(child, child + size) < 0) { \
+		if (child_i < nmemb && COMPARE(child, child + size) < 0) { \
 			child += size; \
 			++child_i; \
 		} \
 		par = base + par_i * size; \
-		if (compar(child, par) <= 0) \
+		if (COMPARE(child, par) <= 0) \
 			break; \
 		SWAP(par, child, count, size, tmp); \
 	} \
@@ -140,7 +149,7 @@ __weak_alias(heapsort,_heapsort)
 #define SELECT(par_i, child_i, nmemb, par, child, size, k, count, tmp1, tmp2) { \
 	for (par_i = 1; (child_i = par_i * 2) <= nmemb; par_i = child_i) { \
 		child = base + child_i * size; \
-		if (child_i < nmemb && compar(child, child + size) < 0) { \
+		if (child_i < nmemb && COMPARE(child, child + size) < 0) { \
 			child += size; \
 			++child_i; \
 		} \
@@ -152,7 +161,7 @@ __weak_alias(heapsort,_heapsort)
 		par_i = child_i / 2; \
 		child = base + child_i * size; \
 		par = base + par_i * size; \
-		if (child_i == 1 || compar(k, par) < 0) { \
+		if (child_i == 1 || COMPARE(k, par) < 0) { \
 			COPY(child, k, count, size, tmp1, tmp2); \
 			break; \
 		} \
@@ -171,10 +180,14 @@ __weak_alias(heapsort,_heapsort)
 int
 kheapsort(void *vbase, size_t nmemb, size_t size,
     int (*compar)(const void *, const void *), void *k)
-#else
+#elif HAVE_NBTOOL_CONFIG_H
 int
 heapsort(void *vbase, size_t nmemb, size_t size,
     int (*compar)(const void *, const void *))
+#else
+int
+heapsort_r(void *vbase, size_t nmemb, size_t size,
+    int (*compar)(const void *, const void *, void *), void *cookie)
 #endif
 {
 	size_t cnt, i, j, l;
@@ -227,3 +240,28 @@ heapsort(void *vbase, size_t nmemb, size_t size,
 #endif
 	return (0);
 }
+
+#if !defined(_KERNEL) && !defined(_STANDALONE) && !HAVE_NBTOOL_CONFIG_H
+/* Keep the legacy comparator in a typed object, not a converted pointer. */
+struct heapsort_comparator {
+	int (*compare)(const void *, const void *);
+};
+
+static int
+compare_legacy(const void *a, const void *b, void *cookie)
+{
+	const struct heapsort_comparator *ctx = cookie;
+
+	return ctx->compare(a, b);
+}
+
+int
+heapsort(void *base, size_t nmemb, size_t size,
+    int (*compar)(const void *, const void *))
+{
+	struct heapsort_comparator ctx = { compar };
+
+	_DIAGASSERT(compar != NULL);
+	return heapsort_r(base, nmemb, size, compare_legacy, &ctx);
+}
+#endif

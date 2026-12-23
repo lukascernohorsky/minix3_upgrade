@@ -1181,7 +1181,7 @@ for target in "32 i386" "64 amd64"; do
             lib/libc/string/wmemcpy.c lib/libc/string/wmempcpy.c \
             lib/libc/gen/basename.c lib/libc/gen/dirname.c \
             lib/libc/stdlib/qsort.c lib/libc/stdlib/bsearch.c \
-            lib/libc/stdlib/merge.c \
+            lib/libc/stdlib/merge.c common/lib/libc/stdlib/heapsort.c \
             lib/libc/stdlib/a64l.c lib/libc/stdlib/l64a.c \
             common/lib/libc/string/ffs.c common/lib/libc/string/ffsl.c \
             common/lib/libc/string/ffsll.c common/lib/libc/string/popcount32.c \
@@ -1193,7 +1193,7 @@ for target in "32 i386" "64 amd64"; do
                 -c "$src" -o "$work/analyzed-$1-${src##*/}.o"
             LC_ALL=C "${READELF:-readelf}" -h "$work/analyzed-$1-${src##*/}.o" | grep -Eq "Class:[[:space:]]+ELF$1"
         done
-        echo "ELF$1 ordinary libc compiler analyzer passed: 16 actual sources"
+        echo "ELF$1 ordinary libc compiler analyzer passed: 17 actual sources"
     else
         echo "ELF$1 optional compiler analyzer unavailable; strict normal compile still required"
     fi
@@ -1211,12 +1211,20 @@ for target in "32 i386" "64 amd64"; do
             -c "lib/libc/stdlib/$src.c" -o "$work/context-$src$1.o"
         LC_ALL=C "${READELF:-readelf}" -h "$work/context-$src$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
     done
+    "${CC:-cc}" -m"$1" -std=gnu99 -O2 -Werror -Wall -Wextra \
+        -Wmissing-prototypes -Wstrict-prototypes -ffreestanding -fno-builtin \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys -Ilib/libc/include \
+        -c common/lib/libc/stdlib/heapsort.c -o "$work/context-heap$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/context-heap$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
     cat > "$work/context-sort-public.c" <<'C_CONTEXT_PUBLIC'
 #include <stdlib.h>
 void (*quick_context)(void *, size_t, size_t,
     int (*)(const void *, const void *, void *), void *) = qsort_r;
 int (*merge_context)(void *, size_t, size_t,
     int (*)(const void *, const void *, void *), void *) = mergesort_r;
+int (*heap_context)(void *, size_t, size_t,
+    int (*)(const void *, const void *, void *), void *) = heapsort_r;
 C_CONTEXT_PUBLIC
     "${CC:-cc}" -m"$1" -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding -fno-builtin \
         -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
@@ -1260,6 +1268,14 @@ void (*volatile sort_quick)(void *, size_t, size_t,
     int (*)(const void *, const void *, void *), void *) = qsort_r;
 int (*volatile sort_merge)(void *, size_t, size_t,
     int (*)(const void *, const void *, void *), void *) = mergesort_r;
+int (*volatile sort_heap)(void *, size_t, size_t,
+    int (*)(const void *, const void *, void *), void *) = heapsort_r;
+
+static int compare_plain(const void *ap, const void *bp)
+{
+    const struct item *a = ap, *b = bp;
+    return (a->key > b->key) - (a->key < b->key);
+}
 
 int main(void)
 {
@@ -1286,6 +1302,19 @@ int main(void)
     for (i = 0; i < 8; i++)
         if (quick[i].key != quick_expected[i])
             return 2;
+    up.comparisons = 0;
+    if (sort_heap(quick, 8, sizeof(quick[0]), compare, &up) || !up.comparisons)
+        return 5;
+    for (i = 1; i < 8; i++)
+        if (quick[i-1].key > quick[i].key)
+            return 6;
+    quick[3].key = -0x300000003L;
+    if (heapsort(quick, 8, sizeof(quick[0]), compare_plain))
+        return 7;
+    for (i = 1; i < 8; i++)
+        if (quick[i-1].key > quick[i].key)
+            return 8;
+    up.comparisons = 0;
     if (sort_merge(merge, 8, sizeof(merge[0]), compare, &up) ||
         !up.comparisons)
         return 3;
@@ -1301,6 +1330,6 @@ C_CONTEXT_RUN
     -I"$work/amd64" -Iminix/include -Iinclude -Isys \
     -c "$work/context-sort-runtime.c" -o "$work/context-sort-runtime.o"
 "${CC:-cc}" -m64 "$work/context-sort-runtime.o" \
-    "$work/context-qsort64.o" "$work/context-merge64.o" -o "$work/context-sort-runtime"
+    "$work/context-qsort64.o" "$work/context-merge64.o" "$work/context-heap64.o" -o "$work/context-sort-runtime"
 "$work/context-sort-runtime"
 echo 'Actual ELF32/ELF64 public context-aware sorts and native ordinary stable-sort host smoke passed'

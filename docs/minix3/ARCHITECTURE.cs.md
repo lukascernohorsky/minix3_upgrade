@@ -658,6 +658,14 @@ pro každý model; všech 32 překladů analyzátorem prošlo
 bez diagnostiky s GCC 14. Produkční census IPC a omezení
 běhu se nemění.
 
+Uživatelské rozhraní `heapsort_r` nyní sdílí existující algoritmus
+heapsort a odpovídá veřejné signatuře NetBSD 11. Původní ABI předává
+komparátor přes typovaný kontext; jádro, standalone a hostitelské
+nástroje si ponechávají původní signaturu. Ověřujeme skutečné objekty
+ELF32/ELF64, veřejné prototypy, běžné řazení klíčů typu long přes 32 bitů
+a původní komparátor. Analyzer pokrývá 17 běžných skutečných zdrojů libc
+na každý model. Jde o hostitelskou kontrolu, ne běh cílového systému.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

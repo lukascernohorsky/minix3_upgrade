@@ -314,6 +314,8 @@ int	 getenv_r(const char *, char *, size_t);
 void	 cfree(void *);
 
 int	 heapsort(void *, size_t, size_t, int (*)(const void *, const void *));
+int	 heapsort_r(void *, size_t, size_t,
+	    int (*)(const void *, const void *, void *), void *);
 int	 mergesort(void *, size_t, size_t,
 	    int (*)(const void *, const void *));
 int	 mergesort_r(void *, size_t, size_t,
