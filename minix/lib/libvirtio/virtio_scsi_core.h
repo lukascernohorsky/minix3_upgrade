@@ -1,0 +1,56 @@
+/*
+ * CPU-only VirtIO-SCSI configuration and read-only disk metadata helpers.
+ * MINIX BSD license. No command construction or device operations.
+ */
+#ifndef MINIX_LIBVIRTIO_SCSI_CORE_H
+#define MINIX_LIBVIRTIO_SCSI_CORE_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define VIRTIO_SCSI_CONFIG_BYTES 36U
+#define VIRTIO_SCSI_INQUIRY_BYTES 36U
+#define VIRTIO_SCSI_CAPACITY10_BYTES 8U
+#define VIRTIO_SCSI_CAPACITY16_BYTES 32U
+
+struct virtio_scsi_config_metadata {
+	uint32_t num_queues, seg_max, max_sectors, cmd_per_lun;
+	uint32_t event_info_size, sense_size, cdb_size;
+	uint16_t max_channel, max_target;
+	uint32_t max_lun;
+};
+
+struct virtio_scsi_disk_identity {
+	uint8_t version;
+	int removable;
+	/* Raw SCSI identification bytes, not C strings. */
+	uint8_t vendor[8], product[16], revision[4];
+};
+
+struct virtio_scsi_disk_capacity {
+	uint32_t logical_block_size;
+	uint64_t last_lba, block_count, bytes;
+};
+
+/*
+ * Decode an already copied modern VirtIO (little-endian) configuration
+ * snapshot or completed SCSI metadata (big-endian).
+ *
+ * Caller must establish device ownership, verified snapshot/completion,
+ * supported features and transport validity independently. These helpers
+ * do not allocate queues, issue commands or admit I/O. Only standard
+ * direct-access INQUIRY and READ CAPACITY metadata are supported.
+ * Capacity10's sentinel returns EOVERFLOW, requiring the caller to choose
+ * a supported next step; no command is issued here. Only publish output
+ * on successful decoding. Input and output must not overlap.
+ */
+int virtio_scsi_config_decode(const uint8_t *, size_t,
+    struct virtio_scsi_config_metadata *);
+int virtio_scsi_inquiry_decode(const uint8_t *, size_t,
+    struct virtio_scsi_disk_identity *);
+int virtio_scsi_capacity10_decode(const uint8_t *, size_t,
+    struct virtio_scsi_disk_capacity *);
+int virtio_scsi_capacity16_decode(const uint8_t *, size_t,
+    struct virtio_scsi_disk_capacity *);
+
+#endif

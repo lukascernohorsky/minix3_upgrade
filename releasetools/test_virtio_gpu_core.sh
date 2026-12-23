@@ -1,0 +1,99 @@
+#!/bin/sh
+# CPU-only VirtIO GPU display metadata fixture; no command or device access.
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+lib=minix/lib/libvirtio
+cat > "$tmp/test.c" <<'C'
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "virtio_gpu_core.h"
+
+static void wire32(uint8_t *p, uint32_t value)
+{
+	for (size_t i = 0; i < 4; i++) {
+		p[i] = (uint8_t)value;
+		value >>= 8;
+	}
+}
+
+static void mode(uint8_t *p, uint32_t x, uint32_t y, uint32_t width,
+    uint32_t height)
+{
+	wire32(p, x);
+	wire32(p + 4, y);
+	wire32(p + 8, width);
+	wire32(p + 12, height);
+	wire32(p + 16, 1);
+}
+
+int main(void)
+{
+	struct virtio_gpu_config_metadata cfg;
+	struct virtio_gpu_display_metadata display;
+	uint8_t frame[VIRTIO_GPU_DISPLAY_REPLY_BYTES] = {0};
+	uint8_t config[VIRTIO_GPU_CONFIG_BYTES] = {
+		1,0,0,0, 0,0,0,0, 3,0,0,0, 0,0,0,0
+	};
+
+	assert(virtio_gpu_config_decode(config, sizeof(config), &cfg) == 0 &&
+	    cfg.events_pending == VIRTIO_GPU_DISPLAY_EVENT &&
+	    cfg.num_scanouts == 3 && cfg.num_capsets == 0);
+	wire32(frame, 0x1101);
+	mode(frame + 24, 0, 0, 1280, 800);
+	mode(frame + 48, 1280, 0, 1920, 1080);
+	/* Third scanout is disabled. Outside the configured count is not
+	 * part of the display topology.
+	 */
+	assert(virtio_gpu_display_decode(frame, sizeof(frame), cfg.num_scanouts,
+	    &display) == 0 && display.count == 3 && display.enabled_count == 2);
+	assert(display.scanout[0].enabled && display.scanout[0].x == 0 &&
+	    display.scanout[0].width == 1280 && display.scanout[0].height == 800);
+	assert(display.scanout[1].enabled && display.scanout[1].x == 1280 &&
+	    display.scanout[1].width == 1920 && display.scanout[1].height == 1080);
+	assert(!display.scanout[2].enabled && display.scanout[2].width == 0 &&
+	    display.scanout[2].height == 0 && !display.scanout[3].enabled);
+
+	/* Normal headless configuration, and a single reconfigured
+	 * display snapshot: earlier metadata is not retained. */
+	memset(config, 0, sizeof(config));
+	assert(virtio_gpu_config_decode(config, sizeof(config), &cfg) == 0 &&
+	    cfg.num_scanouts == 0 && cfg.events_pending == 0);
+	memset(frame, 0, sizeof(frame));
+	wire32(frame, 0x1101);
+	assert(virtio_gpu_display_decode(frame, sizeof(frame), cfg.num_scanouts,
+	    &display) == 0 && display.count == 0 && display.enabled_count == 0);
+	wire32(config + 8, 1);
+	assert(virtio_gpu_config_decode(config, sizeof(config), &cfg) == 0);
+	mode(frame + 24, 0, 0, 1024, 768);
+	assert(virtio_gpu_display_decode(frame, sizeof(frame), cfg.num_scanouts,
+	    &display) == 0 && display.count == 1 && display.enabled_count == 1 &&
+	    display.scanout[0].width == 1024 && display.scanout[0].height == 768 &&
+	    !display.scanout[1].enabled);
+	puts("VirtIO GPU CPU-only config and display metadata fixtures passed");
+	return 0;
+}
+C
+"${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -fsanitize=undefined \
+    -fno-sanitize-recover=all -I"$lib" "$tmp/test.c" \
+    "$lib/virtio_gpu_core.c" -o "$tmp/test"
+"$tmp/test"
+mkdir "$tmp/machine"
+for dir in sys/arch/i386/include minix/include/arch/i386/include; do
+    for header in "$PWD/$dir/"*; do
+        ln -sf "$header" "$tmp/machine/${header##*/}"
+    done
+done
+ln -s "$PWD/sys/arch/i386/include" "$tmp/i386"
+ln -s "$PWD/sys/arch/x86/include" "$tmp/x86"
+ln -s "$PWD/sys/sys/stdint.h" "$tmp/stdint.h"
+"${CC:-cc}" -m32 -std=gnu99 -ffreestanding -fno-builtin \
+    -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
+    -I"$tmp" -Iminix/include -Iinclude -Isys -I"$lib" \
+    -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes -Wshadow -Werror \
+    -c "$lib/virtio_gpu_core.c" -o "$tmp/gpu32.o"
+LC_ALL=C "${READELF:-readelf}" -h "$tmp/gpu32.o" | grep -Eq 'Class:[[:space:]]+ELF32'
+echo 'VirtIO GPU production core ELF32 compile passed'

@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <signal.h>
 #include "ale_probe.h"
+#include "ale_queue.h"
 
 #define PCI_INTX_DISABLE 0x0400U
 #define PCI_CAP_POWER 0x01U
@@ -171,16 +172,34 @@ media_name(enum ale_media_state media)
     return "unknown";
 }
 
+static const char *
+pause_name(enum ale_pause_state pause)
+{
+    switch (pause) {
+    case ALE_PAUSE_UNKNOWN: return "unknown";
+    case ALE_PAUSE_NOT_APPLICABLE: return "not applicable";
+    case ALE_PAUSE_NONE: return "none";
+    case ALE_PAUSE_RX: return "RX";
+    case ALE_PAUSE_TX: return "TX";
+    case ALE_PAUSE_BOTH: return "RX+TX";
+    }
+    return "unknown";
+}
+
 static int
 probe_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
 {
     struct ale_io io;
     struct ale_info hw;
+    struct ale_queue_plan queue_plan;
     uint32_t base, raw_bar, bar_hi = 0;
     unsigned int revision;
     int flag, r, has_vpd, cleanup_r;
     uint16_t cmd;
 
+    /* Sizing only, no DMA allocation or new hardware access. */
+    if ((r = ale_queue_plan_make(ALE_PLAN_TX_DEFAULT, &queue_plan)) != OK)
+        return r;
     devind = find_controller();
     if (devind < 0) {
         printf("ale_probe: exactly one matching PCI 1969:1026 controller required\n");
@@ -245,8 +264,16 @@ probe_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
     printf("ale_probe: PHY media snapshot=%s BMCR=%04x\n",
         media_name(hw.media), (unsigned int)hw.phy_control);
     if (hw.media == ALE_MEDIA_RESOLVED)
-        printf("ale_probe: PHY media=%u Mbps %s duplex\n",
-            hw.speed_mbps, hw.full_duplex ? "full" : "half");
+        printf("ale_probe: PHY media=%u Mbps %s duplex; negotiated pause=%s\n",
+            hw.speed_mbps, hw.full_duplex ? "full" : "half",
+            pause_name(hw.pause));
+    printf("ale_probe: CPU-only queue plan: TX entries=%u (usable=%u) "
+        "bytes=%u max segments=%u; RX pages=%u page bytes=%u backing bytes=%u "
+        "max record bytes=%u\n",
+        queue_plan.tx_entries, queue_plan.tx_usable_entries,
+        queue_plan.tx_ring_bytes, queue_plan.tx_max_segments,
+        queue_plan.rx_pages, queue_plan.rx_page_bytes,
+        queue_plan.rx_backing_bytes, queue_plan.rx_max_record_bytes);
     printf("ale_probe: controller quiescent; DMA and Ethernet unavailable in this stage\n");
     return OK;
 }

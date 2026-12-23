@@ -393,3 +393,99 @@ Ordinary host fixtures verify the two CPU-only wrapper byte layouts and
 standard identity fields. There is still no command submission, USB
 enumeration, DMA, block registration, media reads or writes or automatic
 binding of devices.
+
+## Stage 10: external USB 2.0 hub metadata and port snapshots
+
+A controller-independent helper decodes the complete external USB 2.0 hub
+descriptor, including the port count, raw characteristics, power-on delay
+in milliseconds, controller current in milliamps and both variable-length
+bitmaps. The one-based port-removability query uses the descriptor's
+DeviceRemovable bitmap without interpreting the deprecated power-control mask.
+The fixed bitmap storage bounds metadata to the USB 2.0 255-port field; this
+is not a claim that the current transport can operate such a hub.
+
+The four-byte USB 2.0 port-status response decoder returns status/change
+words and connection/enable/suspend/overcurrent/reset/power indicators. It
+derives low/full/high speed only for connected, enabled ports. An ordinary
+snapshot alone does not establish a completed reset or downstream identity.
+The existing ARM hub transport remains unchanged. The fixed wire layouts
+were independently implemented and checked against the existing
+`../usb_hub/usb_hub.c` and NetBSD 11 pinned `sys/dev/usb/usb.h`,
+`sys/dev/usb/uhub.c` (commit
+`654655e59c0a07a220db08a3e12954e2dd33b064`).
+
+Host fixtures cover four- and eight-port descriptors, one-based removable
+bits crossing a bitmap byte, low/full/high-speed port snapshots, reset,
+suspend and disconnect. No class requests, port power or reset changes,
+polling, IRQ, DMA, live downstream enumeration or automatic hub binding
+are introduced.
+
+## Stage 11: external hub notification endpoint and pending bitmap
+
+A helper combines the decoded USB 2.0 hub device/class metadata and full
+configuration to find the single interrupt IN endpoint candidate, checking
+that the advertised packet payload can carry the declared hub/port bitmap.
+The decoded device protocol distinguishes full-speed, high-speed
+single-TT and high-speed multiple-TT metadata, not TT configuration.
+The endpoint interval and packet fields remain subject to future speed
+and transport qualification.
+
+The read-only change-bitmap helper interprets a complete stable
+CPU-owned notification snapshot: bit zero indicates hub status change,
+and one-based bits identify ports whose status should be inspected later.
+It exposes the count of pending ports and an individual-port query,
+ignoring padding bits beyond the declared ports. It does not interpret
+a notification as a connection, acknowledge change bits, poll, register
+an IRQ or request a status. NetBSD 11 pinned `usb.h`/`uhub.c` were
+checked for the class protocol and bitmap accounting; the existing
+ARM transport remains unchanged. Ordinary host fixtures exercise a
+high-speed hub endpoint candidate, hub-level and multiple-port
+notification metadata including the second-byte port boundary, and
+an idle snapshot. No transfer or device activation is introduced.
+
+## Stage 12: standard HID class descriptor metadata within an interface
+
+The new decoder handles the HID class descriptor itself (type 0x21),
+not the report descriptor body. It obtains the advertised HID version,
+country, mandatory report descriptor length and number of optional
+physical descriptor entries from complete stable CPU-owned bytes. This
+narrow standard layout expects the report entry first and optional physical
+entries afterwards. It does not allocate or fetch any subordinate
+descriptor, parse report items or deliver an input action.
+
+The interface lookup first checks the complete configuration and exact
+interface/alternate span; descriptor type 0x21 is interpreted only within a
+HID-class interface, not in unrelated class interfaces. It preserves
+output on failure, and duplicate matches are not taken as a selected
+descriptor. Fixed wire definitions were independently implemented after
+reviewing pinned NetBSD 11 `sys/dev/usb/usbhid.h` and
+`sys/dev/usb/usbdi_util.c` (commit
+`654655e59c0a07a220db08a3e12954e2dd33b064`). No code was transplanted.
+Ordinary fixtures cover the standard HID descriptor within a composite
+HID/storage configuration and an optional physical entry with a report
+length above 255 bytes. No live HID requests, report-body parser, event
+injection, IRQ, DMA, transfer or device activation is added.
+
+## Combined preflight for the complete CPU-only class metadata chain
+
+The shared fixture entry point covers all eight groups. It can also be run
+with fail-fast undefined-behavior checks:
+
+```sh
+sh releasetools/test_usb2hcd.sh
+USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh
+sh releasetools/test_usb2_i386_compile.sh
+```
+
+The full workflow runs the fail-fast UBSan fixture entry point and the i386
+preflight before its release build.
+It checks the service Makefile's actual C source manifest, then compiles
+every source against real MINIX/NetBSD i386 headers under strict warnings
+for UP and SMP, and combines the actual objects into one ELF32 relocatable
+object. It checks declared public usb2_ functions against linked
+definitions and rejects unresolved internal usb2_ references.
+The storage metadata implementation also checks its fixed wire and
+identity-field sizes against the shared ARM storage definitions at
+compile time. None of these checks bypasses the future native executable
+link or guest/runtime qualification. No startup or DMA/IRQ/device
+activation policy changes.

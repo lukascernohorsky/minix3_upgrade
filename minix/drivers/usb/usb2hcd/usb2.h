@@ -203,6 +203,71 @@ enum usb2_result usb2_mass_build_metadata_request(
 enum usb2_result usb2_mass_decode_inquiry(const uint8_t *, size_t,
 	struct usb2_mass_inquiry *);
 
+/* External USB 2.0 hub class metadata, independent of the controller.
+ * Parse complete, stable CPU-owned responses only. No port selection,
+ * power changes, class requests or downstream enumeration.
+ */
+#define USB2_HUB_BITMAP_BYTES 32U
+#define USB2_HUB_STATUS_SIZE 4U
+struct usb2_hub_descriptor {
+	uint16_t characteristics, power_on_delay_ms;
+	uint8_t ports, controller_current_ma, bitmap_bytes;
+	uint8_t device_removable[USB2_HUB_BITMAP_BYTES];
+	uint8_t power_control_mask[USB2_HUB_BITMAP_BYTES];
+};
+
+struct usb2_hub_port_status {
+	uint16_t status, change;
+	enum usb2_speed speed;
+	uint8_t connected, enabled, suspended, overcurrent, resetting, powered;
+};
+
+enum usb2_result usb2_decode_hub_descriptor(const uint8_t *, size_t,
+	struct usb2_hub_descriptor *);
+enum usb2_result usb2_hub_port_removable(const struct usb2_hub_descriptor *,
+	unsigned, int *);
+enum usb2_result usb2_decode_hub_port_status(const uint8_t *, size_t,
+	struct usb2_hub_port_status *);
+
+/* External hub status-notification endpoint candidate and bitmap
+ * interpretation. Bytes are stable CPU-owned snapshots, never a live
+ * interrupt buffer. No request or interrupt/endpoint activation.
+ */
+struct usb2_hub_candidate {
+	struct usb2_interface_descriptor interface;
+	struct usb2_endpoint_descriptor input;
+	uint8_t device_protocol, notification_bytes;
+};
+
+struct usb2_hub_changes {
+	uint16_t pending_ports;
+	uint8_t ports, hub_pending;
+	uint8_t changed[USB2_HUB_BITMAP_BYTES];
+};
+
+enum usb2_result usb2_hub_candidate(const struct usb2_device_descriptor *,
+	const struct usb2_hub_descriptor *, const uint8_t *, size_t,
+	unsigned, unsigned, struct usb2_hub_candidate *);
+enum usb2_result usb2_decode_hub_changes(const struct usb2_hub_descriptor *,
+	const uint8_t *, size_t, struct usb2_hub_changes *);
+enum usb2_result usb2_hub_port_pending(const struct usb2_hub_changes *,
+	unsigned, int *);
+
+/* Narrow HID class descriptor (not the HID report descriptor body).
+ * Locate the 0x21 descriptor only within one selected HID interface's
+ * validated configuration span. The reported byte length is metadata,
+ * not authorization to allocate, fetch, parse or deliver input.
+ */
+struct usb2_hid_class_descriptor {
+	uint16_t hid_version, report_length;
+	uint8_t country_code, subordinate_count, physical_count;
+};
+
+enum usb2_result usb2_decode_hid_class_descriptor(const uint8_t *, size_t,
+	struct usb2_hid_class_descriptor *);
+enum usb2_result usb2_find_hid_class_descriptor(const uint8_t *, size_t,
+	unsigned, unsigned, struct usb2_hid_class_descriptor *);
+
 enum usb2_result usb2_port_reset(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, unsigned, struct usb2_port_info *);
 

@@ -26,6 +26,14 @@ operational, resolved link. Inactive, disconnected, still-negotiating or
 unknown PHY states do not report a speed. A second current-link sample
 is taken before publishing resolved media. This does not configure the
 MAC, change PHY advertisements or prove packet transmission.
+For a stable, known copper full-duplex autonegotiated sample, the
+probe additionally reports the negotiated pause direction (RX, TX,
+both, none or unknown). Forced/half-duplex modes are not applicable.
+The peer must acknowledge a qualified base-page exchange; the probe
+rechecks control, speed/duplex and link after collecting the sample
+before reporting it. Both final status reads must indicate completion
+of autonegotiation, and a pending restart is treated as unresolved.
+This is diagnostic only and never sets MAC flow control.
 Then release its PCI reservation:
 
     minix-service down ale_probe
@@ -41,6 +49,30 @@ Host regression: `sh releasetools/test_ale_probe.sh`.
 Physical qualification is still required: QEMU's ordinary Ethernet
 models do not establish AR81xx PHY/DMA compatibility.
 
+The probe now reports a CPU-only standard Ethernet queue sizing plan:
+256 TX entries (255 usable), two RX pages with a separately sized backing
+tail and completion-mailbox sizes/alignment. This plan follows the
+non-jumbo NetBSD L1E geometry. No backing memory or physical addresses
+are allocated, mapped or passed to the device. Host fixtures exercise
+the software-only TX cursor, leaving one unused entry to distinguish
+full and empty and checking ordinary ring wrap. The cursor is not a hardware completion decoder. An ordered CPU-only
+packet metadata FIFO now groups slot reservations by software packet,
+with up to 32 slots per packet (or fewer when ring capacity is smaller).
+Peek/pop retire entire independently qualified software packets only;
+the FIFO stores counts, not packet contents or hardware addresses.
+Host fixtures cover mixed slot counts, full/empty states, FIFO order
+and ring wrap.
+
+The CPU-only RX record planner calculates aligned record sizes for
+ordinary standard Ethernet frame lengths, including the status header
+and FCS accounting. The opt-in diagnostic reports the maximum aligned
+record size. A logical RX page cursor stops when it reaches the nominal
+page end (including any final record's backing tail); it never recycles
+pages or transfers ownership to a device. Geometry tests use numeric
+frame lengths only, never raw packets, descriptor contents or DMA
+memory. This is not a hardware receive/completion parser. Neither the size plan nor these tests
+qualify DMA, hardware ownership, interrupts or packet transfer.
+
 Next stage: implement bounded DMA allocation, descriptor/page rings,
 RX and TX, interrupt masking/acknowledgment, netdriver callbacks,
 link negotiation, safe stop/restart and actual packet tests. No DHCP,
@@ -50,7 +82,8 @@ Register definitions and PHY setup sequence are adapted from NetBSD
 `sys/dev/pci/if_alereg.h` and `sys/dev/pci/if_ale.c` at commit
 [`654655e59c0a07a220db08a3e12954e2dd33b064`](https://github.com/NetBSD/src/tree/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/pci).
 Read-only media decoding also follows NetBSD `sys/dev/mii/atphy.c`,
-`mii.h` and `miidevs.h` from the same commit.
+`mii.h` and `miidevs.h` from the same commit. Pause direction decoding
+uses the copper base-page rules of `mii_physubr.c` from that commit.
 Their BSD license is retained in source and the installed service
 configuration.
 
@@ -60,6 +93,8 @@ První fáze nativního ovladače Atheros L1E. Službu spusť ručně dle
 příkazu výše pouze na vyhrazeném testovacím stroji. Ověří PCI, reset,
 MAC a PHY; u rozpoznaného a vyjednaného PHY vypíše také vzorek rychlosti
 a duplexu. Nejde o nastavení MAC ani funkční linku pro provoz paketů;
-síťové rozhraní zatím neposkytuje.
+síťové rozhraní zatím neposkytuje. Plán velikostí TX a RX front i test
+softwarového počítadla popisují pouze CPU metadata, nic nemapují
+ani neaktivují na zařízení.
 Po testu službu zastav; karta zůstává bez PCI bus masteringu a s
 maskovaným přerušením. Test na skutečném Eee zatím neproběhl.

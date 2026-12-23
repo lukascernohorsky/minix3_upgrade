@@ -93,6 +93,217 @@ This checks independent ingress and egress, partial reads/writes,
 reservation/consumption and stop behavior, plus the actual ELF32 core
 object. A real device service and QEMU/bhyve tests remain future work.
 
+## VirtIO 9P read-only metadata preparation (not enabled)
+
+The CPU-only 9P2000.L wire helper prepares version negotiation
+(4–64 KiB messages) and a fixed read-only metadata query for a fid
+already authorized by the future caller. It preserves 64-bit sizes
+and file identifiers even in the i386 build; unsupported metadata
+is not exposed as valid. There is no session, attach, path traversal,
+open/read/write operation, transport activation, mount or device
+service. The eventual service must enforce read-only export policy and
+fid/tag ownership independently. A completed CPU buffer, not a live
+device, is the input to the decoder.
+
+Wire definitions were checked against [QEMU v10.2.0 9P](https://github.com/qemu/qemu/blob/v10.2.0/hw/9pfs/9p.h),
+its [version and getattr handlers](https://github.com/qemu/qemu/blob/v10.2.0/hw/9pfs/9p.c),
+and [Linux v6.12 protocol formats](https://github.com/torvalds/linux/blob/v6.12/net/9p/protocol.c).
+The helper is an independent implementation of these wire definitions.
+
+```sh
+sh releasetools/test_virtio_9p_core.sh
+```
+
+This checks standard version and metadata messages, an ordinary file
+larger than 4 GiB, and the actual ELF32 core object. Runtime in QEMU or
+bhyve and native filesystem integration remain future work.
+
+## VirtIO-SCSI disk metadata preparation (not enabled)
+
+The CPU-only helper decodes an independently copied modern little-endian
+VirtIO-SCSI configuration and standard direct-access disk INQUIRY and
+READ CAPACITY(10)/(16) metadata in SCSI big-endian order. It retains
+64-bit last LBA, block count and byte capacity on i386, recognizes the
+capacity-10 sentinel, rejects unrepresentable capacity, and retains
+raw fixed-width vendor/product/revision bytes. No SCSI command is
+constructed or issued. No allocation, queue activation, DMA, interrupt,
+storage service, device node or mount occurs. Physical-sector properties,
+protection information, supported logical block sizes and runtime
+transport ownership remain separate qualifications.
+
+Wire definitions were checked against existing MINIX USB storage and
+AHCI SCSI/ATAPI metadata layouts, the pinned NetBSD 11
+[scsipi disk definitions](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_disk.h),
+[INQUIRY definitions](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_all.h)
+and the [Linux v6.12 VirtIO-SCSI configuration](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_scsi.h).
+The helper independently implements only these wire definitions.
+
+```sh
+sh releasetools/test_virtio_scsi_core.sh
+```
+
+This checks standard metadata, including a one-block medium, a disk
+larger than 4 GiB, and 64-bit LBA with 4096-byte logical blocks, plus
+the actual ELF32 core object. It does not qualify QEMU or bhyve SCSI
+device execution.
+
+## VirtIO input capability preparation (not enabled)
+
+The CPU-only helper decodes an independently obtained coherent modern
+VirtIO input configuration snapshot: raw device name, little-endian
+identity fields, bounded property/event capability bitmaps and signed
+absolute-axis ranges. Empty bitmap responses represent unavailable
+capabilities. No selection register is accessed; the surrounding
+transport must establish coherency and ownership before decoding.
+No keyboard/mouse event generation, event ingestion/publication, input
+translation, queue activation, DMA, interrupt, device service or HID
+binding occurs. Serial identity is outside this stage.
+
+Wire definitions were checked against the
+[Linux v6.12 VirtIO input configuration](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_input.h)
+and its [device configuration use](https://github.com/torvalds/linux/blob/v6.12/drivers/virtio/virtio_input.c).
+This helper independently implements only metadata decoding.
+
+```sh
+sh releasetools/test_virtio_input_core.sh
+```
+
+The host test checks the ordinary keyboard and relative-motion bitmaps,
+empty capabilities and tablet/joystick axes, including a signed minimum.
+It also compiles the actual ELF32 core. No QEMU/bhyve device runtime is
+claimed.
+
+## VirtIO GPU display metadata preparation (not enabled)
+
+The CPU-only helper decodes the modern little-endian configuration
+snapshot and independently completed unfenced context-zero DISPLAY_INFO
+response. It records pending display flags, supported scanout count
+(up to 16), raw capability-set count and the enabled display rectangles.
+Disabled scanouts are not display modes. It checks logical rectangle
+bounds without using dimensions to allocate resources. No event
+acknowledgement, command construction or execution, rendering, resource
+allocation, framebuffer mapping, queue activation, DMA, interrupt,
+driver service or connection to the existing MINIX framebuffer occurs.
+The future transport must independently prove ownership and completion;
+mode/format/stride validation remains a separate qualification.
+
+Wire definitions were checked against the
+[Linux v6.12 VirtIO GPU UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_gpu.h).
+This is an independent metadata-only implementation.
+
+```sh
+sh releasetools/test_virtio_gpu_core.sh
+```
+
+The test checks ordinary dual-display geometry, a disabled scanout,
+headless metadata and single-display reconfiguration. It also compiles
+the actual ELF32 core; no QEMU or bhyve rendering/device test is claimed.
+
+## VirtIO balloon reporting metadata preparation (not enabled)
+
+The CPU-only helper decodes the base modern little-endian configuration
+fields (requested and reported page counts) and an already available
+CPU-owned sequence of basic statistics records. It uses the protocol's
+fixed 4-KiB wire page unit, including values above 4 GiB on i386, and
+reports the signed byte difference as status only. Reverse conversions
+require a representable exact count. Statistics retain original units
+and an explicit presence bitmap; absent or unsupported values are not
+presented as valid. No memory allocation, release, ownership change,
+guest memory examination, optional config field handling, stats
+publication, device write, queue activation, DMA, interrupt, VM or RS
+integration occurs. The difference is not a request to release memory.
+
+Wire definitions were checked against the
+[Linux v6.12 VirtIO balloon UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_balloon.h).
+The helper independently implements only CPU-side metadata.
+
+```sh
+sh releasetools/test_virtio_balloon_core.sh
+```
+
+The test checks ordinary status values and statistics, 4-KiB units
+through the representable range and the actual ELF32 core. No QEMU or
+bhyve balloon runtime is claimed.
+
+## VirtIO-fs initialization metadata preparation (not enabled)
+
+The CPU-only helper decodes the modern little-endian configuration
+(tag bytes and raw request-queue count) and a completed full-length
+FUSE 7.23–7.41 INIT response on x86, preserving a 64-bit request ID
+and raw limits/flags, including extended flags where present. The tag
+remains a bounded byte field, not a pathname. Metadata alone does not
+select features, authorize access or provide resource allocation limits.
+No request construction, session, path traversal, file access, mount,
+service, queue activation, DMA, interrupt, DAX or mapping occurs.
+The eventual transport must independently establish ownership and
+response identity, and a filesystem service must enforce access policy.
+No older compatibility INIT variant is claimed here.
+
+Wire definitions were checked against Linux v6.12
+[VirtIO-fs configuration](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_fs.h)
+and [FUSE UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/fuse.h).
+The helper independently implements only CPU-side metadata decoding.
+
+```sh
+sh releasetools/test_virtio_fs_core.sh
+```
+
+The test checks ordinary short and full-width tags, base and extended
+INIT metadata, a request ID above 32 bits and the actual ELF32 core.
+No QEMU or bhyve device runtime is claimed.
+
+## VirtIO sound capability preparation (not enabled)
+
+The CPU-only helper decodes the base modern little-endian configuration
+counts and one independently completed PCM, jack or channel-map info
+record. It preserves 64-bit format/rate bitmaps, direction, channel
+range, raw HDA metadata, connection state and up to 18 channel positions.
+These records describe advertised capabilities only: they do not
+select an audio format, qualify sample buffering or permit capture or
+playback. No control request construction, sample/event processing,
+queue activation, DMA, interrupt, service, mixer or existing MINIX sound
+driver binding occurs. Optional controls and transport ownership and
+completion remain separately qualified.
+
+Wire definitions were checked against the
+[Linux v6.12 VirtIO sound UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_snd.h).
+This is an independent metadata-only implementation.
+
+```sh
+sh releasetools/test_virtio_snd_core.sh
+```
+
+The test checks ordinary PCM capability flags, direction descriptors,
+jack connection metadata and a stereo map, plus the actual ELF32 core.
+No sound playback, capture or QEMU/bhyve runtime is claimed.
+
+## VirtIO memory configuration metadata preparation (not enabled)
+
+The CPU-only helper decodes the modern little-endian configuration
+snapshot: 64-bit block size, region address/size, usable, plugged and
+requested quantities and their exact block counts. A NUMA node ID is
+published only when the caller independently knows the ACPI PXM
+feature is present. It checks representable region arithmetic and
+block-aligned counts. Metadata at or above 4 GiB remains 64-bit on i386;
+an address is a number, not a dereferenceable process pointer. A
+requested/plugged difference is not a memory plug/unplug operation.
+No request construction, device action, VM/RS integration, mapping,
+allocation, release, ownership change, memory inspection, queue
+activation, DMA or interrupt occurs.
+
+Wire definitions were checked against the
+[Linux v6.12 VirtIO memory UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_mem.h).
+This is an independent metadata-only implementation.
+
+```sh
+sh releasetools/test_virtio_mem_core.sh
+```
+
+The test checks ordinary coherent snapshots of a large region,
+requested-size changes and optional node identity, including an
+empty usable region and the actual ELF32 core. No QEMU/bhyve runtime
+or memory hotplug operation is claimed.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using

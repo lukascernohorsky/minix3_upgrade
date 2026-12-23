@@ -1,0 +1,102 @@
+#!/bin/sh
+# CPU-only VirtIO sound capability fixture; no sample or device operations.
+set -eu
+cd "$(dirname "$0")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+lib=minix/lib/libvirtio
+cat > "$tmp/test.c" <<'C'
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "virtio_snd_core.h"
+
+static void wire(uint8_t *p, uint64_t value, size_t n)
+{
+	for (size_t i = 0; i < n; i++) {
+		p[i] = (uint8_t)value;
+		value >>= 8;
+	}
+}
+
+int main(void)
+{
+	struct virtio_snd_config_metadata config;
+	struct virtio_snd_pcm_metadata pcm;
+	struct virtio_snd_jack_metadata jack;
+	struct virtio_snd_chmap_metadata chmap;
+	uint8_t cfg[VIRTIO_SND_CONFIG_BYTES] = {2,0,0,0, 2,0,0,0, 2,0,0,0};
+	uint8_t pcm_record[VIRTIO_SND_PCM_INFO_BYTES] = {0};
+	uint8_t jack_record[VIRTIO_SND_JACK_INFO_BYTES] = {0};
+	uint8_t chmap_record[VIRTIO_SND_CHMAP_INFO_BYTES] = {0};
+	const uint64_t formats = (UINT64_C(1) << 5) | (UINT64_C(1) << 17);
+	const uint64_t rates = (UINT64_C(1) << 6) | (UINT64_C(1) << 7);
+
+	assert(virtio_snd_config_decode(cfg, sizeof(cfg), &config) == 0 &&
+	    config.jacks == 2 && config.streams == 2 && config.channel_maps == 2);
+
+	/* Normal PCM capabilities only: 16/32-bit sample formats,
+	 * 44.1/48 kHz rate flags and mono/stereo output. */
+	wire(pcm_record, 1, 4);
+	wire(pcm_record + 8, formats, 8);
+	wire(pcm_record + 16, rates, 8);
+	pcm_record[24] = VIRTIO_SND_DIRECTION_OUTPUT;
+	pcm_record[25] = 1;
+	pcm_record[26] = 2;
+	assert(virtio_snd_pcm_decode(pcm_record, sizeof(pcm_record), &pcm) == 0 &&
+	    pcm.hda_fn_nid == 1 && pcm.formats == formats && pcm.rates == rates &&
+	    pcm.direction == VIRTIO_SND_DIRECTION_OUTPUT &&
+	    pcm.channels_min == 1 && pcm.channels_max == 2 && pcm.features == 0);
+	/* Input-direction descriptor metadata, never captured samples. */
+	pcm_record[24] = VIRTIO_SND_DIRECTION_INPUT;
+	pcm_record[26] = 1;
+	assert(virtio_snd_pcm_decode(pcm_record, sizeof(pcm_record), &pcm) == 0 &&
+	    pcm.direction == VIRTIO_SND_DIRECTION_INPUT &&
+	    pcm.channels_min == 1 && pcm.channels_max == 1);
+
+	wire(jack_record, 2, 4);
+	wire(jack_record + 8, UINT32_C(0x01214010), 4);
+	wire(jack_record + 12, UINT32_C(0x10), 4);
+	jack_record[16] = 1;
+	assert(virtio_snd_jack_decode(jack_record, sizeof(jack_record), &jack) == 0 &&
+	    jack.hda_fn_nid == 2 && jack.hda_reg_defconf == UINT32_C(0x01214010) &&
+	    jack.hda_reg_caps == 0x10 && jack.connected && jack.features == 0);
+	jack_record[16] = 0;
+	assert(virtio_snd_jack_decode(jack_record, sizeof(jack_record), &jack) == 0 &&
+	    !jack.connected);
+
+	wire(chmap_record, 1, 4);
+	chmap_record[4] = VIRTIO_SND_DIRECTION_OUTPUT;
+	chmap_record[5] = 2;
+	chmap_record[6] = 3; /* front left */
+	chmap_record[7] = 4; /* front right */
+	assert(virtio_snd_chmap_decode(chmap_record, sizeof(chmap_record), &chmap)
+	    == 0 && chmap.hda_fn_nid == 1 && chmap.channels == 2 &&
+	    chmap.direction == VIRTIO_SND_DIRECTION_OUTPUT &&
+	    chmap.positions[0] == 3 && chmap.positions[1] == 4 &&
+	    chmap.positions[2] == 0);
+	puts("VirtIO sound CPU-only config, PCM, jack and channel-map fixtures passed");
+	return 0;
+}
+C
+"${CC:-cc}" -std=c99 -Wall -Wextra -Werror -pedantic -fsanitize=undefined \
+    -fno-sanitize-recover=all -I"$lib" "$tmp/test.c" \
+    "$lib/virtio_snd_core.c" -o "$tmp/test"
+"$tmp/test"
+mkdir "$tmp/machine"
+for dir in sys/arch/i386/include minix/include/arch/i386/include; do
+    for header in "$PWD/$dir/"*; do
+        ln -sf "$header" "$tmp/machine/${header##*/}"
+    done
+done
+ln -s "$PWD/sys/arch/i386/include" "$tmp/i386"
+ln -s "$PWD/sys/arch/x86/include" "$tmp/x86"
+ln -s "$PWD/sys/sys/stdint.h" "$tmp/stdint.h"
+"${CC:-cc}" -m32 -std=gnu99 -ffreestanding -fno-builtin \
+    -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
+    -I"$tmp" -Iminix/include -Iinclude -Isys -I"$lib" \
+    -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes -Wshadow -Werror \
+    -c "$lib/virtio_snd_core.c" -o "$tmp/snd32.o"
+LC_ALL=C "${READELF:-readelf}" -h "$tmp/snd32.o" | grep -Eq 'Class:[[:space:]]+ELF32'
+echo 'VirtIO sound production core ELF32 compile passed'

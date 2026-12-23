@@ -92,6 +92,223 @@ Test ověřuje nezávislý příjem a vysílání, částečné čtení a zápis
 rezervaci a odebrání dat a zastavení, včetně produkčního objektu
 ELF32. Skutečná služba zařízení a QEMU/bhyve testy zůstávají další etapou.
 
+## Příprava metadat VirtIO 9P pouze pro čtení (nezapnutá)
+
+CPU pomocná část protokolu 9P2000.L připravuje vyjednání verze
+(zprávy 4–64 KiB) a pevný dotaz na metadata pro fid předem oprávněný
+budoucím volajícím. I na i386 zachovává 64bitové velikosti a
+identifikátory souborů; nepodporovaná metadata neoznačuje jako platná.
+Tato etapa neobsahuje session, attach, průchod cestou, otevření,
+čtení či zápis souboru, aktivaci transportu, mount ani službu zařízení.
+Budoucí služba musí samostatně vynutit export pouze pro čtení a
+vlastnictví fid/tag. Vstup dekodéru tvoří dokončený CPU buffer, nikoli
+živé zařízení.
+
+Formát byl ověřen vůči definicím [QEMU v10.2.0 9P](https://github.com/qemu/qemu/blob/v10.2.0/hw/9pfs/9p.h),
+[obsluze version a getattr](https://github.com/qemu/qemu/blob/v10.2.0/hw/9pfs/9p.c)
+a [formátům Linux v6.12](https://github.com/torvalds/linux/blob/v6.12/net/9p/protocol.c).
+Pomocná část představuje samostatnou implementaci těchto formátů.
+
+```sh
+sh releasetools/test_virtio_9p_core.sh
+```
+
+Test ověřuje běžné verze a metadata, soubor větší než 4 GiB a
+produkční objekt ELF32. Běh v QEMU nebo bhyve a integrace souborového
+systému zůstávají další etapou.
+
+## Příprava metadat disku VirtIO-SCSI (nezapnutá)
+
+CPU pomocná část dekóduje nezávisle zkopírovanou moderní konfiguraci
+VirtIO-SCSI little-endian a standardní metadata disku s přímým
+přístupem INQUIRY a READ CAPACITY(10)/(16) v pořadí bajtů SCSI
+big-endian. Na i386 zachovává 64bitovou poslední LBA, počet bloků a
+kapacitu v bajtech, rozpoznává sentinel capacity-10, odmítá kapacitu
+mimo reprezentovatelný rozsah a zachovává surová pole výrobce,
+produktu a revize. Nevytváří ani neposílá SCSI příkazy. Nevytváří
+fronty, alokace, DMA, přerušení, úložnou službu, uzel zařízení ani mount.
+Parametry fyzických sektorů, ochrana dat, podporované logické velikosti
+bloků a vlastnictví skutečného transportu vyžadují zvláštní ověření.
+
+Formáty byly porovnány s existujícím MINIX USB storage a AHCI
+SCSI/ATAPI, s připnutým NetBSD 11
+[definicemi scsipi disk](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_disk.h),
+[definicemi INQUIRY](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_all.h)
+a [konfigurací Linux v6.12 VirtIO-SCSI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_scsi.h).
+Pomocná část představuje samostatnou implementaci pouze těchto formátů.
+
+```sh
+sh releasetools/test_virtio_scsi_core.sh
+```
+
+Test ověřuje běžná metadata, jednoblokové médium, disk větší než
+4 GiB a 64bitovou LBA při 4096bajtových logických blocích, včetně
+produkčního objektu ELF32. Nejde o běhovou zkoušku SCSI zařízení
+v QEMU nebo bhyve.
+
+## Příprava schopností VirtIO input (nezapnutá)
+
+CPU pomocná část dekóduje nezávisle získaný konzistentní snímek
+moderní konfigurace VirtIO input: surový název zařízení, little-endian
+identifikační pole, omezené bitmapy vlastností a schopností událostí
+a rozsahy absolutních os se znaménkem. Prázdná bitmapa zastupuje
+nedostupnou skupinu schopností. Neprovádí přístup k výběrovým
+registrům; transport musí před dekódováním potvrdit konzistenci a
+vlastnictví. Tato etapa negeneruje, nepřijímá ani nepublikuje události
+klávesnice/myši, neprovádí jejich překlad, aktivaci front, DMA,
+přerušení, službu zařízení ani napojení na HID. Sériový identifikátor
+není součástí této etapy.
+
+Formáty byly porovnány s
+[konfigurací VirtIO input Linux v6.12](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_input.h)
+a [jejím využitím v ovladači](https://github.com/torvalds/linux/blob/v6.12/drivers/virtio/virtio_input.c).
+Pomocná část samostatně implementuje pouze dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_input_core.sh
+```
+
+Hostitelský test ověřuje běžné bitmapy klávesnice a relativního
+pohybu, prázdné skupiny a osy tabletu/joysticku včetně záporného
+minima. Překládá také produkční objekt ELF32; nejde o běhové
+ověření zařízení v QEMU nebo bhyve.
+
+## Příprava metadat displeje VirtIO GPU (nezapnutá)
+
+CPU pomocná část dekóduje moderní little-endian snímek konfigurace
+a nezávisle dokončenou odpověď DISPLAY_INFO bez fence s nulovým
+kontextem. Zaznamenává čekající příznaky displeje, počet podporovaných
+výstupů (nejvýše 16), surový počet sad schopností a obdélníky aktivních
+displejů. Vypnuté výstupy nejsou režimy displeje. Logické rozměry
+kontroluje bez alokace prostředků. Nepotvrzuje události, nevytváří
+ani neposílá příkazy, nevykresluje, nealokuje zdroje, nemapuje
+framebuffer, neaktivuje fronty, DMA, přerušení ani službu ovladače;
+není napojena na současný MINIX framebuffer. Budoucí transport musí
+samostatně doložit vlastnictví a dokončení; ověření režimu,
+formátu a stride je zvláštní etapa.
+
+Formát byl porovnán s
+[Linux v6.12 VirtIO GPU UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_gpu.h).
+Jde o samostatnou implementaci pouhého dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_gpu_core.sh
+```
+
+Test ověřuje běžnou geometrii dvou displejů, vypnutý výstup,
+konfiguraci bez displeje a změnu na jeden displej. Zároveň překládá
+produkční objekt ELF32; nejde o běhové ověření nebo vykreslování
+v QEMU či bhyve.
+
+## Příprava stavových metadat VirtIO balloon (nezapnutá)
+
+CPU pomocná část dekóduje základní moderní little-endian konfiguraci
+(požadovaný a hlášený počet stránek) a již dostupnou posloupnost
+základních statistických záznamů v CPU paměti. Používá pevnou 4KiB
+jednotku protokolu, včetně hodnot nad 4 GiB na i386, a rozdíl v
+bajtech se znaménkem uvádí pouze jako stavovou informaci. Zpětný
+převod vyžaduje přesný reprezentovatelný počet. Statistiky zachovávají
+původní jednotky a bitmapu přítomnosti; chybějící či nepodporované
+hodnoty nejsou označeny jako platné. Neprovádí alokaci ani uvolnění
+paměti, změnu vlastnictví, zkoumání paměti hosta, práci s volitelnými
+poli konfigurace, publikaci statistik, zápis do zařízení, aktivaci
+front, DMA, přerušení ani integraci VM/RS. Rozdíl není pokynem
+k uvolnění paměti.
+
+Formát byl porovnán s
+[Linux v6.12 VirtIO balloon UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_balloon.h).
+Jde o samostatnou implementaci pouhého dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_balloon_core.sh
+```
+
+Test ověřuje běžné stavové hodnoty a statistiky, 4KiB jednotky v
+reprezentovatelném rozsahu a produkční objekt ELF32. Nejde o běhové
+ověření balloon zařízení v QEMU nebo bhyve.
+
+## Příprava inicializačních metadat VirtIO-fs (nezapnutá)
+
+CPU pomocná část dekóduje moderní little-endian konfiguraci
+(bajty tagu a surový počet front požadavků) a dokončenou plnou
+odpověď FUSE 7.23–7.41 INIT na x86. Zachovává 64bitový identifikátor
+požadavku a surové limity a příznaky včetně rozšířených příznaků,
+pokud jsou přítomny. Tag zůstává omezeným bajtovým polem, není cestou.
+Metadata sama nevybírají schopnosti, neopravňují přístup ani
+nedokládají limity alokace. Tato etapa nevytváří požadavky, session,
+průchod cestami, přístup k souborům, mount, službu, aktivaci front,
+DMA, přerušení, DAX ani mapování. Budoucí transport musí samostatně
+prokázat vlastnictví a identitu odpovědi a služba souborového systému
+musí vynutit přístupovou politiku. Starší varianty INIT nebyly
+kvalifikovány.
+
+Formáty byly porovnány s Linux v6.12
+[konfigurací VirtIO-fs](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_fs.h)
+a [FUSE UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/fuse.h).
+Jde o samostatnou implementaci pouhého dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_fs_core.sh
+```
+
+Test ověřuje běžný krátký a plnošířkový tag, základní a rozšířená
+metadata INIT, identifikátor požadavku nad 32 bitů a produkční
+objekt ELF32. Nejde o běhové ověření zařízení v QEMU nebo bhyve.
+
+## Příprava schopností VirtIO sound (nezapnutá)
+
+CPU pomocná část dekóduje základní moderní little-endian počty
+konfigurace a jeden nezávisle dokončený informační záznam PCM,
+konektoru nebo mapy kanálů. Zachovává 64bitové bitmapy formátů a
+vzorkovacích frekvencí, směr, rozsah počtu kanálů, surová metadata HDA,
+stav připojení a nejvýše 18 pozic kanálů. Tyto záznamy popisují pouze
+inzerované schopnosti: nevybírají zvukový formát, nekvalifikují
+buffer vzorků ani nepovolují záznam či přehrávání. Tato etapa
+nevytváří řídicí požadavky, nezpracovává vzorky ani události,
+neaktivuje fronty, DMA, přerušení, službu, mixer ani nenapojuje
+existující MINIX zvukový ovladač. Volitelné ovládací prvky a
+vlastnictví/dokončení transportu vyžadují zvláštní ověření.
+
+Formát byl porovnán s
+[Linux v6.12 VirtIO sound UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_snd.h).
+Jde o samostatnou implementaci pouhého dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_snd_core.sh
+```
+
+Test ověřuje běžné bitmapy schopností PCM, popisy směru, metadata
+připojení konektoru a stereo mapu, včetně produkčního objektu ELF32.
+Nejde o přehrávání, záznam ani běhové ověření v QEMU nebo bhyve.
+
+## Příprava konfiguračních metadat VirtIO memory (nezapnutá)
+
+CPU pomocná část dekóduje moderní little-endian snímek konfigurace:
+64bitovou velikost bloku, adresu a velikost oblasti, využitelnou,
+připojenou a požadovanou velikost a jejich přesné počty bloků.
+Identifikátor uzlu NUMA je zveřejněn pouze tehdy, když volající
+nezávisle zná přítomnost schopnosti ACPI PXM. Kontroluje
+reprezentovatelnou aritmetiku oblasti a zarovnání na bloky. Metadata
+nad 4 GiB zůstávají i na i386 64bitová; adresa je číslem, nikoli
+ukazatelem pro dereferenci. Rozdíl požadované a připojené velikosti
+není operací připojení/odpojení paměti. Tato etapa nevytváří
+požadavky, neprovádí akce zařízení, integraci VM/RS, mapování,
+alokaci, uvolnění, změnu vlastnictví, zkoumání paměti, aktivaci
+front, DMA ani přerušení.
+
+Formát byl porovnán s
+[Linux v6.12 VirtIO memory UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_mem.h).
+Jde o samostatnou implementaci pouhého dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_mem_core.sh
+```
+
+Test ověřuje běžné snímky velké oblasti, změnu požadované velikosti,
+volitelný identifikátor uzlu a prázdnou využitelnou oblast, včetně
+produkčního objektu ELF32. Nejde o běhové ověření ani hotplug
+paměti v QEMU nebo bhyve.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí

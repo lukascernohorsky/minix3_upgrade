@@ -24,6 +24,14 @@ int main(void)
 		9, 4, 0, 1, 1, 1, 2, 0, 0,
 		9, 5, 0x81, 1, 64, 0, 1, 0, 0
 	};
+	/* Standard HID class descriptor with a 320-byte report
+	 * descriptor and one optional physical descriptor.
+	 */
+	const uint8_t hid_class[] = {
+		12, 0x21, 0x11, 0x01, 33, 2,
+		0x22, 0x40, 0x01, 0x23, 8, 0
+	};
+	struct usb2_hid_class_descriptor hid = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -99,6 +107,20 @@ int main(void)
 	assert(usb2_find_interface(alternate, sizeof(alternate), 0, 2,
 	    &iface) == USB2_NOT_FOUND);
 	assert(iface.alternate == 0 && iface.endpoints == 0);
-	puts("USB2 configuration header, interface and endpoint metadata passed");
+	assert(usb2_decode_hid_class_descriptor(hid_class,
+	    sizeof(hid_class), &hid) == USB2_OK);
+	assert(hid.hid_version == 0x0111 && hid.country_code == 33 &&
+	    hid.report_length == 320 && hid.subordinate_count == 2 &&
+	    hid.physical_count == 1);
+
+	assert(usb2_find_hid_class_descriptor(composite, sizeof(composite),
+	    0, 0, &hid) == USB2_OK);
+	assert(hid.hid_version == 0x0111 && hid.country_code == 0 &&
+	    hid.report_length == 32 && hid.subordinate_count == 1 &&
+	    hid.physical_count == 0);
+	assert(usb2_find_hid_class_descriptor(composite, sizeof(composite),
+	    1, 0, &hid) == USB2_UNSUPPORTED);
+	assert(hid.report_length == 32);
+	puts("USB2 configuration, interface, endpoint and HID class metadata passed");
 	return 0;
 }
