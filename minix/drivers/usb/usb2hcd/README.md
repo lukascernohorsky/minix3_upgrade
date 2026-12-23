@@ -763,6 +763,15 @@ and [Audio Data Formats 1.0](https://www.usb.org/sites/default/files/frmts10.pdf
 documents specify this layout and tag list. No audio sample access,
 processing, streaming, transport or hardware activation.
 
+## Offline USB audio descriptor report
+
+The optional [developer-only USB audio report](../../../../releasetools/usb2-audio-report/README.md)
+prints fixed illustrative UAC 1.0 profiles using the same metadata core.
+It is built and checked with ordinary make, not installed or registered
+as a MINIX service. The shared ELF32/ELF64 preflight also compiles and
+relocatable-links the report against the same production metadata
+object. No real device, file input or audio access is performed.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run

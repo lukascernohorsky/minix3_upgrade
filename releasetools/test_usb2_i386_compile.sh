@@ -42,6 +42,27 @@ ln -s "$PWD/sys/arch/i386/include" "$tmp/i386"
 ln -s "$PWD/sys/arch/x86/include" "$tmp/x86"
 ln -s "$PWD/sys/sys/stdint.h" "$tmp/stdint.h"
 
+# Independently compile the optional offline CLI with the selected
+# target headers, and link only the existing metadata implementation.
+compile_audio_report()
+{
+    label=$1
+    bits=$2
+    ld_machine=$3
+    shift 3
+    "${CC:-cc}" "-m$bits" -O2 -std=gnu99 -fno-pie -fno-builtin         -ffreestanding -c "$@" -I"$driver"         -Wall -Wextra -Wformat=2 -Wstrict-prototypes -Werror         releasetools/usb2-audio-report/report.c -o "$tmp/$label-audio-report.o"
+    "${LD:-ld}" -m "$ld_machine" -r "$tmp/$label-audio-report.o"         "$tmp/$label/configuration_descriptor.o" -o "$tmp/$label-audio-linked.o"
+    "${READELF:-readelf}" -h "$tmp/$label-audio-linked.o" |
+        grep -Eq "Class:[[:space:]]+ELF$bits"
+    "${NM:-nm}" -g --defined-only "$tmp/$label-audio-linked.o" |
+        grep -Eq '[[:space:]]T[[:space:]]+main$'
+    if "${NM:-nm}" -u "$tmp/$label-audio-linked.o" | grep -Eq '[[:space:]]usb2_'; then
+        echo "Unresolved internal USB2 audio report reference ($label)" >&2
+        exit 1
+    fi
+    echo "USB2 offline audio report ELF$bits object link passed ($label)"
+}
+
 declared=$(grep -Eo 'usb2_[[:alnum:]_]+[[:space:]]*\(' "$driver/usb2.h" |
     sed 's/[[:space:]]*($//' | sort -u)
 test -n "$declared"
@@ -76,6 +97,7 @@ for mode in up smp; do
         exit 1
     fi
     echo "Production USB2 i386 $mode ELF32 object link and public interface passed"
+    compile_audio_report "$mode" 32 elf_i386         -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 "$@"         -I"$tmp" -Iminix/include -Iinclude -Isys -Iminix
 done
 
 # Independently verify the same architecture-neutral class metadata sources
@@ -130,6 +152,7 @@ compile_core64()
         exit 1
     fi
     echo "Production USB2 class core ELF32/ELF64 symbol/link comparison passed ($label)"
+    compile_audio_report "$label" 64 elf_x86_64 "$@"
 }
 
 compile_core64 host
