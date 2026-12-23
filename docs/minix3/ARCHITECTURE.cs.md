@@ -426,6 +426,28 @@ hlavičkami příslušného cíle. Překlad objektů ani CPU-only testy
 nekvalifikují nativní běh zařízení, DMA, IRQ, IPC služeb ani aktivaci
 hardwaru. Ochrana plného nativního release zůstává v platnosti.
 
+Třetí kandidát pouze k posouzení pokrývá metadata vyhledávání
+v souborovém systému. Pevný 72bajtový záznam zachovává dva původní
+64bitové identifikátory inode, všechny tři nativní délky v 64bitové
+šířce, příznaky, identifikátory grantů, uživatele a skupiny v jejich
+skutečných pevných šířkách a všech osm vložených bajtů. Referenční
+pole 56bajtového deskriptoru zůstává rezervované bez přiděleného
+významu. Test používá skutečné typy identifikátorů MINIXu, překládá
+se jako ELF32 a ELF64 a ověřuje zachování bajtů na hostiteli.
+Číselné vzorky nepředstavují žádná oprávnění; neprovádí se
+vyhledávání, práce s identitou, grant ani přenos dat. Původní
+payload vyhledávání má stále 56 bajtů i386 a 72 amd64, explicitní
+kontroly offsetů zvyšují celkový počet na 127 (121 migrovaných, jedno
+dříve nativní, pět nekompatibilních). Oba původní klienti i386 se
+již překládají v sadě 125 klientů.
+
+Před aktivací nativního protokolu vyhledávání je nutné posoudit
+zachování původního významu dat a oprávnění, vlastnictví a životnost,
+dokončení i chyby a koordinaci nativních účastníků. Testovací
+rozložení nedefinuje žádný protokol za běhu ani význam reference.
+Tři ze sedmi nadměrných rozložení nyní mají návrh reprezentace;
+produkční census zůstává 249/256 amd64 a 256/256 i386.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

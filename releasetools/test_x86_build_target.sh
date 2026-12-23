@@ -191,6 +191,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_lsys_vfs_mapdriver"]=56;
             expected["mess_lc_vfs_path"]=64;
             expected["mess_lc_vfs_mount"]=96;
+            expected["mess_vfs_fs_lookup"]=72;
             expected["mess_lsys_fi_ctl"]=56;
             expected["mess_lsys_krn_sys_privctl"]=56;
             expected["mess_lsys_krn_sys_setgrant"]=56;
@@ -210,7 +211,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 126) exit 1 }
+        END { if (count != 127) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -1245,6 +1246,28 @@ OFF(mess_lc_vfs_mount, type, 28, 56);
 WIDTH(mess_lc_vfs_mount, type);
 OFF(mess_lc_vfs_mount, label, 32, 64);
 WIDTH(mess_lc_vfs_mount, label);
+OFF(mess_vfs_fs_lookup, dir_ino, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_lookup, dir_ino, 64);
+OFF(mess_vfs_fs_lookup, root_ino, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_lookup, root_ino, 64);
+OFF(mess_vfs_fs_lookup, flags, 16, 16);
+FIXED_WIDTH(mess_vfs_fs_lookup, flags, 32);
+OFF(mess_vfs_fs_lookup, path_len, 20, 24);
+WIDTH(mess_vfs_fs_lookup, path_len);
+OFF(mess_vfs_fs_lookup, path_size, 24, 32);
+WIDTH(mess_vfs_fs_lookup, path_size);
+OFF(mess_vfs_fs_lookup, ucred_size, 28, 40);
+WIDTH(mess_vfs_fs_lookup, ucred_size);
+OFF(mess_vfs_fs_lookup, grant_path, 32, 48);
+FIXED_WIDTH(mess_vfs_fs_lookup, grant_path, 32);
+OFF(mess_vfs_fs_lookup, grant_ucred, 36, 52);
+FIXED_WIDTH(mess_vfs_fs_lookup, grant_ucred, 32);
+OFF(mess_vfs_fs_lookup, uid, 40, 56);
+FIXED_WIDTH(mess_vfs_fs_lookup, uid, 32);
+OFF(mess_vfs_fs_lookup, gid, 44, 60);
+FIXED_WIDTH(mess_vfs_fs_lookup, gid, 32);
+OFF(mess_vfs_fs_lookup, data, 48, 64);
+FIXED_WIDTH(mess_vfs_fs_lookup, data, 64);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -1323,7 +1346,7 @@ echo 'IPC size census: i386 256/256 fit; amd64 249/256 fit, 7 exact tracked exce
 # Review-only proposed shape for the oversized payloads.  No runtime
 # reference, protocol number or production declarations are changed.
 grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h > "$work/proposed-envelope.h"
-for candidate in path mount; do
+for candidate in path mount lookup; do
     for bits in 32 64; do
         inc="$work/include"
         [ "$bits" = 32 ] || inc="$work/include64"

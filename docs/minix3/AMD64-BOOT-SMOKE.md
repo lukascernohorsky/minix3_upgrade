@@ -41,6 +41,7 @@ MINIX AMD64 EFI SMOKE: ENTRY
 MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
 MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI
 MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY
+MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
@@ -140,3 +141,18 @@ strides and ordinary addresses above 4 GiB. These counts describe the
 firmware descriptors; they do not establish which pages MINIX can allocate
 or reclaim. No memory is allocated, mapped or reclaimed by this inventory.
 The production kernel and VM allocator do not yet use this object.
+
+## Normalized memory-region metadata
+
+The experimental native inventory also produces a bounded list of up to
+64 conventional-memory descriptor regions with half-open physical bounds and
+unchanged firmware attributes. It sorts by physical base, rejects overlap
+between conventional regions or with the known owned code and data, merges
+adjacent regions only where attributes match, and checks that the normalized
+page count matches the descriptor accounting. A separate
+`NORMALIZED MEMORY REGIONS` marker now requires successful normalization
+and a nonempty result in QEMU. The host fixtures exercise out-of-order
+descriptors, adjacent ranges with equal and different attributes, and gaps,
+for both 40- and 48-byte descriptor strides. This is metadata only:
+firmware-reported conventional memory is not automatically granted to
+MINIX, and no new addresses are dereferenced, mapped or allocated.

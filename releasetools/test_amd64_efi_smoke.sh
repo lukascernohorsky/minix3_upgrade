@@ -124,16 +124,18 @@ while [ "$count" -lt 90 ]; do
         $0 == "MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES" && state == 1 { state = 2; next }
         $0 == "MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI" && state == 2 { state = 3; next }
         $0 == "MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY" && state == 3 { state = 4; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP" && state == 4 { state = 5; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE" && state == 5 { state = 6; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN" && state == 6 { state = 7 }
-        END { exit (state != 7) }'; then
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS" && state == 4 { state = 5; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP" && state == 5 { state = 6; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE" && state == 6 { state = 7; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN" && state == 7 { state = 8 }
+        END { exit (state != 8) }'; then
         echo 'PASS: native EFI entry, firmware exit and owned ELF64 payload stack/map, private tables and local interrupt in QEMU (one vCPU)'
         tr -d '\r' < "$work/serial.log" | grep -Fx \
             -e 'MINIX AMD64 EFI SMOKE: ENTRY' \
             -e 'MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY' \
+            -e 'MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN'

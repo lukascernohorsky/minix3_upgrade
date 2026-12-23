@@ -39,6 +39,7 @@ MINIX AMD64 EFI SMOKE: ENTRY
 MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
 MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI
 MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY
+MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
@@ -134,3 +135,16 @@ a 48 bajtů a běžné adresy nad 4 GiB. Počty popisují deskriptory firmwaru,
 nikoli stránky prokazatelně dostupné alokátoru MINIXu. Inventář žádnou paměť
 nealokuje, nemapuje ani neuvolňuje. Produkční jádro a VM tento objekt
 zatím nepoužívají.
+
+## Normalizovaná metadata paměťových oblastí
+
+Experimentální inventář nyní vytváří omezený seznam nejvýše 64 oblastí
+konvenční paměti s polouzavřenými fyzickými rozsahy a zachovanými atributy
+firmwaru. Řadí je podle fyzické adresy, odmítá překryv konvenčních oblastí
+navzájem nebo s vlastněným kódem a daty, slučuje sousední oblasti jen při
+shodných atributech a ověřuje, že normalizovaný počet stránek odpovídá
+inventáři. QEMU vyžaduje samostatný marker `NORMALIZED MEMORY REGIONS`
+a neprázdný výsledek. Hostitelské testy pokrývají neuspořádané deskriptory,
+sousední oblasti se shodnými i různými atributy a mezery pro kroky 40 a 48
+bajtů. Jedná se pouze o metadata: konvenční paměť firmwaru není automaticky
+přidělena MINIXu a nové adresy nejsou dereferencovány, mapovány ani alokovány.
