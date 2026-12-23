@@ -2320,9 +2320,16 @@ typedef struct {
 	off_t seek_pos;
 
 	cp_grant_id_t grant;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t nbytes;
 
+#ifdef __LP64__
+	uint8_t data[24];
+#else
 	uint8_t data[32];
+#endif
 } mess_vfs_fs_breadwrite;
 _ASSERT_MSG_SIZE(mess_vfs_fs_breadwrite);
 
@@ -2354,7 +2361,11 @@ typedef struct {
 	cp_grant_id_t grant;
 	size_t path_len;
 
+#ifdef __LP64__
+	uint8_t data[24];
+#else
 	uint8_t data[28];
+#endif
 } mess_vfs_fs_create;
 _ASSERT_MSG_SIZE(mess_vfs_fs_create);
 
@@ -2379,9 +2390,16 @@ typedef struct {
 	off_t seek_pos;
 
 	cp_grant_id_t grant;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t mem_size;
 
+#ifdef __LP64__
+	uint8_t data[24];
+#else
 	uint8_t data[32];
+#endif
 } mess_vfs_fs_getdents;
 _ASSERT_MSG_SIZE(mess_vfs_fs_getdents);
 
@@ -2397,9 +2415,16 @@ typedef struct {
 	ino_t dir_ino;
 
 	cp_grant_id_t grant;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t path_len;
 
+#ifdef __LP64__
+	uint8_t data[24];
+#else
 	uint8_t data[32];
+#endif
 } mess_vfs_fs_link;
 _ASSERT_MSG_SIZE(mess_vfs_fs_link);
 
@@ -2429,7 +2454,11 @@ typedef struct {
 	cp_grant_id_t grant;
 	size_t path_len;
 
+#ifdef __LP64__
+	uint8_t data[24];
+#else
 	uint8_t data[28];
+#endif
 } mess_vfs_fs_mkdir;
 _ASSERT_MSG_SIZE(mess_vfs_fs_mkdir);
 
@@ -2443,7 +2472,11 @@ typedef struct {
 	cp_grant_id_t grant;
 	size_t path_len;
 
+#ifdef __LP64__
+	uint8_t data[16];
+#else
 	uint8_t data[20];
+#endif
 } mess_vfs_fs_mknod;
 _ASSERT_MSG_SIZE(mess_vfs_fs_mknod);
 

@@ -154,6 +154,12 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_lsys_vm_getref"]=56;
             expected["mess_lsys_vm_info"]=56;
             expected["mess_mmap"]=56;
+            expected["mess_vfs_fs_breadwrite"]=56;
+            expected["mess_vfs_fs_create"]=56;
+            expected["mess_vfs_fs_getdents"]=56;
+            expected["mess_vfs_fs_link"]=56;
+            expected["mess_vfs_fs_mkdir"]=56;
+            expected["mess_vfs_fs_mknod"]=56;
         }
         /^typedef struct \{/ { capture=1; block=$0; next }
         capture {
@@ -168,7 +174,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 85) exit 1 }
+        END { if (count != 91) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -825,6 +831,74 @@ OFF(mess_mmap, forwhom, 28, 36);
 FIXED_WIDTH(mess_mmap, forwhom, 32);
 OFF(mess_mmap, retaddr, 32, 40);
 WIDTH(mess_mmap, retaddr);
+OFF(mess_vfs_fs_breadwrite, device, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_breadwrite, device, 64);
+OFF(mess_vfs_fs_breadwrite, seek_pos, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_breadwrite, seek_pos, 64);
+OFF(mess_vfs_fs_breadwrite, grant, 16, 16);
+FIXED_WIDTH(mess_vfs_fs_breadwrite, grant, 32);
+OFF(mess_vfs_fs_breadwrite, nbytes, 20, 24);
+WIDTH(mess_vfs_fs_breadwrite, nbytes);
+OFF(mess_vfs_fs_breadwrite, data, 24, 32);
+OFF(mess_vfs_fs_create, inode, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_create, inode, 64);
+OFF(mess_vfs_fs_create, mode, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_create, mode, 32);
+OFF(mess_vfs_fs_create, uid, 12, 12);
+FIXED_WIDTH(mess_vfs_fs_create, uid, 32);
+OFF(mess_vfs_fs_create, gid, 16, 16);
+FIXED_WIDTH(mess_vfs_fs_create, gid, 32);
+OFF(mess_vfs_fs_create, grant, 20, 20);
+FIXED_WIDTH(mess_vfs_fs_create, grant, 32);
+OFF(mess_vfs_fs_create, path_len, 24, 24);
+WIDTH(mess_vfs_fs_create, path_len);
+OFF(mess_vfs_fs_create, data, 28, 32);
+OFF(mess_vfs_fs_getdents, inode, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_getdents, inode, 64);
+OFF(mess_vfs_fs_getdents, seek_pos, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_getdents, seek_pos, 64);
+OFF(mess_vfs_fs_getdents, grant, 16, 16);
+FIXED_WIDTH(mess_vfs_fs_getdents, grant, 32);
+OFF(mess_vfs_fs_getdents, mem_size, 20, 24);
+WIDTH(mess_vfs_fs_getdents, mem_size);
+OFF(mess_vfs_fs_getdents, data, 24, 32);
+OFF(mess_vfs_fs_link, inode, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_link, inode, 64);
+OFF(mess_vfs_fs_link, dir_ino, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_link, dir_ino, 64);
+OFF(mess_vfs_fs_link, grant, 16, 16);
+FIXED_WIDTH(mess_vfs_fs_link, grant, 32);
+OFF(mess_vfs_fs_link, path_len, 20, 24);
+WIDTH(mess_vfs_fs_link, path_len);
+OFF(mess_vfs_fs_link, data, 24, 32);
+OFF(mess_vfs_fs_mkdir, inode, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_mkdir, inode, 64);
+OFF(mess_vfs_fs_mkdir, mode, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_mkdir, mode, 32);
+OFF(mess_vfs_fs_mkdir, uid, 12, 12);
+FIXED_WIDTH(mess_vfs_fs_mkdir, uid, 32);
+OFF(mess_vfs_fs_mkdir, gid, 16, 16);
+FIXED_WIDTH(mess_vfs_fs_mkdir, gid, 32);
+OFF(mess_vfs_fs_mkdir, grant, 20, 20);
+FIXED_WIDTH(mess_vfs_fs_mkdir, grant, 32);
+OFF(mess_vfs_fs_mkdir, path_len, 24, 24);
+WIDTH(mess_vfs_fs_mkdir, path_len);
+OFF(mess_vfs_fs_mkdir, data, 28, 32);
+OFF(mess_vfs_fs_mknod, device, 0, 0);
+FIXED_WIDTH(mess_vfs_fs_mknod, device, 64);
+OFF(mess_vfs_fs_mknod, inode, 8, 8);
+FIXED_WIDTH(mess_vfs_fs_mknod, inode, 64);
+OFF(mess_vfs_fs_mknod, mode, 16, 16);
+FIXED_WIDTH(mess_vfs_fs_mknod, mode, 32);
+OFF(mess_vfs_fs_mknod, uid, 20, 20);
+FIXED_WIDTH(mess_vfs_fs_mknod, uid, 32);
+OFF(mess_vfs_fs_mknod, gid, 24, 24);
+FIXED_WIDTH(mess_vfs_fs_mknod, gid, 32);
+OFF(mess_vfs_fs_mknod, grant, 28, 28);
+FIXED_WIDTH(mess_vfs_fs_mknod, grant, 32);
+OFF(mess_vfs_fs_mknod, path_len, 32, 32);
+WIDTH(mess_vfs_fs_mknod, path_len);
+OFF(mess_vfs_fs_mknod, data, 36, 40);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -837,6 +911,102 @@ for bits in 32 64; do
     "${READELF:-readelf}" -h "$work/probe$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
     echo "ELF$bits actual IPC payload data-model assertions passed"
 done
+
+# Exhaustive size census of the isolated production payload declaration block.
+# Production ipc.h and its _ASSERT_MSG_SIZE macros are left untouched. In the
+# generated probe only, replace each assertion with an explicit size assertion:
+# all i386 payloads must be 56 bytes; amd64 known exceptions must have their
+# exact tracked sizes, so every unexpected drift or untracked type fails.
+{
+    grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h
+    printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
+    printf '#include <minix/type.h>\n#include <minix/const.h>\n'
+    printf '#include <sys/sigtypes.h>\n'
+    awk '
+        BEGIN {
+            exceptional["mess_2"]=72;
+            exceptional["mess_3"]=64;
+            exceptional["mess_9"]=80;
+            exceptional["mess_lc_mib_sysctl"]=80;
+            exceptional["mess_lc_pm_sigset"]=64;
+            exceptional["mess_lc_vfs_mount"]=96;
+            exceptional["mess_lc_vfs_path"]=64;
+            exceptional["mess_lc_vm_getphys"]=72;
+            exceptional["mess_lexec_pm_exec_new"]=64;
+            exceptional["mess_lsys_fi_ctl"]=64;
+            exceptional["mess_lsys_kern_safecopy"]=72;
+            exceptional["mess_lsys_kern_vsafecopy"]=64;
+            exceptional["mess_lsys_krn_readbios"]=72;
+            exceptional["mess_lsys_krn_sys_copy"]=80;
+            exceptional["mess_lsys_krn_sys_diagctl"]=64;
+            exceptional["mess_lsys_krn_sys_exec"]=80;
+            exceptional["mess_lsys_krn_sys_getinfo"]=72;
+            exceptional["mess_lsys_krn_sys_getmcontext"]=64;
+            exceptional["mess_lsys_krn_sys_memset"]=72;
+            exceptional["mess_lsys_krn_sys_privctl"]=72;
+            exceptional["mess_lsys_krn_sys_sdevio"]=80;
+            exceptional["mess_lsys_krn_sys_setgrant"]=64;
+            exceptional["mess_lsys_krn_sys_setmcontext"]=64;
+            exceptional["mess_lsys_krn_sys_statectl"]=64;
+            exceptional["mess_lsys_krn_sys_trace"]=64;
+            exceptional["mess_lsys_krn_sys_umap"]=64;
+            exceptional["mess_lsys_krn_sys_vdevio"]=64;
+            exceptional["mess_lsys_krn_sys_vumap"]=80;
+            exceptional["mess_lsys_vfs_mapdriver"]=72;
+            exceptional["mess_lsys_vm_map_phys"]=72;
+            exceptional["mess_lsys_vm_unmap_phys"]=64;
+            exceptional["mess_lsys_vm_vmremap"]=72;
+            exceptional["mess_mib_lsys_call"]=72;
+            exceptional["mess_pci_lsys_busc_get_bar"]=64;
+            exceptional["mess_pm_lc_ptrace"]=64;
+            exceptional["mess_rs_init"]=64;
+            exceptional["mess_rs_pm_exec_restart"]=64;
+            exceptional["mess_rs_req"]=72;
+            exceptional["mess_sigcalls"]=64;
+            exceptional["mess_vfs_fs_lookup"]=72;
+        }
+        /^#define M_PATH_STRING_MAX[[:space:]]/ { active=1; started=1 }
+        active && /^typedef struct noxfer_message/ { ended=1; exit }
+        active {
+            if ($0 ~ /^} mess_[[:alnum:]_]+;$/) {
+                name=$2; sub(/;$/, "", name);
+                if (declared[name]++) bad=1;
+                declarations++;
+            }
+            if ($0 ~ /^_ASSERT_MSG_SIZE\(mess_[[:alnum:]_]+\);$/) {
+                name=$0;
+                sub(/^_ASSERT_MSG_SIZE\(/, "", name);
+                sub(/\);$/, "", name);
+                if (!declared[name] || tracked[name]++) bad=1;
+                size=(name in exceptional ? exceptional[name] : 56);
+                if (size != 56) exceptions++;
+                printf "_Static_assert(sizeof(%s) == (TEST_BITS == 32 ? MINIX_IPC_PAYLOAD_BYTES : %d), \"%s census\");\n", name, size, name;
+                next;
+            }
+            print;
+        }
+        END {
+            if (!started || !ended || declarations != 256 || exceptions != 40)
+                bad=1;
+            for (name in declared)
+                if (tracked[name] != 1) bad=1;
+            for (name in exceptional)
+                if (tracked[name] != 1) bad=1;
+            if (bad) exit 1;
+        }
+    ' minix/include/minix/ipc.h
+} > "$work/census.c"
+for bits in 32 64; do
+    inc="$work/include"
+    [ "$bits" = 32 ] || inc="$work/include64"
+    "${CC:-cc}" -m"$bits" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
+        -DTEST_BITS="$bits" -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -I"$inc" -Iminix/include -Iinclude -Isys \
+        -c "$work/census.c" -o "$work/census$bits.o"
+    "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
+done
+echo 'IPC size census: i386 256/256 fit; amd64 216/256 fit, 40 exact tracked exceptions'
+
 # Also compile the complete production i386 header, including every payload
 # size assertion and the fixed message header offsets. Use the actual target
 # include tree, not the host libc data model.
@@ -898,7 +1068,7 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/lib/libsys/vm_info.c \
     minix/servers/pm/misc.c \
     minix/servers/pm/profile.c \
-    minix/servers/vfs/path.c; do
+    minix/servers/vfs/path.c minix/lib/libfsdriver/lookup.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM ;; esac
     case "$src" in */gcov.c) set -- "$@" -DUSE_COVERAGE ;; esac

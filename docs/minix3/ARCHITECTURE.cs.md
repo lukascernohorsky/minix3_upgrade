@@ -277,6 +277,25 @@ má 784 bajtů včetně stávajících magic/flags, nikoli historických
 Nativní doručování signálů a obnova kontextu jádrem ještě vyžadují
 samostatně kvalifikovaný protokol.
 
+Šest dalších požadavků VFS→souborový systém nyní zachovává LP64 délky
+bajtů a cest pro blokové čtení/zápis, create, getdents, link, mkdir a
+mknod. Stávající šířky ID zařízení/inode, grantů, mode a uid/gid i
+všechny offsety i386 zůstávají stejné; upraven byl pouze nevyužitý
+datový prostor a zarovnání LP64. Payload lookup vyžaduje samostatný
+návrh protokolu, protože jeho nativní položky se nevejdou do 56 bajtů
+ani bez výplně. Nyní je 91 vybraných kontrol rozložení/offsetů
+(88 migrovaných, jedno dříve nativní, dvě nekompatibilní) a 71 překladů
+skutečných produkčních klientů i386.
+
+Samostatná úplná kontrola velikostí prověřuje všech 256 skutečných
+deklarací payloadů pro ELF32/ELF64: 256/256 se vejde pro i386,
+216/256 pro amd64 a 40 zatím překračuje velikost payloadu. Každá
+zbývající výjimka má explicitní přesnou očekávanou velikost v
+regresním skriptu. Dočasná kontrola nahrazuje aserce jen ve vygenerovaném
+testu; produkční aserce 56bajtového payloadu i test celé i386 hlavičky
+jsou nezměněny. Samotné dodržení velikosti neznamená kvalifikaci všech
+položek a volajících a celé nativní ABI zprávy zbývá kvalifikovat.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

@@ -276,6 +276,25 @@ the historical NetBSD 776; the same amd64 total size does not imply
 mixed-bitness compatibility. Native signal delivery and kernel context
 restoration still require a separately qualified protocol.
 
+Six more VFS-to-filesystem request payloads now preserve LP64 byte and
+pathname lengths for block read/write, create, getdents, link, mkdir
+and mknod. Their existing device/inode IDs, grant IDs, mode and uid/gid
+widths and all i386 field offsets remain unchanged; only unused data
+space and LP64 alignment were adapted. The lookup payload remains a
+separate protocol redesign because its native fields cannot fit in 56
+bytes even without padding. There are now 91 selected layout/offset
+checks (88 migrated, one already native, two incompatible) and 71 actual
+i386 production consumer compilations.
+
+A separate exhaustive size census checks all 256 actual payload
+declarations for ELF32/ELF64: 256/256 fit in the i386 payload, 216/256
+fit in the amd64 payload and 40 currently exceed it. Every remaining
+exception has an explicit exact expected size in the regression script.
+The temporary census replaces assertions only in its generated probe;
+the production 56-byte payload assertions and complete i386 header test
+are unchanged. Fitting the envelope alone does not qualify every field
+or caller, and the complete native message ABI remains unqualified.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing
