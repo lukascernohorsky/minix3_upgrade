@@ -203,6 +203,32 @@ enum usb2_result usb2_mass_build_metadata_request(
 enum usb2_result usb2_mass_decode_inquiry(const uint8_t *, size_t,
 	struct usb2_mass_inquiry *);
 
+/* External USB 2.0 hub class metadata, independent of the controller.
+ * Parse complete, stable CPU-owned responses only. No port selection,
+ * power changes, class requests or downstream enumeration.
+ */
+#define USB2_HUB_BITMAP_BYTES 32U
+#define USB2_HUB_STATUS_SIZE 4U
+struct usb2_hub_descriptor {
+	uint16_t characteristics, power_on_delay_ms;
+	uint8_t ports, controller_current_ma, bitmap_bytes;
+	uint8_t device_removable[USB2_HUB_BITMAP_BYTES];
+	uint8_t power_control_mask[USB2_HUB_BITMAP_BYTES];
+};
+
+struct usb2_hub_port_status {
+	uint16_t status, change;
+	enum usb2_speed speed;
+	uint8_t connected, enabled, suspended, overcurrent, resetting, powered;
+};
+
+enum usb2_result usb2_decode_hub_descriptor(const uint8_t *, size_t,
+	struct usb2_hub_descriptor *);
+enum usb2_result usb2_hub_port_removable(const struct usb2_hub_descriptor *,
+	unsigned, int *);
+enum usb2_result usb2_decode_hub_port_status(const uint8_t *, size_t,
+	struct usb2_hub_port_status *);
+
 enum usb2_result usb2_port_reset(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, unsigned, struct usb2_port_info *);
 

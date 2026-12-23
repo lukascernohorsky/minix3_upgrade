@@ -393,3 +393,29 @@ Ordinary host fixtures verify the two CPU-only wrapper byte layouts and
 standard identity fields. There is still no command submission, USB
 enumeration, DMA, block registration, media reads or writes or automatic
 binding of devices.
+
+## Stage 10: external USB 2.0 hub metadata and port snapshots
+
+A controller-independent helper decodes the complete external USB 2.0 hub
+descriptor, including the port count, raw characteristics, power-on delay
+in milliseconds, controller current in milliamps and both variable-length
+bitmaps. The one-based port-removability query uses the descriptor's
+DeviceRemovable bitmap without interpreting the deprecated power-control mask.
+The fixed bitmap storage bounds metadata to the USB 2.0 255-port field; this
+is not a claim that the current transport can operate such a hub.
+
+The four-byte USB 2.0 port-status response decoder returns status/change
+words and connection/enable/suspend/overcurrent/reset/power indicators. It
+derives low/full/high speed only for connected, enabled ports. An ordinary
+snapshot alone does not establish a completed reset or downstream identity.
+The existing ARM hub transport remains unchanged. The fixed wire layouts
+were independently implemented and checked against the existing
+`../usb_hub/usb_hub.c` and NetBSD 11 pinned `sys/dev/usb/usb.h`,
+`sys/dev/usb/uhub.c` (commit
+`654655e59c0a07a220db08a3e12954e2dd33b064`).
+
+Host fixtures cover four- and eight-port descriptors, one-based removable
+bits crossing a bitmap byte, low/full/high-speed port snapshots, reset,
+suspend and disconnect. No class requests, port power or reset changes,
+polling, IRQ, DMA, live downstream enumeration or automatic hub binding
+are introduced.

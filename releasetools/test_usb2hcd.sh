@@ -30,3 +30,7 @@ cc -std=c99 -Wall -Wextra -Werror -I"$driver" \
     "$driver/configuration_descriptor.c" "$driver/mass_storage.c" \
     releasetools/test_usb2mass_storage.c -o "$tmp/mass-storage"
 "$tmp/mass-storage"
+cc -std=c99 -Wall -Wextra -Werror -I"$driver" \
+    "$driver/hub_metadata.c" releasetools/test_usb2hub_metadata.c \
+    -o "$tmp/hub-metadata"
+"$tmp/hub-metadata"
