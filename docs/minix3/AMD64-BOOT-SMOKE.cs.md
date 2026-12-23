@@ -297,3 +297,30 @@ aktuální. Původní EFI smoke spouští stejný postup pro oba cíle před
 dosavadními hostitelskými testy a etapami QEMU. Nevzniká jádro ani nové
 spustitelné programy pro hostovaný systém; kvalifikační brána vydání
 zůstává nezměněna.
+
+### Samostatné části ovladačů s cílovými hlavičkami
+
+Kontrola přenositelných částí ovladačů používá jediný seznam zdrojů
+bmake v `releasetools/Makefile.x86-driver-cores`. Chceme-li ponechat
+relokovatelné objekty k prohlédnutí namísto dočasné kopie CI:
+
+```sh
+mkdir -p ../obj.driver-cores
+sh releasetools/build_x86_driver_cores.sh 32 ../obj.driver-cores
+sh releasetools/build_x86_driver_cores.sh 64 ../obj.driver-cores
+```
+
+Volba `both` sestaví oba modely jediným během v novém externím
+adresáři. Hostitelský překladač (`HOST_CC`, výchozí cc) sestaví
+nbmake ze zdrojů repozitáře. Překladač objektů (`CC`, výchozí cc)
+použije cílové hlavičky MINIXu pro zvolený datový model a
+`-nostdinc`, takže chybějící deklarace nenahradí hlavičky
+hostitelské libc. Každá architektura má vlastní pohled hlaviček,
+objekty s příponou modelu ELF a automaticky vytvořené závislosti na
+C hlavičkách. Sestavení ověřuje relokovatelný ELF, jeho třídu a
+typ procesoru, seznam výstupů a opakovaný make s nefunkčním překladačem
+potvrzuje aktuálnost objektů. Dosavadní hostitelské funkční testy
+zůstávají samostatné; tento cíl kompiluje pouze 17 původních
+přenositelných částí pro každý model. Nelinkuje celý ovladač ani
+neprovádí přístup k hardwaru, DMA, IRQ či IPC.
+Kvalifikační brána jádra a vydání zůstává nezměněna.

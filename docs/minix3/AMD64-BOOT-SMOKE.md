@@ -309,3 +309,29 @@ compiler verifies the objects are already up to date. The ordinary EFI
 smoke invokes the same entry point for both targets before executing its
 original host tests and QEMU stages. This builds neither a kernel nor any
 new executables for the guest; the full release gate remains unchanged.
+
+### Standalone target-header driver cores
+
+The stable portable driver-core compile check now uses a single bmake
+source manifest in `releasetools/Makefile.x86-driver-cores`. To keep
+the relocatable artifacts for review rather than the CI temporary copy:
+
+```sh
+mkdir -p ../obj.driver-cores
+sh releasetools/build_x86_driver_cores.sh 32 ../obj.driver-cores
+sh releasetools/build_x86_driver_cores.sh 64 ../obj.driver-cores
+```
+
+Use `both` for one run in a fresh external output root. The host
+compiler (`HOST_CC`, default cc) builds the in-tree nbmake.
+The selected object compiler (`CC`, default cc) uses the MINIX
+target header tree for the chosen data model and `-nostdinc`, so
+host libc headers cannot satisfy missing MINIX declarations. Each
+architecture has its own target-header view, ELF model-suffixed
+objects and generated C header dependencies. The build validates
+relocatable ELF class/machine, checks the output manifest and repeats
+make with a failing compiler to confirm the objects are up to date.
+The existing host behavioral fixtures remain distinct checks; this
+standalone target compiles only the 17 existing portable cores per
+model. It neither links a complete driver service nor runs hardware,
+DMA, IRQ or IPC. Native kernel and release qualification are unchanged.

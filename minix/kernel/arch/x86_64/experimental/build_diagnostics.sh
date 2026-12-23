@@ -36,14 +36,7 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 # Reuse the repository's existing make bootstrap, without invoking or
 # bypassing the full target qualification in build.sh.
-(
-    cd "$work"
-    env CC="${HOST_CC:-cc}" CFLAGS="-O" sh "$root/tools/make/configure" > configure.log 2>&1 ||
-        { cat configure.log; exit 1; }
-    env _TOOL_PREFIX=nb HOST_CC="${HOST_CC:-cc}" sh buildmake.sh > build.log 2>&1 ||
-        { cat build.log; exit 1; }
-)
-test -x "$work/nbmake"
+sh "$root/releasetools/bootstrap_nbmake.sh" "$work"
 for bits in $models; do
     case "$bits" in
         32) name=obj.i386; machine="Intel 80386" ;;
