@@ -104,6 +104,16 @@ This checks independent ingress and egress, partial reads/writes,
 reservation/consumption and stop behavior, plus the actual ELF32 core
 object. A real device service and QEMU/bhyve tests remain future work.
 
+The separate console configuration helper interprets a CPU-owned coherent
+modern/x86 snapshot: port-zero dimensions with the SIZE feature and the
+reported maximum port count with MULTIPORT. An absent feature produces
+no corresponding metadata; reported zero dimensions remain zero.
+This does not negotiate features, create ports, execute control messages,
+write emergency output, or attach a terminal. See
+[VirtIO 1.3, section 5.3](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+The console fixture checks feature-dependent field validity and a normal
+132-column, 43-row console.
+
 ## VirtIO 9P read-only metadata preparation (not enabled)
 
 The CPU-only 9P2000.L wire helper prepares version negotiation

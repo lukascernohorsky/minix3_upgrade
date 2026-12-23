@@ -10,6 +10,27 @@
 
 #define VIRTIO_CONSOLE_CHUNK_MAX 256U
 
+/* VirtIO 1.3, section 5.3. Feature masks, not negotiation operations. */
+#define VIRTIO_CONSOLE_METADATA_SIZE UINT64_C(1)
+#define VIRTIO_CONSOLE_METADATA_MULTIPORT UINT64_C(2)
+
+struct virtio_console_config_metadata {
+	uint16_t cols, rows;
+	uint32_t max_ports;
+	int size_present, max_ports_present;
+};
+
+/*
+ * Decode an already coherent CPU-owned modern/x86 config snapshot.
+ * Field validity depends only on the supplied negotiated features.
+ * Missing optional fields are zero, not guessed; max_ports is a reported
+ * limit, never a count of active ports. Zero dimensions are preserved.
+ * No control queue, emergency write, transport operation or allocation.
+ * On error the output is unmodified. Caller buffers must not overlap.
+ */
+int virtio_console_config_decode(const uint8_t *, size_t, uint64_t,
+    struct virtio_console_config_metadata *);
+
 struct virtio_console_buffer {
 	size_t used;
 	uint8_t bytes[VIRTIO_CONSOLE_CHUNK_MAX];

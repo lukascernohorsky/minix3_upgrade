@@ -234,3 +234,34 @@ virtio_console_core_status(const struct virtio_console_core *core,
 	status->tx_room = core->stopped ? 0 : room(&core->tx);
 	return 0;
 }
+
+int
+virtio_console_config_decode(const uint8_t *p, size_t len, uint64_t features,
+    struct virtio_console_config_metadata *config)
+{
+	struct virtio_console_config_metadata result;
+
+	if (config == NULL || (p == NULL && len != 0))
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	if (features & VIRTIO_CONSOLE_METADATA_SIZE) {
+		if (len < 4)
+			return EINVAL;
+		result.cols = (uint16_t)((uint16_t)p[0] |
+		    (uint16_t)p[1] << 8);
+		result.rows = (uint16_t)((uint16_t)p[2] |
+		    (uint16_t)p[3] << 8);
+		result.size_present = 1;
+	}
+	if (features & VIRTIO_CONSOLE_METADATA_MULTIPORT) {
+		if (len < 8)
+			return EINVAL;
+		result.max_ports = (uint32_t)p[4] |
+		    (uint32_t)p[5] << 8 | (uint32_t)p[6] << 16 |
+		    (uint32_t)p[7] << 24;
+		result.max_ports_present = 1;
+	}
+	*config = result;
+	return 0;
+}

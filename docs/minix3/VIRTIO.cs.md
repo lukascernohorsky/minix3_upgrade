@@ -103,6 +103,15 @@ Test ověřuje nezávislý příjem a vysílání, částečné čtení a zápis
 rezervaci a odebrání dat a zastavení, včetně produkčního objektu
 ELF32. Skutečná služba zařízení a QEMU/bhyve testy zůstávají další etapou.
 
+Samostatný dekodér konfigurace konzole zpracuje konzistentní snímek
+modern/x86 v paměti procesoru: rozměry portu nula při příznaku SIZE a
+ohlášený maximální počet portů při MULTIPORT. Bez příznaku není příslušný
+údaj platný; nulové rozměry zůstávají nulové. Funkce nevyjednává příznaky,
+nevytváří porty, neprovádí řídicí zprávy, nezapisuje nouzový výstup a
+nepřipojuje terminál. Viz
+[VirtIO 1.3, oddíl 5.3](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+Test konzole ověřuje platnost polí podle příznaků a běžný rozměr 132×43.
+
 ## Příprava metadat VirtIO 9P pouze pro čtení (nezapnutá)
 
 CPU pomocná část protokolu 9P2000.L připravuje vyjednání verze

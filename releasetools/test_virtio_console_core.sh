@@ -17,6 +17,8 @@ int main(void)
 {
 	struct virtio_console_core core;
 	struct virtio_console_status status;
+	struct virtio_console_config_metadata config;
+	const uint8_t wire[] = { 0x84, 0, 0x2b, 0, 4, 0, 0, 0 };
 	uint8_t source[VIRTIO_CONSOLE_CHUNK_MAX + 1], dest[sizeof(source)];
 	const uint8_t fragment[] = { 'a', 0, '\n', '\r', 'b' };
 	size_t copied;
@@ -24,6 +26,27 @@ int main(void)
 	size_t reserved;
 	for (size_t i = 0; i < sizeof(source); i++)
 		source[i] = (uint8_t)i;
+
+	/* The dimensions apply only to port zero; optional fields are
+	 * meaningful only with their corresponding feature. */
+	assert(virtio_console_config_decode(NULL, 0, 0, &config) == 0 &&
+	    !config.size_present && !config.max_ports_present);
+	assert(virtio_console_config_decode(wire, 4,
+	    VIRTIO_CONSOLE_METADATA_SIZE, &config) == 0 &&
+	    config.size_present && config.cols == 132 && config.rows == 43 &&
+	    !config.max_ports_present && config.max_ports == 0);
+	assert(virtio_console_config_decode(wire, sizeof(wire),
+	    VIRTIO_CONSOLE_METADATA_MULTIPORT, &config) == 0 &&
+	    !config.size_present && config.cols == 0 && config.rows == 0 &&
+	    config.max_ports_present && config.max_ports == 4);
+	assert(virtio_console_config_decode(wire, sizeof(wire),
+	    VIRTIO_CONSOLE_METADATA_SIZE |
+	    VIRTIO_CONSOLE_METADATA_MULTIPORT, &config) == 0 &&
+	    config.size_present && config.cols == 132 && config.rows == 43 &&
+	    config.max_ports_present && config.max_ports == 4);
+	assert(virtio_console_config_decode(wire, 4,
+	    VIRTIO_CONSOLE_METADATA_MULTIPORT, &config) == EINVAL &&
+	    config.size_present && config.max_ports == 4);
 
 	virtio_console_core_init(&core);
 	assert(virtio_console_core_status(&core, &status) == 0 &&
