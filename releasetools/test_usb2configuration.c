@@ -87,6 +87,7 @@ int main(void)
 		7, 5, 0x02, 2, 64, 0, 0
 	};
 	struct usb2_cdc_ethernet_descriptor ethernet = { 0 };
+	struct usb2_cdc_ecm_group ecm = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -237,6 +238,22 @@ int main(void)
 	assert(usb2_find_cdc_ethernet_descriptor(cdc_acm,
 	    sizeof(cdc_acm), 0, 0, &ethernet) == USB2_UNSUPPORTED);
 	assert(ethernet.mac_string == 5 && ethernet.max_segment_size == 1514);
+	assert(usb2_find_cdc_ecm_group(cdc_ethernet, sizeof(cdc_ethernet),
+	    0, 0, 1, &ecm) == USB2_OK);
+	assert(ecm.control.number == 0 && ecm.data.number == 1 &&
+	    ecm.data.alternate == 1 && ecm.ethernet.max_segment_size == 1514);
+	assert(ecm.notification.address == 0x81 &&
+	    ecm.bulk_input.address == 0x82 && ecm.bulk_output.address == 0x02);
+	assert((ecm.notification.attributes & 3U) == 3 &&
+	    (ecm.bulk_input.attributes & 3U) == 2 &&
+	    ecm.bulk_input.max_packet_size == 64 &&
+	    ecm.bulk_output.max_packet_size == 64);
+	/* Idle alternate zero is not a classified active data group. */
+	assert(usb2_find_cdc_ecm_group(cdc_ethernet, sizeof(cdc_ethernet),
+	    0, 0, 0, &ecm) == USB2_UNSUPPORTED);
+	assert(usb2_find_cdc_ecm_group(cdc_acm, sizeof(cdc_acm),
+	    0, 0, 1, &ecm) == USB2_UNSUPPORTED);
+	assert(ecm.data.alternate == 1 && ecm.bulk_input.address == 0x82);
 	puts("USB2 configuration, interface, endpoint, HID and CDC class metadata passed");
 	return 0;
 }

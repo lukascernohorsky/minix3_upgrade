@@ -392,6 +392,21 @@ usb2_find_hid_class_descriptor(const uint8_t *data, size_t length,
 	    data[found], out);
 }
 
+/* Single subordinate member Union, shared by ACM and ECM metadata. */
+static enum usb2_result
+decode_cdc_single_union(const uint8_t *data, unsigned size, unsigned control,
+    uint8_t *member)
+{
+	if (size < 5 || data[3] != control)
+		return USB2_TRANSFER;
+	if (size != 5)
+		return USB2_UNSUPPORTED;
+	if (data[4] == control)
+		return USB2_TRANSFER;
+	*member = data[4];
+	return USB2_OK;
+}
+
 /* CDC functional descriptors are interface-scoped, not configuration-wide.
  * A single-member Union identifies the associated data interface number;
  * its default alternate must describe the CDC data class. Capabilities
@@ -445,14 +460,12 @@ usb2_find_cdc_acm(const uint8_t *data, size_t length, unsigned number,
 			acm = 1;
 			break;
 		case 6:	/* Union (one subordinate interface only) */
-			if (union_seen || data[pos] < 5 ||
-			    data[pos + 3] != number)
+			if (union_seen)
 				return USB2_TRANSFER;
-			if (data[pos] != 5)
-				return USB2_UNSUPPORTED;
-			meta.data_interface = data[pos + 4];
-			if (meta.data_interface == number)
-				return USB2_TRANSFER;
+			result = decode_cdc_single_union(data + pos, data[pos],
+			    number, &meta.data_interface);
+			if (result != USB2_OK)
+				return result;
 			union_seen = 1;
 			break;
 		default:
@@ -545,5 +558,103 @@ usb2_find_cdc_ethernet_descriptor(const uint8_t *data, size_t length,
 	if (!found)
 		return USB2_NOT_FOUND;
 	*out = desc;
+	return USB2_OK;
+}
+
+/* Classify the conventional ECM endpoint roles from a complete, stable
+ * descriptor snapshot. This does not select or enable an alternate,
+ * negotiate a link, or configure the host controller.
+ */
+static int
+cdc_endpoint_kind(const struct usb2_endpoint_descriptor *ep, unsigned type)
+{
+	return (ep->attributes & 3U) == type && !(ep->address & 0x70U) &&
+	    (ep->address & 0x0fU) && (ep->max_packet_size & 0x7ffU);
+}
+
+enum usb2_result
+usb2_find_cdc_ecm_group(const uint8_t *data, size_t length, unsigned control,
+    unsigned control_alt, unsigned data_alt, struct usb2_cdc_ecm_group *out)
+{
+	struct usb2_cdc_ecm_group group = { 0 };
+	struct usb2_interface_descriptor idle;
+	struct usb2_endpoint_descriptor ep;
+	size_t first, last, pos;
+	uint8_t member = 0;
+	unsigned union_seen = 0, index, input_count = 0, output_count = 0;
+	enum usb2_result result;
+
+	if (!out || data_alt > UINT8_MAX)
+		return USB2_INVALID;
+	/* Alternate zero is the conventional idle data interface. */
+	if (!data_alt)
+		return USB2_UNSUPPORTED;
+	result = usb2_find_cdc_ethernet_descriptor(data, length, control,
+	    control_alt, &group.ethernet);
+	if (result != USB2_OK)
+		return result;
+	result = find_interface_span(data, length, control, control_alt,
+	    &first, &last);
+	if (result != USB2_OK)
+		return result;
+	for (pos = first + data[first]; pos < last; pos += data[pos]) {
+		if (data[pos + 1] != 0x24U || data[pos] < 3 ||
+		    data[pos + 2] != 6)
+			continue;
+		if (union_seen)
+			return USB2_TRANSFER;
+		result = decode_cdc_single_union(data + pos, data[pos], control,
+		    &member);
+		if (result != USB2_OK)
+			return result;
+		union_seen = 1;
+	}
+	if (!union_seen)
+		return USB2_NOT_FOUND;
+
+	result = usb2_find_interface(data, length, control, control_alt,
+	    &group.control);
+	if (result != USB2_OK)
+		return result;
+	result = usb2_find_interface(data, length, member, 0, &idle);
+	if (result != USB2_OK)
+		return result;
+	result = usb2_find_interface(data, length, member, data_alt, &group.data);
+	if (result != USB2_OK)
+		return result;
+	if (group.control.endpoints != 1 || idle.interface_class != 0x0a ||
+	    idle.endpoints != 0 || group.data.interface_class != 0x0a ||
+	    group.data.endpoints != 2)
+		return USB2_UNSUPPORTED;
+
+	result = usb2_find_endpoint(data, length, control, control_alt, 0,
+	    &group.notification);
+	if (result != USB2_OK)
+		return result;
+	if (!cdc_endpoint_kind(&group.notification, 3) ||
+	    !(group.notification.address & 0x80U) || !group.notification.interval)
+		return USB2_UNSUPPORTED;
+
+	for (index = 0; index < group.data.endpoints; index++) {
+		result = usb2_find_endpoint(data, length, member, data_alt, index,
+		    &ep);
+		if (result != USB2_OK)
+			return result;
+		if (!cdc_endpoint_kind(&ep, 2))
+			return USB2_UNSUPPORTED;
+		if (ep.address & 0x80U) {
+			if (++input_count != 1)
+				return USB2_UNSUPPORTED;
+			group.bulk_input = ep;
+		} else {
+			if (++output_count != 1)
+				return USB2_UNSUPPORTED;
+			group.bulk_output = ep;
+		}
+	}
+	if (input_count != 1 || output_count != 1 ||
+	    group.notification.address == group.bulk_input.address)
+		return USB2_UNSUPPORTED;
+	*out = group;
 	return USB2_OK;
 }

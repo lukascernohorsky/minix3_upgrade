@@ -223,6 +223,19 @@ enum usb2_result usb2_decode_cdc_ethernet_descriptor(const uint8_t *, size_t,
 enum usb2_result usb2_find_cdc_ethernet_descriptor(const uint8_t *, size_t,
 	unsigned, unsigned, struct usb2_cdc_ethernet_descriptor *);
 
+/* Narrow ECM function group metadata for a single control/data Union,
+ * idle data alternate zero and one explicit nonzero data alternate.
+ * Endpoint descriptors are raw advertised fields, not transfer setup.
+ */
+struct usb2_cdc_ecm_group {
+	struct usb2_cdc_ethernet_descriptor ethernet;
+	struct usb2_interface_descriptor control, data;
+	struct usb2_endpoint_descriptor notification, bulk_input, bulk_output;
+};
+
+enum usb2_result usb2_find_cdc_ecm_group(const uint8_t *, size_t,
+	unsigned, unsigned, unsigned, struct usb2_cdc_ecm_group *);
+
 /* Narrow fixed-format HID boot-protocol support, independent of the
  * transport. A candidate is metadata only; boot protocol must actually
  * be established before decoding input. No input event delivery.

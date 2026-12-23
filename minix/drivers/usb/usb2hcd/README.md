@@ -615,6 +615,21 @@ NetBSD 11 `sys/dev/usb/usbcdc.h`
 (`654655e59c0a07a220db08a3e12954e2dd33b064`).
 No real network activity, device requests, transfer, DMA or IRQ is added.
 
+## Stage 23: CDC ECM endpoint-group metadata
+
+A narrow standard ECM profile can now be classified from a complete
+CPU-owned configuration snapshot. The helper shares the existing ACM
+single-member Union decoder, checks the exact communication interface,
+and relates it to an idle data alternate zero and the caller's explicit
+nonzero data alternate. It describes one interrupt-IN notification
+endpoint and one bulk-IN/bulk-OUT pair; endpoint descriptors remain raw
+metadata without speed, scheduling or controller configuration decisions.
+A conventional ECM communication/data-alternate fixture verifies the
+advertised roles and distinguishes the idle alternate and unrelated ACM
+function. Other layouts remain outside this narrow profile. It does not
+select the alternate, bind a network interface, request any device
+operation, generate packets, activate transfers, DMA or IRQ.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run
