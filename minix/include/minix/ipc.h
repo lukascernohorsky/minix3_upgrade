@@ -1228,9 +1228,16 @@ _ASSERT_MSG_SIZE(mess_lc_vm_brk);
 
 typedef struct {
 	endpoint_t	endpt;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	void		*addr;
 	void		*ret_addr;
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t		padding[44];
+#endif
 } mess_lc_vm_getphys;
 _ASSERT_MSG_SIZE(mess_lc_vm_getphys);
 
@@ -1402,7 +1409,11 @@ typedef struct {
 	size_t		offset;
 	void		*address;
 	size_t		bytes;
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lsys_kern_safecopy;
 _ASSERT_MSG_SIZE(mess_lsys_kern_safecopy);
 
@@ -1444,13 +1455,23 @@ _ASSERT_MSG_SIZE(mess_lsys_krn_sys_clear);
 
 typedef struct {
 	endpoint_t src_endpt;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes src_addr;
 	endpoint_t dst_endpt;
+#ifdef __LP64__
+	uint8_t align64_1[4];
+#endif
 	vir_bytes dst_addr;
 	phys_bytes nr_bytes;
 	int flags;
 
+#ifdef __LP64__
+	uint8_t padding[12];
+#else
 	uint8_t padding[32];
+#endif
 } mess_lsys_krn_sys_copy;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_copy);
 
@@ -1536,7 +1557,11 @@ typedef struct {
 	unsigned long pattern;
 	endpoint_t process;
 
+#ifdef __LP64__
+	uint8_t padding[28];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lsys_krn_sys_memset;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_memset);
 
@@ -1660,7 +1685,11 @@ typedef struct {
 	endpoint_t dst_endpt;
 	int nr_bytes;
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lsys_krn_sys_umap;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_umap);
 
@@ -1676,21 +1705,35 @@ _ASSERT_MSG_SIZE(mess_lsys_krn_sys_vdevio);
 
 typedef struct {
 	endpoint_t endpt;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	vir_bytes vaddr;			/* struct vumap_vir * */
 	int vcount;
+#ifdef __LP64__
+	uint8_t align64_1[4];
+#endif
 	vir_bytes paddr;			/* struct vumap_phys * */
 	int pmax;
 	int access;
 	size_t offset;
 
+#ifdef __LP64__
+	uint8_t padding[8];
+#else
 	uint8_t padding[28];
+#endif
 } mess_lsys_krn_sys_vumap;
 _ASSERT_MSG_SIZE(mess_lsys_krn_sys_vumap);
 
 typedef struct {
 	void		*vec_addr;
 	int		vec_size;
+#ifdef __LP64__
+	uint8_t padding[44];
+#else
 	uint8_t padding[48];
+#endif
 } mess_lsys_kern_vsafecopy;
 _ASSERT_MSG_SIZE(mess_lsys_kern_vsafecopy);
 
@@ -1859,10 +1902,17 @@ _ASSERT_MSG_SIZE(mess_lsys_vm_info);
 
 typedef struct {
 	endpoint_t	ep;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	phys_bytes	phaddr;
 	size_t		len;
 	void		*reply;
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t		padding[40];
+#endif
 } mess_lsys_vm_map_phys;
 _ASSERT_MSG_SIZE(mess_lsys_vm_map_phys);
 
@@ -1884,8 +1934,15 @@ _ASSERT_MSG_SIZE(mess_lsys_vm_rusage);
 
 typedef struct {
 	endpoint_t	ep;
+#ifdef __LP64__
+	uint8_t align64_0[4];
+#endif
 	void		*vaddr;
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t		padding[48];
+#endif
 } mess_lsys_vm_unmap_phys;
 _ASSERT_MSG_SIZE(mess_lsys_vm_unmap_phys);
 
@@ -1904,7 +1961,11 @@ typedef struct {
 	void		*src_addr;
 	size_t		size;
 	void		*ret_addr;
+#ifdef __LP64__
+	uint8_t padding[16];
+#else
 	uint8_t		padding[32];
+#endif
 } mess_lsys_vm_vmremap;
 _ASSERT_MSG_SIZE(mess_lsys_vm_vmremap);
 

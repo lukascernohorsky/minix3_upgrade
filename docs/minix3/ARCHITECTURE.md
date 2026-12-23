@@ -295,6 +295,19 @@ the production 56-byte payload assertions and complete i386 header test
 are unchanged. Fitting the envelope alone does not qualify every field
 or caller, and the complete native message ABI remains unqualified.
 
+Ten more ordinary memory-operation IPC definitions now use native-width
+addresses and byte lengths for VM mapping/unmapping/remapping, address
+queries, scalar/vector copy and memory fill/map requests. Existing
+endpoint/grant IDs and explicitly fixed-width counters retain their
+32-bit widths; every i386 field offset is unchanged. This is a data
+layout migration only; kernel authorization, memory-management semantics,
+DMA and behavior of target services are unchanged and are not qualified
+by these host checks. The permanent census now records 256/256 i386
+payloads fitting in 56 bytes, 226/256 amd64 payloads fitting, and 30
+exact tracked size exceptions. There are 101 selected layout/offset
+checks (98 migrated, one already native, two incompatible) and 80
+actual i386 production consumer compilations.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

@@ -296,6 +296,20 @@ testu; produkční aserce 56bajtového payloadu i test celé i386 hlavičky
 jsou nezměněny. Samotné dodržení velikosti neznamená kvalifikaci všech
 položek a volajících a celé nativní ABI zprávy zbývá kvalifikovat.
 
+Deset dalších běžných IPC definic paměťových operací nyní používá
+nativní šířku adres a bajtových délek pro mapování/odmapování/remapování
+VM, adresní dotazy, skalární/vektorové kopírování a požadavky na
+vyplnění/mapování paměti. Stávající ID endpointů a grantů i explicitně
+pevně široké čítače zůstávají 32bitové; všechny offsety i386 se zachovaly.
+Jde pouze o migraci datového rozložení; autorizace jádra, sémantika
+správy paměti, DMA ani chování cílových služeb se nemění a těmito
+hostitelskými kontrolami nejsou kvalifikovány. Trvalý census nyní
+eviduje 256/256 vyhovujících 56bajtových payloadů i386, 226/256
+vyhovujících amd64 a 30 přesně sledovaných velikostních výjimek.
+Celkem je 101 vybraných kontrol rozložení/offsetů (98 migrovaných,
+jedno dříve nativní, dvě nekompatibilní) a 80 překladů skutečných
+produkčních klientů i386.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
