@@ -6,7 +6,7 @@
 
 ## 1. Host and source checkout
 
-The reference host is **Ubuntu 22.04 on amd64**, as used by GitHub Actions. The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
+The reproducible recipe below describes the earlier verified Ubuntu 22.04 amd64 host. New GitHub Actions candidates use **Ubuntu 24.04 LTS on amd64** with matching 4 MiB OVMF firmware. The first attempt on the new host, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), stopped before building because the reinstall matrix fixture still expected the old OVMF file names. Full qualification remains outstanding. The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
 
 Allow space for the source tree, the adjacent object directory and several large images. Plan for tens of GiB free; this is not a measured minimum. The build downloads dependencies and Binutils and Texinfo sources. Use `sudo` only for installing host packages, not to build MINIX.
 
@@ -112,3 +112,6 @@ gzip -1 -c minix_x86_usb.img > minix_x86_usb.img.gz
 This example covers the unified USB image. For other images, use the corresponding filenames in the checksum manifest. Record the commit and where the image came from. A checksum verifies that the file matches the manifest; it does not independently authenticate the publisher. [Test the image in QEMU](TESTING.md) before using it on a physical PC.
 
 Sources: [reference workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml) and [UEFI USB builder](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/releasetools/build_minix_uefi_usb.sh).
+
+
+Latest fully verified i386 checkpoint: [CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113), commit `ef00fc47dbb45ac85d0a196c139ded0420b527b1`. The historical recipe above retains its original pinned snapshot; it does not claim that a build on Ubuntu 24.04 has already passed.

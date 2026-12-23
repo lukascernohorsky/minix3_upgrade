@@ -13,19 +13,19 @@ mapování přes IOMMU, více front a síťové offloady nejsou zde ověřeny.
 ## QEMU
 
 Použijte raw obraz nainstalovaného systému ze stejného sestavení a
-odpovídající dvojici OVMF CODE/VARS. Test používá dočasný snapshot disku
+odpovídající dvojici OVMF CODE/VARS. Příklad používá názvy 4MiB firmware z Ubuntu 24.04; přechod na tohoto hostitele zatím není úplně ověřen. Na starším hostiteli nahraď oba soubory odpovídající dvojicí, nekombinuj různé velikosti firmware. Test používá dočasný snapshot disku
 a izolovanou virtuální síť. Ověřuje start, zápis do souborového systému,
 POSIX testy a dostupnost brány virtuální sítě QEMU.
 
 ```sh
 work=$(mktemp -d)
-cp /usr/share/OVMF/OVMF_VARS.fd "$work/legacy-vars.fd"
-cp /usr/share/OVMF/OVMF_VARS.fd "$work/modern-vars.fd"
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/legacy-vars.fd"
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/modern-vars.fd"
 python3 releasetools/test_minix_uefi.py --virtio --virtio-net \
-  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd \
   "$work/legacy-vars.fd" "$work/legacy"
 python3 releasetools/test_minix_uefi.py --virtio --virtio-net --virtio-modern \
-  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd \
   "$work/modern-vars.fd" "$work/modern"
 ```
 

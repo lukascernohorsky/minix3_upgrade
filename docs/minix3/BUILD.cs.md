@@ -6,7 +6,7 @@
 
 ## 1. Hostitelský systém a zdrojové kódy
 
-Referenční host pro tento postup je **Ubuntu 22.04, amd64** jako v GitHub Actions. Cíl je **MINIX i386**. Pro x64 EFI část je potřeba hostitelský 64bitový překladač, binutils a GNU-EFI. Na FreeBSD je pro stejný postup nejjistější Ubuntu ve VM. Nativní FreeBSD sestavení zde není ověřeno; pouhé nahrazení `apt` za `pkg` nestačí, protože příprava obrazů očekává i GNU nástroje.
+Reprodukovatelný postup níže popisuje dříve ověřený host Ubuntu 22.04 amd64. Nové kandidáty GitHub Actions používají **Ubuntu 24.04 LTS, amd64** s odpovídajícími obrazy OVMF 4 MiB. První pokus na novém hostu, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), se zastavil před sestavením, protože test matice přeinstalace stále očekával staré názvy souborů OVMF. Úplná kvalifikace zbývá. Cíl je **MINIX i386**. Pro x64 EFI část je potřeba hostitelský 64bitový překladač, binutils a GNU-EFI. Na FreeBSD je pro stejný postup nejjistější Ubuntu ve VM. Nativní FreeBSD sestavení zde není ověřeno; pouhé nahrazení `apt` za `pkg` nestačí, protože příprava obrazů očekává i GNU nástroje.
 
 Připrav dost místa na zdrojový strom, vedlejší adresář s buildem i několik velkých obrazů. Pro celý postup plánuj desítky GiB volného místa; nejde o změřené minimum. K sestavení jsou potřeba stahované závislosti a zdroje Binutils a Texinfo. Nepoužívej `sudo` pro vlastní build.
 
@@ -112,3 +112,6 @@ gzip -1 -c minix_x86_usb.img > minix_x86_usb.img.gz
 Příklad je pro jednotný USB obraz; pro jinou sadu vytvoř soupis s odpovídajícími názvy. Zaznamenej commit a původ obrazu. Kontrolní součet potvrzuje shodu se soupisem, ne nezávislou pravost vydavatele. Po sestavení proveď alespoň [test startu v QEMU](TESTING.cs.md), než obraz použiješ na fyzickém PC.
 
 Zdroj: [workflow referenčního běhu](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml) a [skript pro UEFI USB](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/releasetools/build_minix_uefi_usb.sh).
+
+
+Poslední plně ověřený bod i386: [CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113), commit `ef00fc47dbb45ac85d0a196c139ded0420b527b1`. Historický postup sestavení výše je zachován s původním přesným snapshotem a nepředstavuje tvrzení, že již proběhlo nové sestavení na Ubuntu 24.04.

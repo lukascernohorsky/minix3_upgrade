@@ -17,6 +17,7 @@ Vývojová větev MINIXu 3 s přechodem na uživatelské prostředí NetBSD 11. 
 | Soubor po rozbalení | K čemu je | Čím není |
 | --- | --- | --- |
 | `minix_x86_usb.img` | Jednotný instalační USB obraz pro x64 UEFI, výchozí obrazovka a klávesnice; v nabídce lze zvolit sériovou konzoli. | Není to obraz pro Legacy BIOS |
+| `minix_x86_usb_bios.img` | Experimentální instalační USB pro Legacy BIOS (Eee PC, Atom N270/2 GiB). | Není to obraz pro UEFI ani ověření nativního USB ovladače. |
 | `minix_x86_uefi.iso` | Instalační CD/DVD nebo virtuální optická mechanika pro x64 UEFI | Není to USB obraz |
 | `minix_x86.iso` | Instalační CD/DVD nebo virtuální optická mechanika pro Legacy BIOS | Není to UEFI ani USB obraz |
 | `minix_x86.img`, `minix_x86_uefi.img` | Předem sestavené systémové disky hlavně pro VM a vývoj; první pro BIOS, druhý pro BIOS i UEFI | Nejsou to instalační USB |
@@ -25,16 +26,21 @@ Obrazy sestav podle návodu nebo vyber dokončený běh v [GitHub Actions](https
 
 ## Co je ověřené
 
-Referenční vývojový bod [`stable/ci-2026-12-22`](https://github.com/lukascernohorsky/minix3_upgrade/tree/stable/ci-2026-12-22) (`6af8c58`) prošel [CI #96](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441): 14/14 úloh (bez přeskočené požadované testovací větve).
+Referenční vývojový bod [`stable/ci-2026-12-23-105`](https://github.com/lukascernohorsky/minix3_upgrade/tree/stable/ci-2026-12-23-105) (`ef00fc4`) prošel [CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113): 19/19 úloh (bez přeskočené požadované testovací větve).
 
 - BIOS a UEFI v samostatných paralelních úlohách, instalace z ISO a start instalovaného systému na IDE/SATA.
 - Čistá instalace USB → SATA/AHCI, přeinstalace MBR a GPT (R zachová /home, F jej formátuje), start po přemístění disku a ochrany instalátoru.
 - Obě konzole na stejném USB obrazu, obraz a emulovaná klávesnice i po instalaci.
 - POSIX, testy VM, C/C++, paralelní procesy, restart služby random, ACPI vypnutí a SMP s 2/4/8 CPU.
-- [Ověřený USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17543557905) a [HDD/ISO obrazy](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17545491424). Artefakty mohou expirovat.
+- [Ověřený USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665035792) a [HDD/ISO obrazy](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17668440664). Artefakty mohou expirovat.
+- [Experimentální BIOS USB pro Eee PC 1000H](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665145237); profil Atom N270/2 GiB prošel v QEMU, fyzický stroj ještě ne.
 
 QEMU není ověření konkrétního fyzického počítače. Vestavěná klávesnice, USB klávesnice a obrazový výstup na reálném stroji se musí prověřit zvlášť. UEFI USB instalátor běží z RAM; nedokazuje obecnou podporu USB disků za běhu MINIXu ani hotový boot z NVMe.
 
 **Při prvním fyzickém startu nespouštěj instalátor.** Ověř přihlášení z USB a teprve poté zkoušej instalaci na samostatný prázdný SATA SSD. [Podrobný postup](docs/minix3/INSTALL.cs.md).
 
-Příkazy jsou sladěné se [zdrojovým snapshotem `6af8c58`](https://github.com/lukascernohorsky/minix3_upgrade/tree/6af8c58f98307fc1b381f20e5032209c0ca05d55). Je to vývojový bod, ne označení stabilního vydání.
+Podrobný postup sestavení uvádí svůj historický zdrojový snapshot; posledním plně ověřeným bodem i386 je `ef00fc4`.
+
+
+### Rozpracovaná kvalifikace
+[CI #106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) dokončilo 18/19 úloh včetně acceptance, avšak finální balení ISO/HDD bylo zrušeno; nejde o nový stabilní bod. [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) selhalo v kontrole testovacích skriptů před sestavením, protože očekávaly staré názvy souborů OVMF; běhové testy OS se nespustily. Ubuntu 24.04 zatím není kvalifikováno. Nativní amd64 je oddělený vývojový port a jeho experimentální boot test není celý běžící MINIX.
