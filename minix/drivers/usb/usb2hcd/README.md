@@ -571,6 +571,19 @@ The same production decoder participates in the independent ELF32/ELF64
 class-core link comparison. No live notification delivery, requests,
 line control, transfer, DMA or IRQ is added.
 
+## Stage 20: normalized boot HID keyboard snapshot metadata
+
+The boot keyboard report decoder returns the six raw usage slots and
+modifier bitmap. A separate pure normalization helper now accepts the
+same CPU-owned snapshot, reuses the established boot report decoder,
+omits empty slots, coalesces duplicate usages and sorts the remaining
+values. Modifier bits remain separate; the helper keeps no previous
+report, emits no input event and does not translate usages to characters.
+Ordinary fixtures cover an idle report, two usages in different slot
+orders, repeated usage, and six occupied slots. The existing rollover
+status refusal is preserved, rather than inventing a partial snapshot.
+No input delivery, device request, transfer, DMA or IRQ is added.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run

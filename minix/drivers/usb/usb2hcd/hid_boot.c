@@ -99,6 +99,43 @@ usb2_hid_decode_boot_keyboard(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+enum usb2_result
+usb2_hid_decode_boot_key_set(const uint8_t *data, size_t length,
+    struct usb2_hid_boot_key_set *out)
+{
+	struct usb2_hid_boot_keyboard report;
+	struct usb2_hid_boot_key_set set = { 0 };
+	unsigned i, pos, cursor;
+	uint8_t usage;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = usb2_hid_decode_boot_keyboard(data, length, &report);
+	if (result != USB2_OK)
+		return result;
+
+	set.modifiers = report.modifiers;
+	for (i = 0; i < USB2_HID_BOOT_KEY_SLOTS; i++) {
+		usage = report.usages[i];
+		if (!usage)
+			continue;
+
+		for (pos = 0; pos < set.count && set.usages[pos] < usage; pos++)
+			;
+		if (pos < set.count && set.usages[pos] == usage)
+			continue;
+		if (set.count >= USB2_HID_BOOT_KEY_SLOTS)
+			return USB2_TRANSFER;
+		for (cursor = set.count; cursor > pos; cursor--)
+			set.usages[cursor] = set.usages[cursor - 1];
+		set.usages[pos] = usage;
+		set.count++;
+	}
+	*out = set;
+	return USB2_OK;
+}
+
 static int16_t
 signed_byte(uint8_t v)
 {
