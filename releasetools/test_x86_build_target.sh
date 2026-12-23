@@ -1284,6 +1284,14 @@ OFF(mess_lc_mib_sysctl, namep, 20, 40);
 WIDTH(mess_lc_mib_sysctl, namep);
 OFF(mess_lc_mib_sysctl, name, 24, 48);
 FIXED_WIDTH(mess_lc_mib_sysctl, name, 256);
+OFF(mess_3, m3i1, 0, 0);
+FIXED_WIDTH(mess_3, m3i1, 32);
+OFF(mess_3, m3i2, 4, 4);
+FIXED_WIDTH(mess_3, m3i2, 32);
+OFF(mess_3, m3p1, 8, 8);
+WIDTH(mess_3, m3p1);
+OFF(mess_3, m3ca1, 12, 16);
+FIXED_WIDTH(mess_3, m3ca1, 352);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -1363,7 +1371,7 @@ echo 'IPC size census: i386 256/256 fit; amd64 249/256 fit, 7 exact tracked exce
 # reference, protocol number or production declarations are changed.
 grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h > "$work/proposed-envelope.h"
 grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h >> "$work/proposed-envelope.h"
-for candidate in path mount lookup sysctl; do
+for candidate in path mount lookup sysctl legacy3; do
     for bits in 32 64; do
         inc="$work/include"
         [ "$bits" = 32 ] || inc="$work/include64"
@@ -1494,7 +1502,8 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/lib/libc/sys/open.c \
     minix/servers/vfs/protect.c \
     minix/servers/vfs/utility.c \
-    minix/lib/libc/sys/mount.c; do
+    minix/lib/libc/sys/mount.c \
+    minix/lib/libusb/usb.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM -Iminix/lib/libsys ;; esac
     case "$src" in minix/lib/libexec/*) set -- -Iminix/lib/libexec ;; esac

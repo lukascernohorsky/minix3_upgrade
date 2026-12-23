@@ -464,6 +464,27 @@ No runtime protocol or reference semantics have been assigned. Four
 of seven oversized layouts now have review-only representations;
 production size census remains 249/256 amd64 and 256/256 i386.
 
+A fifth review-only candidate covers generic legacy type 3. Its fixed
+64-byte data record preserves both 32-bit signed integers, the full
+64-bit pointer value, and all 44 inline bytes; a 56-byte descriptor
+shape has a reserved unassigned reference. The fixture checks the
+actual ELF32 and ELF64 layout and host byte preservation without
+dereferencing any value. The original type remains 56 bytes i386
+and 64 amd64, and the already counted layout now has explicit field
+offset and width checks. The existing IPC alias for the USB
+registration name leads to the real i386 libusb source, now also
+compiled, increasing the existing consumer suite to 126. No USB
+operation, new protocol, production layout or authority is activated.
+
+Before a native representation for this generic type is chosen,
+review every actual named use, including aliases, and prefer
+message-specific semantics over assigning a single meaning to all
+generic fields. Review ownership, lifetime, existing authority and
+completion/error handling for each actual sender and receiver.
+Five of seven oversized types now have review-only representations,
+not production migrations: census unchanged at 249/256 amd64 and
+256/256 i386; 128 selected layout checks and 126 i386 consumers.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing
