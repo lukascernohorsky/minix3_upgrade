@@ -1013,3 +1013,85 @@ C_RADIX_RUN
     "$work/a64l64.o" "$work/l64a64.o" -o "$work/radix64-runtime"
 "$work/radix64-runtime"
 echo 'Actual ELF32/ELF64 libc radix-64 number conversion and native 32-bit-representation host smoke passed'
+
+# Public native-width bit scans and population counts. Use the actual
+# production implementations on both data models and public declarations
+# (no local declarations or builtin-only substitution).
+for target in "32 i386" "64 amd64"; do
+    set -- $target
+    for src in ffs ffsl ffsll popcount32 popcount64; do
+        "${CC:-cc}" -m"$1" -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding -fno-builtin \
+            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+            -I"$work/$2" -Iminix/include -Iinclude -Isys \
+            -c "common/lib/libc/string/$src.c" -o "$work/$src$1.o"
+        LC_ALL=C "${READELF:-readelf}" -h "$work/$src$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    done
+    cat > "$work/bit-width.c" <<'C_BIT_WIDTH'
+#include <sys/types.h>
+#include <limits.h>
+#include <strings.h>
+_Static_assert(sizeof(long)*CHAR_BIT == TEST_BITS, "native long");
+_Static_assert(sizeof(long long)*CHAR_BIT == 64, "long long width");
+int (*bit_scan_long)(long) = ffsl;
+int (*bit_scan_ll)(long long) = ffsll;
+unsigned int (*bit_count_long)(unsigned long) = popcountl;
+unsigned int (*bit_count_ll)(unsigned long long) = popcountll;
+C_BIT_WIDTH
+    "${CC:-cc}" -m"$1" -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding -fno-builtin \
+        -DTEST_BITS="$1" -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c "$work/bit-width.c" -o "$work/bit-width$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/bit-width$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+    printf '#include <strings.h>\nint (*long_scan)(long) = ffsl;\nint (*ll_scan)(long long) = ffsll;\n' | \
+        "${CC:-cc}" -m"$1" -x c -std=gnu99 -Werror -Wall -Wextra -ffreestanding -fno-builtin \
+        -D__minix -D__NetBSD__ -D_MINIX -D_XOPEN_SOURCE=800 \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -c - -o "$work/bit-xopen$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/bit-xopen$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+done
+
+cat > "$work/bit-runtime.c" <<'C_BIT_RUN'
+#include <sys/types.h>
+#include <limits.h>
+#include <strings.h>
+
+/* Force library calls rather than compiler builtin folding. */
+int (*volatile first_int)(int) = ffs;
+int (*volatile first_long)(long) = ffsl;
+int (*volatile first_ll)(long long) = ffsll;
+unsigned int (*volatile count32)(uint32_t) = popcount32;
+unsigned int (*volatile count64)(uint64_t) = popcount64;
+unsigned int (*volatile count_long)(unsigned long) = popcountl;
+unsigned int (*volatile count_ll)(unsigned long long) = popcountll;
+
+int main(void)
+{
+    if (first_int(0) != 0 || first_int(1) != 1 ||
+        first_int(INT_MIN) != 32 || first_long(0) != 0 ||
+        first_ll(0) != 0)
+        return 1;
+    if (first_long(1L << 40) != 41 || first_long(LONG_MIN) != 64 ||
+        first_ll(1LL << 55) != 56 || first_ll(LLONG_MIN) != 64)
+        return 2;
+    if (count32(0) != 0 || count32(UINT32_C(0x80000001)) != 2 ||
+        count32(UINT32_MAX) != 32 || count64(0) != 0 ||
+        count64(UINT64_C(0x8000000100000001)) != 3 ||
+        count64(UINT64_MAX) != 64)
+        return 3;
+    if (count_long(1UL << 50) != 1 ||
+        count_long(ULONG_MAX) != sizeof(unsigned long)*CHAR_BIT ||
+        count_ll(1ULL << 59) != 1 ||
+        count_ll(ULLONG_MAX) != sizeof(unsigned long long)*CHAR_BIT)
+        return 4;
+    return 0;
+}
+C_BIT_RUN
+"${CC:-cc}" -m64 -std=gnu99 -O2 -Werror -Wall -Wextra -ffreestanding -fno-builtin \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/bit-runtime.c" -o "$work/bit-runtime.o"
+"${CC:-cc}" -m64 "$work/bit-runtime.o" \
+    "$work/ffs64.o" "$work/ffsl64.o" "$work/ffsll64.o" \
+    "$work/popcount3264.o" "$work/popcount6464.o" -o "$work/bit-runtime"
+"$work/bit-runtime"
+echo 'Actual ELF32/ELF64 public bit-scan and population-count library objects and native numeric smoke passed'

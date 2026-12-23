@@ -576,6 +576,20 @@ No file, IPC or privileged operation is performed. The manpage
 now explains the fixed representation. IPC census and runtime
 gate remain unchanged.
 
+The public `strings.h` now declares the existing `ffsl` and
+`ffsll` library functions under the same NetBSD-source/XSI feature
+gate as the pinned NetBSD 11 header (654655e59c0a07a220db08a3e12954e2dd33b064).
+No function signature or i386 ABI changes. Actual optimized libc
+`ffs`, `ffsl`, `ffsll`, `popcount32` and `popcount64` sources
+compile against target headers as ELF32 and ELF64. Public native
+function types are compiled in both models, including X/Open 800
+visibility; native host smoke invokes the actual ELF64 functions
+without compiler builtin substitution, checks ordinary values above
+bit 31, the signed high bit, zero, full-width population counts and
+native-width aliases. No hardware instruction availability, target
+IPC, privilege or kernel runtime is assumed or exercised.
+Production IPC census and runtime gate remain unchanged.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

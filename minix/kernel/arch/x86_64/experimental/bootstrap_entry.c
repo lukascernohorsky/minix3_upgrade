@@ -104,12 +104,20 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE, &inventory) != 0 ||
         !inventory.region_count)
         halt();
-    if (serial_marker("NATIVE ENTRY ABI") != 0 ||
-        serial_marker("FIRMWARE MEMORY INVENTORY") != 0 ||
-        serial_marker("NORMALIZED MEMORY REGIONS") != 0 ||
-        serial_marker("OWNED REGION PLAN") != 0 ||
-        serial_marker("OWNED STACK AND MAP") != 0)
-        halt();
+    /* All five preceding invariants have been established. A packed,
+     * NUL-separated literal preserves their exact order and avoids storing
+     * relocated string pointers in the one-page payload. */
+    const char *marker = "NATIVE ENTRY ABI\0"
+        "FIRMWARE MEMORY INVENTORY\0"
+        "NORMALIZED MEMORY REGIONS\0"
+        "OWNED REGION PLAN\0"
+        "OWNED STACK AND MAP";
+    for (unsigned i = 0; i < 5; ++i) {
+        if (serial_marker(marker) != 0)
+            halt();
+        while (*marker++)
+            ;
+    }
     struct amd64_bootstrap_cpu_features cpu;
     if (amd64_bootstrap_cpu_probe(&cpu) != 0 ||
         !amd64_bootstrap_cpu_range(&cpu, info->code_base, SMOKE_PAGE_SIZE) ||
@@ -119,6 +127,8 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     struct amd64_bootstrap_memory_accounting accounting;
     if (amd64_bootstrap_memory_account(&inventory, cpu.physical_limit, &accounting) != 0 ||
         accounting.below_4g_pages + accounting.at_or_above_4g_pages != inventory.conventional_pages ||
+        !accounting.largest_region_pages ||
+        accounting.largest_region_pages > inventory.conventional_pages ||
         serial_marker("PHYSICAL MEMORY ACCOUNTING") != 0)
         halt();
     uint64_t cpu_area = layout.cpu_base;

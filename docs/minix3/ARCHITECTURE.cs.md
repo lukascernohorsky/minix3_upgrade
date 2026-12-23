@@ -594,6 +594,23 @@ reentrantní výstupní funkci. Neprovádí přístup k souborům,
 IPC ani privilegované operace. Manuál nyní vysvětluje pevnou
 reprezentaci. Census IPC a omezení běhu se nemění.
 
+Veřejná hlavička `strings.h` nyní deklaruje stávající
+funkce knihovny `ffsl` a `ffsll` pod stejnou podmínkou
+zdroje NetBSD a XSI jako připnutá hlavička NetBSD 11
+(654655e59c0a07a220db08a3e12954e2dd33b064). Nemění se žádná
+signatura funkce ani ABI i386. Skutečné optimalizované
+zdroje libc `ffs`, `ffsl`, `ffsll`, `popcount32`
+a `popcount64` se překládají s cílovými hlavičkami jako
+ELF32 a ELF64. Veřejné nativní typy funkcí se překládají
+v obou modelech včetně viditelnosti X/Open 800; nativní
+hostitelský test volá skutečné funkce ELF64 bez nahrazení
+vestavěnými funkcemi překladače, ověřuje běžné hodnoty
+nad bitem 31, nejvyšší bit se znaménkem, nulu, počty
+bitů v plné šířce a nativní aliasy. Test nepředpokládá
+ani neprovádí ověření dostupnosti hardwarových instrukcí,
+cílového IPC, oprávnění či běhu jádra. Produkční census
+IPC a omezení běhu se nemění.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

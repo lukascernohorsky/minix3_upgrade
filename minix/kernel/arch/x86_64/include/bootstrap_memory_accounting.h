@@ -6,6 +6,8 @@
 struct amd64_bootstrap_memory_accounting {
     uint64_t below_4g_pages;
     uint64_t at_or_above_4g_pages;
+    /* Largest normalized region, not a reservation or available allocation. */
+    uint64_t largest_region_pages;
 };
 
 /* Account normalized firmware metadata against the observed CPU limit.
