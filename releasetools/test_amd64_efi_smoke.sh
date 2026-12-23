@@ -23,14 +23,35 @@ cleanup()
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-# Build the same real code once as native ELF64 and link the freestanding
-# ELF executable and the UEFI-required PE32+ application separately.
-${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding \
-    -fno-stack-protector -fno-asynchronous-unwind-tables \
-    -fno-unwind-tables -fno-builtin -mno-red-zone -fpie -fno-ident \
+# Build a distinct position-independent ELF64 payload, then embed it in
+# the native EFI application. No arbitrary file input is accepted.
+compile()
+{
+    ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -ffreestanding \
+        -fno-stack-protector -fno-asynchronous-unwind-tables \
+        -fno-unwind-tables -fno-builtin -mno-red-zone -fpie -fno-ident "$@"
+}
+compile -c releasetools/amd64_boot_smoke/payload.c -o "$work/payload.o"
+${LD:-ld} -m elf_x86_64 -z max-page-size=4096 -nostdlib --fatal-warnings \
+    -T releasetools/amd64_boot_smoke/payload.lds -o "$work/payload.elf" "$work/payload.o"
+${READELF:-readelf} -h "$work/payload.elf" > "$work/payload.txt"
+grep -Eq 'Class:[[:space:]]+ELF64' "$work/payload.txt"
+grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64' "$work/payload.txt"
+grep -Eq 'Type:[[:space:]]+EXEC' "$work/payload.txt"
+${READELF:-readelf} -lW "$work/payload.elf" > "$work/payload-load.txt"
+[ "$(grep -c '^[[:space:]]*LOAD[[:space:]]' "$work/payload-load.txt")" -eq 1 ]
+! grep -Eq 'INTERP|DYNAMIC' "$work/payload-load.txt"
+${READELF:-readelf} -r "$work/payload.elf" > "$work/payload-relocs.txt"
+grep -Fq 'There are no relocations in this file.' "$work/payload-relocs.txt"
+${NM:-nm} -u "$work/payload.elf" > "$work/payload-undefined.txt"
+[ ! -s "$work/payload-undefined.txt" ]
+${CC:-cc} -m64 -c -x assembler-with-cpp "-DPAYLOAD_FILE=\"$work/payload.elf\"" \
+    releasetools/amd64_boot_smoke/embed.S -o "$work/embed.o"
+compile -fshort-wchar -DGNU_EFI_USE_MS_ABI \
+    -I sys/external/bsd/gnu-efi/dist/inc \
     -c releasetools/amd64_boot_smoke/entry.c -o "$work/entry.o"
 ${LD:-ld} -m elf_x86_64 -e efi_main -nostdlib --fatal-warnings \
-    -o "$work/entry.elf" "$work/entry.o"
+    -o "$work/entry.elf" "$work/entry.o" "$work/embed.o"
 ${READELF:-readelf} -h "$work/entry.elf" > "$work/elf.txt"
 grep -Eq 'Class:[[:space:]]+ELF64' "$work/elf.txt"
 grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64' "$work/elf.txt"
@@ -44,7 +65,7 @@ mkdir -p "$work/esp/EFI/BOOT"
 image="$work/esp/EFI/BOOT/BOOTX64.EFI"
 ${LD:-ld} -mi386pep --subsystem 10 --entry efi_main \
     --enable-reloc-section --no-insert-timestamp -nostdlib \
-    --fatal-warnings -o "$image" "$work/entry.o"
+    --fatal-warnings -o "$image" "$work/entry.o" "$work/embed.o"
 ${OBJDUMP:-objdump} -p "$image" > "$work/pe.txt"
 grep -Fq 'file format pei-x86-64' "$work/pe.txt"
 grep -Eq 'Magic[[:space:]]+020b' "$work/pe.txt"
@@ -52,7 +73,7 @@ grep -Eq 'Subsystem[[:space:]]+0000000a[[:space:]]+\(EFI application\)' "$work/p
 grep -Eq 'AddressOfEntryPoint[[:space:]]+0*[1-9a-fA-F][0-9a-fA-F]*' "$work/pe.txt"
 grep -Eq 'DIR64' "$work/pe.txt"
 ! grep -q 'DLL Name:' "$work/pe.txt"
-echo 'PASS: actual ELF64 x86-64 executable and PE32+ x86-64 EFI application (with DIR64 relocation)'
+echo 'PASS: separate relocation-free ELF64 payload, native ELF64 loader object and PE32+ EFI application'
 if [ "$mode" = --build-only ]; then
     echo 'Runtime not requested; EFI entry not yet executed.'
     exit 0
@@ -91,10 +112,16 @@ cp "$vars" "$work/vars.fd"
 qpid=$!
 count=0
 while [ "$count" -lt 90 ]; do
-    if [ -f "$work/serial.log" ] && tr -d '\r' < "$work/serial.log" | \
-        grep -Fxq 'MINIX AMD64 EFI SMOKE: ENTRY'; then
-        echo 'PASS: native EFI entry reached in QEMU (one vCPU)'
-        echo 'MINIX AMD64 EFI SMOKE: ENTRY'
+    if [ -f "$work/serial.log" ] && tr -d '\r' < "$work/serial.log" | awk '
+        $0 == "MINIX AMD64 EFI SMOKE: ENTRY" && state == 0 { state = 1; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: ENTRY" && state == 1 { state = 2; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: RETURN" && state == 2 { state = 3 }
+        END { exit (state != 3) }'; then
+        echo 'PASS: native EFI entry, separate ELF64 payload and return in QEMU (one vCPU)'
+        tr -d '\r' < "$work/serial.log" | grep -Fx \
+            -e 'MINIX AMD64 EFI SMOKE: ENTRY' \
+            -e 'MINIX AMD64 ELF64 PAYLOAD: ENTRY' \
+            -e 'MINIX AMD64 ELF64 PAYLOAD: RETURN'
         exit 0
     fi
     kill -0 "$qpid" 2>/dev/null || break
@@ -103,5 +130,5 @@ while [ "$count" -lt 90 ]; do
 done
 cat "$work/qemu.log" >&2
 [ ! -f "$work/serial.log" ] || cat "$work/serial.log" >&2
-echo 'FAIL: did not observe the native EFI entry serial marker' >&2
+echo 'FAIL: did not observe the ordered EFI entry, ELF64 payload and return markers' >&2
 exit 1
