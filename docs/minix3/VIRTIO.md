@@ -354,6 +354,20 @@ These internal C snapshots do not expose payloads or ticket values, are
 not a wire/IPC format, and do not indicate device readiness or completion.
 The existing RNG and console tests cover their normal lifecycle.
 
+## Common core data-model build check
+
+```sh
+sh releasetools/test_virtio_core_models.sh
+```
+
+The same device-family C sources are compiled as real MINIX i386 ELF32
+objects and host x86-64 ELF64 objects. This verifies that source-level
+CPU-only code does not require separate 32-bit and 64-bit implementation.
+The x86-64 result uses host standard headers, not native MINIX amd64
+headers (those are maintained in the separate port). Native amd64 linking,
+service recovery and guest runtime remain separate qualification stages.
+The per-family host UBSan fixtures are still required.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using

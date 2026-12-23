@@ -357,6 +357,21 @@ neobsahují data ani čísla rezervací, nejde o formát IPC ani o potvrzení
 připravenosti nebo dokončení zařízení. Běžný životní cyklus ověřují
 existující testy RNG a konzole.
 
+## Kontrola společného jádra v obou datových modelech
+
+```sh
+sh releasetools/test_virtio_core_models.sh
+```
+
+Stejné zdrojové soubory C jednotlivých rodin se sestaví jako skutečné
+objekty MINIX i386 ELF32 a hostitelské objekty x86-64 ELF64. Ověřujeme
+tedy přenositelnost společného kódu v paměti procesoru bez zdvojování
+implementace. Kontrola ELF64 používá standardní hostitelské hlavičky,
+nikoli nativní hlavičky MINIX amd64, které jsou v samostatném portu.
+Linkování pro nativní amd64, obnova služby a provoz v hostovaném systému
+zůstávají samostatnými kvalifikačními etapami. Testy jednotlivých rodin
+s UBSan jsou nadále povinné.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí
