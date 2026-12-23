@@ -322,6 +322,13 @@ zásobníku, nezpracovává vzorky a nezahajuje přehrávání ani záznam.
 Běžné testy pro stereo a mono používají frekvence CD a 48 kHz. Viz
 [VirtIO 1.3, oddíl 5.14.6.6.2](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
 
+Výpočet délky rámců převádí číselný počet rámců a nenulovou frekvenci
+na samostatné celé sekundy a zlomek v nanosekundách (zaokrouhlený dolů).
+Délka tedy nemusí být vyjádřena jediným nanosekundovým čítačem. Funkce
+neměří hodiny zařízení, neurčuje termín plánovače a neovládá zvukový proud.
+Test ověřuje běžné délky při 44,1/48 kHz, zlomek sekundy, nulový počet
+a dlouhý čítač nad 32 bity.
+
 ## Příprava konfiguračních metadat VirtIO memory (nezapnutá)
 
 CPU pomocná část dekóduje moderní little-endian snímek konfigurace:

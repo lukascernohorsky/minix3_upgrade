@@ -320,6 +320,14 @@ set buffer limits, process samples, start playback or capture. The
 ordinary stereo/mono tests use CD and 48 kHz rates. See
 [VirtIO 1.3, section 5.14.6.6.2](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
 
+Frame-duration arithmetic converts a numerical frame count and nonzero
+rate into separate whole seconds and fractional nanoseconds (rounded
+down). Keeping the fields separate avoids assuming that an entire
+duration fits in a single nanosecond counter. It does not measure a
+device clock, calculate a scheduling deadline or operate a sound stream.
+The fixture covers ordinary 44.1/48 kHz duration, a fractional second,
+an empty count and a long counter above 32 bits.
+
 ## VirtIO memory configuration metadata preparation (not enabled)
 
 The CPU-only helper decodes the modern little-endian configuration

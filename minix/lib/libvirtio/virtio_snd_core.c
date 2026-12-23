@@ -156,3 +156,24 @@ virtio_snd_pcm_geometry(const struct virtio_snd_pcm_metadata *pcm,
 	*geometry = result;
 	return 0;
 }
+
+int
+virtio_snd_pcm_frame_duration(uint64_t frames, uint32_t rate_hz,
+    struct virtio_snd_pcm_duration *duration)
+{
+	struct virtio_snd_pcm_duration result;
+	uint64_t remainder;
+
+	if (duration == NULL || rate_hz == 0)
+		return EINVAL;
+
+	result.seconds = frames / rate_hz;
+	remainder = frames % rate_hz;
+	/* The remainder is less than the 32-bit rate, hence its
+	 * conversion to fractional nanoseconds fits in uint64_t.
+	 */
+	result.nanoseconds = (uint32_t)((remainder * UINT64_C(1000000000)) /
+	    rate_hz);
+	*duration = result;
+	return 0;
+}

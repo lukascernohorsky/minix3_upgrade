@@ -26,6 +26,7 @@ int main(void)
 	struct virtio_snd_config_metadata config;
 	struct virtio_snd_pcm_metadata pcm;
 	struct virtio_snd_pcm_geometry geometry;
+	struct virtio_snd_pcm_duration duration;
 	struct virtio_snd_jack_metadata jack;
 	struct virtio_snd_chmap_metadata chmap;
 	uint8_t cfg[VIRTIO_SND_CONFIG_BYTES] = {2,0,0,0, 2,0,0,0, 2,0,0,0};
@@ -57,10 +58,22 @@ int main(void)
 	    geometry.channels == 2 && geometry.sample_bits == 16 &&
 	    geometry.sample_bytes == 2 && geometry.rate_hz == 44100 &&
 	    geometry.frame_bytes == 4 && geometry.bytes_per_second == 176400);
+	assert(virtio_snd_pcm_frame_duration(44100, geometry.rate_hz,
+	    &duration) == 0 && duration.seconds == 1 &&
+	    duration.nanoseconds == 0);
+	assert(virtio_snd_pcm_frame_duration(1, geometry.rate_hz,
+	    &duration) == 0 && duration.seconds == 0 &&
+	    duration.nanoseconds == 22675);
 	assert(virtio_snd_pcm_geometry(&pcm, 2, 11, 7, &geometry) == 0 &&
 	    geometry.sample_bits == 24 && geometry.sample_bytes == 3 &&
 	    geometry.rate_hz == 48000 && geometry.frame_bytes == 6 &&
 	    geometry.bytes_per_second == 288000);
+	assert(virtio_snd_pcm_frame_duration(120000, geometry.rate_hz,
+	    &duration) == 0 && duration.seconds == 2 &&
+	    duration.nanoseconds == 500000000);
+	assert(virtio_snd_pcm_frame_duration(0, geometry.rate_hz,
+	    &duration) == 0 && duration.seconds == 0 &&
+	    duration.nanoseconds == 0);
 	assert(virtio_snd_pcm_geometry(&pcm, 2, 15, 7, &geometry) == 0 &&
 	    geometry.sample_bits == 24 && geometry.sample_bytes == 4 &&
 	    geometry.frame_bytes == 8 && geometry.bytes_per_second == 384000);
@@ -75,6 +88,10 @@ int main(void)
 	    pcm.channels_min == 1 && pcm.channels_max == 1);
 	assert(virtio_snd_pcm_geometry(&pcm, 1, 5, 7, &geometry) == 0 &&
 	    geometry.frame_bytes == 2 && geometry.bytes_per_second == 96000);
+	/* A numerical counter may exceed a single 32-bit word. */
+	assert(virtio_snd_pcm_frame_duration(UINT64_C(4800000000),
+	    geometry.rate_hz, &duration) == 0 && duration.seconds == 100000 &&
+	    duration.nanoseconds == 0);
 	assert(virtio_snd_pcm_geometry(&pcm, 1, 3, 7, &geometry) == ENOTSUP &&
 	    geometry.frame_bytes == 2);
 

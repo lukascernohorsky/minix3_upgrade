@@ -58,6 +58,21 @@ int virtio_snd_pcm_geometry(const struct virtio_snd_pcm_metadata *,
     uint8_t, uint8_t, uint8_t, struct virtio_snd_pcm_geometry *);
 
 /*
+ * Numerical media duration of a frame count at a nonzero frame rate.
+ * Keep whole seconds separate so a long count need not be represented
+ * as a single nanosecond quantity. Fractional nanoseconds round down.
+ * No scheduler deadline, timing of an actual device, or playback command.
+ * Output is unmodified on failure.
+ */
+struct virtio_snd_pcm_duration {
+	uint64_t seconds;
+	uint32_t nanoseconds;
+};
+
+int virtio_snd_pcm_frame_duration(uint64_t, uint32_t,
+    struct virtio_snd_pcm_duration *);
+
+/*
  * Decode an independently obtained coherent modern little-endian base
  * config snapshot or one independently completed PCM/jack/chmap info
  * record. Caller owns the transport identity, selected item/status,
