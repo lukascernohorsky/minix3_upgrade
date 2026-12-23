@@ -705,6 +705,21 @@ The field layout follows the [T10 SBC-2 block limits proposal](https://www.t10.o
 No I/O policy, disk access, command creation, transport or hardware
 activation is changed.
 
+## Stage 29: passive UVC VideoControl header metadata
+
+For future webcam support the common configuration metadata layer now
+interprets a complete standard UVC 1.0/1.1 VideoControl header for one
+advertised video streaming interface. The returned fields are the BCD
+class revision, advertised class descriptor length, clock frequency,
+and streaming interface number. They are descriptive only: the caller
+must already know the descriptor's class context, and no association,
+format negotiation, camera control, image capture or streaming is
+implemented. The byte layout is independently interpreted using the
+[USB-IF UVC document set](https://www.usb.org/documents?search=Video+Class)
+and [NetBSD 11's descriptor reference](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/usb/uvideoreg.h).
+Normal fixtures cover UVC 1.0 and 1.1 at conventional clock rates. No
+live requests, transport, DMA, IRQ or startup changes.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run

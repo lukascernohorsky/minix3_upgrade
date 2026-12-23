@@ -489,6 +489,37 @@ usb2_find_cdc_acm(const uint8_t *data, size_t length, unsigned number,
 	return USB2_OK;
 }
 
+/* Narrow UVC VideoControl header, scoped by the caller to class context.
+ * Only the ordinary single streaming-interface layout is decoded.
+ */
+enum usb2_result
+usb2_decode_uvc_vc_header(const uint8_t *data, size_t length,
+    struct usb2_uvc_vc_header *out)
+{
+	struct usb2_uvc_vc_header header = { 0 };
+
+	if (!data || !out || length < 12)
+		return USB2_INVALID;
+	if (data[0] != length || data[1] != 0x24U || data[2] != 1)
+		return USB2_TRANSFER;
+	if (data[11] != 1)
+		return USB2_UNSUPPORTED;
+	if (length != USB2_UVC_SINGLE_VC_HEADER_SIZE)
+		return USB2_TRANSFER;
+	header.version_bcd = (uint16_t)(data[3] | ((uint16_t)data[4] << 8));
+	if (header.version_bcd != 0x0100 && header.version_bcd != 0x0110)
+		return USB2_UNSUPPORTED;
+	header.class_total_length = (uint16_t)(data[5] |
+	    ((uint16_t)data[6] << 8));
+	if (header.class_total_length < length)
+		return USB2_TRANSFER;
+	header.clock_hz = (uint32_t)data[7] | ((uint32_t)data[8] << 8) |
+	    ((uint32_t)data[9] << 16) | ((uint32_t)data[10] << 24);
+	header.streaming_interface = data[12];
+	*out = header;
+	return USB2_OK;
+}
+
 /* Decode the standard CDC Ethernet networking functional descriptor
  * without dereferencing any device string or applying any network setting.
  */

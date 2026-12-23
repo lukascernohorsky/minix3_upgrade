@@ -88,6 +88,12 @@ int main(void)
 	};
 	struct usb2_cdc_ethernet_descriptor ethernet = { 0 };
 	struct usb2_cdc_ecm_group ecm = { 0 };
+	/* Ordinary UVC 1.1 48 MHz, and UVC 1.0 27 MHz control headers. */
+	const uint8_t uvc11[] = {13, 0x24, 1, 0x10, 1, 64, 0,
+	    0, 0x6c, 0xdc, 2, 1, 1};
+	const uint8_t uvc10[] = {13, 0x24, 1, 0, 1, 48, 0,
+	    0xc0, 0xfc, 0x9b, 1, 1, 2};
+	struct usb2_uvc_vc_header video = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -254,6 +260,12 @@ int main(void)
 	assert(usb2_find_cdc_ecm_group(cdc_acm, sizeof(cdc_acm),
 	    0, 0, 1, &ecm) == USB2_UNSUPPORTED);
 	assert(ecm.data.alternate == 1 && ecm.bulk_input.address == 0x82);
-	puts("USB2 configuration, interface, endpoint, HID and CDC class metadata passed");
+	assert(usb2_decode_uvc_vc_header(uvc11, sizeof(uvc11), &video) == USB2_OK);
+	assert(video.version_bcd == 0x0110 && video.class_total_length == 64 &&
+	    video.clock_hz == 48000000 && video.streaming_interface == 1);
+	assert(usb2_decode_uvc_vc_header(uvc10, sizeof(uvc10), &video) == USB2_OK);
+	assert(video.version_bcd == 0x0100 && video.class_total_length == 48 &&
+	    video.clock_hz == 27000000 && video.streaming_interface == 2);
+	puts("USB2 configuration, interface, endpoint, HID, CDC and UVC class metadata passed");
 	return 0;
 }

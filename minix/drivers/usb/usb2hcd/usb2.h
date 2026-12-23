@@ -223,6 +223,20 @@ enum usb2_result usb2_decode_cdc_ethernet_descriptor(const uint8_t *, size_t,
 enum usb2_result usb2_find_cdc_ethernet_descriptor(const uint8_t *, size_t,
 	unsigned, unsigned, struct usb2_cdc_ethernet_descriptor *);
 
+/* Single-interface UVC 1.0/1.1 VideoControl header metadata only.
+ * The class total length is advertised, not a received buffer length.
+ * No interface selection, stream setup or camera activation.
+ */
+#define USB2_UVC_SINGLE_VC_HEADER_SIZE 13U
+struct usb2_uvc_vc_header {
+	uint16_t version_bcd, class_total_length;
+	uint32_t clock_hz;
+	uint8_t streaming_interface;
+};
+enum usb2_result usb2_decode_uvc_vc_header(const uint8_t *, size_t,
+	struct usb2_uvc_vc_header *);
+
+
 /* Narrow ECM function group metadata for a single control/data Union,
  * idle data alternate zero and one explicit nonzero data alternate.
  * Endpoint descriptors are raw advertised fields, not transfer setup.
