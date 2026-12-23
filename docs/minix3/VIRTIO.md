@@ -168,6 +168,14 @@ larger than 4 GiB, and 64-bit LBA with 4096-byte logical blocks, plus
 the actual ELF32 core object. It does not qualify QEMU or bhyve SCSI
 device execution.
 
+The common SCSI identity helper also derives separate human-readable
+labels from already decoded fixed-width inquiry fields. It preserves
+interior spaces, removes trailing padding, renders non-printable ASCII
+bytes as question marks and terminates each display string. Original
+wire metadata is unchanged. The labels are not a unique identifier,
+a device path, an access decision or a storage operation. Ordinary
+fixtures cover padded and full-width names and an unspecified revision.
+
 ## VirtIO input capability preparation (not enabled)
 
 The CPU-only helper decodes an independently obtained coherent modern

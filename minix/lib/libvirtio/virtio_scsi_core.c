@@ -131,3 +131,34 @@ virtio_scsi_capacity16_decode(const uint8_t *p, size_t len,
 	 */
 	return capacity(be64(p), be32(p + 8), out);
 }
+
+static void
+label_copy(char *dest, const uint8_t *source, size_t count)
+{
+	while (count != 0 && source[count - 1] == ' ')
+		count--;
+
+	for (size_t i = 0; i < count; i++) {
+		uint8_t value = source[i];
+
+		dest[i] = value >= 0x20 && value <= 0x7e ? (char)value : '?';
+	}
+	dest[count] = '\0';
+}
+
+int
+virtio_scsi_identity_labels(const struct virtio_scsi_disk_identity *identity,
+    struct virtio_scsi_disk_labels *labels)
+{
+	struct virtio_scsi_disk_labels result;
+
+	if (identity == NULL || labels == NULL)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	label_copy(result.vendor, identity->vendor, sizeof(identity->vendor));
+	label_copy(result.product, identity->product, sizeof(identity->product));
+	label_copy(result.revision, identity->revision, sizeof(identity->revision));
+	*labels = result;
+	return 0;
+}

@@ -17,6 +17,7 @@ int main(void)
 {
 	struct virtio_scsi_config_metadata config;
 	struct virtio_scsi_disk_identity identity;
+	struct virtio_scsi_disk_labels labels;
 	struct virtio_scsi_disk_capacity capacity;
 	static const uint8_t cfg[VIRTIO_SCSI_CONFIG_BYTES] = {
 		1,0,0,0, 128,0,0,0, 255,255,0,0, 128,0,0,0,
@@ -58,6 +59,23 @@ int main(void)
 	    !memcmp(identity.vendor, "QEMU    ", 8) &&
 	    !memcmp(identity.product, "VIRTUAL DISK    ", 16) &&
 	    !memcmp(identity.revision, "1.0 ", 4));
+	/* Separate display labels retain internal spaces and omit padding;
+	 * the original wire metadata remains unchanged. */
+	assert(virtio_scsi_identity_labels(&identity, &labels) == 0 &&
+	    !strcmp(labels.vendor, "QEMU") &&
+	    !strcmp(labels.product, "VIRTUAL DISK") &&
+	    !strcmp(labels.revision, "1.0") &&
+	    !memcmp(identity.vendor, "QEMU    ", 8));
+	/* Unpadded fields use their full width and an unspecified revision
+	 * becomes an empty label rather than a guessed identity. */
+	memcpy(inquiry + 8, "VENDOR01", 8);
+	memcpy(inquiry + 16, "VIRTUAL DISK 001", 16);
+	memset(inquiry + 32, ' ', 4);
+	assert(virtio_scsi_inquiry_decode(inquiry, sizeof(inquiry), &identity) == 0);
+	assert(virtio_scsi_identity_labels(&identity, &labels) == 0 &&
+	    !strcmp(labels.vendor, "VENDOR01") &&
+	    !strcmp(labels.product, "VIRTUAL DISK 001") &&
+	    !strcmp(labels.revision, ""));
 
 	assert(virtio_scsi_capacity10_decode(cap10, sizeof(cap10), &capacity) == 0 &&
 	    capacity.logical_block_size == 512 &&

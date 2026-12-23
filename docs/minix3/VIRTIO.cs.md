@@ -166,6 +166,14 @@ Test ověřuje běžná metadata, jednoblokové médium, disk větší než
 produkčního objektu ELF32. Nejde o běhovou zkoušku SCSI zařízení
 v QEMU nebo bhyve.
 
+Pomocná funkce společné SCSI identity navíc odvodí čitelné popisky
+z již dekódovaných polí inquiry pevné šířky. Zachová vnitřní mezery,
+odstraní koncové výplňové mezery, bajty mimo tisknutelné ASCII zobrazí
+otazníkem a ukončí každý řetězec. Původní přenosová metadata nemění.
+Popisky nejsou jedinečná identita, cesta k zařízení, rozhodnutí
+o přístupu ani disková operace. Běžné testy pokrývají názvy s výplní
+i plnou šířkou a neuvedenou revizi.
+
 ## Příprava schopností VirtIO input (nezapnutá)
 
 CPU pomocná část dekóduje nezávisle získaný konzistentní snímek

@@ -33,6 +33,20 @@ struct virtio_scsi_disk_capacity {
 };
 
 /*
+ * Display-only text from an already decoded identity. SCSI fields
+ * are fixed-width, space padded. Keep interior spaces, trim trailing
+ * spaces, represent bytes outside printable ASCII by '?', terminate
+ * each string. Do not treat these labels as unique device identity,
+ * access authority or filesystem/device names.
+ */
+struct virtio_scsi_disk_labels {
+	char vendor[9], product[17], revision[5];
+};
+
+int virtio_scsi_identity_labels(const struct virtio_scsi_disk_identity *,
+    struct virtio_scsi_disk_labels *);
+
+/*
  * Decode an already copied modern VirtIO (little-endian) configuration
  * snapshot or completed SCSI metadata (big-endian).
  *
