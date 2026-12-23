@@ -20,7 +20,19 @@ discharging or unknown; critical is an independent observation, not an
 action. Idle does not establish AC adapter presence. The optional
 percentage is the truncated integer ratio of same-unit remaining to
 nonzero last-full capacity, and is omitted when the values disagree.
-It is not a time-to-empty estimate.
+It is independent of the optional nominal discharge duration described below.
+
+For same-snapshot capacity and strictly positive drain rate in the same
+unit system, and only while discharging, a separate helper projects
+remaining capacity divided by current drain rate into truncated seconds.
+The independent unknown flag distinguishes unavailable time from a known
+zero result. Last-full capacity is not needed for this estimate. Charging,
+idle, unknown unit/state, missing measurements and zero drain rate do
+not yield a duration. This is a constant-rate projection of reported
+values rather than measured battery life; it is not an alarm, a charging
+estimate, a suspend/shutdown criterion, or a guarantee of how long the
+battery will last. It follows the factual ratio in ACPI 6.5 section
+3.9.3, figure 3.5, without importing upstream implementation code.
 
 Independent implementation follows the factual scalar fields in
 [ACPI specification 6.5 chapter 10](https://uefi.org/specs/ACPI/6.5/10_Power_Source_and_Power_Meter_Devices.html)

@@ -40,4 +40,14 @@ struct acpi_battery_metadata {
 struct acpi_battery_metadata acpi_battery_normalize(
     const struct acpi_battery_observations *observations);
 
+/* Constant-rate diagnostic projection only, never a power policy input.
+ * A known result of zero differs from an unavailable estimate. */
+struct acpi_battery_duration {
+    bool known;
+    uint64_t seconds;
+};
+
+struct acpi_battery_duration acpi_battery_nominal_discharge(
+    const struct acpi_battery_metadata *battery);
+
 #endif

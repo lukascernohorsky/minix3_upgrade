@@ -77,3 +77,24 @@ acpi_battery_normalize(const struct acpi_battery_observations *observations)
     }
     return value;
 }
+
+struct acpi_battery_duration
+acpi_battery_nominal_discharge(const struct acpi_battery_metadata *battery)
+{
+    struct acpi_battery_duration value = { false, 0 };
+
+    /* Independent, same-snapshot capacity/rate ratio for a discharging
+     * rechargeable battery; ACPI 6.5 section 3.9.3. Never extrapolate when
+     * the measured direction, rate, capacity or units are unavailable. */
+    if (!battery || battery->flow != ACPI_BATTERY_DISCHARGING ||
+        (battery->unit != ACPI_BATTERY_MWH_MW &&
+         battery->unit != ACPI_BATTERY_MAH_MA) ||
+        !battery->remaining.known || !battery->present_rate.known ||
+        battery->present_rate.value == 0)
+        return value;
+
+    value.seconds = (uint64_t)battery->remaining.value * UINT64_C(3600) /
+        battery->present_rate.value;
+    value.known = true;
+    return value;
+}
