@@ -486,7 +486,7 @@ jobs:
           sha256sum minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso > .ci-image-manifest
           find .ci-boot-modules -type f -print0 | sort -z | xargs -0 -r sha256sum >> .ci-image-manifest
       - name: Save exact images before runtime tests
-        if: ${{ env.CLEAN_BUILD != 'true' && steps.image-cache-check.outputs.reused != 'true' && steps.image-cache.outputs.cache-hit != 'true' }}
+        if: ${{ env.FULL_CI != 'true' && inputs.bios_usb != true && inputs.reinstall != true && (inputs.gpt_reinstall == 'off' || inputs.gpt_reinstall == '') && env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' && steps.image-cache-check.outputs.reused != 'true' && steps.image-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
