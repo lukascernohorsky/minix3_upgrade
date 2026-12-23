@@ -6,7 +6,7 @@
 
 ## 1. Host and source checkout
 
-The reproducible recipe below describes the earlier verified Ubuntu 22.04 amd64 host. New GitHub Actions candidates use **Ubuntu 24.04 LTS on amd64** with matching 4 MiB OVMF firmware. Qualification of the new host is pending in [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550). The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
+The reproducible recipe below describes the earlier verified Ubuntu 22.04 amd64 host. New GitHub Actions candidates use **Ubuntu 24.04 LTS on amd64** with matching 4 MiB OVMF firmware. The first attempt on the new host, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), stopped before building because the reinstall matrix fixture still expected the old OVMF file names. Full qualification remains outstanding. The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
 
 Allow space for the source tree, the adjacent object directory and several large images. Plan for tens of GiB free; this is not a measured minimum. The build downloads dependencies and Binutils and Texinfo sources. Use `sudo` only for installing host packages, not to build MINIX.
 
