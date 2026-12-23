@@ -33,7 +33,13 @@ The peer must acknowledge a qualified base-page exchange; the probe
 rechecks control, speed/duplex and link after collecting the sample
 before reporting it. Both final status reads must indicate completion
 of autonegotiation, and a pending restart is treated as unresolved.
-This is diagnostic only and never sets MAC flow control.
+This is diagnostic only and never sets MAC flow control. For a resolved
+autonegotiated 1000BASE-T PHY, the probe also reads its clock
+master/slave status, requiring matching advertised duplex, both
+receiver-status indications and no timing-role fault. Non-Gigabit
+links do not read these additional registers. The idle-error count
+is not reported. This is diagnostic only and does not change PHY timing
+role, advertisement, test mode or MAC configuration.
 Then release its PCI reservation:
 
     minix-service down ale_probe

@@ -186,6 +186,18 @@ pause_name(enum ale_pause_state pause)
     return "unknown";
 }
 
+static const char *
+role_1000t_name(enum ale_1000t_role role)
+{
+    switch (role) {
+    case ALE_1000T_UNKNOWN: return "unknown";
+    case ALE_1000T_NOT_APPLICABLE: return "not applicable";
+    case ALE_1000T_MASTER: return "clock master";
+    case ALE_1000T_SLAVE: return "clock slave";
+    }
+    return "unknown";
+}
+
 static int
 probe_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
 {
@@ -267,6 +279,9 @@ probe_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
         printf("ale_probe: PHY media=%u Mbps %s duplex; negotiated pause=%s\n",
             hw.speed_mbps, hw.full_duplex ? "full" : "half",
             pause_name(hw.pause));
+    if (hw.media == ALE_MEDIA_RESOLVED && hw.speed_mbps == 1000)
+        printf("ale_probe: 1000BASE-T timing role snapshot=%s\n",
+            role_1000t_name(hw.role_1000t));
     printf("ale_probe: CPU-only queue plan: TX entries=%u (usable=%u) "
         "bytes=%u max segments=%u; RX pages=%u page bytes=%u backing bytes=%u "
         "max record bytes=%u\n",

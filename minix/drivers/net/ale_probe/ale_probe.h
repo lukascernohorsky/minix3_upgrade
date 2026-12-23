@@ -112,6 +112,8 @@
 #define ALE_MDIO_ANAR 4U
 #define ALE_MDIO_ANLPAR 5U
 #define ALE_MDIO_ANER 6U
+#define ALE_MDIO_GTCR 9U
+#define ALE_MDIO_GTSR 10U
 #define ALE_BMCR_RESET 0x8000U
 #define ALE_BMCR_LOOP 0x4000U
 #define ALE_BMCR_AUTOEN 0x1000U
@@ -131,6 +133,17 @@
 #define ALE_ANLPAR_ACK 0x4000U
 #define ALE_ANER_LPAN 0x0001U
 #define ALE_ANER_MLF 0x0010U
+
+/* Copper Gigabit status subset, NetBSD mii.h. No test-mode programming. */
+#define ALE_GTCR_TEST_MASK 0xe000U
+#define ALE_GTCR_ADV_FDX 0x0200U
+#define ALE_GTCR_ADV_HDX 0x0100U
+#define ALE_GTSR_ROLE_FAULT 0x8000U
+#define ALE_GTSR_ROLE_MASTER 0x4000U
+#define ALE_GTSR_LOCAL_RX_OK 0x2000U
+#define ALE_GTSR_REMOTE_RX_OK 0x1000U
+#define ALE_GTSR_PEER_FDX 0x0800U
+#define ALE_GTSR_PEER_HDX 0x0400U
 
 /* PHY register subset from NetBSD atphy.c v1.32, same pinned source.
  * Read only after matching the PHY identity, not merely the PCI ID.
@@ -174,6 +187,14 @@ enum ale_pause_state {
     ALE_PAUSE_BOTH
 };
 
+/* Diagnostic 1000BASE-T timing role, not an instruction to the MAC. */
+enum ale_1000t_role {
+    ALE_1000T_UNKNOWN,
+    ALE_1000T_NOT_APPLICABLE,
+    ALE_1000T_MASTER,
+    ALE_1000T_SLAVE
+};
+
 struct ale_info {
     uint8_t mac[6];
     uint16_t chip;
@@ -185,6 +206,7 @@ struct ale_info {
     unsigned int speed_mbps; /* zero unless media == ALE_MEDIA_RESOLVED */
     int full_duplex;
     enum ale_pause_state pause;
+    enum ale_1000t_role role_1000t;
     uint32_t rx_fifo;
     uint32_t tx_fifo;
     int gigabit_variant;

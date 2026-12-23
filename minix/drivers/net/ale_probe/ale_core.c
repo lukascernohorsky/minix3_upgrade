@@ -337,6 +337,43 @@ read_pause(const struct ale_io *io, enum ale_pause_state *pause)
     return 0;
 }
 
+/* 1000BASE-T timing role is a PHY diagnostic only. The status layout
+ * and role bit are from the pinned NetBSD mii.h and atphy_status.
+ * Require matching advertised duplex, receiver status and no role fault.
+ * The lower idle-error count in GTSR is deliberately not exported.
+ */
+static int
+read_1000t_role(const struct ale_io *io, int full_duplex,
+    enum ale_1000t_role *role)
+{
+    uint16_t control, status;
+    int error;
+
+    *role = ALE_1000T_UNKNOWN;
+    if ((error = mdio_operation(io, ALE_MDIO_GTCR, 1, &control)) != 0)
+        return error;
+    if (control == 0xffffU)
+        return EIO;
+    if ((control & ALE_GTCR_TEST_MASK) ||
+        !(control & (full_duplex ? ALE_GTCR_ADV_FDX : ALE_GTCR_ADV_HDX)))
+        return 0;
+
+    if ((error = mdio_operation(io, ALE_MDIO_GTSR, 1, &status)) != 0)
+        return error;
+    if (status == 0xffffU)
+        return EIO;
+
+    if ((status & ALE_GTSR_ROLE_FAULT) ||
+        !(status & ALE_GTSR_LOCAL_RX_OK) ||
+        !(status & ALE_GTSR_REMOTE_RX_OK) ||
+        !(status & (full_duplex ? ALE_GTSR_PEER_FDX : ALE_GTSR_PEER_HDX)))
+        return 0;
+
+    *role = (status & ALE_GTSR_ROLE_MASTER) ?
+        ALE_1000T_MASTER : ALE_1000T_SLAVE;
+    return 0;
+}
+
 /* Qualify a diagnostic PHY media sample, never change advertisements,
  * restart negotiation, configure the MAC or enable data transfer.
  */
@@ -345,6 +382,7 @@ read_media(const struct ale_io *io, struct ale_info *info)
 {
     uint16_t ssr, latched, current_ssr, current_control;
     enum ale_pause_state pause = ALE_PAUSE_NOT_APPLICABLE;
+    enum ale_1000t_role role = ALE_1000T_NOT_APPLICABLE;
     unsigned int speed;
     int error;
 
@@ -396,8 +434,17 @@ read_media(const struct ale_io *io, struct ale_info *info)
             return error;
     }
 
+    /* The Gigabit timing role only applies to a known copper 1000BASE-T
+     * autonegotiated sample. Use the existing opt-in MDIO read path.
+     */
+    if (speed == 1000 && (info->phy_control & ALE_BMCR_AUTOEN)) {
+        error = read_1000t_role(io, !!(ssr & ALE_ATPHY_SSR_DUPLEX), &role);
+        if (error != 0)
+            return error;
+    }
+
     /* Recheck negotiated status, control and current link after the
-     * additional reads. Do not publish stale speed, duplex or pause if
+     * additional reads. Do not publish stale speed, duplex, pause or role if
      * negotiation changes while the probe is collecting the sample.
      * Both final BMSR reads must still show completion when using
      * autonegotiation, even if the physical link never appears down.
@@ -430,6 +477,7 @@ read_media(const struct ale_io *io, struct ale_info *info)
     info->speed_mbps = speed;
     info->full_duplex = !!(ssr & ALE_ATPHY_SSR_DUPLEX);
     info->pause = pause;
+    info->role_1000t = role;
     return 0;
 }
 

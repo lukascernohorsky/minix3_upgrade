@@ -13,8 +13,10 @@ struct fake {
     unsigned int writes, delay_calls, master_polls, mdio_calls;
     unsigned int bmsr_reads, ssr_reads, bmcr_reads;
     unsigned int aner_reads, local_reads, partner_reads;
+    unsigned int gtcr_reads, gtsr_reads;
     uint16_t bmsr, bmcr, ssr, phyid1, phyid2;
     uint16_t aner, local, partner;
+    uint16_t gtcr, gtsr;
     int link_latch_low, link_changes, link_flaps;
     int media_changes, control_changes, autoneg_restarts;
     int bad_reset, bad_mdio, bad_vpd;
@@ -50,6 +52,8 @@ static uint32_t read32(void *cookie, uint32_t off)
                 ++f->partner_reads;
                 *p = f->partner;
                 break;
+            case ALE_MDIO_GTCR: ++f->gtcr_reads; *p = f->gtcr; break;
+            case ALE_MDIO_GTSR: ++f->gtsr_reads; *p = f->gtsr; break;
             case ALE_MDIO_ATPHY_SSR:
                 ++f->ssr_reads;
                 *p = f->ssr;
@@ -120,6 +124,9 @@ static struct ale_io init(struct fake *f)
     f->phyid2 = 0xd072;
     f->bmcr = ALE_BMCR_AUTOEN;
     f->aner = ALE_ANER_LPAN;
+    f->gtcr = ALE_GTCR_ADV_FDX;
+    f->gtsr = ALE_GTSR_ROLE_MASTER | ALE_GTSR_LOCAL_RX_OK |
+        ALE_GTSR_REMOTE_RX_OK | ALE_GTSR_PEER_FDX;
     f->local = ALE_AN_CSMA | ALE_AN_PAUSE_SYM;
     f->partner = ALE_AN_CSMA | ALE_AN_PAUSE_SYM | ALE_ANLPAR_ACK;
     f->bmsr = 0x780d | ALE_BMSR_ACOMP;
@@ -495,6 +502,72 @@ static void test_rx_page_pair(void)
     assert(!pair.pages[1].finished && pair.pages[1].next_offset == 0);
 }
 
+/* Read-only Gigabit negotiated PHY timing-role diagnostics. */
+static void test_1000t_role(void)
+{
+    struct fake f;
+    struct ale_io io;
+    struct ale_info info;
+
+    io = init(&f);
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.role_1000t == ALE_1000T_MASTER && f.gtcr_reads == 1 &&
+        f.gtsr_reads == 1);
+
+    io = init(&f);
+    f.gtsr &= ~ALE_GTSR_ROLE_MASTER;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.role_1000t == ALE_1000T_SLAVE);
+
+    io = init(&f);
+    f.gtcr = ALE_GTCR_ADV_HDX;
+    f.gtsr = (f.gtsr & ~ALE_GTSR_PEER_FDX) | ALE_GTSR_PEER_HDX;
+    f.ssr &= ~ALE_ATPHY_SSR_DUPLEX;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.role_1000t == ALE_1000T_MASTER &&
+        info.pause == ALE_PAUSE_NOT_APPLICABLE);
+
+    io = init(&f);
+    f.ssr = ALE_ATPHY_SSR_RESOLVED | ALE_ATPHY_SSR_DUPLEX |
+        ALE_ATPHY_SSR_100;
+    assert(ale_probe_hw(&io, 0xf0, 0, &info) == 0);
+    assert(info.role_1000t == ALE_1000T_NOT_APPLICABLE &&
+        f.gtcr_reads == 0 && f.gtsr_reads == 0);
+
+    io = init(&f);
+    f.gtsr &= ~ALE_GTSR_REMOTE_RX_OK; /* receiver not yet ready */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.role_1000t == ALE_1000T_UNKNOWN);
+
+    io = init(&f);
+    f.gtcr = 0; /* no qualified local Gigabit advertisement */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.role_1000t == ALE_1000T_UNKNOWN &&
+        f.gtcr_reads == 1 && f.gtsr_reads == 0);
+
+    io = init(&f);
+    f.gtsr &= ~ALE_GTSR_PEER_FDX; /* no qualified matching peer ability */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.role_1000t == ALE_1000T_UNKNOWN);
+
+    io = init(&f);
+    f.gtsr |= ALE_GTSR_ROLE_FAULT;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.role_1000t == ALE_1000T_UNKNOWN);
+
+    io = init(&f);
+    f.media_changes = 1; /* re-negotiated while sample was collected */
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.role_1000t == ALE_1000T_UNKNOWN);
+
+    io = init(&f);
+    f.autoneg_restarts = 1;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.role_1000t == ALE_1000T_UNKNOWN);
+}
+
 int main(void)
 {
     struct fake f;
@@ -525,7 +598,7 @@ int main(void)
     assert(info.phy_status & ALE_BMSR_LINK);
     assert(info.media == ALE_MEDIA_RESOLVED && info.speed_mbps == 1000 &&
         info.full_duplex);
-    assert(f.bmsr_reads == 4 && f.mdio_calls == 23 && f.ssr_reads == 2 &&
+    assert(f.bmsr_reads == 4 && f.mdio_calls == 25 && f.ssr_reads == 2 &&
         f.bmcr_reads == 2);
     assert(info.pause == ALE_PAUSE_BOTH && f.aner_reads == 1 &&
         f.local_reads == 1 && f.partner_reads == 1);
@@ -634,6 +707,7 @@ int main(void)
     test_rx_geometry();
     test_rx_page_pair();
     test_pause_status();
+    test_1000t_role();
     puts("Atheros L1E control-plane and CPU queue-plan host fixtures passed");
     return 0;
 }
