@@ -147,6 +147,32 @@ larger than 4 GiB, and 64-bit LBA with 4096-byte logical blocks, plus
 the actual ELF32 core object. It does not qualify QEMU or bhyve SCSI
 device execution.
 
+## VirtIO input capability preparation (not enabled)
+
+The CPU-only helper decodes an independently obtained coherent modern
+VirtIO input configuration snapshot: raw device name, little-endian
+identity fields, bounded property/event capability bitmaps and signed
+absolute-axis ranges. Empty bitmap responses represent unavailable
+capabilities. No selection register is accessed; the surrounding
+transport must establish coherency and ownership before decoding.
+No keyboard/mouse event generation, event ingestion/publication, input
+translation, queue activation, DMA, interrupt, device service or HID
+binding occurs. Serial identity is outside this stage.
+
+Wire definitions were checked against the
+[Linux v6.12 VirtIO input configuration](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_input.h)
+and its [device configuration use](https://github.com/torvalds/linux/blob/v6.12/drivers/virtio/virtio_input.c).
+This helper independently implements only metadata decoding.
+
+```sh
+sh releasetools/test_virtio_input_core.sh
+```
+
+The host test checks the ordinary keyboard and relative-motion bitmaps,
+empty capabilities and tablet/joystick axes, including a signed minimum.
+It also compiles the actual ELF32 core. No QEMU/bhyve device runtime is
+claimed.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using

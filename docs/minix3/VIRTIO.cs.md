@@ -146,6 +146,33 @@ Test ověřuje běžná metadata, jednoblokové médium, disk větší než
 produkčního objektu ELF32. Nejde o běhovou zkoušku SCSI zařízení
 v QEMU nebo bhyve.
 
+## Příprava schopností VirtIO input (nezapnutá)
+
+CPU pomocná část dekóduje nezávisle získaný konzistentní snímek
+moderní konfigurace VirtIO input: surový název zařízení, little-endian
+identifikační pole, omezené bitmapy vlastností a schopností událostí
+a rozsahy absolutních os se znaménkem. Prázdná bitmapa zastupuje
+nedostupnou skupinu schopností. Neprovádí přístup k výběrovým
+registrům; transport musí před dekódováním potvrdit konzistenci a
+vlastnictví. Tato etapa negeneruje, nepřijímá ani nepublikuje události
+klávesnice/myši, neprovádí jejich překlad, aktivaci front, DMA,
+přerušení, službu zařízení ani napojení na HID. Sériový identifikátor
+není součástí této etapy.
+
+Formáty byly porovnány s
+[konfigurací VirtIO input Linux v6.12](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_input.h)
+a [jejím využitím v ovladači](https://github.com/torvalds/linux/blob/v6.12/drivers/virtio/virtio_input.c).
+Pomocná část samostatně implementuje pouze dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_input_core.sh
+```
+
+Hostitelský test ověřuje běžné bitmapy klávesnice a relativního
+pohybu, prázdné skupiny a osy tabletu/joysticku včetně záporného
+minima. Překládá také produkční objekt ELF32; nejde o běhové
+ověření zařízení v QEMU nebo bhyve.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí
