@@ -258,6 +258,24 @@ enum usb2_result usb2_mass_build_metadata_request(
 enum usb2_result usb2_mass_decode_inquiry(const uint8_t *, size_t,
 	struct usb2_mass_inquiry *);
 
+/* SCSI sense metadata from a complete, stable response snapshot. The
+ * fixed-format information field is exposed only when marked valid.
+ * Descriptor-format extensions remain opaque. This is diagnostic data,
+ * not authorization to retry, reset a device or issue a command.
+ */
+#define USB2_MASS_FIXED_SENSE_SIZE 18U
+enum usb2_mass_sense_format {
+	USB2_MASS_SENSE_FIXED, USB2_MASS_SENSE_DESCRIPTOR
+};
+struct usb2_mass_sense {
+	enum usb2_mass_sense_format format;
+	uint8_t deferred, key, asc, ascq, information_valid;
+	uint32_t information;
+};
+
+enum usb2_result usb2_mass_decode_sense(const uint8_t *, size_t,
+	struct usb2_mass_sense *);
+
 /* External USB 2.0 hub class metadata, independent of the controller.
  * Parse complete, stable CPU-owned responses only. No port selection,
  * power changes, class requests or downstream enumeration.

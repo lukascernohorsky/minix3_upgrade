@@ -508,6 +508,20 @@ follows the existing NetBSD-derived `minix/include/minix/usb_ch9.h`.
 No CDC protocol, network operation, HID activity, transfer or device
 activation is added.
 
+## Stage 16: read-only SCSI sense metadata
+
+A failed BOT command can be described by a subsequent SCSI sense reply,
+but a status wrapper alone does not establish a retry or recovery policy.
+The portable sense decoder maps complete fixed- or descriptor-format
+CPU-owned responses into current/deferred status, sense key, additional
+sense code and qualifier. Fixed-format information is exposed only if
+marked valid; descriptor extensions remain opaque. It shares the
+existing USB storage fixed sense length, without changing its ARM path.
+Normal fixtures cover absent removable medium, deferred medium-read
+diagnostics and a descriptor-format media-change report. No request
+generation, retry decision, reset, storage access, transfer, DMA or IRQ
+activation is introduced.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all nine groups. It can also be run
