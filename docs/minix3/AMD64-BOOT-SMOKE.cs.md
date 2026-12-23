@@ -39,13 +39,14 @@ MINIX AMD64 EFI SMOKE: ENTRY
 MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
+MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
 ```
 
 Chybějící závislosti, neúspěšný build či chybějící řádky znamenají selhání.
 Vstup EFI ověří hlavičku vloženého ELF a jeho jednostránkový segment.
 Vyžádá přes EFI AllocatePages samostatnou oblast pro kód a pro data,
 která obsahuje záznam handoff, omezenou oblast mapy paměti 64 KiB a zásobník
-16 KiB a pevnou oblast 32 stránek pro tabulky. Alokace předcházejí GetMemoryMap; ExitBootServices použije její klíč
+16 KiB, pevnou oblast 32 stránek pro tabulky a dvě stránky pro CPU deskriptory. Alokace předcházejí GetMemoryMap; ExitBootServices použije její klíč
 při nejvýše třech pokusech bez nové alokace. Po úspěšném ukončení už nejsou
 volány služby firmwaru. Přerušení zůstávají zakázána. Samostatný ELF64
 payload běží na rezervovaném zásobníku SysV, zkontroluje jeho hranice a
@@ -55,7 +56,12 @@ pro rezervované stránky (kód RX, zásobník RW/NX, metadata a tabulky read-on
 Hostitelský test ověřuje skutečný konstruktor tabulek a oprávnění bez aktivace.
 Pouze v QEMU payload po kontrole režimu CPU zapne NX a supervisor write
 protection, aktivuje vlastní tabulky, ověří CR3 a položky kódu a zásobníku,
-vypíše poslední řádek a zastaví se. Nevrací se do firmwaru. Nemění paměťovou ochranu
+vypíše řádek o přepnutí tabulek. Poté zavede vlastní minimální GDT a IDT,
+ověří GDTR/IDTR a CS/SS, vyvolá jediný softwarový vektor v ring-0 a ověří
+testovací hodnotu po návratu IRETQ. Teprve poté vypíše poslední řádek a zastaví se.
+Hostitelský test ověřuje formát deskriptorů bez jejich instalace; jejich stránky
+jsou po přepnutí tabulek read-only/NX. Neaktivují se hardwarová přerušení, TSS,
+uživatelský režim ani obecné obsluhy výjimek. Nevrací se do firmwaru. Nemění paměťovou ochranu
 firmwaru ani nepřijímá libovolné ELF soubory.
 
 ## Další kroky
@@ -63,7 +69,7 @@ firmwaru ani nepřijímá libovolné ELF soubory.
 Test zpočátku používá mapování ponechaná OVMF, pak jen vlastní omezené
 identity tabulky. Nejde o tabulky VM MINIXu.
 Prokazuje omezený přechod od firmwaru, předání mapy se zásobníkem a přepnutí
-vlastního mapování,
+vlastního mapování a jeden lokální návrat z přerušení,
 nikoli alokaci paměti či obsluhu přerušení MINIXem. Produkční zavaděč musí
 zavést skutečné nativní ELF64 jádro MINIXu, předat správné boot informace
 a inicializovat vlastní správu paměti a CPU. Poté zbývá VM, přerušení, kontexty,

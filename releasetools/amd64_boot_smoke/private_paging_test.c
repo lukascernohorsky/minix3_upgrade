@@ -11,7 +11,7 @@ main(void)
     uint64_t code = (uintptr_t)region;
     uint64_t data = code + 2 * SMOKE_PAGE_SIZE;
     struct smoke_tables tables = {
-        (uint64_t *)(uintptr_t)(data + (1 + SMOKE_MAP_PAGES + SMOKE_STACK_PAGES) * SMOKE_PAGE_SIZE), 0
+        (uint64_t *)(uintptr_t)(data + (1 + SMOKE_MAP_PAGES + SMOKE_STACK_PAGES + SMOKE_CPU_TABLE_PAGES) * SMOKE_PAGE_SIZE), 0
     };
     assert(smoke_build_tables(&tables, code, data) == 0);
     assert(tables.used <= SMOKE_TABLE_PAGES);

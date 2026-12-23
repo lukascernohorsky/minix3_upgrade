@@ -33,12 +33,18 @@ compile()
 }
 compile -c releasetools/amd64_boot_smoke/payload.c -o "$work/payload.o"
 compile -c releasetools/amd64_boot_smoke/private_paging.c -o "$work/private_paging.o"
+compile -c releasetools/amd64_boot_smoke/cpu_tables.c -o "$work/cpu_tables.o"
+${CC:-cc} -m64 -c releasetools/amd64_boot_smoke/cpu_entry.S -o "$work/cpu_entry.o"
+${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+    releasetools/amd64_boot_smoke/cpu_tables.c \
+    releasetools/amd64_boot_smoke/cpu_tables_test.c -o "$work/cpu-test"
+"$work/cpu-test"
 ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     releasetools/amd64_boot_smoke/private_paging.c \
     releasetools/amd64_boot_smoke/private_paging_test.c -o "$work/pt-test"
 "$work/pt-test"
 ${LD:-ld} -m elf_x86_64 -z max-page-size=4096 -nostdlib --fatal-warnings \
-    -T releasetools/amd64_boot_smoke/payload.lds -o "$work/payload.elf" "$work/payload.o" "$work/private_paging.o"
+    -T releasetools/amd64_boot_smoke/payload.lds -o "$work/payload.elf" "$work/payload.o" "$work/private_paging.o" "$work/cpu_tables.o" "$work/cpu_entry.o"
 ${READELF:-readelf} -h "$work/payload.elf" > "$work/payload.txt"
 grep -Eq 'Class:[[:space:]]+ELF64' "$work/payload.txt"
 grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64' "$work/payload.txt"
@@ -122,14 +128,16 @@ while [ "$count" -lt 90 ]; do
         $0 == "MINIX AMD64 EFI SMOKE: ENTRY" && state == 0 { state = 1; next }
         $0 == "MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES" && state == 1 { state = 2; next }
         $0 == "MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP" && state == 2 { state = 3; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE" && state == 3 { state = 4 }
-        END { exit (state != 4) }'; then
-        echo 'PASS: native EFI entry, firmware exit and owned ELF64 payload stack/map and private tables in QEMU (one vCPU)'
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE" && state == 3 { state = 4; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN" && state == 4 { state = 5 }
+        END { exit (state != 5) }'; then
+        echo 'PASS: native EFI entry, firmware exit and owned ELF64 payload stack/map, private tables and local interrupt in QEMU (one vCPU)'
         tr -d '\r' < "$work/serial.log" | grep -Fx \
             -e 'MINIX AMD64 EFI SMOKE: ENTRY' \
             -e 'MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE'
+            -e 'MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE' \
+            -e 'MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN'
         exit 0
     fi
     kill -0 "$qpid" 2>/dev/null || break
@@ -138,5 +146,5 @@ while [ "$count" -lt 90 ]; do
 done
 cat "$work/qemu.log" >&2
 [ ! -f "$work/serial.log" ] || cat "$work/serial.log" >&2
-echo 'FAIL: did not observe the ordered EFI entry, firmware exit and ELF64 owned stack/map and private table markers' >&2
+echo 'FAIL: did not observe the ordered EFI entry, firmware exit and ELF64 owned stack/map, private table and interrupt markers' >&2
 exit 1

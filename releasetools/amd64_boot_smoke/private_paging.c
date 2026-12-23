@@ -47,7 +47,8 @@ smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data)
 {
     const uint64_t data_bytes = SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE;
     const uint64_t stack_first = 1 + SMOKE_MAP_PAGES;
-    const uint64_t table_first = stack_first + SMOKE_STACK_PAGES;
+    const uint64_t stack_end = stack_first + SMOKE_STACK_PAGES;
+    const uint64_t table_first = stack_end + SMOKE_CPU_TABLE_PAGES;
     if (!tables || !valid_range(code, SMOKE_PAGE_SIZE) ||
         !valid_range(data, data_bytes) ||
         (code < data + data_bytes && data < code + SMOKE_PAGE_SIZE) ||
@@ -60,7 +61,7 @@ smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data)
         return -1;
     for (uint64_t page = 0; page < SMOKE_DATA_PAGES; ++page) {
         uint64_t flags = SMOKE_PTE_NX;
-        if (page >= stack_first && page < table_first)
+        if (page >= stack_first && page < stack_end)
             flags |= SMOKE_PTE_WRITE;
         if (add_page(tables, data + page * SMOKE_PAGE_SIZE, flags) != 0)
             return -1;

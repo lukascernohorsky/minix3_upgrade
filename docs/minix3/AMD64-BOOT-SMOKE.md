@@ -41,13 +41,14 @@ MINIX AMD64 EFI SMOKE: ENTRY
 MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
+MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
 ```
 
 Missing dependencies, failed build or missing markers fail the test. The EFI
 entry validates the embedded test ELF header and one-page segment. It obtains
 separate code and data regions through EFI AllocatePages; the latter includes
 a handoff record, bounded 64 KiB memory-map buffer, 16 KiB stack and fixed
-32-page table arena. All
+32-page table arena and two descriptor-table pages. All
 allocations precede GetMemoryMap; ExitBootServices uses that map's key and
 retries a rejected key up to three total attempts, without allocating again.
 After successful exit there are no firmware calls. Interrupts stay disabled;
@@ -59,7 +60,12 @@ read-only/NX handoff, map and table pages). The host-only fixture checks the
 actual table builder and permissions without activating it. In QEMU only,
 after checking the CPU mode, the payload enables NX and supervisor write
 protection, selects its own tables, checks CR3 and the code/stack leaves,
-and emits the last serial marker before halting. It does not return to firmware. No
+and emits the private-table marker. It then installs its own minimal GDT and
+IDT, checks GDTR/IDTR and CS/SS, invokes one ring-0 software vector and
+checks the value returned via IRETQ before the last marker and halt. The host
+fixture validates descriptor bytes without installing tables. CPU descriptor
+pages are read-only/NX after the table switch; no hardware interrupts,
+TSS, user mode or general exception handlers are enabled. It does not return to firmware. No
 firmware memory-protection change is made; arbitrary ELF files are not input.
 
 ## Next steps
@@ -67,7 +73,7 @@ firmware memory-protection change is made; arbitrary ELF files are not input.
 The test initially uses mappings left by OVMF, then only its own bounded
 identity tables. These are not MINIX VM page tables. It proves
 only this bounded firmware-exit, memory-map/stack handoff and private
-translation switch, not
+translation switch and one local interrupt return, not
 memory allocation or interrupt handling by MINIX. A production loader must
 load the actual native ELF64 MINIX kernel, pass its proper boot information
 and initialize kernel-owned memory and CPU state. Then bring up VM, interrupts,

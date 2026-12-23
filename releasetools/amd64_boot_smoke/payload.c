@@ -5,6 +5,7 @@
 #include "serial.h"
 #include "payload_contract.h"
 #include "private_paging.h"
+#include "cpu_tables.h"
 #include <stddef.h>
 
 static __attribute__((noreturn)) void
@@ -74,6 +75,29 @@ activate_private(const struct smoke_handoff *info, const struct smoke_tables *ta
     return cr3 == (uintptr_t)tables->base ? 0 : -1;
 }
 
+static int
+exercise_cpu_tables(uint64_t area)
+{
+    struct smoke_table_pointer gdtr = { SMOKE_GDT_LIMIT, area };
+    struct smoke_table_pointer idtr = { SMOKE_IDT_LIMIT, area + SMOKE_PAGE_SIZE };
+    struct smoke_table_pointer gdt_actual, idt_actual;
+    uint16_t cs, ss;
+    uint64_t value;
+    smoke_install_cpu_tables(&gdtr, &idtr);
+    __asm__ volatile("sgdt %0" : "=m"(gdt_actual));
+    __asm__ volatile("sidt %0" : "=m"(idt_actual));
+    __asm__ volatile("mov %%cs,%0" : "=r"(cs));
+    __asm__ volatile("mov %%ss,%0" : "=r"(ss));
+    if (gdt_actual.base != gdtr.base || gdt_actual.limit != gdtr.limit ||
+        idt_actual.base != idtr.base || idt_actual.limit != idtr.limit ||
+        cs != SMOKE_CODE_SELECTOR || ss != SMOKE_DATA_SELECTOR)
+        return -1;
+    /* Exercise one ordinary, local ring-0 software vector. No hardware
+     * source is enabled; the handler returns via IRETQ. */
+    __asm__ volatile("int %1" : "=a"(value) : "i"(SMOKE_LOCAL_VECTOR) : "memory", "cc");
+    return value == SMOKE_INTERRUPT_COOKIE ? 0 : -1;
+}
+
 __attribute__((noreturn)) void
 payload_entry(const struct smoke_handoff *info)
 {
@@ -108,11 +132,13 @@ payload_entry(const struct smoke_handoff *info)
         halt();
     if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP\r\n") != 0)
         halt();
+    uint64_t cpu_area = info->stack_base + SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE;
     struct smoke_tables tables = {
-        (void *)(uintptr_t)(info->stack_base + SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE), 0
+        (void *)(uintptr_t)(cpu_area + SMOKE_CPU_TABLE_PAGES * SMOKE_PAGE_SIZE), 0
     };
     uint64_t self = (uintptr_t)&payload_entry;
     if (self < info->code_base || self - info->code_base >= SMOKE_PAGE_SIZE ||
+        smoke_prepare_cpu_tables(cpu_area, info->code_base, (uintptr_t)&smoke_local_interrupt) != 0 ||
         smoke_build_tables(&tables, info->code_base, info->data_base) != 0 ||
         activate_private(info, &tables) != 0)
         halt();
@@ -128,6 +154,9 @@ payload_entry(const struct smoke_handoff *info)
         (smoke_leaf(&tables, stack_page) & mask) !=
             (stack_page | SMOKE_PTE_PRESENT | SMOKE_PTE_WRITE | SMOKE_PTE_NX))
         halt();
-    (void)serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE\r\n");
+    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE\r\n") != 0 ||
+        exercise_cpu_tables(cpu_area) != 0)
+        halt();
+    (void)serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN\r\n");
     halt();
 }
