@@ -59,6 +59,10 @@ ověřen skutečným během.
 CPU pomocná část v `libvirtio` rezervuje jeden omezený požadavek,
 přebírá nezávisle dokončenou posloupnost bajtů a vydává pouze tyto
 bajty. Prázdné a krátké dokončení nevytvářejí umělou entropii.
+Každý logický požadavek dostává nenulové rostoucí číslo pouze v rámci
+instance; přijímá se pouze odpovídající dokončení. Neodpovídající
+logické dokončení zastaví pomocnou část bez vydání dat. Číslo není
+oprávněním ani důkazem vlastnictví/dokončení transportu.
 Zastavení pomocné části zahodí uložená data. Tato etapa nezapočítává
 entropii, není napojena na systémový random pool a neobsahuje službu,
 uzel zařízení, přístup k PCI, aktivaci front ani DMA. Budoucí transport
@@ -75,10 +79,17 @@ o běhovou zkoušku zařízení RNG v QEMU nebo bhyve.
 ## Příprava konzole VirtIO (nezapnutá)
 
 Druhá CPU pomocná část ukládá nezměněné bajty jednoportové konzole
-ve dvou bufferech po 256 bajtech. Příjem přebírá nezávisle dokončenou
-posloupnost celou, nebo vůbec, a vydává bajty v pořadí bez konverze.
-Vysílání rezervuje jeden logický úsek bez odebrání dat; odebere jej
-až po nezávislém dokončení transportu. Obě cesty hlásí nedostatek
+ve dvou bufferech po 256 bajtech. Příjem rezervuje nejvýše volnou
+kapacitu před převzetím nezávisle dokončené posloupnosti s odpovídajícím
+číslem příjmu. Krátká či prázdná dokončení uvolňují nevyužitou rezervaci;
+čtení vydává pouze přijaté bajty v pořadí bez konverze. Dříve uložená
+data lze číst i při čekání na jednu rezervaci příjmu. Číselné řady
+příjmu a vysílání jsou nezávislé.
+Vysílání rezervuje jeden logický úsek bez odebrání dat a přidělí
+rostoucí číslo v rámci instance; odebere jej pouze při odpovídajícím
+dokončení až po nezávislém potvrzení transportu. Nesouvisející číslo
+zastaví pomocnou část namísto odebrání nesprávného úseku.
+Číslo není identifikátorem zařízení ani oprávněním transportu. Obě cesty hlásí nedostatek
 kapacity namísto tichého zahazování dat. V této etapě není přístup k PCI,
 aktivace front, DMA, služba, uzel zařízení, napojení na hostitelský
 terminál ani systémovou konzoli. Zastavení pomocné části není důkaz
@@ -91,6 +102,15 @@ sh releasetools/test_virtio_console_core.sh
 Test ověřuje nezávislý příjem a vysílání, částečné čtení a zápis,
 rezervaci a odebrání dat a zastavení, včetně produkčního objektu
 ELF32. Skutečná služba zařízení a QEMU/bhyve testy zůstávají další etapou.
+
+Samostatný dekodér konfigurace konzole zpracuje konzistentní snímek
+modern/x86 v paměti procesoru: rozměry portu nula při příznaku SIZE a
+ohlášený maximální počet portů při MULTIPORT. Bez příznaku není příslušný
+údaj platný; nulové rozměry zůstávají nulové. Funkce nevyjednává příznaky,
+nevytváří porty, neprovádí řídicí zprávy, nezapisuje nouzový výstup a
+nepřipojuje terminál. Viz
+[VirtIO 1.3, oddíl 5.3](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+Test konzole ověřuje platnost polí podle příznaků a běžný rozměr 132×43.
 
 ## Příprava metadat VirtIO 9P pouze pro čtení (nezapnutá)
 
@@ -308,6 +328,17 @@ Test ověřuje běžné snímky velké oblasti, změnu požadované velikosti,
 volitelný identifikátor uzlu a prázdnou využitelnou oblast, včetně
 produkčního objektu ELF32. Nejde o běhové ověření ani hotplug
 paměti v QEMU nebo bhyve.
+
+### Stav lokálních zásobníků
+
+Pomocné funkce RNG a konzole poskytují snímek stavu jen pro čtení pro
+budoucí plánování jednovláknové služby. RNG uvádí fázi, počet vyžádaných
+a dostupných bajtů; konzole uvádí čitelné a rezervované bajty, volnou
+nerezervovanou kapacitu a čekající TX včetně rezervovaného začátku.
+Zastavené instance nemají čekající data ani kapacitu. Interní struktury C
+neobsahují data ani čísla rezervací, nejde o formát IPC ani o potvrzení
+připravenosti nebo dokončení zařízení. Běžný životní cyklus ověřují
+existující testy RNG a konzole.
 
 ## Výkon a omezení
 

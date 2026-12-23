@@ -320,7 +320,7 @@ objekty s příponou modelu ELF a automaticky vytvořené závislosti na
 C hlavičkách. Sestavení ověřuje relokovatelný ELF, jeho třídu a
 typ procesoru, seznam výstupů a opakovaný make s nefunkčním překladačem
 potvrzuje aktuálnost objektů. Dosavadní hostitelské funkční testy
-zůstávají samostatné; tento cíl kompiluje pouze 17 původních
+zůstávají samostatné; tento cíl kompiluje pouze 18 původních
 přenositelných částí pro každý model. Nelinkuje celý ovladač ani
 neprovádí přístup k hardwaru, DMA, IRQ či IPC.
 Kvalifikační brána jádra a vydání zůstává nezměněna.
@@ -452,3 +452,30 @@ ponechat nedefinované symboly a nepřipojuje knihovnu hostitele ani
 startovací objekty. Test se nespouští ani nenastavuje prostředí
 floating point; dosavadní numerický hostitelský test zůstává samostatný.
 Tím není kvalifikována celá nativní libc.
+
+### Samostatný cílový kontrolní součet metadat disklabel z libutil
+
+Společný rámec archivů sestavuje existující C funkci
+`lib/libutil/disklabel_dkcksum.c` pro kontrolní součet dat v paměti.
+Jde o podmnožinu libutil, nikoli implementaci libc nebo diskovou
+službu. Implementace množin signálů zde není součástí nezávislého
+archivu, protože závisí na runtime rozhraní errno.
+Z kořene repozitáře:
+
+```sh
+mkdir -p ../obj.libutil-disklabel
+sh releasetools/build_x86_libutil_disklabel.sh 32 ../obj.libutil-disklabel
+sh releasetools/build_x86_libutil_disklabel.sh 64 ../obj.libutil-disklabel
+```
+
+Volba `both` sestaví oba nové externí adresáře modelů. Archivy
+`libminix-disklabel.32.a` a `libminix-disklabel.64.a` obsahují
+jeden cílový objekt kontrolního součtu dat bez externích závislostí.
+Typovaný test kontroluje skutečnou hlavičku libutil, již ověřené
+404bajtové trvalé rozložení disklabel a nativní uložení struktury
+404/408 bajtů včetně pevné pozice kontrolního součtu.
+Běžné relokovatelné linkování pouze z archivu vyřeší typovaný odkaz
+bez hlaviček či knihoven hostitele a bez startovacích objektů.
+Nový test se nespouští; dosavadní hostitelské testy s platnými daty
+disklabel v paměti zůstávají samostatné. Nejde o kvalifikaci diskového
+I/O, instalátoru, souborového systému ani celého cílového libutil.

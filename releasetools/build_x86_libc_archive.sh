@@ -5,11 +5,11 @@ set -eu
 LC_ALL=C
 export LC_ALL
 [ "$#" -eq 3 ] && [ -d "$3" ] || {
-    echo "usage: $0 bits|strings|sort|fpclass 32|64|both existing-output-directory" >&2
+    echo "usage: $0 bits|strings|sort|fpclass|disklabel 32|64|both existing-output-directory" >&2
     exit 2
 }
 case "$1" in
-    bits|strings|sort|fpclass) cohort=$1 ;;
+    bits|strings|sort|fpclass|disklabel) cohort=$1 ;;
     *) echo "invalid libc archive cohort" >&2; exit 2 ;;
 esac
 shift
@@ -79,7 +79,11 @@ for bits in $models; do
             "${NM:-nm}" -g --defined-only -P "$obj" > "$work/object-symbols"
             awk -v member="$obj" 'NF >= 2 { print $1, member }' \
                 "$work/object-symbols" >> "$work/symbols"
-            echo "PASS: ELF$bits target libc $cohort object $src"
+            if [ "$cohort" = disklabel ]; then
+                echo "PASS: ELF$bits target libutil disklabel object $src"
+            else
+                echo "PASS: ELF$bits target libc $cohort object $src"
+            fi
         done
         set -- $sources
         count=$#
@@ -120,7 +124,7 @@ for bits in $models; do
                 test ! -s "$work/sort-imports"
             done
             echo "PASS: ELF$bits deterministic libc sort/search archive ($count members) without external dependencies"
-        else
+        elif [ "$cohort" = fpclass ]; then
             for symbol in fpclassifyl isfinitel isinfl isnanl; do
                 grep -Fx "__$symbol $symbol.$bits.o" "$work/actual-symbols"
             done
@@ -131,6 +135,11 @@ for bits in $models; do
                 test ! -s "$work/fpclass-imports"
             done
             echo "PASS: ELF$bits deterministic libc floating classification archive ($count members) without external dependencies"
+        else
+            grep -Fx "disklabel_dkcksum disklabel_dkcksum.$bits.o" "$work/actual-symbols"
+            "${NM:-nm}" -u -P "disklabel_dkcksum.$bits.o" > "$work/disklabel-imports"
+            test ! -s "$work/disklabel-imports"
+            echo "PASS: ELF$bits deterministic libutil disk-label checksum archive ($count member) without external dependencies"
         fi
         consumer="consumer/libc-$cohort.$bits.o"
         link="consumer/libc-$cohort.$bits.rel"
@@ -143,8 +152,10 @@ for bits in $models; do
             printf '%s\n' a64l l64a l64a_r mempcpy strchrnul wmemcpy wmempcpy
         elif [ "$cohort" = sort ]; then
             printf '%s\n' qsort qsort_r bsearch
-        else
+        elif [ "$cohort" = fpclass ]; then
             printf '%s\n' __fpclassifyl __isfinitel __isinfl __isnanl __signbitl
+        else
+            printf '%s\n' disklabel_dkcksum
         fi | sort > "$work/expected-imports"
         "${NM:-nm}" -u -P "$consumer" > "$work/consumer-imports"
         awk '$2 == "U" { print $1 }' "$work/consumer-imports" | sort > "$work/actual-imports"
@@ -166,8 +177,10 @@ for bits in $models; do
             echo "PASS: ELF$bits archive-only libc string/radix64 consumer resolves seven public references and native memcpy without unresolved symbols"
         elif [ "$cohort" = sort ]; then
             echo "PASS: ELF$bits archive-only libc sort/search consumer resolves three public references without unresolved symbols"
-        else
+        elif [ "$cohort" = fpclass ]; then
             echo "PASS: ELF$bits archive-only libc floating classification consumer resolves five typed references without unresolved symbols"
+        else
+            echo "PASS: ELF$bits archive-only libutil disk-label checksum consumer resolves typed reference without unresolved symbols"
         fi
     )
 done

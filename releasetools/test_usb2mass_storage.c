@@ -50,6 +50,19 @@ int main(void)
 		8, 0, 0, 0, 0x80, 1, 10, 0x25
 	};
 	struct usb2_mass_storage_candidate candidate = { 0 };
+	/* Ordinary SCSI current sense: removable media not present. */
+	const uint8_t no_medium[18] = {
+		0x70, 0, 0x02, 0, 0, 0, 0, 10, 0, 0, 0, 0,
+		0x3a, 0, 0, 0, 0, 0
+	};
+	/* Deferred fixed-format information about an earlier medium read. */
+	const uint8_t deferred_read[18] = {
+		0xf1, 0, 0x03, 0, 0, 0x12, 0x34, 10, 0, 0, 0, 0,
+		0x11, 0, 0, 0, 0, 0
+	};
+	/* A descriptor-format current sense header: unit attention. */
+	const uint8_t changed_medium[] = {0x72, 0x06, 0x28, 0, 0, 0, 0, 0};
+	struct usb2_mass_sense sense = { 0 };
 	struct usb2_bot_completion completion = { 0 };
 	struct usb2_mass_capacity capacity = { 0 };
 	struct usb2_mass_metadata_request request = { { 0 }, 0 };
@@ -107,6 +120,25 @@ int main(void)
 	assert(strcmp(inquiry.vendor, "MINIX") == 0);
 	assert(strcmp(inquiry.product, "USB test disk") == 0);
 	assert(strcmp(inquiry.revision, "1.2") == 0);
-	puts("USB2 BOT candidate/status, SCSI metadata requests and replies passed");
+	assert(usb2_mass_decode_sense(no_medium, sizeof(no_medium),
+	    &sense) == USB2_OK);
+	assert(sense.format == USB2_MASS_SENSE_FIXED && !sense.deferred &&
+	    sense.key == 2 && sense.asc == 0x3a && sense.ascq == 0 &&
+	    !sense.information_valid && sense.information == 0);
+	assert(usb2_mass_decode_sense(deferred_read, sizeof(deferred_read),
+	    &sense) == USB2_OK);
+	assert(sense.format == USB2_MASS_SENSE_FIXED && sense.deferred &&
+	    sense.key == 3 && sense.asc == 0x11 &&
+	    sense.information_valid && sense.information == 0x1234);
+	assert(usb2_mass_decode_sense(changed_medium, sizeof(changed_medium),
+	    &sense) == USB2_OK);
+	assert(sense.format == USB2_MASS_SENSE_DESCRIPTOR &&
+	    !sense.deferred && sense.key == 6 && sense.asc == 0x28 &&
+	    !sense.information_valid && sense.information == 0);
+	/* A partial ordinary response must not replace the prior metadata. */
+	assert(usb2_mass_decode_sense(no_medium, sizeof(no_medium) - 1,
+	    &sense) == USB2_TRANSFER);
+	assert(sense.format == USB2_MASS_SENSE_DESCRIPTOR && sense.key == 6);
+	puts("USB2 BOT candidate/status, SCSI metadata requests, replies and sense passed");
 	return 0;
 }

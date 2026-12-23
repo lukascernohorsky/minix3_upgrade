@@ -34,7 +34,7 @@ jobs:
           for test in test_pci_i386_compile.sh test_ahci_startup.sh test_virtio_modern.sh test_usb2hcd.sh test_ale_probe.sh test_virtio_rng_core.sh test_virtio_console_core.sh test_usb2_i386_compile.sh test_virtio_9p_core.sh test_virtio_balloon_core.sh test_virtio_fs_core.sh test_virtio_gpu_core.sh test_virtio_input_core.sh test_virtio_mem_core.sh test_virtio_scsi_core.sh test_virtio_snd_core.sh test_x86_stable_driver_cores.sh; do
             sh "releasetools/$test"
           done
-      - name: Build standalone target libc archives
+      - name: Build standalone target libc and libutil archives
         shell: sh
         run: |
           set -e
@@ -42,6 +42,7 @@ jobs:
           sh releasetools/test_x86_libc_strings.sh
           sh releasetools/test_x86_libc_sort.sh
           sh releasetools/test_x86_libc_fpclass.sh
+          sh releasetools/test_x86_libutil_disklabel.sh
       - name: Check explicitly selected native target
         if: github.event_name == 'workflow_dispatch'
         env:

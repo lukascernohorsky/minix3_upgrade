@@ -332,7 +332,7 @@ objects and generated C header dependencies. The build validates
 relocatable ELF class/machine, checks the output manifest and repeats
 make with a failing compiler to confirm the objects are up to date.
 The existing host behavioral fixtures remain distinct checks; this
-standalone target compiles only the 17 existing portable cores per
+standalone target compiles only the 18 existing portable cores per
 model. It neither links a complete driver service nor runs hardware,
 DMA, IRQ or IPC. Native kernel and release qualification are unchanged.
 
@@ -465,3 +465,30 @@ relocatable link must have no undefined symbols, without host library
 or startup objects. The fixture is never executed, no floating-point
 environment is installed, and the original ordinary host numeric
 smoke remains separate. This does not qualify a complete native libc.
+
+### Standalone target libutil disk-label data checksum
+
+The shared archive framework now also builds the existing
+`lib/libutil/disklabel_dkcksum.c` C data-checksum routine. It is
+a libutil subset, not a libc implementation or a disk service.
+The signal-set implementation is not part of this independent
+archive cohort because it depends on the runtime errno interface.
+From the repository root:
+
+```sh
+mkdir -p ../obj.libutil-disklabel
+sh releasetools/build_x86_libutil_disklabel.sh 32 ../obj.libutil-disklabel
+sh releasetools/build_x86_libutil_disklabel.sh 64 ../obj.libutil-disklabel
+```
+
+The `both` option builds both fresh external model directories.
+Each `libminix-disklabel.32.a` or `libminix-disklabel.64.a`
+contains the single target data-checksum object and has no external
+dependencies. A typed consumer checks the actual libutil header,
+the previously verified 404-byte persistent label layout and
+native 404/408-byte structure storage, and the checksum field's
+fixed offset. The ordinary archive-only relocatable link resolves
+the typed reference without host headers/libraries or startup
+objects. The new fixture is not executed; existing host tests on
+valid in-memory label data remain separate. No disk I/O, installer,
+filesystem or full target libutil runtime is qualified.

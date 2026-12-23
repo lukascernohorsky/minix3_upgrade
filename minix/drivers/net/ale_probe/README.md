@@ -33,7 +33,21 @@ The peer must acknowledge a qualified base-page exchange; the probe
 rechecks control, speed/duplex and link after collecting the sample
 before reporting it. Both final status reads must indicate completion
 of autonegotiation, and a pending restart is treated as unresolved.
-This is diagnostic only and never sets MAC flow control.
+This is diagnostic only and never sets MAC flow control. For a resolved
+autonegotiated 1000BASE-T PHY, the probe also reads its clock
+master/slave status, requiring matching advertised duplex, both
+receiver-status indications and no timing-role fault. Non-Gigabit
+links do not read these additional registers. The idle-error count
+is not reported. This is diagnostic only and does not change PHY timing
+role, advertisement, test mode or MAC configuration. Copper PHY
+media abilities (10T/100TX and other standard base modes) are now
+reported separately from negotiated speed, with extended 1000T
+ability sampled only on a recognized, active PHY with the BMSR
+extended-status indicator. Unknown/unsampled extended abilities
+are not labeled unsupported. Static capability masks that change
+during the recheck are not reported. This diagnostic can assist in
+confirming the hardware model on an Eee, but says nothing about
+packet transfer or the MAC's supported operating modes.
 Then release its PCI reservation:
 
     minix-service down ale_probe
@@ -61,7 +75,11 @@ with up to 32 slots per packet (or fewer when ring capacity is smaller).
 Peek/pop retire entire independently qualified software packets only;
 the FIFO stores counts, not packet contents or hardware addresses.
 Host fixtures cover mixed slot counts, full/empty states, FIFO order
-and ring wrap.
+and ring wrap. A CPU-only prefix retirement helper batches complete packet
+metadata records within a software-qualified slot budget, leaving any
+partially covered record pending. The budget counts from the present
+software consumer, not a raw device index or a delta from a previous
+call. The helper is not a hardware completion or buffer-release path.
 
 The CPU-only RX record planner calculates aligned record sizes for
 ordinary standard Ethernet frame lengths, including the status header
@@ -70,8 +88,15 @@ record size. A logical RX page cursor stops when it reaches the nominal
 page end (including any final record's backing tail); it never recycles
 pages or transfers ownership to a device. Geometry tests use numeric
 frame lengths only, never raw packets, descriptor contents or DMA
-memory. This is not a hardware receive/completion parser. Neither the size plan nor these tests
-qualify DMA, hardware ownership, interrupts or packet transfer.
+memory. This is not a hardware receive/completion parser. The two
+logical RX page labels now have a serialized CPU-only accounting
+lifecycle: finishing one page does not switch automatically, no
+partially accounted page can be abandoned, and an exhausted page can
+only be reinitialized explicitly while inactive. Tests exercise both
+pages and exhaustion/reinitialization using only software metadata.
+These operations never allocate, map, release or change ownership of
+real backing memory. Neither the size plan nor these tests qualify DMA,
+hardware ownership, interrupts or packet transfer.
 
 Next stage: implement bounded DMA allocation, descriptor/page rings,
 RX and TX, interrupt masking/acknowledgment, netdriver callbacks,

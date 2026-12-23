@@ -31,6 +31,7 @@ CORE_SRCS= \
     minix/drivers/usb/usb2hcd/device_descriptor.c \
     minix/drivers/usb/usb2hcd/configuration_descriptor.c \
     minix/drivers/usb/usb2hcd/hid_boot.c \
+    minix/drivers/usb/usb2hcd/string_descriptor.c \
     minix/drivers/usb/usb2hcd/mass_storage.c
 
 CORE_CFLAGS=-m${BITS} -std=gnu99 -ffreestanding -fno-builtin \
