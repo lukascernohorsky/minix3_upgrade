@@ -22,10 +22,26 @@ contacts yield the reference's raw scroll sample, and three contacts
 are explicitly unhandled. These observations neither create MINIX
 input events nor claim calibrated geometry or multitouch support.
 
-Local host fixture and real MINIX-header i386 UP/SMP object compilation:
+The ordinary fixture runs on a 64-bit x86 host. The same entry point checks
+real MINIX-header i386 UP/SMP ELF32 objects and numeric field widths:
 ```sh
 sh releasetools/test_elantech_legacy.sh
 ```
+
+With an independent checkout of the native amd64 port's actual target headers,
+the same common C source can also be compiled for ELF64 UP/SMP:
+
+```sh
+ELANTECH_UBSAN=1 sh releasetools/test_elantech_legacy.sh --amd64-tree ../minix-amd64-port
+```
+
+Record the exact header checkout commit printed by the command. The source
+and object files are built from the current Elantech checkout, not from the
+other tree. The amd64 tree is read-only. Without native headers the entry
+point reports that the amd64 target check was not run; a host ELF64 fixture
+is not a native MINIX ELF64 object test. Neither test establishes service
+linking, IPC or guest runtime. The numeric field-width checks do not define
+the native structs as wire-format or IPC ABI.
 
 Future stages: confirm physical firmware, choose the correct protocol,
 design bounded frame assembly and calibration, then qualify opt-in
