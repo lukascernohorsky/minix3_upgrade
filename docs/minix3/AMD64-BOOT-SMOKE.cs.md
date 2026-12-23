@@ -238,3 +238,19 @@ testy ověřují přesné hodnoty položek a zpětné získání číselného r�
 nezměněná oprávnění všech skutečně mapovaných stránek a přesný počet
 spotřebovaných tabulek. QEMU nadále vyžaduje všech jedenáct markerů.
 Nevznikají nová mapování, adresy, alokace ani režimy přístupu.
+
+## Plán vlastněných koncových položek a zpětná kontrola
+
+Nativní objekt `bootstrap_owned_leaf.c` vypočítává přesnou očekávanou
+koncovou položku pro stránku dříve vyhrazeného kódu či dat a mimo toto
+rozložení žádnou položku neurčuje. Skutečná konstrukce tabulek využívá
+stejný plán pro každou stránku kódu a dat a ihned přečte každou vytvořenou
+položku dosavadním průchodem výhradně vlastněných tabulek před povolením
+aktivace. Konstrukce nadále odmítá nahrazení již existující koncové položky
+a vyžaduje přesný plánovaný počet stránek tabulek; hostitelský test
+nezávisle ověřuje každé konečné mapování vůči jeho pevnému režimu přístupu.
+Samostatný test metadat ověřuje všech 56 plánovaných stránek (jednu kódu a
+55 dat) pro běžné číselné adresy nad 4 GiB, včetně známé mezery a koncové
+hranice bez dereference. Původní jednostránkový ELF a všech jedenáct QEMU
+markerů zůstávají povinné. Na velikost je laděn pouze experimentální
+payload; nepřidává se nová alokace, mapování ani přístup.
