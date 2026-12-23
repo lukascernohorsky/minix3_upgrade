@@ -386,3 +386,29 @@ The ordinary archive-only relocatable link must have no remaining
 undefined symbols, without linking host libc or a startup object.
 The existing host numeric smoke is a distinct check; the new fixture
 is not executed and does not qualify a complete native libc or release.
+
+### Standalone target libc string/radix64 routines
+
+The same bmake archive rules also compile the existing `a64l`, `l64a`,
+`l64a_r`, `strchrnul`, `mempcpy`, `wmemcpy` and `wmempcpy` APIs.
+The common portable C implementation of `memcpy` (not a host symbol or
+an architecture-specific assembly substitute) is a seventh source member
+of this distinct archive. From the repository root:
+
+```sh
+mkdir -p ../obj.libc-strings
+sh releasetools/build_x86_libc_strings.sh 32 ../obj.libc-strings
+sh releasetools/build_x86_libc_strings.sh 64 ../obj.libc-strings
+```
+
+As with the bit-operation cohort, `both` is supported for a fresh
+external output root. Each model produces `libminix-strings.32.a` or
+`libminix-strings.64.a`, and a separate typed link-only fixture.
+It references the seven named APIs but does not directly request
+`memcpy`; the copy helper objects must import it and the archive
+itself must provide the dependency. The check verifies exact member
+bytes, symbol index, all typed public imports and absence of undefined
+symbols after the archive-only relocatable link. No host headers or
+libraries are used, and the fixture is never executed. This does not
+replace the architecture-specific production libc or qualify a
+complete native userland.

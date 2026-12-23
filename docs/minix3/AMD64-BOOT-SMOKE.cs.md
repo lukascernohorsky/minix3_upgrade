@@ -373,3 +373,29 @@ Běžné relokovatelné linkování pouze z archivu nesmí ponechat žádný
 nedefinovaný symbol; nepřipojuje libc hostitele ani startovací objekt.
 Dosavadní numerický hostitelský test zůstává samostatný; nový test se
 nespouští a nekvalifikuje celou nativní libc ani vydání.
+
+### Samostatné cílové řetězcové a radix64 funkce libc
+
+Stejná pravidla bmake sestavují stávající veřejná rozhraní `a64l`,
+`l64a`, `l64a_r`, `strchrnul`, `mempcpy`, `wmemcpy` a
+`wmempcpy`. Sedmým zdrojovým členem tohoto odděleného archivu je
+společná přenositelná C implementace `memcpy`, nikoli symbol hostitele
+ani náhrada architekturně specifického assembleru. Z kořene repozitáře:
+
+```sh
+mkdir -p ../obj.libc-strings
+sh releasetools/build_x86_libc_strings.sh 32 ../obj.libc-strings
+sh releasetools/build_x86_libc_strings.sh 64 ../obj.libc-strings
+```
+
+Stejně jako u bitových funkcí je pro nový externí adresář podporována
+volba `both`. Pro každý model vzniká `libminix-strings.32.a` nebo
+`libminix-strings.64.a` a samostatný typovaný test linku. Ten odkazuje
+na sedm jmenovaných rozhraní, nikoli přímo na `memcpy`; objekty
+kopírovacích funkcí je musí importovat a vlastní archiv musí závislost
+poskytnout. Kontrola ověřuje přesný obsah členů, index symbolů,
+typované veřejné importy a absenci nedefinovaných symbolů po
+relokovatelném linku pouze z archivu. Nepoužívají se hlavičky ani
+knihovny hostitele a test se nespouští. Nejde o náhradu
+architekturně specifické produkční libc ani kvalifikaci celého
+nativního userspace.

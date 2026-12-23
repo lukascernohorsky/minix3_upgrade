@@ -1,0 +1,143 @@
+#!/bin/sh
+# Build an explicit standalone libc cohort against target headers.
+# No host libc, target startup or executable is linked.
+set -eu
+LC_ALL=C
+export LC_ALL
+[ "$#" -eq 3 ] && [ -d "$3" ] || {
+    echo "usage: $0 bits|strings 32|64|both existing-output-directory" >&2
+    exit 2
+}
+case "$1" in
+    bits|strings) cohort=$1 ;;
+    *) echo "invalid libc archive cohort" >&2; exit 2 ;;
+esac
+shift
+case "$1" in
+    32|64) models=$1 ;;
+    both) models='32 64' ;;
+    *) echo "invalid libc archive target" >&2; exit 2 ;;
+esac
+out=$(cd "$2" && pwd -P)
+root=$(cd "$(dirname "$0")/.." && pwd -P)
+case "$out" in
+    "$root"|"$root/"*) echo "choose an output directory outside the source tree" >&2; exit 2 ;;
+esac
+for bits in $models; do
+    case "$bits" in
+        32) name=obj.i386 ;;
+        64) name=obj.amd64 ;;
+    esac
+    [ ! -e "$out/$name" ] && [ ! -L "$out/$name" ] || {
+        echo "$out/$name already exists; choose a fresh object directory" >&2
+        exit 2
+    }
+done
+work=$(mktemp -d "$out/.libc-archive-nbmake.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+sh "$root/releasetools/bootstrap_nbmake.sh" "$work"
+for bits in $models; do
+    case "$bits" in
+        32) name=obj.i386; machine="Intel 80386"; native_count=popcount32 ;;
+        64) name=obj.amd64; machine="Advanced Micro Devices X86-64"; native_count=popcount64 ;;
+    esac
+    objdir="$out/$name"
+    mkdir "$objdir"
+    inc="$objdir/target-headers"
+    sh "$root/releasetools/prepare_x86_model_headers.sh" "$bits" "$inc"
+    (
+        cd "$objdir"
+        unset MAKEFLAGS MAKEOBJDIR MAKEOBJDIRPREFIX
+        makelibc()
+        {
+            "$work/nbmake" -r -f "$root/releasetools/Makefile.x86-libc-archive" \
+                SRCROOT="$root" BITS="$bits" MODEL_HEADERS="$inc" COHORT="$cohort" "$@"
+        }
+        check_object()
+        {
+            "${READELF:-readelf}" -h "$1" > "$work/header.txt"
+            grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header.txt"
+            grep -Eq "Machine:[[:space:]]+$machine" "$work/header.txt"
+            grep -Eq "Type:[[:space:]]+REL" "$work/header.txt"
+        }
+        makelibc CC="${CC:-cc}" AR="${AR:-ar}" LD="${LD:-ld}" all
+        makelibc CC=false AR=false LD=false all
+        sources=$(makelibc -V LIBC_SRCS)
+        test -n "$sources"
+        archive="libminix-$cohort.$bits.a"
+        : > "$work/members"
+        : > "$work/symbols"
+        for src in $sources; do
+            obj="${src##*/}"
+            obj="${obj%.c}.$bits.o"
+            check_object "$obj"
+            test -s "$obj.d"
+            printf '%s\n' "$obj" >> "$work/members"
+            "${AR:-ar}" p "$archive" "$obj" > "$work/member.o"
+            cmp "$obj" "$work/member.o"
+            "${NM:-nm}" -g --defined-only -P "$obj" > "$work/object-symbols"
+            awk -v member="$obj" 'NF >= 2 { print $1, member }' \
+                "$work/object-symbols" >> "$work/symbols"
+            echo "PASS: ELF$bits target libc $cohort object $src"
+        done
+        set -- $sources
+        count=$#
+        set -- ./*.o
+        test "$#" -eq "$count"
+        "${AR:-ar}" t "$archive" > "$work/actual-members"
+        cmp "$work/members" "$work/actual-members"
+        "${NM:-nm}" -s "$archive" > "$work/archive-symbols"
+        awk '$2 == "in" && NF == 3 { print $1, $3 }' \
+            "$work/archive-symbols" | sort > "$work/actual-symbols"
+        sort "$work/symbols" > "$work/expected-symbols"
+        cmp "$work/expected-symbols" "$work/actual-symbols"
+        if [ "$cohort" = bits ]; then
+            # Verify which production member supplies the native-width alias.
+            grep -Fx "popcountl $native_count.$bits.o" "$work/actual-symbols"
+            grep -Fx "popcountll popcount64.$bits.o" "$work/actual-symbols"
+            echo "PASS: ELF$bits deterministic libc bit archive ($count members) and native-width alias map"
+        else
+            # The C portable memcpy leaf is an internal archive dependency,
+            # not a direct import supplied by the consumer.
+            grep -Fx "memcpy memcpy.$bits.o" "$work/actual-symbols"
+            grep -Fx "a64l a64l.$bits.o" "$work/actual-symbols"
+            grep -Fx "l64a l64a.$bits.o" "$work/actual-symbols"
+            grep -Fx "l64a_r l64a.$bits.o" "$work/actual-symbols"
+            "${NM:-nm}" -u -P "mempcpy.$bits.o" > "$work/mempcpy-imports"
+            "${NM:-nm}" -u -P "wmemcpy.$bits.o" > "$work/wmemcpy-imports"
+            grep -Eq '^memcpy[[:space:]]+U([[:space:]]|$)' "$work/mempcpy-imports"
+            grep -Eq '^memcpy[[:space:]]+U([[:space:]]|$)' "$work/wmemcpy-imports"
+            echo "PASS: ELF$bits deterministic libc string/radix64 archive ($count members) and native memcpy dependency"
+        fi
+        consumer="consumer/libc-$cohort.$bits.o"
+        link="consumer/libc-$cohort.$bits.rel"
+        test -s "$consumer.d"
+        check_object "$consumer"
+        check_object "$link"
+        if [ "$cohort" = bits ]; then
+            printf '%s\n' ffs ffsl ffsll popcount popcount32 popcount64 popcountl popcountll
+        else
+            printf '%s\n' a64l l64a l64a_r mempcpy strchrnul wmemcpy wmempcpy
+        fi | sort > "$work/expected-imports"
+        "${NM:-nm}" -u -P "$consumer" > "$work/consumer-imports"
+        awk '$2 == "U" { print $1 }' "$work/consumer-imports" | sort > "$work/actual-imports"
+        cmp "$work/expected-imports" "$work/actual-imports"
+        # Unlike driver cores, these pure routines must have no residual
+        # undefined references after the archive-only relocatable link.
+        "${NM:-nm}" -u -P "$link" > "$work/link-imports"
+        test ! -s "$work/link-imports"
+        "${NM:-nm}" -g --defined-only -P "$consumer" > "$work/consumer-definitions"
+        awk 'NF >= 2 { print $1 }' "$work/consumer-definitions" > "$work/all-definitions"
+        awk '{ print $1 }' "$work/expected-symbols" >> "$work/all-definitions"
+        sort -u "$work/all-definitions" > "$work/expected-definitions"
+        "${NM:-nm}" -g --defined-only -P "$link" > "$work/link-definitions"
+        awk 'NF >= 2 { print $1 }' "$work/link-definitions" | sort -u > "$work/actual-definitions"
+        cmp "$work/expected-definitions" "$work/actual-definitions"
+        if [ "$cohort" = bits ]; then
+            echo "PASS: ELF$bits archive-only libc bit consumer resolves eight public references without unresolved symbols"
+        else
+            echo "PASS: ELF$bits archive-only libc string/radix64 consumer resolves seven public references and native memcpy without unresolved symbols"
+        fi
+    )
+done

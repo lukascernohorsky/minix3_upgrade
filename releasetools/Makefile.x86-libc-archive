@@ -1,0 +1,70 @@
+# Standalone archives of existing portable target libc routines.
+# Not a replacement libc or a complete native userland.
+.if !defined(SRCROOT) || !defined(BITS) || !defined(MODEL_HEADERS)
+.error SRCROOT, MODEL_HEADERS and BITS (32 or 64) are required
+.elif ${BITS} != 32 && ${BITS} != 64
+.error BITS must be 32 or 64
+.endif
+
+CC?=cc
+AR?=ar
+LD?=ld
+.if ${BITS} == 32
+EMULATION=elf_i386
+.else
+EMULATION=elf_x86_64
+.endif
+.if !defined(COHORT)
+.error COHORT (bits or strings) is required
+.elif ${COHORT} == "bits"
+LIBC_SRCS=common/lib/libc/string/ffs.c common/lib/libc/string/ffsl.c \
+    common/lib/libc/string/ffsll.c common/lib/libc/string/popcount32.c \
+    common/lib/libc/string/popcount64.c
+.elif ${COHORT} == "strings"
+LIBC_SRCS=lib/libc/stdlib/a64l.c lib/libc/stdlib/l64a.c \
+    common/lib/libc/string/strchrnul.c lib/libc/string/mempcpy.c \
+    lib/libc/string/wmemcpy.c lib/libc/string/wmempcpy.c \
+    common/lib/libc/string/memcpy.c
+.else
+.error COHORT must be bits or strings
+.endif
+LIBC_CFLAGS=-m${BITS} -std=gnu99 -O2 -Wall -Wextra -Werror \
+    -ffreestanding -fno-builtin -fno-pic -fno-pie -nostdinc \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"${MODEL_HEADERS}" -I"${SRCROOT}/minix/include" \
+    -I"${SRCROOT}/include" -I"${SRCROOT}/sys"
+.if ${COHORT} == "strings"
+LIBC_CFLAGS+= -I"${SRCROOT}/lib/libc/include"
+.endif
+OBJS=${LIBC_SRCS:T:R:S/$/.${BITS}.o/}
+ARCHIVE=libminix-${COHORT}.${BITS}.a
+CONSUMER=consumer/libc-${COHORT}.${BITS}.o
+LINK=consumer/libc-${COHORT}.${BITS}.rel
+all: ${LINK}
+
+${ARCHIVE}: ${OBJS} ${SRCROOT}/releasetools/Makefile.x86-libc-archive
+	rm -f "${.TARGET}.tmp"
+	${AR} rcsD "${.TARGET}.tmp" ${OBJS}
+	mv "${.TARGET}.tmp" "${.TARGET}"
+
+${CONSUMER}: ${SRCROOT}/releasetools/x86_libc_${COHORT}_consumer.c \
+    ${SRCROOT}/releasetools/Makefile.x86-libc-archive
+	mkdir -p consumer
+	${CC} ${LIBC_CFLAGS} -DTEST_BITS=${BITS} -MMD -MP -MF "${.TARGET}.d" \
+	    -c "${.ALLSRC:[1]}" -o "${.TARGET}"
+.if exists(${CONSUMER}.d)
+.include "${CONSUMER}.d"
+.endif
+
+# Normal archive extraction: no host libc, no startup object or executable.
+${LINK}: ${CONSUMER} ${ARCHIVE}
+	${LD} -m "${EMULATION}" -r ${CONSUMER} ${ARCHIVE} -o "${.TARGET}"
+
+.for src in ${LIBC_SRCS}
+${src:T:R}.${BITS}.o: ${SRCROOT}/${src} ${SRCROOT}/releasetools/Makefile.x86-libc-archive
+	${CC} ${LIBC_CFLAGS} -MMD -MP -MF "${.TARGET}.d" -c "${.ALLSRC:[1]}" -o "${.TARGET}"
+.if exists(${src:T:R}.${BITS}.o.d)
+.include "${src:T:R}.${BITS}.o.d"
+.endif
+.endfor
+.PHONY: all
