@@ -14,19 +14,19 @@ and network offloads are not qualified here.
 ## QEMU
 
 Use a raw installed-system HDD image from the same build, and a matching
-OVMF CODE/VARS pair. The test harness uses a disposable disk snapshot
+OVMF CODE/VARS pair. The example uses Ubuntu 24.04's 4 MiB firmware filenames; this host migration is not yet fully qualified. On an older host, substitute both files from its matching firmware pair, never mix firmware sizes. The test harness uses a disposable disk snapshot
 and a restricted virtual network; it checks the real boot, guest filesystem
 writes, POSIX tests and connectivity to the QEMU user network gateway.
 
 ```sh
 work=$(mktemp -d)
-cp /usr/share/OVMF/OVMF_VARS.fd "$work/legacy-vars.fd"
-cp /usr/share/OVMF/OVMF_VARS.fd "$work/modern-vars.fd"
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/legacy-vars.fd"
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/modern-vars.fd"
 python3 releasetools/test_minix_uefi.py --virtio --virtio-net \
-  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd \
   "$work/legacy-vars.fd" "$work/legacy"
 python3 releasetools/test_minix_uefi.py --virtio --virtio-net --virtio-modern \
-  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd \
   "$work/modern-vars.fd" "$work/modern"
 ```
 
