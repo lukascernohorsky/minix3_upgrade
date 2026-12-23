@@ -207,6 +207,22 @@ struct usb2_cdc_serial_state {
 enum usb2_result usb2_decode_cdc_serial_state(const uint8_t *, size_t,
 	unsigned, struct usb2_cdc_serial_state *);
 
+/* Standard CDC Ethernet networking functional descriptor, interpreted
+ * as passive metadata. The MAC string field is an index, not an address.
+ * Filter fields are raw advertised capabilities, not settings.
+ */
+#define USB2_CDC_ETHERNET_DESCRIPTOR_SIZE 13U
+struct usb2_cdc_ethernet_descriptor {
+	uint32_t statistics;
+	uint16_t max_segment_size, multicast_filters;
+	uint8_t mac_string, power_filters;
+};
+
+enum usb2_result usb2_decode_cdc_ethernet_descriptor(const uint8_t *, size_t,
+	struct usb2_cdc_ethernet_descriptor *);
+enum usb2_result usb2_find_cdc_ethernet_descriptor(const uint8_t *, size_t,
+	unsigned, unsigned, struct usb2_cdc_ethernet_descriptor *);
+
 /* Narrow fixed-format HID boot-protocol support, independent of the
  * transport. A candidate is metadata only; boot protocol must actually
  * be established before decoding input. No input event delivery.

@@ -475,3 +475,75 @@ usb2_find_cdc_acm(const uint8_t *data, size_t length, unsigned number,
 	*out = meta;
 	return USB2_OK;
 }
+
+/* Decode the standard CDC Ethernet networking functional descriptor
+ * without dereferencing any device string or applying any network setting.
+ */
+enum usb2_result
+usb2_decode_cdc_ethernet_descriptor(const uint8_t *data, size_t length,
+    struct usb2_cdc_ethernet_descriptor *out)
+{
+	struct usb2_cdc_ethernet_descriptor desc = { 0 };
+
+	if (!data || !out || length != USB2_CDC_ETHERNET_DESCRIPTOR_SIZE)
+		return USB2_INVALID;
+	if (data[0] != USB2_CDC_ETHERNET_DESCRIPTOR_SIZE ||
+	    data[1] != 0x24U || data[2] != 0x0fU)
+		return USB2_TRANSFER;
+
+	desc.mac_string = data[3];
+	desc.statistics = (uint32_t)data[4] | ((uint32_t)data[5] << 8) |
+	    ((uint32_t)data[6] << 16) | ((uint32_t)data[7] << 24);
+	desc.max_segment_size = (uint16_t)(data[8] |
+	    ((uint16_t)data[9] << 8));
+	desc.multicast_filters = (uint16_t)(data[10] |
+	    ((uint16_t)data[11] << 8));
+	desc.power_filters = data[12];
+	if (!desc.mac_string || !desc.max_segment_size)
+		return USB2_TRANSFER;
+	*out = desc;
+	return USB2_OK;
+}
+
+/* This narrow lookup covers an Ethernet Control Model communication
+ * interface, not the associated data interface or another CDC subclass.
+ */
+enum usb2_result
+usb2_find_cdc_ethernet_descriptor(const uint8_t *data, size_t length,
+    unsigned number, unsigned alternate,
+    struct usb2_cdc_ethernet_descriptor *out)
+{
+	struct usb2_cdc_ethernet_descriptor desc;
+	size_t first, last, pos;
+	int found = 0;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = find_interface_span(data, length, number, alternate,
+	    &first, &last);
+	if (result != USB2_OK)
+		return result;
+	if (data[first + 5] != 2 || data[first + 6] != 6)
+		return USB2_UNSUPPORTED;
+
+	for (pos = first + data[first]; pos < last; pos += data[pos]) {
+		if (data[pos + 1] != 0x24U)
+			continue;
+		if (data[pos] < 3)
+			return USB2_TRANSFER;
+		if (data[pos + 2] != 0x0fU)
+			continue;
+		if (found || data[pos] != USB2_CDC_ETHERNET_DESCRIPTOR_SIZE)
+			return USB2_TRANSFER;
+		result = usb2_decode_cdc_ethernet_descriptor(data + pos,
+		    data[pos], &desc);
+		if (result != USB2_OK)
+			return result;
+		found = 1;
+	}
+	if (!found)
+		return USB2_NOT_FOUND;
+	*out = desc;
+	return USB2_OK;
+}

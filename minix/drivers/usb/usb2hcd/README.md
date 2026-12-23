@@ -598,6 +598,23 @@ report decoder validates input and preserves output on incomplete
 reports. No device requests, input delivery, DMA, IRQ or transfer are
 introduced.
 
+## Stage 22: CDC Ethernet function descriptor metadata
+
+The standard thirteen-byte CDC Ethernet networking functional
+descriptor reports a string index for the MAC address, maximum segment
+size, Ethernet statistics bitmap, raw multicast-filter capability field,
+and power-filter count. The pure decoder reads these CPU-owned wire
+fields; a complete current-speed configuration lookup restricts this
+descriptor to the exact Ethernet Control Model communication interface.
+It does not interpret filter fields as active settings, retrieve the MAC
+string, select the data alternate, configure endpoints or bind a network
+interface. The ordinary fixture describes a communication interface
+and a data alternate pair with a conventional 1514-byte segment size.
+Wire definitions were independently implemented after reviewing pinned
+NetBSD 11 `sys/dev/usb/usbcdc.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+No real network activity, device requests, transfer, DMA or IRQ is added.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run
