@@ -480,6 +480,20 @@ logging, device addressing, DMA, IRQ, input action or transfer is added.
 Ordinary fixtures cover English and Czech LANGIDs, Czech letters, a
 supplementary character, empty text and the wire length boundary.
 
+## Stage 14: standard dual-speed device metadata
+
+A USB 2.0 device qualifier describes the opposite full/high-speed
+configuration count and control endpoint packet size. The decoder shares
+the device descriptor's packet-size rules, keeping the advertised speed
+explicit and distinct from the current speed. Other-speed configuration
+(type 7) summaries reuse the existing complete configuration validator;
+the current-speed interface lookup still accepts only type 2.
+The wire descriptor types correspond to the existing NetBSD-derived
+`minix/include/minix/usb_ch9.h`. Ordinary fixtures cover both perspectives
+of a dual-speed device and the opposite-speed bulk interface summary.
+No real descriptor requests, speed changes, endpoint scheduling or
+device activation are introduced.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all nine groups. It can also be run

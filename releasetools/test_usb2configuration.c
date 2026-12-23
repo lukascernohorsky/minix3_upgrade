@@ -32,6 +32,13 @@ int main(void)
 		0x22, 0x40, 0x01, 0x23, 8, 0
 	};
 	struct usb2_hid_class_descriptor hid = { 0 };
+	/* Opposite-speed view of a bulk storage interface. */
+	const uint8_t other_speed[] = {
+		9, 7, 32, 0, 1, 3, 0, 0x80, 50,
+		9, 4, 0, 0, 2, 8, 6, 0x50, 0,
+		7, 5, 0x81, 2, 64, 0, 0,
+		7, 5, 0x02, 2, 64, 0, 0
+	};
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -121,6 +128,19 @@ int main(void)
 	assert(usb2_find_hid_class_descriptor(composite, sizeof(composite),
 	    1, 0, &hid) == USB2_UNSUPPORTED);
 	assert(hid.report_length == 32);
+	assert(usb2_decode_other_speed_configuration(other_speed,
+	    sizeof(other_speed), &summary) == USB2_OK);
+	assert(summary.header.configuration_value == 3 &&
+	    summary.interface_descriptors == 1 &&
+	    summary.endpoint_descriptors == 2);
+	/* No other-speed descriptor is a current-speed candidate. */
+	assert(usb2_decode_configuration(other_speed, sizeof(other_speed),
+	    &summary) == USB2_TRANSFER);
+	assert(usb2_find_interface(other_speed, sizeof(other_speed),
+	    0, 0, &iface) == USB2_TRANSFER);
+	assert(usb2_decode_other_speed_configuration(composite,
+	    sizeof(composite), &summary) == USB2_TRANSFER);
+	assert(summary.header.configuration_value == 3);
 	puts("USB2 configuration, interface, endpoint and HID class metadata passed");
 	return 0;
 }

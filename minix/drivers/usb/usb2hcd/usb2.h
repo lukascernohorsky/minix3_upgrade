@@ -65,6 +65,20 @@ struct usb2_device_descriptor {
 enum usb2_result usb2_decode_device(const volatile uint8_t *, size_t,
 	enum usb2_speed, struct usb2_device_descriptor *);
 
+/* Qualifier describes the opposite FULL/HIGH speed, not a transition
+ * request. Requires the complete stable CPU-owned 10-byte response.
+ */
+#define USB2_DEVICE_QUALIFIER_SIZE 10U
+struct usb2_device_qualifier {
+	enum usb2_speed other_speed;
+	uint16_t usb_version;
+	uint8_t device_class, device_subclass, device_protocol, max_packet0;
+	uint8_t configurations;
+};
+
+enum usb2_result usb2_decode_device_qualifier(const uint8_t *, size_t,
+	enum usb2_speed, struct usb2_device_qualifier *);
+
 /* Standard string descriptor data is CPU-owned metadata only. Descriptor
  * zero is a list of LANGIDs; a nonzero index describes UTF-16LE text.
  * Decode the complete response, excluding any transfer-buffer padding.
@@ -107,6 +121,11 @@ enum usb2_result usb2_decode_configuration_header(const uint8_t *, size_t,
 	struct usb2_configuration_descriptor *);
 enum usb2_result usb2_decode_configuration(const uint8_t *, size_t,
 	struct usb2_configuration_summary *);
+/* Other-speed configuration (type 7) uses the identical summary format,
+ * but is kept distinct from the current-speed interface lookup API.
+ */
+enum usb2_result usb2_decode_other_speed_configuration(const uint8_t *,
+	size_t, struct usb2_configuration_summary *);
 
 /* Metadata lookup for one exact interface number and alternate setting,
  * or a zero-based endpoint descriptor index within that interface.

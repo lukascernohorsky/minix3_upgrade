@@ -4,6 +4,7 @@
 #define USB2_DESCRIPTOR_CONFIGURATION 2U
 #define USB2_DESCRIPTOR_INTERFACE 4U
 #define USB2_DESCRIPTOR_ENDPOINT 5U
+#define USB2_DESCRIPTOR_OTHER_SPEED 7U
 #define USB2_HID_CLASS 3U
 #define USB2_HID_DESCRIPTOR 0x21U
 #define USB2_HID_REPORT_DESCRIPTOR 0x22U
@@ -11,16 +12,16 @@
 #define USB2_HID_FIXED_SIZE 6U
 #define USB2_HID_SUBORDINATE_SIZE 3U
 
-enum usb2_result
-usb2_decode_configuration_header(const uint8_t *data, size_t length,
-    struct usb2_configuration_descriptor *out)
+static enum usb2_result
+decode_configuration_header(const uint8_t *data, size_t length,
+    unsigned type, struct usb2_configuration_descriptor *out)
 {
 	struct usb2_configuration_descriptor desc = { 0 };
 
 	if (!data || !out || length != USB2_CONFIGURATION_DESCRIPTOR_SIZE)
 		return USB2_INVALID;
 	if (data[0] != USB2_CONFIGURATION_DESCRIPTOR_SIZE ||
-	    data[1] != USB2_DESCRIPTOR_CONFIGURATION)
+	    data[1] != type)
 		return USB2_TRANSFER;
 
 	desc.total_length = (uint16_t)(data[2] | ((uint16_t)data[3] << 8));
@@ -39,8 +40,16 @@ usb2_decode_configuration_header(const uint8_t *data, size_t length,
 }
 
 enum usb2_result
-usb2_decode_configuration(const uint8_t *data, size_t length,
-    struct usb2_configuration_summary *out)
+usb2_decode_configuration_header(const uint8_t *data, size_t length,
+    struct usb2_configuration_descriptor *out)
+{
+	return decode_configuration_header(data, length,
+	    USB2_DESCRIPTOR_CONFIGURATION, out);
+}
+
+static enum usb2_result
+decode_configuration(const uint8_t *data, size_t length,
+    unsigned header_type, struct usb2_configuration_summary *out)
 {
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	uint8_t defaults[32] = { 0 };
@@ -51,8 +60,8 @@ usb2_decode_configuration(const uint8_t *data, size_t length,
 
 	if (!data || !out || length < USB2_CONFIGURATION_DESCRIPTOR_SIZE)
 		return USB2_INVALID;
-	result = usb2_decode_configuration_header(data,
-	    USB2_CONFIGURATION_DESCRIPTOR_SIZE, &summary.header);
+	result = decode_configuration_header(data,
+	    USB2_CONFIGURATION_DESCRIPTOR_SIZE, header_type, &summary.header);
 	if (result != USB2_OK)
 		return result;
 	if (length != summary.header.total_length)
@@ -76,6 +85,7 @@ usb2_decode_configuration(const uint8_t *data, size_t length,
 
 		switch (type) {
 		case USB2_DESCRIPTOR_CONFIGURATION:
+		case USB2_DESCRIPTOR_OTHER_SPEED:
 			return USB2_TRANSFER;
 		case USB2_DESCRIPTOR_INTERFACE:
 			if (size != 9 || (seen_interface &&
@@ -115,6 +125,22 @@ usb2_decode_configuration(const uint8_t *data, size_t length,
 
 	*out = summary;
 	return USB2_OK;
+}
+
+enum usb2_result
+usb2_decode_configuration(const uint8_t *data, size_t length,
+    struct usb2_configuration_summary *out)
+{
+	return decode_configuration(data, length,
+	    USB2_DESCRIPTOR_CONFIGURATION, out);
+}
+
+enum usb2_result
+usb2_decode_other_speed_configuration(const uint8_t *data, size_t length,
+    struct usb2_configuration_summary *out)
+{
+	return decode_configuration(data, length,
+	    USB2_DESCRIPTOR_OTHER_SPEED, out);
 }
 
 /* Validate the entire stream first and identify the selected interface's
