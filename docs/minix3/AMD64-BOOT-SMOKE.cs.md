@@ -399,3 +399,29 @@ relokovatelném linku pouze z archivu. Nepoužívají se hlavičky ani
 knihovny hostitele a test se nespouští. Nejde o náhradu
 architekturně specifické produkční libc ani kvalifikaci celého
 nativního userspace.
+
+### Samostatné cílové řadicí a vyhledávací funkce libc
+
+Rámec archivů podporuje také samostatnou skupinu funkcí bez závislosti
+na alokátoru: `qsort`, `qsort_r` a `bsearch`, ze stávajících
+zdrojů `qsort.c` a `bsearch.c`. Stávající implementace
+`heapsort` a `mergesort` vyžadují pomocné alokace a jsou proto
+záměrně vyloučeny. Z kořene repozitáře:
+
+```sh
+mkdir -p ../obj.libc-sort
+sh releasetools/build_x86_libc_sort.sh 32 ../obj.libc-sort
+sh releasetools/build_x86_libc_sort.sh 64 ../obj.libc-sort
+```
+
+Volba `both` sestaví oba nové externí adresáře modelů. Archivy
+`libminix-sort.32.a` a `libminix-sort.64.a` obsahují dva
+relokovatelné cílové objekty; sestavení ověří obsah členů, index
+symbolů i to, že ani jeden objekt nemá nedefinovaný symbol.
+Typovaný test kontroluje tři veřejná rozhraní včetně kontextového
+parametru `qsort_r` a nativního `size_t` daného modelu.
+Běžné relokovatelné linkování pouze z archivu vyřeší všechny tři
+symboly bez knihovny hostitele či startovacího objektu a bez
+zbývajících nedefinovaných odkazů. Test se nespouští; dosavadní
+numerické a funkční hostitelské testy zůstávají samostatné a tento
+krok nekvalifikuje celou nativní libc ani vydání.

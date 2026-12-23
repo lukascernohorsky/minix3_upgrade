@@ -40,6 +40,7 @@ jobs:
           set -e
           sh releasetools/test_x86_libc_bits.sh
           sh releasetools/test_x86_libc_strings.sh
+          sh releasetools/test_x86_libc_sort.sh
       - name: Check explicitly selected native target
         if: github.event_name == 'workflow_dispatch'
         env:

@@ -15,7 +15,7 @@ EMULATION=elf_i386
 EMULATION=elf_x86_64
 .endif
 .if !defined(COHORT)
-.error COHORT (bits or strings) is required
+.error COHORT (bits, strings or sort) is required
 .elif ${COHORT} == "bits"
 LIBC_SRCS=common/lib/libc/string/ffs.c common/lib/libc/string/ffsl.c \
     common/lib/libc/string/ffsll.c common/lib/libc/string/popcount32.c \
@@ -25,8 +25,13 @@ LIBC_SRCS=lib/libc/stdlib/a64l.c lib/libc/stdlib/l64a.c \
     common/lib/libc/string/strchrnul.c lib/libc/string/mempcpy.c \
     lib/libc/string/wmemcpy.c lib/libc/string/wmempcpy.c \
     common/lib/libc/string/memcpy.c
+.elif ${COHORT} == "sort"
+# qsort/qsort_r and bsearch need no heap allocator. The existing
+# heapsort and mergesort implementations allocate scratch storage,
+# so they deliberately do not belong in this standalone archive.
+LIBC_SRCS=lib/libc/stdlib/qsort.c lib/libc/stdlib/bsearch.c
 .else
-.error COHORT must be bits or strings
+.error COHORT must be bits, strings or sort
 .endif
 LIBC_CFLAGS=-m${BITS} -std=gnu99 -O2 -Wall -Wextra -Werror \
     -ffreestanding -fno-builtin -fno-pic -fno-pie -nostdinc \

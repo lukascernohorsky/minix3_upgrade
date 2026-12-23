@@ -5,11 +5,11 @@ set -eu
 LC_ALL=C
 export LC_ALL
 [ "$#" -eq 3 ] && [ -d "$3" ] || {
-    echo "usage: $0 bits|strings 32|64|both existing-output-directory" >&2
+    echo "usage: $0 bits|strings|sort 32|64|both existing-output-directory" >&2
     exit 2
 }
 case "$1" in
-    bits|strings) cohort=$1 ;;
+    bits|strings|sort) cohort=$1 ;;
     *) echo "invalid libc archive cohort" >&2; exit 2 ;;
 esac
 shift
@@ -97,7 +97,7 @@ for bits in $models; do
             grep -Fx "popcountl $native_count.$bits.o" "$work/actual-symbols"
             grep -Fx "popcountll popcount64.$bits.o" "$work/actual-symbols"
             echo "PASS: ELF$bits deterministic libc bit archive ($count members) and native-width alias map"
-        else
+        elif [ "$cohort" = strings ]; then
             # The C portable memcpy leaf is an internal archive dependency,
             # not a direct import supplied by the consumer.
             grep -Fx "memcpy memcpy.$bits.o" "$work/actual-symbols"
@@ -109,6 +109,17 @@ for bits in $models; do
             grep -Eq '^memcpy[[:space:]]+U([[:space:]]|$)' "$work/mempcpy-imports"
             grep -Eq '^memcpy[[:space:]]+U([[:space:]]|$)' "$work/wmemcpy-imports"
             echo "PASS: ELF$bits deterministic libc string/radix64 archive ($count members) and native memcpy dependency"
+        else
+            grep -Fx "qsort qsort.$bits.o" "$work/actual-symbols"
+            grep -Fx "qsort_r qsort.$bits.o" "$work/actual-symbols"
+            grep -Fx "bsearch bsearch.$bits.o" "$work/actual-symbols"
+            # Verify each actual source object stands alone without a
+            # runtime allocator or any other unresolved dependency.
+            for obj in "qsort.$bits.o" "bsearch.$bits.o"; do
+                "${NM:-nm}" -u -P "$obj" > "$work/sort-imports"
+                test ! -s "$work/sort-imports"
+            done
+            echo "PASS: ELF$bits deterministic libc sort/search archive ($count members) without external dependencies"
         fi
         consumer="consumer/libc-$cohort.$bits.o"
         link="consumer/libc-$cohort.$bits.rel"
@@ -117,8 +128,10 @@ for bits in $models; do
         check_object "$link"
         if [ "$cohort" = bits ]; then
             printf '%s\n' ffs ffsl ffsll popcount popcount32 popcount64 popcountl popcountll
-        else
+        elif [ "$cohort" = strings ]; then
             printf '%s\n' a64l l64a l64a_r mempcpy strchrnul wmemcpy wmempcpy
+        else
+            printf '%s\n' qsort qsort_r bsearch
         fi | sort > "$work/expected-imports"
         "${NM:-nm}" -u -P "$consumer" > "$work/consumer-imports"
         awk '$2 == "U" { print $1 }' "$work/consumer-imports" | sort > "$work/actual-imports"
@@ -136,8 +149,10 @@ for bits in $models; do
         cmp "$work/expected-definitions" "$work/actual-definitions"
         if [ "$cohort" = bits ]; then
             echo "PASS: ELF$bits archive-only libc bit consumer resolves eight public references without unresolved symbols"
-        else
+        elif [ "$cohort" = strings ]; then
             echo "PASS: ELF$bits archive-only libc string/radix64 consumer resolves seven public references and native memcpy without unresolved symbols"
+        else
+            echo "PASS: ELF$bits archive-only libc sort/search consumer resolves three public references without unresolved symbols"
         fi
     )
 done

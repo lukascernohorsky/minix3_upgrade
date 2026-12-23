@@ -412,3 +412,29 @@ symbols after the archive-only relocatable link. No host headers or
 libraries are used, and the fixture is never executed. This does not
 replace the architecture-specific production libc or qualify a
 complete native userland.
+
+### Standalone target libc sorting/searching routines
+
+The archive framework also supports a separate allocator-free
+`qsort`, `qsort_r` and `bsearch` cohort, built from the existing
+`qsort.c` and `bsearch.c` sources. The existing `heapsort` and
+`mergesort` implementations require scratch allocations and are
+intentionally excluded. From the repository root:
+
+```sh
+mkdir -p ../obj.libc-sort
+sh releasetools/build_x86_libc_sort.sh 32 ../obj.libc-sort
+sh releasetools/build_x86_libc_sort.sh 64 ../obj.libc-sort
+```
+
+The `both` option builds both fresh external model directories.
+Each `libminix-sort.32.a` or `libminix-sort.64.a` contains two
+relocatable target objects; the build verifies member bytes, symbol
+index and that neither individual object has an undefined symbol.
+A typed consumer checks the three public interfaces, including the
+context parameter of `qsort_r` and the model's native `size_t`.
+Ordinary archive-only relocatable linking resolves all three symbols
+without linking any host library or startup object and without
+residual undefined references. The consumer is not executed;
+existing numeric/functional host smoke tests remain separate and
+this does not qualify a complete native libc or release.
