@@ -579,6 +579,21 @@ Kvalifikuje běžné knihovní objekty, nikoli celé nativní
 libc nebo nativní vydání. Census IPC a omezení běhu se
 nemění.
 
+Stávající převody čísel radix-64 knihovny libc `a64l`, `l64a`
+a `l64a_r` nyní výslovně používají 32bitovou vnitřní
+reprezentaci místo nativní šířky long. Odpovídají tak
+[rozhraní POSIX a64l/l64a](https://pubs.opengroup.org/onlinepubs/9699919799/functions/a64l.html):
+kódování ignoruje bity nad pozicí 31 a dekódování rozšiřuje
+znaménko 32bitového výsledku do nativní šířky long. Veřejné
+signatury funkcí i ABI i386 se nemění. Skutečné optimalizované
+zdroje libc se překládají s cílovými hlavičkami jako ELF32
+a ELF64. Hostitelská kontrola spojuje skutečné objekty ELF64
+a ověřuje běžné převody nuly, jednotlivých i více číslic,
+podepsané 32bitové meze, vyšší bity nativního long a
+reentrantní výstupní funkci. Neprovádí přístup k souborům,
+IPC ani privilegované operace. Manuál nyní vysvětluje pevnou
+reprezentaci. Census IPC a omezení běhu se nemění.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

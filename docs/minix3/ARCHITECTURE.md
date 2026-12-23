@@ -561,6 +561,21 @@ authority or kernel operation is performed. This qualifies the
 ordinary library objects and not complete native libc or a
 native release. IPC census and runtime gate remain unchanged.
 
+The existing libc radix-64 number conversions `a64l`, `l64a`
+and `l64a_r` now explicitly use a 32-bit internal representation
+instead of native long width. This follows the
+[POSIX a64l/l64a contract](https://pubs.opengroup.org/onlinepubs/9699919799/functions/a64l.html):
+encoding ignores bits above 31; decoding extends the sign of the
+32-bit result to the native long width. Public function signatures
+and the i386 ABI are unchanged. Actual optimized libc sources
+compile against target headers as ELF32 and ELF64. Native host
+smoke links the actual ELF64 objects and verifies ordinary
+zero, single-digit and multi-digit conversions, signed 32-bit
+limits, high native-long bits and the reentrant output routine.
+No file, IPC or privileged operation is performed. The manpage
+now explains the fixed representation. IPC census and runtime
+gate remain unchanged.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

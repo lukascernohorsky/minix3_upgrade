@@ -3,6 +3,7 @@
 #include "paging_math.h"
 #include "paging_budget.h"
 #include "paging_entry.h"
+#include "bootstrap_owned_leaf.h"
 
 
 static uint64_t *
@@ -17,7 +18,7 @@ owned_table(const struct smoke_tables *tables, uint64_t entry)
 }
 
 static int
-add_page(struct smoke_tables *tables, uint64_t address, enum amd64_bootstrap_leaf_access access)
+add_page(struct smoke_tables *tables, uint64_t address, uint64_t leaf)
 {
     uint64_t *table = tables->base;
     for (unsigned level = AMD64_PAGING_LEVELS; level > 1; --level) {
@@ -38,7 +39,7 @@ add_page(struct smoke_tables *tables, uint64_t address, enum amd64_bootstrap_lea
     uint64_t *slot = &table[amd64_paging_index(address, 1)];
     if (*slot != 0)
         return -1;
-    *slot = amd64_bootstrap_leaf_entry(address, access);
+    *slot = leaf;
     return *slot ? 0 : -1;
 }
 
@@ -55,14 +56,14 @@ smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data)
     for (size_t i = 0; i < SMOKE_TABLE_PAGES * AMD64_BOOTSTRAP_ENTRIES_PER_TABLE; ++i)
         tables->base[i] = 0;
     tables->used = 1;
-    if (add_page(tables, code, AMD64_BOOTSTRAP_LEAF_RX) != 0)
-        return -1;
-    for (uint64_t address = data; address < layout.data_end; address += SMOKE_PAGE_SIZE) {
-        enum amd64_bootstrap_leaf_access access = AMD64_BOOTSTRAP_LEAF_RO_NX;
-        if (address >= layout.stack_base &&
-            address < layout.cpu_base)
-            access = AMD64_BOOTSTRAP_LEAF_RW_NX;
-        if (add_page(tables, address, access) != 0)
+    /* Verify every constructed leaf through the same bounded walker.
+     * add_page rejects overwriting an existing leaf, so later additions
+     * cannot replace any previously verified leaf. */
+    for (uint64_t page = 0; page <= SMOKE_DATA_PAGES; ++page) {
+        uint64_t address = page ? data + (page - 1) * SMOKE_PAGE_SIZE : code;
+        uint64_t expected = amd64_bootstrap_owned_leaf(&layout, code, data, address);
+        if (!expected || add_page(tables, address, expected) != 0 ||
+            smoke_leaf(tables, address) != expected)
             return -1;
     }
     return tables->used == budget ? 0 : -1;

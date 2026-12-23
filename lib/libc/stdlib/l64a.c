@@ -15,6 +15,7 @@ __RCSID("$NetBSD: l64a.c,v 1.14 2012/03/13 21:13:48 christos Exp $");
 #include <assert.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <stdint.h>
 
 #ifdef __weak_alias
 __weak_alias(l64a,_l64a)
@@ -35,11 +36,12 @@ l64a_r(long value, char *buffer, int buflen)
 {
 	char *s = buffer;
 	int digit;
-	unsigned long v = value;
+	/* Encode the low 32 bits, independent of the width of long. */
+	uint32_t v = (uint32_t)value;
 
 	_DIAGASSERT(buffer != NULL);
 
-	if (value == 0UL) 
+	if (v == 0)
 		goto out;
 
 	for (; v != 0 && buflen > 1; s++, buflen--) {
@@ -59,5 +61,5 @@ l64a_r(long value, char *buffer, int buflen)
 out:
 	*s = '\0';
 
-	return (v == 0UL ? 0 : -1);
+	return (v == 0 ? 0 : -1);
 }

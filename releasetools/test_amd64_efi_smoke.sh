@@ -52,6 +52,13 @@ ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
 "$work/paging-entry-test"
 ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     -I minix/kernel/arch/x86_64/include \
+    minix/kernel/arch/x86_64/experimental/bootstrap_owned_layout.c \
+    minix/kernel/arch/x86_64/experimental/paging_entry.c \
+    minix/kernel/arch/x86_64/experimental/bootstrap_owned_leaf.c \
+    minix/kernel/arch/x86_64/experimental/bootstrap_owned_leaf_test.c -o "$work/owned-leaf-test"
+"$work/owned-leaf-test"
+${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+    -I minix/kernel/arch/x86_64/include \
     minix/kernel/arch/x86_64/experimental/bootstrap_cpu_features.c \
     minix/kernel/arch/x86_64/experimental/bootstrap_cpu_features_test.c -o "$work/cpu-features-test"
 "$work/cpu-features-test"
@@ -76,6 +83,7 @@ ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     minix/kernel/arch/x86_64/experimental/bootstrap_owned_layout.c \
     minix/kernel/arch/x86_64/experimental/paging_budget.c \
     minix/kernel/arch/x86_64/experimental/paging_entry.c \
+    minix/kernel/arch/x86_64/experimental/bootstrap_owned_leaf.c \
     releasetools/amd64_boot_smoke/private_paging_test.c -o "$work/pt-test"
 "$work/pt-test"
 ${CC:-cc} -m64 -c -x assembler-with-cpp "-DPAYLOAD_FILE=\"$work/payload.elf\"" \

@@ -249,3 +249,19 @@ The existing host table fixture checks every actual mapped page's unchanged
 permissions and exact footprint; the actual QEMU run must retain the
 eleven existing markers. This introduces no new mappings, addresses,
 allocations or access policies.
+
+## Owned leaf planning and readback
+
+The native `bootstrap_owned_leaf.c` object computes the expected exact leaf
+word for a page of the previously reserved code/data layout, and specifies
+no leaf outside that layout. The actual table builder consumes the same
+plan for every code/data page and immediately reads every constructed leaf
+back through the existing owned-table walker before permitting activation.
+The builder still rejects replacing an existing leaf and requires the exact
+planned table-page footprint; the host table fixture independently checks
+every final mapping against its fixed expected access policy. A separate
+host metadata fixture exercises all 56 planned pages (one code and 55 data)
+at ordinary numerical addresses above 4 GiB, along with the known gap and
+end boundaries, without dereferencing any of them. The original one-page
+ELF and all eleven QEMU markers remain required. Only the experimental
+payload is size-tuned; no new allocation, mapping or access is enabled.
