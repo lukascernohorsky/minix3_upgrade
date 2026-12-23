@@ -97,3 +97,27 @@ virtio_balloon_statistics_decode(const uint8_t *p, size_t len,
 	*stats = result;
 	return 0;
 }
+
+int
+virtio_balloon_counter_delta(const struct virtio_balloon_statistics *older,
+    const struct virtio_balloon_statistics *newer,
+    struct virtio_balloon_counter_delta *delta)
+{
+	struct virtio_balloon_counter_delta result;
+
+	if (older == NULL || newer == NULL || delta == NULL)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	for (size_t i = 0; i < VIRTIO_BALLOON_COUNTER_COUNT; i++) {
+		uint32_t mask = UINT32_C(1) << i;
+
+		if (!(older->valid & newer->valid & mask) ||
+		    newer->value[i] < older->value[i])
+			continue;
+		result.valid |= mask;
+		result.value[i] = newer->value[i] - older->value[i];
+	}
+	*delta = result;
+	return 0;
+}

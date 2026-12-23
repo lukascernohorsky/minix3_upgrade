@@ -30,7 +30,8 @@ static void record(uint8_t *p, uint16_t tag, uint64_t value)
 int main(void)
 {
 	struct virtio_balloon_config_metadata config;
-	struct virtio_balloon_statistics stats;
+	struct virtio_balloon_statistics stats, prior;
+	struct virtio_balloon_counter_delta delta;
 	uint8_t frame[VIRTIO_BALLOON_BASE_CONFIG_BYTES];
 	uint8_t records[4 * VIRTIO_BALLOON_STAT_BYTES];
 	uint32_t pages = 0;
@@ -78,6 +79,32 @@ int main(void)
 	    stats.value[VIRTIO_BALLOON_STAT_FREE_MEMORY] == UINT64_C(0x180000000) &&
 	    stats.value[VIRTIO_BALLOON_STAT_MAJOR_FAULTS] == 37 &&
 	    stats.value[VIRTIO_BALLOON_STAT_CACHES] == 0);
+	/* Ordinary consecutive numeric statistics. Keep byte and event
+	 * counters separate, and never treat changing gauges as counters. */
+	record(records, VIRTIO_BALLOON_STAT_SWAP_IN, UINT64_C(0x100000000));
+	record(records + 10, VIRTIO_BALLOON_STAT_SWAP_OUT, 8192);
+	record(records + 20, VIRTIO_BALLOON_STAT_MAJOR_FAULTS, 37);
+	record(records + 30, VIRTIO_BALLOON_STAT_FREE_MEMORY, 1048576);
+	assert(virtio_balloon_statistics_decode(records, sizeof(records), &prior)
+	    == 0);
+	record(records, VIRTIO_BALLOON_STAT_SWAP_IN, UINT64_C(0x100002000));
+	record(records + 10, VIRTIO_BALLOON_STAT_SWAP_OUT, 8192);
+	record(records + 20, VIRTIO_BALLOON_STAT_MAJOR_FAULTS, 42);
+	record(records + 30, VIRTIO_BALLOON_STAT_FREE_MEMORY, 2097152);
+	assert(virtio_balloon_statistics_decode(records, sizeof(records), &stats)
+	    == 0);
+	assert(virtio_balloon_counter_delta(&prior, &stats, &delta) == 0 &&
+	    delta.valid == 7 &&
+	    delta.value[VIRTIO_BALLOON_STAT_SWAP_IN] == 8192 &&
+	    delta.value[VIRTIO_BALLOON_STAT_SWAP_OUT] == 0 &&
+	    delta.value[VIRTIO_BALLOON_STAT_MAJOR_FAULTS] == 5 &&
+	    delta.value[VIRTIO_BALLOON_STAT_MINOR_FAULTS] == 0);
+	/* A lower counter or absent statistic gives no comparable delta. */
+	record(records, VIRTIO_BALLOON_STAT_SWAP_IN, 0);
+	assert(virtio_balloon_statistics_decode(records,
+	    3 * VIRTIO_BALLOON_STAT_BYTES, &stats) == 0);
+	assert(virtio_balloon_counter_delta(&prior, &stats, &delta) == 0 &&
+	    delta.valid == 6 && delta.value[VIRTIO_BALLOON_STAT_SWAP_IN] == 0);
 	assert(virtio_balloon_statistics_decode(NULL, 0, &stats) == 0 &&
 	    stats.valid == 0);
 	puts("VirtIO balloon CPU-only page-unit and metadata fixtures passed");

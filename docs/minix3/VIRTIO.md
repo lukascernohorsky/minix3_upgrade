@@ -267,6 +267,15 @@ The test checks ordinary status values and statistics, 4-KiB units
 through the representable range and the actual ELF32 core. No QEMU or
 bhyve balloon runtime is claimed.
 
+The common statistics helper can also compare two supplied counter
+snapshots when their source and counter lifetime are independently
+established. It reports numerical swap-byte and fault-count differences
+only for present, nondecreasing counters. Unavailable or decreasing
+counters have no delta; memory-size gauges are not treated as counters.
+No rate, memory-pressure assessment or allocation/reclaim operation
+is implied. See
+[VirtIO 1.3, section 5.5.6.4](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
 ## VirtIO-fs initialization metadata preparation (not enabled)
 
 The CPU-only helper decodes the modern little-endian configuration

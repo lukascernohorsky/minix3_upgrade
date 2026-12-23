@@ -39,6 +39,24 @@ struct virtio_balloon_statistics {
 };
 
 /*
+ * Arithmetic differences of two supplied counter snapshots from the
+ * same independently established source and counter lifetime. Only
+ * swap-byte and page-fault counters are included. Gauges (memory sizes)
+ * are not counters. Missing or decreasing counters have no difference.
+ * This is reporting metadata, not a rate, memory-pressure assessment,
+ * allocation/reclaim recommendation or page operation.
+ */
+#define VIRTIO_BALLOON_COUNTER_COUNT 4U
+struct virtio_balloon_counter_delta {
+	uint32_t valid; /* Bits indexed by the first four statistics. */
+	uint64_t value[VIRTIO_BALLOON_COUNTER_COUNT];
+};
+
+int virtio_balloon_counter_delta(const struct virtio_balloon_statistics *,
+    const struct virtio_balloon_statistics *,
+    struct virtio_balloon_counter_delta *);
+
+/*
  * Decode an independently obtained coherent modern little-endian copy of
  * the base config fields, or an already available CPU-owned statistics
  * sequence. The fixed 4-KiB wire unit is independent of native page size.

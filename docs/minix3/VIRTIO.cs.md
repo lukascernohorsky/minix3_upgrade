@@ -267,6 +267,15 @@ Test ověřuje běžné stavové hodnoty a statistiky, 4KiB jednotky v
 reprezentovatelném rozsahu a produkční objekt ELF32. Nejde o běhové
 ověření balloon zařízení v QEMU nebo bhyve.
 
+Pomocná funkce společných statistik porovná dva dodané snímky čítačů,
+pokud je nezávisle doložen stejný zdroj a životní cyklus čítačů.
+Vrací numerické rozdíly bajtů swapu a počtu výpadků stránek pouze
+pro přítomné neklesající čítače. Nedostupný nebo klesající čítač
+nemá rozdíl; aktuální velikosti paměti se za čítače nepovažují.
+Nejde o výpočet rychlosti, posouzení tlaku na paměť ani alokaci či
+uvolňování paměti. Viz
+[VirtIO 1.3, oddíl 5.5.6.4](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
 ## Příprava inicializačních metadat VirtIO-fs (nezapnutá)
 
 CPU pomocná část dekóduje moderní little-endian konfiguraci
