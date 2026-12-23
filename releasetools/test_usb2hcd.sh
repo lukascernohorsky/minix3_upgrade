@@ -11,6 +11,10 @@ cc -std=c99 -Wall -Wextra -Werror -I"$driver" \
     "$driver/usb2.c" "$driver/root_port.c" releasetools/test_usb2root.c -o "$tmp/root"
 "$tmp/root"
 cc -std=c99 -Wall -Wextra -Werror -I"$driver" \
-    "$driver/usb2.c" "$driver/ehci_control.c" \
+    "$driver/usb2.c" "$driver/ehci_control.c" "$driver/device_descriptor.c" \
     releasetools/test_usb2ehci_control.c -o "$tmp/ehci-control"
 "$tmp/ehci-control"
+cc -std=c99 -Wall -Wextra -Werror -I"$driver" \
+    "$driver/device_descriptor.c" releasetools/test_usb2device_descriptor.c \
+    -o "$tmp/device-descriptor"
+"$tmp/device-descriptor"

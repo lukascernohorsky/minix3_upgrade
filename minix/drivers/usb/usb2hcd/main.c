@@ -137,6 +137,7 @@ attach_one(int devind, uint16_t vendor, uint16_t device,
 	};
 	enum usb2_result rc;
 	struct usb2_ehci_page *page;
+	void *mapping = NULL;
 	phys_bytes physical;
 	uint16_t command;
 	uint32_t raw_bar;
@@ -174,12 +175,13 @@ attach_one(int devind, uint16_t vendor, uint16_t device,
 		return EIO;
 	}
 	if (!r.io) {
-		r.mmio = vm_map_phys(SELF, (void *)(uintptr_t)r.base, r.size);
-		if (r.mmio == MAP_FAILED) {
+		mapping = vm_map_phys(SELF, (void *)(uintptr_t)r.base, r.size);
+		if (mapping == MAP_FAILED) {
 			printf("usb2hcd: %04x:%04x cannot map BAR\n",
 			    (unsigned)vendor, (unsigned)device);
 			return EIO;
 		}
+		r.mmio = mapping;
 	}
 	if (port)
 		rc = usb2_port_reset(&bus, kind, r.size, port, &port_result);
@@ -207,7 +209,7 @@ attach_one(int devind, uint16_t vendor, uint16_t device,
 		}
 	}
 	if (!r.io)
-		cleanup = vm_unmap_phys(SELF, (void *)r.mmio, r.size);
+		cleanup = vm_unmap_phys(SELF, mapping, r.size);
 	if (port) {
 		const char *speed = port_result.speed == USB2_SPEED_HIGH ? "high" :
 		    port_result.speed == USB2_SPEED_FULL ? "full" :

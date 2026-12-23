@@ -2,6 +2,7 @@
 #ifndef MINIX_USB2_HCD_H
 #define MINIX_USB2_HCD_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 enum usb2_kind { USB2_NONE, USB2_UHCI, USB2_EHCI };
@@ -49,6 +50,20 @@ struct usb2_port_info {
 	enum usb2_speed speed;
 	uint32_t status;
 };
+
+/* Decode the standard 18-byte, little-endian device descriptor into
+ * native scalar fields. Use only a stable post-transfer byte snapshot.
+ * This is independent of the EHCI/UHCI queue and does not enumerate.
+ */
+#define USB2_DEVICE_DESCRIPTOR_SIZE 18U
+struct usb2_device_descriptor {
+	uint16_t usb_version, vendor, product, device_version;
+	uint8_t device_class, device_subclass, device_protocol, max_packet0;
+	uint8_t manufacturer, product_string, serial_number, configurations;
+};
+
+enum usb2_result usb2_decode_device(const volatile uint8_t *, size_t,
+	enum usb2_speed, struct usb2_device_descriptor *);
 
 enum usb2_result usb2_port_reset(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, unsigned, struct usb2_port_info *);

@@ -265,3 +265,23 @@ writeback tokens. A zero or unrelated page cannot masquerade as a
 successful SET_ADDRESS. This does not distinguish an identical stale
 submission by itself; the future lease/submit lifecycle must enforce
 unique ownership and ensure quiescence.
+
+## Stage 4: standard device metadata decoding
+
+The standard device descriptor now has a controller-independent decoder:
+it converts the complete 18-byte little-endian descriptor into native scalar
+fields (USB/device revision, class/subclass/protocol, endpoint-zero packet
+size, vendor/product, string indexes, and number of configurations).
+It validates the declared descriptor type/length, nonzero configuration
+count and the endpoint-zero packet size for low, full and high speed.
+A failed decode leaves the caller's output unchanged. Strings and
+configuration data are not fetched. EHCI GET_DESCRIPTOR completion calls
+this decoder only after the existing submission and completion checks.
+The decoder also prepares a common interface for a future UHCI control path.
+
+Run `sh releasetools/test_usb2hcd.sh` to compile and exercise the real decoder
+with ordinary synthetic descriptors for all three USB 2.0 speeds.
+This stage is host-tested only: it does not activate DMA, submit a hardware
+transfer, change startup/reset policy, assign an address, enumerate a live
+device, or provide storage/HID functionality. The persistent DMA lifecycle
+and real QEMU qualification remain prerequisites.
