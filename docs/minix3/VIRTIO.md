@@ -330,6 +330,14 @@ No rate, memory-pressure assessment or allocation/reclaim operation
 is implied. See
 [VirtIO 1.3, section 5.5.6.4](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
 
+A display-oriented memory summary separates the four reported byte
+gauges (total, free, available and caches) from event counters. It
+preserves the presence markers and includes a numerical total-minus-free
+complement only when both quantities are supplied and comparable.
+It deliberately does not infer a missing available gauge or treat the
+complement as a memory-usage, pressure or reclaim decision. Ordinary
+fixtures cover a large complete pair and a partial available/cache report.
+
 ## VirtIO-fs initialization metadata preparation (not enabled)
 
 The CPU-only helper decodes the modern little-endian configuration

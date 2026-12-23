@@ -121,3 +121,42 @@ virtio_balloon_counter_delta(const struct virtio_balloon_statistics *older,
 	*delta = result;
 	return 0;
 }
+
+int
+virtio_balloon_memory_summary(const struct virtio_balloon_statistics *stats,
+    struct virtio_balloon_memory_summary *summary)
+{
+	struct virtio_balloon_memory_summary result;
+	const uint32_t total = UINT32_C(1) << VIRTIO_BALLOON_STAT_TOTAL_MEMORY;
+	const uint32_t free = UINT32_C(1) << VIRTIO_BALLOON_STAT_FREE_MEMORY;
+	const uint32_t available = UINT32_C(1) <<
+	    VIRTIO_BALLOON_STAT_AVAILABLE_MEMORY;
+	const uint32_t caches = UINT32_C(1) << VIRTIO_BALLOON_STAT_CACHES;
+
+	if (stats == NULL || summary == NULL)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	result.valid = stats->valid & (total | free | available | caches);
+	if (result.valid & total)
+		result.total_bytes = stats->value[VIRTIO_BALLOON_STAT_TOTAL_MEMORY];
+	if (result.valid & free)
+		result.free_bytes = stats->value[VIRTIO_BALLOON_STAT_FREE_MEMORY];
+	if (result.valid & available)
+		result.available_bytes =
+		    stats->value[VIRTIO_BALLOON_STAT_AVAILABLE_MEMORY];
+	if (result.valid & caches)
+		result.cache_bytes = stats->value[VIRTIO_BALLOON_STAT_CACHES];
+
+	/* Only the two supplied, arithmetically comparable quantities
+	 * permit this complement. Do not infer the available gauge.
+	 */
+	if ((result.valid & (total | free)) == (total | free) &&
+	    result.free_bytes <= result.total_bytes) {
+		result.complement_present = 1;
+		result.total_minus_free_bytes = result.total_bytes -
+		    result.free_bytes;
+	}
+	*summary = result;
+	return 0;
+}

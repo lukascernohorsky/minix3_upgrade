@@ -39,6 +39,23 @@ struct virtio_balloon_statistics {
 };
 
 /*
+ * Display-oriented summary of supplied memory-size gauge metadata.
+ * Presence follows the original statistics bits. The optional
+ * arithmetic total-minus-free complement is not equivalent to memory
+ * available for new applications, reclaimable memory, or usage policy.
+ * No observations of actual memory, pressure assessment or allocation.
+ */
+struct virtio_balloon_memory_summary {
+	uint32_t valid;
+	uint64_t total_bytes, free_bytes, available_bytes, cache_bytes;
+	int complement_present;
+	uint64_t total_minus_free_bytes;
+};
+
+int virtio_balloon_memory_summary(const struct virtio_balloon_statistics *,
+    struct virtio_balloon_memory_summary *);
+
+/*
  * Arithmetic differences of two supplied counter snapshots from the
  * same independently established source and counter lifetime. Only
  * swap-byte and page-fault counters are included. Gauges (memory sizes)

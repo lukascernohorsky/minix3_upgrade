@@ -329,6 +329,14 @@ Nejde o výpočet rychlosti, posouzení tlaku na paměť ani alokaci či
 uvolňování paměti. Viz
 [VirtIO 1.3, oddíl 5.5.6.4](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
 
+Diagnostický souhrn paměti odděluje čtyři ohlášené bajtové hodnoty
+(celkem, volná, dostupná a cache) od čítačů událostí. Zachovává
+příznaky přítomnosti a uvádí numerický rozdíl celkem minus volná
+jen při dodání obou porovnatelných hodnot. Záměrně nedopočítává
+chybějící údaj dostupné paměti ani nepovažuje rozdíl za rozhodnutí
+o využití, tlaku či uvolnění paměti. Běžné testy pokrývají velkou
+dvojici hodnot a dílčí report dostupné paměti/cache.
+
 ## Příprava inicializačních metadat VirtIO-fs (nezapnutá)
 
 CPU pomocná část dekóduje moderní little-endian konfiguraci
