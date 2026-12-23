@@ -38,6 +38,26 @@ struct virtio_snd_chmap_metadata {
 };
 
 /*
+ * Arithmetic metadata for an advertised linear integer PCM combination.
+ * Physical sample bytes may differ from valid sample bits (e.g. 24/32).
+ * It is not a buffer sizing policy, device parameter selection, playback
+ * or capture operation. The result is only arithmetic, and authorization
+ * and device configuration remain outside this helper.
+ */
+struct virtio_snd_pcm_geometry {
+	uint8_t channels, sample_bits, sample_bytes;
+	uint32_t rate_hz, frame_bytes;
+	uint64_t bytes_per_second;
+};
+
+/* Format and frame-rate IDs are from VirtIO 1.3, section 5.14.6.6.2.
+ * Compressed/floating/digital formats are outside this helper's scope.
+ * On error output remains unchanged, and caller objects must not overlap.
+ */
+int virtio_snd_pcm_geometry(const struct virtio_snd_pcm_metadata *,
+    uint8_t, uint8_t, uint8_t, struct virtio_snd_pcm_geometry *);
+
+/*
  * Decode an independently obtained coherent modern little-endian base
  * config snapshot or one independently completed PCM/jack/chmap info
  * record. Caller owns the transport identity, selected item/status,

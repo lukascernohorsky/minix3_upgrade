@@ -311,6 +311,15 @@ The test checks ordinary PCM capability flags, direction descriptors,
 jack connection metadata and a stereo map, plus the actual ELF32 core.
 No sound playback, capture or QEMU/bhyve runtime is claimed.
 
+The common sound core additionally derives arithmetic geometry for
+advertised linear integer PCM combinations: channel count, valid
+sample width, physical sample width, frame size, frame rate and numeric
+byte rate. Packed 24-bit samples and 24-bit values stored in 32-bit
+containers remain distinct. The helper does not choose device parameters,
+set buffer limits, process samples, start playback or capture. The
+ordinary stereo/mono tests use CD and 48 kHz rates. See
+[VirtIO 1.3, section 5.14.6.6.2](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
 ## VirtIO memory configuration metadata preparation (not enabled)
 
 The CPU-only helper decodes the modern little-endian configuration

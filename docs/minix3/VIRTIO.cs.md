@@ -313,6 +313,15 @@ Test ověřuje běžné bitmapy schopností PCM, popisy směru, metadata
 připojení konektoru a stereo mapu, včetně produkčního objektu ELF32.
 Nejde o přehrávání, záznam ani běhové ověření v QEMU nebo bhyve.
 
+Společné zvukové jádro navíc vypočítá aritmetické údaje pro ohlášené
+kombinace lineárního celočíselného PCM: počet kanálů, platné bity vzorku,
+fyzickou velikost vzorku, velikost rámce, vzorkovací frekvenci a číselný
+datový tok. Rozlišuje zabalený 24bitový vzorek od 24 platných bitů uložených
+v 32bitovém kontejneru. Nevybírá parametry zařízení, neurčuje limity
+zásobníku, nezpracovává vzorky a nezahajuje přehrávání ani záznam.
+Běžné testy pro stereo a mono používají frekvence CD a 48 kHz. Viz
+[VirtIO 1.3, oddíl 5.14.6.6.2](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
 ## Příprava konfiguračních metadat VirtIO memory (nezapnutá)
 
 CPU pomocná část dekóduje moderní little-endian snímek konfigurace:

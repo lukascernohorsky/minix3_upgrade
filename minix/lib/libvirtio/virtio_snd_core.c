@@ -110,3 +110,49 @@ virtio_snd_chmap_decode(const uint8_t *p, size_t len,
 	*chmap = result;
 	return 0;
 }
+
+int
+virtio_snd_pcm_geometry(const struct virtio_snd_pcm_metadata *pcm,
+    uint8_t channels, uint8_t format, uint8_t rate,
+    struct virtio_snd_pcm_geometry *geometry)
+{
+	/* Linear integer format ID (valid bits, physical bytes).
+	 * The first three IDs are compressed/companded, not linear PCM.
+	 */
+	static const struct {
+		uint8_t bits, bytes;
+	} formats[] = {
+		{0, 0}, {0, 0}, {0, 0}, {8, 1}, {8, 1},
+		{16, 2}, {16, 2}, {18, 3}, {18, 3}, {20, 3},
+		{20, 3}, {24, 3}, {24, 3}, {20, 4}, {20, 4},
+		{24, 4}, {24, 4}, {32, 4}, {32, 4}
+	};
+	static const uint32_t rates[] = {
+		5512, 8000, 11025, 16000, 22050, 32000, 44100,
+		48000, 64000, 88200, 96000, 176400, 192000, 384000
+	};
+	struct virtio_snd_pcm_geometry result;
+
+	if (pcm == NULL || geometry == NULL || !direction_ok(pcm->direction) ||
+	    channels == 0 || channels < pcm->channels_min ||
+	    channels > pcm->channels_max)
+		return EINVAL;
+
+	if (format >= sizeof(formats) / sizeof(formats[0]) ||
+	    rate >= sizeof(rates) / sizeof(rates[0]) ||
+	    formats[format].bytes == 0)
+		return ENOTSUP;
+	if (!(pcm->formats & (UINT64_C(1) << format)) ||
+	    !(pcm->rates & (UINT64_C(1) << rate)))
+		return ENOTSUP;
+
+	memset(&result, 0, sizeof(result));
+	result.channels = channels;
+	result.sample_bits = formats[format].bits;
+	result.sample_bytes = formats[format].bytes;
+	result.rate_hz = rates[rate];
+	result.frame_bytes = (uint32_t)channels * result.sample_bytes;
+	result.bytes_per_second = (uint64_t)result.frame_bytes * result.rate_hz;
+	*geometry = result;
+	return 0;
+}
