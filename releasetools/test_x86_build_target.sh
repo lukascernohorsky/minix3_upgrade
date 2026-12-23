@@ -1401,6 +1401,7 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM -Iminix/lib/libsys ;; esac
     case "$src" in minix/lib/libexec/*) set -- -Iminix/lib/libexec ;; esac
     case "$src" in */gcov.c) set -- "$@" -DUSE_COVERAGE ;; esac
+    case "$src" in minix/servers/rs/utility.c) set -- "$@" -Wformat=2 -Werror=format ;; esac
     "${CC:-cc}" -m32 -std=gnu99 -ffreestanding -fsyntax-only -Werror \
         -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
         -DCONFIG_SMP -DCONFIG_MAX_CPUS=8 "$@" \
