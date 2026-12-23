@@ -45,6 +45,11 @@ _Static_assert(sizeof(((struct ral_mac_identity *)0)->version) == 2,
     "MAC version width");
 _Static_assert(sizeof(((struct ral_mac_identity *)0)->revision) == 2,
     "MAC revision width");
+_Static_assert(sizeof(((struct ral_rf_metadata *)0)->raw_code) == 4,
+    "RF identification code width");
+_Static_assert(sizeof(((struct ral_rf_metadata *)0)->nominal_tx) == 1 &&
+    sizeof(((struct ral_rf_metadata *)0)->nominal_rx) == 1,
+    "nominal radio chain count width");
 C_TYPES
 
 compile_target()

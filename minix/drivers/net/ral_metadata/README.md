@@ -13,8 +13,18 @@ from the actual silicon. A second helper separates the upper/lower
 16-bit MAC version and revision fields of an independently obtained word;
 it does not read hardware or assert that the word proves actual identity.
 
+A third independent lookup describes the four early RF reference labels
+RT2820, RT2850, RT2720 and RT2750, with their nominal chain counts and
+single/dual-band model hints. It accepts a previously obtained RF code
+separately from PCI and MAC observations. Unknown or later-generation
+codes retain their raw value but have unspecified model hints. These
+are reference-model attributes, not measured board chain counts,
+regulatory/channel capabilities or actual operating settings. No radio
+control is present.
+
 Reference: pinned [NetBSD 11 source](https://github.com/NetBSD/src/tree/654655e59c0a07a220db08a3e12954e2dd33b064),
-`sys/dev/pci/if_ral_pci.c` (1.26), `sys/dev/ic/rt2860.c` (1.36).
+`sys/dev/pci/if_ral_pci.c` (1.26), `sys/dev/ic/rt2860.c` (1.36), and
+`sys/dev/ic/rt2860reg.h` (1.7).
 The copyright and ISC-style notices from those source files are retained.
 The numerical PCI vendor/product IDs are independently transcribed factual
 identifiers checked against `sys/dev/pci/pcidevs` (1.1527.2.4); the database

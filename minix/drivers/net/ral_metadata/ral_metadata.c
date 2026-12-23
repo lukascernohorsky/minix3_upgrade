@@ -36,6 +36,25 @@
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
 
+/* Nominal RF labels and chain metadata also reference NetBSD
+ * rt2860reg.h (rev 1.7), same pinned commit. */
+/*-
+ * Copyright (c) 2007
+ *	Damien Bergamini <damien.bergamini@free.fr>
+ *
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
+
 #include "ral_metadata.h"
 
 struct ral_product_entry {
@@ -88,5 +107,37 @@ ral_metadata_mac_identity(uint32_t version_word)
         (uint16_t)version_word
     };
 
+    return value;
+}
+
+struct ral_rf_metadata
+ral_metadata_rf(uint32_t rf_code)
+{
+    /* Nominal reference-model information, not a board calibration or
+     * operating mode. No acquisition, channel selection or radio control. */
+    static const struct {
+        uint32_t code;
+        enum ral_rf_model model;
+        enum ral_rf_band_hint band_hint;
+        uint8_t nominal_tx, nominal_rx;
+    } radios[] = {
+        { 1, RAL_RF_RT2820, RAL_RF_SINGLE_BAND_NOMINAL, 2, 3 },
+        { 2, RAL_RF_RT2850, RAL_RF_DUAL_BAND_NOMINAL, 2, 3 },
+        { 3, RAL_RF_RT2720, RAL_RF_SINGLE_BAND_NOMINAL, 1, 2 },
+        { 4, RAL_RF_RT2750, RAL_RF_DUAL_BAND_NOMINAL, 1, 2 }
+    };
+    struct ral_rf_metadata value = { rf_code, RAL_RF_UNKNOWN,
+        RAL_RF_BAND_UNSPECIFIED, 0, 0 };
+    unsigned int i;
+
+    for (i = 0; i < sizeof(radios) / sizeof(radios[0]); ++i) {
+        if (rf_code != radios[i].code)
+            continue;
+        value.model = radios[i].model;
+        value.band_hint = radios[i].band_hint;
+        value.nominal_tx = radios[i].nominal_tx;
+        value.nominal_rx = radios[i].nominal_rx;
+        break;
+    }
     return value;
 }
