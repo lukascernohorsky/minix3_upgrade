@@ -84,18 +84,18 @@ compile_target()
     for mode in up smp; do
         set --
         [ "$mode" != smp ] || set -- -DCONFIG_SMP -DCONFIG_MAX_CPUS=8
-        for source in "$core/hda_metadata.c" "$work/types.c"; do
+        for source in "$core/hda_metadata.c" "$work/types.c" releasetools/hda-metadata-report/report.c; do
             object="$work/$bits-$mode-${source##*/}.o"
             "${CC:-cc}" -m"$bits" -O2 -std=gnu99 -ffreestanding -fno-builtin \
                 -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
                 -DEXPECT_BITS="$bits" "$@" \
                 -I"$core" -I"$inc" -I"$tree/minix/include" -I"$tree/include" -I"$tree/sys" \
                 -Wall -Wextra -Werror -Wmissing-prototypes -Wstrict-prototypes \
-                -Wshadow -Wcast-qual -c "$source" -o "$object"
+                -Wshadow -Wcast-qual -Wformat=2 -c "$source" -o "$object"
             LC_ALL=C "${READELF:-readelf}" -h "$object" | grep -Eq "Class:[[:space:]]+ELF$bits"
             LC_ALL=C "${READELF:-readelf}" -h "$object" | grep -Eq "Machine:[[:space:]]+$machine"
         done
-        echo "Production-header HDA metadata $sysarch $mode ELF$bits object and field widths passed"
+        echo "Production-header HDA metadata and offline CLI $sysarch $mode ELF$bits objects and field widths passed"
     done
 )
 compile_target "$PWD" 32 i386 i386
