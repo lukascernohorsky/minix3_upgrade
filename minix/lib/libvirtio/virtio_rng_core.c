@@ -1,0 +1,85 @@
+/* Portable VirtIO entropy staging core. MINIX BSD license. */
+#include <errno.h>
+#include <string.h>
+
+#include "virtio_rng_core.h"
+
+void
+virtio_rng_core_init(struct virtio_rng_core *core)
+{
+	memset(core, 0, sizeof(*core));
+}
+
+void
+virtio_rng_core_stop(struct virtio_rng_core *core)
+{
+	memset(core, 0, sizeof(*core));
+	core->phase = VIRTIO_RNG_STOPPED;
+}
+
+int
+virtio_rng_core_begin(struct virtio_rng_core *core, size_t requested)
+{
+	if (core == NULL || requested == 0 || requested > VIRTIO_RNG_CHUNK_MAX)
+		return EINVAL;
+	if (core->phase == VIRTIO_RNG_STOPPED)
+		return EIO;
+	if (core->phase != VIRTIO_RNG_IDLE)
+		return EBUSY;
+
+	core->requested = requested;
+	core->phase = VIRTIO_RNG_WAITING;
+	return 0;
+}
+
+int
+virtio_rng_core_complete(struct virtio_rng_core *core,
+    const uint8_t *bytes, size_t received)
+{
+	if (core == NULL)
+		return EINVAL;
+	if (core->phase == VIRTIO_RNG_STOPPED)
+		return EIO;
+	if (core->phase != VIRTIO_RNG_WAITING || received > core->requested ||
+	    received > VIRTIO_RNG_CHUNK_MAX || (received != 0 && bytes == NULL)) {
+		virtio_rng_core_stop(core);
+		return EINVAL;
+	}
+
+	if (received != 0)
+		memcpy(core->bytes, bytes, received);
+	core->requested = 0;
+	core->available = received;
+	core->phase = received ? VIRTIO_RNG_BUFFERED : VIRTIO_RNG_IDLE;
+	return 0;
+}
+
+int
+virtio_rng_core_take(struct virtio_rng_core *core,
+    uint8_t *dest, size_t requested, size_t *copied)
+{
+	size_t count, remaining;
+
+	if (copied == NULL)
+		return EINVAL;
+	*copied = 0;
+	if (core == NULL || (requested != 0 && dest == NULL))
+		return EINVAL;
+	if (core->phase == VIRTIO_RNG_STOPPED)
+		return EIO;
+	if (requested == 0)
+		return 0;
+	if (core->phase != VIRTIO_RNG_BUFFERED)
+		return EAGAIN;
+
+	count = requested < core->available ? requested : core->available;
+	remaining = core->available - count;
+	memcpy(dest, core->bytes, count);
+	memmove(core->bytes, core->bytes + count, remaining);
+	memset(core->bytes + remaining, 0, sizeof(core->bytes) - remaining);
+	core->available = remaining;
+	if (remaining == 0)
+		core->phase = VIRTIO_RNG_IDLE;
+	*copied = count;
+	return 0;
+}

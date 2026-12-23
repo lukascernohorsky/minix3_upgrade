@@ -54,6 +54,24 @@ Skript nevytváří TAP ani bridge a nemění síť hostitele.
 Verze bhyve určuje nabízený transport; moderní režim v bhyve zatím nebyl
 ověřen skutečným během.
 
+## Příprava zařízení VirtIO RNG (nezapnuté)
+
+CPU pomocná část v `libvirtio` rezervuje jeden omezený požadavek,
+přebírá nezávisle dokončenou posloupnost bajtů a vydává pouze tyto
+bajty. Prázdné a krátké dokončení nevytvářejí umělou entropii.
+Zastavení pomocné části zahodí uložená data. Tato etapa nezapočítává
+entropii, není napojena na systémový random pool a neobsahuje službu,
+uzel zařízení, přístup k PCI, aktivaci front ani DMA. Budoucí transport
+musí samostatně prokázat dokončení a zastavení zařízení; stav pomocné
+části není důkaz zastavení hardwaru.
+
+```sh
+sh releasetools/test_virtio_rng_core.sh
+```
+
+Test ověřuje běžné čtení, zastavení a produkční objekt ELF32; nejde
+o běhovou zkoušku zařízení RNG v QEMU nebo bhyve.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí

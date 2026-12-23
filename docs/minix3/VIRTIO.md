@@ -55,6 +55,24 @@ The launcher does not create TAP devices, bridges or alter host networking.
 The supplied bhyve version determines which transport its devices expose;
 modern-only bhyve runtime compatibility has not been demonstrated.
 
+## VirtIO entropy device preparation (not enabled)
+
+The CPU-only staging core in `libvirtio` reserves one bounded request,
+accepts an independently completed byte sequence and consumes only
+those bytes. Empty and short completions do not fabricate entropy.
+Stopping the staging core discards buffered data. There is no entropy
+credit or connection to the system random pool, and no service, device
+node, PCI access, queue activation or DMA in this stage. The future
+transport must independently prove completion and quiescence. It must
+not use this helper's state as proof that hardware is stopped.
+
+```sh
+sh releasetools/test_virtio_rng_core.sh
+```
+
+This checks normal staged reads, stop behavior, and the actual ELF32
+core object. It is not a QEMU/bhyve entropy-device runtime test.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using
