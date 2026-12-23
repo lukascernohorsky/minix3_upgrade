@@ -1,0 +1,44 @@
+# Experimental Ralink RT2860-family identification
+
+The ASUS Eee PC 1000H may have a Ralink RT2790/RT2860 wireless controller.
+The physical PCI ID and actual ASIC and radio identities have not been
+confirmed. These machine-independent CPU-only helpers provide diagnostic
+metadata, not a WLAN service or a supported device match.
+
+The small product table covers four early native Ralink product labels
+(RT2760, RT2790, RT2860 and RT2890) and seven Edimax RT2860 aliases. Other
+vendors and later product families remain unclassified in this stage,
+even where a NetBSD driver lists them. A PCI product label is distinct
+from the actual silicon. A second helper separates the upper/lower
+16-bit MAC version and revision fields of an independently obtained word;
+it does not read hardware or assert that the word proves actual identity.
+
+Reference: pinned [NetBSD 11 source](https://github.com/NetBSD/src/tree/654655e59c0a07a220db08a3e12954e2dd33b064),
+`sys/dev/pci/if_ral_pci.c` (1.26), `sys/dev/ic/rt2860.c` (1.36).
+The copyright and ISC-style notices from those source files are retained.
+The numerical PCI vendor/product IDs are independently transcribed factual
+identifiers checked against `sys/dev/pci/pcidevs` (1.1527.2.4); the database
+itself is not imported. The NetBSD bus, firmware and network-stack APIs
+are not ported by this module.
+
+No PCI/MMIO/port I/O, IRQ, DMA, firmware load, radio configuration,
+network traffic, service registration, auto-start, or build wiring is
+introduced. A future qualified frontend and wireless-stack integration
+remain necessary.
+
+Ordinary host fixture and real MINIX-header i386 objects, UP/SMP:
+
+```sh
+sh releasetools/test_ral_metadata.sh
+```
+
+With a separate native amd64 header checkout, check the same source
+for real ELF64 target objects alongside the ELF32 checks:
+
+```sh
+RAL_UBSAN=1 sh releasetools/test_ral_metadata.sh --amd64-tree ../minix-amd64-port
+```
+
+The exact amd64 header revision is printed; native headers absent on i386
+are explicitly reported. Neither host fixtures nor target objects qualify
+a native wireless interface, firmware, physical hardware or guest runtime.
