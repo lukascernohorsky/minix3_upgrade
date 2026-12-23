@@ -14,7 +14,7 @@ The latest verified experimental common checkpoint is [AMD64 CI #104 (2/2 jobs)]
 - Verified library groups cover bit operations, strings/radix64, sorting, extended-precision classification, disklabel checksums, narrow/wide lengths, wide-character searches/comparison and `swab`. They qualify build/link and selected host function checks, not a complete guest.
 - QEMU confirmed all 11 ordered serial stages of the known experimental payload. Full native kernel boot, userland, IPC and installer remain unqualified.
 
-**Pending candidate:** [AMD64 CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464381971) tests commit `19ce0427de4ff71fa27df136292631a4cca04a40` on Ubuntu 24.04 including `abs/labs/llabs/imaxabs` and `div/ldiv/lldiv/imaxdiv`. Wide division on i386 is currently compile-only. The new CI result is not yet known; i386 [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) is independent. These isolated checks cannot establish a stable native 64-bit release.
+**Unqualified candidate:** [AMD64 CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464381971) tests commit `19ce0427de4ff71fa27df136292631a4cca04a40` on Ubuntu 24.04 including `abs/labs/llabs/imaxabs` and `div/ldiv/lldiv/imaxdiv`. Wide division on i386 is currently compile-only. On Ubuntu 24.04 the EFI job stopped at link time with `payload exceeds one page`; QEMU execution was not reached. The architecture-contract job was still queued at the time of this review. i386 [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) is independent. These isolated checks cannot establish a stable native 64-bit release.
 
 ## Run
 
