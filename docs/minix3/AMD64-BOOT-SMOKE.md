@@ -1,4 +1,4 @@
-# Experimental amd64 EFI and ELF64 payload smoke test
+# Experimental amd64 EFI exit and ELF64 payload smoke test
 
 [Czech](AMD64-BOOT-SMOKE.cs.md)
 
@@ -38,25 +38,29 @@ serial lines **in order**:
 
 ```text
 MINIX AMD64 EFI SMOKE: ENTRY
-MINIX AMD64 ELF64 PAYLOAD: ENTRY
-MINIX AMD64 ELF64 PAYLOAD: RETURN
+MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
+MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 ```
 
-Missing tools, missing firmware, failed build, or missing markers is a failure,
-never a successful skipped test. The EFI entry uses the x64 UEFI calling
-convention. It validates the embedded test ELF header and its one-page segment,
-allocates one firmware-owned loader-code page, copies that segment, invokes
-the SysV payload entry, and frees the page after the payload returns. The
-payload emits its own marker and returns a checked test value. It is independent
-of the EFI entry. Arbitrary ELF files, other segment layouts and external media
-are not accepted by this test. No firmware memory-protection change is made.
+Missing dependencies, failed build or missing markers fail the test. The EFI
+entry validates the embedded test ELF header and one-page segment. It obtains
+separate code and data regions through EFI AllocatePages; the latter includes
+a handoff record, bounded 64 KiB memory-map buffer and 16 KiB stack. All
+allocations precede GetMemoryMap; ExitBootServices uses that map's key and
+retries a rejected key up to three total attempts, without allocating again.
+After successful exit there are no firmware calls. Interrupts stay disabled;
+the independent ELF64 payload runs on the reserved SysV stack, checks stack
+bounds and confirms the map covers its reserved code/data ranges before
+printing the final marker and halting. It does not return to firmware. No
+firmware memory-protection change is made; arbitrary ELF files are not input.
 
 ## Next steps
 
-Firmware still owns boot services and memory. The next boot stage must load
-and enter the actual native ELF64 MINIX kernel, with a production loader,
-explicit firmware exit and kernel-owned memory initialization. Then bring up
-kernel-specific VM, interrupt and context interfaces and finally native
-services and IPC. The current i386 EFI loader still targets the established
-ELF32 kernel. A successful smoke must not be described as a successful native
-MINIX kernel boot. The experiment is for QEMU only, not a physical PC.
+The test uses mappings left by OVMF, not MINIX-owned page tables. It proves
+only this bounded firmware-exit transition and memory-map/stack handoff, not
+memory allocation or interrupt handling by MINIX. A production loader must
+load the actual native ELF64 MINIX kernel, pass its proper boot information
+and initialize kernel-owned memory and CPU state. Then bring up VM, interrupts,
+context interfaces and native services/IPC. The current i386 EFI loader still
+targets the established ELF32 kernel. A successful smoke must not be described
+as a successful native MINIX kernel boot. The experiment is for QEMU only.

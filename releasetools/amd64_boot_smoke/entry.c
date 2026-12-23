@@ -14,6 +14,17 @@ _Static_assert(sizeof(void *) == 8, "native pointers");
 _Static_assert(sizeof(uintptr_t) == 8, "native address model");
 _Static_assert(sizeof(Elf64_Ehdr) == 64, "ELF64 header");
 _Static_assert(sizeof(Elf64_Phdr) == 56, "ELF64 program header");
+_Static_assert(sizeof(EFI_MEMORY_DESCRIPTOR) == sizeof(struct smoke_descriptor), "EFI descriptor ABI");
+_Static_assert(EfiLoaderCode == SMOKE_EFI_LOADER_CODE && EfiLoaderData == SMOKE_EFI_LOADER_DATA, "EFI memory types");
+
+extern __attribute__((noreturn)) void smoke_enter(uint64_t, uint64_t, const struct smoke_handoff *);
+
+static __attribute__((noreturn)) void
+halt(void)
+{
+    __asm__ volatile("cli");
+    for (;;) __asm__ volatile("hlt");
+}
 
 extern const unsigned char smoke_payload_start[], smoke_payload_end[];
 
@@ -29,15 +40,17 @@ copy_bytes(void *dest, const unsigned char *src, size_t count)
 }
 
 static EFI_STATUS
-execute_payload(EFI_BOOT_SERVICES *bs)
+execute_payload(EFI_HANDLE image_handle, EFI_BOOT_SERVICES *bs)
 {
     const unsigned char *image = smoke_payload_start;
     uintptr_t begin = (uintptr_t)image, end = (uintptr_t)smoke_payload_end;
     Elf64_Ehdr eh;
     Elf64_Phdr ph;
-    EFI_PHYSICAL_ADDRESS addr = 0;
+    EFI_PHYSICAL_ADDRESS addr = 0, data = 0;
     EFI_STATUS status;
-    uint64_t result;
+    struct smoke_handoff *info;
+    UINTN map_size, key, descriptor_size;
+    UINT32 descriptor_version;
     size_t size;
 
     if (end < begin || end - begin > SMOKE_MAX_FILE_SIZE ||
@@ -73,17 +86,60 @@ execute_payload(EFI_BOOT_SERVICES *bs)
         return EFI_LOAD_ERROR;
     }
     copy_bytes((void *)(uintptr_t)addr, image + ph.p_offset, (size_t)ph.p_filesz);
-    /* The payload is position-independent SysV code, separate from EFI. */
-    uint64_t (*entry)(uint64_t) = (void *)(uintptr_t)(addr + eh.e_entry - ph.p_vaddr);
-    result = entry(SMOKE_REQUEST);
-    status = bs->FreePages(addr, 1);
-    if (EFI_ERROR(status))
+
+    status = bs->AllocatePages(AllocateAnyPages, EfiLoaderData, SMOKE_DATA_PAGES, &data);
+    if (EFI_ERROR(status)) {
+        bs->FreePages(addr, 1);
         return status;
-    if (result != SMOKE_RESPONSE)
+    }
+    if (!data || data > UINT64_MAX - SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE ||
+        (data & (SMOKE_PAGE_SIZE - 1)) != 0) {
+        bs->FreePages(data, SMOKE_DATA_PAGES);
+        bs->FreePages(addr, 1);
         return EFI_LOAD_ERROR;
-    if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: RETURN\r\n") != 0)
-        return EFI_DEVICE_ERROR;
-    return EFI_SUCCESS;
+    }
+    info = (void *)(uintptr_t)data;
+    info->magic = SMOKE_MAGIC;
+    info->data_base = data;
+    info->code_base = addr;
+    info->map_addr = data + SMOKE_PAGE_SIZE;
+    info->stack_base = info->map_addr + SMOKE_MAP_BYTES;
+    info->reserved = 0;
+
+    /* All allocations precede the final snapshot. On an invalid key, the
+     * only subsequent firmware operations are the bounded map/exit retry.
+     * Once ExitBootServices has been attempted, do not return to firmware. */
+    for (unsigned int attempt = 0; attempt < 3; ++attempt) {
+        map_size = SMOKE_MAP_BYTES;
+        status = bs->GetMemoryMap(&map_size,
+            (void *)(uintptr_t)info->map_addr, &key,
+            &descriptor_size, &descriptor_version);
+        if (EFI_ERROR(status) || map_size == 0 || map_size > SMOKE_MAP_BYTES ||
+            descriptor_size < sizeof(EFI_MEMORY_DESCRIPTOR) ||
+            descriptor_size % 8 != 0 || map_size % descriptor_size != 0 ||
+            descriptor_version != SMOKE_MEMORY_DESCRIPTOR_VERSION) {
+            if (attempt != 0)
+                halt();
+            bs->FreePages(data, SMOKE_DATA_PAGES);
+            bs->FreePages(addr, 1);
+            return EFI_LOAD_ERROR;
+        }
+        info->map_size = map_size;
+        info->descriptor_size = descriptor_size;
+        info->descriptor_version = descriptor_version;
+        status = bs->ExitBootServices(image_handle, key);
+        if (status == EFI_SUCCESS) {
+            __asm__ volatile("cli" : : : "memory");
+            if (serial_write("\r\nMINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES\r\n") != 0)
+                halt();
+            smoke_enter(info->stack_base + SMOKE_STACK_PAGES * SMOKE_PAGE_SIZE,
+                addr + (eh.e_entry - ph.p_vaddr), info);
+        }
+        if (status != EFI_INVALID_PARAMETER)
+            halt();
+    }
+    halt();
+
 }
 
 EFI_STATUS EFIAPI efi_main(EFI_HANDLE, EFI_SYSTEM_TABLE *);
@@ -93,9 +149,9 @@ __attribute__((used)) static __typeof__(&efi_main) volatile entry_reloc = efi_ma
 EFI_STATUS EFIAPI
 efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
 {
-    (void)image_handle;
     if (entry_reloc != efi_main || !st || !st->BootServices ||
-        !st->BootServices->AllocatePages || !st->BootServices->FreePages)
+        !st->BootServices->AllocatePages || !st->BootServices->FreePages ||
+        !st->BootServices->GetMemoryMap || !st->BootServices->ExitBootServices)
         return EFI_DEVICE_ERROR;
 
     /* 115200 baud, 8N1, no UART interrupts. */
@@ -108,5 +164,5 @@ efi_main(EFI_HANDLE image_handle, EFI_SYSTEM_TABLE *st)
     port_write(UART + 4u, 3);
     if (serial_write("\r\nMINIX AMD64 EFI SMOKE: ENTRY\r\n") != 0)
         return EFI_DEVICE_ERROR;
-    return execute_payload(st->BootServices);
+    return execute_payload(image_handle, st->BootServices);
 }

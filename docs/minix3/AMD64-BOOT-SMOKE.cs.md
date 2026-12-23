@@ -1,4 +1,4 @@
-# Experimentální test EFI a vstupu do ELF64 payloadu amd64
+# Experimentální test ukončení EFI a vstupu do ELF64 payloadu amd64
 
 [English](AMD64-BOOT-SMOKE.md)
 
@@ -36,23 +36,29 @@ firmwaru i QEMU proces. Do 90 sekund musí zachytit tyto řádky v tomto pořad�
 
 ```text
 MINIX AMD64 EFI SMOKE: ENTRY
-MINIX AMD64 ELF64 PAYLOAD: ENTRY
-MINIX AMD64 ELF64 PAYLOAD: RETURN
+MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
+MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
 ```
 
-Chybějící nástroje, firmware, neúspěšný build či chybějící řádky znamenají
-selhání, nikoli tiché přeskočení. Vstup EFI používá volací konvenci x64 UEFI.
-Ověří hlavičku vloženého ELF a jeho jednostránkový segment, vyžádá jednu
-stránku kódu od firmwaru, zkopíruje segment, zavolá SysV vstup payloadu a po
-návratu stránku uvolní. Payload vypisuje vlastní řádek a vrací kontrolovanou
-testovací hodnotu nezávisle na vstupu EFI. Test nepřijímá libovolné ELF soubory,
-jiné uspořádání segmentů ani externí média. Nemění paměťovou ochranu firmwaru.
+Chybějící závislosti, neúspěšný build či chybějící řádky znamenají selhání.
+Vstup EFI ověří hlavičku vloženého ELF a jeho jednostránkový segment.
+Vyžádá přes EFI AllocatePages samostatnou oblast pro kód a pro data,
+která obsahuje záznam handoff, omezenou oblast mapy paměti 64 KiB a zásobník
+16 KiB. Alokace předcházejí GetMemoryMap; ExitBootServices použije její klíč
+při nejvýše třech pokusech bez nové alokace. Po úspěšném ukončení už nejsou
+volány služby firmwaru. Přerušení zůstávají zakázána. Samostatný ELF64
+payload běží na rezervovaném zásobníku SysV, zkontroluje jeho hranice a
+potvrdí pokrytí rezervovaných rozsahů kódu a dat v mapě paměti, vypíše
+poslední řádek a zastaví se. Nevrací se do firmwaru. Nemění paměťovou ochranu
+firmwaru ani nepřijímá libovolné ELF soubory.
 
 ## Další kroky
 
-Boot services a paměť stále spravuje firmware. Další fáze musí zavést a spustit
-skutečné nativní ELF64 jádro MINIXu produkčním zavaděčem, ukončit boot services
-a inicializovat vlastní správu paměti. Poté zbývá VM, přerušení, kontexty,
+Test používá mapování ponechaná OVMF, nikoli vlastní stránkovací tabulky MINIXu.
+Prokazuje jen tento omezený přechod od firmwaru a předání mapy se zásobníkem,
+nikoli alokaci paměti či obsluhu přerušení MINIXem. Produkční zavaděč musí
+zavést skutečné nativní ELF64 jádro MINIXu, předat správné boot informace
+a inicializovat vlastní správu paměti a CPU. Poté zbývá VM, přerušení, kontexty,
 nativní služby a IPC. Dosavadní zavaděč i386 EFI stále načítá původní ELF32
 jádro. Ani úspěšný smoke test neznamená úspěšný boot nativního jádra MINIXu.
-Experiment je určen pouze pro QEMU, nikoli fyzické PC.
+Experiment je určen pouze pro QEMU.

@@ -47,11 +47,12 @@ ${NM:-nm} -u "$work/payload.elf" > "$work/payload-undefined.txt"
 [ ! -s "$work/payload-undefined.txt" ]
 ${CC:-cc} -m64 -c -x assembler-with-cpp "-DPAYLOAD_FILE=\"$work/payload.elf\"" \
     releasetools/amd64_boot_smoke/embed.S -o "$work/embed.o"
+${CC:-cc} -m64 -c releasetools/amd64_boot_smoke/handoff.S -o "$work/handoff.o"
 compile -fshort-wchar -DGNU_EFI_USE_MS_ABI \
     -I sys/external/bsd/gnu-efi/dist/inc \
     -c releasetools/amd64_boot_smoke/entry.c -o "$work/entry.o"
 ${LD:-ld} -m elf_x86_64 -e efi_main -nostdlib --fatal-warnings \
-    -o "$work/entry.elf" "$work/entry.o" "$work/embed.o"
+    -o "$work/entry.elf" "$work/entry.o" "$work/embed.o" "$work/handoff.o"
 ${READELF:-readelf} -h "$work/entry.elf" > "$work/elf.txt"
 grep -Eq 'Class:[[:space:]]+ELF64' "$work/elf.txt"
 grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64' "$work/elf.txt"
@@ -65,7 +66,7 @@ mkdir -p "$work/esp/EFI/BOOT"
 image="$work/esp/EFI/BOOT/BOOTX64.EFI"
 ${LD:-ld} -mi386pep --subsystem 10 --entry efi_main \
     --enable-reloc-section --no-insert-timestamp -nostdlib \
-    --fatal-warnings -o "$image" "$work/entry.o" "$work/embed.o"
+    --fatal-warnings -o "$image" "$work/entry.o" "$work/embed.o" "$work/handoff.o"
 ${OBJDUMP:-objdump} -p "$image" > "$work/pe.txt"
 grep -Fq 'file format pei-x86-64' "$work/pe.txt"
 grep -Eq 'Magic[[:space:]]+020b' "$work/pe.txt"
@@ -114,14 +115,14 @@ count=0
 while [ "$count" -lt 90 ]; do
     if [ -f "$work/serial.log" ] && tr -d '\r' < "$work/serial.log" | awk '
         $0 == "MINIX AMD64 EFI SMOKE: ENTRY" && state == 0 { state = 1; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: ENTRY" && state == 1 { state = 2; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: RETURN" && state == 2 { state = 3 }
+        $0 == "MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES" && state == 1 { state = 2; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP" && state == 2 { state = 3 }
         END { exit (state != 3) }'; then
-        echo 'PASS: native EFI entry, separate ELF64 payload and return in QEMU (one vCPU)'
+        echo 'PASS: native EFI entry, firmware exit and owned ELF64 payload stack/map in QEMU (one vCPU)'
         tr -d '\r' < "$work/serial.log" | grep -Fx \
             -e 'MINIX AMD64 EFI SMOKE: ENTRY' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: ENTRY' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: RETURN'
+            -e 'MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES' \
+            -e 'MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP'
         exit 0
     fi
     kill -0 "$qpid" 2>/dev/null || break
@@ -130,5 +131,5 @@ while [ "$count" -lt 90 ]; do
 done
 cat "$work/qemu.log" >&2
 [ ! -f "$work/serial.log" ] || cat "$work/serial.log" >&2
-echo 'FAIL: did not observe the ordered EFI entry, ELF64 payload and return markers' >&2
+echo 'FAIL: did not observe the ordered EFI entry, firmware exit and ELF64 owned stack/map markers' >&2
 exit 1
