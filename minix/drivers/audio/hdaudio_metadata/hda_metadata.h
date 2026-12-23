@@ -83,4 +83,26 @@ struct hda_format_metadata {
 struct hda_format_metadata hda_metadata_format(uint32_t pcm_word,
     uint32_t stream_word);
 
+/* Advertised pin capabilities, not sensed plug state or configured routes. */
+enum hda_pin_feature {
+    HDA_PIN_IMPEDANCE = 1U << 0,
+    HDA_PIN_TRIGGER_REQUIRED = 1U << 1,
+    HDA_PIN_PRESENCE_DETECT = 1U << 2,
+    HDA_PIN_HEADPHONE_DRIVE = 1U << 3,
+    HDA_PIN_OUTPUT = 1U << 4,
+    HDA_PIN_INPUT = 1U << 5,
+    HDA_PIN_BALANCED_IO = 1U << 6,
+    HDA_PIN_HDMI = 1U << 7,
+    HDA_PIN_EAPD = 1U << 16,
+    HDA_PIN_DISPLAYPORT = 1U << 24,
+    HDA_PIN_HIGH_BIT_RATE = 1U << 27
+};
+
+struct hda_pin_metadata {
+    uint32_t features;
+    uint8_t raw_vref_capabilities;
+};
+
+struct hda_pin_metadata hda_metadata_pin(uint32_t pin_capabilities_word);
+
 #endif

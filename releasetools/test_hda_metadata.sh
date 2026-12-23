@@ -53,6 +53,10 @@ _Static_assert(sizeof(((struct hda_format_metadata *)0)->widths[0]) == 1,
     "sample bit-depth width");
 _Static_assert(sizeof(((struct hda_format_metadata *)0)->stream_formats) == 1,
     "stream-format flag width");
+_Static_assert(sizeof(((struct hda_pin_metadata *)0)->features) == 4,
+    "pin capability feature width");
+_Static_assert(sizeof(((struct hda_pin_metadata *)0)->raw_vref_capabilities) == 1,
+    "raw VRef bitmap width");
 C_TYPES
 
 compile_target()

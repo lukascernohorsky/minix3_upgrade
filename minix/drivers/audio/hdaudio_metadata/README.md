@@ -30,6 +30,16 @@ and the pinned NetBSD hdafg_rate_supported/hdafg_bits_supported routines.
 176.4 kHz is reported as 176400 Hz. 384 kHz is an advertised capability,
 not a promise that an operating mode is supported.
 
+Pin metadata independently reports static advertised input/output,
+headphone drive, presence-detection, impedance sensing, balanced I/O,
+EAPD, HDMI, DisplayPort and high-bit-rate flags, plus the raw eight-bit
+voltage reference capability field. The pinned `COP_PINCAP_*` definitions
+are the reference; these observations do not imply that any connected
+device is present, a route exists, a particular VRef is selected or
+playback/capture is ready. A zero word is interpreted only as a successfully
+obtained advertisement with no listed flags; obtaining and validating a
+word remains the future frontend's responsibility.
+
 Reference: pinned NetBSD 11 commit
 [654655e59c0a07a220db08a3e12954e2dd33b064](https://github.com/NetBSD/src/tree/654655e59c0a07a220db08a3e12954e2dd33b064),
 `sys/dev/hdaudio/hdaudioreg.h` (1.4), `hdaudio.c` (1.18.12.1),
