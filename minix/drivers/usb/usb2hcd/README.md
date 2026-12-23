@@ -630,6 +630,21 @@ function. Other layouts remain outside this narrow profile. It does not
 select the alternate, bind a network interface, request any device
 operation, generate packets, activate transfers, DMA or IRQ.
 
+## Stage 24: passive SCSI READ CAPACITY(16) geometry metadata
+
+The standard 32-byte SCSI READ CAPACITY(16) response describes a 64-bit
+last logical block address, reported logical block size, physical block
+size exponent, lowest aligned LBA and logical provisioning flags. The
+pure decoder reads these CPU-owned bytes, derives block count and byte
+size only when representable, and exposes the reported geometry without
+changing the existing restrictive READ CAPACITY(10) storage path. Normal
+fixtures include a 3 TiB 512e disk and a 16 GiB 4Kn medium. Wire layout
+was checked against pinned NetBSD 11 `sys/dev/scsipi/scsipi_disk.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+The result is informational, not proof of support for large disks,
+different sector sizes or provisioning operations. No command
+serialization/submission, media access, DMA or IRQ is added.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run

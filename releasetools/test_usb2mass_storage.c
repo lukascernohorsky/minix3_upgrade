@@ -63,6 +63,17 @@ int main(void)
 	/* A descriptor-format current sense header: unit attention. */
 	const uint8_t changed_medium[] = {0x72, 0x06, 0x28, 0, 0, 0, 0, 0};
 	struct usb2_mass_sense sense = { 0 };
+	/* A 3 TiB 512e disk: logical 512, physical 4096-byte blocks. */
+	const uint8_t rc16_3tib[USB2_MASS_CAPACITY16_SIZE] = {
+		0, 0, 0, 1, 0x7f, 0xff, 0xff, 0xff,
+		0, 0, 2, 0, 0, 3, 0, 0
+	};
+	/* A 16 GiB 4Kn medium with advertised provisioning metadata. */
+	const uint8_t rc16_4kn[USB2_MASS_CAPACITY16_SIZE] = {
+		0, 0, 0, 0, 0, 0x3f, 0xff, 0xff,
+		0, 0, 0x10, 0, 0, 0, 0xc0, 0
+	};
+	struct usb2_mass_capacity16_metadata geometry = { 0 };
 	struct usb2_bot_completion completion = { 0 };
 	struct usb2_mass_capacity capacity = { 0 };
 	struct usb2_mass_metadata_request request = { { 0 }, 0 };
@@ -139,6 +150,29 @@ int main(void)
 	assert(usb2_mass_decode_sense(no_medium, sizeof(no_medium) - 1,
 	    &sense) == USB2_TRANSFER);
 	assert(sense.format == USB2_MASS_SENSE_DESCRIPTOR && sense.key == 6);
-	puts("USB2 BOT candidate/status, SCSI metadata requests, replies and sense passed");
+	assert(usb2_mass_decode_capacity16(rc16_3tib, sizeof(rc16_3tib),
+	    &geometry) == USB2_OK);
+	assert(geometry.last_lba == UINT64_C(0x17fffffff) &&
+	    geometry.blocks == UINT64_C(0x180000000) &&
+	    geometry.bytes == UINT64_C(3298534883328) &&
+	    geometry.logical_block_size == 512 &&
+	    geometry.physical_block_size == 4096 &&
+	    geometry.logical_per_physical_exp == 3 &&
+	    !geometry.provisioning_enabled && !geometry.deallocated_reads_zero);
+	assert(usb2_mass_decode_capacity16(rc16_4kn, sizeof(rc16_4kn),
+	    &geometry) == USB2_OK);
+	assert(geometry.last_lba == UINT64_C(0x3fffff) &&
+	    geometry.blocks == UINT64_C(0x400000) &&
+	    geometry.bytes == UINT64_C(17179869184) &&
+	    geometry.logical_block_size == 4096 &&
+	    geometry.physical_block_size == 4096 &&
+	    geometry.logical_per_physical_exp == 0 &&
+	    geometry.lowest_aligned_lba == 0 &&
+	    geometry.provisioning_enabled && geometry.deallocated_reads_zero);
+	assert(usb2_mass_decode_capacity16(rc16_4kn, sizeof(rc16_4kn) - 1,
+	    &geometry) == USB2_INVALID);
+	assert(geometry.logical_block_size == 4096 &&
+	    geometry.bytes == UINT64_C(17179869184));
+	puts("USB2 BOT candidate/status, SCSI capacity, metadata requests, replies and sense passed");
 	return 0;
 }

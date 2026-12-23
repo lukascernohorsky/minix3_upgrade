@@ -331,6 +331,22 @@ enum usb2_result usb2_mass_decode_csw(const uint8_t *, size_t, uint32_t,
 enum usb2_result usb2_mass_decode_capacity10(const uint8_t *, size_t,
 	struct usb2_mass_capacity *);
 
+/* Passive SCSI READ CAPACITY(16) response geometry. Reported logical
+ * and physical block sizes and provisioning flags do not imply that
+ * the existing storage transport supports those geometries or operations.
+ */
+#define USB2_MASS_CAPACITY16_SIZE 32U
+struct usb2_mass_capacity16_metadata {
+	uint64_t last_lba, blocks, bytes, physical_block_size;
+	uint32_t logical_block_size;
+	uint16_t lowest_aligned_lba;
+	uint8_t logical_per_physical_exp, provisioning_enabled;
+	uint8_t deallocated_reads_zero;
+};
+
+enum usb2_result usb2_mass_decode_capacity16(const uint8_t *, size_t,
+	struct usb2_mass_capacity16_metadata *);
+
 /* Narrow, read-only SCSI metadata request bytes and standard INQUIRY
  * response. Serialization fills CPU-owned memory only; no submission.
  * The future transport must independently qualify the transfer and CSW.
