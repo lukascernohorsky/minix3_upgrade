@@ -366,7 +366,8 @@ read_media(const struct ale_io *io, struct ale_info *info)
     }
     info->media = ALE_MEDIA_UNRESOLVED;
     if ((info->phy_control & ALE_BMCR_AUTOEN) &&
-        !(info->phy_status & ALE_BMSR_ACOMP))
+        ((info->phy_control & ALE_BMCR_STARTNEG) ||
+        !(info->phy_status & ALE_BMSR_ACOMP)))
         return 0;
     if (!is_atphy(info->phy_id1, info->phy_id2)) {
         info->media = ALE_MEDIA_UNKNOWN_PHY;
@@ -398,6 +399,8 @@ read_media(const struct ale_io *io, struct ale_info *info)
     /* Recheck negotiated status, control and current link after the
      * additional reads. Do not publish stale speed, duplex or pause if
      * negotiation changes while the probe is collecting the sample.
+     * Both final BMSR reads must still show completion when using
+     * autonegotiation, even if the physical link never appears down.
      */
     if ((error = mdio_operation(io, ALE_MDIO_ATPHY_SSR, 1,
         &current_ssr)) != 0 ||
@@ -417,7 +420,8 @@ read_media(const struct ale_io *io, struct ale_info *info)
         ALE_ATPHY_SSR_DUPLEX | ALE_ATPHY_SSR_SPEED_MASK)) ||
         !(latched & ALE_BMSR_LINK) ||
         ((info->phy_control & ALE_BMCR_AUTOEN) &&
-        !(info->phy_status & ALE_BMSR_ACOMP))) {
+        (!(latched & ALE_BMSR_ACOMP) ||
+        !(info->phy_status & ALE_BMSR_ACOMP)))) {
         info->phy_control = current_control;
         return 0;
     }

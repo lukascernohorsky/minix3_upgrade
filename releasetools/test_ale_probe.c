@@ -16,7 +16,7 @@ struct fake {
     uint16_t bmsr, bmcr, ssr, phyid1, phyid2;
     uint16_t aner, local, partner;
     int link_latch_low, link_changes, link_flaps;
-    int media_changes, control_changes;
+    int media_changes, control_changes, autoneg_restarts;
     int bad_reset, bad_mdio, bad_vpd;
 };
 
@@ -63,6 +63,8 @@ static uint32_t read32(void *cookie, uint32_t off)
                     (f->link_changes && f->bmsr_reads >= 3) ||
                     (f->link_flaps && f->bmsr_reads == 3))
                     *p &= ~ALE_BMSR_LINK;
+                if (f->autoneg_restarts && f->bmsr_reads == 3)
+                    *p &= ~ALE_BMSR_ACOMP;
                 break;
             default: assert(0);
             }
@@ -372,6 +374,24 @@ static void test_pause_status(void)
     assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
     assert(info.media == ALE_MEDIA_UNRESOLVED &&
         info.pause == ALE_PAUSE_UNKNOWN);
+
+    /* A negotiation restart can be observed while the physical link is
+     * still reported up. A later completed sample does not qualify the
+     * pause direction gathered before that restart.
+     */
+    io = init(&f);
+    f.autoneg_restarts = 1;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.pause == ALE_PAUSE_UNKNOWN);
+    assert(info.phy_status & ALE_BMSR_LINK);
+
+    io = init(&f);
+    f.bmcr |= ALE_BMCR_STARTNEG;
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_UNRESOLVED &&
+        info.pause == ALE_PAUSE_UNKNOWN && f.ssr_reads == 0 &&
+        f.aner_reads == 0);
 }
 
 int main(void)

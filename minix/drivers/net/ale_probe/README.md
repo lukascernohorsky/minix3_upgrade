@@ -31,8 +31,9 @@ probe additionally reports the negotiated pause direction (RX, TX,
 both, none or unknown). Forced/half-duplex modes are not applicable.
 The peer must acknowledge a qualified base-page exchange; the probe
 rechecks control, speed/duplex and link after collecting the sample
-before reporting it. This is diagnostic only and never sets MAC flow
-control.
+before reporting it. Both final status reads must indicate completion
+of autonegotiation, and a pending restart is treated as unresolved.
+This is diagnostic only and never sets MAC flow control.
 Then release its PCI reservation:
 
     minix-service down ale_probe
