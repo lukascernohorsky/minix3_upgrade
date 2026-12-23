@@ -32,6 +32,29 @@ compile()
         -fno-unwind-tables -fno-builtin -mno-red-zone -fpie -fno-ident -I minix/kernel/arch/x86_64/include "$@"
 }
 sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh "$work"
+# Separately compiled native diagnostic module. It is not linked into
+# the one-page runtime payload and does not change any memory policy.
+arch=minix/kernel/arch/x86_64
+for bits in 32 64; do
+    obj="$work/memory-type-$bits.o"
+    ${CC:-cc} -m"$bits" -std=c11 -O2 -Wall -Wextra -Werror \
+        -Wstrict-prototypes -Wmissing-prototypes -Wshadow -Wconversion \
+        -Wcast-qual -ffreestanding -fno-builtin \
+        -I "$arch/include" -c "$arch/experimental/bootstrap_memory_type.c" -o "$obj"
+    ${READELF:-readelf} -h "$obj" > "$work/memory-type-$bits.txt"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$work/memory-type-$bits.txt"
+    case "$bits" in
+        32) machine="Intel 80386" ;;
+        64) machine="Advanced Micro Devices X86-64" ;;
+    esac
+    grep -Eq "Machine:[[:space:]]+$machine" "$work/memory-type-$bits.txt"
+    echo "PASS: firmware memory-type diagnostic object ELF$bits"
+done
+${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+    -I "$arch/include" -I sys/external/bsd/gnu-efi/dist/inc \
+    "$arch/experimental/bootstrap_memory_type.c" \
+    "$arch/experimental/bootstrap_memory_type_test.c" -o "$work/memory-type-test"
+"$work/memory-type-test"
 ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     -I minix/kernel/arch/x86_64/include \
     minix/kernel/arch/x86_64/experimental/bootstrap_entry_test.c -o "$work/entry-test"

@@ -275,3 +275,12 @@ inventory total before the existing accounting marker. Host fixtures cover
 both sides of 4 GiB, crossing it, and adjacent regions with different
 attributes. No range is selected for allocation, mapped or reclaimed;
 the production kernel and VM allocator do not yet consume this statistic.
+
+The separate native `bootstrap_memory_type.c` diagnostic object provides
+stable printable labels for the fifteen memory types defined by the
+in-tree EFI header and an explicit unknown label for other values.
+The smoke entry point compiles the object as ELF32 and ELF64 and runs a
+host fixture against the actual EFI enumeration. This diagnostic object
+is not linked into the one-page payload and does not classify regions
+as available, map, reserve or reclaim them. The runtime eleven-stage
+smoke and release qualification gate are unchanged.
