@@ -406,6 +406,12 @@ společné reprezentace dat, nikoli výběr formátu, směrování signálu,
 oprávnění, vyjednávání ani zvukovou operaci. Běžné testy porovnávají
 překrývající se schopnosti stereo a různé rozsahy mono/stereo.
 
+Pomocná funkce společného PCM jádra navíc rozloží číselný počet bajtů
+na celé rámce a zbývající bajty při nenulové ohlášené velikosti rámce.
+Zachová přesný zbytek bez zaokrouhlení nahoru, přístupu k zásobníku,
+volby délky přenosu či ovládání proudu. Běžné testy pokrývají stereo
+16bitové a zabalené 24bitové, prázdnou hodnotu a počet nad 32 bity.
+
 ## Příprava konfiguračních metadat VirtIO memory (nezapnutá)
 
 CPU pomocná část dekóduje moderní little-endian snímek konfigurace:

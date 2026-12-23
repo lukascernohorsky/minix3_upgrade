@@ -406,6 +406,13 @@ describes common media representation, not a selected format, media
 route, authorization, negotiation or audio operation. Ordinary tests
 compare overlapping stereo capabilities and disjoint mono/stereo ranges.
 
+The common PCM helper also decomposes a numerical byte count into
+whole frames and remaining bytes using a nonzero reported frame size.
+It preserves the exact remainder without rounding up, accessing a
+buffer, choosing a transfer length or operating a stream. The ordinary
+fixture covers 16-bit stereo, packed 24-bit stereo, empty quantity
+and a count above 32 bits.
+
 ## VirtIO memory configuration metadata preparation (not enabled)
 
 The CPU-only helper decodes the modern little-endian configuration

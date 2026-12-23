@@ -28,6 +28,7 @@ int main(void)
 	struct virtio_snd_pcm_common_metadata common;
 	struct virtio_snd_pcm_geometry geometry;
 	struct virtio_snd_pcm_duration duration;
+	struct virtio_snd_pcm_frame_count count;
 	struct virtio_snd_jack_metadata jack;
 	struct virtio_snd_chmap_metadata chmap;
 	uint8_t cfg[VIRTIO_SND_CONFIG_BYTES] = {2,0,0,0, 2,0,0,0, 2,0,0,0};
@@ -59,6 +60,17 @@ int main(void)
 	    geometry.channels == 2 && geometry.sample_bits == 16 &&
 	    geometry.sample_bytes == 2 && geometry.rate_hz == 44100 &&
 	    geometry.frame_bytes == 4 && geometry.bytes_per_second == 176400);
+	/* Numerical counts only; no sample buffer is read or written. */
+	assert(virtio_snd_pcm_frame_count(176400, geometry.frame_bytes,
+	    &count) == 0 && count.whole_frames == 44100 &&
+	    count.remainder_bytes == 0);
+	assert(virtio_snd_pcm_frame_count(176403, geometry.frame_bytes,
+	    &count) == 0 && count.whole_frames == 44100 &&
+	    count.remainder_bytes == 3);
+	assert(virtio_snd_pcm_frame_count(UINT64_C(0x100000003),
+	    geometry.frame_bytes, &count) == 0 &&
+	    count.whole_frames == UINT64_C(0x40000000) &&
+	    count.remainder_bytes == 3);
 	assert(virtio_snd_pcm_frame_duration(44100, geometry.rate_hz,
 	    &duration) == 0 && duration.seconds == 1 &&
 	    duration.nanoseconds == 0);
@@ -69,6 +81,12 @@ int main(void)
 	    geometry.sample_bits == 24 && geometry.sample_bytes == 3 &&
 	    geometry.rate_hz == 48000 && geometry.frame_bytes == 6 &&
 	    geometry.bytes_per_second == 288000);
+	assert(virtio_snd_pcm_frame_count(288005, geometry.frame_bytes,
+	    &count) == 0 && count.whole_frames == 48000 &&
+	    count.remainder_bytes == 5);
+	assert(virtio_snd_pcm_frame_count(0, geometry.frame_bytes,
+	    &count) == 0 && count.whole_frames == 0 &&
+	    count.remainder_bytes == 0);
 	assert(virtio_snd_pcm_frame_duration(120000, geometry.rate_hz,
 	    &duration) == 0 && duration.seconds == 2 &&
 	    duration.nanoseconds == 500000000);

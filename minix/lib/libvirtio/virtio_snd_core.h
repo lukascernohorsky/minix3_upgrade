@@ -58,6 +58,20 @@ int virtio_snd_pcm_geometry(const struct virtio_snd_pcm_metadata *,
     uint8_t, uint8_t, uint8_t, struct virtio_snd_pcm_geometry *);
 
 /*
+ * Numerical decomposition of a byte count using a nonzero frame size.
+ * Reports the exact whole frames and remainder without accessing any
+ * bytes or imposing a buffer/transfer policy. No device or stream
+ * operation, padding, rounding up or sample processing.
+ */
+struct virtio_snd_pcm_frame_count {
+	uint64_t whole_frames;
+	uint32_t remainder_bytes;
+};
+
+int virtio_snd_pcm_frame_count(uint64_t, uint32_t,
+    struct virtio_snd_pcm_frame_count *);
+
+/*
  * Numerical media duration of a frame count at a nonzero frame rate.
  * Keep whole seconds separate so a long count need not be represented
  * as a single nanosecond quantity. Fractional nanoseconds round down.
