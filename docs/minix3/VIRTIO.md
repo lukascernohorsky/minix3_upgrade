@@ -277,6 +277,33 @@ The test checks ordinary PCM capability flags, direction descriptors,
 jack connection metadata and a stereo map, plus the actual ELF32 core.
 No sound playback, capture or QEMU/bhyve runtime is claimed.
 
+## VirtIO memory configuration metadata preparation (not enabled)
+
+The CPU-only helper decodes the modern little-endian configuration
+snapshot: 64-bit block size, region address/size, usable, plugged and
+requested quantities and their exact block counts. A NUMA node ID is
+published only when the caller independently knows the ACPI PXM
+feature is present. It checks representable region arithmetic and
+block-aligned counts. Metadata at or above 4 GiB remains 64-bit on i386;
+an address is a number, not a dereferenceable process pointer. A
+requested/plugged difference is not a memory plug/unplug operation.
+No request construction, device action, VM/RS integration, mapping,
+allocation, release, ownership change, memory inspection, queue
+activation, DMA or interrupt occurs.
+
+Wire definitions were checked against the
+[Linux v6.12 VirtIO memory UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_mem.h).
+This is an independent metadata-only implementation.
+
+```sh
+sh releasetools/test_virtio_mem_core.sh
+```
+
+The test checks ordinary coherent snapshots of a large region,
+requested-size changes and optional node identity, including an
+empty usable region and the actual ELF32 core. No QEMU/bhyve runtime
+or memory hotplug operation is claimed.
+
 ## Performance and limits
 
 Compare identical guest images, CPU counts, RAM and host storage using

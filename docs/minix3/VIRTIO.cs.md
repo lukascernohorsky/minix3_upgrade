@@ -281,6 +281,34 @@ Test ověřuje běžné bitmapy schopností PCM, popisy směru, metadata
 připojení konektoru a stereo mapu, včetně produkčního objektu ELF32.
 Nejde o přehrávání, záznam ani běhové ověření v QEMU nebo bhyve.
 
+## Příprava konfiguračních metadat VirtIO memory (nezapnutá)
+
+CPU pomocná část dekóduje moderní little-endian snímek konfigurace:
+64bitovou velikost bloku, adresu a velikost oblasti, využitelnou,
+připojenou a požadovanou velikost a jejich přesné počty bloků.
+Identifikátor uzlu NUMA je zveřejněn pouze tehdy, když volající
+nezávisle zná přítomnost schopnosti ACPI PXM. Kontroluje
+reprezentovatelnou aritmetiku oblasti a zarovnání na bloky. Metadata
+nad 4 GiB zůstávají i na i386 64bitová; adresa je číslem, nikoli
+ukazatelem pro dereferenci. Rozdíl požadované a připojené velikosti
+není operací připojení/odpojení paměti. Tato etapa nevytváří
+požadavky, neprovádí akce zařízení, integraci VM/RS, mapování,
+alokaci, uvolnění, změnu vlastnictví, zkoumání paměti, aktivaci
+front, DMA ani přerušení.
+
+Formát byl porovnán s
+[Linux v6.12 VirtIO memory UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/virtio_mem.h).
+Jde o samostatnou implementaci pouhého dekódování metadat.
+
+```sh
+sh releasetools/test_virtio_mem_core.sh
+```
+
+Test ověřuje běžné snímky velké oblasti, změnu požadované velikosti,
+volitelný identifikátor uzlu a prázdnou využitelnou oblast, včetně
+produkčního objektu ELF32. Nejde o běhové ověření ani hotplug
+paměti v QEMU nebo bhyve.
+
 ## Výkon a omezení
 
 Porovnávejte shodné obrazy, počet CPU, RAM a úložiště hostitele pomocí
