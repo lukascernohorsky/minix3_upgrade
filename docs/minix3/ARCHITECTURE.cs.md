@@ -563,6 +563,22 @@ ani cílový běh. Nativní převody jednotek stránek a disku
 nad 4 GiB jsou ověřeny bez zúžení. Produkční census IPC,
 všech sedm návrhů i omezení běhu zůstávají nezměněny.
 
+Stávající implementace třídění v libc nyní ověřuje zarovnání
+pro výměnu prvků pomocí nativního celočíselného typu adresy
+bez znaménka `uintptr_t` namísto odečítání nulového ukazatele.
+Běžné třídění zarovnaných prvků a bajtových záznamů i veřejné
+ABI i386 zůstává stejné. Skutečné optimalizované zdroje
+`qsort.c` a `bsearch.c` se překládají s cílovými hlavičkami
+jako ELF32 a ELF64. Hostitelská kontrola spojuje skutečné
+objekty ELF64 a třídí podepsané nativní hodnoty long nad
+a pod 32bitovými mezemi, včetně duplicit, i tříbajtové
+záznamy se zachováním souvisejících bajtů; ověřuje běžné
+úspěšné a neúspěšné vyhledávání. Neprovádí přístup k
+souborům, cílové IPC, operaci s oprávněními ani jádrem.
+Kvalifikuje běžné knihovní objekty, nikoli celé nativní
+libc nebo nativní vydání. Census IPC a omezení běhu se
+nemění.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
