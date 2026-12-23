@@ -10,6 +10,7 @@ Vývojová větev MINIXu 3 s přechodem na uživatelské prostředí NetBSD 11. 
 - **Chci MINIX vyzkoušet nebo nainstalovat:** [Instalace z USB, z ISO a přeinstalace](docs/minix3/INSTALL.cs.md).
 - **Chci ověřit, že obrazy fungují:** [QEMU a GitHub Actions](docs/minix3/TESTING.cs.md).
 - **MINIX nenabootuje nebo nevidí disk:** [Diagnostika](docs/minix3/TROUBLESHOOTING.cs.md).
+- **Chci vyvíjet ovladače:** [Přenositelná architektura ovladačů a pravidla vývoje](docs/minix3/DRIVER-ARCHITECTURE.cs.md).
 
 ## Který obraz použít
 
