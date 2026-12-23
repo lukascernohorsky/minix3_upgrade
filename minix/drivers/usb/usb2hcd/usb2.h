@@ -229,6 +229,30 @@ enum usb2_result usb2_hub_port_removable(const struct usb2_hub_descriptor *,
 enum usb2_result usb2_decode_hub_port_status(const uint8_t *, size_t,
 	struct usb2_hub_port_status *);
 
+/* External hub status-notification endpoint candidate and bitmap
+ * interpretation. Bytes are stable CPU-owned snapshots, never a live
+ * interrupt buffer. No request or interrupt/endpoint activation.
+ */
+struct usb2_hub_candidate {
+	struct usb2_interface_descriptor interface;
+	struct usb2_endpoint_descriptor input;
+	uint8_t device_protocol, notification_bytes;
+};
+
+struct usb2_hub_changes {
+	uint16_t pending_ports;
+	uint8_t ports, hub_pending;
+	uint8_t changed[USB2_HUB_BITMAP_BYTES];
+};
+
+enum usb2_result usb2_hub_candidate(const struct usb2_device_descriptor *,
+	const struct usb2_hub_descriptor *, const uint8_t *, size_t,
+	unsigned, unsigned, struct usb2_hub_candidate *);
+enum usb2_result usb2_decode_hub_changes(const struct usb2_hub_descriptor *,
+	const uint8_t *, size_t, struct usb2_hub_changes *);
+enum usb2_result usb2_hub_port_pending(const struct usb2_hub_changes *,
+	unsigned, int *);
+
 enum usb2_result usb2_port_reset(const struct usb2_bus *, enum usb2_kind,
 	uint32_t, unsigned, struct usb2_port_info *);
 

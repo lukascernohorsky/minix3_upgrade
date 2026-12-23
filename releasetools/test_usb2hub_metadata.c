@@ -19,9 +19,24 @@ int main(void)
 	const uint8_t reset[] = { 0x11, 0x01, 0, 0 };
 	const uint8_t detached[] = { 0, 0x01, 0x01, 0 };
 	const uint8_t suspended[] = { 0x07, 0x01, 0x04, 0 };
+	const uint8_t hs_device[] = {
+		18, 1, 0, 2, 9, 0, 1, 64, 0x34, 0x12, 0x78, 0x56,
+		0, 1, 0, 0, 0, 1
+	};
+	const uint8_t hs_config[] = {
+		9, 2, 25, 0, 1, 1, 0, 0x80, 25,
+		9, 4, 0, 0, 1, 9, 0, 0, 0,
+		7, 5, 0x81, 3, 2, 0, 12
+	};
+	const uint8_t changed4[] = { 0x15 };
+	const uint8_t idle4[] = { 0 };
+	const uint8_t changed8[] = { 0x80, 0x01 };
+	struct usb2_device_descriptor device = { 0 };
+	struct usb2_hub_candidate candidate = { 0 };
+	struct usb2_hub_changes changes = { 0 };
 	struct usb2_hub_descriptor hub = { 0 };
 	struct usb2_hub_port_status port = { 0 };
-	int removable = 0;
+	int removable = 0, pending = 0;
 
 	assert(usb2_decode_hub_descriptor(hub4, sizeof(hub4), &hub) ==
 	    USB2_OK);
@@ -33,6 +48,19 @@ int main(void)
 	assert(usb2_hub_port_removable(&hub, 4, &removable) == USB2_OK &&
 	    removable == 1);
 
+	assert(usb2_decode_hub_changes(&hub, changed4, sizeof(changed4),
+	    &changes) == USB2_OK);
+	assert(changes.hub_pending == 1 && changes.pending_ports == 2);
+	assert(usb2_hub_port_pending(&changes, 2, &pending) == USB2_OK &&
+	    pending == 1);
+	assert(usb2_hub_port_pending(&changes, 4, &pending) == USB2_OK &&
+	    pending == 1);
+	assert(usb2_hub_port_pending(&changes, 3, &pending) == USB2_OK &&
+	    pending == 0);
+	assert(usb2_decode_hub_changes(&hub, idle4, sizeof(idle4),
+	    &changes) == USB2_OK);
+	assert(changes.hub_pending == 0 && changes.pending_ports == 0);
+
 	assert(usb2_decode_hub_descriptor(hub8, sizeof(hub8), &hub) ==
 	    USB2_OK);
 	assert(hub.ports == 8 && hub.bitmap_bytes == 2 &&
@@ -41,6 +69,24 @@ int main(void)
 	    removable == 1);
 	assert(usb2_hub_port_removable(&hub, 8, &removable) == USB2_OK &&
 	    removable == 0);
+
+	assert(usb2_decode_device(hs_device, sizeof(hs_device),
+	    USB2_SPEED_HIGH, &device) == USB2_OK);
+	assert(usb2_hub_candidate(&device, &hub, hs_config, sizeof(hs_config),
+	    0, 0, &candidate) == USB2_OK);
+	assert(candidate.device_protocol == 1 &&
+	    candidate.notification_bytes == 2 &&
+	    candidate.input.address == 0x81 &&
+	    candidate.input.max_packet_size == 2);
+	assert(usb2_decode_hub_changes(&hub, changed8, sizeof(changed8),
+	    &changes) == USB2_OK);
+	assert(changes.hub_pending == 0 && changes.pending_ports == 2);
+	assert(usb2_hub_port_pending(&changes, 7, &pending) == USB2_OK &&
+	    pending == 1);
+	assert(usb2_hub_port_pending(&changes, 8, &pending) == USB2_OK &&
+	    pending == 1);
+	assert(usb2_hub_port_pending(&changes, 1, &pending) == USB2_OK &&
+	    pending == 0);
 
 	assert(usb2_decode_hub_port_status(high, sizeof(high), &port) ==
 	    USB2_OK);
@@ -62,6 +108,6 @@ int main(void)
 	    &port) == USB2_OK);
 	assert(!port.connected && !port.enabled && port.powered &&
 	    port.speed == USB2_SPEED_NONE && port.change == 1);
-	puts("USB2 external hub descriptor and port status metadata passed");
+	puts("USB2 external hub candidate, descriptor and notification metadata passed");
 	return 0;
 }

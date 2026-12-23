@@ -419,3 +419,26 @@ bits crossing a bitmap byte, low/full/high-speed port snapshots, reset,
 suspend and disconnect. No class requests, port power or reset changes,
 polling, IRQ, DMA, live downstream enumeration or automatic hub binding
 are introduced.
+
+## Stage 11: external hub notification endpoint and pending bitmap
+
+A helper combines the decoded USB 2.0 hub device/class metadata and full
+configuration to find the single interrupt IN endpoint candidate, checking
+that the advertised packet payload can carry the declared hub/port bitmap.
+The decoded device protocol distinguishes full-speed, high-speed
+single-TT and high-speed multiple-TT metadata, not TT configuration.
+The endpoint interval and packet fields remain subject to future speed
+and transport qualification.
+
+The read-only change-bitmap helper interprets a complete stable
+CPU-owned notification snapshot: bit zero indicates hub status change,
+and one-based bits identify ports whose status should be inspected later.
+It exposes the count of pending ports and an individual-port query,
+ignoring padding bits beyond the declared ports. It does not interpret
+a notification as a connection, acknowledge change bits, poll, register
+an IRQ or request a status. NetBSD 11 pinned `usb.h`/`uhub.c` were
+checked for the class protocol and bitmap accounting; the existing
+ARM transport remains unchanged. Ordinary host fixtures exercise a
+high-speed hub endpoint candidate, hub-level and multiple-port
+notification metadata including the second-byte port boundary, and
+an idle snapshot. No transfer or device activation is introduced.

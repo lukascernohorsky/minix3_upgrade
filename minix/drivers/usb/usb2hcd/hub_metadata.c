@@ -6,6 +6,8 @@
 
 #define HUB_DESCRIPTOR_TYPE 0x29U
 #define HUB_FIXED_HEADER_SIZE 7U
+#define USB_CLASS_HUB 9U
+#define USB_ENDPOINT_INTERRUPT 3U
 #define HUB_PORT_CONNECTION 0x0001U
 #define HUB_PORT_ENABLE 0x0002U
 #define HUB_PORT_SUSPEND 0x0004U
@@ -63,13 +65,20 @@ usb2_decode_hub_descriptor(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+static int
+valid_hub_metadata(const struct usb2_hub_descriptor *hub)
+{
+	return hub && hub->ports &&
+	    hub->bitmap_bytes == bitmap_bytes(hub->ports) &&
+	    hub->bitmap_bytes <= USB2_HUB_BITMAP_BYTES;
+}
+
 enum usb2_result
 usb2_hub_port_removable(const struct usb2_hub_descriptor *hub,
     unsigned port, int *out)
 {
-	if (!hub || !out || port == 0 || port > hub->ports ||
-	    hub->bitmap_bytes != bitmap_bytes(hub->ports) ||
-	    hub->bitmap_bytes > USB2_HUB_BITMAP_BYTES)
+	if (!valid_hub_metadata(hub) || !out || port == 0 ||
+	    port > hub->ports)
 		return USB2_INVALID;
 
 	/* The descriptor bit is set for a permanently attached device,
@@ -120,5 +129,88 @@ usb2_decode_hub_port_status(const uint8_t *data, size_t length,
 		}
 	}
 	*out = port;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_hub_candidate(const struct usb2_device_descriptor *device,
+    const struct usb2_hub_descriptor *hub, const uint8_t *configuration,
+    size_t length, unsigned number, unsigned alternate,
+    struct usb2_hub_candidate *out)
+{
+	struct usb2_hub_candidate candidate = { 0 };
+	enum usb2_result result;
+
+	if (!device || !valid_hub_metadata(hub) || !out)
+		return USB2_INVALID;
+	/* FS hub, HS single-TT and HS multiple-TT are the ordinary USB 2.0
+	 * hub device protocols. Do not select or configure a TT here.
+	 */
+	if (device->device_class != USB_CLASS_HUB ||
+	    device->device_subclass != 0 || device->device_protocol > 2)
+		return USB2_UNSUPPORTED;
+
+	result = usb2_find_interface(configuration, length, number, alternate,
+	    &candidate.interface);
+	if (result != USB2_OK)
+		return result;
+	if (candidate.interface.interface_class != USB_CLASS_HUB ||
+	    candidate.interface.interface_subclass != 0 ||
+	    candidate.interface.interface_protocol > 2 ||
+	    candidate.interface.endpoints != 1)
+		return USB2_UNSUPPORTED;
+
+	result = usb2_find_endpoint(configuration, length, number, alternate,
+	    0, &candidate.input);
+	if (result != USB2_OK)
+		return result;
+	if ((candidate.input.attributes & 3U) != USB_ENDPOINT_INTERRUPT ||
+	    !(candidate.input.address & 0x80U) ||
+	    (candidate.input.address & 0x70U) ||
+	    !(candidate.input.address & 15U) || !candidate.input.interval ||
+	    (candidate.input.max_packet_size & 0x7ffU) < hub->bitmap_bytes)
+		return USB2_UNSUPPORTED;
+
+	candidate.device_protocol = device->device_protocol;
+	candidate.notification_bytes = hub->bitmap_bytes;
+	*out = candidate;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_decode_hub_changes(const struct usb2_hub_descriptor *hub,
+    const uint8_t *data, size_t length, struct usb2_hub_changes *out)
+{
+	struct usb2_hub_changes changes = { 0 };
+	unsigned port;
+
+	if (!valid_hub_metadata(hub) || !data || !out ||
+	    length != hub->bitmap_bytes)
+		return USB2_INVALID;
+
+	changes.ports = hub->ports;
+	changes.hub_pending = !!(data[0] & 1U);
+	/* Port numbers are one-based; ignore trailing padding bits that
+	 * do not represent a declared port. Bit zero is kept separately.
+	 * A notification is only a reason to inspect a status later.
+	 */
+	for (port = 1; port <= hub->ports; port++) {
+		uint8_t mask = (uint8_t)(1U << (port % 8));
+		if (data[port / 8] & mask) {
+			changes.changed[port / 8] |= mask;
+			changes.pending_ports++;
+		}
+	}
+	*out = changes;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_hub_port_pending(const struct usb2_hub_changes *changes,
+    unsigned port, int *out)
+{
+	if (!changes || !out || port == 0 || port > changes->ports)
+		return USB2_INVALID;
+	*out = !!(changes->changed[port / 8] & (1U << (port % 8)));
 	return USB2_OK;
 }
