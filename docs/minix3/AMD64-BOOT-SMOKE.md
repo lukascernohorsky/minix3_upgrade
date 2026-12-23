@@ -44,6 +44,7 @@ MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY
 MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS
 MINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
+MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
 ```
@@ -172,3 +173,16 @@ requires a separate `OWNED REGION PLAN` marker. This does not allocate new
 memory or derive mappings for firmware conventional regions. It only
 consolidates the previously reserved experimental layout, not a production
 kernel VM layout.
+
+## Native CPU feature discovery
+
+The architecture-specific `bootstrap_cpu_features.c` object now performs
+ordinary, read-only CPUID discovery independently of privileged CPU
+activation. It confirms long mode and NX support, records physical and
+linear address widths, and derives the physical address limit. The native
+entry verifies that both already owned allocations fit that limit before
+printing the `NATIVE CPU FEATURES` marker. The private page-table
+activation retains its existing four-level-mode checks and behavior.
+Host fixtures verify normal 48- and 57-bit linear-width descriptions,
+unsupported configurations and actual native host CPUID. The test does not
+enable additional CPU features or alter the kernel release qualification.

@@ -7,6 +7,7 @@
 #include "private_paging.h"
 #include "cpu_tables.h"
 #include "bootstrap_entry_abi.h"
+#include "bootstrap_cpu_features.h"
 #include <stddef.h>
 
 static __attribute__((noreturn)) void
@@ -18,32 +19,12 @@ halt(void)
 
 /* This experiment deliberately supports only ordinary four-level long-mode
  * paging in the isolated VM, with NX available and no PCID. */
-static void
-cpuid(uint32_t leaf, uint32_t *a, uint32_t *d)
-{
-    uint32_t b, c;
-    __asm__ volatile("cpuid" : "=a"(*a), "=b"(b), "=c"(c), "=d"(*d) : "a"(leaf), "c"(0));
-}
 
 static int
-activate_private(const struct smoke_handoff *info, const struct smoke_tables *tables)
+activate_private(const struct smoke_tables *tables)
 {
-    uint32_t a, d, phys_bits, lo, hi;
-    uint64_t cr0, cr3, cr4, max_phys;
-    cpuid(0x80000000u, &a, &d);
-    if (a < 0x80000008u)
-        return -1;
-    cpuid(0x80000001u, &a, &d);
-    if (!(d & (1u << 20))) /* NX */
-        return -1;
-    cpuid(0x80000008u, &a, &d);
-    phys_bits = a & 0xffu;
-    if (phys_bits < 32 || phys_bits > 52)
-        return -1;
-    max_phys = UINT64_C(1) << phys_bits;
-    if (info->code_base > max_phys - SMOKE_PAGE_SIZE ||
-        info->data_base > max_phys - SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE)
-        return -1;
+    uint32_t lo, hi;
+    uint64_t cr0, cr3, cr4;
     __asm__ volatile("mov %%cr4,%0" : "=r"(cr4));
     if (!(cr4 & (UINT64_C(1) << 5)) || /* PAE */
         (cr4 & ((UINT64_C(1) << 12) | (UINT64_C(1) << 17)))) /* LA57, PCIDE */
@@ -123,6 +104,12 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         halt();
     if (serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP\r\n") != 0)
         halt();
+    struct amd64_bootstrap_cpu_features cpu;
+    if (amd64_bootstrap_cpu_probe(&cpu) != 0 ||
+        !amd64_bootstrap_cpu_range(&cpu, info->code_base, SMOKE_PAGE_SIZE) ||
+        !amd64_bootstrap_cpu_range(&cpu, info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE) ||
+        serial_write("\r\nMINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES\r\n") != 0)
+        halt();
     uint64_t cpu_area = layout.cpu_base;
     struct smoke_tables tables = {
         (void *)(uintptr_t)layout.table_base, 0
@@ -131,7 +118,7 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     if (self < info->code_base || self - info->code_base >= SMOKE_PAGE_SIZE ||
         smoke_prepare_cpu_tables(cpu_area, info->code_base, (uintptr_t)&smoke_local_interrupt) != 0 ||
         smoke_build_tables(&tables, info->code_base, info->data_base) != 0 ||
-        activate_private(info, &tables) != 0)
+        activate_private(&tables) != 0)
         halt();
 
     /* Check read-back of the current code and stack leaves; hardware may

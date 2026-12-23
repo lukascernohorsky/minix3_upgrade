@@ -38,6 +38,11 @@ ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
 "$work/entry-test"
 ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     -I minix/kernel/arch/x86_64/include \
+    minix/kernel/arch/x86_64/experimental/bootstrap_cpu_features.c \
+    minix/kernel/arch/x86_64/experimental/bootstrap_cpu_features_test.c -o "$work/cpu-features-test"
+"$work/cpu-features-test"
+${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+    -I minix/kernel/arch/x86_64/include \
     minix/kernel/arch/x86_64/experimental/bootstrap_memory.c \
     minix/kernel/arch/x86_64/experimental/bootstrap_memory_test.c -o "$work/memory-test"
 "$work/memory-test"
@@ -128,9 +133,10 @@ while [ "$count" -lt 90 ]; do
         $0 == "MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS" && state == 4 { state = 5; next }
         $0 == "MINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN" && state == 5 { state = 6; next }
         $0 == "MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP" && state == 6 { state = 7; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE" && state == 7 { state = 8; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN" && state == 8 { state = 9 }
-        END { exit (state != 9) }'; then
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES" && state == 7 { state = 8; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE" && state == 8 { state = 9; next }
+        $0 == "MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN" && state == 9 { state = 10 }
+        END { exit (state != 10) }'; then
         echo 'PASS: native EFI entry, firmware exit and owned ELF64 payload stack/map, private tables and local interrupt in QEMU (one vCPU)'
         tr -d '\r' < "$work/serial.log" | grep -Fx \
             -e 'MINIX AMD64 EFI SMOKE: ENTRY' \
@@ -140,6 +146,7 @@ while [ "$count" -lt 90 ]; do
             -e 'MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP' \
+            -e 'MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN'
         exit 0
