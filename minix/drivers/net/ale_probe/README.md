@@ -61,7 +61,11 @@ with up to 32 slots per packet (or fewer when ring capacity is smaller).
 Peek/pop retire entire independently qualified software packets only;
 the FIFO stores counts, not packet contents or hardware addresses.
 Host fixtures cover mixed slot counts, full/empty states, FIFO order
-and ring wrap.
+and ring wrap. A CPU-only prefix retirement helper batches complete packet
+metadata records within a software-qualified slot budget, leaving any
+partially covered record pending. The budget counts from the present
+software consumer, not a raw device index or a delta from a previous
+call. The helper is not a hardware completion or buffer-release path.
 
 The CPU-only RX record planner calculates aligned record sizes for
 ordinary standard Ethernet frame lengths, including the status header

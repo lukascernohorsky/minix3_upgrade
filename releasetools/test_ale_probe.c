@@ -252,6 +252,53 @@ static void test_tx_packets(void)
     assert(queue.cursor.consumer == 3900 % 1020);
 }
 
+/* CPU budget covers only ordered whole packet records. */
+static void test_tx_prefix(void)
+{
+    struct ale_tx_packets queue;
+    struct ale_tx_retire_result retired;
+    uint32_t slots;
+    unsigned int i;
+
+    assert(ale_tx_packets_init(32, &queue) == 0);
+    assert(ale_tx_packets_retire_prefix(&queue, 0, &retired) == 0);
+    assert(retired.slots == 0 && retired.packets == 0);
+    assert(ale_tx_packets_push(&queue, 5) == 0);
+    assert(ale_tx_packets_push(&queue, 1) == 0);
+    assert(ale_tx_packets_push(&queue, 25) == 0);
+    assert(ale_tx_packets_retire_prefix(&queue, 4, &retired) == 0);
+    assert(retired.slots == 0 && retired.packets == 0 &&
+        queue.cursor.pending == 31 && queue.packets == 3);
+    assert(ale_tx_packets_retire_prefix(&queue, 9, &retired) == 0);
+    assert(retired.slots == 6 && retired.packets == 2 &&
+        queue.cursor.pending == 25 && queue.packets == 1);
+    assert(ale_tx_packets_peek(&queue, &slots) == 0 && slots == 25);
+    assert(ale_tx_packets_push(&queue, 5) == 0);
+    assert(queue.cursor.producer == 4 && queue.cursor.consumer == 6);
+    assert(ale_tx_packets_retire_prefix(&queue, 31, &retired) == EINVAL);
+    assert(retired.slots == 6 && retired.packets == 2 &&
+        queue.cursor.pending == 30 && queue.packets == 2);
+    assert(ale_tx_packets_retire_prefix(&queue, 30, &retired) == 0);
+    assert(retired.slots == 30 && retired.packets == 2 &&
+        queue.cursor.pending == 0 && queue.packets == 0 &&
+        queue.cursor.producer == 4 && queue.cursor.consumer == 4);
+
+    /* Repeated finite batches wrap ordinary software metadata indices. */
+    assert(ale_tx_packets_init(1020, &queue) == 0);
+    for (i = 0; i < 360; ++i) {
+        assert(ale_tx_packets_push(&queue, 3) == 0);
+        assert(ale_tx_packets_push(&queue, 7) == 0);
+        assert(ale_tx_packets_push(&queue, 32) == 0);
+        assert(ale_tx_packets_retire_prefix(&queue, 10, &retired) == 0);
+        assert(retired.slots == 10 && retired.packets == 2);
+        assert(ale_tx_packets_retire_prefix(&queue, 32, &retired) == 0);
+        assert(retired.slots == 32 && retired.packets == 1);
+        assert(queue.cursor.pending == 0 && queue.packets == 0);
+    }
+    assert(queue.cursor.consumer == (360 * 42) % 1020);
+    assert(queue.first == (360 * 3) % 1020);
+}
+
 /* CPU-only RX geometry and single-page accounting, never device data. */
 static void test_rx_geometry(void)
 {
@@ -529,6 +576,7 @@ int main(void)
     assert(f.mdio_calls == 0 && f.master_polls == 0);
     test_queue_plan();
     test_tx_packets();
+    test_tx_prefix();
     test_rx_geometry();
     test_pause_status();
     puts("Atheros L1E control-plane and CPU queue-plan host fixtures passed");

@@ -143,7 +143,7 @@ valid_packets(const struct ale_tx_packets *queue)
     return queue != NULL && valid_cursor(&queue->cursor) &&
         queue->first < queue->cursor.entries &&
         queue->packets <= queue->cursor.pending &&
-        (queue->packets != 0 || queue->cursor.pending == 0);
+        queue->cursor.pending <= queue->packets * ALE_PLAN_TX_MAX_SEGMENTS;
 }
 
 int
@@ -181,22 +181,30 @@ ale_tx_packets_push(struct ale_tx_packets *queue, uint32_t slots)
     return 0;
 }
 
+static int
+valid_packet_count(uint32_t count, uint32_t pending, uint32_t packets)
+{
+    uint32_t remaining;
+
+    if (packets == 0 || count == 0 ||
+        count > ALE_PLAN_TX_MAX_SEGMENTS || count > pending)
+        return 0;
+    remaining = pending - count;
+    return remaining >= packets - 1U &&
+        remaining <= (packets - 1U) * ALE_PLAN_TX_MAX_SEGMENTS;
+}
+
 int
 ale_tx_packets_peek(const struct ale_tx_packets *queue, uint32_t *slots)
 {
-    uint32_t count, remaining;
+    uint32_t count;
 
     if (slots == NULL || !valid_packets(queue))
         return EINVAL;
     if (queue->packets == 0)
         return ENOENT;
     count = queue->slots[queue->first];
-    if (count == 0 || count > ALE_PLAN_TX_MAX_SEGMENTS ||
-        count > queue->cursor.pending)
-        return EINVAL;
-    remaining = queue->cursor.pending - count;
-    if (remaining < queue->packets - 1U ||
-        remaining > (queue->packets - 1U) * ALE_PLAN_TX_MAX_SEGMENTS)
+    if (!valid_packet_count(count, queue->cursor.pending, queue->packets))
         return EINVAL;
     *slots = count;
     return 0;
@@ -224,6 +232,55 @@ ale_tx_packets_pop(struct ale_tx_packets *queue, uint32_t *slots)
     queue->first = (queue->first + 1U) % queue->cursor.entries;
     queue->packets--;
     *slots = count;
+    return 0;
+}
+
+
+int
+ale_tx_packets_retire_prefix(struct ale_tx_packets *queue, uint32_t budget,
+    struct ale_tx_retire_result *retired)
+{
+    struct ale_tx_retire_result result = {0};
+    uint32_t next, count, i;
+    int error;
+
+    /* Only independent CPU-accounting qualifications may determine this
+     * prefix budget. Stop before a partially covered software packet.
+     * This routine never accepts or interprets a device completion.
+     */
+    if (retired == NULL || !valid_packets(queue) ||
+        budget > queue->cursor.pending)
+        return EINVAL;
+
+    /* Preflight the complete selected prefix before modifying the queue.
+     * Scanning is bounded by the count of pending software packets.
+     */
+    next = queue->first;
+    while (result.packets < queue->packets && result.slots < budget) {
+        count = queue->slots[next];
+        if (!valid_packet_count(count, queue->cursor.pending - result.slots,
+            queue->packets - result.packets))
+            return EINVAL;
+        if (count > budget - result.slots)
+            break;
+
+        result.slots += count;
+        result.packets++;
+        next = (next + 1U) % queue->cursor.entries;
+    }
+
+    if (result.slots != 0) {
+        error = ale_tx_cursor_retire(&queue->cursor, result.slots);
+        if (error != 0)
+            return error;
+        for (i = 0; i < result.packets; ++i) {
+            queue->slots[queue->first] = 0;
+            queue->first = (queue->first + 1U) % queue->cursor.entries;
+        }
+        queue->packets -= result.packets;
+    }
+
+    *retired = result;
     return 0;
 }
 

@@ -90,6 +90,12 @@ struct ale_tx_packets {
     uint8_t slots[ALE_PLAN_TX_MAX];
 };
 
+/* CPU-only result of retiring whole packet metadata records. */
+struct ale_tx_retire_result {
+    uint32_t packets;
+    uint32_t slots;
+};
+
 /* Pure CPU planning of standard frame record geometry. No descriptor
  * parsing, memory access, ownership transition or page recycling.
  */
@@ -118,6 +124,11 @@ int ale_tx_packets_init(uint32_t, struct ale_tx_packets *);
 int ale_tx_packets_push(struct ale_tx_packets *, uint32_t);
 int ale_tx_packets_peek(const struct ale_tx_packets *, uint32_t *);
 int ale_tx_packets_pop(struct ale_tx_packets *, uint32_t *);
+/* budget is a qualified software prefix count from the present cursor,
+ * not a raw device index or a delta from a preceding call.
+ */
+int ale_tx_packets_retire_prefix(struct ale_tx_packets *, uint32_t,
+    struct ale_tx_retire_result *);
 
 int ale_rx_record_plan_make(uint32_t, uint32_t, struct ale_rx_record_plan *);
 int ale_rx_page_cursor_init(uint32_t, struct ale_rx_page_cursor *);
