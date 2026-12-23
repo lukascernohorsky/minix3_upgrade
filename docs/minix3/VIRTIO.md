@@ -168,6 +168,34 @@ larger than 4 GiB, and 64-bit LBA with 4096-byte logical blocks, plus
 the actual ELF32 core object. It does not qualify QEMU or bhyve SCSI
 device execution.
 
+The common SCSI identity helper also derives separate human-readable
+labels from already decoded fixed-width inquiry fields. It preserves
+interior spaces, removes trailing padding, renders non-printable ASCII
+bytes as question marks and terminates each display string. Original
+wire metadata is unchanged. The labels are not a unique identifier,
+a device path, an access decision or a storage operation. Ordinary
+fixtures cover padded and full-width names and an unspecified revision.
+
+The optional READ CAPACITY(16) geometry decoder interprets separately
+the reported logical-block-per-physical-block exponent and lowest
+aligned logical-block value, where the response version defines these
+fields. It computes the corresponding numerical byte values using
+the already decoded logical block length. This is reported geometry
+only, not proof of actual physical alignment or an I/O requirement;
+protection and provisioning fields are not interpreted. Layout reference:
+[pinned NetBSD 11 SCSI disk header](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_disk.h).
+The independent metadata fixture covers 4096-byte logical/physical
+blocks and 512-byte logical blocks with reported 4096-byte physical units.
+
+A separate comparison helper reports the ordering and exact unsigned
+byte-count difference of two already decoded capacity descriptions,
+along with equality of logical block size and block count. Equal byte
+capacity need not imply equal logical block geometry. The fixture
+compares independent 512-byte and 4096-byte descriptions of 5 GiB,
+identical metadata, and a larger nominal capacity. This establishes
+neither device identity nor an operation, replacement decision,
+resize, I/O eligibility or alignment policy.
+
 ## VirtIO input capability preparation (not enabled)
 
 The CPU-only helper decodes an independently obtained coherent modern

@@ -347,6 +347,23 @@ struct usb2_mass_capacity16_metadata {
 enum usb2_result usb2_mass_decode_capacity16(const uint8_t *, size_t,
 	struct usb2_mass_capacity16_metadata *);
 
+/* Normalized logical geometry metadata from either complete RC10 or
+ * RC16 reply. The format is explicit; RC10's sentinel has no geometry.
+ * This is independent of the existing restricted storage I/O policy.
+ */
+enum usb2_mass_capacity_format {
+	USB2_MASS_GEOMETRY_RC10, USB2_MASS_GEOMETRY_RC16
+};
+
+struct usb2_mass_logical_geometry {
+	uint64_t last_lba, blocks, bytes;
+	uint32_t logical_block_size;
+};
+
+enum usb2_result usb2_mass_decode_logical_geometry(
+	enum usb2_mass_capacity_format, const uint8_t *, size_t,
+	struct usb2_mass_logical_geometry *);
+
 /* Narrow, read-only SCSI metadata request bytes and standard INQUIRY
  * response. Serialization fills CPU-owned memory only; no submission.
  * The future transport must independently qualify the transfer and CSW.
@@ -373,6 +390,36 @@ enum usb2_result usb2_mass_build_metadata_request(
 	struct usb2_mass_metadata_request *);
 enum usb2_result usb2_mass_decode_inquiry(const uint8_t *, size_t,
 	struct usb2_mass_inquiry *);
+
+/* Standard VPD supported page list (page 0x00) from a complete,
+ * CPU-owned reply. Membership describes advertised pages only and is
+ * not authorization to retrieve a page or issue a command.
+ */
+#define USB2_MASS_VPD_PAGE_BITMAP_BYTES 32U
+struct usb2_mass_vpd_pages {
+	uint16_t count;
+	uint8_t peripheral_qualifier, peripheral_type;
+	uint8_t bitmap[USB2_MASS_VPD_PAGE_BITMAP_BYTES];
+};
+
+enum usb2_result usb2_mass_decode_vpd_pages(const uint8_t *, size_t,
+	struct usb2_mass_vpd_pages *);
+enum usb2_result usb2_mass_vpd_page_supported(const struct usb2_mass_vpd_pages *,
+	unsigned, int *);
+
+/* Narrow VPD unit-serial (page 0x80) textual metadata from a complete,
+ * CPU-owned reply. Explicit lengths exclude the four-byte page header.
+ * This is display metadata, not a unique identifier or a device request.
+ */
+#define USB2_MASS_VPD_SERIAL_MAX 251U
+struct usb2_mass_vpd_serial {
+	uint16_t advertised_length, text_length;
+	uint8_t peripheral_qualifier, peripheral_type;
+	char serial[USB2_MASS_VPD_SERIAL_MAX + 1U];
+};
+
+enum usb2_result usb2_mass_decode_vpd_serial(const uint8_t *, size_t,
+	struct usb2_mass_vpd_serial *);
 
 /* SCSI sense metadata from a complete, stable response snapshot. The
  * fixed-format information field is exposed only when marked valid.

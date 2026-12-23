@@ -645,6 +645,53 @@ The result is informational, not proof of support for large disks,
 different sector sizes or provisioning operations. No command
 serialization/submission, media access, DMA or IRQ is added.
 
+## Stage 25: passive SCSI unit-serial VPD metadata
+
+A separate metadata decoder accepts the complete standard SCSI VPD
+unit-serial page (0x80), checks its advertised payload length and
+supports up to 251 printable ASCII bytes. It retains the page's
+peripheral qualifier/type, advertised length and normalized text
+length, preserving internal spaces and trimming trailing padding
+through the existing standard INQUIRY text helper. Empty text is
+represented explicitly and no serial is logged or treated as a
+unique identifier. Normal synthetic fixtures cover padded, unpadded,
+empty and full-width text. The wire layout and reference field bound
+follow pinned NetBSD 11 `sys/dev/scsipi/scsipi_all.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+No VPD request generation/submission, device discovery, storage access,
+transport, DMA or IRQ is added.
+
+## Stage 26: passive SCSI advertised VPD page metadata
+
+The standard VPD supported-page list (0x00) advertises which Vital
+Product Data pages a unit describes. The pure metadata decoder shares
+the complete VPD header check with unit-serial metadata, requires the
+standard ascending unique page-code list and retains the peripheral
+qualifier/type, count and a fixed 256-bit membership map. A separate
+read-only query checks whether a code appears in this CPU-owned
+snapshot. Ordinary fixtures cover an advertised block-device list,
+a minimal self-only list and distinction from the serial page.
+Wire layout follows pinned NetBSD 11 `sys/dev/scsipi/scsipi_all.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+An advertised page is metadata only; it does not authorize or
+generate a request, access media, bind a storage device, activate
+transport, DMA or IRQ.
+
+## Stage 27: normalized SCSI logical geometry metadata
+
+The common capacity metadata helper now normalizes complete CPU-owned
+READ CAPACITY(10) and READ CAPACITY(16) replies with an explicit format,
+returning the same last logical block, block count, logical block size
+and total bytes whenever representable. RC10's all-ones sentinel does
+not supply a complete geometry. The more detailed RC16 decoder shares
+the same calculation, avoiding duplicated 64-bit arithmetic. Ordinary
+fixtures cover identical 4Kn logical geometry reported in both formats,
+a conventional 512-byte logical geometry, and a 3 TiB RC16 report.
+The established RC10 storage path and its 512-byte limit are not
+changed: the normalized result is informational, not permission to
+read, write, bind or register a medium. No command generation,
+transport, DMA or IRQ is added.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
 The shared fixture entry point covers all eleven groups. It can also be run

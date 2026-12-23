@@ -1,0 +1,100 @@
+/* Independent CPU-only MINIX implementation from ACPI 6.5 section 10
+ * battery scalar field definitions. NetBSD 11 acpi_bat.c was a reference
+ * cross-check only; upstream source notices reproduced in BATTERY-NOTICES.md.
+ * No ACPI object evaluation, power management, or hardware code.
+ */
+#include "battery_metadata.h"
+
+static struct acpi_battery_value
+battery_value(uint32_t raw, bool unit_known)
+{
+    struct acpi_battery_value value = { false, 0 };
+
+    /* Unknown (all ones) and values outside the specified scalar range
+     * are not measured zero. */
+    if (unit_known && raw <= UINT32_C(0x7fffffff)) {
+        value.known = true;
+        value.value = raw;
+    }
+    return value;
+}
+
+struct acpi_battery_metadata
+acpi_battery_normalize(const struct acpi_battery_observations *observations)
+{
+    struct acpi_battery_metadata value = {0};
+    bool unit_known;
+
+    if (!observations)
+        return value;
+    switch (observations->power_unit) {
+    case 0:
+        value.unit = ACPI_BATTERY_MWH_MW;
+        break;
+    case 1:
+        value.unit = ACPI_BATTERY_MAH_MA;
+        break;
+    default:
+        value.unit = ACPI_BATTERY_UNIT_UNKNOWN;
+        break;
+    }
+
+    unit_known = value.unit != ACPI_BATTERY_UNIT_UNKNOWN;
+    value.last_full = battery_value(observations->last_full, unit_known);
+    value.remaining = battery_value(observations->remaining, unit_known);
+    value.present_rate = battery_value(observations->present_rate, unit_known);
+    value.voltage = battery_value(observations->voltage, true);
+
+    /* Decode only the basic _BST state. Do not equate neither bit with
+     * AC power or battery presence, and do not resolve conflicting flow. */
+    if ((observations->state & ~UINT32_C(7)) == 0) {
+        value.critical_known = true;
+        value.critical = (observations->state & 4U) != 0;
+        switch (observations->state & 3U) {
+        case 0:
+            value.flow = ACPI_BATTERY_IDLE;
+            break;
+        case 1:
+            value.flow = ACPI_BATTERY_DISCHARGING;
+            break;
+        case 2:
+            value.flow = ACPI_BATTERY_CHARGING;
+            break;
+        default:
+            value.flow = ACPI_BATTERY_FLOW_UNKNOWN;
+            break;
+        }
+    }
+
+    /* Use the same-unit last-full capacity, not design capacity. Preserve
+     * disagreement as unknown percentage rather than silently clamping. */
+    if (value.last_full.known && value.remaining.known &&
+        value.last_full.value != 0 &&
+        value.remaining.value <= value.last_full.value) {
+        value.percent = (uint8_t)((uint64_t)value.remaining.value * 100U /
+            value.last_full.value);
+        value.percent_known = true;
+    }
+    return value;
+}
+
+struct acpi_battery_duration
+acpi_battery_nominal_discharge(const struct acpi_battery_metadata *battery)
+{
+    struct acpi_battery_duration value = { false, 0 };
+
+    /* Independent, same-snapshot capacity/rate ratio for a discharging
+     * rechargeable battery; ACPI 6.5 section 3.9.3. Never extrapolate when
+     * the measured direction, rate, capacity or units are unavailable. */
+    if (!battery || battery->flow != ACPI_BATTERY_DISCHARGING ||
+        (battery->unit != ACPI_BATTERY_MWH_MW &&
+         battery->unit != ACPI_BATTERY_MAH_MA) ||
+        !battery->remaining.known || !battery->present_rate.known ||
+        battery->present_rate.value == 0)
+        return value;
+
+    value.seconds = (uint64_t)battery->remaining.value * UINT64_C(3600) /
+        battery->present_rate.value;
+    value.known = true;
+    return value;
+}

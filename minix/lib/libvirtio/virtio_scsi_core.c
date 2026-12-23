@@ -126,8 +126,94 @@ virtio_scsi_capacity16_decode(const uint8_t *p, size_t len,
 {
 	if (p == NULL || out == NULL || len != VIRTIO_SCSI_CAPACITY16_BYTES)
 		return EINVAL;
-	/* The remaining response fields are outside this logical
-	 * capacity helper; no physical-sector or protection claim.
+	/* Optional reported geometry is decoded separately. This
+	 * logical capacity helper makes no physical-sector claim.
 	 */
 	return capacity(be64(p), be32(p + 8), out);
+}
+
+static void
+label_copy(char *dest, const uint8_t *source, size_t count)
+{
+	while (count != 0 && source[count - 1] == ' ')
+		count--;
+
+	for (size_t i = 0; i < count; i++) {
+		uint8_t value = source[i];
+
+		dest[i] = value >= 0x20 && value <= 0x7e ? (char)value : '?';
+	}
+	dest[count] = '\0';
+}
+
+int
+virtio_scsi_identity_labels(const struct virtio_scsi_disk_identity *identity,
+    struct virtio_scsi_disk_labels *labels)
+{
+	struct virtio_scsi_disk_labels result;
+
+	if (identity == NULL || labels == NULL)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	label_copy(result.vendor, identity->vendor, sizeof(identity->vendor));
+	label_copy(result.product, identity->product, sizeof(identity->product));
+	label_copy(result.revision, identity->revision, sizeof(identity->revision));
+	*labels = result;
+	return 0;
+}
+
+int
+virtio_scsi_capacity16_geometry_decode(const uint8_t *p, size_t len,
+    struct virtio_scsi_reported_geometry *geometry)
+{
+	struct virtio_scsi_disk_capacity cap;
+	struct virtio_scsi_reported_geometry result;
+	int r;
+
+	if (geometry == NULL)
+		return EINVAL;
+	r = virtio_scsi_capacity16_decode(p, len, &cap);
+	if (r != 0)
+		return r;
+
+	/* Exponent and lowest aligned LBA are independent of protection
+	 * and provisioning flags. Both products fit in uint64_t using
+	 * the reported uint32_t logical block length.
+	 */
+	memset(&result, 0, sizeof(result));
+	result.logical_blocks_per_physical = UINT32_C(1) << (p[13] & 0x0f);
+	result.physical_block_bytes = (uint64_t)cap.logical_block_size *
+	    result.logical_blocks_per_physical;
+	result.lowest_aligned_lba = (uint16_t)((uint16_t)(p[14] & 0x3f) << 8 |
+	    (uint16_t)p[15]);
+	result.lowest_aligned_byte = (uint64_t)cap.logical_block_size *
+	    result.lowest_aligned_lba;
+	*geometry = result;
+	return 0;
+}
+
+int
+virtio_scsi_capacity_compare(const struct virtio_scsi_disk_capacity *a,
+    const struct virtio_scsi_disk_capacity *b,
+    struct virtio_scsi_capacity_comparison *comparison)
+{
+	struct virtio_scsi_capacity_comparison result;
+
+	if (a == NULL || b == NULL || comparison == NULL)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	if (a->bytes < b->bytes) {
+		result.byte_order = -1;
+		result.distance_bytes = b->bytes - a->bytes;
+	} else if (a->bytes > b->bytes) {
+		result.byte_order = 1;
+		result.distance_bytes = a->bytes - b->bytes;
+	}
+	result.equal_block_count = a->block_count == b->block_count;
+	result.equal_logical_block_size =
+	    a->logical_block_size == b->logical_block_size;
+	*comparison = result;
+	return 0;
 }

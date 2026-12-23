@@ -166,6 +166,33 @@ Test ověřuje běžná metadata, jednoblokové médium, disk větší než
 produkčního objektu ELF32. Nejde o běhovou zkoušku SCSI zařízení
 v QEMU nebo bhyve.
 
+Pomocná funkce společné SCSI identity navíc odvodí čitelné popisky
+z již dekódovaných polí inquiry pevné šířky. Zachová vnitřní mezery,
+odstraní koncové výplňové mezery, bajty mimo tisknutelné ASCII zobrazí
+otazníkem a ukončí každý řetězec. Původní přenosová metadata nemění.
+Popisky nejsou jedinečná identita, cesta k zařízení, rozhodnutí
+o přístupu ani disková operace. Běžné testy pokrývají názvy s výplní
+i plnou šířkou a neuvedenou revizi.
+
+Volitelný dekodér geometrie READ CAPACITY(16) samostatně interpretuje
+ohlášený exponent počtu logických bloků na fyzický blok a hodnotu
+nejnižšího zarovnaného logického bloku, pokud tato pole verze odpovědi
+definuje. Číselné bajtové hodnoty odvodí z již dekódované délky logického
+bloku. Jde pouze o ohlášenou geometrii, nikoli důkaz skutečného fyzického
+zarovnání či požadavek na I/O; ochranná a provisioning pole neinterpretuje.
+Reference rozložení:
+[hlavička SCSI z neměnného NetBSD 11](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_disk.h).
+Samostatný test metadat pokrývá 4096bajtové logické/fyzické bloky
+a 512bajtové logické bloky s ohlášenými 4096bajtovými fyzickými jednotkami.
+
+Samostatná porovnávací funkce uvádí pořadí a přesný neznaménkový
+rozdíl počtu bajtů dvou již dekódovaných kapacit, vedle shody
+velikosti a počtu logických bloků. Stejná bajtová kapacita nemusí
+znamenat shodnou logickou geometrii. Test porovnává nezávislé popisy
+5 GiB při 512 a 4096 bajtech na blok, shodná metadata a větší nominální
+kapacitu. Nedokládá identitu zařízení, operaci, výměnu, změnu velikosti
+ani přípustnost I/O či pravidla zarovnání.
+
 ## Příprava schopností VirtIO input (nezapnutá)
 
 CPU pomocná část dekóduje nezávisle získaný konzistentní snímek
