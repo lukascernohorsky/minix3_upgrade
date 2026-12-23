@@ -42,6 +42,7 @@ MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY
 MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS
 MINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN
 MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
+MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
 ```
@@ -163,3 +164,16 @@ ověřuje skutečné posuny oblastí a dosavadní oprávnění všech stránek. 
 nyní vyžaduje samostatný marker `OWNED REGION PLAN`. Plán nealokuje novou
 paměť ani nevytváří mapování konvenční paměti firmwaru. Sjednocuje pouze
 dříve vyhrazené experimentální oblasti, nikoli produkční rozložení VM.
+
+## Detekce nativních schopností CPU
+
+Architekturní objekt `bootstrap_cpu_features.c` provádí běžnou detekci CPUID
+pouze pro čtení, odděleně od privilegované aktivace CPU. Potvrzuje podporu
+dlouhého režimu a NX, zaznamenává fyzickou a lineární šířku adres a odvozuje
+mez fyzických adres. Nativní vstup ověří, že se obě již vlastněné oblasti
+vejdou do tohoto rozsahu, před vypsáním markeru `NATIVE CPU FEATURES`.
+Aktivace vlastních stránkovacích tabulek zachovává dosavadní kontroly a
+chování ve čtyřúrovňovém režimu. Hostitelské testy ověřují běžné popisy
+48bitové a 57bitové lineární šířky, nepodporované konfigurace i skutečné
+nativní CPUID. Test nezapíná další funkce CPU ani nemění kvalifikaci
+produkčního sestavení jádra.

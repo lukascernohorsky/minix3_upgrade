@@ -469,6 +469,28 @@ a životnost záznamu, dokončení i chyby a koordinaci nativních
 Čtyři ze sedmi nadměrných rozložení nyní mají návrh pouze k
 posouzení; produkční census zůstává 249/256 amd64 a 256/256 i386.
 
+Pátý kandidát pouze k posouzení pokrývá generický historický typ 3.
+Pevný 64bajtový datový záznam zachovává obě 32bitové hodnoty
+se znaménkem, plnou 64bitovou hodnotu ukazatele a všech 44
+vložených bajtů. Tvar 56bajtového deskriptoru má rezervovanou
+referenci bez přiděleného významu. Fixture ověřuje skutečné
+rozložení ELF32 a ELF64 i zachování bajtů na hostiteli bez
+dereference jakékoliv hodnoty. Původní typ má stále 56 bajtů
+i386 a 64 amd64, již počítané rozložení má nyní explicitně
+ověřené offsety a šířky polí. Stávající alias IPC pro jméno
+registrace USB vede ke skutečnému zdroji libusb i386, který
+se také překládá; sada tak obsahuje 126 klientů. Neaktivuje se
+žádná operace USB, nový protokol, produkční rozložení ani oprávnění.
+
+Před volbou nativní reprezentace tohoto generického typu je
+nutné posoudit všechna skutečná pojmenovaná použití včetně aliasů
+a upřednostnit význam konkrétní zprávy před jediným významem
+všech generických polí. U konkrétního odesílatele a příjemce
+se posoudí vlastnictví, životnost, stávající oprávnění, dokončení
+a chyby. Pět ze sedmi nadměrných typů má návrh pouze k posouzení,
+nikoli produkční migraci: census zůstává 249/256 amd64 a 256/256
+i386; 128 vybraných kontrol rozložení a 126 klientů i386.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící
