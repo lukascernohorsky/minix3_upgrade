@@ -250,6 +250,29 @@ ENTRY(_atomic_cas_64_ni)
 	ret
 END(_atomic_cas_64_ni)
 
+/*
+ * The public userland atomic API also declares byte and word CAS.
+ * Native amd64 can operate on these widths directly.
+ */
+#ifndef _KERNEL
+ENTRY(_atomic_cas_8)
+	movzbl	%sil, %eax
+	lock
+	cmpxchgb %dl, (%rdi)
+	ret
+END(_atomic_cas_8)
+
+ENTRY(_atomic_cas_16)
+	movzwl	%si, %eax
+	lock
+	cmpxchgw %dx, (%rdi)
+	ret
+END(_atomic_cas_16)
+
+ALIAS(atomic_cas_8,_atomic_cas_8)
+ALIAS(atomic_cas_16,_atomic_cas_16)
+#endif /* !_KERNEL */
+
 /* memory barriers */
 
 ENTRY(_membar_consumer)

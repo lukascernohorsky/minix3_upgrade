@@ -232,6 +232,15 @@ The existing libutil checksum implementation compiles on both targets and
 its amd64 host test uses only an ordinary in-memory valid label. This
 does not qualify disk I/O, installation or any storage driver on amd64.
 
+The existing common native amd64 libc atomic assembly now implements the
+byte and word compare-and-swap operations declared by the public userland
+atomic header. The new entry points are userland-only; i386 code and
+kernel-specific paths are unchanged. The actual atomic assembly sources
+compile with fatal warnings for ELF32 and ELF64. Native amd64 host smoke
+tests exercise ordinary 8/16/32/64-bit compare-and-swap, addition,
+long-width swap, and memory barriers. This qualifies neither kernel
+atomic operations nor target libc startup or MINIX service execution.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing

@@ -231,6 +231,16 @@ Původní implementace kontrolního součtu libutil se překládá pro oba
 cíle a amd64 hostitelský test používá pouze běžný platný štítek v paměti.
 Nejde o kvalifikaci diskového I/O, instalace ani ovladačů úložišť amd64.
 
+Existující společný nativní assembler libc amd64 nyní implementuje
+osmibitové a šestnáctibitové atomické porovnání a záměnu deklarované
+ve veřejné uživatelské hlavičce. Nové vstupní body jsou pouze pro
+uživatelský prostor; kód i386 a jaderné cesty zůstávají nezměněny.
+Skutečné zdroje atomických operací se překládají s fatálními varováními
+pro ELF32 i ELF64. Testy na hostiteli amd64 ověřují běžné operace
+porovnání a záměny v 8/16/32/64 bitech, sčítání, záměnu nativní long
+a paměťové bariéry. Nejde o kvalifikaci jaderných atomických operací,
+startu cílové libc ani běhu služeb MINIX.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

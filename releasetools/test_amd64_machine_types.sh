@@ -553,3 +553,63 @@ if printf '#include <machine/disklabel.h>\n' | "${CC:-cc}" -m32 -x c -E \
     exit 1
 fi
 grep -q 'Native amd64 disklabel requires the x86-64 LP64 data model' "$work/disklabel-wrong.log"
+
+# Check the actual common libc atomic object for both selected architectures
+# and the native amd64 userland API, including newly implemented byte/word CAS.
+for spec in '32 i386 i386' '64 amd64 x86_64'; do
+    set -- $spec
+    "${CC:-cc}" -m"$1" -x assembler-with-cpp -DLIBC_SCCS -D__minix \
+        -I"$work/$2" -Iminix/include -Iinclude -Isys \
+        -Wa,--fatal-warnings,--noexecstack \
+        -c "common/lib/libc/arch/$3/atomic/atomic.S" -o "$work/atomic$1.o"
+    LC_ALL=C "${READELF:-readelf}" -h "$work/atomic$1.o" | grep -Eq "Class:[[:space:]]+ELF$1"
+done
+cat > "$work/atomic-runtime.c" <<'C_ATOMIC'
+#include <sys/types.h>
+#include <sys/atomic.h>
+
+int main(void)
+{
+    volatile uint8_t bytes[3] = { 11, 200, 33 };
+    volatile uint16_t words[3] = { 100, 40000, 300 };
+    volatile uint32_t count32 = 3;
+    volatile uint64_t count64 = 0x100000005ULL;
+    volatile unsigned long native = 0x100000007UL;
+    if (atomic_cas_8(&bytes[1], 200, 220) != 200 || bytes[1] != 220 ||
+        atomic_cas_8(&bytes[1], 200, 230) != 220 || bytes[1] != 220 ||
+        bytes[0] != 11 || bytes[2] != 33)
+        return 1;
+    if (atomic_cas_16(&words[1], 40000, 42000) != 40000 || words[1] != 42000 ||
+        atomic_cas_16(&words[1], 40000, 43000) != 42000 || words[1] != 42000 ||
+        words[0] != 100 || words[2] != 300)
+        return 2;
+    if (atomic_add_32_nv(&count32, 4) != 7 || count32 != 7 ||
+        atomic_cas_32(&count32, 7, 9) != 7 || count32 != 9 ||
+        atomic_cas_32(&count32, 7, 8) != 9 || count32 != 9)
+        return 3;
+    if (atomic_add_64_nv(&count64, 2) != 0x100000007ULL ||
+        count64 != 0x100000007ULL ||
+        atomic_cas_64(&count64, 0x100000007ULL, 0x100000009ULL) !=
+            0x100000007ULL || count64 != 0x100000009ULL ||
+        atomic_cas_64(&count64, 0x100000007ULL, 0) !=
+            0x100000009ULL || count64 != 0x100000009ULL)
+        return 4;
+    if (atomic_add_long_nv(&native, 3) != 0x10000000aUL ||
+        atomic_swap_ulong(&native, 0x200000001UL) != 0x10000000aUL ||
+        native != 0x200000001UL)
+        return 5;
+    membar_enter();
+    membar_producer();
+    membar_consumer();
+    membar_exit();
+    membar_sync();
+    return 0;
+}
+C_ATOMIC
+"${CC:-cc}" -m64 -std=gnu99 -Werror -Wall -Wextra -ffreestanding \
+    -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -I"$work/amd64" -Iminix/include -Iinclude -Isys \
+    -c "$work/atomic-runtime.c" -o "$work/atomic-runtime.o"
+"${CC:-cc}" -m64 "$work/atomic-runtime.o" "$work/atomic64.o" -o "$work/atomic-runtime"
+"$work/atomic-runtime"
+echo 'Actual ELF32/ELF64 atomic objects and ordinary native amd64 atomic API host smoke passed'
