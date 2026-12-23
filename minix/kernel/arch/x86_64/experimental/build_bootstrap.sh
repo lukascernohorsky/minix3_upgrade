@@ -19,9 +19,14 @@ fixture=releasetools/amd64_boot_smoke
 work=$(mktemp -d "$out/.amd64-bootstrap.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
+# Prefer the supported size-oriented optimization without changing the layout gate.
+size_opt=-Os
+if ${CC:-cc} -m64 -std=c11 -Werror -Oz -fsyntax-only -x c /dev/null >/dev/null 2>&1; then
+    size_opt=-Oz
+fi
 compile()
 {
-    ${CC:-cc} -m64 -std=c11 -Os -fno-inline-functions-called-once -Wall -Wextra -Werror -ffreestanding \
+    ${CC:-cc} -m64 -std=c11 "$size_opt" -fno-inline-functions-called-once -Wall -Wextra -Werror -ffreestanding \
         -fno-stack-protector -fno-asynchronous-unwind-tables \
         -fno-unwind-tables -fno-builtin -mno-red-zone -fpie -fno-ident \
         -I "$arch/include" -I "$fixture" "$@"
