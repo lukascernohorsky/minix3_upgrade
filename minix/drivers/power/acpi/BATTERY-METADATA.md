@@ -1,0 +1,49 @@
+# Experimental portable battery metadata
+
+First CPU-only step for future rechargeable control-method battery
+support, such as a possible battery in an ASUS Eee PC 1000H. Physical
+battery and firmware behavior are not confirmed.
+
+The helper accepts already obtained scalar observations: power unit,
+basic state flags, last-full and remaining capacity, present rate and
+voltage. It does not evaluate AML methods, probe an ACPI namespace,
+access hardware, register a service, control charging, or request any
+power-state transition. Caller must independently establish battery
+presence, value freshness, and absolute-capacity rechargeable battery
+semantics. Percentage-only primary battery reporting is not handled.
+
+Energy and charge units stay distinct (mWh/mW and mAh/mA); no conversion
+between the two is inferred. Voltage is independently measured in mV.
+Known zero differs from unknown. Out-of-range and unknown observations
+remain unreported. The basic battery flow can be idle, charging,
+discharging or unknown; critical is an independent observation, not an
+action. Idle does not establish AC adapter presence. The optional
+percentage is the truncated integer ratio of same-unit remaining to
+nonzero last-full capacity, and is omitted when the values disagree.
+It is not a time-to-empty estimate.
+
+Independent implementation follows the factual scalar fields in
+[ACPI specification 6.5 chapter 10](https://uefi.org/specs/ACPI/6.5/10_Power_Source_and_Power_Meter_Devices.html)
+and was cross-checked against pinned
+[NetBSD 11 acpi_bat.c](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/acpi/acpi_bat.c)
+(revision 1.123.4.1). No upstream implementation code is transplanted;
+[reference notices](BATTERY-NOTICES.md) preserve the original copyright
+and license statements for provenance.
+
+Host-only fixture and actual MINIX-header i386 objects, UP/SMP:
+
+```sh
+sh releasetools/test_acpi_battery_metadata.sh
+```
+
+With a separate native amd64 header checkout, qualify the same common
+source for ELF64 target objects alongside ELF32:
+
+```sh
+ACPI_BATTERY_UBSAN=1 sh releasetools/test_acpi_battery_metadata.sh --amd64-tree ../minix-amd64-port
+```
+
+The exact amd64 header revision is printed; missing native headers on
+i386 are explicitly reported. Neither host fixtures nor target objects
+qualify battery hardware, ACPI integration, service operation, charging
+or suspend/resume.

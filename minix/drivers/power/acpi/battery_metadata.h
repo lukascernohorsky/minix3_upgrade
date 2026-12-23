@@ -1,0 +1,43 @@
+#ifndef MINIX_ACPI_BATTERY_METADATA_H
+#define MINIX_ACPI_BATTERY_METADATA_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+enum acpi_battery_unit {
+    ACPI_BATTERY_UNIT_UNKNOWN,
+    ACPI_BATTERY_MWH_MW,
+    ACPI_BATTERY_MAH_MA
+};
+
+enum acpi_battery_flow {
+    ACPI_BATTERY_FLOW_UNKNOWN,
+    ACPI_BATTERY_IDLE,
+    ACPI_BATTERY_DISCHARGING,
+    ACPI_BATTERY_CHARGING
+};
+
+/* Already obtained scalar observations from a rechargeable control-method
+ * battery. No AML object or hardware handle is accepted. */
+struct acpi_battery_observations {
+    uint32_t power_unit, state, last_full, remaining, present_rate, voltage;
+};
+
+struct acpi_battery_value {
+    bool known;
+    uint32_t value;
+};
+
+struct acpi_battery_metadata {
+    enum acpi_battery_unit unit;
+    enum acpi_battery_flow flow;
+    struct acpi_battery_value last_full, remaining, present_rate, voltage;
+    bool critical_known, critical;
+    bool percent_known;
+    uint8_t percent;
+};
+
+struct acpi_battery_metadata acpi_battery_normalize(
+    const struct acpi_battery_observations *observations);
+
+#endif
