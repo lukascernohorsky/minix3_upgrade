@@ -19,6 +19,7 @@ int main(void)
 	struct virtio_scsi_disk_identity identity;
 	struct virtio_scsi_disk_labels labels;
 	struct virtio_scsi_disk_capacity capacity;
+	struct virtio_scsi_reported_geometry geometry;
 	static const uint8_t cfg[VIRTIO_SCSI_CONFIG_BYTES] = {
 		1,0,0,0, 128,0,0,0, 255,255,0,0, 128,0,0,0,
 		16,0,0,0, 96,0,0,0, 32,0,0,0,
@@ -36,6 +37,11 @@ int main(void)
 	};
 	static const uint8_t cap16[VIRTIO_SCSI_CAPACITY16_BYTES] = {
 		0,0,0,1,0,0,0,15, 0,0,0x10,0
+	};
+	/* Ordinary 512-byte logical / 4096-byte reported physical
+	 * geometry; no actual device, read, write or alignment operation. */
+	uint8_t cap16_512e[VIRTIO_SCSI_CAPACITY16_BYTES] = {
+		0,0,0,0,0,0x9f,0xff,0xff, 0,0,2,0, 0,3,0,0
 	};
 	static const uint8_t cap10_single[VIRTIO_SCSI_CAPACITY10_BYTES] = {
 		0,0,0,0, 0,0,2,0
@@ -93,6 +99,26 @@ int main(void)
 	    capacity.last_lba == UINT64_C(0x10000000f) &&
 	    capacity.block_count == UINT64_C(0x100000010) &&
 	    capacity.bytes == UINT64_C(0x100000010000));
+	assert(virtio_scsi_capacity16_geometry_decode(cap16, sizeof(cap16),
+	    &geometry) == 0 && geometry.logical_blocks_per_physical == 1 &&
+	    geometry.physical_block_bytes == 4096 &&
+	    geometry.lowest_aligned_lba == 0 &&
+	    geometry.lowest_aligned_byte == 0);
+	assert(virtio_scsi_capacity16_geometry_decode(cap16_512e,
+	    sizeof(cap16_512e), &geometry) == 0 &&
+	    geometry.logical_blocks_per_physical == 8 &&
+	    geometry.physical_block_bytes == 4096 &&
+	    geometry.lowest_aligned_lba == 0 &&
+	    geometry.lowest_aligned_byte == 0);
+	/* A reported nonzero lowest aligned logical block is kept as
+	 * numeric metadata independently of the size and other flags. */
+	cap16_512e[15] = 1;
+	assert(virtio_scsi_capacity16_geometry_decode(cap16_512e,
+	    sizeof(cap16_512e), &geometry) == 0 &&
+	    geometry.logical_blocks_per_physical == 8 &&
+	    geometry.physical_block_bytes == 4096 &&
+	    geometry.lowest_aligned_lba == 1 &&
+	    geometry.lowest_aligned_byte == 512);
 	puts("VirtIO-SCSI CPU-only config, inquiry and capacity fixtures passed");
 	return 0;
 }

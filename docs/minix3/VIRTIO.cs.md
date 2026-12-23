@@ -174,6 +174,17 @@ Popisky nejsou jedinečná identita, cesta k zařízení, rozhodnutí
 o přístupu ani disková operace. Běžné testy pokrývají názvy s výplní
 i plnou šířkou a neuvedenou revizi.
 
+Volitelný dekodér geometrie READ CAPACITY(16) samostatně interpretuje
+ohlášený exponent počtu logických bloků na fyzický blok a hodnotu
+nejnižšího zarovnaného logického bloku, pokud tato pole verze odpovědi
+definuje. Číselné bajtové hodnoty odvodí z již dekódované délky logického
+bloku. Jde pouze o ohlášenou geometrii, nikoli důkaz skutečného fyzického
+zarovnání či požadavek na I/O; ochranná a provisioning pole neinterpretuje.
+Reference rozložení:
+[hlavička SCSI z neměnného NetBSD 11](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_disk.h).
+Samostatný test metadat pokrývá 4096bajtové logické/fyzické bloky
+a 512bajtové logické bloky s ohlášenými 4096bajtovými fyzickými jednotkami.
+
 ## Příprava schopností VirtIO input (nezapnutá)
 
 CPU pomocná část dekóduje nezávisle získaný konzistentní snímek

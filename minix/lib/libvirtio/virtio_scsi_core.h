@@ -33,6 +33,24 @@ struct virtio_scsi_disk_capacity {
 };
 
 /*
+ * Optional READ CAPACITY(16) geometry metadata. The caller must know
+ * the response version defines these fields, and independently establish
+ * coherent/completed metadata. Values are reported geometry only, not
+ * proof of physical hardware, I/O alignment policy or any disk operation.
+ * The logical capacity remains separate; no protection or provisioning
+ * interpretation is made. Input and output must not overlap.
+ */
+struct virtio_scsi_reported_geometry {
+	uint32_t logical_blocks_per_physical;
+	uint64_t physical_block_bytes;
+	uint16_t lowest_aligned_lba;
+	uint64_t lowest_aligned_byte;
+};
+
+int virtio_scsi_capacity16_geometry_decode(const uint8_t *, size_t,
+    struct virtio_scsi_reported_geometry *);
+
+/*
  * Display-only text from an already decoded identity. SCSI fields
  * are fixed-width, space padded. Keep interior spaces, trim trailing
  * spaces, represent bytes outside printable ASCII by '?', terminate

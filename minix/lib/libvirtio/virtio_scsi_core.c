@@ -126,8 +126,8 @@ virtio_scsi_capacity16_decode(const uint8_t *p, size_t len,
 {
 	if (p == NULL || out == NULL || len != VIRTIO_SCSI_CAPACITY16_BYTES)
 		return EINVAL;
-	/* The remaining response fields are outside this logical
-	 * capacity helper; no physical-sector or protection claim.
+	/* Optional reported geometry is decoded separately. This
+	 * logical capacity helper makes no physical-sector claim.
 	 */
 	return capacity(be64(p), be32(p + 8), out);
 }
@@ -160,5 +160,35 @@ virtio_scsi_identity_labels(const struct virtio_scsi_disk_identity *identity,
 	label_copy(result.product, identity->product, sizeof(identity->product));
 	label_copy(result.revision, identity->revision, sizeof(identity->revision));
 	*labels = result;
+	return 0;
+}
+
+int
+virtio_scsi_capacity16_geometry_decode(const uint8_t *p, size_t len,
+    struct virtio_scsi_reported_geometry *geometry)
+{
+	struct virtio_scsi_disk_capacity cap;
+	struct virtio_scsi_reported_geometry result;
+	int r;
+
+	if (geometry == NULL)
+		return EINVAL;
+	r = virtio_scsi_capacity16_decode(p, len, &cap);
+	if (r != 0)
+		return r;
+
+	/* Exponent and lowest aligned LBA are independent of protection
+	 * and provisioning flags. Both products fit in uint64_t using
+	 * the reported uint32_t logical block length.
+	 */
+	memset(&result, 0, sizeof(result));
+	result.logical_blocks_per_physical = UINT32_C(1) << (p[13] & 0x0f);
+	result.physical_block_bytes = (uint64_t)cap.logical_block_size *
+	    result.logical_blocks_per_physical;
+	result.lowest_aligned_lba = (uint16_t)((uint16_t)(p[14] & 0x3f) << 8 |
+	    (uint16_t)p[15]);
+	result.lowest_aligned_byte = (uint64_t)cap.logical_block_size *
+	    result.lowest_aligned_lba;
+	*geometry = result;
 	return 0;
 }

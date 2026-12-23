@@ -176,6 +176,17 @@ wire metadata is unchanged. The labels are not a unique identifier,
 a device path, an access decision or a storage operation. Ordinary
 fixtures cover padded and full-width names and an unspecified revision.
 
+The optional READ CAPACITY(16) geometry decoder interprets separately
+the reported logical-block-per-physical-block exponent and lowest
+aligned logical-block value, where the response version defines these
+fields. It computes the corresponding numerical byte values using
+the already decoded logical block length. This is reported geometry
+only, not proof of actual physical alignment or an I/O requirement;
+protection and provisioning fields are not interpreted. Layout reference:
+[pinned NetBSD 11 SCSI disk header](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_disk.h).
+The independent metadata fixture covers 4096-byte logical/physical
+blocks and 512-byte logical blocks with reported 4096-byte physical units.
+
 ## VirtIO input capability preparation (not enabled)
 
 The CPU-only helper decodes an independently obtained coherent modern
