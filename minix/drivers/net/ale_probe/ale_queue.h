@@ -44,6 +44,9 @@
 #define ALE_PLAN_RX_PAGES 2U
 #define ALE_PLAN_RX_ALIGN 32U
 #define ALE_PLAN_RX_FRAMES 128U
+#define ALE_PLAN_RX_STATUS_BYTES 16U /* four 32-bit status words, sizing only */
+#define ALE_PLAN_MIN_FRAME 64U
+#define ALE_PLAN_FCS_BYTES 4U
 #define ALE_PLAN_MAX_FRAME 1522U /* tagged standard Ethernet, FCS included */
 #define ALE_PLAN_CMB_BYTES 4U
 #define ALE_PLAN_CMB_ALIGN 32U
@@ -61,6 +64,7 @@ struct ale_queue_plan {
     uint32_t rx_page_bytes;
     uint32_t rx_backing_bytes;
     uint32_t rx_align;
+    uint32_t rx_max_record_bytes;
     uint32_t cmb_bytes;
     uint32_t cmb_align;
 };
@@ -86,6 +90,25 @@ struct ale_tx_packets {
     uint8_t slots[ALE_PLAN_TX_MAX];
 };
 
+/* Pure CPU planning of standard frame record geometry. No descriptor
+ * parsing, memory access, ownership transition or page recycling.
+ */
+struct ale_rx_record_plan {
+    uint32_t record_offset;
+    uint32_t frame_offset;
+    uint32_t frame_bytes;
+    uint32_t frame_no_fcs_bytes;
+    uint32_t occupied_bytes;
+    uint32_t next_offset;
+    int page_end;
+};
+
+struct ale_rx_page_cursor {
+    uint32_t page; /* logical page label, never a device address */
+    uint32_t next_offset;
+    int finished;
+};
+
 int ale_queue_plan_make(uint32_t, struct ale_queue_plan *);
 int ale_tx_cursor_init(uint32_t, struct ale_tx_cursor *);
 int ale_tx_cursor_reserve(struct ale_tx_cursor *, uint32_t);
@@ -95,5 +118,10 @@ int ale_tx_packets_init(uint32_t, struct ale_tx_packets *);
 int ale_tx_packets_push(struct ale_tx_packets *, uint32_t);
 int ale_tx_packets_peek(const struct ale_tx_packets *, uint32_t *);
 int ale_tx_packets_pop(struct ale_tx_packets *, uint32_t *);
+
+int ale_rx_record_plan_make(uint32_t, uint32_t, struct ale_rx_record_plan *);
+int ale_rx_page_cursor_init(uint32_t, struct ale_rx_page_cursor *);
+int ale_rx_page_cursor_advance(struct ale_rx_page_cursor *, uint32_t,
+    struct ale_rx_record_plan *);
 
 #endif

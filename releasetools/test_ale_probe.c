@@ -126,7 +126,8 @@ static void test_queue_plan(void)
     assert(p.tx_ring_bytes == 4096 && p.tx_align == 8 &&
         p.tx_max_segments == 32);
     assert(p.rx_pages == 2 && p.rx_page_bytes == 196608);
-    assert(p.rx_backing_bytes == 198144 && p.rx_align == 32);
+    assert(p.rx_backing_bytes == 198144 && p.rx_align == 32 &&
+        p.rx_max_record_bytes == 1568);
     assert(p.cmb_bytes == 4 && p.cmb_align == 32);
 
     assert(ale_queue_plan_make(ALE_PLAN_TX_MIN, &p) == 0);
@@ -224,6 +225,60 @@ static void test_tx_packets(void)
     }
     assert(queue.packets == 0 && queue.cursor.pending == 0);
     assert(queue.cursor.consumer == 3900 % 1020);
+}
+
+/* CPU-only RX geometry and single-page accounting, never device data. */
+static void test_rx_geometry(void)
+{
+    struct ale_rx_record_plan r, saved;
+    struct ale_rx_page_cursor cursor;
+    unsigned int i;
+
+    assert(ale_rx_record_plan_make(0, 64, &r) == 0);
+    assert(r.record_offset == 0 && r.frame_offset == 16 &&
+        r.frame_bytes == 64 && r.frame_no_fcs_bytes == 60 &&
+        r.occupied_bytes == 96 && r.next_offset == 96 && !r.page_end);
+    assert(ale_rx_record_plan_make(96, 1518, &r) == 0);
+    assert(r.frame_bytes == 1518 && r.frame_no_fcs_bytes == 1514 &&
+        r.occupied_bytes == 1536 && r.next_offset == 1632 && !r.page_end);
+    assert(ale_rx_record_plan_make(1632, 1522, &r) == 0);
+    assert(r.frame_bytes == 1522 && r.frame_no_fcs_bytes == 1518 &&
+        r.occupied_bytes == 1568 && r.next_offset == 3200 && !r.page_end);
+    saved = r;
+    assert(ale_rx_record_plan_make(0, 9000, &r) == EINVAL);
+    assert(r.next_offset == saved.next_offset &&
+        r.frame_bytes == saved.frame_bytes);
+
+    /* Standard frames can reach the nominal page end exactly. */
+    assert(ale_rx_page_cursor_init(0, &cursor) == 0);
+    for (i = 0; i < 128; ++i) {
+        assert(ale_rx_page_cursor_advance(&cursor, 1518, &r) == 0);
+        assert(cursor.page == 0 && cursor.next_offset == (i + 1U) * 1536);
+    }
+    assert(cursor.finished && cursor.next_offset == 196608 && r.page_end);
+    saved = r;
+    assert(ale_rx_page_cursor_advance(&cursor, 1518, &r) == ENOSPC);
+    assert(r.next_offset == saved.next_offset && cursor.page == 0);
+
+    /* A final tagged frame can also extend into the separately sized
+     * backing tail; the logical cursor stops rather than recycling.
+     */
+    assert(ale_rx_page_cursor_init(1, &cursor) == 0);
+    for (i = 0; i < 125; ++i)
+        assert(ale_rx_page_cursor_advance(&cursor, 1522, &r) == 0);
+    assert(!cursor.finished && cursor.next_offset == 196000);
+    assert(ale_rx_page_cursor_advance(&cursor, 1522, &r) == 0);
+    assert(cursor.finished && cursor.next_offset == 197568 &&
+        r.page_end && cursor.page == 1);
+    assert(ale_rx_record_plan_make(196608 - 32, 1522, &r) == 0);
+    assert(r.next_offset == 198144 && r.page_end);
+
+    assert(ale_rx_page_cursor_init(0, &cursor) == 0);
+    assert(!cursor.finished && cursor.next_offset == 0 && cursor.page == 0);
+    saved = r;
+    assert(ale_rx_page_cursor_advance(&cursor, 9000, &r) == EINVAL);
+    assert(cursor.next_offset == 0 && !cursor.finished &&
+        r.next_offset == saved.next_offset);
 }
 
 int main(void)
@@ -358,6 +413,7 @@ int main(void)
     assert(f.mdio_calls == 0 && f.master_polls == 0);
     test_queue_plan();
     test_tx_packets();
+    test_rx_geometry();
     puts("Atheros L1E control-plane and CPU queue-plan host fixtures passed");
     return 0;
 }

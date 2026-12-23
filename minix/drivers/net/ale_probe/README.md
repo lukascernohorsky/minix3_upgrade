@@ -53,7 +53,16 @@ with up to 32 slots per packet (or fewer when ring capacity is smaller).
 Peek/pop retire entire independently qualified software packets only;
 the FIFO stores counts, not packet contents or hardware addresses.
 Host fixtures cover mixed slot counts, full/empty states, FIFO order
-and ring wrap. Neither the size plan nor these tests
+and ring wrap.
+
+The CPU-only RX record planner calculates aligned record sizes for
+ordinary standard Ethernet frame lengths, including the status header
+and FCS accounting. The opt-in diagnostic reports the maximum aligned
+record size. A logical RX page cursor stops when it reaches the nominal
+page end (including any final record's backing tail); it never recycles
+pages or transfers ownership to a device. Geometry tests use numeric
+frame lengths only, never raw packets, descriptor contents or DMA
+memory. This is not a hardware receive/completion parser. Neither the size plan nor these tests
 qualify DMA, hardware ownership, interrupts or packet transfer.
 
 Next stage: implement bounded DMA allocation, descriptor/page rings,

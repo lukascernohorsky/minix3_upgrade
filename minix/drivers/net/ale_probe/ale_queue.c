@@ -47,6 +47,19 @@ round_rx_size(uint32_t bytes)
         ALE_PLAN_RX_ALIGN;
 }
 
+static uint32_t
+rx_page_bytes(void)
+{
+    return round_rx_size(ALE_PLAN_MAX_FRAME) * ALE_PLAN_RX_FRAMES;
+}
+
+static uint32_t
+rx_backing_bytes(void)
+{
+    /* Follow the non-jumbo backing-tail sizing in NetBSD ale_dma_alloc. */
+    return round_rx_size(rx_page_bytes() + ALE_PLAN_MAX_FRAME);
+}
+
 int
 ale_queue_plan_make(uint32_t entries, struct ale_queue_plan *plan)
 {
@@ -63,14 +76,12 @@ ale_queue_plan_make(uint32_t entries, struct ale_queue_plan *plan)
     if (result.tx_max_segments > result.tx_usable_entries)
         result.tx_max_segments = result.tx_usable_entries;
     result.rx_pages = ALE_PLAN_RX_PAGES;
-    result.rx_page_bytes = round_rx_size(ALE_PLAN_MAX_FRAME) *
-        ALE_PLAN_RX_FRAMES;
-    /* Follow the non-jumbo backing-tail sizing in NetBSD ale_dma_alloc.
-     * Hardware page size must still exclude the extra backing tail.
-     */
-    result.rx_backing_bytes = round_rx_size(result.rx_page_bytes +
-        ALE_PLAN_MAX_FRAME);
+    result.rx_page_bytes = rx_page_bytes();
+    /* The nominal page size excludes the extra backing tail. */
+    result.rx_backing_bytes = rx_backing_bytes();
     result.rx_align = ALE_PLAN_RX_ALIGN;
+    result.rx_max_record_bytes = round_rx_size(ALE_PLAN_RX_STATUS_BYTES +
+        ALE_PLAN_MAX_FRAME);
     result.cmb_bytes = ALE_PLAN_CMB_BYTES;
     result.cmb_align = ALE_PLAN_CMB_ALIGN;
     *plan = result;
@@ -213,5 +224,75 @@ ale_tx_packets_pop(struct ale_tx_packets *queue, uint32_t *slots)
     queue->first = (queue->first + 1U) % queue->cursor.entries;
     queue->packets--;
     *slots = count;
+    return 0;
+}
+
+
+int
+ale_rx_record_plan_make(uint32_t offset, uint32_t frame_bytes,
+    struct ale_rx_record_plan *plan)
+{
+    struct ale_rx_record_plan result;
+
+    /* Only synthetic or independently qualified ordinary non-jumbo frame
+     * lengths belong here. In particular this is not a NIC status parser.
+     */
+    if (plan == NULL || offset >= rx_page_bytes() ||
+        offset % ALE_PLAN_RX_ALIGN != 0 ||
+        frame_bytes < ALE_PLAN_MIN_FRAME || frame_bytes > ALE_PLAN_MAX_FRAME)
+        return EINVAL;
+
+    result.occupied_bytes = round_rx_size(ALE_PLAN_RX_STATUS_BYTES +
+        frame_bytes);
+    if (result.occupied_bytes > rx_backing_bytes() - offset)
+        return EINVAL;
+
+    result.record_offset = offset;
+    result.frame_offset = offset + ALE_PLAN_RX_STATUS_BYTES;
+    result.frame_bytes = frame_bytes;
+    result.frame_no_fcs_bytes = frame_bytes - ALE_PLAN_FCS_BYTES;
+    result.next_offset = offset + result.occupied_bytes;
+    result.page_end = result.next_offset >= rx_page_bytes();
+    *plan = result;
+    return 0;
+}
+
+int
+ale_rx_page_cursor_init(uint32_t page, struct ale_rx_page_cursor *cursor)
+{
+    struct ale_rx_page_cursor result = {0};
+
+    if (cursor == NULL || page >= ALE_PLAN_RX_PAGES)
+        return EINVAL;
+    result.page = page;
+    *cursor = result;
+    return 0;
+}
+
+int
+ale_rx_page_cursor_advance(struct ale_rx_page_cursor *cursor,
+    uint32_t frame_bytes, struct ale_rx_record_plan *plan)
+{
+    struct ale_rx_record_plan result;
+    int error;
+
+    if (cursor == NULL || plan == NULL || cursor->page >= ALE_PLAN_RX_PAGES ||
+        cursor->next_offset > rx_backing_bytes() ||
+        cursor->next_offset % ALE_PLAN_RX_ALIGN != 0 ||
+        (cursor->finished != 0 && cursor->finished != 1) ||
+        cursor->finished != (cursor->next_offset >= rx_page_bytes()))
+        return EINVAL;
+    if (cursor->finished)
+        return ENOSPC;
+    error = ale_rx_record_plan_make(cursor->next_offset, frame_bytes, &result);
+    if (error != 0)
+        return error;
+
+    cursor->next_offset = result.next_offset;
+    cursor->finished = result.page_end;
+    /* Finishing a logical page never releases it or selects another;
+     * eventual device ownership and completion are separate requirements.
+     */
+    *plan = result;
     return 0;
 }

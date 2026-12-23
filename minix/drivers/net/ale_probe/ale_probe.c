@@ -253,11 +253,12 @@ probe_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
         printf("ale_probe: PHY media=%u Mbps %s duplex\n",
             hw.speed_mbps, hw.full_duplex ? "full" : "half");
     printf("ale_probe: CPU-only queue plan: TX entries=%u (usable=%u) "
-        "bytes=%u max segments=%u; RX pages=%u page bytes=%u backing bytes=%u\n",
+        "bytes=%u max segments=%u; RX pages=%u page bytes=%u backing bytes=%u "
+        "max record bytes=%u\n",
         queue_plan.tx_entries, queue_plan.tx_usable_entries,
         queue_plan.tx_ring_bytes, queue_plan.tx_max_segments,
-        queue_plan.rx_pages,
-        queue_plan.rx_page_bytes, queue_plan.rx_backing_bytes);
+        queue_plan.rx_pages, queue_plan.rx_page_bytes,
+        queue_plan.rx_backing_bytes, queue_plan.rx_max_record_bytes);
     printf("ale_probe: controller quiescent; DMA and Ethernet unavailable in this stage\n");
     return OK;
 }
