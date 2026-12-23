@@ -167,6 +167,15 @@ posunem; testy ověřují běžnou adresu nad 4 GiB, nativní rozložení
 machine/signal/kernel info a historické offsety hodin. Vlastní
 stránkování, časovač, přerušení, signály a boot zůstávají k portování.
 
+Patnáct dalších payloadů libc→VFS (souborové I/O, metadata, cesty
+odkazů, fcntl/ioctl, statvfs a odpojení) používá nativní adresy a délky.
+Zůstávají 32bitové deskriptory, příznaky a ID, 64bitové souborové
+offsety/zařízení i všechny offsety i386. Celkem se kontroluje 51
+skutečných rozložení (48 migrovaných, jedno dříve nativní, dvě dosud
+nekompatibilní) a překlad 24 i386 produkčních klientů. Mount a zprávy
+s vloženou cestou vyžadují zvláštní návrh protokolu; celá nativní
+hlavička IPC dosud není kvalifikována.
+
 ## Postup implementace
 
 1. **Cíl a ABI:** zachovat i386 sestavení i výstupy; doplnit chybějící

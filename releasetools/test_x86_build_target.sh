@@ -105,6 +105,21 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_vfs_lsockdriver_sendrecv"]=56;
             expected["mess_vfs_lsys_gcov"]=56;
             expected["mess_vmmcp"]=56;
+            expected["mess_lc_vfs_chown"]=56;
+            expected["mess_lc_vfs_creat"]=56;
+            expected["mess_lc_vfs_fcntl"]=56;
+            expected["mess_lc_vfs_fstat"]=56;
+            expected["mess_lc_vfs_gcov"]=56;
+            expected["mess_lc_vfs_getvfsstat"]=56;
+            expected["mess_lc_vfs_ioctl"]=56;
+            expected["mess_lc_vfs_link"]=56;
+            expected["mess_lc_vfs_mknod"]=56;
+            expected["mess_lc_vfs_readlink"]=56;
+            expected["mess_lc_vfs_readwrite"]=56;
+            expected["mess_lc_vfs_stat"]=56;
+            expected["mess_lc_vfs_statvfs1"]=56;
+            expected["mess_lc_vfs_truncate"]=56;
+            expected["mess_lc_vfs_umount"]=56;
         }
         /^typedef struct \{/ { capture=1; block=$0; next }
         capture {
@@ -119,7 +134,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 36) exit 1 }
+        END { if (count != 51) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -400,6 +415,120 @@ OFF(mess_vmmcp, pages, 40, 48);
 FIXED_WIDTH(mess_vmmcp, pages, 8);
 OFF(mess_vmmcp, flags, 41, 49);
 FIXED_WIDTH(mess_vmmcp, flags, 8);
+OFF(mess_lc_vfs_chown, name, 0, 0);
+WIDTH(mess_lc_vfs_chown, name);
+OFF(mess_lc_vfs_chown, len, 4, 8);
+WIDTH(mess_lc_vfs_chown, len);
+OFF(mess_lc_vfs_chown, fd, 8, 16);
+FIXED_WIDTH(mess_lc_vfs_chown, fd, 32);
+OFF(mess_lc_vfs_chown, owner, 12, 20);
+FIXED_WIDTH(mess_lc_vfs_chown, owner, 32);
+OFF(mess_lc_vfs_chown, group, 16, 24);
+FIXED_WIDTH(mess_lc_vfs_chown, group, 32);
+OFF(mess_lc_vfs_creat, name, 0, 0);
+WIDTH(mess_lc_vfs_creat, name);
+OFF(mess_lc_vfs_creat, len, 4, 8);
+WIDTH(mess_lc_vfs_creat, len);
+OFF(mess_lc_vfs_creat, flags, 8, 16);
+FIXED_WIDTH(mess_lc_vfs_creat, flags, 32);
+OFF(mess_lc_vfs_creat, mode, 12, 20);
+FIXED_WIDTH(mess_lc_vfs_creat, mode, 32);
+OFF(mess_lc_vfs_fcntl, fd, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_fcntl, fd, 32);
+OFF(mess_lc_vfs_fcntl, cmd, 4, 4);
+FIXED_WIDTH(mess_lc_vfs_fcntl, cmd, 32);
+OFF(mess_lc_vfs_fcntl, arg_int, 8, 8);
+FIXED_WIDTH(mess_lc_vfs_fcntl, arg_int, 32);
+OFF(mess_lc_vfs_fcntl, arg_ptr, 12, 16);
+WIDTH(mess_lc_vfs_fcntl, arg_ptr);
+OFF(mess_lc_vfs_fstat, fd, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_fstat, fd, 32);
+OFF(mess_lc_vfs_fstat, buf, 4, 8);
+WIDTH(mess_lc_vfs_fstat, buf);
+OFF(mess_lc_vfs_gcov, labellen, 0, 0);
+WIDTH(mess_lc_vfs_gcov, labellen);
+OFF(mess_lc_vfs_gcov, buflen, 4, 8);
+WIDTH(mess_lc_vfs_gcov, buflen);
+OFF(mess_lc_vfs_gcov, label, 8, 16);
+WIDTH(mess_lc_vfs_gcov, label);
+OFF(mess_lc_vfs_gcov, buf, 12, 24);
+WIDTH(mess_lc_vfs_gcov, buf);
+OFF(mess_lc_vfs_getvfsstat, flags, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_getvfsstat, flags, 32);
+OFF(mess_lc_vfs_getvfsstat, len, 4, 8);
+WIDTH(mess_lc_vfs_getvfsstat, len);
+OFF(mess_lc_vfs_getvfsstat, buf, 8, 16);
+WIDTH(mess_lc_vfs_getvfsstat, buf);
+OFF(mess_lc_vfs_ioctl, fd, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_ioctl, fd, 32);
+OFF(mess_lc_vfs_ioctl, req, 4, 8);
+WIDTH(mess_lc_vfs_ioctl, req);
+OFF(mess_lc_vfs_ioctl, arg, 8, 16);
+WIDTH(mess_lc_vfs_ioctl, arg);
+OFF(mess_lc_vfs_link, name1, 0, 0);
+WIDTH(mess_lc_vfs_link, name1);
+OFF(mess_lc_vfs_link, name2, 4, 8);
+WIDTH(mess_lc_vfs_link, name2);
+OFF(mess_lc_vfs_link, len1, 8, 16);
+WIDTH(mess_lc_vfs_link, len1);
+OFF(mess_lc_vfs_link, len2, 12, 24);
+WIDTH(mess_lc_vfs_link, len2);
+OFF(mess_lc_vfs_mknod, device, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_mknod, device, 64);
+OFF(mess_lc_vfs_mknod, name, 8, 8);
+WIDTH(mess_lc_vfs_mknod, name);
+OFF(mess_lc_vfs_mknod, len, 12, 16);
+WIDTH(mess_lc_vfs_mknod, len);
+OFF(mess_lc_vfs_mknod, mode, 16, 24);
+FIXED_WIDTH(mess_lc_vfs_mknod, mode, 32);
+OFF(mess_lc_vfs_readlink, name, 0, 0);
+WIDTH(mess_lc_vfs_readlink, name);
+OFF(mess_lc_vfs_readlink, namelen, 4, 8);
+WIDTH(mess_lc_vfs_readlink, namelen);
+OFF(mess_lc_vfs_readlink, buf, 8, 16);
+WIDTH(mess_lc_vfs_readlink, buf);
+OFF(mess_lc_vfs_readlink, bufsize, 12, 24);
+WIDTH(mess_lc_vfs_readlink, bufsize);
+OFF(mess_lc_vfs_readwrite, fd, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_readwrite, fd, 32);
+OFF(mess_lc_vfs_readwrite, buf, 4, 8);
+WIDTH(mess_lc_vfs_readwrite, buf);
+OFF(mess_lc_vfs_readwrite, len, 8, 16);
+WIDTH(mess_lc_vfs_readwrite, len);
+OFF(mess_lc_vfs_readwrite, cum_io, 12, 24);
+WIDTH(mess_lc_vfs_readwrite, cum_io);
+OFF(mess_lc_vfs_stat, len, 0, 0);
+WIDTH(mess_lc_vfs_stat, len);
+OFF(mess_lc_vfs_stat, name, 4, 8);
+WIDTH(mess_lc_vfs_stat, name);
+OFF(mess_lc_vfs_stat, buf, 8, 16);
+WIDTH(mess_lc_vfs_stat, buf);
+OFF(mess_lc_vfs_statvfs1, fd, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_statvfs1, fd, 32);
+OFF(mess_lc_vfs_statvfs1, flags, 4, 4);
+FIXED_WIDTH(mess_lc_vfs_statvfs1, flags, 32);
+OFF(mess_lc_vfs_statvfs1, len, 8, 8);
+WIDTH(mess_lc_vfs_statvfs1, len);
+OFF(mess_lc_vfs_statvfs1, name, 12, 16);
+WIDTH(mess_lc_vfs_statvfs1, name);
+OFF(mess_lc_vfs_statvfs1, buf, 16, 24);
+WIDTH(mess_lc_vfs_statvfs1, buf);
+OFF(mess_lc_vfs_truncate, offset, 0, 0);
+FIXED_WIDTH(mess_lc_vfs_truncate, offset, 64);
+OFF(mess_lc_vfs_truncate, fd, 8, 8);
+FIXED_WIDTH(mess_lc_vfs_truncate, fd, 32);
+OFF(mess_lc_vfs_truncate, name, 12, 16);
+WIDTH(mess_lc_vfs_truncate, name);
+OFF(mess_lc_vfs_truncate, len, 16, 24);
+WIDTH(mess_lc_vfs_truncate, len);
+OFF(mess_lc_vfs_umount, name, 0, 0);
+WIDTH(mess_lc_vfs_umount, name);
+OFF(mess_lc_vfs_umount, namelen, 4, 8);
+WIDTH(mess_lc_vfs_umount, namelen);
+OFF(mess_lc_vfs_umount, label, 8, 16);
+WIDTH(mess_lc_vfs_umount, label);
+OFF(mess_lc_vfs_umount, labellen, 12, 24);
+WIDTH(mess_lc_vfs_umount, labellen);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
 for bits in 32 64; do
@@ -431,7 +560,13 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     minix/lib/libchardriver/chardriver.c minix/lib/libsockdriver/sockdriver.c \
     minix/lib/libsys/gcov.c minix/lib/libsys/vm_cache.c \
     minix/servers/vfs/cdev.c minix/servers/vfs/gcov.c \
-    minix/servers/vfs/sdev.c minix/servers/vm/mem_cache.c; do
+    minix/servers/vfs/sdev.c minix/servers/vm/mem_cache.c \
+    minix/servers/vfs/link.c minix/servers/vfs/stadir.c minix/servers/vfs/read.c \
+    minix/servers/vfs/write.c minix/servers/vfs/open.c minix/servers/vfs/mount.c \
+    minix/lib/libc/sys/read.c minix/lib/libc/sys/write.c \
+    minix/lib/libc/sys/stat.c minix/lib/libc/sys/fcntl.c \
+    minix/lib/libc/sys/link.c minix/lib/libc/sys/readlink.c \
+    minix/lib/libc/sys/getvfsstat.c minix/lib/libc/sys/truncate.c; do
     set --
     case "$src" in minix/lib/libsys/*) set -- -D_SYSTEM ;; esac
     case "$src" in */gcov.c) set -- "$@" -DUSE_COVERAGE ;; esac
@@ -440,7 +575,7 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
         -DCONFIG_SMP -DCONFIG_MAX_CPUS=8 "$@" \
         -isystem "$work/include" -isystem minix/include -isystem include \
         -isystem sys -isystem common/include -Iminix -Iminix/servers/vm \
-        -Iminix/servers/vm/arch/i386 "$src"
+        -Iminix/servers/vm/arch/i386 -Ilib/libc/include "$src"
     echo "i386 IPC consumer compiled: $src"
 done
 echo 'Native build.sh architecture selection and IPC data model checks passed'

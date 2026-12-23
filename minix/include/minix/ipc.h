@@ -718,7 +718,11 @@ typedef struct {
 	uid_t owner;
 	gid_t group;
 
+#ifdef __LP64__
+	uint8_t padding[28];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lc_vfs_chown;
 _ASSERT_MSG_SIZE(mess_lc_vfs_chown);
 
@@ -736,7 +740,11 @@ typedef struct {
 	int flags;
 	mode_t mode;
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lc_vfs_creat;
 _ASSERT_MSG_SIZE(mess_lc_vfs_creat);
 
@@ -759,17 +767,31 @@ typedef struct {
 	int fd;
 	int cmd;
 	int arg_int;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	vir_bytes arg_ptr;	/* struct flock * */
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lc_vfs_fcntl;
 _ASSERT_MSG_SIZE(mess_lc_vfs_fcntl);
 
 typedef struct {
 	int fd;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	vir_bytes buf;		/* struct stat * */
 
+#ifdef __LP64__
+	uint8_t padding[40];
+#else
 	uint8_t padding[48];
+#endif
 } mess_lc_vfs_fstat;
 _ASSERT_MSG_SIZE(mess_lc_vfs_fstat);
 
@@ -786,25 +808,43 @@ typedef struct {
 	vir_bytes label;
 	vir_bytes buf;
 
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lc_vfs_gcov;
 _ASSERT_MSG_SIZE(mess_lc_vfs_gcov);
 
 typedef struct {
 	int32_t flags;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	size_t len;
 	vir_bytes buf;		/* struct statvfs */
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lc_vfs_getvfsstat;
 _ASSERT_MSG_SIZE(mess_lc_vfs_getvfsstat);
 
 typedef struct {
 	int fd;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	unsigned long req;
 	vir_bytes arg;
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lc_vfs_ioctl;
 _ASSERT_MSG_SIZE(mess_lc_vfs_ioctl);
 
@@ -814,7 +854,11 @@ typedef struct {
 	size_t len1;
 	size_t len2;
 
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lc_vfs_link;
 _ASSERT_MSG_SIZE(mess_lc_vfs_link);
 
@@ -843,7 +887,11 @@ typedef struct {
 	size_t len;
 	mode_t mode;
 
+#ifdef __LP64__
+	uint8_t padding[28];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lc_vfs_mknod;
 _ASSERT_MSG_SIZE(mess_lc_vfs_mknod);
 
@@ -891,17 +939,28 @@ typedef struct {
 	vir_bytes buf;
 	size_t bufsize;
 
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lc_vfs_readlink;
 _ASSERT_MSG_SIZE(mess_lc_vfs_readlink);
 
 typedef struct {
 	int fd;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	vir_bytes buf;
 	size_t len;
 	size_t cum_io;		/* reserved/internal, set to 0 */
 
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lc_vfs_readwrite;
 _ASSERT_MSG_SIZE(mess_lc_vfs_readwrite);
 
@@ -979,7 +1038,11 @@ typedef struct {
 	vir_bytes name;		/* const char * */
 	vir_bytes buf;		/* struct stat * */
 
+#ifdef __LP64__
+	uint8_t padding[32];
+#else
 	uint8_t padding[44];
+#endif
 } mess_lc_vfs_stat;
 _ASSERT_MSG_SIZE(mess_lc_vfs_stat);
 
@@ -990,7 +1053,11 @@ typedef struct {
 	vir_bytes name;
 	vir_bytes buf;
 
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lc_vfs_statvfs1;
 _ASSERT_MSG_SIZE(mess_lc_vfs_statvfs1);
 
@@ -998,10 +1065,17 @@ typedef struct {
 	off_t offset;
 
 	int fd;
+#ifdef __LP64__
+	uint8_t align64[4];
+#endif
 	vir_bytes name;
 	size_t len;
 
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t padding[36];
+#endif
 } mess_lc_vfs_truncate;
 _ASSERT_MSG_SIZE(mess_lc_vfs_truncate);
 
@@ -1018,7 +1092,11 @@ typedef struct {
 	vir_bytes label;
 	size_t labellen;
 
+#ifdef __LP64__
+	uint8_t padding[24];
+#else
 	uint8_t padding[40];
+#endif
 } mess_lc_vfs_umount;
 _ASSERT_MSG_SIZE(mess_lc_vfs_umount);
 

@@ -170,6 +170,15 @@ ordinary address above 4 GiB, native machine/signal/kernel-information
 data layouts and the historical clock offsets. The actual paging,
 timer, interrupt, signal and boot backends remain unported.
 
+Fifteen further libc-to-VFS payloads (file I/O, metadata, link paths,
+fcntl/ioctl, statvfs and unmount) use native addresses and lengths
+while preserving 32-bit file descriptors, flags and IDs, 64-bit
+file offsets/devices, and every i386 offset. There are now 51 actual
+payload layout checks (48 migrated, one previously native, two still
+incompatible) and 24 i386 production consumers compile. Mount and
+inline-path messages still require a separate protocol redesign;
+the full native message header remains unqualified.
+
 ## Proposed implementation order
 
 1. **Target and ABI:** keep i386 build/output unchanged; add missing
