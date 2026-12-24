@@ -706,6 +706,28 @@ usb2_decode_uac_type1_metadata(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+enum usb2_result
+usb2_uac_rate_advertised(const struct usb2_uac_type1_metadata *meta,
+    uint32_t hz, int *advertised)
+{
+	size_t i;
+	int found = 0;
+
+	if (!meta || !advertised || !hz ||
+	    meta->discrete_count > USB2_UAC_MAX_DISCRETE_RATES ||
+	    !meta->min_hz || meta->max_hz < meta->min_hz)
+		return USB2_INVALID;
+	if (!meta->discrete_count)
+		found = hz >= meta->min_hz && hz <= meta->max_hz;
+	else {
+		for (i = 0; i < meta->discrete_count; i++)
+			if (meta->discrete_hz[i] == hz)
+				found = 1;
+	}
+	*advertised = found;
+	return USB2_OK;
+}
+
 /* Decode the standard CDC Ethernet networking functional descriptor
  * without dereferencing any device string or applying any network setting.
  */
