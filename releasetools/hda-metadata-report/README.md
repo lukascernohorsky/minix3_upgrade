@@ -64,3 +64,10 @@ Use `./hda-metadata-report amp 80033f3f` for illustrative gain metadata.
 Bounds are quarter-decibel units relative to an advertised zero-dB
 position; a single fixed level is not evidence of absolute gain.
 No live device is queried or adjusted.
+
+Use `./hda-metadata-report pin-config 90100010` to describe a supplied
+Configuration Default word for a pin. Connectivity, raw location,
+device, connection, color, misc and association/sequence are distinct
+from capability flags in `pin`. The output is descriptive only;
+it does not establish a discovered or connected jack, a route, or a
+currently selected configuration.
