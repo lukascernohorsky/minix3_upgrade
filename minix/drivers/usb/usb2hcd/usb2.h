@@ -389,6 +389,15 @@ struct usb2_hid_boot_key_set {
 enum usb2_result usb2_hid_decode_boot_key_set(const uint8_t *, size_t,
 	struct usb2_hid_boot_key_set *);
 
+/* Descriptive difference between two supplied complete snapshots.
+ * Not input events; the caller must establish transport continuity. */
+struct usb2_hid_boot_key_difference {
+    uint8_t modifiers_added, modifiers_removed, added_count, removed_count;
+    uint8_t added[USB2_HID_BOOT_KEY_SLOTS], removed[USB2_HID_BOOT_KEY_SLOTS];
+};
+enum usb2_result usb2_hid_compare_boot_key_sets(const uint8_t *, size_t,
+    const uint8_t *, size_t, struct usb2_hid_boot_key_difference *);
+
 struct usb2_hid_boot_mouse {
 	uint8_t buttons;
 	int16_t dx, dy;

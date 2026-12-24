@@ -41,6 +41,7 @@ int main(void)
 	struct usb2_hid_boot_candidate candidate = { 0 };
 	struct usb2_hid_boot_keyboard keyboard = { 0 };
 	struct usb2_hid_boot_key_set keys = { 0 };
+	struct usb2_hid_boot_key_difference difference = { 0 };
 	unsigned i;
 	struct usb2_hid_boot_mouse mouse = { 0 };
 	struct usb2_hid_boot_mouse_metadata motion = { 0 };
@@ -91,6 +92,30 @@ int main(void)
 	    &keys) == USB2_TRANSFER && keys.count == USB2_HID_BOOT_KEY_SLOTS);
 	assert(usb2_hid_decode_boot_key_set(idle_key, sizeof(idle_key),
 	    &keys) == USB2_OK && keys.count == 0 && keys.modifiers == 0);
+    assert(usb2_hid_compare_boot_key_sets(idle_key, sizeof(idle_key),
+        held_keys, sizeof(held_keys), &difference) == USB2_OK);
+    assert(difference.modifiers_added == 2 && difference.modifiers_removed == 0 &&
+        difference.added_count == 2 && difference.removed_count == 0 &&
+        difference.added[0] == 4 && difference.added[1] == 5);
+    assert(usb2_hid_compare_boot_key_sets(held_keys, sizeof(held_keys),
+        reordered, sizeof(reordered), &difference) == USB2_OK);
+    assert(!difference.modifiers_added && !difference.modifiers_removed &&
+        !difference.added_count && !difference.removed_count);
+    assert(usb2_hid_compare_boot_key_sets(held_keys, sizeof(held_keys),
+        idle_key, sizeof(idle_key), &difference) == USB2_OK);
+    assert(difference.modifiers_removed == 2 && difference.removed_count == 2 &&
+        difference.removed[0] == 4 && difference.removed[1] == 5 &&
+        !difference.added_count);
+    assert(usb2_hid_compare_boot_key_sets(held_keys, sizeof(held_keys),
+        six_keys, sizeof(six_keys), &difference) == USB2_OK);
+    assert(difference.modifiers_removed == 2 && difference.added_count == 4 &&
+        !difference.removed_count);
+    for (i = 0; i < difference.added_count; i++)
+        assert(difference.added[i] == 6 + i);
+    /* A non-complete report must not imply any key transition. */
+    assert(usb2_hid_compare_boot_key_sets(held_keys, sizeof(held_keys),
+        rollover, sizeof(rollover), &difference) == USB2_TRANSFER);
+    assert(difference.added_count == 4 && difference.modifiers_removed == 2);
 	assert(usb2_hid_decode_boot_mouse(mouse_report, sizeof(mouse_report),
 	    &mouse) == USB2_OK);
 	assert(mouse.buttons == 1 && mouse.dx == 7 && mouse.dy == -12);
