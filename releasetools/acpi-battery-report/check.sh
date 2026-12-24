@@ -44,7 +44,33 @@ Nominal charge to historical full (s): unknown
 Historical full/design (%): unknown
 Present-power magnitude (uW): unknown
 Synthetic scalar metadata only; not measured hardware state or power policy.' ]
-[ "$("$report" --help)" = 'Usage: acpi-battery-report drain|charge|unknown' ]
+[ "$("$report" pair)" = 'Illustrative ACPI battery profile: pair
+Pack A capacity/rate units: mWh/mW
+Pack A historical last-full capacity: 50000
+Pack A remaining capacity: 40000
+Pack A remaining/full (%): 80
+Pack B capacity/rate units: mWh/mW
+Pack B historical last-full capacity: 20000
+Pack B remaining capacity: 5000
+Pack B remaining/full (%): 25
+Combined historical last-full energy (mWh): 70000
+Combined remaining energy (mWh): 45000
+Energy-weighted remaining/full (%): 64
+Synthetic independent pack snapshots only; not measured hardware, runtime or power policy.' ]
+[ "$("$report" pair-mixed)" = 'Illustrative ACPI battery profile: pair-mixed
+Pack A capacity/rate units: mWh/mW
+Pack A historical last-full capacity: 50000
+Pack A remaining capacity: 40000
+Pack A remaining/full (%): 80
+Pack B capacity/rate units: mAh/mA
+Pack B historical last-full capacity: 4400
+Pack B remaining capacity: 3300
+Pack B remaining/full (%): 75
+Combined historical last-full energy (mWh): unknown
+Combined remaining energy (mWh): unknown
+Energy-weighted remaining/full (%): unknown
+Synthetic independent pack snapshots only; not measured hardware, runtime or power policy.' ]
+[ "$("$report" --help)" = 'Usage: acpi-battery-report drain|charge|unknown|pair|pair-mixed' ]
 if "$report" other >/dev/null 2>&1; then
     exit 1
 else

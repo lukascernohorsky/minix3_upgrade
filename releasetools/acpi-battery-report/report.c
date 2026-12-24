@@ -44,10 +44,35 @@ value(const char *label, bool known, uint64_t number)
     else
         printf("%s: unknown\n", label);
 }
+static int
+show_pair(bool mixed)
+{
+    const struct acpi_battery_observations a = {0,1,50000,40000,12000,11200};
+    const struct acpi_battery_observations b = {0,0,20000,5000,0,7400};
+    const struct acpi_battery_observations charge_units = {1,0,4400,3300,0,11200};
+    struct acpi_battery_metadata first = acpi_battery_normalize(&a);
+    struct acpi_battery_metadata second = acpi_battery_normalize(mixed ? &charge_units : &b);
+    struct acpi_battery_energy_pair pair = acpi_battery_energy_pair_summary(&first, &second);
+
+    printf("Illustrative ACPI battery profile: %s\n", mixed ? "pair-mixed" : "pair");
+    printf("Pack A capacity/rate units: %s\n", unit_name(first.unit));
+    value("Pack A historical last-full capacity", first.last_full.known, first.last_full.value);
+    value("Pack A remaining capacity", first.remaining.known, first.remaining.value);
+    value("Pack A remaining/full (%)", first.percent_known, first.percent);
+    printf("Pack B capacity/rate units: %s\n", unit_name(second.unit));
+    value("Pack B historical last-full capacity", second.last_full.known, second.last_full.value);
+    value("Pack B remaining capacity", second.remaining.known, second.remaining.value);
+    value("Pack B remaining/full (%)", second.percent_known, second.percent);
+    value("Combined historical last-full energy (mWh)", pair.known, pair.last_full_mwh);
+    value("Combined remaining energy (mWh)", pair.known, pair.remaining_mwh);
+    value("Energy-weighted remaining/full (%)", pair.known, pair.percent);
+    puts("Synthetic independent pack snapshots only; not measured hardware, runtime or power policy.");
+    return ferror(stdout) ? 1 : 0;
+}
 static void
 usage(FILE *stream)
 {
-    fprintf(stream, "Usage: acpi-battery-report drain|charge|unknown\n");
+    fprintf(stream, "Usage: acpi-battery-report drain|charge|unknown|pair|pair-mixed\n");
 }
 int
 main(int argc, char **argv)
@@ -63,6 +88,10 @@ main(int argc, char **argv)
         usage(stdout);
         return 0;
     }
+    if (argc == 2 && !strcmp(argv[1], "pair"))
+        return show_pair(false);
+    if (argc == 2 && !strcmp(argv[1], "pair-mixed"))
+        return show_pair(true);
     if (argc == 2) {
         for (i = 0; i < sizeof(profiles)/sizeof(profiles[0]); i++) {
             if (!strcmp(argv[1], profiles[i].name)) {

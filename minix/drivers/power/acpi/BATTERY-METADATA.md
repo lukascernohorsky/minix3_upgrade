@@ -72,8 +72,9 @@ identity. The helper does not infer presence, wiring, flow, runtime or
 power policy. It accepts no hardware handle.
 
 The [offline battery report](../../../../releasetools/acpi-battery-report/README.md)
-shows the same helper results for fixed illustrative snapshots; it
-accesses no devices and is not installed with MINIX.
+shows the same helper results for fixed illustrative snapshots, including
+an energy-weighted pair and a mixed-unit pair with unknown combined
+values. It accesses no devices and is not installed with MINIX.
 
 Independent implementation follows the factual scalar fields in
 [ACPI specification 6.5 chapter 10](https://uefi.org/specs/ACPI/6.5/10_Power_Source_and_Power_Meter_Devices.html)
