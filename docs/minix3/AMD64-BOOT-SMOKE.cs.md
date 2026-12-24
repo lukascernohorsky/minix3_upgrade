@@ -516,7 +516,8 @@ Společný cíl bmake sestavuje existující C funkce `wcschr`, `wcsrchr`,
 `wmemchr`, `wmemcmp`, `wcscmp`, `wcsncmp`, `wcslen`, `wcsspn`, `wcsstr`, `wcscspn` a `wcspbrk`
 proti skutečným cílovým hlavičkám. Archiv obsahuje přenositelný C `memset`
 a dalších pět existujících funkcí: `wcscpy`, `wcsncpy`, `wcscat`, `wcsncat`, `wmemset`.
-Řeší závislosti `wcsstr` a `wcscspn` na `wcslen` a `wcspbrk` na `wcschr`.
+Dále zahrnuje `wcslcpy`, `wcslcat`, `wmemmove` a přenositelný C `memmove`.
+Řeší závislosti `wcslcat` na `wcslen`, `wmemmove` na `memmove` a `wcsstr` a `wcscspn` na `wcslen` a `wcspbrk` na `wcschr`.
 
 ```sh
 mkdir -p ../obj.libc-wsearch
@@ -524,12 +525,12 @@ sh releasetools/build_x86_libc_wsearch.sh both ../obj.libc-wsearch
 sh releasetools/test_x86_libc_wsearch.sh
 ```
 
-Každý archiv obsahuje sedmnáct cílových objektů pro daný model. Typovaný test
+Každý archiv obsahuje dvacet jedna cílových objektů pro daný model. Typovaný test
 ověřuje cílové `size_t` a 32bitové `wchar_t`; relokovatelný link pouze
-z archivu vyřeší všech sedmnáct veřejných funkcí včetně přímo odkazovaného `memset`.
+z archivu vyřeší všech dvacet jedna veřejných funkcí včetně přímo odkazovaného `memset`.
 Překladač může nulování filtru vložit přímo nebo odkázat na `memset` z archivu;
 nesouvisející importy jsou nadále zakázány. Ověřuje se také běžné kopírování,
-zřetězení, nulová délka a doplnění nulami u širokých znaků. Samostatný funkční test na hostiteli amd64
+zřetězení, nulová délka, doplnění nulami a přesun překrývajících se polí. Samostatný funkční test na hostiteli amd64
 běžně vyhledává a porovnává široké řetězce a pole s již slinkovanou
 cílovou implementací. Sestavení a link ELF32 se ověřují samostatně.
 Nejde o kvalifikaci guest userspace ani celého vydání libc.

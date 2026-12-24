@@ -529,7 +529,8 @@ The shared bmake target builds the existing C routines `wcschr`, `wcsrchr`,
 `wmemchr`, `wmemcmp`, `wcscmp`, `wcsncmp`, `wcslen`, `wcsspn`, `wcsstr`, `wcscspn` and `wcspbrk`
 against actual target headers. The archive includes the portable C `memset`
 leaf and five additional existing functions: `wcscpy`, `wcsncpy`, `wcscat`, `wcsncat`, `wmemset`.
-It resolves `wcsstr` and `wcscspn` to `wcslen`, and `wcspbrk` to `wcschr`.
+It also includes `wcslcpy`, `wcslcat`, `wmemmove` and portable C `memmove`.
+It resolves `wcslcat` to `wcslen`, `wmemmove` to `memmove`, and `wcsstr` and `wcscspn` to `wcslen`, and `wcspbrk` to `wcschr`.
 
 ```sh
 mkdir -p ../obj.libc-wsearch
@@ -537,12 +538,12 @@ sh releasetools/build_x86_libc_wsearch.sh both ../obj.libc-wsearch
 sh releasetools/test_x86_libc_wsearch.sh
 ```
 
-The two model-specific archives each contain seventeen target objects. The typed
+The two model-specific archives each contain twenty-one target objects. The typed
 consumer validates the target `size_t` and 32-bit `wchar_t` and resolves
-all seventeen public names, including `memset` directly, in an archive-only relocatable link.
+all twenty-one public names, including `memset` directly, in an archive-only relocatable link.
 The compiler may inline the fixed-size bloom-filter zeroing or reference the
 archive's `memset`; unrelated imports remain forbidden. Ordinary wide copying, concatenation, zero
-length and padding cases are checked as well. A separate amd64-host
+length, padding and overlapping moves are checked as well. A separate amd64-host
 functional test checks ordinary wide-string and wide-array searches and comparisons using
 the already linked target implementation. ELF32 compilation and link are
 verified separately. This does not qualify a guest userspace or full libc.

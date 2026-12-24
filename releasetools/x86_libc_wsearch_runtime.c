@@ -21,6 +21,11 @@ extern wchar_t *(*const libc_wsearch_test_cat)(wchar_t *, const wchar_t *);
 extern wchar_t *(*const libc_wsearch_test_ncat)(wchar_t *, const wchar_t *, size_t);
 extern wchar_t *(*const libc_wsearch_test_wfill)(wchar_t *, wchar_t, size_t);
 
+extern size_t (*const libc_wsearch_test_lcopy)(wchar_t *, const wchar_t *, size_t);
+extern size_t (*const libc_wsearch_test_lcat)(wchar_t *, const wchar_t *, size_t);
+extern wchar_t *(*const libc_wsearch_test_wmove)(wchar_t *, const wchar_t *, size_t);
+extern void *(*const libc_wsearch_test_move)(void *, const void *, size_t);
+
 int main(void)
 {
     const wchar_t value[] = L"MINIM";
@@ -133,5 +138,40 @@ int main(void)
         buffer[3] != 0x20ac || buffer[4] != L'X' ||
         libc_wsearch_test_wfill(buffer, L'Z', 0) != buffer || buffer[0] != L'M')
         return 17;
+    if (libc_wsearch_test_wfill(buffer, L'X', 8) != buffer ||
+        libc_wsearch_test_lcopy(buffer, unicode, 8) != 3 ||
+        libc_wsearch_test_compare(buffer, unicode, 4) != 0 || buffer[4] != L'X' ||
+        libc_wsearch_test_lcopy(buffer, L"ABCDE", 3) != 5 ||
+        libc_wsearch_test_strcmp(buffer, L"AB") != 0 ||
+        libc_wsearch_test_lcopy(buffer, L"XYZ", 0) != 3 ||
+        libc_wsearch_test_strcmp(buffer, L"AB") != 0 ||
+        libc_wsearch_test_lcopy(buffer, L"Q", 1) != 1 || buffer[0] != 0)
+        return 18;
+    if (libc_wsearch_test_lcopy(buffer, L"AB", 8) != 2 ||
+        libc_wsearch_test_lcat(buffer, L"C", 8) != 3 ||
+        libc_wsearch_test_strcmp(buffer, L"ABC") != 0 ||
+        libc_wsearch_test_lcat(buffer, L"DEFG", 5) != 7 ||
+        libc_wsearch_test_strcmp(buffer, L"ABCD") != 0 ||
+        libc_wsearch_test_lcat(buffer, L"XYZ", 0) != 3 ||
+        libc_wsearch_test_strcmp(buffer, L"ABCD") != 0 ||
+        libc_wsearch_test_lcat(buffer, empty, 8) != 4)
+        return 19;
+    wchar_t moving[] = L"ABCDE";
+    if (libc_wsearch_test_wmove(moving + 1, moving, 4) != moving + 1 ||
+        libc_wsearch_test_strcmp(moving, L"AABCD") != 0 ||
+        libc_wsearch_test_wmove(moving, moving + 1, 4) != moving ||
+        libc_wsearch_test_strcmp(moving, L"ABCDD") != 0 ||
+        libc_wsearch_test_wmove(moving, moving + 1, 0) != moving ||
+        libc_wsearch_test_wmove(moving, moving, 5) != moving)
+        return 20;
+    unsigned char moving_bytes[] = {1, 2, 3, 4, 5};
+    if (libc_wsearch_test_move(moving_bytes + 1, moving_bytes, 4) != moving_bytes + 1 ||
+        moving_bytes[0] != 1 || moving_bytes[1] != 1 ||
+        moving_bytes[2] != 2 || moving_bytes[3] != 3 || moving_bytes[4] != 4 ||
+        libc_wsearch_test_move(moving_bytes, moving_bytes + 1, 4) != moving_bytes ||
+        moving_bytes[0] != 1 || moving_bytes[1] != 2 ||
+        moving_bytes[2] != 3 || moving_bytes[3] != 4 ||
+        libc_wsearch_test_move(moving_bytes, moving_bytes, 0) != moving_bytes)
+        return 21;
     return 0;
 }

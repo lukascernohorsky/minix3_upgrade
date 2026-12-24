@@ -22,3 +22,7 @@ wchar_t *(*const libc_wsearch_test_ncopy)(wchar_t *, const wchar_t *, size_t) = 
 wchar_t *(*const libc_wsearch_test_cat)(wchar_t *, const wchar_t *) = wcscat;
 wchar_t *(*const libc_wsearch_test_ncat)(wchar_t *, const wchar_t *, size_t) = wcsncat;
 wchar_t *(*const libc_wsearch_test_wfill)(wchar_t *, wchar_t, size_t) = wmemset;
+size_t (*const libc_wsearch_test_lcopy)(wchar_t *, const wchar_t *, size_t) = wcslcpy;
+size_t (*const libc_wsearch_test_lcat)(wchar_t *, const wchar_t *, size_t) = wcslcat;
+wchar_t *(*const libc_wsearch_test_wmove)(wchar_t *, const wchar_t *, size_t) = wmemmove;
+void *(*const libc_wsearch_test_move)(void *, const void *, size_t) = memmove;
