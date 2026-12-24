@@ -15,6 +15,12 @@ extern wchar_t *(*const libc_wsearch_test_break)(const wchar_t *, const wchar_t 
 
 extern void *(*const libc_wsearch_test_memset)(void *, int, size_t);
 
+extern wchar_t *(*const libc_wsearch_test_copy)(wchar_t *, const wchar_t *);
+extern wchar_t *(*const libc_wsearch_test_ncopy)(wchar_t *, const wchar_t *, size_t);
+extern wchar_t *(*const libc_wsearch_test_cat)(wchar_t *, const wchar_t *);
+extern wchar_t *(*const libc_wsearch_test_ncat)(wchar_t *, const wchar_t *, size_t);
+extern wchar_t *(*const libc_wsearch_test_wfill)(wchar_t *, wchar_t, size_t);
+
 int main(void)
 {
     const wchar_t value[] = L"MINIM";
@@ -99,5 +105,33 @@ int main(void)
         bytes[3] != 0x5a || bytes[4] != 0x5a || bytes[5] != 6 ||
         libc_wsearch_test_memset(bytes, 0, 0) != bytes || bytes[0] != 1)
         return 12;
+    wchar_t buffer[8] = {L'X', L'X', L'X', L'X', L'X', L'X', L'X', L'X'};
+    if (libc_wsearch_test_copy(buffer, unicode) != buffer ||
+        libc_wsearch_test_compare(buffer, unicode, 4) != 0 || buffer[4] != L'X' ||
+        libc_wsearch_test_copy(buffer, empty) != buffer || buffer[0] != 0)
+        return 13;
+    if (libc_wsearch_test_wfill(buffer, L'X', 8) != buffer ||
+        libc_wsearch_test_ncopy(buffer, L"AB", 5) != buffer ||
+        buffer[0] != L'A' || buffer[1] != L'B' ||
+        buffer[2] != 0 || buffer[3] != 0 || buffer[4] != 0 || buffer[5] != L'X' ||
+        libc_wsearch_test_ncopy(buffer, L"CD", 0) != buffer || buffer[0] != L'A')
+        return 14;
+    if (libc_wsearch_test_wfill(buffer, L'X', 8) != buffer ||
+        libc_wsearch_test_ncopy(buffer, L"ABCD", 2) != buffer ||
+        buffer[0] != L'A' || buffer[1] != L'B' || buffer[2] != L'X')
+        return 15;
+    if (libc_wsearch_test_copy(buffer, L"M") != buffer ||
+        libc_wsearch_test_cat(buffer, L"I") != buffer ||
+        libc_wsearch_test_ncat(buffer, L"NIX", 2) != buffer ||
+        libc_wsearch_test_ncat(buffer, L"Z", 0) != buffer ||
+        libc_wsearch_test_cat(buffer, empty) != buffer ||
+        libc_wsearch_test_ncat(buffer, L"X", 3) != buffer ||
+        libc_wsearch_test_strcmp(buffer, L"MINIX") != 0)
+        return 16;
+    if (libc_wsearch_test_wfill(buffer + 1, 0x20ac, 3) != buffer + 1 ||
+        buffer[0] != L'M' || buffer[1] != 0x20ac || buffer[2] != 0x20ac ||
+        buffer[3] != 0x20ac || buffer[4] != L'X' ||
+        libc_wsearch_test_wfill(buffer, L'Z', 0) != buffer || buffer[0] != L'M')
+        return 17;
     return 0;
 }

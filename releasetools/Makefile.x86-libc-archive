@@ -49,7 +49,9 @@ LIBC_SRCS=common/lib/libc/string/strnlen.c lib/libc/string/wcsnlen.c
 LIBC_SRCS=lib/libc/string/wcschr.c lib/libc/string/wcsrchr.c lib/libc/string/wmemchr.c \
     lib/libc/string/wmemcmp.c lib/libc/string/wcscmp.c lib/libc/string/wcsncmp.c \
     lib/libc/string/wcslen.c lib/libc/string/wcsspn.c lib/libc/string/wcsstr.c \
-    lib/libc/string/wcscspn.c lib/libc/string/wcspbrk.c common/lib/libc/string/memset.c
+    lib/libc/string/wcscspn.c lib/libc/string/wcspbrk.c common/lib/libc/string/memset.c \
+    lib/libc/string/wcscpy.c lib/libc/string/wcsncpy.c lib/libc/string/wcscat.c \
+    lib/libc/string/wcsncat.c lib/libc/string/wmemset.c
 .elif ${COHORT} == "swab"
 LIBC_SRCS=lib/libc/string/swab.c
 .elif ${COHORT} == "magnitude"
