@@ -180,3 +180,9 @@ The independent experimental i386 build on FreeBSD 15.1 amd64 is
 described in [BUILD](BUILD.md#experimental-native-freebsd-host-build).
 It is opt-in and does not change the qualified 19-job Ubuntu reference
 or establish FreeBSD host build success before real execution.
+
+## Debian 13 host build
+
+The opt-in Debian 13 amd64 userspace build shares the i386 build
+stages with FreeBSD; see [BUILD](BUILD.md#experimental-debian-13-host-build).
+It does not change the Ubuntu end-to-end workflow.

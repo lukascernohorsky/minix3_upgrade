@@ -1,0 +1,46 @@
+name: MINIX Debian 13 host build
+on:
+  push:
+    branches: [test/debian-host]
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Debian 13 host build stage (i386 MINIX target)
+        type: choice
+        options: [bootstrap, tools, release]
+        default: tools
+        required: true
+permissions:
+  contents: read
+jobs:
+  debian-i386-host:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[minix-debian]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    container:
+      image: debian:13
+    env:
+      MINIX_DEBIAN_SCOPE: ${{ inputs.scope || 'tools' }}
+      MINIX_SOURCE_SHA: ${{ github.sha }}
+    defaults:
+      run:
+        shell: sh
+    steps:
+      - name: Install Debian build prerequisites
+        run: |
+          set -eu
+          apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+          DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends git ca-certificates curl build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev perl xz-utils bzip2 binutils file util-linux passwd
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build i386 MINIX in Debian userspace
+        run: |
+          set -eu
+          printf 'Source SHA: %s\n' "$MINIX_SOURCE_SHA"
+          useradd -m -s /bin/sh minixci
+          chown -R minixci:minixci .
+          MINIX_DEBIAN_WORK_ROOT=$(mktemp -d /var/tmp/minix-debian.XXXXXX)
+          trap 'rm -rf "$MINIX_DEBIAN_WORK_ROOT"' EXIT
+          chown minixci:minixci "$MINIX_DEBIAN_WORK_ROOT"
+          runuser -u minixci -- env HOME=/home/minixci MINIX_DEBIAN_WORK_ROOT="$MINIX_DEBIAN_WORK_ROOT" sh releasetools/test_debian_host_build.sh "$MINIX_DEBIAN_SCOPE"

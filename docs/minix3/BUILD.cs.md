@@ -151,3 +151,32 @@ tools či release. Používá připnutou
 Viz [FreeBSD Handbook](https://docs.freebsd.org/en/books/handbook/ports/).
 Nativní sestavení na FreeBSD bude potvrzeno až reálným výsledkem CI;
 ověřeným referenčním hostem zůstává Ubuntu 24.04.
+
+## Experimentální sestavení na Debianu 13
+
+Samostatná úloha pro uživatelské prostředí Debian 13 amd64 cílí na MINIX
+i386. V CI běží v oficiálním kontejneru Debianu na Ubuntu runneru se
+sdíleným linuxovým jádrem. Nejde o VM Debianu, boot MINIXu ani release
+MINIXu amd64. V dočasném checkoutu na Debianu nainstalujte:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y git ca-certificates curl build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev perl xz-utils bzip2 binutils file
+```
+
+Jako běžný uživatel spusťte stejné tři úrovně jako na FreeBSD:
+
+```sh
+sh releasetools/test_debian_host_build.sh bootstrap
+sh releasetools/test_debian_host_build.sh tools
+sh releasetools/test_debian_host_build.sh release
+```
+
+Společný shellový skript používá unikátní dočasný výstup; volitelně
+nastavte `MINIX_DEBIAN_WORK_ROOT`. Release stahuje zdrojové archivy do
+dočasného checkoutu. Push do `test/debian-host` vyžaduje marker
+`[minix-debian]` a výchozí úrovní je tools. Ruční výběr úrovně bude
+možný po začlenění workflow do výchozí větve. Běžné draft a master push
+tuto úlohu nespouštějí. Bootstrap je samostatná kontrola; toolchain
+a release vyžadují skutečné ověření. Referencí pro plné sestavení a
+boot zůstává Ubuntu 24.04.

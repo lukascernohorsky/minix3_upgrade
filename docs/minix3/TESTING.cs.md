@@ -180,3 +180,9 @@ Samostatný experimentální build MINIX i386 na FreeBSD 15.1 amd64
 popisuje [BUILD](BUILD.cs.md#experimentální-nativní-sestavení-na-hostu-freebsd).
 Je volitelný, nemění ověřených 19 úloh Ubuntu a úspěšnost nativního
 sestavení na FreeBSD potvrzuje až skutečný běh.
+
+## Sestavení na Debianu 13
+
+Volitelná úloha pro prostředí Debian 13 amd64 sdílí fáze i386 buildu
+s FreeBSD; viz [BUILD](BUILD.cs.md#experimentální-sestavení-na-debianu-13).
+Nemění koncové testy na Ubuntu.

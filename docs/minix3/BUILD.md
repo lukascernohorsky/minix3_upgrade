@@ -151,3 +151,32 @@ bootstrap, tools or release. It uses the already pinned
 see the [FreeBSD package handbook](https://docs.freebsd.org/en/books/handbook/ports/)
 for host package setup. Native FreeBSD build success is not claimed
 until actual CI completes. Ubuntu 24.04 remains the qualified reference.
+
+## Experimental Debian 13 host build
+
+The independent Debian 13 amd64 userspace lane targets MINIX i386. In CI
+it runs in the official Debian container on an Ubuntu runner with a
+shared Linux kernel. It is not a Debian VM, a guest boot or an amd64
+MINIX release. On a disposable Debian checkout, install:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y git ca-certificates curl build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev perl xz-utils bzip2 binutils file
+```
+
+As a regular user run the same three stages as for FreeBSD:
+
+```sh
+sh releasetools/test_debian_host_build.sh bootstrap
+sh releasetools/test_debian_host_build.sh tools
+sh releasetools/test_debian_host_build.sh release
+```
+
+The shared shell implementation uses unique temporary output; optionally
+set `MINIX_DEBIAN_WORK_ROOT`. The release step fetches source archives
+in the disposable checkout. A push to `test/debian-host` needs the explicit
+`[minix-debian]` marker and defaults to tools. Manual scope selection is
+available once the workflow is on the default branch. Ordinary draft and
+master pushes do not launch this lane. Debian 13 bootstrap is a separate
+gate; tools and release require actual qualification. Ubuntu 24.04 remains
+the qualified full build and boot reference.
