@@ -51,6 +51,9 @@ _Static_assert(sizeof(((struct elantech_legacy_bounds *)0)->x_min) == 2,
 _Static_assert(sizeof(((struct elantech_legacy_position *)0)->x) == 2 &&
     sizeof(((struct elantech_legacy_position *)0)->y) == 2,
     "normalized coordinate width");
+_Static_assert(sizeof(((struct elantech_legacy_displacement *)0)->dx) == 4 &&
+    sizeof(((struct elantech_legacy_displacement *)0)->dy) == 4,
+    "signed calibrated difference width");
 C_TYPES
 
 compile_target()

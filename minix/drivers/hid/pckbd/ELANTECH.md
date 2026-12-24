@@ -31,6 +31,13 @@ position. This is a local MINIX normalization policy, not a NetBSD-derived
 physical range or an input event; the physical Eee calibration is still
 unverified.
 
+Two independently supplied one-contact observations in the same explicit
+bounds can also be compared on the calibrated software scale. Their
+signed per-axis difference lies in -65535..65535; zero is a valid result.
+Unavailable positions leave the output unchanged. This diagnostic pair
+comparison does not imply continuity, movement, a gesture, a physical
+distance, time interval or an input event.
+
 The ordinary fixture runs on a 64-bit x86 host. The same entry point checks
 real MINIX-header i386 UP/SMP ELF32 objects and numeric field widths:
 ```sh

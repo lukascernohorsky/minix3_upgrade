@@ -51,4 +51,15 @@ bool elantech_legacy_normalize_position(
     const struct elantech_legacy_bounds *bounds,
     struct elantech_legacy_position *position);
 
+/* Difference between two independently supplied calibrated observations.
+ * Neither continuity of contact nor a movement event is inferred. */
+struct elantech_legacy_displacement {
+    int32_t dx, dy;
+};
+bool elantech_legacy_measure_displacement(
+    const struct elantech_legacy_sample *first,
+    const struct elantech_legacy_sample *second,
+    const struct elantech_legacy_bounds *bounds,
+    struct elantech_legacy_displacement *displacement);
+
 #endif
