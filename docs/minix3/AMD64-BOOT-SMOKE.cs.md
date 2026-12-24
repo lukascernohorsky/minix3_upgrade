@@ -608,3 +608,10 @@ Původní i386 profilovací objekt se ověřuje samostatně.
 
 Jde o překlad a částečný link; nikoli spuštění nativního procesu,
 profilovací variantu AMD64 nebo celý link programu v cílovém MINIXu.
+Stejný test generuje nativní identifikační konstanty pomocí nástroje
+genassym a manifestu CSU z repozitáře, překládá existující crti, crtn,
+crtbegin, crtbeginS, crtend a sysident pro oba modely a částečně propojuje
+obě běžné startovací varianty. Symboly init/fini a seznamu konstruktorů
+se vyřeší interně, DSO handle má cílovou šířku ukazatele a skutečná
+identifikační ELF poznámka MINIXu je přítomna. Test nespouští program
+ani sdílenou knihovnu v cílovém systému.

@@ -54,6 +54,48 @@ for bits in 32 64; do
     done
     awk '$1=="___start" && $2=="U" {bad=1} END {exit bad}' "$work/symbols"
     echo "PASS: ELF$bits actual crt0 relocatable link and native-width startup globals"
+
+    # Generate the identification constants using the same in-tree tool
+    # and source manifest used by the production CSU Makefile.
+    sh usr.bin/genassym/genassym.sh -- "${CC:-cc}" "-m$bits" \
+        -ffreestanding -fno-builtin -nostdinc \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE "-DELFSIZE=$bits" \
+        "-I$work/inc$bits" -Iminix/include -Iinclude -Isys -Icommon/include \
+        < lib/csu/common/sysident_assym.cf > "$work/inc$bits/sysident_assym.h"
+    test -s "$work/inc$bits/sysident_assym.h"
+    for obj in crti crtbegin crtend crtn; do
+        compile -c "lib/csu/arch/$model/$obj.S" -o "$work/$obj.$bits.o"
+        check_object "$work/$obj.$bits.o"
+    done
+    compile -DSHARED -fPIC -c "lib/csu/arch/$model/crtbegin.S" \
+        -o "$work/crtbeginS.$bits.o"
+    check_object "$work/crtbeginS.$bits.o"
+    compile -c lib/csu/common/sysident.S -o "$work/sysident.$bits.o"
+    check_object "$work/sysident.$bits.o"
+    "${READELF:-readelf}" -n "$work/sysident.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    for begin in crtbegin crtbeginS; do
+        # The production order places the init/fini prologue before the
+        # constructor/destructor object and the epilogue last.
+        "${LD:-ld}" -m "$ldmodel" -r "$work/crt0.$bits.o" \
+            "$work/crti.$bits.o" "$work/$begin.$bits.o" \
+            "$work/crtend.$bits.o" "$work/crtn.$bits.o" \
+            -o "$work/csu-$begin.$bits.o"
+        check_object "$work/csu-$begin.$bits.o"
+        "${READELF:-readelf}" -n "$work/csu-$begin.$bits.o" > "$work/notes"
+        grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+        "${NM:-nm}" -g -P "$work/csu-$begin.$bits.o" > "$work/symbols"
+        for sym in _init _fini; do
+            awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$work/symbols"
+        done
+        awk '$1=="__CTOR_LIST_END__" && $2=="D" {ok=1} END {exit !ok}' "$work/symbols"
+        "${READELF:-readelf}" -sW "$work/csu-$begin.$bits.o" > "$work/elf-symbols"
+        awk -v width="$width" \
+            '$8=="__dso_handle" && $3==width && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' \
+            "$work/elf-symbols"
+        awk '$2=="U" && ($1=="_init" || $1=="_fini" || $1=="___start" || $1=="__CTOR_LIST_END__") {bad=1} END {exit bad}' "$work/symbols"
+        echo "PASS: ELF$bits full ordinary CSU object set ($begin) partial link and MINIX ELF note"
+    done
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
             -c lib/csu/common/crt0-common.c -o "$work/gcrt0-common.32.o"

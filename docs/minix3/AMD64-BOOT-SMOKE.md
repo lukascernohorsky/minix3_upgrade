@@ -622,3 +622,10 @@ existing i386 profiling startup object also compiles.
 
 This qualifies compilation and partial linking only, not a native guest
 process, AMD64 profiling or a complete target program link.
+The same test now generates the native identification constants using the
+in-tree genassym tool and CSU manifest, compiles the existing crti, crtn,
+crtbegin, crtbeginS, crtend and sysident objects on both models and partially
+links each ordinary startup variant. The init/fini and constructor-list
+symbols resolve internally, the DSO handle has target pointer width, and
+the real MINIX ELF identification note is present. No guest program or
+shared library is executed by these checks.
