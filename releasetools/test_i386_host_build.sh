@@ -2,11 +2,11 @@
 # Experimental host cross build; i386 target only. No image or VM boot.
 set -eu
 cd "$(dirname "$0")/.."
-usage() { echo "usage: $0 freebsd|debian bootstrap|tools|release" >&2; }
+usage() { echo "usage: $0 freebsd|debian preflight|bootstrap|tools|release" >&2; }
 [ "$#" -eq 2 ] || { usage; exit 2; }
 host=$1
 mode=$2
-case "$mode" in bootstrap|tools|release) :;; *) usage; exit 2;; esac
+case "$mode" in preflight|bootstrap|tools|release) :;; *) usage; exit 2;; esac
 [ "$(id -u)" -ne 0 ] || { echo 'Run the build as a regular user.' >&2; exit 2; }
 export LC_ALL=C TZ=UTC
 case "$host" in
@@ -30,13 +30,67 @@ debian)
     ;;
 *) usage; exit 2;;
 esac
-cc --version
 if command -v git >/dev/null 2>&1 && [ -e .git ]; then git rev-parse HEAD; fi
 [ -d "$root" ] && [ -w "$root" ] || { echo 'Build output directory is not writable.' >&2; exit 2; }
 df -h . "$root"
 work=$(mktemp -d "$root/.minix-$host-build.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
+# Test the default native host compilers before expensive cross builds.
+# This stage tests the host userspace and executable temporary filesystem.
+need_command()
+{
+    command -v "$1" >/dev/null 2>&1 ||
+        { printf 'Missing host command for %s: %s\n' "$mode" "$1" >&2; exit 2; }
+}
+for tool in cc readelf; do need_command "$tool"; done
+cc --version
+if [ "$mode" != bootstrap ]; then
+    need_command c++
+    c++ --version
+fi
+if [ "$mode" = release ]; then
+    for tool in curl patch tar; do need_command "$tool"; done
+    case "$host" in freebsd) need_command sha256;; debian) need_command sha256sum;; esac
+fi
+check_host_elf64()
+{
+    readelf -h "$1" > "$work/native-header"
+    grep -Eq 'Class:[[:space:]]+ELF64' "$work/native-header"
+}
+sh build.sh --shelltest
+cat > "$work/host-c.c" <<'EOF'
+#include <stdio.h>
+int main(void)
+{
+    if (sizeof(void *) != 8)
+        return 1;
+    puts("MINIX_HOST_NATIVE_C_OK");
+    return 0;
+}
+EOF
+cc -std=c99 -Wall -Wextra -Werror "$work/host-c.c" -o "$work/host-c"
+check_host_elf64 "$work/host-c"
+[ "$("$work/host-c")" = MINIX_HOST_NATIVE_C_OK ]
+if [ "$mode" != bootstrap ]; then
+    cat > "$work/host-cxx.cc" <<'EOF'
+#include <iostream>
+#include <vector>
+int main()
+{
+    std::vector<int> values(2, 21);
+    if (sizeof(void *) != 8 || values[0] + values[1] != 42)
+        return 1;
+    std::cout << "MINIX_HOST_NATIVE_CXX_OK\n";
+    return 0;
+}
+EOF
+    c++ -std=c++11 -Wall -Wextra -Werror "$work/host-cxx.cc" -o "$work/host-cxx"
+    check_host_elf64 "$work/host-cxx"
+    [ "$("$work/host-cxx")" = MINIX_HOST_NATIVE_CXX_OK ]
+fi
+printf 'PASS: %s native prerequisites for %s (not MINIX target build)\n' "$host" "$mode"
+[ "$mode" != preflight ] || exit 0
 host_build()
 {
     sh build.sh -m i386 -a i386 -U -u -j 2 \
@@ -55,6 +109,7 @@ host_build makewrapper
 nbmake="$work/tools/bin/nbmake"
 wrapper="$work/tools/bin/nbmake-i386"
 test -x "$nbmake"; test -x "$wrapper"
+check_host_elf64 "$nbmake"
 "$nbmake" -r -f /dev/null -V .MAKE.VERSION
 [ "$("$wrapper" -V MACHINE)" = i386 ]
 [ "$("$wrapper" -V MACHINE_ARCH)" = i386 ]

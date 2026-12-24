@@ -7,7 +7,7 @@ on:
       scope:
         description: Native FreeBSD host build stage (i386 MINIX target)
         type: choice
-        options: [bootstrap, tools, release]
+        options: [preflight, bootstrap, tools, release]
         default: tools
         required: true
 permissions:

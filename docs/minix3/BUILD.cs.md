@@ -129,13 +129,14 @@ pkg install bash curl gmake bison flex gawk texinfo gmp mpfr mpc binutils perl5 
 Jako běžný uživatel spusťte jednu z postupně náročnějších kontrol:
 
 ```sh
+sh releasetools/test_freebsd_host_build.sh preflight
 sh releasetools/test_freebsd_host_build.sh bootstrap
 sh releasetools/test_freebsd_host_build.sh tools
 sh releasetools/test_freebsd_host_build.sh release
 ```
 
-První sestaví nativní nbmake a ověří wrapper i386. Druhá navíc skutečně
-sestaví křížový toolchain a přeloží cílový objekt ELF32. Třetí navíc
+Preflight sestaví a spustí nativní C/C++ programy, ověří ELF64, shell a dočasný adresář. Bootstrap sestaví nativní nbmake a ověří wrapper i386. Úroveň tools navíc skutečně
+sestaví křížový toolchain a přeloží cílový objekt ELF32. Release navíc
 sestaví a ověří i386 jádro, /bin/sh a instalační sady; nevytváří
 bootovací obraz ani nespouští MINIX. Výstupy jsou v izolovaném
 dočasném adresáři, který se odstraní. Release stahuje zdrojové archivy
@@ -145,7 +146,7 @@ přes `MINIX_FREEBSD_WORK_ROOT`.
 GitHub Actions má samostatnou FreeBSD host úlohu pro větev
 `test/freebsd-host` s výslovným markerem commitu `[minix-freebsd]`
 (spouští pouze tools). Běžné draft a master push ji nespouštějí.
-Jakmile je workflow ve výchozí větvi, je možné ručně vybrat bootstrap,
+Jakmile je workflow ve výchozí větvi, je možné ručně vybrat preflight, bootstrap,
 tools či release. Používá připnutou
 [FreeBSD VM akci](https://github.com/vmactions/freebsd-vm/blob/811efaaac0668df8bfb8308c3ec997b5ab50037b/action.yml).
 Viz [FreeBSD Handbook](https://docs.freebsd.org/en/books/handbook/ports/).
@@ -164,13 +165,16 @@ sudo apt-get update
 sudo apt-get install -y git ca-certificates curl build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev perl xz-utils bzip2 binutils file
 ```
 
-Jako běžný uživatel spusťte stejné tři úrovně jako na FreeBSD:
+Jako běžný uživatel spusťte stejné čtyři úrovně jako na FreeBSD:
 
 ```sh
+sh releasetools/test_debian_host_build.sh preflight
 sh releasetools/test_debian_host_build.sh bootstrap
 sh releasetools/test_debian_host_build.sh tools
 sh releasetools/test_debian_host_build.sh release
 ```
+
+Preflight ověřuje pouze výchozí nativní překladače C/C++ a jejich spustitelné programy, nikoli výstup MINIXu. Bootstrap kontroluje nativní C a ELF64 nbmake, tools a release kontrolují také C++.
 
 Společný shellový skript používá unikátní dočasný výstup; volitelně
 nastavte `MINIX_DEBIAN_WORK_ROOT`. Release stahuje zdrojové archivy do

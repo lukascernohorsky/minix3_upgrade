@@ -129,14 +129,15 @@ pkg install bash curl gmake bison flex gawk texinfo gmp mpfr mpc binutils perl5 
 As a regular user, run one of these increasingly expensive stages:
 
 ```sh
+sh releasetools/test_freebsd_host_build.sh preflight
 sh releasetools/test_freebsd_host_build.sh bootstrap
 sh releasetools/test_freebsd_host_build.sh tools
 sh releasetools/test_freebsd_host_build.sh release
 ```
 
-The first builds native nbmake and checks the i386 wrapper. The second
+Preflight builds and runs native C/C++ programs and checks ELF64, shell and the executable temporary work directory. Bootstrap builds native nbmake and checks the i386 wrapper. Tools
 also builds the actual cross-toolchain and compiles a target ELF32 object.
-The third additionally builds and checks the i386 kernel, /bin/sh and
+Release additionally builds and checks the i386 kernel, /bin/sh and
 release sets; it does not create boot images or start a MINIX guest.
 Temporary build output is isolated and removed. The release step fetches
 source archive material in the disposable checkout. A separate writable
@@ -146,7 +147,7 @@ GitHub Actions has an independent FreeBSD-host lane on `test/freebsd-host`
 with the explicit commit marker `[minix-freebsd]` (tools stage only).
 Ordinary draft and master pushes do not run it. Once the workflow is
 present on the default branch, it can also be manually dispatched with
-bootstrap, tools or release. It uses the already pinned
+preflight, bootstrap, tools or release. It uses the already pinned
 [FreeBSD VM action](https://github.com/vmactions/freebsd-vm/blob/811efaaac0668df8bfb8308c3ec997b5ab50037b/action.yml);
 see the [FreeBSD package handbook](https://docs.freebsd.org/en/books/handbook/ports/)
 for host package setup. Native FreeBSD build success is not claimed
@@ -164,13 +165,16 @@ sudo apt-get update
 sudo apt-get install -y git ca-certificates curl build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev perl xz-utils bzip2 binutils file
 ```
 
-As a regular user run the same three stages as for FreeBSD:
+As a regular user run the same four stages as for FreeBSD:
 
 ```sh
+sh releasetools/test_debian_host_build.sh preflight
 sh releasetools/test_debian_host_build.sh bootstrap
 sh releasetools/test_debian_host_build.sh tools
 sh releasetools/test_debian_host_build.sh release
 ```
+
+Preflight qualifies the default native C/C++ compilers and their executable outputs, not the MINIX target. Bootstrap checks native C and ELF64 nbmake, while tools and release also check C++.
 
 The shared shell implementation uses unique temporary output; optionally
 set `MINIX_DEBIAN_WORK_ROOT`. The release step fetches source archives

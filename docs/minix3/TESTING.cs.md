@@ -186,3 +186,7 @@ sestavení na FreeBSD potvrzuje až skutečný běh.
 Volitelná úloha pro prostředí Debian 13 amd64 sdílí fáze i386 buildu
 s FreeBSD; viz [BUILD](BUILD.cs.md#experimentální-sestavení-na-debianu-13).
 Nemění koncové testy na Ubuntu.
+
+Úroveň `preflight` na obou hostech testuje shell a skutečné nativní C/C++
+programy ELF64. Nejde o sestavení MINIXu; bootstrap a další fáze jsou
+samostatné kontroly.
