@@ -850,8 +850,9 @@ jádro ani plné vydání systému.
 Konfigurace LLVM nyní používá stejnou hodnotu `MACHINE_GNU_PLATFORM`
 jako názvy cílových nástrojů. Dříve skutečná konfigurace LLVM stále volila
 `x86_64-elf32-minix`. Nativní nbmake ověřuje trojici architektur a
-skutečný argument `--host`. Po přípravě ověřených zdrojů Binutils
-(včetně `external/gpl3/binutils/dist/include/plugin-api.h`) a hostitelského nbmake:
+skutečný argument `--host`. Pro tyto testy samotného hostitelského Clangu je
+volitelný Gold plugin explicitně vypnut (výchozí sestavení nezměněno).
+S hostitelským nbmake není potřeba archiv Binutils ani hlavička pluginu:
 
 ```sh
 sh releasetools/test_x86_minix_llvm_config.sh /path/to/nbmake

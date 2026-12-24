@@ -12,10 +12,6 @@ mkdir "$2"
 work=$(CDPATH= cd -- "$2" && pwd)
 cd "$(dirname "$0")/.."
 root=$PWD
-[ -f external/gpl3/binutils/dist/include/plugin-api.h ] || {
-    echo 'Prepare the verified Binutils source tree first.' >&2
-    exit 2
-}
 export LC_ALL=C
 jobs=${JOBS:-4}
 prefix="$work/obj"
@@ -30,11 +26,14 @@ MAKEOBJDIR="$config" MAKESYSPATH="$root/share/mk" \
     "$nbmake" -m "$root/share/mk" -C "$root/tools/llvm" \
     MACHINE=amd64 MACHINE_ARCH=x86_64 NETBSDSRCDIR="$root" \
     _SRC_TOP_OBJ_="$prefix" USETOOLS=no HAVE_GOLD=no \
+    LLVM_WITH_BINUTILS_PLUGIN_HEADER=no \
     HOST_CC="${HOST_CC:-cc}" HOST_CXX="${HOST_CXX:-c++}" \
     config/config.status need-dl need-terminfo > "$work/configure.log" 2>&1 ||
     { tail -80 "$work/configure.log" >&2; exit 1; }
 grep -Fx '#define LLVM_DEFAULT_TARGET_TRIPLE "x86_64-elf64-minix"' \
     "$config/config/include/llvm/Config/config.h"
+grep -Eq '^BINUTILS_INCDIR[[:space:]]*:=[[:space:]]*$' \
+    "$config/config/Makefile.config"
 
 hostmake()
 {
@@ -44,7 +43,8 @@ hostmake()
         "$nbmake" -m "$root/share/mk" -C "$root/$dir" \
         MACHINE=amd64 MACHINE_ARCH=x86_64 NETBSDSRCDIR="$root" \
         _SRC_TOP_OBJ_="$prefix" TOOLDIR="$work/hosttools" USETOOLS=yes \
-        HAVE_GOLD=no NOCOMPATLIB=yes HOST_CC="${HOST_CC:-cc}" \
+        HAVE_GOLD=no LLVM_WITH_BINUTILS_PLUGIN_HEADER=no \
+        NOCOMPATLIB=yes HOST_CC="${HOST_CC:-cc}" \
         HOST_CXX="${HOST_CXX:-c++}" LLVM_TOOLCONF_OBJDIR="$config" \
         LLVM_INCLUDE_OBJDIR="$gen" -j"$jobs" "$@" all \
         > "$work/${dir##*/}.log" 2>&1 || {

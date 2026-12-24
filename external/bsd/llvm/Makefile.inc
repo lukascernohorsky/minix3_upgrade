@@ -66,9 +66,15 @@ LLVM_PLATFORM=${MACHINE_GNU_ARCH}--netbsd
 # Keep the compiler configuration aligned with the actual MINIX tool names.
 LLVM_PLATFORM=${MACHINE_GNU_PLATFORM}
 
-LLVM_CONFIGURE_ARGS+=	\
-	--with-binutils-include=${NETBSDSRCDIR}/external/gpl3/binutils/dist/include \
-	#--disable-debug-symbols --enable-assertions
+# The optional Gold plugin is the only LLVM component using plugin-api.h.
+# Preserve the normal build's historical configuration. A dedicated
+# Clang-only host build can explicitly omit the plugin dependency.
+LLVM_WITH_BINUTILS_PLUGIN_HEADER?=yes
+.if ${LLVM_WITH_BINUTILS_PLUGIN_HEADER} == "yes"
+LLVM_CONFIGURE_ARGS+= --with-binutils-include=${NETBSDSRCDIR}/external/gpl3/binutils/dist/include
+.elif ${LLVM_WITH_BINUTILS_PLUGIN_HEADER} != "no" || ${HAVE_GOLD:Uno} != "no"
+.error LLVM_WITH_BINUTILS_PLUGIN_HEADER=no requires HAVE_GOLD=no
+.endif
 
 .if ${HOST_OSTYPE:C/\-.*//} == "Minix"
 LLVM_CONFIGURE_ARGS+= --disable-threads
