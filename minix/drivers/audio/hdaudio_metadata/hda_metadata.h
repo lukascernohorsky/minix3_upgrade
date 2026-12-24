@@ -83,6 +83,27 @@ struct hda_format_metadata {
 struct hda_format_metadata hda_metadata_format(uint32_t pcm_word,
     uint32_t stream_word);
 
+/* Independently supplied parent and converter advertisement words. */
+struct hda_format_observation {
+    bool available;
+    uint32_t pcm_word, stream_word;
+};
+
+enum hda_format_origin {
+    HDA_FORMAT_ORIGIN_UNKNOWN,
+    HDA_FORMAT_ORIGIN_GROUP,
+    HDA_FORMAT_ORIGIN_WIDGET
+};
+
+struct hda_converter_format_metadata {
+    enum hda_format_origin origin;
+    struct hda_format_metadata format;
+};
+
+struct hda_converter_format_metadata hda_metadata_converter_format(
+    uint32_t capabilities_word, struct hda_format_observation group,
+    struct hda_format_observation widget);
+
 /* Advertised pin capabilities, not sensed plug state or configured routes. */
 enum hda_pin_feature {
     HDA_PIN_IMPEDANCE = 1U << 0,

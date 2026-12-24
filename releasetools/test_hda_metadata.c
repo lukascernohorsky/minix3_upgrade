@@ -95,6 +95,50 @@ main(void)
     format = hda_metadata_format((1U << 6) | (1U << 20), HDA_STREAM_FLOAT32);
     assert(format.stream_formats == HDA_STREAM_FLOAT32 &&
         format.rates[0] == 48000 && format.widths[0] == 32);
+    /* Independently supplied static function-group and converter words. */
+    {
+        const struct hda_format_observation group_obs = {
+            true, (1U << 5) | (1U << 6) | (1U << 17), HDA_STREAM_PCM
+        };
+        const struct hda_format_observation widget_obs = {
+            true, (1U << 8) | (1U << 19), HDA_STREAM_PCM
+        };
+        const struct hda_format_observation absent = {false, 0, 0};
+        const struct hda_format_observation empty = {true, 0, 0};
+        struct hda_converter_format_metadata result;
+        for (unsigned int t = 0; t < 2; ++t) {
+            uint32_t type = t << 20;
+            result = hda_metadata_converter_format(type, group_obs, widget_obs);
+            assert(result.origin == HDA_FORMAT_ORIGIN_GROUP);
+            assert(result.format.rate_count == 2 && result.format.width_count == 1);
+            assert(result.format.rates[0] == 44100 && result.format.rates[1] == 48000);
+            assert(result.format.widths[0] == 16 && result.format.stream_formats == HDA_STREAM_PCM);
+            result = hda_metadata_converter_format(type | HDA_WIDGET_FORMAT_OVERRIDE,
+                absent, widget_obs);
+            assert(result.origin == HDA_FORMAT_ORIGIN_WIDGET);
+            assert(result.format.rate_count == 1 && result.format.width_count == 1);
+            assert(result.format.rates[0] == 96000 && result.format.widths[0] == 24);
+            result = hda_metadata_converter_format(type, absent, widget_obs);
+            assert(result.origin == HDA_FORMAT_ORIGIN_UNKNOWN);
+            assert(result.format.rate_count == 0 && result.format.width_count == 0);
+            result = hda_metadata_converter_format(type | HDA_WIDGET_FORMAT_OVERRIDE,
+                group_obs, absent);
+            assert(result.origin == HDA_FORMAT_ORIGIN_UNKNOWN);
+            assert(result.format.rate_count == 0 && result.format.width_count == 0);
+            result = hda_metadata_converter_format(type, empty, widget_obs);
+            assert(result.origin == HDA_FORMAT_ORIGIN_GROUP);
+            assert(result.format.rate_count == 0 && result.format.width_count == 0);
+        }
+        for (unsigned int t = 2; t < 16; ++t) {
+            for (unsigned int ov = 0; ov < 2; ++ov) {
+                result = hda_metadata_converter_format((t << 20) |
+                    (ov ? HDA_WIDGET_FORMAT_OVERRIDE : 0), group_obs, widget_obs);
+                assert(result.origin == HDA_FORMAT_ORIGIN_UNKNOWN);
+                assert(result.format.rate_count == 0 && result.format.width_count == 0);
+            }
+        }
+    }
+
     /* Illustrative analog headphone jack: drive, output and presence
      * capability are independent of whether a plug is attached. */
     pin = hda_metadata_pin(0x0000001cU);

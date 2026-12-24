@@ -174,3 +174,23 @@ hda_metadata_pin(uint32_t pin_capabilities_word)
     value.raw_vref_capabilities = (uint8_t)(pin_capabilities_word >> 8);
     return value;
 }
+
+struct hda_converter_format_metadata
+hda_metadata_converter_format(uint32_t capabilities_word,
+    struct hda_format_observation group, struct hda_format_observation widget)
+{
+    struct hda_converter_format_metadata value = {0};
+    struct hda_widget_metadata converter = hda_metadata_widget(capabilities_word);
+    struct hda_format_observation selected;
+    bool override;
+
+    if (converter.kind != HDA_WIDGET_OUTPUT && converter.kind != HDA_WIDGET_INPUT)
+        return value;
+    override = (converter.features & HDA_WIDGET_FORMAT_OVERRIDE) != 0;
+    selected = override ? widget : group;
+    if (!selected.available)
+        return value;
+    value.origin = override ? HDA_FORMAT_ORIGIN_WIDGET : HDA_FORMAT_ORIGIN_GROUP;
+    value.format = hda_metadata_format(selected.pcm_word, selected.stream_word);
+    return value;
+}

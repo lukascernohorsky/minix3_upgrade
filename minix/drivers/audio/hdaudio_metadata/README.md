@@ -23,9 +23,9 @@ AC3 format flags. It uses the actual advertised bits, never silently adds
 48 kHz, and preserves the distinction between sample width and memory
 container size. It does not infer a supported combination from independent
 lists. The caller must obtain the applicable function-group or converter
-capability word; inheritance, controller limits and usable formats are
+capability word; actual parent identity, controller limits and usable formats are
 future runtime work. The rate mapping is cross-checked against the
-[official Intel HDA specification, rev. 1.0a, sections 7.3.4.7–8](https://www.intel.com/content/dam/www/public/us/en/documents/product-specifications/high-definition-audio-specification.pdf)
+[official Intel HDA specification, rev. 1.0a, sections 7.3.4.6–8](https://www.intel.com/content/dam/www/public/us/en/documents/product-specifications/high-definition-audio-specification.pdf)
 and the pinned NetBSD hdafg_rate_supported/hdafg_bits_supported routines.
 176.4 kHz is reported as 176400 Hz. 384 kHz is an advertised capability,
 not a promise that an operating mode is supported.
@@ -68,3 +68,11 @@ treated as a passing native amd64 check.
 Further stages require review of actual model IDs, the supported
 controller/frontend and MINIX service boundaries, then independently
 qualified opt-in device operation. This patch does none of these.
+
+The converter format helper selects the observed audio function-group
+advertisement or the converter's own advertisement according to its Format
+Override bit (Intel HDA 1.0a, sections 7.3.4.6–8). Only input and output
+converters are applicable. If the selected observation is absent, its result
+is unknown, not a fallback or union of the two sources. An available zero
+advertisement is distinct from an absent observation. This is diagnostic
+metadata only; it does not select or configure a stream or access hardware.

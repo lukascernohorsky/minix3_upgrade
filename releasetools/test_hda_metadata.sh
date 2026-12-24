@@ -57,6 +57,8 @@ _Static_assert(sizeof(((struct hda_pin_metadata *)0)->features) == 4,
     "pin capability feature width");
 _Static_assert(sizeof(((struct hda_pin_metadata *)0)->raw_vref_capabilities) == 1,
     "raw VRef bitmap width");
+_Static_assert(sizeof(((struct hda_format_observation *)0)->pcm_word) == 4, "PCM observation width");
+_Static_assert(sizeof(((struct hda_format_observation *)0)->stream_word) == 4, "stream observation width");
 C_TYPES
 
 compile_target()
