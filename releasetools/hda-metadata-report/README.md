@@ -13,6 +13,9 @@ From the repository root, using an ordinary C99 compiler and make:
 make -C releasetools/hda-metadata-report
 releasetools/hda-metadata-report/hda-metadata-report pin 0x1c
 releasetools/hda-metadata-report/hda-metadata-report format 0x000a0160 0x01
+releasetools/hda-metadata-report/hda-metadata-report codec 0x10ec0269 0x00100203
+releasetools/hda-metadata-report/hda-metadata-report group 0x01
+releasetools/hda-metadata-report/hda-metadata-report widget 0x00030105
 make -C releasetools/hda-metadata-report check
 make -C releasetools/hda-metadata-report clean
 ```
@@ -25,6 +28,12 @@ in the supplied word, not that acquisition of a word succeeded.
 The frontend remains responsible for obtaining the applicable words.
 These results do not prove a connected jack, a route, or a supported
 combination of sample rate, width and encoding.
+
+The additional commands describe a supplied codec identity/revision,
+function-group type, and widget capabilities (type, channel count, delay
+code and feature bits). They are not device detection, a live topology,
+an enabled route or an installed driver. Unavailable codec identity
+returns a diagnostic and nonzero status.
 
 For the existing production-header i386 and optional AMD64 core and CLI object
 checks (independent of this host CLI):

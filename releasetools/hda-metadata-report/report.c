@@ -35,6 +35,62 @@ parse_word(const char *text, uint32_t *word)
 }
 
 static void
+print_group(uint32_t word)
+{
+    const struct hda_group_metadata group = hda_metadata_group(word);
+    const char *name = "unknown";
+
+    if (group.kind == HDA_GROUP_AUDIO)
+        name = "audio";
+    else if (group.kind == HDA_GROUP_VENDOR_MODEM)
+        name = "vendor/modem";
+    printf("Function group: %s (raw type 0x%02x)\n", name,
+        (unsigned int)group.raw_type);
+}
+
+static bool
+print_codec(uint32_t vendor, uint32_t revision)
+{
+    struct hda_codec_metadata codec;
+
+    if (!hda_metadata_codec(vendor, revision, &codec))
+        return false;
+    printf("Codec identity: 0x%04x:0x%04x\n",
+        (unsigned int)codec.vendor_id, (unsigned int)codec.product_id);
+    printf("Codec specification: %u.%u\n",
+        (unsigned int)codec.spec_major, (unsigned int)codec.spec_minor);
+    printf("Codec revision: %u; stepping: %u\n",
+        (unsigned int)codec.revision, (unsigned int)codec.stepping);
+    return true;
+}
+
+static void
+print_widget(uint32_t word)
+{
+    const struct hda_widget_metadata widget = hda_metadata_widget(word);
+    const char *name = "unknown";
+
+    switch (widget.kind) {
+    case HDA_WIDGET_OUTPUT: name = "output"; break;
+    case HDA_WIDGET_INPUT: name = "input"; break;
+    case HDA_WIDGET_MIXER: name = "mixer"; break;
+    case HDA_WIDGET_SELECTOR: name = "selector"; break;
+    case HDA_WIDGET_PIN: name = "pin"; break;
+    case HDA_WIDGET_POWER: name = "power"; break;
+    case HDA_WIDGET_VOLUME_KNOB: name = "volume-knob"; break;
+    case HDA_WIDGET_BEEP: name = "beep"; break;
+    case HDA_WIDGET_VENDOR: name = "vendor"; break;
+    case HDA_WIDGET_UNKNOWN: break;
+    }
+    printf("Widget kind: %s (raw type 0x%02x)\n", name,
+        (unsigned int)widget.raw_type);
+    printf("Advertised channels: %u\n", (unsigned int)widget.advertised_channels);
+    printf("Advertised delay code: %u\n", (unsigned int)widget.delay_code);
+    printf("Advertised widget features: 0x%04x\n",
+        (unsigned int)widget.features);
+}
+
+static void
 print_pin(uint32_t word)
 {
     const struct hda_pin_metadata pin = hda_metadata_pin(word);
@@ -103,9 +159,24 @@ main(int argc, char **argv)
     else if (argc == 4 && strcmp(argv[1], "format") == 0 &&
         parse_word(argv[2], &first) && parse_word(argv[3], &second))
         print_format(first, second);
+    else if (argc == 4 && strcmp(argv[1], "codec") == 0 &&
+        parse_word(argv[2], &first) && parse_word(argv[3], &second)) {
+        if (!print_codec(first, second)) {
+            fprintf(stderr, "Codec identity unavailable.\n");
+            return 1;
+        }
+    } else if (argc == 3 && strcmp(argv[1], "group") == 0 &&
+        parse_word(argv[2], &first))
+        print_group(first);
+    else if (argc == 3 && strcmp(argv[1], "widget") == 0 &&
+        parse_word(argv[2], &first))
+        print_widget(first);
     else {
         fprintf(stderr, "usage: hda-metadata-report pin HEXWORD\n"
             "       hda-metadata-report format PCM_HEXWORD STREAM_HEXWORD\n"
+            "       hda-metadata-report codec VENDOR_HEXWORD REVISION_HEXWORD\n"
+            "       hda-metadata-report group TYPE_HEXWORD\n"
+            "       hda-metadata-report widget CAP_HEXWORD\n"
             "Words must contain 1-8 hexadecimal digits (optional 0x).\n");
         return 2;
     }

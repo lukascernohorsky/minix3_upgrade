@@ -32,6 +32,35 @@ Offline supplied values only; not measured hardware state.'
 "$report" pin 2424 | grep -Fx '  VRef raw bitmap: 0x24'
 "$report" pin 09010080 | grep -Fx '  DisplayPort: yes'
 "$report" format 00100800 02 | grep -Fx 'Advertised sample rates (Hz): 384000'
+expected='Codec identity: 0x10ec:0x0269
+Codec specification: 1.0
+Codec revision: 2; stepping: 3
+Offline supplied values only; not measured hardware state.'
+[ "$("$report" codec 10ec0269 00100203)" = "$expected" ]
+[ "$("$report" group 1)" = 'Function group: audio (raw type 0x01)
+Offline supplied values only; not measured hardware state.' ]
+[ "$("$report" group 2)" = 'Function group: vendor/modem (raw type 0x02)
+Offline supplied values only; not measured hardware state.' ]
+[ "$("$report" group 3)" = 'Function group: unknown (raw type 0x03)
+Offline supplied values only; not measured hardware state.' ]
+[ "$("$report" widget 00030105)" = 'Widget kind: output (raw type 0x00)
+Advertised channels: 2
+Advertised delay code: 3
+Advertised widget features: 0x0104
+Offline supplied values only; not measured hardware state.' ]
+[ "$("$report" widget 00004211)" = 'Widget kind: output (raw type 0x00)
+Advertised channels: 6
+Advertised delay code: 0
+Advertised widget features: 0x0210
+Offline supplied values only; not measured hardware state.' ]
+"$report" widget 00f00000 | grep -Fx 'Widget kind: vendor (raw type 0x0f)'
+"$report" widget 00800000 | grep -Fx 'Widget kind: unknown (raw type 0x08)'
+if output=$("$report" codec 0 00100203 2>/dev/null); then
+    exit 1
+else
+    [ "$?" -eq 1 ]
+    [ -z "$output" ]
+fi
 # The lexical contract rejects accidental decimal signs, empty values and
 # values wider than one supplied 32-bit word.
 for word in '' 0x -1 +1 '1 ' ' 1' 123456789 0x123456789 12g; do
@@ -42,6 +71,9 @@ for word in '' 0x -1 +1 '1 ' ' 1' 123456789 0x123456789 12g; do
 done
 if "$report" format 0 x >/dev/null 2>&1 ||
     "$report" pin 0 0 >/dev/null 2>&1 ||
+    "$report" codec 10ec0269 >/dev/null 2>&1 ||
+    "$report" group x >/dev/null 2>&1 ||
+    "$report" widget 0 extra >/dev/null 2>&1 ||
     "$report" unknown 0 >/dev/null 2>&1; then
     echo "accepted invalid arguments" >&2
     exit 1
