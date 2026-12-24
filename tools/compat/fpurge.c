@@ -38,6 +38,9 @@
 #if !HAVE_FPURGE
 #include <stdio.h>
 #include <fcntl.h>
+#if HAVE___FPURGE && defined(__GLIBC__)
+#include <stdio_ext.h>
+#endif
 
 void
 fpurge(FILE *fp)

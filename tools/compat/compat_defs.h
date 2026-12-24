@@ -272,7 +272,9 @@ struct _dirdesc {
 #endif
 #endif
 
-#if !HAVE_ERR_H
+#if HAVE_ERR_H
+#include <err.h>
+#else
 void err(int, const char *, ...);
 void errx(int, const char *, ...);
 void warn(const char *, ...);
@@ -498,6 +500,9 @@ int snprintb_m(char *, size_t, const char *, uint64_t, size_t);
 #if !HAVE_SNPRINTF
 int snprintf(char *, size_t, const char *, ...);
 #endif
+
+/* Always built into libnbcompat; non-NetBSD host stdlib.h may omit it. */
+void mi_vector_hash(const void *, size_t, uint32_t, uint32_t[3]);
 
 #if !HAVE_STRLCAT
 size_t strlcat(char *, const char *, size_t);
