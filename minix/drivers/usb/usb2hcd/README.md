@@ -742,7 +742,9 @@ identified class context. Return the channel count, subframe width,
 sample resolution, and advertised frequency range or discrete list
 (up to eight entries). Frequencies retain their original order;
 the minimum and maximum summarize the list. A continuous range is
-not expanded into a list. A Type I layout alone does not establish
+not expanded into a list. The rate query checks membership in the advertised
+list or inclusive continuous range, without selecting any runtime mode.
+A Type I layout alone does not establish
 the audio encoding or authorize any runtime mode. The wire layout
 follows the [USB-IF Audio Data Formats 1.0 specification](https://www.usb.org/sites/default/files/frmts10.pdf).
 Ordinary fixtures cover 44.1/48 kHz stereo, an 8–48 kHz mono range, and
