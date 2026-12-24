@@ -725,3 +725,17 @@ rechecked. File operations requiring native system support,
 locale/number formatting, underlying allocation and process termination
 remain external. No stream is opened, read, written or flushed by
 these compilation and link checks.
+
+The stream stage also verifies the native `snprintf` provider aliases
+separately. CI #136 on Ubuntu GCC 13.3 failed the original assertion for
+`_snprintf`: under the compiler's default fortify configuration,
+`makebuf.c` imports the public `snprintf`, while Debian GCC 14.2
+imports the internal namespace alias `_snprintf`. The corrective
+check compiles the actual target provider in `vsnprintf.c` and verifies
+that these names have the same object-code address and size, with a
+strong implementation and weak public alias. Exactly one of the two
+imports must exist in the buffer object and remain unresolved in the
+stream partial link. This retains the compiler's fortify settings and
+the other symbol, size and ELF-note checks, and gives precise
+diagnostics if an assertion fails. It does not link the provider, any
+host libc or a guest executable.

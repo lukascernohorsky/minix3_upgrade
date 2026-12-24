@@ -17,6 +17,30 @@ check_object()
     grep -Eq "Type:[[:space:]]+REL" "$work/elf.txt"
 }
 
+# For the stream stage report the exact assertion and observed symbol.
+# A missing or differently typed symbol must still fail the test.
+require_stream_symbol()
+{
+    if ! awk -v sym="$3" -v kind="$2" \
+        '$1==sym && $2==kind {ok=1} END {exit !ok}' "$1"; then
+        printf 'FAIL: ELF%s stream stage: expected %s %s in %s\n' \
+            "$bits" "$3" "$2" "${1##*/}" >&2
+        awk -v sym="$3" '$1==sym {print "observed:", $0}' "$1" >&2
+        return 1
+    fi
+}
+
+require_stream_object_size()
+{
+    if ! awk -v sym="$2" -v size="$3" \
+        '$8==sym && $3==size && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' "$1"; then
+        printf 'FAIL: ELF%s stream stage: expected %s OBJECT size %s\n' \
+            "$bits" "$2" "$3" >&2
+        awk -v sym="$2" '$8==sym {print "observed:", $0}' "$1" >&2
+        return 1
+    fi
+}
+
 for bits in 32 64; do
     case "$bits" in
       32) model=i386; ldmodel=elf_i386; machine="Intel 80386"; width=4 ;;
@@ -470,6 +494,38 @@ EOF
             -c "lib/libc/stdio/$pair.c" -o "$work/libc-$pair.$bits.o"
         check_object "$work/libc-$pair.$bits.o"
     done
+    # Ubuntu GCC's default fortify configuration can retain the public
+    # snprintf import in makebuf.c, whereas other compilers use libc's
+    # namespace alias _snprintf. Both must remain external to this stream
+    # partial link. Verify their actual target provider has a strong
+    # implementation and an identical weak alias; do not link that object
+    # into this particular test or change the compiler's fortify settings.
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+        -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/stdio \
+        -Ilib/libc/locale -c lib/libc/stdio/vsnprintf.c \
+        -o "$work/libc-vsnprintf-alias.$bits.o"
+    check_object "$work/libc-vsnprintf-alias.$bits.o"
+    "${NM:-nm}" -g -P "$work/libc-vsnprintf-alias.$bits.o" > "$work/snprintf-alias"
+    if ! awk '
+        $1=="_snprintf" && $2=="T" { impl=$3; implsize=$4 }
+        $1=="snprintf" && $2=="W" { alias=$3; aliassize=$4 }
+        END { exit !(impl!="" && implsize!="" && implsize!="0" &&
+            alias==impl && aliassize==implsize) }
+    ' "$work/snprintf-alias"; then
+        printf 'FAIL: ELF%s stream stage: expected identical snprintf/_snprintf provider aliases\n' "$bits" >&2
+        awk '$1=="snprintf" || $1=="_snprintf" {print "observed:", $0}' \
+            "$work/snprintf-alias" >&2
+        exit 1
+    fi
+    "${NM:-nm}" -u -P "$work/libc-makebuf.$bits.o" > "$work/makebuf-imports"
+    if ! snprintf_import=$(awk '
+        ($1=="snprintf" || $1=="_snprintf") && $2=="U" { count++; name=$1 }
+        END { if (count==1) print name; else exit 1 }
+    ' "$work/makebuf-imports"); then
+        printf 'FAIL: ELF%s stream stage: expected exactly one snprintf or _snprintf import from makebuf\n' "$bits" >&2
+        cat "$work/makebuf-imports" >&2
+        exit 1
+    fi
     cat > "$work/stream-client.c" <<'EOF'
 #include <stdio.h>
 #include <sys/types.h>
@@ -508,7 +564,7 @@ EOF
     check_object "$work/stream-client.$bits.o"
     "${NM:-nm}" -u -P "$work/stream-client.$bits.o" > "$work/stream-imports"
     for sym in setvbuf setbuf fflush fileno ferror feof clearerr; do
-        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/stream-imports"
+        require_stream_symbol "$work/stream-imports" U "$sym"
     done
     "${LD:-ld}" -m "$ldmodel" -r "$work/stdio-program.$bits.o" \
         "$work/libc-stdio.$bits.o" "$work/libc-fvwrite.$bits.o" \
@@ -525,29 +581,46 @@ EOF
         __sseek __sclose __sfvwrite __swsetup __swbuf __sflush fflush \
         __smakebuf __swhatbuf _fwalk setvbuf setbuf _fileno ferror \
         feof clearerr configure_stream read_stream_status configure_default_buffer; do
-        awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$work/symbols"
+        require_stream_symbol "$work/symbols" T "$sym"
     done
-    awk '$1=="fileno" && $2=="W" {ok=1} END {exit !ok}' "$work/symbols"
+    require_stream_symbol "$work/symbols" W fileno
     # Real target file operations, locale/number formatting and allocation
     # still require native libc/kernel support; do not link host substitutes.
     for sym in _exit malloc realloc free _read write _lseek close \
-        __fstat50 _isatty _snprintf _strtoi __dtoa _lc_global_locale; do
-        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/symbols"
+        __fstat50 _isatty _strtoi __dtoa _lc_global_locale "$snprintf_import"; do
+        require_stream_symbol "$work/symbols" U "$sym"
     done
+    if ! awk '
+        $1=="snprintf" || $1=="_snprintf" { count++; if ($2!="U") bad=1 }
+        END { exit !(count==1 && !bad) }
+    ' "$work/symbols"; then
+        printf 'FAIL: ELF%s stream stage: snprintf alias must remain the single external import\n' "$bits" >&2
+        awk '$1=="snprintf" || $1=="_snprintf" {print "observed:", $0}' "$work/symbols" >&2
+        exit 1
+    fi
+    printf 'PASS: ELF%s makebuf import %s matches verified target snprintf provider aliases\n' \
+        "$bits" "$snprintf_import"
     "${READELF:-readelf}" -sW "$work/stream-program.$bits.o" > "$work/elf-symbols"
-    awk '$8=="stream_offset_layout" && $3==8 && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" stream_offset_layout 8
     for sym in environ optarg __cleanup stream_size_layout; do
-        awk -v sym="$sym" -v width="$width" \
-            '$8==sym && $3==width && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' \
-            "$work/elf-symbols"
+        require_stream_object_size "$work/elf-symbols" "$sym" "$width"
     done
-    awk '
+    if ! awk '
         $8=="stdio_file_layout" && $4=="OBJECT" && $7!="UND" { size=$3 }
         $8=="__sF" && $4=="OBJECT" && $7!="UND" { streams=$3 }
         END { exit !(size>0 && streams==3*size) }
-    ' "$work/elf-symbols"
+    ' "$work/elf-symbols"; then
+        printf 'FAIL: ELF%s stream stage: expected three target FILE objects\n' "$bits" >&2
+        awk '$8=="stdio_file_layout" || $8=="__sF" {print "observed:", $0}' \
+            "$work/elf-symbols" >&2
+        exit 1
+    fi
     "${READELF:-readelf}" -n "$work/stream-program.$bits.o" > "$work/notes"
-    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    if ! grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"; then
+        printf 'FAIL: ELF%s stream stage: expected MINIX ELF note\n' "$bits" >&2
+        cat "$work/notes" >&2
+        exit 1
+    fi
     echo "PASS: ELF$bits native stdio stream buffering and callback partial link"
 
     if [ "$bits" = 32 ]; then

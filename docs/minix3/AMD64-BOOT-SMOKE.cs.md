@@ -712,3 +712,17 @@ a ELF poznámka MINIXu. Operace se soubory vyžadující nativní systém,
 lokalizace a formátování čísel, alokace a ukončení procesu zůstávají
 externími odkazy. Kontrola překladu a linku neotevírá proudy
 ani neprovádí čtení, zápis či vyprázdnění.
+
+Test proudů samostatně ověřuje i cílové aliasy funkce
+`snprintf`. CI #136 na Ubuntu GCC 13.3 selhalo na původní
+kontrole symbolu `_snprintf`: při výchozím nastavení fortify
+překladač používá v `makebuf.c` veřejný import `snprintf`,
+zatímco Debian GCC 14.2 interní alias `_snprintf`.
+Opravený test přeloží skutečnou cílovou implementaci z
+`vsnprintf.c` a ověří stejnou adresu a velikost kódu pro silný
+interní symbol a slabý veřejný alias. Právě jeden z těchto
+importů musí být v objektu vyrovnávací paměti a zůstat
+nevyřešený v částečném linku proudů. Zachovává se nastavení
+fortify překladače i ostatní kontroly symbolů, velikostí a ELF
+poznámky; selhání nyní vypíše přesné hlášení. Test nelinkuje
+implementaci, hostitelskou libc ani cílový spustitelný program.
