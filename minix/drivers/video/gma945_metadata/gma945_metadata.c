@@ -94,3 +94,28 @@ gma945_classify(uint16_t vendor_id, uint16_t product_id, uint8_t base_class)
     }
     return value;
 }
+
+bool
+gma945_linear_geometry(uint32_t width, uint32_t height,
+    uint8_t bits_per_pixel, uint32_t stride_bytes,
+    struct gma945_linear_geometry *out)
+{
+    struct gma945_linear_geometry value = {0};
+    uint64_t row;
+
+    if (!out || !width || !height ||
+        (bits_per_pixel != 16 && bits_per_pixel != 32))
+        return false;
+    row = (uint64_t)width * (bits_per_pixel / 8U);
+    if (row > stride_bytes)
+        return false;
+    value.width = width;
+    value.height = height;
+    value.stride_bytes = stride_bytes;
+    value.bits_per_pixel = bits_per_pixel;
+    value.row_bytes = row;
+    value.visible_bytes = row * height;
+    value.storage_bytes = (uint64_t)stride_bytes * height;
+    *out = value;
+    return true;
+}

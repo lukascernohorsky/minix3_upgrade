@@ -14,6 +14,7 @@ main(void)
         { 0x27ae, GMA945_MOBILE_EMBEDDED }
     };
     struct gma945_metadata graphics;
+    struct gma945_linear_geometry geometry;
     unsigned int i;
 
     for (i = 0; i < sizeof(known) / sizeof(known[0]); ++i) {
@@ -38,6 +39,19 @@ main(void)
         graphics.reference == GMA945_UNCLASSIFIED);
     graphics = gma945_classify(0x8086, 0x29a2, 0x03);
     assert(graphics.product == GMA945_UNKNOWN && graphics.reference_generation == 0);
+    assert(gma945_linear_geometry(1024, 600, 32, 4096, &geometry));
+    assert(geometry.row_bytes == 4096 && geometry.visible_bytes == 2457600 &&
+        geometry.storage_bytes == 2457600);
+    assert(gma945_linear_geometry(1024, 600, 16, 2048, &geometry));
+    assert(geometry.visible_bytes == 1228800 && geometry.storage_bytes == 1228800);
+    assert(gma945_linear_geometry(1366, 768, 32, 5504, &geometry));
+    assert(geometry.row_bytes == 5464 && geometry.visible_bytes == 4196352 &&
+        geometry.storage_bytes == 4227072);
+    assert(!gma945_linear_geometry(1366, 768, 24, 5504, &geometry));
+    assert(!gma945_linear_geometry(1366, 768, 32, 5460, &geometry));
+    assert(geometry.width == 1366 && geometry.stride_bytes == 5504);
+    assert(!gma945_linear_geometry(0, 600, 32, 4096, &geometry));
+    assert(!gma945_linear_geometry(1024, 600, 32, 4096, NULL));
     puts("Intel 945 graphics product and i915 reference metadata passed");
     return 0;
 }
