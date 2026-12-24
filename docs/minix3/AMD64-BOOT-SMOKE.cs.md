@@ -615,3 +615,14 @@ obě běžné startovací varianty. Symboly init/fini a seznamu konstruktorů
 se vyřeší interně, DSO handle má cílovou šířku ukazatele a skutečná
 identifikační ELF poznámka MINIXu je přítomna. Test nespouští program
 ani sdílenou knihovnu v cílovém systému.
+
+Test dále překládá existující zdroje životního cyklu MINIX libc
+`initfini.c`, `atexit.c`, `exit.c` a `getprogname.c` s produkčním
+nastavením MINIX `_LIBC` a běžným testovacím programem v C. Částečný
+link ELF32 a ELF64 propojí vstup programu, inicializaci libc,
+registraci ukončovacích funkcí a zjištění názvu programu. U spojeného
+objektu se znovu ověří nativní šířka startovacích proměnných a ELF
+poznámka MINIXu. Alokace a ukončení procesu prostřednictvím jádra
+zůstávají externími závislostmi. Hostitelská libc se nelinkuje; test
+nevytváří ani nespouští spustitelný program a nekvalifikuje inicializaci
+procesu ani celé libc.

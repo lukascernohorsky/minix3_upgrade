@@ -629,3 +629,13 @@ links each ordinary startup variant. The init/fini and constructor-list
 symbols resolve internally, the DSO handle has target pointer width, and
 the real MINIX ELF identification note is present. No guest program or
 shared library is executed by these checks.
+
+The test additionally compiles the existing MINIX libc lifecycle sources
+`initfini.c`, `atexit.c`, `exit.c` and `getprogname.c` with the
+production MINIX `_LIBC` setting and an ordinary C main fixture. ELF32
+and ELF64 partial links resolve the entry point, libc initialization,
+exit-handler registration and program-name lookup together. The native
+width of startup globals and MINIX ELF note are rechecked on the
+combined object. Allocation and kernel-mediated process termination
+remain external dependencies. No host libc is linked, and no executable,
+process initialization or full libc operation is claimed or run.
