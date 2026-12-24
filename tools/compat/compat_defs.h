@@ -272,7 +272,9 @@ struct _dirdesc {
 #endif
 #endif
 
-#if !HAVE_ERR_H
+#if HAVE_ERR_H
+#include <err.h>
+#else
 void err(int, const char *, ...);
 void errx(int, const char *, ...);
 void warn(const char *, ...);
