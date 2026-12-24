@@ -30,6 +30,10 @@ esac
     -o "$work/test"
 LC_ALL=C "${READELF:-readelf}" -h "$work/test" | grep -Eq 'Class:[[:space:]]+ELF64'
 "$work/test"
+"${CC:-cc}" -m64 -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Wformat=2 "$@" \
+    -I"$core" "$core/power_status_metadata.c" "$core/thermal_metadata.c" \
+    releasetools/acpi-platform-report/report.c -o "$work/report"
+sh releasetools/acpi-platform-report/check.sh "$work/report"
 
 cat > "$work/types.c" <<'C_TYPES'
 #include <stddef.h>
@@ -66,18 +70,33 @@ compile_target()
     for mode in up smp; do
         set --
         [ "$mode" != smp ] || set -- -DCONFIG_SMP -DCONFIG_MAX_CPUS=8
-        for source in "$core/power_status_metadata.c" "$work/types.c"; do
+        for source in "$core/power_status_metadata.c" "$core/thermal_metadata.c" \
+            "$work/types.c" releasetools/acpi-platform-report/report.c; do
             object="$work/$bits-$mode-${source##*/}.o"
             "${CC:-cc}" -m"$bits" -O2 -std=gnu99 -ffreestanding -fno-builtin \
                 -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
                 -DEXPECT_BITS="$bits" "$@" \
                 -I"$core" -I"$inc" -I"$tree/minix/include" -I"$tree/include" -I"$tree/sys" \
                 -Wall -Wextra -Werror -Wmissing-prototypes -Wstrict-prototypes \
-                -Wshadow -Wcast-qual -c "$source" -o "$object"
+                -Wshadow -Wcast-qual -Wformat=2 -c "$source" -o "$object"
             LC_ALL=C "${READELF:-readelf}" -h "$object" | grep -Eq "Class:[[:space:]]+ELF$bits"
             LC_ALL=C "${READELF:-readelf}" -h "$object" | grep -Eq "Machine:[[:space:]]+$machine"
         done
-        echo "Production-header ACPI adapter/lid status metadata $sysarch $mode ELF$bits object and field widths passed"
+        case "$bits" in
+            32) ldmodel=elf_i386 ;;
+            64) ldmodel=elf_x86_64 ;;
+        esac
+        "${LD:-ld}" -m "$ldmodel" -r "$work/$bits-$mode-power_status_metadata.c.o" \
+            "$work/$bits-$mode-thermal_metadata.c.o" "$work/$bits-$mode-report.c.o" \
+            -o "$work/$bits-$mode-report-linked.o"
+        LC_ALL=C "${READELF:-readelf}" -h "$work/$bits-$mode-report-linked.o" |
+            grep -Eq "Class:[[:space:]]+ELF$bits"
+        "${NM:-nm}" -u "$work/$bits-$mode-report-linked.o" > "$work/imports"
+        if grep -Eq 'acpi_(power_status|thermal)_' "$work/imports"; then
+            echo 'Unresolved ACPI metadata report helper' >&2
+            exit 1
+        fi
+        echo "Production-header ACPI adapter/lid status metadata $sysarch $mode ELF$bits object, field widths and report link passed"
     done
 )
 compile_target "$PWD" 32 i386 i386

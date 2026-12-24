@@ -138,3 +138,23 @@ elantech_legacy_normalize_position(const struct elantech_legacy_sample *sample,
     *position = value;
     return true;
 }
+
+bool
+elantech_legacy_measure_displacement(
+    const struct elantech_legacy_sample *first,
+    const struct elantech_legacy_sample *second,
+    const struct elantech_legacy_bounds *bounds,
+    struct elantech_legacy_displacement *displacement)
+{
+    struct elantech_legacy_position from, to;
+    struct elantech_legacy_displacement value;
+
+    if (!displacement ||
+        !elantech_legacy_normalize_position(first, bounds, &from) ||
+        !elantech_legacy_normalize_position(second, bounds, &to))
+        return false;
+    value.dx = (int32_t)to.x - (int32_t)from.x;
+    value.dy = (int32_t)to.y - (int32_t)from.y;
+    *displacement = value;
+    return true;
+}

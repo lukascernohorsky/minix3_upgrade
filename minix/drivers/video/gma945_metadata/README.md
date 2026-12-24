@@ -15,6 +15,16 @@ An unknown ID is not classified as unsupported by every possible driver.
 The lookup does not confirm the exact chipset or establish display modes,
 framebuffer, acceleration, outputs or graphics memory.
 
+The separate descriptive linear geometry helper calculates row, visible
+pixel and padded storage sizes for supplied 16/32-bit packed pixel
+dimensions and stride. For example, 1024 x 600 at 32 bits and stride
+4096 describes 2457600 bytes. This is arithmetic only: it does not
+establish hardware alignment, channel order, mode legality or scanout.
+The separate explicit RGB565 and XRGB8888 pixel-layout descriptions
+describe color shifts and masks in a logical unsigned pixel word.
+Neither pixel layout is inferred from geometry alone, nor specifies
+memory byte order, alpha blending or actual scanout support.
+
 Pinned [NetBSD 11 source](https://github.com/NetBSD/src/tree/654655e59c0a07a220db08a3e12954e2dd33b064),
 `sys/external/bsd/drm2/dist/include/drm/i915_pciids.h` (1.4) and
 `sys/external/bsd/drm2/dist/drm/i915/i915_pci.c` (1.5) provide the

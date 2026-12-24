@@ -612,6 +612,52 @@ usb2_decode_uvc_frame_metadata(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+static uint32_t
+uvc_le32(const uint8_t *p)
+{
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+	    ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+enum usb2_result
+usb2_decode_uvc_frame_timing(const uint8_t *data, size_t length,
+    enum usb2_uvc_format_kind kind, struct usb2_uvc_frame_timing *out)
+{
+	struct usb2_uvc_frame_timing timing = { 0 };
+	struct usb2_uvc_frame_metadata frame;
+	enum usb2_result status;
+	uint32_t interval;
+	unsigned i;
+	int found = 0;
+
+	if (!out) return USB2_INVALID;
+	status = usb2_decode_uvc_frame_metadata(data, length, kind, &frame);
+	if (status != USB2_OK) return status;
+	timing.default_interval = uvc_le32(data + 21);
+	timing.discrete_count = data[25];
+	if (timing.discrete_count) {
+		for (i = 0; i < timing.discrete_count; i++) {
+			interval = uvc_le32(data + 26 + 4*i);
+			if (!interval) return USB2_TRANSFER;
+			if (!i || interval < timing.min_interval) timing.min_interval = interval;
+			if (!i || interval > timing.max_interval) timing.max_interval = interval;
+			if (interval == timing.default_interval) found = 1;
+		}
+		if (!found) return USB2_TRANSFER;
+	} else {
+		timing.min_interval = uvc_le32(data + 26);
+		timing.max_interval = uvc_le32(data + 30);
+		timing.step_interval = uvc_le32(data + 34);
+		if (!timing.min_interval || timing.max_interval < timing.min_interval ||
+		    timing.default_interval < timing.min_interval ||
+		    timing.default_interval > timing.max_interval ||
+		    (timing.max_interval != timing.min_interval && !timing.step_interval))
+			return USB2_TRANSFER;
+	}
+	*out = timing;
+	return USB2_OK;
+}
+
 /* Interpret a class-scoped UAC 1.0 AS General descriptor. The Type I
  * layout alone does not distinguish PCM, PCM8 and IEEE_FLOAT; the
  * explicit AS format tag is the descriptive source for that distinction.
@@ -703,6 +749,74 @@ usb2_decode_uac_type1_metadata(const uint8_t *data, size_t length,
 		}
 	}
 	*out = meta;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_uac_rate_advertised(const struct usb2_uac_type1_metadata *meta,
+    uint32_t hz, int *advertised)
+{
+	size_t i;
+	int found = 0;
+
+	if (!meta || !advertised || !hz ||
+	    meta->discrete_count > USB2_UAC_MAX_DISCRETE_RATES ||
+	    !meta->min_hz || meta->max_hz < meta->min_hz)
+		return USB2_INVALID;
+	if (!meta->discrete_count)
+		found = hz >= meta->min_hz && hz <= meta->max_hz;
+	else {
+		for (i = 0; i < meta->discrete_count; i++)
+			if (meta->discrete_hz[i] == hz)
+				found = 1;
+	}
+	*advertised = found;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_uac_nominal_geometry(const struct usb2_uac_type1_metadata *meta,
+    uint32_t hz, struct usb2_uac_nominal_geometry *out)
+{
+	struct usb2_uac_nominal_geometry geometry = { 0 };
+	enum usb2_result result;
+	int advertised;
+
+	if (!meta || !out || !meta->channels || !meta->subframe_bytes ||
+	    meta->subframe_bytes > 4 || !meta->resolution_bits ||
+	    meta->resolution_bits > 8U * meta->subframe_bytes)
+		return USB2_INVALID;
+	result = usb2_uac_rate_advertised(meta, hz, &advertised);
+	if (result != USB2_OK)
+		return result;
+	if (!advertised)
+		return USB2_UNSUPPORTED;
+	geometry.frame_bytes = (uint32_t)meta->channels * meta->subframe_bytes;
+	geometry.bytes_per_second = (uint64_t)geometry.frame_bytes * hz;
+	*out = geometry;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_uac_nominal_bounds(const struct usb2_uac_type1_metadata *meta,
+    struct usb2_uac_payload_bounds *out)
+{
+	struct usb2_uac_nominal_geometry low, high;
+	struct usb2_uac_payload_bounds bounds = { 0 };
+	enum usb2_result result;
+
+	if (!meta || !out)
+		return USB2_INVALID;
+	result = usb2_uac_nominal_geometry(meta, meta->min_hz, &low);
+	if (result != USB2_OK)
+		return result;
+	result = usb2_uac_nominal_geometry(meta, meta->max_hz, &high);
+	if (result != USB2_OK)
+		return result;
+	bounds.frame_bytes = low.frame_bytes;
+	bounds.min_bytes_per_second = low.bytes_per_second;
+	bounds.max_bytes_per_second = high.bytes_per_second;
+	*out = bounds;
 	return USB2_OK;
 }
 

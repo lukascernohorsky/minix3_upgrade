@@ -60,3 +60,7 @@ compile -std=c99 -Wall -Wextra -Werror -I"$driver" \
     "$driver/cdc_serial_state.c" releasetools/test_usb2cdc_serial_state.c \
     -o "$tmp/cdc-serial-state"
 "$tmp/cdc-serial-state"
+compile -std=c99 -Wall -Wextra -Werror -I"$driver" \
+    "$driver/cdc_network_state.c" releasetools/test_usb2cdc_network_state.c \
+    -o "$tmp/cdc-network-state"
+"$tmp/cdc-network-state"

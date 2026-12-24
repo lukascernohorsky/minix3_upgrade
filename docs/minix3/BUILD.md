@@ -13,7 +13,7 @@ A 64-bit EFI loader is not a 64-bit kernel.
 
 ## 1. Host and source checkout
 
-The reproducible recipe below describes the earlier verified Ubuntu 22.04 amd64 host. New GitHub Actions candidates use **Ubuntu 24.04 LTS on amd64** with matching 4 MiB OVMF firmware. The first attempt on the new host, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), stopped before building because the reinstall matrix fixture still expected the old OVMF file names. Full qualification remains outstanding. The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
+The reproducible recipe below describes the earlier verified Ubuntu 22.04 amd64 host. The verified i386 GitHub Actions workflow uses **Ubuntu 24.04 LTS on amd64** with matching 4 MiB OVMF firmware. The first attempt on the new host, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), stopped before building because the reinstall matrix fixture still expected the old OVMF file names. After correcting the fixture, CI #108 passed all 19 jobs on Ubuntu 24.04, including acceptance and packaging. The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
 
 Allow space for the source tree, the adjacent object directory and several large images. Plan for tens of GiB free; this is not a measured minimum. The build downloads dependencies and Binutils and Texinfo sources. Use `sudo` only for installing host packages, not to build MINIX.
 
@@ -121,4 +121,73 @@ This example covers the unified USB image. For other images, use the correspondi
 Sources: [reference workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml) and [UEFI USB builder](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/releasetools/build_minix_uefi_usb.sh).
 
 
-Latest fully verified i386 checkpoint: [CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113), commit `ef00fc47dbb45ac85d0a196c139ded0420b527b1`. The historical recipe above retains its original pinned snapshot; it does not claim that a build on Ubuntu 24.04 has already passed.
+Latest fully verified i386 checkpoint: [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953), commit `a205a772c9cadf370f7eb378e0774d555815cc0f`, stable branch `stable/ci-2026-12-24-108`. The historical recipe above retains its original pinned Ubuntu 22.04 snapshot; for a current Ubuntu 24.04 build use the [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml).
+
+## Experimental native FreeBSD host build
+
+The independent FreeBSD 15.1 amd64 host test targets MINIX i386, not
+FreeBSD binaries or an amd64 MINIX release. On a disposable native
+FreeBSD checkout, install candidate prerequisites with `pkg`:
+
+```sh
+pkg install bash curl gmake bison flex gawk texinfo gmp mpfr mpc binutils perl5 git
+```
+
+As a regular user, run one of these increasingly expensive stages:
+
+```sh
+sh releasetools/test_freebsd_host_build.sh preflight
+sh releasetools/test_freebsd_host_build.sh bootstrap
+sh releasetools/test_freebsd_host_build.sh tools
+sh releasetools/test_freebsd_host_build.sh release
+```
+
+Preflight builds and runs native C/C++ programs and checks ELF64, shell and the executable temporary work directory. Bootstrap builds native nbmake and checks the i386 wrapper. Tools
+also builds the actual cross-toolchain and compiles a target ELF32 object.
+Release additionally builds and checks the i386 kernel, /bin/sh and
+release sets; it does not create boot images or start a MINIX guest.
+Temporary build output is isolated and removed. The release step fetches
+source archive material in the disposable checkout. A separate writable
+build root may be set with `MINIX_FREEBSD_WORK_ROOT`.
+
+GitHub Actions has an independent FreeBSD-host lane on `test/freebsd-host`
+with the explicit commit marker `[minix-freebsd]` (tools stage only).
+Ordinary draft and master pushes do not run it. Once the workflow is
+present on the default branch, it can also be manually dispatched with
+preflight, bootstrap, tools or release. It uses the already pinned
+[FreeBSD VM action](https://github.com/vmactions/freebsd-vm/blob/811efaaac0668df8bfb8308c3ec997b5ab50037b/action.yml);
+see the [FreeBSD package handbook](https://docs.freebsd.org/en/books/handbook/ports/)
+for host package setup. Native FreeBSD build success is not claimed
+until actual CI completes. Ubuntu 24.04 remains the qualified reference.
+
+## Experimental Debian 13 host build
+
+The independent Debian 13 amd64 userspace lane targets MINIX i386. In CI
+it runs in the official Debian container on an Ubuntu runner with a
+shared Linux kernel. It is not a Debian VM, a guest boot or an amd64
+MINIX release. On a disposable Debian checkout, install:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y git ca-certificates curl build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev perl xz-utils bzip2 binutils file
+```
+
+As a regular user run the same four stages as for FreeBSD:
+
+```sh
+sh releasetools/test_debian_host_build.sh preflight
+sh releasetools/test_debian_host_build.sh bootstrap
+sh releasetools/test_debian_host_build.sh tools
+sh releasetools/test_debian_host_build.sh release
+```
+
+Preflight qualifies the default native C/C++ compilers and their executable outputs, not the MINIX target. Bootstrap checks native C and ELF64 nbmake, while tools and release also check C++.
+
+The shared shell implementation uses unique temporary output; optionally
+set `MINIX_DEBIAN_WORK_ROOT`. The release step fetches source archives
+in the disposable checkout. A push to `test/debian-host` needs the explicit
+`[minix-debian]` marker and defaults to tools. Manual scope selection is
+available once the workflow is on the default branch. Ordinary draft and
+master pushes do not launch this lane. Debian 13 bootstrap is a separate
+gate; tools and release require actual qualification. Ubuntu 24.04 remains
+the qualified full build and boot reference.

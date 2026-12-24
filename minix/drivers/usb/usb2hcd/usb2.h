@@ -207,6 +207,20 @@ struct usb2_cdc_serial_state {
 enum usb2_result usb2_decode_cdc_serial_state(const uint8_t *, size_t,
 	unsigned, struct usb2_cdc_serial_state *);
 
+/* Passive Ethernet connection/speed notification metadata. A connection
+ * snapshot contains the connected field; a speed snapshot contains the
+ * downstream/upstream rates. No notification delivery or network I/O. */
+enum usb2_cdc_network_kind {
+	USB2_CDC_NETWORK_CONNECTION, USB2_CDC_NETWORK_SPEED
+};
+struct usb2_cdc_network_state {
+	enum usb2_cdc_network_kind kind;
+	uint32_t downstream_bps, upstream_bps;
+	uint8_t interface, connected;
+};
+enum usb2_result usb2_decode_cdc_network_state(const uint8_t *, size_t,
+	unsigned, struct usb2_cdc_network_state *);
+
 /* Standard CDC Ethernet networking functional descriptor, interpreted
  * as passive metadata. The MAC string field is an index, not an address.
  * Filter fields are raw advertised capabilities, not settings.
@@ -222,6 +236,15 @@ enum usb2_result usb2_decode_cdc_ethernet_descriptor(const uint8_t *, size_t,
 	struct usb2_cdc_ethernet_descriptor *);
 enum usb2_result usb2_find_cdc_ethernet_descriptor(const uint8_t *, size_t,
 	unsigned, unsigned, struct usb2_cdc_ethernet_descriptor *);
+
+/* A complete CDC Ethernet MAC string has twelve UTF-16LE hex digits.
+ * These octets describe advertised metadata only; no address assignment. */
+#define USB2_CDC_MAC_ADDRESS_SIZE 6U
+struct usb2_cdc_mac_metadata {
+	uint8_t octets[USB2_CDC_MAC_ADDRESS_SIZE];
+};
+enum usb2_result usb2_decode_cdc_mac_string(const uint8_t *, size_t,
+	struct usb2_cdc_mac_metadata *);
 
 /* Single-interface UVC 1.0/1.1 VideoControl header metadata only.
  * The class total length is advertised, not a received buffer length.
@@ -255,6 +278,15 @@ enum usb2_result usb2_decode_uvc_format_metadata(const uint8_t *, size_t,
 enum usb2_result usb2_decode_uvc_frame_metadata(const uint8_t *, size_t,
 	enum usb2_uvc_format_kind, struct usb2_uvc_frame_metadata *);
 
+/* Advertised frame intervals in 100 ns units. No stream or rate selection.
+ * A nonzero discrete_count is a list summary, not a continuous range. */
+struct usb2_uvc_frame_timing {
+	uint32_t default_interval, min_interval, max_interval, step_interval;
+	uint8_t discrete_count;
+};
+enum usb2_result usb2_decode_uvc_frame_timing(const uint8_t *, size_t,
+	enum usb2_uvc_format_kind, struct usb2_uvc_frame_timing *);
+
 /* Descriptive UAC 1.0 Type I format metadata. Continuous ranges and
  * small discrete lists report advertised frequencies only.
  */
@@ -266,6 +298,30 @@ struct usb2_uac_type1_metadata {
 };
 enum usb2_result usb2_decode_uac_type1_metadata(const uint8_t *, size_t,
 	struct usb2_uac_type1_metadata *);
+/* Query only an advertised sample rate from decoded Type I metadata.
+ * A discrete list is not a continuous range; this does not select a mode.
+ */
+enum usb2_result usb2_uac_rate_advertised(const struct usb2_uac_type1_metadata *,
+	uint32_t, int *);
+/* Descriptor-only geometry for an advertised nominal cadence; excludes
+ * transport framing and does not choose a device mode.
+ */
+struct usb2_uac_nominal_geometry {
+	uint32_t frame_bytes;
+	uint64_t bytes_per_second;
+};
+enum usb2_result usb2_uac_nominal_geometry(const struct usb2_uac_type1_metadata *,
+	uint32_t, struct usb2_uac_nominal_geometry *);
+/* Nominal payload extremes of decoded advertised frequencies; an interval
+ * does not establish membership at intervening discrete rates.
+ */
+struct usb2_uac_payload_bounds {
+	uint32_t frame_bytes;
+	uint64_t min_bytes_per_second, max_bytes_per_second;
+};
+enum usb2_result usb2_uac_nominal_bounds(const struct usb2_uac_type1_metadata *,
+	struct usb2_uac_payload_bounds *);
+
 
 /* UAC 1.0 AudioStreaming General descriptor, ordinary Type I encodings.
  * Format tag and terminal link are advertised only; no topology binding.
@@ -332,6 +388,15 @@ struct usb2_hid_boot_key_set {
 
 enum usb2_result usb2_hid_decode_boot_key_set(const uint8_t *, size_t,
 	struct usb2_hid_boot_key_set *);
+
+/* Descriptive difference between two supplied complete snapshots.
+ * Not input events; the caller must establish transport continuity. */
+struct usb2_hid_boot_key_difference {
+    uint8_t modifiers_added, modifiers_removed, added_count, removed_count;
+    uint8_t added[USB2_HID_BOOT_KEY_SLOTS], removed[USB2_HID_BOOT_KEY_SLOTS];
+};
+enum usb2_result usb2_hid_compare_boot_key_sets(const uint8_t *, size_t,
+    const uint8_t *, size_t, struct usb2_hid_boot_key_difference *);
 
 struct usb2_hid_boot_mouse {
 	uint8_t buttons;
@@ -537,6 +602,12 @@ enum usb2_result usb2_decode_hub_descriptor(const uint8_t *, size_t,
 	struct usb2_hub_descriptor *);
 enum usb2_result usb2_hub_port_removable(const struct usb2_hub_descriptor *,
 	unsigned, int *);
+/* Declared port classification, not connected device counts or power policy. */
+struct usb2_hub_port_inventory {
+	uint8_t ports, removable_ports, nonremovable_ports;
+};
+enum usb2_result usb2_hub_port_inventory(const struct usb2_hub_descriptor *,
+	struct usb2_hub_port_inventory *);
 enum usb2_result usb2_decode_hub_port_status(const uint8_t *, size_t,
 	struct usb2_hub_port_status *);
 

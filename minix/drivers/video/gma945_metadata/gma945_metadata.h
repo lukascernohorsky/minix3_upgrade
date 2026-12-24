@@ -2,6 +2,7 @@
 #define MINIX_GMA945_METADATA_H
 
 #include <stdint.h>
+#include <stdbool.h>
 
 enum gma945_product {
     GMA945_UNKNOWN,
@@ -27,5 +28,28 @@ struct gma945_metadata {
 
 struct gma945_metadata gma945_classify(uint16_t vendor_id,
     uint16_t product_id, uint8_t base_class);
+
+/* Descriptive linear geometry only; no hardware mode qualification. */
+struct gma945_linear_geometry {
+    uint32_t width, height, stride_bytes;
+    uint8_t bits_per_pixel;
+    uint64_t row_bytes, visible_bytes, storage_bytes;
+};
+bool gma945_linear_geometry(uint32_t width, uint32_t height,
+    uint8_t bits_per_pixel, uint32_t stride_bytes,
+    struct gma945_linear_geometry *out);
+
+enum gma945_pixel_format {
+    GMA945_PIXEL_RGB565,
+    GMA945_PIXEL_XRGB8888
+};
+/* Logical pixel word only; no byte-order or hardware-mode assertion. */
+struct gma945_pixel_layout {
+    uint8_t bits_per_pixel, red_shift, green_shift, blue_shift;
+    uint8_t red_bits, green_bits, blue_bits;
+    uint32_t red_mask, green_mask, blue_mask, unused_mask;
+};
+bool gma945_pixel_layout(enum gma945_pixel_format format,
+    struct gma945_pixel_layout *out);
 
 #endif

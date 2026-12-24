@@ -160,3 +160,30 @@ virtio_gpu_display_locate(const struct virtio_gpu_display_metadata *display,
 	}
 	return ENOENT;
 }
+
+int
+virtio_gpu_scanout_aspect(const struct virtio_gpu_scanout_metadata *mode,
+    struct virtio_gpu_scanout_aspect *aspect)
+{
+	struct virtio_gpu_scanout_aspect result;
+	uint32_t a, b;
+
+	if (mode == NULL || aspect == NULL)
+		return EINVAL;
+	if (!mode->enabled)
+		return ENOENT;
+	if (mode->enabled != 1 || mode->width == 0 || mode->height == 0)
+		return EINVAL;
+
+	a = mode->width;
+	b = mode->height;
+	while (b != 0) {
+		uint32_t remainder = a % b;
+		a = b;
+		b = remainder;
+	}
+	result.width = mode->width / a;
+	result.height = mode->height / a;
+	*aspect = result;
+	return 0;
+}

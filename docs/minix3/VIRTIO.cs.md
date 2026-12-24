@@ -293,6 +293,12 @@ nejnižší index výstupu. Bod mimo výstupy, včetně mezer v ohraničujícím
 obdélníku a stavu bez displeje, nemá přiřazení. Jde pouze o výpočet
 souřadnic; nemění zvolený výstup a nevytváří vstupní ani vykreslovací události.
 
+Zapnutý výstup lze také popsat přesným zkráceným poměrem logické
+šířky a výšky, například 16:9 nebo 9:16. Vypnutý výstup nemá poměr.
+Jde pouze o geometrický údaj, nikoliv tvar fyzického pixelu, velikost
+framebufferu, výběr režimu ani vykreslování. Testy pokrývají širokoúhlé,
+portrétní, čtvercové a kompaktní rozměry.
+
 ## Příprava stavových metadat VirtIO balloon (nezapnutá)
 
 CPU pomocná část dekóduje základní moderní little-endian konfiguraci

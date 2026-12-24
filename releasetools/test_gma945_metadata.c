@@ -14,6 +14,8 @@ main(void)
         { 0x27ae, GMA945_MOBILE_EMBEDDED }
     };
     struct gma945_metadata graphics;
+    struct gma945_linear_geometry geometry;
+    struct gma945_pixel_layout layout;
     unsigned int i;
 
     for (i = 0; i < sizeof(known) / sizeof(known[0]); ++i) {
@@ -38,6 +40,37 @@ main(void)
         graphics.reference == GMA945_UNCLASSIFIED);
     graphics = gma945_classify(0x8086, 0x29a2, 0x03);
     assert(graphics.product == GMA945_UNKNOWN && graphics.reference_generation == 0);
+    assert(gma945_linear_geometry(1024, 600, 32, 4096, &geometry));
+    assert(geometry.row_bytes == 4096 && geometry.visible_bytes == 2457600 &&
+        geometry.storage_bytes == 2457600);
+    assert(gma945_linear_geometry(1024, 600, 16, 2048, &geometry));
+    assert(geometry.visible_bytes == 1228800 && geometry.storage_bytes == 1228800);
+    assert(gma945_linear_geometry(1366, 768, 32, 5504, &geometry));
+    assert(geometry.row_bytes == 5464 && geometry.visible_bytes == 4196352 &&
+        geometry.storage_bytes == 4227072);
+    assert(!gma945_linear_geometry(1366, 768, 24, 5504, &geometry));
+    assert(!gma945_linear_geometry(1366, 768, 32, 5460, &geometry));
+    assert(geometry.width == 1366 && geometry.stride_bytes == 5504);
+    assert(!gma945_linear_geometry(0, 600, 32, 4096, &geometry));
+    assert(!gma945_linear_geometry(1024, 600, 32, 4096, NULL));
+    assert(gma945_pixel_layout(GMA945_PIXEL_RGB565, &layout));
+    assert(layout.bits_per_pixel == 16 && layout.red_shift == 11 &&
+        layout.green_shift == 5 && layout.blue_shift == 0 &&
+        layout.red_bits == 5 && layout.green_bits == 6 && layout.blue_bits == 5);
+    assert(layout.red_mask == 0xf800 && layout.green_mask == 0x07e0 &&
+        layout.blue_mask == 0x001f && layout.unused_mask == 0);
+    assert(gma945_linear_geometry(1024, 600, layout.bits_per_pixel, 2048, &geometry));
+    assert(geometry.visible_bytes == 1228800);
+    assert(gma945_pixel_layout(GMA945_PIXEL_XRGB8888, &layout));
+    assert(layout.bits_per_pixel == 32 && layout.red_shift == 16 &&
+        layout.green_shift == 8 && layout.blue_shift == 0 &&
+        layout.red_bits == 8 && layout.green_bits == 8 && layout.blue_bits == 8);
+    assert(layout.red_mask == 0x00ff0000 && layout.green_mask == 0x0000ff00 &&
+        layout.blue_mask == 0x000000ff && layout.unused_mask == 0xff000000);
+    assert(gma945_linear_geometry(1024, 600, layout.bits_per_pixel, 4096, &geometry));
+    assert(geometry.visible_bytes == 2457600);
+    assert(!gma945_pixel_layout((enum gma945_pixel_format)2, &layout));
+    assert(layout.red_mask == 0x00ff0000);
     puts("Intel 945 graphics product and i915 reference metadata passed");
     return 0;
 }
