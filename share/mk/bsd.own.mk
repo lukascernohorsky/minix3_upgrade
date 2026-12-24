@@ -1076,8 +1076,13 @@ MACHINE_GNU_PLATFORM?=${MACHINE_GNU_ARCH}--netbsd
 .endif
 
 .if defined(__MINIX)
-# We have a simpler toolchain naming scheme
+# Keep the existing 32-bit MINIX toolchain namespace. Native amd64
+# must select its own 64-bit target; build.sh still gates the port.
+.  if ${MACHINE_ARCH} == "x86_64" && ${MACHINE} == "amd64"
+MACHINE_GNU_PLATFORM:=${MACHINE_GNU_ARCH}-elf64-minix
+.  else
 MACHINE_GNU_PLATFORM:=${MACHINE_GNU_ARCH}-elf32-minix
+.  endif
 
 # We need to check for HAVE_GOLD after LD has been set
 .  if ${_HAVE_GOLD:U} == ""
@@ -1305,7 +1310,10 @@ _MKVARS.no= \
 #MINIX-specific vars
 _MKVARS.no+= \
 	MKIMAGEONLY MKSMALL MKBITCODE MKMAGIC MKPAE MKASR MKSRC
-.if !empty(MACHINE_ARCH:Mearm*)
+# These MINIX-specific devices/features have no qualified amd64
+# implementation yet. Define explicit defaults rather than leaving the
+# later USE_* expressions malformed. Do not change i386 defaults.
+.if !empty(MACHINE_ARCH:Mearm*) || ${MACHINE_ARCH} == "x86_64"
 _MKVARS.no+= \
 	MKWATCHDOG MKPAE MKACPI MKAPIC MKDEBUGREG MKINSTALLBOOT MKPCI
 .endif

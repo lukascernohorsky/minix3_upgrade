@@ -816,3 +816,33 @@ obálku i386 a nativní ELF64 archiv s již vytvořeným archivem libc.
 Běžné hostitelské testy ověřují poloviny hodnot, rozdíl čítače
 a převod se známou frekvencí. Ostatní nativní služby libsys a
 plný build zatím nejsou kvalifikovány.
+
+## Předpoklad plného buildu: oddělený x86 cross Binutils
+
+Nativní konfigurace sestavení odlišuje `x86_64-elf64-minix` od
+existujícího `i586-elf32-minix` (a ARM ELF32). Neověřené volby
+zařízení amd64 mají explicitní vypnuté výchozí hodnoty, takže
+make vyhodnotí architekturu bez výběru neportovaných funkcí.
+Kontrola plného buildu `build.sh` se tím neotevírá.
+
+Další patch Binutils 2.23.2 přidává nativní ELF64 BFD cíl a
+emulaci linkeru `elf_x86_64_minix` s běžným x86-64 ELF formátem
+a existující konvencí linkeru MINIXu. Clang má přípravu výběru
+x86-64 MINIX target-info a ovladače assembleru/linkeru; samotné
+sestavení Clangu a nové testy ovladače/předzpracování zůstávají
+samostatnou kvalifikací.
+
+Pro samostatnou sestavu cílových Binutils použijte ověřený lokální
+originální archiv GNU:
+
+```sh
+JOBS=4 sh releasetools/build_x86_minix_binutils.sh 64 /path/binutils-2.23.2.tar.bz2 ../binutils-amd64
+JOBS=4 sh releasetools/build_x86_minix_binutils.sh 32 /path/binutils-2.23.2.tar.bz2 ../binutils-i386
+```
+
+Skript ověří SHA-256 podepsaného archivu, aplikuje patche repozitáře
+v pořadí a sestaví GAS, LD a binutils (nikoli Gold). Test provede
+skutečný překlad ELF objektů, relokovatelný a statický link a
+zkontroluje poznámku MINIXu z cílových hlaviček. Testovací spustitelný
+soubor se **nespouští**. Nejde o kompletní Clang, dynamický linker,
+jádro ani plné vydání systému.
