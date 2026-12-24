@@ -121,6 +121,7 @@ int main(void)
 	const uint8_t audio_fixed[] = {11,0x24,2,1,1,2,16,1,
 	    0x80,0xbb,0};
 	struct usb2_uac_type1_metadata audio = { 0 };
+	int advertised = 0;
 	/* Standard AS General header with explicit ordinary encoding tags. */
 	const uint8_t pcm_general[] = {7,0x24,1,2,1,1,0};
 	const uint8_t pcm8_general[] = {7,0x24,1,3,2,2,0};
@@ -319,17 +320,26 @@ int main(void)
 	    audio.resolution_bits == 16 && audio.discrete_count == 2 &&
 	    audio.min_hz == 44100 && audio.max_hz == 48000 &&
 	    audio.discrete_hz[0] == 44100 && audio.discrete_hz[1] == 48000);
+	assert(usb2_uac_rate_advertised(&audio, 44100, &advertised) == USB2_OK && advertised);
+	assert(usb2_uac_rate_advertised(&audio, 48000, &advertised) == USB2_OK && advertised);
+	assert(usb2_uac_rate_advertised(&audio, 46000, &advertised) == USB2_OK && !advertised);
 	assert(usb2_decode_uac_type1_metadata(audio_range,
 	    sizeof(audio_range), &audio) == USB2_OK);
 	assert(audio.channels == 1 && audio.subframe_bytes == 3 &&
 	    audio.resolution_bits == 24 && !audio.discrete_count &&
 	    audio.min_hz == 8000 && audio.max_hz == 48000 &&
 	    !audio.discrete_hz[0]);
+	assert(usb2_uac_rate_advertised(&audio, 8000, &advertised) == USB2_OK && advertised);
+	assert(usb2_uac_rate_advertised(&audio, 44100, &advertised) == USB2_OK && advertised);
+	assert(usb2_uac_rate_advertised(&audio, 48000, &advertised) == USB2_OK && advertised);
+	assert(usb2_uac_rate_advertised(&audio, 96000, &advertised) == USB2_OK && !advertised);
 	assert(usb2_decode_uac_type1_metadata(audio_fixed,
 	    sizeof(audio_fixed), &audio) == USB2_OK);
 	assert(audio.channels == 1 && audio.discrete_count == 1 &&
 	    audio.min_hz == 48000 && audio.max_hz == 48000 &&
 	    audio.discrete_hz[0] == 48000 && !audio.discrete_hz[1]);
+	assert(usb2_uac_rate_advertised(&audio, 48000, &advertised) == USB2_OK && advertised);
+	assert(usb2_uac_rate_advertised(&audio, 44100, &advertised) == USB2_OK && !advertised);
 	assert(usb2_decode_uac_as_general(pcm_general, sizeof(pcm_general),
 	    &general) == USB2_OK);
 	assert(general.encoding == USB2_UAC_ENCODING_PCM && general.format_tag == 1 &&
