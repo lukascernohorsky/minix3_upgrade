@@ -160,6 +160,82 @@ EOF
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits ordinary main and native libc lifecycle partial link"
 
+    # Ordinary command-line programs also need the target's actual option
+    # parser and its shared state. Keep the existing lifecycle-only check
+    # above, then link another main using the real short and long parsers
+    # with the portable string leaves they import.
+    for pair in lib/libc/stdlib/getopt lib/libc/stdlib/getopt_long \
+        common/lib/libc/string/strchr common/lib/libc/string/strlen \
+        common/lib/libc/string/strncmp; do
+        obj=${pair##*/}
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/stdlib \
+            -c "$pair.c" -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/options-main.c" <<'EOF'
+#include <getopt.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+int
+main(int argc, char **argv, char **envp)
+{
+    static const struct option options[] = {
+        { "verbose", no_argument, NULL, 'v' },
+        { "output", required_argument, NULL, 'o' },
+        { NULL, 0, NULL, 0 }
+    };
+    int c;
+
+    (void)envp;
+    opterr = 0;
+    if (argc > 1 && argv[1][0] == '-' && argv[1][1] == '-')
+        c = getopt_long(argc, argv, "vo:", options, NULL);
+    else
+        c = getopt(argc, argv, "vo:");
+    return c == '?' || (c == 'o' && optarg == NULL);
+}
+EOF
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror \
+        -c "$work/options-main.c" -o "$work/options-main.$bits.o"
+    check_object "$work/options-main.$bits.o"
+    "${NM:-nm}" -u -P "$work/options-main.$bits.o" > "$work/main-imports"
+    for sym in getopt getopt_long opterr optarg; do
+        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/main-imports"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/csu-crtbegin.$bits.o" \
+        "$work/libc-initfini.$bits.o" "$work/libc-atexit.$bits.o" \
+        "$work/libc-exit.$bits.o" "$work/libc-getprogname.$bits.o" \
+        "$work/libc-getopt.$bits.o" "$work/libc-getopt_long.$bits.o" \
+        "$work/libc-strchr.$bits.o" "$work/libc-strlen.$bits.o" \
+        "$work/libc-strncmp.$bits.o" "$work/options-main.$bits.o" \
+        -o "$work/options-program.$bits.o"
+    check_object "$work/options-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/options-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init _getopt _getopt_long _getprogname strchr strlen strncmp; do
+        awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    for sym in getopt getopt_long; do
+        awk -v sym="$sym" '$1==sym && $2=="W" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    # These imports are deliberately not satisfied by host libc.
+    for sym in _exit getenv fprintf _warnx; do
+        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    "${READELF:-readelf}" -sW "$work/options-program.$bits.o" > "$work/elf-symbols"
+    awk -v width="$width" \
+        '$8=="optarg" && $3==width && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' \
+        "$work/elf-symbols"
+    for sym in opterr optind optopt optreset; do
+        awk -v sym="$sym" \
+            '$8==sym && $3==4 && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' \
+            "$work/elf-symbols"
+    done
+    "${READELF:-readelf}" -n "$work/options-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits ordinary command-line program and target getopt/getopt_long partial link"
+
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
             -c lib/csu/common/crt0-common.c -o "$work/gcrt0-common.32.o"

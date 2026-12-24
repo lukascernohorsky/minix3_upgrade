@@ -639,3 +639,14 @@ width of startup globals and MINIX ELF note are rechecked on the
 combined object. Allocation and kernel-mediated process termination
 remain external dependencies. No host libc is linked, and no executable,
 process initialization or full libc operation is claimed or run.
+
+A second ordinary C main fixture uses `getopt` and `getopt_long` from
+the existing libc sources together with the portable C `strchr`,
+`strlen` and `strncmp` implementations. The partial link against the
+previously checked startup and lifecycle objects resolves both option
+parsers, their shared state and the three string functions in ELF32 and
+ELF64. The `optarg` pointer follows the target pointer width; the four
+integer option-state variables remain 32-bit. The MINIX ELF note is
+present. Environment lookup, diagnostic output and native process
+termination remain external references. This is a compilation/link
+check, not a command-line runtime test or complete native process.

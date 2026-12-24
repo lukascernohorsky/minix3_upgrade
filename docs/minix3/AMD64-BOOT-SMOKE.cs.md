@@ -626,3 +626,14 @@ poznámka MINIXu. Alokace a ukončení procesu prostřednictvím jádra
 zůstávají externími závislostmi. Hostitelská libc se nelinkuje; test
 nevytváří ani nespouští spustitelný program a nekvalifikuje inicializaci
 procesu ani celé libc.
+
+Druhý běžný testovací program v C používá funkce `getopt` a
+`getopt_long` z existujících zdrojů libc spolu s přenositelnými
+implementacemi `strchr`, `strlen` a `strncmp` v C. Částečný link s již
+ověřenými startovacími objekty a životním cyklem propojí obě funkce pro
+zpracování voleb, jejich společný stav a tři řetězcové funkce v ELF32
+i ELF64. Ukazatel `optarg` má šířku ukazatele daného cíle, čtyři
+celočíselné stavové proměnné zůstávají 32bitové. ELF poznámka MINIXu
+je přítomna. Zjišťování proměnných prostředí, diagnostický výstup a
+ukončení nativního procesu zůstávají externími odkazy. Jde o kontrolu
+překladu a linku, nikoli běhu programu nebo celého nativního procesu.
