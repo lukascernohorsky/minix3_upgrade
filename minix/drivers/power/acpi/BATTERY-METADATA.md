@@ -62,6 +62,10 @@ presence or energy capacity. A missing voltage is relevant only for
 the current-based observation. This is diagnostic arithmetic, not
 an additional hardware measurement or a power-control decision.
 
+The [offline battery report](../../../../releasetools/acpi-battery-report/README.md)
+shows the same helper results for fixed illustrative snapshots; it
+accesses no devices and is not installed with MINIX.
+
 Independent implementation follows the factual scalar fields in
 [ACPI specification 6.5 chapter 10](https://uefi.org/specs/ACPI/6.5/10_Power_Source_and_Power_Meter_Devices.html)
 and was cross-checked against pinned
