@@ -138,6 +138,10 @@ int main(void)
 	const uint8_t pcm8_general[] = {7,0x24,1,3,2,2,0};
 	const uint8_t float_general[] = {7,0x24,1,4,0,3,0};
 	struct usb2_uac_as_general general = { 0 };
+	const uint8_t stereo_feature[] = {10,0x24,6,2,1,1,3,2,2,4};
+	const uint8_t master_feature[] = {8,0x24,6,3,2,1,1,0};
+	const uint8_t wide_feature[] = {9,0x24,6,3,2,2,1,0,0};
+	struct usb2_uac_feature_metadata feature = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -416,6 +420,24 @@ int main(void)
 	    &general) == USB2_OK);
 	assert(general.encoding == USB2_UAC_ENCODING_IEEE_FLOAT && general.format_tag == 3 &&
 	    general.terminal_link == 4 && !general.delay_frames);
+	assert(usb2_decode_uac_feature_metadata(stereo_feature,
+	    sizeof(stereo_feature), &feature) == USB2_OK);
+	assert(feature.unit_id == 2 && feature.source_id == 1 &&
+	    feature.feature_string == 4 && feature.channels == 2 &&
+	    feature.master_controls == (USB2_UAC_FEATURE_MUTE | USB2_UAC_FEATURE_VOLUME) &&
+	    feature.channel_controls[0] == USB2_UAC_FEATURE_VOLUME &&
+	    feature.channel_controls[1] == USB2_UAC_FEATURE_VOLUME &&
+	    feature.channel_controls[2] == 0);
+	assert(usb2_decode_uac_feature_metadata(master_feature,
+	    sizeof(master_feature), &feature) == USB2_OK);
+	assert(feature.unit_id == 3 && feature.source_id == 2 &&
+	    feature.feature_string == 0 && feature.channels == 0 &&
+	    feature.master_controls == USB2_UAC_FEATURE_MUTE &&
+	    feature.channel_controls[0] == 0);
+	assert(usb2_decode_uac_feature_metadata(wide_feature,
+	    sizeof(wide_feature), &feature) == USB2_UNSUPPORTED &&
+	    feature.unit_id == 3 && feature.channels == 0 &&
+	    feature.master_controls == USB2_UAC_FEATURE_MUTE);
 	puts("USB2 configuration, interface, endpoint, HID, CDC, UVC and UAC class metadata passed");
 	return 0;
 }

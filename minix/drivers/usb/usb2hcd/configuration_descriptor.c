@@ -694,6 +694,38 @@ usb2_decode_uac_as_general(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+/* Interpret an already class-scoped UAC 1.0 AudioControl Feature Unit.
+ * The narrow one-byte profile preserves the advertised control bitmaps.
+ */
+enum usb2_result
+usb2_decode_uac_feature_metadata(const uint8_t *data, size_t length,
+    struct usb2_uac_feature_metadata *out)
+{
+	struct usb2_uac_feature_metadata meta = { 0 };
+	size_t channels, i;
+
+	if (!data || !out || length < 8U)
+		return USB2_INVALID;
+	if (data[0] != length || data[1] != 0x24U || data[2] != 6U)
+		return USB2_TRANSFER;
+	if (data[5] != 1U)
+		return USB2_UNSUPPORTED;
+	if (!data[3] || !data[4])
+		return USB2_TRANSFER;
+	channels = length - 8U;
+	if (channels > USB2_UAC_FEATURE_MAX_CHANNELS)
+		return USB2_UNSUPPORTED;
+	meta.unit_id = data[3];
+	meta.source_id = data[4];
+	meta.master_controls = data[6];
+	meta.channels = (uint8_t)channels;
+	for (i = 0; i < channels; i++)
+		meta.channel_controls[i] = data[7U + i];
+	meta.feature_string = data[length - 1U];
+	*out = meta;
+	return USB2_OK;
+}
+
 static uint32_t
 uac_frequency(const uint8_t *p)
 {

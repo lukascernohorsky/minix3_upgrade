@@ -794,6 +794,16 @@ and [Audio Data Formats 1.0](https://www.usb.org/sites/default/files/frmts10.pdf
 documents specify this layout and tag list. No audio sample access,
 processing, streaming, transport or hardware activation.
 
+## Passive UAC 1.0 Feature Unit control metadata
+
+The AudioControl Feature Unit descriptor has separate advertised control
+bitmaps for the master and each logical channel. The one-byte profile
+reports mute and volume bits, source/unit IDs and the optional string
+index, preserving other advertised bits. It does not resolve a terminal
+graph, infer controls for absent channels, read mixer state or send
+control requests. Wider control profiles remain unsupported. Synthetic
+stereo and master-only descriptors exercise the documented layout.
+
 ## Offline USB audio descriptor report
 
 The optional [developer-only USB audio report](../../../../releasetools/usb2-audio-report/README.md)
