@@ -155,3 +155,21 @@ This checks static compilation within MINIX, C++, parallel VM, real random servi
 4. Other BSD host hypervisors: use the same boot, root disk, basic I/O and service recovery verdicts before adding a host-specific test lane.
 
 Host-only fixture checks for bhyve launcher and Xen configuration generation run in normal CI. They are **not** a substitute for actually booting these VMs on FreeBSD or a Xen host. No real bhyve/Xen test is claimed by this change.
+
+## Local offline driver diagnostics preflight
+
+On an x86-64 development host with a C compiler supporting UBSan, GNU
+binutils and the MINIX source headers, run:
+
+```sh
+sh releasetools/test_offline_driver_diagnostics.sh
+sh releasetools/test_offline_driver_diagnostics.sh --amd64-tree ../minix-amd64-port
+```
+
+This opt-in CPU-only preflight runs USB2, ACPI battery, Elantech and HDA
+fixtures and the USB2 audio, ACPI battery and HDA offline reports in normal
+and UBSan modes, retaining the existing i386 object gates. The optional
+native amd64 header tree is reported by revision and adds ELF64 target
+object checks. It stops at the first failing component and returns its
+status. It builds in temporary directories, invokes no hardware or VM,
+and does not qualify a native guest, physical drivers or full CI.

@@ -155,3 +155,21 @@ Ověřuje statické sestavení v MINIXu, C++, paralelní VM, skutečný restart 
 4. Další BSD hypervizory: nejprve použít stejné kontroly bootu, systémového disku, I/O a obnovy služeb, teprve poté přidat jejich vlastní CI úlohu.
 
 Host testy přípravy prostředí bhyve a Xen se spouštějí v běžném CI. Nenahrazují skutečný boot na FreeBSD nebo Xen hostiteli; tato změna jej zatím neověřila.
+
+## Lokální předtest offline diagnostik ovladačů
+
+Na vývojovém hostu x86-64 s C překladačem a podporou UBSan, GNU
+binutils a zdrojovými hlavičkami MINIXu spusťte:
+
+```sh
+sh releasetools/test_offline_driver_diagnostics.sh
+sh releasetools/test_offline_driver_diagnostics.sh --amd64-tree ../minix-amd64-port
+```
+
+Volitelný předtest provede CPU-only testy USB2, ACPI baterie, Elantech a
+HDA a tři offline reporty USB2 Audio, ACPI baterie a HDA v běžném režimu
+a s UBSan. Zachovává kontroly cílových objektů i386. Volitelný strom
+nativních hlaviček amd64 přidá kontrolu ELF64 a vypíše jeho revizi.
+Při první chybě končí s návratovým kódem neúspěšné komponenty. Pracuje v
+dočasných adresářích, nepoužívá hardware ani VM a nekvalifikuje nativní
+běh hostovaného MINIXu, fyzické ovladače nebo plné CI.
