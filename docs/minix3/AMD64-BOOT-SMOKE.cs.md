@@ -738,3 +738,13 @@ rozhraní; relokovatelné objekty ELF32/ELF64 zachovávají nativní
 poznámku MINIXu. Lokalizace, konverze čísel, alokátor, souborové
 operace a ukončení procesu zůstávají externími závislostmi.
 Test nespouští formátování ani alokaci v nativním hostovaném systému.
+
+Další fáze locale dat propojuje s tímto programem skutečné objekty
+`global_locale.c`, `localeconv.c` a `nl_langinfo.c`. Globální locale
+a C locale musejí mít velikost cílové struktury `struct _locale`;
+skutečná cache C locale odpovídá `struct _locale_cache_t`.
+Typovaný klient importuje běžné i explicitní locale dotazy. Nativní
+locale handle a existující startovací proměnné odpovídají šířce
+cílového ukazatele. Konverze znaků, výchozí rune tabulka, chybové
+texty, konverze čísel, alokátor a souborové operace zůstávají externí.
+Jde o kontrolu překladu a linku, nikoli o běh locale v MINIXu.

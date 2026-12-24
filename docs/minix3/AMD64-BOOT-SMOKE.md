@@ -751,3 +751,13 @@ startup globals, offset and size types and MINIX ELF note.
 Underlying locale, number conversion, allocation, file operations and
 process termination remain external; no formatting or allocation is
 executed in a native guest by this test.
+
+The locale-data stage now links actual `global_locale.c`, `localeconv.c`
+and `nl_langinfo.c` with that program. The global and C locale objects
+must have the same size as the target `struct _locale`; its actual C cache
+must match `struct _locale_cache_t`. A typed client imports the ordinary
+and explicit-locale query interfaces. The native locale handle and
+existing startup globals are checked at the target pointer width.
+Character conversion/default rune tables, error strings, number
+conversion, allocator and file operations are still external.
+This is a compile/link qualification, not an executed locale test.

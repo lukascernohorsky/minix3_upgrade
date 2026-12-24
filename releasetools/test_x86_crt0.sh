@@ -701,6 +701,96 @@ EOF
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits native buffer and allocated-string formatting partial link"
 
+    # Resolve the current-locale reference against actual native locale
+    # objects rather than a host locale or a synthetic replacement.
+    for obj in global_locale localeconv nl_langinfo; do
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+            -c "lib/libc/locale/$obj.c" -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/locale-client.c" <<'EOF'
+#include <sys/types.h>
+#include <locale.h>
+#include <langinfo.h>
+#include "setlocale_local.h"
+
+unsigned char locale_layout[sizeof(struct _locale)];
+unsigned char locale_cache_layout[sizeof(struct _locale_cache_t)];
+unsigned char locale_handle_layout[sizeof(locale_t)];
+
+struct lconv *
+read_locale_data(void)
+{
+    return localeconv();
+}
+
+struct lconv *
+read_locale_data_l(locale_t loc)
+{
+    return localeconv_l(loc);
+}
+
+char *
+read_decimal_char(void)
+{
+    return nl_langinfo(RADIXCHAR);
+}
+
+char *
+read_decimal_char_l(locale_t loc)
+{
+    return nl_langinfo_l(RADIXCHAR, loc);
+}
+EOF
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -isystem "$builtin_inc" \
+        -Ilib/libc/locale -c "$work/locale-client.c" -o "$work/locale-client.$bits.o"
+    check_object "$work/locale-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/locale-client.$bits.o" > "$work/locale-imports"
+    for sym in localeconv localeconv_l nl_langinfo nl_langinfo_l; do
+        require_stream_symbol "$work/locale-imports" U "$sym"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/format-program.$bits.o" \
+        "$work/libc-global_locale.$bits.o" "$work/libc-localeconv.$bits.o" \
+        "$work/libc-nl_langinfo.$bits.o" "$work/locale-client.$bits.o" \
+        -o "$work/locale-program.$bits.o"
+    check_object "$work/locale-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/locale-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init localeconv localeconv_l nl_langinfo _nl_langinfo_l \
+        read_locale_data read_locale_data_l read_decimal_char read_decimal_char_l; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    require_stream_symbol "$work/symbols" W nl_langinfo_l
+    require_stream_symbol "$work/symbols" D _lc_global_locale
+    # The locale data link has not yet qualified character conversion,
+    # error strings, number conversion, allocation or file syscalls.
+    for sym in _exit malloc realloc free _read write _lseek close __dtoa _DefaultRuneLocale __sys_errlist14; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/locale-program.$bits.o" > "$work/elf-symbols"
+    if ! awk '
+        $4=="OBJECT" && $7!="UND" {
+            if ($8=="locale_layout") loc=$3
+            if ($8=="locale_cache_layout") cache=$3
+            if ($8=="_lc_global_locale") global=$3
+            if ($8=="_lc_C_locale") c_loc=$3
+            if ($8=="_C_cache") c_cache=$3
+        }
+        END { exit !(loc>0 && cache>0 && global==loc &&
+            c_loc==loc && c_cache==cache) }
+    ' "$work/elf-symbols"; then
+        printf 'FAIL: ELF%s locale stage: target locale and cache layouts differ\n' "$bits" >&2
+        awk '$8=="locale_layout" || $8=="locale_cache_layout" || $8=="_lc_global_locale" || $8=="_lc_C_locale" || $8=="_C_cache"' "$work/elf-symbols" >&2
+        exit 1
+    fi
+    require_stream_object_size "$work/elf-symbols" stream_offset_layout 8
+    for sym in environ optarg __cleanup stream_size_layout locale_handle_layout; do
+        require_stream_object_size "$work/elf-symbols" "$sym" "$width"
+    done
+    "${READELF:-readelf}" -n "$work/locale-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native locale data and query partial link"
+
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
             -c lib/csu/common/crt0-common.c -o "$work/gcrt0-common.32.o"
