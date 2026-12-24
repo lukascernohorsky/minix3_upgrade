@@ -3,6 +3,7 @@
 
 #include <minix/ipc.h>
 #include <sys/cdefs.h>
+#include <minix/clock_helpers.h>
 
 /* Extra system library definitions to support device drivers and servers.
  *
@@ -70,9 +71,6 @@ time_t clock_time(struct timespec *tv);
 void read_frclock(u32_t *frclk);
 u32_t delta_frclock(u32_t base, u32_t cur);
 #endif
-void read_frclock_64(u64_t *frclk);
-u64_t delta_frclock_64(u64_t base, u64_t cur);
-u32_t frclock_64_to_micros(u64_t tsc);
 void ser_putc(char c);
 void get_randomness(struct k_randomness *, int);
 u32_t sqrt_approx(u32_t);

@@ -6,20 +6,23 @@
 #define _MINIX__U64_H
 
 #include <sys/types.h>
+#include <stdint.h>
+
+/* A wire half is always 32 bits, also on the LP64 target. */
 
 static inline unsigned long ex64lo(u64_t i)
 {
-	return (unsigned long)i;
+	return (unsigned long)(uint32_t)i;
 }
 
 static inline unsigned long ex64hi(u64_t i)
 {
-	return (unsigned long)(i>>32);
+	return (unsigned long)(uint32_t)(i >> 32);
 }
 
 static inline u64_t make64(unsigned long lo, unsigned long hi)
 {
-	return ((u64_t)hi << 32) | (u64_t)lo;
+	return ((u64_t)(uint32_t)hi << 32) | (u64_t)(uint32_t)lo;
 }
 
 #endif /* _MINIX__U64_H */

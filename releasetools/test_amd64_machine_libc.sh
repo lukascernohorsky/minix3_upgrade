@@ -146,6 +146,8 @@ C
 "$work/host"
 echo 'PASS: actual native ELF64 machine helpers on host (ordinary CPU observation)'
 
+sh releasetools/test_amd64_machine_libsys.sh "$nbmake" "$work/libminix-machine.a"
+
 # Adding one production manifest must not imply that the target is ready.
 sh build.sh -m i386 -a i386 target-check > "$work/i386-readiness"
 if sh build.sh -m amd64 -a x86_64 target-check > "$work/readiness" 2>&1; then
