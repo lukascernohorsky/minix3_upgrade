@@ -666,7 +666,19 @@ dodává společná implementace ve `strspn.c`. Propojený objekt
 zachovává ELF poznámku MINIXu a nativní šířku `environ` a
 `optarg`. U dvou existujících zdrojů s nepoužitými parametry
 zpětného volání či kontextu se vypíná pouze toto jednotlivé
-varování, ostatní přísné kontroly zůstávají. Alokace, errno,
-diagnostický výstup a ukončení procesu jsou stále externí.
+varování, ostatní přísné kontroly zůstávají. V tomto linku prostředí
+jsou alokace, errno, diagnostický výstup a ukončení procesu stále externí.
 Kontrola překladu a linku nespouští žádnou operaci s prostředím
 a nenahrazuje cílovou libc hostitelskou knihovnou.
+
+Následující částečný link přidává skutečné nereentrantní objekty
+MINIX libc pro errno (`_errno.c` a `errno.c`) a existující obálky
+`reallocarr.c` a `reallocarray.c` spolu s typovaným voláním
+veřejných rozhraní pro alokaci polí a errno. ELF32 i ELF64 propojily
+přístup k errno a import obálky z implementace prostředí. Objekt
+errno má nadále 32bitovou celočíselnou šířku, zatímco existující
+`environ` a `optarg` používají šířku cílového ukazatele.
+Znovu se ověřuje ELF poznámka MINIXu. Samotný alokátor,
+diagnostický výstup a ukončení procesu zůstávají externími odkazy.
+Test kvalifikuje pouze překlad a částečný link; nealokuje paměť,
+neověřuje běh errno v nativním procesu ani nespouští cílovou aplikaci.

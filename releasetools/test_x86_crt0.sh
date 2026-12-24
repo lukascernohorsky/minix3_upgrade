@@ -312,6 +312,66 @@ EOF
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits command-line startup and native environment lookup partial link"
 
+    # Resolve the environment implementation's errno and reallocarr
+    # imports with the actual MINIX non-reentrant libc objects. The
+    # allocator itself remains outside this compile/link qualification.
+    for pair in lib/libc/gen/_errno lib/libc/gen/errno \
+        lib/libc/stdlib/reallocarr lib/libc/stdlib/reallocarray; do
+        obj=${pair##*/}
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/stdlib \
+            -c "$pair.c" -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/array-client.c" <<'EOF'
+#include <errno.h>
+#include <stdlib.h>
+
+int
+resize_options(char ***options, size_t count)
+{
+    errno = 0;
+    return reallocarr(options, count, sizeof(**options));
+}
+
+char **
+resize_names(char **names, size_t count)
+{
+    return reallocarray(names, count, sizeof(*names));
+}
+EOF
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror \
+        -c "$work/array-client.c" -o "$work/array-client.$bits.o"
+    check_object "$work/array-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/array-client.$bits.o" > "$work/array-imports"
+    for sym in __errno reallocarr reallocarray; do
+        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/array-imports"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/environment-program.$bits.o" \
+        "$work/libc-_errno.$bits.o" "$work/libc-errno.$bits.o" \
+        "$work/libc-reallocarr.$bits.o" "$work/libc-reallocarray.$bits.o" \
+        "$work/array-client.$bits.o" -o "$work/array-program.$bits.o"
+    check_object "$work/array-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/array-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init _getopt_long getenv _getenv_r __errno \
+        _reallocarr reallocarray resize_options resize_names; do
+        awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    awk '$1=="reallocarr" && $2=="W" {ok=1} END {exit !ok}' "$work/symbols"
+    for sym in _exit malloc realloc free fprintf _warnx; do
+        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    "${READELF:-readelf}" -sW "$work/array-program.$bits.o" > "$work/elf-symbols"
+    awk '$8=="errno" && $3==4 && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' "$work/elf-symbols"
+    for sym in environ optarg; do
+        awk -v sym="$sym" -v width="$width" \
+            '$8==sym && $3==width && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' \
+            "$work/elf-symbols"
+    done
+    "${READELF:-readelf}" -n "$work/array-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native errno and array-allocation wrapper partial link"
+
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
             -c lib/csu/common/crt0-common.c -o "$work/gcrt0-common.32.o"

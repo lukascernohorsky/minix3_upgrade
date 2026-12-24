@@ -678,7 +678,21 @@ program in both ELF32 and ELF64. The native source selection is checked:
 supplies it on ELF64. The combined object retains the MINIX note and
 native-width `environ` and `optarg`. The two existing sources containing
 unused callback/context parameters are compiled with that single warning
-disabled; all other strict checks remain in effect. Native allocation,
-errno, diagnostic output and process termination are still external.
+disabled; all other strict checks remain in effect. In this environment
+link, native allocation, errno, diagnostic output and process
+termination are still external.
 No environment operation is executed by this compile/link check and
 no host libc is substituted.
+
+The following partial link adds the actual non-reentrant MINIX libc
+errno objects (`_errno.c` and `errno.c`) and the existing
+`reallocarr.c` and `reallocarray.c` wrappers, together with a typed
+caller of the public array-allocation interfaces and errno. ELF32
+and ELF64 both resolve the errno accessor and the array wrapper
+import from the environment implementation. The errno object retains
+its 32-bit integer size, while the existing `environ` and `optarg`
+objects use target pointer width. The MINIX ELF note is rechecked.
+The underlying allocator, diagnostic output and process termination
+remain external references. The test only qualifies compilation and
+partial linking; it does not allocate memory, exercise errno in a
+native process or execute a guest application.
