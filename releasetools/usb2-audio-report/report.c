@@ -36,16 +36,32 @@ encoding_name(enum usb2_uac_encoding encoding)
 	return "unknown";
 }
 
+static int
+print_nominal(const struct usb2_uac_type1_metadata *format, uint32_t hz,
+    const char *kind)
+{
+	struct usb2_uac_nominal_geometry geometry;
+
+	if (usb2_uac_nominal_geometry(format, hz, &geometry) != USB2_OK)
+		return 1;
+	printf("Nominal payload %s: %lu Hz, %lu bytes/frame, %llu bytes/s\n",
+	    kind, (unsigned long)hz, (unsigned long)geometry.frame_bytes,
+	    (unsigned long long)geometry.bytes_per_second);
+	return 0;
+}
+
 static void
 usage(FILE *stream)
 {
-	fprintf(stream, "Usage: usb2-audio-report stereo|mono|float\n");
+	fprintf(stream, "Usage: usb2-audio-report [--nominal] stereo|mono|float\n");
 }
 
 int
 main(int argc, char **argv)
 {
 	const struct profile *selected = NULL;
+	const char *name;
+	int nominal = 0;
 	struct usb2_uac_as_general general;
 	struct usb2_uac_type1_metadata format;
 	size_t i;
@@ -54,12 +70,17 @@ main(int argc, char **argv)
 		usage(stdout);
 		return 0;
 	}
-	if (argc != 2) {
+	if (argc == 3 && !strcmp(argv[1], "--nominal")) {
+		nominal = 1;
+		name = argv[2];
+	} else if (argc == 2) {
+		name = argv[1];
+	} else {
 		usage(stderr);
 		return 2;
 	}
 	for (i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
-		if (!strcmp(argv[1], profiles[i].name)) {
+		if (!strcmp(name, profiles[i].name)) {
 			selected = &profiles[i];
 			break;
 		}
@@ -93,6 +114,20 @@ main(int argc, char **argv)
 	} else {
 		printf("Advertised continuous frequency range (Hz): %lu - %lu\n",
 		    (unsigned long)format.min_hz, (unsigned long)format.max_hz);
+	}
+	if (nominal) {
+		if (format.discrete_count) {
+			for (i = 0; i < format.discrete_count; i++)
+				if (print_nominal(&format, format.discrete_hz[i],
+				    "at advertised rate"))
+					return 1;
+		} else if (print_nominal(&format, format.min_hz,
+		    "at continuous lower endpoint") ||
+		    (format.max_hz != format.min_hz &&
+		    print_nominal(&format, format.max_hz,
+		    "at continuous upper endpoint"))) {
+			return 1;
+		}
 	}
 	puts("Synthetic descriptor metadata only; not measured hardware state.");
 	return 0;
