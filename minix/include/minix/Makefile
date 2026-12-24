@@ -6,7 +6,7 @@ INCS+=	paths.h param.h
 INCS+=	acpi.h addr_types.h audio_fw.h bitmap.h \
 	bdev.h blockdriver.h blockdriver_mt.h \
 	board.h bpf.h btrace.h \
-	callnr.h chardriver.h clkconf.h com.h \
+	callnr.h chardriver.h clkconf.h clock_helpers.h com.h \
 	config.h const.h cpu_helpers.h cpufeature.h \
 	debug.h devio.h devman.h dmap.h \
 	driver.h drivers.h drvlib.h ds.h \

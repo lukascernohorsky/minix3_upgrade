@@ -838,6 +838,26 @@ execution, complete libc, or full target toolchain build.
 
 Remaining tracked entry prerequisites include the native kernel make
 manifest and linker script, native VM page-table header, MINIX IPC
-constants, libsys architecture manifest and the native libc syscall
-manifest. Presence alone does not qualify them; the full gate stays in
+constants and the native libc syscall manifest. The libsys architecture
+manifest now starts with the shared clock module below. Presence alone does not qualify them; the full gate stays in
 place until the actual kernel, VM, IPC and userland are qualified.
+
+## Native release prerequisite: shared x86 libsys clock module
+
+The real amd64 libsys architecture manifest now selects the same
+counter arithmetic source as i386. Native counter observation and
+unsigned elapsed ticks link with the already built libc machine helpers.
+Conversion of ticks to microseconds takes an explicitly known frequency;
+the existing i386 calibrated wrapper delegates its numeric conversion
+to this common code. No amd64 kernel calibration, delay service, idle
+query, driver activation or native IPC path is enabled. Shared 64-bit
+split/join helpers now preserve their historically 32-bit halves under
+both LP64 and ILP32 without changing the existing public signatures.
+
+The combined machine test evaluates the actual libsys source list with
+nbmake, compiles both data models, links the existing i386 calibrated
+wrapper relocatably, and links a native ELF64 libsys clock archive with
+the actual libc archive. Independent ordinary host fixtures check
+split/join, elapsed ticks and known-frequency conversion. Only clock
+helpers are present in the new native libsys manifest; the other
+native libsys services and the full release gate remain unqualified.

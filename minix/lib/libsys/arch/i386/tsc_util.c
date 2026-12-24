@@ -10,6 +10,7 @@
 #include <machine/archtypes.h>
 
 #include "sysutil.h"
+#include "../x86/clock_core.h"
 
 #ifndef CONFIG_MAX_CPUS
 #define CONFIG_MAX_CPUS 1
@@ -83,17 +84,14 @@ micro_delay(u32_t micros)
 
 u32_t tsc_64_to_micros(u64_t tsc)
 {
-	u64_t tmp;
+	u32_t micros;
 
 	CALIBRATE;
-
-	tmp = tsc / calib_mhz;
-	if (ex64hi(tmp)) {
-		printf("tsc_64_to_micros: more than 2^32ms\n");
-		return ~0UL;
-	} else {
-		return ex64lo(tmp);
+	if (minix_clock_cycles_to_micros(tsc, calib_mhz, &micros) != 0) {
+		printf("tsc_64_to_micros: duration unavailable or exceeds 32 bits\n");
+		return UINT32_MAX;
 	}
+	return micros;
 }
 
 u32_t tsc_to_micros(u32_t low, u32_t high)
@@ -108,11 +106,8 @@ u32_t tsc_get_khz(void)
 	return calib_mhz * 1000;
 }
 
-#define frclock_64_to_micros tsc_64_to_micros
-#define read_frclock_64 read_tsc_64
-
-u64_t delta_frclock_64(u64_t base, u64_t cur)
+u32_t
+frclock_64_to_micros(u64_t tsc)
 {
-        return cur - base;
+	return tsc_64_to_micros(tsc);
 }
-

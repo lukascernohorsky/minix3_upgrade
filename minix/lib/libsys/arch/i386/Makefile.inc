@@ -2,7 +2,7 @@
 .include <bsd.own.mk>
 
 HERE=${.CURDIR}/arch/${MACHINE_ARCH}
-.PATH:  ${HERE}
+.PATH:  ${HERE} ${.CURDIR}/arch/x86
 
 SRCS+=  \
         get_randomness.c \
@@ -21,7 +21,7 @@ SRCS+=  \
         sys_voutb.c \
         sys_voutl.c \
         sys_voutw.c \
-        tsc_util.c \
+        tsc_util.c clock_core.c \
         vbox.c
 
 CPPFLAGS+=        -I${HERE}/../../

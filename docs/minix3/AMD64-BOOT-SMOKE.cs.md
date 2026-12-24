@@ -793,7 +793,26 @@ testy pozorování procesoru na hostiteli. Nejde o běh hostovaného
 MINIXu, kompletní libc ani plný cílový toolchain.
 
 Zbývá nativní manifest a linker skript jádra, hlavička stránkování
-VM, IPC konstanty, architekturní manifest libsys a manifest nativních
-systémových volání libc. Pouhá přítomnost souborů nestačí pro
+VM, IPC konstanty a manifest nativních systémových volání libc.
+Architekturní manifest libsys nyní začíná společným modulem čítače níže. Pouhá přítomnost souborů nestačí pro
 kvalifikaci. Kontrola plného buildu zůstává uzavřená, dokud nebude
 skutečně ověřeno jádro, VM, IPC a uživatelský systém.
+
+## Předpoklad plného buildu: společná část čítače x86 v libsys
+
+Skutečný architekturní manifest libsys pro amd64 nyní vybírá stejný
+zdroj výpočtů čítače jako i386. Nativní čtení čítače a rozdíl jeho
+hodnot linkují s již sestavenými strojovými funkcemi libc.
+Převod cyklů na mikrosekundy používá explicitně známou frekvenci;
+stávající kalibrovaná obálka i386 používá tyto společné výpočty.
+Není aktivována kalibrace přes jádro amd64, služba čekání, dotaz
+na nečinnost, ovladače ani nativní IPC. Společné pomocné funkce
+dělení a skládání 64bitových hodnot zachovávají historické
+32bitové poloviny v LP64 i ILP32 beze změny veřejných signatur.
+
+Společný test ověřuje skutečný seznam zdrojů libsys přes nbmake,
+přeloží oba datové modely, relokovatelně propojí původní kalibrovanou
+obálku i386 a nativní ELF64 archiv s již vytvořeným archivem libc.
+Běžné hostitelské testy ověřují poloviny hodnot, rozdíl čítače
+a převod se známou frekvencí. Ostatní nativní služby libsys a
+plný build zatím nejsou kvalifikovány.
