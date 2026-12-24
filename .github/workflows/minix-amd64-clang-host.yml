@@ -1,0 +1,56 @@
+name: MINIX native x86 Clang host toolchain
+on:
+  push:
+    branches: ['tests/minix-amd64-clang-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  clang-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record host build tools
+        shell: sh
+        run: |
+          set -eu
+          cc --version
+          c++ --version
+          readelf --version
+      - name: Obtain verified Binutils interface header
+        shell: sh
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/binutils-2.23.2.tar.bz2"
+          curl --fail --location --retry 3 --max-time 180 \
+            https://ftp.gnu.org/gnu/binutils/binutils-2.23.2.tar.bz2 -o "$archive"
+          printf '%s  %s\n' fe914e56fed7a9ec2eb45274b1f2e14b0d8b4f41906a5194eac6883cfe5c1097 "$archive" | sha256sum -c -
+          mkdir -p external/gpl3/binutils/dist/include
+          tar -xjf "$archive" -O binutils-2.23.2/include/plugin-api.h > external/gpl3/binutils/dist/include/plugin-api.h
+      - name: Bootstrap native nbmake
+        shell: sh
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/minix-nbmake"
+          cd "$RUNNER_TEMP/minix-nbmake"
+          sh "$GITHUB_WORKSPACE/tools/make/configure"
+          sh buildmake.sh
+      - name: Configure and build the actual native Clang host compiler
+        shell: sh
+        run: |
+          set -eu
+          JOBS=4 sh releasetools/test_x86_minix_clang_host.sh \
+            "$RUNNER_TEMP/minix-nbmake/nbmake" "$RUNNER_TEMP/minix-clang-host" full
+      - name: Retain host build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-clang-host-logs
+          path: |
+            ${{ runner.temp }}/minix-clang-host/*.log
+            ${{ runner.temp }}/minix-clang-host/elf.*
+          if-no-files-found: ignore
+          retention-days: 7
