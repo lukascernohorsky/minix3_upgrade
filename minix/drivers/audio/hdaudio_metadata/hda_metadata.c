@@ -194,3 +194,16 @@ hda_metadata_converter_format(uint32_t capabilities_word,
     value.format = hda_metadata_format(selected.pcm_word, selected.stream_word);
     return value;
 }
+
+
+struct hda_amp_metadata
+hda_metadata_amp(uint32_t capabilities_word)
+{
+    struct hda_amp_metadata result = {0};
+
+    result.zero_db_offset = (uint8_t)(capabilities_word & 0x7fU);
+    result.level_count = (uint8_t)(((capabilities_word >> 8) & 0x7fU) + 1U);
+    result.step_quarter_db = (uint8_t)(((capabilities_word >> 16) & 0x7fU) + 1U);
+    result.mute_capable = (capabilities_word & UINT32_C(0x80000000)) != 0;
+    return result;
+}

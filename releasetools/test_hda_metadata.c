@@ -157,6 +157,21 @@ main(void)
 
     pin = hda_metadata_pin(0);
     assert(pin.features == 0 && pin.raw_vref_capabilities == 0);
-    puts("HDA codec, function group, widget, format and pin metadata passed");
+    /* Illustrative amplifier capability fields (not current gain). */
+    {
+        struct hda_amp_metadata amp = hda_metadata_amp(0x80033f3fU);
+        assert(amp.zero_db_offset == 63 && amp.level_count == 64 &&
+            amp.step_quarter_db == 4 && amp.mute_capable);
+        amp = hda_metadata_amp(0x00010f00U);
+        assert(amp.zero_db_offset == 0 && amp.level_count == 16 &&
+            amp.step_quarter_db == 2 && !amp.mute_capable);
+        amp = hda_metadata_amp(0);
+        assert(amp.zero_db_offset == 0 && amp.level_count == 1 &&
+            amp.step_quarter_db == 1 && !amp.mute_capable);
+        amp = hda_metadata_amp(0x007f7f40U);
+        assert(amp.zero_db_offset == 64 && amp.level_count == 128 &&
+            amp.step_quarter_db == 128 && !amp.mute_capable);
+    }
+    puts("HDA codec, function group, widget, format, pin and amplifier metadata passed");
     return 0;
 }

@@ -126,4 +126,13 @@ struct hda_pin_metadata {
 
 struct hda_pin_metadata hda_metadata_pin(uint32_t pin_capabilities_word);
 
+/* Passive known/applicable amplifier descriptor only. A zero capability
+ * word advertises one nominal level. This does not indicate current gain,
+ * hardware presence, or mute state. Step is in quarter-decibel units. */
+struct hda_amp_metadata {
+    uint8_t zero_db_offset, level_count, step_quarter_db;
+    bool mute_capable;
+};
+struct hda_amp_metadata hda_metadata_amp(uint32_t capabilities_word);
+
 #endif
