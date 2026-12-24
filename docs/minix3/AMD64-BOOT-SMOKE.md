@@ -892,3 +892,26 @@ ELF objects, perform relocatable and static links and inspect the
 MINIX note from in-tree startup declarations. The trivial executable
 is **not executed**. This is cross-binutils qualification only, not a
 native Clang, dynamic runtime linker, kernel or full native release.
+
+The LLVM-specific platform selection now uses the same
+`MACHINE_GNU_PLATFORM` as the target-prefixed tools. Previously its separate
+configuration still supplied `x86_64-elf32-minix` to LLVM configure. Native
+nbmake evaluation checks all three target names and the actual `--host`
+argument. With a prepared, verified Binutils source tree (including
+`external/gpl3/binutils/dist/include/plugin-api.h`) and host-built nbmake:
+
+```sh
+sh releasetools/test_x86_minix_llvm_config.sh /path/to/nbmake
+JOBS=4 sh releasetools/test_x86_minix_clang_host.sh /path/to/nbmake ../clang-host-check
+```
+
+The first test invokes the real LLVM configure recipe for amd64, i386
+and ARM, checks the generated host/default target macros and Clang config.
+The second builds the actual host LLVM Support, TableGen, Option and MC
+libraries, both TableGen executables, generated headers and the Clang Basic
+and Driver libraries with native nbmake. It links and runs a host-only
+probe of the real target/driver implementation: MINIX identity, pointer and
+long widths, and ordinary assembler/linker command plans for both x86
+architectures. The output directory must be new. No planned compiler job
+is executed. Backend, full compiler executable, native target runtime and
+full MINIX release still require qualification.

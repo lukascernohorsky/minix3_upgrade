@@ -846,3 +846,24 @@ skutečný překlad ELF objektů, relokovatelný a statický link a
 zkontroluje poznámku MINIXu z cílových hlaviček. Testovací spustitelný
 soubor se **nespouští**. Nejde o kompletní Clang, dynamický linker,
 jádro ani plné vydání systému.
+
+Konfigurace LLVM nyní používá stejnou hodnotu `MACHINE_GNU_PLATFORM`
+jako názvy cílových nástrojů. Dříve skutečná konfigurace LLVM stále volila
+`x86_64-elf32-minix`. Nativní nbmake ověřuje trojici architektur a
+skutečný argument `--host`. Po přípravě ověřených zdrojů Binutils
+(včetně `external/gpl3/binutils/dist/include/plugin-api.h`) a hostitelského nbmake:
+
+```sh
+sh releasetools/test_x86_minix_llvm_config.sh /path/to/nbmake
+JOBS=4 sh releasetools/test_x86_minix_clang_host.sh /path/to/nbmake ../clang-host-check
+```
+
+První test spouští skutečnou konfigurační úlohu LLVM pro amd64, i386 a ARM
+a kontroluje vytvořené makro cíle i konfiguraci Clangu. Druhý sestavuje
+skutečné knihovny LLVM Support, TableGen, Option a MC, oba generátory
+TableGen, hlavičky a knihovny Clang Basic a Driver přes nativní nbmake.
+Hostitelský test z těchto knihoven ověřuje identifikaci MINIXu, velikost
+ukazatele a long a obvyklé plány příkazů assembleru a linkeru pro obě
+x86 architektury. Výstupní adresář musí být nový. Plánované příkazy se
+nespouštějí. Backend, kompletní spustitelný Clang, nativní runtime a
+plné vydání systému stále vyžadují kvalifikaci.

@@ -11,9 +11,12 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 cat > "$work/probe.mk" <<'MAKE'
 .include <bsd.own.mk>
+.include "${NETBSDSRCDIR}/external/bsd/llvm/Makefile.inc"
 probe:
 	@echo "${MACHINE_GNU_PLATFORM}"
 	@echo "${MKWATCHDOG} ${MKACPI} ${MKAPIC} ${MKDEBUGREG} ${MKPCI} ${MKPAE} ${MKINSTALLBOOT}"
+	@echo "${LLVM_PLATFORM}"
+	@echo "${LLVM_CONFIGURE_ARGS:M--host=*}"
 MAKE
 check()
 {
@@ -23,6 +26,8 @@ check()
         _SRC_TOP_OBJ_="$work" USETOOLS=no HAVE_GOLD=no probe > "$work/result"
     [ "$(sed -n '1p' "$work/result")" = "$triple" ]
     [ "$(sed -n '2p' "$work/result")" = "$defaults" ]
+    [ "$(sed -n '3p' "$work/result")" = "$triple" ]
+    [ "$(sed -n '4p' "$work/result")" = "--host=$triple" ]
     echo "PASS: actual nbmake $machine/$arch toolchain $triple and device defaults"
 }
 check amd64 x86_64 x86_64-elf64-minix 'no no no no no no no'
