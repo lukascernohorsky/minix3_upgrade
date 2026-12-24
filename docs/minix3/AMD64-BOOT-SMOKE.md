@@ -794,3 +794,23 @@ exported pointers retain the native width and the MINIX note remains
 present. This is static table and ABI/link qualification only. Shared
 libc guard-page behavior, citrus conversion, native execution and the
 remaining libc/syscall providers are not qualified.
+
+The next static partial link resolves the actual C locale's default
+Citrus provider using `citrus_ctype.c` and `citrus_none.c`. The typed
+client refers to the native provider's multibyte limit and ordinary
+single-byte character conversion interface. Both ELF models compare the
+provider record and operations table with their target declarations and
+retain the native-width data pointers and MINIX note. This qualifies the
+existing non-dynamic backend at compile and partial-link time. Neither
+guest character conversion nor dynamically loaded locale modules have
+been executed; the remaining libc and syscall providers are external.
+
+The isolated Ubuntu CI reuses QEMU/OVMF only when both packages have
+installed status, QEMU reports its version, and both required 4 MiB OVMF
+firmware files are present. Otherwise it refreshes the runner's signed
+APT sources and downloads the required packages with bounded acquisition
+steps before a no-download installation. A failed acquisition or missing
+firmware fails the job rather than skipping the smoke matrix. The
+prerequisite control-flow test uses local command fixtures; it does not
+install packages or run QEMU. The actual firmware and smoke matrix are
+still qualified by the separate QEMU job.
