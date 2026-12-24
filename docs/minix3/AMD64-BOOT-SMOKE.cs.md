@@ -651,6 +651,22 @@ ověřenými startovacími objekty a životním cyklem propojí obě funkce pro
 zpracování voleb, jejich společný stav a tři řetězcové funkce v ELF32
 i ELF64. Ukazatel `optarg` má šířku ukazatele daného cíle, čtyři
 celočíselné stavové proměnné zůstávají 32bitové. ELF poznámka MINIXu
-je přítomna. Zjišťování proměnných prostředí, diagnostický výstup a
-ukončení nativního procesu zůstávají externími odkazy. Jde o kontrolu
+je přítomna. V tomto mezikroku linku zůstávají zjišťování proměnných
+prostředí, diagnostický výstup a ukončení nativního procesu externími
+odkazy. Jde o kontrolu
 překladu a linku, nikoli běhu programu nebo celého nativního procesu.
+
+Další částečný link přidává skutečné implementace `getenv.c` a
+`_env.c`, jejich společný červeno-černý strom a závislosti pro
+řetězce a paměť spolu s typovaným voláním `getenv` a `getenv_r`.
+Propojí externí odkaz na prostředí z předchozího programu pro oba
+modely ELF32 a ELF64. Ověří se i výběr nativního zdroje:
+`strcspn.c` dodává funkci `strcspn` v ELF32, zatímco v ELF64 ji
+dodává společná implementace ve `strspn.c`. Propojený objekt
+zachovává ELF poznámku MINIXu a nativní šířku `environ` a
+`optarg`. U dvou existujících zdrojů s nepoužitými parametry
+zpětného volání či kontextu se vypíná pouze toto jednotlivé
+varování, ostatní přísné kontroly zůstávají. Alokace, errno,
+diagnostický výstup a ukončení procesu jsou stále externí.
+Kontrola překladu a linku nespouští žádnou operaci s prostředím
+a nenahrazuje cílovou libc hostitelskou knihovnou.

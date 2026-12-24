@@ -236,6 +236,82 @@ EOF
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits ordinary command-line program and target getopt/getopt_long partial link"
 
+    # Resolve the environment lookup imported by getopt_long and check
+    # another typed caller of the public getenv/getenv_r interfaces.
+    # The existing environment implementation also references allocation
+    # and errno; leave those imports for the full native libc.
+    for pair in lib/libc/stdlib/getenv lib/libc/stdlib/_env \
+        common/lib/libc/gen/rb common/lib/libc/string/strcspn \
+        common/lib/libc/string/strspn \
+        common/lib/libc/string/strlcpy common/lib/libc/string/memcpy \
+        common/lib/libc/string/memset; do
+        obj=${pair##*/}
+        # Two existing sources have unused callback/context parameters
+        # by design. Retain the strict diagnostics for all other cases.
+        case "$obj" in
+            _env|rb) extra=-Wno-unused-parameter ;;
+            *) extra= ;;
+        esac
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror ${extra:+"$extra"} -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/stdlib \
+            -c "$pair.c" -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    # The common library selects the strcspn implementation by native
+    # unsigned-long width. ELF64 uses the combined strspn.c version.
+    case "$bits" in
+        32) span_provider=strcspn; other_span=strspn ;;
+        64) span_provider=strspn; other_span=strcspn ;;
+    esac
+    "${NM:-nm}" -g --defined-only -P "$work/libc-$span_provider.$bits.o" > "$work/span-symbols"
+    awk '$1=="strcspn" && $2=="T" {ok=1} END {exit !ok}' "$work/span-symbols"
+    "${NM:-nm}" -g --defined-only -P "$work/libc-$other_span.$bits.o" > "$work/span-symbols"
+    awk '$1=="strcspn" {bad=1} END {exit bad}' "$work/span-symbols"
+    cat > "$work/environment-client.c" <<'EOF'
+#include <stdlib.h>
+
+int
+read_default_option(char *value, size_t size)
+{
+    if (getenv("MINIX_DEFAULT_OPTION") == NULL)
+        return 1;
+    return getenv_r("MINIX_DEFAULT_OPTION", value, size);
+}
+EOF
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror \
+        -c "$work/environment-client.c" -o "$work/environment-client.$bits.o"
+    check_object "$work/environment-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/environment-client.$bits.o" > "$work/environment-imports"
+    for sym in getenv getenv_r; do
+        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/environment-imports"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/options-program.$bits.o" \
+        "$work/libc-getenv.$bits.o" "$work/libc-_env.$bits.o" \
+        "$work/libc-rb.$bits.o" "$work/libc-strcspn.$bits.o" "$work/libc-strspn.$bits.o" \
+        "$work/libc-strlcpy.$bits.o" "$work/libc-memcpy.$bits.o" \
+        "$work/libc-memset.$bits.o" "$work/environment-client.$bits.o" \
+        -o "$work/environment-program.$bits.o"
+    check_object "$work/environment-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/environment-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init _getopt_long getenv _getenv_r __envvarnamelen \
+        __findenvvar _rb_tree_find_node _rb_tree_insert_node _rb_tree_iterate \
+        _rb_tree_remove_node strcspn strspn _strlcpy memcpy memset read_default_option; do
+        awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    awk '$1=="getenv_r" && $2=="W" {ok=1} END {exit !ok}' "$work/symbols"
+    for sym in _exit __errno _reallocarr malloc free fprintf _warnx; do
+        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    "${READELF:-readelf}" -sW "$work/environment-program.$bits.o" > "$work/elf-symbols"
+    for sym in environ optarg; do
+        awk -v sym="$sym" -v width="$width" \
+            '$8==sym && $3==width && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' \
+            "$work/elf-symbols"
+    done
+    "${READELF:-readelf}" -n "$work/environment-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits command-line startup and native environment lookup partial link"
+
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
             -c lib/csu/common/crt0-common.c -o "$work/gcrt0-common.32.o"

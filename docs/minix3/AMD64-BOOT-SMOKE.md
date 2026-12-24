@@ -664,6 +664,21 @@ previously checked startup and lifecycle objects resolves both option
 parsers, their shared state and the three string functions in ELF32 and
 ELF64. The `optarg` pointer follows the target pointer width; the four
 integer option-state variables remain 32-bit. The MINIX ELF note is
-present. Environment lookup, diagnostic output and native process
-termination remain external references. This is a compilation/link
+present. In this intermediate link, environment lookup, diagnostic
+output and native process termination remain external references.
+This is a compilation/link
 check, not a command-line runtime test or complete native process.
+
+The next partial link adds the actual `getenv.c` and `_env.c`
+implementation and its common red-black tree and string/memory
+dependencies, together with a typed caller of `getenv` and `getenv_r`.
+It resolves the environment import from the earlier command-line
+program in both ELF32 and ELF64. The native source selection is checked:
+`strcspn.c` supplies `strcspn` on ELF32, while the combined `strspn.c`
+supplies it on ELF64. The combined object retains the MINIX note and
+native-width `environ` and `optarg`. The two existing sources containing
+unused callback/context parameters are compiled with that single warning
+disabled; all other strict checks remain in effect. Native allocation,
+errno, diagnostic output and process termination are still external.
+No environment operation is executed by this compile/link check and
+no host libc is substituted.
