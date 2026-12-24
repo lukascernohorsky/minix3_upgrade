@@ -915,3 +915,12 @@ long widths, and ordinary assembler/linker command plans for both x86
 architectures. The output directory must be new. No planned compiler job
 is executed. Backend, full compiler executable, native target runtime and
 full MINIX release still require qualification.
+
+The native startup link now also includes both real libc locale conversion
+sources (`multibyte_c90.c` and `multibyte_amd1.c`) from the libc manifest.
+A typed target-header client references `mbrtowc`, `mbsinit` and `wcrtomb`;
+ELF32 and ELF64 relocatable links resolve the public C90 and AMD1 conversion
+interfaces (including locale variants), retain the MINIX note, and verify
+128-byte `mbstate_t` and four-byte `wchar_t`. This is a link/ABI qualification
+of the existing static Citrus path, not execution of a native guest or
+qualification of dynamic locales or complete libc.

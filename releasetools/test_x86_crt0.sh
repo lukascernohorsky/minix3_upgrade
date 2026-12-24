@@ -1118,6 +1118,67 @@ EOF_CLIENT
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits native Citrus string comparison provider partial link"
 
+    # Compile the actual public conversion surface from the existing
+    # libc locale source manifest, using the target mbstate_t ABI and
+    # the native Citrus provider already linked above.
+    for obj in multibyte_c90 multibyte_amd1; do
+        compile -O2 -std=gnu11 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+            -Ilib/libc/citrus -c "lib/libc/locale/$obj.c" \
+            -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/multibyte-client.c" <<'EOF_CLIENT'
+#include <stdlib.h>
+#include <wchar.h>
+
+char mbstate_layout[sizeof(mbstate_t)];
+char wchar_layout[sizeof(wchar_t)];
+
+int
+ordinary_plain_conversion(void)
+{
+    mbstate_t state = {0};
+    wchar_t wc;
+    char text[8];
+    if (mbrtowc(&wc, "A", 1, &state) != 1 || !mbsinit(&state)) return -1;
+    if (wcrtomb(text, wc, &state) != 1) return -1;
+    return text[0] == 'A' ? 0 : -1;
+}
+EOF_CLIENT
+    compile -O2 -std=gnu11 -Wall -Wextra -Werror \
+        -c "$work/multibyte-client.c" -o "$work/multibyte-client.$bits.o"
+    check_object "$work/multibyte-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/multibyte-client.$bits.o" > "$work/mb-imports"
+    for sym in mbrtowc mbsinit wcrtomb; do
+        require_stream_symbol "$work/mb-imports" U "$sym"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/comparison-program.$bits.o" \
+        "$work/libc-multibyte_c90.$bits.o" "$work/libc-multibyte_amd1.$bits.o" \
+        "$work/multibyte-client.$bits.o" -o "$work/multibyte-program.$bits.o"
+    check_object "$work/multibyte-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/multibyte-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init ordinary_plain_conversion strcmp \
+        mblen mbstowcs mbtowc wcstombs wcsnrtombs wctomb mbrlen mbrtowc \
+        mbsinit mbsrtowcs mbsnrtowcs wcrtomb wcsrtombs btowc wctob \
+        _mb_cur_max_l mblen_l mbstowcs_l mbtowc_l wcstombs_l wcsnrtombs_l \
+        wctomb_l mbrlen_l mbrtowc_l mbsinit_l mbsrtowcs_l mbsnrtowcs_l \
+        wcrtomb_l wcsrtombs_l btowc_l wctob_l; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    for sym in _exit malloc realloc free _read write _lseek close __dtoa; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/multibyte-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" mbstate_layout 128
+    require_stream_object_size "$work/elf-symbols" wchar_layout 4
+    for sym in environ optarg __cleanup locale_handle_layout; do
+        require_stream_object_size "$work/elf-symbols" "$sym" "$width"
+    done
+    "${READELF:-readelf}" -n "$work/multibyte-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native public multibyte conversion surface partial link"
+
     # Host-only smoke of the exact native ELF64 provider; rename the public
     # symbol to avoid interposing on the host C runtime's strcmp.
     if [ "$bits" = 64 ]; then

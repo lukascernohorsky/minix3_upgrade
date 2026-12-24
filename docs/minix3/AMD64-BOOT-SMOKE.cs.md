@@ -867,3 +867,12 @@ ukazatele a long a obvyklé plány příkazů assembleru a linkeru pro obě
 x86 architektury. Výstupní adresář musí být nový. Plánované příkazy se
 nespouštějí. Backend, kompletní spustitelný Clang, nativní runtime a
 plné vydání systému stále vyžadují kvalifikaci.
+
+Nativní startup link nově zahrnuje také oba skutečné zdroje libc pro převod
+vícebajtových znaků (`multibyte_c90.c` a `multibyte_amd1.c`) z manifestu libc.
+Typovaný klient s cílovými hlavičkami odkazuje na `mbrtowc`, `mbsinit` a
+`wcrtomb`. Relokovatelný link ELF32/ELF64 ověřuje veřejná rozhraní C90 a
+AMD1 včetně variant pro locale, identifikační poznámku MINIXu, 128bajtový
+`mbstate_t` a čtyřbajtový `wchar_t`. Jde o kvalifikaci linku a ABI existující
+statické cesty Citrus, nikoli spuštění nativního systému, dynamických
+locale nebo kvalifikaci kompletní libc.
