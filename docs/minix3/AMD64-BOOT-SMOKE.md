@@ -861,3 +861,34 @@ the actual libc archive. Independent ordinary host fixtures check
 split/join, elapsed ticks and known-frequency conversion. Only clock
 helpers are present in the new native libsys manifest; the other
 native libsys services and the full release gate remain unqualified.
+
+## Native release prerequisite: separate x86 cross binutils
+
+The native build configuration distinguishes `x86_64-elf64-minix`
+from the existing `i586-elf32-minix` (and ARM ELF32) namespace.
+Unqualified amd64-specific device options have explicit disabled defaults
+so that make can evaluate the architecture without selecting unported
+features. This does not open the full `build.sh` gate.
+
+The extra Binutils 2.23.2 patch adds a native ELF64 BFD target and the
+`elf_x86_64_minix` linker emulation using the ordinary x86-64 ELF format
+and existing MINIX linker conventions. The source also accepts the new
+MINIX target in the Clang x86-64 target-info/driver code and requests
+the 64-bit assembler and linker emulation; the Clang rebuild and its
+new driver/preprocessor tests remain a separate qualification.
+
+For an explicit separately built cross Binutils component (not a full
+release), supply the GNU release archive from your local verified cache:
+
+```sh
+JOBS=4 sh releasetools/build_x86_minix_binutils.sh 64 /path/binutils-2.23.2.tar.bz2 ../binutils-amd64
+JOBS=4 sh releasetools/build_x86_minix_binutils.sh 32 /path/binutils-2.23.2.tar.bz2 ../binutils-i386
+```
+
+The script pins the signed archive's SHA-256, applies the repository
+patches in order and builds GAS, LD and binutils (not Gold). The test
+uses the resulting tools, not host substitutes, to assemble actual
+ELF objects, perform relocatable and static links and inspect the
+MINIX note from in-tree startup declarations. The trivial executable
+is **not executed**. This is cross-binutils qualification only, not a
+native Clang, dynamic runtime linker, kernel or full native release.

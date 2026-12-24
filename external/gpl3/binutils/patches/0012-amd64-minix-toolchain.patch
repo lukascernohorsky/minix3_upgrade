@@ -1,0 +1,98 @@
+diff --git a/bfd/config.bfd b/bfd/config.bfd
+index f356308..af31363 100644
+--- a/bfd/config.bfd
++++ b/bfd/config.bfd
+@@ -635,6 +635,11 @@ case "${targ}" in
+     targ_selvecs="bfd_elf32_i386_vec bfd_elf64_l1om_vec bfd_elf64_k1om_vec"
+     want64=true
+     ;;
++  x86_64-*-minix*)
++    targ_defvec=bfd_elf64_x86_64_vec
++    targ_selvecs="bfd_elf32_i386_minix_vec bfd_elf32_i386_vec"
++    want64=true
++    ;;
+   x86_64-*-elf*)
+     targ_defvec=bfd_elf64_x86_64_vec
+     targ_selvecs="bfd_elf32_i386_vec bfd_elf64_l1om_vec bfd_elf64_k1om_vec i386coff_vec"
+diff --git a/config.guess b/config.guess
+index dfef294..ca67b8f 100755
+--- a/config.guess
++++ b/config.guess
+@@ -872,6 +872,9 @@ EOF
+ 	# other systems with GNU libc and userland
+ 	echo ${UNAME_MACHINE}-unknown-`echo ${UNAME_SYSTEM} | sed 's,^[^/]*/,,' | tr '[A-Z]' '[a-z]'``echo ${UNAME_RELEASE}|sed -e 's/[-(].*//'`-gnu
+ 	exit ;;
++    x86_64:Minix:*:* | amd64:Minix:*:*)
++        echo x86_64-elf64-minix
++        exit ;;
+     *:Minix:*:*)
+         echo ${UNAME_MACHINE}-elf32-minix
+ 	exit ;;
+diff --git a/ld/Makefile.am b/ld/Makefile.am
+index afa360f..4b12f0a 100644
+--- a/ld/Makefile.am
++++ b/ld/Makefile.am
+@@ -508,6 +508,7 @@ ALL_64_EMULATION_SOURCES = \
+ 	eelf_k1om.c \
+ 	eelf_k1om_fbsd.c \
+ 	eelf_x86_64.c \
++	eelf_x86_64_minix.c \
+ 	eelf_x86_64_fbsd.c \
+ 	eelf_x86_64_nacl.c \
+ 	eelf_x86_64_sol2.c \
+@@ -2141,6 +2142,10 @@ eelf_k1om_fbsd.c: $(srcdir)/emulparams/elf_k1om_fbsd.sh \
+ eelf_x86_64.c: $(srcdir)/emulparams/elf_x86_64.sh \
+   $(ELF_DEPS) $(srcdir)/scripttempl/elf.sc ${GEN_DEPENDS}
+ 	${GENSCRIPTS} elf_x86_64 "$(tdir_elf_x86_64)"
++eelf_x86_64_minix.c: $(srcdir)/emulparams/elf_x86_64_minix.sh \
++  $(srcdir)/emulparams/elf_x86_64.sh $(srcdir)/emulparams/elf_minix.sh \
++  $(ELF_DEPS) $(srcdir)/scripttempl/elf.sc ${GEN_DEPENDS}
++	${GENSCRIPTS} elf_x86_64_minix "$(tdir_elf_x86_64_minix)"
+ eelf_x86_64_fbsd.c: $(srcdir)/emulparams/elf_x86_64_fbsd.sh \
+   $(srcdir)/emulparams/elf_x86_64.sh \
+   $(ELF_DEPS) $(srcdir)/scripttempl/elf.sc ${GEN_DEPENDS}
+diff --git a/ld/Makefile.in b/ld/Makefile.in
+index c44218b..94c091d 100644
+--- a/ld/Makefile.in
++++ b/ld/Makefile.in
+@@ -816,6 +816,7 @@ ALL_64_EMULATION_SOURCES = \
+ 	eelf_k1om.c \
+ 	eelf_k1om_fbsd.c \
+ 	eelf_x86_64.c \
++	eelf_x86_64_minix.c \
+ 	eelf_x86_64_fbsd.c \
+ 	eelf_x86_64_nacl.c \
+ 	eelf_x86_64_sol2.c \
+@@ -3627,6 +3628,10 @@ eelf_k1om_fbsd.c: $(srcdir)/emulparams/elf_k1om_fbsd.sh \
+ eelf_x86_64.c: $(srcdir)/emulparams/elf_x86_64.sh \
+   $(ELF_DEPS) $(srcdir)/scripttempl/elf.sc ${GEN_DEPENDS}
+ 	${GENSCRIPTS} elf_x86_64 "$(tdir_elf_x86_64)"
++eelf_x86_64_minix.c: $(srcdir)/emulparams/elf_x86_64_minix.sh \
++  $(srcdir)/emulparams/elf_x86_64.sh $(srcdir)/emulparams/elf_minix.sh \
++  $(ELF_DEPS) $(srcdir)/scripttempl/elf.sc ${GEN_DEPENDS}
++	${GENSCRIPTS} elf_x86_64_minix "$(tdir_elf_x86_64_minix)"
+ eelf_x86_64_fbsd.c: $(srcdir)/emulparams/elf_x86_64_fbsd.sh \
+   $(srcdir)/emulparams/elf_x86_64.sh \
+   $(ELF_DEPS) $(srcdir)/scripttempl/elf.sc ${GEN_DEPENDS}
+diff --git a/ld/configure.tgt b/ld/configure.tgt
+index 31be33f..1297210 100644
+--- a/ld/configure.tgt
++++ b/ld/configure.tgt
+@@ -277,6 +277,8 @@ x86_64-*-netbsd*)	targ_emul=elf_x86_64
+ 			esac ;;
+ i[3-7]86-*-netware)	targ_emul=i386nw ;;
+ i[3-7]86-*-elf*)	targ_emul=elf_i386 ;;
++x86_64-*-minix*)	targ_emul=elf_x86_64_minix
++			targ_extra_emuls="elf_x86_64 elf_i386_minix" ;;
+ x86_64-*-elf*)		targ_emul=elf_x86_64
+ 			targ_extra_emuls="elf_i386 elf_l1om elf_k1om"
+ 			;;
+diff --git a/ld/emulparams/elf_x86_64_minix.sh b/ld/emulparams/elf_x86_64_minix.sh
+new file mode 100644
+index 0000000..c1d46c2
+--- /dev/null
++++ b/ld/emulparams/elf_x86_64_minix.sh
+@@ -0,0 +1,3 @@
++. ${srcdir}/emulparams/elf_x86_64.sh
++. ${srcdir}/emulparams/elf_minix.sh
++OUTPUT_FORMAT="elf64-x86-64"
