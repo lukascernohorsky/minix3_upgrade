@@ -1374,6 +1374,55 @@ EOF_INT
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits actual native integer conversion providers and ABI widths"
 
+    # Native lightweight formatting resolves the actual isctype dependency.
+    "${NM:-nm}" -u -P "$work/libc-int-isctype.$bits.o" > "$work/ss-imports"
+    require_stream_symbol "$work/ss-imports" U _snprintf_ss
+    for obj in snprintf_ss vsnprintf_ss; do
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/stdio \
+            -c "lib/libc/stdio/$obj.c" -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/ss-client.c" <<'EOF_SS'
+#include <stdio.h>
+#include <stdarg.h>
+#include <inttypes.h>
+int ordinary_ss(char *out, size_t n)
+{
+    return snprintf_ss(out, n, "%s %jd", "MINIX", (intmax_t)42);
+}
+int ordinary_ss_v(char *out, size_t n, const char *fmt, ...)
+{
+    va_list ap;
+    int rc;
+    va_start(ap, fmt);
+    rc = vsnprintf_ss(out, n, fmt, ap);
+    va_end(ap);
+    return rc;
+}
+EOF_SS
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -isystem "$builtin_inc" \
+        -c "$work/ss-client.c" -o "$work/ss-client.$bits.o"
+    "$target_ld" -m "$ldmodel" -r "$work/integer-program.$bits.o" \
+        "$work/libc-snprintf_ss.$bits.o" "$work/libc-vsnprintf_ss.$bits.o" \
+        "$work/ss-client.$bits.o" -o "$work/lightweight-format-program.$bits.o"
+    check_object "$work/lightweight-format-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/lightweight-format-program.$bits.o" > "$work/symbols"
+    for sym in snprintf_ss vsnprintf_ss; do
+        require_stream_symbol "$work/symbols" T "_$sym"
+        require_stream_symbol "$work/symbols" W "$sym"
+        awk -v sym="$sym" '$1==sym {a=$3; as=$4} $1=="_"sym {b=$3; bs=$4} END {exit !(a!="" && a==b && as!="" && as!="0" && as==bs)}' "$work/symbols"
+    done
+    for sym in ordinary_ss ordinary_ss_v main _libc_init; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/lightweight-format-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" integer_max_width 8
+    require_stream_object_size "$work/elf-symbols" integer_long_width "$width"
+    "${READELF:-readelf}" -n "$work/lightweight-format-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native lightweight stdio formatter providers and public aliases"
+
     # Host-only smoke of the exact native ELF64 provider; rename the public
     # symbol to avoid interposing on the host C runtime's strcmp.
     if [ "$bits" = 64 ]; then
