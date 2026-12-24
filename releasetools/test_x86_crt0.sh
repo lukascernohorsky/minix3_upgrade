@@ -45,14 +45,39 @@ sh releasetools/test_minix_errno_table.sh
 
 for bits in 32 64; do
     case "$bits" in
-      32) model=i386; ldmodel=elf_i386; machine="Intel 80386"; width=4 ;;
-      64) model=x86_64; ldmodel=elf_x86_64; machine="Advanced Micro Devices X86-64"; width=8 ;;
+      32) model=i386; ldmodel=elf_i386; machine="Intel 80386"; width=4; X86_TARGET_TRIPLE=i586-elf32-minix ;;
+      64) model=x86_64; ldmodel=elf_x86_64; machine="Advanced Micro Devices X86-64"; width=8; X86_TARGET_TRIPLE=x86_64-elf64-minix ;;
     esac
+    target_cc=${CC:-cc}
+    minix_define=-D__minix
+    assym_flags=
+    if [ -n "${X86_TARGET_CLANG:-}" ]; then
+        test -x "$X86_TARGET_CLANG"
+        test -f "${X86_TARGET_BUILTIN_INC:?Specify actual Clang builtin headers}/stdbool.h"
+        export X86_TARGET_CLANG X86_TARGET_TRIPLE
+        # Preserve the exact MINIX triple rather than deriving it from the
+        # host or changing it through an additional -m32/-m64 option.
+        target_cc="$work/target-clang.$bits"
+        cat > "$target_cc" <<'EOF_CC'
+#!/bin/sh
+case "$1" in -m32|-m64) shift;; esac
+exec "$X86_TARGET_CLANG" -target "$X86_TARGET_TRIPLE" -fintegrated-as "$@"
+EOF_CC
+        chmod +x "$target_cc"
+        # Clang defines __minix=3 itself.  The genassym generator needs
+        # textual assembler output, not integrated assembler validation.
+        minix_define=
+        assym_flags=-fno-integrated-as
+        builtin_inc=$X86_TARGET_BUILTIN_INC
+        echo "Using actual target Clang for $X86_TARGET_TRIPLE"
+    else
+        builtin_inc=$("$target_cc" "-m$bits" -print-file-name=include)
+    fi
     sh releasetools/prepare_x86_model_headers.sh "$bits" "$work/inc$bits"
     compile()
     {
-        "${CC:-cc}" "-m$bits" -ffreestanding -fno-builtin -nostdinc \
-            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE "-DELFSIZE=$bits" \
+        "$target_cc" "-m$bits" -ffreestanding -fno-builtin -nostdinc \
+            $minix_define -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE "-DELFSIZE=$bits" \
             "-I$work/inc$bits" -Iminix/include -Iinclude -Isys -Icommon/include \
             -Ilib/csu/common "$@"
     }
@@ -83,9 +108,9 @@ for bits in 32 64; do
 
     # Generate the identification constants using the same in-tree tool
     # and source manifest used by the production CSU Makefile.
-    sh usr.bin/genassym/genassym.sh -- "${CC:-cc}" "-m$bits" \
-        -ffreestanding -fno-builtin -nostdinc \
-        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE "-DELFSIZE=$bits" \
+    sh usr.bin/genassym/genassym.sh -- "$target_cc" "-m$bits" \
+        $assym_flags -ffreestanding -fno-builtin -nostdinc \
+        $minix_define -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE "-DELFSIZE=$bits" \
         "-I$work/inc$bits" -Iminix/include -Iinclude -Isys -Icommon/include \
         < lib/csu/common/sysident_assym.cf > "$work/inc$bits/sysident_assym.h"
     test -s "$work/inc$bits/sysident_assym.h"
@@ -127,7 +152,6 @@ for bits in 32 64; do
     # implementations, not host libc. MINIX's libc Makefile sets _LIBC,
     # without _REENTRANT. Import only the compiler's builtin headers for
     # stdbool.h (the target header view supplies the libc/system headers).
-    builtin_inc=$("${CC:-cc}" "-m$bits" -print-file-name=include)
     test -f "$builtin_inc/stdbool.h"
     for pair in misc/initfini stdlib/atexit stdlib/exit gen/getprogname; do
         obj=${pair##*/}
@@ -1117,6 +1141,67 @@ EOF_CLIENT
     "${READELF:-readelf}" -n "$work/comparison-program.$bits.o" > "$work/notes"
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits native Citrus string comparison provider partial link"
+
+    # Compile the actual public conversion surface from the existing
+    # libc locale source manifest, using the target mbstate_t ABI and
+    # the native Citrus provider already linked above.
+    for obj in multibyte_c90 multibyte_amd1; do
+        compile -O2 -std=gnu11 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+            -Ilib/libc/citrus -c "lib/libc/locale/$obj.c" \
+            -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/multibyte-client.c" <<'EOF_CLIENT'
+#include <stdlib.h>
+#include <wchar.h>
+
+char mbstate_layout[sizeof(mbstate_t)];
+char wchar_layout[sizeof(wchar_t)];
+
+int
+ordinary_plain_conversion(void)
+{
+    mbstate_t state = {0};
+    wchar_t wc;
+    char text[8];
+    if (mbrtowc(&wc, "A", 1, &state) != 1 || !mbsinit(&state)) return -1;
+    if (wcrtomb(text, wc, &state) != 1) return -1;
+    return text[0] == 'A' ? 0 : -1;
+}
+EOF_CLIENT
+    compile -O2 -std=gnu11 -Wall -Wextra -Werror \
+        -c "$work/multibyte-client.c" -o "$work/multibyte-client.$bits.o"
+    check_object "$work/multibyte-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/multibyte-client.$bits.o" > "$work/mb-imports"
+    for sym in mbrtowc mbsinit wcrtomb; do
+        require_stream_symbol "$work/mb-imports" U "$sym"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/comparison-program.$bits.o" \
+        "$work/libc-multibyte_c90.$bits.o" "$work/libc-multibyte_amd1.$bits.o" \
+        "$work/multibyte-client.$bits.o" -o "$work/multibyte-program.$bits.o"
+    check_object "$work/multibyte-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/multibyte-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init ordinary_plain_conversion strcmp \
+        mblen mbstowcs mbtowc wcstombs wcsnrtombs wctomb mbrlen mbrtowc \
+        mbsinit mbsrtowcs mbsnrtowcs wcrtomb wcsrtombs btowc wctob \
+        _mb_cur_max_l mblen_l mbstowcs_l mbtowc_l wcstombs_l wcsnrtombs_l \
+        wctomb_l mbrlen_l mbrtowc_l mbsinit_l mbsrtowcs_l mbsnrtowcs_l \
+        wcrtomb_l wcsrtombs_l btowc_l wctob_l; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    for sym in _exit malloc realloc free _read write _lseek close __dtoa; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/multibyte-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" mbstate_layout 128
+    require_stream_object_size "$work/elf-symbols" wchar_layout 4
+    for sym in environ optarg __cleanup locale_handle_layout; do
+        require_stream_object_size "$work/elf-symbols" "$sym" "$width"
+    done
+    "${READELF:-readelf}" -n "$work/multibyte-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native public multibyte conversion surface partial link"
 
     # Host-only smoke of the exact native ELF64 provider; rename the public
     # symbol to avoid interposing on the host C runtime's strcmp.

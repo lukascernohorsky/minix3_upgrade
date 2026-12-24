@@ -866,8 +866,7 @@ TableGen, hlavičky a knihovny Clang Basic a Driver přes nativní nbmake.
 Hostitelský test z těchto knihoven ověřuje identifikaci MINIXu, velikost
 ukazatele a long a obvyklé plány příkazů assembleru a linkeru pro obě
 x86 architektury. Výstupní adresář musí být nový. Plánované příkazy se
-nespouštějí. Backend, kompletní spustitelný Clang, nativní runtime a
-plné vydání systému stále vyžadují kvalifikaci.
+nespouštějí. Nativní runtime a plné vydání systému stále vyžadují kvalifikaci.
 
 Pro pokus o sestavení kompletního hostitelského cross překladače (nikoli
 vydání MINIXu) přidejte k témuž příkazu s novým výstupním adresářem `full`.
@@ -875,4 +874,24 @@ Sestaví se všechny knihovny požadované manifestem `tools/llvm-clang` a
 skutečný Clang, kterým se ověří běžné ELF32 a ELF64 objekty. Delší sestavení
 běží v oddělené CI úloze pro větev `tests/minix-amd64-clang-*`, mimo krátké
 testy portu, bez spuštění cílových programů nebo otevření kontroly plného
-vydání. Tuto etapu považujeme za experimentální do úspěšného dokončení.
+vydání. [Plný CI hostitelského překladače #2](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51640039175)
+prošel na `d572de77858bfac118742a69b9b3aee0335ec911`: skutečný Clang
+vytvořil ELF32 i ELF64 objekty. Nejde o sestavení nativního systému.
+
+Nativní startup link nově zahrnuje také oba skutečné zdroje libc pro převod
+vícebajtových znaků (`multibyte_c90.c` a `multibyte_amd1.c`) z manifestu libc.
+Typovaný klient s cílovými hlavičkami odkazuje na `mbrtowc`, `mbsinit` a
+`wcrtomb`. Relokovatelný link ELF32/ELF64 ověřuje veřejná rozhraní C90 a
+AMD1 včetně variant pro locale, identifikační poznámku MINIXu, 128bajtový
+`mbstate_t` a čtyřbajtový `wchar_t`. Jde o kvalifikaci linku a ABI existující
+statické cesty Citrus, nikoli spuštění nativního systému, dynamických
+locale nebo kvalifikaci kompletní libc.
+
+Samostatný plný build hostitelského překladače nově spouští kompletní
+nativní test startup objektů a relokovatelného linku přímo nově sestaveným
+Clangem s explicitními cíli MINIXu a jeho vlastními hlavičkami. Běžný
+hostitelský překladač zůstává pro fixture spouštěné na hostiteli;
+kontroly překladu, symbolů, velikostí ABI a poznámky MINIXu se zachovávají.
+Do úspěšného dokončení této etapy je ověřen pouze dřívější kompletní
+hostitelský Clang a běžné cílové ELF objekty. Brána plného vydání zůstává
+nezměněna.
