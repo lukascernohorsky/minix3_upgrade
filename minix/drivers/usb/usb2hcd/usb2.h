@@ -338,6 +338,20 @@ struct usb2_uac_as_general {
 enum usb2_result usb2_decode_uac_as_general(const uint8_t *, size_t,
 	struct usb2_uac_as_general *);
 
+/* Descriptive UAC 1.0 Feature Unit, one-byte control bitmap.
+ * The master and each logical channel have separate advertised bits.
+ * This reports no live control state or topology binding.
+ */
+#define USB2_UAC_FEATURE_MAX_CHANNELS 8U
+#define USB2_UAC_FEATURE_MUTE 1U
+#define USB2_UAC_FEATURE_VOLUME 2U
+struct usb2_uac_feature_metadata {
+	uint8_t unit_id, source_id, feature_string, channels, master_controls;
+	uint8_t channel_controls[USB2_UAC_FEATURE_MAX_CHANNELS];
+};
+enum usb2_result usb2_decode_uac_feature_metadata(const uint8_t *, size_t,
+	struct usb2_uac_feature_metadata *);
+
 
 
 
