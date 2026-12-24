@@ -38,6 +38,23 @@ závislosti balíčky `qemu-system-x86` a `ovmf`. Spuštění:
 sh releasetools/test_amd64_efi_smoke.sh --qemu
 ```
 
+Původní samostatný test běží na Q35 s 256 MiB. Rozšířenou matici,
+kterou používá izolované CI amd64, lze spustit příkazem:
+
+```sh
+sh releasetools/test_amd64_efi_smoke.sh --qemu-matrix
+```
+
+Matice postupně spouští pět případů: Q35/256 MiB, i440fx
+(`pc`)/512 MiB, Q35/2 GiB, Q35/6 GiB a opakovaný Q35/256 MiB.
+Stejnou známou EFI aplikaci sestaví pouze jednou; pro každý případ ji
+zkopíruje na samostatný dočasný EFI svazek a vytvoří čerstvou kopii
+proměnných OVMF. Kód firmwaru zůstává pouze ke čtení. Všechny případy
+zachovávají TCG s jedním vCPU a původní 90sekundový požadavek na řádky
+výstupu. Selhání libovolného případu znamená selhání matice. Největší
+případ vyžaduje paměť hostitele pro 6GiB virtuální stroj, proto vždy
+běží pouze jeden VM. Test nekvalifikuje skutečné jádro ani fyzický stroj.
+
 Pokud dvojice obrazů firmwaru není ve standardním umístění, použijeme
 `OVMF_CODE` a `OVMF_VARS` (obě proměnné musí být zadány). Proměnnou `QEMU`
 lze vybrat jinou binárku. Test používá TCG a jedno vCPU; nepřistupuje ke

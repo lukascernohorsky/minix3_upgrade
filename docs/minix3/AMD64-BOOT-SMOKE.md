@@ -39,6 +39,23 @@ these are provided by the `qemu-system-x86` and `ovmf` packages. Run:
 sh releasetools/test_amd64_efi_smoke.sh --qemu
 ```
 
+The original single runtime case remains Q35 with 256 MiB. To run the
+expanded matrix used by isolated amd64 CI, use:
+
+```sh
+sh releasetools/test_amd64_efi_smoke.sh --qemu-matrix
+```
+
+The matrix runs five cases sequentially: Q35/256 MiB, i440fx
+(`pc`)/512 MiB, Q35/2 GiB, Q35/6 GiB and a repeat of Q35/256 MiB.
+It builds the same known EFI application only once and copies it into
+a separate temporary EFI volume with a fresh OVMF variable store for
+each case. The firmware code stays read-only. All cases retain the same
+one-vCPU TCG configuration and the original 90-second marker requirement;
+failure of any case fails the matrix. The largest case requires host
+memory for a 6 GiB guest, so only one VM runs at a time. These checks do
+not qualify a real kernel or physical machine.
+
 If the matching firmware pair is not at a standard location, specify it with
 `OVMF_CODE` and `OVMF_VARS` (both required). `QEMU` can select an alternate
 QEMU executable. The fixture automatically selects TCG and one vCPU; it uses

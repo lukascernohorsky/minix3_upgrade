@@ -84,6 +84,6 @@ jobs:
           dpkg-query -W qemu-system-x86 ovmf
           test -s /usr/share/OVMF/OVMF_CODE_4M.fd
           test -s /usr/share/OVMF/OVMF_VARS_4M.fd
-      - name: Compile and execute experimental native amd64 EFI entry
+      - name: Compile once and execute the experimental native amd64 EFI smoke matrix
         shell: sh
-        run: sh releasetools/test_amd64_efi_smoke.sh --qemu
+        run: sh releasetools/test_amd64_efi_smoke.sh --qemu-matrix

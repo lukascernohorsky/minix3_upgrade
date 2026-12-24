@@ -6,18 +6,23 @@ export LC_ALL
 cd "$(dirname "$0")/.."
 mode=${1:---build-only}
 case "$mode" in
-    --build-only|--qemu) ;;
-    *) echo "usage: $0 [--build-only|--qemu]" >&2; exit 2 ;;
+    --build-only|--qemu|--qemu-matrix) ;;
+    *) echo "usage: $0 [--build-only|--qemu|--qemu-matrix]" >&2; exit 2 ;;
 esac
 [ "$#" -le 1 ] || exit 2
 work=$(mktemp -d)
 qpid=
-cleanup()
+stop_qemu()
 {
     if [ -n "$qpid" ]; then
         kill "$qpid" 2>/dev/null || :
         wait "$qpid" 2>/dev/null || :
+        qpid=
     fi
+}
+cleanup()
+{
+    stop_qemu
     rm -rf "$work"
 }
 trap cleanup EXIT
@@ -152,19 +157,29 @@ fi
     echo 'Matching non-Secure-Boot OVMF_CODE and OVMF_VARS images required' >&2
     exit 1
 }
-cp "$vars" "$work/vars.fd"
-# No physical disk, network, installer or i386 release; temporary EFI
-# volume and copied OVMF variable store only. QEMU TCG works without KVM.
-"$qemu" -machine q35,accel=tcg -cpu qemu64 -smp 1 -m 256 \
-    -display none -monitor none -net none -no-reboot -no-shutdown \
-    -drive "if=pflash,format=raw,readonly=on,file=$code" \
-    -drive "if=pflash,format=raw,file=$work/vars.fd" \
-    -drive "if=ide,format=raw,file=fat:rw:$work/esp" \
-    -serial "file:$work/serial.log" > "$work/qemu.log" 2>&1 &
-qpid=$!
-count=0
-while [ "$count" -lt 90 ]; do
-    if [ -f "$work/serial.log" ] && tr -d '\r' < "$work/serial.log" | awk '
+run_case()
+{
+    label=$1
+    machine=$2
+    memory=$3
+    case_dir="$work/$label"
+    mkdir -p "$case_dir/esp/EFI/BOOT"
+    cp "$image" "$case_dir/esp/EFI/BOOT/BOOTX64.EFI"
+    cp "$vars" "$case_dir/vars.fd"
+    echo "QEMU smoke case: $label ($machine, ${memory} MiB, fresh variable store)"
+    # No physical disk, network, installer or i386 release; each case uses
+    # an independent temporary EFI volume and copied OVMF variable store.
+    # Run sequentially with one vCPU and TCG, without requiring KVM.
+    "$qemu" -machine "$machine,accel=tcg" -cpu qemu64 -smp 1 -m "$memory" \
+        -display none -monitor none -net none -no-reboot -no-shutdown \
+        -drive "if=pflash,format=raw,readonly=on,file=$code" \
+        -drive "if=pflash,format=raw,file=$case_dir/vars.fd" \
+        -drive "if=ide,format=raw,file=fat:rw:$case_dir/esp" \
+        -serial "file:$case_dir/serial.log" > "$case_dir/qemu.log" 2>&1 &
+    qpid=$!
+    count=0
+    while [ "$count" -lt 90 ]; do
+        if [ -f "$case_dir/serial.log" ] && tr -d '\r' < "$case_dir/serial.log" | awk '
         $0 == "MINIX AMD64 EFI SMOKE: ENTRY" && state == 0 { state = 1; next }
         $0 == "MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES" && state == 1 { state = 2; next }
         $0 == "MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI" && state == 2 { state = 3; next }
@@ -177,8 +192,8 @@ while [ "$count" -lt 90 ]; do
         $0 == "MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE" && state == 9 { state = 10; next }
         $0 == "MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN" && state == 10 { state = 11 }
         END { exit (state != 11) }'; then
-        echo 'PASS: native EFI entry, firmware exit and owned ELF64 payload stack/map, private tables and local interrupt in QEMU (one vCPU)'
-        tr -d '\r' < "$work/serial.log" | grep -Fx \
+            echo 'PASS: native EFI entry, firmware exit and owned ELF64 payload stack/map, private tables and local interrupt in QEMU (one vCPU)'
+            tr -d '\r' < "$case_dir/serial.log" | grep -Fx \
             -e 'MINIX AMD64 EFI SMOKE: ENTRY' \
             -e 'MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI' \
@@ -190,13 +205,27 @@ while [ "$count" -lt 90 ]; do
             -e 'MINIX AMD64 ELF64 PAYLOAD: PHYSICAL MEMORY ACCOUNTING' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE' \
             -e 'MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN'
-        exit 0
-    fi
-    kill -0 "$qpid" 2>/dev/null || break
-    sleep 1
-    count=$((count + 1))
-done
-cat "$work/qemu.log" >&2
-[ ! -f "$work/serial.log" ] || cat "$work/serial.log" >&2
-echo 'FAIL: did not observe the ordered EFI entry, firmware exit and ELF64 owned stack/map, private table and interrupt markers' >&2
-exit 1
+            stop_qemu
+            return 0
+        fi
+        kill -0 "$qpid" 2>/dev/null || break
+        sleep 1
+        count=$((count + 1))
+    done
+    stop_qemu
+    cat "$case_dir/qemu.log" >&2
+    [ ! -f "$case_dir/serial.log" ] || cat "$case_dir/serial.log" >&2
+    echo "FAIL ($label): did not observe the ordered EFI entry, firmware exit and ELF64 owned stack/map, private table and interrupt markers" >&2
+    return 1
+}
+
+# Keep the original one-case runtime entry point. The opt-in matrix
+# builds the same EFI image once and resets firmware state each time.
+run_case q35-default q35 256
+if [ "$mode" = --qemu-matrix ]; then
+    run_case i440fx-512 pc 512
+    run_case q35-2048 q35 2048
+    run_case q35-6144 q35 6144
+    run_case q35-default-repeat q35 256
+    echo 'PASS: five independent QEMU EFI smoke cases (same eleven ordered markers per case)'
+fi
