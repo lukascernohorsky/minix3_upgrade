@@ -1069,6 +1069,88 @@ EOF_CLIENT
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits static native Citrus default locale provider partial link"
 
+    # Resolve the real shared libc string comparison used by Citrus'
+    # static default-locale selection, not a host or dummy provider.
+    "${NM:-nm}" -u -P "$work/libc-citrus_ctype.$bits.o" > "$work/strcmp-imports"
+    require_stream_symbol "$work/strcmp-imports" U strcmp
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+        -isystem "$builtin_inc" -Ilib/libc/include \
+        -c common/lib/libc/string/strcmp.c -o "$work/libc-strcmp.$bits.o"
+    check_object "$work/libc-strcmp.$bits.o"
+    cat > "$work/strcmp-client.c" <<'EOF_CLIENT'
+#include <string.h>
+
+int
+ordinary_compare(const char *a, const char *b)
+{
+    return strcmp(a, b);
+}
+EOF_CLIENT
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror \
+        -c "$work/strcmp-client.c" -o "$work/strcmp-client.$bits.o"
+    check_object "$work/strcmp-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/strcmp-client.$bits.o" > "$work/strcmp-imports"
+    require_stream_symbol "$work/strcmp-imports" U strcmp
+    "${LD:-ld}" -m "$ldmodel" -r "$work/citrus-program.$bits.o" \
+        "$work/libc-strcmp.$bits.o" "$work/strcmp-client.$bits.o" \
+        -o "$work/comparison-program.$bits.o"
+    check_object "$work/comparison-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/comparison-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init ordinary_compare strcmp _citrus_ctype_open \
+        _citrus_ctype_close; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    for sym in _exit malloc realloc free _read write _lseek close __dtoa; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/comparison-program.$bits.o" > "$work/elf-symbols"
+    for sym in _C_ctype_tab_ _C_tolower_tab_ _C_toupper_tab_; do
+        require_stream_object_size "$work/elf-symbols" "$sym" 514
+    done
+    for sym in _ctype_tab_ _tolower_tab_ _toupper_tab_ environ optarg \
+        __cleanup stream_size_layout locale_handle_layout __mb_cur_max \
+        __mb_len_max_runtime __sys_errlist14; do
+        require_stream_object_size "$work/elf-symbols" "$sym" "$width"
+    done
+    require_stream_object_size "$work/elf-symbols" __sys_nerr14 4
+    require_stream_object_size "$work/elf-symbols" stream_offset_layout 8
+    "${READELF:-readelf}" -n "$work/comparison-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native Citrus string comparison provider partial link"
+
+    # Host-only smoke of the exact native ELF64 provider; rename the public
+    # symbol to avoid interposing on the host C runtime's strcmp.
+    if [ "$bits" = 64 ]; then
+        "${OBJCOPY:-objcopy}" --redefine-sym strcmp=minix_fixture_strcmp \
+            "$work/libc-strcmp.64.o" "$work/strcmp-host.64.o"
+        "${NM:-nm}" -g -P "$work/strcmp-host.64.o" > "$work/symbols"
+        require_stream_symbol "$work/symbols" T minix_fixture_strcmp
+        cat > "$work/strcmp-host.c" <<'EOF_HOST'
+#include <assert.h>
+
+extern int minix_fixture_strcmp(const char *, const char *);
+
+int
+main(void)
+{
+    assert(minix_fixture_strcmp("", "") == 0);
+    assert(minix_fixture_strcmp("C", "C") == 0);
+    assert(minix_fixture_strcmp("C", "POSIX") < 0);
+    assert(minix_fixture_strcmp("POSIX", "C") > 0);
+    assert(minix_fixture_strcmp("file", "filename") < 0);
+    assert(minix_fixture_strcmp("filename", "file") > 0);
+    assert(minix_fixture_strcmp("zaba", "\xC5\xBE" "aba") < 0);
+    assert(minix_fixture_strcmp("\xC5\xBE" "aba", "zaba") > 0);
+    assert(minix_fixture_strcmp("\xC5\xBE" "aba", "\xC5\xBE" "aba") == 0);
+    return 0;
+}
+EOF_HOST
+        "${CC:-cc}" -m64 -std=c99 -O2 -Wall -Wextra -Werror -fno-builtin \
+            "$work/strcmp-host.c" "$work/strcmp-host.64.o" -o "$work/strcmp-host"
+        "$work/strcmp-host"
+        echo "PASS: native amd64 host ordinary string comparison fixtures"
+    fi
+
 
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
