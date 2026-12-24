@@ -760,3 +760,13 @@ existující libc data, nikoli běh hostovaného systému ani nová
 interpretace interních stavů služeb. Historický AWK generátor
 používají i jiné sestavovací cesty; jejich regenerace a mapování
 nejsou součástí tohoto částečného linku.
+
+Následující částečný link přidává skutečný nativní výchozí rune objekt
+z `runetable.c` a proměnné velikosti vícebajtových znaků z
+`__mb_cur_max.c`. Typovaný klient importuje výchozí rune objekt
+a standardní hodnotu `MB_CUR_MAX`. Oba ELF modely ověří jeho skrytou
+viditelnost a velikost dle cílové deklarace `_RuneLocale`, nativní
+šířky size_t obou proměnných, rozměry historické errno tabulky a MINIX
+poznámku. Skutečný poskytovatel konverze citrus, znakové tabulky C,
+konverze čísel, alokátor a souborové operace zůstávají externí.
+Nejde o kvalifikaci běhu konverze znaků ani nativního hostovaného systému.

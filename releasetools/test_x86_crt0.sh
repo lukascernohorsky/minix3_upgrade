@@ -846,6 +846,82 @@ EOF
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits native historical errno table and locale partial link"
 
+    # Resolve the C locale's default rune object with the actual native
+    # table and multibyte-size variables. Character conversion data and
+    # implementation remain unresolved at this stage.
+    for obj in runetable __mb_cur_max; do
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+            -Ilib/libc/citrus -c "lib/libc/locale/$obj.c" \
+            -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/rune-client.c" <<'EOF'
+#include <sys/types.h>
+#include <stdlib.h>
+#include <locale.h>
+#include "runetype_local.h"
+
+unsigned char rune_layout[sizeof(_RuneLocale)];
+unsigned char mb_limit_layout[sizeof(size_t)];
+
+const _RuneLocale *
+ordinary_default_rune(void)
+{
+    return &_DefaultRuneLocale;
+}
+
+size_t
+ordinary_mb_limit(void)
+{
+    return MB_CUR_MAX;
+}
+EOF
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -isystem "$builtin_inc" \
+        -Ilib/libc/locale -c "$work/rune-client.c" -o "$work/rune-client.$bits.o"
+    check_object "$work/rune-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/rune-client.$bits.o" > "$work/rune-imports"
+    for sym in _DefaultRuneLocale __mb_cur_max; do
+        require_stream_symbol "$work/rune-imports" U "$sym"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/errno-table-program.$bits.o" \
+        "$work/libc-runetable.$bits.o" "$work/libc-__mb_cur_max.$bits.o" \
+        "$work/rune-client.$bits.o" -o "$work/rune-program.$bits.o"
+    check_object "$work/rune-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/rune-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init ordinary_default_rune ordinary_mb_limit; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    for sym in __mb_cur_max __mb_len_max_runtime; do
+        require_stream_symbol "$work/symbols" D "$sym"
+    done
+    for sym in _exit malloc realloc free _read write _lseek close __dtoa \
+        _citrus_ctype_default _C_ctype_tab_ _C_tolower_tab_ _C_toupper_tab_; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/rune-program.$bits.o" > "$work/elf-symbols"
+    if ! awk '
+        $4=="OBJECT" && $7!="UND" {
+            if ($8=="rune_layout") layout=$3
+            if ($8=="_DefaultRuneLocale" && $6=="HIDDEN") table=$3
+        }
+        END { exit !(layout>0 && table==layout) }
+    ' "$work/elf-symbols"; then
+        printf 'FAIL: ELF%s rune stage: default rune object layout or visibility\n' "$bits" >&2
+        awk '$8=="rune_layout" || $8=="_DefaultRuneLocale"' "$work/elf-symbols" >&2
+        exit 1
+    fi
+    require_stream_object_size "$work/elf-symbols" __sys_nerr14 4
+    require_stream_object_size "$work/elf-symbols" errlist "$((99 * width))"
+    require_stream_object_size "$work/elf-symbols" stream_offset_layout 8
+    for sym in __sys_errlist14 environ optarg __cleanup stream_size_layout \
+        locale_handle_layout mb_limit_layout __mb_cur_max __mb_len_max_runtime; do
+        require_stream_object_size "$work/elf-symbols" "$sym" "$width"
+    done
+    "${READELF:-readelf}" -n "$work/rune-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native default rune object and multibyte size partial link"
+
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
             -c lib/csu/common/crt0-common.c -o "$work/gcrt0-common.32.o"

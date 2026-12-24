@@ -774,3 +774,13 @@ execution or a new interpretation of service-internal statuses.
 The historic AWK generator is used by other build paths; regenerating
 their outputs and deciding their separate mapping is not part of this
 partial-link qualification.
+
+The next partial link adds the actual native `runetable.c` default
+rune locale and `__mb_cur_max.c` multibyte-size variables. A typed client
+imports the default rune object and standard `MB_CUR_MAX` value. Both
+ELF models verify the default object's hidden visibility and size against
+the real target `_RuneLocale` declaration, native size_t widths of both
+multibyte variables, the historic errno-table dimensions and MINIX note.
+The actual citrus conversion provider, C character tables, number
+conversion, allocator and file operations are still external.
+No character conversion or native guest execution is qualified.
