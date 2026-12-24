@@ -131,4 +131,9 @@ C
     X86_TARGET_CLANG="$compiler" \
         X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
         sh "$root/releasetools/test_x86_crt0.sh"
+    # The existing partial links exercise portable C leaves. Qualify
+    # the assembly providers selected by the real libc string manifest
+    # separately to avoid supplying duplicate C and assembly symbols.
+    X86_TARGET_CLANG="$compiler" \
+        sh "$root/releasetools/test_x86_native_libc_string_manifest.sh" "$nbmake"
 fi
