@@ -266,6 +266,11 @@ struct usb2_uac_type1_metadata {
 };
 enum usb2_result usb2_decode_uac_type1_metadata(const uint8_t *, size_t,
 	struct usb2_uac_type1_metadata *);
+/* Query only an advertised sample rate from decoded Type I metadata.
+ * A discrete list is not a continuous range; this does not select a mode.
+ */
+enum usb2_result usb2_uac_rate_advertised(const struct usb2_uac_type1_metadata *,
+	uint32_t, int *);
 
 /* UAC 1.0 AudioStreaming General descriptor, ordinary Type I encodings.
  * Format tag and terminal link are advertised only; no topology binding.
