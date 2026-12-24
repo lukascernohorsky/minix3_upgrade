@@ -53,9 +53,8 @@ wcsncmp(const wchar_t *s1, const wchar_t *s2, size_t n)
 		return (0);
 	do {
 		if (*s1 != *s2++) {
-			/* XXX assumes wchar_t = int */
-			return (*(const __nbrune_t *)s1 -
-			    *(const __nbrune_t *)--s2);
+			return *(const __nbrune_t *)s1 >
+			    *(const __nbrune_t *)(s2 - 1) ? 1 : -1;
 		}
 		if (*s1++ == 0)
 			break;
