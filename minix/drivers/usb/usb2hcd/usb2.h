@@ -237,6 +237,15 @@ enum usb2_result usb2_decode_cdc_ethernet_descriptor(const uint8_t *, size_t,
 enum usb2_result usb2_find_cdc_ethernet_descriptor(const uint8_t *, size_t,
 	unsigned, unsigned, struct usb2_cdc_ethernet_descriptor *);
 
+/* A complete CDC Ethernet MAC string has twelve UTF-16LE hex digits.
+ * These octets describe advertised metadata only; no address assignment. */
+#define USB2_CDC_MAC_ADDRESS_SIZE 6U
+struct usb2_cdc_mac_metadata {
+	uint8_t octets[USB2_CDC_MAC_ADDRESS_SIZE];
+};
+enum usb2_result usb2_decode_cdc_mac_string(const uint8_t *, size_t,
+	struct usb2_cdc_mac_metadata *);
+
 /* Single-interface UVC 1.0/1.1 VideoControl header metadata only.
  * The class total length is advertised, not a received buffer length.
  * No interface selection, stream setup or camera activation.

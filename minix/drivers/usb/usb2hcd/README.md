@@ -617,6 +617,9 @@ Wire definitions were independently implemented after reviewing pinned
 NetBSD 11 `sys/dev/usb/usbcdc.h`
 (`654655e59c0a07a220db08a3e12954e2dd33b064`).
 No real network activity, device requests, transfer, DMA or IRQ is added.
+The separate CPU-only MAC string decoder accepts twelve hexadecimal
+UTF-16LE digits and returns six descriptive octets. It does not retrieve
+the string, assign an address, test uniqueness or bind an interface.
 
 ## Stage 23: CDC ECM endpoint-group metadata
 
