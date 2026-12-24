@@ -173,3 +173,10 @@ nativních hlaviček amd64 přidá kontrolu ELF64 a vypíše jeho revizi.
 Při první chybě končí s návratovým kódem neúspěšné komponenty. Pracuje v
 dočasných adresářích, nepoužívá hardware ani VM a nekvalifikuje nativní
 běh hostovaného MINIXu, fyzické ovladače nebo plné CI.
+
+## Sestavení na hostu FreeBSD
+
+Samostatný experimentální build MINIX i386 na FreeBSD 15.1 amd64
+popisuje [BUILD](BUILD.cs.md#experimentální-nativní-sestavení-na-hostu-freebsd).
+Je volitelný, nemění ověřených 19 úloh Ubuntu a úspěšnost nativního
+sestavení na FreeBSD potvrzuje až skutečný běh.

@@ -115,3 +115,39 @@ Zdroj: [workflow referenčního běhu](https://github.com/lukascernohorsky/minix
 
 
 Poslední plně ověřený bod i386: [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953), commit `a205a772c9cadf370f7eb378e0774d555815cc0f`, stabilní větev `stable/ci-2026-12-24-108`. Historický postup výše zachovává původní přesný snapshot Ubuntu 22.04; pro současné sestavení na Ubuntu 24.04 použij [ověřené workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml).
+
+## Experimentální nativní sestavení na hostu FreeBSD
+
+Samostatný test hostu FreeBSD 15.1 amd64 cílí na MINIX i386,
+nikoliv binární soubory FreeBSD ani release MINIXu amd64. V dočasném
+checkoutu na FreeBSD nainstalujte předpokládané hostitelské závislosti:
+
+```sh
+pkg install bash curl gmake bison flex gawk texinfo gmp mpfr mpc binutils perl5 git
+```
+
+Jako běžný uživatel spusťte jednu z postupně náročnějších kontrol:
+
+```sh
+sh releasetools/test_freebsd_host_build.sh bootstrap
+sh releasetools/test_freebsd_host_build.sh tools
+sh releasetools/test_freebsd_host_build.sh release
+```
+
+První sestaví nativní nbmake a ověří wrapper i386. Druhá navíc skutečně
+sestaví křížový toolchain a přeloží cílový objekt ELF32. Třetí navíc
+sestaví a ověří i386 jádro, /bin/sh a instalační sady; nevytváří
+bootovací obraz ani nespouští MINIX. Výstupy jsou v izolovaném
+dočasném adresáři, který se odstraní. Release stahuje zdrojové archivy
+do dočasného checkoutu. Vlastní zapisovatelný build adresář lze zadat
+přes `MINIX_FREEBSD_WORK_ROOT`.
+
+GitHub Actions má samostatnou FreeBSD host úlohu pro větev
+`test/freebsd-host` s výslovným markerem commitu `[minix-freebsd]`
+(spouští pouze tools). Běžné draft a master push ji nespouštějí.
+Jakmile je workflow ve výchozí větvi, je možné ručně vybrat bootstrap,
+tools či release. Používá připnutou
+[FreeBSD VM akci](https://github.com/vmactions/freebsd-vm/blob/811efaaac0668df8bfb8308c3ec997b5ab50037b/action.yml).
+Viz [FreeBSD Handbook](https://docs.freebsd.org/en/books/handbook/ports/).
+Nativní sestavení na FreeBSD bude potvrzeno až reálným výsledkem CI;
+ověřeným referenčním hostem zůstává Ubuntu 24.04.

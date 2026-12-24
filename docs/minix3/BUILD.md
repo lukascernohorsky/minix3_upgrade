@@ -115,3 +115,39 @@ Sources: [reference workflow](https://github.com/lukascernohorsky/minix3_upgrade
 
 
 Latest fully verified i386 checkpoint: [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953), commit `a205a772c9cadf370f7eb378e0774d555815cc0f`, stable branch `stable/ci-2026-12-24-108`. The historical recipe above retains its original pinned Ubuntu 22.04 snapshot; for a current Ubuntu 24.04 build use the [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml).
+
+## Experimental native FreeBSD host build
+
+The independent FreeBSD 15.1 amd64 host test targets MINIX i386, not
+FreeBSD binaries or an amd64 MINIX release. On a disposable native
+FreeBSD checkout, install candidate prerequisites with `pkg`:
+
+```sh
+pkg install bash curl gmake bison flex gawk texinfo gmp mpfr mpc binutils perl5 git
+```
+
+As a regular user, run one of these increasingly expensive stages:
+
+```sh
+sh releasetools/test_freebsd_host_build.sh bootstrap
+sh releasetools/test_freebsd_host_build.sh tools
+sh releasetools/test_freebsd_host_build.sh release
+```
+
+The first builds native nbmake and checks the i386 wrapper. The second
+also builds the actual cross-toolchain and compiles a target ELF32 object.
+The third additionally builds and checks the i386 kernel, /bin/sh and
+release sets; it does not create boot images or start a MINIX guest.
+Temporary build output is isolated and removed. The release step fetches
+source archive material in the disposable checkout. A separate writable
+build root may be set with `MINIX_FREEBSD_WORK_ROOT`.
+
+GitHub Actions has an independent FreeBSD-host lane on `test/freebsd-host`
+with the explicit commit marker `[minix-freebsd]` (tools stage only).
+Ordinary draft and master pushes do not run it. Once the workflow is
+present on the default branch, it can also be manually dispatched with
+bootstrap, tools or release. It uses the already pinned
+[FreeBSD VM action](https://github.com/vmactions/freebsd-vm/blob/811efaaac0668df8bfb8308c3ec997b5ab50037b/action.yml);
+see the [FreeBSD package handbook](https://docs.freebsd.org/en/books/handbook/ports/)
+for host package setup. Native FreeBSD build success is not claimed
+until actual CI completes. Ubuntu 24.04 remains the qualified reference.

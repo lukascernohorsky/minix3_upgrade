@@ -173,3 +173,10 @@ native amd64 header tree is reported by revision and adds ELF64 target
 object checks. It stops at the first failing component and returns its
 status. It builds in temporary directories, invokes no hardware or VM,
 and does not qualify a native guest, physical drivers or full CI.
+
+## FreeBSD host build
+
+The independent experimental i386 build on FreeBSD 15.1 amd64 is
+described in [BUILD](BUILD.md#experimental-native-freebsd-host-build).
+It is opt-in and does not change the qualified 19-job Ubuntu reference
+or establish FreeBSD host build success before real execution.
