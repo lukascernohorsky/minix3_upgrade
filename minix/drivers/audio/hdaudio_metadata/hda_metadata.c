@@ -259,3 +259,20 @@ hda_metadata_widget_amp(uint32_t capabilities_word,
     result.amp = hda_metadata_amp(selected.word);
     return result;
 }
+
+
+struct hda_pin_configuration
+hda_metadata_pin_configuration(uint32_t word)
+{
+    struct hda_pin_configuration result = {0};
+
+    result.sequence = (uint8_t)(word & 0xfU);
+    result.association = (uint8_t)((word >> 4) & 0xfU);
+    result.misc = (uint8_t)((word >> 8) & 0xfU);
+    result.color = (uint8_t)((word >> 12) & 0xfU);
+    result.connection_type = (uint8_t)((word >> 16) & 0xfU);
+    result.default_device = (uint8_t)((word >> 20) & 0xfU);
+    result.location = (uint8_t)((word >> 24) & 0x3fU);
+    result.connectivity = (enum hda_pin_connectivity)((word >> 30) & 3U);
+    return result;
+}

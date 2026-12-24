@@ -161,4 +161,16 @@ struct hda_widget_amp_metadata {
 struct hda_widget_amp_metadata hda_metadata_widget_amp(uint32_t,
     enum hda_amp_direction, struct hda_amp_observation, struct hda_amp_observation);
 
+/* Configuration Default word supplied for a pin, distinct from pin
+ * capabilities or live presence. Raw descriptive fields only. */
+enum hda_pin_connectivity {
+    HDA_PIN_CONNECTIVITY_JACK, HDA_PIN_CONNECTIVITY_NONE,
+    HDA_PIN_CONNECTIVITY_FIXED, HDA_PIN_CONNECTIVITY_BOTH
+};
+struct hda_pin_configuration {
+    enum hda_pin_connectivity connectivity;
+    uint8_t location, default_device, connection_type, color, misc, association, sequence;
+};
+struct hda_pin_configuration hda_metadata_pin_configuration(uint32_t word);
+
 #endif

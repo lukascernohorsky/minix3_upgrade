@@ -65,6 +65,9 @@ _Static_assert(sizeof(((struct hda_amp_metadata *)0)->step_quarter_db) == 1, "am
 _Static_assert(sizeof(((struct hda_amp_gain_bounds *)0)->min_quarter_db) == 2, "amp lower gain width");
 _Static_assert(sizeof(((struct hda_amp_gain_bounds *)0)->max_quarter_db) == 2, "amp upper gain width");
 _Static_assert(sizeof(((struct hda_amp_observation *)0)->word) == 4, "amp observation width");
+_Static_assert(sizeof(((struct hda_pin_configuration *)0)->location) == 1, "configuration location width");
+_Static_assert(sizeof(((struct hda_pin_configuration *)0)->default_device) == 1, "configuration device width");
+_Static_assert(sizeof(((struct hda_pin_configuration *)0)->association) == 1, "configuration association width");
 C_TYPES
 
 compile_target()

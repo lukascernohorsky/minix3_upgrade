@@ -214,6 +214,23 @@ main(void)
         selected = hda_metadata_widget_amp(both, HDA_AMP_INPUT, zero, widget);
         assert(selected.origin == HDA_AMP_ORIGIN_GROUP && selected.amp.level_count == 1);
     }
+    {
+        /* Illustrative default configuration, not measured hardware. */
+        struct hda_pin_configuration cfg = hda_metadata_pin_configuration(0x90170110U);
+        assert(cfg.connectivity == HDA_PIN_CONNECTIVITY_FIXED &&
+            cfg.location == 0x10 && cfg.default_device == 1 &&
+            cfg.connection_type == 7 && cfg.color == 0 &&
+            cfg.misc == 1 && cfg.association == 1 && cfg.sequence == 0);
+        cfg = hda_metadata_pin_configuration(0x02214021U);
+        assert(cfg.connectivity == HDA_PIN_CONNECTIVITY_JACK &&
+            cfg.location == 2 && cfg.default_device == 2 &&
+            cfg.connection_type == 1 && cfg.color == 4 &&
+            cfg.misc == 0 && cfg.association == 2 && cfg.sequence == 1);
+        cfg = hda_metadata_pin_configuration(0x40000000U);
+        assert(cfg.connectivity == HDA_PIN_CONNECTIVITY_NONE);
+        cfg = hda_metadata_pin_configuration(0xc0000000U);
+        assert(cfg.connectivity == HDA_PIN_CONNECTIVITY_BOTH);
+    }
     puts("HDA codec, function group, widget, format, pin and amplifier metadata passed");
     return 0;
 }
