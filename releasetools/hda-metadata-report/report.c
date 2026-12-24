@@ -34,6 +34,24 @@ parse_word(const char *text, uint32_t *word)
     return true;
 }
 
+static bool
+parse_observation(const char *pcm, const char *stream,
+    struct hda_format_observation *out)
+{
+    struct hda_format_observation value = {0};
+
+    if (strcmp(pcm, "-") == 0 && strcmp(stream, "-") == 0) {
+        *out = value;
+        return true;
+    }
+    if (!parse_word(pcm, &value.pcm_word) ||
+        !parse_word(stream, &value.stream_word))
+        return false;
+    value.available = true;
+    *out = value;
+    return true;
+}
+
 static void
 print_group(uint32_t word)
 {
@@ -121,37 +139,66 @@ print_pin(uint32_t word)
 }
 
 static void
-print_format(uint32_t pcm, uint32_t stream)
+print_format_metadata(const struct hda_format_metadata *format)
 {
-    const struct hda_format_metadata format = hda_metadata_format(pcm, stream);
     unsigned int i;
 
     printf("Advertised sample rates (Hz):");
-    if (format.rate_count == 0)
+    if (format->rate_count == 0)
         printf(" none");
-    for (i = 0; i < format.rate_count; i++)
-        printf(" %lu", (unsigned long)format.rates[i]);
+    for (i = 0; i < format->rate_count; i++)
+        printf(" %lu", (unsigned long)format->rates[i]);
     printf("\nAdvertised sample widths (bits):");
-    if (format.width_count == 0)
+    if (format->width_count == 0)
         printf(" none");
-    for (i = 0; i < format.width_count; i++)
-        printf(" %u", (unsigned int)format.widths[i]);
+    for (i = 0; i < format->width_count; i++)
+        printf(" %u", (unsigned int)format->widths[i]);
     printf("\nAdvertised stream formats:");
-    if (format.stream_formats == 0)
+    if (format->stream_formats == 0)
         printf(" none");
-    if (format.stream_formats & HDA_STREAM_PCM)
+    if (format->stream_formats & HDA_STREAM_PCM)
         printf(" PCM");
-    if (format.stream_formats & HDA_STREAM_FLOAT32)
+    if (format->stream_formats & HDA_STREAM_FLOAT32)
         printf(" Float32");
-    if (format.stream_formats & HDA_STREAM_AC3)
+    if (format->stream_formats & HDA_STREAM_AC3)
         printf(" AC3");
     printf("\n");
+}
+
+static void
+print_format(uint32_t pcm, uint32_t stream)
+{
+    const struct hda_format_metadata format = hda_metadata_format(pcm, stream);
+
+    print_format_metadata(&format);
+}
+
+static void
+print_converter(uint32_t cap, struct hda_format_observation group,
+    struct hda_format_observation widget)
+{
+    const struct hda_converter_format_metadata value =
+        hda_metadata_converter_format(cap, group, widget);
+
+    switch (value.origin) {
+    case HDA_FORMAT_ORIGIN_GROUP:
+        puts("Converter format source: function-group");
+        break;
+    case HDA_FORMAT_ORIGIN_WIDGET:
+        puts("Converter format source: widget");
+        break;
+    default:
+        puts("Converter format source: unknown");
+        return;
+    }
+    print_format_metadata(&value.format);
 }
 
 int
 main(int argc, char **argv)
 {
     uint32_t first, second;
+    struct hda_format_observation group, widget;
 
     if (argc == 3 && strcmp(argv[1], "pin") == 0 &&
         parse_word(argv[2], &first))
@@ -159,6 +206,11 @@ main(int argc, char **argv)
     else if (argc == 4 && strcmp(argv[1], "format") == 0 &&
         parse_word(argv[2], &first) && parse_word(argv[3], &second))
         print_format(first, second);
+    else if (argc == 7 && strcmp(argv[1], "converter") == 0 &&
+        parse_word(argv[2], &first) &&
+        parse_observation(argv[3], argv[4], &group) &&
+        parse_observation(argv[5], argv[6], &widget))
+        print_converter(first, group, widget);
     else if (argc == 4 && strcmp(argv[1], "codec") == 0 &&
         parse_word(argv[2], &first) && parse_word(argv[3], &second)) {
         if (!print_codec(first, second)) {
@@ -174,6 +226,8 @@ main(int argc, char **argv)
     else {
         fprintf(stderr, "usage: hda-metadata-report pin HEXWORD\n"
             "       hda-metadata-report format PCM_HEXWORD STREAM_HEXWORD\n"
+            "       hda-metadata-report converter CAP GROUP_PCM GROUP_STREAM WIDGET_PCM WIDGET_STREAM\n"
+            "Use - - for an unavailable converter format observation.\n"
             "       hda-metadata-report codec VENDOR_HEXWORD REVISION_HEXWORD\n"
             "       hda-metadata-report group TYPE_HEXWORD\n"
             "       hda-metadata-report widget CAP_HEXWORD\n"

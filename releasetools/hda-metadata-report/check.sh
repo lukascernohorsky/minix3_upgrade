@@ -78,4 +78,39 @@ if "$report" format 0 x >/dev/null 2>&1 ||
     echo "accepted invalid arguments" >&2
     exit 1
 fi
+# The converter's selected observation is distinct from any fallback.
+expected='Converter format source: function-group
+Advertised sample rates (Hz): 44100 48000
+Advertised sample widths (bits): 16
+Advertised stream formats: PCM
+Offline supplied values only; not measured hardware state.'
+[ "$("$report" converter 00030105 00020060 1 00080100 1)" = "$expected" ]
+expected='Converter format source: widget
+Advertised sample rates (Hz): 96000
+Advertised sample widths (bits): 24
+Advertised stream formats: PCM
+Offline supplied values only; not measured hardware state.'
+[ "$("$report" converter 00004211 00020060 1 00080100 1)" = "$expected" ]
+[ "$("$report" converter 00100011 - - 00080100 1)" = "$expected" ]
+expected='Converter format source: unknown
+Offline supplied values only; not measured hardware state.'
+[ "$("$report" converter 00004211 00020060 1 - -)" = "$expected" ]
+[ "$("$report" converter 00030105 - - 00080100 1)" = "$expected" ]
+[ "$("$report" converter 00400000 00020060 1 00080100 1)" = "$expected" ]
+expected='Converter format source: function-group
+Advertised sample rates (Hz): none
+Advertised sample widths (bits): none
+Advertised stream formats: none
+Offline supplied values only; not measured hardware state.'
+[ "$("$report" converter 00030105 0 0 - -)" = "$expected" ]
+if "$report" converter 00030105 - 1 00080100 1 >/dev/null 2>&1; then
+    exit 1
+else
+    [ "$?" -eq 2 ]
+fi
+if "$report" converter 00030105 0 0 - >/dev/null 2>&1; then
+    exit 1
+else
+    [ "$?" -eq 2 ]
+fi
 echo 'HDA offline metadata report CLI passed'

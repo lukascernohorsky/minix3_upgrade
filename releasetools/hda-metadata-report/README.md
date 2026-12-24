@@ -44,3 +44,17 @@ HDA_UBSAN=1 sh releasetools/test_hda_metadata.sh --amd64-tree ../minix-amd64-por
 
 The program is intentionally not registered in MINIX's installed command
 set and does not change the distribution or the driver service lifecycle.
+
+Display the selected converter advertisement using the independently
+supplied group and widget PCM/stream words:
+
+```sh
+./hda-metadata-report converter 00030105 00020060 1 00080100 1
+./hda-metadata-report converter 00004211 00020060 1 - -
+```
+
+The first selects the function group's advertised formats. The second
+reports an unknown source because the widget override observation is
+unavailable. The pair `- -` means unavailable; an observed zero word is
+different. Non-converter widgets report unknown. These are illustrative
+inputs, not hardware measurements or stream configuration.
