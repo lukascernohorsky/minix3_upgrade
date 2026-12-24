@@ -7,10 +7,12 @@ Copyright 1995 Philip Homburg
 */
 
 #include <stdio.h>
+#include <stdint.h>
 #include <string.h>
 #include <minix/sysutil.h>
 
-typedef unsigned int reg_t;
+/* Match the native pointer-width result from get_bp on both x86 models. */
+typedef uintptr_t reg_t;
 
 extern reg_t get_bp(void);
 

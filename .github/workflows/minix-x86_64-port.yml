@@ -36,6 +36,9 @@ jobs:
       - name: Compile real machine headers for i386 and amd64
         shell: sh
         run: sh releasetools/test_amd64_machine_types.sh
+      - name: Build native amd64 MINIX libc machine helpers
+        shell: sh
+        run: sh releasetools/test_amd64_machine_libc.sh
       - name: Validate native build selection and IPC data model
         shell: sh
         run: sh releasetools/test_x86_build_target.sh
