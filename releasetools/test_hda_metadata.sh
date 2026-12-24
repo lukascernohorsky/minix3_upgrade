@@ -64,6 +64,7 @@ _Static_assert(sizeof(((struct hda_amp_metadata *)0)->level_count) == 1, "amp co
 _Static_assert(sizeof(((struct hda_amp_metadata *)0)->step_quarter_db) == 1, "amp step width");
 _Static_assert(sizeof(((struct hda_amp_gain_bounds *)0)->min_quarter_db) == 2, "amp lower gain width");
 _Static_assert(sizeof(((struct hda_amp_gain_bounds *)0)->max_quarter_db) == 2, "amp upper gain width");
+_Static_assert(sizeof(((struct hda_amp_observation *)0)->word) == 4, "amp observation width");
 C_TYPES
 
 compile_target()

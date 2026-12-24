@@ -225,3 +225,37 @@ hda_metadata_amp_bounds(const struct hda_amp_metadata *amp)
     result.known = true;
     return result;
 }
+
+
+struct hda_widget_amp_metadata
+hda_metadata_widget_amp(uint32_t capabilities_word,
+    enum hda_amp_direction direction, struct hda_amp_observation group,
+    struct hda_amp_observation widget)
+{
+    struct hda_widget_amp_metadata result = {0};
+    struct hda_amp_observation selected;
+    uint32_t presence;
+    bool override;
+
+    switch (direction) {
+    case HDA_AMP_INPUT:
+        presence = HDA_WIDGET_INPUT_AMP;
+        break;
+    case HDA_AMP_OUTPUT:
+        presence = HDA_WIDGET_OUTPUT_AMP;
+        break;
+    default:
+        return result;
+    }
+    if (!(capabilities_word & presence)) {
+        result.origin = HDA_AMP_ORIGIN_ABSENT;
+        return result;
+    }
+    override = (capabilities_word & HDA_WIDGET_AMP_OVERRIDE) != 0;
+    selected = override ? widget : group;
+    if (!selected.available)
+        return result;
+    result.origin = override ? HDA_AMP_ORIGIN_WIDGET : HDA_AMP_ORIGIN_GROUP;
+    result.amp = hda_metadata_amp(selected.word);
+    return result;
+}

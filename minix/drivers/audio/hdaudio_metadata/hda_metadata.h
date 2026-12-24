@@ -143,4 +143,22 @@ struct hda_amp_gain_bounds {
 };
 struct hda_amp_gain_bounds hda_metadata_amp_bounds(const struct hda_amp_metadata *);
 
+/* Select an already observed input or output advertisement. Absence of
+ * the capability is distinct from an unavailable required observation. */
+enum hda_amp_direction { HDA_AMP_INPUT, HDA_AMP_OUTPUT };
+enum hda_amp_origin {
+    HDA_AMP_ORIGIN_UNKNOWN, HDA_AMP_ORIGIN_ABSENT,
+    HDA_AMP_ORIGIN_GROUP, HDA_AMP_ORIGIN_WIDGET
+};
+struct hda_amp_observation {
+    bool available;
+    uint32_t word;
+};
+struct hda_widget_amp_metadata {
+    enum hda_amp_origin origin;
+    struct hda_amp_metadata amp;
+};
+struct hda_widget_amp_metadata hda_metadata_widget_amp(uint32_t,
+    enum hda_amp_direction, struct hda_amp_observation, struct hda_amp_observation);
+
 #endif

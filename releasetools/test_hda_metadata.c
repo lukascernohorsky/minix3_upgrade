@@ -189,6 +189,31 @@ main(void)
         bounds = hda_metadata_amp_bounds(&amp);
         assert(bounds.known && bounds.min_quarter_db == -8192 && bounds.max_quarter_db == 8064);
     }
+    {
+        const struct hda_amp_observation group = {true, 0x80033f3fU};
+        const struct hda_amp_observation widget = {true, 0x00010f00U};
+        const struct hda_amp_observation absent = {false, 0};
+        const struct hda_amp_observation zero = {true, 0};
+        struct hda_widget_amp_metadata selected;
+        const uint32_t input = HDA_WIDGET_INPUT_AMP;
+        const uint32_t both = input | HDA_WIDGET_OUTPUT_AMP | (2U << 20);
+        selected = hda_metadata_widget_amp(input, HDA_AMP_INPUT, group, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_GROUP && selected.amp.level_count == 64);
+        selected = hda_metadata_widget_amp(input, HDA_AMP_OUTPUT, group, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_ABSENT);
+        selected = hda_metadata_widget_amp(input | HDA_WIDGET_AMP_OVERRIDE,
+            HDA_AMP_INPUT, group, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_WIDGET && selected.amp.level_count == 16);
+        selected = hda_metadata_widget_amp(both, HDA_AMP_OUTPUT, group, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_GROUP && selected.amp.level_count == 64);
+        selected = hda_metadata_widget_amp(both | HDA_WIDGET_AMP_OVERRIDE,
+            HDA_AMP_OUTPUT, group, absent);
+        assert(selected.origin == HDA_AMP_ORIGIN_UNKNOWN);
+        selected = hda_metadata_widget_amp(both, HDA_AMP_INPUT, absent, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_UNKNOWN);
+        selected = hda_metadata_widget_amp(both, HDA_AMP_INPUT, zero, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_GROUP && selected.amp.level_count == 1);
+    }
     puts("HDA codec, function group, widget, format, pin and amplifier metadata passed");
     return 0;
 }
