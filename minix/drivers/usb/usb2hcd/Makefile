@@ -2,7 +2,7 @@
 PROG=	usb2hcd
 SRCS=	main.c usb2.c root_port.c ehci_control.c device_descriptor.c \
 	configuration_descriptor.c hid_boot.c mass_storage.c hub_metadata.c \
-	string_descriptor.c cdc_line_coding.c cdc_serial_state.c
+	string_descriptor.c cdc_line_coding.c cdc_serial_state.c cdc_network_state.c
 
 FILES=	${PROG}.conf
 FILESNAME= ${PROG}

@@ -633,6 +633,15 @@ function. Other layouts remain outside this narrow profile. It does not
 select the alternate, bind a network interface, request any device
 operation, generate packets, activate transfers, DMA or IRQ.
 
+The independent CDC network notification decoder describes a connection
+or a speed snapshot for the selected communication interface. The tagged
+result keeps connection state distinct from advertised downstream and
+upstream rates, including zero rates. Ordinary fixtures check connected,
+disconnected, asymmetric 100/10 Mbit/s and symmetric 10/10 Mbit/s snapshots.
+It does not change interface state, queue a notification or deliver packets.
+The notification identifiers and header layout agree with the pinned
+NetBSD 11 `usbcdc.h` reference above.
+
 ## Stage 24: passive SCSI READ CAPACITY(16) geometry metadata
 
 The standard 32-byte SCSI READ CAPACITY(16) response describes a 64-bit

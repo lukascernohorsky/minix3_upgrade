@@ -207,6 +207,20 @@ struct usb2_cdc_serial_state {
 enum usb2_result usb2_decode_cdc_serial_state(const uint8_t *, size_t,
 	unsigned, struct usb2_cdc_serial_state *);
 
+/* Passive Ethernet connection/speed notification metadata. A connection
+ * snapshot contains the connected field; a speed snapshot contains the
+ * downstream/upstream rates. No notification delivery or network I/O. */
+enum usb2_cdc_network_kind {
+	USB2_CDC_NETWORK_CONNECTION, USB2_CDC_NETWORK_SPEED
+};
+struct usb2_cdc_network_state {
+	enum usb2_cdc_network_kind kind;
+	uint32_t downstream_bps, upstream_bps;
+	uint8_t interface, connected;
+};
+enum usb2_result usb2_decode_cdc_network_state(const uint8_t *, size_t,
+	unsigned, struct usb2_cdc_network_state *);
+
 /* Standard CDC Ethernet networking functional descriptor, interpreted
  * as passive metadata. The MAC string field is an index, not an address.
  * Filter fields are raw advertised capabilities, not settings.

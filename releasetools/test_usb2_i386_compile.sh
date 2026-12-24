@@ -104,7 +104,7 @@ done
 # in ELF32 and ELF64. Do not compile the x86 controller/bus/SEF adapter as
 # amd64 just because the pure metadata core can build for both data models.
 core_sources='device_descriptor.c configuration_descriptor.c hid_boot.c
-mass_storage.c hub_metadata.c string_descriptor.c cdc_line_coding.c cdc_serial_state.c'
+mass_storage.c hub_metadata.c string_descriptor.c cdc_line_coding.c cdc_serial_state.c cdc_network_state.c'
 
 core_symbols()
 {
