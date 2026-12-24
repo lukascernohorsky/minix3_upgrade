@@ -892,6 +892,14 @@ nativní test startup objektů a relokovatelného linku přímo nově sestavený
 Clangem s explicitními cíli MINIXu a jeho vlastními hlavičkami. Běžný
 hostitelský překladač zůstává pro fixture spouštěné na hostiteli;
 kontroly překladu, symbolů, velikostí ABI a poznámky MINIXu se zachovávají.
-Do úspěšného dokončení této etapy je ověřen pouze dřívější kompletní
-hostitelský Clang a běžné cílové ELF objekty. Brána plného vydání zůstává
-nezměněna.
+[CI #3](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51646611752)
+prošel na `dc8e59177385a399e8c1479c03d1246cd49c9563` (39 kontrol startupu).
+
+Další kvalifikace využívá dvě samostatně sestavené varianty MINIX Binutils
+2.23.2. Nastavte obě proměnné `X86_BINUTILS32` a `X86_BINUTILS64` na jejich
+adresáře sestavení; zadání jediné není povoleno. Test startupu používá
+skutečnou emulaci linkeru MINIXu, cílové nástroje archivu a nezávislé
+ověření ELF. Nativní objekty gdtoa vybírá linker z reálného archivu podle
+požadovaných symbolů. Samostatný CI ověřuje SHA-256 stejného zdrojového
+archivu před oběma sestaveními. Jde o kvalifikaci kombinace Clang + Binutils,
+nikoli spuštění nativního systému. Brána plného vydání zůstává nezměněna.

@@ -942,6 +942,15 @@ startup/partial-link test using the newly built Clang executable with
 explicit MINIX target triples and its own builtin header source directory.
 The ordinary host compiler retains its role for host-executed fixtures;
 all target compilation warnings, symbols, ABI sizes and MINIX notes are
-checked as before. Until this stage actually passes, only the previously
-qualified full host compiler and ordinary target ELF objects are confirmed.
+checked as before. [CI #3](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51646611752)
+passed on `dc8e59177385a399e8c1479c03d1246cd49c9563` (39 startup checks).
+
+The next qualification uses the two separately built MINIX Binutils
+2.23.2 trees. Set both `X86_BINUTILS32` and `X86_BINUTILS64` to their
+respective build directories; supplying only one is rejected. The startup
+test uses each actual MINIX linker emulation, target archive tools and
+independent ELF readers. Native gdtoa objects are extracted from a real
+archive on demand by the linker. The dedicated workflow obtains the same
+verified archive bytes, whose SHA-256 is checked before either build.
+The combined Clang + Binutils qualification is not a guest execution.
 The native release gate is unchanged.

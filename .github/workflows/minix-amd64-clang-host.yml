@@ -28,11 +28,23 @@ jobs:
           cd "$RUNNER_TEMP/minix-nbmake"
           sh "$GITHUB_WORKSPACE/tools/make/configure"
           sh buildmake.sh
+      - name: Build the verified MINIX-target Binutils pair
+        shell: sh
+        run: |
+          set -eu
+          archive="$RUNNER_TEMP/binutils-2.23.2.tar.bz2"
+          curl --fail --show-error --location --connect-timeout 20 --max-time 180 --retry 2 \
+            https://mirrors.kernel.org/gnu/binutils/binutils-2.23.2.tar.bz2 -o "$archive"
+          printf '%s  %s\n' fe914e56fed7a9ec2eb45274b1f2e14b0d8b4f41906a5194eac6883cfe5c1097 "$archive" | sha256sum -c -
+          JOBS=4 sh releasetools/build_x86_minix_binutils.sh 32 "$archive" "$RUNNER_TEMP/minix-binutils32"
+          JOBS=4 sh releasetools/build_x86_minix_binutils.sh 64 "$archive" "$RUNNER_TEMP/minix-binutils64"
       - name: Configure and build the actual native Clang host compiler
         shell: sh
         run: |
           set -eu
-          JOBS=4 sh releasetools/test_x86_minix_clang_host.sh \
+          X86_BINUTILS32="$RUNNER_TEMP/minix-binutils32/build" \
+            X86_BINUTILS64="$RUNNER_TEMP/minix-binutils64/build" \
+            JOBS=4 sh releasetools/test_x86_minix_clang_host.sh \
             "$RUNNER_TEMP/minix-nbmake/nbmake" "$RUNNER_TEMP/minix-clang-host" full
       - name: Retain host build logs
         if: always()
@@ -42,5 +54,7 @@ jobs:
           path: |
             ${{ runner.temp }}/minix-clang-host/*.log
             ${{ runner.temp }}/minix-clang-host/elf.*
+            ${{ runner.temp }}/minix-binutils32/*.log
+            ${{ runner.temp }}/minix-binutils64/*.log
           if-no-files-found: ignore
           retention-days: 7
