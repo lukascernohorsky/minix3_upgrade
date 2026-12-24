@@ -166,8 +166,8 @@ sh releasetools/test_offline_driver_diagnostics.sh
 sh releasetools/test_offline_driver_diagnostics.sh --amd64-tree ../minix-amd64-port
 ```
 
-Volitelný předtest provede CPU-only testy USB2, ACPI baterie, Elantech a
-HDA a tři offline reporty USB2 Audio, ACPI baterie a HDA v běžném režimu
+Volitelný předtest provede CPU-only testy USB2, ACPI baterie, adaptéru/víka, teploty, Elantech a
+HDA a čtyři offline reporty USB2 Audio, ACPI baterie, ACPI platform a HDA v běžném režimu
 a s UBSan. Zachovává kontroly cílových objektů i386. Volitelný strom
 nativních hlaviček amd64 přidá kontrolu ELF64 a vypíše jeho revizi.
 Při první chybě končí s návratovým kódem neúspěšné komponenty. Pracuje v

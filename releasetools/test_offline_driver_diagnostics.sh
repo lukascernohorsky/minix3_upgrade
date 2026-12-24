@@ -63,6 +63,8 @@ for mode in 0 1; do
     run "USB2 host fixtures UBSAN=$mode" env USB2_UBSAN="$mode" sh releasetools/test_usb2hcd.sh
     run "USB2 audio report UBSAN=$mode" report_check usb2-audio-report minix/drivers/usb/usb2hcd configuration_descriptor.c "$mode"
     run "ACPI battery and report UBSAN=$mode" env ACPI_BATTERY_UBSAN="$mode" sh releasetools/test_acpi_battery_metadata.sh "$@"
+    run "ACPI adapter/lid and report UBSAN=$mode" env ACPI_POWER_STATUS_UBSAN="$mode" sh releasetools/test_acpi_power_status_metadata.sh "$@"
+    run "ACPI thermal metadata UBSAN=$mode" env ACPI_THERMAL_UBSAN="$mode" sh releasetools/test_acpi_thermal_metadata.sh "$@"
     run "Elantech metadata UBSAN=$mode" env ELANTECH_UBSAN="$mode" sh releasetools/test_elantech_legacy.sh "$@"
     run "HDA metadata UBSAN=$mode" env HDA_UBSAN="$mode" sh releasetools/test_hda_metadata.sh "$@"
     run "HDA report UBSAN=$mode" report_check hda-metadata-report minix/drivers/audio/hdaudio_metadata hda_metadata.c "$mode"

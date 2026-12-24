@@ -166,8 +166,8 @@ sh releasetools/test_offline_driver_diagnostics.sh
 sh releasetools/test_offline_driver_diagnostics.sh --amd64-tree ../minix-amd64-port
 ```
 
-This opt-in CPU-only preflight runs USB2, ACPI battery, Elantech and HDA
-fixtures and the USB2 audio, ACPI battery and HDA offline reports in normal
+This opt-in CPU-only preflight runs USB2, ACPI battery, adapter/lid, thermal, Elantech and HDA
+fixtures and the USB2 audio, ACPI battery, ACPI platform and HDA offline reports in normal
 and UBSan modes, retaining the existing i386 object gates. The optional
 native amd64 header tree is reported by revision and adds ELF64 target
 object checks. It stops at the first failing component and returns its
