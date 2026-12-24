@@ -136,6 +136,42 @@ usb2_hid_decode_boot_key_set(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+enum usb2_result
+usb2_hid_compare_boot_key_sets(const uint8_t *first, size_t first_len,
+    const uint8_t *second, size_t second_len,
+    struct usb2_hid_boot_key_difference *out)
+{
+    struct usb2_hid_boot_key_set before, after;
+    struct usb2_hid_boot_key_difference difference = { 0 };
+    unsigned i = 0, j = 0;
+    enum usb2_result result;
+
+    if (!out)
+        return USB2_INVALID;
+    result = usb2_hid_decode_boot_key_set(first, first_len, &before);
+    if (result != USB2_OK)
+        return result;
+    result = usb2_hid_decode_boot_key_set(second, second_len, &after);
+    if (result != USB2_OK)
+        return result;
+    difference.modifiers_added = after.modifiers & (uint8_t)~before.modifiers;
+    difference.modifiers_removed = before.modifiers & (uint8_t)~after.modifiers;
+    /* Both snapshots are sorted, unique and limited to six usages. */
+    while (i < before.count || j < after.count) {
+        if (j == after.count ||
+            (i < before.count && before.usages[i] < after.usages[j])) {
+            difference.removed[difference.removed_count++] = before.usages[i++];
+        } else if (i == before.count || after.usages[j] < before.usages[i]) {
+            difference.added[difference.added_count++] = after.usages[j++];
+        } else {
+            i++;
+            j++;
+        }
+    }
+    *out = difference;
+    return USB2_OK;
+}
+
 static int16_t
 signed_byte(uint8_t v)
 {

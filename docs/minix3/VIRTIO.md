@@ -295,6 +295,12 @@ bounding rectangle and headless mode, have no location. This is purely
 a coordinate calculation; it neither changes the selected output nor
 generates input or rendering events.
 
+An enabled scanout can also be described by its exact reduced logical
+width:height ratio, for example 16:9 or 9:16. A disabled output has no
+ratio. This is a geometric observation only, not physical pixel shape,
+framebuffer sizing, mode selection or rendering. Fixtures cover landscape,
+portrait, square and compact desktop layouts.
+
 ## VirtIO balloon reporting metadata preparation (not enabled)
 
 The CPU-only helper decodes the base modern little-endian configuration

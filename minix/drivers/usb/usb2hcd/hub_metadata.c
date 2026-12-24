@@ -89,6 +89,31 @@ usb2_hub_port_removable(const struct usb2_hub_descriptor *hub,
 }
 
 enum usb2_result
+usb2_hub_port_inventory(const struct usb2_hub_descriptor *hub,
+    struct usb2_hub_port_inventory *out)
+{
+	struct usb2_hub_port_inventory result = { 0 };
+	unsigned port;
+	int removable;
+	enum usb2_result status;
+
+	if (!valid_hub_metadata(hub) || !out)
+		return USB2_INVALID;
+	result.ports = hub->ports;
+	for (port = 1; port <= hub->ports; port++) {
+		status = usb2_hub_port_removable(hub, port, &removable);
+		if (status != USB2_OK)
+			return status;
+		if (removable)
+			result.removable_ports++;
+		else
+			result.nonremovable_ports++;
+	}
+	*out = result;
+	return USB2_OK;
+}
+
+enum usb2_result
 usb2_decode_hub_port_status(const uint8_t *data, size_t length,
     struct usb2_hub_port_status *out)
 {

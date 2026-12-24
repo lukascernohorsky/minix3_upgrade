@@ -13,6 +13,9 @@ From the repository root, using an ordinary C99 compiler and make:
 make -C releasetools/hda-metadata-report
 releasetools/hda-metadata-report/hda-metadata-report pin 0x1c
 releasetools/hda-metadata-report/hda-metadata-report format 0x000a0160 0x01
+releasetools/hda-metadata-report/hda-metadata-report codec 0x10ec0269 0x00100203
+releasetools/hda-metadata-report/hda-metadata-report group 0x01
+releasetools/hda-metadata-report/hda-metadata-report widget 0x00030105
 make -C releasetools/hda-metadata-report check
 make -C releasetools/hda-metadata-report clean
 ```
@@ -26,6 +29,12 @@ The frontend remains responsible for obtaining the applicable words.
 These results do not prove a connected jack, a route, or a supported
 combination of sample rate, width and encoding.
 
+The additional commands describe a supplied codec identity/revision,
+function-group type, and widget capabilities (type, channel count, delay
+code and feature bits). They are not device detection, a live topology,
+an enabled route or an installed driver. Unavailable codec identity
+returns a diagnostic and nonzero status.
+
 For the existing production-header i386 and optional AMD64 core and CLI object
 checks (independent of this host CLI):
 
@@ -35,3 +44,23 @@ HDA_UBSAN=1 sh releasetools/test_hda_metadata.sh --amd64-tree ../minix-amd64-por
 
 The program is intentionally not registered in MINIX's installed command
 set and does not change the distribution or the driver service lifecycle.
+
+Display the selected converter advertisement using the independently
+supplied group and widget PCM/stream words:
+
+```sh
+./hda-metadata-report converter 00030105 00020060 1 00080100 1
+./hda-metadata-report converter 00004211 00020060 1 - -
+```
+
+The first selects the function group's advertised formats. The second
+reports an unknown source because the widget override observation is
+unavailable. The pair `- -` means unavailable; an observed zero word is
+different. Non-converter widgets report unknown. These are illustrative
+inputs, not hardware measurements or stream configuration.
+
+
+Use `./hda-metadata-report amp 80033f3f` for illustrative gain metadata.
+Bounds are quarter-decibel units relative to an advertised zero-dB
+position; a single fixed level is not evidence of absolute gain.
+No live device is queried or adjusted.

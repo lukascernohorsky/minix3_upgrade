@@ -127,9 +127,9 @@ This checks static compilation within MINIX, C++, parallel VM, real random servi
 
 ## 6. Read the GitHub Actions results
 
-- The [candidate workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/3499c5c50573957fd30f2e91e772d7bf4dafb6ff/.github/workflows/minix-e2e.yml) selects all 19 jobs on `test/full-e2e` or manual `full=true`, including extended runtime, BIOS USB and VirtIO. Ubuntu 24.04 uses a matching 4 MiB OVMF CODE/VARS pair; the first qualification attempt #107 stopped before compilation.
+- The [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml) selects all 19 jobs on `test/full-e2e` or manual `full=true`, including extended runtime, BIOS USB and VirtIO. Ubuntu 24.04 uses a matching 4 MiB OVMF CODE/VARS pair; the first qualification attempt #107 stopped before compilation.
 - BIOS and UEFI run in parallel from one build. Other independent lanes cover USB-to-SATA, MBR, GPT R/F, installed SATA runtime, both display/keyboard checks and extended runtime. **Require each selected MINIX test lane** must pass. `skipped` is not a passing test.
-- [Reference CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) passed 19/19 at `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed all OS test lanes and acceptance, but packaging was cancelled. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) failed at the pre-build reinstall-matrix fixture (expected `OVMF_CODE.fd`/`OVMF_VARS.fd`, actual `_4M.fd` pair). Acceptance correctly failed and runtime lanes were skipped; no new stable version is claimed.
+- [Reference CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) passed 19/19 at `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed all OS test lanes and acceptance, but packaging was cancelled. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) failed at the pre-build reinstall-matrix fixture (expected `OVMF_CODE.fd`/`OVMF_VARS.fd`, actual `_4M.fd` pair). Acceptance correctly failed and runtime lanes were skipped in #107. After correcting that fixture, [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) passed all 19 jobs at `a205a77`, including final acceptance and packaging, and became `stable/ci-2026-12-24-108`. Physical Eee PC and bhyve/Xen guest boot remain unverified.
 - Logs are in `minix-build-diagnostics` and per-lane `minix-*-diagnostics` (e.g. `minix-boot-bios-diagnostics`, `minix-boot-uefi-diagnostics`, `minix-extended-runtime-diagnostics`). Record the first concrete failure, revision, scenario and output.
 - Physical PC verification still requires independent checks of boot, keyboard, display, SATA detection and installation followed by boot without the installation medium.
 
@@ -155,3 +155,43 @@ This checks static compilation within MINIX, C++, parallel VM, real random servi
 4. Other BSD host hypervisors: use the same boot, root disk, basic I/O and service recovery verdicts before adding a host-specific test lane.
 
 Host-only fixture checks for bhyve launcher and Xen configuration generation run in normal CI. They are **not** a substitute for actually booting these VMs on FreeBSD or a Xen host. No real bhyve/Xen test is claimed by this change.
+
+## Local offline driver diagnostics preflight
+
+On an x86-64 development host with a C compiler supporting UBSan, GNU
+binutils and the MINIX source headers, run:
+
+```sh
+sh releasetools/test_offline_driver_diagnostics.sh
+sh releasetools/test_offline_driver_diagnostics.sh --amd64-tree ../minix-amd64-port
+```
+
+This opt-in CPU-only preflight runs USB2, ACPI battery, adapter/lid, thermal, Elantech and HDA
+fixtures and the USB2 audio, ACPI battery, ACPI platform and HDA offline reports in normal
+and UBSan modes, retaining the existing i386 object gates. The optional
+native amd64 header tree is reported by revision and adds ELF64 target
+object checks. It stops at the first failing component and returns its
+status. It builds in temporary directories, invokes no hardware or VM,
+and does not qualify a native guest, physical drivers or full CI.
+
+## FreeBSD host build
+
+The independent experimental i386 build on FreeBSD 15.1 amd64 is
+described in [BUILD](BUILD.md#experimental-native-freebsd-host-build).
+It is opt-in and does not change the qualified 19-job Ubuntu reference
+or establish FreeBSD host build success before real execution.
+
+## Debian 13 host build
+
+The opt-in Debian 13 amd64 userspace build shares the i386 build
+stages with FreeBSD; see [BUILD](BUILD.md#experimental-debian-13-host-build).
+It does not change the Ubuntu end-to-end workflow.
+
+The `preflight` scope on both hosts tests the shell and real native
+C/C++ ELF64 executables. It is not a MINIX build; bootstrap and later
+stages are separate gates.
+
+The Elantech component in the offline preflight also executes
+`elantech-report` on illustrative fixed profiles in normal and UBSan
+modes; it checks target ELF32/ELF64 report links when headers are
+available. No touchpad or motion events are involved.

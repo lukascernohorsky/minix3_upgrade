@@ -20,6 +20,8 @@ main(void)
     const struct elantech_legacy_bounds whole = { 0, 0xfff, 0, 0xfff };
     struct elantech_legacy_position position;
     struct elantech_legacy_sample logical;
+    struct elantech_legacy_sample start, finish;
+    struct elantech_legacy_displacement displacement;
 
     assert(elantech_legacy_identify(magic, old_version, &identity));
     assert(identity.version == 0x020030U && identity.profile == ELANTECH_LEGACY_OLD);
@@ -58,18 +60,42 @@ main(void)
     }
     assert(position.x == UINT16_MAX);
 
+    start = finish = sample;
+    assert(elantech_legacy_measure_displacement(&start, &finish, &bounds,
+        &displacement));
+    assert(displacement.dx == 0 && displacement.dy == 0);
+    start.x = bounds.x_min;
+    start.y = bounds.y_max;
+    finish.x = bounds.x_max;
+    finish.y = bounds.y_min;
+    assert(elantech_legacy_measure_displacement(&start, &finish, &bounds,
+        &displacement));
+    assert(displacement.dx == 65535 && displacement.dy == -65535);
+    assert(elantech_legacy_measure_displacement(&finish, &start, &bounds,
+        &displacement));
+    assert(displacement.dx == -65535 && displacement.dy == 65535);
+    assert(elantech_legacy_measure_displacement(&start, &sample, &bounds,
+        &displacement));
+    assert(displacement.dx == 32768 && displacement.dy == -32767);
+
     assert(elantech_legacy_decode(&identity, new_release, sizeof(new_release), &sample));
     assert(sample.contact == ELANTECH_LEGACY_NONE && sample.fingers == 0);
     assert(sample.x == 0 && sample.y == 0 && !sample.left && sample.right);
     assert(!elantech_legacy_normalize_position(&sample, &bounds, &position));
+    assert(!elantech_legacy_measure_displacement(&start, &sample, &bounds,
+        &displacement));
+    assert(displacement.dx == 32768 && displacement.dy == -32767);
     assert(elantech_legacy_decode(&identity, new_scroll, sizeof(new_scroll), &sample));
     assert(sample.contact == ELANTECH_LEGACY_SCROLL_SAMPLE && sample.fingers == 2);
     assert(sample.scroll_sample == 0x35 && sample.x == 0 && sample.y == 0);
     assert(!elantech_legacy_normalize_position(&sample, &bounds, &position));
+    assert(!elantech_legacy_measure_displacement(&start, &sample, &bounds,
+        &displacement));
+    assert(displacement.dx == 32768 && displacement.dy == -32767);
     assert(elantech_legacy_decode(&identity, new_other, sizeof(new_other), &sample));
     assert(sample.contact == ELANTECH_LEGACY_UNHANDLED && sample.fingers == 3);
     assert(!elantech_legacy_identify(magic, later_version, &identity));
     assert(identity.version == 0x020830U);
-    puts("Elantech legacy identity, observations and calibrated coordinates passed");
+    puts("Elantech legacy identity, observations, calibrated coordinates and differences passed");
     return 0;
 }

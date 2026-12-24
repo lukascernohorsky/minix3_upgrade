@@ -175,6 +175,10 @@ jobs:
           make -C releasetools/usb2-audio-report clean
           make -C releasetools/usb2-audio-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
           make -C releasetools/usb2-audio-report clean
+          make -C releasetools/usb2-camera-report check
+          make -C releasetools/usb2-camera-report clean
+          make -C releasetools/usb2-camera-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
+          make -C releasetools/usb2-camera-report clean
           make -C releasetools/hda-metadata-report check
           make -C releasetools/hda-metadata-report clean
           make -C releasetools/hda-metadata-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
@@ -191,6 +195,8 @@ jobs:
           ACPI_THERMAL_UBSAN=1 sh releasetools/test_acpi_thermal_metadata.sh
           sh releasetools/test_gma945_metadata.sh
           GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh
+          sh releasetools/test_trace_format.sh
+          TRACE_FORMAT_UBSAN=1 sh releasetools/test_trace_format.sh
           python3 releasetools/test_at_wini_probe.py
           python3 releasetools/test_random_bins.py
           python3 releasetools/test_tty_canonical_limit.py

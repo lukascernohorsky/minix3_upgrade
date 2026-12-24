@@ -45,6 +45,14 @@ _Static_assert(sizeof(((struct gma945_metadata *)0)->base_class) == 1,
     "PCI base-class width");
 _Static_assert(sizeof(((struct gma945_metadata *)0)->reference_generation) == 1,
     "reference generation width");
+_Static_assert(sizeof(((struct gma945_linear_geometry *)0)->storage_bytes) == 8,
+    "linear storage byte count width");
+_Static_assert(sizeof(((struct gma945_linear_geometry *)0)->visible_bytes) == 8,
+    "visible pixel byte count width");
+_Static_assert(sizeof(((struct gma945_pixel_layout *)0)->red_mask) == 4,
+    "pixel mask width");
+_Static_assert(sizeof(((struct gma945_pixel_layout *)0)->red_shift) == 1,
+    "pixel shift width");
 C_TYPES
 
 compile_target()

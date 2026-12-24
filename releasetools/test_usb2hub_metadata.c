@@ -13,6 +13,10 @@ int main(void)
 		11, 0x29, 8, 0x02, 0, 25, 50,
 		0x00, 0x01, 0xff, 0xff
 	};
+	const uint8_t all_removable[] = { 9, 0x29, 4, 9, 0, 50, 100, 0, 0xff };
+	const uint8_t all_permanent[] = { 9, 0x29, 4, 9, 0, 50, 100, 0x1e, 0xff };
+	const uint8_t crossing[] = { 11, 0x29, 8, 2, 0, 25, 50,
+		0x80, 0x01, 0xff, 0xff };
 	const uint8_t high[] = { 0x03, 0x05, 0x01, 0 };
 	const uint8_t full[] = { 0x03, 0x01, 0, 0 };
 	const uint8_t low[] = { 0x03, 0x03, 0, 0 };
@@ -35,6 +39,7 @@ int main(void)
 	struct usb2_hub_candidate candidate = { 0 };
 	struct usb2_hub_changes changes = { 0 };
 	struct usb2_hub_descriptor hub = { 0 };
+	struct usb2_hub_port_inventory inventory = { 0 };
 	struct usb2_hub_port_status port = { 0 };
 	int removable = 0, pending = 0;
 
@@ -47,6 +52,9 @@ int main(void)
 	    removable == 0);
 	assert(usb2_hub_port_removable(&hub, 4, &removable) == USB2_OK &&
 	    removable == 1);
+	assert(usb2_hub_port_inventory(&hub, &inventory) == USB2_OK);
+	assert(inventory.ports == 4 && inventory.removable_ports == 3 &&
+	    inventory.nonremovable_ports == 1);
 
 	assert(usb2_decode_hub_changes(&hub, changed4, sizeof(changed4),
 	    &changes) == USB2_OK);
@@ -69,6 +77,27 @@ int main(void)
 	    removable == 1);
 	assert(usb2_hub_port_removable(&hub, 8, &removable) == USB2_OK &&
 	    removable == 0);
+	assert(usb2_hub_port_inventory(&hub, &inventory) == USB2_OK);
+	assert(inventory.ports == 8 && inventory.removable_ports == 7 &&
+	    inventory.nonremovable_ports == 1);
+	{
+		struct usb2_hub_descriptor other = { 0 };
+		assert(usb2_decode_hub_descriptor(all_removable,
+		    sizeof(all_removable), &other) == USB2_OK);
+		assert(usb2_hub_port_inventory(&other, &inventory) == USB2_OK);
+		assert(inventory.ports == 4 && inventory.removable_ports == 4 &&
+		    inventory.nonremovable_ports == 0);
+		assert(usb2_decode_hub_descriptor(all_permanent,
+		    sizeof(all_permanent), &other) == USB2_OK);
+		assert(usb2_hub_port_inventory(&other, &inventory) == USB2_OK);
+		assert(inventory.ports == 4 && inventory.removable_ports == 0 &&
+		    inventory.nonremovable_ports == 4);
+		assert(usb2_decode_hub_descriptor(crossing,
+		    sizeof(crossing), &other) == USB2_OK);
+		assert(usb2_hub_port_inventory(&other, &inventory) == USB2_OK);
+		assert(inventory.ports == 8 && inventory.removable_ports == 6 &&
+		    inventory.nonremovable_ports == 2);
+	}
 
 	assert(usb2_decode_device(hs_device, sizeof(hs_device),
 	    USB2_SPEED_HIGH, &device) == USB2_OK);
