@@ -139,6 +139,22 @@ print_pin(uint32_t word)
 }
 
 static void
+print_pin_configuration(uint32_t word)
+{
+    const struct hda_pin_configuration cfg = hda_metadata_pin_configuration(word);
+    const char *names[] = { "jack", "none", "fixed", "both" };
+
+    printf("Pin default connectivity: %s\n", names[cfg.connectivity]);
+    printf("Pin default location: 0x%02x\n", (unsigned)cfg.location);
+    printf("Pin default device: 0x%x\n", (unsigned)cfg.default_device);
+    printf("Pin default connection type: 0x%x\n", (unsigned)cfg.connection_type);
+    printf("Pin default color: 0x%x\n", (unsigned)cfg.color);
+    printf("Pin default misc: 0x%x\n", (unsigned)cfg.misc);
+    printf("Pin default association: %u; sequence: %u\n",
+        (unsigned)cfg.association, (unsigned)cfg.sequence);
+}
+
+static void
 print_format_metadata(const struct hda_format_metadata *format)
 {
     unsigned int i;
@@ -225,6 +241,9 @@ main(int argc, char **argv)
     else if (argc == 3 && strcmp(argv[1], "pin") == 0 &&
         parse_word(argv[2], &first))
         print_pin(first);
+    else if (argc == 3 && strcmp(argv[1], "pin-config") == 0 &&
+        parse_word(argv[2], &first))
+        print_pin_configuration(first);
     else if (argc == 4 && strcmp(argv[1], "format") == 0 &&
         parse_word(argv[2], &first) && parse_word(argv[3], &second))
         print_format(first, second);
@@ -247,6 +266,7 @@ main(int argc, char **argv)
         print_widget(first);
     else {
         fprintf(stderr, "usage: hda-metadata-report pin HEXWORD\n"
+            "       hda-metadata-report pin-config HEXWORD\n"
             "       hda-metadata-report amp CAP_HEXWORD\n"
             "       hda-metadata-report format PCM_HEXWORD STREAM_HEXWORD\n"
             "       hda-metadata-report converter CAP GROUP_PCM GROUP_STREAM WIDGET_PCM WIDGET_STREAM\n"
