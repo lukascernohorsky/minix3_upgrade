@@ -158,8 +158,19 @@ for bits in $models; do
                 "${NM:-nm}" -u -P "$symbol.$bits.o" > "$work/wsearch-imports"
                 awk '$2 == "U" { print $1 }' "$work/wsearch-imports" | sort > "$work/wsearch-names"
                 if [ "$symbol" = wcscspn ]; then dep=wcslen; else dep=wcschr; fi
-                printf '%s\n' memset "$dep" | sort > "$work/wsearch-expected"
-                cmp "$work/wsearch-expected" "$work/wsearch-names"
+                # Fixed-size zeroing may be emitted inline or call memset,
+                # depending on the host compiler. Require the actual search
+                # dependency, and permit only the internal memset alternative.
+                if grep -Fxq memset "$work/wsearch-names"; then
+                    printf '%s\n' memset "$dep" | sort > "$work/wsearch-expected"
+                else
+                    printf '%s\n' "$dep" > "$work/wsearch-expected"
+                fi
+                if ! cmp "$work/wsearch-expected" "$work/wsearch-names"; then
+                    printf 'unexpected ELF%s imports for %s:\n' "$bits" "$symbol" >&2
+                    cat "$work/wsearch-imports" >&2
+                    exit 1
+                fi
             done
             echo "PASS: ELF$bits deterministic libc wide search/comparison archive ($count members)"
         elif [ "$cohort" = swab ]; then
@@ -205,7 +216,7 @@ for bits in $models; do
         elif [ "$cohort" = length ]; then
             printf '%s\n' strnlen wcsnlen
         elif [ "$cohort" = wsearch ]; then
-            printf '%s\n' wcschr wcsrchr wmemchr wmemcmp wcscmp wcsncmp wcslen wcsspn wcsstr wcscspn wcspbrk
+            printf '%s\n' wcschr wcsrchr wmemchr wmemcmp wcscmp wcsncmp wcslen wcsspn wcsstr wcscspn wcspbrk memset
         elif [ "$cohort" = swab ]; then
             printf '%s\n' swab
         elif [ "$cohort" = magnitude ]; then
@@ -241,7 +252,7 @@ for bits in $models; do
         elif [ "$cohort" = length ]; then
             echo "PASS: ELF$bits archive-only libc bounded length consumer resolves two public references without unresolved symbols"
         elif [ "$cohort" = wsearch ]; then
-            echo "PASS: ELF$bits archive-only libc wide search/comparison consumer resolves eleven public references and native memset without unresolved symbols"
+            echo "PASS: ELF$bits archive-only libc wide search/comparison consumer resolves twelve public references without unresolved symbols"
         elif [ "$cohort" = swab ]; then
             echo "PASS: ELF$bits archive-only libc byte-pair consumer resolves typed reference without unresolved symbols"
         elif [ "$cohort" = magnitude ]; then

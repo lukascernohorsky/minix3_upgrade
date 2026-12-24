@@ -538,7 +538,9 @@ sh releasetools/test_x86_libc_wsearch.sh
 
 The two model-specific archives each contain twelve target objects. The typed
 consumer validates the target `size_t` and 32-bit `wchar_t` and resolves
-all eleven public names and the internal memset in an archive-only relocatable link. A separate amd64-host
+all twelve public names, including `memset` directly, in an archive-only relocatable link.
+The compiler may inline the fixed-size bloom-filter zeroing or reference the
+archive's `memset`; unrelated imports remain forbidden. A separate amd64-host
 functional test checks ordinary wide-string and wide-array searches and comparisons using
 the already linked target implementation. ELF32 compilation and link are
 verified separately. This does not qualify a guest userspace or full libc.

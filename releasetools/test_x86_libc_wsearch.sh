@@ -6,7 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 sh releasetools/build_x86_libc_wsearch.sh both "$work"
-# The object already contains the eleven actual public symbols and typed
+# The object already contains the twelve actual public symbols and typed
 # references, with no unresolved imports; host libc supplies startup only.
 "${CC:-cc}" -m64 -std=gnu99 -Wall -Wextra -Werror -fno-builtin -no-pie \
     releasetools/x86_libc_wsearch_runtime.c \

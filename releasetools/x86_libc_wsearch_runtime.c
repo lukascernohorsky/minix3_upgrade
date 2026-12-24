@@ -13,6 +13,8 @@ extern wchar_t *(*const libc_wsearch_test_substr)(const wchar_t *, const wchar_t
 extern size_t (*const libc_wsearch_test_cspan)(const wchar_t *, const wchar_t *);
 extern wchar_t *(*const libc_wsearch_test_break)(const wchar_t *, const wchar_t *);
 
+extern void *(*const libc_wsearch_test_memset)(void *, int, size_t);
+
 int main(void)
 {
     const wchar_t value[] = L"MINIM";
@@ -91,5 +93,11 @@ int main(void)
         libc_wsearch_test_break(value, L"AB") != NULL ||
         libc_wsearch_test_break(unicode, L"\u20acA") != unicode + 1)
         return 11;
+    unsigned char bytes[] = {1, 2, 3, 4, 5, 6};
+    if (libc_wsearch_test_memset(bytes + 1, 0x5a, 4) != bytes + 1 ||
+        bytes[0] != 1 || bytes[1] != 0x5a || bytes[2] != 0x5a ||
+        bytes[3] != 0x5a || bytes[4] != 0x5a || bytes[5] != 6 ||
+        libc_wsearch_test_memset(bytes, 0, 0) != bytes || bytes[0] != 1)
+        return 12;
     return 0;
 }

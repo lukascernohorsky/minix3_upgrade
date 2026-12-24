@@ -525,7 +525,9 @@ sh releasetools/test_x86_libc_wsearch.sh
 
 Každý archiv obsahuje dvanáct cílových objektů pro daný model. Typovaný test
 ověřuje cílové `size_t` a 32bitové `wchar_t`; relokovatelný link pouze
-z archivu vyřeší všech jedenáct veřejných funkcí a vnitřní memset. Samostatný funkční test na hostiteli amd64
+z archivu vyřeší všech dvanáct veřejných funkcí včetně přímo odkazovaného `memset`.
+Překladač může nulování filtru vložit přímo nebo odkázat na `memset` z archivu;
+nesouvisející importy jsou nadále zakázány. Samostatný funkční test na hostiteli amd64
 běžně vyhledává a porovnává široké řetězce a pole s již slinkovanou
 cílovou implementací. Sestavení a link ELF32 se ověřují samostatně.
 Nejde o kvalifikaci guest userspace ani celého vydání libc.

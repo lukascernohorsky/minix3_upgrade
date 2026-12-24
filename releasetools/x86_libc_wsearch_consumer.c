@@ -1,5 +1,6 @@
 /* Typed public references against the actual target header model. */
 #include <limits.h>
+#include <string.h>
 #include <wchar.h>
 
 _Static_assert(sizeof(size_t) * CHAR_BIT == TEST_BITS, "native size_t");
@@ -15,3 +16,4 @@ size_t (*const libc_wsearch_test_span)(const wchar_t *, const wchar_t *) = wcssp
 wchar_t *(*const libc_wsearch_test_substr)(const wchar_t *, const wchar_t *) = wcsstr;
 size_t (*const libc_wsearch_test_cspan)(const wchar_t *, const wchar_t *) = wcscspn;
 wchar_t *(*const libc_wsearch_test_break)(const wchar_t *, const wchar_t *) = wcspbrk;
+void *(*const libc_wsearch_test_memset)(void *, int, size_t) = memset;
