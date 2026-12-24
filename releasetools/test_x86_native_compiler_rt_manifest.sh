@@ -1,0 +1,137 @@
+#!/bin/sh
+# Qualify compiler-generated wide arithmetic against the actual libc
+# compiler_rt source manifest. No host libgcc, target execution, or release.
+set -eu
+[ "$#" -eq 1 ] || { echo "usage: $0 PATH_TO_NBMAKE" >&2; exit 2; }
+nbmake=$(command -v "$1")
+case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
+cd "$(dirname "$0")/.."
+root=$PWD
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+export LC_ALL=C
+case "${X86_BINUTILS32:-}:${X86_BINUTILS64:-}" in
+    :) ;;
+    :*|*:) echo "Specify both MINIX binutils directories" >&2; exit 2;;
+esac
+for bits in 32 64; do
+    case "$bits" in
+      32) model=i386; triple=i586-elf32-minix; emulation=elf_i386; machine='Intel 80386'; suffix=di;;
+      64) model=x86_64; triple=x86_64-elf64-minix; emulation=elf_x86_64; machine='Advanced Micro Devices X86-64'; suffix=ti;;
+    esac
+    cat > "$work/manifest.mk" <<MAKE
+NETBSDSRCDIR=$root
+LIBC_MACHINE_ARCH=$model
+LIBC_MACHINE_CPU=$model
+MACHINE_ARCH=$model
+MACHINE_CPU=$model
+HAVE_LIBGCC_EH=yes
+MKPROFILE=no
+__MINIX=yes
+.include "$root/lib/libc/compiler_rt/Makefile.inc"
+MAKE
+    sources=$("$nbmake" -r -f "$work/manifest.mk" -V '${SRCS}')
+    test -n "$sources"
+    sh releasetools/prepare_x86_model_headers.sh "$bits" "$work/inc$bits"
+    target_ld=${LD:-ld}
+    target_ar=${AR:-ar}
+    target_ranlib=${RANLIB:-ranlib}
+    if [ -n "${X86_BINUTILS32:-}" ]; then
+        case "$bits" in
+          32) binutils=$X86_BINUTILS32; emulation=elf_i386_minix;;
+          64) binutils=$X86_BINUTILS64; emulation=elf_x86_64_minix;;
+        esac
+        target_ld="$binutils/ld/ld-new"
+        target_ar="$binutils/binutils/ar"
+        target_ranlib="$binutils/binutils/ranlib"
+        for exe in "$target_ld" "$target_ar" "$target_ranlib"; do test -x "$exe"; done
+    fi
+    if [ -n "${X86_TARGET_CLANG:-}" ]; then
+        test -f "${X86_TARGET_BUILTIN_INC:?Specify target builtin headers}/stdbool.h"
+        builtin=$X86_TARGET_BUILTIN_INC
+    else
+        builtin=$("${CC:-cc}" "-m$bits" -print-file-name=include)
+    fi
+    compile()
+    {
+        if [ -n "${X86_TARGET_CLANG:-}" ]; then
+            "$X86_TARGET_CLANG" -target "$triple" -fintegrated-as \
+                -ffreestanding -fno-builtin -nostdinc -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+                "-I$work/inc$bits" -Iminix/include -Iinclude -Isys -Icommon/include \
+                -isystem "$builtin" "$@"
+        else
+            compat=
+            if [ -n "${X86_BINUTILS32:-}" ]; then compat=-Wa,-mrelax-relocations=no; fi
+            "${CC:-cc}" "-m$bits" $compat -ffreestanding -fno-builtin -nostdinc \
+                -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+                "-I$work/inc$bits" -Iminix/include -Iinclude -Isys -Icommon/include \
+                -isystem "$builtin" "$@"
+        fi
+    }
+    directory=sys/external/bsd/compiler_rt/dist/lib/builtins
+    mkdir "$work/objects$bits"
+    set --
+    # These are the ordinary compiler ABI dependencies requested by the
+    # typed client below. Extract only actual manifest-selected providers.
+    for stem in "div${suffix}3" "mod${suffix}3" "udiv${suffix}3" "umod${suffix}3" "udivmod${suffix}4" clzdi2 clzsi2; do
+        file=
+        for candidate in $sources; do
+            case "$candidate" in
+              "$stem.c"|"$stem.S") file=$candidate; break;;
+            esac
+        done
+        test -n "$file"
+        source=
+        for dir in "$directory/$model" "$directory"; do
+            if [ -f "$dir/$file" ]; then source="$dir/$file"; break; fi
+        done
+        test -n "$source"
+        obj="$work/objects$bits/$stem.o"
+        # Keep the actual compiler_rt manifest's per-source C flags.
+        case "$file" in
+          *.c)
+            # The manifest's normal warning flags are optional for this
+            # freestanding target probe; use the known C configuration.
+            compile -O2 -std=gnu99 -Wall -Wextra -Werror -I"$directory" -c "$source" -o "$obj";;
+          *.S) compile -I"$directory" -c "$source" -o "$obj";;
+        esac
+        "${READELF:-readelf}" -h "$obj" > "$work/header"
+        grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
+        grep -Eq "Machine:[[:space:]]+$machine" "$work/header"
+        printf 'ELF%s provider: %s\n' "$bits" "$source"
+        set -- "$@" "$obj"
+    done
+    "$target_ar" crD "$work/libcompiler-rt.$bits.a" "$@"
+    "$target_ranlib" -D "$work/libcompiler-rt.$bits.a"
+    cat > "$work/client.c" <<'CLIENT'
+#if TEST_BITS == 32
+typedef long long signed_wide;
+typedef unsigned long long unsigned_wide;
+#else
+typedef __int128 signed_wide;
+typedef unsigned __int128 unsigned_wide;
+#endif
+signed_wide signed_div(signed_wide a, signed_wide b) { return a/b; }
+signed_wide signed_mod(signed_wide a, signed_wide b) { return a%b; }
+unsigned_wide unsigned_div(unsigned_wide a, unsigned_wide b) { return a/b; }
+unsigned_wide unsigned_mod(unsigned_wide a, unsigned_wide b) { return a%b; }
+CLIENT
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror "-DTEST_BITS=$bits" -c "$work/client.c" -o "$work/client.$bits.o"
+    "${NM:-nm}" -u -P "$work/client.$bits.o" > "$work/imports"
+    for sym in "__div${suffix}3" "__mod${suffix}3" "__udiv${suffix}3" "__umod${suffix}3"; do
+        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END{exit !ok}' "$work/imports"
+    done
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" "$work/libcompiler-rt.$bits.a" -o "$work/linked.$bits.o"
+    "${NM:-nm}" -g -P "$work/linked.$bits.o" > "$work/symbols"
+    for sym in "__div${suffix}3" "__mod${suffix}3" "__udiv${suffix}3" "__umod${suffix}3"; do
+        awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END{exit !ok}' "$work/symbols"
+    done
+    if grep -Eq '^__(u?div|u?mod|clz)[a-z0-9]+[[:space:]]+U' "$work/symbols"; then
+        echo 'Unresolved wide arithmetic provider' >&2; exit 1
+    fi
+    "${READELF:-readelf}" -h "$work/linked.$bits.o" > "$work/header"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
+    grep -Eq 'Type:[[:space:]]+REL' "$work/header"
+    echo "PASS: ELF$bits compiler-generated wide arithmetic links actual compiler_rt archive"
+done
