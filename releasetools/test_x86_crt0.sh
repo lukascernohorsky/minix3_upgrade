@@ -623,6 +623,84 @@ EOF
     fi
     echo "PASS: ELF$bits native stdio stream buffering and callback partial link"
 
+    # Resolve the buffer formatting dependency using the actual target
+    # snprintf/vsnprintf and allocated-string implementations.
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+        -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/stdio \
+        -Ilib/libc/locale -c lib/libc/stdio/vasprintf.c \
+        -o "$work/libc-vasprintf.$bits.o"
+    check_object "$work/libc-vasprintf.$bits.o"
+    cat > "$work/format-client.c" <<'EOF'
+#include <stdio.h>
+#include <stdarg.h>
+
+int
+format_number(char *buffer, size_t size, long value)
+{
+    return (snprintf)(buffer, size, "%ld", value);
+}
+
+int
+format_v(char *buffer, size_t size, const char *fmt, va_list ap)
+{
+    return (vsnprintf)(buffer, size, fmt, ap);
+}
+
+int
+format_allocated(char **result, long value)
+{
+    return (asprintf)(result, "%ld", value);
+}
+
+int
+format_allocated_v(char **result, const char *fmt, va_list ap)
+{
+    return (vasprintf)(result, fmt, ap);
+}
+EOF
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -isystem "$builtin_inc" \
+        -c "$work/format-client.c" -o "$work/format-client.$bits.o"
+    check_object "$work/format-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/format-client.$bits.o" > "$work/format-imports"
+    for sym in snprintf vsnprintf asprintf vasprintf; do
+        require_stream_symbol "$work/format-imports" U "$sym"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/stream-program.$bits.o" \
+        "$work/libc-vsnprintf-alias.$bits.o" "$work/libc-vasprintf.$bits.o" \
+        "$work/format-client.$bits.o" -o "$work/format-program.$bits.o"
+    check_object "$work/format-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/format-program.$bits.o" > "$work/symbols"
+    for sym in snprintf snprintf_l vsnprintf vsnprintf_l asprintf asprintf_l vasprintf vasprintf_l; do
+        if ! awk -v sym="$sym" '
+            $1=="_" sym && $2=="T" { impl=$3; implsize=$4 }
+            $1==sym && $2=="W" { alias=$3; aliassize=$4 }
+            END { exit !(impl!="" && implsize!="" && implsize!="0" &&
+                alias==impl && aliassize==implsize) }
+        ' "$work/symbols"; then
+            printf 'FAIL: ELF%s formatting stage: expected identical %s/_%s aliases\n' \
+                "$bits" "$sym" "$sym" >&2
+            awk -v sym="$sym" '$1==sym || $1=="_" sym {print "observed:", $0}' \
+                "$work/symbols" >&2
+            exit 1
+        fi
+    done
+    for sym in main _libc_init format_number format_v format_allocated format_allocated_v; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    # Formatting is linked, but native locale, dtoa, allocator and file
+    # syscall support are still dependencies, not host substitutes.
+    for sym in _exit malloc realloc free _read write _lseek close __dtoa _lc_global_locale; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/format-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" stream_offset_layout 8
+    for sym in environ optarg __cleanup stream_size_layout; do
+        require_stream_object_size "$work/elf-symbols" "$sym" "$width"
+    done
+    "${READELF:-readelf}" -n "$work/format-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native buffer and allocated-string formatting partial link"
+
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
             -c lib/csu/common/crt0-common.c -o "$work/gcrt0-common.32.o"

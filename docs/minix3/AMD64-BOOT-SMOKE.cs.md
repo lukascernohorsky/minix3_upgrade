@@ -726,3 +726,15 @@ nevyřešený v částečném linku proudů. Zachovává se nastavení
 fortify překladače i ostatní kontroly symbolů, velikostí a ELF
 poznámky; selhání nyní vypíše přesné hlášení. Test nelinkuje
 implementaci, hostitelskou libc ani cílový spustitelný program.
+
+Následující částečný link formátování přidává skutečné cílové
+implementace `vsnprintf.c` a `vasprintf.c`. Propojuje dosud
+externí závislost snprintf a ověřuje všech osm párů silného
+interního symbolu a slabého veřejného aliasu běžných i
+lokalizovaných rozhraní `snprintf`, `vsnprintf`, `asprintf`
+a `vasprintf`. Typovaný klient odkazuje na čtyři běžná veřejná
+rozhraní; relokovatelné objekty ELF32/ELF64 zachovávají nativní
+šířky startovacích proměnných, typů offsetu a velikosti a ELF
+poznámku MINIXu. Lokalizace, konverze čísel, alokátor, souborové
+operace a ukončení procesu zůstávají externími závislostmi.
+Test nespouští formátování ani alokaci v nativním hostovaném systému.

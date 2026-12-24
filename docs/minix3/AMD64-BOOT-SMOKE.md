@@ -739,3 +739,15 @@ stream partial link. This retains the compiler's fortify settings and
 the other symbol, size and ELF-note checks, and gives precise
 diagnostics if an assertion fails. It does not link the provider, any
 host libc or a guest executable.
+
+The subsequent formatting link adds the actual target `vsnprintf.c`
+and `vasprintf.c` implementations. It resolves the previously external
+snprintf dependency and verifies all eight strong/internal and
+weak/public alias pairs for the ordinary and locale-specific
+`snprintf`, `vsnprintf`, `asprintf` and `vasprintf` interfaces.
+The typed client imports the four ordinary public functions, and the
+combined relocatable ELF32/ELF64 objects retain the native-width
+startup globals, offset and size types and MINIX ELF note.
+Underlying locale, number conversion, allocation, file operations and
+process termination remain external; no formatting or allocation is
+executed in a native guest by this test.
