@@ -143,7 +143,7 @@ for bits in $models; do
             done
             echo "PASS: ELF$bits deterministic libc bounded length archive ($count members)"
         elif [ "$cohort" = wsearch ]; then
-            for symbol in wcschr wcsrchr wmemchr wmemcmp; do
+            for symbol in wcschr wcsrchr wmemchr wmemcmp wcscmp wcsncmp; do
                 grep -Fx "$symbol $symbol.$bits.o" "$work/actual-symbols"
                 "${NM:-nm}" -u -P "$symbol.$bits.o" > "$work/wsearch-imports"
                 test ! -s "$work/wsearch-imports"
@@ -192,7 +192,7 @@ for bits in $models; do
         elif [ "$cohort" = length ]; then
             printf '%s\n' strnlen wcsnlen
         elif [ "$cohort" = wsearch ]; then
-            printf '%s\n' wcschr wcsrchr wmemchr wmemcmp
+            printf '%s\n' wcschr wcsrchr wmemchr wmemcmp wcscmp wcsncmp
         elif [ "$cohort" = swab ]; then
             printf '%s\n' swab
         elif [ "$cohort" = magnitude ]; then
@@ -228,7 +228,7 @@ for bits in $models; do
         elif [ "$cohort" = length ]; then
             echo "PASS: ELF$bits archive-only libc bounded length consumer resolves two public references without unresolved symbols"
         elif [ "$cohort" = wsearch ]; then
-            echo "PASS: ELF$bits archive-only libc wide search/comparison consumer resolves four public references without unresolved symbols"
+            echo "PASS: ELF$bits archive-only libc wide search/comparison consumer resolves six public references without unresolved symbols"
         elif [ "$cohort" = swab ]; then
             echo "PASS: ELF$bits archive-only libc byte-pair consumer resolves typed reference without unresolved symbols"
         elif [ "$cohort" = magnitude ]; then
