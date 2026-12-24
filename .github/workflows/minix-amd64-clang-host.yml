@@ -20,6 +20,19 @@ jobs:
           cc --version
           c++ --version
           readelf --version
+      - name: Preflight native source-stage scripts
+        shell: sh
+        run: |
+          set -eu
+          for script in test_x86_minix_clang_host.sh test_x86_crt0.sh \
+            test_x86_native_libc_string_manifest.sh test_x86_native_compiler_rt_manifest.sh \
+            test_x86_llvm_tools_compare.sh build_x86_minix_binutils.sh; do
+            test -s "releasetools/$script"
+            sh -n "releasetools/$script"
+          done
+          # Fast host compilation of native source and headers before
+          # the expensive target toolchain build; not a substitute for it.
+          sh releasetools/test_x86_crt0.sh
       - name: Bootstrap native nbmake
         shell: sh
         run: |
@@ -46,6 +59,9 @@ jobs:
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends lld-19 llvm-19
           dpkg-query -W lld-19 llvm-19
+          for tool in ld.lld llvm-ar llvm-ranlib llvm-readobj llvm-nm llvm-objcopy llvm-strip llvm-objdump; do
+            test -x "/usr/lib/llvm-19/bin/$tool"
+          done
       - name: Configure and build the actual native Clang host compiler
         shell: sh
         run: |
