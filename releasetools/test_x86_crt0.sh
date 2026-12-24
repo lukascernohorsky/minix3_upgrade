@@ -994,6 +994,81 @@ EOF
     "${READELF:-readelf}" -n "$work/ctype-program.$bits.o" > "$work/notes"
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits native static C locale character tables partial link"
+    # Resolve the actual non-dynamic C locale provider, rather than a stub.
+    # These imported sources mark intentionally unused callback arguments.
+    for obj in citrus_ctype citrus_none; do
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -Wno-unused-parameter \
+            -fPIC -D_LIBC -isystem "$builtin_inc" -Ilib/libc/include \
+            -Ilib/libc/citrus -c "lib/libc/citrus/$obj.c" \
+            -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/citrus-client.c" <<'EOF_CLIENT'
+#include <sys/types.h>
+#include <assert.h>
+#include <wchar.h>
+#include "citrus_module.h"
+#include "citrus_ctype.h"
+
+unsigned char citrus_layout[sizeof(_citrus_ctype_rec_t)];
+unsigned char citrus_ops_layout[sizeof(_citrus_ctype_ops_rec_t)];
+
+unsigned
+ordinary_citrus_limit(void)
+{
+    return _citrus_ctype_get_mb_cur_max(&_citrus_ctype_default);
+}
+
+int
+ordinary_citrus_ascii(wchar_t *out, size_t *count)
+{
+    return _citrus_ctype_mbrtowc(&_citrus_ctype_default, out, "A", 1, NULL, count);
+}
+EOF_CLIENT
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -isystem "$builtin_inc" \
+        -Ilib/libc/citrus -c "$work/citrus-client.c" -o "$work/citrus-client.$bits.o"
+    check_object "$work/citrus-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/citrus-client.$bits.o" > "$work/citrus-imports"
+    require_stream_symbol "$work/citrus-imports" U _citrus_ctype_default
+    "${LD:-ld}" -m "$ldmodel" -r "$work/ctype-program.$bits.o" \
+        "$work/libc-citrus_ctype.$bits.o" "$work/libc-citrus_none.$bits.o" \
+        "$work/citrus-client.$bits.o" -o "$work/citrus-program.$bits.o"
+    check_object "$work/citrus-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/citrus-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init ordinary_citrus_limit ordinary_citrus_ascii \
+        _citrus_ctype_open _citrus_ctype_close; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    for sym in _citrus_ctype_default _citrus_NONE_ctype_ops _citrus_NONE_stdenc_ops; do
+        require_stream_symbol "$work/symbols" D "$sym"
+    done
+    for sym in _exit malloc realloc free _read write _lseek close __dtoa; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/citrus-program.$bits.o" > "$work/elf-symbols"
+    awk '
+        $4=="OBJECT" && $7!="UND" {
+            if ($8=="citrus_layout") layout=$3
+            if ($8=="citrus_ops_layout") opslayout=$3
+            if ($8=="_citrus_ctype_default") actual=$3
+            if ($8=="_citrus_NONE_ctype_ops") ops=$3
+        }
+        END { exit !(layout>0 && opslayout>0 && actual==layout && ops==opslayout) }
+    ' "$work/elf-symbols"
+    for sym in _C_ctype_tab_ _C_tolower_tab_ _C_toupper_tab_; do
+        require_stream_object_size "$work/elf-symbols" "$sym" 514
+    done
+    for sym in _ctype_tab_ _tolower_tab_ _toupper_tab_ environ optarg \
+        __cleanup stream_size_layout locale_handle_layout __mb_cur_max \
+        __mb_len_max_runtime __sys_errlist14; do
+        require_stream_object_size "$work/elf-symbols" "$sym" "$width"
+    done
+    require_stream_object_size "$work/elf-symbols" __sys_nerr14 4
+    require_stream_object_size "$work/elf-symbols" stream_offset_layout 8
+    "${READELF:-readelf}" -n "$work/citrus-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits static native Citrus default locale provider partial link"
+
 
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
