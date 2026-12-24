@@ -37,6 +37,7 @@ int main(void)
 	struct virtio_gpu_display_metadata display;
 	struct virtio_gpu_display_bounds bounds;
 	struct virtio_gpu_display_location location;
+	struct virtio_gpu_scanout_aspect aspect;
 	uint8_t frame[VIRTIO_GPU_DISPLAY_REPLY_BYTES] = {0};
 	uint8_t config[VIRTIO_GPU_CONFIG_BYTES] = {
 		1,0,0,0, 0,0,0,0, 3,0,0,0, 0,0,0,0
@@ -59,6 +60,13 @@ int main(void)
 	    display.scanout[1].width == 1920 && display.scanout[1].height == 1080);
 	assert(!display.scanout[2].enabled && display.scanout[2].width == 0 &&
 	    display.scanout[2].height == 0 && !display.scanout[3].enabled);
+	assert(virtio_gpu_scanout_aspect(&display.scanout[0], &aspect) == 0 &&
+	    aspect.width == 8 && aspect.height == 5);
+	assert(virtio_gpu_scanout_aspect(&display.scanout[1], &aspect) == 0 &&
+	    aspect.width == 16 && aspect.height == 9);
+	assert(virtio_gpu_scanout_aspect(&display.scanout[2], &aspect) == ENOENT &&
+	    aspect.width == 16 && aspect.height == 9);
+
 
 	assert(virtio_gpu_display_bounds(&display, &bounds) == 0 &&
 	    bounds.count == 2 && bounds.x == 0 && bounds.y == 0 &&
@@ -111,6 +119,25 @@ int main(void)
 	    location.scanout == 0 && location.x == 1023 && location.y == 767);
 	assert(virtio_gpu_display_locate(&display, 1024, 767, &location) ==
 	    ENOENT && location.x == 1023);
+	assert(virtio_gpu_scanout_aspect(&display.scanout[0], &aspect) == 0 &&
+	    aspect.width == 4 && aspect.height == 3);
+
+	/* Portrait, square and low-resolution desktop observations. */
+	mode(frame + 24, 0, 0, 1080, 1920);
+	assert(virtio_gpu_display_decode(frame, sizeof(frame), 1, &display) == 0);
+	assert(virtio_gpu_scanout_aspect(&display.scanout[0], &aspect) == 0 &&
+	    aspect.width == 9 && aspect.height == 16);
+	mode(frame + 24, 0, 0, 800, 800);
+	assert(virtio_gpu_display_decode(frame, sizeof(frame), 1, &display) == 0);
+	assert(virtio_gpu_scanout_aspect(&display.scanout[0], &aspect) == 0 &&
+	    aspect.width == 1 && aspect.height == 1);
+	mode(frame + 24, 2, 4, 1024, 600);
+	assert(virtio_gpu_display_decode(frame, sizeof(frame), 1, &display) == 0);
+	assert(virtio_gpu_scanout_aspect(&display.scanout[0], &aspect) == 0 &&
+	    aspect.width == 128 && aspect.height == 75);
+	assert(virtio_gpu_scanout_aspect(NULL, &aspect) == EINVAL &&
+	    aspect.width == 128 && aspect.height == 75);
+
 	puts("VirtIO GPU CPU-only config and display metadata fixtures passed");
 	return 0;
 }

@@ -55,6 +55,19 @@ int virtio_gpu_display_locate(const struct virtio_gpu_display_metadata *,
     uint32_t, uint32_t, struct virtio_gpu_display_location *);
 
 /*
+ * Reduced ratio of the dimensions of an already decoded enabled scanout.
+ * This is logical display shape, not physical pixel aspect or resource size.
+ * A disabled output returns ENOENT; unavailable arguments return EINVAL.
+ * Output is unmodified on failure; caller objects must not overlap.
+ */
+struct virtio_gpu_scanout_aspect {
+	uint32_t width, height;
+};
+
+int virtio_gpu_scanout_aspect(const struct virtio_gpu_scanout_metadata *,
+    struct virtio_gpu_scanout_aspect *);
+
+/*
  * Decode an independently obtained coherent modern little-endian config
  * snapshot or a completed unfenced context-zero DISPLAY_INFO response.
  * Do not interpret events_clear or acknowledge events; disabled scanouts
