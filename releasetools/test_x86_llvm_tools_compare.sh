@@ -15,7 +15,7 @@ if [ -n "${X86_BINUTILS32:-}" ] || [ -n "${X86_BINUTILS64:-}" ]; then
     exit 2
 fi
 export LC_ALL=C
-for name in ld.lld llvm-ar llvm-ranlib llvm-readobj; do
+for name in ld.lld llvm-ar llvm-ranlib llvm-readobj llvm-nm llvm-objcopy llvm-strip llvm-objdump; do
     test -x "$tools/$name"
     "$tools/$name" --version
 done
@@ -23,6 +23,7 @@ done
 # is intentionally a relocatable-link/ABI comparison, not a replacement
 # for patched GNU MINIX emulations or their installed boot linker scripts.
 export LD="$tools/ld.lld" AR="$tools/llvm-ar" RANLIB="$tools/llvm-ranlib"
+export X86_LLVM_INSPECT_BIN="$tools"
 cd "$(dirname "$0")/.."
 sh releasetools/test_x86_crt0.sh
 sh releasetools/test_x86_native_libc_string_manifest.sh "$nbmake"

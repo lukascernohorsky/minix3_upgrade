@@ -104,7 +104,7 @@ size_t ordinary_strings(char *dst, const char *src, size_t n)
 }
 char pointer_width[sizeof(void *)];
 CLIENT
-    compile -std=gnu99 -Wall -Wextra -Werror -O2 -c "$work/client.c" -o "$work/client.$bits.o"
+    compile -std=gnu99 -Wall -Wextra -Werror -O2 -g -c "$work/client.c" -o "$work/client.$bits.o"
     "$target_ld" -m "$emulation" -r "$work/client.$bits.o" "$work/libstring.$bits.a" -o "$work/linked.$bits.o"
     "${NM:-nm}" -g -P "$work/linked.$bits.o" > "$work/symbols"
     for sym in bcopy bzero ffs memchr memcpy memmove memset strcat strchr strcmp strcpy strlen strncmp strrchr swab; do
@@ -116,4 +116,86 @@ CLIENT
     grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
     grep -Eq "Type:[[:space:]]+REL" "$work/header"
     echo "PASS: ELF$bits actual native libc string assembly manifest and archive ($# objects)"
+    # Final static ELF inspection of the same actual archive, with the
+    # in-tree MINIX identification. The entry is an ordinary function,
+    # deliberately not a program startup; never execute this file.
+    if [ -n "${X86_TARGET_CLANG:-}" ]; then
+        sh usr.bin/genassym/genassym.sh -- "$X86_TARGET_CLANG" -target "$triple" \
+            -fno-integrated-as -ffreestanding -fno-builtin -nostdinc \
+            -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE "-DELFSIZE=$bits" \
+            "-I$work/inc$bits" -Iminix/include -Iinclude -Isys -Icommon/include \
+            < lib/csu/common/sysident_assym.cf > "$work/inc$bits/sysident_assym.h"
+    else
+        sh usr.bin/genassym/genassym.sh -- "${CC:-cc}" "-m$bits" \
+            -ffreestanding -fno-builtin -nostdinc -D__minix -D__NetBSD__ -D_MINIX \
+            -D_NETBSD_SOURCE "-DELFSIZE=$bits" "-I$work/inc$bits" \
+            -Iminix/include -Iinclude -Isys -Icommon/include \
+            < lib/csu/common/sysident_assym.cf > "$work/inc$bits/sysident_assym.h"
+    fi
+    compile "-DELFSIZE=$bits" -c lib/csu/common/sysident.S -o "$work/sysident.$bits.o"
+    "$target_ld" -m "$emulation" -static --no-undefined -e ordinary_strings \
+        "$work/client.$bits.o" "$work/sysident.$bits.o" "$work/libstring.$bits.a" \
+        -o "$work/static-probe.$bits.elf"
+    "${READELF:-readelf}" -h "$work/static-probe.$bits.elf" > "$work/static-header"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$work/static-header"
+    grep -Eq "Machine:[[:space:]]+$machine" "$work/static-header"
+    grep -Eq "Type:[[:space:]]+EXEC" "$work/static-header"
+    "${READELF:-readelf}" -n "$work/static-probe.$bits.elf" > "$work/static-notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/static-notes"
+    "${NM:-nm}" -u "$work/static-probe.$bits.elf" > "$work/static-undefined"
+    test ! -s "$work/static-undefined"
+    "${NM:-nm}" -g -P "$work/static-probe.$bits.elf" > "$work/static-symbols"
+    for sym in bcopy bzero ffs memchr memcpy memmove memset strcat strchr strcmp strcpy strlen strncmp strrchr swab; do
+        awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$work/static-symbols"
+    done
+    entry=$(awk '/Entry point address:/ {sub(/^0x/,"",$NF); sub(/^0+/,"",$NF); print tolower($NF)}' "$work/static-header")
+    address=$(awk '$1=="ordinary_strings" && $2=="T" {sub(/^0+/,"",$3); print tolower($3)}' "$work/static-symbols")
+    test -n "$entry" && test "$entry" = "$address"
+    "${READELF:-readelf}" -lW "$work/static-probe.$bits.elf" > "$work/static-segments"
+    grep -Eq '^[[:space:]]*LOAD[[:space:]]' "$work/static-segments"
+    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/static-segments"; then exit 1; fi
+    "${READELF:-readelf}" -dW "$work/static-probe.$bits.elf" > "$work/static-dynamic"
+    if grep -q NEEDED "$work/static-dynamic"; then exit 1; fi
+    echo "PASS: ELF$bits final static native string archive link and MINIX note (not executed)"
+    if [ -n "${X86_LLVM_INSPECT_BIN:-}" ]; then
+        bin="$X86_LLVM_INSPECT_BIN"
+        original="$work/static-probe.$bits.elf"
+        debug="$work/static-probe.$bits.debug"
+        stripped="$work/stripped.$bits.elf"
+        "$bin/llvm-readobj" --file-headers --sections --symbols --notes "$original" > "$work/llvm-inspect"
+        grep -q 'ordinary_strings' "$work/llvm-inspect"
+        "$bin/llvm-nm" -u "$original" > "$work/llvm-undefined"
+        test ! -s "$work/llvm-undefined"
+        "$bin/llvm-objdump" -h "$original" > "$work/llvm-sections"
+        grep -q '.note.netbsd.ident' "$work/llvm-sections"
+        "$bin/llvm-objcopy" --only-keep-debug "$original" "$debug"
+        cp "$original" "$stripped"
+        "$bin/llvm-strip" --strip-debug "$stripped"
+        "$bin/llvm-objcopy" --add-gnu-debuglink="$debug" "$stripped"
+        "${READELF:-readelf}" -SW "$original" > "$work/original-sections"
+        "${READELF:-readelf}" -SW "$debug" > "$work/debug-sections"
+        "${READELF:-readelf}" -SW "$stripped" > "$work/stripped-sections"
+        grep -q '\.debug_info' "$work/original-sections"
+        grep -q '\.debug_info' "$work/debug-sections"
+        if grep -q '\.debug_info' "$work/stripped-sections"; then exit 1; fi
+        grep -q '\.gnu_debuglink' "$work/stripped-sections"
+        "${READELF:-readelf}" -p .gnu_debuglink "$stripped" | grep -F "static-probe.$bits.debug"
+        "${READELF:-readelf}" -h "$stripped" > "$work/stripped-header"
+        for field in 'Class:' 'Machine:' 'Type:' 'Entry point address:'; do
+            test "$(grep -F "$field" "$work/static-header")" = "$(grep -F "$field" "$work/stripped-header")"
+        done
+        "${READELF:-readelf}" -n "$stripped" > "$work/stripped-notes"
+        cmp "$work/static-notes" "$work/stripped-notes"
+        "${NM:-nm}" -u "$stripped" > "$work/stripped-undefined"
+        test ! -s "$work/stripped-undefined"
+        for section in .text .note.netbsd.ident; do
+            "${READELF:-readelf}" -x "$section" "$original" > "$work/original-hex"
+            "${READELF:-readelf}" -x "$section" "$stripped" > "$work/stripped-hex"
+            cmp "$work/original-hex" "$work/stripped-hex"
+        done
+        "${READELF:-readelf}" -lW "$stripped" > "$work/stripped-segments"
+        if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/stripped-segments"; then exit 1; fi
+        echo "PASS: ELF$bits LLVM inspection and split debug packaging preserves text, entry and MINIX note"
+    fi
+
 done
