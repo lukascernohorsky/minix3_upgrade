@@ -280,6 +280,15 @@ struct usb2_uac_nominal_geometry {
 };
 enum usb2_result usb2_uac_nominal_geometry(const struct usb2_uac_type1_metadata *,
 	uint32_t, struct usb2_uac_nominal_geometry *);
+/* Nominal payload extremes of decoded advertised frequencies; an interval
+ * does not establish membership at intervening discrete rates.
+ */
+struct usb2_uac_payload_bounds {
+	uint32_t frame_bytes;
+	uint64_t min_bytes_per_second, max_bytes_per_second;
+};
+enum usb2_result usb2_uac_nominal_bounds(const struct usb2_uac_type1_metadata *,
+	struct usb2_uac_payload_bounds *);
 
 
 /* UAC 1.0 AudioStreaming General descriptor, ordinary Type I encodings.

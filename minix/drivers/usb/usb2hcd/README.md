@@ -747,12 +747,16 @@ list or inclusive continuous range, without selecting any runtime mode.
 The nominal geometry query multiplies advertised channels by subframe bytes
 and a supported nominal sample rate to describe bytes per audio frame and
 bytes per second. It excludes transport framing and does not select a mode.
-Non-advertised rates leave the output unchanged.
+Non-advertised rates leave the output unchanged. The bounds query
+summarizes nominal payload at the lowest and highest advertised
+frequencies, without implying intermediate discrete frequencies are
+supported or that a transport has sufficient capacity.
 A Type I layout alone does not establish
 the audio encoding or authorize any runtime mode. The wire layout
 follows the [USB-IF Audio Data Formats 1.0 specification](https://www.usb.org/sites/default/files/frmts10.pdf).
 Ordinary fixtures cover 44.1/48 kHz stereo, an 8–48 kHz mono range, and
-a single 48 kHz mono rate. No sample capture, playback, stream
+a single 48 kHz mono rate and padded six-channel 24-bit samples with
+an unordered discrete frequency list. No sample capture, playback, stream
 configuration, device access, transport or hardware activation.
 
 ## Stage 32: passive UAC AudioStreaming General metadata

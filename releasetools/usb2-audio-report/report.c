@@ -53,7 +53,7 @@ print_nominal(const struct usb2_uac_type1_metadata *format, uint32_t hz,
 static void
 usage(FILE *stream)
 {
-	fprintf(stream, "Usage: usb2-audio-report [--nominal] stereo|mono|float\n");
+	fprintf(stream, "Usage: usb2-audio-report [--nominal|--bounds] stereo|mono|float\n");
 }
 
 int
@@ -61,7 +61,7 @@ main(int argc, char **argv)
 {
 	const struct profile *selected = NULL;
 	const char *name;
-	int nominal = 0;
+	int nominal = 0, bounds_only = 0;
 	struct usb2_uac_as_general general;
 	struct usb2_uac_type1_metadata format;
 	size_t i;
@@ -72,6 +72,9 @@ main(int argc, char **argv)
 	}
 	if (argc == 3 && !strcmp(argv[1], "--nominal")) {
 		nominal = 1;
+		name = argv[2];
+	} else if (argc == 3 && !strcmp(argv[1], "--bounds")) {
+		bounds_only = 1;
 		name = argv[2];
 	} else if (argc == 2) {
 		name = argv[1];
@@ -128,6 +131,16 @@ main(int argc, char **argv)
 		    "at continuous upper endpoint"))) {
 			return 1;
 		}
+	}
+	if (bounds_only) {
+		struct usb2_uac_payload_bounds bounds;
+
+		if (usb2_uac_nominal_bounds(&format, &bounds) != USB2_OK)
+			return 1;
+		printf("Nominal payload bounds: %lu bytes/frame, %llu - %llu bytes/s\n",
+		    (unsigned long)bounds.frame_bytes,
+		    (unsigned long long)bounds.min_bytes_per_second,
+		    (unsigned long long)bounds.max_bytes_per_second);
 	}
 	puts("Synthetic descriptor metadata only; not measured hardware state.");
 	return 0;

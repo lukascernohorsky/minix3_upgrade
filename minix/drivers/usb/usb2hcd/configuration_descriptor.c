@@ -751,6 +751,29 @@ usb2_uac_nominal_geometry(const struct usb2_uac_type1_metadata *meta,
 	return USB2_OK;
 }
 
+enum usb2_result
+usb2_uac_nominal_bounds(const struct usb2_uac_type1_metadata *meta,
+    struct usb2_uac_payload_bounds *out)
+{
+	struct usb2_uac_nominal_geometry low, high;
+	struct usb2_uac_payload_bounds bounds = { 0 };
+	enum usb2_result result;
+
+	if (!meta || !out)
+		return USB2_INVALID;
+	result = usb2_uac_nominal_geometry(meta, meta->min_hz, &low);
+	if (result != USB2_OK)
+		return result;
+	result = usb2_uac_nominal_geometry(meta, meta->max_hz, &high);
+	if (result != USB2_OK)
+		return result;
+	bounds.frame_bytes = low.frame_bytes;
+	bounds.min_bytes_per_second = low.bytes_per_second;
+	bounds.max_bytes_per_second = high.bytes_per_second;
+	*out = bounds;
+	return USB2_OK;
+}
+
 /* Decode the standard CDC Ethernet networking functional descriptor
  * without dereferencing any device string or applying any network setting.
  */

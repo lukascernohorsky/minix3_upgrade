@@ -120,9 +120,12 @@ int main(void)
 	    0x40,0x1f,0,0x80,0xbb,0};
 	const uint8_t audio_fixed[] = {11,0x24,2,1,1,2,16,1,
 	    0x80,0xbb,0};
+	const uint8_t audio_multichannel[] = {17,0x24,2,1,6,4,24,3,
+	    0x00,0x77,0x01,0x44,0xac,0,0x80,0xbb,0};
 	struct usb2_uac_type1_metadata audio = { 0 };
 	int advertised = 0;
 	struct usb2_uac_nominal_geometry geometry = { 0 };
+	struct usb2_uac_payload_bounds bounds = { 0 };
 	/* Standard AS General header with explicit ordinary encoding tags. */
 	const uint8_t pcm_general[] = {7,0x24,1,2,1,1,0};
 	const uint8_t pcm8_general[] = {7,0x24,1,3,2,2,0};
@@ -330,6 +333,9 @@ int main(void)
 	    geometry.frame_bytes == 4 && geometry.bytes_per_second == 192000);
 	assert(usb2_uac_nominal_geometry(&audio, 46000, &geometry) == USB2_UNSUPPORTED &&
 	    geometry.frame_bytes == 4 && geometry.bytes_per_second == 192000);
+	assert(usb2_uac_nominal_bounds(&audio, &bounds) == USB2_OK &&
+	    bounds.frame_bytes == 4 && bounds.min_bytes_per_second == 176400 &&
+	    bounds.max_bytes_per_second == 192000);
 	assert(usb2_decode_uac_type1_metadata(audio_range,
 	    sizeof(audio_range), &audio) == USB2_OK);
 	assert(audio.channels == 1 && audio.subframe_bytes == 3 &&
@@ -348,6 +354,9 @@ int main(void)
 	    geometry.frame_bytes == 3 && geometry.bytes_per_second == 144000);
 	assert(usb2_uac_nominal_geometry(&audio, 96000, &geometry) == USB2_UNSUPPORTED &&
 	    geometry.frame_bytes == 3 && geometry.bytes_per_second == 144000);
+	assert(usb2_uac_nominal_bounds(&audio, &bounds) == USB2_OK &&
+	    bounds.frame_bytes == 3 && bounds.min_bytes_per_second == 24000 &&
+	    bounds.max_bytes_per_second == 144000);
 	assert(usb2_decode_uac_type1_metadata(audio_fixed,
 	    sizeof(audio_fixed), &audio) == USB2_OK);
 	assert(audio.channels == 1 && audio.discrete_count == 1 &&
@@ -359,6 +368,20 @@ int main(void)
 	    geometry.frame_bytes == 2 && geometry.bytes_per_second == 96000);
 	assert(usb2_uac_nominal_geometry(&audio, 44100, &geometry) == USB2_UNSUPPORTED &&
 	    geometry.frame_bytes == 2 && geometry.bytes_per_second == 96000);
+	assert(usb2_uac_nominal_bounds(&audio, &bounds) == USB2_OK &&
+	    bounds.frame_bytes == 2 && bounds.min_bytes_per_second == 96000 &&
+	    bounds.max_bytes_per_second == 96000);
+	assert(usb2_decode_uac_type1_metadata(audio_multichannel,
+	    sizeof(audio_multichannel), &audio) == USB2_OK);
+	assert(audio.channels == 6 && audio.subframe_bytes == 4 &&
+	    audio.resolution_bits == 24 && audio.discrete_count == 3 &&
+	    audio.min_hz == 44100 && audio.max_hz == 96000);
+	assert(usb2_uac_rate_advertised(&audio, 88200, &advertised) == USB2_OK && !advertised);
+	assert(usb2_uac_nominal_geometry(&audio, 48000, &geometry) == USB2_OK &&
+	    geometry.frame_bytes == 24 && geometry.bytes_per_second == 1152000);
+	assert(usb2_uac_nominal_bounds(&audio, &bounds) == USB2_OK &&
+	    bounds.frame_bytes == 24 && bounds.min_bytes_per_second == 1058400 &&
+	    bounds.max_bytes_per_second == 2304000);
 	assert(usb2_decode_uac_as_general(pcm_general, sizeof(pcm_general),
 	    &general) == USB2_OK);
 	assert(general.encoding == USB2_UAC_ENCODING_PCM && general.format_tag == 1 &&
