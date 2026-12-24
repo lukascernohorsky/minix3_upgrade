@@ -915,3 +915,12 @@ long widths, and ordinary assembler/linker command plans for both x86
 architectures. The output directory must be new. No planned compiler job
 is executed. Backend, full compiler executable, native target runtime and
 full MINIX release still require qualification.
+
+To attempt the full native host cross-compiler (not a MINIX release), add
+`full` to the same shell command with a new output directory. This builds
+all libraries required by the in-tree `tools/llvm-clang` manifest and the
+actual Clang executable, then checks ordinary ELF32 and ELF64 object
+output with that executable. A dedicated CI workflow on `tests/minix-amd64-clang-*`
+keeps this longer build separate from the short port checks; it does not
+execute target programs, or enable the native release gate. Treat this
+stage as experimental until the full compiler job passes.

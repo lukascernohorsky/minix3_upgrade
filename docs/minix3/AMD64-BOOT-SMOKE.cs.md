@@ -867,3 +867,11 @@ ukazatele a long a obvyklé plány příkazů assembleru a linkeru pro obě
 x86 architektury. Výstupní adresář musí být nový. Plánované příkazy se
 nespouštějí. Backend, kompletní spustitelný Clang, nativní runtime a
 plné vydání systému stále vyžadují kvalifikaci.
+
+Pro pokus o sestavení kompletního hostitelského cross překladače (nikoli
+vydání MINIXu) přidejte k témuž příkazu s novým výstupním adresářem `full`.
+Sestaví se všechny knihovny požadované manifestem `tools/llvm-clang` a
+skutečný Clang, kterým se ověří běžné ELF32 a ELF64 objekty. Delší sestavení
+běží v oddělené CI úloze pro větev `tests/minix-amd64-clang-*`, mimo krátké
+testy portu, bez spuštění cílových programů nebo otevření kontroly plného
+vydání. Tuto etapu považujeme za experimentální do úspěšného dokončení.

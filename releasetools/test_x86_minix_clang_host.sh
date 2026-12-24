@@ -2,7 +2,9 @@
 # Build the actual LLVM/Clang target/driver host libraries and tablegen
 # tools with the repository's native nbmake manifests. No target execution.
 set -eu
-[ "$#" -eq 2 ] || { echo "usage: $0 PATH_TO_HOST_NBMAKE NEW_OUTPUT_DIRECTORY" >&2; exit 2; }
+[ "$#" -ge 2 ] && [ "$#" -le 3 ] || { echo "usage: $0 PATH_TO_HOST_NBMAKE NEW_OUTPUT_DIRECTORY [libraries|full]" >&2; exit 2; }
+mode=${3:-libraries}
+case "$mode" in libraries|full) ;; *) exit 2;; esac
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 # Refuse to reuse objects from different source or target configurations.
@@ -81,3 +83,46 @@ done)
     -o "$work/clang-target-test" > "$work/link.log" 2>&1 ||
     { cat "$work/link.log" >&2; exit 1; }
 "$work/clang-target-test"
+
+# Optional native host cross-compiler qualification. Build the real
+# compiler and its backend libraries only; the MINIX kernel/release gate
+# is unchanged and no generated target program is executed.
+if [ "$mode" = full ]; then
+    for dir in "$root"/tools/llvm-lib/*/; do
+        mkdir -p "$libs/$(basename "$dir")"
+    done
+    hostmake tools/llvm-lib MKLLD=no MKLLDB=no MKMCLINKER=no \
+        TOOL_LLVM_TBLGEN="$prefix$root/tools/llvm-tblgen/nbllvm-tblgen" \
+        TOOL_CLANG_TBLGEN="$prefix$root/tools/llvm-clang-tblgen/nbclang-tblgen"
+    hostmake tools/llvm-clang MKLLD=no MKLLDB=no MKMCLINKER=no
+    compiler="$prefix$root/tools/llvm-clang/x86_64-elf64-minix-clang"
+    test -x "$compiler"
+    "$compiler" --version
+    cat > "$work/ordinary.c" <<'C'
+/* Ordinary freestanding data-model and integer arithmetic fixture. */
+#ifndef __minix__
+#error missing MINIX target identity
+#endif
+#if __minix__ != 3 || !defined(__ELF__)
+#error unexpected target identity
+#endif
+#if __SIZEOF_POINTER__ != EXPECTED_POINTER_BYTES
+#error unexpected pointer width
+#endif
+unsigned ordinary(unsigned value) { return value * 7U + 3U; }
+C
+    for bits in 32 64; do
+        case "$bits" in
+            32) triple=i586-elf32-minix; bytes=4;;
+            64) triple=x86_64-elf64-minix; bytes=8;;
+        esac
+        "$compiler" -target "$triple" -ffreestanding -nostdinc \
+            -Wall -Wextra -Werror -O2 -DEXPECTED_POINTER_BYTES="$bytes" \
+            -fintegrated-as -c "$work/ordinary.c" -o "$work/ordinary.$bits.o"
+        "${READELF:-readelf}" -h "$work/ordinary.$bits.o" > "$work/elf.$bits"
+        grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf.$bits"
+        "${NM:-nm}" -g --defined-only "$work/ordinary.$bits.o" |
+            grep -Eq '[[:space:]]T[[:space:]]+ordinary$'
+        echo "PASS: actual Clang generated $triple ELF$bits object"
+    done
+fi
