@@ -678,7 +678,21 @@ veřejných rozhraní pro alokaci polí a errno. ELF32 i ELF64 propojily
 přístup k errno a import obálky z implementace prostředí. Objekt
 errno má nadále 32bitovou celočíselnou šířku, zatímco existující
 `environ` a `optarg` používají šířku cílového ukazatele.
-Znovu se ověřuje ELF poznámka MINIXu. Samotný alokátor,
-diagnostický výstup a ukončení procesu zůstávají externími odkazy.
+Znovu se ověřuje ELF poznámka MINIXu. V tomto linku obálek polí
+zůstávají alokátor, diagnostický výstup a ukončení procesu externími odkazy.
 Test kvalifikuje pouze překlad a částečný link; nealokuje paměť,
 neověřuje běh errno v nativním procesu ani nespouští cílovou aplikaci.
+
+Částečný link stdio přidává skutečné cílové implementace
+`printf`, `fprintf`, `vfprintf`, `fputs`, `fputc`, `puts`,
+`warnx` a `vwarnx`, existující tabulku standardních proudů
+(`findfp.c`) a potřebné přenositelné řetězcové a paměťové funkce.
+V ELF32 i ELF64 propojí běžné odkazy diagnostického výstupu z
+předchozího programu. Typovaný testovací klient odkazuje na tato
+veřejná rozhraní a slinkovaná tabulka standardních proudů musí mít
+velikost přesně tří cílových objektů `FILE` podle skutečné cílové
+hlavičky. Znovu se ověřují nativní šířky startovacích proměnných
+a ELF poznámka MINIXu. Obsluha proudů, závislosti lokalizace a
+formátování čísel, samotný alokátor a ukončení procesu zůstávají
+externími odkazy. Test nespouští inicializaci stdio ani skutečný
+výstup a nelinkuje hostitelskou libc.

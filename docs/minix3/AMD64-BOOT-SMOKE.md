@@ -692,7 +692,21 @@ and ELF64 both resolve the errno accessor and the array wrapper
 import from the environment implementation. The errno object retains
 its 32-bit integer size, while the existing `environ` and `optarg`
 objects use target pointer width. The MINIX ELF note is rechecked.
-The underlying allocator, diagnostic output and process termination
-remain external references. The test only qualifies compilation and
+In this array-wrapper link, the underlying allocator, diagnostic
+output and process termination remain external references. The test only qualifies compilation and
 partial linking; it does not allocate memory, exercise errno in a
 native process or execute a guest application.
+
+The stdio partial link adds the actual target `printf`, `fprintf`,
+`vfprintf`, `fputs`, `fputc`, `puts`, `warnx` and `vwarnx`
+implementations, the existing standard-stream table (`findfp.c`)
+and the needed portable string/memory routines. It resolves the
+ordinary diagnostic-output imports from the previous command-line
+program in ELF32 and ELF64. A typed client references these public
+output interfaces, and the linked standard-stream table must contain
+exactly three target `FILE` objects, as measured from the real target
+header. The existing native-width startup globals and MINIX ELF note
+are rechecked. The stream backend, locale and number formatting
+dependencies, underlying allocator and process termination still
+remain external. Neither stdio initialization nor actual output is
+executed by this check, and no host libc is linked.

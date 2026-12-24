@@ -372,6 +372,93 @@ EOF
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits native errno and array-allocation wrapper partial link"
 
+    # Resolve the prior command-line program's ordinary text and
+    # diagnostic output imports. Use the actual stdio wrappers and
+    # shared formatter, the stream table, and their string dependencies.
+    # The stream backend and locale/number formatting dependencies remain
+    # external; none of these functions is run by this test.
+    for pair in lib/libc/stdio/fprintf lib/libc/stdio/printf \
+        lib/libc/stdio/vfprintf lib/libc/stdio/findfp lib/libc/stdio/fputs \
+        lib/libc/stdio/fputc lib/libc/stdio/puts lib/libc/gen/warnx \
+        lib/libc/gen/vwarnx lib/libc/string/strdup \
+        common/lib/libc/string/memchr; do
+        obj=${pair##*/}
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/stdio \
+            -Ilib/libc/gdtoa -Ilib/libc/locale \
+            -c "$pair.c" -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/stdio-client.c" <<'EOF'
+#include <err.h>
+#include <stdio.h>
+
+/* A size witness computed from the actual target FILE declaration. */
+unsigned char stdio_file_layout[sizeof(FILE)];
+
+int
+write_status(FILE *stream, const char *label)
+{
+    if (fputs(label, stream) == EOF || fputc('\n', stream) == EOF)
+        return EOF;
+    return fprintf(stream, "%s", label);
+}
+
+int
+print_status(const char *label)
+{
+    warnx("%s", label);
+    if (printf("%s\n", label) < 0)
+        return EOF;
+    return puts(label);
+}
+EOF
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -isystem "$builtin_inc" \
+        -c "$work/stdio-client.c" -o "$work/stdio-client.$bits.o"
+    check_object "$work/stdio-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/stdio-client.$bits.o" > "$work/stdio-imports"
+    for sym in fputs fputc fprintf warnx printf puts; do
+        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/stdio-imports"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/array-program.$bits.o" \
+        "$work/libc-fprintf.$bits.o" "$work/libc-printf.$bits.o" \
+        "$work/libc-vfprintf.$bits.o" "$work/libc-findfp.$bits.o" \
+        "$work/libc-fputs.$bits.o" "$work/libc-fputc.$bits.o" \
+        "$work/libc-puts.$bits.o" "$work/libc-warnx.$bits.o" \
+        "$work/libc-vwarnx.$bits.o" "$work/libc-strdup.$bits.o" \
+        "$work/libc-memchr.$bits.o" "$work/stdio-client.$bits.o" \
+        -o "$work/stdio-program.$bits.o"
+    check_object "$work/stdio-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/stdio-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init _getopt_long fprintf printf vfprintf \
+        fputs fputc puts _warnx _vwarnx __sinit __sfp _strdup memchr \
+        write_status print_status; do
+        awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    for sym in warnx vwarnx; do
+        awk -v sym="$sym" '$1==sym && $2=="W" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    awk '$1=="__sF" && $2=="D" {ok=1} END {exit !ok}' "$work/symbols"
+    for sym in _exit malloc realloc free fflush __sread __swrite \
+        __sclose __sfvwrite __swsetup __swbuf __dtoa _lc_global_locale; do
+        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    "${READELF:-readelf}" -sW "$work/stdio-program.$bits.o" > "$work/elf-symbols"
+    awk '
+        $8=="stdio_file_layout" && $4=="OBJECT" && $7!="UND" { size=$3 }
+        $8=="__sF" && $4=="OBJECT" && $7!="UND" { streams=$3 }
+        END { exit !(size>0 && streams==3*size) }
+    ' "$work/elf-symbols"
+    awk '$8=="__sdidinit" && $3==4 && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' "$work/elf-symbols"
+    for sym in environ optarg __cleanup; do
+        awk -v sym="$sym" -v width="$width" \
+            '$8==sym && $3==width && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' \
+            "$work/elf-symbols"
+    done
+    "${READELF:-readelf}" -n "$work/stdio-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native stdio and diagnostic-output partial link"
+
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
             -c lib/csu/common/crt0-common.c -o "$work/gcrt0-common.32.o"
