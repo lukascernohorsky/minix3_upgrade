@@ -403,6 +403,9 @@ bitmaps. The one-based port-removability query uses the descriptor's
 DeviceRemovable bitmap without interpreting the deprecated power-control mask.
 The fixed bitmap storage bounds metadata to the USB 2.0 255-port field; this
 is not a claim that the current transport can operate such a hub.
+The port inventory summarizes the advertised removable and permanently
+attached ports across the bitmap. It is not a count of connected devices
+or a statement about physical accessibility or power policy.
 
 The four-byte USB 2.0 port-status response decoder returns status/change
 words and connection/enable/suspend/overcurrent/reset/power indicators. It

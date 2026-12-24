@@ -561,6 +561,12 @@ enum usb2_result usb2_decode_hub_descriptor(const uint8_t *, size_t,
 	struct usb2_hub_descriptor *);
 enum usb2_result usb2_hub_port_removable(const struct usb2_hub_descriptor *,
 	unsigned, int *);
+/* Declared port classification, not connected device counts or power policy. */
+struct usb2_hub_port_inventory {
+	uint8_t ports, removable_ports, nonremovable_ports;
+};
+enum usb2_result usb2_hub_port_inventory(const struct usb2_hub_descriptor *,
+	struct usb2_hub_port_inventory *);
 enum usb2_result usb2_decode_hub_port_status(const uint8_t *, size_t,
 	struct usb2_hub_port_status *);
 
