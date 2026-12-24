@@ -12,8 +12,8 @@ power-state transition. Caller must independently establish battery
 presence, value freshness, and absolute-capacity rechargeable battery
 semantics. Percentage-only primary battery reporting is not handled.
 
-Energy and charge units stay distinct (mWh/mW and mAh/mA); no conversion
-between the two is inferred. Voltage is independently measured in mV.
+Energy and charge capacity units stay distinct (mWh and mAh); no capacity
+conversion between the two is inferred. Voltage is independently measured in mV.
 Known zero differs from unknown. Out-of-range and unknown observations
 remain unreported. The basic battery flow can be idle, charging,
 discharging or unknown; critical is an independent observation, not an
@@ -46,6 +46,35 @@ historical last-full value is not a declaration that charging is complete.
 Actual rate, charge limits and taper may vary. This is local diagnostic
 arithmetic using the ACPI 6.5 chapter 10 scalar units, not an ACPI
 charging-time operation, request, alarm, or power policy.
+
+The historical last-full/design capacity ratio uses a separately supplied
+design-capacity observation in the same known unit system. It is
+independent of remaining capacity and flow: unknown or zero design
+capacity does not yield a ratio, known zero last-full capacity yields
+zero, and observations above 100 percent are retained without clamping.
+This truncated historical comparison is not a battery health guarantee,
+remaining-life estimate or power policy.
+
+The present-power magnitude helper reports microwatts from a known
+present rate in mW, or from same-snapshot mA and known mV observations.
+It preserves known zero and does not infer a signed flow, battery
+presence or energy capacity. A missing voltage is relevant only for
+the current-based observation. This is diagnostic arithmetic, not
+an additional hardware measurement or a power-control decision.
+
+The energy-pair helper combines exactly two independently identified
+rechargeable pack snapshots reporting mWh. It sums known remaining and
+historical last-full energy and computes a weighted percentage; incomplete
+measurements, zero historical full capacity, inconsistent measurements or
+mAh units do not produce a partial total. The caller establishes separate
+pack identity and relevant freshness; distinct pointers cannot prove
+identity. The helper does not infer presence, wiring, flow, runtime or
+power policy. It accepts no hardware handle.
+
+The [offline battery report](../../../../releasetools/acpi-battery-report/README.md)
+shows the same helper results for fixed illustrative snapshots, including
+an energy-weighted pair and a mixed-unit pair with unknown combined
+values. It accesses no devices and is not installed with MINIX.
 
 Independent implementation follows the factual scalar fields in
 [ACPI specification 6.5 chapter 10](https://uefi.org/specs/ACPI/6.5/10_Power_Source_and_Power_Meter_Devices.html)

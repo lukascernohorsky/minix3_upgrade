@@ -31,6 +31,13 @@ position. This is a local MINIX normalization policy, not a NetBSD-derived
 physical range or an input event; the physical Eee calibration is still
 unverified.
 
+Two independently supplied one-contact observations in the same explicit
+bounds can also be compared on the calibrated software scale. Their
+signed per-axis difference lies in -65535..65535; zero is a valid result.
+Unavailable positions leave the output unchanged. This diagnostic pair
+comparison does not imply continuity, movement, a gesture, a physical
+distance, time interval or an input event.
+
 The ordinary fixture runs on a 64-bit x86 host. The same entry point checks
 real MINIX-header i386 UP/SMP ELF32 objects and numeric field widths:
 ```sh
@@ -55,3 +62,12 @@ the native structs as wire-format or IPC ABI.
 Future stages: confirm physical firmware, choose the correct protocol,
 design bounded frame assembly and verify raw calibration bounds, then qualify opt-in
 hardware interaction and input-event translation on the physical machine.
+
+The separate developer utility `releasetools/elantech-report` describes
+three fixed illustrative old/new/scroll observation profiles using the
+same core. It reports raw/calibrated positions and the difference
+between independently supplied positions when available, not motion
+events or a physical calibration. The component test checks exact
+console output on the host and compiles/partially links target ELF32
+and ELF64 objects in UP/SMP modes when both header trees are available.
+No PS/2 device or input service is accessed.

@@ -174,3 +174,105 @@ hda_metadata_pin(uint32_t pin_capabilities_word)
     value.raw_vref_capabilities = (uint8_t)(pin_capabilities_word >> 8);
     return value;
 }
+
+struct hda_converter_format_metadata
+hda_metadata_converter_format(uint32_t capabilities_word,
+    struct hda_format_observation group, struct hda_format_observation widget)
+{
+    struct hda_converter_format_metadata value = {0};
+    struct hda_widget_metadata converter = hda_metadata_widget(capabilities_word);
+    struct hda_format_observation selected;
+    bool override;
+
+    if (converter.kind != HDA_WIDGET_OUTPUT && converter.kind != HDA_WIDGET_INPUT)
+        return value;
+    override = (converter.features & HDA_WIDGET_FORMAT_OVERRIDE) != 0;
+    selected = override ? widget : group;
+    if (!selected.available)
+        return value;
+    value.origin = override ? HDA_FORMAT_ORIGIN_WIDGET : HDA_FORMAT_ORIGIN_GROUP;
+    value.format = hda_metadata_format(selected.pcm_word, selected.stream_word);
+    return value;
+}
+
+
+struct hda_amp_metadata
+hda_metadata_amp(uint32_t capabilities_word)
+{
+    struct hda_amp_metadata result = {0};
+
+    result.zero_db_offset = (uint8_t)(capabilities_word & 0x7fU);
+    result.level_count = (uint8_t)(((capabilities_word >> 8) & 0x7fU) + 1U);
+    result.step_quarter_db = (uint8_t)(((capabilities_word >> 16) & 0x7fU) + 1U);
+    result.mute_capable = (capabilities_word & UINT32_C(0x80000000)) != 0;
+    return result;
+}
+
+
+struct hda_amp_gain_bounds
+hda_metadata_amp_bounds(const struct hda_amp_metadata *amp)
+{
+    struct hda_amp_gain_bounds result = {0};
+
+    if (!amp || amp->level_count < 2 || amp->level_count > 128 ||
+        !amp->step_quarter_db || amp->step_quarter_db > 128 ||
+        amp->zero_db_offset >= amp->level_count)
+        return result;
+    result.min_quarter_db = (int16_t)(-(int32_t)amp->zero_db_offset *
+        amp->step_quarter_db);
+    result.max_quarter_db = (int16_t)(((int32_t)amp->level_count - 1 -
+        amp->zero_db_offset) * amp->step_quarter_db);
+    result.known = true;
+    return result;
+}
+
+
+struct hda_widget_amp_metadata
+hda_metadata_widget_amp(uint32_t capabilities_word,
+    enum hda_amp_direction direction, struct hda_amp_observation group,
+    struct hda_amp_observation widget)
+{
+    struct hda_widget_amp_metadata result = {0};
+    struct hda_amp_observation selected;
+    uint32_t presence;
+    bool override;
+
+    switch (direction) {
+    case HDA_AMP_INPUT:
+        presence = HDA_WIDGET_INPUT_AMP;
+        break;
+    case HDA_AMP_OUTPUT:
+        presence = HDA_WIDGET_OUTPUT_AMP;
+        break;
+    default:
+        return result;
+    }
+    if (!(capabilities_word & presence)) {
+        result.origin = HDA_AMP_ORIGIN_ABSENT;
+        return result;
+    }
+    override = (capabilities_word & HDA_WIDGET_AMP_OVERRIDE) != 0;
+    selected = override ? widget : group;
+    if (!selected.available)
+        return result;
+    result.origin = override ? HDA_AMP_ORIGIN_WIDGET : HDA_AMP_ORIGIN_GROUP;
+    result.amp = hda_metadata_amp(selected.word);
+    return result;
+}
+
+
+struct hda_pin_configuration
+hda_metadata_pin_configuration(uint32_t word)
+{
+    struct hda_pin_configuration result = {0};
+
+    result.sequence = (uint8_t)(word & 0xfU);
+    result.association = (uint8_t)((word >> 4) & 0xfU);
+    result.misc = (uint8_t)((word >> 8) & 0xfU);
+    result.color = (uint8_t)((word >> 12) & 0xfU);
+    result.connection_type = (uint8_t)((word >> 16) & 0xfU);
+    result.default_device = (uint8_t)((word >> 20) & 0xfU);
+    result.location = (uint8_t)((word >> 24) & 0x3fU);
+    result.connectivity = (enum hda_pin_connectivity)((word >> 30) & 3U);
+    return result;
+}

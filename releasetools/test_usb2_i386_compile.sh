@@ -44,23 +44,35 @@ ln -s "$PWD/sys/sys/stdint.h" "$tmp/stdint.h"
 
 # Independently compile the optional offline CLI with the selected
 # target headers, and link only the existing metadata implementation.
+compile_offline_report()
+{
+    label=$1
+    bits=$2
+    ld_machine=$3
+    report=$4
+    shift 4
+    "${CC:-cc}" "-m$bits" -O2 -std=gnu99 -fno-pie -fno-builtin         -ffreestanding -c "$@" -I"$driver"         -Wall -Wextra -Wformat=2 -Wstrict-prototypes -Werror         releasetools/usb2-$report-report/report.c -o "$tmp/$label-$report-report.o"
+    "${LD:-ld}" -m "$ld_machine" -r "$tmp/$label-$report-report.o"         "$tmp/$label/configuration_descriptor.o" -o "$tmp/$label-$report-linked.o"
+    "${READELF:-readelf}" -h "$tmp/$label-$report-linked.o" |
+        grep -Eq "Class:[[:space:]]+ELF$bits"
+    "${NM:-nm}" -g --defined-only "$tmp/$label-$report-linked.o" |
+        grep -Eq '[[:space:]]T[[:space:]]+main$'
+    if "${NM:-nm}" -u "$tmp/$label-$report-linked.o" | grep -Eq '[[:space:]]usb2_'; then
+        echo "Unresolved internal USB2 $report report reference ($label)" >&2
+        exit 1
+    fi
+    echo "USB2 offline $report report ELF$bits object link passed ($label)"
+}
+
+
 compile_audio_report()
 {
     label=$1
     bits=$2
     ld_machine=$3
     shift 3
-    "${CC:-cc}" "-m$bits" -O2 -std=gnu99 -fno-pie -fno-builtin         -ffreestanding -c "$@" -I"$driver"         -Wall -Wextra -Wformat=2 -Wstrict-prototypes -Werror         releasetools/usb2-audio-report/report.c -o "$tmp/$label-audio-report.o"
-    "${LD:-ld}" -m "$ld_machine" -r "$tmp/$label-audio-report.o"         "$tmp/$label/configuration_descriptor.o" -o "$tmp/$label-audio-linked.o"
-    "${READELF:-readelf}" -h "$tmp/$label-audio-linked.o" |
-        grep -Eq "Class:[[:space:]]+ELF$bits"
-    "${NM:-nm}" -g --defined-only "$tmp/$label-audio-linked.o" |
-        grep -Eq '[[:space:]]T[[:space:]]+main$'
-    if "${NM:-nm}" -u "$tmp/$label-audio-linked.o" | grep -Eq '[[:space:]]usb2_'; then
-        echo "Unresolved internal USB2 audio report reference ($label)" >&2
-        exit 1
-    fi
-    echo "USB2 offline audio report ELF$bits object link passed ($label)"
+    compile_offline_report "$label" "$bits" "$ld_machine" audio "$@"
+    compile_offline_report "$label" "$bits" "$ld_machine" camera "$@"
 }
 
 declared=$(grep -Eo 'usb2_[[:alnum:]_]+[[:space:]]*\(' "$driver/usb2.h" |
@@ -104,7 +116,7 @@ done
 # in ELF32 and ELF64. Do not compile the x86 controller/bus/SEF adapter as
 # amd64 just because the pure metadata core can build for both data models.
 core_sources='device_descriptor.c configuration_descriptor.c hid_boot.c
-mass_storage.c hub_metadata.c string_descriptor.c cdc_line_coding.c cdc_serial_state.c'
+mass_storage.c hub_metadata.c string_descriptor.c cdc_line_coding.c cdc_serial_state.c cdc_network_state.c'
 
 core_symbols()
 {

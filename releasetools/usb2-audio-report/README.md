@@ -24,3 +24,14 @@ is opened. The format and terminal tags are interpreted by the
 existing USB class core, not a duplicated parser. These descriptions
 do not establish an operating mode or actual hardware capability.
 The program is not installed or started with MINIX.
+
+Optional: `./usb2-audio-report --nominal stereo` (or `mono` / `float`).
+The extra lines describe nominal payload bytes per audio frame and per
+second for each advertised discrete rate, or the two endpoints of a
+continuous range. They are calculated from the illustrative descriptors,
+not measured device throughput; transport framing is excluded and no
+sample rate or mode is selected. Default profile output is unchanged.
+
+Use `--bounds` instead to summarize the low and high nominal payload
+rates. A discrete profile need not support any intermediate frequency,
+and the summary is not a measurement of transport capacity.

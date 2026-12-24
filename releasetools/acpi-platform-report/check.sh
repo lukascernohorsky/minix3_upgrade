@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+[ "$#" -eq 1 ] || exit 2
+report=$1
+[ "$("$report" desk)" = 'Illustrative ACPI platform profile: desk
+Reported adapter: online
+Reported lid: open
+Reported absolute temperature (tenths K): 3000
+Converted temperature (C): 26.85
+Synthetic scalar metadata only; not measured hardware state or power/thermal policy.' ]
+[ "$("$report" closed)" = 'Illustrative ACPI platform profile: closed
+Reported adapter: offline
+Reported lid: closed
+Reported absolute temperature (tenths K): 2731
+Converted temperature (C): -0.05
+Synthetic scalar metadata only; not measured hardware state or power/thermal policy.' ]
+[ "$("$report" unknown)" = 'Illustrative ACPI platform profile: unknown
+Reported adapter: unknown
+Reported lid: unknown
+Reported absolute temperature (tenths K): unknown
+Converted temperature (C): unknown
+Synthetic scalar metadata only; not measured hardware state or power/thermal policy.' ]
+[ "$("$report" --help)" = 'Usage: acpi-platform-report desk|closed|unknown' ]
+if "$report" other >/dev/null 2>&1; then
+    exit 1
+else
+    [ "$?" -eq 2 ]
+fi
+if "$report" desk extra >/dev/null 2>&1; then
+    exit 1
+else
+    [ "$?" -eq 2 ]
+fi
+echo 'ACPI offline platform report CLI passed'

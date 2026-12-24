@@ -19,7 +19,7 @@ Nejdřív zařaď závadu do fáze: **build → tvorba obrazu → firmware → z
 
 ## CI a výběr firmware
 
-- Kandidátní workflow na Ubuntu 24.04 používá `/usr/share/OVMF/OVMF_CODE_4M.fd` společně s `/usr/share/OVMF/OVMF_VARS_4M.fd`. Dvojice musí být odpovídající. CI #107 selhalo před sestavením, protože test matice přeinstalace očekával staré názvy; nejde o důkaz chyby startu OS.
+- Ověřené i386 workflow na Ubuntu 24.04 používá `/usr/share/OVMF/OVMF_CODE_4M.fd` společně s `/usr/share/OVMF/OVMF_VARS_4M.fd`. Dvojice musí být odpovídající. CI #107 selhalo před sestavením, protože test matice přeinstalace očekával staré názvy; nejde o důkaz chyby startu OS. CI #108 po opravě zastaralého testu prošlo všemi 19 úlohami.
 - Úloha ve frontě, přeskočená nebo zrušená není úspěšný běhový test. Před publikováním stabilního bodu ověř první selhaný krok i závěrečnou akceptaci a balení.
 
 ## Start a instalace

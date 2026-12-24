@@ -95,6 +95,50 @@ main(void)
     format = hda_metadata_format((1U << 6) | (1U << 20), HDA_STREAM_FLOAT32);
     assert(format.stream_formats == HDA_STREAM_FLOAT32 &&
         format.rates[0] == 48000 && format.widths[0] == 32);
+    /* Independently supplied static function-group and converter words. */
+    {
+        const struct hda_format_observation group_obs = {
+            true, (1U << 5) | (1U << 6) | (1U << 17), HDA_STREAM_PCM
+        };
+        const struct hda_format_observation widget_obs = {
+            true, (1U << 8) | (1U << 19), HDA_STREAM_PCM
+        };
+        const struct hda_format_observation absent = {false, 0, 0};
+        const struct hda_format_observation empty = {true, 0, 0};
+        struct hda_converter_format_metadata result;
+        for (unsigned int t = 0; t < 2; ++t) {
+            uint32_t type = t << 20;
+            result = hda_metadata_converter_format(type, group_obs, widget_obs);
+            assert(result.origin == HDA_FORMAT_ORIGIN_GROUP);
+            assert(result.format.rate_count == 2 && result.format.width_count == 1);
+            assert(result.format.rates[0] == 44100 && result.format.rates[1] == 48000);
+            assert(result.format.widths[0] == 16 && result.format.stream_formats == HDA_STREAM_PCM);
+            result = hda_metadata_converter_format(type | HDA_WIDGET_FORMAT_OVERRIDE,
+                absent, widget_obs);
+            assert(result.origin == HDA_FORMAT_ORIGIN_WIDGET);
+            assert(result.format.rate_count == 1 && result.format.width_count == 1);
+            assert(result.format.rates[0] == 96000 && result.format.widths[0] == 24);
+            result = hda_metadata_converter_format(type, absent, widget_obs);
+            assert(result.origin == HDA_FORMAT_ORIGIN_UNKNOWN);
+            assert(result.format.rate_count == 0 && result.format.width_count == 0);
+            result = hda_metadata_converter_format(type | HDA_WIDGET_FORMAT_OVERRIDE,
+                group_obs, absent);
+            assert(result.origin == HDA_FORMAT_ORIGIN_UNKNOWN);
+            assert(result.format.rate_count == 0 && result.format.width_count == 0);
+            result = hda_metadata_converter_format(type, empty, widget_obs);
+            assert(result.origin == HDA_FORMAT_ORIGIN_GROUP);
+            assert(result.format.rate_count == 0 && result.format.width_count == 0);
+        }
+        for (unsigned int t = 2; t < 16; ++t) {
+            for (unsigned int ov = 0; ov < 2; ++ov) {
+                result = hda_metadata_converter_format((t << 20) |
+                    (ov ? HDA_WIDGET_FORMAT_OVERRIDE : 0), group_obs, widget_obs);
+                assert(result.origin == HDA_FORMAT_ORIGIN_UNKNOWN);
+                assert(result.format.rate_count == 0 && result.format.width_count == 0);
+            }
+        }
+    }
+
     /* Illustrative analog headphone jack: drive, output and presence
      * capability are independent of whether a plug is attached. */
     pin = hda_metadata_pin(0x0000001cU);
@@ -113,6 +157,80 @@ main(void)
 
     pin = hda_metadata_pin(0);
     assert(pin.features == 0 && pin.raw_vref_capabilities == 0);
-    puts("HDA codec, function group, widget, format and pin metadata passed");
+    /* Illustrative amplifier capability fields (not current gain). */
+    {
+        struct hda_amp_metadata amp = hda_metadata_amp(0x80033f3fU);
+        assert(amp.zero_db_offset == 63 && amp.level_count == 64 &&
+            amp.step_quarter_db == 4 && amp.mute_capable);
+        amp = hda_metadata_amp(0x00010f00U);
+        assert(amp.zero_db_offset == 0 && amp.level_count == 16 &&
+            amp.step_quarter_db == 2 && !amp.mute_capable);
+        amp = hda_metadata_amp(0);
+        assert(amp.zero_db_offset == 0 && amp.level_count == 1 &&
+            amp.step_quarter_db == 1 && !amp.mute_capable);
+        amp = hda_metadata_amp(0x007f7f40U);
+        assert(amp.zero_db_offset == 64 && amp.level_count == 128 &&
+            amp.step_quarter_db == 128 && !amp.mute_capable);
+    }
+    {
+        struct hda_amp_metadata amp = hda_metadata_amp(0x80033f3fU);
+        struct hda_amp_gain_bounds bounds = hda_metadata_amp_bounds(&amp);
+        assert(bounds.known && bounds.min_quarter_db == -252 && bounds.max_quarter_db == 0);
+        amp = hda_metadata_amp(0x00010f00U);
+        bounds = hda_metadata_amp_bounds(&amp);
+        assert(bounds.known && bounds.min_quarter_db == 0 && bounds.max_quarter_db == 30);
+        amp = hda_metadata_amp(0x00030f07U);
+        bounds = hda_metadata_amp_bounds(&amp);
+        assert(bounds.known && bounds.min_quarter_db == -28 && bounds.max_quarter_db == 32);
+        amp = hda_metadata_amp(0);
+        bounds = hda_metadata_amp_bounds(&amp);
+        assert(!bounds.known);
+        amp = hda_metadata_amp(0x007f7f40U);
+        bounds = hda_metadata_amp_bounds(&amp);
+        assert(bounds.known && bounds.min_quarter_db == -8192 && bounds.max_quarter_db == 8064);
+    }
+    {
+        const struct hda_amp_observation group = {true, 0x80033f3fU};
+        const struct hda_amp_observation widget = {true, 0x00010f00U};
+        const struct hda_amp_observation absent = {false, 0};
+        const struct hda_amp_observation zero = {true, 0};
+        struct hda_widget_amp_metadata selected;
+        const uint32_t input = HDA_WIDGET_INPUT_AMP;
+        const uint32_t both = input | HDA_WIDGET_OUTPUT_AMP | (2U << 20);
+        selected = hda_metadata_widget_amp(input, HDA_AMP_INPUT, group, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_GROUP && selected.amp.level_count == 64);
+        selected = hda_metadata_widget_amp(input, HDA_AMP_OUTPUT, group, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_ABSENT);
+        selected = hda_metadata_widget_amp(input | HDA_WIDGET_AMP_OVERRIDE,
+            HDA_AMP_INPUT, group, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_WIDGET && selected.amp.level_count == 16);
+        selected = hda_metadata_widget_amp(both, HDA_AMP_OUTPUT, group, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_GROUP && selected.amp.level_count == 64);
+        selected = hda_metadata_widget_amp(both | HDA_WIDGET_AMP_OVERRIDE,
+            HDA_AMP_OUTPUT, group, absent);
+        assert(selected.origin == HDA_AMP_ORIGIN_UNKNOWN);
+        selected = hda_metadata_widget_amp(both, HDA_AMP_INPUT, absent, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_UNKNOWN);
+        selected = hda_metadata_widget_amp(both, HDA_AMP_INPUT, zero, widget);
+        assert(selected.origin == HDA_AMP_ORIGIN_GROUP && selected.amp.level_count == 1);
+    }
+    {
+        /* Illustrative default configuration, not measured hardware. */
+        struct hda_pin_configuration cfg = hda_metadata_pin_configuration(0x90170110U);
+        assert(cfg.connectivity == HDA_PIN_CONNECTIVITY_FIXED &&
+            cfg.location == 0x10 && cfg.default_device == 1 &&
+            cfg.connection_type == 7 && cfg.color == 0 &&
+            cfg.misc == 1 && cfg.association == 1 && cfg.sequence == 0);
+        cfg = hda_metadata_pin_configuration(0x02214021U);
+        assert(cfg.connectivity == HDA_PIN_CONNECTIVITY_JACK &&
+            cfg.location == 2 && cfg.default_device == 2 &&
+            cfg.connection_type == 1 && cfg.color == 4 &&
+            cfg.misc == 0 && cfg.association == 2 && cfg.sequence == 1);
+        cfg = hda_metadata_pin_configuration(0x40000000U);
+        assert(cfg.connectivity == HDA_PIN_CONNECTIVITY_NONE);
+        cfg = hda_metadata_pin_configuration(0xc0000000U);
+        assert(cfg.connectivity == HDA_PIN_CONNECTIVITY_BOTH);
+    }
+    puts("HDA codec, function group, widget, format, pin and amplifier metadata passed");
     return 0;
 }

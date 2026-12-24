@@ -57,6 +57,17 @@ _Static_assert(sizeof(((struct hda_pin_metadata *)0)->features) == 4,
     "pin capability feature width");
 _Static_assert(sizeof(((struct hda_pin_metadata *)0)->raw_vref_capabilities) == 1,
     "raw VRef bitmap width");
+_Static_assert(sizeof(((struct hda_format_observation *)0)->pcm_word) == 4, "PCM observation width");
+_Static_assert(sizeof(((struct hda_format_observation *)0)->stream_word) == 4, "stream observation width");
+_Static_assert(sizeof(((struct hda_amp_metadata *)0)->zero_db_offset) == 1, "amp offset width");
+_Static_assert(sizeof(((struct hda_amp_metadata *)0)->level_count) == 1, "amp count width");
+_Static_assert(sizeof(((struct hda_amp_metadata *)0)->step_quarter_db) == 1, "amp step width");
+_Static_assert(sizeof(((struct hda_amp_gain_bounds *)0)->min_quarter_db) == 2, "amp lower gain width");
+_Static_assert(sizeof(((struct hda_amp_gain_bounds *)0)->max_quarter_db) == 2, "amp upper gain width");
+_Static_assert(sizeof(((struct hda_amp_observation *)0)->word) == 4, "amp observation width");
+_Static_assert(sizeof(((struct hda_pin_configuration *)0)->location) == 1, "configuration location width");
+_Static_assert(sizeof(((struct hda_pin_configuration *)0)->default_device) == 1, "configuration device width");
+_Static_assert(sizeof(((struct hda_pin_configuration *)0)->association) == 1, "configuration association width");
 C_TYPES
 
 compile_target()

@@ -8,8 +8,12 @@ main(void)
     struct acpi_battery_observations observations = {
         1, 1, 4400, 3300, 850, 11200
     };
-    struct acpi_battery_metadata battery;
+    struct acpi_battery_metadata battery, second;
+    struct acpi_battery_observations other_observations;
+    struct acpi_battery_energy_pair pair;
     struct acpi_battery_duration duration;
+    struct acpi_battery_capacity_ratio ratio;
+    struct acpi_battery_power_magnitude power;
 
     battery = acpi_battery_normalize(&observations);
     assert(battery.unit == ACPI_BATTERY_MAH_MA);
@@ -20,6 +24,20 @@ main(void)
     assert(battery.voltage.known && battery.voltage.value == 11200);
     assert(battery.critical_known && !battery.critical);
     assert(battery.percent_known && battery.percent == 75);
+    power = acpi_battery_present_power(&battery);
+    assert(power.known && power.microwatts == UINT64_C(9520000));
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, 5200);
+    assert(ratio.known && ratio.percent == 84);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, 4400);
+    assert(ratio.known && ratio.percent == 100);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, 4000);
+    assert(ratio.known && ratio.percent == 110);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MWH_MW, 5200);
+    assert(!ratio.known);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, UINT32_MAX);
+    assert(!ratio.known);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, 0);
+    assert(!ratio.known);
     duration = acpi_battery_nominal_discharge(&battery);
     assert(duration.known && duration.seconds == 13976);
     duration = acpi_battery_nominal_charge(&battery);
@@ -38,7 +56,13 @@ main(void)
     battery = acpi_battery_normalize(&observations);
     assert(battery.unit == ACPI_BATTERY_MWH_MW && battery.flow == ACPI_BATTERY_CHARGING);
     assert(battery.present_rate.known && battery.present_rate.value == 12000);
+    power = acpi_battery_present_power(&battery);
+    assert(power.known && power.microwatts == UINT64_C(12000000));
     assert(battery.percent_known && battery.percent == 80);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MWH_MW, 62500);
+    assert(ratio.known && ratio.percent == 80);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, 62500);
+    assert(!ratio.known);
     duration = acpi_battery_nominal_charge(&battery);
     assert(duration.known && duration.seconds == 3000);
     duration = acpi_battery_nominal_discharge(&battery);
@@ -55,6 +79,8 @@ main(void)
     battery = acpi_battery_normalize(&observations);
     assert(battery.flow == ACPI_BATTERY_IDLE && battery.percent == 100);
     assert(battery.present_rate.known && battery.present_rate.value == 0);
+    power = acpi_battery_present_power(&battery);
+    assert(power.known && power.microwatts == 0);
     duration = acpi_battery_nominal_charge(&battery);
     assert(!duration.known);
     duration = acpi_battery_nominal_discharge(&battery);
@@ -95,6 +121,8 @@ main(void)
     battery = acpi_battery_normalize(&observations);
     assert(battery.flow == ACPI_BATTERY_FLOW_UNKNOWN && !battery.critical_known);
     assert(!battery.remaining.known && !battery.present_rate.known);
+    power = acpi_battery_present_power(&battery);
+    assert(!power.known);
     assert(!battery.percent_known && battery.last_full.known);
     duration = acpi_battery_nominal_discharge(&battery);
     assert(!duration.known);
@@ -106,8 +134,12 @@ main(void)
     observations.present_rate = 0;
     battery = acpi_battery_normalize(&observations);
     assert(battery.unit == ACPI_BATTERY_UNIT_UNKNOWN);
+    power = acpi_battery_present_power(&battery);
+    assert(!power.known);
     assert(!battery.last_full.known && !battery.remaining.known &&
         !battery.present_rate.known && !battery.percent_known);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MWH_MW, 62500);
+    assert(!ratio.known);
     assert(battery.voltage.known && battery.voltage.value == 11200);
     duration = acpi_battery_nominal_discharge(&battery);
     assert(!duration.known);
@@ -119,6 +151,8 @@ main(void)
     battery = acpi_battery_normalize(&observations);
     assert(battery.remaining.known && !battery.last_full.known &&
         !battery.percent_known);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MWH_MW, 62500);
+    assert(!ratio.known);
     /* Last-full capacity is needed for percentage, not a drain estimate. */
     duration = acpi_battery_nominal_discharge(&battery);
     assert(duration.known && duration.seconds == 7200);
@@ -134,6 +168,88 @@ main(void)
     battery = acpi_battery_normalize(&observations);
     duration = acpi_battery_nominal_charge(&battery);
     assert(!duration.known);
-    puts("ACPI battery ordinary observations and nominal charge/discharge estimates passed");
+    observations.last_full = 0;
+    observations.remaining = 0;
+    battery = acpi_battery_normalize(&observations);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MWH_MW, 50000);
+    assert(ratio.known && ratio.percent == 0);
+    observations = (struct acpi_battery_observations){1, 1, 4400, 3300, 850,
+        UINT32_MAX};
+    battery = acpi_battery_normalize(&observations);
+    power = acpi_battery_present_power(&battery);
+    assert(!power.known);
+    observations.power_unit = 0;
+    observations.present_rate = 9520;
+    battery = acpi_battery_normalize(&observations);
+    power = acpi_battery_present_power(&battery);
+    assert(power.known && power.microwatts == UINT64_C(9520000));
+    observations.power_unit = 1;
+    observations.voltage = 11200;
+    observations.present_rate = 0;
+    battery = acpi_battery_normalize(&observations);
+    power = acpi_battery_present_power(&battery);
+    assert(power.known && power.microwatts == 0);
+    /* Two normal independent mWh observations; weighted by energy. */
+    observations = (struct acpi_battery_observations){0, 1, 50000, 40000, 12000, 11200};
+    other_observations = (struct acpi_battery_observations){0, 0, 20000, 5000, 0, 7400};
+    battery = acpi_battery_normalize(&observations);
+    second = acpi_battery_normalize(&other_observations);
+    pair = acpi_battery_energy_pair_summary(&battery, &second);
+    assert(pair.known && pair.last_full_mwh == 70000 &&
+        pair.remaining_mwh == 45000 && pair.percent == 64);
+    pair = acpi_battery_energy_pair_summary(&second, &battery);
+    assert(pair.known && pair.last_full_mwh == 70000 &&
+        pair.remaining_mwh == 45000 && pair.percent == 64);
+
+    observations.remaining = 0;
+    other_observations.remaining = 0;
+    battery = acpi_battery_normalize(&observations);
+    second = acpi_battery_normalize(&other_observations);
+    pair = acpi_battery_energy_pair_summary(&battery, &second);
+    assert(pair.known && pair.remaining_mwh == 0 && pair.percent == 0);
+    observations.remaining = 50000;
+    battery = acpi_battery_normalize(&observations);
+    pair = acpi_battery_energy_pair_summary(&battery, &second);
+    assert(pair.known && pair.remaining_mwh == 50000 && pair.percent == 71);
+    other_observations.remaining = 20000;
+    second = acpi_battery_normalize(&other_observations);
+    pair = acpi_battery_energy_pair_summary(&battery, &second);
+    assert(pair.known && pair.remaining_mwh == 70000 && pair.percent == 100);
+
+    /* Valid large energy observations exercise full-width arithmetic. */
+    observations.last_full = observations.remaining = UINT32_C(0x7fffffff);
+    other_observations.last_full = other_observations.remaining = UINT32_C(0x7fffffff);
+    battery = acpi_battery_normalize(&observations);
+    second = acpi_battery_normalize(&other_observations);
+    pair = acpi_battery_energy_pair_summary(&battery, &second);
+    assert(pair.known && pair.last_full_mwh == UINT64_C(4294967294) &&
+        pair.remaining_mwh == UINT64_C(4294967294) && pair.percent == 100);
+
+    /* Unavailable or incomparable energy metadata produces no partial sum. */
+    other_observations = (struct acpi_battery_observations){1, 0, 20000, 5000, 0, 7400};
+    second = acpi_battery_normalize(&other_observations);
+    pair = acpi_battery_energy_pair_summary(&battery, &second);
+    assert(!pair.known && pair.last_full_mwh == 0 && pair.remaining_mwh == 0);
+    other_observations.power_unit = 0;
+    other_observations.last_full = UINT32_MAX;
+    second = acpi_battery_normalize(&other_observations);
+    assert(!acpi_battery_energy_pair_summary(&battery, &second).known);
+    other_observations.last_full = 20000;
+    other_observations.remaining = UINT32_MAX;
+    second = acpi_battery_normalize(&other_observations);
+    assert(!acpi_battery_energy_pair_summary(&battery, &second).known);
+    other_observations.last_full = 0;
+    other_observations.remaining = 0;
+    second = acpi_battery_normalize(&other_observations);
+    assert(!acpi_battery_energy_pair_summary(&battery, &second).known);
+    other_observations.last_full = 10000;
+    other_observations.remaining = 12000;
+    second = acpi_battery_normalize(&other_observations);
+    assert(!acpi_battery_energy_pair_summary(&battery, &second).known);
+    assert(!acpi_battery_energy_pair_summary(&battery, &battery).known);
+    assert(!acpi_battery_energy_pair_summary(&battery, NULL).known);
+    assert(!acpi_battery_energy_pair_summary(NULL, &battery).known);
+
+    puts("ACPI battery ordinary observations, nominal estimates, ratio, power magnitude and weighted energy pair passed");
     return 0;
 }

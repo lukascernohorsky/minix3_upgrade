@@ -94,3 +94,53 @@ gma945_classify(uint16_t vendor_id, uint16_t product_id, uint8_t base_class)
     }
     return value;
 }
+
+bool
+gma945_linear_geometry(uint32_t width, uint32_t height,
+    uint8_t bits_per_pixel, uint32_t stride_bytes,
+    struct gma945_linear_geometry *out)
+{
+    struct gma945_linear_geometry value = {0};
+    uint64_t row;
+
+    if (!out || !width || !height ||
+        (bits_per_pixel != 16 && bits_per_pixel != 32))
+        return false;
+    row = (uint64_t)width * (bits_per_pixel / 8U);
+    if (row > stride_bytes)
+        return false;
+    value.width = width;
+    value.height = height;
+    value.stride_bytes = stride_bytes;
+    value.bits_per_pixel = bits_per_pixel;
+    value.row_bytes = row;
+    value.visible_bytes = row * height;
+    value.storage_bytes = (uint64_t)stride_bytes * height;
+    *out = value;
+    return true;
+}
+
+bool
+gma945_pixel_layout(enum gma945_pixel_format format,
+    struct gma945_pixel_layout *out)
+{
+    struct gma945_pixel_layout value;
+    if (!out)
+        return false;
+    switch (format) {
+    case GMA945_PIXEL_RGB565:
+        value = (struct gma945_pixel_layout){
+            16, 11, 5, 0, 5, 6, 5, 0xf800, 0x07e0, 0x001f, 0
+        };
+        break;
+    case GMA945_PIXEL_XRGB8888:
+        value = (struct gma945_pixel_layout){
+            32, 16, 8, 0, 8, 8, 8, 0x00ff0000, 0x0000ff00, 0x000000ff, 0xff000000
+        };
+        break;
+    default:
+        return false;
+    }
+    *out = value;
+    return true;
+}

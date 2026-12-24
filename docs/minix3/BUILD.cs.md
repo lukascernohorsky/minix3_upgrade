@@ -13,7 +13,7 @@ výslovně nekvalifikovaný cíl. EFI zavaděč x64 není 64bitové jádro.
 
 ## 1. Hostitelský systém a zdrojové kódy
 
-Reprodukovatelný postup níže popisuje dříve ověřený host Ubuntu 22.04 amd64. Nové kandidáty GitHub Actions používají **Ubuntu 24.04 LTS, amd64** s odpovídajícími obrazy OVMF 4 MiB. První pokus na novém hostu, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), se zastavil před sestavením, protože test matice přeinstalace stále očekával staré názvy souborů OVMF. Úplná kvalifikace zbývá. Cíl je **MINIX i386**. Pro x64 EFI část je potřeba hostitelský 64bitový překladač, binutils a GNU-EFI. Na FreeBSD je pro stejný postup nejjistější Ubuntu ve VM. Nativní FreeBSD sestavení zde není ověřeno; pouhé nahrazení `apt` za `pkg` nestačí, protože příprava obrazů očekává i GNU nástroje.
+Reprodukovatelný postup níže popisuje dříve ověřený host Ubuntu 22.04 amd64. Ověřené i386 workflow GitHub Actions používá **Ubuntu 24.04 LTS, amd64** s odpovídajícími obrazy OVMF 4 MiB. První pokus na novém hostu, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), se zastavil před sestavením, protože test matice přeinstalace stále očekával staré názvy souborů OVMF. Po opravě testu prošlo CI #108 všemi 19 úlohami na Ubuntu 24.04 včetně acceptance a balení. Cíl je **MINIX i386**. Pro x64 EFI část je potřeba hostitelský 64bitový překladač, binutils a GNU-EFI. Na FreeBSD je pro stejný postup nejjistější Ubuntu ve VM. Nativní FreeBSD sestavení zde není ověřeno; pouhé nahrazení `apt` za `pkg` nestačí, protože příprava obrazů očekává i GNU nástroje.
 
 Připrav dost místa na zdrojový strom, vedlejší adresář s buildem i několik velkých obrazů. Pro celý postup plánuj desítky GiB volného místa; nejde o změřené minimum. K sestavení jsou potřeba stahované závislosti a zdroje Binutils a Texinfo. Nepoužívej `sudo` pro vlastní build.
 
@@ -121,4 +121,73 @@ Příklad je pro jednotný USB obraz; pro jinou sadu vytvoř soupis s odpovídaj
 Zdroj: [workflow referenčního běhu](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml) a [skript pro UEFI USB](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/releasetools/build_minix_uefi_usb.sh).
 
 
-Poslední plně ověřený bod i386: [CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113), commit `ef00fc47dbb45ac85d0a196c139ded0420b527b1`. Historický postup sestavení výše je zachován s původním přesným snapshotem a nepředstavuje tvrzení, že již proběhlo nové sestavení na Ubuntu 24.04.
+Poslední plně ověřený bod i386: [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953), commit `a205a772c9cadf370f7eb378e0774d555815cc0f`, stabilní větev `stable/ci-2026-12-24-108`. Historický postup výše zachovává původní přesný snapshot Ubuntu 22.04; pro současné sestavení na Ubuntu 24.04 použij [ověřené workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml).
+
+## Experimentální nativní sestavení na hostu FreeBSD
+
+Samostatný test hostu FreeBSD 15.1 amd64 cílí na MINIX i386,
+nikoliv binární soubory FreeBSD ani release MINIXu amd64. V dočasném
+checkoutu na FreeBSD nainstalujte předpokládané hostitelské závislosti:
+
+```sh
+pkg install bash curl gmake bison flex gawk texinfo gmp mpfr mpc binutils perl5 git
+```
+
+Jako běžný uživatel spusťte jednu z postupně náročnějších kontrol:
+
+```sh
+sh releasetools/test_freebsd_host_build.sh preflight
+sh releasetools/test_freebsd_host_build.sh bootstrap
+sh releasetools/test_freebsd_host_build.sh tools
+sh releasetools/test_freebsd_host_build.sh release
+```
+
+Preflight sestaví a spustí nativní C/C++ programy, ověří ELF64, shell a dočasný adresář. Bootstrap sestaví nativní nbmake a ověří wrapper i386. Úroveň tools navíc skutečně
+sestaví křížový toolchain a přeloží cílový objekt ELF32. Release navíc
+sestaví a ověří i386 jádro, /bin/sh a instalační sady; nevytváří
+bootovací obraz ani nespouští MINIX. Výstupy jsou v izolovaném
+dočasném adresáři, který se odstraní. Release stahuje zdrojové archivy
+do dočasného checkoutu. Vlastní zapisovatelný build adresář lze zadat
+přes `MINIX_FREEBSD_WORK_ROOT`.
+
+GitHub Actions má samostatnou FreeBSD host úlohu pro větev
+`test/freebsd-host` s výslovným markerem commitu `[minix-freebsd]`
+(spouští pouze tools). Běžné draft a master push ji nespouštějí.
+Jakmile je workflow ve výchozí větvi, je možné ručně vybrat preflight, bootstrap,
+tools či release. Používá připnutou
+[FreeBSD VM akci](https://github.com/vmactions/freebsd-vm/blob/811efaaac0668df8bfb8308c3ec997b5ab50037b/action.yml).
+Viz [FreeBSD Handbook](https://docs.freebsd.org/en/books/handbook/ports/).
+Nativní sestavení na FreeBSD bude potvrzeno až reálným výsledkem CI;
+ověřeným referenčním hostem zůstává Ubuntu 24.04.
+
+## Experimentální sestavení na Debianu 13
+
+Samostatná úloha pro uživatelské prostředí Debian 13 amd64 cílí na MINIX
+i386. V CI běží v oficiálním kontejneru Debianu na Ubuntu runneru se
+sdíleným linuxovým jádrem. Nejde o VM Debianu, boot MINIXu ani release
+MINIXu amd64. V dočasném checkoutu na Debianu nainstalujte:
+
+```sh
+sudo apt-get update
+sudo apt-get install -y git ca-certificates curl build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev perl xz-utils bzip2 binutils file
+```
+
+Jako běžný uživatel spusťte stejné čtyři úrovně jako na FreeBSD:
+
+```sh
+sh releasetools/test_debian_host_build.sh preflight
+sh releasetools/test_debian_host_build.sh bootstrap
+sh releasetools/test_debian_host_build.sh tools
+sh releasetools/test_debian_host_build.sh release
+```
+
+Preflight ověřuje pouze výchozí nativní překladače C/C++ a jejich spustitelné programy, nikoli výstup MINIXu. Bootstrap kontroluje nativní C a ELF64 nbmake, tools a release kontrolují také C++.
+
+Společný shellový skript používá unikátní dočasný výstup; volitelně
+nastavte `MINIX_DEBIAN_WORK_ROOT`. Release stahuje zdrojové archivy do
+dočasného checkoutu. Push do `test/debian-host` vyžaduje marker
+`[minix-debian]` a výchozí úrovní je tools. Ruční výběr úrovně bude
+možný po začlenění workflow do výchozí větve. Běžné draft a master push
+tuto úlohu nespouštějí. Bootstrap je samostatná kontrola; toolchain
+a release vyžadují skutečné ověření. Referencí pro plné sestavení a
+boot zůstává Ubuntu 24.04.

@@ -45,3 +45,6 @@ ACPI_THERMAL_UBSAN=1 sh releasetools/test_acpi_thermal_metadata.sh --amd64-tree 
 The exact amd64 header revision is printed; missing native headers are
 explicitly reported. Host tests and target objects do not establish
 physical sensor accuracy, guest service runtime or thermal control.
+
+The [offline ACPI platform report](../../../../releasetools/acpi-platform-report/README.md)
+shows fixed illustrative observations without hardware access.

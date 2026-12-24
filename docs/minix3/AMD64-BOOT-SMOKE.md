@@ -897,8 +897,9 @@ The LLVM-specific platform selection now uses the same
 `MACHINE_GNU_PLATFORM` as the target-prefixed tools. Previously its separate
 configuration still supplied `x86_64-elf32-minix` to LLVM configure. Native
 nbmake evaluation checks all three target names and the actual `--host`
-argument. With a prepared, verified Binutils source tree (including
-`external/gpl3/binutils/dist/include/plugin-api.h`) and host-built nbmake:
+argument. For these Clang-only host tests the optional Gold plugin is
+explicitly disabled (normal build defaults unchanged). With
+host-built nbmake, no Binutils archive or plugin header is needed:
 
 ```sh
 sh releasetools/test_x86_minix_llvm_config.sh /path/to/nbmake
@@ -913,5 +914,43 @@ and Driver libraries with native nbmake. It links and runs a host-only
 probe of the real target/driver implementation: MINIX identity, pointer and
 long widths, and ordinary assembler/linker command plans for both x86
 architectures. The output directory must be new. No planned compiler job
-is executed. Backend, full compiler executable, native target runtime and
+is executed by this library-only probe. The native target runtime and
 full MINIX release still require qualification.
+
+To attempt the full native host cross-compiler (not a MINIX release), add
+`full` to the same shell command with a new output directory. This builds
+all libraries required by the in-tree `tools/llvm-clang` manifest and the
+actual Clang executable, then checks ordinary ELF32 and ELF64 object
+output with that executable. A dedicated CI workflow on `tests/minix-amd64-clang-*`
+keeps this longer build separate from the short port checks; it does not
+execute target programs, or enable the native release gate. The
+[full host compiler CI #2](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51640039175)
+passed at `d572de77858bfac118742a69b9b3aee0335ec911`: the actual compiler
+produced ELF32 and ELF64 objects. This is not a native guest build.
+
+The native startup link now also includes both real libc locale conversion
+sources (`multibyte_c90.c` and `multibyte_amd1.c`) from the libc manifest.
+A typed target-header client references `mbrtowc`, `mbsinit` and `wcrtomb`;
+ELF32 and ELF64 relocatable links resolve the public C90 and AMD1 conversion
+interfaces (including locale variants), retain the MINIX note, and verify
+128-byte `mbstate_t` and four-byte `wchar_t`. This is a link/ABI qualification
+of the existing static Citrus path, not execution of a native guest or
+qualification of dynamic locales or complete libc.
+
+The full host compiler lane now additionally invokes the complete native
+startup/partial-link test using the newly built Clang executable with
+explicit MINIX target triples and its own builtin header source directory.
+The ordinary host compiler retains its role for host-executed fixtures;
+all target compilation warnings, symbols, ABI sizes and MINIX notes are
+checked as before. [CI #3](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51646611752)
+passed on `dc8e59177385a399e8c1479c03d1246cd49c9563` (39 startup checks).
+
+The next qualification uses the two separately built MINIX Binutils
+2.23.2 trees. Set both `X86_BINUTILS32` and `X86_BINUTILS64` to their
+respective build directories; supplying only one is rejected. The startup
+test uses each actual MINIX linker emulation, target archive tools and
+independent ELF readers. Native gdtoa objects are extracted from a real
+archive on demand by the linker. The dedicated workflow obtains the same
+verified archive bytes, whose SHA-256 is checked before either build.
+The combined Clang + Binutils qualification is not a guest execution.
+The native release gate is unchanged.

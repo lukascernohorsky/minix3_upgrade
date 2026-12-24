@@ -43,23 +43,82 @@ require_stream_object_size()
 
 sh releasetools/test_minix_errno_table.sh
 
+# Optional separately built, pinned MINIX binutils for both targets.
+# Never silently fall back for an explicitly selected target pair.
+case "${X86_BINUTILS32:-}:${X86_BINUTILS64:-}" in
+    :) ;;
+    :*|*:) echo "Specify both X86_BINUTILS32 and X86_BINUTILS64" >&2; exit 2;;
+esac
+
 for bits in 32 64; do
     case "$bits" in
-      32) model=i386; ldmodel=elf_i386; machine="Intel 80386"; width=4 ;;
-      64) model=x86_64; ldmodel=elf_x86_64; machine="Advanced Micro Devices X86-64"; width=8 ;;
+      32) model=i386; ldmodel=elf_i386; machine="Intel 80386"; width=4; X86_TARGET_TRIPLE=i586-elf32-minix ;;
+      64) model=x86_64; ldmodel=elf_x86_64; machine="Advanced Micro Devices X86-64"; width=8; X86_TARGET_TRIPLE=x86_64-elf64-minix ;;
     esac
+    target_cc=${CC:-cc}
+    target_ld=${LD:-ld}
+    target_ar=${AR:-ar}
+    target_ranlib=${RANLIB:-ranlib}
+    target_readelf=
+    if [ -n "${X86_BINUTILS32:-}" ]; then
+        case "$bits" in
+            32) binutils=$X86_BINUTILS32; ldmodel=elf_i386_minix;;
+            64) binutils=$X86_BINUTILS64; ldmodel=elf_x86_64_minix;;
+        esac
+        binutils=$(CDPATH= cd -- "$binutils" && pwd -P)
+        sh releasetools/test_x86_minix_binutils.sh "$bits" "$binutils"
+        target_ld="$binutils/ld/ld-new"
+        target_ar="$binutils/binutils/ar"
+        target_ranlib="$binutils/binutils/ranlib"
+        target_readelf="$binutils/binutils/readelf"
+        for exe in "$target_ld" "$target_ar" "$target_ranlib" "$target_readelf"; do
+            test -x "$exe"
+        done
+        echo "Using actual MINIX linker and archive tools ($ldmodel)"
+    fi
+    minix_define=-D__minix
+    assym_flags=
+    assembler_compat=
+    if [ -n "${X86_TARGET_CLANG:-}" ]; then
+        test -x "$X86_TARGET_CLANG"
+        test -f "${X86_TARGET_BUILTIN_INC:?Specify actual Clang builtin headers}/stdbool.h"
+        export X86_TARGET_CLANG X86_TARGET_TRIPLE
+        # Preserve the exact MINIX triple rather than deriving it from the
+        # host or changing it through an additional -m32/-m64 option.
+        target_cc="$work/target-clang.$bits"
+        cat > "$target_cc" <<'EOF_CC'
+#!/bin/sh
+case "$1" in -m32|-m64) shift;; esac
+exec "$X86_TARGET_CLANG" -target "$X86_TARGET_TRIPLE" -fintegrated-as "$@"
+EOF_CC
+        chmod +x "$target_cc"
+        # Clang defines __minix=3 itself.  The genassym generator needs
+        # textual assembler output, not integrated assembler validation.
+        minix_define=
+        assym_flags=-fno-integrated-as
+        builtin_inc=$X86_TARGET_BUILTIN_INC
+        echo "Using actual target Clang for $X86_TARGET_TRIPLE"
+    else
+        builtin_inc=$("$target_cc" "-m$bits" -print-file-name=include)
+        # When using the modern host GCC only as a cross-source probe,
+        # request relocations understood by the pinned 2.23.2 linker.
+        # The real MINIX-target Clang uses its own integrated assembler.
+        if [ -n "$target_readelf" ]; then
+            assembler_compat=-Wa,-mrelax-relocations=no
+        fi
+    fi
     sh releasetools/prepare_x86_model_headers.sh "$bits" "$work/inc$bits"
     compile()
     {
-        "${CC:-cc}" "-m$bits" -ffreestanding -fno-builtin -nostdinc \
-            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE "-DELFSIZE=$bits" \
+        "$target_cc" "-m$bits" $assembler_compat -ffreestanding -fno-builtin -nostdinc \
+            $minix_define -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE "-DELFSIZE=$bits" \
             "-I$work/inc$bits" -Iminix/include -Iinclude -Isys -Icommon/include \
             -Ilib/csu/common "$@"
     }
     compile -c "lib/csu/arch/$model/crt0.S" -o "$work/start.$bits.o"
     compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC \
         -c lib/csu/common/crt0-common.c -o "$work/common.$bits.o"
-    "${LD:-ld}" -m "$ldmodel" -r "$work/start.$bits.o" "$work/common.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/start.$bits.o" "$work/common.$bits.o" \
         -o "$work/crt0.$bits.o"
     for obj in start common crt0; do check_object "$work/$obj.$bits.o"; done
     "${NM:-nm}" -g -P "$work/crt0.$bits.o" > "$work/symbols"
@@ -83,9 +142,9 @@ for bits in 32 64; do
 
     # Generate the identification constants using the same in-tree tool
     # and source manifest used by the production CSU Makefile.
-    sh usr.bin/genassym/genassym.sh -- "${CC:-cc}" "-m$bits" \
-        -ffreestanding -fno-builtin -nostdinc \
-        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE "-DELFSIZE=$bits" \
+    sh usr.bin/genassym/genassym.sh -- "$target_cc" "-m$bits" \
+        $assym_flags -ffreestanding -fno-builtin -nostdinc \
+        $minix_define -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE "-DELFSIZE=$bits" \
         "-I$work/inc$bits" -Iminix/include -Iinclude -Isys -Icommon/include \
         < lib/csu/common/sysident_assym.cf > "$work/inc$bits/sysident_assym.h"
     test -s "$work/inc$bits/sysident_assym.h"
@@ -103,7 +162,7 @@ for bits in 32 64; do
     for begin in crtbegin crtbeginS; do
         # The production order places the init/fini prologue before the
         # constructor/destructor object and the epilogue last.
-        "${LD:-ld}" -m "$ldmodel" -r "$work/crt0.$bits.o" \
+        "$target_ld" -m "$ldmodel" -r "$work/crt0.$bits.o" \
             "$work/crti.$bits.o" "$work/$begin.$bits.o" \
             "$work/crtend.$bits.o" "$work/crtn.$bits.o" \
             -o "$work/csu-$begin.$bits.o"
@@ -127,7 +186,6 @@ for bits in 32 64; do
     # implementations, not host libc. MINIX's libc Makefile sets _LIBC,
     # without _REENTRANT. Import only the compiler's builtin headers for
     # stdbool.h (the target header view supplies the libc/system headers).
-    builtin_inc=$("${CC:-cc}" "-m$bits" -print-file-name=include)
     test -f "$builtin_inc/stdbool.h"
     for pair in misc/initfini stdlib/atexit stdlib/exit gen/getprogname; do
         obj=${pair##*/}
@@ -161,7 +219,7 @@ EOF
     for sym in atexit getprogname; do
         awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/main-imports"
     done
-    "${LD:-ld}" -m "$ldmodel" -r "$work/csu-crtbegin.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/csu-crtbegin.$bits.o" \
         "$work/libc-initfini.$bits.o" "$work/libc-atexit.$bits.o" \
         "$work/libc-exit.$bits.o" "$work/libc-getprogname.$bits.o" \
         "$work/ordinary-main.$bits.o" -o "$work/ordinary-program.$bits.o"
@@ -230,7 +288,7 @@ EOF
     for sym in getopt getopt_long opterr optarg; do
         awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/main-imports"
     done
-    "${LD:-ld}" -m "$ldmodel" -r "$work/csu-crtbegin.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/csu-crtbegin.$bits.o" \
         "$work/libc-initfini.$bits.o" "$work/libc-atexit.$bits.o" \
         "$work/libc-exit.$bits.o" "$work/libc-getprogname.$bits.o" \
         "$work/libc-getopt.$bits.o" "$work/libc-getopt_long.$bits.o" \
@@ -311,7 +369,7 @@ EOF
     for sym in getenv getenv_r; do
         awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/environment-imports"
     done
-    "${LD:-ld}" -m "$ldmodel" -r "$work/options-program.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/options-program.$bits.o" \
         "$work/libc-getenv.$bits.o" "$work/libc-_env.$bits.o" \
         "$work/libc-rb.$bits.o" "$work/libc-strcspn.$bits.o" "$work/libc-strspn.$bits.o" \
         "$work/libc-strlcpy.$bits.o" "$work/libc-memcpy.$bits.o" \
@@ -373,7 +431,7 @@ EOF
     for sym in __errno reallocarr reallocarray; do
         awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/array-imports"
     done
-    "${LD:-ld}" -m "$ldmodel" -r "$work/environment-program.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/environment-program.$bits.o" \
         "$work/libc-_errno.$bits.o" "$work/libc-errno.$bits.o" \
         "$work/libc-reallocarr.$bits.o" "$work/libc-reallocarray.$bits.o" \
         "$work/array-client.$bits.o" -o "$work/array-program.$bits.o"
@@ -446,7 +504,7 @@ EOF
     for sym in fputs fputc fprintf warnx printf puts; do
         awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/stdio-imports"
     done
-    "${LD:-ld}" -m "$ldmodel" -r "$work/array-program.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/array-program.$bits.o" \
         "$work/libc-fprintf.$bits.o" "$work/libc-printf.$bits.o" \
         "$work/libc-vfprintf.$bits.o" "$work/libc-findfp.$bits.o" \
         "$work/libc-fputs.$bits.o" "$work/libc-fputc.$bits.o" \
@@ -568,7 +626,7 @@ EOF
     for sym in setvbuf setbuf fflush fileno ferror feof clearerr; do
         require_stream_symbol "$work/stream-imports" U "$sym"
     done
-    "${LD:-ld}" -m "$ldmodel" -r "$work/stdio-program.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/stdio-program.$bits.o" \
         "$work/libc-stdio.$bits.o" "$work/libc-fvwrite.$bits.o" \
         "$work/libc-wsetup.$bits.o" "$work/libc-wbuf.$bits.o" \
         "$work/libc-fflush.$bits.o" "$work/libc-makebuf.$bits.o" \
@@ -667,7 +725,7 @@ EOF
     for sym in snprintf vsnprintf asprintf vasprintf; do
         require_stream_symbol "$work/format-imports" U "$sym"
     done
-    "${LD:-ld}" -m "$ldmodel" -r "$work/stream-program.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/stream-program.$bits.o" \
         "$work/libc-vsnprintf-alias.$bits.o" "$work/libc-vasprintf.$bits.o" \
         "$work/format-client.$bits.o" -o "$work/format-program.$bits.o"
     check_object "$work/format-program.$bits.o"
@@ -752,7 +810,7 @@ EOF
     for sym in localeconv localeconv_l nl_langinfo nl_langinfo_l; do
         require_stream_symbol "$work/locale-imports" U "$sym"
     done
-    "${LD:-ld}" -m "$ldmodel" -r "$work/format-program.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/format-program.$bits.o" \
         "$work/libc-global_locale.$bits.o" "$work/libc-localeconv.$bits.o" \
         "$work/libc-nl_langinfo.$bits.o" "$work/locale-client.$bits.o" \
         -o "$work/locale-program.$bits.o"
@@ -821,7 +879,7 @@ EOF
     for sym in __sys_errlist14 __sys_nerr14; do
         require_stream_symbol "$work/errno-table-imports" U "$sym"
     done
-    "${LD:-ld}" -m "$ldmodel" -r "$work/locale-program.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/locale-program.$bits.o" \
         "$work/libc-errlist.$bits.o" "$work/errno-table-client.$bits.o" \
         -o "$work/errno-table-program.$bits.o"
     check_object "$work/errno-table-program.$bits.o"
@@ -884,7 +942,7 @@ EOF
     for sym in _DefaultRuneLocale __mb_cur_max; do
         require_stream_symbol "$work/rune-imports" U "$sym"
     done
-    "${LD:-ld}" -m "$ldmodel" -r "$work/errno-table-program.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/errno-table-program.$bits.o" \
         "$work/libc-runetable.$bits.o" "$work/libc-__mb_cur_max.$bits.o" \
         "$work/rune-client.$bits.o" -o "$work/rune-program.$bits.o"
     check_object "$work/rune-program.$bits.o"
@@ -960,7 +1018,7 @@ EOF
     for sym in _ctype_tab_ _tolower_tab_ _toupper_tab_; do
         require_stream_symbol "$work/ctype-imports" U "$sym"
     done
-    "${LD:-ld}" -m "$ldmodel" -r "$work/rune-program.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/rune-program.$bits.o" \
         "$work/libc-ctype_.$bits.o" "$work/libc-tolower_.$bits.o" \
         "$work/libc-toupper_.$bits.o" "$work/ctype-client.$bits.o" \
         -o "$work/ctype-program.$bits.o"
@@ -1030,7 +1088,7 @@ EOF_CLIENT
     check_object "$work/citrus-client.$bits.o"
     "${NM:-nm}" -u -P "$work/citrus-client.$bits.o" > "$work/citrus-imports"
     require_stream_symbol "$work/citrus-imports" U _citrus_ctype_default
-    "${LD:-ld}" -m "$ldmodel" -r "$work/ctype-program.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/ctype-program.$bits.o" \
         "$work/libc-citrus_ctype.$bits.o" "$work/libc-citrus_none.$bits.o" \
         "$work/citrus-client.$bits.o" -o "$work/citrus-program.$bits.o"
     check_object "$work/citrus-program.$bits.o"
@@ -1091,7 +1149,7 @@ EOF_CLIENT
     check_object "$work/strcmp-client.$bits.o"
     "${NM:-nm}" -u -P "$work/strcmp-client.$bits.o" > "$work/strcmp-imports"
     require_stream_symbol "$work/strcmp-imports" U strcmp
-    "${LD:-ld}" -m "$ldmodel" -r "$work/citrus-program.$bits.o" \
+    "$target_ld" -m "$ldmodel" -r "$work/citrus-program.$bits.o" \
         "$work/libc-strcmp.$bits.o" "$work/strcmp-client.$bits.o" \
         -o "$work/comparison-program.$bits.o"
     check_object "$work/comparison-program.$bits.o"
@@ -1117,6 +1175,253 @@ EOF_CLIENT
     "${READELF:-readelf}" -n "$work/comparison-program.$bits.o" > "$work/notes"
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits native Citrus string comparison provider partial link"
+
+    # Compile the actual public conversion surface from the existing
+    # libc locale source manifest, using the target mbstate_t ABI and
+    # the native Citrus provider already linked above.
+    for obj in multibyte_c90 multibyte_amd1; do
+        compile -O2 -std=gnu11 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+            -Ilib/libc/citrus -c "lib/libc/locale/$obj.c" \
+            -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/multibyte-client.c" <<'EOF_CLIENT'
+#include <stdlib.h>
+#include <wchar.h>
+
+char mbstate_layout[sizeof(mbstate_t)];
+char wchar_layout[sizeof(wchar_t)];
+
+int
+ordinary_plain_conversion(void)
+{
+    mbstate_t state = {0};
+    wchar_t wc;
+    char text[8];
+    if (mbrtowc(&wc, "A", 1, &state) != 1 || !mbsinit(&state)) return -1;
+    if (wcrtomb(text, wc, &state) != 1) return -1;
+    return text[0] == 'A' ? 0 : -1;
+}
+EOF_CLIENT
+    compile -O2 -std=gnu11 -Wall -Wextra -Werror \
+        -c "$work/multibyte-client.c" -o "$work/multibyte-client.$bits.o"
+    check_object "$work/multibyte-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/multibyte-client.$bits.o" > "$work/mb-imports"
+    for sym in mbrtowc mbsinit wcrtomb; do
+        require_stream_symbol "$work/mb-imports" U "$sym"
+    done
+    "$target_ld" -m "$ldmodel" -r "$work/comparison-program.$bits.o" \
+        "$work/libc-multibyte_c90.$bits.o" "$work/libc-multibyte_amd1.$bits.o" \
+        "$work/multibyte-client.$bits.o" -o "$work/multibyte-program.$bits.o"
+    check_object "$work/multibyte-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/multibyte-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init ordinary_plain_conversion strcmp \
+        mblen mbstowcs mbtowc wcstombs wcsnrtombs wctomb mbrlen mbrtowc \
+        mbsinit mbsrtowcs mbsnrtowcs wcrtomb wcsrtombs btowc wctob \
+        _mb_cur_max_l mblen_l mbstowcs_l mbtowc_l wcstombs_l wcsnrtombs_l \
+        wctomb_l mbrlen_l mbrtowc_l mbsinit_l mbsrtowcs_l mbsnrtowcs_l \
+        wcrtomb_l wcsrtombs_l btowc_l wctob_l; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    for sym in _exit malloc realloc free _read write _lseek close __dtoa; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/multibyte-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" mbstate_layout 128
+    require_stream_object_size "$work/elf-symbols" wchar_layout 4
+    for sym in environ optarg __cleanup locale_handle_layout; do
+        require_stream_object_size "$work/elf-symbols" "$sym" "$width"
+    done
+    "${READELF:-readelf}" -n "$work/multibyte-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native public multibyte conversion surface partial link"
+
+    # Resolve stdio's real decimal conversion provider with the production
+    # gdtoa source subset and each architecture's existing rounding layout.
+    # Honor_FLT_ROUNDS comes from gdtoa/Makefile.inc; the floating-point
+    # environment and allocator remain separate runtime dependencies.
+    for obj in dtoa dmisc misc; do
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -DHonor_FLT_ROUNDS -isystem "$builtin_inc" -Ilib/libc/include \
+            -Ilib/libc/gdtoa -Ilib/libc/locale "-Ilib/libc/arch/$model/gdtoa" \
+            -c "lib/libc/gdtoa/$obj.c" -o "$work/libc-gdtoa-$obj.$bits.o"
+        check_object "$work/libc-gdtoa-$obj.$bits.o"
+    done
+    # Form an actual archive, with ordinary demand-based extraction
+    # rather than supplying all objects to the linker unconditionally.
+    "$target_ar" crD "$work/libgdtoa.$bits.a" \
+        "$work/libc-gdtoa-dtoa.$bits.o" "$work/libc-gdtoa-dmisc.$bits.o" \
+        "$work/libc-gdtoa-misc.$bits.o"
+    "$target_ranlib" -D "$work/libgdtoa.$bits.a"
+    "$target_ar" t "$work/libgdtoa.$bits.a" > "$work/archive-members"
+    printf '%s\n' "libc-gdtoa-dtoa.$bits.o" "libc-gdtoa-dmisc.$bits.o" \
+        "libc-gdtoa-misc.$bits.o" > "$work/archive-want"
+    cmp "$work/archive-want" "$work/archive-members"
+    "$target_ld" -m "$ldmodel" -r "$work/multibyte-program.$bits.o" \
+        "$work/libgdtoa.$bits.a" -o "$work/decimal-program.$bits.o"
+    check_object "$work/decimal-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/decimal-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init vfprintf __dtoa __freedtoa __Balloc_D2A \
+        __Bfree_D2A __quorem_D2A; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    for sym in _exit malloc realloc free _read write _lseek close; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    require_stream_symbol "$work/symbols" w fegetround
+    "${READELF:-readelf}" -sW "$work/decimal-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" __dtoa_result_D2A "$width"
+    "${READELF:-readelf}" -n "$work/decimal-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    if [ -n "$target_readelf" ]; then
+        "$target_readelf" -h "$work/decimal-program.$bits.o" > "$work/minix-elf"
+        grep -Eq "Class:[[:space:]]+ELF$bits" "$work/minix-elf"
+        grep -Eq "Machine:[[:space:]]+$machine" "$work/minix-elf"
+        grep -Eq "Type:[[:space:]]+REL" "$work/minix-elf"
+        "$target_readelf" -n "$work/decimal-program.$bits.o" > "$work/minix-notes"
+        grep -Eq 'Minix[[:space:]]+0x00000004' "$work/minix-notes"
+    fi
+    echo "PASS: ELF$bits native decimal archive demand-based partial link"
+
+    # libm/Makefile selects arch/x86_64 first for amd64 and arch/i387
+    # for i386. Verify weak gdtoa dependency does not alone pull its
+    # provider from a real archive, but a normal public reference does.
+    case "$bits" in 32) fenv_arch=i387;; 64) fenv_arch=x86_64;; esac
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC \
+        -isystem "$builtin_inc" -Ilib/libm/src \
+        -c "lib/libm/arch/$fenv_arch/fenv.c" -o "$work/fenv.$bits.o"
+    check_object "$work/fenv.$bits.o"
+    "$target_ar" crD "$work/libm-fenv.$bits.a" "$work/fenv.$bits.o"
+    "$target_ranlib" -D "$work/libm-fenv.$bits.a"
+    "$target_ld" -m "$ldmodel" -r "$work/decimal-program.$bits.o" \
+        "$work/libm-fenv.$bits.a" -o "$work/weak-fenv.$bits.o"
+    "${NM:-nm}" -g -P "$work/weak-fenv.$bits.o" > "$work/symbols"
+    require_stream_symbol "$work/symbols" w fegetround
+    cat > "$work/round-client.c" <<'EOF_ROUND'
+#include <fenv.h>
+int ordinary_round_mode(void) { return fegetround(); }
+EOF_ROUND
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror \
+        -c "$work/round-client.c" -o "$work/round-client.$bits.o"
+    "$target_ld" -m "$ldmodel" -r "$work/decimal-program.$bits.o" \
+        "$work/round-client.$bits.o" "$work/libm-fenv.$bits.a" \
+        -o "$work/round-program.$bits.o"
+    check_object "$work/round-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/round-program.$bits.o" > "$work/symbols"
+    for sym in __dtoa __freedtoa ordinary_round_mode _fegetround _fesetround; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    require_stream_symbol "$work/symbols" W fegetround
+    require_stream_symbol "$work/symbols" W fesetround
+    awk '$1=="fegetround" {a=$3} $1=="_fegetround" {b=$3} END {exit !(a!="" && a==b)}' "$work/symbols"
+    "${READELF:-readelf}" -sW "$work/round-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" __fe_dfl_env 32
+    "${READELF:-readelf}" -n "$work/round-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits actual libm fenv archive demand and weak-link contract"
+
+    # Resolve stdio's ordinary integer conversion dependency from the
+    # production stdlib manifest, preserving native intmax_t and long.
+    set --
+    for obj in strtoi strtou strtoimax strtoumax; do
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+            -Icommon/lib/libc/stdlib -c "common/lib/libc/stdlib/$obj.c" \
+            -o "$work/libc-int-$obj.$bits.o"
+        check_object "$work/libc-int-$obj.$bits.o"
+        set -- "$@" "$work/libc-int-$obj.$bits.o"
+    done
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+        -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+        -Icommon/lib/libc/stdlib -c lib/libc/stdlib/strtol.c -o "$work/libc-int-strtol.$bits.o"
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+        -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+        -c lib/libc/gen/isctype.c -o "$work/libc-int-isctype.$bits.o"
+    check_object "$work/libc-int-strtol.$bits.o"
+    check_object "$work/libc-int-isctype.$bits.o"
+    cat > "$work/int-client.c" <<'EOF_INT'
+#include <stdlib.h>
+#include <inttypes.h>
+char integer_max_width[sizeof(intmax_t)];
+char integer_long_width[sizeof(long)];
+intmax_t ordinary_integer(void)
+{
+    int error;
+    return strtoi("42", NULL, 10, 0, 100, &error) +
+        (intmax_t)strtoumax("123", NULL, 10) + strtol("42", NULL, 10);
+}
+EOF_INT
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror \
+        -c "$work/int-client.c" -o "$work/int-client.$bits.o"
+    "$target_ld" -m "$ldmodel" -r "$work/round-program.$bits.o" \
+        "$@" "$work/libc-int-strtol.$bits.o" "$work/libc-int-isctype.$bits.o" \
+        "$work/int-client.$bits.o" -o "$work/integer-program.$bits.o"
+    check_object "$work/integer-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/integer-program.$bits.o" > "$work/symbols"
+    for sym in strtoi strtou strtoimax strtoumax strtoi_l strtou_l strtoimax_l strtoumax_l; do
+        require_stream_symbol "$work/symbols" T "_$sym"
+        require_stream_symbol "$work/symbols" W "$sym"
+        awk -v sym="$sym" '$1==sym {a=$3} $1=="_"sym {b=$3} END {exit !(a!="" && a==b)}' "$work/symbols"
+    done
+    for sym in strtol strtol_l ordinary_integer; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/integer-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" integer_max_width 8
+    require_stream_object_size "$work/elf-symbols" integer_long_width "$width"
+    "${READELF:-readelf}" -n "$work/integer-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits actual native integer conversion providers and ABI widths"
+
+    # Native lightweight formatting resolves the actual isctype dependency.
+    "${NM:-nm}" -u -P "$work/libc-int-isctype.$bits.o" > "$work/ss-imports"
+    require_stream_symbol "$work/ss-imports" U _snprintf_ss
+    for obj in snprintf_ss vsnprintf_ss; do
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/stdio \
+            -c "lib/libc/stdio/$obj.c" -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/ss-client.c" <<'EOF_SS'
+#include <stdio.h>
+#include <stdarg.h>
+#include <inttypes.h>
+int ordinary_ss(char *out, size_t n)
+{
+    return snprintf_ss(out, n, "%s %jd", "MINIX", (intmax_t)42);
+}
+int ordinary_ss_v(char *out, size_t n, const char *fmt, ...)
+{
+    va_list ap;
+    int rc;
+    va_start(ap, fmt);
+    rc = vsnprintf_ss(out, n, fmt, ap);
+    va_end(ap);
+    return rc;
+}
+EOF_SS
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -isystem "$builtin_inc" \
+        -c "$work/ss-client.c" -o "$work/ss-client.$bits.o"
+    "$target_ld" -m "$ldmodel" -r "$work/integer-program.$bits.o" \
+        "$work/libc-snprintf_ss.$bits.o" "$work/libc-vsnprintf_ss.$bits.o" \
+        "$work/ss-client.$bits.o" -o "$work/lightweight-format-program.$bits.o"
+    check_object "$work/lightweight-format-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/lightweight-format-program.$bits.o" > "$work/symbols"
+    for sym in snprintf_ss vsnprintf_ss; do
+        require_stream_symbol "$work/symbols" T "_$sym"
+        require_stream_symbol "$work/symbols" W "$sym"
+        awk -v sym="$sym" '$1==sym {a=$3; as=$4} $1=="_"sym {b=$3; bs=$4} END {exit !(a!="" && a==b && as!="" && as!="0" && as==bs)}' "$work/symbols"
+    done
+    for sym in ordinary_ss ordinary_ss_v main _libc_init; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/lightweight-format-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" integer_max_width 8
+    require_stream_object_size "$work/elf-symbols" integer_long_width "$width"
+    "${READELF:-readelf}" -n "$work/lightweight-format-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native lightweight stdio formatter providers and public aliases"
 
     # Host-only smoke of the exact native ELF64 provider; rename the public
     # symbol to avoid interposing on the host C runtime's strcmp.
@@ -1155,7 +1460,7 @@ EOF_HOST
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
             -c lib/csu/common/crt0-common.c -o "$work/gcrt0-common.32.o"
-        "${LD:-ld}" -m "$ldmodel" -r "$work/start.32.o" "$work/gcrt0-common.32.o" \
+        "$target_ld" -m "$ldmodel" -r "$work/start.32.o" "$work/gcrt0-common.32.o" \
             -o "$work/gcrt0.32.o"
         check_object "$work/gcrt0.32.o"
         "${NM:-nm}" -u -P "$work/gcrt0.32.o" > "$work/profile-imports"

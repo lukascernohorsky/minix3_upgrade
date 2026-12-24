@@ -45,3 +45,6 @@ ACPI_POWER_STATUS_UBSAN=1 sh releasetools/test_acpi_power_status_metadata.sh --a
 The exact amd64 header revision is printed; missing native headers are
 explicitly reported. Host tests and target objects are not service
 linking, guest runtime or physical lid/adapter qualification.
+
+The [offline ACPI platform report](../../../../releasetools/acpi-platform-report/README.md)
+shows fixed illustrative observations without hardware access.

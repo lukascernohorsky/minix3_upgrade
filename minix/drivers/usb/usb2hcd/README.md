@@ -403,6 +403,9 @@ bitmaps. The one-based port-removability query uses the descriptor's
 DeviceRemovable bitmap without interpreting the deprecated power-control mask.
 The fixed bitmap storage bounds metadata to the USB 2.0 255-port field; this
 is not a claim that the current transport can operate such a hub.
+The port inventory summarizes the advertised removable and permanently
+attached ports across the bitmap. It is not a count of connected devices
+or a statement about physical accessibility or power policy.
 
 The four-byte USB 2.0 port-status response decoder returns status/change
 words and connection/enable/suspend/overcurrent/reset/power indicators. It
@@ -614,6 +617,9 @@ Wire definitions were independently implemented after reviewing pinned
 NetBSD 11 `sys/dev/usb/usbcdc.h`
 (`654655e59c0a07a220db08a3e12954e2dd33b064`).
 No real network activity, device requests, transfer, DMA or IRQ is added.
+The separate CPU-only MAC string decoder accepts twelve hexadecimal
+UTF-16LE digits and returns six descriptive octets. It does not retrieve
+the string, assign an address, test uniqueness or bind an interface.
 
 ## Stage 23: CDC ECM endpoint-group metadata
 
@@ -629,6 +635,15 @@ advertised roles and distinguishes the idle alternate and unrelated ACM
 function. Other layouts remain outside this narrow profile. It does not
 select the alternate, bind a network interface, request any device
 operation, generate packets, activate transfers, DMA or IRQ.
+
+The independent CDC network notification decoder describes a connection
+or a speed snapshot for the selected communication interface. The tagged
+result keeps connection state distinct from advertised downstream and
+upstream rates, including zero rates. Ordinary fixtures check connected,
+disconnected, asymmetric 100/10 Mbit/s and symmetric 10/10 Mbit/s snapshots.
+It does not change interface state, queue a notification or deliver packets.
+The notification identifiers and header layout agree with the pinned
+NetBSD 11 `usbcdc.h` reference above.
 
 ## Stage 24: passive SCSI READ CAPACITY(16) geometry metadata
 
@@ -734,6 +749,12 @@ fixtures cover YUY2 and NV12 VGA descriptions and QVGA MJPEG. The
 layout reference is the same pinned NetBSD 11 descriptor header from
 stage 29. This is not a webcam driver or runtime capture support.
 
+A separate passive timing helper summarizes declared intervals in 100 ns
+units: default, minimum, maximum, discrete count or advertised continuous
+step. It does not choose a frame rate or activate a stream. Fixtures cover
+ordinary one- and two-value lists and an advertised continuous interval
+range for the supported YUY2, NV12 and MJPEG formats.
+
 ## Stage 31: passive USB Audio Class Type I format metadata
 
 For future USB audio support the common descriptor layer interprets
@@ -742,11 +763,21 @@ identified class context. Return the channel count, subframe width,
 sample resolution, and advertised frequency range or discrete list
 (up to eight entries). Frequencies retain their original order;
 the minimum and maximum summarize the list. A continuous range is
-not expanded into a list. A Type I layout alone does not establish
+not expanded into a list. The rate query checks membership in the advertised
+list or inclusive continuous range, without selecting any runtime mode.
+The nominal geometry query multiplies advertised channels by subframe bytes
+and a supported nominal sample rate to describe bytes per audio frame and
+bytes per second. It excludes transport framing and does not select a mode.
+Non-advertised rates leave the output unchanged. The bounds query
+summarizes nominal payload at the lowest and highest advertised
+frequencies, without implying intermediate discrete frequencies are
+supported or that a transport has sufficient capacity.
+A Type I layout alone does not establish
 the audio encoding or authorize any runtime mode. The wire layout
 follows the [USB-IF Audio Data Formats 1.0 specification](https://www.usb.org/sites/default/files/frmts10.pdf).
 Ordinary fixtures cover 44.1/48 kHz stereo, an 8–48 kHz mono range, and
-a single 48 kHz mono rate. No sample capture, playback, stream
+a single 48 kHz mono rate and padded six-channel 24-bit samples with
+an unordered discrete frequency list. No sample capture, playback, stream
 configuration, device access, transport or hardware activation.
 
 ## Stage 32: passive UAC AudioStreaming General metadata

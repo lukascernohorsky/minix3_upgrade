@@ -1,0 +1,56 @@
+name: MINIX FreeBSD host build
+on:
+  push:
+    branches: [test/freebsd-host]
+  workflow_dispatch:
+    inputs:
+      scope:
+        description: Native FreeBSD host build stage (i386 MINIX target)
+        type: choice
+        options: [preflight, bootstrap, tools, release]
+        default: tools
+        required: true
+permissions:
+  contents: read
+jobs:
+  freebsd-i386-host:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[minix-freebsd]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      MINIX_FREEBSD_SCOPE: ${{ inputs.scope || 'tools' }}
+      MINIX_SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Refresh host VM dependencies
+        shell: sh
+        run: |
+          set -eu
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends qemu-utils qemu-system-x86 ovmf
+      - name: Native FreeBSD host build for i386
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b
+        with:
+          release: '15.1'
+          arch: x86_64
+          cpu: 2
+          mem: 6144
+          sync: rsync
+          copyback: false
+          disable-cache: true
+          envs: 'MINIX_FREEBSD_SCOPE MINIX_SOURCE_SHA'
+          prepare: |
+            pkg install -y bash curl gmake bison flex gawk texinfo gmp mpfr mpc binutils perl5 git
+          run: |
+            set -eu
+            printf 'Source SHA: %s\n' "$MINIX_SOURCE_SHA"
+            pw useradd minixci -m -s /bin/sh
+            chown -R minixci:minixci .
+            MINIX_FREEBSD_WORK_ROOT=$(mktemp -d /var/tmp/minix-freebsd.XXXXXX)
+            export MINIX_FREEBSD_WORK_ROOT
+            trap 'rm -rf "$MINIX_FREEBSD_WORK_ROOT"' EXIT
+            chown minixci:minixci "$MINIX_FREEBSD_WORK_ROOT"
+            su -m minixci -c 'HOME=/home/minixci sh releasetools/test_freebsd_host_build.sh "$MINIX_FREEBSD_SCOPE"'
