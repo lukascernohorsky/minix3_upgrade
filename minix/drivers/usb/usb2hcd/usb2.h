@@ -271,6 +271,16 @@ enum usb2_result usb2_decode_uac_type1_metadata(const uint8_t *, size_t,
  */
 enum usb2_result usb2_uac_rate_advertised(const struct usb2_uac_type1_metadata *,
 	uint32_t, int *);
+/* Descriptor-only geometry for an advertised nominal cadence; excludes
+ * transport framing and does not choose a device mode.
+ */
+struct usb2_uac_nominal_geometry {
+	uint32_t frame_bytes;
+	uint64_t bytes_per_second;
+};
+enum usb2_result usb2_uac_nominal_geometry(const struct usb2_uac_type1_metadata *,
+	uint32_t, struct usb2_uac_nominal_geometry *);
+
 
 /* UAC 1.0 AudioStreaming General descriptor, ordinary Type I encodings.
  * Format tag and terminal link are advertised only; no topology binding.

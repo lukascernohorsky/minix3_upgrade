@@ -744,6 +744,10 @@ sample resolution, and advertised frequency range or discrete list
 the minimum and maximum summarize the list. A continuous range is
 not expanded into a list. The rate query checks membership in the advertised
 list or inclusive continuous range, without selecting any runtime mode.
+The nominal geometry query multiplies advertised channels by subframe bytes
+and a supported nominal sample rate to describe bytes per audio frame and
+bytes per second. It excludes transport framing and does not select a mode.
+Non-advertised rates leave the output unchanged.
 A Type I layout alone does not establish
 the audio encoding or authorize any runtime mode. The wire layout
 follows the [USB-IF Audio Data Formats 1.0 specification](https://www.usb.org/sites/default/files/frmts10.pdf).

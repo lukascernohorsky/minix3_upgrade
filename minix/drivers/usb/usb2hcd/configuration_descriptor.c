@@ -728,6 +728,29 @@ usb2_uac_rate_advertised(const struct usb2_uac_type1_metadata *meta,
 	return USB2_OK;
 }
 
+enum usb2_result
+usb2_uac_nominal_geometry(const struct usb2_uac_type1_metadata *meta,
+    uint32_t hz, struct usb2_uac_nominal_geometry *out)
+{
+	struct usb2_uac_nominal_geometry geometry = { 0 };
+	enum usb2_result result;
+	int advertised;
+
+	if (!meta || !out || !meta->channels || !meta->subframe_bytes ||
+	    meta->subframe_bytes > 4 || !meta->resolution_bits ||
+	    meta->resolution_bits > 8U * meta->subframe_bytes)
+		return USB2_INVALID;
+	result = usb2_uac_rate_advertised(meta, hz, &advertised);
+	if (result != USB2_OK)
+		return result;
+	if (!advertised)
+		return USB2_UNSUPPORTED;
+	geometry.frame_bytes = (uint32_t)meta->channels * meta->subframe_bytes;
+	geometry.bytes_per_second = (uint64_t)geometry.frame_bytes * hz;
+	*out = geometry;
+	return USB2_OK;
+}
+
 /* Decode the standard CDC Ethernet networking functional descriptor
  * without dereferencing any device string or applying any network setting.
  */
