@@ -1203,6 +1203,36 @@ EOF_CLIENT
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits native public multibyte conversion surface partial link"
 
+    # Resolve stdio's real decimal conversion provider with the production
+    # gdtoa source subset and each architecture's existing rounding layout.
+    # Honor_FLT_ROUNDS comes from gdtoa/Makefile.inc; the floating-point
+    # environment and allocator remain separate runtime dependencies.
+    for obj in dtoa dmisc misc; do
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -DHonor_FLT_ROUNDS -isystem "$builtin_inc" -Ilib/libc/include \
+            -Ilib/libc/gdtoa -Ilib/libc/locale "-Ilib/libc/arch/$model/gdtoa" \
+            -c "lib/libc/gdtoa/$obj.c" -o "$work/libc-gdtoa-$obj.$bits.o"
+        check_object "$work/libc-gdtoa-$obj.$bits.o"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/multibyte-program.$bits.o" \
+        "$work/libc-gdtoa-dtoa.$bits.o" "$work/libc-gdtoa-dmisc.$bits.o" \
+        "$work/libc-gdtoa-misc.$bits.o" -o "$work/decimal-program.$bits.o"
+    check_object "$work/decimal-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/decimal-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init vfprintf __dtoa __freedtoa __Balloc_D2A \
+        __Bfree_D2A __quorem_D2A; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    for sym in _exit malloc realloc free _read write _lseek close; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    require_stream_symbol "$work/symbols" w fegetround
+    "${READELF:-readelf}" -sW "$work/decimal-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" __dtoa_result_D2A "$width"
+    "${READELF:-readelf}" -n "$work/decimal-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native decimal conversion provider partial link (production rounding flags)"
+
     # Host-only smoke of the exact native ELF64 provider; rename the public
     # symbol to avoid interposing on the host C runtime's strcmp.
     if [ "$bits" = 64 ]; then
