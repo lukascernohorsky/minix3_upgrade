@@ -1284,6 +1284,43 @@ EOF_CLIENT
     fi
     echo "PASS: ELF$bits native decimal archive demand-based partial link"
 
+    # libm/Makefile selects arch/x86_64 first for amd64 and arch/i387
+    # for i386. Verify weak gdtoa dependency does not alone pull its
+    # provider from a real archive, but a normal public reference does.
+    case "$bits" in 32) fenv_arch=i387;; 64) fenv_arch=x86_64;; esac
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC \
+        -isystem "$builtin_inc" -Ilib/libm/src \
+        -c "lib/libm/arch/$fenv_arch/fenv.c" -o "$work/fenv.$bits.o"
+    check_object "$work/fenv.$bits.o"
+    "$target_ar" crD "$work/libm-fenv.$bits.a" "$work/fenv.$bits.o"
+    "$target_ranlib" -D "$work/libm-fenv.$bits.a"
+    "$target_ld" -m "$ldmodel" -r "$work/decimal-program.$bits.o" \
+        "$work/libm-fenv.$bits.a" -o "$work/weak-fenv.$bits.o"
+    "${NM:-nm}" -g -P "$work/weak-fenv.$bits.o" > "$work/symbols"
+    require_stream_symbol "$work/symbols" w fegetround
+    cat > "$work/round-client.c" <<'EOF_ROUND'
+#include <fenv.h>
+int ordinary_round_mode(void) { return fegetround(); }
+EOF_ROUND
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror \
+        -c "$work/round-client.c" -o "$work/round-client.$bits.o"
+    "$target_ld" -m "$ldmodel" -r "$work/decimal-program.$bits.o" \
+        "$work/round-client.$bits.o" "$work/libm-fenv.$bits.a" \
+        -o "$work/round-program.$bits.o"
+    check_object "$work/round-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/round-program.$bits.o" > "$work/symbols"
+    for sym in __dtoa __freedtoa ordinary_round_mode _fegetround _fesetround; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    require_stream_symbol "$work/symbols" W fegetround
+    require_stream_symbol "$work/symbols" W fesetround
+    awk '$1=="fegetround" {a=$3} $1=="_fegetround" {b=$3} END {exit !(a!="" && a==b)}' "$work/symbols"
+    "${READELF:-readelf}" -sW "$work/round-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" __fe_dfl_env 32
+    "${READELF:-readelf}" -n "$work/round-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits actual libm fenv archive demand and weak-link contract"
+
     # Host-only smoke of the exact native ELF64 provider; rename the public
     # symbol to avoid interposing on the host C runtime's strcmp.
     if [ "$bits" = 64 ]; then
