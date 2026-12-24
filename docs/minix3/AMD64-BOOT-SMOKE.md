@@ -784,3 +784,13 @@ multibyte variables, the historic errno-table dimensions and MINIX note.
 The actual citrus conversion provider, C character tables, number
 conversion, allocator and file operations are still external.
 No character conversion or native guest execution is qualified.
+
+The next partial link adds the actual static C locale classification and
+case tables from `ctype_.c`, `tolower_.c` and `toupper_.c`. Ordinary
+typed unsigned-byte callers use the target `ctype.h` inlines; their three
+data-pointer imports resolve in both ELF32 and ELF64. Each immutable
+table contains EOF plus 256 entries of two bytes (514 bytes), while the
+exported pointers retain the native width and the MINIX note remains
+present. This is static table and ABI/link qualification only. Shared
+libc guard-page behavior, citrus conversion, native execution and the
+remaining libc/syscall providers are not qualified.

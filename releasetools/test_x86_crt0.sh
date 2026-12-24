@@ -922,6 +922,79 @@ EOF
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits native default rune object and multibyte size partial link"
 
+    # Resolve ordinary static C locale classification and case conversion
+    # through the existing libc tables and public target ctype.h inlines.
+    # Shared libc guard-page policy and character conversion are not
+    # exercised here.
+    for obj in ctype_ tolower_ toupper_; do
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+            -c "lib/libc/gen/$obj.c" -o "$work/libc-$obj.$bits.o"
+        check_object "$work/libc-$obj.$bits.o"
+    done
+    cat > "$work/ctype-client.c" <<'EOF'
+#include <ctype.h>
+
+int
+ordinary_ctype(unsigned char c)
+{
+    return !!isalpha(c) + !!isdigit(c) + !!isspace(c);
+}
+
+int
+ordinary_lower(unsigned char c)
+{
+    return tolower(c);
+}
+
+int
+ordinary_upper(unsigned char c)
+{
+    return toupper(c);
+}
+EOF
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -isystem "$builtin_inc" \
+        -c "$work/ctype-client.c" -o "$work/ctype-client.$bits.o"
+    check_object "$work/ctype-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/ctype-client.$bits.o" > "$work/ctype-imports"
+    for sym in _ctype_tab_ _tolower_tab_ _toupper_tab_; do
+        require_stream_symbol "$work/ctype-imports" U "$sym"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/rune-program.$bits.o" \
+        "$work/libc-ctype_.$bits.o" "$work/libc-tolower_.$bits.o" \
+        "$work/libc-toupper_.$bits.o" "$work/ctype-client.$bits.o" \
+        -o "$work/ctype-program.$bits.o"
+    check_object "$work/ctype-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/ctype-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init ordinary_ctype ordinary_lower ordinary_upper; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    for sym in _C_ctype_tab_ _C_tolower_tab_ _C_toupper_tab_; do
+        require_stream_symbol "$work/symbols" R "$sym"
+    done
+    for sym in _ctype_tab_ _tolower_tab_ _toupper_tab_; do
+        require_stream_symbol "$work/symbols" D "$sym"
+    done
+    for sym in _exit malloc realloc free _read write _lseek close __dtoa \
+        _citrus_ctype_default; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/ctype-program.$bits.o" > "$work/elf-symbols"
+    # The static tables contain EOF plus all 256 ordinary byte values.
+    for sym in _C_ctype_tab_ _C_tolower_tab_ _C_toupper_tab_; do
+        require_stream_object_size "$work/elf-symbols" "$sym" 514
+    done
+    for sym in _ctype_tab_ _tolower_tab_ _toupper_tab_ environ optarg \
+        __cleanup stream_size_layout locale_handle_layout __mb_cur_max \
+        __mb_len_max_runtime __sys_errlist14; do
+        require_stream_object_size "$work/elf-symbols" "$sym" "$width"
+    done
+    require_stream_object_size "$work/elf-symbols" __sys_nerr14 4
+    require_stream_object_size "$work/elf-symbols" stream_offset_layout 8
+    "${READELF:-readelf}" -n "$work/ctype-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native static C locale character tables partial link"
+
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
             -c lib/csu/common/crt0-common.c -o "$work/gcrt0-common.32.o"
