@@ -136,4 +136,18 @@ C
     # separately to avoid supplying duplicate C and assembly symbols.
     X86_TARGET_CLANG="$compiler" \
         sh "$root/releasetools/test_x86_native_libc_string_manifest.sh" "$nbmake"
+    X86_TARGET_CLANG="$compiler" \
+        X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
+        sh "$root/releasetools/test_x86_native_compiler_rt_manifest.sh" "$nbmake"
+    if [ -n "${X86_LLVM_COMPARE_BIN:-}" ]; then
+        # Same actual target compiler; select the comparison tools only
+        # within a subshell, keeping the GNU lane and default intact.
+        (
+            unset X86_BINUTILS32 X86_BINUTILS64
+            X86_TARGET_CLANG="$compiler" \
+                X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
+                sh "$root/releasetools/test_x86_llvm_tools_compare.sh" \
+                    "$X86_LLVM_COMPARE_BIN" "$nbmake"
+        )
+    fi
 fi
