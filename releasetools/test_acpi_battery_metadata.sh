@@ -55,6 +55,11 @@ _Static_assert(sizeof(((struct acpi_battery_capacity_ratio *)0)->percent) == 8,
     "full/design ratio width");
 _Static_assert(sizeof(((struct acpi_battery_power_magnitude *)0)->microwatts) == 8,
     "present power magnitude width");
+_Static_assert(sizeof(((struct acpi_battery_energy_pair *)0)->last_full_mwh) == 8 &&
+    sizeof(((struct acpi_battery_energy_pair *)0)->remaining_mwh) == 8,
+    "paired energy sum widths");
+_Static_assert(sizeof(((struct acpi_battery_energy_pair *)0)->percent) == 1,
+    "paired percentage width");
 C_TYPES
 
 compile_target()

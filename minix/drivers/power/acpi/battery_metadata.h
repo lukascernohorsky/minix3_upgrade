@@ -74,4 +74,15 @@ struct acpi_battery_power_magnitude {
 struct acpi_battery_power_magnitude acpi_battery_present_power(
     const struct acpi_battery_metadata *battery);
 
+/* Weighted diagnostic for two independently identified rechargeable packs,
+ * both reporting energy (mWh). Caller establishes identity and freshness. */
+struct acpi_battery_energy_pair {
+    bool known;
+    uint64_t last_full_mwh, remaining_mwh;
+    uint8_t percent;
+};
+struct acpi_battery_energy_pair acpi_battery_energy_pair_summary(
+    const struct acpi_battery_metadata *first,
+    const struct acpi_battery_metadata *second);
+
 #endif

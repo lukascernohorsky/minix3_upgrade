@@ -168,3 +168,33 @@ acpi_battery_present_power(const struct acpi_battery_metadata *battery)
     power.known = true;
     return power;
 }
+
+static bool
+battery_energy_known(const struct acpi_battery_metadata *battery)
+{
+    return battery && battery->unit == ACPI_BATTERY_MWH_MW &&
+        battery->last_full.known && battery->remaining.known &&
+        battery->last_full.value != 0 &&
+        battery->remaining.value <= battery->last_full.value;
+}
+
+struct acpi_battery_energy_pair
+acpi_battery_energy_pair_summary(const struct acpi_battery_metadata *first,
+    const struct acpi_battery_metadata *second)
+{
+    struct acpi_battery_energy_pair value = { false, 0, 0, 0 };
+
+    if (first == second || !battery_energy_known(first) ||
+        !battery_energy_known(second))
+        return value;
+    value.last_full_mwh = (uint64_t)first->last_full.value +
+        second->last_full.value;
+    value.remaining_mwh = (uint64_t)first->remaining.value +
+        second->remaining.value;
+    /* Weighted energy total, not the mean of individual percentages.
+     * Two uint32_t values and multiplication by 100 fit uint64_t. */
+    value.percent = (uint8_t)(value.remaining_mwh * UINT64_C(100) /
+        value.last_full_mwh);
+    value.known = true;
+    return value;
+}
