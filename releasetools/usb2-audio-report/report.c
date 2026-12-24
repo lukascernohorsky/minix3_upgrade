@@ -7,6 +7,8 @@ struct profile {
 	const char *name;
 	const uint8_t *general, *format;
 	size_t format_size;
+	const uint8_t *feature;
+	size_t feature_size;
 };
 
 static const uint8_t stereo_general[] = {7, 0x24, 1, 2, 1, 1, 0};
@@ -19,10 +21,14 @@ static const uint8_t float_general[] = {7, 0x24, 1, 4, 2, 3, 0};
 static const uint8_t float_format[] = {14, 0x24, 2, 1, 2, 4, 32, 0,
 	0x80, 0xbb, 0, 0, 0x77, 1};
 
+static const uint8_t stereo_feature[] = {10, 0x24, 6, 5, 2, 1, 3, 2, 2, 0};
+static const uint8_t mono_feature[] = {9, 0x24, 6, 6, 3, 1, 1, 0, 0};
+static const uint8_t float_feature[] = {8, 0x24, 6, 7, 4, 1, 2, 0};
+
 static const struct profile profiles[] = {
-	{"stereo", stereo_general, stereo_format, sizeof(stereo_format)},
-	{"mono", mono_general, mono_format, sizeof(mono_format)},
-	{"float", float_general, float_format, sizeof(float_format)}
+	{"stereo", stereo_general, stereo_format, sizeof(stereo_format), stereo_feature, sizeof(stereo_feature)},
+	{"mono", mono_general, mono_format, sizeof(mono_format), mono_feature, sizeof(mono_feature)},
+	{"float", float_general, float_format, sizeof(float_format), float_feature, sizeof(float_feature)}
 };
 
 static const char *
@@ -53,7 +59,7 @@ print_nominal(const struct usb2_uac_type1_metadata *format, uint32_t hz,
 static void
 usage(FILE *stream)
 {
-	fprintf(stream, "Usage: usb2-audio-report [--nominal|--bounds] stereo|mono|float\n");
+	fprintf(stream, "Usage: usb2-audio-report [--nominal|--bounds|--controls] stereo|mono|float\n");
 }
 
 int
@@ -61,7 +67,7 @@ main(int argc, char **argv)
 {
 	const struct profile *selected = NULL;
 	const char *name;
-	int nominal = 0, bounds_only = 0;
+	int nominal = 0, bounds_only = 0, controls = 0;
 	struct usb2_uac_as_general general;
 	struct usb2_uac_type1_metadata format;
 	size_t i;
@@ -75,6 +81,9 @@ main(int argc, char **argv)
 		name = argv[2];
 	} else if (argc == 3 && !strcmp(argv[1], "--bounds")) {
 		bounds_only = 1;
+		name = argv[2];
+	} else if (argc == 3 && !strcmp(argv[1], "--controls")) {
+		controls = 1;
 		name = argv[2];
 	} else if (argc == 2) {
 		name = argv[1];
@@ -141,6 +150,25 @@ main(int argc, char **argv)
 		    (unsigned long)bounds.frame_bytes,
 		    (unsigned long long)bounds.min_bytes_per_second,
 		    (unsigned long long)bounds.max_bytes_per_second);
+	}
+	if (controls) {
+		struct usb2_uac_feature_metadata feature;
+
+		if (usb2_decode_uac_feature_metadata(selected->feature,
+		    selected->feature_size, &feature) != USB2_OK)
+			return 1;
+		printf("Advertised Feature Unit ID: %u, source ID: %u\n",
+		    (unsigned)feature.unit_id, (unsigned)feature.source_id);
+		printf("Advertised master controls: mute=%s volume=%s\n",
+		    feature.master_controls & USB2_UAC_FEATURE_MUTE ? "yes" : "no",
+		    feature.master_controls & USB2_UAC_FEATURE_VOLUME ? "yes" : "no");
+		printf("Advertised logical channel control entries: %u\n",
+		    (unsigned)feature.channels);
+		for (i = 0; i < feature.channels; i++)
+			printf("Advertised channel %u controls: mute=%s volume=%s\n",
+			    (unsigned)i + 1U,
+			    feature.channel_controls[i] & USB2_UAC_FEATURE_MUTE ? "yes" : "no",
+			    feature.channel_controls[i] & USB2_UAC_FEATURE_VOLUME ? "yes" : "no");
 	}
 	puts("Synthetic descriptor metadata only; not measured hardware state.");
 	return 0;

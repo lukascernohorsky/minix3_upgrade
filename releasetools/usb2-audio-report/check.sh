@@ -55,7 +55,7 @@ Synthetic descriptor metadata only; not measured hardware state." ]
 [ "$("$report" --bounds float)" = "$prefix
 Nominal payload bounds: 8 bytes/frame, 384000 - 768000 bytes/s
 Synthetic descriptor metadata only; not measured hardware state." ]
-[ "$("$report" --help)" = 'Usage: usb2-audio-report [--nominal|--bounds] stereo|mono|float' ]
+[ "$("$report" --help)" = 'Usage: usb2-audio-report [--nominal|--bounds|--controls] stereo|mono|float' ]
 if "$report" --nominal unknown >/dev/null 2>&1; then
     exit 1
 else
@@ -66,4 +66,24 @@ if "$report" --invalid stereo >/dev/null 2>&1; then
 else
     [ "$?" -eq 2 ]
 fi
+for profile in stereo mono float; do
+    default=$("$report" "$profile" | sed '$d')
+    case "$profile" in
+        stereo) extra="Advertised Feature Unit ID: 5, source ID: 2
+Advertised master controls: mute=yes volume=yes
+Advertised logical channel control entries: 2
+Advertised channel 1 controls: mute=no volume=yes
+Advertised channel 2 controls: mute=no volume=yes";;
+        mono) extra="Advertised Feature Unit ID: 6, source ID: 3
+Advertised master controls: mute=yes volume=no
+Advertised logical channel control entries: 1
+Advertised channel 1 controls: mute=no volume=no";;
+        float) extra="Advertised Feature Unit ID: 7, source ID: 4
+Advertised master controls: mute=no volume=yes
+Advertised logical channel control entries: 0";;
+    esac
+    [ "$("$report" --controls "$profile")" = "$default
+$extra
+Synthetic descriptor metadata only; not measured hardware state." ]
+done
 echo 'USB2 offline audio metadata report CLI passed'
