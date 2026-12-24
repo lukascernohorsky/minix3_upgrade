@@ -10,3 +10,6 @@ wchar_t *(*const libc_wsearch_test_array)(const wchar_t *, wchar_t, size_t) = wm
 int (*const libc_wsearch_test_compare)(const wchar_t *, const wchar_t *, size_t) = wmemcmp;
 int (*const libc_wsearch_test_strcmp)(const wchar_t *, const wchar_t *) = wcscmp;
 int (*const libc_wsearch_test_strncmp)(const wchar_t *, const wchar_t *, size_t) = wcsncmp;
+size_t (*const libc_wsearch_test_strlen)(const wchar_t *) = wcslen;
+size_t (*const libc_wsearch_test_span)(const wchar_t *, const wchar_t *) = wcsspn;
+wchar_t *(*const libc_wsearch_test_substr)(const wchar_t *, const wchar_t *) = wcsstr;
