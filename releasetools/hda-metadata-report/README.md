@@ -58,3 +58,9 @@ reports an unknown source because the widget override observation is
 unavailable. The pair `- -` means unavailable; an observed zero word is
 different. Non-converter widgets report unknown. These are illustrative
 inputs, not hardware measurements or stream configuration.
+
+
+Use `./hda-metadata-report amp 80033f3f` for illustrative gain metadata.
+Bounds are quarter-decibel units relative to an advertised zero-dB
+position; a single fixed level is not evidence of absolute gain.
+No live device is queried or adjusted.

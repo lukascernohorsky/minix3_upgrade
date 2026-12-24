@@ -207,3 +207,21 @@ hda_metadata_amp(uint32_t capabilities_word)
     result.mute_capable = (capabilities_word & UINT32_C(0x80000000)) != 0;
     return result;
 }
+
+
+struct hda_amp_gain_bounds
+hda_metadata_amp_bounds(const struct hda_amp_metadata *amp)
+{
+    struct hda_amp_gain_bounds result = {0};
+
+    if (!amp || amp->level_count < 2 || amp->level_count > 128 ||
+        !amp->step_quarter_db || amp->step_quarter_db > 128 ||
+        amp->zero_db_offset >= amp->level_count)
+        return result;
+    result.min_quarter_db = (int16_t)(-(int32_t)amp->zero_db_offset *
+        amp->step_quarter_db);
+    result.max_quarter_db = (int16_t)(((int32_t)amp->level_count - 1 -
+        amp->zero_db_offset) * amp->step_quarter_db);
+    result.known = true;
+    return result;
+}

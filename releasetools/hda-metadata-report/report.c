@@ -194,13 +194,35 @@ print_converter(uint32_t cap, struct hda_format_observation group,
     print_format_metadata(&value.format);
 }
 
+static void
+print_amp(uint32_t word)
+{
+    const struct hda_amp_metadata amp = hda_metadata_amp(word);
+    const struct hda_amp_gain_bounds bounds = hda_metadata_amp_bounds(&amp);
+
+    printf("Amplifier advertised levels: %u\n", (unsigned)amp.level_count);
+    printf("Advertised step (quarter dB): %u\n", (unsigned)amp.step_quarter_db);
+    printf("Advertised zero-dB offset: %u\n", (unsigned)amp.zero_db_offset);
+    printf("Advertised mute capability: %s\n", amp.mute_capable ? "yes" : "no");
+    if (bounds.known)
+        printf("Nominal gain bounds (quarter dB): %d - %d\n",
+            (int)bounds.min_quarter_db, (int)bounds.max_quarter_db);
+    else if (amp.level_count == 1)
+        puts("Nominal gain bounds: unavailable (fixed gain)");
+    else
+        puts("Nominal gain bounds: unavailable");
+}
+
 int
 main(int argc, char **argv)
 {
     uint32_t first, second;
     struct hda_format_observation group, widget;
 
-    if (argc == 3 && strcmp(argv[1], "pin") == 0 &&
+    if (argc == 3 && strcmp(argv[1], "amp") == 0 &&
+        parse_word(argv[2], &first))
+        print_amp(first);
+    else if (argc == 3 && strcmp(argv[1], "pin") == 0 &&
         parse_word(argv[2], &first))
         print_pin(first);
     else if (argc == 4 && strcmp(argv[1], "format") == 0 &&
@@ -225,6 +247,7 @@ main(int argc, char **argv)
         print_widget(first);
     else {
         fprintf(stderr, "usage: hda-metadata-report pin HEXWORD\n"
+            "       hda-metadata-report amp CAP_HEXWORD\n"
             "       hda-metadata-report format PCM_HEXWORD STREAM_HEXWORD\n"
             "       hda-metadata-report converter CAP GROUP_PCM GROUP_STREAM WIDGET_PCM WIDGET_STREAM\n"
             "Use - - for an unavailable converter format observation.\n"

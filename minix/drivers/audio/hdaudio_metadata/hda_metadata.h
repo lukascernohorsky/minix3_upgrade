@@ -135,4 +135,12 @@ struct hda_amp_metadata {
 };
 struct hda_amp_metadata hda_metadata_amp(uint32_t capabilities_word);
 
+/* Nominal absolute bounds require a multi-level advertised gain range
+ * with a valid zero-dB position. Fixed gain does not imply zero dB. */
+struct hda_amp_gain_bounds {
+    bool known;
+    int16_t min_quarter_db, max_quarter_db;
+};
+struct hda_amp_gain_bounds hda_metadata_amp_bounds(const struct hda_amp_metadata *);
+
 #endif

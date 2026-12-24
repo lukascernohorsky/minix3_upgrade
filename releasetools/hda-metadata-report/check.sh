@@ -113,4 +113,18 @@ if "$report" converter 00030105 0 0 - >/dev/null 2>&1; then
 else
     [ "$?" -eq 2 ]
 fi
+expected='Amplifier advertised levels: 64
+Advertised step (quarter dB): 4
+Advertised zero-dB offset: 63
+Advertised mute capability: yes
+Nominal gain bounds (quarter dB): -252 - 0
+Offline supplied values only; not measured hardware state.'
+[ "$("$report" amp 80033f3f)" = "$expected" ]
+expected='Amplifier advertised levels: 1
+Advertised step (quarter dB): 1
+Advertised zero-dB offset: 0
+Advertised mute capability: no
+Nominal gain bounds: unavailable (fixed gain)
+Offline supplied values only; not measured hardware state.'
+[ "$("$report" amp 0)" = "$expected" ]
 echo 'HDA offline metadata report CLI passed'

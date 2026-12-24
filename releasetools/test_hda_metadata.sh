@@ -62,6 +62,8 @@ _Static_assert(sizeof(((struct hda_format_observation *)0)->stream_word) == 4, "
 _Static_assert(sizeof(((struct hda_amp_metadata *)0)->zero_db_offset) == 1, "amp offset width");
 _Static_assert(sizeof(((struct hda_amp_metadata *)0)->level_count) == 1, "amp count width");
 _Static_assert(sizeof(((struct hda_amp_metadata *)0)->step_quarter_db) == 1, "amp step width");
+_Static_assert(sizeof(((struct hda_amp_gain_bounds *)0)->min_quarter_db) == 2, "amp lower gain width");
+_Static_assert(sizeof(((struct hda_amp_gain_bounds *)0)->max_quarter_db) == 2, "amp upper gain width");
 C_TYPES
 
 compile_target()

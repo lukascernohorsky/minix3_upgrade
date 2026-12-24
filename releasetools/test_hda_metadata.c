@@ -172,6 +172,23 @@ main(void)
         assert(amp.zero_db_offset == 64 && amp.level_count == 128 &&
             amp.step_quarter_db == 128 && !amp.mute_capable);
     }
+    {
+        struct hda_amp_metadata amp = hda_metadata_amp(0x80033f3fU);
+        struct hda_amp_gain_bounds bounds = hda_metadata_amp_bounds(&amp);
+        assert(bounds.known && bounds.min_quarter_db == -252 && bounds.max_quarter_db == 0);
+        amp = hda_metadata_amp(0x00010f00U);
+        bounds = hda_metadata_amp_bounds(&amp);
+        assert(bounds.known && bounds.min_quarter_db == 0 && bounds.max_quarter_db == 30);
+        amp = hda_metadata_amp(0x00030f07U);
+        bounds = hda_metadata_amp_bounds(&amp);
+        assert(bounds.known && bounds.min_quarter_db == -28 && bounds.max_quarter_db == 32);
+        amp = hda_metadata_amp(0);
+        bounds = hda_metadata_amp_bounds(&amp);
+        assert(!bounds.known);
+        amp = hda_metadata_amp(0x007f7f40U);
+        bounds = hda_metadata_amp_bounds(&amp);
+        assert(bounds.known && bounds.min_quarter_db == -8192 && bounds.max_quarter_db == 8064);
+    }
     puts("HDA codec, function group, widget, format, pin and amplifier metadata passed");
     return 0;
 }
