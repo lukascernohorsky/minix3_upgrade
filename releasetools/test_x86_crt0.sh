@@ -41,6 +41,8 @@ require_stream_object_size()
     fi
 }
 
+sh releasetools/test_minix_errno_table.sh
+
 for bits in 32 64; do
     case "$bits" in
       32) model=i386; ldmodel=elf_i386; machine="Intel 80386"; width=4 ;;
@@ -790,6 +792,59 @@ EOF
     "${READELF:-readelf}" -n "$work/locale-program.$bits.o" > "$work/notes"
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits native locale data and query partial link"
+
+    # Resolve the current-locale reference to the actual checked-in
+    # historical public error table without changing its size or messages.
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+        -isystem "$builtin_inc" -Ilib/libc/include -c lib/libc/gen/errlist.c \
+        -o "$work/libc-errlist.$bits.o"
+    check_object "$work/libc-errlist.$bits.o"
+    cat > "$work/errno-table-client.c" <<'EOF'
+#include <errno.h>
+
+const char *
+ordinary_errno_message(void)
+{
+    return sys_errlist[EINVAL];
+}
+
+int
+ordinary_errno_count(void)
+{
+    return sys_nerr;
+}
+EOF
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -isystem "$builtin_inc" \
+        -c "$work/errno-table-client.c" -o "$work/errno-table-client.$bits.o"
+    check_object "$work/errno-table-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/errno-table-client.$bits.o" > "$work/errno-table-imports"
+    for sym in __sys_errlist14 __sys_nerr14; do
+        require_stream_symbol "$work/errno-table-imports" U "$sym"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/locale-program.$bits.o" \
+        "$work/libc-errlist.$bits.o" "$work/errno-table-client.$bits.o" \
+        -o "$work/errno-table-program.$bits.o"
+    check_object "$work/errno-table-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/errno-table-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init ordinary_errno_message ordinary_errno_count; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    require_stream_symbol "$work/symbols" D __sys_errlist14
+    require_stream_symbol "$work/symbols" R __sys_nerr14
+    "${READELF:-readelf}" -sW "$work/errno-table-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" __sys_nerr14 4
+    require_stream_object_size "$work/elf-symbols" __sys_errlist14 "$width"
+    require_stream_object_size "$work/elf-symbols" errlist "$((99 * width))"
+    require_stream_object_size "$work/elf-symbols" stream_offset_layout 8
+    for sym in environ optarg __cleanup stream_size_layout locale_handle_layout; do
+        require_stream_object_size "$work/elf-symbols" "$sym" "$width"
+    done
+    for sym in _exit malloc realloc free _read write _lseek close __dtoa _DefaultRuneLocale; do
+        require_stream_symbol "$work/symbols" U "$sym"
+    done
+    "${READELF:-readelf}" -n "$work/errno-table-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native historical errno table and locale partial link"
 
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \

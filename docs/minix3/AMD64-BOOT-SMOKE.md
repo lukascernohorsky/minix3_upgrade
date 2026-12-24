@@ -761,3 +761,16 @@ existing startup globals are checked at the target pointer width.
 Character conversion/default rune tables, error strings, number
 conversion, allocator and file operations are still external.
 This is a compile/link qualification, not an executed locale test.
+
+The next partial link adds the actual checked-in `lib/libc/gen/errlist.c`
+and a typed caller of the public error table/count. The separate
+`sh releasetools/test_minix_errno_table.sh` verifies that the standard
+96 positive MINIX errno messages match the target header and that the
+historical 99-entry table (including 0, 97 and 98) is unchanged.
+Both ELF models verify the exported error-count integer, error-list
+pointer and table size, plus the still-external native dependencies
+and MINIX note. This qualifies the existing libc data, not a guest
+execution or a new interpretation of service-internal statuses.
+The historic AWK generator is used by other build paths; regenerating
+their outputs and deciding their separate mapping is not part of this
+partial-link qualification.

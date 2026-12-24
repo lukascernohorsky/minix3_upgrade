@@ -748,3 +748,15 @@ locale handle a existující startovací proměnné odpovídají šířce
 cílového ukazatele. Konverze znaků, výchozí rune tabulka, chybové
 texty, konverze čísel, alokátor a souborové operace zůstávají externí.
 Jde o kontrolu překladu a linku, nikoli o běh locale v MINIXu.
+
+Následující částečný link přidává skutečný uložený soubor
+`lib/libc/gen/errlist.c` a typovaného klienta veřejné tabulky/počtu
+chyb. Samostatný `sh releasetools/test_minix_errno_table.sh` ověřuje
+shodu 96 standardních kladných hodnot errno s cílovou hlavičkou
+a zachování historické tabulky 99 položek (včetně 0, 97 a 98).
+Oba ELF modely ověří celočíselný počet, ukazatel, velikost tabulky,
+externí nativní závislosti a ELF poznámku MINIXu. Kvalifikuje se
+existující libc data, nikoli běh hostovaného systému ani nová
+interpretace interních stavů služeb. Historický AWK generátor
+používají i jiné sestavovací cesty; jejich regenerace a mapování
+nejsou součástí tohoto částečného linku.
