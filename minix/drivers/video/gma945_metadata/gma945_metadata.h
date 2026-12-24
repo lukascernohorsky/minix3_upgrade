@@ -39,4 +39,17 @@ bool gma945_linear_geometry(uint32_t width, uint32_t height,
     uint8_t bits_per_pixel, uint32_t stride_bytes,
     struct gma945_linear_geometry *out);
 
+enum gma945_pixel_format {
+    GMA945_PIXEL_RGB565,
+    GMA945_PIXEL_XRGB8888
+};
+/* Logical pixel word only; no byte-order or hardware-mode assertion. */
+struct gma945_pixel_layout {
+    uint8_t bits_per_pixel, red_shift, green_shift, blue_shift;
+    uint8_t red_bits, green_bits, blue_bits;
+    uint32_t red_mask, green_mask, blue_mask, unused_mask;
+};
+bool gma945_pixel_layout(enum gma945_pixel_format format,
+    struct gma945_pixel_layout *out);
+
 #endif

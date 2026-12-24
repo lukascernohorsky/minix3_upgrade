@@ -119,3 +119,28 @@ gma945_linear_geometry(uint32_t width, uint32_t height,
     *out = value;
     return true;
 }
+
+bool
+gma945_pixel_layout(enum gma945_pixel_format format,
+    struct gma945_pixel_layout *out)
+{
+    struct gma945_pixel_layout value;
+    if (!out)
+        return false;
+    switch (format) {
+    case GMA945_PIXEL_RGB565:
+        value = (struct gma945_pixel_layout){
+            16, 11, 5, 0, 5, 6, 5, 0xf800, 0x07e0, 0x001f, 0
+        };
+        break;
+    case GMA945_PIXEL_XRGB8888:
+        value = (struct gma945_pixel_layout){
+            32, 16, 8, 0, 8, 8, 8, 0x00ff0000, 0x0000ff00, 0x000000ff, 0xff000000
+        };
+        break;
+    default:
+        return false;
+    }
+    *out = value;
+    return true;
+}
