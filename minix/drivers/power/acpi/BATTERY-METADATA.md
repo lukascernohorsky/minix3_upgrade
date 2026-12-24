@@ -47,6 +47,14 @@ Actual rate, charge limits and taper may vary. This is local diagnostic
 arithmetic using the ACPI 6.5 chapter 10 scalar units, not an ACPI
 charging-time operation, request, alarm, or power policy.
 
+The historical last-full/design capacity ratio uses a separately supplied
+design-capacity observation in the same known unit system. It is
+independent of remaining capacity and flow: unknown or zero design
+capacity does not yield a ratio, known zero last-full capacity yields
+zero, and observations above 100 percent are retained without clamping.
+This truncated historical comparison is not a battery health guarantee,
+remaining-life estimate or power policy.
+
 Independent implementation follows the factual scalar fields in
 [ACPI specification 6.5 chapter 10](https://uefi.org/specs/ACPI/6.5/10_Power_Source_and_Power_Meter_Devices.html)
 and was cross-checked against pinned

@@ -124,3 +124,23 @@ acpi_battery_nominal_charge(const struct acpi_battery_metadata *battery)
     value.known = true;
     return value;
 }
+
+struct acpi_battery_capacity_ratio
+acpi_battery_last_full_design_ratio(const struct acpi_battery_metadata *battery,
+    enum acpi_battery_unit design_unit, uint32_t design_raw)
+{
+    struct acpi_battery_capacity_ratio ratio = { false, 0 };
+    struct acpi_battery_value design;
+
+    if (!battery || (design_unit != ACPI_BATTERY_MWH_MW &&
+        design_unit != ACPI_BATTERY_MAH_MA) || battery->unit != design_unit ||
+        !battery->last_full.known)
+        return ratio;
+    design = battery_value(design_raw, true);
+    if (!design.known || design.value == 0)
+        return ratio;
+    ratio.percent = (uint64_t)battery->last_full.value * UINT64_C(100) /
+        design.value;
+    ratio.known = true;
+    return ratio;
+}

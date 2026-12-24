@@ -47,6 +47,8 @@ _Static_assert(sizeof(((struct acpi_battery_metadata *)0)->percent) == 1,
     "percentage width");
 _Static_assert(sizeof(((struct acpi_battery_duration *)0)->seconds) == 8,
     "nominal discharge seconds width");
+_Static_assert(sizeof(((struct acpi_battery_capacity_ratio *)0)->percent) == 8,
+    "full/design ratio width");
 C_TYPES
 
 compile_target()

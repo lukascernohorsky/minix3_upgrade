@@ -54,4 +54,15 @@ struct acpi_battery_duration acpi_battery_nominal_discharge(
 struct acpi_battery_duration acpi_battery_nominal_charge(
     const struct acpi_battery_metadata *battery);
 
+/* Diagnostic historical full/design capacity ratio, truncated to percent.
+ * The caller establishes the design observation's origin and units.
+ * A value above 100 is retained; not a battery health decision. */
+struct acpi_battery_capacity_ratio {
+    bool known;
+    uint64_t percent;
+};
+struct acpi_battery_capacity_ratio acpi_battery_last_full_design_ratio(
+    const struct acpi_battery_metadata *battery,
+    enum acpi_battery_unit design_unit, uint32_t design_raw);
+
 #endif

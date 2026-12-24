@@ -10,6 +10,7 @@ main(void)
     };
     struct acpi_battery_metadata battery;
     struct acpi_battery_duration duration;
+    struct acpi_battery_capacity_ratio ratio;
 
     battery = acpi_battery_normalize(&observations);
     assert(battery.unit == ACPI_BATTERY_MAH_MA);
@@ -20,6 +21,18 @@ main(void)
     assert(battery.voltage.known && battery.voltage.value == 11200);
     assert(battery.critical_known && !battery.critical);
     assert(battery.percent_known && battery.percent == 75);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, 5200);
+    assert(ratio.known && ratio.percent == 84);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, 4400);
+    assert(ratio.known && ratio.percent == 100);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, 4000);
+    assert(ratio.known && ratio.percent == 110);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MWH_MW, 5200);
+    assert(!ratio.known);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, UINT32_MAX);
+    assert(!ratio.known);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, 0);
+    assert(!ratio.known);
     duration = acpi_battery_nominal_discharge(&battery);
     assert(duration.known && duration.seconds == 13976);
     duration = acpi_battery_nominal_charge(&battery);
@@ -39,6 +52,10 @@ main(void)
     assert(battery.unit == ACPI_BATTERY_MWH_MW && battery.flow == ACPI_BATTERY_CHARGING);
     assert(battery.present_rate.known && battery.present_rate.value == 12000);
     assert(battery.percent_known && battery.percent == 80);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MWH_MW, 62500);
+    assert(ratio.known && ratio.percent == 80);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MAH_MA, 62500);
+    assert(!ratio.known);
     duration = acpi_battery_nominal_charge(&battery);
     assert(duration.known && duration.seconds == 3000);
     duration = acpi_battery_nominal_discharge(&battery);
@@ -108,6 +125,8 @@ main(void)
     assert(battery.unit == ACPI_BATTERY_UNIT_UNKNOWN);
     assert(!battery.last_full.known && !battery.remaining.known &&
         !battery.present_rate.known && !battery.percent_known);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MWH_MW, 62500);
+    assert(!ratio.known);
     assert(battery.voltage.known && battery.voltage.value == 11200);
     duration = acpi_battery_nominal_discharge(&battery);
     assert(!duration.known);
@@ -119,6 +138,8 @@ main(void)
     battery = acpi_battery_normalize(&observations);
     assert(battery.remaining.known && !battery.last_full.known &&
         !battery.percent_known);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MWH_MW, 62500);
+    assert(!ratio.known);
     /* Last-full capacity is needed for percentage, not a drain estimate. */
     duration = acpi_battery_nominal_discharge(&battery);
     assert(duration.known && duration.seconds == 7200);
@@ -134,6 +155,11 @@ main(void)
     battery = acpi_battery_normalize(&observations);
     duration = acpi_battery_nominal_charge(&battery);
     assert(!duration.known);
-    puts("ACPI battery ordinary observations and nominal charge/discharge estimates passed");
+    observations.last_full = 0;
+    observations.remaining = 0;
+    battery = acpi_battery_normalize(&observations);
+    ratio = acpi_battery_last_full_design_ratio(&battery, ACPI_BATTERY_MWH_MW, 50000);
+    assert(ratio.known && ratio.percent == 0);
+    puts("ACPI battery ordinary observations, nominal estimates and full/design ratio passed");
     return 0;
 }
