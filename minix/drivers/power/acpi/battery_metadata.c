@@ -144,3 +144,27 @@ acpi_battery_last_full_design_ratio(const struct acpi_battery_metadata *battery,
     ratio.known = true;
     return ratio;
 }
+
+struct acpi_battery_power_magnitude
+acpi_battery_present_power(const struct acpi_battery_metadata *battery)
+{
+    struct acpi_battery_power_magnitude power = { false, 0 };
+
+    if (!battery || !battery->present_rate.known)
+        return power;
+    switch (battery->unit) {
+    case ACPI_BATTERY_MWH_MW:
+        power.microwatts = (uint64_t)battery->present_rate.value * UINT64_C(1000);
+        break;
+    case ACPI_BATTERY_MAH_MA:
+        if (!battery->voltage.known)
+            return power;
+        power.microwatts = (uint64_t)battery->present_rate.value *
+            battery->voltage.value;
+        break;
+    default:
+        return power;
+    }
+    power.known = true;
+    return power;
+}

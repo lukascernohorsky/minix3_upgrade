@@ -12,8 +12,8 @@ power-state transition. Caller must independently establish battery
 presence, value freshness, and absolute-capacity rechargeable battery
 semantics. Percentage-only primary battery reporting is not handled.
 
-Energy and charge units stay distinct (mWh/mW and mAh/mA); no conversion
-between the two is inferred. Voltage is independently measured in mV.
+Energy and charge capacity units stay distinct (mWh and mAh); no capacity
+conversion between the two is inferred. Voltage is independently measured in mV.
 Known zero differs from unknown. Out-of-range and unknown observations
 remain unreported. The basic battery flow can be idle, charging,
 discharging or unknown; critical is an independent observation, not an
@@ -54,6 +54,13 @@ capacity does not yield a ratio, known zero last-full capacity yields
 zero, and observations above 100 percent are retained without clamping.
 This truncated historical comparison is not a battery health guarantee,
 remaining-life estimate or power policy.
+
+The present-power magnitude helper reports microwatts from a known
+present rate in mW, or from same-snapshot mA and known mV observations.
+It preserves known zero and does not infer a signed flow, battery
+presence or energy capacity. A missing voltage is relevant only for
+the current-based observation. This is diagnostic arithmetic, not
+an additional hardware measurement or a power-control decision.
 
 Independent implementation follows the factual scalar fields in
 [ACPI specification 6.5 chapter 10](https://uefi.org/specs/ACPI/6.5/10_Power_Source_and_Power_Meter_Devices.html)
