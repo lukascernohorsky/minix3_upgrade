@@ -190,3 +190,8 @@ It does not change the Ubuntu end-to-end workflow.
 The `preflight` scope on both hosts tests the shell and real native
 C/C++ ELF64 executables. It is not a MINIX build; bootstrap and later
 stages are separate gates.
+
+The Elantech component in the offline preflight also executes
+`elantech-report` on illustrative fixed profiles in normal and UBSan
+modes; it checks target ELF32/ELF64 report links when headers are
+available. No touchpad or motion events are involved.

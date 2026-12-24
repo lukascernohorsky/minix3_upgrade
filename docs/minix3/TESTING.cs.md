@@ -190,3 +190,8 @@ Nemění koncové testy na Ubuntu.
 Úroveň `preflight` na obou hostech testuje shell a skutečné nativní C/C++
 programy ELF64. Nejde o sestavení MINIXu; bootstrap a další fáze jsou
 samostatné kontroly.
+
+Kontrola Elantech v offline předtestu také spouští `elantech-report`
+s pevnými názornými profily v běžném režimu a s UBSan. Pokud jsou
+dostupné hlavičky, prověří částečný link cílových ELF32/ELF64 objektů.
+Touchpad ani pohybové události se nepoužívají.

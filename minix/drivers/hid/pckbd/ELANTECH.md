@@ -62,3 +62,12 @@ the native structs as wire-format or IPC ABI.
 Future stages: confirm physical firmware, choose the correct protocol,
 design bounded frame assembly and verify raw calibration bounds, then qualify opt-in
 hardware interaction and input-event translation on the physical machine.
+
+The separate developer utility `releasetools/elantech-report` describes
+three fixed illustrative old/new/scroll observation profiles using the
+same core. It reports raw/calibrated positions and the difference
+between independently supplied positions when available, not motion
+events or a physical calibration. The component test checks exact
+console output on the host and compiles/partially links target ELF32
+and ELF64 objects in UP/SMP modes when both header trees are available.
+No PS/2 device or input service is accessed.

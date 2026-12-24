@@ -30,6 +30,10 @@ esac
     -o "$work/test"
 LC_ALL=C "${READELF:-readelf}" -h "$work/test" | grep -Eq 'Class:[[:space:]]+ELF64'
 "$work/test"
+"${CC:-cc}" -m64 -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Wformat=2 "$@" \
+    -I"$core" "$core/elantech_legacy.c" releasetools/elantech-report/report.c \
+    -o "$work/report"
+sh releasetools/elantech-report/check.sh "$work/report"
 
 cat > "$work/types.c" <<'C_TYPES'
 #include "elantech_legacy.h"
@@ -81,18 +85,28 @@ compile_target()
     for mode in up smp; do
         set --
         [ "$mode" != smp ] || set -- -DCONFIG_SMP -DCONFIG_MAX_CPUS=8
-        for source in "$core/elantech_legacy.c" "$work/types.c"; do
+        for source in "$core/elantech_legacy.c" "$work/types.c" releasetools/elantech-report/report.c; do
             object="$work/$bits-$mode-${source##*/}.o"
             "${CC:-cc}" -m"$bits" -O2 -std=gnu99 -ffreestanding -fno-builtin \
                 -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
                 -DEXPECT_BITS="$bits" "$@" \
                 -I"$core" -I"$inc" -I"$tree/minix/include" -I"$tree/include" -I"$tree/sys" \
                 -Wall -Wextra -Werror -Wmissing-prototypes -Wstrict-prototypes \
-                -Wshadow -Wcast-qual -c "$source" -o "$object"
+                -Wshadow -Wcast-qual -Wformat=2 -c "$source" -o "$object"
             LC_ALL=C "${READELF:-readelf}" -h "$object" | grep -Eq "Class:[[:space:]]+ELF$bits"
             LC_ALL=C "${READELF:-readelf}" -h "$object" | grep -Eq "Machine:[[:space:]]+$machine"
         done
-        echo "Production-header Elantech legacy $sysarch $mode ELF$bits object and field widths passed"
+        case "$bits" in 32) ldmodel=elf_i386;; 64) ldmodel=elf_x86_64;; esac
+        "${LD:-ld}" -m "$ldmodel" -r "$work/$bits-$mode-elantech_legacy.c.o" \
+            "$work/$bits-$mode-report.c.o" -o "$work/$bits-$mode-report-linked.o"
+        LC_ALL=C "${READELF:-readelf}" -h "$work/$bits-$mode-report-linked.o" |
+            grep -Eq "Class:[[:space:]]+ELF$bits"
+        "${NM:-nm}" -u "$work/$bits-$mode-report-linked.o" > "$work/imports"
+        if grep -Eq 'elantech_legacy_' "$work/imports"; then
+            echo 'Unresolved Elantech metadata report helper' >&2
+            exit 1
+        fi
+        echo "Production-header Elantech legacy $sysarch $mode ELF$bits object, field widths and report link passed"
     done
 )
 compile_target "$PWD" 32 i386 i386
