@@ -1426,6 +1426,7 @@ minix_target_check()
 		    minix/include/arch/x86_64/include/ipcconst.h \
 		    minix/lib/libsys/arch/x86_64/Makefile.inc \
 		    minix/lib/libc/arch/x86_64/Makefile.inc \
+		    minix/lib/libc/arch/x86_64/sys/Makefile.inc \
 		    sys/arch/amd64/include
 		do
 			[ -e "${TOP}/${component}" ] ||

@@ -770,3 +770,30 @@ viditelnost a velikost dle cílové deklarace `_RuneLocale`, nativní
 poznámku. Skutečný poskytovatel konverze citrus, znakové tabulky C,
 konverze čísel, alokátor a souborové operace zůstávají externí.
 Nejde o kvalifikaci běhu konverze znaků ani nativního hostovaného systému.
+
+## Předpoklad plného buildu: strojová část libc MINIXu
+
+Kontrola připravenosti stále odmítá plné sestavení nástrojů a systému
+pro amd64, ale první chybějící architekturní manifest libc nyní obsahuje
+skutečný nativní kód: `minix/lib/libc/arch/x86_64/Makefile.inc`.
+Jednotka `cpu_helpers.c` poskytuje běžné uživatelské dotazy CPUID,
+historickou třídu procesoru, příznaky procesoru a dvě 32bitové poloviny
+čítače cyklů. Pomocná funkce rámce zásobníku vrací nativní šířku adresy.
+Společná funkce čítače již nepotřebuje souborové hlavičky. Nevytváří
+nativní vstup IPC, kontext signálu, volání jádra ani operaci zařízení.
+Nativní implementace neoznamuje staré selektory vstupu i386. Rozšíření
+VMware pro hostitelský čas zde není kvalifikováno.
+
+`sh releasetools/test_amd64_machine_libc.sh` sestaví nebo použije
+nativní hostitelský NetBSD make, vyhodnotí skutečný architekturní
+manifest, přeloží ELF64 zdroje, vytvoří archiv a relokovatelný objekt
+se šesti definovanými symboly. Zkontroluje i společnou hlavičku,
+funkci čítače a diagnostický zdroj jako i386 ELF32 a spustí běžné
+testy pozorování procesoru na hostiteli. Nejde o běh hostovaného
+MINIXu, kompletní libc ani plný cílový toolchain.
+
+Zbývá nativní manifest a linker skript jádra, hlavička stránkování
+VM, IPC konstanty, architekturní manifest libsys a manifest nativních
+systémových volání libc. Pouhá přítomnost souborů nestačí pro
+kvalifikaci. Kontrola plného buildu zůstává uzavřená, dokud nebude
+skutečně ověřeno jádro, VM, IPC a uživatelský systém.

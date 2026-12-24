@@ -814,3 +814,30 @@ firmware fails the job rather than skipping the smoke matrix. The
 prerequisite control-flow test uses local command fixtures; it does not
 install packages or run QEMU. The actual firmware and smoke matrix are
 still qualified by the separate QEMU job.
+
+## Native release prerequisite: MINIX machine libc helpers
+
+The source-controlled release gate still rejects native amd64 tools/release,
+but the first missing machine-specific libc build manifest now contains
+actual native code: `minix/lib/libc/arch/x86_64/Makefile.inc`. The
+`cpu_helpers.c` unit implements ordinary userland CPUID, the legacy processor
+class and feature queries, and the 32-bit halves of the cycle-counter result.
+The frame-pointer helper uses the native pointer width. The shared clock
+helper can compile without importing filesystem declarations. No native
+IPC entry selection, signal context, kernel invocation or device operation
+is enabled. The historical i386 entry selectors are not advertised by this
+native amd64 implementation. VMware's nonstandard host-time extension is
+not qualified here.
+
+Run `sh releasetools/test_amd64_machine_libc.sh`: it builds or reuses a native
+NetBSD host make, evaluates the real architecture/source manifest, compiles
+the actual ELF64 sources, archives and relocatably links all six symbols,
+checks the new shared header and clock/debug sources in i386 ELF32, and
+runs ordinary CPU-observation fixtures on the host. This is not a guest
+execution, complete libc, or full target toolchain build.
+
+Remaining tracked entry prerequisites include the native kernel make
+manifest and linker script, native VM page-table header, MINIX IPC
+constants, libsys architecture manifest and the native libc syscall
+manifest. Presence alone does not qualify them; the full gate stays in
+place until the actual kernel, VM, IPC and userland are qualified.
