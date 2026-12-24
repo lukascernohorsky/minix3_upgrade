@@ -26,7 +26,7 @@ jobs:
           set -eu
           for script in test_x86_minix_clang_host.sh test_x86_crt0.sh \
             test_x86_native_libc_string_manifest.sh test_x86_native_compiler_rt_manifest.sh \
-            test_x86_native_arch_headers.sh \
+            test_x86_native_arch_headers.sh test_native_host_compat.sh \
             test_x86_llvm_tools_compare.sh build_x86_minix_binutils.sh; do
             test -s "releasetools/$script"
             sh -n "releasetools/$script"
@@ -44,6 +44,7 @@ jobs:
           sh buildmake.sh
           cd "$GITHUB_WORKSPACE"
           sh releasetools/test_x86_native_arch_headers.sh "$RUNNER_TEMP/minix-nbmake/nbmake"
+          sh releasetools/test_native_host_compat.sh "$RUNNER_TEMP/minix-nbmake/nbmake"
       - name: Build the verified MINIX-target Binutils pair
         shell: sh
         run: |
