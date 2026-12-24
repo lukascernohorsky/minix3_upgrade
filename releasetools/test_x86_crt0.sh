@@ -459,6 +459,97 @@ EOF
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits native stdio and diagnostic-output partial link"
 
+    # Add the actual stdio buffer, flush and stream-callback objects.
+    # sys/sys/Makefile installs this public header at /usr/include/fcntl.h;
+    # reproduce that mapping in the temporary target include view.
+    ln -s "$(pwd)/sys/sys/fcntl.h" "$work/inc$bits/fcntl.h"
+    for pair in stdio fvwrite wsetup wbuf fflush makebuf fwalk \
+        setvbuf setbuf fileno ferror clrerr feof; do
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/stdio \
+            -c "lib/libc/stdio/$pair.c" -o "$work/libc-$pair.$bits.o"
+        check_object "$work/libc-$pair.$bits.o"
+    done
+    cat > "$work/stream-client.c" <<'EOF'
+#include <stdio.h>
+#include <sys/types.h>
+
+/* Preserve the native public offset and size type contracts. */
+unsigned char stream_offset_layout[sizeof(off_t)];
+unsigned char stream_size_layout[sizeof(size_t)];
+
+int
+configure_stream(FILE *stream, char *buffer, size_t size)
+{
+    if (setvbuf(stream, buffer, _IOFBF, size) != 0)
+        return EOF;
+    if (fflush(stream) != 0)
+        return EOF;
+    return (fileno)(stream);
+}
+
+int
+read_stream_status(FILE *stream)
+{
+    /* Select the exported functions rather than the header fast macros. */
+    int status = (ferror)(stream) || (feof)(stream);
+    (clearerr)(stream);
+    return status;
+}
+
+void
+configure_default_buffer(FILE *stream, char buffer[BUFSIZ])
+{
+    setbuf(stream, buffer);
+}
+EOF
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -isystem "$builtin_inc" \
+        -c "$work/stream-client.c" -o "$work/stream-client.$bits.o"
+    check_object "$work/stream-client.$bits.o"
+    "${NM:-nm}" -u -P "$work/stream-client.$bits.o" > "$work/stream-imports"
+    for sym in setvbuf setbuf fflush fileno ferror feof clearerr; do
+        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/stream-imports"
+    done
+    "${LD:-ld}" -m "$ldmodel" -r "$work/stdio-program.$bits.o" \
+        "$work/libc-stdio.$bits.o" "$work/libc-fvwrite.$bits.o" \
+        "$work/libc-wsetup.$bits.o" "$work/libc-wbuf.$bits.o" \
+        "$work/libc-fflush.$bits.o" "$work/libc-makebuf.$bits.o" \
+        "$work/libc-fwalk.$bits.o" "$work/libc-setvbuf.$bits.o" \
+        "$work/libc-setbuf.$bits.o" "$work/libc-fileno.$bits.o" \
+        "$work/libc-ferror.$bits.o" "$work/libc-clrerr.$bits.o" \
+        "$work/libc-feof.$bits.o" "$work/stream-client.$bits.o" \
+        -o "$work/stream-program.$bits.o"
+    check_object "$work/stream-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/stream-program.$bits.o" > "$work/symbols"
+    for sym in main _libc_init fprintf vfprintf __sread __swrite \
+        __sseek __sclose __sfvwrite __swsetup __swbuf __sflush fflush \
+        __smakebuf __swhatbuf _fwalk setvbuf setbuf _fileno ferror \
+        feof clearerr configure_stream read_stream_status configure_default_buffer; do
+        awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    awk '$1=="fileno" && $2=="W" {ok=1} END {exit !ok}' "$work/symbols"
+    # Real target file operations, locale/number formatting and allocation
+    # still require native libc/kernel support; do not link host substitutes.
+    for sym in _exit malloc realloc free _read write _lseek close \
+        __fstat50 _isatty _snprintf _strtoi __dtoa _lc_global_locale; do
+        awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$work/symbols"
+    done
+    "${READELF:-readelf}" -sW "$work/stream-program.$bits.o" > "$work/elf-symbols"
+    awk '$8=="stream_offset_layout" && $3==8 && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' "$work/elf-symbols"
+    for sym in environ optarg __cleanup stream_size_layout; do
+        awk -v sym="$sym" -v width="$width" \
+            '$8==sym && $3==width && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' \
+            "$work/elf-symbols"
+    done
+    awk '
+        $8=="stdio_file_layout" && $4=="OBJECT" && $7!="UND" { size=$3 }
+        $8=="__sF" && $4=="OBJECT" && $7!="UND" { streams=$3 }
+        END { exit !(size>0 && streams==3*size) }
+    ' "$work/elf-symbols"
+    "${READELF:-readelf}" -n "$work/stream-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits native stdio stream buffering and callback partial link"
+
     if [ "$bits" = 32 ]; then
         compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -DMCRT0 \
             -c lib/csu/common/crt0-common.c -o "$work/gcrt0-common.32.o"

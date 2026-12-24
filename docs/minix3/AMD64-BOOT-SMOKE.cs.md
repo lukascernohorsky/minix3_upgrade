@@ -692,7 +692,23 @@ předchozího programu. Typovaný testovací klient odkazuje na tato
 veřejná rozhraní a slinkovaná tabulka standardních proudů musí mít
 velikost přesně tří cílových objektů `FILE` podle skutečné cílové
 hlavičky. Znovu se ověřují nativní šířky startovacích proměnných
-a ELF poznámka MINIXu. Obsluha proudů, závislosti lokalizace a
-formátování čísel, samotný alokátor a ukončení procesu zůstávají
-externími odkazy. Test nespouští inicializaci stdio ani skutečný
+a ELF poznámka MINIXu. V tomto linku stdio zůstávají obsluha
+proudů, závislosti lokalizace a formátování čísel, alokátor a
+ukončení procesu externími odkazy. Test nespouští inicializaci stdio ani skutečný
 výstup a nelinkuje hostitelskou libc.
+
+Následující krok přidává skutečné implementace zpětných volání
+proudů, vyrovnávacích pamětí a vyprázdnění stdio
+(`stdio.c`, `fvwrite.c`, `wsetup.c`, `wbuf.c`, `fflush.c`,
+`makebuf.c` a `fwalk.c`) spolu s existujícími funkcemi
+`setvbuf`, `setbuf`, `fileno`, `ferror`, `feof` a `clearerr`.
+Dočasný pohled na cílové hlavičky odpovídá instalaci `fcntl.h`
+podle `sys/sys/Makefile`. Částečný link u obou modelů propojí
+předchozí odkazy na obsluhu proudů a vyrovnávacích pamětí.
+Typovaný klient odkazuje na skutečné veřejné funkce místo stavových
+maker; `off_t` zůstává 64bitový a `size_t` odpovídá šířce
+cílového ukazatele. Znovu se ověří tabulka tří standardních proudů
+a ELF poznámka MINIXu. Operace se soubory vyžadující nativní systém,
+lokalizace a formátování čísel, alokace a ukončení procesu zůstávají
+externími odkazy. Kontrola překladu a linku neotevírá proudy
+ani neprovádí čtení, zápis či vyprázdnění.

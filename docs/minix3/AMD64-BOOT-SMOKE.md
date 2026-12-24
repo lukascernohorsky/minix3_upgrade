@@ -706,7 +706,22 @@ program in ELF32 and ELF64. A typed client references these public
 output interfaces, and the linked standard-stream table must contain
 exactly three target `FILE` objects, as measured from the real target
 header. The existing native-width startup globals and MINIX ELF note
-are rechecked. The stream backend, locale and number formatting
-dependencies, underlying allocator and process termination still
+are rechecked. In this stdio link, the stream backend, locale and number
+formatting dependencies, underlying allocator and process termination
 remain external. Neither stdio initialization nor actual output is
 executed by this check, and no host libc is linked.
+
+The following step adds the actual stdio stream callbacks, buffer and
+flush implementation (`stdio.c`, `fvwrite.c`, `wsetup.c`, `wbuf.c`,
+`fflush.c`, `makebuf.c` and `fwalk.c`), together with the existing
+`setvbuf`, `setbuf`, `fileno`, `ferror`, `feof` and `clearerr`
+functions. The temporary target include view reproduces the installed
+`fcntl.h` mapping from `sys/sys/Makefile`. The combined partial link
+in each model resolves the earlier stream callback and buffering
+imports. A typed client references the actual public functions rather
+than the status macros; `off_t` remains 64-bit and `size_t` follows
+target pointer width. The three-stream table and MINIX ELF note are
+rechecked. File operations requiring native system support,
+locale/number formatting, underlying allocation and process termination
+remain external. No stream is opened, read, written or flushed by
+these compilation and link checks.
