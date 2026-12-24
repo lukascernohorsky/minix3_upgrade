@@ -1321,6 +1321,59 @@ EOF_ROUND
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
     echo "PASS: ELF$bits actual libm fenv archive demand and weak-link contract"
 
+    # Resolve stdio's ordinary integer conversion dependency from the
+    # production stdlib manifest, preserving native intmax_t and long.
+    set --
+    for obj in strtoi strtou strtoimax strtoumax; do
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+            -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+            -Icommon/lib/libc/stdlib -c "common/lib/libc/stdlib/$obj.c" \
+            -o "$work/libc-int-$obj.$bits.o"
+        check_object "$work/libc-int-$obj.$bits.o"
+        set -- "$@" "$work/libc-int-$obj.$bits.o"
+    done
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+        -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+        -Icommon/lib/libc/stdlib -c lib/libc/stdlib/strtol.c -o "$work/libc-int-strtol.$bits.o"
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror -fPIC -D_LIBC \
+        -isystem "$builtin_inc" -Ilib/libc/include -Ilib/libc/locale \
+        -c lib/libc/gen/isctype.c -o "$work/libc-int-isctype.$bits.o"
+    check_object "$work/libc-int-strtol.$bits.o"
+    check_object "$work/libc-int-isctype.$bits.o"
+    cat > "$work/int-client.c" <<'EOF_INT'
+#include <stdlib.h>
+#include <inttypes.h>
+char integer_max_width[sizeof(intmax_t)];
+char integer_long_width[sizeof(long)];
+intmax_t ordinary_integer(void)
+{
+    int error;
+    return strtoi("42", NULL, 10, 0, 100, &error) +
+        (intmax_t)strtoumax("123", NULL, 10) + strtol("42", NULL, 10);
+}
+EOF_INT
+    compile -O2 -std=gnu99 -Wall -Wextra -Werror \
+        -c "$work/int-client.c" -o "$work/int-client.$bits.o"
+    "$target_ld" -m "$ldmodel" -r "$work/round-program.$bits.o" \
+        "$@" "$work/libc-int-strtol.$bits.o" "$work/libc-int-isctype.$bits.o" \
+        "$work/int-client.$bits.o" -o "$work/integer-program.$bits.o"
+    check_object "$work/integer-program.$bits.o"
+    "${NM:-nm}" -g -P "$work/integer-program.$bits.o" > "$work/symbols"
+    for sym in strtoi strtou strtoimax strtoumax strtoi_l strtou_l strtoimax_l strtoumax_l; do
+        require_stream_symbol "$work/symbols" T "_$sym"
+        require_stream_symbol "$work/symbols" W "$sym"
+        awk -v sym="$sym" '$1==sym {a=$3} $1=="_"sym {b=$3} END {exit !(a!="" && a==b)}' "$work/symbols"
+    done
+    for sym in strtol strtol_l ordinary_integer; do
+        require_stream_symbol "$work/symbols" T "$sym"
+    done
+    "${READELF:-readelf}" -sW "$work/integer-program.$bits.o" > "$work/elf-symbols"
+    require_stream_object_size "$work/elf-symbols" integer_max_width 8
+    require_stream_object_size "$work/elf-symbols" integer_long_width "$width"
+    "${READELF:-readelf}" -n "$work/integer-program.$bits.o" > "$work/notes"
+    grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    echo "PASS: ELF$bits actual native integer conversion providers and ABI widths"
+
     # Host-only smoke of the exact native ELF64 provider; rename the public
     # symbol to avoid interposing on the host C runtime's strcmp.
     if [ "$bits" = 64 ]; then
