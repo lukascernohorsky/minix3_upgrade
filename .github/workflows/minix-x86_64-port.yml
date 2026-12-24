@@ -30,6 +30,9 @@ jobs:
           ld --version
           as --version
           ar --version
+      - name: Check QEMU prerequisite preparation control flow
+        shell: sh
+        run: sh releasetools/test_prepare_amd64_qemu.sh
       - name: Compile real machine headers for i386 and amd64
         shell: sh
         run: sh releasetools/test_amd64_machine_types.sh
@@ -76,14 +79,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install isolated QEMU and OVMF test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf
-          qemu-system-x86_64 --version
-          dpkg-query -W qemu-system-x86 ovmf
-          test -s /usr/share/OVMF/OVMF_CODE_4M.fd
-          test -s /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Prepare isolated QEMU and OVMF test dependencies
+        shell: sh
+        run: sh releasetools/prepare_amd64_qemu.sh
       - name: Compile once and execute the experimental native amd64 EFI smoke matrix
         shell: sh
         run: sh releasetools/test_amd64_efi_smoke.sh --qemu-matrix
