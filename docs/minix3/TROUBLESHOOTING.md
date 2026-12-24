@@ -19,7 +19,7 @@ Start by identifying the failing phase: **build → image creation → firmware 
 
 ## CI and firmware selection
 
-- On Ubuntu 24.04, the candidate workflow uses `/usr/share/OVMF/OVMF_CODE_4M.fd` with `/usr/share/OVMF/OVMF_VARS_4M.fd`. A matched pair is essential. CI #107 failed before building because the reinstall matrix fixture expected the old names; this is not evidence of an OS boot failure.
+- On Ubuntu 24.04, the verified i386 workflow uses `/usr/share/OVMF/OVMF_CODE_4M.fd` with `/usr/share/OVMF/OVMF_VARS_4M.fd`. A matched pair is essential. CI #107 failed before building because the reinstall matrix fixture expected the old names; this is not evidence of an OS boot failure. CI #108 passed all 19 jobs after fixing the stale fixture.
 - A queued, skipped or cancelled job is not a successful runtime test. Check the first failing step and the final acceptance and packaging jobs before publishing a stable checkpoint.
 
 ## Boot and installation

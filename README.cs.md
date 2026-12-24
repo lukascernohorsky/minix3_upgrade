@@ -26,21 +26,21 @@ Obrazy sestav podle návodu nebo vyber dokončený běh v [GitHub Actions](https
 
 ## Co je ověřené
 
-Referenční vývojový bod [`stable/ci-2026-12-23-105`](https://github.com/lukascernohorsky/minix3_upgrade/tree/stable/ci-2026-12-23-105) (`ef00fc4`) prošel [CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113): 19/19 úloh (bez přeskočené požadované testovací větve).
+Referenční vývojový bod [`stable/ci-2026-12-24-108`](https://github.com/lukascernohorsky/minix3_upgrade/tree/stable/ci-2026-12-24-108) (`a205a77`) prošel [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953): 19/19 úloh (bez přeskočené požadované testovací větve).
 
 - BIOS a UEFI v samostatných paralelních úlohách, instalace z ISO a start instalovaného systému na IDE/SATA.
 - Čistá instalace USB → SATA/AHCI, přeinstalace MBR a GPT (R zachová /home, F jej formátuje), start po přemístění disku a ochrany instalátoru.
 - Obě konzole na stejném USB obrazu, obraz a emulovaná klávesnice i po instalaci.
 - POSIX, testy VM, C/C++, paralelní procesy, restart služby random, ACPI vypnutí a SMP s 2/4/8 CPU.
-- [Ověřený USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665035792) a [HDD/ISO obrazy](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17668440664). Artefakty mohou expirovat.
-- [Experimentální BIOS USB pro Eee PC 1000H](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665145237); profil Atom N270/2 GiB prošel v QEMU, fyzický stroj ještě ne.
+- [Ověřený USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17731133349) a [HDD/ISO obrazy](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17733805026). Artefakty mohou expirovat.
+- [Experimentální BIOS USB pro Eee PC 1000H](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17732595036); profil Atom N270/2 GiB prošel v QEMU, fyzický stroj ještě ne.
 
 QEMU není ověření konkrétního fyzického počítače. Vestavěná klávesnice, USB klávesnice a obrazový výstup na reálném stroji se musí prověřit zvlášť. UEFI USB instalátor běží z RAM; nedokazuje obecnou podporu USB disků za běhu MINIXu ani hotový boot z NVMe.
 
 **Při prvním fyzickém startu nespouštěj instalátor.** Ověř přihlášení z USB a teprve poté zkoušej instalaci na samostatný prázdný SATA SSD. [Podrobný postup](docs/minix3/INSTALL.cs.md).
 
-Podrobný postup sestavení uvádí svůj historický zdrojový snapshot; posledním plně ověřeným bodem i386 je `ef00fc4`.
+Podrobný postup sestavení uvádí svůj historický zdrojový snapshot; posledním plně ověřeným bodem i386 je `a205a77`.
 
 
 ### Rozpracovaná kvalifikace
-[CI #106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) dokončilo 18/19 úloh včetně acceptance, avšak finální balení ISO/HDD bylo zrušeno; nejde o nový stabilní bod. [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) selhalo v kontrole testovacích skriptů před sestavením, protože očekávaly staré názvy souborů OVMF; běhové testy OS se nespustily. Ubuntu 24.04 zatím není kvalifikováno. Nativní amd64 je oddělený vývojový port a jeho experimentální boot test není celý běžící MINIX.
+[CI #106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) dokončilo 18/19 úloh včetně acceptance, avšak finální balení ISO/HDD bylo zrušeno; nejde o nový stabilní bod. [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) selhalo v kontrole testovacích skriptů před sestavením, protože očekávaly staré názvy souborů OVMF; běhové testy OS se nespustily. Po opravě testu kvalifikovalo CI #108 Ubuntu 24.04 pro i386 (19/19 úloh včetně acceptance a balení obrazů). Nativní amd64 je oddělený vývojový port a jeho experimentální boot test není celý běžící MINIX.

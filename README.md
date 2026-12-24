@@ -26,21 +26,21 @@ Build the images yourself or download the relevant artifact from a completed [Gi
 
 ## What has been tested
 
-The development checkpoint [`stable/ci-2026-12-23-105`](https://github.com/lukascernohorsky/minix3_upgrade/tree/stable/ci-2026-12-23-105) (`ef00fc4`) passed [CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113): all 19 jobs succeeded, with no required test lane skipped.
+The development checkpoint [`stable/ci-2026-12-24-108`](https://github.com/lukascernohorsky/minix3_upgrade/tree/stable/ci-2026-12-24-108) (`a205a77`) passed [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953): all 19 jobs succeeded, with no required test lane skipped.
 
 - Separate parallel BIOS and UEFI jobs, optical installation and installed IDE/SATA boot.
 - Clean USB-to-SATA/AHCI installation, MBR and GPT reinstall (R preserves /home, F formats it), relocated disk boot and installer safeguards.
 - Both console modes from the same USB image; display and emulated keyboard after installation.
 - POSIX, VM checks, C/C++, parallel processes, random service restart, ACPI poweroff, and SMP with 2/4/8 CPUs.
-- [Verified USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665035792) and [HDD/ISO images](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17668440664). Artifacts may expire.
-- [Experimental BIOS USB for Eee PC 1000H](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665145237); Atom N270/2 GiB QEMU profile passed; physical hardware is not yet verified.
+- [Verified USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17731133349) and [HDD/ISO images](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17733805026). Artifacts may expire.
+- [Experimental BIOS USB for Eee PC 1000H](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17732595036); Atom N270/2 GiB QEMU profile passed; physical hardware is not yet verified.
 
 QEMU does not establish compatibility with a specific PC. The built-in keyboard, USB keyboard and display must be tested separately on hardware. The UEFI installer runs from RAM after boot; that does not establish general USB storage support in a running MINIX system or production-ready NVMe boot.
 
 **Do not run the installer on your first hardware boot.** Verify that you can log in from USB, then test installation on a dedicated, empty SATA SSD. See [the installation guide](docs/minix3/INSTALL.md).
 
-The detailed build recipe identifies its historical source snapshot; the latest published fully qualified i386 checkpoint is `ef00fc4`.
+The detailed build recipe identifies its historical source snapshot; the latest published fully qualified i386 checkpoint is `a205a77`.
 
 
 ### Qualification in progress
-[CI #106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed 18/19 jobs including acceptance, but final ISO/HDD packaging was cancelled; it is not a new stable checkpoint. [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) failed in the pre-build test-harness check because its expected OVMF filenames still referred to the old firmware pair; no OS runtime lanes executed. Ubuntu 24.04 remains unqualified. Native amd64 is a separate development port; its experimental boot smoke is not a running complete MINIX system.
+[CI #106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed 18/19 jobs including acceptance, but final ISO/HDD packaging was cancelled; it is not a new stable checkpoint. [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) failed in the pre-build test-harness check because its expected OVMF filenames still referred to the old firmware pair; no OS runtime lanes executed. After correcting the fixture, CI #108 qualified Ubuntu 24.04 for i386 (19/19 jobs, including acceptance and image packaging). Native amd64 is a separate development port; its experimental boot smoke is not a running complete MINIX system.

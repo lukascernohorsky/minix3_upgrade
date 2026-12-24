@@ -8,9 +8,9 @@
 
 ## 1. Stažení a ověření instalačního média
 
-Pro fyzické PC s x64 UEFI i sériovou VM stáhni [`minix-usb-install-image` z CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665035792) s jednotným obrazem `minix_x86_usb.img.gz`. Pro optickou mechaniku stáhni [`minix-images`](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17668440664) a vyber `minix_x86_uefi.iso.gz` (UEFI) nebo `minix_x86.iso.gz` (Legacy BIOS). Referenční běh odpovídá commitu `ef00fc4`. Pokud artefakt expiroval, vyber jiný ověřený běh nebo obraz sestav podle návodu.
+Pro fyzické PC s x64 UEFI i sériovou VM stáhni [`minix-usb-install-image` z CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17731133349) s jednotným obrazem `minix_x86_usb.img.gz`. Pro optickou mechaniku stáhni [`minix-images`](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17733805026) a vyber `minix_x86_uefi.iso.gz` (UEFI) nebo `minix_x86.iso.gz` (Legacy BIOS). Referenční běh odpovídá commitu `a205a77`. Pokud artefakt expiroval, vyber jiný ověřený běh nebo obraz sestav podle návodu.
 
-Pro ASUS Eee PC 1000H (Atom N270, 2 GiB, Legacy BIOS) je připraven [experimentální BIOS USB obraz](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665145237) `minix_x86_usb_bios.img.gz`. Emulovaný profil prošel, fyzický běh a instalace zatím ověřeny nebyly. Jako první jen nabootuj z USB bez instalace; použij vyhrazený prázdný SATA SSD.
+Pro ASUS Eee PC 1000H (Atom N270, 2 GiB, Legacy BIOS) je připraven [experimentální BIOS USB obraz](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17732595036) `minix_x86_usb_bios.img.gz`. Emulovaný profil prošel, fyzický běh a instalace zatím ověřeny nebyly. Jako první jen nabootuj z USB bez instalace; použij vyhrazený prázdný SATA SSD.
 
 Rozbal stažený ZIP. Pokud je uvnitř `.gz`, rozbal i ten. Pokud máš přímo hotový `.img` nebo `.iso`, tento krok přeskoč. **Pouhé přejmenování `.iso` na `.img` nefunguje.**
 
@@ -62,7 +62,7 @@ V MINIXu si ověř, který **celý** disk odpovídá prázdnému cíli. Pomůže
 | Čistá UEFI instalace s GPT | `setup -G /dev/c0d0` | `p0` EFI systémový oddíl, `p1` `/`, `p2` `/home`, `p3` `/usr` |
 | Legacy BIOS z BIOS ISO | `setup` | Řiď se nabídkou instalátoru a ověř cílový oddíl před potvrzením |
 
-Pro první instalaci na kompatibilním x64 UEFI hardwaru použij cestu ověřenou v QEMU: **UEFI USB → prázdný SATA disk s MBR**. Eee PC používá Legacy BIOS: nejdřív ověř start a vstup bez instalace, nepoužívej režimy setup určené výhradně pro UEFI. Fyzickou instalaci na Eee PC je teprve nutné kvalifikovat. CI #105 ověřilo také obě varianty přeinstalace GPT; fyzické testování GPT však zbývá. GPT instalační profil má navíc limit kapacity 2³¹−1 sektorů po 512 B, přibližně 1 TiB; nejde o limit formátu GPT obecně. UEFI může fungovat s MBR i GPT, pokud je přítomný použitelný EFI systémový oddíl.
+Pro první instalaci na kompatibilním x64 UEFI hardwaru použij cestu ověřenou v QEMU: **UEFI USB → prázdný SATA disk s MBR**. Eee PC používá Legacy BIOS: nejdřív ověř start a vstup bez instalace, nepoužívej režimy setup určené výhradně pro UEFI. Fyzickou instalaci na Eee PC je teprve nutné kvalifikovat. CI #108 ověřilo také obě varianty přeinstalace GPT; fyzické testování GPT však zbývá. GPT instalační profil má navíc limit kapacity 2³¹−1 sektorů po 512 B, přibližně 1 TiB; nejde o limit formátu GPT obecně. UEFI může fungovat s MBR i GPT, pokud je přítomný použitelný EFI systémový oddíl.
 
 1. Nabootuj z instalačního obrazu odpovídajícího režimu firmware. Pro nativní UEFI postupy u příkazu z tabulky dosaď pouze skutečně potvrzený cíl. Jako argument nedávej zařízení oddílu, např. `/dev/c0d0p0s0`.
 2. Přečti varování, zkontroluj disk a zadej přesné jméno zařízení pouze tehdy, když souhlasí. Projdi nabídky velikostí a instalaci sad. Pokud instalátor odmítne neprázdný nebo připojený disk, **neobcházej ochranu**.
