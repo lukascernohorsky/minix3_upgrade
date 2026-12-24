@@ -10,6 +10,8 @@ extern int (*const libc_wsearch_test_strncmp)(const wchar_t *, const wchar_t *, 
 extern size_t (*const libc_wsearch_test_strlen)(const wchar_t *);
 extern size_t (*const libc_wsearch_test_span)(const wchar_t *, const wchar_t *);
 extern wchar_t *(*const libc_wsearch_test_substr)(const wchar_t *, const wchar_t *);
+extern size_t (*const libc_wsearch_test_cspan)(const wchar_t *, const wchar_t *);
+extern wchar_t *(*const libc_wsearch_test_break)(const wchar_t *, const wchar_t *);
 
 int main(void)
 {
@@ -75,5 +77,19 @@ int main(void)
         libc_wsearch_test_substr(empty, L"M") != NULL ||
         libc_wsearch_test_substr(unicode, L"\u20ac\u010d") != unicode + 1)
         return 9;
+    if (libc_wsearch_test_cspan(value, L"NI") != 1 ||
+        libc_wsearch_test_cspan(value, L"N") != 2 ||
+        libc_wsearch_test_cspan(value, empty) != 5 ||
+        libc_wsearch_test_cspan(empty, L"MI") != 0 ||
+        libc_wsearch_test_cspan(value, L"AB") != 5 ||
+        libc_wsearch_test_cspan(unicode, L"\u20acA") != 1)
+        return 10;
+    if (libc_wsearch_test_break(value, L"NI") != value + 1 ||
+        libc_wsearch_test_break(value, L"N") != value + 2 ||
+        libc_wsearch_test_break(value, empty) != NULL ||
+        libc_wsearch_test_break(empty, L"MI") != NULL ||
+        libc_wsearch_test_break(value, L"AB") != NULL ||
+        libc_wsearch_test_break(unicode, L"\u20acA") != unicode + 1)
+        return 11;
     return 0;
 }

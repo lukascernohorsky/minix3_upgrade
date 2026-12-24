@@ -513,9 +513,9 @@ celého nativního vydání libc. Sestavení a link ELF32 se ověřují samostat
 ### Samostatné cílové vyhledávání a porovnávání širokých znaků
 
 Společný cíl bmake sestavuje existující C funkce `wcschr`, `wcsrchr`,
-`wmemchr`, `wmemcmp`, `wcscmp`, `wcsncmp`, `wcslen`, `wcsspn` a `wcsstr`
-proti skutečným cílovým hlavičkám. Archiv poskytuje vnitřní závislost
-funkce `wcsstr` na `wcslen`.
+`wmemchr`, `wmemcmp`, `wcscmp`, `wcsncmp`, `wcslen`, `wcsspn`, `wcsstr`, `wcscspn` a `wcspbrk`
+proti skutečným cílovým hlavičkám. Archiv obsahuje přenositelný C `memset`
+a řeší závislosti `wcsstr` a `wcscspn` na `wcslen` a `wcspbrk` na `wcschr`.
 
 ```sh
 mkdir -p ../obj.libc-wsearch
@@ -523,9 +523,9 @@ sh releasetools/build_x86_libc_wsearch.sh both ../obj.libc-wsearch
 sh releasetools/test_x86_libc_wsearch.sh
 ```
 
-Každý archiv obsahuje devět cílových objektů pro daný model. Typovaný test
+Každý archiv obsahuje dvanáct cílových objektů pro daný model. Typovaný test
 ověřuje cílové `size_t` a 32bitové `wchar_t`; relokovatelný link pouze
-z archivu vyřeší všech devět funkcí. Samostatný funkční test na hostiteli amd64
+z archivu vyřeší všech jedenáct veřejných funkcí a vnitřní memset. Samostatný funkční test na hostiteli amd64
 běžně vyhledává a porovnává široké řetězce a pole s již slinkovanou
 cílovou implementací. Sestavení a link ELF32 se ověřují samostatně.
 Nejde o kvalifikaci guest userspace ani celého vydání libc.

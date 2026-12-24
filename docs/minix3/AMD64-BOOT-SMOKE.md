@@ -526,9 +526,9 @@ native libc release. ELF32 compilation and link are verified separately.
 ### Standalone target wide-character search and comparison
 
 The shared bmake target builds the existing C routines `wcschr`, `wcsrchr`,
-`wmemchr`, `wmemcmp`, `wcscmp`, `wcsncmp`, `wcslen`, `wcsspn` and `wcsstr`
-against actual target headers. The archive provides the internal `wcsstr`
-dependency on `wcslen`.
+`wmemchr`, `wmemcmp`, `wcscmp`, `wcsncmp`, `wcslen`, `wcsspn`, `wcsstr`, `wcscspn` and `wcspbrk`
+against actual target headers. The archive includes the portable C `memset`
+leaf and resolves `wcsstr` and `wcscspn` to `wcslen`, and `wcspbrk` to `wcschr`.
 
 ```sh
 mkdir -p ../obj.libc-wsearch
@@ -536,9 +536,9 @@ sh releasetools/build_x86_libc_wsearch.sh both ../obj.libc-wsearch
 sh releasetools/test_x86_libc_wsearch.sh
 ```
 
-The two model-specific archives each contain nine target objects. The typed
+The two model-specific archives each contain twelve target objects. The typed
 consumer validates the target `size_t` and 32-bit `wchar_t` and resolves
-all nine names in an archive-only relocatable link. A separate amd64-host
+all eleven public names and the internal memset in an archive-only relocatable link. A separate amd64-host
 functional test checks ordinary wide-string and wide-array searches and comparisons using
 the already linked target implementation. ELF32 compilation and link are
 verified separately. This does not qualify a guest userspace or full libc.

@@ -13,3 +13,5 @@ int (*const libc_wsearch_test_strncmp)(const wchar_t *, const wchar_t *, size_t)
 size_t (*const libc_wsearch_test_strlen)(const wchar_t *) = wcslen;
 size_t (*const libc_wsearch_test_span)(const wchar_t *, const wchar_t *) = wcsspn;
 wchar_t *(*const libc_wsearch_test_substr)(const wchar_t *, const wchar_t *) = wcsstr;
+size_t (*const libc_wsearch_test_cspan)(const wchar_t *, const wchar_t *) = wcscspn;
+wchar_t *(*const libc_wsearch_test_break)(const wchar_t *, const wchar_t *) = wcspbrk;
