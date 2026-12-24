@@ -29,11 +29,21 @@ int main(void)
 	    { 0x02, 0, 4, 5, 0, 0, 0, 0 };
 	const uint8_t rollover[USB2_HID_BOOT_KEYBOARD_SIZE] =
 	    { 0, 0, 1, 1, 1, 1, 1, 1 };
+	const uint8_t reordered[USB2_HID_BOOT_KEYBOARD_SIZE] =
+	    { 0x02, 0, 5, 0, 4, 5, 0, 0 };
+	const uint8_t six_keys[USB2_HID_BOOT_KEYBOARD_SIZE] =
+	    { 0, 0, 9, 8, 7, 6, 5, 4 };
 	const uint8_t mouse_report[USB2_HID_BOOT_MOUSE_SIZE] = { 1, 7, 244 };
 	const uint8_t still_mouse[USB2_HID_BOOT_MOUSE_SIZE] = { 0, 0, 0 };
+	const uint8_t horizontal[USB2_HID_BOOT_MOUSE_SIZE] = { 0, 127, 0 };
+	const uint8_t vertical[USB2_HID_BOOT_MOUSE_SIZE] = { 0, 0, 129 };
+	const uint8_t buttons_only[USB2_HID_BOOT_MOUSE_SIZE] = { 7, 0, 0 };
 	struct usb2_hid_boot_candidate candidate = { 0 };
 	struct usb2_hid_boot_keyboard keyboard = { 0 };
+	struct usb2_hid_boot_key_set keys = { 0 };
+	unsigned i;
 	struct usb2_hid_boot_mouse mouse = { 0 };
+	struct usb2_hid_boot_mouse_metadata motion = { 0 };
 
 	assert(usb2_hid_boot_candidate(keyboard_config, sizeof(keyboard_config),
 	    0, 0, &candidate) == USB2_OK);
@@ -63,12 +73,56 @@ int main(void)
 	    &keyboard) == USB2_OK);
 	assert(keyboard.modifiers == 0 && keyboard.usages[0] == 0);
 
+	assert(usb2_hid_decode_boot_key_set(held_keys, sizeof(held_keys),
+	    &keys) == USB2_OK);
+	assert(keys.modifiers == 2 && keys.count == 2 &&
+	    keys.usages[0] == 4 && keys.usages[1] == 5);
+	assert(usb2_hid_decode_boot_key_set(reordered, sizeof(reordered),
+	    &keys) == USB2_OK);
+	assert(keys.modifiers == 2 && keys.count == 2 &&
+	    keys.usages[0] == 4 && keys.usages[1] == 5);
+	for (i = keys.count; i < USB2_HID_BOOT_KEY_SLOTS; i++)
+		assert(keys.usages[i] == 0);
+	assert(usb2_hid_decode_boot_key_set(six_keys, sizeof(six_keys),
+	    &keys) == USB2_OK && keys.count == USB2_HID_BOOT_KEY_SLOTS);
+	for (i = 0; i < USB2_HID_BOOT_KEY_SLOTS; i++)
+		assert(keys.usages[i] == 4 + i);
+	assert(usb2_hid_decode_boot_key_set(rollover, sizeof(rollover),
+	    &keys) == USB2_TRANSFER && keys.count == USB2_HID_BOOT_KEY_SLOTS);
+	assert(usb2_hid_decode_boot_key_set(idle_key, sizeof(idle_key),
+	    &keys) == USB2_OK && keys.count == 0 && keys.modifiers == 0);
 	assert(usb2_hid_decode_boot_mouse(mouse_report, sizeof(mouse_report),
 	    &mouse) == USB2_OK);
 	assert(mouse.buttons == 1 && mouse.dx == 7 && mouse.dy == -12);
 	assert(usb2_hid_decode_boot_mouse(still_mouse, sizeof(still_mouse),
 	    &mouse) == USB2_OK);
 	assert(mouse.buttons == 0 && mouse.dx == 0 && mouse.dy == 0);
-	puts("USB2 boot HID candidate and report metadata passed");
+	assert(usb2_hid_decode_boot_mouse_metadata(mouse_report,
+	    sizeof(mouse_report), &motion) == USB2_OK);
+	assert(motion.dx == 7 && motion.dy == -12 && motion.buttons == 1 &&
+	    motion.buttons_down == 1 &&
+	    motion.motion_axes == (USB2_HID_MOUSE_AXIS_X | USB2_HID_MOUSE_AXIS_Y));
+	assert(usb2_hid_decode_boot_mouse_metadata(horizontal,
+	    sizeof(horizontal), &motion) == USB2_OK);
+	assert(motion.dx == 127 && motion.dy == 0 &&
+	    motion.motion_axes == USB2_HID_MOUSE_AXIS_X &&
+	    motion.buttons_down == 0);
+	assert(usb2_hid_decode_boot_mouse_metadata(vertical,
+	    sizeof(vertical), &motion) == USB2_OK);
+	assert(motion.dx == 0 && motion.dy == -127 &&
+	    motion.motion_axes == USB2_HID_MOUSE_AXIS_Y &&
+	    motion.buttons_down == 0);
+	assert(usb2_hid_decode_boot_mouse_metadata(buttons_only,
+	    sizeof(buttons_only), &motion) == USB2_OK);
+	assert(motion.buttons == 7 && motion.buttons_down == 3 &&
+	    motion.motion_axes == 0);
+	assert(usb2_hid_decode_boot_mouse_metadata(still_mouse,
+	    sizeof(still_mouse) - 1, &motion) == USB2_INVALID);
+	assert(motion.buttons == 7 && motion.buttons_down == 3);
+	assert(usb2_hid_decode_boot_mouse_metadata(still_mouse,
+	    sizeof(still_mouse), &motion) == USB2_OK);
+	assert(motion.buttons == 0 && motion.buttons_down == 0 &&
+	    motion.motion_axes == 0);
+	puts("USB2 boot HID candidate, report and normalized snapshot metadata passed");
 	return 0;
 }

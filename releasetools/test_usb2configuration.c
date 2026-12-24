@@ -52,6 +52,80 @@ int main(void)
 		7, 5, 0x83, 3, 8, 0, 10
 	};
 	struct usb2_interface_association association = { 0 };
+	/* CDC ACM control and data interfaces with standard functional
+	 * descriptors. Packet values are not scheduling information.
+	 */
+	const uint8_t cdc_acm[] = {
+		9, 2, 75, 0, 2, 1, 0, 0x80, 50,
+		8, 11, 0, 2, 2, 2, 1, 4,
+		9, 4, 0, 0, 1, 2, 2, 1, 0,
+		5, 0x24, 0, 0x10, 0x01,
+		5, 0x24, 1, 3, 1,
+		4, 0x24, 2, 6,
+		5, 0x24, 6, 0, 1,
+		7, 5, 0x81, 3, 16, 0, 16,
+		9, 4, 1, 0, 2, 10, 0, 0, 0,
+		7, 5, 0x82, 2, 64, 0, 0,
+		7, 5, 0x02, 2, 64, 0, 0
+	};
+	struct usb2_cdc_acm_metadata cdc = { 0 };
+	/* Ethernet Control Model: control interface and data alternate pair.
+	 * The functional descriptor advertises ordinary link metadata only.
+	 */
+	const uint8_t cdc_ethernet[] = {
+		9, 2, 88, 0, 2, 1, 0, 0x80, 50,
+		8, 11, 0, 2, 2, 6, 0, 4,
+		9, 4, 0, 0, 1, 2, 6, 0, 0,
+		5, 0x24, 0, 0x10, 0x01,
+		5, 0x24, 6, 0, 1,
+		13, 0x24, 0x0f, 5, 1, 0, 0, 1,
+		0xea, 0x05, 0x08, 0x80, 2,
+		7, 5, 0x81, 3, 16, 0, 16,
+		9, 4, 1, 0, 0, 10, 0, 0, 0,
+		9, 4, 1, 1, 2, 10, 0, 0, 0,
+		7, 5, 0x82, 2, 64, 0, 0,
+		7, 5, 0x02, 2, 64, 0, 0
+	};
+	struct usb2_cdc_ethernet_descriptor ethernet = { 0 };
+	struct usb2_cdc_ecm_group ecm = { 0 };
+	/* Ordinary UVC 1.1 48 MHz, and UVC 1.0 27 MHz control headers. */
+	const uint8_t uvc11[] = {13, 0x24, 1, 0x10, 1, 64, 0,
+	    0, 0x6c, 0xdc, 2, 1, 1};
+	const uint8_t uvc10[] = {13, 0x24, 1, 0, 1, 48, 0,
+	    0xc0, 0xfc, 0x9b, 1, 1, 2};
+	struct usb2_uvc_vc_header video = { 0 };
+	const uint8_t yuy2[] = {27, 0x24, 4, 1, 1, 'Y','U','Y','2',
+	    0,0,0x10,0,0x80,0,0,0xaa,0,0x38,0x9b,0x71,
+	    16,1,0,0,0,0};
+	const uint8_t nv12[] = {27, 0x24, 4, 2, 1, 'N','V','1','2',
+	    0,0,0x10,0,0x80,0,0,0xaa,0,0x38,0x9b,0x71,
+	    12,1,0,0,0,0};
+	const uint8_t mjpeg[] = {11, 0x24, 6, 3, 1, 0, 1, 0, 0, 0, 0};
+	/* Standard 640x480 uncompressed and 320x240 MJPEG frame entries. */
+	const uint8_t vga_frame[] = {30,0x24,5,1,0,0x80,2,0xe0,1,
+	    0,0,0xca,8,0,0,0xca,8,0,0x60,9,0,0x15,0x16,5,0,1,
+	    0x15,0x16,5,0};
+	const uint8_t nv12_frame[] = {30,0x24,5,1,0,0x80,2,0xe0,1,
+	    0,0x80,0x97,6,0,0x80,0x97,6,0,8,7,0,0x15,0x16,5,0,1,
+	    0x15,0x16,5,0};
+	const uint8_t qvga_frame[] = {30,0x24,7,1,0,0x40,1,0xf0,0,
+	    0x40,0x42,0x0f,0,0x80,0x96,0x98,0,0,0x58,2,0,0x15,0x16,5,0,1,
+	    0x15,0x16,5,0};
+	struct usb2_uvc_format_metadata format = { 0 };
+	struct usb2_uvc_frame_metadata frame = { 0 };
+	/* UAC 1.0 conventional mono/stereo formats: discrete and range. */
+	const uint8_t audio_rates[] = {14,0x24,2,1,2,2,16,2,
+	    0x44,0xac,0,0x80,0xbb,0};
+	const uint8_t audio_range[] = {14,0x24,2,1,1,3,24,0,
+	    0x40,0x1f,0,0x80,0xbb,0};
+	const uint8_t audio_fixed[] = {11,0x24,2,1,1,2,16,1,
+	    0x80,0xbb,0};
+	struct usb2_uac_type1_metadata audio = { 0 };
+	/* Standard AS General header with explicit ordinary encoding tags. */
+	const uint8_t pcm_general[] = {7,0x24,1,2,1,1,0};
+	const uint8_t pcm8_general[] = {7,0x24,1,3,2,2,0};
+	const uint8_t float_general[] = {7,0x24,1,4,0,3,0};
+	struct usb2_uac_as_general general = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
 	struct usb2_interface_descriptor iface = { 0 };
@@ -171,6 +245,103 @@ int main(void)
 	    0, &association) == USB2_NOT_FOUND);
 	assert(usb2_find_interface(groups, sizeof(groups), 2, 0, &iface) ==
 	    USB2_OK && iface.interface_class == 3);
-	puts("USB2 configuration, interface, endpoint and HID class metadata passed");
+	assert(sizeof(cdc_acm) == 75);
+	assert(usb2_find_cdc_acm(cdc_acm, sizeof(cdc_acm), 0, 0, &cdc)
+	    == USB2_OK);
+	assert(cdc.cdc_version == 0x0110 && cdc.control_interface == 0 &&
+	    cdc.data_interface == 1 && cdc.acm_capabilities == 6 &&
+	    cdc.call_management_present && cdc.call_capabilities == 3 &&
+	    cdc.call_data_interface == 1);
+	/* A standalone control-like interface without CDC function
+	 * descriptors is not classified as a complete ACM candidate.
+	 */
+	assert(usb2_find_cdc_acm(groups, sizeof(groups), 0, 0, &cdc) ==
+	    USB2_NOT_FOUND);
+	assert(usb2_find_cdc_acm(cdc_acm, sizeof(cdc_acm), 1, 0, &cdc) ==
+	    USB2_UNSUPPORTED);
+	assert(cdc.data_interface == 1 && cdc.cdc_version == 0x0110);
+	assert(sizeof(cdc_ethernet) == 88);
+	assert(usb2_decode_cdc_ethernet_descriptor(cdc_ethernet + 36,
+	    USB2_CDC_ETHERNET_DESCRIPTOR_SIZE, &ethernet) == USB2_OK);
+	assert(ethernet.mac_string == 5 && ethernet.max_segment_size == 1514 &&
+	    ethernet.statistics == 0x01000001 &&
+	    ethernet.multicast_filters == 0x8008 && ethernet.power_filters == 2);
+	assert(usb2_find_cdc_ethernet_descriptor(cdc_ethernet,
+	    sizeof(cdc_ethernet), 0, 0, &ethernet) == USB2_OK);
+	assert(ethernet.mac_string == 5 && ethernet.max_segment_size == 1514 &&
+	    ethernet.statistics == 0x01000001 &&
+	    ethernet.multicast_filters == 0x8008 && ethernet.power_filters == 2);
+	assert(usb2_find_cdc_ethernet_descriptor(cdc_ethernet,
+	    sizeof(cdc_ethernet), 1, 1, &ethernet) == USB2_UNSUPPORTED);
+	assert(usb2_find_cdc_ethernet_descriptor(cdc_acm,
+	    sizeof(cdc_acm), 0, 0, &ethernet) == USB2_UNSUPPORTED);
+	assert(ethernet.mac_string == 5 && ethernet.max_segment_size == 1514);
+	assert(usb2_find_cdc_ecm_group(cdc_ethernet, sizeof(cdc_ethernet),
+	    0, 0, 1, &ecm) == USB2_OK);
+	assert(ecm.control.number == 0 && ecm.data.number == 1 &&
+	    ecm.data.alternate == 1 && ecm.ethernet.max_segment_size == 1514);
+	assert(ecm.notification.address == 0x81 &&
+	    ecm.bulk_input.address == 0x82 && ecm.bulk_output.address == 0x02);
+	assert((ecm.notification.attributes & 3U) == 3 &&
+	    (ecm.bulk_input.attributes & 3U) == 2 &&
+	    ecm.bulk_input.max_packet_size == 64 &&
+	    ecm.bulk_output.max_packet_size == 64);
+	/* Idle alternate zero is not a classified active data group. */
+	assert(usb2_find_cdc_ecm_group(cdc_ethernet, sizeof(cdc_ethernet),
+	    0, 0, 0, &ecm) == USB2_UNSUPPORTED);
+	assert(usb2_find_cdc_ecm_group(cdc_acm, sizeof(cdc_acm),
+	    0, 0, 1, &ecm) == USB2_UNSUPPORTED);
+	assert(ecm.data.alternate == 1 && ecm.bulk_input.address == 0x82);
+	assert(usb2_decode_uvc_vc_header(uvc11, sizeof(uvc11), &video) == USB2_OK);
+	assert(video.version_bcd == 0x0110 && video.class_total_length == 64 &&
+	    video.clock_hz == 48000000 && video.streaming_interface == 1);
+	assert(usb2_decode_uvc_vc_header(uvc10, sizeof(uvc10), &video) == USB2_OK);
+	assert(video.version_bcd == 0x0100 && video.class_total_length == 48 &&
+	    video.clock_hz == 27000000 && video.streaming_interface == 2);
+	assert(usb2_decode_uvc_format_metadata(yuy2, sizeof(yuy2), &format) == USB2_OK);
+	assert(format.kind == USB2_UVC_FORMAT_YUY2 && format.format_index == 1 &&
+	    format.bits_per_pixel == 16 && format.default_frame == 1 && format.frame_count == 1);
+	assert(usb2_decode_uvc_frame_metadata(vga_frame, sizeof(vga_frame),
+	    format.kind, &frame) == USB2_OK && frame.width == 640 && frame.height == 480);
+	assert(usb2_decode_uvc_format_metadata(nv12, sizeof(nv12), &format) == USB2_OK);
+	assert(format.kind == USB2_UVC_FORMAT_NV12 && format.format_index == 2 &&
+	    format.bits_per_pixel == 12);
+	assert(usb2_decode_uvc_frame_metadata(nv12_frame, sizeof(nv12_frame),
+	    format.kind, &frame) == USB2_OK && frame.frame_index == 1);
+	assert(usb2_decode_uvc_format_metadata(mjpeg, sizeof(mjpeg), &format) == USB2_OK);
+	assert(format.kind == USB2_UVC_FORMAT_MJPEG && format.format_index == 3 &&
+	    !format.bits_per_pixel);
+	assert(usb2_decode_uvc_frame_metadata(qvga_frame, sizeof(qvga_frame),
+	    format.kind, &frame) == USB2_OK && frame.width == 320 && frame.height == 240);
+	assert(usb2_decode_uac_type1_metadata(audio_rates,
+	    sizeof(audio_rates), &audio) == USB2_OK);
+	assert(audio.channels == 2 && audio.subframe_bytes == 2 &&
+	    audio.resolution_bits == 16 && audio.discrete_count == 2 &&
+	    audio.min_hz == 44100 && audio.max_hz == 48000 &&
+	    audio.discrete_hz[0] == 44100 && audio.discrete_hz[1] == 48000);
+	assert(usb2_decode_uac_type1_metadata(audio_range,
+	    sizeof(audio_range), &audio) == USB2_OK);
+	assert(audio.channels == 1 && audio.subframe_bytes == 3 &&
+	    audio.resolution_bits == 24 && !audio.discrete_count &&
+	    audio.min_hz == 8000 && audio.max_hz == 48000 &&
+	    !audio.discrete_hz[0]);
+	assert(usb2_decode_uac_type1_metadata(audio_fixed,
+	    sizeof(audio_fixed), &audio) == USB2_OK);
+	assert(audio.channels == 1 && audio.discrete_count == 1 &&
+	    audio.min_hz == 48000 && audio.max_hz == 48000 &&
+	    audio.discrete_hz[0] == 48000 && !audio.discrete_hz[1]);
+	assert(usb2_decode_uac_as_general(pcm_general, sizeof(pcm_general),
+	    &general) == USB2_OK);
+	assert(general.encoding == USB2_UAC_ENCODING_PCM && general.format_tag == 1 &&
+	    general.terminal_link == 2 && general.delay_frames == 1);
+	assert(usb2_decode_uac_as_general(pcm8_general, sizeof(pcm8_general),
+	    &general) == USB2_OK);
+	assert(general.encoding == USB2_UAC_ENCODING_PCM8 && general.format_tag == 2 &&
+	    general.terminal_link == 3 && general.delay_frames == 2);
+	assert(usb2_decode_uac_as_general(float_general, sizeof(float_general),
+	    &general) == USB2_OK);
+	assert(general.encoding == USB2_UAC_ENCODING_IEEE_FLOAT && general.format_tag == 3 &&
+	    general.terminal_link == 4 && !general.delay_frames);
+	puts("USB2 configuration, interface, endpoint, HID, CDC, UVC and UAC class metadata passed");
 	return 0;
 }

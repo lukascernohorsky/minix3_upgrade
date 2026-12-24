@@ -1,0 +1,176 @@
+/* Adapted diagnostic field definitions from NetBSD hdaudioreg.h (rev 1.4),
+ * hdaudio.c (rev 1.18.12.1), hdafg.c (rev 1.32.4.1).
+ * Pinned NetBSD/src@654655e59c0a07a220db08a3e12954e2dd33b064.
+ */
+
+/*
+ * Copyright (c) 2009 Precedence Technologies Ltd <support@precedence.co.uk>
+ * Copyright (c) 2009-2011 Jared D. McNeill <jmcneill@invisible.ca>
+ * All rights reserved.
+ *
+ * This code is derived from software contributed to The NetBSD Foundation
+ * by Precedence Technologies Ltd
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. The name of the author may not be used to endorse or promote products
+ *    derived from this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+ * OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+ * IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+ * BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED
+ * AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+/*
+ * Widget parsing from FreeBSD hdac.c:
+ *
+ * Copyright (c) 2006 Stephane E. Potvin <sepotvin@videotron.ca>
+ * Copyright (c) 2006 Ariff Abdullah <ariff@FreeBSD.org>
+ * Copyright (c) 2008 Alexander Motin <mav@FreeBSD.org>
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions
+ * are met:
+ * 1. Redistributions of source code must retain the above copyright
+ *    notice, this list of conditions and the following disclaimer.
+ * 2. Redistributions in binary form must reproduce the above copyright
+ *    notice, this list of conditions and the following disclaimer in the
+ *    documentation and/or other materials provided with the distribution.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR AND CONTRIBUTORS ``AS IS'' AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ * ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS
+ * OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+ * HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+ * LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY
+ * OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
+ * SUCH DAMAGE.
+ */
+
+#include "hda_metadata.h"
+
+bool
+hda_metadata_codec(uint32_t vendor_word, uint32_t revision_word,
+    struct hda_codec_metadata *metadata)
+{
+    struct hda_codec_metadata value;
+
+    if (!metadata || vendor_word == 0 || vendor_word == UINT32_MAX)
+        return false;
+    value.vendor_id = (uint16_t)(vendor_word >> 16);
+    value.product_id = (uint16_t)vendor_word;
+    value.spec_major = (uint8_t)((revision_word >> 20) & 0x0fU);
+    value.spec_minor = (uint8_t)((revision_word >> 16) & 0x0fU);
+    value.revision = (uint8_t)(revision_word >> 8);
+    value.stepping = (uint8_t)revision_word;
+    *metadata = value;
+    return true;
+}
+
+struct hda_group_metadata
+hda_metadata_group(uint32_t type_word)
+{
+    struct hda_group_metadata value;
+
+    value.raw_type = (uint8_t)type_word;
+    switch (value.raw_type) {
+    case 1:
+        value.kind = HDA_GROUP_AUDIO;
+        break;
+    case 2:
+        value.kind = HDA_GROUP_VENDOR_MODEM;
+        break;
+    default:
+        value.kind = HDA_GROUP_UNKNOWN;
+        break;
+    }
+    return value;
+}
+
+struct hda_widget_metadata
+hda_metadata_widget(uint32_t capabilities_word)
+{
+    struct hda_widget_metadata value;
+    static const enum hda_widget_kind types[] = {
+        HDA_WIDGET_OUTPUT, HDA_WIDGET_INPUT, HDA_WIDGET_MIXER,
+        HDA_WIDGET_SELECTOR, HDA_WIDGET_PIN, HDA_WIDGET_POWER,
+        HDA_WIDGET_VOLUME_KNOB, HDA_WIDGET_BEEP
+    };
+
+    value.raw_type = (uint8_t)((capabilities_word >> 20) & 0x0fU);
+    if (value.raw_type < sizeof(types) / sizeof(types[0]))
+        value.kind = types[value.raw_type];
+    else if (value.raw_type == 0x0fU)
+        value.kind = HDA_WIDGET_VENDOR;
+    else
+        value.kind = HDA_WIDGET_UNKNOWN;
+
+    /* Combined extended count and stereo bit encode channels minus one. */
+    value.advertised_channels = (uint8_t)(
+        (((capabilities_word >> 13) & 0x07U) << 1) +
+        (capabilities_word & 1U) + 1U);
+    value.delay_code = (uint8_t)((capabilities_word >> 16) & 0x0fU);
+    value.features = (uint16_t)(capabilities_word & UINT32_C(0x1ffe));
+    return value;
+}
+
+struct hda_format_metadata
+hda_metadata_format(uint32_t pcm_word, uint32_t stream_word)
+{
+    /* Intel HDA Table 139 and NetBSD hdafg_rate_supported/hdafg_bits_supported.
+     * Report bits as advertised: no mandatory rate is synthesized, and
+     * no stream-format programming or runtime combinations are implied. */
+    static const uint32_t rates[HDA_FORMAT_RATE_MAX] = {
+        8000, 11025, 16000, 22050, 32000, 44100,
+        48000, 88200, 96000, 176400, 192000, 384000
+    };
+    static const uint8_t widths[HDA_FORMAT_WIDTH_MAX] = {
+        8, 16, 20, 24, 32
+    };
+    struct hda_format_metadata value = {0};
+    unsigned int i;
+
+    for (i = 0; i < HDA_FORMAT_RATE_MAX; i++) {
+        if (pcm_word & (UINT32_C(1) << i))
+            value.rates[value.rate_count++] = rates[i];
+    }
+    for (i = 0; i < HDA_FORMAT_WIDTH_MAX; i++) {
+        if (pcm_word & (UINT32_C(1) << (16U + i)))
+            value.widths[value.width_count++] = widths[i];
+    }
+    value.stream_formats = (uint8_t)(stream_word &
+        (HDA_STREAM_PCM | HDA_STREAM_FLOAT32 | HDA_STREAM_AC3));
+    return value;
+}
+
+struct hda_pin_metadata
+hda_metadata_pin(uint32_t pin_capabilities_word)
+{
+    struct hda_pin_metadata value = {0};
+
+    /* The caller supplies an applicable Pin Capabilities observation.
+     * This reports static advertised flags, not Pin Sense or Pin Control. */
+    value.features = pin_capabilities_word &
+        (HDA_PIN_IMPEDANCE | HDA_PIN_TRIGGER_REQUIRED |
+        HDA_PIN_PRESENCE_DETECT | HDA_PIN_HEADPHONE_DRIVE |
+        HDA_PIN_OUTPUT | HDA_PIN_INPUT | HDA_PIN_BALANCED_IO |
+        HDA_PIN_HDMI | HDA_PIN_EAPD | HDA_PIN_DISPLAYPORT |
+        HDA_PIN_HIGH_BIT_RATE);
+    value.raw_vref_capabilities = (uint8_t)(pin_capabilities_word >> 8);
+    return value;
+}

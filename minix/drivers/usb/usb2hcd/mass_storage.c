@@ -160,6 +160,82 @@ usb2_mass_decode_capacity10(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+/* Normalize logical block geometry identically for both SCSI reply
+ * formats. No request or storage transfer policy is inferred.
+ */
+enum usb2_result
+usb2_mass_decode_logical_geometry(enum usb2_mass_capacity_format format,
+    const uint8_t *data, size_t length, struct usb2_mass_logical_geometry *out)
+{
+	struct usb2_mass_logical_geometry geometry = { 0 };
+
+	if (!data || !out)
+		return USB2_INVALID;
+	switch (format) {
+	case USB2_MASS_GEOMETRY_RC10:
+		if (length != USB2_MASS_CAPACITY10_SIZE)
+			return USB2_INVALID;
+		geometry.last_lba = big32(data);
+		/* All-ones RC10 field means the full geometry is absent. */
+		if (geometry.last_lba == UINT32_MAX)
+			return USB2_UNSUPPORTED;
+		geometry.logical_block_size = big32(data + 4);
+		break;
+	case USB2_MASS_GEOMETRY_RC16:
+		if (length != USB2_MASS_CAPACITY16_SIZE)
+			return USB2_INVALID;
+		geometry.last_lba = ((uint64_t)big32(data) << 32) | big32(data + 4);
+		geometry.logical_block_size = big32(data + 8);
+		break;
+	default:
+		return USB2_INVALID;
+	}
+	if (!geometry.logical_block_size)
+		return USB2_TRANSFER;
+	if (geometry.last_lba == UINT64_MAX)
+		return USB2_UNSUPPORTED;
+	geometry.blocks = geometry.last_lba + 1U;
+	if (geometry.blocks > UINT64_MAX / geometry.logical_block_size)
+		return USB2_UNSUPPORTED;
+	geometry.bytes = geometry.blocks * geometry.logical_block_size;
+	*out = geometry;
+	return USB2_OK;
+}
+
+/* Interpret complete READ CAPACITY(16) reply bytes as geometry only.
+ * Separate from the existing restricted READ CAPACITY(10) storage path,
+ * which remains unchanged. This routine builds or submits no command.
+ */
+enum usb2_result
+usb2_mass_decode_capacity16(const uint8_t *data, size_t length,
+    struct usb2_mass_capacity16_metadata *out)
+{
+	struct usb2_mass_capacity16_metadata capacity = { 0 };
+	struct usb2_mass_logical_geometry geometry;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = usb2_mass_decode_logical_geometry(USB2_MASS_GEOMETRY_RC16,
+	    data, length, &geometry);
+	if (result != USB2_OK)
+		return result;
+	capacity.last_lba = geometry.last_lba;
+	capacity.logical_block_size = geometry.logical_block_size;
+	capacity.blocks = geometry.blocks;
+	capacity.bytes = geometry.bytes;
+
+	capacity.logical_per_physical_exp = data[13] & 0x0fU;
+	capacity.physical_block_size = (uint64_t)capacity.logical_block_size <<
+	    capacity.logical_per_physical_exp;
+	capacity.lowest_aligned_lba = (uint16_t)(((uint16_t)(data[14] & 0x3fU)
+	    << 8) | data[15]);
+	capacity.provisioning_enabled = (data[14] & 0x80U) != 0;
+	capacity.deallocated_reads_zero = (data[14] & 0x40U) != 0;
+	*out = capacity;
+	return USB2_OK;
+}
+
 static void
 put_little32(uint8_t *p, uint32_t value)
 {
@@ -253,6 +329,127 @@ usb2_mass_decode_inquiry(const uint8_t *data, size_t length,
 	    SCSI_INQUIRY_PRODUCT_NAME_LEN);
 	copy_inquiry_text(inquiry.revision, data + 32, 4);
 	*out = inquiry;
+	return USB2_OK;
+}
+
+/* VPD metadata decoders interpret the same complete page header. */
+static enum usb2_result
+decode_vpd_header(const uint8_t *data, size_t length, uint8_t page,
+    size_t *payload_length)
+{
+	size_t declared;
+
+	if (!data || length < 4)
+		return USB2_INVALID;
+	if (data[1] != page)
+		return USB2_UNSUPPORTED;
+	declared = ((size_t)data[2] << 8) | data[3];
+	if (declared != length - 4)
+		return USB2_TRANSFER;
+	*payload_length = declared;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_mass_decode_vpd_pages(const uint8_t *data, size_t length,
+    struct usb2_mass_vpd_pages *out)
+{
+	struct usb2_mass_vpd_pages pages = { 0 };
+	size_t count, i;
+	uint8_t code;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = decode_vpd_header(data, length, 0, &count);
+	if (result != USB2_OK)
+		return result;
+	/* The standard list advertises itself first and page codes in
+	 * ascending order. Keep the narrow standard profile explicit.
+	 */
+	if (!count || count > USB2_MASS_VPD_PAGE_BITMAP_BYTES * 8U ||
+	    data[4] != 0)
+		return USB2_TRANSFER;
+	for (i = 0; i < count; i++) {
+		code = data[4 + i];
+		if (i && code <= data[4 + i - 1])
+			return USB2_TRANSFER;
+		pages.bitmap[code / 8] |= (uint8_t)(1U << (code % 8));
+	}
+	pages.count = (uint16_t)count;
+	pages.peripheral_qualifier = (uint8_t)((data[0] >> 5) & 7U);
+	pages.peripheral_type = data[0] & 31U;
+	*out = pages;
+	return USB2_OK;
+}
+
+enum usb2_result
+usb2_mass_vpd_page_supported(const struct usb2_mass_vpd_pages *pages,
+    unsigned page, int *supported)
+{
+	if (!pages || !supported || page > UINT8_MAX)
+		return USB2_INVALID;
+	*supported = (pages->bitmap[page / 8] & (1U << (page % 8))) != 0;
+	return USB2_OK;
+}
+
+/* The initial block-count fields are shared by the original SBC-2
+ * layout and later extended block limits pages. Interpret only that
+ * common prefix of a complete direct-access reply, never its I/O policy.
+ */
+enum usb2_result
+usb2_mass_decode_vpd_block_limits(const uint8_t *data, size_t length,
+    struct usb2_mass_vpd_block_limits *out)
+{
+	struct usb2_mass_vpd_block_limits limits = { 0 };
+	size_t page_length;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = decode_vpd_header(data, length, 0xb0U, &page_length);
+	if (result != USB2_OK)
+		return result;
+	if (data[0] != 0 || page_length < 12)
+		return USB2_UNSUPPORTED;
+	limits.optimal_granularity = (uint16_t)(((uint16_t)data[6] << 8) | data[7]);
+	limits.maximum_length = big32(data + 8);
+	limits.optimal_length = big32(data + 12);
+	*out = limits;
+	return USB2_OK;
+}
+
+/* Decode only the complete standard unit serial number VPD page.
+ * Restrict to printable ASCII and the reference serial field bound;
+ * an absent or blank serial is not a unique unit identifier.
+ */
+enum usb2_result
+usb2_mass_decode_vpd_serial(const uint8_t *data, size_t length,
+    struct usb2_mass_vpd_serial *out)
+{
+	struct usb2_mass_vpd_serial serial = { 0 };
+	size_t page_length, i;
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = decode_vpd_header(data, length, 0x80U, &page_length);
+	if (result != USB2_OK)
+		return result;
+	if (page_length > USB2_MASS_VPD_SERIAL_MAX)
+		return USB2_UNSUPPORTED;
+	for (i = 0; i < page_length; i++)
+		if (data[4 + i] < 32 || data[4 + i] > 126)
+			return USB2_TRANSFER;
+
+	serial.peripheral_qualifier = (uint8_t)((data[0] >> 5) & 7U);
+	serial.peripheral_type = data[0] & 31U;
+	serial.advertised_length = (uint16_t)page_length;
+	copy_inquiry_text(serial.serial, data + 4, page_length);
+	while (page_length && data[4 + page_length - 1] == ' ')
+		page_length--;
+	serial.text_length = (uint16_t)page_length;
+	*out = serial;
 	return USB2_OK;
 }
 

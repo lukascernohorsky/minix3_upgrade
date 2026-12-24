@@ -31,6 +31,22 @@ struct virtio_console_config_metadata {
 int virtio_console_config_decode(const uint8_t *, size_t, uint64_t,
     struct virtio_console_config_metadata *);
 
+/*
+ * Describe the reported text-grid geometry of port zero. Missing size
+ * is distinct from a present report containing a zero dimension.
+ * Nonzero dimensions define only a nominal cell count, not a byte
+ * buffer size, terminal resize event, device readiness or allocation.
+ * No assumed default when the device does not advertise a size.
+ */
+struct virtio_console_grid_metadata {
+	uint16_t cols, rows;
+	uint32_t cells;
+	int size_present, grid_present;
+};
+
+int virtio_console_grid_describe(const struct virtio_console_config_metadata *,
+    struct virtio_console_grid_metadata *);
+
 struct virtio_console_buffer {
 	size_t used;
 	uint8_t bytes[VIRTIO_CONSOLE_CHUNK_MAX];

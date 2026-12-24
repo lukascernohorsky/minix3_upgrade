@@ -522,9 +522,259 @@ diagnostics and a descriptor-format media-change report. No request
 generation, retry decision, reset, storage access, transfer, DMA or IRQ
 activation is introduced.
 
+## Stage 17: CDC ACM serial function descriptor metadata
+
+A CDC Abstract Control Model communication interface advertises class
+version, call management and ACM capabilities, and a Union relating the
+control interface to a data interface. This narrow standard helper reads
+one complete CPU-owned current-speed configuration and checks the exact
+communication interface/alternate scope and single-member Union, with
+the data interface's default alternate confirmed as CDC data class.
+Capabilities are returned raw rather than interpreted as operating
+instructions. Existing configurations without these descriptors remain
+unclassified. The wire definitions were independently implemented after
+reviewing pinned NetBSD 11 `sys/dev/usb/usbcdc.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+An ordinary USB serial control/data configuration fixture covers the
+standard metadata; no serial device node, line control operation,
+endpoint setup, data transfer, DMA, IRQ or hardware activation is added.
+
+## Stage 18: CDC line-coding metadata
+
+The seven-byte CDC line-coding data format is decoded from a complete
+CPU-owned snapshot into a 32-bit baud value, whole/half stop-bit count,
+parity mode and data-bit width. Stop-bit values are normalized as twice
+the number of bits, without floating-point arithmetic; baud remains
+informational and no device-specific accepted-rate policy is inferred.
+Ordinary fixtures cover 9600 8N1, 115200 7E2 and a 1.5-stop-bit mode,
+including explicit little-endian baud decoding. The wire values follow
+the pinned NetBSD 11 `sys/dev/usb/usbcdc.h` reference
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+The same production decoder is included in the independent ELF32/ELF64
+class-core link comparison. No request serialization, line setting,
+serial binding, device access, transfer, DMA or IRQ is added.
+
+## Stage 19: CDC serial-state notification metadata
+
+The standard ten-byte CDC SERIAL_STATE notification consists of an
+eight-byte notification header and a two-byte status bitmap. The pure
+decoder checks the complete CPU-owned snapshot and the expected
+communication interface, then exposes the raw bitmap and its defined
+carrier, break, ring and diagnostic status bits. It does not deliver a
+serial event, set the line, acknowledge a notification or infer a
+recovery action. Unknown bitmap bits remain raw metadata. Ordinary
+fixtures cover a connected session, idle status, serial diagnostics and
+an interface number other than zero. The wire values follow pinned
+NetBSD 11 `sys/dev/usb/usbcdc.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+The same production decoder participates in the independent ELF32/ELF64
+class-core link comparison. No live notification delivery, requests,
+line control, transfer, DMA or IRQ is added.
+
+## Stage 20: normalized boot HID keyboard snapshot metadata
+
+The boot keyboard report decoder returns the six raw usage slots and
+modifier bitmap. A separate pure normalization helper now accepts the
+same CPU-owned snapshot, reuses the established boot report decoder,
+omits empty slots, coalesces duplicate usages and sorts the remaining
+values. Modifier bits remain separate; the helper keeps no previous
+report, emits no input event and does not translate usages to characters.
+Ordinary fixtures cover an idle report, two usages in different slot
+orders, repeated usage, and six occupied slots. The existing rollover
+status refusal is preserved, rather than inventing a partial snapshot.
+No input delivery, device request, transfer, DMA or IRQ is added.
+
+## Stage 21: normalized boot HID mouse snapshot metadata
+
+The boot mouse report decoder already returns signed relative X/Y
+displacements and the known three-button bitmap. The separate pure
+snapshot helper preserves those values and provides an explicit count
+of reported buttons and a mask for axes with nonzero displacement.
+The metadata describes only one CPU-owned report; it does not accumulate
+positions, compare button states, infer a gesture, translate or deliver
+an input event. Ordinary fixtures cover two-axis, horizontal-only,
+vertical-only, buttons-only and idle snapshots. The same established
+report decoder validates input and preserves output on incomplete
+reports. No device requests, input delivery, DMA, IRQ or transfer are
+introduced.
+
+## Stage 22: CDC Ethernet function descriptor metadata
+
+The standard thirteen-byte CDC Ethernet networking functional
+descriptor reports a string index for the MAC address, maximum segment
+size, Ethernet statistics bitmap, raw multicast-filter capability field,
+and power-filter count. The pure decoder reads these CPU-owned wire
+fields; a complete current-speed configuration lookup restricts this
+descriptor to the exact Ethernet Control Model communication interface.
+It does not interpret filter fields as active settings, retrieve the MAC
+string, select the data alternate, configure endpoints or bind a network
+interface. The ordinary fixture describes a communication interface
+and a data alternate pair with a conventional 1514-byte segment size.
+Wire definitions were independently implemented after reviewing pinned
+NetBSD 11 `sys/dev/usb/usbcdc.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+No real network activity, device requests, transfer, DMA or IRQ is added.
+
+## Stage 23: CDC ECM endpoint-group metadata
+
+A narrow standard ECM profile can now be classified from a complete
+CPU-owned configuration snapshot. The helper shares the existing ACM
+single-member Union decoder, checks the exact communication interface,
+and relates it to an idle data alternate zero and the caller's explicit
+nonzero data alternate. It describes one interrupt-IN notification
+endpoint and one bulk-IN/bulk-OUT pair; endpoint descriptors remain raw
+metadata without speed, scheduling or controller configuration decisions.
+A conventional ECM communication/data-alternate fixture verifies the
+advertised roles and distinguishes the idle alternate and unrelated ACM
+function. Other layouts remain outside this narrow profile. It does not
+select the alternate, bind a network interface, request any device
+operation, generate packets, activate transfers, DMA or IRQ.
+
+## Stage 24: passive SCSI READ CAPACITY(16) geometry metadata
+
+The standard 32-byte SCSI READ CAPACITY(16) response describes a 64-bit
+last logical block address, reported logical block size, physical block
+size exponent, lowest aligned LBA and logical provisioning flags. The
+pure decoder reads these CPU-owned bytes, derives block count and byte
+size only when representable, and exposes the reported geometry without
+changing the existing restrictive READ CAPACITY(10) storage path. Normal
+fixtures include a 3 TiB 512e disk and a 16 GiB 4Kn medium. Wire layout
+was checked against pinned NetBSD 11 `sys/dev/scsipi/scsipi_disk.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+The result is informational, not proof of support for large disks,
+different sector sizes or provisioning operations. No command
+serialization/submission, media access, DMA or IRQ is added.
+
+## Stage 25: passive SCSI unit-serial VPD metadata
+
+A separate metadata decoder accepts the complete standard SCSI VPD
+unit-serial page (0x80), checks its advertised payload length and
+supports up to 251 printable ASCII bytes. It retains the page's
+peripheral qualifier/type, advertised length and normalized text
+length, preserving internal spaces and trimming trailing padding
+through the existing standard INQUIRY text helper. Empty text is
+represented explicitly and no serial is logged or treated as a
+unique identifier. Normal synthetic fixtures cover padded, unpadded,
+empty and full-width text. The wire layout and reference field bound
+follow pinned NetBSD 11 `sys/dev/scsipi/scsipi_all.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+No VPD request generation/submission, device discovery, storage access,
+transport, DMA or IRQ is added.
+
+## Stage 26: passive SCSI advertised VPD page metadata
+
+The standard VPD supported-page list (0x00) advertises which Vital
+Product Data pages a unit describes. The pure metadata decoder shares
+the complete VPD header check with unit-serial metadata, requires the
+standard ascending unique page-code list and retains the peripheral
+qualifier/type, count and a fixed 256-bit membership map. A separate
+read-only query checks whether a code appears in this CPU-owned
+snapshot. Ordinary fixtures cover an advertised block-device list,
+a minimal self-only list and distinction from the serial page.
+Wire layout follows pinned NetBSD 11 `sys/dev/scsipi/scsipi_all.h`
+(`654655e59c0a07a220db08a3e12954e2dd33b064`).
+An advertised page is metadata only; it does not authorize or
+generate a request, access media, bind a storage device, activate
+transport, DMA or IRQ.
+
+## Stage 27: normalized SCSI logical geometry metadata
+
+The common capacity metadata helper now normalizes complete CPU-owned
+READ CAPACITY(10) and READ CAPACITY(16) replies with an explicit format,
+returning the same last logical block, block count, logical block size
+and total bytes whenever representable. RC10's all-ones sentinel does
+not supply a complete geometry. The more detailed RC16 decoder shares
+the same calculation, avoiding duplicated 64-bit arithmetic. Ordinary
+fixtures cover identical 4Kn logical geometry reported in both formats,
+a conventional 512-byte logical geometry, and a 3 TiB RC16 report.
+The established RC10 storage path and its 512-byte limit are not
+changed: the normalized result is informational, not permission to
+read, write, bind or register a medium. No command generation,
+transport, DMA or IRQ is added.
+
+## Stage 28: passive SCSI block limits VPD metadata
+
+The block limits page (0xb0) for ordinary direct-access units reports
+three common logical-block-count fields: preferred granularity, maximum
+length and preferred length. The decoder shares the complete VPD page
+check and interprets only this common prefix, including in longer page
+layouts. A zero maximum is no reported limit, not permission to issue
+an unrestricted transfer. Normal fixtures cover the original 12-byte
+payload and an extended 60-byte payload. Other fields remain opaque.
+The field layout follows the [T10 SBC-2 block limits proposal](https://www.t10.org/ftp/t10/document.03/03-028r2.pdf).
+No I/O policy, disk access, command creation, transport or hardware
+activation is changed.
+
+## Stage 29: passive UVC VideoControl header metadata
+
+For future webcam support the common configuration metadata layer now
+interprets a complete standard UVC 1.0/1.1 VideoControl header for one
+advertised video streaming interface. The returned fields are the BCD
+class revision, advertised class descriptor length, clock frequency,
+and streaming interface number. They are descriptive only: the caller
+must already know the descriptor's class context, and no association,
+format negotiation, camera control, image capture or streaming is
+implemented. The byte layout is independently interpreted using the
+[USB-IF UVC document set](https://www.usb.org/documents?search=Video+Class)
+and [NetBSD 11's descriptor reference](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/usb/uvideoreg.h).
+Normal fixtures cover UVC 1.0 and 1.1 at conventional clock rates. No
+live requests, transport, DMA, IRQ or startup changes.
+
+## Stage 30: passive UVC format and frame descriptions
+
+The CPU-only VideoStreaming metadata helpers recognize conventional
+YUY2 and NV12 uncompressed format GUIDs, plus the MJPEG format subtype.
+They report declared format and default frame indices and frame counts.
+For a corresponding uncompressed or MJPEG frame descriptor, the common
+dimensions prefix supplies the advertised width, height and frame
+index; the layout length is checked but timing and frame buffer size
+information stays opaque. No dimensions are used to allocate memory,
+select a mode, negotiate a stream, or interpret image bytes. Ordinary
+fixtures cover YUY2 and NV12 VGA descriptions and QVGA MJPEG. The
+layout reference is the same pinned NetBSD 11 descriptor header from
+stage 29. This is not a webcam driver or runtime capture support.
+
+## Stage 31: passive USB Audio Class Type I format metadata
+
+For future USB audio support the common descriptor layer interprets
+complete UAC 1.0 Type I format descriptions supplied by an already
+identified class context. Return the channel count, subframe width,
+sample resolution, and advertised frequency range or discrete list
+(up to eight entries). Frequencies retain their original order;
+the minimum and maximum summarize the list. A continuous range is
+not expanded into a list. A Type I layout alone does not establish
+the audio encoding or authorize any runtime mode. The wire layout
+follows the [USB-IF Audio Data Formats 1.0 specification](https://www.usb.org/sites/default/files/frmts10.pdf).
+Ordinary fixtures cover 44.1/48 kHz stereo, an 8–48 kHz mono range, and
+a single 48 kHz mono rate. No sample capture, playback, stream
+configuration, device access, transport or hardware activation.
+
+## Stage 32: passive UAC AudioStreaming General metadata
+
+A separate complete UAC 1.0 AS General descriptor can identify the
+advertised terminal link, processing delay in USB frames and audio
+format tag. Recognize conventional PCM, PCM8 and IEEE_FLOAT Type I
+tags in their explicit field instead of inferring the encoding from
+the Type I format layout. No terminal graph is resolved and neither
+sample handling nor a runtime mode is chosen. Ordinary descriptors
+exercise all three tags and distinct terminal IDs, including zero delay.
+The [USB-IF Audio Class 1.0](https://www.usb.org/sites/default/files/audio10.pdf)
+and [Audio Data Formats 1.0](https://www.usb.org/sites/default/files/frmts10.pdf)
+documents specify this layout and tag list. No audio sample access,
+processing, streaming, transport or hardware activation.
+
+## Offline USB audio descriptor report
+
+The optional [developer-only USB audio report](../../../../releasetools/usb2-audio-report/README.md)
+prints fixed illustrative UAC 1.0 profiles using the same metadata core.
+It is built and checked with ordinary make, not installed or registered
+as a MINIX service. The shared ELF32/ELF64 preflight also compiles and
+relocatable-links the report against the same production metadata
+object. No real device, file input or audio access is performed.
+
 ## Combined preflight for the complete CPU-only class metadata chain
 
-The shared fixture entry point covers all nine groups. It can also be run
+The shared fixture entry point covers all eleven groups. It can also be run
 with fail-fast undefined-behavior checks:
 
 ```sh
@@ -540,6 +790,22 @@ every source against real MINIX/NetBSD i386 headers under strict warnings
 for UP and SMP, and combines the actual objects into one ELF32 relocatable
 object. It checks declared public usb2_ functions against linked
 definitions and rejects unresolved internal usb2_ references.
+The class metadata subset (device, configuration, HID, storage, hub and
+string descriptors, and CDC line coding/status) is independently linked from the same C sources for
+both ELF32 and ELF64, comparing the public function symbol sets and
+checking that no internal USB2 reference remains unresolved.
+The default ELF64 check uses host headers; to test actual target headers
+from an independently checked-out amd64 port, run:
+
+```sh
+USB2_AMD64_HEADER_ROOT=/path/to/amd64/checkout sh releasetools/test_usb2_i386_compile.sh
+```
+
+This optional check builds the portable class subset in both UP and SMP
+configurations using the supplied target headers, without changing either
+checkout. It does not claim structure ABI equivalence (CPU-native size
+fields can differ), qualify the i386-specific hardware attachment for
+amd64, or start a guest.
 The storage metadata implementation also checks its fixed wire and
 identity-field sizes against the shared ARM storage definitions at
 compile time. None of these checks bypasses the future native executable

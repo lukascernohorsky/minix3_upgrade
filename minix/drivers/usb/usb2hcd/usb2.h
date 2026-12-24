@@ -162,6 +162,143 @@ enum usb2_result usb2_find_interface(const uint8_t *, size_t, unsigned,
 enum usb2_result usb2_find_endpoint(const uint8_t *, size_t, unsigned,
 	unsigned, unsigned, struct usb2_endpoint_descriptor *);
 
+/* Narrow CDC ACM functional descriptor metadata. Only the standard
+ * single data-interface union is covered. This is a description, not
+ * authorization to bind a serial device or configure a line.
+ */
+struct usb2_cdc_acm_metadata {
+	uint16_t cdc_version;
+	uint8_t control_interface, data_interface, acm_capabilities;
+	uint8_t call_management_present, call_capabilities, call_data_interface;
+};
+
+enum usb2_result usb2_find_cdc_acm(const uint8_t *, size_t,
+	unsigned, unsigned, struct usb2_cdc_acm_metadata *);
+
+/* Normalized CDC line coding from a complete, CPU-owned snapshot.
+ * Baud is informational, not a supported-rate or line-control decision.
+ * stop_half_bits represents 1, 1.5 or 2 stop bits as 2, 3 or 4.
+ */
+#define USB2_CDC_LINE_CODING_SIZE 7U
+enum usb2_cdc_parity {
+	USB2_CDC_PARITY_NONE, USB2_CDC_PARITY_ODD, USB2_CDC_PARITY_EVEN,
+	USB2_CDC_PARITY_MARK, USB2_CDC_PARITY_SPACE
+};
+
+struct usb2_cdc_line_coding {
+	uint32_t baud;
+	uint8_t stop_half_bits, parity, data_bits;
+};
+
+enum usb2_result usb2_decode_cdc_line_coding(const uint8_t *, size_t,
+	struct usb2_cdc_line_coding *);
+
+/* Standard CDC serial-state notification metadata from a complete,
+ * CPU-owned snapshot. The expected communication interface is checked;
+ * the raw status and known bits describe a report, never a line action.
+ */
+#define USB2_CDC_SERIAL_STATE_SIZE 10U
+struct usb2_cdc_serial_state {
+	uint16_t bitmap;
+	uint8_t interface, dcd, dsr, break_detected, ring;
+	uint8_t framing_error, parity_error, overrun;
+};
+
+enum usb2_result usb2_decode_cdc_serial_state(const uint8_t *, size_t,
+	unsigned, struct usb2_cdc_serial_state *);
+
+/* Standard CDC Ethernet networking functional descriptor, interpreted
+ * as passive metadata. The MAC string field is an index, not an address.
+ * Filter fields are raw advertised capabilities, not settings.
+ */
+#define USB2_CDC_ETHERNET_DESCRIPTOR_SIZE 13U
+struct usb2_cdc_ethernet_descriptor {
+	uint32_t statistics;
+	uint16_t max_segment_size, multicast_filters;
+	uint8_t mac_string, power_filters;
+};
+
+enum usb2_result usb2_decode_cdc_ethernet_descriptor(const uint8_t *, size_t,
+	struct usb2_cdc_ethernet_descriptor *);
+enum usb2_result usb2_find_cdc_ethernet_descriptor(const uint8_t *, size_t,
+	unsigned, unsigned, struct usb2_cdc_ethernet_descriptor *);
+
+/* Single-interface UVC 1.0/1.1 VideoControl header metadata only.
+ * The class total length is advertised, not a received buffer length.
+ * No interface selection, stream setup or camera activation.
+ */
+#define USB2_UVC_SINGLE_VC_HEADER_SIZE 13U
+struct usb2_uvc_vc_header {
+	uint16_t version_bcd, class_total_length;
+	uint32_t clock_hz;
+	uint8_t streaming_interface;
+};
+enum usb2_result usb2_decode_uvc_vc_header(const uint8_t *, size_t,
+	struct usb2_uvc_vc_header *);
+
+/* Conventional uncompressed and MJPEG VideoStreaming descriptor metadata.
+ * These are descriptions of advertised formats, never stream parameters.
+ */
+enum usb2_uvc_format_kind {
+	USB2_UVC_FORMAT_YUY2, USB2_UVC_FORMAT_NV12, USB2_UVC_FORMAT_MJPEG
+};
+struct usb2_uvc_format_metadata {
+	enum usb2_uvc_format_kind kind;
+	uint8_t format_index, frame_count, default_frame, bits_per_pixel;
+};
+struct usb2_uvc_frame_metadata {
+	uint16_t width, height;
+	uint8_t frame_index;
+};
+enum usb2_result usb2_decode_uvc_format_metadata(const uint8_t *, size_t,
+	struct usb2_uvc_format_metadata *);
+enum usb2_result usb2_decode_uvc_frame_metadata(const uint8_t *, size_t,
+	enum usb2_uvc_format_kind, struct usb2_uvc_frame_metadata *);
+
+/* Descriptive UAC 1.0 Type I format metadata. Continuous ranges and
+ * small discrete lists report advertised frequencies only.
+ */
+#define USB2_UAC_MAX_DISCRETE_RATES 8U
+struct usb2_uac_type1_metadata {
+	uint8_t channels, subframe_bytes, resolution_bits, discrete_count;
+	uint32_t min_hz, max_hz;
+	uint32_t discrete_hz[USB2_UAC_MAX_DISCRETE_RATES];
+};
+enum usb2_result usb2_decode_uac_type1_metadata(const uint8_t *, size_t,
+	struct usb2_uac_type1_metadata *);
+
+/* UAC 1.0 AudioStreaming General descriptor, ordinary Type I encodings.
+ * Format tag and terminal link are advertised only; no topology binding.
+ */
+#define USB2_UAC_AS_GENERAL_SIZE 7U
+enum usb2_uac_encoding {
+	USB2_UAC_ENCODING_PCM, USB2_UAC_ENCODING_PCM8, USB2_UAC_ENCODING_IEEE_FLOAT
+};
+struct usb2_uac_as_general {
+	enum usb2_uac_encoding encoding;
+	uint16_t format_tag;
+	uint8_t terminal_link, delay_frames;
+};
+enum usb2_result usb2_decode_uac_as_general(const uint8_t *, size_t,
+	struct usb2_uac_as_general *);
+
+
+
+
+
+/* Narrow ECM function group metadata for a single control/data Union,
+ * idle data alternate zero and one explicit nonzero data alternate.
+ * Endpoint descriptors are raw advertised fields, not transfer setup.
+ */
+struct usb2_cdc_ecm_group {
+	struct usb2_cdc_ethernet_descriptor ethernet;
+	struct usb2_interface_descriptor control, data;
+	struct usb2_endpoint_descriptor notification, bulk_input, bulk_output;
+};
+
+enum usb2_result usb2_find_cdc_ecm_group(const uint8_t *, size_t,
+	unsigned, unsigned, unsigned, struct usb2_cdc_ecm_group *);
+
 /* Narrow fixed-format HID boot-protocol support, independent of the
  * transport. A candidate is metadata only; boot protocol must actually
  * be established before decoding input. No input event delivery.
@@ -184,10 +321,36 @@ struct usb2_hid_boot_keyboard {
 	uint8_t usages[USB2_HID_BOOT_KEY_SLOTS];
 };
 
+/* Normalized metadata for one boot keyboard snapshot. Empty slots are
+ * omitted, duplicate usages coalesced, and remaining usage values
+ * sorted. Modifier bitmap is separate. No previous state or input events.
+ */
+struct usb2_hid_boot_key_set {
+	uint8_t modifiers, count;
+	uint8_t usages[USB2_HID_BOOT_KEY_SLOTS];
+};
+
+enum usb2_result usb2_hid_decode_boot_key_set(const uint8_t *, size_t,
+	struct usb2_hid_boot_key_set *);
+
 struct usb2_hid_boot_mouse {
 	uint8_t buttons;
 	int16_t dx, dy;
 };
+
+/* Normalized metadata for one boot mouse snapshot. Motion axes indicate
+ * nonzero relative displacement in this report only. Button count
+ * describes the advertised three-button state, not transitions/events.
+ */
+#define USB2_HID_MOUSE_AXIS_X 1U
+#define USB2_HID_MOUSE_AXIS_Y 2U
+struct usb2_hid_boot_mouse_metadata {
+	int16_t dx, dy;
+	uint8_t buttons, buttons_down, motion_axes;
+};
+
+enum usb2_result usb2_hid_decode_boot_mouse_metadata(const uint8_t *, size_t,
+	struct usb2_hid_boot_mouse_metadata *);
 
 enum usb2_result usb2_hid_boot_candidate(const uint8_t *, size_t,
 	unsigned, unsigned, struct usb2_hid_boot_candidate *);
@@ -231,6 +394,39 @@ enum usb2_result usb2_mass_decode_csw(const uint8_t *, size_t, uint32_t,
 enum usb2_result usb2_mass_decode_capacity10(const uint8_t *, size_t,
 	struct usb2_mass_capacity *);
 
+/* Passive SCSI READ CAPACITY(16) response geometry. Reported logical
+ * and physical block sizes and provisioning flags do not imply that
+ * the existing storage transport supports those geometries or operations.
+ */
+#define USB2_MASS_CAPACITY16_SIZE 32U
+struct usb2_mass_capacity16_metadata {
+	uint64_t last_lba, blocks, bytes, physical_block_size;
+	uint32_t logical_block_size;
+	uint16_t lowest_aligned_lba;
+	uint8_t logical_per_physical_exp, provisioning_enabled;
+	uint8_t deallocated_reads_zero;
+};
+
+enum usb2_result usb2_mass_decode_capacity16(const uint8_t *, size_t,
+	struct usb2_mass_capacity16_metadata *);
+
+/* Normalized logical geometry metadata from either complete RC10 or
+ * RC16 reply. The format is explicit; RC10's sentinel has no geometry.
+ * This is independent of the existing restricted storage I/O policy.
+ */
+enum usb2_mass_capacity_format {
+	USB2_MASS_GEOMETRY_RC10, USB2_MASS_GEOMETRY_RC16
+};
+
+struct usb2_mass_logical_geometry {
+	uint64_t last_lba, blocks, bytes;
+	uint32_t logical_block_size;
+};
+
+enum usb2_result usb2_mass_decode_logical_geometry(
+	enum usb2_mass_capacity_format, const uint8_t *, size_t,
+	struct usb2_mass_logical_geometry *);
+
 /* Narrow, read-only SCSI metadata request bytes and standard INQUIRY
  * response. Serialization fills CPU-owned memory only; no submission.
  * The future transport must independently qualify the transfer and CSW.
@@ -257,6 +453,48 @@ enum usb2_result usb2_mass_build_metadata_request(
 	struct usb2_mass_metadata_request *);
 enum usb2_result usb2_mass_decode_inquiry(const uint8_t *, size_t,
 	struct usb2_mass_inquiry *);
+
+/* Standard VPD supported page list (page 0x00) from a complete,
+ * CPU-owned reply. Membership describes advertised pages only and is
+ * not authorization to retrieve a page or issue a command.
+ */
+#define USB2_MASS_VPD_PAGE_BITMAP_BYTES 32U
+struct usb2_mass_vpd_pages {
+	uint16_t count;
+	uint8_t peripheral_qualifier, peripheral_type;
+	uint8_t bitmap[USB2_MASS_VPD_PAGE_BITMAP_BYTES];
+};
+
+enum usb2_result usb2_mass_decode_vpd_pages(const uint8_t *, size_t,
+	struct usb2_mass_vpd_pages *);
+enum usb2_result usb2_mass_vpd_page_supported(const struct usb2_mass_vpd_pages *,
+	unsigned, int *);
+
+/* Common direct-access block limits VPD page (0xb0) fields. Values
+ * are advertised logical block counts, not a local transfer policy;
+ * zero maximum means no reported bound, not an unlimited capability.
+ */
+struct usb2_mass_vpd_block_limits {
+	uint16_t optimal_granularity;
+	uint32_t maximum_length, optimal_length;
+};
+
+enum usb2_result usb2_mass_decode_vpd_block_limits(const uint8_t *, size_t,
+	struct usb2_mass_vpd_block_limits *);
+
+/* Narrow VPD unit-serial (page 0x80) textual metadata from a complete,
+ * CPU-owned reply. Explicit lengths exclude the four-byte page header.
+ * This is display metadata, not a unique identifier or a device request.
+ */
+#define USB2_MASS_VPD_SERIAL_MAX 251U
+struct usb2_mass_vpd_serial {
+	uint16_t advertised_length, text_length;
+	uint8_t peripheral_qualifier, peripheral_type;
+	char serial[USB2_MASS_VPD_SERIAL_MAX + 1U];
+};
+
+enum usb2_result usb2_mass_decode_vpd_serial(const uint8_t *, size_t,
+	struct usb2_mass_vpd_serial *);
 
 /* SCSI sense metadata from a complete, stable response snapshot. The
  * fixed-format information field is exposed only when marked valid.

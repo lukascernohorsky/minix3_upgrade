@@ -15,8 +15,8 @@ set -euo pipefail
 export LC_ALL=C TZ=UTC
 work=$(mktemp -d)
 echo "Test results: $work"
-fw_code=/usr/share/OVMF/OVMF_CODE.fd
-fw_vars=/usr/share/OVMF/OVMF_VARS.fd
+fw_code=/usr/share/OVMF/OVMF_CODE_4M.fd
+fw_vars=/usr/share/OVMF/OVMF_VARS_4M.fd
 test -r "$fw_code"
 test -r "$fw_vars"
 ```
@@ -127,9 +127,9 @@ This checks static compilation within MINIX, C++, parallel VM, real random servi
 
 ## 6. Read the GitHub Actions results
 
-- The [current workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml) enables the base full suite on `test/full-e2e` or manual `full=true`; manual `extended_runtime=true` or a push with `[minix-extended]` in the head commit message also enables SMP and extended runtime. Manual dispatch depends on availability of the workflow on the default branch.
+- The [candidate workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/3499c5c50573957fd30f2e91e772d7bf4dafb6ff/.github/workflows/minix-e2e.yml) selects all 19 jobs on `test/full-e2e` or manual `full=true`, including extended runtime, BIOS USB and VirtIO. Ubuntu 24.04 uses a matching 4 MiB OVMF CODE/VARS pair; the first qualification attempt #107 stopped before compilation.
 - BIOS and UEFI run in parallel from one build. Other independent lanes cover USB-to-SATA, MBR, GPT R/F, installed SATA runtime, both display/keyboard checks and extended runtime. **Require each selected MINIX test lane** must pass. `skipped` is not a passing test.
-- [Reference CI #96](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441) passed all 14 jobs including extended tests and image packaging. This applies to commit `6af8c58`, not automatically to other builds.
+- [Reference CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) passed 19/19 at `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed all OS test lanes and acceptance, but packaging was cancelled. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) failed at the pre-build reinstall-matrix fixture (expected `OVMF_CODE.fd`/`OVMF_VARS.fd`, actual `_4M.fd` pair). Acceptance correctly failed and runtime lanes were skipped; no new stable version is claimed.
 - Logs are in `minix-build-diagnostics` and per-lane `minix-*-diagnostics` (e.g. `minix-boot-bios-diagnostics`, `minix-boot-uefi-diagnostics`, `minix-extended-runtime-diagnostics`). Record the first concrete failure, revision, scenario and output.
 - Physical PC verification still requires independent checks of boot, keyboard, display, SATA detection and installation followed by boot without the installation medium.
 

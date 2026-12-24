@@ -1,0 +1,52 @@
+#include <assert.h>
+#include <stdio.h>
+#include "thermal_metadata.h"
+
+int
+main(void)
+{
+    struct acpi_temperature_observation observation = {
+        true, ACPI_TEMPERATURE_ABSOLUTE, 3000
+    };
+    struct acpi_thermal_metadata temperature;
+
+    temperature = acpi_thermal_normalize(observation);
+    assert(temperature.known && temperature.tenths_kelvin == 3000);
+    assert(temperature.hundredths_celsius == 2685);
+
+    observation.value = 3281; /* 328.1 K = 54.95 deg C. */
+    temperature = acpi_thermal_normalize(observation);
+    assert(temperature.known && temperature.hundredths_celsius == 5495);
+
+    observation.value = 2632; /* 263.2 K = -9.95 deg C. */
+    temperature = acpi_thermal_normalize(observation);
+    assert(temperature.known && temperature.hundredths_celsius == -995);
+
+    observation.value = 2732;
+    temperature = acpi_thermal_normalize(observation);
+    assert(temperature.known && temperature.hundredths_celsius == 5);
+
+    /* A relative thermal-zone observation lacks a Celsius zero basis. */
+    observation.basis = ACPI_TEMPERATURE_RELATIVE;
+    observation.value = 200;
+    temperature = acpi_thermal_normalize(observation);
+    assert(!temperature.known);
+
+    observation.basis = ACPI_TEMPERATURE_BASIS_UNKNOWN;
+    temperature = acpi_thermal_normalize(observation);
+    assert(!temperature.known);
+
+    /* Unavailable observation is not a measurement of absolute zero. */
+    observation.available = false;
+    observation.basis = ACPI_TEMPERATURE_ABSOLUTE;
+    observation.value = 0;
+    temperature = acpi_thermal_normalize(observation);
+    assert(!temperature.known);
+
+    observation.available = true;
+    observation.value = UINT32_MAX;
+    temperature = acpi_thermal_normalize(observation);
+    assert(!temperature.known);
+    puts("ACPI absolute temperature and unavailable basis metadata passed");
+    return 0;
+}

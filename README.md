@@ -11,12 +11,14 @@ This development project is moving MINIX 3 to the NetBSD 11 userland while retai
 - [Install from USB or CD, or reinstall an existing system](docs/minix3/INSTALL.md)
 - [Run tests in QEMU and read GitHub Actions results](docs/minix3/TESTING.md)
 - [Troubleshoot builds, boot and installation](docs/minix3/TROUBLESHOOTING.md)
+- [Portable driver architecture and contribution guidelines](docs/minix3/DRIVER-ARCHITECTURE.md)
 
 ## Choose an image
 
 | Extracted file | What it is for | What it is not |
 | --- | --- | --- |
 | `minix_x86_usb.img` | Unified x64 UEFI USB installer, display and keyboard by default; switch to serial in the boot menu. | A Legacy BIOS image |
+| `minix_x86_usb_bios.img` | Experimental Legacy BIOS installer USB (Eee PC, Atom N270/2 GiB). | Not a UEFI image or proof of native USB driver support. |
 | `minix_x86_uefi.iso` | x64 UEFI installation CD/DVD or virtual optical media | A USB image |
 | `minix_x86.iso` | Legacy BIOS installation CD/DVD or virtual optical media | A UEFI or USB image |
 | `minix_x86.img`, `minix_x86_uefi.img` | Prebuilt system disks, mainly for VMs and development. The first is for BIOS; the second supports BIOS and UEFI. | USB installers |
@@ -25,16 +27,21 @@ Build the images yourself or download the relevant artifact from a completed [Gi
 
 ## What has been tested
 
-The development checkpoint [`stable/ci-2026-12-22`](https://github.com/lukascernohorsky/minix3_upgrade/tree/stable/ci-2026-12-22) (`6af8c58`) passed [CI #96](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441): all 14 jobs succeeded, with no required test lane skipped.
+The development checkpoint [`stable/ci-2026-12-23-105`](https://github.com/lukascernohorsky/minix3_upgrade/tree/stable/ci-2026-12-23-105) (`ef00fc4`) passed [CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113): all 19 jobs succeeded, with no required test lane skipped.
 
 - Separate parallel BIOS and UEFI jobs, optical installation and installed IDE/SATA boot.
 - Clean USB-to-SATA/AHCI installation, MBR and GPT reinstall (R preserves /home, F formats it), relocated disk boot and installer safeguards.
 - Both console modes from the same USB image; display and emulated keyboard after installation.
 - POSIX, VM checks, C/C++, parallel processes, random service restart, ACPI poweroff, and SMP with 2/4/8 CPUs.
-- [Verified USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17543557905) and [HDD/ISO images](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51037375441/artifacts/17545491424). Artifacts may expire.
+- [Verified USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665035792) and [HDD/ISO images](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17668440664). Artifacts may expire.
+- [Experimental BIOS USB for Eee PC 1000H](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113/artifacts/17665145237); Atom N270/2 GiB QEMU profile passed; physical hardware is not yet verified.
 
 QEMU does not establish compatibility with a specific PC. The built-in keyboard, USB keyboard and display must be tested separately on hardware. The UEFI installer runs from RAM after boot; that does not establish general USB storage support in a running MINIX system or production-ready NVMe boot.
 
 **Do not run the installer on your first hardware boot.** Verify that you can log in from USB, then test installation on a dedicated, empty SATA SSD. See [the installation guide](docs/minix3/INSTALL.md).
 
-These commands match [source snapshot `6af8c58`](https://github.com/lukascernohorsky/minix3_upgrade/tree/6af8c58f98307fc1b381f20e5032209c0ca05d55), a development revision rather than a stable release.
+The detailed build recipe identifies its historical source snapshot; the latest published fully qualified i386 checkpoint is `ef00fc4`.
+
+
+### Qualification in progress
+[CI #106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed 18/19 jobs including acceptance, but final ISO/HDD packaging was cancelled; it is not a new stable checkpoint. [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) failed in the pre-build test-harness check because its expected OVMF filenames still referred to the old firmware pair; no OS runtime lanes executed. Ubuntu 24.04 remains unqualified. Native amd64 is a separate development port; its experimental boot smoke is not a running complete MINIX system.

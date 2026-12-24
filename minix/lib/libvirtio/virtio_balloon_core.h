@@ -39,6 +39,41 @@ struct virtio_balloon_statistics {
 };
 
 /*
+ * Display-oriented summary of supplied memory-size gauge metadata.
+ * Presence follows the original statistics bits. The optional
+ * arithmetic total-minus-free complement is not equivalent to memory
+ * available for new applications, reclaimable memory, or usage policy.
+ * No observations of actual memory, pressure assessment or allocation.
+ */
+struct virtio_balloon_memory_summary {
+	uint32_t valid;
+	uint64_t total_bytes, free_bytes, available_bytes, cache_bytes;
+	int complement_present;
+	uint64_t total_minus_free_bytes;
+};
+
+int virtio_balloon_memory_summary(const struct virtio_balloon_statistics *,
+    struct virtio_balloon_memory_summary *);
+
+/*
+ * Arithmetic differences of two supplied counter snapshots from the
+ * same independently established source and counter lifetime. Only
+ * swap-byte and page-fault counters are included. Gauges (memory sizes)
+ * are not counters. Missing or decreasing counters have no difference.
+ * This is reporting metadata, not a rate, memory-pressure assessment,
+ * allocation/reclaim recommendation or page operation.
+ */
+#define VIRTIO_BALLOON_COUNTER_COUNT 4U
+struct virtio_balloon_counter_delta {
+	uint32_t valid; /* Bits indexed by the first four statistics. */
+	uint64_t value[VIRTIO_BALLOON_COUNTER_COUNT];
+};
+
+int virtio_balloon_counter_delta(const struct virtio_balloon_statistics *,
+    const struct virtio_balloon_statistics *,
+    struct virtio_balloon_counter_delta *);
+
+/*
  * Decode an independently obtained coherent modern little-endian copy of
  * the base config fields, or an already available CPU-owned statistics
  * sequence. The fixed 4-KiB wire unit is independent of native page size.

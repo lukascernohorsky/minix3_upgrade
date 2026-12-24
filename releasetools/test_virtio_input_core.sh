@@ -29,6 +29,7 @@ int main(void)
 	struct virtio_input_ids ids;
 	struct virtio_input_bitmap bitmap;
 	struct virtio_input_axis axis;
+	uint32_t position;
 	static const uint8_t identifiers[] = {6,0,0xf4,0x1a,0x52,0x10,1,0};
 	static const uint8_t tablet[] = {
 		0,0,0,0, 0xff,0x7f,0,0, 0,0,0,0, 0,0,0,0, 10,0,0,0
@@ -77,11 +78,29 @@ int main(void)
 	assert(virtio_input_axis_decode(frame, sizeof(frame), 0, &axis) == 0 &&
 	    axis.minimum == 0 && axis.maximum == 32767 &&
 	    axis.resolution == 10);
+	/* Numerical examples only: a 1920-wide logical coordinate
+	 * interval, without input delivery or association with a display. */
+	assert(virtio_input_axis_project(&axis, 0, 1920, &position) == 0 &&
+	    position == 0);
+	assert(virtio_input_axis_project(&axis, 32767, 1920, &position) == 0 &&
+	    position == 1919);
+	assert(virtio_input_axis_project(&axis, 16384, 1920, &position) == 0 &&
+	    position == 959);
+	assert(virtio_input_axis_project(&axis, 16384, 1, &position) == 0 &&
+	    position == 0);
 	config(frame, VIRTIO_INPUT_ABS_SELECT, 1, sizeof(joystick));
 	memcpy(frame + 8, joystick, sizeof(joystick));
 	assert(virtio_input_axis_decode(frame, sizeof(frame), 1, &axis) == 0 &&
 	    axis.minimum == -32768 && axis.maximum == 32767 &&
 	    axis.fuzz == 5 && axis.flat == 16 && axis.resolution == 1);
+	/* Signed axis metadata can use the same arithmetic for hypothetical
+	 * positions in a logical interval of 256 indices. */
+	assert(virtio_input_axis_project(&axis, -32768, 256, &position) == 0 &&
+	    position == 0);
+	assert(virtio_input_axis_project(&axis, 0, 256, &position) == 0 &&
+	    position == 127);
+	assert(virtio_input_axis_project(&axis, 32767, 256, &position) == 0 &&
+	    position == 255);
 	puts("VirtIO input CPU-only names, IDs, bitmap and absolute axis fixtures passed");
 	return 0;
 }

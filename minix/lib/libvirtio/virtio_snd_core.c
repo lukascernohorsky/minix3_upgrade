@@ -110,3 +110,125 @@ virtio_snd_chmap_decode(const uint8_t *p, size_t len,
 	*chmap = result;
 	return 0;
 }
+
+/* Linear integer format ID (valid bits, physical bytes).
+ * The first three IDs are compressed/companded, not linear PCM.
+ */
+static const struct {
+	uint8_t bits, bytes;
+} pcm_formats[] = {
+	{0, 0}, {0, 0}, {0, 0}, {8, 1}, {8, 1},
+	{16, 2}, {16, 2}, {18, 3}, {18, 3}, {20, 3},
+	{20, 3}, {24, 3}, {24, 3}, {20, 4}, {20, 4},
+	{24, 4}, {24, 4}, {32, 4}, {32, 4}
+};
+static const uint32_t pcm_rates[] = {
+	5512, 8000, 11025, 16000, 22050, 32000, 44100,
+	48000, 64000, 88200, 96000, 176400, 192000, 384000
+};
+
+int
+virtio_snd_pcm_geometry(const struct virtio_snd_pcm_metadata *pcm,
+    uint8_t channels, uint8_t format, uint8_t rate,
+    struct virtio_snd_pcm_geometry *geometry)
+{
+	struct virtio_snd_pcm_geometry result;
+
+	if (pcm == NULL || geometry == NULL || !direction_ok(pcm->direction) ||
+	    channels == 0 || channels < pcm->channels_min ||
+	    channels > pcm->channels_max)
+		return EINVAL;
+
+	if (format >= sizeof(pcm_formats) / sizeof(pcm_formats[0]) ||
+	    rate >= sizeof(pcm_rates) / sizeof(pcm_rates[0]) ||
+	    pcm_formats[format].bytes == 0)
+		return ENOTSUP;
+	if (!(pcm->formats & (UINT64_C(1) << format)) ||
+	    !(pcm->rates & (UINT64_C(1) << rate)))
+		return ENOTSUP;
+
+	memset(&result, 0, sizeof(result));
+	result.channels = channels;
+	result.sample_bits = pcm_formats[format].bits;
+	result.sample_bytes = pcm_formats[format].bytes;
+	result.rate_hz = pcm_rates[rate];
+	result.frame_bytes = (uint32_t)channels * result.sample_bytes;
+	result.bytes_per_second = (uint64_t)result.frame_bytes * result.rate_hz;
+	*geometry = result;
+	return 0;
+}
+
+int
+virtio_snd_pcm_frame_duration(uint64_t frames, uint32_t rate_hz,
+    struct virtio_snd_pcm_duration *duration)
+{
+	struct virtio_snd_pcm_duration result;
+	uint64_t remainder;
+
+	if (duration == NULL || rate_hz == 0)
+		return EINVAL;
+
+	result.seconds = frames / rate_hz;
+	remainder = frames % rate_hz;
+	/* The remainder is less than the 32-bit rate, hence its
+	 * conversion to fractional nanoseconds fits in uint64_t.
+	 */
+	result.nanoseconds = (uint32_t)((remainder * UINT64_C(1000000000)) /
+	    rate_hz);
+	*duration = result;
+	return 0;
+}
+
+int
+virtio_snd_pcm_common(const struct virtio_snd_pcm_metadata *a,
+    const struct virtio_snd_pcm_metadata *b,
+    struct virtio_snd_pcm_common_metadata *common)
+{
+	struct virtio_snd_pcm_common_metadata result;
+	uint64_t linear_formats = 0, known_rates = 0;
+
+	if (a == NULL || b == NULL || common == NULL ||
+	    !direction_ok(a->direction) || !direction_ok(b->direction) ||
+	    a->channels_min == 0 || a->channels_min > a->channels_max ||
+	    b->channels_min == 0 || b->channels_min > b->channels_max)
+		return EINVAL;
+
+	/* Use exactly the identifiers with known geometry. Raw advertised
+	 * feature bits and device directions are not merged or negotiated.
+	 */
+	for (size_t i = 0; i < sizeof(pcm_formats) / sizeof(pcm_formats[0]); i++) {
+		if (pcm_formats[i].bytes != 0)
+			linear_formats |= UINT64_C(1) << i;
+	}
+	for (size_t i = 0; i < sizeof(pcm_rates) / sizeof(pcm_rates[0]); i++)
+		known_rates |= UINT64_C(1) << i;
+
+	memset(&result, 0, sizeof(result));
+	result.formats = a->formats & b->formats & linear_formats;
+	result.rates = a->rates & b->rates & known_rates;
+	result.channels_min = a->channels_min > b->channels_min ?
+	    a->channels_min : b->channels_min;
+	result.channels_max = a->channels_max < b->channels_max ?
+	    a->channels_max : b->channels_max;
+	if (result.formats == 0 || result.rates == 0 ||
+	    result.channels_min > result.channels_max)
+		return ENOTSUP;
+
+	*common = result;
+	return 0;
+}
+
+int
+virtio_snd_pcm_frame_count(uint64_t bytes, uint32_t frame_bytes,
+    struct virtio_snd_pcm_frame_count *count)
+{
+	struct virtio_snd_pcm_frame_count result;
+
+	if (count == NULL || frame_bytes == 0)
+		return EINVAL;
+
+	result.whole_frames = bytes / frame_bytes;
+	result.remainder_bytes = (uint32_t)(bytes % frame_bytes);
+	*count = result;
+	return 0;
+}

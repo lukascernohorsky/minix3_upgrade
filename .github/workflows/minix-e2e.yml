@@ -46,7 +46,7 @@ permissions:
 env:
   JOBS: '2'
   FULL_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
-  EXTENDED_CI: ${{ inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
+  EXTENDED_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
   MINIX_REQUIRE_UEFI_ACPI: '1'
   MINIX_REQUIRE_RTC: '1'
@@ -55,7 +55,7 @@ env:
   TZ: UTC
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
       boot: ${{ steps.plan.outputs.boot }}
@@ -94,7 +94,7 @@ jobs:
             echo "extended=$EXTENDED_CI"
             echo "publish=$(yesif test "$targeted" = false)"
             echo "publish_failed=$REQUEST_FAILED_IMAGES"
-            echo "bios_usb=$(yesif test "$REQUEST_BIOS_USB" = true)"
+            echo "bios_usb=$(if full || [[ "$REQUEST_BIOS_USB" == true ]]; then echo true; else echo false; fi)"
             echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true ]]; then echo true; else echo false; fi)"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
@@ -141,6 +141,8 @@ jobs:
           sh releasetools/test_virtio_fs_core.sh
           sh releasetools/test_virtio_snd_core.sh
           sh releasetools/test_virtio_mem_core.sh
+          sh releasetools/test_virtio_pmem_core.sh
+          sh releasetools/test_virtio_core_models.sh
           python3 releasetools/test_minix_accounts.py
           python3 releasetools/test_libc_syslog_ss.py
           python3 releasetools/test_qemu_poweroff.py
@@ -161,9 +163,34 @@ jobs:
           sh releasetools/test_pci_dma_fence.sh
           sh releasetools/test_vm_dma_lease.sh
           sh releasetools/test_at_dma_prdt.sh
+          sh releasetools/test_usb2hcd.sh
           USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh
           sh releasetools/test_usb2_i386_compile.sh
           ALE_UBSAN=1 sh releasetools/test_ale_probe.sh
+          sh releasetools/test_elantech_legacy.sh
+          ELANTECH_UBSAN=1 sh releasetools/test_elantech_legacy.sh
+          sh releasetools/test_hda_metadata.sh
+          HDA_UBSAN=1 sh releasetools/test_hda_metadata.sh
+          make -C releasetools/usb2-audio-report check
+          make -C releasetools/usb2-audio-report clean
+          make -C releasetools/usb2-audio-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
+          make -C releasetools/usb2-audio-report clean
+          make -C releasetools/hda-metadata-report check
+          make -C releasetools/hda-metadata-report clean
+          make -C releasetools/hda-metadata-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
+          make -C releasetools/hda-metadata-report clean
+          sh releasetools/test_ral_metadata.sh
+          RAL_UBSAN=1 sh releasetools/test_ral_metadata.sh
+          sh releasetools/test_nvme_identity.sh
+          NVME_IDENTITY_UBSAN=1 sh releasetools/test_nvme_identity.sh
+          sh releasetools/test_acpi_battery_metadata.sh
+          ACPI_BATTERY_UBSAN=1 sh releasetools/test_acpi_battery_metadata.sh
+          sh releasetools/test_acpi_power_status_metadata.sh
+          ACPI_POWER_STATUS_UBSAN=1 sh releasetools/test_acpi_power_status_metadata.sh
+          sh releasetools/test_acpi_thermal_metadata.sh
+          ACPI_THERMAL_UBSAN=1 sh releasetools/test_acpi_thermal_metadata.sh
+          sh releasetools/test_gma945_metadata.sh
+          GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh
           python3 releasetools/test_at_wini_probe.py
           python3 releasetools/test_random_bins.py
           python3 releasetools/test_tty_canonical_limit.py
@@ -230,6 +257,10 @@ jobs:
             gcc --version
             sudo apt-get update
             sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils gnu-efi ovmf xorriso
+            test -s /usr/share/OVMF/OVMF_CODE_4M.fd
+            test -s /usr/share/OVMF/OVMF_VARS_4M.fd
+            qemu-system-x86_64 --version
+            dpkg-query -W ovmf gnu-efi
           } 2>&1 | tee "$RUNNER_TEMP/minix-results/00-host.log"
       - name: Verify native EFI Multiboot CPU handoff
         shell: bash
@@ -455,7 +486,7 @@ jobs:
           sha256sum minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso > .ci-image-manifest
           find .ci-boot-modules -type f -print0 | sort -z | xargs -0 -r sha256sum >> .ci-image-manifest
       - name: Save exact images before runtime tests
-        if: ${{ env.CLEAN_BUILD != 'true' && steps.image-cache-check.outputs.reused != 'true' && steps.image-cache.outputs.cache-hit != 'true' }}
+        if: ${{ env.FULL_CI != 'true' && inputs.bios_usb != true && inputs.reinstall != true && (inputs.gpt_reinstall == 'off' || inputs.gpt_reinstall == '') && env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' && steps.image-cache-check.outputs.reused != 'true' && steps.image-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
@@ -542,7 +573,7 @@ jobs:
       fail-fast: false
       matrix:
         firmware: [bios, uefi, uefi-secondary]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
@@ -565,7 +596,7 @@ jobs:
           if [ "$FIRMWARE" = uefi-secondary ]; then
             secondary_status=0
             TMPDIR="$RUNNER_TEMP" bash releasetools/ci_test_minix_uefi_install.sh \
-              minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd \
+              minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd \
               "$RUNNER_TEMP/minix-results" secondary > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || secondary_status=$?
             cat "$RUNNER_TEMP/minix-results/uefi-install-test.log"
             exit "$secondary_status"
@@ -574,18 +605,18 @@ jobs:
           uefi_status=0
           uefi_cd_status=0
           uefi_install_status=0
-          cp /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/OVMF_VARS.fd"
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$RUNNER_TEMP/OVMF_VARS.fd"
           uefi_test() {
-            python3 releasetools/test_minix_uefi.py minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd "$RUNNER_TEMP/OVMF_VARS.fd" "$RUNNER_TEMP/minix-results"
+            python3 releasetools/test_minix_uefi.py minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd "$RUNNER_TEMP/OVMF_VARS.fd" "$RUNNER_TEMP/minix-results"
           }
           # UEFI runs on its own runner, isolated from BIOS TCG guests.
           uefi_test > "$RUNNER_TEMP/minix-results/uefi-test.log" 2>&1 || uefi_status=$?
-          cp /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd"
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd"
           mkdir -p "$RUNNER_TEMP/minix-results/uefi-cd"
-          python3 releasetools/test_minix_uefi.py --cdrom minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd" "$RUNNER_TEMP/minix-results/uefi-cd" > "$RUNNER_TEMP/minix-results/uefi-cd-test.log" 2>&1 || uefi_cd_status=$?
+          python3 releasetools/test_minix_uefi.py --cdrom minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE_4M.fd "$RUNNER_TEMP/OVMF_CD_VARS.fd" "$RUNNER_TEMP/minix-results/uefi-cd" > "$RUNNER_TEMP/minix-results/uefi-cd-test.log" 2>&1 || uefi_cd_status=$?
           if [ "$uefi_cd_status" -eq 0 ]; then
             TMPDIR="$RUNNER_TEMP" bash releasetools/ci_test_minix_uefi_install.sh \
-              minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd \
+              minix_x86_uefi.iso /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd \
               "$RUNNER_TEMP/minix-results" primary > "$RUNNER_TEMP/minix-results/uefi-install-test.log" 2>&1 || uefi_install_status=$?
           else
             echo "UEFI install not run because ISO boot failed." > "$RUNNER_TEMP/minix-results/uefi-install-test.log"
@@ -685,7 +716,7 @@ jobs:
       fail-fast: false
       matrix:
         mode: [R, F]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -706,7 +737,7 @@ jobs:
             *) exit 2 ;;
           esac
           TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --reinstall "${options[@]}" minix_x86_usb.img \
-            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/mbr-reinstall-$REINSTALL_MODE"
+            /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd "$RUNNER_TEMP/minix-results/mbr-reinstall-$REINSTALL_MODE"
 
       - name: Upload diagnostics
         if: always()
@@ -721,7 +752,7 @@ jobs:
     name: GPT USB reinstall R (preserve home)
     needs: build
     if: needs.build.outputs.gpt_r == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -735,7 +766,7 @@ jobs:
           MINIX_TEST_HEADLESS: '1'
         run: |
           TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --gpt --reinstall minix_x86_usb.img \
-            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-r"
+            /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-r"
 
       - name: Upload diagnostics
         if: always()
@@ -750,7 +781,7 @@ jobs:
     name: GPT USB reinstall F (format home)
     needs: build
     if: needs.build.outputs.gpt_f == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
@@ -764,7 +795,7 @@ jobs:
           MINIX_TEST_HEADLESS: '1'
         run: |
           TMPDIR="$RUNNER_TEMP" python3 releasetools/test_minix_uefi.py --gpt --reinstall --full-reinstall minix_x86_usb.img \
-            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-f"
+            /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd "$RUNNER_TEMP/minix-results/gpt-reinstall-f"
 
       - name: Upload diagnostics
         if: always()
@@ -779,7 +810,7 @@ jobs:
     name: Clean USB to SATA installation
     needs: build
     if: needs.build.outputs.usb == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
@@ -796,9 +827,9 @@ jobs:
           work="$RUNNER_TEMP/minix-sata"
           mkdir -p "$work"
           truncate -s 4G "$work/sata.img"
-          cp /usr/share/OVMF/OVMF_VARS.fd "$work/usb-vars.fd"
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/usb-vars.fd"
           python3 releasetools/test_minix_uefi.py --install-to "$work/sata.img" --usb-install \
-            minix_x86_usb.img /usr/share/OVMF/OVMF_CODE.fd "$work/usb-vars.fd" "$out/usb-install"
+            minix_x86_usb.img /usr/share/OVMF/OVMF_CODE_4M.fd "$work/usb-vars.fd" "$out/usb-install"
 
       - name: Pack the clean installed SATA snapshot
         shell: bash
@@ -829,7 +860,7 @@ jobs:
     name: Installed SATA boot, POSIX and VM checks
     needs: [build, usb-install]
     if: needs.build.outputs.usb == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 95
     steps:
       - uses: actions/checkout@v4
@@ -847,9 +878,9 @@ jobs:
           out="$RUNNER_TEMP/minix-results"
           work="$RUNNER_TEMP/minix-sata"
           rc=0
-          cp /usr/share/OVMF/OVMF_VARS.fd "$work/sata-vars.fd"
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/sata-vars.fd"
           python3 releasetools/test_minix_uefi.py --installed --ahci "$work/sata.img" \
-            /usr/share/OVMF/OVMF_CODE.fd "$work/sata-vars.fd" "$out/usb-installed-ahci" || rc=$?
+            /usr/share/OVMF/OVMF_CODE_4M.fd "$work/sata-vars.fd" "$out/usb-installed-ahci" || rc=$?
           # Test newly built VM code, not the known-bad
           # installation artifact used by minix-compiler-runtime.yml.
           if [[ "$FULL_CI" == true || "$GITHUB_REF" == refs/heads/fix/vm-unmap-prefix || "$GITHUB_REF" == refs/heads/fix/signal-runtime ]]; then
@@ -860,10 +891,10 @@ jobs:
               ram=${spec#*:}
               label="$probe-$ram"
               mkdir -p "$out/$label"
-              cp /usr/share/OVMF/OVMF_VARS.fd "$work/$label-vars.fd"
+              cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/$label-vars.fd"
               if python3 releasetools/test_minix_uefi.py --installed --ahci \
                 --runtime-check "$probe" --runtime-memory "$ram" "$work/sata.img" \
-                /usr/share/OVMF/OVMF_CODE.fd "$work/$label-vars.fd" "$out/$label" \
+                /usr/share/OVMF/OVMF_CODE_4M.fd "$work/$label-vars.fd" "$out/$label" \
                 2>&1 | tee "$out/$label/host.log"; then
                 result=0
               else
@@ -889,7 +920,7 @@ jobs:
     name: Extended runtime and SMP
     needs: [build, usb-install]
     if: needs.build.outputs.extended == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 125
     steps:
       - uses: actions/checkout@v4
@@ -907,7 +938,7 @@ jobs:
           out="$RUNNER_TEMP/minix-results/extended-runtime"
           python3 releasetools/qa_minix_runtime.py --additional-only --smp \
             "$RUNNER_TEMP/minix-sata/sata.img" minix_x86_uefi.img \
-            /usr/share/OVMF/OVMF_CODE.fd /usr/share/OVMF/OVMF_VARS.fd "$out" \
+            /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_VARS_4M.fd "$out" \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload diagnostics
@@ -923,7 +954,7 @@ jobs:
     name: USB display and keyboard
     needs: build
     if: needs.build.outputs.usb == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -937,9 +968,9 @@ jobs:
           out="$RUNNER_TEMP/minix-results"
           vars=$(mktemp "$RUNNER_TEMP/usb-display-vars.XXXXXX")
           trap 'rm -f "$vars"' EXIT
-          cp /usr/share/OVMF/OVMF_VARS.fd "$vars"
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
           python3 releasetools/test_minix_uefi_display.py minix_x86_usb.img \
-            /usr/share/OVMF/OVMF_CODE.fd "$vars" "$out/usb-display"
+            /usr/share/OVMF/OVMF_CODE_4M.fd "$vars" "$out/usb-display"
 
       - name: Upload diagnostics
         if: always()
@@ -954,7 +985,7 @@ jobs:
     name: Installed SATA display and keyboard
     needs: [build, usb-install]
     if: needs.build.outputs.usb == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -970,9 +1001,9 @@ jobs:
           out="$RUNNER_TEMP/minix-results"
           vars=$(mktemp "$RUNNER_TEMP/usb-display-vars.XXXXXX")
           trap 'rm -f "$vars"' EXIT
-          cp /usr/share/OVMF/OVMF_VARS.fd "$vars"
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
           python3 releasetools/test_minix_uefi_display.py --sata "$RUNNER_TEMP/minix-sata/sata.img" \
-            /usr/share/OVMF/OVMF_CODE.fd "$vars" "$out/sata-display"
+            /usr/share/OVMF/OVMF_CODE_4M.fd "$vars" "$out/sata-display"
 
       - name: Upload diagnostics
         if: always()
@@ -987,7 +1018,7 @@ jobs:
     name: Experimental BIOS USB installation (Atom N270, 2 GiB)
     needs: build
     if: needs.build.outputs.bios_usb == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -1029,7 +1060,7 @@ jobs:
       fail-fast: false
       matrix:
         transport: [legacy, modern]
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -1044,11 +1075,11 @@ jobs:
           out="$RUNNER_TEMP/minix-results"
           vars=$(mktemp "$RUNNER_TEMP/virtio-vars.XXXXXX")
           trap 'rm -f "$vars"' EXIT
-          cp /usr/share/OVMF/OVMF_VARS.fd "$vars"
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
           options=(--virtio --virtio-net)
           if [ "$TRANSPORT" = modern ]; then options+=(--virtio-modern); fi
           python3 releasetools/test_minix_uefi.py "${options[@]}" minix_x86_uefi.img \
-            /usr/share/OVMF/OVMF_CODE.fd "$vars" "$out"
+            /usr/share/OVMF/OVMF_CODE_4M.fd "$vars" "$out"
           sha256sum --strict -c .ci-fixture-sha256
       - name: Upload VirtIO diagnostics
         if: always()
@@ -1063,7 +1094,7 @@ jobs:
     name: Require each selected MINIX test lane
     needs: [build, boot, mbr-reinstall, gpt-reinstall-r, gpt-reinstall-f, usb-install, sata-runtime, extended-runtime, usb-display, sata-display, bios-usb-install, virtio-runtime]
     if: always()
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Report and enforce acceptance
@@ -1103,7 +1134,7 @@ jobs:
     name: Package boot images
     needs: [build, acceptance]
     if: ${{ !cancelled() && needs.build.result == 'success' && needs.build.outputs.publish == 'true' && (needs.acceptance.result == 'success' || (needs.acceptance.result == 'failure' && needs.build.outputs.publish_failed == 'true')) }}
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -1135,7 +1166,7 @@ jobs:
     name: Package verified USB image
     needs: [build, usb-install, sata-runtime, usb-display, sata-display]
     if: needs.build.outputs.usb == 'true'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

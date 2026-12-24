@@ -1,0 +1,96 @@
+/* Adapted static 945 product-ID and reference generation information from
+ * NetBSD i915_pciids.h (1.4) and i915_pci.c (1.5).
+ * Pinned NetBSD/src@654655e59c0a07a220db08a3e12954e2dd33b064.
+ * CPU-only metadata; no PCI access, graphics registers, or activation.
+ */
+/*
+ * Copyright 2013 Intel Corporation
+ * All Rights Reserved.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sub license, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice (including the
+ * next paragraph) shall be included in all copies or substantial portions
+ * of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+ * THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+ * DEALINGS IN THE SOFTWARE.
+ */
+
+/*
+ * Copyright © 2016 Intel Corporation
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the "Software"),
+ * to deal in the Software without restriction, including without limitation
+ * the rights to use, copy, modify, merge, publish, distribute, sublicense,
+ * and/or sell copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice (including the next
+ * paragraph) shall be included in all copies or substantial portions of the
+ * Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+ * THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+ * IN THE SOFTWARE.
+ *
+ */
+
+#include "gma945_metadata.h"
+
+struct gma945_metadata
+gma945_classify(uint16_t vendor_id, uint16_t product_id, uint8_t base_class)
+{
+    struct gma945_metadata value = {
+        vendor_id, product_id, base_class, GMA945_UNKNOWN,
+        GMA945_UNCLASSIFIED, 0
+    };
+
+    if (vendor_id != 0x8086)
+        return value;
+
+    switch (product_id) {
+    case 0x2772:
+        value.product = GMA945_DESKTOP;
+        break;
+    case 0x27a2:
+        value.product = GMA945_MOBILE;
+        break;
+    case 0x27ae:
+        value.product = GMA945_MOBILE_EMBEDDED;
+        break;
+    case 0x27a6:
+        /* An integrated-graphics product label in pcidevs but absent
+         * from the pinned i915 945 attachment table. */
+        value.product = GMA945_MOBILE;
+        value.reference = GMA945_PRODUCT_LABEL_ONLY;
+        return value;
+    default:
+        return value;
+    }
+
+    /* The upstream 945 list matches display class, not merely an ID.
+     * This observation does not match or attach a MINIX driver. */
+    value.reference = GMA945_PRODUCT_LABEL_ONLY;
+    if (base_class == 0x03) {
+        value.reference = GMA945_I915_DISPLAY_REFERENCE;
+        value.reference_generation = 3;
+    }
+    return value;
+}

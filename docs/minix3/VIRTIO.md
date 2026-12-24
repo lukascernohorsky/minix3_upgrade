@@ -14,19 +14,19 @@ and network offloads are not qualified here.
 ## QEMU
 
 Use a raw installed-system HDD image from the same build, and a matching
-OVMF CODE/VARS pair. The test harness uses a disposable disk snapshot
+OVMF CODE/VARS pair. The example uses Ubuntu 24.04's 4 MiB firmware filenames; this host migration is not yet fully qualified. On an older host, substitute both files from its matching firmware pair, never mix firmware sizes. The test harness uses a disposable disk snapshot
 and a restricted virtual network; it checks the real boot, guest filesystem
 writes, POSIX tests and connectivity to the QEMU user network gateway.
 
 ```sh
 work=$(mktemp -d)
-cp /usr/share/OVMF/OVMF_VARS.fd "$work/legacy-vars.fd"
-cp /usr/share/OVMF/OVMF_VARS.fd "$work/modern-vars.fd"
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/legacy-vars.fd"
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/modern-vars.fd"
 python3 releasetools/test_minix_uefi.py --virtio --virtio-net \
-  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd \
   "$work/legacy-vars.fd" "$work/legacy"
 python3 releasetools/test_minix_uefi.py --virtio --virtio-net --virtio-modern \
-  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE.fd \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd \
   "$work/modern-vars.fd" "$work/modern"
 ```
 
@@ -114,6 +114,13 @@ write emergency output, or attach a terminal. See
 The console fixture checks feature-dependent field validity and a normal
 132-column, 43-row console.
 
+The common console helper also describes the reported text grid of
+port zero, preserving a present zero dimension separately from an
+absent size. Nonzero rows and columns yield a nominal character
+cell count, not a byte buffer size, device readiness, resize event
+or allocation. No default dimensions are fabricated. Ordinary
+fixtures cover 132×43, 80×25, partial and absent size reports.
+
 ## VirtIO 9P read-only metadata preparation (not enabled)
 
 The CPU-only 9P2000.L wire helper prepares version negotiation
@@ -138,6 +145,25 @@ sh releasetools/test_virtio_9p_core.sh
 This checks standard version and metadata messages, an ordinary file
 larger than 4 GiB, and the actual ELF32 core object. Runtime in QEMU or
 bhyve and native filesystem integration remain future work.
+
+The common metadata helper additionally summarizes an already
+decoded 9P2000.L attribute record as a descriptive regular file,
+directory, symlink, other or unknown kind and an optional reported
+byte size. It uses the wire type-bit values rather than native mode
+constants and distinguishes a missing size from a reported zero.
+No permissions, object identities, link targets or paths are
+interpreted, and no server, file or transport operation is performed.
+Wire type reference:
+[Linux v6.12 stat UAPI](https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/stat.h).
+
+A separate optional timestamp decoder preserves the wire 64-bit
+seconds and a checked nanosecond fraction for access, modification,
+change and birth times present in an already supplied reply.
+Absent time fields remain absent. It does not change the fixed
+request mask, convert to native time, interpret host/guest clock
+trust, or access a file, server or transport. Fixtures include
+fractional times and reported seconds beyond 2038. Wire layout:
+[Linux v6.12 9P structures](https://github.com/torvalds/linux/blob/v6.12/include/net/9p/9p.h).
 
 ## VirtIO-SCSI disk metadata preparation (not enabled)
 
@@ -168,6 +194,34 @@ larger than 4 GiB, and 64-bit LBA with 4096-byte logical blocks, plus
 the actual ELF32 core object. It does not qualify QEMU or bhyve SCSI
 device execution.
 
+The common SCSI identity helper also derives separate human-readable
+labels from already decoded fixed-width inquiry fields. It preserves
+interior spaces, removes trailing padding, renders non-printable ASCII
+bytes as question marks and terminates each display string. Original
+wire metadata is unchanged. The labels are not a unique identifier,
+a device path, an access decision or a storage operation. Ordinary
+fixtures cover padded and full-width names and an unspecified revision.
+
+The optional READ CAPACITY(16) geometry decoder interprets separately
+the reported logical-block-per-physical-block exponent and lowest
+aligned logical-block value, where the response version defines these
+fields. It computes the corresponding numerical byte values using
+the already decoded logical block length. This is reported geometry
+only, not proof of actual physical alignment or an I/O requirement;
+protection and provisioning fields are not interpreted. Layout reference:
+[pinned NetBSD 11 SCSI disk header](https://github.com/NetBSD/src/blob/654655e59c0a07a220db08a3e12954e2dd33b064/sys/dev/scsipi/scsipi_disk.h).
+The independent metadata fixture covers 4096-byte logical/physical
+blocks and 512-byte logical blocks with reported 4096-byte physical units.
+
+A separate comparison helper reports the ordering and exact unsigned
+byte-count difference of two already decoded capacity descriptions,
+along with equality of logical block size and block count. Equal byte
+capacity need not imply equal logical block geometry. The fixture
+compares independent 512-byte and 4096-byte descriptions of 5 GiB,
+identical metadata, and a larger nominal capacity. This establishes
+neither device identity nor an operation, replacement decision,
+resize, I/O eligibility or alignment policy.
+
 ## VirtIO input capability preparation (not enabled)
 
 The CPU-only helper decodes an independently obtained coherent modern
@@ -193,6 +247,14 @@ The host test checks the ordinary keyboard and relative-motion bitmaps,
 empty capabilities and tablet/joystick axes, including a signed minimum.
 It also compiles the actual ELF32 core. No QEMU/bhyve device runtime is
 claimed.
+
+The common absolute-axis helper additionally projects hypothetical
+numeric coordinates into a caller-supplied logical index interval.
+Endpoints map exactly and intermediate fractional indices round down,
+using a wide intermediate for signed-axis arithmetic. This is purely
+a coordinate calculation from reported metadata, not calibration,
+event delivery, pointer movement or a display association. Fixtures
+use ordinary tablet and signed joystick coordinate intervals.
 
 ## VirtIO GPU display metadata preparation (not enabled)
 
@@ -220,6 +282,19 @@ The test checks ordinary dual-display geometry, a disabled scanout,
 headless metadata and single-display reconfiguration. It also compiles
 the actual ELF32 core; no QEMU or bhyve rendering/device test is claimed.
 
+The common display core also calculates the bounding rectangle of
+enabled scanout metadata. It describes the reported topology, including
+nonzero origins and overlapping outputs. It reports no rectangle for
+a headless guest and does not allocate or describe a framebuffer.
+The fixture covers adjacent, overlapping and headless layouts.
+
+The geometry helper also resolves a local desktop coordinate to an
+enabled scanout and a coordinate within its rectangle. Overlap uses
+the lowest scanout index. Uncovered points, including holes in a
+bounding rectangle and headless mode, have no location. This is purely
+a coordinate calculation; it neither changes the selected output nor
+generates input or rendering events.
+
 ## VirtIO balloon reporting metadata preparation (not enabled)
 
 The CPU-only helper decodes the base modern little-endian configuration
@@ -245,6 +320,23 @@ sh releasetools/test_virtio_balloon_core.sh
 The test checks ordinary status values and statistics, 4-KiB units
 through the representable range and the actual ELF32 core. No QEMU or
 bhyve balloon runtime is claimed.
+
+The common statistics helper can also compare two supplied counter
+snapshots when their source and counter lifetime are independently
+established. It reports numerical swap-byte and fault-count differences
+only for present, nondecreasing counters. Unavailable or decreasing
+counters have no delta; memory-size gauges are not treated as counters.
+No rate, memory-pressure assessment or allocation/reclaim operation
+is implied. See
+[VirtIO 1.3, section 5.5.6.4](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
+A display-oriented memory summary separates the four reported byte
+gauges (total, free, available and caches) from event counters. It
+preserves the presence markers and includes a numerical total-minus-free
+complement only when both quantities are supplied and comparable.
+It deliberately does not infer a missing available gauge or treat the
+complement as a memory-usage, pressure or reclaim decision. Ordinary
+fixtures cover a large complete pair and a partial available/cache report.
 
 ## VirtIO-fs initialization metadata preparation (not enabled)
 
@@ -298,6 +390,37 @@ The test checks ordinary PCM capability flags, direction descriptors,
 jack connection metadata and a stereo map, plus the actual ELF32 core.
 No sound playback, capture or QEMU/bhyve runtime is claimed.
 
+The common sound core additionally derives arithmetic geometry for
+advertised linear integer PCM combinations: channel count, valid
+sample width, physical sample width, frame size, frame rate and numeric
+byte rate. Packed 24-bit samples and 24-bit values stored in 32-bit
+containers remain distinct. The helper does not choose device parameters,
+set buffer limits, process samples, start playback or capture. The
+ordinary stereo/mono tests use CD and 48 kHz rates. See
+[VirtIO 1.3, section 5.14.6.6.2](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
+Frame-duration arithmetic converts a numerical frame count and nonzero
+rate into separate whole seconds and fractional nanoseconds (rounded
+down). Keeping the fields separate avoids assuming that an entire
+duration fits in a single nanosecond counter. It does not measure a
+device clock, calculate a scheduling deadline or operate a sound stream.
+The fixture covers ordinary 44.1/48 kHz duration, a fractional second,
+an empty count and a long counter above 32 bits.
+
+A further common-core helper intersects the advertised linear integer
+PCM format/rate masks and channel ranges of two stream metadata records.
+Only identifiers with supported numerical geometry are returned. This
+describes common media representation, not a selected format, media
+route, authorization, negotiation or audio operation. Ordinary tests
+compare overlapping stereo capabilities and disjoint mono/stereo ranges.
+
+The common PCM helper also decomposes a numerical byte count into
+whole frames and remaining bytes using a nonzero reported frame size.
+It preserves the exact remainder without rounding up, accessing a
+buffer, choosing a transfer length or operating a stream. The ordinary
+fixture covers 16-bit stereo, packed 24-bit stereo, empty quantity
+and a count above 32 bits.
+
 ## VirtIO memory configuration metadata preparation (not enabled)
 
 The CPU-only helper decodes the modern little-endian configuration
@@ -325,6 +448,24 @@ requested-size changes and optional node identity, including an
 empty usable region and the actual ELF32 core. No QEMU/bhyve runtime
 or memory hotplug operation is claimed.
 
+## VirtIO persistent-memory metadata preparation (not enabled)
+
+The CPU-only PMEM decoder interprets a coherent modern little-endian
+configuration containing a numerical start and size and calculates the
+exclusive end without narrowing to i386 pointers. Empty regions and
+ranges whose exclusive end is not representable are not published.
+The separate shared-memory-region feature is not decoded here. No
+mapping, device access, allocation, flush, storage use or persistence
+guarantee is implied. See
+[VirtIO 1.3, section 5.19](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html).
+
+```sh
+sh releasetools/test_virtio_pmem_core.sh
+```
+
+The test checks ordinary region metadata above 4 GiB, the unsupported
+shared-region mode, and actual MINIX i386 ELF32 compilation.
+
 ### Local staging status
 
 The CPU-only RNG and console helpers provide read-only snapshots for
@@ -335,6 +476,34 @@ reserved prefix. Stopped instances have no staged bytes or capacity.
 These internal C snapshots do not expose payloads or ticket values, are
 not a wire/IPC format, and do not indicate device readiness or completion.
 The existing RNG and console tests cover their normal lifecycle.
+
+## Common core data-model build check
+
+```sh
+sh releasetools/test_virtio_core_models.sh
+```
+
+The same device-family C sources are compiled as real MINIX i386 ELF32
+objects and host x86-64 ELF64 objects. This verifies that source-level
+CPU-only code does not require separate 32-bit and 64-bit implementation.
+The x86-64 result uses host standard headers, not native MINIX amd64
+headers (those are maintained in the separate port). Native amd64 linking,
+service recovery and guest runtime remain separate qualification stages.
+The per-family host UBSan fixtures are still required.
+
+For an additional actual MINIX amd64 target-header object check, use a
+locally fetched immutable port revision, for example:
+
+```sh
+git fetch --depth=1 origin 1c4deea5ddf71207c9ae8224b2c928bc2f810e3b
+MINIX_AMD64_HEADER_REF=1c4deea5ddf71207c9ae8224b2c928bc2f810e3b \
+  sh releasetools/test_virtio_core_models.sh
+```
+
+The optional mode extracts only headers from that exact local revision
+and builds the same common sources with no host libc header fallback.
+It never switches branches, changes the port or links a MINIX amd64
+service. Without the option, the separate host LP64 check is unchanged.
 
 ## Performance and limits
 

@@ -265,3 +265,26 @@ virtio_console_config_decode(const uint8_t *p, size_t len, uint64_t features,
 	*config = result;
 	return 0;
 }
+
+int
+virtio_console_grid_describe(const struct virtio_console_config_metadata *config,
+    struct virtio_console_grid_metadata *grid)
+{
+	struct virtio_console_grid_metadata result;
+
+	if (config == NULL || grid == NULL)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	if (config->size_present) {
+		result.size_present = 1;
+		result.cols = config->cols;
+		result.rows = config->rows;
+		if (result.cols != 0 && result.rows != 0) {
+			result.grid_present = 1;
+			result.cells = (uint32_t)result.cols * result.rows;
+		}
+	}
+	*grid = result;
+	return 0;
+}

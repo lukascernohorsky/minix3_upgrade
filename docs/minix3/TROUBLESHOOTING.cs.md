@@ -17,6 +17,11 @@ Nejdřív zařaď závadu do fáze: **build → tvorba obrazu → firmware → z
 | Skript pro USB končí hned na začátku | Zkontroluj existenci vstupního UEFI ISO, nástrojů a cílového adresáře. Výstupní `.img` nesmí existovat. Nenahrazuj chybějící vstup ISO jiného commitu. |
 | Flashka se v menu neukáže | Zkontroluj ověřený raw USB obraz a zápis na celé zařízení. ZIP, gzip ani optické ISO nebudou náhradou za rozbalený raw obraz. |
 
+## CI a výběr firmware
+
+- Kandidátní workflow na Ubuntu 24.04 používá `/usr/share/OVMF/OVMF_CODE_4M.fd` společně s `/usr/share/OVMF/OVMF_VARS_4M.fd`. Dvojice musí být odpovídající. CI #107 selhalo před sestavením, protože test matice přeinstalace očekával staré názvy; nejde o důkaz chyby startu OS.
+- Úloha ve frontě, přeskočená nebo zrušená není úspěšný běhový test. Před publikováním stabilního bodu ověř první selhaný krok i závěrečnou akceptaci a balení.
+
 ## Start a instalace
 
 | Příznak | Co ověřit |

@@ -97,3 +97,66 @@ virtio_balloon_statistics_decode(const uint8_t *p, size_t len,
 	*stats = result;
 	return 0;
 }
+
+int
+virtio_balloon_counter_delta(const struct virtio_balloon_statistics *older,
+    const struct virtio_balloon_statistics *newer,
+    struct virtio_balloon_counter_delta *delta)
+{
+	struct virtio_balloon_counter_delta result;
+
+	if (older == NULL || newer == NULL || delta == NULL)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	for (size_t i = 0; i < VIRTIO_BALLOON_COUNTER_COUNT; i++) {
+		uint32_t mask = UINT32_C(1) << i;
+
+		if (!(older->valid & newer->valid & mask) ||
+		    newer->value[i] < older->value[i])
+			continue;
+		result.valid |= mask;
+		result.value[i] = newer->value[i] - older->value[i];
+	}
+	*delta = result;
+	return 0;
+}
+
+int
+virtio_balloon_memory_summary(const struct virtio_balloon_statistics *stats,
+    struct virtio_balloon_memory_summary *summary)
+{
+	struct virtio_balloon_memory_summary result;
+	const uint32_t total = UINT32_C(1) << VIRTIO_BALLOON_STAT_TOTAL_MEMORY;
+	const uint32_t free = UINT32_C(1) << VIRTIO_BALLOON_STAT_FREE_MEMORY;
+	const uint32_t available = UINT32_C(1) <<
+	    VIRTIO_BALLOON_STAT_AVAILABLE_MEMORY;
+	const uint32_t caches = UINT32_C(1) << VIRTIO_BALLOON_STAT_CACHES;
+
+	if (stats == NULL || summary == NULL)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	result.valid = stats->valid & (total | free | available | caches);
+	if (result.valid & total)
+		result.total_bytes = stats->value[VIRTIO_BALLOON_STAT_TOTAL_MEMORY];
+	if (result.valid & free)
+		result.free_bytes = stats->value[VIRTIO_BALLOON_STAT_FREE_MEMORY];
+	if (result.valid & available)
+		result.available_bytes =
+		    stats->value[VIRTIO_BALLOON_STAT_AVAILABLE_MEMORY];
+	if (result.valid & caches)
+		result.cache_bytes = stats->value[VIRTIO_BALLOON_STAT_CACHES];
+
+	/* Only the two supplied, arithmetically comparable quantities
+	 * permit this complement. Do not infer the available gauge.
+	 */
+	if ((result.valid & (total | free)) == (total | free) &&
+	    result.free_bytes <= result.total_bytes) {
+		result.complement_present = 1;
+		result.total_minus_free_bytes = result.total_bytes -
+		    result.free_bytes;
+	}
+	*summary = result;
+	return 0;
+}

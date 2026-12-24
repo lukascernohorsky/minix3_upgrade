@@ -180,3 +180,85 @@ virtio_9p_getattr_reply(const uint8_t *p, size_t len, uint32_t msize,
 	*metadata = result;
 	return 0;
 }
+
+int
+virtio_9p_metadata_summary(const struct virtio_9p_metadata *metadata,
+    struct virtio_9p_file_summary *summary)
+{
+	struct virtio_9p_file_summary result;
+
+	if (metadata == NULL || summary == NULL)
+		return EINVAL;
+
+	memset(&result, 0, sizeof(result));
+	if (metadata->valid & VIRTIO_9P_STAT_MODE) {
+		result.mode_present = 1;
+		/* Linux wire type values; never use native mode_t constants. */
+		switch (metadata->mode & UINT32_C(00170000)) {
+		case UINT32_C(0100000):
+			result.kind = VIRTIO_9P_KIND_REGULAR;
+			break;
+		case UINT32_C(0040000):
+			result.kind = VIRTIO_9P_KIND_DIRECTORY;
+			break;
+		case UINT32_C(0120000):
+			result.kind = VIRTIO_9P_KIND_SYMLINK;
+			break;
+		default:
+			result.kind = VIRTIO_9P_KIND_OTHER;
+			break;
+		}
+	}
+	if (metadata->valid & VIRTIO_9P_STAT_SIZE) {
+		result.size_present = 1;
+		result.reported_size = metadata->size;
+	}
+	*summary = result;
+	return 0;
+}
+
+static int
+timestamp_decode(const uint8_t *p, struct virtio_9p_timestamp *timestamp)
+{
+	uint64_t nanos = get64(p + 8);
+
+	if (nanos >= UINT64_C(1000000000))
+		return EPROTO;
+
+	timestamp->seconds_wire = get64(p);
+	timestamp->nanoseconds = (uint32_t)nanos;
+	return 0;
+}
+
+int
+virtio_9p_getattr_times_reply(const uint8_t *p, size_t len, uint32_t msize,
+    uint16_t tag, struct virtio_9p_time_metadata *times)
+{
+	struct virtio_9p_time_metadata result;
+
+	if (p == NULL || times == NULL || !msize_ok(msize) ||
+	    tag == VIRTIO_9P_NOTAG)
+		return EINVAL;
+	if (len != VIRTIO_9P_GETATTR_REPLY_BYTES ||
+	    !reply_header(p, len, msize, P9_RGETATTR, tag))
+		return EPROTO;
+
+	memset(&result, 0, sizeof(result));
+	result.valid = get64(p + 7) & (VIRTIO_9P_TIME_ACCESS |
+	    VIRTIO_9P_TIME_MODIFY | VIRTIO_9P_TIME_CHANGE | VIRTIO_9P_TIME_BIRTH);
+	if ((result.valid & VIRTIO_9P_TIME_ACCESS) &&
+	    timestamp_decode(p + 80, &result.access) != 0)
+		return EPROTO;
+	if ((result.valid & VIRTIO_9P_TIME_MODIFY) &&
+	    timestamp_decode(p + 96, &result.modify) != 0)
+		return EPROTO;
+	if ((result.valid & VIRTIO_9P_TIME_CHANGE) &&
+	    timestamp_decode(p + 112, &result.change) != 0)
+		return EPROTO;
+	if ((result.valid & VIRTIO_9P_TIME_BIRTH) &&
+	    timestamp_decode(p + 128, &result.birth) != 0)
+		return EPROTO;
+
+	*times = result;
+	return 0;
+}
