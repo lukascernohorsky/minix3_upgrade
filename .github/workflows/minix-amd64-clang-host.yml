@@ -38,12 +38,21 @@ jobs:
           printf '%s  %s\n' fe914e56fed7a9ec2eb45274b1f2e14b0d8b4f41906a5194eac6883cfe5c1097 "$archive" | sha256sum -c -
           JOBS=4 sh releasetools/build_x86_minix_binutils.sh 32 "$archive" "$RUNNER_TEMP/minix-binutils32"
           JOBS=4 sh releasetools/build_x86_minix_binutils.sh 64 "$archive" "$RUNNER_TEMP/minix-binutils64"
+      - name: Install Ubuntu LLVM 19 comparison tools
+        shell: sh
+        run: |
+          set -eu
+          test -s /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends lld-19 llvm-19
+          dpkg-query -W lld-19 llvm-19
       - name: Configure and build the actual native Clang host compiler
         shell: sh
         run: |
           set -eu
           X86_BINUTILS32="$RUNNER_TEMP/minix-binutils32/build" \
             X86_BINUTILS64="$RUNNER_TEMP/minix-binutils64/build" \
+            X86_LLVM_COMPARE_BIN=/usr/lib/llvm-19/bin \
             JOBS=4 sh releasetools/test_x86_minix_clang_host.sh \
             "$RUNNER_TEMP/minix-nbmake/nbmake" "$RUNNER_TEMP/minix-clang-host" full
       - name: Retain host build logs
