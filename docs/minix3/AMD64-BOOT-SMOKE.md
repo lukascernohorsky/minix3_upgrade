@@ -6,6 +6,16 @@ This isolated development test is a deliberately small step toward native
 amd64 MINIX boot. It is not a kernel, release or installer. It does not relax
 `build.sh`'s amd64 qualification gate or change the i386 build or bootloader.
 
+## Verified development status
+
+The latest verified experimental common checkpoint is [AMD64 CI #109 (2/2 jobs)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51473640341) at `752adc92d55d8344b164b68cb165003e6f3d8fb2`. It includes stable i386 [CI #105 (19/19 jobs)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) at `ef00fc47dbb45ac85d0a196c139ded0420b527b1`.
+
+- Standalone bmake checks cover 18 existing machine-independent driver-core sources per target model, deterministic archives and typed archive links.
+- Verified library groups cover bit operations, strings/radix64, sorting, extended-precision classification, disklabel checksums, narrow/wide lengths, wide-character searches/comparison and `swab`. They qualify build/link and selected host function checks, not a complete guest.
+- QEMU confirmed all 11 ordered serial stages of the known experimental payload. Full native kernel boot, userland, IPC and installer remain unqualified.
+
+**Historical failed candidate:** [AMD64 CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464381971) tests commit `19ce0427de4ff71fa27df136292631a4cca04a40` on Ubuntu 24.04 including `abs/labs/llabs/imaxabs` and `div/ldiv/lldiv/imaxdiv`. Wide division on i386 is currently compile-only. On Ubuntu 24.04 the EFI job stopped at link time with `payload exceeds one page`; QEMU execution was not reached. The architecture-contract job succeeded; the run finished with 1 of 2 jobs successful. The subsequent #108 and #109 runs both passed on Ubuntu 24.04 with the strict size gate retained. i386 [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) is independent. These isolated checks cannot establish a stable native 64-bit release.
+
 ## Run
 
 With x86-64 GCC and GNU binutils (ELF x86-64 and i386pep emulations):
@@ -515,8 +525,10 @@ native libc release. ELF32 compilation and link are verified separately.
 
 ### Standalone target wide-character search and comparison
 
-The shared bmake target builds the existing C routines `wcschr` and
-`wmemchr` and `wmemcmp` against actual target headers.
+The shared bmake target builds the existing C routines `wcschr`, `wcsrchr`,
+`wmemchr`, `wmemcmp`, `wcscmp`, `wcsncmp`, `wcslen`, `wcsspn` and `wcsstr`
+against actual target headers. The archive provides the internal `wcsstr`
+dependency on `wcslen`.
 
 ```sh
 mkdir -p ../obj.libc-wsearch
@@ -524,9 +536,9 @@ sh releasetools/build_x86_libc_wsearch.sh both ../obj.libc-wsearch
 sh releasetools/test_x86_libc_wsearch.sh
 ```
 
-The two model-specific archives each contain three target objects. The typed
+The two model-specific archives each contain nine target objects. The typed
 consumer validates the target `size_t` and 32-bit `wchar_t` and resolves
-all three names in an archive-only relocatable link. A separate amd64-host
+all nine names in an archive-only relocatable link. A separate amd64-host
 functional test checks ordinary wide-string and wide-array searches and comparisons using
 the already linked target implementation. ELF32 compilation and link are
 verified separately. This does not qualify a guest userspace or full libc.

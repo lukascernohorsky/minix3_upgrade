@@ -6,6 +6,16 @@ Izolovaný vývojový test je záměrně malý krok k nativnímu bootu MINIXu na
 amd64. Nejde o jádro, release ani instalátor. Nemění kvalifikační podmínku
 amd64 v `build.sh`, sestavení ani zavaděč i386.
 
+## Ověřený stav vývoje
+
+Poslední ověřený společný experimentální bod je [AMD64 CI #109 (2/2 úlohy)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51473640341) na commitu `752adc92d55d8344b164b68cb165003e6f3d8fb2`. Obsahuje stabilní i386 [CI #105 (19/19 úloh)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113), `ef00fc47dbb45ac85d0a196c139ded0420b527b1`.
+
+- Samostatné bmake kontroly ověřují 18 existujících přenositelných zdrojů ovladačů pro každý cílový model, deterministické archivy a typované linkování.
+- Ověřené knihovní skupiny zahrnují bitové operace, řetězce/radix64, řazení, klasifikaci rozšířené přesnosti, disklabel, délky širokých/úzkých řetězců, vyhledávání a porovnávání širokých znaků a `swab`. Jde o sestavení/linkování a vybrané hostitelské funkční testy, nikoli úplný běh guestu.
+- QEMU potvrdilo všech 11 sériových etap známého experimentálního obrazu. Plný nativní boot, userland, IPC a instalátor AMD64 ještě nejsou kvalifikovány.
+
+**Historický neúspěšný kandidát:** [AMD64 CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464381971) ověřuje commit `19ce0427de4ff71fa27df136292631a4cca04a40` na Ubuntu 24.04, včetně skupin `abs/labs/llabs/imaxabs` a `div/ldiv/lldiv/imaxdiv`. Široké dělení na i386 bylo dosud ověřeno jen překladem. Na Ubuntu 24.04 se EFI úloha zastavila při linkování s chybou `payload exceeds one page`; ke spuštění QEMU nedošlo. Úloha architecture-contract prošla; celý běh skončil s 1 úspěšnou úlohou ze 2. Následující běhy #108 a #109 na Ubuntu 24.04 oba prošly se zachovaným striktním limitem velikosti. i386 [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) je nezávislý běh. Nativní 64bitový systém nelze považovat za stabilní vydání na základě těchto izolovaných testů.
+
 ## Spuštění
 
 S GCC pro x86-64 a GNU binutils (emulace ELF x86-64 a i386pep):
@@ -502,8 +512,10 @@ celého nativního vydání libc. Sestavení a link ELF32 se ověřují samostat
 
 ### Samostatné cílové vyhledávání a porovnávání širokých znaků
 
-Společný cíl bmake sestavuje existující C funkce `wcschr` a
-`wmemchr` a `wmemcmp` proti skutečným cílovým hlavičkám.
+Společný cíl bmake sestavuje existující C funkce `wcschr`, `wcsrchr`,
+`wmemchr`, `wmemcmp`, `wcscmp`, `wcsncmp`, `wcslen`, `wcsspn` a `wcsstr`
+proti skutečným cílovým hlavičkám. Archiv poskytuje vnitřní závislost
+funkce `wcsstr` na `wcslen`.
 
 ```sh
 mkdir -p ../obj.libc-wsearch
@@ -511,9 +523,9 @@ sh releasetools/build_x86_libc_wsearch.sh both ../obj.libc-wsearch
 sh releasetools/test_x86_libc_wsearch.sh
 ```
 
-Každý archiv obsahuje tři cílové objekty pro daný model. Typovaný test
+Každý archiv obsahuje devět cílových objektů pro daný model. Typovaný test
 ověřuje cílové `size_t` a 32bitové `wchar_t`; relokovatelný link pouze
-z archivu vyřeší všechny tři funkce. Samostatný funkční test na hostiteli amd64
+z archivu vyřeší všech devět funkcí. Samostatný funkční test na hostiteli amd64
 běžně vyhledává a porovnává široké řetězce a pole s již slinkovanou
 cílovou implementací. Sestavení a link ELF32 se ověřují samostatně.
 Nejde o kvalifikaci guest userspace ani celého vydání libc.

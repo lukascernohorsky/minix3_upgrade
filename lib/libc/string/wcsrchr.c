@@ -39,17 +39,16 @@ __RCSID("$NetBSD: wcsrchr.c,v 1.4 2012/06/25 22:32:46 abs Exp $");
 wchar_t *
 wcsrchr(const wchar_t *s, wchar_t c)
 {
-	const wchar_t *p;
+	const wchar_t *last = NULL;
 
 	_DIAGASSERT(s != NULL);
 
-	p = s;
-	while (*p)
-		p++;
-	while (s <= p) {
-		if (*p == c)
-			return __UNCONST(p);
-		p--;
+	for (;;) {
+		if (*s == c)
+			last = s;
+		if (*s == L'\0')
+			break;
+		s++;
 	}
-	return NULL;
+	return __UNCONST(last);
 }

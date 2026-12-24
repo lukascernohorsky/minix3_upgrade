@@ -2,12 +2,20 @@
 #include <wchar.h>
 
 extern wchar_t *(*const libc_wsearch_test_string)(const wchar_t *, wchar_t);
+extern wchar_t *(*const libc_wsearch_test_last)(const wchar_t *, wchar_t);
 extern wchar_t *(*const libc_wsearch_test_array)(const wchar_t *, wchar_t, size_t);
 extern int (*const libc_wsearch_test_compare)(const wchar_t *, const wchar_t *, size_t);
+extern int (*const libc_wsearch_test_strcmp)(const wchar_t *, const wchar_t *);
+extern int (*const libc_wsearch_test_strncmp)(const wchar_t *, const wchar_t *, size_t);
+extern size_t (*const libc_wsearch_test_strlen)(const wchar_t *);
+extern size_t (*const libc_wsearch_test_span)(const wchar_t *, const wchar_t *);
+extern wchar_t *(*const libc_wsearch_test_substr)(const wchar_t *, const wchar_t *);
 
 int main(void)
 {
     const wchar_t value[] = L"MINIM";
+    const wchar_t empty[] = L"";
+    const wchar_t unicode[] = {0x010d, 0x20ac, 0x010d, 0};
     const wchar_t chars[] = {L'A', L'B', L'C', L'B'};
     const wchar_t other[] = {L'A', L'B', L'D', L'B'};
 
@@ -27,5 +35,45 @@ int main(void)
         libc_wsearch_test_compare(other, chars, 4) <= 0 ||
         libc_wsearch_test_compare(chars, chars, 4) != 0)
         return 3;
+    if (libc_wsearch_test_last(value, L'M') != value + 4 ||
+        libc_wsearch_test_last(value, L'N') != value + 2 ||
+        libc_wsearch_test_last(value, L'Z') != NULL ||
+        libc_wsearch_test_last(value, L'\0') != value + 5 ||
+        libc_wsearch_test_last(empty, L'A') != NULL ||
+        libc_wsearch_test_last(empty, L'\0') != empty ||
+        libc_wsearch_test_last(unicode, 0x010d) != unicode + 2 ||
+        libc_wsearch_test_last(value, L'I') != value + 3)
+        return 4;
+    if (libc_wsearch_test_strcmp(L"MINIX", L"MINIX") != 0 ||
+        libc_wsearch_test_strcmp(L"MINIX", L"MINI") <= 0 ||
+        libc_wsearch_test_strcmp(L"MINI", L"MINIX") >= 0 ||
+        libc_wsearch_test_strcmp(empty, L"A") >= 0 ||
+        libc_wsearch_test_strcmp(unicode, L"A") <= 0)
+        return 5;
+    if (libc_wsearch_test_strncmp(L"MINIX", L"MINI", 4) != 0 ||
+        libc_wsearch_test_strncmp(L"MINIX", L"MINI", 5) <= 0 ||
+        libc_wsearch_test_strncmp(L"MINI", L"MINIX", 5) >= 0 ||
+        libc_wsearch_test_strncmp(L"A", L"B", 0) != 0 ||
+        libc_wsearch_test_strncmp(empty, empty, 3) != 0 ||
+        libc_wsearch_test_strncmp(unicode, L"A", 1) <= 0)
+        return 6;
+    if (libc_wsearch_test_strlen(value) != 5 ||
+        libc_wsearch_test_strlen(empty) != 0 ||
+        libc_wsearch_test_strlen(unicode) != 3)
+        return 7;
+    if (libc_wsearch_test_span(value, L"MI") != 2 ||
+        libc_wsearch_test_span(value, L"MIN") != 5 ||
+        libc_wsearch_test_span(value, empty) != 0 ||
+        libc_wsearch_test_span(empty, L"M") != 0 ||
+        libc_wsearch_test_span(unicode, L"\u010d\u20ac") != 3)
+        return 8;
+    if (libc_wsearch_test_substr(value, L"IM") != value + 3 ||
+        libc_wsearch_test_substr(value, L"MINIM") != value ||
+        libc_wsearch_test_substr(value, L"MINIMA") != NULL ||
+        libc_wsearch_test_substr(value, L"ZZ") != NULL ||
+        libc_wsearch_test_substr(value, empty) != value ||
+        libc_wsearch_test_substr(empty, L"M") != NULL ||
+        libc_wsearch_test_substr(unicode, L"\u20ac\u010d") != unicode + 1)
+        return 9;
     return 0;
 }
