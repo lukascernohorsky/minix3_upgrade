@@ -914,7 +914,7 @@ and Driver libraries with native nbmake. It links and runs a host-only
 probe of the real target/driver implementation: MINIX identity, pointer and
 long widths, and ordinary assembler/linker command plans for both x86
 architectures. The output directory must be new. No planned compiler job
-is executed. Backend, full compiler executable, native target runtime and
+is executed by this library-only probe. The native target runtime and
 full MINIX release still require qualification.
 
 To attempt the full native host cross-compiler (not a MINIX release), add
@@ -923,5 +923,25 @@ all libraries required by the in-tree `tools/llvm-clang` manifest and the
 actual Clang executable, then checks ordinary ELF32 and ELF64 object
 output with that executable. A dedicated CI workflow on `tests/minix-amd64-clang-*`
 keeps this longer build separate from the short port checks; it does not
-execute target programs, or enable the native release gate. Treat this
-stage as experimental until the full compiler job passes.
+execute target programs, or enable the native release gate. The
+[full host compiler CI #2](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51640039175)
+passed at `d572de77858bfac118742a69b9b3aee0335ec911`: the actual compiler
+produced ELF32 and ELF64 objects. This is not a native guest build.
+
+The native startup link now also includes both real libc locale conversion
+sources (`multibyte_c90.c` and `multibyte_amd1.c`) from the libc manifest.
+A typed target-header client references `mbrtowc`, `mbsinit` and `wcrtomb`;
+ELF32 and ELF64 relocatable links resolve the public C90 and AMD1 conversion
+interfaces (including locale variants), retain the MINIX note, and verify
+128-byte `mbstate_t` and four-byte `wchar_t`. This is a link/ABI qualification
+of the existing static Citrus path, not execution of a native guest or
+qualification of dynamic locales or complete libc.
+
+The full host compiler lane now additionally invokes the complete native
+startup/partial-link test using the newly built Clang executable with
+explicit MINIX target triples and its own builtin header source directory.
+The ordinary host compiler retains its role for host-executed fixtures;
+all target compilation warnings, symbols, ABI sizes and MINIX notes are
+checked as before. Until this stage actually passes, only the previously
+qualified full host compiler and ordinary target ELF objects are confirmed.
+The native release gate is unchanged.

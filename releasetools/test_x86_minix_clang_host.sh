@@ -125,4 +125,10 @@ C
             grep -Eq '[[:space:]]T[[:space:]]+ordinary$'
         echo "PASS: actual Clang generated $triple ELF$bits object"
     done
+    # Next qualification: use that exact compiler for real checked-in
+    # startup/locale/libc source and target headers. Keep the existing
+    # host CC for host-only fixtures, and the relocatable-link checks.
+    X86_TARGET_CLANG="$compiler" \
+        X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
+        sh "$root/releasetools/test_x86_crt0.sh"
 fi
