@@ -278,6 +278,15 @@ enum usb2_result usb2_decode_uvc_format_metadata(const uint8_t *, size_t,
 enum usb2_result usb2_decode_uvc_frame_metadata(const uint8_t *, size_t,
 	enum usb2_uvc_format_kind, struct usb2_uvc_frame_metadata *);
 
+/* Advertised frame intervals in 100 ns units. No stream or rate selection.
+ * A nonzero discrete_count is a list summary, not a continuous range. */
+struct usb2_uvc_frame_timing {
+	uint32_t default_interval, min_interval, max_interval, step_interval;
+	uint8_t discrete_count;
+};
+enum usb2_result usb2_decode_uvc_frame_timing(const uint8_t *, size_t,
+	enum usb2_uvc_format_kind, struct usb2_uvc_frame_timing *);
+
 /* Descriptive UAC 1.0 Type I format metadata. Continuous ranges and
  * small discrete lists report advertised frequencies only.
  */

@@ -749,6 +749,12 @@ fixtures cover YUY2 and NV12 VGA descriptions and QVGA MJPEG. The
 layout reference is the same pinned NetBSD 11 descriptor header from
 stage 29. This is not a webcam driver or runtime capture support.
 
+A separate passive timing helper summarizes declared intervals in 100 ns
+units: default, minimum, maximum, discrete count or advertised continuous
+step. It does not choose a frame rate or activate a stream. Fixtures cover
+ordinary one- and two-value lists and an advertised continuous interval
+range for the supported YUY2, NV12 and MJPEG formats.
+
 ## Stage 31: passive USB Audio Class Type I format metadata
 
 For future USB audio support the common descriptor layer interprets

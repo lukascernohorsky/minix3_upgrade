@@ -111,8 +111,15 @@ int main(void)
 	const uint8_t qvga_frame[] = {30,0x24,7,1,0,0x40,1,0xf0,0,
 	    0x40,0x42,0x0f,0,0x80,0x96,0x98,0,0,0x58,2,0,0x15,0x16,5,0,1,
 	    0x15,0x16,5,0};
+	const uint8_t two_intervals[] = {34,0x24,5,1,0,0x80,2,0xe0,1,
+	    0,0,0xca,8,0,0,0xca,8,0,0x60,9,0,0x15,0x16,5,0,2,
+	    0x15,0x16,5,0,0x2a,0x2c,0x0a,0};
+	const uint8_t continuous[] = {38,0x24,7,1,0,0x40,1,0xf0,0,
+	    0x40,0x42,0x0f,0,0x80,0x96,0x98,0,0,0x58,2,0,0x2a,0x2c,0x0a,0,0,
+	    0x15,0x16,5,0,0x2a,0x2c,0x0a,0,0x15,0x16,5,0};
 	struct usb2_uvc_format_metadata format = { 0 };
 	struct usb2_uvc_frame_metadata frame = { 0 };
+	struct usb2_uvc_frame_timing timing = { 0 };
 	/* UAC 1.0 conventional mono/stereo formats: discrete and range. */
 	const uint8_t audio_rates[] = {14,0x24,2,1,2,2,16,2,
 	    0x44,0xac,0,0x80,0xbb,0};
@@ -318,6 +325,21 @@ int main(void)
 	    !format.bits_per_pixel);
 	assert(usb2_decode_uvc_frame_metadata(qvga_frame, sizeof(qvga_frame),
 	    format.kind, &frame) == USB2_OK && frame.width == 320 && frame.height == 240);
+	assert(usb2_decode_uvc_frame_timing(vga_frame, sizeof(vga_frame),
+	    USB2_UVC_FORMAT_YUY2, &timing) == USB2_OK);
+	assert(timing.discrete_count == 1 && timing.default_interval == 333333U &&
+	    timing.min_interval == 333333U && timing.max_interval == 333333U && !timing.step_interval);
+	assert(usb2_decode_uvc_frame_timing(nv12_frame, sizeof(nv12_frame),
+	    USB2_UVC_FORMAT_NV12, &timing) == USB2_OK && timing.default_interval == 333333U);
+	assert(usb2_decode_uvc_frame_timing(qvga_frame, sizeof(qvga_frame),
+	    USB2_UVC_FORMAT_MJPEG, &timing) == USB2_OK && timing.default_interval == 333333U);
+	assert(usb2_decode_uvc_frame_timing(two_intervals, sizeof(two_intervals),
+	    USB2_UVC_FORMAT_YUY2, &timing) == USB2_OK && timing.discrete_count == 2 &&
+	    timing.min_interval == 333333U && timing.max_interval == 666666U && !timing.step_interval);
+	assert(usb2_decode_uvc_frame_timing(continuous, sizeof(continuous),
+	    USB2_UVC_FORMAT_MJPEG, &timing) == USB2_OK && !timing.discrete_count &&
+	    timing.default_interval == 666666U && timing.min_interval == 333333U &&
+	    timing.max_interval == 666666U && timing.step_interval == 333333U);
 	assert(usb2_decode_uac_type1_metadata(audio_rates,
 	    sizeof(audio_rates), &audio) == USB2_OK);
 	assert(audio.channels == 2 && audio.subframe_bytes == 2 &&
