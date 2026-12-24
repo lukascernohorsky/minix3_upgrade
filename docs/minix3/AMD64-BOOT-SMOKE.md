@@ -897,8 +897,9 @@ The LLVM-specific platform selection now uses the same
 `MACHINE_GNU_PLATFORM` as the target-prefixed tools. Previously its separate
 configuration still supplied `x86_64-elf32-minix` to LLVM configure. Native
 nbmake evaluation checks all three target names and the actual `--host`
-argument. With a prepared, verified Binutils source tree (including
-`external/gpl3/binutils/dist/include/plugin-api.h`) and host-built nbmake:
+argument. For these Clang-only host tests the optional Gold plugin is
+explicitly disabled (normal build defaults unchanged). With
+host-built nbmake, no Binutils archive or plugin header is needed:
 
 ```sh
 sh releasetools/test_x86_minix_llvm_config.sh /path/to/nbmake
