@@ -499,6 +499,9 @@ int snprintb_m(char *, size_t, const char *, uint64_t, size_t);
 int snprintf(char *, size_t, const char *, ...);
 #endif
 
+/* Always built into libnbcompat; non-NetBSD host stdlib.h may omit it. */
+void mi_vector_hash(const void *, size_t, uint32_t, uint32_t[3]);
+
 #if !HAVE_STRLCAT
 size_t strlcat(char *, const char *, size_t);
 #endif
