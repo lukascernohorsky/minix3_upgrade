@@ -57,6 +57,7 @@ jobs:
           sh releasetools/test_x86_libc_magnitude.sh
           sh releasetools/test_x86_libc_division.sh
           sh releasetools/test_x86_libutil_disklabel.sh
+          sh releasetools/test_x86_crt0.sh
       - name: Check explicitly selected native target
         if: github.event_name == 'workflow_dispatch'
         env:

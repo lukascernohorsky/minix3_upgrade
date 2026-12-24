@@ -8,7 +8,7 @@ amd64 v `build.sh`, sestavení ani zavaděč i386.
 
 ## Ověřený stav vývoje
 
-Poslední ověřený společný experimentální bod je [AMD64 CI #109 (2/2 úlohy)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51473640341) na commitu `752adc92d55d8344b164b68cb165003e6f3d8fb2`. Obsahuje stabilní i386 [CI #105 (19/19 úloh)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113), `ef00fc47dbb45ac85d0a196c139ded0420b527b1`.
+Poslední zde zdokumentovaný společný experimentální bod je [AMD64 CI #119 (2/2 úlohy)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51541607260) na commitu `8fd330805b14c88492feeb497d326cec6db046e0`. Obsahuje stabilní i386 [CI #108 (19/19 úloh)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953), `a205a772c9cadf370f7eb378e0774d555815cc0f`.
 
 - Samostatné bmake kontroly ověřují 18 existujících přenositelných zdrojů ovladačů pro každý cílový model, deterministické archivy a typované linkování.
 - Ověřené knihovní skupiny zahrnují bitové operace, řetězce/radix64, řazení, klasifikaci rozšířené přesnosti, disklabel, délky širokých/úzkých řetězců, vyhledávání a porovnávání širokých znaků a `swab`. Jde o sestavení/linkování a vybrané hostitelské funkční testy, nikoli úplný běh guestu.
@@ -593,3 +593,18 @@ jejich link ELF32 zatím není kvalifikován a nenahrazuje se
 knihovnou hostitele. Nativní hostitelský test amd64 využívá slinkované
 cílové C objekty pro běžné reprezentovatelné podíly a zbytky s nenulovým
 dělitelem. Nejde o kvalifikaci celého nativního libc či guest runtime.
+
+### Startovací objekty uživatelského prostoru
+
+Původní architekturní `crt0.S` a společný `crt0-common.c` se
+přeloží a relokovatelně spojí jako ELF32 i ELF64 proti cílovým
+hlavičkám. Pro běžný MINIX amd64 není nutná dosud nepřipravená
+profilovací hlavička; ostatní cíle a profilovací start zůstávají beze
+změn. Ověřují se vstupní symboly, nativní šířka `environ`,
+`__progname`, `__ps_strings` a skutečné zbývající odkazy na libc.
+Původní i386 profilovací objekt se ověřuje samostatně.
+
+`sh releasetools/test_x86_crt0.sh`
+
+Jde o překlad a částečný link; nikoli spuštění nativního procesu,
+profilovací variantu AMD64 nebo celý link programu v cílovém MINIXu.

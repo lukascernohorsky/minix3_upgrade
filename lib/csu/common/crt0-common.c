@@ -47,7 +47,12 @@ __RCSID("$NetBSD: crt0-common.c,v 1.30 2025/05/02 23:04:06 riastradh Exp $");
 #include <string.h>
 #endif /* !defined(__minix) */
 
+/* Ordinary native AMD64 MINIX startup does not use profiling macros.
+ * Keep the existing include for other targets and for the profiling build.
+ */
+#if !defined(__minix) || !defined(__x86_64__) || defined(MCRT0)
 #include <machine/profile.h>
+#endif
 
 #include <limits.h>
 #include <stdlib.h>

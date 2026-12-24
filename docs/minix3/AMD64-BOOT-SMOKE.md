@@ -8,7 +8,7 @@ amd64 MINIX boot. It is not a kernel, release or installer. It does not relax
 
 ## Verified development status
 
-The latest verified experimental common checkpoint is [AMD64 CI #109 (2/2 jobs)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51473640341) at `752adc92d55d8344b164b68cb165003e6f3d8fb2`. It includes stable i386 [CI #105 (19/19 jobs)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) at `ef00fc47dbb45ac85d0a196c139ded0420b527b1`.
+The latest documented verified experimental common checkpoint is [AMD64 CI #119 (2/2 jobs)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51541607260) at `8fd330805b14c88492feeb497d326cec6db046e0`. It includes stable i386 [CI #108 (19/19 jobs)](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) at `a205a772c9cadf370f7eb378e0774d555815cc0f`.
 
 - Standalone bmake checks cover 18 existing machine-independent driver-core sources per target model, deterministic archives and typed archive links.
 - Verified library groups cover bit operations, strings/radix64, sorting, extended-precision classification, disklabel checksums, narrow/wide lengths, wide-character searches/comparison and `swab`. They qualify build/link and selected host function checks, not a complete guest.
@@ -607,3 +607,18 @@ qualified and no host compiler-runtime library is substituted.
 The native amd64 host test uses linked target C objects for normal
 representable integer quotient and remainder cases with nonzero
 denominators. It is not a full native libc or guest runtime test.
+
+### Native user-space startup objects
+
+The existing architecture `crt0.S` and common `crt0-common.c` compile
+and relocatably link as ELF32 and ELF64 against actual target headers.
+Ordinary native MINIX amd64 startup does not require the unported machine
+profiling header; the existing include remains for other targets and
+profiling. The check verifies entry symbols, native widths of `environ`,
+`__progname` and `__ps_strings`, and the remaining libc references. The
+existing i386 profiling startup object also compiles.
+
+`sh releasetools/test_x86_crt0.sh`
+
+This qualifies compilation and partial linking only, not a native guest
+process, AMD64 profiling or a complete target program link.
