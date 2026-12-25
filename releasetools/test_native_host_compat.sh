@@ -116,15 +116,16 @@ for machine in i386 amd64; do
     mkdir -p "$sdk/usr/include/sys" "$sdk/usr/include/arpa" \
         "$sdk/usr/include/protocols" "$sdk/usr/include/rpcsvc" \
         "$sdk/usr/include/ssp" "$sdk/usr/include/minix" \
-        "$sdk/usr/include/net/gen"
+        "$sdk/usr/include/net/gen" "$sdk/usr/include/uvm"
     headmake sys/sys includes
+    headmake sys/uvm includes
     headmake include incinstall
     headmake minix/include incinstall
     for dir in minix/include/minix minix/include/sys minix/include/net; do
         headmake "$dir" includes
     done
     mi_count=0
-    for dir in sys/sys include minix/include minix/include/minix \
+    for dir in sys/sys sys/uvm include minix/include minix/include/minix \
         minix/include/sys minix/include/net minix/include/net/gen; do
         dst=$(headmake "$dir" -V INCSDIR)
         for header in $(headmake "$dir" -V '${INCS}'); do
@@ -440,5 +441,101 @@ CLIENT
             "$sdk/usr/lib/libwide-sdk.a" -o "$obj/zlib-host-client"
         "$obj/zlib-host-client" || { echo "zlib host semantic client status $?" >&2; exit 1; }
         echo "PASS: amd64 zlib checksum and compression roundtrip through host ABI"
+    fi
+
+    # Qualify the complete production static math library. i387 fenv
+    # needs the actual sys/uvm public headers installed above. Supply
+    # target flags to both assembly and C (COMPILE.S does not use CFLAGS).
+    # Environment flags allow the Makefile to retain its own CPPFLAGS,
+    # warnings, rounding and per-source options.
+    mathobj="$obj/math"
+    mkdir "$mathobj"
+    "${CC:-cc}" -dM -E -x c /dev/null > "$obj/compiler-macros"
+    if grep -q '^#define __clang__ ' "$obj/compiler-macros"; then
+        mathcc=clang
+    elif grep -q '^#define __GNUC__ ' "$obj/compiler-macros"; then
+        mathcc=gcc
+    else
+        echo "$machine libm: unsupported model compiler" >&2
+        exit 1
+    fi
+    mathmake()
+    {
+        MAKEOBJDIR="$mathobj" MAKESYSPATH="$root/share/mk" \
+            CPPFLAGS="-I$sdk/usr/include" \
+            AFLAGS="-m$bits -nostdinc -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE" \
+            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            "$nbmake" -m "$root/share/mk" -C "$root/lib/libm" \
+            MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+            _SRC_TOP_OBJ_="$obj" USETOOLS=no DESTDIR="$sdk" MKUNPRIVED=yes \
+            INSTALL="$work/install/xinstall" TOOL_STAT="$work/stat/stat" \
+            CC="${CC:-cc}" ACTIVE_CC="$mathcc" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" \
+            NM="${NM:-nm}" OBJCOPY="${OBJCOPY:-objcopy}" \
+            MKPIC=no MKPROFILE=no MKLINT=no \
+            LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
+    }
+    # Match the existing MINIX target policy for the isolated model.
+    test "$(mathmake -V USE_SSP)" = no
+    mathmake libm.a
+    mathmake libinstall
+    cmp "$mathobj/libm.a" "$sdk/usr/lib/libm.a"
+    grep -F './usr/lib/libm.a ' "$sdk/METALOG" >/dev/null
+    mathsources=$(mathmake -V '${SRCS}')
+    for source in $mathsources; do
+        printf '%s.o\n' "${source%.*}"
+    done | sort > "$obj/libm-expected"
+    "${AR:-ar}" t "$sdk/usr/lib/libm.a" | sort > "$obj/libm-members"
+    cmp "$obj/libm-members" "$obj/libm-expected"
+    test "$(wc -l < "$obj/libm-members")" -eq 317
+    # Validate every installed archive member. A successful archive
+    # command by itself does not detect mixed C/assembly ELF classes.
+    "${READELF:-readelf}" -h "$sdk/usr/lib/libm.a" > "$obj/libm-header"
+    case "$bits" in 32) machdesc="Intel 80386";; 64) machdesc="Advanced Micro Devices X86-64";; esac
+    awk -v class="ELF$bits" -v mach="$machdesc" '
+        /Class:/ {classes++; if ($NF!=class) bad=1}
+        /Machine:/ {machines++; sub(/^.*Machine:[[:space:]]*/, ""); if ($0!=mach) bad=1}
+        END {exit bad || classes!=317 || machines!=317}
+    ' "$obj/libm-header" ||
+        { echo "$machine libm: mixed or missing archive ELF members" >&2; exit 1; }
+
+    cat > "$obj/libm-client.c" <<'CLIENT'
+#include <math.h>
+int main(void)
+{
+    volatile double value = -3.25;
+    double integer;
+    if (ceil(value) != -3.0 || floor(value) != -4.0) return 1;
+    if (round(value) != -3.0 || trunc(value) != -3.0) return 2;
+    if (copysign(2.0, value) != -2.0) return 3;
+    if (modf(value, &integer) != -0.25 || integer != -3.0) return 4;
+    if (fmax(value, 2.0) != 2.0 || fmin(value, 2.0) != -3.25) return 5;
+    return 0;
+}
+CLIENT
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/libm-client.c" -o "$obj/libm-client.o"
+    # round() requires the normal libc double classifier. Reuse its
+    # real source, not a stub or a host libm function.
+    compile -fno-pie -fno-pic -fno-stack-protector -D_LIBC \
+        -c lib/libc/gen/fpclassifyd_ieee754.c -o "$obj/libm-fpclass.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/libm-client.o" "$sdk/usr/lib/libm.a" \
+        "$obj/libm-fpclass.o" -o "$obj/libm-linked.o"
+    "${NM:-nm}" -u "$obj/libm-linked.o" > "$obj/libm-undefined"
+    if [ -s "$obj/libm-undefined" ]; then
+        cat "$obj/libm-undefined" >&2
+        echo "$machine libm: unexpected client imports" >&2
+        exit 1
+    fi
+    "${NM:-nm}" -g -P "$obj/libm-linked.o" > "$obj/libm-symbols"
+    for fn in ceil floor round trunc copysign modf fmax fmin __fpclassifyd; do
+        awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/libm-symbols" ||
+            { echo "$machine libm: missing provider $fn" >&2; exit 1; }
+    done
+    echo "PASS: $machine ELF$bits production nbmake libm archive and libinstall (317 objects, resolved client)"
+    # The normal semantic client uses the matching host CRT only.
+    if [ "$machine" = amd64 ]; then
+        "${CC:-cc}" -m64 -no-pie "$obj/libm-client.o" "$sdk/usr/lib/libm.a" \
+            "$obj/libm-fpclass.o" -o "$obj/libm-host-client"
+        "$obj/libm-host-client" || { echo "libm host semantic client status $?" >&2; exit 1; }
+        echo "PASS: amd64 libm rounding and ordinary arithmetic through host ABI"
     fi
 done
