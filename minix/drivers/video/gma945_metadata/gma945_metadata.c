@@ -144,3 +144,24 @@ gma945_pixel_layout(enum gma945_pixel_format format,
     *out = value;
     return true;
 }
+
+/* Only the two supported logical layouts are used here. */
+static uint32_t
+scale_component(uint8_t component, uint8_t bits)
+{
+    uint32_t maximum = (1U << bits) - 1U;
+    return ((uint32_t)component * maximum + 127U) / 255U;
+}
+
+bool
+gma945_pack_rgb(enum gma945_pixel_format format, uint8_t red,
+    uint8_t green, uint8_t blue, uint32_t *out)
+{
+    struct gma945_pixel_layout layout;
+    if (!out || !gma945_pixel_layout(format, &layout))
+        return false;
+    *out = (scale_component(red, layout.red_bits) << layout.red_shift) |
+        (scale_component(green, layout.green_bits) << layout.green_shift) |
+        (scale_component(blue, layout.blue_bits) << layout.blue_shift);
+    return true;
+}

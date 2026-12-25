@@ -52,4 +52,9 @@ struct gma945_pixel_layout {
 bool gma945_pixel_layout(enum gma945_pixel_format format,
     struct gma945_pixel_layout *out);
 
+/* Convert ordinary 8-bit RGB components into a logical pixel word.
+ * Nearest representable component; unused bits are zero. No memory writes. */
+bool gma945_pack_rgb(enum gma945_pixel_format format, uint8_t red,
+    uint8_t green, uint8_t blue, uint32_t *out);
+
 #endif

@@ -16,6 +16,7 @@ main(void)
     struct gma945_metadata graphics;
     struct gma945_linear_geometry geometry;
     struct gma945_pixel_layout layout;
+    uint32_t pixel;
     unsigned int i;
 
     for (i = 0; i < sizeof(known) / sizeof(known[0]); ++i) {
@@ -71,6 +72,22 @@ main(void)
     assert(geometry.visible_bytes == 2457600);
     assert(!gma945_pixel_layout((enum gma945_pixel_format)2, &layout));
     assert(layout.red_mask == 0x00ff0000);
+    assert(gma945_pack_rgb(GMA945_PIXEL_RGB565, 255, 0, 0, &pixel) && pixel == 0xf800);
+    assert(gma945_pack_rgb(GMA945_PIXEL_RGB565, 0, 255, 0, &pixel) && pixel == 0x07e0);
+    assert(gma945_pack_rgb(GMA945_PIXEL_RGB565, 0, 0, 255, &pixel) && pixel == 0x001f);
+    assert(gma945_pack_rgb(GMA945_PIXEL_RGB565, 0, 0, 0, &pixel) && pixel == 0);
+    assert(gma945_pack_rgb(GMA945_PIXEL_RGB565, 255, 255, 255, &pixel) && pixel == 0xffff);
+    assert(gma945_pack_rgb(GMA945_PIXEL_RGB565, 128, 128, 128, &pixel) && pixel == 0x8410);
+    assert(gma945_pack_rgb(GMA945_PIXEL_XRGB8888, 0x12, 0x34, 0x56, &pixel) && pixel == 0x00123456);
+    assert(gma945_pack_rgb(GMA945_PIXEL_XRGB8888, 255, 255, 255, &pixel) && pixel == 0x00ffffff);
+    for (i = 0; i < 256; ++i) {
+        uint32_t expected = i * 0x010101U;
+        assert(gma945_pack_rgb(GMA945_PIXEL_XRGB8888, (uint8_t)i, (uint8_t)i, (uint8_t)i, &pixel));
+        assert(pixel == expected);
+    }
+    pixel = 0x00ffffff;
+    assert(!gma945_pack_rgb((enum gma945_pixel_format)2, 0, 0, 0, &pixel) && pixel == 0x00ffffff);
+    assert(!gma945_pack_rgb(GMA945_PIXEL_RGB565, 0, 0, 0, NULL));
     puts("Intel 945 graphics product and i915 reference metadata passed");
     return 0;
 }
