@@ -31,12 +31,15 @@ links, using the existing host GCC target-source probe, LLD and LLVM
 archive tools. Independent GNU ELF/symbol checks remained enabled. This
 is a relocatable-link and archive qualification, not an actual LLVM-only
 native MINIX release, full dynamic link, guest boot or native debugger.
-The isolated full host-compiler CI lane is prepared to use the same actual
-target Clang for a second link comparison with Ubuntu 24.04's signed
+The isolated full host-compiler CI lane also uses actual target Clang
+for a second link comparison with Ubuntu 24.04's signed
 [LLD 19](https://packages.ubuntu.com/noble/lld-19) and
 [LLVM 19 utilities](https://packages.ubuntu.com/noble/llvm-19).
-This opt-in lane must pass independently of GNU; it does not switch the
-normal MINIX build. The installed package versions are printed in the log.
+[CI #21](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51753204601)
+completed the verified MINIX-target Binutils pair, LLVM 19 comparison
+utilities installation and actual native Clang host compiler steps.
+GNU remains the reference; this is not a full native LLVM/LLD guest release
+or a change to the default toolchain. Package versions are printed in the log.
 
 ## Qualification sequence
 
