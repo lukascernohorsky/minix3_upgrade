@@ -852,3 +852,10 @@ identity-field sizes against the shared ARM storage definitions at
 compile time. None of these checks bypasses the future native executable
 link or guest/runtime qualification. No startup or DMA/IRQ/device
 activation policy changes.
+
+For offline camera timing diagnostics, `usb2_uvc_interval_advertised` tests
+one nonzero 100-ns interval against an already supplied frame descriptor.
+A discrete list uses exact membership rather than its min/max envelope;
+a continuous range uses its min-relative step (including a singleton).
+This is an advertised timing observation only, not stream negotiation,
+selection of a device mode, or evidence of measured frame rate.

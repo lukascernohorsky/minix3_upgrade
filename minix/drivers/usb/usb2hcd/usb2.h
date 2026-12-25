@@ -287,6 +287,12 @@ struct usb2_uvc_frame_timing {
 enum usb2_result usb2_decode_uvc_frame_timing(const uint8_t *, size_t,
 	enum usb2_uvc_format_kind, struct usb2_uvc_frame_timing *);
 
+/* Test one requested interval (100 ns ticks) against a complete,
+ * already supplied frame descriptor. Exact discrete membership or
+ * continuous min-relative step membership; no streaming negotiation. */
+enum usb2_result usb2_uvc_interval_advertised(const uint8_t *, size_t,
+    enum usb2_uvc_format_kind, uint32_t, int *);
+
 /* Descriptive UAC 1.0 Type I format metadata. Continuous ranges and
  * small discrete lists report advertised frequencies only.
  */

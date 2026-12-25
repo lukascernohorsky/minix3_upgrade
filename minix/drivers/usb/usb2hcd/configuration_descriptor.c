@@ -658,6 +658,36 @@ usb2_decode_uvc_frame_timing(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+enum usb2_result
+usb2_uvc_interval_advertised(const uint8_t *data, size_t length,
+    enum usb2_uvc_format_kind kind, uint32_t interval, int *out)
+{
+    struct usb2_uvc_frame_timing timing;
+    enum usb2_result status;
+    int advertised = 0;
+    unsigned i;
+
+    if (!out || !interval)
+        return USB2_INVALID;
+    status = usb2_decode_uvc_frame_timing(data, length, kind, &timing);
+    if (status != USB2_OK)
+        return status;
+    if (timing.discrete_count) {
+        for (i = 0; i < timing.discrete_count; i++)
+            if (interval == uvc_le32(data + 26 + 4*i)) {
+                advertised = 1;
+                break;
+            }
+    } else if (interval >= timing.min_interval &&
+        interval <= timing.max_interval) {
+        advertised = timing.min_interval == timing.max_interval ||
+            (timing.step_interval != 0 &&
+             (interval - timing.min_interval) % timing.step_interval == 0);
+    }
+    *out = advertised;
+    return USB2_OK;
+}
+
 /* Interpret a class-scoped UAC 1.0 AS General descriptor. The Type I
  * layout alone does not distinguish PCM, PCM8 and IEEE_FLOAT; the
  * explicit AS format tag is the descriptive source for that distinction.
