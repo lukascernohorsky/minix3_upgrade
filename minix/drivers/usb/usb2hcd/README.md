@@ -859,3 +859,14 @@ A discrete list uses exact membership rather than its min/max envelope;
 a continuous range uses its min-relative step (including a singleton).
 This is an advertised timing observation only, not stream negotiation,
 selection of a device mode, or evidence of measured frame rate.
+
+### Declared external hub switching and overcurrent characteristics
+
+The portable `usb2_hub_capabilities` helper interprets the USB 2.0 hub
+descriptor's wHubCharacteristics: ganged, individual or no power
+switching; global, individual or no overcurrent protection; compound
+device and port indicator flags. This describes advertised static
+characteristics only, not current port power, functioning protection,
+or authorization to send a USB class request. Ordinary fixtures cover
+all three modes and both bit encodings of the no-switching/no-protection
+modes. This adds no hardware access or activation.

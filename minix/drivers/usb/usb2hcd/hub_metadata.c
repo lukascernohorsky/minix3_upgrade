@@ -114,6 +114,33 @@ usb2_hub_port_inventory(const struct usb2_hub_descriptor *hub,
 }
 
 enum usb2_result
+usb2_hub_capabilities(const struct usb2_hub_descriptor *hub,
+    struct usb2_hub_capabilities *out)
+{
+	struct usb2_hub_capabilities result = { 0 };
+	uint16_t characteristics;
+
+	if (!valid_hub_metadata(hub) || !out)
+		return USB2_INVALID;
+	characteristics = hub->characteristics;
+	/* USB 2.0 hub descriptor: 00/01/1x encode the three modes. */
+	switch (characteristics & 3U) {
+	case 0: result.power_switching = USB2_HUB_POWER_GANGED; break;
+	case 1: result.power_switching = USB2_HUB_POWER_INDIVIDUAL; break;
+	default: result.power_switching = USB2_HUB_POWER_NONE; break;
+	}
+	switch ((characteristics >> 3) & 3U) {
+	case 0: result.overcurrent_mode = USB2_HUB_OVERCURRENT_GLOBAL; break;
+	case 1: result.overcurrent_mode = USB2_HUB_OVERCURRENT_INDIVIDUAL; break;
+	default: result.overcurrent_mode = USB2_HUB_OVERCURRENT_NONE; break;
+	}
+	result.compound_device = !!(characteristics & 4U);
+	result.port_indicators = !!(characteristics & 0x80U);
+	*out = result;
+	return USB2_OK;
+}
+
+enum usb2_result
 usb2_decode_hub_port_status(const uint8_t *data, size_t length,
     struct usb2_hub_port_status *out)
 {

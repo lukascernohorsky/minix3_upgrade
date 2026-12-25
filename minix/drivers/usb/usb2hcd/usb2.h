@@ -628,6 +628,21 @@ struct usb2_hub_port_inventory {
 };
 enum usb2_result usb2_hub_port_inventory(const struct usb2_hub_descriptor *,
 	struct usb2_hub_port_inventory *);
+/* Declared characteristics only; never use these to set port power. */
+enum usb2_hub_power_switching {
+	USB2_HUB_POWER_GANGED, USB2_HUB_POWER_INDIVIDUAL, USB2_HUB_POWER_NONE
+};
+enum usb2_hub_overcurrent_mode {
+	USB2_HUB_OVERCURRENT_GLOBAL, USB2_HUB_OVERCURRENT_INDIVIDUAL,
+	USB2_HUB_OVERCURRENT_NONE
+};
+struct usb2_hub_capabilities {
+	enum usb2_hub_power_switching power_switching;
+	enum usb2_hub_overcurrent_mode overcurrent_mode;
+	uint8_t compound_device, port_indicators;
+};
+enum usb2_result usb2_hub_capabilities(const struct usb2_hub_descriptor *,
+	struct usb2_hub_capabilities *);
 enum usb2_result usb2_decode_hub_port_status(const uint8_t *, size_t,
 	struct usb2_hub_port_status *);
 
