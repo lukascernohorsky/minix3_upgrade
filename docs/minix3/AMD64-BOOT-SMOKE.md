@@ -1113,6 +1113,21 @@ ordinary test client explicitly undefines the host fortification macro,
 leaving all archive build options unchanged. Fortified libc wrappers require
 separate qualification.
 
+The next build extends that same production string archive, rather than
+adding separate synthetic libraries: 58 actual objects per architecture
+(13 assembler and 45 portable C), including 24 non-allocating wide-character
+functions and eleven further ordinary narrow-string functions. It verifies
+each actual resolved compile input, 58 exported public symbols, exact
+archive members, native 32-bit `wchar_t` in both data models and a complete
+whole-archive link. The AMD64 host client runs 29 groups of expected ordinary
+operations including Unicode text, tokenization, comparisons, copies, search,
+byte swapping and display-mode formatting. This is 201 total production
+objects for the three component families (99 ELF32 and 102 ELF64), with
+allocation-dependent wide duplication and locale-specific case folding still
+outside this component. The combined eight-marker CI gate is retained and
+now requires 58 members in each string archive. This is not a full libc or
+native guest.
+
 The production `build.sh` target gate is unchanged: at this stage five of its
 eight named source prerequisites are still absent from the tracked tree
 (native kernel build and linker inputs, VM and IPC architecture headers, and

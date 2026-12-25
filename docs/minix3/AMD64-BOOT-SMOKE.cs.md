@@ -1050,6 +1050,20 @@ Kontrola nově vyžaduje skutečný vstup každého překladu; pouze běžný te
 klient vypíná hostitelské makro fortifikace, přepínače archivu se nemění.
 Fortifikované obálky libc vyžadují samostatnou kvalifikaci.
 
+Další build rozšiřuje stejný produkční archiv string, nikoli nové umělé
+knihovny: 58 skutečných objektů pro každou architekturu (13 assemblerových
+a 45 přenositelných C), včetně 24 funkcí širokých znaků bez alokace a jedenácti
+dalších běžných funkcí textových řetězců. Kontroluje skutečný vstup každého
+překladu, všech 58 veřejných symbolů, přesné členy archivu, nativní 32bitový
+`wchar_t` v obou datových modelech a uzavřený link celého archivu. Hostitelský
+AMD64 klient provádí 29 skupin běžných testů včetně Unicode, tokenizace,
+porovnání, kopírování, hledání, záměny bajtů a zobrazení režimu souboru.
+Tři rodiny produkčních komponent tak obsahují 201 objektů (99 ELF32 a 102
+ELF64). Alokační duplikace širokých řetězců a porovnání nezávislé na velikosti
+písmen dle locale zůstávají mimo tuto komponentu. Souhrnný gate s osmi
+markery zůstává, oba string archivy nově vyžadují 58 členů. Nejde o úplnou
+libc ani nativní boot.
+
 Ochranná kontrola cíle v produkčním `build.sh` se nemění: v této etapě chybí
 pět z osmi uvedených zdrojových předpokladů (nativní kernelový build a vstup
 linkeru, architekturní hlavičky VM a IPC a nativní makefile fragment systémových

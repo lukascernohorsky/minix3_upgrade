@@ -15,14 +15,23 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
-asm='strlen strcmp strncmp strchr strrchr strcat strcpy memchr memcpy memmove memset'
-portable='strcspn strspn strsep strpbrk strnlen strchrnul strstr strlcpy strlcat strncat strncpy memcmp'
+asm='strlen strcmp strncmp strchr strrchr strcat strcpy memchr memcpy memmove memset swab'
+portable='strcspn strspn strsep strpbrk strnlen strchrnul strstr strlcpy strlcat strncat strncpy memcmp memmem'
+local_c='memccpy memrchr mempcpy strtok strtok_r strnstr stpcpy stpncpy strmode'
+wide='wcscat wcschr wcscmp wcscpy wcscspn wcslcat wcslcpy wcslen wcsncat wcsnlen wcsncmp wcsncpy wcspbrk wcsrchr wcsspn wcsstr wcstok wcswcs wmemchr wmemcmp wmemcpy wmemmove wmempcpy wmemset'
 cat > "$work/client.c" <<'C'
 #include <string.h>
+#include <wchar.h>
+#include <unistd.h>
+#include <sys/stat.h>
+typedef char target_wchar_is_32_bits[(sizeof(wchar_t) == 4) ? 1 : -1];
 int main(void)
 {
     const char s[] = "red green blue";
     char buf[64], words[] = "red,green,blue", *p = words;
+    char tok[] = "red,green", rtok[] = "blue,green", *save = NULL;
+    const wchar_t ws[] = L"\u010cau sv\u011bt";
+    wchar_t wb[64], wt[] = L"\u010cau,sv\u011bt", *wlast = NULL;
     if (strlen(s) != 14 || strnlen(s, 3) != 3 || strcmp(s,s) || strncmp(s,"red",3)) return 1;
     if (strcmp("a","b") >= 0 || strncmp("a","b",1) >= 0) return 2;
     if (strchr(s,'g') != s+4 || strrchr(s,'e') != s+13 || strchrnul(s,'x') != s+14) return 3;
@@ -33,6 +42,27 @@ int main(void)
     if (strncpy(buf,"red",sizeof(buf)) != buf || strncat(buf," green",6) != buf || strcmp(buf,"red green")) return 8;
     if (memset(buf,0,sizeof(buf)) != buf || memcpy(buf,s,sizeof(s)) != buf || memcmp(buf,s,sizeof(s))) return 9;
     if (memchr(buf,'g',sizeof(s)) != buf+4 || memmove(buf+1,buf,4) != buf+1 || memcmp(buf+1,"red ",4)) return 10;
+    if (memccpy(buf,"red",'e',3) != buf+2 || memcmp(buf,"re",2)) return 11;
+    if (memrchr(s,'e',14) != s+13 || mempcpy(buf,s,sizeof(s)) != buf+sizeof(s) || strcmp(buf,s)) return 12;
+    if (strcmp(strtok(tok,","),"red") || strcmp(strtok(NULL,","),"green") || strtok(NULL,",")) return 13;
+    if (strcmp(strtok_r(rtok,",",&save),"blue") || strcmp(strtok_r(NULL,",",&save),"green") || strtok_r(NULL,",",&save)) return 14;
+    if (strnstr(s,"green",9) != s+4 || memmem(s,14,"green",5) != s+4 || stpcpy(buf,"red") != buf+3 || strcmp(buf,"red")) return 15;
+    if (stpncpy(buf,"red",8) != buf+3 || strcmp(buf,"red")) return 16;
+    swab("abcd",buf,4);
+    if (memcmp(buf,"badc",4)) return 17;
+    strmode(S_IFREG | 0644,buf);
+    if (strcmp(buf,"-rw-r--r-- ")) return 18;
+    if (wcslen(ws) != 8 || wcsnlen(ws,3) != 3 || wcscmp(ws,ws) || wcsncmp(ws,L"\u010cau",3)) return 19;
+    if (wcscmp(L"a",L"b") >= 0 || wcsncmp(L"a",L"b",1) >= 0) return 20;
+    if (wcschr(ws,L's') != ws+4 || wcsrchr(ws,L'\u011b') != ws+6 || wcspbrk(ws,L"sv") != ws+4) return 21;
+    if (wcsstr(ws,L"sv\u011bt") != ws+4 || wcswcs(ws,L"sv\u011bt") != ws+4 || wcscspn(ws,L" ") != 3 || wcsspn(ws,L"\u010cau") != 3) return 22;
+    if (wcscmp(wcstok(wt,L",",&wlast),L"\u010cau") || wcscmp(wcstok(NULL,L",",&wlast),L"sv\u011bt") || wcstok(NULL,L",",&wlast)) return 23;
+    if (wcscpy(wb,L"\u010cau") != wb || wcscat(wb,L" sv\u011bt") != wb || wcscmp(wb,ws)) return 24;
+    if (wcslcpy(wb,L"\u010cau",64) != 3 || wcslcat(wb,L" sv\u011bt",64) != 8 || wcscmp(wb,ws)) return 25;
+    if (wcsncpy(wb,L"\u010cau",64) != wb || wcsncat(wb,L" sv\u011bt",5) != wb || wcscmp(wb,ws)) return 26;
+    if (wmemset(wb,0,64) != wb || wmemcpy(wb,ws,9) != wb || wmemcmp(wb,ws,9)) return 27;
+    if (wmemchr(wb,L's',9) != wb+4 || wmemmove(wb+1,wb,4) != wb+1 || wmemcmp(wb+1,L"\u010cau ",4)) return 28;
+    if (wmempcpy(wb,ws,9) != wb+9 || wmemcmp(wb,ws,9)) return 29;
     return 0;
 }
 C
@@ -62,7 +92,7 @@ unwanted_file := \${SRCS:M\${check_file:.S=.c}}
 SRCS := \${SRCS:N\${unwanted_file}}
 .endif
 .endfor
-WANT=$asm $portable
+WANT=$asm $portable $local_c $wide
 QUALIFIED_SRCS:=
 .for f in \${WANT}
 QUALIFIED_SRCS:= \${QUALIFIED_SRCS} \${SRCS:M\${f}.c} \${SRCS:M\${f}.S}
@@ -81,7 +111,7 @@ MAKE
             AFLAGS="-m$bits -ffreestanding -fno-pic -fno-pie -D_LIBC -D__minix -D__NetBSD__ -D_MINIX" \
             CPPFLAGS="-I$work/inc$bits -I$root/minix/include -I$root/include -I$root/sys -I$root/lib/libc/include -I$root/common/lib/libc/arch/$model/string -isystem $builtin" "$@"
     }
-    { for name in $asm; do printf '%s.S\n' "$name"; done; for name in $portable; do printf '%s.c\n' "$name"; done; } | sort > "$work/expected-sources"
+    { for name in $asm; do printf '%s.S\n' "$name"; done; for name in $portable $local_c $wide; do printf '%s.c\n' "$name"; done; } | sort > "$work/expected-sources"
     sources=$(string_make -V SRCS)
     printf '%s\n' $sources | sort > "$work/actual-sources"
     cmp "$work/expected-sources" "$work/actual-sources"
@@ -92,13 +122,16 @@ MAKE
         cat "$work/compile.log"; exit 1
     fi
     cat "$work/compile.log"
-    for name in $asm $portable; do
+    for name in $asm $portable $local_c $wide; do
         case "$name" in
-            strncmp) input="$root/lib/libc/arch/$model/string/$name.S";;
+            strncmp|swab) input="$root/lib/libc/arch/$model/string/$name.S";;
             memcmp) input="$root/common/lib/libc/arch/$model/string/$name.S";;
-            *) case " $asm " in
+            *) case " $local_c $wide " in
+                *" $name "*) input="$root/lib/libc/string/$name.c";;
+                *) case " $asm " in
                 *" $name "*) input="$root/common/lib/libc/arch/$model/string/$name.S";;
                 *) input="$root/common/lib/libc/string/$name.c";;
+                esac;;
             esac;;
         esac
         test "$(grep -F -c "$input -o $name.o" "$work/compile.log")" -eq 1 || {
@@ -119,19 +152,19 @@ MAKE
     # fortified libc wrappers. Some host GCC builds inject _FORTIFY_SOURCE;
     # undefine it for this fixture only, not for production archive objects.
     "${CC:-cc}" "-m$bits" -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
-        -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
+        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
         -isystem "$builtin" -Wall -Wextra -Werror -O2 -c "$work/client.c" -o "$work/client.$bits.o"
     "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" --no-whole-archive -o "$work/linked.$bits.o"
     "${NM:-nm}" -u "$work/linked.$bits.o" > "$work/undefined"
     if test -s "$work/undefined"; then cat "$work/undefined"; exit 1; fi
     "${NM:-nm}" -g -P "$work/linked.$bits.o" > "$work/symbols"
-    for name in $asm $portable; do
+    for name in $asm $portable $local_c $wide; do
         awk -v sym="$name" '$1==sym && ($2=="T" || $2=="W") {ok=1} END{exit !ok}' "$work/symbols"
     done
     printf 'PASS: ELF%s production string component (%s objects), exact manifest and closed link\n' "$bits" "$(wc -l < "$work/members" | tr -d '[:space:]')"
     if test "$bits" = 64; then
         "${CC:-cc}" -m64 -no-pie "$work/linked.$bits.o" -o "$work/host"
         "$work/host"
-        echo 'PASS: host-ABI ELF64 production string normal text and copy operations'
+        echo 'PASS: host-ABI ELF64 production string narrow/wide text and copy operations'
     fi
 done

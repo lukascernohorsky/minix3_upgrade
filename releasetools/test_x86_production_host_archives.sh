@@ -29,9 +29,9 @@ for marker in \
     'PASS: ELF32 production stdlib component (13 objects), exact manifest and closed runtime link' \
     'PASS: ELF64 production stdlib component (12 objects), exact manifest and closed runtime link' \
     'PASS: host-ABI ELF64 production stdlib arithmetic, sorting/search and queue operations' \
-    'PASS: ELF32 production string component (23 objects), exact manifest and closed link' \
-    'PASS: ELF64 production string component (23 objects), exact manifest and closed link' \
-    'PASS: host-ABI ELF64 production string normal text and copy operations'
+    'PASS: ELF32 production string component (58 objects), exact manifest and closed link' \
+    'PASS: ELF64 production string component (58 objects), exact manifest and closed link' \
+    'PASS: host-ABI ELF64 production string narrow/wide text and copy operations'
 do
     [ "$(grep -Fxc "$marker" "$log")" -eq 1 ] || {
         printf 'Missing or repeated qualification marker: %s\n' "$marker" >&2
