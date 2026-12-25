@@ -1064,6 +1064,26 @@ písmen dle locale zůstávají mimo tuto komponentu. Souhrnný gate s osmi
 markery zůstává, oba string archivy nově vyžadují 58 členů. Nejde o úplnou
 libc ani nativní boot.
 
+Další produkční archiv je stdio ve zděděném zdrojovém profilu `AUDIT`
+(102 objektů pro každou architekturu; pět výslovně vyloučených historických
+položek zůstává mimo kvalifikaci, běžný release výběr se nemění).
+Skutečný NBMake/bsd.lib.mk přeloží každý vybraný zdroj s přísnou diagnostikou,
+kontroluje skutečné vstupy, členy archivu, třídu a architekturu ELF a 26
+běžných API/interních poskytovatelů streamů. Typovaný klient využívá cílové
+hlavičky a spojuje celý archiv částečným linkem; skutečné velikosti `FILE`
+jsou 88 B (i386), 152 B (amd64), tři streamy přesně s touto velikostí.
+Klient se nespouští nad hostitelským stdio. Tři zděděné problémy překladu
+byly opraveny bez vypínání varování: široký vstup používá typ API `wint_t`,
+EOF callbacky výslovně označují nepoužívané parametry. Netvrdíme běhový test
+scanneru. Skutečný dříve kvalifikovaný archiv string se uchová a spojí
+se stdio; vyřeší přesně osm běžných importů textových funkcí, bez nových.
+Zbývá 68 externích cílových importů v místním základním režimu nebo 69
+při zapnutém hostitelském makru fortifikace. Jsou explicitně evidovány,
+nenahrazujeme je hostitelskými stuby. Souhrnný gate s dvanácti markery
+nyní pokrývá 405 reálných produkčních objektů čtyř rodin (201 ELF32 a 204
+ELF64). Jde o předpoklad sestavení knihoven, nikoliv uzavřenou kompletní libc,
+běhově kvalifikované nativní stdio ani bootovatelný AMD64 release.
+
 Ochranná kontrola cíle v produkčním `build.sh` se nemění: v této etapě chybí
 pět z osmi uvedených zdrojových předpokladů (nativní kernelový build a vstup
 linkeru, architekturní hlavičky VM a IPC a nativní makefile fragment systémových

@@ -768,8 +768,9 @@ parsefloat(FILE *fp, wchar_t *buf, wchar_t *end, locale_t loc)
 		S_START, S_GOTSIGN, S_INF, S_NAN, S_MAYBEHEX,
 		S_DIGITS, S_FRAC, S_EXP, S_EXPDIGITS
 	} state = S_START;
-	wchar_t c;
-	wchar_t decpt = (wchar_t)(unsigned char)*localeconv_l(loc)->decimal_point;
+	/* Match the wide-character input API and WEOF sentinel type. */
+	wint_t c;
+	wint_t decpt = (wint_t)(unsigned char)*localeconv_l(loc)->decimal_point;
 	int gotmantdig = 0, ishex = 0;
 
 	/*
@@ -815,8 +816,8 @@ reswitch:
 			break;
 		case S_INF:
 			if (infnanpos > 6 ||
-			    (c != "nfinity"[infnanpos] &&
-			     c != "NFINITY"[infnanpos]))
+			    (c != (wint_t)(unsigned char)"nfinity"[infnanpos] &&
+			     c != (wint_t)(unsigned char)"NFINITY"[infnanpos]))
 				goto parsedone;
 			if (infnanpos == 1 || infnanpos == 6)
 				commit = p;	/* inf or infinity */

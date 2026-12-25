@@ -1128,6 +1128,27 @@ outside this component. The combined eight-marker CI gate is retained and
 now requires 58 members in each string archive. This is not a full libc or
 native guest.
 
+The next production archive is stdio in the inherited `AUDIT` source
+profile (102 objects for each architecture; the five explicitly excluded
+legacy entries remain outside this qualification, without changing
+normal release selection). Real NBMake/bsd.lib.mk compiles every selected
+source with strict diagnostics, checks every actual input, archive member,
+ELF class/machine and 26 ordinary API/internal stream providers. A typed
+client uses target headers and links the whole archive relocatably; actual
+`FILE` sizes are 88 bytes (i386) and 152 bytes (amd64), with three stream
+objects at that stride. The client is not executed against host stdio.
+Three inherited compilation issues were addressed without disabling
+warnings: wide input uses the API's `wint_t` type, and EOF callbacks
+explicitly mark unused arguments. No scanner runtime test is claimed.
+The real previously qualified string archive is retained and linked with
+stdio, resolving exactly eight ordinary string imports with no new imports;
+68 external target imports remain in the local baseline, or 69 with the
+host's fortification macro enabled. They are reported explicitly and not
+replaced with host stubs. The combined twelve-marker gate now covers 405
+actual production objects across four component families (201 ELF32 and
+204 ELF64). This is an archive/build prerequisite, not a closed full libc,
+functionally tested native stdio or bootable AMD64 release.
+
 The production `build.sh` target gate is unchanged: at this stage five of its
 eight named source prerequisites are still absent from the tracked tree
 (native kernel build and linker inputs, VM and IPC architecture headers, and

@@ -10,15 +10,20 @@ for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"
 done
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+work=$(mktemp -d)
+log="$work/build.log"
+trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 cd "$(dirname "$0")/.."
 if ! sh releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" > "$log" 2>&1; then
     cat "$log"
     exit 1
 fi
-if ! sh releasetools/test_x86_native_string_manifest.sh "$nbmake" >> "$log" 2>&1; then
+if ! sh releasetools/test_x86_native_string_manifest.sh "$nbmake" "$work/string" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+if ! sh releasetools/test_x86_native_stdio_manifest.sh "$nbmake" "$work/string" >> "$log" 2>&1; then
     cat "$log"
     exit 1
 fi
@@ -31,11 +36,15 @@ for marker in \
     'PASS: host-ABI ELF64 production stdlib arithmetic, sorting/search and queue operations' \
     'PASS: ELF32 production string component (58 objects), exact manifest and closed link' \
     'PASS: ELF64 production string component (58 objects), exact manifest and closed link' \
-    'PASS: host-ABI ELF64 production string narrow/wide text and copy operations'
+    'PASS: host-ABI ELF64 production string narrow/wide text and copy operations' \
+    'PASS: ELF32 production stdio AUDIT archive (102 objects), exact manifest, target FILE layout and ordinary typed client' \
+    'PASS: ELF64 production stdio AUDIT archive (102 objects), exact manifest, target FILE layout and ordinary typed client' \
+    'PASS: ELF32 stdio + production string link resolved exactly eight target imports' \
+    'PASS: ELF64 stdio + production string link resolved exactly eight target imports'
 do
     [ "$(grep -Fxc "$marker" "$log")" -eq 1 ] || {
         printf 'Missing or repeated qualification marker: %s\n' "$marker" >&2
         exit 1
     }
 done
-echo 'PASS: all eight production host archive qualification markers'
+echo 'PASS: all twelve production host archive qualification markers'

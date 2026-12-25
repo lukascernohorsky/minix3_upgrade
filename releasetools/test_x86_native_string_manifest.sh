@@ -2,7 +2,12 @@
 # Build ordinary libc string component from real source selection in bsd.lib.mk.
 # This is a host-compiler data-model qualification, not a MINIX runtime test.
 set -eu
-[ "$#" -eq 1 ] || { echo "usage: $0 PATH_TO_NBMAKE" >&2; exit 2; }
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || { echo "usage: $0 PATH_TO_NBMAKE [NEW_ARCHIVE_DIRECTORY]" >&2; exit 2; }
+archive_dir=
+if [ "$#" -eq 2 ]; then
+    mkdir "$2"
+    archive_dir=$(cd "$2" && pwd -P)
+fi
 [ "$(uname -m)" = x86_64 ] || exit 2
 for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
     [ -z "$value" ] || { echo "Production string host lane must use host tools" >&2; exit 2; }
@@ -162,6 +167,9 @@ MAKE
         awk -v sym="$name" '$1==sym && ($2=="T" || $2=="W") {ok=1} END{exit !ok}' "$work/symbols"
     done
     printf 'PASS: ELF%s production string component (%s objects), exact manifest and closed link\n' "$bits" "$(wc -l < "$work/members" | tr -d '[:space:]')"
+    if test -n "$archive_dir"; then
+        cp "$archive" "$archive_dir/libc-string.$bits.a"
+    fi
     if test "$bits" = 64; then
         "${CC:-cc}" -m64 -no-pie "$work/linked.$bits.o" -o "$work/host"
         "$work/host"

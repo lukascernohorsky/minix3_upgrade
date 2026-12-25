@@ -66,7 +66,9 @@ static ssize_t
 /*ARGSUSED*/
 eofread(void *cookie, void *buf, size_t len)
 {
-
+	(void)cookie;
+	(void)buf;
+	(void)len;
 	return 0;
 }
 
