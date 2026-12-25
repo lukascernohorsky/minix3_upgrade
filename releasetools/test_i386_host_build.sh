@@ -14,7 +14,7 @@ freebsd)
     [ "$(uname -s)" = FreeBSD ] && [ "$(uname -m)" = amd64 ] ||
         { echo 'This entry point requires an amd64 FreeBSD host.' >&2; exit 2; }
     root=${MINIX_FREEBSD_WORK_ROOT:-"$PWD/.."}
-    freebsd-version
+    sh releasetools/check_freebsd_release.sh "$(freebsd-version -r)" "$(freebsd-version -u)"
     ;;
 debian)
     [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] &&

@@ -31,10 +31,13 @@ jobs:
           test -s /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends qemu-utils qemu-system-x86 ovmf
+      - name: Check release predicate
+        shell: sh
+        run: sh releasetools/test_freebsd_release_check.sh
       - name: Native FreeBSD host build for i386
-        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915
         with:
-          release: '15.1'
+          release: '15.2'
           arch: x86_64
           cpu: 2
           mem: 6144
@@ -46,6 +49,7 @@ jobs:
             pkg install -y bash curl gmake bison flex gawk texinfo gmp mpfr mpc binutils perl5 git
           run: |
             set -eu
+            sh releasetools/check_freebsd_release.sh "$(freebsd-version -r)" "$(freebsd-version -u)"
             printf 'Source SHA: %s\n' "$MINIX_SOURCE_SHA"
             pw useradd minixci -m -s /bin/sh
             chown -R minixci:minixci .
