@@ -169,4 +169,71 @@ CLIENT
     done
     awk '$8=="strlcpy" && $4=="FUNC" && $7!="UND" {ok=1} END {exit !ok}' "$obj/sdk-symbols"
     echo "PASS: $machine ELF$bits ordinary libc link using installed public SDK headers"
+
+    # Build a portable wide-character libc archive from the real string
+    # manifest, using the installed SDK instead of source public includes.
+    # This is a deliberately bounded component, not a complete libc.
+    cat > "$obj/wide-manifest.mk" <<MAKE
+ARCHDIR=$root/lib/libc/arch/$arch
+.include "$root/lib/libc/string/Makefile.inc"
+MAKE
+    wide_manifest=$("$nbmake" -r -f "$obj/wide-manifest.mk" -V '${SRCS:M*.c}')
+    mkdir "$obj/wide-objects" "$sdk/usr/lib"
+    wide_sources="wcscat wcschr wcscpy wcslen wcsncat wcsnlen wcsncpy wcspbrk wcsrchr wcsspn wcsstr wmemchr wmemset wcslcat wcslcpy wcscspn wmemcpy wmemmove"
+    set --
+    for fn in $wide_sources memcpy memmove memset; do
+        case " $wide_manifest " in *" $fn.c "*) ;; *) exit 1;; esac
+        case "$fn" in
+            memcpy|memmove|memset) source="common/lib/libc/string/$fn.c";;
+            *) source="lib/libc/string/$fn.c";;
+        esac
+        provider="$obj/wide-objects/$fn.o"
+        compile -fno-pie -fno-pic -D_LIBC -Ilib/libc/include -c "$source" -o "$provider"
+        set -- "$@" "$provider"
+    done
+    "${AR:-ar}" crD "$obj/libwide-sdk.a" "$@"
+    "${RANLIB:-ranlib}" -D "$obj/libwide-sdk.a"
+    "${AR:-ar}" t "$obj/libwide-sdk.a" > "$obj/wide-members"
+    test "$(wc -l < "$obj/wide-members")" -eq "$#"
+    "$work/install/xinstall" -m 644 "$obj/libwide-sdk.a" "$sdk/usr/lib/libwide-sdk.a"
+    cmp "$obj/libwide-sdk.a" "$sdk/usr/lib/libwide-sdk.a"
+
+    cat > "$obj/wide-client.c" <<'CLIENT'
+#include <wchar.h>
+int main(void)
+{
+    wchar_t a[16], b[16];
+    const wchar_t sample[] = {L'a', 0x010d, L'Z', 0};
+    if (wcscpy(a, sample) != a || wcslen(a) != 3 || wcsnlen(a, 2) != 2) return 1;
+    if (wcscat(a, L"a") != a || wcsrchr(a, L'a') != a+3 || wcschr(a, 0x010d) != a+1) return 2;
+    if (wcsncpy(b, a, 6) != b || b[4] != 0 || b[5] != 0) return 3;
+    if (wcsncat(b, L"xy", 1) != b || b[4] != L'x' || b[5] != 0) return 4;
+    if (wcslcpy(b, sample, 2) != 3 || b[0] != L'a' || b[1] != 0) return 5;
+    if (wcslcat(b, L"bc", 4) != 3 || b[2] != L'c' || b[3] != 0) return 6;
+    if (wcspbrk(a, L"Z") != a+2 || wcsstr(a, L"Za") != a+2 || wcscspn(a, L"Z") != 2 || wcsspn(a, L"a") != 1) return 7;
+    if (wmemset(b, L'q', 6) != b || wmemcpy(b, sample, 4) != b || wmemchr(b, L'Z', 4) != b+2) return 8;
+    if (wmemmove(b+1, b, 4) != b+1 || b[1] != L'a' || b[2] != 0x010d || b[3] != L'Z' || b[4] != 0) return 9;
+    return 0;
+}
+CLIENT
+    compile -fno-pie -fno-pic -c "$obj/wide-client.c" -o "$obj/wide-client.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/wide-client.o" "$sdk/usr/lib/libwide-sdk.a" \
+        -o "$obj/wide-linked.o"
+    "${READELF:-readelf}" -h "$obj/wide-linked.o" > "$obj/wide-header"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$obj/wide-header"
+    "${NM:-nm}" -u "$obj/wide-linked.o" > "$obj/wide-undefined"
+    test ! -s "$obj/wide-undefined"
+    "${NM:-nm}" -g -P "$obj/wide-linked.o" > "$obj/wide-symbols"
+    for fn in $wide_sources memcpy memmove memset; do
+        awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/wide-symbols"
+    done
+    echo "PASS: $machine ELF$bits installed portable wide libc archive ($# objects), no unresolved symbols"
+    # The pure C providers share the x86-64 C calling convention. Run the
+    # ordinary semantic client as a host executable through the host CRT,
+    # not as a MINIX executable. i386 is link-only on this build host.
+    if [ "$machine" = amd64 ]; then
+        "${CC:-cc}" -m64 -no-pie "$obj/wide-client.o" "$sdk/usr/lib/libwide-sdk.a" -o "$obj/wide-host-client"
+        "$obj/wide-host-client"
+        echo "PASS: amd64 portable wide libc ordinary host C ABI semantics"
+    fi
 done
