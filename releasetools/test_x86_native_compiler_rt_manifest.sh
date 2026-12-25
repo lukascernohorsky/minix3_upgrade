@@ -73,11 +73,13 @@ MAKE
     directory=sys/external/bsd/compiler_rt/dist/lib/builtins
     mkdir "$work/objects$bits"
     set --
-    # These are the ordinary compiler ABI dependencies requested by the
-    # typed client below. Extract only actual manifest-selected providers.
-    for stem in "div${suffix}3" "mod${suffix}3" "udiv${suffix}3" "umod${suffix}3" "udivmod${suffix}4" clzdi2 clzsi2 \
-        "ashl${suffix}3" "ashr${suffix}3" "lshr${suffix}3" "mul${suffix}3" \
-        "cmp${suffix}2" "ucmp${suffix}2" "ctz${suffix}2" "popcount${suffix}2"; do
+    # Complete selected non-trapping integer arithmetic family.
+    common="clzsi2 ctzsi2 clzdi2 ctzdi2 ffsdi2 paritysi2 paritydi2 popcountsi2 popcountdi2 divsi3 modsi3 divmodsi4 udivsi3 umodsi3 udivmodsi4"
+    case "$bits" in
+      32) extra="cmpdi2 ashldi3 ashrdi3 divdi3 divmoddi4 lshrdi3 moddi3 muldi3 negdi2 ucmpdi2 udivdi3 udivmoddi4 umoddi3"; expected=28;;
+      64) extra="ashlti3 ashrti3 clzti2 cmpti2 ctzti2 divti3 ffsti2 lshrti3 modti3 multi3 negti2 parityti2 popcountti2 ucmpti2 udivmodti4 udivti3 umodti3"; expected=32;;
+    esac
+    for stem in $common $extra; do
         file=
         for candidate in $sources; do
             case "$candidate" in
@@ -107,6 +109,12 @@ MAKE
     done
     "$target_ar" crD "$work/libcompiler-rt.$bits.a" "$@"
     "$target_ranlib" -D "$work/libcompiler-rt.$bits.a"
+    "$target_ar" t "$work/libcompiler-rt.$bits.a" > "$work/members"
+    test "$(wc -l < "$work/members")" -eq "$expected"
+    for stem in $common $extra; do printf '%s.o\n' "$stem"; done > "$work/expected"
+    sort "$work/members" > "$work/members.sorted"
+    sort "$work/expected" > "$work/expected.sorted"
+    cmp "$work/members.sorted" "$work/expected.sorted"
     cat > "$work/client.c" <<'CLIENT'
 #if TEST_BITS == 32
 typedef long long signed_wide;
@@ -137,6 +145,24 @@ extern int NAME(ucmp,WORD,2)(unsigned_wide,unsigned_wide);
 extern int NAME(ctz,WORD,2)(unsigned_wide);
 extern int NAME(popcount,WORD,2)(unsigned_wide);
 extern unsigned_wide NAME(udivmod,WORD,4)(unsigned_wide,unsigned_wide,unsigned_wide *);
+extern int __clzsi2(unsigned);
+extern int __ctzsi2(unsigned);
+extern int __paritysi2(unsigned);
+extern int __popcountsi2(unsigned);
+extern int __clzdi2(unsigned long long);
+extern int __ctzdi2(unsigned long long);
+extern int __ffsdi2(unsigned long long);
+extern int __paritydi2(unsigned long long);
+extern int __popcountdi2(unsigned long long);
+extern int __divsi3(int,int), __modsi3(int,int), __divmodsi4(int,int,int *);
+extern unsigned __udivsi3(unsigned,unsigned), __umodsi3(unsigned,unsigned),
+    __udivmodsi4(unsigned,unsigned,unsigned *);
+extern signed_wide NAME(neg,WORD,2)(signed_wide);
+#if TEST_BITS == 32
+extern signed_wide __divmoddi4(signed_wide,signed_wide,signed_wide *);
+#else
+extern int __clzti2(unsigned_wide), __ffsti2(signed_wide), __parityti2(unsigned_wide);
+#endif
 int main(void)
 {
     volatile unsigned_wide base = (unsigned_wide)1 << HALF;
@@ -161,6 +187,28 @@ int main(void)
         return 5;
     if (NAME(ctz,WORD,2)(base) != HALF || NAME(popcount,WORD,2)(base + 3) != 3)
         return 6;
+    if (__clzsi2(1U) != 31 || __ctzsi2(16U) != 4 ||
+        __paritysi2(7U) != 1 || __popcountsi2(15U) != 4 ||
+        __clzdi2(1ULL) != 63 || __ctzdi2(1ULL << 40) != 40 ||
+        __ffsdi2(1ULL << 40) != 41 || __paritydi2(3ULL) != 0 ||
+        __popcountdi2((1ULL << 40) | 3ULL) != 3)
+        return 7;
+    int signed_remainder = 0;
+    unsigned unsigned_remainder = 0;
+    if (__divsi3(-17,5) != -3 || __modsi3(-17,5) != -2 ||
+        __divmodsi4(-17,5,&signed_remainder) != -3 || signed_remainder != -2 ||
+        __udivsi3(17,5) != 3 || __umodsi3(17,5) != 2 ||
+        __udivmodsi4(17,5,&unsigned_remainder) != 3 || unsigned_remainder != 2 ||
+        NAME(neg,WORD,2)(5) != -5)
+        return 8;
+#if TEST_BITS == 32
+    signed_wide wide_remainder = 0;
+    if (__divmoddi4(-(signed_wide)numerator,(signed_wide)divisor,&wide_remainder) != -5 ||
+        wide_remainder != -2) return 9;
+#else
+    if (__clzti2(base) != HALF-1 || __ffsti2((signed_wide)base) != HALF+1 ||
+        __parityti2(base+1) != 0) return 9;
+#endif
     return 0;
 }
 CLIENT
@@ -169,7 +217,7 @@ CLIENT
     for sym in "__div${suffix}3" "__mod${suffix}3" "__udiv${suffix}3" "__umod${suffix}3"; do
         awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END{exit !ok}' "$work/imports"
     done
-    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" "$work/libcompiler-rt.$bits.a" -o "$work/linked.$bits.o"
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$work/libcompiler-rt.$bits.a" --no-whole-archive -o "$work/linked.$bits.o"
     "${NM:-nm}" -g -P "$work/linked.$bits.o" > "$work/symbols"
     for sym in "__div${suffix}3" "__mod${suffix}3" "__udiv${suffix}3" "__umod${suffix}3"; do
         awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END{exit !ok}' "$work/symbols"
@@ -179,15 +227,13 @@ CLIENT
         cat "$work/unresolved" >&2
         echo 'Unresolved wide arithmetic provider' >&2; exit 1
     fi
-    for stem in "udivmod${suffix}4" "ashl${suffix}3" "ashr${suffix}3" \
-        "lshr${suffix}3" "mul${suffix}3" "cmp${suffix}2" "ucmp${suffix}2" \
-        "ctz${suffix}2" "popcount${suffix}2"; do
+    for stem in $common $extra; do
         awk -v sym="__$stem" '$1==sym && $2=="T" {ok=1} END{exit !ok}' "$work/symbols"
     done
     "${READELF:-readelf}" -h "$work/linked.$bits.o" > "$work/header"
     grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
     grep -Eq 'Type:[[:space:]]+REL' "$work/header"
-    echo "PASS: ELF$bits arithmetic links actual compiler_rt archive without unresolved symbols"
+    echo "PASS: ELF$bits $expected arithmetic providers link as a whole archive without unresolved symbols"
     if test "$bits" = 64 && test -z "${X86_TARGET_CLANG:-}" &&
         test -z "${X86_BINUTILS64:-}" && test "$(uname -m)" = x86_64; then
         "${CC:-cc}" -m64 -no-pie "$work/linked.$bits.o" -o "$work/host-arithmetic"

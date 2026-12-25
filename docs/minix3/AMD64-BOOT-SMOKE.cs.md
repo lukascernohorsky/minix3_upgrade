@@ -1001,3 +1001,10 @@ Kontroluje třídu a architekturu ELF, překlad klienta, importy dělení i expl
 volání posunů, násobení, porovnání, počítání bitů a podílu se zbytkem.
 Výsledné spojení nesmí obsahovat nedefinované symboly. Na kompatibilním
 x86-64 hostu navíc ověřuje výsledky výpočtů; nejde o spuštění MINIXu.
+
+Další kvalifikace zahrnuje 28 ELF32 a 32 ELF64 aritmetických objektů bez
+obsluhy přetečení z reálného manifestu. Ověřuje přesný obsah archivu, spojuje
+celý archiv, kontroluje všechny očekávané symboly a žádné nedefinované symboly.
+Hostitelský AMD64 test ověřuje výsledky běžných 32-, 64- a 128bitových výpočtů.
+Produkční archiv libc, cílový Clang a nativní hostovaný MINIX zůstávají
+samostatnými kvalifikačními kroky.
