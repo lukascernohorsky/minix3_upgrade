@@ -924,8 +924,8 @@ Izolovanou kvalifikaci spusťte pomocí hostitelského nbmake:
 sh releasetools/test_native_host_compat.sh /path/to/nbmake
 ```
 
-Před dokončením nativní knihovny vláken zbývá veřejné rozhraní
-`machine/vmparam.h` pro AMD64, nativní vytvoření a uvolnění zásobníku
+Veřejné rozhraní `machine/vmparam.h` pro jednotky stránek AMD64 je nyní
+instalováno (viz níže). Zbývá nativní vytvoření a uvolnění zásobníku
 v `allocate.c` a následná kvalifikace nativních kontextových rozhraní
 používaných plánovačem. Ty závisejí na cílovém VM a implementaci
 kontextu v libc, nikoli na náhradě z hostitelského Linuxu. Kontroly
@@ -957,3 +957,13 @@ Nezávislé hostitelské sestavení spouští stejný zdroj prostřednictvím
 skutečné hlavní smyčky knihovny a funkce pro konec vstupu. Je potřeba
 hostitelský Flex i yacc (nebo Bison). Jde o kvalifikaci knihovny,
 nikoli spuštění nativního systému MINIX AMD64.
+
+## Předpoklad nativního release: veřejné jednotky stránek AMD64
+
+Produkční manifest hlaviček AMD64 instaluje `machine/vmparam.h`
+s veřejnými jednotkami stránek odvozenými z existujících strojových
+parametrů (4096 bajtů). Nativní test SDK ověřuje instalovanou hlavičku
+a METALOG, běžné zaokrouhlení v objektech ELF32 a ELF64 i širokou
+aritmetiku AMD64 pomocí hostitelského ABI. Jádro ani standalone nejsou
+touto hlavičkou kvalifikovány. Nejde o rozložení adres VM, stránkovací
+tabulky ani implementaci kontextu vláken a brána native release zůstává.

@@ -976,8 +976,8 @@ Run this isolated qualification with host-built nbmake:
 sh releasetools/test_native_host_compat.sh /path/to/nbmake
 ```
 
-The remaining native thread library prerequisite is an AMD64 public
-`machine/vmparam.h` contract and native stack setup/reset support in
+The AMD64 public `machine/vmparam.h` page-unit contract is now installed
+(see below). The remaining native thread library prerequisite is native stack setup/reset support in
 `allocate.c`, followed by qualification of the native context interfaces
 used by the scheduler. These depend on the target VM and libc context
 implementation, not a Linux host replacement. Preserve the existing
@@ -1010,3 +1010,14 @@ to the installed library; the independent host build runs the same
 source through the library's main loop and EOF wrapper. Both host
 `flex` and yacc (or Bison) are required. This is library qualification,
 not execution of an AMD64 MINIX guest.
+
+## Native release prerequisite: public AMD64 page units
+
+The production AMD64 header manifest installs `machine/vmparam.h`
+with public userland page units derived from the existing machine
+parameter contract (4096-byte pages). The native SDK fixture verifies
+the installed file and METALOG, ordinary round/truncate arithmetic
+in actual ELF32 and ELF64 objects, and a wide AMD64 arithmetic example
+through the host ABI. Kernel and standalone inclusion remain explicitly
+unsupported. This is not a VM address layout, page-table or thread
+context implementation, and does not open the native release gate.
