@@ -996,8 +996,10 @@ The native SDK test also builds the production `lib/libutil` make targets
 installed public header and METALOG entry, and relocatably links an
 ordinary formatting client against the actual objects. The host
 compatibility archive independently exercises the same snprintb source.
-The real make dependency graph generates the date parser using an
-installed host yacc or Bison; it does not install an incomplete libutil
+The real make dependency graph now generates the date parser using the
+production in-tree NetBSD BYACC built through tools/yacc; an independent
+ordinary generated parser produces the expected arithmetic result. The SDK
+test does not yet compile parsedate.o and does not install an incomplete libutil
 archive. This stage does not qualify the remaining library or execute a
 native MINIX guest.
 
@@ -1010,8 +1012,8 @@ rules. It verifies both ELF archive members and the METALOG records.
 A real host Flex generates an ordinary word/number scanner, which
 is compiled with the installed target headers and relocatably linked
 to the installed library; the independent host build runs the same
-source through the library's main loop and EOF wrapper. Both host
-`flex` and yacc (or Bison) are required. This is library qualification,
+source through the library's main loop and EOF wrapper. Host
+`flex` is required; yacc is built from the source tree. This is library qualification,
 not execution of an AMD64 MINIX guest.
 
 ## Native release prerequisite: public AMD64 page units

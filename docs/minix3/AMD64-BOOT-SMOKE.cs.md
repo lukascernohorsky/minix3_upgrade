@@ -944,7 +944,9 @@ a `snprintb.o` pro obě třídy ELF. Ověřuje instalovanou veřejnou
 hlavičku a záznam METALOG; běžného klienta pro formátování relokovatelně
 linkuje se skutečnými objekty. Hostitelská kompatibilní knihovna
 nezávisle testuje stejný zdroj snprintb. Skutečný graf závislostí make
-generuje parser data pomocí hostitelského yacc nebo Bison; neinstaluje
+generuje parser data pomocí produkčního NetBSD BYACC sestaveného přes
+`tools/yacc`. Nezávislý běžný parser vrací očekávaný výsledek aritmetiky;
+`parsedate.o` se zatím nepřekládá a test neinstaluje
 neúplný archiv libutil. Tato etapa nekvalifikuje zbytek knihovny ani
 spuštění nativního systému MINIX.
 
@@ -958,7 +960,7 @@ vygeneruje běžný lexer slov a čísel, který se překládá s instalovanými
 cílovými hlavičkami a relokovatelně linkuje s instalovanou knihovnou.
 Nezávislé hostitelské sestavení spouští stejný zdroj prostřednictvím
 skutečné hlavní smyčky knihovny a funkce pro konec vstupu. Je potřeba
-hostitelský Flex i yacc (nebo Bison). Jde o kvalifikaci knihovny,
+hostitelský Flex; yacc je sestaven ze zdrojového stromu. Jde o kvalifikaci knihovny,
 nikoli spuštění nativního systému MINIX AMD64.
 
 ## Předpoklad nativního release: veřejné jednotky stránek AMD64
