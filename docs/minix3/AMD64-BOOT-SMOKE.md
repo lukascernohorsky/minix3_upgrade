@@ -1222,6 +1222,30 @@ twenty-five required markers now cover 715 real compiled objects
 (356 ELF32 and 359 ELF64); this remains component qualification, not a
 complete native libc or a bootable AMD64 release.
 
+A subsequent SDK integration step preserves the same 715 compiled
+objects, rather than counting a second build as new coverage. It assembles
+the seven checked libc component archives into a qualification-only
+`libc-components-sdk.a` (327 ELF32 / 326 ELF64 members), keeping the
+actual compiler-rt (28 / 32 members) and the single architecture-selected
+libm rounding object in separate archives. It rejects duplicate or
+unexpected archive members, verifies every libc member's ELF class and
+machine, compares every aggregate member byte-for-byte against its
+original archive and assembles the same objects twice in deterministic
+order. It physically moves the library directory, checks the relocated
+archives, and compares actual whole-archive link symbol names, kinds,
+sizes and unresolved imports against the separate components. The
+ordinary typed client then links these three relocated static archives
+on demand through the library search path, checking that the linker
+selects the installed archives, that no OS imports or unrelated whole-
+archive providers are pulled into the client and that omitting either
+libc or the math archive leaves the expected unresolved functions.
+Its ELF64 host-ABI execution checks ordinary arithmetic, sorting,
+searching, string operations, time difference and rounding restoration.
+The same client is linked (not executed) for ELF32. All 32 markers are
+required by the existing host workflow. This is a staged, relocatable
+**component** library qualification, not a complete libc installation,
+system sysroot, target runtime or native MINIX release.
+
 The production `build.sh` target gate is unchanged: at this stage five of its
 eight named source prerequisites are still absent from the tracked tree
 (native kernel build and linker inputs, VM and IPC architecture headers, and

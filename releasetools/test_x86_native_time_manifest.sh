@@ -2,7 +2,7 @@
 # Qualify the actual libc time manifest and architecture-specific rounding
 # provider. Only partial link on the host; no target locale/timezone execution.
 set -eu
-[ "$#" -eq 6 ] || { echo "usage: $0 NBMAKE RUNTIME STRING STDIO NUMERIC LOCALE" >&2; exit 2; }
+[ "$#" -eq 6 ] || [ "$#" -eq 7 ] || { echo "usage: $0 NBMAKE RUNTIME STRING STDIO NUMERIC LOCALE [OUTPUT_ARCHIVES]" >&2; exit 2; }
 [ "$(uname -m)" = x86_64 ] || exit 2
 for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
     [ -z "$value" ] || { echo 'Host archive lane required' >&2; exit 2; }
@@ -14,6 +14,8 @@ string_dir=$(cd "$3" && pwd -P)
 stdio_dir=$(cd "$4" && pwd -P)
 numeric_dir=$(cd "$5" && pwd -P)
 locale_dir=$(cd "$6" && pwd -P)
+archive_dir=
+if [ "$#" -eq 7 ]; then mkdir -p "$7"; archive_dir=$(cd "$7" && pwd -P); fi
 cd "$(dirname "$0")/.."; root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -295,4 +297,9 @@ C
     echo "Final ELF$bits external target imports ($(wc -l < "$work/util.after" | tr -d '[:space:]')):"
     cat "$work/util.after"
     printf 'PASS: ELF%s production ordinary utility component (18 objects)\n' "$bits"
+    if [ -n "$archive_dir" ]; then
+        cp "$time_archive" "$archive_dir/libc-time.$bits.a"
+        cp "$util_archive" "$archive_dir/libc-utility.$bits.a"
+        cp "$work/obj$bits/fenv.o" "$archive_dir/fenv.$bits.o"
+    fi
 done

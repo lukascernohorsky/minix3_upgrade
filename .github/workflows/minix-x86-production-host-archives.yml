@@ -31,7 +31,7 @@ jobs:
           cd "$RUNNER_TEMP/minix-nbmake"
           sh "$GITHUB_WORKSPACE/tools/make/configure"
           sh buildmake.sh
-      - name: Require actual production compiler-rt, stdlib, string, stdio, numeric, locale, time, rounding and utilities archive checks
+      - name: Require actual production compiler-rt, stdlib, string, stdio, numeric, locale, time, rounding, utilities and relocated component SDK checks
         shell: bash
         run: |
           set -euo pipefail

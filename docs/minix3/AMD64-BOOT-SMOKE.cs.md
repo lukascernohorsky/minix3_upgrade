@@ -1150,6 +1150,28 @@ Workflow s 25 povinnými markery nyní zahrnuje 715 skutečných objektů
 (356 ELF32 a 359 ELF64); nejde o kompletní nativní libc ani bootovatelný
 AMD64 release.
 
+Následující integrace SDK zachovává stejných 715 sestavených objektů,
+nejde o navýšení počtu novou kompilací stejných zdrojů. Sedm ověřených
+libc komponent spojuje do kvalifikačního archivu `libc-components-sdk.a`
+(327 členů ELF32 / 326 ELF64), s odděleným skutečným compiler-rt
+(28 / 32 členů) a jediným architekturním objektem zaokrouhlování libm.
+Odmítá duplicity a neočekávané členy, ověřuje ELF třídu a architekturu
+každého libc členu a porovnává každý člen byte po bytu s původním
+archivem. Dvě sestavení archivu ze stejných objektů ve stejném
+deterministickém pořadí musí být identická. Adresář knihoven fyzicky
+přemístí, ověří přemístěné archivy a srovná skutečné symboly, typy,
+velikosti a nevyřešené importy úplných částečných linků s původními
+archivy. Typovaný klient pak používá standardní výběr členů statických
+archivů linkerem z přemístěného adresáře. Musí najít správné knihovny,
+být bez systémových importů a nepřitáhnout nepoužívané komponenty.
+Vynechání libc nebo matematického archivu musí naopak odhalit očekávané
+nevyřešené funkce. Hostitelský běhový test ELF64 ověřuje běžnou aritmetiku,
+řazení, vyhledávání, textové funkce, rozdíl času a návrat režimu
+zaokrouhlování; ELF32 je linkován, nikoli spuštěn. Stávající host workflow
+vyžaduje všech 32 markerů. Jde o přemístitelné **komponentní** knihovní
+SDK, nikoli o kompletní libc, systémový sysroot, cílový runtime nebo
+nativní MINIX release.
+
 Ochranná kontrola cíle v produkčním `build.sh` se nemění: v této etapě chybí
 pět z osmi uvedených zdrojových předpokladů (nativní kernelový build a vstup
 linkeru, architekturní hlavičky VM a IPC a nativní makefile fragment systémových

@@ -35,7 +35,11 @@ if ! sh releasetools/test_x86_native_locale_manifest.sh "$nbmake" "$work/string"
     cat "$log"
     exit 1
 fi
-if ! sh releasetools/test_x86_native_time_manifest.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" >> "$log" 2>&1; then
+if ! sh releasetools/test_x86_native_time_manifest.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+if ! sh releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil" >> "$log" 2>&1; then
     cat "$log"
     exit 1
 fi
@@ -65,11 +69,18 @@ for marker in \
     'PASS: ELF64 production time and rounding components (6+1 objects)' \
     'PASS: host-ABI ELF64 production difftime and ordinary floating-point rounding' \
     'PASS: ELF32 production ordinary utility component (18 objects)' \
-    'PASS: ELF64 production ordinary utility component (18 objects)'
+    'PASS: ELF64 production ordinary utility component (18 objects)' \
+    'PASS: ELF32 relocated component SDK preserves 327 libc, 28 runtime and 1 math members' \
+    'PASS: ELF64 relocated component SDK preserves 326 libc, 32 runtime and 1 math members' \
+    'PASS: ELF32 demand-linked SDK client closed without target OS imports' \
+    'PASS: ELF64 demand-linked SDK client closed without target OS imports' \
+    'PASS: ELF32 static SDK closure detects both missing library controls' \
+    'PASS: ELF64 static SDK closure detects both missing library controls' \
+    'PASS: host-ABI ELF64 relocated SDK ordinary static client'
 do
     [ "$(grep -Fxc "$marker" "$log")" -eq 1 ] || {
         printf 'Missing or repeated qualification marker: %s\n' "$marker" >&2
         exit 1
     }
 done
-echo 'PASS: all twenty-five production host archive qualification markers'
+echo 'PASS: all thirty-two production host archive qualification markers'
