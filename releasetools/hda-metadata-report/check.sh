@@ -127,4 +127,44 @@ Advertised mute capability: no
 Nominal gain bounds: unavailable (fixed gain)
 Offline supplied values only; not measured hardware state.'
 [ "$("$report" amp 0)" = "$expected" ]
+expected='Pin default connectivity: fixed
+Pin default location: 0x10
+Pin default device: 0x1
+Pin default connection type: 0x0
+Pin default color: 0x0
+Pin default misc: 0x0
+Pin default association: 1; sequence: 0
+Offline supplied values only; not measured hardware state.'
+[ "$("$report" pin-config 90100010)" = "$expected" ]
+expected='Pin default connectivity: jack
+Pin default location: 0x02
+Pin default device: 0x2
+Pin default connection type: 0x1
+Pin default color: 0x4
+Pin default misc: 0x0
+Pin default association: 2; sequence: 1
+Offline supplied values only; not measured hardware state.'
+[ "$("$report" pin-config 02214021)" = "$expected" ]
+"$report" pin-config 40000000 | grep -Fx "Pin default connectivity: none"
+"$report" pin-config c0000000 | grep -Fx "Pin default connectivity: both"
+if "$report" pin-config 0 0 >/dev/null 2>&1; then exit 1; fi
+
+[ "$("$report" common-format 000a0160 3 00020440 5)" = 'Common format advertisement: observed intersection
+Advertised sample rates (Hz): 48000
+Advertised sample widths (bits): 16
+Advertised stream formats: PCM
+Offline supplied values only; not measured hardware state.' ]
+[ "$("$report" common-format 000a0160 3 0 0)" = 'Common format advertisement: observed intersection
+Advertised sample rates (Hz): none
+Advertised sample widths (bits): none
+Advertised stream formats: none
+Offline supplied values only; not measured hardware state.' ]
+[ "$("$report" common-format - - 00020440 5)" = 'Common format advertisement: unknown
+Offline supplied values only; not measured hardware state.' ]
+if "$report" common-format - 0 00020440 5 >/dev/null 2>&1; then
+    exit 1
+else
+    [ "$?" -eq 2 ]
+fi
+
 echo 'HDA offline metadata report CLI passed'

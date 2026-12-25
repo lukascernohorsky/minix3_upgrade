@@ -117,6 +117,18 @@ struct usb2_configuration_summary {
 	uint16_t interface_descriptors, endpoint_descriptors;
 };
 
+/* Declared USB 2.0 configuration power metadata, not current draw or
+ * permission to select a configuration. Self-powered configurations
+ * may still declare nonzero bus current in bMaxPower.
+ */
+struct usb2_configuration_power {
+	uint16_t max_bus_current_ma;
+	uint8_t self_powered, remote_wakeup;
+};
+
+enum usb2_result usb2_configuration_power(const uint8_t *, size_t,
+	struct usb2_configuration_power *);
+
 enum usb2_result usb2_decode_configuration_header(const uint8_t *, size_t,
 	struct usb2_configuration_descriptor *);
 enum usb2_result usb2_decode_configuration(const uint8_t *, size_t,
@@ -287,6 +299,12 @@ struct usb2_uvc_frame_timing {
 enum usb2_result usb2_decode_uvc_frame_timing(const uint8_t *, size_t,
 	enum usb2_uvc_format_kind, struct usb2_uvc_frame_timing *);
 
+/* Test one requested interval (100 ns ticks) against a complete,
+ * already supplied frame descriptor. Exact discrete membership or
+ * continuous min-relative step membership; no streaming negotiation. */
+enum usb2_result usb2_uvc_interval_advertised(const uint8_t *, size_t,
+    enum usb2_uvc_format_kind, uint32_t, int *);
+
 /* Descriptive UAC 1.0 Type I format metadata. Continuous ranges and
  * small discrete lists report advertised frequencies only.
  */
@@ -337,6 +355,20 @@ struct usb2_uac_as_general {
 };
 enum usb2_result usb2_decode_uac_as_general(const uint8_t *, size_t,
 	struct usb2_uac_as_general *);
+
+/* Descriptive UAC 1.0 Feature Unit, one-byte control bitmap.
+ * The master and each logical channel have separate advertised bits.
+ * This reports no live control state or topology binding.
+ */
+#define USB2_UAC_FEATURE_MAX_CHANNELS 8U
+#define USB2_UAC_FEATURE_MUTE 1U
+#define USB2_UAC_FEATURE_VOLUME 2U
+struct usb2_uac_feature_metadata {
+	uint8_t unit_id, source_id, feature_string, channels, master_controls;
+	uint8_t channel_controls[USB2_UAC_FEATURE_MAX_CHANNELS];
+};
+enum usb2_result usb2_decode_uac_feature_metadata(const uint8_t *, size_t,
+	struct usb2_uac_feature_metadata *);
 
 
 
@@ -608,6 +640,21 @@ struct usb2_hub_port_inventory {
 };
 enum usb2_result usb2_hub_port_inventory(const struct usb2_hub_descriptor *,
 	struct usb2_hub_port_inventory *);
+/* Declared characteristics only; never use these to set port power. */
+enum usb2_hub_power_switching {
+	USB2_HUB_POWER_GANGED, USB2_HUB_POWER_INDIVIDUAL, USB2_HUB_POWER_NONE
+};
+enum usb2_hub_overcurrent_mode {
+	USB2_HUB_OVERCURRENT_GLOBAL, USB2_HUB_OVERCURRENT_INDIVIDUAL,
+	USB2_HUB_OVERCURRENT_NONE
+};
+struct usb2_hub_capabilities {
+	enum usb2_hub_power_switching power_switching;
+	enum usb2_hub_overcurrent_mode overcurrent_mode;
+	uint8_t compound_device, port_indicators;
+};
+enum usb2_result usb2_hub_capabilities(const struct usb2_hub_descriptor *,
+	struct usb2_hub_capabilities *);
 enum usb2_result usb2_decode_hub_port_status(const uint8_t *, size_t,
 	struct usb2_hub_port_status *);
 

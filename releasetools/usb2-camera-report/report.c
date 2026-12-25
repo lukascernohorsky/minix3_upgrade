@@ -35,7 +35,27 @@ static const struct profile profiles[] = {
 static void
 usage(FILE *stream)
 {
-    fputs("Usage: usb2-camera-report yuy2|nv12|mjpeg\n", stream);
+    fputs("Usage: usb2-camera-report yuy2|nv12|mjpeg [interval-100ns]\n", stream);
+}
+
+/* Decimal 100-ns interval for an offline profile query only. */
+static int
+parse_interval(const char *text, uint32_t *value)
+{
+    uint32_t n = 0;
+    for (; *text; text++) {
+        unsigned digit;
+        if (*text < '0' || *text > '9')
+            return 0;
+        digit = (unsigned)(*text - '0');
+        if (n > (UINT32_MAX - digit) / 10U)
+            return 0;
+        n = n * 10U + digit;
+    }
+    if (!n)
+        return 0;
+    *value = n;
+    return 1;
 }
 
 int
@@ -46,12 +66,14 @@ main(int argc, char **argv)
     struct usb2_uvc_frame_metadata frame;
     struct usb2_uvc_frame_timing timing;
     size_t i;
+    uint32_t query = 0;
+    int advertised = 0;
 
     if (argc == 2 && !strcmp(argv[1], "--help")) {
         usage(stdout);
         return 0;
     }
-    if (argc == 2) {
+    if (argc == 2 || (argc == 3 && parse_interval(argv[2], &query))) {
         for (i = 0; i < sizeof(profiles)/sizeof(profiles[0]); i++) {
             if (!strcmp(argv[1], profiles[i].name)) {
                 p = &profiles[i];
@@ -69,6 +91,9 @@ main(int argc, char **argv)
         fputs("Unable to decode illustrative profile.\n", stderr);
         return 1;
     }
+    if (query && usb2_uvc_interval_advertised(p->frame, p->frame_size,
+        format.kind, query, &advertised) != USB2_OK)
+        return 1;
     printf("Illustrative UVC profile: %s\n", p->name);
     printf("Advertised frame: %ux%u\n", (unsigned)frame.width, (unsigned)frame.height);
     printf("Advertised default interval (100 ns): %lu\n", (unsigned long)timing.default_interval);
@@ -78,6 +103,9 @@ main(int argc, char **argv)
         printf("Advertised discrete intervals: %u\n", (unsigned)timing.discrete_count);
     else
         printf("Advertised continuous step (100 ns): %lu\n", (unsigned long)timing.step_interval);
+    if (query)
+        printf("Queried interval (100 ns): %lu; advertised: %s\n",
+            (unsigned long)query, advertised ? "yes" : "no");
     puts("Synthetic descriptor metadata only; not measured hardware state.");
     return 0;
 }

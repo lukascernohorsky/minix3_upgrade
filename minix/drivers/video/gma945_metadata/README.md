@@ -54,3 +54,24 @@ GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd
 The exact amd64 header revision is printed, and missing native headers
 on i386 are explicitly reported. Neither host fixtures nor target objects
 qualify a framebuffer, an operating GPU, real hardware or guest runtime.
+
+The portable `gma945_pack_rgb` helper converts three 8-bit RGB components to
+the selected logical pixel word; RGB565 rounds to the nearest representable
+component, and XRGB8888 preserves components exactly with an unused zero
+byte. This describes a color only; it does not assert storage byte order,
+write a framebuffer or select a graphics mode.
+
+The inverse helper `gma945_unpack_rgb` expands each logical component to
+the nearest 8-bit value, ignoring bits outside the color masks. Every
+RGB565 word can be unpacked and re-packed without changing its logical
+16-bit value; XRGB8888's three color components are exact. No framebuffer
+access or memory byte-order inference is performed.
+
+The separate `gma945_linear_region` helper describes the row size, pixel
+byte count and half-open byte extent of a rectangular subset of a
+synthetic linear surface. The rectangle must fit the supplied geometry
+and the surface must have valid dimensions and stride. The extent
+includes intermediate row gaps, but excludes final-row trailing padding;
+it is not a contiguous pixel byte count. These quantities are expressed
+as 64-bit arithmetic on either CPU data model, and are not memory
+addresses or authorization to allocate, map or access a framebuffer.

@@ -35,3 +35,11 @@ sample rate or mode is selected. Default profile output is unchanged.
 Use `--bounds` instead to summarize the low and high nominal payload
 rates. A discrete profile need not support any intermediate frequency,
 and the summary is not a measurement of transport capacity.
+
+Use `--controls` to display the fixed illustrative Feature Unit ID,
+source ID and advertised mute and volume support for the master and
+each logical channel control entry. For the float illustration only
+the master entry is represented; this is not a channel count for the
+streaming format. These descriptors are separate synthetic examples,
+not a verified device topology or current mixer state. No controls
+are queried or changed.

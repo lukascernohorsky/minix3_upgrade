@@ -85,4 +85,15 @@ struct acpi_battery_energy_pair acpi_battery_energy_pair_summary(
     const struct acpi_battery_metadata *first,
     const struct acpi_battery_metadata *second);
 
+/* Sum observed discharge rates of two simultaneous, independently identified
+ * energy-unit packs. Both must report discharging and positive known rates.
+ * This is a sampled magnitude, not a runtime estimate or power policy. */
+struct acpi_battery_pair_rate {
+    bool known;
+    uint64_t milliwatts;
+};
+struct acpi_battery_pair_rate acpi_battery_discharge_pair_rate(
+    const struct acpi_battery_metadata *first,
+    const struct acpi_battery_metadata *second);
+
 #endif

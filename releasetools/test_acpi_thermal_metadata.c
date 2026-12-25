@@ -9,6 +9,10 @@ main(void)
         true, ACPI_TEMPERATURE_ABSOLUTE, 3000
     };
     struct acpi_thermal_metadata temperature;
+    struct acpi_temperature_change change;
+    struct acpi_temperature_observation earlier = {
+        true, ACPI_TEMPERATURE_ABSOLUTE, 3000
+    };
 
     temperature = acpi_thermal_normalize(observation);
     assert(temperature.known && temperature.tenths_kelvin == 3000);
@@ -47,6 +51,23 @@ main(void)
     observation.value = UINT32_MAX;
     temperature = acpi_thermal_normalize(observation);
     assert(!temperature.known);
+    observation.value = 3015;
+    change = acpi_thermal_change(earlier, observation);
+    assert(change.known && change.tenths_celsius == 15);
+    change = acpi_thermal_change(observation, earlier);
+    assert(change.known && change.tenths_celsius == -15);
+    change = acpi_thermal_change(earlier, earlier);
+    assert(change.known && change.tenths_celsius == 0);
+    observation.available = false;
+    assert(!acpi_thermal_change(earlier, observation).known);
+    assert(!acpi_thermal_change(observation, earlier).known);
+    observation.available = true;
+    observation.basis = ACPI_TEMPERATURE_RELATIVE;
+    assert(!acpi_thermal_change(earlier, observation).known);
+    observation.basis = ACPI_TEMPERATURE_ABSOLUTE;
+    observation.value = 2700;
+    change = acpi_thermal_change(earlier, observation);
+    assert(change.known && change.tenths_celsius == -300);
     puts("ACPI absolute temperature and unavailable basis metadata passed");
     return 0;
 }

@@ -138,8 +138,13 @@ int main(void)
 	const uint8_t pcm8_general[] = {7,0x24,1,3,2,2,0};
 	const uint8_t float_general[] = {7,0x24,1,4,0,3,0};
 	struct usb2_uac_as_general general = { 0 };
+	const uint8_t stereo_feature[] = {10,0x24,6,2,1,1,3,2,2,4};
+	const uint8_t master_feature[] = {8,0x24,6,3,2,1,1,0};
+	const uint8_t wide_feature[] = {9,0x24,6,3,2,2,1,0,0};
+	struct usb2_uac_feature_metadata feature = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
+	struct usb2_configuration_power power = { 0 };
 	struct usb2_interface_descriptor iface = { 0 };
 	struct usb2_endpoint_descriptor ep = { 0 };
 
@@ -150,6 +155,53 @@ int main(void)
 	assert(header.interfaces == 2 && header.configuration_value == 1);
 	assert(header.configuration_string == 4 && header.attributes == 0xc0);
 	assert(header.max_power_ma == 50);
+	assert(usb2_configuration_power(composite, sizeof(composite),
+	    &power) == USB2_OK);
+	assert(power.self_powered && !power.remote_wakeup &&
+	    power.max_bus_current_ma == 50);
+	assert(usb2_configuration_power(alternate, sizeof(alternate),
+	    &power) == USB2_OK);
+	assert(!power.self_powered && !power.remote_wakeup &&
+	    power.max_bus_current_ma == 100);
+	{
+		const uint8_t keyboard[] = {
+			9, 2, 34, 0, 1, 1, 0, 0xa0, 25,
+			9, 4, 0, 0, 1, 3, 1, 1, 0,
+			9, 0x21, 0x11, 0x01, 0, 1, 0x22, 63, 0,
+			7, 5, 0x81, 3, 8, 0, 10
+		};
+		const uint8_t hub[] = {
+			9, 2, 25, 0, 1, 1, 0, 0xe0, 0,
+			9, 4, 0, 0, 1, 9, 0, 0, 0,
+			7, 5, 0x81, 3, 1, 0, 12
+		};
+		const uint8_t storage[] = {
+			9, 2, 32, 0, 1, 1, 0, 0x80, 250,
+			9, 4, 0, 0, 2, 8, 6, 0x50, 0,
+			7, 5, 0x81, 2, 64, 0, 0,
+			7, 5, 0x02, 2, 64, 0, 0
+		};
+		assert(usb2_configuration_power(keyboard, sizeof(keyboard),
+		    &power) == USB2_OK);
+		assert(!power.self_powered && power.remote_wakeup &&
+		    power.max_bus_current_ma == 50);
+		assert(usb2_configuration_power(hub, sizeof(hub), &power) ==
+		    USB2_OK);
+		assert(power.self_powered && power.remote_wakeup &&
+		    power.max_bus_current_ma == 0);
+		assert(usb2_configuration_power(storage, sizeof(storage),
+		    &power) == USB2_OK);
+		assert(!power.self_powered && !power.remote_wakeup &&
+		    power.max_bus_current_ma == 500);
+		/* A header alone cannot establish complete metadata and must
+		 * leave the previous observation unchanged.
+		 */
+		assert(usb2_configuration_power(hub, 9, &power) ==
+		    USB2_TRANSFER);
+		assert(!power.self_powered && !power.remote_wakeup &&
+		    power.max_bus_current_ma == 500);
+	}
+
 	assert(usb2_decode_configuration(composite, sizeof(composite),
 	    &summary) == USB2_OK);
 	assert(summary.header.total_length == header.total_length);
@@ -340,6 +392,25 @@ int main(void)
 	    USB2_UVC_FORMAT_MJPEG, &timing) == USB2_OK && !timing.discrete_count &&
 	    timing.default_interval == 666666U && timing.min_interval == 333333U &&
 	    timing.max_interval == 666666U && timing.step_interval == 333333U);
+    /* Exact advertised intervals; no inference from the discrete bounds. */
+    assert(usb2_uvc_interval_advertised(two_intervals, sizeof(two_intervals),
+        USB2_UVC_FORMAT_YUY2, 333333, &advertised) == USB2_OK && advertised);
+    assert(usb2_uvc_interval_advertised(two_intervals, sizeof(two_intervals),
+        USB2_UVC_FORMAT_YUY2, 666666, &advertised) == USB2_OK && advertised);
+    assert(usb2_uvc_interval_advertised(two_intervals, sizeof(two_intervals),
+        USB2_UVC_FORMAT_YUY2, 500000, &advertised) == USB2_OK && !advertised);
+    assert(usb2_uvc_interval_advertised(continuous, sizeof(continuous),
+        USB2_UVC_FORMAT_MJPEG, 333333, &advertised) == USB2_OK && advertised);
+    assert(usb2_uvc_interval_advertised(continuous, sizeof(continuous),
+        USB2_UVC_FORMAT_MJPEG, 666666, &advertised) == USB2_OK && advertised);
+    assert(usb2_uvc_interval_advertised(continuous, sizeof(continuous),
+        USB2_UVC_FORMAT_MJPEG, 500000, &advertised) == USB2_OK && !advertised);
+    assert(usb2_uvc_interval_advertised(continuous, sizeof(continuous),
+        USB2_UVC_FORMAT_MJPEG, 1000000, &advertised) == USB2_OK && !advertised);
+    assert(usb2_uvc_interval_advertised(vga_frame, sizeof(vga_frame),
+        USB2_UVC_FORMAT_YUY2, 333333, &advertised) == USB2_OK && advertised);
+    assert(usb2_uvc_interval_advertised(vga_frame, sizeof(vga_frame),
+        USB2_UVC_FORMAT_YUY2, 0, &advertised) == USB2_INVALID && advertised);
 	assert(usb2_decode_uac_type1_metadata(audio_rates,
 	    sizeof(audio_rates), &audio) == USB2_OK);
 	assert(audio.channels == 2 && audio.subframe_bytes == 2 &&
@@ -416,6 +487,24 @@ int main(void)
 	    &general) == USB2_OK);
 	assert(general.encoding == USB2_UAC_ENCODING_IEEE_FLOAT && general.format_tag == 3 &&
 	    general.terminal_link == 4 && !general.delay_frames);
+	assert(usb2_decode_uac_feature_metadata(stereo_feature,
+	    sizeof(stereo_feature), &feature) == USB2_OK);
+	assert(feature.unit_id == 2 && feature.source_id == 1 &&
+	    feature.feature_string == 4 && feature.channels == 2 &&
+	    feature.master_controls == (USB2_UAC_FEATURE_MUTE | USB2_UAC_FEATURE_VOLUME) &&
+	    feature.channel_controls[0] == USB2_UAC_FEATURE_VOLUME &&
+	    feature.channel_controls[1] == USB2_UAC_FEATURE_VOLUME &&
+	    feature.channel_controls[2] == 0);
+	assert(usb2_decode_uac_feature_metadata(master_feature,
+	    sizeof(master_feature), &feature) == USB2_OK);
+	assert(feature.unit_id == 3 && feature.source_id == 2 &&
+	    feature.feature_string == 0 && feature.channels == 0 &&
+	    feature.master_controls == USB2_UAC_FEATURE_MUTE &&
+	    feature.channel_controls[0] == 0);
+	assert(usb2_decode_uac_feature_metadata(wide_feature,
+	    sizeof(wide_feature), &feature) == USB2_UNSUPPORTED &&
+	    feature.unit_id == 3 && feature.channels == 0 &&
+	    feature.master_controls == USB2_UAC_FEATURE_MUTE);
 	puts("USB2 configuration, interface, endpoint, HID, CDC, UVC and UAC class metadata passed");
 	return 0;
 }

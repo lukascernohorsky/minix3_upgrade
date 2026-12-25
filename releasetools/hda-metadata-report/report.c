@@ -139,6 +139,22 @@ print_pin(uint32_t word)
 }
 
 static void
+print_pin_configuration(uint32_t word)
+{
+    const struct hda_pin_configuration cfg = hda_metadata_pin_configuration(word);
+    const char *names[] = { "jack", "none", "fixed", "both" };
+
+    printf("Pin default connectivity: %s\n", names[cfg.connectivity]);
+    printf("Pin default location: 0x%02x\n", (unsigned)cfg.location);
+    printf("Pin default device: 0x%x\n", (unsigned)cfg.default_device);
+    printf("Pin default connection type: 0x%x\n", (unsigned)cfg.connection_type);
+    printf("Pin default color: 0x%x\n", (unsigned)cfg.color);
+    printf("Pin default misc: 0x%x\n", (unsigned)cfg.misc);
+    printf("Pin default association: %u; sequence: %u\n",
+        (unsigned)cfg.association, (unsigned)cfg.sequence);
+}
+
+static void
 print_format_metadata(const struct hda_format_metadata *format)
 {
     unsigned int i;
@@ -171,6 +187,21 @@ print_format(uint32_t pcm, uint32_t stream)
     const struct hda_format_metadata format = hda_metadata_format(pcm, stream);
 
     print_format_metadata(&format);
+}
+
+static void
+print_common_format(struct hda_format_observation first,
+    struct hda_format_observation second)
+{
+    const struct hda_common_format_metadata common =
+        hda_metadata_common_format(first, second);
+
+    if (!common.available) {
+        puts("Common format advertisement: unknown");
+        return;
+    }
+    puts("Common format advertisement: observed intersection");
+    print_format_metadata(&common.format);
 }
 
 static void
@@ -225,9 +256,16 @@ main(int argc, char **argv)
     else if (argc == 3 && strcmp(argv[1], "pin") == 0 &&
         parse_word(argv[2], &first))
         print_pin(first);
+    else if (argc == 3 && strcmp(argv[1], "pin-config") == 0 &&
+        parse_word(argv[2], &first))
+        print_pin_configuration(first);
     else if (argc == 4 && strcmp(argv[1], "format") == 0 &&
         parse_word(argv[2], &first) && parse_word(argv[3], &second))
         print_format(first, second);
+    else if (argc == 6 && strcmp(argv[1], "common-format") == 0 &&
+        parse_observation(argv[2], argv[3], &group) &&
+        parse_observation(argv[4], argv[5], &widget))
+        print_common_format(group, widget);
     else if (argc == 7 && strcmp(argv[1], "converter") == 0 &&
         parse_word(argv[2], &first) &&
         parse_observation(argv[3], argv[4], &group) &&
@@ -247,10 +285,12 @@ main(int argc, char **argv)
         print_widget(first);
     else {
         fprintf(stderr, "usage: hda-metadata-report pin HEXWORD\n"
+            "       hda-metadata-report pin-config HEXWORD\n"
             "       hda-metadata-report amp CAP_HEXWORD\n"
             "       hda-metadata-report format PCM_HEXWORD STREAM_HEXWORD\n"
             "       hda-metadata-report converter CAP GROUP_PCM GROUP_STREAM WIDGET_PCM WIDGET_STREAM\n"
-            "Use - - for an unavailable converter format observation.\n"
+            "       hda-metadata-report common-format FIRST_PCM FIRST_STREAM SECOND_PCM SECOND_STREAM\n"
+            "Use - - for an unavailable format observation.\n"
             "       hda-metadata-report codec VENDOR_HEXWORD REVISION_HEXWORD\n"
             "       hda-metadata-report group TYPE_HEXWORD\n"
             "       hda-metadata-report widget CAP_HEXWORD\n"
