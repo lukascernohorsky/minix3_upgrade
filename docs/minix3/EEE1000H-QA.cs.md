@@ -57,15 +57,14 @@ nebo RAM-rootu. Jen na nově instalovaném samostatném SSD vytvoř novou
 QA složku (pokud už existuje, skonči):
 
 ```sh
-mkdir /home/minix-qa-110
-printf '%s\n' 'MINIX Eee QA #110' > /home/minix-qa-110/marker
-cat /home/minix-qa-110/marker
-cksum /home/minix-qa-110/marker
+mkdir /home/minix-qa-110 &&
+printf '%s\n' 'MINIX Eee QA #110' > /home/minix-qa-110/marker &&
+cat /home/minix-qa-110/marker &&
+cksum /home/minix-qa-110/marker &&
 sync
-shutdown -r now
 ```
 
-Po restartu pouze z SSD zopakuj `cat` a `cksum`, porovnej s původním.
+Při neúspěchu kteréhokoli příkazu skonči. Zaznamenej součet před samostatným `shutdown -r now`. Po restartu pouze z SSD zopakuj `cat` a `cksum`, porovnej s původním.
 Ve výchozím testu neprováděj přeinstalaci ani formátování.
 
 ## D. Zachování zdrojového USB a evidence
@@ -87,3 +86,5 @@ UEFI reinstalační ověření nepotvrzují fyzický BIOS reinstall.
 
 Další kvalifikace USB HID, sítě, zvuku a touchpadu vyžaduje samostatné
 schválené fyzické testy; samotná inventura nedokazuje funkčnost.
+
+Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/minix_x86_usb_bios.img /cesta/SHA256SUMS.raw`. Přijímá běžné raw soubory, nikoli zařízení.

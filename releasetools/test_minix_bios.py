@@ -301,7 +301,9 @@ def installed_checks(nonce):
         (f"test ! -e /.usrkb && echo {nonce}-not-cd", f"{nonce}-not-cd", None),
         (f"grep -q /dev/c0d0p0s0 /etc/fstab && grep -q /dev/c0d0p0s2 /etc/fstab && echo {nonce}-fstab",
          f"{nonce}-fstab", None),
-        (f"mount | grep /dev/c0d0p0s1 && echo {nonce}-home", f"{nonce}-home", r"/dev/c0d0p0s1"),
+        (f"mount | grep -q '^/dev/c0d0p0s0 on / type mfs' && echo {nonce}-root", f"{nonce}-root", None),
+        (f"mount | grep -q '^/dev/c0d0p0s2 on /usr type mfs' && echo {nonce}-usr", f"{nonce}-usr", None),
+        (f"mount | grep -q '^/dev/c0d0p0s1 on /home type mfs' && echo {nonce}-home", f"{nonce}-home", None),
         (f"touch /tmp/{nonce} && test -f /tmp/{nonce} && rm /tmp/{nonce} && echo {nonce}-write",
          f"{nonce}-write", None),
     ]

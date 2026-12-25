@@ -92,7 +92,7 @@ jobs:
             echo "gpt_r=$(if full || [[ "$REQUEST_GPT" == R || "$REQUEST_GPT" == both ]]; then echo true; else echo false; fi)"
             echo "gpt_f=$(if full || [[ "$REQUEST_GPT" == F || "$REQUEST_GPT" == both ]]; then echo true; else echo false; fi)"
             echo "extended=$EXTENDED_CI"
-            echo "publish=$(yesif test "$targeted" = false)"
+            echo "publish=$(if full || ! $targeted; then echo true; else echo false; fi)"
             echo "publish_failed=$REQUEST_FAILED_IMAGES"
             echo "bios_usb=$(if full || [[ "$REQUEST_BIOS_USB" == true ]]; then echo true; else echo false; fi)"
             echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true ]]; then echo true; else echo false; fi)"
@@ -1107,38 +1107,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify acceptance evaluator
+        shell: bash
+        run: python3 releasetools/test_ci_acceptance.py
       - name: Report and enforce acceptance
         shell: bash
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PYTHON'
-          import json, os, sys
-          jobs = json.loads(os.environ["RESULTS"])
-          plan = jobs["build"]["outputs"]
-          required = {"build"}
-          valid_plan = True
-          for key, names in {
-              "boot": ["boot"], "mbr": ["mbr-reinstall"],
-              "gpt_r": ["gpt-reinstall-r"], "gpt_f": ["gpt-reinstall-f"],
-              "usb": ["usb-install", "sata-runtime", "usb-display", "sata-display"],
-              "extended": ["extended-runtime"],
-              "bios_usb": ["bios-usb-install"],
-              "virtio_runtime": ["virtio-runtime"],
-          }.items():
-              if plan.get(key) == "true":
-                  required.update(names)
-              elif plan.get(key) != "false":
-                  valid_plan = False
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              print("### MINIX acceptance lanes", file=summary)
-              if not valid_plan:
-                  print("- Incomplete lane selection from the build job.", file=summary)
-              for job, info in jobs.items():
-                  print(f"- {job}: {info['result']}"
-                        + (" (required)" if job in required else ""), file=summary)
-          sys.exit(not valid_plan or any(jobs[j]["result"] != "success" for j in required))
-          PYTHON
+        run: python3 releasetools/ci_acceptance.py
 
   publish:
     name: Package boot images
@@ -1158,10 +1137,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/minix-images"
           for image in minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso; do
-            if test -s "$image"; then
-              sha256sum "$image" >> "$RUNNER_TEMP/minix-images/SHA256SUMS.raw"
-              gzip -1 -c "$image" > "$RUNNER_TEMP/minix-images/$image.gz"
-            fi
+            test -s "$image"
+            sha256sum "$image" >> "$RUNNER_TEMP/minix-images/SHA256SUMS.raw"
+            gzip -1 -c "$image" > "$RUNNER_TEMP/minix-images/$image.gz"
+            test -s "$RUNNER_TEMP/minix-images/$image.gz"
           done
       - name: Upload images
         uses: actions/upload-artifact@v4

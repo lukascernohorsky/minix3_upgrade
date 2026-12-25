@@ -363,7 +363,7 @@ elif cd_boot:
     ]
     if args.usb_install:
         checks.extend([
-            (f"sysenv bootramdisk && echo {nonce}-ramroot", nonce + "-ramroot", None),
+            (f'test "$(sysenv bootramdisk)" = 1 && echo {nonce}-ramroot', nonce + "-ramroot", None),
             (f'test "$(sysenv ahci)" = yes && echo {nonce}-installer-ahci',
              nonce + "-installer-ahci", None),
             (f"test ! -e /CD && echo {nonce}-no-cd", nonce + "-no-cd", None),
