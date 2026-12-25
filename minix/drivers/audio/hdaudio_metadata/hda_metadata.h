@@ -89,6 +89,16 @@ struct hda_format_observation {
     uint32_t pcm_word, stream_word;
 };
 
+/* Intersection of independently advertised lists from two known sources.
+ * Availability is distinct from an observed empty intersection. The result
+ * does not establish a simultaneously supported stream combination. */
+struct hda_common_format_metadata {
+    bool available;
+    struct hda_format_metadata format;
+};
+struct hda_common_format_metadata hda_metadata_common_format(
+    struct hda_format_observation first, struct hda_format_observation second);
+
 enum hda_format_origin {
     HDA_FORMAT_ORIGIN_UNKNOWN,
     HDA_FORMAT_ORIGIN_GROUP,

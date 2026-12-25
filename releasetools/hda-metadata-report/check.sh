@@ -148,4 +148,23 @@ Offline supplied values only; not measured hardware state.'
 "$report" pin-config 40000000 | grep -Fx "Pin default connectivity: none"
 "$report" pin-config c0000000 | grep -Fx "Pin default connectivity: both"
 if "$report" pin-config 0 0 >/dev/null 2>&1; then exit 1; fi
+
+[ "$("$report" common-format 000a0160 3 00020440 5)" = 'Common format advertisement: observed intersection
+Advertised sample rates (Hz): 48000
+Advertised sample widths (bits): 16
+Advertised stream formats: PCM
+Offline supplied values only; not measured hardware state.' ]
+[ "$("$report" common-format 000a0160 3 0 0)" = 'Common format advertisement: observed intersection
+Advertised sample rates (Hz): none
+Advertised sample widths (bits): none
+Advertised stream formats: none
+Offline supplied values only; not measured hardware state.' ]
+[ "$("$report" common-format - - 00020440 5)" = 'Common format advertisement: unknown
+Offline supplied values only; not measured hardware state.' ]
+if "$report" common-format - 0 00020440 5 >/dev/null 2>&1; then
+    exit 1
+else
+    [ "$?" -eq 2 ]
+fi
+
 echo 'HDA offline metadata report CLI passed'

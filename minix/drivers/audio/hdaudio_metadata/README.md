@@ -76,3 +76,9 @@ converters are applicable. If the selected observation is absent, its result
 is unknown, not a fallback or union of the two sources. An available zero
 advertisement is distinct from an absent observation. This is diagnostic
 metadata only; it does not select or configure a stream or access hardware.
+
+The common-format operation intersects two independently obtained PCM and
+stream-format advertisements, preserving the existing ascending frequency
+and sample-width lists. An unavailable observation is distinct from a
+known empty intersection. The result describes common advertised bits,
+not a valid joint configuration, topology or enabled stream.
