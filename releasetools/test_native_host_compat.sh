@@ -741,4 +741,74 @@ CLIENT
         "$obj/expat-host-client"
         echo "PASS: Expat ordinary incremental XML element callbacks with host libc"
     fi
+    intlobj="$obj/intl"
+    mkdir "$intlobj"
+    intlmake()
+    {
+        MAKEOBJDIR="$intlobj" MAKESYSPATH="$root/share/mk" \
+            CPPFLAGS="-I$sdk/usr/include" \
+            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            "$nbmake" -m "$root/share/mk" -C "$root/lib/libintl" \
+            MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+            _SRC_TOP_OBJ_="$obj" USETOOLS=no DESTDIR="$sdk" MKUNPRIVED=yes \
+            INSTALL="$work/install/xinstall" TOOL_STAT="$work/stat/stat" \
+            CC="${CC:-cc}" ACTIVE_CC="$mathcc" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" \
+            NM="${NM:-nm}" OBJCOPY="${OBJCOPY:-objcopy}" \
+            MKPIC=no MKPROFILE=no MKLINT=no \
+            LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
+    }
+    test "$(intlmake -V USE_SSP)" = no
+    intlmake includes
+    intlmake libintl.a
+    intlmake libinstall
+    cmp "$root/lib/libintl/libintl.h" "$sdk/usr/include/libintl.h"
+    grep -F './usr/include/libintl.h ' "$sdk/METALOG" >/dev/null
+    cmp "$intlobj/libintl.a" "$sdk/usr/lib/libintl.a"
+    grep -F './usr/lib/libintl.a ' "$sdk/METALOG" >/dev/null
+    for source in $(intlmake -V '${SRCS}'); do printf '%s.o\n' "${source%.*}"; done |
+        sort > "$obj/intl-expected"
+    "${AR:-ar}" t "$sdk/usr/lib/libintl.a" | sort > "$obj/intl-members"
+    cmp "$obj/intl-members" "$obj/intl-expected"
+    test "$(wc -l < "$obj/intl-members")" -eq 7
+    "${READELF:-readelf}" -h "$sdk/usr/lib/libintl.a" > "$obj/intl-header"
+    awk -v class="ELF$bits" -v mach="$machdesc" '
+        /Class:/ {classes++; if ($NF!=class) bad=1}
+        /Machine:/ {machines++; sub(/^.*Machine:[[:space:]]*/, ""); if ($0!=mach) bad=1}
+        END {exit bad || classes!=7 || machines!=7}
+    ' "$obj/intl-header"
+    cat > "$obj/intl-client.c" <<'CLIENT'
+#include <libintl.h>
+#include <string.h>
+int main(void)
+{
+    const char *name = "ordinary-domain", *path = "/tmp/ordinary-locale";
+    if (strcmp(textdomain(name), name) || strcmp(textdomain(0), name)) return 1;
+    if (strcmp(bindtextdomain(name, path), path) || strcmp(bindtextdomain(name, 0), path)) return 2;
+    if (strcmp(bind_textdomain_codeset(name, "UTF-8"), "UTF-8")) return 3;
+    if (strcmp(bind_textdomain_codeset(name, 0), "UTF-8")) return 4;
+    return strcmp(textdomain(""), "messages") != 0;
+}
+CLIENT
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/intl-client.c" -o "$obj/intl-client.o"
+    compile -fno-pie -fno-pic -fno-stack-protector -D_LIBC -Ilib/libc/include \
+        -c common/lib/libc/string/strlen.c -o "$obj/intl-strlen.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/intl-client.o" "$sdk/usr/lib/libintl.a" \
+        "$sdk/usr/lib/libwide-sdk.a" "$obj/bzip2-strcmp.o" "$obj/sdk-strlcpy.o" "$obj/intl-strlen.o" -o "$obj/intl-linked.o"
+    "${NM:-nm}" -g -P "$obj/intl-linked.o" > "$obj/intl-symbols"
+    for fn in textdomain bindtextdomain bind_textdomain_codeset; do
+        awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/intl-symbols" || exit 1
+    done
+    "${NM:-nm}" -u "$obj/intl-linked.o" | awk '{print $NF}' | sort > "$obj/intl-undefined"
+    printf '%s\n' free malloc strdup > "$obj/intl-expected-undefined"
+    cmp "$obj/intl-undefined" "$obj/intl-expected-undefined" || {
+        cat "$obj/intl-undefined" >&2; exit 1;
+    }
+    echo "PASS: $machine ELF$bits production nbmake libintl archive and installed header (7 objects)"
+    if [ "$machine" = amd64 ]; then
+        # The selected domain helpers use only ordinary C allocator/string
+        # interfaces, no locale files or target-specific libc structures at the boundary.
+        "${CC:-cc}" -m64 -no-pie "$obj/intl-linked.o" -o "$obj/intl-host-client"
+        "$obj/intl-host-client"
+        echo "PASS: amd64 libintl ordinary textdomain and binding operations through host ABI"
+    fi
 done
