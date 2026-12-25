@@ -2,7 +2,12 @@
 # Build the actual production AUDIT-profile stdio archive for both x86 data models.
 # External libc/OS dependencies are inventoried, not replaced with host stubs.
 set -eu
-[ "$#" -eq 2 ] || { echo "usage: $0 PATH_TO_NBMAKE QUALIFIED_STRING_ARCHIVES" >&2; exit 2; }
+[ "$#" -ge 2 ] && [ "$#" -le 3 ] || { echo "usage: $0 PATH_TO_NBMAKE QUALIFIED_STRING_ARCHIVES [NEW_STDIO_ARCHIVE_DIRECTORY]" >&2; exit 2; }
+archive_dir=
+if [ "$#" -eq 3 ]; then
+    mkdir "$3"
+    archive_dir=$(cd "$3" && pwd -P)
+fi
 string_dir=$(cd "$2" && pwd -P)
 [ "$(uname -m)" = x86_64 ] || exit 2
 for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
@@ -121,5 +126,8 @@ MAKE
     printf 'External target imports ELF%s after linking real string archive (%s remain):\n' "$bits" "$(wc -l < "$work/after" | tr -d '[:space:]')"
     cat "$work/after"
     printf 'PASS: ELF%s stdio + production string link resolved exactly eight target imports\n' "$bits"
+    if test -n "$archive_dir"; then
+        cp "$archive" "$archive_dir/libc-stdio.$bits.a"
+    fi
     printf 'PASS: ELF%s production stdio AUDIT archive (%s objects), exact manifest, target FILE layout and ordinary typed client\n' "$bits" "$(wc -l < "$work/members" | tr -d '[:space:]')"
 done

@@ -3,7 +3,15 @@
 # compiler_rt source manifest. No host libgcc in the qualification link.
 # Optional host-ABI AMD64 execution is not execution of a MINIX guest.
 set -eu
-[ "$#" -eq 1 ] || { echo "usage: $0 PATH_TO_NBMAKE" >&2; exit 2; }
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || { echo "usage: $0 PATH_TO_NBMAKE [NEW_HOST_ARCHIVE_DIRECTORY]" >&2; exit 2; }
+archive_dir=
+if [ "$#" -eq 2 ]; then
+    for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
+        [ -z "$value" ] || { echo "Export only the production host archive" >&2; exit 2; }
+    done
+    mkdir "$2"
+    archive_dir=$(cd "$2" && pwd -P)
+fi
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 cd "$(dirname "$0")/.."
@@ -411,6 +419,9 @@ CLIENT
     grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
     grep -Eq 'Type:[[:space:]]+REL' "$work/header"
     echo "PASS: ELF$bits $expected arithmetic providers link as a whole archive without unresolved symbols"
+    if test -n "$archive_dir"; then
+        cp "$qualified_archive" "$archive_dir/compiler-rt.$bits.a"
+    fi
     if test "$bits" = 64 && test -z "${X86_TARGET_CLANG:-}" &&
         test -z "${X86_BINUTILS64:-}" && test "$(uname -m)" = x86_64; then
         "${CC:-cc}" -m64 -no-pie "$work/linked.$bits.o" -o "$work/host-arithmetic"

@@ -15,7 +15,7 @@ log="$work/build.log"
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 cd "$(dirname "$0")/.."
-if ! sh releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" > "$log" 2>&1; then
+if ! sh releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" "$work/runtime" > "$log" 2>&1; then
     cat "$log"
     exit 1
 fi
@@ -23,7 +23,11 @@ if ! sh releasetools/test_x86_native_string_manifest.sh "$nbmake" "$work/string"
     cat "$log"
     exit 1
 fi
-if ! sh releasetools/test_x86_native_stdio_manifest.sh "$nbmake" "$work/string" >> "$log" 2>&1; then
+if ! sh releasetools/test_x86_native_stdio_manifest.sh "$nbmake" "$work/string" "$work/stdio" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+if ! sh releasetools/test_x86_native_numeric_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" >> "$log" 2>&1; then
     cat "$log"
     exit 1
 fi
@@ -40,11 +44,15 @@ for marker in \
     'PASS: ELF32 production stdio AUDIT archive (102 objects), exact manifest, target FILE layout and ordinary typed client' \
     'PASS: ELF64 production stdio AUDIT archive (102 objects), exact manifest, target FILE layout and ordinary typed client' \
     'PASS: ELF32 stdio + production string link resolved exactly eight target imports' \
-    'PASS: ELF64 stdio + production string link resolved exactly eight target imports'
+    'PASS: ELF64 stdio + production string link resolved exactly eight target imports' \
+    'PASS: ELF32 production numeric conversion archive (62 objects), exact manifest, target typed client and dependency inventory' \
+    'PASS: ELF64 production numeric conversion archive (62 objects), exact manifest, target typed client and dependency inventory' \
+    'PASS: ELF32 numeric + stdio + string + compiler-rt target link resolved sixteen original imports and closed arithmetic dependencies' \
+    'PASS: ELF64 numeric + stdio + string + compiler-rt target link resolved sixteen original imports and closed arithmetic dependencies'
 do
     [ "$(grep -Fxc "$marker" "$log")" -eq 1 ] || {
         printf 'Missing or repeated qualification marker: %s\n' "$marker" >&2
         exit 1
     }
 done
-echo 'PASS: all twelve production host archive qualification markers'
+echo 'PASS: all sixteen production host archive qualification markers'

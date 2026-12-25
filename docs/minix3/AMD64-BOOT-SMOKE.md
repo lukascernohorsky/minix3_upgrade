@@ -1149,6 +1149,29 @@ actual production objects across four component families (201 ELF32 and
 204 ELF64). This is an archive/build prerequisite, not a closed full libc,
 functionally tested native stdio or bootable AMD64 release.
 
+The next numeric conversion dependency stage builds 62 objects per data
+model through actual NBMake/bsd.lib.mk and the real gdtoa, locale, stdlib
+and generation manifests. It includes the complete 19-object gdtoa
+selection for MINIX, 24 ordinary narrow/wide numeric conversion objects
+and 19 floating-point classification/constant providers. Production
+`Honor_FLT_ROUNDS`, native arithmetic headers and every actual compile
+input are checked, along with exact members, ELF class/machine, selected
+public/private symbols and a typed target client. The wide unsigned
+conversion template now compares its integer result with an integer
+sentinel, matching the signed template and removing a compiler diagnostic;
+no algorithmic or release selection change and no conversion runtime test.
+The real stdio, string, numeric and compiler-rt archives are linked together
+relocatably, without host stubs. The numeric archive resolves exactly 16
+former stdio/string imports; genuine 32-bit arithmetic imports introduced
+by the numeric code are resolved by the already-built compiler-rt archive.
+The only new remaining transitive imports are `fegetround` and `wcstombs_l`.
+The local ordinary ABI link now has 54 remaining imports per model (55
+with the host's default fortification macro); 14 fewer than before.
+The sixteen-marker host workflow covers 529 actual component objects
+(263 ELF32 and 266 ELF64). This is a material libc link prerequisite,
+not a complete native libc, implemented native locale runtime, or a full
+MINIX AMD64 release.
+
 The production `build.sh` target gate is unchanged: at this stage five of its
 eight named source prerequisites are still absent from the tracked tree
 (native kernel build and linker inputs, VM and IPC architecture headers, and

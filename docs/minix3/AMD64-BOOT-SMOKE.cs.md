@@ -1084,6 +1084,26 @@ nyní pokrývá 405 reálných produkčních objektů čtyř rodin (201 ELF32 a 
 ELF64). Jde o předpoklad sestavení knihoven, nikoliv uzavřenou kompletní libc,
 běhově kvalifikované nativní stdio ani bootovatelný AMD64 release.
 
+Další blok číselných konverzí sestavuje 62 objektů pro každý datový model
+skutečným NBMake/bsd.lib.mk s produkčními manifesty gdtoa, locale, stdlib
+a gen. Obsahuje všech 19 objektů gdtoa vybraných pro MINIX, 24 běžných
+narrow/wide číselných konverzí a 19 poskytovatelů klasifikace/konstant
+plovoucí čárky. Kontrolují se produkční `Honor_FLT_ROUNDS`, nativní hlavičky
+aritmetiky, skutečné vstupy překladače, přesný obsah, třída a architektura
+ELF, symboly a typovaný cílový klient. Šablona neznaménkových širokých
+konverzí nyní porovnává celočíselný výsledek s celočíselnou značkou stejně
+jako znaménková varianta, čímž odstraní varování překladače; nemění algoritmus
+ani výběr release, nejedná se o běhový test konverzí. Reálné archivy stdio,
+string, numeric a compiler-rt se propojí částečným linkem bez hostitelských
+stubů. Nové numeric řeší přesně 16 původních importů stdio/string;
+čtyři nové 32bitové aritmetické importy řeší dříve sestavený compiler-rt.
+Z nových tranzitivních importů zbývají pouze `fegetround` a `wcstombs_l`.
+Místní link má 54 externích importů na architekturu (55 při předvoleném
+hostitelském makru fortifikace), o 14 méně než předtím. Host workflow
+se šestnácti markery obsahuje 529 reálných objektů (263 ELF32 a 266 ELF64).
+Jde o skutečný předpoklad linku libc, ne kompletní nativní libc, běhový
+locale ani celý AMD64 release.
+
 Ochranná kontrola cíle v produkčním `build.sh` se nemění: v této etapě chybí
 pět z osmi uvedených zdrojových předpokladů (nativní kernelový build a vstup
 linkeru, architekturní hlavičky VM a IPC a nativní makefile fragment systémových
