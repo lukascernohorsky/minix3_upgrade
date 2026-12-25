@@ -135,7 +135,7 @@ Poslední plně ověřený bod i386 k 25. prosinci 2026: [CI #109](https://githu
 
 ## Experimentální nativní sestavení na hostu FreeBSD
 
-Samostatný test hostu FreeBSD 15.1 amd64 cílí na MINIX i386,
+Samostatný test hostu FreeBSD 15.2-RELEASE amd64 cílí na MINIX i386,
 nikoliv binární soubory FreeBSD ani release MINIXu amd64. V dočasném
 checkoutu na FreeBSD nainstalujte předpokládané hostitelské závislosti:
 
@@ -165,7 +165,7 @@ GitHub Actions má samostatnou FreeBSD host úlohu pro větev
 (spouští pouze tools). Běžné draft a master push ji nespouštějí.
 Jakmile je workflow ve výchozí větvi, je možné ručně vybrat preflight, bootstrap,
 tools či release. Používá připnutou
-[FreeBSD VM akci](https://github.com/vmactions/freebsd-vm/blob/811efaaac0668df8bfb8308c3ec997b5ab50037b/action.yml).
+[FreeBSD VM akci](https://github.com/vmactions/freebsd-vm/blob/ce0e1b31d546d0c27ad43c9ec18f10bca2487915/action.yml).
 Viz [FreeBSD Handbook](https://docs.freebsd.org/en/books/handbook/ports/).
 Nativní sestavení na FreeBSD bude potvrzeno až reálným výsledkem CI;
 ověřeným referenčním hostem zůstává Ubuntu 24.04.
@@ -201,3 +201,9 @@ možný po začlenění workflow do výchozí větve. Běžné draft a master pu
 tuto úlohu nespouštějí. Bootstrap je samostatná kontrola; toolchain
 a release vyžadují skutečné ověření. Referencí pro plné sestavení a
 boot zůstává Ubuntu 24.04.
+
+**Minimální FreeBSD pro testy:** běžící jádro i instalovaný userland musí
+být 15.2-RELEASE nebo novější RELEASE (patch level je povolen).
+STABLE/CURRENT, předběžná vydání a starší verze nekvalifikují test.
+[vmactions v1.6.1](https://github.com/vmactions/freebsd-vm/releases/tag/v1.6.1)
+podporuje 15.2; skutečný běh upravené hostitelské úlohy zatím čeká.

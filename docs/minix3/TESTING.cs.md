@@ -143,7 +143,7 @@ Ověřuje statické sestavení v MINIXu, C++, paralelní VM, skutečný restart 
    sudo sh releasetools/boot_minix_bhyve.sh minix_x86_uefi.img /path/to/BHYVE_UEFI.fd 2 ahci-hd
    ```
 
-   Viz [bhyve(8)](https://man.freebsd.org/cgi/man.cgi?apropos=0&manpath=FreeBSD+15.0-RELEASE&query=bhyve&sektion=8).
+   Viz [bhyve(8)](https://man.freebsd.org/cgi/man.cgi?apropos=0&query=bhyve&sektion=8).
 3. **Xen HVM**: nejprve emulované IDE a SeaBIOS, poté AHCI a OVMF; vybrat odpovídající obraz a bootovací parametr řadiče. Generátor připraví soukromou zapisovatelnou kopii bez síťových karet nebo passthrough, s VNC pouze na loopback. Doménu nespouští:
 
    ```sh
@@ -176,7 +176,7 @@ běh hostovaného MINIXu, fyzické ovladače nebo plné CI.
 
 ## Sestavení na hostu FreeBSD
 
-Samostatný experimentální build MINIX i386 na FreeBSD 15.1 amd64
+Samostatný experimentální build MINIX i386 na FreeBSD 15.2-RELEASE amd64
 popisuje [BUILD](BUILD.cs.md#experimentální-nativní-sestavení-na-hostu-freebsd).
 Je volitelný, nemění ověřených 19 úloh Ubuntu a úspěšnost nativního
 sestavení na FreeBSD potvrzuje až skutečný běh.

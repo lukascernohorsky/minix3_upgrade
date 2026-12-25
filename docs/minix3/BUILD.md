@@ -135,7 +135,7 @@ Latest fully verified i386 checkpoint as of 25 December 2026: [CI #109](https://
 
 ## Experimental native FreeBSD host build
 
-The independent FreeBSD 15.1 amd64 host test targets MINIX i386, not
+The independent FreeBSD 15.2-RELEASE amd64 host test targets MINIX i386, not
 FreeBSD binaries or an amd64 MINIX release. On a disposable native
 FreeBSD checkout, install candidate prerequisites with `pkg`:
 
@@ -165,7 +165,7 @@ with the explicit commit marker `[minix-freebsd]` (tools stage only).
 Ordinary draft and master pushes do not run it. Once the workflow is
 present on the default branch, it can also be manually dispatched with
 preflight, bootstrap, tools or release. It uses the already pinned
-[FreeBSD VM action](https://github.com/vmactions/freebsd-vm/blob/811efaaac0668df8bfb8308c3ec997b5ab50037b/action.yml);
+[FreeBSD VM action](https://github.com/vmactions/freebsd-vm/blob/ce0e1b31d546d0c27ad43c9ec18f10bca2487915/action.yml);
 see the [FreeBSD package handbook](https://docs.freebsd.org/en/books/handbook/ports/)
 for host package setup. Native FreeBSD build success is not claimed
 until actual CI completes. Ubuntu 24.04 remains the qualified reference.
@@ -201,3 +201,9 @@ available once the workflow is on the default branch. Ordinary draft and
 master pushes do not launch this lane. Debian 13 bootstrap is a separate
 gate; tools and release require actual qualification. Ubuntu 24.04 remains
 the qualified full build and boot reference.
+
+**FreeBSD test baseline:** the native host checks require running kernel and
+installed userland at 15.2-RELEASE or a later RELEASE (patch levels allowed).
+STABLE/CURRENT, prereleases and older releases do not qualify. Upstream
+[vmactions v1.6.1](https://github.com/vmactions/freebsd-vm/releases/tag/v1.6.1)
+supports 15.2; this project's updated host lane still requires execution.
