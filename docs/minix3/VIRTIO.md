@@ -524,3 +524,9 @@ rectangles as exactly coincident, overlapping with nonzero area, or
 disjoint (including touching edges). Coincident geometry is not evidence
 of actual mirroring. Disabled outputs do not participate. It is descriptive
 metadata only, not a rendering policy or hardware command.
+
+The inverse absolute-axis metadata helper returns the inclusive range of
+integer source coordinates that map to a supplied logical index. Sparse
+logical indices can have no matching coordinate; that is reported
+separately. This describes arithmetic buckets only, not calibration,
+a pointer movement or an input event.

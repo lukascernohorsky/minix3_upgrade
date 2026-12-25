@@ -168,3 +168,38 @@ virtio_input_axis_project(const struct virtio_input_axis *axis,
 	*position = (uint32_t)(offset * (extent - 1U) / span);
 	return 0;
 }
+
+static uint64_t
+ceil_ratio(uint64_t numerator, uint32_t denominator)
+{
+	return numerator / denominator + (numerator % denominator != 0);
+}
+
+int
+virtio_input_axis_bucket(const struct virtio_input_axis *axis,
+    uint32_t extent, uint32_t position, struct virtio_input_axis_bucket *out)
+{
+	struct virtio_input_axis_bucket result;
+	uint64_t span, low, high;
+	uint32_t scale;
+
+	if (axis == NULL || out == NULL || extent == 0 ||
+	    position >= extent || axis->minimum >= axis->maximum)
+		return EINVAL;
+	span = (uint64_t)((int64_t)axis->maximum - axis->minimum);
+	scale = extent - 1U;
+	if (scale == 0) {
+		low = 0;
+		high = span;
+	} else {
+		low = ceil_ratio((uint64_t)position * span, scale);
+		high = position == scale ? span :
+		    ceil_ratio((uint64_t)(position + 1U) * span, scale) - 1;
+	}
+	if (low > high)
+		return ENOENT;
+	result.minimum = (int32_t)((int64_t)axis->minimum + (int64_t)low);
+	result.maximum = (int32_t)((int64_t)axis->minimum + (int64_t)high);
+	*out = result;
+	return 0;
+}
