@@ -114,6 +114,44 @@ usb2_hub_port_inventory(const struct usb2_hub_descriptor *hub,
 }
 
 enum usb2_result
+usb2_hub_status_inventory(const struct usb2_hub_descriptor *hub,
+    const struct usb2_hub_port_observation *observations, size_t count,
+    struct usb2_hub_status_inventory *out)
+{
+	struct usb2_hub_status_inventory result = { 0 };
+	size_t i;
+
+	if (!valid_hub_metadata(hub) || !observations || !out ||
+	    count != hub->ports)
+		return USB2_INVALID;
+	result.ports = hub->ports;
+	for (i = 0; i < count; i++) {
+		const struct usb2_hub_port_status *s = &observations[i].status;
+		if (!observations[i].available) {
+			result.unavailable++;
+			continue;
+		}
+		result.observed++;
+		result.connected += !!s->connected;
+		result.enabled += !!s->enabled;
+		result.powered += !!s->powered;
+		result.suspended += !!s->suspended;
+		result.resetting += !!s->resetting;
+		result.overcurrent += !!s->overcurrent;
+		if (s->connected && s->enabled) {
+			switch (s->speed) {
+			case USB2_SPEED_LOW: result.low_speed++; break;
+			case USB2_SPEED_FULL: result.full_speed++; break;
+			case USB2_SPEED_HIGH: result.high_speed++; break;
+			default: break;
+			}
+		}
+	}
+	*out = result;
+	return USB2_OK;
+}
+
+enum usb2_result
 usb2_hub_capabilities(const struct usb2_hub_descriptor *hub,
     struct usb2_hub_capabilities *out)
 {

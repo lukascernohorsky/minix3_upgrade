@@ -93,3 +93,7 @@ requires separate approved physical tests; local inventory does not imply
 functional support.
 
 Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
+
+The offline USB2 hub-status inventory distinguishes unavailable observations
+from observed detached ports. It is not a live USB enumeration or proof of
+working Eee PC USB storage.
