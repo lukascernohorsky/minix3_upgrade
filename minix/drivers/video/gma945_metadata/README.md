@@ -60,3 +60,9 @@ the selected logical pixel word; RGB565 rounds to the nearest representable
 component, and XRGB8888 preserves components exactly with an unused zero
 byte. This describes a color only; it does not assert storage byte order,
 write a framebuffer or select a graphics mode.
+
+The inverse helper `gma945_unpack_rgb` expands each logical component to
+the nearest 8-bit value, ignoring bits outside the color masks. Every
+RGB565 word can be unpacked and re-packed without changing its logical
+16-bit value; XRGB8888's three color components are exact. No framebuffer
+access or memory byte-order inference is performed.

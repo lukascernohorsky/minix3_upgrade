@@ -165,3 +165,29 @@ gma945_pack_rgb(enum gma945_pixel_format format, uint8_t red,
         (scale_component(blue, layout.blue_bits) << layout.blue_shift);
     return true;
 }
+
+static uint8_t
+expand_component(uint32_t component, uint8_t bits)
+{
+    uint32_t maximum = (1U << bits) - 1U;
+    return (uint8_t)((component * 255U + maximum / 2U) / maximum);
+}
+
+bool
+gma945_unpack_rgb(enum gma945_pixel_format format, uint32_t pixel,
+    struct gma945_rgb *out)
+{
+    struct gma945_pixel_layout layout;
+    struct gma945_rgb value;
+
+    if (!out || !gma945_pixel_layout(format, &layout))
+        return false;
+    value.red = expand_component((pixel & layout.red_mask) >> layout.red_shift,
+        layout.red_bits);
+    value.green = expand_component((pixel & layout.green_mask) >> layout.green_shift,
+        layout.green_bits);
+    value.blue = expand_component((pixel & layout.blue_mask) >> layout.blue_shift,
+        layout.blue_bits);
+    *out = value;
+    return true;
+}
