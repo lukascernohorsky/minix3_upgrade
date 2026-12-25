@@ -163,42 +163,14 @@ jobs:
           sh releasetools/test_pci_dma_fence.sh
           sh releasetools/test_vm_dma_lease.sh
           sh releasetools/test_at_dma_prdt.sh
-          sh releasetools/test_usb2hcd.sh
-          USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh
-          sh releasetools/test_usb2_i386_compile.sh
+          # One authoritative offline preflight is also used by local Eee QA.
+          # It includes normal and UBSan fixtures, report and object checks,
+          # raw artifact verification and operator record validation.
+          sh releasetools/test_offline_driver_diagnostics.sh
+          sh releasetools/test_freebsd_release_check.sh
           ALE_UBSAN=1 sh releasetools/test_ale_probe.sh
-          sh releasetools/test_elantech_legacy.sh
-          ELANTECH_UBSAN=1 sh releasetools/test_elantech_legacy.sh
-          sh releasetools/test_hda_metadata.sh
-          HDA_UBSAN=1 sh releasetools/test_hda_metadata.sh
-          make -C releasetools/usb2-audio-report check
-          make -C releasetools/usb2-audio-report clean
-          make -C releasetools/usb2-audio-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
-          make -C releasetools/usb2-audio-report clean
-          make -C releasetools/usb2-camera-report check
-          make -C releasetools/usb2-camera-report clean
-          make -C releasetools/usb2-camera-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
-          make -C releasetools/usb2-camera-report clean
-          make -C releasetools/usb2-power-report check
-          make -C releasetools/usb2-power-report clean
-          make -C releasetools/usb2-power-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
-          make -C releasetools/usb2-power-report clean
-          make -C releasetools/hda-metadata-report check
-          make -C releasetools/hda-metadata-report clean
-          make -C releasetools/hda-metadata-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
-          make -C releasetools/hda-metadata-report clean
-          sh releasetools/test_ral_metadata.sh
-          RAL_UBSAN=1 sh releasetools/test_ral_metadata.sh
           sh releasetools/test_nvme_identity.sh
           NVME_IDENTITY_UBSAN=1 sh releasetools/test_nvme_identity.sh
-          sh releasetools/test_acpi_battery_metadata.sh
-          ACPI_BATTERY_UBSAN=1 sh releasetools/test_acpi_battery_metadata.sh
-          sh releasetools/test_acpi_power_status_metadata.sh
-          ACPI_POWER_STATUS_UBSAN=1 sh releasetools/test_acpi_power_status_metadata.sh
-          sh releasetools/test_acpi_thermal_metadata.sh
-          ACPI_THERMAL_UBSAN=1 sh releasetools/test_acpi_thermal_metadata.sh
-          sh releasetools/test_gma945_metadata.sh
-          GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh
           sh releasetools/test_trace_format.sh
           TRACE_FORMAT_UBSAN=1 sh releasetools/test_trace_format.sh
           python3 releasetools/test_at_wini_probe.py
