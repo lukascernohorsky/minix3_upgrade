@@ -294,6 +294,7 @@ STDLIB
         done
         stdlib_count=$(wc -l < "$work/stdlib-members" | tr -d '[:space:]')
         echo "PASS: ELF$bits production stdlib component ($stdlib_count objects), exact manifest and closed runtime link"
+        if [ -n "$archive_dir" ]; then cp "$stdlib_archive" "$archive_dir/libc-stdlib.$bits.a"; fi
         if test "$bits" = 64 && test "$(uname -m)" = x86_64; then
             "${CC:-cc}" -m64 -no-pie "$work/stdlib-linked.$bits.o" -o "$work/stdlib-host"
             "$work/stdlib-host"

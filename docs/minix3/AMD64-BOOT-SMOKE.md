@@ -1195,6 +1195,33 @@ host workflow covers 665 real objects across six component families
 (331 ELF32 and 334 ELF64). Native locale runtime, the complete libc and
 bootable native AMD64 MINIX remain separately unqualified.
 
+The following integrated stage retains all six earlier production archives
+(including the previously separate stdlib archive), builds all six
+entries in the real libc time manifest via NBMake/bsd.lib.mk, and selects
+and compiles the architecture-specific fenv provider from the actual
+libm manifest. It also builds 18 ordinary utility objects selected from
+the production gen and stdlib manifests: option parsing, base conversion,
+sorting, path-name components, human-readable quantities, program-name
+queries and diagnostic wrappers, and the existing reallocarr/reallocarray
+API wrappers (not an allocator implementation). The no-op setprogname
+explicitly consumes its unused argument without changing its behavior.
+Each target archive is checked against its exact manifest and actual
+source paths, every member's ELF class and machine, and ordinary typed
+client imports and provider symbols. Both linked models resolve three
+prior imports (`_strftime_l`, `fegetround`, `_reallocarr`) and expose three
+new ones (`__time50`, `access`, `__progname`). The remaining dependency
+count is unchanged at 36 in the unfortified build. With the host compiler's fortify
+macro, two further ordinary checked-library imports (`__memmove_chk`,
+`__strcpy_chk`) remain, for 39 rather than the previous 37. An independent
+host-ABI ELF64 test executes only the actual
+difftime and fenv providers, checking positive/negative/zero time
+differences, a date after the 32-bit timestamp boundary, and two
+floating-point rounding modes with restoration. The combined target
+archive and its locale/timezone and OS backends are not executed. The
+twenty-five required markers now cover 715 real compiled objects
+(356 ELF32 and 359 ELF64); this remains component qualification, not a
+complete native libc or a bootable AMD64 release.
+
 The production `build.sh` target gate is unchanged: at this stage five of its
 eight named source prerequisites are still absent from the tracked tree
 (native kernel build and linker inputs, VM and IPC architecture headers, and

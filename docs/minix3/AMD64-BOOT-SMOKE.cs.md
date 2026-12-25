@@ -1126,6 +1126,30 @@ Host workflow s dvaceti markery zahrnuje 665 reálných objektů šesti rodin
 (331 ELF32 a 334 ELF64). Nativní běh locale, kompletní libc a bootovatelný
 nativní AMD64 MINIX stále vyžadují samostatnou kvalifikaci.
 
+Následující integrační etapa zachovává šest dřívějších produkčních
+archivů (včetně dříve samostatného stdlib), sestavuje pomocí
+NBMake/bsd.lib.mk všech šest položek skutečného manifestu libc time a
+vybírá a překládá architekturní fenv z produkčního manifestu libm.
+Dále sestavuje 18 běžných utilit z manifestů gen a stdlib: zpracování
+voleb, převody, řazení, části názvů cest, formátování množství, jméno
+programu a diagnostické wrappery a existující API reallocarr/reallocarray
+(nikoli implementaci alokátoru). Prázdná funkce setprogname explicitně
+označuje nepoužitý parametr bez změny chování. Kontroluje se přesný
+manifest, skutečné vstupy, ELF třída a architektura všech členů a
+importy typovaných klientů i poskytované symboly. Oba modely řeší tři
+dřívější importy (`_strftime_l`, `fegetround`, `_reallocarr`) a odhalují
+tři nové (`__time50`, `access`, `__progname`). Počet zbývajících
+závislostí je bez fortifikace stejný: 36. Při fortifikaci hostitelského
+překladače přibývají dva běžné kontrolované importy `__memmove_chk` a
+`__strcpy_chk`: celkem 39 namísto 37. Samostatný běhový test hostitelského ELF64
+provádí pouze
+skutečný difftime a fenv: kladný/záporný/nulový časový rozdíl, datum za
+hranicí 32bitového času a dva režimy zaokrouhlování s obnovením původního.
+Kombinovaný cílový archiv, locale/časová zóna a OS backendy se nespouštějí.
+Workflow s 25 povinnými markery nyní zahrnuje 715 skutečných objektů
+(356 ELF32 a 359 ELF64); nejde o kompletní nativní libc ani bootovatelný
+AMD64 release.
+
 Ochranná kontrola cíle v produkčním `build.sh` se nemění: v této etapě chybí
 pět z osmi uvedených zdrojových předpokladů (nativní kernelový build a vstup
 linkeru, architekturní hlavičky VM a IPC a nativní makefile fragment systémových

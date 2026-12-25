@@ -2,7 +2,7 @@
 # Build real locale, ctype and multibyte conversion providers. No locale
 # loader, target stdio, OS backend or target client is executed on the host.
 set -eu
-[ "$#" -eq 5 ] || { echo "usage: $0 NBMAKE STRING_ARCHIVES STDIO_ARCHIVES COMPILER_RT_ARCHIVES NUMERIC_ARCHIVES" >&2; exit 2; }
+[ "$#" -eq 5 ] || [ "$#" -eq 6 ] || { echo "usage: $0 NBMAKE STRING_ARCHIVES STDIO_ARCHIVES COMPILER_RT_ARCHIVES NUMERIC_ARCHIVES [OUTPUT_ARCHIVES]" >&2; exit 2; }
 [ "$(uname -m)" = x86_64 ] || exit 2
 for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
     [ -z "$value" ] || { echo "Production locale host lane must use host tools" >&2; exit 2; }
@@ -13,6 +13,8 @@ string_dir=$(cd "$2" && pwd -P)
 stdio_dir=$(cd "$3" && pwd -P)
 runtime_dir=$(cd "$4" && pwd -P)
 numeric_dir=$(cd "$5" && pwd -P)
+archive_dir=
+if [ "$#" -eq 6 ]; then mkdir -p "$6"; archive_dir=$(cd "$6" && pwd -P); fi
 cd "$(dirname "$0")/.."; root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -163,4 +165,5 @@ MAKE
     cat "$work/after"
     printf 'PASS: ELF%s locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies\n' "$bits"
     printf 'PASS: ELF%s production locale and multibyte component (%s objects), exact manifest, target typed client and dependency inventory\n' "$bits" "$(wc -l < "$work/members" | tr -d '[:space:]')"
+    if [ -n "$archive_dir" ]; then cp "$archive" "$archive_dir/libc-locale.$bits.a"; fi
 done

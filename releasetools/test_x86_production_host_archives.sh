@@ -31,7 +31,11 @@ if ! sh releasetools/test_x86_native_numeric_manifest.sh "$nbmake" "$work/string
     cat "$log"
     exit 1
 fi
-if ! sh releasetools/test_x86_native_locale_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" "$work/numeric" >> "$log" 2>&1; then
+if ! sh releasetools/test_x86_native_locale_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" "$work/numeric" "$work/locale" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+if ! sh releasetools/test_x86_native_time_manifest.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" >> "$log" 2>&1; then
     cat "$log"
     exit 1
 fi
@@ -56,11 +60,16 @@ for marker in \
     'PASS: ELF32 production locale and multibyte component (68 objects), exact manifest, target typed client and dependency inventory' \
     'PASS: ELF64 production locale and multibyte component (68 objects), exact manifest, target typed client and dependency inventory' \
     'PASS: ELF32 locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies' \
-    'PASS: ELF64 locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies'
+    'PASS: ELF64 locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies' \
+    'PASS: ELF32 production time and rounding components (6+1 objects)' \
+    'PASS: ELF64 production time and rounding components (6+1 objects)' \
+    'PASS: host-ABI ELF64 production difftime and ordinary floating-point rounding' \
+    'PASS: ELF32 production ordinary utility component (18 objects)' \
+    'PASS: ELF64 production ordinary utility component (18 objects)'
 do
     [ "$(grep -Fxc "$marker" "$log")" -eq 1 ] || {
         printf 'Missing or repeated qualification marker: %s\n' "$marker" >&2
         exit 1
     }
 done
-echo 'PASS: all twenty production host archive qualification markers'
+echo 'PASS: all twenty-five production host archive qualification markers'
