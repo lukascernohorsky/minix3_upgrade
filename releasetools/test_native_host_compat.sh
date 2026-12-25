@@ -935,4 +935,125 @@ CLIENT
         "$obj/asyn-host/client"
         echo "PASS: libasyn ordinary local pipe and caller signal/file flag restoration with host libc"
     fi
+    # libmthread is required before libc by the production build order.
+    # i386 qualifies the full library. AMD64 can qualify ordinary portable
+    # attributes and compatibility objects with the same production Makefile,
+    # but allocate.c still requires native vmparam and stack setup/reset,
+    # and the native context implementation is not qualified. Do not install
+    # a partial AMD64 libmthread or bypass those architecture gates.
+    # Treat installed public headers as system headers, including the legacy
+    # standard makecontext callback type; keep source warnings and Werror.
+    mtobj="$obj/mthread"
+    mkdir "$mtobj"
+    mtmake()
+    {
+        MAKEOBJDIR="$mtobj" MAKESYSPATH="$root/share/mk" \
+            CPPFLAGS="-isystem $sdk/usr/include" \
+            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            "$nbmake" -m "$root/share/mk" -C "$root/minix/lib/libmthread" \
+            MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+            _SRC_TOP_OBJ_="$obj" USETOOLS=no DESTDIR="$sdk" MKUNPRIVED=yes \
+            INSTALL="$work/install/xinstall" TOOL_STAT="$work/stat/stat" \
+            CC="${CC:-cc}" ACTIVE_CC="$mathcc" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" \
+            NM="${NM:-nm}" OBJCOPY="${OBJCOPY:-objcopy}" \
+            MKPIC=no MKPROFILE=no MKLINT=no \
+            LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
+    }
+    test "$(mtmake -V USE_SSP)" = no
+    cmp "$root/minix/include/minix/mthread.h" "$sdk/usr/include/minix/mthread.h"
+    grep -F './usr/include/minix/mthread.h ' "$sdk/METALOG" >/dev/null
+    for source in $(mtmake -V '${SRCS}'); do printf '%s.o\n' "${source%.*}"; done |
+        sort > "$obj/mthread-expected"
+    if [ "$machine" = i386 ]; then
+        mtmake libmthread.a
+        mtmake libinstall
+        mtinput="$sdk/usr/lib/libmthread.a"
+        cmp "$mtobj/libmthread.a" "$mtinput"
+        grep -F './usr/lib/libmthread.a ' "$sdk/METALOG" >/dev/null
+        "${AR:-ar}" t "$mtinput" | sort > "$obj/mthread-members"
+        cmp "$obj/mthread-members" "$obj/mthread-expected"
+        test "$(wc -l < "$obj/mthread-members")" -eq 11
+        "${READELF:-readelf}" -h "$mtinput" > "$obj/mthread-header"
+        "${AR:-ar}" p "$mtinput" pthread_compat.o > "$obj/mthread-compat.o"
+        "${AR:-ar}" p "$mtinput" mutex.o > "$obj/mthread-mutex.o"
+        mtcount=11
+    else
+        # Only portable source objects, which may retain runtime imports.
+        # Do not compile allocate/scheduler or override SRCS or fake an archive.
+        for member in attribute.o pthread_compat.o mutex.o; do
+            grep -Fx "$member" "$obj/mthread-expected" >/dev/null
+        done
+        mtmake attribute.o pthread_compat.o mutex.o
+        mtinput="$mtobj/attribute.o"
+        "${READELF:-readelf}" -h "$mtobj/attribute.o" "$mtobj/pthread_compat.o" \
+            "$mtobj/mutex.o" > "$obj/mthread-header"
+        cp "$mtobj/pthread_compat.o" "$obj/mthread-compat.o"
+        cp "$mtobj/mutex.o" "$obj/mthread-mutex.o"
+        test ! -e "$sdk/usr/lib/libmthread.a"
+        mtcount=3
+    fi
+    awk -v class="ELF$bits" -v mach="$machdesc" -v count="$mtcount" '
+        /Class:/ {classes++; if ($NF!=class) bad=1}
+        /Machine:/ {machines++; sub(/^.*Machine:[[:space:]]*/, ""); if ($0!=mach) bad=1}
+        END {exit bad || classes!=count || machines!=count}
+    ' "$obj/mthread-header"
+
+    # Check that the ordinary pthread compatibility wrapper is routed to
+    # its actual library implementation rather than to itself.
+    "${NM:-nm}" -g -P "$obj/mthread-compat.o" > "$obj/mthread-compat-symbols"
+    awk '$1=="pthread_mutex_trylock" && $2=="T" {def=1}
+         $1=="mthread_mutex_trylock" && $2=="U" {dep=1}
+         END {exit !(def && dep)}' "$obj/mthread-compat-symbols"
+    "${NM:-nm}" -g -P "$obj/mthread-mutex.o" > "$obj/mthread-mutex-symbols"
+    awk '$1=="mthread_mutex_trylock" && $2=="T" {ok=1} END {exit !ok}' "$obj/mthread-mutex-symbols"
+    "${LD:-ld}" -m "$emulation" -r "$obj/mthread-compat.o" "$obj/mthread-mutex.o" -o "$obj/mthread-compat-linked.o"
+    "${NM:-nm}" -g -P "$obj/mthread-compat-linked.o" > "$obj/mthread-compat-linked-symbols"
+    awk '$1=="pthread_mutex_trylock" && $2=="T" {api=1}
+         $1=="mthread_mutex_trylock" && $2=="T" {impl=1}
+         END {exit !(api && impl)}' "$obj/mthread-compat-linked-symbols"
+
+    cat > "$obj/mthread-client.c" <<'CLIENT'
+#include <minix/mthread.h>
+int main(void)
+{
+    mthread_attr_t a = NULL;
+    int detach;
+    size_t size;
+    void *addr;
+    char stack[2 * MTHREAD_STACK_MIN];
+    if (mthread_attr_init(&a)) return 1;
+    if (mthread_attr_getdetachstate(&a, &detach) || detach != MTHREAD_CREATE_JOINABLE) return 2;
+    if (mthread_attr_setdetachstate(&a, MTHREAD_CREATE_DETACHED) ||
+        mthread_attr_getdetachstate(&a, &detach) || detach != MTHREAD_CREATE_DETACHED) return 3;
+    if (mthread_attr_getstack(&a, &addr, &size) || addr != NULL || size != 0) return 4;
+    if (mthread_attr_setstack(&a, stack, sizeof stack / 2) ||
+        mthread_attr_getstack(&a, &addr, &size) || addr != stack || size != sizeof stack / 2) return 5;
+    if (mthread_attr_setstacksize(&a, sizeof stack) ||
+        mthread_attr_getstacksize(&a, &size) || size != sizeof stack) return 6;
+    if (mthread_attr_destroy(&a) || a != NULL) return 7;
+    return 0;
+}
+CLIENT
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/mthread-client.c" -o "$obj/mthread-client.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/mthread-client.o" "$mtinput" -o "$obj/mthread-linked.o"
+    "${NM:-nm}" -g -P "$obj/mthread-linked.o" > "$obj/mthread-symbols"
+    for fn in mthread_attr_init mthread_attr_destroy mthread_attr_getstack mthread_attr_setstack; do
+        awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/mthread-symbols"
+    done
+    "${NM:-nm}" -u "$obj/mthread-linked.o" | awk '{print $NF}' | sort > "$obj/mthread-undefined"
+    printf '%s\n' free malloc > "$obj/mthread-expected-undefined"
+    cmp "$obj/mthread-undefined" "$obj/mthread-expected-undefined"
+    if [ "$machine" = i386 ]; then
+        echo "PASS: i386 ELF32 production nbmake libmthread archive (11 objects), ordinary attributes and pthread wrapper link"
+    else
+        echo "PASS: amd64 ELF64 production nbmake libmthread portable subset (3 objects), ordinary attributes and pthread wrapper link"
+        echo "LIMIT: full AMD64 libmthread needs native machine/vmparam.h, stack setup/reset and context implementation; not installed or executed"
+    fi
+    if [ "$machine" = amd64 ]; then
+        # The selected attribute object depends only on ordinary malloc
+        # and free. This does not execute target context/scheduler code.
+        "${CC:-cc}" -m64 -no-pie "$obj/mthread-linked.o" -o "$obj/mthread-host-client"
+        "$obj/mthread-host-client"
+        echo "PASS: amd64 libmthread ordinary thread-attribute lifecycle through host ABI"
+    fi
 done

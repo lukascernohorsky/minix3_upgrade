@@ -903,3 +903,31 @@ ověření ELF. Nativní objekty gdtoa vybírá linker z reálného archivu podl
 požadovaných symbolů. Samostatný CI ověřuje SHA-256 stejného zdrojového
 archivu před oběma sestaveními. Jde o kvalifikaci kombinace Clang + Binutils,
 nikoli spuštění nativního systému. Brána plného vydání zůstává nezměněna.
+
+## Předpoklad plného buildu: knihovna vláken MINIXu
+
+Běžné pořadí sestavení vyžaduje `minix/lib/libmthread` před libc.
+Kvalifikace nativního SDK využívá produkční Makefile přes nbmake
+a kontroluje instalovanou veřejnou hlavičku. Pro i386 sestaví a nainstaluje
+kompletní archiv (jedenáct objektů). Pro AMD64 sestaví pouze tři
+přenositelné produkční cíle `attribute.o`, `pthread_compat.o` a
+`mutex.o`, bez instalace neúplného archivu. Test ověřuje třídu ELF
+a architekturu, propojí běžnou kompatibilní obálku mutexu se skutečnou
+implementací a klienta atributů vláken. Klient AMD64 používá běžné
+alokační ABI C hostitele, nepřepíná kontext cílového vlákna.
+
+Izolovanou kvalifikaci spusťte pomocí hostitelského nbmake:
+
+```sh
+sh releasetools/test_native_host_compat.sh /path/to/nbmake
+```
+
+Před dokončením nativní knihovny vláken zbývá veřejné rozhraní
+`machine/vmparam.h` pro AMD64, nativní vytvoření a uvolnění zásobníku
+v `allocate.c` a následná kvalifikace nativních kontextových rozhraní
+používaných plánovačem. Ty závisejí na cílovém VM a implementaci
+kontextu v libc, nikoli na náhradě z hostitelského Linuxu. Kontroly
+nepodporované platformy musí zůstat zachovány, dokud nebude možné tyto
+části ověřit. Úplná knihovna musí před kvalifikací pro plné vydání projít
+nativními testy běžného životního cyklu vlákna. Plné vydání AMD64 ani
+boot nativního systému nejsou tímto testem ověřeny.

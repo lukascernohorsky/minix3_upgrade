@@ -954,3 +954,32 @@ archive on demand by the linker. The dedicated workflow obtains the same
 verified archive bytes, whose SHA-256 is checked before either build.
 The combined Clang + Binutils qualification is not a guest execution.
 The native release gate is unchanged.
+
+## Native release prerequisite: MINIX thread library
+
+The normal library build order requires `minix/lib/libmthread` before
+libc. The native SDK qualification uses the production nbmake Makefile
+and checks its installed public header. It builds and installs the
+complete i386 archive (eleven members). For AMD64 it builds only the
+three portable production object targets `attribute.o`,
+`pthread_compat.o`, and `mutex.o`, without installing any partial archive.
+The test checks ELF class and machine, links the ordinary mutex
+compatibility wrapper with its library implementation, and links an
+attribute client. The AMD64 attribute client runs through the host's
+ordinary C allocation ABI; it does not switch a target thread context.
+
+Run this isolated qualification with host-built nbmake:
+
+```sh
+sh releasetools/test_native_host_compat.sh /path/to/nbmake
+```
+
+The remaining native thread library prerequisite is an AMD64 public
+`machine/vmparam.h` contract and native stack setup/reset support in
+`allocate.c`, followed by qualification of the native context interfaces
+used by the scheduler. These depend on the target VM and libc context
+implementation, not a Linux host replacement. Preserve the existing
+unsupported-platform checks until that work can be verified; validate
+the complete library with actual native ordinary thread lifecycle tests
+before qualifying it for full release. The full AMD64 release and guest
+boot remain outside this test.
