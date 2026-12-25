@@ -127,9 +127,9 @@ Ověřuje statické sestavení v MINIXu, C++, paralelní VM, skutečný restart 
 
 ## 6. Vyhodnocení GitHub Actions
 
-- [Ověřené workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml) na `test/full-e2e` nebo s ručním `full=true` vybírá všech 19 úloh, včetně rozšířených testů, BIOS USB a VirtIO. Ubuntu 24.04 používá odpovídající dvojici 4 MiB OVMF CODE/VARS; první pokus o kvalifikaci #107 se zastavil před překladem.
+- [Ověřené workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/490ccdcb0e064fd5860063495665ec00a3d06b6b/.github/workflows/minix-e2e.yml) na `test/full-e2e` nebo s ručním `full=true` vybírá všech 19 úloh, včetně rozšířených testů, BIOS USB a VirtIO. Ubuntu 24.04 používá odpovídající dvojici 4 MiB OVMF CODE/VARS; první pokus o kvalifikaci #107 se zastavil před překladem.
 - BIOS a UEFI běží paralelně nad jedním sestavením. Samostatné úlohy jsou USB→SATA, MBR, GPT R/F, SATA běh programů, obě obrazové konzole a rozšířené testy. Krok **Require each selected MINIX test lane** musí projít. `skipped` není úspěšně provedený test.
-- [Referenční CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) prošlo 19/19 na `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) prošlo všechny testy OS i acceptance, avšak balení bylo zrušeno. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) selhalo při kontrole matice přeinstalace před překladem (očekávané `OVMF_CODE.fd`/`OVMF_VARS.fd`, skutečná dvojice `_4M.fd`). Acceptance správně selhala a běhové testy byly v #107 přeskočeny. Po opravě testu prošlo [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) všemi 19 úlohami na `a205a77` včetně finální acceptance a balení a stalo se stabilním bodem `stable/ci-2026-12-24-108`. Fyzické Eee PC a boot guestu v bhyve/Xen zatím ověřeny nebyly.
+- [Referenční CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) prošlo 19/19 na `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) prošlo všechny testy OS i acceptance, avšak balení bylo zrušeno. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) selhalo při kontrole matice přeinstalace před překladem (očekávané `OVMF_CODE.fd`/`OVMF_VARS.fd`, skutečná dvojice `_4M.fd`). Acceptance správně selhala a běhové testy byly v #107 přeskočeny. Po opravě testu prošlo [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) všemi 19 úlohami na `a205a77` včetně finální acceptance a balení a stalo se stabilním bodem `stable/ci-2026-12-24-108`. Poté [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606) prošlo všemi 19 úlohami na `490ccdc`, včetně experimentálního BIOS USB/Atom N270, obou větví VirtIO, acceptance a balení, a stalo se bodem `stable/ci-2026-12-24-109` (reference stable/master k 25. prosinci 2026). Tento dřívější běh nekvalifikuje novější draft kandidáty. Fyzické Eee PC a boot guestu v bhyve/Xen zatím ověřeny nebyly.
 - Logy jsou v `minix-build-diagnostics` a jednotlivých `minix-*-diagnostics` (např. `minix-boot-bios-diagnostics`, `minix-boot-uefi-diagnostics`, `minix-extended-runtime-diagnostics`). Zapiš první skutečnou chybu, commit, testovací režim a výstup.
 - Fyzické PC vyžaduje samostatné ověření bootu, klávesnice, obrazu, SATA a instalace se startem bez média.
 
@@ -195,3 +195,17 @@ Kontrola Elantech v offline předtestu také spouští `elantech-report`
 s pevnými názornými profily v běžném režimu a s UBSan. Pokud jsou
 dostupné hlavičky, prověří částečný link cílových ELF32/ELF64 objektů.
 Touchpad ani pohybové události se nepoužívají.
+
+Na vývojovém checkoutu s novějšími samostatnými offline nástroji lze
+tyto kontroly spustit odděleně od staršího souhrnného preflightu:
+
+```sh
+make -C releasetools/usb2-power-report check
+sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd64-port
+GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd64-port
+```
+
+[Nástroj pro napájení USB](../../releasetools/usb2-power-report/README.md)
+a [nástroj GMA945](../../releasetools/gma945-report/README.md) popisují pouze
+syntetické profily. Vývojové testy nemění kvalifikaci stable #109 ani
+nenahrazují úplné CI přesného integrovaného kandidáta.
