@@ -1165,22 +1165,24 @@ CLIENT
             MKPIC=no MKPROFILE=no MKLINT=no YACC="$YACC" \
             LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
     }
-    for source in strpct.c snprintb.c; do
+    for source in strpct.c snprintb.c parsedate.y; do
         utilmake -V '${SRCS}' | tr ' ' '\n' | grep -Fx "$source" >/dev/null
     done
     cmp "$root/include/util.h" "$sdk/usr/include/util.h"
     grep -F './usr/include/util.h ' "$sdk/METALOG" >/dev/null
-    utilmake strpct.o snprintb.o
-    "${READELF:-readelf}" -h "$utilobj/strpct.o" "$utilobj/snprintb.o" > "$obj/util-header"
+    utilmake strpct.o snprintb.o parsedate.o
+    test -s "$utilobj/parsedate.c"
+    "${READELF:-readelf}" -h "$utilobj/strpct.o" "$utilobj/snprintb.o" "$utilobj/parsedate.o" > "$obj/util-header"
     awk -v class="ELF$bits" -v mach="$machdesc" '
         /Class:/ {classes++; if ($NF!=class) bad=1}
         /Machine:/ {machines++; sub(/^.*Machine:[[:space:]]*/, ""); if ($0!=mach) bad=1}
-        END {exit bad || classes!=2 || machines!=2}
+        END {exit bad || classes!=3 || machines!=3}
     ' "$obj/util-header"
     cat > "$obj/util-client.c" <<'CLIENT'
 #include <sys/types.h>
 #include <util.h>
 #include <string.h>
+#include <time.h>
 int main(void)
 {
     char buf[64];
@@ -1190,17 +1192,24 @@ int main(void)
     if (strcmp(strpct_r(buf, sizeof buf, 2, 3, 2, STRPCT_RTZ), "66.66")) return 4;
     if (snprintb(buf, sizeof buf, "\010\002BITTWO\001BITONE", 3) < 0 ||
         strcmp(buf, "03<BITTWO,BITONE>")) return 5;
+    time_t now = 0;
+    int zone = 0;
+    if (parsedate("1970-01-02 00:00 UTC", &now, &zone) != 86400) return 6;
     return 0;
 }
 CLIENT
     compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/util-client.c" -o "$obj/util-client.o"
-    "${LD:-ld}" -m "$emulation" -r "$obj/util-client.o" "$utilobj/strpct.o" "$utilobj/snprintb.o" -o "$obj/util-linked.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/util-client.o" "$utilobj/strpct.o" "$utilobj/snprintb.o" "$utilobj/parsedate.o" -o "$obj/util-linked.o"
     "${NM:-nm}" -g -P "$obj/util-linked.o" > "$obj/util-symbols"
-    for fn in strpct strpct_r snprintb; do
+    for fn in strpct strpct_r snprintb __parsedate50; do
         awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/util-symbols"
     done
+    for sym in __mktime_z50 __time50; do
+        awk -v sym="$sym" '$1 == sym && $2 == "U" {ok=1} END {exit !ok}' "$obj/util-symbols"
+    done
+    "${NM:-nm}" -u "$obj/util-linked.o"
     test ! -e "$sdk/usr/lib/libutil.a"
-    echo "PASS: $machine ELF$bits production nbmake libutil formatting objects, public header and ordinary client link (2 objects)"
+    echo "PASS: $machine ELF$bits production nbmake libutil formatting and date parser objects, public header and ordinary client link (3 objects)"
     # The target's own libc is not complete. Validate the same snprintb
     # implementation in the genuine host compatibility archive.
     if [ "$machine" = amd64 ]; then
