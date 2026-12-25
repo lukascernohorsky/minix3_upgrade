@@ -13,7 +13,7 @@ mapování přes IOMMU, více front a síťové offloady nejsou zde ověřeny.
 ## QEMU
 
 Použijte raw obraz nainstalovaného systému ze stejného sestavení a
-odpovídající dvojici OVMF CODE/VARS. Příklad používá názvy 4MiB firmware z Ubuntu 24.04; přechod na tohoto hostitele zatím není úplně ověřen. Na starším hostiteli nahraď oba soubory odpovídající dvojicí, nekombinuj různé velikosti firmware. Test používá dočasný snapshot disku
+odpovídající dvojici OVMF CODE/VARS. Příklad používá názvy 4MiB firmware z Ubuntu 24.04; úplné i386 CI na Ubuntu 24.04 včetně obou větví VirtIO (legacy i modern) prošlo v [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606). Na starším hostiteli nahraď oba soubory odpovídající dvojicí, nekombinuj různé velikosti firmware. Test používá dočasný snapshot disku
 a izolovanou virtuální síť. Ověřuje start, zápis do souborového systému,
 POSIX testy a dostupnost brány virtuální sítě QEMU.
 
