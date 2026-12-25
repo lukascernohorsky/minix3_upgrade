@@ -179,6 +179,10 @@ jobs:
           make -C releasetools/usb2-camera-report clean
           make -C releasetools/usb2-camera-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
           make -C releasetools/usb2-camera-report clean
+          make -C releasetools/usb2-power-report check
+          make -C releasetools/usb2-power-report clean
+          make -C releasetools/usb2-power-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
+          make -C releasetools/usb2-power-report clean
           make -C releasetools/hda-metadata-report check
           make -C releasetools/hda-metadata-report clean
           make -C releasetools/hda-metadata-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check

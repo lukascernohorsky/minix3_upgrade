@@ -137,6 +137,26 @@ usb2_decode_configuration(const uint8_t *data, size_t length,
 }
 
 enum usb2_result
+usb2_configuration_power(const uint8_t *data, size_t length,
+    struct usb2_configuration_power *out)
+{
+	struct usb2_configuration_summary summary;
+	struct usb2_configuration_power power = { 0 };
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = usb2_decode_configuration(data, length, &summary);
+	if (result != USB2_OK)
+		return result;
+	power.max_bus_current_ma = summary.header.max_power_ma;
+	power.self_powered = (summary.header.attributes & 0x40U) != 0;
+	power.remote_wakeup = (summary.header.attributes & 0x20U) != 0;
+	*out = power;
+	return USB2_OK;
+}
+
+enum usb2_result
 usb2_decode_other_speed_configuration(const uint8_t *data, size_t length,
     struct usb2_configuration_summary *out)
 {

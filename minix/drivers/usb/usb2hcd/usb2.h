@@ -117,6 +117,18 @@ struct usb2_configuration_summary {
 	uint16_t interface_descriptors, endpoint_descriptors;
 };
 
+/* Declared USB 2.0 configuration power metadata, not current draw or
+ * permission to select a configuration. Self-powered configurations
+ * may still declare nonzero bus current in bMaxPower.
+ */
+struct usb2_configuration_power {
+	uint16_t max_bus_current_ma;
+	uint8_t self_powered, remote_wakeup;
+};
+
+enum usb2_result usb2_configuration_power(const uint8_t *, size_t,
+	struct usb2_configuration_power *);
+
 enum usb2_result usb2_decode_configuration_header(const uint8_t *, size_t,
 	struct usb2_configuration_descriptor *);
 enum usb2_result usb2_decode_configuration(const uint8_t *, size_t,
