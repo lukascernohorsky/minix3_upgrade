@@ -181,10 +181,11 @@ CLIENT
     # its existing Makefile and bsd.lib.mk, not a bespoke source loop.
     timer_obj="$obj/timers"
     mkdir "$timer_obj" "$sdk/usr/lib"
-    timermake()
+    sdkmake()
     {
-        MAKEOBJDIR="$timer_obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
-            -m "$root/share/mk" -C "$root/minix/lib/libtimers" \
+        sdkobj=$1; sdksrc=$2; shift 2
+        MAKEOBJDIR="$sdkobj" MAKESYSPATH="$root/share/mk" "$nbmake" \
+            -m "$root/share/mk" -C "$root/$sdksrc" \
             MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
             _SRC_TOP_OBJ_="$obj" USETOOLS=no DESTDIR="$sdk" MKUNPRIVED=yes \
             INSTALL="$work/install/xinstall" TOOL_STAT="$work/stat/stat" \
@@ -194,6 +195,10 @@ CLIENT
             LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" \
             CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
             CPPFLAGS="-I$sdk/usr/include" "$@"
+    }
+    timermake()
+    {
+        sdkmake "$timer_obj" minix/lib/libtimers "$@"
     }
     # The target's own Make policy still disables SSP; do not inherit
     # the host compiler's default in this isolated freestanding build.
@@ -361,5 +366,79 @@ CLIENT
         "${CC:-cc}" -m64 -no-pie "$obj/wide-client.o" "$sdk/usr/lib/libwide-sdk.a" -o "$obj/wide-host-client"
         "$obj/wide-host-client" || wide_fail "host semantic client exit status $?"
         echo "PASS: amd64 portable wide libc ordinary host C ABI semantics"
+    fi
+
+    # A complete ordinary static compression library through the real
+    # lib/libz production Makefile, including its own public headers.
+    # No substitute implementation or host libz is used.
+    zobj="$obj/zlib"
+    mkdir "$zobj"
+    zmake()
+    {
+        sdkmake "$zobj" lib/libz "$@"
+    }
+    test "$(zmake -V USE_SSP)" = no
+    zmake includes
+    zmake libz.a
+    zmake libinstall
+    for header in zlib.h zconf.h; do
+        cmp "$root/common/dist/zlib/$header" "$sdk/usr/include/$header"
+        grep -F "./usr/include/$header " "$sdk/METALOG" >/dev/null
+    done
+    cmp "$zobj/libz.a" "$sdk/usr/lib/libz.a"
+    grep -F './usr/lib/libz.a ' "$sdk/METALOG" >/dev/null
+    # Compare archive membership against the actual source manifest.
+    zsources=$(zmake -V '${SRCS}')
+    for source in $zsources; do
+        printf '%s.o\n' "${source%.c}"
+    done | sort > "$obj/zlib-expected"
+    "${AR:-ar}" t "$sdk/usr/lib/libz.a" | sort > "$obj/zlib-members"
+    cmp "$obj/zlib-members" "$obj/zlib-expected"
+    test "$(wc -l < "$obj/zlib-members")" -eq 15
+    for member in $(cat "$obj/zlib-members"); do
+        "${READELF:-readelf}" -h "$zobj/$member" > "$obj/zlib-header"
+        grep -Eq "Class:[[:space:]]+ELF$bits" "$obj/zlib-header"
+    done
+    cat > "$obj/zlib-client.c" <<'CLIENT'
+#include <zlib.h>
+int main(void)
+{
+    static const unsigned char sample[] = "123456789";
+    unsigned char compressed[64], restored[sizeof(sample)];
+    uLongf compressed_size = sizeof compressed;
+    uLongf restored_size = sizeof restored;
+    unsigned int i;
+    if (crc32(0, sample, sizeof sample - 1) != 0xcbf43926UL ||
+        adler32(1, sample, sizeof sample - 1) != 0x091e01deUL) return 1;
+    if (compress2(compressed, &compressed_size, sample, sizeof sample, Z_BEST_COMPRESSION) != Z_OK || !compressed_size) return 2;
+    if (uncompress(restored, &restored_size, compressed, compressed_size) != Z_OK || restored_size != sizeof sample) return 3;
+    for (i = 0; i < sizeof sample; i++) if (restored[i] != sample[i]) return 4;
+    return 0;
+}
+CLIENT
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/zlib-client.c" -o "$obj/zlib-client.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/zlib-client.o" "$sdk/usr/lib/libz.a" \
+        "$sdk/usr/lib/libwide-sdk.a" -o "$obj/zlib-linked.o"
+    "${READELF:-readelf}" -h "$obj/zlib-linked.o" > "$obj/zlib-linked-header"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$obj/zlib-linked-header"
+    "${NM:-nm}" -g -P "$obj/zlib-linked.o" > "$obj/zlib-symbols"
+    for fn in adler32 crc32 compress2 uncompress deflate inflate; do
+        awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/zlib-symbols" ||
+            { echo "$machine zlib: missing provider $fn" >&2; exit 1; }
+    done
+    # The previously built libc memory providers satisfy the ordinary
+    # memory operations. Native allocator support is still outstanding.
+    "${NM:-nm}" -u "$obj/zlib-linked.o" | awk '{print $NF}' | sort > "$obj/zlib-undefined"
+    printf '%s\n' free malloc > "$obj/zlib-expected-undefined"
+    cmp "$obj/zlib-undefined" "$obj/zlib-expected-undefined" ||
+        { echo "$machine zlib: unexpected unresolved dependencies" >&2; cat "$obj/zlib-undefined" >&2; exit 1; }
+    echo "PASS: $machine ELF$bits production nbmake libz archive and includes/libinstall (15 objects, only allocator imports)"
+    if [ "$machine" = amd64 ]; then
+        # The host CRT/allocator is used solely for the normal in-memory
+        # C ABI semantic test, not to represent a native MINIX runtime.
+        "${CC:-cc}" -m64 -no-pie "$obj/zlib-client.o" "$sdk/usr/lib/libz.a" \
+            "$sdk/usr/lib/libwide-sdk.a" -o "$obj/zlib-host-client"
+        "$obj/zlib-host-client" || { echo "zlib host semantic client status $?" >&2; exit 1; }
+        echo "PASS: amd64 zlib checksum and compression roundtrip through host ABI"
     fi
 done
