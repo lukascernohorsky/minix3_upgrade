@@ -14,12 +14,12 @@ Start by identifying the failing phase: **build → image creation → firmware 
 | Binutils fails to build | Run `external/gpl3/binutils/fetch.sh` before the parallel release build. Look for the first error rather than the final `make` message. |
 | EFI headers or `crt0-efi-x86_64.o` are missing | Check GNU-EFI and the amd64 host. For non-standard layouts the build script accepts `EFI_INCLUDEDIR` and `EFI_LIBDIR`. |
 | Build stops without a clear compiler error | Check available disk space and RAM, including whether the host killed a process due to memory pressure. Try `JOBS=1` or a new clean build directory. |
-| USB builder exits immediately | Check the UEFI ISO, cross-tools and output directory. The output `.img` must not exist yet. Do not substitute an ISO built from a different revision. |
+| USB builder exits immediately | For the UEFI USB builder, check the matching UEFI ISO, cross-tools and output directory. The separate BIOS USB builder instead uses the completed release tree and cross-tools. The output `.img` must not exist yet. Do not substitute an ISO built from a different revision. |
 | Flash drive does not appear in the boot menu | Check that you verified the raw USB image and wrote it to the whole device. A ZIP, gzip file or optical ISO is not the extracted raw USB image. |
 
 ## CI and firmware selection
 
-- On Ubuntu 24.04, the verified i386 workflow uses `/usr/share/OVMF/OVMF_CODE_4M.fd` with `/usr/share/OVMF/OVMF_VARS_4M.fd`. A matched pair is essential. CI #107 failed before building because the reinstall matrix fixture expected the old names; this is not evidence of an OS boot failure. CI #108 passed all 19 jobs after fixing the stale fixture.
+- On Ubuntu 24.04, the verified i386 workflow uses `/usr/share/OVMF/OVMF_CODE_4M.fd` with `/usr/share/OVMF/OVMF_VARS_4M.fd`. A matched pair is essential. CI #107 failed before building because the reinstall matrix fixture expected the old names; this is not evidence of an OS boot failure. CI #108 passed all 19 jobs after fixing the stale fixture; [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606) also passed all 19 jobs and was the previous stable/master reference. CI #110 now supersedes it (19/19).
 - A queued, skipped or cancelled job is not a successful runtime test. Check the first failing step and the final acceptance and packaging jobs before publishing a stable checkpoint.
 
 ## Boot and installation

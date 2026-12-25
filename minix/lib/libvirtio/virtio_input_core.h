@@ -48,6 +48,14 @@ struct virtio_input_axis {
 int virtio_input_axis_project(const struct virtio_input_axis *, int32_t,
     uint32_t, uint32_t *);
 
+/* Inclusive source coordinate bucket for a logical index. ENOENT means
+ * no integer coordinate projects to that index; output is unchanged. */
+struct virtio_input_axis_bucket {
+	int32_t minimum, maximum;
+};
+int virtio_input_axis_bucket(const struct virtio_input_axis *, uint32_t,
+    uint32_t, struct virtio_input_axis_bucket *);
+
 /*
  * Decode an independently obtained coherent 136-byte configuration
  * snapshot. The caller must select and identify the correct device and

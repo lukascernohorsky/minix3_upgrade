@@ -44,3 +44,20 @@ acpi_thermal_change(struct acpi_temperature_observation earlier,
     }
     return change;
 }
+
+struct acpi_temperature_rate
+acpi_thermal_rate(struct acpi_temperature_observation earlier,
+    struct acpi_temperature_observation later, uint32_t elapsed_seconds)
+{
+    struct acpi_temperature_rate rate = { false, 0 };
+    struct acpi_temperature_change change = acpi_thermal_change(earlier, later);
+
+    if (change.known && elapsed_seconds != 0) {
+        /* Raw difference is bounded to UINT32_MAX-1; multiply by 600
+         * in signed 64-bit arithmetic, truncating toward zero. */
+        rate.hundredths_celsius_per_minute =
+            change.tenths_celsius * INT64_C(600) / elapsed_seconds;
+        rate.known = true;
+    }
+    return rate;
+}

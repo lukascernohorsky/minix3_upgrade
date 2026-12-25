@@ -2,9 +2,20 @@
 
 **English** | [Čeština](NATIVE-USB-M10.cs.md)
 
-## Current state
+## Historical starting point
 
 At MINIX commit `6af8c58f98307fc1b381f20e5032209c0ca05d55` the unified USB installer boots its RAM-root through UEFI. That is not native USB disk access after ExitBootServices. `minix/drivers/usb/usbd/base/i386/xhci_ring.h` has host ring fixtures; it is not a complete controller driver. `minix/drivers/usb/Makefile` and `minix/drivers/usb/usbd/Makefile` enable USBD only on earm. `minix/drivers/storage/ramdisk/rc` starts IDE, SATA or VirtIO, not USB; `etc/usr/rc` starts existing USBD on selected ARM boards. The existing `usb_storage` client and its host arithmetic fixtures do not establish native x86 enumeration or native root boot. Native USB and USB HID are NOT yet verified.
+
+## Current qualification boundary
+
+[CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606) verifies the UEFI and separate Legacy BIOS RAM-root
+USB installers in QEMU, not native USB storage or HID after boot.
+Development has added the opt-in [EHCI/UHCI USB2 service and portable
+metadata core](../../minix/drivers/usb/usb2hcd/README.md), with host
+fixtures and target object/link checks. Newer descriptor and reporting
+work on development branches, including declared hub characteristics
+and configuration power metadata, is not qualified merely by #109.
+Physical Eee PC USB and complete native USB guest support remain open.
 
 ## M10a: executable native-storage acceptance
 

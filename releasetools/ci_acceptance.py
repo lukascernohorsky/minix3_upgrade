@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Evaluate required CI lane results; never infer a full run from its outputs."""
+import json
+import os
+import sys
+
+LANES = {
+    "boot": ["boot"], "mbr": ["mbr-reinstall"],
+    "gpt_r": ["gpt-reinstall-r"], "gpt_f": ["gpt-reinstall-f"],
+    "usb": ["usb-install", "sata-runtime", "usb-display", "sata-display"],
+    "extended": ["extended-runtime"], "bios_usb": ["bios-usb-install"],
+    "virtio_runtime": ["virtio-runtime"],
+}
+
+
+def evaluate(jobs, full):
+    required = {"build"}
+    errors = []
+    plan = jobs.get("build", {}).get("outputs", {})
+    if full not in ("true", "false"):
+        errors.append("Invalid full-run request")
+    for key, names in LANES.items():
+        value = plan.get(key)
+        if value not in ("true", "false"):
+            errors.append("Missing or invalid lane selection: " + key)
+        if full == "true" or value == "true":
+            required.update(names)
+        if full == "true" and value != "true":
+            errors.append("Full run did not select lane: " + key)
+    if full == "true" and plan.get("publish") != "true":
+        errors.append("Full run did not select image packaging")
+    if len(required) == 1:
+        errors.append("No runtime lane selected")
+    for name in sorted(required):
+        if jobs.get(name, {}).get("result") != "success":
+            errors.append("Required job did not succeed: " + name)
+    return required, errors
+
+
+def main():
+    jobs = json.loads(os.environ["RESULTS"])
+    required, errors = evaluate(jobs, os.environ["FULL_CI"])
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+        print("### MINIX acceptance lanes", file=summary)
+        for error in errors:
+            print("- " + error, file=summary)
+        for job, info in jobs.items():
+            print(f"- {job}: {info['result']}"
+                  + (" (required)" if job in required else ""), file=summary)
+    return bool(errors)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

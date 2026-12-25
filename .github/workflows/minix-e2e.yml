@@ -92,7 +92,7 @@ jobs:
             echo "gpt_r=$(if full || [[ "$REQUEST_GPT" == R || "$REQUEST_GPT" == both ]]; then echo true; else echo false; fi)"
             echo "gpt_f=$(if full || [[ "$REQUEST_GPT" == F || "$REQUEST_GPT" == both ]]; then echo true; else echo false; fi)"
             echo "extended=$EXTENDED_CI"
-            echo "publish=$(yesif test "$targeted" = false)"
+            echo "publish=$(if full || ! $targeted; then echo true; else echo false; fi)"
             echo "publish_failed=$REQUEST_FAILED_IMAGES"
             echo "bios_usb=$(if full || [[ "$REQUEST_BIOS_USB" == true ]]; then echo true; else echo false; fi)"
             echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true ]]; then echo true; else echo false; fi)"
@@ -163,42 +163,14 @@ jobs:
           sh releasetools/test_pci_dma_fence.sh
           sh releasetools/test_vm_dma_lease.sh
           sh releasetools/test_at_dma_prdt.sh
-          sh releasetools/test_usb2hcd.sh
-          USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh
-          sh releasetools/test_usb2_i386_compile.sh
+          # One authoritative offline preflight is also used by local Eee QA.
+          # It includes normal and UBSan fixtures, report and object checks,
+          # raw artifact verification and operator record validation.
+          sh releasetools/test_offline_driver_diagnostics.sh
+          sh releasetools/test_freebsd_release_check.sh
           ALE_UBSAN=1 sh releasetools/test_ale_probe.sh
-          sh releasetools/test_elantech_legacy.sh
-          ELANTECH_UBSAN=1 sh releasetools/test_elantech_legacy.sh
-          sh releasetools/test_hda_metadata.sh
-          HDA_UBSAN=1 sh releasetools/test_hda_metadata.sh
-          make -C releasetools/usb2-audio-report check
-          make -C releasetools/usb2-audio-report clean
-          make -C releasetools/usb2-audio-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
-          make -C releasetools/usb2-audio-report clean
-          make -C releasetools/usb2-camera-report check
-          make -C releasetools/usb2-camera-report clean
-          make -C releasetools/usb2-camera-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
-          make -C releasetools/usb2-camera-report clean
-          make -C releasetools/usb2-power-report check
-          make -C releasetools/usb2-power-report clean
-          make -C releasetools/usb2-power-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
-          make -C releasetools/usb2-power-report clean
-          make -C releasetools/hda-metadata-report check
-          make -C releasetools/hda-metadata-report clean
-          make -C releasetools/hda-metadata-report CFLAGS="-O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all" check
-          make -C releasetools/hda-metadata-report clean
-          sh releasetools/test_ral_metadata.sh
-          RAL_UBSAN=1 sh releasetools/test_ral_metadata.sh
           sh releasetools/test_nvme_identity.sh
           NVME_IDENTITY_UBSAN=1 sh releasetools/test_nvme_identity.sh
-          sh releasetools/test_acpi_battery_metadata.sh
-          ACPI_BATTERY_UBSAN=1 sh releasetools/test_acpi_battery_metadata.sh
-          sh releasetools/test_acpi_power_status_metadata.sh
-          ACPI_POWER_STATUS_UBSAN=1 sh releasetools/test_acpi_power_status_metadata.sh
-          sh releasetools/test_acpi_thermal_metadata.sh
-          ACPI_THERMAL_UBSAN=1 sh releasetools/test_acpi_thermal_metadata.sh
-          sh releasetools/test_gma945_metadata.sh
-          GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh
           sh releasetools/test_trace_format.sh
           TRACE_FORMAT_UBSAN=1 sh releasetools/test_trace_format.sh
           python3 releasetools/test_at_wini_probe.py
@@ -1107,38 +1079,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify acceptance evaluator
+        shell: bash
+        run: python3 releasetools/test_ci_acceptance.py
       - name: Report and enforce acceptance
         shell: bash
         env:
           RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PYTHON'
-          import json, os, sys
-          jobs = json.loads(os.environ["RESULTS"])
-          plan = jobs["build"]["outputs"]
-          required = {"build"}
-          valid_plan = True
-          for key, names in {
-              "boot": ["boot"], "mbr": ["mbr-reinstall"],
-              "gpt_r": ["gpt-reinstall-r"], "gpt_f": ["gpt-reinstall-f"],
-              "usb": ["usb-install", "sata-runtime", "usb-display", "sata-display"],
-              "extended": ["extended-runtime"],
-              "bios_usb": ["bios-usb-install"],
-              "virtio_runtime": ["virtio-runtime"],
-          }.items():
-              if plan.get(key) == "true":
-                  required.update(names)
-              elif plan.get(key) != "false":
-                  valid_plan = False
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              print("### MINIX acceptance lanes", file=summary)
-              if not valid_plan:
-                  print("- Incomplete lane selection from the build job.", file=summary)
-              for job, info in jobs.items():
-                  print(f"- {job}: {info['result']}"
-                        + (" (required)" if job in required else ""), file=summary)
-          sys.exit(not valid_plan or any(jobs[j]["result"] != "success" for j in required))
-          PYTHON
+        run: python3 releasetools/ci_acceptance.py
 
   publish:
     name: Package boot images
@@ -1158,10 +1109,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/minix-images"
           for image in minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso; do
-            if test -s "$image"; then
-              sha256sum "$image" >> "$RUNNER_TEMP/minix-images/SHA256SUMS.raw"
-              gzip -1 -c "$image" > "$RUNNER_TEMP/minix-images/$image.gz"
-            fi
+            test -s "$image"
+            sha256sum "$image" >> "$RUNNER_TEMP/minix-images/SHA256SUMS.raw"
+            gzip -1 -c "$image" > "$RUNNER_TEMP/minix-images/$image.gz"
+            test -s "$RUNNER_TEMP/minix-images/$image.gz"
           done
       - name: Upload images
         uses: actions/upload-artifact@v4

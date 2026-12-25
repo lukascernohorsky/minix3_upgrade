@@ -10,6 +10,7 @@ import textwrap
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
+from ci_acceptance import LANES, evaluate
 
 ROOT = Path(__file__).resolve().parents[1]
 HARNESS = ast.parse((ROOT / 'releasetools/test_minix_uefi.py').read_text())
@@ -40,7 +41,24 @@ class ReinstallMatrixTests(unittest.TestCase):
         result = subprocess.run(['bash', '-eu', '-c', prefix + script],
                                 env=dict(os.environ, REINSTALL_MODE='invalid', RUNNER_TEMP='/fixture'))
         self.assertEqual(result.returncode, 2)
-        self.assertIn('"mbr": ["mbr-reinstall"]', WORKFLOW)
+        # Acceptance moved out of the workflow into the real evaluator.
+        # Check both the wiring and the behavior rather than its old text.
+        acceptance = WORKFLOW.split('\n  acceptance:\n', 1)[1].split('\n  publish:', 1)[0]
+        self.assertIn('mbr-reinstall', acceptance.split('needs: [', 1)[1].split(']', 1)[0].split(', '))
+        self.assertIn('run: python3 releasetools/ci_acceptance.py', acceptance)
+        self.assertEqual(LANES['mbr'], ['mbr-reinstall'])
+        outputs = dict.fromkeys(LANES, 'false')
+        outputs['mbr'] = 'true'
+        jobs = {'build': {'result': 'success', 'outputs': outputs},
+                'mbr-reinstall': {'result': 'success'}}
+        required, errors = evaluate(jobs, 'false')
+        self.assertEqual(required, {'build', 'mbr-reinstall'})
+        self.assertEqual(errors, [])
+        for result in ('failure', 'skipped', 'cancelled'):
+            with self.subTest(result=result):
+                jobs['mbr-reinstall']['result'] = result
+                self.assertIn('Required job did not succeed: mbr-reinstall',
+                              evaluate(jobs, 'false')[1])
 
     def test_secondary_install_and_initial_boot_use_same_slot(self):
         setup, = [node for node in HARNESS.body if isinstance(node, ast.If)

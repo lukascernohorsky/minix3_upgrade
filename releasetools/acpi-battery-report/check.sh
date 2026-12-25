@@ -57,6 +57,7 @@ Combined historical last-full energy (mWh): 70000
 Combined remaining energy (mWh): 45000
 Energy-weighted remaining/full (%): 64
 Combined observed discharge rate (mW): unknown
+Nominal aggregate discharge (s): unknown
 Synthetic independent pack snapshots only; not measured hardware, runtime or power policy.' ]
 [ "$("$report" pair-draining)" = 'Illustrative ACPI battery profile: pair-draining
 Pack A capacity/rate units: mWh/mW
@@ -71,6 +72,7 @@ Combined historical last-full energy (mWh): 70000
 Combined remaining energy (mWh): 45000
 Energy-weighted remaining/full (%): 64
 Combined observed discharge rate (mW): 15000
+Nominal aggregate discharge (s): 10800
 Synthetic independent pack snapshots only; not measured hardware, runtime or power policy.' ]
 [ "$("$report" pair-mixed)" = 'Illustrative ACPI battery profile: pair-mixed
 Pack A capacity/rate units: mWh/mW
@@ -85,6 +87,7 @@ Combined historical last-full energy (mWh): unknown
 Combined remaining energy (mWh): unknown
 Energy-weighted remaining/full (%): unknown
 Combined observed discharge rate (mW): unknown
+Nominal aggregate discharge (s): unknown
 Synthetic independent pack snapshots only; not measured hardware, runtime or power policy.' ]
 [ "$("$report" --help)" = 'Usage: acpi-battery-report drain|charge|unknown|pair|pair-mixed|pair-draining' ]
 if "$report" other >/dev/null 2>&1; then

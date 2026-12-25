@@ -54,3 +54,9 @@ physical sensor accuracy, guest service runtime or thermal control.
 
 The [offline ACPI platform report](../../../../releasetools/acpi-platform-report/README.md)
 shows fixed illustrative observations without hardware access.
+
+A separate average-rate helper requires a caller-supplied nonzero interval
+in seconds and comparable absolute observations from the same source.
+It returns signed hundredths of Celsius per minute, truncated toward zero.
+It estimates only the supplied pair's average and is not extrapolation,
+physical precision or thermal policy.

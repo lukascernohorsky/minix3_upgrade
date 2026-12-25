@@ -127,6 +127,46 @@ virtio_gpu_display_bounds(const struct virtio_gpu_display_metadata *display,
 }
 
 int
+virtio_gpu_display_pair_inventory(const struct virtio_gpu_display_metadata *display,
+    struct virtio_gpu_display_pair_inventory *inventory)
+{
+	struct virtio_gpu_display_pair_inventory result = {
+	    .coincident = 0, .overlapping = 0, .disjoint = 0
+	};
+	struct virtio_gpu_display_bounds bounds;
+	int r;
+
+	if (inventory == NULL)
+		return EINVAL;
+	r = virtio_gpu_display_bounds(display, &bounds);
+	if (r != 0)
+		return r;
+
+	for (uint32_t i = 0; i < display->count; i++) {
+		const struct virtio_gpu_scanout_metadata *a = &display->scanout[i];
+
+		if (!a->enabled)
+			continue;
+		for (uint32_t j = i + 1; j < display->count; j++) {
+			const struct virtio_gpu_scanout_metadata *b = &display->scanout[j];
+
+			if (!b->enabled)
+				continue;
+			if (a->x == b->x && a->y == b->y &&
+			    a->width == b->width && a->height == b->height)
+				result.coincident++;
+			else if (a->x < b->x + b->width && b->x < a->x + a->width &&
+			    a->y < b->y + b->height && b->y < a->y + a->height)
+				result.overlapping++;
+			else
+				result.disjoint++;
+		}
+	}
+	*inventory = result;
+	return 0;
+}
+
+int
 virtio_gpu_display_locate(const struct virtio_gpu_display_metadata *display,
     uint32_t x, uint32_t y, struct virtio_gpu_display_location *location)
 {

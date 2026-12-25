@@ -163,6 +163,30 @@ int main(void)
 	    &port) == USB2_OK);
 	assert(!port.connected && !port.enabled && port.powered &&
 	    port.speed == USB2_SPEED_NONE && port.change == 1);
+	{
+		struct usb2_hub_port_observation observations[8] = { { 0 } };
+		struct usb2_hub_status_inventory counts = { 0 };
+		const uint8_t *snapshots[] = { high, full, low, reset, detached, suspended };
+		unsigned i;
+		for (i = 0; i < 6; i++) {
+			observations[i].available = 1;
+			assert(usb2_decode_hub_port_status(snapshots[i], 4,
+			    &observations[i].status) == USB2_OK);
+		}
+		assert(usb2_hub_status_inventory(&hub, observations, 8, &counts) == USB2_OK);
+		assert(counts.ports == 8 && counts.observed == 6 &&
+		    counts.unavailable == 2 && counts.connected == 5 &&
+		    counts.enabled == 4 && counts.powered == 6 &&
+		    counts.suspended == 1 && counts.resetting == 1 &&
+		    counts.overcurrent == 0 && counts.low_speed == 1 &&
+		    counts.full_speed == 2 && counts.high_speed == 1);
+		assert(usb2_hub_status_inventory(&hub, observations, 7, &counts) == USB2_INVALID);
+		assert(counts.observed == 6 && counts.unavailable == 2);
+		for (i = 0; i < 8; i++) observations[i].available = 0;
+		assert(usb2_hub_status_inventory(&hub, observations, 8, &counts) == USB2_OK);
+		assert(counts.observed == 0 && counts.unavailable == 8 &&
+		    counts.connected == 0 && counts.powered == 0 && counts.high_speed == 0);
+	}
 	puts("USB2 external hub candidate, descriptor and notification metadata passed");
 	return 0;
 }

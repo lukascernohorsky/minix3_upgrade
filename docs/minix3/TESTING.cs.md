@@ -127,9 +127,9 @@ Ověřuje statické sestavení v MINIXu, C++, paralelní VM, skutečný restart 
 
 ## 6. Vyhodnocení GitHub Actions
 
-- [Ověřené workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml) na `test/full-e2e` nebo s ručním `full=true` vybírá všech 19 úloh, včetně rozšířených testů, BIOS USB a VirtIO. Ubuntu 24.04 používá odpovídající dvojici 4 MiB OVMF CODE/VARS; první pokus o kvalifikaci #107 se zastavil před překladem.
+- [Ověřené workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/49265029fa11d93fb437204161e0fb4a11a0d733/.github/workflows/minix-e2e.yml) na `test/full-e2e` nebo s ručním `full=true` vybírá všech 19 úloh, včetně rozšířených testů, BIOS USB a VirtIO. Ubuntu 24.04 používá odpovídající dvojici 4 MiB OVMF CODE/VARS; první pokus o kvalifikaci #107 se zastavil před překladem.
 - BIOS a UEFI běží paralelně nad jedním sestavením. Samostatné úlohy jsou USB→SATA, MBR, GPT R/F, SATA běh programů, obě obrazové konzole a rozšířené testy. Krok **Require each selected MINIX test lane** musí projít. `skipped` není úspěšně provedený test.
-- [Referenční CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) prošlo 19/19 na `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) prošlo všechny testy OS i acceptance, avšak balení bylo zrušeno. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) selhalo při kontrole matice přeinstalace před překladem (očekávané `OVMF_CODE.fd`/`OVMF_VARS.fd`, skutečná dvojice `_4M.fd`). Acceptance správně selhala a běhové testy byly v #107 přeskočeny. Po opravě testu prošlo [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) všemi 19 úlohami na `a205a77` včetně finální acceptance a balení a stalo se stabilním bodem `stable/ci-2026-12-24-108`. Fyzické Eee PC a boot guestu v bhyve/Xen zatím ověřeny nebyly.
+- [Referenční CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) prošlo 19/19 na `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) prošlo všechny testy OS i acceptance, avšak balení bylo zrušeno. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) selhalo při kontrole matice přeinstalace před překladem (očekávané `OVMF_CODE.fd`/`OVMF_VARS.fd`, skutečná dvojice `_4M.fd`). Acceptance správně selhala a běhové testy byly v #107 přeskočeny. Po opravě testu prošlo [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) všemi 19 úlohami na `a205a77` včetně finální acceptance a balení a stalo se stabilním bodem `stable/ci-2026-12-24-108`. Poté [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606) prošlo všemi 19 úlohami na `490ccdc`, včetně experimentálního BIOS USB/Atom N270, obou větví VirtIO, acceptance a balení, a stalo se bodem `stable/ci-2026-12-24-109` (předchozí reference stable/master). [CI #110](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51760681576) potom prošlo 19/19 na 49265029 a je současnou referencí stable/master. Novější drafty tím kvalifikovány nejsou. Fyzické Eee PC a boot guestu v bhyve/Xen zatím ověřeny nebyly.
 - Logy jsou v `minix-build-diagnostics` a jednotlivých `minix-*-diagnostics` (např. `minix-boot-bios-diagnostics`, `minix-boot-uefi-diagnostics`, `minix-extended-runtime-diagnostics`). Zapiš první skutečnou chybu, commit, testovací režim a výstup.
 - Fyzické PC vyžaduje samostatné ověření bootu, klávesnice, obrazu, SATA a instalace se startem bez média.
 
@@ -166,13 +166,17 @@ sh releasetools/test_offline_driver_diagnostics.sh
 sh releasetools/test_offline_driver_diagnostics.sh --amd64-tree ../minix-amd64-port
 ```
 
-Volitelný předtest provede CPU-only testy USB2, ACPI baterie, adaptéru/víka, teploty, Elantech a
-HDA a čtyři offline reporty USB2 Audio, ACPI baterie, ACPI platform a HDA v běžném režimu
-a s UBSan. Zachovává kontroly cílových objektů i386. Volitelný strom
-nativních hlaviček amd64 přidá kontrolu ELF64 a vypíše jeho revizi.
-Při první chybě končí s návratovým kódem neúspěšné komponenty. Pracuje v
-dočasných adresářích, nepoužívá hardware ani VM a nekvalifikuje nativní
-běh hostovaného MINIXu, fyzické ovladače nebo plné CI.
+Stejný CPU-only předtest 27 skupin je povinný i v plném Ubuntu CI před
+sestavením. Obsahuje metadata USB2, ACPI baterie/adaptéru/víka/teplot,
+Elantech, HDA, GMA945 a Ralink, reporty USB2 audio/kamera/napájení a HDA
+v běžném režimu a pod UBSan, kontrolu cílových objektů i386, kontrolní
+součty obrazů a konzistenci ručního záznamu Eee PC. Volitelný strom
+nativních hlaviček amd64 přidává kontrolu cílových ELF64 objektů;
+bez něj hostitelské ELF64 testy nejsou nativní sestavení. Při první
+chybě končí. Nepoužívá hardware ani VM a nekvalifikuje fyzické ovladače,
+boot hostovaného systému ani celý release. ALE, NVMe a trace zůstávají
+samostatnými povinnými kontrolami. Regresní test podmínky verze FreeBSD
+také běží v tomto harnessu, nekvalifikuje však host FreeBSD.
 
 ## Sestavení na hostu FreeBSD
 
@@ -195,3 +199,27 @@ Kontrola Elantech v offline předtestu také spouští `elantech-report`
 s pevnými názornými profily v běžném režimu a s UBSan. Pokud jsou
 dostupné hlavičky, prověří částečný link cílových ELF32/ELF64 objektů.
 Touchpad ani pohybové události se nepoužívají.
+
+Jednotlivé nástroje je stále možné spustit samostatně mimo souhrnný preflight:
+
+```sh
+make -C releasetools/usb2-power-report check
+sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd64-port
+GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd64-port
+```
+
+[Nástroj pro napájení USB](../../releasetools/usb2-power-report/README.md)
+a [nástroj GMA945](../../releasetools/gma945-report/README.md) popisují pouze
+syntetické profily. Vývojové testy nemění kvalifikaci stable #110 ani
+nenahrazují úplné CI přesného integrovaného kandidáta.
+
+Fyzický Eee PC: [QA checklist](EEE1000H-QA.cs.md).
+
+Integrita testů: full CI nezávisle vyžaduje všechny běhové větve
+a plán balení obrazů, i když je výstup výběru syntakticky platný,
+ale neúplný. Testy acceptance používají syntetické výsledky včetně
+vynechaných větví, přeskočených/selhaných/zrušených úloh a cíleného USB.
+Po instalaci BIOS se vyžadují skutečné MFS mounty /, /usr a /home;
+UEFI USB instalátor musí hlásit bootramdisk=1. Balení selže při chybějícím
+kterémkoli ze čtyř povinných raw obrazů. Nové běhové kontroly ještě
+čekají na CI; #110 zůstává dříve ověřeným 19/19.

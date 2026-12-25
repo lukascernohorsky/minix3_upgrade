@@ -241,6 +241,21 @@ hda_metadata_amp_bounds(const struct hda_amp_metadata *amp)
 }
 
 
+struct hda_amp_gain
+hda_metadata_amp_gain_at(const struct hda_amp_metadata *amp, uint32_t index)
+{
+    struct hda_amp_gain result = {0};
+    const struct hda_amp_gain_bounds bounds = hda_metadata_amp_bounds(amp);
+
+    if (!bounds.known || index >= amp->level_count)
+        return result;
+    result.quarter_db = (int16_t)(((int32_t)index - amp->zero_db_offset) *
+        amp->step_quarter_db);
+    result.known = true;
+    return result;
+}
+
+
 struct hda_widget_amp_metadata
 hda_metadata_widget_amp(uint32_t capabilities_word,
     enum hda_amp_direction direction, struct hda_amp_observation group,

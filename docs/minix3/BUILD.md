@@ -13,9 +13,9 @@ A 64-bit EFI loader is not a 64-bit kernel.
 
 ## 1. Host and source checkout
 
-The reproducible recipe below describes the earlier verified Ubuntu 22.04 amd64 host. The verified i386 GitHub Actions workflow uses **Ubuntu 24.04 LTS on amd64** with matching 4 MiB OVMF firmware. The first attempt on the new host, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), stopped before building because the reinstall matrix fixture still expected the old OVMF file names. After correcting the fixture, CI #108 passed all 19 jobs on Ubuntu 24.04, including acceptance and packaging. The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
+The pinned recipe below preserves the earlier verified Ubuntu 22.04 amd64 host as a historical reproduction. For current work select the verified Ubuntu 24.04 workflow and commit linked at the end of the image-build section. The verified i386 GitHub Actions workflow uses **Ubuntu 24.04 LTS on amd64** with matching 4 MiB OVMF firmware. The first attempt on the new host, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), stopped before building because the reinstall matrix fixture still expected the old OVMF file names. After correcting the fixture, CI #108 passed all 19 jobs on Ubuntu 24.04, including acceptance and packaging. The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
 
-Allow space for the source tree, the adjacent object directory and several large images. Plan for tens of GiB free; this is not a measured minimum. The build downloads dependencies and Binutils and Texinfo sources. Use `sudo` only for installing host packages, not to build MINIX.
+Allow space for the source tree, the adjacent object directory and several large images. Plan for tens of GiB free; this is not a measured minimum. The build downloads dependencies and Binutils and Texinfo sources. The build entry point is shell `build.sh` and native `nbmake`; Python is used by existing test/verification helpers, not to choose the target or orchestrate the OS build. Use `sudo` only for installing host packages, not to build MINIX.
 
 ```bash
 sudo apt-get update
@@ -106,6 +106,23 @@ MINIX_EFI_CONSOLE=auto bash releasetools/build_minix_uefi_usb.sh \
 
 The default is `auto`: display and keyboard, option 2 in the five-second menu selects serial; an unavailable graphics console falls back to serial. The console profile also applies to the installed disk's EFI partition. Explicit `serial` and `display` remain available for diagnostic builds; do not build a second image for ordinary tests. The builder adds 96 MiB of installer RAM-root capacity for a 64 MiB ESP backup and separate scratch data. USB image size varies with the release contents. Never use a device under `/dev` as an output file.
 
+### Experimental Legacy BIOS USB installer
+
+The Eee PC 1000H requires a different, Legacy BIOS USB image. Use the
+#110 source revision and its verified workflow (linked below), not the
+older pinned historical checkout above. From its completed i386 release,
+with `TOOLS` set to the matching cross-toolchain:
+
+```bash
+CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86_usb_bios.img \
+  CROSS_TOOLS="$TOOLS" bash releasetools/x86_usbimage.sh
+```
+
+[CI #110](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51760681576) verified the separate Atom N270/2 GiB BIOS USB
+installation and installed IDE boot in QEMU; the physical machine and
+native USB drivers are still unqualified. See [Eee PC](EEE1000H.md)
+and [installation](INSTALL.md). Do not use the UEFI image on Legacy BIOS.
+
 ## 5. Check and package the output
 
 ```bash
@@ -121,7 +138,7 @@ This example covers the unified USB image. For other images, use the correspondi
 Sources: [reference workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml) and [UEFI USB builder](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/releasetools/build_minix_uefi_usb.sh).
 
 
-Latest fully verified i386 checkpoint: [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953), commit `a205a772c9cadf370f7eb378e0774d555815cc0f`, stable branch `stable/ci-2026-12-24-108`. The historical recipe above retains its original pinned Ubuntu 22.04 snapshot; for a current Ubuntu 24.04 build use the [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml).
+Latest fully verified i386 checkpoint as of 25 December 2026: [CI #110](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51760681576), commit `49265029fa11d93fb437204161e0fb4a11a0d733`, stable branch `stable/ci-2026-12-25-110`. The historical recipe above retains its original pinned Ubuntu 22.04 snapshot; for a current Ubuntu 24.04 build use the [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/49265029fa11d93fb437204161e0fb4a11a0d733/.github/workflows/minix-e2e.yml). It uses the same shell `build.sh` i386 tools/release entry points. Debian and FreeBSD host-build lanes below remain opt-in, not part of the 19-job reference run.
 
 ## Experimental native FreeBSD host build
 

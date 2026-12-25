@@ -71,3 +71,8 @@ events or a physical calibration. The component test checks exact
 console output on the host and compiles/partially links target ELF32
 and ELF64 objects in UP/SMP modes when both header trees are available.
 No PS/2 device or input service is accessed.
+
+The offline pair report also compares observed left/right button flags
+independently of coordinates. Added/removed bits describe only the supplied
+snapshots, not timed presses, releases, or input events. Sixteen ordinary
+button-pair combinations are tested.

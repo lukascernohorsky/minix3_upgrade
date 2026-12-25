@@ -168,3 +168,9 @@ else
 fi
 
 echo 'HDA offline metadata report CLI passed'
+"$report" amp 80033f3f 20 | grep -Fx 'Queried advertised index 0x20: -124 quarter dB'
+"$report" amp 80033f3f 3f | grep -Fx 'Queried advertised index 0x3f: 0 quarter dB'
+"$report" amp 00030f07 f | grep -Fx 'Queried advertised index 0xf: 32 quarter dB'
+"$report" amp 007f7f40 7f | grep -Fx 'Queried advertised index 0x7f: 8064 quarter dB'
+"$report" amp 80033f3f 40 | grep -Fx 'Queried advertised index 0x40: unavailable'
+"$report" amp 0 0 | grep -Fx 'Queried advertised index 0x0: unavailable'

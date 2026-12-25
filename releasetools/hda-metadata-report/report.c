@@ -226,7 +226,7 @@ print_converter(uint32_t cap, struct hda_format_observation group,
 }
 
 static void
-print_amp(uint32_t word)
+print_amp(uint32_t word, bool query, uint32_t index)
 {
     const struct hda_amp_metadata amp = hda_metadata_amp(word);
     const struct hda_amp_gain_bounds bounds = hda_metadata_amp_bounds(&amp);
@@ -242,6 +242,14 @@ print_amp(uint32_t word)
         puts("Nominal gain bounds: unavailable (fixed gain)");
     else
         puts("Nominal gain bounds: unavailable");
+    if (query) {
+        const struct hda_amp_gain gain = hda_metadata_amp_gain_at(&amp, index);
+        printf("Queried advertised index 0x%lx: ", (unsigned long)index);
+        if (gain.known)
+            printf("%d quarter dB\n", (int)gain.quarter_db);
+        else
+            puts("unavailable");
+    }
 }
 
 int
@@ -252,7 +260,10 @@ main(int argc, char **argv)
 
     if (argc == 3 && strcmp(argv[1], "amp") == 0 &&
         parse_word(argv[2], &first))
-        print_amp(first);
+        print_amp(first, false, 0);
+    else if (argc == 4 && strcmp(argv[1], "amp") == 0 &&
+        parse_word(argv[2], &first) && parse_word(argv[3], &second))
+        print_amp(first, true, second);
     else if (argc == 3 && strcmp(argv[1], "pin") == 0 &&
         parse_word(argv[2], &first))
         print_pin(first);
@@ -286,7 +297,7 @@ main(int argc, char **argv)
     else {
         fprintf(stderr, "usage: hda-metadata-report pin HEXWORD\n"
             "       hda-metadata-report pin-config HEXWORD\n"
-            "       hda-metadata-report amp CAP_HEXWORD\n"
+            "       hda-metadata-report amp CAP_HEXWORD [INDEX_HEXWORD]\n"
             "       hda-metadata-report format PCM_HEXWORD STREAM_HEXWORD\n"
             "       hda-metadata-report converter CAP GROUP_PCM GROUP_STREAM WIDGET_PCM WIDGET_STREAM\n"
             "       hda-metadata-report common-format FIRST_PCM FIRST_STREAM SECOND_PCM SECOND_STREAM\n"

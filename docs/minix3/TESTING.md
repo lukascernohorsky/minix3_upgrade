@@ -127,9 +127,9 @@ This checks static compilation within MINIX, C++, parallel VM, real random servi
 
 ## 6. Read the GitHub Actions results
 
-- The [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml) selects all 19 jobs on `test/full-e2e` or manual `full=true`, including extended runtime, BIOS USB and VirtIO. Ubuntu 24.04 uses a matching 4 MiB OVMF CODE/VARS pair; the first qualification attempt #107 stopped before compilation.
+- The [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/49265029fa11d93fb437204161e0fb4a11a0d733/.github/workflows/minix-e2e.yml) selects all 19 jobs on `test/full-e2e` or manual `full=true`, including extended runtime, BIOS USB and VirtIO. Ubuntu 24.04 uses a matching 4 MiB OVMF CODE/VARS pair; the first qualification attempt #107 stopped before compilation.
 - BIOS and UEFI run in parallel from one build. Other independent lanes cover USB-to-SATA, MBR, GPT R/F, installed SATA runtime, both display/keyboard checks and extended runtime. **Require each selected MINIX test lane** must pass. `skipped` is not a passing test.
-- [Reference CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) passed 19/19 at `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed all OS test lanes and acceptance, but packaging was cancelled. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) failed at the pre-build reinstall-matrix fixture (expected `OVMF_CODE.fd`/`OVMF_VARS.fd`, actual `_4M.fd` pair). Acceptance correctly failed and runtime lanes were skipped in #107. After correcting that fixture, [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) passed all 19 jobs at `a205a77`, including final acceptance and packaging, and became `stable/ci-2026-12-24-108`. Physical Eee PC and bhyve/Xen guest boot remain unverified.
+- [Reference CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) passed 19/19 at `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed all OS test lanes and acceptance, but packaging was cancelled. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) failed at the pre-build reinstall-matrix fixture (expected `OVMF_CODE.fd`/`OVMF_VARS.fd`, actual `_4M.fd` pair). Acceptance correctly failed and runtime lanes were skipped in #107. After correcting that fixture, [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) passed all 19 jobs at `a205a77`, including final acceptance and packaging, and became `stable/ci-2026-12-24-108`. [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606) then passed all 19 jobs at `490ccdc`, including experimental BIOS USB/Atom N270, both VirtIO lanes and all acceptance and packaging jobs, and became `stable/ci-2026-12-24-109` (prior stable/master reference). [CI #110](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51760681576) then passed 19/19 at 49265029 and became the current stable/master reference. Newer drafts remain unqualified by it. Physical Eee PC and bhyve/Xen guest boot remain unverified.
 - Logs are in `minix-build-diagnostics` and per-lane `minix-*-diagnostics` (e.g. `minix-boot-bios-diagnostics`, `minix-boot-uefi-diagnostics`, `minix-extended-runtime-diagnostics`). Record the first concrete failure, revision, scenario and output.
 - Physical PC verification still requires independent checks of boot, keyboard, display, SATA detection and installation followed by boot without the installation medium.
 
@@ -166,13 +166,17 @@ sh releasetools/test_offline_driver_diagnostics.sh
 sh releasetools/test_offline_driver_diagnostics.sh --amd64-tree ../minix-amd64-port
 ```
 
-This opt-in CPU-only preflight runs USB2, ACPI battery, adapter/lid, thermal, Elantech and HDA
-fixtures and the USB2 audio, ACPI battery, ACPI platform and HDA offline reports in normal
-and UBSan modes, retaining the existing i386 object gates. The optional
-native amd64 header tree is reported by revision and adds ELF64 target
-object checks. It stops at the first failing component and returns its
-status. It builds in temporary directories, invokes no hardware or VM,
-and does not qualify a native guest, physical drivers or full CI.
+The same 27-group CPU-only preflight is mandatory in the full Ubuntu CI
+harness before the build. It runs USB2, ACPI battery/adapter/lid/thermal,
+Elantech, HDA, GMA945 and Ralink metadata, USB2 audio/camera/power and HDA
+reports in normal and UBSan modes, retaining i386 object gates, raw artifact
+checksums and Eee PC operator-record validation. An explicit native amd64
+header tree adds ELF64 target object checks; without those headers, ELF64
+host fixtures are not a native target build. The preflight stops at the
+first failure. It invokes no hardware or VM and does not qualify physical
+drivers, guest boot or full release. ALE, NVMe and trace checks remain
+separate mandatory harness checks. The host-independent FreeBSD version
+predicate regression also runs here; it does not qualify a FreeBSD host.
 
 ## FreeBSD host build
 
@@ -195,3 +199,29 @@ The Elantech component in the offline preflight also executes
 `elantech-report` on illustrative fixed profiles in normal and UBSan
 modes; it checks target ELF32/ELF64 report links when headers are
 available. No touchpad or motion events are involved.
+
+The individual tools can also be exercised separately from the combined preflight:
+
+```sh
+make -C releasetools/usb2-power-report check
+sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd64-port
+GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd64-port
+```
+
+The [USB power report](../../releasetools/usb2-power-report/README.md)
+and [GMA945 report](../../releasetools/gma945-report/README.md) describe
+synthetic profiles only. These development tests do not alter the
+qualification of stable #110 or substitute for full CI on their exact
+integrated candidate.
+
+Physical Eee PC: [QA checklist](EEE1000H-QA.md).
+
+Test integrity: full CI acceptance independently requires every
+runtime lane and the image packaging plan, even when the build's
+selection output is syntactically valid but incomplete. The acceptance
+evaluator is regression-tested on synthetic results including omitted
+lanes, skipped/failed/cancelled jobs and targeted USB. BIOS installed-disk
+checks require live MFS mounts at root, /usr and /home; the UEFI USB
+installer must report bootramdisk=1. Packaging fails if any of the four
+required raw images is absent. New guest checks remain pending hosted CI;
+CI #110 remains historical verified 19/19.
