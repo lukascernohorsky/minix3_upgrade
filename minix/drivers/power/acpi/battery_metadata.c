@@ -221,3 +221,20 @@ acpi_battery_discharge_pair_rate(const struct acpi_battery_metadata *first,
     rate.known = true;
     return rate;
 }
+
+struct acpi_battery_duration
+acpi_battery_nominal_pair_discharge(const struct acpi_battery_metadata *first,
+    const struct acpi_battery_metadata *second)
+{
+    struct acpi_battery_duration value = { false, 0 };
+    struct acpi_battery_pair_rate rate =
+        acpi_battery_discharge_pair_rate(first, second);
+
+    if (!rate.known || !first->remaining.known || !second->remaining.known)
+        return value;
+    /* Two uint32_t capacities converted to seconds fit in uint64_t. */
+    value.seconds = ((uint64_t)first->remaining.value +
+        second->remaining.value) * UINT64_C(3600) / rate.milliwatts;
+    value.known = true;
+    return value;
+}
