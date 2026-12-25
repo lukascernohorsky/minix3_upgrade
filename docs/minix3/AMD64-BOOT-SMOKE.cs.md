@@ -933,3 +933,14 @@ nepodporované platformy musí zůstat zachovány, dokud nebude možné tyto
 části ověřit. Úplná knihovna musí před kvalifikací pro plné vydání projít
 nativními testy běžného životního cyklu vlákna. Plné vydání AMD64 ani
 boot nativního systému nejsou tímto testem ověřeny.
+
+## Předpoklad nativního release: přenositelné formátování libutil
+
+Test nativního SDK sestavuje produkční cíle `lib/libutil` `strpct.o`
+a `snprintb.o` pro obě třídy ELF. Ověřuje instalovanou veřejnou
+hlavičku a záznam METALOG; běžného klienta pro formátování relokovatelně
+linkuje se skutečnými objekty. Hostitelská kompatibilní knihovna
+nezávisle testuje stejný zdroj snprintb. Skutečný graf závislostí make
+generuje parser data pomocí hostitelského yacc nebo Bison; neinstaluje
+neúplný archiv libutil. Tato etapa nekvalifikuje zbytek knihovny ani
+spuštění nativního systému MINIX.
