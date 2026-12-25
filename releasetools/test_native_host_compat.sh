@@ -156,6 +156,50 @@ for machine in i386 amd64; do
             -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
             "-I$sdk/usr/include" -std=gnu99 -Wall -Wextra -Werror -O2 "$@"
     }
+    # Actual installed public page-unit contract; no native VM backend.
+    cmp "$root/sys/arch/$machine/include/vmparam.h" "$sdk/usr/include/machine/vmparam.h"
+    grep -F "./usr/include/$machine/vmparam.h " "$sdk/METALOG" >/dev/null
+    cat > "$obj/page-client.c" <<'CLIENT'
+#include <sys/types.h>
+#include <stdint.h>
+#include <machine/param.h>
+#include <machine/vmparam.h>
+#include <uvm/uvm_param.h>
+_Static_assert(PAGE_SHIFT == PGSHIFT && PAGE_SIZE == NBPG && PAGE_MASK == PGOFSET, "page aliases");
+_Static_assert(round_page((size_t)4097) == 8192 && trunc_page((size_t)4097) == 4096, "page arithmetic");
+#if defined(__LP64__)
+_Static_assert(round_page(UINT64_C(0x100000001)) == UINT64_C(0x100001000), "wide round");
+_Static_assert(trunc_page(UINT64_C(0x100000001)) == UINT64_C(0x100000000), "wide truncate");
+#endif
+int main(void)
+{
+    volatile size_t n = 4097;
+    if (round_page(n) != 8192 || trunc_page(n) != 4096) return 1;
+#if defined(__LP64__)
+    n = UINT64_C(0x100000001);
+    if (round_page(n) != UINT64_C(0x100001000) ||
+        trunc_page(n) != UINT64_C(0x100000000)) return 2;
+#endif
+    return 0;
+}
+CLIENT
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/page-client.c" -o "$obj/page-client.o"
+    "${READELF:-readelf}" -h "$obj/page-client.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
+    test -z "$("${NM:-nm}" -u "$obj/page-client.o")"
+    echo "PASS: $machine ELF$bits installed native public VM page-unit contract"
+    if [ "$machine" = amd64 ]; then
+        "${CC:-cc}" -m64 -no-pie "$obj/page-client.o" -o "$obj/page-host"
+        "$obj/page-host"
+        printf '%s\n' '#include <machine/vmparam.h>' > "$obj/page-guard.c"
+        for mode in _KERNEL _STANDALONE; do
+            if compile -D"$mode" -E "$obj/page-guard.c" > "$obj/page-guard.out" 2> "$obj/page-guard.err"; then
+                echo "Unsupported AMD64 VM mode accepted: $mode" >&2
+                exit 1
+            fi
+            grep -F 'Native amd64 kernel/standalone VM layout not qualified' "$obj/page-guard.err" >/dev/null
+        done
+        echo "PASS: AMD64 ordinary host page arithmetic and unsupported kernel/standalone guards"
+    fi
     cat > "$obj/sdk-client.c" <<'CLIENT'
 #include <stdint.h>
 #include <stdarg.h>
@@ -1053,7 +1097,7 @@ CLIENT
         echo "PASS: i386 ELF32 production nbmake libmthread archive (11 objects), ordinary attributes and pthread wrapper link"
     else
         echo "PASS: amd64 ELF64 production nbmake libmthread portable subset (3 objects), ordinary attributes and pthread wrapper link"
-        echo "LIMIT: full AMD64 libmthread needs native machine/vmparam.h, stack setup/reset and context implementation; not installed or executed"
+        echo "LIMIT: full AMD64 libmthread needs native stack setup/reset, VM and context implementation; not installed or executed"
     fi
     if [ "$machine" = amd64 ]; then
         # The selected attribute object depends only on ordinary malloc
