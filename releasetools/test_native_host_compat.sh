@@ -216,6 +216,13 @@ int main(void)
 {
     wchar_t a[16], b[16];
     char bytes[8];
+    /* Request the actual public providers through typed function addresses.
+     * Host FORTIFY wrappers or compiler builtins may otherwise lower a
+     * constant-size direct call into inline operations. The volatile
+     * pointer loads keep the ordinary calls out of line. */
+    void *(*volatile fill)(void *, int, size_t) = memset;
+    void *(*volatile copy)(void *, const void *, size_t) = memcpy;
+    void *(*volatile move)(void *, const void *, size_t) = memmove;
     const wchar_t sample[] = {L'a', 0x010d, L'Z', 0};
     if (wcscpy(a, sample) != a || wcslen(a) != 3 || wcsnlen(a, 2) != 2) return 1;
     if (wcscat(a, L"a") != a || wcsrchr(a, L'a') != a+3 || wcschr(a, 0x010d) != a+1) return 2;
@@ -226,9 +233,9 @@ int main(void)
     if (wcspbrk(a, L"Z") != a+2 || wcsstr(a, L"Za") != a+2 || wcscspn(a, L"Z") != 2 || wcsspn(a, L"a") != 1) return 7;
     if (wmemset(b, L'q', 6) != b || wmemcpy(b, sample, 4) != b || wmemchr(b, L'Z', 4) != b+2) return 8;
     if (wmemmove(b+1, b, 4) != b+1 || b[1] != L'a' || b[2] != 0x010d || b[3] != L'Z' || b[4] != 0) return 9;
-    if (memset(bytes, 'x', sizeof bytes) != bytes ||
-        memcpy(bytes, "ab", 2) != bytes ||
-        memmove(bytes+1, bytes, 2) != bytes+1 ||
+    if (fill(bytes, 'x', sizeof bytes) != bytes ||
+        copy(bytes, "ab", 2) != bytes ||
+        move(bytes+1, bytes, 2) != bytes+1 ||
         bytes[1] != 'a' || bytes[2] != 'b' || bytes[3] != 'x') return 10;
     return 0;
 }
