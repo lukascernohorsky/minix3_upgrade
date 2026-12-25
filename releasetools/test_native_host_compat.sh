@@ -111,6 +111,12 @@ int main(void) { return yyparse() != 0 || result != 42; }
 GRAMMAR
         (cd "$work"; "$YACC" ordinary.y; "${HOST_CC:-cc}" -O2 -Wall -Wextra y.tab.c -o ordinary-parser; ./ordinary-parser)
         echo "PASS: actual native NetBSD yacc host tool and ordinary generated parser"
+        mkdir "$work/m4"
+        hostmake "$work/m4" tools/m4 m4
+        test -x "$work/m4/m4"
+        printf "%s\n" "define(name,forty-two)dnl" "name" | "$work/m4/m4" > "$work/m4/result"
+        printf "%s\n" forty-two | cmp - "$work/m4/result"
+        echo "PASS: actual native NetBSD M4 host tool and ordinary macro expansion"
     fi
 
     sdk="$work/sdk-$machine"
@@ -1291,5 +1297,55 @@ LEX
         printf 'alpha 17 beta\n' | "$obj/flex-host" > "$obj/flex-output"
         printf '%s\n' word number word | cmp - "$obj/flex-output"
         echo "PASS: real generated host scanner through Flex library main and EOF"
+    fi
+    # Actual ELFToolChain generators, public headers and portable lexical object.
+    elfobj="$obj/elf"
+    mkdir "$elfobj"
+    elfmake()
+    {
+        MAKEOBJDIR="$elfobj" MAKESYSPATH="$root/share/mk" \
+            CPPFLAGS="-isystem $sdk/usr/include" \
+            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -U__linux__ -U__linux -Ulinux -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            "$nbmake" -m "$root/share/mk" -C "$root/external/bsd/elftoolchain/lib/libelf" \
+            MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+            _SRC_TOP_OBJ_="$obj" USETOOLS=no DESTDIR="$sdk" MKUNPRIVED=yes \
+            INSTALL="$work/install/xinstall" TOOL_STAT="$work/stat/stat" \
+            CC="${CC:-cc}" ACTIVE_CC="$mathcc" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" \
+            NM="${NM:-nm}" OBJCOPY="${OBJCOPY:-objcopy}" \
+            MKPIC=no MKPROFILE=no MKLINT=no MKDEBUGLIB=no TOOL_M4="$work/m4/m4" \
+            LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
+    }
+    elfmake includes
+    for header in libelf.h gelf.h; do
+        cmp "$root/external/bsd/elftoolchain/dist/libelf/$header" "$sdk/usr/include/$header"
+        grep -F "./usr/include/$header " "$sdk/METALOG" >/dev/null
+    done
+    elfmake libelf_fsize.c libelf_msize.c libelf_convert.c elf_hash.o
+    for generated in libelf_fsize.c libelf_msize.c libelf_convert.c; do
+        test -s "$elfobj/$generated"
+    done
+    test ! -e "$sdk/usr/lib/libelf.a"
+    "${READELF:-readelf}" -h "$elfobj/elf_hash.o" > "$obj/elf-header"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$obj/elf-header"
+    grep -F "$machdesc" "$obj/elf-header" >/dev/null
+    cat > "$obj/elf-hash-client.c" <<'CLIENT'
+#include <libelf.h>
+int main(void)
+{
+    if (elf_hash("") != 0 || elf_hash("foo") != 27999UL ||
+        elf_hash("bar") != 26754UL) return 1;
+    return 0;
+}
+CLIENT
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/elf-hash-client.c" -o "$obj/elf-hash-client.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/elf-hash-client.o" "$elfobj/elf_hash.o" -o "$obj/elf-hash-linked.o"
+    test -z "$("${NM:-nm}" -u "$obj/elf-hash-linked.o")"
+    "${NM:-nm}" -g -P "$obj/elf-hash-linked.o" | awk '$1=="elf_hash" && $2=="T" {ok=1} END {exit !ok}'
+    echo "PASS: $machine ELF$bits production libelf generators (3), installed headers and ordinary lexical object/client"
+    echo "LIMIT: full libelf archive remains unqualified; legacy target compilation diagnostics require separate review"
+    if [ "$machine" = amd64 ]; then
+        "${HOST_CC:-cc}" -m64 -no-pie "$obj/elf-hash-linked.o" -o "$obj/elf-hash-host"
+        "$obj/elf-hash-host"
+        echo "PASS: actual AMD64 ELF symbol-name hash through host ABI"
     fi
 done

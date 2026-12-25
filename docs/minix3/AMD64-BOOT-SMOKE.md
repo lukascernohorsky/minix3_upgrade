@@ -1028,3 +1028,18 @@ in actual ELF32 and ELF64 objects, and a wide AMD64 arithmetic example
 through the host ABI. Kernel and standalone inclusion remain explicitly
 unsupported. This is not a VM address layout, page-table or thread
 context implementation, and does not open the native release gate.
+
+## Native release prerequisite: in-tree M4 and libelf
+
+The SDK test now builds the original NetBSD host M4 through `tools/m4`
+and executes an ordinary macro expansion. It uses that real generator
+for the three production libelf C generation targets in both data models,
+installs `libelf.h` and `gelf.h`, compiles the actual lexical
+`elf_hash.o` with strict target headers and links a typed client.
+The small AMD64 symbol-name hash client runs with the host C ABI;
+no target parser or complete libelf is executed.
+
+A full production libelf archive build was attempted but remains blocked
+by legacy compiler diagnostics in the inherited library. No warnings
+were disabled and no partial libelf archive was installed. This is
+a measured build prerequisite, not a complete native system release.
