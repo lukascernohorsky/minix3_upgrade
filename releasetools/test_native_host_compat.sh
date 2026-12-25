@@ -61,7 +61,7 @@ for machine in i386 amd64; do
     # Both targets use the same host-native installer and stat utility.
     # Use the first real compatibility archive to build these host tools.
     if [ "$machine" = i386 ]; then
-        mkdir "$work/install" "$work/stat" "$work/tools"
+        mkdir "$work/install" "$work/stat" "$work/tsort" "$work/lorder" "$work/tools"
         hostmake()
         {
             hostobj=$1; dir=$2; shift 2
@@ -76,6 +76,13 @@ for machine in i386 amd64; do
         hostmake "$work/stat" tools/stat stat
         test -x "$work/install/xinstall"
         test -x "$work/stat/stat"
+        # bsd.lib.mk orders object dependencies using the native BSD
+        # tools. The host GNU tsort does not implement NetBSD's -q mode.
+        hostmake "$work/tsort" tools/tsort tsort
+        hostmake "$work/lorder" tools/lorder TOOL_SED=sed TOOL_JOIN=join \
+            TOOL_MKTEMP=mktemp NM="${NM:-nm}" HOST_BSHELL=/bin/sh lorder
+        test -x "$work/tsort/tsort"
+        test -s "$work/lorder/lorder"
     fi
 
     sdk="$work/sdk-$machine"
@@ -170,6 +177,96 @@ CLIENT
     awk '$8=="strlcpy" && $4=="FUNC" && $7!="UND" {ok=1} END {exit !ok}' "$obj/sdk-symbols"
     echo "PASS: $machine ELF$bits ordinary libc link using installed public SDK headers"
 
+    # Build and install the real production MINIX timer library using
+    # its existing Makefile and bsd.lib.mk, not a bespoke source loop.
+    timer_obj="$obj/timers"
+    mkdir "$timer_obj" "$sdk/usr/lib"
+    timermake()
+    {
+        MAKEOBJDIR="$timer_obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
+            -m "$root/share/mk" -C "$root/minix/lib/libtimers" \
+            MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+            _SRC_TOP_OBJ_="$obj" USETOOLS=no DESTDIR="$sdk" MKUNPRIVED=yes \
+            INSTALL="$work/install/xinstall" TOOL_STAT="$work/stat/stat" \
+            CC="${CC:-cc}" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" \
+            NM="${NM:-nm}" OBJCOPY="${OBJCOPY:-objcopy}" \
+            MKPIC=no MKPROFILE=no MKLINT=no \
+            LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" \
+            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            CPPFLAGS="-I$sdk/usr/include" "$@"
+    }
+    # The target's own Make policy still disables SSP; do not inherit
+    # the host compiler's default in this isolated freestanding build.
+    test "$(timermake -V USE_SSP)" = no
+    timermake libtimers.a
+    timermake libinstall
+    cmp "$timer_obj/libtimers.a" "$sdk/usr/lib/libtimers.a"
+    grep -F './usr/lib/libtimers.a ' "$sdk/METALOG" >/dev/null
+    "${AR:-ar}" t "$sdk/usr/lib/libtimers.a" | sort > "$obj/timer-members"
+    printf '%s\n' tmrs_clr.o tmrs_exp.o tmrs_set.o > "$obj/timer-expected"
+    cmp "$obj/timer-members" "$obj/timer-expected"
+    for fn in tmrs_clr tmrs_exp tmrs_set; do
+        "${READELF:-readelf}" -h "$timer_obj/$fn.o" > "$obj/timer-header"
+        grep -Eq "Class:[[:space:]]+ELF$bits" "$obj/timer-header"
+    done
+    cat > "$obj/timer-client.c" <<'CLIENT'
+#include <minix/timers.h>
+static int calls;
+static int arguments[3];
+static void record(int value)
+{
+    if (calls < 3) arguments[calls++] = value;
+}
+int main(void)
+{
+    minix_timer_t a, b, c;
+    minix_timer_t *queue = NULL;
+    clock_t old = 0, next = 0;
+    tmr_inittimer(&a);
+    tmr_inittimer(&b);
+    tmr_inittimer(&c);
+    if (tmrs_settimer(&queue, &a, 30, record, 1, &old, &next) ||
+        queue != &a || next != 30) return 1;
+    if (!tmrs_settimer(&queue, &b, 10, record, 2, &old, &next) ||
+        old != 30 || queue != &b || next != 10) return 2;
+    if (!tmrs_settimer(&queue, &c, 20, record, 3, &old, &next) ||
+        old != 10 || next != 10) return 3;
+    if (!tmrs_settimer(&queue, &a, 15, record, 1, &old, &next) ||
+        queue != &b || b.tmr_next != &a || next != 10) return 4;
+    if (!tmrs_clrtimer(&queue, &c, &old, &next) || tmr_is_set(&c) ||
+        old != 10 || next != 10) return 5;
+    if (!tmrs_exptimers(&queue, 9, &next) || calls != 0 ||
+        next != 10) return 6;
+    if (!tmrs_exptimers(&queue, 10, &next) || calls != 1 ||
+        arguments[0] != 2 || tmr_is_set(&b) || next != 15) return 7;
+    if (tmrs_exptimers(&queue, 15, &next) || queue != NULL ||
+        calls != 2 || arguments[1] != 1 || tmr_is_set(&a)) return 8;
+    return 0;
+}
+CLIENT
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/timer-client.c" -o "$obj/timer-client.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/timer-client.o" "$sdk/usr/lib/libtimers.a" \
+        -o "$obj/timer-linked.o"
+    "${NM:-nm}" -u "$obj/timer-linked.o" > "$obj/timer-undefined"
+    if [ -s "$obj/timer-undefined" ]; then
+        cat "$obj/timer-undefined" >&2
+        echo "$machine timer archive: unexpected undefined symbols" >&2
+        exit 1
+    fi
+    "${NM:-nm}" -g -P "$obj/timer-linked.o" > "$obj/timer-symbols"
+    for fn in tmrs_settimer tmrs_clrtimer tmrs_exptimers; do
+        awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/timer-symbols"
+    done
+    echo "PASS: $machine ELF$bits production nbmake libtimers archive and libinstall (3 objects)"
+    # These are ordinary caller-owned timer queues, not hardware timers.
+    # Run only the matching host C ABI with the host runtime startup.
+    if [ "$machine" = amd64 ]; then
+        "${CC:-cc}" -m64 -no-pie "$obj/timer-client.o" "$sdk/usr/lib/libtimers.a" \
+            -o "$obj/timer-host-client"
+        "$obj/timer-host-client" || { echo "timer queue semantic client status $?" >&2; exit 1; }
+        echo "PASS: amd64 libtimers ordinary queue semantics through host ABI"
+    fi
+
     # Build a portable wide-character libc archive from the real string
     # manifest, using the installed SDK instead of source public includes.
     # This is a deliberately bounded component, not a complete libc.
@@ -189,7 +286,7 @@ MAKE
     test "$(headmake sys/sys -V USE_SSP)" = no ||
         wide_fail "target SSP policy changed; qualify target runtime first"
     echo "$machine wide SDK: compiling selected providers (USE_SSP=no)"
-    mkdir "$obj/wide-objects" "$sdk/usr/lib"
+    mkdir "$obj/wide-objects"
     wide_sources="wcscat wcschr wcscpy wcslen wcsncat wcsnlen wcsncpy wcspbrk wcsrchr wcsspn wcsstr wmemchr wmemset wcslcat wcslcpy wcscspn wmemcpy wmemmove"
     set --
     for fn in $wide_sources memcpy memmove memset; do
