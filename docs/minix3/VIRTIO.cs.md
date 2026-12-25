@@ -525,3 +525,8 @@ obdélníky, překryv s nenulovou plochou a oddělené obdélníky (i dotyk
 hran). Shodná geometrie není důkazem skutečného zrcadlení. Vypnuté
 výstupy se nepočítají. Jde pouze o popisná metadata, nikoli pravidlo
 vykreslování nebo příkaz hardwaru.
+
+Inverzní diagnostická funkce absolutní osy vrací uzavřený interval
+celočíselných souřadnic odpovídajících zadanému logickému indexu.
+Některé indexy nemusí mít žádnou odpovídající souřadnici. Jde pouze
+o aritmetiku, nikoli kalibraci, pohyb ukazatele nebo vstupní událost.
