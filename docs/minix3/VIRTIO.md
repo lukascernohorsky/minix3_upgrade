@@ -518,3 +518,9 @@ ordinary temporary-file reads/writes and a controlled network peer. Do not
 benchmark writes to a raw physical disk. Record throughput, latency, CPU
 usage and correctness. Host-side register and queue fixtures do not establish
 guest performance; QEMU and bhyve runtime measurements remain necessary.
+
+The optional display pair inventory classifies unordered enabled
+rectangles as exactly coincident, overlapping with nonzero area, or
+disjoint (including touching edges). Coincident geometry is not evidence
+of actual mirroring. Disabled outputs do not participate. It is descriptive
+metadata only, not a rendering policy or hardware command.

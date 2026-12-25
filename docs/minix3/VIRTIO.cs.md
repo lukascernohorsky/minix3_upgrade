@@ -519,3 +519,9 @@ protějšku. Neprovádějte zápisový benchmark na fyzickém disku.
 Zaznamenejte propustnost, latenci, zatížení CPU a správnost výsledků.
 Hostitelské testy registrů a front samy o sobě výkon nedokládají; je nutné
 měření v QEMU a bhyve.
+
+Volitelná inventura dvojic obrazových výstupů rozlišuje přesně shodné
+obdélníky, překryv s nenulovou plochou a oddělené obdélníky (i dotyk
+hran). Shodná geometrie není důkazem skutečného zrcadlení. Vypnuté
+výstupy se nepočítají. Jde pouze o popisná metadata, nikoli pravidlo
+vykreslování nebo příkaz hardwaru.
