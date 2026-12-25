@@ -944,3 +944,16 @@ nezávisle testuje stejný zdroj snprintb. Skutečný graf závislostí make
 generuje parser data pomocí hostitelského yacc nebo Bison; neinstaluje
 neúplný archiv libutil. Tato etapa nekvalifikuje zbytek knihovny ani
 spuštění nativního systému MINIX.
+
+## Předpoklad nativního release: běhová knihovna Flex
+
+Běžný seznam cílových knihoven zahrnuje běhovou knihovnu Flex.
+Test SDK sestavuje kompletní produkční `libl.a` pro oba cíle x86
+a instaluje alias `libfl.a` původními pravidly nbmake. Ověřuje oba
+objekty ELF v archivu a záznamy METALOG. Skutečný hostitelský Flex
+vygeneruje běžný lexer slov a čísel, který se překládá s instalovanými
+cílovými hlavičkami a relokovatelně linkuje s instalovanou knihovnou.
+Nezávislé hostitelské sestavení spouští stejný zdroj prostřednictvím
+skutečné hlavní smyčky knihovny a funkce pro konec vstupu. Je potřeba
+hostitelský Flex i yacc (nebo Bison). Jde o kvalifikaci knihovny,
+nikoli spuštění nativního systému MINIX AMD64.

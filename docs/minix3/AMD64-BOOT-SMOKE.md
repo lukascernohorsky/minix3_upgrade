@@ -997,3 +997,16 @@ The real make dependency graph generates the date parser using an
 installed host yacc or Bison; it does not install an incomplete libutil
 archive. This stage does not qualify the remaining library or execute a
 native MINIX guest.
+
+## Native release prerequisite: Flex runtime
+
+The regular target library list includes the Flex runtime. The SDK
+qualification builds the complete production `libl.a` for both x86
+targets and installs its `libfl.a` alias via the original nbmake
+rules. It verifies both ELF archive members and the METALOG records.
+A real host Flex generates an ordinary word/number scanner, which
+is compiled with the installed target headers and relocatably linked
+to the installed library; the independent host build runs the same
+source through the library's main loop and EOF wrapper. Both host
+`flex` and yacc (or Bison) are required. This is library qualification,
+not execution of an AMD64 MINIX guest.

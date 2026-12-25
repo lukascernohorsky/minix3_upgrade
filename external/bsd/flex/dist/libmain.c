@@ -33,6 +33,8 @@ int
 /*ARGSUSED*/
 main(int argc, char *argv[])
 {
+	(void)argc;
+	(void)argv;
 	while (yylex() != 0)
 		continue;
 	return 0;
