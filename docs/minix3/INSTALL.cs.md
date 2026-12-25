@@ -8,9 +8,9 @@
 
 ## 1. Stažení a ověření instalačního média
 
-Pro fyzické PC s x64 UEFI i sériovou VM stáhni [`minix-usb-install-image` z CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606/artifacts/17801073152) s jednotným obrazem `minix_x86_usb.img.gz`. Pro optickou mechaniku stáhni [`minix-images`](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606/artifacts/17802472942) a vyber `minix_x86_uefi.iso.gz` (UEFI) nebo `minix_x86.iso.gz` (Legacy BIOS). Referenční běh odpovídá stabilnímu commitu `490ccdcb0e064fd5860063495665ec00a3d06b6b`. Všechny tři artefakty byly k 25. prosinci 2026 dostupné. Pokud artefakt expiroval, vyber jiný ověřený běh nebo obraz sestav podle návodu.
+Pro fyzické PC s x64 UEFI i sériovou VM stáhni [`minix-usb-install-image` z CI #110](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51760681576/artifacts/17842831303) s jednotným obrazem `minix_x86_usb.img.gz`. Pro optickou mechaniku stáhni [`minix-images`](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51760681576/artifacts/17843360568) a vyber `minix_x86_uefi.iso.gz` (UEFI) nebo `minix_x86.iso.gz` (Legacy BIOS). Referenční běh odpovídá stabilnímu commitu `49265029fa11d93fb437204161e0fb4a11a0d733`. Všechny tři artefakty byly k 25. prosinci 2026 dostupné. Pokud artefakt expiroval, vyber jiný ověřený běh nebo obraz sestav podle návodu.
 
-Pro ASUS Eee PC 1000H (Atom N270, 2 GiB, Legacy BIOS) je připraven [experimentální BIOS USB obraz](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606/artifacts/17802635366) `minix_x86_usb_bios.img.gz`. Emulovaný profil prošel, fyzický běh a instalace zatím ověřeny nebyly. Jako první jen nabootuj z USB bez instalace; použij vyhrazený prázdný SATA SSD.
+Pro ASUS Eee PC 1000H (Atom N270, 2 GiB, Legacy BIOS) je připraven [experimentální BIOS USB obraz](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51760681576/artifacts/17841588337) `minix_x86_usb_bios.img.gz`. Emulovaný profil prošel, fyzický běh a instalace zatím ověřeny nebyly. Jako první jen nabootuj z USB bez instalace; použij vyhrazený prázdný SATA SSD.
 
 Rozbal stažený ZIP. Pokud je uvnitř `.gz`, rozbal i ten. Pokud máš přímo hotový `.img` nebo `.iso`, tento krok přeskoč. **Pouhé přejmenování `.iso` na `.img` nefunguje.**
 
@@ -62,7 +62,7 @@ V MINIXu si ověř, který **celý** disk odpovídá prázdnému cíli. Pomůže
 | Čistá UEFI instalace s GPT | `setup -G /dev/c0d0` | `p0` EFI systémový oddíl, `p1` `/`, `p2` `/home`, `p3` `/usr` |
 | Legacy BIOS z BIOS ISO nebo experimentálního BIOS USB | `setup` | Řiď se nabídkou instalátoru a ověř cílový oddíl před potvrzením |
 
-Pro první instalaci na kompatibilním x64 UEFI hardwaru použij cestu ověřenou v QEMU: **UEFI USB → prázdný SATA disk s MBR**. Eee PC používá Legacy BIOS: nejdřív ověř start a vstup bez instalace, nepoužívej režimy setup určené výhradně pro UEFI. Fyzickou instalaci na Eee PC je teprve nutné kvalifikovat. CI #109 ověřilo také obě varianty přeinstalace GPT; fyzické testování GPT však zbývá. GPT instalační profil má navíc limit kapacity 2³¹−1 sektorů po 512 B, přibližně 1 TiB; nejde o limit formátu GPT obecně. UEFI může fungovat s MBR i GPT, pokud je přítomný použitelný EFI systémový oddíl.
+Pro první instalaci na kompatibilním x64 UEFI hardwaru použij cestu ověřenou v QEMU: **UEFI USB → prázdný SATA disk s MBR**. Eee PC používá Legacy BIOS: nejdřív ověř start a vstup bez instalace, nepoužívej režimy setup určené výhradně pro UEFI. Fyzickou instalaci na Eee PC je teprve nutné kvalifikovat. CI #110 ověřilo také obě varianty přeinstalace GPT; fyzické testování GPT však zbývá. GPT instalační profil má navíc limit kapacity 2³¹−1 sektorů po 512 B, přibližně 1 TiB; nejde o limit formátu GPT obecně. UEFI může fungovat s MBR i GPT, pokud je přítomný použitelný EFI systémový oddíl.
 
 1. Nabootuj z instalačního obrazu odpovídajícího režimu firmware. Pro nativní UEFI postupy u příkazu z tabulky dosaď pouze skutečně potvrzený cíl. Jako argument nedávej zařízení oddílu, např. `/dev/c0d0p0s0`.
 2. Přečti varování, zkontroluj disk a zadej přesné jméno zařízení pouze tehdy, když souhlasí. Projdi nabídky velikostí a instalaci sad. Pokud instalátor odmítne neprázdný nebo připojený disk, **neobcházej ochranu**.
@@ -79,3 +79,5 @@ Pro první instalaci na kompatibilním x64 UEFI hardwaru použij cestu ověřeno
 4. Po dokončení ověř boot bez média, mounty a podle volby i zachování nebo odstranění vlastního kontrolního souboru v `/home`. Při selhání aktualizace EFI oddílu nezaměňuj případnou obnovu původního EFI za obnovu systému a dat.
 
 Instalátor má ve sjednoceném obrazu 96 MiB dodatečného RAM-root prostoru pro úplnou 64MiB zálohu EFI oddílu a dočasná data; nenahrazuje vlastní zálohu na jiném zařízení. Pokud závěrečné odpojení souborových systémů opakovaně hlásí `Device busy`, instalátor ukončí operaci s chybou a nedokončí publikaci EFI. Neodpojuj oddíly násilně.
+
+Pro postupné fyzické ověření startu a instalace použij [QA checklist Eee PC](EEE1000H-QA.cs.md).
