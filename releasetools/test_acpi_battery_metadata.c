@@ -12,6 +12,7 @@ main(void)
     struct acpi_battery_observations other_observations;
     struct acpi_battery_energy_pair pair;
     struct acpi_battery_duration duration;
+    struct acpi_battery_pair_rate pair_rate;
     struct acpi_battery_capacity_ratio ratio;
     struct acpi_battery_power_magnitude power;
 
@@ -249,6 +250,43 @@ main(void)
     assert(!acpi_battery_energy_pair_summary(&battery, &battery).known);
     assert(!acpi_battery_energy_pair_summary(&battery, NULL).known);
     assert(!acpi_battery_energy_pair_summary(NULL, &battery).known);
+
+    observations = (struct acpi_battery_observations){0, 1, 50000, 40000, 12000, 11200};
+    other_observations = (struct acpi_battery_observations){0, 1, 20000, 5000, 3000, 7400};
+    battery = acpi_battery_normalize(&observations);
+    second = acpi_battery_normalize(&other_observations);
+    pair_rate = acpi_battery_discharge_pair_rate(&battery, &second);
+    assert(pair_rate.known && pair_rate.milliwatts == 15000);
+    pair_rate = acpi_battery_discharge_pair_rate(&second, &battery);
+    assert(pair_rate.known && pair_rate.milliwatts == 15000);
+    /* Rate is independently sampled and does not require capacity data. */
+    other_observations.last_full = other_observations.remaining = UINT32_MAX;
+    second = acpi_battery_normalize(&other_observations);
+    assert(acpi_battery_discharge_pair_rate(&battery, &second).milliwatts == 15000);
+    /* Valid high rates retain the full-width sum. */
+    observations.present_rate = other_observations.present_rate = UINT32_C(0x7fffffff);
+    battery = acpi_battery_normalize(&observations);
+    second = acpi_battery_normalize(&other_observations);
+    assert(acpi_battery_discharge_pair_rate(&battery, &second).milliwatts == UINT64_C(4294967294));
+    other_observations.state = 2;
+    second = acpi_battery_normalize(&other_observations);
+    assert(!acpi_battery_discharge_pair_rate(&battery, &second).known);
+    other_observations.state = 0;
+    second = acpi_battery_normalize(&other_observations);
+    assert(!acpi_battery_discharge_pair_rate(&battery, &second).known);
+    other_observations.state = 1;
+    other_observations.present_rate = 0;
+    second = acpi_battery_normalize(&other_observations);
+    assert(!acpi_battery_discharge_pair_rate(&battery, &second).known);
+    other_observations.present_rate = UINT32_MAX;
+    second = acpi_battery_normalize(&other_observations);
+    assert(!acpi_battery_discharge_pair_rate(&battery, &second).known);
+    other_observations.present_rate = 3000;
+    other_observations.power_unit = 1;
+    second = acpi_battery_normalize(&other_observations);
+    assert(!acpi_battery_discharge_pair_rate(&battery, &second).known);
+    assert(!acpi_battery_discharge_pair_rate(&battery, &battery).known);
+    assert(!acpi_battery_discharge_pair_rate(&battery, NULL).known);
 
     puts("ACPI battery ordinary observations, nominal estimates, ratio, power magnitude and weighted energy pair passed");
     return 0;
