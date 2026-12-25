@@ -20,3 +20,8 @@ establish an absolute temperature. Neither adapter nor lid state implies
 battery presence, sleep, charging, or thermal policy.
 See the [power status](../../minix/drivers/power/acpi/POWER-STATUS-METADATA.md)
 and [thermal](../../minix/drivers/power/acpi/THERMAL-METADATA.md) notes.
+
+Optional `--change` after the profile displays the signed temperature
+difference between two synthetic absolute observations, or unknown if
+either observation lacks that basis. No trip comparison, measured trend
+or control action is performed.

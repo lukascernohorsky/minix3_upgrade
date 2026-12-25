@@ -27,4 +27,14 @@ struct acpi_thermal_metadata {
 struct acpi_thermal_metadata acpi_thermal_normalize(
     struct acpi_temperature_observation observation);
 
+/* Difference of two independently supplied absolute observations only.
+ * Zero change is distinct from unknown; no trend or trip policy. */
+struct acpi_temperature_change {
+    bool known;
+    int64_t tenths_celsius;
+};
+struct acpi_temperature_change acpi_thermal_change(
+    struct acpi_temperature_observation earlier,
+    struct acpi_temperature_observation later);
+
 #endif
