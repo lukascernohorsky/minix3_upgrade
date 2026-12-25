@@ -13,11 +13,6 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
 command -v "${FLEX:-flex}" >/dev/null 2>&1 || { echo "Native host flex required for scanner fixture" >&2; exit 1; }
-if [ -z "${YACC:-}" ]; then
-    if command -v yacc >/dev/null 2>&1; then YACC=yacc;
-    elif command -v bison >/dev/null 2>&1; then YACC="bison -y";
-    else echo "Native host yacc or bison required by libutil" >&2; exit 1; fi
-fi
 cat > "$work/client.c" <<'CLIENT'
 #include "nbtool_config.h"
 #include <cdbr.h>
@@ -89,6 +84,33 @@ for machine in i386 amd64; do
             TOOL_MKTEMP=mktemp NM="${NM:-nm}" HOST_BSHELL=/bin/sh lorder
         test -x "$work/tsort/tsort"
         test -s "$work/lorder/lorder"
+        mkdir "$work/yacc"
+        hostmake "$work/yacc" tools/yacc yacc
+        test -x "$work/yacc/yacc"
+        YACC="$work/yacc/yacc"
+        cat > "$work/ordinary.y" <<'GRAMMAR'
+%{
+#include <stdio.h>
+static int result;
+int yylex(void);
+void yyerror(const char *s);
+%}
+%token NUMBER
+%%
+expr : NUMBER '+' NUMBER { result = $1 + $3; } ;
+%%
+int yylex(void) {
+    static int i;
+    if (i++ == 0) { yylval = 19; return NUMBER; }
+    if (i == 2) return '+';
+    if (i == 3) { yylval = 23; return NUMBER; }
+    return 0;
+}
+void yyerror(const char *s) { (void)s; }
+int main(void) { return yyparse() != 0 || result != 42; }
+GRAMMAR
+        (cd "$work"; "$YACC" ordinary.y; "${HOST_CC:-cc}" -O2 -Wall -Wextra y.tab.c -o ordinary-parser; ./ordinary-parser)
+        echo "PASS: actual native NetBSD yacc host tool and ordinary generated parser"
     fi
 
     sdk="$work/sdk-$machine"
