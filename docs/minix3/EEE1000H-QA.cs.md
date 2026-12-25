@@ -1,0 +1,89 @@
+# Fyzické ověření ASUS Eee PC 1000H
+
+[English](EEE1000H-QA.md) | **Čeština**
+
+Stav: **TEST NA FYZICKÉM STROJI ZATÍM NEPROBĚHL**. Referenční stable i386:
+[CI #110](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51760681576)
+(19/19), commit `49265029fa11d93fb437204161e0fb4a11a0d733`.
+Použij [BIOS USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51760681576/artifacts/17841588337),
+nikoli x64 UEFI. Profil Atom N270/2 GiB prošel emulací; skutečný
+hardware tím ověřen není. Stáhni artefakt před expirací na GitHubu nebo
+použij novější ověřený stable obraz.
+
+## A. Pouze start, bez instalace
+
+1. Zaznamenej datum, CI/commit, verzi BIOSu, RAM (2 GiB), skutečný režim
+   řadiče a velikost disku. Neměň firmware ani režim SATA. Ze stávajícího
+   systému lze získat lokální inventuru `lspci -nn`, `lsusb` (Linux)
+   nebo `pciconf -lv`, `usbconfig list` (FreeBSD 15.2-RELEASE nebo
+   novější); před sdílením odstraň sériová čísla a MAC adresy.
+2. Rozbal `minix_x86_usb_bios.img.gz` a porovnej SHA-256 raw obrazu
+   s odpovídajícím řádkem v `SHA256SUMS.raw`. Použij prázdnou USB flashku,
+   nezávisle ověř model a velikost, důvěryhodným nástrojem zapiš raw obraz
+   na celé USB a ověř zápis. Vybraná flashka se tím smaže. Pokud možno
+   odpoj ostatní disky.
+3. Na Eee zvol Legacy BIOS USB. Ne x64 UEFI. Vyber skutečný režim řadiče
+   v menu (IDE kompatibilní režim byl ověřen v QEMU; fyzické AHCI zatím ne).
+4. Ověř obraz, vestavěnou klávesnici, přihlášení root a příkazy:
+
+   ```sh
+   id -u
+   uname -a
+   sysctl -n hw.ncpuonline
+   mount
+   ```
+
+   Očekáváme UID 0 a MINIX i386; zaznamenej skutečný počet CPU (1/2),
+   připojení RAM-root a zařízení. Nespouštěj `setup` ani neměň oddíly.
+   Při selhání vyfoť poslední viditelnou zprávu a zaznamenej etapu.
+
+## B. Výslovně schválená instalace na prázdný SATA SSD
+
+Pokračuj až po úspěchu A a po výslovném potvrzení, že samostatné prázdné
+SSD lze smazat. Žádná existující data ani další připojené disky. Zkontroluj
+seznam disků v instalátoru a skutečnou kapacitu; nepředpokládej číslo
+zařízení. Při nejasnostech skonči.
+
+Nabootuj ověřené BIOS USB a použij nativní menu `setup`, nikoliv volby
+určené pouze pro UEFI (`-E`, `-G`, `-U`). Postupuj podle
+[návodu k instalaci](INSTALL.cs.md). Zaznamenej vybraný disk/oddíl
+a varování. Před vyjmutím USB normálně vypni počítač dokumentovaným postupem.
+
+## C. Samostatný start z SSD a zachování dat
+
+Po vypnutí odpoj USB a nastartuj jen z SSD. Zopakuj příkazy z A; příkazem
+`mount` ověř, že root, /usr a /home jsou na zamýšleném SSD, ne na USB
+nebo RAM-rootu. Jen na nově instalovaném samostatném SSD vytvoř novou
+QA složku (pokud už existuje, skonči):
+
+```sh
+mkdir /home/minix-qa-110
+printf '%s\n' 'MINIX Eee QA #110' > /home/minix-qa-110/marker
+cat /home/minix-qa-110/marker
+cksum /home/minix-qa-110/marker
+sync
+shutdown -r now
+```
+
+Po restartu pouze z SSD zopakuj `cat` a `cksum`, porovnej s původním.
+Ve výchozím testu neprováděj přeinstalaci ani formátování.
+
+## D. Zachování zdrojového USB a evidence
+
+Porovnej SHA-256 původního raw souboru před/po testu. Při čtení fyzické
+USB flashky porovnávej jen prefix odpovídající původní délce raw obrazu,
+ne celý větší disk. Neprovedený readback označ NEPROVEDENO. Historická
+UEFI reinstalační ověření nepotvrzují fyzický BIOS reinstall.
+
+| Etapa | Výsledek (PROŠLO / SELHALO / NEPROVEDENO) | Evidence |
+| --- | --- | --- |
+| Kontrolní součet a zápis USB | NEPROVEDENO | |
+| BIOS boot, obraz, klávesnice | NEPROVEDENO | |
+| Root login, i386, RAM-root | NEPROVEDENO | |
+| Výslovně schválená instalace na prázdné SSD | NEPROVEDENO | |
+| Start pouze z SSD a správné mounty | NEPROVEDENO | |
+| Obsah a součet značky po restartu | NEPROVEDENO | |
+| Zachování zdrojového USB | NEPROVEDENO | |
+
+Další kvalifikace USB HID, sítě, zvuku a touchpadu vyžaduje samostatné
+schválené fyzické testy; samotná inventura nedokazuje funkčnost.
