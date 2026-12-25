@@ -1043,3 +1043,9 @@ A full production libelf archive build was attempted but remains blocked
 by legacy compiler diagnostics in the inherited library. No warnings
 were disabled and no partial libelf archive was installed. This is
 a measured build prerequisite, not a complete native system release.
+
+Host SDK checks require successful tool invocation before checking its output.
+An empty undefined-symbol list is valid only when the symbol reader succeeds;
+a failed reader or partial output cannot qualify the object. The standalone
+capture regression exercises successful empty and nonempty output and failure.
+This is a test-integrity check, not a native AMD64 operating-system release.

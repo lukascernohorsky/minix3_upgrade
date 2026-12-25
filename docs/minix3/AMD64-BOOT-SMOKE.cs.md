@@ -988,3 +988,9 @@ hostitelské ABI C; cílový parser ani celá knihovna se nespouštějí.
 blokují diagnostiky kompilátoru v převzaté knihovně. Varování nebyla
 potlačena a neúplný archiv nebyl instalován. Jde o předpoklad sestavení,
 nikoli úplné nativní vydání systému.
+
+Kontroly host SDK vyžadují úspěšný návrat nástroje před hodnocením výstupu.
+Prázdný seznam nedefinovaných symbolů je platný pouze při úspěchu čtečky;
+selhání či částečný výstup nemohou objekt kvalifikovat. Samostatný regresní
+test ověřuje prázdný i neprázdný výstup a selhání. Jde o kontrolu testů,
+nikoli o kvalifikaci kompletního nativního AMD64 systému.
