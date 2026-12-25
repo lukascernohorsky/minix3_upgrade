@@ -11,7 +11,7 @@ The long-term goal is two native builds from one source tree:
 | Selection | Build machine / architecture | Kernel and services | Qualification |
 |---|---|---|---|
 | 32 | i386 / i386 | ELF32, 32-bit x86 | Existing development target; keep all current CI tests |
-| 64 | amd64 / x86_64 | ELF64, native 64-bit x86 | Port not yet implemented; selection stops before building |
+| 64 | amd64 / x86_64 | ELF64, native 64-bit x86 | Partial port and isolated qualification; full build selection still stops before building |
 
 The ASUS Eee PC 1000H with Atom N270 uses the 32-bit build. The existing
 x64 EFI loader runs as a 64-bit firmware program but loads an ELF32 MINIX
@@ -33,8 +33,10 @@ sh build.sh -U -u -m i386 -a i386 -O ../obj.i386 \
 ```
 
 The architecture is selected explicitly (the `-a` argument is usually
-deduced from `-m`). The amd64 port is developed on the separate
-`arch/x86_64` branch, not on the active i386 driver/integration branch.
+deduced from `-m`). The amd64 port is developed separately from i386.
+The original `arch/x86_64` branch is historical; the active draft stack
+follows `arch/x86_64-night-2026-12-24` with tests on
+`tests/minix-amd64-clang-*`.
 The following command is a readiness check, not a 64-bit build:
 
 ```sh
@@ -48,19 +50,28 @@ the plan is to build in separate object, destination, tools and release
 directories (for example `-O ../obj.amd64 -D ../obj.amd64/destdir.amd64
 -T ../obj.amd64/tools -R ../obj.amd64/releasedir`). Keep the existing i386
 image names; reserve `minix_x86_64` for validated ELF64 releases.
-The isolated `arch/x86_64` workflow only checks the development contract
-and the selected target readiness; it does not start the existing i386
-end-to-end workflow or claim a native 64-bit release.
+The isolated architecture workflow qualifies the development contract and
+known EFI payload, while the separate native x86 Clang host-toolchain
+workflow builds selected native SDK components and host cross-tools.
+Neither qualifies the full native AMD64 release. See the
+[verified experimental status](AMD64-BOOT-SMOKE.md).
 
 ## What must be ported
 
+At the #411 draft, the explicit `build.sh` readiness check still reports
+five missing inputs: the native kernel `Makefile.inc` and `kernel.lds`,
+the native VM `pagetable.h`, native MINIX `ipcconst.h`, and the native
+libc syscall `sys/Makefile.inc`. The existing libsys/libc manifests and
+machine-header directory do not qualify their complete implementations.
+The readiness gate remains in effect.
+
 Source inspection in `test/full-e2e` at commit
 [`cd7c692`](https://github.com/lukascernohorsky/minix3_upgrade/tree/cd7c6920fc27a23267151e4fa43a151d99d4845e)
-shows that MINIX-specific kernel, VM, libc/libsys and machine headers
-currently have i386 and ARM implementations, not x86_64. The NetBSD
+showed that MINIX-specific kernel, VM, libc/libsys and machine headers
+at that historical checkpoint had i386 and ARM implementations, not x86_64. The NetBSD
 userland tree contains some x86_64 libc routines, and build.sh knows the
-NetBSD amd64/x86_64 machine pair, but `sys/arch/amd64` is absent and
-the MINIX toolchain naming explicitly uses elf32. These inherited pieces
+NetBSD amd64/x86_64 machine pair, but `sys/arch/amd64` was absent and
+the MINIX toolchain naming explicitly used elf32. These inherited pieces
 are a useful starting point, not a buildable native port.
 
 The IPC envelope is explicitly defined as 64 bytes, with an 8-byte header
@@ -79,6 +90,10 @@ guest or multilib runtime required. For example:
 | mess_9 | 56 B | 80 B |
 | mess_10 | 56 B | 56 B |
 | mess_vmmcp_reply | 56 B | 56 B |
+
+The following paragraphs record the historical qualification stages.
+The current production size census is 256/256 i386 and 249/256 AMD64,
+with seven oversized payloads; replacement-layout proposals are not activated.
 
 The first incremental migration reuses reserved payload space in five
 structures for native-width pointers and longs. LP64 alignment is explicit
