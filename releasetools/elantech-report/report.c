@@ -62,6 +62,7 @@ main(int argc, char **argv)
     struct elantech_legacy_identity id;
     struct elantech_legacy_sample first, second;
     struct elantech_legacy_displacement d;
+    struct elantech_legacy_button_difference buttons;
     size_t i;
     if (argc == 2 && !strcmp(argv[1], "--help")) {
         usage(stdout);
@@ -93,6 +94,10 @@ main(int argc, char **argv)
         printf("Calibrated pair difference: %ld,%ld\n", (long)d.dx, (long)d.dy);
     else
         puts("Calibrated pair difference: unavailable");
+    if (!elantech_legacy_compare_buttons(&first, &second, &buttons))
+        return 1;
+    printf("Button observation difference: added=0x%02x, removed=0x%02x\n",
+        (unsigned)buttons.added, (unsigned)buttons.removed);
     puts("Synthetic observations only; not measured hardware, a motion event or physical distance.");
     return ferror(stdout) ? 1 : 0;
 }

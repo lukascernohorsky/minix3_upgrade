@@ -14,6 +14,7 @@ Second: position, fingers=1, left=released, right=released
 Second raw position: 1060,914
 Second calibrated position: 65535,0
 Calibrated pair difference: 32767,-32768
+Button observation difference: added=0x00, removed=0x01
 Synthetic observations only; not measured hardware, a motion event or physical distance." ]
 done
 [ "$("$report" scroll)" = 'Illustrative Elantech profile: scroll
@@ -27,6 +28,7 @@ Second raw position: unavailable
 Second calibrated position: unavailable
 Second raw scroll sample: 53
 Calibrated pair difference: unavailable
+Button observation difference: added=0x00, removed=0x01
 Synthetic observations only; not measured hardware, a motion event or physical distance.' ]
 [ "$("$report" --help)" = 'Usage: elantech-report old|new|scroll' ]
 if "$report" other >/dev/null 2>&1; then exit 1; else [ "$?" -eq 2 ]; fi
