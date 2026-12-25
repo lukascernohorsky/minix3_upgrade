@@ -1057,3 +1057,11 @@ division imports and explicitly referenced shift, multiply, compare, count and
 quotient/remainder providers, and requires a link with no undefined symbols.
 On a compatible x86-64 build host the host-ABI probe additionally executes
 expected-value arithmetic cases; this is not boot or execution of MINIX.
+
+The next arithmetic qualification expands the selected non-trapping family to
+28 ELF32 and 32 ELF64 manifest-selected objects. It compares exact archive
+members, links the **whole** archive (not merely referenced objects), checks all
+expected symbols and requires zero undefined symbols before host execution.
+The host AMD64 expected-value cases include the ordinary 32-, 64- and 128-bit
+integer functions. The production libc archive, target Clang lane and native
+guest are separate qualifications.
