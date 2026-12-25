@@ -39,6 +39,18 @@ bool gma945_linear_geometry(uint32_t width, uint32_t height,
     uint8_t bits_per_pixel, uint32_t stride_bytes,
     struct gma945_linear_geometry *out);
 
+/* Rectangular subset of a supplied synthetic linear surface. The extent
+ * from first_byte to end_byte excludes the final row's trailing padding
+ * but includes the gaps between rows. pixel_bytes counts only pixels.
+ * Values are arithmetic descriptions, never memory access instructions.
+ */
+struct gma945_linear_region {
+    uint64_t row_bytes, pixel_bytes, first_byte, end_byte;
+};
+bool gma945_linear_region(const struct gma945_linear_geometry *geometry,
+    uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+    struct gma945_linear_region *out);
+
 enum gma945_pixel_format {
     GMA945_PIXEL_RGB565,
     GMA945_PIXEL_XRGB8888

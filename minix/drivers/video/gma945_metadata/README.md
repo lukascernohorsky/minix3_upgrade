@@ -66,3 +66,12 @@ the nearest 8-bit value, ignoring bits outside the color masks. Every
 RGB565 word can be unpacked and re-packed without changing its logical
 16-bit value; XRGB8888's three color components are exact. No framebuffer
 access or memory byte-order inference is performed.
+
+The separate `gma945_linear_region` helper describes the row size, pixel
+byte count and half-open byte extent of a rectangular subset of a
+synthetic linear surface. The rectangle must fit the supplied geometry
+and the surface must have valid dimensions and stride. The extent
+includes intermediate row gaps, but excludes final-row trailing padding;
+it is not a contiguous pixel byte count. These quantities are expressed
+as 64-bit arithmetic on either CPU data model, and are not memory
+addresses or authorization to allocate, map or access a framebuffer.
