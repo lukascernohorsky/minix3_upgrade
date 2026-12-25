@@ -190,6 +190,32 @@ main(void)
         assert(bounds.known && bounds.min_quarter_db == -8192 && bounds.max_quarter_db == 8064);
     }
     {
+        struct hda_amp_metadata amp = hda_metadata_amp(0x80033f3fU);
+        struct hda_amp_gain gain;
+        uint32_t index;
+        gain = hda_metadata_amp_gain_at(&amp, 0);
+        assert(gain.known && gain.quarter_db == -252);
+        gain = hda_metadata_amp_gain_at(&amp, 32);
+        assert(gain.known && gain.quarter_db == -124);
+        gain = hda_metadata_amp_gain_at(&amp, 63);
+        assert(gain.known && gain.quarter_db == 0);
+        assert(!hda_metadata_amp_gain_at(&amp, 64).known);
+        amp = hda_metadata_amp(0x00030f07U);
+        gain = hda_metadata_amp_gain_at(&amp, 7);
+        assert(gain.known && gain.quarter_db == 0);
+        gain = hda_metadata_amp_gain_at(&amp, 15);
+        assert(gain.known && gain.quarter_db == 32);
+        amp = hda_metadata_amp(0x007f7f40U);
+        for (index = 0; index < 128; index++) {
+            gain = hda_metadata_amp_gain_at(&amp, index);
+            assert(gain.known && gain.quarter_db == ((int)index - 64) * 128);
+        }
+        assert(!hda_metadata_amp_gain_at(&amp, 128).known);
+        amp = hda_metadata_amp(0);
+        assert(!hda_metadata_amp_gain_at(&amp, 0).known);
+        assert(!hda_metadata_amp_gain_at(NULL, 0).known);
+    }
+    {
         const struct hda_amp_observation group = {true, 0x80033f3fU};
         const struct hda_amp_observation widget = {true, 0x00010f00U};
         const struct hda_amp_observation absent = {false, 0};
