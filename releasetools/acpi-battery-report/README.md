@@ -26,3 +26,7 @@ positive known rates also report the summed observed discharge rate in mW.
 Idle, charging, mixed units and unavailable rates are not combined. Known zero differs from unknown. These are
 illustrative estimates, not measured battery life or decisions about
 charging. See [battery metadata](../../minix/drivers/power/acpi/BATTERY-METADATA.md).
+
+The pair-draining profile also displays a nominal aggregate discharge
+duration (10800 seconds for the illustrative 45000 mWh and 15000 mW).
+This arithmetic does not predict actual runtime or simultaneous depletion.

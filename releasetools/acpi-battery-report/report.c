@@ -56,6 +56,7 @@ show_pair(bool mixed, bool draining)
     struct acpi_battery_energy_pair pair = acpi_battery_energy_pair_summary(&first, &second);
 
     struct acpi_battery_pair_rate rate = acpi_battery_discharge_pair_rate(&first, &second);
+    struct acpi_battery_duration duration = acpi_battery_nominal_pair_discharge(&first, &second);
 
     printf("Illustrative ACPI battery profile: %s\n", mixed ? "pair-mixed" : draining ? "pair-draining" : "pair");
     printf("Pack A capacity/rate units: %s\n", unit_name(first.unit));
@@ -70,6 +71,7 @@ show_pair(bool mixed, bool draining)
     value("Combined remaining energy (mWh)", pair.known, pair.remaining_mwh);
     value("Energy-weighted remaining/full (%)", pair.known, pair.percent);
     value("Combined observed discharge rate (mW)", rate.known, rate.milliwatts);
+    value("Nominal aggregate discharge (s)", duration.known, duration.seconds);
     puts("Synthetic independent pack snapshots only; not measured hardware, runtime or power policy.");
     return ferror(stdout) ? 1 : 0;
 }

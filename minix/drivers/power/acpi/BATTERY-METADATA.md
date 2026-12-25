@@ -109,3 +109,10 @@ Capacity observations are not required for this sampled rate. The caller
 must establish distinct pack identities and simultaneous sampling. It does
 not estimate system runtime, account for energy conversion losses or
 regulate charging; other power states and mixed units yield unknown.
+
+`acpi_battery_nominal_pair_discharge` additionally divides summed known
+remaining energy (mWh) by the positive aggregate discharge rate (mW),
+converting to seconds with integer truncation. Unknown remaining energy,
+incomparable units or inactive packs produce an unknown result. This
+constant aggregate-rate arithmetic is not actual remaining runtime or
+a prediction of simultaneous depletion.
