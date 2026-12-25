@@ -143,7 +143,7 @@ This checks static compilation within MINIX, C++, parallel VM, real random servi
    sudo sh releasetools/boot_minix_bhyve.sh minix_x86_uefi.img /path/to/BHYVE_UEFI.fd 2 ahci-hd
    ```
 
-   See [bhyve(8)](https://man.freebsd.org/cgi/man.cgi?apropos=0&manpath=FreeBSD+15.0-RELEASE&query=bhyve&sektion=8).
+   See [bhyve(8)](https://man.freebsd.org/cgi/man.cgi?apropos=0&query=bhyve&sektion=8).
 3. **Xen HVM**: first use emulated IDE with SeaBIOS, then AHCI with OVMF, matching the image and guest controller configuration. The generator makes a private writable copy, no network adapters or passthrough, and a loopback-only VNC console. It does not start a domain:
 
    ```sh
@@ -176,7 +176,7 @@ and does not qualify a native guest, physical drivers or full CI.
 
 ## FreeBSD host build
 
-The independent experimental i386 build on FreeBSD 15.1 amd64 is
+The independent experimental i386 build on FreeBSD 15.2-RELEASE amd64 is
 described in [BUILD](BUILD.md#experimental-native-freebsd-host-build).
 It is opt-in and does not change the qualified 19-job Ubuntu reference
 or establish FreeBSD host build success before real execution.
