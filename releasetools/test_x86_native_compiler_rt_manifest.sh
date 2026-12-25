@@ -115,6 +115,55 @@ MAKE
     sort "$work/members" > "$work/members.sorted"
     sort "$work/expected" > "$work/expected.sorted"
     cmp "$work/members.sorted" "$work/expected.sorted"
+    qualified_archive="$work/libcompiler-rt.$bits.a"
+    # Also exercise production bsd.lib.mk with the real compiler-rt fragment
+    # and its per-source flags for the freestanding host cross compiler.
+    # Preserve the separate native MINIX Clang/binutils qualification path.
+    if test -z "${X86_TARGET_CLANG:-}" && test -z "${X86_BINUTILS64:-}"; then
+        case "$bits" in 32) machine_name=i386;; 64) machine_name=amd64;; esac
+        make_src="$work/bsd-src$bits"
+        make_obj="$work/bsd-obj$bits"
+        mkdir "$make_src" "$make_obj"
+        cat > "$make_src/Makefile" <<MAKE
+LIB=compiler-rt-arithmetic-sdk
+LIBC_MACHINE_ARCH=$model
+LIBC_MACHINE_CPU=$model
+MACHINE_ARCH=$model
+MACHINE_CPU=$model
+HAVE_LIBGCC_EH=yes
+MKPROFILE=no
+__MINIX=yes
+.include <bsd.own.mk>
+.include "$root/lib/libc/compiler_rt/Makefile.inc"
+WANT=$common $extra
+QUALIFIED_SRCS:=
+.for f in \${WANT}
+QUALIFIED_SRCS:= \${QUALIFIED_SRCS} \${SRCS:M\${f}.c} \${SRCS:M\${f}.S}
+.endfor
+SRCS:= \${QUALIFIED_SRCS}
+.include <bsd.lib.mk>
+MAKE
+        MAKEOBJDIR="$make_obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
+            -m "$root/share/mk" -C "$make_src" MACHINE="$machine_name" \
+            MACHINE_ARCH="$model" NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$make_obj" \
+            USETOOLS=no MKUNPRIVED=yes CC="${CC:-cc}" AR="$target_ar" \
+            RANLIB="$target_ranlib" NM="${NM:-nm}" MKPIC=no MKPROFILE=no MKLINT=no \
+            LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
+            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            AFLAGS="-m$bits -ffreestanding -fno-pic -fno-pie -D__minix -D__NetBSD__ -D_MINIX" \
+            CPPFLAGS="-I$work/inc$bits -I$root/minix/include -I$root/include -I$root/sys -I$root/$directory -isystem $builtin" \
+            libcompiler-rt-arithmetic-sdk.a
+        qualified_archive="$make_obj/libcompiler-rt-arithmetic-sdk.a"
+        "$target_ar" t "$qualified_archive" > "$work/bsd-members"
+        sort "$work/bsd-members" > "$work/bsd-members.sorted"
+        cmp "$work/expected.sorted" "$work/bsd-members.sorted"
+        for stem in $common $extra; do
+            "${READELF:-readelf}" -h "$make_obj/$stem.o" > "$work/bsd-header"
+            grep -Eq "Class:[[:space:]]+ELF$bits" "$work/bsd-header"
+            grep -Eq "Machine:[[:space:]]+$machine" "$work/bsd-header"
+        done
+        echo "PASS: ELF$bits production bsd.lib.mk static archive ($expected objects)"
+    fi
     cat > "$work/client.c" <<'CLIENT'
 #if TEST_BITS == 32
 typedef long long signed_wide;
@@ -217,7 +266,7 @@ CLIENT
     for sym in "__div${suffix}3" "__mod${suffix}3" "__udiv${suffix}3" "__umod${suffix}3"; do
         awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END{exit !ok}' "$work/imports"
     done
-    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$work/libcompiler-rt.$bits.a" --no-whole-archive -o "$work/linked.$bits.o"
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$qualified_archive" --no-whole-archive -o "$work/linked.$bits.o"
     "${NM:-nm}" -g -P "$work/linked.$bits.o" > "$work/symbols"
     for sym in "__div${suffix}3" "__mod${suffix}3" "__udiv${suffix}3" "__umod${suffix}3"; do
         awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END{exit !ok}' "$work/symbols"

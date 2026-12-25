@@ -1008,3 +1008,11 @@ celý archiv, kontroluje všechny očekávané symboly a žádné nedefinované 
 Hostitelský AMD64 test ověřuje výsledky běžných 32-, 64- a 128bitových výpočtů.
 Produkční archiv libc, cílový Clang a nativní hostovaný MINIX zůstávají
 samostatnými kvalifikačními kroky.
+
+Hostitelská kvalifikace cross-kompilátoru nově sestavuje vybraný aritmetický
+archiv také skutečným nativním NBMake a produkčním bsd.lib.mk, se zdroji
+a individuálními přepínači z původního manifestu compiler-rt. Oba oddělené
+archivy ELF32 i ELF64 musí obsahovat přesně kvalifikované členy se správnou
+architekturou. Následné spojení celého archivu a hostitelské aritmetické
+testy používají tento archiv z NBMake. Nejde o kompletní libc, kvalifikaci
+cílového Clangu ani spustitelný nativní AMD64 MINIX.
