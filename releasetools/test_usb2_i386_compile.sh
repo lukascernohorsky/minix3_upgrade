@@ -73,6 +73,7 @@ compile_audio_report()
     shift 3
     compile_offline_report "$label" "$bits" "$ld_machine" audio "$@"
     compile_offline_report "$label" "$bits" "$ld_machine" camera "$@"
+    compile_offline_report "$label" "$bits" "$ld_machine" power "$@"
 }
 
 declared=$(grep -Eo 'usb2_[[:alnum:]_]+[[:space:]]*\(' "$driver/usb2.h" |

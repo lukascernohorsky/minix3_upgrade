@@ -144,6 +144,7 @@ int main(void)
 	struct usb2_uac_feature_metadata feature = { 0 };
 	struct usb2_configuration_descriptor header = { 0 };
 	struct usb2_configuration_summary summary = { { 0 }, 0, 0 };
+	struct usb2_configuration_power power = { 0 };
 	struct usb2_interface_descriptor iface = { 0 };
 	struct usb2_endpoint_descriptor ep = { 0 };
 
@@ -154,6 +155,53 @@ int main(void)
 	assert(header.interfaces == 2 && header.configuration_value == 1);
 	assert(header.configuration_string == 4 && header.attributes == 0xc0);
 	assert(header.max_power_ma == 50);
+	assert(usb2_configuration_power(composite, sizeof(composite),
+	    &power) == USB2_OK);
+	assert(power.self_powered && !power.remote_wakeup &&
+	    power.max_bus_current_ma == 50);
+	assert(usb2_configuration_power(alternate, sizeof(alternate),
+	    &power) == USB2_OK);
+	assert(!power.self_powered && !power.remote_wakeup &&
+	    power.max_bus_current_ma == 100);
+	{
+		const uint8_t keyboard[] = {
+			9, 2, 34, 0, 1, 1, 0, 0xa0, 25,
+			9, 4, 0, 0, 1, 3, 1, 1, 0,
+			9, 0x21, 0x11, 0x01, 0, 1, 0x22, 63, 0,
+			7, 5, 0x81, 3, 8, 0, 10
+		};
+		const uint8_t hub[] = {
+			9, 2, 25, 0, 1, 1, 0, 0xe0, 0,
+			9, 4, 0, 0, 1, 9, 0, 0, 0,
+			7, 5, 0x81, 3, 1, 0, 12
+		};
+		const uint8_t storage[] = {
+			9, 2, 32, 0, 1, 1, 0, 0x80, 250,
+			9, 4, 0, 0, 2, 8, 6, 0x50, 0,
+			7, 5, 0x81, 2, 64, 0, 0,
+			7, 5, 0x02, 2, 64, 0, 0
+		};
+		assert(usb2_configuration_power(keyboard, sizeof(keyboard),
+		    &power) == USB2_OK);
+		assert(!power.self_powered && power.remote_wakeup &&
+		    power.max_bus_current_ma == 50);
+		assert(usb2_configuration_power(hub, sizeof(hub), &power) ==
+		    USB2_OK);
+		assert(power.self_powered && power.remote_wakeup &&
+		    power.max_bus_current_ma == 0);
+		assert(usb2_configuration_power(storage, sizeof(storage),
+		    &power) == USB2_OK);
+		assert(!power.self_powered && !power.remote_wakeup &&
+		    power.max_bus_current_ma == 500);
+		/* A header alone cannot establish complete metadata and must
+		 * leave the previous observation unchanged.
+		 */
+		assert(usb2_configuration_power(hub, 9, &power) ==
+		    USB2_TRANSFER);
+		assert(!power.self_powered && !power.remote_wakeup &&
+		    power.max_bus_current_ma == 500);
+	}
+
 	assert(usb2_decode_configuration(composite, sizeof(composite),
 	    &summary) == USB2_OK);
 	assert(summary.header.total_length == header.total_length);

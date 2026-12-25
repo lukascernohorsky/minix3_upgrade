@@ -870,3 +870,15 @@ characteristics only, not current port power, functioning protection,
 or authorization to send a USB class request. Ordinary fixtures cover
 all three modes and both bit encodings of the no-switching/no-protection
 modes. This adds no hardware access or activation.
+
+### Declared USB 2.0 configuration power
+
+The portable `usb2_configuration_power` helper interprets a complete
+current-speed configuration to report self-powered and remote-wakeup
+flags plus declared maximum bus current in milliamperes. A self-powered
+configuration may still declare nonzero bus current. The optional
+[`usb2-power-report`](../../../../releasetools/usb2-power-report/README.md)
+developer tool illustrates keyboard, hub, mass-storage and composite
+profiles from synthetic descriptor streams only. Neither the core nor
+the report assigns power budgets, chooses configurations, enables wakeup,
+or measures electrical consumption.
