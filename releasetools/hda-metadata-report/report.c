@@ -190,6 +190,21 @@ print_format(uint32_t pcm, uint32_t stream)
 }
 
 static void
+print_common_format(struct hda_format_observation first,
+    struct hda_format_observation second)
+{
+    const struct hda_common_format_metadata common =
+        hda_metadata_common_format(first, second);
+
+    if (!common.available) {
+        puts("Common format advertisement: unknown");
+        return;
+    }
+    puts("Common format advertisement: observed intersection");
+    print_format_metadata(&common.format);
+}
+
+static void
 print_converter(uint32_t cap, struct hda_format_observation group,
     struct hda_format_observation widget)
 {
@@ -247,6 +262,10 @@ main(int argc, char **argv)
     else if (argc == 4 && strcmp(argv[1], "format") == 0 &&
         parse_word(argv[2], &first) && parse_word(argv[3], &second))
         print_format(first, second);
+    else if (argc == 6 && strcmp(argv[1], "common-format") == 0 &&
+        parse_observation(argv[2], argv[3], &group) &&
+        parse_observation(argv[4], argv[5], &widget))
+        print_common_format(group, widget);
     else if (argc == 7 && strcmp(argv[1], "converter") == 0 &&
         parse_word(argv[2], &first) &&
         parse_observation(argv[3], argv[4], &group) &&
@@ -270,7 +289,8 @@ main(int argc, char **argv)
             "       hda-metadata-report amp CAP_HEXWORD\n"
             "       hda-metadata-report format PCM_HEXWORD STREAM_HEXWORD\n"
             "       hda-metadata-report converter CAP GROUP_PCM GROUP_STREAM WIDGET_PCM WIDGET_STREAM\n"
-            "Use - - for an unavailable converter format observation.\n"
+            "       hda-metadata-report common-format FIRST_PCM FIRST_STREAM SECOND_PCM SECOND_STREAM\n"
+            "Use - - for an unavailable format observation.\n"
             "       hda-metadata-report codec VENDOR_HEXWORD REVISION_HEXWORD\n"
             "       hda-metadata-report group TYPE_HEXWORD\n"
             "       hda-metadata-report widget CAP_HEXWORD\n"
