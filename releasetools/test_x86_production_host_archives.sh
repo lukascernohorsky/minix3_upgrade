@@ -18,17 +18,24 @@ if ! sh releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" > "$log" 
     cat "$log"
     exit 1
 fi
+if ! sh releasetools/test_x86_native_string_manifest.sh "$nbmake" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
 cat "$log"
 for marker in \
     'PASS: ELF32 production bsd.lib.mk static archive (28 objects)' \
     'PASS: ELF64 production bsd.lib.mk static archive (32 objects)' \
     'PASS: ELF32 production stdlib component (13 objects), exact manifest and closed runtime link' \
     'PASS: ELF64 production stdlib component (12 objects), exact manifest and closed runtime link' \
-    'PASS: host-ABI ELF64 production stdlib arithmetic, sorting/search and queue operations'
+    'PASS: host-ABI ELF64 production stdlib arithmetic, sorting/search and queue operations' \
+    'PASS: ELF32 production string component (23 objects), exact manifest and closed link' \
+    'PASS: ELF64 production string component (23 objects), exact manifest and closed link' \
+    'PASS: host-ABI ELF64 production string normal text and copy operations'
 do
     [ "$(grep -Fxc "$marker" "$log")" -eq 1 ] || {
         printf 'Missing or repeated qualification marker: %s\n' "$marker" >&2
         exit 1
     }
 done
-echo 'PASS: all five production host archive qualification markers'
+echo 'PASS: all eight production host archive qualification markers'

@@ -1,0 +1,115 @@
+#!/bin/sh
+# Build ordinary libc string component from real source selection in bsd.lib.mk.
+# This is a host-compiler data-model qualification, not a MINIX runtime test.
+set -eu
+[ "$#" -eq 1 ] || { echo "usage: $0 PATH_TO_NBMAKE" >&2; exit 2; }
+[ "$(uname -m)" = x86_64 ] || exit 2
+for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
+    [ -z "$value" ] || { echo "Production string host lane must use host tools" >&2; exit 2; }
+done
+nbmake=$(command -v "$1")
+case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
+cd "$(dirname "$0")/.."
+root=$PWD
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+export LC_ALL=C
+asm='strlen strcmp strncmp strchr strrchr strcat strcpy memchr memcpy memmove memset'
+portable='strcspn strspn strsep strpbrk strnlen strchrnul strstr strlcpy strlcat strncat strncpy memcmp'
+cat > "$work/client.c" <<'C'
+#include <string.h>
+int main(void)
+{
+    const char s[] = "red green blue";
+    char buf[64], words[] = "red,green,blue", *p = words;
+    if (strlen(s) != 14 || strnlen(s, 3) != 3 || strcmp(s,s) || strncmp(s,"red",3)) return 1;
+    if (strcmp("a","b") >= 0 || strncmp("a","b",1) >= 0) return 2;
+    if (strchr(s,'g') != s+4 || strrchr(s,'e') != s+13 || strchrnul(s,'x') != s+14) return 3;
+    if (strstr(s,"green") != s+4 || strpbrk(s,"bg") != s+4 || strspn(s,"red") != 3 || strcspn(s," ") != 3) return 4;
+    if (strcmp(strsep(&p,","),"red") || strcmp(strsep(&p,","),"green") || strcmp(strsep(&p,","),"blue") || p) return 5;
+    if (strcpy(buf,"red") != buf || strcat(buf," green") != buf || strcmp(buf,"red green")) return 6;
+    if (strlcpy(buf,"red",sizeof(buf)) != 3 || strlcat(buf," green",sizeof(buf)) != 9 || strcmp(buf,"red green")) return 7;
+    if (strncpy(buf,"red",sizeof(buf)) != buf || strncat(buf," green",6) != buf || strcmp(buf,"red green")) return 8;
+    if (memset(buf,0,sizeof(buf)) != buf || memcpy(buf,s,sizeof(s)) != buf || memcmp(buf,s,sizeof(s))) return 9;
+    if (memchr(buf,'g',sizeof(s)) != buf+4 || memmove(buf+1,buf,4) != buf+1 || memcmp(buf+1,"red ",4)) return 10;
+    return 0;
+}
+C
+for bits in 32 64; do
+    case "$bits" in
+        32) model=i386; machine=i386; elf_machine='Intel 80386'; emulation=elf_i386;;
+        64) model=x86_64; machine=amd64; elf_machine='Advanced Micro Devices X86-64'; emulation=elf_x86_64;;
+    esac
+    builtin=$("${CC:-cc}" "-m$bits" -print-file-name=include)
+    sh releasetools/prepare_x86_model_headers.sh "$bits" "$work/inc$bits"
+    src="$work/src$bits"; obj="$work/obj$bits"
+    mkdir "$src" "$obj"
+    cat > "$src/Makefile" <<MAKE
+LIB=libc-string-sdk
+LIBCDIR=$root/lib/libc
+ARCHDIR=$root/lib/libc/arch/$model
+LIBC_MACHINE_ARCH=$model
+LIBC_MACHINE_CPU=$model
+__MINIX=yes
+.include <bsd.own.mk>
+.include "$root/common/lib/libc/Makefile.inc"
+.include "$root/lib/libc/string/Makefile.inc"
+.PATH: $root/lib/libc/string
+.for check_file in \${SRCS:M*.S} \${NO_SRCS}
+unwanted_file := \${SRCS:M\${check_file:.S=.c}}
+.if "\${unwanted_file}" != ""
+SRCS := \${SRCS:N\${unwanted_file}}
+.endif
+.endfor
+WANT=$asm $portable
+QUALIFIED_SRCS:=
+.for f in \${WANT}
+QUALIFIED_SRCS:= \${QUALIFIED_SRCS} \${SRCS:M\${f}.c} \${SRCS:M\${f}.S}
+.endfor
+SRCS:= \${QUALIFIED_SRCS}
+.include <bsd.lib.mk>
+MAKE
+    string_make()
+    {
+        MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
+            -m "$root/share/mk" -C "$src" MACHINE="$machine" MACHINE_ARCH="$model" \
+            NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$obj" USETOOLS=no MKUNPRIVED=yes \
+            CC="${CC:-cc}" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" NM="${NM:-nm}" \
+            MKPIC=no MKPROFILE=no MKLINT=no LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
+            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            AFLAGS="-m$bits -ffreestanding -fno-pic -fno-pie -D_LIBC -D__minix -D__NetBSD__ -D_MINIX" \
+            CPPFLAGS="-I$work/inc$bits -I$root/minix/include -I$root/include -I$root/sys -I$root/lib/libc/include -I$root/common/lib/libc/arch/$model/string -isystem $builtin" "$@"
+    }
+    { for name in $asm; do printf '%s.S\n' "$name"; done; for name in $portable; do printf '%s.c\n' "$name"; done; } | sort > "$work/expected-sources"
+    sources=$(string_make -V SRCS)
+    printf '%s\n' $sources | sort > "$work/actual-sources"
+    cmp "$work/expected-sources" "$work/actual-sources"
+    string_make liblibc-string-sdk.a
+    archive="$obj/liblibc-string-sdk.a"
+    "${AR:-ar}" t "$archive" > "$work/members"
+    sort "$work/members" > "$work/members.sorted"
+    sed 's/\.[cS]$/.o/' "$work/expected-sources" | sort > "$work/members.expected"
+    cmp "$work/members.expected" "$work/members.sorted"
+    while read -r member; do
+        "${READELF:-readelf}" -h "$obj/$member" > "$work/header"
+        grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
+        grep -Eq "Machine:[[:space:]]+$elf_machine" "$work/header"
+    done < "$work/members"
+    "${CC:-cc}" "-m$bits" -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
+        -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
+        -isystem "$builtin" -Wall -Wextra -Werror -O2 -c "$work/client.c" -o "$work/client.$bits.o"
+    "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" --no-whole-archive -o "$work/linked.$bits.o"
+    "${NM:-nm}" -u "$work/linked.$bits.o" > "$work/undefined"
+    if test -s "$work/undefined"; then cat "$work/undefined"; exit 1; fi
+    "${NM:-nm}" -g -P "$work/linked.$bits.o" > "$work/symbols"
+    for name in $asm $portable; do
+        awk -v sym="$name" '$1==sym && ($2=="T" || $2=="W") {ok=1} END{exit !ok}' "$work/symbols"
+    done
+    printf 'PASS: ELF%s production string component (%s objects), exact manifest and closed link\n' "$bits" "$(wc -l < "$work/members" | tr -d '[:space:]')"
+    if test "$bits" = 64; then
+        "${CC:-cc}" -m64 -no-pie "$work/linked.$bits.o" -o "$work/host"
+        "$work/host"
+        echo 'PASS: host-ABI ELF64 production string normal text and copy operations'
+    fi
+done

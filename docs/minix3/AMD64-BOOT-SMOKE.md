@@ -1092,11 +1092,20 @@ a complete libc or target Clang/native guest build.
 
 The separate **MINIX production x86 host archives** workflow uses the
 host compiler and native NBMake without target-Clang/Binutils overrides.
-It requires exactly five output markers: both production compiler-rt
-archives, both production stdlib component links and the ELF64 host
-execution. It retains the actual log and checkout/tree. This avoids
+It requires exactly eight output markers: both production compiler-rt
+archives, both production stdlib component links, both production string
+component links and the two ELF64 host execution checks. It retains the actual log and checkout/tree. This avoids
 mistaking the independent target-Clang lane for production NBMake
 qualification. A successful host workflow is still not an AMD64 guest.
+
+A new production string component uses the real common source search paths,
+libc string manifest, architecture fragments and duplicate C/assembler
+selection rule in NBMake/bsd.lib.mk. Each data model builds 23 objects
+(11 architecture-selected assembly and 12 portable C), verifies exact
+source/member lists, all 23 public symbols, ELF class/machine and a closed
+whole-archive link. AMD64 host ABI executes ten groups of ordinary string
+comparison, search, tokenization and copy operations. Together the three
+component families qualify 131 objects, not the complete libc or native MINIX.
 
 The production `build.sh` target gate is unchanged: at this stage five of its
 eight named source prerequisites are still absent from the tracked tree

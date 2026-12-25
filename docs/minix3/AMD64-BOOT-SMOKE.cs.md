@@ -1030,11 +1030,20 @@ kompletní libc, cílový Clang ani nativní boot.
 
 Samostatné workflow **MINIX production x86 host archives** používá
 hostitelský kompilátor a nativní NBMake bez přepínačů cílového Clangu
-a Binutils. Vyžaduje právě pět výstupních markerů: oba produkční archivy
-compiler-rt, oba komponentové linky stdlib a spuštění ELF64 přes
-hostitelské ABI. Uchovává skutečný log, checkout a tree. Výsledky jiné
+a Binutils. Vyžaduje právě osm výstupních markerů: oba produkční archivy
+compiler-rt, oba komponentové linky stdlib, oba linky komponenty string
+a dva testy spuštění ELF64 přes hostitelské ABI. Uchovává skutečný log, checkout a tree. Výsledky jiné
 cílové Clang větve se tak nezamění za produkční kvalifikaci NBMake.
 Úspěch hostitelského workflow stále není nativní boot AMD64.
+
+Nová produkční komponenta string používá skutečné cesty společných zdrojů,
+manifest libc string, architekturní fragmenty a pravidlo výběru C/assembleru
+v NBMake/bsd.lib.mk. Každý datový model sestaví 23 objektů (11 assemblerových
+vybraných architekturou a 12 přenositelných C). Ověřuje přesný seznam zdrojů
+a členů, všech 23 veřejných symbolů, třídu a architekturu ELF a uzavřený
+link celého archivu. Hostitelský AMD64 provádí deset skupin běžných operací
+s texty, hledáním a kopírováním. Dohromady tři rodiny komponent kvalifikují
+131 objektů, nikoli kompletní libc nebo nativní MINIX.
 
 Ochranná kontrola cíle v produkčním `build.sh` se nemění: v této etapě chybí
 pět z osmi uvedených zdrojových předpokladů (nativní kernelový build a vstup
