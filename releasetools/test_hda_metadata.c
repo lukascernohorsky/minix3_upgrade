@@ -231,6 +231,34 @@ main(void)
         cfg = hda_metadata_pin_configuration(0xc0000000U);
         assert(cfg.connectivity == HDA_PIN_CONNECTIVITY_BOTH);
     }
+    {
+        const struct hda_format_observation first = {true, 0x000a0160, 3};
+        const struct hda_format_observation second = {true, 0x00020440, 5};
+        const struct hda_format_observation empty = {true, 0, 0};
+        const struct hda_format_observation disjoint = {true, 0x00100400, 4};
+        const struct hda_format_observation missing = {false, 0, 0};
+        struct hda_common_format_metadata common =
+            hda_metadata_common_format(first, second);
+        assert(common.available && common.format.rate_count == 1 &&
+            common.format.rates[0] == 48000 && common.format.width_count == 1 &&
+            common.format.widths[0] == 16 &&
+            common.format.stream_formats == HDA_STREAM_PCM);
+        common = hda_metadata_common_format(second, first);
+        assert(common.available && common.format.rates[0] == 48000 &&
+            common.format.widths[0] == 16);
+        common = hda_metadata_common_format(first, first);
+        assert(common.available && common.format.rate_count == 3 &&
+            common.format.width_count == 2 && common.format.stream_formats == 3);
+        common = hda_metadata_common_format(first, disjoint);
+        assert(common.available && common.format.rate_count == 0 &&
+            common.format.width_count == 0 && common.format.stream_formats == 0);
+        common = hda_metadata_common_format(first, empty);
+        assert(common.available && common.format.rate_count == 0 &&
+            common.format.width_count == 0 && common.format.stream_formats == 0);
+        common = hda_metadata_common_format(missing, second);
+        assert(!common.available && common.format.rate_count == 0);
+        assert(!hda_metadata_common_format(first, missing).available);
+    }
     puts("HDA codec, function group, widget, format, pin and amplifier metadata passed");
     return 0;
 }

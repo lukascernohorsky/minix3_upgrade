@@ -794,6 +794,16 @@ and [Audio Data Formats 1.0](https://www.usb.org/sites/default/files/frmts10.pdf
 documents specify this layout and tag list. No audio sample access,
 processing, streaming, transport or hardware activation.
 
+## Passive UAC 1.0 Feature Unit control metadata
+
+The AudioControl Feature Unit descriptor has separate advertised control
+bitmaps for the master and each logical channel. The one-byte profile
+reports mute and volume bits, source/unit IDs and the optional string
+index, preserving other advertised bits. It does not resolve a terminal
+graph, infer controls for absent channels, read mixer state or send
+control requests. Wider control profiles remain unsupported. Synthetic
+stereo and master-only descriptors exercise the documented layout.
+
 ## Offline USB audio descriptor report
 
 The optional [developer-only USB audio report](../../../../releasetools/usb2-audio-report/README.md)
@@ -842,3 +852,33 @@ identity-field sizes against the shared ARM storage definitions at
 compile time. None of these checks bypasses the future native executable
 link or guest/runtime qualification. No startup or DMA/IRQ/device
 activation policy changes.
+
+For offline camera timing diagnostics, `usb2_uvc_interval_advertised` tests
+one nonzero 100-ns interval against an already supplied frame descriptor.
+A discrete list uses exact membership rather than its min/max envelope;
+a continuous range uses its min-relative step (including a singleton).
+This is an advertised timing observation only, not stream negotiation,
+selection of a device mode, or evidence of measured frame rate.
+
+### Declared external hub switching and overcurrent characteristics
+
+The portable `usb2_hub_capabilities` helper interprets the USB 2.0 hub
+descriptor's wHubCharacteristics: ganged, individual or no power
+switching; global, individual or no overcurrent protection; compound
+device and port indicator flags. This describes advertised static
+characteristics only, not current port power, functioning protection,
+or authorization to send a USB class request. Ordinary fixtures cover
+all three modes and both bit encodings of the no-switching/no-protection
+modes. This adds no hardware access or activation.
+
+### Declared USB 2.0 configuration power
+
+The portable `usb2_configuration_power` helper interprets a complete
+current-speed configuration to report self-powered and remote-wakeup
+flags plus declared maximum bus current in milliamperes. A self-powered
+configuration may still declare nonzero bus current. The optional
+[`usb2-power-report`](../../../../releasetools/usb2-power-report/README.md)
+developer tool illustrates keyboard, hub, mass-storage and composite
+profiles from synthetic descriptor streams only. Neither the core nor
+the report assigns power budgets, chooses configurations, enables wakeup,
+or measures electrical consumption.

@@ -137,6 +137,26 @@ usb2_decode_configuration(const uint8_t *data, size_t length,
 }
 
 enum usb2_result
+usb2_configuration_power(const uint8_t *data, size_t length,
+    struct usb2_configuration_power *out)
+{
+	struct usb2_configuration_summary summary;
+	struct usb2_configuration_power power = { 0 };
+	enum usb2_result result;
+
+	if (!out)
+		return USB2_INVALID;
+	result = usb2_decode_configuration(data, length, &summary);
+	if (result != USB2_OK)
+		return result;
+	power.max_bus_current_ma = summary.header.max_power_ma;
+	power.self_powered = (summary.header.attributes & 0x40U) != 0;
+	power.remote_wakeup = (summary.header.attributes & 0x20U) != 0;
+	*out = power;
+	return USB2_OK;
+}
+
+enum usb2_result
 usb2_decode_other_speed_configuration(const uint8_t *data, size_t length,
     struct usb2_configuration_summary *out)
 {
@@ -658,6 +678,36 @@ usb2_decode_uvc_frame_timing(const uint8_t *data, size_t length,
 	return USB2_OK;
 }
 
+enum usb2_result
+usb2_uvc_interval_advertised(const uint8_t *data, size_t length,
+    enum usb2_uvc_format_kind kind, uint32_t interval, int *out)
+{
+    struct usb2_uvc_frame_timing timing;
+    enum usb2_result status;
+    int advertised = 0;
+    unsigned i;
+
+    if (!out || !interval)
+        return USB2_INVALID;
+    status = usb2_decode_uvc_frame_timing(data, length, kind, &timing);
+    if (status != USB2_OK)
+        return status;
+    if (timing.discrete_count) {
+        for (i = 0; i < timing.discrete_count; i++)
+            if (interval == uvc_le32(data + 26 + 4*i)) {
+                advertised = 1;
+                break;
+            }
+    } else if (interval >= timing.min_interval &&
+        interval <= timing.max_interval) {
+        advertised = timing.min_interval == timing.max_interval ||
+            (timing.step_interval != 0 &&
+             (interval - timing.min_interval) % timing.step_interval == 0);
+    }
+    *out = advertised;
+    return USB2_OK;
+}
+
 /* Interpret a class-scoped UAC 1.0 AS General descriptor. The Type I
  * layout alone does not distinguish PCM, PCM8 and IEEE_FLOAT; the
  * explicit AS format tag is the descriptive source for that distinction.
@@ -690,6 +740,38 @@ usb2_decode_uac_as_general(const uint8_t *data, size_t length,
 	default:
 		return USB2_UNSUPPORTED;
 	}
+	*out = meta;
+	return USB2_OK;
+}
+
+/* Interpret an already class-scoped UAC 1.0 AudioControl Feature Unit.
+ * The narrow one-byte profile preserves the advertised control bitmaps.
+ */
+enum usb2_result
+usb2_decode_uac_feature_metadata(const uint8_t *data, size_t length,
+    struct usb2_uac_feature_metadata *out)
+{
+	struct usb2_uac_feature_metadata meta = { 0 };
+	size_t channels, i;
+
+	if (!data || !out || length < 8U)
+		return USB2_INVALID;
+	if (data[0] != length || data[1] != 0x24U || data[2] != 6U)
+		return USB2_TRANSFER;
+	if (data[5] != 1U)
+		return USB2_UNSUPPORTED;
+	if (!data[3] || !data[4])
+		return USB2_TRANSFER;
+	channels = length - 8U;
+	if (channels > USB2_UAC_FEATURE_MAX_CHANNELS)
+		return USB2_UNSUPPORTED;
+	meta.unit_id = data[3];
+	meta.source_id = data[4];
+	meta.master_controls = data[6];
+	meta.channels = (uint8_t)channels;
+	for (i = 0; i < channels; i++)
+		meta.channel_controls[i] = data[7U + i];
+	meta.feature_string = data[length - 1U];
 	*out = meta;
 	return USB2_OK;
 }

@@ -19,6 +19,12 @@ is inferred. Unknown basis, unavailable observations, the legacy
 range have an explicit unknown result. That result is not a measured zero
 or inferred safe temperature.
 
+Two comparable absolute observations can additionally be summarized as a
+signed change in tenths of Celsius (later minus earlier), where identical
+observations produce a known zero and unavailable or relative values
+produce unknown. This is purely descriptive and does not infer a rate,
+threshold or hardware policy.
+
 Independent implementation follows the factual absolute/relative and
 unit definitions in [ACPI specification 6.5 chapter 11](https://uefi.org/specs/ACPI/6.5/11_Thermal_Management.html).
 The pinned

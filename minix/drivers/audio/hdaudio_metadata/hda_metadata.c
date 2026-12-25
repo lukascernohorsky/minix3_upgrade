@@ -158,6 +158,20 @@ hda_metadata_format(uint32_t pcm_word, uint32_t stream_word)
     return value;
 }
 
+struct hda_common_format_metadata
+hda_metadata_common_format(struct hda_format_observation first,
+    struct hda_format_observation second)
+{
+    struct hda_common_format_metadata result = {0};
+
+    if (!first.available || !second.available)
+        return result;
+    result.format = hda_metadata_format(first.pcm_word & second.pcm_word,
+        first.stream_word & second.stream_word);
+    result.available = true;
+    return result;
+}
+
 struct hda_pin_metadata
 hda_metadata_pin(uint32_t pin_capabilities_word)
 {
