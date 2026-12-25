@@ -1028,19 +1028,19 @@ CLIENT
         "${AR:-ar}" p "$mtinput" mutex.o > "$obj/mthread-mutex.o"
         mtcount=11
     else
-        # Only portable source objects, which may retain runtime imports.
-        # Do not compile allocate/scheduler/misc or override SRCS or fake an archive.
-        for member in attribute.o condition.o event.o key.o mutex.o pthread_compat.o queue.o rwlock.o; do
+        # Compile ordinary source objects; native context imports remain unresolved.
+        # Do not compile allocate or override SRCS or fake an archive.
+        for member in attribute.o condition.o event.o key.o mutex.o pthread_compat.o queue.o rwlock.o misc.o scheduler.o; do
             grep -Fx "$member" "$obj/mthread-expected" >/dev/null
         done
-        mtmake attribute.o condition.o event.o key.o mutex.o pthread_compat.o queue.o rwlock.o
+        mtmake attribute.o condition.o event.o key.o mutex.o pthread_compat.o queue.o rwlock.o misc.o scheduler.o
         mtinput="$mtobj/attribute.o"
         "${READELF:-readelf}" -h "$mtobj/attribute.o" "$mtobj/condition.o" "$mtobj/event.o" "$mtobj/key.o" \
-            "$mtobj/mutex.o" "$mtobj/pthread_compat.o" "$mtobj/queue.o" "$mtobj/rwlock.o" > "$obj/mthread-header"
+            "$mtobj/mutex.o" "$mtobj/pthread_compat.o" "$mtobj/queue.o" "$mtobj/rwlock.o" "$mtobj/misc.o" "$mtobj/scheduler.o" > "$obj/mthread-header"
         cp "$mtobj/pthread_compat.o" "$obj/mthread-compat.o"
         cp "$mtobj/mutex.o" "$obj/mthread-mutex.o"
         test ! -e "$sdk/usr/lib/libmthread.a"
-        mtcount=8
+        mtcount=10
     fi
     awk -v class="ELF$bits" -v mach="$machdesc" -v count="$mtcount" '
         /Class:/ {classes++; if ($NF!=class) bad=1}
@@ -1096,7 +1096,7 @@ CLIENT
     if [ "$machine" = i386 ]; then
         echo "PASS: i386 ELF32 production nbmake libmthread archive (11 objects), ordinary attributes and pthread wrapper link"
     else
-        echo "PASS: amd64 ELF64 production nbmake libmthread portable subset (8 objects), ordinary attributes and pthread wrapper link"
+        echo "PASS: amd64 ELF64 production nbmake libmthread compile-only subset (10 objects), ordinary attributes and pthread wrapper link"
         echo "LIMIT: full AMD64 libmthread needs native stack setup/reset, VM and context implementation; not installed or executed"
     fi
     if [ "$machine" = amd64 ]; then
@@ -1107,18 +1107,22 @@ CLIENT
         echo "PASS: amd64 libmthread ordinary thread-attribute lifecycle through host ABI"
     fi
     if [ "$machine" = amd64 ]; then
-        # Independently link the actual eight ordinary production objects;
+        # Independently link the actual ten production objects (compile/link only);
         # unresolved target runtime and scheduler imports remain genuine.
         "${LD:-ld}" -m "$emulation" -r "$mtobj/attribute.o" "$mtobj/condition.o" \
             "$mtobj/event.o" "$mtobj/key.o" "$mtobj/mutex.o" "$mtobj/pthread_compat.o" \
-            "$mtobj/queue.o" "$mtobj/rwlock.o" -o "$obj/mthread-portable-linked.o"
+            "$mtobj/queue.o" "$mtobj/rwlock.o" "$mtobj/misc.o" "$mtobj/scheduler.o" -o "$obj/mthread-portable-linked.o"
         "${NM:-nm}" -g -P "$obj/mthread-portable-linked.o" > "$obj/mthread-portable-symbols"
         for sym in mthread_cond_init mthread_event_init mthread_key_create \
-            mthread_queue_init mthread_rwlock_init pthread_mutex_trylock mthread_mutex_trylock; do
+            mthread_queue_init mthread_rwlock_init pthread_mutex_trylock mthread_mutex_trylock mthread_getcontext mthread_schedule \
+            mthread_suspend mthread_unsuspend mthread_panic_s mthread_stacktrace; do
             awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/mthread-portable-symbols"
         done
+        for sym in getcontext swapcontext; do
+            awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$obj/mthread-portable-symbols"
+        done
         "${NM:-nm}" -u "$obj/mthread-portable-linked.o"
-        echo "PASS: AMD64 eight actual production libmthread objects and ordinary API providers"
+        echo "PASS: AMD64 ten actual production libmthread objects and ordinary API providers"
         echo "LIMIT: key runtime requires native thread context; no host key lifecycle claimed"
     fi
     # Qualify the portable production formatting providers without claiming

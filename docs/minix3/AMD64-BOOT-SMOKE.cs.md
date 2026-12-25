@@ -912,10 +912,10 @@ Běžné pořadí sestavení vyžaduje `minix/lib/libmthread` před libc.
 Kvalifikace nativního SDK využívá produkční Makefile přes nbmake
 a kontroluje instalovanou veřejnou hlavičku. Pro i386 sestaví a nainstaluje
 kompletní archiv (jedenáct objektů). Původní kvalifikace AMD64 sestavila
-tři objekty; nyní sestaví osm produkčních cílů: `attribute.o`, `condition.o`,
-`event.o`, `key.o`, `mutex.o`, `pthread_compat.o`, `queue.o` a `rwlock.o`.
+tři objekty; nyní sestaví deset produkčních cílů: `attribute.o`, `condition.o`,
+`event.o`, `key.o`, `mutex.o`, `pthread_compat.o`, `queue.o`, `rwlock.o`, `misc.o` a `scheduler.o`.
 Skupina je relokovatelně spojena bez instalace neúplného archivu.
-Skutečné importy cílového běhu a plánovače zůstávají nevyřešené;
+Poslední dva objekty jsou pouze přeloženy a slinkovány, importy nativního kontextu zůstávají nevyřešené;
 životní cyklus klíčů se neprovádí přes hostitelské ABI pthread. Test ověřuje třídu ELF
 a architekturu, propojí běžnou kompatibilní obálku mutexu se skutečnou
 implementací a klienta atributů vláken. Klient AMD64 používá běžné
