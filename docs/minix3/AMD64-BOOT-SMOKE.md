@@ -1065,3 +1065,13 @@ expected symbols and requires zero undefined symbols before host execution.
 The host AMD64 expected-value cases include the ordinary 32-, 64- and 128-bit
 integer functions. The production libc archive, target Clang lane and native
 guest are separate qualifications.
+
+The host-cross-compiler qualification now additionally builds the selected
+non-trapping component archive through the real native NBMake and
+production bsd.lib.mk, filtering the real compiler-rt source manifest and
+retaining its per-source options. Both independent ELF32 and ELF64 archive
+builds must contain precisely the qualified members, with the correct ELF
+class and machine on every object. The subsequent whole-archive link and
+host arithmetic execution use this NBMake-built archive. This is a genuine
+component build prerequisite, not the complete production libc archive,
+MINIX-target Clang qualification, or a runnable AMD64 system.
