@@ -179,10 +179,14 @@ CLIENT
         grep -q '\.debug_info' "$work/debug-sections"
         if grep -q '\.debug_info' "$work/stripped-sections"; then exit 1; fi
         grep -q '\.gnu_debuglink' "$work/stripped-sections"
-        "${READELF:-readelf}" -p .gnu_debuglink "$stripped" | grep -F "static-probe.$bits.debug"
+        "${READELF:-readelf}" -p .gnu_debuglink "$stripped" > "$work/stripped-debuglink"
+        grep -F "static-probe.$bits.debug" "$work/stripped-debuglink"
         "${READELF:-readelf}" -h "$stripped" > "$work/stripped-header"
         for field in 'Class:' 'Machine:' 'Type:' 'Entry point address:'; do
-            test "$(grep -F "$field" "$work/static-header")" = "$(grep -F "$field" "$work/stripped-header")"
+            original_field=$(grep -F "$field" "$work/static-header")
+            stripped_field=$(grep -F "$field" "$work/stripped-header")
+            test -n "$original_field"
+            test "$original_field" = "$stripped_field"
         done
         "${READELF:-readelf}" -n "$stripped" > "$work/stripped-notes"
         cmp "$work/static-notes" "$work/stripped-notes"

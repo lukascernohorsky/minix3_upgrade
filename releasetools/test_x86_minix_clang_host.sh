@@ -121,8 +121,8 @@ C
             -fintegrated-as -c "$work/ordinary.c" -o "$work/ordinary.$bits.o"
         "${READELF:-readelf}" -h "$work/ordinary.$bits.o" > "$work/elf.$bits"
         grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf.$bits"
-        "${NM:-nm}" -g --defined-only "$work/ordinary.$bits.o" |
-            grep -Eq '[[:space:]]T[[:space:]]+ordinary$'
+        "${NM:-nm}" -g --defined-only "$work/ordinary.$bits.o" > "$work/ordinary-symbols.$bits"
+        grep -Eq '[[:space:]]T[[:space:]]+ordinary$' "$work/ordinary-symbols.$bits"
         echo "PASS: actual Clang generated $triple ELF$bits object"
     done
     # Next qualification: use that exact compiler for real checked-in

@@ -8,10 +8,12 @@ nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 cd "$(dirname "$0")/.."
 root=$PWD
+. "$root/releasetools/require_tool_output.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
+sh "$root/releasetools/test_require_tool_output.sh"
 command -v "${FLEX:-flex}" >/dev/null 2>&1 || { echo "Native host flex required for scanner fixture" >&2; exit 1; }
 cat > "$work/client.c" <<'CLIENT'
 #include "nbtool_config.h"
@@ -133,16 +135,20 @@ GRAMMAR
     for dir in "sys/arch/$machine/include" "minix/include/arch/$arch/include" sys/arch/x86/include; do
         headmake "$dir" includes
         dst=$(headmake "$dir" -V INCSDIR)
-        for header in $(headmake "$dir" -V '${INCS}'); do
+        headers=$(headmake "$dir" -V '${INCS}')
+        for header in $headers; do
             cmp "$root/$dir/$header" "$sdk$dst/$header"
             count=$((count+1))
         done
     done
     headmake sys/arch incinstall
-    test "$(readlink "$sdk/usr/include/machine")" = "$machine"
-    test "$(readlink "$sdk/usr/include/float.h")" = machine/float.h
+    link_target=$(readlink "$sdk/usr/include/machine")
+    test "$link_target" = "$machine"
+    link_target=$(readlink "$sdk/usr/include/float.h")
+    test "$link_target" = machine/float.h
     test -s "$sdk/METALOG"
-    test "$(find "$sdk/usr/include" -type f | wc -l)" -eq "$count"
+    capture_tool_output "$obj/arch-header-list" find "$sdk/usr/include" -type f
+    test "$(wc -l < "$obj/arch-header-list")" -eq "$count"
     echo "PASS: $machine actual nbmake installed $count architecture headers and two relative aliases"
 
     # Install real machine-independent public header manifests and the
@@ -162,14 +168,18 @@ GRAMMAR
     for dir in sys/sys sys/uvm include minix/include minix/include/minix \
         minix/include/sys minix/include/net minix/include/net/gen; do
         dst=$(headmake "$dir" -V INCSDIR)
-        for header in $(headmake "$dir" -V '${INCS}'); do
+        headers=$(headmake "$dir" -V '${INCS}')
+        for header in $headers; do
             cmp "$root/$dir/$header" "$sdk$dst/$header"
             mi_count=$((mi_count+1))
         done
     done
-    test "$(readlink "$sdk/usr/include/stdint.h")" = sys/stdint.h
-    test "$(readlink "$sdk/usr/include/stdarg.h")" = sys/stdarg.h
-    test "$(find "$sdk/usr/include" -type f | wc -l)" -eq "$((count+mi_count))"
+    link_target=$(readlink "$sdk/usr/include/stdint.h")
+    test "$link_target" = sys/stdint.h
+    link_target=$(readlink "$sdk/usr/include/stdarg.h")
+    test "$link_target" = sys/stdarg.h
+    capture_tool_output "$obj/mi-header-list" find "$sdk/usr/include" -type f
+    test "$(wc -l < "$obj/mi-header-list")" -eq "$((count+mi_count))"
     echo "PASS: $machine installed $mi_count selected MI headers and native stdint/stdarg aliases"
 
     # Compile a real ordinary libc provider using only installed public
@@ -212,8 +222,10 @@ int main(void)
 }
 CLIENT
     compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/page-client.c" -o "$obj/page-client.o"
-    "${READELF:-readelf}" -h "$obj/page-client.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
-    test -z "$("${NM:-nm}" -u "$obj/page-client.o")"
+    capture_tool_output "$obj/page-client.header" "${READELF:-readelf}" -h "$obj/page-client.o"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$obj/page-client.header"
+    capture_tool_output "$obj/page-client.o.undefined" "${NM:-nm}" -u "$obj/page-client.o"
+    test ! -s "$obj/page-client.o.undefined"
     echo "PASS: $machine ELF$bits installed native public VM page-unit contract"
     if [ "$machine" = amd64 ]; then
         "${CC:-cc}" -m64 -no-pie "$obj/page-client.o" -o "$obj/page-host"
@@ -281,12 +293,14 @@ CLIENT
     }
     # The target's own Make policy still disables SSP; do not inherit
     # the host compiler's default in this isolated freestanding build.
-    test "$(timermake -V USE_SSP)" = no
+    ssp=$(timermake -V USE_SSP)
+    test "$ssp" = no
     timermake libtimers.a
     timermake libinstall
     cmp "$timer_obj/libtimers.a" "$sdk/usr/lib/libtimers.a"
     grep -F './usr/lib/libtimers.a ' "$sdk/METALOG" >/dev/null
-    "${AR:-ar}" t "$sdk/usr/lib/libtimers.a" | sort > "$obj/timer-members"
+    capture_tool_output "$obj/timer-members.raw" "${AR:-ar}" t "$sdk/usr/lib/libtimers.a"
+    sort "$obj/timer-members.raw" > "$obj/timer-members"
     printf '%s\n' tmrs_clr.o tmrs_exp.o tmrs_set.o > "$obj/timer-expected"
     cmp "$obj/timer-members" "$obj/timer-expected"
     for fn in tmrs_clr tmrs_exp tmrs_set; do
@@ -456,7 +470,8 @@ CLIENT
     {
         sdkmake "$zobj" lib/libz "$@"
     }
-    test "$(zmake -V USE_SSP)" = no
+    ssp=$(zmake -V USE_SSP)
+    test "$ssp" = no
     zmake includes
     zmake libz.a
     zmake libinstall
@@ -471,7 +486,8 @@ CLIENT
     for source in $zsources; do
         printf '%s.o\n' "${source%.c}"
     done | sort > "$obj/zlib-expected"
-    "${AR:-ar}" t "$sdk/usr/lib/libz.a" | sort > "$obj/zlib-members"
+    capture_tool_output "$obj/zlib-members.raw" "${AR:-ar}" t "$sdk/usr/lib/libz.a"
+    sort "$obj/zlib-members.raw" > "$obj/zlib-members"
     cmp "$obj/zlib-members" "$obj/zlib-expected"
     test "$(wc -l < "$obj/zlib-members")" -eq 15
     for member in $(cat "$obj/zlib-members"); do
@@ -507,7 +523,9 @@ CLIENT
     done
     # The previously built libc memory providers satisfy the ordinary
     # memory operations. Native allocator support is still outstanding.
-    "${NM:-nm}" -u "$obj/zlib-linked.o" | awk '{print $NF}' | sort > "$obj/zlib-undefined"
+    capture_tool_output "$obj/zlib-undefined.raw" "${NM:-nm}" -u "$obj/zlib-linked.o"
+    awk '{print $NF}' "$obj/zlib-undefined.raw" > "$obj/zlib-undefined.names"
+    sort "$obj/zlib-undefined.names" > "$obj/zlib-undefined"
     printf '%s\n' free malloc > "$obj/zlib-expected-undefined"
     cmp "$obj/zlib-undefined" "$obj/zlib-expected-undefined" ||
         { echo "$machine zlib: unexpected unresolved dependencies" >&2; cat "$obj/zlib-undefined" >&2; exit 1; }
@@ -553,7 +571,8 @@ CLIENT
             LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
     }
     # Match the existing MINIX target policy for the isolated model.
-    test "$(mathmake -V USE_SSP)" = no
+    ssp=$(mathmake -V USE_SSP)
+    test "$ssp" = no
     mathmake libm.a
     mathmake libinstall
     cmp "$mathobj/libm.a" "$sdk/usr/lib/libm.a"
@@ -562,7 +581,8 @@ CLIENT
     for source in $mathsources; do
         printf '%s.o\n' "${source%.*}"
     done | sort > "$obj/libm-expected"
-    "${AR:-ar}" t "$sdk/usr/lib/libm.a" | sort > "$obj/libm-members"
+    capture_tool_output "$obj/libm-members.raw" "${AR:-ar}" t "$sdk/usr/lib/libm.a"
+    sort "$obj/libm-members.raw" > "$obj/libm-members"
     cmp "$obj/libm-members" "$obj/libm-expected"
     test "$(wc -l < "$obj/libm-members")" -eq 317
     # Validate every installed archive member. A successful archive
@@ -637,7 +657,8 @@ CLIENT
             LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" \
             CC_WNO_IMPLICIT_FALLTHROUGH=-Wno-implicit-fallthrough "$@"
     }
-    test "$(bzmake -V USE_SSP)" = no
+    ssp=$(bzmake -V USE_SSP)
+    test "$ssp" = no
     bzmake includes
     bzmake libbz2.a
     bzmake libinstall
@@ -649,7 +670,8 @@ CLIENT
     for source in $bzsources; do
         printf '%s.o\n' "${source%.*}"
     done | sort > "$obj/bzip2-expected"
-    "${AR:-ar}" t "$sdk/usr/lib/libbz2.a" | sort > "$obj/bzip2-members"
+    capture_tool_output "$obj/bzip2-members.raw" "${AR:-ar}" t "$sdk/usr/lib/libbz2.a"
+    sort "$obj/bzip2-members.raw" > "$obj/bzip2-members"
     cmp "$obj/bzip2-members" "$obj/bzip2-expected"
     test "$(wc -l < "$obj/bzip2-members")" -eq 7
     "${READELF:-readelf}" -h "$sdk/usr/lib/libbz2.a" > "$obj/bzip2-header"
@@ -686,7 +708,9 @@ CLIENT
     # The complete bzlib object also provides stdio-based entry points.
     # Record their true target libc dependency instead of substituting
     # Linux FILE or ctype layouts to pretend this is a native executable.
-    "${NM:-nm}" -u "$obj/bzip2-linked.o" | awk '{print $NF}' | sort > "$obj/bzip2-undefined"
+    capture_tool_output "$obj/bzip2-undefined.raw" "${NM:-nm}" -u "$obj/bzip2-linked.o"
+    awk '{print $NF}' "$obj/bzip2-undefined.raw" > "$obj/bzip2-undefined.names"
+    sort "$obj/bzip2-undefined.names" > "$obj/bzip2-undefined"
     printf '%s\n' __sF _ctype_tab_ exit fclose fdopen fflush fgetc fopen fprintf fread free fwrite malloc ungetc > "$obj/bzip2-expected-undefined"
     cmp "$obj/bzip2-undefined" "$obj/bzip2-expected-undefined" || {
         cat "$obj/bzip2-undefined" >&2; exit 1;
@@ -724,7 +748,8 @@ CLIENT
             MKPIC=no MKPROFILE=no MKLINT=no \
             LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
     }
-    test "$(expmake -V USE_SSP)" = no
+    ssp=$(expmake -V USE_SSP)
+    test "$ssp" = no
     expmake includes
     expmake libexpat.a
     expmake libinstall
@@ -739,7 +764,8 @@ CLIENT
     for source in $expsources; do
         printf '%s.o\n' "${source%.*}"
     done | sort > "$obj/expat-expected"
-    "${AR:-ar}" t "$sdk/usr/lib/libexpat.a" | sort > "$obj/expat-members"
+    capture_tool_output "$obj/expat-members.raw" "${AR:-ar}" t "$sdk/usr/lib/libexpat.a"
+    sort "$obj/expat-members.raw" > "$obj/expat-members"
     cmp "$obj/expat-members" "$obj/expat-expected"
     test "$(wc -l < "$obj/expat-members")" -eq 3
     "${READELF:-readelf}" -h "$sdk/usr/lib/libexpat.a" > "$obj/expat-header"
@@ -796,7 +822,9 @@ CLIENT
     for fn in XML_ParserCreate XML_ParserFree XML_Parse XML_SetElementHandler XML_SetCharacterDataHandler; do
         awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/expat-symbols" || exit 1
     done
-    "${NM:-nm}" -u "$obj/expat-linked.o" | awk '{print $NF}' | sort > "$obj/expat-undefined"
+    capture_tool_output "$obj/expat-undefined.raw" "${NM:-nm}" -u "$obj/expat-linked.o"
+    awk '{print $NF}' "$obj/expat-undefined.raw" > "$obj/expat-undefined.names"
+    sort "$obj/expat-undefined.names" > "$obj/expat-undefined"
     # Report the actual remaining libc/32-bit arithmetic runtime imports.
     # No host substitutes, allocator shims or target execution.
     {
@@ -835,7 +863,8 @@ CLIENT
             MKPIC=no MKPROFILE=no MKLINT=no \
             LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
     }
-    test "$(intlmake -V USE_SSP)" = no
+    ssp=$(intlmake -V USE_SSP)
+    test "$ssp" = no
     intlmake includes
     intlmake libintl.a
     intlmake libinstall
@@ -843,9 +872,11 @@ CLIENT
     grep -F './usr/include/libintl.h ' "$sdk/METALOG" >/dev/null
     cmp "$intlobj/libintl.a" "$sdk/usr/lib/libintl.a"
     grep -F './usr/lib/libintl.a ' "$sdk/METALOG" >/dev/null
-    for source in $(intlmake -V '${SRCS}'); do printf '%s.o\n' "${source%.*}"; done |
+    intlsources=$(intlmake -V '${SRCS}')
+    for source in $intlsources; do printf '%s.o\n' "${source%.*}"; done |
         sort > "$obj/intl-expected"
-    "${AR:-ar}" t "$sdk/usr/lib/libintl.a" | sort > "$obj/intl-members"
+    capture_tool_output "$obj/intl-members.raw" "${AR:-ar}" t "$sdk/usr/lib/libintl.a"
+    sort "$obj/intl-members.raw" > "$obj/intl-members"
     cmp "$obj/intl-members" "$obj/intl-expected"
     test "$(wc -l < "$obj/intl-members")" -eq 7
     "${READELF:-readelf}" -h "$sdk/usr/lib/libintl.a" > "$obj/intl-header"
@@ -876,7 +907,9 @@ CLIENT
     for fn in textdomain bindtextdomain bind_textdomain_codeset; do
         awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/intl-symbols" || exit 1
     done
-    "${NM:-nm}" -u "$obj/intl-linked.o" | awk '{print $NF}' | sort > "$obj/intl-undefined"
+    capture_tool_output "$obj/intl-undefined.raw" "${NM:-nm}" -u "$obj/intl-linked.o"
+    awk '{print $NF}' "$obj/intl-undefined.raw" > "$obj/intl-undefined.names"
+    sort "$obj/intl-undefined.names" > "$obj/intl-undefined"
     printf '%s\n' free malloc strdup > "$obj/intl-expected-undefined"
     cmp "$obj/intl-undefined" "$obj/intl-expected-undefined" || {
         cat "$obj/intl-undefined" >&2; exit 1;
@@ -905,7 +938,8 @@ CLIENT
             MKPIC=no MKPROFILE=no MKLINT=no \
             LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
     }
-    test "$(asynmake -V USE_SSP)" = no
+    ssp=$(asynmake -V USE_SSP)
+    test "$ssp" = no
     asynmake includes
     asynmake libasyn.a
     asynmake libinstall
@@ -913,9 +947,11 @@ CLIENT
     grep -F './usr/include/sys/asynchio.h ' "$sdk/METALOG" >/dev/null
     cmp "$asynobj/libasyn.a" "$sdk/usr/lib/libasyn.a"
     grep -F './usr/lib/libasyn.a ' "$sdk/METALOG" >/dev/null
-    for source in $(asynmake -V '${SRCS}'); do printf '%s.o\n' "${source%.*}"; done |
+    asynsources=$(asynmake -V '${SRCS}')
+    for source in $asynsources; do printf '%s.o\n' "${source%.*}"; done |
         sort > "$obj/asyn-expected"
-    "${AR:-ar}" t "$sdk/usr/lib/libasyn.a" | sort > "$obj/asyn-members"
+    capture_tool_output "$obj/asyn-members.raw" "${AR:-ar}" t "$sdk/usr/lib/libasyn.a"
+    sort "$obj/asyn-members.raw" > "$obj/asyn-members"
     cmp "$obj/asyn-members" "$obj/asyn-expected"
     test "$(wc -l < "$obj/asyn-members")" -eq 9
     "${READELF:-readelf}" -h "$sdk/usr/lib/libasyn.a" > "$obj/asyn-header"
@@ -945,7 +981,8 @@ CLIENT
         "$sdk/usr/lib/libwide-sdk.a" -o "$obj/asyn-linked.o"
     "${NM:-nm}" -g -P "$obj/asyn-linked.o" > "$obj/asyn-symbols"
     awk '$1=="asyn_init" && $2=="T" {ok=1} END {exit !ok}' "$obj/asyn-symbols"
-    test -z "$("${NM:-nm}" -u "$obj/asyn-linked.o")"
+    capture_tool_output "$obj/asyn-linked.o.undefined" "${NM:-nm}" -u "$obj/asyn-linked.o"
+    test ! -s "$obj/asyn-linked.o.undefined"
     if [ "$machine" = amd64 ]; then
         "${CC:-cc}" -m64 -no-pie "$obj/asyn-linked.o" -o "$obj/asyn-host-client"
         "$obj/asyn-host-client"
@@ -1004,7 +1041,7 @@ int main(void)
 }
 CLIENT
         set --
-        for source in $(asynmake -V '${SRCS}'); do
+        for source in $asynsources; do
             set -- "$@" "$root/minix/lib/libasyn/$source"
         done
         "${HOST_CC:-cc}" -std=gnu99 -Wall -Wextra -Werror -Wno-unused-parameter \
@@ -1037,10 +1074,12 @@ CLIENT
             MKPIC=no MKPROFILE=no MKLINT=no \
             LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
     }
-    test "$(mtmake -V USE_SSP)" = no
+    ssp=$(mtmake -V USE_SSP)
+    test "$ssp" = no
     cmp "$root/minix/include/minix/mthread.h" "$sdk/usr/include/minix/mthread.h"
     grep -F './usr/include/minix/mthread.h ' "$sdk/METALOG" >/dev/null
-    for source in $(mtmake -V '${SRCS}'); do printf '%s.o\n' "${source%.*}"; done |
+    mtsources=$(mtmake -V '${SRCS}')
+    for source in $mtsources; do printf '%s.o\n' "${source%.*}"; done |
         sort > "$obj/mthread-expected"
     if [ "$machine" = i386 ]; then
         mtmake libmthread.a
@@ -1048,7 +1087,8 @@ CLIENT
         mtinput="$sdk/usr/lib/libmthread.a"
         cmp "$mtobj/libmthread.a" "$mtinput"
         grep -F './usr/lib/libmthread.a ' "$sdk/METALOG" >/dev/null
-        "${AR:-ar}" t "$mtinput" | sort > "$obj/mthread-members"
+        capture_tool_output "$obj/mthread-members.raw" "${AR:-ar}" t "$mtinput"
+        sort "$obj/mthread-members.raw" > "$obj/mthread-members"
         cmp "$obj/mthread-members" "$obj/mthread-expected"
         test "$(wc -l < "$obj/mthread-members")" -eq 11
         "${READELF:-readelf}" -h "$mtinput" > "$obj/mthread-header"
@@ -1118,7 +1158,9 @@ CLIENT
     for fn in mthread_attr_init mthread_attr_destroy mthread_attr_getstack mthread_attr_setstack; do
         awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/mthread-symbols"
     done
-    "${NM:-nm}" -u "$obj/mthread-linked.o" | awk '{print $NF}' | sort > "$obj/mthread-undefined"
+    capture_tool_output "$obj/mthread-undefined.raw" "${NM:-nm}" -u "$obj/mthread-linked.o"
+    awk '{print $NF}' "$obj/mthread-undefined.raw" > "$obj/mthread-undefined.names"
+    sort "$obj/mthread-undefined.names" > "$obj/mthread-undefined"
     printf '%s\n' free malloc > "$obj/mthread-expected-undefined"
     cmp "$obj/mthread-undefined" "$obj/mthread-expected-undefined"
     if [ "$machine" = i386 ]; then
@@ -1171,8 +1213,10 @@ CLIENT
             MKPIC=no MKPROFILE=no MKLINT=no YACC="$YACC" \
             LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
     }
+    utilsources=$(utilmake -V '${SRCS}')
+    printf '%s\n' $utilsources > "$obj/util-sources"
     for source in strpct.c snprintb.c parsedate.y; do
-        utilmake -V '${SRCS}' | tr ' ' '\n' | grep -Fx "$source" >/dev/null
+        grep -Fx "$source" "$obj/util-sources" >/dev/null
     done
     cmp "$root/include/util.h" "$sdk/usr/include/util.h"
     grep -F './usr/include/util.h ' "$sdk/METALOG" >/dev/null
@@ -1259,7 +1303,8 @@ CLIENT
     cmp "$sdk/usr/lib/libl.a" "$sdk/usr/lib/libfl.a"
     grep -F './usr/lib/libl.a ' "$sdk/METALOG" >/dev/null
     grep -F './usr/lib/libfl.a ' "$sdk/METALOG" >/dev/null
-    "${AR:-ar}" t "$sdk/usr/lib/libl.a" | sort > "$obj/flex-members"
+    capture_tool_output "$obj/flex-members.raw" "${AR:-ar}" t "$sdk/usr/lib/libl.a"
+    sort "$obj/flex-members.raw" > "$obj/flex-members"
     printf '%s\n' libmain.o libyywrap.o | cmp - "$obj/flex-members"
     "${READELF:-readelf}" -h "$sdk/usr/lib/libl.a" > "$obj/flex-headers"
     awk -v class="ELF$bits" -v mach="$machdesc" '
@@ -1339,8 +1384,10 @@ int main(void)
 CLIENT
     compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/elf-hash-client.c" -o "$obj/elf-hash-client.o"
     "${LD:-ld}" -m "$emulation" -r "$obj/elf-hash-client.o" "$elfobj/elf_hash.o" -o "$obj/elf-hash-linked.o"
-    test -z "$("${NM:-nm}" -u "$obj/elf-hash-linked.o")"
-    "${NM:-nm}" -g -P "$obj/elf-hash-linked.o" | awk '$1=="elf_hash" && $2=="T" {ok=1} END {exit !ok}'
+    capture_tool_output "$obj/elf-hash-linked.o.undefined" "${NM:-nm}" -u "$obj/elf-hash-linked.o"
+    test ! -s "$obj/elf-hash-linked.o.undefined"
+    capture_tool_output "$obj/elf-hash-symbols" "${NM:-nm}" -g -P "$obj/elf-hash-linked.o"
+    awk '$1=="elf_hash" && $2=="T" {ok=1} END {exit !ok}' "$obj/elf-hash-symbols"
     echo "PASS: $machine ELF$bits production libelf generators (3), installed headers and ordinary lexical object/client"
     echo "LIMIT: full libelf archive remains unqualified; legacy target compilation diagnostics require separate review"
     if [ "$machine" = amd64 ]; then
