@@ -179,6 +179,7 @@ towctrans(wint_t wc, wctrans_t charmap)
 wint_t
 towctrans_l(wint_t wc, wctrans_t charmap, locale_t loc)
 {
+	(void)loc;
 	return towctrans(wc, charmap);
 }
 

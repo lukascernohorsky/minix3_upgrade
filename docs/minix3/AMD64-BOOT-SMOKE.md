@@ -1172,6 +1172,29 @@ The sixteen-marker host workflow covers 529 actual component objects
 not a complete native libc, implemented native locale runtime, or a full
 MINIX AMD64 release.
 
+The next production locale component builds 68 objects per data model
+through NBMake/bsd.lib.mk: the 27 non-numeric entries of the locale manifest
+(the nine numeric entries already belong to the numeric archive), all 23
+Citrus entries, seven general character/error-table providers and eleven
+ordinary string/collation/duplication/error-message providers. The inherited
+MINIX static encoding-module configuration remains in effect; no dynamic
+module loading or locale data parsing is executed or newly enabled. The
+build checks real compile inputs, every archive member and its ELF class
+and machine, production `WITH_RUNE`, public conversion/classification
+symbols and a typed target client. Strict compilation found an inherited
+signed/unsigned rune-table comparison and explicit unused callback
+arguments; portable type comparison and unused-argument annotations fix
+these without warning suppression or changing module behavior. Linking
+the actual locale archive with the retained numeric, stdio, string and
+compiler-rt archives resolves exactly 26 former imports and closes the
+internal Citrus dependency set. Eight new real transitive imports remain;
+there are 36 unresolved imports per model locally, or 37 with host
+fortification enabled (18 fewer than the previous stage). No host stubs
+or execution of the target locale subsystem are used. The twenty-marker
+host workflow covers 665 real objects across six component families
+(331 ELF32 and 334 ELF64). Native locale runtime, the complete libc and
+bootable native AMD64 MINIX remain separately unqualified.
+
 The production `build.sh` target gate is unchanged: at this stage five of its
 eight named source prerequisites are still absent from the tracked tree
 (native kernel build and linker inputs, VM and IPC architecture headers, and

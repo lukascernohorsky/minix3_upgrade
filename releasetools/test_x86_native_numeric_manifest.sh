@@ -2,7 +2,12 @@
 # Build and link the actual target numeric conversion components. This is a
 # production-source host cross-build, not execution of MINIX locale or stdio.
 set -eu
-[ "$#" -eq 4 ] || { echo "usage: $0 NBMAKE STRING_ARCHIVES STDIO_ARCHIVES COMPILER_RT_ARCHIVES" >&2; exit 2; }
+[ "$#" -ge 4 ] && [ "$#" -le 5 ] || { echo "usage: $0 NBMAKE STRING_ARCHIVES STDIO_ARCHIVES COMPILER_RT_ARCHIVES [NEW_NUMERIC_ARCHIVE_DIRECTORY]" >&2; exit 2; }
+archive_dir=
+if [ "$#" -eq 5 ]; then
+    mkdir "$5"
+    archive_dir=$(cd "$5" && pwd -P)
+fi
 [ "$(uname -m)" = x86_64 ] || exit 2
 for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
     [ -z "$value" ] || { echo "Production numeric host lane must use host tools" >&2; exit 2; }
@@ -172,5 +177,8 @@ MAKE
     echo "Remaining ELF$bits external target imports ($(wc -l < "$work/after-runtime" | tr -d '[:space:]')):"
     cat "$work/after-runtime"
     printf 'PASS: ELF%s numeric + stdio + string + compiler-rt target link resolved sixteen original imports and closed arithmetic dependencies\n' "$bits"
+    if test -n "$archive_dir"; then
+        cp "$archive" "$archive_dir/libc-numeric.$bits.a"
+    fi
     printf 'PASS: ELF%s production numeric conversion archive (%s objects), exact manifest, target typed client and dependency inventory\n' "$bits" "$(wc -l < "$work/members" | tr -d '[:space:]')"
 done

@@ -27,7 +27,11 @@ if ! sh releasetools/test_x86_native_stdio_manifest.sh "$nbmake" "$work/string" 
     cat "$log"
     exit 1
 fi
-if ! sh releasetools/test_x86_native_numeric_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" >> "$log" 2>&1; then
+if ! sh releasetools/test_x86_native_numeric_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" "$work/numeric" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+if ! sh releasetools/test_x86_native_locale_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" "$work/numeric" >> "$log" 2>&1; then
     cat "$log"
     exit 1
 fi
@@ -48,11 +52,15 @@ for marker in \
     'PASS: ELF32 production numeric conversion archive (62 objects), exact manifest, target typed client and dependency inventory' \
     'PASS: ELF64 production numeric conversion archive (62 objects), exact manifest, target typed client and dependency inventory' \
     'PASS: ELF32 numeric + stdio + string + compiler-rt target link resolved sixteen original imports and closed arithmetic dependencies' \
-    'PASS: ELF64 numeric + stdio + string + compiler-rt target link resolved sixteen original imports and closed arithmetic dependencies'
+    'PASS: ELF64 numeric + stdio + string + compiler-rt target link resolved sixteen original imports and closed arithmetic dependencies' \
+    'PASS: ELF32 production locale and multibyte component (68 objects), exact manifest, target typed client and dependency inventory' \
+    'PASS: ELF64 production locale and multibyte component (68 objects), exact manifest, target typed client and dependency inventory' \
+    'PASS: ELF32 locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies' \
+    'PASS: ELF64 locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies'
 do
     [ "$(grep -Fxc "$marker" "$log")" -eq 1 ] || {
         printf 'Missing or repeated qualification marker: %s\n' "$marker" >&2
         exit 1
     }
 done
-echo 'PASS: all sixteen production host archive qualification markers'
+echo 'PASS: all twenty production host archive qualification markers'

@@ -200,6 +200,9 @@ _citrus_ctype_open(_citrus_ctype_t *rcc,
 		   char const *encname, void *variable, size_t lenvar,
 		   size_t szpriv)
 {
+	(void)variable;
+	(void)lenvar;
+	(void)szpriv;
 	if (!strcmp(encname, _CITRUS_DEFAULT_CTYPE_NAME)) {
 		*rcc = &_citrus_ctype_default;
 		return (0);
@@ -211,6 +214,7 @@ void
 /*ARGSUSED*/
 _citrus_ctype_close(_citrus_ctype_t cc)
 {
+	(void)cc;
 }
 
 #endif

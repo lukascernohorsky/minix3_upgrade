@@ -57,6 +57,8 @@ _citrus_db_hash_std(void *closure, struct _region *r)
 	uint32_t hash = 0, tmp;
 	size_t i;
 
+	(void)closure;
+
 	for (i = _region_size(r); i > 0; i--) {
 		hash <<= 4;
 		hash += _bcs_tolower(*p);

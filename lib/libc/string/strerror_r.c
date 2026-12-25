@@ -110,6 +110,8 @@ _strerror_lr(int num, char *buf, size_t buflen, locale_t loc)
 #ifdef NLS
 	const char * const *errlist;
 	const char *errlist_prefix;
+#else
+	(void)loc;
 #endif
 
 	_DIAGASSERT(buf != NULL);

@@ -1104,6 +1104,28 @@ se šestnácti markery obsahuje 529 reálných objektů (263 ELF32 a 266 ELF64).
 Jde o skutečný předpoklad linku libc, ne kompletní nativní libc, běhový
 locale ani celý AMD64 release.
 
+Další produkční komponenta locale sestavuje pomocí NBMake/bsd.lib.mk
+68 objektů pro každý datový model: 27 nečíselných položek manifestu locale
+(devět číselných již tvoří součást archivu numeric), všech 23 položek
+Citrus, sedm běžných poskytovatelů klasifikace znaků a chybových tabulek
+a jedenáct poskytovatelů práce s textem, řazení, duplikace a chybových zpráv.
+Zděděná statická konfigurace kódování MINIX zůstává beze změny; dynamické
+načítání modulů ani parsování locale dat se nespouští a nově nezapíná.
+Build kontroluje skutečné vstupy, všechny členy archivu a jejich ELF třídu
+a architekturu, produkční `WITH_RUNE`, veřejné konverzní a klasifikační
+symboly a typovaného cílového klienta. Přísný překlad odhalil zděděné
+porovnání znaménkových/neznaménkových typů rune a nepoužité parametry
+callbacků; přenositelné porovnání a explicitní označení parametrů opravují
+varování bez jejich vypínání a bez změny chování modulů. Link skutečného
+archivu locale s archivy numeric, stdio, string a compiler-rt vyřeší přesně
+26 dřívějších importů a uzavře interní Citrus závislosti. Osm nových
+tranzitivních importů zůstává; výsledek má 36 externích importů na model
+místně nebo 37 při zapnuté fortifikaci hostitelského překladače (o 18 méně
+než předtím). Bez hostitelských stubů a bez běhu cílového locale subsystému.
+Host workflow s dvaceti markery zahrnuje 665 reálných objektů šesti rodin
+(331 ELF32 a 334 ELF64). Nativní běh locale, kompletní libc a bootovatelný
+nativní AMD64 MINIX stále vyžadují samostatnou kvalifikaci.
+
 Ochranná kontrola cíle v produkčním `build.sh` se nemění: v této etapě chybí
 pět z osmi uvedených zdrojových předpokladů (nativní kernelový build a vstup
 linkeru, architekturní hlavičky VM a IPC a nativní makefile fragment systémových
