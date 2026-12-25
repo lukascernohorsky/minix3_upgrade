@@ -962,9 +962,12 @@ The native release gate is unchanged.
 The normal library build order requires `minix/lib/libmthread` before
 libc. The native SDK qualification uses the production nbmake Makefile
 and checks its installed public header. It builds and installs the
-complete i386 archive (eleven members). For AMD64 it builds only the
-three portable production object targets `attribute.o`,
-`pthread_compat.o`, and `mutex.o`, without installing any partial archive.
+complete i386 archive (eleven members). The initial AMD64 qualification built three objects. It now builds eight
+production object targets: `attribute.o`, `condition.o`, `event.o`, `key.o`,
+`mutex.o`, `pthread_compat.o`, `queue.o`, and `rwlock.o`, independently
+relocatably linking the actual group without installing a partial archive.
+The link retains real target runtime and scheduler imports; key lifecycle
+is not executed through the host pthread ABI.
 The test checks ELF class and machine, links the ordinary mutex
 compatibility wrapper with its library implementation, and links an
 attribute client. The AMD64 attribute client runs through the host's
