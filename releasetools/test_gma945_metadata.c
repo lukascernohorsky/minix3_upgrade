@@ -17,6 +17,7 @@ main(void)
     struct gma945_linear_geometry geometry;
     struct gma945_pixel_layout layout;
     uint32_t pixel;
+    struct gma945_rgb rgb;
     unsigned int i;
 
     for (i = 0; i < sizeof(known) / sizeof(known[0]); ++i) {
@@ -88,6 +89,26 @@ main(void)
     pixel = 0x00ffffff;
     assert(!gma945_pack_rgb((enum gma945_pixel_format)2, 0, 0, 0, &pixel) && pixel == 0x00ffffff);
     assert(!gma945_pack_rgb(GMA945_PIXEL_RGB565, 0, 0, 0, NULL));
+    assert(gma945_unpack_rgb(GMA945_PIXEL_RGB565, 0xf800, &rgb));
+    assert(rgb.red == 255 && rgb.green == 0 && rgb.blue == 0);
+    assert(gma945_unpack_rgb(GMA945_PIXEL_RGB565, 0x8410, &rgb));
+    assert(rgb.red == 132 && rgb.green == 130 && rgb.blue == 132);
+    assert(gma945_unpack_rgb(GMA945_PIXEL_XRGB8888, 0xff123456, &rgb));
+    assert(rgb.red == 0x12 && rgb.green == 0x34 && rgb.blue == 0x56);
+    /* Every logical RGB565 word survives expansion and quantization. */
+    for (uint32_t word = 0; word <= 0xffffU; ++word) {
+        assert(gma945_unpack_rgb(GMA945_PIXEL_RGB565, word, &rgb));
+        assert(gma945_pack_rgb(GMA945_PIXEL_RGB565, rgb.red, rgb.green,
+            rgb.blue, &pixel) && pixel == word);
+    }
+    for (i = 0; i < 256; ++i) {
+        assert(gma945_unpack_rgb(GMA945_PIXEL_XRGB8888, i * 0x010101U, &rgb));
+        assert(rgb.red == i && rgb.green == i && rgb.blue == i);
+    }
+    rgb = (struct gma945_rgb){ 1, 2, 3 };
+    assert(!gma945_unpack_rgb((enum gma945_pixel_format)2, 0, &rgb));
+    assert(rgb.red == 1 && rgb.green == 2 && rgb.blue == 3);
+    assert(!gma945_unpack_rgb(GMA945_PIXEL_RGB565, 0, NULL));
     puts("Intel 945 graphics product and i915 reference metadata passed");
     return 0;
 }

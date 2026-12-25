@@ -57,4 +57,12 @@ bool gma945_pixel_layout(enum gma945_pixel_format format,
 bool gma945_pack_rgb(enum gma945_pixel_format format, uint8_t red,
     uint8_t green, uint8_t blue, uint32_t *out);
 
+/* Expand logical pixel components to nearest 8-bit RGB. Ignore unused bits;
+ * no storage byte order, device or memory interpretation is implied. */
+struct gma945_rgb {
+    uint8_t red, green, blue;
+};
+bool gma945_unpack_rgb(enum gma945_pixel_format format, uint32_t pixel,
+    struct gma945_rgb *out);
+
 #endif
