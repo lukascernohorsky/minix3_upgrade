@@ -3,12 +3,14 @@
 # compiler_rt source manifest. No host libgcc in the qualification link.
 # Optional host-ABI AMD64 execution is not execution of a MINIX guest.
 set -eu
-[ "$#" -ge 1 ] && [ "$#" -le 2 ] || { echo "usage: $0 PATH_TO_NBMAKE [NEW_HOST_ARCHIVE_DIRECTORY]" >&2; exit 2; }
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || { echo "usage: $0 PATH_TO_NBMAKE [NEW_QUALIFIED_ARCHIVE_DIRECTORY]" >&2; exit 2; }
 archive_dir=
 if [ "$#" -eq 2 ]; then
-    for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
-        [ -z "$value" ] || { echo "Export only the production host archive" >&2; exit 2; }
-    done
+    if [ "${X86_NATIVE_NBMAKE_ARCHIVES:-no}" != yes ]; then
+        for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
+            [ -z "$value" ] || { echo "Export only explicit production archive mode" >&2; exit 2; }
+        done
+    fi
     mkdir "$2"
     archive_dir=$(cd "$2" && pwd -P)
 fi
@@ -16,6 +18,7 @@ nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 cd "$(dirname "$0")/.."
 root=$PWD
+. "$root/releasetools/x86-native-archive-tools.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -459,3 +462,4 @@ CLIENT
         echo 'PASS: host-ABI ELF64 arithmetic expected-value cases (not MINIX runtime)'
     fi
 done
+x86_archive_export

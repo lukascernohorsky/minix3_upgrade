@@ -1268,3 +1268,16 @@ relocatable links, without replacing the independent host checks.
 Four distinct native markers are required; the generated target objects
 are not executed. The native lane must succeed in hosted CI before
 claiming qualification. This does not open the full AMD64 release gate.
+
+The next native qualification stage builds the production stdio AUDIT
+(102 members per model), numeric/gdtoa (62) and locale/Citrus (68)
+components using the same actual compiler and matching MINIX binutils.
+Together with the previously qualified runtime, stdlib and string
+components this is 665 compiled objects (331 ELF32 and 334 ELF64).
+Each archive is built in a new directory; native dependencies must carry
+the same toolchain identity, and the original exact source/member,
+ELF data-model, typed client and dependency delta checks remain required.
+The hosted native workflow requires sixteen distinct component and
+dependency-link markers. The independent host-GCC qualification stays
+unchanged. This is a pending component-build qualification, not an
+execution test, a complete target libc, or an open release gate.

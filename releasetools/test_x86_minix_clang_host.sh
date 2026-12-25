@@ -146,22 +146,10 @@ C
         production_log="$work/production-native-archives.log"
         if ! X86_NATIVE_NBMAKE_ARCHIVES=yes X86_TARGET_CLANG="$compiler" \
             X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
-            sh "$root/releasetools/test_x86_native_compiler_rt_manifest.sh" "$nbmake" > "$production_log" 2>&1; then
-            cat "$production_log"; exit 1
-        fi
-        if ! X86_NATIVE_NBMAKE_ARCHIVES=yes X86_TARGET_CLANG="$compiler" \
-            X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
-            sh "$root/releasetools/test_x86_native_string_manifest.sh" "$nbmake" >> "$production_log" 2>&1; then
+            sh "$root/releasetools/test_x86_production_native_archives.sh" "$nbmake" > "$production_log" 2>&1; then
             cat "$production_log"; exit 1
         fi
         cat "$production_log"
-        for bits in 32 64; do
-            for component in 'arithmetic and stdlib archives' 'narrow and wide string archive'; do
-                marker="PASS: actual MINIX Clang + MINIX binutils ELF$bits production NBMake $component"
-                test "$(grep -Fxc "$marker" "$production_log")" -eq 1
-            done
-        done
-        echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
     else
         X86_TARGET_CLANG="$compiler" \
             X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \

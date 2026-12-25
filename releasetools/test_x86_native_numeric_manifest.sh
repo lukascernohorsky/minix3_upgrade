@@ -9,19 +9,21 @@ if [ "$#" -eq 5 ]; then
     archive_dir=$(cd "$5" && pwd -P)
 fi
 [ "$(uname -m)" = x86_64 ] || exit 2
-for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
-    [ -z "$value" ] || { echo "Production numeric host lane must use host tools" >&2; exit 2; }
-done
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 string_dir=$(cd "$2" && pwd -P)
 stdio_dir=$(cd "$3" && pwd -P)
 runtime_dir=$(cd "$4" && pwd -P)
 cd "$(dirname "$0")/.."; root=$PWD
+. "$root/releasetools/x86-native-archive-tools.sh"
+x86_archive_mode
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
+x86_archive_check_input "$string_dir"
+x86_archive_check_input "$stdio_dir"
+x86_archive_check_input "$runtime_dir"
 gdtoa='strtof strtold_px strtopx strtod dtoa ldtoa hdtoa gdtoa dmisc gethex gmisc hd_init hexnan misc smisc strtodg sum ulp strtord'
 wide='wcstol wcstoll wcstoimax wcstoul wcstoull wcstoumax wcstod wcstof wcstold'
 local_c='strtol strtoq strtouq strtonum atof atoi atol atoll'
@@ -53,7 +55,7 @@ for bits in 32 64; do
         32) model=i386; machine=i386; elf_machine='Intel 80386'; emulation=elf_i386;;
         64) model=x86_64; machine=amd64; elf_machine='Advanced Micro Devices X86-64'; emulation=elf_x86_64;;
     esac
-    builtin=$("${CC:-cc}" "-m$bits" -print-file-name=include)
+    x86_archive_model
     sh releasetools/prepare_x86_model_headers.sh "$bits" "$work/inc$bits"
     src="$work/src$bits"; obj="$work/obj$bits"
     mkdir "$src" "$obj"
@@ -97,9 +99,9 @@ MAKE
         MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
             -m "$root/share/mk" -C "$src" MACHINE="$machine" MACHINE_ARCH="$model" \
             NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$obj" USETOOLS=no MKUNPRIVED=yes \
-            CC="${CC:-cc}" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" NM="${NM:-nm}" \
+            CC="$model_cc" AR="$target_ar" RANLIB="$target_ranlib" NM="${NM:-nm}" \
             MKPIC=no MKPROFILE=no MKLINT=no LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
-            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" "$@"
+            CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" "$@"
     }
     sources=$(numeric_make -V SRCS)
     printf '%s\n' $sources | sort > "$work/actual-sources"
@@ -110,8 +112,9 @@ MAKE
     if ! numeric_make liblibc-numeric-sdk.a > "$work/compile.log" 2>&1; then
         tail -80 "$work/compile.log"; exit 1
     fi
+    x86_archive_check_compiles "$work/compile.log" 62
     archive="$obj/liblibc-numeric-sdk.a"
-    "${AR:-ar}" t "$archive" > "$work/members"
+    "$target_ar" t "$archive" > "$work/members"
     sort "$work/members" > "$work/members.sorted"
     sed 's/\.c$/.o/' "$work/expected-sources" | sort > "$work/members.expected"
     cmp "$work/members.expected" "$work/members.sorted"
@@ -128,22 +131,22 @@ MAKE
         grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
         grep -Eq "Machine:[[:space:]]+$elf_machine" "$work/header"
     done < "$work/members"
-    "${CC:-cc}" "-m$bits" -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
-        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
+    x86_archive_compile -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
+        -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
         -isystem "$builtin" -Wall -Wextra -Werror -O2 -c "$work/client.c" -o "$work/client.$bits.o"
-    "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" --no-whole-archive -o "$work/numeric.$bits.o"
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" --no-whole-archive -o "$work/numeric.$bits.o"
     "${NM:-nm}" -g -P "$work/numeric.$bits.o" > "$work/symbols"
     for name in __dtoa __freedtoa __hdtoa __hldtoa __ldtoa strtod strtof strtold strtoimax strtoumax strtoi strtou strtol wcstold wcstod wcstof wcstoimax wcstoumax wcstol __fpclassifyd __fpclassifyf __fpclassifyl; do
         awk -v sym="$name" '$1==sym && ($2=="T" || $2=="W") {ok=1} END{exit !ok}' "$work/symbols"
     done
     string_archive="$string_dir/libc-string.$bits.a"
     stdio_archive="$stdio_dir/libc-stdio.$bits.a"
-    "${AR:-ar}" t "$string_archive" > "$work/string-members"
-    "${AR:-ar}" t "$stdio_archive" > "$work/stdio-members"
+    "$target_ar" t "$string_archive" > "$work/string-members"
+    "$target_ar" t "$stdio_archive" > "$work/stdio-members"
     test "$(wc -l < "$work/string-members")" -eq 58
     test "$(wc -l < "$work/stdio-members")" -eq 102
-    "${LD:-ld}" -m "$emulation" -r --whole-archive "$stdio_archive" "$string_archive" --no-whole-archive -o "$work/baseline.$bits.o"
-    "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$stdio_archive" "$string_archive" "$archive" --no-whole-archive -o "$work/combined.$bits.o"
+    "$target_ld" -m "$emulation" -r --whole-archive "$stdio_archive" "$string_archive" --no-whole-archive -o "$work/baseline.$bits.o"
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$stdio_archive" "$string_archive" "$archive" --no-whole-archive -o "$work/combined.$bits.o"
     "${NM:-nm}" -u -P "$work/baseline.$bits.o" > "$work/before.raw"
     "${NM:-nm}" -u -P "$work/combined.$bits.o" > "$work/after.raw"
     awk 'NF>1 {print $1}' "$work/before.raw" | sort -u > "$work/before"
@@ -159,12 +162,12 @@ MAKE
     printf '%s\n' __dtoa __freedtoa __hdtoa __hldtoa __ldtoa _strtod_l _strtof_l _strtoi _strtoimax_l _strtold_l _strtoumax_l _wcstod_l _wcstof_l _wcstold_l wcstoimax_l wcstoumax_l | sort > "$work/expected-resolved"
     cmp "$work/resolved" "$work/expected-resolved"
     runtime_archive="$runtime_dir/compiler-rt.$bits.a"
-    "${AR:-ar}" t "$runtime_archive" > "$work/runtime-members"
+    "$target_ar" t "$runtime_archive" > "$work/runtime-members"
     case "$bits" in
         32) test "$(wc -l < "$work/runtime-members")" -eq 28; printf '%s\n' __divdi3 __moddi3 __udivdi3 __umoddi3 > "$work/expected-arithmetic";;
         64) test "$(wc -l < "$work/runtime-members")" -eq 32; : > "$work/expected-arithmetic";;
     esac
-    "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$stdio_archive" "$string_archive" "$archive" "$runtime_archive" --no-whole-archive -o "$work/combined-runtime.$bits.o"
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$stdio_archive" "$string_archive" "$archive" "$runtime_archive" --no-whole-archive -o "$work/combined-runtime.$bits.o"
     "${NM:-nm}" -u -P "$work/combined-runtime.$bits.o" > "$work/runtime.raw"
     awk 'NF>1 {print $1}' "$work/runtime.raw" | sort -u > "$work/after-runtime"
     comm -23 "$work/after" "$work/after-runtime" > "$work/resolved-runtime"
@@ -181,4 +184,8 @@ MAKE
         cp "$archive" "$archive_dir/libc-numeric.$bits.a"
     fi
     printf 'PASS: ELF%s production numeric conversion archive (%s objects), exact manifest, target typed client and dependency inventory\n' "$bits" "$(wc -l < "$work/members" | tr -d '[:space:]')"
+    if [ "$native_archive" = yes ]; then
+        echo "PASS: actual MINIX Clang + MINIX binutils ELF$bits production NBMake numeric archive"
+    fi
 done
+x86_archive_export

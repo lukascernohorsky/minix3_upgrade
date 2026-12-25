@@ -1192,3 +1192,16 @@ ELF třídy a stroje i uzavřený relokovatelný link bez nahrazení
 nezávislých hostitelských kontrol. Vyžadují se čtyři samostatné markery;
 cílové objekty se nespouštějí. Nativní větev musí nejprve projít CI.
 Nejde o zpřístupnění plného sestavení AMD64.
+
+Další etapa nativní kvalifikace sestavuje produkční komponenty stdio
+AUDIT (102 členů na model), numeric/gdtoa (62) a locale/Citrus (68)
+stejným skutečným překladačem a odpovídajícími MINIX binutils.
+Společně s dříve kvalifikovanými komponentami runtime, stdlib a řetězců
+jde o 665 objektů (331 ELF32 a 334 ELF64). Každý archiv se sestavuje
+v novém adresáři; nativní závislosti musí obsahovat shodnou identitu
+toolchainu. Nadále vyžadujeme přesné zdrojové a archivní manifesty,
+ELF datový model, typované klienty a přesné změny závislostí.
+Nativní workflow vyžaduje šestnáct samostatných markerů kontroly
+komponent a linkování závislostí. Nezávislá hostitelská kvalifikace
+GCC zůstává zachována. Tato etapa čeká na CI, není testem spuštění,
+kompletní cílovou libc ani otevřením brány plného sestavení.

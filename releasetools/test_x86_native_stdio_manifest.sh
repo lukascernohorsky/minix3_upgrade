@@ -10,16 +10,16 @@ if [ "$#" -eq 3 ]; then
 fi
 string_dir=$(cd "$2" && pwd -P)
 [ "$(uname -m)" = x86_64 ] || exit 2
-for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
-    [ -z "$value" ] || { echo "Production stdio host lane must use host tools" >&2; exit 2; }
-done
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 cd "$(dirname "$0")/.."; root=$PWD
+. "$root/releasetools/x86-native-archive-tools.sh"
+x86_archive_mode
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
+x86_archive_check_input "$string_dir"
 expected='clrerr dprintf fclose fdopen feof ferror fflush fgetc fgetln fgetpos fgets fgetstr fgetwc fgetwln fgetws fileno findfp flags flockfile fopen fparseln fprintf fpurge fputc fputs fputwc fputws fread freopen fscanf fseek fseeko fsetpos ftell ftello funopen fvwrite fwalk fwide fwprintf fwrite fwscanf getc getchar getdelim getline gettemp getw getwc getwchar makebuf mkdtemp mkstemp mkstemps mkostemp mkostemps perror printf putc putchar puts putw putwc putwchar refill remove rewind rget scanf setbuf setbuffer setvbuf snprintf_ss sscanf stdio swprintf swscanf tmpfile ungetc ungetwc vasprintf vdprintf vfprintf vfscanf vfwprintf vfwscanf vprintf vscanf vsnprintf vsnprintf_ss vsscanf vswprintf vswscanf vwprintf vwscanf wbuf wprintf wscanf wsetup fmemopen open_memstream open_wmemstream'
 for name in $expected; do printf '%s.c\n' "$name"; done | sort > "$work/expected-sources"
 test "$(wc -l < "$work/expected-sources")" -eq 102
@@ -45,7 +45,7 @@ for bits in 32 64; do
         32) model=i386; machine=i386; elf_machine='Intel 80386'; emulation=elf_i386; width=4; file_size=88;;
         64) model=x86_64; machine=amd64; elf_machine='Advanced Micro Devices X86-64'; emulation=elf_x86_64; width=8; file_size=152;;
     esac
-    builtin=$("${CC:-cc}" "-m$bits" -print-file-name=include)
+    x86_archive_model
     sh releasetools/prepare_x86_model_headers.sh "$bits" "$work/inc$bits"
     ln -s "$root/sys/sys/fcntl.h" "$work/inc$bits/fcntl.h"
     src="$work/src$bits"; obj="$work/obj$bits"
@@ -68,9 +68,9 @@ MAKE
         MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
             -m "$root/share/mk" -C "$src" MACHINE="$machine" MACHINE_ARCH="$model" \
             NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$obj" USETOOLS=no MKUNPRIVED=yes \
-            CC="${CC:-cc}" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" NM="${NM:-nm}" \
+            CC="$model_cc" AR="$target_ar" RANLIB="$target_ranlib" NM="${NM:-nm}" \
             MKPIC=no MKPROFILE=no MKLINT=no LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
-            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
             CPPFLAGS="-I$work/inc$bits -I$root/minix/include -I$root/include -I$root/sys -I$root/lib/libc/include -I$root/lib/libc/stdio -I$root/lib/libc/gdtoa -I$root/lib/libc/locale -isystem $builtin" "$@"
     }
     sources=$(stdio_make -V SRCS)
@@ -79,8 +79,9 @@ MAKE
     if ! stdio_make liblibc-stdio-sdk.a > "$work/compile.log" 2>&1; then
         tail -80 "$work/compile.log"; exit 1
     fi
+    x86_archive_check_compiles "$work/compile.log" 102
     archive="$obj/liblibc-stdio-sdk.a"
-    "${AR:-ar}" t "$archive" > "$work/members"
+    "$target_ar" t "$archive" > "$work/members"
     sort "$work/members" > "$work/members.sorted"
     sed 's/\.c$/.o/' "$work/expected-sources" | sort > "$work/members.expected"
     cmp "$work/members.expected" "$work/members.sorted"
@@ -91,10 +92,10 @@ MAKE
         grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
         grep -Eq "Machine:[[:space:]]+$elf_machine" "$work/header"
     done < "$work/members"
-    "${CC:-cc}" "-m$bits" -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
-        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
+    x86_archive_compile -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
+        -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
         -isystem "$builtin" -Wall -Wextra -Werror -O2 -c "$work/client.c" -o "$work/client.$bits.o"
-    "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" --no-whole-archive -o "$work/linked.$bits.o"
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" --no-whole-archive -o "$work/linked.$bits.o"
     "${NM:-nm}" -u -P "$work/linked.$bits.o" > "$work/undefined"
     "${NM:-nm}" -g -P "$work/linked.$bits.o" > "$work/symbols"
     for name in snprintf swprintf fputs fflush printf fprintf vfprintf vsnprintf vfwprintf vswprintf fopen fclose fread fwrite fseek ftell ungetc ungetwc fmemopen open_memstream open_wmemstream; do
@@ -111,9 +112,9 @@ MAKE
     # eight string providers used by stdio; no new imports may appear.
     string_archive="$string_dir/libc-string.$bits.a"
     test -f "$string_archive"
-    "${AR:-ar}" t "$string_archive" > "$work/string-members"
+    "$target_ar" t "$string_archive" > "$work/string-members"
     test "$(wc -l < "$work/string-members")" -eq 58
-    "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" "$string_archive" --no-whole-archive -o "$work/combined.$bits.o"
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" "$string_archive" --no-whole-archive -o "$work/combined.$bits.o"
     "${NM:-nm}" -u -P "$work/combined.$bits.o" > "$work/combined-undefined"
     awk 'NF>1 {print $1}' "$work/undefined" | sort -u > "$work/before"
     awk 'NF>1 {print $1}' "$work/combined-undefined" | sort -u > "$work/after"
@@ -130,4 +131,8 @@ MAKE
         cp "$archive" "$archive_dir/libc-stdio.$bits.a"
     fi
     printf 'PASS: ELF%s production stdio AUDIT archive (%s objects), exact manifest, target FILE layout and ordinary typed client\n' "$bits" "$(wc -l < "$work/members" | tr -d '[:space:]')"
+    if [ "$native_archive" = yes ]; then
+        echo "PASS: actual MINIX Clang + MINIX binutils ELF$bits production NBMake stdio archive"
+    fi
 done
+x86_archive_export

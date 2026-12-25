@@ -16,9 +16,9 @@ case "$native_archive" in
             [ -z "$value" ] || { echo "Production string host lane must use host tools" >&2; exit 2; }
         done;;
     yes)
-        [ "$#" -eq 1 ] && test -n "${X86_TARGET_CLANG:-}" &&
+        test -n "${X86_TARGET_CLANG:-}" &&
         test -n "${X86_BINUTILS32:-}" && test -n "${X86_BINUTILS64:-}" || {
-            echo "Native string archive requires actual target Clang and both MINIX binutils (no host export)" >&2; exit 2;
+            echo "Native string archive requires actual target Clang and both MINIX binutils" >&2; exit 2;
         };;
     *) exit 2;;
 esac
@@ -26,6 +26,7 @@ nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 cd "$(dirname "$0")/.."
 root=$PWD
+. "$root/releasetools/x86-native-archive-tools.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -220,3 +221,4 @@ MAKE
         echo 'PASS: host-ABI ELF64 production string narrow/wide text and copy operations'
     fi
 done
+x86_archive_export

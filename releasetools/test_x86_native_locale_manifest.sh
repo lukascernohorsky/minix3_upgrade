@@ -4,9 +4,6 @@
 set -eu
 [ "$#" -eq 5 ] || [ "$#" -eq 6 ] || { echo "usage: $0 NBMAKE STRING_ARCHIVES STDIO_ARCHIVES COMPILER_RT_ARCHIVES NUMERIC_ARCHIVES [OUTPUT_ARCHIVES]" >&2; exit 2; }
 [ "$(uname -m)" = x86_64 ] || exit 2
-for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
-    [ -z "$value" ] || { echo "Production locale host lane must use host tools" >&2; exit 2; }
-done
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 string_dir=$(cd "$2" && pwd -P)
@@ -16,10 +13,16 @@ numeric_dir=$(cd "$5" && pwd -P)
 archive_dir=
 if [ "$#" -eq 6 ]; then mkdir -p "$6"; archive_dir=$(cd "$6" && pwd -P); fi
 cd "$(dirname "$0")/.."; root=$PWD
+. "$root/releasetools/x86-native-archive-tools.sh"
+x86_archive_mode
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
+x86_archive_check_input "$string_dir"
+x86_archive_check_input "$stdio_dir"
+x86_archive_check_input "$runtime_dir"
+x86_archive_check_input "$numeric_dir"
 locale='__mb_cur_max _wctrans _wctype c16rtomb c32rtomb c8rtomb dummy_lc_collate duplocale fix_grouping freelocale generic_lc_all global_locale iswctype_mb localeconv mbrtoc16 mbrtoc32 mbrtoc8 multibyte_amd1 multibyte_c90 newlocale nl_langinfo rune runetable setlocale wcscoll wcsftime wcsxfrm'
 citrus='citrus_lc_ctype citrus_lc_monetary citrus_lc_numeric citrus_lc_time citrus_lc_messages citrus_ctype citrus_ctype_fallback citrus_none citrus_bcs citrus_bcs_strtol citrus_bcs_strtoul citrus_csmapper citrus_db citrus_db_hash citrus_esdb citrus_hash citrus_iconv citrus_lookup citrus_mapper citrus_memstream citrus_mmap citrus_module citrus_stdenc'
 gen='ctype_ isctype tolower_ toupper_ isascii toascii errlist'
@@ -55,7 +58,7 @@ for bits in 32 64; do
         32) model=i386; machine=i386; elf_machine='Intel 80386'; emulation=elf_i386;;
         64) model=x86_64; machine=amd64; elf_machine='Advanced Micro Devices X86-64'; emulation=elf_x86_64;;
     esac
-    builtin=$("${CC:-cc}" "-m$bits" -print-file-name=include)
+    x86_archive_model
     sh releasetools/prepare_x86_model_headers.sh "$bits" "$work/inc$bits"
     ln -s "$root/sys/sys/fcntl.h" "$work/inc$bits/fcntl.h"
     src="$work/src$bits"; obj="$work/obj$bits"
@@ -98,9 +101,9 @@ MAKE
         MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
             -m "$root/share/mk" -C "$src" MACHINE="$machine" MACHINE_ARCH="$model" \
             NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$obj" USETOOLS=no MKUNPRIVED=yes \
-            CC="${CC:-cc}" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" NM="${NM:-nm}" \
+            CC="$model_cc" AR="$target_ar" RANLIB="$target_ranlib" NM="${NM:-nm}" \
             MKPIC=no MKPROFILE=no MKLINT=no LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
-            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" "$@"
+            CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" "$@"
     }
     sources=$(locale_make -V SRCS)
     printf '%s\n' $sources | sort > "$work/actual-sources"
@@ -110,8 +113,9 @@ MAKE
     if ! locale_make liblibc-locale-sdk.a > "$work/compile.log" 2>&1; then
         cat "$work/compile.log"; exit 1
     fi
+    x86_archive_check_compiles "$work/compile.log" 68
     archive="$obj/liblibc-locale-sdk.a"
-    "${AR:-ar}" t "$archive" > "$work/members"
+    "$target_ar" t "$archive" > "$work/members"
     sort "$work/members" > "$work/members.sorted"
     sed 's/\.c$/.o/' "$work/expected-sources" | sort > "$work/members.expected"
     cmp "$work/members.expected" "$work/members.sorted"
@@ -127,10 +131,10 @@ MAKE
         grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
         grep -Eq "Machine:[[:space:]]+$elf_machine" "$work/header"
     done < "$work/members"
-    "${CC:-cc}" "-m$bits" -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
-        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
+    x86_archive_compile -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
+        -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
         -isystem "$builtin" -Wall -Wextra -Werror -O2 -c "$work/client.c" -o "$work/client.$bits.o"
-    "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" --no-whole-archive -o "$work/locale.$bits.o"
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" --no-whole-archive -o "$work/locale.$bits.o"
     "${NM:-nm}" -g -P "$work/locale.$bits.o" > "$work/symbols"
     for name in localeconv_l mbrtowc_l wcrtomb_l mbrlen_l wcsrtombs_l wcstombs_l btowc_l wctob_l isalpha_l isdigit_l isspace_l iswalnum_l iswdigit_l iswspace_l iswxdigit_l isxdigit_l strcoll_l wcscoll wcscasecmp strcasecmp mbrtoc32 c32rtomb strdup strndup wcsdup strerror_r; do
         awk -v sym="$name" '$1==sym && ($2=="T" || $2=="W") {ok=1} END{exit !ok}' "$work/symbols"
@@ -141,11 +145,11 @@ MAKE
     numeric_archive="$numeric_dir/libc-numeric.$bits.a"
     for spec in "$string_archive:58" "$stdio_archive:102" "$numeric_archive:62"; do
         path=${spec%:*}; count=${spec##*:}
-        "${AR:-ar}" t "$path" > "$work/dep-members"
+        "$target_ar" t "$path" > "$work/dep-members"
         test "$(wc -l < "$work/dep-members")" -eq "$count"
     done
-    "${LD:-ld}" -m "$emulation" -r --whole-archive "$stdio_archive" "$string_archive" "$numeric_archive" "$runtime_archive" --no-whole-archive -o "$work/baseline.$bits.o"
-    "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$stdio_archive" "$string_archive" "$numeric_archive" "$runtime_archive" "$archive" --no-whole-archive -o "$work/combined.$bits.o"
+    "$target_ld" -m "$emulation" -r --whole-archive "$stdio_archive" "$string_archive" "$numeric_archive" "$runtime_archive" --no-whole-archive -o "$work/baseline.$bits.o"
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$stdio_archive" "$string_archive" "$numeric_archive" "$runtime_archive" "$archive" --no-whole-archive -o "$work/combined.$bits.o"
     "${NM:-nm}" -u -P "$work/baseline.$bits.o" > "$work/before.raw"
     "${NM:-nm}" -u -P "$work/combined.$bits.o" > "$work/after.raw"
     awk 'NF>1 {print $1}' "$work/before.raw" | sort -u > "$work/before"
@@ -166,4 +170,8 @@ MAKE
     printf 'PASS: ELF%s locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies\n' "$bits"
     printf 'PASS: ELF%s production locale and multibyte component (%s objects), exact manifest, target typed client and dependency inventory\n' "$bits" "$(wc -l < "$work/members" | tr -d '[:space:]')"
     if [ -n "$archive_dir" ]; then cp "$archive" "$archive_dir/libc-locale.$bits.a"; fi
+    if [ "$native_archive" = yes ]; then
+        echo "PASS: actual MINIX Clang + MINIX binutils ELF$bits production NBMake locale archive"
+    fi
 done
+x86_archive_export
