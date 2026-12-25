@@ -36,6 +36,7 @@ int main(void)
 	struct virtio_gpu_config_metadata cfg;
 	struct virtio_gpu_display_metadata display;
 	struct virtio_gpu_display_bounds bounds;
+	struct virtio_gpu_display_pair_inventory pairs;
 	struct virtio_gpu_display_location location;
 	struct virtio_gpu_scanout_aspect aspect;
 	uint8_t frame[VIRTIO_GPU_DISPLAY_REPLY_BYTES] = {0};
@@ -71,6 +72,8 @@ int main(void)
 	assert(virtio_gpu_display_bounds(&display, &bounds) == 0 &&
 	    bounds.count == 2 && bounds.x == 0 && bounds.y == 0 &&
 	    bounds.width == 3200 && bounds.height == 1080);
+	assert(virtio_gpu_display_pair_inventory(&display, &pairs) == 0 &&
+	    pairs.coincident == 0 && pairs.overlapping == 0 && pairs.disjoint == 1);
 	assert(virtio_gpu_display_locate(&display, 0, 0, &location) == 0 &&
 	    location.scanout == 0 && location.x == 0 && location.y == 0);
 	assert(virtio_gpu_display_locate(&display, 1280, 799, &location) == 0 &&
@@ -90,6 +93,14 @@ int main(void)
 	    location.scanout == 0 && location.x == 1000 && location.y == 200);
 	assert(virtio_gpu_display_locate(&display, 1500, 400, &location) == 0 &&
 	    location.scanout == 1 && location.x == 500 && location.y == 100);
+	assert(virtio_gpu_display_pair_inventory(&display, &pairs) == 0 &&
+	    pairs.coincident == 0 && pairs.overlapping == 1 && pairs.disjoint == 0);
+	mode(frame + 72, 100, 200, 1280, 800);
+	assert(virtio_gpu_display_decode(frame, sizeof(frame), 3, &display) == 0);
+	assert(virtio_gpu_display_pair_inventory(&display, &pairs) == 0 &&
+	    pairs.coincident == 1 && pairs.overlapping == 2 && pairs.disjoint == 0);
+	assert(virtio_gpu_display_pair_inventory(NULL, &pairs) == EINVAL &&
+	    pairs.coincident == 1 && pairs.overlapping == 2);
 
 	/* Normal headless configuration, and a single reconfigured
 	 * display snapshot: earlier metadata is not retained. */
@@ -103,6 +114,8 @@ int main(void)
 	assert(virtio_gpu_display_bounds(&display, &bounds) == 0 &&
 	    bounds.count == 0 && bounds.x == 0 && bounds.y == 0 &&
 	    bounds.width == 0 && bounds.height == 0);
+	assert(virtio_gpu_display_pair_inventory(&display, &pairs) == 0 &&
+	    pairs.coincident == 0 && pairs.overlapping == 0 && pairs.disjoint == 0);
 	assert(virtio_gpu_display_locate(&display, 0, 0, &location) ==
 	    ENOENT && location.scanout == 1 && location.x == 500);
 	wire32(config + 8, 1);
@@ -115,6 +128,8 @@ int main(void)
 	assert(virtio_gpu_display_bounds(&display, &bounds) == 0 &&
 	    bounds.count == 1 && bounds.x == 0 && bounds.y == 0 &&
 	    bounds.width == 1024 && bounds.height == 768);
+	assert(virtio_gpu_display_pair_inventory(&display, &pairs) == 0 &&
+	    pairs.coincident == 0 && pairs.overlapping == 0 && pairs.disjoint == 0);
 	assert(virtio_gpu_display_locate(&display, 1023, 767, &location) == 0 &&
 	    location.scanout == 0 && location.x == 1023 && location.y == 767);
 	assert(virtio_gpu_display_locate(&display, 1024, 767, &location) ==
