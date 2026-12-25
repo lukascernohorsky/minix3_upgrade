@@ -39,6 +39,7 @@ int main(void)
 	struct usb2_hub_candidate candidate = { 0 };
 	struct usb2_hub_changes changes = { 0 };
 	struct usb2_hub_descriptor hub = { 0 };
+	struct usb2_hub_capabilities capabilities = { 0 };
 	struct usb2_hub_port_inventory inventory = { 0 };
 	struct usb2_hub_port_status port = { 0 };
 	int removable = 0, pending = 0;
@@ -48,6 +49,31 @@ int main(void)
 	assert(hub.ports == 4 && hub.characteristics == 9 &&
 	    hub.power_on_delay_ms == 100 && hub.controller_current_ma == 100);
 	assert(hub.bitmap_bytes == 1 && hub.power_control_mask[0] == 0xff);
+	assert(usb2_hub_capabilities(&hub, &capabilities) == USB2_OK);
+	assert(capabilities.power_switching == USB2_HUB_POWER_INDIVIDUAL &&
+	    capabilities.overcurrent_mode == USB2_HUB_OVERCURRENT_INDIVIDUAL &&
+	    !capabilities.compound_device && !capabilities.port_indicators);
+	{
+		const uint8_t ganged[] = { 9, 0x29, 4, 0, 0, 50, 100, 0, 0xff };
+		const uint8_t fixed[] = { 9, 0x29, 4, 0x96, 0, 50, 100, 2, 0xff };
+		const uint8_t fixed_alt[] = { 9, 0x29, 4, 0x1b, 0, 50, 100, 0, 0xff };
+		struct usb2_hub_descriptor other = { 0 };
+		assert(usb2_decode_hub_descriptor(ganged, sizeof(ganged), &other) == USB2_OK);
+		assert(usb2_hub_capabilities(&other, &capabilities) == USB2_OK);
+		assert(capabilities.power_switching == USB2_HUB_POWER_GANGED &&
+		    capabilities.overcurrent_mode == USB2_HUB_OVERCURRENT_GLOBAL &&
+		    !capabilities.compound_device && !capabilities.port_indicators);
+		assert(usb2_decode_hub_descriptor(fixed, sizeof(fixed), &other) == USB2_OK);
+		assert(usb2_hub_capabilities(&other, &capabilities) == USB2_OK);
+		assert(capabilities.power_switching == USB2_HUB_POWER_NONE &&
+		    capabilities.overcurrent_mode == USB2_HUB_OVERCURRENT_NONE &&
+		    capabilities.compound_device && capabilities.port_indicators);
+		assert(usb2_decode_hub_descriptor(fixed_alt, sizeof(fixed_alt), &other) == USB2_OK);
+		assert(usb2_hub_capabilities(&other, &capabilities) == USB2_OK);
+		assert(capabilities.power_switching == USB2_HUB_POWER_NONE &&
+		    capabilities.overcurrent_mode == USB2_HUB_OVERCURRENT_NONE &&
+		    !capabilities.compound_device && !capabilities.port_indicators);
+	}
 	assert(usb2_hub_port_removable(&hub, 1, &removable) == USB2_OK &&
 	    removable == 0);
 	assert(usb2_hub_port_removable(&hub, 4, &removable) == USB2_OK &&

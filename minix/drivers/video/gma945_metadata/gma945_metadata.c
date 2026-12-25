@@ -121,6 +121,39 @@ gma945_linear_geometry(uint32_t width, uint32_t height,
 }
 
 bool
+gma945_linear_region(const struct gma945_linear_geometry *geometry,
+    uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+    struct gma945_linear_region *out)
+{
+    struct gma945_linear_geometry surface;
+    struct gma945_linear_region value;
+    uint32_t bytes_per_pixel;
+
+    if (!geometry || !out || !width || !height ||
+        !gma945_linear_geometry(geometry->width, geometry->height,
+        geometry->bits_per_pixel, geometry->stride_bytes, &surface))
+        return false;
+    if (x >= surface.width || y >= surface.height ||
+        width > surface.width - x || height > surface.height - y)
+        return false;
+
+    bytes_per_pixel = surface.bits_per_pixel / 8U;
+    value.row_bytes = (uint64_t)width * bytes_per_pixel;
+    value.pixel_bytes = value.row_bytes * height;
+    value.first_byte = (uint64_t)y * surface.stride_bytes +
+        (uint64_t)x * bytes_per_pixel;
+    /* The rectangle lies inside the complete surface. The exclusive
+     * end is at most stride_bytes * surface.height, which fits uint64_t.
+     * Ignore derived fields supplied by the caller and use the fresh
+     * surface arithmetic to establish the bound.
+     */
+    value.end_byte = value.first_byte +
+        (uint64_t)(height - 1U) * surface.stride_bytes + value.row_bytes;
+    *out = value;
+    return true;
+}
+
+bool
 gma945_pixel_layout(enum gma945_pixel_format format,
     struct gma945_pixel_layout *out)
 {
@@ -141,6 +174,53 @@ gma945_pixel_layout(enum gma945_pixel_format format,
     default:
         return false;
     }
+    *out = value;
+    return true;
+}
+
+/* Only the two supported logical layouts are used here. */
+static uint32_t
+scale_component(uint8_t component, uint8_t bits)
+{
+    uint32_t maximum = (1U << bits) - 1U;
+    return ((uint32_t)component * maximum + 127U) / 255U;
+}
+
+bool
+gma945_pack_rgb(enum gma945_pixel_format format, uint8_t red,
+    uint8_t green, uint8_t blue, uint32_t *out)
+{
+    struct gma945_pixel_layout layout;
+    if (!out || !gma945_pixel_layout(format, &layout))
+        return false;
+    *out = (scale_component(red, layout.red_bits) << layout.red_shift) |
+        (scale_component(green, layout.green_bits) << layout.green_shift) |
+        (scale_component(blue, layout.blue_bits) << layout.blue_shift);
+    return true;
+}
+
+static uint8_t
+expand_component(uint32_t component, uint8_t bits)
+{
+    uint32_t maximum = (1U << bits) - 1U;
+    return (uint8_t)((component * 255U + maximum / 2U) / maximum);
+}
+
+bool
+gma945_unpack_rgb(enum gma945_pixel_format format, uint32_t pixel,
+    struct gma945_rgb *out)
+{
+    struct gma945_pixel_layout layout;
+    struct gma945_rgb value;
+
+    if (!out || !gma945_pixel_layout(format, &layout))
+        return false;
+    value.red = expand_component((pixel & layout.red_mask) >> layout.red_shift,
+        layout.red_bits);
+    value.green = expand_component((pixel & layout.green_mask) >> layout.green_shift,
+        layout.green_bits);
+    value.blue = expand_component((pixel & layout.blue_mask) >> layout.blue_shift,
+        layout.blue_bits);
     *out = value;
     return true;
 }

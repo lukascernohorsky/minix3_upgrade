@@ -30,6 +30,10 @@ esac
     -o "$work/test"
 LC_ALL=C "${READELF:-readelf}" -h "$work/test" | grep -Eq 'Class:[[:space:]]+ELF64'
 "$work/test"
+"${CC:-cc}" -m64 -std=c99 -O2 -Wall -Wextra -Werror -pedantic "$@" \
+    -I"$core" "$core/gma945_metadata.c" releasetools/gma945-report/report.c \
+    -o "$work/report"
+sh releasetools/gma945-report/check.sh "$work/report"
 
 cat > "$work/types.c" <<'C_TYPES'
 #include <stddef.h>
@@ -49,6 +53,11 @@ _Static_assert(sizeof(((struct gma945_linear_geometry *)0)->storage_bytes) == 8,
     "linear storage byte count width");
 _Static_assert(sizeof(((struct gma945_linear_geometry *)0)->visible_bytes) == 8,
     "visible pixel byte count width");
+_Static_assert(sizeof(((struct gma945_linear_region *)0)->first_byte) == 8 &&
+    sizeof(((struct gma945_linear_region *)0)->end_byte) == 8 &&
+    sizeof(((struct gma945_linear_region *)0)->row_bytes) == 8 &&
+    sizeof(((struct gma945_linear_region *)0)->pixel_bytes) == 8,
+    "rectangular region geometry widths");
 _Static_assert(sizeof(((struct gma945_pixel_layout *)0)->red_mask) == 4,
     "pixel mask width");
 _Static_assert(sizeof(((struct gma945_pixel_layout *)0)->red_shift) == 1,
@@ -80,7 +89,7 @@ compile_target()
     for mode in up smp; do
         set --
         [ "$mode" != smp ] || set -- -DCONFIG_SMP -DCONFIG_MAX_CPUS=8
-        for source in "$core/gma945_metadata.c" "$work/types.c"; do
+        for source in "$core/gma945_metadata.c" "$work/types.c" releasetools/gma945-report/report.c; do
             object="$work/$bits-$mode-${source##*/}.o"
             "${CC:-cc}" -m"$bits" -O2 -std=gnu99 -ffreestanding -fno-builtin \
                 -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
@@ -91,7 +100,17 @@ compile_target()
             LC_ALL=C "${READELF:-readelf}" -h "$object" | grep -Eq "Class:[[:space:]]+ELF$bits"
             LC_ALL=C "${READELF:-readelf}" -h "$object" | grep -Eq "Machine:[[:space:]]+$machine"
         done
-        echo "Production-header Intel 945 identity metadata $sysarch $mode ELF$bits object and field widths passed"
+        case "$bits" in 32) ldmodel=elf_i386;; 64) ldmodel=elf_x86_64;; esac
+        "${LD:-ld}" -m "$ldmodel" -r "$work/$bits-$mode-gma945_metadata.c.o" \
+            "$work/$bits-$mode-report.c.o" -o "$work/$bits-$mode-report-linked.o"
+        LC_ALL=C "${READELF:-readelf}" -h "$work/$bits-$mode-report-linked.o" |
+            grep -Eq "Class:[[:space:]]+ELF$bits"
+        "${NM:-nm}" -u "$work/$bits-$mode-report-linked.o" > "$work/imports"
+        if grep -Eq 'gma945_' "$work/imports"; then
+            echo 'Unresolved GMA945 metadata report helper' >&2
+            exit 1
+        fi
+        echo "Production-header Intel 945 identity metadata $sysarch $mode ELF$bits object, field widths and report link passed"
     done
 )
 compile_target "$PWD" 32 i386 i386

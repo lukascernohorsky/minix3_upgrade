@@ -198,3 +198,26 @@ acpi_battery_energy_pair_summary(const struct acpi_battery_metadata *first,
     value.known = true;
     return value;
 }
+
+static bool
+battery_discharge_rate_known(const struct acpi_battery_metadata *battery)
+{
+    return battery && battery->unit == ACPI_BATTERY_MWH_MW &&
+        battery->flow == ACPI_BATTERY_DISCHARGING &&
+        battery->present_rate.known && battery->present_rate.value != 0;
+}
+
+struct acpi_battery_pair_rate
+acpi_battery_discharge_pair_rate(const struct acpi_battery_metadata *first,
+    const struct acpi_battery_metadata *second)
+{
+    struct acpi_battery_pair_rate rate = { false, 0 };
+
+    if (first == second || !battery_discharge_rate_known(first) ||
+        !battery_discharge_rate_known(second))
+        return rate;
+    rate.milliwatts = (uint64_t)first->present_rate.value +
+        second->present_rate.value;
+    rate.known = true;
+    return rate;
+}

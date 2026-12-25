@@ -20,7 +20,7 @@ Reported lid: unknown
 Reported absolute temperature (tenths K): unknown
 Converted temperature (C): unknown
 Synthetic scalar metadata only; not measured hardware state or power/thermal policy.' ]
-[ "$("$report" --help)" = 'Usage: acpi-platform-report desk|closed|unknown' ]
+[ "$("$report" --help)" = 'Usage: acpi-platform-report desk|closed|unknown [--change]' ]
 if "$report" other >/dev/null 2>&1; then
     exit 1
 else
@@ -31,4 +31,7 @@ if "$report" desk extra >/dev/null 2>&1; then
 else
     [ "$?" -eq 2 ]
 fi
+[ "$("$report" desk --change | grep "Temperature change")" = "Temperature change (C): 1.5" ]
+[ "$("$report" closed --change | grep "Temperature change")" = "Temperature change (C): -0.9" ]
+[ "$("$report" unknown --change | grep "Temperature change")" = "Temperature change (C): unknown" ]
 echo 'ACPI offline platform report CLI passed'

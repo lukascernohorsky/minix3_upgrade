@@ -101,3 +101,11 @@ The exact amd64 header revision is printed; missing native headers on
 i386 are explicitly reported. Neither host fixtures nor target objects
 qualify battery hardware, ACPI integration, service operation, charging
 or suspend/resume.
+
+For independently identified simultaneous energy-unit pack observations,
+`acpi_battery_discharge_pair_rate` provides the summed present discharge
+rate in mW if both packs report discharging with positive known rates.
+Capacity observations are not required for this sampled rate. The caller
+must establish distinct pack identities and simultaneous sampling. It does
+not estimate system runtime, account for energy conversion losses or
+regulate charging; other power states and mixed units yield unknown.

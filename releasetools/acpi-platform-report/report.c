@@ -7,12 +7,12 @@
 struct profile {
     const char *name;
     struct acpi_status_observation adapter, lid;
-    struct acpi_temperature_observation temperature;
+    struct acpi_temperature_observation temperature, earlier;
 };
 static const struct profile profiles[] = {
-    {"desk", {true,1}, {true,1}, {true,ACPI_TEMPERATURE_ABSOLUTE,3000}},
-    {"closed", {true,0}, {true,0}, {true,ACPI_TEMPERATURE_ABSOLUTE,2731}},
-    {"unknown", {false,0}, {false,0}, {true,ACPI_TEMPERATURE_RELATIVE,3000}}
+    {"desk", {true,1}, {true,1}, {true,ACPI_TEMPERATURE_ABSOLUTE,3000}, {true,ACPI_TEMPERATURE_ABSOLUTE,2985}},
+    {"closed", {true,0}, {true,0}, {true,ACPI_TEMPERATURE_ABSOLUTE,2731}, {true,ACPI_TEMPERATURE_ABSOLUTE,2740}},
+    {"unknown", {false,0}, {false,0}, {true,ACPI_TEMPERATURE_RELATIVE,3000}, {true,ACPI_TEMPERATURE_ABSOLUTE,2990}}
 };
 static const char *
 adapter_name(enum acpi_adapter_status status)
@@ -37,7 +37,7 @@ lid_name(enum acpi_lid_status status)
 static void
 usage(FILE *stream)
 {
-    fprintf(stream, "Usage: acpi-platform-report desk|closed|unknown\n");
+    fprintf(stream, "Usage: acpi-platform-report desk|closed|unknown [--change]\n");
 }
 int
 main(int argc, char **argv)
@@ -51,7 +51,7 @@ main(int argc, char **argv)
         usage(stdout);
         return 0;
     }
-    if (argc == 2) {
+    if (argc == 2 || (argc == 3 && !strcmp(argv[2], "--change"))) {
         for (i = 0; i < sizeof(profiles)/sizeof(profiles[0]); i++) {
             if (!strcmp(argv[1], profiles[i].name)) {
                 selected = &profiles[i];
@@ -80,6 +80,19 @@ main(int argc, char **argv)
     } else {
         puts("Reported absolute temperature (tenths K): unknown");
         puts("Converted temperature (C): unknown");
+    }
+    if (argc == 3) {
+        struct acpi_temperature_change change = acpi_thermal_change(
+            selected->earlier, selected->temperature);
+        if (change.known) {
+            uint64_t magnitude = (uint64_t)(change.tenths_celsius < 0 ?
+                -change.tenths_celsius : change.tenths_celsius);
+            printf("Temperature change (C): %s%llu.%llu\n",
+                change.tenths_celsius < 0 ? "-" : "",
+                (unsigned long long)(magnitude/10), (unsigned long long)(magnitude%10));
+        } else {
+            puts("Temperature change (C): unknown");
+        }
     }
     puts("Synthetic scalar metadata only; not measured hardware state or power/thermal policy.");
     return ferror(stdout) ? 1 : 0;
