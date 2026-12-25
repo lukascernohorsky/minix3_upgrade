@@ -130,7 +130,9 @@ int
 virtio_gpu_display_pair_inventory(const struct virtio_gpu_display_metadata *display,
     struct virtio_gpu_display_pair_inventory *inventory)
 {
-	struct virtio_gpu_display_pair_inventory result = {0};
+	struct virtio_gpu_display_pair_inventory result = {
+	    .coincident = 0, .overlapping = 0, .disjoint = 0
+	};
 	struct virtio_gpu_display_bounds bounds;
 	int r;
 
