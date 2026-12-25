@@ -1038,12 +1038,17 @@ cílové Clang větve se tak nezamění za produkční kvalifikaci NBMake.
 
 Nová produkční komponenta string používá skutečné cesty společných zdrojů,
 manifest libc string, architekturní fragmenty a pravidlo výběru C/assembleru
-v NBMake/bsd.lib.mk. Každý datový model sestaví 23 objektů (11 assemblerových
-vybraných architekturou a 12 přenositelných C). Ověřuje přesný seznam zdrojů
-a členů, všech 23 veřejných symbolů, třídu a architekturu ELF a uzavřený
+v NBMake/bsd.lib.mk. Každý datový model sestaví 23 objektů (12 skutečně assemblerových
+vybraných architekturou a 11 přenositelných C). Ověřuje přesný seznam zdrojů,
+členů i skutečné vstupy překladače, všech 23 veřejných symbolů, třídu a architekturu ELF a uzavřený
 link celého archivu. Hostitelský AMD64 provádí deset skupin běžných operací
 s texty, hledáním a kopírováním. Dohromady tři rodiny komponent kvalifikují
-131 objektů, nikoli kompletní libc nebo nativní MINIX.
+131 objektů, nikoli kompletní libc nebo nativní MINIX. Host CI #3 odhalilo,
+že NBMake vybral architekturní `memcmp.S` pro deklarovanou `memcmp.c` a
+Ubuntu GCC do prostého klienta vložil odkaz na fortifikovanou `__strcat_chk`.
+Kontrola nově vyžaduje skutečný vstup každého překladu; pouze běžný testovací
+klient vypíná hostitelské makro fortifikace, přepínače archivu se nemění.
+Fortifikované obálky libc vyžadují samostatnou kvalifikaci.
 
 Ochranná kontrola cíle v produkčním `build.sh` se nemění: v této etapě chybí
 pět z osmi uvedených zdrojových předpokladů (nativní kernelový build a vstup

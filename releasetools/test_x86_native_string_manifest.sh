@@ -85,7 +85,26 @@ MAKE
     sources=$(string_make -V SRCS)
     printf '%s\n' $sources | sort > "$work/actual-sources"
     cmp "$work/expected-sources" "$work/actual-sources"
-    string_make liblibc-string-sdk.a
+    # Verify the actual compile input, not just the SRCS declaration: NBMake
+    # resolves memcmp.o through the architecture .PATH.S despite memcmp.c
+    # being the manifest entry. A sparse checkout must not silently use C.
+    if ! string_make liblibc-string-sdk.a > "$work/compile.log" 2>&1; then
+        cat "$work/compile.log"; exit 1
+    fi
+    cat "$work/compile.log"
+    for name in $asm $portable; do
+        case "$name" in
+            strncmp) input="$root/lib/libc/arch/$model/string/$name.S";;
+            memcmp) input="$root/common/lib/libc/arch/$model/string/$name.S";;
+            *) case " $asm " in
+                *" $name "*) input="$root/common/lib/libc/arch/$model/string/$name.S";;
+                *) input="$root/common/lib/libc/string/$name.c";;
+            esac;;
+        esac
+        test "$(grep -F -c "$input -o $name.o" "$work/compile.log")" -eq 1 || {
+            echo "Actual compile input differs: $input" >&2; exit 1;
+        }
+    done
     archive="$obj/liblibc-string-sdk.a"
     "${AR:-ar}" t "$archive" > "$work/members"
     sort "$work/members" > "$work/members.sorted"
@@ -96,7 +115,10 @@ MAKE
         grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
         grep -Eq "Machine:[[:space:]]+$elf_machine" "$work/header"
     done < "$work/members"
-    "${CC:-cc}" "-m$bits" -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
+    # This bare test client checks the ordinary symbol ABI, not the separate
+    # fortified libc wrappers. Some host GCC builds inject _FORTIFY_SOURCE;
+    # undefine it for this fixture only, not for production archive objects.
+    "${CC:-cc}" "-m$bits" -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
         -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
         -isystem "$builtin" -Wall -Wextra -Werror -O2 -c "$work/client.c" -o "$work/client.$bits.o"
     "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" --no-whole-archive -o "$work/linked.$bits.o"

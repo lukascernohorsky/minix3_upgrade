@@ -1101,11 +1101,17 @@ qualification. A successful host workflow is still not an AMD64 guest.
 A new production string component uses the real common source search paths,
 libc string manifest, architecture fragments and duplicate C/assembler
 selection rule in NBMake/bsd.lib.mk. Each data model builds 23 objects
-(11 architecture-selected assembly and 12 portable C), verifies exact
-source/member lists, all 23 public symbols, ELF class/machine and a closed
+(12 actual architecture-selected assembly and 11 portable C), verifies exact
+manifest/member lists and actual compile inputs, all 23 public symbols, ELF class/machine and a closed
 whole-archive link. AMD64 host ABI executes ten groups of ordinary string
 comparison, search, tokenization and copy operations. Together the three
-component families qualify 131 objects, not the complete libc or native MINIX.
+component families qualify 131 objects, not the complete libc or native MINIX. Host CI #3 exposed
+NBMake choosing architecture `memcmp.S` for the declared `memcmp.c` and
+Ubuntu GCC injecting a fortified `__strcat_chk` reference in the bare client.
+The gate now verifies the actual compile input for every member; only the
+ordinary test client explicitly undefines the host fortification macro,
+leaving all archive build options unchanged. Fortified libc wrappers require
+separate qualification.
 
 The production `build.sh` target gate is unchanged: at this stage five of its
 eight named source prerequisites are still absent from the tracked tree
