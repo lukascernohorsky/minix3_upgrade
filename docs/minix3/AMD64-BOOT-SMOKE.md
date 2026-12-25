@@ -1075,3 +1075,15 @@ class and machine on every object. The subsequent whole-archive link and
 host arithmetic execution use this NBMake-built archive. This is a genuine
 component build prerequisite, not the complete production libc archive,
 MINIX-target Clang qualification, or a runnable AMD64 system.
+
+The production stdlib manifest now lists imaxdiv.c once and no longer
+incorrectly suppresses it in the x86-64 architecture fragment (ldiv.S
+provides ldiv, not imaxdiv). Native NBMake verification originally found
+two imaxdiv.c entries: duplicate selection defeated the intended exclusion.
+The corrected manifest builds nine ELF32 and eight ELF64 ordinary stdlib
+objects using production bsd.lib.mk, with native assembler-selected
+abs/div/labs/ldiv and i386 llabs providers. It verifies all eleven public
+arithmetic and sort/search symbols and whole-component link closure against
+the qualified compiler-rt archive. AMD64 host ABI executes normal signed
+division, magnitude, qsort/qsort_r and bsearch examples. This does not claim
+a complete libc or target Clang/native guest build.

@@ -1016,3 +1016,13 @@ archivy ELF32 i ELF64 musí obsahovat přesně kvalifikované členy se správno
 architekturou. Následné spojení celého archivu a hostitelské aritmetické
 testy používají tento archiv z NBMake. Nejde o kompletní libc, kvalifikaci
 cílového Clangu ani spustitelný nativní AMD64 MINIX.
+
+Produkční manifest stdlib nyní uvádí imaxdiv.c právě jednou a nevylučuje
+jej chybně v x86-64 (ldiv.S poskytuje ldiv, nikoli imaxdiv). Nativní NBMake
+před opravou skutečně vybral imaxdiv.c dvakrát, duplicita narušila pravidlo
+pro vyloučení zdroje. Opravený manifest sestaví devět ELF32 a osm ELF64
+objektů pomocí produkčního bsd.lib.mk, včetně assemblerových abs/div/labs/ldiv
+a i386 llabs. Kontroluje všech jedenáct veřejných aritmetických a
+třídicích/vyhledávacích symbolů a uzavřený link s kvalifikovaným archivem
+compiler-rt. Hostitelský AMD64 provádí běžné výpočty a příklady
+qsort/qsort_r/bsearch. Nejde o kompletní libc, cílový Clang ani nativní boot.

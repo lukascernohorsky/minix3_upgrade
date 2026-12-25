@@ -163,6 +163,117 @@ MAKE
             grep -Eq "Machine:[[:space:]]+$machine" "$work/bsd-header"
         done
         echo "PASS: ELF$bits production bsd.lib.mk static archive ($expected objects)"
+        # Qualify the ordinary stdlib component using the real production
+        # architecture override and duplicate-removal rule. Its ELF32 wide
+        # divisions are deliberately resolved by the compiler-rt archive above.
+        stdlib_src="$work/stdlib-src$bits"
+        stdlib_obj="$work/stdlib-obj$bits"
+        mkdir "$stdlib_src" "$stdlib_obj"
+        cat > "$stdlib_src/Makefile" <<MAKE
+LIB=libc-stdlib-sdk
+LIBCDIR=$root/lib/libc
+ARCHDIR=$root/lib/libc/arch/$model
+RUMPRUN=no
+USE_JEMALLOC=no
+__MINIX=yes
+.include <bsd.own.mk>
+.include "$root/lib/libc/stdlib/Makefile.inc"
+.PATH: $root/lib/libc/stdlib
+.for check_file in \${SRCS:M*.S} \${NO_SRCS}
+unwanted_file := \${SRCS:M\${check_file:.S=.c}}
+.if "\${unwanted_file}" != ""
+SRCS := \${SRCS:N\${unwanted_file}}
+.endif
+.endfor
+WANT=abs labs llabs imaxabs div ldiv lldiv imaxdiv qsort bsearch
+QUALIFIED_SRCS:=
+.for f in \${WANT}
+QUALIFIED_SRCS:= \${QUALIFIED_SRCS} \${SRCS:M\${f}.c} \${SRCS:M\${f}.S}
+.endfor
+SRCS:= \${QUALIFIED_SRCS}
+.include <bsd.lib.mk>
+MAKE
+        stdlib_make()
+        {
+            MAKEOBJDIR="$stdlib_obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
+                -m "$root/share/mk" -C "$stdlib_src" MACHINE="$machine_name" \
+                MACHINE_ARCH="$model" NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$stdlib_obj" \
+                USETOOLS=no MKUNPRIVED=yes CC="${CC:-cc}" AR="$target_ar" \
+                RANLIB="$target_ranlib" NM="${NM:-nm}" MKPIC=no MKPROFILE=no MKLINT=no \
+                LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
+                CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+                AFLAGS="-m$bits -ffreestanding -fno-pic -fno-pie -D_LIBC -D__minix -D__NetBSD__ -D_MINIX" \
+                CPPFLAGS="-I$work/inc$bits -I$root/minix/include -I$root/include -I$root/sys -I$root/lib/libc/include -isystem $builtin" "$@"
+        }
+        stdlib_sources=$(stdlib_make -V SRCS)
+        printf '%s\n' $stdlib_sources | sort > "$work/stdlib-sources"
+        case "$bits" in
+          32) printf '%s\n' abs.S bsearch.c div.S imaxdiv.c labs.S ldiv.S llabs.S lldiv.c qsort.c;;
+          64) printf '%s\n' abs.S bsearch.c div.S imaxdiv.c labs.S ldiv.S lldiv.c qsort.c;;
+        esac > "$work/stdlib-expected-sources"
+        sort "$work/stdlib-expected-sources" > "$work/stdlib-expected-sorted"
+        cmp "$work/stdlib-expected-sorted" "$work/stdlib-sources"
+        stdlib_make liblibc-stdlib-sdk.a
+        stdlib_archive="$stdlib_obj/liblibc-stdlib-sdk.a"
+        "$target_ar" t "$stdlib_archive" > "$work/stdlib-members"
+        sort "$work/stdlib-members" > "$work/stdlib-members.sorted"
+        sed 's/\.[cS]$/.o/' "$work/stdlib-expected-sorted" > "$work/stdlib-members.raw"
+        sort "$work/stdlib-members.raw" > "$work/stdlib-members.expected"
+        cmp "$work/stdlib-members.expected" "$work/stdlib-members.sorted"
+        while read -r member; do
+            "${READELF:-readelf}" -h "$stdlib_obj/$member" > "$work/stdlib-header"
+            grep -Eq "Class:[[:space:]]+ELF$bits" "$work/stdlib-header"
+            grep -Eq "Machine:[[:space:]]+$machine" "$work/stdlib-header"
+        done < "$work/stdlib-members"
+        cat > "$work/stdlib-client.c" <<'STDLIB'
+#include <stdlib.h>
+#include <inttypes.h>
+static int compare_int(const void *a, const void *b) {
+    const int x = *(const int *)a, y = *(const int *)b;
+    return (x > y) - (x < y);
+}
+static int compare_reverse(const void *a, const void *b, void *ctx) {
+    return compare_int(a,b) * *(const int *)ctx;
+}
+int main(void) {
+    volatile int n = -17, d = 5;
+    volatile long long wide = -5000000017LL;
+    div_t dr = div(n,d);
+    ldiv_t lr = ldiv(n,d);
+    lldiv_t llr = lldiv(wide,d);
+    imaxdiv_t imr = imaxdiv(wide,d);
+    if (dr.quot != -3 || dr.rem != -2 || lr.quot != -3 || lr.rem != -2 ||
+        llr.quot != -1000000003LL || llr.rem != -2 ||
+        imr.quot != -1000000003LL || imr.rem != -2) return 1;
+    if (abs(n) != 17 || labs(n) != 17 || llabs(wide) != 5000000017LL ||
+        imaxabs(wide) != 5000000017LL) return 2;
+    int a[] = {4,-2,7,4,0}, expected[] = {-2,0,4,4,7};
+    qsort(a,5,sizeof(a[0]),compare_int);
+    for (unsigned i=0;i<5;i++) if (a[i]!=expected[i]) return 3;
+    int present = 7, absent = 1;
+    if (bsearch(&present,a,5,sizeof(a[0]),compare_int) != &a[4] ||
+        bsearch(&absent,a,5,sizeof(a[0]),compare_int) != NULL) return 4;
+    int direction = -1;
+    qsort_r(a,5,sizeof(a[0]),compare_reverse,&direction);
+    for (unsigned i=0;i<5;i++) if (a[i]!=expected[4-i]) return 5;
+    return 0;
+}
+STDLIB
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -c "$work/stdlib-client.c" -o "$work/stdlib-client.$bits.o"
+        "$target_ld" -m "$emulation" -r "$work/stdlib-client.$bits.o" \
+            --whole-archive "$stdlib_archive" --no-whole-archive "$qualified_archive" -o "$work/stdlib-linked.$bits.o"
+        "${NM:-nm}" -u "$work/stdlib-linked.$bits.o" > "$work/stdlib-undefined"
+        test ! -s "$work/stdlib-undefined"
+        "${NM:-nm}" -g -P "$work/stdlib-linked.$bits.o" > "$work/stdlib-symbols"
+        for sym in abs labs llabs imaxabs div ldiv lldiv imaxdiv qsort qsort_r bsearch; do
+            awk -v sym="$sym" '$1==sym && ($2=="T" || $2=="W") {ok=1} END{exit !ok}' "$work/stdlib-symbols"
+        done
+        echo "PASS: ELF$bits production stdlib component, exact manifest and closed runtime link"
+        if test "$bits" = 64 && test "$(uname -m)" = x86_64; then
+            "${CC:-cc}" -m64 -no-pie "$work/stdlib-linked.$bits.o" -o "$work/stdlib-host"
+            "$work/stdlib-host"
+            echo 'PASS: host-ABI ELF64 production stdlib arithmetic and ordinary sorting/search'
+        fi
     fi
     cat > "$work/client.c" <<'CLIENT'
 #if TEST_BITS == 32
