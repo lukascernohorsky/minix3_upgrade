@@ -26,3 +26,21 @@ acpi_thermal_normalize(struct acpi_temperature_observation observation)
     value.known = true;
     return value;
 }
+
+struct acpi_temperature_change
+acpi_thermal_change(struct acpi_temperature_observation earlier,
+    struct acpi_temperature_observation later)
+{
+    struct acpi_temperature_change change = { false, 0 };
+    struct acpi_thermal_metadata before = acpi_thermal_normalize(earlier);
+    struct acpi_thermal_metadata after = acpi_thermal_normalize(later);
+
+    if (before.known && after.known) {
+        /* Celsius and Kelvin differences have the same unit scale;
+         * the absolute Celsius offset cancels. */
+        change.tenths_celsius = (int64_t)after.tenths_kelvin -
+            (int64_t)before.tenths_kelvin;
+        change.known = true;
+    }
+    return change;
+}
