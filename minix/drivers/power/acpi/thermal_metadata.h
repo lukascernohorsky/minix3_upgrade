@@ -37,4 +37,13 @@ struct acpi_temperature_change acpi_thermal_change(
     struct acpi_temperature_observation earlier,
     struct acpi_temperature_observation later);
 
+/* Average over explicitly provided elapsed seconds, not a sensor trend. */
+struct acpi_temperature_rate {
+    bool known;
+    int64_t hundredths_celsius_per_minute;
+};
+struct acpi_temperature_rate acpi_thermal_rate(
+    struct acpi_temperature_observation earlier,
+    struct acpi_temperature_observation later, uint32_t elapsed_seconds);
+
 #endif

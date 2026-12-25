@@ -10,6 +10,7 @@ main(void)
     };
     struct acpi_thermal_metadata temperature;
     struct acpi_temperature_change change;
+    struct acpi_temperature_rate rate;
     struct acpi_temperature_observation earlier = {
         true, ACPI_TEMPERATURE_ABSOLUTE, 3000
     };
@@ -68,6 +69,28 @@ main(void)
     observation.value = 2700;
     change = acpi_thermal_change(earlier, observation);
     assert(change.known && change.tenths_celsius == -300);
+    rate = acpi_thermal_rate(earlier, observation, 30);
+    assert(rate.known && rate.hundredths_celsius_per_minute == -6000);
+    observation.value = 3015;
+    rate = acpi_thermal_rate(earlier, observation, 30);
+    assert(rate.known && rate.hundredths_celsius_per_minute == 300);
+    rate = acpi_thermal_rate(observation, earlier, 30);
+    assert(rate.known && rate.hundredths_celsius_per_minute == -300);
+    rate = acpi_thermal_rate(earlier, observation, 120);
+    assert(rate.known && rate.hundredths_celsius_per_minute == 75);
+    rate = acpi_thermal_rate(earlier, earlier, 1);
+    assert(rate.known && rate.hundredths_celsius_per_minute == 0);
+    observation.value = 3001;
+    rate = acpi_thermal_rate(earlier, observation, 7);
+    assert(rate.known && rate.hundredths_celsius_per_minute == 85);
+    rate = acpi_thermal_rate(observation, earlier, 7);
+    assert(rate.known && rate.hundredths_celsius_per_minute == -85);
+    assert(!acpi_thermal_rate(earlier, observation, 0).known);
+    observation.available = false;
+    assert(!acpi_thermal_rate(earlier, observation, 30).known);
+    observation.available = true;
+    observation.basis = ACPI_TEMPERATURE_RELATIVE;
+    assert(!acpi_thermal_rate(earlier, observation, 30).known);
     puts("ACPI absolute temperature and unavailable basis metadata passed");
     return 0;
 }

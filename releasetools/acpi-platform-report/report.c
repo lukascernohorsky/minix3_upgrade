@@ -37,7 +37,7 @@ lid_name(enum acpi_lid_status status)
 static void
 usage(FILE *stream)
 {
-    fprintf(stream, "Usage: acpi-platform-report desk|closed|unknown [--change]\n");
+    fprintf(stream, "Usage: acpi-platform-report desk|closed|unknown [--change|--rate]\n");
 }
 int
 main(int argc, char **argv)
@@ -51,7 +51,7 @@ main(int argc, char **argv)
         usage(stdout);
         return 0;
     }
-    if (argc == 2 || (argc == 3 && !strcmp(argv[2], "--change"))) {
+    if (argc == 2 || (argc == 3 && (!strcmp(argv[2], "--change") || !strcmp(argv[2], "--rate")))) {
         for (i = 0; i < sizeof(profiles)/sizeof(profiles[0]); i++) {
             if (!strcmp(argv[1], profiles[i].name)) {
                 selected = &profiles[i];
@@ -81,7 +81,7 @@ main(int argc, char **argv)
         puts("Reported absolute temperature (tenths K): unknown");
         puts("Converted temperature (C): unknown");
     }
-    if (argc == 3) {
+    if (argc == 3 && !strcmp(argv[2], "--change")) {
         struct acpi_temperature_change change = acpi_thermal_change(
             selected->earlier, selected->temperature);
         if (change.known) {
@@ -93,6 +93,15 @@ main(int argc, char **argv)
         } else {
             puts("Temperature change (C): unknown");
         }
+    }
+    if (argc == 3 && !strcmp(argv[2], "--rate")) {
+        struct acpi_temperature_rate rate = acpi_thermal_rate(
+            selected->earlier, selected->temperature, 30);
+        if (rate.known)
+            printf("Average temperature change (hundredths C/min, illustrative 30 s): %lld\n",
+                (long long)rate.hundredths_celsius_per_minute);
+        else
+            puts("Average temperature change (hundredths C/min, illustrative 30 s): unknown");
     }
     puts("Synthetic scalar metadata only; not measured hardware state or power/thermal policy.");
     return ferror(stdout) ? 1 : 0;
