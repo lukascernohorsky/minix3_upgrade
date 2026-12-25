@@ -1080,12 +1080,14 @@ The production stdlib manifest now lists imaxdiv.c once and no longer
 incorrectly suppresses it in the x86-64 architecture fragment (ldiv.S
 provides ldiv, not imaxdiv). Native NBMake verification originally found
 two imaxdiv.c entries: duplicate selection defeated the intended exclusion.
-The corrected manifest builds nine ELF32 and eight ELF64 ordinary stdlib
+The corrected manifest builds thirteen ELF32 and twelve ELF64 ordinary stdlib
 objects using production bsd.lib.mk, with native assembler-selected
-abs/div/labs/ldiv and i386 llabs providers. It verifies all eleven public
-arithmetic and sort/search symbols and whole-component link closure against
+abs/div/labs/ldiv and i386 llabs providers. It also includes the portable BSD
+quad arithmetic and queue operations (`qabs`, `qdiv`, `insque`, `remque`).
+It verifies all fifteen public symbols and whole-component link closure against
 the qualified compiler-rt archive. AMD64 host ABI executes normal signed
-division, magnitude, qsort/qsort_r and bsearch examples. This does not claim
+division, magnitude, qsort/qsort_r, bsearch and queue insertion/removal examples.
+This does not claim
 a complete libc or target Clang/native guest build.
 
 The separate **MINIX production x86 host archives** workflow uses the
@@ -1095,3 +1097,11 @@ archives, both production stdlib component links and the ELF64 host
 execution. It retains the actual log and checkout/tree. This avoids
 mistaking the independent target-Clang lane for production NBMake
 qualification. A successful host workflow is still not an AMD64 guest.
+
+The production `build.sh` target gate is unchanged: at this stage five of its
+eight named source prerequisites are still absent from the tracked tree
+(native kernel build and linker inputs, VM and IPC architecture headers, and
+the native libc system-call makefile fragment). The inherited NetBSD AMD64
+include directory and the MINIX libc/libsys architecture makefiles are present.
+Even adding these files would not establish working native behavior: the gate
+must stay closed until the complete port is actually qualified.

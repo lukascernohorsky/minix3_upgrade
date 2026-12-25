@@ -22,9 +22,9 @@ cat "$log"
 for marker in \
     'PASS: ELF32 production bsd.lib.mk static archive (28 objects)' \
     'PASS: ELF64 production bsd.lib.mk static archive (32 objects)' \
-    'PASS: ELF32 production stdlib component, exact manifest and closed runtime link' \
-    'PASS: ELF64 production stdlib component, exact manifest and closed runtime link' \
-    'PASS: host-ABI ELF64 production stdlib arithmetic and ordinary sorting/search'
+    'PASS: ELF32 production stdlib component (13 objects), exact manifest and closed runtime link' \
+    'PASS: ELF64 production stdlib component (12 objects), exact manifest and closed runtime link' \
+    'PASS: host-ABI ELF64 production stdlib arithmetic, sorting/search and queue operations'
 do
     [ "$(grep -Fxc "$marker" "$log")" -eq 1 ] || {
         printf 'Missing or repeated qualification marker: %s\n' "$marker" >&2

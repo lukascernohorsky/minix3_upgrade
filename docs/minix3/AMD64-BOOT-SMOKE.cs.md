@@ -1020,12 +1020,13 @@ cílového Clangu ani spustitelný nativní AMD64 MINIX.
 Produkční manifest stdlib nyní uvádí imaxdiv.c právě jednou a nevylučuje
 jej chybně v x86-64 (ldiv.S poskytuje ldiv, nikoli imaxdiv). Nativní NBMake
 před opravou skutečně vybral imaxdiv.c dvakrát, duplicita narušila pravidlo
-pro vyloučení zdroje. Opravený manifest sestaví devět ELF32 a osm ELF64
+pro vyloučení zdroje. Opravený manifest sestaví třináct ELF32 a dvanáct ELF64
 objektů pomocí produkčního bsd.lib.mk, včetně assemblerových abs/div/labs/ldiv
-a i386 llabs. Kontroluje všech jedenáct veřejných aritmetických a
-třídicích/vyhledávacích symbolů a uzavřený link s kvalifikovaným archivem
-compiler-rt. Hostitelský AMD64 provádí běžné výpočty a příklady
-qsort/qsort_r/bsearch. Nejde o kompletní libc, cílový Clang ani nativní boot.
+a i386 llabs. Doplňuje přenositelné BSD operace `qabs`, `qdiv`, `insque`
+a `remque`. Kontroluje všech patnáct veřejných symbolů a uzavřený link s
+kvalifikovaným archivem compiler-rt. Hostitelský AMD64 provádí běžné výpočty,
+příklady qsort/qsort_r/bsearch a vložení či odebrání prvku z fronty. Nejde o
+kompletní libc, cílový Clang ani nativní boot.
 
 Samostatné workflow **MINIX production x86 host archives** používá
 hostitelský kompilátor a nativní NBMake bez přepínačů cílového Clangu
@@ -1034,3 +1035,10 @@ compiler-rt, oba komponentové linky stdlib a spuštění ELF64 přes
 hostitelské ABI. Uchovává skutečný log, checkout a tree. Výsledky jiné
 cílové Clang větve se tak nezamění za produkční kvalifikaci NBMake.
 Úspěch hostitelského workflow stále není nativní boot AMD64.
+
+Ochranná kontrola cíle v produkčním `build.sh` se nemění: v této etapě chybí
+pět z osmi uvedených zdrojových předpokladů (nativní kernelový build a vstup
+linkeru, architekturní hlavičky VM a IPC a nativní makefile fragment systémových
+volání libc). Zděděné hlavičky NetBSD AMD64 a architekturní makefile soubory
+MINIX libc/libsys jsou přítomny. Samotné doplnění souborů neprokazuje funkční
+nativní systém; kontrola musí zůstat uzavřena až do úplné kvalifikace portu.

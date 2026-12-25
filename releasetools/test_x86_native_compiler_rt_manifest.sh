@@ -185,7 +185,7 @@ unwanted_file := \${SRCS:M\${check_file:.S=.c}}
 SRCS := \${SRCS:N\${unwanted_file}}
 .endif
 .endfor
-WANT=abs labs llabs imaxabs div ldiv lldiv imaxdiv qsort bsearch
+WANT=abs labs llabs imaxabs div ldiv lldiv imaxdiv qsort bsearch qabs qdiv insque remque
 QUALIFIED_SRCS:=
 .for f in \${WANT}
 QUALIFIED_SRCS:= \${QUALIFIED_SRCS} \${SRCS:M\${f}.c} \${SRCS:M\${f}.S}
@@ -208,8 +208,8 @@ MAKE
         stdlib_sources=$(stdlib_make -V SRCS)
         printf '%s\n' $stdlib_sources | sort > "$work/stdlib-sources"
         case "$bits" in
-          32) printf '%s\n' abs.S bsearch.c div.S imaxdiv.c labs.S ldiv.S llabs.S lldiv.c qsort.c;;
-          64) printf '%s\n' abs.S bsearch.c div.S imaxdiv.c labs.S ldiv.S lldiv.c qsort.c;;
+          32) printf '%s\n' abs.S bsearch.c div.S imaxdiv.c insque.c labs.S ldiv.S llabs.S lldiv.c qabs.c qdiv.c qsort.c remque.c;;
+          64) printf '%s\n' abs.S bsearch.c div.S imaxdiv.c insque.c labs.S ldiv.S lldiv.c qabs.c qdiv.c qsort.c remque.c;;
         esac > "$work/stdlib-expected-sources"
         sort "$work/stdlib-expected-sources" > "$work/stdlib-expected-sorted"
         cmp "$work/stdlib-expected-sorted" "$work/stdlib-sources"
@@ -228,6 +228,7 @@ MAKE
         cat > "$work/stdlib-client.c" <<'STDLIB'
 #include <stdlib.h>
 #include <inttypes.h>
+#include <search.h>
 static int compare_int(const void *a, const void *b) {
     const int x = *(const int *)a, y = *(const int *)b;
     return (x > y) - (x < y);
@@ -256,6 +257,21 @@ int main(void) {
     int direction = -1;
     qsort_r(a,5,sizeof(a[0]),compare_reverse,&direction);
     for (unsigned i=0;i<5;i++) if (a[i]!=expected[4-i]) return 5;
+    qdiv_t qr = qdiv(wide,d);
+    if (qr.quot != -1000000003LL || qr.rem != -2 ||
+        qabs(wide) != 5000000017LL) return 6;
+    struct node { struct node *next, *prev; int value; } head, middle, tail;
+    head.value=1; middle.value=2; tail.value=3;
+    insque(&head,NULL);
+    insque(&tail,&head);
+    insque(&middle,&head);
+    if (head.prev != NULL || head.next != &middle || middle.prev != &head ||
+        middle.next != &tail || tail.prev != &middle || tail.next != NULL ||
+        head.next->value != 2) return 7;
+    remque(&middle);
+    if (head.next != &tail || tail.prev != &head || tail.next != NULL) return 8;
+    remque(&tail);
+    if (head.next != NULL || head.prev != NULL) return 9;
     return 0;
 }
 STDLIB
@@ -265,14 +281,15 @@ STDLIB
         "${NM:-nm}" -u "$work/stdlib-linked.$bits.o" > "$work/stdlib-undefined"
         test ! -s "$work/stdlib-undefined"
         "${NM:-nm}" -g -P "$work/stdlib-linked.$bits.o" > "$work/stdlib-symbols"
-        for sym in abs labs llabs imaxabs div ldiv lldiv imaxdiv qsort qsort_r bsearch; do
+        for sym in abs labs llabs imaxabs div ldiv lldiv imaxdiv qsort qsort_r bsearch qabs qdiv insque remque; do
             awk -v sym="$sym" '$1==sym && ($2=="T" || $2=="W") {ok=1} END{exit !ok}' "$work/stdlib-symbols"
         done
-        echo "PASS: ELF$bits production stdlib component, exact manifest and closed runtime link"
+        stdlib_count=$(wc -l < "$work/stdlib-members" | tr -d '[:space:]')
+        echo "PASS: ELF$bits production stdlib component ($stdlib_count objects), exact manifest and closed runtime link"
         if test "$bits" = 64 && test "$(uname -m)" = x86_64; then
             "${CC:-cc}" -m64 -no-pie "$work/stdlib-linked.$bits.o" -o "$work/stdlib-host"
             "$work/stdlib-host"
-            echo 'PASS: host-ABI ELF64 production stdlib arithmetic and ordinary sorting/search'
+            echo 'PASS: host-ABI ELF64 production stdlib arithmetic, sorting/search and queue operations'
         fi
     fi
     cat > "$work/client.c" <<'CLIENT'
