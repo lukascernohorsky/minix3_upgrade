@@ -11,7 +11,7 @@ Dlouhodobým cílem jsou dvě nativní sestavení z jednoho zdrojového stromu:
 | Výběr | Stroj / architektura | Jádro a služby | Stav |
 |---|---|---|---|
 | 32 | i386 / i386 | ELF32, 32bitové x86 | Stávající vývojový cíl; zachovat všechny testy CI |
-| 64 | amd64 / x86_64 | ELF64, nativní 64bitové x86 | Port dosud není hotový; výběr se zastaví před sestavením |
+| 64 | amd64 / x86_64 | ELF64, nativní 64bitové x86 | Dílčí port a izolovaná kvalifikace; plné sestavení se stále zastaví před spuštěním |
 
 Asus Eee PC 1000H s Atomem N270 používá 32bitovou variantu. Stávající x64
 EFI zavaděč je 64bitový program firmwaru, ale načítá ELF32 jádro MINIXu.
@@ -33,8 +33,9 @@ sh build.sh -U -u -m i386 -a i386 -O ../obj.i386 \
 ```
 
 Architektura se vybírá explicitně (parametr `-a` se zpravidla odvodí
-z `-m`). Nativní 64bitový port vyvíjíme výhradně v samostatné větvi
-`arch/x86_64`, nikoli v aktuální větvi pro i386 ovladače a integraci.
+z `-m`). Nativní port AMD64 se vyvíjí odděleně od i386; původní větev
+`arch/x86_64` je historická a aktuální vývoj návrhů navazuje na
+`arch/x86_64-night-2026-12-24` s testy ve větvích `tests/minix-amd64-clang-*`.
 Následující příkaz je kontrola připravenosti, nikoli sestavení:
 
 ```sh
@@ -48,18 +49,26 @@ port funkční, použijeme oddělené adresáře objektů, cíle, nástrojů a
 release (např. `-O ../obj.amd64 -D ../obj.amd64/destdir.amd64
 -T ../obj.amd64/tools -R ../obj.amd64/releasedir`). Stávající názvy
 i386 obrazů ponecháme; `minix_x86_64` rezervujeme pro ověřené ELF64
-sestavení. Izolované CI pro `arch/x86_64` zatím ověřuje kontrakt a
-připravenost zvoleného cíle, nespouští původní i386 end-to-end workflow
-ani nepředstírá funkční 64bitový release.
+sestavení. Izolované workflow architektury ověřuje kontrakt a známý EFI
+payload; samostatné workflow hostitelského toolchainu Clang pro x86
+sestavuje vybrané části nativního SDK a hostitelské cross nástroje.
+Ani jedno nekvalifikuje nativní vydání AMD64. Viz
+[ověřený experimentální stav](AMD64-BOOT-SMOKE.cs.md).
 
 ## Co je nutné portovat
 
+V návrhu #411 výslovná kontrola připravenosti v `build.sh` stále hlásí
+pět chybějících vstupů: nativní kernel `Makefile.inc` a `kernel.lds`,
+VM `pagetable.h`, MINIX `ipcconst.h` a nativní syscall manifest libc
+`sys/Makefile.inc`. Existence manifestů libsys/libc a adresáře strojových
+hlaviček neprokazuje funkčnost celých implementací. Kvalifikační brána zůstává.
+
 Kontrola zdrojů v `test/full-e2e` na commitu
 [`cd7c692`](https://github.com/lukascernohorsky/minix3_upgrade/tree/cd7c6920fc27a23267151e4fa43a151d99d4845e)
-ukazuje, že části MINIXu pro jádro, VM, libc/libsys a strojové hlavičky
-mají i386 a ARM, nikoli x86_64. Strom NetBSD obsahuje některé libc rutiny
-pro x86_64 a build.sh zná dvojici amd64/x86_64, ale `sys/arch/amd64` chybí
-a pojmenování MINIX toolchainu je pevně elf32. Převzaté části jsou vhodný
+tehdy ukázala, že části MINIXu pro jádro, VM, libc/libsys a strojové hlavičky
+měly i386 a ARM, nikoli x86_64. Strom NetBSD obsahuje některé libc rutiny
+pro x86_64 a build.sh zná dvojici amd64/x86_64, ale `sys/arch/amd64` chyběl
+a pojmenování MINIX toolchainu bylo pevně elf32. Převzaté části jsou vhodný
 základ, nikoli sestavitelný 64bitový port.
 
 IPC zpráva má výslovně definováno 64 B, hlavičku 8 B a payload 56 B.
@@ -77,6 +86,10 @@ jako ELF32 i ELF64 objekty, bez běhu MINIXu či multilib knihoven:
 | mess_9 | 56 B | 80 B |
 | mess_10 | 56 B | 56 B |
 | mess_vmmcp_reply | 56 B | 56 B |
+
+Následující odstavce zaznamenávají historické etapy. Současný produkční
+součet kontrol je 256/256 i386 a 249/256 AMD64 se sedmi nadměrnými payloady.
+Návrhy jejich náhradních rozložení nejsou aktivovány.
 
 První dílčí migrace využívá původní rezervované místo v pěti strukturách
 pro nativní 64bitové ukazatele a typ long. Odlišné zarovnání je explicitní;
