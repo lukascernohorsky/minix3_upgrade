@@ -1026,3 +1026,11 @@ a i386 llabs. Kontroluje všech jedenáct veřejných aritmetických a
 třídicích/vyhledávacích symbolů a uzavřený link s kvalifikovaným archivem
 compiler-rt. Hostitelský AMD64 provádí běžné výpočty a příklady
 qsort/qsort_r/bsearch. Nejde o kompletní libc, cílový Clang ani nativní boot.
+
+Samostatné workflow **MINIX production x86 host archives** používá
+hostitelský kompilátor a nativní NBMake bez přepínačů cílového Clangu
+a Binutils. Vyžaduje právě pět výstupních markerů: oba produkční archivy
+compiler-rt, oba komponentové linky stdlib a spuštění ELF64 přes
+hostitelské ABI. Uchovává skutečný log, checkout a tree. Výsledky jiné
+cílové Clang větve se tak nezamění za produkční kvalifikaci NBMake.
+Úspěch hostitelského workflow stále není nativní boot AMD64.

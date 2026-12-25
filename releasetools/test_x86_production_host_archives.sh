@@ -1,0 +1,34 @@
+#!/bin/sh
+# Require both real production NBMake archive builds, not the target-Clang
+# variant of this test. Host AMD64 execution is not execution in MINIX.
+set -eu
+[ "$#" -eq 1 ] || { echo "usage: $0 PATH_TO_NBMAKE" >&2; exit 2; }
+[ "$(uname -m)" = x86_64 ] || { echo "x86_64 host required" >&2; exit 2; }
+# Refuse mixed qualification modes rather than silently skipping the gates.
+for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
+    [ -z "$value" ] || { echo "Production host archive lane must use host tools" >&2; exit 2; }
+done
+nbmake=$(command -v "$1")
+case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+trap 'exit 1' HUP INT TERM
+cd "$(dirname "$0")/.."
+if ! sh releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" > "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+cat "$log"
+for marker in \
+    'PASS: ELF32 production bsd.lib.mk static archive (28 objects)' \
+    'PASS: ELF64 production bsd.lib.mk static archive (32 objects)' \
+    'PASS: ELF32 production stdlib component, exact manifest and closed runtime link' \
+    'PASS: ELF64 production stdlib component, exact manifest and closed runtime link' \
+    'PASS: host-ABI ELF64 production stdlib arithmetic and ordinary sorting/search'
+do
+    [ "$(grep -Fxc "$marker" "$log")" -eq 1 ] || {
+        printf 'Missing or repeated qualification marker: %s\n' "$marker" >&2
+        exit 1
+    }
+done
+echo 'PASS: all five production host archive qualification markers'

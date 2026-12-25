@@ -1087,3 +1087,11 @@ arithmetic and sort/search symbols and whole-component link closure against
 the qualified compiler-rt archive. AMD64 host ABI executes normal signed
 division, magnitude, qsort/qsort_r and bsearch examples. This does not claim
 a complete libc or target Clang/native guest build.
+
+The separate **MINIX production x86 host archives** workflow uses the
+host compiler and native NBMake without target-Clang/Binutils overrides.
+It requires exactly five output markers: both production compiler-rt
+archives, both production stdlib component links and the ELF64 host
+execution. It retains the actual log and checkout/tree. This avoids
+mistaking the independent target-Clang lane for production NBMake
+qualification. A successful host workflow is still not an AMD64 guest.

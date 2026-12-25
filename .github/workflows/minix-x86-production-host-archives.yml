@@ -1,0 +1,47 @@
+name: MINIX production x86 host archives
+on:
+  push:
+    branches: ['tests/minix-x86-host-archives-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  production-host-archives:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record actual checkout and host toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
+          cat /etc/os-release
+          cc --version
+          ar --version
+          readelf --version
+      - name: Bootstrap native nbmake
+        shell: sh
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/minix-nbmake"
+          cd "$RUNNER_TEMP/minix-nbmake"
+          sh "$GITHUB_WORKSPACE/tools/make/configure"
+          sh buildmake.sh
+      - name: Require actual production compiler-rt and stdlib archive checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh releasetools/test_x86_production_host_archives.sh "$RUNNER_TEMP/minix-nbmake/nbmake" |
+            tee "$RUNNER_TEMP/minix-production-host-archives.log"
+      - name: Retain archive qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: minix-production-host-archive-log
+          path: ${{ runner.temp }}/minix-production-host-archives.log
+          if-no-files-found: warn
+          retention-days: 7
