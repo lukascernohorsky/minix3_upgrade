@@ -222,3 +222,8 @@ checks require live MFS mounts at root, /usr and /home; the UEFI USB
 installer must report bootramdisk=1. Packaging fails if any of the four
 required raw images is absent. New guest checks remain pending hosted CI;
 CI #110 remains historical verified 19/19.
+
+The expanded offline preflight also executes USB2 camera and power reports,
+GMA945 and Ralink metadata fixtures in normal/UBSan modes, raw artifact
+checksums and Eee PC operator-record validation. None of these substitutes for
+the physical machine.
