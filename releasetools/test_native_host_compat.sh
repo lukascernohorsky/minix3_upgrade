@@ -178,31 +178,44 @@ ARCHDIR=$root/lib/libc/arch/$arch
 .include "$root/lib/libc/string/Makefile.inc"
 MAKE
     wide_manifest=$("$nbmake" -r -f "$obj/wide-manifest.mk" -V '${SRCS:M*.c}')
+    wide_fail()
+    {
+        echo "$machine wide SDK: $*" >&2
+        exit 1
+    }
+    # Match the existing MINIX target make policy for this freestanding
+    # archive, not the host distribution's compiler default. If the
+    # target enables SSP later, qualify its runtime in a separate stage.
+    test "$(headmake sys/sys -V USE_SSP)" = no ||
+        wide_fail "target SSP policy changed; qualify target runtime first"
+    echo "$machine wide SDK: compiling selected providers (USE_SSP=no)"
     mkdir "$obj/wide-objects" "$sdk/usr/lib"
     wide_sources="wcscat wcschr wcscpy wcslen wcsncat wcsnlen wcsncpy wcspbrk wcsrchr wcsspn wcsstr wmemchr wmemset wcslcat wcslcpy wcscspn wmemcpy wmemmove"
     set --
     for fn in $wide_sources memcpy memmove memset; do
-        case " $wide_manifest " in *" $fn.c "*) ;; *) exit 1;; esac
+        case " $wide_manifest " in *" $fn.c "*) ;; *) wide_fail "missing manifest entry $fn.c";; esac
         case "$fn" in
             memcpy|memmove|memset) source="common/lib/libc/string/$fn.c";;
             *) source="lib/libc/string/$fn.c";;
         esac
         provider="$obj/wide-objects/$fn.o"
-        compile -fno-pie -fno-pic -D_LIBC -Ilib/libc/include -c "$source" -o "$provider"
+        compile -fno-pie -fno-pic -fno-stack-protector -D_LIBC -Ilib/libc/include -c "$source" -o "$provider"
         set -- "$@" "$provider"
     done
     "${AR:-ar}" crD "$obj/libwide-sdk.a" "$@"
     "${RANLIB:-ranlib}" -D "$obj/libwide-sdk.a"
     "${AR:-ar}" t "$obj/libwide-sdk.a" > "$obj/wide-members"
-    test "$(wc -l < "$obj/wide-members")" -eq "$#"
+    test "$(wc -l < "$obj/wide-members")" -eq "$#" || wide_fail "archive member count mismatch"
     "$work/install/xinstall" -m 644 "$obj/libwide-sdk.a" "$sdk/usr/lib/libwide-sdk.a"
     cmp "$obj/libwide-sdk.a" "$sdk/usr/lib/libwide-sdk.a"
 
     cat > "$obj/wide-client.c" <<'CLIENT'
 #include <wchar.h>
+#include <string.h>
 int main(void)
 {
     wchar_t a[16], b[16];
+    char bytes[8];
     const wchar_t sample[] = {L'a', 0x010d, L'Z', 0};
     if (wcscpy(a, sample) != a || wcslen(a) != 3 || wcsnlen(a, 2) != 2) return 1;
     if (wcscat(a, L"a") != a || wcsrchr(a, L'a') != a+3 || wcschr(a, 0x010d) != a+1) return 2;
@@ -213,19 +226,28 @@ int main(void)
     if (wcspbrk(a, L"Z") != a+2 || wcsstr(a, L"Za") != a+2 || wcscspn(a, L"Z") != 2 || wcsspn(a, L"a") != 1) return 7;
     if (wmemset(b, L'q', 6) != b || wmemcpy(b, sample, 4) != b || wmemchr(b, L'Z', 4) != b+2) return 8;
     if (wmemmove(b+1, b, 4) != b+1 || b[1] != L'a' || b[2] != 0x010d || b[3] != L'Z' || b[4] != 0) return 9;
+    if (memset(bytes, 'x', sizeof bytes) != bytes ||
+        memcpy(bytes, "ab", 2) != bytes ||
+        memmove(bytes+1, bytes, 2) != bytes+1 ||
+        bytes[1] != 'a' || bytes[2] != 'b' || bytes[3] != 'x') return 10;
     return 0;
 }
 CLIENT
-    compile -fno-pie -fno-pic -c "$obj/wide-client.c" -o "$obj/wide-client.o"
+    echo "$machine wide SDK: linking installed archive"
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/wide-client.c" -o "$obj/wide-client.o"
     "${LD:-ld}" -m "$emulation" -r "$obj/wide-client.o" "$sdk/usr/lib/libwide-sdk.a" \
         -o "$obj/wide-linked.o"
     "${READELF:-readelf}" -h "$obj/wide-linked.o" > "$obj/wide-header"
-    grep -Eq "Class:[[:space:]]+ELF$bits" "$obj/wide-header"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$obj/wide-header" || wide_fail "wrong ELF class"
     "${NM:-nm}" -u "$obj/wide-linked.o" > "$obj/wide-undefined"
-    test ! -s "$obj/wide-undefined"
+    if [ -s "$obj/wide-undefined" ]; then
+        cat "$obj/wide-undefined" >&2
+        wide_fail "unexpected undefined symbols"
+    fi
     "${NM:-nm}" -g -P "$obj/wide-linked.o" > "$obj/wide-symbols"
     for fn in $wide_sources memcpy memmove memset; do
-        awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/wide-symbols"
+        awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/wide-symbols" ||
+            wide_fail "missing defined provider $fn"
     done
     echo "PASS: $machine ELF$bits installed portable wide libc archive ($# objects), no unresolved symbols"
     # The pure C providers share the x86-64 C calling convention. Run the
@@ -233,7 +255,7 @@ CLIENT
     # not as a MINIX executable. i386 is link-only on this build host.
     if [ "$machine" = amd64 ]; then
         "${CC:-cc}" -m64 -no-pie "$obj/wide-client.o" "$sdk/usr/lib/libwide-sdk.a" -o "$obj/wide-host-client"
-        "$obj/wide-host-client"
+        "$obj/wide-host-client" || wide_fail "host semantic client exit status $?"
         echo "PASS: amd64 portable wide libc ordinary host C ABI semantics"
     fi
 done
