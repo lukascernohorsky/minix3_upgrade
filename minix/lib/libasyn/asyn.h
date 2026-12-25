@@ -6,7 +6,7 @@
 #define nil 0
 #include <sys/types.h>
 #include <fcntl.h>
-#include <sys/ioctl.h>
+#include <sys/time.h>
 #include <sys/asynchio.h>
 #include <unistd.h>
 #include <string.h>

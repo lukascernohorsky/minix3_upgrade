@@ -5,7 +5,7 @@
 #include <signal.h>
 
 /* Saved signal mask between asyn_special() and asyn_result(). */
-static sigset_t mask;
+static sigset_t oldmask;
 
 int asyn_special(asynchio_t *asyn, int fd, int op)
 /* Wait for an operation.  This is an odd one out compared to asyn_read()
@@ -61,8 +61,10 @@ int asyn_special(asynchio_t *asyn, int fd, int op)
 
 	/* Try to read if I/O is pending. */
 	if (!seen || afd->afd_state[op] == PENDING) {
+		sigset_t mask;
+
 		sigemptyset(&mask);
-		if (sigprocmask(SIG_SETMASK, &mask, &mask) < 0) return -1;
+		if (sigprocmask(SIG_SETMASK, &mask, &oldmask) < 0) return -1;
 		(void) fcntl(fd, F_SETFL, afd->afd_flags | O_NONBLOCK);
 
 		/* Let the caller try the system call. */
@@ -87,7 +89,7 @@ int asyn_result(asynchio_t *asyn, int fd, int op, int result)
 	err= errno;
 
 	(void) fcntl(fd, F_SETFL, afd->afd_flags);
-	(void) sigprocmask(SIG_SETMASK, &mask, nil);
+	(void) sigprocmask(SIG_SETMASK, &oldmask, nil);
 
 	errno= err;
 	if (result != -1 || errno != EAGAIN) {

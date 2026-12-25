@@ -811,4 +811,128 @@ CLIENT
         "$obj/intl-host-client"
         echo "PASS: amd64 libintl ordinary textdomain and binding operations through host ABI"
     fi
+    asynobj="$obj/asyn"
+    mkdir "$asynobj"
+    asynmake()
+    {
+        MAKEOBJDIR="$asynobj" MAKESYSPATH="$root/share/mk" \
+            CPPFLAGS="-I$sdk/usr/include" \
+            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            "$nbmake" -m "$root/share/mk" -C "$root/minix/lib/libasyn" \
+            MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+            _SRC_TOP_OBJ_="$obj" USETOOLS=no DESTDIR="$sdk" MKUNPRIVED=yes \
+            INSTALL="$work/install/xinstall" TOOL_STAT="$work/stat/stat" \
+            CC="${CC:-cc}" ACTIVE_CC="$mathcc" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" \
+            NM="${NM:-nm}" OBJCOPY="${OBJCOPY:-objcopy}" \
+            MKPIC=no MKPROFILE=no MKLINT=no \
+            LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
+    }
+    test "$(asynmake -V USE_SSP)" = no
+    asynmake includes
+    asynmake libasyn.a
+    asynmake libinstall
+    cmp "$root/minix/lib/libasyn/asynchio.h" "$sdk/usr/include/sys/asynchio.h"
+    grep -F './usr/include/sys/asynchio.h ' "$sdk/METALOG" >/dev/null
+    cmp "$asynobj/libasyn.a" "$sdk/usr/lib/libasyn.a"
+    grep -F './usr/lib/libasyn.a ' "$sdk/METALOG" >/dev/null
+    for source in $(asynmake -V '${SRCS}'); do printf '%s.o\n' "${source%.*}"; done |
+        sort > "$obj/asyn-expected"
+    "${AR:-ar}" t "$sdk/usr/lib/libasyn.a" | sort > "$obj/asyn-members"
+    cmp "$obj/asyn-members" "$obj/asyn-expected"
+    test "$(wc -l < "$obj/asyn-members")" -eq 9
+    "${READELF:-readelf}" -h "$sdk/usr/lib/libasyn.a" > "$obj/asyn-header"
+    awk -v class="ELF$bits" -v mach="$machdesc" '
+        /Class:/ {classes++; if ($NF!=class) bad=1}
+        /Machine:/ {machines++; sub(/^.*Machine:[[:space:]]*/, ""); if ($0!=mach) bad=1}
+        END {exit bad || classes!=9 || machines!=9}
+    ' "$obj/asyn-header"
+    echo "PASS: $machine ELF$bits production nbmake libasyn archive and installed header (9 objects)"
+    cat > "$obj/asyn-client.c" <<'CLIENT'
+#include <sys/types.h>
+#include <sys/asynchio.h>
+#include <string.h>
+int main(void)
+{
+    asynchio_t state;
+    unsigned char *p = (unsigned char *)&state;
+    size_t i;
+    memset(&state, 0x7f, sizeof state);
+    asyn_init(&state);
+    for (i = 0; i < sizeof state; i++) if (p[i] != 0) return 1;
+    return state.asyn_more != 0;
+}
+CLIENT
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/asyn-client.c" -o "$obj/asyn-client.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/asyn-client.o" "$sdk/usr/lib/libasyn.a" \
+        "$sdk/usr/lib/libwide-sdk.a" -o "$obj/asyn-linked.o"
+    "${NM:-nm}" -g -P "$obj/asyn-linked.o" > "$obj/asyn-symbols"
+    awk '$1=="asyn_init" && $2=="T" {ok=1} END {exit !ok}' "$obj/asyn-symbols"
+    test -z "$("${NM:-nm}" -u "$obj/asyn-linked.o")"
+    if [ "$machine" = amd64 ]; then
+        "${CC:-cc}" -m64 -no-pie "$obj/asyn-linked.o" -o "$obj/asyn-host-client"
+        "$obj/asyn-host-client"
+        echo "PASS: amd64 libasyn ordinary state initialization through host ABI"
+    fi
+    if [ "$machine" = amd64 ]; then
+        # Independently build the same nine production files with the host's
+        # normal libc and installed public library header. Exercise a local
+        # pipe and verify the caller's signal mask and file flags are restored.
+        mkdir -p "$obj/asyn-host/include/sys"
+        cp "$sdk/usr/include/sys/asynchio.h" "$obj/asyn-host/include/sys/"
+        cat > "$obj/asyn-host/client.c" <<'CLIENT'
+#include <sys/types.h>
+#include <sys/asynchio.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <string.h>
+#include <unistd.h>
+static int blocked(void)
+{
+    sigset_t current;
+    return sigprocmask(SIG_SETMASK, NULL, &current) == 0 &&
+        sigismember(&current, SIGUSR1) == 1;
+}
+int main(void)
+{
+    asynchio_t state;
+    sigset_t block, previous;
+    const char message[] = "ordinary local pipe";
+    char received[sizeof message];
+    int fd[2], flags[2], result;
+
+    if (pipe(fd) || fd[0] >= FD_SETSIZE || fd[1] >= FD_SETSIZE) return 1;
+    flags[0] = fcntl(fd[0], F_GETFL);
+    flags[1] = fcntl(fd[1], F_GETFL);
+    if (flags[0] < 0 || flags[1] < 0 || sigemptyset(&block) ||
+        sigaddset(&block, SIGUSR1) || sigprocmask(SIG_BLOCK, &block, &previous)) return 2;
+    asyn_init(&state);
+    if (asyn_write(&state, fd[1], message, sizeof message) != -1 || errno != EAGAIN) return 3;
+    if (asyn_wait(&state, ASYN_NONBLOCK, NULL) < 0 ||
+        asyn_write(&state, fd[1], message, sizeof message) != sizeof message || !blocked()) return 4;
+    if (asyn_read(&state, fd[0], received, sizeof received) != -1 || errno != EAGAIN) return 5;
+    if (asyn_wait(&state, ASYN_NONBLOCK, NULL) < 0 ||
+        asyn_wait(&state, ASYN_NONBLOCK, NULL) < 0 ||
+        asyn_read(&state, fd[0], received, sizeof received) != sizeof received ||
+        memcmp(received, message, sizeof message) || !blocked()) return 6;
+    if (fcntl(fd[0], F_GETFL) != flags[0] || fcntl(fd[1], F_GETFL) != flags[1]) return 7;
+    /* Exercise the caller-operation pair on a new local pipe state. */
+    asyn_init(&state);
+    result = asyn_special(&state, fd[1], SEL_WRITE);
+    if (result != 1 || asyn_result(&state, fd[1], SEL_WRITE, 0) != 0 ||
+        !blocked() || fcntl(fd[1], F_GETFL) != flags[1]) return 8;
+    if (sigprocmask(SIG_SETMASK, &previous, NULL) || close(fd[0]) || close(fd[1])) return 9;
+    return 0;
+}
+CLIENT
+        set --
+        for source in $(asynmake -V '${SRCS}'); do
+            set -- "$@" "$root/minix/lib/libasyn/$source"
+        done
+        "${HOST_CC:-cc}" -std=gnu99 -Wall -Wextra -Werror -Wno-unused-parameter \
+            -Wno-sign-compare -O2 -I"$obj/asyn-host/include" \
+            "$obj/asyn-host/client.c" "$@" -o "$obj/asyn-host/client"
+        "$obj/asyn-host/client"
+        echo "PASS: libasyn ordinary local pipe and caller signal/file flag restoration with host libc"
+    fi
 done
