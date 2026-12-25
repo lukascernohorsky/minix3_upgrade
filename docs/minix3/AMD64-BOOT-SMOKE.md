@@ -985,3 +985,15 @@ unsupported-platform checks until that work can be verified; validate
 the complete library with actual native ordinary thread lifecycle tests
 before qualifying it for full release. The full AMD64 release and guest
 boot remain outside this test.
+
+## Native release prerequisite: portable libutil formatting
+
+The native SDK test also builds the production `lib/libutil` make targets
+`strpct.o` and `snprintb.o` for each native ELF class. It checks the
+installed public header and METALOG entry, and relocatably links an
+ordinary formatting client against the actual objects. The host
+compatibility archive independently exercises the same snprintb source.
+The real make dependency graph generates the date parser using an
+installed host yacc or Bison; it does not install an incomplete libutil
+archive. This stage does not qualify the remaining library or execute a
+native MINIX guest.

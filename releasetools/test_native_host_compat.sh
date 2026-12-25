@@ -12,6 +12,11 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
+if [ -z "${YACC:-}" ]; then
+    if command -v yacc >/dev/null 2>&1; then YACC=yacc;
+    elif command -v bison >/dev/null 2>&1; then YACC="bison -y";
+    else echo "Native host yacc or bison required by libutil" >&2; exit 1; fi
+fi
 cat > "$work/client.c" <<'CLIENT'
 #include "nbtool_config.h"
 #include <cdbr.h>
@@ -1055,5 +1060,79 @@ CLIENT
         "${CC:-cc}" -m64 -no-pie "$obj/mthread-linked.o" -o "$obj/mthread-host-client"
         "$obj/mthread-host-client"
         echo "PASS: amd64 libmthread ordinary thread-attribute lifecycle through host ABI"
+    fi
+    # Qualify the portable production formatting providers without claiming
+    # the complete libutil archive or its system-dependent components.
+    utilobj="$obj/util-format"
+    mkdir "$utilobj"
+    utilmake()
+    {
+        MAKEOBJDIR="$utilobj" MAKESYSPATH="$root/share/mk" \
+            CPPFLAGS="-isystem $sdk/usr/include" \
+            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            "$nbmake" -m "$root/share/mk" -C "$root/lib/libutil" \
+            MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+            _SRC_TOP_OBJ_="$obj" USETOOLS=no DESTDIR="$sdk" MKUNPRIVED=yes \
+            INSTALL="$work/install/xinstall" TOOL_STAT="$work/stat/stat" \
+            CC="${CC:-cc}" ACTIVE_CC="$mathcc" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" \
+            NM="${NM:-nm}" OBJCOPY="${OBJCOPY:-objcopy}" \
+            MKPIC=no MKPROFILE=no MKLINT=no YACC="$YACC" \
+            LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
+    }
+    for source in strpct.c snprintb.c; do
+        utilmake -V '${SRCS}' | tr ' ' '\n' | grep -Fx "$source" >/dev/null
+    done
+    cmp "$root/include/util.h" "$sdk/usr/include/util.h"
+    grep -F './usr/include/util.h ' "$sdk/METALOG" >/dev/null
+    utilmake strpct.o snprintb.o
+    "${READELF:-readelf}" -h "$utilobj/strpct.o" "$utilobj/snprintb.o" > "$obj/util-header"
+    awk -v class="ELF$bits" -v mach="$machdesc" '
+        /Class:/ {classes++; if ($NF!=class) bad=1}
+        /Machine:/ {machines++; sub(/^.*Machine:[[:space:]]*/, ""); if ($0!=mach) bad=1}
+        END {exit bad || classes!=2 || machines!=2}
+    ' "$obj/util-header"
+    cat > "$obj/util-client.c" <<'CLIENT'
+#include <sys/types.h>
+#include <util.h>
+#include <string.h>
+int main(void)
+{
+    char buf[64];
+    if (strcmp(strpct(buf, sizeof buf, 1, 16, 3), "6.250")) return 1;
+    if (strcmp(strpct(buf, sizeof buf, 1, 2, 0), "50")) return 2;
+    if (strcmp(strpct_r(buf, sizeof buf, 2, 3, 2, STRPCT_RTN), "66.67")) return 3;
+    if (strcmp(strpct_r(buf, sizeof buf, 2, 3, 2, STRPCT_RTZ), "66.66")) return 4;
+    if (snprintb(buf, sizeof buf, "\010\002BITTWO\001BITONE", 3) < 0 ||
+        strcmp(buf, "03<BITTWO,BITONE>")) return 5;
+    return 0;
+}
+CLIENT
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/util-client.c" -o "$obj/util-client.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/util-client.o" "$utilobj/strpct.o" "$utilobj/snprintb.o" -o "$obj/util-linked.o"
+    "${NM:-nm}" -g -P "$obj/util-linked.o" > "$obj/util-symbols"
+    for fn in strpct strpct_r snprintb; do
+        awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/util-symbols"
+    done
+    test ! -e "$sdk/usr/lib/libutil.a"
+    echo "PASS: $machine ELF$bits production nbmake libutil formatting objects, public header and ordinary client link (2 objects)"
+    # The target's own libc is not complete. Validate the same snprintb
+    # implementation in the genuine host compatibility archive.
+    if [ "$machine" = amd64 ]; then
+        cat > "$obj/util-host-client.c" <<'CLIENT'
+#include "nbtool_config.h"
+#include <stdio.h>
+#include <string.h>
+int main(void)
+{
+    char buf[64];
+    return snprintb(buf, sizeof buf, "\010\002BITTWO\001BITONE", 3) < 0 ||
+        strcmp(buf, "03<BITTWO,BITONE>");
+}
+CLIENT
+        "${HOST_CC:-cc}" -DHAVE_NBTOOL_CONFIG_H=1 -D_FILE_OFFSET_BITS=64 \
+            -I"$obj" -I"$obj/include" -I"$root/tools/compat" -I"$root/tools/compat/sys" \
+            "$obj/util-host-client.c" "$obj/libnbcompat.a" -o "$obj/util-host-client"
+        "$obj/util-host-client"
+        echo "PASS: actual host libnbcompat snprintb ordinary formatting"
     fi
 done
