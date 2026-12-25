@@ -973,3 +973,18 @@ a METALOG, běžné zaokrouhlení v objektech ELF32 a ELF64 i širokou
 aritmetiku AMD64 pomocí hostitelského ABI. Jádro ani standalone nejsou
 touto hlavičkou kvalifikovány. Nejde o rozložení adres VM, stránkovací
 tabulky ani implementaci kontextu vláken a brána native release zůstává.
+
+## Předpoklad nativního release: hostitelský M4 a libelf
+
+Test SDK sestaví původní NetBSD M4 přes `tools/m4` a provede běžnou
+expanzi makra. Tímto skutečným generátorem vytvoří tři produkční cíle C
+knihovny libelf pro oba datové modely, nainstaluje veřejné hlavičky
+`libelf.h` a `gelf.h`, přeloží skutečný lexikální objekt
+`elf_hash.o` s přísnými cílovými hlavičkami a relokovatelně spojí
+typovaného klienta. Malý klient AMD64 pro hash názvu symbolu běží přes
+hostitelské ABI C; cílový parser ani celá knihovna se nespouštějí.
+
+Úplný produkční archiv libelf byl zkoušen, ale jeho sestavení stále
+blokují diagnostiky kompilátoru v převzaté knihovně. Varování nebyla
+potlačena a neúplný archiv nebyl instalován. Jde o předpoklad sestavení,
+nikoli úplné nativní vydání systému.
