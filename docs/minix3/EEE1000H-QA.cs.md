@@ -91,3 +91,35 @@ Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/mi
 
 Offline souhrn stavů USB2 hubu rozlišuje nedostupná pozorování od pozorovaného
 odpojeného portu. Nejde o živou enumeraci ani důkaz funkčního USB úložiště Eee PC.
+
+### Offline kontrola a ruční záznam
+
+`sh releasetools/eee1000h-offline-qa.sh artifact minix_x86_usb_bios.img SHA256SUMS.raw`
+ověřuje extrahovaný BIOS obraz bez přístupu k USB či SSD.
+`sh releasetools/eee1000h-offline-qa.sh preflight --amd64-tree ../minix-amd64-port`
+spouští pouze lokální CPU testy. Následující příkaz zaznamenává ruční pozorování;
+PASS zadejte teprve po skutečném ověření každého kroku:
+
+```sh
+sh releasetools/eee1000h-offline-qa.sh record NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN
+```
+
+Pořadí polí: obraz/zápis, BIOS boot, root login, instalace, boot z SSD,
+zachování markeru a zachování USB zdroje. Návrat 0 znamená všechny ručně
+zadané PASS, 1 zaznamenané selhání, 2 neplatný či nekonzistentní vstup,
+3 neúplný záznam. Skript neověřuje skutečný hardware.
+
+| Očekávaná reference (potvrdit přesné zařízení) | Pozorovaný vendor/product nebo UNKNOWN | Datum/důkaz | Funkční stav |
+|---|---|---|---|
+| Intel Atom N270, 2 GiB RAM | UNKNOWN | — | NOT_RUN |
+| Intel 945/GMA950 VGA | UNKNOWN | — | NOT_RUN |
+| ICH7-M SATA | UNKNOWN | — | NOT_RUN |
+| EHCI/UHCI USB2 | UNKNOWN | — | NOT_RUN |
+| Atheros Ethernet | UNKNOWN | — | NOT_RUN |
+| Ralink WLAN | UNKNOWN | — | NOT_RUN |
+| Intel HDA / Realtek ALC | UNKNOWN | — | NOT_RUN |
+| Elantech PS/2 touchpad | UNKNOWN | — | NOT_RUN |
+| ACPI baterie/víko/teploty | UNKNOWN | — | NOT_RUN |
+
+Identifikace zařízení není důkaz funkčního ovladače. Do sdílených záznamů
+neuvádějte sériová čísla ani MAC adresy.

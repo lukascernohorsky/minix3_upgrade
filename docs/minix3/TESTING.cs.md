@@ -220,3 +220,7 @@ Po instalaci BIOS se vyžadují skutečné MFS mounty /, /usr a /home;
 UEFI USB instalátor musí hlásit bootramdisk=1. Balení selže při chybějícím
 kterémkoli ze čtyř povinných raw obrazů. Nové běhové kontroly ještě
 čekají na CI; #110 zůstává dříve ověřeným 19/19.
+
+Rozšířený offline preflight navíc spouští USB2 reporty kamery a napájení,
+metadata GMA945/Ralink v normálním režimu i UBSan, ověření kontrolních součtů
+obrazů a konzistence ručního záznamu Eee PC. Nenahrazuje fyzický stroj.
