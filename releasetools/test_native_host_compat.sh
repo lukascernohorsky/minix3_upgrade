@@ -627,4 +627,118 @@ CLIENT
         "$obj/bzip2-host-client"
         echo "PASS: bzip2 ordinary compression roundtrip with same source set and host libc"
     fi
+
+    # Build the existing Expat production library with its own configured
+    # headers, include paths and per-source compiler options.
+    expobj="$obj/expat"
+    mkdir "$expobj"
+    expmake()
+    {
+        MAKEOBJDIR="$expobj" MAKESYSPATH="$root/share/mk" \
+            CPPFLAGS="-I$sdk/usr/include" \
+            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            "$nbmake" -m "$root/share/mk" -C "$root/external/mit/expat/lib/libexpat" \
+            MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+            _SRC_TOP_OBJ_="$obj" USETOOLS=no DESTDIR="$sdk" MKUNPRIVED=yes \
+            INSTALL="$work/install/xinstall" TOOL_STAT="$work/stat/stat" \
+            CC="${CC:-cc}" ACTIVE_CC="$mathcc" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" \
+            NM="${NM:-nm}" OBJCOPY="${OBJCOPY:-objcopy}" \
+            MKPIC=no MKPROFILE=no MKLINT=no \
+            LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" "$@"
+    }
+    test "$(expmake -V USE_SSP)" = no
+    expmake includes
+    expmake libexpat.a
+    expmake libinstall
+    expdist="$root/external/mit/expat/dist/lib"
+    for header in expat.h expat_external.h; do
+        cmp "$expdist/$header" "$sdk/usr/include/$header"
+        grep -F "./usr/include/$header " "$sdk/METALOG" >/dev/null
+    done
+    cmp "$expobj/libexpat.a" "$sdk/usr/lib/libexpat.a"
+    grep -F './usr/lib/libexpat.a ' "$sdk/METALOG" >/dev/null
+    expsources=$(expmake -V '${SRCS}')
+    for source in $expsources; do
+        printf '%s.o\n' "${source%.*}"
+    done | sort > "$obj/expat-expected"
+    "${AR:-ar}" t "$sdk/usr/lib/libexpat.a" | sort > "$obj/expat-members"
+    cmp "$obj/expat-members" "$obj/expat-expected"
+    test "$(wc -l < "$obj/expat-members")" -eq 3
+    "${READELF:-readelf}" -h "$sdk/usr/lib/libexpat.a" > "$obj/expat-header"
+    awk -v class="ELF$bits" -v mach="$machdesc" '
+        /Class:/ {classes++; if ($NF!=class) bad=1}
+        /Machine:/ {machines++; sub(/^.*Machine:[[:space:]]*/, ""); if ($0!=mach) bad=1}
+        END {exit bad || classes!=3 || machines!=3}
+    ' "$obj/expat-header"
+    cat > "$obj/expat-client.c" <<'CLIENT'
+#include <expat.h>
+#include <string.h>
+struct counts { unsigned starts, ends, text; };
+static void XMLCALL start(void *opaque, const XML_Char *name, const XML_Char **atts)
+{
+    struct counts *c = opaque;
+    if (strcmp(name, "item") == 0 && atts[0] && atts[1] &&
+        strcmp(atts[0], "id") == 0 && strcmp(atts[1], "42") == 0) c->starts++;
+}
+static void XMLCALL end(void *opaque, const XML_Char *name)
+{
+    struct counts *c = opaque;
+    if (strcmp(name, "item") == 0) c->ends++;
+}
+static void XMLCALL data(void *opaque, const XML_Char *value, int n)
+{
+    struct counts *c = opaque;
+    int i;
+    for (i = 0; i < n; i++) if (value[i] == 'x') c->text++;
+}
+int main(void)
+{
+    struct counts c = {0, 0, 0};
+    const char sample[] = "<item id=\"42\">xxx</item>";
+    XML_Parser p = XML_ParserCreate(0);
+    if (!p) return 1;
+    XML_SetUserData(p, &c);
+    XML_SetElementHandler(p, start, end);
+    XML_SetCharacterDataHandler(p, data);
+    if (XML_Parse(p, sample, 10, 0) != XML_STATUS_OK ||
+        XML_Parse(p, sample + 10, sizeof sample - 1 - 10, 1) != XML_STATUS_OK) {
+        XML_ParserFree(p);
+        return 2;
+    }
+    XML_ParserFree(p);
+    return c.starts != 1 || c.ends != 1 || c.text != 3;
+}
+CLIENT
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/expat-client.c" -o "$obj/expat-client.o"
+    compile -fno-pie -fno-pic -fno-stack-protector -D_LIBC -Ilib/libc/include \
+        -c common/lib/libc/string/memcmp.c -o "$obj/expat-memcmp.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/expat-client.o" "$sdk/usr/lib/libexpat.a" \
+        "$sdk/usr/lib/libwide-sdk.a" "$obj/bzip2-strcmp.o" "$obj/expat-memcmp.o" -o "$obj/expat-linked.o"
+    "${NM:-nm}" -g -P "$obj/expat-linked.o" > "$obj/expat-symbols"
+    for fn in XML_ParserCreate XML_ParserFree XML_Parse XML_SetElementHandler XML_SetCharacterDataHandler; do
+        awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/expat-symbols" || exit 1
+    done
+    "${NM:-nm}" -u "$obj/expat-linked.o" | awk '{print $NF}' | sort > "$obj/expat-undefined"
+    # Report the actual remaining libc/32-bit arithmetic runtime imports.
+    # No host substitutes, allocator shims or target execution.
+    {
+        printf '%s\n' __assert13 __time50 free malloc rand realloc srand
+        if [ "$machine" = i386 ]; then printf '%s\n' __moddi3; fi
+    } | sort > "$obj/expat-expected-undefined"
+    cmp "$obj/expat-undefined" "$obj/expat-expected-undefined" || {
+        cat "$obj/expat-undefined" >&2; exit 1;
+    }
+    echo "PASS: $machine ELF$bits production nbmake libexpat archive and installed headers (3 objects, target runtime imports)"
+    if [ "$machine" = amd64 ]; then
+        # Independently compile the same sources against the ordinary
+        # host libc; the Makefile explicitly leaves existing warnings
+        # nonfatal for all three upstream source files.
+        set --
+        for source in $expsources; do set -- "$@" "$expdist/$source"; done
+        "${HOST_CC:-cc}" -std=gnu99 -Wall -Wextra -O2 -DHAVE_EXPAT_CONFIG_H \
+            -I"$expdist" -I"$root/external/mit/expat/lib/libexpat" \
+            "$obj/expat-client.c" "$@" -o "$obj/expat-host-client"
+        "$obj/expat-host-client"
+        echo "PASS: Expat ordinary incremental XML element callbacks with host libc"
+    fi
 done
