@@ -994,3 +994,10 @@ Prázdný seznam nedefinovaných symbolů je platný pouze při úspěchu čteč
 selhání či částečný výstup nemohou objekt kvalifikovat. Samostatný regresní
 test ověřuje prázdný i neprázdný výstup a selhání. Jde o kontrolu testů,
 nikoli o kvalifikaci kompletního nativního AMD64 systému.
+
+Statická aritmetická kontrola compiler-rt vybírá 15 poskytovatelů pro každý
+datový model ze skutečného manifestu libc (včetně vybraného assembleru i386).
+Kontroluje třídu a architekturu ELF, překlad klienta, importy dělení i explicitní
+volání posunů, násobení, porovnání, počítání bitů a podílu se zbytkem.
+Výsledné spojení nesmí obsahovat nedefinované symboly. Na kompatibilním
+x86-64 hostu navíc ověřuje výsledky výpočtů; nejde o spuštění MINIXu.
