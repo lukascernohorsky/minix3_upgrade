@@ -538,4 +538,93 @@ CLIENT
         "$obj/libm-host-client" || { echo "libm host semantic client status $?" >&2; exit 1; }
         echo "PASS: amd64 libm rounding and ordinary arithmetic through host ABI"
     fi
+
+    # Build the production bzip2 archive with the library Makefile's
+    # existing intentional switch fallthrough exception. The host-model
+    # nbmake invocation lacks the configured compiler capability probes.
+    bzobj="$obj/bzip2"
+    mkdir "$bzobj"
+    bzmake()
+    {
+        MAKEOBJDIR="$bzobj" MAKESYSPATH="$root/share/mk" \
+            CPPFLAGS="-I$sdk/usr/include" \
+            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            "$nbmake" -m "$root/share/mk" -C "$root/lib/libbz2" \
+            MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+            _SRC_TOP_OBJ_="$obj" USETOOLS=no DESTDIR="$sdk" MKUNPRIVED=yes \
+            INSTALL="$work/install/xinstall" TOOL_STAT="$work/stat/stat" \
+            CC="${CC:-cc}" ACTIVE_CC="$mathcc" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" \
+            NM="${NM:-nm}" OBJCOPY="${OBJCOPY:-objcopy}" \
+            MKPIC=no MKPROFILE=no MKLINT=no \
+            LORDER="sh $work/lorder/lorder" TSORT="$work/tsort/tsort -q" \
+            CC_WNO_IMPLICIT_FALLTHROUGH=-Wno-implicit-fallthrough "$@"
+    }
+    test "$(bzmake -V USE_SSP)" = no
+    bzmake includes
+    bzmake libbz2.a
+    bzmake libinstall
+    cmp "$root/external/bsd/bzip2/dist/bzlib.h" "$sdk/usr/include/bzlib.h"
+    grep -F './usr/include/bzlib.h ' "$sdk/METALOG" >/dev/null
+    cmp "$bzobj/libbz2.a" "$sdk/usr/lib/libbz2.a"
+    grep -F './usr/lib/libbz2.a ' "$sdk/METALOG" >/dev/null
+    bzsources=$(bzmake -V '${SRCS}')
+    for source in $bzsources; do
+        printf '%s.o\n' "${source%.*}"
+    done | sort > "$obj/bzip2-expected"
+    "${AR:-ar}" t "$sdk/usr/lib/libbz2.a" | sort > "$obj/bzip2-members"
+    cmp "$obj/bzip2-members" "$obj/bzip2-expected"
+    test "$(wc -l < "$obj/bzip2-members")" -eq 7
+    "${READELF:-readelf}" -h "$sdk/usr/lib/libbz2.a" > "$obj/bzip2-header"
+    awk -v class="ELF$bits" -v mach="$machdesc" '
+        /Class:/ {classes++; if ($NF!=class) bad=1}
+        /Machine:/ {machines++; sub(/^.*Machine:[[:space:]]*/, ""); if ($0!=mach) bad=1}
+        END {exit bad || classes!=7 || machines!=7}
+    ' "$obj/bzip2-header"
+    cat > "$obj/bzip2-client.c" <<'CLIENT'
+#include <bzlib.h>
+int main(void)
+{
+    char sample[] = "ordinary compression data 123456789 ordinary compression data";
+    char compressed[256], restored[sizeof sample];
+    unsigned int cs = sizeof compressed, rs = sizeof restored, i;
+    if (BZ2_bzBuffToBuffCompress(compressed, &cs, sample, sizeof sample, 9, 0, 30) != BZ_OK || !cs) return 1;
+    if (BZ2_bzBuffToBuffDecompress(restored, &rs, compressed, cs, 0, 0) != BZ_OK || rs != sizeof sample) return 2;
+    for (i = 0; i < rs; i++) if (sample[i] != restored[i]) return 3;
+    return 0;
+}
+CLIENT
+    compile -fno-pie -fno-pic -fno-stack-protector -c "$obj/bzip2-client.c" -o "$obj/bzip2-client.o"
+    # Supply the ordinary portable libc string providers as real objects.
+    for fn in strcat strcmp; do
+        compile -fno-pie -fno-pic -fno-stack-protector -D_LIBC -Ilib/libc/include \
+            -c "common/lib/libc/string/$fn.c" -o "$obj/bzip2-$fn.o"
+    done
+    "${LD:-ld}" -m "$emulation" -r "$obj/bzip2-client.o" "$sdk/usr/lib/libbz2.a" \
+        "$sdk/usr/lib/libwide-sdk.a" "$obj/bzip2-strcat.o" "$obj/bzip2-strcmp.o" -o "$obj/bzip2-linked.o"
+    "${NM:-nm}" -g -P "$obj/bzip2-linked.o" > "$obj/bzip2-symbols"
+    for fn in BZ2_bzBuffToBuffCompress BZ2_bzBuffToBuffDecompress BZ2_bzCompress BZ2_bzDecompress; do
+        awk -v sym="$fn" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/bzip2-symbols" || exit 1
+    done
+    # The complete bzlib object also provides stdio-based entry points.
+    # Record their true target libc dependency instead of substituting
+    # Linux FILE or ctype layouts to pretend this is a native executable.
+    "${NM:-nm}" -u "$obj/bzip2-linked.o" | awk '{print $NF}' | sort > "$obj/bzip2-undefined"
+    printf '%s\n' __sF _ctype_tab_ exit fclose fdopen fflush fgetc fopen fprintf fread free fwrite malloc ungetc > "$obj/bzip2-expected-undefined"
+    cmp "$obj/bzip2-undefined" "$obj/bzip2-expected-undefined" || {
+        cat "$obj/bzip2-undefined" >&2; exit 1;
+    }
+    echo "PASS: $machine ELF$bits production nbmake libbz2 archive and installed header (7 objects, target libc imports)"
+    if [ "$machine" = amd64 ]; then
+        # Independently build the same genuine source set against host
+        # headers for the ordinary in-memory semantic roundtrip. The
+        # NetBSD __dead annotation is the only host declaration adapter.
+        bzdist="$root/external/bsd/bzip2/dist"
+        set --
+        for source in $bzsources; do set -- "$@" "$bzdist/$source"; done
+        "${HOST_CC:-cc}" -std=gnu99 -Wall -Wextra -Werror -Wno-implicit-fallthrough \
+            -Wno-unused-parameter '-D__dead=__attribute__((__noreturn__))' -O2 \
+            -I"$bzdist" "$obj/bzip2-client.c" "$@" -o "$obj/bzip2-host-client"
+        "$obj/bzip2-host-client"
+        echo "PASS: bzip2 ordinary compression roundtrip with same source set and host libc"
+    fi
 done
