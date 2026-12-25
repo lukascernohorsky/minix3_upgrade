@@ -127,9 +127,9 @@ This checks static compilation within MINIX, C++, parallel VM, real random servi
 
 ## 6. Read the GitHub Actions results
 
-- The [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml) selects all 19 jobs on `test/full-e2e` or manual `full=true`, including extended runtime, BIOS USB and VirtIO. Ubuntu 24.04 uses a matching 4 MiB OVMF CODE/VARS pair; the first qualification attempt #107 stopped before compilation.
+- The [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/490ccdcb0e064fd5860063495665ec00a3d06b6b/.github/workflows/minix-e2e.yml) selects all 19 jobs on `test/full-e2e` or manual `full=true`, including extended runtime, BIOS USB and VirtIO. Ubuntu 24.04 uses a matching 4 MiB OVMF CODE/VARS pair; the first qualification attempt #107 stopped before compilation.
 - BIOS and UEFI run in parallel from one build. Other independent lanes cover USB-to-SATA, MBR, GPT R/F, installed SATA runtime, both display/keyboard checks and extended runtime. **Require each selected MINIX test lane** must pass. `skipped` is not a passing test.
-- [Reference CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) passed 19/19 at `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed all OS test lanes and acceptance, but packaging was cancelled. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) failed at the pre-build reinstall-matrix fixture (expected `OVMF_CODE.fd`/`OVMF_VARS.fd`, actual `_4M.fd` pair). Acceptance correctly failed and runtime lanes were skipped in #107. After correcting that fixture, [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) passed all 19 jobs at `a205a77`, including final acceptance and packaging, and became `stable/ci-2026-12-24-108`. Physical Eee PC and bhyve/Xen guest boot remain unverified.
+- [Reference CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) passed 19/19 at `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) passed all OS test lanes and acceptance, but packaging was cancelled. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) failed at the pre-build reinstall-matrix fixture (expected `OVMF_CODE.fd`/`OVMF_VARS.fd`, actual `_4M.fd` pair). Acceptance correctly failed and runtime lanes were skipped in #107. After correcting that fixture, [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) passed all 19 jobs at `a205a77`, including final acceptance and packaging, and became `stable/ci-2026-12-24-108`. [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606) then passed all 19 jobs at `490ccdc`, including experimental BIOS USB/Atom N270, both VirtIO lanes and all acceptance and packaging jobs, and became `stable/ci-2026-12-24-109` (stable/master reference as of 25 December 2026). Newer draft candidates are not qualified by that earlier run. Physical Eee PC and bhyve/Xen guest boot remain unverified.
 - Logs are in `minix-build-diagnostics` and per-lane `minix-*-diagnostics` (e.g. `minix-boot-bios-diagnostics`, `minix-boot-uefi-diagnostics`, `minix-extended-runtime-diagnostics`). Record the first concrete failure, revision, scenario and output.
 - Physical PC verification still requires independent checks of boot, keyboard, display, SATA detection and installation followed by boot without the installation medium.
 
@@ -195,3 +195,18 @@ The Elantech component in the offline preflight also executes
 `elantech-report` on illustrative fixed profiles in normal and UBSan
 modes; it checks target ELF32/ELF64 report links when headers are
 available. No touchpad or motion events are involved.
+
+For development checkouts containing the newer standalone offline tools,
+these entry points can be run separately from the older combined preflight:
+
+```sh
+make -C releasetools/usb2-power-report check
+sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd64-port
+GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd64-port
+```
+
+The [USB power report](../../releasetools/usb2-power-report/README.md)
+and [GMA945 report](../../releasetools/gma945-report/README.md) describe
+synthetic profiles only. These development tests do not alter the
+qualification of stable #109 or substitute for full CI on their exact
+integrated candidate.
