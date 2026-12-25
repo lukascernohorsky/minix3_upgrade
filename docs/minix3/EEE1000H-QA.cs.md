@@ -88,3 +88,6 @@ Další kvalifikace USB HID, sítě, zvuku a touchpadu vyžaduje samostatné
 schválené fyzické testy; samotná inventura nedokazuje funkčnost.
 
 Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/minix_x86_usb_bios.img /cesta/SHA256SUMS.raw`. Přijímá běžné raw soubory, nikoli zařízení.
+
+Offline souhrn stavů USB2 hubu rozlišuje nedostupná pozorování od pozorovaného
+odpojeného portu. Nejde o živou enumeraci ani důkaz funkčního USB úložiště Eee PC.
