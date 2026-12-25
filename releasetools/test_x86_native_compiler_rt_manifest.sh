@@ -1,6 +1,7 @@
 #!/bin/sh
 # Qualify compiler-generated wide arithmetic against the actual libc
-# compiler_rt source manifest. No host libgcc, target execution, or release.
+# compiler_rt source manifest. No host libgcc in the qualification link.
+# Optional host-ABI AMD64 execution is not execution of a MINIX guest.
 set -eu
 [ "$#" -eq 1 ] || { echo "usage: $0 PATH_TO_NBMAKE" >&2; exit 2; }
 nbmake=$(command -v "$1")
@@ -57,13 +58,13 @@ MAKE
     {
         if [ -n "${X86_TARGET_CLANG:-}" ]; then
             "$X86_TARGET_CLANG" -target "$triple" -fintegrated-as \
-                -ffreestanding -fno-builtin -nostdinc -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+                -ffreestanding -fno-builtin -fno-pic -fno-pie -nostdinc -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
                 "-I$work/inc$bits" -Iminix/include -Iinclude -Isys -Icommon/include \
                 -isystem "$builtin" "$@"
         else
             compat=
             if [ -n "${X86_BINUTILS32:-}" ]; then compat=-Wa,-mrelax-relocations=no; fi
-            "${CC:-cc}" "-m$bits" $compat -ffreestanding -fno-builtin -nostdinc \
+            "${CC:-cc}" "-m$bits" $compat -ffreestanding -fno-builtin -fno-pic -fno-pie -nostdinc \
                 -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
                 "-I$work/inc$bits" -Iminix/include -Iinclude -Isys -Icommon/include \
                 -isystem "$builtin" "$@"
@@ -74,7 +75,9 @@ MAKE
     set --
     # These are the ordinary compiler ABI dependencies requested by the
     # typed client below. Extract only actual manifest-selected providers.
-    for stem in "div${suffix}3" "mod${suffix}3" "udiv${suffix}3" "umod${suffix}3" "udivmod${suffix}4" clzdi2 clzsi2; do
+    for stem in "div${suffix}3" "mod${suffix}3" "udiv${suffix}3" "umod${suffix}3" "udivmod${suffix}4" clzdi2 clzsi2 \
+        "ashl${suffix}3" "ashr${suffix}3" "lshr${suffix}3" "mul${suffix}3" \
+        "cmp${suffix}2" "ucmp${suffix}2" "ctz${suffix}2" "popcount${suffix}2"; do
         file=
         for candidate in $sources; do
             case "$candidate" in
@@ -116,6 +119,50 @@ signed_wide signed_div(signed_wide a, signed_wide b) { return a/b; }
 signed_wide signed_mod(signed_wide a, signed_wide b) { return a%b; }
 unsigned_wide unsigned_div(unsigned_wide a, unsigned_wide b) { return a/b; }
 unsigned_wide unsigned_mod(unsigned_wide a, unsigned_wide b) { return a%b; }
+#define NAME_I(prefix,suffix,num) __##prefix##suffix##num
+#define NAME(prefix,suffix,num) NAME_I(prefix,suffix,num)
+#if TEST_BITS == 32
+#define WORD di
+#define HALF 32
+#else
+#define WORD ti
+#define HALF 64
+#endif
+extern signed_wide NAME(ashl,WORD,3)(signed_wide,int);
+extern signed_wide NAME(ashr,WORD,3)(signed_wide,int);
+extern unsigned_wide NAME(lshr,WORD,3)(unsigned_wide,int);
+extern signed_wide NAME(mul,WORD,3)(signed_wide,signed_wide);
+extern int NAME(cmp,WORD,2)(signed_wide,signed_wide);
+extern int NAME(ucmp,WORD,2)(unsigned_wide,unsigned_wide);
+extern int NAME(ctz,WORD,2)(unsigned_wide);
+extern int NAME(popcount,WORD,2)(unsigned_wide);
+extern unsigned_wide NAME(udivmod,WORD,4)(unsigned_wide,unsigned_wide,unsigned_wide *);
+int main(void)
+{
+    volatile unsigned_wide base = (unsigned_wide)1 << HALF;
+    volatile unsigned_wide numerator = base * 5 + 17;
+    volatile unsigned_wide divisor = base + 3;
+    unsigned_wide remainder = 0;
+    if (signed_div((signed_wide)numerator, (signed_wide)divisor) != 5 ||
+        signed_mod(-(signed_wide)numerator, (signed_wide)divisor) != -2 ||
+        unsigned_div(numerator, divisor) != 5 || unsigned_mod(numerator, divisor) != 2)
+        return 1;
+    if (NAME(udivmod,WORD,4)(numerator, divisor, &remainder) != 5 || remainder != 2)
+        return 2;
+    if ((unsigned_wide)NAME(ashl,WORD,3)(1, HALF) != base ||
+        NAME(ashr,WORD,3)(-16, 2) != -4 ||
+        NAME(lshr,WORD,3)(base, HALF) != 1)
+        return 3;
+    if ((unsigned_wide)NAME(mul,WORD,3)((signed_wide)base, 3) !=
+        (base + base + base))
+        return 4;
+    if (NAME(cmp,WORD,2)(-2, 1) != 0 || NAME(cmp,WORD,2)(1, 1) != 1 ||
+        NAME(ucmp,WORD,2)(base, 3) != 2)
+        return 5;
+    if (NAME(ctz,WORD,2)(base) != HALF || NAME(popcount,WORD,2)(base + 3) != 3)
+        return 6;
+    return 0;
+}
 CLIENT
     compile -O2 -std=gnu99 -Wall -Wextra -Werror "-DTEST_BITS=$bits" -c "$work/client.c" -o "$work/client.$bits.o"
     "${NM:-nm}" -u -P "$work/client.$bits.o" > "$work/imports"
@@ -127,11 +174,24 @@ CLIENT
     for sym in "__div${suffix}3" "__mod${suffix}3" "__udiv${suffix}3" "__umod${suffix}3"; do
         awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END{exit !ok}' "$work/symbols"
     done
-    if grep -Eq '^__(u?div|u?mod|clz)[a-z0-9]+[[:space:]]+U' "$work/symbols"; then
+    "${NM:-nm}" -u "$work/linked.$bits.o" > "$work/unresolved"
+    if test -s "$work/unresolved"; then
+        cat "$work/unresolved" >&2
         echo 'Unresolved wide arithmetic provider' >&2; exit 1
     fi
+    for stem in "udivmod${suffix}4" "ashl${suffix}3" "ashr${suffix}3" \
+        "lshr${suffix}3" "mul${suffix}3" "cmp${suffix}2" "ucmp${suffix}2" \
+        "ctz${suffix}2" "popcount${suffix}2"; do
+        awk -v sym="__$stem" '$1==sym && $2=="T" {ok=1} END{exit !ok}' "$work/symbols"
+    done
     "${READELF:-readelf}" -h "$work/linked.$bits.o" > "$work/header"
     grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
     grep -Eq 'Type:[[:space:]]+REL' "$work/header"
-    echo "PASS: ELF$bits compiler-generated wide arithmetic links actual compiler_rt archive"
+    echo "PASS: ELF$bits arithmetic links actual compiler_rt archive without unresolved symbols"
+    if test "$bits" = 64 && test -z "${X86_TARGET_CLANG:-}" &&
+        test -z "${X86_BINUTILS64:-}" && test "$(uname -m)" = x86_64; then
+        "${CC:-cc}" -m64 -no-pie "$work/linked.$bits.o" -o "$work/host-arithmetic"
+        "$work/host-arithmetic"
+        echo 'PASS: host-ABI ELF64 arithmetic expected-value cases (not MINIX runtime)'
+    fi
 done

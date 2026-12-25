@@ -1049,3 +1049,11 @@ An empty undefined-symbol list is valid only when the symbol reader succeeds;
 a failed reader or partial output cannot qualify the object. The standalone
 capture regression exercises successful empty and nonempty output and failure.
 This is a test-integrity check, not a native AMD64 operating-system release.
+
+The static compiler-rt arithmetic probe selects 15 providers per data model from
+the actual libc manifest (including native i386 assembly where selected).
+It checks ELF class and machine, compiles a typed client, verifies compiler-generated
+division imports and explicitly referenced shift, multiply, compare, count and
+quotient/remainder providers, and requires a link with no undefined symbols.
+On a compatible x86-64 build host the host-ABI probe additionally executes
+expected-value arithmetic cases; this is not boot or execution of MINIX.
