@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build the real NetBSD host compatibility archive and host install/stat
-# tools; then install selected architecture headers into private SDKs.
+# tools; then install selected architecture and MI headers into private SDKs.
 # This is not a complete host-tool or target release build.
 set -eu
 [ "$#" -eq 1 ] || { echo "usage: $0 PATH_TO_NBMAKE" >&2; exit 2; }
@@ -103,4 +103,70 @@ for machine in i386 amd64; do
     test -s "$sdk/METALOG"
     test "$(find "$sdk/usr/include" -type f | wc -l)" -eq "$count"
     echo "PASS: $machine actual nbmake installed $count architecture headers and two relative aliases"
+
+    # Install real machine-independent public header manifests and the
+    # MINIX-specific leaf manifests, without recursing into unrelated SDKs.
+    mkdir -p "$sdk/usr/include/sys" "$sdk/usr/include/arpa" \
+        "$sdk/usr/include/protocols" "$sdk/usr/include/rpcsvc" \
+        "$sdk/usr/include/ssp" "$sdk/usr/include/minix" \
+        "$sdk/usr/include/net/gen"
+    headmake sys/sys includes
+    headmake include incinstall
+    headmake minix/include incinstall
+    for dir in minix/include/minix minix/include/sys minix/include/net; do
+        headmake "$dir" includes
+    done
+    mi_count=0
+    for dir in sys/sys include minix/include minix/include/minix \
+        minix/include/sys minix/include/net minix/include/net/gen; do
+        dst=$(headmake "$dir" -V INCSDIR)
+        for header in $(headmake "$dir" -V '${INCS}'); do
+            cmp "$root/$dir/$header" "$sdk$dst/$header"
+            mi_count=$((mi_count+1))
+        done
+    done
+    test "$(readlink "$sdk/usr/include/stdint.h")" = sys/stdint.h
+    test "$(readlink "$sdk/usr/include/stdarg.h")" = sys/stdarg.h
+    test "$(find "$sdk/usr/include" -type f | wc -l)" -eq "$((count+mi_count))"
+    echo "PASS: $machine installed $mi_count selected MI headers and native stdint/stdarg aliases"
+
+    # Compile a real ordinary libc provider using only installed public
+    # target headers, plus the libc-private namespace include directory.
+    case "$machine" in
+        i386) bits=32; width=4; emulation=elf_i386;;
+        amd64) bits=64; width=8; emulation=elf_x86_64;;
+    esac
+    compile()
+    {
+        "${CC:-cc}" "-m$bits" -ffreestanding -fno-builtin -nostdinc \
+            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+            "-I$sdk/usr/include" -std=gnu99 -Wall -Wextra -Werror -O2 "$@"
+    }
+    cat > "$obj/sdk-client.c" <<'CLIENT'
+#include <stdint.h>
+#include <stdarg.h>
+#include <float.h>
+#include <string.h>
+#include <configfile.h>
+#include <minix/clock_helpers.h>
+char sdk_pointer_width[sizeof(void *)];
+char sdk_size_width[sizeof(size_t)];
+size_t sdk_copy(char *out, const char *in, size_t size)
+{
+    return strlcpy(out, in, size);
+}
+CLIENT
+    compile -c "$obj/sdk-client.c" -o "$obj/sdk-client.o"
+    compile -D_LIBC -Ilib/libc/include -c common/lib/libc/string/strlcpy.c \
+        -o "$obj/sdk-strlcpy.o"
+    "${LD:-ld}" -m "$emulation" -r "$obj/sdk-client.o" "$obj/sdk-strlcpy.o" \
+        -o "$obj/sdk-linked.o"
+    "${READELF:-readelf}" -h "$obj/sdk-linked.o" > "$obj/sdk-header"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$obj/sdk-header"
+    "${READELF:-readelf}" -sW "$obj/sdk-linked.o" > "$obj/sdk-symbols"
+    for sym in sdk_pointer_width sdk_size_width; do
+        awk -v sym="$sym" -v width="$width" '$8==sym && $3==width && $4=="OBJECT" && $7!="UND" {ok=1} END {exit !ok}' "$obj/sdk-symbols"
+    done
+    awk '$8=="strlcpy" && $4=="FUNC" && $7!="UND" {ok=1} END {exit !ok}' "$obj/sdk-symbols"
+    echo "PASS: $machine ELF$bits ordinary libc link using installed public SDK headers"
 done
