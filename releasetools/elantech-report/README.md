@@ -14,3 +14,6 @@ make
 make check
 make clean
 ```
+
+Button differences compare the two supplied snapshots even if calibrated
+positions are unavailable. They do not generate or infer input events.

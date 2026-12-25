@@ -22,6 +22,7 @@ main(void)
     struct elantech_legacy_sample logical;
     struct elantech_legacy_sample start, finish;
     struct elantech_legacy_displacement displacement;
+    struct elantech_legacy_button_difference buttons;
 
     assert(elantech_legacy_identify(magic, old_version, &identity));
     assert(identity.version == 0x020030U && identity.profile == ELANTECH_LEGACY_OLD);
@@ -94,6 +95,21 @@ main(void)
     assert(displacement.dx == 32768 && displacement.dy == -32767);
     assert(elantech_legacy_decode(&identity, new_other, sizeof(new_other), &sample));
     assert(sample.contact == ELANTECH_LEGACY_UNHANDLED && sample.fingers == 3);
+    for (uint8_t a = 0; a < 4; a++) {
+        const uint8_t ap[] = { (uint8_t)(0x04U | a), 0, 0, 0x02, 0, 0 };
+        assert(elantech_legacy_decode(&identity, ap, sizeof ap, &start));
+        for (uint8_t b = 0; b < 4; b++) {
+            const uint8_t bp[] = { (uint8_t)(0x04U | b), 0, 0, 0x02, 0, 0 };
+            assert(elantech_legacy_decode(&identity, bp, sizeof bp, &finish));
+            assert(elantech_legacy_compare_buttons(&start, &finish, &buttons));
+            assert(buttons.before == a && buttons.after == b);
+            assert(buttons.added == (b & ~a) && buttons.removed == (a & ~b));
+        }
+    }
+    assert(!elantech_legacy_compare_buttons(NULL, &finish, &buttons));
+    assert(buttons.before == 3 && buttons.after == 3);
+    assert(!elantech_legacy_compare_buttons(&start, NULL, &buttons));
+    assert(!elantech_legacy_compare_buttons(&start, &finish, NULL));
     assert(!elantech_legacy_identify(magic, later_version, &identity));
     assert(identity.version == 0x020830U);
     puts("Elantech legacy identity, observations, calibrated coordinates and differences passed");
