@@ -52,3 +52,7 @@ RAL_UBSAN=1 sh releasetools/test_ral_metadata.sh --amd64-tree ../minix-amd64-por
 The exact amd64 header revision is printed; native headers absent on i386
 are explicitly reported. Neither host fixtures nor target objects qualify
 a native wireless interface, firmware, physical hardware or guest runtime.
+
+The separate [offline report](../../../../releasetools/ral-metadata-report/README.md)
+displays four fixed synthetic identity profiles, including examples with
+missing or unknown observations; it does not inspect a live interface.

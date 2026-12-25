@@ -30,6 +30,10 @@ esac
     -o "$work/test"
 LC_ALL=C "${READELF:-readelf}" -h "$work/test" | grep -Eq 'Class:[[:space:]]+ELF64'
 "$work/test"
+"${CC:-cc}" -m64 -std=c99 -O2 -Wall -Wextra -Werror -pedantic "$@" \
+    -I"$core" "$core/ral_metadata.c" releasetools/ral-metadata-report/report.c \
+    -o "$work/report"
+sh releasetools/ral-metadata-report/check.sh "$work/report"
 
 cat > "$work/types.c" <<'C_TYPES'
 #include <stddef.h>
@@ -77,7 +81,7 @@ compile_target()
     for mode in up smp; do
         set --
         [ "$mode" != smp ] || set -- -DCONFIG_SMP -DCONFIG_MAX_CPUS=8
-        for source in "$core/ral_metadata.c" "$work/types.c"; do
+        for source in "$core/ral_metadata.c" "$work/types.c" releasetools/ral-metadata-report/report.c; do
             object="$work/$bits-$mode-${source##*/}.o"
             "${CC:-cc}" -m"$bits" -O2 -std=gnu99 -ffreestanding -fno-builtin \
                 -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
