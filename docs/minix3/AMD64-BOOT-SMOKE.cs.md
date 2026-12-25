@@ -939,14 +939,15 @@ boot nativního systému nejsou tímto testem ověřeny.
 
 ## Předpoklad nativního release: přenositelné formátování libutil
 
-Test nativního SDK sestavuje produkční cíle `lib/libutil` `strpct.o`
-a `snprintb.o` pro obě třídy ELF. Ověřuje instalovanou veřejnou
-hlavičku a záznam METALOG; běžného klienta pro formátování relokovatelně
+Test nativního SDK sestavuje produkční cíle `lib/libutil` `strpct.o`,
+`snprintb.o` a generovaný `parsedate.o` pro obě třídy ELF. Ověřuje instalovanou veřejnou
+hlavičku a záznam METALOG; běžného typovaného klienta pro formátování a datum relokovatelně
 linkuje se skutečnými objekty. Hostitelská kompatibilní knihovna
 nezávisle testuje stejný zdroj snprintb. Skutečný graf závislostí make
 generuje parser data pomocí produkčního NetBSD BYACC sestaveného přes
 `tools/yacc`. Nezávislý běžný parser vrací očekávaný výsledek aritmetiky;
-`parsedate.o` se zatím nepřekládá a test neinstaluje
+`parsedate.o` se skutečně přeloží a relokovatelně spojí; nativní časové
+importy zůstávají nevyřešené, cílový parser se na hostiteli nespouští a test neinstaluje
 neúplný archiv libutil. Tato etapa nekvalifikuje zbytek knihovny ani
 spuštění nativního systému MINIX.
 

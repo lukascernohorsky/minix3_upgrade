@@ -992,14 +992,16 @@ boot remain outside this test.
 ## Native release prerequisite: portable libutil formatting
 
 The native SDK test also builds the production `lib/libutil` make targets
-`strpct.o` and `snprintb.o` for each native ELF class. It checks the
+`strpct.o`, `snprintb.o` and generated `parsedate.o` for each native ELF class. It checks the
 installed public header and METALOG entry, and relocatably links an
-ordinary formatting client against the actual objects. The host
+ordinary formatting and typed date client against the actual objects. The host
 compatibility archive independently exercises the same snprintb source.
 The real make dependency graph now generates the date parser using the
 production in-tree NetBSD BYACC built through tools/yacc; an independent
 ordinary generated parser produces the expected arithmetic result. The SDK
-test does not yet compile parsedate.o and does not install an incomplete libutil
+test compiles and relocatably links the production date object but leaves native
+time imports unresolved; it does not execute the target date parser on the host
+or install an incomplete libutil
 archive. This stage does not qualify the remaining library or execute a
 native MINIX guest.
 
