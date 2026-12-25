@@ -60,15 +60,14 @@ SSD, not the USB or RAM-root. Only on the newly installed dedicated disk,
 create a new unique QA directory (stop if it already exists):
 
 ```sh
-mkdir /home/minix-qa-110
-printf '%s\n' 'MINIX Eee QA #110' > /home/minix-qa-110/marker
-cat /home/minix-qa-110/marker
-cksum /home/minix-qa-110/marker
+mkdir /home/minix-qa-110 &&
+printf '%s\n' 'MINIX Eee QA #110' > /home/minix-qa-110/marker &&
+cat /home/minix-qa-110/marker &&
+cksum /home/minix-qa-110/marker &&
 sync
-shutdown -r now
 ```
 
-After SSD-only reboot, repeat `cat` and `cksum` and compare. Never run
+Stop if any command fails. Record the checksum before running a separate `shutdown -r now`. After SSD-only reboot, repeat `cat` and `cksum` and compare. Never run
 reinstall or reformat by default.
 
 ## D. Source preservation and evidence
@@ -92,3 +91,5 @@ not establish physical BIOS reinstall behavior.
 Subsequent device qualification (USB HID, Ethernet, audio, touchpad)
 requires separate approved physical tests; local inventory does not imply
 functional support.
+
+Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
