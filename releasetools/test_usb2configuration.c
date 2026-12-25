@@ -344,6 +344,25 @@ int main(void)
 	    USB2_UVC_FORMAT_MJPEG, &timing) == USB2_OK && !timing.discrete_count &&
 	    timing.default_interval == 666666U && timing.min_interval == 333333U &&
 	    timing.max_interval == 666666U && timing.step_interval == 333333U);
+    /* Exact advertised intervals; no inference from the discrete bounds. */
+    assert(usb2_uvc_interval_advertised(two_intervals, sizeof(two_intervals),
+        USB2_UVC_FORMAT_YUY2, 333333, &advertised) == USB2_OK && advertised);
+    assert(usb2_uvc_interval_advertised(two_intervals, sizeof(two_intervals),
+        USB2_UVC_FORMAT_YUY2, 666666, &advertised) == USB2_OK && advertised);
+    assert(usb2_uvc_interval_advertised(two_intervals, sizeof(two_intervals),
+        USB2_UVC_FORMAT_YUY2, 500000, &advertised) == USB2_OK && !advertised);
+    assert(usb2_uvc_interval_advertised(continuous, sizeof(continuous),
+        USB2_UVC_FORMAT_MJPEG, 333333, &advertised) == USB2_OK && advertised);
+    assert(usb2_uvc_interval_advertised(continuous, sizeof(continuous),
+        USB2_UVC_FORMAT_MJPEG, 666666, &advertised) == USB2_OK && advertised);
+    assert(usb2_uvc_interval_advertised(continuous, sizeof(continuous),
+        USB2_UVC_FORMAT_MJPEG, 500000, &advertised) == USB2_OK && !advertised);
+    assert(usb2_uvc_interval_advertised(continuous, sizeof(continuous),
+        USB2_UVC_FORMAT_MJPEG, 1000000, &advertised) == USB2_OK && !advertised);
+    assert(usb2_uvc_interval_advertised(vga_frame, sizeof(vga_frame),
+        USB2_UVC_FORMAT_YUY2, 333333, &advertised) == USB2_OK && advertised);
+    assert(usb2_uvc_interval_advertised(vga_frame, sizeof(vga_frame),
+        USB2_UVC_FORMAT_YUY2, 0, &advertised) == USB2_INVALID && advertised);
 	assert(usb2_decode_uac_type1_metadata(audio_rates,
 	    sizeof(audio_rates), &audio) == USB2_OK);
 	assert(audio.channels == 2 && audio.subframe_bytes == 2 &&
