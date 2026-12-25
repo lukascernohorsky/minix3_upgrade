@@ -18,6 +18,7 @@ int main(int argc, char **argv)
     const struct profile *p = NULL;
     struct gma945_pixel_layout layout;
     struct gma945_linear_geometry geo;
+    struct gma945_linear_region region;
     struct gma945_metadata identity;
     size_t i;
     if (argc == 2 && !strcmp(argv[1], "--help")) {
@@ -34,7 +35,9 @@ int main(int argc, char **argv)
     identity = gma945_classify(0x8086, 0x27ae, 0x03);
     if (!gma945_pixel_layout(p->format, &layout) ||
         !gma945_linear_geometry(p->width, p->height, layout.bits_per_pixel,
-        p->stride, &geo)) return 1;
+        p->stride, &geo) ||
+        !gma945_linear_region(&geo, (geo.width - 320U) / 2U,
+        (geo.height - 240U) / 2U, 320, 240, &region)) return 1;
     printf("Profile: %s\nReference PCI: %04x:%04x (generation %u)\n",
         p->name, (unsigned)identity.vendor_id, (unsigned)identity.product_id,
         (unsigned)identity.reference_generation);
@@ -46,6 +49,10 @@ int main(int argc, char **argv)
         (unsigned long)layout.blue_mask, (unsigned long)layout.unused_mask);
     printf("Visible bytes: %llu\nStorage bytes: %llu\n",
         (unsigned long long)geo.visible_bytes, (unsigned long long)geo.storage_bytes);
+    printf("Illustrative centered 320x240 region: %llu pixel bytes, %llu row bytes\n",
+        (unsigned long long)region.pixel_bytes, (unsigned long long)region.row_bytes);
+    printf("Region byte extent [start,end): [%llu,%llu)\n",
+        (unsigned long long)region.first_byte, (unsigned long long)region.end_byte);
     puts("Synthetic display metadata only; not measured hardware or a supported mode.");
     return 0;
 }

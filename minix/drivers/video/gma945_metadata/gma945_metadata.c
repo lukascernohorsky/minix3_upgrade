@@ -121,6 +121,39 @@ gma945_linear_geometry(uint32_t width, uint32_t height,
 }
 
 bool
+gma945_linear_region(const struct gma945_linear_geometry *geometry,
+    uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+    struct gma945_linear_region *out)
+{
+    struct gma945_linear_geometry surface;
+    struct gma945_linear_region value;
+    uint32_t bytes_per_pixel;
+
+    if (!geometry || !out || !width || !height ||
+        !gma945_linear_geometry(geometry->width, geometry->height,
+        geometry->bits_per_pixel, geometry->stride_bytes, &surface))
+        return false;
+    if (x >= surface.width || y >= surface.height ||
+        width > surface.width - x || height > surface.height - y)
+        return false;
+
+    bytes_per_pixel = surface.bits_per_pixel / 8U;
+    value.row_bytes = (uint64_t)width * bytes_per_pixel;
+    value.pixel_bytes = value.row_bytes * height;
+    value.first_byte = (uint64_t)y * surface.stride_bytes +
+        (uint64_t)x * bytes_per_pixel;
+    /* The rectangle lies inside the complete surface. The exclusive
+     * end is at most stride_bytes * surface.height, which fits uint64_t.
+     * Ignore derived fields supplied by the caller and use the fresh
+     * surface arithmetic to establish the bound.
+     */
+    value.end_byte = value.first_byte +
+        (uint64_t)(height - 1U) * surface.stride_bytes + value.row_bytes;
+    *out = value;
+    return true;
+}
+
+bool
 gma945_pixel_layout(enum gma945_pixel_format format,
     struct gma945_pixel_layout *out)
 {
