@@ -139,9 +139,34 @@ C
     # Stage actual architecture header manifests instead of source symlinks.
     X86_TARGET_CLANG="$compiler" \
         sh "$root/releasetools/test_x86_native_arch_headers.sh" "$nbmake"
-    X86_TARGET_CLANG="$compiler" \
-        X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
-        sh "$root/releasetools/test_x86_native_compiler_rt_manifest.sh" "$nbmake"
+    # Exercise actual bsd.lib.mk archive recipes with the just-built
+    # compiler and matching MINIX binutils. The arithmetic script retains
+    # its independent hand-compiled checks; run it only once per mode.
+    if [ -n "${X86_BINUTILS32:-}" ] && [ -n "${X86_BINUTILS64:-}" ]; then
+        production_log="$work/production-native-archives.log"
+        if ! X86_NATIVE_NBMAKE_ARCHIVES=yes X86_TARGET_CLANG="$compiler" \
+            X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
+            sh "$root/releasetools/test_x86_native_compiler_rt_manifest.sh" "$nbmake" > "$production_log" 2>&1; then
+            cat "$production_log"; exit 1
+        fi
+        if ! X86_NATIVE_NBMAKE_ARCHIVES=yes X86_TARGET_CLANG="$compiler" \
+            X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
+            sh "$root/releasetools/test_x86_native_string_manifest.sh" "$nbmake" >> "$production_log" 2>&1; then
+            cat "$production_log"; exit 1
+        fi
+        cat "$production_log"
+        for bits in 32 64; do
+            for component in 'arithmetic and stdlib archives' 'narrow and wide string archive'; do
+                marker="PASS: actual MINIX Clang + MINIX binutils ELF$bits production NBMake $component"
+                test "$(grep -Fxc "$marker" "$production_log")" -eq 1
+            done
+        done
+        echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
+    else
+        X86_TARGET_CLANG="$compiler" \
+            X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
+            sh "$root/releasetools/test_x86_native_compiler_rt_manifest.sh" "$nbmake"
+    fi
     if [ -n "${X86_LLVM_COMPARE_BIN:-}" ]; then
         # Same actual target compiler; select the comparison tools only
         # within a subshell, keeping the GNU lane and default intact.

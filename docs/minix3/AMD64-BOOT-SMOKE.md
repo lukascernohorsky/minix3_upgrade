@@ -1253,3 +1253,18 @@ the native libc system-call makefile fragment). The inherited NetBSD AMD64
 include directory and the MINIX libc/libsys architecture makefiles are present.
 Even adding these files would not establish working native behavior: the gate
 must stay closed until the complete port is actually qualified.
+
+### Production archive recipes with the native target compiler
+
+The full native Clang host workflow additionally selects the actual
+MINIX-target Clang and matching GNU MINIX linker, archiver and ranlib for
+the production NBMake compiler-rt, stdlib and narrow/wide string component
+recipes. Both target identities and pointer widths are checked from
+compiler-generated macros, not injected into the target fixture.
+The candidate covers the existing 28/32 arithmetic, 13/12 stdlib and
+58/58 string archive members (201 objects across the two data models).
+It checks the actual manifests, ELF classes/machines, and closed
+relocatable links, without replacing the independent host checks.
+Four distinct native markers are required; the generated target objects
+are not executed. The native lane must succeed in hosted CI before
+claiming qualification. This does not open the full AMD64 release gate.

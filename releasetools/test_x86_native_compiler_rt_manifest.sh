@@ -20,6 +20,15 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
+native_archive=${X86_NATIVE_NBMAKE_ARCHIVES:-no}
+case "$native_archive" in
+    no) ;;
+    yes) test -n "${X86_TARGET_CLANG:-}" && test -n "${X86_BINUTILS32:-}" &&
+         test -n "${X86_BINUTILS64:-}" || {
+             echo "Native NBMake archive mode requires actual target Clang and both MINIX binutils" >&2; exit 2;
+         };;
+    *) exit 2;;
+esac
 case "${X86_BINUTILS32:-}:${X86_BINUTILS64:-}" in
     :) ;;
     :*|*:) echo "Specify both MINIX binutils directories" >&2; exit 2;;
@@ -127,7 +136,24 @@ MAKE
     # Also exercise production bsd.lib.mk with the real compiler-rt fragment
     # and its per-source flags for the freestanding host cross compiler.
     # Preserve the separate native MINIX Clang/binutils qualification path.
-    if test -z "${X86_TARGET_CLANG:-}" && test -z "${X86_BINUTILS64:-}"; then
+    if [ "$native_archive" = yes ] || { test -z "${X86_TARGET_CLANG:-}" && test -z "${X86_BINUTILS64:-}"; }; then
+        model_cc="${CC:-cc}"
+        model_flags="-m$bits -D__minix"
+        "${CC:-cc}" -dM -E -x c /dev/null > "$work/host-compiler-macros"
+        if grep -q '^#define __clang__ ' "$work/host-compiler-macros"; then
+            active_cc=clang
+        else
+            active_cc=gcc
+        fi
+        if [ "$native_archive" = yes ]; then
+            model_cc="$X86_TARGET_CLANG -target $triple -fintegrated-as"
+            # Verify the actual target identity without defining it.
+            "$X86_TARGET_CLANG" -target "$triple" -dM -E -x c /dev/null > "$work/target-macros"
+            grep -Fx '#define __minix__ 3' "$work/target-macros"
+            grep -Fx "#define __SIZEOF_POINTER__ $((bits / 8))" "$work/target-macros"
+            active_cc=clang
+            model_flags=
+        fi
         case "$bits" in 32) machine_name=i386;; 64) machine_name=amd64;; esac
         make_src="$work/bsd-src$bits"
         make_obj="$work/bsd-obj$bits"
@@ -154,11 +180,11 @@ MAKE
         MAKEOBJDIR="$make_obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
             -m "$root/share/mk" -C "$make_src" MACHINE="$machine_name" \
             MACHINE_ARCH="$model" NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$make_obj" \
-            USETOOLS=no MKUNPRIVED=yes CC="${CC:-cc}" AR="$target_ar" \
+            USETOOLS=no MKUNPRIVED=yes CC="$model_cc" ACTIVE_CC="$active_cc" AR="$target_ar" \
             RANLIB="$target_ranlib" NM="${NM:-nm}" MKPIC=no MKPROFILE=no MKLINT=no \
             LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
-            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
-            AFLAGS="-m$bits -ffreestanding -fno-pic -fno-pie -D__minix -D__NetBSD__ -D_MINIX" \
+            CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            AFLAGS="$model_flags -ffreestanding -fno-pic -fno-pie -D__NetBSD__ -D_MINIX" \
             CPPFLAGS="-I$work/inc$bits -I$root/minix/include -I$root/include -I$root/sys -I$root/$directory -isystem $builtin" \
             libcompiler-rt-arithmetic-sdk.a
         qualified_archive="$make_obj/libcompiler-rt-arithmetic-sdk.a"
@@ -206,11 +232,11 @@ MAKE
             MAKEOBJDIR="$stdlib_obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
                 -m "$root/share/mk" -C "$stdlib_src" MACHINE="$machine_name" \
                 MACHINE_ARCH="$model" NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$stdlib_obj" \
-                USETOOLS=no MKUNPRIVED=yes CC="${CC:-cc}" AR="$target_ar" \
+                USETOOLS=no MKUNPRIVED=yes CC="$model_cc" ACTIVE_CC="$active_cc" AR="$target_ar" \
                 RANLIB="$target_ranlib" NM="${NM:-nm}" MKPIC=no MKPROFILE=no MKLINT=no \
                 LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
-                CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
-                AFLAGS="-m$bits -ffreestanding -fno-pic -fno-pie -D_LIBC -D__minix -D__NetBSD__ -D_MINIX" \
+                CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+                AFLAGS="$model_flags -ffreestanding -fno-pic -fno-pie -D_LIBC -D__NetBSD__ -D_MINIX" \
                 CPPFLAGS="-I$work/inc$bits -I$root/minix/include -I$root/include -I$root/sys -I$root/lib/libc/include -isystem $builtin" "$@"
         }
         stdlib_sources=$(stdlib_make -V SRCS)
@@ -295,7 +321,10 @@ STDLIB
         stdlib_count=$(wc -l < "$work/stdlib-members" | tr -d '[:space:]')
         echo "PASS: ELF$bits production stdlib component ($stdlib_count objects), exact manifest and closed runtime link"
         if [ -n "$archive_dir" ]; then cp "$stdlib_archive" "$archive_dir/libc-stdlib.$bits.a"; fi
-        if test "$bits" = 64 && test "$(uname -m)" = x86_64; then
+        if [ "$native_archive" = yes ]; then
+            echo "PASS: actual MINIX Clang + MINIX binutils ELF$bits production NBMake arithmetic and stdlib archives"
+        fi
+        if test "$native_archive" = no && test "$bits" = 64 && test "$(uname -m)" = x86_64; then
             "${CC:-cc}" -m64 -no-pie "$work/stdlib-linked.$bits.o" -o "$work/stdlib-host"
             "$work/stdlib-host"
             echo 'PASS: host-ABI ELF64 production stdlib arithmetic, sorting/search and queue operations'

@@ -1178,3 +1178,17 @@ linkeru, architekturní hlavičky VM a IPC a nativní makefile fragment systémo
 volání libc). Zděděné hlavičky NetBSD AMD64 a architekturní makefile soubory
 MINIX libc/libsys jsou přítomny. Samotné doplnění souborů neprokazuje funkční
 nativní systém; kontrola musí zůstat uzavřena až do úplné kvalifikace portu.
+
+### Produkční archivní recepty s nativním cílovým překladačem
+
+Plný workflow sestavení hostitelského Clangu navíc volí skutečný cílový
+MINIX Clang, GNU MINIX linker, archiver a ranlib pro produkční NBMake
+recepty komponent compiler-rt, stdlib a úzkých i širokých řetězců.
+Identita cíle a šířka ukazatele se ověřují z maker překladače, nikoli
+jejich podvržením do testu. Kandidát pokrývá dosavadních 28/32
+aritmetických, 13/12 stdlib a 58/58 řetězcových členů archivů
+(201 objektů v obou datových modelech). Kontroluje skutečné manifesty,
+ELF třídy a stroje i uzavřený relokovatelný link bez nahrazení
+nezávislých hostitelských kontrol. Vyžadují se čtyři samostatné markery;
+cílové objekty se nespouštějí. Nativní větev musí nejprve projít CI.
+Nejde o zpřístupnění plného sestavení AMD64.

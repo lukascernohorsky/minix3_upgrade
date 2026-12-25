@@ -9,9 +9,19 @@ if [ "$#" -eq 2 ]; then
     archive_dir=$(cd "$2" && pwd -P)
 fi
 [ "$(uname -m)" = x86_64 ] || exit 2
-for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
-    [ -z "$value" ] || { echo "Production string host lane must use host tools" >&2; exit 2; }
-done
+native_archive=${X86_NATIVE_NBMAKE_ARCHIVES:-no}
+case "$native_archive" in
+    no)
+        for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
+            [ -z "$value" ] || { echo "Production string host lane must use host tools" >&2; exit 2; }
+        done;;
+    yes)
+        [ "$#" -eq 1 ] && test -n "${X86_TARGET_CLANG:-}" &&
+        test -n "${X86_BINUTILS32:-}" && test -n "${X86_BINUTILS64:-}" || {
+            echo "Native string archive requires actual target Clang and both MINIX binutils (no host export)" >&2; exit 2;
+        };;
+    *) exit 2;;
+esac
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 cd "$(dirname "$0")/.."
@@ -76,7 +86,38 @@ for bits in 32 64; do
         32) model=i386; machine=i386; elf_machine='Intel 80386'; emulation=elf_i386;;
         64) model=x86_64; machine=amd64; elf_machine='Advanced Micro Devices X86-64'; emulation=elf_x86_64;;
     esac
-    builtin=$("${CC:-cc}" "-m$bits" -print-file-name=include)
+    model_cc="${CC:-cc}"
+    model_flags="-m$bits -D__minix"
+    target_ar=${AR:-ar}
+    target_ranlib=${RANLIB:-ranlib}
+    target_ld=${LD:-ld}
+    if [ "$native_archive" = yes ]; then
+        case "$bits" in
+            32) triple=i586-elf32-minix; binutils=$X86_BINUTILS32; emulation=elf_i386_minix;;
+            64) triple=x86_64-elf64-minix; binutils=$X86_BINUTILS64; emulation=elf_x86_64_minix;;
+        esac
+        model_cc="$X86_TARGET_CLANG -target $triple -fintegrated-as"
+        model_flags=
+        target_ar="$binutils/binutils/ar"
+        target_ranlib="$binutils/binutils/ranlib"
+        target_ld="$binutils/ld/ld-new"
+        for exe in "$target_ar" "$target_ranlib" "$target_ld"; do test -x "$exe"; done
+        builtin=${X86_TARGET_BUILTIN_INC:?Specify target builtin headers}
+        test -f "$builtin/stdbool.h"
+        "$X86_TARGET_CLANG" -target "$triple" -dM -E -x c /dev/null > "$work/target-macros"
+        grep -Fx '#define __minix__ 3' "$work/target-macros"
+        grep -Fx "#define __SIZEOF_POINTER__ $((bits / 8))" "$work/target-macros"
+    else
+        builtin=$("${CC:-cc}" "-m$bits" -print-file-name=include)
+    fi
+    compile_client()
+    {
+        if [ "$native_archive" = yes ]; then
+            "$X86_TARGET_CLANG" -target "$triple" -fintegrated-as "$@"
+        else
+            "${CC:-cc}" "-m$bits" -D__minix "$@"
+        fi
+    }
     sh releasetools/prepare_x86_model_headers.sh "$bits" "$work/inc$bits"
     src="$work/src$bits"; obj="$work/obj$bits"
     mkdir "$src" "$obj"
@@ -110,10 +151,10 @@ MAKE
         MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
             -m "$root/share/mk" -C "$src" MACHINE="$machine" MACHINE_ARCH="$model" \
             NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$obj" USETOOLS=no MKUNPRIVED=yes \
-            CC="${CC:-cc}" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" NM="${NM:-nm}" \
+            CC="$model_cc" AR="$target_ar" RANLIB="$target_ranlib" NM="${NM:-nm}" \
             MKPIC=no MKPROFILE=no MKLINT=no LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
-            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
-            AFLAGS="-m$bits -ffreestanding -fno-pic -fno-pie -D_LIBC -D__minix -D__NetBSD__ -D_MINIX" \
+            CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            AFLAGS="$model_flags -ffreestanding -fno-pic -fno-pie -D_LIBC -D__NetBSD__ -D_MINIX" \
             CPPFLAGS="-I$work/inc$bits -I$root/minix/include -I$root/include -I$root/sys -I$root/lib/libc/include -I$root/common/lib/libc/arch/$model/string -isystem $builtin" "$@"
     }
     { for name in $asm; do printf '%s.S\n' "$name"; done; for name in $portable $local_c $wide; do printf '%s.c\n' "$name"; done; } | sort > "$work/expected-sources"
@@ -144,7 +185,7 @@ MAKE
         }
     done
     archive="$obj/liblibc-string-sdk.a"
-    "${AR:-ar}" t "$archive" > "$work/members"
+    "$target_ar" t "$archive" > "$work/members"
     sort "$work/members" > "$work/members.sorted"
     sed 's/\.[cS]$/.o/' "$work/expected-sources" | sort > "$work/members.expected"
     cmp "$work/members.expected" "$work/members.sorted"
@@ -156,10 +197,10 @@ MAKE
     # This bare test client checks the ordinary symbol ABI, not the separate
     # fortified libc wrappers. Some host GCC builds inject _FORTIFY_SOURCE;
     # undefine it for this fixture only, not for production archive objects.
-    "${CC:-cc}" "-m$bits" -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
-        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
+    compile_client -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
+        -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
         -isystem "$builtin" -Wall -Wextra -Werror -O2 -c "$work/client.c" -o "$work/client.$bits.o"
-    "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" --no-whole-archive -o "$work/linked.$bits.o"
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" --whole-archive "$archive" --no-whole-archive -o "$work/linked.$bits.o"
     "${NM:-nm}" -u "$work/linked.$bits.o" > "$work/undefined"
     if test -s "$work/undefined"; then cat "$work/undefined"; exit 1; fi
     "${NM:-nm}" -g -P "$work/linked.$bits.o" > "$work/symbols"
@@ -170,7 +211,10 @@ MAKE
     if test -n "$archive_dir"; then
         cp "$archive" "$archive_dir/libc-string.$bits.a"
     fi
-    if test "$bits" = 64; then
+    if [ "$native_archive" = yes ]; then
+        echo "PASS: actual MINIX Clang + MINIX binutils ELF$bits production NBMake narrow and wide string archive"
+    fi
+    if [ "$native_archive" = no ] && test "$bits" = 64; then
         "${CC:-cc}" -m64 -no-pie "$work/linked.$bits.o" -o "$work/host"
         "$work/host"
         echo 'PASS: host-ABI ELF64 production string narrow/wide text and copy operations'
