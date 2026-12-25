@@ -14,7 +14,7 @@ and network offloads are not qualified here.
 ## QEMU
 
 Use a raw installed-system HDD image from the same build, and a matching
-OVMF CODE/VARS pair. The example uses Ubuntu 24.04's 4 MiB firmware filenames; this host migration is not yet fully qualified. On an older host, substitute both files from its matching firmware pair, never mix firmware sizes. The test harness uses a disposable disk snapshot
+OVMF CODE/VARS pair. The example uses Ubuntu 24.04's 4 MiB firmware filenames; the i386 Ubuntu 24.04 full CI, including both legacy and modern VirtIO lanes, passed in [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606). On an older host, substitute both files from its matching firmware pair, never mix firmware sizes. The test harness uses a disposable disk snapshot
 and a restricted virtual network; it checks the real boot, guest filesystem
 writes, POSIX tests and connectivity to the QEMU user network gateway.
 
