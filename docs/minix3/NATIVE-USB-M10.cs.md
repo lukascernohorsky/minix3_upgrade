@@ -2,9 +2,20 @@
 
 [English](NATIVE-USB-M10.md) | **Čeština**
 
-## Současný stav
+## Historický výchozí stav
 
 V revizi MINIXu `6af8c58` spouští jednotný instalační USB obraz přes UEFI instalační prostředí v RAM. To neověřuje přístup na USB disk po ukončení EFI boot services. Pomocný soubor `minix/drivers/usb/usbd/base/i386/xhci_ring.h` má testy kruhových front, ale není kompletním ovladačem. USBD se v Makefile zapíná pro earm, nikoli i386; ramdisk startuje IDE, SATA nebo VirtIO. Existující `usb_storage` zatím neprokazuje enumeraci na x86 ani nativní boot. USB HID není ověřeno.
+
+## Současná hranice ověření
+
+[CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606) ověřuje UEFI a samostatný Legacy BIOS USB instalátor
+s RAM-rootem v QEMU, nikoli nativní USB úložiště či HID za běhu OS.
+Vývoj doplnil volitelnou [EHCI/UHCI službu USB2 a přenositelné jádro
+metadat](../../minix/drivers/usb/usb2hcd/README.md) s hostitelskými testy
+a kontrolami cílových objektů a propojení. Novější práce na vývojových
+větvích, včetně deklarovaných vlastností hubu a napájení konfigurace,
+není kvalifikována pouhým průchodem #109. Fyzické USB na Eee PC
+a kompletní nativní podpora USB v guestu zůstávají neověřené.
 
 ## M10a: spustitelný test úložiště
 
