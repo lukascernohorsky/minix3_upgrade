@@ -166,13 +166,17 @@ sh releasetools/test_offline_driver_diagnostics.sh
 sh releasetools/test_offline_driver_diagnostics.sh --amd64-tree ../minix-amd64-port
 ```
 
-Volitelný předtest provede CPU-only testy USB2, ACPI baterie, adaptéru/víka, teploty, Elantech a
-HDA a čtyři offline reporty USB2 Audio, ACPI baterie, ACPI platform a HDA v běžném režimu
-a s UBSan. Zachovává kontroly cílových objektů i386. Volitelný strom
-nativních hlaviček amd64 přidá kontrolu ELF64 a vypíše jeho revizi.
-Při první chybě končí s návratovým kódem neúspěšné komponenty. Pracuje v
-dočasných adresářích, nepoužívá hardware ani VM a nekvalifikuje nativní
-běh hostovaného MINIXu, fyzické ovladače nebo plné CI.
+Stejný CPU-only předtest 27 skupin je povinný i v plném Ubuntu CI před
+sestavením. Obsahuje metadata USB2, ACPI baterie/adaptéru/víka/teplot,
+Elantech, HDA, GMA945 a Ralink, reporty USB2 audio/kamera/napájení a HDA
+v běžném režimu a pod UBSan, kontrolu cílových objektů i386, kontrolní
+součty obrazů a konzistenci ručního záznamu Eee PC. Volitelný strom
+nativních hlaviček amd64 přidává kontrolu cílových ELF64 objektů;
+bez něj hostitelské ELF64 testy nejsou nativní sestavení. Při první
+chybě končí. Nepoužívá hardware ani VM a nekvalifikuje fyzické ovladače,
+boot hostovaného systému ani celý release. ALE, NVMe a trace zůstávají
+samostatnými povinnými kontrolami. Regresní test podmínky verze FreeBSD
+také běží v tomto harnessu, nekvalifikuje však host FreeBSD.
 
 ## Sestavení na hostu FreeBSD
 
@@ -196,8 +200,7 @@ s pevnými názornými profily v běžném režimu a s UBSan. Pokud jsou
 dostupné hlavičky, prověří částečný link cílových ELF32/ELF64 objektů.
 Touchpad ani pohybové události se nepoužívají.
 
-Na vývojovém checkoutu s novějšími samostatnými offline nástroji lze
-tyto kontroly spustit odděleně od staršího souhrnného preflightu:
+Jednotlivé nástroje je stále možné spustit samostatně mimo souhrnný preflight:
 
 ```sh
 make -C releasetools/usb2-power-report check
@@ -220,7 +223,3 @@ Po instalaci BIOS se vyžadují skutečné MFS mounty /, /usr a /home;
 UEFI USB instalátor musí hlásit bootramdisk=1. Balení selže při chybějícím
 kterémkoli ze čtyř povinných raw obrazů. Nové běhové kontroly ještě
 čekají na CI; #110 zůstává dříve ověřeným 19/19.
-
-Rozšířený offline preflight navíc spouští USB2 reporty kamery a napájení,
-metadata GMA945/Ralink v normálním režimu i UBSan, ověření kontrolních součtů
-obrazů a konzistence ručního záznamu Eee PC. Nenahrazuje fyzický stroj.

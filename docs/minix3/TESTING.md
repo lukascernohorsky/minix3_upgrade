@@ -166,13 +166,17 @@ sh releasetools/test_offline_driver_diagnostics.sh
 sh releasetools/test_offline_driver_diagnostics.sh --amd64-tree ../minix-amd64-port
 ```
 
-This opt-in CPU-only preflight runs USB2, ACPI battery, adapter/lid, thermal, Elantech and HDA
-fixtures and the USB2 audio, ACPI battery, ACPI platform and HDA offline reports in normal
-and UBSan modes, retaining the existing i386 object gates. The optional
-native amd64 header tree is reported by revision and adds ELF64 target
-object checks. It stops at the first failing component and returns its
-status. It builds in temporary directories, invokes no hardware or VM,
-and does not qualify a native guest, physical drivers or full CI.
+The same 27-group CPU-only preflight is mandatory in the full Ubuntu CI
+harness before the build. It runs USB2, ACPI battery/adapter/lid/thermal,
+Elantech, HDA, GMA945 and Ralink metadata, USB2 audio/camera/power and HDA
+reports in normal and UBSan modes, retaining i386 object gates, raw artifact
+checksums and Eee PC operator-record validation. An explicit native amd64
+header tree adds ELF64 target object checks; without those headers, ELF64
+host fixtures are not a native target build. The preflight stops at the
+first failure. It invokes no hardware or VM and does not qualify physical
+drivers, guest boot or full release. ALE, NVMe and trace checks remain
+separate mandatory harness checks. The host-independent FreeBSD version
+predicate regression also runs here; it does not qualify a FreeBSD host.
 
 ## FreeBSD host build
 
@@ -196,8 +200,7 @@ The Elantech component in the offline preflight also executes
 modes; it checks target ELF32/ELF64 report links when headers are
 available. No touchpad or motion events are involved.
 
-For development checkouts containing the newer standalone offline tools,
-these entry points can be run separately from the older combined preflight:
+The individual tools can also be exercised separately from the combined preflight:
 
 ```sh
 make -C releasetools/usb2-power-report check
@@ -222,8 +225,3 @@ checks require live MFS mounts at root, /usr and /home; the UEFI USB
 installer must report bootramdisk=1. Packaging fails if any of the four
 required raw images is absent. New guest checks remain pending hosted CI;
 CI #110 remains historical verified 19/19.
-
-The expanded offline preflight also executes USB2 camera and power reports,
-GMA945 and Ralink metadata fixtures in normal/UBSan modes, raw artifact
-checksums and Eee PC operator-record validation. None of these substitutes for
-the physical machine.
