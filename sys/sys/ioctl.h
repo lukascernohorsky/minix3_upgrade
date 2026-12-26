@@ -57,12 +57,32 @@ struct ttysize {
 
 #include <sys/ioccom.h>
 
+#if defined(__minix)
+/*
+ * The legacy MINIX and BSD headers both define these two names. When
+ * an as-yet-unincluded header below will replace a prior definition,
+ * discard only that definition first. Keep existing include-order
+ * semantics and all request values; direct header users are unchanged.
+ */
+#ifndef _SYS_DKIO_H_
+#undef DIOCEJECT
+#endif
+#ifndef _SYS_FILIO_H_
+#undef FIONREAD
+#endif
+#endif /* defined(__minix) */
 #include <sys/dkio.h>
 #include <sys/filio.h>
 #include <sys/sockio.h>
 
 #if defined(__minix)
 /* ioctls */
+#ifndef _S_I_DISK_H
+#undef DIOCEJECT
+#endif
+#ifndef _SYS_IOC_FILE_H
+#undef FIONREAD
+#endif
 #include <sys/ioc_net.h>	/* 'n'			*/
 #include <sys/ioc_disk.h>	/* 'd'			*/
 #include <sys/ioc_file.h>	/* 'f'			*/
