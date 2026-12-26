@@ -1330,3 +1330,28 @@ volání i386 prokázalo shodné `.text` i relokace. Skutečný volací výraz
 ověřujeme kompilací obou modelů x86, bez spuštění cílového kontextu nebo
 tvrzení o funkčnosti AMD64 kontextu. Celé ověření i386 opakujeme jako
 [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161).
+
+### Přenositelné části libsys ze skutečného produkčního Makefile
+
+Stabilní i386 [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
+prošlo všemi 19 úlohami a jeho základ byl začleněn do vývojové větve AMD64.
+
+Produkční Makefile `libsys` se standardními volbami release v
+prohlédnutém stromu vybírá 132 odlišných objektových cílů i386 a 96
+AMD64. Jde o manifest, nikoli sestavení archivu. Skutečný překlad
+NBMake hostitelským modelem odhalil zbytečnou závislost běžného
+parseru prostředí a celočíselné odmocniny na nedokončené hlavičce
+AMD64 `machine/ipcconst.h`. `minix/utility_helpers.h` nyní poskytuje
+stejné veřejné deklarace bez závislosti na IPC; `sysutil.h` je nadále
+zahrnuje. Poskytovatel prostředí, funkce panic, aritmetika parseru
+ani implementace IPC se nemění. Alias `u32_t` odpovídá `uint32_t`.
+
+Oba modely ELF nyní překládají `env_parse.o`, `sqrt_approx.o`,
+`optset.o` a `clock_core.o` skutečným produkčním Makefile s
+instalovanými hlavičkami. Běžný typovaný klient se relokovatelně
+sloučí se čtyřmi objekty; nutné importy `env_get_param`,
+`env_panic` a `read_tsc_64` zůstávají. Původní i nové objekty i386
+mají v lokálním porovnání shodný strojový kód i relokace.
+Hostitelský model čisté celočíselné odmocniny prošel hranice všech
+čtverců do 65535 včetně nuly a UINT32_MAX. Nativní Clang vyžaduje
+samostatné ověření; nejde o úplný libsys, spuštění cíle ani boot.

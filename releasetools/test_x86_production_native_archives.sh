@@ -26,6 +26,7 @@ run releasetools/test_x86_native_mthread_archive.sh "$nbmake"
 export X86_CSU_EXPORT_DIR="$work/csu" X86_HEADERS_EXPORT_DIR="$work/headers"
 run releasetools/test_x86_native_csu_build.sh "$nbmake"
 run releasetools/test_x86_native_install_headers.sh "$nbmake"
+run releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" "$work/runtime"
 run releasetools/test_x86_native_string_manifest.sh "$nbmake" "$work/string"
 run releasetools/test_x86_native_stdio_manifest.sh "$nbmake" "$work/string" "$work/stdio"
@@ -43,6 +44,7 @@ for bits in 32 64; do
     for marker in \
         "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production CSU all (8 objects; unresolved profiling imports retained)" \
         "PASS: actual MINIX Clang ELF$bits ordinary client from actual installed public header subset (no source fallback)" \
+        "PASS: actual MINIX Clang + MINIX binutils ELF$bits four production libsys helper objects and staged-header link (service imports retained)" \
         "PASS: actual MINIX Clang + MINIX binutils ELF$bits relocated staged SDK, actual startup and component libraries (OS imports retained)"; do
         test "$(grep -Fxc "$marker" "$log")" -eq 1
     done

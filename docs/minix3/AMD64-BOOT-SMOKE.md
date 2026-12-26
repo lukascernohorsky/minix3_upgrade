@@ -1416,3 +1416,30 @@ relocations in a compile-only comparison. Both x86 declaration models
 are checked with the actual source expression; no target context is
 executed and no AMD64 context functionality is inferred. Full i386
 qualification is being repeated as [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161).
+
+### Portable libsys utilities from the actual production Makefile
+
+The stable i386 [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
+passed all 19 jobs and was merged into the AMD64 development branch.
+
+The production `libsys` Makefile selects 132 distinct i386 object targets
+and 96 AMD64 targets with the default release flags in the inspected
+source tree. This is a manifest, not an archive build. Actual NBMake
+host-model compilation exposed an unnecessary dependency on the
+unimplemented AMD64 `machine/ipcconst.h` in the ordinary environment
+parser and integer square-root source. `minix/utility_helpers.h` now
+provides the same public environment and arithmetic declarations
+without including IPC; `sysutil.h` continues to expose those declarations.
+No environment provider, panic behavior, parser arithmetic or IPC
+implementation is replaced. The `u32_t` alias is `uint32_t`.
+
+Both ELF models now build `env_parse.o`, `sqrt_approx.o`, `optset.o`
+and `clock_core.o` through the real production Makefile using actual
+staged headers. An ordinary typed client links relocatably with all
+four objects and retains the required `env_get_param`, `env_panic`
+and `read_tsc_64` service imports. The original and revised i386
+objects have identical machine code and relocation records in the
+local compile-only comparison. The host-model pure integer square root
+passes every square boundary through 65535, including zero and
+UINT32_MAX. The native Clang qualification is separate; this is neither
+a full libsys archive nor a target execution or boot test.
