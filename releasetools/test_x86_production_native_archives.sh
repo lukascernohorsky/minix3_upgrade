@@ -29,6 +29,7 @@ run releasetools/test_x86_native_locale_manifest.sh "$nbmake" "$work/string" "$w
 run releasetools/test_x86_native_time_manifest.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
 run releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
 run releasetools/test_x86_native_libm_archive.sh "$nbmake" "$work/runtime" "$work/numeric"
+run releasetools/test_x86_native_compression_archives.sh "$nbmake" "$work/string"
 cat "$log"
 for bits in 32 64; do
     for component in 'arithmetic and stdlib archives' 'narrow and wide string archive' \
@@ -52,6 +53,14 @@ for bits in 32 64; do
         "PASS: ELF$bits full libm demand client closes through actual numeric and compiler-rt archives; missing-libm control detected"; do
         test "$(grep -Fxc "$marker" "$log")" -eq 1
     done
+    for lib in z bz2; do
+        case "$lib" in z) n=15;; bz2) n=7;; esac
+        for marker in \
+            "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production lib$lib archive ($n objects)" \
+            "PASS: ELF$bits lib$lib demand client resolves compression providers; exact residual libc imports and missing-library control verified"; do
+            test "$(grep -Fxc "$marker" "$log")" -eq 1
+        done
+    done
 done
 # No host-ABI execution is allowed in this target-only lane.
 if grep -F 'PASS: host-ABI' "$log"; then
@@ -62,4 +71,4 @@ if grep -F 'PASS: host-ABI' "$log"; then
 fi
 # Every archive has an exact checked manifest and target ELF model.
 echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
-echo 'PASS: all thirty-four native production component, dependency-link, SDK and full libm qualification markers (715 component objects plus two 317-member libm archives)'
+echo 'PASS: all forty-two native production component, dependency-link, SDK, full libm and compression qualification markers (715 component objects plus two 317-member libm and four compression archives)'

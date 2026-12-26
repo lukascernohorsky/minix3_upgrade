@@ -1315,3 +1315,18 @@ SDK (for example fenv), so their 634 members are not 634 new unique
 sources. Local manifest-only checks passed; the actual native build
 awaits hosted CI. Native objects are not executed, and the full OS
 release gate stays closed.
+
+[Native Clang CI #26](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51875053589)
+passed all 34 markers, including both actual complete libm archives,
+both closed math clients and missing-library controls.
+
+The next native stage adds the real production static compression
+libraries, libz (15 members) and libbz2 (7 members) for each x86
+model. It requires the complete unique manifests, matching target
+compiler commands, ELF class and machine, and member byte equality.
+Ordinary compression clients demand-link against the actual target
+archives and previously qualified string archive. The expected
+remaining libc imports are explicitly checked, and omitting either
+compression archive must leave its public client imports unresolved.
+Local manifest checks passed; actual native compilation, linking and
+target runtime are not yet qualified. This is not a full release build.

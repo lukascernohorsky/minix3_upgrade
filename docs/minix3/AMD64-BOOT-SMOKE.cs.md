@@ -1236,3 +1236,17 @@ překrývají s dosavadním SDK (například fenv); 634 členů tedy
 neznamená 634 nových jedinečných zdrojů. Lokální kontrola manifestů
 prošla, skutečné nativní sestavení čeká na CI. Cílové objekty se
 nespouštějí a brána plného sestavení OS zůstává uzavřena.
+
+[CI nativního Clangu #26](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51875053589)
+prošlo všech 34 markerů včetně obou kompletních archivů libm,
+uzavřených matematických klientů a kontrol chybějících knihoven.
+
+Další nativní etapa doplňuje skutečné produkční statické kompresní
+knihovny libz (15 členů) a libbz2 (7 členů) pro oba modely x86.
+Vyžaduje úplné jedinečné manifesty, příkazy cílového kompilátoru,
+ELF třídu a stroj a bajtovou shodu archivních členů. Běžní kompresní
+klienti se linkují ze skutečných cílových archivů a ověřeného archivu
+string. Zbývající importy libc jsou výslovně kontrolovány; vynechání
+kompresní knihovny musí příslušné klientské importy ponechat nevyřešené.
+Lokální kontrola manifestů prošla; nativní překlad, linkování a běh
+na cíli zatím nejsou ověřeny. Nejde o kompletní sestavení OS.
