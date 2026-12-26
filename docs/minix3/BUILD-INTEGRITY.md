@@ -212,3 +212,25 @@ and ELF64; all six local pre/post objects were byte-for-byte identical.
 The check retains the real kputc import and does not execute output
 or stack-walking code. Native compiler qualification is separate; this
 does not satisfy the remaining AMD64 kernel or runtime prerequisites.
+
+### Shared CPU accounting and service timers
+
+The production CPU-usage accounting object is needed by the kernel
+and MIB process-information service. Its existing declarations now
+live in a public IPC-independent header. The ordinary service-timer
+wrapper also uses a separate header containing the existing getticks
+and sys_setalarm2 declarations and sys_setalarm macro. Existing
+sysutil/syslib callers retain their declarations through includes.
+The existing CPU accounting functions and the service
+timer implementation are unchanged: the two original and amended
+i386 object files compare byte-for-byte locally. Actual NBMake builds
+both production objects for each x86 model from staged headers. The
+accounting client resolves the four actual CPU-average functions; the
+service-timer client resolves the three real libtimers queue functions
+while retaining getticks, sys_setalarm2 and panic as real unresolved
+OS providers. No replacements are manufactured. Pure host-ABI ELF64
+accounting tests validate initialization, read-only snapshot, full
+utilization and idle decay. The staged header inventory now includes
+695 ELF32 and 640 ELF64 regular files, with 18 links per architecture.
+This is component qualification, not native IPC, kernel boot or
+service-startup qualification.

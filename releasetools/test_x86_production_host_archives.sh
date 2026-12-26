@@ -69,6 +69,9 @@ fi
 if ! sh releasetools/test_x86_native_diagnostic_output.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_cpuavg.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_libtimers_archive.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -102,6 +105,8 @@ done
 for bits in 32 64; do
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits four production libsys diagnostic objects and staged declarations (real providers retained; no execution)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits three real production libminc diagnostic output objects (console provider retained; no execution)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits actual production kernel/MIB cpuavg object and staged typed client (four resolved imports; no target execution)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits actual libsys service timer wrapper with real libtimers archive (clock/alarm/panic imports retained; no execution)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits shared production libminc architecture archive (17 objects; no execution)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits actual installed machine ELF format matches target class, machine, byte order and version" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits four production libsys helper objects and staged-header link (service imports retained)" "$log")" -eq 1
@@ -120,6 +125,7 @@ done
 test "$(grep -Fxc 'PASS: ELF32 actual libminc production ordered object manifests (141 native, 272 bitcode graph; no duplicates)' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (138 native, 269 bitcode graph; no duplicates)' "$log")" -eq 1
 test "$(grep -Fxc "PASS: host-ABI ELF64 pure production integer square root at all 65535 square boundaries" "$log")" -eq 1
+test "$(grep -Fxc "PASS: host-ABI ELF64 production CPU usage initialization, read-only snapshot, full utilization and idle decay" "$log")" -eq 1
 test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual production libedit generators emit identical six headers for both x86 paths' "$log")" -eq 1

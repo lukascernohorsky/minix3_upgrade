@@ -6,6 +6,8 @@
 #include <minix/clock_helpers.h>
 #include <minix/utility_helpers.h>
 #include <minix/diagnostic_helpers.h>
+#include <minix/cpuavg_helpers.h>
+#include <minix/service_timer_helpers.h>
 
 /* Extra system library definitions to support device drivers and servers.
  *
@@ -38,7 +40,6 @@ void kputc(int c);
 void panic_hook(void);
 void __panic_hook(void);
 int getuptime(clock_t *ticks, clock_t *realtime, time_t *boottime);
-clock_t getticks(void);
 int tickdelay(clock_t ticks);
 int tsc_calibrate(void);
 u32_t sys_hz(void);
@@ -58,11 +59,6 @@ void get_randomness(struct k_randomness *, int);
 
 int stime(time_t *_top);
 
-void cpuavg_init(struct cpuavg *);
-void cpuavg_increment(struct cpuavg *, clock_t, clock_t);
-uint32_t cpuavg_getstats(const struct cpuavg *, uint32_t *, uint32_t *,
-	clock_t, clock_t);
-uint32_t cpuavg_getccpu(void);
 
 #define asynsend(ep, msg) asynsend3(ep, msg, 0)
 int asynsend3(endpoint_t ep, message *msg, int flags);

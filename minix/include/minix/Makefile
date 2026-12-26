@@ -7,7 +7,7 @@ INCS+=	acpi.h addr_types.h audio_fw.h bitmap.h \
 	bdev.h blockdriver.h blockdriver_mt.h \
 	board.h bpf.h btrace.h \
 	callnr.h chardriver.h clkconf.h clock_helpers.h com.h \
-	config.h const.h cpu_helpers.h cpufeature.h \
+	config.h const.h cpu_helpers.h cpuavg_helpers.h cpufeature.h \
 	debug.h devio.h devman.h diagnostic_helpers.h dmap.h \
 	driver.h drivers.h drvlib.h ds.h \
 	endpoint.h fb.h fsdriver.h fslib.h gpio.h gcov.h gpt_layout.h hash.h \
@@ -16,7 +16,7 @@ INCS+=	acpi.h addr_types.h audio_fw.h bitmap.h \
 	keymap.h log.h mmio.h mthread.h minlib.h \
 	netdriver.h optset.h padconf.h partition.h portio.h \
 	priv.h procfs.h profile.h \
-	rmib.h rs.h safecopies.h sched.h sef.h sffs.h \
+	rmib.h rs.h safecopies.h sched.h sef.h service_timer_helpers.h sffs.h \
 	sockdriver.h sockevent.h sound.h spin.h \
 	sys_config.h sysctl.h sysinfo.h \
 	syslib.h sysutil.h timers.h type.h \

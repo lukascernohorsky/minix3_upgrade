@@ -202,3 +202,22 @@ ELF64; všech šest lokálních objektů před a po úpravě bylo bitově
 totožných. Kontrola zachovává skutečný import kputc a nespouští
 výstup ani průchod zásobníkem. Nativní ověření kompilátorem je
 samostatné; zbývající podmínky jádra a běhu AMD64 tím nejsou splněny.
+
+### Společné účtování CPU a časovače služeb
+
+Skutečný produkční objekt pro statistiky využití CPU potřebuje jádro
+i informační služba MIB. Jeho původní deklarace mají nyní veřejnou
+hlavičku nezávislou na IPC. Obal časovačů systémových služeb používá
+samostatnou hlavičku s existujícími deklaracemi getticks a sys_setalarm2
+a makrem sys_setalarm. Dosavadní volající přes sysutil/syslib mají
+deklarace stále dostupné. Kód účetnictví a časovačů se nemění:
+oba původní a upravené objekty i386 byly lokálně bitově totožné.
+Skutečné NBMake překládá oba produkční objekty pro každý model x86
+z instalovaných hlaviček. Klient účetnictví vyřeší čtyři skutečné
+importy; klient časovačů vyřeší tři funkce libtimers a zachová
+nevyřešené skutečné poskytovatele getticks, sys_setalarm2 a panic.
+Žádné náhražky nevznikají. Čistě aritmetický host-ABI ELF64 test
+ověřuje inicializaci, neměnnost snímku, plnou vytíženost a pokles
+po nečinnosti. Staged sada obsahuje 695 ELF32 a 640 ELF64 souborů
+a 18 odkazů na architekturu. Jde o kvalifikaci komponent, nikoli
+nativního IPC, startu jádra nebo spuštění služeb.

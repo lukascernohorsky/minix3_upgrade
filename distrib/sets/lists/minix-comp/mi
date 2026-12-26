@@ -1197,6 +1197,7 @@
 ./usr/include/minix/config.h                            minix-comp
 ./usr/include/minix/const.h                             minix-comp
 ./usr/include/minix/cpu_helpers.h                       minix-comp
+./usr/include/minix/cpuavg_helpers.h                    minix-comp
 ./usr/include/minix/cpufeature.h                        minix-comp
 ./usr/include/minix/debug.h                             minix-comp
 ./usr/include/minix/devio.h                             minix-comp
@@ -1248,6 +1249,7 @@
 ./usr/include/minix/safecopies.h                        minix-comp
 ./usr/include/minix/sched.h                             minix-comp
 ./usr/include/minix/sef.h                               minix-comp
+./usr/include/minix/service_timer_helpers.h             minix-comp
 ./usr/include/minix/sffs.h                              minix-comp
 ./usr/include/minix/sockdriver.h                        minix-comp
 ./usr/include/minix/sockevent.h                         minix-comp

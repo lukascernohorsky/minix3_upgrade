@@ -32,6 +32,7 @@ run releasetools/test_x86_native_libminc_manifest.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libsys_diagnostics.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_diagnostic_output.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_native_cpuavg.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libtimers_archive.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_path_archives.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_ioctl_header_order.sh "$work/headers"
@@ -67,6 +68,8 @@ test "$(grep -Fxc 'PASS: actual production shell generators emit identical nine 
 for bits in 32 64; do
     test "$(grep -Fxc "PASS: actual MINIX Clang + MINIX binutils ELF$bits four production libsys diagnostic objects and staged declarations (real providers retained; no execution)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang + MINIX binutils ELF$bits three real production libminc diagnostic output objects (console provider retained; no execution)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang + MINIX binutils ELF$bits actual production kernel/MIB cpuavg object and staged typed client (four resolved imports; no target execution)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang + MINIX binutils ELF$bits actual libsys service timer wrapper with real libtimers archive (clock/alarm/panic imports retained; no execution)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits production shell 31-object manifest, three terminal dependencies and nine generated files" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits all 31 production shell objects and terminal dependency links (no execution)" "$log")" -eq 1
 done

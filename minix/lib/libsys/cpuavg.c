@@ -68,7 +68,7 @@
  * Original author: David van Moolenbroek <david@minix3.org>
  */
 
-#include "sysutil.h"
+#include <minix/cpuavg_helpers.h>
 #include <sys/param.h>
 
 #define CCPUTAB_SHIFT	3				/* 2**3 == 8 */

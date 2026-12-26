@@ -12,9 +12,10 @@
  *
  */
 
-#include "syslib.h"
+#include <errno.h>
 #include <minix/timers.h>
-#include <minix/sysutil.h>
+#include <minix/diagnostic_helpers.h>
+#include <minix/service_timer_helpers.h>
 
 static minix_timer_t *timers = NULL;
 static int expiring = FALSE;
