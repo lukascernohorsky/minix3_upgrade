@@ -53,6 +53,16 @@ for bits in 32 64; do
         64) machine=amd64; arch=x86_64; machdesc='Advanced Micro Devices X86-64';;
     esac
     sh releasetools/prepare_x86_model_headers.sh "$bits" "$work/inc$bits"
+    # fcntl.h is a public installed alias, not a file in include/.
+    # Use the actual sys/sys header manifest, never the build host header.
+    aliases=$(MAKEOBJDIR="$work" MAKESYSPATH="$root/share/mk" \
+        "$nbmake" -m "$root/share/mk" -C "$root/sys/sys" \
+        MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+        _SRC_TOP_OBJ_="$work" USETOOLS=no -V '${INCSYMLINKS}')
+    printf "%s\n" $aliases | awk 'NR%2{src=$0;next} $0=="/usr/include/fcntl.h"{if(src!="sys/fcntl.h")bad=1;seen++} END{exit bad||seen!=1}'
+    test -s "$root/sys/sys/fcntl.h"
+    ln -s "$root/sys/sys/fcntl.h" "$work/inc$bits/fcntl.h"
+    cmp "$root/sys/sys/fcntl.h" "$work/inc$bits/fcntl.h"
     if [ "$manifest_only" = yes ]; then
         model_cc=cc; model_flags="-m$bits -D__minix"
         target_ar=ar; target_ranlib=ranlib; target_objcopy=objcopy

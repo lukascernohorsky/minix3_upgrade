@@ -1330,3 +1330,13 @@ remaining libc imports are explicitly checked, and omitting either
 compression archive must leave its public client imports unresolved.
 Local manifest checks passed; actual native compilation, linking and
 target runtime are not yet qualified. This is not a full release build.
+
+[Native Clang CI #27](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51881006364)
+failed compiling zlib's gzip component because the source-only include
+view omitted the public fcntl.h alias defined by sys/sys/Makefile.
+The compression stage now queries that actual NBMake alias manifest
+and checks the exact target header before compilation. Both local GCC
+host-model production NBMake archives (15 zlib and 7 bzip2 members
+per x86 model), and their exact residual client imports, passed with
+the corrected header view. A new native Clang run is required; no
+target code or native execution claim has changed.

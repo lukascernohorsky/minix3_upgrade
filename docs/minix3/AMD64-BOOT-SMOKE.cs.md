@@ -1250,3 +1250,13 @@ string. Zbývající importy libc jsou výslovně kontrolovány; vynechání
 kompresní knihovny musí příslušné klientské importy ponechat nevyřešené.
 Lokální kontrola manifestů prošla; nativní překlad, linkování a běh
 na cíli zatím nejsou ověřeny. Nejde o kompletní sestavení OS.
+
+[CI nativního Clangu #27](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51881006364)
+selhalo při překladu gzip části zlib: zdrojový pohled hlaviček
+neobsahoval veřejný alias fcntl.h definovaný v sys/sys/Makefile.
+Kompresní etapa nyní ověřuje skutečný manifest aliasů NBMake
+a přesnou cílovou hlavičku před překladem. Lokální produkční archivy
+NBMake s hostitelským GCC (15 členů zlib a 7 bzip2 na model x86)
+i přesné zbývající importy klientů s opravenými hlavičkami prošly.
+Nativní Clang vyžaduje nové CI; cílový kód ani stav ověření běhu
+na cíli se nezměnily.
