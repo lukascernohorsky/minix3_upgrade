@@ -102,7 +102,7 @@ The default is `auto`: display and keyboard, option 2 in the five-second menu se
 ### Experimental Legacy BIOS USB installer
 
 The Eee PC 1000H requires a different, Legacy BIOS USB image. Use the
-#113 source revision and its verified workflow (linked below), not the
+#115 source revision and its verified workflow (linked below), not the
 older pinned historical checkout above. From its completed i386 release,
 with `TOOLS` set to the matching cross-toolchain:
 
@@ -111,7 +111,7 @@ CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86_usb_bios.img \
   CROSS_TOOLS="$TOOLS" bash releasetools/x86_usbimage.sh
 ```
 
-[CI #113](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51819246357) verified the separate Atom N270/2 GiB BIOS USB
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161) verified the separate Atom N270/2 GiB BIOS USB
 installation and installed IDE boot in QEMU; the physical machine and
 native USB drivers are still unqualified. See [Eee PC](EEE1000H.md)
 and [installation](INSTALL.md). Do not use the UEFI image on Legacy BIOS.
@@ -131,7 +131,7 @@ This example covers the unified USB image. For other images, use the correspondi
 Sources: [reference workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml) and [UEFI USB builder](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/releasetools/build_minix_uefi_usb.sh).
 
 
-Latest fully verified i386 checkpoint as of 25 December 2026: [CI #113](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51819246357), commit `02bdacd1fd05a8019bf9a0c6284fd88248237f56`, stable branch `stable/ci-2026-12-25-113`. The historical recipe above retains its original pinned Ubuntu 22.04 snapshot; for a current Ubuntu 24.04 build use the [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/02bdacd1fd05a8019bf9a0c6284fd88248237f56/.github/workflows/minix-e2e.yml). It uses the same shell `build.sh` i386 tools/release entry points. Debian and FreeBSD host-build lanes below remain opt-in, not part of the 19-job reference run.
+Latest fully verified i386 checkpoint as of 26 December 2026: [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161), commit `0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`, stable branch `stable/ci-2026-12-26-115`. The historical recipe above retains its original pinned Ubuntu 22.04 snapshot; for a current Ubuntu 24.04 build use the [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5/.github/workflows/minix-e2e.yml). It uses the same shell `build.sh` i386 tools/release entry points. Debian and FreeBSD host-build lanes below remain opt-in, not part of the 19-job reference run.
 
 ## Experimental native FreeBSD host build
 

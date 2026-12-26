@@ -61,3 +61,19 @@ and `malloc.o` in the ordinary configuration, remains unchanged.
 The existing i386 CI build job runs the focused regression immediately
 after validating the cross-toolchain on non-reused image builds; its log
 is retained with the other build diagnostics. No new runner is required.
+## Qualification on 26 December 2026
+
+[CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051)
+exposed an incompatible callback type in the existing DDEKit
+`makecontext` call after libc, libsys and libmthread built and installed.
+An explicit callback cast preserves the existing callback, argument
+count and argument. The focused regression now also compiles the actual
+DDEKit call expression against the strict public header. The original
+and amended i386 expressions produced identical machine code and
+relocation records in the compile-only comparison.
+
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
+passed the five focused checks and all 19 full i386 jobs, including
+boot, installation and final image packaging, at
+`0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
+Native FreeBSD 15.2-RELEASE and physical Eee PC qualification remain separate.

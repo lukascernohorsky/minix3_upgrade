@@ -61,3 +61,18 @@ a `malloc.o` v běžné variantě, zůstává zachován.
 Stávající sestavovací úloha CI i386 spouští tuto regresi po ověření
 cross-toolchainu při sestaveních bez využití hotového obrazu. Její log
 zůstává spolu s ostatní diagnostikou. Nevzniká nová úloha CI.
+## Kvalifikace 26. prosince 2026
+
+[CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051)
+odhalilo nekompatibilní typ callbacku ve stávajícím volání
+`makecontext` v DDEKit po sestavení a instalaci libc, libsys a
+libmthread. Explicitní přetypování zachovává callback, počet argumentů
+i argument. Regrese nově překládá také skutečný výraz volání DDEKit
+proti přísné veřejné hlavičce. Původní i opravený výraz i386 poskytly
+při porovnání bez spuštění shodný strojový kód i relokační záznamy.
+
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
+prošlo pěti kontrolami integrity i všemi 19 úlohami plného CI i386,
+včetně bootu, instalace a finálního balení na commitu
+`0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
+Nativní FreeBSD 15.2-RELEASE a fyzické Eee PC vyžadují samostatnou kvalifikaci.
