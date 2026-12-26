@@ -317,7 +317,6 @@ static void dump_segments(struct filp *f, Elf_Phdr phdrs[], int phnum)
 		if(r != OK) {
 			/* memory didn't exist; write as zeroes */
 			memset(buf, 0, sizeof(buf));
-			continue;
 		}
 
 		write_buf(f, (char *) buf, (off + CLICK_SIZE <= (off_t) len) ?
