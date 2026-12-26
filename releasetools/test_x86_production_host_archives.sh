@@ -66,6 +66,9 @@ fi
 if ! sh releasetools/test_x86_native_libsys_diagnostics.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_diagnostic_output.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_libtimers_archive.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -87,6 +90,9 @@ if ! sh releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/str
 fi
 cat "$log"
 test "$(grep -Fxc 'PASS: actual i386 kernel diagnostic headers, recursive source dependencies, checked regeneration and atomic failure' "$log")" -eq 1
+for arch in i386 earm; do
+    test "$(grep -Fxc "PASS: $arch actual kernel diagnostic source commands and unchanged ordered object graphs (native and bitcode metadata only)" "$log")" -eq 1
+done
 test "$(grep -Fxc 'PASS: i386 production kernel link dependencies include libraries and linker script' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: i386 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: x86_64 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
@@ -95,6 +101,7 @@ for arch in i386 x86_64; do
 done
 for bits in 32 64; do
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits four production libsys diagnostic objects and staged declarations (real providers retained; no execution)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits three real production libminc diagnostic output objects (console provider retained; no execution)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits shared production libminc architecture archive (17 objects; no execution)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits actual installed machine ELF format matches target class, machine, byte order and version" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits four production libsys helper objects and staged-header link (service imports retained)" "$log")" -eq 1

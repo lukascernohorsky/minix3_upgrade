@@ -187,3 +187,18 @@ eval.o. U echo, kill a printf zůstávají nepotlačené zděděné diagnostiky
 čárkových výrazů. Nativní Clang vyžaduje všech 31 objektů.
 
 Plný i386 běh [CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036) prošel 19/19 včetně kontroly sady hlaviček. Master a stable/ci-2026-12-26-117 jsou totožné s ověřeným commitem `d09b02788905222dfb03b734664ea35222aa2b03`. AMD64 neprohlašujeme za plně kvalifikovaný systém.
+
+### Společná pravidla překladu diagnostického výstupu
+
+Existující recepty jádra i386 a ARM nyní sdílejí pět pravidel pro
+diagnostické vstupy (assert, stacktrace, atoi, printf a subr_prf).
+Stávající volby příručního printf jsou společné s libminc. Pořadí
+nestránkovaných objektů jednotlivých architektur, pravidla pro prefixy
+symbolů, assembler a linker skripty zůstávají beze změny. Skutečné
+dotazy NBMake srovnávají grafy jádra s původním stavem v nativním i
+bitcode režimu a kontrolují pět příkazů bez překladu jádra. Skutečné
+recepty libminc překládají atoi.o, printf.o a subr_prf.o pro ELF32 i
+ELF64; všech šest lokálních objektů před a po úpravě bylo bitově
+totožných. Kontrola zachovává skutečný import kputc a nespouští
+výstup ani průchod zásobníkem. Nativní ověření kompilátorem je
+samostatné; zbývající podmínky jádra a běhu AMD64 tím nejsou splněny.

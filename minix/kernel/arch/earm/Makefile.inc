@@ -10,8 +10,6 @@ get_bp.o:	${NETBSDSRCDIR}/minix/lib/libc/arch/arm/get_bp.S
 
 # objects we want unpaged from -lsys
 SYS_OBJS_UNPAGED=assert.o stacktrace.o
-assert.o:	${NETBSDSRCDIR}/minix/lib/libsys/assert.c
-stacktrace.o:	${NETBSDSRCDIR}/minix/lib/libsys/stacktrace.c
 
 # objects we want unpaged from -lminc
 MINC_OBJS_UNPAGED= atoi.o \
@@ -21,9 +19,6 @@ MINC_OBJS_UNPAGED= atoi.o \
 MINC_OBJS_UNPAGED+= divmodsi4.o divsi3.o udivsi3.o umodsi3.o \
 	umoddi3.o udivmoddi4.o __aeabi_idiv0.o aeabi_idivmod.o aeabi_uidivmod.o \
 	udivmodsi4.o aeabi_uldivmod.o
-atoi.o:		${NETBSDSRCDIR}/minix/lib/libminc/atoi.c
-printf.o:	${NETBSDSRCDIR}/sys/lib/libsa/printf.c
-subr_prf.o:	${NETBSDSRCDIR}/sys/lib/libsa/subr_prf.c
 memcpy.o:	${NETBSDSRCDIR}/common/lib/libc/arch/arm/string/memcpy.S
 memmove.o:	${NETBSDSRCDIR}/common/lib/libc/arch/arm/string/memmove.S
 memset.o:	${NETBSDSRCDIR}/common/lib/libc/arch/arm/string/memset.S
@@ -47,11 +42,7 @@ aeabi_uldivmod.o:	${NETBSDSRCDIR}/sys/external/bsd/compiler_rt/dist/lib/builtins
 # the following is required by pre_init.c
 strncmp.o:	${NETBSDSRCDIR}/common/lib/libc/string/strncmp.c
 
-# LSC: putchar and kputc have the same signature. A bit hackish.
-CPPFLAGS.subr_prf.c+= -Dputchar=kputc
-
-# Activate optional support, may be deactivated.
-CPPFLAGS.subr_prf.c+= -DLIBSA_PRINTF_LONGLONG_SUPPORT -DLIBSA_PRINTF_WIDTH_SUPPORT
+.include "${NETBSDSRCDIR}/minix/kernel/Makefile.diagnostic.inc"
 
 .include "bsp/ti/Makefile.inc"
 

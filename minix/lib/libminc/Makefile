@@ -69,12 +69,7 @@ CPPFLAGS.fslib.c+= -I${NETBSDSRCDIR}/minix/fs
 #      would be taken from there, which is not the intention ATM.
 CPPFLAGS.strerror.c+= -I${LIBSADIR}
 
-# LSC: putchar and kputc have the same role / signature.
-CPPFLAGS.subr_prf.c+= -Dputchar=kputc
-
-# Activate optional support, may be deactivated.
-CPPFLAGS.subr_prf.c+= -DLIBSA_PRINTF_LONGLONG_SUPPORT
-CPPFLAGS.subr_prf.c+= -DLIBSA_PRINTF_WIDTH_SUPPORT
+.include "Makefile.printf.inc"
 
 ########################################################################
 #

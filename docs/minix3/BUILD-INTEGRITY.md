@@ -196,3 +196,19 @@ diagnostics (echo, kill, printf) remain visible and are not suppressed.
 The native MINIX Clang lane still requires all 31 objects.
 
 Full i386 [CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036) passed all 19 jobs including the release header-set check. Master and stable/ci-2026-12-26-117 both point to the exact qualified commit `d09b02788905222dfb03b734664ea35222aa2b03`. AMD64 is not a fully qualified system.
+
+### Shared diagnostic output build rules
+
+The existing i386 and ARM kernel recipes now use the same five
+diagnostic input rules (assert, stacktrace, atoi, printf and subr_prf)
+and share the existing standalone printf options with libminc. The
+architecture-specific ordered unpaged object lists, symbol-prefix
+rules, assembly and linker scripts are unchanged. Actual NBMake
+queries compare the ordered kernel graphs against the pre-change
+graphs in both native and bitcode modes and inspect the five source
+commands without compiling the kernel. The two actual libminc
+production builds compile atoi.o, printf.o and subr_prf.o for ELF32
+and ELF64; all six local pre/post objects were byte-for-byte identical.
+The check retains the real kputc import and does not execute output
+or stack-walking code. Native compiler qualification is separate; this
+does not satisfy the remaining AMD64 kernel or runtime prerequisites.

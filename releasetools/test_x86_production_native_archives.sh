@@ -31,6 +31,7 @@ run releasetools/test_x86_native_install_headers.sh "$nbmake"
 run releasetools/test_x86_native_libminc_manifest.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libsys_diagnostics.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_native_diagnostic_output.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libtimers_archive.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_path_archives.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_ioctl_header_order.sh "$work/headers"
@@ -49,6 +50,9 @@ run releasetools/test_x86_native_text_archives.sh "$nbmake" "$work/string" "$wor
 run releasetools/test_x86_native_ordinary_programs.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
 cat "$log"
 test "$(grep -Fxc 'PASS: actual i386 kernel diagnostic headers, recursive source dependencies, checked regeneration and atomic failure' "$log")" -eq 1
+for arch in i386 earm; do
+    test "$(grep -Fxc "PASS: $arch actual kernel diagnostic source commands and unchanged ordered object graphs (native and bitcode metadata only)" "$log")" -eq 1
+done
 test "$(grep -Fxc 'PASS: i386 production kernel link dependencies include libraries and linker script' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: i386 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: x86_64 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
@@ -62,6 +66,7 @@ test "$(grep -Fxc 'PASS: production host nbyacc (14 objects), nblex (21 objects)
 test "$(grep -Fxc 'PASS: actual production shell generators emit identical nine files and object manifests for both x86 paths' "$log")" -eq 1
 for bits in 32 64; do
     test "$(grep -Fxc "PASS: actual MINIX Clang + MINIX binutils ELF$bits four production libsys diagnostic objects and staged declarations (real providers retained; no execution)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang + MINIX binutils ELF$bits three real production libminc diagnostic output objects (console provider retained; no execution)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits production shell 31-object manifest, three terminal dependencies and nine generated files" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits all 31 production shell objects and terminal dependency links (no execution)" "$log")" -eq 1
 done
