@@ -3348,6 +3348,8 @@ typedef int _ASSERT_message_type[/* CONSTCOND */
     offsetof(message, m_type) == 4 ? 1 : -1];
 typedef int _ASSERT_message_payload[/* CONSTCOND */
     offsetof(message, m_u8) == MINIX_IPC_HEADER_BYTES ? 1 : -1];
+typedef int _ASSERT_message_alignment[/* CONSTCOND */
+    __alignof__(message) == 16 ? 1 : -1];
 
 /* The following defines provide names for useful members. */
 #define m1_i1  m_m1.m1i1
@@ -3424,6 +3426,11 @@ typedef struct asynmsg
 	int result;
 	message msg;
 } asynmsg_t;
+
+typedef int _ASSERT_asynmsg_offset[/* CONSTCOND */
+    offsetof(asynmsg_t, msg) == 16 ? 1 : -1];
+typedef int _ASSERT_asynmsg_size[/* CONSTCOND */
+    sizeof(asynmsg_t) == 16 + MINIX_IPC_MESSAGE_BYTES ? 1 : -1];
 
 /* Defines for flags field */
 #define AMF_EMPTY	000	/* slot is not inuse */

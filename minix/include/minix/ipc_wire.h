@@ -13,18 +13,30 @@
 #define MINIX_KERNINFO     6    /* request kernel info structure */
 #define SENDA		   16	/* asynchronous send */
 #define IPCNO_HIGHEST	SENDA
-/* The transport envelope is independent of CPU register or pointer width.
- * Future native 64-bit payload variants must respect these limits; do not
- * relax the existing i386 layout to make an LP64 build compile.
- */
-#define MINIX_IPC_MESSAGE_BYTES 64
+/* Existing native i386/ARM ABI stays at 64 bytes. The separately
+ * qualified native LP64 x86 ABI uses 128 bytes, not a mixed-bitness
+ * translation. Machine trap and copy implementations must match it. */
+#define MINIX_IPC_LEGACY_MESSAGE_BYTES 64
+#define MINIX_IPC_AMD64_MESSAGE_BYTES 128
+#if defined(__x86_64__) && defined(__LP64__)
+#define MINIX_IPC_MESSAGE_BYTES MINIX_IPC_AMD64_MESSAGE_BYTES
+#else
+#define MINIX_IPC_MESSAGE_BYTES MINIX_IPC_LEGACY_MESSAGE_BYTES
+#endif
 #define MINIX_IPC_HEADER_BYTES 8
 #define MINIX_IPC_PAYLOAD_BYTES (MINIX_IPC_MESSAGE_BYTES - MINIX_IPC_HEADER_BYTES)
 
-/* Check that the message payload type doesn't grow past the maximum IPC payload size.
- * This is a compile time check. */
+/* Legacy payloads retain their exact size. Native AMD64 typed payloads
+ * may occupy less than the enlarged union but must fit within its
+ * independently checked 120-byte data area. */
+#if defined(__x86_64__) && defined(__LP64__)
+#define _ASSERT_MSG_SIZE(msg_type) \
+    typedef int _ASSERT_##msg_type[/* CONSTCOND */ \
+        sizeof(msg_type) <= MINIX_IPC_PAYLOAD_BYTES ? 1 : -1]
+#else
 #define _ASSERT_MSG_SIZE(msg_type) \
     typedef int _ASSERT_##msg_type[/* CONSTCOND */sizeof(msg_type) == MINIX_IPC_PAYLOAD_BYTES ? 1 : -1]
+#endif
 
 /* Macros for IPC status code manipulation. */
 #define IPC_STATUS_CALL_SHIFT	0

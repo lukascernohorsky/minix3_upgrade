@@ -74,8 +74,10 @@ NetBSD amd64/x86_64 machine pair, but `sys/arch/amd64` was absent and
 the MINIX toolchain naming explicitly used elf32. These inherited pieces
 are a useful starting point, not a buildable native port.
 
-The IPC envelope is explicitly defined as 64 bytes, with an 8-byte header
-and a 56-byte payload. Compile-time assertions now also pin the endpoint,
+The legacy and compact experimental IPC envelope is 64 bytes, with an
+8-byte header and a 56-byte payload. The separate wider native AMD64
+experiment uses 128 bytes and 120 bytes of payload; legacy i386/ARM
+remain at 64 bytes. Compile-time assertions also pin the endpoint,
 message type and payload offsets without changing existing i386 layout. The host data-model test compiles **actual
 existing payload definitions** as both ELF32 and ELF64 objects, with no
 guest or multilib runtime required. For example:
@@ -86,15 +88,17 @@ guest or multilib runtime required. For example:
 | mess_3 | 56 B | 64 B |
 | mess_4 | 56 B | 56 B |
 | mess_7 | 56 B | 56 B |
-| mess_u64 | 56 B | 56 B |
+| mess_u64 | 56 B | 120 B (wide) |
 | mess_9 | 56 B | 80 B |
 | mess_10 | 56 B | 56 B |
 | mess_vmmcp_reply | 56 B | 56 B |
 
 The following paragraphs record the historical qualification stages.
-The current production size census is 256/256 i386 and 251/256 AMD64.
-Pathname and mount metadata now have actual native representations;
-five oversized payloads remain, and native IPC runtime is not qualified.
+In the compact AMD64 experiment the production size census is 251/256
+(i386 remains 256/256). In this separate wide-ABI candidate the actual
+size census is 256/256 in both data models. Neither native AMD64
+runtime is qualified. Do not mix the two experiments' kernel or service
+binaries.
 
 The first incremental migration reuses reserved payload space in five
 structures for native-width pointers and longs. LP64 alignment is explicit
@@ -860,3 +864,53 @@ five oversized payloads (legacy 2/3/9, sysctl and filesystem lookup) and
 the enclosing message assertion. No target execution, native mount,
 filesystem access, privilege change or production AMD64 service operation
 was attempted. Mixed-bitness IPC and the full native build remain blocked.
+
+### Parallel wide native AMD64 IPC experiment: 128-byte messages
+
+This separate draft uses the user-approved 128-byte message ABI for native
+LP64 x86 (8-byte header, 120-byte data area). The i386 and ARM legacy
+messages remain 64 bytes exactly. The compact 64-byte AMD64 experiment
+remains in its separate draft and requires its remaining five typed
+payload migrations. These are incompatible native ABIs; use separate
+build directories and never link or boot a mixed set of kernel, drivers
+and services.
+
+The existing 56-byte legacy payload assertions remain exact; native
+AMD64 typed payloads are individually checked against the enlarged
+120-byte capacity. The raw payload union is exactly 120 bytes and the
+whole message is exactly 128 with 16-byte alignment, source/type
+offsets 0/4 and data offset 8. Asynchronous entries have message offset
+16, total 80 bytes on i386, 144 on AMD64. The actual existing typed
+declarations are checked byte-size-by-byte-size (all 256 fit in each
+architecture's own capacity) and the real full header compiles for
+both. Oversized payloads still fail compilation; undersized legacy
+payloads also fail. Native pathname and mount preserve the full
+original addresses, inline data and native length widths in this wide
+variant, not the compact experiment's alternative storage or bounded
+length encoding.
+
+An exact source inspection of 342 kernel/libsys C, header and assembly
+files and 277 libc syscall/core server files identified the legacy
+hardcoded 64-byte assembly copy implementations; the existing C
+message assignments and asynchronous entry walks use the actual type
+sizes. Those legacy assembly copies now have a compile-time guard
+against selecting the 128-byte ABI. The real i386 assembly preprocessing
+is unchanged. AMD64 needs its own qualified copy implementation and
+exception recovery before native IPC is enabled. Eight actual common
+libc/libsys IPC-client objects compile for both data models with their
+real syscall/kernel-call provider imports; actual pathname and mount
+sender sources compile on both models. Native VFS receiver builds still
+need the absent native boot/system-information declarations; the
+complete kernel and VM are not yet qualified. No actual native IPC
+operation, mount or driver execution has been performed.
+
+The larger message doubles the payload transport's byte count per
+full-message copy (64→128) and increases asynchronous entry storage
+(80→144). It does not imply twice the total IPC latency. Reduced need
+for secondary transfers may benefit some operations. Compare the two
+experiments only after both actually boot and support the same service
+operations: fixed hardware or VM CPU settings, identical workloads,
+message round-trip latency/throughput and asynchronous batches, several
+repetitions with the actual architecture, compiler, ABI and memory
+usage recorded. The pure host byte-preservation check is a correctness
+test, not a native IPC benchmark.

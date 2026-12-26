@@ -15,16 +15,16 @@ if [ "$native_archive" = yes ]; then label='actual MINIX Clang'; else label='hos
 x86_archive_check_input "$headers"
 cat > "$work/path.c" <<'C'
 #include <minix/ipc_path.h>
-_Static_assert(sizeof(mess_lc_vfs_path) == 56, "actual IPC path payload size");
+_Static_assert(sizeof(mess_lc_vfs_path) == EXPECTED_PATH, "actual IPC path payload size");
 _Static_assert(sizeof(((mess_lc_vfs_path *)0)->buf) == 40, "full inline path");
 _Static_assert(sizeof(((mess_lc_vfs_path *)0)->name) == sizeof(void *), "native address");
 _Static_assert(sizeof(((mess_lc_vfs_path *)0)->len) == sizeof(size_t), "native length");
 #ifdef __LP64__
-_Static_assert(__builtin_offsetof(mess_lc_vfs_path, len) == 0, "native length");
-_Static_assert(__builtin_offsetof(mess_lc_vfs_path, flags) == 8, "native flags");
-_Static_assert(__builtin_offsetof(mess_lc_vfs_path, mode) == 12, "native mode");
-_Static_assert(__builtin_offsetof(mess_lc_vfs_path, name) == 16 &&
-               __builtin_offsetof(mess_lc_vfs_path, buf) == 16, "native alternative storage");
+_Static_assert(__builtin_offsetof(mess_lc_vfs_path, name) == 0, "native address");
+_Static_assert(__builtin_offsetof(mess_lc_vfs_path, len) == 8, "native length");
+_Static_assert(__builtin_offsetof(mess_lc_vfs_path, flags) == 16, "native flags");
+_Static_assert(__builtin_offsetof(mess_lc_vfs_path, mode) == 20, "native mode");
+_Static_assert(__builtin_offsetof(mess_lc_vfs_path, buf) == 24, "native inline storage");
 #else
 _Static_assert(__builtin_offsetof(mess_lc_vfs_path, name) == 0, "legacy address");
 _Static_assert(__builtin_offsetof(mess_lc_vfs_path, len) == 4, "legacy length");
@@ -49,9 +49,7 @@ int main(void)
     minix_ipc_path_load(&path, short_name, sizeof(short_name));
     if (path.len != 40 || !minix_ipc_path_is_inline(path.len)) return 2;
     for (i = 0; i < sizeof(short_name); i++) if (path.buf[i] != short_name[i]) return 3;
-#ifndef __LP64__
     if (path.name != (vir_bytes)short_name) return 4;
-#endif
     minix_ipc_path_load(&path, long_name, sizeof(long_name));
     if (path.len != 41 || minix_ipc_path_is_inline(path.len) ||
         path.name != (vir_bytes)long_name) return 5;
@@ -66,17 +64,24 @@ C
 for bits in 32 64; do
     x86_archive_model
     inc="$headers/ELF$bits"
+    case "$bits" in 32) expected=56;; 64) expected=64;; esac
     cmp "$root/minix/include/minix/ipc_path.h" "$inc/minix/ipc_path.h"
-    x86_archive_compile -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -nostdinc \
+    x86_archive_compile -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -DEXPECTED_PATH="$expected" -nostdinc \
         -I"$inc" -isystem "$builtin" -ffreestanding -fno-builtin -std=gnu99 \
         -Wall -Wextra -Werror -c "$work/path.c" -o "$work/path$bits.o"
     "${READELF:-readelf}" -h "$work/path$bits.o" > "$work/elf"
     grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
-    echo "PASS: $label ELF$bits actual 56-byte pathname payload and native-width representation helper; no target execution"
+    echo "PASS: $label ELF$bits actual $expected-byte pathname payload and full native address/inline storage; no target execution"
+    # Actual C sender now compiles with the complete native message header.
+    x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
+        -DCONFIG_SMP -DCONFIG_MAX_CPUS=8 -nostdinc -I"$inc" \
+        -isystem "$builtin" -ffreestanding -std=gnu99 -Werror -fsyntax-only \
+        -Iminix -Ilib/libc/include minix/lib/libc/sys/loadname.c
+    echo "PASS: $label ELF$bits actual pathname sender syntax with full IPC header; no target execution"
     if [ "$bits" = 32 ]; then
         # The real legacy sender and receiver still compile against the
         # unchanged 32-bit message ABI and freshly installed headers.
-        for source in minix/lib/libc/sys/loadname.c minix/servers/vfs/utility.c; do
+        for source in minix/servers/vfs/utility.c; do
             x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
                 -DCONFIG_SMP -DCONFIG_MAX_CPUS=8 -nostdinc -I"$inc" \
                 -isystem "$builtin" -ffreestanding -std=gnu99 -Werror -fsyntax-only \

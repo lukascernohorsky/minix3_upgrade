@@ -77,14 +77,14 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
 # compile under both data models, without replacing them with mock layouts.
 # Future LP64 port changes must update this evidence deliberately.
 {
-    grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h
+    printf '#include <minix/ipc_wire.h>\n'
     grep '^#define M_PATH_STRING_MAX' minix/include/minix/ipc_path.h
     grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
     printf '#include <minix/type.h>\n#include <minix/const.h>\n'
-    printf '#include <minix/ipc_payload.h>\n_Static_assert(sizeof(mess_u64) == 56, "mess_u64 actual layout");\n'
-    printf '#include <minix/ipc_path.h>\n_Static_assert(sizeof(mess_lc_vfs_path) == 56, "mess_lc_vfs_path actual layout");\n'
-    printf '#include <minix/ipc_mount.h>\n_Static_assert(sizeof(mess_lc_vfs_mount) == 56, "mess_lc_vfs_mount actual layout");\n'
+    printf '#include <minix/ipc_payload.h>\n_Static_assert(sizeof(mess_u64) == MINIX_IPC_PAYLOAD_BYTES, "mess_u64 actual layout");\n'
+    printf '#include <minix/ipc_path.h>\n_Static_assert(sizeof(mess_lc_vfs_path) == (TEST_BITS == 32 ? 56 : 64), "mess_lc_vfs_path actual layout");\n'
+    printf '#include <minix/ipc_mount.h>\n_Static_assert(sizeof(mess_lc_vfs_mount) == (TEST_BITS == 32 ? 56 : 96), "mess_lc_vfs_mount actual layout");\n'
     awk '
         BEGIN {
             expected["mess_1"]=56;
@@ -1231,33 +1231,33 @@ OFF(mess_lsys_krn_sys_trace, data, 12, 16);
 WIDTH(mess_lsys_krn_sys_trace, data);
 OFF(mess_pm_lc_ptrace, data, 0, 0);
 WIDTH(mess_pm_lc_ptrace, data);
-OFF(mess_lc_vfs_path, name, 0, 16);
+OFF(mess_lc_vfs_path, name, 0, 0);
 WIDTH(mess_lc_vfs_path, name);
-OFF(mess_lc_vfs_path, len, 4, 0);
+OFF(mess_lc_vfs_path, len, 4, 8);
 WIDTH(mess_lc_vfs_path, len);
-OFF(mess_lc_vfs_path, flags, 8, 8);
+OFF(mess_lc_vfs_path, flags, 8, 16);
 FIXED_WIDTH(mess_lc_vfs_path, flags, 32);
-OFF(mess_lc_vfs_path, mode, 12, 12);
+OFF(mess_lc_vfs_path, mode, 12, 20);
 FIXED_WIDTH(mess_lc_vfs_path, mode, 32);
-OFF(mess_lc_vfs_path, buf, 16, 16);
+OFF(mess_lc_vfs_path, buf, 16, 24);
 FIXED_WIDTH(mess_lc_vfs_path, buf, 320);
 OFF(mess_lc_vfs_mount, flags, 0, 0);
 FIXED_WIDTH(mess_lc_vfs_mount, flags, 32);
-OFF(mess_lc_vfs_mount, devlen, 4, 4);
-FIXED_WIDTH(mess_lc_vfs_mount, devlen, 32);
-OFF(mess_lc_vfs_mount, pathlen, 8, 8);
-FIXED_WIDTH(mess_lc_vfs_mount, pathlen, 32);
-OFF(mess_lc_vfs_mount, typelen, 12, 12);
-FIXED_WIDTH(mess_lc_vfs_mount, typelen, 32);
-OFF(mess_lc_vfs_mount, labellen, 16, 16);
-FIXED_WIDTH(mess_lc_vfs_mount, labellen, 32);
-OFF(mess_lc_vfs_mount, dev, 20, 24);
+OFF(mess_lc_vfs_mount, devlen, 4, 8);
+WIDTH(mess_lc_vfs_mount, devlen);
+OFF(mess_lc_vfs_mount, pathlen, 8, 16);
+WIDTH(mess_lc_vfs_mount, pathlen);
+OFF(mess_lc_vfs_mount, typelen, 12, 24);
+WIDTH(mess_lc_vfs_mount, typelen);
+OFF(mess_lc_vfs_mount, labellen, 16, 32);
+WIDTH(mess_lc_vfs_mount, labellen);
+OFF(mess_lc_vfs_mount, dev, 20, 40);
 WIDTH(mess_lc_vfs_mount, dev);
-OFF(mess_lc_vfs_mount, path, 24, 32);
+OFF(mess_lc_vfs_mount, path, 24, 48);
 WIDTH(mess_lc_vfs_mount, path);
-OFF(mess_lc_vfs_mount, type, 28, 40);
+OFF(mess_lc_vfs_mount, type, 28, 56);
 WIDTH(mess_lc_vfs_mount, type);
-OFF(mess_lc_vfs_mount, label, 32, 48);
+OFF(mess_lc_vfs_mount, label, 32, 64);
 WIDTH(mess_lc_vfs_mount, label);
 OFF(mess_vfs_fs_lookup, dir_ino, 0, 0);
 FIXED_WIDTH(mess_vfs_fs_lookup, dir_ino, 64);
@@ -1359,17 +1359,17 @@ done
 # Exhaustive size census of the isolated production payload declaration block.
 # Production ipc.h and its _ASSERT_MSG_SIZE macros are left untouched. In the
 # generated probe only, replace each assertion with an explicit size assertion:
-# all i386 payloads must be 56 bytes; amd64 known exceptions must have their
-# exact tracked sizes, so every unexpected drift or untracked type fails.
+# all i386 payloads must be 56 bytes; the tracked wider AMD64 types
+# retain their exact sizes and now all fit the enlarged data area.
 {
-    grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h
+    printf '#include <minix/ipc_wire.h>\n'
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
     printf '#include <minix/type.h>\n#include <minix/const.h>\n'
     printf '#include <sys/sigtypes.h>\n'
     printf '#include <minix/ipc_payload.h>\n'
-    printf '#include <minix/ipc_path.h>\n_Static_assert(sizeof(mess_lc_vfs_path)==56, "actual native path payload census");\n'
-    printf '#include <minix/ipc_mount.h>\n_Static_assert(sizeof(mess_lc_vfs_mount)==56, "actual native mount payload census");\n'
-    printf '_Static_assert(sizeof(mess_u8)==56 && sizeof(mess_u16)==56 && sizeof(mess_u32)==56 && sizeof(mess_u64)==56, "actual fixed-width payload census");\n'
+    printf '#include <minix/ipc_path.h>\n_Static_assert(sizeof(mess_lc_vfs_path)==(TEST_BITS==32?56:64) && sizeof(mess_lc_vfs_path)<=MINIX_IPC_PAYLOAD_BYTES, "actual native path payload census");\n'
+    printf '#include <minix/ipc_mount.h>\n_Static_assert(sizeof(mess_lc_vfs_mount)==(TEST_BITS==32?56:96) && sizeof(mess_lc_vfs_mount)<=MINIX_IPC_PAYLOAD_BYTES, "actual native mount payload census");\n'
+    printf '_Static_assert(sizeof(mess_u8)==MINIX_IPC_PAYLOAD_BYTES && sizeof(mess_u16)==MINIX_IPC_PAYLOAD_BYTES && sizeof(mess_u32)==MINIX_IPC_PAYLOAD_BYTES && sizeof(mess_u64)==MINIX_IPC_PAYLOAD_BYTES, "actual fixed-width payload census");\n'
     awk '
         BEGIN {
             exceptional["mess_2"]=72;
@@ -1393,7 +1393,7 @@ done
                 if (!declared[name] || tracked[name]++) bad=1;
                 size=(name in exceptional ? exceptional[name] : 56);
                 if (size != 56) exceptions++;
-                printf "_Static_assert(sizeof(%s) == (TEST_BITS == 32 ? MINIX_IPC_PAYLOAD_BYTES : %d), \"%s census\");\n", name, size, name;
+                printf "_Static_assert(sizeof(%s) == (TEST_BITS == 32 ? MINIX_IPC_PAYLOAD_BYTES : %d) && sizeof(%s) <= MINIX_IPC_PAYLOAD_BYTES, \"%s census\");\n", name, size, name, name;
                 next;
             }
             print;
@@ -1418,37 +1418,18 @@ for bits in 32 64; do
         -c "$work/census.c" -o "$work/census$bits.o"
     "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
 done
-echo 'IPC size census: i386 256/256 fit; amd64 251/256 fit, 5 exact tracked exceptions'
+echo 'IPC size census: i386 256/256 fit in 56 bytes; amd64 256/256 fit in 120 bytes'
 
-# Review-only proposed shape for the oversized payloads.  No runtime
-# reference, protocol number or production declarations are changed.
-grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h > "$work/proposed-envelope.h"
-grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h >> "$work/proposed-envelope.h"
-for candidate in lookup sysctl legacy3 legacy9 legacy2; do
-    for bits in 32 64; do
-        inc="$work/include"
-        [ "$bits" = 32 ] || inc="$work/include64"
-        "${CC:-cc}" -m"$bits" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
-            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
-            -I"$inc" -Iminix/include -Iinclude -Isys \
-            -include "$work/proposed-envelope.h" \
-            -c "releasetools/amd64_native_${candidate}_layout.c" -o "$work/$candidate-v1-$bits.o"
-        "${READELF:-readelf}" -h "$work/$candidate-v1-$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
-    done
-    "${CC:-cc}" -m64 "$work/$candidate-v1-64.o" -o "$work/$candidate-v1-host"
-    "$work/$candidate-v1-host"
-    echo "Proposed native $candidate layout: ELF32/ELF64 and host byte-preservation check passed (no runtime IPC)"
+# Compile the complete real production IPC header for both target data models.
+for bits in 32 64; do
+    inc="$work/include"; [ "$bits" = 32 ] || inc="$work/include64"
+    printf '#include <minix/ipc.h>\n#include "layout.h"\nmessage native_message;\n' > "$work/ipc$bits.c"
+    "${CC:-cc}" -m"$bits" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
+        -DTEST_BITS="$bits" -D__minix -D__NetBSD__ -D_MINIX -I"$inc" \
+        -Iminix/include -Iinclude -Isys -c "$work/ipc$bits.c" -o "$work/ipc$bits.o"
+    "${READELF:-readelf}" -h "$work/ipc$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
+    echo "Complete ELF$bits production IPC header compiled"
 done
-
-# Also compile the complete production i386 header, including every payload
-# size assertion and the fixed message header offsets. Use the actual target
-# include tree, not the host libc data model.
-printf '#include <minix/ipc.h>\n#include "layout.h"\nmessage native_message;\n' > "$work/ipc32.c"
-"${CC:-cc}" -m32 -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
-    -DTEST_BITS=32 -D__minix -D__NetBSD__ -D_MINIX -I"$work/include" \
-    -Iminix/include -Iinclude -Isys -c "$work/ipc32.c" -o "$work/ipc32.o"
-"${READELF:-readelf}" -h "$work/ipc32.o" | grep -Eq 'Class:[[:space:]]+ELF32'
-echo 'Complete i386 IPC header compiled'
 # Compile the production consumers of the newly ported VFS/VM payloads
 # with the existing i386 ABI. Mirror the installed NetBSD header aliases.
 for name in fcntl poll stdarg stdbool stdint syslog termios rmd160 sha1 sha2 md4 md5; do

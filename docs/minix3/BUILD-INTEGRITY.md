@@ -307,3 +307,15 @@ The real full i386 header compiles, and the real full AMD64 header fails
 at exactly five remaining oversized payloads and the total message-size
 assertion. Native Clang and whole-system tests are separate pending
 qualification; no runtime is claimed.
+
+The separate wide ABI candidate retains the same staged header inventory
+(699 ELF32/644 ELF64 regular files, 18 links per architecture) but the
+actual complete IPC header now compiles on both with 64-byte legacy and
+128-byte AMD64 messages. The actual production 256-payload census passes
+in each architecture's capacity. The wide native pathname and mount
+representations restore their full address and native length widths.
+The previous compact migration is preserved in its own draft. Actual
+i386 legacy copy assembly is byte-identical after preprocessing; guards
+reject compiling either hardcoded legacy copy under the wide ABI.
+Actual IPC consumer objects and pure host byte-preservation tests do
+not imply that the missing native trap, copy and service runtime exists.

@@ -71,7 +71,7 @@ pro x86_64 a build.sh zná dvojici amd64/x86_64, ale `sys/arch/amd64` chyběl
 a pojmenování MINIX toolchainu bylo pevně elf32. Převzaté části jsou vhodný
 základ, nikoli sestavitelný 64bitový port.
 
-IPC zpráva má výslovně definováno 64 B, hlavičku 8 B a payload 56 B.
+Legacy i386/ARM a kompaktní AMD64 používají 64 B (8 B hlavička, 56 B payload). Samostatný široký AMD64 experiment používá 128 B (8 B hlavička, 120 B payload).
 Statické kontroly nově ověřují také šířku a offset endpointu, typu zprávy
 a payloadu, beze změny stávajícího i386 ABI. Hostitelský test překládá **skutečné definice datových struktur**
 jako ELF32 i ELF64 objekty, bez běhu MINIXu či multilib knihoven:
@@ -82,14 +82,14 @@ jako ELF32 i ELF64 objekty, bez běhu MINIXu či multilib knihoven:
 | mess_3 | 56 B | 64 B |
 | mess_4 | 56 B | 56 B |
 | mess_7 | 56 B | 56 B |
-| mess_u64 | 56 B | 56 B |
+| mess_u64 | 56 B | 120 B (široké ABI) |
 | mess_9 | 56 B | 80 B |
 | mess_10 | 56 B | 56 B |
 | mess_vmmcp_reply | 56 B | 56 B |
 
 Následující odstavce zaznamenávají historické etapy. Současný produkční
-součet kontrol je 256/256 i386 a 251/256 AMD64 s pěti zbývajícími nadměrnými payloady; pathname a mount mají nové produkční rozložení.
-Návrhy zbývajících pěti náhradních rozložení nejsou aktivovány.
+součet kontrol je 256/256 i386 a 256/256 v širokém AMD64 experimentu; oddělený kompaktní experiment má 251/256.
+Zbývajících pět kompaktních rozložení stále čeká na migraci; varianty ABI se nemíchají.
 
 První dílčí migrace využívá původní rezervované místo v pěti strukturách
 pro nativní 64bitové ukazatele a typ long. Odlišné zarovnání je explicitní;
@@ -871,3 +871,40 @@ AMD64 hlavička stále odmítá pět zbývajících nadlimitních struktur
 (legacy 2/3/9, sysctl a lookup) a velikost celé zprávy. Neproběhlo
 spuštění nativního mountu, operace souborového systému, změna oprávnění
 ani běh služby AMD64. Nativní celý build a smíšené IPC nejsou hotové.
+
+### Paralelní široký experiment AMD64: zprávy 128 bajtů
+
+Tento samostatný návrh používá schválenou 128bajtovou IPC obálku
+nativního LP64 x86 (8 bajtů hlavičky, 120 bajtů dat). Původní i386/ARM
+zůstávají přesně na 64 bajtech. Kompaktní AMD64 se 64 bajty se
+vyvíjí v jiné větvi, v níž ještě zbývá pět migrací. Jde o nekompatibilní
+nativní ABI: oddělené sestavení, nikdy nemíchat jádro, služby a ovladače.
+
+Původní i386/ARM mají přísnou kontrolu každého 56bajtového payloadu.
+AMD64 kontroluje každou konkrétní strukturu proti limitu 120 bajtů,
+surový payload má přesně 120 a celá zpráva 128 bajtů, zarovnání
+16 bajtů a původní offsety 0/4/8. Asynchronní položka má offset zprávy
+16, velikost 80 na i386 a 144 na AMD64. Všech 256 skutečných typů je
+ověřeno s přesnými očekávanými velikostmi. Plný produkční header se
+přeloží pro obě architektury. Nadlimitní typ stále selže při kompilaci,
+v legacy ABI i příliš malý typ. Pathname a mount ve široké variantě
+uchovávají celé původní adresy, inline data a nativní délky.
+
+Při kontrole 342 přesných zdrojů jádra/libsys a 277 libc syscall a
+jádrových služeb byly identifikovány historické assemblerové kopie
+64 bajtů. Běžná produkční přiřazení C a výpočty kroků asynchronních
+položek používají skutečnou velikost typu. Oba existující legacy
+assemblerové kopírovací postupy jsou nově chráněny proti výběru
+širokého ABI; předzpracovaný i386 assembler se nezměnil.
+AMD64 potřebuje vlastní ověřené kopírování a zpracování výjimek.
+Osm skutečných společných klientů libc/libsys překládá obě architektury
+se zachováním importů reálných poskytovatelů IPC; odesílatelé pathname
+a mount též. Plný AMD64 VFS stále potřebuje nativní bootovací/systémové
+deklarace. Nativní IPC, mount, ovladače ani celé jádro se zde nespouštěly.
+
+Kopírování celé zprávy přenese 64→128 bajtů; asynchronní položka
+spotřebuje 80→144. Nelze z toho odvozovat dvojnásobný čas IPC.
+Obě varianty porovnáme až po skutečném bootu a spuštění stejných
+služeb: stejný hardware/VM a konfigurace, latence a propustnost
+IPC, asynchronní dávky, opakování a spotřeba paměti. Hostitelská
+kontrola zachování bajtů není výkonnostní benchmark nativního IPC.

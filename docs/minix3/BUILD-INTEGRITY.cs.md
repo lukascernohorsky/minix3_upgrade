@@ -286,3 +286,14 @@ Obě skutečné produkční struktury nyní plní nezměněný limit 56 bajtů.
 Úplná i386 hlavička se přeloží; úplná AMD64 hlavička odmítá přesně
 pět zbývajících nadměrných payloadů a velikost celé zprávy. Ověření
 nativním Clangem a celého systému je samostatné a zatím čeká.
+
+Samostatný široký kandidát zachovává stejnou sadu staged hlaviček
+(699 ELF32/644 ELF64 souborů, 18 odkazů na architekturu), ale celý
+produkční IPC header se již přeloží pro 64bajtové legacy a 128bajtové
+AMD64 zprávy. V obou modelech vyhoví všech 256 skutečných payloadů.
+Široká pathname a mount reprezentace zachovává plné adresy a délky.
+Předchozí kompaktní migrace zůstává v samostatném návrhu. Skutečný
+i386 kopírovací assembler je po předzpracování bajtově totožný;
+pojistky odmítají použít oba legacy postupy pro široké ABI.
+Překlady klientů a hostitelské kontroly bajtů nedokládají existenci
+chybějícího nativního trap, kopírování či běhu služeb.
