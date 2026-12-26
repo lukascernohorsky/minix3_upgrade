@@ -91,8 +91,8 @@ change for both `env_parse.o` and `sqrt_approx.o`.
 `sh releasetools/test_i386_libsys_helpers.sh /path/to/nbmake` compiles
 the actual two i386 production objects, checks the real header/object
 manifest and legacy typed function references, and requires the original
-environment-provider imports. No target execution is claimed. Full i386
-release qualification of this new candidate remains separate.
+environment-provider imports. No target execution is claimed for the focused check; the full release
+was subsequently qualified by CI #117.
 
 
 Full i386 CI #116 compiled and installed the release but checkflist
@@ -101,3 +101,11 @@ was absent from the minix-comp release list. The header now appears in
 the actual release-set inventory, and the early libsys helper regression
 checks every declared MINIX public header against that set exactly once.
 No release check is disabled and no header is removed.
+
+[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+passed all 19 jobs at `d09b02788905222dfb03b734664ea35222aa2b03`.
+The actual build log confirms both focused libsys helper regression
+checks and all five shared build-integrity checks before the release.
+Final acceptance and packaging passed. This is the current i386
+stable/master checkpoint; native FreeBSD and physical hardware remain
+separate qualifications.
