@@ -761,3 +761,30 @@ zdrojů hostitelským GCC prošel všech šestnáct objektů; před opravou
 prošla i386 a amd64 selhala na machine/profile.h. Kvalifikace nativním
 cílovým Clangem je samostatná. Nejde o kvalifikaci profilování,
 konečného spustitelného souboru ani jeho běhu v MINIXu.
+
+### Produkční instalace veřejných hlaviček a další závislost libc
+
+Obě architektury nyní používají skutečné recepty NBMake `includes`
+pro vybrané architekturní hlavičky, sdílené x86 a sys hlavičky a
+rekurzivní strom MINIX/veřejných/společných hlaviček do oddělených
+dočasných DESTDIR. Hostitelská instalace provádí skutečné kopírování
+souborů a čtení odkazů, nejde o konečný instalační toolchain release.
+Kontrola provede instalaci dvakrát a porovná přesné soubory a cíle
+symbolických odkazů s vyhodnocenými produkčními manifesty.
+
+Lokálně ověřeno **645 běžných hlaviček i386 a 589 amd64** a
+**17 odkazů pro každou architekturu**. Typovaný běžný klient byl
+přeložen pouze proti instalovaným hlavičkám a builtin hlavičkám
+překladače, bez fallbacku do zdrojového stromu. Zděděný odkaz
+sys/soundcard.h je zaznamenán, jeho cíl v této části není přítomen;
+ostatní kontrolované odkazy se vyřeší uvnitř stagingu. Nativní Clang
+se ověřuje samostatně. Nejde o kompletní sysroot, IPC ani celou libc.
+
+Další povinná knihovna skutečného grafu je libmthread (před libc,
+vedle libsys). Pokus o skutečný NBMake překlad archivu odhalil dvě
+překážky: hostitelský GCC hlásí při přísné kontrole prototypů zděděnou
+deklaraci makecontext v ucontext.h pro obě architektury; pro amd64 navíc
+došlo na explicitní chybu Unsupported platform v mthread_thread_init
+a mthread_thread_reset. Diagnostiky nebyly potlačeny. Před plným
+sestavením zbývá dokončit nativní správu kontextu vláken a systémové
+rozhraní a provést samostatnou kvalifikaci. Chování i386 se nezměnilo.

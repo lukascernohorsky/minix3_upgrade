@@ -1,0 +1,146 @@
+#!/bin/sh
+# Use production includes/install recipes to stage shared public headers.
+# This is a partial sysroot, not the complete release or an IPC test.
+set -eu
+[ "$#" -eq 1 ] || [ "$#" -eq 2 ] || {
+    echo "usage: $0 NBMAKE [--host-check]" >&2; exit 2
+}
+nbmake=$(command -v "$1")
+case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
+cd "$(dirname "$0")/.."; root=$PWD
+. "$root/releasetools/x86-native-archive-tools.sh"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+export LC_ALL=C
+x86_archive_mode
+if [ "$#" -eq 2 ]; then
+    [ "$2" = --host-check ] && [ "$native_archive" = no ] || exit 2
+    label='host-model GCC'
+else
+    [ "$native_archive" = yes ] || exit 2
+    label='actual MINIX Clang'
+fi
+# Host install tools are used only inside a fresh disposable DESTDIR.
+# GNU stat lacks the BSD -qf %Y form; readlink is the equivalent operation
+# for a symlink. Do not ignore its actual failure or synthesize a target.
+cat > "$work/stat-link" <<'STAT'
+#!/bin/sh
+[ "$#" -eq 3 ] && [ "$1" = -qf ] && [ "$2" = %Y ] || exit 2
+exec readlink "$3"
+STAT
+chmod +x "$work/stat-link"
+owner=$(id -un); group=$(id -gn)
+for bits in 32 64; do
+    case "$bits" in
+      32) machine=i386; arch=i386; machdesc='Intel 80386';;
+      64) machine=amd64; arch=x86_64; machdesc='Advanced Micro Devices X86-64';;
+    esac
+    x86_archive_model
+    dest="$work/dest$bits"; obj="$work/obj$bits"
+    mkdir -p "$obj" "$dest/usr/include"
+    inc="$dest/usr/include"
+    # Directories normally created by do-distrib-dirs; private to this stage.
+    for dir in arpa protocols rpcsvc ssp prop ppath; do mkdir "$inc/$dir"; done
+    makeinc()
+    {
+        directory=$1; shift
+        MAKESYSPATH="$root/share/mk" "$nbmake" -m "$root/share/mk" -C "$root/$directory" \
+            MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+            _SRC_TOP_OBJ_="$obj" DESTDIR="$dest" MAKECONF=/dev/null USETOOLS=no \
+            MKUNPRIVED=no BINOWN="$owner" BINGRP="$group" \
+            INSTALL_FILE=install "INSTALL_DIR=install -d" "INSTALL_SYMLINK=ln -s" \
+            TOOL_STAT="$work/stat-link" "$@"
+    }
+    # The leaf recipes install the actual header contents and public links.
+    # The include root also recursively invokes the MINIX and common trees.
+    for pass in first repeat; do
+        logfile="$work/install.$bits.$pass.log"; : > "$logfile"
+        for dir in "sys/arch/$machine/include" sys/arch/x86/include sys/sys; do
+            makeinc "$dir" includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
+        done
+        makeinc sys/arch incinstall >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
+        makeinc include includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
+    done
+
+    # Assert every file against the actual evaluated leaf manifests, not a
+    # hand-selected header sample or assumed total. No source include fallback.
+    : > "$work/files"; : > "$work/links"
+    for dir in "sys/arch/$machine/include" sys/arch/x86/include sys/sys include \
+        minix/include "minix/include/arch/$arch/include" minix/include/ddekit \
+        minix/include/ddekit/minix minix/include/libdde minix/include/minix \
+        minix/include/net minix/include/net/gen minix/include/sys \
+        common/include/prop common/include/ppath; do
+        destination=$(makeinc "$dir" -V '${INCSDIR}')
+        case "$destination" in /usr/include|/usr/include/*) ;; *) exit 1;; esac
+        makeinc "$dir" -V '${INCS}' > "$work/raw"
+        for file in $(cat "$work/raw"); do
+            target="$destination/$file"
+            test -f "$dest$target" && test ! -L "$dest$target"
+            cmp "$root/$dir/$file" "$dest$target"
+            printf '%s\n' "$target" >> "$work/files"
+        done
+    done
+    for dir in sys/sys sys/arch; do
+        makeinc "$dir" -V '${INCSYMLINKS}' > "$work/raw"
+        set -- $(cat "$work/raw")
+        while [ "$#" -gt 0 ]; do
+            [ "$#" -ge 2 ] || exit 1
+            source=$1; target=$2; shift 2
+            case "$target" in /usr/include/*) ;; *) exit 1;; esac
+            test -L "$dest$target"
+            test "$(readlink "$dest$target")" = "$source"
+            # soundcard.h is outside this staged subset. Its
+            # inherited alias is recorded, not claimed as a complete header.
+            case "$target" in /usr/include/sys/soundcard.h) ;; *)
+                test -e "$dest$target";;
+            esac
+            printf '%s\n' "$target" >> "$work/links"
+        done
+    done
+    for kind in files links; do
+        case "$kind" in files) type=f;; links) type=l;; esac
+        sort -u "$work/$kind" > "$work/expected"
+        (cd "$dest"; find usr/include -type "$type" -print) > "$work/raw"
+        sed 's@^@/@' "$work/raw" | sort > "$work/actual"
+        cmp "$work/expected" "$work/actual"
+        printf 'ELF%s installed %s: %s\n' "$bits" "$kind" "$(wc -l < "$work/actual" | tr -d ' ')"
+    done
+    cat > "$work/client.c" <<'CLIENT'
+#include <stdint.h>
+#include <stddef.h>
+#include <sys/types.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <locale.h>
+#include <machine/archconst.h>
+_Static_assert(sizeof(void *) == EXPECTED_WIDTH, "pointer");
+_Static_assert(sizeof(size_t) == EXPECTED_WIDTH, "size_t");
+_Static_assert(sizeof(uintptr_t) == EXPECTED_WIDTH, "uintptr_t");
+_Static_assert(sizeof(off_t) == 8, "off_t");
+size_t ordinary_copy(char *out, const char *in, size_t size);
+size_t ordinary_copy(char *out, const char *in, size_t size)
+{
+    return strlcpy(out, in, size);
+}
+CLIENT
+    x86_archive_compile -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        "-DEXPECTED_WIDTH=$((bits/8))" -nostdinc "-I$inc" -isystem "$builtin" \
+        -std=gnu99 -Wall -Wextra -Werror -fno-builtin \
+        -c "$work/client.c" -o "$work/client.$bits.o"
+    "${READELF:-readelf}" -h "$work/client.$bits.o" > "$work/elf"
+    awk -v class="ELF$bits" -v mach="$machdesc" '
+        /Class:/ {classes++; if($NF!=class) bad=1}
+        /Machine:/ {machines++; sub(/^.*Machine:[[:space:]]*/, ""); if($0!=mach) bad=1}
+        /Type:/ {types++; if($2!="REL") bad=1}
+        END{exit bad || classes!=1 || machines!=1 || types!=1}
+    ' "$work/elf"
+    "${NM:-nm}" -u -P "$work/client.$bits.o" > "$work/imports"
+    awk '$1=="strlcpy" && $2=="U"{ok=1} END{exit !ok}' "$work/imports"
+    echo "PASS: $label ELF$bits ordinary client from actual installed public header subset (no source fallback)"
+done

@@ -741,3 +741,31 @@ source-model lane passes all sixteen objects; before the include fix
 i386 passed and AMD64 failed on missing machine/profile.h. Native target
 Clang qualification is separate. This does not qualify profiling, the
 final startup executable link or actual execution on MINIX.
+
+### Production public-header staging and next libc prerequisite
+
+Both models now run actual NBMake `includes` recipes for the selected
+architecture headers, shared x86 and sys headers, and the recursive
+MINIX/public/common include tree in independent disposable DESTDIRs.
+The host installation adapter performs real file installs and symlink
+queries; it is not the final release installation toolchain. The check
+repeats the installation and verifies exact installed files and symlink
+targets against the evaluated production manifests.
+
+The host-model runs verified **645 i386 and 589 AMD64 regular headers**
+and **17 links per architecture**, then compiled an ordinary typed
+consumer using only the staged headers and compiler builtin headers.
+The inherited sys/soundcard.h link is recorded but its target is not in
+this subset. Other tested links resolve inside the stage. Native target
+Clang validation is separate. This does not claim a complete sysroot,
+the IPC interface or full libc installation.
+
+The next required library in the real release graph is libmthread
+(before libc; alongside libsys). A fresh NBMake archive attempt on
+actual tracked sources exposed two blockers: host GCC's strict prototype
+diagnostic for the inherited makecontext declaration in ucontext.h
+(both models), and explicit unsupported-platform errors in AMD64
+mthread_thread_init and mthread_thread_reset. Neither diagnostic was
+suppressed. Native thread stack/context support and the system interface
+must be completed and independently qualified before attempting a full
+library or release build. No i386 thread behavior was changed.
