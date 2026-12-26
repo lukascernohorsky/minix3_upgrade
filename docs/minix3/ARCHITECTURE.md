@@ -960,3 +960,10 @@ The kernel implementations and clients share the real typed contracts;
 legacy callers retain their old layout. Native VM/kernel activation and
 live-update execution still require the native process and trap backend.
 All 117 native libsys production units now compile under both profiles.
+
+The native MIB process view now consumes the actual common kernel
+accounting snapshot, with a precise record size and copied public fields.
+This decouples process reporting from saved-register and segment-frame
+layout without narrowing process counters or replacing the kernel.
+46 of 47 real native service sources now compile. The remaining VFS
+core-dump source still requires the actual native saved-register contract.

@@ -926,3 +926,8 @@ odstranily poslední dva blokátory překladu libsys. Původní ABI zůstává.
 Všech 117 produkčních objektů AMD64 libsys se překládá v obou profilech;
 nativní kernel, VM a provedení live-update stále potřebují procesní a
 trap backend.
+
+Nativní MIB získává skutečný společný účetní záznam kernelu se striktní
+velikostí a veřejnými poli, nikoli celý interní procesní rámec. Nyní
+se překládá 46/47 skutečných zdrojů služeb AMD64. Poslední VFS core dump
+stále vyžaduje autentické nativní uložené registry.

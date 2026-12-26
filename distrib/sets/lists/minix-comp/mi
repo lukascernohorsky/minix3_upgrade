@@ -1249,6 +1249,8 @@
 ./usr/include/minix/paths.h                             minix-comp
 ./usr/include/minix/portio.h                            minix-comp
 ./usr/include/minix/priv.h                              minix-comp
+./usr/include/minix/proc_snapshot.h		minix-comp
+./usr/include/minix/proc_status.h		minix-comp
 ./usr/include/minix/procfs.h                            minix-comp
 ./usr/include/minix/profile.h                           minix-comp
 ./usr/include/minix/queryparam.h                        minix-comp      obsolete

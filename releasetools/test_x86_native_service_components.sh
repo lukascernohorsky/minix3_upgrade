@@ -123,7 +123,6 @@ for bits in 32 64; do
             missing=
             case "$src" in
                 minix/servers/vfs/coredump.c) missing=stackframe.h;;
-                minix/servers/mib/proc.c) missing=archtypes.h;;
             esac
             if [ -n "$missing" ]; then
                 test ! -e "$inc/machine/$missing" || {
@@ -144,7 +143,7 @@ for bits in 32 64; do
         grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
         count=$((count+1))
     done < "$work/sources"
-    case "$bits" in 32) test "$count:$blocked" = 47:0;; 64) test "$count:$blocked" = 45:2;; esac
+    case "$bits" in 32) test "$count:$blocked" = 47:0;; 64) test "$count:$blocked" = 46:1;; esac
     x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -nostdinc \
         -I"$inc" -isystem "$builtin" -ffreestanding -fno-builtin -std=gnu99 \
         -Wall -Wextra -Werror -Iminix -Ilib/libc/include \
@@ -164,3 +163,5 @@ sh "$root/releasetools/test_x86_native_libexec.sh" "$headers"
 sh "$root/releasetools/test_x86_native_vmctl_wire.sh" "$headers"
 
 sh "$root/releasetools/test_x86_native_sef_state.sh" "$headers"
+
+sh "$root/releasetools/test_x86_native_proc_snapshot.sh" "$headers"

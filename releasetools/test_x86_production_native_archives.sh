@@ -60,9 +60,11 @@ run releasetools/test_x86_native_text_archives.sh "$nbmake" "$work/string" "$wor
 run releasetools/test_x86_native_ordinary_programs.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
 cat "$log"
 test "$(grep -Fxc 'PASS: actual MINIX Clang actual independent 56/120 AMD64 SDKs, wrong SDK rejection and unchanged i386 profile' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual VFS/fsdriver/MIB 45/47 objects; 2 named native dependencies' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual VFS/fsdriver/MIB 45/47 objects; 2 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual VFS/fsdriver/MIB 46/47 objects; 1 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual VFS/fsdriver/MIB 46/47 objects; 1 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF32 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF32 real kernel process snapshot exporter and ELF64 typed GETINFO client; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF32 real kernel process snapshot exporter and ELF64 typed GETINFO client; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual SEF state and GETINFO callers; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual SEF state and GETINFO callers; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1

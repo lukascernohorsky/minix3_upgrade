@@ -6,13 +6,21 @@
 #include <sys/exec.h>
 #include <minix/sysinfo.h>
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+#include <minix/proc_snapshot.h>
+typedef struct minix_proc_snapshot ixfer_proc_t;
+#define RTS_ISSET(p, f) (((p)->p_rts_flags & (f)) == (f))
+#define proc_is_runnable(p) ((p)->p_rts_flags == 0)
+#define P_BLOCKEDON(p) ((p)->p_blocked_on)
+#else
 #include <machine/archtypes.h>
 #include "kernel/proc.h"
+typedef struct proc ixfer_proc_t;
+#endif
 #include "servers/pm/mproc.h"
 #include "servers/vfs/const.h"
 #include "servers/vfs/fproc.h"
 
-typedef struct proc ixfer_proc_t;
 typedef struct mproc ixfer_mproc_t;
 
 static ixfer_proc_t proc_tab[NR_TASKS + NR_PROCS];
@@ -72,7 +80,12 @@ update_tables(void)
 	tabs_valid = FALSE;
 
 	/* Retrieve and check the kernel process table. */
-	if ((r = sys_getproctab(proc_tab)) != OK) {
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	r = sys_getproc_snapshot(proc_tab, sizeof(proc_tab));
+#else
+	r = sys_getproctab(proc_tab);
+#endif
+	if (r != OK) {
 		printf("MIB: unable to obtain kernel process table (%d)\n", r);
 
 		return FALSE;
@@ -227,7 +240,7 @@ get_lwp_stat(int mslot, uint64_t * wcptr, char * wmptr, size_t wmsz,
 {
 	struct mproc *mp;
 	struct fproc_light *fp;
-	struct proc *kp;
+	ixfer_proc_t *kp;
 	const char *wmesg;
 	uint64_t wchan;
 	endpoint_t endpt;
@@ -398,7 +411,7 @@ get_lwp_stat(int mslot, uint64_t * wcptr, char * wmptr, size_t wmsz,
 static void
 fill_lwp_common(struct kinfo_lwp * l, int kslot, uint32_t * estcpu)
 {
-	struct proc *kp;
+	ixfer_proc_t *kp;
 	struct timeval tv;
 	clock_t uptime;
 	uint32_t hz;
@@ -602,7 +615,7 @@ fill_proc2_common(struct kinfo_proc2 * p, int kslot)
 {
 	struct vm_usage_info vui;
 	struct timeval tv;
-	struct proc *kp;
+	ixfer_proc_t *kp;
 	struct kinfo_lwp l;
 
 	kp = &proc_tab[kslot];
@@ -1218,7 +1231,7 @@ mib_minix_proc_data(struct mib_call * call, struct mib_node * node __unused,
 	struct mib_oldp * oldp, struct mib_newp * newp __unused)
 {
 	struct minix_proc_data mpd;
-	struct proc *kp;
+	ixfer_proc_t *kp;
 	int kslot, mslot = 0;
 	unsigned int mflags;
 	pid_t pid;

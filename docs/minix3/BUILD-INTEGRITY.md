@@ -411,3 +411,18 @@ completely: i386 135/135, AMD64 117/117 in both IPC profiles. Host
 fixtures exercise the production callers and shared VMCTL encoder
 with recorded values above 4 GiB and error paths, not real system calls,
 VM activation, live update or native kernel execution.
+
+MIB native process accounting now uses a real narrow GETINFO snapshot.
+The common exporter copies only actual process status, accounting,
+endpoint and name fields, including the actual blocked-on calculation;
+no saved registers, page tables, private kernel pointers or padding.
+The kernel source provides the new native GET_PROC_SNAPSHOT request
+with an exact output-size check and the existing VM-aware copy path.
+Historical i386 GET_PROCTAB and its ABI remain unchanged. The actual
+legacy kernel-type exporter compiles, and the native client fixture
+checks full-width counters, signed endpoints, records and error paths.
+The target service manifest is now 47/47 ELF32 and 46/47 ELF64 in both
+IPC configurations. The only remaining translation unit is VFS coredump,
+dependent on the authentic native saved-register frame. The staged
+SDK inventory is 707/653 headers plus 18 links; no native kernel
+execution, trap, process snapshot runtime or full boot is claimed.

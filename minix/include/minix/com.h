@@ -342,6 +342,7 @@
 #   define GET_CPUTICKS	  25	/* get per-state ticks for a cpu */
 #   define GET_NCPUONLINE 26	/* number of CPUs ready to run */
 #   define GET_PRIV_STATE_TABLE 27 /* get only the live-update state address */
+#   define GET_PROC_SNAPSHOT 28 /* read-only process accounting record table */
 
 /* Subfunctions for SYS_PRIVCTL */
 #define SYS_PRIV_ALLOW		1	/* Allow process to run */

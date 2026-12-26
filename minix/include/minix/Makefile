@@ -40,7 +40,7 @@ INCS+=	acpi.h addr_types.h audio_fw.h bitmap.h \
 	ioctl.h ipc.h ipc_filter.h ipc_mount.h ipc_path.h ipc_payload.h ipc_wire.h ipcconst.h \
 	keymap.h log.h mbr_partition.h mmio.h mthread.h minlib.h \
 	netdriver.h optset.h padconf.h partition.h portio.h \
-	priv.h procfs.h profile.h \
+	priv.h proc_snapshot.h proc_status.h procfs.h profile.h \
 	rmib.h rs.h safecopies.h sched.h sef.h service.h service_timer_helpers.h sffs.h \
 	sockdriver.h sockevent.h sound.h spin.h \
 	sys_config.h sysctl.h sysinfo.h \

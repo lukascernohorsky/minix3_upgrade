@@ -355,3 +355,13 @@ závislý záznam. Opaque adresa odpovídá nativní šířce. Nyní se překlá
 135/135 i386 a 117/117 AMD64 objektů libsys v obou IPC profilech;
 zkoušky skutečných klientů a společného kodéru pracují s metadaty nad
 4 GiB bez běhu nativního jádra, mapování či live-update.
+
+Nativní MIB používá skutečný užší účetní záznam procesu přes GETINFO.
+Společný kernelový exportér kopíruje skutečný stav, endpointy, čítače,
+jméno a výsledek blocked-on, bez registrů, stránek či kernelových
+ukazatelů. Požadavek kontroluje přesnou velikost a používá původní
+kopírovací cestu; klasické GET_PROCTAB na i386 se nemění. Překládá se
+skutečný exportér s existujícím kernelovým typem i386 a nativní klient
+ověřuje plné čítače, endpointy, záznamy a chyby. Graf služeb je 47/47
+ELF32 a 46/47 ELF64 v obou IPC profilech, SDK 707/653 + 18 odkazů.
+Zbývá core dump a autentický nativní rámec registrů; boot ještě ne.

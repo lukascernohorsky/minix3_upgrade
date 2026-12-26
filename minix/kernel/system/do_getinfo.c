@@ -19,6 +19,7 @@
 #include <string.h>
 
 #include "kernel/system.h"
+#include "kernel/proc_snapshot_export.h"
 
 
 #if USE_GETINFO
@@ -110,6 +111,21 @@ int do_getinfo(struct proc * caller, message * m_ptr)
         src_vir = (vir_bytes) irq_hooks;
         break;
     }
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    case GET_PROC_SNAPSHOT: {
+        static struct minix_proc_snapshot snapshot[NR_PROCS + NR_TASKS];
+        unsigned int i;
+        if (m_ptr->m_lsys_krn_sys_getinfo.val_len <= 0 ||
+            (size_t)m_ptr->m_lsys_krn_sys_getinfo.val_len != sizeof(snapshot))
+            return E2BIG;
+        update_idle_time();
+        for (i = 0; i < NR_PROCS + NR_TASKS; i++)
+            minix_proc_snapshot_export(&snapshot[i], &proc[i]);
+        length = sizeof(snapshot);
+        src_vir = (vir_bytes)snapshot;
+        break;
+    }
+#endif
     case GET_PROCTAB: {
 	update_idle_time();
         length = sizeof(struct proc) * (NR_PROCS + NR_TASKS);
