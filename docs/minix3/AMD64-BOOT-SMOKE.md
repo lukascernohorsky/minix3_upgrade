@@ -1297,4 +1297,21 @@ demand-linked client with no external target imports, including the
 two independent missing-library controls. The native lane now requires
 30 markers across 715 real compiled objects (356 ELF32 and 359 ELF64).
 No native time or SDK client is executed; the separate host tests remain.
-This expanded native stage awaits hosted CI.
+The actual [native Clang CI #25](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51867917089)
+passed all 30 distinct markers on the exact candidate tree, including
+the two relocated SDK consumers and missing-library controls.
+The full component archive still has 36 external imports per model.
+
+The next stage builds the entire production static `libm.a` through its
+own Makefile and bsd.lib.mk with the same target Clang and matching
+MINIX binutils. It requires the complete 317-member manifest for each
+data model, actual compile commands, ELF class and machine, and
+byte-identical archive members. An ordinary typed math client demand
+links through the new libm and the previously checked numeric and
+compiler-rt archives, checks expected providers and zero remaining
+imports; omission of libm must retain the eight math imports.
+The two math archives overlap in component coverage with the existing
+SDK (for example fenv), so their 634 members are not 634 new unique
+sources. Local manifest-only checks passed; the actual native build
+awaits hosted CI. Native objects are not executed, and the full OS
+release gate stays closed.

@@ -1219,4 +1219,20 @@ archiverem a linkerem; pro oba ELF modely se vyžaduje shoda bajtů
 cílových závislostí i dvě nezávislé kontroly chybějících knihoven.
 Nativní workflow vyžaduje 30 markerů pro 715 skutečných objektů
 (356 ELF32 a 359 ELF64). Nativní časový ani SDK klient se nespouští,
-oddělené hostitelské testy zůstávají. Rozšířená etapa čeká na CI.
+oddělené hostitelské testy zůstávají. Skutečné [CI nativního Clangu #25](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51867917089)
+prošlo všech 30 markerů na přesném stromu kandidáta, včetně obou
+přemístěných SDK klientů a kontrol chybějících knihoven.
+V úplném komponentním archivu zůstává 36 externích závislostí na model.
+
+Další etapa sestavuje celé produkční statické `libm.a` přes jeho vlastní
+Makefile a bsd.lib.mk stejným cílovým Clangem a MINIX binutils.
+Pro každý model požaduje kompletní manifest 317 členů, skutečné
+překlady, ELF třídu a stroj a bajtovou shodu archivních členů.
+Běžný typovaný matematický klient se linkuje s touto libm a dříve
+ověřenými archivy numeric a compiler-rt; kontroluje očekávané
+symboly a nulové zbývající importy. Vynechání libm musí zachovat
+osm matematických importů. Oba matematické archivy se částečně
+překrývají s dosavadním SDK (například fenv); 634 členů tedy
+neznamená 634 nových jedinečných zdrojů. Lokální kontrola manifestů
+prošla, skutečné nativní sestavení čeká na CI. Cílové objekty se
+nespouštějí a brána plného sestavení OS zůstává uzavřena.

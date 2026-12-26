@@ -28,6 +28,7 @@ run releasetools/test_x86_native_numeric_manifest.sh "$nbmake" "$work/string" "$
 run releasetools/test_x86_native_locale_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" "$work/numeric" "$work/locale"
 run releasetools/test_x86_native_time_manifest.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
 run releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
+run releasetools/test_x86_native_libm_archive.sh "$nbmake" "$work/runtime" "$work/numeric"
 cat "$log"
 for bits in 32 64; do
     for component in 'arithmetic and stdlib archives' 'narrow and wide string archive' \
@@ -46,7 +47,9 @@ for bits in 32 64; do
         "PASS: ELF$bits production ordinary utility component (18 objects)" \
         "PASS: ELF$bits relocated component SDK preserves $libc_count libc, $runtime_count runtime and 1 math members" \
         "PASS: ELF$bits demand-linked SDK client closed without target OS imports" \
-        "PASS: ELF$bits static SDK closure detects both missing library controls"; do
+        "PASS: ELF$bits static SDK closure detects both missing library controls" \
+        "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production libm archive (317 objects)" \
+        "PASS: ELF$bits full libm demand client closes through actual numeric and compiler-rt archives; missing-libm control detected"; do
         test "$(grep -Fxc "$marker" "$log")" -eq 1
     done
 done
@@ -59,4 +62,4 @@ if grep -F 'PASS: host-ABI' "$log"; then
 fi
 # Every archive has an exact checked manifest and target ELF model.
 echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
-echo 'PASS: all thirty native production component, dependency-link and SDK qualification markers (715 objects)'
+echo 'PASS: all thirty-four native production component, dependency-link, SDK and full libm qualification markers (715 component objects plus two 317-member libm archives)'
