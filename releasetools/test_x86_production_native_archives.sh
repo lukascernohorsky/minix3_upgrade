@@ -51,6 +51,7 @@ for bits in 32 64; do
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production terminfo archive and staged-header demand link (OS imports retained)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libcurses archive (92 objects) and terminfo-linked staged client" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libl archive (2 objects), libfl alias manifest and lexer import" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits production lexer main uses hosted mode with strict prototypes" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libedit archive (25 objects) and staged-client demand link" "$log")" -eq 1
     for marker in \
         "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production CSU all (8 objects; unresolved profiling imports retained)" \

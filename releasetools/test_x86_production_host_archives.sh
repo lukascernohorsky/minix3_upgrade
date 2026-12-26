@@ -75,6 +75,7 @@ for bits in 32 64; do
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production terminfo archive and staged-header demand link (OS imports retained)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production libcurses archive (92 objects) and terminfo-linked staged client" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production libl archive (2 objects), libfl alias manifest and lexer import" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits production lexer main uses hosted mode with strict prototypes" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits production libedit 25-object manifest and six generated headers (host GCC archive not qualified)" "$log")" -eq 1
 done
 test "$(grep -Fxc "PASS: host-ABI ELF64 pure production integer square root at all 65535 square boundaries" "$log")" -eq 1

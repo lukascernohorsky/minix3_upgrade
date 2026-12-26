@@ -82,6 +82,13 @@ archive is required by the actual MINIX Clang CI lane. Its GCC warning
 profile still reports inherited signed-conversion diagnostics, not
 silently disabled here. No target execution is claimed.
 
+Native Clang CI #37 confirmed the ELF32 terminfo and curses archives but
+failed compiling the lex library entry point `main` because the test
+selected freestanding C. The lex test now selects the hosted compiler
+mode used by ordinary userland, checks `__STDC_HOSTED__ == 1` and the real
+compile flags, and retains strict prototype diagnostics. Production
+lex source is unchanged; native requalification is required.
+
 The install-header stage now covers the actual device and terminal
 library public header manifests (666 ELF32 and 610 ELF64 files, 18
 relative links each), including the readline history alias. The MINIX

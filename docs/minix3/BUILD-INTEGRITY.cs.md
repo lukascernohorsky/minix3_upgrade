@@ -79,6 +79,13 @@ skutečně generovaných hlaviček; celý archiv vyžaduje nativní CI MINIX
 Clang. Hostitelský GCC stále hlásí zděděné diagnostiky znaménkových
 konverzí a nejsou potlačeny. Žádné cílové programy se nespouštějí.
 
+Nativní Clang CI #37 potvrdilo archivy terminfo a curses pro ELF32,
+ale překlad lex `main` selhal kvůli režimu freestanding v testu.
+Test lex nyní používá hosted C jako běžný userland, ověří
+`__STDC_HOSTED__ == 1` i skutečné parametry překladu a zachovává
+přísnou kontrolu prototypů. Produkční zdroj lex se nemění;
+je nutné nové nativní ověření.
+
 Instalační fáze nyní pokrývá skutečné manifesty veřejných hlaviček zařízení
 a terminálových knihoven (666 souborů ELF32, 610 ELF64, 18 relativních
 odkazů na každou architekturu), včetně aliasu readline history.

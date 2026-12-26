@@ -79,11 +79,12 @@ for bits in 32 64; do
     else
         label='host-model GCC'; active_cc=gcc; target_objcopy=objcopy; model_cc="$model_cc -m$bits"
     fi
+    language_mode=-ffreestanding
     termmake()
     {
         MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" \
             CPPFLAGS="-I$inc -isystem $builtin" \
-            CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Werror -O2" \
+            CFLAGS="$model_flags $language_mode -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Werror -O2" \
             "$nbmake" -m "$root/share/mk" -C "$root/$component_dir" \
             MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
             _SRC_TOP_OBJ_="$obj" TOOLDIR="$tooldir" USETOOLS=no MKUNPRIVED=yes MAKECONF=/dev/null \
@@ -211,7 +212,19 @@ CLIENT
     echo "PASS: $label ELF$bits complete production libcurses archive (92 objects) and terminfo-linked staged client"
 
     component_dir=external/bsd/flex/lib; obj="$work/lex$bits"; mkdir "$obj"
+    # libl includes the ordinary program entry point main(), not a
+    # freestanding kernel entry. Match the hosted userland compiler mode
+    # while retaining the actual target, staged headers and strict warnings.
+    language_mode=
+    x86_archive_compile -fno-builtin -dM -E -x c /dev/null > "$work/hosted-macros"
+    grep -Fx "#define __STDC_HOSTED__ 1" "$work/hosted-macros" >/dev/null
     build_component libl.a 2
+    # Check that the actual production compile used that choice.
+    grep -F 'libmain.c' "$work/target.log" > "$work/main-compile"
+    grep -F -- '-Wmissing-prototypes' "$work/main-compile" >/dev/null
+    if grep -F -- '-ffreestanding' "$work/main-compile" >/dev/null; then exit 1; fi
+    echo "PASS: $label ELF$bits production lexer main uses hosted mode with strict prototypes"
+    language_mode=-ffreestanding
     termmake -V '${LINKS}' > "$work/raw"
     grep -Eq '/libl\.a[[:space:]]+[^ ]*/libfl\.a' "$work/raw"
     "$target_ld" -m "$emulation" -r --whole-archive "$obj/libl.a" --no-whole-archive -o "$work/linked.o"
