@@ -9,6 +9,51 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 lib=minix/lib/libvirtio
+sh releasetools/virtio_core_inventory.sh "$lib" > "$tmp/sources"
+mkdir "$tmp/fixture"
+cp "$lib/Makefile" "$tmp/fixture/Makefile"
+while IFS= read -r name; do : > "$tmp/fixture/$name"; done < "$tmp/sources"
+sh releasetools/virtio_core_inventory.sh "$tmp/fixture" > "$tmp/fixture-list"
+cmp "$tmp/sources" "$tmp/fixture-list"
+missing=$(sed -n 1p "$tmp/sources")
+rm "$tmp/fixture/$missing"
+if sh releasetools/virtio_core_inventory.sh "$tmp/fixture" > "$tmp/reject" 2>&1; then
+    echo "Missing source was accepted" >&2; exit 1
+fi
+: > "$tmp/fixture/$missing"
+: > "$tmp/fixture/virtio_extra_core.c"
+if sh releasetools/virtio_core_inventory.sh "$tmp/fixture" > "$tmp/reject" 2>&1; then
+    echo "Unexpected source was accepted" >&2; exit 1
+fi
+rm "$tmp/fixture/virtio_extra_core.c"
+sed "s/$missing//" "$lib/Makefile" > "$tmp/fixture/Makefile"
+if sh releasetools/virtio_core_inventory.sh "$tmp/fixture" > "$tmp/reject" 2>&1; then
+    echo "Missing manifest provider was accepted" >&2; exit 1
+fi
+echo "PASS: exact 11 production VirtIO cores; missing manifest and missing/unexpected source rejected"
+
+verify_elf()
+{
+    object=$1; bits=$2; machine=$3
+    LC_ALL=C "${READELF:-readelf}" -h "$object" > "$tmp/elf.raw" || return 1
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$tmp/elf.raw" || return 1
+    grep -Eq "Machine:[[:space:]]+$machine$" "$tmp/elf.raw" || return 1
+    grep -Eq "Type:[[:space:]]+REL" "$tmp/elf.raw" || return 1
+}
+cat > "$tmp/readelf-failure" <<'ELF'
+#!/bin/sh
+printf "%s\n" "  Class: ELF32" "  Machine: Intel 80386" "  Type: REL"
+exit 7
+ELF
+chmod +x "$tmp/readelf-failure"
+if READELF="$tmp/readelf-failure" verify_elf ignored 32 "Intel 80386"; then
+    echo "Failed readelf command was accepted" >&2; exit 1
+fi
+echo "PASS: failed ELF metadata tool cannot report success"
+
+compiler_headers32=$("${CC:-cc}" -m32 -print-file-name=include)
+test -d "$compiler_headers32"
+
 
 mkdir "$tmp/machine"
 for dir in sys/arch/i386/include minix/include/arch/i386/include; do
@@ -51,20 +96,19 @@ for source in "$lib"/virtio_*_core.c; do
     name=${source##*/}
     # The i386 object uses actual MINIX target headers.
     "${CC:-cc}" -m32 -std=gnu99 -ffreestanding -fno-builtin \
+        -nostdinc -isystem "$compiler_headers32" \
         -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
         -I"$tmp" -Iminix/include -Iinclude -Isys -I"$lib" \
         -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes \
         -Wshadow -Werror -c "$source" -o "$tmp/$name.32.o"
-    LC_ALL=C "${READELF:-readelf}" -h "$tmp/$name.32.o" |
-        grep -Eq 'Class:[[:space:]]+ELF32'
+    verify_elf "$tmp/$name.32.o" 32 "Intel 80386"
 
     # This proves that the same source compiles on a host LP64 data model,
     # without pretending the separate MINIX amd64 header port is in i386.
     "${CC:-cc}" -m64 -std=c99 -ffreestanding -fno-builtin \
         -I"$lib" -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes \
         -Wshadow -Werror -pedantic -c "$source" -o "$tmp/$name.64.o"
-    LC_ALL=C "${READELF:-readelf}" -h "$tmp/$name.64.o" |
-        grep -Eq 'Class:[[:space:]]+ELF64'
+    verify_elf "$tmp/$name.64.o" 64 "Advanced Micro Devices X86-64"
     echo "$name: MINIX i386 ELF32 + host x86-64 ELF64"
     if [ -n "$header_ref" ]; then
         # Compiler-private headers only; no fallback to host libc headers.
@@ -75,10 +119,7 @@ for source in "$lib"/virtio_*_core.c; do
             -I"$tmp/headers64/include" -I"$tmp/headers64/sys" -I"$lib" \
             -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes \
             -Wshadow -Werror -c "$source" -o "$tmp/$name.target64.o"
-        LC_ALL=C "${READELF:-readelf}" -h "$tmp/$name.target64.o" |
-            grep -Eq 'Class:[[:space:]]+ELF64'
-        LC_ALL=C "${READELF:-readelf}" -h "$tmp/$name.target64.o" |
-            grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64'
+        verify_elf "$tmp/$name.target64.o" 64 "Advanced Micro Devices X86-64"
         echo "$name: MINIX amd64 target-header ELF64"
     fi
-done
+done < "$tmp/sources"
