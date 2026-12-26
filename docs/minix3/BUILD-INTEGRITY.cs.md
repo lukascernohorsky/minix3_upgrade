@@ -345,3 +345,13 @@ skutečný rozsah tabulky, třídu, stroj a rozsahy souboru; zachovává
 nativní velikost zbytku mapovaného segmentu. Hostitelská zkouška použije
 tabulku nad 512 B, velikost nad 4 GiB a callbacky bez skutečné alokace,
 mapování nebo spuštění cílového programu. Nejde o kvalifikaci bootu.
+
+VMCTL používá tři typované nativní záznamy po 56 B i v 128B obálce.
+Společný kernelový producent a skutečný libsys klient zachovávají celé
+adresy, délky, fyzický kořen a celočíselný endpoint. Původní ABI
+i386/ARM je zachováno. SEF AMD64 získává z existujícího kernelového
+GETINFO pouze skutečnou adresu tabulky stavu, nikoli celý strojově
+závislý záznam. Opaque adresa odpovídá nativní šířce. Nyní se překládá
+135/135 i386 a 117/117 AMD64 objektů libsys v obou IPC profilech;
+zkoušky skutečných klientů a společného kodéru pracují s metadaty nad
+4 GiB bez běhu nativního jádra, mapování či live-update.

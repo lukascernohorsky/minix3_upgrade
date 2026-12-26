@@ -129,6 +129,14 @@ int do_getinfo(struct proc * caller, message * m_ptr)
         src_vir = (vir_bytes) proc_addr(nr);
         break;
     }
+    case GET_PRIV_STATE_TABLE: {
+        nr_e = (m_ptr->m_lsys_krn_sys_getinfo.val_len2_e == SELF) ?
+            caller->p_endpoint : m_ptr->m_lsys_krn_sys_getinfo.val_len2_e;
+        if(!isokendpt(nr_e, &nr)) return EINVAL;
+        length = sizeof(priv_addr(nr_to_id(nr))->s_state_table);
+        src_vir = (vir_bytes) &priv_addr(nr_to_id(nr))->s_state_table;
+        break;
+    }
     case GET_PRIV: {
         nr_e = (m_ptr->m_lsys_krn_sys_getinfo.val_len2_e == SELF) ?
             caller->p_endpoint : m_ptr->m_lsys_krn_sys_getinfo.val_len2_e;

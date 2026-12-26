@@ -25,6 +25,60 @@
 #endif
 
 #include <minix/ipc_payload.h>
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+/* Native SYS_VMCTL requests and replies. The legacy generic m1/m2
+ * layout cannot carry a full-width address or an integer requestor.
+ * These records are valid in both native IPC envelope experiments. */
+typedef struct {
+	endpoint_t who;
+	int32_t param;
+	int32_t value;
+	uint32_t reserved;
+	phys_bytes ptroot;
+	void *address;
+	uint8_t padding[24];
+} mess_vmctl_request;
+_ASSERT_MSG_SIZE(mess_vmctl_request);
+
+typedef struct {
+	endpoint_t target;
+	int32_t flag;
+	endpoint_t source;
+	endpoint_t requestor;
+	vir_bytes addr;
+	vir_bytes length;
+	vir_bytes addr2;
+	uint8_t padding[16];
+} mess_vmctl_memreq;
+_ASSERT_MSG_SIZE(mess_vmctl_memreq);
+
+/* Encode the real common VMPTYPE_CHECK reply. The secondary range is
+ * absent for this request type. Keep requestor an endpoint, not a pointer. */
+static inline void
+minix_vmctl_pack_check(mess_vmctl_memreq *r, endpoint_t target,
+    vir_bytes addr, vir_bytes length, int flag, endpoint_t requestor,
+    endpoint_t no_source)
+{
+	size_t i;
+	r->target = target;
+	r->flag = flag;
+	r->source = no_source;
+	r->requestor = requestor;
+	r->addr = addr;
+	r->length = length;
+	r->addr2 = 0;
+	for (i = 0; i < sizeof(r->padding); i++) r->padding[i] = 0;
+}
+
+typedef struct {
+	phys_bytes addr;
+	phys_bytes length;
+	int32_t flags;
+	uint8_t padding[36];
+} mess_vmctl_physmap;
+_ASSERT_MSG_SIZE(mess_vmctl_physmap);
+#endif
+
 
 /* Keep the i386 layout exactly as published. Native LP64 uses the
  * formerly unused payload space for wider pointers/longs. These are native
@@ -3114,6 +3168,11 @@ typedef struct noxfer_message {
 
 		mess_1			m_m1;
 		mess_2			m_m2;
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+		mess_vmctl_request m_vmctl_request;
+		mess_vmctl_memreq m_vmctl_memreq;
+		mess_vmctl_physmap m_vmctl_physmap;
+#endif
 		mess_3			m_m3;
 		mess_4			m_m4;
 		mess_7			m_m7;

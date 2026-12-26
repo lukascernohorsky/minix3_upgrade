@@ -20,7 +20,7 @@ for bits in 32 64; do
     x86_archive_model
     case "$bits" in
       32) machine=i386; arch=i386; expected=135; expected_positive=135; machdesc='Intel 80386';;
-      64) machine=amd64; arch=x86_64; expected=117; expected_positive=115; machdesc='Advanced Micro Devices X86-64';;
+      64) machine=amd64; arch=x86_64; expected=117; expected_positive=117; machdesc='Advanced Micro Devices X86-64';;
     esac
     inc="$headers/ELF$bits"
     MAKESYSPATH="$root/share/mk" "$nbmake" -m "$root/share/mk" -C "$root/$dir" \
@@ -47,24 +47,13 @@ for bits in 32 64; do
             -nostdinc -I"$inc" -isystem "$builtin" -ffreestanding -fno-builtin \
             -std=gnu99 -Wformat -Werror -Iminix -Ilib/libc/include -I"$dir" \
             -c "$src" -o "$obj" > "$work/compile" 2>&1; then
-            if [ "$bits" = 64 ] && { [ "$name" = sef_st.c ] || [ "$name" = sys_vmctl.c ]; }; then
-                echo "Native prerequisite changed: $name; review source graph" >&2; exit 1
-            fi
             "${READELF:-readelf}" -h "$obj" > "$work/elf"
             grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
             grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
             grep -F "$machdesc" "$work/elf" >/dev/null
             count=$((count+1))
         else
-            [ "$bits" = 64 ] || { cat "$work/compile" >&2; exit 1; }
-            case "$name" in
-              sef_st.c) grep -F 'machine/archtypes.h' "$work/compile" >/dev/null || { cat "$work/compile" >&2; exit 1; };;
-              sys_vmctl.c) grep -Ei 'pointer.*integer|integer.*pointer|pointer-to-int-cast' "$work/compile" >/dev/null || { cat "$work/compile" >&2; exit 1; };;
-              *) cat "$work/compile" >&2; exit 1;;
-            esac
-            cat "$work/compile"
-            echo "BLOCKED: ELF64 actual libsys $name awaits native kernel ABI"
-            blocked=$((blocked+1))
+            cat "$work/compile" >&2; exit 1
         fi
     done < "$work/source"
     test "$count" -eq "$expected_positive"

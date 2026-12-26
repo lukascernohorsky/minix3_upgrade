@@ -953,3 +953,10 @@ The remaining libsys failures are the real privilege/process metadata
 used by SEF and the existing VMCTL typed-address contract. ELF64 loader
 metadata no longer depends on an i386 memory header or on a one-sector
 program-header table, while the historical ELF32 bound remains.
+
+The VMCTL native record migration and a narrow SEF privilege state-table
+GETINFO request eliminate the final two libsys compile-time blockers.
+The kernel implementations and clients share the real typed contracts;
+legacy callers retain their old layout. Native VM/kernel activation and
+live-update execution still require the native process and trap backend.
+All 117 native libsys production units now compile under both profiles.

@@ -1,15 +1,19 @@
 #include "syslib.h"
 #include <assert.h>
 #include <string.h>
+#if !MINIX_IPC_CONFIG_NATIVE_AMD64
 #include <machine/archtypes.h>
+#endif
 #include <minix/timers.h>
 #include <minix/sysutil.h>
 #include <minix/vm.h>
 
+#if !MINIX_IPC_CONFIG_NATIVE_AMD64
 #include "kernel/config.h"
 #include "kernel/const.h"
 #include "kernel/type.h"
 #include "kernel/proc.h"
+#endif
 
 EXTERN endpoint_t sef_self_endpoint;
 
@@ -145,15 +149,23 @@ int sef_copy_state_region(sef_init_info_t *info,
  *===========================================================================*/
  int sef_old_state_table_lookup(sef_init_info_t *info, void *addr)
 {
-  struct priv old_priv;
+  vir_bytes state_table;
   int r;
-
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+  if ((r = sys_getpriv_state_table(&state_table, info->old_endpoint)) != OK) {
+      printf("ERROR. sys_getpriv_state_table() failed.\n");
+      return r;
+  }
+#else
+  struct priv old_priv;
   if ((r = sys_getpriv(&old_priv, info->old_endpoint)) != OK) {
       printf("ERROR. sys_getpriv() failed.\n");
       return r;
   }
+  state_table = old_priv.s_state_table;
+#endif
 
-  if (sef_copy_state_region(info, old_priv.s_state_table
+  if (sef_copy_state_region(info, state_table
     , sef_llvm_state_table_size(), (vir_bytes) addr, FALSE /*may_have_holes*/))
   {
       printf("ERROR. state table transfer failed\n");
@@ -175,8 +187,8 @@ int sef_old_state_table_lookup_opaque(void *info_opaque, void *addr)
 /*===========================================================================*
  *                         sef_copy_state_region_opaque                      *
  *===========================================================================*/
-int sef_copy_state_region_opaque(void *info_opaque, uint32_t address,
-	size_t size, uint32_t dst_address)
+int sef_copy_state_region_opaque(void *info_opaque, sef_opaque_addr_t address,
+	size_t size, sef_opaque_addr_t dst_address)
 {
   assert(info_opaque != NULL && "Invalid info_opaque pointer.");
   return sef_copy_state_region((sef_init_info_t *)(info_opaque),

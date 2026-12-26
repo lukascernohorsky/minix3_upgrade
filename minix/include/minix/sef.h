@@ -343,8 +343,13 @@ int sef_st_state_transfer(sef_init_info_t *info);
 /* Callback prototypes to be passed to the State Transfer framwork. */
 int sef_old_state_table_lookup(sef_init_info_t *info, void *addr);
 int sef_old_state_table_lookup_opaque(void *info_opaque, void *addr);
-int sef_copy_state_region_opaque(void *info_opaque, uint32_t address,
-    size_t size, uint32_t dst_address);
+#if defined(__x86_64__) && defined(__LP64__)
+typedef vir_bytes sef_opaque_addr_t;
+#else
+typedef uint32_t sef_opaque_addr_t;
+#endif
+int sef_copy_state_region_opaque(void *info_opaque, sef_opaque_addr_t address,
+    size_t size, sef_opaque_addr_t dst_address);
 
 /* Debug. */
 #define SEF_ST_DEBUG_DEFAULT 		0

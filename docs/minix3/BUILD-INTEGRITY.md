@@ -396,3 +396,18 @@ mapped remainder length in the native address type. The host ABI
 fixture exercises a header table beyond 512 bytes, a segment remainder
 above 4 GiB, and ordinary callback ordering without mapping memory or
 executing a target program. No native service runtime or boot is implied.
+
+VMCTL now has three typed native payload records (each 56 bytes even
+inside the 128-byte message experiment). The common kernel VMPTYPE_CHECK
+producer uses the exact shared encoder; the real libsys caller retains
+full address/length and an integer endpoint. Native page-root query/set
+and map records retain physical widths. Legacy aliases, signed status
+and the i386/ARM PDBR signature remain unchanged. The new native SEF
+GETINFO selector obtains the actual privilege state-table address using
+the existing privilege lookup and copy path instead of copying a
+machine-dependent structure. The opaque state-transfer address follows
+the native word size. Both actual libsys source manifests now compile
+completely: i386 135/135, AMD64 117/117 in both IPC profiles. Host
+fixtures exercise the production callers and shared VMCTL encoder
+with recorded values above 4 GiB and error paths, not real system calls,
+VM activation, live update or native kernel execution.

@@ -127,8 +127,16 @@ test "$(grep -Fxc 'PASS: host-model GCC actual independent 56/120 AMD64 SDKs, wr
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 45/47 objects; 2 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 45/47 objects; 2 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libsys 115/117 production objects; 2 named native dependencies' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libsys 115/117 production objects; 2 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 actual SEF narrow state lookup preserves full-width source/destination and error' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-ABI ELF64 actual SEF narrow state lookup preserves full-width source/destination and error' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 actual VMCTL caller preserves addresses, lengths, signed endpoints and status' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-ABI ELF64 actual VMCTL caller preserves addresses, lengths, signed endpoints and status' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual SEF state and GETINFO callers; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual SEF state and GETINFO callers; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libsys 117/117 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libsys 117/117 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual libsys 135/135 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1

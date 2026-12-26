@@ -60,7 +60,12 @@ int sys_vm_setbuf(phys_bytes base, phys_bytes size, phys_bytes high);
 int sys_vm_map(endpoint_t proc_ep, int do_map, phys_bytes base,
 	phys_bytes size, phys_bytes offset);
 int sys_vmctl(endpoint_t who, int param, u32_t value);
-int sys_vmctl_get_pdbr(endpoint_t who, u32_t *pdbr);
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+typedef phys_bytes vmctl_pdbr_t;
+#else
+typedef u32_t vmctl_pdbr_t;
+#endif
+int sys_vmctl_get_pdbr(endpoint_t who, vmctl_pdbr_t *pdbr);
 int sys_vmctl_get_memreq(endpoint_t *who, vir_bytes *mem, vir_bytes
 	*len, int *wrflag, endpoint_t *who_s, vir_bytes *mem_s, endpoint_t *);
 int sys_vmctl_enable_paging(void * data);
@@ -186,6 +191,8 @@ int sys_diagctl(int ctl, char *arg1, int arg2);
 #define sys_getmonparams(v,vl)	sys_getinfo(GET_MONPARAMS, v,vl, 0,0)
 #define sys_getschedinfo(v1,v2)	sys_getinfo(GET_SCHEDINFO, v1,0, v2,0)
 #define sys_getpriv(dst, nr)	sys_getinfo(GET_PRIV, dst, 0,0, nr)
+#define sys_getpriv_state_table(dst, nr) \
+	sys_getinfo(GET_PRIV_STATE_TABLE, dst, sizeof(*(dst)), 0, nr)
 #define sys_getidletsc(dst)	sys_getinfo(GET_IDLETSC, dst, 0,0,0)
 #define sys_getregs(dst,nr)	sys_getinfo(GET_REGS, dst, 0,0, nr)
 #define sys_getcputicks(dst,nr)	sys_getinfo(GET_CPUTICKS, dst, 0,0, nr)

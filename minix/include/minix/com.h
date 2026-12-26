@@ -341,6 +341,7 @@
 #   define GET_REGS	  24	/* get general process registers */
 #   define GET_CPUTICKS	  25	/* get per-state ticks for a cpu */
 #   define GET_NCPUONLINE 26	/* number of CPUs ready to run */
+#   define GET_PRIV_STATE_TABLE 27 /* get only the live-update state address */
 
 /* Subfunctions for SYS_PRIVCTL */
 #define SYS_PRIV_ALLOW		1	/* Allow process to run */
@@ -371,9 +372,29 @@
 #define SMS_PATTERN	m2_i2	/* memset() pattern */
 
 /* Field names for SYS_VMCTL. */
+#if defined(__x86_64__) && defined(__LP64__)
+#define SVMCTL_WHO		m_vmctl_request.who
+#define SVMCTL_PARAM		m_vmctl_request.param
+#define SVMCTL_VALUE		m_vmctl_request.value
+#define SVMCTL_PDBR		m_vmctl_request.ptroot
+#define SVMCTL_MRG_TARGET	m_vmctl_memreq.target
+#define SVMCTL_MRG_ADDR		m_vmctl_memreq.addr
+#define SVMCTL_MRG_LENGTH	m_vmctl_memreq.length
+#define SVMCTL_MRG_FLAG		m_vmctl_memreq.flag
+#define SVMCTL_MRG_EP2		m_vmctl_memreq.source
+#define SVMCTL_MRG_ADDR2	m_vmctl_memreq.addr2
+#define SVMCTL_MRG_REQUESTOR	m_vmctl_memreq.requestor
+#define SVMCTL_MAP_VIR_ADDR	m_vmctl_request.address
+#define SVMCTL_PTROOT		m_vmctl_request.ptroot
+#define SVMCTL_PTROOT_V		m_vmctl_request.address
+#define SVMCTL_MAP_FLAGS	m_vmctl_physmap.flags
+#define SVMCTL_MAP_PHYS_ADDR	m_vmctl_physmap.addr
+#define SVMCTL_MAP_PHYS_LEN	m_vmctl_physmap.length
+#else
 #define SVMCTL_WHO	m1_i1
 #define SVMCTL_PARAM	m1_i2	/* All SYS_VMCTL requests. */
 #define SVMCTL_VALUE	m1_i3
+#define SVMCTL_PDBR		m1_i3
 #define	SVMCTL_MRG_TARGET	m2_i1	/* MEMREQ_GET reply: target process */
 #define	SVMCTL_MRG_ADDR		m2_i2	/* MEMREQ_GET reply: address */
 #define	SVMCTL_MRG_LENGTH	m2_i3	/* MEMREQ_GET reply: length */
@@ -389,6 +410,7 @@
 #define SVMCTL_MAP_FLAGS	m2_i1	/* VMMF_* */
 #define SVMCTL_MAP_PHYS_ADDR	m2_l1
 #define SVMCTL_MAP_PHYS_LEN	m2_l2
+#endif /* native AMD64 */
 
 #define VMMF_UNCACHED		(1L << 0)
 #define VMMF_USER		(1L << 1)

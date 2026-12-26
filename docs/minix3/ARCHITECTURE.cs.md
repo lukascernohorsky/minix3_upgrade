@@ -920,3 +920,9 @@ a 135/135 i386 a oba objekty libexec. Zbývají skutečná kernelová metadata
 SEF a VMCTL. Zavaděč ELF64 nepoužívá nepotřebnou hlavičku i386 memory
 a tabulka programových hlaviček může přesáhnout sektor, původní mez pro
 ELF32 zůstává.
+
+Typované VMCTL a úzký kernelový požadavek SEF na adresu stavové tabulky
+odstranily poslední dva blokátory překladu libsys. Původní ABI zůstává.
+Všech 117 produkčních objektů AMD64 libsys se překládá v obou profilech;
+nativní kernel, VM a provedení live-update stále potřebují procesní a
+trap backend.

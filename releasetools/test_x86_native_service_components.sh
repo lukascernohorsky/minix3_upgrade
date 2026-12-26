@@ -160,3 +160,7 @@ if [ "$native_archive" = no ]; then
 fi
 
 sh "$root/releasetools/test_x86_native_libexec.sh" "$headers"
+
+sh "$root/releasetools/test_x86_native_vmctl_wire.sh" "$headers"
+
+sh "$root/releasetools/test_x86_native_sef_state.sh" "$headers"

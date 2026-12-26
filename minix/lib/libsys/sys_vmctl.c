@@ -1,10 +1,14 @@
 #include "syslib.h"
+#include <string.h>
 
 int sys_vmctl(endpoint_t who, int param, u32_t value)
 {
   message m;
   int r;
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    memset(&m, 0, sizeof(m));
+#endif
   m.SVMCTL_WHO = who;
   m.SVMCTL_PARAM = param;
   m.SVMCTL_VALUE = value;
@@ -13,16 +17,19 @@ int sys_vmctl(endpoint_t who, int param, u32_t value)
 }
 
 /* Get page directory base register */
-int sys_vmctl_get_pdbr(endpoint_t who, u32_t *pdbr)
+int sys_vmctl_get_pdbr(endpoint_t who, vmctl_pdbr_t *pdbr)
 {
   message m;
   int r;
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    memset(&m, 0, sizeof(m));
+#endif
   m.SVMCTL_WHO = who;
   m.SVMCTL_PARAM = VMCTL_GET_PDBR;
   r = _kernel_call(SYS_VMCTL, &m);
   if(r == OK) {
-	*pdbr = m.SVMCTL_VALUE;
+	*pdbr = m.SVMCTL_PDBR;
   }
   return(r);
 }
@@ -33,6 +40,9 @@ int sys_vmctl_set_addrspace(endpoint_t who,
   message m;
   int r;
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    memset(&m, 0, sizeof(m));
+#endif
   m.SVMCTL_WHO = who;
   m.SVMCTL_PARAM = VMCTL_SETADDRSPACE;
   m.SVMCTL_PTROOT = ptroot;
@@ -49,6 +59,9 @@ int sys_vmctl_get_memreq(endpoint_t *who, vir_bytes *mem,
   message m;
   int r;
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    memset(&m, 0, sizeof(m));
+#endif
   m.SVMCTL_WHO = SELF;
   m.SVMCTL_PARAM = VMCTL_MEMREQ_GET;
   r = _kernel_call(SYS_VMCTL, &m);
@@ -59,7 +72,11 @@ int sys_vmctl_get_memreq(endpoint_t *who, vir_bytes *mem,
 	*wrflag = m.SVMCTL_MRG_FLAG;
 	*who_s = m.SVMCTL_MRG_EP2;
 	*mem_s = m.SVMCTL_MRG_ADDR2;
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	*requestor = m.SVMCTL_MRG_REQUESTOR;
+#else
 	*requestor = (endpoint_t) m.SVMCTL_MRG_REQUESTOR;
+#endif
   }
   return r;
 }
@@ -70,6 +87,9 @@ int sys_vmctl_get_mapping(int index,
 	int r;
 	message m;
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    memset(&m, 0, sizeof(m));
+#endif
 	m.SVMCTL_WHO = SELF;
 	m.SVMCTL_PARAM = VMCTL_KERN_PHYSMAP;
 	m.SVMCTL_VALUE = (int) index;
@@ -90,6 +110,9 @@ int sys_vmctl_reply_mapping(int index, vir_bytes addr)
 {
 	message m;
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    memset(&m, 0, sizeof(m));
+#endif
 	m.SVMCTL_WHO = SELF;
 	m.SVMCTL_PARAM = VMCTL_KERN_MAP_REPLY;
 	m.SVMCTL_VALUE = index;

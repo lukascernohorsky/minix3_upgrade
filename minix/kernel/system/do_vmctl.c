@@ -57,6 +57,14 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 			if (rp->p_vmrequest.req_type != VMPTYPE_CHECK)
 				panic("VMREQUEST wrong type");
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+			minix_vmctl_pack_check(&m_ptr->m_vmctl_memreq,
+				rp->p_vmrequest.target,
+				rp->p_vmrequest.params.check.start,
+				rp->p_vmrequest.params.check.length,
+				rp->p_vmrequest.params.check.writeflag,
+				rp->p_endpoint, NONE);
+#else
 			m_ptr->SVMCTL_MRG_TARGET	=
 				rp->p_vmrequest.target;
 			m_ptr->SVMCTL_MRG_ADDR		=
@@ -65,8 +73,8 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 				rp->p_vmrequest.params.check.length;
 			m_ptr->SVMCTL_MRG_FLAG		=
 				rp->p_vmrequest.params.check.writeflag;
-			m_ptr->SVMCTL_MRG_REQUESTOR	=
-				(void *) rp->p_endpoint;
+			m_ptr->SVMCTL_MRG_REQUESTOR = (void *) rp->p_endpoint;
+#endif
 
 			rp->p_vmrequest.vmresult = VMSUSPEND;
 
