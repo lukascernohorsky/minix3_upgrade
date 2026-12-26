@@ -57,6 +57,9 @@ fi
 if ! X86_HEADERS_EXPORT_DIR="$work/headers" sh releasetools/test_x86_native_install_headers.sh "$nbmake" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_ipc_wire.sh "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_libminc_manifest.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -100,6 +103,10 @@ fi
 cat "$log"
 test "$(grep -Fxc 'PASS: host-model GCC actual i386 ucontext offset generation (18 unchanged definitions, atomic failure), i386/ARM unchanged source graphs; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC actual i386 kernel process-offset generation (15 unchanged definitions in each UP/SMP layout, atomic failure, bitcode flag retained); no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC complete real i386 IPC header and exact eight remaining AMD64 production layout assertion failures (no bypass)' "$log")" -eq 1
+for bits in 32 64; do
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits actual installed shared IPC wire declarations; no machine trap or target execution" "$log")" -eq 1
+done
 test "$(grep -Fxc 'PASS: actual i386 kernel diagnostic headers, recursive source dependencies, checked regeneration and atomic failure' "$log")" -eq 1
 for arch in i386 earm; do
     test "$(grep -Fxc "PASS: $arch actual kernel diagnostic source commands and unchanged ordered object graphs (native and bitcode metadata only)" "$log")" -eq 1

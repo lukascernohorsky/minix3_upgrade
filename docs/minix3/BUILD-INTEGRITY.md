@@ -276,3 +276,25 @@ preserve the previous valid header and remove temporary output. Both
 existing architecture source graphs remain unchanged. The native
 Clang check is required separately; these are compile-to-text checks,
 not a new AMD64 process layout, kernel execution, or ARM compilation.
+
+### Actual shared IPC wire declarations and payload headers
+
+MINIX's architecture-independent operations, envelope and status
+macros now reside in the installed `minix/ipc_wire.h`; the original
+four fixed-width 56-byte payload definitions reside in
+`minix/ipc_payload.h`. The legacy `ipcconst.h` wrapper retains the
+existing machine-specific declarations and common definitions.
+The production `ipc.h` preserves historical i386/ARM transitive
+trap declarations, while native LP64 x86 C message declarations
+can consume the actual shared headers without inventing a trap ABI.
+The installed subset is now 697 ELF32 and 642 ELF64 regular files,
+with 18 links per architecture. The original common operation values,
+status semantics, payload sizes and production message assertions are
+unchanged. Actual target-layout compilation with GCC passes the
+complete production i386 header and both fixed-width payload sets.
+For AMD64, the real complete production header now reaches exactly
+the seven known oversized payload assertions and the encompassing
+message-size assertion instead of stopping at a missing machine
+trap header. None of these assertions is disabled or replaced.
+This advances production IPC separation, not native IPC transport,
+oversized payload migration, service launch or kernel boot.

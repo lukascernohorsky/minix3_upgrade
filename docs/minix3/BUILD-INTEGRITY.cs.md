@@ -259,3 +259,22 @@ NBMake včetně výjimky pro Clang; při selhání zachová platnou hlavičku
 a odstraní dočasný výstup. Grafy zdrojů obou existujících architektur
 jsou nezměněné. Nativní Clang vyžaduje samostatné ověření; nejde o
 nové AMD64 offsety, běh jádra ani kompilaci ARM.
+
+### Skutečné společné hlavičky IPC
+
+Operace, obálka a stavová makra nezávislá na architektuře jsou nyní
+v instalované `minix/ipc_wire.h`; čtyři původní 56bajtové payloady
+s pevnou šířkou jsou v `minix/ipc_payload.h`. Stávající
+`ipcconst.h` nadále poskytuje strojové a společné deklarace.
+Produkční `ipc.h` zachovává historické tranzitivní trap deklarace
+i386/ARM; nativní LP64 x86 C deklarace zpráv mohou použít skutečné
+společné hlavičky bez vymýšlení trap ABI. Staged sada nyní obsahuje
+697 ELF32 a 642 ELF64 souborů a 18 odkazů na architekturu.
+Hodnoty operací, význam stavů, velikosti payloadů ani produkční
+kontroly zpráv se nemění. GCC přeložilo celý skutečný produkční
+header i386 a čtyři payloady pro oba modely. Skutečný produkční
+header AMD64 nyní narazí přesně na sedm známých nadměrných payloadů
+a kontrolu velikosti celé zprávy, nikoli na chybějící strojovou
+trap hlavičku. Žádné kontroly nebyly vypnuty ani nahrazeny.
+Jde o oddělení produkčního IPC rozhraní, nikoli hotový nativní
+transport, migraci nadměrných payloadů, spuštění služeb či jádra.

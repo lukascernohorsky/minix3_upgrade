@@ -1,7 +1,13 @@
 #ifndef _IPC_H
 #define _IPC_H
 
+#include <minix/ipc_wire.h>
+/* Preserve the historical transitive trap declarations for existing
+ * architectures. The native x86_64 C message types do not define a
+ * trap ABI; the real size assertions below still reject oversized types. */
+#if !defined(__x86_64__) || !defined(__LP64__)
 #include <minix/ipcconst.h>
+#endif
 #include <minix/type.h>
 #include <minix/const.h>
 #include <sys/signal.h>
@@ -14,25 +20,7 @@
 #define M_PATH_STRING_MAX  40
 #define CTL_SHORTNAME 8 /* max sysctl(2) name length that fits in message */
 
-typedef struct {
-	uint8_t data[MINIX_IPC_PAYLOAD_BYTES];
-} mess_u8;
-_ASSERT_MSG_SIZE(mess_u8);
-
-typedef struct {
-	uint16_t data[MINIX_IPC_PAYLOAD_BYTES / sizeof(uint16_t)];
-} mess_u16;
-_ASSERT_MSG_SIZE(mess_u16);
-
-typedef struct {
-	uint32_t data[MINIX_IPC_PAYLOAD_BYTES / sizeof(uint32_t)];
-} mess_u32;
-_ASSERT_MSG_SIZE(mess_u32);
-
-typedef struct {
-	uint64_t data[MINIX_IPC_PAYLOAD_BYTES / sizeof(uint64_t)];
-} mess_u64;
-_ASSERT_MSG_SIZE(mess_u64);
+#include <minix/ipc_payload.h>
 
 /* Keep the i386 layout exactly as published. Native LP64 uses the
  * formerly unused payload space for wider pointers/longs. These are native

@@ -77,14 +77,15 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
 # compile under both data models, without replacing them with mock layouts.
 # Future LP64 port changes must update this evidence deliberately.
 {
-    grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h
+    grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h
     grep '^#define M_PATH_STRING_MAX' minix/include/minix/ipc.h
     grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
     printf '#include <minix/type.h>\n#include <minix/const.h>\n'
+    printf '#include <minix/ipc_payload.h>\n_Static_assert(sizeof(mess_u64) == 56, "mess_u64 actual layout");\n'
     awk '
         BEGIN {
-            expected["mess_u64"]=56; expected["mess_1"]=56;
+            expected["mess_1"]=56;
             expected["mess_2"]=72;
             expected["mess_3"]=64; expected["mess_4"]=56;
             expected["mess_7"]=56; expected["mess_9"]=80;
@@ -223,7 +224,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 129) exit 1 }
+        END { if (count != 128) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -1361,10 +1362,12 @@ done
 # all i386 payloads must be 56 bytes; amd64 known exceptions must have their
 # exact tracked sizes, so every unexpected drift or untracked type fails.
 {
-    grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h
+    grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
     printf '#include <minix/type.h>\n#include <minix/const.h>\n'
     printf '#include <sys/sigtypes.h>\n'
+    printf '#include <minix/ipc_payload.h>\n'
+    printf '_Static_assert(sizeof(mess_u8)==56 && sizeof(mess_u16)==56 && sizeof(mess_u32)==56 && sizeof(mess_u64)==56, "actual fixed-width payload census");\n'
     awk '
         BEGIN {
             exceptional["mess_2"]=72;
@@ -1396,7 +1399,7 @@ done
             print;
         }
         END {
-            if (!started || !ended || declarations != 256 || exceptions != 7)
+            if (!started || !ended || declarations != 252 || exceptions != 7)
                 bad=1;
             for (name in declared)
                 if (tracked[name] != 1) bad=1;
@@ -1419,7 +1422,7 @@ echo 'IPC size census: i386 256/256 fit; amd64 249/256 fit, 7 exact tracked exce
 
 # Review-only proposed shape for the oversized payloads.  No runtime
 # reference, protocol number or production declarations are changed.
-grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipcconst.h > "$work/proposed-envelope.h"
+grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h > "$work/proposed-envelope.h"
 grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h >> "$work/proposed-envelope.h"
 for candidate in path mount lookup sysctl legacy3 legacy9 legacy2; do
     for bits in 32 64; do
