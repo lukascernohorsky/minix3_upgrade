@@ -1,6 +1,6 @@
 #include "syslib.h"
 #include <assert.h>
-#include <machine/archtypes.h>
+/* No architecture-specific process layout is used here. */
 #include <minix/timers.h>
 #include <minix/sched.h>
 #include <string.h>

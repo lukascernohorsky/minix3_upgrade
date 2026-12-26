@@ -158,3 +158,5 @@ if [ "$native_archive" = no ]; then
     "$work/host"
     echo 'PASS: host-ABI ELF64 actual native argument-offset helper and filesystem local data representation'
 fi
+
+sh "$root/releasetools/test_x86_native_libexec.sh" "$headers"

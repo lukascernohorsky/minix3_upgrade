@@ -333,3 +333,15 @@ Test vyžaduje 47/47 ELF32 a 45/47 ELF64 objektů; dvě zbývající výjimky
 jsou nativní registry a tabulka procesů. Konstruktor ELF metadat se
 překládá proti oběma SDK; hostitelská ELF64 zkouška ověřuje velikosti a
 offsety nad 4 GiB, nikoliv vytváření nativního core souboru.
+
+Skutečný produkční graf NBMake libsys s PCI, coverage, live-update a
+system-debug se nyní překládá 135/135 ELF32 a 115/117 ELF64 objektů
+v obou IPC profilech. Společný buffer boot parametrů má původních 1024 B.
+Zbývá nativní záznam oprávnění procesu (sef_st) a rozhraní VMCTL.
+SDK má 705 ELF32 / 651 ELF64 hlaviček a 18 odkazů.
+
+Překládají se oba skutečné objekty libexec. ELF64 loader kontroluje
+skutečný rozsah tabulky, třídu, stroj a rozsahy souboru; zachovává
+nativní velikost zbytku mapovaného segmentu. Hostitelská zkouška použije
+tabulku nad 512 B, velikost nad 4 GiB a callbacky bez skutečné alokace,
+mapování nebo spuštění cílového programu. Nejde o kvalifikaci bootu.

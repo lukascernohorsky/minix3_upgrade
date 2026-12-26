@@ -3,6 +3,7 @@
 #define _MINIX_PARAM_H 1
 
 #include <minix/boot_proc_count.h>
+#include <minix/boot_params.h>
 
 #ifdef _MINIX_SYSTEM
 /* This is used to obtain system information through SYS_GETINFO. */
@@ -21,7 +22,7 @@ typedef struct kinfo {
 
         /* Minix stuff, started at bootstrap phase */
         int                     freepde_start;  /* lowest pde unused kernel pde */
-        char                    param_buf[MULTIBOOT_PARAM_BUF_SIZE];
+        char                    param_buf[MINIX_BOOT_PARAM_BUF_SIZE];
 
         /* Minix stuff */
         struct kmessages *kmessages;

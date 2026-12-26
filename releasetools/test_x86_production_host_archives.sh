@@ -69,6 +69,9 @@ fi
 if ! sh releasetools/test_x86_native_service_components.sh "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_libsys_components.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_ipc_path.sh "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -124,6 +127,13 @@ test "$(grep -Fxc 'PASS: host-model GCC actual independent 56/120 AMD64 SDKs, wr
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 45/47 objects; 2 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 45/47 objects; 2 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libsys 115/117 production objects; 2 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libsys 115/117 production objects; 2 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual libsys 135/135 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-ABI ELF64 actual loader header bounds, machine/class, full-width mmap remainder and callback order' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 actual loader header bounds, machine/class, full-width mmap remainder and callback order' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 complete actual installed IPC header, 128-byte message and checked typed capacity; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 eleven actual MINIX IPC consumer objects with real provider imports; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual 96-byte mount payload and full native widths; no target execution' "$log")" -eq 1

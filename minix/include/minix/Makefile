@@ -30,7 +30,7 @@ INCS+= ipc_abi_config.h
 INCS+=	paths.h param.h
 INCS+=	acpi.h addr_types.h audio_fw.h bitmap.h \
 	bdev.h blockdriver.h blockdriver_mt.h \
-	board.h boot_proc_count.h bpf.h btrace.h \
+	board.h boot_params.h boot_proc_count.h bpf.h btrace.h \
 	callnr.h chardriver.h clkconf.h clock_helpers.h com.h \
 	config.h const.h cpu_helpers.h cpuavg_helpers.h cpufeature.h \
 	debug.h devio.h devman.h diagnostic_helpers.h dmap.h \

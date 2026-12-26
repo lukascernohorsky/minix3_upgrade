@@ -16,7 +16,7 @@
  * such a restart in order to remount any previously mounted subtrees.
  */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/sysctl.h>
 #include <minix/rmib.h>
 

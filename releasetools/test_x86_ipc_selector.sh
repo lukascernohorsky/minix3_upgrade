@@ -81,8 +81,11 @@ fi
 if ! X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_service_components.sh "$work/wide" > "$work/wide-service.log" 2>&1; then
     cat "$work/wide-service.log"; exit 1
 fi
+if ! X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_libsys_components.sh "$nbmake" "$work/wide" > "$work/wide-libsys.log" 2>&1; then
+    cat "$work/wide-libsys.log"; exit 1
+fi
 # Preserve independent evidence without duplicating compact-lane markers.
-for log in wide-stage wide-wire wide-consumers wide-mount wide-path wide-service; do
+for log in wide-stage wide-wire wide-consumers wide-mount wide-path wide-service wide-libsys; do
     sed 's/^/IPC120: /' "$work/$log.log"
 done
 cat > "$work/profile.c" <<'C'

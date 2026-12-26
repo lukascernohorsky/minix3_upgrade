@@ -946,3 +946,10 @@ a 32-bit word; the host ABI test verifies sizes and offsets above 4 GiB.
 Full VFS core-dump and MIB process-table compilation are still blocked by
 the actual native saved-register frame and kernel process record ABI.
 No experimental bootstrap frame or userland mcontext replaces them.
+
+Native service prerequisites now include an actual libsys compile-only
+inventory (115 of 117 native, 135 of 135 i386) and both libexec objects.
+The remaining libsys failures are the real privilege/process metadata
+used by SEF and the existing VMCTL typed-address contract. ELF64 loader
+metadata no longer depends on an i386 memory header or on a one-sector
+program-header table, while the historical ELF32 bound remains.

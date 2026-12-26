@@ -13,16 +13,12 @@
 #include <string.h>
 #include <machine/elf.h>
 #include <machine/vmparam.h>
-#include <machine/memory.h>
 #include <minix/syslib.h>
 
 /* For verbose logging */
 #define ELF_DEBUG 0
 
-/* Support only 32-bit ELF objects */
-#define __ELF_WORD_SIZE 32
-
-#define SECTOR_SIZE 512
+#define SECTOR_SIZE 512	/* Legacy ELF32 header constraint. */
 
 static int check_header(Elf_Ehdr *hdr);
 
@@ -36,6 +32,7 @@ static int elf_sane(Elf_Ehdr *hdr)
      return 0;
   }
 
+#if ELF_TARG_CLASS == ELFCLASS32
   if ((hdr->e_phoff > SECTOR_SIZE) ||
       (hdr->e_phoff + hdr->e_phentsize * hdr->e_phnum) > SECTOR_SIZE) {
 #if ELF_DEBUG
@@ -43,6 +40,7 @@ static int elf_sane(Elf_Ehdr *hdr)
 #endif
      return 0;
   }
+#endif
 
   return 1;
 }
@@ -65,13 +63,17 @@ static int elf_unpack(char *exec_hdr,
   if(!elf_sane(*hdr)) {
   	return ENOEXEC;
   }
+  /* The first-sector rule alone does not establish that the caller supplied
+   * the complete table. Check before forming or dereferencing its pointer.
+   */
+  if ((*hdr)->e_phoff > hdr_len ||
+      (*hdr)->e_phnum > (hdr_len - (*hdr)->e_phoff) / sizeof(Elf_Phdr) ||
+      ((*hdr)->e_phnum != 0 && (*hdr)->e_phoff < sizeof(Elf_Ehdr)))
+	return ENOEXEC;
   *phdr = (Elf_Phdr *)(exec_hdr + (*hdr)->e_phoff);
   if(!elf_ph_sane(*phdr)) {
   	return ENOEXEC;
   }
-#if 0
-  if((int)((*phdr) + (*hdr)->e_phnum) >= hdr_len) return ENOEXEC;
-#endif
   return OK;
 }
 
@@ -83,6 +85,8 @@ static int elf_unpack(char *exec_hdr,
 static int check_header(Elf_Ehdr *hdr)
 {
   if (!IS_ELF(*hdr) ||
+      hdr->e_ident[EI_CLASS] != ELF_TARG_CLASS ||
+      hdr->e_machine != ELF_TARG_MACH ||
       hdr->e_ident[EI_DATA] != ELF_TARG_DATA ||
       hdr->e_ident[EI_VERSION] != EV_CURRENT ||
       hdr->e_phentsize != sizeof(Elf_Phdr) ||
@@ -112,7 +116,8 @@ int elf_has_interpreter(char *exec_hdr,		/* executable header */
       	  if(!interp) return 1;
       	  if(phdr[i].p_filesz >= maxsz)
 	  	return -1;
-	  if(phdr[i].p_offset + phdr[i].p_filesz >= hdr_len)
+	  if(phdr[i].p_offset > hdr_len ||
+	     phdr[i].p_filesz > hdr_len - phdr[i].p_offset)
 	  	return -1;
 	  memcpy(interp, exec_hdr + phdr[i].p_offset, phdr[i].p_filesz);
 	  interp[phdr[i].p_filesz] = '\0';
@@ -159,9 +164,10 @@ int libexec_load_elf(struct exec_info *execi)
 
 	for (i = 0; i < hdr->e_phnum; i++) {
 		Elf_Phdr *ph = &phdr[i];
-		off_t file_limit = ph->p_offset + ph->p_filesz;
-		/* sanity check binary before wiping out the target process */
-		if(execi->filesize < file_limit) {
+		/* Check file intervals without wrapping or narrowing before clearing. */
+		if(execi->filesize < 0 ||
+		   ph->p_offset > (uint64_t)execi->filesize ||
+		   ph->p_filesz > (uint64_t)execi->filesize - ph->p_offset) {
 			return ENOEXEC;
 		}
 	}
@@ -247,7 +253,7 @@ int libexec_load_elf(struct exec_info *execi)
 #endif
 
 			if(seg_membytes > fbytes) {
-				int rem_mem = seg_membytes - fbytes;;
+				vir_bytes rem_mem = seg_membytes - fbytes;
 				vir_bytes remstart = vaddr + fbytes;
 				if(execi->allocmem_ondemand(execi,
 					remstart, rem_mem) != OK) {

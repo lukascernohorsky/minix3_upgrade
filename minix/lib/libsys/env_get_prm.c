@@ -1,5 +1,6 @@
 #include "sysutil.h"
 #include <string.h>
+#include <minix/boot_params.h>
 
 int env_argc = 0;
 char **env_argv = NULL;
@@ -21,7 +22,7 @@ void env_setargs(int arg_c, char *arg_v[])
 int env_get_param(const char *key, char *value, int max_len)
 {
   message m;
-  static char mon_params[MULTIBOOT_PARAM_BUF_SIZE]; /* copy parameters here */
+  static char mon_params[MINIX_BOOT_PARAM_BUF_SIZE]; /* copy parameters here */
   const char *key_value;
   int i, s;
   size_t keylen;

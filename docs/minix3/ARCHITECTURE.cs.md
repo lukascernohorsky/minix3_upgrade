@@ -914,3 +914,9 @@ v obou IPC profilech. Společný konstruktor ELF metadat používá velikost
 pole podle ELF třídy; hostitelský test ověřuje velikosti a offsety nad
 4 GiB. Kompletní core dump a MIB tabulka procesů stále vyžadují skutečné
 nativní kernelové rozhraní uložených registrů a záznamu procesu.
+
+Předpoklady nativních služeb nyní zahrnují 115/117 objektů libsys AMD64
+a 135/135 i386 a oba objekty libexec. Zbývají skutečná kernelová metadata
+SEF a VMCTL. Zavaděč ELF64 nepoužívá nepotřebnou hlavičku i386 memory
+a tabulka programových hlaviček může přesáhnout sektor, původní mez pro
+ELF32 zůstává.

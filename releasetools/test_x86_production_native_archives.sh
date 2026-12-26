@@ -32,6 +32,7 @@ run releasetools/test_x86_native_ipc_wire.sh "$work/headers"
 run releasetools/test_x86_ipc_selector.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_ipc_compact.sh "$work/headers"
 run releasetools/test_x86_native_service_components.sh "$work/headers"
+run releasetools/test_x86_native_libsys_components.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_ipc_path.sh "$work/headers"
 run releasetools/test_x86_native_ipc_mount.sh "$work/headers"
 run releasetools/test_x86_native_libminc_manifest.sh "$nbmake" "$work/headers"
@@ -62,6 +63,11 @@ test "$(grep -Fxc 'PASS: actual MINIX Clang actual independent 56/120 AMD64 SDKs
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual VFS/fsdriver/MIB 45/47 objects; 2 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual VFS/fsdriver/MIB 45/47 objects; 2 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF32 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual libsys 115/117 production objects; 2 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual libsys 115/117 production objects; 2 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF32 actual libsys 135/135 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 complete actual installed IPC header, 64-byte message and checked typed capacity; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 complete actual installed IPC header, 128-byte message and checked typed capacity; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 eleven actual MINIX IPC consumer objects with real provider imports; no target execution' "$log")" -eq 1

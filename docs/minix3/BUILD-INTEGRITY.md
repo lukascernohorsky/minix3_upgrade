@@ -379,3 +379,20 @@ objects; the remaining two exclusions name the native register and
 process-table prerequisites. The shared ELF metadata constructor is
 compiled against both SDKs; its host ELF64 execution checks segment sizes
 and offsets greater than 4 GiB, not creation of a native core file.
+
+The actual libsys production NBMake graph, with PCI, coverage,
+live-update and system-debug options enabled, now compiles 135/135
+ELF32 and 115/117 ELF64 objects in both IPC profiles. Shared boot
+parameters preserve the existing 1024-byte producer/consumer buffer;
+the remaining two named failures are actual kernel privilege/process
+layout (sef_st) and the old VMCTL native-address message contract.
+The installed SDK has 705 ELF32 and 651 ELF64 headers, plus 18 links.
+
+Both actual libexec production objects also compile. The ELF64 loader
+validates the real supplied program-header bounds independently of the
+legacy ELF32 first-sector rule, checks class and machine, validates file
+intervals without a narrow or overflowing addition, and retains the
+mapped remainder length in the native address type. The host ABI
+fixture exercises a header table beyond 512 bytes, a segment remainder
+above 4 GiB, and ordinary callback ordering without mapping memory or
+executing a target program. No native service runtime or boot is implied.
