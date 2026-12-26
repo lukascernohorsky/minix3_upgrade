@@ -92,3 +92,10 @@ oba skutečné produkční objekty, ověří manifest hlaviček i objektů,
 původní typované odkazy veřejného API a zachování importů původního
 poskytovatele prostředí. Nejde o spuštění cílového systému. Plné
 ověření nového kandidáta release i386 zůstává samostatné.
+
+
+Plné i386 CI #116 přeložilo a nainstalovalo release, ale checkflist
+správně odmítl novou hlavičku `minix/utility_helpers.h`, která chyběla
+v seznamu sady minix-comp. Hlavička je doplněna do skutečného seznamu
+release a časná kontrola libsys ověřuje každou deklarovanou veřejnou
+hlavičku v této sadě právě jednou. Kontrola release zůstává zapnutá.

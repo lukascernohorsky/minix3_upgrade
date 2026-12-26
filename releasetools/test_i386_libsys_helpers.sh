@@ -44,6 +44,15 @@ query minix/include/minix -V '${INCS}' > "$work/raw"
 awk '{ for(i=1;i<=NF;i++) print $i }' "$work/raw" > "$work/headers"
 test "$(grep -Fxc utility_helpers.h "$work/headers")" -eq 1
 test "$(grep -Fxc sysutil.h "$work/headers")" -eq 1
+# An installed public header equally needs a release-set entry. checkflist
+# runs much later in a complete build; detect missing/duplicate entries now.
+awk '{print "./usr/include/minix/" $0}' "$work/headers" > "$work/expected-set"
+awk 'NR==FNR {needed[$1]=1; next}
+     $1 in needed {if ($2=="minix-comp" && NF==2) seen[$1]++; else bad=1}
+     END {for (path in needed) if (seen[path]!=1) {
+         print "Missing or duplicate MINIX release-set header: " path > "/dev/stderr"; bad=1
+     } exit bad}' "$work/expected-set" "$root/distrib/sets/lists/minix-comp/mi"
+echo "PASS: actual MINIX public header installation manifest covered exactly once by minix-comp set"
 query minix/lib/libsys -V '${OBJS}' > "$work/raw"
 awk '{ for(i=1;i<=NF;i++) print $i }' "$work/raw" > "$work/objects"
 for name in env_parse sqrt_approx; do

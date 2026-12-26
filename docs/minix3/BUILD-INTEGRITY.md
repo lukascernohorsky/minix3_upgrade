@@ -93,3 +93,11 @@ the actual two i386 production objects, checks the real header/object
 manifest and legacy typed function references, and requires the original
 environment-provider imports. No target execution is claimed. Full i386
 release qualification of this new candidate remains separate.
+
+
+Full i386 CI #116 compiled and installed the release but checkflist
+correctly rejected the newly installed `minix/utility_helpers.h`, which
+was absent from the minix-comp release list. The header now appears in
+the actual release-set inventory, and the early libsys helper regression
+checks every declared MINIX public header against that set exactly once.
+No release check is disabled and no header is removed.

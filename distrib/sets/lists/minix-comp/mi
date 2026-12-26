@@ -1259,6 +1259,7 @@
 ./usr/include/minix/u64.h                               minix-comp
 ./usr/include/minix/usb.h                               minix-comp
 ./usr/include/minix/usb_ch9.h                           minix-comp
+./usr/include/minix/utility_helpers.h                  minix-comp
 ./usr/include/minix/vbox.h                              minix-comp
 ./usr/include/minix/vboxfs.h                            minix-comp
 ./usr/include/minix/vboxif.h                            minix-comp
