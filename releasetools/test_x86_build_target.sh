@@ -7,18 +7,19 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
-sh build.sh -m i386 -a i386 target-check > "$work/i386.log"
+TMPDIR="$work/does-not-exist" sh build.sh -m i386 -a i386 target-check > "$work/i386.log"
 grep -q 'MINIX target: i386 / i386' "$work/i386.log"
-sh build.sh -m i386 target-check > "$work/default.log"
+TMPDIR="$work/does-not-exist" sh build.sh -m i386 target-check > "$work/default.log"
 grep -q 'MINIX target: i386 / i386' "$work/default.log"
-sh build.sh -m amd64 -a x86_64 list-arch > "$work/architectures"
+TMPDIR="$work/does-not-exist" sh build.sh -m amd64 -a x86_64 list-arch > "$work/architectures"
 grep -Eq 'MACHINE=amd64[[:space:]]+MACHINE_ARCH=x86_64' "$work/architectures"
+test ! -e "$work/does-not-exist"
 
 # The amd64 name is inherited from NetBSD, not proof of a completed port.
 # An unqualified target must never start bootstrap or silently run i386.
 reject64()
 {
-    if sh build.sh -m amd64 -a x86_64 -U \
+    if TMPDIR="$work/does-not-exist" sh build.sh -m amd64 -a x86_64 -U \
         -O "$work/obj.amd64" -D "$work/destdir.amd64" \
         -T "$work/tools.amd64" -R "$work/release.amd64" \
         "$@" > "$work/amd64.log" 2>&1; then
@@ -26,6 +27,14 @@ reject64()
         exit 1
     fi
     grep -q 'Native x86-64 MINIX port is not qualified' "$work/amd64.log"
+    for path in minix/kernel/arch/x86_64/Makefile.inc minix/kernel/arch/x86_64/kernel.lds \
+        minix/servers/vm/arch/x86_64/Makefile.inc minix/servers/vm/arch/x86_64/pagetable.h \
+        minix/include/arch/x86_64/include/elf.h minix/include/arch/x86_64/include/memory.h \
+        minix/include/arch/x86_64/include/ipcconst.h minix/lib/libc/arch/x86_64/sys/Makefile.inc \
+        minix/lib/libminc/arch/x86_64/Makefile.libc.inc; do
+        if [ ! -e "$path" ]; then grep -Fxq "Missing: $path" "$work/amd64.log"; fi
+    done
+    test ! -e "$work/does-not-exist"
     test ! -e "$work/obj.amd64"
     test ! -e "$work/destdir.amd64"
     test ! -e "$work/tools.amd64"

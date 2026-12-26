@@ -18,6 +18,9 @@ cd "$(dirname "$0")/.."
 if ! sh releasetools/test_x86_archive_build_integrity.sh "$nbmake" > "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_service_build_graph.sh "$nbmake" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_mthread_archive.sh "$nbmake" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -74,6 +77,9 @@ if ! sh releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/str
     exit 1
 fi
 cat "$log"
+test "$(grep -Fxc 'PASS: i386 production kernel link dependencies include libraries and linker script' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: i386 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
+test "$(grep -Ec '^PASS: x86_64 (10|11) actual production service link dependency manifests \(no target link or execution\)$' "$log")" -eq 1
 for bits in 32 64; do
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits four production libsys helper objects and staged-header link (service imports retained)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production libtimers archive (3 objects), staged client and missing-library control (no execution)" "$log")" -eq 1

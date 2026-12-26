@@ -1411,3 +1411,21 @@ Běžné importy OS a alokátoru zůstávají nevyřešené. Oba modely prošly
 hostitelským GCC; kvalifikace nativním MINIX Clangem je připravena.
 Test nemění algoritmy, kontrolu FTS ani implementaci jádra/VM/IPC a
 nespouští cílové programy.
+
+### Připravenost produkčního sestavení jádra a služeb
+
+Skutečný vstup `sh build.sh -m amd64 -a x86_64 target-check` již funguje
+i bez dostupného dočasného adresáře. Oznamuje chybějící produkční
+architekturní fragmenty jádra a VM, linkerový skript, strojové hlavičky ELF,
+paměti a IPC, fragment systémových volání libc a architekturu libminc.
+Nekvalifikovaný cíl stále odmítne před alokací pracovního adresáře sestavení.
+
+Produkční závislosti linkování jádra nyní zahrnují libtimers, libexec a jeho
+linkerový skript; VFS má závislost na libmthread. Pořadí linkování a běhový
+kód se nemění. Kontroly skutečných manifestů NBMake prošly pro jádro i386,
+všech 11 služeb i386 a deset manifestů služeb AMD64. Fragmenty AMD64 jádra a
+VM stále chybí a nejsou nahrazeny provizorním kódem. Staged SDK nově instaluje
+skutečnou hlavičku libexec.h produkčním Makefile, kontroluje její položku
+release setu a šířku polí adres pro oba modely. Skutečný archiv libexec však
+dosud vyžaduje nativní strojové hlavičky a IPC; ověření hlavičky neprokazuje
+funkční zavaděč programů ani běh služeb.

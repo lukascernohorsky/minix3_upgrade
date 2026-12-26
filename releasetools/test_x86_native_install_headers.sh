@@ -64,7 +64,7 @@ for bits in 32 64; do
         makeinc sys/arch incinstall >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         makeinc sys/dev includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         makeinc sys/uvm includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
-        for dir in lib/libterminfo lib/libcurses lib/libedit lib/libform lib/libmenu; do
+        for dir in lib/libterminfo lib/libcurses lib/libedit lib/libform lib/libmenu minix/lib/libexec; do
             makeinc "$dir" includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         done
         makeinc include includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
@@ -75,6 +75,9 @@ for bits in 32 64; do
     # the partial SDK as qualified.
     makeinc minix/include/minix -V '${INCS}' > "$work/minix-inc"
     awk '{for(i=1;i<=NF;i++) print "./usr/include/minix/" $i}' "$work/minix-inc" > "$work/expected-set"
+    makeinc minix/lib/libexec -V '${INCS}' > "$work/exec-inc"
+    test "$(cat "$work/exec-inc")" = libexec.h
+    printf '%s\n' ./usr/include/libexec.h >> "$work/expected-set"
     awk 'NR==FNR {needed[$1]=1; next}
          $1 in needed {if ($2=="minix-comp" && NF==2) seen[$1]++; else bad=1}
          END {for (path in needed) if (seen[path]!=1) {
@@ -86,7 +89,7 @@ for bits in 32 64; do
     # hand-selected header sample or assumed total. No source include fallback.
     : > "$work/files"; : > "$work/links"
     for dir in "sys/arch/$machine/include" sys/arch/x86/include sys/sys sys/dev sys/dev/i2c sys/dev/pci sys/uvm include \
-        lib/libterminfo lib/libcurses lib/libedit lib/libedit/readline lib/libform lib/libmenu \
+        lib/libterminfo lib/libcurses lib/libedit lib/libedit/readline lib/libform lib/libmenu minix/lib/libexec \
         minix/include "minix/include/arch/$arch/include" minix/include/ddekit \
         minix/include/ddekit/minix minix/include/libdde minix/include/minix \
         minix/include/net minix/include/net/gen minix/include/sys \
@@ -140,10 +143,15 @@ for bits in 32 64; do
 #include <unistd.h>
 #include <locale.h>
 #include <machine/archconst.h>
+#include <minix/type.h>
+#include <minix/const.h>
+#include <libexec.h>
 _Static_assert(sizeof(void *) == EXPECTED_WIDTH, "pointer");
 _Static_assert(sizeof(size_t) == EXPECTED_WIDTH, "size_t");
 _Static_assert(sizeof(uintptr_t) == EXPECTED_WIDTH, "uintptr_t");
 _Static_assert(sizeof(off_t) == 8, "off_t");
+_Static_assert(sizeof(((struct exec_info *)0)->pc) == EXPECTED_WIDTH, "exec pc");
+_Static_assert(sizeof(((struct exec_info *)0)->load_base) == EXPECTED_WIDTH, "exec load base");
 size_t ordinary_copy(char *out, const char *in, size_t size);
 size_t ordinary_copy(char *out, const char *in, size_t size)
 {

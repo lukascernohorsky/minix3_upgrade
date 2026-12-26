@@ -562,13 +562,6 @@ initdefaults()
 	#
 	done_rebuildmake=false
 
-	# Create scratch directory
-	#
-	tmpdir="${TMPDIR-/tmp}/nbbuild$$"
-	mkdir "${tmpdir}" || bomb "Cannot mkdir: ${tmpdir}"
-	trap "cd /; rm -r -f \"${tmpdir}\"" 0
-	results="${tmpdir}/build.sh.results"
-
 	# Set source directories
 	#
 	setmakeenv NETBSDSRCDIR "${TOP}"
@@ -1422,11 +1415,15 @@ minix_target_check()
 		for component in \
 		    minix/kernel/arch/x86_64/Makefile.inc \
 		    minix/kernel/arch/x86_64/kernel.lds \
+		    minix/servers/vm/arch/x86_64/Makefile.inc \
 		    minix/servers/vm/arch/x86_64/pagetable.h \
+		    minix/include/arch/x86_64/include/elf.h \
+		    minix/include/arch/x86_64/include/memory.h \
 		    minix/include/arch/x86_64/include/ipcconst.h \
 		    minix/lib/libsys/arch/x86_64/Makefile.inc \
 		    minix/lib/libc/arch/x86_64/Makefile.inc \
 		    minix/lib/libc/arch/x86_64/sys/Makefile.inc \
+		    minix/lib/libminc/arch/x86_64/Makefile.libc.inc \
 		    sys/arch/amd64/include
 		do
 			[ -e "${TOP}/${component}" ] ||
@@ -2223,6 +2220,12 @@ main()
 	*" target-check "*) bomb "target-check must be used alone." ;;
 	esac
 	minix_target_check
+
+	# Only operations that actually build need a writable scratch directory.
+	tmpdir="${TMPDIR-/tmp}/nbbuild$$"
+	mkdir "${tmpdir}" || bomb "Cannot mkdir: ${tmpdir}"
+	trap "cd /; rm -r -f \"${tmpdir}\"" 0
+	results="${tmpdir}/build.sh.results"
 
 	sanitycheck
 

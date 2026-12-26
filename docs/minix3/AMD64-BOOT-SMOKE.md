@@ -1499,3 +1499,23 @@ public imports without the archive and all 16 resolved with it. Ordinary
 OS and allocator imports remain unresolved. Both host GCC models passed;
 native MINIX Clang qualification is pending. No source algorithm, target
 execution, FTS guard or kernel/VM/IPC implementation is changed by this test.
+
+### Production kernel and service build readiness
+
+Use the real production entry point `sh build.sh -m amd64 -a x86_64 target-check`.
+It now works even with an unavailable temporary directory, reports missing
+production kernel/VM architecture fragments, linker script, machine ELF,
+memory and IPC headers, libc syscall fragment and libminc architecture
+fragment, and still rejects the unqualified target before allocating build
+scratch space. The native release gate is unchanged in intent.
+
+The production kernel link dependencies now include libtimers, libexec
+and its linker script; VFS includes libmthread in the prerequisites of
+its real link target. Link order and runtime code are unchanged. Actual
+NBMake dependency-manifest checks passed for the i386 kernel and all 11
+i386 services, and 10 AMD64 service manifests. AMD64 kernel and VM manifests
+remain absent and are reported as not qualified, not replaced by stubs.
+The staged SDK now installs the actual libexec.h header using its production
+Makefile and verifies its release-set entry and pointer-width fields for both
+models. The actual libexec archive still requires native machine headers
+and IPC; header qualification alone does not qualify the executable loader.
