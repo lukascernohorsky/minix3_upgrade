@@ -140,3 +140,18 @@ podle potřeby je vytvořte znovu.
 Oba cílené testy prošly s sh, dash i bash nad přesnými vstupy sestavení.
 Kompletní i386 CI a ověření na reálném hardwaru tohoto kandidáta teprve
 čekají. Master zůstává dříve kvalifikovanou stabilní verzí.
+
+## Společný kandidát pro kvalifikaci i386
+
+Tři připravené změny pořadí ioctl hlaviček, aktuální dokumentace
+#117, linkování služeb/jádra a generování curses jsou spojeny
+nad přesným stabilním stromem #117. Navíc jsou přenesena společná
+pravidla generování diagnostických hlaviček jádra, ověřená ve
+vývojové větvi AMD64 bez jejích změn runtime či veřejného ABI.
+Výstupy původních a nových generátorů na skutečných 270 i386 C
+vstupech jsou bitově shodné (114 errno, 374 typů zpráv, 39 polí).
+Produkční fixture NBMake ověřuje rekurzivní přidání/odstranění
+vstupů a zachování výstupu při selhání; prošla pod sh, dash i bash.
+Lokálně prošel i společný test libsys/hlaviček, osm pořadí ioctl,
+graf link závislostí jádra a 11 služeb a generování curses. Plné
+i386 CI zatím čeká; master nadále obsahuje stabilní #117.

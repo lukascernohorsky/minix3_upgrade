@@ -1,45 +1,57 @@
 #!/bin/sh
 
-set -e
+set -eu
+LC_ALL=C
+export LC_ALL
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
 
-find_files_and_lines()
-(
-	find  ../lib/libc/sys ../lib/libsys -name '*.c' | \
-	xargs egrep -n '((_syscall|_taskcall)\([^,][^,]*,[ 	]*|_kernel_call\()[A-Z_][A-Z0-9_]*,[ 	]*&m\)' | \
-	cut -d: -f1,2
-)
+# Enumerate the same recursive production source inputs, checking find
+# and every actual file read. A grep miss is normal; a grep error is not.
+find ../lib/libc/sys ../lib/libsys -type f -name '*.c' > "$work/files"
+test -s "$work/files"
+while IFS= read -r path; do
+    test -r "$path"
+    if grep -En '((_syscall|_taskcall)\([^,][^,]*,[ 	]*|_kernel_call\()[A-Z_][A-Z0-9_]*,[ 	]*&m\)' "$path" > "$work/matches"; then
+        while IFS= read -r match; do
+            printf '%s:%s\n' "$path" "${match%%:*}"
+        done < "$work/matches"
+    else
+        test "$?" -eq 1
+    fi
+done < "$work/files" > "$work/calls"
 
-# grep message fields
-(
-	# find references to _syscall, _taskcall and _kernel_call in the libraries
-	pathprev=
-	linecallprev=0
-	for f in `find_files_and_lines`
-	do
-		path="`echo $f | cut -d: -f1`"
-		linecall="`echo $f | cut -d: -f2`"
-
-		# find the matching message declaration; we can identify fields between message decl and call
-		linemsg=`head -n "$linecall" "$path" | egrep -n 'message[ 	][ 	]*m;' | tail -n 1 | cut -d: -f1`
-		if [ "x$linemsg" != "x" ]
-		then
-			# watch out: message may be re-used; start from last call in this case
-			[ \( "x$path" != "x$pathprev" \) -o \( "$linemsg" -gt "$linecallprev" \) ] || linemsg="$linecallprev"
-
-			# extract call name
-			callname=`head -n "$linecall" "$path" | tail -n 1 | sed 's/.*[ 	(,]\([A-Z_][A-Z0-9_]*\),[ 	]*&m).*/\1/'`
-			
-			# extract message fields
-			linelast="`expr "$linecall" - 1`"
-			linecount="`expr "$linelast" - "$linemsg"`"
-			
-			head -n "$linelast" "$path" | \
-			tail -n "$linecount" | \
-			tr ' \t' ' ' | \
-			egrep '^ *m\.[A-Za-z_][A-Za-z0-9_]* *=' | \
-			sed 's/^ *m\.\([A-Za-z_][A-Za-z0-9_]*\) *=.*/IDENT('$callname', \1)/'
-		fi
-		pathprev="$path"
-		linemsgprev="$linemsg"
-	done
-) | sort | uniq
+# Preserve the established declaration and reused-message boundaries.
+# Intermediate reads are each checked before their results are interpreted.
+pathprev=
+linecallprev=0
+while IFS=: read -r path linecall; do
+    head -n "$linecall" "$path" > "$work/prefix"
+    if grep -En 'message[ 	][ 	]*m;' "$work/prefix" > "$work/declarations"; then
+        linemsg=$(awk -F: 'END {print $1}' "$work/declarations")
+        if [ "$path" = "$pathprev" ] && [ "$linemsg" -le "$linecallprev" ]; then
+            linemsg=$linecallprev
+        fi
+        callline=$(tail -n 1 "$work/prefix")
+        callname=$(printf '%s\n' "$callline" | sed 's/.*[ 	(,]\([A-Z_][A-Z0-9_]*\),[ 	]*&m).*/\1/')
+        linelast=$((linecall - 1))
+        linecount=$((linelast - linemsg))
+        test "$linecount" -ge 0
+        head -n "$linelast" "$path" > "$work/before"
+        tail -n "$linecount" "$work/before" > "$work/body"
+        awk -v call="$callname" '
+            {gsub(/\t/, " ")}
+            /^ *m\.[A-Za-z_][A-Za-z0-9_]* *=/ {
+                sub(/^ *m\./, ""); sub(/ *=.*/, "")
+                print "IDENT(" call ", " $0 ")"
+            }
+        ' "$work/body"
+    else
+        test "$?" -eq 1
+    fi
+    pathprev=$path
+    linecallprev=$linecall
+done < "$work/calls" > "$work/raw"
+test -s "$work/raw"
+sort -u "$work/raw"

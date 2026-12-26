@@ -144,3 +144,19 @@ between the versions. Recreate serialized windows as needed.
 The two focused tests passed with sh, dash and bash on the exact build
 inputs. Complete i386 CI and real hardware qualification are still pending
 for this candidate. Master remains the previously qualified stable release.
+
+## Combined i386 qualification candidate
+
+The three draft changes for ioctl include order, current #117
+documentation, service/kernel relinking and curses generation are
+combined against the exact #117 stable tree. In addition, the
+shared kernel diagnostic header generation rules qualified on the
+AMD64 development candidate have been ported without its runtime
+or public ABI changes. The old and new generator outputs on the
+actual 270 i386 C inputs are byte-identical (114 errno, 374 message
+types and 39 message fields). The production NBMake fixture
+checks recursive addition/removal and preservation of old output
+on producer failure, passing under sh, dash and bash. The combined
+actual libsys helper/header test, all eight ioctl orders and kernel/
+11-service link graph and curses generation checks pass locally.
+Full i386 release CI is pending; master remains #117.
