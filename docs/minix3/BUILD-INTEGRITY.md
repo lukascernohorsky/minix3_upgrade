@@ -122,3 +122,34 @@ unresolved. OS and libc imports remain. The host GCC model reports
 inherited unused-comma-value diagnostics in the builtin output macro;
 these are not suppressed and this host lane qualifies the generation
 stage, not all shell objects. Neither target shell nor OS is executed.
+
+## Common terminal form and menu facilities
+
+The subsequent source stage includes the full production libform (14
+members) and libmenu (7 members) for both x86 paths. Actual NBMake
+header installation adds form.h, menu.h and eti.h, for a staged total
+of 669 ELF32 and 613 ELF64 files, 18 relative links each. The typed
+ordinary client is compiled against the staged headers alone, then
+relocatably linked with the real form, menu, curses and terminfo archives.
+Each of the four independent omission controls retains an expected
+unresolved import. The final linked object retains real libc and OS
+imports; no terminal access, program execution or full release is
+claimed.
+
+The old tracked generated curses fileio.h identified version 7.0 while
+the actual shlib_version is 9.2; NBMake could overwrite that source
+file during an out-of-tree build. Remove the stale generated artifact,
+not its generator. Both target builds must create the exact generated
+header in the private object directory and leave the source tree clean.
+The stored curses file format uses the existing current library version.
+
+Native CI #39 built the actual parser tools and ELF32 shell objects
+through error.o, but eval.o exposed a missing transitive public header
+from sys/sysctl.h, namely uvm/uvm_param.h. The partial sysroot now uses
+the complete actual 22-file sys/uvm public installation manifest and
+includes sys/sysctl.h in its typed client, without implementing VM.
+The full staged inventory is now 691 ELF32 and 635 ELF64 files, with
+18 links each. Strict local GCC builds 28 of 31 shell objects per
+architecture including eval.o; the three inherited unused-comma-value
+diagnostics (echo, kill, printf) remain visible and are not suppressed.
+The native MINIX Clang lane still requires all 31 objects.

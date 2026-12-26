@@ -63,7 +63,8 @@ for bits in 32 64; do
         done
         makeinc sys/arch incinstall >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         makeinc sys/dev includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
-        for dir in lib/libterminfo lib/libcurses lib/libedit; do
+        makeinc sys/uvm includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
+        for dir in lib/libterminfo lib/libcurses lib/libedit lib/libform lib/libmenu; do
             makeinc "$dir" includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         done
         makeinc include includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
@@ -84,8 +85,8 @@ for bits in 32 64; do
     # Assert every file against the actual evaluated leaf manifests, not a
     # hand-selected header sample or assumed total. No source include fallback.
     : > "$work/files"; : > "$work/links"
-    for dir in "sys/arch/$machine/include" sys/arch/x86/include sys/sys sys/dev sys/dev/i2c sys/dev/pci include \
-        lib/libterminfo lib/libcurses lib/libedit lib/libedit/readline \
+    for dir in "sys/arch/$machine/include" sys/arch/x86/include sys/sys sys/dev sys/dev/i2c sys/dev/pci sys/uvm include \
+        lib/libterminfo lib/libcurses lib/libedit lib/libedit/readline lib/libform lib/libmenu \
         minix/include "minix/include/arch/$arch/include" minix/include/ddekit \
         minix/include/ddekit/minix minix/include/libdde minix/include/minix \
         minix/include/net minix/include/net/gen minix/include/sys \
@@ -129,6 +130,7 @@ for bits in 32 64; do
 #include <stdint.h>
 #include <stddef.h>
 #include <sys/types.h>
+#include <sys/sysctl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

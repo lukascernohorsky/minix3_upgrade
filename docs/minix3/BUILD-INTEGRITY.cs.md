@@ -117,3 +117,32 @@ nevyřešený. Importy OS a libc zůstávají. Hostitelský GCC hlásí zděděn
 diagnostiky nepoužité hodnoty čárkového výrazu v makrech builtin výstupu,
 nepotlačujeme je. Hostitelská větev ověřuje generování, nikoli celý
 překlad shellu. Cílový shell ani systém se nespouštějí.
+
+## Společné terminálové formuláře a menu
+
+Následující produkční etapa ověřuje celý libform (14 členů) a libmenu
+(7 členů) pro obě x86 architektury. Skutečná instalace hlaviček NBMake
+přidává form.h, menu.h a eti.h, celkem 669 souborů ELF32, 613 ELF64
+a 18 relativních odkazů na architekturu. Typovaný běžný klient se
+překládá pouze s instalovanými hlavičkami a relokovatelně linkuje se
+skutečnými archivy form, menu, curses a terminfo. Každá ze čtyř
+kontrol vynechané knihovny ponechá očekávaný nevyřešený import.
+Výsledný objekt stále obsahuje skutečné importy libc a OS.
+Neprovádí se přístup k terminálu ani spuštění cílového programu.
+
+Původní sledovaná generovaná hlavička fileio.h pro curses uváděla verzi
+7.0, ale skutečný shlib_version je 9.2; NBMake mohl při odděleném
+sestavení přepsat zdrojový soubor. Odstraňuje se zastaralý generovaný
+soubor, nikoli generátor. Oba cílové překlady musí vytvořit přesnou
+hlavičku v soukromém objektovém adresáři a neměnit zdrojový strom.
+Formát ukládaných dat curses používá stávající aktuální verzi knihovny.
+
+Nativní CI #39 sestavilo skutečné generátory a ELF32 objekty shellu až
+po error.o, ale eval.o odhalil chybějící tranzitivní veřejnou hlavičku
+uvm/uvm_param.h ze sys/sysctl.h. Částečný sysroot nyní používá celý
+skutečný instalační manifest 22 hlaviček sys/uvm a typovaný klient
+zahrnuje sys/sysctl.h, bez implementace VM. Inventář nyní obsahuje
+691 ELF32 a 635 ELF64 souborů a 18 odkazů na architekturu. Přísný
+lokální GCC přeloží 28 z 31 objektů shellu na architekturu, včetně
+eval.o. U echo, kill a printf zůstávají nepotlačené zděděné diagnostiky
+čárkových výrazů. Nativní Clang vyžaduje všech 31 objektů.

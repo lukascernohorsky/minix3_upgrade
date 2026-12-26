@@ -202,7 +202,16 @@ CLIENT
         done < "$work/members"
     }
     component_dir=lib/libcurses; obj="$work/curses$bits"; mkdir "$obj"
+    # The tracked historical fileio.h had version 7.0 whereas the
+    # actual shlib_version is 9.2. It also let NBMake regenerate the
+    # header in the source directory instead of the private object dir.
+    test ! -e "$root/lib/libcurses/fileio.h"
     build_component libcurses.a 92
+    test ! -e "$root/lib/libcurses/fileio.h"
+    "$hostawk" -f "$root/lib/libcurses/genfileioh.awk" < "$root/lib/libcurses/shlib_version" > "$work/expected-fileio.h"
+    test -s "$obj/fileio.h"
+    cmp "$work/expected-fileio.h" "$obj/fileio.h"
+    echo "PASS: ELF$bits curses fileio version header generated in private object directory from shlib_version"
     curseslib="$obj/libcurses.a"
     cmp "$inc/unctrl.h" "$root/lib/libcurses/unctrl.h"
     cat > "$work/curses-client.c" <<'CLIENT'
@@ -230,6 +239,58 @@ CLIENT
         awk -v sym="$sym" '$1==sym && $2=="U"{ok=1} END{exit !ok}' "$work/symbols"
     done
     echo "PASS: $label ELF$bits complete production libcurses archive (92 objects) and terminfo-linked staged client"
+
+    # Qualify the entire ordinary terminal UI libraries, not a few
+    # hand-selected objects. The actual source install manifest supplied
+    # form.h, menu.h and eti.h in the same private target header stage.
+    component_dir=lib/libform; obj="$work/form$bits"; mkdir "$obj"
+    build_component libform.a 14
+    formlib="$obj/libform.a"
+    component_dir=lib/libmenu; obj="$work/menu$bits"; mkdir "$obj"
+    build_component libmenu.a 7
+    menulib="$obj/libmenu.a"
+    cmp "$inc/form.h" "$root/lib/libform/form.h"
+    cmp "$inc/menu.h" "$root/lib/libmenu/menu.h"
+    cmp "$inc/eti.h" "$root/lib/libmenu/eti.h"
+    cat > "$work/form-menu-client.c" <<'CLIENT'
+#include <form.h>
+#include <menu.h>
+FORM *(*const ordinary_form_new)(FIELD **) = new_form;
+MENU *(*const ordinary_menu_new)(ITEM **) = new_menu;
+int ordinary_form_menu(FORM *, MENU *);
+int ordinary_form_menu(FORM *f, MENU *m)
+{
+    return post_form(f) + post_menu(m);
+}
+CLIENT
+    x86_archive_compile -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -nostdinc \
+        "-I$inc" -isystem "$builtin" -ffreestanding -fno-builtin -fno-pie -fno-pic \
+        -std=gnu99 -Wall -Wextra -Werror -c "$work/form-menu-client.c" -o "$work/client.o"
+    "$target_ld" -m "$emulation" -r "$work/client.o" \
+        --start-group "$formlib" "$menulib" "$curseslib" "$termlib" --end-group -o "$work/linked.o"
+    "${NM:-nm}" -g -P "$work/linked.o" > "$work/symbols"
+    for sym in ordinary_form_menu new_form new_menu post_form post_menu wmove wrefresh ti_setupterm; do
+        awk -v sym="$sym" '$1==sym && $2=="T"{ok=1} END{exit !ok}' "$work/symbols"
+    done
+    for sym in ioctl malloc free; do
+        awk -v sym="$sym" '$1==sym && $2=="U"{ok=1} END{exit !ok}' "$work/symbols"
+    done
+    for omitted in form menu curses terminfo; do
+        set --
+        for dependency in form menu curses terminfo; do
+            [ "$dependency" != "$omitted" ] || continue
+            case "$dependency" in
+                form) path="$formlib";; menu) path="$menulib";;
+                curses) path="$curseslib";; terminfo) path="$termlib";;
+            esac
+            set -- "$@" "$path"
+        done
+        case "$omitted" in form) sym=new_form;; menu) sym=new_menu;; curses) sym=wmove;; terminfo) sym=ti_setupterm;; esac
+        "$target_ld" -m "$emulation" -r "$work/client.o" --start-group "$@" --end-group -o "$work/without.o"
+        "${NM:-nm}" -g -P "$work/without.o" > "$work/symbols"
+        awk -v sym="$sym" '$1==sym && $2=="U"{ok=1} END{exit !ok}' "$work/symbols"
+    done
+    echo "PASS: $label ELF$bits complete production form (14) and menu (7) archives, four terminal dependency omission controls"
 
     component_dir=external/bsd/flex/lib; obj="$work/lex$bits"; mkdir "$obj"
     # libl includes the ordinary program entry point main(), not a
@@ -360,6 +421,27 @@ CLIENT
             awk -v sym="$sym" '$1==sym && $2=="U"{ok=1} END{exit !ok}' "$work/symbols"
         done
         echo "PASS: actual MINIX Clang ELF$bits all 31 production shell objects and terminal dependency links (no execution)"
+    else
+        # The complete native lane above includes all objects. In the
+        # host GCC model, keep strict checks for the 28 unaffected
+        # objects, including eval.o (public sysctl/uvm include closure).
+        # echo/kill/printf have an inherited unused-comma-value warning.
+        awk '$0!="echo.o" && $0!="kill.o" && $0!="printf.o"' "$work/shell-manifest$bits" > "$work/host-shell"
+        test "$(wc -l < "$work/host-shell")" -eq 28
+        set --
+        while IFS= read -r member; do set -- "$@" "$member"; done < "$work/host-shell"
+        if ! termmake "$@" > "$work/shell-host.log" 2>&1; then
+            cat "$work/shell-host.log"; exit 1
+        fi
+        find "$obj" -maxdepth 1 -name '*.o' -type f -exec basename {} \; | sort > "$work/actual"
+        cmp "$work/host-shell" "$work/actual"
+        while IFS= read -r member; do
+            "${READELF:-readelf}" -h "$obj/$member" > "$work/elf"
+            grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
+            grep -Eq "Machine:[[:space:]]+$machdesc" "$work/elf"
+            grep -Eq "Type:[[:space:]]+REL" "$work/elf"
+        done < "$work/host-shell"
+        echo "PASS: host-model GCC ELF$bits strict 28 shell objects including eval (three inherited warning blockers excluded, native requires 31)"
     fi
 done
 for generated in hash.c termcap_hash.c compiled_terms.c; do

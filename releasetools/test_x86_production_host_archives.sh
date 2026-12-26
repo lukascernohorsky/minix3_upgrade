@@ -74,6 +74,8 @@ for bits in 32 64; do
     test "$(grep -Fxc "PASS: ELF$bits eight inherited ioctl header orders preserve request values (strict compile-only)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production terminfo archive and staged-header demand link (OS imports retained)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production libcurses archive (92 objects) and terminfo-linked staged client" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production form (14) and menu (7) archives, four terminal dependency omission controls" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits curses fileio version header generated in private object directory from shlib_version" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production libl archive (2 objects), libfl alias manifest and lexer import" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits production lexer main uses hosted mode with strict prototypes" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits production libedit 25-object manifest and six generated headers (host GCC archive not qualified)" "$log")" -eq 1
@@ -86,6 +88,7 @@ test "$(grep -Fxc 'PASS: production host nbyacc (14 objects), nblex (21 objects)
 test "$(grep -Fxc 'PASS: actual production shell generators emit identical nine files and object manifests for both x86 paths' "$log")" -eq 1
 for bits in 32 64; do
     test "$(grep -Fxc "PASS: ELF$bits production shell 31-object manifest, three terminal dependencies and nine generated files" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits strict 28 shell objects including eval (three inherited warning blockers excluded, native requires 31)" "$log")" -eq 1
 done
 for marker in \
     'PASS: ELF32 production bsd.lib.mk static archive (28 objects)' \

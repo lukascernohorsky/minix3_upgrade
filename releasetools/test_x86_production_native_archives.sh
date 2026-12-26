@@ -56,6 +56,8 @@ for bits in 32 64; do
     test "$(grep -Fxc "PASS: ELF$bits eight inherited ioctl header orders preserve request values (strict compile-only)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production terminfo archive and staged-header demand link (OS imports retained)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libcurses archive (92 objects) and terminfo-linked staged client" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production form (14) and menu (7) archives, four terminal dependency omission controls" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits curses fileio version header generated in private object directory from shlib_version" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libl archive (2 objects), libfl alias manifest and lexer import" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits production lexer main uses hosted mode with strict prototypes" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libedit archive (25 objects) and staged-client demand link" "$log")" -eq 1
