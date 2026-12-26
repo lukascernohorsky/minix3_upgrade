@@ -1187,6 +1187,7 @@
 ./usr/include/minix/blockdriver.h                       minix-comp
 ./usr/include/minix/blockdriver_mt.h                    minix-comp
 ./usr/include/minix/board.h                             minix-comp
+./usr/include/minix/boot_proc_count.h		minix-comp
 ./usr/include/minix/bpf.h                               minix-comp
 ./usr/include/minix/btrace.h                            minix-comp
 ./usr/include/minix/callnr.h                            minix-comp
@@ -1254,6 +1255,7 @@
 ./usr/include/minix/safecopies.h                        minix-comp
 ./usr/include/minix/sched.h                             minix-comp
 ./usr/include/minix/sef.h                               minix-comp
+./usr/include/minix/service.h		minix-comp
 ./usr/include/minix/service_timer_helpers.h             minix-comp
 ./usr/include/minix/sffs.h                              minix-comp
 ./usr/include/minix/sockdriver.h                        minix-comp

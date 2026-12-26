@@ -141,9 +141,9 @@ int do_mount(void);
 int do_umount(void);
 int is_nonedev(dev_t dev);
 void mount_pfs(void);
-int mount_fs(dev_t dev, char mount_dev[PATH_MAX], char mount_path[PATH_MAX],
-	endpoint_t fs_e, int rdonly, char mount_type[FSTYPE_MAX],
-	char mount_label[LABEL_MAX]);
+int mount_fs(dev_t dev, char *mount_dev, char *mount_path,
+	endpoint_t fs_e, int rdonly, char *mount_type,
+	char *mount_label);
 int unmount(dev_t dev, char label[LABEL_MAX]);
 void unmount_all(int force);
 

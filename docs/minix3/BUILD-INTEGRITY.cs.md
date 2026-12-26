@@ -317,3 +317,9 @@ SDK obsahuje jedinou vybranou hlavičku `ipc_abi_config.h`, překladač odmítne
 nesoulad architektury nebo zvolené velikosti a NBMake nepřepíše jiné SDK.
 Sjednocená větev je experimentální; obě původní varianty zůstávají oddělené,
 dokud nebudou ověřeny nativní boot, IPC a reálný výkon.
+
+Kontrola reálných objektů VFS/libfsdriver/MIB: 47/47 i386, 42/47 AMD64
+v obou profilech IPC; pět konkrétních nativních strojových hlaviček schází.
+Sady SDK mají 702 ELF32 a 647 ELF64 souborů + 18 odkazů. Nejde o spuštění
+služeb ani nativní boot. Hostitelská kontrola skutečného helperu offsetu
+argumentů i lokálního ukazatele FS je bez běhu cílového systému.

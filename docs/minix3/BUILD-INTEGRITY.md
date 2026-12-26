@@ -357,3 +357,12 @@ checks profile validation, isolated roots, byte-identical selected SDK
 configuration, real complete headers, actual eleven libc/libsys client
 objects for wide, and rejects deliberately cross-selected SDKs. These are
 layout and build identity checks, not native IPC performance measurements.
+
+The actual native service component test is now required in the two
+production archive lanes. The installed header counts are 702 ELF32 and
+647 ELF64 plus 18 symlinks. It verifies all source manifest members of
+VFS/libfsdriver/MIB, 47/47 legacy and 42/47 native, with five explicitly
+named unresolved architecture prerequisites; the same native compiler is
+used for both configured IPC profiles. Host-only representation checks
+exercise the real VFS argument-offset helper and filesystem local data
+type without target service execution.

@@ -7,7 +7,7 @@
 #define EXTERN
 #endif
 
-#include <minix/param.h>
+#include <minix/boot_proc_count.h>
 
 /* File System global variables */
 EXTERN struct fproc *fp;	/* pointer to caller's fproc struct */

@@ -889,3 +889,15 @@ ověřit ABI a nikdy nemíchat binární soubory obou variant.
 
 Experiment společného selektoru vybírá z jednoho zdrojového stromu skutečnou
 konfiguraci instalovaného SDK; původní oddělené větve zůstávají dostupné.
+
+### Společné systémové služby AMD64
+
+Po oddělení počtu bootovacích procesů od Multiboot/kinfo a společné
+hlavičky služeb od hardwarových přerušení se VFS, libfsdriver a MIB
+mohou překládat bez vymyšlených architekturních deklarací. Opraven je
+výpočet nativních adres argumentů při exec, lokální ukazatel fsdriver a
+shoda stavových typů blokových požadavků, nativní šířka formátování dev_t
+a identifikace amd64/x86_64 v MIB. Test skutečných zdrojů kontroluje
+47/47 objektů i386 a 42/47 AMD64 v obou IPC profilech. Zbývá pět nativních
+závislostí hlaviček stackframe, ptrace, partition, archtypes a lock.
+Nejde dosud o slinkovaný a nastartovaný systém.

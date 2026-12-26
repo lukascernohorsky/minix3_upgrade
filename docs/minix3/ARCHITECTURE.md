@@ -900,3 +900,29 @@ declarations, with the installed SDK profile as the source of truth. Only
 the formerly compressed five types, pathname and mount change for the
 wide profile; the ordinary native-width shared types retain their layout.
 The original separate compact/wide experimental branches remain available.
+
+### Native common service prerequisites
+
+The VFS global declarations need the boot-process count, not the
+architecture-specific Multiboot information embedded in the historic
+`kinfo_t`. The count is now defined once in `boot_proc_count.h`; the
+legacy `param.h` still includes it and retains the original kinfo layout.
+MIB and libfsdriver use common `service.h`, while hardware drivers retain
+mandatory architecture-specific declarations from `drivers.h`. No AMD64
+trap, hardware mapping, or Multiboot layout is fabricated.
+
+Real VFS program-start code now calculates argv offsets using native
+integer addresses before narrowing after a bound check. The filesystem
+local-buffer union uses its existing pointer member for SELF, and block
+read/write handlers match the actual int-status dispatch table, reporting
+native byte counts in the reply. VFS string parameter declarations match
+their pointer contracts and diagnostic formatting preserves full dev_t.
+The MIB machine strings reflect the actual amd64/x86_64 build target.
+
+The new compile-only qualification binds to the three real production
+source manifests (47 units, including optional VFS coverage) and checks
+all 47 i386 objects and 42 AMD64 objects under each IPC profile. The five
+remaining native sources depend on actual machine stackframe, ptrace,
+partition, archtypes and lock headers; these are explicitly excluded until
+the corresponding implementation exists. This is not a service link or
+native boot qualification.

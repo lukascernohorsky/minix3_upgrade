@@ -31,6 +31,7 @@
 #include "path.h"
 #include "vnode.h"
 #include "file.h"
+#include "exec_stack.h"
 #include <minix/vfsif.h>
 #include <machine/vmparam.h>
 #include <assert.h>
@@ -620,14 +621,16 @@ static int insert_arg(char stack[ARG_MAX], size_t *stk_bytes, char *arg,
 	int offset;
 	size_t old_bytes = *stk_bytes;
 
-	int const arg_len = strlen(arg) + 1;
+	size_t const arg_bytes = strlen(arg);
+	int a0;
+	vir_bytes new_arg0;
 
-	/* Offset to argv[0][0] in the stack frame. */
-	int const a0 = (int)(((char **)stack)[1] - *vsp);
-
-	/* Check that argv[0] points within the stack frame. */
-	if ((a0 < 0) || (a0 >= old_bytes)) {
-		printf("vfs:: argv[0][] not within stack range!! %i\n", a0);
+	if (arg_bytes >= ARG_MAX || old_bytes < 2 * PTRSIZE ||
+	    old_bytes > ARG_MAX) return FALSE;
+	int const arg_len = (int)(arg_bytes + 1);
+	if (!vfs_exec_arg0_position(*vsp, (vir_bytes)((char **)stack)[1],
+	    old_bytes, arg_len, &a0, &new_arg0)) {
+		printf("vfs:: argv[0][] not within stack range!!\n");
 		return FALSE;
 	}
 
@@ -666,7 +669,7 @@ static int insert_arg(char stack[ARG_MAX], size_t *stk_bytes, char *arg,
 	}
 
 	/* set argv[0] correctly */
-	((char **) stack)[1] = (char *) a0 - arg_len + *vsp;
+	((char **) stack)[1] = (char *)new_arg0;
 
 	/* Update stack pointer in the process address space. */
 	*vsp -= offset;

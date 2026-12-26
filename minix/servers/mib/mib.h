@@ -1,7 +1,7 @@
 #ifndef _MINIX_MIB_MIB_H
 #define _MINIX_MIB_MIB_H
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/sysctl.h>
 #include <machine/vmparam.h>
 #include <assert.h>

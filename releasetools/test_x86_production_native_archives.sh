@@ -31,6 +31,7 @@ run releasetools/test_x86_native_install_headers.sh "$nbmake"
 run releasetools/test_x86_native_ipc_wire.sh "$work/headers"
 run releasetools/test_x86_ipc_selector.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_ipc_compact.sh "$work/headers"
+run releasetools/test_x86_native_service_components.sh "$work/headers"
 run releasetools/test_x86_native_ipc_path.sh "$work/headers"
 run releasetools/test_x86_native_ipc_mount.sh "$work/headers"
 run releasetools/test_x86_native_libminc_manifest.sh "$nbmake" "$work/headers"
@@ -58,6 +59,9 @@ run releasetools/test_x86_native_text_archives.sh "$nbmake" "$work/string" "$wor
 run releasetools/test_x86_native_ordinary_programs.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
 cat "$log"
 test "$(grep -Fxc 'PASS: actual MINIX Clang actual independent 56/120 AMD64 SDKs, wrong SDK rejection and unchanged i386 profile' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual VFS/fsdriver/MIB 42/47 objects; 5 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual VFS/fsdriver/MIB 42/47 objects; 5 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF32 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 complete actual installed IPC header, 64-byte message and checked typed capacity; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 complete actual installed IPC header, 128-byte message and checked typed capacity; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 eleven actual MINIX IPC consumer objects with real provider imports; no target execution' "$log")" -eq 1

@@ -2,11 +2,7 @@
 #ifndef _MINIX_PARAM_H
 #define _MINIX_PARAM_H 1
 
-#include <minix/com.h>
-#include <minix/const.h>
-
-/* Number of processes contained in the system image. */
-#define NR_BOOT_PROCS   (NR_TASKS + LAST_SPECIAL_PROC_NR + 1)
+#include <minix/boot_proc_count.h>
 
 #ifdef _MINIX_SYSTEM
 /* This is used to obtain system information through SYS_GETINFO. */

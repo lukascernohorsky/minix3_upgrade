@@ -238,7 +238,7 @@ builtin_peek(const struct fsdriver * __restrict fdp, ino_t ino_nr,
 		return ENOMEM;
 
 	data.endpt = SELF;
-	data.grant = (cp_grant_id_t)buf;
+	data.ptr = buf;
 	data.size = nbytes;
 
 	r = fdp->fdr_read(ino_nr, &data, nbytes, pos, FSC_READ);
@@ -897,7 +897,7 @@ fsdriver_newdriver(const struct fsdriver * __restrict fdp,
 /*
  * Process a block read or write request from VFS.
  */
-static ssize_t
+static int
 bread_bwrite(const struct fsdriver * __restrict fdp,
 	const message * __restrict m_in, message * __restrict m_out, int call)
 {
@@ -928,16 +928,21 @@ bread_bwrite(const struct fsdriver * __restrict fdp,
 
 		m_out->m_fs_vfs_breadwrite.seek_pos = pos;
 		m_out->m_fs_vfs_breadwrite.nbytes = r;
-		r = OK;
+		return OK;
 	}
 
-	return r;
+	/* The dispatch table carries an int status; byte counts above were
+	 * returned through the native-width reply field. */
+#ifdef __LP64__
+	if (r < INT_MIN) return EIO;
+#endif
+	return (int)r;
 }
 
 /*
  * Process a BREAD request from VFS.
  */
-ssize_t
+int
 fsdriver_bread(const struct fsdriver * __restrict fdp,
 	const message * __restrict m_in, message * __restrict m_out)
 {
@@ -951,7 +956,7 @@ fsdriver_bread(const struct fsdriver * __restrict fdp,
 /*
  * Process a BWRITE request from VFS.
  */
-ssize_t
+int
 fsdriver_bwrite(const struct fsdriver * __restrict fdp,
 	const message * __restrict m_in, message * __restrict m_out)
 {

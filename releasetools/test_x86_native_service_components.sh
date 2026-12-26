@@ -1,0 +1,139 @@
+#!/bin/sh
+# Compile real VFS, fsdriver and MIB production source inventories against
+# the selected installed SDK. Do not link or execute target services.
+set -eu
+[ "$#" -eq 1 ] || { echo "usage: $0 STAGED_HEADERS" >&2; exit 2; }
+headers=$(cd "$1" && pwd -P)
+cd "$(dirname "$0")/.."; root=$PWD
+. "$root/releasetools/x86-native-archive-tools.sh"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+export LC_ALL=C
+x86_archive_mode
+if [ "$native_archive" = yes ]; then label='actual MINIX Clang'; else label='host-model GCC'; fi
+x86_archive_check_input "$headers"
+
+# Bind compilation to each actual SRCS assignment, including the optional
+# VFS coverage translation unit under USE_COVERAGE. Reject omissions/extra
+# source files rather than letting an incomplete local glob pass.
+manifest()
+{
+    directory=$1; expected=$2
+    awk '
+        /^SRCS[[:space:]]*\+?=/ {
+            sub(/^SRCS[[:space:]]*\+?=[[:space:]]*/, "")
+            active=1
+        }
+        active {
+            more=(sub(/\\[[:space:]]*$/, "")>0)
+            for(i=1;i<=NF;i++) {
+                if ($i !~ /^[A-Za-z0-9_]+[.]c$/) exit 2
+                print $i
+            }
+            active=more
+        }
+        END {if(active) exit 2}
+    ' "$directory/Makefile" > "$work/raw"
+    sort "$work/raw" > "$work/list"
+    test "$(wc -l < "$work/list")" -eq "$expected"
+    test "$(sort -u "$work/list" | wc -l)" -eq "$expected"
+    for src in "$directory/"*.c; do test -f "$src"; printf '%s\n' "${src##*/}"; done |
+        sort > "$work/actual"
+    cmp "$work/list" "$work/actual"
+    while IFS= read -r src; do printf '%s/%s\n' "$directory" "$src"; done < "$work/list"
+}
+manifest minix/servers/vfs 33 > "$work/sources"
+manifest minix/lib/libfsdriver 6 >> "$work/sources"
+manifest minix/servers/mib 8 >> "$work/sources"
+test "$(wc -l < "$work/sources")" -eq 47
+
+cat > "$work/representation.c" <<'C'
+#include <minix/service.h>
+#include <minix/boot_proc_count.h>
+#include <minix/fsdriver.h>
+#include "servers/vfs/exec_stack.h"
+_Static_assert(NR_BOOT_PROCS == NR_TASKS + LAST_SPECIAL_PROC_NR + 1,
+    "common process-count formula unchanged");
+_Static_assert(sizeof(((struct fsdriver_data *)0)->ptr) == sizeof(void *),
+    "local filesystem buffer uses a native pointer");
+#if defined(__x86_64__) && defined(__LP64__)
+#if defined(KERN_CALL_VECTOR_ORIG) || defined(IPC_VECTOR_ORIG) || defined(VECTOR)
+#error Common services must not invent native trap or IRQ routing
+#endif
+#endif
+int main(void)
+{
+#if defined(__LP64__)
+    const vir_bytes base = (vir_bytes)UINT64_C(0x100000000);
+#else
+    const vir_bytes base = (vir_bytes)0x70000000U;
+#endif
+    vir_bytes addr=0;
+    int offset=-1;
+    struct fsdriver_data data;
+    if (!vfs_exec_arg0_position(base,base+64,128,5,&offset,&addr) ||
+        offset!=64 || addr!=base+59) return 1;
+    /* An ordinary malformed or missing argument is rejected before use. */
+    if (vfs_exec_arg0_position(base,base,128,5,&offset,&addr) ||
+        vfs_exec_arg0_position(base,base+128,128,5,&offset,&addr) ||
+        vfs_exec_arg0_position(base,base+64,4,5,&offset,&addr) ||
+        vfs_exec_arg0_position(base,base+64,128,0,&offset,&addr)) return 2;
+    if (offset!=64 || addr!=base+59) return 3;
+    data.endpt=SELF;
+    data.ptr=(char *)(base+64);
+    data.size=128;
+    if ((vir_bytes)data.ptr!=base+64 || data.endpt!=SELF || data.size!=128)
+        return 4;
+    return 0;
+}
+C
+for bits in 32 64; do
+    x86_archive_model
+    inc="$headers/ELF$bits"
+    count=0; blocked=0
+    while IFS= read -r src; do
+        # These actual native machine dependencies remain unported; no
+        # replacement definitions or compiler-warning bypasses are used.
+        if [ "$bits" = 64 ]; then
+            missing=
+            case "$src" in
+                minix/servers/vfs/coredump.c) missing=stackframe.h;;
+                minix/servers/vfs/misc.c) missing=ptrace.h;;
+                minix/servers/mib/kern.c) missing=partition.h;;
+                minix/servers/mib/proc.c) missing=archtypes.h;;
+                minix/servers/mib/vm.c) missing=lock.h;;
+            esac
+            if [ -n "$missing" ]; then
+                test ! -e "$inc/machine/$missing" || {
+                    echo "Native prerequisite changed: $src / $missing; update test" >&2; exit 1
+                }
+                echo "BLOCKED: ELF64 $src awaits actual machine/$missing"
+                blocked=$((blocked+1)); continue
+            fi
+        fi
+        set --; case "$src" in */gcov.c) set -- -DUSE_COVERAGE;; esac
+        obj="$work/$(printf '%s' "$src"|tr / _).$bits.o"
+        x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
+            -DCONFIG_SMP -DCONFIG_MAX_CPUS=8 "$@" -nostdinc -I"$inc" \
+            -isystem "$builtin" -ffreestanding -fno-builtin -std=gnu99 -Werror \
+            -Iminix -Ilib/libc/include -c "$src" -o "$obj"
+        "${READELF:-readelf}" -h "$obj" > "$work/elf"
+        grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
+        grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
+        count=$((count+1))
+    done < "$work/sources"
+    case "$bits" in 32) test "$count:$blocked" = 47:0;; 64) test "$count:$blocked" = 42:5;; esac
+    x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -nostdinc \
+        -I"$inc" -isystem "$builtin" -ffreestanding -fno-builtin -std=gnu99 \
+        -Wall -Wextra -Werror -Iminix -Ilib/libc/include \
+        -c "$work/representation.c" -o "$work/representation$bits.o"
+    "${READELF:-readelf}" -h "$work/representation$bits.o" > "$work/elf"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
+    echo "PASS: $label ELF$bits actual VFS/fsdriver/MIB $count/47 objects; $blocked named native dependencies"
+done
+if [ "$native_archive" = no ]; then
+    "${CC:-cc}" -m64 "$work/representation64.o" -o "$work/host"
+    "$work/host"
+    echo 'PASS: host-ABI ELF64 actual native argument-offset helper and filesystem local data representation'
+fi
