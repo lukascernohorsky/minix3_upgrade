@@ -13,7 +13,7 @@ mapování přes IOMMU, více front a síťové offloady nejsou zde ověřeny.
 ## QEMU
 
 Použijte raw obraz nainstalovaného systému ze stejného sestavení a
-odpovídající dvojici OVMF CODE/VARS. Příklad používá názvy 4MiB firmware z Ubuntu 24.04; přechod na tohoto hostitele zatím není úplně ověřen. Na starším hostiteli nahraď oba soubory odpovídající dvojicí, nekombinuj různé velikosti firmware. Test používá dočasný snapshot disku
+odpovídající dvojici OVMF CODE/VARS. Příklad používá názvy 4MiB firmware z Ubuntu 24.04; úplné i386 CI na Ubuntu 24.04 včetně obou větví VirtIO (legacy i modern) prošlo v [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606). Na starším hostiteli nahraď oba soubory odpovídající dvojicí, nekombinuj různé velikosti firmware. Test používá dočasný snapshot disku
 a izolovanou virtuální síť. Ověřuje start, zápis do souborového systému,
 POSIX testy a dostupnost brány virtuální sítě QEMU.
 
@@ -519,3 +519,14 @@ protějšku. Neprovádějte zápisový benchmark na fyzickém disku.
 Zaznamenejte propustnost, latenci, zatížení CPU a správnost výsledků.
 Hostitelské testy registrů a front samy o sobě výkon nedokládají; je nutné
 měření v QEMU a bhyve.
+
+Volitelná inventura dvojic obrazových výstupů rozlišuje přesně shodné
+obdélníky, překryv s nenulovou plochou a oddělené obdélníky (i dotyk
+hran). Shodná geometrie není důkazem skutečného zrcadlení. Vypnuté
+výstupy se nepočítají. Jde pouze o popisná metadata, nikoli pravidlo
+vykreslování nebo příkaz hardwaru.
+
+Inverzní diagnostická funkce absolutní osy vrací uzavřený interval
+celočíselných souřadnic odpovídajících zadanému logickému indexu.
+Některé indexy nemusí mít žádnou odpovídající souřadnici. Jde pouze
+o aritmetiku, nikoli kalibraci, pohyb ukazatele nebo vstupní událost.

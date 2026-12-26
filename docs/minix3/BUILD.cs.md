@@ -13,7 +13,7 @@ výslovně nekvalifikovaný cíl. EFI zavaděč x64 není 64bitové jádro.
 
 ## 1. Hostitelský systém a zdrojové kódy
 
-Reprodukovatelný postup níže popisuje dříve ověřený host Ubuntu 22.04 amd64. Ověřené i386 workflow GitHub Actions používá **Ubuntu 24.04 LTS, amd64** s odpovídajícími obrazy OVMF 4 MiB. První pokus na novém hostu, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), se zastavil před sestavením, protože test matice přeinstalace stále očekával staré názvy souborů OVMF. Po opravě testu prošlo CI #108 všemi 19 úlohami na Ubuntu 24.04 včetně acceptance a balení. Cíl je **MINIX i386**. Pro x64 EFI část je potřeba hostitelský 64bitový překladač, binutils a GNU-EFI. Na FreeBSD je pro stejný postup nejjistější Ubuntu ve VM. Nativní FreeBSD sestavení zde není ověřeno; pouhé nahrazení `apt` za `pkg` nestačí, protože příprava obrazů očekává i GNU nástroje.
+Postup níže zachovává dříve ověřený host Ubuntu 22.04 amd64 jako historickou reprodukci. Pro současnou práci zvol ověřené workflow pro Ubuntu 24.04 a commit uvedený na konci oddílu o sestavení obrazů. Ověřené i386 workflow GitHub Actions používá **Ubuntu 24.04 LTS, amd64** s odpovídajícími obrazy OVMF 4 MiB. První pokus na novém hostu, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), se zastavil před sestavením, protože test matice přeinstalace stále očekával staré názvy souborů OVMF. Po opravě testu prošlo CI #108 všemi 19 úlohami na Ubuntu 24.04 včetně acceptance a balení. Cíl je **MINIX i386**. Sestavení řídí shellový `build.sh` a nativní `nbmake`; Python slouží existujícím testovacím a kontrolním skriptům, nikoli výběru cíle nebo řízení sestavení OS. Pro x64 EFI část je potřeba hostitelský 64bitový překladač, binutils a GNU-EFI. Na FreeBSD je pro stejný postup nejjistější Ubuntu ve VM. Nativní FreeBSD sestavení zde není ověřeno; pouhé nahrazení `apt` za `pkg` nestačí, protože příprava obrazů očekává i GNU nástroje.
 
 Připrav dost místa na zdrojový strom, vedlejší adresář s buildem i několik velkých obrazů. Pro celý postup plánuj desítky GiB volného místa; nejde o změřené minimum. K sestavení jsou potřeba stahované závislosti a zdroje Binutils a Texinfo. Nepoužívej `sudo` pro vlastní build.
 
@@ -106,6 +106,23 @@ MINIX_EFI_CONSOLE=auto bash releasetools/build_minix_uefi_usb.sh \
 
 Výchozí volba je `auto`: obraz a klávesnice, volba 2 v pětisekundové nabídce přepne na sériovou konzoli, v případě nefunkční grafické konzole se použije sériová. Profil se přenese i do EFI oddílu instalovaného disku. Explicitní režimy `serial` a `display` zůstávají pro diagnostická sestavení; nevytvářej druhý obraz pro běžné testy. Skript přidává 96 MiB pracovního prostoru do instalačního RAM-rootu pro 64MiB zálohu EFI oddílu a další dočasná data. Velikost USB roste podle obsahu release. Nezadávej jako výstup zařízení v `/dev`.
 
+### Experimentální instalační USB pro Legacy BIOS
+
+Eee PC 1000H potřebuje samostatný instalační USB obraz pro Legacy BIOS.
+Použij zdrojovou revizi #115 a její ověřené workflow (odkaz níže), nikoli
+starší historický checkout výše. Po sestavení jejího i386 release nastav
+`TOOLS` na odpovídající cross-toolchain:
+
+```bash
+CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86_usb_bios.img \
+  CROSS_TOOLS="$TOOLS" bash releasetools/x86_usbimage.sh
+```
+
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161) ověřilo samostatný BIOS USB instalační profil Atom
+N270/2 GiB a následný start instalovaného IDE disku v QEMU; fyzický stroj
+ani nativní USB ovladače dosud ověřeny nebyly. Viz [Eee PC](EEE1000H.cs.md)
+a [instalace](INSTALL.cs.md). Na Legacy BIOS nepoužívej UEFI obraz.
+
 ## 5. Kontrola výstupu a předání
 
 ```bash
@@ -121,7 +138,7 @@ Příklad je pro jednotný USB obraz; pro jinou sadu vytvoř soupis s odpovídaj
 Zdroj: [workflow referenčního běhu](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml) a [skript pro UEFI USB](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/releasetools/build_minix_uefi_usb.sh).
 
 
-Poslední plně ověřený bod i386: [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953), commit `a205a772c9cadf370f7eb378e0774d555815cc0f`, stabilní větev `stable/ci-2026-12-24-108`. Historický postup výše zachovává původní přesný snapshot Ubuntu 22.04; pro současné sestavení na Ubuntu 24.04 použij [ověřené workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml).
+Poslední plně ověřený bod i386 k 26. prosinci 2026: [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161), commit `0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`, stabilní větev `stable/ci-2026-12-26-115`. Historický postup výše zachovává původní přesný snapshot Ubuntu 22.04; pro současné sestavení na Ubuntu 24.04 použij [ověřené workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5/.github/workflows/minix-e2e.yml). Používá stejné shellové cíle `build.sh` pro nástroje a release i386. Samostatné hostitelské testy Debianu a FreeBSD níže jsou volitelné, nejsou součástí referenčních 19 úloh.
 
 ## Experimentální nativní sestavení na hostu FreeBSD
 
@@ -146,8 +163,11 @@ Preflight sestaví a spustí nativní C/C++ programy, ověří ELF64, shell a do
 sestaví křížový toolchain a přeloží cílový objekt ELF32. Release navíc
 sestaví a ověří i386 jádro, /bin/sh a instalační sady; nevytváří
 bootovací obraz ani nespouští MINIX. Výstupy jsou v izolovaném
-dočasném adresáři, který se odstraní. Release stahuje zdrojové archivy
-do dočasného checkoutu. Vlastní zapisovatelný build adresář lze zadat
+dočasném adresáři, který se odstraní. Tools i release připraví zdrojové
+stromy Binutils a Texinfo před prvním sestavením křížového toolchainu.
+V čistém checkoutu se před rozbalením ověřuje připnutý SHA256 obou
+archivů; již připravené stromy se ověřují strukturálně. Preflight ani
+bootstrap zdrojové archivy nestahují. Vlastní zapisovatelný build adresář lze zadat
 přes `MINIX_FREEBSD_WORK_ROOT`.
 
 GitHub Actions má samostatnou FreeBSD host úlohu pro větev
@@ -184,8 +204,8 @@ sh releasetools/test_debian_host_build.sh release
 Preflight ověřuje pouze výchozí nativní překladače C/C++ a jejich spustitelné programy, nikoli výstup MINIXu. Bootstrap kontroluje nativní C a ELF64 nbmake, tools a release kontrolují také C++.
 
 Společný shellový skript používá unikátní dočasný výstup; volitelně
-nastavte `MINIX_DEBIAN_WORK_ROOT`. Release stahuje zdrojové archivy do
-dočasného checkoutu. Push do `test/debian-host` vyžaduje marker
+nastavte `MINIX_DEBIAN_WORK_ROOT`. Tools i release připraví a ověří archivy
+před sestavením křížového toolchainu; preflight ani bootstrap je nestahují. Push do `test/debian-host` vyžaduje marker
 `[minix-debian]` a výchozí úrovní je tools. Ruční výběr úrovně bude
 možný po začlenění workflow do výchozí větve. Běžné draft a master push
 tuto úlohu nespouštějí. Bootstrap je samostatná kontrola; toolchain
@@ -194,6 +214,7 @@ boot zůstává Ubuntu 24.04.
 
 **Minimální FreeBSD pro testy:** běžící jádro i instalovaný userland musí
 být 15.2-RELEASE nebo novější RELEASE (patch level je povolen).
+Oba skutečné příkazy `freebsd-version` musí úspěšně skončit před testem.
 STABLE/CURRENT, předběžná vydání a starší verze nekvalifikují test.
 [vmactions v1.6.1](https://github.com/vmactions/freebsd-vm/releases/tag/v1.6.1)
 podporuje 15.2; skutečný běh upravené hostitelské úlohy zatím čeká.

@@ -78,7 +78,9 @@ R=$("${MKTEMP}" /tmp/_reference_.XXXXXX) || exit 1
 S=$("${MKTEMP}" /tmp/_symbol_.XXXXXX) || exit 1
 
 # remove temporary files on exit
-trap "rm -f $N $R $S; exit 0" 0
+trap 'status=$?; rm -f "$N" "$R" "$S"; exit "$status"' 0
+# A failed nm, sort or join must not masquerade as an ordered object list.
+set -e
 trap "rm -f $N $R $S; exit 1" HUP INT QUIT PIPE TERM 2>/dev/null || \
 	trap "rm -f $N $R $S; exit 1" 1 2 3 13 15
 

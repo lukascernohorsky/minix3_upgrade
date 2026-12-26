@@ -882,3 +882,9 @@ developer tool illustrates keyboard, hub, mass-storage and composite
 profiles from synthetic descriptor streams only. Neither the core nor
 the report assigns power budgets, chooses configurations, enables wakeup,
 or measures electrical consumption.
+
+The passive hub-status inventory aggregates supplied, decoded port observations.
+It distinguishes unavailable observations from observed detached ports; counts
+connection, enabled, powered, suspend/reset/overcurrent flags independently;
+and counts speed only for connected, enabled ports. It does not poll ports,
+activate hardware, infer attached-device totals, or set a power budget.

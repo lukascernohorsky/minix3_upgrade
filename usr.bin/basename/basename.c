@@ -78,8 +78,8 @@ main(int argc, char **argv)
 	}
 	if ((p = basename(*argv)) == NULL)
 		err(1, "%s", *argv);
-	if (*++argv != '\0') {
-		int suffixlen, stringlen, off;
+	if (*++argv != NULL) {
+		size_t suffixlen, stringlen, off;
 
 		suffixlen = strlen(*argv);
 		stringlen = strlen(p);

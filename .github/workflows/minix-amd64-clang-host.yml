@@ -40,8 +40,8 @@ jobs:
           set -eu
           test -s /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
-          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends lld-19 llvm-19 bison flex
-          dpkg-query -W lld-19 llvm-19 bison flex
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends lld-19 llvm-19 bison flex m4
+          dpkg-query -W lld-19 llvm-19 bison flex m4
           for tool in ld.lld llvm-ar llvm-ranlib llvm-readobj llvm-nm llvm-objcopy llvm-strip llvm-objdump; do
             test -x "/usr/lib/llvm-19/bin/$tool"
           done

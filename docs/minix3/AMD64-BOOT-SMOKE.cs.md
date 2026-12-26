@@ -1016,3 +1016,342 @@ archivy ELF32 i ELF64 musí obsahovat přesně kvalifikované členy se správno
 architekturou. Následné spojení celého archivu a hostitelské aritmetické
 testy používají tento archiv z NBMake. Nejde o kompletní libc, kvalifikaci
 cílového Clangu ani spustitelný nativní AMD64 MINIX.
+
+Produkční manifest stdlib nyní uvádí imaxdiv.c právě jednou a nevylučuje
+jej chybně v x86-64 (ldiv.S poskytuje ldiv, nikoli imaxdiv). Nativní NBMake
+před opravou skutečně vybral imaxdiv.c dvakrát, duplicita narušila pravidlo
+pro vyloučení zdroje. Opravený manifest sestaví třináct ELF32 a dvanáct ELF64
+objektů pomocí produkčního bsd.lib.mk, včetně assemblerových abs/div/labs/ldiv
+a i386 llabs. Doplňuje přenositelné BSD operace `qabs`, `qdiv`, `insque`
+a `remque`. Kontroluje všech patnáct veřejných symbolů a uzavřený link s
+kvalifikovaným archivem compiler-rt. Hostitelský AMD64 provádí běžné výpočty,
+příklady qsort/qsort_r/bsearch a vložení či odebrání prvku z fronty. Nejde o
+kompletní libc, cílový Clang ani nativní boot.
+
+Samostatné workflow **MINIX production x86 host archives** používá
+hostitelský kompilátor a nativní NBMake bez přepínačů cílového Clangu
+a Binutils. Vyžaduje právě osm výstupních markerů: oba produkční archivy
+compiler-rt, oba komponentové linky stdlib, oba linky komponenty string
+a dva testy spuštění ELF64 přes hostitelské ABI. Uchovává skutečný log, checkout a tree. Výsledky jiné
+cílové Clang větve se tak nezamění za produkční kvalifikaci NBMake.
+Úspěch hostitelského workflow stále není nativní boot AMD64.
+
+Nová produkční komponenta string používá skutečné cesty společných zdrojů,
+manifest libc string, architekturní fragmenty a pravidlo výběru C/assembleru
+v NBMake/bsd.lib.mk. Každý datový model sestaví 23 objektů (12 skutečně assemblerových
+vybraných architekturou a 11 přenositelných C). Ověřuje přesný seznam zdrojů,
+členů i skutečné vstupy překladače, všech 23 veřejných symbolů, třídu a architekturu ELF a uzavřený
+link celého archivu. Hostitelský AMD64 provádí deset skupin běžných operací
+s texty, hledáním a kopírováním. Dohromady tři rodiny komponent kvalifikují
+131 objektů, nikoli kompletní libc nebo nativní MINIX. Host CI #3 odhalilo,
+že NBMake vybral architekturní `memcmp.S` pro deklarovanou `memcmp.c` a
+Ubuntu GCC do prostého klienta vložil odkaz na fortifikovanou `__strcat_chk`.
+Kontrola nově vyžaduje skutečný vstup každého překladu; pouze běžný testovací
+klient vypíná hostitelské makro fortifikace, přepínače archivu se nemění.
+Fortifikované obálky libc vyžadují samostatnou kvalifikaci.
+
+Další build rozšiřuje stejný produkční archiv string, nikoli nové umělé
+knihovny: 58 skutečných objektů pro každou architekturu (13 assemblerových
+a 45 přenositelných C), včetně 24 funkcí širokých znaků bez alokace a jedenácti
+dalších běžných funkcí textových řetězců. Kontroluje skutečný vstup každého
+překladu, všech 58 veřejných symbolů, přesné členy archivu, nativní 32bitový
+`wchar_t` v obou datových modelech a uzavřený link celého archivu. Hostitelský
+AMD64 klient provádí 29 skupin běžných testů včetně Unicode, tokenizace,
+porovnání, kopírování, hledání, záměny bajtů a zobrazení režimu souboru.
+Tři rodiny produkčních komponent tak obsahují 201 objektů (99 ELF32 a 102
+ELF64). Alokační duplikace širokých řetězců a porovnání nezávislé na velikosti
+písmen dle locale zůstávají mimo tuto komponentu. Souhrnný gate s osmi
+markery zůstává, oba string archivy nově vyžadují 58 členů. Nejde o úplnou
+libc ani nativní boot.
+
+Další produkční archiv je stdio ve zděděném zdrojovém profilu `AUDIT`
+(102 objektů pro každou architekturu; pět výslovně vyloučených historických
+položek zůstává mimo kvalifikaci, běžný release výběr se nemění).
+Skutečný NBMake/bsd.lib.mk přeloží každý vybraný zdroj s přísnou diagnostikou,
+kontroluje skutečné vstupy, členy archivu, třídu a architekturu ELF a 26
+běžných API/interních poskytovatelů streamů. Typovaný klient využívá cílové
+hlavičky a spojuje celý archiv částečným linkem; skutečné velikosti `FILE`
+jsou 88 B (i386), 152 B (amd64), tři streamy přesně s touto velikostí.
+Klient se nespouští nad hostitelským stdio. Tři zděděné problémy překladu
+byly opraveny bez vypínání varování: široký vstup používá typ API `wint_t`,
+EOF callbacky výslovně označují nepoužívané parametry. Netvrdíme běhový test
+scanneru. Skutečný dříve kvalifikovaný archiv string se uchová a spojí
+se stdio; vyřeší přesně osm běžných importů textových funkcí, bez nových.
+Zbývá 68 externích cílových importů v místním základním režimu nebo 69
+při zapnutém hostitelském makru fortifikace. Jsou explicitně evidovány,
+nenahrazujeme je hostitelskými stuby. Souhrnný gate s dvanácti markery
+nyní pokrývá 405 reálných produkčních objektů čtyř rodin (201 ELF32 a 204
+ELF64). Jde o předpoklad sestavení knihoven, nikoliv uzavřenou kompletní libc,
+běhově kvalifikované nativní stdio ani bootovatelný AMD64 release.
+
+Další blok číselných konverzí sestavuje 62 objektů pro každý datový model
+skutečným NBMake/bsd.lib.mk s produkčními manifesty gdtoa, locale, stdlib
+a gen. Obsahuje všech 19 objektů gdtoa vybraných pro MINIX, 24 běžných
+narrow/wide číselných konverzí a 19 poskytovatelů klasifikace/konstant
+plovoucí čárky. Kontrolují se produkční `Honor_FLT_ROUNDS`, nativní hlavičky
+aritmetiky, skutečné vstupy překladače, přesný obsah, třída a architektura
+ELF, symboly a typovaný cílový klient. Šablona neznaménkových širokých
+konverzí nyní porovnává celočíselný výsledek s celočíselnou značkou stejně
+jako znaménková varianta, čímž odstraní varování překladače; nemění algoritmus
+ani výběr release, nejedná se o běhový test konverzí. Reálné archivy stdio,
+string, numeric a compiler-rt se propojí částečným linkem bez hostitelských
+stubů. Nové numeric řeší přesně 16 původních importů stdio/string;
+čtyři nové 32bitové aritmetické importy řeší dříve sestavený compiler-rt.
+Z nových tranzitivních importů zbývají pouze `fegetround` a `wcstombs_l`.
+Místní link má 54 externích importů na architekturu (55 při předvoleném
+hostitelském makru fortifikace), o 14 méně než předtím. Host workflow
+se šestnácti markery obsahuje 529 reálných objektů (263 ELF32 a 266 ELF64).
+Jde o skutečný předpoklad linku libc, ne kompletní nativní libc, běhový
+locale ani celý AMD64 release.
+
+Další produkční komponenta locale sestavuje pomocí NBMake/bsd.lib.mk
+68 objektů pro každý datový model: 27 nečíselných položek manifestu locale
+(devět číselných již tvoří součást archivu numeric), všech 23 položek
+Citrus, sedm běžných poskytovatelů klasifikace znaků a chybových tabulek
+a jedenáct poskytovatelů práce s textem, řazení, duplikace a chybových zpráv.
+Zděděná statická konfigurace kódování MINIX zůstává beze změny; dynamické
+načítání modulů ani parsování locale dat se nespouští a nově nezapíná.
+Build kontroluje skutečné vstupy, všechny členy archivu a jejich ELF třídu
+a architekturu, produkční `WITH_RUNE`, veřejné konverzní a klasifikační
+symboly a typovaného cílového klienta. Přísný překlad odhalil zděděné
+porovnání znaménkových/neznaménkových typů rune a nepoužité parametry
+callbacků; přenositelné porovnání a explicitní označení parametrů opravují
+varování bez jejich vypínání a bez změny chování modulů. Link skutečného
+archivu locale s archivy numeric, stdio, string a compiler-rt vyřeší přesně
+26 dřívějších importů a uzavře interní Citrus závislosti. Osm nových
+tranzitivních importů zůstává; výsledek má 36 externích importů na model
+místně nebo 37 při zapnuté fortifikaci hostitelského překladače (o 18 méně
+než předtím). Bez hostitelských stubů a bez běhu cílového locale subsystému.
+Host workflow s dvaceti markery zahrnuje 665 reálných objektů šesti rodin
+(331 ELF32 a 334 ELF64). Nativní běh locale, kompletní libc a bootovatelný
+nativní AMD64 MINIX stále vyžadují samostatnou kvalifikaci.
+
+Následující integrační etapa zachovává šest dřívějších produkčních
+archivů (včetně dříve samostatného stdlib), sestavuje pomocí
+NBMake/bsd.lib.mk všech šest položek skutečného manifestu libc time a
+vybírá a překládá architekturní fenv z produkčního manifestu libm.
+Dále sestavuje 18 běžných utilit z manifestů gen a stdlib: zpracování
+voleb, převody, řazení, části názvů cest, formátování množství, jméno
+programu a diagnostické wrappery a existující API reallocarr/reallocarray
+(nikoli implementaci alokátoru). Prázdná funkce setprogname explicitně
+označuje nepoužitý parametr bez změny chování. Kontroluje se přesný
+manifest, skutečné vstupy, ELF třída a architektura všech členů a
+importy typovaných klientů i poskytované symboly. Oba modely řeší tři
+dřívější importy (`_strftime_l`, `fegetround`, `_reallocarr`) a odhalují
+tři nové (`__time50`, `access`, `__progname`). Počet zbývajících
+závislostí je bez fortifikace stejný: 36. Při fortifikaci hostitelského
+překladače přibývají dva běžné kontrolované importy `__memmove_chk` a
+`__strcpy_chk`: celkem 39 namísto 37. Samostatný běhový test hostitelského ELF64
+provádí pouze
+skutečný difftime a fenv: kladný/záporný/nulový časový rozdíl, datum za
+hranicí 32bitového času a dva režimy zaokrouhlování s obnovením původního.
+Kombinovaný cílový archiv, locale/časová zóna a OS backendy se nespouštějí.
+Workflow s 25 povinnými markery nyní zahrnuje 715 skutečných objektů
+(356 ELF32 a 359 ELF64); nejde o kompletní nativní libc ani bootovatelný
+AMD64 release.
+
+Následující integrace SDK zachovává stejných 715 sestavených objektů,
+nejde o navýšení počtu novou kompilací stejných zdrojů. Sedm ověřených
+libc komponent spojuje do kvalifikačního archivu `libc-components-sdk.a`
+(327 členů ELF32 / 326 ELF64), s odděleným skutečným compiler-rt
+(28 / 32 členů) a jediným architekturním objektem zaokrouhlování libm.
+Odmítá duplicity a neočekávané členy, ověřuje ELF třídu a architekturu
+každého libc členu a porovnává každý člen byte po bytu s původním
+archivem. Dvě sestavení archivu ze stejných objektů ve stejném
+deterministickém pořadí musí být identická. Adresář knihoven fyzicky
+přemístí, ověří přemístěné archivy a srovná skutečné symboly, typy,
+velikosti a nevyřešené importy úplných částečných linků s původními
+archivy. Typovaný klient pak používá standardní výběr členů statických
+archivů linkerem z přemístěného adresáře. Musí najít správné knihovny,
+být bez systémových importů a nepřitáhnout nepoužívané komponenty.
+Vynechání libc nebo matematického archivu musí naopak odhalit očekávané
+nevyřešené funkce. Hostitelský běhový test ELF64 ověřuje běžnou aritmetiku,
+řazení, vyhledávání, textové funkce, rozdíl času a návrat režimu
+zaokrouhlování; ELF32 je linkován, nikoli spuštěn. Stávající host workflow
+vyžaduje všech 32 markerů. Jde o přemístitelné **komponentní** knihovní
+SDK, nikoli o kompletní libc, systémový sysroot, cílový runtime nebo
+nativní MINIX release.
+
+Ochranná kontrola cíle v produkčním `build.sh` se nemění: v této etapě chybí
+pět z osmi uvedených zdrojových předpokladů (nativní kernelový build a vstup
+linkeru, architekturní hlavičky VM a IPC a nativní makefile fragment systémových
+volání libc). Zděděné hlavičky NetBSD AMD64 a architekturní makefile soubory
+MINIX libc/libsys jsou přítomny. Samotné doplnění souborů neprokazuje funkční
+nativní systém; kontrola musí zůstat uzavřena až do úplné kvalifikace portu.
+
+### Produkční archivní recepty s nativním cílovým překladačem
+
+Plný workflow sestavení hostitelského Clangu navíc volí skutečný cílový
+MINIX Clang, GNU MINIX linker, archiver a ranlib pro produkční NBMake
+recepty komponent compiler-rt, stdlib a úzkých i širokých řetězců.
+Identita cíle a šířka ukazatele se ověřují z maker překladače, nikoli
+jejich podvržením do testu. Kandidát pokrývá dosavadních 28/32
+aritmetických, 13/12 stdlib a 58/58 řetězcových členů archivů
+(201 objektů v obou datových modelech). Kontroluje skutečné manifesty,
+ELF třídy a stroje i uzavřený relokovatelný link bez nahrazení
+nezávislých hostitelských kontrol. Vyžadují se čtyři samostatné markery;
+cílové objekty se nespouštějí. Nativní větev musí nejprve projít CI.
+Nejde o zpřístupnění plného sestavení AMD64.
+
+Další etapa nativní kvalifikace sestavuje produkční komponenty stdio
+AUDIT (102 členů na model), numeric/gdtoa (62) a locale/Citrus (68)
+stejným skutečným překladačem a odpovídajícími MINIX binutils.
+Společně s dříve kvalifikovanými komponentami runtime, stdlib a řetězců
+jde o 665 objektů (331 ELF32 a 334 ELF64). Každý archiv se sestavuje
+v novém adresáři; nativní závislosti musí obsahovat shodnou identitu
+toolchainu. Nadále vyžadujeme přesné zdrojové a archivní manifesty,
+ELF datový model, typované klienty a přesné změny závislostí.
+Nativní workflow vyžaduje šestnáct samostatných markerů kontroly
+komponent a linkování závislostí. Nezávislá hostitelská kvalifikace
+GCC zůstává zachována. Skutečné [CI nativního Clangu #24](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51861693798)
+prošlo všech šestnáct markerů na přesném stromu kandidáta.
+Nativním Clangem bylo sestaveno 665 objektů; po etapě locale zůstalo
+36 externích závislostí na model. Nejde o test spuštění, kompletní
+cílovou libc ani otevření brány plného sestavení.
+
+Další etapa používá stejné nativní nástroje a ověřený původ vstupů
+pro šest produkčních časových objektů, provider zaokrouhlování dle
+skutečného manifestu libm a 18 běžných pomocných objektů na model.
+Příznak libm určený pouze GCC se nepředává Clangu.
+Tři fyzicky přemístěné kvalifikační SDK archivy nyní vznikají cílovým
+archiverem a linkerem; pro oba ELF modely se vyžaduje shoda bajtů
+členů a inventáře symbolů, uzavřený typovaný klient bez externích
+cílových závislostí i dvě nezávislé kontroly chybějících knihoven.
+Nativní workflow vyžaduje 30 markerů pro 715 skutečných objektů
+(356 ELF32 a 359 ELF64). Nativní časový ani SDK klient se nespouští,
+oddělené hostitelské testy zůstávají. Skutečné [CI nativního Clangu #25](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51867917089)
+prošlo všech 30 markerů na přesném stromu kandidáta, včetně obou
+přemístěných SDK klientů a kontrol chybějících knihoven.
+V úplném komponentním archivu zůstává 36 externích závislostí na model.
+
+Další etapa sestavuje celé produkční statické `libm.a` přes jeho vlastní
+Makefile a bsd.lib.mk stejným cílovým Clangem a MINIX binutils.
+Pro každý model požaduje kompletní manifest 317 členů, skutečné
+překlady, ELF třídu a stroj a bajtovou shodu archivních členů.
+Běžný typovaný matematický klient se linkuje s touto libm a dříve
+ověřenými archivy numeric a compiler-rt; kontroluje očekávané
+symboly a nulové zbývající importy. Vynechání libm musí zachovat
+osm matematických importů. Oba matematické archivy se částečně
+překrývají s dosavadním SDK (například fenv); 634 členů tedy
+neznamená 634 nových jedinečných zdrojů. Lokální kontrola manifestů
+prošla, skutečné nativní sestavení čeká na CI. Cílové objekty se
+nespouštějí a brána plného sestavení OS zůstává uzavřena.
+
+[CI nativního Clangu #26](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51875053589)
+prošlo všech 34 markerů včetně obou kompletních archivů libm,
+uzavřených matematických klientů a kontrol chybějících knihoven.
+
+Další nativní etapa doplňuje skutečné produkční statické kompresní
+knihovny libz (15 členů) a libbz2 (7 členů) pro oba modely x86.
+Vyžaduje úplné jedinečné manifesty, příkazy cílového kompilátoru,
+ELF třídu a stroj a bajtovou shodu archivních členů. Běžní kompresní
+klienti se linkují ze skutečných cílových archivů a ověřeného archivu
+string. Zbývající importy libc jsou výslovně kontrolovány; vynechání
+kompresní knihovny musí příslušné klientské importy ponechat nevyřešené.
+Lokální kontrola manifestů prošla; nativní překlad, linkování a běh
+na cíli zatím nejsou ověřeny. Nejde o kompletní sestavení OS.
+
+[CI nativního Clangu #27](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51881006364)
+selhalo při překladu gzip části zlib: zdrojový pohled hlaviček
+neobsahoval veřejný alias fcntl.h definovaný v sys/sys/Makefile.
+Kompresní etapa nyní ověřuje skutečný manifest aliasů NBMake
+a přesnou cílovou hlavičku před překladem. Lokální produkční archivy
+NBMake s hostitelským GCC (15 členů zlib a 7 bzip2 na model x86)
+i přesné zbývající importy klientů s opravenými hlavičkami prošly.
+Nativní Clang vyžaduje nové CI; cílový kód ani stav ověření běhu
+na cíli se nezměnily.
+
+[CI nativního Clangu #28](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51887879726)
+prošlo všech 42 markerů, včetně obou kompletních archivů libm,
+čtyř produkčních kompresních archivů a jejich linkovaných klientů.
+
+Další etapa používá existující produkční NBMake recepty Expat (tři
+členy) a libintl (sedm členů) pro oba modely x86. Kontroluje jedinečné
+manifesty, původ nativního kompilátoru, ELF třídu/stroj a bajtovou shodu
+každého archivního členu a skutečné typované klienty běžných XML
+callbacků a textových domén. Linkování používá ověřené archivy string
+a compiler-rt; aritmetická závislost 32bitového Expat se uzavře,
+zbývající importy libc jsou výslovně kontrolovány, včetně vynechání
+knihoven. Osm hostitelských kontrol GCC se skutečnými produkčními
+recepty prošlo. Nativní Clang a běh na cíli jsou oddělené etapy;
+nejde o kompletní nativní runtime ani vydání.
+
+[Nativní Clang CI #29](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51894535697)
+prošel všech 50 kontrol, včetně čtyř produkčních archivů Expat/libintl,
+skutečných typovaných klientů a kontrol při vynechání knihoven.
+
+Další etapa používá skutečné produkční Makefile s bsd.prog.mk pro
+echo, basename, dirname a yes u obou modelů x86. Sestavuje osm ELF
+relokovatelných objektů, ověřuje přesné zdroje, přímé importy,
+skutečně nalezené komponenty a zbývající povinné i slabé importy,
+včetně negativního linku bez komponent. V basename je opraveno
+porovnání ukazatele s NULL a délky řetězců mají typ size_t místo int.
+Osm objektových/linkovacích kontrol hostitelského GCC a sedm
+funkčních případů basename s hostitelskou libc prošlo. Nejde o
+hotové cílové binárky, nativní spuštění ani úplný release.
+
+[Nativní Clang CI #30](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51899866764)
+prošel předchozí etapy knihoven, ale odmítl main programu echo kvůli
+-Wmissing-prototypes. Nová kontrola programů chybně použila freestanding
+C místo hosted C produkčního userlandu. Opravený předpis zachovává
+přísné diagnostiky a -fno-builtin, ověřuje __STDC_HOSTED__ a skutečně
+vyhodnocené příznaky NBMake. Osm objektových/linkovacích kontrol GCC
+a sedm hostitelských případů basename nadále prochází. Nativní Clang
+ještě čeká na ověření.
+
+### Úplný produkční graf libc
+
+Kontrola grafu release nově zjišťuje `OBJS` přímo ze skutečného
+produkčního Makefile `lib/libc` s odděleným nastavením `USETOOLS=yes`.
+Nejde o další dílčí archiv. Původní dotaz i386 vrátil 1 018 položek;
+`daemon.o` a `nsap_addr.o` byly uvedeny dvakrát. Společné fragmenty
+MINIX `gen` a `net` nyní uvádějí každý zdroj jednou. Množina 1 016
+odlišných objektových cílů zůstala přesně stejná, nejde o změnu funkcí.
+Výběr mimo MINIX zůstává stejný. Produkční volby `RUMPRUN=no` a
+`RUMPRUN=yes` zachovávají jeden `daemon.o` a jeden `nsap_addr.o`;
+`_errno.o` je vybrán pouze při první volbě.
+
+Dotaz AMD64 dojde do `minix/lib/libc/sys/Makefile.inc`, ale nelze jej
+dokončit bez nativního fragmentu `arch/x86_64/sys/Makefile.inc`.
+Kontrola grafu výslovně hlásí úplný manifest AMD64 libc jako
+**neověřený**; po přidání nativního fragmentu ověří i jeho skutečný
+manifest. Nepoužívá dílčí seznam ani náhradní systémová volání.
+Nejde o sestavení libc.a či boot; podmínka plného release se nemění.
+
+Pokus o celý i386 release [CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051)
+potvrdil skutečné produkční nativní sestavení a instalaci `libsys.a`,
+`libmthread.a`, `libc.a`, `libc_pic.a` a `libc.so.12.224`. Nová kontrola
+archivního receptu i úplného seznamu objektů prošla. Release se zastavil
+až u existujícího volání `makecontext` v DDEKit: Clang odmítl typovaný
+callback proti úplné veřejné deklaraci. Změna zdrojového kódu obsahuje
+pouze explicitní přetypování callbacku v tomto volání; funkce, počet a
+hodnota argumentů zůstaly stejné. Porovnání překladu původního a opraveného
+volání i386 prokázalo shodné `.text` i relokace. Skutečný volací výraz
+ověřujeme kompilací obou modelů x86, bez spuštění cílového kontextu nebo
+tvrzení o funkčnosti AMD64 kontextu. Celé ověření i386 opakujeme jako
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161).
+
+### Přenositelné části libsys ze skutečného produkčního Makefile
+
+Stabilní i386 [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
+prošlo všemi 19 úlohami a jeho základ byl začleněn do vývojové větve AMD64.
+
+Produkční Makefile `libsys` se standardními volbami release v
+prohlédnutém stromu vybírá 132 odlišných objektových cílů i386 a 96
+AMD64. Jde o manifest, nikoli sestavení archivu. Skutečný překlad
+NBMake hostitelským modelem odhalil zbytečnou závislost běžného
+parseru prostředí a celočíselné odmocniny na nedokončené hlavičce
+AMD64 `machine/ipcconst.h`. `minix/utility_helpers.h` nyní poskytuje
+stejné veřejné deklarace bez závislosti na IPC; `sysutil.h` je nadále
+zahrnuje. Poskytovatel prostředí, funkce panic, aritmetika parseru
+ani implementace IPC se nemění. Alias `u32_t` odpovídá `uint32_t`.
+
+Oba modely ELF nyní překládají `env_parse.o`, `sqrt_approx.o`,
+`optset.o` a `clock_core.o` skutečným produkčním Makefile s
+instalovanými hlavičkami. Běžný typovaný klient se relokovatelně
+sloučí se čtyřmi objekty; nutné importy `env_get_param`,
+`env_panic` a `read_tsc_64` zůstávají. Původní i nové objekty i386
+mají v lokálním porovnání shodný strojový kód i relokace.
+Hostitelský model čisté celočíselné odmocniny prošel hranice všech
+čtverců do 65535 včetně nuly a UINT32_MAX. Nativní Clang vyžaduje
+samostatné ověření; nejde o úplný libsys, spuštění cíle ani boot.

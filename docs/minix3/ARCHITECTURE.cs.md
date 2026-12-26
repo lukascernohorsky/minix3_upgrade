@@ -709,3 +709,138 @@ na každý model. Jde o hostitelskou kontrolu, ne běh cílového systému.
 
 Zdroje: [návod NetBSD k build.sh](https://netbsd.org/docs/guide/en/chap-build.html), [AMD64 systémová příručka](https://docs.amd.com/v/u/en-US/24593_3.44_APM_Vol2)
 a [x86-64 System V ABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/tree/master).
+
+### Společný produkční graf sestavení (26. prosince 2026)
+
+Místo samostatného portování každé převzaté utility nyní kontrolujeme
+skutečný graf sestavení pomocí nativního nbmake. Stejná kontrola se
+spouští před sestavením hostitelského Clangu:
+
+```sh
+sh releasetools/test_x86_release_build_graph.sh /cesta/k/nbmake
+```
+
+Kontrola vyhodnocuje skutečné produkční Makefile pro obě dvojice
+architektur v oddělených cestách objektů, cílového systému a nástrojů.
+Ověřuje pořadí nástroje → adresáře distribuce → hlavičky → knihovny →
+userland, seznam startovacích objektů se správnou velikostí ELF, pořadí
+csu, libsys, libmthread, libc a dalších knihoven i společné pořadí
+položek SUBDIR v bin, usr.bin, sbin, usr.sbin a libexec. Programy
+nesestavuje ani nespouští.
+
+Porovnání odhalilo zděděný výchozí parametr NetBSD MKZFS=yes pro amd64,
+který do nekvalifikovaného sestavení MINIXu přidával šest knihoven
+CDDL/ZFS. MINIX nyní používá MKZFS=no pro obě architektury; explicitní
+MKZFS=yes zůstává pro budoucí kvalifikaci, původní výchozí nastavení
+mimo MINIX zůstává zachováno. Pět knihoven dosud vybíraných pouze pro
+i386 (libacpi, libhgfs, libvassert, libvboxfs, libvirtio) se na amd64
+zatím nezapíná. Jde o výběr sestavení, nikoli implementaci ZFS či ovladačů.
+
+Brána plného sestavení zůstává beze změny. Nejprve dokončíme chybějící
+nativní architekturní vstupy jádra, VM, IPC a syscall vrstvy libc uvedené
+výše, následně kvalifikaci celé libc/libsys a startu programů. Až bude
+toto rozhraní funkční, sestavíme a otestujeme společný userland jako
+celek; jednotlivé utility upravíme jen při konkrétním prokázaném selhání.
+
+### Produkční sestavení startovacích objektů
+
+Skutečný cíl `all` v lib/csu odhalil další překážku sestavení:
+crt0 i gcrt0 se vybírají i při MKPROFILE=no; překlad amd64 gcrt0
+se zastavil na chybějícím machine/profile.h. Společný zdroj startu
+makra mcount z této hlavičky nepoužívá. Úprava pouze pro amd64 zachovává
+skutečná volání profilovacího runtime i nevyřešené odkazy linkeru; nic
+nenahrazuje maketou ani nepřebírá i386 assembler. Povinný seznam souborů
+release zůstává stejný.
+
+Nová kontrola sestavuje všech osm objektů na každou architekturu
+skutečnými produkčními recepty CSU včetně genassym, relokovatelného
+linkování a objcopy. Ověřuje manifest, ELF třídu, startovací globální
+proměnné, Minix identifikační note i povinné nevyřešené odkazy gcrt0
+monstartup, _mcleanup, __eprol a __etext. Lokální překlad skutečných
+zdrojů hostitelským GCC prošel všech šestnáct objektů; před opravou
+prošla i386 a amd64 selhala na machine/profile.h. Kvalifikace nativním
+cílovým Clangem je samostatná. Nejde o kvalifikaci profilování,
+konečného spustitelného souboru ani jeho běhu v MINIXu.
+
+### Produkční instalace veřejných hlaviček a další závislost libc
+
+Obě architektury nyní používají skutečné recepty NBMake `includes`
+pro vybrané architekturní hlavičky, sdílené x86 a sys hlavičky a
+rekurzivní strom MINIX/veřejných/společných hlaviček do oddělených
+dočasných DESTDIR. Hostitelská instalace provádí skutečné kopírování
+souborů a čtení odkazů, nejde o konečný instalační toolchain release.
+Kontrola provede instalaci dvakrát a porovná přesné soubory a cíle
+symbolických odkazů s vyhodnocenými produkčními manifesty.
+
+Lokálně ověřeno **645 běžných hlaviček i386 a 589 amd64** a
+**17 odkazů pro každou architekturu**. Typovaný běžný klient byl
+přeložen pouze proti instalovaným hlavičkám a builtin hlavičkám
+překladače, bez fallbacku do zdrojového stromu. Zděděný odkaz
+sys/soundcard.h je zaznamenán, jeho cíl v této části není přítomen;
+ostatní kontrolované odkazy se vyřeší uvnitř stagingu. Nativní Clang
+se ověřuje samostatně. Nejde o kompletní sysroot, IPC ani celou libc.
+
+Další povinná knihovna skutečného grafu je libmthread (před libc,
+vedle libsys). Pokus o skutečný NBMake překlad archivu odhalil dvě
+překážky: hostitelský GCC hlásí při přísné kontrole prototypů zděděnou
+deklaraci makecontext v ucontext.h pro obě architektury; pro amd64 navíc
+došlo na explicitní chybu Unsupported platform v mthread_thread_init
+a mthread_thread_reset. Diagnostiky nebyly potlačeny. Před plným
+sestavením zbývá dokončit nativní správu kontextu vláken a systémové
+rozhraní a provést samostatnou kvalifikaci. Chování i386 se nezměnilo.
+
+### Spojený kvalifikační SDK
+
+Nativní a hostitelské testy archivů nyní ve stejném dočasném sestavení
+vyrobí CSU objekty, instalované veřejné hlavičky a ověřené komponenty
+knihoven. Pro každou architekturu spojí osm startovacích objektů,
+osm oddělených komponentových/runtime archivů a objekt pro
+zaokrouhlování s instalovanými hlavičkami. Celý celek fyzicky přesune
+a porovná obsah souborů i symbolické odkazy se vstupy. Žádný archiv
+se nepřejmenovává na libc.a; klient nepoužívá fallback hlaviček ze
+zdrojového stromu.
+
+Typovaný běžný klient se nejprve relokovatelně propojí s komponentami
+bez nevyřešených systémových importů. Druhé relokovatelné linkování
+přidá skutečné startovací objekty v produkčním pořadí a ověří
+startovací symboly, Minix identifikační note i vyřešení main.
+Nezbytné nevyřešené odkazy _libc_init, _exit, exit a atexit
+zůstávají viditelné. Další odkazy na linkerové symboly a volitelné
+weak symboly nejsou počtem chybějících systémových volání.
+
+Čerstvý lokální cyklus NBMake prošel 32 původních kontrol archivů
+a šest nových kontrol CSU, instalace hlaviček a společného SDK.
+Nativní Clang ověřujeme zvlášť. Jde o propojení skutečných
+komponent, nikoli celou libc, kompletní nativní userland nebo boot.
+
+### Integrita archivů a závislost libmthread
+
+Další povinná knihovna odhalila dvě odlišné chyby sestavení. Skutečná
+implementace MINIX libc deklaruje callback makecontext jako
+`void (*)(void)`, zděděná veřejná hlavička ucontext.h však používala
+neurčený seznam parametrů. Hlavička nyní pro MINIX odpovídá skutečné
+definici, mimo MINIX zůstává původní deklarace. Implementace kontextu
+ani zásobníku se nezměnila.
+
+Po opravě produkční cíl i386 libmthread přeložil jedenáct objektů,
+ale první hostitelský pokus vrátil úspěch s osmibajtovým prázdným
+archivem: chyběl lorder a GNU tsort nezná BSD volbu -q. Původní
+recept schoval selhání nástrojů do substituce příkazu. Recept MINIXu
+nyní kontroluje úspěch lorder, úplný seznam uspořádaných objektů
+před archivací a skutečný obsah archivu před přesunem do finální
+cesty. lorder zachovává selhání vlastních nástrojů.
+U produkčního toolchainu je nenulový status tsort chyba; pouze
+v hostitelské variantě je status 1 tolerován s výslovnou diagnostikou,
+pokud byl ověřen úplný seznam objektů (GNU tsort při cyklu vypisuje
+úplné pořadí a vrací 1). Prázdný archiv při neprázdném vstupu,
+chybějící nebo duplicitní objekty již nemohou projít.
+
+Skutečný NBMake test ověřuje dvouobjektový archiv a odmítá sedm
+chybných případů nástrojů, pořadí či obsahu. Produkční i386 libmthread
+nyní obsahuje všech jedenáct ověřených ELF32 objektů a přísně typovaný
+klient deklarace projde na obou architekturách. Čerstvá hostitelská
+kvalifikace prošla i celou předchozí sadou komponent a SDK. AMD64
+libmthread stále hlásí explicitní Unsupported platform při
+inicializaci a resetu zásobníku vláken. Brány nebyly odstraněny,
+logika kontextu se nezměnila a vlákna nebyla spuštěna. Kvalifikace
+celého nativního release je samostatná.

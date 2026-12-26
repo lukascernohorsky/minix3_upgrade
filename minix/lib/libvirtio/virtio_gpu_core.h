@@ -40,6 +40,15 @@ struct virtio_gpu_display_bounds {
 int virtio_gpu_display_bounds(const struct virtio_gpu_display_metadata *,
     struct virtio_gpu_display_bounds *);
 
+/* Unordered enabled rectangle pairs; edge-touch is disjoint.
+ * Coincident geometry is not proof of hardware mirroring.
+ * Output is unmodified on failure; caller objects must not overlap. */
+struct virtio_gpu_display_pair_inventory {
+	uint32_t coincident, overlapping, disjoint;
+};
+int virtio_gpu_display_pair_inventory(const struct virtio_gpu_display_metadata *,
+    struct virtio_gpu_display_pair_inventory *);
+
 /*
  * Find an enabled scanout covering a reported desktop point. Overlapping
  * outputs use the lowest scanout index; gaps and headless return ENOENT.

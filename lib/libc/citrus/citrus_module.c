@@ -356,6 +356,9 @@ void *
 _citrus_find_getops(_citrus_module_t handle, const char *modname,
 		    const char *ifname)
 {
+	(void)handle;
+	(void)modname;
+	(void)ifname;
 	return (NULL);
 }
 
@@ -363,6 +366,8 @@ int
 /*ARGSUSED*/
 _citrus_load_module(_citrus_module_t *rhandle, char const *modname)
 {
+	(void)rhandle;
+	(void)modname;
 	return (EINVAL);
 }
 
@@ -370,5 +375,6 @@ void
 /*ARGSUSED*/
 _citrus_unload_module(_citrus_module_t handle)
 {
+	(void)handle;
 }
 #endif

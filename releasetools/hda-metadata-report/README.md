@@ -77,3 +77,8 @@ to compare independently supplied advertisements. This example reports
 the intersection of 48000 Hz, 16 bits and PCM. Observed disjoint lists
 can be empty, whereas `- -` signifies unavailable data. Even a nonempty
 intersection does not qualify a jointly supported stream format.
+
+The optional hexadecimal index in `./hda-metadata-report amp 80033f3f 20`
+reports the nominal gain of that advertised step (-124 quarter dB), or
+unavailable for a fixed or out-of-range index. It does not read or set
+current volume or mute state.

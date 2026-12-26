@@ -96,4 +96,10 @@ struct acpi_battery_pair_rate acpi_battery_discharge_pair_rate(
     const struct acpi_battery_metadata *first,
     const struct acpi_battery_metadata *second);
 
+/* Constant aggregate-rate projection for independently identified mWh packs.
+ * Neither actual runtime nor a criterion for charging or power policy. */
+struct acpi_battery_duration acpi_battery_nominal_pair_discharge(
+    const struct acpi_battery_metadata *first,
+    const struct acpi_battery_metadata *second);
+
 #endif

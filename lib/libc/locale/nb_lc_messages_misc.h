@@ -38,6 +38,7 @@
 static __inline void
 _PREFIX(update_global)(_MessagesLocale *data)
 {
+	(void)data;
 }
 
 /*

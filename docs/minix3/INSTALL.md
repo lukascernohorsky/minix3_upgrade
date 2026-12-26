@@ -8,9 +8,9 @@
 
 ## 1. Download and verify the image
 
-For both physical x64 UEFI PCs and serial-console VMs, download [`minix-usb-install-image` from CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17731133349), containing the unified `minix_x86_usb.img.gz`. For optical media download [`minix-images`](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17733805026) and choose `minix_x86_uefi.iso.gz` (UEFI) or `minix_x86.iso.gz` (Legacy BIOS). This reference run corresponds to commit `a205a77`. If an artifact has expired, select another verified run or build the image from source.
+For both physical x64 UEFI PCs and serial-console VMs, download [`minix-usb-install-image` from CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161/artifacts/17906431523), containing the unified `minix_x86_usb.img.gz`. For optical media download [`minix-images`](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161/artifacts/17906777528) and choose `minix_x86_uefi.iso.gz` (UEFI) or `minix_x86.iso.gz` (Legacy BIOS). This reference run corresponds to stable commit `0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`. The three image artifacts were available on 26 December 2026. If an artifact has expired, select another verified run or build the image from source.
 
-For ASUS Eee PC 1000H (Atom N270, 2 GiB, Legacy BIOS), use the [experimental BIOS USB image](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953/artifacts/17732595036) `minix_x86_usb_bios.img.gz`. The emulated profile passed; physical boot and installation remain unverified. First boot without installing; use a dedicated empty SATA SSD.
+For ASUS Eee PC 1000H (Atom N270, 2 GiB, Legacy BIOS), use the [experimental BIOS USB image](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161/artifacts/17906650827) `minix_x86_usb_bios.img.gz`. The emulated profile passed; physical boot and installation remain unverified. First boot without installing; use a dedicated empty SATA SSD.
 
 Extract the downloaded ZIP and decompress the image if it ends in `.gz`. If you already have the raw `.img` or `.iso`, skip decompression. Renaming `.iso` to `.img` does not convert it.
 
@@ -50,11 +50,11 @@ On Windows, use an image writer that supports writing the raw image as-is; confi
    ```
 
    Expect UID `0` and a MINIX version string. **Do not run `setup`** for a boot-only test.
-3. The unified image uses the display console by default. To choose serial, press 2 within five seconds at `MINIX console`; unavailable graphics can fall back to serial. A black screen alone does not establish a kernel failure. Emulator results do not prove physical framebuffer or USB HID compatibility.
+3. The unified UEFI image uses the display console by default. To choose serial, press 2 within five seconds at `MINIX console`; unavailable graphics can fall back to serial. A black screen alone does not establish a kernel failure. Emulator results do not prove physical framebuffer or USB HID compatibility.
 
 ## 4. Clean installation on a dedicated SATA SSD
 
-Use an already empty disk dedicated to MINIX. Check that the hardware presents the controller as SATA/AHCI. Do not change the controller settings of an existing system without understanding how that affects its boot. The reference QEMU test uses a 4 GiB disk image; this is the test size, not a general hardware minimum.
+Use an already empty disk dedicated to MINIX. Check the controller mode presented by the hardware: the QEMU UEFI SATA path uses AHCI; the experimental Eee BIOS USB profile was tested with an IDE-compatible target. Do not change the controller settings of an existing system without understanding how that affects its boot. The reference QEMU test uses a 4 GiB disk image; this is the test size, not a general hardware minimum.
 
 In MINIX, identify the **whole disk** using the detected capacity and boot messages. A device node under `/dev` does not establish that the disk is present. Drive numbering is not fixed, and confusing `c0d0` with `c0d1` can overwrite the wrong disk. Use only a disposable raw file when testing in a VM.
 
@@ -62,9 +62,9 @@ In MINIX, identify the **whole disk** using the detected capacity and boot messa
 | --- | --- | --- |
 | Clean UEFI install with MBR | `setup -E /dev/c0d0` | MINIX partition `p0`: `p0s0` is `/`, `p0s1` is `/home`, `p0s2` is `/usr`. `p1` is the EFI system partition. |
 | Clean UEFI install with GPT | `setup -G /dev/c0d0` | `p0` is the EFI system partition, `p1` is `/`, `p2` is `/home`, `p3` is `/usr`. |
-| Legacy BIOS from BIOS ISO | `setup` | Follow the installer menus and verify the partition before confirming. |
+| Legacy BIOS from BIOS ISO or experimental BIOS USB | `setup` | Follow the installer menus and verify the partition before confirming. |
 
-For a first installation on compatible x64 UEFI hardware, choose the QEMU-tested **UEFI USB to empty MBR SATA disk** route. The Eee PC uses Legacy BIOS: first verify boot and input without installing; do not use the UEFI-only setup modes on it. Its physical installation remains to be qualified. CI #108 also verified both GPT reinstall modes; physical GPT testing remains outstanding. The current GPT installer profile caps the disk at 2³¹−1 512-byte sectors, about 1 TiB; this is not an inherent GPT limit. UEFI can boot from MBR or GPT provided there is a usable EFI system partition.
+For a first installation on compatible x64 UEFI hardware, choose the QEMU-tested **UEFI USB to empty MBR SATA disk** route. The Eee PC uses Legacy BIOS: first verify boot and input without installing; do not use the UEFI-only setup modes on it. Its physical installation remains to be qualified. CI #115 also verified both GPT reinstall modes; physical GPT testing remains outstanding. The current GPT installer profile caps the disk at 2³¹−1 512-byte sectors, about 1 TiB; this is not an inherent GPT limit. UEFI can boot from MBR or GPT provided there is a usable EFI system partition.
 
 1. Boot the installation image matching the firmware mode. For the native UEFI routes, substitute the verified whole-disk device in the appropriate command. Do not pass a partition device such as `/dev/c0d0p0s0`.
 2. Read the warning, check the target and type the exact device only if it matches. Follow the prompts for sizes and installation sets. If the installer rejects a non-empty or mounted disk, **stop and do not bypass the guard**.
@@ -81,3 +81,5 @@ For a first installation on compatible x64 UEFI hardware, choose the QEMU-tested
 4. Boot without the installation medium and check the mounts. Verify that a test file in `/home` survived R or disappeared after F. If the EFI update fails, restoration of the original EFI partition does not restore the system or your data.
 
 The unified installer adds 96 MiB of RAM-root capacity for a full 64 MiB ESP backup and scratch data; this is not a substitute for your own backup on another device. If final target unmount repeatedly reports `Device busy`, setup fails without completing EFI publication. Do not force unmounts.
+
+For a staged physical boot and installation test see [Eee PC QA](EEE1000H-QA.md).

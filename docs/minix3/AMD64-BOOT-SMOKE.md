@@ -1075,3 +1075,371 @@ class and machine on every object. The subsequent whole-archive link and
 host arithmetic execution use this NBMake-built archive. This is a genuine
 component build prerequisite, not the complete production libc archive,
 MINIX-target Clang qualification, or a runnable AMD64 system.
+
+The production stdlib manifest now lists imaxdiv.c once and no longer
+incorrectly suppresses it in the x86-64 architecture fragment (ldiv.S
+provides ldiv, not imaxdiv). Native NBMake verification originally found
+two imaxdiv.c entries: duplicate selection defeated the intended exclusion.
+The corrected manifest builds thirteen ELF32 and twelve ELF64 ordinary stdlib
+objects using production bsd.lib.mk, with native assembler-selected
+abs/div/labs/ldiv and i386 llabs providers. It also includes the portable BSD
+quad arithmetic and queue operations (`qabs`, `qdiv`, `insque`, `remque`).
+It verifies all fifteen public symbols and whole-component link closure against
+the qualified compiler-rt archive. AMD64 host ABI executes normal signed
+division, magnitude, qsort/qsort_r, bsearch and queue insertion/removal examples.
+This does not claim
+a complete libc or target Clang/native guest build.
+
+The separate **MINIX production x86 host archives** workflow uses the
+host compiler and native NBMake without target-Clang/Binutils overrides.
+It requires exactly eight output markers: both production compiler-rt
+archives, both production stdlib component links, both production string
+component links and the two ELF64 host execution checks. It retains the actual log and checkout/tree. This avoids
+mistaking the independent target-Clang lane for production NBMake
+qualification. A successful host workflow is still not an AMD64 guest.
+
+A new production string component uses the real common source search paths,
+libc string manifest, architecture fragments and duplicate C/assembler
+selection rule in NBMake/bsd.lib.mk. Each data model builds 23 objects
+(12 actual architecture-selected assembly and 11 portable C), verifies exact
+manifest/member lists and actual compile inputs, all 23 public symbols, ELF class/machine and a closed
+whole-archive link. AMD64 host ABI executes ten groups of ordinary string
+comparison, search, tokenization and copy operations. Together the three
+component families qualify 131 objects, not the complete libc or native MINIX. Host CI #3 exposed
+NBMake choosing architecture `memcmp.S` for the declared `memcmp.c` and
+Ubuntu GCC injecting a fortified `__strcat_chk` reference in the bare client.
+The gate now verifies the actual compile input for every member; only the
+ordinary test client explicitly undefines the host fortification macro,
+leaving all archive build options unchanged. Fortified libc wrappers require
+separate qualification.
+
+The next build extends that same production string archive, rather than
+adding separate synthetic libraries: 58 actual objects per architecture
+(13 assembler and 45 portable C), including 24 non-allocating wide-character
+functions and eleven further ordinary narrow-string functions. It verifies
+each actual resolved compile input, 58 exported public symbols, exact
+archive members, native 32-bit `wchar_t` in both data models and a complete
+whole-archive link. The AMD64 host client runs 29 groups of expected ordinary
+operations including Unicode text, tokenization, comparisons, copies, search,
+byte swapping and display-mode formatting. This is 201 total production
+objects for the three component families (99 ELF32 and 102 ELF64), with
+allocation-dependent wide duplication and locale-specific case folding still
+outside this component. The combined eight-marker CI gate is retained and
+now requires 58 members in each string archive. This is not a full libc or
+native guest.
+
+The next production archive is stdio in the inherited `AUDIT` source
+profile (102 objects for each architecture; the five explicitly excluded
+legacy entries remain outside this qualification, without changing
+normal release selection). Real NBMake/bsd.lib.mk compiles every selected
+source with strict diagnostics, checks every actual input, archive member,
+ELF class/machine and 26 ordinary API/internal stream providers. A typed
+client uses target headers and links the whole archive relocatably; actual
+`FILE` sizes are 88 bytes (i386) and 152 bytes (amd64), with three stream
+objects at that stride. The client is not executed against host stdio.
+Three inherited compilation issues were addressed without disabling
+warnings: wide input uses the API's `wint_t` type, and EOF callbacks
+explicitly mark unused arguments. No scanner runtime test is claimed.
+The real previously qualified string archive is retained and linked with
+stdio, resolving exactly eight ordinary string imports with no new imports;
+68 external target imports remain in the local baseline, or 69 with the
+host's fortification macro enabled. They are reported explicitly and not
+replaced with host stubs. The combined twelve-marker gate now covers 405
+actual production objects across four component families (201 ELF32 and
+204 ELF64). This is an archive/build prerequisite, not a closed full libc,
+functionally tested native stdio or bootable AMD64 release.
+
+The next numeric conversion dependency stage builds 62 objects per data
+model through actual NBMake/bsd.lib.mk and the real gdtoa, locale, stdlib
+and generation manifests. It includes the complete 19-object gdtoa
+selection for MINIX, 24 ordinary narrow/wide numeric conversion objects
+and 19 floating-point classification/constant providers. Production
+`Honor_FLT_ROUNDS`, native arithmetic headers and every actual compile
+input are checked, along with exact members, ELF class/machine, selected
+public/private symbols and a typed target client. The wide unsigned
+conversion template now compares its integer result with an integer
+sentinel, matching the signed template and removing a compiler diagnostic;
+no algorithmic or release selection change and no conversion runtime test.
+The real stdio, string, numeric and compiler-rt archives are linked together
+relocatably, without host stubs. The numeric archive resolves exactly 16
+former stdio/string imports; genuine 32-bit arithmetic imports introduced
+by the numeric code are resolved by the already-built compiler-rt archive.
+The only new remaining transitive imports are `fegetround` and `wcstombs_l`.
+The local ordinary ABI link now has 54 remaining imports per model (55
+with the host's default fortification macro); 14 fewer than before.
+The sixteen-marker host workflow covers 529 actual component objects
+(263 ELF32 and 266 ELF64). This is a material libc link prerequisite,
+not a complete native libc, implemented native locale runtime, or a full
+MINIX AMD64 release.
+
+The next production locale component builds 68 objects per data model
+through NBMake/bsd.lib.mk: the 27 non-numeric entries of the locale manifest
+(the nine numeric entries already belong to the numeric archive), all 23
+Citrus entries, seven general character/error-table providers and eleven
+ordinary string/collation/duplication/error-message providers. The inherited
+MINIX static encoding-module configuration remains in effect; no dynamic
+module loading or locale data parsing is executed or newly enabled. The
+build checks real compile inputs, every archive member and its ELF class
+and machine, production `WITH_RUNE`, public conversion/classification
+symbols and a typed target client. Strict compilation found an inherited
+signed/unsigned rune-table comparison and explicit unused callback
+arguments; portable type comparison and unused-argument annotations fix
+these without warning suppression or changing module behavior. Linking
+the actual locale archive with the retained numeric, stdio, string and
+compiler-rt archives resolves exactly 26 former imports and closes the
+internal Citrus dependency set. Eight new real transitive imports remain;
+there are 36 unresolved imports per model locally, or 37 with host
+fortification enabled (18 fewer than the previous stage). No host stubs
+or execution of the target locale subsystem are used. The twenty-marker
+host workflow covers 665 real objects across six component families
+(331 ELF32 and 334 ELF64). Native locale runtime, the complete libc and
+bootable native AMD64 MINIX remain separately unqualified.
+
+The following integrated stage retains all six earlier production archives
+(including the previously separate stdlib archive), builds all six
+entries in the real libc time manifest via NBMake/bsd.lib.mk, and selects
+and compiles the architecture-specific fenv provider from the actual
+libm manifest. It also builds 18 ordinary utility objects selected from
+the production gen and stdlib manifests: option parsing, base conversion,
+sorting, path-name components, human-readable quantities, program-name
+queries and diagnostic wrappers, and the existing reallocarr/reallocarray
+API wrappers (not an allocator implementation). The no-op setprogname
+explicitly consumes its unused argument without changing its behavior.
+Each target archive is checked against its exact manifest and actual
+source paths, every member's ELF class and machine, and ordinary typed
+client imports and provider symbols. Both linked models resolve three
+prior imports (`_strftime_l`, `fegetround`, `_reallocarr`) and expose three
+new ones (`__time50`, `access`, `__progname`). The remaining dependency
+count is unchanged at 36 in the unfortified build. With the host compiler's fortify
+macro, two further ordinary checked-library imports (`__memmove_chk`,
+`__strcpy_chk`) remain, for 39 rather than the previous 37. An independent
+host-ABI ELF64 test executes only the actual
+difftime and fenv providers, checking positive/negative/zero time
+differences, a date after the 32-bit timestamp boundary, and two
+floating-point rounding modes with restoration. The combined target
+archive and its locale/timezone and OS backends are not executed. The
+twenty-five required markers now cover 715 real compiled objects
+(356 ELF32 and 359 ELF64); this remains component qualification, not a
+complete native libc or a bootable AMD64 release.
+
+A subsequent SDK integration step preserves the same 715 compiled
+objects, rather than counting a second build as new coverage. It assembles
+the seven checked libc component archives into a qualification-only
+`libc-components-sdk.a` (327 ELF32 / 326 ELF64 members), keeping the
+actual compiler-rt (28 / 32 members) and the single architecture-selected
+libm rounding object in separate archives. It rejects duplicate or
+unexpected archive members, verifies every libc member's ELF class and
+machine, compares every aggregate member byte-for-byte against its
+original archive and assembles the same objects twice in deterministic
+order. It physically moves the library directory, checks the relocated
+archives, and compares actual whole-archive link symbol names, kinds,
+sizes and unresolved imports against the separate components. The
+ordinary typed client then links these three relocated static archives
+on demand through the library search path, checking that the linker
+selects the installed archives, that no OS imports or unrelated whole-
+archive providers are pulled into the client and that omitting either
+libc or the math archive leaves the expected unresolved functions.
+Its ELF64 host-ABI execution checks ordinary arithmetic, sorting,
+searching, string operations, time difference and rounding restoration.
+The same client is linked (not executed) for ELF32. All 32 markers are
+required by the existing host workflow. This is a staged, relocatable
+**component** library qualification, not a complete libc installation,
+system sysroot, target runtime or native MINIX release.
+
+The production `build.sh` target gate is unchanged: at this stage five of its
+eight named source prerequisites are still absent from the tracked tree
+(native kernel build and linker inputs, VM and IPC architecture headers, and
+the native libc system-call makefile fragment). The inherited NetBSD AMD64
+include directory and the MINIX libc/libsys architecture makefiles are present.
+Even adding these files would not establish working native behavior: the gate
+must stay closed until the complete port is actually qualified.
+
+### Production archive recipes with the native target compiler
+
+The full native Clang host workflow additionally selects the actual
+MINIX-target Clang and matching GNU MINIX linker, archiver and ranlib for
+the production NBMake compiler-rt, stdlib and narrow/wide string component
+recipes. Both target identities and pointer widths are checked from
+compiler-generated macros, not injected into the target fixture.
+The candidate covers the existing 28/32 arithmetic, 13/12 stdlib and
+58/58 string archive members (201 objects across the two data models).
+It checks the actual manifests, ELF classes/machines, and closed
+relocatable links, without replacing the independent host checks.
+Four distinct native markers are required; the generated target objects
+are not executed. The native lane must succeed in hosted CI before
+claiming qualification. This does not open the full AMD64 release gate.
+
+The next native qualification stage builds the production stdio AUDIT
+(102 members per model), numeric/gdtoa (62) and locale/Citrus (68)
+components using the same actual compiler and matching MINIX binutils.
+Together with the previously qualified runtime, stdlib and string
+components this is 665 compiled objects (331 ELF32 and 334 ELF64).
+Each archive is built in a new directory; native dependencies must carry
+the same toolchain identity, and the original exact source/member,
+ELF data-model, typed client and dependency delta checks remain required.
+The hosted native workflow requires sixteen distinct component and
+dependency-link markers. The independent host-GCC qualification stays
+unchanged. The actual [native Clang CI #24](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51861693798)
+passed all sixteen markers on the exact candidate tree. Native Clang
+produced 665 objects and closed the expected locale and arithmetic
+dependencies; 36 external imports remained per model after the locale
+stage. This is component-build qualification, not an execution test,
+a complete target libc, or an open release gate.
+
+The next stage uses the same native tools and verified input provenance
+for the six production time objects, the rounding provider selected by
+the actual libm manifest and 18 ordinary utility objects per model.
+The libm manifest's GCC-only rounding flag is not passed to Clang.
+It then builds the three physically relocated qualification SDK archives
+with the target archiver and linker. Both ELF models must match the
+original member bytes and symbol inventories and close the typed
+demand-linked client with no external target imports, including the
+two independent missing-library controls. The native lane now requires
+30 markers across 715 real compiled objects (356 ELF32 and 359 ELF64).
+No native time or SDK client is executed; the separate host tests remain.
+The actual [native Clang CI #25](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51867917089)
+passed all 30 distinct markers on the exact candidate tree, including
+the two relocated SDK consumers and missing-library controls.
+The full component archive still has 36 external imports per model.
+
+The next stage builds the entire production static `libm.a` through its
+own Makefile and bsd.lib.mk with the same target Clang and matching
+MINIX binutils. It requires the complete 317-member manifest for each
+data model, actual compile commands, ELF class and machine, and
+byte-identical archive members. An ordinary typed math client demand
+links through the new libm and the previously checked numeric and
+compiler-rt archives, checks expected providers and zero remaining
+imports; omission of libm must retain the eight math imports.
+The two math archives overlap in component coverage with the existing
+SDK (for example fenv), so their 634 members are not 634 new unique
+sources. Local manifest-only checks passed; the actual native build
+awaits hosted CI. Native objects are not executed, and the full OS
+release gate stays closed.
+
+[Native Clang CI #26](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51875053589)
+passed all 34 markers, including both actual complete libm archives,
+both closed math clients and missing-library controls.
+
+The next native stage adds the real production static compression
+libraries, libz (15 members) and libbz2 (7 members) for each x86
+model. It requires the complete unique manifests, matching target
+compiler commands, ELF class and machine, and member byte equality.
+Ordinary compression clients demand-link against the actual target
+archives and previously qualified string archive. The expected
+remaining libc imports are explicitly checked, and omitting either
+compression archive must leave its public client imports unresolved.
+Local manifest checks passed; actual native compilation, linking and
+target runtime are not yet qualified. This is not a full release build.
+
+[Native Clang CI #27](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51881006364)
+failed compiling zlib's gzip component because the source-only include
+view omitted the public fcntl.h alias defined by sys/sys/Makefile.
+The compression stage now queries that actual NBMake alias manifest
+and checks the exact target header before compilation. Both local GCC
+host-model production NBMake archives (15 zlib and 7 bzip2 members
+per x86 model), and their exact residual client imports, passed with
+the corrected header view. A new native Clang run is required; no
+target code or native execution claim has changed.
+
+[Native Clang CI #28](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51887879726)
+passed all 42 required markers including both full libm archives and all
+four production compression archives and demand-linked clients.
+
+The next stage uses the existing production Expat (three members) and
+libintl (seven members) NBMake recipes for each x86 model. It checks the
+unique manifests, native compiler provenance, every archive member's
+ELF class/machine and byte identity, and real typed ordinary XML
+incremental callback and text-domain clients. Links use the previously
+qualified string and compiler-rt archives; the arithmetic dependency of
+32-bit Expat closes, while the actual residual libc imports remain
+explicitly checked, including the missing-library controls. The eight
+host-model GCC checks passed using the actual production archive recipes.
+The native Clang run and target execution remain separate; this is not
+a complete native runtime or release.
+
+[Native Clang CI #29](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51894535697)
+passed all 50 markers, with all four real Expat/libintl archives and
+typed demand-linked clients including missing-library controls.
+
+The next stage uses the actual production bsd.prog.mk Makefiles for
+echo, basename, dirname and yes in both x86 models. It builds their
+eight ELF relocatable objects, checks the exact source and object
+manifest, direct imports, resolved public component providers and
+remaining mandatory/weak imports, and repeats the link without those
+components as a negative control. The ordinary basename source uses
+a NULL pointer comparison and size_t string lengths rather than a
+character constant comparison and narrowing to int. The eight GCC
+host-model production object/link checks and seven ordinary basename
+host-libc suffix/argument cases passed. This is not a complete target
+executable, native execution or full release.
+
+[Native Clang CI #30](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51899866764)
+passed the preceding library stages but rejected echo's main with
+-Wmissing-prototypes. The new ordinary-program probe incorrectly
+requested freestanding C, unlike the production userland build.
+The corrected recipe retains strict diagnostics and -fno-builtin but
+uses hosted C and checks __STDC_HOSTED__ and the evaluated NBMake flags.
+All eight GCC host-model object/link checks and seven basename host
+cases still pass; native Clang qualification is pending.
+
+### Complete production libc build graph
+
+The release-graph qualification now asks the real production `lib/libc`
+Makefile for `OBJS`, using the same isolated `USETOOLS=yes` release
+configuration, rather than assembling another component archive. The
+initial i386 query returned 1,018 entries, with `daemon.o` and
+`nsap_addr.o` each listed twice. The shared MINIX `gen` and `net` source
+fragments now declare each source once. The sorted set of 1,016 distinct
+object targets is unchanged; this is a build manifest correction, not a
+change to either function. The non-MINIX source selection is preserved.
+The real `RUMPRUN=no` and `RUMPRUN=yes` selections retain one `daemon.o`
+and one `nsap_addr.o`, and select `_errno.o` only in the former.
+
+The AMD64 query reaches `minix/lib/libc/sys/Makefile.inc` but cannot
+complete because the native `arch/x86_64/sys/Makefile.inc` is absent.
+The release-graph test reports the complete AMD64 libc manifest as
+**not qualified**, and will query it if that native fragment is added.
+No partial object list or synthetic syscall fragment is used. This is
+not a build of libc.a or a boot test; the full native release gate is
+unchanged.
+
+The full i386 release attempt [CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051)
+confirmed the actual native production build and installation of `libsys.a`,
+`libmthread.a`, `libc.a`, `libc_pic.a` and `libc.so.12.224`. The newly
+strengthened archive recipe and the complete object manifest checks passed.
+The release stopped later at the existing DDEKit `makecontext` callback:
+Clang correctly rejected a typed callback against the now-complete public
+prototype. The source change is limited to the explicit callback cast at
+that call, preserving the existing callback, argument count and argument.
+The exact old and amended i386 call sequence has identical `.text` and
+relocations in a compile-only comparison. Both x86 declaration models
+are checked with the actual source expression; no target context is
+executed and no AMD64 context functionality is inferred. Full i386
+qualification is being repeated as [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161).
+
+### Portable libsys utilities from the actual production Makefile
+
+The stable i386 [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
+passed all 19 jobs and was merged into the AMD64 development branch.
+
+The production `libsys` Makefile selects 132 distinct i386 object targets
+and 96 AMD64 targets with the default release flags in the inspected
+source tree. This is a manifest, not an archive build. Actual NBMake
+host-model compilation exposed an unnecessary dependency on the
+unimplemented AMD64 `machine/ipcconst.h` in the ordinary environment
+parser and integer square-root source. `minix/utility_helpers.h` now
+provides the same public environment and arithmetic declarations
+without including IPC; `sysutil.h` continues to expose those declarations.
+No environment provider, panic behavior, parser arithmetic or IPC
+implementation is replaced. The `u32_t` alias is `uint32_t`.
+
+Both ELF models now build `env_parse.o`, `sqrt_approx.o`, `optset.o`
+and `clock_core.o` through the real production Makefile using actual
+staged headers. An ordinary typed client links relocatably with all
+four objects and retains the required `env_get_param`, `env_panic`
+and `read_tsc_64` service imports. The original and revised i386
+objects have identical machine code and relocation records in the
+local compile-only comparison. The host-model pure integer square root
+passes every square boundary through 65535, including zero and
+UINT32_MAX. The native Clang qualification is separate; this is neither
+a full libsys archive nor a target execution or boot test.

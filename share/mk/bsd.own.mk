@@ -1233,9 +1233,10 @@ MKBINUTILS?=	${MKBFD}
 .endif
 
 #
-# We want to build zfs only for amd64 by default for now.
-#
-.if ${MACHINE} == "amd64"
+# NetBSD enables ZFS by default on amd64. MINIX has not qualified
+# that subsystem; keep the same default as i386 for the native port.
+# An explicit MKZFS=yes is still available for future qualification.
+.if ${MACHINE} == "amd64" && !defined(__MINIX)
 MKZFS?=		yes
 .endif
 

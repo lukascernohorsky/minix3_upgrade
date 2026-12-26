@@ -2,4 +2,5 @@
 
 # objects built from assembler sources
 SRCS+=	abs.S div.S labs.S ldiv.S
-NO_SRCS+= llabs.S imaxabs.S imaxdiv.S
+NO_SRCS+= llabs.S imaxabs.S
+# ldiv.S exports ldiv only; retain the independent portable imaxdiv.c.

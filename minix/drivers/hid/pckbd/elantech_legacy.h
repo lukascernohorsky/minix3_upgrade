@@ -62,4 +62,17 @@ bool elantech_legacy_measure_displacement(
     const struct elantech_legacy_bounds *bounds,
     struct elantech_legacy_displacement *displacement);
 
+/* Compare independent decoded button observations, not input events. */
+enum elantech_legacy_button {
+    ELANTECH_LEGACY_BUTTON_LEFT = 1U,
+    ELANTECH_LEGACY_BUTTON_RIGHT = 2U
+};
+struct elantech_legacy_button_difference {
+    uint8_t before, after, added, removed;
+};
+bool elantech_legacy_compare_buttons(
+    const struct elantech_legacy_sample *first,
+    const struct elantech_legacy_sample *second,
+    struct elantech_legacy_button_difference *difference);
+
 #endif

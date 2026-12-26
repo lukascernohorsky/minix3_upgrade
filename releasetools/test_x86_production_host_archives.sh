@@ -1,0 +1,149 @@
+#!/bin/sh
+# Require both real production NBMake archive builds, not the target-Clang
+# variant of this test. Host AMD64 execution is not execution in MINIX.
+set -eu
+[ "$#" -eq 1 ] || { echo "usage: $0 PATH_TO_NBMAKE" >&2; exit 2; }
+[ "$(uname -m)" = x86_64 ] || { echo "x86_64 host required" >&2; exit 2; }
+# Refuse mixed qualification modes rather than silently skipping the gates.
+for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
+    [ -z "$value" ] || { echo "Production host archive lane must use host tools" >&2; exit 2; }
+done
+nbmake=$(command -v "$1")
+case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
+work=$(mktemp -d)
+log="$work/build.log"
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+cd "$(dirname "$0")/.."
+if ! sh releasetools/test_x86_archive_build_integrity.sh "$nbmake" > "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_mthread_archive.sh "$nbmake" --host-check >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" "$work/runtime" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+if ! sh releasetools/test_x86_native_string_manifest.sh "$nbmake" "$work/string" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+if ! sh releasetools/test_x86_native_stdio_manifest.sh "$nbmake" "$work/string" "$work/stdio" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+if ! sh releasetools/test_x86_native_numeric_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" "$work/numeric" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+if ! sh releasetools/test_x86_native_locale_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" "$work/numeric" "$work/locale" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+if ! sh releasetools/test_x86_native_time_manifest.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+if ! X86_CSU_EXPORT_DIR="$work/csu" sh releasetools/test_x86_native_csu_build.sh "$nbmake" --host-check >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! X86_HEADERS_EXPORT_DIR="$work/headers" sh releasetools/test_x86_native_install_headers.sh "$nbmake" --host-check >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_ioctl_header_order.sh "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_terminal_generators.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_staged_sdk.sh "$work/headers" "$work/csu" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil" >> "$log" 2>&1; then
+    cat "$log"
+    exit 1
+fi
+cat "$log"
+for bits in 32 64; do
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits four production libsys helper objects and staged-header link (service imports retained)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits actual MINIX public header manifest covered exactly once by minix-comp set" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits eight inherited ioctl header orders preserve request values (strict compile-only)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production terminfo archive and staged-header demand link (OS imports retained)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production libcurses archive (92 objects) and terminfo-linked staged client" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production form (14) and menu (7) archives, four terminal dependency omission controls" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits curses fileio version header generated in private object directory from shlib_version" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production libl archive (2 objects), libfl alias manifest and lexer import" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits production lexer main uses hosted mode with strict prototypes" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits production libedit 25-object manifest and six generated headers (host GCC archive not qualified)" "$log")" -eq 1
+done
+test "$(grep -Fxc "PASS: host-ABI ELF64 pure production integer square root at all 65535 square boundaries" "$log")" -eq 1
+test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual production libedit generators emit identical six headers for both x86 paths' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: production host nbyacc (14 objects), nblex (21 objects) and actual installation' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual production shell generators emit identical nine files and object manifests for both x86 paths' "$log")" -eq 1
+for bits in 32 64; do
+    test "$(grep -Fxc "PASS: ELF$bits production shell 31-object manifest, three terminal dependencies and nine generated files" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits strict 28 shell objects including eval (three inherited warning blockers excluded, native requires 31)" "$log")" -eq 1
+done
+for marker in \
+    'PASS: ELF32 production bsd.lib.mk static archive (28 objects)' \
+    'PASS: ELF64 production bsd.lib.mk static archive (32 objects)' \
+    'PASS: ELF32 production stdlib component (13 objects), exact manifest and closed runtime link' \
+    'PASS: ELF64 production stdlib component (12 objects), exact manifest and closed runtime link' \
+    'PASS: host-ABI ELF64 production stdlib arithmetic, sorting/search and queue operations' \
+    'PASS: ELF32 production string component (58 objects), exact manifest and closed link' \
+    'PASS: ELF64 production string component (58 objects), exact manifest and closed link' \
+    'PASS: host-ABI ELF64 production string narrow/wide text and copy operations' \
+    'PASS: ELF32 production stdio AUDIT archive (102 objects), exact manifest, target FILE layout and ordinary typed client' \
+    'PASS: ELF64 production stdio AUDIT archive (102 objects), exact manifest, target FILE layout and ordinary typed client' \
+    'PASS: ELF32 stdio + production string link resolved exactly eight target imports' \
+    'PASS: ELF64 stdio + production string link resolved exactly eight target imports' \
+    'PASS: ELF32 production numeric conversion archive (62 objects), exact manifest, target typed client and dependency inventory' \
+    'PASS: ELF64 production numeric conversion archive (62 objects), exact manifest, target typed client and dependency inventory' \
+    'PASS: ELF32 numeric + stdio + string + compiler-rt target link resolved sixteen original imports and closed arithmetic dependencies' \
+    'PASS: ELF64 numeric + stdio + string + compiler-rt target link resolved sixteen original imports and closed arithmetic dependencies' \
+    'PASS: ELF32 production locale and multibyte component (68 objects), exact manifest, target typed client and dependency inventory' \
+    'PASS: ELF64 production locale and multibyte component (68 objects), exact manifest, target typed client and dependency inventory' \
+    'PASS: ELF32 locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies' \
+    'PASS: ELF64 locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies' \
+    'PASS: ELF32 production time and rounding components (6+1 objects)' \
+    'PASS: ELF64 production time and rounding components (6+1 objects)' \
+    'PASS: host-ABI ELF64 production difftime and ordinary floating-point rounding' \
+    'PASS: ELF32 production ordinary utility component (18 objects)' \
+    'PASS: ELF64 production ordinary utility component (18 objects)' \
+    'PASS: ELF32 relocated component SDK preserves 327 libc, 28 runtime and 1 math members' \
+    'PASS: ELF64 relocated component SDK preserves 326 libc, 32 runtime and 1 math members' \
+    'PASS: ELF32 demand-linked SDK client closed without target OS imports' \
+    'PASS: ELF64 demand-linked SDK client closed without target OS imports' \
+    'PASS: ELF32 static SDK closure detects both missing library controls' \
+    'PASS: ELF64 static SDK closure detects both missing library controls' \
+    'PASS: host-ABI ELF64 relocated SDK ordinary static client'
+do
+    [ "$(grep -Fxc "$marker" "$log")" -eq 1 ] || {
+        printf 'Missing or repeated qualification marker: %s\n' "$marker" >&2
+        exit 1
+    }
+done
+for bits in 32 64; do
+    for marker in \
+        "PASS: host-model GCC ELF$bits complete production CSU all (8 objects; unresolved profiling imports retained)" \
+        "PASS: host-model GCC ELF$bits ordinary client from actual installed public header subset (no source fallback)" \
+        "PASS: host-model GCC ELF$bits relocated staged SDK, actual startup and component libraries (OS imports retained)"; do
+        test "$(grep -Fxc "$marker" "$log")" -eq 1
+    done
+done
+for marker in \
+    "PASS: actual archive recipe two-object build and seven failed ordering/tool/member cases" \
+    "PASS: host-model GCC ELF32 complete MINIX makecontext declaration" \
+    "PASS: host-model GCC ELF64 complete MINIX makecontext declaration" \
+    "PASS: host-model GCC ELF32 actual DDEKit variadic makecontext declaration (compile-only)" \
+    "PASS: host-model GCC ELF64 actual DDEKit variadic makecontext declaration (compile-only)" \
+    "PASS: host-model GCC ELF32 complete production libmthread archive (11 objects; no execution)"; do
+    test "$(grep -Fxc "$marker" "$log")" -eq 1
+done
+echo 'PASS: all thirty-two production host archive qualification markers'

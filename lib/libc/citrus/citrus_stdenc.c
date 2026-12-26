@@ -183,6 +183,8 @@ _citrus_stdenc_open(struct _citrus_stdenc * __restrict * __restrict rce,
 		    char const * __restrict encname,
 		    const void * __restrict variable, size_t lenvar)
 {
+	(void)variable;
+	(void)lenvar;
 	if (!strcmp(encname, _CITRUS_DEFAULT_STDENC_NAME)) {
 		*rce = &_citrus_stdenc_default;
 		return (0);
@@ -194,6 +196,7 @@ void
 /*ARGSUSED*/
 _citrus_stdenc_close(struct _citrus_stdenc *ce)
 {
+	(void)ce;
 }
 
 #endif

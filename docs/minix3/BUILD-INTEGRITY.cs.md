@@ -1,0 +1,189 @@
+# Integrita sestavení MINIX i386
+
+[English](BUILD-INTEGRITY.md)
+
+Tyto společné opravy sestavení byly převzaty z vývojové větve AMD64
+a aplikovány samostatně na i386. Nemění jádro, IPC, virtuální paměť,
+implementaci kontextu ani běhové ABI.
+
+## Co se mění
+
+- Veřejná deklarace callbacku funkce MINIX `makecontext` odpovídá
+  nativní definici v libc (explicitní seznam parametrů `void`).
+  Původní deklarace pro systémy mimo MINIX zůstává zachována.
+- Pravidlo pro statické archivy MINIX kontroluje kompletní seřazený
+  seznam objektů, skutečný obsah archivu a návratové kódy nástrojů
+  před zveřejněním souboru. Po neúspěšném sestavení nezůstane zdánlivě
+  úspěšný archiv. Dosavadní výjimka pro návratový kód 1 hostitelského
+  tsort vyžaduje úplný seznam objektů; cílové nástroje musí uspět.
+- Nativní skript `lorder` zachovává návratový kód neúspěšného nástroje,
+  místo aby jej přepsal úspěšným kódem úklidu.
+- Skutečné seznamy zdrojů libc vybírají daemon.c, nsap_addr.c
+  a imaxdiv.c právě jednou místo duplicitního výběru objektů.
+  Implementace ani cílový assembler se nemění.
+
+## Cílený regresní test
+
+S nativním hostitelským nbmake z běžného bootstrapu MINIX toolchainu
+spusťte na referenčním linuxovém sestavovacím hostu x86_64:
+
+```sh
+sh releasetools/test_i386_shared_build_integrity.sh /cesta/k/nbmake
+```
+
+Test překládá proti verzovaným hlavičkám MINIX i386 bez náhradních
+systémových hlaviček hosta a s přísnou kontrolou prototypů. Vytváří
+skutečné objekty ELF32 i386 a dvoučlenný statický archiv pomocí
+produkčního pravidla `bsd.lib.mk`. Ověřuje pořadí závislostí,
+bajtovou shodu členů, sedm případů neúspěchu nástrojů, řazení nebo
+obsahu, přímé předání návratového kódu `lorder`, úplnost seznamu
+při návratovém kódu 1 hostitelského tsort a duplicitní zdrojové
+závislosti. Test duplicit potvrzuje, že skutečný seznam závislostí
+NBMake `.ALLSRC` obsahuje každý objekt jen jednou, i když se položka
+v `OBJS` opakuje.
+
+Regrese nespouští žádný binární soubor MINIX a nevyžaduje multilib
+runtime. Na linuxovém hostu prošla v sh, dash i POSIX režimu Bash.
+Před opravami selhala kontrola starého prototypu a původní pravidlo
+nesprávně akceptovalo neúspěšný příkaz řazení archivu. Plné CI
+release i386, nativní FreeBSD 15.2-RELEASE a kvalifikace bootu a
+instalace jsou samostatné kroky.
+
+Stejná regrese vyhodnocuje skutečný seznam objektů `OBJS`
+produkčních i386 Makefile libc bez její kompilace, v obou stávajících
+variantách RUMPRUN. V kontrolovaném zdrojovém pohledu se běžná
+varianta změnila z 1019 položek (1016 unikátních) na 1016 unikátních;
+varianta RUMPRUN z 1016 položek (1014 unikátních) na 1014 unikátních.
+Seřazené unikátní seznamy objektů před opravami a po nich jsou v obou
+variantách bajtově totožné. Stávající rozdíl, `_errno.o`
+a `malloc.o` v běžné variantě, zůstává zachován.
+
+Stávající sestavovací úloha CI i386 spouští tuto regresi po ověření
+cross-toolchainu při sestaveních bez využití hotového obrazu. Její log
+zůstává spolu s ostatní diagnostikou. Nevzniká nová úloha CI.
+
+## Kvalifikace 26. prosince 2026
+
+[CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051)
+odhalilo nekompatibilní typ callbacku ve stávajícím volání
+`makecontext` v DDEKit po sestavení a instalaci libc, libsys a
+libmthread. Explicitní přetypování zachovává callback, počet argumentů
+i argument. Regrese nově překládá také skutečný výraz volání DDEKit
+proti přísné veřejné hlavičce. Původní i opravený výraz i386 poskytly
+při porovnání bez spuštění shodný strojový kód i relokační záznamy.
+
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
+prošlo pěti kontrolami integrity i všemi 19 úlohami plného CI i386,
+včetně bootu, instalace a finálního balení na commitu
+`0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
+Nativní FreeBSD 15.2-RELEASE a fyzické Eee PC vyžadují samostatnou kvalifikaci.
+
+## Přenositelné deklarace libsys
+
+Deklarace parseru prostředí a celočíselné odmocniny jsou nově také
+v samostatné veřejné hlavičce bez závislosti na IPC. Stávající volající
+i386 zahrnující `minix/sysutil.h` mají stejné rozhraní; hlavička je
+uvedena ve skutečném produkčním instalačním manifestu. Hostitelský
+překlad produkčním NBMake proti přesnému zdroji stable #115 potvrdil
+shodný i386 strojový kód i relokace před změnou a po ní pro oba
+objekty `env_parse.o` a `sqrt_approx.o`.
+
+`sh releasetools/test_i386_libsys_helpers.sh /cesta/k/nbmake` přeloží
+oba skutečné produkční objekty, ověří manifest hlaviček i objektů,
+původní typované odkazy veřejného API a zachování importů původního
+poskytovatele prostředí. Nejde o spuštění cílového systému. Plné
+ověření nového kandidáta release i386 zůstává samostatné.
+
+
+Plné i386 CI #116 přeložilo a nainstalovalo release, ale checkflist
+správně odmítl novou hlavičku `minix/utility_helpers.h`, která chyběla
+v seznamu sady minix-comp. Hlavička je doplněna do skutečného seznamu
+release a časná kontrola libsys ověřuje každou deklarovanou veřejnou
+hlavičku v této sadě právě jednou. Kontrola release zůstává zapnutá.
+
+## Produkční předpoklady terminálových knihoven
+
+`test_x86_native_terminal_generators.sh NBMAKE STAGED_HEADERS` sestaví
+skutečný hostitelský archiv kompatibility (111 unikátních členů), nbperf
+(šest objektů), nbtic (tři objekty) a produkční instalační nástroj pomocí
+původních Makefile NetBSD v soukromých objektových adresářích. Skutečné
+generátory vytvářejí `hash.c`, `termcap_hash.c` a `compiled_terms.c`
+z produkčního terminfo (nikoli systémového ncurses tic). Porovnávají se
+bitově shodné tabulky pro obě architektury včetně ansi, dumb, minix a
+xterm. Hostitelské textové nástroje jsou vybrány výslovně. Pro oba modely jsou nyní sestaveny celé produkční archivy terminfo (9),
+curses (92) a lex (2). Ověřují se skutečné instalované veřejné hlavičky,
+přesný inventář členů a jejich bajty, cílový formát ELF a typované
+relokovatelné linky. U libedit se ověřuje manifest 25 objektů a šest
+skutečně generovaných hlaviček; celý archiv vyžaduje nativní CI MINIX
+Clang. Hostitelský GCC stále hlásí zděděné diagnostiky znaménkových
+konverzí a nejsou potlačeny. Žádné cílové programy se nespouštějí.
+
+Nativní Clang CI #37 potvrdilo archivy terminfo a curses pro ELF32,
+ale překlad lex `main` selhal kvůli režimu freestanding v testu.
+Test lex nyní používá hosted C jako běžný userland, ověří
+`__STDC_HOSTED__ == 1` i skutečné parametry překladu a zachovává
+přísnou kontrolu prototypů. Produkční zdroj lex se nemění;
+je nutné nové nativní ověření.
+
+Instalační fáze nyní pokrývá skutečné manifesty veřejných hlaviček zařízení
+a terminálových knihoven (666 souborů ELF32, 610 ELF64, 18 relativních
+odkazů na každou architekturu), včetně aliasu readline history.
+Manifest MINIX hlaviček se ověřuje proti skutečné sadě minix-comp, včetně
+utility_helpers.h, addr_types.h, clock_helpers.h a cpu_helpers.h.
+CI #116 odhalilo stejnou chybějící položku na i386. Překlad setupterm
+původně selhal na duplicitních definicích DIOCEJECT a FIONREAD. Zastřešující
+hlavička nyní ruší dřívější definici pouze v případě, že ji následující
+dosud nezahrnutá hlavička stejně nahradí. Šestnáct skutečných MINIX modelů
+a šest omezených non-MINIX POSIX modelů před a po změně vykázalo shodný
+úplný inventář maker i bajty konstant. Nový přísný test ověřuje osm
+pořadí MINIX hlaviček na každé architektuře. Přímé hlavičky, číselné
+hodnoty ani chování zařízení se nemění. Nativní přístup k terminálu,
+spuštění shellu ani celý AMD64 OS nejsou kvalifikovány.
+
+## Produkční integrace nativního shellu
+
+Nativní Clang CI #38 potvrdilo všechny čtyři terminálové archivy pro obě
+x86 architektury (terminfo 9, curses 92, lex 2, edit 25 členů na
+architekturu). Další krok společného systému sestavuje skutečné
+hostitelské nástroje nbyacc (14 objektů), nblex (21 objektů) z původních
+NetBSD receptů pomocí ověřeného archivu kompatibility a m4.
+Původní `bin/sh/Makefile` generuje pět C souborů a čtyři hlavičky;
+generované soubory i manifest 31 objektů jsou pro obě architektury
+bitově shodné. Nativní překlad vyžaduje všech 31 objektů na architekturu,
+hosted C, správný ELF a relokovatelný link se skutečnými archivy lex,
+edit a terminfo; vynechání každé knihovny musí ponechat její import
+nevyřešený. Importy OS a libc zůstávají. Hostitelský GCC hlásí zděděné
+diagnostiky nepoužité hodnoty čárkového výrazu v makrech builtin výstupu,
+nepotlačujeme je. Hostitelská větev ověřuje generování, nikoli celý
+překlad shellu. Cílový shell ani systém se nespouštějí.
+
+## Společné terminálové formuláře a menu
+
+Následující produkční etapa ověřuje celý libform (14 členů) a libmenu
+(7 členů) pro obě x86 architektury. Skutečná instalace hlaviček NBMake
+přidává form.h, menu.h a eti.h, celkem 669 souborů ELF32, 613 ELF64
+a 18 relativních odkazů na architekturu. Typovaný běžný klient se
+překládá pouze s instalovanými hlavičkami a relokovatelně linkuje se
+skutečnými archivy form, menu, curses a terminfo. Každá ze čtyř
+kontrol vynechané knihovny ponechá očekávaný nevyřešený import.
+Výsledný objekt stále obsahuje skutečné importy libc a OS.
+Neprovádí se přístup k terminálu ani spuštění cílového programu.
+
+Původní sledovaná generovaná hlavička fileio.h pro curses uváděla verzi
+7.0, ale skutečný shlib_version je 9.2; NBMake mohl při odděleném
+sestavení přepsat zdrojový soubor. Odstraňuje se zastaralý generovaný
+soubor, nikoli generátor. Oba cílové překlady musí vytvořit přesnou
+hlavičku v soukromém objektovém adresáři a neměnit zdrojový strom.
+Formát ukládaných dat curses používá stávající aktuální verzi knihovny.
+
+Nativní CI #39 sestavilo skutečné generátory a ELF32 objekty shellu až
+po error.o, ale eval.o odhalil chybějící tranzitivní veřejnou hlavičku
+uvm/uvm_param.h ze sys/sysctl.h. Částečný sysroot nyní používá celý
+skutečný instalační manifest 22 hlaviček sys/uvm a typovaný klient
+zahrnuje sys/sysctl.h, bez implementace VM. Inventář nyní obsahuje
+691 ELF32 a 635 ELF64 souborů a 18 odkazů na architekturu. Přísný
+lokální GCC přeloží 28 z 31 objektů shellu na architekturu, včetně
+eval.o. U echo, kill a printf zůstávají nepotlačené zděděné diagnostiky
+čárkových výrazů. Nativní Clang vyžaduje všech 31 objektů.
+
+Plný i386 běh [CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036) prošel 19/19 včetně kontroly sady hlaviček. Master a stable/ci-2026-12-26-117 jsou totožné s ověřeným commitem `d09b02788905222dfb03b734664ea35222aa2b03`. AMD64 neprohlašujeme za plně kvalifikovaný systém.

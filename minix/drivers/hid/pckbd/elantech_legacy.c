@@ -158,3 +158,23 @@ elantech_legacy_measure_displacement(
     *displacement = value;
     return true;
 }
+
+bool
+elantech_legacy_compare_buttons(
+    const struct elantech_legacy_sample *first,
+    const struct elantech_legacy_sample *second,
+    struct elantech_legacy_button_difference *difference)
+{
+    struct elantech_legacy_button_difference value;
+
+    if (!first || !second || !difference)
+        return false;
+    value.before = (first->left ? ELANTECH_LEGACY_BUTTON_LEFT : 0U) |
+        (first->right ? ELANTECH_LEGACY_BUTTON_RIGHT : 0U);
+    value.after = (second->left ? ELANTECH_LEGACY_BUTTON_LEFT : 0U) |
+        (second->right ? ELANTECH_LEGACY_BUTTON_RIGHT : 0U);
+    value.added = value.after & (uint8_t)~value.before;
+    value.removed = value.before & (uint8_t)~value.after;
+    *difference = value;
+    return true;
+}

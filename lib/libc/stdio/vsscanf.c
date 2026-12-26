@@ -58,6 +58,9 @@ __weak_alias(vsscanf_l, _vsscanf_l)
 static ssize_t
 eofread(void *cookie, void *buf, size_t len)
 {
+	(void)cookie;
+	(void)buf;
+	(void)len;
 	return 0;
 }
 

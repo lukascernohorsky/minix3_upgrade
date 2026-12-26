@@ -40,12 +40,14 @@
 
 #include <sys/cdefs.h>
 #include <sys/types.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #include "ctype_local.h"
 #include "runetype_file.h"
 
-#define _RUNE_ISCACHED(c)	((c)>=0 && (c)<_CTYPE_CACHE_SIZE)
+/* A single unsigned-width comparison covers signed and unsigned rune types. */
+#define _RUNE_ISCACHED(c)	((uintmax_t)(c) < _CTYPE_CACHE_SIZE)
 
 
 /*

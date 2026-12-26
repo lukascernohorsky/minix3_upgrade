@@ -13,9 +13,9 @@ A 64-bit EFI loader is not a 64-bit kernel.
 
 ## 1. Host and source checkout
 
-The reproducible recipe below describes the earlier verified Ubuntu 22.04 amd64 host. The verified i386 GitHub Actions workflow uses **Ubuntu 24.04 LTS on amd64** with matching 4 MiB OVMF firmware. The first attempt on the new host, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), stopped before building because the reinstall matrix fixture still expected the old OVMF file names. After correcting the fixture, CI #108 passed all 19 jobs on Ubuntu 24.04, including acceptance and packaging. The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
+The pinned recipe below preserves the earlier verified Ubuntu 22.04 amd64 host as a historical reproduction. For current work select the verified Ubuntu 24.04 workflow and commit linked at the end of the image-build section. The verified i386 GitHub Actions workflow uses **Ubuntu 24.04 LTS on amd64** with matching 4 MiB OVMF firmware. The first attempt on the new host, [CI #107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550), stopped before building because the reinstall matrix fixture still expected the old OVMF file names. After correcting the fixture, CI #108 passed all 19 jobs on Ubuntu 24.04, including acceptance and packaging. The MINIX target is **i386**. The x64 EFI loader needs a 64-bit host compiler, binutils and GNU-EFI. On FreeBSD, use an Ubuntu VM for the reference procedure. A native FreeBSD build has not been verified here; replacing `apt` with `pkg` is not sufficient because the image scripts also expect GNU tools.
 
-Allow space for the source tree, the adjacent object directory and several large images. Plan for tens of GiB free; this is not a measured minimum. The build downloads dependencies and Binutils and Texinfo sources. Use `sudo` only for installing host packages, not to build MINIX.
+Allow space for the source tree, the adjacent object directory and several large images. Plan for tens of GiB free; this is not a measured minimum. The build downloads dependencies and Binutils and Texinfo sources. The build entry point is shell `build.sh` and native `nbmake`; Python is used by existing test/verification helpers, not to choose the target or orchestrate the OS build. Use `sudo` only for installing host packages, not to build MINIX.
 
 ```bash
 sudo apt-get update
@@ -106,6 +106,23 @@ MINIX_EFI_CONSOLE=auto bash releasetools/build_minix_uefi_usb.sh \
 
 The default is `auto`: display and keyboard, option 2 in the five-second menu selects serial; an unavailable graphics console falls back to serial. The console profile also applies to the installed disk's EFI partition. Explicit `serial` and `display` remain available for diagnostic builds; do not build a second image for ordinary tests. The builder adds 96 MiB of installer RAM-root capacity for a 64 MiB ESP backup and separate scratch data. USB image size varies with the release contents. Never use a device under `/dev` as an output file.
 
+### Experimental Legacy BIOS USB installer
+
+The Eee PC 1000H requires a different, Legacy BIOS USB image. Use the
+#115 source revision and its verified workflow (linked below), not the
+older pinned historical checkout above. From its completed i386 release,
+with `TOOLS` set to the matching cross-toolchain:
+
+```bash
+CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86_usb_bios.img \
+  CROSS_TOOLS="$TOOLS" bash releasetools/x86_usbimage.sh
+```
+
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161) verified the separate Atom N270/2 GiB BIOS USB
+installation and installed IDE boot in QEMU; the physical machine and
+native USB drivers are still unqualified. See [Eee PC](EEE1000H.md)
+and [installation](INSTALL.md). Do not use the UEFI image on Legacy BIOS.
+
 ## 5. Check and package the output
 
 ```bash
@@ -121,7 +138,7 @@ This example covers the unified USB image. For other images, use the correspondi
 Sources: [reference workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml) and [UEFI USB builder](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/releasetools/build_minix_uefi_usb.sh).
 
 
-Latest fully verified i386 checkpoint: [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953), commit `a205a772c9cadf370f7eb378e0774d555815cc0f`, stable branch `stable/ci-2026-12-24-108`. The historical recipe above retains its original pinned Ubuntu 22.04 snapshot; for a current Ubuntu 24.04 build use the [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/a205a772c9cadf370f7eb378e0774d555815cc0f/.github/workflows/minix-e2e.yml).
+Latest fully verified i386 checkpoint as of 26 December 2026: [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161), commit `0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`, stable branch `stable/ci-2026-12-26-115`. The historical recipe above retains its original pinned Ubuntu 22.04 snapshot; for a current Ubuntu 24.04 build use the [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5/.github/workflows/minix-e2e.yml). It uses the same shell `build.sh` i386 tools/release entry points. Debian and FreeBSD host-build lanes below remain opt-in, not part of the 19-job reference run.
 
 ## Experimental native FreeBSD host build
 
@@ -146,8 +163,11 @@ Preflight builds and runs native C/C++ programs and checks ELF64, shell and the 
 also builds the actual cross-toolchain and compiles a target ELF32 object.
 Release additionally builds and checks the i386 kernel, /bin/sh and
 release sets; it does not create boot images or start a MINIX guest.
-Temporary build output is isolated and removed. The release step fetches
-source archive material in the disposable checkout. A separate writable
+Temporary build output is isolated and removed. Tools and release prepare
+the Binutils and Texinfo source trees before the first cross-tool build.
+On a clean checkout the pinned SHA256 of each archive is verified before
+extraction; already prepared source trees are checked structurally.
+Preflight and bootstrap do not fetch archives. A separate writable
 build root may be set with `MINIX_FREEBSD_WORK_ROOT`.
 
 GitHub Actions has an independent FreeBSD-host lane on `test/freebsd-host`
@@ -184,8 +204,9 @@ sh releasetools/test_debian_host_build.sh release
 Preflight qualifies the default native C/C++ compilers and their executable outputs, not the MINIX target. Bootstrap checks native C and ELF64 nbmake, while tools and release also check C++.
 
 The shared shell implementation uses unique temporary output; optionally
-set `MINIX_DEBIAN_WORK_ROOT`. The release step fetches source archives
-in the disposable checkout. A push to `test/debian-host` needs the explicit
+set `MINIX_DEBIAN_WORK_ROOT`. Tools and release prepare and validate source
+archives before building the cross-toolchain; preflight and bootstrap
+do not fetch source archives. A push to `test/debian-host` needs the explicit
 `[minix-debian]` marker and defaults to tools. Manual scope selection is
 available once the workflow is on the default branch. Ordinary draft and
 master pushes do not launch this lane. Debian 13 bootstrap is a separate
@@ -194,6 +215,7 @@ the qualified full build and boot reference.
 
 **FreeBSD test baseline:** the native host checks require running kernel and
 installed userland at 15.2-RELEASE or a later RELEASE (patch levels allowed).
+Both actual `freebsd-version` commands must succeed before testing.
 STABLE/CURRENT, prereleases and older releases do not qualify. Upstream
 [vmactions v1.6.1](https://github.com/vmactions/freebsd-vm/releases/tag/v1.6.1)
 supports 15.2; this project's updated host lane still requires execution.

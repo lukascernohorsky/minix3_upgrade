@@ -44,6 +44,7 @@
 static __inline void
 _PREFIX(update_global)(_TimeLocale *data)
 {
+	(void)data;
 }
 
 /*

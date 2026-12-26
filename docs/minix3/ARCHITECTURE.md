@@ -688,3 +688,143 @@ This remains a host qualification, not target execution.
 
 References: [NetBSD build.sh guide](https://netbsd.org/docs/guide/en/chap-build.html), [AMD64 system programming manual](https://docs.amd.com/v/u/en-US/24593_3.44_APM_Vol2)
 and [x86-64 System V ABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/tree/master).
+
+### Shared production build graph (26 December 2026)
+
+The native nbmake configuration is now checked at the release-graph level,
+rather than adding a porting task for each NetBSD utility. Run the same
+non-building check used before the host Clang build:
+
+```sh
+sh releasetools/test_x86_release_build_graph.sh /path/to/nbmake
+```
+
+The check queries the actual production Makefiles for both target pairs,
+using distinct object, destination and tools paths. It verifies the
+tools → distribution directories → includes → libraries → world order;
+the startup object manifest with the correct ELF size; the ordering of
+csu, libsys, libmthread, libc and dependent libraries; and the shared
+ordered SUBDIR manifests in bin, usr.bin, sbin, usr.sbin and libexec.
+It does not build or execute any of those programs.
+
+The initial comparison exposed an inherited NetBSD default: MKZFS=yes
+on amd64 pulled six CDDL/ZFS libraries into the unqualified MINIX build.
+MINIX now defaults to MKZFS=no for both target pairs, preserving explicit
+MKZFS=yes for future qualification and the original non-MINIX amd64 default.
+The five explicitly i386-only MINIX library selections (libacpi, libhgfs,
+libvassert, libvboxfs and libvirtio) remain excluded on amd64 until they
+are qualified. This is a build selection change, not ZFS or driver support.
+
+The full release gate remains unchanged. The next prerequisites are the
+missing native MINIX kernel/VM/IPC and libc syscall architecture inputs
+listed above, then complete native libc/libsys and startup qualification.
+Once that interface is operational, build and test the shared userland
+as a whole; fix individual utilities only for demonstrated failures.
+
+### Production startup object build
+
+The real `lib/csu` NBMake `all` target exposed one additional build
+blocker: it selects both crt0 and gcrt0 even with MKPROFILE=no; the
+AMD64 gcrt0 compile attempted to include missing machine/profile.h.
+The shared startup source does not use that header's mcount macros.
+The AMD64-only include adjustment therefore leaves the actual profiling
+calls and unresolved linker references intact, without copying i386
+assembly or supplying stand-ins. The mandatory release file list is
+unchanged.
+
+The new check builds all eight objects per architecture through the
+unmodified production CSU recipes, including genassym, the relocatable
+link, objcopy, and the Minix identification note. It verifies the real
+manifest, native ELF class, startup globals, and mandatory unresolved
+gcrt0 references to monstartup, _mcleanup, __eprol and __etext. The host GCC
+source-model lane passes all sixteen objects; before the include fix
+i386 passed and AMD64 failed on missing machine/profile.h. Native target
+Clang qualification is separate. This does not qualify profiling, the
+final startup executable link or actual execution on MINIX.
+
+### Production public-header staging and next libc prerequisite
+
+Both models now run actual NBMake `includes` recipes for the selected
+architecture headers, shared x86 and sys headers, and the recursive
+MINIX/public/common include tree in independent disposable DESTDIRs.
+The host installation adapter performs real file installs and symlink
+queries; it is not the final release installation toolchain. The check
+repeats the installation and verifies exact installed files and symlink
+targets against the evaluated production manifests.
+
+The host-model runs verified **645 i386 and 589 AMD64 regular headers**
+and **17 links per architecture**, then compiled an ordinary typed
+consumer using only the staged headers and compiler builtin headers.
+The inherited sys/soundcard.h link is recorded but its target is not in
+this subset. Other tested links resolve inside the stage. Native target
+Clang validation is separate. This does not claim a complete sysroot,
+the IPC interface or full libc installation.
+
+The next required library in the real release graph is libmthread
+(before libc; alongside libsys). A fresh NBMake archive attempt on
+actual tracked sources exposed two blockers: host GCC's strict prototype
+diagnostic for the inherited makecontext declaration in ucontext.h
+(both models), and explicit unsupported-platform errors in AMD64
+mthread_thread_init and mthread_thread_reset. Neither diagnostic was
+suppressed. Native thread stack/context support and the system interface
+must be completed and independently qualified before attempting a full
+library or release build. No i386 thread behavior was changed.
+
+### Joined qualification SDK
+
+The native and host-model archive lanes now build the production CSU
+objects and installed public-header subset in the same disposable stage
+as the checked component libraries. The integration stage joins eight
+start objects, the eight separate qualified component/runtime archives
+and the rounding object with the header subset for each architecture,
+physically moves it, and compares all files and symbolic links to the
+actual inputs. No archive is renamed to libc.a, and no source-tree
+include fallback is used by the staged client.
+
+The same ordinary typed client first links without target OS imports
+against the demand-loaded component libraries. A second relocatable
+link adds the real startup objects in their production order and
+verifies the startup entry symbols, Minix identification note and
+resolved main. The required unresolved references to _libc_init,
+_exit, exit and atexit remain visible. In the host-model lane there
+are also linker-provided array/symbol references and optional weak
+references; these are not a count of missing native OS services.
+
+The fresh host-model NBMake cycle passes all earlier 32 archive markers
+and the six new CSU/header/joined SDK markers, for both models. Native
+Clang validation is separate. This proves integration of the staged
+components, not a finished libc, full userland link, or native boot.
+
+### Archive build integrity and the libmthread dependency
+
+The next native dependency revealed two separate build defects. The
+MINIX libc implementation of makecontext already declares a complete
+`void (*)(void)` callback prototype, whereas the inherited public
+ucontext.h declaration used an unspecified parameter list. The header
+now matches the actual MINIX definition; the declaration on other
+systems is unchanged. No context or stack implementation was changed.
+
+After that correction, the production i386 libmthread make target
+compiled eleven objects, but an initial host build returned success
+with an eight-byte empty archive: lorder was missing and GNU tsort did
+not accept the BSD -q flag. The old archive recipe hid these tool
+failures in command substitution. The MINIX archive recipe now checks
+the lorder producer, verifies the complete ordered object inventory
+before archiving, and compares actual archive membership before moving
+the result into place. lorder preserves failures from its own tools.
+With the production toolchain a nonzero tsort result is fatal; in
+the host-tool lane only status 1 with a verified complete object list
+is tolerated and reported explicitly (GNU tsort emits a complete
+ordering and status 1 for cycles). No missing/duplicate objects or
+empty archive with nonempty inputs can pass.
+
+The actual NBMake archive fixture checks a real two-object archive
+and rejects seven failed/incomplete ordering or member cases. The
+production i386 libmthread archive now contains all eleven verified
+ELF32 objects, and a strict public-declaration consumer compiles for
+both models. After these changes, the fresh host qualification also
+passes the entire earlier component SDK suite. AMD64 libmthread still
+reports the explicit unsupported-platform errors in its thread stack
+initialization/reset routines. No guard was removed, no context logic
+was changed, and no thread execution was attempted. Native whole-release
+qualification is separate from these build results.

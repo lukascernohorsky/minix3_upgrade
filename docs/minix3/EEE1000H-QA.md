@@ -1,0 +1,131 @@
+# Physical acceptance: ASUS Eee PC 1000H
+
+**English** | [Čeština](EEE1000H-QA.cs.md)
+
+Status: **NOT RUN on physical hardware**. Reference is the stable i386
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
+(19/19), commit `0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
+Use the [BIOS USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161/artifacts/17906650827),
+not the x64 UEFI image. It passed the emulated Atom N270/2 GiB profile;
+this does not qualify actual hardware. Download before its GitHub expiry
+or use a newer verified stable artifact.
+
+## A. Boot only (no installation)
+
+1. Record test date, CI run/commit, BIOS version, installed RAM (2 GiB),
+   controller mode and available disk capacity. Keep firmware and SATA
+   settings unchanged; do not flash firmware. If a working OS exists,
+   obtain local inventory using `lspci -nn`, `lsusb` (Linux) or
+   `pciconf -lv`, `usbconfig list` (FreeBSD 15.2-RELEASE or later);
+   remove serial numbers and MAC addresses before sharing.
+2. Extract `minix_x86_usb_bios.img.gz` and compare the raw image SHA-256
+   with the matching line in `SHA256SUMS.raw`. Use a disposable empty
+   USB device, independently identify it by model and capacity, write
+   the raw image to that whole USB using a trusted image writer and
+   verify the write. This erases the selected USB. Disconnect other
+   disks if practical.
+3. On the Eee, choose Legacy BIOS USB. Do not select x64 UEFI. Match the
+   installer menu to actual controller mode (the IDE-compatible profile
+   was qualified in QEMU; physical AHCI is not yet qualified).
+4. Confirm display, built-in keyboard, login as root and the commands:
+
+   ```sh
+   id -u
+   uname -a
+   sysctl -n hw.ncpuonline
+   mount
+   ```
+
+   Expect UID 0, MINIX i386; record actual CPUs (1 or 2), RAM-root mounts
+   and device observations. Do not run `setup` or change partitions.
+   On failure photograph the last visible message and record the stage.
+
+## B. Separately authorized installation on an empty SATA SSD
+
+Proceed only after A passes and the operator explicitly confirms a
+dedicated empty SSD may be erased. No existing data or other attached
+disks. Inspect the installer disk list and actual capacity; do not assume
+a fixed device number. Stop if anything is ambiguous.
+
+Boot the verified BIOS USB and run the native `setup` menu; do not use
+UEFI-only options `-E`, `-G`, `-U`. Follow the
+[installation guide](INSTALL.md). Record the selected disk/partition and
+all warnings. Use normal documented shutdown before removing USB.
+
+## C. Independent installed boot and persistence
+
+Remove the USB while powered off. Boot from SSD alone. Repeat the commands
+in A; use `mount` to confirm root, /usr and /home reside on the intended
+SSD, not the USB or RAM-root. Only on the newly installed dedicated disk,
+create a new unique QA directory (stop if it already exists):
+
+```sh
+mkdir /home/minix-qa-115 &&
+printf '%s\n' 'MINIX Eee QA #115' > /home/minix-qa-115/marker &&
+cat /home/minix-qa-115/marker &&
+cksum /home/minix-qa-115/marker &&
+sync
+```
+
+Stop if any command fails. Record the checksum before running a separate `shutdown -r now`. After SSD-only reboot, repeat `cat` and `cksum` and compare. Never run
+reinstall or reformat by default.
+
+## D. Source preservation and evidence
+
+Compare original raw image file SHA-256 before/after. If using readback
+from the actual USB, compare only its original image-length prefix to
+the raw image; do not hash a larger device as though it were the same file.
+Mark missing readback NOT RUN. The historical UEFI reinstall tests do
+not establish physical BIOS reinstall behavior.
+
+| Stage | Result (PASS / FAIL / NOT RUN) | Evidence |
+| --- | --- | --- |
+| Artifact checksum and USB write | NOT RUN | |
+| BIOS boot, display and keyboard | NOT RUN | |
+| Root login, i386, RAM-root mounts | NOT RUN | |
+| Separately authorized empty SSD installation | NOT RUN | |
+| SSD-only boot and intended mounts | NOT RUN | |
+| Marker and checksum after reboot | NOT RUN | |
+| Source USB readback/preservation | NOT RUN | |
+
+Subsequent device qualification (USB HID, Ethernet, audio, touchpad)
+requires separate approved physical tests; local inventory does not imply
+functional support.
+
+Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
+
+The offline USB2 hub-status inventory distinguishes unavailable observations
+from observed detached ports. It is not a live USB enumeration or proof of
+working Eee PC USB storage.
+
+### Offline preflight and operator record
+
+Use `sh releasetools/eee1000h-offline-qa.sh artifact minix_x86_usb_bios.img SHA256SUMS.raw`
+to check the extracted BIOS artifact (no USB or disk I/O). Use
+`sh releasetools/eee1000h-offline-qa.sh preflight --amd64-tree ../minix-amd64-port`
+for CPU-only source fixtures. The following command records manually observed
+outcomes; start with all NOT_RUN and record PASS only after each actual step:
+
+```sh
+sh releasetools/eee1000h-offline-qa.sh record NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN
+```
+
+Fields, in order: artifact/write, BIOS boot, root login, installation, SSD boot,
+marker preservation, USB source preservation. Exit 0 requires all recorded PASS;
+1 denotes a recorded failure, 2 invalid/inconsistent input, 3 incomplete.
+No physical hardware verdict is generated by this software.
+
+| Expected reference (confirm exact device) | Observed vendor/product or UNKNOWN | Date/evidence | Physical functional status |
+|---|---|---|---|
+| Intel Atom N270, 2 GiB RAM | UNKNOWN | — | NOT_RUN |
+| Intel 945/GMA950 VGA | UNKNOWN | — | NOT_RUN |
+| ICH7-M SATA | UNKNOWN | — | NOT_RUN |
+| EHCI/UHCI USB2 | UNKNOWN | — | NOT_RUN |
+| Atheros wired Ethernet | UNKNOWN | — | NOT_RUN |
+| Ralink wireless | UNKNOWN | — | NOT_RUN |
+| Intel HDA / Realtek ALC | UNKNOWN | — | NOT_RUN |
+| Elantech PS/2 touchpad | UNKNOWN | — | NOT_RUN |
+| ACPI battery/lid/thermal | UNKNOWN | — | NOT_RUN |
+
+An inventory match does not establish a working driver. Record neither
+serial numbers nor MAC addresses in shared test records.

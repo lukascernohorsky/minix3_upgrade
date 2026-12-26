@@ -587,7 +587,38 @@ _INSTRANLIB=${empty(PRESERVE):?-a "${RANLIB} -t":}
 __archivebuild: .USE
 	${_MKTARGET_BUILD}
 	rm -f ${.TARGET}
+.if defined(__MINIX)
+	@set -e; \
+	  tmp="${.TARGET}.order.$$$$"; \
+	  trap 'rm -f "$$tmp.edges" "$$tmp.order" "$$tmp.expected" "$$tmp.sorted" "$$tmp.members" "$$tmp.actual" "$$tmp.archive"' 0; \
+	  trap 'exit 1' HUP INT TERM; \
+	  set -- ${.ALLSRC:M*o}; \
+	  : > "$$tmp.expected"; \
+	  if [ "$$#" -gt 0 ]; then \
+	    printf '%s\n' "$$@" > "$$tmp.expected"; \
+	    NM=${NM} ${LORDER} "$$@" > "$$tmp.edges"; \
+	    rc=0; ${TSORT} < "$$tmp.edges" > "$$tmp.order" || rc=$$?; \
+	    LC_ALL=C sort "$$tmp.expected" > "$$tmp.sorted"; \
+	    LC_ALL=C sort "$$tmp.order" > "$$tmp.actual"; \
+	    cmp -s "$$tmp.sorted" "$$tmp.actual" || { \
+	      echo "${.TARGET}: archive ordering lost or duplicated objects" >&2; exit 1; }; \
+	    if [ "$$rc" -ne 0 ]; then \
+	      if [ "${USETOOLS}" = yes ] || [ "$$rc" -ne 1 ]; then exit "$$rc"; fi; \
+	      echo "${.TARGET}: host tsort returned $$rc; complete object inventory verified" >&2; \
+	    fi; \
+	    set -- $$(cat "$$tmp.order"); \
+	  fi; \
+	  ${AR} ${_ARFL} "$$tmp.archive" "$$@"; \
+	  ${AR} t "$$tmp.archive" > "$$tmp.members"; \
+	  awk '{sub(/^.*\//,""); print}' "$$tmp.expected" > "$$tmp.actual"; \
+	  LC_ALL=C sort "$$tmp.actual" > "$$tmp.sorted"; \
+	  LC_ALL=C sort "$$tmp.members" > "$$tmp.actual"; \
+	  cmp -s "$$tmp.sorted" "$$tmp.actual" || { \
+	    echo "${.TARGET}: archive members differ from declared objects" >&2; exit 1; }; \
+	  mv -f "$$tmp.archive" ${.TARGET}
+.else
 	${AR} ${_ARFL} ${.TARGET} `NM=${NM} ${LORDER} ${.ALLSRC:M*o} | ${TSORT}`
+.endif
 .endif
 
 .if !target(__archiveinstall)

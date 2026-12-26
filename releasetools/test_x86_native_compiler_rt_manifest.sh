@@ -3,15 +3,35 @@
 # compiler_rt source manifest. No host libgcc in the qualification link.
 # Optional host-ABI AMD64 execution is not execution of a MINIX guest.
 set -eu
-[ "$#" -eq 1 ] || { echo "usage: $0 PATH_TO_NBMAKE" >&2; exit 2; }
+[ "$#" -ge 1 ] && [ "$#" -le 2 ] || { echo "usage: $0 PATH_TO_NBMAKE [NEW_QUALIFIED_ARCHIVE_DIRECTORY]" >&2; exit 2; }
+archive_dir=
+if [ "$#" -eq 2 ]; then
+    if [ "${X86_NATIVE_NBMAKE_ARCHIVES:-no}" != yes ]; then
+        for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
+            [ -z "$value" ] || { echo "Export only explicit production archive mode" >&2; exit 2; }
+        done
+    fi
+    mkdir "$2"
+    archive_dir=$(cd "$2" && pwd -P)
+fi
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 cd "$(dirname "$0")/.."
 root=$PWD
+. "$root/releasetools/x86-native-archive-tools.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
+native_archive=${X86_NATIVE_NBMAKE_ARCHIVES:-no}
+case "$native_archive" in
+    no) ;;
+    yes) test -n "${X86_TARGET_CLANG:-}" && test -n "${X86_BINUTILS32:-}" &&
+         test -n "${X86_BINUTILS64:-}" || {
+             echo "Native NBMake archive mode requires actual target Clang and both MINIX binutils" >&2; exit 2;
+         };;
+    *) exit 2;;
+esac
 case "${X86_BINUTILS32:-}:${X86_BINUTILS64:-}" in
     :) ;;
     :*|*:) echo "Specify both MINIX binutils directories" >&2; exit 2;;
@@ -119,7 +139,24 @@ MAKE
     # Also exercise production bsd.lib.mk with the real compiler-rt fragment
     # and its per-source flags for the freestanding host cross compiler.
     # Preserve the separate native MINIX Clang/binutils qualification path.
-    if test -z "${X86_TARGET_CLANG:-}" && test -z "${X86_BINUTILS64:-}"; then
+    if [ "$native_archive" = yes ] || { test -z "${X86_TARGET_CLANG:-}" && test -z "${X86_BINUTILS64:-}"; }; then
+        model_cc="${CC:-cc}"
+        model_flags="-m$bits -D__minix"
+        "${CC:-cc}" -dM -E -x c /dev/null > "$work/host-compiler-macros"
+        if grep -q '^#define __clang__ ' "$work/host-compiler-macros"; then
+            active_cc=clang
+        else
+            active_cc=gcc
+        fi
+        if [ "$native_archive" = yes ]; then
+            model_cc="$X86_TARGET_CLANG -target $triple -fintegrated-as"
+            # Verify the actual target identity without defining it.
+            "$X86_TARGET_CLANG" -target "$triple" -dM -E -x c /dev/null > "$work/target-macros"
+            grep -Fx '#define __minix__ 3' "$work/target-macros"
+            grep -Fx "#define __SIZEOF_POINTER__ $((bits / 8))" "$work/target-macros"
+            active_cc=clang
+            model_flags=
+        fi
         case "$bits" in 32) machine_name=i386;; 64) machine_name=amd64;; esac
         make_src="$work/bsd-src$bits"
         make_obj="$work/bsd-obj$bits"
@@ -146,11 +183,11 @@ MAKE
         MAKEOBJDIR="$make_obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
             -m "$root/share/mk" -C "$make_src" MACHINE="$machine_name" \
             MACHINE_ARCH="$model" NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$make_obj" \
-            USETOOLS=no MKUNPRIVED=yes CC="${CC:-cc}" AR="$target_ar" \
+            USETOOLS=no MKUNPRIVED=yes CC="$model_cc" ACTIVE_CC="$active_cc" AR="$target_ar" \
             RANLIB="$target_ranlib" NM="${NM:-nm}" MKPIC=no MKPROFILE=no MKLINT=no \
             LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
-            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
-            AFLAGS="-m$bits -ffreestanding -fno-pic -fno-pie -D__minix -D__NetBSD__ -D_MINIX" \
+            CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+            AFLAGS="$model_flags -ffreestanding -fno-pic -fno-pie -D__NetBSD__ -D_MINIX" \
             CPPFLAGS="-I$work/inc$bits -I$root/minix/include -I$root/include -I$root/sys -I$root/$directory -isystem $builtin" \
             libcompiler-rt-arithmetic-sdk.a
         qualified_archive="$make_obj/libcompiler-rt-arithmetic-sdk.a"
@@ -163,6 +200,138 @@ MAKE
             grep -Eq "Machine:[[:space:]]+$machine" "$work/bsd-header"
         done
         echo "PASS: ELF$bits production bsd.lib.mk static archive ($expected objects)"
+        # Qualify the ordinary stdlib component using the real production
+        # architecture override and duplicate-removal rule. Its ELF32 wide
+        # divisions are deliberately resolved by the compiler-rt archive above.
+        stdlib_src="$work/stdlib-src$bits"
+        stdlib_obj="$work/stdlib-obj$bits"
+        mkdir "$stdlib_src" "$stdlib_obj"
+        cat > "$stdlib_src/Makefile" <<MAKE
+LIB=libc-stdlib-sdk
+LIBCDIR=$root/lib/libc
+ARCHDIR=$root/lib/libc/arch/$model
+RUMPRUN=no
+USE_JEMALLOC=no
+__MINIX=yes
+.include <bsd.own.mk>
+.include "$root/lib/libc/stdlib/Makefile.inc"
+.PATH: $root/lib/libc/stdlib
+.for check_file in \${SRCS:M*.S} \${NO_SRCS}
+unwanted_file := \${SRCS:M\${check_file:.S=.c}}
+.if "\${unwanted_file}" != ""
+SRCS := \${SRCS:N\${unwanted_file}}
+.endif
+.endfor
+WANT=abs labs llabs imaxabs div ldiv lldiv imaxdiv qsort bsearch qabs qdiv insque remque
+QUALIFIED_SRCS:=
+.for f in \${WANT}
+QUALIFIED_SRCS:= \${QUALIFIED_SRCS} \${SRCS:M\${f}.c} \${SRCS:M\${f}.S}
+.endfor
+SRCS:= \${QUALIFIED_SRCS}
+.include <bsd.lib.mk>
+MAKE
+        stdlib_make()
+        {
+            MAKEOBJDIR="$stdlib_obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
+                -m "$root/share/mk" -C "$stdlib_src" MACHINE="$machine_name" \
+                MACHINE_ARCH="$model" NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$stdlib_obj" \
+                USETOOLS=no MKUNPRIVED=yes CC="$model_cc" ACTIVE_CC="$active_cc" AR="$target_ar" \
+                RANLIB="$target_ranlib" NM="${NM:-nm}" MKPIC=no MKPROFILE=no MKLINT=no \
+                LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
+                CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" \
+                AFLAGS="$model_flags -ffreestanding -fno-pic -fno-pie -D_LIBC -D__NetBSD__ -D_MINIX" \
+                CPPFLAGS="-I$work/inc$bits -I$root/minix/include -I$root/include -I$root/sys -I$root/lib/libc/include -isystem $builtin" "$@"
+        }
+        stdlib_sources=$(stdlib_make -V SRCS)
+        printf '%s\n' $stdlib_sources | sort > "$work/stdlib-sources"
+        case "$bits" in
+          32) printf '%s\n' abs.S bsearch.c div.S imaxdiv.c insque.c labs.S ldiv.S llabs.S lldiv.c qabs.c qdiv.c qsort.c remque.c;;
+          64) printf '%s\n' abs.S bsearch.c div.S imaxdiv.c insque.c labs.S ldiv.S lldiv.c qabs.c qdiv.c qsort.c remque.c;;
+        esac > "$work/stdlib-expected-sources"
+        sort "$work/stdlib-expected-sources" > "$work/stdlib-expected-sorted"
+        cmp "$work/stdlib-expected-sorted" "$work/stdlib-sources"
+        stdlib_make liblibc-stdlib-sdk.a
+        stdlib_archive="$stdlib_obj/liblibc-stdlib-sdk.a"
+        "$target_ar" t "$stdlib_archive" > "$work/stdlib-members"
+        sort "$work/stdlib-members" > "$work/stdlib-members.sorted"
+        sed 's/\.[cS]$/.o/' "$work/stdlib-expected-sorted" > "$work/stdlib-members.raw"
+        sort "$work/stdlib-members.raw" > "$work/stdlib-members.expected"
+        cmp "$work/stdlib-members.expected" "$work/stdlib-members.sorted"
+        while read -r member; do
+            "${READELF:-readelf}" -h "$stdlib_obj/$member" > "$work/stdlib-header"
+            grep -Eq "Class:[[:space:]]+ELF$bits" "$work/stdlib-header"
+            grep -Eq "Machine:[[:space:]]+$machine" "$work/stdlib-header"
+        done < "$work/stdlib-members"
+        cat > "$work/stdlib-client.c" <<'STDLIB'
+#include <stdlib.h>
+#include <inttypes.h>
+#include <search.h>
+static int compare_int(const void *a, const void *b) {
+    const int x = *(const int *)a, y = *(const int *)b;
+    return (x > y) - (x < y);
+}
+static int compare_reverse(const void *a, const void *b, void *ctx) {
+    return compare_int(a,b) * *(const int *)ctx;
+}
+int main(void) {
+    volatile int n = -17, d = 5;
+    volatile long long wide = -5000000017LL;
+    div_t dr = div(n,d);
+    ldiv_t lr = ldiv(n,d);
+    lldiv_t llr = lldiv(wide,d);
+    imaxdiv_t imr = imaxdiv(wide,d);
+    if (dr.quot != -3 || dr.rem != -2 || lr.quot != -3 || lr.rem != -2 ||
+        llr.quot != -1000000003LL || llr.rem != -2 ||
+        imr.quot != -1000000003LL || imr.rem != -2) return 1;
+    if (abs(n) != 17 || labs(n) != 17 || llabs(wide) != 5000000017LL ||
+        imaxabs(wide) != 5000000017LL) return 2;
+    int a[] = {4,-2,7,4,0}, expected[] = {-2,0,4,4,7};
+    qsort(a,5,sizeof(a[0]),compare_int);
+    for (unsigned i=0;i<5;i++) if (a[i]!=expected[i]) return 3;
+    int present = 7, absent = 1;
+    if (bsearch(&present,a,5,sizeof(a[0]),compare_int) != &a[4] ||
+        bsearch(&absent,a,5,sizeof(a[0]),compare_int) != NULL) return 4;
+    int direction = -1;
+    qsort_r(a,5,sizeof(a[0]),compare_reverse,&direction);
+    for (unsigned i=0;i<5;i++) if (a[i]!=expected[4-i]) return 5;
+    qdiv_t qr = qdiv(wide,d);
+    if (qr.quot != -1000000003LL || qr.rem != -2 ||
+        qabs(wide) != 5000000017LL) return 6;
+    struct node { struct node *next, *prev; int value; } head, middle, tail;
+    head.value=1; middle.value=2; tail.value=3;
+    insque(&head,NULL);
+    insque(&tail,&head);
+    insque(&middle,&head);
+    if (head.prev != NULL || head.next != &middle || middle.prev != &head ||
+        middle.next != &tail || tail.prev != &middle || tail.next != NULL ||
+        head.next->value != 2) return 7;
+    remque(&middle);
+    if (head.next != &tail || tail.prev != &head || tail.next != NULL) return 8;
+    remque(&tail);
+    if (head.next != NULL || head.prev != NULL) return 9;
+    return 0;
+}
+STDLIB
+        compile -O2 -std=gnu99 -Wall -Wextra -Werror -c "$work/stdlib-client.c" -o "$work/stdlib-client.$bits.o"
+        "$target_ld" -m "$emulation" -r "$work/stdlib-client.$bits.o" \
+            --whole-archive "$stdlib_archive" --no-whole-archive "$qualified_archive" -o "$work/stdlib-linked.$bits.o"
+        "${NM:-nm}" -u "$work/stdlib-linked.$bits.o" > "$work/stdlib-undefined"
+        test ! -s "$work/stdlib-undefined"
+        "${NM:-nm}" -g -P "$work/stdlib-linked.$bits.o" > "$work/stdlib-symbols"
+        for sym in abs labs llabs imaxabs div ldiv lldiv imaxdiv qsort qsort_r bsearch qabs qdiv insque remque; do
+            awk -v sym="$sym" '$1==sym && ($2=="T" || $2=="W") {ok=1} END{exit !ok}' "$work/stdlib-symbols"
+        done
+        stdlib_count=$(wc -l < "$work/stdlib-members" | tr -d '[:space:]')
+        echo "PASS: ELF$bits production stdlib component ($stdlib_count objects), exact manifest and closed runtime link"
+        if [ -n "$archive_dir" ]; then cp "$stdlib_archive" "$archive_dir/libc-stdlib.$bits.a"; fi
+        if [ "$native_archive" = yes ]; then
+            echo "PASS: actual MINIX Clang + MINIX binutils ELF$bits production NBMake arithmetic and stdlib archives"
+        fi
+        if test "$native_archive" = no && test "$bits" = 64 && test "$(uname -m)" = x86_64; then
+            "${CC:-cc}" -m64 -no-pie "$work/stdlib-linked.$bits.o" -o "$work/stdlib-host"
+            "$work/stdlib-host"
+            echo 'PASS: host-ABI ELF64 production stdlib arithmetic, sorting/search and queue operations'
+        fi
     fi
     cat > "$work/client.c" <<'CLIENT'
 #if TEST_BITS == 32
@@ -283,6 +452,9 @@ CLIENT
     grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
     grep -Eq 'Type:[[:space:]]+REL' "$work/header"
     echo "PASS: ELF$bits $expected arithmetic providers link as a whole archive without unresolved symbols"
+    if test -n "$archive_dir"; then
+        cp "$qualified_archive" "$archive_dir/compiler-rt.$bits.a"
+    fi
     if test "$bits" = 64 && test -z "${X86_TARGET_CLANG:-}" &&
         test -z "${X86_BINUTILS64:-}" && test "$(uname -m)" = x86_64; then
         "${CC:-cc}" -m64 -no-pie "$work/linked.$bits.o" -o "$work/host-arithmetic"
@@ -290,3 +462,4 @@ CLIENT
         echo 'PASS: host-ABI ELF64 arithmetic expected-value cases (not MINIX runtime)'
     fi
 done
+x86_archive_export

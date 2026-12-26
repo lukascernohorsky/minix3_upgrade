@@ -14,7 +14,7 @@ and network offloads are not qualified here.
 ## QEMU
 
 Use a raw installed-system HDD image from the same build, and a matching
-OVMF CODE/VARS pair. The example uses Ubuntu 24.04's 4 MiB firmware filenames; this host migration is not yet fully qualified. On an older host, substitute both files from its matching firmware pair, never mix firmware sizes. The test harness uses a disposable disk snapshot
+OVMF CODE/VARS pair. The example uses Ubuntu 24.04's 4 MiB firmware filenames; the i386 Ubuntu 24.04 full CI, including both legacy and modern VirtIO lanes, passed in [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606). On an older host, substitute both files from its matching firmware pair, never mix firmware sizes. The test harness uses a disposable disk snapshot
 and a restricted virtual network; it checks the real boot, guest filesystem
 writes, POSIX tests and connectivity to the QEMU user network gateway.
 
@@ -518,3 +518,15 @@ ordinary temporary-file reads/writes and a controlled network peer. Do not
 benchmark writes to a raw physical disk. Record throughput, latency, CPU
 usage and correctness. Host-side register and queue fixtures do not establish
 guest performance; QEMU and bhyve runtime measurements remain necessary.
+
+The optional display pair inventory classifies unordered enabled
+rectangles as exactly coincident, overlapping with nonzero area, or
+disjoint (including touching edges). Coincident geometry is not evidence
+of actual mirroring. Disabled outputs do not participate. It is descriptive
+metadata only, not a rendering policy or hardware command.
+
+The inverse absolute-axis metadata helper returns the inclusive range of
+integer source coordinates that map to a supplied logical index. Sparse
+logical indices can have no matching coordinate; that is reported
+separately. This describes arithmetic buckets only, not calibration,
+a pointer movement or an input event.

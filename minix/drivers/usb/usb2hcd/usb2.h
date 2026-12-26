@@ -640,6 +640,20 @@ struct usb2_hub_port_inventory {
 };
 enum usb2_result usb2_hub_port_inventory(const struct usb2_hub_descriptor *,
 	struct usb2_hub_port_inventory *);
+/* Passive aggregation of already decoded snapshots, one per declared port.
+ * Unavailable observations do not imply detached or unpowered ports.
+ */
+struct usb2_hub_port_observation {
+	uint8_t available;
+	struct usb2_hub_port_status status;
+};
+struct usb2_hub_status_inventory {
+	uint8_t ports, observed, unavailable, connected, enabled, powered;
+	uint8_t suspended, resetting, overcurrent, low_speed, full_speed, high_speed;
+};
+enum usb2_result usb2_hub_status_inventory(const struct usb2_hub_descriptor *,
+	const struct usb2_hub_port_observation *, size_t,
+	struct usb2_hub_status_inventory *);
 /* Declared characteristics only; never use these to set port power. */
 enum usb2_hub_power_switching {
 	USB2_HUB_POWER_GANGED, USB2_HUB_POWER_INDIVIDUAL, USB2_HUB_POWER_NONE

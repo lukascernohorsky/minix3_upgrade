@@ -61,5 +61,7 @@ setprogname(const char *progname)
 		__progname = progname;
 	else
 		__progname++;
+#else
+	(void)progname;
 #endif
 }

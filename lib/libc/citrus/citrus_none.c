@@ -60,6 +60,9 @@ static int
 _citrus_NONE_ctype_init(void ** __restrict cl, void * __restrict var,
 			size_t lenvar, size_t lenps)
 {
+	(void)var;
+	(void)lenvar;
+	(void)lenps;
 	*cl = NULL;
 	return (0);
 }
@@ -68,12 +71,14 @@ static void
 /*ARGSUSED*/
 _citrus_NONE_ctype_uninit(void *cl)
 {
+	(void)cl;
 }
 
 static unsigned
 /*ARGSUSED*/
 _citrus_NONE_ctype_get_mb_cur_max(void *cl)
 {
+	(void)cl;
 	return (1);
 }
 
@@ -82,6 +87,7 @@ static int
 _citrus_NONE_ctype_mblen(void * __restrict cl, const char * __restrict s,
 			 size_t n, int * __restrict nresult)
 {
+	(void)cl;
 	if (!s) {
 		*nresult = 0; /* state independent */
 		return (0);
@@ -100,6 +106,8 @@ _citrus_NONE_ctype_mbrlen(void * __restrict cl, const char * __restrict s,
 			  size_t n, void * __restrict pspriv,
 			  size_t * __restrict nresult)
 {
+	(void)cl;
+	(void)pspriv;
 	if (!s) {
 		*nresult = 0;
 		return (0);
@@ -119,6 +127,8 @@ _citrus_NONE_ctype_mbrtowc(void * __restrict cl, wchar_t * __restrict pwc,
 			   void * __restrict pspriv,
 			   size_t * __restrict nresult)
 {
+	(void)cl;
+	(void)pspriv;
 	if (s == NULL) {
 		*nresult = 0;
 		return (0);
@@ -141,6 +151,8 @@ _citrus_NONE_ctype_mbsinit(void * __restrict cl,
 			   const void * __restrict pspriv,
 			   int * __restrict nresult)
 {
+	(void)cl;
+	(void)pspriv;
 	*nresult = 1;  /* always initial state */
 	return (0);
 }
@@ -154,6 +166,9 @@ _citrus_NONE_ctype_mbsrtowcs(void * __restrict cl, wchar_t * __restrict pwcs,
 {
 	int cnt;
 	const char *s0;
+
+	(void)cl;
+	(void)pspriv;
 
 	/* if pwcs is NULL, ignore n */
 	if (pwcs == NULL)
@@ -194,6 +209,9 @@ _citrus_NONE_ctype_mbsnrtowcs(_citrus_ctype_rec_t * __restrict cc,
 {
 	int cnt;
 	const char *s0;
+
+	(void)cc;
+	(void)pspriv;
 
 	/* if pwcs is NULL, ignore n */
 	if (pwcs == NULL)
@@ -241,6 +259,7 @@ _citrus_NONE_ctype_mbtowc(void * __restrict cl, wchar_t * __restrict pwc,
 			  const char * __restrict s, size_t n,
 			  int * __restrict nresult)
 {
+	(void)cl;
 
 	if (s == NULL) {
 		*nresult = 0; /* state independent */
@@ -270,6 +289,8 @@ _citrus_NONE_ctype_wcrtomb(void * __restrict cl, char * __restrict s,
 			   wchar_t wc, void * __restrict pspriv,
 			   size_t * __restrict nresult)
 {
+	(void)cl;
+	(void)pspriv;
 	if ((wc&~0xFFU) != 0) {
 		*nresult = (size_t)-1;
 		return (EILSEQ);
@@ -291,6 +312,9 @@ _citrus_NONE_ctype_wcsrtombs(void * __restrict cl, char * __restrict s,
 {
 	size_t count;
 	const wchar_t *pwcs0;
+
+	(void)cl;
+	(void)pspriv;
 
 	pwcs0 = *pwcs;
 	count = 0;
@@ -333,6 +357,9 @@ _citrus_NONE_ctype_wcsnrtombs(_citrus_ctype_rec_t * __restrict cc,
 {
 	size_t count;
 	const wchar_t *pwcs0;
+
+	(void)cc;
+	(void)pspriv;
 
 	pwcs0 = *pwcs;
 	count = 0;
@@ -402,6 +429,7 @@ static int
 _citrus_NONE_ctype_btowc(_citrus_ctype_rec_t * __restrict cc,
 			 int c, wint_t * __restrict wcresult)
 {
+	(void)cc;
 	if (c == EOF || c & ~0xFF)
 		*wcresult = WEOF;
 	else
@@ -414,6 +442,7 @@ static int
 _citrus_NONE_ctype_wctob(_citrus_ctype_rec_t * __restrict cc,
 			 wint_t wc, int * __restrict cresult)
 {
+	(void)cc;
 	if (wc == WEOF || wc & ~0xFF)
 		*cresult = EOF;
 	else
@@ -436,6 +465,8 @@ _citrus_NONE_stdenc_init(struct _citrus_stdenc * __restrict ce,
 			 const void *var, size_t lenvar,
 			 struct _citrus_stdenc_traits * __restrict et)
 {
+	(void)var;
+	(void)lenvar;
 
 	et->et_state_size = 0;
 	et->et_mb_cur_max = 1;
@@ -449,6 +480,7 @@ static void
 /*ARGSUSED*/
 _citrus_NONE_stdenc_uninit(struct _citrus_stdenc *ce)
 {
+	(void)ce;
 }
 
 static int
@@ -456,6 +488,8 @@ static int
 _citrus_NONE_stdenc_init_state(struct _citrus_stdenc * __restrict ce,
 			       void * __restrict ps)
 {
+	(void)ce;
+	(void)ps;
 	return (0);
 }
 
@@ -466,6 +500,8 @@ _citrus_NONE_stdenc_mbtocs(struct _citrus_stdenc * __restrict ce,
 			   const char **s, size_t n,
 			   void *ps, size_t *nresult)
 {
+	(void)ce;
+	(void)ps;
 
 	_DIAGASSERT(csid != NULL && idx != NULL);
 
@@ -488,6 +524,8 @@ _citrus_NONE_stdenc_cstomb(struct _citrus_stdenc * __restrict ce,
 			   _csid_t csid, _index_t idx,
 			   void *ps, size_t *nresult)
 {
+	(void)ce;
+	(void)ps;
 
 	if (csid == _CITRUS_CSID_INVALID) {
 		*nresult = 0;
@@ -514,6 +552,8 @@ _citrus_NONE_stdenc_mbtowc(struct _citrus_stdenc * __restrict ce,
 			   void * __restrict pspriv,
 			   size_t * __restrict nresult)
 {
+	(void)ce;
+	(void)pspriv;
 
 	_DIAGASSERT(s != NULL);
 
@@ -540,6 +580,8 @@ _citrus_NONE_stdenc_wctomb(struct _citrus_stdenc * __restrict ce,
 			   _wc_t wc, void * __restrict pspriv,
 			   size_t * __restrict nresult)
 {
+	(void)ce;
+	(void)pspriv;
 	if ((wc&~0xFFU) != 0) {
 		*nresult = (size_t)-1;
 		return (EILSEQ);
@@ -563,6 +605,10 @@ _citrus_NONE_stdenc_put_state_reset(struct _citrus_stdenc * __restrict ce,
 				    void * __restrict pspriv,
 				    size_t * __restrict nresult)
 {
+	(void)ce;
+	(void)s;
+	(void)n;
+	(void)pspriv;
 
 	*nresult = 0;
 
@@ -577,6 +623,9 @@ _citrus_NONE_stdenc_get_state_desc(struct _stdenc * __restrict ce,
 				   struct _stdenc_state_desc * __restrict d)
 {
 	int ret = 0;
+
+	(void)ce;
+	(void)ps;
 
 	switch (id) {
 	case _STDENC_SDID_GENERIC:

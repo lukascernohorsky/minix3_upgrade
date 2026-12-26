@@ -153,6 +153,13 @@ struct hda_amp_gain_bounds {
 };
 struct hda_amp_gain_bounds hda_metadata_amp_bounds(const struct hda_amp_metadata *);
 
+/* Nominal gain of one advertised multi-level index, not live volume. */
+struct hda_amp_gain {
+    bool known;
+    int16_t quarter_db;
+};
+struct hda_amp_gain hda_metadata_amp_gain_at(const struct hda_amp_metadata *, uint32_t index);
+
 /* Select an already observed input or output advertisement. Absence of
  * the capability is distinct from an unavailable required observation. */
 enum hda_amp_direction { HDA_AMP_INPUT, HDA_AMP_OUTPUT };

@@ -22,6 +22,21 @@ static void config(uint8_t *p, uint8_t select, uint8_t subselect,
 	p[2] = size;
 }
 
+static void check_buckets(const struct virtio_input_axis *axis, uint32_t extent)
+{
+	struct virtio_input_axis_bucket bucket;
+	uint32_t value;
+	int64_t next = axis->minimum;
+	for (uint32_t i = 0; i < extent; i++) {
+		assert(virtio_input_axis_bucket(axis, extent, i, &bucket) == 0);
+		assert(bucket.minimum == next && bucket.minimum <= bucket.maximum);
+		assert(virtio_input_axis_project(axis, bucket.minimum, extent, &value) == 0 && value == i);
+		assert(virtio_input_axis_project(axis, bucket.maximum, extent, &value) == 0 && value == i);
+		next = (int64_t)bucket.maximum + 1;
+	}
+	assert(next == (int64_t)axis->maximum + 1);
+}
+
 int main(void)
 {
 	uint8_t frame[VIRTIO_INPUT_CONFIG_BYTES];
@@ -29,6 +44,7 @@ int main(void)
 	struct virtio_input_ids ids;
 	struct virtio_input_bitmap bitmap;
 	struct virtio_input_axis axis;
+    struct virtio_input_axis_bucket bucket;
 	uint32_t position;
 	static const uint8_t identifiers[] = {6,0,0xf4,0x1a,0x52,0x10,1,0};
 	static const uint8_t tablet[] = {
@@ -88,6 +104,8 @@ int main(void)
 	    position == 959);
 	assert(virtio_input_axis_project(&axis, 16384, 1, &position) == 0 &&
 	    position == 0);
+    check_buckets(&axis, 1920);
+    check_buckets(&axis, 1);
 	config(frame, VIRTIO_INPUT_ABS_SELECT, 1, sizeof(joystick));
 	memcpy(frame + 8, joystick, sizeof(joystick));
 	assert(virtio_input_axis_decode(frame, sizeof(frame), 1, &axis) == 0 &&
@@ -101,6 +119,21 @@ int main(void)
 	    position == 127);
 	assert(virtio_input_axis_project(&axis, 32767, 256, &position) == 0 &&
 	    position == 255);
+    check_buckets(&axis, 256);
+    axis.minimum = 0; axis.maximum = 3;
+    for (uint32_t i = 0; i < 7; i++) {
+        bucket.minimum = -99; bucket.maximum = -98;
+        int rc = virtio_input_axis_bucket(&axis, 7, i, &bucket);
+        if (i % 2 == 0) {
+            assert(rc == 0 && bucket.minimum == (int32_t)(i/2) && bucket.maximum == bucket.minimum);
+        } else {
+            assert(rc == ENOENT && bucket.minimum == -99 && bucket.maximum == -98);
+        }
+    }
+    assert(virtio_input_axis_bucket(&axis, 0, 0, &bucket) == EINVAL);
+    assert(virtio_input_axis_bucket(&axis, 7, 7, &bucket) == EINVAL);
+    assert(virtio_input_axis_bucket(NULL, 7, 0, &bucket) == EINVAL);
+    assert(virtio_input_axis_bucket(&axis, 7, 0, NULL) == EINVAL);
 	puts("VirtIO input CPU-only names, IDs, bitmap and absolute axis fixtures passed");
 	return 0;
 }

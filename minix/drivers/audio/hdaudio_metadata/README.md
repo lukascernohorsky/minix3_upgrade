@@ -82,3 +82,9 @@ stream-format advertisements, preserving the existing ascending frequency
 and sample-width lists. An unavailable observation is distinct from a
 known empty intersection. The result describes common advertised bits,
 not a valid joint configuration, topology or enabled stream.
+
+For a valid multi-level amplifier descriptor, `hda_metadata_amp_gain_at`
+returns the nominal quarter-decibel gain of one advertised index relative
+to the advertised zero-dB position. Out-of-range indices and fixed-gain
+metadata return unavailable. This is descriptor arithmetic only, not a
+reading or setting of current gain or mute.

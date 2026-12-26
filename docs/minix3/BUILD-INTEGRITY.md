@@ -1,0 +1,198 @@
+# MINIX i386 build integrity
+
+[Česky](BUILD-INTEGRITY.cs.md)
+
+These shared build corrections are taken from the AMD64 development
+branch and applied independently to the i386 tree. They do not change
+the kernel, IPC, virtual memory, context implementation or runtime ABI.
+
+## What changes
+
+- The public MINIX `makecontext` callback declaration matches the native
+  libc definition (explicit `void` parameter list). The inherited
+  non-MINIX declaration is retained.
+- The MINIX static archive rule validates the complete ordered object
+  list, the actual archive member inventory and all relevant tool
+  exit statuses before publishing the archive. Failed builds leave
+  no success-looking archive. The existing host-only tsort status-1
+  allowance requires a complete object inventory; target tools are
+  still required to succeed.
+- The native `lorder` script preserves its failing tool's status
+  rather than replacing it with a successful cleanup status.
+- The actual libc source manifests list daemon.c, nsap_addr.c and
+  imaxdiv.c once rather than selecting the same object from two shared
+  source lists. No implementation or target assembly is changed.
+
+## Focused regression
+
+Using the native host nbmake from the normal MINIX toolchain bootstrap,
+run on the reference Linux x86_64 build host:
+
+```sh
+sh releasetools/test_i386_shared_build_integrity.sh /path/to/nbmake
+```
+
+This compiles against the checked-in i386 MINIX public headers without
+host OS header fallback, using strict-prototype diagnostics. It builds
+real ELF32 i386 objects and a two-member static archive through the
+production `bsd.lib.mk` recipe. It checks dependency ordering and
+actual member bytes, seven failed ordering/tool/member cases, direct
+`lorder` exit propagation, the complete-inventory host tsort status-1
+case, and duplicate source dependencies. The duplicate fixture confirms
+that NBMake's `.ALLSRC` deduplicates the actual dependency list even
+when `OBJS` repeats an entry.
+
+The regression executes no MINIX target binary and needs no multilib
+runtime. It passed under sh, dash and Bash POSIX mode on a Linux host.
+Before the corrections, the same header check failed on the old
+prototype and the original archive rule incorrectly accepted an
+ordering command that failed. Full i386 release CI, native FreeBSD
+15.2-RELEASE and boot/installation qualification remain separate.
+
+The same regression queries the production i386 libc `OBJS` manifest
+without compiling libc, in both existing RUMPRUN configurations. On
+the checked source view the ordinary configuration changed from
+1019 entries (1016 unique) to 1016 unique entries; the RUMPRUN
+configuration changed from 1016 entries (1014 unique) to 1014 unique
+entries. The sorted unique object sets are byte-identical before and
+after in both configurations. Their existing difference, `_errno.o`
+and `malloc.o` in the ordinary configuration, remains unchanged.
+
+The existing i386 CI build job runs the focused regression immediately
+after validating the cross-toolchain on non-reused image builds; its log
+is retained with the other build diagnostics. No new runner is required.
+
+## Qualification on 26 December 2026
+
+[CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051)
+exposed an incompatible callback type in the existing DDEKit
+`makecontext` call after libc, libsys and libmthread built and installed.
+An explicit callback cast preserves the existing callback, argument
+count and argument. The focused regression now also compiles the actual
+DDEKit call expression against the strict public header. The original
+and amended i386 expressions produced identical machine code and
+relocation records in the compile-only comparison.
+
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
+passed the five focused checks and all 19 full i386 jobs, including
+boot, installation and final image packaging, at
+`0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
+Native FreeBSD 15.2-RELEASE and physical Eee PC qualification remain separate.
+
+## Portable libsys declarations
+
+The environment parser and integer square-root declarations now also
+reside in an IPC-independent public header. Existing i386 callers
+including `minix/sysutil.h` retain the same interface, and the header
+is listed in the actual production install manifest. Against the exact
+stable #115 source, host-model production NBMake compilation confirmed
+identical i386 machine code and relocation records before and after the
+change for both `env_parse.o` and `sqrt_approx.o`.
+
+`sh releasetools/test_i386_libsys_helpers.sh /path/to/nbmake` compiles
+the actual two i386 production objects, checks the real header/object
+manifest and legacy typed function references, and requires the original
+environment-provider imports. No target execution is claimed. Full i386
+release qualification of this new candidate remains separate.
+
+
+Full i386 CI #116 compiled and installed the release but checkflist
+correctly rejected the newly installed `minix/utility_helpers.h`, which
+was absent from the minix-comp release list. The header now appears in
+the actual release-set inventory, and the early libsys helper regression
+checks every declared MINIX public header against that set exactly once.
+No release check is disabled and no header is removed.
+
+## Terminal-library production prerequisites
+
+`test_x86_native_terminal_generators.sh NBMAKE STAGED_HEADERS` builds the
+actual host compatibility archive (111 unique members), host nbperf
+(six objects), nbtic (three objects) and the production host installer
+using checked-out NetBSD tool recipes in private object directories.
+It generates `hash.c`, `termcap_hash.c` and `compiled_terms.c` via the
+real terminfo Makefile with the actual built host generators (not a
+system ncurses tic), and compares byte-identical generated tables
+between both architecture paths. The terminfo database includes ansi,
+dumb, minix and xterm. Host text utilities are explicitly selected.
+The current host-model stage includes the full production terminfo (9),
+curses (92) and lex (2) archives for each architecture, with actual
+staged headers, exact object inventory and member bytes, target ELF
+class and typed relocatable demand links. Libedit's 25-object manifest
+and six real generated headers are checked in both models; the full
+archive is required by the actual MINIX Clang CI lane. Its GCC warning
+profile still reports inherited signed-conversion diagnostics, not
+silently disabled here. No target execution is claimed.
+
+Native Clang CI #37 confirmed the ELF32 terminfo and curses archives but
+failed compiling the lex library entry point `main` because the test
+selected freestanding C. The lex test now selects the hosted compiler
+mode used by ordinary userland, checks `__STDC_HOSTED__ == 1` and the real
+compile flags, and retains strict prototype diagnostics. Production
+lex source is unchanged; native requalification is required.
+
+The install-header stage now covers the actual device and terminal
+library public header manifests (666 ELF32 and 610 ELF64 files, 18
+relative links each), including the readline history alias. The MINIX
+public header manifest is checked against the actual minix-comp set,
+including utility_helpers.h, addr_types.h, clock_helpers.h and
+cpu_helpers.h. CI #116 identified the same missing set entry on i386.
+The strict setupterm build initially failed on duplicate DIOCEJECT and
+FIONREAD definitions. The umbrella header now conditionally undefines
+only a prior value being replaced by a following, not-yet-included
+header. Sixteen actual before/after MINIX include-order models and six
+POSIX-feature-restricted non-MINIX header models had identical complete
+macro inventories and compiled constant bytes. The new strict test
+checks eight MINIX include orders per architecture. Direct headers,
+numeric request values and device behavior are unchanged. No native
+terminal access, shell startup or complete AMD64 OS is qualified.
+
+## Native shell production integration
+
+Native Clang CI #38 confirmed all four terminal archives for both x86
+targets (terminfo 9, curses 92, lex 2, edit 25 members per architecture).
+The next common-system build stage uses the checked-out NetBSD host
+recipes to build and install nbyacc (14 objects) and nblex (21 objects)
+with the already qualified host compatibility library and actual m4.
+The original `bin/sh/Makefile` then produces five C files and four
+headers, with byte-identical generated files and 31-object inventory
+on both architecture paths. The actual native compiler lane requires
+all 31 object files per architecture, hosted C mode, matching ELF
+headers, and a relocatable link using the real lex, edit and terminfo
+archives; omission of each library must leave its real import
+unresolved. OS and libc imports remain. The host GCC model reports
+inherited unused-comma-value diagnostics in the builtin output macro;
+these are not suppressed and this host lane qualifies the generation
+stage, not all shell objects. Neither target shell nor OS is executed.
+
+## Common terminal form and menu facilities
+
+The subsequent source stage includes the full production libform (14
+members) and libmenu (7 members) for both x86 paths. Actual NBMake
+header installation adds form.h, menu.h and eti.h, for a staged total
+of 669 ELF32 and 613 ELF64 files, 18 relative links each. The typed
+ordinary client is compiled against the staged headers alone, then
+relocatably linked with the real form, menu, curses and terminfo archives.
+Each of the four independent omission controls retains an expected
+unresolved import. The final linked object retains real libc and OS
+imports; no terminal access, program execution or full release is
+claimed.
+
+The old tracked generated curses fileio.h identified version 7.0 while
+the actual shlib_version is 9.2; NBMake could overwrite that source
+file during an out-of-tree build. Remove the stale generated artifact,
+not its generator. Both target builds must create the exact generated
+header in the private object directory and leave the source tree clean.
+The stored curses file format uses the existing current library version.
+
+Native CI #39 built the actual parser tools and ELF32 shell objects
+through error.o, but eval.o exposed a missing transitive public header
+from sys/sysctl.h, namely uvm/uvm_param.h. The partial sysroot now uses
+the complete actual 22-file sys/uvm public installation manifest and
+includes sys/sysctl.h in its typed client, without implementing VM.
+The full staged inventory is now 691 ELF32 and 635 ELF64 files, with
+18 links each. Strict local GCC builds 28 of 31 shell objects per
+architecture including eval.o; the three inherited unused-comma-value
+diagnostics (echo, kill, printf) remain visible and are not suppressed.
+The native MINIX Clang lane still requires all 31 objects.
+
+Full i386 [CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036) passed all 19 jobs including the release header-set check. Master and stable/ci-2026-12-26-117 both point to the exact qualified commit `d09b02788905222dfb03b734664ea35222aa2b03`. AMD64 is not a fully qualified system.

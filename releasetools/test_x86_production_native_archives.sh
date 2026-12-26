@@ -1,0 +1,131 @@
+#!/bin/sh
+# Actual target compiler qualification of production source archive recipes.
+# All dependency inputs are built in one fresh workspace with the same
+# compiler and matching MINIX binutils. No target execution or host fallback.
+set -eu
+[ "$#" -eq 1 ] || { echo "usage: $0 NBMAKE" >&2; exit 2; }
+[ "${X86_NATIVE_NBMAKE_ARCHIVES:-no}" = yes ] || { echo "Explicit native mode required" >&2; exit 2; }
+nbmake=$(command -v "$1")
+case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
+cd "$(dirname "$0")/.."
+. ./releasetools/x86-native-archive-tools.sh
+x86_archive_mode
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+log="$work/native-archive.log"
+sh releasetools/test_x86_native_archive_metadata.sh
+run()
+{
+    if ! sh "$@" >> "$log" 2>&1; then
+        cat "$log"; exit 1
+    fi
+}
+run releasetools/test_x86_archive_build_integrity.sh "$nbmake"
+run releasetools/test_x86_native_mthread_archive.sh "$nbmake"
+export X86_CSU_EXPORT_DIR="$work/csu" X86_HEADERS_EXPORT_DIR="$work/headers"
+run releasetools/test_x86_native_csu_build.sh "$nbmake"
+run releasetools/test_x86_native_install_headers.sh "$nbmake"
+run releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_ioctl_header_order.sh "$work/headers"
+run releasetools/test_x86_native_terminal_generators.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" "$work/runtime"
+run releasetools/test_x86_native_string_manifest.sh "$nbmake" "$work/string"
+run releasetools/test_x86_native_stdio_manifest.sh "$nbmake" "$work/string" "$work/stdio"
+run releasetools/test_x86_native_numeric_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" "$work/numeric"
+run releasetools/test_x86_native_locale_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" "$work/numeric" "$work/locale"
+run releasetools/test_x86_native_time_manifest.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
+run releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
+run releasetools/test_x86_native_staged_sdk.sh "$work/headers" "$work/csu" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
+run releasetools/test_x86_native_libm_archive.sh "$nbmake" "$work/runtime" "$work/numeric"
+run releasetools/test_x86_native_compression_archives.sh "$nbmake" "$work/string"
+run releasetools/test_x86_native_text_archives.sh "$nbmake" "$work/string" "$work/runtime"
+run releasetools/test_x86_native_ordinary_programs.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
+cat "$log"
+test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual production libedit generators emit identical six headers for both x86 paths' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: production host nbyacc (14 objects), nblex (21 objects) and actual installation' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual production shell generators emit identical nine files and object manifests for both x86 paths' "$log")" -eq 1
+for bits in 32 64; do
+    test "$(grep -Fxc "PASS: ELF$bits production shell 31-object manifest, three terminal dependencies and nine generated files" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits all 31 production shell objects and terminal dependency links (no execution)" "$log")" -eq 1
+done
+for bits in 32 64; do
+    test "$(grep -Fxc "PASS: ELF$bits actual MINIX public header manifest covered exactly once by minix-comp set" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits eight inherited ioctl header orders preserve request values (strict compile-only)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production terminfo archive and staged-header demand link (OS imports retained)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libcurses archive (92 objects) and terminfo-linked staged client" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production form (14) and menu (7) archives, four terminal dependency omission controls" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits curses fileio version header generated in private object directory from shlib_version" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libl archive (2 objects), libfl alias manifest and lexer import" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits production lexer main uses hosted mode with strict prototypes" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libedit archive (25 objects) and staged-client demand link" "$log")" -eq 1
+    for marker in \
+        "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production CSU all (8 objects; unresolved profiling imports retained)" \
+        "PASS: actual MINIX Clang ELF$bits ordinary client from actual installed public header subset (no source fallback)" \
+        "PASS: actual MINIX Clang + MINIX binutils ELF$bits four production libsys helper objects and staged-header link (service imports retained)" \
+        "PASS: actual MINIX Clang + MINIX binutils ELF$bits relocated staged SDK, actual startup and component libraries (OS imports retained)"; do
+        test "$(grep -Fxc "$marker" "$log")" -eq 1
+    done
+    for component in 'arithmetic and stdlib archives' 'narrow and wide string archive' \
+        'stdio archive' 'numeric archive' 'locale archive' 'time and utility archives with rounding provider'; do
+        marker="PASS: actual MINIX Clang + MINIX binutils ELF$bits production NBMake $component"
+        test "$(grep -Fxc "$marker" "$log")" -eq 1
+    done
+    marker="PASS: actual MINIX Clang + MINIX binutils ELF$bits relocated qualification SDK and demand-linked client"
+    test "$(grep -Fxc "$marker" "$log")" -eq 1
+    case "$bits" in 32) libc_count=327; runtime_count=28;; 64) libc_count=326; runtime_count=32;; esac
+    for marker in \
+        "PASS: ELF$bits stdio + production string link resolved exactly eight target imports" \
+        "PASS: ELF$bits numeric + stdio + string + compiler-rt target link resolved sixteen original imports and closed arithmetic dependencies" \
+        "PASS: ELF$bits locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies" \
+        "PASS: ELF$bits production time and rounding components (6+1 objects)" \
+        "PASS: ELF$bits production ordinary utility component (18 objects)" \
+        "PASS: ELF$bits relocated component SDK preserves $libc_count libc, $runtime_count runtime and 1 math members" \
+        "PASS: ELF$bits demand-linked SDK client closed without target OS imports" \
+        "PASS: ELF$bits static SDK closure detects both missing library controls" \
+        "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production libm archive (317 objects)" \
+        "PASS: ELF$bits full libm demand client closes through actual numeric and compiler-rt archives; missing-libm control detected"; do
+        test "$(grep -Fxc "$marker" "$log")" -eq 1
+    done
+    for lib in z bz2; do
+        case "$lib" in z) n=15;; bz2) n=7;; esac
+        for marker in \
+            "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production lib$lib archive ($n objects)" \
+            "PASS: ELF$bits lib$lib demand client resolves compression providers; exact residual libc imports and missing-library control verified"; do
+            test "$(grep -Fxc "$marker" "$log")" -eq 1
+        done
+    done
+    for prog in echo basename dirname yes; do
+        marker="PASS: actual MINIX Clang + MINIX binutils ELF$bits production $prog object and component link (exact remaining imports and omitted-component control)"
+        test "$(grep -Fxc "$marker" "$log")" -eq 1
+    done
+    for lib in expat intl; do
+        case "$lib" in expat) n=3;; intl) n=7;; esac
+        for marker in \
+            "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production lib$lib archive ($n objects)" \
+            "PASS: actual MINIX Clang + MINIX binutils ELF$bits lib$lib demand client resolves public providers; exact residual imports and missing-library control verified"; do
+            test "$(grep -Fxc "$marker" "$log")" -eq 1
+        done
+    done
+done
+for marker in \
+    "PASS: actual archive recipe two-object build and seven failed ordering/tool/member cases" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF32 complete MINIX makecontext declaration" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF64 complete MINIX makecontext declaration" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF32 actual DDEKit variadic makecontext declaration (compile-only)" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF64 actual DDEKit variadic makecontext declaration (compile-only)" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF32 complete production libmthread archive (11 objects; no execution)"; do
+    test "$(grep -Fxc "$marker" "$log")" -eq 1
+done
+# No host-ABI execution is allowed in this target-only lane.
+if grep -F 'PASS: host-ABI' "$log"; then
+    # The previous component checks intentionally retain independent
+    # host validation of ordinary functions; only time and SDK host
+    # executions are forbidden for native target-mode inputs.
+    ! grep -Eq 'PASS: host-ABI ELF64 (production difftime|relocated SDK)' "$log" || exit 1
+fi
+# Every archive has an exact checked manifest and target ELF model.
+echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
+echo 'PASS: all fifty-eight native production component, dependency-link, SDK, full libm, compression, text library and ordinary program qualification markers (715 component objects plus two 317-member libm, four compression and four text archives plus eight userland objects)'

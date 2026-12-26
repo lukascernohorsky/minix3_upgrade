@@ -38,6 +38,7 @@
 static __inline void
 _PREFIX(update_global)(_MonetaryLocale *data)
 {
+	(void)data;
 }
 
 /*

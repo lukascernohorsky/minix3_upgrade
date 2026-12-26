@@ -25,3 +25,7 @@ Optional `--change` after the profile displays the signed temperature
 difference between two synthetic absolute observations, or unknown if
 either observation lacks that basis. No trip comparison, measured trend
 or control action is performed.
+
+Optional `--rate` uses the same fixed illustrative pair and an explicit
+30-second interval to display average hundredths of Celsius per minute.
+It does not measure a sensor, extrapolate a trend or control temperature.

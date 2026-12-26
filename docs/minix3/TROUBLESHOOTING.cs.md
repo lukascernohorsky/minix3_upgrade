@@ -14,12 +14,12 @@ Nejdřív zařaď závadu do fáze: **build → tvorba obrazu → firmware → z
 | Chyba při sestavení Binutils | Použij přípravný `external/gpl3/binutils/fetch.sh` před paralelním release. Čti první chybu, ne jen poslední chybu `make`. |
 | Chybí hlavičky EFI nebo `crt0-efi-x86_64.o` | Zkontroluj GNU-EFI a amd64 host. Build skript v případě nestandardní instalace přijímá `EFI_INCLUDEDIR` a `EFI_LIBDIR`. |
 | Build končí bez jasné chyby překladače | Zkontroluj volné místo, RAM a případný zásah OOM. Opakuj s `JOBS=1` nebo v novém čistém adresáři. |
-| Skript pro USB končí hned na začátku | Zkontroluj existenci vstupního UEFI ISO, nástrojů a cílového adresáře. Výstupní `.img` nesmí existovat. Nenahrazuj chybějící vstup ISO jiného commitu. |
+| Skript pro USB končí hned na začátku | U UEFI USB skriptu zkontroluj odpovídající vstupní UEFI ISO, nástroje a cílový adresář. Samostatný BIOS USB skript využívá dokončený release a cross-toolchain. Výstupní `.img` nesmí existovat. Nenahrazuj chybějící vstup ISO jiného commitu. |
 | Flashka se v menu neukáže | Zkontroluj ověřený raw USB obraz a zápis na celé zařízení. ZIP, gzip ani optické ISO nebudou náhradou za rozbalený raw obraz. |
 
 ## CI a výběr firmware
 
-- Ověřené i386 workflow na Ubuntu 24.04 používá `/usr/share/OVMF/OVMF_CODE_4M.fd` společně s `/usr/share/OVMF/OVMF_VARS_4M.fd`. Dvojice musí být odpovídající. CI #107 selhalo před sestavením, protože test matice přeinstalace očekával staré názvy; nejde o důkaz chyby startu OS. CI #108 po opravě zastaralého testu prošlo všemi 19 úlohami.
+- Ověřené i386 workflow na Ubuntu 24.04 používá `/usr/share/OVMF/OVMF_CODE_4M.fd` společně s `/usr/share/OVMF/OVMF_VARS_4M.fd`. Dvojice musí být odpovídající. CI #107 selhalo před sestavením, protože test matice přeinstalace očekával staré názvy; nejde o důkaz chyby startu OS. CI #108 po opravě zastaralého testu prošlo všemi 19 úlohami; [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606) rovněž prošlo všemi 19 úlohami a bylo předchozí referencí stable/master. CI #110 jej nahradilo (19/19).
 - Úloha ve frontě, přeskočená nebo zrušená není úspěšný běhový test. Před publikováním stabilního bodu ověř první selhaný krok i závěrečnou akceptaci a balení.
 
 ## Start a instalace
