@@ -20,16 +20,18 @@ hostar=$(command -v ar)
 hostawk=$(command -v awk)
 hostsed=$(command -v sed)
 hostsort=$(command -v sort)
+hostm4=$(command -v m4)
+hostostype="$(uname -s)-$(uname -r)-$(uname -m)"
 tooldir="$work/tools"
 mkdir "$tooldir"
-for name in compat host-mkdep binstall nbperf tic; do mkdir "$work/$name"; done
+for name in compat host-mkdep binstall nbperf tic yacc lex; do mkdir "$work/$name"; done
 hostmake()
 {
     directory=$1; shift
     MAKEOBJDIR="$work/$directory" MAKESYSPATH="$root/share/mk" \
         "$nbmake" -m "$root/share/mk" -C "$root/tools/$directory" \
         MACHINE=i386 MACHINE_ARCH=i386 NETBSDSRCDIR="$root" TOOLDIR="$tooldir" \
-        USETOOLS=yes MAKECONF=/dev/null HOST_CC="$hostcc" HOST_AR="$hostar" "$@"
+        USETOOLS=yes MAKECONF=/dev/null HOST_OSTYPE="$hostostype" HOST_CC="$hostcc" HOST_AR="$hostar" "$@"
 }
 run_host()
 {
@@ -65,6 +67,23 @@ for program in nbperf tic; do
     while IFS= read -r member; do test -s "$work/$program/$member"; done < "$work/objects"
 done
 echo 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation'
+# Use the actual checked-out bootstrapping recipes, not system yacc or
+# flex: the inherited grammar and scanner use their production dialect.
+for program in yacc lex; do
+    run_host "$program" INSTALL="$work/binstall/xinstall" HOST_MKDEP="$work/host-mkdep/host-mkdep" \
+        TOOL_M4="$hostm4" TOOL_AWK="$hostawk" TOOL_SED="$hostsed" TOOL_SORT="$hostsort" all install
+    case "$program" in yacc) count=14;; lex) count=21;; esac
+    cmp "$work/$program/$program" "$tooldir/bin/nb$program"
+    test -x "$tooldir/bin/nb$program"
+    hostmake "$program" TOOL_M4="$hostm4" -V '${OBJS}' > "$work/raw"
+    awk '{for(i=1;i<=NF;i++) print $i}' "$work/raw" | sort > "$work/expected"
+    test "$(wc -l < "$work/expected")" -eq "$count"
+    find "$work/$program" -maxdepth 1 -name '*.lo' -type f -exec basename {} \; | sort > "$work/actual"
+    cmp "$work/expected" "$work/actual"
+    while IFS= read -r member; do test -s "$work/$program/$member"; done < "$work/expected"
+done
+test -s "$work/lex/skel.c"
+echo 'PASS: production host nbyacc (14 objects), nblex (21 objects) and actual installation'
 for bits in 32 64; do
     case "$bits" in
       32) machine=i386; arch=i386; machdesc='Intel 80386';;
@@ -92,7 +111,8 @@ for bits in 32 64; do
             OBJCOPY="$target_objcopy" NM="${NM:-nm}" MKPIC=no MKPROFILE=no MKLINT=no \
             LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
             TOOL_AWK="$hostawk" TOOL_SED="$hostsed" TOOL_SORT="$hostsort" \
-            TOOL_NBPERF="$tooldir/bin/nbperf" TOOL_TIC="$tooldir/bin/nbtic" "$@"
+            TOOL_NBPERF="$tooldir/bin/nbperf" TOOL_TIC="$tooldir/bin/nbtic" \
+            MKPIE=no MKDEBUG=no LEX="$tooldir/bin/nblex" YACC="$tooldir/bin/nbyacc" "$@"
     }
     termmake -V '${OBJS}' > "$work/raw"
     awk '{for(i=1;i<=NF;i++) print $i}' "$work/raw" | sort > "$work/actual"
@@ -219,6 +239,7 @@ CLIENT
     x86_archive_compile -fno-builtin -dM -E -x c /dev/null > "$work/hosted-macros"
     grep -Fx "#define __STDC_HOSTED__ 1" "$work/hosted-macros" >/dev/null
     build_component libl.a 2
+    lexlib="$obj/libl.a"
     # Check that the actual production compile used that choice.
     grep -F 'libmain.c' "$work/target.log" > "$work/main-compile"
     grep -F -- '-Wmissing-prototypes' "$work/main-compile" >/dev/null
@@ -247,6 +268,7 @@ CLIENT
         # inherited signed-conversion warnings. Do not mask them in the host
         # model or substitute a compiler; qualify the actual Clang archive.
         build_component libedit.a 25
+        editlib="$obj/libedit.a"
         cat > "$work/edit-client.c" <<'CLIENT'
 #include <histedit.h>
 EditLine *(*const ordinary_edit_init)(const char *, FILE *, FILE *, FILE *) = el_init;
@@ -280,6 +302,65 @@ CLIENT
     else
         echo "PASS: ELF$bits production libedit 25-object manifest and six generated headers (host GCC archive not qualified)"
     fi
+
+    # The shell is the ordinary integration consumer of these libraries.
+    # Compile/link objects only: no target shell process is executed.
+    component_dir=bin/sh; obj="$work/sh$bits"; mkdir "$obj"
+    language_mode=
+    test "$(termmake -V PROG)" = sh
+    inspect_manifest 31
+    cp "$work/expected" "$work/shell-manifest$bits"
+    termmake -V '${LDADD}' > "$work/raw"
+    for dep in -ll -ledit -lterminfo; do
+        awk -v dep="$dep" '{for(i=1;i<=NF;i++) if($i==dep) n++} END{exit n!=1}' "$work/raw"
+    done
+    case " $(termmake -V '${CFLAGS}') " in *" -ffreestanding "*) exit 1;; esac
+    if ! termmake token.h builtins.h builtins.c nodes.h nodes.c init.c arith.c arith.h arith_lex.c > "$work/shell-gen.log" 2>&1; then
+        cat "$work/shell-gen.log"; exit 1
+    fi
+    for generated in token.h builtins.h builtins.c nodes.h nodes.c init.c arith.c arith.h arith_lex.c; do
+        test -s "$obj/$generated"
+    done
+    echo "PASS: ELF$bits production shell 31-object manifest, three terminal dependencies and nine generated files"
+    if [ "$native_archive" = yes ]; then
+        # The host GCC model reports inherited comma-expression warnings
+        # in the shell's builtin output macros. Do not mask the warning
+        # or use the host shell as proof of the target program.
+        set --
+        while IFS= read -r member; do set -- "$@" "$member"; done < "$work/shell-manifest$bits"
+        if ! termmake "$@" > "$work/shell-build.log" 2>&1; then
+            cat "$work/shell-build.log"; exit 1
+        fi
+        x86_archive_check_compiles "$work/shell-build.log" 31
+        find "$obj" -maxdepth 1 -name '*.o' -type f -exec basename {} \; | sort > "$work/actual"
+        cmp "$work/shell-manifest$bits" "$work/actual"
+        set --
+        while IFS= read -r member; do
+            "${READELF:-readelf}" -h "$obj/$member" > "$work/elf"
+            grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
+            grep -Eq "Machine:[[:space:]]+$machdesc" "$work/elf"
+            grep -Eq "Type:[[:space:]]+REL" "$work/elf"
+            set -- "$@" "$obj/$member"
+        done < "$work/shell-manifest$bits"
+        "$target_ld" -m "$emulation" -r "$@" --start-group "$lexlib" "$editlib" "$termlib" --end-group -o "$work/shell-linked.o"
+        "${NM:-nm}" -g -P "$work/shell-linked.o" > "$work/symbols"
+        for sym in main yyparse yylex yywrap el_init history_init tgetent; do
+            awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END{exit !ok}' "$work/symbols"
+        done
+        for sym in malloc free; do
+            awk -v sym="$sym" '$1==sym && $2=="U"{ok=1} END{exit !ok}' "$work/symbols"
+        done
+        for sym in yywrap el_init tgetent; do
+            case "$sym" in
+                yywrap) "$target_ld" -m "$emulation" -r "$@" --start-group "$editlib" "$termlib" --end-group -o "$work/shell-omitted.o";;
+                el_init) "$target_ld" -m "$emulation" -r "$@" --start-group "$lexlib" "$termlib" --end-group -o "$work/shell-omitted.o";;
+                tgetent) "$target_ld" -m "$emulation" -r "$@" --start-group "$lexlib" "$editlib" --end-group -o "$work/shell-omitted.o";;
+            esac
+            "${NM:-nm}" -g -P "$work/shell-omitted.o" > "$work/symbols"
+            awk -v sym="$sym" '$1==sym && $2=="U"{ok=1} END{exit !ok}' "$work/symbols"
+        done
+        echo "PASS: actual MINIX Clang ELF$bits all 31 production shell objects and terminal dependency links (no execution)"
+    fi
 done
 for generated in hash.c termcap_hash.c compiled_terms.c; do
     cmp "$work/term32/$generated" "$work/term64/$generated"
@@ -289,3 +370,9 @@ for generated in vi.h emacs.h common.h fcns.h func.h help.h; do
     cmp "$work/edit32/$generated" "$work/edit64/$generated"
 done
 echo 'PASS: actual production libedit generators emit identical six headers for both x86 paths'
+
+cmp "$work/shell-manifest32" "$work/shell-manifest64"
+for generated in token.h builtins.h builtins.c nodes.h nodes.c init.c arith.c arith.h arith_lex.c; do
+    cmp "$work/sh32/$generated" "$work/sh64/$generated"
+done
+echo 'PASS: actual production shell generators emit identical nine files and object manifests for both x86 paths'

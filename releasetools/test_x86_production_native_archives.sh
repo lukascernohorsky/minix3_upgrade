@@ -45,6 +45,12 @@ cat "$log"
 test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual production libedit generators emit identical six headers for both x86 paths' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: production host nbyacc (14 objects), nblex (21 objects) and actual installation' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual production shell generators emit identical nine files and object manifests for both x86 paths' "$log")" -eq 1
+for bits in 32 64; do
+    test "$(grep -Fxc "PASS: ELF$bits production shell 31-object manifest, three terminal dependencies and nine generated files" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits all 31 production shell objects and terminal dependency links (no execution)" "$log")" -eq 1
+done
 for bits in 32 64; do
     test "$(grep -Fxc "PASS: ELF$bits actual MINIX public header manifest covered exactly once by minix-comp set" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits eight inherited ioctl header orders preserve request values (strict compile-only)" "$log")" -eq 1

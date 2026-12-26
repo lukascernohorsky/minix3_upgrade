@@ -82,6 +82,11 @@ test "$(grep -Fxc "PASS: host-ABI ELF64 pure production integer square root at a
 test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual production libedit generators emit identical six headers for both x86 paths' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: production host nbyacc (14 objects), nblex (21 objects) and actual installation' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual production shell generators emit identical nine files and object manifests for both x86 paths' "$log")" -eq 1
+for bits in 32 64; do
+    test "$(grep -Fxc "PASS: ELF$bits production shell 31-object manifest, three terminal dependencies and nine generated files" "$log")" -eq 1
+done
 for marker in \
     'PASS: ELF32 production bsd.lib.mk static archive (28 objects)' \
     'PASS: ELF64 production bsd.lib.mk static archive (32 objects)' \

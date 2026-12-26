@@ -23,6 +23,7 @@ jobs:
           cc --version
           ar --version
           readelf --version
+          m4 --version
       - name: Bootstrap native nbmake
         shell: sh
         run: |

@@ -100,3 +100,20 @@ a šest omezených non-MINIX POSIX modelů před a po změně vykázalo shodný
 pořadí MINIX hlaviček na každé architektuře. Přímé hlavičky, číselné
 hodnoty ani chování zařízení se nemění. Nativní přístup k terminálu,
 spuštění shellu ani celý AMD64 OS nejsou kvalifikovány.
+
+## Produkční integrace nativního shellu
+
+Nativní Clang CI #38 potvrdilo všechny čtyři terminálové archivy pro obě
+x86 architektury (terminfo 9, curses 92, lex 2, edit 25 členů na
+architekturu). Další krok společného systému sestavuje skutečné
+hostitelské nástroje nbyacc (14 objektů), nblex (21 objektů) z původních
+NetBSD receptů pomocí ověřeného archivu kompatibility a m4.
+Původní `bin/sh/Makefile` generuje pět C souborů a čtyři hlavičky;
+generované soubory i manifest 31 objektů jsou pro obě architektury
+bitově shodné. Nativní překlad vyžaduje všech 31 objektů na architekturu,
+hosted C, správný ELF a relokovatelný link se skutečnými archivy lex,
+edit a terminfo; vynechání každé knihovny musí ponechat její import
+nevyřešený. Importy OS a libc zůstávají. Hostitelský GCC hlásí zděděné
+diagnostiky nepoužité hodnoty čárkového výrazu v makrech builtin výstupu,
+nepotlačujeme je. Hostitelská větev ověřuje generování, nikoli celý
+překlad shellu. Cílový shell ani systém se nespouštějí.

@@ -104,3 +104,21 @@ macro inventories and compiled constant bytes. The new strict test
 checks eight MINIX include orders per architecture. Direct headers,
 numeric request values and device behavior are unchanged. No native
 terminal access, shell startup or complete AMD64 OS is qualified.
+
+## Native shell production integration
+
+Native Clang CI #38 confirmed all four terminal archives for both x86
+targets (terminfo 9, curses 92, lex 2, edit 25 members per architecture).
+The next common-system build stage uses the checked-out NetBSD host
+recipes to build and install nbyacc (14 objects) and nblex (21 objects)
+with the already qualified host compatibility library and actual m4.
+The original `bin/sh/Makefile` then produces five C files and four
+headers, with byte-identical generated files and 31-object inventory
+on both architecture paths. The actual native compiler lane requires
+all 31 object files per architecture, hosted C mode, matching ELF
+headers, and a relocatable link using the real lex, edit and terminfo
+archives; omission of each library must leave its real import
+unresolved. OS and libc imports remain. The host GCC model reports
+inherited unused-comma-value diagnostics in the builtin output macro;
+these are not suppressed and this host lane qualifies the generation
+stage, not all shell objects. Neither target shell nor OS is executed.
