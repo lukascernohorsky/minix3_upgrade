@@ -63,6 +63,12 @@ test "$(grep -Fxc 'PASS: actual MINIX Clang actual independent 56/120 AMD64 SDKs
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF32 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang actual AMD64 proc genassym smp payload 120: #define proc_SIZEOF 992; 30 verified definitions' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang actual AMD64 proc genassym up payload 120: #define proc_SIZEOF 976; 30 verified definitions' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang actual AMD64 proc genassym smp payload 56: #define proc_SIZEOF 800; 30 verified definitions' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang actual AMD64 proc genassym up payload 56: #define proc_SIZEOF 784; 30 verified definitions' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang actual AMD64 proc object, common snapshot exporter and native FXSAVE64 primitives; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang actual AMD64 proc object, common snapshot exporter and native FXSAVE64 primitives; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual native user-frame boundary and saved-register layout; checked dispatch/return imports remain' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual native user-frame boundary and saved-register layout; checked dispatch/return imports remain' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF32 real kernel process snapshot exporter and ELF64 typed GETINFO client; no target execution' "$log")" -eq 1

@@ -376,3 +376,11 @@ V obou IPC profilech se nyní překládá všech 166 sledovaných AMD64
 zdrojů (47 služeb, 117 libsys, 2 libexec), i386 184/184. SDK 707/654
 +18 odkazů. Core soubor, nativní návrat a kompletní boot zatím nejsou
 kvalifikované.
+
+Překlad skutečného nativního společného kernelového procesu a exportéru
+snapshotu používá reálné AMD64 typy registrů, adresního prostoru a FPU.
+Genassym generuje 30 ověřených offsetů pro UP/SMP v obou IPC SDK bez
+spouštění cílového programu. Skutečné FXSAVE64/FXRSTOR64 se překládají
+a hostitelský test ověřuje běžný stav i prioritu endpointu procesu.
+SDK 707/656 +18 odkazů. Link nativního jádra, TSS/IDT, XSAVE, plánovač,
+přepínání stránek, IPC dispatch a boot ještě nejsou kvalifikované.

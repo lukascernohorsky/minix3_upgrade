@@ -440,3 +440,13 @@ the 160-byte host round trip. Complete real native compile-only graph:
 in both IPC profiles, legacy i386 47/47 + 135/135 + 2/2. The SDK
 inventory is 707/654 +18 aliases. Actual native core creation, privilege
 transition, dispatch, checked IRET and native boot are not qualified.
+
+Actual native common kernel process layout and snapshot helper compile
+with real AMD64 register, segment/address-space and FPU types. The
+existing genassym program emits 30 checked offsets for each UP/SMP
+configuration and selected IPC SDK, without a target executable.
+The native baseline FXSAVE64/FXRSTOR64 source assembles and the ordinary
+host test round-trips valid state plus actual process snapshot status
+and endpoint precedence. The SDK inventory is 707/656 +18 aliases.
+Native kernel linking, TSS/IDT initialization, XSAVE, scheduler activation,
+page table switching, IPC dispatch and full boot remain unqualified.

@@ -940,3 +940,13 @@ stále zůstávají nezapojené importy. VFS core dump se už překládá.
 Celý sledovaný graf AMD64 47/47 služeb, 117/117 libsys a 2/2 libexec
 je přeložitelný. Před bootem zbývá TSS/IDT, GS, obsluha všech trapů,
 zkontrolovaný návrat, nativní procesní a VM backend.
+
+Další kernelový krok definuje skutečné long-mode deskriptory, fyzický
+CR3 a ukazatel na 64bitové položky stránkové tabulky, FS/GS báze a
+zarovnaný FXSAVE64 včetně všech 16 XMM registrů. Skutečný společný
+`struct proc` se překládá s nativními typy a genassym generuje 30
+ověřených offsetů. Payload 56 B znamená záznam 784/800 B (UP/SMP),
+payload 120 B 976/992 B. Tři vložené zprávy přidávají 192 B na proces,
+50 112 B pro 261 slotů. Jde o změřenou velikost, nikoli benchmark IPC.
+FXSAVE64/FXRSTOR64 prošly běžnou hostitelskou zkouškou, zatím nejsou
+zapojeny do nativního plánovače.

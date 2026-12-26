@@ -981,3 +981,16 @@ inventories, plus 2/2 libexec objects; it is not native execution.
 Native TSS/IDT, per-CPU GS, all trap/error entry paths, checked return
 and process/VM activation are required before wiring this code into boot.
 Long-mode hardware frame reference: [Intel SDM, Vol. 3A](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html).
+
+The next kernel-side step defines real long-mode descriptor shapes,
+physical CR3 and 64-bit page-table pointer, FS/GS bases and aligned
+FXSAVE64 x87/SSE area with all 16 XMM registers. Shared kernel record
+types no longer pull unrelated, unimplemented native interrupt or
+Multiboot headers. The actual common `struct proc` now compiles with
+native machine types, and the actual genassym tool generates 30 checked
+offsets. The 56-byte payload yields process record sizes 784/800 bytes
+(UP/SMP), the 120-byte payload 976/992 bytes. Three embedded IPC
+messages account for the 192-byte difference, i.e. 50,112 bytes for
+261 slots. This is measured storage, not a native performance benchmark.
+Actual FXSAVE64 and FXRSTOR64 pass an ordinary host round trip of the
+same valid state; they are not yet wired to kernel scheduling or XSAVE.

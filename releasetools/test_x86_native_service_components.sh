@@ -165,3 +165,5 @@ sh "$root/releasetools/test_x86_native_sef_state.sh" "$headers"
 sh "$root/releasetools/test_x86_native_proc_snapshot.sh" "$headers"
 
 sh "$root/releasetools/test_x86_native_saved_frame.sh" "$headers"
+
+sh "$root/releasetools/test_x86_native_proc_layout.sh" "$headers"

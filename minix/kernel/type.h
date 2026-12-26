@@ -2,8 +2,12 @@
 #define TYPE_H
 
 #include <minix/com.h>
+/* Common records below do not require machine interrupt or loader types.
+ * Preserve historic transitive declarations on the established targets. */
+#if !defined(__x86_64__) || !defined(__LP64__)
 #include <machine/interrupt.h>
 #include <machine/multiboot.h>
+#endif
 
 /* Process table and system property related types. */ 
 typedef int proc_nr_t;			/* process table entry number */
