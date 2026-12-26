@@ -19,6 +19,8 @@ config="$work/configure"
 gen="$prefix$root/tools/llvm-include"
 libs="$prefix$root/tools/llvm-lib"
 mkdir -p "$work/hosttools/bin" "$config" "$gen"
+# Check the full release graph and common target defaults before expensive LLVM work.
+sh "$root/releasetools/test_x86_release_build_graph.sh" "$nbmake"
 
 # Use the actual host-tool configure recipe. No installed system Clang or
 # target build is substituted, and no Python build wrapper is introduced.

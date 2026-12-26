@@ -709,3 +709,35 @@ na každý model. Jde o hostitelskou kontrolu, ne běh cílového systému.
 
 Zdroje: [návod NetBSD k build.sh](https://netbsd.org/docs/guide/en/chap-build.html), [AMD64 systémová příručka](https://docs.amd.com/v/u/en-US/24593_3.44_APM_Vol2)
 a [x86-64 System V ABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/tree/master).
+
+### Společný produkční graf sestavení (26. prosince 2026)
+
+Místo samostatného portování každé převzaté utility nyní kontrolujeme
+skutečný graf sestavení pomocí nativního nbmake. Stejná kontrola se
+spouští před sestavením hostitelského Clangu:
+
+```sh
+sh releasetools/test_x86_release_build_graph.sh /cesta/k/nbmake
+```
+
+Kontrola vyhodnocuje skutečné produkční Makefile pro obě dvojice
+architektur v oddělených cestách objektů, cílového systému a nástrojů.
+Ověřuje pořadí nástroje → adresáře distribuce → hlavičky → knihovny →
+userland, seznam startovacích objektů se správnou velikostí ELF, pořadí
+csu, libsys, libmthread, libc a dalších knihoven i společné pořadí
+položek SUBDIR v bin, usr.bin, sbin, usr.sbin a libexec. Programy
+nesestavuje ani nespouští.
+
+Porovnání odhalilo zděděný výchozí parametr NetBSD MKZFS=yes pro amd64,
+který do nekvalifikovaného sestavení MINIXu přidával šest knihoven
+CDDL/ZFS. MINIX nyní používá MKZFS=no pro obě architektury; explicitní
+MKZFS=yes zůstává pro budoucí kvalifikaci, původní výchozí nastavení
+mimo MINIX zůstává zachováno. Pět knihoven dosud vybíraných pouze pro
+i386 (libacpi, libhgfs, libvassert, libvboxfs, libvirtio) se na amd64
+zatím nezapíná. Jde o výběr sestavení, nikoli implementaci ZFS či ovladačů.
+
+Brána plného sestavení zůstává beze změny. Nejprve dokončíme chybějící
+nativní architekturní vstupy jádra, VM, IPC a syscall vrstvy libc uvedené
+výše, následně kvalifikaci celé libc/libsys a startu programů. Až bude
+toto rozhraní funkční, sestavíme a otestujeme společný userland jako
+celek; jednotlivé utility upravíme jen při konkrétním prokázaném selhání.

@@ -688,3 +688,35 @@ This remains a host qualification, not target execution.
 
 References: [NetBSD build.sh guide](https://netbsd.org/docs/guide/en/chap-build.html), [AMD64 system programming manual](https://docs.amd.com/v/u/en-US/24593_3.44_APM_Vol2)
 and [x86-64 System V ABI](https://gitlab.com/x86-psABIs/x86-64-ABI/-/tree/master).
+
+### Shared production build graph (26 December 2026)
+
+The native nbmake configuration is now checked at the release-graph level,
+rather than adding a porting task for each NetBSD utility. Run the same
+non-building check used before the host Clang build:
+
+```sh
+sh releasetools/test_x86_release_build_graph.sh /path/to/nbmake
+```
+
+The check queries the actual production Makefiles for both target pairs,
+using distinct object, destination and tools paths. It verifies the
+tools → distribution directories → includes → libraries → world order;
+the startup object manifest with the correct ELF size; the ordering of
+csu, libsys, libmthread, libc and dependent libraries; and the shared
+ordered SUBDIR manifests in bin, usr.bin, sbin, usr.sbin and libexec.
+It does not build or execute any of those programs.
+
+The initial comparison exposed an inherited NetBSD default: MKZFS=yes
+on amd64 pulled six CDDL/ZFS libraries into the unqualified MINIX build.
+MINIX now defaults to MKZFS=no for both target pairs, preserving explicit
+MKZFS=yes for future qualification and the original non-MINIX amd64 default.
+The five explicitly i386-only MINIX library selections (libacpi, libhgfs,
+libvassert, libvboxfs and libvirtio) remain excluded on amd64 until they
+are qualified. This is a build selection change, not ZFS or driver support.
+
+The full release gate remains unchanged. The next prerequisites are the
+missing native MINIX kernel/VM/IPC and libc syscall architecture inputs
+listed above, then complete native libc/libsys and startup qualification.
+Once that interface is operational, build and test the shared userland
+as a whole; fix individual utilities only for demonstrated failures.
