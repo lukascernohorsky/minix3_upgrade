@@ -13,6 +13,9 @@ __sysctl(const int * name, unsigned int namelen, void * oldp, size_t * oldlenp,
 {
 	message m;
 	int r;
+#ifdef __LP64__
+	int snapshot[CTL_SHORTNAME];
+#endif
 
 	memset(&m, 0, sizeof(m));
 	m.m_lc_mib_sysctl.oldp = (vir_bytes)oldp;
@@ -20,9 +23,20 @@ __sysctl(const int * name, unsigned int namelen, void * oldp, size_t * oldlenp,
 	m.m_lc_mib_sysctl.newp = (vir_bytes)newp;
 	m.m_lc_mib_sysctl.newlen = newlen;
 	m.m_lc_mib_sysctl.namelen = namelen;
+#ifdef __LP64__
+	if (namelen <= CTL_INLINE_NAME)
+		memcpy(m.m_lc_mib_sysctl.name, name, sizeof(*name) * namelen);
+	else if (namelen <= CTL_SHORTNAME) {
+		/* Preserve the short-name snapshot until synchronous _syscall returns. */
+		memcpy(snapshot, name, sizeof(*name) * namelen);
+		m.m_lc_mib_sysctl.namep = (vir_bytes)snapshot;
+	} else
+		m.m_lc_mib_sysctl.namep = (vir_bytes)name;
+#else
 	m.m_lc_mib_sysctl.namep = (vir_bytes)name;
 	if (namelen <= CTL_SHORTNAME)
 		memcpy(m.m_lc_mib_sysctl.name, name, sizeof(*name) * namelen);
+#endif
 
 	r = _syscall(MIB_PROC_NR, MIB_SYSCTL, &m);
 

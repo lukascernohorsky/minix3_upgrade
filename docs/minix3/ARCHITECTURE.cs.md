@@ -88,7 +88,7 @@ jako ELF32 i ELF64 objekty, bez běhu MINIXu či multilib knihoven:
 | mess_vmmcp_reply | 56 B | 56 B |
 
 Následující odstavce zaznamenávají historické etapy. Současný produkční
-součet kontrol je 256/256 i386 a 251/256 AMD64 s pěti zbývajícími nadměrnými payloady; pathname a mount mají nové produkční rozložení.
+kompaktní experiment má 256/256 payloadů o velikosti 56 B pro i386 i AMD64; běh nativního IPC není ověřen.
 Návrhy zbývajících pěti náhradních rozložení nejsou aktivovány.
 
 První dílčí migrace využívá původní rezervované místo v pěti strukturách
@@ -871,3 +871,18 @@ AMD64 hlavička stále odmítá pět zbývajících nadlimitních struktur
 (legacy 2/3/9, sysctl a lookup) a velikost celé zprávy. Neproběhlo
 spuštění nativního mountu, operace souborového systému, změna oprávnění
 ani běh služby AMD64. Nativní celý build a smíšené IPC nejsou hotové.
+
+### Experiment kompaktního IPC pro AMD64
+
+Všech 256 produkčních datových struktur má 56 B; celá zpráva 64 B a
+asynchronní položka 80 B. Varianta je oddělená od experimentu 128 B
+(120 B payloadu, PR #458). LOOKUP používá kontrolované omezené délky,
+SYSCTL zachovává plné adresy a délky, první čtyři prvky názvu posílá přímo,
+5–8 jako kopii na zásobníku synchronního volajícího a delší původním
+ukazatelem. U historických typů 2, 3 a 9 nejsou v kompaktním AMD64
+dostupná obecná pole sigset, m3_p1 a m9_s1–4; nepodporované použití
+selže při překladu místo tichého přepsání nebo oříznutí dat. Plný původní
+i386 formát beze změny. Chybějící operace vyžaduje typovanou zprávu.
+Nativní IPC, boot a výkon zatím nejsou ověřeny. Při budoucí volbě 56/120 B
+v konfiguraci sestavení je nutné oddělit objekty, instalaci a obrazy,
+ověřit ABI a nikdy nemíchat binární soubory obou variant.

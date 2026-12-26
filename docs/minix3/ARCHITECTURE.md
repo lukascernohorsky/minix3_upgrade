@@ -92,9 +92,9 @@ guest or multilib runtime required. For example:
 | mess_vmmcp_reply | 56 B | 56 B |
 
 The following paragraphs record the historical qualification stages.
-The current production size census is 256/256 i386 and 251/256 AMD64.
+The compact experimental production size census is 256/256 for both i386 and AMD64.
 Pathname and mount metadata now have actual native representations;
-five oversized payloads remain, and native IPC runtime is not qualified.
+the former five oversized payloads now fit, while native IPC runtime is not qualified.
 
 The first incremental migration reuses reserved payload space in five
 structures for native-width pointers and longs. LP64 alignment is explicit
@@ -860,3 +860,37 @@ five oversized payloads (legacy 2/3/9, sysctl and filesystem lookup) and
 the enclosing message assertion. No target execution, native mount,
 filesystem access, privilege change or production AMD64 service operation
 was attempted. Mixed-bitness IPC and the full native build remain blocked.
+
+### Compact AMD64 IPC experiment (56-byte payload)
+
+All 256 actual production payloads compile at 56 bytes in both target data
+models. The complete header compiles at 64 bytes, and asynchronous entries
+remain 80 bytes. This is a separate experiment from the 128-byte AMD64
+message (120-byte payload) in PR #458.
+
+- LOOKUP uses checked bounded 32-bit lengths (PATH_MAX + 1 and the exact
+  credential structure); grant IDs, flags, inode numbers and credentials
+  are unchanged. Only the AMD64 producer adds a range check before a grant
+  is created.
+- SYSCTL keeps both native address/length pairs. Up to four integer name
+  elements remain inline; 5–8 are snapshotted on the synchronous caller's
+  stack, and longer names use the existing pointer path. The receiver
+  retains its existing bound and authenticated-source copy. This changes
+  copy timing for lengths 5–8 and requires native runtime qualification.
+- Legacy 2, 3 and 9 explicitly support only the fields that fit: wide
+  numeric/pointer values and the full 44-byte inline record are preserved
+  where applicable. Legacy 2's generic sigset, legacy 3's generic pointer
+  and legacy 9's generic short aliases are intentionally unavailable on
+  compact AMD64 (compile-time failure, not silently overlapping fields).
+  Complete historical i386 definitions are preserved. A native operation
+  requiring an omitted field must use a typed payload; unrestricted legacy
+  generic compatibility is not claimed. The 128-byte experiment retains
+  these fields together.
+
+Actual installed headers, ELF objects, size census and host mock of the
+actual SYSCTL sender are tested. Native VFS/MIB/FS driver compilation
+still needs the missing AMD64 machine interrupt and boot-info interfaces.
+No full native kernel transport, boot or measured IPC speed is claimed.
+A future build selector should bind 56/120-byte payloads to separate
+object, staging and image directories, reject mismatched ABI markers, and
+keep the i386 payload fixed at 56; never mix the two AMD64 binary sets.

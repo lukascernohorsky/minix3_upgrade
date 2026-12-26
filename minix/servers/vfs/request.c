@@ -439,6 +439,15 @@ int req_lookup(
 //  struct vmnt *vmp;
   cp_grant_id_t grant_id=0, grant_id2=0;
 
+#ifdef __LP64__
+  _Static_assert(PATH_MAX + 1 <= UINT32_MAX, "lookup path bound");
+  _Static_assert(sizeof(vfs_ucred_t) <= UINT32_MAX, "lookup credential bound");
+  len = strlen(resolve->l_path);
+  if (len >= UINT32_MAX)
+	  return ENAMETOOLONG;
+  len++;
+#endif
+
 //  vmp = find_vmnt(fs_e);
 
   grant_id = cpf_grant_direct(fs_e, (vir_bytes) resolve->l_path, PATH_MAX,
@@ -447,7 +456,9 @@ int req_lookup(
 	  panic("req_lookup: cpf_grant_direct failed");
 
   flags = resolve->l_flags;
+#ifndef __LP64__
   len = strlen(resolve->l_path) + 1;
+#endif
 
   m.m_type			= REQ_LOOKUP;
   m.m_vfs_fs_lookup.grant_path	= grant_id;

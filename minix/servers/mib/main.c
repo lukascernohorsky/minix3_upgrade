@@ -306,7 +306,7 @@ mib_sysctl(message * __restrict m_in, int ipc_status,
 	 * In most cases, the entire name fits in the request message, so we
 	 * can avoid a kernel copy.
 	 */
-	if (namelen > CTL_SHORTNAME) {
+	if (namelen > CTL_INLINE_NAME) {
 		if ((s = sys_datacopy(endpt, m_in->m_lc_mib_sysctl.namep, SELF,
 		    (vir_bytes)&name, sizeof(name[0]) * namelen)) != OK)
 			return s;

@@ -286,3 +286,9 @@ Obě skutečné produkční struktury nyní plní nezměněný limit 56 bajtů.
 Úplná i386 hlavička se přeloží; úplná AMD64 hlavička odmítá přesně
 pět zbývajících nadměrných payloadů a velikost celé zprávy. Ověření
 nativním Clangem a celého systému je samostatné a zatím čeká.
+
+Kompaktní experiment: všech 256/256 payloadů a úplná produkční hlavička
+se přeloží pro ELF32/ELF64. Skutečný odesílatel SYSCTL pro oba modely,
+hostitelský synchronní test délek 0–9 a plných 64bitových hodnot,
+syntaktická kontrola i386 VFS/MIB. Nepodporované obecné aliasy AMD64
+musí selhat při překladu. Nativní provoz a výkon zůstávají neověřeny.

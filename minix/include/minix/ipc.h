@@ -17,7 +17,12 @@
  * Types relating to messages. 						    *
  *==========================================================================*/ 
 
-#define CTL_SHORTNAME 8 /* max sysctl(2) name length that fits in message */
+#define CTL_SHORTNAME 8 /* historical maximum name snapshot */
+#ifdef __LP64__
+#define CTL_INLINE_NAME 4
+#else
+#define CTL_INLINE_NAME CTL_SHORTNAME
+#endif
 
 #include <minix/ipc_payload.h>
 
@@ -43,16 +48,30 @@ typedef struct {
 	int m2i1, m2i2, m2i3;
 	long m2l1, m2l2;
 	char *m2p1;
+#ifdef __LP64__
+	/* Native legacy numeric operations. Signal messages use typed IPC;
+	 * the old generic sigset alias must fail compilation on this ABI. */
+	short m2s1;
+	uint8_t padding[6];
+#else
 	sigset_t sigset;
 	short m2s1;
 	uint8_t padding[6];
+#endif
 } mess_2;
 _ASSERT_MSG_SIZE(mess_2);
 
 typedef struct {
 	int m3i1, m3i2;
+#ifdef __LP64__
+	/* Retain the full legacy inline record; a pointer-bearing native
+	 * operation must use its own typed payload instead. */
+	char m3ca1[44];
+	uint8_t padding[4];
+#else
 	char *m3p1;
 	char m3ca1[44];
+#endif
 } mess_3;
 _ASSERT_MSG_SIZE(mess_3);
 
@@ -84,8 +103,10 @@ _ASSERT_MSG_SIZE(mess_7);
 typedef struct {
 	uint64_t m9ull1, m9ull2;
 	long m9l1, m9l2, m9l3, m9l4, m9l5;
+#ifndef __LP64__
 	short m9s1, m9s2, m9s3, m9s4;
 	uint8_t padding[12];
+#endif
 } mess_9;
 _ASSERT_MSG_SIZE(mess_9);
 
@@ -527,8 +548,16 @@ typedef struct {
 	vir_bytes	newp;
 	size_t		newlen;
 	unsigned int	namelen;
+#ifdef __LP64__
+	/* namelen selects inline snapshot or full-width pointer. */
+	union {
+		vir_bytes namep;
+		int name[CTL_INLINE_NAME];
+	};
+#else
 	vir_bytes	namep;
 	int		name[CTL_SHORTNAME];
+#endif
 } mess_lc_mib_sysctl;
 _ASSERT_MSG_SIZE(mess_lc_mib_sysctl);
 
@@ -2604,9 +2633,16 @@ typedef struct {
 	ino_t root_ino;
 
 	uint32_t flags;
+#ifdef __LP64__
+	/* Bounded by PATH_MAX and sizeof(vfs_ucred_t), not address widths. */
+	uint32_t path_len;
+	uint32_t path_size;
+	uint32_t ucred_size;
+#else
 	size_t path_len;
 	size_t path_size;
 	size_t ucred_size;
+#endif
 	cp_grant_id_t grant_path;
 	cp_grant_id_t grant_ucred;
 	uid_t uid;
@@ -3366,13 +3402,17 @@ typedef int _ASSERT_message_payload[/* CONSTCOND */
 #define m2_l1  m_m2.m2l1
 #define m2_l2  m_m2.m2l2
 #define m2_p1  m_m2.m2p1
+#ifndef __LP64__
 #define m2_sigset  m_m2.sigset
+#endif
 
 #define m2_s1  m_m2.m2s1
 
 #define m3_i1  m_m3.m3i1
 #define m3_i2  m_m3.m3i2
+#ifndef __LP64__
 #define m3_p1  m_m3.m3p1
+#endif
 #define m3_ca1 m_m3.m3ca1
 
 #define m4_ll1  m_m4.m4ll1
@@ -3395,10 +3435,12 @@ typedef int _ASSERT_message_payload[/* CONSTCOND */
 #define m9_l3  m_m9.m9l3
 #define m9_l4  m_m9.m9l4
 #define m9_l5  m_m9.m9l5
+#ifndef __LP64__
 #define m9_s1  m_m9.m9s1
 #define m9_s2  m_m9.m9s2
 #define m9_s3  m_m9.m9s3
 #define m9_s4  m_m9.m9s4
+#endif
 #define m9_ull1  m_m9.m9ull1
 #define m9_ull2  m_m9.m9ull2
 

@@ -79,7 +79,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
 {
     grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h
     grep '^#define M_PATH_STRING_MAX' minix/include/minix/ipc_path.h
-    grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h
+    sed -n '/^#define CTL_SHORTNAME/,/^#endif/p' minix/include/minix/ipc.h
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
     printf '#include <minix/type.h>\n#include <minix/const.h>\n'
     printf '#include <minix/ipc_payload.h>\n_Static_assert(sizeof(mess_u64) == 56, "mess_u64 actual layout");\n'
@@ -88,9 +88,9 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
     awk '
         BEGIN {
             expected["mess_1"]=56;
-            expected["mess_2"]=72;
-            expected["mess_3"]=64; expected["mess_4"]=56;
-            expected["mess_7"]=56; expected["mess_9"]=80;
+            expected["mess_2"]=56;
+            expected["mess_3"]=56; expected["mess_4"]=56;
+            expected["mess_7"]=56; expected["mess_9"]=56;
             expected["mess_10"]=56; expected["mess_vmmcp_reply"]=56;
             expected["mess_krn_lsys_schedule"]=56;
             expected["mess_krn_lsys_sys_fork"]=56;
@@ -203,8 +203,8 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_lsys_krn_sys_exec"]=56;
             expected["mess_mib_lsys_call"]=56;
             expected["mess_lsys_vfs_mapdriver"]=56;
-            expected["mess_vfs_fs_lookup"]=72;
-            expected["mess_lc_mib_sysctl"]=80;
+            expected["mess_vfs_fs_lookup"]=56;
+            expected["mess_lc_mib_sysctl"]=56;
             expected["mess_lsys_fi_ctl"]=56;
             expected["mess_lsys_krn_sys_privctl"]=56;
             expected["mess_lsys_krn_sys_setgrant"]=56;
@@ -1265,21 +1265,21 @@ OFF(mess_vfs_fs_lookup, root_ino, 8, 8);
 FIXED_WIDTH(mess_vfs_fs_lookup, root_ino, 64);
 OFF(mess_vfs_fs_lookup, flags, 16, 16);
 FIXED_WIDTH(mess_vfs_fs_lookup, flags, 32);
-OFF(mess_vfs_fs_lookup, path_len, 20, 24);
-WIDTH(mess_vfs_fs_lookup, path_len);
-OFF(mess_vfs_fs_lookup, path_size, 24, 32);
-WIDTH(mess_vfs_fs_lookup, path_size);
-OFF(mess_vfs_fs_lookup, ucred_size, 28, 40);
-WIDTH(mess_vfs_fs_lookup, ucred_size);
-OFF(mess_vfs_fs_lookup, grant_path, 32, 48);
+OFF(mess_vfs_fs_lookup, path_len, 20, 20);
+FIXED_WIDTH(mess_vfs_fs_lookup, path_len, 32);
+OFF(mess_vfs_fs_lookup, path_size, 24, 24);
+FIXED_WIDTH(mess_vfs_fs_lookup, path_size, 32);
+OFF(mess_vfs_fs_lookup, ucred_size, 28, 28);
+FIXED_WIDTH(mess_vfs_fs_lookup, ucred_size, 32);
+OFF(mess_vfs_fs_lookup, grant_path, 32, 32);
 FIXED_WIDTH(mess_vfs_fs_lookup, grant_path, 32);
-OFF(mess_vfs_fs_lookup, grant_ucred, 36, 52);
+OFF(mess_vfs_fs_lookup, grant_ucred, 36, 36);
 FIXED_WIDTH(mess_vfs_fs_lookup, grant_ucred, 32);
-OFF(mess_vfs_fs_lookup, uid, 40, 56);
+OFF(mess_vfs_fs_lookup, uid, 40, 40);
 FIXED_WIDTH(mess_vfs_fs_lookup, uid, 32);
-OFF(mess_vfs_fs_lookup, gid, 44, 60);
+OFF(mess_vfs_fs_lookup, gid, 44, 44);
 FIXED_WIDTH(mess_vfs_fs_lookup, gid, 32);
-OFF(mess_vfs_fs_lookup, data, 48, 64);
+OFF(mess_vfs_fs_lookup, data, 48, 48);
 FIXED_WIDTH(mess_vfs_fs_lookup, data, 64);
 OFF(mess_lc_mib_sysctl, oldp, 0, 0);
 WIDTH(mess_lc_mib_sysctl, oldp);
@@ -1293,15 +1293,17 @@ OFF(mess_lc_mib_sysctl, namelen, 16, 32);
 FIXED_WIDTH(mess_lc_mib_sysctl, namelen, 32);
 OFF(mess_lc_mib_sysctl, namep, 20, 40);
 WIDTH(mess_lc_mib_sysctl, namep);
-OFF(mess_lc_mib_sysctl, name, 24, 48);
-FIXED_WIDTH(mess_lc_mib_sysctl, name, 256);
+OFF(mess_lc_mib_sysctl, name, 24, 40);
+_Static_assert(sizeof(((mess_lc_mib_sysctl *)0)->name) == (TEST_BITS == 32 ? 32 : 16), "sysctl inline name");
 OFF(mess_3, m3i1, 0, 0);
 FIXED_WIDTH(mess_3, m3i1, 32);
 OFF(mess_3, m3i2, 4, 4);
 FIXED_WIDTH(mess_3, m3i2, 32);
+#if TEST_BITS == 32
 OFF(mess_3, m3p1, 8, 8);
 WIDTH(mess_3, m3p1);
-OFF(mess_3, m3ca1, 12, 16);
+#endif
+OFF(mess_3, m3ca1, 12, 8);
 FIXED_WIDTH(mess_3, m3ca1, 352);
 OFF(mess_9, m9ull1, 0, 0);
 FIXED_WIDTH(mess_9, m9ull1, 64);
@@ -1317,6 +1319,7 @@ OFF(mess_9, m9l4, 28, 40);
 WIDTH(mess_9, m9l4);
 OFF(mess_9, m9l5, 32, 48);
 WIDTH(mess_9, m9l5);
+#if TEST_BITS == 32
 OFF(mess_9, m9s1, 36, 56);
 FIXED_WIDTH(mess_9, m9s1, 16);
 OFF(mess_9, m9s2, 38, 58);
@@ -1325,6 +1328,7 @@ OFF(mess_9, m9s3, 40, 60);
 FIXED_WIDTH(mess_9, m9s3, 16);
 OFF(mess_9, m9s4, 42, 62);
 FIXED_WIDTH(mess_9, m9s4, 16);
+#endif
 OFF(mess_2, m2ll1, 0, 0);
 FIXED_WIDTH(mess_2, m2ll1, 64);
 OFF(mess_2, m2i1, 8, 8);
@@ -1339,9 +1343,11 @@ OFF(mess_2, m2l2, 24, 32);
 WIDTH(mess_2, m2l2);
 OFF(mess_2, m2p1, 28, 40);
 WIDTH(mess_2, m2p1);
+#if TEST_BITS == 32
 OFF(mess_2, sigset, 32, 48);
 FIXED_WIDTH(mess_2, sigset, 128);
-OFF(mess_2, m2s1, 48, 64);
+#endif
+OFF(mess_2, m2s1, 48, 48);
 FIXED_WIDTH(mess_2, m2s1, 16);
 C_LAYOUT
 printf '#include "layout.h"\n' >> "$work/probe.c"
@@ -1359,8 +1365,7 @@ done
 # Exhaustive size census of the isolated production payload declaration block.
 # Production ipc.h and its _ASSERT_MSG_SIZE macros are left untouched. In the
 # generated probe only, replace each assertion with an explicit size assertion:
-# all i386 payloads must be 56 bytes; amd64 known exceptions must have their
-# exact tracked sizes, so every unexpected drift or untracked type fails.
+# every actual payload must be exactly 56 bytes in both architecture models.
 {
     grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
@@ -1371,13 +1376,6 @@ done
     printf '#include <minix/ipc_mount.h>\n_Static_assert(sizeof(mess_lc_vfs_mount)==56, "actual native mount payload census");\n'
     printf '_Static_assert(sizeof(mess_u8)==56 && sizeof(mess_u16)==56 && sizeof(mess_u32)==56 && sizeof(mess_u64)==56, "actual fixed-width payload census");\n'
     awk '
-        BEGIN {
-            exceptional["mess_2"]=72;
-            exceptional["mess_3"]=64;
-            exceptional["mess_9"]=80;
-            exceptional["mess_lc_mib_sysctl"]=80;
-            exceptional["mess_vfs_fs_lookup"]=72;
-        }
         /^#define CTL_SHORTNAME[[:space:]]/ { active=1; started=1 }
         active && /^typedef struct noxfer_message/ { ended=1; exit }
         active {
@@ -1391,19 +1389,15 @@ done
                 sub(/^_ASSERT_MSG_SIZE\(/, "", name);
                 sub(/\);$/, "", name);
                 if (!declared[name] || tracked[name]++) bad=1;
-                size=(name in exceptional ? exceptional[name] : 56);
-                if (size != 56) exceptions++;
-                printf "_Static_assert(sizeof(%s) == (TEST_BITS == 32 ? MINIX_IPC_PAYLOAD_BYTES : %d), \"%s census\");\n", name, size, name;
+                printf "_Static_assert(sizeof(%s) == MINIX_IPC_PAYLOAD_BYTES, \"%s census\");\n", name, name;
                 next;
             }
             print;
         }
         END {
-            if (!started || !ended || declarations != 250 || exceptions != 5)
+            if (!started || !ended || declarations != 250)
                 bad=1;
             for (name in declared)
-                if (tracked[name] != 1) bad=1;
-            for (name in exceptional)
                 if (tracked[name] != 1) bad=1;
             if (bad) exit 1;
         }
@@ -1418,37 +1412,18 @@ for bits in 32 64; do
         -c "$work/census.c" -o "$work/census$bits.o"
     "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
 done
-echo 'IPC size census: i386 256/256 fit; amd64 251/256 fit, 5 exact tracked exceptions'
+echo 'IPC size census: i386 256/256 fit; amd64 256/256 fit (56-byte payload)'
 
-# Review-only proposed shape for the oversized payloads.  No runtime
-# reference, protocol number or production declarations are changed.
-grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h > "$work/proposed-envelope.h"
-grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h >> "$work/proposed-envelope.h"
-for candidate in lookup sysctl legacy3 legacy9 legacy2; do
-    for bits in 32 64; do
-        inc="$work/include"
-        [ "$bits" = 32 ] || inc="$work/include64"
-        "${CC:-cc}" -m"$bits" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
-            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
-            -I"$inc" -Iminix/include -Iinclude -Isys \
-            -include "$work/proposed-envelope.h" \
-            -c "releasetools/amd64_native_${candidate}_layout.c" -o "$work/$candidate-v1-$bits.o"
-        "${READELF:-readelf}" -h "$work/$candidate-v1-$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
-    done
-    "${CC:-cc}" -m64 "$work/$candidate-v1-64.o" -o "$work/$candidate-v1-host"
-    "$work/$candidate-v1-host"
-    echo "Proposed native $candidate layout: ELF32/ELF64 and host byte-preservation check passed (no runtime IPC)"
+# Compile the complete production header in both data models.
+for bits in 32 64; do
+    inc="$work/include"; [ "$bits" = 32 ] || inc="$work/include64"
+    printf '#include <minix/ipc.h>\n#include "layout.h"\nmessage native_message;\n' > "$work/ipc$bits.c"
+    "${CC:-cc}" -m"$bits" -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
+        -DTEST_BITS="$bits" -D__minix -D__NetBSD__ -D_MINIX -I"$inc" \
+        -Iminix/include -Iinclude -Isys -c "$work/ipc$bits.c" -o "$work/ipc$bits.o"
+    "${READELF:-readelf}" -h "$work/ipc$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
+    echo "Complete ELF$bits production IPC header compiled"
 done
-
-# Also compile the complete production i386 header, including every payload
-# size assertion and the fixed message header offsets. Use the actual target
-# include tree, not the host libc data model.
-printf '#include <minix/ipc.h>\n#include "layout.h"\nmessage native_message;\n' > "$work/ipc32.c"
-"${CC:-cc}" -m32 -std=gnu99 -ffreestanding -Wall -Wextra -Werror \
-    -DTEST_BITS=32 -D__minix -D__NetBSD__ -D_MINIX -I"$work/include" \
-    -Iminix/include -Iinclude -Isys -c "$work/ipc32.c" -o "$work/ipc32.o"
-"${READELF:-readelf}" -h "$work/ipc32.o" | grep -Eq 'Class:[[:space:]]+ELF32'
-echo 'Complete i386 IPC header compiled'
 # Compile the production consumers of the newly ported VFS/VM payloads
 # with the existing i386 ABI. Mirror the installed NetBSD header aliases.
 for name in fcntl poll stdarg stdbool stdint syslog termios rmd160 sha1 sha2 md4 md5; do

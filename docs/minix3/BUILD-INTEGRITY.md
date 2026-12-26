@@ -307,3 +307,11 @@ The real full i386 header compiles, and the real full AMD64 header fails
 at exactly five remaining oversized payloads and the total message-size
 assertion. Native Clang and whole-system tests are separate pending
 qualification; no runtime is claimed.
+
+The separate compact experiment replaces the five previous layout failures:
+the 256/256 size census and complete production headers compile in both
+32/64-bit models. The actual SYSCTL wrapper is compiled in both and its
+host synchronous mock tests name lengths 0–9, full-width addresses/lengths
+and returned length on error. Actual i386 VFS lookup/MIB sources compile.
+The generic aliases intentionally omitted in compact AMD64 must compile-fail
+rather than silently overlap. Native service/runtime tests remain pending.
