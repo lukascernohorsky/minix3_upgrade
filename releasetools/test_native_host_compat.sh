@@ -129,6 +129,7 @@ GRAMMAR
         MAKESYSPATH="$root/share/mk" "$nbmake" -m "$root/share/mk" -C "$root/$dir" \
             MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
             _SRC_TOP_OBJ_="$obj" USETOOLS=no MKUNPRIVED=yes DESTDIR="$sdk" \
+            MINIX_IPC_PAYLOAD=56 MINIX_EXPECTED_IPC_PAYLOAD=56 \
             INSTALL="$work/install/xinstall" TOOL_STAT="$work/stat/stat" "$@"
     }
     count=0
@@ -170,7 +171,12 @@ GRAMMAR
         dst=$(headmake "$dir" -V INCSDIR)
         headers=$(headmake "$dir" -V '${INCS}')
         for header in $headers; do
-            cmp "$root/$dir/$header" "$sdk$dst/$header"
+            source="$root/$dir/$header"
+            if [ "$dir/$header" = minix/include/minix/ipc_abi_config.h ]; then
+                profile=legacy; [ "$arch" != x86_64 ] || profile=amd64-56
+                source="$root/$dir/ipc_abi/$profile/minix/$header"
+            fi
+            cmp "$source" "$sdk$dst/$header"
             mi_count=$((mi_count+1))
         done
     done
