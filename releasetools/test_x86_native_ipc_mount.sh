@@ -48,7 +48,7 @@ _Static_assert(__builtin_offsetof(mess_lc_vfs_mount, dev) == 20 &&
 mess_lc_vfs_mount native_mount;
 int main(void)
 {
-    mess_lc_vfs_mount a = {0}, b;
+    mess_lc_vfs_mount a = {.flags = 0}, b;
     a.flags = 87;
     a.devlen = SIZE_MAX;
     a.pathlen = SIZE_MAX-1;
