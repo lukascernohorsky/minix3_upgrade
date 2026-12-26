@@ -221,3 +221,17 @@ ověřuje inicializaci, neměnnost snímku, plnou vytíženost a pokles
 po nečinnosti. Staged sada obsahuje 695 ELF32 a 640 ELF64 souborů
 a 18 odkazů na architekturu. Jde o kvalifikaci komponent, nikoli
 nativního IPC, startu jádra nebo spuštění služeb.
+
+### Společný recept generování offsetů libc
+
+Dosavadní fragmenty i386 a ARM sdílejí totožný seznam šesti zdrojů a
+stávající generátor offsetů konkrétní architektury. Společný recept čte
+skutečný `ucontextoffsets.cf` přímo, ověřuje návratový stav a neprázdný
+výstup a zveřejní pouze dokončenou hlavičku. Explicitní závislosti obsahují
+zdroj generátoru, hlavičky errno/type a mcontext dané architektury včetně
+základní hlavičky ARM. Lokální produkční generátor vytvořil 18 bajtově
+totožných definic i386 ze skutečných staged hlaviček. NBMake potvrdilo
+původní seznam zdrojů a hlaviček obou architektur. Prázdný, chybný či
+chybějící vstup a selhání nástroje zachovají předchozí vyrobenou hlavičku.
+Nativní Clang je nutné ověřit samostatně. Rozložení kontextu, assembler,
+chování IPC ani implementace AMD64 se nemění.

@@ -234,3 +234,18 @@ utilization and idle decay. The staged header inventory now includes
 695 ELF32 and 640 ELF64 regular files, with 18 links per architecture.
 This is component qualification, not native IPC, kernel boot or
 service-startup qualification.
+
+### Shared libc context-offset build recipe
+
+The existing i386 and ARM syscall build fragments now share their identical
+six-source manifest and the existing architecture-specific offset generator.
+The common rule consumes the actual `ucontextoffsets.cf` directly, checks the
+generator exit status and nonempty output, and publishes only a completed
+header. Explicit prerequisites include the source generator, errno/type
+headers, and machine mcontext headers (including the ARM wrapper's base
+architecture). The local i386 production tool generates 18 byte-identical
+offset definitions with actual staged headers; NBMake confirms the original
+source list and header inventory for both architectures. Empty, malformed,
+missing input and failed tools leave the previous generated header intact.
+The native Clang check is required separately. No context layout, assembly,
+IPC behavior or AMD64 implementation is changed.

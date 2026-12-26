@@ -32,6 +32,7 @@ run releasetools/test_x86_native_libminc_manifest.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libsys_diagnostics.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_diagnostic_output.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_native_ucontext_generator.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_cpuavg.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libtimers_archive.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_path_archives.sh "$nbmake" "$work/headers"
@@ -50,6 +51,7 @@ run releasetools/test_x86_native_compression_archives.sh "$nbmake" "$work/string
 run releasetools/test_x86_native_text_archives.sh "$nbmake" "$work/string" "$work/runtime"
 run releasetools/test_x86_native_ordinary_programs.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
 cat "$log"
+test "$(grep -Fxc 'PASS: actual MINIX Clang actual i386 ucontext offset generation (18 unchanged definitions, atomic failure), i386/ARM unchanged source graphs; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual i386 kernel diagnostic headers, recursive source dependencies, checked regeneration and atomic failure' "$log")" -eq 1
 for arch in i386 earm; do
     test "$(grep -Fxc "PASS: $arch actual kernel diagnostic source commands and unchanged ordered object graphs (native and bitcode metadata only)" "$log")" -eq 1
