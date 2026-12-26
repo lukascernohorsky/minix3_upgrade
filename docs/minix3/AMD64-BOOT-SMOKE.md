@@ -1381,3 +1381,24 @@ The corrected recipe retains strict diagnostics and -fno-builtin but
 uses hosted C and checks __STDC_HOSTED__ and the evaluated NBMake flags.
 All eight GCC host-model object/link checks and seven basename host
 cases still pass; native Clang qualification is pending.
+
+### Complete production libc build graph
+
+The release-graph qualification now asks the real production `lib/libc`
+Makefile for `OBJS`, using the same isolated `USETOOLS=yes` release
+configuration, rather than assembling another component archive. The
+initial i386 query returned 1,018 entries, with `daemon.o` and
+`nsap_addr.o` each listed twice. The shared MINIX `gen` and `net` source
+fragments now declare each source once. The sorted set of 1,016 distinct
+object targets is unchanged; this is a build manifest correction, not a
+change to either function. The non-MINIX source selection is preserved.
+The real `RUMPRUN=no` and `RUMPRUN=yes` selections retain one `daemon.o`
+and one `nsap_addr.o`, and select `_errno.o` only in the former.
+
+The AMD64 query reaches `minix/lib/libc/sys/Makefile.inc` but cannot
+complete because the native `arch/x86_64/sys/Makefile.inc` is absent.
+The release-graph test reports the complete AMD64 libc manifest as
+**not qualified**, and will query it if that native fragment is added.
+No partial object list or synthetic syscall fragment is used. This is
+not a build of libc.a or a boot test; the full native release gate is
+unchanged.

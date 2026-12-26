@@ -105,6 +105,29 @@ for bits in 32 64; do
     for obj in crt0.o gcrt0.o crti.o crtn.o crtbegin.o crtend.o sysident.o crtbeginS.o; do
         test "$(grep -Fxc "$obj" "$work/csu.$bits")" -eq 1
     done
+    # Query the complete production libc object list, not a component
+    # archive. The native AMD64 syscall make fragment is still absent.
+    # Never substitute a partial source list or a synthetic fragment.
+    if [ "$bits" -eq 64 ] && [ ! -f "$root/minix/lib/libc/arch/x86_64/sys/Makefile.inc" ]; then
+        echo "NOT QUALIFIED: AMD64 complete libc manifest requires the native syscall make fragment"
+    else
+        query lib/libc -V '${OBJS}' > "$work/raw"
+        normalize < "$work/raw" > "$work/libc.objects.$bits"
+        test -s "$work/libc.objects.$bits"
+        LC_ALL=C sort "$work/libc.objects.$bits" > "$work/libc.sorted.$bits"
+        LC_ALL=C sort -u "$work/libc.objects.$bits" > "$work/libc.unique.$bits"
+        cmp "$work/libc.sorted.$bits" "$work/libc.unique.$bits"
+        for obj in daemon.o nsap_addr.o strlen.o printf.o malloc.o read.o write.o _exit.o; do
+            test "$(grep -Fxc "$obj" "$work/libc.objects.$bits")" -eq 1
+        done
+        if [ "$bits" -eq 32 ]; then
+            for obj in _ipc.o ucontext.o; do
+                test "$(grep -Fxc "$obj" "$work/libc.objects.$bits")" -eq 1
+            done
+        fi
+        printf 'PASS: actual %s complete libc object manifest (%s unique targets; no build)\n' \
+            "$machine" "$(wc -l < "$work/libc.unique.$bits" | tr -d ' ')"
+    fi
     test ! -e "$work/dest.$bits"
     test ! -e "$work/tools.$bits"
     echo "PASS: real $machine/$arch build graph, library order and startup selection"

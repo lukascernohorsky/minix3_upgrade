@@ -1298,3 +1298,22 @@ přísné diagnostiky a -fno-builtin, ověřuje __STDC_HOSTED__ a skutečně
 vyhodnocené příznaky NBMake. Osm objektových/linkovacích kontrol GCC
 a sedm hostitelských případů basename nadále prochází. Nativní Clang
 ještě čeká na ověření.
+
+### Úplný produkční graf libc
+
+Kontrola grafu release nově zjišťuje `OBJS` přímo ze skutečného
+produkčního Makefile `lib/libc` s odděleným nastavením `USETOOLS=yes`.
+Nejde o další dílčí archiv. Původní dotaz i386 vrátil 1 018 položek;
+`daemon.o` a `nsap_addr.o` byly uvedeny dvakrát. Společné fragmenty
+MINIX `gen` a `net` nyní uvádějí každý zdroj jednou. Množina 1 016
+odlišných objektových cílů zůstala přesně stejná, nejde o změnu funkcí.
+Výběr mimo MINIX zůstává stejný. Produkční volby `RUMPRUN=no` a
+`RUMPRUN=yes` zachovávají jeden `daemon.o` a jeden `nsap_addr.o`;
+`_errno.o` je vybrán pouze při první volbě.
+
+Dotaz AMD64 dojde do `minix/lib/libc/sys/Makefile.inc`, ale nelze jej
+dokončit bez nativního fragmentu `arch/x86_64/sys/Makefile.inc`.
+Kontrola grafu výslovně hlásí úplný manifest AMD64 libc jako
+**neověřený**; po přidání nativního fragmentu ověří i jeho skutečný
+manifest. Nepoužívá dílčí seznam ani náhradní systémová volání.
+Nejde o sestavení libc.a či boot; podmínka plného release se nemění.
