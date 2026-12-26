@@ -91,8 +91,8 @@ change for both `env_parse.o` and `sqrt_approx.o`.
 `sh releasetools/test_i386_libsys_helpers.sh /path/to/nbmake` compiles
 the actual two i386 production objects, checks the real header/object
 manifest and legacy typed function references, and requires the original
-environment-provider imports. No target execution is claimed. Full i386
-release qualification of this new candidate remains separate.
+environment-provider imports. No target execution is claimed for the focused check; the full release
+was subsequently qualified by CI #117.
 
 
 Full i386 CI #116 compiled and installed the release but checkflist
@@ -101,6 +101,25 @@ was absent from the minix-comp release list. The header now appears in
 the actual release-set inventory, and the early libsys helper regression
 checks every declared MINIX public header against that set exactly once.
 No release check is disabled and no header is removed.
+
+[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+passed all 19 jobs at `d09b02788905222dfb03b734664ea35222aa2b03`.
+The actual build log confirms both focused libsys helper regression
+checks and all five shared build-integrity checks before the release.
+Final acceptance and packaging passed. This is the current i386
+stable/master checkpoint; native FreeBSD and physical hardware remain
+separate qualifications.
+
+## Shared public ioctl header compile check
+
+Native x86 CI #38 confirmed all eight inherited header inclusion orders
+for both target architectures. i386 now uses the same case generator
+with its existing source-header compile check. The umbrella header
+conditionally undefines an earlier macro only when the following
+not-yet-included header would replace it anyway. The old i386 header
+failed strict compilation on DIOCEJECT and FIONREAD redefinitions;
+all eight include orders pass after the shared correction, preserving
+the historical final request values. No device operation is performed.
 
 ## Candidate: kernel/service link inputs and generated curses version
 
@@ -125,6 +144,22 @@ between the versions. Recreate serialized windows as needed.
 The two focused tests passed with sh, dash and bash on the exact build
 inputs. Complete i386 CI and real hardware qualification are still pending
 for this candidate. Master remains the previously qualified stable release.
+
+## Combined i386 qualification candidate
+
+The three draft changes for ioctl include order, current #117
+documentation, service/kernel relinking and curses generation are
+combined against the exact #117 stable tree. In addition, the
+shared kernel diagnostic header generation rules qualified on the
+AMD64 development candidate have been ported without its runtime
+or public ABI changes. The old and new generator outputs on the
+actual 270 i386 C inputs are byte-identical (114 errno, 374 message
+types and 39 message fields). The production NBMake fixture
+checks recursive addition/removal and preservation of old output
+on producer failure, passing under sh, dash and bash. The combined
+actual libsys helper/header test, all eight ioctl orders and kernel/
+11-service link graph and curses generation checks pass locally.
+Full i386 release CI is pending; master remains #117.
 
 ### VirtIO early build coverage
 

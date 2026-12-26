@@ -90,8 +90,8 @@ objekty `env_parse.o` a `sqrt_approx.o`.
 `sh releasetools/test_i386_libsys_helpers.sh /cesta/k/nbmake` přeloží
 oba skutečné produkční objekty, ověří manifest hlaviček i objektů,
 původní typované odkazy veřejného API a zachování importů původního
-poskytovatele prostředí. Nejde o spuštění cílového systému. Plné
-ověření nového kandidáta release i386 zůstává samostatné.
+poskytovatele prostředí. Samotná kontrola nespouští cílový systém; plný release následně
+kvalifikovalo CI #117.
 
 
 Plné i386 CI #116 přeložilo a nainstalovalo release, ale checkflist
@@ -99,6 +99,23 @@ správně odmítl novou hlavičku `minix/utility_helpers.h`, která chyběla
 v seznamu sady minix-comp. Hlavička je doplněna do skutečného seznamu
 release a časná kontrola libsys ověřuje každou deklarovanou veřejnou
 hlavičku v této sadě právě jednou. Kontrola release zůstává zapnutá.
+
+[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+prošlo všemi 19 úlohami na `d09b02788905222dfb03b734664ea35222aa2b03`.
+Skutečný log sestavení potvrzuje obě kontroly pomocných funkcí libsys
+a všech pět sdílených kontrol integrity před release. Finální acceptance
+i balení prošly. Jde o současný bod i386 stable/master; nativní FreeBSD
+a fyzický hardware vyžadují samostatnou kvalifikaci.
+
+## Společná kontrola překladu veřejné hlavičky ioctl
+
+Nativní x86 CI #38 ověřilo všech osm zděděných pořadí hlaviček pro obě
+architektury. i386 nyní používá stejný generátor případů v existující
+kontrole zdrojových hlaviček. Zastřešující hlavička ruší předchozí makro
+pouze tehdy, když jej následující dosud nezahrnutá hlavička stejně
+nahradí. Původní i386 verze selhala na duplicitách DIOCEJECT a FIONREAD;
+po společné opravě všech osm pořadí projde se zachováním původních
+výsledných hodnot požadavků. Neprovádí se žádná operace se zařízením.
 
 ## Kandidát: vstupy linkování jádra/služeb a generovaná verze curses
 
@@ -123,6 +140,21 @@ podle potřeby je vytvořte znovu.
 Oba cílené testy prošly s sh, dash i bash nad přesnými vstupy sestavení.
 Kompletní i386 CI a ověření na reálném hardwaru tohoto kandidáta teprve
 čekají. Master zůstává dříve kvalifikovanou stabilní verzí.
+
+## Společný kandidát pro kvalifikaci i386
+
+Tři připravené změny pořadí ioctl hlaviček, aktuální dokumentace
+#117, linkování služeb/jádra a generování curses jsou spojeny
+nad přesným stabilním stromem #117. Navíc jsou přenesena společná
+pravidla generování diagnostických hlaviček jádra, ověřená ve
+vývojové větvi AMD64 bez jejích změn runtime či veřejného ABI.
+Výstupy původních a nových generátorů na skutečných 270 i386 C
+vstupech jsou bitově shodné (114 errno, 374 typů zpráv, 39 polí).
+Produkční fixture NBMake ověřuje rekurzivní přidání/odstranění
+vstupů a zachování výstupu při selhání; prošla pod sh, dash i bash.
+Lokálně prošel i společný test libsys/hlaviček, osm pořadí ioctl,
+graf link závislostí jádra a 11 služeb a generování curses. Plné
+i386 CI zatím čeká; master nadále obsahuje stabilní #117.
 
 Předběžná kontrola VirtIO nyní porovnává skutečný Makefile a přesně
 11 produkčních společných zdrojů. Odmítá chybějící položku manifestu,
