@@ -101,3 +101,27 @@ was absent from the minix-comp release list. The header now appears in
 the actual release-set inventory, and the early libsys helper regression
 checks every declared MINIX public header against that set exactly once.
 No release check is disabled and no header is removed.
+
+## Candidate: kernel/service link inputs and generated curses version
+
+The production i386 kernel link dependencies now include libtimers, libexec
+and the actual linker script; VFS includes libmthread in the prerequisites of
+its link target. Previously an incremental link could reuse stale output after
+one of those inputs changed. Link order and executable source are unchanged.
+NBMake evaluated the actual i386 kernel and all eleven production service
+manifests, using the exact master build rules and architecture fragments.
+The original VFS graph was rejected; the corrected graphs passed.
+
+The tracked historical `lib/libcurses/fileio.h` declared serialization
+version 7.0 even though the actual `shlib_version` and generator produce 9.2.
+Delete the stale generated file, and genfileioh.awk now generates the header
+in the private object directory from the real version. The focused test
+compares the production NBMake target to the independent generator output
+on first and repeated builds. It does not execute curses. **Compatibility:**
+serialized windows written with the old 7.0 header may be rejected by the
+corrected getwin implementation; do not treat these artifacts as portable
+between the versions. Recreate serialized windows as needed.
+
+The two focused tests passed with sh, dash and bash on the exact build
+inputs. Complete i386 CI and real hardware qualification are still pending
+for this candidate. Master remains the previously qualified stable release.

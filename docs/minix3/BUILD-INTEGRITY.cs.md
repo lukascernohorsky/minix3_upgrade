@@ -99,3 +99,27 @@ správně odmítl novou hlavičku `minix/utility_helpers.h`, která chyběla
 v seznamu sady minix-comp. Hlavička je doplněna do skutečného seznamu
 release a časná kontrola libsys ověřuje každou deklarovanou veřejnou
 hlavičku v této sadě právě jednou. Kontrola release zůstává zapnutá.
+
+## Kandidát: vstupy linkování jádra/služeb a generovaná verze curses
+
+Produkční závislosti linkování jádra i386 nově zahrnují libtimers, libexec
+a skutečný linkerový skript. VFS má závislost na libmthread. Před opravou
+mohl inkrementální build použít zastaralý výsledek linkování po změně některého
+z těchto vstupů. Pořadí linkování a zdroje spustitelných programů se nemění.
+NBMake vyhodnotil skutečné manifesty jádra a všech jedenácti služeb i386
+s přesnými pravidly masteru a architekturními fragmenty. Původní graf VFS byl
+odmítnut a opravené grafy prošly.
+
+Sledovaná historická hlavička `lib/libcurses/fileio.h` uváděla verzi
+serializace 7.0, ačkoli skutečný `shlib_version` a generátor dávají 9.2.
+Odstranění zastaralého generovaného souboru umožňuje genfileioh.awk vytvořit
+hlavičku ze skutečné verze v odděleném objektovém adresáři. Cílená regrese
+porovnává produkční cíl NBMake s nezávislým výstupem generátoru při prvním
+i opakovaném sestavení; curses nespouští. **Kompatibilita:** serializovaná
+okna vytvořená se starou hlavičkou 7.0 může opravená implementace getwin
+odmítnout. Tyto artefakty nelze považovat za přenositelné mezi verzemi;
+podle potřeby je vytvořte znovu.
+
+Oba cílené testy prošly s sh, dash i bash nad přesnými vstupy sestavení.
+Kompletní i386 CI a ověření na reálném hardwaru tohoto kandidáta teprve
+čekají. Master zůstává dříve kvalifikovanou stabilní verzí.
