@@ -1180,6 +1180,7 @@
 ./usr/include/menu.h                                    minix-comp
 ./usr/include/minix                                     minix-comp
 ./usr/include/minix/acpi.h                              minix-comp
+./usr/include/minix/addr_types.h                        minix-comp
 ./usr/include/minix/audio_fw.h                          minix-comp
 ./usr/include/minix/bdev.h                              minix-comp
 ./usr/include/minix/bitmap.h                            minix-comp
@@ -1191,9 +1192,11 @@
 ./usr/include/minix/callnr.h                            minix-comp
 ./usr/include/minix/chardriver.h                        minix-comp
 ./usr/include/minix/clkconf.h                           minix-comp
+./usr/include/minix/clock_helpers.h                     minix-comp
 ./usr/include/minix/com.h                               minix-comp
 ./usr/include/minix/config.h                            minix-comp
 ./usr/include/minix/const.h                             minix-comp
+./usr/include/minix/cpu_helpers.h                       minix-comp
 ./usr/include/minix/cpufeature.h                        minix-comp
 ./usr/include/minix/debug.h                             minix-comp
 ./usr/include/minix/devio.h                             minix-comp
@@ -1259,6 +1262,7 @@
 ./usr/include/minix/u64.h                               minix-comp
 ./usr/include/minix/usb.h                               minix-comp
 ./usr/include/minix/usb_ch9.h                           minix-comp
+./usr/include/minix/utility_helpers.h                  minix-comp
 ./usr/include/minix/vbox.h                              minix-comp
 ./usr/include/minix/vboxfs.h                            minix-comp
 ./usr/include/minix/vboxif.h                            minix-comp

@@ -43,7 +43,7 @@ for bits in 32 64; do
     mkdir -p "$obj" "$dest/usr/include"
     inc="$dest/usr/include"
     # Directories normally created by do-distrib-dirs; private to this stage.
-    for dir in arpa protocols rpcsvc ssp prop ppath; do mkdir "$inc/$dir"; done
+    for dir in arpa protocols rpcsvc ssp prop ppath readline; do mkdir "$inc/$dir"; done
     makeinc()
     {
         directory=$1; shift
@@ -62,13 +62,30 @@ for bits in 32 64; do
             makeinc "$dir" includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         done
         makeinc sys/arch incinstall >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
+        makeinc sys/dev includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
+        for dir in lib/libterminfo lib/libcurses lib/libedit; do
+            makeinc "$dir" includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
+        done
         makeinc include includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
     done
+
+    # Full release checkflist also requires these MI public headers in
+    # minix-comp. Verify the actual installed manifest before reporting
+    # the partial SDK as qualified.
+    makeinc minix/include/minix -V '${INCS}' > "$work/minix-inc"
+    awk '{for(i=1;i<=NF;i++) print "./usr/include/minix/" $i}' "$work/minix-inc" > "$work/expected-set"
+    awk 'NR==FNR {needed[$1]=1; next}
+         $1 in needed {if ($2=="minix-comp" && NF==2) seen[$1]++; else bad=1}
+         END {for (path in needed) if (seen[path]!=1) {
+             print "Missing or duplicate MINIX release-set header: " path > "/dev/stderr"; bad=1
+         } exit bad}' "$work/expected-set" "$root/distrib/sets/lists/minix-comp/mi"
+    echo "PASS: ELF$bits actual MINIX public header manifest covered exactly once by minix-comp set"
 
     # Assert every file against the actual evaluated leaf manifests, not a
     # hand-selected header sample or assumed total. No source include fallback.
     : > "$work/files"; : > "$work/links"
-    for dir in "sys/arch/$machine/include" sys/arch/x86/include sys/sys include \
+    for dir in "sys/arch/$machine/include" sys/arch/x86/include sys/sys sys/dev sys/dev/i2c sys/dev/pci include \
+        lib/libterminfo lib/libcurses lib/libedit lib/libedit/readline \
         minix/include "minix/include/arch/$arch/include" minix/include/ddekit \
         minix/include/ddekit/minix minix/include/libdde minix/include/minix \
         minix/include/net minix/include/net/gen minix/include/sys \
@@ -83,7 +100,7 @@ for bits in 32 64; do
             printf '%s\n' "$target" >> "$work/files"
         done
     done
-    for dir in sys/sys sys/arch; do
+    for dir in sys/sys sys/arch lib/libedit/readline; do
         makeinc "$dir" -V '${INCSYMLINKS}' > "$work/raw"
         set -- $(cat "$work/raw")
         while [ "$#" -gt 0 ]; do

@@ -27,6 +27,7 @@ export X86_CSU_EXPORT_DIR="$work/csu" X86_HEADERS_EXPORT_DIR="$work/headers"
 run releasetools/test_x86_native_csu_build.sh "$nbmake"
 run releasetools/test_x86_native_install_headers.sh "$nbmake"
 run releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_ioctl_header_order.sh "$work/headers"
 run releasetools/test_x86_native_terminal_generators.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" "$work/runtime"
 run releasetools/test_x86_native_string_manifest.sh "$nbmake" "$work/string"
@@ -43,8 +44,14 @@ run releasetools/test_x86_native_ordinary_programs.sh "$nbmake" "$work/runtime" 
 cat "$log"
 test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual production libedit generators emit identical six headers for both x86 paths' "$log")" -eq 1
 for bits in 32 64; do
-    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits eight of nine production terminfo objects (setupterm and full archive not qualified)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits actual MINIX public header manifest covered exactly once by minix-comp set" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits eight inherited ioctl header orders preserve request values (strict compile-only)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production terminfo archive and staged-header demand link (OS imports retained)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libcurses archive (92 objects) and terminfo-linked staged client" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libl archive (2 objects), libfl alias manifest and lexer import" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libedit archive (25 objects) and staged-client demand link" "$log")" -eq 1
     for marker in \
         "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production CSU all (8 objects; unresolved profiling imports retained)" \
         "PASS: actual MINIX Clang ELF$bits ordinary client from actual installed public header subset (no source fallback)" \

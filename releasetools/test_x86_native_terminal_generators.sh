@@ -1,6 +1,6 @@
 #!/bin/sh
-# Real host tools and the initial target terminfo build. This deliberately
-# does not qualify setupterm.o, the complete archive, tty access or a shell.
+# Real host tools and production terminfo, curses, lex and edit archives.
+# This deliberately does not qualify target execution, tty access or a shell.
 # No target execution; the only executed programs are production host tools.
 set -eu
 [ "$#" -eq 2 ] || { echo "usage: $0 NBMAKE STAGED_HEADERS" >&2; exit 2; }
@@ -71,7 +71,7 @@ for bits in 32 64; do
       64) machine=amd64; arch=x86_64; machdesc='Advanced Micro Devices X86-64';;
     esac
     x86_archive_model
-    inc="$headers/ELF$bits"; obj="$work/term$bits"; mkdir "$obj"
+    inc="$headers/ELF$bits"; component_dir=lib/libterminfo; obj="$work/term$bits"; mkdir "$obj"
     test -L "$inc/cdbr.h" && test "$(readlink "$inc/cdbr.h")" = sys/cdbr.h
     cmp "$inc/cdbr.h" "$root/sys/sys/cdbr.h"
     if [ "$native_archive" = yes ]; then
@@ -84,7 +84,7 @@ for bits in 32 64; do
         MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" \
             CPPFLAGS="-I$inc -isystem $builtin" \
             CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Werror -O2" \
-            "$nbmake" -m "$root/share/mk" -C "$root/lib/libterminfo" \
+            "$nbmake" -m "$root/share/mk" -C "$root/$component_dir" \
             MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
             _SRC_TOP_OBJ_="$obj" TOOLDIR="$tooldir" USETOOLS=no MKUNPRIVED=yes MAKECONF=/dev/null \
             CC="$model_cc" ACTIVE_CC="$active_cc" AR="$target_ar" RANLIB="$target_ranlib" \
@@ -97,23 +97,182 @@ for bits in 32 64; do
     awk '{for(i=1;i<=NF;i++) print $i}' "$work/raw" | sort > "$work/actual"
     printf '%s\n' term.o ti.o setupterm.o curterm.o tparm.o tputs.o hash.o compile.o termcap.o | sort > "$work/expected"
     cmp "$work/actual" "$work/expected"
-    if ! termmake term.o ti.o curterm.o tparm.o tputs.o hash.o compile.o termcap.o > "$work/target.log" 2>&1; then
+    if ! termmake libterminfo.a > "$work/target.log" 2>&1; then
         cat "$work/target.log"; exit 1
     fi
-    x86_archive_check_compiles "$work/target.log" 8
-    for name in term ti curterm tparm tputs hash compile termcap; do
+    x86_archive_check_compiles "$work/target.log" 9
+    "$target_ar" t "$obj/libterminfo.a" > "$work/members"
+    sort "$work/members" > "$work/sorted"
+    cmp "$work/expected" "$work/sorted"
+    for name in term ti setupterm curterm tparm tputs hash compile termcap; do
         "${READELF:-readelf}" -h "$obj/$name.o" > "$work/elf"
         grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
         grep -Eq "Machine:[[:space:]]+$machdesc" "$work/elf"
         grep -Eq "Type:[[:space:]]+REL" "$work/elf"
+        "$target_ar" p "$obj/libterminfo.a" "$name.o" > "$work/member.o"
+        cmp "$obj/$name.o" "$work/member.o"
     done
-    test ! -e "$obj/setupterm.o" && test ! -e "$obj/libterminfo.a"
+    # Exercise the actual staged public interfaces in an ordinary typed
+    # relocatable link. Do not initialize a terminal or run target code.
+    cmp "$inc/term.h" "$root/lib/libterminfo/term.h"
+    cmp "$inc/termcap.h" "$root/lib/libterminfo/termcap.h"
+    cmp "$inc/curses.h" "$root/lib/libcurses/curses.h"
+    cat > "$work/client.c" <<'CLIENT'
+#include <term.h>
+#include <termcap.h>
+#include <curses.h>
+int ordinary_term_client(TERMINAL *, const char *);
+int ordinary_term_client(TERMINAL *term, const char *cap)
+{
+    return ti_getflag(term, cap) + ti_getnum(term, cap) +
+        (ti_getstr(term, cap) != 0) + (ti_tiparm(term, cap, 1) != 0) +
+        tgetnum(cap);
+}
+CLIENT
+    x86_archive_compile -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -nostdinc \
+        "-I$inc" -isystem "$builtin" -ffreestanding -fno-builtin -fno-pie -fno-pic \
+        -std=gnu99 -Wall -Wextra -Werror -c "$work/client.c" -o "$work/client.o"
+    case "$bits" in
+      32) host_emulation=elf_i386;;
+      64) host_emulation=elf_x86_64;;
+    esac
+    if [ "$native_archive" = no ]; then emulation=$host_emulation; fi
+    "$target_ld" -m "$emulation" -r "$work/client.o" "$obj/libterminfo.a" -o "$work/linked.o"
+    "${NM:-nm}" -g -P "$work/linked.o" > "$work/symbols"
+    for sym in ordinary_term_client ti_getflag ti_getnum ti_getstr ti_tiparm tgetnum setupterm; do
+        awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END{exit !ok}' "$work/symbols"
+    done
+    # Libc and OS interfaces must remain real undefined imports, not
+    # replaced by test stubs or silently omitted.
+    for sym in ioctl tcgetattr cdbr_open free; do
+        awk -v sym="$sym" '$1==sym && $2=="U"{ok=1} END{exit !ok}' "$work/symbols"
+    done
+    echo "PASS: $label ELF$bits complete production terminfo archive and staged-header demand link (OS imports retained)"
+
     for generated in hash.c termcap_hash.c compiled_terms.c; do test -s "$obj/$generated"; done
     cmp "$work/tic/hash.c" "$obj/hash.c"
     for name in ansi dumb minix xterm; do grep -F "\"$name\"," "$obj/compiled_terms.c" >/dev/null; done
-    echo "PASS: $label ELF$bits eight of nine production terminfo objects (setupterm and full archive not qualified)"
+    termlib="$obj/libterminfo.a"
+    inspect_manifest()
+    {
+        termmake -V '${OBJS}' > "$work/raw"
+        awk '{for(i=1;i<=NF;i++) print $i}' "$work/raw" | sort > "$work/expected"
+        test "$(wc -l < "$work/expected")" -eq "$1"
+        sort -u "$work/expected" > "$work/unique"
+        cmp "$work/expected" "$work/unique"
+    }
+    build_component()
+    {
+        archive=$1; count=$2
+        inspect_manifest "$count"
+        if ! termmake "$archive" > "$work/target.log" 2>&1; then
+            cat "$work/target.log"; exit 1
+        fi
+        x86_archive_check_compiles "$work/target.log" "$count"
+        "$target_ar" t "$obj/$archive" > "$work/members"
+        sort "$work/members" > "$work/sorted"; cmp "$work/expected" "$work/sorted"
+        while IFS= read -r member; do
+            "${READELF:-readelf}" -h "$obj/$member" > "$work/elf"
+            grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
+            grep -Eq "Machine:[[:space:]]+$machdesc" "$work/elf"
+            grep -Eq "Type:[[:space:]]+REL" "$work/elf"
+            "$target_ar" p "$obj/$archive" "$member" > "$work/member.o"
+            cmp "$obj/$member" "$work/member.o"
+        done < "$work/members"
+    }
+    component_dir=lib/libcurses; obj="$work/curses$bits"; mkdir "$obj"
+    build_component libcurses.a 92
+    curseslib="$obj/libcurses.a"
+    cmp "$inc/unctrl.h" "$root/lib/libcurses/unctrl.h"
+    cat > "$work/curses-client.c" <<'CLIENT'
+#include <curses.h>
+SCREEN *(*const ordinary_curses_screen)(const char *, FILE *, FILE *) = newterm;
+int ordinary_curses_client(cchar_t *, wchar_t *);
+int ordinary_curses_client(cchar_t *c, wchar_t *s)
+{
+    attr_t attr = 0;
+    short pair = 0;
+    return (curses_version() != 0) + setcchar(c, s, attr, pair, 0) +
+        getcchar(c, s, &attr, &pair, 0) + (unctrl('A') != 0);
+}
+CLIENT
+    x86_archive_compile -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -nostdinc \
+        "-I$inc" -isystem "$builtin" -ffreestanding -fno-builtin -fno-pie -fno-pic \
+        -std=gnu99 -Wall -Wextra -Werror -c "$work/curses-client.c" -o "$work/client.o"
+    "$target_ld" -m "$emulation" -r "$work/client.o" \
+        --start-group "$curseslib" "$termlib" --end-group -o "$work/linked.o"
+    "${NM:-nm}" -g -P "$work/linked.o" > "$work/symbols"
+    for sym in ordinary_curses_client curses_version setcchar getcchar newterm ti_setupterm; do
+        awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END{exit !ok}' "$work/symbols"
+    done
+    for sym in ioctl tcgetattr free; do
+        awk -v sym="$sym" '$1==sym && $2=="U"{ok=1} END{exit !ok}' "$work/symbols"
+    done
+    echo "PASS: $label ELF$bits complete production libcurses archive (92 objects) and terminfo-linked staged client"
+
+    component_dir=external/bsd/flex/lib; obj="$work/lex$bits"; mkdir "$obj"
+    build_component libl.a 2
+    termmake -V '${LINKS}' > "$work/raw"
+    grep -Eq '/libl\.a[[:space:]]+[^ ]*/libfl\.a' "$work/raw"
+    "$target_ld" -m "$emulation" -r --whole-archive "$obj/libl.a" --no-whole-archive -o "$work/linked.o"
+    "${NM:-nm}" -g -P "$work/linked.o" > "$work/symbols"
+    for sym in main yywrap; do
+        awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END{exit !ok}' "$work/symbols"
+    done
+    awk '$1=="yylex" && $2=="U"{ok=1} END{exit !ok}' "$work/symbols"
+    echo "PASS: $label ELF$bits complete production libl archive (2 objects), libfl alias manifest and lexer import"
+
+    component_dir=lib/libedit; obj="$work/edit$bits"; mkdir "$obj"
+    inspect_manifest 25
+    if ! termmake vi.h emacs.h common.h fcns.h func.h help.h > "$work/edit-gen.log" 2>&1; then
+        cat "$work/edit-gen.log"; exit 1
+    fi
+    for generated in vi.h emacs.h common.h fcns.h func.h help.h; do test -s "$obj/$generated"; done
+    cmp "$inc/histedit.h" "$root/lib/libedit/histedit.h"
+    if [ "$native_archive" = yes ]; then
+        # The production GCC warning profile (-Wconversion) reports many
+        # inherited signed-conversion warnings. Do not mask them in the host
+        # model or substitute a compiler; qualify the actual Clang archive.
+        build_component libedit.a 25
+        cat > "$work/edit-client.c" <<'CLIENT'
+#include <histedit.h>
+EditLine *(*const ordinary_edit_init)(const char *, FILE *, FILE *, FILE *) = el_init;
+int ordinary_edit_client(const char *);
+int ordinary_edit_client(const char *text)
+{
+    History *h = history_init();
+    HistEvent event;
+    Tokenizer *t = tok_init(0);
+    int argc = 0;
+    const char **argv = 0;
+    int result = history(h, &event, H_ENTER, text) + tok_str(t, text, &argc, &argv);
+    tok_end(t);
+    history_end(h);
+    return result;
+}
+CLIENT
+        x86_archive_compile -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -nostdinc \
+            "-I$inc" -isystem "$builtin" -ffreestanding -fno-builtin -fno-pie -fno-pic \
+            -std=gnu99 -Wall -Wextra -Werror -c "$work/edit-client.c" -o "$work/client.o"
+        "$target_ld" -m "$emulation" -r "$work/client.o" \
+            --start-group "$obj/libedit.a" "$termlib" --end-group -o "$work/linked.o"
+        "${NM:-nm}" -g -P "$work/linked.o" > "$work/symbols"
+        for sym in ordinary_edit_client history_init history history_end tok_init tok_str tok_end el_init; do
+            awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END{exit !ok}' "$work/symbols"
+        done
+        for sym in malloc free; do
+            awk -v sym="$sym" '$1==sym && $2=="U"{ok=1} END{exit !ok}' "$work/symbols"
+        done
+        echo "PASS: actual MINIX Clang ELF$bits complete production libedit archive (25 objects) and staged-client demand link"
+    else
+        echo "PASS: ELF$bits production libedit 25-object manifest and six generated headers (host GCC archive not qualified)"
+    fi
 done
 for generated in hash.c termcap_hash.c compiled_terms.c; do
     cmp "$work/term32/$generated" "$work/term64/$generated"
 done
 echo 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths'
+for generated in vi.h emacs.h common.h fcns.h func.h help.h; do
+    cmp "$work/edit32/$generated" "$work/edit64/$generated"
+done
+echo 'PASS: actual production libedit generators emit identical six headers for both x86 paths'

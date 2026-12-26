@@ -52,8 +52,8 @@ int main(void)
 CLIENT
 for bits in 32 64; do
     case "$bits" in
-      32) machdesc='Intel 80386'; emulation=elf_i386; header_count=646; stdlib_count=13; runtime_count=28;;
-      64) machdesc='Advanced Micro Devices X86-64'; emulation=elf_x86_64; header_count=590; stdlib_count=12; runtime_count=32;;
+      32) machdesc='Intel 80386'; emulation=elf_i386; header_count=666; stdlib_count=13; runtime_count=28;;
+      64) machdesc='Advanced Micro Devices X86-64'; emulation=elf_x86_64; header_count=610; stdlib_count=12; runtime_count=32;;
     esac
     x86_archive_model
     stage="$work/original$bits"; relocated="$work/relocated$bits"
@@ -100,7 +100,7 @@ for bits in 32 64; do
     (cd "$headers/ELF$bits"; find . -type l -print | sort) > "$work/headers.links"
     (cd "$relocated/include"; find . -type l -print | sort) > "$work/actual.links"
     cmp "$work/headers.links" "$work/actual.links"
-    test "$(wc -l < "$work/actual.links")" -eq 17
+    test "$(wc -l < "$work/actual.links")" -eq 18
     while IFS= read -r file; do
         test "$(readlink "$headers/ELF$bits/$file")" = "$(readlink "$relocated/include/$file")"
     done < "$work/headers.links"

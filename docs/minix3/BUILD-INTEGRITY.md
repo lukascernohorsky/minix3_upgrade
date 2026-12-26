@@ -73,11 +73,27 @@ real terminfo Makefile with the actual built host generators (not a
 system ncurses tic), and compares byte-identical generated tables
 between both architecture paths. The terminfo database includes ansi,
 dumb, minix and xterm. Host text utilities are explicitly selected.
-Both target compilation lanes require eight actual ELF32/ELF64 objects
-from the nine-object production manifest with actual staged public
-headers. This is a partial, compile-only milestone: setupterm.o, the
-complete terminfo archive, libedit/libcurses/libl, tty and native shell
-execution remain unqualified. The host-model strict build of setupterm
-exposes duplicate DIOCEJECT and FIONREAD declarations and device headers
-outside the current header-stage subset. No ioctl values or runtime
-behavior are changed here.
+The current host-model stage includes the full production terminfo (9),
+curses (92) and lex (2) archives for each architecture, with actual
+staged headers, exact object inventory and member bytes, target ELF
+class and typed relocatable demand links. Libedit's 25-object manifest
+and six real generated headers are checked in both models; the full
+archive is required by the actual MINIX Clang CI lane. Its GCC warning
+profile still reports inherited signed-conversion diagnostics, not
+silently disabled here. No target execution is claimed.
+
+The install-header stage now covers the actual device and terminal
+library public header manifests (666 ELF32 and 610 ELF64 files, 18
+relative links each), including the readline history alias. The MINIX
+public header manifest is checked against the actual minix-comp set,
+including utility_helpers.h, addr_types.h, clock_helpers.h and
+cpu_helpers.h. CI #116 identified the same missing set entry on i386.
+The strict setupterm build initially failed on duplicate DIOCEJECT and
+FIONREAD definitions. The umbrella header now conditionally undefines
+only a prior value being replaced by a following, not-yet-included
+header. Sixteen actual before/after MINIX include-order models and six
+POSIX-feature-restricted non-MINIX header models had identical complete
+macro inventories and compiled constant bytes. The new strict test
+checks eight MINIX include orders per architecture. Direct headers,
+numeric request values and device behavior are unchanged. No native
+terminal access, shell startup or complete AMD64 OS is qualified.

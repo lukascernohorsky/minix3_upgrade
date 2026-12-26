@@ -71,11 +71,25 @@ původních Makefile NetBSD v soukromých objektových adresářích. Skutečné
 generátory vytvářejí `hash.c`, `termcap_hash.c` a `compiled_terms.c`
 z produkčního terminfo (nikoli systémového ncurses tic). Porovnávají se
 bitově shodné tabulky pro obě architektury včetně ansi, dumb, minix a
-xterm. Hostitelské textové nástroje jsou vybrány výslovně. Obě cílové
-kompilace ověřují osm objektů ELF32/ELF64 z devíti skutečných objektů
-produkčního manifestu a používají instalované veřejné hlavičky.
-Jde pouze o dílčí kompilaci: setupterm.o, celý terminfo archiv, libedit,
-libcurses, libl, tty ani nativní shell nejsou kvalifikovány. Přísná
-hostitelská kompilace setupterm odhalila duplicitní deklarace DIOCEJECT
-a FIONREAD a hlavičky zařízení mimo dosavadní instalační podmnožinu.
-Hodnoty ioctl ani běhové chování se touto etapou nemění.
+xterm. Hostitelské textové nástroje jsou vybrány výslovně. Pro oba modely jsou nyní sestaveny celé produkční archivy terminfo (9),
+curses (92) a lex (2). Ověřují se skutečné instalované veřejné hlavičky,
+přesný inventář členů a jejich bajty, cílový formát ELF a typované
+relokovatelné linky. U libedit se ověřuje manifest 25 objektů a šest
+skutečně generovaných hlaviček; celý archiv vyžaduje nativní CI MINIX
+Clang. Hostitelský GCC stále hlásí zděděné diagnostiky znaménkových
+konverzí a nejsou potlačeny. Žádné cílové programy se nespouštějí.
+
+Instalační fáze nyní pokrývá skutečné manifesty veřejných hlaviček zařízení
+a terminálových knihoven (666 souborů ELF32, 610 ELF64, 18 relativních
+odkazů na každou architekturu), včetně aliasu readline history.
+Manifest MINIX hlaviček se ověřuje proti skutečné sadě minix-comp, včetně
+utility_helpers.h, addr_types.h, clock_helpers.h a cpu_helpers.h.
+CI #116 odhalilo stejnou chybějící položku na i386. Překlad setupterm
+původně selhal na duplicitních definicích DIOCEJECT a FIONREAD. Zastřešující
+hlavička nyní ruší dřívější definici pouze v případě, že ji následující
+dosud nezahrnutá hlavička stejně nahradí. Šestnáct skutečných MINIX modelů
+a šest omezených non-MINIX POSIX modelů před a po změně vykázalo shodný
+úplný inventář maker i bajty konstant. Nový přísný test ověřuje osm
+pořadí MINIX hlaviček na každé architektuře. Přímé hlavičky, číselné
+hodnoty ani chování zařízení se nemění. Nativní přístup k terminálu,
+spuštění shellu ani celý AMD64 OS nejsou kvalifikovány.
