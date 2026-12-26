@@ -13,7 +13,5 @@ void _loadname(const char *name, message *msgptr)
   register size_t k;
 
   k = strlen(name) + 1;
-  msgptr->m_lc_vfs_path.len = k;
-  msgptr->m_lc_vfs_path.name = (vir_bytes)name;
-  if (k <= M_PATH_STRING_MAX) strcpy(msgptr->m_lc_vfs_path.buf, name);
+  minix_ipc_path_load(&msgptr->m_lc_vfs_path, name, k);
 }

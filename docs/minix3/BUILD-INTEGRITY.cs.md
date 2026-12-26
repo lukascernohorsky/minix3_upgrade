@@ -278,3 +278,11 @@ a kontrolu velikosti celé zprávy, nikoli na chybějící strojovou
 trap hlavičku. Žádné kontroly nebyly vypnuty ani nahrazeny.
 Jde o oddělení produkčního IPC rozhraní, nikoli hotový nativní
 transport, migraci nadměrných payloadů, spuštění služeb či jádra.
+
+Další kandidát nahrazuje dvě nadměrné nativní produkční struktury
+pathname a mount reprezentacemi popsanými v ARCHITECTURE.cs.md.
+Staged sada má 699 ELF32/644 ELF64 souborů a 18 odkazů na architekturu.
+Obě skutečné produkční struktury nyní plní nezměněný limit 56 bajtů.
+Úplná i386 hlavička se přeloží; úplná AMD64 hlavička odmítá přesně
+pět zbývajících nadměrných payloadů a velikost celé zprávy. Ověření
+nativním Clangem a celého systému je samostatné a zatím čeká.

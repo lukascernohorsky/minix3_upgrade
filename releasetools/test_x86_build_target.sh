@@ -78,11 +78,13 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
 # Future LP64 port changes must update this evidence deliberately.
 {
     grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h
-    grep '^#define M_PATH_STRING_MAX' minix/include/minix/ipc.h
+    grep '^#define M_PATH_STRING_MAX' minix/include/minix/ipc_path.h
     grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
     printf '#include <minix/type.h>\n#include <minix/const.h>\n'
     printf '#include <minix/ipc_payload.h>\n_Static_assert(sizeof(mess_u64) == 56, "mess_u64 actual layout");\n'
+    printf '#include <minix/ipc_path.h>\n_Static_assert(sizeof(mess_lc_vfs_path) == 56, "mess_lc_vfs_path actual layout");\n'
+    printf '#include <minix/ipc_mount.h>\n_Static_assert(sizeof(mess_lc_vfs_mount) == 56, "mess_lc_vfs_mount actual layout");\n'
     awk '
         BEGIN {
             expected["mess_1"]=56;
@@ -201,8 +203,6 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
             expected["mess_lsys_krn_sys_exec"]=56;
             expected["mess_mib_lsys_call"]=56;
             expected["mess_lsys_vfs_mapdriver"]=56;
-            expected["mess_lc_vfs_path"]=64;
-            expected["mess_lc_vfs_mount"]=96;
             expected["mess_vfs_fs_lookup"]=72;
             expected["mess_lc_mib_sysctl"]=80;
             expected["mess_lsys_fi_ctl"]=56;
@@ -224,7 +224,7 @@ ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
                 capture=0;
             }
         }
-        END { if (count != 128) exit 1 }
+        END { if (count != 126) exit 1 }
     ' minix/include/minix/ipc.h
 } > "$work/probe.c"
 cat <<'C_LAYOUT' > "$work/layout.h"
@@ -1231,33 +1231,33 @@ OFF(mess_lsys_krn_sys_trace, data, 12, 16);
 WIDTH(mess_lsys_krn_sys_trace, data);
 OFF(mess_pm_lc_ptrace, data, 0, 0);
 WIDTH(mess_pm_lc_ptrace, data);
-OFF(mess_lc_vfs_path, name, 0, 0);
+OFF(mess_lc_vfs_path, name, 0, 16);
 WIDTH(mess_lc_vfs_path, name);
-OFF(mess_lc_vfs_path, len, 4, 8);
+OFF(mess_lc_vfs_path, len, 4, 0);
 WIDTH(mess_lc_vfs_path, len);
-OFF(mess_lc_vfs_path, flags, 8, 16);
+OFF(mess_lc_vfs_path, flags, 8, 8);
 FIXED_WIDTH(mess_lc_vfs_path, flags, 32);
-OFF(mess_lc_vfs_path, mode, 12, 20);
+OFF(mess_lc_vfs_path, mode, 12, 12);
 FIXED_WIDTH(mess_lc_vfs_path, mode, 32);
-OFF(mess_lc_vfs_path, buf, 16, 24);
+OFF(mess_lc_vfs_path, buf, 16, 16);
 FIXED_WIDTH(mess_lc_vfs_path, buf, 320);
 OFF(mess_lc_vfs_mount, flags, 0, 0);
 FIXED_WIDTH(mess_lc_vfs_mount, flags, 32);
-OFF(mess_lc_vfs_mount, devlen, 4, 8);
-WIDTH(mess_lc_vfs_mount, devlen);
-OFF(mess_lc_vfs_mount, pathlen, 8, 16);
-WIDTH(mess_lc_vfs_mount, pathlen);
-OFF(mess_lc_vfs_mount, typelen, 12, 24);
-WIDTH(mess_lc_vfs_mount, typelen);
-OFF(mess_lc_vfs_mount, labellen, 16, 32);
-WIDTH(mess_lc_vfs_mount, labellen);
-OFF(mess_lc_vfs_mount, dev, 20, 40);
+OFF(mess_lc_vfs_mount, devlen, 4, 4);
+FIXED_WIDTH(mess_lc_vfs_mount, devlen, 32);
+OFF(mess_lc_vfs_mount, pathlen, 8, 8);
+FIXED_WIDTH(mess_lc_vfs_mount, pathlen, 32);
+OFF(mess_lc_vfs_mount, typelen, 12, 12);
+FIXED_WIDTH(mess_lc_vfs_mount, typelen, 32);
+OFF(mess_lc_vfs_mount, labellen, 16, 16);
+FIXED_WIDTH(mess_lc_vfs_mount, labellen, 32);
+OFF(mess_lc_vfs_mount, dev, 20, 24);
 WIDTH(mess_lc_vfs_mount, dev);
-OFF(mess_lc_vfs_mount, path, 24, 48);
+OFF(mess_lc_vfs_mount, path, 24, 32);
 WIDTH(mess_lc_vfs_mount, path);
-OFF(mess_lc_vfs_mount, type, 28, 56);
+OFF(mess_lc_vfs_mount, type, 28, 40);
 WIDTH(mess_lc_vfs_mount, type);
-OFF(mess_lc_vfs_mount, label, 32, 64);
+OFF(mess_lc_vfs_mount, label, 32, 48);
 WIDTH(mess_lc_vfs_mount, label);
 OFF(mess_vfs_fs_lookup, dir_ino, 0, 0);
 FIXED_WIDTH(mess_vfs_fs_lookup, dir_ino, 64);
@@ -1367,6 +1367,8 @@ done
     printf '#include <minix/type.h>\n#include <minix/const.h>\n'
     printf '#include <sys/sigtypes.h>\n'
     printf '#include <minix/ipc_payload.h>\n'
+    printf '#include <minix/ipc_path.h>\n_Static_assert(sizeof(mess_lc_vfs_path)==56, "actual native path payload census");\n'
+    printf '#include <minix/ipc_mount.h>\n_Static_assert(sizeof(mess_lc_vfs_mount)==56, "actual native mount payload census");\n'
     printf '_Static_assert(sizeof(mess_u8)==56 && sizeof(mess_u16)==56 && sizeof(mess_u32)==56 && sizeof(mess_u64)==56, "actual fixed-width payload census");\n'
     awk '
         BEGIN {
@@ -1374,11 +1376,9 @@ done
             exceptional["mess_3"]=64;
             exceptional["mess_9"]=80;
             exceptional["mess_lc_mib_sysctl"]=80;
-            exceptional["mess_lc_vfs_mount"]=96;
-            exceptional["mess_lc_vfs_path"]=64;
             exceptional["mess_vfs_fs_lookup"]=72;
         }
-        /^#define M_PATH_STRING_MAX[[:space:]]/ { active=1; started=1 }
+        /^#define CTL_SHORTNAME[[:space:]]/ { active=1; started=1 }
         active && /^typedef struct noxfer_message/ { ended=1; exit }
         active {
             if ($0 ~ /^} mess_[[:alnum:]_]+;$/) {
@@ -1399,7 +1399,7 @@ done
             print;
         }
         END {
-            if (!started || !ended || declarations != 252 || exceptions != 7)
+            if (!started || !ended || declarations != 250 || exceptions != 5)
                 bad=1;
             for (name in declared)
                 if (tracked[name] != 1) bad=1;
@@ -1418,13 +1418,13 @@ for bits in 32 64; do
         -c "$work/census.c" -o "$work/census$bits.o"
     "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
 done
-echo 'IPC size census: i386 256/256 fit; amd64 249/256 fit, 7 exact tracked exceptions'
+echo 'IPC size census: i386 256/256 fit; amd64 251/256 fit, 5 exact tracked exceptions'
 
 # Review-only proposed shape for the oversized payloads.  No runtime
 # reference, protocol number or production declarations are changed.
 grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h > "$work/proposed-envelope.h"
 grep '^#define CTL_SHORTNAME' minix/include/minix/ipc.h >> "$work/proposed-envelope.h"
-for candidate in path mount lookup sysctl legacy3 legacy9 legacy2; do
+for candidate in lookup sysctl legacy3 legacy9 legacy2; do
     for bits in 32 64; do
         inc="$work/include"
         [ "$bits" = 32 ] || inc="$work/include64"

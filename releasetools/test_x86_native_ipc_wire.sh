@@ -1,7 +1,7 @@
 #!/bin/sh
 # The real installed common IPC constants are available to both x86
 # data models. The complete native AMD64 message header must still fail
-# at exactly the eight remaining real layout assertions.
+# at exactly the six remaining real layout assertions.
 set -eu
 [ "$#" -eq 1 ] || { echo "usage: $0 STAGED_HEADERS" >&2; exit 2; }
 headers=$(cd "$1" && pwd -P)
@@ -57,8 +57,6 @@ _ASSERT_mess_2
 _ASSERT_mess_3
 _ASSERT_mess_9
 _ASSERT_mess_lc_mib_sysctl
-_ASSERT_mess_lc_vfs_mount
-_ASSERT_mess_lc_vfs_path
 _ASSERT_mess_vfs_fs_lookup
 _ASSERT_message
 EOF_ERRORS
@@ -91,11 +89,11 @@ for bits in 32 64; do
         fi
         # Reject any additional diagnostic, including a missing target
         # header, and never suppress a size assertion in the real source.
-        test "$(grep -c 'error:' "$work/errors")" -eq 8 || { cat "$work/errors"; exit 1; }
+        test "$(grep -c 'error:' "$work/errors")" -eq 6 || { cat "$work/errors"; exit 1; }
         sed -n '/error:/s/.*\(_ASSERT_[A-Za-z0-9_]*\).*/\1/p' "$work/errors" > "$work/actual-errors"
         sort "$work/actual-errors" > "$work/actual-sorted"
         if ! cmp "$work/expected-sorted" "$work/actual-sorted"; then cat "$work/errors"; exit 1; fi
     fi
     echo "PASS: $label ELF$bits actual installed shared IPC wire declarations; no machine trap or target execution"
 done
-echo "PASS: $label complete real i386 IPC header and exact eight remaining AMD64 production layout assertion failures (no bypass)"
+echo "PASS: $label complete real i386 IPC header and exact six remaining AMD64 production layout assertion failures (no bypass)"

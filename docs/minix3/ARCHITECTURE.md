@@ -92,8 +92,9 @@ guest or multilib runtime required. For example:
 | mess_vmmcp_reply | 56 B | 56 B |
 
 The following paragraphs record the historical qualification stages.
-The current production size census is 256/256 i386 and 249/256 AMD64,
-with seven oversized payloads; replacement-layout proposals are not activated.
+The current production size census is 256/256 i386 and 251/256 AMD64.
+Pathname and mount metadata now have actual native representations;
+five oversized payloads remain, and native IPC runtime is not qualified.
 
 The first incremental migration reuses reserved payload space in five
 structures for native-width pointers and longs. LP64 alignment is explicit
@@ -828,3 +829,34 @@ reports the explicit unsupported-platform errors in its thread stack
 initialization/reset routines. No guard was removed, no context logic
 was changed, and no thread execution was attempted. Native whole-release
 qualification is separate from these build results.
+
+### Native pathname and mount payload migration (production declarations)
+
+The previous review-only pathname and mount proposals retained every original
+value simultaneously. A direct review of all 181 tracked C/header/assembly
+files in the libc syscall and VFS directories identified the actual
+participants instead of adding a new transport: the pathname sender uses
+`_loadname` and the receiver selects inline vs. address using the length,
+including its terminating NUL. The LP64 production pathname payload
+therefore uses alternative storage for the existing 40 inline bytes or
+the full native address, without reducing either capacity. The legacy
+i386 fields/offsets and dual storage remain unchanged.
+
+Mount requests have four native addresses and four NUL-terminated lengths.
+The existing VFS receiver accepts bounded PATH_MAX, LABEL_MAX and FSTYPE_MAX
+inputs; its authorization, checking, error order and copy routines remain
+unchanged. Native lengths fit in four 32-bit fields, with lengths above
+UINT32_MAX represented as that necessarily invalid sentinel (never
+wrapped into a valid length or zero-device request). A production assertion
+pins all three VFS bounds below the sentinel. All valid lengths and full
+addresses retain their meaning. i386 layout is unchanged.
+
+Both actual production payloads are now 56 bytes under ELF32 and ELF64.
+The pure native-layout helpers, 40/41-byte path boundary, short/long
+transitions, 65,537 ordinary mount lengths and overflow sentinel are tested
+without making any syscall. Actual existing i386 senders and receivers
+syntax-compile. The actual complete native message header still rejects
+five oversized payloads (legacy 2/3/9, sysctl and filesystem lookup) and
+the enclosing message assertion. No target execution, native mount,
+filesystem access, privilege change or production AMD64 service operation
+was attempted. Mixed-bitness IPC and the full native build remain blocked.

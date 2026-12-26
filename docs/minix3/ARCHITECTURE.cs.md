@@ -88,8 +88,8 @@ jako ELF32 i ELF64 objekty, bez běhu MINIXu či multilib knihoven:
 | mess_vmmcp_reply | 56 B | 56 B |
 
 Následující odstavce zaznamenávají historické etapy. Současný produkční
-součet kontrol je 256/256 i386 a 249/256 AMD64 se sedmi nadměrnými payloady.
-Návrhy jejich náhradních rozložení nejsou aktivovány.
+součet kontrol je 256/256 i386 a 251/256 AMD64 s pěti zbývajícími nadměrnými payloady; pathname a mount mají nové produkční rozložení.
+Návrhy zbývajících pěti náhradních rozložení nejsou aktivovány.
 
 První dílčí migrace využívá původní rezervované místo v pěti strukturách
 pro nativní 64bitové ukazatele a typ long. Odlišné zarovnání je explicitní;
@@ -844,3 +844,30 @@ libmthread stále hlásí explicitní Unsupported platform při
 inicializaci a resetu zásobníku vláken. Brány nebyly odstraněny,
 logika kontextu se nezměnila a vlákna nebyla spuštěna. Kvalifikace
 celého nativního release je samostatná.
+
+### Produkční migrace IPC pathname a mount
+
+Zkontrolovali jsme všech 181 sledovaných C/hlavičkových/assemblerových
+souborů v adresářích libc syscall a VFS. Stávající odesílatel pathname
+`_loadname` a příjemce vybírají inline cestu nebo adresu podle délky
+včetně NUL. LP64 nyní ukládá alternativně všech 40 inline bajtů nebo
+celou nativní adresu, bez zkrácení obou kapacit. Rozložení i386
+se nemění, stále uchovává obě hodnoty.
+
+Mount má čtyři nativní adresy a čtyři délky řetězců. Příjemce VFS
+již omezuje vstupy přes PATH_MAX, LABEL_MAX a FSTYPE_MAX. Nativní
+32bitová pole délek zachovávají všechny platné hodnoty; délky nad
+UINT32_MAX se převádějí na nutně neplatný sentinel, nikoliv přetečením
+na platnou délku či nulový požadavek bez zařízení. Produkční statická
+kontrola potvrzuje, že všechny limity příjemce jsou pod sentinelem.
+Stávající pořadí ověření oprávnění a zpracování zůstává stejné.
+Adresy se nezkracují a ABI i386 se nemění.
+
+Obě skutečné produkční struktury mají nyní 56 bajtů na ELF32 i ELF64.
+Čisté helpery ověřují hranici pathname 40/41 bajtů, přechody mezi
+reprezentacemi, 65 537 hodnot délek mount a sentinel. Skuteční i386
+odesílatelé a příjemci projdou syntaktickým překladem. Úplná skutečná
+AMD64 hlavička stále odmítá pět zbývajících nadlimitních struktur
+(legacy 2/3/9, sysctl a lookup) a velikost celé zprávy. Neproběhlo
+spuštění nativního mountu, operace souborového systému, změna oprávnění
+ani běh služby AMD64. Nativní celý build a smíšené IPC nejsou hotové.

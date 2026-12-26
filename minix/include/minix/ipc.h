@@ -17,7 +17,6 @@
  * Types relating to messages. 						    *
  *==========================================================================*/ 
 
-#define M_PATH_STRING_MAX  40
 #define CTL_SHORTNAME 8 /* max sysctl(2) name length that fits in message */
 
 #include <minix/ipc_payload.h>
@@ -967,29 +966,9 @@ typedef struct {
 } mess_lc_vfs_mknod;
 _ASSERT_MSG_SIZE(mess_lc_vfs_mknod);
 
-typedef struct {
-	int flags;
-	size_t devlen;
-	size_t pathlen;
-	size_t typelen;
-	size_t labellen;
-	vir_bytes dev;
-	vir_bytes path;
-	vir_bytes type;
-	vir_bytes label;
+#include <minix/ipc_mount.h>
 
-	uint8_t padding[20];
-} mess_lc_vfs_mount;
-_ASSERT_MSG_SIZE(mess_lc_vfs_mount);
-
-typedef struct {
-	vir_bytes name;
-	size_t len;
-	int flags;
-	mode_t mode;
-	char buf[M_PATH_STRING_MAX];
-} mess_lc_vfs_path;
-_ASSERT_MSG_SIZE(mess_lc_vfs_path);
+#include <minix/ipc_path.h>
 
 typedef struct {
 	/*

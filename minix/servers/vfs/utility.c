@@ -26,22 +26,24 @@ int copy_path(char *dest, size_t size)
 /* Go get the path for a path request. Put the result in in 'dest', which
  * should be at least PATH_MAX in size.
  */
-  vir_bytes name;
   size_t len;
 
   assert(size >= PATH_MAX);
 
-  name = job_m_in.m_lc_vfs_path.name;
   len = job_m_in.m_lc_vfs_path.len;
 
+  if (!len) {
+	err_code = EINVAL;
+	return(EGENERIC);
+  }
   if (len > size) {	/* 'len' includes terminating-nul */
 	err_code = ENAMETOOLONG;
 	return(EGENERIC);
   }
 
   /* Is the string contained in the message? If not, perform a normal copy. */
-  if (len > M_PATH_STRING_MAX)
-	return fetch_name(name, len, dest);
+  if (!minix_ipc_path_is_inline(len))
+	return fetch_name(job_m_in.m_lc_vfs_path.name, len, dest);
 
   /* Just copy the path from the message */
   strncpy(dest, job_m_in.m_lc_vfs_path.buf, len);

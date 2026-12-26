@@ -146,10 +146,10 @@ int minix_mount(char *special, char *name, int mountflags, int srvflags,
   /* Now perform mount(). */
   memset(&m, 0, sizeof(m));
   m.m_lc_vfs_mount.flags = mountflags;
-  m.m_lc_vfs_mount.devlen = special ? strlen(special) + 1 : 0;
-  m.m_lc_vfs_mount.pathlen = strlen(name) + 1;
-  m.m_lc_vfs_mount.typelen = strlen(type) + 1;
-  m.m_lc_vfs_mount.labellen = strlen(label) + 1;
+  m.m_lc_vfs_mount.devlen = minix_ipc_mount_length(special ? strlen(special) + 1 : 0);
+  m.m_lc_vfs_mount.pathlen = minix_ipc_mount_length(strlen(name) + 1);
+  m.m_lc_vfs_mount.typelen = minix_ipc_mount_length(strlen(type) + 1);
+  m.m_lc_vfs_mount.labellen = minix_ipc_mount_length(strlen(label) + 1);
   m.m_lc_vfs_mount.dev = (vir_bytes)special;
   m.m_lc_vfs_mount.path = (vir_bytes)name;
   m.m_lc_vfs_mount.type = (vir_bytes)type;

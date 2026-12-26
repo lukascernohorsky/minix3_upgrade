@@ -298,3 +298,12 @@ message-size assertion instead of stopping at a missing machine
 trap header. None of these assertions is disabled or replaced.
 This advances production IPC separation, not native IPC transport,
 oversized payload migration, service launch or kernel boot.
+
+The next candidate replaces two oversized native production structures,
+pathname and mount, with the representations described in ARCHITECTURE.md.
+Actual headers are 699 ELF32/644 ELF64 files, 18 links each. Both
+production payloads now pass their unchanged 56-byte size assertion.
+The real full i386 header compiles, and the real full AMD64 header fails
+at exactly five remaining oversized payloads and the total message-size
+assertion. Native Clang and whole-system tests are separate pending
+qualification; no runtime is claimed.

@@ -60,6 +60,12 @@ fi
 if ! sh releasetools/test_x86_native_ipc_wire.sh "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_ipc_path.sh "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_ipc_mount.sh "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_libminc_manifest.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -103,9 +109,15 @@ fi
 cat "$log"
 test "$(grep -Fxc 'PASS: host-model GCC actual i386 ucontext offset generation (18 unchanged definitions, atomic failure), i386/ARM unchanged source graphs; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC actual i386 kernel process-offset generation (15 unchanged definitions in each UP/SMP layout, atomic failure, bitcode flag retained); no target execution' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: host-model GCC complete real i386 IPC header and exact eight remaining AMD64 production layout assertion failures (no bypass)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC complete real i386 IPC header and exact six remaining AMD64 production layout assertion failures (no bypass)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual pathname sender and receiver syntax; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-ABI ELF64 actual pathname helper short/40/41 byte and roundtrip boundary checks' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual mount sender and receiver syntax with receiver bound assertion; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-ABI ELF64 actual mount length helper preserves 65537 values and rejects overflow by sentinel' "$log")" -eq 1
 for bits in 32 64; do
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits actual installed shared IPC wire declarations; no machine trap or target execution" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits actual 56-byte pathname payload and native-width representation helper; no target execution" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits actual 56-byte mount payload and checked length encoding; no target execution" "$log")" -eq 1
 done
 test "$(grep -Fxc 'PASS: actual i386 kernel diagnostic headers, recursive source dependencies, checked regeneration and atomic failure' "$log")" -eq 1
 for arch in i386 earm; do
