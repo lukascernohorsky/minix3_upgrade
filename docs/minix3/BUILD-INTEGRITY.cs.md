@@ -99,3 +99,13 @@ správně odmítl novou hlavičku `minix/utility_helpers.h`, která chyběla
 v seznamu sady minix-comp. Hlavička je doplněna do skutečného seznamu
 release a časná kontrola libsys ověřuje každou deklarovanou veřejnou
 hlavičku v této sadě právě jednou. Kontrola release zůstává zapnutá.
+
+## Společná kontrola překladu veřejné hlavičky ioctl
+
+Nativní x86 CI #38 ověřilo všech osm zděděných pořadí hlaviček pro obě
+architektury. i386 nyní používá stejný generátor případů v existující
+kontrole zdrojových hlaviček. Zastřešující hlavička ruší předchozí makro
+pouze tehdy, když jej následující dosud nezahrnutá hlavička stejně
+nahradí. Původní i386 verze selhala na duplicitách DIOCEJECT a FIONREAD;
+po společné opravě všech osm pořadí projde se zachováním původních
+výsledných hodnot požadavků. Neprovádí se žádná operace se zařízením.

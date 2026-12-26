@@ -101,3 +101,14 @@ was absent from the minix-comp release list. The header now appears in
 the actual release-set inventory, and the early libsys helper regression
 checks every declared MINIX public header against that set exactly once.
 No release check is disabled and no header is removed.
+
+## Shared public ioctl header compile check
+
+Native x86 CI #38 confirmed all eight inherited header inclusion orders
+for both target architectures. i386 now uses the same case generator
+with its existing source-header compile check. The umbrella header
+conditionally undefines an earlier macro only when the following
+not-yet-included header would replace it anyway. The old i386 header
+failed strict compilation on DIOCEJECT and FIONREAD redefinitions;
+all eight include orders pass after the shared correction, preserving
+the historical final request values. No device operation is performed.
