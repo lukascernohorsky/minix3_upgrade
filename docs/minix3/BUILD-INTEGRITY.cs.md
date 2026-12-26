@@ -431,3 +431,11 @@ přesné instrukce s prefixem REX.W a existujícím operandem (%rdi);
 samostatně extrahuje a porovná všech deset strojových bajtů včetně
 dvou RET, běžný hostitelský FPU round trip zůstává povinný.
 Nejde o výměnu cílového překladače ani aktivaci FPU v plánovači.
+
+
+Nativní Clang #59 již přeložil přesné FPU instrukce, ale odmítl
+zkrácenou inicializaci `{0}` vnořených packed deskriptorů při
+přísné kontrole chybějících polí a závorek. Po kontrole parametrů nyní
+běžným kernelovým memset nulujeme každý bajt lokální GDT, TSS a brány.
+Rezervovaná pole zůstávají nulová a při chybě se výstup nemění;
+žádné varování nebylo vypnuto.

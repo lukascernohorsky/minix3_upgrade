@@ -503,3 +503,11 @@ native gates independently extract and compare all ten machine-code
 bytes (including the two RETs); the ordinary host FPU round trip remains
 mandatory. This does not replace the target compiler or enable the FPU
 scheduler prematurely.
+
+
+Native Clang #59 compiled the exact FPU instruction bytes but rejected
+the nested packed descriptor aggregate `{0}` initializers under its
+strict missing-field/missing-braces warnings. Initialize every byte of
+the local candidate GDT, TSS and gate with ordinary kernel memset after
+parameter validation instead. This preserves reserved zero fields and
+the no-output-change-on-error contract, without disabling a warning.

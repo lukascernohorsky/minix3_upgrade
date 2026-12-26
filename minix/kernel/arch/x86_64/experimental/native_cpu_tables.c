@@ -3,6 +3,7 @@
  * It prepares actual hardware encodings; it is not a kernel activation. */
 #include "../include/native_cpu_tables.h"
 #include "../include/paging_math.h"
+#include <string.h>
 
 static int
 stack_top(uint64_t address)
@@ -23,14 +24,19 @@ minix_amd64_native_cpu_tables(struct amd64_native_gdt *gdt,
     struct amd64_native_tss *tss, uint64_t tss_linear, uint64_t rsp0,
     const uint64_t ist[AMD64_NATIVE_IST_ENTRIES])
 {
-    struct amd64_native_gdt g = {0};
-    struct amd64_native_tss t = {0};
+    struct amd64_native_gdt g;
+    struct amd64_native_tss t;
     unsigned i;
     if (!gdt || !tss || !ist || !tss_linear || (tss_linear & 7) ||
         tss_linear > UINT64_MAX - (sizeof(t)-1) ||
         !amd64_paging_canonical_4level(tss_linear) ||
         !amd64_paging_canonical_4level(tss_linear+sizeof(t)-1) ||
         !stack_top(rsp0)) return -1;
+    /* The old native Clang's strict aggregate initializer warnings do not
+     * exempt {0} for nested packed structures. Clear every actual byte,
+     * including reserved fields, before filling the local candidate. */
+    memset(&g,0,sizeof(g));
+    memset(&t,0,sizeof(t));
     for (i=0; i<AMD64_NATIVE_IST_ENTRIES; i++) {
         if (ist[i] && !stack_top(ist[i])) return -1;
         t.ist[i]=ist[i];
@@ -58,10 +64,11 @@ int
 minix_amd64_native_interrupt_gate(struct gatedesc_s *gate,
     uint64_t entry, unsigned ist, unsigned dpl, int trap_gate)
 {
-    struct gatedesc_s result = {0};
+    struct gatedesc_s result;
     if (!gate || !entry || !amd64_paging_canonical_4level(entry) ||
         ist>AMD64_NATIVE_IST_ENTRIES || (dpl!=0 && dpl!=3) ||
         (trap_gate!=0 && trap_gate!=1)) return -1;
+    memset(&result,0,sizeof(result));
     result.offset_low=(uint16_t)entry;
     result.selector=AMD64_NATIVE_KCODE;
     result.ist=(uint8_t)ist;
