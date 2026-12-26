@@ -6,6 +6,81 @@
 
 Verify boot from the actual image. To prove installation works, start with a blank virtual disk, install the system, then start a new VM without installation media. Do not pass QEMU's `-kernel` option: it bypasses the bootloader being tested.
 
+## x86 migration review, 26 December 2026
+
+Run from the source root on Linux x86-64 with GCC, AddressSanitizer,
+GNU timeout and IA32 process support.
+
+```sh
+sh releasetools/test_netbsd11_models.sh
+```
+
+Use the environment setting `ELF32_RUNNER=qemu-i386` with qemu-user
+when native IA32 execution is unavailable. Local diagnostics can use
+`ELF32_RUNNER=compile` which reports SKIP. Require all seven PASS lines
+in CI. A push to `qa/netbsd11-models-*` runs the focused workflow.
+The branch preflight also invokes the script. No guest dependencies are added.
+
+| Scope | Coverage |
+| --- | --- |
+| NetBSD libc | Portable sources in common/lib/libc/string and lib/libc/string. Each model and optimization checks the entire buffer for 12,544 memmove combinations plus memmem, strnstr, strnlen, strlcpy, strlcat, wcslcpy, wcslcat, wmemmove and swab. |
+| MINIX libtimers | Production tmrs_settimer, tmrs_clrtimer and tmrs_exptimers across 32-bit tick wrap, rescheduling, cancellation and callback rearming. |
+| Host checks | libcurses serialization version against shlib_version, exact-capacity wcslcat with ASan and VFS segment writes with simulated copies and an in-memory sink. Missing full and partial pages previously yielded 21 of 32 bytes. The test checks the next segment position too. |
+
+Four ELF32/ELF64 binaries at -O2 and -Os use minimal substitute headers,
+local helpers and Linux process exit. Both bcopy.c implementations run.
+Separately qualify target SDKs, assembly selection, the dynamic linker,
+service execution and installation.
+
+### Architecture and evidence
+
+- i386 `d09b027` passed [19 jobs in CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+  including BIOS, UEFI, install and reinstall, moved disk, VirtIO, SMP
+  and packaging. This run predates these fixes. EFI x64 loads a 32-bit kernel.
+- The later amd64 stack [PR #468](https://github.com/lukascernohorsky/minix3_upgrade/pull/468)
+  compiles 166/166 tracked service/libsys/libexec sources under both IPC
+  profiles. [PR #469](https://github.com/lukascernohorsky/minix3_upgrade/pull/469)
+  adds the real native process and FPU layouts, and [PR #470](https://github.com/lukascernohorsky/minix3_upgrade/pull/470)
+  adds actual GDT/TSS/IDT construction (203 local host markers).
+  The full native kernel link, activation, real IPC, RS/VM/VFS startup,
+  login and installed ELF64 system are not yet established.
+- The latest focused [i386](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52014925104)
+  and [amd64](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52014930429)
+  runs exercised both data models. In this combined amd64 candidate the
+  stronger actual core loop is retained. The adapted fixture independently
+  checks p_filesz versus p_memsz, full and partial failed-page holes, the
+  exact copy addresses and lengths, a zero-file-size segment and an address
+  above 4 GiB. The original loop fails this fixture. Locally five markers
+  passed and both ELF32 variants compiled; ELF32 execution is unavailable
+  on this host. The next hosted lane must run all seven markers.
+
+### Priorities
+
+1. **P0 ABI and security.** Keep i386 at 8 + 56 bytes. Separate amd64 SDKs,
+   objects and images for 56 and 120 payload bytes. Complement ipc_wire.h
+   and ipc.h checks with kernel startup profile verification, zeroed unused
+   fields and tests rejecting stale endpoints and revoked grants after restart.
+   Preserve kernel assignment of m_source.
+2. **P0 reliability.** Handle read_write results in write_buf in
+   minix/servers/vfs/coredump.c and test short writes and disk exhaustion.
+   Restart a driver under RS during VM I/O. Record client completion, DMA
+   and grant cleanup, recovery time and repeated failure with r_backoff
+   in rs/manager.c. Use a disposable disk and independent recovery boot on hardware.
+3. **P1 performance.** Blocking mini_send in minix/kernel/proc.c walks
+   the sender queue. Compare direct delivery and 1/8/32 contending clients
+   on the same CPU and build. Record throughput, p50, p99, p99.9 and maximum.
+   Test unlink, cancellation and selective receive before adding a tail
+   pointer. The 16-byte amd64 ipc.h alignment does not ensure a 64-byte
+   boundary. Measure both profiles before selecting a default.
+4. **P1 real time.** sched/schedule.c lowers priority after quantum
+   exhaustion and gradually restores it every five seconds. kernel/clock.c
+   invokes tmrs_exptimers on the BSP and tmrs_exp.c drains all due callbacks.
+   Measure IRQ to driver, service and client latency and deadline misses
+   on hardware under simultaneous timers, disk and network load. Bound callback
+   work and defer lengthy operations to services. Test an optional fixed-priority
+   policy with CPU budgets and priority inversion control for RS and VM
+   starvation. Hard real-time guarantees require proven blocking and response bounds.
+
 ## Prepare the host
 
 Run the commands in Bash from the repository root with images from the same build. Extract and verify any downloaded artifacts first. The reference commands use QEMU on Ubuntu. Elsewhere, substitute a matching OVMF CODE/VARS pair of the same firmware variant and size. Do not copy VARS from a running VM or point QEMU at the master VARS template for writes.
@@ -211,7 +286,7 @@ GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd
 The [USB power report](../../releasetools/usb2-power-report/README.md)
 and [GMA945 report](../../releasetools/gma945-report/README.md) describe
 synthetic profiles only. These development tests do not alter the
-qualification of stable #115 or substitute for full CI on their exact
+qualification of stable #117 or substitute for full CI on their exact
 integrated candidate.
 
 Physical Eee PC: [QA checklist](EEE1000H-QA.md).

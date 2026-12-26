@@ -1,0 +1,17 @@
+name: MINIX NetBSD 11 source regressions
+on:
+  push:
+    branches: ['qa/netbsd11-models-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run libc, curses, timer and VFS checks
+        run: sh releasetools/test_netbsd11_models.sh
