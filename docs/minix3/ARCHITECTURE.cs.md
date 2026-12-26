@@ -741,3 +741,23 @@ nativní architekturní vstupy jádra, VM, IPC a syscall vrstvy libc uvedené
 výše, následně kvalifikaci celé libc/libsys a startu programů. Až bude
 toto rozhraní funkční, sestavíme a otestujeme společný userland jako
 celek; jednotlivé utility upravíme jen při konkrétním prokázaném selhání.
+
+### Produkční sestavení startovacích objektů
+
+Skutečný cíl `all` v lib/csu odhalil další překážku sestavení:
+crt0 i gcrt0 se vybírají i při MKPROFILE=no; překlad amd64 gcrt0
+se zastavil na chybějícím machine/profile.h. Společný zdroj startu
+makra mcount z této hlavičky nepoužívá. Úprava pouze pro amd64 zachovává
+skutečná volání profilovacího runtime i nevyřešené odkazy linkeru; nic
+nenahrazuje maketou ani nepřebírá i386 assembler. Povinný seznam souborů
+release zůstává stejný.
+
+Nová kontrola sestavuje všech osm objektů na každou architekturu
+skutečnými produkčními recepty CSU včetně genassym, relokovatelného
+linkování a objcopy. Ověřuje manifest, ELF třídu, startovací globální
+proměnné, Minix identifikační note i povinné nevyřešené odkazy gcrt0
+monstartup, _mcleanup, __eprol a __etext. Lokální překlad skutečných
+zdrojů hostitelským GCC prošel všech šestnáct objektů; před opravou
+prošla i386 a amd64 selhala na machine/profile.h. Kvalifikace nativním
+cílovým Clangem je samostatná. Nejde o kvalifikaci profilování,
+konečného spustitelného souboru ani jeho běhu v MINIXu.

@@ -720,3 +720,24 @@ missing native MINIX kernel/VM/IPC and libc syscall architecture inputs
 listed above, then complete native libc/libsys and startup qualification.
 Once that interface is operational, build and test the shared userland
 as a whole; fix individual utilities only for demonstrated failures.
+
+### Production startup object build
+
+The real `lib/csu` NBMake `all` target exposed one additional build
+blocker: it selects both crt0 and gcrt0 even with MKPROFILE=no; the
+AMD64 gcrt0 compile attempted to include missing machine/profile.h.
+The shared startup source does not use that header's mcount macros.
+The AMD64-only include adjustment therefore leaves the actual profiling
+calls and unresolved linker references intact, without copying i386
+assembly or supplying stand-ins. The mandatory release file list is
+unchanged.
+
+The new check builds all eight objects per architecture through the
+unmodified production CSU recipes, including genassym, the relocatable
+link, objcopy, and the Minix identification note. It verifies the real
+manifest, native ELF class, startup globals, and mandatory unresolved
+gcrt0 references to monstartup, _mcleanup, __eprol and __etext. The host GCC
+source-model lane passes all sixteen objects; before the include fix
+i386 passed and AMD64 failed on missing machine/profile.h. Native target
+Clang qualification is separate. This does not qualify profiling, the
+final startup executable link or actual execution on MINIX.
