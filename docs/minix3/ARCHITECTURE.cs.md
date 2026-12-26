@@ -883,9 +883,10 @@ ukazatelem. U historických typů 2, 3 a 9 nejsou v kompaktním AMD64
 dostupná obecná pole sigset, m3_p1 a m9_s1–4; nepodporované použití
 selže při překladu místo tichého přepsání nebo oříznutí dat. Plný původní
 i386 formát beze změny. Chybějící operace vyžaduje typovanou zprávu.
-Nativní IPC, boot a výkon zatím nejsou ověřeny. Při budoucí volbě 56/120 B
+Nativní IPC, boot a výkon zatím nejsou ověřeny. Při volbě 56/120 B
 v konfiguraci sestavení je nutné oddělit objekty, instalaci a obrazy,
-ověřit ABI a nikdy nemíchat binární soubory obou variant.
+ověřit ABI a nikdy nemíchat binární soubory obou variant. i386 zachovává
+56 B dat. Viz [testy migrace](TESTING.cs.md).
 
 Experiment společného selektoru vybírá z jednoho zdrojového stromu skutečnou
 konfiguraci instalovaného SDK; původní oddělené větve zůstávají dostupné.

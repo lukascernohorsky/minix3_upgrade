@@ -888,12 +888,11 @@ message (120-byte payload) in PR #458.
   these fields together.
 
 Actual installed headers, ELF objects, size census and host mock of the
-actual SYSCTL sender are tested. Native VFS/MIB/FS driver compilation
-still needs the missing AMD64 machine interrupt and boot-info interfaces.
-No full native kernel transport, boot or measured IPC speed is claimed.
-A future build selector should bind 56/120-byte payloads to separate
-object, staging and image directories, reject mismatched ABI markers, and
-keep the i386 payload fixed at 56; never mix the two AMD64 binary sets.
+actual SYSCTL sender are tested. See the service inventory below for the remaining machine dependencies.
+Native kernel transport, boot and measured IPC speed remain open.
+Keep separate object, staging and image directories for the two native
+profiles and verify the ABI marker. The i386 payload remains 56 bytes.
+See [migration checks](TESTING.md) for executable coverage.
 
 The unified selector experiment keeps both layouts in the same production
 declarations, with the installed SDK profile as the source of truth. Only

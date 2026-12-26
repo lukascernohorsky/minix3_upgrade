@@ -34,6 +34,7 @@ jobs:
           # Fast host compilation of native source and headers before
           # the expensive target toolchain build; not a substitute for it.
           sh releasetools/test_x86_crt0.sh
+          sh releasetools/test_netbsd11_models.sh
       - name: Install Ubuntu LLVM 19 comparison tools and parser generators
         shell: sh
         run: |

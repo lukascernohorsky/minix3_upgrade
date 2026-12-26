@@ -6,6 +6,77 @@
 
 Nejdřív ověř skutečný start ze zvoleného obrazu. Pro důkaz funkční instalace založ prázdný disk, nainstaluj systém a až pak spusť nový virtuální stroj bez instalačního média. Nepoužívej přímé načtení jádra pomocí `-kernel`; přeskočil bys zavaděč.
 
+## Kontrola migrace x86 k 26. 12. 2026
+
+Na Linuxu x86-64 s GCC, AddressSanitizerem, GNU timeout a podporou
+32bitových procesů spusť z kořene stromu následující příkaz.
+
+```sh
+sh releasetools/test_netbsd11_models.sh
+```
+
+Pokud host nemá podporu IA32, použij před příkazem
+`ELF32_RUNNER=qemu-i386` s nainstalovaným qemu-user. Volba
+`ELF32_RUNNER=compile` vypíše SKIP a slouží jen k místní diagnostice.
+V CI požaduj všech sedm PASS. Samostatnou kontrolu spouští push na
+`qa/netbsd11-models-*`. Stejný skript je součástí předběžné kontroly
+amd64 Clang. Testy nepřidávají závislosti do obrazu.
+
+| Oblast | Co se skutečně ověřuje |
+| --- | --- |
+| NetBSD libc | Přenositelné zdroje z common/lib/libc/string a lib/libc/string. Pro každý datový model a optimalizaci proběhne 12 544 kombinací memmove s kontrolou celého bufferu. Dále memmem, strnstr, strnlen, strlcpy, strlcat, wcslcpy, wcslcat, wmemmove a swab. |
+| MINIX libtimers | Skutečné funkce tmrs_settimer, tmrs_clrtimer a tmrs_exptimers. Přechod přes nulu 32bitových hodin, změna termínu, zrušení a nové nastavení z callbacku. |
+| Hostitelské kontroly | Verze serializace libcurses podle shlib_version, přesná kapacita wcslcat pod ASan a zápis segmentů VFS s náhradou kopírování a souboru v paměti. Při chybě čtení celé a poslední částečné stránky původně vzniklo 21 místo 32 bajtů. Test kontroluje i pozici následujícího segmentu. |
+
+Čtyři binárky ELF32/ELF64 s -O2 a -Os používají minimální náhradní
+hlavičky, vlastní pomocné funkce a ukončení procesu přes Linux. Rozdílné
+optimalizace pokrývají dvě implementace v bcopy.c. Skutečné SDK, výběr
+assembleru, dynamický linker, běh serverů a instalaci je třeba ověřit zvlášť.
+
+### Stav a hranice architektury
+
+- i386 na `d09b027` má [19 úspěšných úloh v CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+  včetně BIOS, UEFI, instalací a reinstalací, přesunu disku, VirtIO, SMP a balení.
+  Tento výsledek předchází opravám v této změně. EFI x64 zavádí 32bitové jádro.
+- U amd64 na `aaf1bf0` uvádí [PR #462](https://github.com/lukascernohorsky/minix3_upgrade/pull/462)
+  překlad 45/47 zdrojů služeb a [PR #463](https://github.com/lukascernohorsky/minix3_upgrade/pull/463)
+  115/117 objektů libsys a 2/2 libexec. Chybí rámec uložených registrů,
+  popis procesu a oprávnění jádra pro VFS, MIB a SEF a adresní rozhraní VMCTL.
+  Dalším kritériem je úplné linkování, nativní IPC, start RS/VM/VFS,
+  přihlášení a spuštění ELF64 z instalovaného disku.
+- [Běh i386](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52014654198)
+  i [běh amd64](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52014672481)
+  ověřily oba datové modely. Jde o výběrovou kontrolu migrace NetBSD 11.
+
+### Doporučení podle priority
+
+1. **P0 – ABI a bezpečnost.** Zachovat i386 na 8 + 56 B. Pro amd64 vynutit
+   oddělené SDK, objekty a obrazy pro 56 a 120 B dat. Vedle kontrol v
+   ipc_wire.h a ipc.h ověřit na hranici jádra shodu profilu při startu,
+   nulování nevyužitých polí a odmítnutí zaniklého endpointu a odvolaného
+   grantu po restartu služby. Zachovat přidělování m_source jádrem.
+2. **P0 – stabilita.** V minix/servers/vfs/coredump.c doplnit zpracování
+   výsledku read_write ve write_buf a ověřit krátký zápis a plný disk.
+   V testovací VM během I/O restartovat ovladač pod RS, zaznamenat návrat
+   klienta, uvolnění DMA a grantů a čas obnovy. Ověřit i opakované selhání
+   s čekáním podle r_backoff v rs/manager.c. Na fyzickém stroji použít
+   samostatný testovací disk a nezávislý záchranný start.
+3. **P1 – výkon.** mini_send v minix/kernel/proc.c při blokování prochází
+   frontu odesílatelů až na konec. Změřit přímé předání a fronty 1/8/32
+   klientů při stejném CPU a sestavení. Porovnat propustnost, p50, p99,
+   p99,9 a maximum. Případný ukazatel na konec vyžaduje test odpojení,
+   zrušení a selektivního příjmu. Zarovnání na 16 B v amd64 ipc.h
+   nezaručuje začátek na hranici 64 B. Výběr profilu podložit měřením.
+4. **P1 – reálný čas.** sched/schedule.c po vyčerpání kvanta snižuje
+   prioritu a každých 5 s ji postupně obnovuje. kernel/clock.c volá
+   tmrs_exptimers na BSP a tmrs_exp.c zpracuje všechny splatné callbacky.
+   Změřit zpoždění IRQ → ovladač → služba → klient a počet zmeškaných
+   termínů při souběhu časovačů, diskové a síťové zátěži na hardware.
+   Nejdříve omezit práci v callbacku a přesunout delší práci do služby.
+   Volitelnou politiku s pevnou prioritou, rozpočtem CPU a omezením
+   inverze priorit ověřit také proti hladovění RS a VM. Hard real-time
+   vyžaduje prokázanou horní mez blokování a odezvy.
+
 ## Příprava
 
 Příkazy níže spouštěj v Bashi z kořene repozitáře, s obrazy ze stejného sestavení. Při použití stažených artefaktů je nejprve rozbal a zkontroluj jejich SHA-256. Referenční příkazy jsou pro QEMU na Ubuntu. Jinde nastav skutečné cesty k odpovídajícímu páru OVMF CODE/VARS stejné varianty a velikosti. Šablonu VARS nekopíruj z běžící VM ani ji nedávej QEMU k přímému zápisu.
@@ -210,7 +281,7 @@ GMA945_UBSAN=1 sh releasetools/test_gma945_metadata.sh --amd64-tree ../minix-amd
 
 [Nástroj pro napájení USB](../../releasetools/usb2-power-report/README.md)
 a [nástroj GMA945](../../releasetools/gma945-report/README.md) popisují pouze
-syntetické profily. Vývojové testy nemění kvalifikaci stable #115 ani
+syntetické profily. Vývojové testy nemění kvalifikaci stable #117 ani
 nenahrazují úplné CI přesného integrovaného kandidáta.
 
 Fyzický Eee PC: [QA checklist](EEE1000H-QA.cs.md).
