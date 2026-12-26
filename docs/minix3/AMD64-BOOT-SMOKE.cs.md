@@ -1260,3 +1260,18 @@ NBMake s hostitelským GCC (15 členů zlib a 7 bzip2 na model x86)
 i přesné zbývající importy klientů s opravenými hlavičkami prošly.
 Nativní Clang vyžaduje nové CI; cílový kód ani stav ověření běhu
 na cíli se nezměnily.
+
+[CI nativního Clangu #28](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51887879726)
+prošlo všech 42 markerů, včetně obou kompletních archivů libm,
+čtyř produkčních kompresních archivů a jejich linkovaných klientů.
+
+Další etapa používá existující produkční NBMake recepty Expat (tři
+členy) a libintl (sedm členů) pro oba modely x86. Kontroluje jedinečné
+manifesty, původ nativního kompilátoru, ELF třídu/stroj a bajtovou shodu
+každého archivního členu a skutečné typované klienty běžných XML
+callbacků a textových domén. Linkování používá ověřené archivy string
+a compiler-rt; aritmetická závislost 32bitového Expat se uzavře,
+zbývající importy libc jsou výslovně kontrolovány, včetně vynechání
+knihoven. Osm hostitelských kontrol GCC se skutečnými produkčními
+recepty prošlo. Nativní Clang a běh na cíli jsou oddělené etapy;
+nejde o kompletní nativní runtime ani vydání.

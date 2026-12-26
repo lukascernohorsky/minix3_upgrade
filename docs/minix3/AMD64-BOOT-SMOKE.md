@@ -1340,3 +1340,19 @@ host-model production NBMake archives (15 zlib and 7 bzip2 members
 per x86 model), and their exact residual client imports, passed with
 the corrected header view. A new native Clang run is required; no
 target code or native execution claim has changed.
+
+[Native Clang CI #28](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51887879726)
+passed all 42 required markers including both full libm archives and all
+four production compression archives and demand-linked clients.
+
+The next stage uses the existing production Expat (three members) and
+libintl (seven members) NBMake recipes for each x86 model. It checks the
+unique manifests, native compiler provenance, every archive member's
+ELF class/machine and byte identity, and real typed ordinary XML
+incremental callback and text-domain clients. Links use the previously
+qualified string and compiler-rt archives; the arithmetic dependency of
+32-bit Expat closes, while the actual residual libc imports remain
+explicitly checked, including the missing-library controls. The eight
+host-model GCC checks passed using the actual production archive recipes.
+The native Clang run and target execution remain separate; this is not
+a complete native runtime or release.

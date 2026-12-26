@@ -30,6 +30,7 @@ run releasetools/test_x86_native_time_manifest.sh "$nbmake" "$work/runtime" "$wo
 run releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
 run releasetools/test_x86_native_libm_archive.sh "$nbmake" "$work/runtime" "$work/numeric"
 run releasetools/test_x86_native_compression_archives.sh "$nbmake" "$work/string"
+run releasetools/test_x86_native_text_archives.sh "$nbmake" "$work/string" "$work/runtime"
 cat "$log"
 for bits in 32 64; do
     for component in 'arithmetic and stdlib archives' 'narrow and wide string archive' \
@@ -61,6 +62,14 @@ for bits in 32 64; do
             test "$(grep -Fxc "$marker" "$log")" -eq 1
         done
     done
+    for lib in expat intl; do
+        case "$lib" in expat) n=3;; intl) n=7;; esac
+        for marker in \
+            "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production lib$lib archive ($n objects)" \
+            "PASS: actual MINIX Clang + MINIX binutils ELF$bits lib$lib demand client resolves public providers; exact residual imports and missing-library control verified"; do
+            test "$(grep -Fxc "$marker" "$log")" -eq 1
+        done
+    done
 done
 # No host-ABI execution is allowed in this target-only lane.
 if grep -F 'PASS: host-ABI' "$log"; then
@@ -71,4 +80,4 @@ if grep -F 'PASS: host-ABI' "$log"; then
 fi
 # Every archive has an exact checked manifest and target ELF model.
 echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
-echo 'PASS: all forty-two native production component, dependency-link, SDK, full libm and compression qualification markers (715 component objects plus two 317-member libm and four compression archives)'
+echo 'PASS: all fifty native production component, dependency-link, SDK, full libm, compression and text library qualification markers (715 component objects plus two 317-member libm, four compression and four text archives)'
