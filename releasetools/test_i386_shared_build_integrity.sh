@@ -53,6 +53,34 @@ nm -u -P "$work/context.o" > "$work/imports"
 awk '$1 == "makecontext" && $2 == "U" {found=1} END {exit !found}' "$work/imports"
 echo "PASS: real i386 MINIX makecontext prototype with strict diagnostics (compile-only)"
 
+# Compile the actual DDEKit call expression against the public declaration.
+# Keep the fixture limited to the types needed by that expression; target
+# context creation and scheduling are not exercised by this host-side gate.
+ddekit_call=$(grep -F 'makecontext(&th->ctx,' "$root/minix/lib/libddekit/src/thread.c")
+test "$(printf '%s\n' "$ddekit_call" | wc -l)" -eq 1
+{
+    cat <<'C'
+#include <ucontext.h>
+typedef struct { ucontext_t ctx; } ddekit_thread_t;
+static void _ddekit_thread_start(ddekit_thread_t *th) { (void)th; }
+void f(ddekit_thread_t *);
+void f(ddekit_thread_t *th)
+{
+C
+    printf '%s\n' "$ddekit_call"
+    printf '}\n'
+} > "$work/ddekit-context.c"
+"$cc" -m32 -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+    -nostdinc "-I$work/inc" "-I$root/include" "-I$root/sys" -isystem "$builtin" \
+    -std=gnu99 -Wall -Wextra -Wstrict-prototypes -Werror \
+    -c "$work/ddekit-context.c" -o "$work/ddekit-context.o"
+readelf -h "$work/ddekit-context.o" > "$work/ddekit-elf"
+grep -Eq 'Class:[[:space:]]+ELF32$' "$work/ddekit-elf"
+grep -Eq 'Machine:[[:space:]]+Intel 80386$' "$work/ddekit-elf"
+nm -u -P "$work/ddekit-context.o" > "$work/ddekit-imports"
+awk '$1 == "makecontext" && $2 == "U" {found=1} END {exit !found}' "$work/ddekit-imports"
+echo "PASS: actual DDEKit variadic makecontext call with strict diagnostics (compile-only)"
+
 mkdir "$work/src" "$work/obj"
 cat > "$work/src/Makefile" <<'MAKE'
 LIB=toy
