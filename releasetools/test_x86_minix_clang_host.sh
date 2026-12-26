@@ -145,12 +145,6 @@ C
     # compiler and matching MINIX binutils. The arithmetic script retains
     # its independent hand-compiled checks; run it only once per mode.
     if [ -n "${X86_BINUTILS32:-}" ] && [ -n "${X86_BINUTILS64:-}" ]; then
-        X86_NATIVE_NBMAKE_ARCHIVES=yes X86_TARGET_CLANG="$compiler" \
-            X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
-            sh "$root/releasetools/test_x86_native_csu_build.sh" "$nbmake"
-        X86_NATIVE_NBMAKE_ARCHIVES=yes X86_TARGET_CLANG="$compiler" \
-            X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \
-            sh "$root/releasetools/test_x86_native_install_headers.sh" "$nbmake"
         production_log="$work/production-native-archives.log"
         if ! X86_NATIVE_NBMAKE_ARCHIVES=yes X86_TARGET_CLANG="$compiler" \
             X86_TARGET_BUILTIN_INC="$root/external/bsd/llvm/dist/clang/lib/Headers" \

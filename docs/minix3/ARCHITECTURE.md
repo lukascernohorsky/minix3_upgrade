@@ -769,3 +769,28 @@ mthread_thread_init and mthread_thread_reset. Neither diagnostic was
 suppressed. Native thread stack/context support and the system interface
 must be completed and independently qualified before attempting a full
 library or release build. No i386 thread behavior was changed.
+
+### Joined qualification SDK
+
+The native and host-model archive lanes now build the production CSU
+objects and installed public-header subset in the same disposable stage
+as the checked component libraries. The integration stage joins eight
+start objects, the eight separate qualified component/runtime archives
+and the rounding object with the header subset for each architecture,
+physically moves it, and compares all files and symbolic links to the
+actual inputs. No archive is renamed to libc.a, and no source-tree
+include fallback is used by the staged client.
+
+The same ordinary typed client first links without target OS imports
+against the demand-loaded component libraries. A second relocatable
+link adds the real startup objects in their production order and
+verifies the startup entry symbols, Minix identification note and
+resolved main. The required unresolved references to _libc_init,
+_exit, exit and atexit remain visible. In the host-model lane there
+are also linker-provided array/symbol references and optional weak
+references; these are not a count of missing native OS services.
+
+The fresh host-model NBMake cycle passes all earlier 32 archive markers
+and the six new CSU/header/joined SDK markers, for both models. Native
+Clang validation is separate. This proves integration of the staged
+components, not a finished libc, full userland link, or native boot.

@@ -31,6 +31,8 @@ exec readlink "$3"
 STAT
 chmod +x "$work/stat-link"
 owner=$(id -un); group=$(id -gn)
+export_dir=${X86_HEADERS_EXPORT_DIR:-}
+if [ -n "$export_dir" ]; then mkdir "$export_dir"; export_dir=$(cd "$export_dir" && pwd -P); fi
 for bits in 32 64; do
     case "$bits" in
       32) machine=i386; arch=i386; machdesc='Intel 80386';;
@@ -142,5 +144,12 @@ CLIENT
     ' "$work/elf"
     "${NM:-nm}" -u -P "$work/client.$bits.o" > "$work/imports"
     awk '$1=="strlcpy" && $2=="U"{ok=1} END{exit !ok}' "$work/imports"
+    if [ -n "$export_dir" ]; then
+        mv "$inc" "$export_dir/ELF$bits"
+        test ! -e "$inc"
+    fi
     echo "PASS: $label ELF$bits ordinary client from actual installed public header subset (no source fallback)"
 done
+if [ -n "$export_dir" ] && [ "$native_archive" = yes ]; then
+    x86_archive_identity > "$export_dir/native-toolchain"
+fi

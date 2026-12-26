@@ -39,6 +39,15 @@ if ! sh releasetools/test_x86_native_time_manifest.sh "$nbmake" "$work/runtime" 
     cat "$log"
     exit 1
 fi
+if ! X86_CSU_EXPORT_DIR="$work/csu" sh releasetools/test_x86_native_csu_build.sh "$nbmake" --host-check >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! X86_HEADERS_EXPORT_DIR="$work/headers" sh releasetools/test_x86_native_install_headers.sh "$nbmake" --host-check >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_staged_sdk.sh "$work/headers" "$work/csu" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil" >> "$log" 2>&1; then
     cat "$log"
     exit 1
@@ -82,5 +91,13 @@ do
         printf 'Missing or repeated qualification marker: %s\n' "$marker" >&2
         exit 1
     }
+done
+for bits in 32 64; do
+    for marker in \
+        "PASS: host-model GCC ELF$bits complete production CSU all (8 objects; unresolved profiling imports retained)" \
+        "PASS: host-model GCC ELF$bits ordinary client from actual installed public header subset (no source fallback)" \
+        "PASS: host-model GCC ELF$bits relocated staged SDK, actual startup and component libraries (OS imports retained)"; do
+        test "$(grep -Fxc "$marker" "$log")" -eq 1
+    done
 done
 echo 'PASS: all thirty-two production host archive qualification markers'

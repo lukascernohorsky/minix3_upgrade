@@ -21,6 +21,8 @@ else
     [ "$native_archive" = yes ] || exit 2
     label='actual MINIX Clang + MINIX binutils'
 fi
+export_dir=${X86_CSU_EXPORT_DIR:-}
+if [ -n "$export_dir" ]; then mkdir "$export_dir"; export_dir=$(cd "$export_dir" && pwd -P); fi
 printf '%s\n' crt0.o gcrt0.o crti.o crtn.o crtbegin.o crtend.o sysident.o crtbeginS.o > "$work/manifest"
 sort "$work/manifest" > "$work/expected"
 for bits in 32 64; do
@@ -109,5 +111,15 @@ for bits in 32 64; do
     done
     "${READELF:-readelf}" -n "$obj/sysident.o" > "$work/notes"
     grep -Eq 'Minix[[:space:]]+0x00000004[[:space:]]+NT_VERSION' "$work/notes"
+    if [ -n "$export_dir" ]; then
+        mkdir "$export_dir/ELF$bits"
+        while IFS= read -r name; do
+            cp "$obj/$name" "$export_dir/ELF$bits/$name"
+            cmp "$obj/$name" "$export_dir/ELF$bits/$name"
+        done < "$work/manifest"
+    fi
     echo "PASS: $label ELF$bits complete production CSU all (8 objects; unresolved profiling imports retained)"
 done
+if [ -n "$export_dir" ] && [ "$native_archive" = yes ]; then
+    x86_archive_identity > "$export_dir/native-toolchain"
+fi

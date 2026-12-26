@@ -788,3 +788,27 @@ došlo na explicitní chybu Unsupported platform v mthread_thread_init
 a mthread_thread_reset. Diagnostiky nebyly potlačeny. Před plným
 sestavením zbývá dokončit nativní správu kontextu vláken a systémové
 rozhraní a provést samostatnou kvalifikaci. Chování i386 se nezměnilo.
+
+### Spojený kvalifikační SDK
+
+Nativní a hostitelské testy archivů nyní ve stejném dočasném sestavení
+vyrobí CSU objekty, instalované veřejné hlavičky a ověřené komponenty
+knihoven. Pro každou architekturu spojí osm startovacích objektů,
+osm oddělených komponentových/runtime archivů a objekt pro
+zaokrouhlování s instalovanými hlavičkami. Celý celek fyzicky přesune
+a porovná obsah souborů i symbolické odkazy se vstupy. Žádný archiv
+se nepřejmenovává na libc.a; klient nepoužívá fallback hlaviček ze
+zdrojového stromu.
+
+Typovaný běžný klient se nejprve relokovatelně propojí s komponentami
+bez nevyřešených systémových importů. Druhé relokovatelné linkování
+přidá skutečné startovací objekty v produkčním pořadí a ověří
+startovací symboly, Minix identifikační note i vyřešení main.
+Nezbytné nevyřešené odkazy _libc_init, _exit, exit a atexit
+zůstávají viditelné. Další odkazy na linkerové symboly a volitelné
+weak symboly nejsou počtem chybějících systémových volání.
+
+Čerstvý lokální cyklus NBMake prošel 32 původních kontrol archivů
+a šest nových kontrol CSU, instalace hlaviček a společného SDK.
+Nativní Clang ověřujeme zvlášť. Jde o propojení skutečných
+komponent, nikoli celou libc, kompletní nativní userland nebo boot.
