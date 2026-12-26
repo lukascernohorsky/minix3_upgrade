@@ -76,3 +76,19 @@ prošlo pěti kontrolami integrity i všemi 19 úlohami plného CI i386,
 včetně bootu, instalace a finálního balení na commitu
 `0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
 Nativní FreeBSD 15.2-RELEASE a fyzické Eee PC vyžadují samostatnou kvalifikaci.
+
+## Přenositelné deklarace libsys
+
+Deklarace parseru prostředí a celočíselné odmocniny jsou nově také
+v samostatné veřejné hlavičce bez závislosti na IPC. Stávající volající
+i386 zahrnující `minix/sysutil.h` mají stejné rozhraní; hlavička je
+uvedena ve skutečném produkčním instalačním manifestu. Hostitelský
+překlad produkčním NBMake proti přesnému zdroji stable #115 potvrdil
+shodný i386 strojový kód i relokace před změnou a po ní pro oba
+objekty `env_parse.o` a `sqrt_approx.o`.
+
+`sh releasetools/test_i386_libsys_helpers.sh /cesta/k/nbmake` přeloží
+oba skutečné produkční objekty, ověří manifest hlaviček i objektů,
+původní typované odkazy veřejného API a zachování importů původního
+poskytovatele prostředí. Nejde o spuštění cílového systému. Plné
+ověření nového kandidáta release i386 zůstává samostatné.

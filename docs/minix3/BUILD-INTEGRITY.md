@@ -77,3 +77,19 @@ passed the five focused checks and all 19 full i386 jobs, including
 boot, installation and final image packaging, at
 `0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
 Native FreeBSD 15.2-RELEASE and physical Eee PC qualification remain separate.
+
+## Portable libsys declarations
+
+The environment parser and integer square-root declarations now also
+reside in an IPC-independent public header. Existing i386 callers
+including `minix/sysutil.h` retain the same interface, and the header
+is listed in the actual production install manifest. Against the exact
+stable #115 source, host-model production NBMake compilation confirmed
+identical i386 machine code and relocation records before and after the
+change for both `env_parse.o` and `sqrt_approx.o`.
+
+`sh releasetools/test_i386_libsys_helpers.sh /path/to/nbmake` compiles
+the actual two i386 production objects, checks the real header/object
+manifest and legacy typed function references, and requires the original
+environment-provider imports. No target execution is claimed. Full i386
+release qualification of this new candidate remains separate.

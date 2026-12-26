@@ -1,7 +1,8 @@
-#include "sysutil.h"
+#include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <minix/param.h>
+#include <minix/utility_helpers.h>
 
 
 /*=========================================================================*
