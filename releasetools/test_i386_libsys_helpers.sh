@@ -94,3 +94,15 @@ for sym in sqrt_approx env_parse; do
     awk -v sym="$sym" '$1==sym && $2=="U"{ok=1} END{exit !ok}' "$work/imports"
 done
 echo 'PASS: actual i386 production env_parse and sqrt_approx objects, installed header manifest and legacy public API (compile-only)'
+# The same inherited request-number regression is used by the native
+# x86 compiler lanes; this compile-only i386 check uses source headers.
+. "$root/releasetools/x86-ioctl-header-cases.sh"
+ioctl_compile()
+{
+    "$cc" -m32 -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE \
+        -nostdinc "-I$work/inc" "-I$root/minix/include" "-I$root/include" "-I$root/sys" \
+        "-I$root/common/include" -isystem "$builtin" -std=gnu99 -Wall -Wextra -Werror \
+        -fsyntax-only "$1"
+}
+x86_ioctl_header_cases
+echo 'PASS: i386 eight inherited ioctl header orders preserve request values (strict compile-only)'

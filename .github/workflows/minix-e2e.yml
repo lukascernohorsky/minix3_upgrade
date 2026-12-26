@@ -356,6 +356,8 @@ jobs:
           test -x "$nbmake"
           CC=cc sh releasetools/test_i386_shared_build_integrity.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-shared-build-integrity.log"
           CC=cc sh releasetools/test_i386_libsys_helpers.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-libsys-helpers.log"
+          sh releasetools/test_x86_service_build_graph.sh "$nbmake" i386 2>&1 | tee "$RUNNER_TEMP/minix-results/01-shared-build-graph.log"
+          sh releasetools/test_i386_curses_fileio.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-curses-fileio.log"
       - name: Save successfully built toolchain before boot tests
         if: ${{ env.CLEAN_BUILD != 'true' && steps.image-cache-check.outputs.reused != 'true' && steps.tools-cache.outputs.cache-hit != 'true' && steps.build-tools.outputs.reused == 'false' }}
         uses: actions/cache/save@v4

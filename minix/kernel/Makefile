@@ -18,6 +18,7 @@ SRCS+=	clock.c cpulocals.c interrupt.c main.c proc.c system.c \
 LDADD+=	-ltimers -lsys -lexec 
 
 LINKERSCRIPT= ${.CURDIR}/arch/${MACHINE_ARCH}/kernel.lds
+DPADD+=	${LIBTIMERS} ${LIBEXEC} ${LINKERSCRIPT}
 
 .if ${HAVE_GOLD:U} != ""
 CFLAGS+= -fno-common

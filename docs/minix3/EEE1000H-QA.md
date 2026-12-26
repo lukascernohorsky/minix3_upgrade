@@ -3,9 +3,9 @@
 **English** | [Čeština](EEE1000H-QA.cs.md)
 
 Status: **NOT RUN on physical hardware**. Reference is the stable i386
-[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
-(19/19), commit `0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
-Use the [BIOS USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161/artifacts/17906650827),
+[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+(19/19), commit `d09b02788905222dfb03b734664ea35222aa2b03`.
+Use the [BIOS USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036/artifacts/17916701133),
 not the x64 UEFI image. It passed the emulated Atom N270/2 GiB profile;
 this does not qualify actual hardware. Download before its GitHub expiry
 or use a newer verified stable artifact.
@@ -60,10 +60,10 @@ SSD, not the USB or RAM-root. Only on the newly installed dedicated disk,
 create a new unique QA directory (stop if it already exists):
 
 ```sh
-mkdir /home/minix-qa-115 &&
-printf '%s\n' 'MINIX Eee QA #115' > /home/minix-qa-115/marker &&
-cat /home/minix-qa-115/marker &&
-cksum /home/minix-qa-115/marker &&
+mkdir /home/minix-qa-117 &&
+printf '%s\n' 'MINIX Eee QA #117' > /home/minix-qa-117/marker &&
+cat /home/minix-qa-117/marker &&
+cksum /home/minix-qa-117/marker &&
 sync
 ```
 

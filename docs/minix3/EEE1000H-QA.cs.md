@@ -3,9 +3,9 @@
 [English](EEE1000H-QA.md) | **Čeština**
 
 Stav: **TEST NA FYZICKÉM STROJI ZATÍM NEPROBĚHL**. Referenční stable i386:
-[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
-(19/19), commit `0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
-Použij [BIOS USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161/artifacts/17906650827),
+[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+(19/19), commit `d09b02788905222dfb03b734664ea35222aa2b03`.
+Použij [BIOS USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036/artifacts/17916701133),
 nikoli x64 UEFI. Profil Atom N270/2 GiB prošel emulací; skutečný
 hardware tím ověřen není. Stáhni artefakt před expirací na GitHubu nebo
 použij novější ověřený stable obraz.
@@ -57,10 +57,10 @@ nebo RAM-rootu. Jen na nově instalovaném samostatném SSD vytvoř novou
 QA složku (pokud už existuje, skonči):
 
 ```sh
-mkdir /home/minix-qa-115 &&
-printf '%s\n' 'MINIX Eee QA #115' > /home/minix-qa-115/marker &&
-cat /home/minix-qa-115/marker &&
-cksum /home/minix-qa-115/marker &&
+mkdir /home/minix-qa-117 &&
+printf '%s\n' 'MINIX Eee QA #117' > /home/minix-qa-117/marker &&
+cat /home/minix-qa-117/marker &&
+cksum /home/minix-qa-117/marker &&
 sync
 ```
 

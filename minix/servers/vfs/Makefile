@@ -21,7 +21,7 @@ CWARNFLAGS.gcc+=	-Wno-maybe-uninitialized
 .endif # defined(__MINIX)
 
 CFLAGS+= -Wall -Wextra -Wno-sign-compare -Werror
-DPADD+=	${LIBSYS} ${LIBTIMERS} ${LIBEXEC}
+DPADD+=	${LIBSYS} ${LIBTIMERS} ${LIBEXEC} ${LIBMTHREAD}
 LDADD+=	-lsys -ltimers -lexec -lmthread
 
 .include <minix.service.mk>
