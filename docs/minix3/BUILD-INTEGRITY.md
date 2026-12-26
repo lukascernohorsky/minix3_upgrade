@@ -450,3 +450,15 @@ host test round-trips valid state plus actual process snapshot status
 and endpoint precedence. The SDK inventory is 707/656 +18 aliases.
 Native kernel linking, TSS/IDT initialization, XSAVE, scheduler activation,
 page table switching, IPC dispatch and full boot remain unqualified.
+
+Native Clang #56 exposed the original clock_time.c comparison of a
+32-bit clock rate with a 64-bit LONG_MAX-derived constant. Native
+clock_t and rate can both remain 32-bit; the earlier multiplication
+could wrap. LP64 now widens before multiplying, retains the historical
+25-microsecond rounding and handles the whole uint32_t rate range.
+The legacy expression and fallback are unchanged. The actual function
+is tested with normal and maximum rates. Ahead of the costly MINIX
+toolchain build, the workflow additionally compiles the full actual
+libsys graph using installed SDKs and system Clang 19 with focused
+format, tautological and pointer-width error diagnostics. The real
+MINIX-target Clang gate remains mandatory with its strict warnings.

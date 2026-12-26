@@ -384,3 +384,12 @@ spouštění cílového programu. Skutečné FXSAVE64/FXRSTOR64 se překládají
 a hostitelský test ověřuje běžný stav i prioritu endpointu procesu.
 SDK 707/656 +18 odkazů. Link nativního jádra, TSS/IDT, XSAVE, plánovač,
 přepínání stránek, IPC dispatch a boot ještě nejsou kvalifikované.
+
+Nativní Clang #56 odhalil chybu původního clock_time.c: porovnání
+32bitové frekvence s mezí z 64bitového LONG_MAX bylo vždy pravdivé a
+následný součin mohl přetéct. LP64 nyní rozšiřuje před násobením,
+zachovává 25us zaokrouhlení a celý rozsah uint32_t. Původní i386
+výpočet zůstává. Zkouška používá skutečnou funkci i krajní frekvence.
+Před nákladným sestavením cílového Clangu běží navíc rychlý překlad
+celého skutečného libsys systémovým Clangem 19 nad instalovaným SDK;
+původní přísná nativní kvalifikace zůstává povinná.

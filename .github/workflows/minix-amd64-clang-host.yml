@@ -40,8 +40,8 @@ jobs:
           set -eu
           test -s /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
-          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends lld-19 llvm-19 bison flex m4
-          dpkg-query -W lld-19 llvm-19 bison flex m4
+          sudo apt-get -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 install -y --no-install-recommends clang-19 lld-19 llvm-19 bison flex m4
+          dpkg-query -W clang-19 lld-19 llvm-19 bison flex m4
           for tool in ld.lld llvm-ar llvm-ranlib llvm-readobj llvm-nm llvm-objcopy llvm-strip llvm-objdump; do
             test -x "/usr/lib/llvm-19/bin/$tool"
           done
@@ -56,6 +56,19 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           sh releasetools/test_x86_native_arch_headers.sh "$RUNNER_TEMP/minix-nbmake/nbmake"
           sh releasetools/test_native_host_compat.sh "$RUNNER_TEMP/minix-nbmake/nbmake"
+      - name: Preflight actual complete libsys with host Clang 19
+        shell: sh
+        run: |
+          set -eu
+          # Fast focused warnings on the actual staged headers; the real
+          # MINIX-target Clang build below remains mandatory and strict.
+          for payload in 56 120; do
+            sdk="$RUNNER_TEMP/host-clang-headers-$payload"
+            X86_IPC_PAYLOAD=$payload X86_HEADERS_EXPORT_DIR="$sdk" \
+              sh releasetools/test_x86_native_install_headers.sh "$RUNNER_TEMP/minix-nbmake/nbmake" --host-check
+            CC=clang-19 X86_HOST_CLANG_PREFLIGHT=yes X86_IPC_PAYLOAD=$payload \
+              sh releasetools/test_x86_native_libsys_components.sh "$RUNNER_TEMP/minix-nbmake/nbmake" "$sdk"
+          done
       - name: Build the verified MINIX-target Binutils pair
         shell: sh
         run: |

@@ -13,7 +13,19 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
 x86_archive_mode
-if [ "$native_archive" = yes ]; then label='actual MINIX Clang'; else label='host-model GCC'; fi
+strict_flags="-Wformat -Werror"
+if [ "$native_archive" = yes ]; then
+    label='actual MINIX Clang'
+    test "${X86_HOST_CLANG_PREFLIGHT:-no}" = no
+else
+    label='host-model GCC'
+    if [ "${X86_HOST_CLANG_PREFLIGHT:-no}" = yes ]; then
+        "${CC:-cc}" --version > "$work/compiler-version"
+        grep -i clang "$work/compiler-version" >/dev/null
+        label='host-model Clang preflight'
+        strict_flags="-Wformat -Werror=format -Werror=tautological-constant-out-of-range-compare -Werror=pointer-to-int-cast"
+    fi
+fi
 x86_archive_check_input "$headers"
 dir=minix/lib/libsys
 for bits in 32 64; do
@@ -45,7 +57,7 @@ for bits in 32 64; do
         if x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -D_SYSTEM \
             -DCONFIG_SMP -DCONFIG_MAX_CPUS=8 -DUSE_COVERAGE -DUSE_LIVEUPDATE -DUSE_SYSDEBUG \
             -nostdinc -I"$inc" -isystem "$builtin" -ffreestanding -fno-builtin \
-            -std=gnu99 -Wformat -Werror -Iminix -Ilib/libc/include -I"$dir" \
+            -std=gnu99 $strict_flags -Iminix -Ilib/libc/include -I"$dir" \
             -c "$src" -o "$obj" > "$work/compile" 2>&1; then
             "${READELF:-readelf}" -h "$obj" > "$work/elf"
             grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"

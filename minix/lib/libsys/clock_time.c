@@ -33,11 +33,19 @@ clock_time(struct timespec *tv)
 		 * We do not want to overflow, and system_hz can be as high as
 		 * 50kHz.
 		 */
+#if defined(__LP64__)
+		/* clock_t and system_hz can both remain 32-bit on LP64.
+		 * Widen before multiplying, keeping the historical 25us
+		 * rounding. Every uint32_t rate fits this 64-bit product. */
+		tv->tv_nsec = (long)((uint64_t)(realtime % system_hz) *
+		    40000 / system_hz * 25000);
+#else
 		if (system_hz < LONG_MAX / 40000)
 			tv->tv_nsec = (realtime % system_hz) * 40000 /
 			    system_hz * 25000;
 		else
 			tv->tv_nsec = 0;	/* bad, but what's better? */
+#endif
 	}
 
 	return sec;
