@@ -57,6 +57,10 @@ for bits in 32 64; do
       64) machine=amd64; arch=x86_64; machdesc='Advanced Micro Devices X86-64'; emulation=elf_x86_64;;
     esac
     x86_archive_model
+    # Ordinary userland programs use hosted C, unlike bare archive
+    # fixtures. Keep compiler diagnostics and verify the actual mode.
+    x86_archive_compile -fno-builtin -dM -E -x c /dev/null > "$work/hosted-macros"
+    grep -Fx "#define __STDC_HOSTED__ 1" "$work/hosted-macros"
     if [ "$native_archive" = yes ]; then active_cc=clang; else active_cc=gcc; fi
     sh releasetools/prepare_x86_model_headers.sh "$bits" "$work/inc$bits"
     core='__cleanup __errno __fstat50 __sysconf _isatty _lseek _read abort close environ free getenv malloc realloc write'
@@ -77,7 +81,7 @@ for bits in 32 64; do
         {
             MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" \
                 CPPFLAGS="-I$work/inc$bits -I$root/minix/include -I$root/include -I$root/sys -isystem $builtin" \
-                CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Werror -O2" \
+                CFLAGS="$model_flags -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Werror -O2" \
                 "$nbmake" -m "$root/share/mk" -C "$root/$dir" \
                 MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
                 _SRC_TOP_OBJ_="$obj" USETOOLS=no MKUNPRIVED=yes CC="$model_cc" \
@@ -87,6 +91,8 @@ for bits in 32 64; do
         test "$(progmake -V '${SRCS}')" = "$prog.c"
         test "$(progmake -V '${OBJS}')" = "$prog.o"
         test "$(progmake -V USE_SSP)" = no
+        # Do not silently reintroduce a freestanding override in NBMake.
+        case " $(progmake -V '${CFLAGS}') " in *" -ffreestanding "*) exit 1;; esac
         if ! progmake "$prog.o" > "$work/compile.log" 2>&1; then cat "$work/compile.log"; exit 1; fi
         x86_archive_check_compiles "$work/compile.log" 1
         elf_model "$obj/$prog.o"

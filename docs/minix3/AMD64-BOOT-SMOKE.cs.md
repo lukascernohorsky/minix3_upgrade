@@ -1289,3 +1289,12 @@ porovnání ukazatele s NULL a délky řetězců mají typ size_t místo int.
 Osm objektových/linkovacích kontrol hostitelského GCC a sedm
 funkčních případů basename s hostitelskou libc prošlo. Nejde o
 hotové cílové binárky, nativní spuštění ani úplný release.
+
+[Nativní Clang CI #30](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51899866764)
+prošel předchozí etapy knihoven, ale odmítl main programu echo kvůli
+-Wmissing-prototypes. Nová kontrola programů chybně použila freestanding
+C místo hosted C produkčního userlandu. Opravený předpis zachovává
+přísné diagnostiky a -fno-builtin, ověřuje __STDC_HOSTED__ a skutečně
+vyhodnocené příznaky NBMake. Osm objektových/linkovacích kontrol GCC
+a sedm hostitelských případů basename nadále prochází. Nativní Clang
+ještě čeká na ověření.

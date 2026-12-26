@@ -1372,3 +1372,12 @@ character constant comparison and narrowing to int. The eight GCC
 host-model production object/link checks and seven ordinary basename
 host-libc suffix/argument cases passed. This is not a complete target
 executable, native execution or full release.
+
+[Native Clang CI #30](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51899866764)
+passed the preceding library stages but rejected echo's main with
+-Wmissing-prototypes. The new ordinary-program probe incorrectly
+requested freestanding C, unlike the production userland build.
+The corrected recipe retains strict diagnostics and -fno-builtin but
+uses hosted C and checks __STDC_HOSTED__ and the evaluated NBMake flags.
+All eight GCC host-model object/link checks and seven basename host
+cases still pass; native Clang qualification is pending.
