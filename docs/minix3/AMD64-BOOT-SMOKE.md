@@ -1356,3 +1356,19 @@ explicitly checked, including the missing-library controls. The eight
 host-model GCC checks passed using the actual production archive recipes.
 The native Clang run and target execution remain separate; this is not
 a complete native runtime or release.
+
+[Native Clang CI #29](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51894535697)
+passed all 50 markers, with all four real Expat/libintl archives and
+typed demand-linked clients including missing-library controls.
+
+The next stage uses the actual production bsd.prog.mk Makefiles for
+echo, basename, dirname and yes in both x86 models. It builds their
+eight ELF relocatable objects, checks the exact source and object
+manifest, direct imports, resolved public component providers and
+remaining mandatory/weak imports, and repeats the link without those
+components as a negative control. The ordinary basename source uses
+a NULL pointer comparison and size_t string lengths rather than a
+character constant comparison and narrowing to int. The eight GCC
+host-model production object/link checks and seven ordinary basename
+host-libc suffix/argument cases passed. This is not a complete target
+executable, native execution or full release.

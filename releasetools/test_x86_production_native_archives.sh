@@ -31,6 +31,7 @@ run releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/string"
 run releasetools/test_x86_native_libm_archive.sh "$nbmake" "$work/runtime" "$work/numeric"
 run releasetools/test_x86_native_compression_archives.sh "$nbmake" "$work/string"
 run releasetools/test_x86_native_text_archives.sh "$nbmake" "$work/string" "$work/runtime"
+run releasetools/test_x86_native_ordinary_programs.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
 cat "$log"
 for bits in 32 64; do
     for component in 'arithmetic and stdlib archives' 'narrow and wide string archive' \
@@ -62,6 +63,10 @@ for bits in 32 64; do
             test "$(grep -Fxc "$marker" "$log")" -eq 1
         done
     done
+    for prog in echo basename dirname yes; do
+        marker="PASS: actual MINIX Clang + MINIX binutils ELF$bits production $prog object and component link (exact remaining imports and omitted-component control)"
+        test "$(grep -Fxc "$marker" "$log")" -eq 1
+    done
     for lib in expat intl; do
         case "$lib" in expat) n=3;; intl) n=7;; esac
         for marker in \
@@ -80,4 +85,4 @@ if grep -F 'PASS: host-ABI' "$log"; then
 fi
 # Every archive has an exact checked manifest and target ELF model.
 echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
-echo 'PASS: all fifty native production component, dependency-link, SDK, full libm, compression and text library qualification markers (715 component objects plus two 317-member libm, four compression and four text archives)'
+echo 'PASS: all fifty-eight native production component, dependency-link, SDK, full libm, compression, text library and ordinary program qualification markers (715 component objects plus two 317-member libm, four compression and four text archives plus eight userland objects)'

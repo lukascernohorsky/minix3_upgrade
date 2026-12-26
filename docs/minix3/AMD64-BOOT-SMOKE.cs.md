@@ -1275,3 +1275,17 @@ zbývající importy libc jsou výslovně kontrolovány, včetně vynechání
 knihoven. Osm hostitelských kontrol GCC se skutečnými produkčními
 recepty prošlo. Nativní Clang a běh na cíli jsou oddělené etapy;
 nejde o kompletní nativní runtime ani vydání.
+
+[Nativní Clang CI #29](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51894535697)
+prošel všech 50 kontrol, včetně čtyř produkčních archivů Expat/libintl,
+skutečných typovaných klientů a kontrol při vynechání knihoven.
+
+Další etapa používá skutečné produkční Makefile s bsd.prog.mk pro
+echo, basename, dirname a yes u obou modelů x86. Sestavuje osm ELF
+relokovatelných objektů, ověřuje přesné zdroje, přímé importy,
+skutečně nalezené komponenty a zbývající povinné i slabé importy,
+včetně negativního linku bez komponent. V basename je opraveno
+porovnání ukazatele s NULL a délky řetězců mají typ size_t místo int.
+Osm objektových/linkovacích kontrol hostitelského GCC a sedm
+funkčních případů basename s hostitelskou libc prošlo. Nejde o
+hotové cílové binárky, nativní spuštění ani úplný release.
