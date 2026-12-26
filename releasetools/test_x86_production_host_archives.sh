@@ -121,8 +121,8 @@ test "$(grep -Fxc 'PASS: host-model GCC actual i386 kernel process-offset genera
 test "$(grep -Fxc 'PASS: host-ABI ELF64 actual 64-byte message and asynchronous-entry byte preservation' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 actual 128-byte message and asynchronous-entry byte preservation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC actual independent 56/120 AMD64 SDKs, wrong SDK rejection and unchanged i386 profile' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 42/47 objects; 5 named native dependencies' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 42/47 objects; 5 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 44/47 objects; 3 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 44/47 objects; 3 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 complete actual installed IPC header, 128-byte message and checked typed capacity; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 eleven actual MINIX IPC consumer objects with real provider imports; no target execution' "$log")" -eq 1

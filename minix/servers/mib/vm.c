@@ -3,7 +3,8 @@
 #include "mib.h"
 
 #include <sys/resource.h>
-#include <uvm/uvm_extern.h>
+#include <uvm/uvm_exp_sysctl.h>
+#include <uvm/uvm_param.h>
 
 /*
  * Implementation of CTL_VM VM_LOADAVG.
@@ -97,10 +98,10 @@ mib_vm_uvmexp2(struct mib_call * call __unused,
 	 */
 	ues.pagesize = vsi.vsi_pagesize;
 	ues.pagemask = vsi.vsi_pagesize - 1;
-	for (shift = 0; shift < CHAR_BIT * sizeof(void *); shift++)
+	for (shift = 0; shift < CHAR_BIT * sizeof(vsi.vsi_pagesize); shift++)
 		if ((1U << shift) == vsi.vsi_pagesize)
 			break;
-	if (shift < CHAR_BIT * sizeof(void *))
+	if (shift < CHAR_BIT * sizeof(vsi.vsi_pagesize))
 		ues.pageshift = shift;
 	ues.npages = vsi.vsi_total;
 	ues.free = vsi.vsi_free;

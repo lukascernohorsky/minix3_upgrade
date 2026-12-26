@@ -3033,6 +3033,7 @@
 ./usr/include/uvm/uvm_aobj.h			comp-c-include
 ./usr/include/uvm/uvm_device.h			comp-c-include
 ./usr/include/uvm/uvm_extern.h			comp-c-include
+./usr/include/uvm/uvm_exp_sysctl.h		comp-c-include
 ./usr/include/uvm/uvm_fault.h			comp-c-include
 ./usr/include/uvm/uvm_fault_i.h			comp-c-include
 ./usr/include/uvm/uvm_glue.h			comp-c-include

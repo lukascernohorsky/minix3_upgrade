@@ -52,6 +52,12 @@ cat > "$work/representation.c" <<'C'
 #include <minix/service.h>
 #include <minix/boot_proc_count.h>
 #include <minix/fsdriver.h>
+#include <minix/mbr_partition.h>
+#include <uvm/uvm_exp_sysctl.h>
+_Static_assert(NR_PARTITIONS==4 && sizeof(struct part_entry)==16 &&
+    offsetof(struct part_entry, lowsec)==8, "unchanged common MBR layout");
+_Static_assert(sizeof(struct uvmexp_sysctl)==77*8 &&
+    offsetof(struct uvmexp_sysctl, ncolors)==76*8, "unchanged VM statistics ABI");
 #include "servers/vfs/exec_stack.h"
 _Static_assert(NR_BOOT_PROCS == NR_TASKS + LAST_SPECIAL_PROC_NR + 1,
     "common process-count formula unchanged");
@@ -100,9 +106,7 @@ for bits in 32 64; do
             case "$src" in
                 minix/servers/vfs/coredump.c) missing=stackframe.h;;
                 minix/servers/vfs/misc.c) missing=ptrace.h;;
-                minix/servers/mib/kern.c) missing=partition.h;;
                 minix/servers/mib/proc.c) missing=archtypes.h;;
-                minix/servers/mib/vm.c) missing=lock.h;;
             esac
             if [ -n "$missing" ]; then
                 test ! -e "$inc/machine/$missing" || {
@@ -116,14 +120,14 @@ for bits in 32 64; do
         obj="$work/$(printf '%s' "$src"|tr / _).$bits.o"
         x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
             -DCONFIG_SMP -DCONFIG_MAX_CPUS=8 "$@" -nostdinc -I"$inc" \
-            -isystem "$builtin" -ffreestanding -fno-builtin -std=gnu99 -Werror \
+            -isystem "$builtin" -ffreestanding -fno-builtin -std=gnu99 -Wformat -Werror \
             -Iminix -Ilib/libc/include -c "$src" -o "$obj"
         "${READELF:-readelf}" -h "$obj" > "$work/elf"
         grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
         grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
         count=$((count+1))
     done < "$work/sources"
-    case "$bits" in 32) test "$count:$blocked" = 47:0;; 64) test "$count:$blocked" = 42:5;; esac
+    case "$bits" in 32) test "$count:$blocked" = 47:0;; 64) test "$count:$blocked" = 44:3;; esac
     x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -nostdinc \
         -I"$inc" -isystem "$builtin" -ffreestanding -fno-builtin -std=gnu99 \
         -Wall -Wextra -Werror -Iminix -Ilib/libc/include \

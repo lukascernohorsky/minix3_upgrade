@@ -4,7 +4,7 @@
 
 #include <sys/svrctl.h>
 #include <minix/sysinfo.h>
-#include <machine/partition.h>
+#include <minix/mbr_partition.h>
 
 #include "servers/vfs/const.h"
 #include "servers/vfs/dmap.h"

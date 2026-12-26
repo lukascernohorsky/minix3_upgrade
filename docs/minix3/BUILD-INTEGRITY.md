@@ -366,3 +366,9 @@ named unresolved architecture prerequisites; the same native compiler is
 used for both configured IPC profiles. Host-only representation checks
 exercise the real VFS argument-offset helper and filesystem local data
 type without target service execution.
+
+The following shared MBR and UVM statistics header extraction preserves the
+exact original declarations, raises the installed SDK counts to 704
+ELF32/650 ELF64 plus 18 aliases and the AMD64 positive source inventory
+to 44/47. Both statistics and MBR record sizes are asserted in both
+profiles; the three remaining native dependencies are explicitly named.

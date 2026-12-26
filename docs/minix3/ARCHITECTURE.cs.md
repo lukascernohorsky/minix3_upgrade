@@ -901,3 +901,9 @@ a identifikace amd64/x86_64 v MIB. Test skutečných zdrojů kontroluje
 47/47 objektů i386 a 42/47 AMD64 v obou IPC profilech. Zbývá pět nativních
 závislostí hlaviček stackframe, ptrace, partition, archtypes a lock.
 Nejde dosud o slinkovaný a nastartovaný systém.
+
+Další společný krok sjednotil beze změny původní MBR datové rozložení
+i386/ARM a oddělil existující 77položkovou strukturu statistik UVM od
+hlaviček jádra. MIB kern.c a vm.c nyní projdou skutečným překladem AMD64.
+Výsledek je 44/47, zbývají coredump, VFS misc (ptrace) a MIB proc
+(nativní tvar procesu). Běh služeb ještě není kvalifikován.

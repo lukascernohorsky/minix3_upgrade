@@ -926,3 +926,14 @@ remaining native sources depend on actual machine stackframe, ptrace,
 partition, archtypes and lock headers; these are explicitly excluded until
 the corresponding implementation exists. This is not a service link or
 native boot qualification.
+
+The next shared-header step moves the byte-identical MBR partition layout
+used by i386 and ARM into one public header and makes the existing
+`uvmexp_sysctl` statistics-only type available separately from the UVM
+kernel interfaces. MIB no longer needs those unrelated architecture
+headers for partition count or VM statistics. The statistics structure's
+77 fixed-width fields and MBR entry layout are unchanged; the page-shift
+loop is bounded by the unsigned page-size operand width. Both real MIB
+sources now compile on AMD64, raising the positive manifest to 44/47.
+Only coredump (stackframe), VFS misc (ptrace), and MIB process data
+(archtypes/kernel process layout) remain blocked.

@@ -30,7 +30,7 @@ for bits in 32 64; do
         object="$work/${source##*/}.$bits.o"
         x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 "$@" \
             -nostdinc -I"$inc" -isystem "$builtin" -ffreestanding -fno-builtin \
-            -std=gnu99 -Werror -Iminix -Iminix/lib/libsys -Ilib/libc/include \
+            -std=gnu99 -Wformat -Werror -Iminix -Iminix/lib/libsys -Ilib/libc/include \
             -c "$source" -o "$object"
         "${READELF:-readelf}" -h "$object" > "$work/elf"
         grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"

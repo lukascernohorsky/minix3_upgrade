@@ -2,3 +2,4 @@
 # This is a staged subset, not a complete AMD64 release inventory.
 ./usr/include/amd64/archconst.h                          minix-comp
 ./usr/include/amd64/elf.h                                minix-comp
+./usr/include/amd64/partition.h		minix-comp

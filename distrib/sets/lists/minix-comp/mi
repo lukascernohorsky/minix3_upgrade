@@ -1235,6 +1235,7 @@
 ./usr/include/minix/keymap.h                            minix-comp
 ./usr/include/minix/libminixfs.h                        minix-comp
 ./usr/include/minix/log.h                               minix-comp
+./usr/include/minix/mbr_partition.h		minix-comp
 ./usr/include/minix/minlib.h                            minix-comp
 ./usr/include/minix/mmio.h                              minix-comp
 ./usr/include/minix/mthread.h                           minix-comp
@@ -1919,6 +1920,7 @@
 ./usr/include/uvm/uvm_aobj.h                            minix-comp
 ./usr/include/uvm/uvm_device.h                          minix-comp
 ./usr/include/uvm/uvm_extern.h                          minix-comp
+./usr/include/uvm/uvm_exp_sysctl.h		minix-comp
 ./usr/include/uvm/uvm_fault.h                           minix-comp
 ./usr/include/uvm/uvm_fault_i.h                         minix-comp
 ./usr/include/uvm/uvm_glue.h                            minix-comp

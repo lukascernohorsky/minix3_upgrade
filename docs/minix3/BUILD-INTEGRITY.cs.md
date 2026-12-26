@@ -323,3 +323,7 @@ v obou profilech IPC; pět konkrétních nativních strojových hlaviček scház
 Sady SDK mají 702 ELF32 a 647 ELF64 souborů + 18 odkazů. Nejde o spuštění
 služeb ani nativní boot. Hostitelská kontrola skutečného helperu offsetu
 argumentů i lokálního ukazatele FS je bez běhu cílového systému.
+
+Společná MBR a UVM statistická hlavička zachovávají přesné původní
+deklarace. SDK nově 704 ELF32/650 ELF64 souborů + 18 odkazů, úspěšně
+44/47 AMD64 objektů. Zbývající tři nativní závislosti test uvádí výslovně.
