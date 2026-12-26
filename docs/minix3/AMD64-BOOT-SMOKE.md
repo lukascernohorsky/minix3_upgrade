@@ -1443,3 +1443,39 @@ local compile-only comparison. The host-model pure integer square root
 passes every square boundary through 65535, including zero and
 UINT32_MAX. The native Clang qualification is separate; this is neither
 a full libsys archive nor a target execution or boot test.
+### Native terminal libraries and shell closure
+
+[Native CI #38](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51955818812)
+built the complete production terminfo (9 objects), curses (92),
+lex (2) and edit (25) archives for each ELF model using the actual
+MINIX Clang and Binutils. The following
+[CI #40](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51961703966)
+also compiled all 31 production shell objects per architecture and
+the complete form (14) and menu (7) archives. It checked the nine
+generated shell source/header files, terminal library dependencies,
+and private object-directory generation of the curses version header.
+The shell dependency link is relocatable, not a runnable shell.
+
+The latest fully qualified i386 master is
+[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+(19/19), commit `d09b02788905222dfb03b734664ea35222aa2b03`.
+It has been merged into the AMD64 development candidate at
+`a6ed1d269211c349737e84b3731e6514c340fe42`; the MINIX master remains
+the qualified i386 release. #40 itself tested the preceding AMD64 tree.
+
+### Complete production libtimers archive
+
+The ordinary MINIX timer-queue library is a common system-build
+dependency selected by the real `minix/lib/Makefile` for both
+architectures. The regression invokes its production NBMake target,
+compiles all three objects against the installed target headers,
+checks the exact archive member inventory, byte identity and ELF
+class/machine, and demand-links a typed client. Omitting the library
+must retain exactly its three imports; providing it resolves them.
+This is compile/link evidence only, not a timer-runtime test.
+Native CI qualification of this new step is pending.
+
+The complete `libminc` build remains blocked: the native AMD64
+architecture fragment and required native assembly inputs are absent.
+No substitute implementations are introduced; the full-system AMD64
+release and runtime boot remain unqualified.

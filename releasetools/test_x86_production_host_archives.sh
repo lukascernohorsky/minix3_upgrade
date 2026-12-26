@@ -54,6 +54,9 @@ fi
 if ! sh releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_libtimers_archive.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_ioctl_header_order.sh "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -70,6 +73,7 @@ fi
 cat "$log"
 for bits in 32 64; do
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits four production libsys helper objects and staged-header link (service imports retained)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production libtimers archive (3 objects), staged client and missing-library control (no execution)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits actual MINIX public header manifest covered exactly once by minix-comp set" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits eight inherited ioctl header orders preserve request values (strict compile-only)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production terminfo archive and staged-header demand link (OS imports retained)" "$log")" -eq 1
@@ -146,4 +150,4 @@ for marker in \
     "PASS: host-model GCC ELF32 complete production libmthread archive (11 objects; no execution)"; do
     test "$(grep -Fxc "$marker" "$log")" -eq 1
 done
-echo 'PASS: all thirty-two production host archive qualification markers'
+echo 'PASS: all required production host archive qualification markers, including libtimers'

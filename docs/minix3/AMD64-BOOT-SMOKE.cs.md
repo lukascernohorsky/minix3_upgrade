@@ -1355,3 +1355,37 @@ mají v lokálním porovnání shodný strojový kód i relokace.
 Hostitelský model čisté celočíselné odmocniny prošel hranice všech
 čtverců do 65535 včetně nuly a UINT32_MAX. Nativní Clang vyžaduje
 samostatné ověření; nejde o úplný libsys, spuštění cíle ani boot.
+### Nativní terminálové knihovny a sestavení shellu
+
+[Nativní CI #38](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51955818812)
+sestavilo úplné produkční archivy terminfo (9 objektů), curses (92),
+lex (2) a edit (25) pro oba modely ELF skutečným MINIX Clangem
+a Binutils. Následující
+[CI #40](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51961703966)
+přeložilo také všech 31 produkčních objektů shellu na každé architektuře
+a úplné archivy form (14) a menu (7). Ověřilo devět generovaných
+zdrojových souborů/hlaviček shellu, závislosti terminálových knihoven
+a generování hlavičky verze curses v odděleném objektovém adresáři.
+Sloučení objektů shellu je relokovatelné, nejde o spustitelný shell.
+
+Poslední plně kvalifikovaný master i386 je
+[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+(19/19), commit `d09b02788905222dfb03b734664ea35222aa2b03`.
+Byl začleněn do vývojového kandidáta AMD64 jako
+`a6ed1d269211c349737e84b3731e6514c340fe42`; master MINIXu zůstává
+kvalifikovaným i386 release. Běh #40 ověřoval předchozí strom AMD64.
+
+### Úplný produkční archiv libtimers
+
+Běžná knihovna časovačů MINIXu je společnou závislostí sestavení
+vybranou skutečným `minix/lib/Makefile` pro obě architektury.
+Regrese využívá její produkční cíl NBMake, překládá všechny tři
+objekty proti instalovaným cílovým hlavičkám, kontroluje přesný
+obsah archivu, shodu bajtů a třídu/stroj ELF a připojuje typovaného
+klienta. Bez knihovny musí zůstat přesně tři nedefinované importy;
+s knihovnou jsou vyřešeny. Jde pouze o ověření překladu/linkování,
+nikoli běhový test časovačů. Nativní CI tohoto kroku zatím neproběhlo.
+
+Úplné sestavení `libminc` nadále blokuje chybějící nativní fragment
+AMD64 a potřebné nativní assemblerové vstupy. Nepřidáváme náhradní
+implementace; plný AMD64 release ani boot zatím nejsou kvalifikovány.
