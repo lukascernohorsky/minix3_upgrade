@@ -56,8 +56,10 @@ wcslcat(wchar_t *dst, const wchar_t *src, size_t siz)
 	_DIAGASSERT(src != NULL);
 
 	/* Find the end of dst and adjust bytes left but don't go past end */
-	while (*d != '\0' && n-- != 0)
+	while (n != 0 && *d != '\0') {
 		d++;
+		n--;
+	}
 	dlen = d - dst;
 	n = siz - dlen;
 
