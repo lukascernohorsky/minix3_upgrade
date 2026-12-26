@@ -466,3 +466,15 @@ source is explicitly excluded from the modern compiler preflight
 (134/135 ELF32, 116/117 ELF64); its production guard is untouched.
 The real MINIX-target Clang gate remains mandatory: 135/135 and 117/117
 objects including llvm_gcov.c, with its strict warnings.
+
+
+The next native CPU-table stage builds the actual seven-slot GDT with
+kernel/user code and data selectors and a 16-byte available TSS
+descriptor, a 104-byte long-mode TSS with RSP0 and optional IST stacks,
+and 16-byte interrupt/trap gates. The I/O bitmap is beyond the TSS
+limit. Canonical four-level addresses, stack alignment, privilege/type
+fields and descriptor ranges are checked before changing the outputs.
+Both IPC profiles compile these declarations and run exact byte and
+invalid-input preservation tests on the host. This is separate from
+the existing ring-0 bootstrap GDT/IDT smoke. No new table is loaded,
+no ring-3 interrupt is dispatched, and no native MINIX boot is claimed.

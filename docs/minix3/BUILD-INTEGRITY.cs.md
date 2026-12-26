@@ -397,3 +397,14 @@ tento zdroj se vynechá v předběžné kontrole moderním Clangem
 (134/135 ELF32, 116/117 ELF64); jeho ochrana zůstává beze změny.
 Původní přísná nativní kvalifikace všech 135/135 a 117/117 objektů
 včetně llvm_gcov.c zůstává povinná.
+
+
+Další nativní krok vytváří skutečnou sedmipoložkovou GDT s kernelovými
+a uživatelskými selektory, 16B deskriptorem TSS, 104B long-mode TSS
+s RSP0 a volitelnými IST zásobníky a 16B přerušovací/trap bránou.
+I/O mapa leží mimo limit TSS. Před zápisem se ověřují kanonické
+čtyřúrovňové adresy, zarovnání zásobníku, typ, privilegia a rozsahy.
+Hostitelský test přesných bajtů a zachování výstupu při chybě běží
+pro oba IPC profily. Jde o samostatný krok mimo existující ring-0
+bootstrap GDT/IDT smoke; nenahrává zatím tabulky, nespouští ring-3
+přerušení ani úplný boot MINIXu.
