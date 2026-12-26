@@ -90,8 +90,8 @@ objekty `env_parse.o` a `sqrt_approx.o`.
 `sh releasetools/test_i386_libsys_helpers.sh /cesta/k/nbmake` přeloží
 oba skutečné produkční objekty, ověří manifest hlaviček i objektů,
 původní typované odkazy veřejného API a zachování importů původního
-poskytovatele prostředí. Nejde o spuštění cílového systému. Plné
-ověření nového kandidáta release i386 zůstává samostatné.
+poskytovatele prostředí. Samotná kontrola nespouští cílový systém; plný release následně
+kvalifikovalo CI #117.
 
 
 Plné i386 CI #116 přeložilo a nainstalovalo release, ale checkflist
@@ -99,3 +99,10 @@ správně odmítl novou hlavičku `minix/utility_helpers.h`, která chyběla
 v seznamu sady minix-comp. Hlavička je doplněna do skutečného seznamu
 release a časná kontrola libsys ověřuje každou deklarovanou veřejnou
 hlavičku v této sadě právě jednou. Kontrola release zůstává zapnutá.
+
+[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+prošlo všemi 19 úlohami na `d09b02788905222dfb03b734664ea35222aa2b03`.
+Skutečný log sestavení potvrzuje obě kontroly pomocných funkcí libsys
+a všech pět sdílených kontrol integrity před release. Finální acceptance
+i balení prošly. Jde o současný bod i386 stable/master; nativní FreeBSD
+a fyzický hardware vyžadují samostatnou kvalifikaci.
