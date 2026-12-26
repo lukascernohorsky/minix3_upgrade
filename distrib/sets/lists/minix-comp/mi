@@ -1201,6 +1201,7 @@
 ./usr/include/minix/debug.h                             minix-comp
 ./usr/include/minix/devio.h                             minix-comp
 ./usr/include/minix/devman.h                            minix-comp
+./usr/include/minix/diagnostic_helpers.h                minix-comp
 ./usr/include/minix/dmap.h                              minix-comp
 ./usr/include/minix/driver.h                            minix-comp
 ./usr/include/minix/drivers.h                           minix-comp

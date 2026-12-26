@@ -71,20 +71,31 @@ CPPFLAGS+= -DUSE_UPDATE=1
 .endif
 
 CLEANFILES+=extracted-errno.h extracted-mfield.h extracted-mtype.h procoffsets.h
+CLEANFILES+=extracted-errno.h.tmp extracted-mfield.h.tmp extracted-mtype.h.tmp
 
 debug.o debug.d: extracted-errno.h extracted-mfield.h extracted-mtype.h
 
-extracted-errno.h: extract-errno.sh ../../include/errno.h
-	${_MKTARGET_CREATE}
-	cd ${.CURDIR} ; ${HOST_SH} extract-errno.sh > ${.OBJDIR}/extracted-errno.h
+# Enumerate the same recursive directories and C sources as the production
+# generator. Directory prerequisites also capture added/removed entries.
+EXTRACT_MFIELD_INPUTS!= find "${NETBSDSRCDIR}/minix/lib/libc/sys" \
+	"${NETBSDSRCDIR}/minix/lib/libsys" \( -type d -o \( -type f -name '*.c' \) \) -print \
+	|| echo __MINIX_MFIELD_INPUT_ERROR__
+.if empty(EXTRACT_MFIELD_INPUTS) || !empty(EXTRACT_MFIELD_INPUTS:M__MINIX_MFIELD_INPUT_ERROR__)
+.error Could not enumerate kernel diagnostic header inputs
+.endif
 
-extracted-mfield.h: extract-mfield.sh ../lib/libc/sys/*.c ../lib/libsys/*.c
-	${_MKTARGET_CREATE}
-	cd ${.CURDIR} ; ${HOST_SH} extract-mfield.sh > ${.OBJDIR}/extracted-mfield.h
+extracted-errno.h: ${NETBSDSRCDIR}/sys/sys/errno.h
+extracted-mfield.h: ${EXTRACT_MFIELD_INPUTS}
+extracted-mtype.h: ${NETBSDSRCDIR}/minix/include/minix/com.h \
+	${NETBSDSRCDIR}/minix/include/minix/callnr.h
 
-extracted-mtype.h: extract-mtype.sh ../include/minix/com.h
+.for header in errno mfield mtype
+extracted-${header}.h: extract-${header}.sh
 	${_MKTARGET_CREATE}
-	cd ${.CURDIR} ; ${HOST_SH} extract-mtype.sh > ${.OBJDIR}/extracted-mtype.h
+	@set -e; temp="${.TARGET}.tmp"; trap 'rm -f "$$temp"' 0; \
+	    (cd "${.CURDIR}" && ${HOST_SH} extract-${header}.sh) > "$$temp"; \
+	    test -s "$$temp"; mv -f "$$temp" "${.TARGET}"
+.endfor
 
 .if ${USE_BITCODE:Uno} == "yes"
 # dcvmoole: this is a copy of the "${_P}: ${_P}.bcl.o" block from bsd.prog.mk,

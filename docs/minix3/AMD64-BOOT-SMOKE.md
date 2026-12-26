@@ -1563,3 +1563,34 @@ This supplies a third missing production input. Six paths still remain
 in the current readiness diagnostic, including the actual AMD64 VM
 page-table header and kernel architecture build inputs. Neither the VM
 nor the kernel has been linked or executed by this check.
+
+[Native CI #43](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51973959658)
+passed with the actual MINIX Clang and Binutils, including the two 17-object
+libminc architecture archives, installed ELF format headers and both
+26-object VM source/11-service build graphs. This is native compile and
+manifest qualification, not a linked AMD64 kernel or a running VM service.
+
+### Production kernel diagnostic build prerequisites
+
+The three real kernel-generated headers now depend on their actual source
+inputs: sys/sys/errno.h, both callnr.h and com.h, and the recursive C source
+inventory (including directory additions/removals) in libc/sys and libsys.
+The checked generators publish nonempty output atomically from the object
+directory. A failed producer leaves the previous complete header intact.
+On the exact current 271-source tree the generated outputs were unchanged
+(114 errno, 374 message-type, 39 field identifiers). The production NBMake
+regression exercises actual first/repeat builds, changed inputs, nested
+source additions/removals, missing input failure and failed publication
+using disposable source copies, without executing the kernel.
+
+The existing panic and stacktrace declarations are now in an IPC-independent
+diagnostic_helpers.h included by sysutil.h. The actual assert and stacktrace
+objects no longer require a target IPC envelope just to compile. Both
+host ELF32/ELF64 models compile all four production libsys diagnostic
+objects (assert, stacktrace, kputs, kprintf) against installed headers,
+with actual panic/printf/get_bp and other provider references retained.
+The i386 assert/stacktrace .text and exact relocation records were unchanged
+in the local before/after comparison. No runtime code was modified or
+executed. The staged SDK now has 693/638 files and 18 links per model.
+Native MINIX Clang qualification of this new step is pending; this does not
+change the six missing native architecture readiness paths or qualify boot.

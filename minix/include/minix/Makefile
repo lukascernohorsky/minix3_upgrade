@@ -8,7 +8,7 @@ INCS+=	acpi.h addr_types.h audio_fw.h bitmap.h \
 	board.h bpf.h btrace.h \
 	callnr.h chardriver.h clkconf.h clock_helpers.h com.h \
 	config.h const.h cpu_helpers.h cpufeature.h \
-	debug.h devio.h devman.h dmap.h \
+	debug.h devio.h devman.h diagnostic_helpers.h dmap.h \
 	driver.h drivers.h drvlib.h ds.h \
 	endpoint.h fb.h fsdriver.h fslib.h gpio.h gcov.h gpt_layout.h hash.h \
 	hgfs.h i2c.h i2cdriver.h if.h input.h inputdriver.h \

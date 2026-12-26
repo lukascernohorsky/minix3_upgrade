@@ -7,7 +7,7 @@
 
 #include <sys/types.h>
 #include <stdlib.h>
-#include <minix/sysutil.h>
+#include <minix/diagnostic_helpers.h>
 
 void
 __assert13(file, line, function, failedexpr)

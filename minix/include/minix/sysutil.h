@@ -5,6 +5,7 @@
 #include <sys/cdefs.h>
 #include <minix/clock_helpers.h>
 #include <minix/utility_helpers.h>
+#include <minix/diagnostic_helpers.h>
 
 /* Extra system library definitions to support device drivers and servers.
  *
@@ -34,8 +35,6 @@ struct timespec;
 
 int printf(const char *fmt, ...);
 void kputc(int c);
-__dead void panic(const char *fmt, ...)
-     __attribute__((__format__(__printf__,1,2)));
 void panic_hook(void);
 void __panic_hook(void);
 int getuptime(clock_t *ticks, clock_t *realtime, time_t *boottime);
@@ -44,7 +43,6 @@ int tickdelay(clock_t ticks);
 int tsc_calibrate(void);
 u32_t sys_hz(void);
 double getidle(void);
-void util_stacktrace(void);
 int micro_delay(u32_t micros);
 u32_t tsc_64_to_micros(u64_t tsc);
 u32_t tsc_to_micros(u32_t low, u32_t high);

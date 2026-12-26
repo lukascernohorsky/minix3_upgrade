@@ -1471,3 +1471,33 @@ linkovacích závislostí služeb nyní lze vyhodnotit pro AMD64 i i386.
 Jde o třetí chybějící produkční vstup. V kontrole připravenosti nadále
 chybí šest cest, mimo jiné skutečná AMD64 hlavička stránkování VM a
 architekturní vstupy jádra. Tato kontrola nelinkuje ani nespouští VM/jádro.
+
+[Nativní CI #43](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51973959658)
+prošlo se skutečným MINIX Clangem a Binutils, včetně obou 17objektových
+archivů libminc, instalovaných hlaviček formátu ELF a obou grafů VM
+26 objektů / 11 služeb. Jde o kvalifikaci překladu a manifestů,
+nikoli zlinkované jádro AMD64 či běžící službu VM.
+
+### Produkční vstupy sestavení diagnostiky jádra
+
+Tři skutečné hlavičky generované při sestavení jádra nyní závisejí na
+skutečných vstupech: sys/sys/errno.h, callnr.h i com.h a rekurzivním seznamu
+zdrojů C v libc/sys a libsys (včetně přidání/odstranění položek adresářů).
+Kontrolované generátory publikují neprázdný výstup atomicky v objektovém
+adresáři; neúspěšný generátor ponechá předchozí úplnou hlavičku. Nad přesným
+stromem všech 271 zdrojů jsou výstupy bajtově totožné (114 identifikátorů
+errno, 374 typů zpráv, 39 polí). Produkční regrese NBMake prověřuje první
+a opakovaný build, změněné vstupy, přidání/odstranění vnořených souborů,
+chybějící vstup a neúspěšnou publikaci na oddělených kopiích, bez spuštění
+jádra.
+
+Existující deklarace panic a stacktrace jsou nyní v diagnostic_helpers.h
+nezávislé na IPC; sysutil.h ji zahrnuje. Skutečné objekty assert a stacktrace
+nemusejí kvůli překladu vyžadovat cílovou IPC obálku. Oba modely ELF32/ELF64
+přeloží čtyři produkční diagnostické objekty libsys (assert, stacktrace,
+kputs, kprintf) proti instalovaným hlavičkám; skutečné odkazy na panic,
+printf, get_bp a další poskytovatele zůstávají. i386 .text a přesné
+relokační záznamy assert/stacktrace byly před a po změně totožné. Běhový
+kód nebyl změněn ani spuštěn. SDK má nyní 693/638 souborů a 18 odkazů
+na každý model. Kvalifikace nativním MINIX Clangem čeká; šest chybějících
+architekturních cest stále zbývá a boot není kvalifikován.
