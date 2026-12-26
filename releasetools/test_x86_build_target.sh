@@ -65,6 +65,7 @@ for dir in sys/arch/i386/include minix/include/arch/i386/include; do
 done
 ln -s "$PWD/sys/arch/i386/include" "$work/include/i386"
 ln -s "$PWD/sys/arch/x86/include" "$work/include/x86"
+ln -s "$PWD/minix/include/minix/ipc_abi/legacy/minix" "$work/include/minix"
 mkdir "$work/include64" "$work/include64/machine"
 for dir in sys/arch/amd64/include minix/include/arch/x86_64/include; do
     for header in "$PWD/$dir/"*; do
@@ -72,12 +73,13 @@ for dir in sys/arch/amd64/include minix/include/arch/x86_64/include; do
     done
 done
 ln -s "$PWD/sys/arch/x86/include" "$work/include64/x86"
+ln -s "$PWD/minix/include/minix/ipc_abi/amd64-56/minix" "$work/include64/minix"
 
 # Pull actual payload structs from production IPC headers. C assertions
 # compile under both data models, without replacing them with mock layouts.
 # Future LP64 port changes must update this evidence deliberately.
 {
-    grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h
+    printf '#include <minix/ipc_wire.h>\n'
     grep '^#define M_PATH_STRING_MAX' minix/include/minix/ipc_path.h
     sed -n '/^#define CTL_SHORTNAME/,/^#endif/p' minix/include/minix/ipc.h
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
@@ -1367,7 +1369,7 @@ done
 # generated probe only, replace each assertion with an explicit size assertion:
 # every actual payload must be exactly 56 bytes in both architecture models.
 {
-    grep '^#define MINIX_IPC_.*_BYTES' minix/include/minix/ipc_wire.h
+    printf '#include <minix/ipc_wire.h>\n'
     printf '#include <sys/types.h>\n#include <sys/stdint.h>\n'
     printf '#include <minix/type.h>\n#include <minix/const.h>\n'
     printf '#include <sys/sigtypes.h>\n'

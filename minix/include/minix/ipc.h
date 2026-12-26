@@ -18,7 +18,7 @@
  *==========================================================================*/ 
 
 #define CTL_SHORTNAME 8 /* historical maximum name snapshot */
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 #define CTL_INLINE_NAME 4
 #else
 #define CTL_INLINE_NAME CTL_SHORTNAME
@@ -48,7 +48,7 @@ typedef struct {
 	int m2i1, m2i2, m2i3;
 	long m2l1, m2l2;
 	char *m2p1;
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 	/* Native legacy numeric operations. Signal messages use typed IPC;
 	 * the old generic sigset alias must fail compilation on this ABI. */
 	short m2s1;
@@ -63,7 +63,7 @@ _ASSERT_MSG_SIZE(mess_2);
 
 typedef struct {
 	int m3i1, m3i2;
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 	/* Retain the full legacy inline record; a pointer-bearing native
 	 * operation must use its own typed payload instead. */
 	char m3ca1[44];
@@ -103,7 +103,7 @@ _ASSERT_MSG_SIZE(mess_7);
 typedef struct {
 	uint64_t m9ull1, m9ull2;
 	long m9l1, m9l2, m9l3, m9l4, m9l5;
-#ifndef __LP64__
+#if !MINIX_IPC_COMPACT_NATIVE
 	short m9s1, m9s2, m9s3, m9s4;
 	uint8_t padding[12];
 #endif
@@ -548,7 +548,7 @@ typedef struct {
 	vir_bytes	newp;
 	size_t		newlen;
 	unsigned int	namelen;
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 	/* namelen selects inline snapshot or full-width pointer. */
 	union {
 		vir_bytes namep;
@@ -2633,7 +2633,7 @@ typedef struct {
 	ino_t root_ino;
 
 	uint32_t flags;
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 	/* Bounded by PATH_MAX and sizeof(vfs_ucred_t), not address widths. */
 	uint32_t path_len;
 	uint32_t path_size;
@@ -3384,6 +3384,7 @@ typedef int _ASSERT_message_type[/* CONSTCOND */
     offsetof(message, m_type) == 4 ? 1 : -1];
 typedef int _ASSERT_message_payload[/* CONSTCOND */
     offsetof(message, m_u8) == MINIX_IPC_HEADER_BYTES ? 1 : -1];
+typedef int _ASSERT_message_alignment[__alignof__(message) == 16 ? 1 : -1];
 
 /* The following defines provide names for useful members. */
 #define m1_i1  m_m1.m1i1
@@ -3402,7 +3403,7 @@ typedef int _ASSERT_message_payload[/* CONSTCOND */
 #define m2_l1  m_m2.m2l1
 #define m2_l2  m_m2.m2l2
 #define m2_p1  m_m2.m2p1
-#ifndef __LP64__
+#if !MINIX_IPC_COMPACT_NATIVE
 #define m2_sigset  m_m2.sigset
 #endif
 
@@ -3410,7 +3411,7 @@ typedef int _ASSERT_message_payload[/* CONSTCOND */
 
 #define m3_i1  m_m3.m3i1
 #define m3_i2  m_m3.m3i2
-#ifndef __LP64__
+#if !MINIX_IPC_COMPACT_NATIVE
 #define m3_p1  m_m3.m3p1
 #endif
 #define m3_ca1 m_m3.m3ca1
@@ -3435,7 +3436,7 @@ typedef int _ASSERT_message_payload[/* CONSTCOND */
 #define m9_l3  m_m9.m9l3
 #define m9_l4  m_m9.m9l4
 #define m9_l5  m_m9.m9l5
-#ifndef __LP64__
+#if !MINIX_IPC_COMPACT_NATIVE
 #define m9_s1  m_m9.m9s1
 #define m9_s2  m_m9.m9s2
 #define m9_s3  m_m9.m9s3
@@ -3466,6 +3467,8 @@ typedef struct asynmsg
 	int result;
 	message msg;
 } asynmsg_t;
+typedef int _ASSERT_asynmsg_offset[offsetof(asynmsg_t, msg) == 16 ? 1 : -1];
+typedef int _ASSERT_asynmsg_size[sizeof(asynmsg_t) == 16 + MINIX_IPC_MESSAGE_BYTES ? 1 : -1];
 
 /* Defines for flags field */
 #define AMF_EMPTY	000	/* slot is not inuse */

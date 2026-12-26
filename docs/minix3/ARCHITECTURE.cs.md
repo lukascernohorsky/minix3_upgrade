@@ -886,3 +886,6 @@ i386 formát beze změny. Chybějící operace vyžaduje typovanou zprávu.
 Nativní IPC, boot a výkon zatím nejsou ověřeny. Při budoucí volbě 56/120 B
 v konfiguraci sestavení je nutné oddělit objekty, instalaci a obrazy,
 ověřit ABI a nikdy nemíchat binární soubory obou variant.
+
+Experiment společného selektoru vybírá z jednoho zdrojového stromu skutečnou
+konfiguraci instalovaného SDK; původní oddělené větve zůstávají dostupné.

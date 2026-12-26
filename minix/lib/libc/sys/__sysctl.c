@@ -13,7 +13,7 @@ __sysctl(const int * name, unsigned int namelen, void * oldp, size_t * oldlenp,
 {
 	message m;
 	int r;
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 	int snapshot[CTL_SHORTNAME];
 #endif
 
@@ -23,7 +23,7 @@ __sysctl(const int * name, unsigned int namelen, void * oldp, size_t * oldlenp,
 	m.m_lc_mib_sysctl.newp = (vir_bytes)newp;
 	m.m_lc_mib_sysctl.newlen = newlen;
 	m.m_lc_mib_sysctl.namelen = namelen;
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 	if (namelen <= CTL_INLINE_NAME)
 		memcpy(m.m_lc_mib_sysctl.name, name, sizeof(*name) * namelen);
 	else if (namelen <= CTL_SHORTNAME) {

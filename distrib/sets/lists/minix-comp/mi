@@ -1224,6 +1224,7 @@
 ./usr/include/minix/inputdriver.h                       minix-comp
 ./usr/include/minix/ioctl.h                             minix-comp
 ./usr/include/minix/ipc.h                               minix-comp
+./usr/include/minix/ipc_abi_config.h		minix-comp
 ./usr/include/minix/ipc_filter.h                        minix-comp
 ./usr/include/minix/ipc_mount.h                         minix-comp
 ./usr/include/minix/ipc_path.h                          minix-comp

@@ -13,7 +13,7 @@
  * receiver retains its existing order of authorization and validation. */
 typedef struct {
 	int flags;
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 	uint32_t devlen;
 	uint32_t pathlen;
 	uint32_t typelen;
@@ -29,19 +29,19 @@ typedef struct {
 	vir_bytes path;
 	vir_bytes type;
 	vir_bytes label;
-#ifndef __LP64__
+#if !MINIX_IPC_COMPACT_NATIVE
 	uint8_t padding[20];
 #endif
 } mess_lc_vfs_mount;
 _ASSERT_MSG_SIZE(mess_lc_vfs_mount);
 
-static inline uint32_t
+static inline size_t
 minix_ipc_mount_length(size_t len)
 {
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 	if (len > UINT32_MAX)
 		return UINT32_MAX;
 #endif
-	return (uint32_t)len;
+	return len;
 }
 #endif /* _MINIX_IPC_MOUNT_H */

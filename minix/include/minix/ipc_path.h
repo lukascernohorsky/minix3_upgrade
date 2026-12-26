@@ -12,7 +12,7 @@
  * full pointer width by storing the representation selected by len
  * (which already includes the terminating NUL). */
 typedef struct {
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 	size_t len;
 	int flags;
 	mode_t mode;
@@ -44,14 +44,14 @@ minix_ipc_path_load(mess_lc_vfs_path *path, const char *name, size_t len)
 	size_t i;
 
 	path->len = len;
-#ifndef __LP64__
+#if !MINIX_IPC_COMPACT_NATIVE
 	path->name = (vir_bytes)name;
 #endif
 	if (minix_ipc_path_is_inline(len)) {
 		for (i = 0; i < len; i++)
 			path->buf[i] = name[i];
 	}
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 	else {
 		path->name = (vir_bytes)name;
 	}

@@ -292,3 +292,28 @@ se přeloží pro ELF32/ELF64. Skutečný odesílatel SYSCTL pro oba modely,
 hostitelský synchronní test délek 0–9 a plných 64bitových hodnot,
 syntaktická kontrola i386 VFS/MIB. Nepodporované obecné aliasy AMD64
 musí selhat při překladu. Nativní provoz a výkon zůstávají neověřeny.
+
+### Volba experimentálního IPC pro AMD64
+
+```sh
+sh build.sh -m amd64 -V MINIX_IPC_PAYLOAD=56 ipc-profile
+sh build.sh -m amd64 -V MINIX_IPC_PAYLOAD=120 ipc-profile
+```
+
+Velikost celé zprávy bude 64/128 B, asynchronní položky 80/144 B.
+i386/ARM zůstávají na 56 B užitečných dat. Volba `ipc-profile` je kontrola
+bez sestavení; nezakládá adresáře a nezruší dosavadní blokaci nehotového
+nativního AMD64 portu.
+
+```sh
+sh build.sh -m amd64 -V MINIX_IPC_PAYLOAD=120 \
+    -O /build/minix/obj.ipc120 -D /build/minix/dest.ipc120 \
+    -R /build/minix/release.ipc120 ipc-profile
+```
+
+Objekty, instalační strom i release musí být oddělené. Kontrola odmítne
+překrývající se, neprázdné neoznačené nebo jinak označené adresáře. Instalované
+SDK obsahuje jedinou vybranou hlavičku `ipc_abi_config.h`, překladač odmítne
+nesoulad architektury nebo zvolené velikosti a NBMake nepřepíše jiné SDK.
+Sjednocená větev je experimentální; obě původní varianty zůstávají oddělené,
+dokud nebudou ověřeny nativní boot, IPC a reálný výkon.

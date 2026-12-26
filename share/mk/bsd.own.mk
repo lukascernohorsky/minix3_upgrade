@@ -183,6 +183,24 @@ MKBINUTILS?=	no
 MAKECONF?=	/etc/mk.conf
 .-include "${MAKECONF}"
 
+.if defined(__MINIX)
+# Bind target compilation to the configuration used to select the SDK.
+MINIX_IPC_PAYLOAD?=56
+.if "${MACHINE_ARCH}" == "x86_64"
+.if "${MINIX_IPC_PAYLOAD}" != "56" && "${MINIX_IPC_PAYLOAD}" != "120"
+.error AMD64 MINIX_IPC_PAYLOAD must be 56 or 120
+.endif
+.else
+.if "${MINIX_IPC_PAYLOAD}" != "56"
+.error Legacy MINIX_IPC_PAYLOAD must be 56
+.endif
+.endif
+.if defined(MINIX_EXPECTED_IPC_PAYLOAD) && "${MINIX_EXPECTED_IPC_PAYLOAD}" != "${MINIX_IPC_PAYLOAD}"
+.error Build wrapper requested a different IPC ABI than make configuration
+.endif
+CPPFLAGS+= -DMINIX_EXPECTED_IPC_PAYLOAD=${MINIX_IPC_PAYLOAD}
+.endif
+
 #
 # CPU model, derived from MACHINE_ARCH
 #

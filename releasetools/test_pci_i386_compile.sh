@@ -14,6 +14,7 @@ for dir in sys/arch/i386/include minix/include/arch/i386/include; do
 done
 ln -s "$PWD/sys/arch/i386/include" "$tmp/i386"
 ln -s "$PWD/sys/arch/x86/include" "$tmp/x86"
+ln -s "$PWD/minix/include/minix/ipc_abi/legacy/minix" "$tmp/minix"
 ln -s "$PWD/sys/sys/stdint.h" "$tmp/stdint.h"
 for mode in up smp; do
     set --

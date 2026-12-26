@@ -1044,6 +1044,7 @@ Usage: ${progname} [-EhnorUuxy] [-a arch] [-B buildid] [-C cdextras]
                         RELEASEDIR/RELEASEMACHINEDIR/binary/gzimg/target.img.gz.
     params              Display various make(1) parameters.
     target-check        Check MINIX port readiness without building tools.
+    ipc-profile         Show selected MINIX IPC payload and envelope (no build).
     list-arch           Display a list of valid MACHINE/MACHINE_ARCH values,
                         and exit.  The list may be narrowed by passing glob
                         patterns or exact values in MACHINE or MACHINE_ARCH.
@@ -1360,6 +1361,7 @@ parseoptions()
 		sourcesets|\
 		syspkgs|\
 		target-check|\
+		ipc-profile|\
 		tools)
 			;;
 
@@ -1400,6 +1402,24 @@ parseoptions()
 	export MAKEFLAGS MACHINE MACHINE_ARCH
 	setmakeenv USETOOLS "yes"
 	setmakeenv MAKEWRAPPERMACHINE "${makewrappermachine:-${MACHINE}}"
+}
+
+# Select the requested build-time IPC ABI; do not infer it from the host.
+minix_ipc_profile()
+{
+	MINIX_IPC_PAYLOAD=${MINIX_IPC_PAYLOAD-56}
+	case "${MACHINE}:${MACHINE_ARCH}:${MINIX_IPC_PAYLOAD}" in
+	amd64:x86_64:56|amd64:x86_64:120)
+		IPC_ABI_PROFILE="amd64-${MINIX_IPC_PAYLOAD}" ;;
+	amd64:x86_64:*) bomb "AMD64 MINIX_IPC_PAYLOAD must be 56 or 120" ;;
+	*:56) IPC_ABI_PROFILE=legacy ;;
+	*) bomb "Legacy MINIX_IPC_PAYLOAD must be 56" ;;
+	esac
+	setmakeenv MINIX_IPC_PAYLOAD "${MINIX_IPC_PAYLOAD}"
+	setmakeenv MINIX_EXPECTED_IPC_PAYLOAD "${MINIX_IPC_PAYLOAD}"
+	if [ "${MACHINE_ARCH}" = x86_64 ]; then
+		setmakeenv BUILDID "${BUILDID:+${BUILDID}.}ipc${MINIX_IPC_PAYLOAD}"
+	fi
 }
 
 # minix_target_check --
@@ -2208,6 +2228,21 @@ main()
 	initdefaults
 	_args=$@
 	parseoptions "$@"
+	minix_ipc_profile
+	if [ "${operations# }" = "ipc-profile" ]; then
+		echo "MINIX IPC profile: ${IPC_ABI_PROFILE}"
+		echo "Payload bytes: ${MINIX_IPC_PAYLOAD}"
+		echo "Message bytes: $((MINIX_IPC_PAYLOAD + 8))"
+		if [ "${MACHINE_ARCH}" = x86_64 ] &&
+		    [ -n "${TOP_objdir}${DESTDIR}${RELEASEDIR}" ]; then
+			sh "${TOP}/releasetools/minix-ipc-output-roots.sh" check "${MINIX_IPC_PAYLOAD}" "${TOP_objdir}" "${DESTDIR}" "${RELEASEDIR}" ||
+			    bomb "Select distinct AMD64 object, destination and release roots"
+		fi
+		exit 0
+	fi
+	case " ${operations} " in
+	*" ipc-profile "*) bomb "ipc-profile must be used alone." ;;
+	esac
 
 	# This operation is a read-only check, independent of host tools and
 	# object directories. Other operations retain NetBSD build.sh semantics.
@@ -2220,6 +2255,13 @@ main()
 	*" target-check "*) bomb "target-check must be used alone." ;;
 	esac
 	minix_target_check
+	if [ "${MACHINE_ARCH}" = x86_64 ]; then
+		$do_removedirs && bomb "AMD64 experimental ABI roots cannot be removed by -r"
+		[ -z "${makewrapper}" ] || bomb "Use the ABI-specific default AMD64 make wrapper"
+		mode=claim; [ "${runcmd}" != echo ] || mode=check
+		sh "${TOP}/releasetools/minix-ipc-output-roots.sh" "$mode" "${MINIX_IPC_PAYLOAD}" "${TOP_objdir}" "${DESTDIR}" "${RELEASEDIR}" ||
+		    bomb "Select distinct AMD64 object, destination and release roots"
+	fi
 
 	# Only operations that actually build need a writable scratch directory.
 	tmpdir="${TMPDIR-/tmp}/nbbuild$$"

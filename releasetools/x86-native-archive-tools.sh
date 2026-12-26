@@ -20,6 +20,14 @@ x86_archive_mode()
 
 x86_archive_model()
 {
+    case "$bits" in
+        32) MINIX_IPC_PAYLOAD=56;;
+        64) MINIX_IPC_PAYLOAD=${X86_IPC_PAYLOAD-56};;
+        *) return 2;;
+    esac
+    case "$MINIX_IPC_PAYLOAD" in 56|120) ;; *) return 2;; esac
+    MINIX_EXPECTED_IPC_PAYLOAD=$MINIX_IPC_PAYLOAD
+    export MINIX_IPC_PAYLOAD MINIX_EXPECTED_IPC_PAYLOAD
     model_cc="${CC:-cc}"
     model_flags="-m$bits -D__minix"
     target_ar=${AR:-ar}
@@ -49,15 +57,15 @@ x86_archive_model()
 x86_archive_compile()
 {
     if [ "$native_archive" = yes ]; then
-        "$X86_TARGET_CLANG" -target "$triple" -fintegrated-as "$@"
+        "$X86_TARGET_CLANG" -target "$triple" -fintegrated-as "-DMINIX_EXPECTED_IPC_PAYLOAD=$MINIX_IPC_PAYLOAD" "$@"
     else
-        "${CC:-cc}" "-m$bits" -D__minix "$@"
+        "${CC:-cc}" "-m$bits" -D__minix "-DMINIX_EXPECTED_IPC_PAYLOAD=$MINIX_IPC_PAYLOAD" "$@"
     fi
 }
 
 x86_archive_identity()
 {
-    printf '%s\n' "$X86_TARGET_CLANG" "$X86_TARGET_BUILTIN_INC" "$X86_BINUTILS32" "$X86_BINUTILS64"
+    printf '%s\n' "$X86_TARGET_CLANG" "$X86_TARGET_BUILTIN_INC" "$X86_BINUTILS32" "$X86_BINUTILS64" "${X86_IPC_PAYLOAD-56}"
 }
 
 x86_archive_check_input()

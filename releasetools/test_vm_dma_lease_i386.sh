@@ -11,6 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 inc=$tmp/headers
 vm=$root/minix/servers/vm
 mkdir -p "$inc"/machine "$inc"/sys
+ln -s "$root/minix/include/minix/ipc_abi/legacy/minix" "$inc/minix"
 for p in "$root"/sys/arch/i386/include/* "$root"/minix/include/arch/i386/include/*; do
     ln -sfT "$p" "$inc/machine/${p##*/}"
 done

@@ -24,6 +24,8 @@ for dir in sys/arch/"$arch"/include minix/include/arch/"$minixarch"/include; do
     done
 done
 ln -s "$root/sys/arch/x86/include" "$inc/x86"
+profile=legacy; [ "$1" = 32 ] || profile=amd64-56
+ln -s "$root/minix/include/minix/ipc_abi/$profile/minix" "$inc/minix"
 if [ "$1" = 32 ]; then
     ln -s "$root/sys/arch/i386/include" "$inc/i386"
 fi

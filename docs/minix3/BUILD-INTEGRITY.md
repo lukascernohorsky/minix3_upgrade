@@ -315,3 +315,45 @@ host synchronous mock tests name lengths 0–9, full-width addresses/lengths
 and returned length on error. Actual i386 VFS lookup/MIB sources compile.
 The generic aliases intentionally omitted in compact AMD64 must compile-fail
 rather than silently overlap. Native service/runtime tests remain pending.
+
+### Selecting an experimental AMD64 IPC profile
+
+The same source tree can select the compact or wide native IPC declaration
+set using the normal build.sh make-variable interface:
+
+```sh
+sh build.sh -m amd64 -V MINIX_IPC_PAYLOAD=56 ipc-profile
+sh build.sh -m amd64 -V MINIX_IPC_PAYLOAD=120 ipc-profile
+```
+
+The profiles use 64/128-byte complete messages and 80/144-byte asynchronous
+entries respectively. The legacy i386/ARM profile accepts only 56. This
+read-only query does not bootstrap tools or make the native release ready.
+An actual AMD64 release still requires the separate native readiness gate.
+
+For future qualified native builds, use independent object, destination and
+release roots; for example, an explicit read-only configuration check:
+
+```sh
+sh build.sh -m amd64 -V MINIX_IPC_PAYLOAD=120 \
+    -O /build/minix/obj.ipc120 -D /build/minix/dest.ipc120 \
+    -R /build/minix/release.ipc120 ipc-profile
+```
+
+The root check rejects overlapping, nonempty unmarked, and mismatched marked
+directories. A qualified native build will claim each root before building;
+the profile query creates nothing. Do not copy objects or installed
+binaries between the profiles. The make wrapper has a profile-specific
+build ID and propagates the requested configuration; the installed SDK
+receives exactly one selected, source-controlled `ipc_abi_config.h`.
+An incompatible configured payload or architecture fails preprocessing
+rather than silently using the wrong SDK. Existing incompatible SDK
+identity also blocks header installation. The existing native release
+readiness gate is unchanged.
+
+Host and native archive suites exercise the ordinary compact lane and a
+separate wide SDK using the same actual compiler. The focused selector test
+checks profile validation, isolated roots, byte-identical selected SDK
+configuration, real complete headers, actual eleven libc/libsys client
+objects for wide, and rejects deliberately cross-selected SDKs. These are
+layout and build identity checks, not native IPC performance measurements.

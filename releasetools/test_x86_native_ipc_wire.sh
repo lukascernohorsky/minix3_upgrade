@@ -1,6 +1,5 @@
 #!/bin/sh
-# Actual installed experimental compact IPC ABI: 64-byte i386 and AMD64.
-# Both models have 56-byte typed payloads. No mixed-bitness transport or target execution.
+# Actual installed selected IPC ABI: legacy64 or native AMD64 64/128 bytes. No mixed-bitness transport or target execution.
 set -eu
 [ "$#" -eq 1 ] || { echo "usage: $0 STAGED_HEADERS" >&2; exit 2; }
 headers=$(cd "$1" && pwd -P)
@@ -57,13 +56,13 @@ _Static_assert(__builtin_offsetof(asynmsg_t, msg) == 16, "async message offset")
 #error AMD64 trap ABI must still be implemented separately
 #endif
 #endif
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
 #if defined(m2_sigset) || defined(m3_p1) || defined(m9_s1) || defined(m9_s2) || defined(m9_s3) || defined(m9_s4)
 #error Unsupported native generic aliases must not silently overlap
 #endif
 #else
 #if !defined(m2_sigset) || !defined(m3_p1) || !defined(m9_s1) || !defined(m9_s2) || !defined(m9_s3) || !defined(m9_s4)
-#error Historical i386 generic aliases must be preserved
+#error Full generic aliases must be preserved in noncompact profile
 #endif
 #endif
 message complete_message;
@@ -100,7 +99,9 @@ C
 for bits in 32 64; do
     x86_archive_model
     inc="$headers/ELF$bits"
-    expected=64
+    expected=$((MINIX_IPC_PAYLOAD + 8))
+    profile=legacy; [ "$bits" = 32 ] || profile=amd64-$MINIX_IPC_PAYLOAD
+    cmp "$root/minix/include/minix/ipc_abi/$profile/minix/ipc_abi_config.h" "$inc/minix/ipc_abi_config.h"
     cmp "$root/minix/include/minix/ipc_wire.h" "$inc/minix/ipc_wire.h"
     cmp "$root/minix/include/minix/ipc_payload.h" "$inc/minix/ipc_payload.h"
     cmp "$root/minix/include/minix/ipcconst.h" "$inc/minix/ipcconst.h"
@@ -122,10 +123,14 @@ for bits in 32 64; do
         echo "Oversized payload assertion did not fail" >&2; exit 1
     fi
     grep -Fq '_ASSERT_oversized_payload' "$work/error"
-    if compile -fsyntax-only "$work/short.c" > "$work/error" 2>&1; then
-        echo "Compact exact payload assertion did not fail" >&2; exit 1
+    if [ "$expected" = 64 ]; then
+        if compile -fsyntax-only "$work/short.c" > "$work/error" 2>&1; then
+            echo "Compact exact payload assertion did not fail" >&2; exit 1
+        fi
+        grep -Fq '_ASSERT_short_payload' "$work/error"
+    else
+        compile -fsyntax-only "$work/short.c"
     fi
-    grep -Fq '_ASSERT_short_payload' "$work/error"
     if [ "$bits" = 32 ]; then
         compile -E -dM "$work/full.c" > "$work/legacy-macros"
         grep -Fx '#define IPC_STATUS_REG bx' "$work/legacy-macros"
@@ -135,5 +140,5 @@ done
 if [ "$native_archive" = no ]; then
     "${CC:-cc}" -m64 "$work/full64.o" -o "$work/full-host"
     "$work/full-host"
-    echo "PASS: host-ABI ELF64 actual 64-byte message and asynchronous-entry byte preservation"
+    echo "PASS: host-ABI ELF64 actual $expected-byte message and asynchronous-entry byte preservation"
 fi

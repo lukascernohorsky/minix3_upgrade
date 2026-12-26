@@ -439,7 +439,7 @@ int req_lookup(
 //  struct vmnt *vmp;
   cp_grant_id_t grant_id=0, grant_id2=0;
 
-#ifdef __LP64__
+#if MINIX_IPC_COMPACT_NATIVE
   _Static_assert(PATH_MAX + 1 <= UINT32_MAX, "lookup path bound");
   _Static_assert(sizeof(vfs_ucred_t) <= UINT32_MAX, "lookup credential bound");
   len = strlen(resolve->l_path);
@@ -456,7 +456,7 @@ int req_lookup(
 	  panic("req_lookup: cpf_grant_direct failed");
 
   flags = resolve->l_flags;
-#ifndef __LP64__
+#if !MINIX_IPC_COMPACT_NATIVE
   len = strlen(resolve->l_path) + 1;
 #endif
 

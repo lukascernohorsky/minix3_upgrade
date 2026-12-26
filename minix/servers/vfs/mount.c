@@ -94,10 +94,12 @@ int do_mount(void)
   vir_bytes label, type, vname1, vname2;
   size_t vname1_length, vname2_length, label_len, type_len;
 
+#if MINIX_IPC_COMPACT_NATIVE
   /* The native length sentinel must remain strictly above every bound
    * used by this receiver. Existing checks and their order are unchanged. */
   _Static_assert(PATH_MAX < UINT32_MAX && LABEL_MAX < UINT32_MAX &&
     FSTYPE_MAX < UINT32_MAX, "mount IPC length sentinel must be invalid");
+#endif
 
   mflags = job_m_in.m_lc_vfs_mount.flags;
   label = job_m_in.m_lc_vfs_mount.label;

@@ -2,6 +2,31 @@
 
 INCSDIR= /usr/include/minix
 
+# Each SDK installs exactly one immutable IPC ABI identity.
+MINIX_IPC_PAYLOAD?=56
+.if ${MACHINE_ARCH} == "x86_64"
+.if ${MINIX_IPC_PAYLOAD} != "56" && ${MINIX_IPC_PAYLOAD} != "120"
+.error AMD64 MINIX_IPC_PAYLOAD must be 56 or 120
+.endif
+IPC_ABI_PROFILE=amd64-${MINIX_IPC_PAYLOAD}
+.else
+.if ${MINIX_IPC_PAYLOAD} != "56"
+.error Legacy MINIX_IPC_PAYLOAD must be 56
+.endif
+IPC_ABI_PROFILE=legacy
+.endif
+IPC_ABI_CONFIG=${.CURDIR}/ipc_abi/${IPC_ABI_PROFILE}/minix/ipc_abi_config.h
+.if exists(${DESTDIR}${INCSDIR}/ipc_abi_config.h)
+IPC_ABI_MATCH!= cmp -s "${IPC_ABI_CONFIG}" "${DESTDIR}${INCSDIR}/ipc_abi_config.h" && echo yes || echo no
+.if ${IPC_ABI_MATCH} != "yes"
+.error Existing installed IPC ABI differs; use a separate DESTDIR
+.endif
+.elif ${MACHINE_ARCH} == "x86_64" && exists(${DESTDIR}${INCSDIR}/ipc_wire.h)
+.error Existing unmarked AMD64 IPC SDK; use a separate DESTDIR
+.endif
+.PATH: ${.CURDIR}/ipc_abi/${IPC_ABI_PROFILE}/minix
+INCS+= ipc_abi_config.h
+
 INCS+=	paths.h param.h
 INCS+=	acpi.h addr_types.h audio_fw.h bitmap.h \
 	bdev.h blockdriver.h blockdriver_mt.h \

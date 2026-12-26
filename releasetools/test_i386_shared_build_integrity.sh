@@ -28,6 +28,7 @@ for dir in sys/arch/i386/include minix/include/arch/i386/include; do
 done
 ln -s "$root/sys/arch/i386/include" "$work/inc/i386"
 ln -s "$root/sys/arch/x86/include" "$work/inc/x86"
+ln -s "$root/minix/include/minix/ipc_abi/legacy/minix" "$work/inc/minix"
 ln -s "$root/sys/sys/stdint.h" "$work/inc/stdint.h"
 builtin=$("$cc" -m32 -print-file-name=include)
 test -d "$builtin"

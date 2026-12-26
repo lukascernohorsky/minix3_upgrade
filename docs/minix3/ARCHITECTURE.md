@@ -894,3 +894,9 @@ No full native kernel transport, boot or measured IPC speed is claimed.
 A future build selector should bind 56/120-byte payloads to separate
 object, staging and image directories, reject mismatched ABI markers, and
 keep the i386 payload fixed at 56; never mix the two AMD64 binary sets.
+
+The unified selector experiment keeps both layouts in the same production
+declarations, with the installed SDK profile as the source of truth. Only
+the formerly compressed five types, pathname and mount change for the
+wide profile; the ordinary native-width shared types retain their layout.
+The original separate compact/wide experimental branches remain available.

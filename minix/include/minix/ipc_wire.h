@@ -13,18 +13,41 @@
 #define MINIX_KERNINFO     6    /* request kernel info structure */
 #define SENDA		   16	/* asynchronous send */
 #define IPCNO_HIGHEST	SENDA
-/* The transport envelope is independent of CPU register or pointer width.
- * Future native 64-bit payload variants must respect these limits; do not
- * relax the existing i386 layout to make an LP64 build compile.
- */
-#define MINIX_IPC_MESSAGE_BYTES 64
-#define MINIX_IPC_HEADER_BYTES 8
-#define MINIX_IPC_PAYLOAD_BYTES (MINIX_IPC_MESSAGE_BYTES - MINIX_IPC_HEADER_BYTES)
+#include <minix/ipc_abi_config.h>
 
-/* Check that the message payload type doesn't grow past the maximum IPC payload size.
- * This is a compile time check. */
+/* A configured SDK, not a compiler flag, chooses the native envelope. */
+#if defined(__x86_64__) && defined(__LP64__)
+#if MINIX_IPC_CONFIG_NATIVE_AMD64 != 1
+#error Native AMD64 requires an AMD64 IPC SDK
+#endif
+#else
+#if MINIX_IPC_CONFIG_NATIVE_AMD64 != 0
+#error Legacy architecture requires a legacy IPC SDK
+#endif
+#endif
+#if MINIX_IPC_CONFIG_PAYLOAD_BYTES != 56 && MINIX_IPC_CONFIG_PAYLOAD_BYTES != 120
+#error Invalid IPC SDK payload
+#endif
+#if !MINIX_IPC_CONFIG_NATIVE_AMD64 && MINIX_IPC_CONFIG_PAYLOAD_BYTES != 56
+#error Legacy IPC SDK must use 56 bytes
+#endif
+#ifdef MINIX_EXPECTED_IPC_PAYLOAD
+#if MINIX_EXPECTED_IPC_PAYLOAD != MINIX_IPC_CONFIG_PAYLOAD_BYTES
+#error Configured IPC payload differs from installed SDK
+#endif
+#endif
+#define MINIX_IPC_LEGACY_MESSAGE_BYTES 64
+#define MINIX_IPC_HEADER_BYTES 8
+#define MINIX_IPC_PAYLOAD_BYTES MINIX_IPC_CONFIG_PAYLOAD_BYTES
+#define MINIX_IPC_MESSAGE_BYTES (MINIX_IPC_HEADER_BYTES + MINIX_IPC_PAYLOAD_BYTES)
+#define MINIX_IPC_COMPACT_NATIVE (MINIX_IPC_CONFIG_NATIVE_AMD64 && MINIX_IPC_PAYLOAD_BYTES == 56)
+#if MINIX_IPC_PAYLOAD_BYTES == 120
 #define _ASSERT_MSG_SIZE(msg_type) \
-    typedef int _ASSERT_##msg_type[/* CONSTCOND */sizeof(msg_type) == MINIX_IPC_PAYLOAD_BYTES ? 1 : -1]
+    typedef int _ASSERT_##msg_type[sizeof(msg_type) <= MINIX_IPC_PAYLOAD_BYTES ? 1 : -1]
+#else
+#define _ASSERT_MSG_SIZE(msg_type) \
+    typedef int _ASSERT_##msg_type[sizeof(msg_type) == MINIX_IPC_PAYLOAD_BYTES ? 1 : -1]
+#endif
 
 /* Macros for IPC status code manipulation. */
 #define IPC_STATUS_CALL_SHIFT	0

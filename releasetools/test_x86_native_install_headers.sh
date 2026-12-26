@@ -108,7 +108,13 @@ for bits in 32 64; do
         for file in $(cat "$work/raw"); do
             target="$destination/$file"
             test -f "$dest$target" && test ! -L "$dest$target"
-            cmp "$root/$dir/$file" "$dest$target"
+            source="$root/$dir/$file"
+            if [ "$dir/$file" = minix/include/minix/ipc_abi_config.h ]; then
+                profile=legacy
+                [ "$bits" = 32 ] || profile=amd64-$MINIX_IPC_PAYLOAD
+                source="$root/$dir/ipc_abi/$profile/minix/$file"
+            fi
+            cmp "$source" "$dest$target"
             printf '%s\n' "$target" >> "$work/files"
         done
     done

@@ -1,5 +1,9 @@
 /* sections */
 
+#include <minix/ipc_wire.h>
+#if MINIX_IPC_MESSAGE_BYTES != MINIX_IPC_LEGACY_MESSAGE_BYTES
+#error The existing i386 message copy routines implement the legacy 64-byte IPC ABI only
+#endif
 
 #include <minix/config.h>
 #include <minix/const.h>
