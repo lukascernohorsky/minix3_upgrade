@@ -62,6 +62,47 @@ The existing i386 CI build job runs the focused regression immediately
 after validating the cross-toolchain on non-reused image builds; its log
 is retained with the other build diagnostics. No new runner is required.
 
+## Qualification on 26 December 2026
+
+[CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051)
+exposed an incompatible callback type in the existing DDEKit
+`makecontext` call after libc, libsys and libmthread built and installed.
+An explicit callback cast preserves the existing callback, argument
+count and argument. The focused regression now also compiles the actual
+DDEKit call expression against the strict public header. The original
+and amended i386 expressions produced identical machine code and
+relocation records in the compile-only comparison.
+
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
+passed the five focused checks and all 19 full i386 jobs, including
+boot, installation and final image packaging, at
+`0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
+Native FreeBSD 15.2-RELEASE and physical Eee PC qualification remain separate.
+
+## Portable libsys declarations
+
+The environment parser and integer square-root declarations now also
+reside in an IPC-independent public header. Existing i386 callers
+including `minix/sysutil.h` retain the same interface, and the header
+is listed in the actual production install manifest. Against the exact
+stable #115 source, host-model production NBMake compilation confirmed
+identical i386 machine code and relocation records before and after the
+change for both `env_parse.o` and `sqrt_approx.o`.
+
+`sh releasetools/test_i386_libsys_helpers.sh /path/to/nbmake` compiles
+the actual two i386 production objects, checks the real header/object
+manifest and legacy typed function references, and requires the original
+environment-provider imports. No target execution is claimed. Full i386
+release qualification of this new candidate remains separate.
+
+
+Full i386 CI #116 compiled and installed the release but checkflist
+correctly rejected the newly installed `minix/utility_helpers.h`, which
+was absent from the minix-comp release list. The header now appears in
+the actual release-set inventory, and the early libsys helper regression
+checks every declared MINIX public header against that set exactly once.
+No release check is disabled and no header is removed.
+
 ## Terminal-library production prerequisites
 
 `test_x86_native_terminal_generators.sh NBMAKE STAGED_HEADERS` builds the
@@ -153,3 +194,5 @@ The full staged inventory is now 691 ELF32 and 635 ELF64 files, with
 architecture including eval.o; the three inherited unused-comma-value
 diagnostics (echo, kill, printf) remain visible and are not suppressed.
 The native MINIX Clang lane still requires all 31 objects.
+
+Full i386 [CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036) passed all 19 jobs including the release header-set check. Master and stable/ci-2026-12-26-117 both point to the exact qualified commit `d09b02788905222dfb03b734664ea35222aa2b03`. AMD64 is not a fully qualified system.

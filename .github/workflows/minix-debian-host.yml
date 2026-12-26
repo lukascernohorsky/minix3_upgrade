@@ -37,6 +37,7 @@ jobs:
       - name: Build i386 MINIX in Debian userspace
         run: |
           set -eu
+          sh releasetools/test_host_toolchain_sources.sh
           printf 'Source SHA: %s\n' "$MINIX_SOURCE_SHA"
           useradd -m -s /bin/sh minixci
           chown -R minixci:minixci .

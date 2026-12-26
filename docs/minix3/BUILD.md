@@ -109,7 +109,7 @@ The default is `auto`: display and keyboard, option 2 in the five-second menu se
 ### Experimental Legacy BIOS USB installer
 
 The Eee PC 1000H requires a different, Legacy BIOS USB image. Use the
-#113 source revision and its verified workflow (linked below), not the
+#115 source revision and its verified workflow (linked below), not the
 older pinned historical checkout above. From its completed i386 release,
 with `TOOLS` set to the matching cross-toolchain:
 
@@ -118,7 +118,7 @@ CREATE_IMAGE_ONLY=1 OBJ=../obj.i386 ARCH=i386 IMG=minix_x86_usb_bios.img \
   CROSS_TOOLS="$TOOLS" bash releasetools/x86_usbimage.sh
 ```
 
-[CI #113](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51819246357) verified the separate Atom N270/2 GiB BIOS USB
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161) verified the separate Atom N270/2 GiB BIOS USB
 installation and installed IDE boot in QEMU; the physical machine and
 native USB drivers are still unqualified. See [Eee PC](EEE1000H.md)
 and [installation](INSTALL.md). Do not use the UEFI image on Legacy BIOS.
@@ -138,7 +138,7 @@ This example covers the unified USB image. For other images, use the correspondi
 Sources: [reference workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/.github/workflows/minix-e2e.yml) and [UEFI USB builder](https://github.com/lukascernohorsky/minix3_upgrade/blob/6af8c58f98307fc1b381f20e5032209c0ca05d55/releasetools/build_minix_uefi_usb.sh).
 
 
-Latest fully verified i386 checkpoint as of 25 December 2026: [CI #113](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51819246357), commit `02bdacd1fd05a8019bf9a0c6284fd88248237f56`, stable branch `stable/ci-2026-12-25-113`. The historical recipe above retains its original pinned Ubuntu 22.04 snapshot; for a current Ubuntu 24.04 build use the [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/02bdacd1fd05a8019bf9a0c6284fd88248237f56/.github/workflows/minix-e2e.yml). It uses the same shell `build.sh` i386 tools/release entry points. Debian and FreeBSD host-build lanes below remain opt-in, not part of the 19-job reference run.
+Latest fully verified i386 checkpoint as of 26 December 2026: [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161), commit `0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`, stable branch `stable/ci-2026-12-26-115`. The historical recipe above retains its original pinned Ubuntu 22.04 snapshot; for a current Ubuntu 24.04 build use the [verified workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5/.github/workflows/minix-e2e.yml). It uses the same shell `build.sh` i386 tools/release entry points. Debian and FreeBSD host-build lanes below remain opt-in, not part of the 19-job reference run.
 
 ## Experimental native FreeBSD host build
 
@@ -163,8 +163,11 @@ Preflight builds and runs native C/C++ programs and checks ELF64, shell and the 
 also builds the actual cross-toolchain and compiles a target ELF32 object.
 Release additionally builds and checks the i386 kernel, /bin/sh and
 release sets; it does not create boot images or start a MINIX guest.
-Temporary build output is isolated and removed. The release step fetches
-source archive material in the disposable checkout. A separate writable
+Temporary build output is isolated and removed. Tools and release prepare
+the Binutils and Texinfo source trees before the first cross-tool build.
+On a clean checkout the pinned SHA256 of each archive is verified before
+extraction; already prepared source trees are checked structurally.
+Preflight and bootstrap do not fetch archives. A separate writable
 build root may be set with `MINIX_FREEBSD_WORK_ROOT`.
 
 GitHub Actions has an independent FreeBSD-host lane on `test/freebsd-host`
@@ -201,8 +204,9 @@ sh releasetools/test_debian_host_build.sh release
 Preflight qualifies the default native C/C++ compilers and their executable outputs, not the MINIX target. Bootstrap checks native C and ELF64 nbmake, while tools and release also check C++.
 
 The shared shell implementation uses unique temporary output; optionally
-set `MINIX_DEBIAN_WORK_ROOT`. The release step fetches source archives
-in the disposable checkout. A push to `test/debian-host` needs the explicit
+set `MINIX_DEBIAN_WORK_ROOT`. Tools and release prepare and validate source
+archives before building the cross-toolchain; preflight and bootstrap
+do not fetch source archives. A push to `test/debian-host` needs the explicit
 `[minix-debian]` marker and defaults to tools. Manual scope selection is
 available once the workflow is on the default branch. Ordinary draft and
 master pushes do not launch this lane. Debian 13 bootstrap is a separate
@@ -211,6 +215,7 @@ the qualified full build and boot reference.
 
 **FreeBSD test baseline:** the native host checks require running kernel and
 installed userland at 15.2-RELEASE or a later RELEASE (patch levels allowed).
+Both actual `freebsd-version` commands must succeed before testing.
 STABLE/CURRENT, prereleases and older releases do not qualify. Upstream
 [vmactions v1.6.1](https://github.com/vmactions/freebsd-vm/releases/tag/v1.6.1)
 supports 15.2; this project's updated host lane still requires execution.

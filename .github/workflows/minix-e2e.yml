@@ -168,6 +168,7 @@ jobs:
           # raw artifact verification and operator record validation.
           sh releasetools/test_offline_driver_diagnostics.sh
           sh releasetools/test_freebsd_release_check.sh
+          sh releasetools/test_host_toolchain_sources.sh
           ALE_UBSAN=1 sh releasetools/test_ale_probe.sh
           sh releasetools/test_nvme_identity.sh
           NVME_IDENTITY_UBSAN=1 sh releasetools/test_nvme_identity.sh
@@ -354,6 +355,7 @@ jobs:
           nbmake='${{ steps.build-config.outputs.path }}/bin/nbmake'
           test -x "$nbmake"
           CC=cc sh releasetools/test_i386_shared_build_integrity.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-shared-build-integrity.log"
+          CC=cc sh releasetools/test_i386_libsys_helpers.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-libsys-helpers.log"
       - name: Save successfully built toolchain before boot tests
         if: ${{ env.CLEAN_BUILD != 'true' && steps.image-cache-check.outputs.reused != 'true' && steps.tools-cache.outputs.cache-hit != 'true' && steps.build-tools.outputs.reused == 'false' }}
         uses: actions/cache/save@v4

@@ -14,7 +14,7 @@ freebsd)
     [ "$(uname -s)" = FreeBSD ] && [ "$(uname -m)" = amd64 ] ||
         { echo 'This entry point requires an amd64 FreeBSD host.' >&2; exit 2; }
     root=${MINIX_FREEBSD_WORK_ROOT:-"$PWD/.."}
-    sh releasetools/check_freebsd_release.sh "$(freebsd-version -r)" "$(freebsd-version -u)"
+    sh releasetools/check_freebsd_release.sh --native-host
     ;;
 debian)
     [ "$(uname -s)" = Linux ] && [ "$(uname -m)" = x86_64 ] &&
@@ -49,7 +49,7 @@ if [ "$mode" != bootstrap ]; then
     need_command c++
     c++ --version
 fi
-if [ "$mode" = release ]; then
+if [ "$mode" = tools ] || [ "$mode" = release ]; then
     for tool in curl patch tar; do need_command "$tool"; done
     case "$host" in freebsd) need_command sha256;; debian) need_command sha256sum;; esac
 fi
@@ -117,7 +117,8 @@ printf 'all:\n\t@echo MINIX_HOST_NBMAKE_OK\n' > "$work/smoke.mk"
 [ "$("$nbmake" -r -f "$work/smoke.mk" all)" = MINIX_HOST_NBMAKE_OK ]
 echo "PASS: native $host nbmake bootstrap and i386 wrapper"
 [ "$mode" != bootstrap ] || exit 0
-host_build tools
+. ./releasetools/host_toolchain_sources.sh
+minix_host_build_tools "$host" "$work"
 for tool in i586-elf32-minix-clang i586-elf32-minix-addr2line nbcksum nbmkfs.mfs nbpartition nbinstallboot; do
     test -x "$work/tools/bin/$tool"
 done
@@ -128,23 +129,6 @@ printf '%s\n' 'int minix_host_probe(void) { return 1; }' > "$work/probe.c"
 check_elf32 "$work/probe.o"
 echo "PASS: $host-hosted i386 cross tools and target ELF32 compilation"
 [ "$mode" != tools ] || exit 0
-# Same source preparation as reference Ubuntu release, using native SHA-256.
-sh external/gpl3/binutils/fetch.sh
-if [ ! -d gnu/dist/texinfo ]; then
-    archive=gnu/dist/texinfo-4.8.tar.bz2
-    if [ ! -f "$archive" ]; then
-        curl --fail --silent --show-error --location --retry 3 \
-            https://ftp.gnu.org/gnu/texinfo/texinfo-4.8.tar.bz2 -o "$work/texinfo-4.8.tar.bz2"
-        mv "$work/texinfo-4.8.tar.bz2" "$archive"
-    fi
-    case "$host" in
-    freebsd) checksum=$(sha256 -q "$archive");;
-    debian) checksum=$(sha256sum "$archive"); checksum=${checksum%% *};;
-    esac
-    [ "$checksum" = f6bb61fb9c1d6a65523c786a4a74ab61e455420469e09a86929f2d403d9a21bb ]
-    sh gnu/dist/fetch.sh
-fi
-for source in info/makedoc.c lib/xexit.c lib/xmalloc.c lib/xstrdup.c; do test -s "gnu/dist/texinfo/$source"; done
 host_build -V CONFIG_SMP=yes -V CONFIG_MAX_CPUS=8 release
 check_elf32 "$work/obj/minix/kernel/kernel"
 check_elf32 "$work/dest/bin/sh"

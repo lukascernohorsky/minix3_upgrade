@@ -62,6 +62,45 @@ Stávající sestavovací úloha CI i386 spouští tuto regresi po ověření
 cross-toolchainu při sestaveních bez využití hotového obrazu. Její log
 zůstává spolu s ostatní diagnostikou. Nevzniká nová úloha CI.
 
+## Kvalifikace 26. prosince 2026
+
+[CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051)
+odhalilo nekompatibilní typ callbacku ve stávajícím volání
+`makecontext` v DDEKit po sestavení a instalaci libc, libsys a
+libmthread. Explicitní přetypování zachovává callback, počet argumentů
+i argument. Regrese nově překládá také skutečný výraz volání DDEKit
+proti přísné veřejné hlavičce. Původní i opravený výraz i386 poskytly
+při porovnání bez spuštění shodný strojový kód i relokační záznamy.
+
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
+prošlo pěti kontrolami integrity i všemi 19 úlohami plného CI i386,
+včetně bootu, instalace a finálního balení na commitu
+`0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
+Nativní FreeBSD 15.2-RELEASE a fyzické Eee PC vyžadují samostatnou kvalifikaci.
+
+## Přenositelné deklarace libsys
+
+Deklarace parseru prostředí a celočíselné odmocniny jsou nově také
+v samostatné veřejné hlavičce bez závislosti na IPC. Stávající volající
+i386 zahrnující `minix/sysutil.h` mají stejné rozhraní; hlavička je
+uvedena ve skutečném produkčním instalačním manifestu. Hostitelský
+překlad produkčním NBMake proti přesnému zdroji stable #115 potvrdil
+shodný i386 strojový kód i relokace před změnou a po ní pro oba
+objekty `env_parse.o` a `sqrt_approx.o`.
+
+`sh releasetools/test_i386_libsys_helpers.sh /cesta/k/nbmake` přeloží
+oba skutečné produkční objekty, ověří manifest hlaviček i objektů,
+původní typované odkazy veřejného API a zachování importů původního
+poskytovatele prostředí. Nejde o spuštění cílového systému. Plné
+ověření nového kandidáta release i386 zůstává samostatné.
+
+
+Plné i386 CI #116 přeložilo a nainstalovalo release, ale checkflist
+správně odmítl novou hlavičku `minix/utility_helpers.h`, která chyběla
+v seznamu sady minix-comp. Hlavička je doplněna do skutečného seznamu
+release a časná kontrola libsys ověřuje každou deklarovanou veřejnou
+hlavičku v této sadě právě jednou. Kontrola release zůstává zapnutá.
+
 ## Produkční předpoklady terminálových knihoven
 
 `test_x86_native_terminal_generators.sh NBMAKE STAGED_HEADERS` sestaví
@@ -146,3 +185,5 @@ zahrnuje sys/sysctl.h, bez implementace VM. Inventář nyní obsahuje
 lokální GCC přeloží 28 z 31 objektů shellu na architekturu, včetně
 eval.o. U echo, kill a printf zůstávají nepotlačené zděděné diagnostiky
 čárkových výrazů. Nativní Clang vyžaduje všech 31 objektů.
+
+Plný i386 běh [CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036) prošel 19/19 včetně kontroly sady hlaviček. Master a stable/ci-2026-12-26-117 jsou totožné s ověřeným commitem `d09b02788905222dfb03b734664ea35222aa2b03`. AMD64 neprohlašujeme za plně kvalifikovaný systém.
