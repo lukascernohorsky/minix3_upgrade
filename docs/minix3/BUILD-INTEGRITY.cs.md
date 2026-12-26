@@ -242,3 +242,20 @@ produkční `bsd.own.mk` pro překlad generátoru do textu vybírá při Clang
 `-no-integrated-as`. Test nyní získá nastavení ze skutečného NBMake,
 ověří obě volby GCC a Clang a použije odpovídající příznaky u původního
 i upraveného příkazu. Produkční překladač ani formát generátoru se nemění.
+
+### Společný recept generování offsetů procesů jádra
+
+Stávající fragmenty jádra i386 a ARM sdílejí totožný generátor
+offsetů procesů, zachovávají vlastní `procoffsets.cf`, spotřebitele
+`klib.o`, `mpx.o`, `head.o` i původní vyřazení generátoru z LTO
+při bitcode sestavení. Hlavička sleduje generátor, společné deklarace
+jádra a strojové hlavičky. Přímý vstup, kontrola neprázdného výsledku
+a atomické zveřejnění zabraňují zdánlivému úspěchu při vadném vstupu.
+Skutečné produkční zdroje jádra i386 se staged hlavičkami dávají
+15 definic u jednoproc. i čtyřprocesorové SMP konfigurace. Starý
+a nový výstup jsou v každé konfiguraci bajtově totožné, skutečné
+rozložení obou konfigurací se liší. Test získává produkční příznaky
+NBMake včetně výjimky pro Clang; při selhání zachová platnou hlavičku
+a odstraní dočasný výstup. Grafy zdrojů obou existujících architektur
+jsou nezměněné. Nativní Clang vyžaduje samostatné ověření; nejde o
+nové AMD64 offsety, běh jádra ani kompilaci ARM.

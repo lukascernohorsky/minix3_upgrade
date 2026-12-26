@@ -20,7 +20,7 @@ cp "$root/sys/sys/errno.h" "$fixture/sys/sys/"
 cp "$root/minix/kernel/Makefile" "$root/minix/kernel/extract-errno.sh" \
     "$root/minix/kernel/extract-mtype.sh" "$root/minix/kernel/extract-mfield.sh" "$fixture/minix/kernel/"
 cp "$root/minix/kernel/arch/i386/Makefile.inc" "$fixture/minix/kernel/arch/i386/"
-cp "$root/minix/kernel/Makefile.diagnostic.inc" "$fixture/minix/kernel/"
+cp "$root/minix/kernel/Makefile.diagnostic.inc" "$root/minix/kernel/Makefile.procoffsets.inc" "$fixture/minix/kernel/"
 mkdir -p "$fixture/minix/lib/libminc"
 cp "$root/minix/lib/libminc/Makefile.printf.inc" "$fixture/minix/lib/libminc/"
 cp "$root/minix/kernel/system/Makefile.inc" "$fixture/minix/kernel/system/"

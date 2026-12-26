@@ -100,21 +100,7 @@ SRCS+= arch_watchdog.c
 CPPFLAGS+= -DUSE_WATCHDOG
 .endif
 
-klib.o mpx.o head.o: procoffsets.h
-
-SRCS+= procoffsets.h
-
-PROCOFFSETSCF=procoffsets.cf
-
-.PATH: ${NETBSDSRCDIR}/minix/include/arch/${MACHINE_ARCH}/include
-
-procoffsets.h: ${PROCOFFSETSCF} kernel.h proc.h stackframe.h archtypes.h
-	${_MKTARGET_CREATE}
-	${TOOL_CAT} ${HERE}/${PROCOFFSETSCF} | \
-		${TOOL_GENASSYM} -- ${CC} ${CFLAGS:N-Wa,*} \
-		${CPPFLAGS} ${PROF} ${${USE_BITCODE:Uno} == "yes":? -fno-lto:} \
-		${GENASSYM_CPPFLAGS} >$@.tmp && \
-	  mv -f $@.tmp $@ 
+.include "${NETBSDSRCDIR}/minix/kernel/Makefile.procoffsets.inc"
 
 sconst.h: procoffsets.h
 apic_asm.o head.o klib.o mpx.o: sconst.h

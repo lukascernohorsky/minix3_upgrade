@@ -72,6 +72,9 @@ fi
 if ! sh releasetools/test_x86_native_ucontext_generator.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_procoffsets_generator.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_cpuavg.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -96,6 +99,7 @@ if ! sh releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/str
 fi
 cat "$log"
 test "$(grep -Fxc 'PASS: host-model GCC actual i386 ucontext offset generation (18 unchanged definitions, atomic failure), i386/ARM unchanged source graphs; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC actual i386 kernel process-offset generation (15 unchanged definitions in each UP/SMP layout, atomic failure, bitcode flag retained); no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual i386 kernel diagnostic headers, recursive source dependencies, checked regeneration and atomic failure' "$log")" -eq 1
 for arch in i386 earm; do
     test "$(grep -Fxc "PASS: $arch actual kernel diagnostic source commands and unchanged ordered object graphs (native and bitcode metadata only)" "$log")" -eq 1

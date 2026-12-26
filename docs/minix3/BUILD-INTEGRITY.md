@@ -257,3 +257,22 @@ For genassym's compile-to-text phase, the existing production
 that setting from actual NBMake, checks both GCC and Clang selections,
 and applies the selected flags to both original and revised commands.
 This does not change the production compiler or the generator's format.
+
+### Shared kernel process-offset build recipe
+
+The existing i386 and ARM kernel source fragments now share their
+identical process-offset generator, retaining the architecture-specific
+`procoffsets.cf`, consumers `klib.o`, `mpx.o`, `head.o`, and original
+bitcode exclusion from LTO. The generated header tracks the actual
+generator, shared kernel and machine declarations. Direct input,
+nonempty output, and atomic publication prevent a missing or empty
+generator input from producing a misleadingly successful header.
+Actual production i386 kernel inputs and staged target headers generate
+15 definitions in each of the uniprocessor and four-CPU SMP
+configurations, with byte-identical old/new output for each and distinct
+real layouts across configurations. The production NBMake flags are
+queried (including the Clang generator exception); the failure tests
+preserve the previous valid header and remove temporary output. Both
+existing architecture source graphs remain unchanged. The native
+Clang check is required separately; these are compile-to-text checks,
+not a new AMD64 process layout, kernel execution, or ARM compilation.

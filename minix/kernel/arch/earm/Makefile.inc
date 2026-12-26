@@ -68,21 +68,7 @@ SRCS+=	mpx.S arch_clock.c arch_do_vmctl.c arch_system.c do_padconf.c \
 
 OBJS.kernel+=	${UNPAGED_OBJS}
 
-klib.o mpx.o head.o: procoffsets.h
-
-SRCS+= procoffsets.h
-
-PROCOFFSETSCF=procoffsets.cf
-
-.PATH: ${NETBSDSRCDIR}/minix/include/arch/${MACHINE_ARCH}/include
-
-procoffsets.h: ${PROCOFFSETSCF} kernel.h proc.h stackframe.h archtypes.h
-	${_MKTARGET_CREATE}
-	${TOOL_CAT} ${HERE}/${PROCOFFSETSCF} | \
-		${TOOL_GENASSYM} -- ${CC} ${CFLAGS:N-Wa,*} \
-		${CPPFLAGS} ${PROF} ${${USE_BITCODE:Uno} == "yes":? -fno-lto:} \
-		${GENASSYM_CPPFLAGS} >$@.tmp && \
-	  mv -f $@.tmp $@ 
+.include "${NETBSDSRCDIR}/minix/kernel/Makefile.procoffsets.inc"
 
 sconst.h: procoffsets.h
 apic_asm.o head.o klib.o mpx.o: sconst.h
