@@ -26,20 +26,37 @@ run releasetools/test_x86_native_string_manifest.sh "$nbmake" "$work/string"
 run releasetools/test_x86_native_stdio_manifest.sh "$nbmake" "$work/string" "$work/stdio"
 run releasetools/test_x86_native_numeric_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" "$work/numeric"
 run releasetools/test_x86_native_locale_manifest.sh "$nbmake" "$work/string" "$work/stdio" "$work/runtime" "$work/numeric" "$work/locale"
+run releasetools/test_x86_native_time_manifest.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
+run releasetools/test_x86_native_component_sdk.sh "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
 cat "$log"
 for bits in 32 64; do
     for component in 'arithmetic and stdlib archives' 'narrow and wide string archive' \
-        'stdio archive' 'numeric archive' 'locale archive'; do
+        'stdio archive' 'numeric archive' 'locale archive' 'time and utility archives with rounding provider'; do
         marker="PASS: actual MINIX Clang + MINIX binutils ELF$bits production NBMake $component"
         test "$(grep -Fxc "$marker" "$log")" -eq 1
     done
+    marker="PASS: actual MINIX Clang + MINIX binutils ELF$bits relocated qualification SDK and demand-linked client"
+    test "$(grep -Fxc "$marker" "$log")" -eq 1
+    case "$bits" in 32) libc_count=327; runtime_count=28;; 64) libc_count=326; runtime_count=32;; esac
     for marker in \
         "PASS: ELF$bits stdio + production string link resolved exactly eight target imports" \
         "PASS: ELF$bits numeric + stdio + string + compiler-rt target link resolved sixteen original imports and closed arithmetic dependencies" \
-        "PASS: ELF$bits locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies"; do
+        "PASS: ELF$bits locale + numeric + stdio + string + compiler-rt resolved 26 original imports and closed Citrus dependencies" \
+        "PASS: ELF$bits production time and rounding components (6+1 objects)" \
+        "PASS: ELF$bits production ordinary utility component (18 objects)" \
+        "PASS: ELF$bits relocated component SDK preserves $libc_count libc, $runtime_count runtime and 1 math members" \
+        "PASS: ELF$bits demand-linked SDK client closed without target OS imports" \
+        "PASS: ELF$bits static SDK closure detects both missing library controls"; do
         test "$(grep -Fxc "$marker" "$log")" -eq 1
     done
 done
+# No host-ABI execution is allowed in this target-only lane.
+if grep -F 'PASS: host-ABI' "$log"; then
+    # The previous component checks intentionally retain independent
+    # host validation of ordinary functions; only time and SDK host
+    # executions are forbidden for native target-mode inputs.
+    ! grep -Eq 'PASS: host-ABI ELF64 (production difftime|relocated SDK)' "$log" || exit 1
+fi
 # Every archive has an exact checked manifest and target ELF model.
 echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
-echo 'PASS: all sixteen native production component and dependency-link qualification markers (665 objects)'
+echo 'PASS: all thirty native production component, dependency-link and SDK qualification markers (715 objects)'

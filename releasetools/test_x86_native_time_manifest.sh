@@ -4,9 +4,6 @@
 set -eu
 [ "$#" -eq 6 ] || [ "$#" -eq 7 ] || { echo "usage: $0 NBMAKE RUNTIME STRING STDIO NUMERIC LOCALE [OUTPUT_ARCHIVES]" >&2; exit 2; }
 [ "$(uname -m)" = x86_64 ] || exit 2
-for value in "${X86_TARGET_CLANG:-}" "${X86_BINUTILS32:-}" "${X86_BINUTILS64:-}"; do
-    [ -z "$value" ] || { echo 'Host archive lane required' >&2; exit 2; }
-done
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 runtime_dir=$(cd "$2" && pwd -P)
@@ -17,10 +14,15 @@ locale_dir=$(cd "$6" && pwd -P)
 archive_dir=
 if [ "$#" -eq 7 ]; then mkdir -p "$7"; archive_dir=$(cd "$7" && pwd -P); fi
 cd "$(dirname "$0")/.."; root=$PWD
+. "$root/releasetools/x86-native-archive-tools.sh"
+x86_archive_mode
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
+for input in "$runtime_dir" "$string_dir" "$stdio_dir" "$numeric_dir" "$locale_dir"; do
+    x86_archive_check_input "$input"
+done
 printf '%s\n' asctime.c difftime.c getdate.c localtime.c strftime.c strptime.c > "$work/expected"
 cat > "$work/client.c" <<'C'
 #include <time.h>
@@ -57,8 +59,8 @@ for bits in 32 64; do
         32) model=i386; machine=i386; elf_machine='Intel 80386'; emulation=elf_i386; fp=i387;;
         64) model=x86_64; machine=amd64; elf_machine='Advanced Micro Devices X86-64'; emulation=elf_x86_64; fp=x86_64;;
     esac
-    builtin=$("${CC:-cc}" "-m$bits" -print-file-name=include)
-    "${CC:-cc}" "-m$bits" -O2 -ffreestanding -fno-builtin -nostdinc -dM -E -x c /dev/null > "$work/host-macros"
+    x86_archive_model
+    x86_archive_compile -O2 -ffreestanding -fno-builtin -nostdinc -dM -E -x c /dev/null > "$work/host-macros"
     fortified=no
     if grep -Eq "^#define _FORTIFY_SOURCE [123]$" "$work/host-macros"; then fortified=yes; fi
     sh releasetools/prepare_x86_model_headers.sh "$bits" "$work/inc$bits"
@@ -84,9 +86,9 @@ MAKE
         MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" "$nbmake" \
             -m "$root/share/mk" -C "$src" MACHINE="$machine" MACHINE_ARCH="$model" \
             NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$obj" USETOOLS=no MKUNPRIVED=yes \
-            CC="${CC:-cc}" AR="${AR:-ar}" RANLIB="${RANLIB:-ranlib}" NM="${NM:-nm}" \
+            CC="$model_cc" AR="$target_ar" RANLIB="$target_ranlib" NM="${NM:-nm}" \
             MKPIC=no MKPROFILE=no MKLINT=no LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
-            CFLAGS="-m$bits -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" "$@"
+            CFLAGS="$model_flags -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D_LIBC -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2" "$@"
     }
     sources=$(component_make -V SRCS)
     printf '%s\n' $sources | sort > "$work/actual"
@@ -98,8 +100,9 @@ MAKE
     if ! component_make liblibc-time-sdk.a > "$work/compile.log" 2>&1; then
         cat "$work/compile.log"; exit 1
     fi
+    x86_archive_check_compiles "$work/compile.log" 6
     time_archive="$obj/liblibc-time-sdk.a"
-    "${AR:-ar}" t "$time_archive" > "$work/members"
+    "$target_ar" t "$time_archive" > "$work/members"
     sort "$work/members" > "$work/members.sorted"
     sed 's/\.c$/.o/' "$work/expected" > "$work/members.expected"
     cmp "$work/members.expected" "$work/members.sorted"
@@ -125,15 +128,28 @@ MAKE
     done
     test "$found" = "$mathsrc/arch/$fp/fenv.c" || { echo "Wrong manifest rounding source: $found" >&2; exit 1; }
     # Unlike libc, libm uses its own namespace.h and rounding flags.
-    "${CC:-cc}" "-m$bits" -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector \
-        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2 -frounding-math \
+    # The real libm makefile applies -frounding-math only with GCC.
+    # Query the manifest for the selected compiler rather than passing an
+    # unsupported option to the historical target Clang.
+    if [ "$native_archive" = yes ]; then selected_cc=clang; else selected_cc=gcc; fi
+    rounding=$(MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" "$nbmake" -m "$root/share/mk" \
+        -C "$mathsrc" MACHINE="$machine" MACHINE_ARCH="$model" NETBSDSRCDIR="$root" \
+        _SRC_TOP_OBJ_="$obj" USETOOLS=no MKPIC=no MKPROFILE=no MKLINT=no ACTIVE_CC="$selected_cc" -V '${COPTS}')
+    case "$selected_cc:$rounding" in
+        gcc:*'-frounding-math'*) rounding_flag=-frounding-math;;
+        clang:*'-frounding-math'*) echo 'Unexpected native rounding flag' >&2; exit 1;;
+        clang:*) rounding_flag=;;
+        *) echo 'Missing host rounding flag' >&2; exit 1;;
+    esac
+    x86_archive_compile -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector \
+        -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Wextra -Werror -O2 $rounding_flag \
         -I"$work/inc$bits" -I"$root/minix/include" -I"$root/include" -I"$root/sys" -I"$mathsrc/src" \
         -isystem "$builtin" -c "$mathsrc/arch/$fp/fenv.c" -o "$obj/fenv.o"
     "${READELF:-readelf}" -h "$obj/fenv.o" > "$work/header"
     grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
     grep -Eq "Machine:[[:space:]]+$elf_machine" "$work/header"
-    "${CC:-cc}" "-m$bits" -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
-        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
+    x86_archive_compile -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
+        -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
         -isystem "$builtin" -Wall -Wextra -Werror -O2 -c "$work/client.c" -o "$work/client.$bits.o"
     "${NM:-nm}" -u -P "$work/client.$bits.o" > "$work/client-imports"
     for sym in __difftime50 strftime strptime fegetround; do
@@ -145,9 +161,9 @@ MAKE
     stdio_archive="$stdio_dir/libc-stdio.$bits.a"
     numeric_archive="$numeric_dir/libc-numeric.$bits.a"
     locale_archive="$locale_dir/libc-locale.$bits.a"
-    "${LD:-ld}" -m "$emulation" -r --whole-archive "$stdlib_archive" "$runtime_archive" "$string_archive" \
+    "$target_ld" -m "$emulation" -r --whole-archive "$stdlib_archive" "$runtime_archive" "$string_archive" \
         "$stdio_archive" "$numeric_archive" "$locale_archive" --no-whole-archive -o "$work/baseline.$bits.o"
-    "${LD:-ld}" -m "$emulation" -r "$work/client.$bits.o" "$obj/fenv.o" --whole-archive \
+    "$target_ld" -m "$emulation" -r "$work/client.$bits.o" "$obj/fenv.o" --whole-archive \
         "$stdlib_archive" "$runtime_archive" "$string_archive" "$stdio_archive" "$numeric_archive" \
         "$locale_archive" "$time_archive" --no-whole-archive -o "$work/combined.$bits.o"
     "${NM:-nm}" -g -P "$work/combined.$bits.o" > "$work/symbols"
@@ -175,9 +191,9 @@ MAKE
     echo "Remaining ELF$bits external target imports ($(wc -l < "$work/after" | tr -d '[:space:]')):"
     cat "$work/after"
     printf 'PASS: ELF%s production time and rounding components (6+1 objects)\n' "$bits"
-    if [ "$bits" -eq 64 ]; then
-        "${CC:-cc}" -m64 -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
-            -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
+    if [ "$bits" -eq 64 ] && [ "$native_archive" = no ]; then
+        x86_archive_compile -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
+            -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
             -isystem "$builtin" -Wall -Wextra -Werror -O2 -c "$work/host-client.c" -o "$work/host-client.o"
         "${CC:-cc}" -m64 -no-pie "$work/host-client.o" "$obj/difftime.o" "$obj/fenv.o" -o "$work/host-client"
         "$work/host-client"
@@ -230,8 +246,9 @@ MAKE
     if ! component_make liblibc-utility-sdk.a > "$work/util.log" 2>&1; then
         cat "$work/util.log"; exit 1
     fi
+    x86_archive_check_compiles "$work/util.log" 18
     util_archive="$obj/liblibc-utility-sdk.a"
-    "${AR:-ar}" t "$util_archive" > "$work/util.members"
+    "$target_ar" t "$util_archive" > "$work/util.members"
     sort "$work/util.members" > "$work/util.sorted"
     sed 's/\.c$/.o/' "$work/util.expected" > "$work/util.members.expected"
     cmp "$work/util.members.expected" "$work/util.sorted"
@@ -262,14 +279,14 @@ int ordinary_utilities(int argc, char **argv, char *path, char *buf, size_t size
     return opt + base + dir + human + dehuman + (int)(value == 2048);
 }
 C
-    "${CC:-cc}" "-m$bits" -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
-        -D__minix -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
+    x86_archive_compile -U_FORTIFY_SOURCE -ffreestanding -fno-builtin -fno-pie -fno-pic -nostdinc \
+        -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I"$work/inc$bits" -Iminix/include -Iinclude -Isys \
         -isystem "$builtin" -Wall -Wextra -Werror -O2 -c "$work/util-client.c" -o "$work/util-client.$bits.o"
     "${NM:-nm}" -u -P "$work/util-client.$bits.o" > "$work/util-client-imports"
     for sym in getopt_long basename dirname humanize_number dehumanize_number; do
         awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END{exit !ok}' "$work/util-client-imports" || { echo "Missing utility reference: $sym" >&2; exit 1; }
     done
-    "${LD:-ld}" -m "$emulation" -r "$work/combined.$bits.o" "$work/util-client.$bits.o" \
+    "$target_ld" -m "$emulation" -r "$work/combined.$bits.o" "$work/util-client.$bits.o" \
         --whole-archive "$util_archive" --no-whole-archive -o "$work/utility.$bits.o"
     "${NM:-nm}" -g -P "$work/utility.$bits.o" > "$work/util.symbols"
     for sym in a64l l64a getopt getopt_long getsubopt reallocarr _reallocarr reallocarray mergesort heapsort radixsort basename dirname humanize_number dehumanize_number getprogname setprogname warnx vwarnx; do
@@ -297,9 +314,13 @@ C
     echo "Final ELF$bits external target imports ($(wc -l < "$work/util.after" | tr -d '[:space:]')):"
     cat "$work/util.after"
     printf 'PASS: ELF%s production ordinary utility component (18 objects)\n' "$bits"
+    if [ "$native_archive" = yes ]; then
+        echo "PASS: actual MINIX Clang + MINIX binutils ELF$bits production NBMake time and utility archives with rounding provider"
+    fi
     if [ -n "$archive_dir" ]; then
         cp "$time_archive" "$archive_dir/libc-time.$bits.a"
         cp "$util_archive" "$archive_dir/libc-utility.$bits.a"
         cp "$work/obj$bits/fenv.o" "$archive_dir/fenv.$bits.o"
     fi
 done
+x86_archive_export

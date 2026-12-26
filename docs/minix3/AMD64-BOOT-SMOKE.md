@@ -1279,5 +1279,22 @@ the same toolchain identity, and the original exact source/member,
 ELF data-model, typed client and dependency delta checks remain required.
 The hosted native workflow requires sixteen distinct component and
 dependency-link markers. The independent host-GCC qualification stays
-unchanged. This is a pending component-build qualification, not an
-execution test, a complete target libc, or an open release gate.
+unchanged. The actual [native Clang CI #24](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51861693798)
+passed all sixteen markers on the exact candidate tree. Native Clang
+produced 665 objects and closed the expected locale and arithmetic
+dependencies; 36 external imports remained per model after the locale
+stage. This is component-build qualification, not an execution test,
+a complete target libc, or an open release gate.
+
+The next stage uses the same native tools and verified input provenance
+for the six production time objects, the rounding provider selected by
+the actual libm manifest and 18 ordinary utility objects per model.
+The libm manifest's GCC-only rounding flag is not passed to Clang.
+It then builds the three physically relocated qualification SDK archives
+with the target archiver and linker. Both ELF models must match the
+original member bytes and symbol inventories and close the typed
+demand-linked client with no external target imports, including the
+two independent missing-library controls. The native lane now requires
+30 markers across 715 real compiled objects (356 ELF32 and 359 ELF64).
+No native time or SDK client is executed; the separate host tests remain.
+This expanded native stage awaits hosted CI.

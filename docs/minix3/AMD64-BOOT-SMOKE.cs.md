@@ -1203,5 +1203,20 @@ toolchainu. Nadále vyžadujeme přesné zdrojové a archivní manifesty,
 ELF datový model, typované klienty a přesné změny závislostí.
 Nativní workflow vyžaduje šestnáct samostatných markerů kontroly
 komponent a linkování závislostí. Nezávislá hostitelská kvalifikace
-GCC zůstává zachována. Tato etapa čeká na CI, není testem spuštění,
-kompletní cílovou libc ani otevřením brány plného sestavení.
+GCC zůstává zachována. Skutečné [CI nativního Clangu #24](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51861693798)
+prošlo všech šestnáct markerů na přesném stromu kandidáta.
+Nativním Clangem bylo sestaveno 665 objektů; po etapě locale zůstalo
+36 externích závislostí na model. Nejde o test spuštění, kompletní
+cílovou libc ani otevření brány plného sestavení.
+
+Další etapa používá stejné nativní nástroje a ověřený původ vstupů
+pro šest produkčních časových objektů, provider zaokrouhlování dle
+skutečného manifestu libm a 18 běžných pomocných objektů na model.
+Příznak libm určený pouze GCC se nepředává Clangu.
+Tři fyzicky přemístěné kvalifikační SDK archivy nyní vznikají cílovým
+archiverem a linkerem; pro oba ELF modely se vyžaduje shoda bajtů
+členů a inventáře symbolů, uzavřený typovaný klient bez externích
+cílových závislostí i dvě nezávislé kontroly chybějících knihoven.
+Nativní workflow vyžaduje 30 markerů pro 715 skutečných objektů
+(356 ELF32 a 359 ELF64). Nativní časový ani SDK klient se nespouští,
+oddělené hostitelské testy zůstávají. Rozšířená etapa čeká na CI.
