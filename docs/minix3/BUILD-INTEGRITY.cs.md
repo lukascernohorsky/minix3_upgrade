@@ -1,0 +1,63 @@
+# Integrita sestavení MINIX i386
+
+[English](BUILD-INTEGRITY.md)
+
+Tyto společné opravy sestavení byly převzaty z vývojové větve AMD64
+a aplikovány samostatně na i386. Nemění jádro, IPC, virtuální paměť,
+implementaci kontextu ani běhové ABI.
+
+## Co se mění
+
+- Veřejná deklarace callbacku funkce MINIX `makecontext` odpovídá
+  nativní definici v libc (explicitní seznam parametrů `void`).
+  Původní deklarace pro systémy mimo MINIX zůstává zachována.
+- Pravidlo pro statické archivy MINIX kontroluje kompletní seřazený
+  seznam objektů, skutečný obsah archivu a návratové kódy nástrojů
+  před zveřejněním souboru. Po neúspěšném sestavení nezůstane zdánlivě
+  úspěšný archiv. Dosavadní výjimka pro návratový kód 1 hostitelského
+  tsort vyžaduje úplný seznam objektů; cílové nástroje musí uspět.
+- Nativní skript `lorder` zachovává návratový kód neúspěšného nástroje,
+  místo aby jej přepsal úspěšným kódem úklidu.
+- Skutečné seznamy zdrojů libc vybírají daemon.c, nsap_addr.c
+  a imaxdiv.c právě jednou místo duplicitního výběru objektů.
+  Implementace ani cílový assembler se nemění.
+
+## Cílený regresní test
+
+S nativním hostitelským nbmake z běžného bootstrapu MINIX toolchainu
+spusťte na referenčním linuxovém sestavovacím hostu x86_64:
+
+```sh
+sh releasetools/test_i386_shared_build_integrity.sh /cesta/k/nbmake
+```
+
+Test překládá proti verzovaným hlavičkám MINIX i386 bez náhradních
+systémových hlaviček hosta a s přísnou kontrolou prototypů. Vytváří
+skutečné objekty ELF32 i386 a dvoučlenný statický archiv pomocí
+produkčního pravidla `bsd.lib.mk`. Ověřuje pořadí závislostí,
+bajtovou shodu členů, sedm případů neúspěchu nástrojů, řazení nebo
+obsahu, přímé předání návratového kódu `lorder`, úplnost seznamu
+při návratovém kódu 1 hostitelského tsort a duplicitní zdrojové
+závislosti. Test duplicit potvrzuje, že skutečný seznam závislostí
+NBMake `.ALLSRC` obsahuje každý objekt jen jednou, i když se položka
+v `OBJS` opakuje.
+
+Regrese nespouští žádný binární soubor MINIX a nevyžaduje multilib
+runtime. Na linuxovém hostu prošla v sh, dash i POSIX režimu Bash.
+Před opravami selhala kontrola starého prototypu a původní pravidlo
+nesprávně akceptovalo neúspěšný příkaz řazení archivu. Plné CI
+release i386, nativní FreeBSD 15.2-RELEASE a kvalifikace bootu a
+instalace jsou samostatné kroky.
+
+Stejná regrese vyhodnocuje skutečný seznam objektů `OBJS`
+produkčních i386 Makefile libc bez její kompilace, v obou stávajících
+variantách RUMPRUN. V kontrolovaném zdrojovém pohledu se běžná
+varianta změnila z 1019 položek (1016 unikátních) na 1016 unikátních;
+varianta RUMPRUN z 1016 položek (1014 unikátních) na 1014 unikátních.
+Seřazené unikátní seznamy objektů před opravami a po nich jsou v obou
+variantách bajtově totožné. Stávající rozdíl, `_errno.o`
+a `malloc.o` v běžné variantě, zůstává zachován.
+
+Stávající sestavovací úloha CI i386 spouští tuto regresi po ověření
+cross-toolchainu při sestaveních bez využití hotového obrazu. Její log
+zůstává spolu s ostatní diagnostikou. Nevzniká nová úloha CI.
