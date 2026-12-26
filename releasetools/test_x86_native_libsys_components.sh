@@ -1,6 +1,7 @@
 #!/bin/sh
 # Compile the complete real libsys NBMake source graph with both optional
-# PCI and coverage components. Explicitly identify unresolved native ABI.
+# PCI and coverage components. The optional modern host-Clang preflight
+# explicitly excludes only the old LLVM-specific GCOV ABI bridge.
 set -eu
 [ "$#" -eq 2 ] || { echo "usage: $0 NBMAKE STAGED_HEADERS" >&2; exit 2; }
 nbmake=$(command -v "$1")
@@ -14,12 +15,14 @@ trap 'exit 1' HUP INT TERM
 export LC_ALL=C
 x86_archive_mode
 strict_flags="-Wformat -Werror"
+preflight=${X86_HOST_CLANG_PREFLIGHT:-no}
+case "$preflight" in yes|no) ;; *) echo "Invalid host Clang preflight mode" >&2; exit 2;; esac
 if [ "$native_archive" = yes ]; then
     label='actual MINIX Clang'
-    test "${X86_HOST_CLANG_PREFLIGHT:-no}" = no
+    test "$preflight" = no
 else
     label='host-model GCC'
-    if [ "${X86_HOST_CLANG_PREFLIGHT:-no}" = yes ]; then
+    if [ "$preflight" = yes ]; then
         "${CC:-cc}" --version > "$work/compiler-version"
         grep -i clang "$work/compiler-version" >/dev/null
         label='host-model Clang preflight'
@@ -46,6 +49,12 @@ for bits in 32 64; do
     test "$(sort -u "$work/source" | wc -l)" -eq "$expected"
     grep -Fx gcov.c "$work/source" >/dev/null
     grep -Fx pci_init.c "$work/source" >/dev/null
+    # The LLVM 3.x GCOV bridge deliberately rejects unknown compiler
+    # versions. Preserve its guard and require it in the real target lane.
+    test "$(grep -Fxc llvm_gcov.c "$work/source")" -eq 1
+    if [ "$preflight" = yes ]; then
+        expected_positive=$((expected-1))
+    fi
     count=0; blocked=0
     while IFS= read -r name; do
         src=
@@ -53,6 +62,11 @@ for bits in 32 64; do
             if [ -f "$path" ]; then src=$path; break; fi
         done
         test -n "$src" || { echo "Missing real source: $name" >&2; exit 1; }
+        if [ "$preflight" = yes ] && [ "$name" = llvm_gcov.c ]; then
+            echo "NOT TESTED: modern host Clang ELF$bits llvm_gcov.c (LLVM 3.x ABI; actual MINIX Clang required)"
+            blocked=$((blocked+1))
+            continue
+        fi
         obj="$work/${name%.c}-$bits.o"
         if x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -D_SYSTEM \
             -DCONFIG_SMP -DCONFIG_MAX_CPUS=8 -DUSE_COVERAGE -DUSE_LIVEUPDATE -DUSE_SYSDEBUG \
@@ -70,5 +84,9 @@ for bits in 32 64; do
     done < "$work/source"
     test "$count" -eq "$expected_positive"
     test "$blocked" -eq "$((expected-expected_positive))"
-    echo "PASS: $label ELF$bits actual libsys $count/$expected production objects; $blocked named native dependencies"
+    if [ "$preflight" = yes ]; then
+        echo "PASS: $label ELF$bits actual libsys $count/$expected production objects; $blocked explicitly version-gated source reserved for actual MINIX Clang"
+    else
+        echo "PASS: $label ELF$bits actual libsys $count/$expected production objects; $blocked named native dependencies"
+    fi
 done

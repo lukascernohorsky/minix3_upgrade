@@ -458,7 +458,11 @@ could wrap. LP64 now widens before multiplying, retains the historical
 25-microsecond rounding and handles the whole uint32_t rate range.
 The legacy expression and fallback are unchanged. The actual function
 is tested with normal and maximum rates. Ahead of the costly MINIX
-toolchain build, the workflow additionally compiles the full actual
-libsys graph using installed SDKs and system Clang 19 with focused
-format, tautological and pointer-width error diagnostics. The real
-MINIX-target Clang gate remains mandatory with its strict warnings.
+toolchain build, the workflow additionally checks the actual libsys
+graph using installed SDKs and system Clang 19 with focused format,
+tautological and pointer-width error diagnostics. Clang #57 exposed
+the intentional LLVM 3.x-only version guard in llvm_gcov.c. Only that
+source is explicitly excluded from the modern compiler preflight
+(134/135 ELF32, 116/117 ELF64); its production guard is untouched.
+The real MINIX-target Clang gate remains mandatory: 135/135 and 117/117
+objects including llvm_gcov.c, with its strict warnings.

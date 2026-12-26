@@ -56,12 +56,13 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           sh releasetools/test_x86_native_arch_headers.sh "$RUNNER_TEMP/minix-nbmake/nbmake"
           sh releasetools/test_native_host_compat.sh "$RUNNER_TEMP/minix-nbmake/nbmake"
-      - name: Preflight actual complete libsys with host Clang 19
+      - name: Preflight actual libsys graph with host Clang 19
         shell: sh
         run: |
           set -eu
           # Fast focused warnings on the actual staged headers; the real
-          # MINIX-target Clang build below remains mandatory and strict.
+          # MINIX-target Clang build below remains mandatory and strict;
+          # only llvm_gcov.c is version-gated for the older target compiler.
           for payload in 56 120; do
             sdk="$RUNNER_TEMP/host-clang-headers-$payload"
             X86_IPC_PAYLOAD=$payload X86_HEADERS_EXPORT_DIR="$sdk" \

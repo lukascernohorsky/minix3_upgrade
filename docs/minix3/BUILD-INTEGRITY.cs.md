@@ -391,5 +391,9 @@ následný součin mohl přetéct. LP64 nyní rozšiřuje před násobením,
 zachovává 25us zaokrouhlení a celý rozsah uint32_t. Původní i386
 výpočet zůstává. Zkouška používá skutečnou funkci i krajní frekvence.
 Před nákladným sestavením cílového Clangu běží navíc rychlý překlad
-celého skutečného libsys systémovým Clangem 19 nad instalovaným SDK;
-původní přísná nativní kvalifikace zůstává povinná.
+skutečného grafu libsys systémovým Clangem 19 nad instalovaným SDK.
+Běh #57 narazil na záměrnou kontrolu LLVM 3.x v llvm_gcov.c. Pouze
+tento zdroj se vynechá v předběžné kontrole moderním Clangem
+(134/135 ELF32, 116/117 ELF64); jeho ochrana zůstává beze změny.
+Původní přísná nativní kvalifikace všech 135/135 a 117/117 objektů
+včetně llvm_gcov.c zůstává povinná.
