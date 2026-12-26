@@ -6,6 +6,10 @@
 #include "payload_contract.h"
 #include "private_paging.h"
 #include "cpu_tables.h"
+#ifdef MINIX_NATIVE_TSS_SMOKE
+#include "native_cpu_tables.h"
+#include <string.h>
+#endif
 #include "bootstrap_entry_abi.h"
 #include "bootstrap_cpu_features.h"
 #include "bootstrap_memory_accounting.h"
@@ -57,6 +61,7 @@ activate_private(const struct smoke_tables *tables)
     return cr3 == (uintptr_t)tables->base ? 0 : -1;
 }
 
+#ifndef MINIX_NATIVE_TSS_SMOKE
 static int
 exercise_cpu_tables(uint64_t area)
 {
@@ -79,6 +84,45 @@ exercise_cpu_tables(uint64_t area)
     __asm__ volatile("int %1" : "=a"(value) : "i"(SMOKE_LOCAL_VECTOR) : "memory", "cc");
     return value == SMOKE_INTERRUPT_COOKIE ? 0 : -1;
 }
+
+#else
+static int
+exercise_cpu_tables(uint64_t area)
+{
+    _Static_assert(sizeof(struct amd64_native_gdt) <= 64, "GDT fits before TSS");
+    _Static_assert(64 + sizeof(struct amd64_native_tss) <= SMOKE_PAGE_SIZE, "TSS fits in CPU page");
+    _Static_assert(AMD64_NATIVE_IDT_ENTRIES * sizeof(struct gatedesc_s) == SMOKE_PAGE_SIZE, "IDT CPU page");
+    struct amd64_native_gdt *gdt = (void *)(uintptr_t)area;
+    struct amd64_native_tss *tss = (void *)(uintptr_t)(area + 64);
+    struct gatedesc_s *idt = (void *)(uintptr_t)(area + SMOKE_PAGE_SIZE);
+    struct desctableptr_s gdtr, idtr, read_gdt, read_idt;
+    uint64_t ist[AMD64_NATIVE_IST_ENTRIES];
+    uint64_t value;
+    uint16_t cs, ss;
+    memset(ist, 0, sizeof(ist));
+    memset(idt, 0, SMOKE_PAGE_SIZE);
+    if (minix_amd64_native_cpu_tables(gdt, tss, (uintptr_t)tss, area, ist) != 0 ||
+        minix_amd64_native_interrupt_gate(&idt[SMOKE_LOCAL_VECTOR],
+            (uintptr_t)&smoke_local_interrupt, 0, 0, 0) != 0 ||
+        minix_amd64_native_table_pointer(&gdtr, area, sizeof(*gdt)) != 0 ||
+        minix_amd64_native_table_pointer(&idtr, (uintptr_t)idt, SMOKE_PAGE_SIZE) != 0 ||
+        minix_amd64_activate_cpu_tables(&gdtr, &idtr) != 0 ||
+        minix_amd64_read_cpu_tables(&read_gdt, &read_idt) != AMD64_NATIVE_TSS ||
+        read_gdt.base != gdtr.base || read_gdt.limit != gdtr.limit ||
+        read_idt.base != idtr.base || read_idt.limit != idtr.limit ||
+        ((volatile struct amd64_native_gdt *)gdt)->tss.low.access != 0x8b ||
+        ((volatile struct amd64_native_tss *)tss)->rsp[0] != area ||
+        ((volatile struct amd64_native_tss *)tss)->iomap_base != sizeof(*tss))
+        return -1;
+    __asm__ volatile("mov %%cs,%0" : "=r"(cs));
+    __asm__ volatile("mov %%ss,%0" : "=r"(ss));
+    if (cs != AMD64_NATIVE_KCODE || ss != AMD64_NATIVE_KDATA ||
+        serial_marker("TSS ACTIVE") != 0)
+        return -1;
+    __asm__ volatile("int %1" : "=a"(value) : "i"(SMOKE_LOCAL_VECTOR) : "memory", "cc");
+    return value == SMOKE_INTERRUPT_COOKIE ? 0 : -1;
+}
+#endif
 
 __attribute__((noreturn)) void
 payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entry_flags)
@@ -107,6 +151,7 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     /* All five preceding invariants have been established. A packed,
      * NUL-separated literal preserves their exact order and avoids storing
      * relocated string pointers in the one-page payload. */
+#ifndef MINIX_NATIVE_TSS_SMOKE
     const char *marker = "NATIVE ENTRY ABI\0"
         "FIRMWARE MEMORY INVENTORY\0"
         "NORMALIZED MEMORY REGIONS\0"
@@ -118,12 +163,17 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         while (*marker++)
             ;
     }
+#else
+    if (serial_marker("OWNED MEMORY") != 0)
+        halt();
+#endif
     struct amd64_bootstrap_cpu_features cpu;
     if (amd64_bootstrap_cpu_probe(&cpu) != 0 ||
         !amd64_bootstrap_cpu_range(&cpu, info->code_base, SMOKE_PAGE_SIZE) ||
         !amd64_bootstrap_cpu_range(&cpu, info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE) ||
         serial_marker("NATIVE CPU FEATURES") != 0)
         halt();
+#ifndef MINIX_NATIVE_TSS_SMOKE
     struct amd64_bootstrap_memory_accounting accounting;
     if (amd64_bootstrap_memory_account(&inventory, cpu.physical_limit, &accounting) != 0 ||
         accounting.below_4g_pages + accounting.at_or_above_4g_pages != inventory.conventional_pages ||
@@ -131,20 +181,26 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         accounting.largest_region_pages > inventory.conventional_pages ||
         serial_marker("PHYSICAL MEMORY ACCOUNTING") != 0)
         halt();
+#endif
     uint64_t cpu_area = layout.cpu_base;
     struct smoke_tables tables = {
         (void *)(uintptr_t)layout.table_base, 0
     };
     uint64_t self = (uintptr_t)&payload_entry;
     if (self < info->code_base || self - info->code_base >= SMOKE_PAGE_SIZE ||
+#ifndef MINIX_NATIVE_TSS_SMOKE
         smoke_prepare_cpu_tables(cpu_area, info->code_base, (uintptr_t)&smoke_local_interrupt) != 0 ||
+#else
+        (uintptr_t)&smoke_local_interrupt < info->code_base ||
+        (uintptr_t)&smoke_local_interrupt - info->code_base >= SMOKE_PAGE_SIZE ||
+#endif
         smoke_build_tables(&tables, info->code_base, info->data_base) != 0 ||
         activate_private(&tables) != 0)
         halt();
 
     /* Check read-back of the current code and stack leaves; hardware may
      * have set accessed/dirty bits.  Do not probe a missing mapping. */
-    uint64_t mask = AMD64_BOOTSTRAP_PTE_ADDR | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX;
+    uint64_t mask = AMD64_BOOTSTRAP_PTE_ADDR | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX | UINT64_C(4); /* U/S must remain clear. */
     uint64_t stack_page;
     __asm__ volatile("mov %%rsp,%0" : "=r"(sp));
     stack_page = sp & ~(SMOKE_PAGE_SIZE - 1);
@@ -156,6 +212,10 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     if (serial_marker("PRIVATE PAGE TABLES ACTIVE") != 0 ||
         exercise_cpu_tables(cpu_area) != 0)
         halt();
+#ifdef MINIX_NATIVE_TSS_SMOKE
+    (void)serial_marker("TSS INTERRUPT RETURN");
+#else
     (void)serial_marker("GDT IDT AND LOCAL INTERRUPT RETURN");
+#endif
     halt();
 }

@@ -5,9 +5,12 @@ LC_ALL=C
 export LC_ALL
 cd "$(dirname "$0")/.."
 mode=${1:---build-only}
+variant=legacy
 case "$mode" in
     --build-only|--qemu|--qemu-matrix) ;;
-    *) echo "usage: $0 [--build-only|--qemu|--qemu-matrix]" >&2; exit 2 ;;
+    --build-native-tss) variant=native-tss; mode=--build-only ;;
+    --qemu-native-tss) variant=native-tss; mode=--qemu ;;
+    *) echo "usage: $0 [--build-only|--qemu|--qemu-matrix|--build-native-tss|--qemu-native-tss]" >&2; exit 2 ;;
 esac
 [ "$#" -le 1 ] || exit 2
 work=$(mktemp -d)
@@ -27,6 +30,55 @@ cleanup()
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+if [ "$variant" = native-tss ]; then
+    cat > "$work/expected-markers" <<'EOF'
+MINIX AMD64 EFI SMOKE: ENTRY
+MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
+MINIX AMD64 ELF64 PAYLOAD: OWNED MEMORY
+MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES
+MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
+MINIX AMD64 ELF64 PAYLOAD: TSS ACTIVE
+MINIX AMD64 ELF64 PAYLOAD: TSS INTERRUPT RETURN
+EOF
+else
+    cat > "$work/expected-markers" <<'EOF'
+MINIX AMD64 EFI SMOKE: ENTRY
+MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
+MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI
+MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY
+MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS
+MINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN
+MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP
+MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES
+MINIX AMD64 ELF64 PAYLOAD: PHYSICAL MEMORY ACCOUNTING
+MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
+MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
+EOF
+fi
+# Refuse missing, duplicated or out-of-order expected markers; unrelated
+# firmware diagnostics do not count as evidence. Strip CR from serial lines.
+observe_markers()
+{
+    awk 'NR==FNR { expected[++n]=$0; known[$0]=1; next }
+        { sub(/\r$/, "", $0) }
+        $0 in known { if ($0 != expected[++state]) bad=1 }
+        END { exit (bad || n==0 || state!=n) }' "$work/expected-markers" "$1"
+}
+
+
+# These are parser fixtures, not a guest boot. Fail if incomplete, reordered
+# or repeated evidence can be counted.
+awk '{ printf "%s\r\n", $0 }' "$work/expected-markers" > "$work/marker-positive"
+observe_markers "$work/marker-positive"
+awk 'NR>1' "$work/expected-markers" > "$work/marker-missing"
+if observe_markers "$work/marker-missing"; then exit 1; fi
+awk 'NR==1 { first=$0; next } NR==2 { print; print first; next } { print }' "$work/expected-markers" > "$work/marker-reordered"
+if observe_markers "$work/marker-reordered"; then exit 1; fi
+awk 'NR==1 { print } { print }' "$work/expected-markers" > "$work/marker-duplicate"
+if observe_markers "$work/marker-duplicate"; then exit 1; fi
+: > "$work/marker-empty"
+if observe_markers "$work/marker-empty"; then exit 1; fi
+echo "PASS: $variant marker parser (one positive, four negative fixtures)"
 
 # Build a distinct position-independent ELF64 payload, then embed it in
 # the native EFI application. No arbitrary file input is accepted.
@@ -36,7 +88,11 @@ compile()
         -fno-stack-protector -fno-asynchronous-unwind-tables \
         -fno-unwind-tables -fno-builtin -mno-red-zone -fpie -fno-ident -I minix/kernel/arch/x86_64/include "$@"
 }
-sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh "$work"
+if [ "$variant" = native-tss ]; then
+    sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh --native-tss "$work"
+else
+    sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh "$work"
+fi
 # Separately compiled native diagnostic module. It is not linked into
 # the one-page runtime payload and does not change any memory policy.
 arch=minix/kernel/arch/x86_64
@@ -179,32 +235,9 @@ run_case()
     qpid=$!
     count=0
     while [ "$count" -lt 90 ]; do
-        if [ -f "$case_dir/serial.log" ] && tr -d '\r' < "$case_dir/serial.log" | awk '
-        $0 == "MINIX AMD64 EFI SMOKE: ENTRY" && state == 0 { state = 1; next }
-        $0 == "MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES" && state == 1 { state = 2; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI" && state == 2 { state = 3; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY" && state == 3 { state = 4; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS" && state == 4 { state = 5; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN" && state == 5 { state = 6; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP" && state == 6 { state = 7; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES" && state == 7 { state = 8; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: PHYSICAL MEMORY ACCOUNTING" && state == 8 { state = 9; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE" && state == 9 { state = 10; next }
-        $0 == "MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN" && state == 10 { state = 11 }
-        END { exit (state != 11) }'; then
-            echo 'PASS: native EFI entry, firmware exit and owned ELF64 payload stack/map, private tables and local interrupt in QEMU (one vCPU)'
-            tr -d '\r' < "$case_dir/serial.log" | grep -Fx \
-            -e 'MINIX AMD64 EFI SMOKE: ENTRY' \
-            -e 'MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: NATIVE ENTRY ABI' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: FIRMWARE MEMORY INVENTORY' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: NORMALIZED MEMORY REGIONS' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: OWNED REGION PLAN' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: OWNED STACK AND MAP' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: PHYSICAL MEMORY ACCOUNTING' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE' \
-            -e 'MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN'
+        if [ -f "$case_dir/serial.log" ] && observe_markers "$case_dir/serial.log"; then
+            echo "PASS: ordered native EFI/$variant ELF64 payload markers in QEMU (one vCPU)"
+            tr -d "\r" < "$case_dir/serial.log" | grep -Fx -f "$work/expected-markers"
             stop_qemu
             return 0
         fi
@@ -215,7 +248,7 @@ run_case()
     stop_qemu
     cat "$case_dir/qemu.log" >&2
     [ ! -f "$case_dir/serial.log" ] || cat "$case_dir/serial.log" >&2
-    echo "FAIL ($label): did not observe the ordered EFI entry, firmware exit and ELF64 owned stack/map, private table and interrupt markers" >&2
+    echo "FAIL ($label): incomplete or unordered $variant EFI payload evidence" >&2
     return 1
 }
 

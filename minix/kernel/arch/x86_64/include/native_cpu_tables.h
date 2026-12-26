@@ -10,7 +10,7 @@
 #define AMD64_NATIVE_IST_ENTRIES 7
 
 #ifndef __ASSEMBLER__
-#include <machine/archtypes.h>
+#include <machine/descriptor.h>
 #include <stddef.h>
 #include <stdint.h>
 

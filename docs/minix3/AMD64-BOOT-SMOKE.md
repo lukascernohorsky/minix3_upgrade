@@ -1594,3 +1594,34 @@ in the local before/after comparison. No runtime code was modified or
 executed. The staged SDK now has 693/638 files and 18 links per model.
 Native MINIX Clang qualification of this new step is pending; this does not
 change the six missing native architecture readiness paths or qualify boot.
+
+### Native descriptor activation experiment (separate EFI payload)
+
+The new opt-in fixture uses the actual native AMD64 GDT/TSS and interrupt
+gate constructors and the privileged activation/readback assembly rather
+than the original three-entry bootstrap GDT. The machine descriptor
+layouts are now in the installed architecture-specific descriptor.h
+(AMD64 657 staged files and 18 links; i386 is unchanged). The test keeps
+the same single RX ELF64 page, no writable ELF segment, no relocations
+or unresolved symbols, and the same supervisor-only private page map.
+It uses GCC fat LTO to meet the unchanged one-page limit and builds
+without SIMD registers; the ordinary legacy payload remains separate.
+
+```sh
+sh releasetools/test_amd64_efi_smoke.sh --build-native-tss
+sh releasetools/test_amd64_efi_smoke.sh --qemu-native-tss
+```
+
+The first command is compile and host-fixture evidence only, not a boot.
+The second requires QEMU/OVMF and boots a disposable one-vCPU guest
+without network or physical disks. Its seven ordered markers require
+firmware exit, validated owned memory, CPU features, active private
+paging, hardware GDTR/IDTR/CS/SS/TR readback (busy TSS at selector 0x28,
+RSP0 and disabled I/O bitmap), then the actual local ring-0 interrupt
+return. The marker parser rejects missing, duplicated and reordered
+markers. The original eleven-marker matrix remains in the same CI job.
+Physical accounting is still verified by the legacy matrix and host
+fixtures; the separate TSS runtime payload does not claim that marker.
+Neither payload enables user pages, executes ring 3, starts native
+MINIX services or qualifies a production AMD64 boot. Local build-only
+results are not guest runtime results; hosted guest proof is pending.

@@ -88,3 +88,6 @@ jobs:
       - name: Compile once and execute the experimental native amd64 EFI smoke matrix
         shell: sh
         run: sh releasetools/test_amd64_efi_smoke.sh --qemu-matrix
+      - name: Activate native AMD64 GDT IDT and TSS in a fresh isolated EFI guest
+        shell: sh
+        run: sh releasetools/test_amd64_efi_smoke.sh --qemu-native-tss

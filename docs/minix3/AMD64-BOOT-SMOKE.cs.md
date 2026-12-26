@@ -1501,3 +1501,33 @@ relokační záznamy assert/stacktrace byly před a po změně totožné. Běhov
 kód nebyl změněn ani spuštěn. SDK má nyní 693/638 souborů a 18 odkazů
 na každý model. Kvalifikace nativním MINIX Clangem čeká; šest chybějících
 architekturních cest stále zbývá a boot není kvalifikován.
+
+### Experiment aktivace nativních deskriptorů (samostatný EFI payload)
+
+Volitelný test používá skutečné nativní konstruktory AMD64 GDT/TSS
+a přerušovací brány a privilegovaný assembler pro aktivaci a zpětné čtení,
+nikoli původní třípoložkovou GDT. Formáty deskriptorů jsou v instalované
+architekturní hlavičce descriptor.h (AMD64 657 souborů a 18 odkazů;
+i386 beze změny). Test zachovává jedinou RX stránku ELF64, žádný
+zapisovatelný segment, relokace ani nevyřešené symboly a stejné privátní
+mapování pouze pro supervisor. K dodržení limitu jedné stránky využívá
+GCC fat LTO, bez SIMD registrů. Původní payload zůstává samostatný.
+
+```sh
+sh releasetools/test_amd64_efi_smoke.sh --build-native-tss
+sh releasetools/test_amd64_efi_smoke.sh --qemu-native-tss
+```
+
+První příkaz ověřuje překlad a hostitelské testy, nikoli boot. Druhý
+potřebuje QEMU/OVMF a spustí jednorázový guest s jedním vCPU, bez sítě
+a fyzických disků. Sedm markerů v přesném pořadí vyžaduje ukončení
+firmwaru, validaci vlastní paměti, vlastností CPU, aktivní privátní
+stránkování, zpětné čtení GDTR/IDTR/CS/SS/TR (obsazená TSS na selektoru
+0x28, RSP0 a vypnutá I/O mapa) a skutečný návrat z lokálního přerušení
+v ring 0. Parser odmítá chybějící, duplicitní a přeházené markery.
+Původní matice s jedenácti markery zůstává v téže CI úloze. Výpočet
+fyzické paměti dále ověřuje původní matice a hostitelské testy, nový
+payload tento samostatný marker nevydává. Ani jeden payload neaktivuje
+uživatelské stránky, nespouští ring 3, systémové služby MINIXu ani
+nekvalifikuje produkční boot AMD64. Lokální překlad není důkazem běhu
+guestu; ověření v CI zatím čeká.
