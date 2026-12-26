@@ -72,8 +72,14 @@ fi
 if ! X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_ipc_consumers.sh "$work/wide" > "$work/wide-consumers.log" 2>&1; then
     cat "$work/wide-consumers.log"; exit 1
 fi
+if ! X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_ipc_wide_mount.sh "$work/wide" > "$work/wide-mount.log" 2>&1; then
+    cat "$work/wide-mount.log"; exit 1
+fi
+if ! X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_ipc_wide_path.sh "$work/wide" > "$work/wide-path.log" 2>&1; then
+    cat "$work/wide-path.log"; exit 1
+fi
 # Preserve independent evidence without duplicating compact-lane markers.
-for log in wide-stage wide-wire wide-consumers; do
+for log in wide-stage wide-wire wide-consumers wide-mount wide-path; do
     sed 's/^/IPC120: /' "$work/$log.log"
 done
 cat > "$work/profile.c" <<'C'

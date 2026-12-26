@@ -120,6 +120,8 @@ test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 actual 128-byte message and asyn
 test "$(grep -Fxc 'PASS: host-model GCC actual independent 56/120 AMD64 SDKs, wrong SDK rejection and unchanged i386 profile' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 complete actual installed IPC header, 128-byte message and checked typed capacity; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 eleven actual MINIX IPC consumer objects with real provider imports; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual 96-byte mount payload and full native widths; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 actual mount representation retains full native length values' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual VFS lookup and MIB producer/consumer syntax' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-ABI ELF64 actual sysctl sender with synchronous local mock, lengths 0..9 and full-width values; legacy retained fields' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual pathname sender and receiver syntax; no target execution' "$log")" -eq 1

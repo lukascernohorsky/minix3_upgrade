@@ -61,6 +61,7 @@ test "$(grep -Fxc 'PASS: actual MINIX Clang actual independent 56/120 AMD64 SDKs
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 complete actual installed IPC header, 64-byte message and checked typed capacity; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 complete actual installed IPC header, 128-byte message and checked typed capacity; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 eleven actual MINIX IPC consumer objects with real provider imports; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual 96-byte mount payload and full native widths; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang actual i386 ucontext offset generation (18 unchanged definitions, atomic failure), i386/ARM unchanged source graphs; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual i386 kernel diagnostic headers, recursive source dependencies, checked regeneration and atomic failure' "$log")" -eq 1
 for arch in i386 earm; do
