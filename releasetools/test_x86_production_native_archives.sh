@@ -21,6 +21,8 @@ run()
         cat "$log"; exit 1
     fi
 }
+run releasetools/test_x86_archive_build_integrity.sh "$nbmake"
+run releasetools/test_x86_native_mthread_archive.sh "$nbmake"
 export X86_CSU_EXPORT_DIR="$work/csu" X86_HEADERS_EXPORT_DIR="$work/headers"
 run releasetools/test_x86_native_csu_build.sh "$nbmake"
 run releasetools/test_x86_native_install_headers.sh "$nbmake"
@@ -85,6 +87,13 @@ for bits in 32 64; do
             test "$(grep -Fxc "$marker" "$log")" -eq 1
         done
     done
+done
+for marker in \
+    "PASS: actual archive recipe two-object build and seven failed ordering/tool/member cases" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF32 complete MINIX makecontext declaration" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF64 complete MINIX makecontext declaration" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF32 complete production libmthread archive (11 objects; no execution)"; do
+    test "$(grep -Fxc "$marker" "$log")" -eq 1
 done
 # No host-ABI execution is allowed in this target-only lane.
 if grep -F 'PASS: host-ABI' "$log"; then

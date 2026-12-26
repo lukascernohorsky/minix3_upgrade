@@ -15,7 +15,13 @@ log="$work/build.log"
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 cd "$(dirname "$0")/.."
-if ! sh releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" "$work/runtime" > "$log" 2>&1; then
+if ! sh releasetools/test_x86_archive_build_integrity.sh "$nbmake" > "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_mthread_archive.sh "$nbmake" --host-check >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+if ! sh releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" "$work/runtime" >> "$log" 2>&1; then
     cat "$log"
     exit 1
 fi
@@ -99,5 +105,12 @@ for bits in 32 64; do
         "PASS: host-model GCC ELF$bits relocated staged SDK, actual startup and component libraries (OS imports retained)"; do
         test "$(grep -Fxc "$marker" "$log")" -eq 1
     done
+done
+for marker in \
+    "PASS: actual archive recipe two-object build and seven failed ordering/tool/member cases" \
+    "PASS: host-model GCC ELF32 complete MINIX makecontext declaration" \
+    "PASS: host-model GCC ELF64 complete MINIX makecontext declaration" \
+    "PASS: host-model GCC ELF32 complete production libmthread archive (11 objects; no execution)"; do
+    test "$(grep -Fxc "$marker" "$log")" -eq 1
 done
 echo 'PASS: all thirty-two production host archive qualification markers'

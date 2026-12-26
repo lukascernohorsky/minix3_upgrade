@@ -38,7 +38,13 @@
 __BEGIN_DECLS
 int	getcontext(ucontext_t *) __returns_twice;
 int	setcontext(const ucontext_t *);
+#if defined(__minix)
+/* Match the native MINIX libc definition; preserve the legacy declaration
+ * on other systems. The context implementation is unchanged. */
+void	makecontext(ucontext_t *, void (*)(void), int, ...);
+#else
 void	makecontext(ucontext_t *, void (*)(), int, ...);
+#endif
 int	swapcontext(ucontext_t * __restrict, const ucontext_t * __restrict);
 __END_DECLS
 

@@ -794,3 +794,37 @@ The fresh host-model NBMake cycle passes all earlier 32 archive markers
 and the six new CSU/header/joined SDK markers, for both models. Native
 Clang validation is separate. This proves integration of the staged
 components, not a finished libc, full userland link, or native boot.
+
+### Archive build integrity and the libmthread dependency
+
+The next native dependency revealed two separate build defects. The
+MINIX libc implementation of makecontext already declares a complete
+`void (*)(void)` callback prototype, whereas the inherited public
+ucontext.h declaration used an unspecified parameter list. The header
+now matches the actual MINIX definition; the declaration on other
+systems is unchanged. No context or stack implementation was changed.
+
+After that correction, the production i386 libmthread make target
+compiled eleven objects, but an initial host build returned success
+with an eight-byte empty archive: lorder was missing and GNU tsort did
+not accept the BSD -q flag. The old archive recipe hid these tool
+failures in command substitution. The MINIX archive recipe now checks
+the lorder producer, verifies the complete ordered object inventory
+before archiving, and compares actual archive membership before moving
+the result into place. lorder preserves failures from its own tools.
+With the production toolchain a nonzero tsort result is fatal; in
+the host-tool lane only status 1 with a verified complete object list
+is tolerated and reported explicitly (GNU tsort emits a complete
+ordering and status 1 for cycles). No missing/duplicate objects or
+empty archive with nonempty inputs can pass.
+
+The actual NBMake archive fixture checks a real two-object archive
+and rejects seven failed/incomplete ordering or member cases. The
+production i386 libmthread archive now contains all eleven verified
+ELF32 objects, and a strict public-declaration consumer compiles for
+both models. After these changes, the fresh host qualification also
+passes the entire earlier component SDK suite. AMD64 libmthread still
+reports the explicit unsupported-platform errors in its thread stack
+initialization/reset routines. No guard was removed, no context logic
+was changed, and no thread execution was attempted. Native whole-release
+qualification is separate from these build results.

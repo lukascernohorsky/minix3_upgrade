@@ -812,3 +812,35 @@ weak symboly nejsou počtem chybějících systémových volání.
 a šest nových kontrol CSU, instalace hlaviček a společného SDK.
 Nativní Clang ověřujeme zvlášť. Jde o propojení skutečných
 komponent, nikoli celou libc, kompletní nativní userland nebo boot.
+
+### Integrita archivů a závislost libmthread
+
+Další povinná knihovna odhalila dvě odlišné chyby sestavení. Skutečná
+implementace MINIX libc deklaruje callback makecontext jako
+`void (*)(void)`, zděděná veřejná hlavička ucontext.h však používala
+neurčený seznam parametrů. Hlavička nyní pro MINIX odpovídá skutečné
+definici, mimo MINIX zůstává původní deklarace. Implementace kontextu
+ani zásobníku se nezměnila.
+
+Po opravě produkční cíl i386 libmthread přeložil jedenáct objektů,
+ale první hostitelský pokus vrátil úspěch s osmibajtovým prázdným
+archivem: chyběl lorder a GNU tsort nezná BSD volbu -q. Původní
+recept schoval selhání nástrojů do substituce příkazu. Recept MINIXu
+nyní kontroluje úspěch lorder, úplný seznam uspořádaných objektů
+před archivací a skutečný obsah archivu před přesunem do finální
+cesty. lorder zachovává selhání vlastních nástrojů.
+U produkčního toolchainu je nenulový status tsort chyba; pouze
+v hostitelské variantě je status 1 tolerován s výslovnou diagnostikou,
+pokud byl ověřen úplný seznam objektů (GNU tsort při cyklu vypisuje
+úplné pořadí a vrací 1). Prázdný archiv při neprázdném vstupu,
+chybějící nebo duplicitní objekty již nemohou projít.
+
+Skutečný NBMake test ověřuje dvouobjektový archiv a odmítá sedm
+chybných případů nástrojů, pořadí či obsahu. Produkční i386 libmthread
+nyní obsahuje všech jedenáct ověřených ELF32 objektů a přísně typovaný
+klient deklarace projde na obou architekturách. Čerstvá hostitelská
+kvalifikace prošla i celou předchozí sadou komponent a SDK. AMD64
+libmthread stále hlásí explicitní Unsupported platform při
+inicializaci a resetu zásobníku vláken. Brány nebyly odstraněny,
+logika kontextu se nezměnila a vlákna nebyla spuštěna. Kvalifikace
+celého nativního release je samostatná.
