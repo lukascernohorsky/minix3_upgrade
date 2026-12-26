@@ -27,6 +27,7 @@ export X86_CSU_EXPORT_DIR="$work/csu" X86_HEADERS_EXPORT_DIR="$work/headers"
 run releasetools/test_x86_native_csu_build.sh "$nbmake"
 run releasetools/test_x86_native_install_headers.sh "$nbmake"
 run releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_native_terminal_generators.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" "$work/runtime"
 run releasetools/test_x86_native_string_manifest.sh "$nbmake" "$work/string"
 run releasetools/test_x86_native_stdio_manifest.sh "$nbmake" "$work/string" "$work/stdio"
@@ -40,7 +41,10 @@ run releasetools/test_x86_native_compression_archives.sh "$nbmake" "$work/string
 run releasetools/test_x86_native_text_archives.sh "$nbmake" "$work/string" "$work/runtime"
 run releasetools/test_x86_native_ordinary_programs.sh "$nbmake" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil"
 cat "$log"
+test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths' "$log")" -eq 1
 for bits in 32 64; do
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits eight of nine production terminfo objects (setupterm and full archive not qualified)" "$log")" -eq 1
     for marker in \
         "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production CSU all (8 objects; unresolved profiling imports retained)" \
         "PASS: actual MINIX Clang ELF$bits ordinary client from actual installed public header subset (no source fallback)" \

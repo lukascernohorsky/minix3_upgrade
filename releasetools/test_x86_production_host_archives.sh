@@ -54,6 +54,9 @@ fi
 if ! sh releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_terminal_generators.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_staged_sdk.sh "$work/headers" "$work/csu" "$work/runtime" "$work/string" "$work/stdio" "$work/numeric" "$work/locale" "$work/timeutil" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -64,8 +67,11 @@ fi
 cat "$log"
 for bits in 32 64; do
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits four production libsys helper objects and staged-header link (service imports retained)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits eight of nine production terminfo objects (setupterm and full archive not qualified)" "$log")" -eq 1
 done
 test "$(grep -Fxc "PASS: host-ABI ELF64 pure production integer square root at all 65535 square boundaries" "$log")" -eq 1
+test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths' "$log")" -eq 1
 for marker in \
     'PASS: ELF32 production bsd.lib.mk static archive (28 objects)' \
     'PASS: ELF64 production bsd.lib.mk static archive (32 objects)' \

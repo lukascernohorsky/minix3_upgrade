@@ -61,3 +61,21 @@ a `malloc.o` v běžné variantě, zůstává zachován.
 Stávající sestavovací úloha CI i386 spouští tuto regresi po ověření
 cross-toolchainu při sestaveních bez využití hotového obrazu. Její log
 zůstává spolu s ostatní diagnostikou. Nevzniká nová úloha CI.
+
+## Produkční předpoklady terminálových knihoven
+
+`test_x86_native_terminal_generators.sh NBMAKE STAGED_HEADERS` sestaví
+skutečný hostitelský archiv kompatibility (111 unikátních členů), nbperf
+(šest objektů), nbtic (tři objekty) a produkční instalační nástroj pomocí
+původních Makefile NetBSD v soukromých objektových adresářích. Skutečné
+generátory vytvářejí `hash.c`, `termcap_hash.c` a `compiled_terms.c`
+z produkčního terminfo (nikoli systémového ncurses tic). Porovnávají se
+bitově shodné tabulky pro obě architektury včetně ansi, dumb, minix a
+xterm. Hostitelské textové nástroje jsou vybrány výslovně. Obě cílové
+kompilace ověřují osm objektů ELF32/ELF64 z devíti skutečných objektů
+produkčního manifestu a používají instalované veřejné hlavičky.
+Jde pouze o dílčí kompilaci: setupterm.o, celý terminfo archiv, libedit,
+libcurses, libl, tty ani nativní shell nejsou kvalifikovány. Přísná
+hostitelská kompilace setupterm odhalila duplicitní deklarace DIOCEJECT
+a FIONREAD a hlavičky zařízení mimo dosavadní instalační podmnožinu.
+Hodnoty ioctl ani běhové chování se touto etapou nemění.

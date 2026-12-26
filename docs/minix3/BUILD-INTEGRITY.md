@@ -61,3 +61,23 @@ and `malloc.o` in the ordinary configuration, remains unchanged.
 The existing i386 CI build job runs the focused regression immediately
 after validating the cross-toolchain on non-reused image builds; its log
 is retained with the other build diagnostics. No new runner is required.
+
+## Terminal-library production prerequisites
+
+`test_x86_native_terminal_generators.sh NBMAKE STAGED_HEADERS` builds the
+actual host compatibility archive (111 unique members), host nbperf
+(six objects), nbtic (three objects) and the production host installer
+using checked-out NetBSD tool recipes in private object directories.
+It generates `hash.c`, `termcap_hash.c` and `compiled_terms.c` via the
+real terminfo Makefile with the actual built host generators (not a
+system ncurses tic), and compares byte-identical generated tables
+between both architecture paths. The terminfo database includes ansi,
+dumb, minix and xterm. Host text utilities are explicitly selected.
+Both target compilation lanes require eight actual ELF32/ELF64 objects
+from the nine-object production manifest with actual staged public
+headers. This is a partial, compile-only milestone: setupterm.o, the
+complete terminfo archive, libedit/libcurses/libl, tty and native shell
+execution remain unqualified. The host-model strict build of setupterm
+exposes duplicate DIOCEJECT and FIONREAD declarations and device headers
+outside the current header-stage subset. No ioctl values or runtime
+behavior are changed here.
