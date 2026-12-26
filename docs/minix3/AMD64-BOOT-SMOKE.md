@@ -1402,3 +1402,17 @@ The release-graph test reports the complete AMD64 libc manifest as
 No partial object list or synthetic syscall fragment is used. This is
 not a build of libc.a or a boot test; the full native release gate is
 unchanged.
+
+The full i386 release attempt [CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051)
+confirmed the actual native production build and installation of `libsys.a`,
+`libmthread.a`, `libc.a`, `libc_pic.a` and `libc.so.12.224`. The newly
+strengthened archive recipe and the complete object manifest checks passed.
+The release stopped later at the existing DDEKit `makecontext` callback:
+Clang correctly rejected a typed callback against the now-complete public
+prototype. The source change is limited to the explicit callback cast at
+that call, preserving the existing callback, argument count and argument.
+The exact old and amended i386 call sequence has identical `.text` and
+relocations in a compile-only comparison. Both x86 declaration models
+are checked with the actual source expression; no target context is
+executed and no AMD64 context functionality is inferred. Full i386
+qualification is being repeated as [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161).

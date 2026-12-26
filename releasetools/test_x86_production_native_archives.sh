@@ -92,6 +92,8 @@ for marker in \
     "PASS: actual archive recipe two-object build and seven failed ordering/tool/member cases" \
     "PASS: actual MINIX Clang + MINIX binutils ELF32 complete MINIX makecontext declaration" \
     "PASS: actual MINIX Clang + MINIX binutils ELF64 complete MINIX makecontext declaration" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF32 actual DDEKit variadic makecontext declaration (compile-only)" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF64 actual DDEKit variadic makecontext declaration (compile-only)" \
     "PASS: actual MINIX Clang + MINIX binutils ELF32 complete production libmthread archive (11 objects; no execution)"; do
     test "$(grep -Fxc "$marker" "$log")" -eq 1
 done

@@ -1317,3 +1317,16 @@ Kontrola grafu výslovně hlásí úplný manifest AMD64 libc jako
 **neověřený**; po přidání nativního fragmentu ověří i jeho skutečný
 manifest. Nepoužívá dílčí seznam ani náhradní systémová volání.
 Nejde o sestavení libc.a či boot; podmínka plného release se nemění.
+
+Pokus o celý i386 release [CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051)
+potvrdil skutečné produkční nativní sestavení a instalaci `libsys.a`,
+`libmthread.a`, `libc.a`, `libc_pic.a` a `libc.so.12.224`. Nová kontrola
+archivního receptu i úplného seznamu objektů prošla. Release se zastavil
+až u existujícího volání `makecontext` v DDEKit: Clang odmítl typovaný
+callback proti úplné veřejné deklaraci. Změna zdrojového kódu obsahuje
+pouze explicitní přetypování callbacku v tomto volání; funkce, počet a
+hodnota argumentů zůstaly stejné. Porovnání překladu původního a opraveného
+volání i386 prokázalo shodné `.text` i relokace. Skutečný volací výraz
+ověřujeme kompilací obou modelů x86, bez spuštění cílového kontextu nebo
+tvrzení o funkčnosti AMD64 kontextu. Celé ověření i386 opakujeme jako
+[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161).

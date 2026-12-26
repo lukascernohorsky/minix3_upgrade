@@ -110,6 +110,8 @@ for marker in \
     "PASS: actual archive recipe two-object build and seven failed ordering/tool/member cases" \
     "PASS: host-model GCC ELF32 complete MINIX makecontext declaration" \
     "PASS: host-model GCC ELF64 complete MINIX makecontext declaration" \
+    "PASS: host-model GCC ELF32 actual DDEKit variadic makecontext declaration (compile-only)" \
+    "PASS: host-model GCC ELF64 actual DDEKit variadic makecontext declaration (compile-only)" \
     "PASS: host-model GCC ELF32 complete production libmthread archive (11 objects; no execution)"; do
     test "$(grep -Fxc "$marker" "$log")" -eq 1
 done
