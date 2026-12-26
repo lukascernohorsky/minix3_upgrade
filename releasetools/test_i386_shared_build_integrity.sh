@@ -145,3 +145,34 @@ build_good TOY_DUPLICATE=yes
 build_good
 test "$rejected" -eq 7
 echo "PASS: actual i386 two-member archive, seven failures rejected, full host status-1 inventory and deduplicated dependencies"
+
+# Query the actual production libc manifest in both existing RUMPRUN
+# configurations. No target build is necessary to detect duplicates.
+for rump in no yes; do
+    mkdir "$work/libc-obj.$rump"
+    MAKESYSPATH="$root/share/mk" "$nbmake" -m "$root/share/mk" -C "$root/lib/libc" \
+        MACHINE=i386 MACHINE_ARCH=i386 NETBSDSRCDIR="$root" \
+        _SRC_TOP_OBJ_="$work/libc-obj.$rump" DESTDIR="$work/libc-dest.$rump" \
+        TOOLDIR="$work/libc-tools.$rump" MAKECONF=/dev/null USETOOLS=yes \
+        MKOBJDIRS=yes HAVE_GOLD=no RUMPRUN="$rump" -V '${OBJS}' > "$work/libc.$rump.raw"
+    awk '{for(i=1;i<=NF;i++) print $i}' "$work/libc.$rump.raw" > "$work/libc.$rump.objects"
+    test -s "$work/libc.$rump.objects"
+    sort "$work/libc.$rump.objects" > "$work/libc.$rump.sorted"
+    uniq -d "$work/libc.$rump.sorted" > "$work/libc.$rump.duplicates"
+    if [ -s "$work/libc.$rump.duplicates" ]; then
+        echo "duplicate libc objects (RUMPRUN=$rump):" >&2
+        cat "$work/libc.$rump.duplicates" >&2
+        exit 1
+    fi
+    for object in daemon.o nsap_addr.o imaxdiv.o; do
+        test "$(grep -Fxc "$object" "$work/libc.$rump.sorted")" -eq 1
+    done
+    echo "PASS: actual i386 libc OBJS RUMPRUN=$rump: $(wc -l < "$work/libc.$rump.sorted" | tr -d ' ') unique entries"
+done
+# Both existing selections have identical shared sources, except the
+# established non-rumprun errno and malloc objects.
+comm -23 "$work/libc.no.sorted" "$work/libc.yes.sorted" > "$work/libc.extra"
+printf '%s\n' _errno.o malloc.o > "$work/libc.extra.expected"
+cmp "$work/libc.extra" "$work/libc.extra.expected"
+comm -13 "$work/libc.no.sorted" "$work/libc.yes.sorted" > "$work/libc.rump-extra"
+test ! -s "$work/libc.rump-extra"

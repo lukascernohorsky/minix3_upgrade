@@ -18,6 +18,9 @@ implementaci kontextu ani běhové ABI.
   tsort vyžaduje úplný seznam objektů; cílové nástroje musí uspět.
 - Nativní skript `lorder` zachovává návratový kód neúspěšného nástroje,
   místo aby jej přepsal úspěšným kódem úklidu.
+- Skutečné seznamy zdrojů libc vybírají daemon.c, nsap_addr.c
+  a imaxdiv.c právě jednou místo duplicitního výběru objektů.
+  Implementace ani cílový assembler se nemění.
 
 ## Cílený regresní test
 
@@ -45,3 +48,16 @@ Před opravami selhala kontrola starého prototypu a původní pravidlo
 nesprávně akceptovalo neúspěšný příkaz řazení archivu. Plné CI
 release i386, nativní FreeBSD 15.2-RELEASE a kvalifikace bootu a
 instalace jsou samostatné kroky.
+
+Stejná regrese vyhodnocuje skutečný seznam objektů `OBJS`
+produkčních i386 Makefile libc bez její kompilace, v obou stávajících
+variantách RUMPRUN. V kontrolovaném zdrojovém pohledu se běžná
+varianta změnila z 1019 položek (1016 unikátních) na 1016 unikátních;
+varianta RUMPRUN z 1016 položek (1014 unikátních) na 1014 unikátních.
+Seřazené unikátní seznamy objektů před opravami a po nich jsou v obou
+variantách bajtově totožné. Stávající rozdíl, `_errno.o`
+a `malloc.o` v běžné variantě, zůstává zachován.
+
+Stávající sestavovací úloha CI i386 spouští tuto regresi po ověření
+cross-toolchainu při sestaveních bez využití hotového obrazu. Její log
+zůstává spolu s ostatní diagnostikou. Nevzniká nová úloha CI.

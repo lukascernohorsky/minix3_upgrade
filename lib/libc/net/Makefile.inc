@@ -4,6 +4,12 @@
 # net sources
 .PATH: ${ARCHDIR}/net ${.CURDIR}/net
 
+# The MINIX libc manifest includes inet/Makefile.inc (the sole source).
+# Keep the inherited non-MINIX selection and ordering unchanged.
+.if !defined(__MINIX)
+_LIBC_NET_NSAP_ADDR= nsap_addr.c
+.endif
+
 SRCS+=	base64.c ethers.c gethnamaddr.c getifaddrs.c \
 	getnetnamadr.c getnetent.c getpeereid.c \
 	getprotobyname.c getprotobynumber.c getprotoent.c \
@@ -11,7 +17,7 @@ SRCS+=	base64.c ethers.c gethnamaddr.c getifaddrs.c \
 	getservbyname.c getservbyport.c getservent.c \
 	getservbyname_r.c getservbyport_r.c getservent_r.c \
 	iso_addr.c linkaddr.c \
-	nsdispatch.c nslexer.l nsparser.y nsap_addr.c \
+	nsdispatch.c nslexer.l nsparser.y ${_LIBC_NET_NSAP_ADDR} \
 	rcmd.c recv.c send.c sethostent.c \
 	sctp_sys_calls.c sockatmark.c
 

@@ -19,6 +19,9 @@ the kernel, IPC, virtual memory, context implementation or runtime ABI.
   still required to succeed.
 - The native `lorder` script preserves its failing tool's status
   rather than replacing it with a successful cleanup status.
+- The actual libc source manifests list daemon.c, nsap_addr.c and
+  imaxdiv.c once rather than selecting the same object from two shared
+  source lists. No implementation or target assembly is changed.
 
 ## Focused regression
 
@@ -45,3 +48,16 @@ Before the corrections, the same header check failed on the old
 prototype and the original archive rule incorrectly accepted an
 ordering command that failed. Full i386 release CI, native FreeBSD
 15.2-RELEASE and boot/installation qualification remain separate.
+
+The same regression queries the production i386 libc `OBJS` manifest
+without compiling libc, in both existing RUMPRUN configurations. On
+the checked source view the ordinary configuration changed from
+1019 entries (1016 unique) to 1016 unique entries; the RUMPRUN
+configuration changed from 1016 entries (1014 unique) to 1014 unique
+entries. The sorted unique object sets are byte-identical before and
+after in both configurations. Their existing difference, `_errno.o`
+and `malloc.o` in the ordinary configuration, remains unchanged.
+
+The existing i386 CI build job runs the focused regression immediately
+after validating the cross-toolchain on non-reused image builds; its log
+is retained with the other build diagnostics. No new runner is required.

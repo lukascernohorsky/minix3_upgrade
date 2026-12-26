@@ -14,7 +14,11 @@ SRCS+= fsversion.c gcov.c itoa.c read_tsc_64.c fslib.c
 .PATH: ${ARCHDIR}/gen ${.CURDIR}/gen
 
 .if ${RUMPRUN} != "yes"
-SRCS+=	_errno.c daemon.c
+SRCS+=	_errno.c
+# MINIX lists daemon.c in its own gen manifest below.
+.if !defined(__MINIX)
+SRCS+=	daemon.c
+.endif
 .endif
 
 .if defined(__MINIX)

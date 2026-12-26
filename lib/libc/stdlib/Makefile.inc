@@ -20,7 +20,7 @@ SRCS+=	_env.c _rand48.c \
 
 # These are often replaced by MD .S versions
 SRCS+=	abs.c labs.c llabs.c imaxabs.c
-SRCS+=	div.c ldiv.c imaxdiv.c
+SRCS+=	div.c ldiv.c
 
 # This might be replaced by erand48.c
 SRCS+= erand48_ieee754.c
