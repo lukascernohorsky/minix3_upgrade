@@ -124,9 +124,13 @@ test "$(grep -Fxc 'PASS: host-model GCC actual i386 kernel process-offset genera
 test "$(grep -Fxc 'PASS: host-ABI ELF64 actual 64-byte message and asynchronous-entry byte preservation' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 actual 128-byte message and asynchronous-entry byte preservation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC actual independent 56/120 AMD64 SDKs, wrong SDK rejection and unchanged i386 profile' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 46/47 objects; 1 named native dependencies' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 46/47 objects; 1 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual VFS/fsdriver/MIB 47/47 objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 actual GPR save/restore macros and 160-byte core frame round trip' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-ABI ELF64 actual GPR save/restore macros and 160-byte core frame round trip' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual native user-frame boundary and saved-register layout; checked dispatch/return imports remain' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual native user-frame boundary and saved-register layout; checked dispatch/return imports remain' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 actual snapshot GETINFO caller retains two records, full counters and errors' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-ABI ELF64 actual snapshot GETINFO caller retains two records, full counters and errors' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF32 real kernel process snapshot exporter and ELF64 typed GETINFO client; no target execution' "$log")" -eq 1

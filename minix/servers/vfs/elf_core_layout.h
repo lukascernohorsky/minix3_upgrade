@@ -2,6 +2,8 @@
 #define _VFS_ELF_CORE_LAYOUT_H_
 
 #include <sys/exec_elf.h>
+#include <sys/types.h>
+#include <sys/stdint.h>
 #include <machine/elf.h>
 #include <string.h>
 
@@ -49,4 +51,31 @@ static inline void fill_prog_header (Elf_Phdr *prog_header, Elf_Word p_type,
 }
 
 
+
+/* The ELF format cannot represent a wrapped offset or virtual range.
+ * Limit the file position to the native signed off_t range as well.
+ * Validate the entire layout before the caller emits any bytes. */
+static inline int elf_core_assign_offsets(Elf_Phdr *phdrs, int phnum)
+{
+  Elf_Off offset;
+  const Elf_Off format_max = (Elf_Off)~(Elf_Off)0;
+  Elf_Off max = format_max;
+  int i;
+
+  if (sizeof(Elf_Off) >= sizeof(off_t))
+    max = (Elf_Off)(sizeof(off_t) == 4 ? INT32_MAX : INT64_MAX);
+  if (phnum <= 0 ||
+      (unsigned int)phnum > (max - sizeof(Elf_Ehdr)) / sizeof(Elf_Phdr))
+    return 0;
+  offset = sizeof(Elf_Ehdr) + (Elf_Off)phnum * sizeof(Elf_Phdr);
+  for (i = 0; i < phnum; i++) {
+    if (phdrs[i].p_filesz > max - offset ||
+        (phdrs[i].p_type == PT_LOAD &&
+         phdrs[i].p_memsz > (Elf_Addr)~(Elf_Addr)0 - phdrs[i].p_vaddr))
+      return 0;
+    phdrs[i].p_offset = offset;
+    offset += phdrs[i].p_filesz;
+  }
+  return 1;
+}
 #endif /* _VFS_ELF_CORE_LAYOUT_H_ */

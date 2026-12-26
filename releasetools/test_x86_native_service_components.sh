@@ -108,6 +108,19 @@ int main(void)
             ph.p_vaddr != (Elf_Addr)base || ph.p_flags != (PF_R | PF_W) ||
             ph.p_filesz != bytes || ph.p_memsz != bytes + 1 ||
             ph.p_paddr != 0 || ph.p_align != 0) return 5;
+        {
+            Elf_Phdr pair[2];
+            fill_prog_header(&pair[0], PT_NOTE, 0, 0, PF_R, bytes, 0);
+            fill_prog_header(&pair[1], PT_LOAD, 0, (Elf_Addr)base, PF_R, 8, 8);
+            if (!elf_core_assign_offsets(pair, 2) ||
+                pair[0].p_offset != sizeof(Elf_Ehdr)+2*sizeof(Elf_Phdr) ||
+                pair[1].p_offset != pair[0].p_offset+bytes) return 6;
+            pair[0].p_filesz = (elf_core_size_t)~(elf_core_size_t)0;
+            if (elf_core_assign_offsets(pair, 2)) return 7;
+            pair[0].p_filesz = 1;
+            pair[1].p_vaddr = (Elf_Addr)~(Elf_Addr)0-1;
+            if (elf_core_assign_offsets(pair, 2)) return 8;
+        }
     }
     return 0;
 }
@@ -117,21 +130,6 @@ for bits in 32 64; do
     inc="$headers/ELF$bits"
     count=0; blocked=0
     while IFS= read -r src; do
-        # These actual native machine dependencies remain unported; no
-        # replacement definitions or compiler-warning bypasses are used.
-        if [ "$bits" = 64 ]; then
-            missing=
-            case "$src" in
-                minix/servers/vfs/coredump.c) missing=stackframe.h;;
-            esac
-            if [ -n "$missing" ]; then
-                test ! -e "$inc/machine/$missing" || {
-                    echo "Native prerequisite changed: $src / $missing; update test" >&2; exit 1
-                }
-                echo "BLOCKED: ELF64 $src awaits actual machine/$missing"
-                blocked=$((blocked+1)); continue
-            fi
-        fi
         set --; case "$src" in */gcov.c) set -- -DUSE_COVERAGE;; esac
         obj="$work/$(printf '%s' "$src"|tr / _).$bits.o"
         x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
@@ -143,7 +141,7 @@ for bits in 32 64; do
         grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
         count=$((count+1))
     done < "$work/sources"
-    case "$bits" in 32) test "$count:$blocked" = 47:0;; 64) test "$count:$blocked" = 46:1;; esac
+    case "$bits" in 32) test "$count:$blocked" = 47:0;; 64) test "$count:$blocked" = 47:0;; esac
     x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -nostdinc \
         -I"$inc" -isystem "$builtin" -ffreestanding -fno-builtin -std=gnu99 \
         -Wall -Wextra -Werror -Iminix -Ilib/libc/include \
@@ -165,3 +163,5 @@ sh "$root/releasetools/test_x86_native_vmctl_wire.sh" "$headers"
 sh "$root/releasetools/test_x86_native_sef_state.sh" "$headers"
 
 sh "$root/releasetools/test_x86_native_proc_snapshot.sh" "$headers"
+
+sh "$root/releasetools/test_x86_native_saved_frame.sh" "$headers"

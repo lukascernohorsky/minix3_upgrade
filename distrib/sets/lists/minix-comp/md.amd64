@@ -3,3 +3,4 @@
 ./usr/include/amd64/archconst.h                          minix-comp
 ./usr/include/amd64/elf.h                                minix-comp
 ./usr/include/amd64/partition.h		minix-comp
+./usr/include/amd64/stackframe.h		minix-comp

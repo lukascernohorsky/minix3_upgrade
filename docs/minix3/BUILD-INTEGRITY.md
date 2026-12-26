@@ -426,3 +426,17 @@ IPC configurations. The only remaining translation unit is VFS coredump,
 dependent on the authentic native saved-register frame. The staged
 SDK inventory is 707/653 headers plus 18 links; no native kernel
 execution, trap, process snapshot runtime or full boot is claimed.
+
+The final native source blocker, VFS coredump, now compiles against the
+actual saved-register frame. The core writer checks register retrieval
+before writing, initializes note bytes, checks ELF file/virtual
+intervals without overflow and writes zero-filled holes instead of
+silently omitting them. The real C metadata constructors are tested above
+4 GiB; the saved-frame test assembles the privileged entry object but
+links and executes ONLY the ordinary host fixture using the same real
+push/pop macros. ELF64 GPRs and all five hardware-frame words survive
+the 160-byte host round trip. Complete real native compile-only graph:
+47/47 VFS/fsdriver/MIB, 117/117 libsys, 2/2 libexec (166 sources)
+in both IPC profiles, legacy i386 47/47 + 135/135 + 2/2. The SDK
+inventory is 707/654 +18 aliases. Actual native core creation, privilege
+transition, dispatch, checked IRET and native boot are not qualified.

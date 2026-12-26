@@ -365,3 +365,14 @@ skutečný exportér s existujícím kernelovým typem i386 a nativní klient
 ověřuje plné čítače, endpointy, záznamy a chyby. Graf služeb je 47/47
 ELF32 a 46/47 ELF64 v obou IPC profilech, SDK 707/653 + 18 odkazů.
 Zbývá core dump a autentický nativní rámec registrů; boot ještě ne.
+
+Poslední skutečný zdroj VFS core dump se překládá proti autentickému
+rámci uložených GPR. Zápis ověřuje získání registrů před výstupem,
+inicializuje poznámky, kontroluje ELF offsety a virtuální rozsahy
+bez přetečení a nulami zachovává díry v souboru. Hostitelská zkouška
+ověří metadata nad 4 GiB a skutečné makro push/pop i pět hardwarových
+položek 160B rámce. Privilegovaný vstup se pouze překládá, nespouští.
+V obou IPC profilech se nyní překládá všech 166 sledovaných AMD64
+zdrojů (47 služeb, 117 libsys, 2 libexec), i386 184/184. SDK 707/654
++18 odkazů. Core soubor, nativní návrat a kompletní boot zatím nejsou
+kvalifikované.

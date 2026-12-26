@@ -931,3 +931,12 @@ Nativní MIB získává skutečný společný účetní záznam kernelu se strik
 velikostí a veřejnými poli, nikoli celý interní procesní rámec. Nyní
 se překládá 46/47 skutečných zdrojů služeb AMD64. Poslední VFS core dump
 stále vyžaduje autentické nativní uložené registry.
+
+AMD64 obecný rámec registrů je konkrétní 160B záznam C/assembleru:
+15 GPR a pět hardwarových návratových položek. Skutečné makro save/restore
+se ověřuje běžnou hostitelskou zkouškou. Hranice user-origin přerušení
+bez kódu chyby se překládá; skutečný dispatcher a zkontrolovaný návrat
+stále zůstávají nezapojené importy. VFS core dump se už překládá.
+Celý sledovaný graf AMD64 47/47 služeb, 117/117 libsys a 2/2 libexec
+je přeložitelný. Před bootem zbývá TSS/IDT, GS, obsluha všech trapů,
+zkontrolovaný návrat, nativní procesní a VM backend.

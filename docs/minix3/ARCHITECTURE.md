@@ -967,3 +967,17 @@ This decouples process reporting from saved-register and segment-frame
 layout without narrowing process counters or replacing the kernel.
 46 of 47 real native service sources now compile. The remaining VFS
 core-dump source still requires the actual native saved-register contract.
+
+The AMD64 general-purpose register record is now concrete: a
+160-byte C/assembly frame with 15 explicit GPRs followed by the five
+hardware return words. Its software save/restore ordering is exercised
+with the actual assembly macros in a normal host ABI fixture. The
+user-origin, no-error interrupt boundary is assembled as an independent
+object; its real dispatcher and checked-return backend remain unresolved
+imports, deliberately NOT replaced or linked into a bootable kernel.
+The actual VFS coredump source uses that record and compiles. This
+completes the positive 47/47 service and 117/117 libsys native source
+inventories, plus 2/2 libexec objects; it is not native execution.
+Native TSS/IDT, per-CPU GS, all trap/error entry paths, checked return
+and process/VM activation are required before wiring this code into boot.
+Long-mode hardware frame reference: [Intel SDM, Vol. 3A](https://www.intel.com/content/www/us/en/developer/articles/technical/intel-sdm.html).

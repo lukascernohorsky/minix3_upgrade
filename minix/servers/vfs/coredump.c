@@ -12,10 +12,10 @@
 static int get_memory_regions(Elf_Phdr phdrs[]);
 static void fill_note_segment_and_entries_hdrs(Elf_Phdr phdrs[],
 	Elf_Nhdr nhdrs[]);
-static void adjust_offsets(Elf_Phdr phdrs[], int phnum);
+static int adjust_offsets(Elf_Phdr phdrs[], int phnum);
 static void dump_elf_header(struct filp *f, Elf_Ehdr elf_header);
 static void dump_notes(struct filp *f, Elf_Nhdr nhdrs[], int csig,
-	char *proc_name);
+	char *proc_name, const gregset_t *regs);
 static void dump_program_headers(struct filp *f, Elf_Phdr phdrs[], int
 	phnum);
 static void dump_segments(struct filp *f, Elf_Phdr phdrs[], int
@@ -35,7 +35,14 @@ void write_elf_core_file(struct filp *f, int csig, char *proc_name)
   Elf_Ehdr elf_header;
   Elf_Phdr phdrs[MAX_REGIONS + 1];
   Elf_Nhdr nhdrs[NR_NOTE_ENTRIES];
-  int phnum;
+  int phnum, regions;
+  gregset_t regs;
+
+  memset(&regs, 0, sizeof(regs));
+  if (sys_getregs(&regs, fp->fp_endpoint) != OK) {
+	printf("VFS: Could not read registers\n");
+	return;
+  }
 
   memset(phdrs, 0, sizeof(phdrs));
 
@@ -45,7 +52,9 @@ void write_elf_core_file(struct filp *f, int csig, char *proc_name)
   fill_note_segment_and_entries_hdrs(phdrs, nhdrs);
 
   /* Get the memory segments and fill in the Program headers */
-  phnum = get_memory_regions(phdrs) + 1;
+  regions = get_memory_regions(phdrs);
+  if (regions < 0) return;
+  phnum = regions + 1;
 
   /* Fill in the ELF header */
   fill_elf_header(&elf_header, phnum);
@@ -55,7 +64,7 @@ void write_elf_core_file(struct filp *f, int csig, char *proc_name)
    * the rest of Program Headers (memory segments), Note contents,
    * the program segments' contents
    */
-  adjust_offsets(phdrs, phnum);
+  if (!adjust_offsets(phdrs, phnum)) return;
 
   /* Write ELF header */
   dump_elf_header(f, elf_header);
@@ -64,7 +73,7 @@ void write_elf_core_file(struct filp *f, int csig, char *proc_name)
   dump_program_headers(f, phdrs, phnum);
 
   /* Write NOTE contents */
-  dump_notes(f, nhdrs, csig, proc_name);
+  dump_notes(f, nhdrs, csig, proc_name, &regs);
 
   /* Write segments' contents */
   dump_segments(f, phdrs, phnum);
@@ -112,15 +121,9 @@ static void fill_note_segment_and_entries_hdrs(Elf_Phdr phdrs[],
 /*===========================================================================*
  *				adjust_offset   			     *
  *===========================================================================*/
-static void adjust_offsets(Elf_Phdr phdrs[], int phnum)
+static int adjust_offsets(Elf_Phdr phdrs[], int phnum)
 {
-  int i;
-  long offset = sizeof(Elf_Ehdr) + phnum * sizeof(Elf_Phdr);
-
-  for (i = 0; i < phnum; i++) {
-	phdrs[i].p_offset = offset;
-	offset += phdrs[i].p_filesz;
-  }
+  return elf_core_assign_offsets(phdrs, phnum);
 }
 
 /*===========================================================================*
@@ -184,21 +187,21 @@ static int get_memory_regions(Elf_Phdr phdrs[])
  *				dump_notes			             *
  *===========================================================================*/
 static void dump_notes(struct filp *f, Elf_Nhdr nhdrs[], int csig,
-			 char *proc_name)
+			 char *proc_name, const gregset_t *regs)
 {
   char *note_name = ELF_NOTE_MINIX_ELFCORE_NAME "\0";
-  char pad[4];
+  char pad[4] = {0, 0, 0, 0};
   minix_elfcore_info_t mei;
   int mei_len = sizeof(minix_elfcore_info_t);
   int gregs_len = sizeof(gregset_t);
-  struct stackframe_s regs;
 
+  memset(&mei, 0, sizeof(mei));
   /* Dump first note entry */
   mei.mei_version = MINIX_ELFCORE_VERSION;
   mei.mei_meisize = mei_len;
   mei.mei_signo = csig;
   mei.mei_pid = fp->fp_pid;
-  memcpy(mei.mei_command, proc_name, sizeof(mei.mei_command));
+  strlcpy((char *)mei.mei_command, proc_name, sizeof(mei.mei_command));
 
   write_buf(f, (char *) &nhdrs[0], sizeof(Elf_Nhdr));
   write_buf(f, note_name, nhdrs[0].n_namesz);
@@ -206,19 +209,12 @@ static void dump_notes(struct filp *f, Elf_Nhdr nhdrs[], int csig,
   write_buf(f, (char *) &mei, mei_len);
   write_buf(f, pad, PAD_LEN(mei_len) - mei_len);
 
-  /* Get registers */
-  if (sys_getregs(&regs, fp->fp_endpoint) != OK)
-	printf("VFS: Could not read registers\n");
-
-  if (sizeof(regs) != gregs_len)
-	printf("VFS: Wrong core register structure size\n");
-
   /* Dump second note entry - the general registers */
   write_buf(f, (char *) &nhdrs[1], sizeof(Elf_Nhdr));
 
   write_buf(f, note_name, nhdrs[1].n_namesz);
   write_buf(f, pad, PAD_LEN(nhdrs[1].n_namesz) - nhdrs[1].n_namesz);
-  write_buf(f, (char *) &regs, gregs_len);
+  write_buf(f, (char *) regs, gregs_len);
   write_buf(f, pad, PAD_LEN(gregs_len) - gregs_len);
 }
 
@@ -247,34 +243,28 @@ static void dump_program_headers(struct filp *f, Elf_Phdr phdrs[], int phnum)
 static void dump_segments(struct filp *f, Elf_Phdr phdrs[], int phnum)
 {
   int i;
-  vir_bytes len;
-  off_t off, seg_off;
+  vir_bytes len, off, seg_off;
+  size_t chunk;
   int r;
   static u8_t buf[CLICK_SIZE];
 
   for (i = 1; i < phnum; i++) {
-	len = phdrs[i].p_memsz;
+	len = phdrs[i].p_filesz;
 	seg_off = phdrs[i].p_vaddr;
 
-	if (len > LONG_MAX) {
-		printf("VFS: segment too large to dump, truncating\n");
-		len = LONG_MAX;
-	}
-
-	for (off = 0; off < (off_t) len; off += CLICK_SIZE) {
-		vir_bytes p = (vir_bytes) (seg_off + off);
+	for (off = 0; off < len; off += chunk) {
+		vir_bytes p = seg_off + off;
+		chunk = (len - off > CLICK_SIZE) ? CLICK_SIZE : (size_t)(len - off);
 		r = sys_datacopy_try(fp->fp_endpoint, p,
 			SELF, (vir_bytes) buf,
-			(phys_bytes) CLICK_SIZE);
+			(phys_bytes) chunk);
 
 		if(r != OK) {
 			/* memory didn't exist; write as zeroes */
-			memset(buf, 0, sizeof(buf));
-			continue;
+			memset(buf, 0, chunk);
 		}
 
-		write_buf(f, (char *) buf, (off + CLICK_SIZE <= (off_t) len) ?
-					CLICK_SIZE : (len - off));
+		write_buf(f, (char *) buf, chunk);
 	}
   }
 }
