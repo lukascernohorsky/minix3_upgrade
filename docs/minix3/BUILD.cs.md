@@ -156,8 +156,11 @@ Preflight sestaví a spustí nativní C/C++ programy, ověří ELF64, shell a do
 sestaví křížový toolchain a přeloží cílový objekt ELF32. Release navíc
 sestaví a ověří i386 jádro, /bin/sh a instalační sady; nevytváří
 bootovací obraz ani nespouští MINIX. Výstupy jsou v izolovaném
-dočasném adresáři, který se odstraní. Release stahuje zdrojové archivy
-do dočasného checkoutu. Vlastní zapisovatelný build adresář lze zadat
+dočasném adresáři, který se odstraní. Tools i release připraví zdrojové
+stromy Binutils a Texinfo před prvním sestavením křížového toolchainu.
+V čistém checkoutu se před rozbalením ověřuje připnutý SHA256 obou
+archivů; již připravené stromy se ověřují strukturálně. Preflight ani
+bootstrap zdrojové archivy nestahují. Vlastní zapisovatelný build adresář lze zadat
 přes `MINIX_FREEBSD_WORK_ROOT`.
 
 GitHub Actions má samostatnou FreeBSD host úlohu pro větev
@@ -194,8 +197,8 @@ sh releasetools/test_debian_host_build.sh release
 Preflight ověřuje pouze výchozí nativní překladače C/C++ a jejich spustitelné programy, nikoli výstup MINIXu. Bootstrap kontroluje nativní C a ELF64 nbmake, tools a release kontrolují také C++.
 
 Společný shellový skript používá unikátní dočasný výstup; volitelně
-nastavte `MINIX_DEBIAN_WORK_ROOT`. Release stahuje zdrojové archivy do
-dočasného checkoutu. Push do `test/debian-host` vyžaduje marker
+nastavte `MINIX_DEBIAN_WORK_ROOT`. Tools i release připraví a ověří archivy
+před sestavením křížového toolchainu; preflight ani bootstrap je nestahují. Push do `test/debian-host` vyžaduje marker
 `[minix-debian]` a výchozí úrovní je tools. Ruční výběr úrovně bude
 možný po začlenění workflow do výchozí větve. Běžné draft a master push
 tuto úlohu nespouštějí. Bootstrap je samostatná kontrola; toolchain
@@ -204,6 +207,7 @@ boot zůstává Ubuntu 24.04.
 
 **Minimální FreeBSD pro testy:** běžící jádro i instalovaný userland musí
 být 15.2-RELEASE nebo novější RELEASE (patch level je povolen).
+Oba skutečné příkazy `freebsd-version` musí úspěšně skončit před testem.
 STABLE/CURRENT, předběžná vydání a starší verze nekvalifikují test.
 [vmactions v1.6.1](https://github.com/vmactions/freebsd-vm/releases/tag/v1.6.1)
 podporuje 15.2; skutečný běh upravené hostitelské úlohy zatím čeká.

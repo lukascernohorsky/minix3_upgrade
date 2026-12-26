@@ -156,8 +156,11 @@ Preflight builds and runs native C/C++ programs and checks ELF64, shell and the 
 also builds the actual cross-toolchain and compiles a target ELF32 object.
 Release additionally builds and checks the i386 kernel, /bin/sh and
 release sets; it does not create boot images or start a MINIX guest.
-Temporary build output is isolated and removed. The release step fetches
-source archive material in the disposable checkout. A separate writable
+Temporary build output is isolated and removed. Tools and release prepare
+the Binutils and Texinfo source trees before the first cross-tool build.
+On a clean checkout the pinned SHA256 of each archive is verified before
+extraction; already prepared source trees are checked structurally.
+Preflight and bootstrap do not fetch archives. A separate writable
 build root may be set with `MINIX_FREEBSD_WORK_ROOT`.
 
 GitHub Actions has an independent FreeBSD-host lane on `test/freebsd-host`
@@ -194,8 +197,9 @@ sh releasetools/test_debian_host_build.sh release
 Preflight qualifies the default native C/C++ compilers and their executable outputs, not the MINIX target. Bootstrap checks native C and ELF64 nbmake, while tools and release also check C++.
 
 The shared shell implementation uses unique temporary output; optionally
-set `MINIX_DEBIAN_WORK_ROOT`. The release step fetches source archives
-in the disposable checkout. A push to `test/debian-host` needs the explicit
+set `MINIX_DEBIAN_WORK_ROOT`. Tools and release prepare and validate source
+archives before building the cross-toolchain; preflight and bootstrap
+do not fetch source archives. A push to `test/debian-host` needs the explicit
 `[minix-debian]` marker and defaults to tools. Manual scope selection is
 available once the workflow is on the default branch. Ordinary draft and
 master pushes do not launch this lane. Debian 13 bootstrap is a separate
@@ -204,6 +208,7 @@ the qualified full build and boot reference.
 
 **FreeBSD test baseline:** the native host checks require running kernel and
 installed userland at 15.2-RELEASE or a later RELEASE (patch levels allowed).
+Both actual `freebsd-version` commands must succeed before testing.
 STABLE/CURRENT, prereleases and older releases do not qualify. Upstream
 [vmactions v1.6.1](https://github.com/vmactions/freebsd-vm/releases/tag/v1.6.1)
 supports 15.2; this project's updated host lane still requires execution.
