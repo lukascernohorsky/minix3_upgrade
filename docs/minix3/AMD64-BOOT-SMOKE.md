@@ -1476,8 +1476,8 @@ This is compile/link evidence only, not a timer-runtime test.
 [Native CI #41](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51965661698)
 passed both ELF models with the actual MINIX Clang and Binutils.
 
-The complete `libminc` build remains blocked: the native AMD64
-architecture fragment and required native assembly inputs are absent.
+At #41 the complete `libminc` build was blocked by the missing native AMD64
+architecture fragment and required native assembly inputs.
 No substitute implementations are introduced; the full-system AMD64
 release and runtime boot remain unqualified.
 
@@ -1486,6 +1486,8 @@ passed both jobs on the synchronized candidate `bd62d2f3b16a714d9b8b35fcb8a88db2
 (same source tree as #41). The five independent QEMU EFI cases each emitted
 all eleven ordered markers. This requalifies the experimental bootstrap,
 not the complete production kernel, runtime IPC, VM or system services.
+[Isolated CI #150](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51971270434)
+also passed both jobs after the target-check and service build changes.
 
 ### Common path and pattern component
 
@@ -1505,7 +1507,7 @@ execution, FTS guard or kernel/VM/IPC implementation is changed by this test.
 Use the real production entry point `sh build.sh -m amd64 -a x86_64 target-check`.
 It now works even with an unavailable temporary directory, reports missing
 production kernel/VM architecture fragments, linker script, machine ELF,
-memory and IPC headers, libc syscall fragment and libminc architecture
+memory and IPC headers, libc syscall fragment and (if absent) libminc architecture
 fragment, and still rejects the unqualified target before allocating build
 scratch space. The native release gate is unchanged in intent.
 
@@ -1513,9 +1515,51 @@ The production kernel link dependencies now include libtimers, libexec
 and its linker script; VFS includes libmthread in the prerequisites of
 its real link target. Link order and runtime code are unchanged. Actual
 NBMake dependency-manifest checks passed for the i386 kernel and all 11
-i386 services, and 10 AMD64 service manifests. AMD64 kernel and VM manifests
-remain absent and are reported as not qualified, not replaced by stubs.
+i386 services, and 10 AMD64 service manifests. At that checkpoint AMD64
+kernel and VM manifests were absent and reported as not qualified.
 The staged SDK now installs the actual libexec.h header using its production
 Makefile and verifies its release-set entry and pointer-width fields for both
 models. The actual libexec archive still requires native machine headers
 and IPC; header qualification alone does not qualify the executable loader.
+
+### Shared production libminc x86 architecture fragment
+
+The original i386 architecture selection is now shared with AMD64, without
+changing any selected implementation. The actual `libminc` parent Makefile
+now evaluates for x86_64: 138 ordered native objects and 269 entries in the
+bitcode graph, all unique. The original i386 graph remains byte-identical
+(141 native objects, 272 bitcode graph entries). The shared fragment selects
+17 existing target-specific and portable C/assembly providers. The actual
+NBMake component archives contain all 17 exact ELF32/ELF64 objects and
+match their compiled bytes; host GCC passed both models. Native MINIX
+Clang qualification is pending. This supplies one of the previously absent
+production files, reducing the readiness diagnostic from nine to eight
+missing paths. Full libminc still requires the native syscall/context
+inputs; no substitute or runtime ABI change is introduced.
+
+### Native machine ELF format header
+
+AMD64 now has the actual MINIX machine/elf.h architecture header selecting
+ELFCLASS64, EM_X86_64, little-endian data and the current ELF version. The
+production includes target installs it together with archconst.h; their
+exact MINIX-specific entries are recorded in the partial AMD64 minix-comp
+set list. A client compiled against the installed target headers verifies
+these constants against NetBSD's existing elf_machdep definitions and
+the unchanged i386 ELF32 contract. The SDK inventory is 692/637 files and
+18 links per model. The isolated header check does not change or activate
+the loader, page-table or IPC implementations. This supplies a second
+of the nine previously reported missing paths.
+
+### Native VM production source path
+
+The original i386 VM architecture Makefile is entirely a common x86
+source-directory selection rule. Both x86 targets now use that same
+production rule, with MACHINE_ARCH selecting their own directories.
+Actual NBMake evaluates the unchanged common 26-source/26-object VM graph
+for both targets; default MKPAE and link options are unchanged, and the
+architecture include directory is checked explicitly. All 11 service
+link dependency manifests now evaluate for AMD64 as well as i386.
+This supplies a third missing production input. Six paths still remain
+in the current readiness diagnostic, including the actual AMD64 VM
+page-table header and kernel architecture build inputs. Neither the VM
+nor the kernel has been linked or executed by this check.

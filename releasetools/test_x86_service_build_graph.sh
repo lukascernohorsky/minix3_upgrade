@@ -44,15 +44,34 @@ for arch in i386 x86_64; do
     cmp "$work/list" "$work/expected"
     count=0
     while IFS= read -r svc; do
-        if [ "$svc" = vm ] && [ ! -f "minix/servers/vm/arch/$arch/Makefile.inc" ]; then
-            test "$arch" = x86_64
-            echo "NOT QUALIFIED: AMD64 VM production architecture fragment absent"
-            continue
-        fi
         check_link "minix/servers/$svc" "$svc"
         count=$((count+1))
     done < "$work/list"
-    case "$arch" in i386) test "$count" = 11;; x86_64) test "$count" = 10 || test "$count" = 11;; esac
+    test "$count" = 11
+    # Real common VM source graph, not a VM build or page-table test.
+    printf '%s\n' main alloc utility exit fork break mmap slaballoc region pagefaults pagetable \
+        rs pb regionavl mem_anon mem_directphys mem_anon_contig mem_shared mem_cache cache \
+        vfs mem_file fdref acl dma_lease dma_lease_vm > "$work/vm-names"
+    sed 's/$/.c/' "$work/vm-names" > "$work/vm-sources"
+    sed 's/$/.o/' "$work/vm-names" > "$work/vm-objects"
+    query minix/servers/vm -V '${SRCS}' > "$work/raw"
+    awk '{for(i=1;i<=NF;i++)print $i}' "$work/raw" > "$work/actual"
+    cmp "$work/vm-sources" "$work/actual"
+    query minix/servers/vm -V '${OBJS}' > "$work/raw"
+    awk '{for(i=1;i<=NF;i++)print $i}' "$work/raw" > "$work/actual"
+    cmp "$work/vm-objects" "$work/actual"
+    test "$(query minix/servers/vm -V '${MKPAE}')" = no
+    query minix/servers/vm -V '${CPPFLAGS}' > "$work/vm-flags"
+    awk -v expected="-I$root/minix/servers/vm/arch/$arch" \
+        -v prefix="-I$root/minix/servers/vm/arch/" '
+          {for(i=1;i<=NF;i++) if(index($i,prefix)==1) {
+              if($i==expected) found++; else bad=1
+          }} END{exit bad || found!=1}' "$work/vm-flags"
+    echo "PASS: $arch actual VM common source graph (26 objects; target architecture path, no VM build)"
+    if [ ! -f "minix/servers/vm/arch/$arch/pagetable.h" ]; then
+        test "$arch" = x86_64
+        echo "NOT QUALIFIED: AMD64 VM production page-table header absent"
+    fi
     if [ -f "minix/kernel/arch/$arch/Makefile.inc" ]; then
         check_link minix/kernel kernel
         script=$(query minix/kernel -V '${LINKERSCRIPT}')

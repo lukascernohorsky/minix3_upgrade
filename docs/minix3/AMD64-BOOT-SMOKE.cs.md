@@ -1387,7 +1387,7 @@ s knihovnou jsou vyřešeny. Jde pouze o ověření překladu/linkování,
 nikoli běhový test časovačů. [Nativní CI #41](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51965661698)
 prošlo pro oba ELF modely se skutečným MINIX Clangem a Binutils.
 
-Úplné sestavení `libminc` nadále blokuje chybějící nativní fragment
+V etapě #41 úplné sestavení `libminc` blokoval chybějící nativní fragment
 AMD64 a potřebné nativní assemblerové vstupy. Nepřidáváme náhradní
 implementace; plný AMD64 release ani boot zatím nejsou kvalifikovány.
 
@@ -1397,6 +1397,8 @@ prošlo v obou úlohách na synchronizovaném kandidátovi
 Všech pět samostatných případů QEMU EFI vypsalo jedenáct markerů v pořadí.
 Jde o opětovné ověření experimentálního bootstrapu, nikoli produkčního
 jádra, runtime IPC, VM či systémových služeb.
+[Izolované CI #150](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51971270434)
+rovněž prošlo v obou úlohách po opravách target-check a sestavení služeb.
 
 ### Společná část cest a vzorů
 
@@ -1417,15 +1419,55 @@ nespouští cílové programy.
 Skutečný vstup `sh build.sh -m amd64 -a x86_64 target-check` již funguje
 i bez dostupného dočasného adresáře. Oznamuje chybějící produkční
 architekturní fragmenty jádra a VM, linkerový skript, strojové hlavičky ELF,
-paměti a IPC, fragment systémových volání libc a architekturu libminc.
+paměti a IPC, fragment systémových volání libc a (pokud chybí) architekturu libminc.
 Nekvalifikovaný cíl stále odmítne před alokací pracovního adresáře sestavení.
 
 Produkční závislosti linkování jádra nyní zahrnují libtimers, libexec a jeho
 linkerový skript; VFS má závislost na libmthread. Pořadí linkování a běhový
 kód se nemění. Kontroly skutečných manifestů NBMake prošly pro jádro i386,
-všech 11 služeb i386 a deset manifestů služeb AMD64. Fragmenty AMD64 jádra a
-VM stále chybí a nejsou nahrazeny provizorním kódem. Staged SDK nově instaluje
+všech 11 služeb i386 a deset manifestů služeb AMD64. V této etapě fragmenty
+AMD64 jádra a VM chyběly a nebyly nahrazeny provizorním kódem. Staged SDK nově instaluje
 skutečnou hlavičku libexec.h produkčním Makefile, kontroluje její položku
 release setu a šířku polí adres pro oba modely. Skutečný archiv libexec však
 dosud vyžaduje nativní strojové hlavičky a IPC; ověření hlavičky neprokazuje
 funkční zavaděč programů ani běh služeb.
+
+### Společný produkční x86 fragment libminc
+
+Původní výběr architektury i386 je nyní společný s AMD64 bez změny
+implementací. Skutečný produkční Makefile `libminc` lze vyhodnotit pro
+x86_64: 138 objektů v nativním grafu a 269 položek v grafu bitcode, vše
+bez duplicit. Původní graf i386 je bajtově totožný (141 nativních objektů,
+272 položek bitcode). Společný fragment vybírá 17 existujících cílových
+a přenositelných C/assemblerových poskytovatelů. Skutečné archivy NBMake
+obsahují přesně všech 17 objektů ELF32/ELF64 a shodují se s přeloženými
+bajty; obě varianty prošly hostitelským GCC. Kvalifikace nativním MINIX
+Clangem je připravena. Jde o jeden dříve chybějící produkční soubor:
+počet chybějících cest v kontrole připravenosti klesl z devíti na osm.
+Úplný libminc stále vyžaduje nativní systémová volání/kontext; nepřidáváme
+náhražky ani změny běhového ABI.
+
+### Nativní strojová hlavička formátu ELF
+
+AMD64 má nyní skutečnou hlavičku MINIX machine/elf.h, která vybírá ELFCLASS64,
+EM_X86_64, little-endian data a aktuální verzi ELF. Produkční cíl includes
+ji instaluje spolu s archconst.h; jejich přesné MINIX položky eviduje dílčí
+seznam minix-comp pro AMD64. Klient přeložený výhradně proti instalovaným
+cílovým hlavičkám ověřuje tyto konstanty vůči existujícím definicím NetBSD
+elf_machdep i nezměněnému i386 kontraktu ELF32. Inventář SDK má 692/637
+souborů a 18 odkazů na každý model. Kontrola hlavičky nemění ani neaktivuje
+implementaci zavaděče, stránkování či IPC. Jde o druhou z devíti dříve
+hlášených chybějících cest.
+
+### Nativní produkční výběr zdrojů VM
+
+Původní architekturní Makefile VM pro i386 obsahuje pouze společné x86
+pravidlo výběru adresáře zdrojů. Oba x86 cíle nyní používají stejné
+produkční pravidlo, přičemž MACHINE_ARCH vybírá vlastní adresář.
+Skutečný NBMake vyhodnotí nezměněný graf 26 zdrojů/26 objektů VM pro
+oba cíle; výchozí MKPAE a linkovací volby se nemění, kontroluje se
+přesný architekturní adresář hlaviček. Všech jedenáct manifestů
+linkovacích závislostí služeb nyní lze vyhodnotit pro AMD64 i i386.
+Jde o třetí chybějící produkční vstup. V kontrole připravenosti nadále
+chybí šest cest, mimo jiné skutečná AMD64 hlavička stránkování VM a
+architekturní vstupy jádra. Tato kontrola nelinkuje ani nespouští VM/jádro.

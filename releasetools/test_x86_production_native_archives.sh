@@ -27,6 +27,7 @@ run releasetools/test_x86_native_mthread_archive.sh "$nbmake"
 export X86_CSU_EXPORT_DIR="$work/csu" X86_HEADERS_EXPORT_DIR="$work/headers"
 run releasetools/test_x86_native_csu_build.sh "$nbmake"
 run releasetools/test_x86_native_install_headers.sh "$nbmake"
+run releasetools/test_x86_native_libminc_manifest.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libtimers_archive.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_path_archives.sh "$nbmake" "$work/headers"
@@ -47,7 +48,10 @@ run releasetools/test_x86_native_ordinary_programs.sh "$nbmake" "$work/runtime" 
 cat "$log"
 test "$(grep -Fxc 'PASS: i386 production kernel link dependencies include libraries and linker script' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: i386 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
-test "$(grep -Ec '^PASS: x86_64 (10|11) actual production service link dependency manifests \(no target link or execution\)$' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: x86_64 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
+for arch in i386 x86_64; do
+    test "$(grep -Fxc "PASS: $arch actual VM common source graph (26 objects; target architecture path, no VM build)" "$log")" -eq 1
+done
 test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual production libedit generators emit identical six headers for both x86 paths' "$log")" -eq 1
@@ -58,6 +62,8 @@ for bits in 32 64; do
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits all 31 production shell objects and terminal dependency links (no execution)" "$log")" -eq 1
 done
 for bits in 32 64; do
+    test "$(grep -Fxc "PASS: actual MINIX Clang + MINIX binutils ELF$bits shared production libminc architecture archive (17 objects; no execution)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits actual installed machine ELF format matches target class, machine, byte order and version" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits actual MINIX public header manifest covered exactly once by minix-comp set" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production libtimers archive (3 objects), staged client and missing-library control (no execution)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang + MINIX binutils ELF$bits production libc pattern and directory archive (17 objects), staged client and missing-library control (OS imports retained)" "$log")" -eq 1
@@ -118,6 +124,8 @@ for bits in 32 64; do
         done
     done
 done
+test "$(grep -Fxc 'PASS: ELF32 actual libminc production ordered object manifests (141 native, 272 bitcode graph; no duplicates)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (138 native, 269 bitcode graph; no duplicates)' "$log")" -eq 1
 for marker in \
     "PASS: actual archive recipe two-object build and seven failed ordering/tool/member cases" \
     "PASS: actual MINIX Clang + MINIX binutils ELF32 complete MINIX makecontext declaration" \

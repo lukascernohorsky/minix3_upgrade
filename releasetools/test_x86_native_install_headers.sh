@@ -83,6 +83,14 @@ for bits in 32 64; do
          END {for (path in needed) if (seen[path]!=1) {
              print "Missing or duplicate MINIX release-set header: " path > "/dev/stderr"; bad=1
          } exit bad}' "$work/expected-set" "$root/distrib/sets/lists/minix-comp/mi"
+    if [ "$bits" = 64 ]; then
+        makeinc minix/include/arch/x86_64/include -V '${INCS}' > "$work/amd64-inc"
+        awk '{for(i=1;i<=NF;i++) print "./usr/include/amd64/" $i}' "$work/amd64-inc" | sort > "$work/expected-md"
+        awk '$1 !~ /^#/ && NF {if ($2!="minix-comp" || NF!=2) bad=1; print $1} END{exit bad}' \
+            "$root/distrib/sets/lists/minix-comp/md.amd64" > "$work/raw"
+        sort "$work/raw" > "$work/actual-md"
+        cmp "$work/expected-md" "$work/actual-md"
+    fi
     echo "PASS: ELF$bits actual MINIX public header manifest covered exactly once by minix-comp set"
 
     # Assert every file against the actual evaluated leaf manifests, not a
@@ -143,6 +151,8 @@ for bits in 32 64; do
 #include <unistd.h>
 #include <locale.h>
 #include <machine/archconst.h>
+#include <sys/exec_elf.h>
+#include <machine/elf.h>
 #include <minix/type.h>
 #include <minix/const.h>
 #include <libexec.h>
@@ -150,6 +160,15 @@ _Static_assert(sizeof(void *) == EXPECTED_WIDTH, "pointer");
 _Static_assert(sizeof(size_t) == EXPECTED_WIDTH, "size_t");
 _Static_assert(sizeof(uintptr_t) == EXPECTED_WIDTH, "uintptr_t");
 _Static_assert(sizeof(off_t) == 8, "off_t");
+_Static_assert(ELF_TARG_DATA == ELFDATA2LSB, "native ELF byte order");
+_Static_assert(ELF_TARG_VER == EV_CURRENT, "native ELF version");
+#if EXPECTED_WIDTH == 8
+_Static_assert(ELF_TARG_CLASS == ELFCLASS64, "native ELF64 format");
+_Static_assert(ELF_TARG_MACH == ELF64_MACHDEP_ID && ELF_TARG_MACH == EM_X86_64, "native AMD64 machine");
+#else
+_Static_assert(ELF_TARG_CLASS == ELFCLASS32, "native ELF32 format");
+_Static_assert(ELF_TARG_MACH == ELF32_MACHDEP_ID && ELF_TARG_MACH == EM_386, "native i386 machine");
+#endif
 _Static_assert(sizeof(((struct exec_info *)0)->pc) == EXPECTED_WIDTH, "exec pc");
 _Static_assert(sizeof(((struct exec_info *)0)->load_base) == EXPECTED_WIDTH, "exec load base");
 size_t ordinary_copy(char *out, const char *in, size_t size);
@@ -175,6 +194,7 @@ CLIENT
         mv "$inc" "$export_dir/ELF$bits"
         test ! -e "$inc"
     fi
+    echo "PASS: ELF$bits actual installed machine ELF format matches target class, machine, byte order and version"
     echo "PASS: $label ELF$bits ordinary client from actual installed public header subset (no source fallback)"
 done
 if [ -n "$export_dir" ] && [ "$native_archive" = yes ]; then

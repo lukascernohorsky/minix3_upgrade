@@ -1,0 +1,4 @@
+# MINIX-specific native AMD64 public header additions.
+# This is a staged subset, not a complete AMD64 release inventory.
+./usr/include/amd64/archconst.h                          minix-comp
+./usr/include/amd64/elf.h                                minix-comp

@@ -54,6 +54,9 @@ fi
 if ! X86_HEADERS_EXPORT_DIR="$work/headers" sh releasetools/test_x86_native_install_headers.sh "$nbmake" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_libminc_manifest.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -79,8 +82,13 @@ fi
 cat "$log"
 test "$(grep -Fxc 'PASS: i386 production kernel link dependencies include libraries and linker script' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: i386 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
-test "$(grep -Ec '^PASS: x86_64 (10|11) actual production service link dependency manifests \(no target link or execution\)$' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: x86_64 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
+for arch in i386 x86_64; do
+    test "$(grep -Fxc "PASS: $arch actual VM common source graph (26 objects; target architecture path, no VM build)" "$log")" -eq 1
+done
 for bits in 32 64; do
+    test "$(grep -Fxc "PASS: host-model GCC ELF$bits shared production libminc architecture archive (17 objects; no execution)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: ELF$bits actual installed machine ELF format matches target class, machine, byte order and version" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits four production libsys helper objects and staged-header link (service imports retained)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits complete production libtimers archive (3 objects), staged client and missing-library control (no execution)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits production libc pattern and directory archive (17 objects), staged client and missing-library control (OS imports retained)" "$log")" -eq 1
@@ -94,6 +102,8 @@ for bits in 32 64; do
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits production lexer main uses hosted mode with strict prototypes" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits production libedit 25-object manifest and six generated headers (host GCC archive not qualified)" "$log")" -eq 1
 done
+test "$(grep -Fxc 'PASS: ELF32 actual libminc production ordered object manifests (141 native, 272 bitcode graph; no duplicates)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (138 native, 269 bitcode graph; no duplicates)' "$log")" -eq 1
 test "$(grep -Fxc "PASS: host-ABI ELF64 pure production integer square root at all 65535 square boundaries" "$log")" -eq 1
 test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths' "$log")" -eq 1
