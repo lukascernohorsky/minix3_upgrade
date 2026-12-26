@@ -1384,8 +1384,30 @@ objekty proti instalovaným cílovým hlavičkám, kontroluje přesný
 obsah archivu, shodu bajtů a třídu/stroj ELF a připojuje typovaného
 klienta. Bez knihovny musí zůstat přesně tři nedefinované importy;
 s knihovnou jsou vyřešeny. Jde pouze o ověření překladu/linkování,
-nikoli běhový test časovačů. Nativní CI tohoto kroku zatím neproběhlo.
+nikoli běhový test časovačů. [Nativní CI #41](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51965661698)
+prošlo pro oba ELF modely se skutečným MINIX Clangem a Binutils.
 
 Úplné sestavení `libminc` nadále blokuje chybějící nativní fragment
 AMD64 a potřebné nativní assemblerové vstupy. Nepřidáváme náhradní
 implementace; plný AMD64 release ani boot zatím nejsou kvalifikovány.
+
+[Izolované boot CI #149](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51969623173)
+prošlo v obou úlohách na synchronizovaném kandidátovi
+`bd62d2f3b16a714d9b8b35fcb8a88db2d8efb292` (stejný zdrojový strom jako #41).
+Všech pět samostatných případů QEMU EFI vypsalo jedenáct markerů v pořadí.
+Jde o opětovné ověření experimentálního bootstrapu, nikoli produkčního
+jádra, runtime IPC, VM či systémových služeb.
+
+### Společná část cest a vzorů
+
+Produkční manifesty libc gen a regex vybírají 17 existujících objektů C:
+pět objektů regulárních výrazů, fnmatch, glob a deset objektů práce
+s adresáři/getcwd (včetně initdir, interní závislosti opendir). Test
+používá zděděný příznak POSIX_MISTAKE a produkční pravidlo pro varování
+o nepoužitých parametrech; ostatní zapnutá varování jsou fatální. Ověřuje
+každý člen archivu, ELF model a linkování klienta s instalovanými hlavičkami:
+bez archivu přesně 16 veřejných importů, s archivem jsou všechny vyřešené.
+Běžné importy OS a alokátoru zůstávají nevyřešené. Oba modely prošly
+hostitelským GCC; kvalifikace nativním MINIX Clangem je připravena.
+Test nemění algoritmy, kontrolu FTS ani implementaci jádra/VM/IPC a
+nespouští cílové programy.

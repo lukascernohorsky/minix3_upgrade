@@ -1473,9 +1473,29 @@ checks the exact archive member inventory, byte identity and ELF
 class/machine, and demand-links a typed client. Omitting the library
 must retain exactly its three imports; providing it resolves them.
 This is compile/link evidence only, not a timer-runtime test.
-Native CI qualification of this new step is pending.
+[Native CI #41](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51965661698)
+passed both ELF models with the actual MINIX Clang and Binutils.
 
 The complete `libminc` build remains blocked: the native AMD64
 architecture fragment and required native assembly inputs are absent.
 No substitute implementations are introduced; the full-system AMD64
 release and runtime boot remain unqualified.
+
+[Isolated boot CI #149](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51969623173)
+passed both jobs on the synchronized candidate `bd62d2f3b16a714d9b8b35fcb8a88db2d8efb292`
+(same source tree as #41). The five independent QEMU EFI cases each emitted
+all eleven ordered markers. This requalifies the experimental bootstrap,
+not the complete production kernel, runtime IPC, VM or system services.
+
+### Common path and pattern component
+
+The production libc gen and regex manifests select 17 existing C objects:
+five regular-expression objects, fnmatch, glob and ten directory/getcwd
+objects (including initdir, the internal dependency of opendir). The test
+uses the inherited POSIX_MISTAKE flag and the production unused-parameter
+warning policy; other enabled warnings are fatal. It checks every archive
+member and ELF model, links a staged-header client, and requires exactly 16
+public imports without the archive and all 16 resolved with it. Ordinary
+OS and allocator imports remain unresolved. Both host GCC models passed;
+native MINIX Clang qualification is pending. No source algorithm, target
+execution, FTS guard or kernel/VM/IPC implementation is changed by this test.

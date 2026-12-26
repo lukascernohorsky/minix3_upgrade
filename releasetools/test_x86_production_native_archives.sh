@@ -28,6 +28,7 @@ run releasetools/test_x86_native_csu_build.sh "$nbmake"
 run releasetools/test_x86_native_install_headers.sh "$nbmake"
 run releasetools/test_x86_native_libsys_helpers.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_libtimers_archive.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_native_path_archives.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_ioctl_header_order.sh "$work/headers"
 run releasetools/test_x86_native_terminal_generators.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_compiler_rt_manifest.sh "$nbmake" "$work/runtime"
@@ -55,6 +56,7 @@ done
 for bits in 32 64; do
     test "$(grep -Fxc "PASS: ELF$bits actual MINIX public header manifest covered exactly once by minix-comp set" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production libtimers archive (3 objects), staged client and missing-library control (no execution)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: actual MINIX Clang + MINIX binutils ELF$bits production libc pattern and directory archive (17 objects), staged client and missing-library control (OS imports retained)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits eight inherited ioctl header orders preserve request values (strict compile-only)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production terminfo archive and staged-header demand link (OS imports retained)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: actual MINIX Clang ELF$bits complete production libcurses archive (92 objects) and terminfo-linked staged client" "$log")" -eq 1
@@ -130,4 +132,4 @@ if grep -F 'PASS: host-ABI' "$log"; then
 fi
 # Every archive has an exact checked manifest and target ELF model.
 echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
-echo 'PASS: all required native production component, archive, dependency-link, SDK, terminal and ordinary program qualification markers, including libtimers'
+echo 'PASS: all required native production component, archive, dependency-link, SDK, terminal and ordinary program qualification markers, including libtimers and libc paths'
