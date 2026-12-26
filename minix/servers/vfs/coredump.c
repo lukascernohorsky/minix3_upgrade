@@ -7,22 +7,18 @@
 
 /* Include ELF headers */
 #include <sys/elf_core.h>
-#include <machine/elf.h>
+#include "elf_core_layout.h"
 
-static void fill_elf_header(Elf32_Ehdr *elf_header, int phnum);
-static void fill_prog_header(Elf32_Phdr *prog_header, Elf32_Word
-	p_type, Elf32_Off p_offset, Elf32_Addr p_vaddr, Elf32_Word p_flags,
-	Elf32_Word p_filesz, Elf32_Word p_memsz);
-static int get_memory_regions(Elf32_Phdr phdrs[]);
-static void fill_note_segment_and_entries_hdrs(Elf32_Phdr phdrs[],
-	Elf32_Nhdr nhdrs[]);
-static void adjust_offsets(Elf32_Phdr phdrs[], int phnum);
-static void dump_elf_header(struct filp *f, Elf32_Ehdr elf_header);
-static void dump_notes(struct filp *f, Elf32_Nhdr nhdrs[], int csig,
+static int get_memory_regions(Elf_Phdr phdrs[]);
+static void fill_note_segment_and_entries_hdrs(Elf_Phdr phdrs[],
+	Elf_Nhdr nhdrs[]);
+static void adjust_offsets(Elf_Phdr phdrs[], int phnum);
+static void dump_elf_header(struct filp *f, Elf_Ehdr elf_header);
+static void dump_notes(struct filp *f, Elf_Nhdr nhdrs[], int csig,
 	char *proc_name);
 static void dump_program_headers(struct filp *f, Elf_Phdr phdrs[], int
 	phnum);
-static void dump_segments(struct filp *f, Elf32_Phdr phdrs[], int
+static void dump_segments(struct filp *f, Elf_Phdr phdrs[], int
 	phnum);
 static void write_buf(struct filp *f, char *buf, size_t size);
 
@@ -72,49 +68,6 @@ void write_elf_core_file(struct filp *f, int csig, char *proc_name)
 
   /* Write segments' contents */
   dump_segments(f, phdrs, phnum);
-}
-
-/*===========================================================================*
- *				fill_elf_header        			     *
- *===========================================================================*/
-static void fill_elf_header (Elf_Ehdr *elf_header, int phnum)
-{
-  memset((void *) elf_header, 0, sizeof(Elf_Ehdr));
-
-  elf_header->e_ident[EI_MAG0] = ELFMAG0;
-  elf_header->e_ident[EI_MAG1] = ELFMAG1;
-  elf_header->e_ident[EI_MAG2] = ELFMAG2;
-  elf_header->e_ident[EI_MAG3] = ELFMAG3;
-  elf_header->e_ident[EI_CLASS] = ELF_TARG_CLASS;
-  elf_header->e_ident[EI_DATA] = ELF_TARG_DATA;
-  elf_header->e_ident[EI_VERSION] = EV_CURRENT;
-  elf_header->e_ident[EI_OSABI] = ELFOSABI_FREEBSD;
-  elf_header->e_type = ET_CORE;
-  elf_header->e_machine = ELF_TARG_MACH;
-  elf_header->e_version = EV_CURRENT;
-  elf_header->e_ehsize = sizeof(Elf_Ehdr);
-  elf_header->e_phoff = sizeof(Elf_Ehdr);
-  elf_header->e_phentsize = sizeof(Elf_Phdr);
-  elf_header->e_phnum = phnum;
-}
-
-/*===========================================================================*
- *				fill_prog_header        		     *
- *===========================================================================*/
-static void fill_prog_header (Elf_Phdr *prog_header, Elf_Word p_type,
-	Elf_Off p_offset, Elf_Addr p_vaddr, Elf_Word p_flags,
-	Elf_Word p_filesz, Elf_Word p_memsz)
-{
-
-  memset((void *) prog_header, 0, sizeof(Elf_Phdr));
-
-  prog_header->p_type = p_type;
-  prog_header->p_offset = p_offset;
-  prog_header->p_vaddr = p_vaddr;
-  prog_header->p_flags = p_flags;
-  prog_header->p_filesz = p_filesz;
-  prog_header->p_memsz = p_memsz;
-
 }
 
 #define PADBYTES    4

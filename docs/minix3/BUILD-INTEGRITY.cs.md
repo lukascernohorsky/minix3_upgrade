@@ -327,3 +327,9 @@ argumentů i lokálního ukazatele FS je bez běhu cílového systému.
 Společná MBR a UVM statistická hlavička zachovávají přesné původní
 deklarace. SDK nově 704 ELF32/650 ELF64 souborů + 18 odkazů, úspěšně
 44/47 AMD64 objektů. Zbývající tři nativní závislosti test uvádí výslovně.
+
+VFS misc nyní projde bez nepotřebné hlavičky ptrace pro obě třídy.
+Test vyžaduje 47/47 ELF32 a 45/47 ELF64 objektů; dvě zbývající výjimky
+jsou nativní registry a tabulka procesů. Konstruktor ELF metadat se
+překládá proti oběma SDK; hostitelská ELF64 zkouška ověřuje velikosti a
+offsety nad 4 GiB, nikoliv vytváření nativního core souboru.

@@ -372,3 +372,10 @@ exact original declarations, raises the installed SDK counts to 704
 ELF32/650 ELF64 plus 18 aliases and the AMD64 positive source inventory
 to 44/47. Both statistics and MBR record sizes are asserted in both
 profiles; the three remaining native dependencies are explicitly named.
+
+VFS misc now compiles for both classes without an unused ptrace header.
+The actual source inventory requires 47/47 ELF32 and 45/47 ELF64
+objects; the remaining two exclusions name the native register and
+process-table prerequisites. The shared ELF metadata constructor is
+compiled against both SDKs; its host ELF64 execution checks segment sizes
+and offsets greater than 4 GiB, not creation of a native core file.

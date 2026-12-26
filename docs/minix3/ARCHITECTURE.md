@@ -937,3 +937,12 @@ loop is bounded by the unsigned page-size operand width. Both real MIB
 sources now compile on AMD64, raising the positive manifest to 44/47.
 Only coredump (stackframe), VFS misc (ptrace), and MIB process data
 (archtypes/kernel process layout) remain blocked.
+
+The next VFS step removes an unused ptrace include and corrects the
+existing device/inode diagnostic argument types. 45/47 AMD64 sources
+now compile under both configured IPC profiles. Shared ELF core header
+constructors use the actual ELF program-header size type rather than
+a 32-bit word; the host ABI test verifies sizes and offsets above 4 GiB.
+Full VFS core-dump and MIB process-table compilation are still blocked by
+the actual native saved-register frame and kernel process record ABI.
+No experimental bootstrap frame or userland mcontext replaces them.

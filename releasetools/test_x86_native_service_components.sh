@@ -59,6 +59,8 @@ _Static_assert(NR_PARTITIONS==4 && sizeof(struct part_entry)==16 &&
 _Static_assert(sizeof(struct uvmexp_sysctl)==77*8 &&
     offsetof(struct uvmexp_sysctl, ncolors)==76*8, "unchanged VM statistics ABI");
 #include "servers/vfs/exec_stack.h"
+#include "servers/vfs/elf_core_layout.h"
+_Static_assert(sizeof(elf_core_size_t)==sizeof(Elf_Addr), "class-specific ELF segment size");
 _Static_assert(NR_BOOT_PROCS == NR_TASKS + LAST_SPECIAL_PROC_NR + 1,
     "common process-count formula unchanged");
 _Static_assert(sizeof(((struct fsdriver_data *)0)->ptr) == sizeof(void *),
@@ -91,6 +93,22 @@ int main(void)
     data.size=128;
     if ((vir_bytes)data.ptr!=base+64 || data.endpt!=SELF || data.size!=128)
         return 4;
+    {
+        Elf_Ehdr eh;
+        Elf_Phdr ph;
+        const elf_core_size_t bytes = (elf_core_size_t)base + 1;
+        fill_elf_header(&eh, 2);
+        fill_prog_header(&ph, PT_LOAD, (Elf_Off)bytes, (Elf_Addr)base,
+            PF_R | PF_W, bytes, bytes + 1);
+        if (eh.e_ident[EI_CLASS] != ELF_TARG_CLASS ||
+            eh.e_machine != ELF_TARG_MACH || eh.e_type != ET_CORE ||
+            eh.e_ehsize != sizeof(eh) || eh.e_phentsize != sizeof(ph) ||
+            eh.e_phoff != sizeof(eh) || eh.e_phnum != 2 ||
+            ph.p_type != PT_LOAD || ph.p_offset != (Elf_Off)bytes ||
+            ph.p_vaddr != (Elf_Addr)base || ph.p_flags != (PF_R | PF_W) ||
+            ph.p_filesz != bytes || ph.p_memsz != bytes + 1 ||
+            ph.p_paddr != 0 || ph.p_align != 0) return 5;
+    }
     return 0;
 }
 C
@@ -105,7 +123,6 @@ for bits in 32 64; do
             missing=
             case "$src" in
                 minix/servers/vfs/coredump.c) missing=stackframe.h;;
-                minix/servers/vfs/misc.c) missing=ptrace.h;;
                 minix/servers/mib/proc.c) missing=archtypes.h;;
             esac
             if [ -n "$missing" ]; then
@@ -127,7 +144,7 @@ for bits in 32 64; do
         grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
         count=$((count+1))
     done < "$work/sources"
-    case "$bits" in 32) test "$count:$blocked" = 47:0;; 64) test "$count:$blocked" = 44:3;; esac
+    case "$bits" in 32) test "$count:$blocked" = 47:0;; 64) test "$count:$blocked" = 45:2;; esac
     x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -nostdinc \
         -I"$inc" -isystem "$builtin" -ffreestanding -fno-builtin -std=gnu99 \
         -Wall -Wextra -Werror -Iminix -Ilib/libc/include \

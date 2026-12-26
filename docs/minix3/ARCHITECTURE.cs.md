@@ -907,3 +907,10 @@ i386/ARM a oddělil existující 77položkovou strukturu statistik UVM od
 hlaviček jádra. MIB kern.c a vm.c nyní projdou skutečným překladem AMD64.
 Výsledek je 44/47, zbývají coredump, VFS misc (ptrace) a MIB proc
 (nativní tvar procesu). Běh služeb ještě není kvalifikován.
+
+Další krok odstranil z VFS nepoužívanou hlavičku ptrace a opravil typy
+diagnostiky zařízení/inodu. AMD64 překlad nyní pokrývá 45/47 zdrojů
+v obou IPC profilech. Společný konstruktor ELF metadat používá velikost
+pole podle ELF třídy; hostitelský test ověřuje velikosti a offsety nad
+4 GiB. Kompletní core dump a MIB tabulka procesů stále vyžadují skutečné
+nativní kernelové rozhraní uložených registrů a záznamu procesu.
