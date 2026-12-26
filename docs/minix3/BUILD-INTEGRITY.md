@@ -478,3 +478,28 @@ Both IPC profiles compile these declarations and run exact byte and
 invalid-input preservation tests on the host. This is separate from
 the existing ring-0 bootstrap GDT/IDT smoke. No new table is loaded,
 no ring-3 interrupt is dispatched, and no native MINIX boot is claimed.
+
+
+The native 64-bit CPU-table activation/readback primitive now assembles
+real LGDT, CS/DS/SS reload, LTR, LIDT, SGDT, SIDT and STR instructions.
+It rejects a non-ring-0 or interrupt-enabled activation call. The
+native frame-shape gate uses the real struct proc and stackframe:
+kernel-owned record address, process slot and generation-aware endpoint,
+runnable state, native user CS/SS, required and permitted RFLAGS, lower
+canonical RIP/RSP/FS/GS and baseline four-level CR3 address encoding.
+Both IPC profiles compile and exercise the unprivileged frame checks;
+the privileged object is disassembled but never linked into the host
+client. Actual allocation, mapped stack/table ownership, CPU-local
+scheduler locking, exact CPUID physical width, user page permissions,
+GS protocol and IRET fault handling still belong to the native kernel
+integration. No dispatch or guest ring-3 execution is implied.
+
+
+Native Clang #58 passed the modern compiler preflight but rejected the
+FXSAVE64/FXRSTOR64 mnemonic spellings in its old integrated assembler.
+Use the exact REX.W-prefixed instruction encodings for the existing RDI
+memory operand, preserving the 64-bit FPU pointer format. The host and
+native gates independently extract and compare all ten machine-code
+bytes (including the two RETs); the ordinary host FPU round trip remains
+mandatory. This does not replace the target compiler or enable the FPU
+scheduler prematurely.

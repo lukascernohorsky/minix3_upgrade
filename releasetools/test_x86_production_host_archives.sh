@@ -137,8 +137,14 @@ test "$(grep -Fxc 'PASS: host-model GCC actual AMD64 proc genassym smp payload 5
 test "$(grep -Fxc 'PASS: host-model GCC actual AMD64 proc genassym up payload 56: #define proc_SIZEOF 784; 30 verified definitions' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC actual AMD64 proc object, common snapshot exporter and native FXSAVE64 primitives; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC actual AMD64 proc object, common snapshot exporter and native FXSAVE64 primitives; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC exact REX.W FXSAVE64 and FXRSTOR64 instruction encodings' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC exact REX.W FXSAVE64 and FXRSTOR64 instruction encodings' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual native GDT/TSS/IDT construction; no table activation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual native GDT/TSS/IDT construction; no table activation' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual user-return shape and native CPU-table activation/readback instructions; no privileged execution' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual user-return shape and native CPU-table activation/readback instructions; no privileged execution' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 actual proc-owned frame, endpoint generation, selector, flags and canonical address checks' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-ABI ELF64 actual proc-owned frame, endpoint generation, selector, flags and canonical address checks' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 exact ring-0/ring-3 GDT, TSS and IDT bytes and invalid-input preservation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-ABI ELF64 exact ring-0/ring-3 GDT, TSS and IDT bytes and invalid-input preservation' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 actual GPR save/restore macros and 160-byte core frame round trip' "$log")" -eq 1

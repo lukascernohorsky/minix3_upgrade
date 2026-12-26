@@ -408,3 +408,26 @@ Hostitelský test přesných bajtů a zachování výstupu při chybě běží
 pro oba IPC profily. Jde o samostatný krok mimo existující ring-0
 bootstrap GDT/IDT smoke; nenahrává zatím tabulky, nespouští ring-3
 přerušení ani úplný boot MINIXu.
+
+
+Nativní primitiva aktivace a zpětného čtení tabulek nyní překládají
+skutečné instrukce LGDT, obnovu CS/DS/SS, LTR, LIDT, SGDT, SIDT a STR.
+Aktivace odmítne volání mimo ring 0 nebo s povolenými přerušeními.
+Kontrola rámce využívá reálné struct proc a stackframe: adresu rámce
+vlastněného jádrem, slot a generaci endpointu, běžící stav, nativní
+uživatelské CS/SS, povolené RFLAGS, kanonické dolní RIP/RSP/FS/GS
+a základní čtyřúrovňový formát CR3. Oba IPC profily ověřují
+neprivilegované kontroly, privilegovaný objekt pouze překládají a
+disassemblují; nikdy není slinkován do hostitelského testu. Skutečné
+mapování a vlastnictví tabulek/zásobníků, CPU-local zámky plánovače,
+přesná CPUID šířka adres, práva uživatelských stránek, GS a zpracování
+IRET chyb čekají na integraci jádra. Nejde o aktivní dispatch ani boot.
+
+
+Nativní Clang #58 prošel moderní předkontrolou, ale jeho starý
+integrovaný assembler nezná zápisy FXSAVE64/FXRSTOR64. Zachováváme
+přesné instrukce s prefixem REX.W a existujícím operandem (%rdi);
+64bitový formát adres v FPU se nemění. Hostitelská i nativní zkouška
+samostatně extrahuje a porovná všech deset strojových bajtů včetně
+dvou RET, běžný hostitelský FPU round trip zůstává povinný.
+Nejde o výměnu cílového překladače ani aktivaci FPU v plánovači.

@@ -58,6 +58,15 @@ x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
 grep -Eq 'Class:[[:space:]]+ELF64' "$work/elf"
 "${NM:-nm}" -u "$work/fpu.o" > "$work/undef"
 test ! -s "$work/undef"
+# Independently verify the exact REX.W save/restore encodings, including
+# both RETs, with the matching target objcopy. A missing REX.W changes the
+# 64-bit FPU instruction/data pointer format even when a test uses a low VA.
+if [ "$native_archive" = yes ]; then objcopy="$binutils/binutils/objcopy"; else objcopy=${OBJCOPY:-objcopy}; fi
+"$objcopy" -O binary --only-section=.text "$work/fpu.o" "$work/fpu.bin"
+printf '\110\017\256\007\303\110\017\256\017\303' > "$work/expected-fpu.bin"
+cmp "$work/fpu.bin" "$work/expected-fpu.bin"
+echo "PASS: $label exact REX.W FXSAVE64 and FXRSTOR64 instruction encodings"
+
 cat > "$work/client.c" <<'C'
 #include "kernel/arch/x86_64/include/proc_layout.h"
 #include "kernel/proc_snapshot_export.h"

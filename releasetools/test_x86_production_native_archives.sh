@@ -71,8 +71,12 @@ test "$(grep -Fxc 'PASS: actual MINIX Clang actual AMD64 proc genassym smp paylo
 test "$(grep -Fxc 'PASS: actual MINIX Clang actual AMD64 proc genassym up payload 56: #define proc_SIZEOF 784; 30 verified definitions' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang actual AMD64 proc object, common snapshot exporter and native FXSAVE64 primitives; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang actual AMD64 proc object, common snapshot exporter and native FXSAVE64 primitives; no target execution' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang exact REX.W FXSAVE64 and FXRSTOR64 instruction encodings' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang exact REX.W FXSAVE64 and FXRSTOR64 instruction encodings' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual native GDT/TSS/IDT construction; no table activation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual native GDT/TSS/IDT construction; no table activation' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual user-return shape and native CPU-table activation/readback instructions; no privileged execution' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual user-return shape and native CPU-table activation/readback instructions; no privileged execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual native user-frame boundary and saved-register layout; checked dispatch/return imports remain' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual native user-frame boundary and saved-register layout; checked dispatch/return imports remain' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF32 real kernel process snapshot exporter and ELF64 typed GETINFO client; no target execution' "$log")" -eq 1

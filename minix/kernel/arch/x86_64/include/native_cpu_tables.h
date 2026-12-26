@@ -58,5 +58,13 @@ int minix_amd64_native_interrupt_gate(struct gatedesc_s *,
     uint64_t entry, unsigned ist, unsigned dpl, int trap_gate);
 int minix_amd64_native_table_pointer(struct desctableptr_s *,
     uint64_t base, unsigned bytes);
+/* Privileged boundary for a later verified native bootstrap. Requires
+ * the caller's validated mapped per-CPU storage and interrupts disabled.
+ * read returns the task selector or -1; activation returns 0 or -1 for
+ * rejected call preconditions, not recoverable CPU faults. */
+int minix_amd64_activate_cpu_tables(const struct desctableptr_s *,
+    const struct desctableptr_s *);
+int minix_amd64_read_cpu_tables(struct desctableptr_s *,
+    struct desctableptr_s *);
 #endif
 #endif
