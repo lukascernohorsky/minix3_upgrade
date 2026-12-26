@@ -1397,7 +1397,9 @@ done
             print;
         }
         END {
-            if (!started || !ended || declarations != 250)
+            if (!declared["mess_vmctl_request"] || !declared["mess_vmctl_memreq"] ||
+                !declared["mess_vmctl_physmap"]) bad=1;
+            if (!started || !ended || declarations != 253)
                 bad=1;
             for (name in declared)
                 if (tracked[name] != 1) bad=1;
@@ -1414,7 +1416,7 @@ for bits in 32 64; do
         -c "$work/census.c" -o "$work/census$bits.o"
     "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
 done
-echo 'IPC size census: i386 256/256 fit; amd64 256/256 fit (56-byte payload)'
+echo 'IPC size census: i386 256/256 fit; amd64 259/259 fit (56-byte payload)'
 
 # Compile the complete production header in both data models.
 for bits in 32 64; do
