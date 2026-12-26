@@ -235,3 +235,10 @@ původní seznam zdrojů a hlaviček obou architektur. Prázdný, chybný či
 chybějící vstup a selhání nástroje zachovají předchozí vyrobenou hlavičku.
 Nativní Clang je nutné ověřit samostatně. Rozložení kontextu, assembler,
 chování IPC ani implementace AMD64 se nemění.
+
+Nativní CI komponent #47 odhalilo nesoulad v testu: při výběru
+integrovaného assembleru předával prázdné `GENASSYM_CPPFLAGS`. Stávající
+produkční `bsd.own.mk` pro překlad generátoru do textu vybírá při Clang
+`-no-integrated-as`. Test nyní získá nastavení ze skutečného NBMake,
+ověří obě volby GCC a Clang a použije odpovídající příznaky u původního
+i upraveného příkazu. Produkční překladač ani formát generátoru se nemění.

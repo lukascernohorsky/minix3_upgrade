@@ -249,3 +249,11 @@ source list and header inventory for both architectures. Empty, malformed,
 missing input and failed tools leave the previous generated header intact.
 The native Clang check is required separately. No context layout, assembly,
 IPC behavior or AMD64 implementation is changed.
+
+Native component CI #47 first exposed a test-harness mismatch: it passed
+an empty `GENASSYM_CPPFLAGS` while selecting the integrated assembler.
+For genassym's compile-to-text phase, the existing production
+`bsd.own.mk` selects `-no-integrated-as` with Clang. The test now obtains
+that setting from actual NBMake, checks both GCC and Clang selections,
+and applies the selected flags to both original and revised commands.
+This does not change the production compiler or the generator's format.

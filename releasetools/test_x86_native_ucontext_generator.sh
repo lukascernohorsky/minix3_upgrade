@@ -18,14 +18,36 @@ bits=32
 x86_archive_model
 inc="$headers/ELF32"
 if [ "$native_archive" = yes ]; then
-    label='actual MINIX Clang'; compiler="$model_cc"
+    label='actual MINIX Clang'; compiler="$X86_TARGET_CLANG -target $triple"
+    active_cc=clang
 else
     label='host-model GCC'; compiler="$model_cc $model_flags"
+    active_cc=gcc
 fi
 flags="-ffreestanding -nostdinc -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -I$inc -isystem $builtin"
 gen="$root/usr.bin/genassym/genassym.sh"
 cf="$root/minix/lib/libc/arch/i386/sys/ucontextoffsets.cf"
 mkdir "$work/obj"
+# Use the actual production compiler-specific flags. Clang's integrated
+# assembler rejects genassym's deliberately non-assembly XYZZY markers;
+# bsd.own.mk selects external assembly mode for this compile-to-text step.
+printf '%s\n' '.include <bsd.own.mk>' > "$work/flags.mk"
+genassym_flags()
+{
+    MAKESYSPATH="$root/share/mk" "$nbmake" -m "$root/share/mk" \
+        -C "$work/obj" -f "$work/flags.mk" NETBSDSRCDIR="$root" \
+        MACHINE=i386 MACHINE_ARCH=i386 MACHINE_CPU=i386 USETOOLS=no \
+        _SRC_TOP_OBJ_="$work/obj" ACTIVE_CC="$1" -V '${GENASSYM_CPPFLAGS}'
+}
+gcc_flags=$(genassym_flags gcc)
+clang_flags=$(genassym_flags clang)
+# Make sure both production settings are tested even in the host lane.
+test -z "$(printf '%s' "$gcc_flags" | tr -d '[:space:]')"
+test "$(printf '%s' "$clang_flags" | tr -d '[:space:]')" = -no-integrated-as
+case "$active_cc" in
+    clang) gen_flags=$clang_flags;;
+    gcc) gen_flags=$gcc_flags;;
+esac
 cat > "$work/Makefile" <<'MAKE'
 .include "${NETBSDSRCDIR}/minix/lib/libc/arch/${ARCHSUBDIR}/sys/Makefile.inc"
 MAKE
@@ -33,7 +55,7 @@ runmake()
 {
     "$nbmake" -m "$root/share/mk" -C "$work/obj" -f "$work/Makefile" \
         NETBSDSRCDIR="$root" MACHINE=i386 MACHINE_ARCH=i386 MACHINE_CPU=i386 ARCHSUBDIR=i386 \
-        TOOL_GENASSYM="sh $gen" CC="$compiler" CFLAGS="$flags" CPPFLAGS= PROF= GENASSYM_CPPFLAGS= \
+        TOOL_GENASSYM="sh $gen" CC="$compiler" CFLAGS="$flags" CPPFLAGS= PROF= GENASSYM_CPPFLAGS="$gen_flags" \
         _MKTARGET_CREATE=true "$@"
 }
 for arch in i386 arm; do
@@ -53,7 +75,7 @@ done
 # invocation compiles or executes an executable target program.
 cat "$cf" > "$work/old-input"
 # shellcheck disable=SC2086
-sh "$gen" -- $compiler $flags < "$work/old-input" > "$work/expected-header"
+sh "$gen" -- $compiler $flags $gen_flags < "$work/old-input" > "$work/expected-header"
 test "$(grep -c '^#define' "$work/expected-header")" -eq 18
 runmake ucontextoffsets.h
 cmp "$work/expected-header" "$work/obj/ucontextoffsets.h"
