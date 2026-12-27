@@ -60,6 +60,7 @@ struct vm_pt64 {
     struct vm_pt64_ops ops;
     void *opaque;
     uint64_t frame_mask;
+    uint64_t reserved_base, reserved_end;
 };
 struct vm_pt64_mapping {
     uint64_t phys;

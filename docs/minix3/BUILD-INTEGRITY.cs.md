@@ -656,3 +656,22 @@ chybějící či neočekávaný zdroj a selhání readelf i při výstupu, kter�
 vypadá správně. Překlad i386 nemá fallback na hostitelské libc hlavičky.
 Lokálně prošlo všech 22 objektů ELF32 i386 a host-model ELF64; nejde o
 nativní test ovladačů AMD64. Využívá se existující CI úloha.
+
+### Vlastněná rezervace tabulek nativního AMD64
+
+Graf nativního VM již obsahuje `pt64_vm_arena.c`, skutečný alokátor
+jediného kořene v souvislé rezervované fyzické oblasti tabulek s privátním
+mapováním RW/NX alokátoru. Kořen i podřízené tabulky se nulují při
+alokaci a odpojení. Celá rezervace včetně dosud nealokovaných stránek
+tabulek je vyloučena z mapování dat procesů. Kořen lze uvolnit jen při
+neaktivitě a po vyprázdnění; zapečetěný kořen zůstává zachován.
+Skutečný zavaděč modulů ELF64 používá tento alokátor v testu včetně
+úplného odpojení a uvolnění datových stránek, nikoli náhradní zavaděč.
+
+Oba profily IPC payloadu 56 a 120 bajtů ověřují sestavení objektů
+ELF64 s připravenými hlavičkami a běh produkčního kódu na hostiteli.
+NBMake kontroluje oddělení zdrojů nativního VM a původního i386.
+Fyzický alokátor musí ještě poskytnout skutečnou rezervaci a její
+privátní mapování; živé mapování jádra, přepnutí CR3/VMCTL a
+synchronizace životnosti TLB zde nejsou dokončeny. Nejde o důkaz
+spuštění nativní služby ani plného bootu AMD64.

@@ -1,4 +1,5 @@
 #include "pt64_vm_boot_image.h"
+#include "pt64_vm_arena.h"
 #include "boot_module_source.h"
 #include <machine/elf.h>
 #include <sys/mman.h>
@@ -29,6 +30,10 @@ static unsigned module_reads, fail_module_read;
 static size_t observed_header;
 static _Alignas(16) char module_header[4096];
 static pt_t pt;
+static pt_t *active_pt = &pt;
+static struct pt64_vm_arena owned_arena;
+static unsigned char arena_used[NT];
+static _Alignas(4096) uint64_t arena_tables[NT][VM_PT64_ENTRIES];
 static _Alignas(16) char stack_frame[8192], actual_frame[8192];
 static char long_arg[4501];
 static unsigned user_sp_calls;
@@ -92,7 +97,7 @@ static int mapped_payload(phys_bytes phys)
     const uint64_t va[]={TEXT,TEXT+4096,TEXT+8192,RODATA,DATA,STACK-8192,STACK-4096};
     struct vm_pt64_mapping m;
     for(size_t i=0;i<sizeof(va)/sizeof(va[0]);++i)
-        if(vm_pt64_lookup(&pt.pt_tree,va[i],&m)==VM_PT64_OK && m.phys==phys) return 1;
+        if(vm_pt64_lookup(&active_pt->pt_tree,va[i],&m)==VM_PT64_OK && m.phys==phys) return 1;
     return 0;
 }
 static void release(void *arg,phys_bytes phys)
@@ -315,6 +320,28 @@ int main(void)
     CHECK(module_words[0]==1 && !module_words[2] && !module_words[3] &&
         module_words[1]>=service.sp && module_words[1]<STACK &&
         !strcmp(actual_frame+(module_words[1]-(STACK-8192)),"rs"));
+    /* Repeat real boot-module construction with the production owned
+     * root. First detach each fixture payload and the supervisor mapping. */
+    for (size_t i=service.image.page_count;i;--i) {
+        CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
+        release(NULL,pages[i-1].phys);
+    }
+    CHECK(vm_pt64_unmap(&pt.pt_tree,UINT64_C(0xffff800000001000),
+        &before)==VM_PT64_OK && !bad);
+    CHECK(pt64_vm_arena_create(&owned_arena,TABLE_BASE+UINT64_C(0x100000),48,arena_tables[0],NT,
+        arena_used,NT)==OK);
+    active_pt=&owned_arena.pt;
+    allocs=reads=finishes=releases=module_reads=0;
+    CHECK(pt64_vm_load_boot_module(active_pt,&module,STACK,8192,&module_ops,NULL,
+        module_header,sizeof module_header,&plan,pages,NP,stack_frame,sizeof stack_frame,
+        &service)==OK && !bad && allocs==7 && owned_arena.count>1);
+    for (size_t i=service.image.page_count;i;--i) {
+        CHECK(vm_pt64_unmap(&active_pt->pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
+        release(NULL,pages[i-1].phys);
+    }
+    CHECK(!bad && owned_arena.count==1 && releases==7);
+    CHECK(pt64_vm_arena_destroy_empty(&owned_arena)==OK);
+    active_pt=&pt;
     CHECK(pt64_vm_seal(&pt)==OK && MODULE_LOAD()==EBUSY && allocs==7);
     CHECK(LOAD(NP)==EBUSY && SERVICE(sizeof stack_frame)==EBUSY);
     return 0;

@@ -8,4 +8,4 @@ VM_PAGETABLE_SOURCE=${.CURDIR}/arch/x86_64/pagetable.c
 
 # Inactive four-level construction core; full pagetable.c and pt_storage.h
 # are still required for the native VM service and active TLB lifecycle.
-SRCS+= pt64_core.c pt64_vm_range.c pt64_vm_boot_image.c
+SRCS+= pt64_core.c pt64_vm_range.c pt64_vm_boot_image.c pt64_vm_arena.c

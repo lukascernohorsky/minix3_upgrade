@@ -78,6 +78,13 @@ owned_page(const struct vm_pt64 *pt, const struct vm_pt64_page *page)
 }
 
 static int
+reserved_frame(const struct vm_pt64 *pt, uint64_t phys)
+{
+    return (phys >= pt->reserved_base && phys < pt->reserved_end) ||
+        pt->ops.resolve(pt->opaque, phys) != NULL;
+}
+
+static int
 distinct_page(const struct pt64_path *path, const struct vm_pt64_page *page)
 {
     for (unsigned i = 0; i < path->count; ++i)
@@ -101,7 +108,7 @@ vm_pt64_init(struct vm_pt64 *pt, struct vm_pt64_page root,
         phys_bits <= 12 || phys_bits > 52)
         return VM_PT64_INVALID;
     struct vm_pt64 candidate = { root, *ops, opaque,
-        ((UINT64_C(1) << phys_bits) - 1) & ~(VM_PT64_PAGE_SIZE - 1) };
+        ((UINT64_C(1) << phys_bits) - 1) & ~(VM_PT64_PAGE_SIZE - 1), 0, 0 };
     if (!owned_page(&candidate, &root) || !empty_page(root.words))
         return VM_PT64_INVALID;
     *pt = candidate;
@@ -128,7 +135,7 @@ walk(const struct vm_pt64 *pt, uint64_t va, struct pt64_path *path)
             if ((entry & ~(pt->frame_mask | PT64_LEAF_FLAGS)) ||
                 !valid_prot(leaf_prot(entry)))
                 return VM_PT64_CORRUPT;
-            if (pt->ops.resolve(pt->opaque, entry & pt->frame_mask) ||
+            if (reserved_frame(pt, entry & pt->frame_mask) ||
                 ((entry & VM_PT64_PTE_U) && (va >> 47) != 0))
                 return VM_PT64_CORRUPT;
             if (entry & VM_PT64_PTE_U)
@@ -190,7 +197,7 @@ map_one(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot,
 {
     if (!ready(pt) || !canonical_page(va) || (phys & ~pt->frame_mask) ||
         !valid_prot(prot) || ((prot & VM_PT64_USER) && (va >> 47) != 0) ||
-        pt->ops.resolve(pt->opaque, phys))
+        reserved_frame(pt, phys))
         return VM_PT64_INVALID;
     struct pt64_path path;
     enum vm_pt64_status status = walk(pt, va, &path);
@@ -302,7 +309,7 @@ vm_pt64_protect(struct vm_pt64 *pt, uint64_t va, unsigned prot)
     if (status != VM_PT64_OK)
         return status;
     uint64_t *leaf = path.slot[PT64_LEVELS - 1];
-    if (pt->ops.resolve(pt->opaque, *leaf & pt->frame_mask))
+    if (reserved_frame(pt, *leaf & pt->frame_mask))
         return VM_PT64_INVALID;
     *leaf = (*leaf & (pt->frame_mask | VM_PT64_PTE_A | VM_PT64_PTE_D)) |
         leaf_flags(prot);
@@ -376,7 +383,7 @@ vm_pt64_map_range(struct vm_pt64 *pt, uint64_t va, uint64_t phys,
      */
     for (size_t i = 0; i < pages; ++i) {
         struct pt64_path path;
-        if (pt->ops.resolve(pt->opaque, range_page(phys, i)))
+        if (reserved_frame(pt, range_page(phys, i)))
             return VM_PT64_INVALID;
         enum vm_pt64_status status = walk(pt, range_page(va, i), &path);
         if (status == VM_PT64_OK && !replace)

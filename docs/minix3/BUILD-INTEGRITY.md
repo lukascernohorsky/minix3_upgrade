@@ -758,3 +758,22 @@ headers, without a host libc fallback. Each output must be relocatable
 ELF32 Intel 80386 or host-model ELF64 x86-64, respectively. All 22 actual
 objects compiled locally; the host-model lane is not native AMD64 driver
 qualification. The existing preflight job is reused.
+
+### Native AMD64 owned table reservation
+
+The native VM source graph now includes `pt64_vm_arena.c`, a concrete
+single-root allocator over a caller-reserved contiguous physical table
+region and its allocator-private RW/NX mapping. Root and child frames
+are zeroed on allocation and detach. The full reservation, including
+not-yet-allocated table frames, is excluded from all payload mappings.
+The root can be released only when inactive and empty; a sealed root is
+retained. The real ELF64 boot module loader is exercised with this
+allocator and complete payload detach/release, not a second loader.
+
+Both 56-byte and 120-byte IPC payload SDK profiles qualify the staged
+ELF64 objects and host-executed production source fixtures. The native
+VM/legacy i386 source split is checked through NBMake. The physical
+allocator must still supply the reserved range and its private mapping;
+live kernel supervisor mappings, active CR3/VMCTL binding and TLB
+lifetime synchronization are not established by this test. No native
+service launch or full AMD64 system boot is claimed.

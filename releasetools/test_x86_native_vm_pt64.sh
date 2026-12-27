@@ -67,3 +67,24 @@ if [ "$native_archive" = no ]; then
     echo 'PASS: host-ABI native VM adapter actual prepare, permissions, COW verify, clear and sealed lifecycle'
     echo "PASS: actual native VM activation rejects missing roles, wrong frames, COW write and overlapping spans; seals only complete exact mappings"
 fi
+compile_adapter -c "$path/pt64_vm_arena.c" -o "$work/arena.o"
+compile_adapter -c releasetools/test_x86_native_vm_arena.c -o "$work/arena-client.o"
+"${READELF:-readelf}" -h "$work/arena.o" > "$work/arena-elf"
+grep -Eq 'Class:[[:space:]]+ELF64' "$work/arena-elf"
+grep -F 'Advanced Micro Devices X86-64' "$work/arena-elf" >/dev/null
+"$target_ld" -m "$range_emulation" -r "$work/arena.o" "$work/adapter.o" \
+    "$work/pt64.o" "$work/arena-client.o" -o "$work/arena-joined.o"
+"${NM:-nm}" -u "$work/arena-joined.o" > "$work/arena-imports"
+if grep -E ' (pt64_vm_|vm_pt64_)' "$work/arena-imports"; then exit 1; fi
+echo "PASS: $label ELF64 actual VM owned root and reserved table-frame allocator linked"
+if [ "$native_archive" = no ]; then
+    "${CC:-cc}" -m64 -no-pie "$work/arena-joined.o" -o "$work/arena-client"
+    "$work/arena-client"
+    echo 'PASS: actual owned root allocation, reserved-frame exclusion, exhaustion rollback, pruning, empty release and sealed retention'
+    sed 's/return (phys >= pt->reserved_base && phys < pt->reserved_end) ||/return /' "$path/pt64_core.c" > "$work/no-reservation.c"
+    ! cmp -s "$path/pt64_core.c" "$work/no-reservation.c"
+    compile_adapter -c "$work/no-reservation.c" -o "$work/no-reservation.o"
+    "${CC:-cc}" -m64 -no-pie "$work/no-reservation.o" "$work/arena.o"  "$work/adapter.o" "$work/arena-client.o" -o "$work/no-reservation"
+    if "$work/no-reservation"; then exit 1; fi
+    echo 'PASS: actual arena fixture rejects mapping unallocated reservation when guard is removed'
+fi

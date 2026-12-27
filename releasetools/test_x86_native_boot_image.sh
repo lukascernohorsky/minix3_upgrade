@@ -23,7 +23,7 @@ compile()
         -std=gnu99 -O2 -Werror -Wformat -Wconversion -Wshadow \
         -Wstrict-prototypes -Wmissing-prototypes "$@"
 }
-for src in pt64_core pt64_vm_range pt64_vm_boot_image; do
+for src in pt64_core pt64_vm_range pt64_vm_boot_image pt64_vm_arena; do
     compile -c "$path/$src.c" -o "$work/$src.o"
 done
 x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
@@ -44,7 +44,7 @@ printf '%s\n' pt64_vm_load_boot_image pt64_vm_load_boot_module pt64_vm_load_boot
 cmp "$work/expected" "$work/names"
 if [ "$native_archive" = yes ]; then emu=$emulation; else emu=elf_x86_64; fi
 "$target_ld" -m "$emu" -r "$work/pt64_vm_boot_image.o" "$work/pt64_core.o" \
-    "$work/pt64_vm_range.o" "$work/exec_elf.o" "$work/stack_utils.o" "$work/client.o" -o "$work/joined.o"
+    "$work/pt64_vm_range.o" "$work/pt64_vm_arena.o" "$work/exec_elf.o" "$work/stack_utils.o" "$work/client.o" -o "$work/joined.o"
 "${NM:-nm}" -u "$work/joined.o" > "$work/imports"
 if grep -E ' (pt64_vm_|vm_pt64_|libexec_native_|minix_stack_)' "$work/imports"; then exit 1; fi
 echo "PASS: $label ELF64 actual native boot-image allocator/loader and VM core linked; no target execution"
@@ -55,4 +55,5 @@ if [ "$native_archive" = no ]; then
     echo 'PASS: actual host-ABI native eager boot image, independent RX/RO/RW/NX payload and zero stack, rollback and sealed lifecycle'
     echo "PASS: actual host-ABI service stack across two pages, argc/argv/envp, ps_strings, explicit top and failure rollback"
     echo 'PASS: actual native boot module physical source above 4 GiB, bounded header, rollback and argv0 startup'
+    echo 'PASS: actual boot module through owned root arena, payload detach and empty-root release'
 fi
