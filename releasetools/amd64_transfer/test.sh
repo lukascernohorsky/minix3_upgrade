@@ -68,6 +68,9 @@ sh releasetools/test_x86_initial_vm_boot.sh "$1"
 nm --defined-only "$esp/kernel" > "$out/kernel-symbols"
 test "$(grep -Ec "[[:space:]]T[[:space:]]+vm_pt64_insert_user_pages$" "$out/kernel-symbols")" -eq 1
 echo "PASS: actual firmware-test kernel links the sparse user mapping transaction"
+nm --defined-only "$esp/vm" > "$out/vm-symbols"
+test "$(grep -Ec "[[:space:]]T[[:space:]]+pt_bind$" "$out/vm-symbols")" -eq 1
+echo "PASS: firmware-test VM links the native boot binding provider"
 for ram in 512 6144; do
     boot "$ram" "NATIVE: RS FIXTURE CPL3 AND KERNEL RETURN OK"
     grep -Fxq "NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK" "$out/seen"

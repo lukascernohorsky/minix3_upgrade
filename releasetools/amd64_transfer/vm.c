@@ -39,6 +39,7 @@ int vm_check(void)
     if (pages!=total_pages || !nodes || !largest) return 2;
     if (sys_vmctl_get_pdbr(SELF,&pdbr)!=OK || !pdbr ||
         pdbr!=vmproc[VM_PROC_NR].vm_pt.pt_tree.root.phys || (pdbr&4095)) return 3;
+    if (pt_bind(&vmproc[VM_PROC_NR].vm_pt,&vmproc[VM_PROC_NR])!=OK) return 25;
     if (sys_getinfo(GET_KINFO,&kernel_boot_info,1,NULL,0)!=E2BIG ||
         sys_getinfo(GET_HZ,(void *)0x20000000,0,NULL,0)!=EFAULT ||
         sys_getinfo(GET_HZ,(void *)(kernel_boot_info.user_sp-1),0,NULL,0)!=EFAULT)
@@ -56,6 +57,7 @@ int vm_check(void)
     vir_bytes base=0x3ff000; /* cross a page-table boundary */
     u32_t rw=PTF_PRESENT|PTF_USER|PTF_WRITE;
     if (pt_new(pt)!=OK || pt_new(pt)!=EBUSY) return 11;
+    if (pt_bind(pt,rs)!=ENOTSUP) return 26;
     pt_assert(pt);
     if (pt_writemap(rs,pt,base,pt->pt_tree.root.phys,4096,rw,0)!=EINVAL ||
         pt_writemap(rs,pt,base,pa,8192,rw|PTF_EXEC,0)!=EINVAL ||
@@ -104,6 +106,7 @@ int vm_check(void)
         struct vmproc *vmp=&vmproc[i];
         if (vmp->vm_endpoint!=i || sys_vmctl_get_pdbr(i,&pdbr)!=OK || !pdbr ||
             pdbr==vmp->vm_pt.pt_tree.root.phys) return 20;
+        if (pt_bind(&vmp->vm_pt,vmp)!=OK) return 27;
     }
     int status=0;
     if (ipc_receive(RS_PROC_NR,&probe,&status)!=OK ||

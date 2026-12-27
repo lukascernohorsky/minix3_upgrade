@@ -230,3 +230,18 @@ linker symbols and startup imports do not appear in its error list. The
 gate requires this precise unresolved inventory and will not produce or
 execute a partial executable, ignore undefined symbols, or declare the
 native release qualified.
+
+### Production initial binding provider
+
+The existing boot bind now passes its checked canonical request through
+`pt_bind`, which performs the real kernel admission and records the
+separate kernel-owned root identity and exact endpoint after success.
+An unchanged initial or admitted boot-service binding is revalidated by
+querying the actual kernel root; a private root without a prepared boot
+request, a changed endpoint, or an unsupported lifecycle is not reported
+as bound. The QEMU service fixture exercises initial and repeated admitted
+bindings as well as a private unprepared root. Dynamic fork/exec, root
+replacement, active live update and table-ownership migration still need
+implementation. The actual strict host ELF64 final link is expected to
+have only `pt_ptmap` unresolved, but the general dynamic `pt_bind`
+semantics and a full native VM executable are still pending.

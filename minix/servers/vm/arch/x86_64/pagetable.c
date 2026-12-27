@@ -172,19 +172,30 @@ get_vm_self_pages(void)
 struct private_pt {
     struct pt64_vm_arena arena;
     unsigned char used[TABLE_PAGES];
+    phys_bytes kernel_root;
+    endpoint_t kernel_endpoint;
 };
 static struct private_pt roots[VMP_NR];
+
+static struct private_pt *
+private_slot(pt_t *pt)
+{
+    if (!pt || (pt->state!=PT64_VM_INACTIVE && pt->state!=PT64_VM_SEALED))
+        return NULL;
+    for (size_t i=0;i<VMP_NR;i++) {
+        struct pt64_vm_arena *a=&roots[i].arena;
+        if (pt->pt_tree.opaque==a && a->pages && a->base==pt->pt_tree.root.phys &&
+            a->words==pt->pt_tree.root.words) return &roots[i];
+    }
+    return NULL;
+}
 
 static struct pt64_vm_arena *
 owned(pt_t *pt)
 {
     if (!pt || pt->state!=PT64_VM_INACTIVE) return NULL;
-    for (size_t i=0;i<VMP_NR;i++) {
-        struct pt64_vm_arena *a=&roots[i].arena;
-        if (pt->pt_tree.opaque==a && a->pages && a->base==pt->pt_tree.root.phys &&
-            a->words==pt->pt_tree.root.words) return a;
-    }
-    return NULL;
+    struct private_pt *slot=private_slot(pt);
+    return slot ? &slot->arena : NULL;
 }
 
 int
@@ -194,6 +205,8 @@ pt_new(pt_t *pt)
     for (size_t i=0;i<VMP_NR;i++) {
         struct private_pt *slot=&roots[i];
         if (slot->arena.pages) continue;
+        slot->kernel_root=0;
+        slot->kernel_endpoint=NONE;
         phys_bytes base;
         uint64_t *alias=vm_allocpages(&base,VMP_PAGETABLE,TABLE_PAGES);
         if (!alias) return ENOMEM;
@@ -315,6 +328,60 @@ pt_prepare_service(struct vmproc *vmp, struct pt64_vm_boot_page *pages,
         &plan,pages,count,stack,sizeof(stack),result);
 }
 
+/* One synchronous, VM-internal bootstrap request at a time. No pointer
+ * or table alias survives the call. Normal dynamic-root admission needs
+ * separate kernel ownership, refcounting and quiescence. */
+static const struct pt64_boot_bind *pending_boot;
+static pt_t *pending_pt;
+static endpoint_t pending_endpoint;
+
+int
+pt_bind(pt_t *pt, struct vmproc *who)
+{
+    if (!who || !pt || pt!=&who->vm_pt || who->vm_slot<0 ||
+        who->vm_slot>=VMP_NR || who!=&vmproc[who->vm_slot] ||
+        !(who->vm_flags&VMF_INUSE)) return EINVAL;
+    vmctl_pdbr_t root=0;
+    if (pt->state==PT64_VM_KERNEL_OWNED) {
+        if (who!=&vmproc[VM_PROC_NR] || who->vm_endpoint!=VM_PROC_NR)
+            return EINVAL;
+        int r=sys_vmctl_get_pdbr(SELF,&root);
+        if (r!=OK) return r;
+        return root && root==pt->pt_tree.root.phys ? OK : EBUSY;
+    }
+    struct private_pt *slot=private_slot(pt);
+    if (!slot) return EBUSY;
+    if (pt->state==PT64_VM_SEALED) {
+        if (!slot->kernel_root || slot->kernel_endpoint!=who->vm_endpoint)
+            return EBUSY;
+        int r=sys_vmctl_get_pdbr(who->vm_endpoint,&root);
+        if (r!=OK) return r;
+        return root==slot->kernel_root ? OK : EBUSY;
+    }
+    if (pt->state!=PT64_VM_INACTIVE || slot->kernel_root ||
+        pt!=pending_pt || !pending_boot || pending_endpoint!=who->vm_endpoint ||
+        !who->vm_boot || who->vm_boot->endpoint!=who->vm_endpoint ||
+        who->vm_boot->proc_nr!=who->vm_slot)
+        return ENOTSUP;
+    message m={0};
+    m.SVMCTL_WHO=who->vm_endpoint;
+    m.SVMCTL_PARAM=VMCTL_AMD64_BIND_BOOT;
+    m.SVMCTL_PTROOT_V=(void *)pending_boot;
+    m.SVMCTL_VALUE=sizeof(*pending_boot);
+    int r=_kernel_call(SYS_VMCTL,&m);
+    if (r!=OK) return r;
+    /* The kernel committed a separate root. Its identity is not the
+     * VM-private construction arena. Record the exact endpoint and
+     * returned physical identity before any later revalidation. */
+    if (sys_vmctl_get_pdbr(who->vm_endpoint,&root)!=OK || !root ||
+        root==pt->pt_tree.root.phys || (root&(VM_PAGE_SIZE-1)) ||
+        root>=MINIX_AMD64_BOOT_ALLOC_LIMIT || pt64_vm_seal(pt)!=OK)
+        panic("VM: cannot record admitted boot root");
+    slot->kernel_root=root;
+    slot->kernel_endpoint=who->vm_endpoint;
+    return OK;
+}
+
 /* The kernel builds a separate root from a snapshot. Retain the sealed
  * private tree and all payload frames for the lifetime of that root. */
 int
@@ -326,6 +393,7 @@ pt_bind_boot(struct vmproc *vmp, const struct pt64_vm_boot_page *pages,
     static struct vm_pt64_user_page snapshot[PT64_BOOT_BIND_PAGES];
     size_t leaves;
     struct pt64_vm_arena *a;
+    if (pending_boot) return EBUSY;
     if (!vmp || !(a=owned(&vmp->vm_pt)) || !vmp->vm_boot ||
         vmp->vm_boot->endpoint!=vmp->vm_endpoint ||
         vmp->vm_boot->proc_nr!=vmp->vm_slot || !pages || !service ||
@@ -345,14 +413,13 @@ pt_bind_boot(struct vmproc *vmp, const struct pt64_vm_boot_page *pages,
         req.pages[i]=(struct pt64_vm_boot_page){
             snapshot[i].va,snapshot[i].phys,snapshot[i].prot};
     }
-    message m={0};
-    m.SVMCTL_WHO=vmp->vm_endpoint;
-    m.SVMCTL_PARAM=VMCTL_AMD64_BIND_BOOT;
-    m.SVMCTL_PTROOT_V=&req;
-    m.SVMCTL_VALUE=sizeof(req);
-    int r=_kernel_call(SYS_VMCTL,&m);
-    if (r==OK && pt64_vm_seal(&vmp->vm_pt)!=OK)
-        panic("VM: cannot seal admitted boot tree");
+    pending_boot=&req;
+    pending_pt=&vmp->vm_pt;
+    pending_endpoint=vmp->vm_endpoint;
+    int r=pt_bind(&vmp->vm_pt,vmp);
+    pending_boot=NULL;
+    pending_pt=NULL;
+    pending_endpoint=NONE;
     return r;
 }
 

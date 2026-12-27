@@ -113,6 +113,7 @@ nmtool=${NM:-nm}
 "$nmtool" -u -P "$work/vm.rel" > "$work/imports.before"
 "$nmtool" -g --defined-only -P "$work/vm.rel" > "$work/vm.defs"
 awk '$1=="pt_map_in_range" && $2=="T" {n++} END{exit n!=1}' "$work/vm.defs"
+awk '$1=="pt_bind" && $2=="T" {n++} END{exit n!=1}' "$work/vm.defs"
 "$nmtool" -u -P "$work/vm-support.rel" > "$work/imports.after"
 "$nmtool" -g --defined-only -P "$work/libsys.a" "$work/libexec.a" > "$work/definitions"
 awk '$2=="U"{print $1}' "$work/imports.before" | sort -u > "$work/strong.before"
@@ -176,7 +177,7 @@ awk '$2=="U"{print $1}' "$work/checked.imports" | sort -u > "$work/checked.stron
 check_object "$work/vm-minc.rel"
 "$nmtool" -u -P "$work/vm-minc.rel" > "$work/minc.imports"
 awk '$2=="U"{print $1}' "$work/minc.imports" | sort -u > "$work/minc.strong"
-printf '%s\n' _end _etext pt_bind pt_ptmap | sort > "$work/minc.expected"
+printf '%s\n' _end _etext pt_ptmap | sort > "$work/minc.expected"
 if ! cmp "$work/minc.expected" "$work/minc.strong"; then
     echo "Unexpected production VM strong imports:" >&2
     "${CC:-cc}" --version >&2
@@ -186,11 +187,11 @@ if ! cmp "$work/minc.expected" "$work/minc.strong"; then
     exit 1
 fi
 cmp "$work/minc.expected" "$work/checked.strong"
-test "$(wc -l < "$work/strong.after")" -eq 32
+test "$(wc -l < "$work/strong.after")" -eq 31
 comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
 test "$(wc -l < "$work/minc.resolved")" -eq 28
-echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 136/139 objects, 28/32 strong imports resolved"
-echo 'NOT FULL LINK: two final linker symbols and two native VM operations remain; inactive range copy only; context and localtime objects excluded'
+echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 136/139 objects, 28/31 strong imports resolved"
+echo 'NOT FULL LINK: two final linker symbols and one native VM operation remains; boot bind and inactive range copy only; context and localtime objects excluded'
 cat "$work/minc.strong"
 # Run only a local, ordinary numeric conversion test, not a VM executable.
 cat > "$work/conversion.c" <<'C'
@@ -272,11 +273,11 @@ if [ "$native_archive" = no ]; then
     fi
     cat "$work/final.stderr"
     sed -n "s/.*undefined reference to \`\([^']*\)'.*/\1/p" "$work/final.stderr" | sort -u > "$work/final.missing"
-    printf '%s\n' pt_bind pt_ptmap > "$work/final.expected"
+    printf '%s\n' pt_ptmap > "$work/final.expected"
     cmp "$work/final.expected" "$work/final.missing"
     # Other linker errors are not an expected failure. Allow only the
     # ordinary undefined-symbol diagnostics and their function context.
     if grep -Ev '(: in function |undefined reference to |more undefined references to )' "$work/final.stderr"; then exit 1; fi
     test ! -e "$work/vm-final.elf"
-    echo "PASS: strict ELF64 final-link diagnostic, actual CSU and production archives; only pt_bind and pt_ptmap remain (not a VM executable)"
+    echo "PASS: strict ELF64 final-link diagnostic, actual CSU and production archives; only pt_ptmap remains (not a VM executable)"
 fi
