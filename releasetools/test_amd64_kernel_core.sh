@@ -18,7 +18,7 @@ compile() {
 # The four pending ABI units remain visible in the unresolved inventory.
 calls=$(sed -n '/^\.if/q; s/^[[:space:]]*\(do_[a-z_]*\)\.c.*/system\/\1/p' minix/kernel/system/Makefile.inc)
 for unit in main table cpulocals interrupt clock arch/x86_64/pc arch/x86_64/process \
-    arch/x86_64/native_vm_lookup arch/x86_64/arch_do_vmctl arch/x86_64/native_cr3 arch/x86_64/boot_vm arch/x86_64/boot_stack arch/x86_64/boot_memory arch/x86_64/boot_memory_publish arch/x86_64/native_pre_entry \
+    arch/x86_64/boot_copy arch/x86_64/native_vm_lookup arch/x86_64/arch_do_vmctl arch/x86_64/native_cr3 arch/x86_64/boot_vm arch/x86_64/boot_stack arch/x86_64/boot_memory arch/x86_64/boot_memory_publish arch/x86_64/native_pre_entry \
     proc system utility usermapped_data profile system/do_sprofile $calls; do
     case "$unit" in
         system/do_trace|system/do_mcontext|system/do_sigsend|system/do_sigreturn)
@@ -35,6 +35,7 @@ for unit in pt64_core pt64_vm_range pt64_vm_arena pt64_vm_boot_image; do
     echo "PASS: AMD64 kernel shared $unit.o"
 done
 compile "$arch/native_entry.S" "$work/native_entry.o"
+compile "$arch/native_kcall.S" "$work/native_kcall.o"
 echo "PASS: AMD64 kernel native_entry.o"
 compile minix/lib/libexec/exec_elf.c "$work/exec_elf.o"
 echo "PASS: AMD64 kernel shared exec_elf.o"
@@ -45,7 +46,7 @@ cat "$work/core-imports"
 if grep -Eq " (amd64_kernel_pre_entry|__k_unpaged_kmain|arch_do_vmctl|arch_boot_proc|vm_lookup|vm_lookup_range|umap_virtual|minix_amd64_cr3_switch|pt64_vm_load_boot_module|minix_stack_build_at|libexec_native_prepare_image)$" "$work/core-imports"; then exit 1; fi
 nm --defined-only "$work/core.rel" | grep -E ' T (__k_unpaged_)?kmain$'
 nm --defined-only "$work/core.rel" > "$work/core-symbols"
-for symbol in amd64_native_kernel_entry amd64_kernel_pre_entry amd64_kernel_boot_vm_configure arch_boot_proc; do
+for symbol in amd64_native_kernel_entry amd64_native_ipc amd64_native_kcall amd64_boot_dispatch_kcall amd64_kernel_pre_entry amd64_kernel_boot_vm_configure arch_boot_proc; do
     test "$(grep -Ec "[[:space:]]T[[:space:]]+$symbol$" "$work/core-symbols")" -eq 1
 done
 echo "PASS: actual ELF64 relocatable kernel entry, pre-entry, initial VM configuration and core symbols resolved"

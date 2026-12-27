@@ -7,7 +7,7 @@
 #include "proto.h"
 #include "glo.h"
 
-struct minix_ipcvecs _minix_ipcvecs = { .do_kernel_call=_do_kernel_call_intr };
+extern void __minix_init(void);
 
 int vm_check(void)
 {
@@ -19,6 +19,10 @@ int vm_check(void)
           kernel_boot_info.mods_with_kernel,kernel_boot_info.kern_mod,NR_BOOT_MODULES))
         return 1;
     vm_init_boot_tables();
+    __minix_init();
+    message probe={0};
+    if (ipc_sendnb(RS_PROC_NR,&probe)!=ENOTREADY ||
+        ipc_sendnb(ANY,&probe)!=EINVAL) return 10;
     if (!pt_writable(&vmproc[VM_PROC_NR],(vir_bytes)&kernel_boot_info) ||
         pt_checkrange(&vmproc[VM_PROC_NR].vm_pt,0x20000000,1,1)!=EACCES ||
         pt_checkrange(&vmproc[VM_PROC_NR].vm_pt,0x20000000,0x10001,0)!=EFAULT) return 5;

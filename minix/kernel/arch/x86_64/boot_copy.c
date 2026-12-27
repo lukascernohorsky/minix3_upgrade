@@ -68,7 +68,7 @@ data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
 }
 
 struct stackframe_s *
-amd64_boot_dispatch_kcall(struct stackframe_s *f)
+amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
 {
     struct proc *p=get_cpulocal_var(proc_ptr);
     if (p!=proc_addr(VM_PROC_NR) || f->cs!=AMD64_NATIVE_UCODE ||
@@ -76,13 +76,29 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f)
         f->pc>=kinfo.user_end || f->sp>=kinfo.user_end ||
         amd64_kernel_boot_switch_vm(0)!=OK)
         panic("invalid VM kernel call frame");
-    if (check_range(p,f->di,sizeof(message),1)!=OK)
-        panic("invalid VM kernel call buffer");
-    kernel_call((message *)f->di,p);
+    if (ipc) {
+        /* No second runnable service yet. Do not block the sole VM
+         * thread before normal context switching is available. */
+        reg_t op=f->retreg;
+        if (op==MINIX_KERNINFO || op==SENDNB) {
+            reg_t saved_bx=p->p_reg.bx;
+            p->p_reg.bx=0;
+            f->retreg=(reg_t)do_ipc(op,f->di,f->si);
+            f->bx=p->p_reg.bx;
+            p->p_reg.bx=saved_bx;
+        } else {
+            f->retreg=(reg_t)ENOTSUP;
+            f->bx=0;
+        }
+    } else {
+        if (check_range(p,f->di,sizeof(message),1)!=OK)
+            panic("invalid VM kernel call buffer");
+        kernel_call((message *)f->di,p);
+        f->retreg=0;
+    }
     if (!proc_is_runnable(p) || p!=get_cpulocal_var(proc_ptr) ||
         amd64_kernel_boot_switch_vm(1)!=OK)
         panic("VM kernel call cannot resume");
-    f->retreg=0;
     return f;
 }
 

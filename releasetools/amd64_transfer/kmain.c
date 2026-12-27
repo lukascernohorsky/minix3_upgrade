@@ -63,8 +63,9 @@ void prot_init(void)
     uint64_t ist[7]={0};
     for (unsigned i=0;i<256;i++)
         if (minix_amd64_native_interrupt_gate(&idt[i],
-            (uintptr_t)(i==KERVEC_INTR ? amd64_native_kcall : i==0xf4 ? test_gate : test_fault),0,
-            (i==KERVEC_INTR || i==0xf4) ? 3 : 0,0))
+            (uintptr_t)(i==KERVEC_INTR ? amd64_native_kcall :
+                i==IPCVEC_INTR ? amd64_native_ipc : i==0xf4 ? test_gate : test_fault),0,
+            (i==KERVEC_INTR || i==IPCVEC_INTR || i==0xf4) ? 3 : 0,0))
             panic("gate");
     if (minix_amd64_native_cpu_tables(&gdt,&tss,(uintptr_t)&tss,
             (uintptr_t)(stack+sizeof(stack)),ist) ||
@@ -92,7 +93,7 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
         root()!=p->p_seg.p_cr3 || amd64_kernel_boot_switch_vm(0)!=OK ||
         root()!=original || amd64_kernel_boot_switch_vm(0)==OK)
         panic("VM trap or return");
-    direct_print("NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP OK\n");
+    direct_print("NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC OK\n");
     stop("NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK");
 }
 

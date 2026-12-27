@@ -8,6 +8,7 @@
 #define IPC_STATUS_REG bx
 /* SysV RDI holds the message pointer at the native interrupt gate. */
 #define KERVEC_INTR 0xf0
+#define IPCVEC_INTR 0xf1
 #else
 #include <machine/ipcconst.h>
 #endif

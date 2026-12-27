@@ -313,14 +313,9 @@ void kmain(kinfo_t *local_cbi)
 	ipc_call_names[n] = #n; \
 }
 
-#if defined(__x86_64__) && defined(MINIX_AMD64_VM_BOOT_TEST)
-  extern __dead void amd64_test_vm_ready(void);
-  get_cpulocal_var(bill_ptr) = get_cpulocal_var_ptr(idle_proc);
-  get_cpulocal_var(proc_ptr) = get_cpulocal_var_ptr(idle_proc);
-  start_boot_processes();
-  amd64_test_vm_ready();
-#endif
+#if !defined(__x86_64__) || !defined(MINIX_AMD64_VM_BOOT_TEST)
   arch_post_init();
+#endif
 
   IPCNAME(SEND);
   IPCNAME(RECEIVE);
@@ -328,6 +323,14 @@ void kmain(kinfo_t *local_cbi)
   IPCNAME(NOTIFY);
   IPCNAME(SENDNB);
   IPCNAME(SENDA);
+
+#if defined(__x86_64__) && defined(MINIX_AMD64_VM_BOOT_TEST)
+  extern __dead void amd64_test_vm_ready(void);
+  get_cpulocal_var(bill_ptr) = get_cpulocal_var_ptr(idle_proc);
+  get_cpulocal_var(proc_ptr) = get_cpulocal_var_ptr(idle_proc);
+  start_boot_processes();
+  amd64_test_vm_ready();
+#endif
 
   /* System and processes initialization */
   memory_init();
