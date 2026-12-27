@@ -105,7 +105,7 @@ amd64_boot_resume(void)
         vm_lookup(p,p->p_reg.sp,&pa,&leaf)!=OK ||
         !(leaf&AMD64_BOOTSTRAP_PTE_NX) || !(leaf&AMD64_BOOTSTRAP_PTE_WRITE))
         panic("invalid boot resume mapping");
-    p->p_reg.psw&=~(reg_t)0x200;
+    p->p_reg.psw|=(reg_t)0x200;
     if (switch_user(p,1)!=OK) panic("boot peer switch");
     return &p->p_reg;
 }
@@ -116,7 +116,7 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
     struct proc *p=get_cpulocal_var(proc_ptr);
     struct proc *vm=proc_addr(VM_PROC_NR), *rs=proc_addr(RS_PROC_NR);
     if ((p!=vm && p!=rs) || f->cs!=AMD64_NATIVE_UCODE ||
-        f->ss!=AMD64_NATIVE_UDATA || (f->psw&0x37200) ||
+        f->ss!=AMD64_NATIVE_UDATA || (f->psw&0x37200)!=0x200 ||
         f->pc>=kinfo.user_end || f->sp>=kinfo.user_end ||
         switch_user(p,0)!=OK)
         panic("invalid boot kernel call frame");

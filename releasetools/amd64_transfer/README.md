@@ -47,7 +47,10 @@ The test provides serial diagnostics, a minimal C runtime and a final
 trap gate at vector 0xf4. The regular kernel object has no such user gate.
 The kernel owns the initial user return, DPL3 IPC and kernel-call gates,
 RSP0 and separate IST stacks for double fault, NMI and machine check.
-Other vectors use a fatal early handler until IRQ setup is available. Only the VM and RS fixtures run in userspace. The production VM server, normal
+The BSP programs the 8259 PIC and periodic PIT. IRQ0 uses a kernel-only
+gate and the common irq_handle and timer_int_handler path. The VM fixture
+requires two advancing SYS_TIMES ticks and CPU accounting before IPC.
+Other vectors use a fatal early handler. Only VM and RS fixtures run in userspace. The production VM server, normal
 scheduler loop, full system call table, other services, root filesystem and login remain
 outside this test. The full native link guard stays enabled. The separate
 --qemu-core target exercises the low-address monitor.
@@ -55,7 +58,7 @@ outside this test. The full native link guard stays enabled. The separate
 ## Address-space ownership
 
 Only use amd64_kernel_boot_switch_vm during serialized single-CPU startup
-with interrupts masked, unchanged pinned tables and supervisor mappings.
+with interrupts masked in the kernel, unchanged pinned tables and supervisor mappings.
 Both pools have independent bounds. The kernel checks the active root on
 each transition. The service root deliberately lacks its own writable page
 table alias. Return to the boot root before using vm_lookup or p_cr3_v.
@@ -65,13 +68,13 @@ sh releasetools/test_x86_initial_vm_boot.sh "$sdk" for host-side checks.
 ## VM and kernel integration
 
 The high-half kernel test uses the real kernel_call, kernel call permission
-mask and handlers for SYS_GETINFO, SYS_PHYSCOPY and SYS_VMCTL. The early
+mask and handlers for SYS_GETINFO, SYS_PHYSCOPY, SYS_TIMES and SYS_VMCTL. The early
 UP path uses interrupt 0xf0 with the message in RDI. Interrupt 0xf1
 carries the IPC operation in RAX, arguments in RDI and RSI, and a secondary
 result in RBX. Early IPC supports MINIX_KERNINFO, SENDNB and a bounded
 RECEIVE/SENDREC exchange between the two privileged boot endpoints.
 A blocking call saves the complete user frame before reusing the TSS
-stack. The next process runs with IF clear. No timer preemption, idle
+stack. IRET enables interrupts in userspace. No timer preemption, idle
 loop, signal delivery or general blocking scheduler is exercised.
 
 The VM-slot image links libc's IPC vector initialization, libsys and the

@@ -1,6 +1,7 @@
 #include <minix/ipcconst.h>
 /* QEMU-only platform and terminal checkpoint for the native kmain path. */
 #include "kernel/kernel.h"
+#include "kernel/clock.h"
 #include "native_boot_vm.h"
 #include "native_user_return.h"
 extern struct proc *amd64_boot_pick(void);
@@ -75,6 +76,8 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
         root()!=p->p_seg.p_cr3 || amd64_kernel_boot_switch_vm(0)!=OK ||
         root()!=original || amd64_kernel_boot_switch_vm(0)==OK)
         panic("VM trap or return");
+    if (get_monotonic()<2 || p->p_user_time<2) panic("IRQ0 accounting");
+    direct_print("NATIVE: PIT IRQ0 AND SYS_TIMES OK\n");
     direct_print("NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC PRIVATE ROOT SERVICE ELF OK\n");
     direct_print("NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK\n");
     for (int i=0;i<NR_BOOT_MODULES;i++) {
@@ -122,9 +125,10 @@ void amd64_test_vm_ready(void)
         panic("VM process or mappings");
     direct_print("NATIVE: KMAIN VM READY\n");
     direct_print("NATIVE: FIRST RUNNABLE VM SELECTED\n");
-    /* Single isolated dispatch from the real queue, no IRQ delivery. */
+    /* Arm IRQ0 before the first IRET enables interrupts. */
     vm_initial_sp=p->p_reg.sp;
     system_init();
+    if (boot_cpu_init_timer(system_hz)) panic("PIT startup");
     get_cpulocal_var(proc_ptr)=p;
     if (amd64_kernel_boot_switch_vm(1)!=OK || root()!=p->p_seg.p_cr3 ||
         amd64_kernel_boot_switch_vm(1)==OK || amd64_kernel_boot_switch_vm(0)!=OK)

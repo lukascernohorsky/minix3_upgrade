@@ -13,6 +13,7 @@ for file in minix/kernel/main.c \
     "$arch"/native_platform.c \
     "$arch"/native_kcall.S \
     minix/kernel/clock.c \
+    minix/kernel/system/do_vtimer.c minix/kernel/system/do_times.c minix/lib/libtimers/tmrs_exp.c \
     minix/kernel/usermapped_data.c \
     minix/kernel/interrupt.c \
     "$arch"/native_entry.S \

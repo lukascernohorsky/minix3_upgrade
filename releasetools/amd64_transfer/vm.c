@@ -21,6 +21,14 @@ int vm_check(void)
         return 1;
     vm_init_boot_tables();
     __minix_init();
+    clock_t start,now,user;
+    if (sys_times(SELF,NULL,NULL,&start,NULL)!=OK) return 23;
+    for (unsigned attempt=0;;attempt++) {
+        if (attempt==100000 || sys_times(SELF,&user,NULL,&now,NULL)!=OK)
+            return 24;
+        if (now-start>=2 && user>=2) break;
+        for (unsigned j=0;j<64;j++) __asm__ volatile ("pause");
+    }
     message probe={0};
     if (ipc_sendnb(RS_PROC_NR,&probe)!=ENOTREADY ||
         ipc_sendnb(ANY,&probe)!=EINVAL) return 10;

@@ -35,6 +35,22 @@ amd64_native_kcall:
     MINIX_AMD64_POP_GPRS
     iretq
 .size amd64_native_kcall,.-amd64_native_kcall
+/* Early IRQ0 is not a scheduling point. Interrupt gates clear IF and
+ * the complete kernel mapping is common to both user roots. */
+.globl amd64_native_irq0
+.type amd64_native_irq0,@function
+amd64_native_irq0:
+    MINIX_AMD64_PUSH_GPRS
+    cld
+    movq %rsp,%rbp
+    andq $-16,%rsp
+    xorl %edi,%edi
+    call irq_handle
+    movq %rbp,%rsp
+    MINIX_AMD64_POP_GPRS
+    iretq
+.size amd64_native_irq0,.-amd64_native_irq0
+
 .globl amd64_boot_fault
 amd64_boot_fault:
     cld

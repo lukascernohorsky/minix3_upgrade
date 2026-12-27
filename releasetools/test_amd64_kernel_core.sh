@@ -48,7 +48,7 @@ if grep -Eq " (amd64_kernel_pre_entry|__k_unpaged_kmain|arch_do_vmctl|arch_boot_
 nm --defined-only "$work/core.rel" | grep -E ' T (__k_unpaged_)?kmain$'
 nm --defined-only "$work/core.rel" > "$work/core-symbols"
 if grep -Eq " (test_gate|amd64_test_tables|amd64_test_vm_ready)$" "$work/core-imports"; then exit 1; fi
-for symbol in amd64_boot_enter amd64_boot_resume prot_init arch_init arch_post_init read_tsc_64 amd64_boot_fault minix_amd64_activate_cpu_tables amd64_native_kernel_entry amd64_native_ipc amd64_native_kcall amd64_boot_dispatch_kcall amd64_kernel_pre_entry amd64_kernel_boot_vm_configure arch_boot_proc; do
+for symbol in amd64_native_irq0 boot_cpu_init_timer timer_int_handler amd64_boot_enter amd64_boot_resume prot_init arch_init arch_post_init read_tsc_64 amd64_boot_fault minix_amd64_activate_cpu_tables amd64_native_kernel_entry amd64_native_ipc amd64_native_kcall amd64_boot_dispatch_kcall amd64_kernel_pre_entry amd64_kernel_boot_vm_configure arch_boot_proc; do
     test "$(grep -Ec "[[:space:]]T[[:space:]]+$symbol$" "$work/core-symbols")" -eq 1
 done
 echo "PASS: actual ELF64 relocatable kernel entry, pre-entry, initial VM configuration and core symbols resolved"
