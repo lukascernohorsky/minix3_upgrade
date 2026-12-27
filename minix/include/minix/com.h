@@ -438,6 +438,9 @@
 #if defined(__x86_64__) && defined(__LP64__)
 /* VM only. Check one user page against a pinned root. No frame export. */
 #define VMCTL_AMD64_CHECK_PAGE 34
+/* Trusted VM allocator. Address, physical base and count in pages. */
+#define VMCTL_AMD64_MAP_SELF 35
+#define VMCTL_AMD64_UNMAP_SELF 36
 #endif
 
 /* Codes and field names for SYS_DIAGCTL. */

@@ -360,3 +360,63 @@ amd64_boot_kernel_active(void)
     return prepared && initial_root_matches(configured,initial_vm) &&
         !(flags & 0x200) && cr3==configured->current.base;
 }
+
+/* VM owns allocation policy within the normalized boot free map. Only
+ * its original, now inactive, root can be edited here. Neither firmware
+ * memory, modules, kernel tables nor bootstrap payload are in this map.
+ * A non-PCID switch flushed the VM translations before entry. The next
+ * switch reloads the edited root before replying in userspace. */
+static unsigned char self_frames[LIMIT/PAGE/8];
+
+int
+amd64_boot_vm_self_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
+    int remove)
+{
+    if (!p || p!=initial_vm || !amd64_boot_kernel_active() ||
+        p!=get_cpulocal_var(proc_ptr) || !proc_is_runnable(p) ||
+        pages<1 || pages>1024 || !va || !pa || ((va|pa)&(PAGE-1)))
+        return EINVAL;
+    const uint64_t bytes=(uint64_t)pages*PAGE;
+    if (pa>=LIMIT || bytes>LIMIT-pa || va>=kinfo.user_end ||
+        bytes>kinfo.user_end-va ||
+        (remove && p->p_delivermsg_vir<va+bytes &&
+         va<p->p_delivermsg_vir+sizeof(message)))
+        return EFAULT;
+    int allowed=0;
+    for (int i=0;i<kinfo.mmap_size;++i) {
+        const struct minix_amd64_boot_memory *m=&kinfo.memmap[i];
+        if (pa>=m->mm_base_addr && pa+bytes<=m->mm_base_addr+m->mm_length)
+            allowed=1;
+    }
+    if (!allowed) return EPERM;
+    struct vm_pt64 *pt=&configured->work->arena.pt.pt_tree;
+    const unsigned prot=VM_PT64_USER|VM_PT64_WRITE;
+    for (uint64_t off=0;off<bytes;off+=PAGE) {
+        uint64_t n=(pa+off)/PAGE;
+        int used=(self_frames[n/8]>>(n%8))&1;
+        struct vm_pt64_mapping old;
+        int status=vm_pt64_lookup(pt,va+off,&old);
+        if (remove) {
+            if (!used || status!=VM_PT64_OK || old.phys!=pa+off ||
+                old.prot!=prot) return EFAULT;
+        } else if (used || status!=VM_PT64_MISSING) return EEXIST;
+    }
+    if (remove) {
+        if (vm_pt64_unmap_range(pt,va,(size_t)pages,0)!=VM_PT64_OK)
+            panic("VM self unmap after preflight");
+    } else {
+        for (int i=0;i<pages;++i) {
+            uint64_t off=(uint64_t)i*PAGE;
+            int r=vm_pt64_map(pt,va+off,pa+off,prot);
+            if (r==VM_PT64_OK) continue;
+            if (i && vm_pt64_unmap_range(pt,va,(size_t)i,0)!=VM_PT64_OK)
+                panic("VM self map rollback");
+            return r==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+        }
+    }
+    for (uint64_t off=0;off<bytes;off+=PAGE) {
+        uint64_t n=(pa+off)/PAGE;
+        self_frames[n/8]^=(unsigned char)(1u<<(n%8));
+    }
+    return OK;
+}

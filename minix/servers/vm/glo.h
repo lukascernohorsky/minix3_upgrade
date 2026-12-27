@@ -34,7 +34,7 @@ EXTERN const char *sc_lastfile;
 extern struct minix_kerninfo *_minix_kerninfo;
 
 /* mem types */
-EXTERN  mem_type_t mem_type_anon,       /* anonymous memory */
+extern  mem_type_t mem_type_anon,       /* anonymous memory */
         mem_type_directphys,		/* direct physical mapping memory */
 	mem_type_anon_contig,		/* physically contig anon memory */
 	mem_type_cache,			/* disk cache */

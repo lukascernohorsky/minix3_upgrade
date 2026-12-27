@@ -14,6 +14,11 @@ arch_do_vmctl(message *m_ptr, struct proc *p)
         if (p->p_seg.p_cr3 & ~AMD64_BOOTSTRAP_PTE_ADDR) return EFAULT;
         m_ptr->SVMCTL_PDBR=p->p_seg.p_cr3;
         return OK;
+    case VMCTL_AMD64_MAP_SELF:
+    case VMCTL_AMD64_UNMAP_SELF:
+        return amd64_boot_vm_self_map(p,(uintptr_t)m_ptr->SVMCTL_PTROOT_V,
+            m_ptr->SVMCTL_PTROOT,m_ptr->SVMCTL_VALUE,
+            m_ptr->SVMCTL_PARAM==VMCTL_AMD64_UNMAP_SELF);
     case VMCTL_AMD64_CHECK_PAGE: {
         vir_bytes va=(vir_bytes)m_ptr->SVMCTL_PTROOT_V;
         phys_bytes pa;

@@ -30,6 +30,15 @@ int vm_check(void)
         sys_getinfo(GET_HZ,(void *)0x20000000,0,NULL,0)!=EFAULT ||
         sys_getinfo(GET_HZ,(void *)(kernel_boot_info.user_sp-1),0,NULL,0)!=EFAULT)
         return 4;
+    phys_bytes pa;
+    volatile uint64_t *a=vm_allocpages(&pa,VMP_SLAB,2);
+    if (!a || get_vm_self_pages()!=2 || a[0] || a[1023]) return 6;
+    a[0]=42; a[1023]=43;
+    if (a[0]!=42 || a[1023]!=43 || vm_mappages(pa,1) || vm_mappages(pdbr,1)) return 7;
+    vm_freepages((vir_bytes)a,2);
+    if (get_vm_self_pages() || vm_addrok((void *)a,0)) return 8;
+    memstats(&nodes,&pages,&largest);
+    if (pages!=total_pages) return 9;
     return 0;
 }
 

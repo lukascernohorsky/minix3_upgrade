@@ -239,6 +239,15 @@ void alloc_cycle(void)
 /*===========================================================================*
  *				alloc_mem				     *
  *===========================================================================*/
+#if defined(__x86_64__)
+/* Early self allocation must not recurse into the cache or VM pager. */
+phys_clicks alloc_vm_self(int pages)
+{
+  if (pages<1 || pages>1024) return NO_MEM;
+  return alloc_pages(pages,0);
+}
+#endif
+
 phys_clicks alloc_mem(phys_clicks clicks, u32_t memflags)
 {
 /* Allocate a block of memory from the free list using first fit. The block
@@ -547,4 +556,3 @@ int usedpages_add_f(phys_bytes addr, phys_bytes len, const char *file, int line)
 }
 
 #endif
-

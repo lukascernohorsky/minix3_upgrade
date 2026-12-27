@@ -10,4 +10,5 @@ SECTIONS {
     . = 0x20010000;
     .data : { *(.data .data.*) } :rw
     .bss : { *(.bss .bss.*) *(COMMON) } :rw
+    _end = .;
 }

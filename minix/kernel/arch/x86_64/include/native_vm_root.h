@@ -5,6 +5,7 @@
 #include "native_cr3.h"
 
 struct proc;
+int amd64_boot_vm_self_map(struct proc *, uint64_t, uint64_t, int, int);
 #define AMD64_ROOT_MAX_TABLES 65536u
 #define AMD64_ROOT_MAX_SPANS 64u
 #define AMD64_ROOT_MAX_LEAVES 65536u
