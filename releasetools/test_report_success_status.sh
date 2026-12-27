@@ -8,6 +8,8 @@ real=$(CDPATH= cd -- "$(dirname "$2")" && pwd -P)/$(basename "$2")
 [ -f "$checker" ] && [ -f "$real" ] && [ -x "$real" ] || exit 2
 case "$checker" in
     */hda-metadata-report/check.sh) late=hda-filter ;;
+    */gma945-report/check.sh|*/usb2-power-report/check.sh) late=help ;;
+    */usb2-camera-report/check.sh) late="help camera-query" ;;
     */acpi-platform-report/check.sh) late=acpi-filter ;;
     */usb2-audio-report/check.sh) late=audio-default ;;
     */ral-metadata-report/check.sh|*/elantech-report/check.sh|*/acpi-battery-report/check.sh) late= ;;
@@ -23,6 +25,10 @@ if "$MINIX_QA_REAL_REPORT" "$@"; then
     inject=no
     case "$MINIX_QA_FAIL_CASE" in
         all) inject=yes ;;
+        help)
+            if [ "$#" -eq 1 ] && [ "$1" = --help ]; then inject=yes; fi ;;
+        camera-query)
+            if [ "$#" -eq 2 ] && [ "$1" = mjpeg ] && [ "$2" = 500000 ]; then inject=yes; fi ;;
         hda-filter)
             if [ "$#" -eq 2 ] && [ "$1" = pin ] && [ "$2" = 2424 ]; then inject=yes; fi ;;
         acpi-filter)
@@ -61,4 +67,4 @@ negative()
     echo "PASS: $checker rejects real output with injected status 73 ($mode)"
 }
 negative all
-[ -z "$late" ] || negative "$late"
+for mode in $late; do negative "$mode"; done

@@ -57,7 +57,7 @@ report_check()
         -I"$core" "releasetools/$report/report.c" "$core/$source" \
         -o "$work/$report" || return $?
     case "$report" in
-        hda-metadata-report|usb2-audio-report)
+        hda-metadata-report|usb2-audio-report|usb2-camera-report|usb2-power-report)
             sh releasetools/test_report_success_status.sh "releasetools/$report/check.sh" "$work/$report" ;;
         *) sh "releasetools/$report/check.sh" "$work/$report" ;;
     esac

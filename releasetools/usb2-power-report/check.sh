@@ -20,7 +20,8 @@ Synthetic descriptor metadata only; not measured current or a power decision.
 END
     cmp "$work/want" "$work/got"
 done
-"$report" --help | grep -Fx 'Usage: usb2-power-report keyboard|hub|storage|composite'
+"$report" --help > "$work/got"
+grep -Fx 'Usage: usb2-power-report keyboard|hub|storage|composite' "$work/got"
 for args in 'unknown' 'keyboard extra'; do
     rc=0
     "$report" $args > "$work/got" 2> "$work/err" || rc=$?

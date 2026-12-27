@@ -19,7 +19,8 @@ Synthetic descriptor metadata only; not measured hardware state.
 EOF
     cmp "$work/want" "$work/got"
 done
-"$report" --help | grep -Fx 'Usage: usb2-camera-report yuy2|nv12|mjpeg [interval-100ns]'
+"$report" --help > "$work/got"
+grep -Fx 'Usage: usb2-camera-report yuy2|nv12|mjpeg [interval-100ns]' "$work/got"
 for args in 'unknown' 'yuy2 extra'; do
     rc=0
     "$report" $args > "$work/got" 2> "$work/err" || rc=$?
@@ -28,6 +29,7 @@ for args in 'unknown' 'yuy2 extra'; do
 done
 for check in 'yuy2 333333 yes' 'yuy2 500000 no' 'mjpeg 666666 yes' 'mjpeg 500000 no'; do
     set -- $check
-    "$report" "$1" "$2" | grep -Fx "Queried interval (100 ns): $2; advertised: $3"
+    "$report" "$1" "$2" > "$work/got"
+    grep -Fx "Queried interval (100 ns): $2; advertised: $3" "$work/got"
 done
 echo 'PASS: three offline camera profiles and CLI argument checks'
