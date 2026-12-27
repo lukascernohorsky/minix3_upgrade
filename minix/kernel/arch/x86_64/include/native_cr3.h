@@ -25,4 +25,8 @@ enum amd64_native_cr3_status {
 int minix_amd64_cr3_check(const struct amd64_native_cr3_request *,
     const struct amd64_native_cr3_state *);
 int minix_amd64_cr3_switch(const struct amd64_native_cr3_request *);
+/* Two pinned, disjoint arenas. Each request describes one root
+ * (previous == next). Only from must match the hardware CR3. */
+int minix_amd64_cr3_cross(const struct amd64_native_cr3_request *,
+    const struct amd64_native_cr3_request *);
 #endif

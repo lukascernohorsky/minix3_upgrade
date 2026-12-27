@@ -38,6 +38,8 @@ struct amd64_boot_vm {
  * and its kernel-private table alias must be live, all inputs trusted
  * and serialized. Once reserved, failure retains the complete extent;
  * never return partially retired aliases/pages to the free map. */
+/* Serialized early UP only, IF clear. Restore with enter=0 before walks. */
+int amd64_kernel_boot_switch_vm(int enter);
 int amd64_kernel_boot_vm_configure(struct amd64_boot_vm *);
 struct kinfo;
 int amd64_kernel_boot_load_vm(struct amd64_boot_vm *, struct kinfo *,

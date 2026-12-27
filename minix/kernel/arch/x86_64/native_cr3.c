@@ -1,3 +1,4 @@
+#include <stddef.h>
 #include "include/native_cr3.h"
 #include "include/bootstrap_paging.h"
 
@@ -30,8 +31,9 @@ minix_amd64_cr3_check(const struct amd64_native_cr3_request *r,
     return AMD64_NATIVE_CR3_OK;
 }
 
-int
-minix_amd64_cr3_switch(const struct amd64_native_cr3_request *r)
+static int
+switch_root(const struct amd64_native_cr3_request *r,
+    const struct amd64_native_cr3_request *target)
 {
     struct amd64_native_cr3_state s;
     uint32_t lo, hi;
@@ -49,8 +51,36 @@ minix_amd64_cr3_switch(const struct amd64_native_cr3_request *r)
     int status = minix_amd64_cr3_check(r, &s);
     if (status != AMD64_NATIVE_CR3_OK)
         return status;
+    uint64_t next = r->next;
+    if (target) {
+        /* Validate each allocator extent separately. Never authorize the
+         * gap between firmware tables and the reserved VM table pool. */
+        if (r->previous != r->next || target->previous != target->next ||
+            target->physical_bits != r->physical_bits ||
+            (target->arena_base < r->arena_end && r->arena_base < target->arena_end))
+            return AMD64_NATIVE_CR3_INVALID;
+        s.cr3 = target->previous;
+        status = minix_amd64_cr3_check(target, &s);
+        if (status != AMD64_NATIVE_CR3_OK)
+            return status;
+        next = target->next;
+    }
     /* PGE/PCIDE were rejected. A CR3 reload therefore flushes local
      * translations, even for the same root. No SMP claim. */
-    __asm__ volatile("mov %0,%%cr3" :: "r"(r->next) : "memory");
+    __asm__ volatile("mov %0,%%cr3" :: "r"(next) : "memory");
     return AMD64_NATIVE_CR3_OK;
+}
+
+int
+minix_amd64_cr3_switch(const struct amd64_native_cr3_request *r)
+{
+    return switch_root(r, NULL);
+}
+
+int
+minix_amd64_cr3_cross(const struct amd64_native_cr3_request *from,
+    const struct amd64_native_cr3_request *to)
+{
+    if (!from || !to) return AMD64_NATIVE_CR3_INVALID;
+    return switch_root(from, to);
 }

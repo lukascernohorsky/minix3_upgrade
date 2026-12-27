@@ -302,6 +302,10 @@ void kmain(kinfo_t *local_cbi)
 	ipc_call_names[n] = #n; \
 }
 
+#if defined(__x86_64__) && defined(MINIX_AMD64_VM_BOOT_TEST)
+  extern __dead void amd64_test_vm_ready(void);
+  amd64_test_vm_ready();
+#endif
   arch_post_init();
 
   IPCNAME(SEND);

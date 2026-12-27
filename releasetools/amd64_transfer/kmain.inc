@@ -1,0 +1,33 @@
+vm=minix/servers/vm
+mkdir -p "$out/native"
+for file in minix/kernel/main.c \
+    minix/kernel/proc.c \
+    minix/kernel/table.c \
+    minix/kernel/cpulocals.c \
+    minix/kernel/system.c \
+    minix/kernel/clock.c \
+    minix/kernel/usermapped_data.c \
+    minix/kernel/interrupt.c \
+    "$arch"/native_entry.S \
+    "$arch"/pc.c \
+    "$arch"/process.c \
+    "$arch"/native_vm_lookup.c \
+    "$arch"/native_cr3.c \
+    "$arch"/boot_vm.c \
+    "$arch"/boot_stack.c \
+    "$arch"/boot_memory.c \
+    "$arch"/boot_memory_publish.c \
+    "$arch"/native_pre_entry.c \
+    "$arch"/experimental/native_cpu_tables.c \
+    "$arch"/experimental/native_cpu_tables_activate.S \
+    "$vm"/arch/x86_64/pt64_core.c \
+    "$vm"/arch/x86_64/pt64_vm_range.c \
+    "$vm"/arch/x86_64/pt64_vm_arena.c \
+    "$vm"/arch/x86_64/pt64_vm_boot_image.c \
+    minix/lib/libexec/exec_elf.c "$src/string.c" "$src/kmain.c" "$src/gates.S"; do
+    compile -I"$vm" -I"$vm/arch/x86_64" -Ilib/libc/include -ffunction-sections -fdata-sections \
+        -mcmodel=kernel -fno-pie -DMINIX_AMD64_VM_BOOT_TEST "$file" -o "$out/native/${file##*/}.o"
+done
+ld -m elf_x86_64 -z max-page-size=4096 --gc-sections -T "$arch/kernel.lds" "$out"/native/*.o -o "$esp/kernel"
+compile -fno-pie "$src/vm.S" -o "$out/vm.o"
+ld -m elf_x86_64 -z max-page-size=4096 --fatal-warnings -T "$src/vm.lds" "$out/vm.o" -o "$esp/vm"

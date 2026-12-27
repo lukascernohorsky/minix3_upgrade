@@ -1,0 +1,158 @@
+/* QEMU-only platform and terminal checkpoint for the native kmain path. */
+#include "kernel/kernel.h"
+#include "native_boot_vm.h"
+#include "native_cpu_tables.h"
+#include "direct_utils.h"
+#include <string.h>
+
+static _Alignas(16) struct amd64_native_gdt gdt;
+static _Alignas(16) struct amd64_native_tss tss;
+static _Alignas(16) struct gatedesc_s idt[256];
+static _Alignas(16) unsigned char stack[32768];
+static struct desctableptr_s gdtr, idtr;
+static uint64_t original;
+extern void test_gate(void), test_fault(void);
+extern __dead void test_launch(struct stackframe_s *);
+
+static __dead void stop(const char *msg)
+{
+    direct_print(msg);
+    direct_print("\n");
+    for (;;) __asm__ volatile("cli; hlt");
+}
+
+void panic(const char *msg, ...)
+{
+    direct_print("\nNATIVE: PANIC ");
+    stop(msg);
+}
+
+void __assert13(const char *file, int line, const char *func, const char *expr)
+{
+    direct_print(file);
+    panic(expr);
+}
+
+int printf(const char *fmt, ...)
+{
+    direct_print(fmt);
+    return (int)strlen(fmt);
+}
+
+void read_tsc_64(uint64_t *v)
+{
+    unsigned lo,hi;
+    __asm__ volatile("rdtsc":"=a"(lo),"=d"(hi));
+    *v=((uint64_t)hi<<32)|lo;
+}
+
+static uint64_t root(void)
+{
+    uint64_t v;
+    __asm__ volatile("mov %%cr3,%0":"=r"(v)::"memory");
+    return v;
+}
+
+void prot_init(void)
+{
+    direct_print("\nNATIVE: HIGH HALF ENTRY\n");
+    original=root();
+    uint64_t ist[7]={0};
+    for (unsigned i=0;i<256;i++)
+        if (minix_amd64_native_interrupt_gate(&idt[i],
+            (uintptr_t)(i==0xf4 ? test_gate : test_fault),0,i==0xf4 ? 3 : 0,0))
+            panic("gate");
+    if (minix_amd64_native_cpu_tables(&gdt,&tss,(uintptr_t)&tss,
+            (uintptr_t)(stack+sizeof(stack)),ist) ||
+        minix_amd64_native_table_pointer(&gdtr,(uintptr_t)&gdt,sizeof(gdt)) ||
+        minix_amd64_native_table_pointer(&idtr,(uintptr_t)idt,sizeof(idt)) ||
+        minix_amd64_activate_cpu_tables(&gdtr,&idtr))
+        panic("tables");
+}
+
+void arch_init(void)
+{
+    struct desctableptr_s g,i;
+    if (minix_amd64_read_cpu_tables(&g,&i)!=AMD64_NATIVE_TSS ||
+        memcmp(&g,&gdtr,sizeof(g)) || memcmp(&i,&idtr,sizeof(i)))
+        panic("table readback");
+    direct_print("NATIVE: CPU TABLES OK\n");
+}
+
+void test_trap(uint64_t cookie, const uint64_t *frame)
+{
+    const struct proc *p=proc_addr(VM_PROC_NR);
+    if (cookie!=0x564d || frame[1]!=AMD64_NATIVE_UCODE ||
+        frame[4]!=AMD64_NATIVE_UDATA || frame[3]!=p->p_reg.sp ||
+        frame[0]<=p->p_reg.pc || frame[0]>=p->p_reg.pc+4096 ||
+        root()!=p->p_seg.p_cr3 || amd64_kernel_boot_switch_vm(0)!=OK ||
+        root()!=original || amd64_kernel_boot_switch_vm(0)==OK)
+        panic("VM trap or return");
+    stop("NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK");
+}
+
+void amd64_test_vm_ready(void)
+{
+    struct proc *p=proc_addr(VM_PROC_NR);
+    unsigned blocked=RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_PROC_STOP;
+    phys_bytes pa;
+    if ((p->p_rts_flags&blocked)!=blocked || isemptyp(p) ||
+        !priv(p) || strncmp(p->p_name,"vm",3) || kinfo.vm_allocated_bytes<=0 ||
+        p->p_reg.pc!=0x20000000 || p->p_reg.psw!=0x202 ||
+        p->p_reg.cs!=AMD64_NATIVE_UCODE || p->p_reg.ss!=AMD64_NATIVE_UDATA ||
+        !p->p_seg.p_cr3 || p->p_seg.p_cr3==original ||
+        vm_lookup(p,p->p_reg.pc,&pa,NULL)!=OK ||
+        vm_lookup(p,p->p_reg.sp,&pa,NULL)!=OK ||
+        vm_lookup(p,p->p_reg.bx,&pa,NULL)!=OK ||
+        vm_lookup(p,kinfo.user_sp,&pa,NULL)==OK)
+        panic("VM process or mappings");
+    direct_print("NATIVE: KMAIN VM READY\n");
+    /* Single isolated dispatch, no scheduler or IRQ delivery. */
+    struct stackframe_s f=p->p_reg;
+    f.psw=2;
+    if (amd64_kernel_boot_switch_vm(1)!=OK || root()!=p->p_seg.p_cr3 ||
+        amd64_kernel_boot_switch_vm(1)==OK)
+        panic("VM switch");
+    test_launch(&f);
+}
+
+/* Minimal freestanding runtime for this test image. */
+size_t strlen(const char *s)
+{
+    size_t n=0;
+    while (s[n]) ++n;
+    return n;
+}
+int strncmp(const char *a,const char *b,size_t n)
+{
+    for (size_t i=0;i<n;++i)
+        if (!a[i] || a[i]!=b[i]) return (unsigned char)a[i]-(unsigned char)b[i];
+    return 0;
+}
+size_t strlcpy(char *d,const char *s,size_t n)
+{
+    size_t len=strlen(s);
+    if (n) {
+        size_t used=len<n ? len : n-1;
+        memcpy(d,s,used);
+        d[used]=0;
+    }
+    return len;
+}
+char *strncpy(char *d,const char *s,size_t n)
+{
+    for (size_t i=0;i<n;++i) d[i]=*s ? *s++ : 0;
+    return d;
+}
+void *memchr(const void *p,int c,size_t n)
+{
+    const unsigned char *s=p;
+    for (size_t i=0;i<n;++i) if (s[i]==(unsigned char)c) return (void *)(s+i);
+    return NULL;
+}
+int atoi(const char *s)
+{
+    unsigned v=0;
+    while (*s>='0' && *s<='9') v=v*10+(*s++-'0');
+    return (int)v;
+}

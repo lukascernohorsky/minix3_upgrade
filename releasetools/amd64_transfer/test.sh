@@ -36,6 +36,7 @@ ld -mi386pep --subsystem 10 --entry efi_main --enable-reloc-section --no-insert-
 # These are distinct file allocations only. No service is executed.
 for name in ds rs pm sched vfs memory tty mib vm pfs mfs init; do cp "$esp/kernel" "$esp/$name"; done
 boot() {
+    : > "$out/$1.log"
     cp /usr/share/OVMF/OVMF_VARS_4M.fd "$out/vars.fd"
     qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m "$1" -smp 1 -no-reboot \
         -display none -net none -monitor none -serial "file:$out/$1.log" \
@@ -60,6 +61,14 @@ boot() {
 }
 boot 512 'NATIVE: CR3 STACK BSS HANDOFF OK'
 boot 6144 'NATIVE: CR3 STACK BSS HANDOFF OK'
+. "$src/kmain.inc"
+for ram in 512 6144; do
+    boot "$ram" "NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK"
+    grep -Fxq "NATIVE: KMAIN VM READY" "$out/seen"
+done
+printf "\000" | dd of="$esp/vm" bs=1 count=1 conv=notrunc 2>/dev/null
+boot 512 "NATIVE: PANIC native initial VM boot reservation or image failed"
+if grep -Eq "KMAIN VM READY|VM FIXTURE" "$out/seen"; then exit 1; fi
 rm "$esp/vm"
 boot 256 'NATIVE: ABORT BEFORE EXIT'
 grep -Fxq 'NATIVE: MODULE REJECTED' "$out/seen"

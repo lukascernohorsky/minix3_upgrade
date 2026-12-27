@@ -280,3 +280,28 @@ arch_boot_proc(struct boot_image *ip, struct proc *p)
     if (!configured || amd64_kernel_boot_load_vm(configured,&kinfo,ip,p)!=OK)
         panic("native initial VM boot reservation or image failed");
 }
+
+/* Only the original kernel and the admitted initial VM may participate.
+ * The VM root omits its own writable table alias. Restore the kernel root
+ * before dereferencing p_cr3_v or performing any software page walk. */
+int
+amd64_kernel_boot_switch_vm(int enter)
+{
+    const struct amd64_boot_vm *b=configured;
+    const struct proc *p=proc_addr(VM_PROC_NR);
+    if (!b || b->state!=AMD64_BOOT_VM_READY || (enter!=0 && enter!=1) ||
+        p->p_seg.p_cr3!=b->base || (void *)p->p_seg.p_cr3_v!=b->alias ||
+        p->p_seg.p_cr3_pages!=b->table_pages ||
+        p->p_seg.p_cr3_phys_bits!=b->current.physical_bits)
+        return EINVAL;
+    const struct amd64_native_cr3_request kernel={
+        b->current.base,b->current.base,b->current.base,
+        b->current.base+b->current.pages*PAGE,b->current.physical_bits
+    };
+    const struct amd64_native_cr3_request vm={
+        b->base,b->base,b->base,b->base+b->table_pages*PAGE,b->current.physical_bits
+    };
+    int status=enter ? minix_amd64_cr3_cross(&kernel,&vm) :
+        minix_amd64_cr3_cross(&vm,&kernel);
+    return status==AMD64_NATIVE_CR3_OK ? OK : EFAULT;
+}
