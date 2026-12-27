@@ -47,3 +47,30 @@ zpracování pevných přenosů není úspěch ani při CSW GOOD. INQUIRY a REQU
 SENSE mohou označit nepoužitý konec odpovědi, jsou-li dostupná všechna
 čtená pole. Kratší skutečné URB zůstávají odmítány. Zkoušky pracují s
 napodobeným přenosem a skutečným zdrojovým kódem, nikoliv hardwarem.
+
+Endpoint enumeration now shares the existing architecture-neutral USB2
+configuration and SCSI/BOT class decoder instead of independently walking
+packed descriptors. DDEKit's current server binds one interface and the
+legacy HCD selects configuration index zero/value one and default alternate
+zero. The storage client admits only that exact one-bit claim and a single
+SCSI-transparent BOT bulk IN/OUT pair from the selected default alternate.
+It checks the complete configuration length, nonzero endpoint numbers,
+reserved bits, valid bulk packet sizes and a coherent full/high-speed size
+profile. Endpoint state is invalidated before enumeration; the pair is
+published only after all checks pass. The legacy 128-byte descriptor request
+limit remains: larger configurations fail closed rather than use a prefix.
+The request buffer is zeroed before DDEKit copies it. The actual negotiated
+speed/setup, controller transport and physical hardware remain unqualified;
+this change does not repair the upstream DDEKit claim bitmap creation for
+interface numbers outside its supported range.
+
+Enumerace endpointů sdílí existující dekodér USB2 a SCSI/BOT. DDEKit váže
+jediné rozhraní; stávající HCD vybírá konfiguraci indexu 0/hodnoty 1 a
+výchozí alternativu 0. Klient přijme jen přesné jednobitové označení
+rozhraní a jednu dvojici bulk IN/OUT SCSI transparent BOT ze stejné výchozí
+alternativy. Kontroluje celé deskriptory, čísla endpointů, rezervované bity
+a povolené velikosti paketů. Před enumerací zruší uložené endpointy a
+publikuje dvojici až po všech kontrolách. Dosavadní limit 128 B zůstává;
+delší konfigurace se bezpečně odmítne. Buffer požadavku se nuluje. Skutečná
+rychlost, nastavení řadiče a fyzické přenosy nejsou tímto ověřeny, ani tvorba
+bitové masky ve společném DDEKit serveru mimo podporované rozhraní.

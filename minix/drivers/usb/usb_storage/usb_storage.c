@@ -33,6 +33,7 @@
 #include "urb_helper.h"
 #include "scsi.h"
 #include "storage_limits.h"
+#include "../usb2hcd/usb2.h"
 __CTASSERT(SECTOR_SIZE == USB_STORAGE_SECTOR_SIZE);
 
 
@@ -92,10 +93,7 @@ static void usb_driver_disconnect(struct ddekit_usb_dev *);
 
 /* Simplified enumeration method for endpoint resolution */
 static int mass_storage_get_endpoints(urb_ep_config *, urb_ep_config *);
-static int mass_storage_parse_endpoint(usb_descriptor_t *, urb_ep_config *,
-					urb_ep_config *);
-static int mass_storage_parse_descriptors(char *, unsigned int, urb_ep_config *,
-					urb_ep_config *);
+static int mass_storage_parse_descriptors(const uint8_t *, unsigned int, unsigned int, urb_ep_config *, urb_ep_config *);
 
 
 /*---------------------------*
@@ -1604,6 +1602,15 @@ mass_storage_get_endpoints(urb_ep_config * ep_in, urb_ep_config * ep_out)
 
 	MASS_DEBUG_DUMP;
 
+	/* DDEKit copies the entire buffer, including the request payload. */
+	memset(descriptors, 0, sizeof(descriptors));
+
+	/* No cached pair survives failed or incomplete enumeration. */
+	*ep_in = (urb_ep_config){ .ep_num = URB_INVALID_EP };
+	*ep_out = (urb_ep_config){ .ep_num = URB_INVALID_EP };
+	if (driver_state.cur_periph == NULL || driver_state.cur_periph->dev == NULL)
+		return EXIT_FAILURE;
+
 	/* Initialize EP configuration */
 	ep_conf.ep_num = 0;
 	ep_conf.direction = DDEKIT_USB_IN;
@@ -1636,184 +1643,66 @@ mass_storage_get_endpoints(urb_ep_config * ep_in, urb_ep_config * ep_out)
 		return EXIT_FAILURE;
 
 	/* Check if buffer was supposed to hold more data */
-	if (urb.size < urb.actual_length) {
+	if (urb.size < urb.actual_length || urb.actual_length > sizeof(descriptors)) {
 		MASS_MSG("Too much descriptor data received");
 		return EXIT_FAILURE;
 	}
 
-	return mass_storage_parse_descriptors(urb.data, urb.actual_length,
-						ep_in, ep_out);
+	return mass_storage_parse_descriptors(descriptors, urb.actual_length,
+	    driver_state.cur_periph->interfaces, ep_in, ep_out);
 }
 
-
-/*===========================================================================*
- *    mass_storage_parse_endpoint                                            *
- *===========================================================================*/
-static int
-mass_storage_parse_endpoint(usb_descriptor_t * cur_desc,
-			urb_ep_config * ep_in, urb_ep_config * ep_out)
-{
-	usb_endpoint_descriptor_t * ep_desc;
-
-	urb_ep_config * this_ep;
-
-	MASS_DEBUG_DUMP;
-
-	ep_desc = (usb_endpoint_descriptor_t *)cur_desc;
-
-	/* Only bulk with no other attributes are important */
-	if (UE_BULK == ep_desc->bmAttributes) {
-
-		/* Check for direction */
-		if (UE_DIR_IN == UE_GET_DIR(ep_desc->bEndpointAddress)) {
-
-			this_ep = ep_in;
-			this_ep->direction = DDEKIT_USB_IN;
-
-		} else {
-
-			this_ep = ep_out;
-			this_ep->direction = DDEKIT_USB_OUT;
-		}
-
-		/* Check if it was set before */
-		if (URB_INVALID_EP != this_ep->ep_num) {
-			MASS_MSG("BULK EP already set");
-			return EXIT_FAILURE;
-		}
-
-		/* Assign rest */
-		this_ep->ep_num = UE_GET_ADDR(ep_desc->bEndpointAddress);
-		this_ep->type = DDEKIT_USB_TRANSFER_BLK;
-		this_ep->max_packet_size = UGETW(ep_desc->wMaxPacketSize);
-		this_ep->interval = ep_desc->bInterval;
-	}
-
-	/* EP type other than bulk, is also correct,
-	 * just no parsing is performed */
-	return EXIT_SUCCESS;
-}
 
 /*===========================================================================*
  *    mass_storage_parse_descriptors                                         *
  *===========================================================================*/
 static int
-mass_storage_parse_descriptors(char * desc_buf, unsigned int buf_len,
-				urb_ep_config * ep_in, urb_ep_config * ep_out)
+mass_storage_parse_descriptors(const uint8_t *data, unsigned int length,
+    unsigned int interfaces, urb_ep_config *ep_in, urb_ep_config *ep_out)
 {
-	/* Currently parsed, descriptors */
-	usb_descriptor_t * cur_desc;
-	usb_interface_descriptor_t * ifc_desc;
+	struct usb2_configuration_summary summary;
+	struct usb2_mass_storage_candidate candidate;
+	urb_ep_config input = { .ep_num = URB_INVALID_EP };
+	urb_ep_config output = { .ep_num = URB_INVALID_EP };
+	unsigned int number;
 
-	/* Byte counter for descriptor parsing */
-	unsigned int cur_byte;
-
-	/* Non zero if recently parsed interface is valid for this device */
-	int valid_interface;
-
-	MASS_DEBUG_DUMP;
-
-	/* Parse descriptors to get endpoints */
-	ep_in->ep_num = URB_INVALID_EP;
-	ep_out->ep_num = URB_INVALID_EP;
-	valid_interface = 0;
-	cur_byte = 0;
-
-	while (cur_byte < buf_len) {
-
-		/* Map descriptor to buffer */
-		/* Structure is packed so alignment should not matter */
-		cur_desc = (usb_descriptor_t *)&(desc_buf[cur_byte]);
-
-		/* Check this so we won't be reading
-		 * memory outside the buffer */
-		if ((cur_desc->bLength > 3) &&
-			(cur_byte + cur_desc->bLength <= buf_len)) {
-
-			/* Parse based on descriptor type */
-			switch (cur_desc->bDescriptorType) {
-
-				case UDESC_CONFIG: {
-					if (USB_CONFIG_DESCRIPTOR_SIZE !=
-						cur_desc->bLength) {
-						MASS_MSG("Wrong configuration"
-							" descriptor length");
-						return EXIT_FAILURE;
-					}
-					break;
-				}
-
-				case UDESC_STRING:
-					break;
-
-				case UDESC_INTERFACE: {
-					ifc_desc =
-					 (usb_interface_descriptor_t *)cur_desc;
-
-					if (USB_INTERFACE_DESCRIPTOR_SIZE !=
-						cur_desc->bLength) {
-						MASS_MSG("Wrong interface"
-							" descriptor length");
-						return EXIT_FAILURE;
-					}
-
-					/* Check if following data is meant
-					 * for our interfaces */
-					if ((1 << ifc_desc->bInterfaceNumber) &
-					    driver_state.cur_periph->interfaces)
-						valid_interface = 1;
-					else
-						valid_interface = 0;
-
-					break;
-				}
-
-				case UDESC_ENDPOINT: {
-					if (USB_ENDPOINT_DESCRIPTOR_SIZE !=
-						cur_desc->bLength) {
-						MASS_MSG("Wrong endpoint"
-							" descriptor length");
-						return EXIT_FAILURE;
-					}
-
-					/* Previous interface was,
-					 * what we were looking for */
-					if (valid_interface) {
-						if (EXIT_SUCCESS !=
-						    mass_storage_parse_endpoint(
-						    cur_desc, ep_in, ep_out))
-							return EXIT_FAILURE;
-
-					}
-
-					break;
-				}
-
-				default: {
-					MASS_MSG("Wrong descriptor type");
-					return EXIT_FAILURE;
-				}
-			}
-
-		} else {
-			MASS_MSG("Invalid descriptor length");
-			return EXIT_FAILURE;
-		}
-
-		/* Get next descriptor */
-		cur_byte += cur_desc->bLength;
-	}
-
-	/* Total length should match sum of all descriptors' lengths... */
-	if (cur_byte > buf_len)
+	/* DDEKit add_acl binds exactly one interface and supplies a bitmap.
+	 * The legacy HCD selects configuration index zero, value one, and
+	 * never SET_INTERFACEs an alternate. Never combine endpoints across
+	 * claims, interfaces, configurations or alternate descriptors. */
+	if (ep_in == NULL || ep_out == NULL || ep_in == ep_out)
+		return EXIT_FAILURE;
+	*ep_in = input;
+	*ep_out = output;
+	if (!interfaces || (interfaces & (interfaces - 1U)) ||
+	    usb2_decode_configuration(data, length, &summary) != USB2_OK ||
+	    summary.header.configuration_value != 1)
 		return EXIT_FAILURE;
 
-	/* ...and descriptors should be valid */
-	if ((URB_INVALID_EP == ep_in->ep_num) ||
-		(URB_INVALID_EP == ep_out->ep_num)) {
-		MASS_MSG("Valid bulk endpoints not found");
+	/* Shift the bitmap, not an untrusted descriptor interface number. */
+	for (number = 0; !(interfaces & 1U); ++number)
+		interfaces >>= 1;
+	if (usb2_mass_storage_candidate(data, length, number, 0, &candidate) != USB2_OK)
 		return EXIT_FAILURE;
-	}
 
+	/* The common decoder admits full-speed bulk sizes or 512-byte high
+	 * speed. A single device cannot mix those two speed profiles. The
+	 * controller still owns actual negotiated speed and endpoint setup. */
+	if ((candidate.input.max_packet_size == 512) !=
+	    (candidate.output.max_packet_size == 512))
+		return EXIT_FAILURE;
+
+	input.ep_num = candidate.input.address & 0x0fU;
+	input.direction = DDEKIT_USB_IN;
+	input.type = DDEKIT_USB_TRANSFER_BLK;
+	input.max_packet_size = candidate.input.max_packet_size;
+	input.interval = candidate.input.interval;
+	output.ep_num = candidate.output.address & 0x0fU;
+	output.direction = DDEKIT_USB_OUT;
+	output.type = DDEKIT_USB_TRANSFER_BLK;
+	output.max_packet_size = candidate.output.max_packet_size;
+	output.interval = candidate.output.interval;
+	*ep_in = input;
+	*ep_out = output;
 	return EXIT_SUCCESS;
 }

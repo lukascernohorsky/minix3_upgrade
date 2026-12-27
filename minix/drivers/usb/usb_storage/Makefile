@@ -1,6 +1,9 @@
 # Makefile for Mass Storage driver
 PROG= usb_storage
 SRCS= urb_helper.c bulk.c scsi.c usb_storage.c
+# Reuse the architecture-neutral configuration and SCSI BOT metadata core.
+.PATH: ${.CURDIR}/../usb2hcd
+SRCS+= configuration_descriptor.c mass_storage.c
 
 FILES= ${PROG}.conf
 FILESNAME= ${PROG}

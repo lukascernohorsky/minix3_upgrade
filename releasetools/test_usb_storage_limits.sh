@@ -45,6 +45,14 @@ for fixture in bot bot_adapter; do
     "$work/$fixture" > "$work/$fixture.log" || { cat "$work/$fixture.log"; exit 1; }
     tail -1 "$work/$fixture.log"
 done
+awk '/^mass_storage_(get_endpoints|parse_descriptors)\(/ { active=1; print "static int"; count++ }
+    active {print} active && /^}/ {active=0}
+    END {if(count!=2 || active)exit 1}' "$src/usb_storage.c" > "$work/usb-storage-enum.inc"
+shared=minix/drivers/usb/usb2hcd
+"${CC:-cc}" "$@" -std=c99 -Wall -Wextra -Werror -pedantic -I "$src" -I "$shared" -I "$work" \
+    "$shared/configuration_descriptor.c" "$shared/mass_storage.c" releasetools/test_usb_storage_enum.c -o "$work/enum"
+"$work/enum" > "$work/enum.log" || { cat "$work/enum.log"; exit 1; }
+tail -1 "$work/enum.log"
 case "${USB_STORAGE_TARGET_COMPILE:-0}" in
   0) exit 0 ;;
   1) ;;
@@ -60,21 +68,22 @@ ln -s "$root/sys/sys/stdint.h" "$work/stdint.h"
 for mode in UP SMP; do
     set --
     [ "$mode" = UP ] || set -- -DCONFIG_SMP -DCONFIG_MAX_CPUS=8
-    for unit in scsi bulk usb_storage urb_helper; do
+    for unit in scsi bulk usb_storage urb_helper configuration_descriptor mass_storage; do
+        case "$unit" in configuration_descriptor|mass_storage) dir=$shared;; *) dir=$src;; esac
         "${CC:-cc}" -m32 -std=gnu99 -O2 -fno-builtin -ffreestanding -fno-pie -fno-pic \
             -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 "$@" \
             -I"$work" -Iminix/include -Iinclude -Isys -Iminix \
             -Wall -Wstrict-prototypes -Wmissing-prototypes -Wpointer-arith -Wreturn-type \
             -Wswitch -Wshadow -Wcast-qual -Wwrite-strings -Wextra -Wno-unused-parameter \
             -Wno-sign-compare -Wno-pointer-sign -Wno-unused -Werror \
-            -c "$src/$unit.c" -o "$work/$mode-$unit.o"
+            -c "$dir/$unit.c" -o "$work/$mode-$unit.o"
         readelf -h "$work/$mode-$unit.o" > "$work/elf"
         grep -q 'Class:.*ELF32' "$work/elf"
         grep -q 'Machine:.*Intel 80386' "$work/elf"
     done
     ld -m elf_i386 -r "$work/$mode-"*.o -o "$work/$mode.o"
     nm -u "$work/$mode.o" > "$work/imports"
-    if grep -Eq '[[:space:]](check_csw|create_scsi_cmd|check_read_capacity_reply|init_cbw|init_csw|blocking_urb_submit)$' "$work/imports"; then
+    if grep -Eq '[[:space:]](check_csw|create_scsi_cmd|check_read_capacity_reply|init_cbw|init_csw|blocking_urb_submit|usb2_[[:alnum:]_]+)$' "$work/imports"; then
         echo "Unresolved USB storage internal symbols" >&2; exit 1
     fi
     echo "USB storage actual i386 $mode ELF32 service object link passed"

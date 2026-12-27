@@ -247,3 +247,10 @@ skutečné délce přenosu. Neúplný pevný přenos nesmí být úspěšný; od
 alokovanou délkou zachovávají význam platného prefixu a residue. Kratší
 skutečné URB stávající transport nadále odmítá. Hostitelské/UBSan testy a
 sestavení objektů i386 neprokazují fyzický USB boot či podporu řadiče.
+
+Enumerace starší USB storage služby sdílí skutečný dekodér USB2/BOT:
+přesně jedno rozhraní, výchozí alternativa, celá konfigurace, platné bulk
+endpointy a velikosti paketů, společné zveřejnění dvojice až po kontrole.
+Dosavadní limit 128 B zůstává; neúplná konfigurace a selhání požadavku
+zanechají oba endpointy neplatné. Napodobený řídicí přenos a sestavení i386
+nenahrazují fyzický test USB bootu ani řadiče.

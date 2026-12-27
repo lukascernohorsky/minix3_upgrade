@@ -258,3 +258,10 @@ cannot report success; allocation-length replies retain valid padded
 prefix/residue semantics. The existing transport still rejects short actual
 URBs. Host/UBSan and full i386 service object checks do not qualify physical
 USB boot or native USB controller support.
+
+Legacy USB storage enumeration shares the actual USB2 descriptor/BOT
+metadata core: exact single-interface claim, default alternate, complete
+configuration, valid bulk endpoints and packet sizes, and atomic publication.
+The existing 128-byte request limit remains; truncated configurations and
+failed requests leave both endpoints invalid. The mock control transfer and
+strict i386 source build are not a physical USB boot or controller test.
