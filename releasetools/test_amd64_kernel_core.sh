@@ -34,6 +34,6 @@ ld -m elf_x86_64 -r "$work"/*.o -o "$work/core.rel"
 nm -u "$work/core.rel"
 nm --defined-only "$work/core.rel" | grep -E ' T (__k_unpaged_)?kmain$'
 compile releasetools/amd64_proc_init.c "$work/test.o"
-cc -no-pie -Wl,--gc-sections "$work/test.o" "$work/proc.o" "$work/table.o" "$work/cpulocals.o" "$work/process.o" -o "$work/check"
+cc -no-pie -Wl,--gc-sections,--wrap=enqueue "$work/do_exec.o" "$work/test.o" "$work/proc.o" "$work/table.o" "$work/cpulocals.o" "$work/process.o" -o "$work/check"
 "$work/check"
-echo "PASS: proc_init, slot ownership and 64-bit IPC secondary return"
+echo "PASS: proc_init, slot ownership and 64-bit IPC secondary return and exec registers"

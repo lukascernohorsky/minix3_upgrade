@@ -4,14 +4,13 @@
 
 static union fpu_state_u images[NR_PROCS];
 
-void
-arch_proc_reset(struct proc *rp)
+static void
+reset_frame(struct proc *rp, union fpu_state_u *image)
 {
     memset(&rp->p_reg, 0, sizeof(rp->p_reg));
     memset(&rp->p_seg, 0, sizeof(rp->p_seg));
     rp->p_misc_flags &= ~MF_FPU_INITIALIZED;
     if (rp->p_nr >= 0) {
-        union fpu_state_u *image = &images[rp->p_nr];
         memset(image, 0, sizeof(*image));
         image->xfp_regs.fp_control = 0x37f;
         image->xfp_regs.fp_mxcsr = 0x1f80;
@@ -28,7 +27,32 @@ arch_proc_reset(struct proc *rp)
 }
 
 void
+arch_proc_reset(struct proc *rp)
+{
+    reset_frame(rp, rp->p_nr < 0 ? NULL : &images[rp->p_nr]);
+}
+
+void
 arch_set_secondary_ipc_return(struct proc *rp, vir_bytes value)
 {
     rp->p_reg.bx = value;
+}
+
+void
+arch_proc_init(struct proc *rp, vir_bytes ip, vir_bytes sp, vir_bytes ps,
+    char *name)
+{
+    /* VM has already installed the new address space. Preserve its root.
+     * crt0.S passes RBX as ps_strings and RDX as the loader cleanup hook. */
+    phys_bytes root = rp->p_seg.p_cr3;
+    uint64_t *mapping = rp->p_seg.p_cr3_v;
+    /* Live update can swap the original slot images. */
+    reset_frame(rp, rp->p_seg.fpu_state);
+    rp->p_seg.p_cr3 = root;
+    rp->p_seg.p_cr3_v = mapping;
+    rp->p_reg.pc = ip;
+    rp->p_reg.sp = sp;
+    rp->p_reg.bx = ps;
+    strncpy(rp->p_name, name, sizeof(rp->p_name)-1);
+    rp->p_name[sizeof(rp->p_name)-1] = 0;
 }

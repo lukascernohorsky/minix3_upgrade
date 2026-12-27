@@ -1,6 +1,17 @@
 /* Host execution of the freestanding kernel's table initializer. */
-#include "kernel/kernel.h"
+#include "kernel/system.h"
+#include <string.h>
 #include "native_cpu_tables.h"
+
+/* Only emulate the caller name copy. The test target remains stopped. */
+int data_copy(endpoint_t from, vir_bytes src, endpoint_t to, vir_bytes dst, size_t n)
+{
+    if (to != KERNEL || n != PROC_NAME_LEN-1) __builtin_trap();
+    memcpy((void *)dst, (void *)src, n);
+    return OK;
+}
+void panic(const char *fmt, ...) { __builtin_trap(); }
+void __wrap_enqueue(struct proc *rp) { __builtin_trap(); }
 
 int main(void)
 {
@@ -22,6 +33,26 @@ int main(void)
             if (proc_addr(j)->p_seg.fpu_state == f) return 4;
         arch_set_secondary_ipc_return(rp, 0x123456789ULL);
         if (rp->p_reg.bx != 0x123456789ULL) return 5;
+        rp->p_seg.p_cr3 = 0x100001000ULL;
+        rp->p_seg.p_cr3_v = (uint64_t *)0x100003000ULL;
+        rp->p_seg.fs_base = 0x4000;
+        rp->p_reg.dx = 1;
+        char name[PROC_NAME_LEN] = "init";
+        message m = { 0 };
+        rp->p_rts_flags = RTS_RECEIVING | RTS_PROC_STOP;
+        m.m_lsys_krn_sys_exec.endpt = rp->p_endpoint;
+        m.m_lsys_krn_sys_exec.name = (vir_bytes)name;
+        m.m_lsys_krn_sys_exec.ip = 1ULL << 47;
+        m.m_lsys_krn_sys_exec.stack = 0x200000010ULL;
+        m.m_lsys_krn_sys_exec.ps_str = 0x300000020ULL;
+        if (do_exec(rp, &m) != EINVAL || !RTS_ISSET(rp, RTS_RECEIVING)) return 8;
+        m.m_lsys_krn_sys_exec.ip = 0x100000001ULL;
+        if (do_exec(rp, &m) != OK || RTS_ISSET(rp, RTS_RECEIVING) ||
+            strcmp(rp->p_name, name)) return 9;
+        if (rp->p_reg.pc != 0x100000001ULL || rp->p_reg.sp != 0x200000010ULL ||
+            rp->p_reg.bx != 0x300000020ULL || rp->p_reg.dx || rp->p_seg.fs_base ||
+            rp->p_seg.p_cr3 != 0x100001000ULL || rp->p_seg.fpu_state != f ||
+            rp->p_seg.p_cr3_v != (uint64_t *)0x100003000ULL) return 7;
     }
     for (int i = 0; i < NR_SYS_PROCS; i++)
         if (priv_addr(i)->s_id != i || priv_addr(i)->s_proc_nr != NONE) return 6;

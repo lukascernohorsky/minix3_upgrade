@@ -223,7 +223,11 @@ void do_ser_debug(void);
 int arch_get_params(char *parm, int max);
 void memory_init(void);
 void mem_clear_mapcache(void);
+#if defined(__x86_64__) && defined(__LP64__)
+void arch_proc_init(struct proc *, vir_bytes, vir_bytes, vir_bytes, char *);
+#else
 void arch_proc_init(struct proc *pr, u32_t, u32_t, u32_t, char *);
+#endif
 int arch_do_vmctl(message *m_ptr, struct proc *p);
 int vm_contiguous(const struct proc *targetproc, vir_bytes vir_buf,
 	size_t count);
