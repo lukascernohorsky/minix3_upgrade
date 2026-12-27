@@ -87,7 +87,12 @@ void arch_init(void)
 void test_trap(uint64_t cookie, const uint64_t *frame)
 {
     const struct proc *p=proc_addr(VM_PROC_NR);
-    if (cookie!=0x564d || frame[1]!=AMD64_NATIVE_UCODE ||
+    if (cookie!=0x564d) {
+        direct_print("NATIVE: VM CHECK FAILED 0x");
+        for (int i=28;i>=0;i-=4) direct_print_char("0123456789abcdef"[(cookie>>i)&15]);
+        panic("VM qualification");
+    }
+    if (frame[1]!=AMD64_NATIVE_UCODE ||
         frame[4]!=AMD64_NATIVE_UDATA || frame[3]!=p->p_reg.sp ||
         frame[0]<=p->p_reg.pc || frame[0]>=p->p_reg.pc+4096 ||
         root()!=p->p_seg.p_cr3 || amd64_kernel_boot_switch_vm(0)!=OK ||

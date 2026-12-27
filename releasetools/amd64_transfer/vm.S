@@ -30,7 +30,9 @@ _start:
     call vm_check
     movq %r12,%rsp
     testl %eax,%eax
-    jne fail
+    jz 1f
+    int $0xf4
+1:
     movq value(%rip),%rax
     movq %rax,zero(%rip)
     movq zero(%rip),%rax

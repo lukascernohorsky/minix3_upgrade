@@ -61,8 +61,9 @@ int vm_check(void)
     if (sys_physcopy(NONE,rs->vm_boot->start_addr+rs->vm_boot->len-1,
             SELF,(vir_bytes)&service,2,0)!=EPERM ||
         sys_physcopy(NONE,pdbr,SELF,(vir_bytes)&service,8,0)!=EPERM) return 13;
-    if (pt_prepare_service(rs,loaded,64,&service)!=OK ||
-        service.image.pc!=0x20000000 || service.image.page_count!=19 ||
+    int result=pt_prepare_service(rs,loaded,64,&service);
+    if (result!=OK) return 0x10000 | (result&65535);
+    if (service.image.pc!=0x20000000 || service.image.page_count!=19 ||
         pt_checkrange(pt,service.image.pc,1,1)!=EACCES ||
         !pt_writable(rs,service.sp) || !pt_writable(rs,service.ps_strings))
         return 14;
@@ -82,6 +83,10 @@ int vm_check(void)
 
 /* Retry delays require a clock service which is not running yet. */
 int tickdelay(clock_t ticks) { __builtin_trap(); }
-void panic(const char *msg, ...) { __builtin_trap(); }
+void panic(const char *msg, ...)
+{
+    __asm__ volatile ("int $0xf4" :: "a"(0x20000) : "memory");
+    __builtin_trap();
+}
 void __assert13(const char *file, int line, const char *fn, const char *expr)
 { __builtin_trap(); }
