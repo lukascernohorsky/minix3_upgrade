@@ -44,6 +44,7 @@ release_table(void *opaque, const struct vm_pt64_page *page)
         active--;
     }
 }
+int main(void);
 int
 main(void)
 {
