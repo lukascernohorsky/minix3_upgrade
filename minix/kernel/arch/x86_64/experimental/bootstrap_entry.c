@@ -9,7 +9,13 @@
 #ifdef MINIX_NATIVE_TSS_SMOKE
 #include "native_cpu_tables.h"
 #ifdef MINIX_NATIVE_USER_SMOKE
+#ifdef MINIX_BOOT_PAIR
+extern void minix_amd64_user_entry_noerr(void) __attribute__((visibility("hidden")));
+void boot_pair_prepare(uintptr_t, uintptr_t, uintptr_t, unsigned);
+_Noreturn void boot_pair_start(uintptr_t);
+#else
 #include "user_entry.h"
+#endif
 #endif
 #include <string.h>
 #endif
@@ -119,10 +125,16 @@ prepare_native_cpu_tables(uint64_t area
         minix_amd64_native_interrupt_gate(&idt[SMOKE_LOCAL_VECTOR],
             (uintptr_t)&smoke_local_interrupt, 0, 0, 0) != 0
 #ifdef MINIX_NATIVE_USER_SMOKE
+#ifdef MINIX_BOOT_PAIR
+        || minix_amd64_native_interrupt_gate(&idt[0xf4],
+            (uintptr_t)&minix_amd64_user_entry_noerr, 0, 3, 0) != 0
+#else
         || minix_amd64_native_interrupt_gate(&idt[SMOKE_USER_VECTOR_FIRST],
             (uintptr_t)&smoke_user_first, 0, 3, 0) != 0
         || minix_amd64_native_interrupt_gate(&idt[SMOKE_USER_VECTOR_SECOND],
             (uintptr_t)&smoke_user_second, 0, 3, 0) != 0
+#endif
+
 #endif
         )
         return -1;
@@ -256,6 +268,7 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     }
     if (serial_marker("NATIVE BOOT MEMORY PLAN") != 0)
         halt();
+#ifndef MINIX_BOOT_PAIR
     uint64_t user_code = layout.data_end - 3 * SMOKE_PAGE_SIZE;
     uint64_t user_stack_top = layout.data_end - SMOKE_PAGE_SIZE;
     uint64_t user_start = (uintptr_t)smoke_user_start;
@@ -274,6 +287,7 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     memset((void *)(uintptr_t)user_code, 0, 3 * SMOKE_PAGE_SIZE);
     for (uint64_t i = 0; i < user_end - user_start; ++i)
         ((volatile unsigned char *)(uintptr_t)user_code)[i] = smoke_user_start[i];
+#endif
 #endif
     struct smoke_tables tables = {
         (void *)(uintptr_t)layout.table_base, 0
@@ -298,6 +312,21 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         ) != 0)
         halt();
 #ifdef MINIX_NATIVE_USER_SMOKE
+#ifdef MINIX_BOOT_PAIR
+    uint64_t *alternate = tables.base + SMOKE_TABLE_PAGES/2 * AMD64_BOOTSTRAP_ENTRIES_PER_TABLE;
+    struct smoke_tables peer = { alternate, 0 };
+    if (smoke_build_tables(&peer, info->code_base, info->data_base,
+        SMOKE_CPU_NATIVE_TSS_RW) != 0)
+        halt();
+    for (unsigned i = 0; i < 6; i++) {
+        uint64_t page = layout.data_end - (6-i)*SMOKE_PAGE_SIZE;
+        if (!!(smoke_leaf(&tables, page) & AMD64_BOOTSTRAP_PTE_USER) != (i < 2) ||
+            !!(smoke_leaf(&peer, page) & AMD64_BOOTSTRAP_PTE_USER) != (i == 2 || i == 3))
+            halt();
+    }
+    boot_pair_prepare(layout.data_end, layout.table_base, (uintptr_t)alternate,
+        cpu.physical_bits);
+#else
     /* Both roots are reserved in the same owned arena. Share the immutable
      * lower-level tables only for this isolated switch/return exercise. */
     if (tables.used >= SMOKE_TABLE_PAGES)
@@ -305,6 +334,8 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     uint64_t *alternate = tables.base + tables.used * AMD64_BOOTSTRAP_ENTRIES_PER_TABLE;
     for (size_t i = 0; i < AMD64_BOOTSTRAP_ENTRIES_PER_TABLE; ++i)
         alternate[i] = tables.base[i];
+#endif
+
 #endif
     if (activate_private(&tables) != 0)
         halt();
@@ -355,10 +386,17 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
 #endif
     (void)serial_marker("TSS INTERRUPT RETURN");
 #ifdef MINIX_NATIVE_USER_SMOKE
+#ifdef MINIX_BOOT_PAIR
+    if (serial_marker("TWO PRIVATE USER ROOTS") != 0)
+        halt();
+    boot_pair_start(layout.data_end);
+#else
     if (smoke_enter_user(user_code, user_stack_top, layout.data_end,
         user_code + (first - user_start), user_code + (second - user_start)) != 0)
         halt();
     (void)serial_marker("CPL3 TSS STACK AND IRETQ RETURN");
+#endif
+
 #endif
 #else
     (void)serial_marker("GDT IDT AND LOCAL INTERRUPT RETURN");

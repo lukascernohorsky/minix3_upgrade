@@ -97,3 +97,11 @@ jobs:
       - name: Prove CPL3 entry, TSS RSP0 stack switch and IRETQ in an isolated EFI guest
         shell: sh
         run: sh releasetools/test_amd64_efi_smoke.sh --qemu-native-user
+      - name: Boot two AMD64 address spaces and run echo through the console
+        shell: sh
+        run: PAIR_OUT="$RUNNER_TEMP/pair" sh releasetools/test_amd64_efi_smoke.sh --qemu-pair
+      - uses: actions/upload-artifact@v4
+        with:
+          name: amd64-experimental-efi-pair
+          path: ${{ runner.temp }}/pair
+          if-no-files-found: error

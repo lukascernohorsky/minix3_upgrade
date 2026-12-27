@@ -7,7 +7,8 @@ amd64_bootstrap_owned_leaf(const struct amd64_bootstrap_owned_layout *layout,
 {
     if (address == code
 #ifdef MINIX_NATIVE_USER_SMOKE
-        || address == code + AMD64_BOOTSTRAP_PAGE_SIZE
+        || (address > code && address-code < AMD64_BOOTSTRAP_CODE_PAGES*AMD64_BOOTSTRAP_PAGE_SIZE &&
+            (address-code) % AMD64_BOOTSTRAP_PAGE_SIZE == 0)
 #endif
         )
         return amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RX);
