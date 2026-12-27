@@ -40,6 +40,15 @@ struct amd64_kernel_root_span {
  * VM message to register a physical/virtual address pair. */
 int amd64_kernel_admit_root(struct proc *, const struct amd64_kernel_root *,
     const struct amd64_kernel_root_span *, size_t, unsigned char *, size_t);
+/* Trusted kernel-only snapshot of a serialized inactive root. User leaves
+ * are reported in VA order, never supervisor mappings or table frames.
+ * Scratch and output must be stable, disjoint kernel-owned storage. */
+struct amd64_kernel_user_leaf {
+    uint64_t va, phys;
+    unsigned prot;
+};
+int amd64_kernel_snapshot_user(const struct amd64_kernel_root *,
+    unsigned char *, size_t, struct amd64_kernel_user_leaf *, size_t, size_t *);
 int amd64_kernel_vm_flush_request(const struct proc *, const struct proc *,
     struct amd64_native_cr3_request *);
 /* Initial kernel-only boot alias access. No user/VM pointer accepted.

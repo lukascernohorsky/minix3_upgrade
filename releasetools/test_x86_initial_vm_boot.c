@@ -157,6 +157,28 @@ main(void)
         target.p_reg.pc==UTEXT+4 && !boot.writable &&
         RTS_ISSET(&target,RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_PROC_STOP) &&
         boot.next_payload==19 && switch_calls==1+2*boot.next_payload);
+    /* The future native VM transfer consumes logical leaves, not table
+     * frames. Exercise the actual kernel walker on the fully built,
+     * inactive VM root, including its supervisor mappings. */
+    const struct amd64_kernel_root full={target.p_seg.p_cr3,
+        target.p_seg.p_cr3_v,target.p_seg.p_cr3_pages,target.p_seg.p_cr3_phys_bits};
+    static unsigned char snapshot_seen[TABLES];
+    static struct amd64_kernel_user_leaf snapshot[32];
+    size_t snapshot_count=0;
+    CHECK(amd64_kernel_snapshot_user(&full,snapshot_seen,sizeof(snapshot_seen),
+        snapshot,__arraycount(snapshot),&snapshot_count)==OK &&
+        snapshot_count==boot.next_payload);
+    for (size_t i=0;i<snapshot_count;++i) {
+        CHECK(snapshot[i].va<AMD64_BOOTSTRAP_LOW_END &&
+            (snapshot[i].prot&AMD64_ROOT_USER) && (!i || snapshot[i-1].va<snapshot[i].va));
+        CHECK(vm_pt64_lookup(&workspace.arena.pt.pt_tree,snapshot[i].va,&old)==VM_PT64_OK &&
+            old.phys==snapshot[i].phys && old.prot==snapshot[i].prot);
+    }
+    const struct amd64_kernel_user_leaf first=snapshot[0];
+    snapshot_count=77;
+    CHECK(amd64_kernel_snapshot_user(&full,snapshot_seen,sizeof(snapshot_seen),
+        snapshot,1,&snapshot_count)==ENOMEM && snapshot_count==77 &&
+        snapshot[0].va==first.va && snapshot[0].phys==first.phys && snapshot[0].prot==first.prot);
     phys_bytes phys;
     uint64_t entry;
     CHECK(vm_pt64_lookup(&workspace.arena.pt.pt_tree,KTEXT,&old)==VM_PT64_OK &&

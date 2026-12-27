@@ -92,6 +92,8 @@ struct admission {
     size_t count;
     unsigned char *seen;
     size_t matched;
+    struct amd64_kernel_user_leaf *capture;
+    size_t capture_capacity, captured;
 };
 
 /* Four bounded levels; seen prevents cycles AND cross-branch table aliases.
@@ -119,6 +121,18 @@ admit_table(struct admission *a, uint64_t frame, unsigned depth,
         } else {
             if (!valid_leaf(a->r,e,va,prot) ||
                 effective(AMD64_ROOT_WRITE|AMD64_ROOT_EXEC|AMD64_ROOT_USER,e)!=prot) return EFAULT;
+            if (!a->spans) {
+                if (a->matched==AMD64_ROOT_MAX_LEAVES) return E2BIG;
+                ++a->matched;
+                if (prot&AMD64_ROOT_USER) {
+                    if (!va) return EFAULT;
+                    if (a->captured==a->capture_capacity) return ENOMEM;
+                    if (a->capture) a->capture[a->captured]=
+                        (struct amd64_kernel_user_leaf){va,e&mask,prot};
+                    ++a->captured;
+                }
+                continue;
+            }
             size_t j;
             for (j=0;j<a->count;++j) {
                 const struct amd64_kernel_root_span *s=&a->spans[j];
@@ -208,6 +222,48 @@ amd64_kernel_admit_root(struct proc *p, const struct amd64_kernel_root *r,
     p->p_seg.p_cr3_v=r->words;
     p->p_seg.p_cr3_pages=r->pages;
     p->p_seg.p_cr3_phys_bits=r->physical_bits;
+    return OK;
+}
+
+/* This interface is for trusted, inactive construction/admission and
+ * future kernel-coordinated migration only. It is not a VMCTL and never
+ * exports raw table pointers. Count/validate first, then emit the same
+ * immutable tree; publish the count only after the complete walk. */
+int
+amd64_kernel_snapshot_user(const struct amd64_kernel_root *r,
+    unsigned char *seen, size_t seen_bytes, struct amd64_kernel_user_leaf *out,
+    size_t capacity, size_t *count)
+{
+    if (!geometry(r) || !seen || seen_bytes<r->pages || !out || !count ||
+        !capacity || capacity>AMD64_ROOT_MAX_LEAVES)
+        return EINVAL;
+    struct { uintptr_t base; size_t bytes; } objects[]={
+        {(uintptr_t)r,sizeof(*r)},
+        {(uintptr_t)r->words,r->pages*PAGE},
+        {(uintptr_t)seen,r->pages},
+        {(uintptr_t)out,capacity*sizeof(*out)},
+        {(uintptr_t)count,sizeof(*count)}
+    };
+    for (size_t i=0;i<__arraycount(objects);++i) {
+        if (!interval(objects[i].base,objects[i].bytes)) return EINVAL;
+        for (size_t j=0;j<i;++j)
+            if (overlap(objects[i].base,objects[i].bytes,
+                objects[j].base,objects[j].bytes)) return EINVAL;
+    }
+    for (size_t i=0;i<r->pages;++i) seen[i]=0;
+    struct admission a={.r=r,.seen=seen,.capture_capacity=capacity};
+    int status=admit_table(&a,r->base,0,0,
+        AMD64_ROOT_WRITE|AMD64_ROOT_EXEC|AMD64_ROOT_USER);
+    if (status!=OK) return status;
+    const size_t leaves=a.captured,total=a.matched;
+    for (size_t i=0;i<r->pages;++i) seen[i]=0;
+    a.capture=out;
+    a.captured=a.matched=0;
+    status=admit_table(&a,r->base,0,0,
+        AMD64_ROOT_WRITE|AMD64_ROOT_EXEC|AMD64_ROOT_USER);
+    if (status!=OK) return status;
+    if (a.captured!=leaves || a.matched!=total) return EFAULT;
+    *count=leaves;
     return OK;
 }
 

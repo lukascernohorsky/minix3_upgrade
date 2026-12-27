@@ -446,6 +446,7 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
 {
     static struct amd64_kernel_root_span manifest[AMD64_ADMISSION_MAX_SPANS];
     static struct vm_pt64_user_page user[PT64_BOOT_BIND_PAGES];
+    static struct amd64_kernel_user_leaf snapshot[PT64_BOOT_BIND_PAGES];
     static struct vm_pt64_undo undo[PT64_BOOT_BIND_PAGES*VM_PT64_UNDO_PER_PAGE];
     static struct vm_pt64_page allocated[PT64_BOOT_BIND_PAGES*VM_PT64_ALLOC_PER_PAGE];
     const struct vm_pt64_workspace space={undo,__arraycount(undo),
@@ -543,6 +544,14 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
     }
     const struct amd64_kernel_root root={
         a->base,a->words,a->pages,b->current.physical_bits};
+    size_t captured;
+    r=amd64_kernel_snapshot_user(&root,w->seen,sizeof(w->seen),snapshot,
+        __arraycount(snapshot),&captured);
+    if (r!=OK) goto discard;
+    if (captured!=n) { r=EFAULT; goto discard; }
+    for (size_t i=0;i<n;++i)
+        if (snapshot[i].va!=user[i].va || snapshot[i].phys!=user[i].phys ||
+            snapshot[i].prot!=user[i].prot) { r=EFAULT; goto discard; }
     r=amd64_kernel_admit_root(p,&root,manifest,count,w->seen,sizeof(w->seen));
     if (r!=OK) goto discard;
     b->next_payload+=SERVICE_TABLES;

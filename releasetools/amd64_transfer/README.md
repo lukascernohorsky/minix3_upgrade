@@ -245,3 +245,17 @@ replacement, active live update and table-ownership migration still need
 implementation. The actual strict host ELF64 final link is expected to
 have only `pt_ptmap` unresolved, but the general dynamic `pt_bind`
 semantics and a full native VM executable are still pending.
+
+### Kernel-owned logical snapshot for native VM handoff
+
+The kernel can now derive an ordered user-leaf manifest from its own
+trusted inactive root, including when that root also has supervisor
+mappings. The common bounded tree walker validates the complete table
+hierarchy and effective permissions before emitting ordinary user leaves;
+no raw table alias, supervisor mapping, or new external VMCTL is exposed.
+Boot-service construction compares this independent kernel snapshot with
+the VM's declared canonical user list before admission. The actual first
+VM host fixture checks every emitted leaf against the built tree and
+verifies bounded-capacity failure. This is a prerequisite for replacing
+legacy `pt_ptmap`, not implementation of active VM live-update handoff;
+that still requires a generation-bound ownership/transfer protocol.

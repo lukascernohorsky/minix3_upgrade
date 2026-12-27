@@ -57,4 +57,5 @@ if [ "$native_archive" = no ]; then
     echo "PASS: actual trusted pre-entry normalization, guarded boot parameter handoff, first VM construction and one-shot entry"
     echo 'PASS: actual normalized memory carve, duplicate alias and protected pages refusal, supervisor permission proof, current-root precheck and failed retirement quarantine'
     echo 'PASS: actual first VM ELF64 boot module, root/PC/SP/startup frame, unique payload alias retirement, inhibited publication'
+    echo 'PASS: actual inactive kernel-owned user leaf manifest, ordered payloads and bounded capacity'
 fi
