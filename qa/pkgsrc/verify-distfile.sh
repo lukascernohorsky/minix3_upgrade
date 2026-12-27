@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 [ "$#" -eq 2 ] || exit 2
-case "$1" in libai|agent|ide) ;; *) exit 2;; esac
+case "$1" in libai|agent|ide|bitkeeper) ;; *) exit 2;; esac
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 f=$2; n=${f##*/}; meta=$here/overlay/devel/$1/distinfo
 [ -f "$f" ] && [ -f "$meta" ] || exit 1

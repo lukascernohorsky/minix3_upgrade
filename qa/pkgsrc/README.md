@@ -21,9 +21,9 @@ The selected upstream pkgsrc snapshot is [pkgsrc-2026Q4](https://github.com/NetB
 | `devel/libai` | local recipe, exact 29-file install inventory, buildlink | pending native MINIX/pkgsrc |
 | `devel/agent` | local recipe, uses exact libai; 4-file inventory | pending native MINIX/pkgsrc |
 | `devel/ide` | local recipe, AI optional default off; 46-file inventory; candidate Minix configure patch | pending native MINIX/pkgsrc and Tk display |
-| `devel/bitkeeper` | review-only `Makefile.in`, pinned core archive expected | blocked: real archive/digest, native PLIST and source license inventory needed |
+| `devel/bitkeeper` | review-only `Makefile.in`, pinned core archive and measured distinfo | blocked: native PLIST and source license inventory needed |
 
-BitKeeper #303 uses `make dist-core` on the exact source to produce `bitkeeper-f8b8fb561873-core.tar.gz`; there is no verified copy in this candidate. The template enforces native system OpenSSL 3, Tcl, compression tools and the existing staging installation; it cannot be enabled before actual distinfo, PLIST and dependency/license review. No placeholder digest, dynamic PLIST or omitted test can turn the aggregate green.
+BitKeeper #303 uses `make dist-core` on the exact source to produce `bitkeeper-f8b8fb561873-core.tar.gz`; actual archive produced twice from the exact committed tree, byte-identical (9,312,296 bytes), SHA-256 `94306315f779fc2735aacb74d98cd75044b2a7fd5dad734f7c0958a2fa2fbe77`; the measured distinfo is checked by `verify-distfile.sh bitkeeper ARCHIVE`. The template enforces native system OpenSSL 3, Tcl, compression tools and the existing staging installation; it cannot be enabled before native PLIST and dependency/license review. No placeholder digest, dynamic PLIST or omitted test can turn the aggregate green.
 
 ## Native build and installation
 

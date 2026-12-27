@@ -13,7 +13,7 @@ Upstream pkgsrc je připnut na [2026Q4](https://github.com/NetBSD/pkgsrc/tree/b2
 | libai | Recept, přesný seznam 29 instalovaných souborů a buildlink; nativní test čeká. |
 | Agent | Recept navázaný na libai, 4 soubory; nativní test čeká. |
 | IDE | Recept s volitelným AI vypnutým ve výchozím stavu, 46 souborů; doplněna kandidátní podpora Minix v konfiguraci. Čeká nativní C/Tk a GUI. |
-| BitKeeper | Návrh receptu CLI; chybí skutečný dist-core archiv, ověřený distinfo, nativní PLIST a kontrola licencí závislostí. |
+| BitKeeper | Návrh receptu CLI; skutečný dist-core archiv a distinfo ověřeny; chybí nativní PLIST a kontrola licencí závislostí. |
 
 Připrav zdrojové archivy z přesných commitů `source-lock.tsv` příkazem `sh make-distfile.sh COMPONENT CHECKOUT DISTDIR`; ověř jejich skutečné BLAKE2s, SHA-512 a velikost. Nepoužívej neověřené zdroje, nevypínej checksum. Připrav offline snapshot pkgsrc a jeho závislosti; vlož je na čtecí médium do jednorázového MINIX guestu bez síťové karty. Nativně bootstrapuj pkgsrc, použij `/usr/pkg`, doplň překryv `sh install-overlay.sh /usr/pkgsrc` (nepřepisuje existující balíčky).
 
@@ -25,4 +25,6 @@ Dosavadní důkaz: hostitelské Linux sestavení z přesně připnutých tří a
 
 První [běh 52161127212](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52161127212) ověřil přesný obraz #123, ale ponechal výchozí obrazovou konzoli; sériové přihlášení proto vypršelo. Testovací spouštěč je opraven. V [opraveném běhu 52162122808](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52162122808) skutečný MINIX i386 bez síťové karty nabootoval, přihlásil root, ověřil kořenový SATA disk a zůstal funkční. `pkg_add`, `pkg_info` a `pkg_delete` jsou v `/usr/sbin`. Nativní Clang 3.6 odmítá `-std=c17`; `bmake`, `pkg-config`, `tclsh` v PATH chybí. Verze curl/OpenSSL/Tcl/Tk zatím nelze ověřit bez pkg-config; není to důkaz, že všechny samotné knihovny chybí. Nativní kontrola správně skončila neúspěchem kvůli předpokladům, nikoli chybou balíčků. [Záznam testu](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52162122808/artifacts/17995839885).
 
-Další etapa: nativní bootstrap pkgsrc/bmake a pkg-config, moderní C17 toolchain pro i386 bez snížení požadovaného standardu, ověřené offline závislosti a Tcl/Tk/X11. Poté vytvořit skutečný BitKeeper dist-core/PLIST, zkompilovat a nainstalovat i odinstalovat všechny čtyři balíčky; GUI a IDE s/bez AI kvalifikovat zvlášť. Master a paralelní AMD64 se nemění.
+Další etapa: nativní bootstrap pkgsrc/bmake a pkg-config, moderní C17 toolchain pro i386 bez snížení požadovaného standardu, ověřené offline závislosti a Tcl/Tk/X11. Poté vytvořit nativní BitKeeper PLIST, zkompilovat a nainstalovat i odinstalovat všechny čtyři balíčky; GUI a IDE s/bez AI kvalifikovat zvlášť. Master a paralelní AMD64 se nemění.
+
+BitKeeper #303: skutečný archiv `bitkeeper-f8b8fb561873-core.tar.gz` vznikl dvakrát z přesného commitu; oba výstupy jsou shodné (9 312 296 bajtů). SHA-256: `94306315f779fc2735aacb74d98cd75044b2a7fd5dad734f7c0958a2fa2fbe77`. Ověření: `sh verify-distfile.sh bitkeeper ARCHIVE`. Recept zůstává deaktivovaný, dokud nebude ověřen nativní PLIST a licence.
