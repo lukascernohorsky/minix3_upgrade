@@ -820,3 +820,53 @@ zavaděč ELF64 a `arch_boot_proc`; zábrany plánování zůstávají aktivní.
 zavaděče, linker rozložení kernelu, trvalé mapování tabulek mezi změnami CR3
 a aktivní propojení plánovače a VMCTL. Nejde o potvrzený fyzický boot ani spuštění
 první uživatelské služby.
+
+### Nativní zavaděč firmwaru a rozložení AMD64 kernelu (vývoj)
+
+Linker skript AMD64 definuje adresní okno kernelu od
+`0xffffffff80000000`, samostatné stránkově zarovnané segmenty RX, R a RW
+PT_LOAD a skutečný vstupní symbol kernelu. Graf používá paměťový model
+kernelu, zakazuje red zone, PIC/PIE a SIMD v jeho kódu a vyžaduje 4KiB
+zarovnání segmentů. Úplné linkování kernelu zůstává uzavřeno.
+
+Producent nativního zavaděče je oddělený od i386 EFI Multiboot a
+samostatného diagnostického payloadu EFI. `native_loader.c` kontroluje
+slinkovaný ELF64 (rozsahy, oprávnění a vstup segmentů, bez překryvu stránek
+nebo zapisovatelného spustitelného segmentu), kopíruje skutečná data do
+vlastněné alokace a nuluje BSS a výplň stránek. Vytváří soukromý čtyřúrovňový
+kořen tabulek pouze s deklarovanými mapováními kernelu včetně vlastního
+RW/NX aliasu tabulek, aliasů modulu a handoffu pouze pro čtení a jedinečného
+návrhu prvotní alokace VM z normalizované konvenční paměti. Kontrolují se
+rozsahy a fyzické překryvy všech EFI deskriptorů; kernel, moduly, tabulky,
+stack, trvalý stav a přechodový kód musí být v odpovídajících typech
+paměti vlastněné zavaděčem. Prvotní VM je konvenční paměť, nikoli uvolněná
+firmwarová alokace; rezervuje ji až kernel po ukončení služeb firmwaru.
+Výsledkem je skutečný verzovaný handoff pro `amd64_kernel_pre_entry`.
+
+`native_efi_finish.c` implementuje skutečnou omezenou sekvenci GetMemoryMap /
+ExitBootServices pro volajícího, který již načetl soubory a alokoval stránky.
+Mezi získáním mapy a ukončením nedochází k dalším alokacím či voláním
+protokolů; nesprávný klíč mapy má omezené opakování a po prvním pokusu
+neopravitelná chyba zastaví běh. `native_transfer.S` přepíná ověřený
+čtyřúrovňový kořen s NX a ochranou zápisu kernelu, nastaví trvalý zásobník
+a volá nativní vstup. Přechodový kód musí být 1:1 mapován v obou kořenech.
+Tyto hranice jsou kompilovány a relokačně slinkovány, **nikoli spuštěny
+v hostitelském kvalifikačním modelu**.
+
+`test_x86_native_loader.sh` je součástí kvalifikace služeb pro oba profily
+IPC. Vytváří samostatný běžný zkušební ELF64 obraz skutečným linker skriptem
+kernelu, kontroluje tři PT_LOAD segmenty, zkopírovaná data/BSS a chybné
+segmenty, vlastnictví EFI paměti, překryvy a aliasy. Testovací rozhraní EFI
+ověřuje odmítnutí chyb před ExitBootServices. Hostitelská zkouška použije
+skutečné tabulky a handoff, nativní pre-entry a `arch_boot_proc` pro stavbu
+prvního VM obrazu se zachováním všech zábran plánování; nahrazuje pouze
+privilegovanou operaci CR3. Nejde o provedení nativního přechodu z firmwaru,
+plného kernelu ani uživatelské služby.
+
+Pro úplnou EFI aplikaci zbývá čtení nativních souborů/modulů, alokace EFI a
+zabalení plně slinkovaného kernelu. Relokační kernel-core kvalifikace má
+62 nezajištěných symbolů: 18 společných libc/timers/accounting, 12 VM/IPC a
+mapování/kopie a 32 CPU/kontext/platforma/diagnostika. Aktivní vlastnictví
+adresních prostorů, trvalé aliasy tabulek po změně CR3, propojení obsluhy
+trapů a plánovače, slinkování poskytovatelů a nativní QEMU/fyzický boot
+zůstávají výslovnými podmínkami.

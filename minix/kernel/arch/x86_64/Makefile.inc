@@ -2,10 +2,11 @@
 # deliberately fail-closed until native entry, active MMU and linker
 # layout exist; object qualification may evaluate the real graph.
 .if ${MINIX_AMD64_NATIVE_OBJECTS_ONLY:Uno} != "yes"
-.error Native AMD64 kernel full link is not qualified (entry, active MMU, linker layout)
+.error Native AMD64 kernel full link is not qualified (firmware application, active MMU, unresolved providers)
 .endif
 HERE=${.CURDIR}/arch/x86_64
-CFLAGS+= -mno-red-zone -mno-mmx -mno-sse -mno-sse2
+CFLAGS+= -mcmodel=kernel -fno-pic -fno-pie -mno-red-zone -mno-mmx -mno-sse -mno-sse2
+LDFLAGS+= -Wl,-z,max-page-size=0x1000,-z,common-page-size=0x1000
 NATIVE_BOOT_VM=${NETBSDSRCDIR}/minix/servers/vm/arch/x86_64
 .PATH: ${HERE} ${NATIVE_BOOT_VM}
 CPPFLAGS+= -I${NATIVE_BOOT_VM} -I${NETBSDSRCDIR}/minix/servers/vm \

@@ -139,8 +139,13 @@ amd64_kernel_pre_entry(const struct amd64_native_handoff *h,
         }
         for (size_t off=0;off<p->bytes;off+=PAGE)
             if (amd64_kernel_boot_supervisor(&h->current,p->va+off,p->phys+off,p->prot)!=OK) return NULL;
-        if (p->bytes>(uint64_t)INT_MAX-static_bytes) return NULL;
-        static_bytes+=p->bytes;
+        if (overlap(p->phys,p->bytes,h->current.base,root_bytes)) {
+            if (p->phys!=h->current.base || p->bytes!=root_bytes ||
+                p->va!=(uintptr_t)h->current.words || p->prot!=AMD64_ROOT_WRITE) return NULL;
+        } else {
+            if (p->bytes>(uint64_t)INT_MAX-static_bytes) return NULL;
+            static_bytes+=p->bytes;
+        }
         reserved[count++]=(struct amd64_boot_reservation){p->phys,p->phys+p->bytes};
     }
     int idx=minix_amd64_service_index(VM_PROC_NR,(int)h->module_count,(int)h->kernel_index);

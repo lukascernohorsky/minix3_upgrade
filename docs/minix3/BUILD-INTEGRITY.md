@@ -925,3 +925,59 @@ refuses a full link. Firmware loader production of this ABI, a native kernel
 linker layout, persistent table mappings across root switches and active
 scheduler/VMCTL integration remain required. No native physical boot or first
 user-mode service execution is claimed.
+
+### Native AMD64 firmware loader and kernel layout (development)
+
+The AMD64 kernel linker script now defines the high-half kernel window at
+`0xffffffff80000000`, with page-aligned separate RX, R and RW PT_LOAD
+segments and the real native kernel entry symbol. The architecture graph
+uses the kernel memory model, no red zone, no PIC/PIE or SIMD in kernel
+code, and a 4 KiB segment alignment. Full kernel linking is still gated.
+
+The native loader producer is separate from the historical i386 EFI
+Multiboot route and the diagnostic EFI smoke payload. `native_loader.c`
+validates the linked ELF64 executable (segment bounds/permissions/entry,
+no overlapping pages, no writable executable segment), copies its actual
+file bytes to an owned allocation and zeroes BSS and page padding. It
+constructs a private four-level bootstrap root with only declared
+supervisor mappings, including its own RW/NX table alias, read-only module
+and handoff aliases and a unique owned initial VM allocation selected
+from the normalized conventional memory map. All EFI descriptors are
+checked for bounds and physical overlaps; kernel, modules, tables,
+stack, state and transition code must be in the correct loader-owned
+memory types. The initial VM proposal is intentionally conventional
+memory, not reclaimed firmware allocations, and is carved only by the
+kernel after firmware services exit. The producer emits the actual
+versioned handoff consumed by `amd64_kernel_pre_entry`.
+
+`native_efi_finish.c` implements the real bounded final GetMemoryMap /
+ExitBootServices sequence for a caller that has already read all files and
+allocated page buffers. No new firmware allocation or protocol call is
+permitted between snapshot and exit; invalid map keys get a bounded
+retry, and after the first exit attempt an unrecoverable failure halts.
+`native_transfer.S` switches the validated four-level root with NX and
+supervisor write protection, installs the permanent stack and calls the
+native kernel entry. The transition code must be identity mapped in both
+roots. These assembly/firmware boundaries are compiled and relocatable
+linked, **not executed in the host qualification model**.
+
+The new `test_x86_native_loader.sh` is run from native service qualification
+for both IPC payload profiles. It links a separate ordinary ELF64 test
+image using the actual kernel linker script, checks its three PT_LOAD
+segments and verifies copied bytes/BSS, malformed ELF and EFI memory
+ownership/overlap/alias cases. A mock EFI interface proves errors return
+before calling ExitBootServices. The ordinary host fixture uses the real
+loader-produced tables and handoff, the actual native pre-entry and
+`arch_boot_proc` to build the first VM image with scheduling inhibits
+retained. Only the privileged same-root CR3 primitive is wrapped in this
+host model. This does not constitute execution of the native firmware
+transfer, complete MINIX kernel, or user-mode service.
+
+The remaining complete EFI application work includes native file/module
+reading, EFI page allocations and packaging of the actual fully linked
+kernel. The current relocatable kernel-core qualification has 62 unresolved
+providers: 18 common libc/timers/accounting, 12 VM/IPC/mapping/copy and
+32 CPU/context/platform/diagnostic providers. Active native address-space
+ownership and permanent table aliases across root switches, complete trap
+and scheduler integration, core provider linking, and native QEMU/physical
+boot remain explicit gates.

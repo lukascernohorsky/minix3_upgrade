@@ -147,6 +147,7 @@ for arch in $arches; do
             MAKEOBJDIR="$work/kernel-native-object" query minix/kernel MINIX_AMD64_NATIVE_OBJECTS_ONLY=yes -n "$unit.o" > "$work/kernel-command"
             grep -F "$root/minix/kernel/arch/x86_64/$unit.c" "$work/kernel-command" >/dev/null
             grep -F -- "-mno-red-zone" "$work/kernel-command" >/dev/null
+            grep -F -- "-mcmodel=kernel" "$work/kernel-command" >/dev/null
         done
         awk '{for (i=1;i<=NF;i++) if ($i=="native_entry.S") n++} END{exit n!=1}' "$work/kernel-sources"
         MAKEOBJDIR="$work/kernel-native-object" query minix/kernel MINIX_AMD64_NATIVE_OBJECTS_ONLY=yes -n native_entry.o > "$work/kernel-command"
