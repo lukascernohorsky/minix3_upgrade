@@ -129,6 +129,89 @@ int elf_has_interpreter(char *exec_hdr,		/* executable header */
   return 0;
 }
 
+#if ELF_TARG_CLASS == ELFCLASS64
+/* Current AMD64 backend uses four-level translation. Until a new address
+ * layout is qualified, only the canonical lower half is a user image. */
+#define AMD64_EXEC_USER_END (UINT64_C(1) << 47)
+#define AMD64_EXEC_MAX_PHDRS 256
+
+static int
+native_load_span(const Elf_Phdr *ph, vir_bytes load_offset,
+    vir_bytes *base, vir_bytes *end, vir_bytes *start)
+{
+    uint64_t va, last;
+    if (ph->p_filesz > ph->p_memsz ||
+        ph->p_vaddr >= AMD64_EXEC_USER_END ||
+        load_offset >= AMD64_EXEC_USER_END - ph->p_vaddr)
+        return ENOEXEC;
+    va = ph->p_vaddr + load_offset;
+    if (va < PAGE_SIZE || ph->p_memsz > AMD64_EXEC_USER_END - va)
+        return ENOEXEC;
+    last = va + ph->p_memsz;
+    *base = va & ~(uint64_t)(PAGE_SIZE - 1);
+    *end = (last + PAGE_SIZE - 1) & ~(uint64_t)(PAGE_SIZE - 1);
+    *start = va;
+    return OK;
+}
+
+/* Validate all native image and stack ranges before the first destructive
+ * callback. The old loader maps/clears each segment independently, so shared
+ * boundary pages cannot safely be admitted. This is a conservative port
+ * contract, not a claim that VM already enforces the requested permissions. */
+static int
+native_load_preflight(const struct exec_info *e, const Elf_Ehdr *hdr,
+    const Elf_Phdr *phdr)
+{
+    uint64_t stack_size, stack_high, stack_low, entry;
+    int entry_found = 0;
+    if (!hdr->e_phnum || hdr->e_phnum > AMD64_EXEC_MAX_PHDRS ||
+        !e->stack_size || e->stack_size > AMD64_EXEC_USER_END ||
+        e->stack_high > AMD64_EXEC_USER_END ||
+        (e->load_offset & (PAGE_SIZE - 1)) ||
+        hdr->e_entry >= AMD64_EXEC_USER_END ||
+        e->load_offset >= AMD64_EXEC_USER_END - hdr->e_entry)
+        return ENOEXEC;
+    stack_size = (e->stack_size + PAGE_SIZE - 1) & ~(uint64_t)(PAGE_SIZE - 1);
+    stack_high = e->stack_high & ~(uint64_t)(PAGE_SIZE - 1);
+    if (stack_high <= PAGE_SIZE || stack_size > stack_high - PAGE_SIZE)
+        return ENOEXEC;
+    stack_low = stack_high - stack_size;
+    entry = hdr->e_entry + e->load_offset;
+
+    for (size_t i = 0; i < hdr->e_phnum; ++i) {
+        const Elf_Phdr *ph = &phdr[i];
+        if (e->filesize < 0 || ph->p_offset > (uint64_t)e->filesize ||
+            ph->p_filesz > (uint64_t)e->filesize - ph->p_offset)
+            return ENOEXEC;
+        vir_bytes base, end, va;
+        if (ph->p_type != PT_LOAD)
+            continue;
+        if (ph->p_filesz > ph->p_memsz)
+            return ENOEXEC;
+        if (!ph->p_memsz)
+            continue;
+        if (native_load_span(ph, e->load_offset, &base, &end, &va) != OK ||
+            (ph->p_flags & (PF_W | PF_X)) == (PF_W | PF_X) ||
+            (base < stack_high && stack_low < end) ||
+            (ph->p_align > 1 && ((ph->p_align & (ph->p_align - 1)) ||
+             (ph->p_vaddr & (ph->p_align - 1)) != (ph->p_offset & (ph->p_align - 1)))))
+            return ENOEXEC;
+        if ((ph->p_flags & PF_X) && entry >= va && entry - va < ph->p_filesz)
+            entry_found = 1;
+        for (size_t j = 0; j < i; ++j) {
+            vir_bytes prev_base, prev_end, prev_va;
+            if (phdr[j].p_type != PT_LOAD || !phdr[j].p_memsz)
+                continue;
+            if (native_load_span(&phdr[j], e->load_offset,
+                &prev_base, &prev_end, &prev_va) != OK ||
+                (base < prev_end && prev_base < end))
+                return ENOEXEC;
+        }
+    }
+    return entry_found ? OK : ENOEXEC;
+}
+#endif
+
 int libexec_load_elf(struct exec_info *execi)
 {
 	Elf_Ehdr *hdr = NULL;
@@ -152,6 +235,10 @@ int libexec_load_elf(struct exec_info *execi)
 	      return ENOEXEC;
 	}
 
+#if ELF_TARG_CLASS == ELFCLASS64
+	if (native_load_preflight(execi, hdr, phdr) != OK) return ENOEXEC;
+#endif
+
 	execi->stack_size = roundup(execi->stack_size, PAGE_SIZE);
 	execi->stack_high = rounddown(execi->stack_high, PAGE_SIZE);
 	stacklow = execi->stack_high - execi->stack_size;
@@ -172,12 +259,20 @@ int libexec_load_elf(struct exec_info *execi)
 		}
 	}
 
+#if ELF_TARG_CLASS == ELFCLASS64
+	if (execi->clearproc && execi->clearproc(execi) != OK) return ENOMEM;
+#else
 	if(execi->clearproc) execi->clearproc(execi);
+#endif
 
 	for (i = 0; i < hdr->e_phnum; i++) {
 		vir_bytes seg_membytes, page_offset, p_vaddr, vaddr;
 		vir_bytes chunk, vfileend, vmemend;
+#if ELF_TARG_CLASS == ELFCLASS64
+		vir_bytes foffset, fbytes;
+#else
 		off_t foffset, fbytes;
+#endif
 		Elf_Phdr *ph = &phdr[i];
 		int try_mmap = 1;
 		u16_t clearend = 0;
@@ -203,6 +298,10 @@ int libexec_load_elf(struct exec_info *execi)
 #endif
 		}
 
+#if ELF_TARG_CLASS == ELFCLASS64
+		if (ph->p_flags & PF_X) mmap_prot |= PROT_EXEC;
+        if (!ph->p_filesz) try_mmap = 0;
+#endif
 		if (ph->p_type != PT_LOAD || ph->p_memsz == 0) continue;
 
 		if((ph->p_vaddr % PAGE_SIZE) != (ph->p_offset % PAGE_SIZE)) {
@@ -221,7 +320,11 @@ int libexec_load_elf(struct exec_info *execi)
 
 		page_offset = vaddr % PAGE_SIZE;
 		vaddr -= page_offset;
+#if ELF_TARG_CLASS == ELFCLASS64
+		if (try_mmap) foffset -= page_offset;
+#else
 		foffset -= page_offset;
+#endif
 		seg_membytes += page_offset;
 		fbytes += page_offset;
 		vfileend  = p_vaddr + ph->p_filesz;
@@ -258,6 +361,9 @@ int libexec_load_elf(struct exec_info *execi)
 				if(execi->allocmem_ondemand(execi,
 					remstart, rem_mem) != OK) {
 					printf("libexec: mmap extra mem failed\n");
+#if ELF_TARG_CLASS == ELFCLASS64
+					if(execi->clearproc) execi->clearproc(execi);
+#endif
 					return ENOMEM;
 				}
 #if ELF_DEBUG
@@ -278,7 +384,11 @@ int libexec_load_elf(struct exec_info *execi)
 #endif
 
 			/* Copy executable section into it */
+#if ELF_TARG_CLASS == ELFCLASS64
+			if(ph->p_filesz && execi->copymem(execi, ph->p_offset, p_vaddr, ph->p_filesz) != OK) {
+#else
 			if(execi->copymem(execi, ph->p_offset, p_vaddr, ph->p_filesz) != OK) {
+#endif
 				if(execi->clearproc) execi->clearproc(execi);
 				return ENOMEM;
 			}
@@ -293,14 +403,28 @@ int libexec_load_elf(struct exec_info *execi)
 #if ELF_DEBUG
 				printf("libexec: start clearing 0x%lx-0x%lx\n", vaddr, vaddr+chunk);
 #endif
+#if ELF_TARG_CLASS == ELFCLASS64
+				if(execi->clearmem(execi, vaddr, chunk) != OK) {
+					if(execi->clearproc) execi->clearproc(execi);
+					return ENOMEM;
+				}
+#else
 				execi->clearmem(execi, vaddr, chunk);
+#endif
 			}
 	
 			if((chunk = vmemend - vfileend) > 0) {
 #if ELF_DEBUG
 				printf("libexec: end clearing 0x%lx-0x%lx\n", vfileend, vfileend+chunk);
 #endif
+#if ELF_TARG_CLASS == ELFCLASS64
+				if(execi->clearmem(execi, vfileend, chunk) != OK) {
+					if(execi->clearproc) execi->clearproc(execi);
+					return ENOMEM;
+				}
+#else
 				execi->clearmem(execi, vfileend, chunk);
+#endif
 			}
 		}
 	}

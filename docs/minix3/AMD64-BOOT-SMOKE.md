@@ -1735,3 +1735,19 @@ using the firmware inventory and owned diagnostic code/data. The standalone
 kernel-side publisher and VM consumer are additionally compiled and tested
 against the installed SDK. This is a metadata handoff and an isolated boot
 diagnostic, not an active physical allocator or native VM/service launch.
+
+### Native ELF64 load preflight
+
+The real libexec loader now validates native load/stack intervals before any
+destructive callback. It checks canonical lower-half addresses for four-level
+paging, file bounds, executable entry within file-backed bytes, the bounded
+256-header table, overflow, alignment, stack collisions, overlapping mapped
+pages and W+X segments. Images sharing a page between segments are presently
+rejected because the existing callbacks map and clear them independently.
+The file-backed mmap callback receives `PROT_EXEC` for executable segments.
+Pure BSS does not call mmap or copy with zero file bytes; failed clear and
+remainder allocation return errors and attempt cleanup where available.
+This does not yet activate native VM mappings or enforce W^X in the real
+address space; the anonymous allocation/permission transition and native
+VMCTL binding/TLB path remain necessary. The ELF32 code path is unchanged
+apart from updated assertion source line numbers.

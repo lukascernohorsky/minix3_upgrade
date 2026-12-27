@@ -1639,3 +1639,18 @@ Publikování do `kinfo_t` a kontrola příjemce VM se navíc ověřují
 oproti instalovaným hlavičkám. Jde o předání metadat a izolovanou
 bootovací diagnostiku, ne o aktivní fyzický alokátor nebo spuštění
 nativních systémových služeb.
+
+### Předběžná kontrola nativního ELF64
+
+Skutečný loader libexec nyní před destruktivním callbackem ověřuje
+rozsahy segmentů a zásobníku: kanonické adresy dolní poloviny pro
+čtyřúrovňové stránkování, velikost souboru, vstup v části s instrukcemi
+ze souboru, nejvýše 256 hlaviček, přetečení, zarovnání, kolize se
+zásobníkem, překryvy mapovaných stránek a segmenty W+X. Sdílenou stránku
+dvou segmentů zatím odmítá, protože stávající callbacky mapují a čistí
+segmenty nezávisle. Pro spustitelné segmenty předává callbacku mmap
+`PROT_EXEC`. Čistý BSS nevolá mmap ani kopírování s nulovou délkou
+souboru; chyba nulování či alokace zbytku vrací chybu a případně
+provede úklid. Samotné mapování a vynucení W^X v nativním adresním
+prostoru se tím ještě neaktivuje; zbývá změna práv anonymních map a
+nativní VMCTL/TLB. Větev ELF32 je stejná, kromě čísel řádků asercí.
