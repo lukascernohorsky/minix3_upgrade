@@ -32,14 +32,7 @@ if sh releasetools/virtio_core_inventory.sh "$tmp/fixture" > "$tmp/reject" 2>&1;
 fi
 echo "PASS: exact 11 production VirtIO cores; missing manifest and missing/unexpected source rejected"
 
-verify_elf()
-{
-    object=$1; bits=$2; machine=$3
-    LC_ALL=C "${READELF:-readelf}" -h "$object" > "$tmp/elf.raw" || return 1
-    grep -Eq "Class:[[:space:]]+ELF$bits" "$tmp/elf.raw" || return 1
-    grep -Eq "Machine:[[:space:]]+$machine$" "$tmp/elf.raw" || return 1
-    grep -Eq "Type:[[:space:]]+REL" "$tmp/elf.raw" || return 1
-}
+. releasetools/virtio_verify_elf.sh
 cat > "$tmp/readelf-failure" <<'ELF'
 #!/bin/sh
 printf "%s\n" "  Class: ELF32" "  Machine: Intel 80386" "  Type: REL"
