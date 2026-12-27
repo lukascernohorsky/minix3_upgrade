@@ -9,6 +9,11 @@ extern struct proc *amd64_boot_pick(void);
 #include <string.h>
 
 static uint64_t original;
+#ifdef MINIX_AMD64_REAL_VM_ENTRY
+#define TEST_VM_ENTRY MINIX_AMD64_REAL_VM_ENTRY
+#else
+#define TEST_VM_ENTRY UINT64_C(0x20000000)
+#endif
 
 
 static __dead void stop(const char *msg)
@@ -104,6 +109,32 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
     amd64_boot_enter();
 }
 
+#ifdef MINIX_AMD64_REAL_VM_ENTRY
+/* A real linked VM ran through the validated CPL3 gate. Only count
+ * initial-service admission when the actual kernel roots and flags
+ * establish completion; no fixture syscall or synthetic marker. */
+void
+amd64_test_real_vm_progress(struct proc *p, int completed)
+{
+    static int entered;
+    if (p!=proc_addr(VM_PROC_NR)) return;
+    if (!entered) {
+        entered=1;
+        direct_print("NATIVE: REAL VM CPL3 KERNEL GATE\n");
+    }
+    if (!completed) return;
+    for (int i=0;i<NR_BOOT_MODULES;++i) {
+        struct proc *q=proc_addr(i);
+        if (!q->p_seg.p_cr3 || q->p_seg.p_cr3==original ||
+            (q->p_rts_flags&(RTS_VMINHIBIT|RTS_BOOTINHIBIT))) return;
+        for (int j=0;j<i;++j)
+            if (proc_addr(j)->p_seg.p_cr3==q->p_seg.p_cr3)
+                panic("shared real VM boot root");
+    }
+    stop("NATIVE: REAL VM INITIAL SERVICES ADMITTED");
+}
+#endif
+
 void amd64_test_vm_ready(void)
 {
     struct proc *p=proc_addr(VM_PROC_NR);
@@ -115,7 +146,7 @@ void amd64_test_vm_ready(void)
         amd64_kernel_boot_prepare_vm(p)==OK ||
         minix_amd64_user_return_shape(p,&p->p_reg,p->p_endpoint)!=AMD64_USER_RETURN_OK ||
         !priv(p) || strncmp(p->p_name,"vm",3) || kinfo.vm_allocated_bytes<=0 ||
-        p->p_reg.pc!=0x20000000 || p->p_reg.psw!=0x202 ||
+        p->p_reg.pc!=TEST_VM_ENTRY || p->p_reg.psw!=0x202 ||
         p->p_reg.cs!=AMD64_NATIVE_UCODE || p->p_reg.ss!=AMD64_NATIVE_UDATA ||
         !p->p_seg.p_cr3 || p->p_seg.p_cr3==original ||
         vm_lookup(p,p->p_reg.pc,&pa,NULL)!=OK ||

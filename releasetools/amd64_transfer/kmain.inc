@@ -35,7 +35,7 @@ for file in minix/kernel/main.c \
     "$vm"/arch/x86_64/pt64_vm_boot_image.c \
     minix/lib/libexec/exec_elf.c "$src/string.c" "$src/kmain.c" "$src/gates.S"; do
     compile -I"$vm" -I"$vm/arch/x86_64" -Ilib/libc/include -ffunction-sections -fdata-sections \
-        -mcmodel=kernel -fno-pie -Wformat -Wformat-security -DMINIX_AMD64_VM_BOOT_TEST "$file" -o "$out/native/${file##*/}.o"
+        -mcmodel=kernel -fno-pie -Wformat -Wformat-security -DMINIX_AMD64_VM_BOOT_TEST ${real_vm_entry_define:-} "$file" -o "$out/native/${file##*/}.o"
 done
 ld -m elf_x86_64 -z max-page-size=4096 --gc-sections -T "$arch/kernel.lds" "$out"/native/*.o -o "$esp/kernel"
 . "$src/vm-link.inc"

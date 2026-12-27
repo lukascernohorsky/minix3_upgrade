@@ -432,7 +432,7 @@ amd64_boot_service_page(uint64_t pa)
 
 /* Early UP only. The table reservation is kernel-owned. The VM never
  * supplies table words or kernel aliases. Keep successful roots pinned. */
-#define SERVICE_TABLES 32u
+#define SERVICE_TABLES AMD64_NATIVE_SERVICE_TABLE_PAGES
 static struct service_root {
     struct pt64_vm_arena arena;
     unsigned char used[SERVICE_TABLES];

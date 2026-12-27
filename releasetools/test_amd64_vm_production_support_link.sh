@@ -280,4 +280,95 @@ if [ "$native_archive" = no ]; then
     if grep -Ev '(: in function |undefined reference to |more undefined references to )' "$work/final.stderr"; then exit 1; fi
     test ! -e "$work/vm-final.elf"
     echo "PASS: strict ELF64 final-link diagnostic, actual CSU and production archives; only pt_ptmap remains (not a VM executable)"
+
+    # Separate explicit boot-only candidate. The normal VM above still
+    # fails for pt_ptmap: do not claim live update or native qualification.
+    # Substitute exactly one real object, compiled with the opt-in policy
+    # that rejects creation of a second VM before changing any state.
+    compile -I"$vm" -I"$vm/arch/x86_64" -DMINIX_AMD64_BOOTSTRAP_VM=1 \
+        -c "$vm/rs.c" -o "$work/rs-boot.o"
+    check_object "$work/rs-boot.o"
+    set --
+    while IFS= read -r obj; do
+        case "$obj" in rs.o) set -- "$@" "$work/rs-boot.o";;
+        *) set -- "$@" "$work/vm/$obj";; esac
+    done < "$work/vm.objs"
+    test "$#" -eq 31
+    "$target_ld" -m "$emu" -r "$@" -o "$work/vm-boot.rel"
+    check_object "$work/vm-boot.rel"
+    "$nmtool" -u -P "$work/vm-boot.rel" > "$work/boot.imports"
+    if grep -Eq '^pt_ptmap[[:space:]]+U' "$work/boot.imports"; then exit 1; fi
+    "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+        -z max-page-size=4096 -z common-page-size=4096 \
+        "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+        "$work/csu/crtbegin.o" "$work/vm-boot.rel" "$work/libsys.a" "$work/libexec.a" \
+        "$work/libsys.a" "$work/libminc-partial.a" "$work/csu/crtend.o" "$work/csu/crtn.o" \
+        -o "$work/vm-boot.elf"
+    "${READELF:-readelf}" -h "$work/vm-boot.elf" > "$work/boot.header"
+    grep -Eq 'Class:[[:space:]]+ELF64' "$work/boot.header"
+    grep -Eq 'Type:[[:space:]]+EXEC' "$work/boot.header"
+    grep -F 'Advanced Micro Devices X86-64' "$work/boot.header" >/dev/null
+    "$nmtool" -u -P "$work/vm-boot.elf" > "$work/boot.undefined"
+    if awk '$2=="U"{bad=1} END{exit !bad}' "$work/boot.undefined"; then exit 1; fi
+    "$nmtool" -g --defined-only -P "$work/vm-boot.elf" > "$work/boot.defs"
+    for symbol in _start main pt_bind vm_start_boot_services; do
+        awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/boot.defs"
+    done
+    "${READELF:-readelf}" -lW "$work/vm-boot.elf" > "$work/boot.phdr"
+    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/boot.phdr"; then exit 1; fi
+    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/boot.phdr"
+    # Feed the exact emitted ELF's real header to the in-tree native
+    # loader preflight. Run the host test only, never the VM executable.
+    vm_file_size=$(wc -c < "$work/vm-boot.elf" | tr -d ' ')
+    case "$vm_file_size" in ''|*[!0-9]*) exit 1;; esac
+    cat > "$work/boot-preflight.c" <<'C'
+#define _SYSTEM 1
+#include <minix/type.h>
+#include <minix/const.h>
+#include <minix/com.h>
+#include <sys/param.h>
+#include <sys/mman.h>
+#include <libexec.h>
+#include <stdio.h>
+#include "native_handoff.h"
+static _Alignas(16) unsigned char header[]={
+C
+    head -c 4096 "$work/vm-boot.elf" | od -An -v -tu1 | \
+        awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}' >> "$work/boot-preflight.c"
+    cat >> "$work/boot-preflight.c" <<C
+};
+static struct libexec_native_image_plan plan;
+int main(void)
+{
+    struct exec_info e={.hdr=(char *)header,.hdr_len=sizeof(header),
+        .filesize=$vm_file_size,.stack_high=0x70000000,.stack_size=64*1024};
+    if (libexec_native_prepare_image(&e,&plan)!=0 || !plan.pc || plan.count<2) return 1;
+    size_t pages=(plan.stack_high-plan.stack_low)/4096;
+    for (size_t i=0;i<plan.count;++i) {
+        const struct libexec_native_segment *s=&plan.segment[i];
+        if (s->end<=s->base || (s->prot&(PROT_WRITE|PROT_EXEC))==(PROT_WRITE|PROT_EXEC)) return 2;
+        pages+=(s->end-s->base)/4096;
+    }
+    size_t tables=(NR_BOOT_MODULES-1)*AMD64_NATIVE_SERVICE_TABLE_PAGES;
+    if (tables>AMD64_NATIVE_BOOT_PAYLOAD_PAGES ||
+        pages>AMD64_NATIVE_BOOT_PAYLOAD_PAGES-tables) return 3;
+    printf("PASS: native VM image preflight: %lu segments, %lu payload + %lu service-table pages, %u boot reserve, entry 0x%lx\\n",
+        (unsigned long)plan.count,(unsigned long)pages,(unsigned long)tables,
+        AMD64_NATIVE_BOOT_PAYLOAD_PAGES,(unsigned long)plan.pc);
+    return 0;
+}
+C
+    compile -ffunction-sections -fdata-sections -c "$execdir/exec_elf.c" -o "$work/boot-loader.o"
+    compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections \
+        -c "$work/boot-preflight.c" -o "$work/boot-preflight.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/boot-preflight.o" "$work/boot-loader.o" -o "$work/boot-preflight"
+    "$work/boot-preflight"
+    echo "PASS: actual host-linked static ELF64 VM boot-only executable, 31 production units + real CSU/libraries; no strong imports (not executed)"
+    echo "LIMIT: optional native VM live update excluded in this explicit boot qualification profile; dynamic VM and target execution still unqualified"
+    if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
+        mkdir "$X86_VM_BOOT_EXPORT_DIR"
+        cp "$work/vm-boot.elf" "$X86_VM_BOOT_EXPORT_DIR/vm-boot.elf"
+        cp "$work/boot.header" "$work/boot.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
+        (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf > SHA256SUMS)
+    fi
 fi

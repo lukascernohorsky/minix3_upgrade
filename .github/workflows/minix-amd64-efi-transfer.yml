@@ -20,4 +20,9 @@ jobs:
           X86_HEADERS_EXPORT_DIR="$RUNNER_TEMP/sdk" sh releasetools/test_x86_native_install_headers.sh "$RUNNER_TEMP/nb/nbmake" --host-check
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf
-          sh releasetools/amd64_transfer/test.sh "$RUNNER_TEMP/sdk"
+          case "$GITHUB_REF_NAME" in
+            tests/amd64-efi-transfer-real-vm-*)
+              X86_VM_BOOT_EXPORT_DIR="$RUNNER_TEMP/real-vm" sh releasetools/test_amd64_vm_production_support_link.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk" --minc-partial-host
+              sh releasetools/amd64_transfer/test.sh "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/real-vm/vm-boot.elf";;
+            *) sh releasetools/amd64_transfer/test.sh "$RUNNER_TEMP/sdk";;
+          esac

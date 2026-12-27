@@ -229,6 +229,13 @@ int do_rs_update(message *m_ptr)
  *===========================================================================*/
 static int rs_memctl_make_vm_instance(struct vmproc *new_vm_vmp)
 {
+#if defined(__x86_64__) && defined(__LP64__) && defined(MINIX_AMD64_BOOTSTRAP_VM)
+	/* Boot qualification only: native live-update transport is not yet
+	 * implemented. Refuse before pinning memory or changing instance state.
+	 * The normal native build still requires pt_ptmap. */
+	(void)new_vm_vmp;
+	return ENOTSUP;
+#else
 	int r;
 	u32_t flags;
 	int verify;
@@ -285,6 +292,7 @@ static int rs_memctl_make_vm_instance(struct vmproc *new_vm_vmp)
 	pt_assert(&new_vm_vmp->vm_pt);
 
 	return OK;
+#endif
 }
 
 /*===========================================================================*

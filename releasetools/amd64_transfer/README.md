@@ -259,3 +259,29 @@ VM host fixture checks every emitted leaf against the built tree and
 verifies bounded-capacity failure. This is a prerequisite for replacing
 legacy `pt_ptmap`, not implementation of active VM live-update handoff;
 that still requires a generation-bound ownership/transfer protocol.
+
+### Actual linked VM boot-bring-up profile (not native release)
+
+The complete default VM link continues to require `pt_ptmap`, and its
+strict diagnostic continues to expose that missing operation. Separately,
+`MINIX_AMD64_BOOTSTRAP_VM` explicitly refuses the optional creation of a
+second VM instance before any pinning or state change. It is defined only
+for a second compilation of the real `rs.c` in the boot qualification
+script. The other 30 real VM objects, the actual ordered support archives
+and in-tree CSU startup objects are unchanged. No unresolved-symbol
+suppression or replacement implementation is used. This yields a static
+host-linked ELF64 VM executable with no strong undefined references.
+The real native libexec preflight accepts both profiles: locally 668/689
+pages including the stack, plus 352 kernel-owned boot-service table pages.
+The 1024-page former EFI reservation was insufficient for the larger
+profile; the bounded explicit AMD64 boot pool is now 2048 payload pages.
+The target toolchain, normal dynamic fork/exec, active VM live update,
+production RS/PM/VFS, and login remain unqualified.
+
+The dedicated `tests/amd64-efi-transfer-real-vm-*` CI branch first builds
+the boot-only ELF, then independently runs the existing fixture boots and
+an additional trial with the actual linked VM in place of the VM fixture.
+The trial observes the real validated CPL3 gate and requires the actual
+kernel to observe all initial service roots admitted with distinct roots
+and both inhibits removed. It does not claim that the fixture peers are
+production services, and failure to reach the checkpoint fails the run.

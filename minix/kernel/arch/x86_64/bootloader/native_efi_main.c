@@ -100,7 +100,7 @@ static EFI_STATUS run(EFI_HANDLE image)
     in.vm_alias_va=UINT64_C(0xffff900000000000);
     in.vm_module_va=UINT64_C(0xffff910000000000);
     in.vm_table_pages=128;
-    in.vm_payload_pages=1024;
+    in.vm_payload_pages=AMD64_NATIVE_BOOT_PAYLOAD_PAGES;
     in.user_sp=in.user_end=UINT64_C(0x70000000);
     serial_write("NATIVE: ALLOCATION READY\r\n");
     return amd64_native_efi_finish(image,bs,&in,(void *)(uintptr_t)in.handoff_va,

@@ -91,3 +91,22 @@ rm "$esp/vm"
 boot 256 'NATIVE: ABORT BEFORE EXIT'
 grep -Fxq 'NATIVE: MODULE REJECTED' "$out/seen"
 if grep -q 'HIGH HALF' "$out/seen"; then exit 1; fi
+
+# Opt-in actual host-linked VM boot candidate. The existing fixtures above
+# remain independent, including their expected negative controls. This
+# trial is required to reach a real kernel-verified service admission
+# checkpoint; absence is a real test failure, not a fixture pass.
+if [ "$#" -eq 2 ]; then
+    real_vm=$(realpath "$2")
+    test -f "$real_vm"
+    readelf -h "$real_vm" > "$out/real-vm-header"
+    grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-vm-header"
+    entry=$(awk '/Entry point address:/{print $4}' "$out/real-vm-header")
+    printf '%s\n' "$entry" | grep -Eq '^0x[0-9a-fA-F]+$'
+    real_vm_entry_define="-DMINIX_AMD64_REAL_VM_ENTRY=$entry"
+    . "$src/kmain.inc"
+    cp "$real_vm" "$esp/vm"
+    sha256sum "$esp/vm"
+    boot 512 'NATIVE: REAL VM INITIAL SERVICES ADMITTED'
+    grep -Fxq 'NATIVE: REAL VM CPL3 KERNEL GATE' "$out/seen"
+fi

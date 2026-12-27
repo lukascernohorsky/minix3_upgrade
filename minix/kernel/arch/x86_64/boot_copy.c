@@ -120,6 +120,10 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         f->pc>=kinfo.user_end || f->sp>=kinfo.user_end ||
         switch_user(p,0)!=OK)
         panic("invalid boot kernel call frame");
+#ifdef MINIX_AMD64_REAL_VM_ENTRY
+    extern void amd64_test_real_vm_progress(struct proc *, int);
+    amd64_test_real_vm_progress(p,0);
+#endif
     if (ipc) {
         reg_t op=f->retreg;
         struct proc *peer=p==vm ? rs : vm;
@@ -156,6 +160,9 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         kernel_call((message *)f->di,p);
         f->retreg=0;
     }
+#ifdef MINIX_AMD64_REAL_VM_ENTRY
+    amd64_test_real_vm_progress(p,1);
+#endif
     if (!proc_is_runnable(p) || p!=get_cpulocal_var(proc_ptr) ||
         switch_user(p,1)!=OK)
         panic("boot kernel call cannot resume");
