@@ -1980,7 +1980,7 @@ void ser_dump_proc(void)
         }
 }
 
-#if defined(MINIX_BOOT_CORE) || defined(MINIX_AMD64_VM_BOOT_TEST)
+#if defined(MINIX_BOOT_CORE) || (defined(__x86_64__) && defined(__LP64__))
 /* Restricted entry points for the native UP bootstrap. */
 struct proc *amd64_boot_pick(void)
 {

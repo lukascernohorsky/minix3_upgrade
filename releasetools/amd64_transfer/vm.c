@@ -93,6 +93,21 @@ int vm_check(void)
         sys_vmctl(RS_PROC_NR,VMCTL_BOOTINHIBIT_CLEAR,0)!=ENOTSUP ||
         sys_physcopy(NONE,rs->vm_boot->start_addr,SELF,(vir_bytes)&service,8,0)!=EPERM)
         return 19;
+    for (int i=0;i<NR_BOOT_MODULES;i++) {
+        struct boot_image *ip=&kernel_boot_info.boot_procs[NR_TASKS+i];
+        if (ip->proc_nr==VM_PROC_NR || ip->proc_nr==RS_PROC_NR) continue;
+        struct vmproc *vmp=vm_init_boot_proc(ip->proc_nr);
+        result=vm_start_boot_service(vmp);
+        if (result!=OK) return 0x400000 | (i<<16) | (result&65535);
+        if (sys_vmctl_get_pdbr(vmp->vm_endpoint,&pdbr)!=OK || !pdbr ||
+            pdbr==vmp->vm_pt.pt_tree.root.phys) return 20;
+    }
+    int status=0;
+    if (ipc_receive(RS_PROC_NR,&probe,&status)!=OK ||
+        IPC_STATUS_CALL(status)!=SENDREC || probe.m_source!=RS_PROC_NR ||
+        probe.m_type!=0x5253) return 21;
+    probe.m_type=0x564d;
+    if (ipc_sendnb(RS_PROC_NR,&probe)!=OK) return 22;
     return 0;
 }
 

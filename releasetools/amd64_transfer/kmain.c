@@ -84,6 +84,8 @@ void arch_init(void)
     direct_print("NATIVE: CPU TABLES OK\n");
 }
 
+static vir_bytes vm_initial_sp;
+
 void test_trap(uint64_t cookie, const uint64_t *frame)
 {
     struct proc *p=proc_addr(VM_PROC_NR);
@@ -91,7 +93,7 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
     if (get_cpulocal_var(proc_ptr)==rs) {
         if (cookie!=0x5253 || frame[1]!=AMD64_NATIVE_UCODE ||
             frame[4]!=AMD64_NATIVE_UDATA || frame[3]!=rs->p_reg.sp ||
-            frame[0]<=rs->p_reg.pc || frame[0]>=rs->p_reg.pc+4096 ||
+            frame[0]<=0x20000000 || frame[0]>=0x20001000 ||
             root()!=rs->p_seg.p_cr3 || amd64_boot_switch_service(rs,0)!=OK ||
             root()!=original) panic("RS trap or return");
         stop("NATIVE: RS FIXTURE CPL3 AND KERNEL RETURN OK");
@@ -102,25 +104,31 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
         panic("VM qualification");
     }
     if (frame[1]!=AMD64_NATIVE_UCODE ||
-        frame[4]!=AMD64_NATIVE_UDATA || frame[3]!=p->p_reg.sp ||
-        frame[0]<=p->p_reg.pc || frame[0]>=p->p_reg.pc+4096 ||
+        frame[4]!=AMD64_NATIVE_UDATA || frame[3]!=vm_initial_sp ||
+        frame[0]<=0x20000000 || frame[0]>=0x20001000 ||
         root()!=p->p_seg.p_cr3 || amd64_kernel_boot_switch_vm(0)!=OK ||
         root()!=original || amd64_kernel_boot_switch_vm(0)==OK)
         panic("VM trap or return");
     direct_print("NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC PRIVATE ROOT SERVICE ELF OK\n");
     direct_print("NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK\n");
+    for (int i=0;i<NR_BOOT_MODULES;i++) {
+        struct proc *q=proc_addr(i);
+        if (!q->p_seg.p_cr3 || q->p_seg.p_cr3==original ||
+            (q->p_rts_flags&(RTS_VMINHIBIT|RTS_BOOTINHIBIT)) ||
+            (q!=p && q!=rs && !RTS_ISSET(q,RTS_NO_PRIV|RTS_NO_QUANTUM)))
+            panic("boot service state");
+        for (int j=0;j<i;j++)
+            if (proc_addr(j)->p_seg.p_cr3==q->p_seg.p_cr3)
+                panic("shared boot root");
+    }
+    direct_print("NATIVE: ALL BOOT SLOT ROOTS DISTINCT AND PRIVILEGES OK\n");
     RTS_SET(p,RTS_PROC_STOP);
     if (!proc_is_runnable(rs) || amd64_boot_pick()!=rs || rs->p_nextready ||
         !priv(rs) || strncmp(rs->p_name,"rs",3) ||
-        rs->p_seg.p_cr3==p->p_seg.p_cr3 || rs->p_seg.p_cr3==original ||
-        minix_amd64_user_return_shape(rs,&rs->p_reg,rs->p_endpoint)!=AMD64_USER_RETURN_OK)
-        panic("RS selection");
-    get_cpulocal_var(proc_ptr)=rs;
-    struct stackframe_s f=rs->p_reg;
-    f.psw=2;
-    if (amd64_boot_switch_service(rs,1)!=OK || root()!=rs->p_seg.p_cr3)
-        panic("RS switch");
-    test_launch(&f);
+        !(rs->p_misc_flags&MF_DELIVERMSG) || rs->p_delivermsg.m_source!=VM_PROC_NR)
+        panic("RS reply selection");
+    direct_print("NATIVE: VM RECEIVE AND RS SENDREC RESUME OK\n");
+    test_launch(amd64_boot_resume());
 }
 
 void amd64_test_vm_ready(void)
@@ -145,6 +153,7 @@ void amd64_test_vm_ready(void)
     direct_print("NATIVE: KMAIN VM READY\n");
     direct_print("NATIVE: FIRST RUNNABLE VM SELECTED\n");
     /* Single isolated dispatch from the real queue, no IRQ delivery. */
+    vm_initial_sp=p->p_reg.sp;
     system_init();
     get_cpulocal_var(proc_ptr)=p;
     struct stackframe_s f=p->p_reg;

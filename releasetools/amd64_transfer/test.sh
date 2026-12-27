@@ -68,6 +68,8 @@ sh releasetools/test_x86_initial_vm_boot.sh "$1"
 for ram in 512 6144; do
     boot "$ram" "NATIVE: RS FIXTURE CPL3 AND KERNEL RETURN OK"
     grep -Fxq "NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK" "$out/seen"
+    grep -Fxq "NATIVE: ALL BOOT SLOT ROOTS DISTINCT AND PRIVILEGES OK" "$out/seen"
+    grep -Fxq "NATIVE: VM RECEIVE AND RS SENDREC RESUME OK" "$out/seen"
     grep -Fxq "NATIVE: KMAIN VM READY" "$out/seen"
     grep -Fxq "NATIVE: FIRST RUNNABLE VM SELECTED" "$out/seen"
     grep -Fxq "NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC PRIVATE ROOT SERVICE ELF OK" "$out/seen"

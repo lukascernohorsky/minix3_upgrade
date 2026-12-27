@@ -286,6 +286,28 @@ struct vmproc *vm_init_boot_proc(endpoint_t ep_nr)
 	panic("no init_proc");
 }
 
+#if defined(__x86_64__) && defined(__LP64__)
+#include "pt64_vm_boot_image.h"
+
+/* Serialized boot only. init_vm stops on failure. Never recycle frames
+ * once the kernel may have published a root referencing them. */
+int vm_start_boot_service(struct vmproc *vmp)
+{
+	static struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+	struct pt64_vm_boot_service service;
+	int r;
+
+	if (!vmp || !vmp->vm_boot || vmp->vm_slot == VM_PROC_NR)
+		return EINVAL;
+	r = pt_new(&vmp->vm_pt);
+	if (r != OK) return r;
+	r = pt_prepare_service(vmp, pages, PT64_BOOT_BIND_PAGES, &service);
+	if (r != OK) return r;
+	r = pt_bind_boot(vmp, pages, &service);
+	if (r != OK) return r;
+	return sys_vmctl(vmp->vm_endpoint, VMCTL_BOOTINHIBIT_CLEAR, 0);
+}
+#else
 struct vm_exec_info {
 	struct exec_info execi;
 	struct boot_image *ip;
@@ -424,6 +446,8 @@ static void exec_bootproc(struct vmproc *vmp, struct boot_image *ip)
 		panic("VMCTL_BOOTINHIBIT_CLEAR failed");
 }
 
+#endif
+
 static int do_procctl_notrans(message *msg)
 {
 	int transid = 0;
@@ -552,12 +576,20 @@ void init_vm(void)
 
 		vmp = vm_init_boot_proc(ip->proc_nr);
 
+#if defined(__x86_64__) && defined(__LP64__)
+		/* Native module aliases remain pinned in the bootstrap root.
+		 * These frames were excluded from the allocator's free map. */
+		s = vm_start_boot_service(vmp);
+		if (s != OK)
+			panic("VM: native boot of %s failed (%d)", ip->proc_name, s);
+#else
 		exec_bootproc(vmp, ip);
 
 		/* Free the file blob */
 		assert(!(ip->start_addr % VM_PAGE_SIZE));
 		ip->len = roundup(ip->len, VM_PAGE_SIZE);
 		free_mem(ABS2CLICK(ip->start_addr), ABS2CLICK(ip->len));
+#endif
 	}
 
 	/* Set up table of calls. */

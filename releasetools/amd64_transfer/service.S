@@ -1,3 +1,4 @@
+#include <minix/ipcconst.h>
 /* Verify the initial crt0 contract on the actual service stack. */
 .section .text.start,"ax"
 .globl _start
@@ -25,6 +26,17 @@ _start:
     jne fail
     cmpq $0,zero(%rip)
     jne fail
+    /* RS uses the native SENDREC convention. VM endpoint is 8. */
+    movl $SENDREC,%eax
+    movl $8,%edi
+    leaq request(%rip),%rsi
+    int $IPCVEC_INTR
+    testl %eax,%eax
+    jne fail
+    cmpl $8,request(%rip)
+    jne fail
+    cmpl $0x564d,request+4(%rip)
+    jne fail
     movq value(%rip),%rax
     movq %rax,zero(%rip)
     movq zero(%rip),%rax
@@ -33,6 +45,9 @@ fail:
     ud2
 .data
 value: .quad 0x5253
+.balign 64
+request: .long -1,0x5253
+.skip 120
 .bss
 .balign 4096
 zero: .skip 8

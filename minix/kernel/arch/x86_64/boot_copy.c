@@ -1,4 +1,4 @@
-/* Serialized initial VM only. Root and leaf ownership are pinned from
+/* Serialized VM and RS bootstrap. Root and leaf ownership are pinned from
  * admission until the bootstrap dispatcher is retired. No demand paging. */
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
@@ -8,9 +8,18 @@
 #include <string.h>
 
 static int
+switch_user(struct proc *p, int enter)
+{
+    if (p==proc_addr(VM_PROC_NR)) return amd64_kernel_boot_switch_vm(enter);
+    if (p==proc_addr(RS_PROC_NR)) return amd64_boot_switch_service(p,enter);
+    return EINVAL;
+}
+
+static int
 check_range(struct proc *p, vir_bytes va, size_t n, int write)
 {
-    if (!p || p!=proc_addr(VM_PROC_NR) || !amd64_boot_kernel_active() ||
+    if (!p || (p!=proc_addr(VM_PROC_NR) && p!=proc_addr(RS_PROC_NR)) ||
+        p!=get_cpulocal_var(proc_ptr) || !amd64_boot_kernel_active() ||
         !va || va>=kinfo.user_end || n>kinfo.user_end-va)
         return EFAULT;
     while (n) {
@@ -36,10 +45,10 @@ copy_vm(struct proc *p, vir_bytes va, void *kernel, size_t n, int write)
     uint64_t cr4;
     __asm__ volatile("mov %%cr4,%0":"=r"(cr4));
     if (cr4&(UINT64_C(1)<<21)) return ENOTSUP; /* no SMAP override */
-    if (amd64_kernel_boot_switch_vm(1)!=OK) return EFAULT;
+    if (switch_user(p,1)!=OK) return EFAULT;
     if (write) memcpy((void *)va,kernel,n);
     else memcpy(kernel,(void *)va,n);
-    if (amd64_kernel_boot_switch_vm(0)!=OK) panic("VM copy root restore");
+    if (switch_user(p,0)!=OK) panic("VM copy root restore");
     return OK;
 }
 
@@ -68,38 +77,81 @@ data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
     return EFAULT;
 }
 
+/* Only the two privileged boot endpoints may run. Both share the same
+ * supervisor mappings and TSS stack. A blocking call must save the full
+ * frame before another trap can overwrite that stack. */
+struct stackframe_s *
+amd64_boot_resume(void)
+{
+    struct proc *p=amd64_boot_pick();
+    if (!p || (p!=proc_addr(VM_PROC_NR) && p!=proc_addr(RS_PROC_NR)) ||
+        !proc_is_runnable(p) || !priv(p) || !amd64_boot_kernel_active())
+        panic("no eligible boot peer");
+    get_cpulocal_var(proc_ptr)=p;
+    if (p->p_misc_flags&MF_DELIVERMSG) {
+        if (copy_msg_to_user(&p->p_delivermsg,(message *)p->p_delivermsg_vir)!=OK)
+            panic("boot IPC delivery");
+        p->p_delivermsg.m_source=NONE;
+        p->p_misc_flags&=~(MF_DELIVERMSG|MF_MSGFAILED);
+    }
+    if (p->p_reg.cs!=AMD64_NATIVE_UCODE || p->p_reg.ss!=AMD64_NATIVE_UDATA ||
+        !p->p_reg.pc || !p->p_reg.sp || p->p_reg.pc>=kinfo.user_end ||
+        p->p_reg.sp>=kinfo.user_end || (p->p_reg.psw&0x37000))
+        panic("bad boot peer frame");
+    p->p_reg.psw&=~(reg_t)0x200;
+    if (switch_user(p,1)!=OK) panic("boot peer switch");
+    return &p->p_reg;
+}
+
 struct stackframe_s *
 amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
 {
     struct proc *p=get_cpulocal_var(proc_ptr);
-    if (p!=proc_addr(VM_PROC_NR) || f->cs!=AMD64_NATIVE_UCODE ||
-        f->ss!=AMD64_NATIVE_UDATA || (f->psw&0x37000) ||
+    struct proc *vm=proc_addr(VM_PROC_NR), *rs=proc_addr(RS_PROC_NR);
+    if ((p!=vm && p!=rs) || f->cs!=AMD64_NATIVE_UCODE ||
+        f->ss!=AMD64_NATIVE_UDATA || (f->psw&0x37200) ||
         f->pc>=kinfo.user_end || f->sp>=kinfo.user_end ||
-        amd64_kernel_boot_switch_vm(0)!=OK)
-        panic("invalid VM kernel call frame");
+        switch_user(p,0)!=OK)
+        panic("invalid boot kernel call frame");
     if (ipc) {
-        /* No second runnable service yet. Do not block the sole VM
-         * thread before normal context switching is available. */
         reg_t op=f->retreg;
-        if (op==MINIX_KERNINFO || op==SENDNB) {
+        struct proc *peer=p==vm ? rs : vm;
+        int receive=op==RECEIVE || op==SENDREC;
+        if (receive && ((endpoint_t)f->di!=peer->p_endpoint ||
+            !peer->p_seg.p_cr3 || !priv(peer) ||
+            (op==RECEIVE && !proc_is_runnable(peer)) ||
+            (op==SENDREC && (peer->p_rts_flags!=RTS_RECEIVING ||
+             peer->p_getfrom_e!=p->p_endpoint)))) {
+            f->retreg=(reg_t)ENOTREADY;
+            f->bx=0;
+        } else if (receive && check_range(p,f->si,sizeof(message),1)!=OK) {
+            f->retreg=(reg_t)EFAULT;
+            f->bx=0;
+        } else if (op==MINIX_KERNINFO || op==SENDNB || receive) {
             reg_t saved_bx=p->p_reg.bx;
             p->p_reg.bx=0;
             f->retreg=(reg_t)do_ipc(op,f->di,f->si);
             f->bx=p->p_reg.bx;
+            if (!proc_is_runnable(p)) {
+                if (!receive || !RTS_ISSET(p,RTS_RECEIVING) ||
+                    !proc_is_runnable(peer)) panic("unexpected boot IPC wait");
+                p->p_reg=*f;
+                return amd64_boot_resume();
+            }
             p->p_reg.bx=saved_bx;
         } else {
             f->retreg=(reg_t)ENOTSUP;
             f->bx=0;
         }
     } else {
-        if (check_range(p,f->di,sizeof(message),1)!=OK)
+        if (p!=vm || check_range(p,f->di,sizeof(message),1)!=OK)
             panic("invalid VM kernel call buffer");
         kernel_call((message *)f->di,p);
         f->retreg=0;
     }
     if (!proc_is_runnable(p) || p!=get_cpulocal_var(proc_ptr) ||
-        amd64_kernel_boot_switch_vm(1)!=OK)
-        panic("VM kernel call cannot resume");
+        switch_user(p,1)!=OK)
+        panic("boot kernel call cannot resume");
     return f;
 }
 
