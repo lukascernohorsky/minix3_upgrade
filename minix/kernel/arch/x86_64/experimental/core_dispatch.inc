@@ -271,3 +271,33 @@ int printf(const char *format, ...)
     serial_write("AMD64 CORE: KERNEL DIAGNOSTIC ");
     stop(format);
 }
+
+static void print_address(uintptr_t a)
+{
+    char buf[20] = " 0x";
+    for (unsigned i = 0; i < 16; ++i)
+        buf[3+i] = "0123456789abcdef"[(a >> (60-4*i)) & 15];
+    serial_write(buf);
+}
+
+void proc_stacktrace(struct proc *rp)
+{
+    serial_write("AMD64 CORE: saved user PC");
+    print_address(rp->p_reg.pc);
+    /* Only follow aligned, strictly ascending links in the mapped stack.
+     * With omitted frame pointers the saved PC may be the only frame. */
+    if (active && task(active->current) == rp) {
+        struct slot *s = &active->slots[active->current];
+        uintptr_t fp = rp->p_reg.fp;
+        for (unsigned i = 0; i < 16 && !(fp & 7) && fp >= rp->p_reg.sp &&
+             stack_range(fp,2*sizeof(uintptr_t)); ++i) {
+            uintptr_t pair[2];
+            copy(pair,(void *)fp,sizeof(pair));
+            if (pair[1] < s->code || pair[1] >= s->end) break;
+            print_address(pair[1]);
+            if (pair[0] <= fp) break;
+            fp = pair[0];
+        }
+    }
+    serial_write("\r\n");
+}

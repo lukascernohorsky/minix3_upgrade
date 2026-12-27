@@ -1,5 +1,5 @@
 /* Single-CPU bootstrap rendezvous for two embedded, immutable programs.
- * Interrupts remain masked until a native IRQ and exception backend exists.
+ * Only the kernel core variant installs exception gates and unmasks IRQ0.
  * No general-purpose process, device or VFS interface is exposed here. */
 #include "native_cpu_tables.h"
 #include "native_cr3.h"
