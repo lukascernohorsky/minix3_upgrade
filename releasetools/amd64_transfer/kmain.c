@@ -1,3 +1,4 @@
+#include <minix/ipcconst.h>
 /* QEMU-only platform and terminal checkpoint for the native kmain path. */
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
@@ -62,7 +63,8 @@ void prot_init(void)
     uint64_t ist[7]={0};
     for (unsigned i=0;i<256;i++)
         if (minix_amd64_native_interrupt_gate(&idt[i],
-            (uintptr_t)(i==0xf4 ? test_gate : test_fault),0,i==0xf4 ? 3 : 0,0))
+            (uintptr_t)(i==KERVEC_INTR ? amd64_native_kcall : i==0xf4 ? test_gate : test_fault),0,
+            (i==KERVEC_INTR || i==0xf4) ? 3 : 0,0))
             panic("gate");
     if (minix_amd64_native_cpu_tables(&gdt,&tss,(uintptr_t)&tss,
             (uintptr_t)(stack+sizeof(stack)),ist) ||
@@ -90,6 +92,7 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
         root()!=p->p_seg.p_cr3 || amd64_kernel_boot_switch_vm(0)!=OK ||
         root()!=original || amd64_kernel_boot_switch_vm(0)==OK)
         panic("VM trap or return");
+    direct_print("NATIVE: VM GETINFO ALLOCATOR VMCTL OK\n");
     stop("NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK");
 }
 
@@ -115,6 +118,8 @@ void amd64_test_vm_ready(void)
     direct_print("NATIVE: KMAIN VM READY\n");
     direct_print("NATIVE: FIRST RUNNABLE VM SELECTED\n");
     /* Single isolated dispatch from the real queue, no IRQ delivery. */
+    system_init();
+    get_cpulocal_var(proc_ptr)=p;
     struct stackframe_s f=p->p_reg;
     f.psw=2;
     if (amd64_kernel_boot_switch_vm(1)!=OK || root()!=p->p_seg.p_cr3 ||
@@ -163,3 +168,12 @@ int atoi(const char *s)
     while (*s>='0' && *s<='9') v=v*10+(*s++-'0');
     return (int)v;
 }
+
+/* Unavailable platform paths must not produce successful replies. */
+void get_cpu_ticks(unsigned int cpu, uint64_t ticks[MINIX_CPUSTATES])
+{ panic("unexpected CPU accounting request"); }
+int arch_phys_map(int i, phys_bytes *a, phys_bytes *n, int *flags)
+{ return ENOTSUP; }
+int arch_phys_map_reply(int i, vir_bytes a) { return ENOTSUP; }
+void util_stacktrace(void) { panic("kernel stack trace"); }
+void proc_stacktrace(struct proc *p) { panic("process stack trace"); }

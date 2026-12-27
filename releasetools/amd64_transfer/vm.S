@@ -1,5 +1,5 @@
 /* Verify the initial crt0 contract on the actual service stack. */
-.text
+.section .text.start,"ax"
 .globl _start
 _start:
     movw %cs,%ax
@@ -24,6 +24,12 @@ _start:
     cmpq $0,24(%rsp)
     jne fail
     cmpq $0,zero(%rip)
+    jne fail
+    movq %rsp,%r12
+    andq $-16,%rsp
+    call vm_check
+    movq %r12,%rsp
+    testl %eax,%eax
     jne fail
     movq value(%rip),%rax
     movq %rax,zero(%rip)

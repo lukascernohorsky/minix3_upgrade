@@ -189,6 +189,10 @@ void system_init(void)
       call_vec[i] = NULL;
   }
 
+#ifdef MINIX_AMD64_VM_BOOT_TEST
+  map(SYS_GETINFO, do_getinfo);
+  map(SYS_VMCTL, do_vmctl);
+#else
   /* Process management. */
   map(SYS_FORK, do_fork); 		/* a process forked a new process */
   map(SYS_EXEC, do_exec);		/* update process after execute */
@@ -267,6 +271,7 @@ void system_init(void)
   /* Scheduling */
   map(SYS_SCHEDULE, do_schedule);	/* reschedule a process */
   map(SYS_SCHEDCTL, do_schedctl);	/* change process scheduler */
+#endif
 
 }
 /*===========================================================================*
@@ -995,4 +1000,3 @@ int priv_add_mem(struct proc *rp, struct minix_mem_range *memr)
 	priv->s_nr_mem_range++;
 	return OK;
 }
-

@@ -1,0 +1,93 @@
+/* Serialized initial VM only. Root and leaf ownership are pinned from
+ * admission until the bootstrap dispatcher is retired. No demand paging. */
+#include "kernel/kernel.h"
+#include "native_boot_vm.h"
+#include "native_cpu_tables.h"
+#include "bootstrap_paging.h"
+#include <string.h>
+
+static int
+check_range(struct proc *p, vir_bytes va, size_t n, int write)
+{
+    if (!p || p!=proc_addr(VM_PROC_NR) || !amd64_boot_kernel_active() ||
+        !va || va>=kinfo.user_end || n>kinfo.user_end-va)
+        return EFAULT;
+    while (n) {
+        phys_bytes pa;
+        uint64_t entry;
+        if (vm_lookup(p,va,&pa,&entry)!=OK ||
+            (write && !(entry&AMD64_BOOTSTRAP_PTE_WRITE)))
+            return EFAULT;
+        size_t chunk=AMD64_BOOTSTRAP_PAGE_SIZE-(va&(AMD64_BOOTSTRAP_PAGE_SIZE-1));
+        if (chunk>=n) break;
+        va+=chunk;
+        n-=chunk;
+    }
+    return OK;
+}
+
+/* Validate all pages before the first write. The kernel side must be a
+ * trusted supervisor object mapped in both roots (including RSP0). */
+static int
+copy_vm(struct proc *p, vir_bytes va, void *kernel, size_t n, int write)
+{
+    if (!kernel || check_range(p,va,n,write)!=OK) return EFAULT;
+    uint64_t cr4;
+    __asm__ volatile("mov %%cr4,%0":"=r"(cr4));
+    if (cr4&(UINT64_C(1)<<21)) return ENOTSUP; /* no SMAP override */
+    if (amd64_kernel_boot_switch_vm(1)!=OK) return EFAULT;
+    if (write) memcpy((void *)va,kernel,n);
+    else memcpy(kernel,(void *)va,n);
+    if (amd64_kernel_boot_switch_vm(0)!=OK) panic("VM copy root restore");
+    return OK;
+}
+
+int
+copy_msg_from_user(message *src, message *dst)
+{
+    return copy_vm(get_cpulocal_var(proc_ptr),(vir_bytes)src,dst,sizeof(*dst),0);
+}
+
+int
+copy_msg_to_user(message *src, message *dst)
+{
+    return copy_vm(get_cpulocal_var(proc_ptr),(vir_bytes)dst,src,sizeof(*src),1);
+}
+
+int
+data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
+    endpoint_t to, vir_bytes dst, size_t n)
+{
+    struct proc *p=get_cpulocal_var(proc_ptr);
+    if (!p || p!=caller || p!=proc_addr(VM_PROC_NR)) return EFAULT;
+    if (from==KERNEL && to==p->p_endpoint)
+        return copy_vm(p,dst,(void *)src,n,1);
+    if (to==KERNEL && from==p->p_endpoint)
+        return copy_vm(p,src,(void *)dst,n,0);
+    return EFAULT;
+}
+
+struct stackframe_s *
+amd64_boot_dispatch_kcall(struct stackframe_s *f)
+{
+    struct proc *p=get_cpulocal_var(proc_ptr);
+    if (p!=proc_addr(VM_PROC_NR) || f->cs!=AMD64_NATIVE_UCODE ||
+        f->ss!=AMD64_NATIVE_UDATA || (f->psw&0x37000) ||
+        f->pc>=kinfo.user_end || f->sp>=kinfo.user_end ||
+        amd64_kernel_boot_switch_vm(0)!=OK)
+        panic("invalid VM kernel call frame");
+    if (check_range(p,f->di,sizeof(message),1)!=OK)
+        panic("invalid VM kernel call buffer");
+    kernel_call((message *)f->di,p);
+    if (!proc_is_runnable(p) || p!=get_cpulocal_var(proc_ptr) ||
+        amd64_kernel_boot_switch_vm(1)!=OK)
+        panic("VM kernel call cannot resume");
+    f->retreg=0;
+    return f;
+}
+
+int
+data_copy(endpoint_t from, vir_bytes src, endpoint_t to, vir_bytes dst, size_t n)
+{
+    return data_copy_vmcheck(get_cpulocal_var(proc_ptr),from,src,to,dst,n);
+}

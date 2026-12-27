@@ -12,6 +12,6 @@ NATIVE_BOOT_VM=${NETBSDSRCDIR}/minix/servers/vm/arch/x86_64
 CPPFLAGS+= -I${NATIVE_BOOT_VM} -I${NETBSDSRCDIR}/minix/servers/vm \
     -I${NETBSDSRCDIR}/lib/libc/include
 SRCS+= process.c pc.c boot_memory.c boot_memory_publish.c native_cr3.c \
-    native_vm_lookup.c arch_do_vmctl.c boot_vm.c boot_stack.c native_pre_entry.c native_entry.S \
+    native_vm_lookup.c arch_do_vmctl.c boot_vm.c boot_stack.c native_pre_entry.c native_entry.S native_kcall.S boot_copy.c \
     pt64_core.c pt64_vm_range.c pt64_vm_arena.c pt64_vm_boot_image.c
 .include "${NETBSDSRCDIR}/minix/kernel/Makefile.procoffsets.inc"

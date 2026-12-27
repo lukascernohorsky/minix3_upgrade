@@ -350,3 +350,13 @@ amd64_kernel_boot_switch_vm(int enter)
         minix_amd64_cr3_cross(&vm,&kernel);
     return status==AMD64_NATIVE_CR3_OK ? OK : EFAULT;
 }
+
+int
+amd64_boot_kernel_active(void)
+{
+    uint64_t cr3,flags;
+    __asm__ volatile("pushfq; popq %0; mov %%cr3,%1" :
+        "=r"(flags),"=r"(cr3) :: "memory");
+    return prepared && initial_root_matches(configured,initial_vm) &&
+        !(flags & 0x200) && cr3==configured->current.base;
+}

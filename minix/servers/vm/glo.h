@@ -19,7 +19,7 @@
 
 EXTERN struct vmproc vmproc[VMP_NR];
 
-long enable_filemap;
+EXTERN long enable_filemap;
 
 typedef kinfo_t ixfer_kinfo_t;
 EXTERN ixfer_kinfo_t kernel_boot_info;

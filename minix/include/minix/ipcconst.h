@@ -6,6 +6,8 @@
 #if defined(__x86_64__) && defined(__LP64__)
 /* Native saved RBX carries the secondary receive status. */
 #define IPC_STATUS_REG bx
+/* SysV RDI holds the message pointer at the native interrupt gate. */
+#define KERVEC_INTR 0xf0
 #else
 #include <machine/ipcconst.h>
 #endif

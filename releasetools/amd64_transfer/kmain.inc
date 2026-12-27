@@ -5,6 +5,11 @@ for file in minix/kernel/main.c \
     minix/kernel/table.c \
     minix/kernel/cpulocals.c \
     minix/kernel/system.c \
+    minix/kernel/system/do_getinfo.c \
+    minix/kernel/system/do_vmctl.c \
+    "$arch"/arch_do_vmctl.c \
+    "$arch"/boot_copy.c \
+    "$arch"/native_kcall.S \
     minix/kernel/clock.c \
     minix/kernel/usermapped_data.c \
     minix/kernel/interrupt.c \
@@ -30,5 +35,4 @@ for file in minix/kernel/main.c \
         -mcmodel=kernel -fno-pie -Wformat -Wformat-security -DMINIX_AMD64_VM_BOOT_TEST "$file" -o "$out/native/${file##*/}.o"
 done
 ld -m elf_x86_64 -z max-page-size=4096 --gc-sections -T "$arch/kernel.lds" "$out"/native/*.o -o "$esp/kernel"
-compile -fno-pie "$src/vm.S" -o "$out/vm.o"
-ld -m elf_x86_64 -z max-page-size=4096 --fatal-warnings -T "$src/vm.lds" "$out/vm.o" -o "$esp/vm"
+. "$src/user.inc"
