@@ -117,6 +117,13 @@ void
 amd64_test_real_vm_progress(struct proc *p, int completed)
 {
     static int entered;
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+    static int admitted;
+    if (p==proc_addr(RS_PROC_NR)) {
+        if (!admitted) panic("real RS ran before admission");
+        stop("NATIVE: REAL RS CPL3 KERNEL GATE");
+    }
+#endif
     if (p!=proc_addr(VM_PROC_NR)) return;
     if (!entered) {
         entered=1;
@@ -131,7 +138,16 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
             if (proc_addr(j)->p_seg.p_cr3==q->p_seg.p_cr3)
                 panic("shared real VM boot root");
     }
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+    if (!admitted) {
+        if (proc_addr(RS_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_RS_ENTRY)
+            panic("real RS initial entry differs");
+        admitted=1;
+        direct_print("NATIVE: REAL VM AND RS IMAGES ADMITTED\n");
+    }
+#else
     stop("NATIVE: REAL VM INITIAL SERVICES ADMITTED");
+#endif
 }
 #endif
 

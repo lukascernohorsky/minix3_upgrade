@@ -371,4 +371,77 @@ C
         cp "$work/boot.header" "$work/boot.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
         (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf > SHA256SUMS)
     fi
+
+    rs=minix/servers/rs
+    mkdir "$work/rs"
+    query "$rs" -V '${LDADD}' > "$work/rs.link-order"
+    cmp "$work/link-order" "$work/rs.link-order"
+    source_list "$rs" "$work/rs.sources"
+    test "$(wc -l < "$work/rs.sources")" = 8
+    set --
+    while IFS= read -r name; do
+        obj="$work/rs/${name%.c}.o"
+        compile -I"$rs" -DUSE_PCI -c "$rs/$name" -o "$obj"
+        check_object "$obj"; set -- "$@" "$obj"
+    done < "$work/rs.sources"
+    "$target_ld" -m "$emu" -r "$@" -o "$work/rs.rel"
+    check_object "$work/rs.rel"
+    "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+        -z max-page-size=4096 -z common-page-size=4096 \
+        "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+        "$work/csu/crtbegin.o" "$work/rs.rel" "$work/libsys.a" "$work/libexec.a" \
+        "$work/libsys.a" "$work/libminc-partial.a" "$work/csu/crtend.o" "$work/csu/crtn.o" \
+        -o "$work/rs.elf"
+    "${READELF:-readelf}" -h "$work/rs.elf" > "$work/rs.header"
+    grep -Eq 'Class:[[:space:]]+ELF64' "$work/rs.header"
+    grep -Eq 'Type:[[:space:]]+EXEC' "$work/rs.header"
+    grep -F 'Advanced Micro Devices X86-64' "$work/rs.header" >/dev/null
+    "$nmtool" -u -P "$work/rs.elf" > "$work/rs.undefined"
+    if awk '$2=="U"{bad=1} END{exit !bad}' "$work/rs.undefined"; then exit 1; fi
+    "$nmtool" -g --defined-only -P "$work/rs.elf" > "$work/rs.defs"
+    for symbol in _start main; do
+        awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/rs.defs"
+    done
+    "${READELF:-readelf}" -lW "$work/rs.elf" > "$work/rs.phdr"
+    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/rs.phdr"; then exit 1; fi
+    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/rs.phdr"
+    # The current RS image is a service, not the initial VM reservation.
+    # Its actual native loader preflight is the same code, with the service
+    # page limit and no extra kernel table carve attributed to this image.
+    rs_file_size=$(wc -c < "$work/rs.elf" | tr -d ' ')
+    case "$rs_file_size" in ''|*[!0-9]*) exit 1;; esac
+    sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/boot-preflight.c" > "$work/rs-preflight.c"
+    head -c 4096 "$work/rs.elf" | od -An -v -tu1 | \
+        awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}' >> "$work/rs-preflight.c"
+    cat >> "$work/rs-preflight.c" <<C
+};
+static struct libexec_native_image_plan plan;
+int main(void)
+{
+    struct exec_info e={.hdr=(char *)header,.hdr_len=sizeof(header),
+        .filesize=$rs_file_size,.stack_high=0x70000000,.stack_size=64*1024};
+    if (libexec_native_prepare_image(&e,&plan)!=0 || !plan.pc || plan.count<2) return 1;
+    size_t pages=(plan.stack_high-plan.stack_low)/4096;
+    for (size_t i=0;i<plan.count;++i) {
+        const struct libexec_native_segment *s=&plan.segment[i];
+        if (s->end<=s->base || (s->prot&(PROT_WRITE|PROT_EXEC))==(PROT_WRITE|PROT_EXEC)) return 2;
+        pages+=(s->end-s->base)/4096;
+    }
+    if (pages>1024) return 3; /* PT64_BOOT_BIND_PAGES; checked below */
+    printf("PASS: native RS image preflight: %lu segments, %lu payload pages, entry 0x%lx\\n",
+        (unsigned long)plan.count,(unsigned long)pages,(unsigned long)plan.pc);
+    return 0;
+}
+C
+    grep -Fx '#define PT64_BOOT_BIND_PAGES 1024u' "$vm/arch/x86_64/pt64_vm_boot_image.h" >/dev/null
+    compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections \
+        -c "$work/rs-preflight.c" -o "$work/rs-preflight.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/rs-preflight.o" "$work/boot-loader.o" -o "$work/rs-preflight"
+    "$work/rs-preflight"
+    echo "PASS: actual host-linked static ELF64 RS executable, all 8 production units + real CSU/libraries; no strong imports (not executed)"
+    if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
+        cp "$work/rs.elf" "$X86_VM_BOOT_EXPORT_DIR/rs.elf"
+        cp "$work/rs.header" "$work/rs.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
+        (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf rs.elf > SHA256SUMS)
+    fi
 fi

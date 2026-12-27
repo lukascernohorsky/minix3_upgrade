@@ -285,3 +285,23 @@ The trial observes the real validated CPL3 gate and requires the actual
 kernel to observe all initial service roots admitted with distinct roots
 and both inhibits removed. It does not claim that the fixture peers are
 production services, and failure to reach the checkpoint fails the run.
+
+### Production RS image and actual RS execution trial
+
+The production Reincarnation Server's eight NBMake-selected sources now
+compile using the real staged headers for both native IPC profiles.
+The unused `sys/ptrace.h` umbrella include was removed from RS (no RS
+source uses ptrace), and the actual `minix_stack_ptr_t` API type replaced
+the fixed 32-bit stack-pointer output. The legacy i386 type remains `int`;
+all eight RS sources also compiled against the staged ELF32 SDK.
+
+The real ordered RS support libraries and actual CSU link a static
+host-model ELF64 RS image with no strong imports, without the VM-specific
+boot-only live-update flag. The actual native ELF loader preflight accepted
+125 and 133 payload pages respectively in the local 56/120 builds. No
+service executable was run on the host. A new distinct real-RS QEMU trial
+loads actual VM and actual RS images, verifies the initial RS entry in the
+kernel after actual VM service admission, and continues execution until the
+actual RS issues a validated CPL3 kernel gate. The other services are still
+fixtures; neither successful image construction nor this checkpoint is a
+full boot, RS main-loop qualification, PM/VFS initialization or login.

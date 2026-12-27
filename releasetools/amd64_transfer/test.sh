@@ -96,7 +96,7 @@ if grep -q 'HIGH HALF' "$out/seen"; then exit 1; fi
 # remain independent, including their expected negative controls. This
 # trial is required to reach a real kernel-verified service admission
 # checkpoint; absence is a real test failure, not a fixture pass.
-if [ "$#" -eq 2 ]; then
+if [ "$#" -ge 2 ]; then
     real_vm=$(realpath "$2")
     test -f "$real_vm"
     readelf -h "$real_vm" > "$out/real-vm-header"
@@ -104,9 +104,25 @@ if [ "$#" -eq 2 ]; then
     entry=$(awk '/Entry point address:/{print $4}' "$out/real-vm-header")
     printf '%s\n' "$entry" | grep -Eq '^0x[0-9a-fA-F]+$'
     real_vm_entry_define="-DMINIX_AMD64_REAL_VM_ENTRY=$entry"
+    if [ "$#" -eq 3 ]; then
+        real_rs=$(realpath "$3")
+        test -f "$real_rs"
+        readelf -h "$real_rs" > "$out/real-rs-header"
+        grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-rs-header"
+        rs_entry=$(awk '/Entry point address:/{print $4}' "$out/real-rs-header")
+        printf '%s\n' "$rs_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
+        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_RS_ENTRY=$rs_entry"
+    fi
     . "$src/kmain.inc"
     cp "$real_vm" "$esp/vm"
     sha256sum "$esp/vm"
-    boot 512 'NATIVE: REAL VM INITIAL SERVICES ADMITTED'
+    if [ "$#" -eq 3 ]; then
+        cp "$real_rs" "$esp/rs"
+        sha256sum "$esp/rs"
+        boot 512 'NATIVE: REAL RS CPL3 KERNEL GATE'
+        grep -Fxq 'NATIVE: REAL VM AND RS IMAGES ADMITTED' "$out/seen"
+    else
+        boot 512 'NATIVE: REAL VM INITIAL SERVICES ADMITTED'
+    fi
     grep -Fxq 'NATIVE: REAL VM CPL3 KERNEL GATE' "$out/seen"
 fi
