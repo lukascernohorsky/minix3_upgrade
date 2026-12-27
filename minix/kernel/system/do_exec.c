@@ -12,6 +12,10 @@
 #include <string.h>
 #include <minix/endpoint.h>
 
+#if defined(__x86_64__) && defined(__LP64__)
+#include "bootstrap_paging.h"
+#endif
+
 #if USE_EXEC
 
 /*===========================================================================*
@@ -27,6 +31,16 @@ int do_exec(struct proc * caller, message * m_ptr)
   if(!isokendpt(m_ptr->m_lsys_krn_sys_exec.endpt, &proc_nr))
 	return EINVAL;
 
+#if defined(__x86_64__) && defined(__LP64__)
+  /* Reject invalid user entries before changing the receiving process. */
+  if (iskerneln(proc_nr) || !m_ptr->m_lsys_krn_sys_exec.ip ||
+      m_ptr->m_lsys_krn_sys_exec.ip >= AMD64_BOOTSTRAP_LOW_END ||
+      m_ptr->m_lsys_krn_sys_exec.stack < AMD64_BOOTSTRAP_PAGE_SIZE ||
+      m_ptr->m_lsys_krn_sys_exec.stack >= AMD64_BOOTSTRAP_LOW_END ||
+      !m_ptr->m_lsys_krn_sys_exec.ps_str ||
+      m_ptr->m_lsys_krn_sys_exec.ps_str >= AMD64_BOOTSTRAP_LOW_END)
+	return EINVAL;
+#endif
   rp = proc_addr(proc_nr);
 
   if(rp->p_misc_flags & MF_DELIVERMSG) {
@@ -43,9 +57,9 @@ int do_exec(struct proc * caller, message * m_ptr)
 
   /* Set process state. */
   arch_proc_init(rp,
-	(u32_t) m_ptr->m_lsys_krn_sys_exec.ip,
-	(u32_t) m_ptr->m_lsys_krn_sys_exec.stack,
-	(u32_t) m_ptr->m_lsys_krn_sys_exec.ps_str, name);
+	m_ptr->m_lsys_krn_sys_exec.ip,
+	m_ptr->m_lsys_krn_sys_exec.stack,
+	m_ptr->m_lsys_krn_sys_exec.ps_str, name);
 
   /* No reply to EXEC call */
   RTS_UNSET(rp, RTS_RECEIVING);

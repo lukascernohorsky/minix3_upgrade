@@ -9,7 +9,12 @@
 #include <minix/safecopies.h>
 #include <machine/archtypes.h>
 #include <machine/signal.h>
+#if defined(__x86_64__)
+struct sigframe_sigcontext;
+struct sigcontext;
+#else
 #include <machine/frame.h>
+#endif
 
 /* Struct declarations. */
 struct proc;
@@ -172,7 +177,11 @@ void stop_profile_clock(void);
 /* functions defined in architecture-dependent files. */
 void prot_init(void);
 void arch_post_init(void);
+#if defined(__x86_64__) && defined(__LP64__)
+void arch_set_secondary_ipc_return(struct proc *, vir_bytes val);
+#else
 void arch_set_secondary_ipc_return(struct proc *, u32_t val);
+#endif
 phys_bytes phys_copy(phys_bytes source, phys_bytes dest, phys_bytes
 	count);
 void phys_copy_fault(void);
@@ -214,7 +223,11 @@ void do_ser_debug(void);
 int arch_get_params(char *parm, int max);
 void memory_init(void);
 void mem_clear_mapcache(void);
+#if defined(__x86_64__) && defined(__LP64__)
+void arch_proc_init(struct proc *, vir_bytes, vir_bytes, vir_bytes, char *);
+#else
 void arch_proc_init(struct proc *pr, u32_t, u32_t, u32_t, char *);
+#endif
 int arch_do_vmctl(message *m_ptr, struct proc *p);
 int vm_contiguous(const struct proc *targetproc, vir_bytes vir_buf,
 	size_t count);

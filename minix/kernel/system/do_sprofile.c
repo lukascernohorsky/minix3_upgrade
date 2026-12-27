@@ -15,9 +15,9 @@
  */
 
 #include "kernel/system.h"
-#include "kernel/watchdog.h"
 
 #if SPROFILE
+#include "kernel/watchdog.h"
 
 /* user address to write info struct */
 static vir_bytes sprof_info_addr_vir;
@@ -129,4 +129,3 @@ int do_sprofile(struct proc * caller, message * m_ptr)
 }
 
 #endif /* SPROFILE */
-

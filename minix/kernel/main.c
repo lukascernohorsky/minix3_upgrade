@@ -19,7 +19,9 @@
 #include "clock.h"
 #include "direct_utils.h"
 #include "hw_intr.h"
+#if !defined(__x86_64__)
 #include "arch_proto.h"
+#endif
 
 #ifdef CONFIG_SMP
 #include "smp.h"
@@ -312,7 +314,12 @@ void kmain(kinfo_t *local_cbi)
   /* The bootstrap phase is over, so we can add the physical
    * memory used for it to the free list.
    */
+#if !defined(__x86_64__)
   add_memmap(&kinfo, kinfo.bootstrap_start, kinfo.bootstrap_len);
+#else
+  /* Native tables and stacks are still live. The loader's reservations
+   * remain excluded until VM can prove that each one has been retired. */
+#endif
 
 #ifdef CONFIG_SMP
   if (config_no_apic) {
@@ -436,12 +443,19 @@ void cstart(void)
   init_clock();
 
   /* Get memory parameters. */
+#if defined(__x86_64__)
+  /* The native loader supplies the service address-space bounds. */
+  if (kinfo.user_sp == 0 || kinfo.user_sp > kinfo.user_end ||
+      kinfo.user_end > (UINT64_C(1) << 47) || (kinfo.user_sp & 15))
+        panic("invalid native service stack bounds");
+#else
   value = env_get("ac_layout");
   if(value && atoi(value)) {
         kinfo.user_sp = (vir_bytes) USR_STACKTOP_COMPACT;
         kinfo.user_end = (vir_bytes) USR_DATATOP_COMPACT;
   }
 
+#endif
   DEBUGEXTRA(("cstart\n"));
 
   /* Record miscellaneous information for user-space servers. */
