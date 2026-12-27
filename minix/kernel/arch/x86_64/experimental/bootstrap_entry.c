@@ -139,6 +139,7 @@ exercise_cpu_tables(uint64_t area)
 }
 #endif
 
+#ifdef MINIX_NATIVE_TSS_SMOKE
 /* Hardware may set A/D bits. Check the actual permission/address bits,
  * including U/S (must remain clear for every owned page). */
 static __attribute__((noinline)) int
@@ -151,6 +152,7 @@ leaf_matches(const struct smoke_tables *tables, uint64_t address,
     return (smoke_leaf(tables, address) & mask) == expected;
 }
 
+#endif
 __attribute__((noreturn)) void
 payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entry_flags)
 {
@@ -225,11 +227,9 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         (uintptr_t)&smoke_local_interrupt - info->code_base >= SMOKE_PAGE_SIZE ||
         prepare_native_cpu_tables(cpu_area) != 0 ||
 #endif
-        smoke_build_tables(&tables, info->code_base, info->data_base,
+        smoke_build_tables(&tables, info->code_base, info->data_base
 #ifdef MINIX_NATIVE_TSS_SMOKE
-            SMOKE_CPU_NATIVE_TSS_RW
-#else
-            SMOKE_CPU_LEGACY_RO
+            , SMOKE_CPU_NATIVE_TSS_RW
 #endif
         ) != 0 ||
         activate_private(&tables) != 0)
@@ -240,15 +240,23 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     uint64_t stack_page;
     __asm__ volatile("mov %%rsp,%0" : "=r"(sp));
     stack_page = sp & ~(SMOKE_PAGE_SIZE - 1);
+#ifdef MINIX_NATIVE_TSS_SMOKE
     if (!leaf_matches(&tables, info->code_base, AMD64_BOOTSTRAP_PTE_PRESENT) ||
         !leaf_matches(&tables, stack_page,
             AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX))
         halt();
-#ifdef MINIX_NATIVE_TSS_SMOKE
     if (!leaf_matches(&tables, cpu_area,
             AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX) ||
         !leaf_matches(&tables, cpu_area + SMOKE_PAGE_SIZE,
             AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_NX))
+        halt();
+#endif
+#ifndef MINIX_NATIVE_TSS_SMOKE
+    uint64_t mask = AMD64_BOOTSTRAP_PTE_ADDR | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX | UINT64_C(4);
+    if ((smoke_leaf(&tables, info->code_base) & mask) !=
+            (info->code_base | AMD64_BOOTSTRAP_PTE_PRESENT) ||
+        (smoke_leaf(&tables, stack_page) & mask) !=
+            (stack_page | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX))
         halt();
 #endif
     if (serial_marker("PRIVATE PAGE TABLES ACTIVE") != 0 ||

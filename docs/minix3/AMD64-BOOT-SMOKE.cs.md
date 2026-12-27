@@ -1565,3 +1565,12 @@ uvádí TSS PREPARED před přepnutím a stále vyžaduje TSS ACTIVE (všechny
 kontroly registrů/TSS) a TSS INTERRUPT RETURN. Při chybě zůstává
 diagnostická stopa výjimek QEMU. Ochrana zápisu ani limit jediné stránky
 se nezměnily; lokální sestavení není důkaz spuštění guestu.
+
+CI #160 skončilo dříve: původní payload na Ubuntu překročil nezměněný
+linkerový limit jedné stránky. Nyní je překlad původního profilu úplně
+oddělen od nových pomocných funkcí oprávnění (hostitelský test walkeru
+stále překládá oba profily). Při lokálním porovnání GCC jsou celé RX bajty
+původního payloadu totožné s již ověřeným profilem #159 (3912 bajtů,
+SHA-256 88998b2d9477b064ccc3991c6a3f3bf7740c7f4d5133b195f2fdbf780d26e3b9).
+Nativní payload má lokálně 4024 bajtů; oba profily prošly po 21 kontrolách
+sestavení. Skutečný guest stále vyžaduje kvalifikaci.

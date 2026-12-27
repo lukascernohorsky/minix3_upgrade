@@ -1662,3 +1662,12 @@ private switch and still requires TSS ACTIVE (all register/TSS readback
 checks) and TSS INTERRUPT RETURN. QEMU exception trace remains enabled
 on failure. This does not disable write protection or relax the one-page
 limit; local build-only proof is not guest execution.
+
+CI #160 stopped earlier: Ubuntu's legacy payload exceeded the unchanged
+one-page linker limit. Keep the legacy compiler path entirely separate
+from the new profile's permission/leaf helpers (the host-only walker
+fixture still compiles both). With the local GCC comparison, the complete
+legacy RX bytes are identical to the already qualified #159 legacy payload
+(3912 bytes, SHA-256 88998b2d9477b064ccc3991c6a3f3bf7740c7f4d5133b195f2fdbf780d26e3b9).
+The native payload remains 4024 bytes locally; both build-only profiles
+passed 21 checks each. Actual guest qualification still required.

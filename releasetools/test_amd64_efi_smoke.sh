@@ -150,6 +150,7 @@ ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
 "$work/cpu-test"
 ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     -I minix/kernel/arch/x86_64/include \
+    -DSMOKE_PAGING_TEST_BOTH \
     releasetools/amd64_boot_smoke/private_paging.c \
     minix/kernel/arch/x86_64/experimental/bootstrap_owned_layout.c \
     minix/kernel/arch/x86_64/experimental/paging_budget.c \
