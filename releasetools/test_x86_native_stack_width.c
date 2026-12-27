@@ -61,6 +61,7 @@ one_case(char *const *argv, char *const *envp, int ac, int ec)
     CHECK(frame[size]==0x5a);
     return 0;
 }
+int main(void);
 int main(void)
 {
     char *argv[]={"fixture","one","two words",NULL};
