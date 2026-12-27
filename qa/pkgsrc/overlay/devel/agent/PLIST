@@ -1,0 +1,5 @@
+@comment $NetBSD$
+bin/agent
+share/agent/gui.tcl
+share/agent/terminal.tcl
+share/agent/text.tcl

@@ -1,0 +1,6 @@
+$NetBSD$
+
+BLAKE2s (ide-0.1.0.20261227.tar.gz) = b267e7cef6add2a2c19fd53d93af7fb4c1ce21346711bd854d780e04a5820f81
+SHA512 (ide-0.1.0.20261227.tar.gz) = 039dec4c0ca8bd8ff0ced49822f1b88d952630cc32bd89517eb904c8fdad4f0226f903ddbed0620050e9656b545665780fe1ebbfc6f3e8ae4d8293179b4c831c
+Size (ide-0.1.0.20261227.tar.gz) = 350193 bytes
+SHA1 (patch-configure.tcl) = 1afe002b0263ececa9f4b4bea550958bb25f72a1

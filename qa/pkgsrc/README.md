@@ -1,0 +1,45 @@
+# MINIX consumer packages (local pkgsrc overlay)
+
+[Česky](README.cs.md)
+
+The supported installation **method under qualification** is pkgsrc for the four companion repositories. This is an independent i386 test candidate, not an AMD64 change and not a claim that the applications already run natively.
+
+## Qualified system baseline
+
+The initial reference is [MINIX i386 full CI #123](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52111467747), all 19 selected jobs successful, exact source `3375d2bb66db34dcae26431893939b9b385214eb`. Its installed-SATA image artifact is #17979420658 (expires 2026-12-30), release images #17980710490 (expires 2027-03-27). `minix-baseline.json` pins both SHA-256 digests. The real installed-SATA CI included a working compiler, compile/run, and dynamic-loader check; it did not test pkgsrc or C17.
+
+Host `sh resolve-live-baseline.sh` uses read-only GitHub Actions metadata to pick the newest successful complete i386 run. The guard checks all 19 named jobs, exact commit/run binding, one unexpired SATA and one release artifact and SHA-256 digests; a missing/expired artifact or changed matrix fails rather than silently testing a different build. A fresh qualified installed fixture is needed if the short-lived artifact expires. `restore-minix-sata.sh` verifies the outer ZIP and inner checksum and restores only the known 4 GiB disk image in a new directory. Neither check is a runtime result.
+
+The selected upstream pkgsrc snapshot is [pkgsrc-2026Q4](https://github.com/NetBSD/pkgsrc/tree/b2f8eccced0d3f2789c4c712c88322c0c80da70d) at the exact commit/tree in `pkgsrc-lock.json`. The [upstream platform notes](https://github.com/NetBSD/pkgsrc/blob/b2f8eccced0d3f2789c4c712c88322c0c80da70d/bootstrap/README.Minix3) describe support on historical MINIX, not modern 2026Q4 on this build. Bootstrap must be verified, with a C17 compiler and complete dependency set. Do not select old binary packages blindly.
+
+## Reproducible package inputs
+
+`source-lock.tsv` pins the exact component commits and trees. For libai, Agent and IDE, `make-distfile.sh COMPONENT CHECKOUT DISTDIR` archives the verified Git tree (fixed mtime and gzip header); `distinfo` contains measured BLAKE2s, SHA-512 and byte count. The package recipes do not download floating source. Git archive and gzip versions must reproduce the checked distinfo; no `NO_CHECKSUM` or automatic rehash to accept changed inputs. For a newer application candidate, update its source lock, regenerate its distfile and reviewed distinfo/inventory together.
+
+| Package | Status | Runtime qualification |
+|---|---|---|
+| `devel/libai` | local recipe, exact 29-file install inventory, buildlink | pending native MINIX/pkgsrc |
+| `devel/agent` | local recipe, uses exact libai; 4-file inventory | pending native MINIX/pkgsrc |
+| `devel/ide` | local recipe, AI optional default off; 46-file inventory; candidate Minix configure patch | pending native MINIX/pkgsrc and Tk display |
+| `devel/bitkeeper` | review-only `Makefile.in`, pinned core archive expected | blocked: real archive/digest, native PLIST and source license inventory needed |
+
+BitKeeper #303 uses `make dist-core` on the exact source to produce `bitkeeper-f8b8fb561873-core.tar.gz`; there is no verified copy in this candidate. The template enforces native system OpenSSL 3, Tcl, compression tools and the existing staging installation; it cannot be enabled before actual distinfo, PLIST and dependency/license review. No placeholder digest, dynamic PLIST or omitted test can turn the aggregate green.
+
+## Native build and installation
+
+Prepare an offline source/dependency bundle on the host from the exact selected pkgsrc snapshot and source locks. Verify all archives, then copy them by a read-only medium into a disposable MINIX guest with no network. Use a fresh copy of the exact restored SATA image; never a production installation. Bootstrap native pkgsrc using its documented bootstrap, keep `/usr/pkg` separate from base system, and ensure the actual `bmake`, `pkg_add`, `pkg_info`, `pkg_delete`, C17, curl, OpenSSL and Tcl/Tk dependencies are present. `native-preflight.exp` probes the actual restored guest without candidate execution and reports missing prerequisites. A positive preflight is not a package build pass.
+
+Copy the overlay into an already verified pkgsrc tree (`sh install-overlay.sh /path/to/pkgsrc`), stage exact distfiles into its DISTDIR. It refuses to overwrite an existing package and copies only the three complete metadata recipes. Build from the MINIX guest, not a Linux sysroot. For one package use, e.g.:
+
+```
+cd /usr/pkgsrc/devel/libai
+bmake build
+bmake test
+bmake package
+```
+
+The package can be installed from its exact `PKGFILE` with `pkg_add`; `guest-qualify.sh` automates build/test/package/install, package inventory, installed API or application smoke, then removal on a **disposable** guest. `MINIX_QA_DISPOSABLE=1 sh guest-qualify.sh /usr/pkgsrc libai` (or `agent`, `ide`, `bitkeeper`, `all`). All requires the four complete recipes; no missing package is silently skipped. Run dependencies first (libai → Agent → IDE; BitKeeper independent). IDE default AI-off and optional `PKG_OPTIONS.ide=ai` are distinct native builds; test each in a fresh guest. `MINIX_QA_GUI=1` requires an actual X/Tk display and runs the real IDE GUI regression suite; without it GUI is explicitly unqualified. BitKeeper CLI uses only offline local smoke, GUI is a separate profile.
+
+## Evidence and limits
+
+Linux host: exact source archives checked against digests, IDE patch applies, direct builds from the three archived sources and installed inventory comparisons passed; Agent and IDE ordinary local checks passed. This is not a pkgsrc build and not MINIX runtime evidence. Host model tests verify current-run metadata selection, wrong/missing jobs/artifacts, digest corruption and inert sparse disk restore. The workflow adds one targeted native prerequisite check against the latest qualified installed SATA artifact; no i386 system rebuild, AMD64 or macOS runner. Native package/GUI results must be recorded separately and require prepared offline dependencies plus actual guest execution. All prior OS build tests remain in place.
