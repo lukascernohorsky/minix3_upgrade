@@ -1,7 +1,7 @@
 name: MINIX clean end-to-end build
 on:
   push:
-    branches: [build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id, test/full-e2e]
+    branches: ['integration/x86-unified-*', build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id, test/full-e2e]
   workflow_dispatch:
     inputs:
       extended_runtime:

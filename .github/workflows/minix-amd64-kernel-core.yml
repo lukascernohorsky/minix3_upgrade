@@ -1,7 +1,7 @@
 name: MINIX AMD64 kernel objects
 on:
   push:
-    branches: ['tests/amd64-kernel-core-*']
+    branches: ['integration/x86-unified-*', 'tests/amd64-kernel-core-*']
   workflow_dispatch:
 permissions:
   contents: read

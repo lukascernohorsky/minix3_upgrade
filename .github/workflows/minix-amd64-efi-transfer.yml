@@ -1,7 +1,7 @@
 name: AMD64 native firmware transfer
 on:
   push:
-    branches: ['tests/amd64-efi-transfer-*']
+    branches: ['integration/x86-unified-*', 'tests/amd64-efi-transfer-*']
   workflow_dispatch:
 permissions:
   contents: read
