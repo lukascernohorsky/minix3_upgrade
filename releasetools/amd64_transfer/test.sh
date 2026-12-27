@@ -61,6 +61,7 @@ boot() {
 }
 boot 512 'NATIVE: CR3 STACK BSS HANDOFF OK'
 boot 6144 'NATIVE: CR3 STACK BSS HANDOFF OK'
+sh releasetools/test_x86_native_vm_service_objects.sh "$1"
 sh releasetools/test_x86_native_cr3.sh "$1"
 sh releasetools/test_x86_initial_vm_boot.sh "$1"
 . "$src/kmain.inc"

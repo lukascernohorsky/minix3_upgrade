@@ -260,7 +260,7 @@ static int sef_cb_init_fresh(int type, sef_init_info_t *info)
 	return(OK);
 }
 
-static struct vmproc *init_proc(endpoint_t ep_nr)
+struct vmproc *vm_init_boot_proc(endpoint_t ep_nr)
 {
 	struct boot_image *ip;
 
@@ -471,7 +471,7 @@ void vm_init_boot_tables(void)
 	mem_init(mem_chunks);
 
 	/* Architecture-dependent initialization. */
-	init_proc(VM_PROC_NR);
+	vm_init_boot_proc(VM_PROC_NR);
 	pt_init();
 }
 
@@ -550,7 +550,7 @@ void init_vm(void)
 		 */
 		if(ip->proc_nr == VM_PROC_NR) continue;
 
-		vmp = init_proc(ip->proc_nr);
+		vmp = vm_init_boot_proc(ip->proc_nr);
 
 		exec_bootproc(vmp, ip);
 

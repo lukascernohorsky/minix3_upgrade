@@ -113,6 +113,7 @@ struct pt64_vm_boot_service;
 int pt_prepare_service(struct vmproc *, struct pt64_vm_boot_page *, size_t,
     struct pt64_vm_boot_service *);
 #endif
+struct vmproc *vm_init_boot_proc(endpoint_t);
 void vm_init_boot_tables(void);
 void pt_init(void);
 void vm_freepages(vir_bytes vir, int pages);

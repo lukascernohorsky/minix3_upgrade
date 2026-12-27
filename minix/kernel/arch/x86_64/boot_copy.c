@@ -116,11 +116,14 @@ amd64_boot_read_service(uint64_t src, void *buf, size_t n)
 {
     if (!buf || !n || n>AMD64_BOOTSTRAP_PAGE_SIZE || !amd64_boot_kernel_active()) return EINVAL;
     for (int i=0;i<NR_BOOT_MODULES;i++) {
-        if (i==VM_PROC_NR) continue;
+        /* EFI file order is DS, RS, PM, ...; slot numbers differ. */
         const struct boot_image *ip=&kinfo.boot_procs[NR_TASKS+i];
-        if (ip->proc_nr!=i || src<ip->start_addr || src-ip->start_addr>=ip->len ||
+        if (ip->proc_nr<0 || ip->proc_nr>=NR_BOOT_MODULES ||
+            ip->proc_nr==VM_PROC_NR || src<ip->start_addr || src-ip->start_addr>=ip->len ||
             n>ip->len-(src-ip->start_addr)) continue;
-        if (!RTS_ISSET(proc_addr(i),RTS_BOOTINHIBIT)) return EPERM;
+        struct proc *target=proc_addr(ip->proc_nr);
+        if (target->p_endpoint!=ip->endpoint ||
+            !RTS_ISSET(target,RTS_BOOTINHIBIT)) return EPERM;
         for (uint64_t pa=src&~(AMD64_BOOTSTRAP_PAGE_SIZE-1);pa<src+n;pa+=AMD64_BOOTSTRAP_PAGE_SIZE)
             if (amd64_boot_service_page(pa)!=OK) return EFAULT;
         memcpy(buf,(const void *)(AMD64_NATIVE_SERVICE_BASE+src),n);

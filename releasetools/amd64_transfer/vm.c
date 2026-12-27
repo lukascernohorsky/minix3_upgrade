@@ -40,7 +40,10 @@ int vm_check(void)
     if (!a || get_vm_self_pages()!=2 || a[0] || a[1023]) return 6;
     a[0]=42; a[1023]=43;
     if (a[0]!=42 || a[1023]!=43 || vm_mappages(pa,1) || vm_mappages(pdbr,1)) return 7;
-    struct vmproc *rs=&vmproc[RS_PROC_NR];
+    struct vmproc *rs=vm_init_boot_proc(RS_PROC_NR);
+    if (rs!=&vmproc[RS_PROC_NR] || rs->vm_boot->proc_nr!=RS_PROC_NR ||
+        rs->vm_boot->proc_name[0]!='r' || rs->vm_boot->proc_name[1]!='s')
+        return 16;
     pt_t *pt=&rs->vm_pt;
     vir_bytes base=0x3ff000; /* cross a page-table boundary */
     u32_t rw=PTF_PRESENT|PTF_USER|PTF_WRITE;
@@ -53,9 +56,6 @@ int vm_check(void)
         pt_checkrange(pt,base+4095,2,1)!=OK ||
         pt_writemap(rs,pt,base,MAP_NONE,8192,0,WMF_OVERWRITE)!=OK ||
         pt_checkrange(pt,base,1,0)!=EFAULT) return 12;
-    rs->vm_boot=&kernel_boot_info.boot_procs[NR_TASKS+RS_PROC_NR];
-    rs->vm_endpoint=rs->vm_boot->endpoint;
-    rs->vm_flags=VMF_INUSE;
     static struct pt64_vm_boot_page loaded[64];
     struct pt64_vm_boot_service service;
     if (sys_physcopy(NONE,rs->vm_boot->start_addr+rs->vm_boot->len-1,
