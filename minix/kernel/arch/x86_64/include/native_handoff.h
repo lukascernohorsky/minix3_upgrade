@@ -10,7 +10,7 @@
 /* Reserve a bounded boot-private payload pool. The real VM boot image
  * needs up to 689 payload pages with the two current IPC profiles, plus
  * 32 kernel table pages for each remaining initial service. */
-#define AMD64_NATIVE_BOOT_PAYLOAD_PAGES 2048u
+#define AMD64_NATIVE_BOOT_PAYLOAD_PAGES 3072u
 #define AMD64_NATIVE_SERVICE_TABLE_PAGES 32u
 #define AMD64_NATIVE_SERVICE_BASE UINT64_C(0xffff920000000000)
 /* Private native loader-to-kernel ABI, not firmware or Multiboot wire data.

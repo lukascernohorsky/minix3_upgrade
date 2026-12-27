@@ -2,6 +2,7 @@
 /* Eventually, the CTL_PROC subtree might end up here as well. */
 
 #include "mib.h"
+#include "wmesg_numeric.h"
 
 #include <sys/exec.h>
 #include <minix/sysinfo.h>
@@ -224,8 +225,7 @@ fill_wmesg(char * wmesg, size_t wmsz, endpoint_t endpt, int ipc)
 		snprintf(wmesg, wmsz, "%s%s%s",
 		    ipc ? "(" : "", name, ipc ? ")" : "");
 	else
-		snprintf(wmesg, wmsz, "%s%d%s",
-		    ipc ? "(" : "", endpt, ipc ? ")" : "");
+		mib_wmesg_numeric(wmesg, wmsz, endpt, ipc);
 }
 
 /*

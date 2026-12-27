@@ -205,6 +205,13 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
             proc_addr(VFS_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_VFS_ENTRY)
             panic("real PM or VFS initial entry differs");
         direct_print("NATIVE: REAL VM RS PM VFS IMAGES ADMITTED\n");
+#ifdef MINIX_AMD64_REAL_DS_ENTRY
+        if (proc_addr(DS_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_DS_ENTRY ||
+            proc_addr(SCHED_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_SCHED_ENTRY ||
+            proc_addr(MIB_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_MIB_ENTRY)
+            panic("real DS, SCHED or MIB initial entry differs");
+        direct_print("NATIVE: SEVEN REAL SERVICE IMAGES ADMITTED\n");
+#endif
 #endif
         admitted=1;
         direct_print("NATIVE: REAL VM AND RS IMAGES ADMITTED\n");

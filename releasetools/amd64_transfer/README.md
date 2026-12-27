@@ -428,3 +428,31 @@ and byte-identical actual boot table, and then a subsequent real user
 trap. Both complete firmware-test kernels linked locally with the
 actual state and grant handlers under both IPC models; hosted
 execution is still pending. This is not yet the full RS startup.
+
+Firmware CI #43 completed successfully, including actual fresh RS
+identity, IPC-filter reset, own grant-table registration, actual clock
+frequency and boot image contents, and return to user mode. This is
+before full service privilege/scheduling initialization.
+
+The next image cohort adds actual Data Store, Scheduler and MIB (2,
+3 and 8 NBMake-selected production units), using the actual ordered
+system and minc libraries. MIB formats a signed wait-channel endpoint
+in a sufficiently large temporary buffer before the intentionally
+short output is truncated; the actual fortified helper passed bounded
+size/endpoint cases, and the historical ELF32 proc.c also compiles.
+
+Both native IPC profiles strictly linked all three static ELF64
+images with real CSU and no strong imports. Actual native preflight
+pages: DS 67/75, SCHED 43/51, MIB 89/101. For the seven real images
+and five remaining fixture peers, actual native loader plans include
+four 19-page peers and one 275-page init fixture, plus 352 service
+table pages. The measured aggregate is 2290/2376 pages. The former
+2048-page boot reservation is insufficient; increase the bounded
+AMD64 EFI pool to 3072 pages (12 MiB) and explicitly assert the
+measured whole test image plan fits. No i386 reservation changes.
+
+The next QEMU trial loads seven real service ELF images and verifies
+each actual initial entry point and independent admitted roots before
+requiring the same real RS metadata milestone. Memory, TTY, PFS,
+MFS and init are still fixture images; PM/VFS/DS/SCHED/MIB execution
+and complete service startup are not yet qualified.
