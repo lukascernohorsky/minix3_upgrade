@@ -9,7 +9,7 @@ trap 'rm -rf "$work"' EXIT
 arch=minix/kernel/arch/x86_64
 failed=0
 for unit in main table cpulocals interrupt clock; do
-    if ! cc -m64 -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -D__kernel__ \
+    if ! cc -m64 -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -D__kernel__ \
         -std=gnu99 -ffreestanding -O2 -Werror -fno-stack-protector \
         -fno-builtin -mno-red-zone -mgeneral-regs-only -fno-pie \
         -nostdinc -I"$headers" -isystem "$(cc -print-file-name=include)" \
