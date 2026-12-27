@@ -195,7 +195,10 @@ holes and exact logical permissions, verifies all entries before allocation,
 and restores existing table words and owned table counts on failure. The
 caller must authorize and retain each payload frame independently; this
 operation neither grants nor transfers frame ownership. The native VM
-adapter and the kernel do not yet invoke it for live update. The host
+adapter does not yet invoke it for live update. The boot service kernel now
+uses it after its existing checked supervisor construction; a failed
+unpublished admission returns only its private table reservation, never
+its payload frames. The host
 fixture exercises the actual core through ordinary isolated memory; no
 active page-table changes or production VM link are implied. This is a
 prerequisite for `pt_map_in_range`, not a substitute for kernel-managed

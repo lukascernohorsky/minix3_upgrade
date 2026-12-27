@@ -65,6 +65,9 @@ sh releasetools/test_x86_native_vm_service_objects.sh "$1"
 sh releasetools/test_x86_native_cr3.sh "$1"
 sh releasetools/test_x86_initial_vm_boot.sh "$1"
 . "$src/kmain.inc"
+nm --defined-only "$esp/kernel" > "$out/kernel-symbols"
+test "$(grep -Ec "[[:space:]]T[[:space:]]+vm_pt64_insert_user_pages$" "$out/kernel-symbols")" -eq 1
+echo "PASS: actual firmware-test kernel links the sparse user mapping transaction"
 for ram in 512 6144; do
     boot "$ram" "NATIVE: RS FIXTURE CPL3 AND KERNEL RETURN OK"
     grep -Fxq "NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK" "$out/seen"

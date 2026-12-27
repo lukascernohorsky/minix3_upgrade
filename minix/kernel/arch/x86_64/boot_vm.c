@@ -445,6 +445,11 @@ int
 amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
 {
     static struct amd64_kernel_root_span manifest[AMD64_ADMISSION_MAX_SPANS];
+    static struct vm_pt64_user_page user[PT64_BOOT_BIND_PAGES];
+    static struct vm_pt64_undo undo[PT64_BOOT_BIND_PAGES*VM_PT64_UNDO_PER_PAGE];
+    static struct vm_pt64_page allocated[PT64_BOOT_BIND_PAGES*VM_PT64_ALLOC_PER_PAGE];
+    const struct vm_pt64_workspace space={undo,__arraycount(undo),
+        allocated,__arraycount(allocated)};
     _Static_assert(PT64_BOOT_BIND_PAGES+AMD64_ROOT_MAX_SPANS<=
         AMD64_ADMISSION_MAX_SPANS,"service admission capacity");
     struct amd64_boot_vm *b=configured;
@@ -473,6 +478,7 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
     int pc=0,sp=0,ps=0;
     for (size_t i=0;i<n;i++) {
         const struct pt64_vm_boot_page *q=&req->pages[i];
+        if (i && req->pages[i-1].va>=q->va) return EINVAL;
         if (!q->va || !q->phys || ((q->va|q->phys)&(PAGE-1)) ||
             q->va>=kinfo.user_end || PAGE>kinfo.user_end-q->va ||
             q->phys>=LIMIT || (q->prot!=AMD64_ROOT_USER &&
@@ -487,6 +493,7 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
                 q->phys+PAGE<=m->mm_base_addr+m->mm_length) valid=1;
         }
         if (!valid) return EPERM;
+        user[i]=(struct vm_pt64_user_page){q->va,q->phys,q->prot};
         for (size_t j=0;j<i;j++)
             if (q->va==req->pages[j].va || q->phys==req->pages[j].phys)
                 return EEXIST;
@@ -512,17 +519,32 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
     int r=pt64_vm_arena_create(a,b->base+off,b->current.physical_bits,
         (uint64_t *)(b->alias+off),SERVICE_TABLES,slot->used,sizeof(slot->used));
     if (r!=OK) return r;
-    for (size_t i=0;i<count;i++) {
+    /* The VM's canonical user list is already checked against the
+     * boot memory map here. Build the supervisor portion as before,
+     * then insert user leaves as one transaction in the owned arena. */
+    for (size_t i=0;i<b->supervisor_count;i++) {
         const struct amd64_kernel_root_span *m=&manifest[i];
-        for (size_t j=0;j<m->bytes;j+=PAGE)
-            if (vm_pt64_map(&a->pt.pt_tree,m->va+j,m->phys+j,m->prot)!=VM_PT64_OK)
-                return EFAULT;
+        for (size_t j=0;j<m->bytes;j+=PAGE) {
+            int status=vm_pt64_map(&a->pt.pt_tree,m->va+j,m->phys+j,m->prot);
+            if (status!=VM_PT64_OK) {
+                r=status==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+                goto discard;
+            }
+        }
     }
-    if (pt64_vm_seal(&a->pt)!=OK) return EFAULT;
+    int status=vm_pt64_insert_user_pages(&a->pt.pt_tree,user,n,&space);
+    if (status!=VM_PT64_OK) {
+        r=status==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+        goto discard;
+    }
+    if (pt64_vm_seal(&a->pt)!=OK) {
+        r=EFAULT;
+        goto discard;
+    }
     const struct amd64_kernel_root root={
         a->base,a->words,a->pages,b->current.physical_bits};
     r=amd64_kernel_admit_root(p,&root,manifest,count,w->seen,sizeof(w->seen));
-    if (r!=OK) return r;
+    if (r!=OK) goto discard;
     b->next_payload+=SERVICE_TABLES;
     for (size_t i=0;i<n;i++) {
         uint64_t bit=req->pages[i].phys/PAGE;
@@ -533,6 +555,13 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
     slot->endpoint=p->p_endpoint;
     slot->frame=p->p_reg;
     return OK;
+discard:
+    /* Admission publishes only on success. No CPU has used this root;
+     * return the still-uncommitted table reservation to its original
+     * boot-private state. Do not release or mutate any payload frame. */
+    memset(a->words,0,SERVICE_TABLES*PAGE);
+    memset(slot,0,sizeof(*slot));
+    return r;
 }
 
 static int
