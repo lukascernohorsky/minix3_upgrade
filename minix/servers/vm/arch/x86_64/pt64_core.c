@@ -156,8 +156,37 @@ user_ancestors(struct pt64_path *path)
         *path->slot[i] |= VM_PT64_PTE_U;
 }
 
-enum vm_pt64_status
-vm_pt64_map(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot)
+struct pt64_transaction {
+    const struct vm_pt64_workspace *space;
+    size_t undo_count, allocated_count;
+    uint64_t payload_first, payload_last;
+};
+
+/* At most four entry modifications per mapped leaf. The range caller
+ * sized the journal before the first write. Store even newly allocated
+ * table slots; during rollback all tables still exist.
+ */
+static void
+write_entry(struct pt64_transaction *txn, uint64_t *slot, uint64_t value)
+{
+    if (*slot == value)
+        return;
+    if (txn)
+        txn->space->undo[txn->undo_count++] =
+            (struct vm_pt64_undo){slot, *slot};
+    *slot = value;
+}
+
+static void
+map_user_ancestors(struct pt64_transaction *txn, struct pt64_path *path)
+{
+    for (unsigned i = 0; i < PT64_LEVELS - 1; ++i)
+        write_entry(txn, path->slot[i], *path->slot[i] | VM_PT64_PTE_U);
+}
+
+static enum vm_pt64_status
+map_one(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot,
+    int replace, struct pt64_transaction *txn)
 {
     if (!ready(pt) || !canonical_page(va) || (phys & ~pt->frame_mask) ||
         !valid_prot(prot) || ((prot & VM_PT64_USER) && (va >> 47) != 0) ||
@@ -165,8 +194,17 @@ vm_pt64_map(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot)
         return VM_PT64_INVALID;
     struct pt64_path path;
     enum vm_pt64_status status = walk(pt, va, &path);
-    if (status == VM_PT64_OK)
-        return VM_PT64_EXISTS;
+    if (status == VM_PT64_OK) {
+        if (!replace)
+            return VM_PT64_EXISTS;
+        uint64_t *leaf = path.slot[PT64_LEVELS - 1];
+        uint64_t ad = (*leaf & pt->frame_mask) == phys ?
+            *leaf & (VM_PT64_PTE_A | VM_PT64_PTE_D) : 0;
+        write_entry(txn, leaf, phys | leaf_flags(prot) | ad);
+        if (prot & VM_PT64_USER)
+            map_user_ancestors(txn, &path);
+        return VM_PT64_OK;
+    }
     if (status != VM_PT64_MISSING)
         return status;
 
@@ -185,13 +223,21 @@ vm_pt64_map(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot)
             status = VM_PT64_CORRUPT;
             goto rollback;
         }
+        if (txn)
+            for (size_t i = 0; i < txn->allocated_count; ++i)
+                if (txn->space->allocated[i].phys == page.phys ||
+                    txn->space->allocated[i].words == page.words) {
+                    status = VM_PT64_CORRUPT;
+                    goto rollback;
+                }
         if (!owned_page(pt, &page)) {
             status = VM_PT64_CORRUPT;
             /* The allocator contract is broken. Only the allocator can
              * recover an unrecognized pair; do not free an unowned frame. */
             goto rollback;
         }
-        if (page.phys == phys) {
+        if (page.phys == phys || (txn &&
+            page.phys >= txn->payload_first && page.phys <= txn->payload_last)) {
             status = VM_PT64_CORRUPT;
             pt->ops.release(pt->opaque, &page);
             goto rollback;
@@ -203,21 +249,31 @@ vm_pt64_map(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot)
         path.slot[depth] = &page.words[page_index(va, depth)];
         ++path.count;
     }
-    *path.slot[PT64_LEVELS - 1] = phys | leaf_flags(prot);
+    if (txn)
+        for (unsigned i = old_count; i < path.count; ++i)
+            txn->space->allocated[txn->allocated_count++] = path.page[i];
+    write_entry(txn, path.slot[PT64_LEVELS - 1], phys | leaf_flags(prot));
     /* Link from leaf to root. The first existing slot is changed only
      * after the complete newly owned chain is valid. */
     for (unsigned i = PT64_LEVELS - 1; i >= old_count; --i) {
-        *path.slot[i - 1] = path.page[i].phys | VM_PT64_PTE_P | VM_PT64_PTE_W |
-            ((prot & VM_PT64_USER) ? VM_PT64_PTE_U : 0);
+        write_entry(txn, path.slot[i - 1],
+            path.page[i].phys | VM_PT64_PTE_P | VM_PT64_PTE_W |
+            ((prot & VM_PT64_USER) ? VM_PT64_PTE_U : 0));
     }
     if (prot & VM_PT64_USER)
-        user_ancestors(&path);
+        map_user_ancestors(txn, &path);
     return VM_PT64_OK;
 
 rollback:
     while (path.count > old_count)
         pt->ops.release(pt->opaque, &path.page[--path.count]);
     return status;
+}
+
+enum vm_pt64_status
+vm_pt64_map(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot)
+{
+    return map_one(pt, va, phys, prot, 0, NULL);
 }
 
 enum vm_pt64_status
@@ -274,5 +330,137 @@ vm_pt64_unmap(struct vm_pt64 *pt, uint64_t va, struct vm_pt64_mapping *out)
         pt->ops.release(pt->opaque, &path.page[i]);
     }
     *out = mapping;
+    return VM_PT64_OK;
+}
+
+static int
+range_end(uint64_t start, size_t pages, uint64_t *end)
+{
+    if (!pages || (pages - 1) > (UINT64_MAX - start) / VM_PT64_PAGE_SIZE)
+        return 0;
+    *end = start + (uint64_t)(pages - 1) * VM_PT64_PAGE_SIZE;
+    return 1;
+}
+
+static int
+virtual_range(uint64_t va, size_t pages, uint64_t *last)
+{
+    return canonical_page(va) && range_end(va, pages, last) &&
+        canonical_page(*last) && (va >> 47) == (*last >> 47);
+}
+
+static uint64_t
+range_page(uint64_t first, size_t offset)
+{
+    return first + (uint64_t)offset * VM_PT64_PAGE_SIZE;
+}
+
+enum vm_pt64_status
+vm_pt64_map_range(struct vm_pt64 *pt, uint64_t va, uint64_t phys,
+    size_t pages, unsigned prot, int replace, const struct vm_pt64_workspace *space)
+{
+    uint64_t last, last_phys;
+    if (!ready(pt) || !virtual_range(va, pages, &last) ||
+        !range_end(phys, pages, &last_phys) || ((phys | last_phys) & ~pt->frame_mask) ||
+        !valid_prot(prot) || ((prot & VM_PT64_USER) && (last >> 47) != 0) ||
+        (replace != 0 && replace != 1) || !space)
+        return VM_PT64_INVALID;
+    if (!space->undo || !space->allocated ||
+        pages > space->undo_capacity / VM_PT64_UNDO_PER_PAGE ||
+        pages > space->allocated_capacity / VM_PT64_ALLOC_PER_PAGE)
+        return VM_PT64_NOMEM;
+
+    /* Reject conflicts/corruption across the complete requested range
+     * before allocating. All source payload frames must be retained by
+     * the caller, including ones not yet reached by map_one.
+     */
+    for (size_t i = 0; i < pages; ++i) {
+        struct pt64_path path;
+        if (pt->ops.resolve(pt->opaque, range_page(phys, i)))
+            return VM_PT64_INVALID;
+        enum vm_pt64_status status = walk(pt, range_page(va, i), &path);
+        if (status == VM_PT64_OK && !replace)
+            return VM_PT64_EXISTS;
+        if (status != VM_PT64_OK && status != VM_PT64_MISSING)
+            return status;
+    }
+
+    struct pt64_transaction txn = {space, 0, 0, phys, last_phys};
+    for (size_t i = 0; i < pages; ++i) {
+        enum vm_pt64_status status = map_one(pt, range_page(va, i),
+            range_page(phys, i), prot, replace, &txn);
+        if (status == VM_PT64_OK)
+            continue;
+        while (txn.undo_count) {
+            const struct vm_pt64_undo *undo = &space->undo[--txn.undo_count];
+            *undo->slot = undo->before;
+        }
+        while (txn.allocated_count)
+            pt->ops.release(pt->opaque, &space->allocated[--txn.allocated_count]);
+        return status;
+    }
+    return VM_PT64_OK;
+}
+
+enum vm_pt64_status
+vm_pt64_protect_range(struct vm_pt64 *pt, uint64_t va, size_t pages, unsigned prot)
+{
+    uint64_t last;
+    if (!ready(pt) || !virtual_range(va, pages, &last) || !valid_prot(prot) ||
+        ((prot & VM_PT64_USER) && (last >> 47) != 0))
+        return VM_PT64_INVALID;
+    for (size_t i = 0; i < pages; ++i) {
+        struct pt64_path path;
+        enum vm_pt64_status status = walk(pt, range_page(va, i), &path);
+        if (status != VM_PT64_OK)
+            return status;
+    }
+    /* No allocation or release, and the inactive tree is serialized.
+     * All leaves and ancestors have been checked. */
+    for (size_t i = 0; i < pages; ++i) {
+        enum vm_pt64_status status = vm_pt64_protect(pt, range_page(va, i), prot);
+        if (status != VM_PT64_OK)
+            return status; /* allocator/tree contract violation */
+    }
+    return VM_PT64_OK;
+}
+
+enum vm_pt64_status
+vm_pt64_unmap_range(struct vm_pt64 *pt, uint64_t va, size_t pages, int allow_missing)
+{
+    uint64_t last;
+    if (!ready(pt) || !virtual_range(va, pages, &last) ||
+        (allow_missing != 0 && allow_missing != 1))
+        return VM_PT64_INVALID;
+    for (size_t i = 0; i < pages; ++i) {
+        struct pt64_path path;
+        enum vm_pt64_status status = walk(pt, range_page(va, i), &path);
+        if (status != VM_PT64_OK && !(allow_missing && status == VM_PT64_MISSING))
+            return status;
+    }
+    for (size_t i = 0; i < pages; ++i) {
+        struct vm_pt64_mapping old;
+        enum vm_pt64_status status = vm_pt64_unmap(pt, range_page(va, i), &old);
+        if (status != VM_PT64_OK && !(allow_missing && status == VM_PT64_MISSING))
+            return status; /* allocator/tree contract violation */
+    }
+    return VM_PT64_OK;
+}
+
+enum vm_pt64_status
+vm_pt64_check_range(const struct vm_pt64 *pt, uint64_t va, size_t pages,
+    unsigned required)
+{
+    uint64_t last;
+    if (!ready(pt) || !virtual_range(va, pages, &last) || !valid_prot(required))
+        return VM_PT64_INVALID;
+    for (size_t i = 0; i < pages; ++i) {
+        struct vm_pt64_mapping mapping;
+        enum vm_pt64_status status = vm_pt64_lookup(pt, range_page(va, i), &mapping);
+        if (status != VM_PT64_OK)
+            return status;
+        if ((mapping.prot & required) != required)
+            return VM_PT64_PROTECTION;
+    }
     return VM_PT64_OK;
 }

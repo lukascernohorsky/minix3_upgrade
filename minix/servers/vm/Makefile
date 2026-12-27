@@ -39,4 +39,5 @@ MAGICFLAGS= -magic-disable-mem-functions -magic-disable-malloc-skip
 pagetable.o: ${VM_PAGETABLE_SOURCE}
 .if ${MACHINE_ARCH} == "x86_64"
 pt64_core.o: ${.CURDIR}/arch/x86_64/pt64_core.c
+pt64_vm_range.o: ${.CURDIR}/arch/x86_64/pt64_vm_range.c
 .endif

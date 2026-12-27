@@ -528,3 +528,29 @@ pro profily IPC 56 a 120 bajtů v hostitelském modelu. Stejnou kontrolu
 spouští nativní toolchain. Aktivní stránkovací backend, plnění záznamů
 kernelem, TLB, práva spouštění a úplné linkování či spuštění služby
 zatím nejsou kvalifikovány. Plný AMD64 build zůstává chráněný.
+
+### Nativní neaktivní backend rozsahů VM
+
+Přesný kandidát #482 `28af1b02f264b070201f6c955d7cb694b908c9ee`
+prošel nativním [CI #63](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52044400490):
+25 společných produkčních objektů VM jako ELF32 a ELF64 v obou IPC
+profilech a oba přemístěné SDK. Přesná velikost inventáře AMD64 je
+659 hlaviček; předchozí selhání bylo způsobeno starým očekáváním 657.
+
+Nativní čtyřúrovňové jádro stránkování nyní provádí mapování souvislého
+rozsahu, explicitní nahrazení, změnu práv, odmapování a kontrolu práv.
+Operace mapování má vlastní záznamy pro návrat změn a nově alokované
+tabulky, ověřuje celý rozsah a při selhání obnovuje původní slova
+tabulek i vlastnictví stránek. Překontrolovány jsou změny přes hranice
+2 MiB, 1 GiB a 512 GiB a návrat změn více podstromů. A/D příznaky
+se při zachování rámce ponechávají, při změně rámce resetují.
+
+Ve skutečném build grafu VM je i nativní adaptér logických příznaků.
+Podporuje přípravu neaktivního kořene, explicitní příznaky včetně
+spustitelnosti, ověření COW, změnu práv a odmapování. Uzavřený kořen
+nelze tímto rozhraním mutovat; nejde o aktivaci CR3. Uvolnění samotných
+datových rámců, plnění spustitelných regionů loaderem, kernel VMCTL,
+životní cyklus TLB/SMP a úplné napojení služby stále nejsou hotovy.
+Lokálně prošlo 13 skupin ASan/UBSan a čtyři samostatné negativní kontroly;
+hostitelský model v obou IPC profilech skutečně přeložil a prolinkoval
+adaptér bez nevyřešených importů a ověřil jeho chování.

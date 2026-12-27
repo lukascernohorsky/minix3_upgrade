@@ -37,7 +37,8 @@ enum vm_pt64_status {
     VM_PT64_NOMEM,
     VM_PT64_EXISTS,
     VM_PT64_MISSING,
-    VM_PT64_CORRUPT
+    VM_PT64_CORRUPT,
+    VM_PT64_PROTECTION
 };
 
 struct vm_pt64_page {
@@ -85,4 +86,46 @@ enum vm_pt64_status vm_pt64_lookup(const struct vm_pt64 *, uint64_t va,
 enum vm_pt64_status vm_pt64_protect(struct vm_pt64 *, uint64_t va, unsigned prot);
 enum vm_pt64_status vm_pt64_unmap(struct vm_pt64 *, uint64_t va,
     struct vm_pt64_mapping *);
+
+/* Scratch storage for an inactive, serialized mapping transaction. A
+ * caller owns and supplies disjoint arrays (not table/payload frames):
+ * at least four undo records and three table-page records per leaf.
+ * Neither array has meaningful contents after return. No allocator call
+ * may return one of the payload frames in the entire requested range.
+ */
+struct vm_pt64_undo {
+    uint64_t *slot;
+    uint64_t before;
+};
+struct vm_pt64_workspace {
+    struct vm_pt64_undo *undo;
+    size_t undo_capacity;
+    struct vm_pt64_page *allocated;
+    size_t allocated_capacity;
+};
+#define VM_PT64_UNDO_PER_PAGE 4u
+#define VM_PT64_ALLOC_PER_PAGE 3u
+
+/* Contiguous range operations. Pages must be nonzero, aligned, and
+ * remain in the same canonical half. Map is insert-only unless replace
+ * is one, in which case existing leaves are replaced and missing leaves
+ * are inserted. On failure every pre-existing table word and owned-page
+ * allocation is restored. Replaced data frames remain caller-owned.
+ * For same-frame replacement A/D are retained; otherwise they reset.
+ * Insufficient caller workspace returns VM_PT64_NOMEM before mutation.
+ */
+enum vm_pt64_status vm_pt64_map_range(struct vm_pt64 *, uint64_t va,
+    uint64_t phys, size_t pages, unsigned prot, int replace,
+    const struct vm_pt64_workspace *);
+/* Protect and unmap validate the complete range before changing anything.
+ * No table allocation is needed; unmap prunes empty table pages. When
+ * allow_missing is one, already absent pages are left absent. Neither
+ * operation releases the mapped payload frames. */
+enum vm_pt64_status vm_pt64_protect_range(struct vm_pt64 *, uint64_t va,
+    size_t pages, unsigned prot);
+enum vm_pt64_status vm_pt64_unmap_range(struct vm_pt64 *, uint64_t va,
+    size_t pages, int allow_missing);
+/* All pages must be present and have all specified logical permissions. */
+enum vm_pt64_status vm_pt64_check_range(const struct vm_pt64 *, uint64_t va,
+    size_t pages, unsigned required);
 #endif

@@ -287,7 +287,9 @@ for marker in \
     test "$(grep -Fxc "$marker" "$log")" -eq 1
 done
 for prefix in '' 'IPC120: '; do
-    test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM four-level construction core, five public functions, no target execution" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM four-level construction core, nine public functions, no target execution" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM logical range adapter linked to four-level core; no target execution" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: host-ABI native VM adapter actual prepare, permissions, COW verify, clear and sealed lifecycle" "$log")" -eq 1
     for bits in 32 64; do
         test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF$bits actual VM region AVL 16 public functions; no target execution" "$log")" -eq 1
     done

@@ -124,6 +124,171 @@ check_root_empty(void)
     assert(pool.active == 1);
 }
 
+static struct vm_pt64_undo undo[8 * VM_PT64_UNDO_PER_PAGE];
+static struct vm_pt64_page allocated[8 * VM_PT64_ALLOC_PER_PAGE];
+static const struct vm_pt64_workspace workspace = {
+    undo, sizeof(undo) / sizeof(undo[0]),
+    allocated, sizeof(allocated) / sizeof(allocated[0])
+};
+static uint64_t snapshot[POOL_SIZE][VM_PT64_ENTRIES];
+static unsigned snapshot_used[POOL_SIZE], snapshot_active;
+
+static void
+save_tree(void)
+{
+    memcpy(snapshot, pool.page, sizeof(snapshot));
+    memcpy(snapshot_used, pool.used, sizeof(snapshot_used));
+    snapshot_active = pool.active;
+}
+
+static void
+assert_unchanged(void)
+{
+    assert(pool.active == snapshot_active);
+    assert(!memcmp(pool.used, snapshot_used, sizeof(snapshot_used)));
+    for (unsigned i = 0; i < POOL_SIZE; ++i)
+        if (pool.used[i])
+            assert(!memcmp(pool.page[i], snapshot[i], sizeof(pool.page[i])));
+}
+
+static void
+test_ranges(uint64_t first)
+{
+    const uint64_t page = VM_PT64_PAGE_SIZE;
+    const uint64_t boundaries[] = {
+        UINT64_C(1) << 21, UINT64_C(1) << 30, UINT64_C(1) << 39
+    };
+    for (unsigned b = 0; b < sizeof(boundaries) / sizeof(boundaries[0]); ++b) {
+        uint64_t start = boundaries[b] - 2 * page;
+        reset();
+        assert(vm_pt64_map_range(&pt, start, first, 4,
+            VM_PT64_USER | VM_PT64_EXEC, 0, &workspace) == VM_PT64_OK);
+        for (unsigned i = 0; i < 4; ++i)
+            expect_mapping(start + (uint64_t)i * page,
+                first + (uint64_t)i * page, VM_PT64_USER | VM_PT64_EXEC);
+        assert(vm_pt64_check_range(&pt, start, 4,
+            VM_PT64_USER | VM_PT64_EXEC) == VM_PT64_OK);
+        assert(vm_pt64_check_range(&pt, start, 4,
+            VM_PT64_WRITE) == VM_PT64_PROTECTION);
+        assert(vm_pt64_protect_range(&pt, start, 4,
+            VM_PT64_USER | VM_PT64_WRITE) == VM_PT64_OK);
+        assert(vm_pt64_check_range(&pt, start, 4,
+            VM_PT64_USER | VM_PT64_WRITE) == VM_PT64_OK);
+        assert(vm_pt64_unmap_range(&pt, start, 4, 0) == VM_PT64_OK);
+        check_root_empty();
+    }
+    puts("PASS: contiguous ranges cross 2MiB, 1GiB and 512GiB table boundaries");
+
+    /* A later allocation fails after changing an earlier existing leaf
+     * and promoting U/S ancestors. Verify every owned word, not just
+     * lookup results. Cross a 512GiB boundary requiring three new tables. */
+    const uint64_t start = (UINT64_C(1) << 39) - 2 * page;
+    unsigned needed;
+    reset();
+    assert(vm_pt64_map(&pt, start, first, VM_PT64_WRITE) == VM_PT64_OK);
+    unsigned before_calls = pool.alloc_calls;
+    assert(vm_pt64_map_range(&pt, start, first + 16 * page, 4,
+        VM_PT64_USER | VM_PT64_EXEC, 1, &workspace) == VM_PT64_OK);
+    needed = pool.alloc_calls - before_calls;
+    assert(needed == 3);
+    assert(vm_pt64_unmap_range(&pt, start, 4, 0) == VM_PT64_OK);
+    for (unsigned fail = 0; fail < needed; ++fail) {
+        reset();
+        assert(vm_pt64_map(&pt, start, first, VM_PT64_WRITE) == VM_PT64_OK);
+        *entry_at(start, 1) |= VM_PT64_PTE_A | VM_PT64_PTE_D;
+        save_tree();
+        pool.fail_after = (int)fail;
+        assert(vm_pt64_map_range(&pt, start, first + 16 * page, 4,
+            VM_PT64_USER | VM_PT64_EXEC, 1, &workspace) == VM_PT64_NOMEM);
+        assert_unchanged();
+        expect_mapping(start, first, VM_PT64_WRITE);
+        for (unsigned i = 1; i < 4; ++i)
+            expect_missing(start + (uint64_t)i * page);
+    }
+    puts("PASS: every later range allocation failure restores exact original frame, A/D and ancestor words");
+
+    reset();
+    assert(vm_pt64_map_range(&pt, start, first, 4,
+        VM_PT64_USER | VM_PT64_WRITE, 0, &workspace) == VM_PT64_OK);
+    needed = pool.alloc_calls;
+    assert(needed == 6);
+    assert(vm_pt64_unmap_range(&pt, start, 4, 0) == VM_PT64_OK);
+    for (unsigned fail = 0; fail < needed; ++fail) {
+        reset();
+        save_tree();
+        pool.fail_after = (int)fail;
+        assert(vm_pt64_map_range(&pt, start, first, 4,
+            VM_PT64_USER | VM_PT64_WRITE, 0, &workspace) == VM_PT64_NOMEM);
+        assert_unchanged();
+        check_root_empty();
+    }
+    puts("PASS: multi-subtree transaction releases every previously committed new table on failure");
+
+    reset();
+    assert(vm_pt64_map(&pt, start + page, first + page, VM_PT64_WRITE) == VM_PT64_OK);
+    save_tree();
+    before_calls = pool.alloc_calls;
+    assert(vm_pt64_map_range(&pt, start, first, 4, VM_PT64_USER, 0,
+        &workspace) == VM_PT64_EXISTS);
+    assert(pool.alloc_calls == before_calls);
+    assert_unchanged();
+    struct vm_pt64_workspace short_space = workspace;
+    short_space.undo_capacity = 15;
+    assert(vm_pt64_map_range(&pt, start, first, 4, VM_PT64_USER, 1,
+        &short_space) == VM_PT64_NOMEM);
+    short_space = workspace;
+    short_space.allocated_capacity = 11;
+    assert(vm_pt64_map_range(&pt, start, first, 4, VM_PT64_USER, 1,
+        &short_space) == VM_PT64_NOMEM);
+    assert(vm_pt64_map_range(&pt, UINT64_C(0x00007ffffffff000), first, 2,
+        VM_PT64_USER, 0, &workspace) == VM_PT64_INVALID);
+    assert(vm_pt64_map_range(&pt, UINT64_C(0xfffffffffffff000), first, 2,
+        0, 0, &workspace) == VM_PT64_INVALID);
+    assert(vm_pt64_map_range(&pt, start, PHYS_MASK, 2, 0, 0,
+        &workspace) == VM_PT64_INVALID);
+    assert(vm_pt64_map_range(&pt, start, first, SIZE_MAX, 0, 0,
+        &workspace) == VM_PT64_INVALID);
+    assert(vm_pt64_map_range(&pt, start, first, 0, 0, 0,
+        &workspace) == VM_PT64_INVALID);
+    assert(vm_pt64_map_range(&pt, start, first, 4,
+        VM_PT64_USER | VM_PT64_GLOBAL, 1, &workspace) == VM_PT64_INVALID);
+    assert(vm_pt64_map_range(&pt, start, first, 4, VM_PT64_USER, 2,
+        &workspace) == VM_PT64_INVALID);
+    assert(pool.alloc_calls == before_calls);
+    assert_unchanged();
+    puts("PASS: conflicts, undersized journal and invalid range arithmetic change no table words");
+
+    /* Protect and strict unmap must not partially touch a range with a
+     * missing or corrupted later leaf. Lenient unmap tolerates holes. */
+    assert(vm_pt64_protect_range(&pt, start + page, 2,
+        VM_PT64_USER | VM_PT64_EXEC) == VM_PT64_MISSING);
+    assert(vm_pt64_unmap_range(&pt, start + page, 2, 0) == VM_PT64_MISSING);
+    assert_unchanged();
+    assert(vm_pt64_map_range(&pt, start, first, 4, VM_PT64_WRITE, 1,
+        &workspace) == VM_PT64_OK);
+    *entry_at(start, 1) |= VM_PT64_PTE_A | VM_PT64_PTE_D;
+    assert(vm_pt64_map_range(&pt, start, first, 1,
+        VM_PT64_USER, 1, &workspace) == VM_PT64_OK);
+    assert((*entry_at(start, 1) & (VM_PT64_PTE_A | VM_PT64_PTE_D)) ==
+        (VM_PT64_PTE_A | VM_PT64_PTE_D));
+    assert(vm_pt64_map_range(&pt, start, first + 8 * page, 1,
+        VM_PT64_USER, 1, &workspace) == VM_PT64_OK);
+    assert(!(*entry_at(start, 1) & (VM_PT64_PTE_A | VM_PT64_PTE_D)));
+    uint64_t *bad = entry_at(start + 3 * page, 1);
+    uint64_t good = *bad;
+    *bad |= UINT64_C(0x80);
+    save_tree();
+    assert(vm_pt64_protect_range(&pt, start, 4, VM_PT64_USER) == VM_PT64_CORRUPT);
+    assert(vm_pt64_unmap_range(&pt, start, 4, 1) == VM_PT64_CORRUPT);
+    assert_unchanged();
+    *bad = good;
+    struct vm_pt64_mapping old;
+    assert(vm_pt64_unmap(&pt, start + page, &old) == VM_PT64_OK);
+    assert(vm_pt64_unmap_range(&pt, start, 4, 1) == VM_PT64_OK);
+    check_root_empty();
+    puts("PASS: update preflight is all-or-nothing, replacement A/D semantics and lenient clear");
+}
+
 int
 main(void)
 {
@@ -346,5 +511,6 @@ main(void)
     }
     check_root_empty();
     puts("PASS: deterministic 1024-operation reference model, all 64 slots checked after each operation");
+    test_ranges(first);
     return 0;
 }

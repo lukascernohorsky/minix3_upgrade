@@ -607,3 +607,39 @@ covers valid adjacent and boundary intervals and malformed inputs.
 The active AMD64 pagetable backend, kernel population of normalized boot
 records, TLB lifecycle, executable mapping semantics and full service link
 and launch are not yet qualified. The full AMD64 target remains gated.
+
+### Native inactive VM range backend
+
+Exact #482 candidate `28af1b02f264b070201f6c955d7cb694b908c9ee`
+passed native Clang [CI #63](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52044400490):
+all 25 common production VM objects on ELF32 and ELF64 in both IPC
+profiles, and both relocated staged SDKs. The exact AMD64 header count
+is now 659; the preceding failure was the stale expectation of 657.
+
+The native-only four-level core now offers contiguous range operations:
+insert or explicitly replace, protect, clear, and check. Insert/replace
+uses caller-owned undo/table-allocation storage (maximum four entry
+records and three new table records per leaf), preflights the entire
+range, and restores every original table word and owned allocation if
+an intermediate allocation fails. Same-frame replacement retains A/D
+bits; replacing the frame resets them. Protection and clear preflight
+the entire inactive serialized range before mutation. Payload frames
+remain owned by the caller.
+
+The actual VM build graph also selects a native logical mapping adapter.
+It prepares an empty owned root, translates common writable/user/cache
+and explicit executable flags, verifies mappings with the legacy
+read-only COW allowance, updates permissions and clears existing or
+absent ranges. Sealing the root makes this interface refuse further
+operations; it does not bind or activate CR3. Payload release
+(`WMF_FREE`), physical allocator integration, real executable-region
+producers, kernel VMCTL, active TLB lifetime/SMP and the full pagetable.c
+service integration remain separate required work. No full VM link,
+production process boot or AMD64 release is implied.
+
+Local strict ASan/UBSan tests cover 13 groups and four independent
+disposable mutations (frame narrowing and three rollback failures).
+These include 2 MiB, 1 GiB and 512 GiB crossings, exact multi-subtree
+rollback and permissions. Both IPC-profile host-model staged builds
+compile and link the actual adapter with no unresolved imports and
+exercise prepare, map, COW verification, protection, clear and sealing.

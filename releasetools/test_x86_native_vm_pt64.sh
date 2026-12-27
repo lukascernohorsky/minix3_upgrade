@@ -27,14 +27,41 @@ grep -F 'Advanced Micro Devices X86-64' "$work/elf" >/dev/null
 "${NM:-nm}" -g --defined-only "$work/pt64.o" > "$work/raw-symbols"
 awk '{print $NF}' "$work/raw-symbols" > "$work/unsorted-symbols"
 sort "$work/unsorted-symbols" > "$work/symbols"
-printf '%s\n' vm_pt64_init vm_pt64_lookup vm_pt64_map vm_pt64_protect vm_pt64_unmap > "$work/expected-symbols"
+printf '%s\n' vm_pt64_check_range vm_pt64_init vm_pt64_lookup vm_pt64_map vm_pt64_map_range vm_pt64_protect vm_pt64_protect_range vm_pt64_unmap vm_pt64_unmap_range > "$work/expected-symbols"
 cmp "$work/expected-symbols" "$work/symbols"
 "${NM:-nm}" -u "$work/pt64.o" > "$work/undefined"
 [ ! -s "$work/undefined" ]
-echo "PASS: $label ELF64 actual VM four-level construction core, five public functions, no target execution"
+echo "PASS: $label ELF64 actual VM four-level construction core, nine public functions, no target execution"
 if [ "$native_archive" = no ]; then
     "${CC:-cc}" -m64 -no-pie -I"$path" "$work/pt64.o" releasetools/test_amd64_vm_pt64.c -o "$work/client"
     "$work/client" > "$work/host-log"
-    [ "$(grep -c '^PASS: ' "$work/host-log")" -eq 8 ]
+    [ "$(grep -c '^PASS: ' "$work/host-log")" -eq 13 ]
     cat "$work/host-log"
+fi
+compile_adapter()
+{
+    x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
+        -nostdinc -I"$inc" -isystem "$builtin" -Iminix/servers/vm -I"$path" \
+        -ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector \
+        -std=gnu99 -O2 -Werror -Wformat -Wconversion -Wshadow \
+        -Wstrict-prototypes -Wmissing-prototypes "$@"
+}
+compile_adapter -c "$path/pt64_vm_range.c" -o "$work/adapter.o"
+compile_adapter -c releasetools/test_x86_native_vm_range.c -o "$work/range-client.o"
+"${READELF:-readelf}" -h "$work/adapter.o" > "$work/elf"
+grep -Eq 'Class:[[:space:]]+ELF64' "$work/elf"
+"${NM:-nm}" -g --defined-only "$work/adapter.o" > "$work/adapter-symbols"
+awk '{print $NF}' "$work/adapter-symbols" > "$work/adapter-unsorted"
+sort "$work/adapter-unsorted" > "$work/adapter-actual"
+printf '%s\n' pt64_vm_check pt64_vm_prepare pt64_vm_seal pt64_vm_write > "$work/adapter-expected"
+cmp "$work/adapter-expected" "$work/adapter-actual"
+if [ "$native_archive" = yes ]; then range_emulation=$emulation; else range_emulation=elf_x86_64; fi
+"$target_ld" -m "$range_emulation" -r "$work/adapter.o" "$work/pt64.o" "$work/range-client.o" -o "$work/range-joined.o"
+"${NM:-nm}" -u "$work/range-joined.o" > "$work/range-imports"
+test ! -s "$work/range-imports"
+echo "PASS: $label ELF64 actual VM logical range adapter linked to four-level core; no target execution"
+if [ "$native_archive" = no ]; then
+    "${CC:-cc}" -m64 -no-pie "$work/range-joined.o" -o "$work/range-client"
+    "$work/range-client"
+    echo 'PASS: host-ABI native VM adapter actual prepare, permissions, COW verify, clear and sealed lifecycle'
 fi
