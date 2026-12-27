@@ -11,6 +11,8 @@
 #define KB_AUX_BYTE	0x20	/* Auxiliary Device Output Buffer Full */
 #define KB_OUT_FULL	0x01	/* status bit set when keypress char pending */
 #define KB_IN_FULL	0x02	/* status bit set when not ready to receive */
+#define KB_TIMEOUT	0x40	/* controller receive timeout */
+#define KB_PARITY	0x80	/* controller receive parity error */
 #define KBC_RD_RAM_CCB	0x20	/* Read controller command byte */
 #define KBC_WR_RAM_CCB	0x60	/* Write controller command byte */
 #define KBC_DI_AUX	0xA7	/* Disable Auxiliary Device */

@@ -1,6 +1,6 @@
 # Makefile for the PC keyboard/mouse driver (PCKBD)
 PROG=	pckbd
-SRCS=	pckbd.c table.c
+SRCS=	pckbd.c table.c ps2_mouse.c
 
 DPADD+=	${LIBINPUTDRIVER} ${LIBSYS} ${LIBTIMERS}
 LDADD+=	-linputdriver -lsys -ltimers

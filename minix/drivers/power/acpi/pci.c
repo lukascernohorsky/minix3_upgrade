@@ -6,16 +6,31 @@
 
 #include "acpi_globals.h"
 #include "pci.h"
+#include "pci_prt.h"
 
-#define PCI_MAX_DEVICES	32
-#define PCI_MAX_PINS	4
+#define PCI_MAX_DEVICES PCI_PRT_DEVICES
+#define PCI_MAX_PINS PCI_PRT_PINS
 
-#define IRQ_TABLE_ENTRIES	(PCI_MAX_DEVICES * PCI_MAX_PINS)
+/* Native ACPICA output, not raw AML. Verify the common bounded reader's
+ * byte layout against the actual platform headers on every target. */
+_Static_assert(offsetof(ACPI_PCI_ROUTING_TABLE, Length) == PCI_PRT_LENGTH_OFFSET,
+    "ACPICA PRT length offset");
+_Static_assert(offsetof(ACPI_PCI_ROUTING_TABLE, Pin) == PCI_PRT_PIN_OFFSET,
+    "ACPICA PRT pin offset");
+_Static_assert(offsetof(ACPI_PCI_ROUTING_TABLE, Address) == PCI_PRT_ADDRESS_OFFSET,
+    "ACPICA PRT address offset");
+_Static_assert(offsetof(ACPI_PCI_ROUTING_TABLE, SourceIndex) == PCI_PRT_INDEX_OFFSET,
+    "ACPICA PRT index offset");
+_Static_assert(offsetof(ACPI_PCI_ROUTING_TABLE, Source) == PCI_PRT_SOURCE_OFFSET,
+    "ACPICA PRT source offset");
+_Static_assert(sizeof(ACPI_PCI_ROUTING_TABLE) == PCI_PRT_MIN_SIZE,
+    "ACPICA PRT entry size");
+_Static_assert(IRQ_ROUTE_LEVEL == 1 && IRQ_ROUTE_LOW == 2,
+    "MINIX IRQ route mode flags");
 
 struct pci_bridge {
 	ACPI_HANDLE		handle;
-	int			irqtable[IRQ_TABLE_ENTRIES];
-	unsigned		irqmode[IRQ_TABLE_ENTRIES];
+	struct pci_prt_table	routes;
 	int			primary_bus;
 	int			secondary_bus;
 	unsigned		device;
@@ -23,12 +38,19 @@ struct pci_bridge {
 	struct pci_bridge	* children[PCI_MAX_DEVICES];
 };
 
-static struct pci_bridge pci_root_bridge;
+/* No PCI root has been discovered in PIC mode or on firmware with no
+ * matching root. A zero-initialized bus number would expose IRQ 0. */
+static struct pci_bridge pci_root_bridge = {
+	.primary_bus = -1,
+	.secondary_bus = -1
+};
 
 struct irq_resource {
-	struct pci_bridge	* bridge;
-	ACPI_PCI_ROUTING_TABLE	* tbl;
-	UINT32			resource_index;
+	uint32_t		wanted;
+	uint32_t		resource_index;
+	uint32_t		gsi;
+	unsigned		mode;
+	bool			found;
 };
 
 static struct pci_bridge * find_bridge(struct pci_bridge * root,
@@ -125,6 +147,7 @@ void do_get_irq(message *m)
 {
 	struct pci_bridge * bridge;
 	int irq;
+	unsigned mode = 0;
 
 	unsigned bus = ((struct acpi_get_irq_req *)m)->bus;
 	unsigned dev = ((struct acpi_get_irq_req *)m)->dev;
@@ -137,24 +160,10 @@ void do_get_irq(message *m)
 	if (!bridge)
 		irq = -1;
 	else
-		irq = bridge->irqtable[dev * PCI_MAX_PINS + pin];
+		irq = pci_prt_table_get(&bridge->routes, dev, pin, &mode);
 
 	((struct acpi_get_irq_resp *)m)->irq = irq;
-	((struct acpi_get_irq_resp *)m)->mode = irq < 0 ? 0 :
-	    bridge->irqmode[dev * PCI_MAX_PINS + pin];
-}
-
-static void add_irq(struct pci_bridge * bridge,
-			unsigned dev,
-			unsigned pin,
-			UINT32 gsi, unsigned mode)
-{
-	/* PCI's current interrupt-line ABI reserves 255 as unknown. */
-	if (dev >= PCI_MAX_DEVICES || pin >= PCI_MAX_PINS || gsi >= 255)
-		return;
-
-	bridge->irqtable[dev * PCI_MAX_PINS + pin] = gsi;
-	bridge->irqmode[dev * PCI_MAX_PINS + pin] = mode;
+	((struct acpi_get_irq_resp *)m)->mode = mode;
 }
 
 static int
@@ -173,7 +182,7 @@ static ACPI_STATUS get_irq_resource(ACPI_RESOURCE *res, void *context)
 	int mode;
 
 	/* _PRT SourceIndex selects a descriptor, not a member of its IRQ list. */
-	if (ires->resource_index++ != ires->tbl->SourceIndex)
+	if (ires->resource_index++ != ires->wanted)
 		return AE_OK;
 
 	if (res->Type == ACPI_RESOURCE_TYPE_IRQ) {
@@ -183,8 +192,9 @@ static ACPI_STATUS get_irq_resource(ACPI_RESOURCE *res, void *context)
 		mode = route_mode(irq->Triggering, irq->Polarity);
 		if (irq->InterruptCount != 1 || mode < 0)
 			return AE_OK;
-		add_irq(ires->bridge, ires->tbl->Address >> 16, ires->tbl->Pin,
-				irq->Interrupts[0], mode);
+		ires->gsi = irq->Interrupts[0];
+		ires->mode = (unsigned)mode;
+		ires->found = true;
 	} else if (res->Type == ACPI_RESOURCE_TYPE_EXTENDED_IRQ) {
 		ACPI_RESOURCE_EXTENDED_IRQ *irq;
 
@@ -192,8 +202,9 @@ static ACPI_STATUS get_irq_resource(ACPI_RESOURCE *res, void *context)
 		mode = route_mode(irq->Triggering, irq->Polarity);
 		if (irq->InterruptCount != 1 || mode < 0)
 			return AE_OK;
-		add_irq(ires->bridge, ires->tbl->Address >> 16, ires->tbl->Pin,
-				irq->Interrupts[0], mode);
+		ires->gsi = irq->Interrupts[0];
+		ires->mode = (unsigned)mode;
+		ires->found = true;
 	}
 
 	return AE_OK;
@@ -203,9 +214,10 @@ static ACPI_STATUS get_pci_irq_routing(struct pci_bridge * bridge)
 {
 	ACPI_STATUS status;
 	ACPI_BUFFER routes = { ACPI_ALLOCATE_BUFFER, NULL };
-	ACPI_PCI_ROUTING_TABLE *tbl;
-	ACPI_DEVICE_INFO *info;
-	int i;
+	ACPI_DEVICE_INFO *info = NULL;
+	struct pci_prt_entry entry;
+	size_t offset = 0;
+	unsigned dev = 0, i;
 
 	/* Named link paths and the terminating entry can put even the
 	 * standard 128-entry QEMU root table above 4096 bytes. */
@@ -216,64 +228,82 @@ static ACPI_STATUS get_pci_irq_routing(struct pci_bridge * bridge)
 			    AcpiFormatException(status));
 		if (routes.Pointer != NULL)
 			AcpiOsFree(routes.Pointer);
-		/* Non-root devices without a routing table were never reachable
-		 * through the bridge tree. Tell the caller to free them. */
+		/* Leave the existing PCI swizzle/firmware-line fallback available. */
+		return bridge == &pci_root_bridge ? AE_OK : AE_NOT_FOUND;
+	}
+
+	/* Validate the whole allocated table before attaching a bridge or
+	 * performing any firmware link lookups. A truncated row/terminator
+	 * is not a partially successful routing table. */
+	if (!pci_prt_validate(routes.Pointer, routes.Length)) {
+		printf("ACPI: malformed PCI _PRT buffer\n");
+		if (routes.Pointer != NULL)
+			AcpiOsFree(routes.Pointer);
 		return bridge == &pci_root_bridge ? AE_OK : AE_NOT_FOUND;
 	}
 
 	status = AcpiGetObjectInfo(bridge->handle, &info);
-	if (ACPI_FAILURE(status)) {
+	if (ACPI_FAILURE(status) || info == NULL) {
+		if (info != NULL)
+			AcpiOsFree(info);
 		AcpiOsFree(routes.Pointer);
-		return status;
+		return ACPI_FAILURE(status) ? status : AE_BAD_DATA;
 	}
-	/*
-	 * Decode the device number (upper half of the address) and attach the
-	 * new bridge in the children list of its parent
-	 */
+	/* Validate the full address before conversion to the device key. */
 	if (bridge != &pci_root_bridge &&
 	    (!(info->Valid & ACPI_VALID_ADR) ||
-	     (info->Address >> 16) >= PCI_MAX_DEVICES)) {
+	     !pci_prt_device(info->Address, &dev))) {
 		AcpiOsFree(info);
 		AcpiOsFree(routes.Pointer);
 		return AE_NOT_FOUND;
 	}
-	bridge->device = info->Address >> 16;
+	bridge->device = bridge == &pci_root_bridge ? 0 : dev;
 	AcpiOsFree(info);
 	if (bridge != &pci_root_bridge) {
 		bridge->parent->children[bridge->device] = bridge;
 		bridge->primary_bus = bridge->secondary_bus = -1;
 	}
 
-
 	for (i = 0; i < PCI_MAX_DEVICES; i++)
 		bridge->children[i] = NULL;
 
-	for (tbl = (ACPI_PCI_ROUTING_TABLE *)routes.Pointer; tbl->Length;
-			tbl = (ACPI_PCI_ROUTING_TABLE *)
-			((char *)tbl + tbl->Length)) {
+	while (pci_prt_next(routes.Pointer, routes.Length, &offset,
+	    &entry) == PCI_PRT_ENTRY) {
 		ACPI_HANDLE src_handle;
-		struct irq_resource ires;
+		char *source = (char *)routes.Pointer + entry.source_offset;
+		struct irq_resource ires = { 0 };
+		bool recorded = false;
 
-		if (*(char*)tbl->Source == '\0') {
-			add_irq(bridge, tbl->Address >> 16,
-					tbl->Pin, tbl->SourceIndex, IRQ_ROUTE_LEVEL | IRQ_ROUTE_LOW);
+		if (!pci_prt_device(entry.address, &dev) ||
+		    entry.pin >= PCI_MAX_PINS)
 			continue;
-		}
 
-		status = AcpiGetHandle(bridge->handle, tbl->Source, &src_handle);
-		if (ACPI_FAILURE(status)) {
-			printf("Failed AcpiGetHandle\n");
-			continue;
+		if (source[0] == '\0') {
+			recorded = pci_prt_table_record(&bridge->routes, entry.address,
+			    entry.pin, entry.source_index, IRQ_ROUTE_LEVEL | IRQ_ROUTE_LOW);
+		} else {
+			status = AcpiGetHandle(bridge->handle, source,
+			    &src_handle);
+			if (ACPI_SUCCESS(status)) {
+				ires.wanted = entry.source_index;
+				char crs[] = METHOD_NAME__CRS;
+
+				status = AcpiWalkResources(src_handle, crs,
+				    get_irq_resource, &ires);
+				/* Do not publish a callback's candidate GSI if the
+				 * resource walk itself failed after the callback. */
+				if (ACPI_SUCCESS(status) && ires.found)
+					recorded = pci_prt_table_record(&bridge->routes,
+					    entry.address, entry.pin, ires.gsi, ires.mode);
+				else if (ACPI_FAILURE(status))
+					printf("ACPI: failed IRQ resource\n");
+			} else
+				printf("ACPI: failed AcpiGetHandle\n");
 		}
-		ires.bridge = bridge;
-		ires.tbl = tbl;
-		ires.resource_index = 0;
-		status = AcpiWalkResources(src_handle, METHOD_NAME__CRS,
-				get_irq_resource, &ires);
-		if (ACPI_FAILURE(status)) {
-			printf("Failed IRQ resource\n");
-			continue;
-		}
+		/* An explicit but unresolved/conflicting route cannot safely
+		 * inherit a different function's route under the current ABI. */
+		if (!recorded)
+			pci_prt_table_unavailable(&bridge->routes, entry.address, entry.pin);
 	}
 
 	AcpiOsFree(routes.Pointer);
@@ -282,10 +312,7 @@ static ACPI_STATUS get_pci_irq_routing(struct pci_bridge * bridge)
 
 static void bridge_init_irqtable(struct pci_bridge * bridge)
 {
-	int i;
-
-	for (i = 0; i < IRQ_TABLE_ENTRIES; i++)
-		bridge->irqtable[i] = -1;
+	pci_prt_table_init(&bridge->routes);
 }
 
 static ACPI_STATUS add_pci_dev(ACPI_HANDLE handle,
@@ -359,12 +386,13 @@ static ACPI_STATUS add_pci_root_dev(ACPI_HANDLE handle,
 ACPI_STATUS pci_scan_devices(void)
 {
 	ACPI_STATUS status;
+	char root_hid[] = "PNP0A03";
 
 	/* do not scan devices in PIC mode */
 	if (!machine.apic_enabled)
 		return AE_OK;
 
 	/* get the root first */
-	status = AcpiGetDevices("PNP0A03", add_pci_root_dev, NULL, NULL);
+	status = AcpiGetDevices(root_hid, add_pci_root_dev, NULL, NULL);
 	return status;
 }

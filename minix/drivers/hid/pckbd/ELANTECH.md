@@ -3,8 +3,12 @@
 The Eee PC 1000H may have an Elantech PS/2 touchpad; the exact physical
 device and firmware are not yet confirmed. This is a staged CPU-only
 decoder, not an enabled driver. The existing pckbd service still uses
-its normal PS/2 mouse path. No Makefile, service registration, hardware
-commands, IRQ handling, or input-event routing are changed.
+its normal PS/2 mouse path. This staged Elantech decoder does not change
+service registration, hardware commands, IRQ handling, or input-event
+routing. The independent standard three-byte relative PS/2 implementation
+is in `ps2_mouse.c` and is covered by
+`sh releasetools/test_pckbd_ps2.sh`; it does not select Elantech absolute
+mode or constitute physical touchpad qualification.
 
 The reference is NetBSD 11 commit
 `654655e59c0a07a220db08a3e12954e2dd33b064`,

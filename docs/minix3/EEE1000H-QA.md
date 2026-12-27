@@ -92,6 +92,35 @@ Subsequent device qualification (USB HID, Ethernet, audio, touchpad)
 requires separate approved physical tests; local inventory does not imply
 functional support.
 
+The active standard PS/2 keyboard/mouse service now separates i8042 byte
+classification from relative three-byte packet decoding. It preserves
+signed ninth-bit motion down to -256, suppresses an overflowed axis while
+retaining the other axis and button changes, and does not swallow an AUX
+motion byte 0xfa as a keyboard LED acknowledgement. Timeout/parity and
+failed reads discard affected partial frames; failed LED writes retain the
+queued command for a later poll. Raw relative axis orientation is unchanged.
+
+Run the CPU-only and mock-interrupt regression plus real i386 UP/SMP
+service-object checks with `sh releasetools/test_pckbd_ps2.sh`; set
+`PCKBD_UBSAN=1` for the host undefined-behavior check. This proves neither
+the Eee's physical PS/2 interface nor Elantech absolute or multitouch
+operation. During separate physical testing record sustained motion,
+left/right clicks and keyboard LEDs while moving the touchpad, with
+no unexpected cursor jumps or stuck buttons.
+
+The active ACPI PCI interrupt-route reader now validates the complete
+ACPICA-provided `_PRT` buffer before any link-resource lookup, checks full
+64-bit addresses before selecting the PCI device, and publishes a named
+`_CRS` route only after the resource walk succeeds. Conflicting or unresolved
+function-specific routes for the same device/pin are unavailable under the
+current function-independent MINIX IPC ABI; the existing PCI swizzle and
+firmware-line fallbacks remain unchanged. PIC mode or a missing PCI root
+does not invent IRQ 0. See the [driver routing notes](../../minix/drivers/power/acpi/PCI-ROUTING.md).
+Run `sh releasetools/test_acpi_pci_prt.sh` (optionally with
+`ACPI_PRT_SANITIZE=1`) for host fixtures and real i386 object qualification.
+These tests do not establish the Eee's physical ACPI table, IRQ wiring,
+Ethernet or SATA operation.
+
 Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
 
 The offline USB2 hub-status inventory distinguishes unavailable observations

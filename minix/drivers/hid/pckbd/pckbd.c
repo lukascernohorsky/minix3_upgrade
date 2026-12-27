@@ -4,6 +4,7 @@
 #include <minix/inputdriver.h>
 
 #include "pckbd.h"
+#include "ps2_mouse.h"
 
 /*
  * Data that is to be sent to the keyboard. Each byte is ACKed by the keyboard.
@@ -25,9 +26,7 @@ static int aux_irq_hook_id = -1;
 
 static int kbd_state = 0;
 
-static unsigned char aux_bytes[3];
-static unsigned char aux_state = 0;
-static int aux_counter = 0;
+static struct ps2_mouse_state aux_mouse;
 static int aux_available = 0;
 
 static void pckbd_leds(unsigned int);
@@ -73,24 +72,30 @@ kbd_send(void)
 	if (kbdout.expect_ack)
 		return;
 
-	if ((r = sys_inb(KB_STATUS, &sb)) != OK)
+	if ((r = sys_inb(KB_STATUS, &sb)) != OK) {
 		printf("PCKBD: send sys_inb() failed (1): %d\n", r);
+		return;
+	}
 
 	if (sb & (KB_OUT_FULL | KB_IN_FULL)) {
 		printf("PCKBD: not sending (1): sb = 0x%x\n", sb);
 		return;
 	}
 	micro_delay(KBC_IN_DELAY);
-	if ((r = sys_inb(KB_STATUS, &sb)) != OK)
+	if ((r = sys_inb(KB_STATUS, &sb)) != OK) {
 		printf("PCKBD: send sys_inb() failed (2): %d\n", r);
+		return;
+	}
 	if (sb & (KB_OUT_FULL | KB_IN_FULL)) {
 		printf("PCKBD: not sending (2): sb = 0x%x\n", sb);
 		return;
 	}
 
 	/* Okay, buffer is really empty */
-	if ((r = sys_outb(KEYBD, kbdout.buf[kbdout.offset])) != OK)
+	if ((r = sys_outb(KEYBD, kbdout.buf[kbdout.offset])) != OK) {
 		printf("PCKBD: send sys_outb() failed: %d\n", r);
+		return;
+	}
 	kbdout.offset++;
 	kbdout.avail--;
 	kbdout.expect_ack = 1;
@@ -111,10 +116,13 @@ static int
 scan_keyboard(unsigned char *bp, int *isauxp)
 {
 	u32_t b, sb;
+	enum pckbd_byte_kind kind;
 	int r;
 
 	if ((r = sys_inb(KB_STATUS, &sb)) != OK) {
 		printf("PCKBD: scan sys_inb() failed (1): %d\n", r);
+		ps2_mouse_discard_partial(&aux_mouse);
+		kbd_state = 0;
 		return FALSE;
 	}
 	if (!(sb & KB_OUT_FULL)) {
@@ -124,9 +132,22 @@ scan_keyboard(unsigned char *bp, int *isauxp)
 	}
 	if ((r = sys_inb(KEYBD, &b)) != OK) {
 		printf("PCKBD: scan sys_inb() failed (2): %d\n", r);
+		if (sb & KB_AUX_BYTE)
+			ps2_mouse_discard_partial(&aux_mouse);
+		else
+			kbd_state = 0;
 		return FALSE;
 	}
-	if (!(sb & 0x40) && b == KB_ACK && kbdout.expect_ack) {
+	kind = pckbd_classify_byte(sb, b, kbdout.expect_ack != 0);
+	if (kind == PCKBD_BYTE_BAD_AUX) {
+		ps2_mouse_discard_partial(&aux_mouse);
+		return FALSE;
+	}
+	if (kind == PCKBD_BYTE_BAD_KEYBOARD) {
+		kbd_state = 0;
+		return FALSE;
+	}
+	if (kind == PCKBD_BYTE_KEYBOARD_ACK) {
 		kbdout.expect_ack = 0;
 		micro_delay(KBC_IN_DELAY);
 		kbd_send();
@@ -135,7 +156,7 @@ scan_keyboard(unsigned char *bp, int *isauxp)
 	if (bp)
 		*bp = b;
 	if (isauxp)
-		*isauxp = !!(sb & KB_AUX_BYTE);
+		*isauxp = (kind == PCKBD_BYTE_AUX);
 	if (kbdout.avail && !kbdout.expect_ack) {
 		micro_delay(KBC_IN_DELAY);
 		kbd_send();
@@ -373,42 +394,25 @@ kbd_process(unsigned char scode)
 static void
 kbdaux_process(unsigned char scode)
 {
-	u32_t delta;
+	struct ps2_mouse_sample sample;
 	int i;
 
-	if (aux_counter == 0 && !(scode & 0x08))
-		return;	/* resync */
+	if (!ps2_mouse_feed(&aux_mouse, scode, &sample))
+		return;
 
-	aux_bytes[aux_counter++] = scode;
-
-	if (aux_counter < 3)
-		return; /* need more first */
-
-	aux_counter = 0;
-
-	/* Send an event for each button state change. */
-	for (i = 0; i < 3; i++) {
-		if ((aux_state ^ aux_bytes[0]) & (1 << i)) {
-			aux_state ^= (1 << i);
-
+	for (i = 0; i < 3; i++)
+		if (sample.changed & (1U << i))
 			inputdriver_send_event(TRUE /*mouse*/,
 			    INPUT_PAGE_BUTTON, INPUT_BUTTON_1 + i,
-			    !!(aux_state & (1 << i)), 0);
-		}
-	}
+			    !!(sample.buttons & (1U << i)), 0);
 
-	/* Send an event for each relative mouse movement, X and/or Y. */
-	for (i = 0; i < 2; i++) {
-		delta = aux_bytes[1 + i];
-		if (delta != 0) {
-			if (aux_bytes[0] & (0x10 << i))
-				delta |= 0xFFFFFF00; /* make signed */
-
-			inputdriver_send_event(TRUE /*mouse*/, INPUT_PAGE_GD,
-			    !i ? INPUT_GD_X : INPUT_GD_Y, delta,
-			    INPUT_FLAG_REL);
-		}
-	}
+	/* Preserve the existing raw axis orientation and relative flags. */
+	if (sample.dx != 0)
+		inputdriver_send_event(TRUE /*mouse*/, INPUT_PAGE_GD,
+		    INPUT_GD_X, sample.dx, INPUT_FLAG_REL);
+	if (sample.dy != 0)
+		inputdriver_send_event(TRUE /*mouse*/, INPUT_PAGE_GD,
+		    INPUT_GD_Y, sample.dy, INPUT_FLAG_REL);
 }
 
 /*

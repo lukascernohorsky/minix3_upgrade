@@ -87,6 +87,36 @@ UEFI reinstalační ověření nepotvrzují fyzický BIOS reinstall.
 Další kvalifikace USB HID, sítě, zvuku a touchpadu vyžaduje samostatné
 schválené fyzické testy; samotná inventura nedokazuje funkčnost.
 
+Aktivní standardní ovladač klávesnice/myši PS/2 odděluje klasifikaci bajtů
+i8042 od dekódování relativního tříbajtového paketu. Zachovává devítibitový
+pohyb se znaménkem až do -256, potlačí pohyb jen přetečené osy a zachová
+druhou osu i změny tlačítek. Bajt pohybu AUX 0xfa již nespolkne jako
+potvrzení příkazu LED klávesnice. Chybná parita, timeout nebo selhané čtení
+zahodí dotčený neúplný paket; při selhání zápisu zůstane příkaz LED ve
+frontě pro další kontrolu. Orientace relativních os se nemění.
+
+Regresní test s napodobenými přerušeními a sestavením skutečných
+objektů ovladače i386 UP/SMP spustíš příkazem
+`sh releasetools/test_pckbd_ps2.sh`; pro hostitelský UBSan použij
+`PCKBD_UBSAN=1`. Nedokazuje funkčnost fyzického PS/2 zařízení Eee,
+absolutního režimu Elantech ani vícedotykového ovládání. Při samostatném
+fyzickém testu zaznamenej souvislý pohyb, levé/pravé kliknutí a změnu LED
+klávesnice při pohybu touchpadu; nesmí vzniknout skoky kurzoru ani
+zaseknutá tlačítka.
+
+Aktivní čtení směrování PCI přerušení ACPI nyní ověřuje celý buffer
+`_PRT` dodaný ACPICA ještě před vyhodnocením odkazovaných zdrojů,
+kontroluje plnou 64bitovou adresu před výběrem PCI zařízení a zveřejní
+výsledek `_CRS` až po úspěšném dokončení čtení zdrojů. Konfliktní či
+nezjištěné trasy jednotlivých funkcí pro stejné zařízení/pin se v současném
+IPC rozhraní bez čísla funkce označí za nedostupné; dosavadní PCI swizzle
+a záložní hodnota firmwaru zůstávají beze změny. Režim PIC nebo chybějící
+PCI root nevytváří domnělou IRQ 0. Podrobnosti jsou v
+[poznámkách ke směrování](../../minix/drivers/power/acpi/PCI-ROUTING.md).
+Příkaz `sh releasetools/test_acpi_pci_prt.sh` (volitelně s
+`ACPI_PRT_SANITIZE=1`) ověří hostitelské testy a skutečné objekty i386,
+nikoli fyzickou tabulku ACPI, zapojení IRQ, Ethernet ani SATA na Eee.
+
 Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/minix_x86_usb_bios.img /cesta/SHA256SUMS.raw`. Přijímá běžné raw soubory, nikoli zařízení.
 
 Offline souhrn stavů USB2 hubu rozlišuje nedostupná pozorování od pozorovaného

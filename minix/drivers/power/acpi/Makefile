@@ -4,6 +4,7 @@ PROG=	acpi
 SRCS= \
 	acpi.c \
 	pci.c \
+	pci_prt.c \
 	osminixxf.c
 
 ACPICA_SRCS= \
