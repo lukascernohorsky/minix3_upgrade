@@ -435,6 +435,11 @@
 #define VMCTL_CLEARMAPCACHE	32
 #define VMCTL_BOOTINHIBIT_CLEAR	33
 
+#if defined(__x86_64__) && defined(__LP64__)
+/* VM only. Check one user page against a pinned root. No frame export. */
+#define VMCTL_AMD64_CHECK_PAGE 34
+#endif
+
 /* Codes and field names for SYS_DIAGCTL. */
 #define DIAGCTL_CODE_DIAG	1	/* Print diagnostics. */
 #define DIAGCTL_CODE_STACKTRACE	2	/* Print process stack. */

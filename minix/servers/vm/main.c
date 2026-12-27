@@ -433,31 +433,12 @@ static int do_procctl_notrans(message *msg)
 	return do_procctl(msg, transid);
 }
 
-void init_vm(void)
+/* Shared with the native boot qualification image. The kernel record must
+ * have been obtained through SYS_GETINFO before initializing any slots. */
+void vm_init_boot_tables(void)
 {
-	int s, i;
+	int i;
 	static struct memory mem_chunks[NR_MEMS];
-	struct boot_image *ip;
-	extern void __minix_init(void);
-#if defined(__x86_64__)
-	struct minix_amd64_boot_module *mod;
-#else
-	multiboot_module_t *mod;
-#endif
-	vir_bytes kern_dyn, kern_static;
-
-#if SANITYCHECKS
-	incheck = nocheck = 0;
-#endif
-
-	/* Retrieve various crucial boot parameters */
-	if(OK != (s=sys_getkinfo(&kernel_boot_info))) {
-		panic("couldn't get bootinfo: %d", s);
-	}
-
-	/* Turn file mmap on? */
-	enable_filemap=1;	/* yes by default */
-	env_parse("filemap", "d", 0, &enable_filemap, 0, 1);
 
 	/* Sanity check */
 	assert(kernel_boot_info.mmap_size > 0);
@@ -492,6 +473,34 @@ void init_vm(void)
 	/* Architecture-dependent initialization. */
 	init_proc(VM_PROC_NR);
 	pt_init();
+}
+
+void init_vm(void)
+{
+	int s;
+	struct boot_image *ip;
+	extern void __minix_init(void);
+#if defined(__x86_64__)
+	struct minix_amd64_boot_module *mod;
+#else
+	multiboot_module_t *mod;
+#endif
+	vir_bytes kern_dyn, kern_static;
+
+#if SANITYCHECKS
+	incheck = nocheck = 0;
+#endif
+
+	/* Retrieve various crucial boot parameters */
+	if(OK != (s=sys_getkinfo(&kernel_boot_info))) {
+		panic("couldn't get bootinfo: %d", s);
+	}
+
+	/* Turn file mmap on? */
+	enable_filemap=1;	/* yes by default */
+	env_parse("filemap", "d", 0, &enable_filemap, 0, 1);
+
+	vm_init_boot_tables();
 
 	/* Acquire kernel ipc vectors that weren't available
 	 * before VM had determined kernel mappings

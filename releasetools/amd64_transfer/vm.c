@@ -8,9 +8,6 @@
 #include "glo.h"
 
 struct minix_ipcvecs _minix_ipcvecs = { .do_kernel_call=_do_kernel_call_intr };
-kinfo_t kernel_boot_info;
-int total_pages;
-static struct memory chunks[NR_MEMS];
 
 int vm_check(void)
 {
@@ -21,11 +18,14 @@ int vm_check(void)
         !minix_amd64_services_valid(kernel_boot_info.module_list,
           kernel_boot_info.mods_with_kernel,kernel_boot_info.kern_mod,NR_BOOT_MODULES))
         return 1;
-    get_mem_chunks(chunks);
-    mem_init(chunks);
+    vm_init_boot_tables();
+    if (!pt_writable(&vmproc[VM_PROC_NR],(vir_bytes)&kernel_boot_info) ||
+        pt_checkrange(&vmproc[VM_PROC_NR].vm_pt,0x20000000,1,1)!=EACCES ||
+        pt_checkrange(&vmproc[VM_PROC_NR].vm_pt,0x20000000,0x10001,0)!=EFAULT) return 5;
     memstats(&nodes,&pages,&largest);
     if (pages!=total_pages || !nodes || !largest) return 2;
-    if (sys_vmctl_get_pdbr(SELF,&pdbr)!=OK || !pdbr || (pdbr&4095)) return 3;
+    if (sys_vmctl_get_pdbr(SELF,&pdbr)!=OK || !pdbr ||
+        pdbr!=vmproc[VM_PROC_NR].vm_pt.pt_tree.root.phys || (pdbr&4095)) return 3;
     if (sys_getinfo(GET_KINFO,&kernel_boot_info,1,NULL,0)!=E2BIG ||
         sys_getinfo(GET_HZ,(void *)0x20000000,0,NULL,0)!=EFAULT ||
         sys_getinfo(GET_HZ,(void *)(kernel_boot_info.user_sp-1),0,NULL,0)!=EFAULT)
@@ -36,3 +36,5 @@ int vm_check(void)
 /* Retry delays require a clock service which is not running yet. */
 int tickdelay(clock_t ticks) { __builtin_trap(); }
 void panic(const char *msg, ...) { __builtin_trap(); }
+void __assert13(const char *file, int line, const char *fn, const char *expr)
+{ __builtin_trap(); }

@@ -104,6 +104,7 @@ int handle_memory_once(struct vmproc *vmp, vir_bytes mem, vir_bytes len,
 	int wrflag);
 
 /* $(ARCH)/pagetable.c */
+void vm_init_boot_tables(void);
 void pt_init(void);
 void vm_freepages(vir_bytes vir, int pages);
 void pt_init_mem(void);

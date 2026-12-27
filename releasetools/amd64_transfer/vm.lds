@@ -6,6 +6,7 @@ PHDRS {
 SECTIONS {
     . = 0x20000000;
     .text : { *(.text.start) *(.text .text.*) *(.rodata .rodata.*) } :rx
+    ASSERT(SIZEOF(.text) <= 0xf000, "keep an unmapped guard before VM data")
     . = 0x20010000;
     .data : { *(.data .data.*) } :rw
     .bss : { *(.bss .bss.*) *(COMMON) } :rw

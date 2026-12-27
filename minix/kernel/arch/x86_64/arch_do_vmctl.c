@@ -14,6 +14,20 @@ arch_do_vmctl(message *m_ptr, struct proc *p)
         if (p->p_seg.p_cr3 & ~AMD64_BOOTSTRAP_PTE_ADDR) return EFAULT;
         m_ptr->SVMCTL_PDBR=p->p_seg.p_cr3;
         return OK;
+    case VMCTL_AMD64_CHECK_PAGE: {
+        vir_bytes va=(vir_bytes)m_ptr->SVMCTL_PTROOT_V;
+        phys_bytes pa;
+        uint64_t entry;
+        if (p->p_nr!=VM_PROC_NR || !p->p_seg.p_cr3 ||
+            m_ptr->SVMCTL_PTROOT!=p->p_seg.p_cr3 ||
+            (va&(AMD64_BOOTSTRAP_PAGE_SIZE-1)) ||
+            (m_ptr->SVMCTL_VALUE!=0 && m_ptr->SVMCTL_VALUE!=1))
+            return EINVAL;
+        if (vm_lookup(p,va,&pa,&entry)!=OK) return EFAULT;
+        if (m_ptr->SVMCTL_VALUE && !(entry&AMD64_BOOTSTRAP_PTE_WRITE))
+            return EACCES;
+        return OK;
+    }
     case VMCTL_SETADDRSPACE:
         /* No verified transfer from the running VM's private alias yet. */
         return ENOTSUP;

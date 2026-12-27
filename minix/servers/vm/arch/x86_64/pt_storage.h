@@ -3,10 +3,11 @@
 #include <minix/type.h>
 #include "pt64_core.h"
 
-/* Inactive native four-level root; no implicit legacy table alias.
- * The missing native backend must implement lifecycle and activation.
+/* The initial kernel-owned root exposes its physical identity only.
+ * Never feed it into an inactive tree editor or arena release.
  */
-enum pt64_vm_state { PT64_VM_EMPTY, PT64_VM_INACTIVE, PT64_VM_SEALED };
+enum pt64_vm_state { PT64_VM_EMPTY, PT64_VM_INACTIVE, PT64_VM_SEALED,
+    PT64_VM_KERNEL_OWNED };
 typedef struct {
     struct vm_pt64 pt_tree;
     vir_bytes pt_virtop;

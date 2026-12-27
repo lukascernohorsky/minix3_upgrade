@@ -68,7 +68,7 @@ for ram in 512 6144; do
     boot "$ram" "NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK"
     grep -Fxq "NATIVE: KMAIN VM READY" "$out/seen"
     grep -Fxq "NATIVE: FIRST RUNNABLE VM SELECTED" "$out/seen"
-    grep -Fxq "NATIVE: VM GETINFO ALLOCATOR VMCTL OK" "$out/seen"
+    grep -Fxq "NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT OK" "$out/seen"
 done
 # Keep the firmware ELF identification valid, invalidate e_entry in the kernel.
 printf "\000\000\000\000\000\000\000\000" | dd of="$esp/vm" bs=1 seek=24 count=8 conv=notrunc 2>/dev/null
