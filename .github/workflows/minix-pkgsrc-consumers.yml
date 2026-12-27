@@ -32,9 +32,10 @@ jobs:
       - name: Install trusted host QEMU prerequisites
         run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf expect
       - name: Boot installed MINIX offline and probe actual build prerequisites
+        shell: bash
         run: |
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$RUNNER_TEMP/minix-sata/vars.fd"
-          expect qa/pkgsrc/native-preflight.exp "$RUNNER_TEMP/minix-sata/sata.img" /usr/share/OVMF/OVMF_CODE_4M.fd "$RUNNER_TEMP/minix-sata/vars.fd" | tee "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+          expect qa/pkgsrc/native-preflight.exp "$RUNNER_TEMP/minix-sata/sata.img" /usr/share/OVMF/OVMF_CODE_4M.fd "$RUNNER_TEMP/minix-sata/vars.fd" 2>&1 | tee "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
           grep -x 'MINIX_PKG_NATIVE_PREREQUISITES_OK (not package build certification)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
       - name: Preserve exact baseline and probe output
         if: always()

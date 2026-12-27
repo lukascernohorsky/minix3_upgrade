@@ -7,13 +7,14 @@ foreach f $argv {
 lassign $argv image code vars
 set timeout 300
 # Match complete output lines, not echoed input; commands are fixed and short.
-spawn -noecho qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m 2048 -display none -no-reboot -nic none -smp 1 -drive if=pflash,format=raw,readonly=on,file=$code -drive if=pflash,format=raw,file=$vars -drive file=$image,format=raw,if=none,id=minix-sata,snapshot=on -device ide-hd,bus=ide.0,drive=minix-sata,bootindex=1 -serial stdio -monitor none
+spawn -noecho qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m 2048 -display none -vga none -no-reboot -nic none -smp 1 -drive if=pflash,format=raw,readonly=on,file=$code -drive if=pflash,format=raw,file=$vars -drive file=$image,format=raw,if=none,id=minix-sata,snapshot=on -device ide-hd,bus=ide.0,drive=minix-sata,bootindex=1 -serial stdio -monitor none
 set child [exp_pid]
 proc cleanup {} {global child; catch {exec kill -TERM $child}; catch {close}; catch {wait}}
 proc die {s} {puts stderr $s; cleanup; exit 1}
 trap {cleanup; exit 130} SIGINT
 trap {cleanup; exit 143} SIGTERM
 expect {
+    -re {MINIX console:[^\r\n]*2 = serial} {send -- "2\r"; exp_continue -continue_timer}
     -re {(^|[\r\n])([[:alnum:]._-]+ )?login:[ ]*$} {send -- "root\r"}
     timeout {die "MINIX login timeout"}
     eof {die "MINIX stopped before login"}
