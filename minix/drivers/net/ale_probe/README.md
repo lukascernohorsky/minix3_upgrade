@@ -93,6 +93,28 @@ partially covered record pending. The budget counts from the present
 software consumer, not a raw device index or a delta from a previous
 call. The helper is not a hardware completion or buffer-release path.
 
+The next TX building block, `ale_tx_wire.c`, implements the actual
+16-byte little-endian AR81xx TX descriptor wire layout from the same
+pinned reference: 64-bit address, 14-bit length and EOP only on the last
+segment. Ordinary frames use no checksum offload, VLAN insertion or TSO;
+14–1518 bytes before hardware FCS are accepted, with automatic padding
+still a prerequisite for short frames when hardware is eventually enabled.
+The generic CPU ring has 255 usable entries, but actual TX staging keeps
+three entries unused (253 of 256), matching NetBSD's strict admission rule.
+Each admitted CPU staging batch has a non-reused ordered ticket;
+only after independently verified bus publication may its metadata be marked
+published. The core itself never publishes to hardware. A synchronized
+CPU-owned CMB copy (10-bit consumer field) or 16-bit MMIO index sample must
+remain within the published prefix and cannot move backwards through a
+partially completed packet. Only complete software packet records retire;
+partial progress is retained. A conflicting publication ticket, impossible
+index, or inconsistent prefix fails without retirement. On hardware
+publication failure the future binder must quarantine/reset the mapping;
+reinitializing the software queue must invalidate outstanding tickets.
+These checks neither prove actual DMA ownership/synchronization nor release
+buffers, and cannot qualify a stale sample across device reset or ring reuse.
+The driver remains a probe, not a network interface.
+
 The CPU-only RX record planner calculates aligned record sizes for
 ordinary standard Ethernet frame lengths, including the status header
 and FCS accounting. The opt-in diagnostic reports the maximum aligned
@@ -110,8 +132,9 @@ These operations never allocate, map, release or change ownership of
 real backing memory. Neither the size plan nor these tests qualify DMA,
 hardware ownership, interrupts or packet transfer.
 
-Next stage: implement bounded DMA allocation, descriptor/page rings,
-RX and TX, interrupt masking/acknowledgment, netdriver callbacks,
+Next stage: implement bounded DMA allocation, actual descriptor/page ring
+binding and hardware publication, RX return status handling, DMA lifetime,
+interrupt masking/acknowledgment, netdriver callbacks,
 link negotiation, safe stop/restart and actual packet tests. No DHCP,
 IP traffic or network performance claim is made by this probe.
 
@@ -133,6 +156,16 @@ a duplexu. Nejde o nastavení MAC ani funkční linku pro provoz paketů;
 síťové rozhraní zatím neposkytuje. Plán velikostí TX a RX front i test
 softwarového počítadla popisují pouze CPU metadata, nic nemapují
 ani neaktivují na zařízení.
+Nové jádro TX připravuje skutečný 16bajtový little-endian formát
+popisovače AR81xx (64bitová adresa, 14bitová délka a EOP pouze u posledního
+segmentu). Pro budoucí hardware nechává tři položky rezervované; běžný
+rámec nepoužívá offload ani vkládání VLAN. Čísla potvrzení staged dávek
+jsou jedinečná a pořadová; dokud budoucí PCI vrstva neověří skutečné
+zveřejnění dávky, nelze ji uznat za dokončenou. Vstup CMB nebo MMIO je
+pouze nezávisle synchronizovaný vzorek indexu; kontroluje se platný
+publikovaný rozsah, postup indexu a celé dokončené softwarové pakety.
+Částečný paket se neuvolňuje. Nic z toho nezapisuje do DMA, nemění
+vlastnictví paměti ani nespouští síťový provoz.
 Ověření vypnutí nově čte zpět masku přerušení a bity aktivace TX/RX front,
 DMA completion mailboxů a MAC před i po časově omezeném čekání na klid.
 Ztracený zápis, nedostupný registr či opětovná aktivace znamenají chybu,

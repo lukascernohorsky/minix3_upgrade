@@ -132,6 +132,12 @@ spustí test napodobených registrů a skutečných objektů i386 UP/SMP.
 Diagnostika zůstává ručně spouštěná, bez síťového rozhraní: nejde o DMA,
 přenos paketů ani fyzickou kvalifikaci AR81xx. Nejdříve ověř skutečné PCI ID
 podle [poznámek k diagnostice](../../minix/drivers/net/ale_probe/README.md).
+TX jádro navíc připravuje skutečné 16bajtové popisovače podle NetBSD,
+rezervuje tři položky fronty a odděluje připravenou dávku od nezávisle
+potvrzeného zveřejnění. Kontrola dokončení uvolňuje pouze metadata celých
+publikovaných paketů. Hostitelský test ověřuje všech 41 760 kombinací indexu
+ve frontách o 32, 256 a 1020 položkách; nejde o běh hardware TX ani ověření
+vlastnictví DMA.
 
 Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/minix_x86_usb_bios.img /cesta/SHA256SUMS.raw`. Přijímá běžné raw soubory, nikoli zařízení.
 

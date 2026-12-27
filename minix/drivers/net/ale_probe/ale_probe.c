@@ -8,6 +8,7 @@
 #include <signal.h>
 #include "ale_probe.h"
 #include "ale_queue.h"
+#include "ale_tx_wire.h"
 
 #define PCI_INTX_DISABLE 0x0400U
 #define PCI_CAP_POWER 0x01U
@@ -325,6 +326,8 @@ probe_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
         queue_plan.tx_ring_bytes, queue_plan.tx_max_segments,
         queue_plan.rx_pages, queue_plan.rx_page_bytes,
         queue_plan.rx_backing_bytes, queue_plan.rx_max_record_bytes);
+    printf("ale_probe: CPU TX wire admission cap=%u (hardware publication unavailable)\n",
+        queue_plan.tx_entries - ALE_TX_WIRE_GUARD);
     printf("ale_probe: controller quiescent; DMA and Ethernet unavailable in this stage\n");
     return OK;
 }

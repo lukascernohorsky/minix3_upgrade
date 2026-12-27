@@ -137,6 +137,12 @@ for fake-register and real i386 UP/SMP object checks. The probe remains
 opt-in and non-networking: no DMA ownership, packet transfer, wired Ethernet
 interface or physical AR81xx qualification is implied. Confirm the exact
 physical PCI ID before following the [probe notes](../../minix/drivers/net/ale_probe/README.md).
+The TX core now also stages the real NetBSD-reference 16-byte descriptors,
+uses a three-entry hardware reserve, and separates staged reservations
+from independently acknowledged publication. Completion validation retires
+only whole published packet metadata. The host test includes all 41,760
+consumer-index combinations across 32-, 256- and 1020-entry rings; this still
+does not execute the hardware TX path or establish DMA ownership.
 
 Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
 
