@@ -210,7 +210,7 @@ jobs:
           for probe in releasetools/test_m07{j,k,l}.py; do
             if [[ -f "$probe" ]]; then python3 "$probe"; fi
           done
-          sh releasetools/test_usb_storage_limits.sh
+          USB_STORAGE_UBSAN=1 USB_STORAGE_TARGET_COMPILE=1 sh releasetools/test_usb_storage_limits.sh
           sh releasetools/test_xhci_ring.sh
           python3 releasetools/test_apic_idt_layout.py
           python3 releasetools/test_ramdisk_acpi_start.py

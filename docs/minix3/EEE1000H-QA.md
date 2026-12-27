@@ -250,3 +250,11 @@ whereas each RX backing region requires 200704 rounded bytes. Ordinary
 `alloc_contig`/`free_contig` cannot certify retention across owner death or
 DMA drain. No live allocator/activation, network traffic or physical test
 is claimed by the new fixture.
+
+The legacy USB mass-storage service additionally qualifies ordinary SCSI
+READ/WRITE(10) ending-LBA bounds, unsigned high-bit capacity decoding and
+BOT status/actual transfer accounting. Incomplete fixed-size responses
+cannot report success; allocation-length replies retain valid padded
+prefix/residue semantics. The existing transport still rejects short actual
+URBs. Host/UBSan and full i386 service object checks do not qualify physical
+USB boot or native USB controller support.

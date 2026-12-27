@@ -33,6 +33,7 @@
 #include "urb_helper.h"
 #include "scsi.h"
 #include "storage_limits.h"
+__CTASSERT(SECTOR_SIZE == USB_STORAGE_SECTOR_SIZE);
 
 
 /*---------------------------*
@@ -132,6 +133,9 @@ mass_storage_state driver_state;
  * With this we can check if SCSI reply was meant for SCSI request */
 static unsigned int current_cbw_tag = 0;	/* What shall be send next */
 static unsigned int last_cbw_tag = 0;		/* What was sent recently */
+static uint32_t last_cbw_length, last_data_length;
+static int last_cbw_cmd, last_cbw_pending;
+static uint8_t last_cbw_flags;
 
 /* Semaphore used to block mass storage thread to
  * allow DDE dispatcher operation */
@@ -238,6 +242,9 @@ mass_storage_send_scsi_cbw_out(int scsi_cmd, scsi_transfer * info)
 
 	MASS_DEBUG_DUMP;
 
+	last_cbw_pending = 0;
+	last_data_length = 0;
+
 	/* Reset URB and assign given values */
 	init_urb(&urb, driver_state.cur_periph->dev,
 		&(driver_state.cur_periph->ep_out));
@@ -256,6 +263,11 @@ mass_storage_send_scsi_cbw_out(int scsi_cmd, scsi_transfer * info)
 	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN))
 		return EXIT_FAILURE;
 
+	last_cbw_length = cbw.dCBWDataTransferLength;
+	last_cbw_cmd = scsi_cmd;
+	last_cbw_flags = cbw.bCBWFlags;
+	last_cbw_pending = 1;
+
 	return EXIT_SUCCESS;
 }
 
@@ -271,6 +283,10 @@ mass_storage_send_scsi_data_in(void * buf, unsigned int in_len)
 
 	MASS_DEBUG_DUMP;
 
+	if (!last_cbw_pending || last_cbw_flags != CBW_FLAGS_IN ||
+	    last_data_length || !in_len || in_len != last_cbw_length)
+		return EXIT_FAILURE;
+
 	/* Reset URB and assign given values */
 	init_urb(&urb, driver_state.cur_periph->dev,
 		&(driver_state.cur_periph->ep_in));
@@ -279,8 +295,12 @@ mass_storage_send_scsi_data_in(void * buf, unsigned int in_len)
 	attach_urb_data(&urb, URB_BUF_TYPE_DATA, buf, in_len);
 
 	/* Send and wait for response */
-	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN))
+	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN)) {
+		last_cbw_pending = 0;
 		return EXIT_FAILURE;
+	}
+
+	last_data_length = urb.actual_length;
 
 	return EXIT_SUCCESS;
 }
@@ -297,6 +317,10 @@ mass_storage_send_scsi_data_out(void * buf, unsigned int out_len)
 
 	MASS_DEBUG_DUMP;
 
+	if (!last_cbw_pending || last_cbw_flags != CBW_FLAGS_OUT ||
+	    last_data_length || !out_len || out_len != last_cbw_length)
+		return EXIT_FAILURE;
+
 	/* Reset URB and assign given values */
 	init_urb(&urb, driver_state.cur_periph->dev,
 		&(driver_state.cur_periph->ep_out));
@@ -305,8 +329,12 @@ mass_storage_send_scsi_data_out(void * buf, unsigned int out_len)
 	attach_urb_data(&urb, URB_BUF_TYPE_DATA, buf, out_len);
 
 	/* Send and wait for response */
-	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN))
+	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN)) {
+		last_cbw_pending = 0;
 		return EXIT_FAILURE;
+	}
+
+	last_data_length = urb.actual_length;
 
 	return EXIT_SUCCESS;
 }
@@ -326,6 +354,9 @@ mass_storage_send_scsi_csw_in(void)
 
 	MASS_DEBUG_DUMP;
 
+	if (!last_cbw_pending) return EXIT_FAILURE;
+	last_cbw_pending = 0;
+
 	/* Reset URB and assign given values */
 	init_urb(&urb, driver_state.cur_periph->dev,
 		&(driver_state.cur_periph->ep_in));
@@ -341,7 +372,8 @@ mass_storage_send_scsi_csw_in(void)
 		return EXIT_FAILURE;
 
 	/* Check for proper reply */
-	if (check_csw(&csw, last_cbw_tag))
+	if (check_csw(&csw, last_cbw_tag, last_cbw_cmd,
+	    last_cbw_length, last_data_length))
 		return EXIT_FAILURE;
 
 	return EXIT_SUCCESS;

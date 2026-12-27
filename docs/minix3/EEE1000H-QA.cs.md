@@ -240,3 +240,10 @@ jen jednu oblast do 64 KiB na BDF bez IPC pro ovladač, zatímco každá RX
 oblast potřebuje po zaokrouhlení 200704 B. `alloc_contig`/`free_contig`
 nepotvrzují zachování paměti po zániku vlastníka ani vyprázdnění DMA.
 Test neprokazuje skutečný alokátor, aktivaci zařízení, síť ani fyzický test.
+
+Starší USB mass-storage služba nyní ověřuje i konečné LBA u READ/WRITE(10),
+bezpečné dekódování kapacity s horním bitem a kontrolu BOT stavu proti
+skutečné délce přenosu. Neúplný pevný přenos nesmí být úspěšný; odpovědi s
+alokovanou délkou zachovávají význam platného prefixu a residue. Kratší
+skutečné URB stávající transport nadále odmítá. Hostitelské/UBSan testy a
+sestavení objektů i386 neprokazují fyzický USB boot či podporu řadiče.
