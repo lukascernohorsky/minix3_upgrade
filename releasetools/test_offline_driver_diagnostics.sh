@@ -56,7 +56,11 @@ report_check()
     "${CC:-cc}" -m64 -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Wformat=2 "$@" \
         -I"$core" "releasetools/$report/report.c" "$core/$source" \
         -o "$work/$report" || return $?
-    sh "releasetools/$report/check.sh" "$work/$report"
+    case "$report" in
+        hda-metadata-report|usb2-audio-report)
+            sh releasetools/test_report_success_status.sh "releasetools/$report/check.sh" "$work/$report" ;;
+        *) sh "releasetools/$report/check.sh" "$work/$report" ;;
+    esac
 }
 for mode in 0 1; do
     if [ -n "$amd64_tree" ]; then set -- --amd64-tree "$amd64_tree"; else set --; fi

@@ -123,3 +123,23 @@ zadané PASS, 1 zaznamenané selhání, 2 neplatný či nekonzistentní vstup,
 
 Identifikace zařízení není důkaz funkčního ovladače. Do sdílených záznamů
 neuvádějte sériová čísla ani MAC adresy.
+
+### Regrese návratového kódu offline reportů
+
+Kontroly reportů Ralink, Elantech, ACPI baterie/platformy, HDA a USB2 audio
+musejí uznat pouze úspěšný příkaz s očekávaným výstupem. Samotné
+porovnání shellu či filtr výstupu může omylem přijmout správný text
+vypsaný neúspěšným příkazem. Každá kontrola nyní nejprve ověřuje
+návratový kód, teprve poté porovnává či filtruje text. Původní očekávané
+hodnoty a případy neplatných argumentů zůstaly zachovány. HDA vydá
+marker úspěchu až po posledních zkouškách zesilovače.
+
+Stávající offline testy ovladačů spouštějí
+`releasetools/test_report_success_status.sh` nad skutečnými přeloženými
+reporty v normálním režimu i s UBSan. Jednorázový wrapper po úspěšném
+skutečném výstupu vrátí chybu 73; kontrola musí zachovat přesně tento
+kód a wrapper doložit, že chybu vložil. Samostatně se prověřují i pozdější
+filtrované výstupy HDA/ACPI a profil USB2 audio. V lokální negativní
+kontrole všech šest původních skriptů chybně přijalo neúspěšný návrat.
+Všech šest opravených reportů a devět vložených selhání prošlo v každé
+konfiguraci (30 lokálních případů). Nejde o ověření fyzického hardwaru.

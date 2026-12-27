@@ -11,13 +11,16 @@ Advertised subframe bytes: 2
 Advertised sample resolution (bits): 16
 Advertised discrete frequencies (Hz): 44100 48000
 Synthetic descriptor metadata only; not measured hardware state.'
-[ "$("$report" stereo)" = "$expected" ]
+actual=$("$report" stereo) || exit "$?"
+[ "$actual" = "$expected" ]
 prefix=$(printf '%s\n' "$expected" | sed '$d')
-[ "$("$report" --nominal stereo)" = "$prefix
+actual=$("$report" --nominal stereo) || exit "$?"
+[ "$actual" = "$prefix
 Nominal payload at advertised rate: 44100 Hz, 4 bytes/frame, 176400 bytes/s
 Nominal payload at advertised rate: 48000 Hz, 4 bytes/frame, 192000 bytes/s
 Synthetic descriptor metadata only; not measured hardware state." ]
-[ "$("$report" --bounds stereo)" = "$prefix
+actual=$("$report" --bounds stereo) || exit "$?"
+[ "$actual" = "$prefix
 Nominal payload bounds: 4 bytes/frame, 176400 - 192000 bytes/s
 Synthetic descriptor metadata only; not measured hardware state." ]
 expected='Illustrative UAC 1.0 profile: mono
@@ -29,12 +32,15 @@ Advertised subframe bytes: 1
 Advertised sample resolution (bits): 8
 Advertised discrete frequencies (Hz): 8000
 Synthetic descriptor metadata only; not measured hardware state.'
-[ "$("$report" mono)" = "$expected" ]
+actual=$("$report" mono) || exit "$?"
+[ "$actual" = "$expected" ]
 prefix=$(printf '%s\n' "$expected" | sed '$d')
-[ "$("$report" --nominal mono)" = "$prefix
+actual=$("$report" --nominal mono) || exit "$?"
+[ "$actual" = "$prefix
 Nominal payload at advertised rate: 8000 Hz, 1 bytes/frame, 8000 bytes/s
 Synthetic descriptor metadata only; not measured hardware state." ]
-[ "$("$report" --bounds mono)" = "$prefix
+actual=$("$report" --bounds mono) || exit "$?"
+[ "$actual" = "$prefix
 Nominal payload bounds: 1 bytes/frame, 8000 - 8000 bytes/s
 Synthetic descriptor metadata only; not measured hardware state." ]
 expected='Illustrative UAC 1.0 profile: float
@@ -46,16 +52,20 @@ Advertised subframe bytes: 4
 Advertised sample resolution (bits): 32
 Advertised continuous frequency range (Hz): 48000 - 96000
 Synthetic descriptor metadata only; not measured hardware state.'
-[ "$("$report" float)" = "$expected" ]
+actual=$("$report" float) || exit "$?"
+[ "$actual" = "$expected" ]
 prefix=$(printf '%s\n' "$expected" | sed '$d')
-[ "$("$report" --nominal float)" = "$prefix
+actual=$("$report" --nominal float) || exit "$?"
+[ "$actual" = "$prefix
 Nominal payload at continuous lower endpoint: 48000 Hz, 8 bytes/frame, 384000 bytes/s
 Nominal payload at continuous upper endpoint: 96000 Hz, 8 bytes/frame, 768000 bytes/s
 Synthetic descriptor metadata only; not measured hardware state." ]
-[ "$("$report" --bounds float)" = "$prefix
+actual=$("$report" --bounds float) || exit "$?"
+[ "$actual" = "$prefix
 Nominal payload bounds: 8 bytes/frame, 384000 - 768000 bytes/s
 Synthetic descriptor metadata only; not measured hardware state." ]
-[ "$("$report" --help)" = 'Usage: usb2-audio-report [--nominal|--bounds|--controls] stereo|mono|float' ]
+actual=$("$report" --help) || exit "$?"
+[ "$actual" = 'Usage: usb2-audio-report [--nominal|--bounds|--controls] stereo|mono|float' ]
 if "$report" --nominal unknown >/dev/null 2>&1; then
     exit 1
 else
@@ -67,7 +77,8 @@ else
     [ "$?" -eq 2 ]
 fi
 for profile in stereo mono float; do
-    default=$("$report" "$profile" | sed '$d')
+    actual=$("$report" "$profile") || exit "$?"
+    default=$(printf '%s\n' "$actual" | sed '$d') || exit "$?"
     case "$profile" in
         stereo) extra="Advertised Feature Unit ID: 5, source ID: 2
 Advertised master controls: mute=yes volume=yes
@@ -82,7 +93,8 @@ Advertised channel 1 controls: mute=no volume=no";;
 Advertised master controls: mute=no volume=yes
 Advertised logical channel control entries: 0";;
     esac
-    [ "$("$report" --controls "$profile")" = "$default
+    actual=$("$report" --controls "$profile") || exit "$?"
+    [ "$actual" = "$default
 $extra
 Synthetic descriptor metadata only; not measured hardware state." ]
 done
