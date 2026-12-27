@@ -1,7 +1,7 @@
 
 /* Call mask ACL management. */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 
 #include "proto.h"
 #include "glo.h"

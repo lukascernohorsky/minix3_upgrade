@@ -514,3 +514,17 @@ a životní cyklus CR3/TLB. Schází produkční `pagetable.c`,
 `pt_storage.h`, strojové VM rozhraní, kernel VMCTL a napojení
 SMP shootdown. Tyto testy nejsou důkazem běžící produkční služby VM,
 fyzického hardwaru, SMP ani úplného bootu AMD64.
+
+### Sestavení společných produkčních objektů VM
+
+AMD64 má vlastní geometrii stránkování, logické příznaky a čtyřúrovňové
+uložení kořene. Rozhraní kernel/VM používá normalizované 64bitové záznamy,
+nikoli přetypování binární struktury Multiboot. Nativní VM odmítá
+překrývající se, nulové a nadlimitní rozsahy i nadměrný počet záznamů
+před vstupem do dosavadního 4GiB bitmapového alokátoru. Modulové rozsahy
+jsou polootevřené. Posun zásobníku boot procesu využívá plnou šířku adresy.
+Všech 25 společných produkčních zdrojů VM se sestavilo jako ELF32 a ELF64
+pro profily IPC 56 a 120 bajtů v hostitelském modelu. Stejnou kontrolu
+spouští nativní toolchain. Aktivní stránkovací backend, plnění záznamů
+kernelem, TLB, práva spouštění a úplné linkování či spuštění služby
+zatím nejsou kvalifikovány. Plný AMD64 build zůstává chráněný.

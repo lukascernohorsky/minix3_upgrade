@@ -590,3 +590,20 @@ allocations and the actual active-TLB/CR3 lifetime discipline. Missing
 SMP shootdown integration remain explicit production blockers.
 No live VM, physical-device, SMP or full AMD64 boot is implied by these
 object or host tests.
+
+### Native common VM service compilation
+
+The AMD64 machine VM geometry, logical mapping flags and four-level root
+storage are now explicit. The native kernel/VM handoff uses normalized
+64-bit module and free-memory records, not a cast of a Multiboot wire
+structure. The native VM rejects overlapping, zero-length or >4 GiB
+free-memory ranges and excessive counts before the legacy bitmap allocator
+can see them; the high-memory allocator is still pending. Native module
+bounds are half-open. The boot stack offset uses full-width addresses.
+The 25 actual common VM sources compile as both ELF32 and ELF64 with
+both 56- and 120-byte experimental IPC profiles in the host-model lane.
+The native-toolchain lane runs the same object checks. The host validator
+covers valid adjacent and boundary intervals and malformed inputs.
+The active AMD64 pagetable backend, kernel population of normalized boot
+records, TLB lifecycle, executable mapping semantics and full service link
+and launch are not yet qualified. The full AMD64 target remains gated.

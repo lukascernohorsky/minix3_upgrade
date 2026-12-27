@@ -8,11 +8,20 @@
 #ifdef _MINIX_SYSTEM
 /* This is used to obtain system information through SYS_GETINFO. */
 #define MAXMEMMAP 40
+#if defined(__x86_64__)
+#include <machine/minix_bootinfo.h>
+#endif
 typedef struct kinfo {
+#if defined(__x86_64__)
+        /* Native normalized boot data, not a Multiboot wire image. */
+        struct minix_amd64_boot_module module_list[MINIX_AMD64_MAX_MODULES];
+        struct minix_amd64_boot_memory memmap[MAXMEMMAP];
+#else
         /* Straight multiboot-provided info */
         multiboot_info_t        mbi;
         multiboot_module_t      module_list[MULTIBOOT_MAX_MODS];
         multiboot_memory_map_t  memmap[MAXMEMMAP]; /* free mem list */
+#endif
         phys_bytes              mem_high_phys;
         int                     mmap_size;
 

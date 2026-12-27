@@ -407,7 +407,7 @@ static void exec_bootproc(struct vmproc *vmp, struct boot_image *ip)
 
 	if(sys_exec(vmp->vm_endpoint, (vir_bytes)vsp,
 		   (vir_bytes)execi->progname, execi->pc,
-		   vsp + ((int)psp - (int)frame)) != OK)
+		   vsp + ((vir_bytes)psp - (vir_bytes)frame)) != OK)
 		panic("vm: boot process exec of process %s (ep=%d) failed\n",
 			execi->progname,vmp->vm_endpoint);
 
@@ -431,7 +431,11 @@ void init_vm(void)
 	static struct memory mem_chunks[NR_MEMS];
 	struct boot_image *ip;
 	extern void __minix_init(void);
+#if defined(__x86_64__)
+	struct minix_amd64_boot_module *mod;
+#else
 	multiboot_module_t *mod;
+#endif
 	vir_bytes kern_dyn, kern_static;
 
 #if SANITYCHECKS
@@ -450,6 +454,12 @@ void init_vm(void)
 	/* Sanity check */
 	assert(kernel_boot_info.mmap_size > 0);
 	assert(kernel_boot_info.mods_with_kernel > 0);
+#if defined(__x86_64__)
+	if (kernel_boot_info.mods_with_kernel <= 0 ||
+	    kernel_boot_info.mods_with_kernel > MINIX_AMD64_MAX_MODULES ||
+	    kernel_boot_info.mmap_size <= 0 || kernel_boot_info.mmap_size > MAXMEMMAP)
+		panic("vm: invalid native boot record count");
+#endif
 
 	/* Get chunks of available memory. */
 	get_mem_chunks(mem_chunks);
@@ -484,7 +494,13 @@ void init_vm(void)
 	 */
 	for (mod = &kernel_boot_info.module_list[0];
 		mod < &kernel_boot_info.module_list[kernel_boot_info.mods_with_kernel-1]; mod++) {
+#if defined(__x86_64__)
+		if (mod->mod_end <= mod->mod_start || mod->mod_end > UINT64_C(0x100000000))
+			panic("vm: invalid or unsupported native boot module range");
+		phys_bytes len = mod->mod_end - mod->mod_start;
+#else
 		phys_bytes len = mod->mod_end-mod->mod_start+1;
+#endif
 		len = roundup(len, VM_PAGE_SIZE);
 		mem_add_total_pages(len/VM_PAGE_SIZE);
 	}

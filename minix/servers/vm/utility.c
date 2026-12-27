@@ -37,6 +37,9 @@
 #include "kernel/config.h"
 #include "kernel/type.h"
 #include "kernel/proc.h"
+#if defined(__x86_64__)
+#include "boot_memory.h"
+#endif
 
 /*===========================================================================*
  *                              get_mem_chunks                               *
@@ -56,7 +59,15 @@ struct memory *mem_chunks)                      /* store mem chunks here */
 
   /* Obtain and parse memory from kernel environment. */
   /* XXX Any memory chunk in excess of NR_MEMS is silently ignored. */
+#if defined(__x86_64__)
+  if (kernel_boot_info.mmap_size <= 0 ||
+      !vm_native_boot_memory_valid(kernel_boot_info.memmap,
+          (size_t)kernel_boot_info.mmap_size))
+          panic("vm: invalid native memory map for legacy allocator");
+  for (i = 0; i < kernel_boot_info.mmap_size; i++) {
+#else
   for(i = 0; i < MIN(MAXMEMMAP, NR_MEMS); i++) {
+#endif
   	mem_chunks[i].base = kernel_boot_info.memmap[i].mm_base_addr;
   	mem_chunks[i].size = kernel_boot_info.memmap[i].mm_length;
   }
@@ -399,11 +410,15 @@ int _brk(void *addr)
 		mem = CLICK2ABS(newpage);
 		if(pt_writemap(vmprocess, &vmprocess->vm_pt,
 			v, mem, VM_PAGE_SIZE,
+#if defined(__x86_64__)
+			  PTF_PRESENT | PTF_USER | PTF_WRITE
+#else
 			  ARCH_VM_PTE_PRESENT
 			| ARCH_VM_PTE_USER
 			| ARCH_VM_PTE_RW
 #if defined(__arm__)
 			| ARM_VM_PTE_CACHED
+#endif
 #endif
 			, 0) != OK) {
 			free_mem(newpage, 1);

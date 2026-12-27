@@ -5,7 +5,7 @@
  * before obtaining a lease. An ordinary process cannot invoke this.
  */
 #define _SYSTEM 1
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include "glo.h"
 #include "proto.h"
 #include "dma_lease.h"
