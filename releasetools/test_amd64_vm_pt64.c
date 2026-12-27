@@ -362,6 +362,65 @@ test_complete_user_count(uint64_t payload)
     puts("PASS: complete private user snapshot count, empty reservations and bounded capacity");
 }
 
+static void
+test_sparse_insert(uint64_t first)
+{
+    const struct vm_pt64_user_page pages[] = {
+        {LOW_VA, first, VM_PT64_USER|VM_PT64_EXEC},
+        {LOW_VA+UINT64_C(0x200000), first+UINT64_C(0x8000), VM_PT64_USER|VM_PT64_WRITE},
+        {LOW_VA+UINT64_C(0x40000000), first+UINT64_C(0x2000), VM_PT64_USER}
+    };
+    reset();
+    assert(vm_pt64_insert_user_pages(&pt,pages,3,&workspace)==VM_PT64_INVALID);
+    pt.reserved_base=frame(0);
+    pt.reserved_end=frame(POOL_SIZE);
+    assert(vm_pt64_insert_user_pages(&pt,pages,3,&workspace)==VM_PT64_OK);
+    for (unsigned i=0;i<3;i++) expect_mapping(pages[i].va,pages[i].phys,pages[i].prot);
+    expect_missing(LOW_VA+VM_PT64_PAGE_SIZE);
+    struct vm_pt64_mapping old;
+    for (unsigned i=0;i<3;i++) assert(vm_pt64_unmap(&pt,pages[i].va,&old)==VM_PT64_OK);
+    check_root_empty();
+    puts("PASS: sparse private manifest preserves each logical mapping and holes");
+    reset();
+    pt.reserved_base=frame(0);
+    pt.reserved_end=frame(POOL_SIZE);
+    assert(vm_pt64_map(&pt,pages[2].va,pages[2].phys,pages[2].prot)==VM_PT64_OK);
+    save_tree();
+    assert(vm_pt64_insert_user_pages(&pt,pages,3,&workspace)==VM_PT64_EXISTS);
+    assert_unchanged();
+    assert(vm_pt64_unmap(&pt,pages[2].va,&old)==VM_PT64_OK);
+    for (int fail=0;fail<6;fail++) {
+        pool.fail_after=fail;
+        save_tree();
+        assert(vm_pt64_insert_user_pages(&pt,pages,3,&workspace)==VM_PT64_NOMEM);
+        assert_unchanged();
+    }
+    pool.fail_after=-1;
+    assert(vm_pt64_insert_user_pages(&pt,pages,3,&workspace)==VM_PT64_OK);
+    for (unsigned i=0;i<3;i++) expect_mapping(pages[i].va,pages[i].phys,pages[i].prot);
+    puts("PASS: sparse private insertion transaction preserves pre-existing mappings and retries after capacity failure");
+    reset();
+    pt.reserved_base=frame(0);
+    pt.reserved_end=frame(POOL_SIZE);
+    struct vm_pt64_user_page bad[3];
+    memcpy(bad,pages,sizeof(bad));
+    bad[2].va=bad[1].va;
+    save_tree();
+    assert(vm_pt64_insert_user_pages(&pt,bad,3,&workspace)==VM_PT64_INVALID);
+    assert_unchanged();
+    memcpy(bad,pages,sizeof(bad));
+    bad[2].phys=frame(POOL_SIZE-1);
+    assert(vm_pt64_insert_user_pages(&pt,bad,3,&workspace)==VM_PT64_INVALID);
+    assert_unchanged();
+    const struct vm_pt64_workspace short_space={undo,1,allocated,1};
+    assert(vm_pt64_insert_user_pages(&pt,pages,3,&short_space)==VM_PT64_NOMEM);
+    assert_unchanged();
+    pt.reserved_end=frame(1);
+    assert(vm_pt64_insert_user_pages(&pt,pages,3,&workspace)==VM_PT64_CORRUPT);
+    assert_unchanged();
+    puts("PASS: sparse insertion requires sorted retained pages and enough reserved table storage");
+}
+
 int
 main(void)
 {
@@ -587,5 +646,6 @@ main(void)
     test_ranges(first);
     test_table_reservation(first);
     test_complete_user_count(first);
+    test_sparse_insert(first);
     return 0;
 }

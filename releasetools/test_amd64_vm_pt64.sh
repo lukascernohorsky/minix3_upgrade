@@ -21,7 +21,7 @@ ASAN_OPTIONS=detect_leaks=0
 export ASAN_OPTIONS
 "$work/client" > "$work/result"
 cat "$work/result"
-[ "$(grep -c '^PASS: ' "$work/result")" -eq 16 ]
+[ "$(grep -c '^PASS: ' "$work/result")" -eq 19 ]
 [ "${1-}" != --functional-only ] || exit 0
 # Four disposable mutations: narrow the frame or skip rollback.
 # All must be rejected by the same compiled test, never by compiler failure.

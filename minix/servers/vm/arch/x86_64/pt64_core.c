@@ -167,6 +167,7 @@ struct pt64_transaction {
     const struct vm_pt64_workspace *space;
     size_t undo_count, allocated_count;
     uint64_t payload_first, payload_last;
+    int reservation_only;
 };
 
 /* At most four entry modifications per mapped leaf. The range caller
@@ -242,6 +243,12 @@ map_one(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot,
             status = VM_PT64_CORRUPT;
             /* The allocator contract is broken. Only the allocator can
              * recover an unrecognized pair; do not free an unowned frame. */
+            goto rollback;
+        }
+        if (txn && txn->reservation_only &&
+            (page.phys<pt->reserved_base || page.phys>=pt->reserved_end)) {
+            status=VM_PT64_CORRUPT;
+            pt->ops.release(pt->opaque,&page);
             goto rollback;
         }
         if (!reserve && (page.phys == phys || (txn &&
@@ -394,7 +401,7 @@ vm_pt64_map_range(struct vm_pt64 *pt, uint64_t va, uint64_t phys,
             return status;
     }
 
-    struct pt64_transaction txn = {space, 0, 0, phys, last_phys};
+    struct pt64_transaction txn = {space, 0, 0, phys, last_phys, 0};
     for (size_t i = 0; i < pages; ++i) {
         enum vm_pt64_status status = map_one(pt, range_page(va, i),
             range_page(phys, i), prot, replace, 0, &txn);
@@ -501,7 +508,7 @@ vm_pt64_reserve_tables(struct vm_pt64 *pt, uint64_t start, uint64_t end,
         if (verify && path.count!=PT64_LEVELS) return VM_PT64_MISSING;
     }
     if (verify) return VM_PT64_OK;
-    struct pt64_transaction txn={space,0,0,0,0};
+    struct pt64_transaction txn={space,0,0,0,0,0};
     for (uint64_t i=first;i<=last;++i) {
         enum vm_pt64_status status=map_one(pt,i==first?start:i*span,
             0,0,1,1,&txn);
@@ -639,5 +646,53 @@ vm_pt64_snapshot_user(const struct vm_pt64 *pt, struct vm_pt64_page *seen,
     if (status!=VM_PT64_OK) return status;
     if (used!=expected_tables || leaves!=count) return VM_PT64_CORRUPT;
     *out=leaves;
+    return VM_PT64_OK;
+}
+
+/* Insert an already retained, canonical user manifest into a disjoint
+ * inactive destination arena. The reservation must cover every table
+ * allocation; the caller owns all payload references throughout. */
+enum vm_pt64_status
+vm_pt64_insert_user_pages(struct vm_pt64 *pt,
+    const struct vm_pt64_user_page *list, size_t count,
+    const struct vm_pt64_workspace *space)
+{
+    if (!ready(pt) || !list || !count || !space ||
+        !pt->reserved_base || pt->reserved_end<=pt->reserved_base ||
+        ((pt->reserved_base|pt->reserved_end)&(VM_PT64_PAGE_SIZE-1)) ||
+        pt->root.phys<pt->reserved_base || pt->root.phys>=pt->reserved_end)
+        return VM_PT64_INVALID;
+    if (!space->undo || !space->allocated ||
+        count>space->undo_capacity/VM_PT64_UNDO_PER_PAGE ||
+        count>space->allocated_capacity/VM_PT64_ALLOC_PER_PAGE)
+        return VM_PT64_NOMEM;
+    for (size_t i=0;i<count;++i) {
+        const struct vm_pt64_user_page *p=&list[i];
+        struct pt64_path path;
+        if (!p->va || !canonical_page(p->va) || p->va>>47 ||
+            !p->phys || (p->phys&~pt->frame_mask) ||
+            !(p->prot&VM_PT64_USER) || !valid_prot(p->prot) ||
+            reserved_frame(pt,p->phys) || (i && list[i-1].va>=p->va))
+            return VM_PT64_INVALID;
+        enum vm_pt64_status status=walk(pt,p->va,&path);
+        if (status==VM_PT64_OK) return VM_PT64_EXISTS;
+        if (status!=VM_PT64_MISSING) return status;
+    }
+    /* The complete disjoint table reservation excludes every supplied
+     * frame. Non-contiguous payloads cannot be represented by a single
+     * physical interval. The allocator contract still applies. */
+    struct pt64_transaction txn={space,0,0,0,0,1};
+    for (size_t i=0;i<count;++i) {
+        const struct vm_pt64_user_page *p=&list[i];
+        enum vm_pt64_status status=map_one(pt,p->va,p->phys,p->prot,0,0,&txn);
+        if (status==VM_PT64_OK) continue;
+        while (txn.undo_count) {
+            const struct vm_pt64_undo *undo=&space->undo[--txn.undo_count];
+            *undo->slot=undo->before;
+        }
+        while (txn.allocated_count)
+            pt->ops.release(pt->opaque,&space->allocated[--txn.allocated_count]);
+        return status;
+    }
     return VM_PT64_OK;
 }

@@ -148,4 +148,9 @@ enum vm_pt64_status vm_pt64_count_user_pages(const struct vm_pt64 *,
 enum vm_pt64_status vm_pt64_snapshot_user(const struct vm_pt64 *,
     struct vm_pt64_page *, size_t, size_t, struct vm_pt64_user_page *,
     size_t, size_t *);
+/* Atomically insert a sorted sparse user manifest into an inactive,
+ * disjoint table reservation. Caller retains/authorizes every payload
+ * reference. No active address-space operation or refcount transfer. */
+enum vm_pt64_status vm_pt64_insert_user_pages(struct vm_pt64 *,
+    const struct vm_pt64_user_page *, size_t, const struct vm_pt64_workspace *);
 #endif

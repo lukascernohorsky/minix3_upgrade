@@ -186,3 +186,18 @@ kernel-owned root. No active table editing, new VMCTL, frame ownership
 transfer, or scheduler release is introduced. This is a prerequisite for
 dynamic `pt_bind`; the previous three unresolved operations and final
 link guard remain.
+
+### Inactive sparse mapping transaction
+
+The AMD64 mapping core can now insert a sorted sparse manifest into a
+separate, inactive, reserved table arena as one transaction. This preserves
+holes and exact logical permissions, verifies all entries before allocation,
+and restores existing table words and owned table counts on failure. The
+caller must authorize and retain each payload frame independently; this
+operation neither grants nor transfers frame ownership. The native VM
+adapter and the kernel do not yet invoke it for live update. The host
+fixture exercises the actual core through ordinary isolated memory; no
+active page-table changes or production VM link are implied. This is a
+prerequisite for `pt_map_in_range`, not a substitute for kernel-managed
+root lifetime and cross-process transfer. `pt_bind`, `pt_map_in_range`,
+`pt_ptmap`, `_end` and `_etext` remain outstanding in the production link.
