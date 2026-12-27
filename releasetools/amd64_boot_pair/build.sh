@@ -39,11 +39,17 @@ build()
 build -Dlint -include "$out/prog.h" bin/echo/echo.c -o "$out/echo.o"
 build minix/lib/libc/sys/write.c -o "$out/write.o"
 build "$src/runtime.c" -o "$out/runtime.o"
-build "$src/start.S" -o "$out/start.o"
+if [ -n "${MINIX_CORE_SDK:-}" ]; then
+    build -DBOOT_MONITOR "$src/start.S" -o "$out/start.o"
+    build "$src/monitor.c" -o "$out/monitor.o"
+else
+    build "$src/start.S" -o "$out/start.o"
+fi
 build "$src/console.c" -o "$out/console.o"
 for name in echo console; do
     set -- "$out/$name.o"
     if [ "$name" = echo ]; then
+        if [ -n "${MINIX_CORE_SDK:-}" ]; then set -- "$@" "$out/monitor.o"; fi
         set -- "$@" "$out/runtime.o" "$out/write.o" "$out/start.o"
     fi
     for addr in 1000 200000; do

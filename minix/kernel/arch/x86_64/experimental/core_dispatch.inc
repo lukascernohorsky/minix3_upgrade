@@ -24,6 +24,7 @@ int amd64_boot_receive(struct proc *, endpoint_t, message *);
 static struct pair *active;
 static uintptr_t reply_address;
 static unsigned transactions;
+static int monitoring;
 
 void __assert13(const char *file, int line, const char *fn, const char *expr)
 {
@@ -186,7 +187,7 @@ minix_amd64_dispatch_user_frame(struct stackframe_s *f)
     }
     case BOOT_PUTC: {
         REQUIRE(rp == task(SERVER) && p->sent < p->pending &&
-            ((arg >= 32 && arg <= 126) || arg == 10));
+            ((arg >= 32 && arg <= 126) || arg == 10 || arg == 8));
         char text[] = {(char)arg,0};
         REQUIRE(!serial_write(text));
         p->sent++;
@@ -200,13 +201,49 @@ minix_amd64_dispatch_user_frame(struct stackframe_s *f)
         REQUIRE(!mini_send(rp,task(CLIENT)->p_endpoint,&answer,FROM_KERNEL|NON_BLOCKING));
         break;
     }
-    case BOOT_EXIT:
-        REQUIRE(rp == task(CLIENT) && !arg && transactions == 6 &&
+    case BOOT_EXIT: {
+        REQUIRE(!monitoring && rp == task(CLIENT) && !arg && transactions == 6 &&
             !p->pending && RTS_ISSET(task(SERVER),RTS_RECEIVING));
+        serial_write("AMD64 CORE: SIX MINIX IPC ROUND TRIPS\r\n");
+        serial_write("AMD64 PAIR: SIX REPLIES AND CLIENT EXIT 0\r\n");
+        /* Reset the client slot to a separate entry in the immutable image.
+         * No stale user registers, TLS or stack data survive this step. */
+        uintptr_t code = p->slots[CLIENT].code;
+        memset((void *)(code + PAGE),0,PAGE);
+        arch_proc_init(rp,code+32,code+2*PAGE-16,0,"monitor");
+        monitoring = 1;
+        break;
+    }
+    case BOOT_GETC: {
+        unsigned char ch;
+        REQUIRE(monitoring && rp == task(CLIENT));
+        while (!direct_read_char(&ch))
+            __asm__ volatile ("sti; hlt; cli" ::: "memory");
+        rp->p_reg.retreg = ch;
+        break;
+    }
+    case BOOT_TICKS:
+        REQUIRE(monitoring && rp == task(CLIENT));
+        rp->p_reg.retreg = ticks;
+        break;
+    case BOOT_STAT: {
+        REQUIRE(monitoring && rp == task(CLIENT) && !(arg & 3) &&
+            stack_range(arg,sizeof(struct boot_stat)));
+        struct boot_stat *st = (void *)arg;
+        REQUIRE(st->index < 2);
+        struct proc *q = task(st->index);
+        st->endpoint = q->p_endpoint;
+        st->waiting = !!RTS_ISSET(q,RTS_RECEIVING);
+        strncpy(st->name,q->p_name,sizeof(st->name)-1);
+        st->name[sizeof(st->name)-1] = 0;
+        break;
+    }
+    case BOOT_HALT:
+        REQUIRE(monitoring && rp == task(CLIENT) && !p->pending);
         RTS_SET(rp,RTS_PROC_STOP);
         REQUIRE(!amd64_boot_pick());
-        serial_write("AMD64 CORE: SIX MINIX IPC ROUND TRIPS\r\n");
-        stop("AMD64 PAIR: SIX REPLIES AND CLIENT EXIT 0\r\n");
+        stop_local_timer();
+        stop("AMD64 CORE: HALTED\r\n");
     default:
         stop("AMD64 CORE: BAD TRAP\r\n");
     }

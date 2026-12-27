@@ -8,7 +8,12 @@
 #else
 #include "wire.h"
 #endif
-enum { BOOT_EXIT = 0, BOOT_WRITE, BOOT_RECEIVE, BOOT_PUTC, BOOT_REPLY };
+enum { BOOT_EXIT = 0, BOOT_WRITE, BOOT_RECEIVE, BOOT_PUTC, BOOT_REPLY,
+    BOOT_GETC, BOOT_TICKS, BOOT_STAT, BOOT_HALT };
+struct boot_stat {
+    unsigned index, endpoint, waiting;
+    char name[16];
+};
 #ifndef MINIX_BOOT_CORE
 typedef struct {
     int m_source, m_type;

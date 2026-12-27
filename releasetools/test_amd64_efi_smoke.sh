@@ -88,6 +88,7 @@ fi
 if [ -n "$MINIX_CORE_SDK" ]; then
     sed -i '/TWO PRIVATE USER ROOTS/a AMD64 CORE: PROC INIT AND RUN QUEUES' "$work/expected-markers"
     sed -i '/PROC INIT AND RUN QUEUES/a AMD64 CORE: PIT IRQ0 ACTIVE' "$work/expected-markers"
+    printf '%s\n' 'MINIX amd64 diagnostic monitor' 'AMD64 CORE: HALTED' >> "$work/expected-markers"
     sed -i '/SIX REPLIES/i AMD64 CORE: SIX MINIX IPC ROUND TRIPS' "$work/expected-markers"
 fi
 # Refuse missing, duplicated or out-of-order expected markers; unrelated
@@ -297,14 +298,23 @@ run_case()
     if [ "$variant" != legacy ]; then
         set -- -d int,cpu_reset -D "$case_dir/cpu.log"
     fi
+    serial="file:$case_dir/serial.log"
+    if [ -n "$MINIX_CORE_SDK" ]; then
+        serial="unix:$case_dir/console,server=on,wait=on"
+    fi
     "$qemu" -machine "$machine,accel=tcg" -cpu qemu64 -smp 1 -m "$memory" \
         -display none -monitor none -net none -no-reboot -no-shutdown \
         -drive "if=pflash,format=raw,readonly=on,file=$code" \
         -drive "if=pflash,format=raw,file=$case_dir/vars.fd" \
         -drive "if=ide,format=raw,file=fat:rw:$case_dir/esp" \
-        -serial "file:$case_dir/serial.log" "$@" > "$case_dir/qemu.log" 2>&1 &
+        -serial "$serial" "$@" > "$case_dir/qemu.log" 2>&1 &
     qpid=$!
     count=0
+    if [ -n "$MINIX_CORE_SDK" ]; then
+        if ! python3 releasetools/amd64_boot_pair/serial_test.py "$case_dir"; then
+            count=90
+        fi
+    fi
     while [ "$count" -lt 90 ]; do
         if [ -f "$case_dir/serial.log" ] && observe_markers "$case_dir/serial.log"; then
             echo "PASS: ordered native EFI/$variant ELF64 payload markers in QEMU (one vCPU)"
