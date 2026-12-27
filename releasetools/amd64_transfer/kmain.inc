@@ -18,6 +18,7 @@ for file in minix/kernel/main.c \
     "$arch"/boot_memory.c \
     "$arch"/boot_memory_publish.c \
     "$arch"/native_pre_entry.c \
+    "$arch"/experimental/native_user_return.c \
     "$arch"/experimental/native_cpu_tables.c \
     "$arch"/experimental/native_cpu_tables_activate.S \
     "$vm"/arch/x86_64/pt64_core.c \

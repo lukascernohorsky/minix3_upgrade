@@ -1,7 +1,8 @@
 /* QEMU-only platform and terminal checkpoint for the native kmain path. */
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
-#include "native_cpu_tables.h"
+#include "native_user_return.h"
+extern struct proc *amd64_boot_pick(void);
 #include "direct_utils.h"
 #include <string.h>
 
@@ -95,9 +96,13 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
 void amd64_test_vm_ready(void)
 {
     struct proc *p=proc_addr(VM_PROC_NR);
-    unsigned blocked=RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_PROC_STOP;
+    for (int i=0;i<NR_BOOT_PROCS-NR_TASKS;++i)
+        if (i!=VM_PROC_NR && !RTS_ISSET(proc_addr(i),RTS_BOOTINHIBIT|RTS_VMINHIBIT))
+            panic("unexpected service release");
     phys_bytes pa;
-    if ((p->p_rts_flags&blocked)!=blocked || isemptyp(p) ||
+    if (amd64_boot_pick()!=p || !proc_is_runnable(p) || p->p_nextready ||
+        amd64_kernel_boot_prepare_vm(p)==OK ||
+        minix_amd64_user_return_shape(p,&p->p_reg,p->p_endpoint)!=AMD64_USER_RETURN_OK ||
         !priv(p) || strncmp(p->p_name,"vm",3) || kinfo.vm_allocated_bytes<=0 ||
         p->p_reg.pc!=0x20000000 || p->p_reg.psw!=0x202 ||
         p->p_reg.cs!=AMD64_NATIVE_UCODE || p->p_reg.ss!=AMD64_NATIVE_UDATA ||
@@ -108,7 +113,8 @@ void amd64_test_vm_ready(void)
         vm_lookup(p,kinfo.user_sp,&pa,NULL)==OK)
         panic("VM process or mappings");
     direct_print("NATIVE: KMAIN VM READY\n");
-    /* Single isolated dispatch, no scheduler or IRQ delivery. */
+    direct_print("NATIVE: FIRST RUNNABLE VM SELECTED\n");
+    /* Single isolated dispatch from the real queue, no IRQ delivery. */
     struct stackframe_s f=p->p_reg;
     f.psw=2;
     if (amd64_kernel_boot_switch_vm(1)!=OK || root()!=p->p_seg.p_cr3 ||

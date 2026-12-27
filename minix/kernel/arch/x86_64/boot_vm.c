@@ -8,6 +8,8 @@
 #define LIMIT MINIX_AMD64_BOOT_ALLOC_LIMIT
 static struct amd64_boot_vm *configured;
 static struct proc *initial_vm;
+static struct stackframe_s initial_frame;
+static int prepared;
 _Static_assert((unsigned)AMD64_ROOT_WRITE==(unsigned)VM_PT64_WRITE &&
     (unsigned)AMD64_ROOT_EXEC==(unsigned)VM_PT64_EXEC &&
     (unsigned)AMD64_ROOT_USER==(unsigned)VM_PT64_USER,"shared leaf protection");
@@ -280,7 +282,50 @@ arch_boot_proc(struct boot_image *ip, struct proc *p)
     if (p->p_nr!=VM_PROC_NR) return;
     if (!configured || amd64_kernel_boot_load_vm(configured,&kinfo,ip,p)!=OK)
         panic("native initial VM boot reservation or image failed");
+    initial_frame=p->p_reg;
     initial_vm=p;
+}
+
+static int
+initial_root_matches(const struct amd64_boot_vm *b, const struct proc *p)
+{
+    return b && p && p==initial_vm && proc_ptr_ok(p) && p->p_nr==VM_PROC_NR &&
+        p->p_endpoint==_ENDPOINT(0,VM_PROC_NR) && b->state==AMD64_BOOT_VM_READY &&
+        p->p_seg.p_cr3==b->base && (void *)p->p_seg.p_cr3_v==b->alias &&
+        p->p_seg.p_cr3_pages==b->table_pages &&
+        p->p_seg.p_cr3_phys_bits==b->current.physical_bits;
+}
+
+/* Called once under the BSP lock before releasing RTS_PROC_STOP. Never
+ * clear an independent reason for blocking, or enqueue from this helper. */
+int
+amd64_kernel_boot_prepare_vm(struct proc *p)
+{
+    const struct amd64_boot_vm *b=configured;
+    if (prepared || !initial_root_matches(b,p) ||
+        p->p_rts_flags!=(RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_PROC_STOP) ||
+        !priv(p) || priv(p)->s_proc_nr!=VM_PROC_NR || priv(p)->s_flags!=VM_F ||
+        p->p_cpu!=0 || p->p_priority!=SRV_Q || !p->p_quantum_size_ms ||
+        memcmp(&initial_frame,&p->p_reg,sizeof(initial_frame)))
+        return EINVAL;
+    /* Software table walks require the live bootstrap alias. */
+    const struct amd64_native_cr3_request kernel={
+        b->current.base,b->current.base,b->current.base,
+        b->current.base+b->current.pages*PAGE,b->current.physical_bits
+    };
+    if (minix_amd64_cr3_switch(&kernel)!=AMD64_NATIVE_CR3_OK) return EBUSY;
+    phys_bytes pa;
+    uint64_t e;
+    if (vm_lookup(p,p->p_reg.pc,&pa,&e)!=OK ||
+        (e&(AMD64_BOOTSTRAP_PTE_NX|AMD64_BOOTSTRAP_PTE_WRITE)) ||
+        vm_lookup(p,p->p_reg.sp,&pa,&e)!=OK ||
+        !(e&AMD64_BOOTSTRAP_PTE_NX) || !(e&AMD64_BOOTSTRAP_PTE_WRITE) ||
+        vm_lookup(p,p->p_reg.bx,&pa,&e)!=OK ||
+        !(e&AMD64_BOOTSTRAP_PTE_NX) || !(e&AMD64_BOOTSTRAP_PTE_WRITE))
+        return EFAULT;
+    prepared=1;
+    p->p_rts_flags &= ~(RTS_BOOTINHIBIT|RTS_VMINHIBIT);
+    return OK;
 }
 
 /* Only the original kernel and the admitted initial VM may participate.
@@ -291,10 +336,8 @@ amd64_kernel_boot_switch_vm(int enter)
 {
     const struct amd64_boot_vm *b=configured;
     const struct proc *p=initial_vm;
-    if (!b || !p || p->p_nr!=VM_PROC_NR || b->state!=AMD64_BOOT_VM_READY || (enter!=0 && enter!=1) ||
-        p->p_seg.p_cr3!=b->base || (void *)p->p_seg.p_cr3_v!=b->alias ||
-        p->p_seg.p_cr3_pages!=b->table_pages ||
-        p->p_seg.p_cr3_phys_bits!=b->current.physical_bits)
+    if (!initial_root_matches(b,p) || !prepared || (enter!=0 && enter!=1) ||
+        (enter && !proc_is_runnable(p)))
         return EINVAL;
     const struct amd64_native_cr3_request kernel={
         b->current.base,b->current.base,b->current.base,

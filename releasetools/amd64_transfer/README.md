@@ -22,8 +22,11 @@ four-level CR3 and calls the linked high-half entry with interrupts masked.
    The real pre-entry, kmain, cstart, proc_init and arch_boot_proc reserve
    memory, load an ELF64 fixture in the VM slot and build its initial stack.
    The test-only MINIX_AMD64_VM_BOOT_TEST hook stops before arch_post_init.
-   It verifies the inhibited process and walks the service mappings while
-   the original kernel root still owns their writable table alias.
+   It invokes the same startup queue release as bsp_finish_booting. Only
+   the admitted VM can lose both memory inhibits. The original boot root
+   must be active during mapping checks. The test requires pick_proc to
+   select VM, validates the user frame, and checks that every other
+   service remains inhibited.
 3. For each of those two kernel boots the test dispatches the fixture once
    with IF clear. User code checks argc, argv, ps_strings, data and BSS,
    then enters a test interrupt gate through the TSS stack. Success requires
@@ -37,7 +40,7 @@ four-level CR3 and calls the linked high-half entry with interrupts masked.
 
 The test links its own serial diagnostics, minimal C runtime and descriptor
 setup. Only the fixture runs in userspace. The production VM server, normal
-scheduler, system calls, other services, root filesystem and login remain
+scheduler loop, system calls, other services, root filesystem and login remain
 outside this test. The full native link guard stays enabled. The separate
 --qemu-core target exercises the low-address monitor.
 

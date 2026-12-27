@@ -37,9 +37,22 @@ char *** _penviron;
 /* Prototype declarations for PRIVATE functions. */
 static void announce(void);
 
-void bsp_finish_booting(void)
+static void start_boot_processes(void)
 {
   int i;
+#if defined(__x86_64__) && defined(__LP64__)
+  /* Only the first VM has a kernel-built address space. Keep the final
+   * stop until the common loop can enqueue it on the local CPU. */
+  if (amd64_kernel_boot_prepare_vm(proc_addr(VM_PROC_NR)) != OK)
+        panic("native VM not ready for scheduling");
+#endif
+  for (i=0; i < NR_BOOT_PROCS - NR_TASKS; i++) {
+	RTS_UNSET(proc_addr(i), RTS_PROC_STOP);
+  }
+}
+
+void bsp_finish_booting(void)
+{
 #if SPROFILE
   sprofiling = 0;      /* we're not profiling until instructed to */
 #endif /* SPROFILE */
@@ -63,9 +76,7 @@ void bsp_finish_booting(void)
    * we have access to the cpu local run queue, only now schedule the processes.
    * We ignore the slots for the former kernel tasks
    */
-  for (i=0; i < NR_BOOT_PROCS - NR_TASKS; i++) {
-	RTS_UNSET(proc_addr(i), RTS_PROC_STOP);
-  }
+  start_boot_processes();
   /*
    * Enable timer interrupts and clock task on the boot CPU.  First reset the
    * CPU accounting values, as the timer initialization (indirectly) uses them.
@@ -304,6 +315,9 @@ void kmain(kinfo_t *local_cbi)
 
 #if defined(__x86_64__) && defined(MINIX_AMD64_VM_BOOT_TEST)
   extern __dead void amd64_test_vm_ready(void);
+  get_cpulocal_var(bill_ptr) = get_cpulocal_var_ptr(idle_proc);
+  get_cpulocal_var(proc_ptr) = get_cpulocal_var_ptr(idle_proc);
+  start_boot_processes();
   amd64_test_vm_ready();
 #endif
   arch_post_init();

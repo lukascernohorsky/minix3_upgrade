@@ -185,6 +185,25 @@ main(void)
         CHECK(vm_pt64_lookup(&active.pt.pt_tree,(uintptr_t)reserve[TABLES+i],&old)==VM_PT64_MISSING);
     CHECK(vm_pt64_lookup(&active.pt.pt_tree,(uintptr_t)reserve[0],&old)==VM_PT64_OK &&
         vm_pt64_lookup(&active.pt.pt_tree,(uintptr_t)reserve[TABLES+boot.next_payload],&old)==VM_PT64_OK);
+    static struct priv rights;
+    rights.s_proc_nr=VM_PROC_NR;
+    rights.s_flags=VM_F;
+    target.p_priv=&rights;
+    target.p_priority=SRV_Q;
+    target.p_quantum_size_ms=SRV_QT;
+    target.p_rts_flags |= RTS_NO_PRIV;
+    CHECK(amd64_kernel_boot_prepare_vm(&target)==EINVAL);
+    target.p_rts_flags &= ~RTS_NO_PRIV;
+    target.p_reg.pc++;
+    CHECK(amd64_kernel_boot_prepare_vm(&target)==EINVAL);
+    target.p_reg.pc--;
+    failure_call=switch_calls+1;
+    CHECK(amd64_kernel_boot_prepare_vm(&target)==EBUSY);
+    CHECK(target.p_rts_flags==(RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_PROC_STOP));
+    CHECK(amd64_kernel_boot_prepare_vm(&target)==OK && target.p_rts_flags==RTS_PROC_STOP);
+    CHECK(amd64_kernel_boot_prepare_vm(&target)==EINVAL);
+    CHECK(amd64_kernel_boot_switch_vm(1)==EINVAL);
+    target.p_rts_flags=0;
     CHECK(amd64_kernel_boot_switch_vm(2)==EINVAL);
     target.p_seg.p_cr3_pages++;
     CHECK(amd64_kernel_boot_switch_vm(1)==EINVAL);
