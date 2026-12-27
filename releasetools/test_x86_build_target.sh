@@ -29,6 +29,8 @@ reject64()
     grep -q 'Native x86-64 MINIX port is not qualified' "$work/amd64.log"
     for path in minix/kernel/arch/x86_64/Makefile.inc minix/kernel/arch/x86_64/kernel.lds \
         minix/servers/vm/arch/x86_64/Makefile.inc minix/servers/vm/arch/x86_64/pagetable.h \
+        minix/servers/vm/arch/x86_64/pagetable.c minix/servers/vm/arch/x86_64/pt_storage.h \
+        minix/include/arch/x86_64/include/vm.h \
         minix/include/arch/x86_64/include/elf.h minix/include/arch/x86_64/include/memory.h \
         minix/include/arch/x86_64/include/ipcconst.h minix/lib/libc/arch/x86_64/sys/Makefile.inc \
         minix/lib/libminc/arch/x86_64/Makefile.libc.inc; do

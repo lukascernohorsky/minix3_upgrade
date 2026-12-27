@@ -103,7 +103,8 @@ test "$(grep -Fxc 'PASS: i386 production kernel link dependencies include librar
 test "$(grep -Fxc 'PASS: i386 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: x86_64 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
 for arch in i386 x86_64; do
-    test "$(grep -Fxc "PASS: $arch actual VM common source graph (26 objects; target architecture path, no VM build)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: $arch actual VM source graph (25 shared + 1 selected backend; no VM build)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: $arch actual selected VM page-table source path (no cross-architecture fallback)" "$log")" -eq 1
 done
 test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual production terminfo generators emit identical hash, termcap and compiled terminal tables for both x86 paths' "$log")" -eq 1
@@ -206,4 +207,5 @@ for prefix in '' 'IPC120: '; do
     done
 done
 echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
+test "$(grep -Fxc 'PASS: earm actual selected VM page-table source path (no cross-architecture fallback)' "$log")" -eq 1
 echo 'PASS: all required native production component, archive, dependency-link, SDK, terminal and ordinary program qualification markers, including libtimers and libc paths'

@@ -462,3 +462,22 @@ neprivilegovaný hostitelský model. Skutečný VM server zatím není
 slinkován: stále potřebuje nativní čtyřúrovňové stránkování, start VM
 a mapování služeb jádra. Aktuální SDK po přidání samostatné hlavičky
 AMD64 descriptor.h obsahuje 707/657 souborů a 18 odkazů na model.
+
+### Výslovný výběr architekturního backendu stránkování VM
+
+Stávající tělo pagetable.c (1519 řádků) je beze změny stejného Git blobu
+přesunuto do arch/legacy, odkud je vybíráno pouze pro i386 a earm.
+Dosavadní 32bitová deklarace pt_t je tam zachována a vybírá se přes
+architekturní pt_storage.h. AMD64 vybírá jen vlastní
+arch/x86_64/pagetable.c a pt_storage.h, nemůže tedy omylem použít
+původní backend. Brána build.sh výslovně uvádí obě chybějící nativní
+cesty i strojovou hlavičku VM vedle hlavičky stránkování.
+
+Skutečné dotazy NBMake pro i386, earm a AMD64 zachovávají celé
+uspořádání SRCS, OBJS, CPPFLAGS, knihoven/závislostí a linkerových
+příznaků. Suchý běh příkazu překladu vybere skutečný legacy zdroj na
+i386/earm; stejný cíl na AMD64 selže s přesnou chybějící nativní cestou.
+Assembler skutečného i386 pagetable.c před a po přesunu je totožný po
+normalizaci pouze zdrojové cesty v diagnostickém __FILE__. Původní
+zdroj i datová reprezentace zůstávají beze změny.
+Toto oddělení **neimplementuje** nativní čtyřúrovňový backend.

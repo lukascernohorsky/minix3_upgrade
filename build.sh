@@ -1437,6 +1437,9 @@ minix_target_check()
 		    minix/kernel/arch/x86_64/kernel.lds \
 		    minix/servers/vm/arch/x86_64/Makefile.inc \
 		    minix/servers/vm/arch/x86_64/pagetable.h \
+		    minix/servers/vm/arch/x86_64/pagetable.c \
+		    minix/servers/vm/arch/x86_64/pt_storage.h \
+		    minix/include/arch/x86_64/include/vm.h \
 		    minix/include/arch/x86_64/include/elf.h \
 		    minix/include/arch/x86_64/include/memory.h \
 		    minix/include/arch/x86_64/include/ipcconst.h \

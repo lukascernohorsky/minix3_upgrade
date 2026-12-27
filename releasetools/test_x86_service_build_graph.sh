@@ -36,6 +36,43 @@ check_link()
         }
     done < "$work/wanted"
 }
+check_vm_backend()
+{
+    vm_dir="$root/minix/servers/vm"
+    # No root-level fallback may make the legacy backend compile for AMD64.
+    test ! -e "$vm_dir/pagetable.c"
+    test -f "$vm_dir/arch/legacy/pagetable.c"
+    test -f "$vm_dir/arch/legacy/pt_storage.h"
+    query minix/servers/vm -V ".PATH" > "$work/vm-paths"
+    case "$arch" in
+        i386|earm)
+            expected="$vm_dir/arch/legacy/pagetable.c"
+            test -f "$vm_dir/arch/$arch/pt_storage.h"
+            awk -v p="$vm_dir/arch/legacy" '{for(i=1;i<=NF;i++) if($i==p) count++} END{exit count!=1}' "$work/vm-paths"
+            ;;
+        x86_64)
+            expected="$vm_dir/arch/x86_64/pagetable.c"
+            awk -v legacy="$vm_dir/arch/legacy" -v native="$vm_dir/arch/x86_64" '{for(i=1;i<=NF;i++) {if($i==legacy) bad=1; if($i==native) count++}} END{exit bad || count!=1}' "$work/vm-paths"
+            ;;
+        *) return 2 ;;
+    esac
+    test "$(query minix/servers/vm -V '${VM_PAGETABLE_SOURCE}')" = "$expected"
+    test "$(query minix/servers/vm -V '${VM_PAGETABLE_SRCS}')" = pagetable.c
+    mkdir "$work/vm-object-$arch"
+    if [ -f "$expected" ]; then
+        MAKEOBJDIR="$work/vm-object-$arch" query minix/servers/vm -n pagetable.o > "$work/backend-command"
+        grep -F "$expected" "$work/backend-command" >/dev/null
+    else
+        test "$arch" = x86_64
+        if MAKEOBJDIR="$work/vm-object-$arch" query minix/servers/vm -n pagetable.o > "$work/backend-command" 2>&1; then
+            echo "Missing native backend was accepted by NBMake" >&2
+            return 1
+        fi
+        grep -F "$expected" "$work/backend-command" >/dev/null
+        ! grep -F "$vm_dir/arch/legacy/pagetable.c" "$work/backend-command"
+    fi
+    echo "PASS: $arch actual selected VM page-table source path (no cross-architecture fallback)"
+}
 for arch in i386 x86_64; do
     case "$arch" in i386) machine=i386;; x86_64) machine=amd64;; esac
     query minix/servers -V SUBDIR > "$work/services"
@@ -67,7 +104,15 @@ for arch in i386 x86_64; do
           {for(i=1;i<=NF;i++) if(index($i,prefix)==1) {
               if($i==expected) found++; else bad=1
           }} END{exit bad || found!=1}' "$work/vm-flags"
-    echo "PASS: $arch actual VM common source graph (26 objects; target architecture path, no VM build)"
+    echo "PASS: $arch actual VM source graph (25 shared + 1 selected backend; no VM build)"
+    check_vm_backend
+    if [ "$arch" = x86_64 ]; then
+        for path in arch/x86_64/pagetable.c arch/x86_64/pt_storage.h; do
+            if [ ! -f "minix/servers/vm/$path" ]; then
+                echo "NOT QUALIFIED: AMD64 VM production $path absent"
+            fi
+        done
+    fi
     if [ ! -f "minix/servers/vm/arch/$arch/pagetable.h" ]; then
         test "$arch" = x86_64
         echo "NOT QUALIFIED: AMD64 VM production page-table header absent"
@@ -86,3 +131,7 @@ for arch in i386 x86_64; do
     fi
     echo "PASS: $arch $count actual production service link dependency manifests (no target link or execution)"
 done
+# The other existing legacy backend consumer must retain its selected path.
+arch=earm
+machine=evbarm
+check_vm_backend

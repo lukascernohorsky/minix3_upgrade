@@ -535,3 +535,23 @@ The real VM server remains unlinked: the native four-level page table
 implementation, VM startup and kernel service mappings are still needed.
 Current staged SDK inventory is 707/657 files and 18 links per model
 after the standalone AMD64 descriptor header.
+
+### Explicit architecture-selected VM page-table backend
+
+The existing 1519-line pagetable.c body is now stored verbatim (same
+Git blob) under arch/legacy and selected only by i386 and earm.
+The existing 32-bit pt_t storage declaration is retained there, selected
+through each architecture's pt_storage.h. AMD64 selects only its own
+arch/x86_64/pagetable.c and pt_storage.h and cannot accidentally fall
+back to the legacy source. The build.sh readiness gate explicitly lists
+both missing native paths and the machine VM header in addition to the
+page-table header.
+
+Actual NBMake queries for i386, earm and AMD64 preserve the complete
+ordered SRCS, OBJS, CPPFLAGS, library/dependency and linker flag graphs.
+The dry-run compile selects the real legacy source on i386/earm;
+the same target on AMD64 fails with the exact missing native source.
+The real i386 pagetable.c before/after compiler assembly is identical
+after normalizing only the source path in diagnostic __FILE__ strings.
+The original legacy source and storage semantics are unchanged.
+The native four-level backend is **not implemented** by this split.
