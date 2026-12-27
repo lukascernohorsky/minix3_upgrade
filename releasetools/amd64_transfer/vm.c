@@ -109,7 +109,7 @@ int vm_check(void)
         if (pt_bind(&vmp->vm_pt,vmp)!=OK) return 27;
     }
     int status=0;
-    if (ipc_receive(RS_PROC_NR,&probe,&status)!=OK ||
+    if (ipc_receive(ANY,&probe,&status)!=OK ||
         IPC_STATUS_CALL(status)!=SENDREC || probe.m_source!=RS_PROC_NR ||
         probe.m_type!=0x5253) return 21;
     probe.m_type=0x564d;
