@@ -20,7 +20,7 @@ Pokud host nemá podporu IA32, použij před příkazem
 `ELF32_RUNNER=compile` vypíše SKIP a slouží jen k místní diagnostice.
 V CI požaduj všech sedm PASS. Samostatnou kontrolu spouští push na
 `qa/netbsd11-models-*`. Stejný skript je součástí předběžné kontroly
-amd64 Clang. Testy nepřidávají závislosti do obrazu.
+amd64 Clang i i386 E2E. Testy nepřidávají závislosti do obrazu.
 
 | Oblast | Co se skutečně ověřuje |
 | --- | --- |
@@ -43,17 +43,21 @@ assembleru, dynamický linker, běh serverů a instalaci je třeba ověřit zvl�
   profilech. [PR #469](https://github.com/lukascernohorsky/minix3_upgrade/pull/469)
   přidává nativní procesní a FPU struktury a [PR #470](https://github.com/lukascernohorsky/minix3_upgrade/pull/470)
   skutečnou konstrukci GDT/TSS/IDT (203 lokálních hostitelských kontrol).
-  Úplné linkování jádra, aktivace tabulek, skutečné IPC, start RS/VM/VFS,
-  přihlášení a instalovaný ELF64 systém ještě nejsou doloženy.
+  Pozdější experimentální [PR #499](https://github.com/lukascernohorsky/minix3_upgrade/pull/499)
+  prošel [CI #9](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52079105667) s nativními
+  procesními tabulkami, plánovačem, IPC a PIT v monitoru QEMU CPL3.
+  Jde o experimentální boot jádra, nikoli kompletní nativní vydání
+  se startem RS/VM/VFS, přihlášením či instalovaným systémem ELF64.
 - Nejnovější výběrové [běhy i386](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52014925104)
   a [amd64](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52014930429)
-  ověřily oba datové modely. Tento sloučený amd64 kandidát zachovává
+  ověřily oba datové modely. Tento sloučený i386/amd64 kandidát zachovává
   novější skutečnou smyčku core dumpu. Upravený test ověřuje p_filesz
   proti p_memsz, nulování celých i posledních částečných chybějících
   stránek, přesné adresy a délky kopií, segment bez souborových dat a
   adresu nad 4 GiB. Původní smyčka testem neprojde. Lokálně prošlo pět
   markerů, obě ELF32 varianty se přeložily; tento host je neumí spustit.
-  Další hosted běh musí ověřit všech sedm markerů.
+  Předchozí výběrový i386 hosted běh ověřil všech sedm markerů;
+  nový kombinovaný kandidát vyžaduje čerstvé ověření všech sedmi.
 
 ### Doporučení podle priority
 
@@ -205,9 +209,9 @@ Ověřuje statické sestavení v MINIXu, C++, paralelní VM, skutečný restart 
 
 ## 6. Vyhodnocení GitHub Actions
 
-- [Ověřené workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5/.github/workflows/minix-e2e.yml) na `test/full-e2e` nebo s ručním `full=true` vybírá všech 19 úloh, včetně rozšířených testů, BIOS USB a VirtIO. Ubuntu 24.04 používá odpovídající dvojici 4 MiB OVMF CODE/VARS; první pokus o kvalifikaci #107 se zastavil před překladem.
+- [Ověřené workflow](https://github.com/lukascernohorsky/minix3_upgrade/blob/d09b02788905222dfb03b734664ea35222aa2b03/.github/workflows/minix-e2e.yml) na `test/full-e2e` nebo s ručním `full=true` vybírá všech 19 úloh, včetně rozšířených testů, BIOS USB a VirtIO. Ubuntu 24.04 používá odpovídající dvojici 4 MiB OVMF CODE/VARS; první pokus o kvalifikaci #107 se zastavil před překladem.
 - BIOS a UEFI běží paralelně nad jedním sestavením. Samostatné úlohy jsou USB→SATA, MBR, GPT R/F, SATA běh programů, obě obrazové konzole a rozšířené testy. Krok **Require each selected MINIX test lane** musí projít. `skipped` není úspěšně provedený test.
-- [Referenční CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) prošlo 19/19 na `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) prošlo všechny testy OS i acceptance, avšak balení bylo zrušeno. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) selhalo při kontrole matice přeinstalace před překladem (očekávané `OVMF_CODE.fd`/`OVMF_VARS.fd`, skutečná dvojice `_4M.fd`). Acceptance správně selhala a běhové testy byly v #107 přeskočeny. Po opravě testu prošlo [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) všemi 19 úlohami na `a205a77` včetně finální acceptance a balení a stalo se stabilním bodem `stable/ci-2026-12-24-108`. Poté [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606) prošlo všemi 19 úlohami na `490ccdc`, včetně experimentálního BIOS USB/Atom N270, obou větví VirtIO, acceptance a balení, a stalo se bodem `stable/ci-2026-12-24-109` (předchozí reference stable/master). [CI #110](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51760681576) potom prošlo 19/19 na 49265029 a stalo se předchozí referencí stable/master. [CI #111](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51811988181) se zastavilo na zastaralém předtestu; [CI #112](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51813973685) na chybě inicializace struktury v cílovém Clangu. Po obou opravách [CI #113](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51819246357) prošlo 19/19 na `02bdacd1` včetně 27 skupin předtestu, všech povinných běhových úloh a balení obrazů. Stalo se předchozí referencí stable/master (`stable/ci-2026-12-25-113`). [CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051) selhalo na typu callbacku DDEKit po sestavení a instalaci produkční libc. Po opravě volání bez změny jeho ABI [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161) prošlo 19/19 na `0f8d55b`, včetně všech pěti kontrol integrity sestavení, acceptance a balení. Je současnou referencí stable/master (`stable/ci-2026-12-26-115`). Pozdější drafty tento běh nekvalifikuje. Fyzické Eee PC a boot guestu v bhyve/Xen zatím ověřeny nebyly.
+- [Referenční CI #105](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51322905113) prošlo 19/19 na `ef00fc4`; [#106](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51347132384) prošlo všechny testy OS i acceptance, avšak balení bylo zrušeno. [#107](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51464060550) selhalo při kontrole matice přeinstalace před překladem (očekávané `OVMF_CODE.fd`/`OVMF_VARS.fd`, skutečná dvojice `_4M.fd`). Acceptance správně selhala a běhové testy byly v #107 přeskočeny. Po opravě testu prošlo [CI #108](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51468138953) všemi 19 úlohami na `a205a77` včetně finální acceptance a balení a stalo se stabilním bodem `stable/ci-2026-12-24-108`. Poté [CI #109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51661558606) prošlo všemi 19 úlohami na `490ccdc`, včetně experimentálního BIOS USB/Atom N270, obou větví VirtIO, acceptance a balení, a stalo se bodem `stable/ci-2026-12-24-109` (předchozí reference stable/master). [CI #110](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51760681576) potom prošlo 19/19 na 49265029 a stalo se předchozí referencí stable/master. [CI #111](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51811988181) se zastavilo na zastaralém předtestu; [CI #112](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51813973685) na chybě inicializace struktury v cílovém Clangu. Po obou opravách [CI #113](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51819246357) prošlo 19/19 na `02bdacd1` včetně 27 skupin předtestu, všech povinných běhových úloh a balení obrazů. Stalo se předchozí referencí stable/master (`stable/ci-2026-12-25-113`). [CI #114](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51923240051) selhalo na typu callbacku DDEKit po sestavení a instalaci produkční libc. Po opravě volání bez změny jeho ABI [CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161) prošlo 19/19 na `0f8d55b`, včetně všech pěti kontrol integrity sestavení, acceptance a balení. Stalo se předchozí referencí stable/master (`stable/ci-2026-12-26-115`). [CI #116](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51947463282) přeložilo a nainstalovalo release, ale odmítlo chybějící položku utility_helpers.h v seznamu release. [CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036) prošlo všemi 19 úlohami na `d09b027` po opravě minix-comp a doplnění časné přesné kontroly hlaviček. Jde o současnou referenci stable/master (`stable/ci-2026-12-26-117`). Pozdější drafty tento běh nekvalifikuje. Fyzické Eee PC a boot guestu v bhyve/Xen zatím ověřeny nebyly.
 - Logy jsou v `minix-build-diagnostics` a jednotlivých `minix-*-diagnostics` (např. `minix-boot-bios-diagnostics`, `minix-boot-uefi-diagnostics`, `minix-extended-runtime-diagnostics`). Zapiš první skutečnou chybu, commit, testovací režim a výstup.
 - Fyzické PC vyžaduje samostatné ověření bootu, klávesnice, obrazu, SATA a instalace se startem bez média.
 
@@ -299,4 +303,4 @@ ale neúplný. Testy acceptance používají syntetické výsledky včetně
 vynechaných větví, přeskočených/selhaných/zrušených úloh a cíleného USB.
 Po instalaci BIOS se vyžadují skutečné MFS mounty /, /usr a /home;
 UEFI USB instalátor musí hlásit bootramdisk=1. Balení selže při chybějícím
-kterémkoli ze čtyř povinných raw obrazů. Tyto kontroly zahrnovalo plně úspěšné CI #115 (19/19).
+kterémkoli ze čtyř povinných raw obrazů. Tyto kontroly zahrnovalo plně úspěšné CI #117 (19/19).

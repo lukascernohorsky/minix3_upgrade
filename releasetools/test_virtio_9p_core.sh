@@ -165,5 +165,6 @@ ln -s "$PWD/sys/sys/stdint.h" "$tmp/stdint.h"
     -I"$tmp" -Iminix/include -Iinclude -Isys -I"$lib" \
     -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes -Wshadow -Werror \
     -c "$lib/virtio_9p_core.c" -o "$tmp/9p32.o"
-LC_ALL=C "${READELF:-readelf}" -h "$tmp/9p32.o" | grep -Eq 'Class:[[:space:]]+ELF32'
+. releasetools/virtio_verify_elf.sh
+verify_elf "$tmp/9p32.o" 32 "Intel 80386"
 echo 'VirtIO 9P production core ELF32 compile passed'

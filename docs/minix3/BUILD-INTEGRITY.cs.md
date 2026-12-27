@@ -91,8 +91,8 @@ objekty `env_parse.o` a `sqrt_approx.o`.
 `sh releasetools/test_i386_libsys_helpers.sh /cesta/k/nbmake` přeloží
 oba skutečné produkční objekty, ověří manifest hlaviček i objektů,
 původní typované odkazy veřejného API a zachování importů původního
-poskytovatele prostředí. Nejde o spuštění cílového systému. Plné
-ověření nového kandidáta release i386 zůstává samostatné.
+poskytovatele prostředí. Samotná kontrola nespouští cílový systém; plný release následně
+kvalifikovalo CI #117.
 
 
 Plné i386 CI #116 přeložilo a nainstalovalo release, ale checkflist
@@ -568,3 +568,65 @@ Skutečný ELF64 hostitelský test ověřil vysokou adresu, argv/envp,
 nulované pomocné vektory, ps_strings a hranice; dvě negativní
 mutace byly odmítnuty. ELF32 fixture se prolinkovala bez nevyřešených
 importů, běh na hostu není předpokladem. Nativní CI a plný boot čekají.
+[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+prošlo všemi 19 úlohami na `d09b02788905222dfb03b734664ea35222aa2b03`.
+Skutečný log sestavení potvrzuje obě kontroly pomocných funkcí libsys
+a všech pět sdílených kontrol integrity před release. Finální acceptance
+i balení prošly. Jde o současný bod i386 stable/master; nativní FreeBSD
+a fyzický hardware vyžadují samostatnou kvalifikaci.
+
+## Společná kontrola překladu veřejné hlavičky ioctl
+
+Nativní x86 CI #38 ověřilo všech osm zděděných pořadí hlaviček pro obě
+architektury. i386 nyní používá stejný generátor případů v existující
+kontrole zdrojových hlaviček. Zastřešující hlavička ruší předchozí makro
+pouze tehdy, když jej následující dosud nezahrnutá hlavička stejně
+nahradí. Původní i386 verze selhala na duplicitách DIOCEJECT a FIONREAD;
+po společné opravě všech osm pořadí projde se zachováním původních
+výsledných hodnot požadavků. Neprovádí se žádná operace se zařízením.
+
+## Kandidát: vstupy linkování jádra/služeb a generovaná verze curses
+
+Produkční závislosti linkování jádra i386 nově zahrnují libtimers, libexec
+a skutečný linkerový skript. VFS má závislost na libmthread. Před opravou
+mohl inkrementální build použít zastaralý výsledek linkování po změně některého
+z těchto vstupů. Pořadí linkování a zdroje spustitelných programů se nemění.
+NBMake vyhodnotil skutečné manifesty jádra a všech jedenácti služeb i386
+s přesnými pravidly masteru a architekturními fragmenty. Původní graf VFS byl
+odmítnut a opravené grafy prošly.
+
+Sledovaná historická hlavička `lib/libcurses/fileio.h` uváděla verzi
+serializace 7.0, ačkoli skutečný `shlib_version` a generátor dávají 9.2.
+Odstranění zastaralého generovaného souboru umožňuje genfileioh.awk vytvořit
+hlavičku ze skutečné verze v odděleném objektovém adresáři. Cílená regrese
+porovnává produkční cíl NBMake s nezávislým výstupem generátoru při prvním
+i opakovaném sestavení; curses nespouští. **Kompatibilita:** serializovaná
+okna vytvořená se starou hlavičkou 7.0 může opravená implementace getwin
+odmítnout. Tyto artefakty nelze považovat za přenositelné mezi verzemi;
+podle potřeby je vytvořte znovu.
+
+Oba cílené testy prošly s sh, dash i bash nad přesnými vstupy sestavení.
+Kompletní i386 CI a ověření na reálném hardwaru tohoto kandidáta teprve
+čekají. Master zůstává dříve kvalifikovanou stabilní verzí.
+
+## Předchozí společný kandidát pro kvalifikaci i386
+
+Tři připravené změny pořadí ioctl hlaviček, aktuální dokumentace
+#117, linkování služeb/jádra a generování curses jsou spojeny
+nad přesným stabilním stromem #117. Navíc jsou přenesena společná
+pravidla generování diagnostických hlaviček jádra, ověřená ve
+vývojové větvi AMD64 bez jejích změn runtime či veřejného ABI.
+Výstupy původních a nových generátorů na skutečných 270 i386 C
+vstupech jsou bitově shodné (114 errno, 374 typů zpráv, 39 polí).
+Produkční fixture NBMake ověřuje rekurzivní přidání/odstranění
+vstupů a zachování výstupu při selhání; prošla pod sh, dash i bash.
+Lokálně prošel i společný test libsys/hlaviček, osm pořadí ioctl,
+graf link závislostí jádra a 11 služeb a generování curses. Plné
+i386 CI zatím čeká; master nadále obsahuje stabilní #117.
+
+Předběžná kontrola VirtIO nyní porovnává skutečný Makefile a přesně
+11 produkčních společných zdrojů. Odmítá chybějící položku manifestu,
+chybějící či neočekávaný zdroj a selhání readelf i při výstupu, který
+vypadá správně. Překlad i386 nemá fallback na hostitelské libc hlavičky.
+Lokálně prošlo všech 22 objektů ELF32 i386 a host-model ELF64; nejde o
+nativní test ovladačů AMD64. Využívá se existující CI úloha.

@@ -38,4 +38,17 @@ Nejdřív enumerace samostatného testovacího USB disku při bootu z již ově�
 
 ## M10d: USB HID bez PS/2 fallbacku
 
+Společné jádro USB2 boot klávesnice nyní sleduje kontinuitu zvlášť pro
+každé zařízení. Tracker inicializuj/resetuj před použitím, při odpojení,
+vynechaném přenosu či změně protokolu. Chybový rollover/status report nebo
+poškozený rámec zneplatní výchozí stav, aniž publikuje přechod. Další
+platný report vrátí normalizovaný úplný snímek s příznakem `baseline_only`;
+následující úplné reporty vracejí popisné rozdíly. Budoucí adaptér vstupní
+služby musí při novém výchozím stavu provést explicitní resynchronizaci,
+nikoli jej považovat za obyčejný přechod či syntetizovat chybějící vstup.
+Lokální CPU testy pokrývají stisk/přeskupení/uvolnění kláves, modifikátory,
+rollover i zkrácené či rezervované rámce, reset a nezávislé trackery.
+Jádro neaktivuje vstupní události, nativní enumeraci ani fyzické USB HID.
+
+
 Po funkční enumeraci a adaptéru do MINIX input služby spustit samostatnou VM pouze s USB klávesnicí/myší na xHCI, bez PS/2. Ověřit podporu `i8042=off` pomocí `qemu-system-x86_64 -machine pc,help`. QEMU 6.2 v Ubuntu 22.04 [vytváří i8042 bezpodmínečně](https://github.com/qemu/qemu/blob/v6.2.0/hw/i386/pc.c), proto vybrat a ověřit novější runner; [QEMU 8.2](https://github.com/qemu/qemu/blob/v8.2.0/hw/i386/pc.c) má příslušnou vlastnost. Vypnout i alternativní ukazovací zařízení/vmport a QMP ověřit topologii USB HID bez PS/2. Chybějící vlastnost je blokující podmínkou. Guest musí doložit doručení reportů (stisk/uvolnění, modifikátory, pohyb myši) a nonce předanou vstupní cestou, nikoli sériovým shellem. Při odpojení nesmí zůstat stisknuté klávesy. HIL a fyzické testy zůstávají samostatné.

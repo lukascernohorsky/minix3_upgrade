@@ -33,7 +33,7 @@ LC_ALL=C "${READELF:-readelf}" -h "$work/test" | grep -Eq 'Class:[[:space:]]+ELF
 "${CC:-cc}" -m64 -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Wformat=2 "$@" \
     -I"$core" "$core/elantech_legacy.c" releasetools/elantech-report/report.c \
     -o "$work/report"
-sh releasetools/elantech-report/check.sh "$work/report"
+sh releasetools/test_report_success_status.sh releasetools/elantech-report/check.sh "$work/report"
 
 cat > "$work/types.c" <<'C_TYPES'
 #include "elantech_legacy.h"

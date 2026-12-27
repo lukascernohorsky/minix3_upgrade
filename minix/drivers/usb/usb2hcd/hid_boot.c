@@ -172,6 +172,49 @@ usb2_hid_compare_boot_key_sets(const uint8_t *first, size_t first_len,
     return USB2_OK;
 }
 
+void
+usb2_hid_boot_key_tracker_reset(struct usb2_hid_boot_key_tracker *tracker)
+{
+    const struct usb2_hid_boot_key_tracker empty = { 0 };
+
+    if (tracker)
+        *tracker = empty;
+}
+
+enum usb2_result
+usb2_hid_boot_key_tracker_update(struct usb2_hid_boot_key_tracker *tracker,
+    const uint8_t *data, size_t length, struct usb2_hid_boot_key_update *out)
+{
+    struct usb2_hid_boot_key_update update = { 0 };
+    enum usb2_result result;
+    unsigned i;
+
+    if (!tracker || !out)
+        return USB2_INVALID;
+    result = usb2_hid_decode_boot_key_set(data, length, &update.current);
+    if (result != USB2_OK) {
+        /* No complete snapshot: later input cannot establish which
+         * transitions happened during this gap. */
+        usb2_hid_boot_key_tracker_reset(tracker);
+        return result;
+    }
+    if (tracker->synchronized) {
+        result = usb2_hid_compare_boot_key_sets(tracker->report,
+            sizeof(tracker->report), data, length, &update.difference);
+        if (result != USB2_OK) {
+            usb2_hid_boot_key_tracker_reset(tracker);
+            return result;
+        }
+    } else {
+        update.baseline_only = 1;
+    }
+    for (i = 0; i < sizeof(tracker->report); i++)
+        tracker->report[i] = data[i];
+    tracker->synchronized = 1;
+    *out = update;
+    return USB2_OK;
+}
+
 static int16_t
 signed_byte(uint8_t v)
 {

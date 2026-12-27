@@ -16,7 +16,7 @@ case "$command" in
         test "${1##*/}" = minix_x86_usb_bios.img || {
             echo 'Eee PC legacy BIOS image required' >&2; exit 2;
         }
-        exec sh "$root/verify_minix_artifact.sh" "$@";;
+        exec sh "$root/verify_minix_usb_artifact.sh" "$@";;
     preflight)
         exec sh "$root/test_offline_driver_diagnostics.sh" "$@";;
     record)

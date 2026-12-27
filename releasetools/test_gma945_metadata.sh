@@ -33,7 +33,7 @@ LC_ALL=C "${READELF:-readelf}" -h "$work/test" | grep -Eq 'Class:[[:space:]]+ELF
 "${CC:-cc}" -m64 -std=c99 -O2 -Wall -Wextra -Werror -pedantic "$@" \
     -I"$core" "$core/gma945_metadata.c" releasetools/gma945-report/report.c \
     -o "$work/report"
-sh releasetools/gma945-report/check.sh "$work/report"
+sh releasetools/test_report_success_status.sh releasetools/gma945-report/check.sh "$work/report"
 
 cat > "$work/types.c" <<'C_TYPES'
 #include <stddef.h>

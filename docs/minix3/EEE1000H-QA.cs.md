@@ -3,9 +3,9 @@
 [English](EEE1000H-QA.md) | **Čeština**
 
 Stav: **TEST NA FYZICKÉM STROJI ZATÍM NEPROBĚHL**. Referenční stable i386:
-[CI #115](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161)
-(19/19), commit `0f8d55b358e64dcc2550aaccd35cf1c3f949c4c5`.
-Použij [BIOS USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51925713161/artifacts/17906650827),
+[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+(19/19), commit `d09b02788905222dfb03b734664ea35222aa2b03`.
+Použij [BIOS USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036/artifacts/17916701133),
 nikoli x64 UEFI. Profil Atom N270/2 GiB prošel emulací; skutečný
 hardware tím ověřen není. Stáhni artefakt před expirací na GitHubu nebo
 použij novější ověřený stable obraz.
@@ -57,10 +57,10 @@ nebo RAM-rootu. Jen na nově instalovaném samostatném SSD vytvoř novou
 QA složku (pokud už existuje, skonči):
 
 ```sh
-mkdir /home/minix-qa-115 &&
-printf '%s\n' 'MINIX Eee QA #115' > /home/minix-qa-115/marker &&
-cat /home/minix-qa-115/marker &&
-cksum /home/minix-qa-115/marker &&
+mkdir /home/minix-qa-117 &&
+printf '%s\n' 'MINIX Eee QA #117' > /home/minix-qa-117/marker &&
+cat /home/minix-qa-117/marker &&
+cksum /home/minix-qa-117/marker &&
 sync
 ```
 
@@ -92,10 +92,28 @@ Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/mi
 Offline souhrn stavů USB2 hubu rozlišuje nedostupná pozorování od pozorovaného
 odpojeného portu. Nejde o živou enumeraci ani důkaz funkčního USB úložiště Eee PC.
 
+Již pořízený zpětný výpis USB uložený jako běžný soubor ověř proti
+původnímu obrazu bez započítávání nevyužité kapacity:
+
+```sh
+sh releasetools/verify_minix_usb_readback.sh minix_x86_usb_bios.img SHA256SUMS.raw readback.raw
+```
+
+Příkaz nejprve ověří původní obraz a potom porovná každý jeho bajt se
+začátkem zachyceného souboru. Krátký či odlišný záznam, odkaz na tentýž
+zdrojový soubor a chybu čtení odmítne. Data za délkou obrazu ignoruje.
+Neotevírá skutečné USB zařízení a nemůže určit původ zachyceného souboru.
+PASS pro zachování zdroje zapiš až po nezávislém ověření původu záznamu.
+
 ### Offline kontrola a ruční záznam
 
 `sh releasetools/eee1000h-offline-qa.sh artifact minix_x86_usb_bios.img SHA256SUMS.raw`
-ověřuje extrahovaný BIOS obraz bez přístupu k USB či SSD.
+ověřuje extrahovaný BIOS obraz bez otevírání USB či SSD zařízení.
+Kontroluje kontrolní součet SHA-256 a očekávané rozložení MBR pro legacy
+BIOS: neprázdný spouštěcí kód, signaturu MBR, jediný aktivní oddíl MINIX
+(typ 0x81, začátek v sektoru 32) a délku oddílu odpovídající velikosti
+souboru. Samotný shodný součet toto rozložení neprokazuje. Ani jedna z
+kontrol neověřuje obsah MFS, schopnost bootovat či kompatibilitu hardwaru.
 `sh releasetools/eee1000h-offline-qa.sh preflight --amd64-tree ../minix-amd64-port`
 spouští pouze lokální CPU testy. Následující příkaz zaznamenává ruční pozorování;
 PASS zadejte teprve po skutečném ověření každého kroku:
@@ -123,3 +141,23 @@ zadané PASS, 1 zaznamenané selhání, 2 neplatný či nekonzistentní vstup,
 
 Identifikace zařízení není důkaz funkčního ovladače. Do sdílených záznamů
 neuvádějte sériová čísla ani MAC adresy.
+
+### Regrese návratového kódu offline reportů
+
+Kontroly reportů Ralink, Elantech, ACPI baterie/platformy, HDA a USB2 audio
+musejí uznat pouze úspěšný příkaz s očekávaným výstupem. Samotné
+porovnání shellu či filtr výstupu může omylem přijmout správný text
+vypsaný neúspěšným příkazem. Každá kontrola nyní nejprve ověřuje
+návratový kód, teprve poté porovnává či filtruje text. Původní očekávané
+hodnoty a případy neplatných argumentů zůstaly zachovány. HDA vydá
+marker úspěchu až po posledních zkouškách zesilovače.
+
+Stávající offline testy ovladačů spouštějí
+`releasetools/test_report_success_status.sh` nad skutečnými přeloženými
+reporty v normálním režimu i s UBSan. Jednorázový wrapper po úspěšném
+skutečném výstupu vrátí chybu 73; kontrola musí zachovat přesně tento
+kód a wrapper doložit, že chybu vložil. Samostatně se prověřují i pozdější
+filtrované výstupy HDA/ACPI a profil USB2 audio. V lokální negativní
+kontrole všech šest původních skriptů chybně přijalo neúspěšný návrat.
+Všech šest opravených reportů a devět vložených selhání prošlo v každé
+konfiguraci (30 lokálních případů). Nejde o ověření fyzického hardwaru.

@@ -38,4 +38,18 @@ First enumerate a disposable second USB block image while the installed guest bo
 
 ## M10d: USB HID, not PS/2 emulation
 
+The shared USB2 boot-keyboard core now tracks continuity per device.
+Initialize/reset the tracker before use, on disconnect, missed transfer,
+or protocol change. A rollover/status report or malformed frame invalidates
+its baseline without publishing a transition. The next valid report
+returns a normalized full snapshot marked `baseline_only`; subsequent
+complete reports return descriptive differences. The future input-service
+adapter must explicitly resynchronize on a new baseline, not treat it as
+an ordinary transition or synthesize missing input. The CPU-only fixtures
+exercise held/reordered/released keys, modifier changes, rollover and
+truncated/reserved frames, reset and independent tracker instances. No
+input-service event injection, native enumeration or physical HID support
+is enabled by this core.
+
+
 After native enumeration and the MINIX HID-to-input-service adapter work, test a distinct guest with only emulated USB keyboard and mouse on xHCI, with no alternate input path. Require a QEMU machine/version that supports disabling i8042: check `qemu-system-x86_64 -machine pc,help` and launch with `-machine pc,accel=tcg,i8042=off`; explicitly disable vmport/alternate pointing hardware and verify the QMP device tree contains the intended USB HID devices and no PS/2 controller. Existing Ubuntu 22.04 QEMU 6.2 source [creates i8042 unconditionally](https://github.com/qemu/qemu/blob/v6.2.0/hw/i386/pc.c); newer [QEMU 8.2 PC source](https://github.com/qemu/qemu/blob/v8.2.0/hw/i386/pc.c) has the i8042 property. Use a runner with a verified suitable version, not an assumed option. A missing property is a blocker, not a pass. Confirm pckbd is not handling input and require guest-observed USB HID report delivery (press/release, modifier, pointer motion) to the MINIX input service; inject a nonce using QMP only after actual guest initialization and assert it appears through the input path, not through the serial-command harness. USB unplug/replug should not leave stale key states. A QMP keystroke on a machine that still has PS/2 input does not establish USB HID support. Physical hardware and HIL remain separate acceptance stages.

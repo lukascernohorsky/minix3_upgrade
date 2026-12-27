@@ -2,7 +2,9 @@
 # Check the actual NBMake link dependency manifests. This does not link or
 # execute a system service and does not synthesize missing AMD64 fragments.
 set -eu
-[ "$#" -eq 1 ] || { echo "usage: $0 NBMAKE" >&2; exit 2; }
+[ "$#" -eq 1 ] || [ "$#" -eq 2 ] || { echo "usage: $0 NBMAKE [i386]" >&2; exit 2; }
+arches="i386 x86_64"
+if [ "$#" -eq 2 ]; then [ "$2" = i386 ] || exit 2; arches=i386; fi
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 cd "$(dirname "$0")/.."; root=$PWD
@@ -82,7 +84,7 @@ check_vm_backend()
     fi
     echo "PASS: $arch actual selected VM page-table source path (no cross-architecture fallback)"
 }
-for arch in i386 x86_64; do
+for arch in $arches; do
     case "$arch" in i386) machine=i386;; x86_64) machine=amd64;; esac
     query minix/servers -V SUBDIR > "$work/services"
     awk '{for(i=1;i<=NF;i++)print $i}' "$work/services" | sort -u > "$work/list"
@@ -143,7 +145,9 @@ for arch in i386 x86_64; do
     fi
     echo "PASS: $arch $count actual production service link dependency manifests (no target link or execution)"
 done
-# The other existing legacy backend consumer must retain its selected path.
-arch=earm
-machine=evbarm
-check_vm_backend
+# The default multi-architecture check also preserves the existing ARM backend.
+if [ "$arches" != i386 ]; then
+    arch=earm
+    machine=evbarm
+    check_vm_backend
+fi

@@ -430,6 +430,26 @@ struct usb2_hid_boot_key_difference {
 enum usb2_result usb2_hid_compare_boot_key_sets(const uint8_t *, size_t,
     const uint8_t *, size_t, struct usb2_hid_boot_key_difference *);
 
+/* Stateful CPU-only report continuity. Initialize with reset, and reset
+ * on disconnect, transfer failure or protocol changes. A malformed
+ * report invalidates the baseline without publishing a transition.
+ * The first subsequent valid report supplies a full snapshot only;
+ * callers must resynchronize rather than synthesize missing events.
+ * No event injection or hardware interaction is performed here. */
+struct usb2_hid_boot_key_tracker {
+    uint8_t synchronized;
+    uint8_t report[USB2_HID_BOOT_KEYBOARD_SIZE];
+};
+struct usb2_hid_boot_key_update {
+    uint8_t baseline_only;
+    struct usb2_hid_boot_key_set current;
+    struct usb2_hid_boot_key_difference difference;
+};
+void usb2_hid_boot_key_tracker_reset(struct usb2_hid_boot_key_tracker *);
+enum usb2_result usb2_hid_boot_key_tracker_update(
+    struct usb2_hid_boot_key_tracker *, const uint8_t *, size_t,
+    struct usb2_hid_boot_key_update *);
+
 struct usb2_hid_boot_mouse {
 	uint8_t buttons;
 	int16_t dx, dy;

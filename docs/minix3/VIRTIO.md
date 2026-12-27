@@ -495,7 +495,15 @@ CPU-only code does not require separate 32-bit and 64-bit implementation.
 The x86-64 result uses host standard headers, not native MINIX amd64
 headers (those are maintained in the separate port). Native amd64 linking,
 service recovery and guest runtime remain separate qualification stages.
-The per-family host UBSan fixtures are still required.
+The per-family host UBSan fixtures are still required. All eleven standalone
+checks and the common data-model check use the same ELF verifier: the
+inspector must exit successfully and report the expected class, machine
+and relocatable object type. Test its failure propagation with actual
+standalone fixtures (no device access):
+
+```sh
+sh releasetools/test_virtio_core_elf_status.sh
+```
 
 For an additional actual MINIX amd64 target-header object check, use a
 locally fetched immutable port revision, for example:

@@ -43,6 +43,36 @@ ln -s "$PWD/sys/arch/x86/include" "$tmp/x86"
 ln -s "$PWD/minix/include/minix/ipc_abi/legacy/minix" "$tmp/minix"
 ln -s "$PWD/sys/sys/stdint.h" "$tmp/stdint.h"
 
+# Capture complete tool results before inspecting them. POSIX sh reports
+# only the last pipeline command status, so nm/readelf output followed by
+# a failure must never count as a successful object qualification.
+check_elf_header()
+{
+    "${READELF:-readelf}" -h "$1" > "$tmp/inspection.header" || return
+    grep -Eq "Class:[[:space:]]+ELF$2" "$tmp/inspection.header" || return
+    grep -Eq "Machine:[[:space:]]+$3" "$tmp/inspection.header"
+}
+
+check_no_internal_symbols()
+{
+    "${NM:-nm}" -u "$1" > "$tmp/inspection.undefined" || return
+    if grep -Eq '[[:space:]]usb2_' "$tmp/inspection.undefined"; then
+        echo "Unresolved internal USB2 reference ($2)" >&2
+        return 1
+    else
+        status=$?
+        # grep status 1 means no match; any other status is an error.
+        test "$status" -eq 1
+    fi
+}
+
+core_symbols()
+{
+    "${NM:-nm}" -g --defined-only "$1" > "$tmp/inspection.defined" || return
+    awk '$2=="T" && $3 ~ /^usb2_/ { print $3 }' "$tmp/inspection.defined" > "$tmp/inspection.symbols" || return
+    sort -u "$tmp/inspection.symbols"
+}
+
 # Independently compile the optional offline CLI with the selected
 # target headers, and link only the existing metadata implementation.
 compile_offline_report()
@@ -54,14 +84,15 @@ compile_offline_report()
     shift 4
     "${CC:-cc}" "-m$bits" -O2 -std=gnu99 -fno-pie -fno-builtin         -ffreestanding -c "$@" -I"$driver"         -Wall -Wextra -Wformat=2 -Wstrict-prototypes -Werror         releasetools/usb2-$report-report/report.c -o "$tmp/$label-$report-report.o"
     "${LD:-ld}" -m "$ld_machine" -r "$tmp/$label-$report-report.o"         "$tmp/$label/configuration_descriptor.o" -o "$tmp/$label-$report-linked.o"
-    "${READELF:-readelf}" -h "$tmp/$label-$report-linked.o" |
-        grep -Eq "Class:[[:space:]]+ELF$bits"
-    "${NM:-nm}" -g --defined-only "$tmp/$label-$report-linked.o" |
-        grep -Eq '[[:space:]]T[[:space:]]+main$'
-    if "${NM:-nm}" -u "$tmp/$label-$report-linked.o" | grep -Eq '[[:space:]]usb2_'; then
-        echo "Unresolved internal USB2 $report report reference ($label)" >&2
-        exit 1
+    if [ "$bits" = 32 ]; then
+        machine='Intel 80386'
+    else
+        machine='Advanced Micro Devices X86-64'
     fi
+    check_elf_header "$tmp/$label-$report-linked.o" "$bits" "$machine"
+    "${NM:-nm}" -g --defined-only "$tmp/$label-$report-linked.o" > "$tmp/inspection.defined"
+    grep -Eq '[[:space:]]T[[:space:]]+main$' "$tmp/inspection.defined"
+    check_no_internal_symbols "$tmp/$label-$report-linked.o" "$label $report"
     echo "USB2 offline $report report ELF$bits object link passed ($label)"
 }
 
@@ -98,18 +129,13 @@ for mode in up smp; do
             -o "$tmp/$mode/${source%.c}.o"
     done
     "${LD:-ld}" -m elf_i386 -r "$tmp/$mode/"*.o -o "$tmp/$mode-USB2.o"
-    "${READELF:-readelf}" -h "$tmp/$mode-USB2.o" | grep -Eq 'Class:[[:space:]]+ELF32'
-    "${READELF:-readelf}" -h "$tmp/$mode-USB2.o" | grep -Eq 'Machine:[[:space:]]+Intel 80386'
-    defined=$("${NM:-nm}" -g --defined-only "$tmp/$mode-USB2.o" |
-        awk '$2=="T" && $3 ~ /^usb2_/ { print $3 }' | sort -u)
+    check_elf_header "$tmp/$mode-USB2.o" 32 'Intel 80386'
+    defined=$(core_symbols "$tmp/$mode-USB2.o")
     if [ "$declared" != "$defined" ]; then
         echo "USB2 public symbol declarations/definitions disagree ($mode)" >&2
         exit 1
     fi
-    if "${NM:-nm}" -u "$tmp/$mode-USB2.o" | grep -Eq '[[:space:]]usb2_'; then
-        echo "USB2 unresolved internal reference ($mode)" >&2
-        exit 1
-    fi
+    check_no_internal_symbols "$tmp/$mode-USB2.o" "$mode ELF32 service"
     echo "Production USB2 i386 $mode ELF32 object link and public interface passed"
     compile_audio_report "$mode" 32 elf_i386         -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 "$@"         -I"$tmp" -Iminix/include -Iinclude -Isys -Iminix
 done
@@ -120,26 +146,18 @@ done
 core_sources='device_descriptor.c configuration_descriptor.c hid_boot.c
 mass_storage.c hub_metadata.c string_descriptor.c cdc_line_coding.c cdc_serial_state.c cdc_network_state.c'
 
-core_symbols()
-{
-    "${NM:-nm}" -g --defined-only "$1" |
-        awk '$2=="T" && $3 ~ /^usb2_/ { print $3 }' | sort -u
-}
-
 for mode in up smp; do
     set --
     for source in $core_sources; do
         set -- "$@" "$tmp/$mode/${source%.c}.o"
     done
     "${LD:-ld}" -m elf_i386 -r "$@" -o "$tmp/$mode-core32.o"
-    if "${NM:-nm}" -u "$tmp/$mode-core32.o" | grep -Eq '[[:space:]]usb2_'; then
-        echo "Unresolved internal USB2 class reference ($mode ELF32)" >&2
-        exit 1
-    fi
+    check_no_internal_symbols "$tmp/$mode-core32.o" "$mode ELF32 core"
 done
 expected=$(core_symbols "$tmp/up-core32.o")
 test -n "$expected"
-test "$expected" = "$(core_symbols "$tmp/smp-core32.o")"
+actual=$(core_symbols "$tmp/smp-core32.o")
+test "$expected" = "$actual"
 
 # The default ELF64 check uses host headers, not an amd64 MINIX release.
 # If an independently checked-out amd64 port is available, explicitly
@@ -158,13 +176,10 @@ compile_core64()
             -o "$tmp/$label/${source%.c}.o"
     done
     "${LD:-ld}" -m elf_x86_64 -r "$tmp/$label/"*.o -o "$tmp/$label-core64.o"
-    "${READELF:-readelf}" -h "$tmp/$label-core64.o" | grep -Eq 'Class:[[:space:]]+ELF64'
-    "${READELF:-readelf}" -h "$tmp/$label-core64.o" | grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64'
-    test "$expected" = "$(core_symbols "$tmp/$label-core64.o")"
-    if "${NM:-nm}" -u "$tmp/$label-core64.o" | grep -Eq '[[:space:]]usb2_'; then
-        echo "Unresolved internal USB2 class reference ($label ELF64)" >&2
-        exit 1
-    fi
+    check_elf_header "$tmp/$label-core64.o" 64 'Advanced Micro Devices X86-64'
+    actual=$(core_symbols "$tmp/$label-core64.o")
+    test "$expected" = "$actual"
+    check_no_internal_symbols "$tmp/$label-core64.o" "$label ELF64 core"
     echo "Production USB2 class core ELF32/ELF64 symbol/link comparison passed ($label)"
     compile_audio_report "$label" 64 elf_x86_64 "$@"
 }

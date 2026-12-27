@@ -56,7 +56,11 @@ report_check()
     "${CC:-cc}" -m64 -std=c99 -O2 -Wall -Wextra -Werror -pedantic -Wformat=2 "$@" \
         -I"$core" "releasetools/$report/report.c" "$core/$source" \
         -o "$work/$report" || return $?
-    sh "releasetools/$report/check.sh" "$work/$report"
+    case "$report" in
+        hda-metadata-report|usb2-audio-report|usb2-camera-report|usb2-power-report)
+            sh releasetools/test_report_success_status.sh "releasetools/$report/check.sh" "$work/$report" ;;
+        *) sh "releasetools/$report/check.sh" "$work/$report" ;;
+    esac
 }
 for mode in 0 1; do
     if [ -n "$amd64_tree" ]; then set -- --amd64-tree "$amd64_tree"; else set --; fi
@@ -74,6 +78,9 @@ for mode in 0 1; do
     run "Ralink metadata UBSAN=$mode" env RAL_UBSAN="$mode" sh releasetools/test_ral_metadata.sh "$@"
 done
 run 'USB2 production i386/portable core object and report links' env USB2_AMD64_HEADER_ROOT="$amd64_tree" sh releasetools/test_usb2_i386_compile.sh
+run 'USB2 real object-inspector failure propagation' sh releasetools/test_usb2_inspection_status.sh
 run 'Raw artifact checksum verifier' sh releasetools/test_verify_minix_artifact.sh
+run 'BIOS/UEFI USB profile layout verifier' sh releasetools/test_verify_minix_usb_artifact.sh
+run 'Verified USB readback prefix comparison' sh releasetools/test_verify_minix_usb_readback.sh
 run 'Eee PC operator record and BIOS artifact selection' sh releasetools/test_eee1000h_offline_qa.sh
 echo 'All selected offline driver diagnostics passed (no hardware/runtime qualification).'

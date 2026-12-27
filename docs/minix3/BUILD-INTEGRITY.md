@@ -92,8 +92,8 @@ change for both `env_parse.o` and `sqrt_approx.o`.
 `sh releasetools/test_i386_libsys_helpers.sh /path/to/nbmake` compiles
 the actual two i386 production objects, checks the real header/object
 manifest and legacy typed function references, and requires the original
-environment-provider imports. No target execution is claimed. Full i386
-release qualification of this new candidate remains separate.
+environment-provider imports. No target execution is claimed for the focused check; the full release
+was subsequently qualified by CI #117.
 
 
 Full i386 CI #116 compiled and installed the release but checkflist
@@ -664,3 +664,73 @@ narrow-address and wrong-argc-slot negative controls. The ELF32
 fixture links without unresolved imports; execution is not assumed
 on hosts lacking 32-bit process support. Actual native target CI
 and full service boot remain pending.
+[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
+passed all 19 jobs at `d09b02788905222dfb03b734664ea35222aa2b03`.
+The actual build log confirms both focused libsys helper regression
+checks and all five shared build-integrity checks before the release.
+Final acceptance and packaging passed. This is the current i386
+stable/master checkpoint; native FreeBSD and physical hardware remain
+separate qualifications.
+
+## Shared public ioctl header compile check
+
+Native x86 CI #38 confirmed all eight inherited header inclusion orders
+for both target architectures. i386 now uses the same case generator
+with its existing source-header compile check. The umbrella header
+conditionally undefines an earlier macro only when the following
+not-yet-included header would replace it anyway. The old i386 header
+failed strict compilation on DIOCEJECT and FIONREAD redefinitions;
+all eight include orders pass after the shared correction, preserving
+the historical final request values. No device operation is performed.
+
+## Candidate: kernel/service link inputs and generated curses version
+
+The production i386 kernel link dependencies now include libtimers, libexec
+and the actual linker script; VFS includes libmthread in the prerequisites of
+its link target. Previously an incremental link could reuse stale output after
+one of those inputs changed. Link order and executable source are unchanged.
+NBMake evaluated the actual i386 kernel and all eleven production service
+manifests, using the exact master build rules and architecture fragments.
+The original VFS graph was rejected; the corrected graphs passed.
+
+The tracked historical `lib/libcurses/fileio.h` declared serialization
+version 7.0 even though the actual `shlib_version` and generator produce 9.2.
+Delete the stale generated file, and genfileioh.awk now generates the header
+in the private object directory from the real version. The focused test
+compares the production NBMake target to the independent generator output
+on first and repeated builds. It does not execute curses. **Compatibility:**
+serialized windows written with the old 7.0 header may be rejected by the
+corrected getwin implementation; do not treat these artifacts as portable
+between the versions. Recreate serialized windows as needed.
+
+The two focused tests passed with sh, dash and bash on the exact build
+inputs. Complete i386 CI and real hardware qualification are still pending
+for this candidate. Master remains the previously qualified stable release.
+
+## Prior combined i386 qualification candidate
+
+The three draft changes for ioctl include order, current #117
+documentation, service/kernel relinking and curses generation are
+combined against the exact #117 stable tree. In addition, the
+shared kernel diagnostic header generation rules qualified on the
+AMD64 development candidate have been ported without its runtime
+or public ABI changes. The old and new generator outputs on the
+actual 270 i386 C inputs are byte-identical (114 errno, 374 message
+types and 39 message fields). The production NBMake fixture
+checks recursive addition/removal and preservation of old output
+on producer failure, passing under sh, dash and bash. The combined
+actual libsys helper/header test, all eight ioctl orders and kernel/
+11-service link graph and curses generation checks pass locally.
+Full i386 release CI is pending; master remains #117.
+
+### VirtIO early build coverage
+
+The early preflight now reads the actual production libvirtio Makefile
+core manifest and requires the complete reviewed set of 11 providers.
+It rejects missing manifest entries, missing or unexpected source files,
+and failed ELF inspection even if the output looks valid. Native i386
+compilation uses only checked-in target headers and compiler-private
+headers, without a host libc fallback. Each output must be relocatable
+ELF32 Intel 80386 or host-model ELF64 x86-64, respectively. All 22 actual
+objects compiled locally; the host-model lane is not native AMD64 driver
+qualification. The existing preflight job is reused.

@@ -495,7 +495,15 @@ implementace. Kontrola ELF64 používá standardní hostitelské hlavičky,
 nikoli nativní hlavičky MINIX amd64, které jsou v samostatném portu.
 Linkování pro nativní amd64, obnova služby a provoz v hostovaném systému
 zůstávají samostatnými kvalifikačními etapami. Testy jednotlivých rodin
-s UBSan jsou nadále povinné.
+s UBSan jsou nadále povinné. Všech jedenáct samostatných kontrol i společná
+kontrola datových modelů používají stejný ověřovač ELF: inspektor musí
+skončit úspěšně a potvrdit očekávanou třídu, architekturu a typ
+relokovatelného objektu. Přenos chyb ověříme skutečnými samostatnými testy
+(bez přístupu k zařízení):
+
+```sh
+sh releasetools/test_virtio_core_elf_status.sh
+```
 
 Pro doplňující překlad objektů se skutečnými cílovými hlavičkami MINIX
 amd64 použijeme místně staženou neměnnou revizi portu, například:
