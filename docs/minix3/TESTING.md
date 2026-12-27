@@ -320,3 +320,46 @@ producers. This tests the exact CI installation contract, not arbitrary
 physical disk partitioning. The existing independent guest boot,
 storage/POSIX/VM, display and GPT reinstall tests remain required; the
 structural/byte evidence cannot replace them.
+
+## HTTP server functional test (bozohttpd)
+
+The imported NetBSD `libexec/httpd` is reached through the normal `libexec`
+build. Its MINIX program is `/usr/libexec/bozohttpd`, with the `httpd`
+alias; the production makefile links crypt, Lua, math, SSL and crypto.
+Both HTTP entries in the shipped `/etc/inetd.conf` remain commented out.
+No test starts inetd, binds a listening socket, modifies the configuration,
+or serves an external client. Postfix is not included (`MKPOSTFIX=no`).
+
+On an Ubuntu build host with a C compiler, make, OpenSSL development files,
+libcrypt development files and the `openssl` command, run:
+
+```sh
+sh releasetools/test_bozohttpd_host.sh
+```
+
+This builds the actual imported source with its portable `Makefile.boot`
+(Lua disabled in this host profile), verifies GET and HEAD status, exact
+content length/type and body behavior, and rejects seven benign incorrect
+response controls. HTTPS uses a private Unix socketpair, a fresh local
+certificate, peer/hostname verification and TLS 1.2 or newer. This is
+**host evidence, not MINIX HTTPS or Lua qualification**.
+
+The complete fresh release additionally verifies the staged i386 ELF32
+executable and its installed alias. The installed SATA CI then exercises the
+same shell HTTP fixture against the actual installed MINIX executable in the
+already existing full guest boot, not a separate boot or a host replacement.
+To repeat on a disposable installed SATA snapshot, use the normal installed
+UEFI harness with the additional `--httpd-check` flag:
+
+```sh
+cp "$fw_vars" "$work/httpd-vars.fd"
+python3 releasetools/test_minix_uefi.py --installed --ahci --httpd-check \
+  "$work/installed-sata.img" "$fw_code" "$work/httpd-vars.fd" "$work/httpd"
+```
+
+Replace `installed-sata.img` with the actual disposable installed disk from
+this build. Success includes `MINIX_BOZOHTTPD_HTTP_OK` and a successful
+runtime exit acknowledged by the guest. The standalone shell probe can
+also be copied to an installed MINIX guest and run as `sh test_bozohttpd_http.sh`
+without starting a daemon. Guest HTTPS, Lua, networking, concurrent
+requests and a security qualification remain separate, unverified gates.
