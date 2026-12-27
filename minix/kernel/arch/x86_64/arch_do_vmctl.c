@@ -1,5 +1,5 @@
 #include "kernel/system.h"
-#include "native_vm_root.h"
+#include "native_boot_vm.h"
 #include "bootstrap_paging.h"
 
 /* Native VMCTL translation. A VM-private virtual pointer is not a
@@ -10,6 +10,18 @@ arch_do_vmctl(message *m_ptr, struct proc *p)
 {
     if (!m_ptr || !p || !proc_ptr_ok(p) || isemptyp(p)) return EINVAL;
     switch (m_ptr->SVMCTL_PARAM) {
+    case VMCTL_AMD64_BIND_BOOT: {
+        static struct pt64_boot_bind request;
+        if (m_ptr->SVMCTL_VALUE!=sizeof(request)) return EINVAL;
+        int r=data_copy(VM_PROC_NR,(vir_bytes)m_ptr->SVMCTL_PTROOT_V,
+            KERNEL,(vir_bytes)&request,sizeof(request));
+        if (r!=OK) return r;
+        return amd64_boot_bind_service(p,&request);
+    }
+    case VMCTL_BOOTINHIBIT_CLEAR:
+        if (!amd64_boot_service_ready(p)) return ENOTSUP;
+        RTS_UNSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT);
+        return OK;
     case VMCTL_GET_PDBR:
         if (p->p_seg.p_cr3 & ~AMD64_BOOTSTRAP_PTE_ADDR) return EFAULT;
         m_ptr->SVMCTL_PDBR=p->p_seg.p_cr3;

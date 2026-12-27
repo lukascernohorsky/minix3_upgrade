@@ -441,6 +441,7 @@
 /* Trusted VM allocator. Address, physical base and count in pages. */
 #define VMCTL_AMD64_MAP_SELF 35
 #define VMCTL_AMD64_UNMAP_SELF 36
+#define VMCTL_AMD64_BIND_BOOT 37
 #endif
 
 /* Codes and field names for SYS_DIAGCTL. */

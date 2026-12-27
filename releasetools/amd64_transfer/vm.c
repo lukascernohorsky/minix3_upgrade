@@ -78,6 +78,21 @@ int vm_check(void)
     if (get_vm_self_pages() || vm_addrok((void *)a,0)) return 8;
     memstats(&nodes,&pages,&largest);
     if (pages!=total_pages) return 9;
+    if (sys_vmctl(RS_PROC_NR,VMCTL_BOOTINHIBIT_CLEAR,0)!=ENOTSUP ||
+        pt_new(pt)!=OK || pt_prepare_service(rs,loaded,64,&service)!=OK)
+        return 17;
+    struct pt64_vm_boot_service bad=service;
+    bad.image.pc=bad.sp;
+    if (pt_bind_boot(rs,loaded,&bad)!=EACCES ||
+        sys_vmctl_get_pdbr(RS_PROC_NR,&pdbr)!=OK || pdbr) return 18;
+    result=pt_bind_boot(rs,loaded,&service);
+    if (result!=OK) return 0x30000 | (result&65535);
+    if (sys_vmctl_get_pdbr(RS_PROC_NR,&pdbr)!=OK || !pdbr ||
+        pdbr==pt->pt_tree.root.phys || vm_mappages(loaded[0].phys,1) ||
+        sys_vmctl(RS_PROC_NR,VMCTL_BOOTINHIBIT_CLEAR,0)!=OK ||
+        sys_vmctl(RS_PROC_NR,VMCTL_BOOTINHIBIT_CLEAR,0)!=ENOTSUP ||
+        sys_physcopy(NONE,rs->vm_boot->start_addr,SELF,(vir_bytes)&service,8,0)!=EPERM)
+        return 19;
     return 0;
 }
 

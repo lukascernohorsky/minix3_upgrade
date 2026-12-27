@@ -429,3 +429,141 @@ amd64_boot_service_page(uint64_t pa)
     return amd64_kernel_boot_supervisor(&configured->current,
         AMD64_NATIVE_SERVICE_BASE+pa,pa,0);
 }
+
+/* Early UP only. The table reservation is kernel-owned. The VM never
+ * supplies table words or kernel aliases. Keep successful roots pinned. */
+#define SERVICE_TABLES 32u
+static struct service_root {
+    struct pt64_vm_arena arena;
+    unsigned char used[SERVICE_TABLES];
+    struct proc *owner;
+    endpoint_t endpoint;
+    struct stackframe_s frame;
+} services[NR_BOOT_MODULES];
+
+int
+amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
+{
+    struct amd64_boot_vm *b=configured;
+    if (!p || !req || !amd64_boot_kernel_active() ||
+        get_cpulocal_var(proc_ptr)!=initial_vm || p->p_nr<0 ||
+        p->p_nr>=NR_BOOT_MODULES || p->p_nr==VM_PROC_NR ||
+        !RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT) ||
+        !p->p_seg.fpu_state || p->p_seg.p_cr3) return EINVAL;
+    struct service_root *slot=&services[p->p_nr];
+    if (slot->owner) return EBUSY;
+    const struct boot_image *ip=NULL;
+    for (int i=0;i<NR_BOOT_MODULES;i++) {
+        const struct boot_image *candidate=&kinfo.boot_procs[NR_TASKS+i];
+        if (candidate->proc_nr==p->p_nr) ip=candidate;
+    }
+    const struct pt64_vm_boot_service *s=&req->service;
+    size_t n=s->image.page_count, count=b->supervisor_count;
+    if (!ip || ip->endpoint!=p->p_endpoint || !ip->len || !n ||
+        n>PT64_BOOT_BIND_PAGES || s->image.stack_high!=kinfo.user_sp ||
+        s->sp<s->image.stack_low || s->sp>=s->ps_strings ||
+        s->ps_strings>=s->image.stack_high) return EINVAL;
+    if (b->next_payload>b->payload_pages ||
+        b->payload_pages-b->next_payload<SERVICE_TABLES) return ENOMEM;
+    struct amd64_boot_vm_workspace *w=b->work;
+    memcpy(w->manifest,b->supervisor,count*sizeof(*b->supervisor));
+    int pc=0,sp=0,ps=0;
+    for (size_t i=0;i<n;i++) {
+        const struct pt64_vm_boot_page *q=&req->pages[i];
+        if (!q->va || !q->phys || ((q->va|q->phys)&(PAGE-1)) ||
+            q->va>=kinfo.user_end || PAGE>kinfo.user_end-q->va ||
+            q->phys>=LIMIT || (q->prot!=AMD64_ROOT_USER &&
+            q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_WRITE) &&
+            q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_EXEC))) return EINVAL;
+        uint64_t bit=q->phys/PAGE;
+        if (self_frames[bit/8]&(1u<<(bit%8))) return EBUSY;
+        int valid=0;
+        for (int j=0;j<kinfo.mmap_size;j++) {
+            const struct minix_amd64_boot_memory *m=&kinfo.memmap[j];
+            if (q->phys>=m->mm_base_addr &&
+                q->phys+PAGE<=m->mm_base_addr+m->mm_length) valid=1;
+        }
+        if (!valid) return EPERM;
+        for (size_t j=0;j<i;j++)
+            if (q->va==req->pages[j].va || q->phys==req->pages[j].phys)
+                return EEXIST;
+        if (q->prot&AMD64_ROOT_EXEC) pc|=s->image.pc/PAGE==q->va/PAGE;
+        if (q->prot&AMD64_ROOT_WRITE) {
+            sp|=s->sp/PAGE==q->va/PAGE;
+            ps|=s->ps_strings/PAGE==q->va/PAGE;
+        }
+        struct amd64_kernel_root_span *prev=&w->manifest[count-1];
+        if (prev->prot==q->prot && prev->va+prev->bytes==q->va &&
+            prev->phys+prev->bytes==q->phys) {
+            prev->bytes+=PAGE;
+            continue;
+        }
+        if (count==AMD64_ROOT_MAX_SPANS) return E2BIG;
+        w->manifest[count++]=(struct amd64_kernel_root_span){
+            q->va,q->phys,PAGE,q->prot};
+    }
+    if (!pc || !sp || !ps) return EACCES;
+    size_t off=(b->table_pages+b->next_payload)*PAGE;
+    struct pt64_vm_arena *a=&slot->arena;
+    memset(a,0,sizeof(*a));
+    int r=pt64_vm_arena_create(a,b->base+off,b->current.physical_bits,
+        (uint64_t *)(b->alias+off),SERVICE_TABLES,slot->used,sizeof(slot->used));
+    if (r!=OK) return r;
+    for (size_t i=0;i<count;i++) {
+        const struct amd64_kernel_root_span *m=&w->manifest[i];
+        for (size_t j=0;j<m->bytes;j+=PAGE)
+            if (vm_pt64_map(&a->pt.pt_tree,m->va+j,m->phys+j,m->prot)!=VM_PT64_OK)
+                return EFAULT;
+    }
+    if (pt64_vm_seal(&a->pt)!=OK) return EFAULT;
+    const struct amd64_kernel_root root={
+        a->base,a->words,a->pages,b->current.physical_bits};
+    r=amd64_kernel_admit_root(p,&root,w->manifest,count,w->seen,sizeof(w->seen));
+    if (r!=OK) return r;
+    b->next_payload+=SERVICE_TABLES;
+    for (size_t i=0;i<n;i++) {
+        uint64_t bit=req->pages[i].phys/PAGE;
+        self_frames[bit/8]|=(unsigned char)(1u<<(bit%8));
+    }
+    arch_proc_init(p,s->image.pc,s->sp,s->ps_strings,(char *)ip->proc_name);
+    slot->owner=p;
+    slot->endpoint=p->p_endpoint;
+    slot->frame=p->p_reg;
+    return OK;
+}
+
+static int
+service_matches(struct proc *p)
+{
+    if (!p || p->p_nr<0 || p->p_nr>=NR_BOOT_MODULES) return 0;
+    const struct service_root *slot=&services[p->p_nr];
+    return slot->owner==p && slot->endpoint==p->p_endpoint &&
+        p->p_seg.p_cr3==slot->arena.base && p->p_seg.p_cr3_v==slot->arena.words &&
+        p->p_seg.p_cr3_pages==SERVICE_TABLES &&
+        p->p_seg.p_cr3_phys_bits==configured->current.physical_bits;
+}
+
+int
+amd64_boot_service_ready(struct proc *p)
+{
+    return service_matches(p) && amd64_boot_kernel_active() &&
+        get_cpulocal_var(proc_ptr)==initial_vm &&
+        RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT) &&
+        !memcmp(&p->p_reg,&services[p->p_nr].frame,sizeof(p->p_reg));
+}
+
+int
+amd64_boot_switch_service(struct proc *p, int enter)
+{
+    if (!service_matches(p) || p!=get_cpulocal_var(proc_ptr) ||
+        (enter!=0 && enter!=1) || (enter && !proc_is_runnable(p))) return EINVAL;
+    const struct amd64_kernel_root *k=&configured->current;
+    const struct amd64_native_cr3_request kernel={
+        k->base,k->base,k->base,k->base+k->pages*PAGE,k->physical_bits};
+    const struct pt64_vm_arena *a=&services[p->p_nr].arena;
+    const struct amd64_native_cr3_request service={
+        a->base,a->base,a->base,a->end,k->physical_bits};
+    int r=enter ? minix_amd64_cr3_cross(&kernel,&service) :
+        minix_amd64_cr3_cross(&service,&kernel);
+    return r==AMD64_NATIVE_CR3_OK ? OK : EFAULT;
+}

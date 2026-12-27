@@ -310,3 +310,34 @@ pt_prepare_service(struct vmproc *vmp, struct pt64_vm_boot_page *pages,
         kernel_boot_info.user_sp,64*1024,&ops,NULL,header,sizeof(header),
         &plan,pages,count,stack,sizeof(stack),result);
 }
+
+/* The kernel builds a separate root from a snapshot. Retain the sealed
+ * private tree and all payload frames for the lifetime of that root. */
+int
+pt_bind_boot(struct vmproc *vmp, const struct pt64_vm_boot_page *pages,
+    const struct pt64_vm_boot_service *service)
+{
+    static struct pt64_boot_bind req;
+    if (!vmp || !owned(&vmp->vm_pt) || !vmp->vm_boot ||
+        vmp->vm_boot->endpoint!=vmp->vm_endpoint ||
+        vmp->vm_boot->proc_nr!=vmp->vm_slot || !pages || !service ||
+        !service->image.page_count || service->image.page_count>PT64_BOOT_BIND_PAGES)
+        return EINVAL;
+    memset(&req,0,sizeof(req));
+    req.service=*service;
+    for (size_t i=0;i<service->image.page_count;i++) {
+        struct vm_pt64_mapping leaf;
+        if (vm_pt64_lookup(&vmp->vm_pt.pt_tree,pages[i].va,&leaf)!=VM_PT64_OK ||
+            leaf.phys!=pages[i].phys || leaf.prot!=pages[i].prot) return EINVAL;
+        req.pages[i]=pages[i];
+    }
+    message m={0};
+    m.SVMCTL_WHO=vmp->vm_endpoint;
+    m.SVMCTL_PARAM=VMCTL_AMD64_BIND_BOOT;
+    m.SVMCTL_PTROOT_V=&req;
+    m.SVMCTL_VALUE=sizeof(req);
+    int r=_kernel_call(SYS_VMCTL,&m);
+    if (r==OK && pt64_vm_seal(&vmp->vm_pt)!=OK)
+        panic("VM: cannot seal admitted boot tree");
+    return r;
+}

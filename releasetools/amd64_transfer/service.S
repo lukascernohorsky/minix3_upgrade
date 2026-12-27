@@ -1,11 +1,39 @@
-/* Separate ELF input for the VM service loader test. */
+/* Verify the initial crt0 contract on the actual service stack. */
 .section .text.start,"ax"
 .globl _start
 _start:
+    movw %cs,%ax
+    cmpw $0x23,%ax
+    jne fail
+    testq %rdx,%rdx
+    jne fail
+    cmpq $1,(%rsp)
+    jne fail
+    leaq 8(%rsp),%rdi
+    cmpq %rdi,(%rbx)
+    jne fail
+    cmpl $1,8(%rbx)
+    jne fail
+    movq (%rdi),%rsi
+    cmpw $0x7372,(%rsi)
+    jne fail
+    cmpb $0,2(%rsi)
+    jne fail
+    cmpq $0,16(%rsp)
+    jne fail
+    cmpq $0,24(%rsp)
+    jne fail
+    cmpq $0,zero(%rip)
+    jne fail
+    movq value(%rip),%rax
+    movq %rax,zero(%rip)
+    movq zero(%rip),%rax
+    int $0xf4
+fail:
     ud2
 .data
-.quad 0x1122334455667788
+value: .quad 0x5253
 .bss
 .balign 4096
-.skip 4096
+zero: .skip 8
 .section .note.GNU-stack,"",@progbits

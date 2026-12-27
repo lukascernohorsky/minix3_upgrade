@@ -73,4 +73,10 @@ int pt64_vm_load_boot_module(pt_t *, const struct boot_image *,
     char *, size_t, struct libexec_native_image_plan *,
     struct pt64_vm_boot_page *, size_t, char *, size_t,
     struct pt64_vm_boot_service *);
+/* Serialized bootstrap only. No user pointer or table alias in the request. */
+#define PT64_BOOT_BIND_PAGES 64u
+struct pt64_boot_bind {
+    struct pt64_vm_boot_service service;
+    struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+};
 #endif

@@ -184,7 +184,7 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 #endif
 	case VMCTL_BOOTINHIBIT_CLEAR:
 #if defined(__x86_64__) && defined(__LP64__)
-        return ENOTSUP; /* cannot launch an unqualified native address space */
+        return arch_do_vmctl(m_ptr,p);
 #else
 		RTS_UNSET(p, RTS_BOOTINHIBIT);
 		return OK;

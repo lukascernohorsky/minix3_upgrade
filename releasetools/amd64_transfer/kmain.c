@@ -86,7 +86,16 @@ void arch_init(void)
 
 void test_trap(uint64_t cookie, const uint64_t *frame)
 {
-    const struct proc *p=proc_addr(VM_PROC_NR);
+    struct proc *p=proc_addr(VM_PROC_NR);
+    struct proc *rs=proc_addr(RS_PROC_NR);
+    if (get_cpulocal_var(proc_ptr)==rs) {
+        if (cookie!=0x5253 || frame[1]!=AMD64_NATIVE_UCODE ||
+            frame[4]!=AMD64_NATIVE_UDATA || frame[3]!=rs->p_reg.sp ||
+            frame[0]<=rs->p_reg.pc || frame[0]>=rs->p_reg.pc+4096 ||
+            root()!=rs->p_seg.p_cr3 || amd64_boot_switch_service(rs,0)!=OK ||
+            root()!=original) panic("RS trap or return");
+        stop("NATIVE: RS FIXTURE CPL3 AND KERNEL RETURN OK");
+    }
     if (cookie!=0x564d) {
         direct_print("NATIVE: VM CHECK FAILED 0x");
         for (int i=28;i>=0;i-=4) direct_print_char("0123456789abcdef"[(cookie>>i)&15]);
@@ -99,7 +108,19 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
         root()!=original || amd64_kernel_boot_switch_vm(0)==OK)
         panic("VM trap or return");
     direct_print("NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC PRIVATE ROOT SERVICE ELF OK\n");
-    stop("NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK");
+    direct_print("NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK\n");
+    RTS_SET(p,RTS_PROC_STOP);
+    if (!proc_is_runnable(rs) || amd64_boot_pick()!=rs || rs->p_nextready ||
+        !priv(rs) || strncmp(rs->p_name,"rs",3) ||
+        rs->p_seg.p_cr3==p->p_seg.p_cr3 || rs->p_seg.p_cr3==original ||
+        minix_amd64_user_return_shape(rs,&rs->p_reg,rs->p_endpoint)!=AMD64_USER_RETURN_OK)
+        panic("RS selection");
+    get_cpulocal_var(proc_ptr)=rs;
+    struct stackframe_s f=rs->p_reg;
+    f.psw=2;
+    if (amd64_boot_switch_service(rs,1)!=OK || root()!=rs->p_seg.p_cr3)
+        panic("RS switch");
+    test_launch(&f);
 }
 
 void amd64_test_vm_ready(void)

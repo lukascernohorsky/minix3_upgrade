@@ -110,6 +110,8 @@ int handle_memory_once(struct vmproc *vmp, vir_bytes mem, vir_bytes len,
 #if defined(__x86_64__)
 struct pt64_vm_boot_page;
 struct pt64_vm_boot_service;
+int pt_bind_boot(struct vmproc *, const struct pt64_vm_boot_page *,
+    const struct pt64_vm_boot_service *);
 int pt_prepare_service(struct vmproc *, struct pt64_vm_boot_page *, size_t,
     struct pt64_vm_boot_service *);
 #endif
