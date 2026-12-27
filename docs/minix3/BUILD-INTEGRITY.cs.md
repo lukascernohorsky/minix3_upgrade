@@ -439,3 +439,26 @@ přísné kontrole chybějících polí a závorek. Po kontrole parametrů nyní
 běžným kernelovým memset nulujeme každý bajt lokální GDT, TSS a brány.
 Rezervovaná pole zůstávají nulová a při chybě se výstup nemění;
 žádné varování nebylo vypnuto.
+
+### Produkční index oblastí VM
+
+Skutečný zdrojový graf VM již obsahuje regionavl.c. Tato překladová
+jednotka nyní zahrnuje běžnou konfiguraci VM a strukturu oblasti namísto
+zbytečného přebírání dosud nepřenesených architekturních deklarací
+stránkování z proto.h. Dosavadní volitelná větev MEMPROTECT stále
+zahrnuje proto.h kvůli deklaracím uzamčení slab objektů. Sdílený AVL
+algoritmus, klíč vir_bytes i struktura region_t se nemění; běžný
+assembler i386 před a po změně byl bajtově totožný. Skutečné objekty
+ELF32/ELF64 exportují 16 stejných funkcí bez nevyřešených závislostí
+v obou konfiguracích IPC.
+
+Hostitelský LP64 test používá skutečné objekty oblastí a linkuje
+produkční regionavl.o. Ověřuje vkládání, duplicity, hledání nejbližší
+adresy, náhradu, iteraci oběma směry a odebírání i pro adresy nad 4 GiB
+se stejnou spodní 32bitovou částí. Jednorázová kopie, v níž se pouze
+komparátor záměrně zúží na uint32_t, musí stejným testem selhat.
+Nativní kvalifikace překládá obě architektury, spouští se jen
+neprivilegovaný hostitelský model. Skutečný VM server zatím není
+slinkován: stále potřebuje nativní čtyřúrovňové stránkování, start VM
+a mapování služeb jádra. Aktuální SDK po přidání samostatné hlavičky
+AMD64 descriptor.h obsahuje 707/657 souborů a 18 odkazů na model.

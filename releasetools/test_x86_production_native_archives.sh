@@ -200,5 +200,10 @@ if grep -F 'PASS: host-ABI' "$log"; then
     ! grep -Eq 'PASS: host-ABI ELF64 (production difftime|relocated SDK)' "$log" || exit 1
 fi
 # Every archive has an exact checked manifest and target ELF model.
+for prefix in '' 'IPC120: '; do
+    for bits in 32 64; do
+        test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF$bits actual VM region AVL 16 public functions; no target execution" "$log")" -eq 1
+    done
+done
 echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
 echo 'PASS: all required native production component, archive, dependency-link, SDK, terminal and ordinary program qualification markers, including libtimers and libc paths'

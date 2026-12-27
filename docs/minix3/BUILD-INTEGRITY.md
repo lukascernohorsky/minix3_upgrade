@@ -511,3 +511,27 @@ strict missing-field/missing-braces warnings. Initialize every byte of
 the local candidate GDT, TSS and gate with ordinary kernel memset after
 parameter validation instead. This preserves reserved zero fields and
 the no-output-change-on-error contract, without disabling a warning.
+
+### Production VM region index
+
+The real VM source graph already contains regionavl.c. This translation
+unit now includes the ordinary VM configuration and region storage,
+instead of unnecessarily taking the unported architecture-dependent
+page-table declarations through proto.h. The existing optional
+MEMPROTECT path still includes proto.h for slab lock/unlock declarations.
+The shared AVL algorithm, vir_bytes key and region_t storage are unchanged;
+the ordinary i386 before/after compiler assembly was byte-identical.
+The actual ELF32/ELF64 objects expose the same 16 region functions with
+no undefined dependencies in both IPC configurations.
+
+A host LP64 fixture uses the actual VM region objects and links the
+production regionavl.o. It checks insertion, duplicate keys, nearest
+search, substitution, bidirectional iteration and removal, including
+addresses above 4 GiB which share identical low 32 bits. A disposable
+copy with only the comparator deliberately truncated to uint32_t must
+fail the same fixture. Both compiler profiles are built in the native
+qualification lane; only the unprivileged host-model client is executed.
+The real VM server remains unlinked: the native four-level page table
+implementation, VM startup and kernel service mappings are still needed.
+Current staged SDK inventory is 707/657 files and 18 links per model
+after the standalone AMD64 descriptor header.

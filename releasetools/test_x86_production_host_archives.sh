@@ -285,4 +285,11 @@ for marker in \
     "PASS: host-model GCC ELF32 complete production libmthread archive (11 objects; no execution)"; do
     test "$(grep -Fxc "$marker" "$log")" -eq 1
 done
+for prefix in '' 'IPC120: '; do
+    for bits in 32 64; do
+        test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF$bits actual VM region AVL 16 public functions; no target execution" "$log")" -eq 1
+    done
+    test "$(grep -Fxc "${prefix}PASS: host-ABI ELF64 actual VM AVL high-address insertion, search, substitution, iteration and removal" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: host-ABI ELF64 VM AVL rejects a disposable truncated-comparator negative control" "$log")" -eq 1
+done
 echo 'PASS: all required production host archive qualification markers, including libtimers and libc paths'
