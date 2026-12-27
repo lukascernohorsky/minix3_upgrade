@@ -21,7 +21,7 @@ main(void)
     struct smoke_tables tables = {
         (uint64_t *)(uintptr_t)(data + (1 + SMOKE_MAP_PAGES + SMOKE_STACK_PAGES + SMOKE_CPU_TABLE_PAGES) * SMOKE_PAGE_SIZE), 0
     };
-    assert(smoke_build_tables(&tables, code, data) == 0);
+    assert(smoke_build_tables(&tables, code, data, SMOKE_CPU_LEGACY_RO) == 0);
     assert(tables.used <= SMOKE_TABLE_PAGES);
     assert(tables.used == amd64_paging_table_budget(code, data,
         data + SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE));
@@ -35,8 +35,24 @@ main(void)
         assert(smoke_leaf(&tables, address) == expected);
     }
     assert(smoke_leaf(&tables, data + SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE) == 0);
-    assert(smoke_build_tables(&tables, data, data) != 0);
-    assert(smoke_build_tables(&tables, code + 1, data) != 0);
+    assert(smoke_build_tables(&tables, data, data, SMOKE_CPU_LEGACY_RO) != 0);
+    assert(smoke_build_tables(&tables, code + 1, data, SMOKE_CPU_LEGACY_RO) != 0);
     puts("PASS: fixed private table coverage and permissions (host fixture, no CR3 switch)");
+    size_t original_used = tables.used;
+    assert(smoke_build_tables(&tables, code, data, SMOKE_CPU_NATIVE_TSS_RW) == 0);
+    assert(tables.used == original_used);
+    assert(smoke_leaf(&tables, code) == (code | AMD64_BOOTSTRAP_PTE_PRESENT));
+    assert(smoke_leaf(&tables, code + SMOKE_PAGE_SIZE) == 0);
+    for (uint64_t page = 0; page < SMOKE_DATA_PAGES; ++page) {
+        uint64_t address = data + page * SMOKE_PAGE_SIZE;
+        uint64_t expected = address | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_NX;
+        if ((address >= layout.stack_base && address < layout.cpu_base) ||
+            address == layout.cpu_base)
+            expected |= AMD64_BOOTSTRAP_PTE_WRITE;
+        assert(smoke_leaf(&tables, address) == expected);
+    }
+    assert(smoke_leaf(&tables, data + SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE) == 0);
+    assert(smoke_build_tables(&tables, code, data, (enum smoke_cpu_permissions)2) != 0);
+    puts("PASS: native TSS page alone gains supervisor RW NX; IDT and all other pages retain permissions");
     return 0;
 }

@@ -44,10 +44,12 @@ add_page(struct smoke_tables *tables, uint64_t address, uint64_t leaf)
 }
 
 int
-smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data)
+smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data,
+    enum smoke_cpu_permissions cpu_permissions)
 {
     struct amd64_bootstrap_owned_layout layout;
-    if (!tables || amd64_bootstrap_owned_layout(code, data, &layout) != 0 ||
+    if (!tables || (cpu_permissions != SMOKE_CPU_LEGACY_RO &&
+        cpu_permissions != SMOKE_CPU_NATIVE_TSS_RW) || amd64_bootstrap_owned_layout(code, data, &layout) != 0 ||
         (uintptr_t)tables->base != layout.table_base)
         return -1;
     const uint32_t budget = amd64_paging_table_budget(code, data, layout.data_end);
@@ -62,6 +64,11 @@ smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data)
     for (uint64_t page = 0; page <= SMOKE_DATA_PAGES; ++page) {
         uint64_t address = page ? data + (page - 1) * SMOKE_PAGE_SIZE : code;
         uint64_t expected = amd64_bootstrap_owned_leaf(&layout, code, data, address);
+        /* LTR sets the busy bit in the GDT in memory. The native GDT/TSS
+         * CPU page alone must be writable and NX, still supervisor-only.
+         * IDT, firmware map and page-table pages stay read-only. */
+        if (cpu_permissions == SMOKE_CPU_NATIVE_TSS_RW && address == layout.cpu_base)
+            expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX);
         if (!expected || add_page(tables, address, expected) != 0 ||
             smoke_leaf(tables, address) != expected)
             return -1;

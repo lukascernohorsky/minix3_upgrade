@@ -1644,3 +1644,21 @@ readback markers, and on failure retains the final virtual CPU
 exception/reset trace (QEMU diagnostic output, not host execution).
 These four additional required markers do not replace TSS ACTIVE or
 the actual interrupt-return marker.
+
+Diagnostic CI #159 exposed a real supervisor write page fault (error
+0x0003) at the second CPU page, the IDT, immediately after switching
+CR3. The old payload created GDT/IDT before that switch and kept both
+CPU pages read-only. The native payload had instead attempted to zero
+its IDT afterwards. Initialize actual GDT/TSS and IDT before the private
+switch. In the native profile only the first CPU page (GDT/TSS) is
+supervisor RW/NX because LTR writes the GDT busy bit; IDT, firmware map
+and page tables remain supervisor RO/NX, code remains RX, and only the
+existing stack pages are RW/NX. The default legacy profile retains its
+original permissions. Both profiles' actual page walker host fixtures
+check every page and the native payload verifies the two CPU leaf
+permissions after CR3. Compact seven-marker native sequence now combines
+owned memory and CPU feature evidence, shows TSS PREPARED before the
+private switch and still requires TSS ACTIVE (all register/TSS readback
+checks) and TSS INTERRUPT RETURN. QEMU exception trace remains enabled
+on failure. This does not disable write protection or relax the one-page
+limit; local build-only proof is not guest execution.

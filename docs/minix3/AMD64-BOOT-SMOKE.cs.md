@@ -1548,3 +1548,20 @@ aktivace, přečtení TR a přečtení registrů deskriptorů; při selhání
 vypíše konec stopy výjimek a resetů virtuálního CPU (QEMU, nikoli
 spuštění privilegovaných instrukcí na hostiteli). Tyto čtyři další
 povinné markery nenahrazují TSS ACTIVE ani skutečný návrat z přerušení.
+
+Diagnostické CI #159 odhalilo skutečnou stránkovou výjimku při zápisu
+supervisoru (0x0003) do druhé CPU stránky s IDT ihned po přepnutí CR3.
+Původní payload připravoval GDT/IDT před přepnutím a ponechával obě
+CPU stránky jen pro čtení. Nativní payload se pokoušel nulovat IDT až
+potom. Skutečné GDT/TSS a IDT se nyní připravují před přepnutím.
+V nativním profilu je pouze první CPU stránka (GDT/TSS) supervisor RW/NX,
+protože LTR zapisuje obsazený bit v GDT; IDT, mapa firmwaru a stránkovací
+tabulky zůstávají supervisor RO/NX, kód RX a pouze dosavadní zásobníky
+RW/NX. Původní profil má stále stejné ochrany. Hostitelská kontrola
+skutečného walkeru ověřuje každou stránku obou profilů a nativní payload
+po přepnutí CR3 ověřuje obě CPU stránky. Kompaktních sedm markerů
+nativního profilu nyní slučuje důkaz vlastní paměti a vlastností CPU,
+uvádí TSS PREPARED před přepnutím a stále vyžaduje TSS ACTIVE (všechny
+kontroly registrů/TSS) a TSS INTERRUPT RETURN. Při chybě zůstává
+diagnostická stopa výjimek QEMU. Ochrana zápisu ani limit jediné stránky
+se nezměnily; lokální sestavení není důkaz spuštění guestu.
