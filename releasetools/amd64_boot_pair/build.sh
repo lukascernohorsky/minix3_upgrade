@@ -45,7 +45,11 @@ if [ -n "${MINIX_CORE_SDK:-}" ]; then
 else
     build "$src/start.S" -o "$out/start.o"
 fi
-build "$src/console.c" -o "$out/console.o"
+if [ -n "${MINIX_CORE_SDK:-}" ]; then
+    build -DBOOT_MONITOR "$src/console.c" -o "$out/console.o"
+else
+    build "$src/console.c" -o "$out/console.o"
+fi
 for name in echo console; do
     set -- "$out/$name.o"
     if [ "$name" = echo ]; then

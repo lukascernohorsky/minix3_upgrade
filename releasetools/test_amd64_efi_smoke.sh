@@ -88,6 +88,7 @@ fi
 if [ -n "$MINIX_CORE_SDK" ]; then
     sed -i '/TWO PRIVATE USER ROOTS/a AMD64 CORE: PROC INIT AND RUN QUEUES' "$work/expected-markers"
     sed -i '/PROC INIT AND RUN QUEUES/a AMD64 CORE: PIT IRQ0 ACTIVE' "$work/expected-markers"
+    sed -i '/PIT IRQ0 ACTIVE/i AMD64 CORE: IPC MASKS VERIFIED' "$work/expected-markers"
     printf '%s\n' 'MINIX amd64 diagnostic monitor' 'AMD64 CORE: HALTED' >> "$work/expected-markers"
     sed -i '/SIX REPLIES/i AMD64 CORE: SIX MINIX IPC ROUND TRIPS' "$work/expected-markers"
 fi
@@ -254,6 +255,9 @@ echo 'PASS: separate relocation-free ELF64 payload, native ELF64 loader object a
 if [ "$MINIX_BOOT_PAIR" = 1 ] && [ -n "${PAIR_OUT:-}" ]; then
     mkdir -p "$PAIR_OUT/EFI/BOOT"
     cp "$image" "$PAIR_OUT/EFI/BOOT/BOOTX64.EFI"
+    if [ -n "$MINIX_CORE_SDK" ]; then
+        cp releasetools/amd64_boot_pair/run-core.sh releasetools/amd64_boot_pair/CORE.md "$PAIR_OUT/"
+    fi
 fi
 if [ "$mode" = --build-only ]; then
     echo 'Runtime not requested; EFI entry not yet executed.'

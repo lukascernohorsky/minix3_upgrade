@@ -1,5 +1,8 @@
 # Experimental amd64 boot with two user contexts
 
+For the interactive kernel IPC profile see [CORE.md](CORE.md).
+
+
 From a Linux x86-64 checkout with GCC, binutils, QEMU and OVMF, run
 
 ```sh

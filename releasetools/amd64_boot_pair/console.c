@@ -13,7 +13,13 @@ _start(void)
         for (size_t i = 0; i < d.msg.m_lc_vfs_readwrite.len; i++)
             if (trap(BOOT_PUTC, d.bytes[i]))
                 __builtin_trap();
+#ifdef BOOT_MONITOR
+        message reply = {0};
+        reply.m_type = d.msg.m_lc_vfs_readwrite.len;
+        if (trap(BOOT_REPLY, (uintptr_t)&reply))
+#else
         if (trap(BOOT_REPLY, d.msg.m_lc_vfs_readwrite.len))
+#endif
             __builtin_trap();
     }
 }

@@ -1,5 +1,5 @@
 /* Included by the two-root bootstrap only when linked with the kernel.
- * The two trusted tasks have no VM, async IPC or interrupt sources. */
+ * The fixed tasks use synchronous IPC and a periodic PIT without a VM server. */
 #include "kernel/ipc.h"
 #include <assert.h>
 #include "kernel/clock.h"
@@ -20,7 +20,7 @@ static int tick(irq_hook_t *hook)
 }
 
 struct proc *amd64_boot_pick(void);
-int amd64_boot_receive(struct proc *, endpoint_t, message *);
+static reg_t saved_server_bx;
 static struct pair *active;
 static uintptr_t reply_address;
 static unsigned transactions;
@@ -117,6 +117,9 @@ _Noreturn void boot_pair_start(uintptr_t top)
         __asm__ volatile ("wrmsr" :: "c"(0xc0000100u+i), "a"(0), "d"(0) : "memory");
     active = (void *)(top-2*PAGE);
     proc_init();
+    ipc_call_names[SENDREC] = "SENDREC";
+    ipc_call_names[RECEIVE] = "RECEIVE";
+    ipc_call_names[SEND] = "SEND";
     get_cpulocal_var(proc_ptr) = task(SERVER);
     for (int i = SERVER; i >= CLIENT; --i) {
         struct slot *s = &active->slots[i];
@@ -124,6 +127,9 @@ _Noreturn void boot_pair_start(uintptr_t top)
         REQUIRE(isemptyp(rp));
         rp->p_priv = priv_addr(i);
         priv(rp)->s_proc_nr = rp->p_nr;
+        set_sys_bit(priv(rp)->s_ipc_to, 1-i);
+        priv(rp)->s_trap_mask = i == SERVER ?
+            ((1u << RECEIVE) | (1u << SEND)) : (1u << SENDREC);
         rp->p_seg.p_cr3 = s->root;
         arch_proc_init(rp,s->frame.pc,s->frame.sp,0,i ? "console" : "echo");
         REQUIRE(rp->p_reg.psw == 0x202);
@@ -132,6 +138,12 @@ _Noreturn void boot_pair_start(uintptr_t top)
     }
     REQUIRE(amd64_boot_pick() == task(SERVER));
     serial_write("AMD64 CORE: PROC INIT AND RUN QUEUES\r\n");
+    /* Exercise both permission checks before unmasking the timer. Neither
+     * rejected request is allowed to affect the ready queues. */
+    REQUIRE(do_ipc(SEND,task(SERVER)->p_endpoint,0) == ECALLDENIED);
+    REQUIRE(do_ipc(SENDREC,task(CLIENT)->p_endpoint,0) == ETRAPDENIED);
+    REQUIRE(amd64_boot_pick() == task(SERVER) && proc_is_runnable(task(CLIENT)));
+    serial_write("AMD64 CORE: IPC MASKS VERIFIED\r\n");
     system_hz = 100;
     REQUIRE(!intr_init(0) && !init_local_timer(system_hz) &&
         !register_local_timer_handler(tick));
@@ -157,7 +169,8 @@ minix_amd64_dispatch_user_frame(struct stackframe_s *f)
         REQUIRE(rp == task(SERVER) && !p->inbox && !(arg & 15) &&
             stack_range(arg,sizeof(struct delivery)));
         p->inbox = (void *)arg;
-        REQUIRE(!amd64_boot_receive(rp,task(CLIENT)->p_endpoint,&p->inbox->msg));
+        saved_server_bx = rp->p_reg.bx;
+        REQUIRE(!do_ipc(RECEIVE,task(CLIENT)->p_endpoint,arg));
         REQUIRE(RTS_ISSET(rp,RTS_RECEIVING));
         break;
     case BOOT_WRITE: {
@@ -173,11 +186,8 @@ minix_amd64_dispatch_user_frame(struct stackframe_s *f)
         p->pending = n;
         p->sent = 0;
         reply_address = arg;
-        rp->p_misc_flags |= MF_REPLY_PEND;
-        reg_t server_bx = task(SERVER)->p_reg.bx;
-        REQUIRE(!mini_send(rp,task(SERVER)->p_endpoint,m,NON_BLOCKING));
-        task(SERVER)->p_reg.bx = server_bx;
-        REQUIRE(!amd64_boot_receive(rp,task(SERVER)->p_endpoint,m));
+        REQUIRE(!do_ipc(SENDREC,task(SERVER)->p_endpoint,arg));
+        task(SERVER)->p_reg.bx = saved_server_bx;
         REQUIRE(RTS_ISSET(rp,RTS_RECEIVING));
         struct stackframe_s *frame = schedule();
         REQUIRE(p->current == SERVER && stack_range((uintptr_t)p->inbox,sizeof(*p->inbox)));
@@ -195,10 +205,10 @@ minix_amd64_dispatch_user_frame(struct stackframe_s *f)
     }
     case BOOT_REPLY: {
         REQUIRE(rp == task(SERVER) && p->pending && p->sent == p->pending &&
-            arg == p->pending && task(CLIENT)->p_delivermsg_vir == reply_address);
-        message answer = {0};
-        answer.m_type = arg;
-        REQUIRE(!mini_send(rp,task(CLIENT)->p_endpoint,&answer,FROM_KERNEL|NON_BLOCKING));
+            !(arg & 15) && stack_range(arg,sizeof(message)) &&
+            ((message *)arg)->m_type == (int)p->pending &&
+            task(CLIENT)->p_delivermsg_vir == reply_address);
+        REQUIRE(!do_ipc(SEND,task(CLIENT)->p_endpoint,arg));
         break;
     }
     case BOOT_EXIT: {

@@ -1986,9 +1986,4 @@ struct proc *amd64_boot_pick(void)
 {
 	return pick_proc();
 }
-
-int amd64_boot_receive(struct proc *rp, endpoint_t peer, message *address)
-{
-	return mini_receive(rp, peer, address, 0);
-}
 #endif
