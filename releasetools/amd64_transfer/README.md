@@ -21,7 +21,9 @@ four-level CR3 and calls the linked high-half entry with interrupts masked.
 2. At both memory sizes the kernel ELF starts at amd64_native_kernel_entry.
    The real pre-entry, kmain, cstart, proc_init and arch_boot_proc reserve
    memory, load an ELF64 fixture in the VM slot and build its initial stack.
-   The test-only MINIX_AMD64_VM_BOOT_TEST hook skips arch_post_init and runs after IPC name setup.
+   The kernel installs its BSP descriptors, reads back GDTR, IDTR and
+   TR, and validates every inhibited slot in arch_post_init. The test-only
+   MINIX_AMD64_VM_BOOT_TEST hook runs after IPC name setup.
    It invokes the same startup queue release as bsp_finish_booting. Initially
    only the admitted VM loses both memory inhibits. The original boot root
    must be active during mapping checks. The test requires pick_proc to
@@ -41,8 +43,11 @@ four-level CR3 and calls the linked high-half entry with interrupts masked.
    kernel before VM publication. A missing VM file must fail in firmware
    before ExitBootServices.
 
-The test links its own serial diagnostics, minimal C runtime and descriptor
-setup. Only the VM and RS fixtures run in userspace. The production VM server, normal
+The test provides serial diagnostics, a minimal C runtime and a final
+trap gate at vector 0xf4. The regular kernel object has no such user gate.
+The kernel owns the initial user return, DPL3 IPC and kernel-call gates,
+RSP0 and separate IST stacks for double fault, NMI and machine check.
+Other vectors use a fatal early handler until IRQ setup is available. Only the VM and RS fixtures run in userspace. The production VM server, normal
 scheduler loop, full system call table, other services, root filesystem and login remain
 outside this test. The full native link guard stays enabled. The separate
 --qemu-core target exercises the low-address monitor.

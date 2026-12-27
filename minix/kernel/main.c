@@ -313,9 +313,7 @@ void kmain(kinfo_t *local_cbi)
 	ipc_call_names[n] = #n; \
 }
 
-#if !defined(__x86_64__) || !defined(MINIX_AMD64_VM_BOOT_TEST)
   arch_post_init();
-#endif
 
   IPCNAME(SEND);
   IPCNAME(RECEIVE);

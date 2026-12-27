@@ -7,14 +7,8 @@ extern struct proc *amd64_boot_pick(void);
 #include "direct_utils.h"
 #include <string.h>
 
-static _Alignas(16) struct amd64_native_gdt gdt;
-static _Alignas(16) struct amd64_native_tss tss;
-static _Alignas(16) struct gatedesc_s idt[256];
-static _Alignas(16) unsigned char stack[32768];
-static struct desctableptr_s gdtr, idtr;
 static uint64_t original;
-extern void test_gate(void), test_fault(void);
-extern __dead void test_launch(struct stackframe_s *);
+
 
 static __dead void stop(const char *msg)
 {
@@ -42,13 +36,6 @@ int printf(const char *fmt, ...)
     return (int)strlen(fmt);
 }
 
-void read_tsc_64(uint64_t *v)
-{
-    unsigned lo,hi;
-    __asm__ volatile("rdtsc":"=a"(lo),"=d"(hi));
-    *v=((uint64_t)hi<<32)|lo;
-}
-
 static uint64_t root(void)
 {
     uint64_t v;
@@ -56,31 +43,10 @@ static uint64_t root(void)
     return v;
 }
 
-void prot_init(void)
+void amd64_test_tables(uint64_t initial)
 {
+    original=initial;
     direct_print("\nNATIVE: HIGH HALF ENTRY\n");
-    original=root();
-    uint64_t ist[7]={0};
-    for (unsigned i=0;i<256;i++)
-        if (minix_amd64_native_interrupt_gate(&idt[i],
-            (uintptr_t)(i==KERVEC_INTR ? amd64_native_kcall :
-                i==IPCVEC_INTR ? amd64_native_ipc : i==0xf4 ? test_gate : test_fault),0,
-            (i==KERVEC_INTR || i==IPCVEC_INTR || i==0xf4) ? 3 : 0,0))
-            panic("gate");
-    if (minix_amd64_native_cpu_tables(&gdt,&tss,(uintptr_t)&tss,
-            (uintptr_t)(stack+sizeof(stack)),ist) ||
-        minix_amd64_native_table_pointer(&gdtr,(uintptr_t)&gdt,sizeof(gdt)) ||
-        minix_amd64_native_table_pointer(&idtr,(uintptr_t)idt,sizeof(idt)) ||
-        minix_amd64_activate_cpu_tables(&gdtr,&idtr))
-        panic("tables");
-}
-
-void arch_init(void)
-{
-    struct desctableptr_s g,i;
-    if (minix_amd64_read_cpu_tables(&g,&i)!=AMD64_NATIVE_TSS ||
-        memcmp(&g,&gdtr,sizeof(g)) || memcmp(&i,&idtr,sizeof(i)))
-        panic("table readback");
     direct_print("NATIVE: CPU TABLES OK\n");
 }
 
@@ -132,7 +98,7 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
         !(rs->p_misc_flags&MF_DELIVERMSG) || rs->p_delivermsg.m_source!=VM_PROC_NR)
         panic("RS reply selection");
     direct_print("NATIVE: VM RECEIVE AND RS SENDREC RESUME OK\n");
-    test_launch(amd64_boot_resume());
+    amd64_boot_enter();
 }
 
 void amd64_test_vm_ready(void)
@@ -160,12 +126,10 @@ void amd64_test_vm_ready(void)
     vm_initial_sp=p->p_reg.sp;
     system_init();
     get_cpulocal_var(proc_ptr)=p;
-    struct stackframe_s f=p->p_reg;
-    f.psw=2;
     if (amd64_kernel_boot_switch_vm(1)!=OK || root()!=p->p_seg.p_cr3 ||
-        amd64_kernel_boot_switch_vm(1)==OK)
+        amd64_kernel_boot_switch_vm(1)==OK || amd64_kernel_boot_switch_vm(0)!=OK)
         panic("VM switch");
-    test_launch(&f);
+    amd64_boot_enter();
 }
 
 /* Minimal freestanding runtime for this test image. */

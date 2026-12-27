@@ -10,6 +10,7 @@ for file in minix/kernel/main.c \
     minix/kernel/system/do_vmctl.c \
     "$arch"/arch_do_vmctl.c \
     "$arch"/boot_copy.c \
+    "$arch"/native_platform.c \
     "$arch"/native_kcall.S \
     minix/kernel/clock.c \
     minix/kernel/usermapped_data.c \

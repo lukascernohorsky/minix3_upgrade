@@ -1,5 +1,15 @@
 #include "include/native_frame_asm.h"
 .text
+/* Enter only from the kernel root. Pick the runnable frame internally. */
+.globl amd64_boot_enter
+.type amd64_boot_enter,@function
+amd64_boot_enter:
+    cld
+    andq $-16,%rsp
+    call amd64_boot_resume
+    jmp .Lreturn
+.size amd64_boot_enter,.-amd64_boot_enter
+
 .globl amd64_native_ipc
 .type amd64_native_ipc,@function
 amd64_native_ipc:
@@ -20,8 +30,19 @@ amd64_native_kcall:
     movq %rsp,%rdi
     andq $-16,%rsp
     call amd64_boot_dispatch_kcall
+.Lreturn:
     movq %rax,%rsp
     MINIX_AMD64_POP_GPRS
     iretq
 .size amd64_native_kcall,.-amd64_native_kcall
+.globl amd64_boot_fault
+amd64_boot_fault:
+    cld
+    andq $-16,%rsp
+    leaq fault_text(%rip),%rdi
+    xorl %eax,%eax
+    call panic
+    ud2
+.section .rodata
+fault_text: .asciz "CPU exception"
 .section .note.GNU-stack,"",@progbits

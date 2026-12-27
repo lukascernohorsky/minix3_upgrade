@@ -1,0 +1,93 @@
+/* BSP-only setup before enabling IRQ delivery. Keep RSP0 and the emergency
+ * stacks in the pinned kernel RW/NX segment shared by every boot root. */
+#include "kernel/kernel.h"
+#include "native_boot_vm.h"
+#include "native_cpu_tables.h"
+#include <minix/ipcconst.h>
+#include <string.h>
+
+static _Alignas(16) struct amd64_native_gdt gdt;
+static _Alignas(16) struct amd64_native_tss tss;
+static _Alignas(16) struct gatedesc_s idt[AMD64_NATIVE_IDT_ENTRIES];
+static _Alignas(16) unsigned char ring0[32768], emergency[3][16384];
+static struct desctableptr_s gdtr, idtr;
+static uint64_t boot_root;
+extern void amd64_boot_fault(void);
+#ifdef MINIX_AMD64_VM_BOOT_TEST
+extern void test_gate(void);
+extern void amd64_test_tables(uint64_t);
+#endif
+
+void
+read_tsc_64(uint64_t *v)
+{
+    unsigned lo,hi;
+    __asm__ volatile("rdtsc":"=a"(lo),"=d"(hi));
+    *v=((uint64_t)hi<<32)|lo;
+}
+
+static uint64_t
+current_root(void)
+{
+    uint64_t root,flags;
+    __asm__ volatile("pushfq; popq %0; mov %%cr3,%1":
+        "=r"(flags),"=r"(root)::"memory");
+    if (!root || (flags&0x200)) panic("unexpected early CPU state");
+    return root;
+}
+
+void
+prot_init(void)
+{
+    uint64_t ist[AMD64_NATIVE_IST_ENTRIES]={0};
+    if (boot_root) panic("repeated BSP initialization");
+    boot_root=current_root();
+    for (unsigned i=0;i<__arraycount(emergency);i++)
+        ist[i]=(uintptr_t)(emergency[i]+sizeof(emergency[i]));
+    for (unsigned i=0;i<__arraycount(idt);i++) {
+        void (*entry)(void)=amd64_boot_fault;
+        /* Double fault, NMI and machine check have independent stacks. */
+        unsigned index=i==8 ? 1 : i==2 ? 2 : i==18 ? 3 : 0;
+        if (i==KERVEC_INTR) entry=amd64_native_kcall;
+        if (i==IPCVEC_INTR) entry=amd64_native_ipc;
+#ifdef MINIX_AMD64_VM_BOOT_TEST
+        if (i==0xf4) entry=test_gate;
+#endif
+        if (minix_amd64_native_interrupt_gate(&idt[i],(uintptr_t)entry,
+            index,entry==amd64_boot_fault ? 0 : 3,0))
+            panic("native IDT construction");
+    }
+    if (minix_amd64_native_cpu_tables(&gdt,&tss,(uintptr_t)&tss,
+            (uintptr_t)(ring0+sizeof(ring0)),ist) ||
+        minix_amd64_native_table_pointer(&gdtr,(uintptr_t)&gdt,sizeof(gdt)) ||
+        minix_amd64_native_table_pointer(&idtr,(uintptr_t)idt,sizeof(idt)) ||
+        minix_amd64_activate_cpu_tables(&gdtr,&idtr))
+        panic("native descriptor activation");
+}
+
+void
+arch_init(void)
+{
+    struct desctableptr_s g,i;
+    if (current_root()!=boot_root ||
+        minix_amd64_read_cpu_tables(&g,&i)!=AMD64_NATIVE_TSS ||
+        memcmp(&g,&gdtr,sizeof(g)) || memcmp(&i,&idtr,sizeof(i)))
+        panic("native descriptor readback");
+#ifdef MINIX_AMD64_VM_BOOT_TEST
+    amd64_test_tables(boot_root);
+#endif
+}
+
+void
+arch_post_init(void)
+{
+    /* Validate bootstrap publication before the scheduler can run. */
+    if (current_root()!=boot_root) panic("changed BSP root");
+    for (int i=0;i<NR_BOOT_MODULES;i++) {
+        struct proc *p=proc_addr(i);
+        if (!proc_ptr_ok(p) || p->p_nr!=i || isemptyp(p) ||
+            !RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_PROC_STOP) ||
+            (p->p_seg.p_cr3!=0)!=(i==VM_PROC_NR) || p->p_seg.p_cr3==boot_root)
+            panic("unexpected native boot slot");
+    }
+}

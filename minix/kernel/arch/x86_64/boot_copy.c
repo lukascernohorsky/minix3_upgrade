@@ -98,6 +98,13 @@ amd64_boot_resume(void)
         !p->p_reg.pc || !p->p_reg.sp || p->p_reg.pc>=kinfo.user_end ||
         p->p_reg.sp>=kinfo.user_end || (p->p_reg.psw&0x37000))
         panic("bad boot peer frame");
+    phys_bytes pa;
+    uint64_t leaf;
+    if (vm_lookup(p,p->p_reg.pc,&pa,&leaf)!=OK ||
+        (leaf&(AMD64_BOOTSTRAP_PTE_NX|AMD64_BOOTSTRAP_PTE_WRITE)) ||
+        vm_lookup(p,p->p_reg.sp,&pa,&leaf)!=OK ||
+        !(leaf&AMD64_BOOTSTRAP_PTE_NX) || !(leaf&AMD64_BOOTSTRAP_PTE_WRITE))
+        panic("invalid boot resume mapping");
     p->p_reg.psw&=~(reg_t)0x200;
     if (switch_user(p,1)!=OK) panic("boot peer switch");
     return &p->p_reg;
