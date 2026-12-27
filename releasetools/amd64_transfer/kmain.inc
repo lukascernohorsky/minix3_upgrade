@@ -35,4 +35,5 @@ for file in minix/kernel/main.c \
         -mcmodel=kernel -fno-pie -Wformat -Wformat-security -DMINIX_AMD64_VM_BOOT_TEST "$file" -o "$out/native/${file##*/}.o"
 done
 ld -m elf_x86_64 -z max-page-size=4096 --gc-sections -T "$arch/kernel.lds" "$out"/native/*.o -o "$esp/kernel"
+. "$src/vm-link.inc"
 . "$src/user.inc"

@@ -10,6 +10,7 @@
 #include "proto.h"
 #include "glo.h"
 #include "pt64_vm_range.h"
+#include "pt64_vm_arena.h"
 
 int
 pt_checkrange(pt_t *pt, vir_bytes va, size_t bytes, int write)
@@ -154,4 +155,99 @@ int
 get_vm_self_pages(void)
 {
     return self_pages;
+}
+
+/* Keep allocator callback storage stable when VM moves a vmproc. The
+ * service owns the mapping descriptors, not the physical payload frames.
+ * Only detached, empty tables can be destroyed by this path. */
+#define TABLE_PAGES 64
+#define WRITE_PAGES 1024
+struct private_pt {
+    struct pt64_vm_arena arena;
+    unsigned char used[TABLE_PAGES];
+};
+static struct private_pt roots[VMP_NR];
+
+static struct pt64_vm_arena *
+owned(pt_t *pt)
+{
+    if (!pt || pt->state!=PT64_VM_INACTIVE) return NULL;
+    for (size_t i=0;i<VMP_NR;i++) {
+        struct pt64_vm_arena *a=&roots[i].arena;
+        if (pt->pt_tree.opaque==a && a->pages && a->base==pt->pt_tree.root.phys &&
+            a->words==pt->pt_tree.root.words) return a;
+    }
+    return NULL;
+}
+
+int
+pt_new(pt_t *pt)
+{
+    if (!pt || pt->state!=PT64_VM_EMPTY) return EBUSY;
+    for (size_t i=0;i<VMP_NR;i++) {
+        struct private_pt *slot=&roots[i];
+        if (slot->arena.pages) continue;
+        phys_bytes base;
+        uint64_t *alias=vm_allocpages(&base,VMP_PAGETABLE,TABLE_PAGES);
+        if (!alias) return ENOMEM;
+        /* The production bitmap admits only frames below 4 GiB. */
+        int r=pt64_vm_arena_create(&slot->arena,base,32,alias,TABLE_PAGES,
+            slot->used,sizeof(slot->used));
+        if (r!=OK) {
+            vm_freepages((vir_bytes)alias,TABLE_PAGES);
+            return r;
+        }
+        *pt=slot->arena.pt;
+        return OK;
+    }
+    return ENOMEM;
+}
+
+void
+pt_free(pt_t *pt)
+{
+    if (pt && pt->state==PT64_VM_EMPTY) return;
+    struct pt64_vm_arena *a=owned(pt);
+    if (!a) panic("VM: release of non-private root");
+    vir_bytes alias=(vir_bytes)a->words;
+    if (pt64_vm_arena_destroy_empty(a)!=OK)
+        panic("VM: attempted to release populated root");
+    vm_freepages(alias,TABLE_PAGES);
+    memset(pt,0,sizeof(*pt));
+}
+
+void
+pt_assert(pt_t *pt)
+{
+    if (pt==&vmproc[VM_PROC_NR].vm_pt && pt->state==PT64_VM_KERNEL_OWNED) {
+        vmctl_pdbr_t root;
+        if (sys_vmctl_get_pdbr(SELF,&root)==OK && root==pt->pt_tree.root.phys)
+            return;
+    } else if (owned(pt)) return;
+    panic("VM: unexpected page-table owner");
+}
+
+int
+pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
+    size_t bytes, u32_t flags, u32_t wmf)
+{
+    /* Serialized VM main loop. Reserve rollback space outside its stack. */
+    static struct vm_pt64_undo undo[WRITE_PAGES*VM_PT64_UNDO_PER_PAGE];
+    static struct vm_pt64_page allocated[WRITE_PAGES*VM_PT64_ALLOC_PER_PAGE];
+    const struct vm_pt64_workspace workspace={
+        undo,__arraycount(undo),allocated,__arraycount(allocated)
+    };
+    if ((vmp && &vmp->vm_pt!=pt) || !owned(pt)) return EBUSY;
+    if (!bytes || !va || va>=kernel_boot_info.user_end ||
+        bytes>kernel_boot_info.user_end-va ||
+        (flags && (!(flags&PTF_USER) || (flags&PTF_GLOBAL)))) return EINVAL;
+    if (flags && !(wmf&WMF_WRITEFLAGSONLY)) {
+        if (!pa || pa>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
+            bytes>MINIX_AMD64_BOOT_ALLOC_LIMIT-pa) return EINVAL;
+        for (size_t i=0;i<VMP_NR;i++) {
+            struct pt64_vm_arena *a=&roots[i].arena;
+            if (a->pages && pa<a->end && pa+bytes>a->base) return EINVAL;
+        }
+    }
+    return pt64_vm_write(pt,va,pa,bytes,flags,wmf,&workspace);
 }

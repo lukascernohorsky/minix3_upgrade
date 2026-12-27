@@ -39,6 +39,20 @@ int vm_check(void)
     if (!a || get_vm_self_pages()!=2 || a[0] || a[1023]) return 6;
     a[0]=42; a[1023]=43;
     if (a[0]!=42 || a[1023]!=43 || vm_mappages(pa,1) || vm_mappages(pdbr,1)) return 7;
+    struct vmproc *rs=&vmproc[RS_PROC_NR];
+    pt_t *pt=&rs->vm_pt;
+    vir_bytes base=0x3ff000; /* cross a page-table boundary */
+    u32_t rw=PTF_PRESENT|PTF_USER|PTF_WRITE;
+    if (pt_new(pt)!=OK || pt_new(pt)!=EBUSY) return 11;
+    pt_assert(pt);
+    if (pt_writemap(rs,pt,base,pt->pt_tree.root.phys,4096,rw,0)!=EINVAL ||
+        pt_writemap(rs,pt,base,pa,8192,rw|PTF_EXEC,0)!=EINVAL ||
+        pt_writemap(rs,pt,base,pa,8192,rw,0)!=OK ||
+        pt_writemap(rs,pt,base,pa,8192,rw,WMF_VERIFY)!=OK ||
+        pt_checkrange(pt,base+4095,2,1)!=OK ||
+        pt_writemap(rs,pt,base,MAP_NONE,8192,0,WMF_OVERWRITE)!=OK ||
+        pt_checkrange(pt,base,1,0)!=EFAULT) return 12;
+    pt_free(pt);
     vm_freepages((vir_bytes)a,2);
     if (get_vm_self_pages() || vm_addrok((void *)a,0)) return 8;
     memstats(&nodes,&pages,&largest);

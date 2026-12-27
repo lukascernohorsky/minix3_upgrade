@@ -93,7 +93,7 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
         root()!=p->p_seg.p_cr3 || amd64_kernel_boot_switch_vm(0)!=OK ||
         root()!=original || amd64_kernel_boot_switch_vm(0)==OK)
         panic("VM trap or return");
-    direct_print("NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC OK\n");
+    direct_print("NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC PRIVATE ROOT OK\n");
     stop("NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK");
 }
 
