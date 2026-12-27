@@ -802,3 +802,51 @@ The real physical bitmap and reservation regression runs with both
 must still supply the private RW/NX mapping and its TLB lifetime.
 The test mapper is isolated host storage only, not a live MMU driver,
 and neither kernel VMCTL activation nor full AMD64 boot is implied.
+
+### Native kernel address-space admission and fork IPC
+
+The actual AMD64 kernel object graph now selects the native root
+translator, architecture VMCTL implementation, CR3 primitive and
+existing native process/platform sources. It rejects a full kernel link
+unless the explicit object-only graph check is selected; native entry,
+linker layout and active MMU remain missing.
+
+A kernel-owned, pinned contiguous table reservation can now be admitted
+to a stopped initial service. Admission walks actual four-level tables
+with a bounded seen bitmap: every table is unique and owned, every leaf
+matches the complete trusted manifest, physical and virtual spans do
+not overlap, and supervisor/user RX and RW mappings are present.
+The process remains boot- and VM-inhibited. The actual kernel
+`vm_lookup`, `vm_lookup_range` and `umap_virtual` use the admitted
+root, 64-bit physical addresses and effective user/W/NX bits; invalid
+canonical ranges and noncontiguous physical ranges fail closed.
+Native-only root metadata is retained through exec and cleared when
+resetting the slot or creating a fork child. Legacy i386/ARM storage
+and PTE width are unchanged.
+
+Native VMCTL can report the full physical root and construct a local
+UP flush request only for the currently loaded admitted root. The
+existing native CR3 implementation checks actual CPU mode and current
+root before reloading. The host test wraps only the privileged reload;
+no live CR3 switch is performed. `VMCTL_SETADDRSPACE` rejects VM-private
+aliases until the kernel has a real ownership transfer and active
+mapping lifecycle. No SMP claim is made.
+
+The actual SYS_FORK regression also exposed an AMD64 IPC migration
+error: request flags at payload offset 8 were read after writing the
+64-bit reply address at the same offset. This could lose a requested
+VM inhibit or create an unrequested one. The kernel now snapshots all
+request fields before reply writes and validates the child slot. The
+original condition is rejected in both inhibit directions. ELF32
+reply address remains at offset 4 and its wire ABI is unchanged.
+Both payload profiles compile the real kernel root and common
+fork/exec code; host execution verifies admission, translation,
+permission/range failures, root lifetime and the exact fork overlap.
+The active kernel alias provider for VM-owned table reservations,
+active CR3/dispatcher switch, process launch, and the complete native
+kernel/VM/release remain unqualified.
+The common native VMCTL entry additionally rejects callers other than
+VM, and refuses boot inhibit, VM inhibit and mapcache release until
+the active backend is implemented. Its real dispatch is exercised
+with the actual stopped-process kernel fixture; legacy branches are
+compiled without these native-only gates.

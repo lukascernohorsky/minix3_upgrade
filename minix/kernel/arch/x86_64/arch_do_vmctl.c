@@ -1,0 +1,36 @@
+#include "kernel/system.h"
+#include "native_vm_root.h"
+#include "bootstrap_paging.h"
+
+/* Native VMCTL translation. A VM-private virtual pointer is not a
+ * trusted kernel table alias. Initial admission is kernel-owned and
+ * leaves processes inhibited until the native dispatcher is ready. */
+int
+arch_do_vmctl(message *m_ptr, struct proc *p)
+{
+    if (!m_ptr || !p || !proc_ptr_ok(p) || isemptyp(p)) return EINVAL;
+    switch (m_ptr->SVMCTL_PARAM) {
+    case VMCTL_GET_PDBR:
+        if (p->p_seg.p_cr3 & ~AMD64_BOOTSTRAP_PTE_ADDR) return EFAULT;
+        m_ptr->SVMCTL_PDBR=p->p_seg.p_cr3;
+        return OK;
+    case VMCTL_SETADDRSPACE:
+        /* No verified transfer from the running VM's private alias yet. */
+        return ENOTSUP;
+    case VMCTL_FLUSHTLB: {
+        struct amd64_native_cr3_request req;
+        int status=amd64_kernel_vm_flush_request(p,get_cpulocal_var(ptproc),&req);
+        if (status!=OK) return status;
+        switch (minix_amd64_cr3_switch(&req)) {
+        case AMD64_NATIVE_CR3_OK: return OK;
+        case AMD64_NATIVE_CR3_STALE: return EAGAIN;
+        case AMD64_NATIVE_CR3_MODE: return EBUSY;
+        default: return EFAULT;
+        }
+    }
+    case VMCTL_I386_INVLPG:
+        /* The legacy SVMCTL_VALUE cannot convey a native virtual address. */
+        return ENOTSUP;
+    default: return EINVAL;
+    }
+}

@@ -1,0 +1,41 @@
+#ifndef MINIX_AMD64_NATIVE_VM_ROOT_H
+#define MINIX_AMD64_NATIVE_VM_ROOT_H
+#include <stddef.h>
+#include <stdint.h>
+#include "native_cr3.h"
+
+struct proc;
+#define AMD64_ROOT_MAX_TABLES 65536u
+#define AMD64_ROOT_MAX_SPANS 64u
+#define AMD64_ROOT_MAX_LEAVES 65536u
+enum amd64_root_prot {
+    AMD64_ROOT_WRITE = 1u,
+    AMD64_ROOT_EXEC = 2u,
+    AMD64_ROOT_USER = 4u
+};
+/* Trusted kernel-owned reservation and its contiguous kernel-private
+ * mapping. No VM-private virtual address may be used for words.
+ * The caller pins all table frames and excludes CPU/table edits
+ * throughout admission and subsequent lifetime. */
+struct amd64_kernel_root {
+    uint64_t base;
+    uint64_t *words;
+    size_t pages;
+    unsigned physical_bits;
+};
+struct amd64_kernel_root_span {
+    uint64_t va, phys;
+    size_t bytes;
+    unsigned prot;
+};
+/* Initial UP service only. Verify every reachable leaf belongs exactly
+ * to the complete trusted span manifest, every table is owned and
+ * unique, and required supervisor/user RX and RW mappings exist.
+ * On success publish inactive process root metadata, leaving both
+ * inhibit flags set. Neither activates CR3 nor permits an untrusted
+ * VM message to register a physical/virtual address pair. */
+int amd64_kernel_admit_root(struct proc *, const struct amd64_kernel_root *,
+    const struct amd64_kernel_root_span *, size_t, unsigned char *, size_t);
+int amd64_kernel_vm_flush_request(const struct proc *, const struct proc *,
+    struct amd64_native_cr3_request *);
+#endif

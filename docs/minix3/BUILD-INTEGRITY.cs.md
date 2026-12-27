@@ -700,3 +700,51 @@ IPC payloadu 56 a 120 bajtů. Aktivní VM musí ještě poskytnout
 privátní mapování RW/NX a správnou životnost TLB. Testovací mapování
 je izolovaná paměť hostitele, nikoli živý ovladač MMU. Nejde o důkaz
 aktivace VMCTL ani úplného bootu AMD64.
+
+### Přijetí nativního adresního prostoru jádrem a IPC fork
+
+Skutečný graf objektů AMD64 jádra nyní vybírá nativní překlad kořene,
+architekturní implementaci VMCTL, primitivum CR3 a existující nativní
+zdroje procesů a platformy. Plné linkování jádra je výslovně
+zablokované; lze vyhodnotit pouze graf jednotlivých objektů.
+Nativní vstup, rozložení linkeru a aktivní MMU ještě chybějí.
+
+Jádro již může přijmout vlastní souvislou rezervaci tabulek
+připnutou v paměti zastavené počáteční služby. Kontrola prochází
+skutečné čtyřúrovňové tabulky s omezenou bitmapou navštívených:
+každá tabulka je vlastněná a jedinečná, každý list odpovídá úplnému
+důvěryhodnému manifestu, fyzické i virtuální rozsahy se nepřekrývají
+a jsou přítomny RX a RW oblasti jádra i uživatele. Proces zůstává
+blokován příznaky boot a VM. Produkční funkce jádra `vm_lookup`,
+`vm_lookup_range` a `umap_virtual` používají přijatý kořen,
+64bitové fyzické adresy a efektivní příznaky user/W/NX. Nekanonické
+nebo fyzicky nesouvislé rozsahy odmítají. Nativní metadata kořene
+zůstávají při exec a nulují se při resetu slotu či vytvoření potomka.
+Původní uložení a šířka PTE i386/ARM se nemění.
+
+Nativní VMCTL vrací plnou fyzickou adresu kořene a sestavuje požadavek
+lokálního vyprázdnění TLB pouze pro aktuálně načtený přijatý kořen UP.
+Existující implementace CR3 před opětovným načtením kontroluje
+skutečný režim CPU a aktuální kořen. Hostitelský test nahrazuje pouze
+privilegované načtení; skutečné CR3 nepřepíná. `VMCTL_SETADDRSPACE`
+odmítá privátní adresu VM, dokud není k dispozici skutečné předání
+vlastnictví jádru a životní cyklus aktivního mapování. SMP zde není
+kvalifikováno.
+
+Regrese skutečného SYS_FORK odhalila chybu migrace AMD64: příznaky
+požadavku na offsetu 8 payloadu se četly až po zápisu 64bitové
+adresy odpovědi na stejný offset. Tím se mohl ztratit požadovaný
+VM inhibit nebo naopak vzniknout nevyžádaný. Jádro nyní ukládá
+všechna vstupní pole před zápisem odpovědi a kontroluje slot potomka.
+Původní podmínka je odmítnuta v obou směrech. ELF32 zachovává adresu
+odpovědi na offsetu 4 i stávající wire ABI. Oba IPC profily sestavují
+skutečné jádro a sdílený fork/exec; hostitelský běh ověřuje přijetí
+kořene, překlad, chyby oprávnění a rozsahů, životnost kořene i chybu
+překrývání fork. Dosud chybí aktivní poskytovatel mapování jádra pro
+rezervace VM, přepnutí CR3 v dispatcheru, spuštění procesů a plné
+nativní jádro/VM/release.
+Společný nativní vstup VMCTL navíc odmítá volání mimo VM a odmítá
+uvolnění boot inhibit, VM inhibit a mapcache, dokud není implementován
+aktivní backend. Skutečné směrování volání ověřuje zastavený proces
+v testu produkčního jádra; původní 32bitové větve se sestavují bez
+těchto nativních podmínek.

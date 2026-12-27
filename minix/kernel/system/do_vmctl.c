@@ -17,6 +17,9 @@
 int do_vmctl(struct proc * caller, message * m_ptr)
 {
   int proc_nr;
+#if defined(__x86_64__) && defined(__LP64__)
+  if (!caller || caller->p_nr != VM_PROC_NR) return EPERM;
+#endif
   endpoint_t ep = m_ptr->SVMCTL_WHO;
   struct proc *p, *rp, **rpp, *target;
 
@@ -143,6 +146,9 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 #endif
 		return OK;
 	case VMCTL_VMINHIBIT_CLEAR:
+#if defined(__x86_64__) && defined(__LP64__)
+        return ENOTSUP; /* active native TLB and scheduling ownership pending */
+#else
 		assert(RTS_ISSET(p, RTS_VMINHIBIT));
 		/*
 		 * the processes is certainly not runnable, no need to tell its
@@ -167,13 +173,22 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 		bits_fill(p->p_stale_tlb, CONFIG_MAX_CPUS);
 #endif
 		return OK;
+#endif
 	case VMCTL_CLEARMAPCACHE:
+#if defined(__x86_64__) && defined(__LP64__)
+        return ENOTSUP; /* native active mapcache not established */
+#else
 		/* VM says: forget about old mappings we have cached. */
 		mem_clear_mapcache();
 		return OK;
+#endif
 	case VMCTL_BOOTINHIBIT_CLEAR:
+#if defined(__x86_64__) && defined(__LP64__)
+        return ENOTSUP; /* cannot launch an unqualified native address space */
+#else
 		RTS_UNSET(p, RTS_BOOTINHIBIT);
 		return OK;
+#endif
   }
 
   /* Try architecture-specific vmctls. */

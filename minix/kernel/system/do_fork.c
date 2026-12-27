@@ -37,12 +37,17 @@ int do_fork(struct proc * caller, message * m_ptr)
   int gen;
   int p_proc;
   int namelen;
+  const endpoint_t parent_endpoint = m_ptr->m_lsys_krn_sys_fork.endpt;
+  const endpoint_t child_slot = m_ptr->m_lsys_krn_sys_fork.slot;
+  const uint32_t forkflags = m_ptr->m_lsys_krn_sys_fork.flags;
+  /* Native reply msgaddr overlaps the request flags at payload offset 8.
+   * Preserve the request before writing any reply fields. */
 
-  if(!isokendpt(m_ptr->m_lsys_krn_sys_fork.endpt, &p_proc))
+  if(!isokendpt(parent_endpoint, &p_proc) || child_slot < 0 || child_slot >= NR_PROCS)
 	return EINVAL;
 
   rpp = proc_addr(p_proc);
-  rpc = proc_addr(m_ptr->m_lsys_krn_sys_fork.slot);
+  rpc = proc_addr(child_slot);
   if (isemptyp(rpp) || ! isemptyp(rpc)) return(EINVAL);
 
   assert(!(rpp->p_misc_flags & MF_DELIVERMSG));
@@ -68,7 +73,7 @@ int do_fork(struct proc * caller, message * m_ptr)
 #endif
   if(++gen >= _ENDPOINT_MAX_GENERATION)	/* increase generation */
 	gen = 1;			/* generation number wraparound */
-  rpc->p_nr = m_ptr->m_lsys_krn_sys_fork.slot;	/* this was obliterated by copy */
+  rpc->p_nr = child_slot;	/* this was obliterated by copy */
   rpc->p_endpoint = _ENDPOINT(gen, rpc->p_nr);	/* new endpoint of slot */
 
   rpc->p_reg.retreg = 0;	/* child sees pid = 0 to know it is child */
@@ -112,7 +117,7 @@ int do_fork(struct proc * caller, message * m_ptr)
   m_ptr->m_krn_lsys_sys_fork.msgaddr = rpp->p_delivermsg_vir;
 
   /* Don't schedule process in VM mode until it has a new pagetable. */
-  if(m_ptr->m_lsys_krn_sys_fork.flags & PFF_VMINHIBIT) {
+  if(forkflags & PFF_VMINHIBIT) {
   	RTS_SET(rpc, RTS_VMINHIBIT);
   }
 
@@ -125,6 +130,10 @@ int do_fork(struct proc * caller, message * m_ptr)
 #if defined(__i386__) || defined(__x86_64__)
   rpc->p_seg.p_cr3 = 0;
   rpc->p_seg.p_cr3_v = NULL;
+#if defined(__x86_64__) && defined(__LP64__)
+  rpc->p_seg.p_cr3_pages = 0;
+  rpc->p_seg.p_cr3_phys_bits = 0;
+#endif
 #elif defined(__arm__)
   rpc->p_seg.p_ttbr = 0;
   rpc->p_seg.p_ttbr_v = NULL;

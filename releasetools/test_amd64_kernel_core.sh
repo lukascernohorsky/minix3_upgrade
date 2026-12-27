@@ -18,6 +18,7 @@ compile() {
 # The four pending ABI units remain visible in the unresolved inventory.
 calls=$(sed -n '/^\.if/q; s/^[[:space:]]*\(do_[a-z_]*\)\.c.*/system\/\1/p' minix/kernel/system/Makefile.inc)
 for unit in main table cpulocals interrupt clock arch/x86_64/pc arch/x86_64/process \
+    arch/x86_64/native_vm_lookup arch/x86_64/arch_do_vmctl arch/x86_64/native_cr3 \
     proc system utility usermapped_data profile system/do_sprofile $calls; do
     case "$unit" in
         system/do_trace|system/do_mcontext|system/do_sigsend|system/do_sigreturn)
@@ -32,8 +33,20 @@ done
 test "$failed" = 0
 ld -m elf_x86_64 -r "$work"/*.o -o "$work/core.rel"
 nm -u "$work/core.rel"
+if nm -u "$work/core.rel" | grep -Eq " (arch_do_vmctl|vm_lookup|vm_lookup_range|umap_virtual|minix_amd64_cr3_switch)$"; then exit 1; fi
 nm --defined-only "$work/core.rel" | grep -E ' T (__k_unpaged_)?kmain$'
+compile minix/lib/libsys/cpuavg.c "$work/cpuavg.o"
 compile releasetools/amd64_proc_init.c "$work/test.o"
-cc -no-pie -Wl,--gc-sections,--wrap=enqueue "$work/do_exec.o" "$work/test.o" "$work/proc.o" "$work/table.o" "$work/cpulocals.o" "$work/process.o" -o "$work/check"
+cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue "$work/do_exec.o" "$work/do_fork.o" "$work/cpuavg.o" "$work/test.o" "$work/proc.o" "$work/table.o" "$work/cpulocals.o" "$work/process.o" "$work/do_vmctl.o" "$work/system.o" "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" -o "$work/check"
 "$work/check"
-echo "PASS: proc_init, slot ownership and 64-bit IPC secondary return and exec registers"
+echo "PASS: proc_init, slot ownership and 64-bit IPC secondary return and exec registers, native root metadata fork/exec lifecycle, common VMCTL authorization and inhibited release gates"
+sed -e '/const uint32_t forkflags = /d' -e 's/if(forkflags \& PFF_VMINHIBIT)/if(m_ptr->m_lsys_krn_sys_fork.flags \& PFF_VMINHIBIT)/' \
+    minix/kernel/system/do_fork.c > "$work/do_fork_old.c"
+! cmp -s minix/kernel/system/do_fork.c "$work/do_fork_old.c"
+compile "$work/do_fork_old.c" "$work/do_fork_old.o"
+cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue "$work/do_exec.o" \
+    "$work/do_fork_old.o" "$work/cpuavg.o" "$work/test.o" "$work/proc.o" "$work/table.o" \
+    "$work/cpulocals.o" "$work/process.o" "$work/do_vmctl.o" "$work/system.o" "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" -o "$work/check-old"
+if "$work/check-old"; then exit 1; else rc=$?; fi
+test "$rc" = 21
+echo "PASS: actual historical SYS_FORK response overlap loses requested inhibit and creates unrequested inhibit"

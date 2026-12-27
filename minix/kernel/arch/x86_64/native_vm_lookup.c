@@ -1,0 +1,295 @@
+#include "kernel/kernel.h"
+#include "native_vm_root.h"
+#include "bootstrap_paging.h"
+
+#define PAGE AMD64_BOOTSTRAP_PAGE_SIZE
+#define LOW AMD64_BOOTSTRAP_LOW_END
+#define P AMD64_BOOTSTRAP_PTE_PRESENT
+#define W AMD64_BOOTSTRAP_PTE_WRITE
+#define U AMD64_BOOTSTRAP_PTE_USER
+#define NX AMD64_BOOTSTRAP_PTE_NX
+#define A UINT64_C(0x20)
+#define D UINT64_C(0x40)
+#define PARENT_FLAGS (P|W|U|A|NX)
+#define LEAF_FLAGS (PARENT_FLAGS|D)
+
+static int
+canonical(uint64_t a)
+{
+    return (a >> 47) == 0 || (a >> 47) == UINT64_C(0x1ffff);
+}
+
+static int
+interval(uint64_t base, uint64_t bytes)
+{
+    return bytes && bytes-1 <= UINT64_MAX-base && canonical(base) &&
+        canonical(base+bytes-1) && (base>>47)==((base+bytes-1)>>47);
+}
+
+static int
+overlap(uint64_t a, uint64_t as, uint64_t b, uint64_t bs)
+{
+    /* Already validated nonempty representable intervals. */
+    return a <= b+bs-1 && b <= a+as-1;
+}
+
+static int
+geometry(const struct amd64_kernel_root *r)
+{
+    if (!r || !r->base || !r->words || !r->pages ||
+        r->pages > AMD64_ROOT_MAX_TABLES ||
+        r->physical_bits < 32 || r->physical_bits > 52 ||
+        ((r->base | (uintptr_t)r->words) & (PAGE-1)))
+        return 0;
+    uint64_t bytes = r->pages*PAGE, limit = UINT64_C(1)<<r->physical_bits;
+    return r->base < limit && bytes <= limit-r->base &&
+        interval((uintptr_t)r->words, bytes);
+}
+
+static int
+in_arena(const struct amd64_kernel_root *r, uint64_t frame)
+{
+    return frame >= r->base && frame-r->base < r->pages*PAGE;
+}
+
+static const uint64_t *
+table(const struct amd64_kernel_root *r, uint64_t frame)
+{
+    if ((frame & (PAGE-1)) || !in_arena(r, frame)) return NULL;
+    return r->words + ((frame-r->base)/PAGE)*512;
+}
+
+static uint64_t
+frame_mask(const struct amd64_kernel_root *r)
+{
+    return ((UINT64_C(1)<<r->physical_bits)-1)&~(PAGE-1);
+}
+
+static unsigned
+effective(unsigned parent, uint64_t e)
+{
+    unsigned here = 0;
+    if (e&W) here |= AMD64_ROOT_WRITE;
+    if (!(e&NX)) here |= AMD64_ROOT_EXEC;
+    if (e&U) here |= AMD64_ROOT_USER;
+    return parent & here;
+}
+
+static int
+valid_leaf(const struct amd64_kernel_root *r, uint64_t e, uint64_t va,
+    unsigned prot)
+{
+    uint64_t mask = frame_mask(r), frame=e&mask;
+    return (e&P) && !(e&~(mask|LEAF_FLAGS)) && frame &&
+        !in_arena(r, frame) && !((e&W) && !(e&NX)) &&
+        !((e&U) && va>=LOW) &&
+        !(prot&AMD64_ROOT_USER && va>=LOW);
+}
+
+struct admission {
+    const struct amd64_kernel_root *r;
+    const struct amd64_kernel_root_span *spans;
+    size_t count;
+    unsigned char *seen;
+    size_t matched[AMD64_ROOT_MAX_SPANS];
+};
+
+/* Four bounded levels; seen prevents cycles AND cross-branch table aliases.
+ * No table is dereferenced unless within the trusted owned reservation. */
+static int
+admit_table(struct admission *a, uint64_t frame, unsigned depth,
+    uint64_t prefix, unsigned parent)
+{
+    const uint64_t *entries=table(a->r, frame);
+    if (!entries) return EFAULT;
+    size_t index=(size_t)((frame-a->r->base)/PAGE);
+    if (a->seen[index]) return EFAULT;
+    a->seen[index]=1;
+    uint64_t mask=frame_mask(a->r);
+    for (unsigned i=0;i<512;++i) {
+        uint64_t e=entries[i];
+        if (!e) continue;
+        uint64_t va=prefix|((uint64_t)i<<(39-9*depth));
+        if (depth==0 && i>=256) va|=UINT64_C(0xffff000000000000);
+        unsigned prot=effective(parent,e);
+        if (depth<3) {
+            if (!(e&P) || (e&~(mask|PARENT_FLAGS))) return EFAULT;
+            int status=admit_table(a,e&mask,depth+1,va,prot);
+            if (status!=OK) return status;
+        } else {
+            if (!valid_leaf(a->r,e,va,prot) ||
+                effective(AMD64_ROOT_WRITE|AMD64_ROOT_EXEC|AMD64_ROOT_USER,e)!=prot) return EFAULT;
+            size_t j;
+            for (j=0;j<a->count;++j) {
+                const struct amd64_kernel_root_span *s=&a->spans[j];
+                if (va<s->va || va-s->va>=s->bytes) continue;
+                if ((e&mask)!=s->phys+(va-s->va) || prot!=s->prot)
+                    return EFAULT;
+                ++a->matched[j];
+                break;
+            }
+            if (j==a->count) return EFAULT; /* hidden undeclared leaf */
+        }
+    }
+    return OK;
+}
+
+static int
+root_from_proc(const struct proc *p, struct amd64_kernel_root *r)
+{
+    if (!p || !proc_ptr_ok(p) || p->p_nr<0 || p->p_nr>=NR_PROCS ||
+        isemptyp(p)) return 0;
+    *r=(struct amd64_kernel_root){
+        .base=p->p_seg.p_cr3, .words=p->p_seg.p_cr3_v,
+        .pages=p->p_seg.p_cr3_pages, .physical_bits=p->p_seg.p_cr3_phys_bits
+    };
+    return geometry(r);
+}
+
+int
+amd64_kernel_admit_root(struct proc *p, const struct amd64_kernel_root *r,
+    const struct amd64_kernel_root_span *spans, size_t count,
+    unsigned char *seen, size_t seen_bytes)
+{
+#ifdef CONFIG_SMP
+    return ENOTSUP;
+#endif
+    if (!p || !proc_ptr_ok(p) || p->p_nr<0 || p->p_nr>=NR_PROCS ||
+        isemptyp(p) || !RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT) ||
+        p==get_cpulocal_var(ptproc) || p->p_seg.p_cr3 ||
+        p->p_seg.p_cr3_v || p->p_seg.p_cr3_pages || p->p_seg.p_cr3_phys_bits)
+        return EBUSY;
+    if (!geometry(r) || !spans || !count || count>AMD64_ROOT_MAX_SPANS ||
+        !seen || seen_bytes<r->pages ||
+        !interval((uintptr_t)seen,r->pages) ||
+        !interval((uintptr_t)spans,count*sizeof(*spans)) ||
+        overlap((uintptr_t)seen,r->pages,(uintptr_t)r->words,r->pages*PAGE) ||
+        overlap((uintptr_t)seen,r->pages,(uintptr_t)spans,count*sizeof(*spans)) ||
+        overlap((uintptr_t)seen,r->pages,(uintptr_t)r,sizeof(*r)) ||
+        overlap((uintptr_t)seen,r->pages,(uintptr_t)p,sizeof(*p)))
+        return EINVAL;
+    uint64_t limit=UINT64_C(1)<<r->physical_bits;
+    size_t total=0;
+    unsigned roles=0;
+    for (size_t i=0;i<count;++i) {
+        const struct amd64_kernel_root_span *s=&spans[i];
+        if (!s->va || !s->phys || ((s->va|s->phys|s->bytes)&(PAGE-1)) ||
+            !interval(s->va,s->bytes) || s->phys>=limit ||
+            s->bytes>limit-s->phys ||
+            overlap(s->phys,s->bytes,r->base,r->pages*PAGE) ||
+            s->bytes/PAGE>AMD64_ROOT_MAX_LEAVES-total ||
+            (s->prot&AMD64_ROOT_USER && s->va>=LOW))
+            return EINVAL;
+        switch (s->prot) {
+        case AMD64_ROOT_EXEC: roles|=1; break;
+        case AMD64_ROOT_WRITE: roles|=2; break;
+        case AMD64_ROOT_USER|AMD64_ROOT_EXEC: roles|=4; break;
+        case AMD64_ROOT_USER|AMD64_ROOT_WRITE: roles|=8; break;
+        case 0:
+        case AMD64_ROOT_USER: break;
+        default: return EINVAL;
+        }
+        total+=(size_t)(s->bytes/PAGE);
+        for (size_t j=0;j<i;++j)
+            if (overlap(s->va,s->bytes,spans[j].va,spans[j].bytes) ||
+                overlap(s->phys,s->bytes,spans[j].phys,spans[j].bytes))
+                return EINVAL;
+    }
+    if (roles!=15) return EINVAL;
+    for (size_t i=0;i<r->pages;++i) seen[i]=0;
+    struct admission a={ .r=r, .spans=spans, .count=count, .seen=seen };
+    int status=admit_table(&a,r->base,0,0,AMD64_ROOT_WRITE|AMD64_ROOT_EXEC|AMD64_ROOT_USER);
+    if (status!=OK) return status;
+    for (size_t i=0;i<count;++i)
+        if (a.matched[i]!=spans[i].bytes/PAGE) return EFAULT;
+    p->p_seg.p_cr3=r->base;
+    p->p_seg.p_cr3_v=r->words;
+    p->p_seg.p_cr3_pages=r->pages;
+    p->p_seg.p_cr3_phys_bits=r->physical_bits;
+    return OK;
+}
+
+/* Return full native leaf address plus effective permission bits.
+ * No raw VM virtual pointer or 32-bit physical/entry narrowing. */
+int
+vm_lookup(const struct proc *proc, vir_bytes va, phys_bytes *physical,
+    uint64_t *ptent)
+{
+    struct amd64_kernel_root r;
+    if (!physical || !va || va>=LOW || !root_from_proc(proc,&r))
+        return EFAULT;
+    uint64_t frame=r.base, mask=frame_mask(&r), entry=0, visited[4];
+    unsigned prot=AMD64_ROOT_WRITE|AMD64_ROOT_EXEC|AMD64_ROOT_USER;
+    for (unsigned depth=0;depth<4;++depth) {
+        const uint64_t *entries=table(&r,frame);
+        if (!entries) return EFAULT;
+        for (unsigned i=0;i<depth;++i)
+            if (visited[i]==frame) return EFAULT;
+        visited[depth]=frame;
+        entry=entries[(va>>(39-9*depth))&511];
+        if (!(entry&P)) return EFAULT;
+        prot=effective(prot,entry);
+        if (depth<3) {
+            if (entry&~(mask|PARENT_FLAGS)) return EFAULT;
+            frame=entry&mask;
+        }
+    }
+    if (!valid_leaf(&r,entry,va,prot) || !(prot&AMD64_ROOT_USER)) return EFAULT;
+    uint64_t result=(entry&mask)+(va&(PAGE-1));
+    if (!(prot&AMD64_ROOT_WRITE)) entry&=~W;
+    if (!(prot&AMD64_ROOT_EXEC)) entry|=NX;
+    *physical=result;
+    if (ptent) *ptent=entry;
+    return OK;
+}
+
+size_t
+vm_lookup_range(const struct proc *proc, vir_bytes va, phys_bytes *out,
+    size_t bytes)
+{
+    if (!bytes || !va || va>=LOW || bytes>LOW-va) return 0;
+    phys_bytes first, next;
+    if (vm_lookup(proc,va,&first,NULL)!=OK) return 0;
+    size_t len=(size_t)(PAGE-(va&(PAGE-1)));
+    if (len>bytes) len=bytes;
+    while (len<bytes) {
+        if (vm_lookup(proc,va+len,&next,NULL)!=OK || next!=first+len)
+            break;
+        size_t remain=bytes-len;
+        len+=remain<PAGE?remain:(size_t)PAGE;
+    }
+    if (out) *out=first;
+    return len;
+}
+
+int
+vm_contiguous(const struct proc *p, vir_bytes va, size_t bytes)
+{
+    return bytes && vm_lookup_range(p,va,NULL,bytes)==bytes;
+}
+
+phys_bytes
+umap_virtual(struct proc *p, int seg, vir_bytes va, vir_bytes bytes)
+{
+    (void)seg;
+    phys_bytes phys;
+    if (!bytes) return vm_lookup(p,va,&phys,NULL)==OK?phys:0;
+    return vm_lookup_range(p,va,&phys,bytes)==bytes?phys:0;
+}
+
+int
+amd64_kernel_vm_flush_request(const struct proc *p, const struct proc *current,
+    struct amd64_native_cr3_request *out)
+{
+#ifdef CONFIG_SMP
+    return ENOTSUP;
+#endif
+    struct amd64_kernel_root r;
+    if (!out || !p || p!=current) return EBUSY;
+    if (!root_from_proc(p,&r)) return EFAULT;
+    *out=(struct amd64_native_cr3_request){
+        .previous=r.base,.next=r.base,.arena_base=r.base,
+        .arena_end=r.base+r.pages*PAGE,.physical_bits=r.physical_bits
+    };
+    return OK;
+}

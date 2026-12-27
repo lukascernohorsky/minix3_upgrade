@@ -46,10 +46,14 @@ arch_proc_init(struct proc *rp, vir_bytes ip, vir_bytes sp, vir_bytes ps,
      * crt0.S passes RBX as ps_strings and RDX as the loader cleanup hook. */
     phys_bytes root = rp->p_seg.p_cr3;
     uint64_t *mapping = rp->p_seg.p_cr3_v;
+    size_t pages = rp->p_seg.p_cr3_pages;
+    unsigned phys_bits = rp->p_seg.p_cr3_phys_bits;
     /* Live update can swap the original slot images. */
     reset_frame(rp, rp->p_seg.fpu_state);
     rp->p_seg.p_cr3 = root;
     rp->p_seg.p_cr3_v = mapping;
+    rp->p_seg.p_cr3_pages = pages;
+    rp->p_seg.p_cr3_phys_bits = phys_bits;
     rp->p_reg.pc = ip;
     rp->p_reg.sp = sp;
     rp->p_reg.bx = ps;

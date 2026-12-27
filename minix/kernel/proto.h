@@ -232,8 +232,13 @@ int arch_do_vmctl(message *m_ptr, struct proc *p);
 int vm_contiguous(const struct proc *targetproc, vir_bytes vir_buf,
 	size_t count);
 void proc_stacktrace(struct proc *proc);
+#if defined(__x86_64__) && defined(__LP64__)
+int vm_lookup(const struct proc *proc, vir_bytes virtual, phys_bytes
+    *result, uint64_t *ptent);
+#else
 int vm_lookup(const struct proc *proc, vir_bytes virtual, phys_bytes
 	*result, u32_t *ptent);
+#endif
 size_t vm_lookup_range(const struct proc *proc,
        vir_bytes vir_addr, phys_bytes *phys_addr, size_t bytes);
 void arch_do_syscall(struct proc *proc);
