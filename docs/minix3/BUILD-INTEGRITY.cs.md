@@ -789,3 +789,34 @@ do jádra, trvalé privátní mapování tabulek jádra při změně kořene,
 nativní vstup/linker, aktivní dispatcher/předání vlastnictví VMCTL a
 bezpečné uvolnění. Plné linkování jádra a aktivace služeb zůstávají
 zablokované.
+
+### Nativní vstup do AMD64 kernelu (vývoj)
+
+Nativní graf objektů nyní obsahuje `amd64_native_kernel_entry` a
+`amd64_kernel_pre_entry`. Soukromé verzované předávací rozhraní obsahuje
+normalizovanou mapu firmwaru, přesné pořadí a rozsahy modulů služeb, vlastněnou
+oblast aktivních tabulek, manifest mapování kernelu a návrh rezervace a aliasu
+pro první VM. Nejde o strukturu Multiboot ani o vstup z uživatelského prostoru.
+Budoucí nativní zavaděč musí po ukončení služeb firmwaru předat tyto důvěryhodné
+již mapované objekty; samostatný monitorovací payload QEMU jím není.
+
+Skutečný vstup ověří zarovnání zásobníku SysV, příznaky přerušení a směru,
+a zavolá přípravu inicializace. Ta kontroluje omezené záznamy, vyloučení
+obsazené fyzické paměti, aktuální CR3, konkrétní mapování kernelu, trvalý stav a
+zásobník alespoň 64 KiB, identitu modulu podle skutečného pořadí služby VM a
+alias první VM. Normalizuje volnou mapu `kinfo`, zapíše parametry AMD64 bez
+opakovaných klíčů a jednorázově nastaví kontext VM před voláním skutečného
+`kmain`. Neměnný předávací záznam je oddělen od zapisovatelného stavu kernelu.
+Plánovač vyloučí všechny deklarované obsazené rozsahy a aktivní kořenové tabulky;
+`arch_boot_proc` poté rezervuje a načte nativní obraz VM.
+
+`test_x86_initial_vm_boot.sh` kontroluje oba profily IPC včetně chybných verzí
+rozhraní, zásobníku/příznaků, oprávnění a fyzického aliasu modulu, duplicitních
+parametrů, obsazené rezervace a opakovaného vstupu. Hostitelská zkouška nahrazuje
+pouze privilegovaný přístup CR3, vykonává skutečnou přípravu vstupu, plánovač,
+zavaděč ELF64 a `arch_boot_proc`; zábrany plánování zůstávají aktivní.
+`test_amd64_kernel_core.sh` relokačně spojuje skutečný `kmain` a vstupní symboly.
+Úplné linkování je stále zakázáno. Zbývá implementovat předání z firmwarového
+zavaděče, linker rozložení kernelu, trvalé mapování tabulek mezi změnami CR3
+a aktivní propojení plánovače a VMCTL. Nejde o potvrzený fyzický boot ani spuštění
+první uživatelské služby.

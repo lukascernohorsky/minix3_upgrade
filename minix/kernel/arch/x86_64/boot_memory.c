@@ -58,7 +58,7 @@ amd64_boot_memory_plan(const struct amd64_bootstrap_inventory *inventory,
     struct amd64_boot_memory_plan *result)
 {
     struct amd64_boot_reservation blocked[RES_CAP];
-    struct amd64_boot_memory_plan p = {0};
+    struct amd64_boot_memory_plan p = { .map_count = 0 };
     size_t n = 0;
     uint64_t previous_end = 0, total = 0, low = 0;
 

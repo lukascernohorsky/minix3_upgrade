@@ -891,3 +891,37 @@ pre-entry provider of the trusted context and a persistent kernel-private
 table alias across root switches, native kernel entry/linker, active
 dispatcher/VMCTL ownership transfer and safe release still remain
 required; the full kernel link and service activation stay gated.
+
+### Native AMD64 pre-entry boundary (development)
+
+The native object graph now includes `amd64_native_kernel_entry` and
+`amd64_kernel_pre_entry`. The private versioned native handoff contains the
+normalized firmware inventory, exact ordered service module extents, owned
+active table arena and supervisor mapping manifest, and an initial-VM
+reservation/alias proposal. It is not a Multiboot wire structure and is not
+accepted from user space. A future native firmware loader must supply these
+trusted, already mapped objects after exiting firmware services; the existing
+standalone QEMU monitoring payload is not that loader.
+
+The actual entry verifies SysV stack alignment and interrupts/direction flag,
+then calls the pre-entry producer. The producer validates bounded records,
+physical ownership exclusions, current CR3, exact supervisor mappings, a pinned
+64 KiB minimum stack and persistent state, module identity from the real VM
+service ordinal, and the initial VM alias. It normalizes the actual `kinfo`
+free map, sets AMD64 boot parameters without duplicate keys, and calls the
+one-shot kernel VM configuration before invoking the real `kmain`. State remains
+resident and read-only handoff records cannot overlap mutable kernel state.
+The normalized memory planner excludes all declared occupied spans and active
+root frames; only then does `arch_boot_proc` reserve and load the native VM image.
+
+`test_x86_initial_vm_boot.sh` checks both IPC profiles, including malformed
+handoff versions, invalid entry stack/flags, wrong permissions/physical module
+alias, ambiguous parameters, occupied allocation and repeated entry. The
+ordinary host fixture wraps only the privileged CR3 primitive; it executes the
+actual pre-entry, normalized memory planner, native ELF64 loader and
+`arch_boot_proc`, retaining all scheduling inhibits. `test_amd64_kernel_core.sh`
+relocatable-links the real `kmain` and entry symbols. The architecture graph still
+refuses a full link. Firmware loader production of this ABI, a native kernel
+linker layout, persistent table mappings across root switches and active
+scheduler/VMCTL integration remain required. No native physical boot or first
+user-mode service execution is claimed.

@@ -142,18 +142,22 @@ for arch in $arches; do
         grep -F "Native AMD64 kernel full link is not qualified" "$work/kernel-gate" >/dev/null
         query minix/kernel MINIX_AMD64_NATIVE_OBJECTS_ONLY=yes -V '${SRCS}' > "$work/kernel-sources"
         mkdir "$work/kernel-native-object"
-        for unit in process pc boot_memory boot_memory_publish native_cr3 native_vm_lookup arch_do_vmctl boot_vm boot_stack; do
+        for unit in process pc boot_memory boot_memory_publish native_cr3 native_vm_lookup arch_do_vmctl boot_vm boot_stack native_pre_entry; do
             awk -v file="$unit.c" '{for (i=1;i<=NF;i++) if ($i==file) n++} END{exit n!=1}' "$work/kernel-sources"
             MAKEOBJDIR="$work/kernel-native-object" query minix/kernel MINIX_AMD64_NATIVE_OBJECTS_ONLY=yes -n "$unit.o" > "$work/kernel-command"
             grep -F "$root/minix/kernel/arch/x86_64/$unit.c" "$work/kernel-command" >/dev/null
+            grep -F -- "-mno-red-zone" "$work/kernel-command" >/dev/null
         done
+        awk '{for (i=1;i<=NF;i++) if ($i=="native_entry.S") n++} END{exit n!=1}' "$work/kernel-sources"
+        MAKEOBJDIR="$work/kernel-native-object" query minix/kernel MINIX_AMD64_NATIVE_OBJECTS_ONLY=yes -n native_entry.o > "$work/kernel-command"
+        grep -F "$root/minix/kernel/arch/x86_64/native_entry.S" "$work/kernel-command" >/dev/null
         for unit in pt64_core pt64_vm_range pt64_vm_arena pt64_vm_boot_image; do
             awk -v file="$unit.c" '{for (i=1;i<=NF;i++) if ($i==file) n++} END{exit n!=1}' "$work/kernel-sources"
             MAKEOBJDIR="$work/kernel-native-object" query minix/kernel MINIX_AMD64_NATIVE_OBJECTS_ONLY=yes -n "$unit.o" > "$work/kernel-command"
             grep -F "$root/minix/servers/vm/arch/x86_64/$unit.c" "$work/kernel-command" >/dev/null
         done
         echo "PASS: AMD64 actual kernel object graph and fail-closed full-link gate"
-        echo "NOT QUALIFIED: AMD64 kernel full link, entry and active MMU not implemented"
+        echo "NOT QUALIFIED: AMD64 kernel full link, firmware entry producer and active MMU not qualified"
     elif [ -f "minix/kernel/arch/$arch/Makefile.inc" ]; then
         check_link minix/kernel kernel
         script=$(query minix/kernel -V '${LINKERSCRIPT}')

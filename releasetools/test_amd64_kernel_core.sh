@@ -18,7 +18,7 @@ compile() {
 # The four pending ABI units remain visible in the unresolved inventory.
 calls=$(sed -n '/^\.if/q; s/^[[:space:]]*\(do_[a-z_]*\)\.c.*/system\/\1/p' minix/kernel/system/Makefile.inc)
 for unit in main table cpulocals interrupt clock arch/x86_64/pc arch/x86_64/process \
-    arch/x86_64/native_vm_lookup arch/x86_64/arch_do_vmctl arch/x86_64/native_cr3 arch/x86_64/boot_vm arch/x86_64/boot_stack \
+    arch/x86_64/native_vm_lookup arch/x86_64/arch_do_vmctl arch/x86_64/native_cr3 arch/x86_64/boot_vm arch/x86_64/boot_stack arch/x86_64/boot_memory arch/x86_64/boot_memory_publish arch/x86_64/native_pre_entry \
     proc system utility usermapped_data profile system/do_sprofile $calls; do
     case "$unit" in
         system/do_trace|system/do_mcontext|system/do_sigsend|system/do_sigreturn)
@@ -34,13 +34,21 @@ for unit in pt64_core pt64_vm_range pt64_vm_arena pt64_vm_boot_image; do
     compile "minix/servers/vm/arch/x86_64/$unit.c" "$work/$unit.o"
     echo "PASS: AMD64 kernel shared $unit.o"
 done
+compile "$arch/native_entry.S" "$work/native_entry.o"
+echo "PASS: AMD64 kernel native_entry.o"
 compile minix/lib/libexec/exec_elf.c "$work/exec_elf.o"
 echo "PASS: AMD64 kernel shared exec_elf.o"
 test "$failed" = 0
 ld -m elf_x86_64 -r "$work"/*.o -o "$work/core.rel"
-nm -u "$work/core.rel"
-if nm -u "$work/core.rel" | grep -Eq " (arch_do_vmctl|arch_boot_proc|vm_lookup|vm_lookup_range|umap_virtual|minix_amd64_cr3_switch|pt64_vm_load_boot_module|minix_stack_build_at|libexec_native_prepare_image)$"; then exit 1; fi
+nm -u "$work/core.rel" > "$work/core-imports"
+cat "$work/core-imports"
+if grep -Eq " (amd64_kernel_pre_entry|__k_unpaged_kmain|arch_do_vmctl|arch_boot_proc|vm_lookup|vm_lookup_range|umap_virtual|minix_amd64_cr3_switch|pt64_vm_load_boot_module|minix_stack_build_at|libexec_native_prepare_image)$" "$work/core-imports"; then exit 1; fi
 nm --defined-only "$work/core.rel" | grep -E ' T (__k_unpaged_)?kmain$'
+nm --defined-only "$work/core.rel" > "$work/core-symbols"
+for symbol in amd64_native_kernel_entry amd64_kernel_pre_entry amd64_kernel_boot_vm_configure arch_boot_proc; do
+    test "$(grep -Ec "[[:space:]]T[[:space:]]+$symbol$" "$work/core-symbols")" -eq 1
+done
+echo "PASS: actual ELF64 relocatable kernel entry, pre-entry, initial VM configuration and core symbols resolved"
 compile minix/lib/libsys/cpuavg.c "$work/cpuavg.o"
 compile releasetools/amd64_proc_init.c "$work/test.o"
 cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue "$work/do_exec.o" "$work/do_fork.o" "$work/cpuavg.o" "$work/test.o" "$work/proc.o" "$work/table.o" "$work/cpulocals.o" "$work/process.o" "$work/do_vmctl.o" "$work/system.o" "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" -o "$work/check"
