@@ -1586,3 +1586,27 @@ po přepnutí. Vyžadováno zůstává šest markerů včetně OWNED MEMORY CPU 
 PREPARED, PRIVATE PAGE TABLES ACTIVE, TSS ACTIVE a TSS INTERRUPT RETURN.
 Lokální nativní ELF má nyní 3928 bajtů a původní je bajtově totožný;
 oba kompletní build-only profily prošly po 21 kontrolách. Běh čeká.
+
+### Izolovaný nativní profil CPL3
+
+Samostatný profil `--build-native-user` / `--qemu-native-user`
+rezervuje dvě supervisor RX stránky pro vlastní testovací jádro a tři
+další stránky za tabulkami stránek: neměnný uživatelský kód RX,
+uživatelský zásobník RW/NX a oddělený supervisor zásobník přerušení
+RW/NX. Původní jednostránkové legacy a native-TSS payloady zůstávají
+stejné. Nový profil kontroluje vlastnictví rozsahů, rozpočet
+čtyřúrovňového stránkování a všechny listy; pouze dvě uživatelské
+stránky mají U/S a příslušné nadřazené položky. Hostitelská kontrola
+ověřuje i negativní případ odebrání U/S v nadřazené tabulce a překročení
+hranic 2 MiB, 1 GiB a 512 GiB.
+
+Dvě brány softwarového přerušení s DPL3 obsluhují krátký neměnný
+relokovatelný testovací kód. Přechod do CPL3 používá IRETQ, test
+zapisuje a čte vlastní zásobník, na samostatném TSS RSP0 zásobníku
+kontroluje uložené CPL3 selektory, RIP, RSP a příznaky. První přerušení
+se vrací přes IRETQ do CPL3, druhé kontrolovaně obnoví původní volání
+z CPL0. Pouze přesně seřazená závěrečná značka
+`CPL3 TSS STACK AND IRETQ RETURN` znamená skutečný úspěch v hostu QEMU.
+Lokální sestavení a hostitelské kontroly nejsou důkazem běhového
+přechodu. Nejde o obecné syscall rozhraní ani úplný boot kernelu,
+VM/IPC a uživatelských služeb MINIXu.

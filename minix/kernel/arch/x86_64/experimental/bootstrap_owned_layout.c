@@ -7,9 +7,9 @@ amd64_bootstrap_owned_layout(uint64_t code, uint64_t data,
 {
     const uint64_t page = AMD64_BOOTSTRAP_PAGE_SIZE;
     const uint64_t bytes = AMD64_BOOTSTRAP_DATA_PAGES * page;
-    if (!layout || !amd64_paging_low_page_range(code, page) ||
+    if (!layout || !amd64_paging_low_page_range(code, AMD64_BOOTSTRAP_CODE_PAGES * page) ||
         !amd64_paging_low_page_range(data, bytes) ||
-        (code < data + bytes && data < code + page))
+        (code < data + bytes && data < code + AMD64_BOOTSTRAP_CODE_PAGES * page))
         return -1;
 
     layout->map_base = data + page;

@@ -32,6 +32,12 @@ add_page(struct smoke_tables *tables, uint64_t address, uint64_t leaf)
                 return -1;
             ++tables->used;
         }
+#ifdef MINIX_NATIVE_USER_SMOKE
+        /* Parent U/S is required for a user leaf; supervisor leaves remain
+         * supervisor-only even in a shared upper-level subtree. */
+        if (leaf & AMD64_BOOTSTRAP_PTE_USER)
+            *slot |= AMD64_BOOTSTRAP_PTE_USER;
+#endif
         table = owned_table(tables, *slot);
         if (!table)
             return -1;
@@ -69,14 +75,29 @@ smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data
     /* Verify every constructed leaf through the same bounded walker.
      * add_page rejects overwriting an existing leaf, so later additions
      * cannot replace any previously verified leaf. */
+#ifdef MINIX_NATIVE_USER_SMOKE
+    for (uint64_t page = 0; page < SMOKE_CODE_PAGES + SMOKE_DATA_PAGES; ++page) {
+        uint64_t address = page < SMOKE_CODE_PAGES ? code + page * SMOKE_PAGE_SIZE :
+            data + (page - SMOKE_CODE_PAGES) * SMOKE_PAGE_SIZE;
+#else
     for (uint64_t page = 0; page <= SMOKE_DATA_PAGES; ++page) {
         uint64_t address = page ? data + (page - 1) * SMOKE_PAGE_SIZE : code;
+#endif
         uint64_t expected = amd64_bootstrap_owned_leaf(&layout, code, data, address);
 #if defined(MINIX_NATIVE_TSS_SMOKE) || defined(SMOKE_PAGING_TEST_BOTH)
         /* LTR sets the busy bit in the GDT in memory. The native GDT/TSS
          * CPU page alone must be writable and NX, still supervisor-only.
          * IDT, firmware map and page-table pages stay read-only. */
         if (cpu_permissions == SMOKE_CPU_NATIVE_TSS_RW && address == layout.cpu_base)
+            expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX);
+#endif
+#ifdef MINIX_NATIVE_USER_SMOKE
+        /* Three distinct extra pages, not page-table storage. */
+        if (address == layout.data_end - 3 * SMOKE_PAGE_SIZE)
+            expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RX) | AMD64_BOOTSTRAP_PTE_USER;
+        else if (address == layout.data_end - 2 * SMOKE_PAGE_SIZE)
+            expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX) | AMD64_BOOTSTRAP_PTE_USER;
+        else if (address == layout.data_end - SMOKE_PAGE_SIZE)
             expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX);
 #endif
         if (!expected || add_page(tables, address, expected) != 0 ||

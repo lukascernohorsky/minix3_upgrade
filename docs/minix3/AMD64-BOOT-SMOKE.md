@@ -1683,3 +1683,27 @@ Six native markers remain required, including OWNED MEMORY CPU TSS
 PREPARED, PRIVATE PAGE TABLES ACTIVE, TSS ACTIVE and TSS INTERRUPT RETURN.
 Actual local native ELF is now 3928 bytes and legacy remains byte-identical.
 Both complete build-only profiles passed 21 checks; runtime still pending.
+
+### Isolated native CPL3 profile
+
+The separate `--build-native-user` / `--qemu-native-user` profile
+allocates two supervisor RX pages for its independent kernel fixture and
+three additional owned pages after the page-table allocation: immutable
+user RX code, a user RW/NX stack, and a dedicated supervisor RW/NX
+interrupt stack. The original one-page legacy and native-TSS payloads
+remain unchanged. The new profile verifies exact owned ranges, bounded
+four-level page budget and every leaf; only the two user leaves have
+U/S permission, with the necessary parent entries. The host fixture
+also removes an ancestor U/S bit as a negative control and checks code
+ranges spanning 2 MiB, 1 GiB and 512 GiB boundaries.
+
+It installs two DPL3 software interrupt gates, copies only a bounded
+position-independent immutable test body, and enters CPL3 with IRETQ.
+The test writes/reads its own stack, validates the saved CPL3 selectors,
+RIP, RSP and flags on the dedicated TSS RSP0 stack, returns to CPL3
+through IRETQ, then returns to the original CPL0 test call frame through
+the second checked vector. Only the exact ordered final marker
+`CPL3 TSS STACK AND IRETQ RETURN` counts as real guest success.
+The local build and host checks do not prove this runtime transition;
+the QEMU workflow must succeed. This is neither a general syscall
+entry nor a complete native MINIX kernel/VM/IPC or userland boot.

@@ -10,7 +10,9 @@ case "$mode" in
     --build-only|--qemu|--qemu-matrix) ;;
     --build-native-tss) variant=native-tss; mode=--build-only ;;
     --qemu-native-tss) variant=native-tss; mode=--qemu ;;
-    *) echo "usage: $0 [--build-only|--qemu|--qemu-matrix|--build-native-tss|--qemu-native-tss]" >&2; exit 2 ;;
+    --build-native-user) variant=native-user; mode=--build-only ;;
+    --qemu-native-user) variant=native-user; mode=--qemu ;;
+    *) echo "usage: $0 [--build-only|--qemu|--qemu-matrix|--build-native-tss|--qemu-native-tss|--build-native-user|--qemu-native-user]" >&2; exit 2 ;;
 esac
 [ "$#" -le 1 ] || exit 2
 work=$(mktemp -d)
@@ -30,7 +32,17 @@ cleanup()
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-if [ "$variant" = native-tss ]; then
+if [ "$variant" = native-user ]; then
+    cat > "$work/expected-markers" <<'EOF'
+MINIX AMD64 EFI SMOKE: ENTRY
+MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
+MINIX AMD64 ELF64 PAYLOAD: CPL3 TSS PREPARED
+MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
+MINIX AMD64 ELF64 PAYLOAD: TSS ACTIVE
+MINIX AMD64 ELF64 PAYLOAD: TSS INTERRUPT RETURN
+MINIX AMD64 ELF64 PAYLOAD: CPL3 TSS STACK AND IRETQ RETURN
+EOF
+elif [ "$variant" = native-tss ]; then
     cat > "$work/expected-markers" <<'EOF'
 MINIX AMD64 EFI SMOKE: ENTRY
 MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
@@ -89,6 +101,8 @@ compile()
 }
 if [ "$variant" = native-tss ]; then
     sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh --native-tss "$work"
+elif [ "$variant" = native-user ]; then
+    sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh --native-user "$work"
 else
     sh minix/kernel/arch/x86_64/experimental/build_bootstrap.sh "$work"
 fi
@@ -157,10 +171,24 @@ ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
     minix/kernel/arch/x86_64/experimental/bootstrap_owned_leaf.c \
     releasetools/amd64_boot_smoke/private_paging_test.c -o "$work/pt-test"
 "$work/pt-test"
+if [ "$variant" = native-user ]; then
+    ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+        -I minix/kernel/arch/x86_64/include -DMINIX_NATIVE_TSS_SMOKE -DMINIX_NATIVE_USER_SMOKE \
+        releasetools/amd64_boot_smoke/private_paging.c \
+        minix/kernel/arch/x86_64/experimental/bootstrap_owned_layout.c \
+        minix/kernel/arch/x86_64/experimental/paging_budget.c \
+        minix/kernel/arch/x86_64/experimental/paging_entry.c \
+        minix/kernel/arch/x86_64/experimental/bootstrap_owned_leaf.c \
+        releasetools/amd64_boot_smoke/user_paging_test.c -o "$work/user-paging-test"
+    "$work/user-paging-test"
+    set -- -DMINIX_NATIVE_USER_SMOKE
+else
+    set --
+fi
 ${CC:-cc} -m64 -c -x assembler-with-cpp "-DPAYLOAD_FILE=\"$work/payload.elf\"" \
     releasetools/amd64_boot_smoke/embed.S -o "$work/embed.o"
 ${CC:-cc} -m64 -c releasetools/amd64_boot_smoke/handoff.S -o "$work/handoff.o"
-compile -fshort-wchar -DGNU_EFI_USE_MS_ABI \
+compile "$@" -fshort-wchar -DGNU_EFI_USE_MS_ABI \
     -I sys/external/bsd/gnu-efi/dist/inc \
     -c releasetools/amd64_boot_smoke/entry.c -o "$work/entry.o"
 ${LD:-ld} -m elf_x86_64 -e efi_main -nostdlib --fatal-warnings \
@@ -227,7 +255,7 @@ run_case()
     # an independent temporary EFI volume and copied OVMF variable store.
     # Run sequentially with one vCPU and TCG, without requiring KVM.
     set --
-    if [ "$variant" = native-tss ]; then
+    if [ "$variant" != legacy ]; then
         set -- -d int,cpu_reset -D "$case_dir/cpu.log"
     fi
     "$qemu" -machine "$machine,accel=tcg" -cpu qemu64 -smp 1 -m "$memory" \
@@ -251,7 +279,7 @@ run_case()
     done
     stop_qemu
     cat "$case_dir/qemu.log" >&2
-    if [ "$variant" = native-tss ] && [ -f "$case_dir/cpu.log" ]; then
+    if [ "$variant" != legacy ] && [ -f "$case_dir/cpu.log" ]; then
         echo "Last virtual CPU exception/reset diagnostics:" >&2
         tail -100 "$case_dir/cpu.log" >&2
     fi

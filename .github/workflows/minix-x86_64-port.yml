@@ -91,3 +91,6 @@ jobs:
       - name: Activate native AMD64 GDT IDT and TSS in a fresh isolated EFI guest
         shell: sh
         run: sh releasetools/test_amd64_efi_smoke.sh --qemu-native-tss
+      - name: Prove CPL3 entry, TSS RSP0 stack switch and IRETQ in an isolated EFI guest
+        shell: sh
+        run: sh releasetools/test_amd64_efi_smoke.sh --qemu-native-user

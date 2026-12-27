@@ -72,30 +72,34 @@ execute_payload(EFI_HANDLE image_handle, EFI_BOOT_SERVICES *bs)
         ph.p_vaddr != SMOKE_VADDR || ph.p_paddr != SMOKE_VADDR ||
         ph.p_align != SMOKE_PAGE_SIZE || ph.p_offset != SMOKE_PAGE_SIZE ||
         ph.p_filesz == 0 || ph.p_filesz != ph.p_memsz ||
-        ph.p_filesz > SMOKE_PAGE_SIZE || ph.p_offset > size ||
+        ph.p_filesz > SMOKE_CODE_BYTES || ph.p_offset > size ||
         ph.p_filesz > size - ph.p_offset || eh.e_entry < ph.p_vaddr ||
         eh.e_entry - ph.p_vaddr >= ph.p_filesz)
         return EFI_LOAD_ERROR;
 
-    status = bs->AllocatePages(AllocateAnyPages, EfiLoaderCode, 1, &addr);
+    status = bs->AllocatePages(AllocateAnyPages, EfiLoaderCode, SMOKE_CODE_PAGES, &addr);
     if (EFI_ERROR(status))
         return status;
-    if (!addr || addr > UINTPTR_MAX - SMOKE_PAGE_SIZE ||
+    if (!addr || addr > UINTPTR_MAX - SMOKE_CODE_BYTES ||
         (addr & (SMOKE_PAGE_SIZE - 1)) != 0) {
-        bs->FreePages(addr, 1);
+        bs->FreePages(addr, SMOKE_CODE_PAGES);
         return EFI_LOAD_ERROR;
     }
+#ifdef MINIX_NATIVE_USER_SMOKE
+    for (size_t i = 0; i < SMOKE_CODE_BYTES; ++i)
+        ((volatile unsigned char *)(uintptr_t)addr)[i] = 0;
+#endif
     copy_bytes((void *)(uintptr_t)addr, image + ph.p_offset, (size_t)ph.p_filesz);
 
     status = bs->AllocatePages(AllocateAnyPages, EfiLoaderData, SMOKE_DATA_PAGES, &data);
     if (EFI_ERROR(status)) {
-        bs->FreePages(addr, 1);
+        bs->FreePages(addr, SMOKE_CODE_PAGES);
         return status;
     }
     if (!data || data > UINT64_MAX - SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE ||
         (data & (SMOKE_PAGE_SIZE - 1)) != 0) {
         bs->FreePages(data, SMOKE_DATA_PAGES);
-        bs->FreePages(addr, 1);
+        bs->FreePages(addr, SMOKE_CODE_PAGES);
         return EFI_LOAD_ERROR;
     }
     info = (void *)(uintptr_t)data;
@@ -121,7 +125,7 @@ execute_payload(EFI_HANDLE image_handle, EFI_BOOT_SERVICES *bs)
             if (attempt != 0)
                 halt();
             bs->FreePages(data, SMOKE_DATA_PAGES);
-            bs->FreePages(addr, 1);
+            bs->FreePages(addr, SMOKE_CODE_PAGES);
             return EFI_LOAD_ERROR;
         }
         info->map_size = map_size;

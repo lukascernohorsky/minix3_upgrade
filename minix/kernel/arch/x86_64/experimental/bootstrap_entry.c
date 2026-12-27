@@ -8,6 +8,9 @@
 #include "cpu_tables.h"
 #ifdef MINIX_NATIVE_TSS_SMOKE
 #include "native_cpu_tables.h"
+#ifdef MINIX_NATIVE_USER_SMOKE
+#include "user_entry.h"
+#endif
 #include <string.h>
 #endif
 #include "bootstrap_entry_abi.h"
@@ -87,7 +90,11 @@ exercise_cpu_tables(uint64_t area)
 
 #else
 static int
-prepare_native_cpu_tables(uint64_t area)
+prepare_native_cpu_tables(uint64_t area
+#ifdef MINIX_NATIVE_USER_SMOKE
+    , uint64_t irq_top
+#endif
+)
 {
     _Static_assert(sizeof(struct amd64_native_gdt) <= 64, "GDT fits before TSS");
     _Static_assert(64 + sizeof(struct amd64_native_tss) <= SMOKE_PAGE_SIZE, "TSS fits in CPU page");
@@ -98,15 +105,36 @@ prepare_native_cpu_tables(uint64_t area)
     uint64_t ist[AMD64_NATIVE_IST_ENTRIES];
     memset(ist, 0, sizeof(ist));
     memset(idt, 0, SMOKE_PAGE_SIZE);
-    if (minix_amd64_native_cpu_tables(gdt, tss, (uintptr_t)tss, area, ist) != 0 ||
+    if (minix_amd64_native_cpu_tables(gdt, tss, (uintptr_t)tss,
+#ifdef MINIX_NATIVE_USER_SMOKE
+        irq_top,
+#else
+        area,
+#endif
+        ist) != 0 ||
         minix_amd64_native_interrupt_gate(&idt[SMOKE_LOCAL_VECTOR],
-            (uintptr_t)&smoke_local_interrupt, 0, 0, 0) != 0)
+            (uintptr_t)&smoke_local_interrupt, 0, 0, 0) != 0
+#ifdef MINIX_NATIVE_USER_SMOKE
+        || minix_amd64_native_interrupt_gate(&idt[SMOKE_USER_VECTOR_FIRST],
+            (uintptr_t)&smoke_user_first, 0, 3, 0) != 0
+        || minix_amd64_native_interrupt_gate(&idt[SMOKE_USER_VECTOR_SECOND],
+            (uintptr_t)&smoke_user_second, 0, 3, 0) != 0
+#endif
+        )
         return -1;
+#ifdef MINIX_NATIVE_USER_SMOKE
+    return serial_marker("CPL3 TSS PREPARED");
+#else
     return serial_marker("OWNED MEMORY CPU TSS PREPARED");
+#endif
 }
 
 static int
-exercise_cpu_tables(uint64_t area)
+exercise_cpu_tables(uint64_t area
+#ifdef MINIX_NATIVE_USER_SMOKE
+    , uint64_t irq_top
+#endif
+)
 {
     struct amd64_native_gdt *gdt = (void *)(uintptr_t)area;
     struct amd64_native_tss *tss = (void *)(uintptr_t)(area + 64);
@@ -126,7 +154,12 @@ exercise_cpu_tables(uint64_t area)
         return -1;
     if (
         ((volatile struct amd64_native_gdt *)gdt)->tss.low.access != 0x8b ||
-        ((volatile struct amd64_native_tss *)tss)->rsp[0] != area ||
+        ((volatile struct amd64_native_tss *)tss)->rsp[0] !=
+#ifdef MINIX_NATIVE_USER_SMOKE
+        irq_top ||
+#else
+        area ||
+#endif
         ((volatile struct amd64_native_tss *)tss)->iomap_base != sizeof(*tss))
         return -1;
     __asm__ volatile("mov %%cs,%0" : "=r"(cs));
@@ -159,7 +192,7 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
      * count before reading the known owned map. Keep that validation in
      * one place; region_count implies a nonempty conventional inventory. */
     if (amd64_bootstrap_inventory((const void *)(uintptr_t)info->map_addr,
-        info->map_size, info->descriptor_size, info->code_base, SMOKE_PAGE_SIZE,
+        info->map_size, info->descriptor_size, info->code_base, SMOKE_CODE_BYTES,
         info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE, &inventory) != 0 ||
         !inventory.region_count)
         halt();
@@ -181,7 +214,7 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
 #endif
     struct amd64_bootstrap_cpu_features cpu;
     if (amd64_bootstrap_cpu_probe(&cpu) != 0 ||
-        !amd64_bootstrap_cpu_range(&cpu, info->code_base, SMOKE_PAGE_SIZE) ||
+        !amd64_bootstrap_cpu_range(&cpu, info->code_base, SMOKE_CODE_BYTES) ||
         !amd64_bootstrap_cpu_range(&cpu, info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE)
 #ifndef MINIX_NATIVE_TSS_SMOKE
         || serial_marker("NATIVE CPU FEATURES") != 0
@@ -198,17 +231,41 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         halt();
 #endif
     uint64_t cpu_area = layout.cpu_base;
+#ifdef MINIX_NATIVE_USER_SMOKE
+    uint64_t user_code = layout.data_end - 3 * SMOKE_PAGE_SIZE;
+    uint64_t user_stack_top = layout.data_end - SMOKE_PAGE_SIZE;
+    uint64_t user_start = (uintptr_t)smoke_user_start;
+    uint64_t user_end = (uintptr_t)smoke_user_end;
+    uint64_t first = (uintptr_t)smoke_user_after_first;
+    uint64_t second = (uintptr_t)smoke_user_after_second;
+    if (user_start < info->code_base || user_end <= user_start ||
+        user_end - info->code_base > SMOKE_CODE_BYTES ||
+        user_end - user_start > SMOKE_PAGE_SIZE ||
+        first <= user_start || second <= first || second >= user_end ||
+        (uintptr_t)&smoke_user_first < info->code_base ||
+        (uintptr_t)&smoke_user_first - info->code_base >= SMOKE_CODE_BYTES ||
+        (uintptr_t)&smoke_user_second < info->code_base ||
+        (uintptr_t)&smoke_user_second - info->code_base >= SMOKE_CODE_BYTES)
+        halt();
+    memset((void *)(uintptr_t)user_code, 0, 3 * SMOKE_PAGE_SIZE);
+    for (uint64_t i = 0; i < user_end - user_start; ++i)
+        ((volatile unsigned char *)(uintptr_t)user_code)[i] = smoke_user_start[i];
+#endif
     struct smoke_tables tables = {
         (void *)(uintptr_t)layout.table_base, 0
     };
     uint64_t self = (uintptr_t)&payload_entry;
-    if (self < info->code_base || self - info->code_base >= SMOKE_PAGE_SIZE ||
+    if (self < info->code_base || self - info->code_base >= SMOKE_CODE_BYTES ||
 #ifndef MINIX_NATIVE_TSS_SMOKE
         smoke_prepare_cpu_tables(cpu_area, info->code_base, (uintptr_t)&smoke_local_interrupt) != 0 ||
 #else
         (uintptr_t)&smoke_local_interrupt < info->code_base ||
-        (uintptr_t)&smoke_local_interrupt - info->code_base >= SMOKE_PAGE_SIZE ||
-        prepare_native_cpu_tables(cpu_area) != 0 ||
+        (uintptr_t)&smoke_local_interrupt - info->code_base >= SMOKE_CODE_BYTES ||
+        prepare_native_cpu_tables(cpu_area
+#ifdef MINIX_NATIVE_USER_SMOKE
+            , layout.data_end
+#endif
+        ) != 0 ||
 #endif
         smoke_build_tables(&tables, info->code_base, info->data_base
 #ifdef MINIX_NATIVE_TSS_SMOKE
@@ -230,10 +287,25 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
             (stack_page | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX))
         halt();
     if (serial_marker("PRIVATE PAGE TABLES ACTIVE") != 0 ||
-        exercise_cpu_tables(cpu_area) != 0)
+        exercise_cpu_tables(cpu_area
+#ifdef MINIX_NATIVE_USER_SMOKE
+            , layout.data_end
+#endif
+        ) != 0)
         halt();
 #ifdef MINIX_NATIVE_TSS_SMOKE
+#ifdef MINIX_NATIVE_USER_SMOKE
+    if ((smoke_leaf(&tables, info->code_base + SMOKE_PAGE_SIZE) & mask) !=
+        ((info->code_base + SMOKE_PAGE_SIZE) | AMD64_BOOTSTRAP_PTE_PRESENT))
+        halt();
+#endif
     (void)serial_marker("TSS INTERRUPT RETURN");
+#ifdef MINIX_NATIVE_USER_SMOKE
+    if (smoke_enter_user(user_code, user_stack_top, layout.data_end,
+        user_code + (first - user_start), user_code + (second - user_start)) != 0)
+        halt();
+    (void)serial_marker("CPL3 TSS STACK AND IRETQ RETURN");
+#endif
 #else
     (void)serial_marker("GDT IDT AND LOCAL INTERRUPT RETURN");
 #endif
