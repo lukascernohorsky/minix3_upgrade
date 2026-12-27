@@ -1,7 +1,7 @@
 # Native AMD64 firmware transfer
 
 Run `sh releasetools/amd64_transfer/test.sh "$sdk"` on Ubuntu 24.04 with the
-staged MINIX ELF64 headers under `$sdk/ELF64`, GCC, binutils, QEMU and OVMF.
+staged MINIX headers under `$sdk/ELF32` and `$sdk/ELF64`, GCC, binutils, QEMU and OVMF.
 The script builds a temporary FAT volume and isolates the variable store for
 each guest. It never uses an installed disk.
 
@@ -22,24 +22,27 @@ four-level CR3 and calls the linked high-half entry with interrupts masked.
    The real pre-entry, kmain, cstart, proc_init and arch_boot_proc reserve
    memory, load an ELF64 fixture in the VM slot and build its initial stack.
    The test-only MINIX_AMD64_VM_BOOT_TEST hook skips arch_post_init and runs after IPC name setup.
-   It invokes the same startup queue release as bsp_finish_booting. Only
-   the admitted VM can lose both memory inhibits. The original boot root
+   It invokes the same startup queue release as bsp_finish_booting. Initially
+   only the admitted VM loses both memory inhibits. The original boot root
    must be active during mapping checks. The test requires pick_proc to
    select VM, validates the user frame, and checks that every other
    service remains inhibited.
-3. For each of those two kernel boots the test dispatches the fixture once
-   with IF clear. User code checks argc, argv, ps_strings, data and BSS,
-   then enters a test interrupt gate through the TSS stack. Success requires
-   the expected user CS, SS, SP, code range and cookie, the VM CR3, and a
-   switch back to the original kernel CR3. Repeated switches in the same
-   direction must fail. The final marker is
-   `NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK`.
+3. The VM fixture loads a second ELF in the RS slot. The ten remaining
+   slots use the same test entry, with 1 MiB extra BSS for init. The test
+   calls the same vm_start_boot_services loop as init_vm. All twelve roots must differ.
+   Only VM and RS have privileges and a quantum. VM blocks in RECEIVE,
+   RS issues SENDREC and blocks, VM checks the source, type and status,
+   and replies with SENDNB. A test trap stops VM so the scheduler can
+   select RS to verify the reply. Both user programs check argc, argv,
+   ps_strings, data and BSS. Each returns through a DPL3 interrupt gate
+   onto the TSS stack. The final marker is
+   `NATIVE: RS FIXTURE CPL3 AND KERNEL RETURN OK`.
 4. A zero ELF entry passes the firmware file checks but must fail in the
    kernel before VM publication. A missing VM file must fail in firmware
    before ExitBootServices.
 
 The test links its own serial diagnostics, minimal C runtime and descriptor
-setup. Only the fixture runs in userspace. The production VM server, normal
+setup. Only the VM and RS fixtures run in userspace. The production VM server, normal
 scheduler loop, full system call table, other services, root filesystem and login remain
 outside this test. The full native link guard stays enabled. The separate
 --qemu-core target exercises the low-address monitor.
@@ -53,14 +56,18 @@ each transition. The service root deliberately lacks its own writable page
 table alias. Return to the boot root before using vm_lookup or p_cr3_v.
 Run sh releasetools/test_x86_native_cr3.sh "$sdk" and
 sh releasetools/test_x86_initial_vm_boot.sh "$sdk" for host-side checks.
+
 ## VM and kernel integration
 
 The high-half kernel test uses the real kernel_call, kernel call permission
 mask and handlers for SYS_GETINFO, SYS_PHYSCOPY and SYS_VMCTL. The early
 UP path uses interrupt 0xf0 with the message in RDI. Interrupt 0xf1
 carries the IPC operation in RAX, arguments in RDI and RSI, and a secondary
-result in RBX. Only MINIX_KERNINFO and SENDNB can enter do_ipc on this
-single-runnable-process path. Blocking IPC needs the normal dispatcher.
+result in RBX. Early IPC supports MINIX_KERNINFO, SENDNB and a bounded
+RECEIVE/SENDREC exchange between the two privileged boot endpoints.
+A blocking call saves the complete user frame before reusing the TSS
+stack. The next process runs with IF clear. No timer preemption, idle
+loop, signal delivery or general blocking scheduler is exercised.
 
 The VM-slot image links libc's IPC vector initialization, libsys and the
 server's vm_init_boot_tables. It initializes the slot table, ACLs, region
@@ -78,11 +85,22 @@ checks rollback and permissions, and loads a separate ELF from the RS file
 slot. The kernel permits bounded reads from an inhibited service module
 through a supervisor-only read-only alias. VM removes each temporary writable
 alias before installing the corresponding ELF leaf. The test detaches
-the image and returns its frames. It does not run the real RS binary.
+the image and returns its frames, then stages it again for admission.
+
+VMCTL_AMD64_BIND_BOOT accepts a bounded snapshot of up to 1024 user pages.
+The kernel checks free-map membership, unique frames, permissions and
+entry and stack mappings, builds independent tables in its reserved pool,
+and admits the root while both memory inhibits remain set. Each service
+uses 32 kernel table pages. A separate admission workspace accommodates one span
+per user page in addition to the 64 firmware spans. The kernel refuses to release
+an unbound service, an entry on the stack, a second release or a new VM
+alias for a pinned frame. Source modules stay reserved while bootstrap
+aliases exist. This path does not implement dynamic remapping or teardown.
+Larger service ELFs require a larger or streamed manifest.
 
 The additional relocatable link checks all 25 common VM objects and six
 native units for duplicate symbols and unresolved initial table operations.
 It permits imports from libraries and outstanding VM operations. It is
 not an executable server link. The normal VM main loop, live address
-space binding, scheduler context switches, filesystem and login remain
+space replacement, timer-driven scheduling, filesystem and login remain
 outside the qualification image.

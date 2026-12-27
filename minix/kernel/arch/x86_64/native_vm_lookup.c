@@ -91,7 +91,7 @@ struct admission {
     const struct amd64_kernel_root_span *spans;
     size_t count;
     unsigned char *seen;
-    size_t matched[AMD64_ROOT_MAX_SPANS];
+    size_t matched;
 };
 
 /* Four bounded levels; seen prevents cycles AND cross-branch table aliases.
@@ -125,7 +125,7 @@ admit_table(struct admission *a, uint64_t frame, unsigned depth,
                 if (va<s->va || va-s->va>=s->bytes) continue;
                 if ((e&mask)!=s->phys+(va-s->va) || prot!=s->prot)
                     return EFAULT;
-                ++a->matched[j];
+                ++a->matched;
                 break;
             }
             if (j==a->count) return EFAULT; /* hidden undeclared leaf */
@@ -159,7 +159,7 @@ amd64_kernel_admit_root(struct proc *p, const struct amd64_kernel_root *r,
         p==get_cpulocal_var(ptproc) || p->p_seg.p_cr3 ||
         p->p_seg.p_cr3_v || p->p_seg.p_cr3_pages || p->p_seg.p_cr3_phys_bits)
         return EBUSY;
-    if (!geometry(r) || !spans || !count || count>AMD64_ROOT_MAX_SPANS ||
+    if (!geometry(r) || !spans || !count || count>AMD64_ADMISSION_MAX_SPANS ||
         !seen || seen_bytes<r->pages ||
         !interval((uintptr_t)seen,r->pages) ||
         !interval((uintptr_t)spans,count*sizeof(*spans)) ||
@@ -200,8 +200,10 @@ amd64_kernel_admit_root(struct proc *p, const struct amd64_kernel_root *r,
     struct admission a={ .r=r, .spans=spans, .count=count, .seen=seen };
     int status=admit_table(&a,r->base,0,0,AMD64_ROOT_WRITE|AMD64_ROOT_EXEC|AMD64_ROOT_USER);
     if (status!=OK) return status;
-    for (size_t i=0;i<count;++i)
-        if (a.matched[i]!=spans[i].bytes/PAGE) return EFAULT;
+    /* Disjoint spans and a unique four-level path per VA make the
+     * leaf-to-manifest mapping injective. Equal cardinality proves
+     * coverage without a per-span array on the kernel stack. */
+    if (a.matched!=total) return EFAULT;
     p->p_seg.p_cr3=r->base;
     p->p_seg.p_cr3_v=r->words;
     p->p_seg.p_cr3_pages=r->pages;

@@ -291,7 +291,7 @@ struct vmproc *vm_init_boot_proc(endpoint_t ep_nr)
 
 /* Serialized boot only. init_vm stops on failure. Never recycle frames
  * once the kernel may have published a root referencing them. */
-int vm_start_boot_service(struct vmproc *vmp)
+static int vm_start_boot_service(struct vmproc *vmp)
 {
 	static struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
 	struct pt64_vm_boot_service service;
@@ -499,10 +499,47 @@ void vm_init_boot_tables(void)
 	pt_init();
 }
 
+void vm_start_boot_services(void)
+{
+	struct boot_image *ip;
+
+	/* Give these processes their own page table. */
+	for (ip = &kernel_boot_info.boot_procs[0];
+		ip < &kernel_boot_info.boot_procs[NR_BOOT_PROCS]; ip++) {
+		struct vmproc *vmp;
+
+		if(ip->proc_nr < 0) continue;
+
+		assert(ip->start_addr);
+
+		/* VM has already been set up by the kernel and pt_init().
+		 * Any other boot process is already in memory and is set up
+		 * here.
+		 */
+		if(ip->proc_nr == VM_PROC_NR) continue;
+
+		vmp = vm_init_boot_proc(ip->proc_nr);
+
+#if defined(__x86_64__) && defined(__LP64__)
+		/* Native module aliases remain pinned in the bootstrap root.
+		 * These frames were excluded from the allocator's free map. */
+		int s = vm_start_boot_service(vmp);
+		if (s != OK)
+			panic("VM: native boot of %s failed (%d)", ip->proc_name, s);
+#else
+		exec_bootproc(vmp, ip);
+
+		/* Free the file blob */
+		assert(!(ip->start_addr % VM_PAGE_SIZE));
+		ip->len = roundup(ip->len, VM_PAGE_SIZE);
+		free_mem(ABS2CLICK(ip->start_addr), ABS2CLICK(ip->len));
+#endif
+	}
+}
+
 void init_vm(void)
 {
 	int s;
-	struct boot_image *ip;
 	extern void __minix_init(void);
 #if defined(__x86_64__)
 	struct minix_amd64_boot_module *mod;
@@ -559,38 +596,7 @@ void init_vm(void)
 	kern_static = roundup(kern_static, VM_PAGE_SIZE);
 	mem_add_total_pages((kern_dyn + kern_static)/VM_PAGE_SIZE);
 
-	/* Give these processes their own page table. */
-	for (ip = &kernel_boot_info.boot_procs[0];
-		ip < &kernel_boot_info.boot_procs[NR_BOOT_PROCS]; ip++) {
-		struct vmproc *vmp;
-
-		if(ip->proc_nr < 0) continue;
-
-		assert(ip->start_addr);
-
-		/* VM has already been set up by the kernel and pt_init().
-		 * Any other boot process is already in memory and is set up
-		 * here.
-		 */
-		if(ip->proc_nr == VM_PROC_NR) continue;
-
-		vmp = vm_init_boot_proc(ip->proc_nr);
-
-#if defined(__x86_64__) && defined(__LP64__)
-		/* Native module aliases remain pinned in the bootstrap root.
-		 * These frames were excluded from the allocator's free map. */
-		s = vm_start_boot_service(vmp);
-		if (s != OK)
-			panic("VM: native boot of %s failed (%d)", ip->proc_name, s);
-#else
-		exec_bootproc(vmp, ip);
-
-		/* Free the file blob */
-		assert(!(ip->start_addr % VM_PAGE_SIZE));
-		ip->len = roundup(ip->len, VM_PAGE_SIZE);
-		free_mem(ABS2CLICK(ip->start_addr), ABS2CLICK(ip->len));
-#endif
-	}
+	vm_start_boot_services();
 
 	/* Set up table of calls. */
 #define CALLMAP(code, func) { int _cmi;		      \

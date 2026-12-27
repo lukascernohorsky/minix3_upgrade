@@ -51,4 +51,7 @@ request: .long -1,0x5253
 .bss
 .balign 4096
 zero: .skip 8
+#ifdef LARGE_BOOT_IMAGE
+.skip 1048576
+#endif
 .section .note.GNU-stack,"",@progbits

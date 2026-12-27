@@ -121,6 +121,10 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
             if (proc_addr(j)->p_seg.p_cr3==q->p_seg.p_cr3)
                 panic("shared boot root");
     }
+    phys_bytes large;
+    if (vm_lookup(proc_addr(INIT_PROC_NR),0x20111000,&large,NULL)!=OK ||
+        vm_lookup(rs,0x20111000,&large,NULL)==OK)
+        panic("large BSS mapping");
     direct_print("NATIVE: ALL BOOT SLOT ROOTS DISTINCT AND PRIVILEGES OK\n");
     RTS_SET(p,RTS_PROC_STOP);
     if (!proc_is_runnable(rs) || amd64_boot_pick()!=rs || rs->p_nextready ||

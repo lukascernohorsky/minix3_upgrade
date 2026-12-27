@@ -11,7 +11,7 @@ for unit in acl alloc break cache dma_lease dma_lease_vm exit fdref fork \
 done
 ld -m elf_x86_64 -r "$out"/vm-objects/*.o -o "$out/vm.rel"
 nm -u "$out/vm.rel" > "$out/vm.imports"
-if grep -E ' (pt_(bind_boot|prepare_service|init|new|free|assert|writemap|checkrange|writable)|vm_(start_boot_service|init_boot_tables|allocpage|allocpages|freepages|mappages)|get_vm_self_pages|pt64_vm_.*|vm_pt64_.*)$' "$out/vm.imports"; then
+if grep -E ' (pt_(bind_boot|prepare_service|init|new|free|assert|writemap|checkrange|writable)|vm_(start_boot_services|init_boot_tables|allocpage|allocpages|freepages|mappages)|get_vm_self_pages|pt64_vm_.*|vm_pt64_.*)$' "$out/vm.imports"; then
     exit 1
 fi
 echo 'PASS: relocatable VM link, 25 common and 6 amd64 units'

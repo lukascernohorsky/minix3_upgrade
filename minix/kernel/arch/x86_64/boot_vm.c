@@ -444,6 +444,9 @@ static struct service_root {
 int
 amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
 {
+    static struct amd64_kernel_root_span manifest[AMD64_ADMISSION_MAX_SPANS];
+    _Static_assert(PT64_BOOT_BIND_PAGES+AMD64_ROOT_MAX_SPANS<=
+        AMD64_ADMISSION_MAX_SPANS,"service admission capacity");
     struct amd64_boot_vm *b=configured;
     if (!p || !req || !amd64_boot_kernel_active() ||
         get_cpulocal_var(proc_ptr)!=initial_vm || p->p_nr<0 ||
@@ -466,7 +469,7 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
     if (b->next_payload>b->payload_pages ||
         b->payload_pages-b->next_payload<SERVICE_TABLES) return ENOMEM;
     struct amd64_boot_vm_workspace *w=b->work;
-    memcpy(w->manifest,b->supervisor,count*sizeof(*b->supervisor));
+    memcpy(manifest,b->supervisor,count*sizeof(*b->supervisor));
     int pc=0,sp=0,ps=0;
     for (size_t i=0;i<n;i++) {
         const struct pt64_vm_boot_page *q=&req->pages[i];
@@ -492,14 +495,14 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
             sp|=s->sp/PAGE==q->va/PAGE;
             ps|=s->ps_strings/PAGE==q->va/PAGE;
         }
-        struct amd64_kernel_root_span *prev=&w->manifest[count-1];
+        struct amd64_kernel_root_span *prev=&manifest[count-1];
         if (prev->prot==q->prot && prev->va+prev->bytes==q->va &&
             prev->phys+prev->bytes==q->phys) {
             prev->bytes+=PAGE;
             continue;
         }
-        if (count==AMD64_ROOT_MAX_SPANS) return E2BIG;
-        w->manifest[count++]=(struct amd64_kernel_root_span){
+        if (count==AMD64_ADMISSION_MAX_SPANS) return E2BIG;
+        manifest[count++]=(struct amd64_kernel_root_span){
             q->va,q->phys,PAGE,q->prot};
     }
     if (!pc || !sp || !ps) return EACCES;
@@ -510,7 +513,7 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
         (uint64_t *)(b->alias+off),SERVICE_TABLES,slot->used,sizeof(slot->used));
     if (r!=OK) return r;
     for (size_t i=0;i<count;i++) {
-        const struct amd64_kernel_root_span *m=&w->manifest[i];
+        const struct amd64_kernel_root_span *m=&manifest[i];
         for (size_t j=0;j<m->bytes;j+=PAGE)
             if (vm_pt64_map(&a->pt.pt_tree,m->va+j,m->phys+j,m->prot)!=VM_PT64_OK)
                 return EFAULT;
@@ -518,7 +521,7 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
     if (pt64_vm_seal(&a->pt)!=OK) return EFAULT;
     const struct amd64_kernel_root root={
         a->base,a->words,a->pages,b->current.physical_bits};
-    r=amd64_kernel_admit_root(p,&root,w->manifest,count,w->seen,sizeof(w->seen));
+    r=amd64_kernel_admit_root(p,&root,manifest,count,w->seen,sizeof(w->seen));
     if (r!=OK) return r;
     b->next_payload+=SERVICE_TABLES;
     for (size_t i=0;i<n;i++) {

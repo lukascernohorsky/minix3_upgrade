@@ -67,6 +67,11 @@ int vm_check(void)
         pt_checkrange(pt,service.image.pc,1,1)!=EACCES ||
         !pt_writable(rs,service.sp) || !pt_writable(rs,service.ps_strings))
         return 14;
+    if (sys_vmctl(RS_PROC_NR,VMCTL_BOOTINHIBIT_CLEAR,0)!=ENOTSUP) return 17;
+    struct pt64_vm_boot_service bad=service;
+    bad.image.pc=bad.sp;
+    if (pt_bind_boot(rs,loaded,&bad)!=EACCES ||
+        sys_vmctl_get_pdbr(RS_PROC_NR,&pdbr)!=OK || pdbr) return 18;
     for (size_t i=0;i<service.image.page_count;i++) {
         struct vm_pt64_mapping old;
         if (vm_pt64_unmap(&pt->pt_tree,loaded[i].va,&old)!=VM_PT64_OK ||
@@ -78,28 +83,18 @@ int vm_check(void)
     if (get_vm_self_pages() || vm_addrok((void *)a,0)) return 8;
     memstats(&nodes,&pages,&largest);
     if (pages!=total_pages) return 9;
-    if (sys_vmctl(RS_PROC_NR,VMCTL_BOOTINHIBIT_CLEAR,0)!=ENOTSUP ||
-        pt_new(pt)!=OK || pt_prepare_service(rs,loaded,64,&service)!=OK)
-        return 17;
-    struct pt64_vm_boot_service bad=service;
-    bad.image.pc=bad.sp;
-    if (pt_bind_boot(rs,loaded,&bad)!=EACCES ||
-        sys_vmctl_get_pdbr(RS_PROC_NR,&pdbr)!=OK || pdbr) return 18;
-    result=pt_bind_boot(rs,loaded,&service);
-    if (result!=OK) return 0x30000 | (result&65535);
-    if (sys_vmctl_get_pdbr(RS_PROC_NR,&pdbr)!=OK || !pdbr ||
-        pdbr==pt->pt_tree.root.phys || vm_mappages(loaded[0].phys,1) ||
-        sys_vmctl(RS_PROC_NR,VMCTL_BOOTINHIBIT_CLEAR,0)!=OK ||
+    clear_proc(rs);
+    vm_start_boot_services();
+    struct vm_pt64_mapping code;
+    if (vm_pt64_lookup(&pt->pt_tree,service.image.pc,&code)!=VM_PT64_OK ||
+        vm_mappages(code.phys,1) ||
         sys_vmctl(RS_PROC_NR,VMCTL_BOOTINHIBIT_CLEAR,0)!=ENOTSUP ||
         sys_physcopy(NONE,rs->vm_boot->start_addr,SELF,(vir_bytes)&service,8,0)!=EPERM)
         return 19;
     for (int i=0;i<NR_BOOT_MODULES;i++) {
-        struct boot_image *ip=&kernel_boot_info.boot_procs[NR_TASKS+i];
-        if (ip->proc_nr==VM_PROC_NR || ip->proc_nr==RS_PROC_NR) continue;
-        struct vmproc *vmp=vm_init_boot_proc(ip->proc_nr);
-        result=vm_start_boot_service(vmp);
-        if (result!=OK) return 0x400000 | (i<<16) | (result&65535);
-        if (sys_vmctl_get_pdbr(vmp->vm_endpoint,&pdbr)!=OK || !pdbr ||
+        if (i==VM_PROC_NR) continue;
+        struct vmproc *vmp=&vmproc[i];
+        if (vmp->vm_endpoint!=i || sys_vmctl_get_pdbr(i,&pdbr)!=OK || !pdbr ||
             pdbr==vmp->vm_pt.pt_tree.root.phys) return 20;
     }
     int status=0;

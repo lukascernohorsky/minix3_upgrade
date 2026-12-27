@@ -14,6 +14,9 @@ compile -fno-pie "$src/service.S" -o "$out/service.o"
 ld -m elf_x86_64 -z max-page-size=4096 --fatal-warnings -T "$src/vm.lds" "$out/service.o" -o "$esp/rs"
 # The other slots exercise admission only. Privileges and quantum must
 # remain withheld, so none may execute this RS-specific entry point.
-for name in ds pm sched vfs memory tty mib pfs mfs init; do
+for name in ds pm sched vfs memory tty mib pfs mfs; do
     cp "$esp/rs" "$esp/$name"
 done
+# A 1 MiB BSS forces a fragmented image beyond the firmware span limit.
+compile -fno-pie -DLARGE_BOOT_IMAGE "$src/service.S" -o "$out/large.o"
+ld -m elf_x86_64 -z max-page-size=4096 --fatal-warnings -T "$src/vm.lds" "$out/large.o" -o "$esp/init"
