@@ -108,6 +108,19 @@ operation. During separate physical testing record sustained motion,
 left/right clicks and keyboard LEDs while moving the touchpad, with
 no unexpected cursor jumps or stuck buttons.
 
+The active ACPI PCI interrupt-route reader now validates the complete
+ACPICA-provided `_PRT` buffer before any link-resource lookup, checks full
+64-bit addresses before selecting the PCI device, and publishes a named
+`_CRS` route only after the resource walk succeeds. Conflicting or unresolved
+function-specific routes for the same device/pin are unavailable under the
+current function-independent MINIX IPC ABI; the existing PCI swizzle and
+firmware-line fallbacks remain unchanged. PIC mode or a missing PCI root
+does not invent IRQ 0. See the [driver routing notes](../../minix/drivers/power/acpi/PCI-ROUTING.md).
+Run `sh releasetools/test_acpi_pci_prt.sh` (optionally with
+`ACPI_PRT_SANITIZE=1`) for host fixtures and real i386 object qualification.
+These tests do not establish the Eee's physical ACPI table, IRQ wiring,
+Ethernet or SATA operation.
+
 Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
 
 The offline USB2 hub-status inventory distinguishes unavailable observations
