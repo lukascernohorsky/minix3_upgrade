@@ -1,0 +1,57 @@
+#!/bin/sh
+set -eu
+sdk=$(cd "$1/ELF64" && pwd)
+out=$(mktemp -d)
+pid=
+cleanup() {
+    if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || :; wait "$pid" || :; fi
+    rm -rf "$out"
+}
+trap cleanup EXIT
+arch=minix/kernel/arch/x86_64
+src=releasetools/amd64_transfer
+esp=$out/esp
+mkdir -p "$esp/EFI/BOOT"
+compile() {
+    cc -m64 -std=gnu99 -D__NetBSD__ -D__minix -D_MINIX -D_MINIX_SYSTEM=1 -D__kernel__ \
+        -nostdinc -I"$sdk" -isystem "$(cc -print-file-name=include)" -Iminix -I"$arch/include" \
+        -I"$arch" -I"$arch/bootloader" -Ireleasetools/amd64_boot_smoke \
+        -I sys/external/bsd/gnu-efi/dist/inc -fshort-wchar -DGNU_EFI_USE_MS_ABI \
+        -ffreestanding -fno-builtin -fno-stack-protector -U_FORTIFY_SOURCE -mno-red-zone \
+        -mgeneral-regs-only -fno-asynchronous-unwind-tables -O2 -Werror -c "$@"
+}
+compile -fno-pie -mcmodel=kernel "$src/probe.c" -o "$out/probe.o"
+ld -m elf_x86_64 -z max-page-size=4096 --fatal-warnings -T "$arch/kernel.lds" "$out/probe.o" -o "$esp/kernel"
+mkdir "$out/efi"
+for file in "$arch/bootloader/native_loader.c" "$arch/bootloader/native_efi_main.c" "$arch/bootloader/native_efi_finish.c" "$arch/bootloader/native_transfer.S" \
+    "$arch/boot_memory.c" "$arch/experimental/bootstrap_memory.c" "$src/string.c"; do
+    compile -fpie -fvisibility=hidden "$file" -o "$out/efi/${file##*/}.o"
+done
+ld -mi386pep --subsystem 10 --entry efi_main --enable-reloc-section --no-insert-timestamp \
+    -nostdlib --fatal-warnings "$out"/efi/*.o -o "$esp/EFI/BOOT/BOOTX64.EFI"
+# These are distinct file allocations only. No service is executed.
+for name in ds rs pm sched vfs memory tty mib vm pfs mfs init; do cp "$esp/kernel" "$esp/$name"; done
+boot() {
+    cp /usr/share/OVMF/OVMF_VARS_4M.fd "$out/vars.fd"
+    qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m "$1" -smp 1 -no-reboot \
+        -display none -net none -monitor none -serial "file:$out/$1.log" \
+        -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+        -drive "if=pflash,format=raw,file=$out/vars.fd" -drive "file=fat:rw:$esp,format=raw" &
+    pid=$!
+    for i in $(seq 1 32); do
+        if grep -Fq "$2" "$out/$1.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
+        sleep 1
+    done
+    kill "$pid" 2>/dev/null || :
+    wait "$pid" || :
+    pid=
+    tr -d '\r' < "$out/$1.log" | grep 'NATIVE:' > "$out/seen"
+    cat "$out/seen"
+    grep -Fxq "$2" "$out/seen"
+}
+boot 512 'NATIVE: CR3 STACK BSS HANDOFF OK'
+boot 6144 'NATIVE: CR3 STACK BSS HANDOFF OK'
+rm "$esp/vm"
+boot 256 'NATIVE: ABORT BEFORE EXIT'
+grep -Fxq 'NATIVE: MODULE REJECTED' "$out/seen"
+if grep -q 'HIGH HALF' "$out/seen"; then exit 1; fi

@@ -11,9 +11,6 @@ DBG=-O0
 .endif
 
 .include "arch/${MACHINE_ARCH}/Makefile.inc"
-.if ${MACHINE_ARCH} == "x86_64"
-.include "Makefile.amd64-support.inc"
-.endif
 
 SRCS+=	clock.c cpulocals.c interrupt.c main.c proc.c system.c \
 	table.c utility.c usermapped_data.c

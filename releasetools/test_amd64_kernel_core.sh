@@ -49,11 +49,6 @@ for symbol in amd64_native_kernel_entry amd64_kernel_pre_entry amd64_kernel_boot
     test "$(grep -Ec "[[:space:]]T[[:space:]]+$symbol$" "$work/core-symbols")" -eq 1
 done
 echo "PASS: actual ELF64 relocatable kernel entry, pre-entry, initial VM configuration and core symbols resolved"
-if [ -n "${NBMAKE:-}" ]; then
-    sh releasetools/test_amd64_kernel_support.sh "$NBMAKE" "$(dirname "$headers")" "$work/core.rel"
-else
-    echo "PENDING: AMD64 kernel support archive gate (set NBMAKE to the production make tool)"
-fi
 compile minix/lib/libsys/cpuavg.c "$work/cpuavg.o"
 compile releasetools/amd64_proc_init.c "$work/test.o"
 cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue "$work/do_exec.o" "$work/do_fork.o" "$work/cpuavg.o" "$work/test.o" "$work/proc.o" "$work/table.o" "$work/cpulocals.o" "$work/process.o" "$work/do_vmctl.o" "$work/system.o" "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" -o "$work/check"
