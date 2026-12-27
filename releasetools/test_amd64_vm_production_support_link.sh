@@ -143,13 +143,13 @@ minc_make()
 }
 minc_make -V '${OBJS}' > "$work/minc.raw"
 awk '{ for(i=1;i<=NF;i++) print $i }' "$work/minc.raw" > "$work/minc.full"
-test "$(wc -l < "$work/minc.full")" -eq 137
+test "$(wc -l < "$work/minc.full")" -eq 139
 sort "$work/minc.full" | uniq -d > "$work/dupes"; test ! -s "$work/dupes"
 for obj in _ucontext.o localtime.o ucontext.o; do
     grep -Fxq "$obj" "$work/minc.full"
 done
 awk '!/^(_ucontext|localtime|ucontext)[.]o$/' "$work/minc.full" > "$work/minc.selected"
-test "$(wc -l < "$work/minc.selected")" -eq 134
+test "$(wc -l < "$work/minc.selected")" -eq 136
 set --
 while IFS= read -r obj; do set -- "$@" "$obj"; done < "$work/minc.selected"
 if ! minc_make -j4 "$@" > "$work/minc-build.log" 2>&1; then
@@ -164,6 +164,12 @@ done < "$work/minc.selected"
 "$target_ranlib" "$work/libminc-partial.a"
 "$target_ar" t "$work/libminc-partial.a" > "$work/minc.members"
 cmp "$work/minc.selected" "$work/minc.members"
+# Probe the production checked wrapper closure without replacing it. This
+# separate relocatable check also covers compilers that optimize it away.
+"$target_ld" -m "$emu" -r -u __strcat_chk "$work/vm.rel" "$work/libsys.a" "$work/libexec.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/vm-checked.rel"
+check_object "$work/vm-checked.rel"
+"$nmtool" -u -P "$work/vm-checked.rel" > "$work/checked.imports"
+awk '$2=="U"{print $1}' "$work/checked.imports" | sort -u > "$work/checked.strong"
 "$target_ld" -m "$emu" -r "$work/vm.rel" "$work/libsys.a" "$work/libexec.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/vm-minc.rel"
 check_object "$work/vm-minc.rel"
 "$nmtool" -u -P "$work/vm-minc.rel" > "$work/minc.imports"
@@ -177,10 +183,11 @@ if ! cmp "$work/minc.expected" "$work/minc.strong"; then
     cat "$work/minc.strong" >&2
     exit 1
 fi
+cmp "$work/minc.expected" "$work/checked.strong"
 test "$(wc -l < "$work/strong.after")" -eq 35
 comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
 test "$(wc -l < "$work/minc.resolved")" -eq 28
-echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 134/137 objects, 28/35 strong imports resolved"
+echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 136/139 objects, 28/35 strong imports resolved"
 echo 'NOT FULL LINK: two final linker symbols and five native VM operations remain; context and localtime objects excluded'
 cat "$work/minc.strong"
 # Run only a local, ordinary numeric conversion test, not a VM executable.

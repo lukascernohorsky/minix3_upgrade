@@ -249,6 +249,19 @@ CLEANFILES+= ${f:C/\.o/.bc/}
 
 CPPFLAGS.stack_protector.c+= -Dxprintf=printf
 
+.if ${MACHINE_ARCH} == "x86_64"
+# Compilers can emit checked string operations even in a service build.
+# Use the actual libc implementation and its real termination dependency.
+strcat_chk.o strcat_chk.bc strcat_chk.go: ${LIBCDIR}/ssp/strcat_chk.c
+_exit.o _exit.bc _exit.go: ${LIBMINIXCDIR}/sys/_exit.c
+OBJS+= strcat_chk.o _exit.o
+CLEANFILES+= strcat_chk.o _exit.o
+.if ${USE_BITCODE:Uno} == "yes"
+OBJS+= strcat_chk.bc _exit.bc
+CLEANFILES+= strcat_chk.bc _exit.bc
+.endif
+.endif
+
 .for f in \
 	regcomp.o regerror.o regexec.o regfree.o
 ${f} ${f:C/\.o/.bc/}:	${LIBCDIR}/regex/${f:C/\.o/.c/}

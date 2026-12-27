@@ -146,8 +146,8 @@ checked with:
 
 For the alternate profile, stage headers with `X86_IPC_PAYLOAD=120` and
 set the same environment variable for the test. The default is 56.
-The exact ordered libminc graph contains 137 objects. The qualification
-builds 134 using NBMake (not replacements); native context support
+The exact ordered libminc graph contains 139 objects. The qualification
+builds 136 using NBMake (not replacements); native context support
 (`_ucontext.o`, `ucontext.o`) and `localtime.o` are explicitly excluded.
 The ordered relocatable VM link resolves 28 of the 35 outstanding strong
 imports. The remaining imports are `_end` and `_etext` (final link
@@ -156,5 +156,7 @@ symbols), plus `pt_bind`, `pt_clearmapcache`, `pt_map_in_range`,
 native dynamic address-space support beyond the boot-only interface.
 This check is not a full native libminc archive, VM executable, or runtime
 qualification. A host conversion check exercises the actual selected
-strtol/strtoul implementations; the existing i386 standalone flags remain
+strtol/strtoul implementations. The real NetBSD checked strcat wrapper
+and MINIX termination provider are selected for AMD64 without changing
+the original protection; the existing i386 standalone flags remain
 unchanged.
