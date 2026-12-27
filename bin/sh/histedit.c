@@ -223,23 +223,22 @@ inputrc(int argc, char **argv)
  *  This command is provided since POSIX decided to standardize
  *  the Korn shell fc command.  Oh well...
  */
-int
-histcmd(int argc, char **argv)
+static int
+histcmd_run(volatile int argc, char **volatile argv, char *editfile)
 {
 	int ch;
 	const char * volatile editor = NULL;
 	HistEvent he;
-	int lflg = 0;
+	volatile int lflg = 0;
 	volatile int nflg = 0, rflg = 0, sflg = 0;
 	int i, retval;
 	const char *firststr, *laststr;
 	int first, last, direction;
-	char *pat = NULL, *repl;	/* ksh "fc old=new" crap */
+	char *volatile pat = NULL, *volatile repl;	/* ksh "fc old=new" crap */
 	static int active = 0;
 	struct jmploc jmploc;
 	struct jmploc *volatile savehandler;
-	char editfile[MAXPATHLEN + 1];
-	FILE *efp;
+	FILE *volatile efp;
 #ifdef __GNUC__
 	repl = NULL;	/* XXX gcc4 */
 	efp = NULL;	/* XXX gcc4 */
@@ -379,7 +378,7 @@ histcmd(int argc, char **argv)
 	if (editor) {
 		int fd;
 		INTOFF;		/* easier */
-		snprintf(editfile, sizeof(editfile), "%s_shXXXXXX", _PATH_TMP);
+		snprintf(editfile, MAXPATHLEN + 1, "%s_shXXXXXX", _PATH_TMP);
 		if ((fd = mkstemp(editfile)) < 0)
 			error("can't create temporary file %s", editfile);
 		if ((efp = fdopen(fd, "w")) == NULL) {
@@ -451,6 +450,16 @@ histcmd(int argc, char **argv)
 	if (displayhist)
 		displayhist = 0;
 	return 0;
+}
+
+int
+histcmd(int argc, char **argv)
+{
+	/* Keep the mutable pathname outside the function containing setjmp.
+	 * The interrupt handler still needs it after an editor error. */
+	char editfile[MAXPATHLEN + 1];
+
+	return histcmd_run(argc, argv, editfile);
 }
 
 STATIC const char *
