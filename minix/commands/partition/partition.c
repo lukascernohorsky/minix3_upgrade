@@ -22,7 +22,7 @@
 #include <minix/const.h>
 #include <minix/partition.h>
 #else
-#include "partition.h"
+#include "../../include/minix/mbr_partition.h"
 #define NR_PARTITIONS 4
 #endif
 
