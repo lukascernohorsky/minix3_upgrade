@@ -328,6 +328,21 @@ checked-copy implementation alongside checked concatenation and its
 termination dependency. The ordered native/bitcode object manifests
 and the forced checked-wrapper link check cover both providers even on
 compilers that optimize the call away.
+
+Firmware CI #38 reached actual VM and actual RS image admission but
+timed out before the actual RS issued its first gate. The production VM
+main loop uses SEF RECEIVE(ANY); the restricted boot dispatcher formerly
+accepted only the specific peer selector. The boot lane accepts ANY only
+for RECEIVE, through the common IPC validation, and recognizes a peer
+waiting with ANY when issuing SENDREC. Root, privilege, ready-state and
+complete message-buffer checks remain in place. The normal QEMU fixture
+also uses RECEIVE(ANY) and requires the actual RS source and status.
+The next firmware trial must demonstrate whether this resolves the stall.
+Firmware CI #39 completed successfully with the genuine VM and RS
+images, including the VM admission checkpoint followed by the first real
+RS CPL3 gate. The test stops at gate entry, before executing the RS
+request or initializing the complete service set.
+
 ### Production PM executable
 
 Process Manager uses the architecture-independent boot parameter buffer

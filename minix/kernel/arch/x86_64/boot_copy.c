@@ -128,11 +128,15 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         reg_t op=f->retreg;
         struct proc *peer=p==vm ? rs : vm;
         int receive=op==RECEIVE || op==SENDREC;
-        if (receive && ((endpoint_t)f->di!=peer->p_endpoint ||
+        /* The production VM enters SEF with RECEIVE(ANY). This is only
+         * a receive selector; sending still requires the specific peer.
+         * Keep root, privilege, buffer and readiness checks below. */
+        if (receive && (((endpoint_t)f->di!=peer->p_endpoint &&
+            !(op==RECEIVE && (endpoint_t)f->di==ANY)) ||
             !peer->p_seg.p_cr3 || !priv(peer) ||
             (op==RECEIVE && !proc_is_runnable(peer)) ||
             (op==SENDREC && (peer->p_rts_flags!=RTS_RECEIVING ||
-             peer->p_getfrom_e!=p->p_endpoint)))) {
+             (peer->p_getfrom_e!=p->p_endpoint && peer->p_getfrom_e!=ANY))))) {
             f->retreg=(reg_t)ENOTREADY;
             f->bx=0;
         } else if (receive && check_range(p,f->si,sizeof(message),1)!=OK) {
