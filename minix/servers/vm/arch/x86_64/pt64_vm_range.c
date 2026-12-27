@@ -187,3 +187,11 @@ pt64_vm_check(const pt_t *pt, vir_bytes va, size_t bytes, int write)
     return as_errno(vm_pt64_check_range(&pt->pt_tree, va, bytes / VM_PAGE_SIZE,
         write ? VM_PT64_WRITE : 0));
 }
+
+int
+pt64_vm_reserve_tables(pt_t *pt, vir_bytes start, vir_bytes end,
+    int verify, const struct vm_pt64_workspace *space)
+{
+    if (!pt || pt->state!=PT64_VM_INACTIVE) return EBUSY;
+    return as_errno(vm_pt64_reserve_tables(&pt->pt_tree,start,end,verify,space));
+}

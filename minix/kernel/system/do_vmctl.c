@@ -176,7 +176,7 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 #endif
 	case VMCTL_CLEARMAPCACHE:
 #if defined(__x86_64__) && defined(__LP64__)
-        return ENOTSUP; /* native active mapcache not established */
+        return arch_do_vmctl(m_ptr,p); /* native UP current-root flush */
 #else
 		/* VM says: forget about old mappings we have cached. */
 		mem_clear_mapcache();

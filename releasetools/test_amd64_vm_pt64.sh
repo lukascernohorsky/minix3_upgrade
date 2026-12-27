@@ -2,6 +2,7 @@
 # Actual production native VM core with a host-owned allocator. Never activates
 # a page table or executes privileged instructions.
 set -eu
+case "${1-}" in "") ;; --functional-only) ;; *) exit 2;; esac
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -20,7 +21,8 @@ ASAN_OPTIONS=detect_leaks=0
 export ASAN_OPTIONS
 "$work/client" > "$work/result"
 cat "$work/result"
-[ "$(grep -c '^PASS: ' "$work/result")" -eq 13 ]
+[ "$(grep -c '^PASS: ' "$work/result")" -eq 15 ]
+[ "${1-}" != --functional-only ] || exit 0
 # Four disposable mutations: narrow the frame or skip rollback.
 # All must be rejected by the same compiled test, never by compiler failure.
 [ "$(grep -Fc 'write_entry(txn, path.slot[PT64_LEVELS - 1], phys | leaf_flags(prot));' "$path/pt64_core.c")" -eq 1 ]

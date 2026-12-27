@@ -289,6 +289,39 @@ test_ranges(uint64_t first)
     puts("PASS: update preflight is all-or-nothing, replacement A/D semantics and lenient clear");
 }
 
+static void
+test_table_reservation(uint64_t payload)
+{
+    struct vm_pt64_page scratch[POOL_SIZE];
+    uint64_t start=LOW_VA+UINT64_C(0x1ff000), end=start+UINT64_C(0x2000);
+    reset();
+    assert(vm_pt64_reserve_tables(&pt,start,end,1,&workspace)==VM_PT64_MISSING);
+    assert(vm_pt64_reserve_tables(&pt,start,end,0,&workspace)==VM_PT64_OK);
+    assert(pool.active==5);
+    expect_missing(start); expect_missing(start+VM_PT64_PAGE_SIZE);
+    unsigned calls=pool.alloc_calls;
+    assert(vm_pt64_reserve_tables(&pt,start,end,1,&workspace)==VM_PT64_OK);
+    assert(vm_pt64_reserve_tables(&pt,start,end,0,&workspace)==VM_PT64_OK);
+    assert(pool.alloc_calls==calls);
+    assert(vm_pt64_map(&pt,start,payload,VM_PT64_USER|VM_PT64_WRITE)==VM_PT64_OK);
+    assert(pool.alloc_calls==calls);
+    assert(vm_pt64_release_empty_tables(&pt,scratch,POOL_SIZE,pool.active)==VM_PT64_EXISTS);
+    expect_mapping(start,payload,VM_PT64_USER|VM_PT64_WRITE);
+    struct vm_pt64_mapping old;
+    assert(vm_pt64_unmap(&pt,start,&old)==VM_PT64_OK);
+    assert(vm_pt64_release_empty_tables(&pt,scratch,POOL_SIZE,pool.active)==VM_PT64_OK);
+    check_root_empty();
+    puts("PASS: table-only reservation, reuse, ordinary map and empty cleanup");
+    reset(); pool.fail_after=3;
+    assert(vm_pt64_reserve_tables(&pt,start,end,0,&workspace)==VM_PT64_NOMEM);
+    check_root_empty();
+    pool.fail_after=-1;
+    assert(vm_pt64_reserve_tables(&pt,start,end,0,&workspace)==VM_PT64_OK);
+    assert(vm_pt64_release_empty_tables(&pt,scratch,POOL_SIZE,pool.active)==VM_PT64_OK);
+    check_root_empty();
+    puts("PASS: table reservation allocation failure rolls back and retry succeeds");
+}
+
 int
 main(void)
 {
@@ -512,5 +545,6 @@ main(void)
     check_root_empty();
     puts("PASS: deterministic 1024-operation reference model, all 64 slots checked after each operation");
     test_ranges(first);
+    test_table_reservation(first);
     return 0;
 }

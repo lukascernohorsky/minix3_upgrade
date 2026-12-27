@@ -149,10 +149,10 @@ set the same environment variable for the test. The default is 56.
 The exact ordered libminc graph contains 139 objects. The qualification
 builds 136 using NBMake (not replacements); native context support
 (`_ucontext.o`, `ucontext.o`) and `localtime.o` are explicitly excluded.
-The ordered relocatable VM link resolves 28 of the 35 outstanding strong
+The ordered relocatable VM link resolves 28 of the 33 remaining strong
 imports. The remaining imports are `_end` and `_etext` (final link
-symbols), plus `pt_bind`, `pt_clearmapcache`, `pt_map_in_range`,
-`pt_ptalloc_in_range`, and `pt_ptmap`. The latter operations require
+symbols), plus `pt_bind`, `pt_map_in_range`,
+and `pt_ptmap`. The latter operations require
 native dynamic address-space support beyond the boot-only interface.
 This check is not a full native libminc archive, VM executable, or runtime
 qualification. A host conversion check exercises the actual selected
@@ -160,3 +160,15 @@ strtol/strtoul implementations. The real NetBSD checked strcat wrapper
 and MINIX termination provider are selected for AMD64 without changing
 the original protection; the existing i386 standalone flags remain
 unchanged.
+
+Two production VM operations now also have providers. The native
+`pt_clearmapcache` path requests the existing checked current-root UP
+flush from the kernel; foreign roots and SMP remain rejected.
+`pt_ptalloc_in_range` reserves/validates owned inactive table paths without
+installing payload mappings, rolls back failed allocation, and releases
+a validated empty hierarchy during `pt_free`. It does not enable active
+live update or grant new mappings. Both operations are compiled into the
+production link inventory. The other three operations still require a
+coordinated native active-root lifetime and cross-root transfer interface.
+The kernel authorization/ownership guards and full production-link guard
+remain in force.

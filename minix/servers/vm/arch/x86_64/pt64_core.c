@@ -193,15 +193,16 @@ map_user_ancestors(struct pt64_transaction *txn, struct pt64_path *path)
 
 static enum vm_pt64_status
 map_one(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot,
-    int replace, struct pt64_transaction *txn)
+    int replace, int reserve, struct pt64_transaction *txn)
 {
     if (!ready(pt) || !canonical_page(va) || (phys & ~pt->frame_mask) ||
         !valid_prot(prot) || ((prot & VM_PT64_USER) && (va >> 47) != 0) ||
-        reserved_frame(pt, phys))
+        (!reserve && reserved_frame(pt, phys)))
         return VM_PT64_INVALID;
     struct pt64_path path;
     enum vm_pt64_status status = walk(pt, va, &path);
     if (status == VM_PT64_OK) {
+        if (reserve) return VM_PT64_OK;
         if (!replace)
             return VM_PT64_EXISTS;
         uint64_t *leaf = path.slot[PT64_LEVELS - 1];
@@ -243,8 +244,8 @@ map_one(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot,
              * recover an unrecognized pair; do not free an unowned frame. */
             goto rollback;
         }
-        if (page.phys == phys || (txn &&
-            page.phys >= txn->payload_first && page.phys <= txn->payload_last)) {
+        if (!reserve && (page.phys == phys || (txn &&
+            page.phys >= txn->payload_first && page.phys <= txn->payload_last))) {
             status = VM_PT64_CORRUPT;
             pt->ops.release(pt->opaque, &page);
             goto rollback;
@@ -259,7 +260,8 @@ map_one(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot,
     if (txn)
         for (unsigned i = old_count; i < path.count; ++i)
             txn->space->allocated[txn->allocated_count++] = path.page[i];
-    write_entry(txn, path.slot[PT64_LEVELS - 1], phys | leaf_flags(prot));
+    if (!reserve)
+        write_entry(txn, path.slot[PT64_LEVELS - 1], phys | leaf_flags(prot));
     /* Link from leaf to root. The first existing slot is changed only
      * after the complete newly owned chain is valid. */
     for (unsigned i = PT64_LEVELS - 1; i >= old_count; --i) {
@@ -280,7 +282,7 @@ rollback:
 enum vm_pt64_status
 vm_pt64_map(struct vm_pt64 *pt, uint64_t va, uint64_t phys, unsigned prot)
 {
-    return map_one(pt, va, phys, prot, 0, NULL);
+    return map_one(pt, va, phys, prot, 0, 0, NULL);
 }
 
 enum vm_pt64_status
@@ -395,7 +397,7 @@ vm_pt64_map_range(struct vm_pt64 *pt, uint64_t va, uint64_t phys,
     struct pt64_transaction txn = {space, 0, 0, phys, last_phys};
     for (size_t i = 0; i < pages; ++i) {
         enum vm_pt64_status status = map_one(pt, range_page(va, i),
-            range_page(phys, i), prot, replace, &txn);
+            range_page(phys, i), prot, replace, 0, &txn);
         if (status == VM_PT64_OK)
             continue;
         while (txn.undo_count) {
@@ -469,5 +471,95 @@ vm_pt64_check_range(const struct vm_pt64 *pt, uint64_t va, size_t pages,
         if ((mapping.prot & required) != required)
             return VM_PT64_PROTECTION;
     }
+    return VM_PT64_OK;
+}
+
+/* Each lowest-level table covers 2 MiB. Reserve only the hierarchy,
+ * without touching an existing payload or granting access to a new one. */
+enum vm_pt64_status
+vm_pt64_reserve_tables(struct vm_pt64 *pt, uint64_t start, uint64_t end,
+    int verify, const struct vm_pt64_workspace *space)
+{
+    const uint64_t span=VM_PT64_PAGE_SIZE*VM_PT64_ENTRIES;
+    if (!ready(pt) || !start || end<=start ||
+        ((start|end)&(VM_PT64_PAGE_SIZE-1)) || end>(UINT64_C(1)<<47) ||
+        (verify!=0 && verify!=1))
+        return VM_PT64_INVALID;
+    uint64_t first=start/span, last=(end-1)/span;
+    uint64_t regions=last-first+1;
+    if (!space || !space->undo || !space->allocated ||
+        regions>space->undo_capacity/VM_PT64_UNDO_PER_PAGE ||
+        regions>space->allocated_capacity/VM_PT64_ALLOC_PER_PAGE)
+        return VM_PT64_NOMEM;
+    /* Check every affected table path before changing anything. */
+    for (uint64_t i=first;i<=last;++i) {
+        struct pt64_path path;
+        uint64_t va=i==first?start:i*span;
+        enum vm_pt64_status status=walk(pt,va,&path);
+        if (status!=VM_PT64_OK && status!=VM_PT64_MISSING)
+            return status;
+        if (verify && path.count!=PT64_LEVELS) return VM_PT64_MISSING;
+    }
+    if (verify) return VM_PT64_OK;
+    struct pt64_transaction txn={space,0,0,0,0};
+    for (uint64_t i=first;i<=last;++i) {
+        enum vm_pt64_status status=map_one(pt,i==first?start:i*span,
+            0,0,1,1,&txn);
+        if (status==VM_PT64_OK) continue;
+        while (txn.undo_count) {
+            const struct vm_pt64_undo *undo=&space->undo[--txn.undo_count];
+            *undo->slot=undo->before;
+        }
+        while (txn.allocated_count)
+            pt->ops.release(pt->opaque,&space->allocated[--txn.allocated_count]);
+        return status;
+    }
+    return VM_PT64_OK;
+}
+
+/* Validate all owned descendants before releasing an empty hierarchy.
+ * The caller supplies bounded scratch storage, not page-table memory.
+ * A tree with any payload leaf is not empty and is left unchanged. */
+static enum vm_pt64_status
+collect_empty(const struct vm_pt64 *pt, const struct vm_pt64_page *page,
+    unsigned depth, struct vm_pt64_page *pages, size_t capacity, size_t *count)
+{
+    if (!owned_page(pt,page)) return VM_PT64_CORRUPT;
+    for (size_t i=0;i<*count;++i)
+        if (pages[i].phys==page->phys || pages[i].words==page->words)
+            return VM_PT64_CORRUPT;
+    if (*count==capacity) return VM_PT64_NOMEM;
+    pages[(*count)++]=*page;
+    for (size_t i=0;i<VM_PT64_ENTRIES;++i) {
+        uint64_t e=page->words[i];
+        if (!e) continue;
+        if (depth==PT64_LEVELS-1) return VM_PT64_EXISTS;
+        if ((e & ~(pt->frame_mask|PT64_PARENT_FLAGS)) ||
+            !(e&VM_PT64_PTE_P) || !(e&VM_PT64_PTE_W))
+            return VM_PT64_CORRUPT;
+        struct vm_pt64_page child={e&pt->frame_mask,
+            pt->ops.resolve(pt->opaque,e&pt->frame_mask)};
+        enum vm_pt64_status status=collect_empty(pt,&child,depth+1,
+            pages,capacity,count);
+        if (status!=VM_PT64_OK) return status;
+    }
+    return VM_PT64_OK;
+}
+
+enum vm_pt64_status
+vm_pt64_release_empty_tables(struct vm_pt64 *pt, struct vm_pt64_page *pages,
+    size_t capacity, size_t expected)
+{
+    if (!ready(pt) || !pages || !capacity || !expected || expected>capacity)
+        return VM_PT64_INVALID;
+    size_t count=0;
+    enum vm_pt64_status status=collect_empty(pt,&pt->root,0,pages,capacity,&count);
+    if (status!=VM_PT64_OK) return status;
+    /* Refuse to destroy a root if the allocator reports other owned tables. */
+    if (count!=expected) return VM_PT64_CORRUPT;
+    /* The tree is private and inactive; disconnect all children before release. */
+    for (size_t i=0;i<count;++i)
+        for (size_t j=0;j<VM_PT64_ENTRIES;++j) pages[i].words[j]=0;
+    while (count>1) pt->ops.release(pt->opaque,&pages[--count]);
     return VM_PT64_OK;
 }

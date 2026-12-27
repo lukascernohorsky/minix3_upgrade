@@ -217,6 +217,10 @@ pt_free(pt_t *pt)
     struct pt64_vm_arena *a=owned(pt);
     if (!a) panic("VM: release of non-private root");
     vir_bytes alias=(vir_bytes)a->words;
+    static struct vm_pt64_page scratch[TABLE_PAGES];
+    if (vm_pt64_release_empty_tables(&pt->pt_tree,scratch,
+        __arraycount(scratch),a->count)!=VM_PT64_OK)
+        panic("VM: attempted to release populated or invalid root");
     if (pt64_vm_arena_destroy_empty(a)!=OK)
         panic("VM: attempted to release populated root");
     vm_freepages(alias,TABLE_PAGES);
@@ -340,4 +344,32 @@ pt_bind_boot(struct vmproc *vmp, const struct pt64_vm_boot_page *pages,
     if (r==OK && pt64_vm_seal(&vmp->vm_pt)!=OK)
         panic("VM: cannot seal admitted boot tree");
     return r;
+}
+
+/* Common VM calls this after changes to address mappings. Native UP
+ * validates and reloads the current VM root in the kernel; never report
+ * success when synchronization is unavailable. */
+void
+pt_clearmapcache(void)
+{
+    int r=sys_vmctl(SELF,VMCTL_CLEARMAPCACHE,0);
+    if (r!=OK) panic("VMCTL_CLEARMAPCACHE failed: %d",r);
+}
+
+/* Common VM preallocates tables before a transfer. This implements the
+ * inactive, owned-root operation; active live-update roots still need
+ * kernel lifecycle and cross-root synchronization. */
+int
+pt_ptalloc_in_range(pt_t *pt, vir_bytes start, vir_bytes end,
+    u32_t flags, int verify)
+{
+    static struct vm_pt64_undo undo[TABLE_PAGES*VM_PT64_UNDO_PER_PAGE];
+    static struct vm_pt64_page allocated[TABLE_PAGES*VM_PT64_ALLOC_PER_PAGE];
+    const struct vm_pt64_workspace space={undo,__arraycount(undo),
+        allocated,__arraycount(allocated)};
+    if (!owned(pt)) return EBUSY;
+    if (!start || end<=start || end>kernel_boot_info.user_end ||
+        (flags&~(u32_t)PTF_ALLFLAGS) || (flags&PTF_GLOBAL))
+        return EINVAL;
+    return pt64_vm_reserve_tables(pt,start,end,verify,&space);
 }

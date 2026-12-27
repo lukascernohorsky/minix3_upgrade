@@ -129,4 +129,10 @@ enum vm_pt64_status vm_pt64_unmap_range(struct vm_pt64 *, uint64_t va,
 /* All pages must be present and have all specified logical permissions. */
 enum vm_pt64_status vm_pt64_check_range(const struct vm_pt64 *, uint64_t va,
     size_t pages, unsigned required);
+/* Prepare or verify table paths only, no leaf mapping; inactive roots only. */
+enum vm_pt64_status vm_pt64_reserve_tables(struct vm_pt64 *, uint64_t, uint64_t,
+    int, const struct vm_pt64_workspace *);
+/* Release only a fully empty, validated inactive hierarchy; keep root. */
+enum vm_pt64_status vm_pt64_release_empty_tables(struct vm_pt64 *,
+    struct vm_pt64_page *, size_t, size_t);
 #endif

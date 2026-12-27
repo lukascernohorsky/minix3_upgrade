@@ -24,6 +24,7 @@ jobs:
           NBMAKE="$RUNNER_TEMP/nb/nbmake" X86_IPC_PAYLOAD=120 sh releasetools/test_amd64_kernel_core.sh "$RUNNER_TEMP/sdk120"
           sh releasetools/test_x86_native_libminc_manifest.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk" --host-check
           X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_libminc_manifest.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk120" --host-check
+          sh releasetools/test_amd64_vm_pt64.sh --functional-only
           sh releasetools/test_amd64_vm_production_support_link.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk" --minc-partial-host
           X86_IPC_PAYLOAD=120 sh releasetools/test_amd64_vm_production_support_link.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk120" --minc-partial-host
       - name: Save staged public headers for reproducible object tests

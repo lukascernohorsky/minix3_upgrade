@@ -36,4 +36,6 @@ int pt64_vm_prepare_activation(pt_t *, const struct pt64_vm_activation_span *,
 int pt64_vm_write(pt_t *, vir_bytes, phys_bytes, size_t, u32_t, u32_t,
     const struct vm_pt64_workspace *);
 int pt64_vm_check(const pt_t *, vir_bytes, size_t, int);
+int pt64_vm_reserve_tables(pt_t *, vir_bytes, vir_bytes, int,
+    const struct vm_pt64_workspace *);
 #endif

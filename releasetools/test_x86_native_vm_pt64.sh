@@ -27,15 +27,15 @@ grep -F 'Advanced Micro Devices X86-64' "$work/elf" >/dev/null
 "${NM:-nm}" -g --defined-only "$work/pt64.o" > "$work/raw-symbols"
 awk '{print $NF}' "$work/raw-symbols" > "$work/unsorted-symbols"
 sort "$work/unsorted-symbols" > "$work/symbols"
-printf '%s\n' vm_pt64_check_range vm_pt64_init vm_pt64_lookup vm_pt64_map vm_pt64_map_range vm_pt64_protect vm_pt64_protect_range vm_pt64_unmap vm_pt64_unmap_range > "$work/expected-symbols"
+printf '%s\n' vm_pt64_check_range vm_pt64_init vm_pt64_lookup vm_pt64_map vm_pt64_map_range vm_pt64_protect vm_pt64_protect_range vm_pt64_release_empty_tables vm_pt64_reserve_tables vm_pt64_unmap vm_pt64_unmap_range > "$work/expected-symbols"
 cmp "$work/expected-symbols" "$work/symbols"
 "${NM:-nm}" -u "$work/pt64.o" > "$work/undefined"
 [ ! -s "$work/undefined" ]
-echo "PASS: $label ELF64 actual VM four-level construction core, nine public functions, no target execution"
+echo "PASS: $label ELF64 actual VM four-level construction core, eleven public functions, no target execution"
 if [ "$native_archive" = no ]; then
     "${CC:-cc}" -m64 -no-pie -I"$path" "$work/pt64.o" releasetools/test_amd64_vm_pt64.c -o "$work/client"
     "$work/client" > "$work/host-log"
-    [ "$(grep -c '^PASS: ' "$work/host-log")" -eq 13 ]
+    [ "$(grep -c '^PASS: ' "$work/host-log")" -eq 15 ]
     cat "$work/host-log"
 fi
 compile_adapter()
@@ -53,7 +53,7 @@ grep -Eq 'Class:[[:space:]]+ELF64' "$work/elf"
 "${NM:-nm}" -g --defined-only "$work/adapter.o" > "$work/adapter-symbols"
 awk '{print $NF}' "$work/adapter-symbols" > "$work/adapter-unsorted"
 sort "$work/adapter-unsorted" > "$work/adapter-actual"
-printf '%s\n' pt64_vm_check pt64_vm_prepare pt64_vm_prepare_activation pt64_vm_seal pt64_vm_write > "$work/adapter-expected"
+printf '%s\n' pt64_vm_check pt64_vm_prepare pt64_vm_prepare_activation pt64_vm_reserve_tables pt64_vm_seal pt64_vm_write > "$work/adapter-expected"
 cmp "$work/adapter-expected" "$work/adapter-actual"
 if [ "$native_archive" = yes ]; then range_emulation=$emulation; else range_emulation=elf_x86_64; fi
 "$target_ld" -m "$range_emulation" -r "$work/adapter.o" "$work/pt64.o" "$work/range-client.o" -o "$work/range-joined.o"

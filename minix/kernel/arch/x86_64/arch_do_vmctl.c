@@ -48,6 +48,12 @@ arch_do_vmctl(message *m_ptr, struct proc *p)
     case VMCTL_SETADDRSPACE:
         /* No verified transfer from the running VM's private alias yet. */
         return ENOTSUP;
+    case VMCTL_CLEARMAPCACHE:
+        /* Native copies walk the owned root, not legacy temporary PTEs.
+         * On UP invalidate the running VM root; other roots and SMP
+         * still require the existing ownership/synchronization gates. */
+        if (p->p_nr!=VM_PROC_NR || m_ptr->SVMCTL_VALUE!=0) return EINVAL;
+        /* FALLTHROUGH */
     case VMCTL_FLUSHTLB: {
         struct amd64_native_cr3_request req;
         int status=amd64_kernel_vm_flush_request(p,get_cpulocal_var(ptproc),&req);

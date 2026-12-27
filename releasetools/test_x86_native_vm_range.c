@@ -65,6 +65,10 @@ main(void)
     CHECK(pt64_vm_write(&pt, va, phys, bytes, PTF_PRESENT | PTF_WRITE | PTF_EXEC,
         0, &workspace) == EINVAL);
     CHECK(active == 1);
+    CHECK(pt64_vm_reserve_tables(&pt,va,va+bytes,1,&workspace)==EFAULT);
+    CHECK(pt64_vm_reserve_tables(&pt,va,va+bytes,0,&workspace)==OK);
+    CHECK(pt64_vm_reserve_tables(&pt,va,va+bytes,1,&workspace)==OK);
+    CHECK(active==5 && pt64_vm_check(&pt,va,bytes,0)==EFAULT);
     CHECK(pt64_vm_write(&pt, va, phys, bytes, PTF_PRESENT | PTF_USER | PTF_WRITE,
         0, &workspace) == OK);
     CHECK(pt64_vm_check(&pt, va, bytes, 1) == OK);
@@ -127,5 +131,6 @@ main(void)
     CHECK(pt64_vm_seal(&pt) == EBUSY);
     CHECK(pt64_vm_write(&pt, va, phys, bytes, PTF_PRESENT, 0, &workspace) == EBUSY);
     CHECK(pt64_vm_check(&pt, va, bytes, 0) == EBUSY);
+    CHECK(pt64_vm_reserve_tables(&pt,va,va+bytes,1,&workspace)==EBUSY);
     return 0;
 }

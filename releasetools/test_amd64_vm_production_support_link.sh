@@ -174,7 +174,7 @@ awk '$2=="U"{print $1}' "$work/checked.imports" | sort -u > "$work/checked.stron
 check_object "$work/vm-minc.rel"
 "$nmtool" -u -P "$work/vm-minc.rel" > "$work/minc.imports"
 awk '$2=="U"{print $1}' "$work/minc.imports" | sort -u > "$work/minc.strong"
-printf '%s\n' _end _etext pt_bind pt_clearmapcache pt_map_in_range pt_ptalloc_in_range pt_ptmap | sort > "$work/minc.expected"
+printf '%s\n' _end _etext pt_bind pt_map_in_range pt_ptmap | sort > "$work/minc.expected"
 if ! cmp "$work/minc.expected" "$work/minc.strong"; then
     echo "Unexpected production VM strong imports:" >&2
     "${CC:-cc}" --version >&2
@@ -184,11 +184,11 @@ if ! cmp "$work/minc.expected" "$work/minc.strong"; then
     exit 1
 fi
 cmp "$work/minc.expected" "$work/checked.strong"
-test "$(wc -l < "$work/strong.after")" -eq 35
+test "$(wc -l < "$work/strong.after")" -eq 33
 comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
 test "$(wc -l < "$work/minc.resolved")" -eq 28
-echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 136/139 objects, 28/35 strong imports resolved"
-echo 'NOT FULL LINK: two final linker symbols and five native VM operations remain; context and localtime objects excluded'
+echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 136/139 objects, 28/33 strong imports resolved"
+echo 'NOT FULL LINK: two final linker symbols and three native VM operations remain; context and localtime objects excluded'
 cat "$work/minc.strong"
 # Run only a local, ordinary numeric conversion test, not a VM executable.
 cat > "$work/conversion.c" <<'C'

@@ -111,7 +111,9 @@ int main(void)
     ctl.SVMCTL_PARAM=VMCTL_BOOTINHIBIT_CLEAR;
     if (do_vmctl(vm,&ctl)!=ENOTSUP || !RTS_ISSET(parent,RTS_BOOTINHIBIT)) return 17;
     ctl.SVMCTL_PARAM=VMCTL_CLEARMAPCACHE;
-    if (do_vmctl(vm,&ctl)!=ENOTSUP) return 18;
+    if (do_vmctl(vm,&ctl)!=EINVAL) return 18;
+    ctl.SVMCTL_WHO=SELF;
+    if (do_vmctl(parent,&ctl)!=EPERM || do_vmctl(vm,&ctl)!=EBUSY) return 19;
     for (int i = 0; i < NR_SYS_PROCS; i++)
         if (priv_addr(i)->s_id != i || priv_addr(i)->s_proc_nr != NONE) return 6;
     return 0;
