@@ -17,7 +17,7 @@ compile() {
         -nostdinc -I"$sdk" -isystem "$(cc -print-file-name=include)" -Iminix -I"$arch/include" \
         -I"$arch" -I"$arch/bootloader" -Ireleasetools/amd64_boot_smoke \
         -I sys/external/bsd/gnu-efi/dist/inc -fshort-wchar -DGNU_EFI_USE_MS_ABI \
-        -ffreestanding -fno-builtin -fno-stack-protector -U_FORTIFY_SOURCE -mno-red-zone \
+        -ffreestanding -fno-ident -fno-builtin -fno-stack-protector -U_FORTIFY_SOURCE -mno-red-zone \
         -mgeneral-regs-only -fno-asynchronous-unwind-tables -O2 -Werror -c "$@"
 }
 compile -fno-pie -mcmodel=kernel "$src/probe.c" -o "$out/probe.o"
@@ -45,7 +45,7 @@ boot() {
     kill "$pid" 2>/dev/null || :
     wait "$pid" || :
     pid=
-    tr -d '\r' < "$out/$1.log" | grep 'NATIVE:' > "$out/seen"
+    tr -d '\r' < "$out/$1.log" | grep 'NATIVE:' > "$out/seen" || tail -c 1200 "$out/$1.log"
     cat "$out/seen"
     grep -Fxq "$2" "$out/seen"
 }
