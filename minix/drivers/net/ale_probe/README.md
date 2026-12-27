@@ -321,3 +321,42 @@ výsledku zachová stav čekajícího úklidu. Neprokazuje vyprázdnění fyzick
 DMA ani bezpečné zastavení aktivního síťového ovladače.
 Po testu službu zastav; karta zůstává bez PCI bus masteringu a s
 maskovaným přerušením. Test na skutečném Eee zatím neproběhl.
+
+### Dormant six-region backing allocation / Neaktivní alokační vrstva
+
+`ale_dma_backing.c` now derives all six region sizes from the actual queue
+geometry and reserves page-rounded independent extents. It verifies nonzero
+32-bit addresses, page alignment, inclusive last-byte overflow, unique
+allocation identity and non-overlap with all previous rounded extents and
+MMIO. The backend must prove pinned CPU-exclusive ownership, zero the entire
+rounded extent and establish pre-sync; it cannot be substituted with a
+synthetic flag. On ordinary failure the acquired prefix is released in
+reverse order while still private. Failed cleanup preserves its journal for
+retry; corrupt allocator output or uncertain ownership blocks cleanup.
+Export marks the backing permanently retained *before* returning a layout;
+there is no post-exposure reclaim path, not even after register rollback.
+The host fixture crosses the actual planner boundary using mock allocations.
+
+The existing MINIX `alloc_contig` uses preallocated contiguous anonymous
+mapping and `sys_umap`, panics if translation fails, and `free_contig`
+uses `munmap`. These do not provide retained allocation ownership on process
+exit or a verified device drain. Internal VM `dma_lease` retains pages, but
+has no driver IPC/mapping/reclaim and allows at most one 16-page (64 KiB)
+lease per BDF. Each ALE RX region needs 198144 visible bytes, 200704 rounded
+bytes. PCI containment is explicitly not a DMA-drain certificate. Thus no
+production allocator is bound, nor any real DMA memory allocated or freed.
+
+`ale_dma_backing.c` odvozuje všech šest velikostí z geometrie front a pracuje
+s celými oblastmi zaokrouhlenými na stránky. Ověřuje 32bitové adresy,
+zarovnání, poslední bajt bez přetečení, jedinečné identity a nepřekrývání
+celých oblastí ani s MMIO. Backend musí nezávisle potvrdit výhradní vlastnictví
+CPU a připnutí, vynulovat celou oblast a potvrdit synchronizaci. Při běžné
+chybě se dosud neveřejné oblasti uvolňují v opačném pořadí; selhání úklidu
+zachová záznam, neplatná alokace či nejisté vlastnictví brání uvolnění.
+Export označuje paměť jako trvale zadrženou ještě před předáním adres.
+`alloc_contig`/`free_contig` nezaručují zachování paměti po zániku procesu ani
+vyprázdnění DMA. Interní VM lease nemá rozhraní pro ovladač a omezuje jednu
+PCI funkci na jedinou oblast nejvýše 64 KiB; každá RX oblast potřebuje
+198144 B, zaokrouhleně 200704 B. PCI containment není potvrzením vyprázdnění
+DMA. Proto není připojen skutečný alokátor; testy používají pouze napodobený
+backend a skutečný plánovač. Nejde o aktivní síťový ovladač.

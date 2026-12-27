@@ -39,6 +39,9 @@ awk '$1 == "#define" && $2 ~ /^(PCI_CR|PCI_CR_MAST_EN|PCI_CR_MEM_EN|PCI_INTX_DIS
     "$src/ale_core.c" "$src/ale_queue.c" "$src/ale_tx_wire.c" "$src/ale_rx_wire.c" \
     "$src/ale_dma_plan.c" "$src/ale_dma_prepare.c" "$root/releasetools/test_ale_dma_prepare.c" -o "$tmp/dma-prepare"
 "$tmp/dma-prepare"
+"${CC:-cc}" "$@" -std=c99 -Wall -Wextra -Werror -pedantic -I "$src" \
+    "$src/ale_core.c" "$src/ale_queue.c" "$src/ale_tx_wire.c" "$src/ale_rx_wire.c" "$src/ale_dma_plan.c" "$src/ale_dma_backing.c" "$root/releasetools/test_ale_dma_backing.c" -o "$tmp/dma-backing"
+"$tmp/dma-backing"
 
 # Opt-in actual MINIX i386 build against source headers, not a Linux
 # emulation of the service. No real device, runtime or full link is claimed.
@@ -56,7 +59,7 @@ ln -s "$root/sys/arch/x86/include" "$tmp/x86"
 ln -s "$root/sys/sys/stdint.h" "$tmp/stdint.h"
 for mode in UP SMP; do
     modeflags=''; [ "$mode" = UP ] || modeflags='-DCONFIG_SMP -DCONFIG_MAX_CPUS=8'
-    for unit in ale_probe ale_core ale_queue ale_tx_wire ale_rx_wire ale_dma_plan ale_dma_prepare; do
+    for unit in ale_probe ale_core ale_queue ale_tx_wire ale_rx_wire ale_dma_plan ale_dma_prepare ale_dma_backing; do
         "${CC:-cc}" -m32 -std=gnu99 -O2 -fno-builtin -ffreestanding -fno-pie -fno-pic \
             -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 $modeflags \
             -I"$tmp" -I"$root/minix/include" -I"$root/include" -I"$root/sys" -I"$root/minix" \
@@ -69,7 +72,7 @@ for mode in UP SMP; do
         grep -q 'Machine:.*Intel 80386' "$tmp/elf"
     done
     ld -m elf_i386 -r "$tmp/$mode-ale_probe.o" "$tmp/$mode-ale_core.o" \
-        "$tmp/$mode-ale_queue.o" "$tmp/$mode-ale_tx_wire.o" "$tmp/$mode-ale_rx_wire.o" "$tmp/$mode-ale_dma_plan.o" "$tmp/$mode-ale_dma_prepare.o" -o "$tmp/$mode-driver.o"
+        "$tmp/$mode-ale_queue.o" "$tmp/$mode-ale_tx_wire.o" "$tmp/$mode-ale_rx_wire.o" "$tmp/$mode-ale_dma_plan.o" "$tmp/$mode-ale_dma_prepare.o" "$tmp/$mode-ale_dma_backing.o" -o "$tmp/$mode-driver.o"
     nm -u "$tmp/$mode-driver.o" > "$tmp/imports"
     if grep -q '[[:space:]]ale_' "$tmp/imports"; then
         echo "Unresolved ALE driver symbols" >&2; exit 1

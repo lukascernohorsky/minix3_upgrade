@@ -241,3 +241,12 @@ All six previous checkers accepted the injected failure in local negative
 controls. All six corrected real reports and nine failure injections
 passed in each configuration (30 local cases). This does not read hardware
 or establish physical Eee PC compatibility.
+
+The dormant ALE backing-lifetime fixture checks all six page-rounded regions,
+zero/pre-sync callback order, reverse failure cleanup, and irrevocable
+retention upon address export to the actual planner. The existing VM-only
+DMA lease is limited to one 64 KiB allocation per BDF with no driver IPC,
+whereas each RX backing region requires 200704 rounded bytes. Ordinary
+`alloc_contig`/`free_contig` cannot certify retention across owner death or
+DMA drain. No live allocator/activation, network traffic or physical test
+is claimed by the new fixture.

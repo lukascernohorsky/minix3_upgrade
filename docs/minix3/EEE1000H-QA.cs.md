@@ -232,3 +232,11 @@ filtrované výstupy HDA/ACPI a profil USB2 audio. V lokální negativní
 kontrole všech šest původních skriptů chybně přijalo neúspěšný návrat.
 Všech šest opravených reportů a devět vložených selhání prošlo v každé
 konfiguraci (30 lokálních případů). Nejde o ověření fyzického hardwaru.
+
+Neaktivní test životnosti ALE alokací ověřuje šest celých oblastí, pořadí
+nulování a synchronizace, zpětný úklid při chybě a nevratné zadržení paměti
+před exportem adres do skutečného plánovače. Interní VM DMA lease umožňuje
+jen jednu oblast do 64 KiB na BDF bez IPC pro ovladač, zatímco každá RX
+oblast potřebuje po zaokrouhlení 200704 B. `alloc_contig`/`free_contig`
+nepotvrzují zachování paměti po zániku vlastníka ani vyprázdnění DMA.
+Test neprokazuje skutečný alokátor, aktivaci zařízení, síť ani fyzický test.
