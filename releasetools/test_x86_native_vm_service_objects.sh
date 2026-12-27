@@ -44,3 +44,9 @@ if [ "$native_archive" = no ]; then
     "$work/client"
     echo 'PASS: native VM boot memory range validator positive and negative host cases'
 fi
+compile -c releasetools/test_x86_native_boot_modules.c -o "$work/modules.o"
+if [ "$native_archive" = no ]; then
+    "${CC:-cc}" -m64 -no-pie "$work/modules.o" -o "$work/modules"
+    "$work/modules"
+    echo 'PASS: native kernel and VM module order, page ownership and 4 GiB limit'
+fi

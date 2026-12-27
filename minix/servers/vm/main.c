@@ -455,8 +455,9 @@ void init_vm(void)
 	assert(kernel_boot_info.mmap_size > 0);
 	assert(kernel_boot_info.mods_with_kernel > 0);
 #if defined(__x86_64__)
-	if (kernel_boot_info.mods_with_kernel <= 0 ||
-	    kernel_boot_info.mods_with_kernel > MINIX_AMD64_MAX_MODULES ||
+	if (!minix_amd64_services_valid(kernel_boot_info.module_list,
+	    kernel_boot_info.mods_with_kernel, kernel_boot_info.kern_mod,
+	    NR_BOOT_MODULES) ||
 	    kernel_boot_info.mmap_size <= 0 || kernel_boot_info.mmap_size > MAXMEMMAP)
 		panic("vm: invalid native boot record count");
 #endif
@@ -492,13 +493,20 @@ void init_vm(void)
 	/* The kernel's freelist does not include boot-time modules; let
 	 * the allocator know that the total memory is bigger.
 	 */
+#if defined(__x86_64__)
+	for (int ordinal = 0; ordinal < NR_BOOT_MODULES; ++ordinal) {
+		int idx = minix_amd64_service_index(ordinal,
+		    kernel_boot_info.mods_with_kernel, kernel_boot_info.kern_mod);
+		if (idx < 0)
+			panic("vm: invalid native module index");
+		mod = &kernel_boot_info.module_list[idx];
+		struct boot_image *service = &kernel_boot_info.boot_procs[NR_TASKS + ordinal];
+		phys_bytes len = mod->mod_end - mod->mod_start;
+		if (service->start_addr != mod->mod_start || service->len != len)
+			panic("vm: native service module mismatch");
+#else
 	for (mod = &kernel_boot_info.module_list[0];
 		mod < &kernel_boot_info.module_list[kernel_boot_info.mods_with_kernel-1]; mod++) {
-#if defined(__x86_64__)
-		if (mod->mod_end <= mod->mod_start || mod->mod_end > UINT64_C(0x100000000))
-			panic("vm: invalid or unsupported native boot module range");
-		phys_bytes len = mod->mod_end - mod->mod_start;
-#else
 		phys_bytes len = mod->mod_end-mod->mod_start+1;
 #endif
 		len = roundup(len, VM_PAGE_SIZE);

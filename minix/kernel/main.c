@@ -157,9 +157,15 @@ void kmain(kinfo_t *local_cbi)
   proc_init();
   IPCF_POOL_INIT();
 
+#if defined(__x86_64__)
+   if (!minix_amd64_services_valid(kinfo.module_list, kinfo.mods_with_kernel,
+       kinfo.kern_mod, NR_BOOT_MODULES))
+        panic("invalid native service module list");
+#else
    if(NR_BOOT_MODULES != kinfo.mbi.mi_mods_count)
    	panic("expecting %d boot processes/modules, found %d",
 		NR_BOOT_MODULES, kinfo.mbi.mi_mods_count);
+#endif
 
   /* Set up proc table entries for processes in boot image. */
   for (i=0; i < NR_BOOT_PROCS; ++i) {
@@ -178,7 +184,15 @@ void kmain(kinfo_t *local_cbi)
 
 	if(i >= NR_TASKS) {
 		/* Remember this so it can be passed to VM */
+#if defined(__x86_64__)
+		int idx = minix_amd64_service_index(i - NR_TASKS,
+		    kinfo.mods_with_kernel, kinfo.kern_mod);
+		if (idx < 0)
+			panic("invalid native service index");
+		const struct minix_amd64_boot_module *mb_mod = &kinfo.module_list[idx];
+#else
 		multiboot_module_t *mb_mod = &kinfo.module_list[i - NR_TASKS];
+#endif
 		ip->start_addr = mb_mod->mod_start;
 		ip->len = mb_mod->mod_end - mb_mod->mod_start;
 	}
