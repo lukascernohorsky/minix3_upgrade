@@ -588,37 +588,89 @@ C
     fi
     vfs=minix/servers/vfs; mt=minix/lib/libmthread
     mkdir "$work/vfs" "$work/mthread"
-    for dir in "$vfs" "$mt"; do
-        case "$dir" in "$vfs") name=vfs; count=32;; "$mt") name=mthread; count=11;; esac
-        source_list "$dir" "$work/$name.sources"
-        test "$(wc -l < "$work/$name.sources")" = "$count"
-        set --
-        while IFS= read -r file; do
-            obj="$work/$name/${file%.c}.o"
-            compile -D_FORTIFY_SOURCE=2 -I"$dir" -c "$dir/$file" -o "$obj"
-            check_object "$obj"; set -- "$@" "$obj"
-        done < "$work/$name.sources"
-        if [ "$name" = vfs ]; then
-            "$target_ld" -m "$emu" -r "$@" -o "$work/vfs.rel"
-        else
-            "$target_ar" rcs "$work/libmthread.a" "$@"
-            "$target_ranlib" "$work/libmthread.a"
-        fi
-    done
+    source_list "$vfs" "$work/vfs.sources"
+    test "$(wc -l < "$work/vfs.sources")" = 32
+    set --
+    while IFS= read -r file; do
+        obj="$work/vfs/${file%.c}.o"
+        compile -D_FORTIFY_SOURCE=2 -I"$vfs" -c "$vfs/$file" -o "$obj"
+        check_object "$obj"; set -- "$@" "$obj"
+    done < "$work/vfs.sources"
+    "$target_ld" -m "$emu" -r "$@" -o "$work/vfs.rel"
+    query "$mt" -V '${SRCS}' > "$work/mthread.raw"
+    awk '{for(i=1;i<=NF;i++)print $i}' "$work/mthread.raw" > "$work/mthread.sources"
+    test "$(wc -l < "$work/mthread.sources")" = 13
+    sort "$work/mthread.sources" | uniq -d > "$work/mthread.dupes"; test ! -s "$work/mthread.dupes"
+    set --
+    while IFS= read -r file; do
+        case "$file" in
+            context.c|switch.S) input="$mt/arch/x86_64/$file";;
+            *.c) input="$mt/$file";;
+            *) exit 1;;
+        esac
+        obj="$work/mthread/${file%.*}.o"
+        case "$file" in
+            *.S) x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
+                -nostdinc -I"$inc" -isystem "$builtin" -I"$mt/arch/x86_64" -c "$input" -o "$obj";;
+            *) compile -D_FORTIFY_SOURCE=2 -I"$mt" -c "$input" -o "$obj";;
+        esac
+        check_object "$obj"; set -- "$@" "$obj"
+    done < "$work/mthread.sources"
+    "$target_ar" rcs "$work/libmthread.a" "$@"
+    "$target_ranlib" "$work/libmthread.a"
+    # Use the actual library's two selected native objects, executing only
+    # a normal cooperative host test—not a service or target image.
+    "${CC:-cc}" -m64 -O2 -Wall -Wextra -Werror -no-pie \
+        -I"$mt/arch/x86_64" releasetools/test_amd64_mthread_context.c \
+        "$work/mthread/context.o" "$work/mthread/switch.o" -lm -o "$work/mthread-test"
+    "$work/mthread-test"
     query "$vfs" -V '${LDADD}' > "$work/vfs.link-order"
     test "$(cat "$work/vfs.link-order")" = '-nodefaultlibs -lsys -ltimers -lexec -lmthread -lsys -lminc'
     "$target_ld" -m "$emu" -r "$work/vfs.rel" "$work/libsys.a" "$work/libtimers.a" "$work/libexec.a" "$work/libmthread.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/vfs-support.rel"
     check_object "$work/vfs-support.rel"
     "$nmtool" -u -P "$work/vfs-support.rel" > "$work/vfs-support.imports"
     awk '$2=="U"{print $1}' "$work/vfs-support.imports" | sort -u > "$work/vfs-support.strong"
-    printf "%s\n" _end _etext getcontext makecontext swapcontext | sort > "$work/vfs-support.expected"
+    printf "%s\n" _end _etext | sort > "$work/vfs-support.expected"
     if ! cmp "$work/vfs-support.expected" "$work/vfs-support.strong"; then
         "${CC:-cc}" --version >&2
         diff -u "$work/vfs-support.expected" "$work/vfs-support.strong" >&2 || :
         cat "$work/vfs-support.strong" >&2
         exit 1
     fi
-    echo "NOT FULL VFS LINK: native context providers still required"
-    cat "$work/vfs-support.strong"
-    echo "PASS: actual 32 VFS and 11 libmthread objects with ordered production support archive prefix; not full link"
+    "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+        -z max-page-size=4096 -z common-page-size=4096 \
+        "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+        "$work/csu/crtbegin.o" "$work/vfs.rel" "$work/libsys.a" "$work/libtimers.a" \
+        "$work/libexec.a" "$work/libmthread.a" "$work/libsys.a" "$work/libminc-partial.a" \
+        "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/vfs.elf"
+    "${READELF:-readelf}" -h "$work/vfs.elf" > "$work/vfs.header"
+    grep -Eq 'Class:[[:space:]]+ELF64' "$work/vfs.header"
+    grep -Eq 'Type:[[:space:]]+EXEC' "$work/vfs.header"
+    grep -F 'Advanced Micro Devices X86-64' "$work/vfs.header" >/dev/null
+    "$nmtool" -u -P "$work/vfs.elf" > "$work/vfs.undefined"
+    if awk '$2=="U"{bad=1} END{exit !bad}' "$work/vfs.undefined"; then exit 1; fi
+    "$nmtool" -g --defined-only -P "$work/vfs.elf" > "$work/vfs.defs"
+    for symbol in _start main mthread_native_init mthread_native_swap; do
+        awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/vfs.defs"
+    done
+    "${READELF:-readelf}" -lW "$work/vfs.elf" > "$work/vfs.phdr"
+    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/vfs.phdr"; then exit 1; fi
+    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/vfs.phdr"
+    vfs_file_size=$(wc -c < "$work/vfs.elf" | tr -d ' ')
+    case "$vfs_file_size" in ''|*[!0-9]*) exit 1;; esac
+    sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/vfs-preflight.c"
+    head -c 4096 "$work/vfs.elf" | od -An -v -tu1 | \
+        awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}' >> "$work/vfs-preflight.c"
+    sed -n '/^};$/,$p' "$work/rs-preflight.c" | \
+        sed "s/\.filesize=[0-9][0-9]*/.filesize=$vfs_file_size/;s/native RS image/native VFS image/" >> "$work/vfs-preflight.c"
+    compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections \
+        -c "$work/vfs-preflight.c" -o "$work/vfs-preflight.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/vfs-preflight.o" "$work/boot-loader.o" -o "$work/vfs-preflight"
+    "$work/vfs-preflight"
+    echo "PASS: actual host-linked static ELF64 VFS executable, 32 production VFS + 13 libmthread objects + real CSU/libraries; no strong imports (not executed)"
+    if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
+        cp "$work/vfs.elf" "$X86_VM_BOOT_EXPORT_DIR/vfs.elf"
+        cp "$work/vfs.header" "$work/vfs.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
+        (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf rs.elf pm.elf vfs.elf > SHA256SUMS)
+    fi
 fi

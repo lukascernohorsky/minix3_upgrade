@@ -7,6 +7,10 @@
 #include <assert.h>
 #include <sys/types.h>
 #include <sys/signal.h>
+#if defined(__x86_64__) && defined(__LP64__)
+#include "arch/x86_64/context.h"
+#define MTHREAD_NATIVE_AMD64 1
+#endif
 
 #define MTHREAD_RND_SCHED	0	/* Enable/disable random scheduling */
 #define NO_THREADS 4 
@@ -35,6 +39,9 @@ struct __mthread_tcb {
   					 * thread has ended */
   mthread_mutex_t m_exitm;		/* Mutex to accompany exit condition */
   ucontext_t m_context;			/* Thread machine context */
+#ifdef MTHREAD_NATIVE_AMD64
+  struct mthread_native_context m_native_context;
+#endif
   struct __mthread_tcb *m_next;		/* Next thread in linked list */
 };
 typedef struct __mthread_tcb mthread_tcb_t;

@@ -380,3 +380,33 @@ prints the actual inventory and comparison on disagreement. Both
 local IPC profiles again link the full VFS support prefix with exactly
 the three remaining native context imports and final linker markers.
 Hosted confirmation is still required.
+
+Firmware CI #41 completed successfully after the checked memmove
+provider was included, confirming the actual fortified VFS dependency
+prefix and real VM/RS gate again. The new AMD64 libmthread cooperative
+context backend removes the three public context imports from VFS
+without claiming a general MINIX signal-context ABI. It keeps the common
+thread scheduler and allocator, provides private architecture-specific
+stack preparation and SysV callee-saved GPR, stack/return and FP control
+switching; signal/TLS state is untouched, FP data registers are
+caller-saved. The legacy i386/ARM path is unchanged. The actual
+native units pass normal host cooperative stack roundtrips, preserved
+local/register state, FP rounding control and invalid stack rejection.
+Actual ELF32 legacy allocator and scheduler compilation also passed.
+
+The real NBMake-selected 32 VFS and 13 libmthread units and ordered
+support libraries now link fully with actual CSU, no strong imports.
+The native ELF image preflight passed at 389/406 pages for both IPC
+profiles. This is a real host-linked static ELF64 VFS image, not
+yet actual VFS execution in MINIX.
+
+The next QEMU trial uses the actual VM, RS, PM and VFS images and
+requires all four distinct admitted roots, with the expected initial
+RS/PM/VFS entry points. The serialized boot lane now permits only the
+real RS self-identity kernel request (SYS_GETINFO/GET_WHOAMI) in
+addition to existing VM calls; common kernel authorization and complete
+buffer checks remain. Test checkpoint verifies the actual returned
+identity and flags in the process's own message, then observes the
+next real RS trap after return to user mode. This is not a full RS
+initialization or general service scheduler. PM/VFS execution,
+full native signal/FPU integration and login remain to be qualified.

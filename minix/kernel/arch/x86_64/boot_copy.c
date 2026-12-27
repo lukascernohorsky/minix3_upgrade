@@ -159,10 +159,30 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
             f->bx=0;
         }
     } else {
-        if (p!=vm || check_range(p,f->di,sizeof(message),1)!=OK)
-            panic("invalid VM kernel call buffer");
+        if (check_range(p,f->di,sizeof(message),1)!=OK)
+            panic("invalid boot kernel call buffer");
+        if (p==rs) {
+            /* The first real RS SEF query is its own identity. The
+             * serialized lane does not yet support other RS kernel
+             * calls. Inspect the complete checked user message first;
+             * the normal kernel call mask/dispatcher still applies. */
+            message request;
+            if (copy_msg_from_user((message *)f->di,&request)!=OK ||
+                request.m_type!=SYS_GETINFO ||
+                request.m_lsys_krn_sys_getinfo.request!=GET_WHOAMI)
+                panic("unsupported early RS kernel call");
+        }
         kernel_call((message *)f->di,p);
         f->retreg=0;
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+        if (p==rs) {
+            message reply;
+            extern void amd64_test_real_rs_whoami(struct proc *, const message *);
+            if (copy_msg_from_user((message *)f->di,&reply)!=OK)
+                panic("real RS reply copy");
+            amd64_test_real_rs_whoami(p,&reply);
+        }
+#endif
     }
 #ifdef MINIX_AMD64_REAL_VM_ENTRY
     amd64_test_real_vm_progress(p,1);

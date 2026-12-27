@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+case "$#" in 1|2|3|5) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS]]]" >&2; exit 2;; esac
 sdk=$(cd "$1/ELF64" && pwd)
 out=$(mktemp -d)
 pid=
@@ -104,7 +105,7 @@ if [ "$#" -ge 2 ]; then
     entry=$(awk '/Entry point address:/{print $4}' "$out/real-vm-header")
     printf '%s\n' "$entry" | grep -Eq '^0x[0-9a-fA-F]+$'
     real_vm_entry_define="-DMINIX_AMD64_REAL_VM_ENTRY=$entry"
-    if [ "$#" -eq 3 ]; then
+    if [ "$#" -ge 3 ]; then
         real_rs=$(realpath "$3")
         test -f "$real_rs"
         readelf -h "$real_rs" > "$out/real-rs-header"
@@ -113,14 +114,37 @@ if [ "$#" -ge 2 ]; then
         printf '%s\n' "$rs_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_RS_ENTRY=$rs_entry"
     fi
+    if [ "$#" -eq 5 ]; then
+        real_pm=$(realpath "$4")
+        real_vfs=$(realpath "$5")
+        for service in pm vfs; do
+            case "$service" in pm) elf=$real_pm; tag=PM;; vfs) elf=$real_vfs; tag=VFS;; esac
+            test -f "$elf"
+            readelf -h "$elf" > "$out/real-$service-header"
+            grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-$service-header"
+            service_entry=$(awk '/Entry point address:/{print $4}' "$out/real-$service-header")
+            printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
+            real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_${tag}_ENTRY=$service_entry"
+        done
+    fi
     . "$src/kmain.inc"
     cp "$real_vm" "$esp/vm"
     sha256sum "$esp/vm"
-    if [ "$#" -eq 3 ]; then
+    if [ "$#" -ge 3 ]; then
         cp "$real_rs" "$esp/rs"
+        if [ "$#" -eq 5 ]; then
+            cp "$real_pm" "$esp/pm"
+            cp "$real_vfs" "$esp/vfs"
+            sha256sum "$esp/pm" "$esp/vfs"
+        fi
         sha256sum "$esp/rs"
-        boot 512 'NATIVE: REAL RS CPL3 KERNEL GATE'
+        boot 512 'NATIVE: REAL RS WHOAMI RETURNED TO USER'
+        grep -Fxq 'NATIVE: REAL RS CPL3 KERNEL GATE' "$out/seen"
+        grep -Fxq 'NATIVE: REAL RS WHOAMI REPLY VERIFIED' "$out/seen"
         grep -Fxq 'NATIVE: REAL VM AND RS IMAGES ADMITTED' "$out/seen"
+        if [ "$#" -eq 5 ]; then
+            grep -Fxq "NATIVE: REAL VM RS PM VFS IMAGES ADMITTED" "$out/seen"
+        fi
     else
         boot 512 'NATIVE: REAL VM INITIAL SERVICES ADMITTED'
     fi

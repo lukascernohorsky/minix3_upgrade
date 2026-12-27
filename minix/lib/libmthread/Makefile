@@ -15,6 +15,11 @@ SRCS=	\
 	rwlock.c \
 	scheduler.c \
 
+.if ${MACHINE_ARCH} == "x86_64"
+.PATH: ${.CURDIR}/arch/x86_64
+SRCS+= context.c switch.S
+.endif
+
 WARNS?=	4
 
 CFLAGS+= -fno-builtin

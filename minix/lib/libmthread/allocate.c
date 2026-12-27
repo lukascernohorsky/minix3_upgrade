@@ -246,8 +246,10 @@ static void __attribute__((__constructor__, __used__)) mthread_init(void)
 				 * not enter this clause.
 				 */
 
+#ifndef MTHREAD_NATIVE_AMD64
   if (mthread_getcontext(&(mainthread.m_context)) == -1)
 	mthread_panic("Couldn't save state for main thread");
+#endif
   current_thread = MAIN_THREAD;
 
   mthread_init_valid_mutexes();
@@ -384,8 +386,10 @@ void *arg;
   tcb->m_context.uc_link = NULL;
 
   /* Construct this thread's context to run procedure proc. */
+#ifndef MTHREAD_NATIVE_AMD64
   if (mthread_getcontext(&(tcb->m_context)) == -1)
   	mthread_panic("Failed to initialize context state");
+#endif
 
   stacksize = tcb->m_attr.ma_stacksize;
   stackaddr = tcb->m_attr.ma_stackaddr;
@@ -441,7 +445,13 @@ void *arg;
   	tcb->m_context.uc_stack.ss_sp = stackaddr;
 
   tcb->m_context.uc_stack.ss_size = stacksize;
+#ifdef MTHREAD_NATIVE_AMD64
+  if (mthread_native_init(&tcb->m_native_context, tcb->m_context.uc_stack.ss_sp,
+      tcb->m_context.uc_stack.ss_size, mthread_trampoline) != 0)
+      mthread_panic("Could not construct native thread context");
+#else
   makecontext(&(tcb->m_context), mthread_trampoline, 0);
+#endif
 
   mthread_unsuspend(thread); /* Make thread runnable */
 }

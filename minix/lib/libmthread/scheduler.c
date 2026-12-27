@@ -12,6 +12,7 @@ static int yield_all;
 /*===========================================================================*
  *				mthread_getcontext			     *
  *===========================================================================*/
+#ifndef MTHREAD_NATIVE_AMD64
 int mthread_getcontext(ctx)
 ucontext_t *ctx;
 {
@@ -23,6 +24,7 @@ ucontext_t *ctx;
   ctx->uc_flags |= _UC_IGNSIGM | _UC_IGNFPU;
   return getcontext(ctx);
 }
+#endif
 
 
 /*===========================================================================*
@@ -36,7 +38,9 @@ void mthread_schedule(void)
 
   mthread_thread_t old_thread;
   mthread_tcb_t *new_tcb, *old_tcb;
+#ifndef MTHREAD_NATIVE_AMD64
   ucontext_t *new_ctx, *old_ctx;
+#endif
 
   old_thread = current_thread;
 
@@ -63,14 +67,20 @@ void mthread_schedule(void)
   old_tcb = mthread_find_tcb(old_thread);
 
   /* ...and subsequently their contexts */
+#ifndef MTHREAD_NATIVE_AMD64
   new_ctx = &(new_tcb->m_context);
   old_ctx = &(old_tcb->m_context);
+#endif
 
   /* Are we running the 'main' thread after swap? */
   running_main_thread = (current_thread == MAIN_THREAD);
 
+#ifdef MTHREAD_NATIVE_AMD64
+  mthread_native_swap(&old_tcb->m_native_context, &new_tcb->m_native_context);
+#else
   if (swapcontext(old_ctx, new_ctx) == -1)
 	mthread_panic("Could not swap context");
+#endif
   
 }
 
@@ -100,13 +110,20 @@ mthread_state_t state;
  * runnable itself), or the thread is dead.
  */
 
+#ifndef MTHREAD_NATIVE_AMD64
   int continue_thread = 0;
+#endif
   mthread_tcb_t *tcb;
+#ifndef MTHREAD_NATIVE_AMD64
   ucontext_t *ctx;
+#endif
 
   if (state == MS_DEAD) mthread_panic("Shouldn't suspend with MS_DEAD state");
   tcb = mthread_find_tcb(current_thread);
   tcb->m_state = state;
+#ifdef MTHREAD_NATIVE_AMD64
+  mthread_schedule();
+#else
   ctx = &(tcb->m_context);
 
   /* Save current thread's context */
@@ -123,6 +140,7 @@ mthread_state_t state;
   	continue_thread = 1;
 	mthread_schedule(); /* Let other thread run. */
   }
+#endif
 }
 
 

@@ -110,6 +110,22 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
 }
 
 #ifdef MINIX_AMD64_REAL_VM_ENTRY
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+static int real_rs_whoami_done;
+void
+amd64_test_real_rs_whoami(struct proc *p, const message *reply)
+{
+    if (p!=proc_addr(RS_PROC_NR) || reply->m_source!=SYSTEM ||
+        reply->m_type!=OK || reply->m_krn_lsys_sys_getwhoami.endpt!=p->p_endpoint ||
+        strncmp(reply->m_krn_lsys_sys_getwhoami.name,p->p_name,3) ||
+        reply->m_krn_lsys_sys_getwhoami.privflags!=priv(p)->s_flags ||
+        !(priv(p)->s_flags&ROOT_SYS_PROC) ||
+        reply->m_krn_lsys_sys_getwhoami.initflags!=priv(p)->s_init_flags)
+        panic("real RS identity reply");
+    real_rs_whoami_done=1;
+    direct_print("NATIVE: REAL RS WHOAMI REPLY VERIFIED\n");
+}
+#endif
 /* A real linked VM ran through the validated CPL3 gate. Only count
  * initial-service admission when the actual kernel roots and flags
  * establish completion; no fixture syscall or synthetic marker. */
@@ -118,10 +134,16 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
 {
     static int entered;
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
-    static int admitted;
+    static int admitted, entered_rs;
     if (p==proc_addr(RS_PROC_NR)) {
         if (!admitted) panic("real RS ran before admission");
-        stop("NATIVE: REAL RS CPL3 KERNEL GATE");
+        if (!entered_rs) {
+            entered_rs=1;
+            direct_print("NATIVE: REAL RS CPL3 KERNEL GATE\n");
+        }
+        if (!completed && real_rs_whoami_done)
+            stop("NATIVE: REAL RS WHOAMI RETURNED TO USER");
+        return;
     }
 #endif
     if (p!=proc_addr(VM_PROC_NR)) return;
@@ -142,6 +164,12 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
     if (!admitted) {
         if (proc_addr(RS_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_RS_ENTRY)
             panic("real RS initial entry differs");
+#ifdef MINIX_AMD64_REAL_PM_ENTRY
+        if (proc_addr(PM_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_PM_ENTRY ||
+            proc_addr(VFS_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_VFS_ENTRY)
+            panic("real PM or VFS initial entry differs");
+        direct_print("NATIVE: REAL VM RS PM VFS IMAGES ADMITTED\n");
+#endif
         admitted=1;
         direct_print("NATIVE: REAL VM AND RS IMAGES ADMITTED\n");
     }

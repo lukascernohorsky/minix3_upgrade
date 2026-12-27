@@ -47,7 +47,9 @@ int mthread_mutex_verify(void);
 #endif
 
 /* schedule.c */
+#ifndef MTHREAD_NATIVE_AMD64
 int mthread_getcontext(ucontext_t *ctxt);
+#endif
 void mthread_init_scheduler(void);
 void mthread_schedule(void);
 void mthread_suspend(mthread_state_t state);
