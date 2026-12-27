@@ -95,7 +95,12 @@ odpojeného portu. Nejde o živou enumeraci ani důkaz funkčního USB úložiš
 ### Offline kontrola a ruční záznam
 
 `sh releasetools/eee1000h-offline-qa.sh artifact minix_x86_usb_bios.img SHA256SUMS.raw`
-ověřuje extrahovaný BIOS obraz bez přístupu k USB či SSD.
+ověřuje extrahovaný BIOS obraz bez otevírání USB či SSD zařízení.
+Kontroluje kontrolní součet SHA-256 a očekávané rozložení MBR pro legacy
+BIOS: neprázdný spouštěcí kód, signaturu MBR, jediný aktivní oddíl MINIX
+(typ 0x81, začátek v sektoru 32) a délku oddílu odpovídající velikosti
+souboru. Samotný shodný součet toto rozložení neprokazuje. Ani jedna z
+kontrol neověřuje obsah MFS, schopnost bootovat či kompatibilitu hardwaru.
 `sh releasetools/eee1000h-offline-qa.sh preflight --amd64-tree ../minix-amd64-port`
 spouští pouze lokální CPU testy. Následující příkaz zaznamenává ruční pozorování;
 PASS zadejte teprve po skutečném ověření každého kroku:

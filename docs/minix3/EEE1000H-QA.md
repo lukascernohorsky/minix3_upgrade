@@ -101,7 +101,12 @@ working Eee PC USB storage.
 ### Offline preflight and operator record
 
 Use `sh releasetools/eee1000h-offline-qa.sh artifact minix_x86_usb_bios.img SHA256SUMS.raw`
-to check the extracted BIOS artifact (no USB or disk I/O). Use
+to check the extracted BIOS artifact without opening a USB or SSD device.
+It checks the SHA-256 manifest and the expected legacy BIOS MBR: nonempty
+boot code, boot signature, exactly one active MINIX partition (type 0x81,
+start sector 32) and partition length matching the file size. A matching
+checksum alone cannot establish that the file has this layout. Neither
+check proves MFS contents, bootability or physical compatibility. Use
 `sh releasetools/eee1000h-offline-qa.sh preflight --amd64-tree ../minix-amd64-port`
 for CPU-only source fixtures. The following command records manually observed
 outcomes; start with all NOT_RUN and record PASS only after each actual step:

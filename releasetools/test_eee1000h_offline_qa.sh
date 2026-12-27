@@ -21,10 +21,81 @@ expect 3 record PASS PASS PASS PASS PASS PASS NOT_RUN
 expect 2 record NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN PASS
 expect 2 record PASS PASS PASS PASS PASS PASS invalid
 expect 2 record PASS
-printf abc > "$work/minix_x86_usb_bios.img"
+img="$work/minix_x86_usb_bios.img"
+manifest="$work/manifest"
 printf abc > "$work/minix_x86_usb.img"
-digest=ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
-printf '%s  minix_x86_usb_bios.img\n%s  minix_x86_usb.img\n' "$digest" "$digest" > "$work/manifest"
-expect 0 artifact "$work/minix_x86_usb_bios.img" "$work/manifest"
-expect 2 artifact "$work/minix_x86_usb.img" "$work/manifest"
-echo 'PASS: operator record permits incomplete/failure states, rejects false prerequisites and non-BIOS media'
+checksum()
+{
+    if command -v sha256sum >/dev/null 2>&1; then
+        hash=$(sha256sum < "$img")
+        hash=${hash%% *}
+    elif command -v sha256 >/dev/null 2>&1; then
+        hash=$(sha256 -q < "$img")
+    else
+        hash=$(shasum -a 256 < "$img")
+        hash=${hash%% *}
+    fi
+    printf '%s  minix_x86_usb_bios.img\n' "$hash" > "$manifest"
+}
+write_at()
+{
+    # The fixture write is confined to the freshly created regular image.
+    printf '%b' "$2" | dd of="$img" bs=1 seek="$1" conv=notrunc 2>/dev/null
+}
+fixture()
+{
+    dd if=/dev/zero of="$img" bs=512 count=33 2>/dev/null
+    write_at 0 '\0353'
+    write_at 446 '\0200'
+    write_at 450 '\0201'
+    write_at 454 '\0040\0000\0000\0000'
+    write_at 458 '\0001\0000\0000\0000'
+    write_at 510 '\0125\0252'
+}
+# A checksum-valid non-image is not a BIOS USB artifact.
+printf abc > "$img"
+checksum
+expect 1 artifact "$img" "$manifest"
+grep -F 'Invalid BIOS USB image MBR or partition extent' "$work/log"
+fixture
+checksum
+expect 0 artifact "$img" "$manifest"
+grep -F 'MBR and partition extent verified (not a boot test)' "$work/log"
+# Recompute the manifest each time: prove the layout check itself rejects
+# these cases, rather than relying on a checksum mismatch to reject them.
+for case in bootcode active type start count extra signature extent; do
+    fixture
+    case "$case" in
+        bootcode) write_at 0 '\0000';;
+        active) write_at 446 '\0000';;
+        type) write_at 450 '\0203';;
+        start) write_at 454 '\0041';;
+        count) write_at 458 '\0000';;
+        extra) write_at 462 '\0200';;
+        signature) write_at 511 '\0000';;
+        extent) printf x >> "$img";;
+    esac
+    checksum
+    expect 1 artifact "$img" "$manifest"
+    grep -F 'Invalid BIOS USB image MBR or partition extent' "$work/log" >/dev/null
+    echo "PASS: checksum-valid BIOS image with invalid $case rejected"
+done
+# Even a complete, valid sector is not evidence if the inspector fails.
+fixture
+checksum
+MINIX_QA_OD=$(command -v od)
+export MINIX_QA_OD
+mkdir "$work/bin"
+cat > "$work/bin/od" <<'WRAPPER'
+#!/bin/sh
+"$MINIX_QA_OD" "$@" || exit $?
+: > "$MINIX_QA_MARKER"
+exit 77
+WRAPPER
+chmod +x "$work/bin/od"
+MINIX_QA_MARKER="$work/od-injected" PATH="$work/bin:$PATH" \
+    expect 1 artifact "$img" "$manifest"
+test -f "$work/od-injected"
+echo 'PASS: real MBR inspector failure rejected after valid output'
+expect 2 artifact "$work/minix_x86_usb.img" "$manifest"
+echo 'PASS: operator record permits incomplete/failure states, rejects false prerequisites and malformed BIOS media'
