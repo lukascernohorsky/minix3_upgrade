@@ -7,7 +7,8 @@
 /* Global variables. */
 EXTERN struct mproc *mp;	/* ptr to 'mproc' slot of current process */
 EXTERN int procs_in_use;	/* how many processes are marked as IN_USE */
-EXTERN char monitor_params[MULTIBOOT_PARAM_BUF_SIZE];
+#include <minix/boot_params.h>
+EXTERN char monitor_params[MINIX_BOOT_PARAM_BUF_SIZE];
 
 /* Misc.c */
 extern struct utsname uts_val;	/* uname info */

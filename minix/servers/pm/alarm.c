@@ -9,6 +9,7 @@
  */
 
 #include "pm.h"
+#include "alarm_tick.h"
 #include <signal.h>
 #include <sys/time.h>
 #include <minix/com.h>
@@ -30,38 +31,9 @@ static void cause_sigalrm(int arg);
 /*===========================================================================*
  *				ticks_from_timeval			     *
  *===========================================================================*/
-static clock_t ticks_from_timeval(tv)
-struct timeval *tv;
+static clock_t ticks_from_timeval(struct timeval *tv)
 {
-  clock_t ticks;
-
-  /* Large delays cause a lot of problems.  First, the alarm system call
-   * takes an unsigned seconds count and the library has cast it to an int.
-   * That probably works, but on return the library will convert "negative"
-   * unsigneds to errors.  Presumably no one checks for these errors, so
-   * force this call through.  Second, If unsigned and long have the same
-   * size, converting from seconds to ticks can easily overflow.  Finally,
-   * the kernel has similar overflow bugs adding ticks.
-   *
-   * Fixing this requires a lot of ugly casts to fit the wrong interface
-   * types and to avoid overflow traps.  ALRM_EXP_TIME has the right type
-   * (clock_t) although it is declared as long.  How can variables like
-   * this be declared properly without combinatorial explosion of message
-   * types?
-   */
-
-  /* In any case, the following conversion must always round up. */
-
-  ticks = system_hz * (unsigned long) tv->tv_sec;
-  if ( (ticks / system_hz) != (unsigned long)tv->tv_sec) {
-	ticks = LONG_MAX;
-  } else {
-	ticks += ((system_hz * (unsigned long)tv->tv_usec + (US-1)) / US);
-  }
-
-  if (ticks > LONG_MAX) ticks = LONG_MAX;
-
-  return(ticks);
+  return pm_timer_ticks((uint64_t)tv->tv_sec, (unsigned)tv->tv_usec, system_hz);
 }
 
 /*===========================================================================*
@@ -72,7 +44,7 @@ struct timeval *tv;
 clock_t ticks;
 {
   tv->tv_sec = (long) (ticks / system_hz);
-  tv->tv_usec = (long) ((ticks % system_hz) * US / system_hz);
+  tv->tv_usec = (long) ((uint64_t)(ticks % system_hz) * US / system_hz);
 }
 
 /*===========================================================================*

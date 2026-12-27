@@ -504,4 +504,86 @@ C
         cp "$work/rs.header" "$work/rs.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
         (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf rs.elf > SHA256SUMS)
     fi
+
+    pm=minix/servers/pm; timers=minix/lib/libtimers
+    mkdir "$work/pm" "$work/timers"
+    query "$pm" -V '${LDADD}' > "$work/pm.link-order"
+    test "$(cat "$work/pm.link-order")" = '-nodefaultlibs -lsys -ltimers -lsys -lminc'
+    source_list "$pm" "$work/pm.sources"
+    test "$(wc -l < "$work/pm.sources")" = 15
+    set --
+    while IFS= read -r name; do
+        obj="$work/pm/${name%.c}.o"
+        compile -I"$pm" -c "$pm/$name" -o "$obj"
+        check_object "$obj"; set -- "$@" "$obj"
+    done < "$work/pm.sources"
+    "$target_ld" -m "$emu" -r "$@" -o "$work/pm.rel"
+    check_object "$work/pm.rel"
+    source_list "$timers" "$work/timers.sources"
+    test "$(wc -l < "$work/timers.sources")" = 3
+    set --
+    while IFS= read -r name; do
+        obj="$work/timers/${name%.c}.o"
+        compile -I"$timers" -c "$timers/$name" -o "$obj"
+        check_object "$obj"; set -- "$@" "$obj"
+    done < "$work/timers.sources"
+    "$target_ar" rcs "$work/libtimers.a" "$@"
+    "$target_ranlib" "$work/libtimers.a"
+    "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+        -z max-page-size=4096 -z common-page-size=4096 \
+        "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+        "$work/csu/crtbegin.o" "$work/pm.rel" "$work/libsys.a" "$work/libtimers.a" \
+        "$work/libsys.a" "$work/libminc-partial.a" "$work/csu/crtend.o" "$work/csu/crtn.o" \
+        -o "$work/pm.elf"
+    "${READELF:-readelf}" -h "$work/pm.elf" > "$work/pm.header"
+    grep -Eq 'Class:[[:space:]]+ELF64' "$work/pm.header"
+    grep -Eq 'Type:[[:space:]]+EXEC' "$work/pm.header"
+    grep -F 'Advanced Micro Devices X86-64' "$work/pm.header" >/dev/null
+    "$nmtool" -u -P "$work/pm.elf" > "$work/pm.undefined"
+    if awk '$2=="U"{bad=1} END{exit !bad}' "$work/pm.undefined"; then exit 1; fi
+    "$nmtool" -g --defined-only -P "$work/pm.elf" > "$work/pm.defs"
+    for symbol in _start main; do
+        awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/pm.defs"
+    done
+    "${READELF:-readelf}" -lW "$work/pm.elf" > "$work/pm.phdr"
+    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/pm.phdr"; then exit 1; fi
+    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/pm.phdr"
+    pm_file_size=$(wc -c < "$work/pm.elf" | tr -d ' ')
+    case "$pm_file_size" in ''|*[!0-9]*) exit 1;; esac
+    sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/pm-preflight.c"
+    head -c 4096 "$work/pm.elf" | od -An -v -tu1 | \
+        awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}' >> "$work/pm-preflight.c"
+    sed -n '/^};$/,$p' "$work/rs-preflight.c" | \
+        sed "s/\.filesize=[0-9][0-9]*/.filesize=$pm_file_size/;s/native RS image/native PM image/" >> "$work/pm-preflight.c"
+    compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections \
+        -c "$work/pm-preflight.c" -o "$work/pm-preflight.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/pm-preflight.o" "$work/boot-loader.o" -o "$work/pm-preflight"
+    "$work/pm-preflight"
+    echo "PASS: actual host-linked static ELF64 PM executable, 15 production units + libtimers3 + real CSU/libraries; no strong imports (not executed)"
+    cat > "$work/pm-ticks.c" <<'C'
+#define _SYSTEM 1
+#include "alarm_tick.h"
+int main(void)
+{
+    const clock_t max=TMRDIFF_MAX;
+    if (pm_timer_ticks(0,0,100)!=0 || pm_timer_ticks(0,1,100)!=1 ||
+        pm_timer_ticks(0,10000,100)!=1 || pm_timer_ticks(0,10001,100)!=2 ||
+        pm_timer_ticks(1,1,100)!=101) return 1;
+    if (pm_timer_ticks(UINT64_MAX,0,100)!=max ||
+        pm_timer_ticks((uint64_t)max/100+1,0,100)!=max ||
+        pm_timer_ticks((uint64_t)max/100,999999,100)!=max) return 2;
+    if (pm_timer_ticks((uint64_t)max,0,1)!=max ||
+        pm_timer_ticks(0,1000000,100)!=max || pm_timer_ticks(0,0,0)!=max) return 3;
+    return 0;
+}
+C
+    compile -I"$pm" -c "$work/pm-ticks.c" -o "$work/pm-ticks.o"
+    "${CC:-cc}" -m64 -no-pie "$work/pm-ticks.o" -o "$work/pm-ticks"
+    "$work/pm-ticks"
+    echo 'PASS: actual PM timer conversion uses wrap-safe clock_t limit and rounds up'
+    if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
+        cp "$work/pm.elf" "$X86_VM_BOOT_EXPORT_DIR/pm.elf"
+        cp "$work/pm.header" "$work/pm.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
+        (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf rs.elf pm.elf > SHA256SUMS)
+    fi
 fi

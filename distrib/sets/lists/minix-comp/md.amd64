@@ -7,5 +7,6 @@
 ./usr/include/amd64/fpu.h		minix-comp
 ./usr/include/amd64/minix_bootinfo.h		minix-comp
 ./usr/include/amd64/partition.h		minix-comp
+./usr/include/amd64/ptrace.h		minix-comp
 ./usr/include/amd64/stackframe.h		minix-comp
 ./usr/include/amd64/vm.h		minix-comp

@@ -328,3 +328,16 @@ checked-copy implementation alongside checked concatenation and its
 termination dependency. The ordered native/bitcode object manifests
 and the forced checked-wrapper link check cover both providers even on
 compilers that optimize the call away.
+### Production PM executable
+
+Process Manager uses the architecture-independent boot parameter buffer
+size, a native header for the generic MINIX ptrace ABI (no advertised
+machine-specific register requests), and the amd64 machine/x86_64
+architecture names. Alarm conversion now rounds up with 64-bit arithmetic
+and saturates at the actual timer queue's wrap-safe `TMRDIFF_MAX`, not
+LP64 `LONG_MAX`; legacy i386 width and timer semantics remain intact.
+All 15 production PM units compile for both data models. The host-model
+link uses the real ordered system library and three-object libtimers
+archive plus actual CSU/libminc; the ELF is accepted by the native
+image preflight without execution. Full PM runtime, dynamic fork and
+signal/context/trace handling remain separate native qualification steps.
