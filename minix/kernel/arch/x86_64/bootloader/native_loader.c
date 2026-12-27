@@ -200,6 +200,16 @@ int amd64_loader_prepare(const struct amd64_loader_input *in,struct amd64_native
     if(span_map(&tables,&(struct amd64_kernel_root_span){in->vm_alias_va,vmphys,vmbytes,AMD64_ROOT_WRITE})||
         span_map(&tables,&(struct amd64_kernel_root_span){in->vm_module_va,vm->mod_start,vmsize,0})||
         amd64_loader_copy_kernel(in->image,in->image_bytes,in->kernel_copy,in->kernel_bytes,&plan)) return -1;
+    /* File aliases for VM's bounded boot reads. These are deliberately
+     * absent from the supervisor manifest inherited by user roots. */
+    for (size_t i=0;i<in->module_count;i++) {
+        if (i==in->kernel_index || i==(size_t)idx) continue;
+        const struct minix_amd64_boot_module *m=&in->modules[i];
+        uint64_t base=m->mod_start&~(PAGE-1);
+        uint64_t n=((m->mod_end+PAGE-1)&~(PAGE-1))-base;
+        if (span_map(&tables,&(struct amd64_kernel_root_span){
+                AMD64_NATIVE_SERVICE_BASE+base,base,n,0})) return -1;
+    }
     h.magic=AMD64_NATIVE_HANDOFF_MAGIC; h.version=AMD64_NATIVE_HANDOFF_VERSION; h.bytes=sizeof(h);
     h.current=(struct amd64_kernel_root){in->table_phys,(uint64_t *)(uintptr_t)in->table_va,in->table_pages,in->physical_bits};
     memcpy(h.modules,in->modules,in->module_count*sizeof(h.modules[0])); h.module_count=in->module_count; h.kernel_index=in->kernel_index;

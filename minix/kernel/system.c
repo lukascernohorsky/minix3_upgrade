@@ -190,6 +190,7 @@ void system_init(void)
   }
 
 #ifdef MINIX_AMD64_VM_BOOT_TEST
+  map(SYS_PHYSCOPY, do_copy);
   map(SYS_GETINFO, do_getinfo);
   map(SYS_VMCTL, do_vmctl);
 #else

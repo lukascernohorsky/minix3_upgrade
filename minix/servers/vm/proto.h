@@ -107,6 +107,12 @@ int handle_memory_once(struct vmproc *vmp, vir_bytes mem, vir_bytes len,
 	int wrflag);
 
 /* $(ARCH)/pagetable.c */
+#if defined(__x86_64__)
+struct pt64_vm_boot_page;
+struct pt64_vm_boot_service;
+int pt_prepare_service(struct vmproc *, struct pt64_vm_boot_page *, size_t,
+    struct pt64_vm_boot_service *);
+#endif
 void vm_init_boot_tables(void);
 void pt_init(void);
 void vm_freepages(vir_bytes vir, int pages);

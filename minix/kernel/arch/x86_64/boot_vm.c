@@ -1,5 +1,6 @@
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
+#include "native_handoff.h"
 #include "bootstrap_paging.h"
 #include <limits.h>
 #include <string.h>
@@ -419,4 +420,12 @@ amd64_boot_vm_self_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
         self_frames[n/8]^=(unsigned char)(1u<<(n%8));
     }
     return OK;
+}
+
+int
+amd64_boot_service_page(uint64_t pa)
+{
+    if (!amd64_boot_kernel_active()) return EBUSY;
+    return amd64_kernel_boot_supervisor(&configured->current,
+        AMD64_NATIVE_SERVICE_BASE+pa,pa,0);
 }

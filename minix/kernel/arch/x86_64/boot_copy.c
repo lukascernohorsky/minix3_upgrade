@@ -3,6 +3,7 @@
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
 #include "native_cpu_tables.h"
+#include "native_handoff.h"
 #include "bootstrap_paging.h"
 #include <string.h>
 
@@ -106,4 +107,40 @@ int
 data_copy(endpoint_t from, vir_bytes src, endpoint_t to, vir_bytes dst, size_t n)
 {
     return data_copy_vmcheck(get_cpulocal_var(proc_ptr),from,src,to,dst,n);
+}
+
+/* Only bytes of one still-inhibited service are readable. The physical
+ * source is an offset in a pinned module, never a generic RAM reader. */
+static int
+amd64_boot_read_service(uint64_t src, void *buf, size_t n)
+{
+    if (!buf || !n || n>AMD64_BOOTSTRAP_PAGE_SIZE || !amd64_boot_kernel_active()) return EINVAL;
+    for (int i=0;i<NR_BOOT_MODULES;i++) {
+        if (i==VM_PROC_NR) continue;
+        const struct boot_image *ip=&kinfo.boot_procs[NR_TASKS+i];
+        if (ip->proc_nr!=i || src<ip->start_addr || src-ip->start_addr>=ip->len ||
+            n>ip->len-(src-ip->start_addr)) continue;
+        if (!RTS_ISSET(proc_addr(i),RTS_BOOTINHIBIT)) return EPERM;
+        for (uint64_t pa=src&~(AMD64_BOOTSTRAP_PAGE_SIZE-1);pa<src+n;pa+=AMD64_BOOTSTRAP_PAGE_SIZE)
+            if (amd64_boot_service_page(pa)!=OK) return EFAULT;
+        memcpy(buf,(const void *)(AMD64_NATIVE_SERVICE_BASE+src),n);
+        return OK;
+    }
+    return EPERM;
+}
+
+/* The first VM needs read-only service ELF input before other endpoints
+ * have address spaces. Do not copy from an alias after switching CR3. */
+int
+virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
+    vir_bytes n, int vmcheck)
+{
+    unsigned char page[AMD64_BOOTSTRAP_PAGE_SIZE];
+    if (!vmcheck || !caller || caller!=get_cpulocal_var(proc_ptr) ||
+        caller!=proc_addr(VM_PROC_NR) || !src || !dst ||
+        src->proc_nr_e!=NONE || dst->proc_nr_e!=caller->p_endpoint ||
+        n>sizeof(page)) return ENOTSUP;
+    int r=amd64_boot_read_service(src->offset,page,n);
+    if (r!=OK) return r;
+    return copy_vm(caller,dst->offset,page,n,1);
 }

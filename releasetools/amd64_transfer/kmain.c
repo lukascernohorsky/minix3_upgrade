@@ -93,7 +93,7 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
         root()!=p->p_seg.p_cr3 || amd64_kernel_boot_switch_vm(0)!=OK ||
         root()!=original || amd64_kernel_boot_switch_vm(0)==OK)
         panic("VM trap or return");
-    direct_print("NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC PRIVATE ROOT OK\n");
+    direct_print("NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC PRIVATE ROOT SERVICE ELF OK\n");
     stop("NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK");
 }
 
@@ -130,12 +130,6 @@ void amd64_test_vm_ready(void)
 }
 
 /* Minimal freestanding runtime for this test image. */
-size_t strlen(const char *s)
-{
-    size_t n=0;
-    while (s[n]) ++n;
-    return n;
-}
 int strncmp(const char *a,const char *b,size_t n)
 {
     for (size_t i=0;i<n;++i)
@@ -156,12 +150,6 @@ char *strncpy(char *d,const char *s,size_t n)
 {
     for (size_t i=0;i<n;++i) d[i]=*s ? *s++ : 0;
     return d;
-}
-void *memchr(const void *p,int c,size_t n)
-{
-    const unsigned char *s=p;
-    for (size_t i=0;i<n;++i) if (s[i]==(unsigned char)c) return (void *)(s+i);
-    return NULL;
 }
 int atoi(const char *s)
 {

@@ -47,6 +47,11 @@ int do_copy(struct proc * caller, message * m_ptr)
   }
 #endif
 
+#if defined(__x86_64__) && defined(__LP64__)
+  if ((m_ptr->m_lsys_krn_sys_copy.src_endpt==NONE ||
+       m_ptr->m_lsys_krn_sys_copy.dst_endpt==NONE) && m_ptr->m_type!=SYS_PHYSCOPY)
+        return EPERM;
+#endif
   /* Dismember the command message. */
   vir_addr[_SRC_].proc_nr_e = m_ptr->m_lsys_krn_sys_copy.src_endpt;
   vir_addr[_DST_].proc_nr_e = m_ptr->m_lsys_krn_sys_copy.dst_endpt;

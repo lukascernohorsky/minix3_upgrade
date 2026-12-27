@@ -6,6 +6,7 @@
 #include <minix/com.h>
 #include "proto.h"
 #include "glo.h"
+#include "pt64_vm_boot_image.h"
 
 extern void __minix_init(void);
 
@@ -52,6 +53,25 @@ int vm_check(void)
         pt_checkrange(pt,base+4095,2,1)!=OK ||
         pt_writemap(rs,pt,base,MAP_NONE,8192,0,WMF_OVERWRITE)!=OK ||
         pt_checkrange(pt,base,1,0)!=EFAULT) return 12;
+    rs->vm_boot=&kernel_boot_info.boot_procs[NR_TASKS+RS_PROC_NR];
+    rs->vm_endpoint=rs->vm_boot->endpoint;
+    rs->vm_flags=VMF_INUSE;
+    static struct pt64_vm_boot_page loaded[64];
+    struct pt64_vm_boot_service service;
+    if (sys_physcopy(NONE,rs->vm_boot->start_addr+rs->vm_boot->len-1,
+            SELF,(vir_bytes)&service,2,0)!=EPERM ||
+        sys_physcopy(NONE,pdbr,SELF,(vir_bytes)&service,8,0)!=EPERM) return 13;
+    if (pt_prepare_service(rs,loaded,64,&service)!=OK ||
+        service.image.pc!=0x20000000 || service.image.page_count!=19 ||
+        pt_checkrange(pt,service.image.pc,1,1)!=EACCES ||
+        !pt_writable(rs,service.sp) || !pt_writable(rs,service.ps_strings))
+        return 14;
+    for (size_t i=0;i<service.image.page_count;i++) {
+        struct vm_pt64_mapping old;
+        if (vm_pt64_unmap(&pt->pt_tree,loaded[i].va,&old)!=VM_PT64_OK ||
+            old.phys!=loaded[i].phys) return 15;
+        free_mem(old.phys/VM_PAGE_SIZE,1);
+    }
     pt_free(pt);
     vm_freepages((vir_bytes)a,2);
     if (get_vm_self_pages() || vm_addrok((void *)a,0)) return 8;

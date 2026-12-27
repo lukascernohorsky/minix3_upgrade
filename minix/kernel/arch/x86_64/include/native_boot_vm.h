@@ -43,6 +43,7 @@ void amd64_native_kcall(void);
 void amd64_native_ipc(void);
 struct stackframe_s;
 struct stackframe_s *amd64_boot_dispatch_kcall(struct stackframe_s *, int);
+int amd64_boot_service_page(uint64_t);
 int amd64_boot_kernel_active(void);
 int amd64_kernel_boot_switch_vm(int enter);
 int amd64_kernel_boot_vm_configure(struct amd64_boot_vm *);

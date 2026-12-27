@@ -17,3 +17,15 @@ int memcmp(const void *d,const void *s,size_t n)
     }
     return 0;
 }
+size_t strlen(const char *s)
+{
+    size_t n=0;
+    while (s[n]) ++n;
+    return n;
+}
+void *memchr(const void *p,int c,size_t n)
+{
+    const unsigned char *s=p;
+    for (size_t i=0;i<n;++i) if (s[i]==(unsigned char)c) return (void *)(s+i);
+    return NULL;
+}

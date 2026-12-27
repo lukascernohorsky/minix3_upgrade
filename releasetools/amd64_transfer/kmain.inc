@@ -5,6 +5,7 @@ for file in minix/kernel/main.c \
     minix/kernel/table.c \
     minix/kernel/cpulocals.c \
     minix/kernel/system.c \
+    minix/kernel/system/do_copy.c \
     minix/kernel/system/do_getinfo.c \
     minix/kernel/system/do_vmctl.c \
     "$arch"/arch_do_vmctl.c \

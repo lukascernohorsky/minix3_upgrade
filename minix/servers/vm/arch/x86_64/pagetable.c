@@ -133,8 +133,8 @@ vm_allocpage(phys_bytes *out, int cat)
     return vm_allocpages(out,cat,1);
 }
 
-void
-vm_freepages(vir_bytes va, int pages)
+static phys_bytes
+detach_pages(vir_bytes va, int pages)
 {
     if (pages<1 || pages>1024 || va<VM_OWN_MMAPBASE || va>=VM_OWN_MMAPTOP ||
         (va&(VM_PAGE_SIZE-1)) || (size_t)pages>(VM_OWN_MMAPTOP-va)/VM_PAGE_SIZE)
@@ -148,6 +148,13 @@ vm_freepages(vir_bytes va, int pages)
         panic("VM: self unmap rejected");
     memset(&backing[start],0,(size_t)pages*sizeof(backing[0]));
     self_pages-=pages;
+    return pa;
+}
+
+void
+vm_freepages(vir_bytes va, int pages)
+{
+    phys_bytes pa=detach_pages(va,pages);
     free_mem(pa/VM_PAGE_SIZE,pages);
 }
 
@@ -250,4 +257,56 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
         }
     }
     return pt64_vm_write(pt,va,pa,bytes,flags,wmf,&workspace);
+}
+
+#include "pt64_vm_boot_image.h"
+
+/* One writable VM staging alias per payload. Detach it without returning
+ * the frame to the bitmap before installing any target leaf. */
+static int
+service_alloc(void *arg, phys_bytes *pa, unsigned char **alias)
+{
+    (void)arg;
+    *alias=vm_allocpage(pa,VMP_SPARE);
+    return *alias ? OK : ENOMEM;
+}
+
+static int
+service_detach(void *arg, phys_bytes pa, unsigned char *alias)
+{
+    (void)arg;
+    return detach_pages((vir_bytes)alias,1)==pa ? OK : EFAULT;
+}
+
+static void
+service_free(void *arg, phys_bytes pa)
+{
+    (void)arg;
+    free_mem(pa/VM_PAGE_SIZE,1);
+}
+
+static int
+service_read(void *arg, phys_bytes pa, unsigned char *dst, size_t n)
+{
+    (void)arg;
+    return sys_physcopy(NONE,pa,SELF,(vir_bytes)dst,n,0);
+}
+
+int
+pt_prepare_service(struct vmproc *vmp, struct pt64_vm_boot_page *pages,
+    size_t count, struct pt64_vm_boot_service *result)
+{
+    static const struct pt64_vm_boot_module_ops ops={
+        service_alloc,service_detach,service_free,service_read
+    };
+    static _Alignas(16) char header[VM_PAGE_SIZE],stack[VM_PAGE_SIZE];
+    static struct libexec_native_image_plan plan;
+    if (!vmp || !owned(&vmp->vm_pt) || !vmp->vm_boot ||
+        vmp->vm_boot->proc_nr!=vmp->vm_slot ||
+        vmp->vm_boot->endpoint!=vmp->vm_endpoint ||
+        vmp->vm_slot==VM_PROC_NR || !(vmp->vm_flags&VMF_INUSE))
+        return EINVAL;
+    return pt64_vm_load_boot_module(&vmp->vm_pt,vmp->vm_boot,
+        kernel_boot_info.user_sp,64*1024,&ops,NULL,header,sizeof(header),
+        &plan,pages,count,stack,sizeof(stack),result);
 }
