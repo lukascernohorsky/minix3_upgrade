@@ -399,6 +399,40 @@ C
     "${CC:-cc}" -m64 -no-pie "$work/rs-label.o" -o "$work/rs-label"
     "$work/rs-label"
     echo 'PASS: actual RS detached labels retain full numeric prefix and truncate only suffix'
+    # Actual verbose formatter, inert service record only. Retain the
+    # complete fixed-array fields and final numeric flags without overread.
+    cat > "$work/rs-verbose.c" <<'C'
+#include "inc.h"
+struct rproc rproc[NR_SYS_PROCS];
+static struct rprocpub pub;
+int main(void)
+{
+    rproc[0].r_pub=&pub;
+    memset(pub.label,'L',sizeof(pub.label));
+    memset(pub.proc_name,'P',sizeof(pub.proc_name));
+    memset(rproc[0].r_cmd,'C',sizeof(rproc[0].r_cmd));
+    memset(rproc[0].r_script,'S',sizeof(rproc[0].r_script));
+    char *verbose=srv_to_string_gen(&rproc[0],1);
+    if (!strstr(verbose,"service 'LLLLLLLLLLLLLLL'") ||
+        !strstr(verbose,"proc PPPPPPPPPPPPPPP,") || !strstr(verbose,"sys_flags 0x00)")) return 1;
+    size_t commands=0,scripts=0;
+    for (const char *c=verbose;*c;++c) {
+        if (*c=='C') ++commands;
+        if (*c=='S') ++scripts;
+    }
+    if (commands!=MAX_COMMAND_LEN-1 || scripts!=MAX_SCRIPT_LEN-1) return 2;
+    char *short_name=srv_to_string_gen(&rproc[0],0);
+    if (short_name==verbose || strstr(short_name,"cmd ") ||
+        !strstr(short_name,"service 'LLLLLLLLLLLLLLL'")) return 3;
+    if (!strstr(verbose,"sys_flags 0x00)")) return 4;
+    return 0;
+}
+C
+    compile -I"$rs" -ffunction-sections -fdata-sections -c "$rs/utility.c" -o "$work/rs-verbose-util.o"
+    compile -I"$rs" -ffunction-sections -fdata-sections -c "$work/rs-verbose.c" -o "$work/rs-verbose.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/rs-verbose-util.o" "$work/rs-verbose.o" -o "$work/rs-verbose"
+    "$work/rs-verbose"
+    echo 'PASS: actual RS verbose fixed-field formatting retains suffix and bounds unterminated arrays'
     mkdir "$work/rs"
     query "$rs" -V '${LDADD}' > "$work/rs.link-order"
     cmp "$work/link-order" "$work/rs.link-order"

@@ -144,8 +144,8 @@ char* srv_to_string_gen(struct rproc *rp, int is_verbose)
   struct rprocpub *rpub;
   int slot_nr;
   char *srv_string;
-/* LSC: Workaround broken GCC which complains that a const variable is not constant... */
-#define max_len (RS_MAX_LABEL_LEN + 256)
+/* Reserve all bounded fields plus space for numeric values and format text. */
+#define max_len (2 * RS_MAX_LABEL_LEN + MAX_COMMAND_LEN + MAX_SCRIPT_LEN + 256)
   static char srv_string_pool[3][max_len];
   static int srv_string_pool_index = 0;
 
@@ -160,18 +160,18 @@ char* srv_to_string_gen(struct rproc *rp, int is_verbose)
     ((rp)->r_old_rp || (rp)->r_prev_rp ? "+" : " "))
 
   if(is_verbose) {
-      snprintf(srv_string, max_len, "service '%s'%s%s"
-		"(slot %d, ep %d, pid %d, cmd %s,"
-		" script %s, proc %s, major %d,"
+      snprintf(srv_string, max_len, "service '%.*s'%s%s"
+		"(slot %d, ep %d, pid %d, cmd %.*s,"
+		" script %.*s, proc %.*s, major %d,"
 		" flags 0x%03x, sys_flags 0x%02x)",
-		rpub->label, srv_active_str(rp), srv_version_str(rp),
-		slot_nr, rpub->endpoint, rp->r_pid, srv_str(rp->r_cmd),
-		srv_str(rp->r_script), srv_str(rpub->proc_name), rpub->dev_nr,
+		RS_MAX_LABEL_LEN-1, rpub->label, srv_active_str(rp), srv_version_str(rp),
+		slot_nr, rpub->endpoint, rp->r_pid, MAX_COMMAND_LEN-1, srv_str(rp->r_cmd),
+		MAX_SCRIPT_LEN-1, srv_str(rp->r_script), RS_MAX_LABEL_LEN-1, srv_str(rpub->proc_name), rpub->dev_nr,
 		rp->r_flags, rpub->sys_flags);
   }
   else {
-      snprintf(srv_string, max_len, "service '%s'%s%s(slot %d, ep %d, pid %d)",
-          rpub->label, srv_active_str(rp), srv_version_str(rp),
+      snprintf(srv_string, max_len, "service '%.*s'%s%s(slot %d, ep %d, pid %d)",
+          RS_MAX_LABEL_LEN-1, rpub->label, srv_active_str(rp), srv_version_str(rp),
           slot_nr, rpub->endpoint, rp->r_pid);
   }
 

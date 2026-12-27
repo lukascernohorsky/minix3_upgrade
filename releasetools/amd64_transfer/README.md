@@ -313,3 +313,11 @@ formats the numeric prefix separately, rejects exhaustion instead of
 publishing a shortened numeric identifier, and copies a bounded label
 suffix. An actual staged-header host regression checks ordinary and
 maximum-width prefix cases; no warning suppression is used.
+
+The next hosted compiler pass exposed another old format-size assumption
+in the RS verbose service description. Its diagnostic pool now allows the
+actual command, script, label and process-name field capacities plus the
+numeric and fixed text, and each fixed-array string is independently
+bounded in the format. This retains full valid descriptions instead of
+suppressing GCC's truncation check or allowing a missing terminator to
+extend past a field.
