@@ -3,6 +3,11 @@
 
 /* Existing architecture-specific trap and register declarations remain
  * available to historical kernel and assembly consumers. */
+#if defined(__x86_64__) && defined(__LP64__)
+/* Native saved RBX carries the secondary receive status. */
+#define IPC_STATUS_REG bx
+#else
 #include <machine/ipcconst.h>
+#endif
 #include <minix/ipc_wire.h>
 #endif /* IPC_CONST_H */

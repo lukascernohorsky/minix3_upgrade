@@ -177,7 +177,11 @@ void stop_profile_clock(void);
 /* functions defined in architecture-dependent files. */
 void prot_init(void);
 void arch_post_init(void);
+#if defined(__x86_64__) && defined(__LP64__)
+void arch_set_secondary_ipc_return(struct proc *, vir_bytes val);
+#else
 void arch_set_secondary_ipc_return(struct proc *, u32_t val);
+#endif
 phys_bytes phys_copy(phys_bytes source, phys_bytes dest, phys_bytes
 	count);
 void phys_copy_fault(void);
