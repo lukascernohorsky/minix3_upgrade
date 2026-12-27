@@ -67,7 +67,8 @@ if [ "$variant" != legacy ]; then
     if [ "$variant" = native-user ]; then
         ${CC:-cc} -m64 -I "$arch/include" -I "$fixture" -c "$fixture/user_entry.S" -o "$work/user_entry.o"
         compile -c "$arch/boot_memory.c" -o "$work/boot_memory.o"
-        set -- "$@" "$work/user_entry.o" "$work/boot_memory.o"
+        compile -c "$arch/native_cr3.c" -o "$work/native_cr3.o"
+        set -- "$@" "$work/user_entry.o" "$work/boot_memory.o" "$work/native_cr3.o"
     fi
 else
     compile -c "$fixture/cpu_tables.c" -o "$work/cpu_tables.o"

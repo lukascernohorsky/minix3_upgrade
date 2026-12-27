@@ -18,6 +18,7 @@
 #include "bootstrap_memory_accounting.h"
 #ifdef MINIX_NATIVE_USER_SMOKE
 #include "boot_memory.h"
+#include "native_cr3.h"
 #endif
 #include <stddef.h>
 
@@ -294,9 +295,39 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
 #ifdef MINIX_NATIVE_TSS_SMOKE
             , SMOKE_CPU_NATIVE_TSS_RW
 #endif
-        ) != 0 ||
-        activate_private(&tables) != 0)
+        ) != 0)
         halt();
+#ifdef MINIX_NATIVE_USER_SMOKE
+    /* Both roots are reserved in the same owned arena. Share the immutable
+     * lower-level tables only for this isolated switch/return exercise. */
+    if (tables.used >= SMOKE_TABLE_PAGES)
+        halt();
+    uint64_t *alternate = tables.base + tables.used * AMD64_BOOTSTRAP_ENTRIES_PER_TABLE;
+    for (size_t i = 0; i < AMD64_BOOTSTRAP_ENTRIES_PER_TABLE; ++i)
+        alternate[i] = tables.base[i];
+#endif
+    if (activate_private(&tables) != 0)
+        halt();
+#ifdef MINIX_NATIVE_USER_SMOKE
+    struct amd64_native_cr3_request selection = {
+        (uintptr_t)tables.base, (uintptr_t)alternate,
+        layout.table_base, layout.table_base + SMOKE_TABLE_PAGES * SMOKE_PAGE_SIZE,
+        cpu.physical_bits
+    };
+    uint64_t selected;
+    if (minix_amd64_cr3_switch(&selection) != AMD64_NATIVE_CR3_OK)
+        halt();
+    __asm__ volatile("mov %%cr3,%0" : "=r"(selected));
+    if (selected != selection.next)
+        halt();
+    selection.previous = selection.next;
+    selection.next = (uintptr_t)tables.base;
+    if (minix_amd64_cr3_switch(&selection) != AMD64_NATIVE_CR3_OK)
+        halt();
+    __asm__ volatile("mov %%cr3,%0" : "=r"(selected));
+    if (selected != selection.next || serial_marker("NATIVE CR3 ROOT SWITCH RETURN") != 0)
+        halt();
+#endif
 
     /* Check read-back of the current code and stack leaves; hardware may
      * have set accessed/dirty bits.  Do not probe a missing mapping. */

@@ -1654,3 +1654,32 @@ souboru; chyba nulování či alokace zbytku vrací chybu a případně
 provede úklid. Samotné mapování a vynucení W^X v nativním adresním
 prostoru se tím ještě neaktivuje; zbývá změna práv anonymních map a
 nativní VMCTL/TLB. Větev ELF32 je stejná, kromě čísel řádků asercí.
+
+### Nativní lokální přepnutí kořene CR3
+
+Objekt jádra kontroluje rozsah fyzických stránek vlastněný alokátorem,
+šířku fyzických adres podle CPUID, očekávaný předchozí kořen a stav
+čtyřúrovňového stránkování (PAE, NXE, ochrana zápisu supervisoru;
+přerušení vypnuta, bez PCID, LA57 a globálních překladů).
+Úspěšný zápis CR3 přepne lokální kořen a vyprázdní lokální překlady.
+Vlastnictví tabulek a zachování živých mapování jádra musí zajistit
+synchronizovaný volající. Nejde o SMP TLB protokol ani vazbu procesu VMCTL.
+
+Izolovaný native-user payload zkopíruje druhý PML4 kořen do rezervované
+stránky ještě před aktivací privátních tabulek. Skutečným objektem jádra
+přepne CR3 na druhý kořen a zpět, v obou případech čte skutečný CR3
+a poté pokračuje testem CPL3/TSS. Oba kořeny v diagnostice záměrně sdílejí
+neměnné nižší tabulky; nejde zatím o oddělené adresní prostory procesů.
+Sériový test vyžaduje značku `NATIVE CR3 ROOT SWITCH RETURN`.
+Host ověřuje pouze čistou validační funkci, nikoli privilegované instrukce.
+Překlad nativního objektu a skutečný běh QEMU se kvalifikují odděleně.
+
+Nativní VM adaptér navíc ověřuje čtyři povinné druhy mapování první služby
+(supervisor RX/RW-NX a user RX/RW-NX), volitelné nezapisovatelné oblasti,
+přesné fyzické stránky, omezené délky a nepřekrývající se virtuální i
+fyzické rozsahy. Na rozdíl od běžného WMF_VERIFY zde dočasně
+nezapisovatelná COW stránka nesplňuje požadavek na zápis.
+Pouze kompletně ověřené mapovací cesty zapečetí neaktivní strom a předají
+fyzický kořen; chyba nemění stav ani výstup. Volající musí dodat všechna
+živá mapování a zajistit další aliasy. Vazba VMCTL na proces a životní
+cyklus aktivních tabulek, alokátoru a TLB zatím chybí.

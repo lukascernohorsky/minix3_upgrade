@@ -88,7 +88,42 @@ main(void)
     CHECK(pt64_vm_write(&pt, va, MAP_NONE, bytes, 0, WMF_OVERWRITE, NULL) == OK);
     CHECK(pt64_vm_write(&pt, va, MAP_NONE, bytes, 0, WMF_OVERWRITE, NULL) == OK);
     CHECK(active == 1 && pt64_vm_check(&pt, va, bytes, 0) == EFAULT);
-    CHECK(pt64_vm_seal(&pt) == OK);
+    struct pt64_vm_activation_span spans[4] = {
+        {UINT64_C(0xffff800000001000), phys, VM_PAGE_SIZE, PTF_PRESENT|PTF_EXEC},
+        {UINT64_C(0xffff800000002000), phys+VM_PAGE_SIZE, VM_PAGE_SIZE, PTF_PRESENT|PTF_WRITE},
+        {UINT64_C(0x100000), phys+2*VM_PAGE_SIZE, VM_PAGE_SIZE, PTF_PRESENT|PTF_USER|PTF_EXEC},
+        {UINT64_C(0x101000), phys+3*VM_PAGE_SIZE, VM_PAGE_SIZE, PTF_PRESENT|PTF_USER|PTF_WRITE}
+    };
+    phys_bytes root_phys = 0x1234;
+    CHECK(pt64_vm_prepare_activation(&pt, spans, 4, &root_phys) == EFAULT);
+    CHECK(root_phys == 0x1234 && pt.state == PT64_VM_INACTIVE);
+    for (unsigned i = 0; i < 4; ++i)
+        CHECK(pt64_vm_write(&pt, spans[i].va, spans[i].phys, spans[i].bytes,
+            spans[i].flags, 0, &workspace) == OK);
+    CHECK(pt64_vm_prepare_activation(&pt, spans, 3, &root_phys) == EINVAL);
+    CHECK(root_phys == 0x1234 && pt.state == PT64_VM_INACTIVE);
+    spans[0].phys += 4*VM_PAGE_SIZE;
+    CHECK(pt64_vm_prepare_activation(&pt, spans, 4, &root_phys) == EFAULT);
+    spans[0].phys -= 4*VM_PAGE_SIZE;
+    spans[3].va = spans[2].va;
+    CHECK(pt64_vm_prepare_activation(&pt, spans, 4, &root_phys) == EINVAL);
+    spans[3].va += VM_PAGE_SIZE;
+    spans[3].phys = spans[2].phys;
+    CHECK(pt64_vm_write(&pt, spans[3].va, spans[3].phys, spans[3].bytes,
+        spans[3].flags, WMF_OVERWRITE, &workspace) == OK);
+    CHECK(pt64_vm_prepare_activation(&pt, spans, 4, &root_phys) == EINVAL);
+    spans[3].phys += VM_PAGE_SIZE;
+    CHECK(pt64_vm_write(&pt, spans[3].va, spans[3].phys, spans[3].bytes,
+        spans[3].flags, WMF_OVERWRITE, &workspace) == OK);
+    CHECK(pt64_vm_write(&pt, spans[3].va, spans[3].phys, spans[3].bytes,
+        PTF_PRESENT|PTF_USER, WMF_OVERWRITE|WMF_WRITEFLAGSONLY, NULL) == OK);
+    CHECK(pt64_vm_prepare_activation(&pt, spans, 4, &root_phys) == EACCES);
+    CHECK(root_phys == 0x1234 && pt.state == PT64_VM_INACTIVE);
+    CHECK(pt64_vm_write(&pt, spans[3].va, spans[3].phys, spans[3].bytes,
+        spans[3].flags, WMF_OVERWRITE|WMF_WRITEFLAGSONLY, NULL) == OK);
+    CHECK(pt64_vm_prepare_activation(&pt, spans, 4, &root_phys) == OK);
+    CHECK(root_phys == BASE && pt.state == PT64_VM_SEALED);
+    CHECK(pt64_vm_prepare_activation(&pt, spans, 4, &root_phys) == EBUSY);
     CHECK(pt64_vm_seal(&pt) == EBUSY);
     CHECK(pt64_vm_write(&pt, va, phys, bytes, PTF_PRESENT, 0, &workspace) == EBUSY);
     CHECK(pt64_vm_check(&pt, va, bytes, 0) == EBUSY);

@@ -53,15 +53,17 @@ grep -Eq 'Class:[[:space:]]+ELF64' "$work/elf"
 "${NM:-nm}" -g --defined-only "$work/adapter.o" > "$work/adapter-symbols"
 awk '{print $NF}' "$work/adapter-symbols" > "$work/adapter-unsorted"
 sort "$work/adapter-unsorted" > "$work/adapter-actual"
-printf '%s\n' pt64_vm_check pt64_vm_prepare pt64_vm_seal pt64_vm_write > "$work/adapter-expected"
+printf '%s\n' pt64_vm_check pt64_vm_prepare pt64_vm_prepare_activation pt64_vm_seal pt64_vm_write > "$work/adapter-expected"
 cmp "$work/adapter-expected" "$work/adapter-actual"
 if [ "$native_archive" = yes ]; then range_emulation=$emulation; else range_emulation=elf_x86_64; fi
 "$target_ld" -m "$range_emulation" -r "$work/adapter.o" "$work/pt64.o" "$work/range-client.o" -o "$work/range-joined.o"
 "${NM:-nm}" -u "$work/range-joined.o" > "$work/range-imports"
 test ! -s "$work/range-imports"
 echo "PASS: $label ELF64 actual VM logical range adapter linked to four-level core; no target execution"
+echo "PASS: $label ELF64 actual VM activation preparation and physical root publication"
 if [ "$native_archive" = no ]; then
     "${CC:-cc}" -m64 -no-pie "$work/range-joined.o" -o "$work/range-client"
     "$work/range-client"
     echo 'PASS: host-ABI native VM adapter actual prepare, permissions, COW verify, clear and sealed lifecycle'
+    echo "PASS: actual native VM activation rejects missing roles, wrong frames, COW write and overlapping spans; seals only complete exact mappings"
 fi

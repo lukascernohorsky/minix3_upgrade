@@ -1751,3 +1751,35 @@ This does not yet activate native VM mappings or enforce W^X in the real
 address space; the anonymous allocation/permission transition and native
 VMCTL binding/TLB path remain necessary. The ELF32 code path is unchanged
 apart from updated assertion source line numbers.
+
+### Native local CR3 root lifecycle
+
+The kernel-side native CR3 selection object validates a trusted allocator
+arena, CPUID physical-width bounds, the expected previous physical root,
+and existing four-level long-mode state (PAE, NXE, supervisor write
+protection; interrupts disabled, without PCID, LA57 or global translations).
+A successful local CR3 reload selects the requested root and flushes local
+translations. Ownership and preservation of all live supervisor mappings
+remain the responsibility of the synchronized kernel caller. This is not
+an SMP TLB protocol or a VMCTL process binding.
+
+The isolated native-user payload copies a second PML4 root into a reserved
+table page before activating its private tables. It then uses the actual
+kernel selection object to switch to the alternate root and back, checking
+the hardware CR3 readback both times before continuing to the CPL3/TSS
+test. Both roots deliberately share immutable lower-level mappings in the
+diagnostic; this is not yet a distinct process address space. The serial
+gate requires `NATIVE CR3 ROOT SWITCH RETURN`.
+The host test checks the pure request validator, never executes privileged
+instructions on the host. Native target object compilation and QEMU
+execution are separate qualification steps.
+
+The native VM range adapter additionally checks the initial service's four
+required mapping roles (supervisor RX/RW-NX and user RX/RW-NX), optional
+read-only spans, exact physical frames, bounded sizes and nonoverlapping
+virtual and physical ranges. An expected writable page must actually be
+writable here; unlike normal WMF_VERIFY, temporary COW is not accepted.
+Only complete validated owned paths seal the inactive tree and publish the
+physical root; a failed check leaves state and output unchanged. Callers
+must supply all required live mappings and control other aliases. VMCTL
+binding to a process and the active allocator/TLB lifecycle remain pending.
