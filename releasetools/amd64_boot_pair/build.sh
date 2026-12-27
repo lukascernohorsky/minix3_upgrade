@@ -18,12 +18,23 @@ grep -E '^#define[[:space:]]+(VFS_BASE|VFS_WRITE)[[:space:]]' "$inc/callnr.h" >>
 grep -E '^#define[[:space:]]+VFS_PROC_NR[[:space:]]' "$inc/com.h" >> "$out/wire.h"
 printf '#include "pair.h"\nint _syscall(int, int, message *);\n' > "$out/lib.h"
 : > "$out/namespace.h"
+# Do not pull in the build host's fortified stdio/locale wrappers.
+mkdir "$out/user"
+cat > "$out/user/stdio.h" <<'HEADER'
+typedef struct boot_stream FILE;
+#define stdout ((FILE *)0)
+int printf(const char *, ...);
+int putchar(int);
+int fflush(FILE *);
+int ferror(FILE *);
+HEADER
+printf '#define LC_ALL 0\nchar *setlocale(int, const char *);\n' > "$out/user/locale.h"
 echo 'void setprogname(const char *);' > "$out/prog.h"
 build()
 {
     "${CC:-cc}" -std=c11 -m64 -Os -fpie -ffreestanding -fno-builtin \
         -fno-stack-protector -fno-asynchronous-unwind-tables -mno-red-zone \
-        -mgeneral-regs-only -Wall -Werror -I"$out" -I"$src" -c "$@"
+        -mgeneral-regs-only -Wall -Werror -I"$out/user" -I"$out" -I"$src" -c "$@"
 }
 build -Dlint -include "$out/prog.h" bin/echo/echo.c -o "$out/echo.o"
 build minix/lib/libc/sys/write.c -o "$out/write.o"

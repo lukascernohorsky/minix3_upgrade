@@ -6,7 +6,6 @@
 #include <locale.h>
 #include <string.h>
 
-__asm__(".pushsection .rodata\n.globl stdout\nstdout: .quad 0\n.popsection");
 void setprogname(const char *s) { (void)s; }
 char *setlocale(int cat, const char *s) { (void)cat; (void)s; return "C"; }
 int fflush(FILE *f) { (void)f; return 0; }
