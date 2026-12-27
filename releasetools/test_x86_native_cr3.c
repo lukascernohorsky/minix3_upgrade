@@ -59,5 +59,27 @@ main(void)
     s = mode; s.efer &= ~(UINT64_C(1)<<10);
     CHECK(minix_amd64_cr3_check(&r,&s) == AMD64_NATIVE_CR3_MODE);
     CHECK(r.previous == good.previous && r.next == good.next);
+    struct amd64_native_cr3_request vm = {0x400000, 0x400000, 0x400000, 0x480000, 48};
+    r = good;
+    r.next = r.previous;
+    s = mode;
+    CHECK(minix_amd64_cr3_cross_check(&r,&vm,&s) == AMD64_NATIVE_CR3_OK);
+    CHECK(minix_amd64_cr3_cross_check(&vm,&r,&s) == AMD64_NATIVE_CR3_STALE);
+    CHECK(minix_amd64_cr3_cross_check(&r,0,&s) == AMD64_NATIVE_CR3_INVALID);
+    CHECK(minix_amd64_cr3_cross_check(&good,&vm,&s) == AMD64_NATIVE_CR3_INVALID);
+    CHECK(minix_amd64_cr3_cross_check(&r,&r,&s) == AMD64_NATIVE_CR3_INVALID);
+    vm.next = vm.previous = vm.arena_end;
+    CHECK(minix_amd64_cr3_cross_check(&r,&vm,&s) == AMD64_NATIVE_CR3_INVALID);
+    vm.next = vm.previous = vm.arena_base;
+    vm.physical_bits = 47;
+    CHECK(minix_amd64_cr3_cross_check(&r,&vm,&s) == AMD64_NATIVE_CR3_INVALID);
+    vm.physical_bits = 48;
+    vm.arena_end = r.arena_base + 4096;
+    CHECK(minix_amd64_cr3_cross_check(&r,&vm,&s) == AMD64_NATIVE_CR3_INVALID);
+    vm.arena_end = r.arena_base;
+    s.cr3 = vm.previous;
+    CHECK(minix_amd64_cr3_cross_check(&vm,&r,&s) == AMD64_NATIVE_CR3_OK);
+    s.flags |= UINT64_C(1)<<9;
+    CHECK(minix_amd64_cr3_cross_check(&vm,&r,&s) == AMD64_NATIVE_CR3_MODE);
     return 0;
 }

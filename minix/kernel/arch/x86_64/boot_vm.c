@@ -7,6 +7,7 @@
 #define PAGE AMD64_BOOTSTRAP_PAGE_SIZE
 #define LIMIT MINIX_AMD64_BOOT_ALLOC_LIMIT
 static struct amd64_boot_vm *configured;
+static struct proc *initial_vm;
 _Static_assert((unsigned)AMD64_ROOT_WRITE==(unsigned)VM_PT64_WRITE &&
     (unsigned)AMD64_ROOT_EXEC==(unsigned)VM_PT64_EXEC &&
     (unsigned)AMD64_ROOT_USER==(unsigned)VM_PT64_USER,"shared leaf protection");
@@ -279,6 +280,7 @@ arch_boot_proc(struct boot_image *ip, struct proc *p)
     if (p->p_nr!=VM_PROC_NR) return;
     if (!configured || amd64_kernel_boot_load_vm(configured,&kinfo,ip,p)!=OK)
         panic("native initial VM boot reservation or image failed");
+    initial_vm=p;
 }
 
 /* Only the original kernel and the admitted initial VM may participate.
@@ -288,8 +290,8 @@ int
 amd64_kernel_boot_switch_vm(int enter)
 {
     const struct amd64_boot_vm *b=configured;
-    const struct proc *p=proc_addr(VM_PROC_NR);
-    if (!b || b->state!=AMD64_BOOT_VM_READY || (enter!=0 && enter!=1) ||
+    const struct proc *p=initial_vm;
+    if (!b || !p || p->p_nr!=VM_PROC_NR || b->state!=AMD64_BOOT_VM_READY || (enter!=0 && enter!=1) ||
         p->p_seg.p_cr3!=b->base || (void *)p->p_seg.p_cr3_v!=b->alias ||
         p->p_seg.p_cr3_pages!=b->table_pages ||
         p->p_seg.p_cr3_phys_bits!=b->current.physical_bits)

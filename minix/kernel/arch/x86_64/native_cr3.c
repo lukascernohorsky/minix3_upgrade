@@ -8,12 +8,11 @@
 #define EFER_REQUIRED ((UINT64_C(1)<<8) | (UINT64_C(1)<<10) | (UINT64_C(1)<<11))
 #define RFLAGS_IF (UINT64_C(1)<<9)
 
-int
-minix_amd64_cr3_check(const struct amd64_native_cr3_request *r,
-    const struct amd64_native_cr3_state *s)
+static int
+check_arena(const struct amd64_native_cr3_request *r)
 {
     const uint64_t mask = AMD64_BOOTSTRAP_PAGE_SIZE - 1;
-    if (!r || !s || r->physical_bits < 32 || r->physical_bits > 52)
+    if (!r || r->physical_bits < 32 || r->physical_bits > 52)
         return AMD64_NATIVE_CR3_INVALID;
     const uint64_t limit = UINT64_C(1) << r->physical_bits;
     if (!r->arena_base || r->arena_base >= r->arena_end ||
@@ -22,12 +21,39 @@ minix_amd64_cr3_check(const struct amd64_native_cr3_request *r,
         r->previous < r->arena_base || r->previous >= r->arena_end ||
         r->next < r->arena_base || r->next >= r->arena_end)
         return AMD64_NATIVE_CR3_INVALID;
+    return AMD64_NATIVE_CR3_OK;
+}
+
+int
+minix_amd64_cr3_check(const struct amd64_native_cr3_request *r,
+    const struct amd64_native_cr3_state *s)
+{
+    if (!s || check_arena(r) != AMD64_NATIVE_CR3_OK)
+        return AMD64_NATIVE_CR3_INVALID;
     if ((s->cr0 & CR0_REQUIRED) != CR0_REQUIRED || !(s->cr4 & CR4_PAE) ||
         (s->cr4 & CR4_UNSUPPORTED) || (s->efer & EFER_REQUIRED) != EFER_REQUIRED ||
         (s->flags & RFLAGS_IF))
         return AMD64_NATIVE_CR3_MODE;
     if (s->cr3 != r->previous)
         return AMD64_NATIVE_CR3_STALE;
+    return AMD64_NATIVE_CR3_OK;
+}
+
+/* Validate each allocator extent separately. The gap between the
+ * firmware tables and the reserved VM table pool is never authorized. */
+int
+minix_amd64_cr3_cross_check(const struct amd64_native_cr3_request *from,
+    const struct amd64_native_cr3_request *to,
+    const struct amd64_native_cr3_state *s)
+{
+    int status = minix_amd64_cr3_check(from, s);
+    if (status != AMD64_NATIVE_CR3_OK)
+        return status;
+    if (check_arena(to) != AMD64_NATIVE_CR3_OK ||
+        from->previous != from->next || to->previous != to->next ||
+        to->physical_bits != from->physical_bits ||
+        (to->arena_base < from->arena_end && from->arena_base < to->arena_end))
+        return AMD64_NATIVE_CR3_INVALID;
     return AMD64_NATIVE_CR3_OK;
 }
 
@@ -48,23 +74,11 @@ switch_root(const struct amd64_native_cr3_request *r,
     __asm__ volatile("mov %%cr4,%0" : "=r"(s.cr4));
     __asm__ volatile("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xc0000080u));
     s.efer = ((uint64_t)hi << 32) | lo;
-    int status = minix_amd64_cr3_check(r, &s);
+    int status = target ? minix_amd64_cr3_cross_check(r, target, &s) :
+        minix_amd64_cr3_check(r, &s);
     if (status != AMD64_NATIVE_CR3_OK)
         return status;
-    uint64_t next = r->next;
-    if (target) {
-        /* Validate each allocator extent separately. Never authorize the
-         * gap between firmware tables and the reserved VM table pool. */
-        if (r->previous != r->next || target->previous != target->next ||
-            target->physical_bits != r->physical_bits ||
-            (target->arena_base < r->arena_end && r->arena_base < target->arena_end))
-            return AMD64_NATIVE_CR3_INVALID;
-        s.cr3 = target->previous;
-        status = minix_amd64_cr3_check(target, &s);
-        if (status != AMD64_NATIVE_CR3_OK)
-            return status;
-        next = target->next;
-    }
+    uint64_t next = target ? target->next : r->next;
     /* PGE/PCIDE were rejected. A CR3 reload therefore flushes local
      * translations, even for the same root. No SMP claim. */
     __asm__ volatile("mov %0,%%cr3" :: "r"(next) : "memory");

@@ -30,7 +30,8 @@ void panic(const char *msg, ...)
 void __assert13(const char *file, int line, const char *func, const char *expr)
 {
     direct_print(file);
-    panic(expr);
+    direct_print("\nNATIVE: PANIC assertion ");
+    stop(expr);
 }
 
 int printf(const char *fmt, ...)

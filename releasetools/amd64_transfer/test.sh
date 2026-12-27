@@ -44,7 +44,7 @@ boot() {
         -drive "if=pflash,format=raw,file=$out/vars.fd" -drive "file=fat:rw:$esp,format=raw" &
     pid=$!
     for i in $(seq 1 32); do
-        if grep -Fq "$2" "$out/$1.log" 2>/dev/null || grep -q "ABORT BEFORE EXIT" "$out/$1.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
+        if grep -Fq "$2" "$out/$1.log" 2>/dev/null || grep -Eq "ABORT BEFORE EXIT|NATIVE: PANIC" "$out/$1.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
         sleep 1
     done
     kill "$pid" 2>/dev/null || :
