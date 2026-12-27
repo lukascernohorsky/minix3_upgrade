@@ -19,7 +19,9 @@ jobs:
           mkdir "$RUNNER_TEMP/nb"
           (cd "$RUNNER_TEMP/nb" && sh "$GITHUB_WORKSPACE/tools/make/configure" && sh buildmake.sh)
           X86_HEADERS_EXPORT_DIR="$RUNNER_TEMP/sdk" sh releasetools/test_x86_native_install_headers.sh "$RUNNER_TEMP/nb/nbmake" --host-check
-          sh releasetools/test_amd64_kernel_core.sh "$RUNNER_TEMP/sdk"
+          NBMAKE="$RUNNER_TEMP/nb/nbmake" sh releasetools/test_amd64_kernel_core.sh "$RUNNER_TEMP/sdk"
+          X86_IPC_PAYLOAD=120 X86_HEADERS_EXPORT_DIR="$RUNNER_TEMP/sdk120" sh releasetools/test_x86_native_install_headers.sh "$RUNNER_TEMP/nb/nbmake" --host-check
+          NBMAKE="$RUNNER_TEMP/nb/nbmake" X86_IPC_PAYLOAD=120 sh releasetools/test_amd64_kernel_core.sh "$RUNNER_TEMP/sdk120"
       - name: Save staged public headers for reproducible object tests
         if: always()
         run: tar -C "$RUNNER_TEMP/sdk" -czf "$RUNNER_TEMP/amd64-headers.tar.gz" ELF64
