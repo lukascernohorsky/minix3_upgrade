@@ -67,15 +67,20 @@ else
 fi
 ${CC:-cc} -m64 -c "$arch/experimental/bootstrap_start.S" -o "$work/bootstrap_start.o"
 ${CC:-cc} -m64 -I "$arch/include" -c "$fixture/cpu_entry.S" -o "$work/cpu_entry.o"
-if [ "$variant" = native-tss ]; then
-    ${CC:-cc} -m64 "$size_opt" -flto -mgeneral-regs-only -fpie -no-pie -nostdlib -Wl,--gc-sections,-z,max-page-size=4096,--fatal-warnings,--build-id=none \
-        -Wl,-T,"$arch/experimental/bootstrap.lds" -o "$work/payload.elf" \
+link_payload()
+{
+    script=$1; output=$2; shift 2
+    if [ "$variant" = native-tss ]; then
+        ${CC:-cc} -m64 "$size_opt" -flto -mgeneral-regs-only -fpie -no-pie -nostdlib -Wl,--gc-sections,-z,max-page-size=4096,--fatal-warnings,--build-id=none \
+            -Wl,-T,"$script" -o "$output" \
+            "$work/bootstrap_start.o" "$work/payload.o" "$work/bootstrap_memory.o" "$work/bootstrap_memory_accounting.o" "$work/bootstrap_owned_layout.o" "$work/paging_budget.o" "$work/paging_entry.o" "$work/bootstrap_owned_leaf.o" "$work/bootstrap_cpu_features.o" "$work/private_paging.o" "$@" "$work/cpu_entry.o"
+    else
+    ${LD:-ld} -m elf_x86_64 -z max-page-size=4096 -nostdlib --fatal-warnings \
+        -T "$script" -o "$output" \
         "$work/bootstrap_start.o" "$work/payload.o" "$work/bootstrap_memory.o" "$work/bootstrap_memory_accounting.o" "$work/bootstrap_owned_layout.o" "$work/paging_budget.o" "$work/paging_entry.o" "$work/bootstrap_owned_leaf.o" "$work/bootstrap_cpu_features.o" "$work/private_paging.o" "$@" "$work/cpu_entry.o"
-else
-${LD:-ld} -m elf_x86_64 -z max-page-size=4096 -nostdlib --fatal-warnings \
-    -T "$arch/experimental/bootstrap.lds" -o "$work/payload.elf" \
-    "$work/bootstrap_start.o" "$work/payload.o" "$work/bootstrap_memory.o" "$work/bootstrap_memory_accounting.o" "$work/bootstrap_owned_layout.o" "$work/paging_budget.o" "$work/paging_entry.o" "$work/bootstrap_owned_leaf.o" "$work/bootstrap_cpu_features.o" "$work/private_paging.o" "$@" "$work/cpu_entry.o"
-fi
+    fi
+}
+link_payload "$arch/experimental/bootstrap.lds" "$work/payload.elf" "$@"
 ${READELF:-readelf} -h "$work/payload.elf" > "$work/header.txt"
 grep -Eq 'Class:[[:space:]]+ELF64' "$work/header.txt"
 grep -Eq 'Machine:[[:space:]]+Advanced Micro Devices X86-64' "$work/header.txt"
@@ -90,6 +95,48 @@ ${READELF:-readelf} -r "$work/payload.elf" > "$work/final-relocs.txt"
 grep -Fq 'There are no relocations in this file.' "$work/final-relocs.txt"
 ${NM:-nm} -u "$work/payload.elf" > "$work/undefined.txt"
 [ ! -s "$work/undefined.txt" ]
+# The loader can relocate the payload anywhere in its valid low-half RAM.
+# No final ELF relocations alone do not rule out resolved absolute addresses.
+# Link the identical inputs again above 4 GiB and compare actual RX bytes.
+# Both link scripts enforce the same one-page/no writable-data limits.
+[ "$(grep -cF "    . = 0x1000;" "$arch/experimental/bootstrap.lds")" -eq 1 ]
+sed "s/    \. = 0x1000;/    . = 0x100001000;/" "$arch/experimental/bootstrap.lds" > "$work/high-base.lds"
+link_payload "$work/high-base.lds" "$work/high-base.elf" "$@"
+${READELF:-readelf} -h "$work/high-base.elf" > "$work/high-header.txt"
+high_entry=$(awk '/Entry point address:/ {print $NF}' "$work/high-header.txt")
+[ -n "$high_entry" ] && [ "$((high_entry-entry))" -eq 4294967296 ]
+${READELF:-readelf} -r "$work/high-base.elf" > "$work/high-relocs.txt"
+grep -Fq "There are no relocations in this file." "$work/high-relocs.txt"
+${NM:-nm} -u "$work/high-base.elf" > "$work/high-undefined.txt"
+[ ! -s "$work/high-undefined.txt" ]
+${OBJCOPY:-objcopy} -O binary -j .text "$work/payload.elf" "$work/low-text.bin"
+${OBJCOPY:-objcopy} -O binary -j .text "$work/high-base.elf" "$work/high-text.bin"
+[ -s "$work/low-text.bin" ] && cmp "$work/low-text.bin" "$work/high-text.bin"
+echo "PASS: $variant payload identical executable bytes after 4 GiB link-base shift"
+# Negative control: an absolute link-time address can have zero remaining
+# relocations but is not position independent. Never executed or embedded.
+cat > "$work/rebase-negative.S" <<'EOF'
+.text
+.globl amd64_bootstrap_start
+amd64_bootstrap_start:
+    .quad amd64_bootstrap_start
+.section .note.GNU-stack,"",@progbits
+EOF
+${CC:-cc} -m64 -c "$work/rebase-negative.S" -o "$work/rebase-negative.o"
+for base in low high; do
+    if [ "$base" = low ]; then script="$arch/experimental/bootstrap.lds"; else script="$work/high-base.lds"; fi
+    ${LD:-ld} -m elf_x86_64 -z max-page-size=4096 -nostdlib --fatal-warnings \
+        -T "$script" -o "$work/negative-$base.elf" "$work/rebase-negative.o"
+    ${READELF:-readelf} -r "$work/negative-$base.elf" > "$work/negative-$base.relocs"
+    grep -Fq "There are no relocations in this file." "$work/negative-$base.relocs"
+    ${OBJCOPY:-objcopy} -O binary -j .text "$work/negative-$base.elf" "$work/negative-$base.bin"
+    [ "$(wc -c < "$work/negative-$base.bin")" -eq 8 ]
+done
+if cmp -s "$work/negative-low.bin" "$work/negative-high.bin"; then
+    echo "FAIL: absolute-address negative control did not change linked bytes" >&2
+    exit 1
+fi
+echo "PASS: $variant link-base gate detects a resolved absolute address (negative control)"
 if [ "$variant" = native-tss ]; then
     ${OBJDUMP:-objdump} -d "$work/payload.elf" > "$work/disassembly.txt"
     for insn in lgdt lidt ltr sgdt sidt str iretq; do

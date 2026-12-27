@@ -1531,3 +1531,11 @@ payload tento samostatný marker nevydává. Ani jeden payload neaktivuje
 uživatelské stránky, nespouští ring 3, systémové služby MINIXu ani
 nekvalifikuje produkční boot AMD64. Lokální překlad není důkazem běhu
 guestu; ověření v CI zatím čeká.
+
+Každý payload se také linkuje z totožných skutečných vstupů na adresu
+0x1000 a 0x100001000 (o 4 GiB výše), ověřuje se rozdíl vstupních adres,
+absence zbývajících relokací/nevyřešených symbolů a porovnávají se úplné
+bajty RX sekce .text. Nespouštěná negativní kontrola s absolutní adresou
+nemá zbývající relokace ani v jednom ELF, ale musí mít rozdílné bajty.
+Tím lze zachytit absolutní adresu, která by unikla pouhé kontrole relokací.
+Oba lokální build-only profily prošly touto kontrolou; nejde o běh nad 4 GiB.

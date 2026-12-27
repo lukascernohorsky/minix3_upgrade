@@ -1625,3 +1625,12 @@ fixtures; the separate TSS runtime payload does not claim that marker.
 Neither payload enables user pages, executes ring 3, starts native
 MINIX services or qualifies a production AMD64 boot. Local build-only
 results are not guest runtime results; hosted guest proof is pending.
+
+Each payload also links the identical actual inputs at 0x1000 and at
+0x100001000 (4 GiB higher), verifies the entry-point difference and
+absence of remaining relocations/unresolved symbols, and compares
+the complete extracted RX .text bytes. An ordinary non-executed
+absolute-address negative control has no remaining relocation in either
+ELF but must produce differing bytes. This detects a resolved absolute
+address that would escape a relocation-only check. Both ordinary local
+build-only profiles passed this gate; this is not execution above 4 GiB.
