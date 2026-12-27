@@ -28,6 +28,7 @@ struct blockdriver {
 #define free_contig(p,n) free(p)
 H
 # Use the actual MINIX on-disk structure and minor numbering.
+cp minix/include/minix/mbr_partition.h "$work/minix/"
 cp minix/include/arch/i386/include/partition.h "$work/machine/partition.h"
 cp minix/include/minix/drvlib.h minix/include/minix/gpt_layout.h "$work/minix/"
 cat > "$work/test.c" <<'C'
