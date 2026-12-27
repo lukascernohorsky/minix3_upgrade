@@ -367,3 +367,16 @@ final linker markers and three native context imports: getcontext,
 makecontext, swapcontext. This is not a full executable, and no
 substitute for the context primitives is used. Native thread switching
 and VFS startup are still required.
+
+Hosted firmware CI #40 linked and preflight-validated the real PM and
+its timer check, but stopped before boot on the strict VFS dependency
+inventory. Compiling all actual VFS/thread units locally with explicit
+FORTIFY_SOURCE=2 produced the checked memmove import from VFS exec.c.
+Select the existing NetBSD checked memmove implementation in AMD64
+libminc, with its real checked-termination dependency. The forced
+wrapper closure check includes it even on compilers that optimize it
+away. The VFS gate now explicitly checks the fortified objects and
+prints the actual inventory and comparison on disagreement. Both
+local IPC profiles again link the full VFS support prefix with exactly
+the three remaining native context imports and final linker markers.
+Hosted confirmation is still required.

@@ -146,13 +146,13 @@ minc_make()
 }
 minc_make -V '${OBJS}' > "$work/minc.raw"
 awk '{ for(i=1;i<=NF;i++) print $i }' "$work/minc.raw" > "$work/minc.full"
-test "$(wc -l < "$work/minc.full")" -eq 140
+test "$(wc -l < "$work/minc.full")" -eq 141
 sort "$work/minc.full" | uniq -d > "$work/dupes"; test ! -s "$work/dupes"
 for obj in _ucontext.o localtime.o ucontext.o; do
     grep -Fxq "$obj" "$work/minc.full"
 done
 awk '!/^(_ucontext|localtime|ucontext)[.]o$/' "$work/minc.full" > "$work/minc.selected"
-test "$(wc -l < "$work/minc.selected")" -eq 137
+test "$(wc -l < "$work/minc.selected")" -eq 138
 set --
 while IFS= read -r obj; do set -- "$@" "$obj"; done < "$work/minc.selected"
 if ! minc_make -j4 "$@" > "$work/minc-build.log" 2>&1; then
@@ -169,7 +169,7 @@ done < "$work/minc.selected"
 cmp "$work/minc.selected" "$work/minc.members"
 # Probe the production checked wrapper closure without replacing it. This
 # separate relocatable check also covers compilers that optimize it away.
-"$target_ld" -m "$emu" -r -u __strcat_chk -u __strcpy_chk "$work/vm.rel" "$work/libsys.a" "$work/libexec.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/vm-checked.rel"
+"$target_ld" -m "$emu" -r -u __strcat_chk -u __strcpy_chk -u __memmove_chk "$work/vm.rel" "$work/libsys.a" "$work/libexec.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/vm-checked.rel"
 check_object "$work/vm-checked.rel"
 "$nmtool" -u -P "$work/vm-checked.rel" > "$work/checked.imports"
 awk '$2=="U"{print $1}' "$work/checked.imports" | sort -u > "$work/checked.strong"
@@ -190,7 +190,7 @@ cmp "$work/minc.expected" "$work/checked.strong"
 test "$(wc -l < "$work/strong.after")" -eq 31
 comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
 test "$(wc -l < "$work/minc.resolved")" -eq 28
-echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 137/140 objects, 28/31 strong imports resolved"
+echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 138/141 objects, 28/31 strong imports resolved"
 echo 'NOT FULL LINK: two final linker symbols and one native VM operation remains; boot bind and inactive range copy only; context and localtime objects excluded'
 cat "$work/minc.strong"
 # Run only a local, ordinary numeric conversion test, not a VM executable.
@@ -595,7 +595,7 @@ C
         set --
         while IFS= read -r file; do
             obj="$work/$name/${file%.c}.o"
-            compile -I"$dir" -c "$dir/$file" -o "$obj"
+            compile -D_FORTIFY_SOURCE=2 -I"$dir" -c "$dir/$file" -o "$obj"
             check_object "$obj"; set -- "$@" "$obj"
         done < "$work/$name.sources"
         if [ "$name" = vfs ]; then
@@ -612,7 +612,12 @@ C
     "$nmtool" -u -P "$work/vfs-support.rel" > "$work/vfs-support.imports"
     awk '$2=="U"{print $1}' "$work/vfs-support.imports" | sort -u > "$work/vfs-support.strong"
     printf "%s\n" _end _etext getcontext makecontext swapcontext | sort > "$work/vfs-support.expected"
-    cmp "$work/vfs-support.expected" "$work/vfs-support.strong"
+    if ! cmp "$work/vfs-support.expected" "$work/vfs-support.strong"; then
+        "${CC:-cc}" --version >&2
+        diff -u "$work/vfs-support.expected" "$work/vfs-support.strong" >&2 || :
+        cat "$work/vfs-support.strong" >&2
+        exit 1
+    fi
     echo "NOT FULL VFS LINK: native context providers still required"
     cat "$work/vfs-support.strong"
     echo "PASS: actual 32 VFS and 11 libmthread objects with ordered production support archive prefix; not full link"
