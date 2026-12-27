@@ -777,3 +777,28 @@ allocator must still supply the reserved range and its private mapping;
 live kernel supervisor mappings, active CR3/VMCTL binding and TLB
 lifetime synchronization are not established by this test. No native
 service launch or full AMD64 system boot is claimed.
+
+### Native table reservation backed by the VM physical allocator
+
+The native VM source graph includes `pt64_vm_reservation.c`, which
+acquires and releases real contiguous physical frames with
+`alloc_mem()` and `free_mem()`. A private alias provider must remove
+all cached translations before release. If mapping creation fails,
+the reservation is returned; failed alias removal retains the
+reservation for retry. A nonempty or sealed root cannot be released.
+
+Testing the actual allocator exposed an LP64 migration defect:
+the fallback bitmap scan returned the unsigned `NO_MEM` sentinel
+through a signed `int`, which sign-extended it to the wrong 64-bit
+value. The full fallback scan then failed even with sufficient free
+memory. Both scan results and page-index storage now use
+`phys_clicks`. A freestanding allocator fixture proves the old
+failure at the third allocation and the corrected fallback. The
+ELF32 and ELF64 fixtures both link; local ELF32 execution is explicitly
+skipped if the independent emulator/host capability probe fails.
+
+The real physical bitmap and reservation regression runs with both
+56-byte and 120-byte IPC payload SDK profiles. The active VM backend
+must still supply the private RW/NX mapping and its TLB lifetime.
+The test mapper is isolated host storage only, not a live MMU driver,
+and neither kernel VMCTL activation nor full AMD64 boot is implied.

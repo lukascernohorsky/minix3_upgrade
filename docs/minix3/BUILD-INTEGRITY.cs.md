@@ -675,3 +675,28 @@ Fyzický alokátor musí ještě poskytnout skutečnou rezervaci a její
 privátní mapování; živé mapování jádra, přepnutí CR3/VMCTL a
 synchronizace životnosti TLB zde nejsou dokončeny. Nejde o důkaz
 spuštění nativní služby ani plného bootu AMD64.
+
+### Rezervace nativních tabulek ve fyzickém alokátoru VM
+
+Graf nativního VM obsahuje `pt64_vm_reservation.c`, který skutečně
+alokuje a uvolňuje souvislé fyzické stránky přes `alloc_mem()` a
+`free_mem()`. Poskytovatel privátního mapování musí před uvolněním
+odstranit všechny uložené překlady adres. Při chybě vytvoření mapování
+se rezervace vrátí; při chybě odpojení zůstane rezervace zachována pro
+další pokus. Neprázdný nebo zapečetěný kořen nelze uvolnit.
+
+Test skutečného alokátoru odhalil chybu migrace LP64: výsledek
+vyhledávání ve fyzické bitmapě vracel bezpříznakový sentinel
+`NO_MEM` přes znaménkový `int`. Při rozšíření na 64 bitů vznikla
+jiná hodnota a náhradní úplné vyhledávání se neprovedlo ani při
+dostatku volné paměti. Výsledky hledání i indexy stránek nyní
+používají `phys_clicks`. Samostatný test alokátoru reprodukuje
+původní selhání třetí alokace a ověřuje opravené vyhledávání.
+Testy ELF32 a ELF64 se linkují; lokální běh ELF32 je výslovně
+přeskočen, pokud samostatná kontrola hostitele/emulátoru neprojde.
+
+Regrese skutečné fyzické bitmapy a rezervace běží s oběma profily
+IPC payloadu 56 a 120 bajtů. Aktivní VM musí ještě poskytnout
+privátní mapování RW/NX a správnou životnost TLB. Testovací mapování
+je izolovaná paměť hostitele, nikoli živý ovladač MMU. Nejde o důkaz
+aktivace VMCTL ani úplného bootu AMD64.

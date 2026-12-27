@@ -41,7 +41,7 @@ static int free_page_cache_size = 0;
 static phys_bytes mem_low, mem_high;
 
 static void free_pages(phys_bytes addr, int pages);
-static phys_bytes alloc_pages(int pages, int flags);
+static phys_clicks alloc_pages(int pages, int flags);
 
 #if SANITYCHECKS
 struct {
@@ -366,7 +366,9 @@ void memstats(int *nodes, int *pages, int *largest)
 	}
 }
 
-static int findbit(int low, int startscan, int pages, int memflags, int *len)
+/* NO_MEM has phys_clicks width; returning signed int sign-extends the
+ * sentinel on LP64, skipping the fallback scan and losing free runs. */
+static phys_clicks findbit(int low, int startscan, int pages, int memflags, int *len)
 {
 	int run_length = 0, i;
 	int freerange_start = startscan;
@@ -401,11 +403,11 @@ static int findbit(int low, int startscan, int pages, int memflags, int *len)
 /*===========================================================================*
  *				alloc_pages				     *
  *===========================================================================*/
-static phys_bytes alloc_pages(int pages, int memflags)
+static phys_clicks alloc_pages(int pages, int memflags)
 {
 	phys_bytes boundary16 = 16 * 1024 * 1024 / VM_PAGE_SIZE;
 	phys_bytes boundary1  =  1 * 1024 * 1024 / VM_PAGE_SIZE;
-	phys_bytes mem = NO_MEM, i;	/* page number */
+	phys_clicks mem = NO_MEM, i;	/* page number */
 	int maxpage = NUMBER_PHYSICAL_PAGES - 1;
 	static int lastscan = -1;
 	int startscan, run_length;
