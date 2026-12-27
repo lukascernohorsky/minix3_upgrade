@@ -299,3 +299,24 @@ lanes, skipped/failed/cancelled jobs and targeted USB. BIOS installed-disk
 checks require live MFS mounts at root, /usr and /home; the UEFI USB
 installer must report bootramdisk=1. Packaging fails if any of the four
 required raw images is absent. These checks were included in the fully successful CI #117 (19/19).
+
+### Independent installed SATA evidence
+
+The clean USB-to-SATA lane now independently verifies the actual 4 GiB
+raw installed disk before archiving it, and each installed-disk consumer
+repeats the check after restoring its snapshot. The checker verifies the
+`setup -E` MBR disk signature, active MINIX primary, adjacent 64 MiB EFI
+partition, and the nested 128 MiB root / 64 MiB home / remaining usr
+partition table used by the CI installer prompts. It extracts the
+current release's `/usr/i386/binary/uefi-esp.img` from `minix_x86_uefi.iso`
+and compares **all 64 MiB** with the installed ESP. A nonempty archive
+with a valid archive hash, a matching FAT boot sector only, or an older
+release payload is insufficient. The pre-pack log is included in the
+USB-install diagnostics. The temporary readback files are removed.
+
+`sh releasetools/test_verify_minix_installed_sata.sh` exercises the
+actual checker with inert sparse raw-image fixtures and failed tool
+producers. This tests the exact CI installation contract, not arbitrary
+physical disk partitioning. The existing independent guest boot,
+storage/POSIX/VM, display and GPT reinstall tests remain required; the
+structural/byte evidence cannot replace them.

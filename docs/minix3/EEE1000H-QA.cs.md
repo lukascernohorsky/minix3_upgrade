@@ -44,6 +44,12 @@ SSD lze smazat. Žádná existující data ani další připojené disky. Zkontr
 seznam disků v instalátoru a skutečnou kapacitu; nepředpokládej číslo
 zařízení. Při nejasnostech skonči.
 
+Vývojový ovladač `at_wini` pro režim kompatibility ATA/IDE nyní zachovává
+48bitové LBA adresy a přijímá logické sektory 512 bajtů (včetně 512e);
+nativní 4Kn odmítá, aby nedošlo k přístupu s chybnou velikostí sektoru.
+Offline testy neprokazují podporu AHCI, fyzického SSD, oddílů, souborového
+systému ani instalace nad 2 TiB. Ověř skutečný režim řadiče a kapacitu.
+
 Nabootuj ověřené BIOS USB a použij nativní menu `setup`, nikoliv volby
 určené pouze pro UEFI (`-E`, `-G`, `-U`). Postupuj podle
 [návodu k instalaci](INSTALL.cs.md). Zaznamenej vybraný disk/oddíl

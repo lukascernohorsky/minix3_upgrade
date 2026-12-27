@@ -299,3 +299,24 @@ vynechaných větví, přeskočených/selhaných/zrušených úloh a cíleného 
 Po instalaci BIOS se vyžadují skutečné MFS mounty /, /usr a /home;
 UEFI USB instalátor musí hlásit bootramdisk=1. Balení selže při chybějícím
 kterémkoli ze čtyř povinných raw obrazů. Tyto kontroly zahrnovalo plně úspěšné CI #117 (19/19).
+
+### Nezávislé ověření nainstalovaného SATA obrazu
+
+Běh čisté instalace USB → SATA před archivací nezávisle ověří skutečný
+4GiB raw obraz a každý spotřebitel nainstalovaného disku kontrolu po
+obnovení snapshotu zopakuje. Kontrola ověřuje podpis disku MBR, aktivní
+primární oddíl MINIX, sousední 64MiB EFI oddíl a vnořenou tabulku oddílů
+128 MiB root / 64 MiB home / zbývající usr podle `setup -E` a odpovědí
+CI instalátoru. Z aktuálního `minix_x86_uefi.iso` získá soubor
+`/usr/i386/binary/uefi-esp.img` a porovná **celých 64 MiB** s
+nainstalovaným EFI oddílem. Neprázdný archiv se správným hashem, pouze
+shodný boot sektor FAT nebo payload ze staršího vydání nestačí. Výstup
+kontroly před archivací je součástí USB-install diagnostiky. Dočasné
+soubory readback se odstraní.
+
+`sh releasetools/test_verify_minix_installed_sata.sh` testuje skutečnou
+kontrolu neaktivních řídkých obrazů a selhání pomocných nástrojů. Jde o
+přesnou instalační konfiguraci CI, nikoli libovolné rozdělení fyzických
+disků. Stávající nezávislé testy bootu hosta, úložiště/POSIX/VM, obrazové
+konzole a přeinstalace GPT nadále zůstávají povinné; ověření struktury
+a bajtů je nemůže nahradit.

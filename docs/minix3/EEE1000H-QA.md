@@ -47,6 +47,13 @@ dedicated empty SSD may be erased. No existing data or other attached
 disks. Inspect the installer disk list and actual capacity; do not assume
 a fixed device number. Stop if anything is ambiguous.
 
+The development `at_wini` ATA/IDE compatibility driver now keeps full
+48-bit LBA addresses and explicitly accepts fixed 512-byte logical sectors
+(including 512e); native 4Kn media are rejected rather than accessed with
+wrong sector geometry. These offline tests do not establish AHCI, physical
+SSD, partition-table, filesystem or installation support above 2 TiB.
+Use the actual controller mode and capacity checks for hardware acceptance.
+
 Boot the verified BIOS USB and run the native `setup` menu; do not use
 UEFI-only options `-E`, `-G`, `-U`. Follow the
 [installation guide](INSTALL.md). Record the selected disk/partition and
