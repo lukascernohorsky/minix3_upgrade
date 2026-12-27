@@ -41,7 +41,13 @@ CFLAGS+=	-fno-builtin
 SRCS+= atoi.c fputs.c _snprintf.c strtol.c
 CPPFLAGS._snprintf.c+=	-I${LIBSADIR}
 
+.if ${MACHINE_ARCH} == "x86_64"
+# Native services run in userspace. Keep the shared byte conversion
+# without importing standalone-only kernel ABI headers.
+CPPFLAGS.strtol.c+=	-DBCS_ONLY
+.else
 CPPFLAGS.strtol.c+=	-D_STANDALONE
+.endif
 CPPFLAGS.strtol.c+=	-I${LIBCOMMONCDIR}/stdlib
 CPPFLAGS.strtol.c+=	-I${NETBSDSRCDIR}/sys
 
@@ -160,7 +166,11 @@ CLEANFILES+= ${f:C/\.o/.bc/}
 .endif # ${USE_BITCODE:Uno} == "yes"
 .endfor
 
+.if ${MACHINE_ARCH} == "x86_64"
+CPPFLAGS.strtoul.c+=	-DBCS_ONLY
+.else
 CPPFLAGS.strtoul.c+=	-D_STANDALONE
+.endif
 CPPFLAGS.strtoul.c+=	-I${NETBSDSRCDIR}/sys
 
 .for f in \

@@ -3,7 +3,7 @@
 # This is an ELF64 relocatable dependency gate, not a VM executable or boot.
 # libminc and native VM table operations remain explicit link prerequisites.
 set -eu
-[ "$#" -eq 2 ] || { echo "usage: $0 NBMAKE STAGED_HEADERS" >&2; exit 2; }
+[ "$#" -eq 2 ] || [ "$#" -eq 3 ] || { echo "usage: $0 NBMAKE STAGED_HEADERS [--minc-partial-host]" >&2; exit 2; }
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 headers=$(cd "$2" && pwd -P)
@@ -14,6 +14,12 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
 x86_archive_mode
+if [ "$#" -eq 3 ]; then
+    [ "$3" = --minc-partial-host ] && [ "$native_archive" = no ] || exit 2
+    partial=yes
+else
+    partial=no
+fi
 x86_archive_check_input "$headers"
 bits=64; x86_archive_model
 if [ "$native_archive" = yes ]; then label='actual MINIX Clang'; emu=$emulation; else label='host-model GCC'; emu=elf_x86_64; fi
@@ -120,3 +126,94 @@ if [ -s "$work/unresolved.support" ]; then cat "$work/unresolved.support" >&2; e
 printf 'PASS: %s ELF64 production VM (payload %s) 31 objects + libsys 114 + libexec 2; %s direct imports resolved\n' "$label" "$MINIX_IPC_PAYLOAD" "$(wc -l < "$work/resolvable" | tr -d ' ')"
 printf 'NOT FULL LINK: %s remaining strong imports after actual archive prefix\n' "$(wc -l < "$work/strong.after" | tr -d ' ')"
 cat "$work/strong.after"
+
+[ "$partial" = yes ] || exit 0
+# Compile the actual libminc graph in an isolated object directory. Three
+# still-unavailable objects are deliberately excluded, not replaced by stubs.
+mkdir "$work/minc"
+minc_make()
+{
+    MAKEOBJDIR="$work/minc" MAKESYSPATH="$root/share/mk" "$nbmake" -m "$root/share/mk" -C "$root/minix/lib/libminc" \
+        MACHINE=amd64 MACHINE_ARCH=x86_64 NETBSDSRCDIR="$root" _SRC_TOP_OBJ_="$work/minc" \
+        MAKECONF=/dev/null USETOOLS=no USE_BITCODE=no MKUNPRIVED=yes \
+        CC="${CC:-cc}" AR="$target_ar" RANLIB="$target_ranlib" NM="$nmtool" \
+        MKPIC=no MKPROFILE=no MKLINT=no \
+        CFLAGS="-m64 -D__NetBSD__ -D__minix -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -nostdinc -I$inc -isystem $builtin -fno-common -fno-builtin -fno-pie -fno-pic -fno-stack-protector -U_FORTIFY_SOURCE -O2 -Wformat" \
+        AFLAGS="-m64 -D__NetBSD__ -D__minix -D_MINIX -D_NETBSD_SOURCE -nostdinc -I$inc -isystem $builtin" "$@"
+}
+minc_make -V '${OBJS}' > "$work/minc.raw"
+awk '{ for(i=1;i<=NF;i++) print $i }' "$work/minc.raw" > "$work/minc.full"
+test "$(wc -l < "$work/minc.full")" -eq 137
+sort "$work/minc.full" | uniq -d > "$work/dupes"; test ! -s "$work/dupes"
+for obj in _ucontext.o localtime.o ucontext.o; do
+    grep -Fxq "$obj" "$work/minc.full"
+done
+awk '!/^(_ucontext|localtime|ucontext)[.]o$/' "$work/minc.full" > "$work/minc.selected"
+test "$(wc -l < "$work/minc.selected")" -eq 134
+set --
+while IFS= read -r obj; do set -- "$@" "$obj"; done < "$work/minc.selected"
+if ! minc_make -j4 "$@" > "$work/minc-build.log" 2>&1; then
+    cat "$work/minc-build.log" >&2; exit 1
+fi
+set --
+while IFS= read -r obj; do
+    check_object "$work/minc/$obj"
+    set -- "$@" "$work/minc/$obj"
+done < "$work/minc.selected"
+"$target_ar" rcs "$work/libminc-partial.a" "$@"
+"$target_ranlib" "$work/libminc-partial.a"
+"$target_ar" t "$work/libminc-partial.a" > "$work/minc.members"
+cmp "$work/minc.selected" "$work/minc.members"
+"$target_ld" -m "$emu" -r "$work/vm.rel" "$work/libsys.a" "$work/libexec.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/vm-minc.rel"
+check_object "$work/vm-minc.rel"
+"$nmtool" -u -P "$work/vm-minc.rel" > "$work/minc.imports"
+awk '$2=="U"{print $1}' "$work/minc.imports" | sort -u > "$work/minc.strong"
+printf '%s\n' _end _etext pt_bind pt_clearmapcache pt_map_in_range pt_ptalloc_in_range pt_ptmap | sort > "$work/minc.expected"
+cmp "$work/minc.expected" "$work/minc.strong"
+test "$(wc -l < "$work/strong.after")" -eq 35
+comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
+test "$(wc -l < "$work/minc.resolved")" -eq 28
+echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 134/137 objects, 28/35 strong imports resolved"
+echo 'NOT FULL LINK: two final linker symbols and five native VM operations remain; context and localtime objects excluded'
+cat "$work/minc.strong"
+# Run only a local, ordinary numeric conversion test, not a VM executable.
+cat > "$work/conversion.c" <<'C'
+#include <sys/cdefs.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+int main(void)
+{
+    char *end;
+    const char *s;
+    s = " -42tail"; errno = 0;
+    if (strtol(s, &end, 10) != -42 || strcmp(end, "tail") || errno) return 1;
+    s = "0xABC"; errno = 0;
+    if (strtoul(s, &end, 0) != 0xabcUL || *end || errno) return 2;
+    s = "9223372036854775807"; errno = 0;
+    if (strtol(s, &end, 10) != LONG_MAX || *end || errno) return 3;
+    s = "9223372036854775808"; errno = 0;
+    if (strtol(s, &end, 10) != LONG_MAX || *end || errno != ERANGE) return 4;
+    s = "-9223372036854775808"; errno = 0;
+    if (strtol(s, &end, 10) != LONG_MIN || *end || errno) return 5;
+    s = "-9223372036854775809"; errno = 0;
+    if (strtol(s, &end, 10) != LONG_MIN || *end || errno != ERANGE) return 6;
+    s = "18446744073709551615"; errno = 0;
+    if (strtoul(s, &end, 10) != ULONG_MAX || *end || errno) return 7;
+    s = "18446744073709551616"; errno = 0;
+    if (strtoul(s, &end, 10) != ULONG_MAX || *end || errno != ERANGE) return 8;
+    s = "nonnumeric"; errno = 0;
+    if (strtol(s, &end, 10) != 0 || end != s || errno) return 9;
+    s = "2"; errno = 0;
+    if (strtoul(s, &end, 1) != 0 || errno != EINVAL) return 10;
+    return 0;
+}
+C
+x86_archive_compile -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 \
+    -nostdinc -I"$inc" -isystem "$builtin" -fno-builtin \
+    -c "$work/conversion.c" -o "$work/conversion.o"
+"${CC:-cc}" -no-pie "$work/conversion.o" "$work/minc/strtol.o" "$work/minc/strtoul.o" \
+    "$work/minc/_errno.o" "$work/minc/errno.o" "$work/minc/ctype_.o" -o "$work/conversion"
+"$work/conversion"
+echo "PASS: host-model production strtol/strtoul, 10 conversion/errno checks"

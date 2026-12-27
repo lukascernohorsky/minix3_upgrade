@@ -136,3 +136,25 @@ ordered manifest now has 137 native and 264 bitcode graph members for
 AMD64 with no duplicates; i386 remains byte-identical (141/272). Native
 ucontext remains an explicit prerequisite. Do not remove the production
 kernel link guard or substitute test-only service executables.
+
+### Production VM archive closure (host-model ELF64)
+
+The production VM sources and the real selected support archives can be
+checked with:
+
+    sh releasetools/test_amd64_vm_production_support_link.sh NBMAKE SDK --minc-partial-host
+
+For the alternate profile, stage headers with `X86_IPC_PAYLOAD=120` and
+set the same environment variable for the test. The default is 56.
+The exact ordered libminc graph contains 137 objects. The qualification
+builds 134 using NBMake (not replacements); native context support
+(`_ucontext.o`, `ucontext.o`) and `localtime.o` are explicitly excluded.
+The ordered relocatable VM link resolves 28 of the 35 outstanding strong
+imports. The remaining imports are `_end` and `_etext` (final link
+symbols), plus `pt_bind`, `pt_clearmapcache`, `pt_map_in_range`,
+`pt_ptalloc_in_range`, and `pt_ptmap`. The latter operations require
+native dynamic address-space support beyond the boot-only interface.
+This check is not a full native libminc archive, VM executable, or runtime
+qualification. A host conversion check exercises the actual selected
+strtol/strtoul implementations; the existing i386 standalone flags remain
+unchanged.
