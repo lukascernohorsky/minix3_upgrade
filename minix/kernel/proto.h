@@ -9,7 +9,12 @@
 #include <minix/safecopies.h>
 #include <machine/archtypes.h>
 #include <machine/signal.h>
+#if defined(__x86_64__)
+struct sigframe_sigcontext;
+struct sigcontext;
+#else
 #include <machine/frame.h>
+#endif
 
 /* Struct declarations. */
 struct proc;

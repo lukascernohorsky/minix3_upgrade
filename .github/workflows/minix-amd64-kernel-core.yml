@@ -1,0 +1,22 @@
+name: MINIX AMD64 kernel objects
+on:
+  push:
+    branches: ['tests/amd64-kernel-core-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install MINIX headers and compile kernel objects
+        run: |
+          set -eu
+          mkdir "$RUNNER_TEMP/nb"
+          (cd "$RUNNER_TEMP/nb" && sh "$GITHUB_WORKSPACE/tools/make/configure" && sh buildmake.sh)
+          X86_HEADERS_EXPORT_DIR="$RUNNER_TEMP/sdk" sh releasetools/test_x86_native_install_headers.sh "$RUNNER_TEMP/nb/nbmake" --host-check
+          sh releasetools/test_amd64_kernel_core.sh "$RUNNER_TEMP/sdk"
