@@ -79,7 +79,7 @@ for mode in up smp; do
         "${CC:-cc}" -m32 -std=c99 -O2 -fno-builtin -ffreestanding \
             -U__linux__ -Ulinux -U_LINUX \
             -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -DACPI_LIBRARY "$@" \
-            -I"$work" -Iminix/include -Iinclude -Isys -Iminix -I"$core/include" \
+            -I"$work" -Iminix/include/minix/ipc_abi/legacy -Iminix/include -Iinclude -Isys -Iminix -I"$core/include" \
             -Wall -Wstrict-prototypes -Wmissing-prototypes -Wpointer-arith \
             -Wreturn-type -Wswitch -Wshadow -Wcast-qual -Wwrite-strings \
             -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-pointer-sign \

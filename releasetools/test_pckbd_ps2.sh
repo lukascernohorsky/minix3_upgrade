@@ -94,7 +94,7 @@ for mode in up smp; do
         object="$work/$mode-$source.o"
         "${CC:-cc}" -m32 -std=gnu99 -O2 -fno-builtin -ffreestanding \
             -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 "$@" \
-            -I"$work" -Iminix/include -Iinclude -Isys -Iminix \
+            -I"$work" -Iminix/include/minix/ipc_abi/legacy -Iminix/include -Iinclude -Isys -Iminix \
             -Wall -Wstrict-prototypes -Wmissing-prototypes -Wpointer-arith \
             -Wreturn-type -Wswitch -Wshadow -Wcast-qual -Wwrite-strings \
             -Wextra -Wno-unused-parameter -Wno-sign-compare -Wno-pointer-sign \

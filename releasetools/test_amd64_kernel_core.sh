@@ -10,7 +10,7 @@ arch=minix/kernel/arch/x86_64
 failed=0
 compile() {
     cc -m64 -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -D__kernel__ \
-        -std=gnu99 -ffreestanding -O2 -ffunction-sections -fdata-sections -Werror -fno-stack-protector \
+        -std=gnu99 -ffreestanding -U_FORTIFY_SOURCE -O2 -ffunction-sections -fdata-sections -Werror -fno-stack-protector \
         -fno-builtin -mno-red-zone -mgeneral-regs-only -fno-pie \
         -nostdinc -I"$headers" -isystem "$(cc -print-file-name=include)" \
         -Iminix -I"$arch" -I"$arch/include" -Iminix/servers/vm -Iminix/servers/vm/arch/x86_64 -Ilib/libc/include -c "$1" -o "$2"

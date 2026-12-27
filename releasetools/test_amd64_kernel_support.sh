@@ -20,7 +20,7 @@ export SUPPORT_HEADERS="$headers"
 cat > "$work/cc-kernel" <<'CC'
 #!/bin/sh
 exec cc -m64 -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
-    -ffreestanding -fno-builtin -fno-stack-protector -mno-red-zone -mgeneral-regs-only \
+    -ffreestanding -U_FORTIFY_SOURCE -fno-builtin -fno-stack-protector -mno-red-zone -mgeneral-regs-only \
     -fno-pie -fno-pic -nostdinc -I"$SUPPORT_HEADERS" -isystem "$(cc -print-file-name=include)" "$@"
 CC
 chmod +x "$work/cc-kernel"
