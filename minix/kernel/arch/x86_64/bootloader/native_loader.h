@@ -50,6 +50,6 @@ struct amd64_loader_input {
  * old firmware root is still active; final target aliases are described
  * separately. On failure no handoff is published or root activated. */
 int amd64_loader_prepare(const struct amd64_loader_input *,struct amd64_native_handoff *,uint64_t *);
-__attribute__((noreturn)) void amd64_native_loader_transfer(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
-extern const unsigned char amd64_native_loader_transfer_end[];
+__attribute__((noreturn,visibility("hidden"))) void amd64_native_loader_transfer(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
+extern const unsigned char amd64_native_loader_transfer_end[] __attribute__((visibility("hidden")));
 #endif

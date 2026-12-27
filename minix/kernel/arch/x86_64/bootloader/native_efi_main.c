@@ -113,6 +113,8 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *st)
 {
     if (!st||!st->BootServices||reloc!=efi_main) return EFI_DEVICE_ERROR;
     bs=st->BootServices;
+    memset(&in,0,sizeof(in));
+    used=0;
     port_write(UART+1,0); port_write(UART+3,128); port_write(UART,1);
     port_write(UART+1,0); port_write(UART+3,3); port_write(UART+2,7); port_write(UART+4,3);
     serial_write("\r\nNATIVE: EFI ENTRY\r\n");
