@@ -33,7 +33,7 @@ readelf -rW "$out"/efi/*.o > "$out/relocations"
 if grep -E "GOTPCREL|GOTPC32|GOT64" "$out/relocations"; then exit 1; fi
 ld -mi386pep --subsystem 10 --entry efi_main --enable-reloc-section --no-insert-timestamp \
     -nostdlib --fatal-warnings "$out"/efi/*.o -o "$esp/EFI/BOOT/BOOTX64.EFI"
-# These are distinct file allocations only. No service is executed.
+# Initial probe boots exercise allocation only. The kmain case replaces vm.
 for name in ds rs pm sched vfs memory tty mib vm pfs mfs init; do cp "$esp/kernel" "$esp/$name"; done
 boot() {
     : > "$out/$1.log"
@@ -53,7 +53,7 @@ boot() {
     tr -d '\r' < "$out/$1.log" | grep 'NATIVE:' > "$out/seen" || tail -c 1200 "$out/$1.log"
     cat "$out/seen"
     grep -Fxq "$2" "$out/seen"
-    if [ "$1" != 256 ]; then
+    if [ "$2" != "NATIVE: ABORT BEFORE EXIT" ]; then
         test "$(grep -Fxc "NATIVE: HIGH HALF ENTRY" "$out/seen")" = 1
         test "$(grep -Fxc "NATIVE: ROOT READY" "$out/seen")" = 1
         if grep -q "ABORT BEFORE EXIT" "$out/seen"; then exit 1; fi
@@ -61,12 +61,15 @@ boot() {
 }
 boot 512 'NATIVE: CR3 STACK BSS HANDOFF OK'
 boot 6144 'NATIVE: CR3 STACK BSS HANDOFF OK'
+sh releasetools/test_x86_native_cr3.sh "$1"
+sh releasetools/test_x86_initial_vm_boot.sh "$1"
 . "$src/kmain.inc"
 for ram in 512 6144; do
     boot "$ram" "NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK"
     grep -Fxq "NATIVE: KMAIN VM READY" "$out/seen"
 done
-printf "\000" | dd of="$esp/vm" bs=1 count=1 conv=notrunc 2>/dev/null
+# Keep the firmware ELF identification valid, invalidate e_entry in the kernel.
+printf "\000\000\000\000\000\000\000\000" | dd of="$esp/vm" bs=1 seek=24 count=8 conv=notrunc 2>/dev/null
 boot 512 "NATIVE: PANIC native initial VM boot reservation or image failed"
 if grep -Eq "KMAIN VM READY|VM FIXTURE" "$out/seen"; then exit 1; fi
 rm "$esp/vm"

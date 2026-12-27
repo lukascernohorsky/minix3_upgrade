@@ -150,6 +150,7 @@ main(void)
     CHECK(amd64_kernel_boot_load_vm(&boot,&kinfo,&ip,&target)==EINVAL && reserved_map());
     CHECK(fresh_boot()==0);
     CHECK(amd64_kernel_boot_vm_configure(&boot)==OK);
+    CHECK(amd64_kernel_boot_switch_vm(1)==EINVAL);
     arch_boot_proc(&ip,&target);
     CHECK(boot.state==AMD64_BOOT_VM_READY && reserved_map() &&
         target.p_seg.p_cr3==NEW_BASE && target.p_seg.p_cr3_pages==TABLES &&
@@ -184,6 +185,13 @@ main(void)
         CHECK(vm_pt64_lookup(&active.pt.pt_tree,(uintptr_t)reserve[TABLES+i],&old)==VM_PT64_MISSING);
     CHECK(vm_pt64_lookup(&active.pt.pt_tree,(uintptr_t)reserve[0],&old)==VM_PT64_OK &&
         vm_pt64_lookup(&active.pt.pt_tree,(uintptr_t)reserve[TABLES+boot.next_payload],&old)==VM_PT64_OK);
+    CHECK(amd64_kernel_boot_switch_vm(2)==EINVAL);
+    target.p_seg.p_cr3_pages++;
+    CHECK(amd64_kernel_boot_switch_vm(1)==EINVAL);
+    target.p_seg.p_cr3_pages--;
+    target.p_seg.p_cr3+=P;
+    CHECK(amd64_kernel_boot_switch_vm(1)==EINVAL);
+    target.p_seg.p_cr3-=P;
     CHECK(amd64_kernel_boot_vm_configure(&boot)==EINVAL);
     return 0;
 }
