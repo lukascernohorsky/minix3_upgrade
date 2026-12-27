@@ -85,12 +85,12 @@ static int payload_alloc(void *arg, phys_bytes *phys, unsigned char **alias)
     }
     return ENOMEM;
 }
-static void end_write(void *arg,phys_bytes phys,unsigned char *alias)
+static int end_write(void *arg,phys_bytes phys,unsigned char *alias)
 {
     (void)arg;
     size_t i=index_of(phys);
-    if (i>=NP || !used[i] || !writable[i] || alias!=payload[i]) {bad=1;return;}
-    writable[i]=0; ++finishes;
+    if (i>=NP || !used[i] || !writable[i] || alias!=payload[i]) {bad=1;return EFAULT;}
+    writable[i]=0; ++finishes; return OK;
 }
 static int mapped_payload(phys_bytes phys)
 {

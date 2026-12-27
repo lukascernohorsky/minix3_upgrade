@@ -748,3 +748,44 @@ uvolnění boot inhibit, VM inhibit a mapcache, dokud není implementován
 aktivní backend. Skutečné směrování volání ověřuje zastavený proces
 v testu produkčního jádra; původní 32bitové větve se sestavují bez
 těchto nativních podmínek.
+
+### Počáteční nativní služba VM z bootstrap paměti jádra
+
+Nativní graf jádra nyní vybírá `boot_vm.c` a stejné produkční
+zdroje `pt64_core`, `pt64_vm_range`, `pt64_vm_arena` a
+`pt64_vm_boot_image` jako VM, spolu se stejným omezeným tvůrcem
+explicitního zásobníku jako libc. Druhý zavaděč ELF64 nevznikl.
+Skutečný hook `arch_boot_proc` pro VM používá tuto cestu, ale
+vyžaduje důvěryhodný jednorázový bootstrap kontext jádra (nikoli
+zprávu VM nebo libovolný ukazatel procesu).
+
+Kontext poskytuje živý vlastněný kořen tabulek jádra, souvislou
+fyzickou rezervaci v nízké paměti s existujícím privátním mapováním,
+neměnné mapování modulu VM, úplný manifest živých oblastí jádra a
+oddělenou pracovní paměť. Před procházením tabulek se ověří aktuální
+CR3 a režim CPU. Skutečný čtyřúrovňový graf ověřuje, že každý
+rezervovaný rámec má právě jedno supervisor RW/NX mapování.
+Deklarované oblasti jádra se porovnávají se skutečnými fyzickými
+rámci a efektivním oprávněním aktuálního kořene. Přesná rezervace se
+transakčně odebere z normalizované mapy `kinfo.memmap` při zachování
+ostatních rozsahů a účtování; moduly ani chráněná paměť se neuvolňují.
+
+Každá stránka ELF64 se kopíruje přes dočasné mapování. Před vytvořením
+cílového listu odstranění skutečného bootstrap PTE vyžaduje
+kontrolované opětovné načtení stejného CR3. Při chybě načtení po
+odstranění se obnoví původní PTE, vrátí chyba, odpojí dříve sestavené
+cílové listy a celá rezervace zůstane zachována. Zavaděč nesmí
+mapovat ani uvolnit stránku, jejíž odpojení selhalo. Úspěšně
+odpojené stránky i nevyužité rezervované rámce zůstávají vlastněné;
+nevracejí se do alokátoru VM.
+
+Skutečná počáteční cesta VM připraví nativní kořen, PC, SP a
+`ps_strings`, ověří úplný manifest prostřednictvím jádra a nechá
+příznaky boot/VM inhibit aktivní. Hostitelské testy obou IPC profilů
+spouštějí tuto cestu a nahrazují pouze privilegované načtení CR3 v
+izolovaném simulovaném aktuálním mapování. Samotný obraz VM neběží.
+Stále chybí skutečný poskytovatel důvěryhodného kontextu před vstupem
+do jádra, trvalé privátní mapování tabulek jádra při změně kořene,
+nativní vstup/linker, aktivní dispatcher/předání vlastnictví VMCTL a
+bezpečné uvolnění. Plné linkování jádra a aktivace služeb zůstávají
+zablokované.

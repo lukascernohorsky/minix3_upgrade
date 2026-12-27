@@ -850,3 +850,44 @@ VM, and refuses boot inhibit, VM inhibit and mapcache release until
 the active backend is implemented. Its real dispatch is exercised
 with the actual stopped-process kernel fixture; legacy branches are
 compiled without these native-only gates.
+
+### Initial native VM service from kernel bootstrap memory
+
+The native kernel graph now selects `boot_vm.c` and the same production
+`pt64_core`, `pt64_vm_range`, `pt64_vm_arena` and
+`pt64_vm_boot_image` sources as VM, plus the same bounded explicit
+stack builder as libc. No second ELF64 loader was introduced.
+The real `arch_boot_proc` hook for VM is connected to this path,
+but requires a trusted, one-shot kernel bootstrap context (not a VM
+message or arbitrary process pointer).
+
+The context supplies a live kernel-owned bootstrap table root, a
+candidate contiguous low-memory physical reservation and its existing
+kernel-private alias, the immutable VM module alias, the complete
+live supervisor span manifest, and disjoint workspace. The current CR3
+and CPU mode are checked before walking the tables. The actual
+four-level page graph is scanned to prove each candidate frame has
+exactly one supervisor RW/NX alias. Declared supervisor spans are
+checked against actual current-root frames and effective permissions.
+The exact reserved extent is removed transactionally from the normalized
+`kinfo.memmap`, preserving remaining ranges and accounting, without
+reclaiming module or protected memory.
+
+Each native ELF64 payload page is copied through that temporary alias.
+Retirement clears the actual bootstrap PTE and requires a guarded local
+same-root CR3 reload before allowing a target leaf. A post-retirement
+reload failure restores the original PTE, propagates an error, detaches
+previously populated target leaves, and retains the complete reservation
+for safety. The boot image loader never maps or releases a page whose
+alias retirement failed. Successfully retired payload pages and
+unused reserved frames remain owned, not recycled into the VM allocator.
+
+The actual initial VM path builds the native root and real PC, SP and
+`ps_strings`, checks the complete manifest via kernel admission, and
+leaves boot/VM inhibit flags set. Both IPC profile host fixtures execute
+this path, wrapping only privileged CR3 reload and using an isolated
+simulated current mapping. They do not execute the VM image. A real
+pre-entry provider of the trusted context and a persistent kernel-private
+table alias across root switches, native kernel entry/linker, active
+dispatcher/VMCTL ownership transfer and safe release still remain
+required; the full kernel link and service activation stay gated.

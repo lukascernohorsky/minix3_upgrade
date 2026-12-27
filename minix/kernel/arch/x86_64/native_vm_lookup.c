@@ -293,3 +293,155 @@ amd64_kernel_vm_flush_request(const struct proc *p, const struct proc *current,
     };
     return OK;
 }
+
+/* Kernel bootstrap mapper: only 4 KiB leaves in a trusted, owned initial
+ * table arena. The bootstrap root may map its own tables as supervisor
+ * data; they are outside the NEW service reservation. */
+#define BOOT_LEAF_FLAGS (LEAF_FLAGS|UINT64_C(0x18)|UINT64_C(0x100))
+struct boot_alias_check {
+    const struct amd64_kernel_root *r;
+    uint64_t phys, va;
+    size_t pages, matched;
+    unsigned char *seen;
+};
+
+static int
+boot_alias_scan(struct boot_alias_check *c, uint64_t frame,
+    unsigned depth, uint64_t prefix, unsigned parent)
+{
+    const uint64_t *entries=table(c->r,frame);
+    if (!entries) return EFAULT;
+    size_t index=(size_t)((frame-c->r->base)/PAGE);
+    if (c->seen[index]) return EFAULT;
+    c->seen[index]=1;
+    uint64_t mask=frame_mask(c->r);
+    for (unsigned i=0;i<512;++i) {
+        uint64_t e=entries[i];
+        if (!e) continue;
+        if (!(e&P)) return EFAULT;
+        uint64_t va=prefix|((uint64_t)i<<(39-9*depth));
+        if (depth==0 && i>=256) va|=UINT64_C(0xffff000000000000);
+        unsigned prot=effective(parent,e);
+        uint64_t phys=e&mask;
+        if (depth<3) {
+            if (e&~(mask|PARENT_FLAGS)) return EFAULT;
+            int status=boot_alias_scan(c,phys,depth+1,va,prot);
+            if (status!=OK) return status;
+        } else {
+            if (e&~(mask|BOOT_LEAF_FLAGS)) return EFAULT;
+            if (phys<c->phys || phys-c->phys>=c->pages*PAGE) continue;
+            if (va!=c->va+(phys-c->phys) || prot!=AMD64_ROOT_WRITE ||
+                (e&(W|U|NX))!=(W|NX) || (e&~(mask|LEAF_FLAGS)))
+                return EFAULT;
+            ++c->matched;
+        }
+    }
+    return OK;
+}
+
+int
+amd64_kernel_boot_aliases_check(const struct amd64_kernel_root *r,
+    uint64_t phys, uint64_t va, size_t pages, unsigned char *seen,
+    size_t seen_bytes)
+{
+#ifdef CONFIG_SMP
+    return ENOTSUP;
+#endif
+    if (!geometry(r) || !seen || seen_bytes<r->pages ||
+        !pages || pages>AMD64_ROOT_MAX_LEAVES || !phys ||
+        ((phys|va)&(PAGE-1)) || !interval(va,pages*PAGE) ||
+        phys>frame_mask(r) || pages*PAGE-1>frame_mask(r)+PAGE-1-phys ||
+        overlap(phys,pages*PAGE,r->base,r->pages*PAGE) ||
+        !interval((uintptr_t)seen,r->pages) ||
+        overlap((uintptr_t)seen,r->pages,(uintptr_t)r->words,r->pages*PAGE) ||
+        overlap((uintptr_t)seen,r->pages,va,pages*PAGE) ||
+        overlap((uintptr_t)seen,r->pages,(uintptr_t)r,sizeof(*r)))
+        return EINVAL;
+    for (size_t i=0;i<r->pages;++i) seen[i]=0;
+    struct boot_alias_check c={ .r=r,.phys=phys,.va=va,.pages=pages,.seen=seen };
+    int status=boot_alias_scan(&c,r->base,0,0,
+        AMD64_ROOT_WRITE|AMD64_ROOT_EXEC|AMD64_ROOT_USER);
+    if (status!=OK) return status;
+    return c.matched==pages?OK:EFAULT;
+}
+
+/* Return a kernel-owned leaf slot only for the precise physical alias.
+ * No general arbitrary-address write primitive is exported. */
+static int
+boot_alias_slot(const struct amd64_kernel_root *r, uint64_t va,
+    uint64_t phys, int expected, int allow_table, uint64_t **slot)
+{
+    if (!geometry(r) || !phys || ((va|phys)&(PAGE-1)) || !canonical(va) ||
+        phys>frame_mask(r) || (!allow_table && in_arena(r,phys))) return EINVAL;
+    uint64_t frame=r->base, mask=frame_mask(r), visited[4];
+    unsigned prot=AMD64_ROOT_WRITE|AMD64_ROOT_EXEC|AMD64_ROOT_USER;
+    for (unsigned depth=0;depth<4;++depth) {
+        const uint64_t *entries=table(r,frame);
+        if (!entries) return EFAULT;
+        for (unsigned i=0;i<depth;++i)
+            if (visited[i]==frame) return EFAULT;
+        visited[depth]=frame;
+        size_t index=(size_t)((va>>(39-9*depth))&511);
+        uint64_t e=entries[index];
+        if (!(e&P)) return EFAULT;
+        prot=effective(prot,e);
+        if (depth<3) {
+            if (e&~(mask|PARENT_FLAGS)) return EFAULT;
+            frame=e&mask;
+        } else {
+            if ((e&mask)!=phys || (e&~(mask|LEAF_FLAGS)) || (e&U) ||
+                (prot&AMD64_ROOT_USER) ||
+                (expected<0 ? ((e&NX)==0 || (prot&AMD64_ROOT_EXEC)) :
+                (prot!=(unsigned)expected || effective(AMD64_ROOT_WRITE|AMD64_ROOT_EXEC|AMD64_ROOT_USER,e)!=prot)))
+                return EFAULT;
+            if (slot) *slot=r->words+((frame-r->base)/PAGE)*512+index;
+        }
+    }
+    return OK;
+}
+
+int
+amd64_kernel_boot_alias_readable(const struct amd64_kernel_root *r,
+    uint64_t va, uint64_t phys)
+{
+    return boot_alias_slot(r,va,phys,-1,0,NULL);
+}
+
+int
+amd64_kernel_boot_alias_retire(const struct amd64_kernel_root *r,
+    uint64_t va, uint64_t phys)
+{
+#ifdef CONFIG_SMP
+    return ENOTSUP;
+#endif
+    if (!geometry(r)) return EINVAL;
+    uint64_t *slot;
+    /* Check actual active root and CPU mode before modifying any PTE.
+     * Same-root reload flushes local translations with PCID/PGE rejected.
+     * Caller established unique alias and external serialization. */
+    const struct amd64_native_cr3_request req={
+        .previous=r->base,.next=r->base,.arena_base=r->base,
+        .arena_end=r->base+r->pages*PAGE,.physical_bits=r->physical_bits
+    };
+    if (minix_amd64_cr3_switch(&req)!=AMD64_NATIVE_CR3_OK) return EBUSY;
+    int status=boot_alias_slot(r,va,phys,AMD64_ROOT_WRITE,0,&slot);
+    if (status!=OK) return status;
+    uint64_t saved=*slot;
+    *slot=0;
+    if (minix_amd64_cr3_switch(&req)!=AMD64_NATIVE_CR3_OK) {
+        /* Preserve the original mapping; caller must quarantine the page,
+         * never expose it executable or return it to the free allocator. */
+        *slot=saved;
+        return EIO;
+    }
+    return OK;
+}
+
+int
+amd64_kernel_boot_supervisor(const struct amd64_kernel_root *r,
+    uint64_t va, uint64_t phys, unsigned prot)
+{
+    if (prot!=0 && prot!=AMD64_ROOT_WRITE && prot!=AMD64_ROOT_EXEC)
+        return EINVAL;
+    return boot_alias_slot(r,va,phys,(int)prot,1,NULL);
+}

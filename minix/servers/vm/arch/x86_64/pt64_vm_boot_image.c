@@ -79,7 +79,8 @@ populate(pt_t *pt, const struct pt64_vm_boot_ops *ops, void *ctx,
         }
         /* Remove the writable alias even on a failed read. No target
          * mapping exists yet, in particular no writable+executable leaf. */
-        ops->end_write(ctx, phys, alias);
+        int alias_status = ops->end_write(ctx, phys, alias);
+        if (alias_status != OK) return alias_status; /* retain mapped frame; caller quarantines */
         if (result != OK) {
             ops->release(ctx, phys);
             return result;
@@ -194,11 +195,11 @@ module_alloc(void *arg, phys_bytes *phys, unsigned char **alias)
     return reader->ops->alloc(reader->context, phys, alias);
 }
 
-static void
+static int
 module_end_write(void *arg, phys_bytes phys, unsigned char *alias)
 {
     struct boot_module_reader *reader = arg;
-    reader->ops->end_write(reader->context, phys, alias);
+    return reader->ops->end_write(reader->context, phys, alias);
 }
 
 static void

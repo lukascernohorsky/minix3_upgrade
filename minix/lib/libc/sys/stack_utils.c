@@ -3,7 +3,9 @@
  * Author: Lionel A. Sambuc. 
  */
 
+#ifndef _MINIX_SYSTEM
 #define _MINIX_SYSTEM
+#endif
 
 #include <sys/cdefs.h>
 #include "namespace.h"
@@ -82,6 +84,7 @@
 /***************************************************************************** 
  * Computes stack size, argc, envc, for a given set of path, argv, envp.     *
  *****************************************************************************/
+#ifndef MINIX_BOOT_STACK_ONLY
 void minix_stack_params(const char *path, char * const *argv, char * const *envp,
 	size_t *stack_size,  char *overflow, int *argc, int *envc)
 {
@@ -121,6 +124,8 @@ void minix_stack_params(const char *path, char * const *argv, char * const *envp
 		*overflow = 1;
 	}
 }
+
+#endif /* MINIX_BOOT_STACK_ONLY */
 
 /*****************************************************************************
  * Generate a stack in the buffer frame, ready to be used.                   *
@@ -199,6 +204,7 @@ void minix_stack_fill(const char *path, int argc, char * const *argv,
 }
 
 #if defined(__x86_64__)
+#ifndef MINIX_BOOT_STACK_ONLY
 void
 minix_stack_fill(const char *path, int argc, char * const *argv,
     int envc, char * const *envp, size_t stack_size, char *frame,
@@ -208,6 +214,8 @@ minix_stack_fill(const char *path, int argc, char * const *argv,
     stack_fill_at(minix_get_user_sp(), argc, argv, envc, envp,
         stack_size, frame, vsp, psp);
 }
+
+#endif /* MINIX_BOOT_STACK_ONLY */
 
 /* Measure trusted, NULL-terminated vectors without reading strings past
  * the available frame budget. The builder uses the same layout as execve. */

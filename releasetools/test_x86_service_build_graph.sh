@@ -142,10 +142,15 @@ for arch in $arches; do
         grep -F "Native AMD64 kernel full link is not qualified" "$work/kernel-gate" >/dev/null
         query minix/kernel MINIX_AMD64_NATIVE_OBJECTS_ONLY=yes -V '${SRCS}' > "$work/kernel-sources"
         mkdir "$work/kernel-native-object"
-        for unit in process pc boot_memory boot_memory_publish native_cr3 native_vm_lookup arch_do_vmctl; do
+        for unit in process pc boot_memory boot_memory_publish native_cr3 native_vm_lookup arch_do_vmctl boot_vm boot_stack; do
             awk -v file="$unit.c" '{for (i=1;i<=NF;i++) if ($i==file) n++} END{exit n!=1}' "$work/kernel-sources"
             MAKEOBJDIR="$work/kernel-native-object" query minix/kernel MINIX_AMD64_NATIVE_OBJECTS_ONLY=yes -n "$unit.o" > "$work/kernel-command"
             grep -F "$root/minix/kernel/arch/x86_64/$unit.c" "$work/kernel-command" >/dev/null
+        done
+        for unit in pt64_core pt64_vm_range pt64_vm_arena pt64_vm_boot_image; do
+            awk -v file="$unit.c" '{for (i=1;i<=NF;i++) if ($i==file) n++} END{exit n!=1}' "$work/kernel-sources"
+            MAKEOBJDIR="$work/kernel-native-object" query minix/kernel MINIX_AMD64_NATIVE_OBJECTS_ONLY=yes -n "$unit.o" > "$work/kernel-command"
+            grep -F "$root/minix/servers/vm/arch/x86_64/$unit.c" "$work/kernel-command" >/dev/null
         done
         echo "PASS: AMD64 actual kernel object graph and fail-closed full-link gate"
         echo "NOT QUALIFIED: AMD64 kernel full link, entry and active MMU not implemented"

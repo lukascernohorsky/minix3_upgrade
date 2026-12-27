@@ -270,6 +270,12 @@ void kmain(kinfo_t *local_cbi)
 	}
 
 	/* Arch-specific state initialization. */
+#if defined(__x86_64__) && defined(__LP64__)
+        if (rp->p_nr >= 0) {
+            rp->p_rts_flags |= RTS_VMINHIBIT|RTS_BOOTINHIBIT|RTS_PROC_STOP;
+            rp->p_rts_flags &= ~RTS_SLOT_FREE;
+        }
+#endif
 	arch_boot_proc(ip, rp);
 
 	/* scheduling functions depend on proc_ptr pointing somewhere. */

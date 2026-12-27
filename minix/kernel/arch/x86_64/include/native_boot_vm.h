@@ -1,0 +1,45 @@
+#ifndef MINIX_AMD64_NATIVE_BOOT_VM_H
+#define MINIX_AMD64_NATIVE_BOOT_VM_H
+#include "native_vm_root.h"
+#include "pt64_vm_boot_image.h"
+#include "pt64_vm_arena.h"
+
+#define AMD64_BOOT_VM_TABLE_LIMIT 4096u
+#define AMD64_BOOT_VM_STACK_BYTES (64u*1024u)
+enum amd64_boot_vm_state { AMD64_BOOT_VM_NEW, AMD64_BOOT_VM_RESERVED,
+    AMD64_BOOT_VM_READY, AMD64_BOOT_VM_FAILED };
+/* Trusted entry supplies stable, disjoint kernel-owned workspace outside
+ * the reservation, module aliases, and live bootstrap table pages. */
+struct amd64_boot_vm_workspace {
+    struct pt64_vm_arena arena;
+    struct libexec_native_image_plan plan;
+    struct pt64_vm_boot_page pages[PT64_VM_BOOT_MAX_PAGES];
+    struct amd64_kernel_root_span manifest[AMD64_ROOT_MAX_SPANS];
+    unsigned char table_used[AMD64_BOOT_VM_TABLE_LIMIT];
+    unsigned char seen[AMD64_ROOT_MAX_TABLES];
+    _Alignas(16) char header[4096], stack[4096];
+};
+struct amd64_boot_vm {
+    struct amd64_kernel_root current;
+    uint64_t base;
+    unsigned char *alias;
+    size_t table_pages, payload_pages;
+    phys_bytes module_phys;
+    size_t module_bytes;
+    const unsigned char *module_alias;
+    const struct amd64_kernel_root_span *supervisor;
+    size_t supervisor_count;
+    struct amd64_boot_vm_workspace *work;
+    enum amd64_boot_vm_state state;
+    size_t next_payload;
+    phys_bytes writable;
+};
+/* Kernel-only entry contract, not supplied by a VM message. Current root
+ * and its kernel-private table alias must be live, all inputs trusted
+ * and serialized. Once reserved, failure retains the complete extent;
+ * never return partially retired aliases/pages to the free map. */
+int amd64_kernel_boot_vm_configure(struct amd64_boot_vm *);
+struct kinfo;
+int amd64_kernel_boot_load_vm(struct amd64_boot_vm *, struct kinfo *,
+    const struct boot_image *, struct proc *);
+#endif

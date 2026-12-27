@@ -8,6 +8,8 @@
  * the page-table allocator. A successful alloc owns a new unique frame
  * and its temporary supervisor RW/NX mapping (not a user mapping). end_write
  * must remove that temporary mapping before any leaf is made executable.
+ * On failure it returns an error and retains the writable alias/frame;
+ * the caller must quarantine it. Never release or map that frame.
  * release relinquishes a frame only after its leaf has been detached.
  * Neither allocator may return an owned page of the other allocator;
  * callbacks may not modify the target tree or its inputs/workspace.
@@ -15,7 +17,7 @@
  */
 struct pt64_vm_boot_ops {
     int (*alloc)(void *, phys_bytes *, unsigned char **);
-    void (*end_write)(void *, phys_bytes, unsigned char *);
+    int (*end_write)(void *, phys_bytes, unsigned char *);
     void (*release)(void *, phys_bytes);
     int (*read)(void *, off_t, unsigned char *, size_t);
 };
@@ -62,7 +64,7 @@ int pt64_vm_load_boot_service(pt_t *, const struct exec_info *,
  * stack scratch are independent, aligned caller-owned storage. */
 struct pt64_vm_boot_module_ops {
     int (*alloc)(void *, phys_bytes *, unsigned char **);
-    void (*end_write)(void *, phys_bytes, unsigned char *);
+    int (*end_write)(void *, phys_bytes, unsigned char *);
     void (*release)(void *, phys_bytes);
     int (*read_phys)(void *, phys_bytes, unsigned char *, size_t);
 };

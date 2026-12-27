@@ -13,12 +13,12 @@ compile() {
         -std=gnu99 -ffreestanding -O2 -ffunction-sections -fdata-sections -Werror -fno-stack-protector \
         -fno-builtin -mno-red-zone -mgeneral-regs-only -fno-pie \
         -nostdinc -I"$headers" -isystem "$(cc -print-file-name=include)" \
-        -Iminix -I"$arch" -I"$arch/include" -c "$1" -o "$2"
+        -Iminix -I"$arch" -I"$arch/include" -Iminix/servers/vm -Iminix/servers/vm/arch/x86_64 -Ilib/libc/include -c "$1" -o "$2"
 }
 # The four pending ABI units remain visible in the unresolved inventory.
 calls=$(sed -n '/^\.if/q; s/^[[:space:]]*\(do_[a-z_]*\)\.c.*/system\/\1/p' minix/kernel/system/Makefile.inc)
 for unit in main table cpulocals interrupt clock arch/x86_64/pc arch/x86_64/process \
-    arch/x86_64/native_vm_lookup arch/x86_64/arch_do_vmctl arch/x86_64/native_cr3 \
+    arch/x86_64/native_vm_lookup arch/x86_64/arch_do_vmctl arch/x86_64/native_cr3 arch/x86_64/boot_vm arch/x86_64/boot_stack \
     proc system utility usermapped_data profile system/do_sprofile $calls; do
     case "$unit" in
         system/do_trace|system/do_mcontext|system/do_sigsend|system/do_sigreturn)
@@ -30,10 +30,16 @@ for unit in main table cpulocals interrupt clock arch/x86_64/pc arch/x86_64/proc
         echo "PASS: AMD64 kernel $unit.o"
     fi
 done
+for unit in pt64_core pt64_vm_range pt64_vm_arena pt64_vm_boot_image; do
+    compile "minix/servers/vm/arch/x86_64/$unit.c" "$work/$unit.o"
+    echo "PASS: AMD64 kernel shared $unit.o"
+done
+compile minix/lib/libexec/exec_elf.c "$work/exec_elf.o"
+echo "PASS: AMD64 kernel shared exec_elf.o"
 test "$failed" = 0
 ld -m elf_x86_64 -r "$work"/*.o -o "$work/core.rel"
 nm -u "$work/core.rel"
-if nm -u "$work/core.rel" | grep -Eq " (arch_do_vmctl|vm_lookup|vm_lookup_range|umap_virtual|minix_amd64_cr3_switch)$"; then exit 1; fi
+if nm -u "$work/core.rel" | grep -Eq " (arch_do_vmctl|arch_boot_proc|vm_lookup|vm_lookup_range|umap_virtual|minix_amd64_cr3_switch|pt64_vm_load_boot_module|minix_stack_build_at|libexec_native_prepare_image)$"; then exit 1; fi
 nm --defined-only "$work/core.rel" | grep -E ' T (__k_unpaged_)?kmain$'
 compile minix/lib/libsys/cpuavg.c "$work/cpuavg.o"
 compile releasetools/amd64_proc_init.c "$work/test.o"

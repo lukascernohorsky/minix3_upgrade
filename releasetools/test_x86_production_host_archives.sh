@@ -131,10 +131,10 @@ test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual clock_time and full
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual clock_time and full-width rate fixture; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-ABI ELF64 real proc snapshot status/precedence and ordinary FXSAVE64 round trip' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-ABI ELF64 real proc snapshot status/precedence and ordinary FXSAVE64 round trip' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: host-model GCC actual AMD64 proc genassym smp payload 120: #define proc_SIZEOF 992; 30 verified definitions' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: host-model GCC actual AMD64 proc genassym up payload 120: #define proc_SIZEOF 976; 30 verified definitions' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: host-model GCC actual AMD64 proc genassym smp payload 56: #define proc_SIZEOF 800; 30 verified definitions' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: host-model GCC actual AMD64 proc genassym up payload 56: #define proc_SIZEOF 784; 30 verified definitions' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC actual AMD64 proc genassym smp payload 120: #define proc_SIZEOF 1008; 30 verified definitions' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC actual AMD64 proc genassym up payload 120: #define proc_SIZEOF 992; 30 verified definitions' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC actual AMD64 proc genassym smp payload 56: #define proc_SIZEOF 816; 30 verified definitions' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC actual AMD64 proc genassym up payload 56: #define proc_SIZEOF 800; 30 verified definitions' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC actual AMD64 proc object, common snapshot exporter and native FXSAVE64 primitives; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC actual AMD64 proc object, common snapshot exporter and native FXSAVE64 primitives; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC exact REX.W FXSAVE64 and FXRSTOR64 instruction encodings' "$log")" -eq 1

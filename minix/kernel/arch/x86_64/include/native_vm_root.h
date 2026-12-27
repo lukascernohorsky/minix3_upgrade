@@ -38,4 +38,15 @@ int amd64_kernel_admit_root(struct proc *, const struct amd64_kernel_root *,
     const struct amd64_kernel_root_span *, size_t, unsigned char *, size_t);
 int amd64_kernel_vm_flush_request(const struct proc *, const struct proc *,
     struct amd64_native_cr3_request *);
+/* Initial kernel-only boot alias access. No user/VM pointer accepted.
+ * Range validation walks the actual current-root table arena and proves
+ * each reserved frame has exactly one supervisor RW/NX alias. */
+int amd64_kernel_boot_aliases_check(const struct amd64_kernel_root *,
+    uint64_t, uint64_t, size_t, unsigned char *, size_t);
+int amd64_kernel_boot_alias_readable(const struct amd64_kernel_root *,
+    uint64_t, uint64_t);
+int amd64_kernel_boot_supervisor(const struct amd64_kernel_root *,
+    uint64_t, uint64_t, unsigned);
+int amd64_kernel_boot_alias_retire(const struct amd64_kernel_root *,
+    uint64_t, uint64_t);
 #endif
