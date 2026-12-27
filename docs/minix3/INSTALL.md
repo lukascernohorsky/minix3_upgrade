@@ -31,6 +31,24 @@ shasum -a 256 minix_x86_usb.img
 
 Do not use the image if the checksums differ or its originating run is unknown.
 
+From the source checkout, use the read-only USB artifact verifier before
+writing either raw USB profile. Pass the extracted image and its matching
+run's manifest (substitute `minix_x86_usb_bios.img` for the BIOS profile):
+
+```sh
+sh releasetools/verify_minix_usb_artifact.sh minix_x86_usb.img SHA256SUMS.raw
+```
+
+The command checks SHA-256 and the expected raw USB layout. UEFI uses an
+MBR without legacy boot code, one ESP starting at 1 MiB with the MBR active flag unset, an
+exact partition extent and a FAT32 boot sector with the expected signature,
+sector size and hidden-sector count. BIOS uses one active MINIX partition
+and its legacy MBR. It rejects a mislabeled or structurally damaged USB
+image even with a matching checksum. It does not inspect the complete
+filesystem or demonstrate bootability; it never opens or writes a device.
+For raw ISO/HDD artifacts, continue to use the checksum-only command
+`sh releasetools/verify_minix_artifact.sh IMAGE SHA256SUMS.raw`.
+
 ## 2. Write the image to a USB drive
 
 1. Plug in an empty flash drive. Identify it by model and capacity, preferably by comparing the device list before and after plugging it in. On Linux use `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,RM,MOUNTPOINTS`; on FreeBSD use `camcontrol devlist` and `geom disk list`; on macOS use `diskutil list external physical`.

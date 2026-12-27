@@ -31,6 +31,24 @@ shasum -a 256 minix_x86_usb.img
 
 Pokud se hodnoty neshodují nebo nevíš, z jakého běhu soubor je, nepoužívej ho.
 
+Před zápisem kteréhokoli USB obrazu spusť z pracovního stromu zdrojů
+ověřovač. Zadej rozbalený obraz a manifest stejného běhu (pro BIOS dosaď
+`minix_x86_usb_bios.img`):
+
+```sh
+sh releasetools/verify_minix_usb_artifact.sh minix_x86_usb.img SHA256SUMS.raw
+```
+
+Příkaz kontroluje SHA-256 a očekávané rozložení USB obrazu. UEFI používá
+MBR bez legacy spouštěcího kódu, jediný oddíl ESP od 1 MiB s vypnutým
+příznakem aktivity v MBR, přesnou délku oddílu a boot sektor FAT32 s
+očekávanou signaturou, velikostí sektoru a počtem skrytých sektorů.
+BIOS má jediný aktivní oddíl MINIX a legacy MBR. Chybně označený či
+strukturálně poškozený obraz odmítne i se shodným kontrolním součtem.
+Neověřuje celý souborový systém ani schopnost bootovat; zařízení
+neotevírá ani na ně nezapisuje. Pro ISO a HDD používej pouze kontrolu
+součtu `sh releasetools/verify_minix_artifact.sh IMAGE SHA256SUMS.raw`.
+
 ## 2. Zápis obrazu na USB
 
 1. Připoj prázdnou flashku. Zkontroluj její velikost a model, ideálně porovnej seznam zařízení před připojením a po něm. Na Linuxu pomůže `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN,RM,MOUNTPOINTS`, na FreeBSD `camcontrol devlist` a `geom disk list`, na macOS `diskutil list external physical`.
