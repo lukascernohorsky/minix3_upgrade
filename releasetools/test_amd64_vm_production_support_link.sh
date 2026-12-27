@@ -586,4 +586,34 @@ C
         cp "$work/pm.header" "$work/pm.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
         (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf rs.elf pm.elf > SHA256SUMS)
     fi
+    vfs=minix/servers/vfs; mt=minix/lib/libmthread
+    mkdir "$work/vfs" "$work/mthread"
+    for dir in "$vfs" "$mt"; do
+        case "$dir" in "$vfs") name=vfs; count=32;; "$mt") name=mthread; count=11;; esac
+        source_list "$dir" "$work/$name.sources"
+        test "$(wc -l < "$work/$name.sources")" = "$count"
+        set --
+        while IFS= read -r file; do
+            obj="$work/$name/${file%.c}.o"
+            compile -I"$dir" -c "$dir/$file" -o "$obj"
+            check_object "$obj"; set -- "$@" "$obj"
+        done < "$work/$name.sources"
+        if [ "$name" = vfs ]; then
+            "$target_ld" -m "$emu" -r "$@" -o "$work/vfs.rel"
+        else
+            "$target_ar" rcs "$work/libmthread.a" "$@"
+            "$target_ranlib" "$work/libmthread.a"
+        fi
+    done
+    query "$vfs" -V '${LDADD}' > "$work/vfs.link-order"
+    test "$(cat "$work/vfs.link-order")" = '-nodefaultlibs -lsys -ltimers -lexec -lmthread -lsys -lminc'
+    "$target_ld" -m "$emu" -r "$work/vfs.rel" "$work/libsys.a" "$work/libtimers.a" "$work/libexec.a" "$work/libmthread.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/vfs-support.rel"
+    check_object "$work/vfs-support.rel"
+    "$nmtool" -u -P "$work/vfs-support.rel" > "$work/vfs-support.imports"
+    awk '$2=="U"{print $1}' "$work/vfs-support.imports" | sort -u > "$work/vfs-support.strong"
+    printf "%s\n" _end _etext getcontext makecontext swapcontext | sort > "$work/vfs-support.expected"
+    cmp "$work/vfs-support.expected" "$work/vfs-support.strong"
+    echo "NOT FULL VFS LINK: native context providers still required"
+    cat "$work/vfs-support.strong"
+    echo "PASS: actual 32 VFS and 11 libmthread objects with ordered production support archive prefix; not full link"
 fi

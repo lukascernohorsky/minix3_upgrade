@@ -341,3 +341,14 @@ link uses the real ordered system library and three-object libtimers
 archive plus actual CSU/libminc; the ELF is accepted by the native
 image preflight without execution. Full PM runtime, dynamic fork and
 signal/context/trace handling remain separate native qualification steps.
+
+### Production VFS dependency link
+
+All 32 VFS and 11 libmthread objects now compile for both AMD64 IPC
+profiles. AMD64 uses the same downward-growing stack and low guard page
+layout as i386 for allocation and release; the i386 branch is unchanged.
+The actual ordered VFS library prefix links relocatably with only the
+final linker markers and three native context imports: getcontext,
+makecontext, swapcontext. This is not a full executable, and no
+substitute for the context primitives is used. Native thread switching
+and VFS startup are still required.
