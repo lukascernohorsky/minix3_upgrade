@@ -87,7 +87,7 @@ exercise_cpu_tables(uint64_t area)
 
 #else
 static int
-exercise_cpu_tables(uint64_t area)
+prepare_native_cpu_tables(uint64_t area)
 {
     _Static_assert(sizeof(struct amd64_native_gdt) <= 64, "GDT fits before TSS");
     _Static_assert(64 + sizeof(struct amd64_native_tss) <= SMOKE_PAGE_SIZE, "TSS fits in CPU page");
@@ -95,21 +95,36 @@ exercise_cpu_tables(uint64_t area)
     struct amd64_native_gdt *gdt = (void *)(uintptr_t)area;
     struct amd64_native_tss *tss = (void *)(uintptr_t)(area + 64);
     struct gatedesc_s *idt = (void *)(uintptr_t)(area + SMOKE_PAGE_SIZE);
-    struct desctableptr_s gdtr, idtr, read_gdt, read_idt;
     uint64_t ist[AMD64_NATIVE_IST_ENTRIES];
-    uint64_t value;
-    uint16_t cs, ss;
     memset(ist, 0, sizeof(ist));
     memset(idt, 0, SMOKE_PAGE_SIZE);
     if (minix_amd64_native_cpu_tables(gdt, tss, (uintptr_t)tss, area, ist) != 0 ||
         minix_amd64_native_interrupt_gate(&idt[SMOKE_LOCAL_VECTOR],
-            (uintptr_t)&smoke_local_interrupt, 0, 0, 0) != 0 ||
-        minix_amd64_native_table_pointer(&gdtr, area, sizeof(*gdt)) != 0 ||
-        minix_amd64_native_table_pointer(&idtr, (uintptr_t)idt, SMOKE_PAGE_SIZE) != 0 ||
-        minix_amd64_activate_cpu_tables(&gdtr, &idtr) != 0 ||
-        minix_amd64_read_cpu_tables(&read_gdt, &read_idt) != AMD64_NATIVE_TSS ||
+            (uintptr_t)&smoke_local_interrupt, 0, 0, 0) != 0)
+        return -1;
+    return serial_marker("OWNED MEMORY CPU TSS PREPARED");
+}
+
+static int
+exercise_cpu_tables(uint64_t area)
+{
+    struct amd64_native_gdt *gdt = (void *)(uintptr_t)area;
+    struct amd64_native_tss *tss = (void *)(uintptr_t)(area + 64);
+    struct desctableptr_s gdtr, idtr, read_gdt, read_idt;
+    uint16_t cs, ss;
+    uint64_t value;
+    if (minix_amd64_native_table_pointer(&gdtr, area, sizeof(*gdt)) != 0 ||
+        minix_amd64_native_table_pointer(&idtr, area + SMOKE_PAGE_SIZE, SMOKE_PAGE_SIZE) != 0 ||
+        minix_amd64_activate_cpu_tables(&gdtr, &idtr) != 0)
+        return -1;
+    if (
+        minix_amd64_read_cpu_tables(&read_gdt, &read_idt) != AMD64_NATIVE_TSS)
+        return -1;
+    if (
         read_gdt.base != gdtr.base || read_gdt.limit != gdtr.limit ||
-        read_idt.base != idtr.base || read_idt.limit != idtr.limit ||
+        read_idt.base != idtr.base || read_idt.limit != idtr.limit)
+        return -1;
+    if (
         ((volatile struct amd64_native_gdt *)gdt)->tss.low.access != 0x8b ||
         ((volatile struct amd64_native_tss *)tss)->rsp[0] != area ||
         ((volatile struct amd64_native_tss *)tss)->iomap_base != sizeof(*tss))
@@ -163,15 +178,15 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
         while (*marker++)
             ;
     }
-#else
-    if (serial_marker("OWNED MEMORY") != 0)
-        halt();
 #endif
     struct amd64_bootstrap_cpu_features cpu;
     if (amd64_bootstrap_cpu_probe(&cpu) != 0 ||
         !amd64_bootstrap_cpu_range(&cpu, info->code_base, SMOKE_PAGE_SIZE) ||
-        !amd64_bootstrap_cpu_range(&cpu, info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE) ||
-        serial_marker("NATIVE CPU FEATURES") != 0)
+        !amd64_bootstrap_cpu_range(&cpu, info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE)
+#ifndef MINIX_NATIVE_TSS_SMOKE
+        || serial_marker("NATIVE CPU FEATURES") != 0
+#endif
+        )
         halt();
 #ifndef MINIX_NATIVE_TSS_SMOKE
     struct amd64_bootstrap_memory_accounting accounting;
@@ -193,17 +208,22 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
 #else
         (uintptr_t)&smoke_local_interrupt < info->code_base ||
         (uintptr_t)&smoke_local_interrupt - info->code_base >= SMOKE_PAGE_SIZE ||
+        prepare_native_cpu_tables(cpu_area) != 0 ||
 #endif
-        smoke_build_tables(&tables, info->code_base, info->data_base) != 0 ||
+        smoke_build_tables(&tables, info->code_base, info->data_base
+#ifdef MINIX_NATIVE_TSS_SMOKE
+            , SMOKE_CPU_NATIVE_TSS_RW
+#endif
+        ) != 0 ||
         activate_private(&tables) != 0)
         halt();
 
     /* Check read-back of the current code and stack leaves; hardware may
      * have set accessed/dirty bits.  Do not probe a missing mapping. */
-    uint64_t mask = AMD64_BOOTSTRAP_PTE_ADDR | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX | UINT64_C(4); /* U/S must remain clear. */
     uint64_t stack_page;
     __asm__ volatile("mov %%rsp,%0" : "=r"(sp));
     stack_page = sp & ~(SMOKE_PAGE_SIZE - 1);
+    uint64_t mask = AMD64_BOOTSTRAP_PTE_ADDR | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX | UINT64_C(4);
     if ((smoke_leaf(&tables, info->code_base) & mask) !=
             (info->code_base | AMD64_BOOTSTRAP_PTE_PRESENT) ||
         (smoke_leaf(&tables, stack_page) & mask) !=

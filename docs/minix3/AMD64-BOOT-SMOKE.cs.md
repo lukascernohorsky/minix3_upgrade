@@ -1520,7 +1520,7 @@ sh releasetools/test_amd64_efi_smoke.sh --qemu-native-tss
 
 První příkaz ověřuje překlad a hostitelské testy, nikoli boot. Druhý
 potřebuje QEMU/OVMF a spustí jednorázový guest s jedním vCPU, bez sítě
-a fyzických disků. Sedm markerů v přesném pořadí vyžaduje ukončení
+a fyzických disků. Jedenáct markerů v přesném pořadí vyžaduje ukončení
 firmwaru, validaci vlastní paměti, vlastností CPU, aktivní privátní
 stránkování, zpětné čtení GDTR/IDTR/CS/SS/TR (obsazená TSS na selektoru
 0x28, RSP0 a vypnutá I/O mapa) a skutečný návrat z lokálního přerušení
@@ -1539,3 +1539,50 @@ bajty RX sekce .text. Nespouštěná negativní kontrola s absolutní adresou
 nemá zbývající relokace ani v jednom ELF, ale musí mít rozdílné bajty.
 Tím lze zachytit absolutní adresu, která by unikla pouhé kontrole relokací.
 Oba lokální build-only profily prošly touto kontrolou; nejde o běh nad 4 GiB.
+
+Izolované CI #158 prošlo původní pětipřípadovou EFI maticí a kontrolou
+architektury. Guest s nativní TSS dosáhl vlastního stránkování, ale
+nevydal TSS ACTIVE. Aktivace a návrat z přerušení nejsou potvrzeny.
+Diagnostický payload nyní samostatně zaznamená přípravu, návrat z
+aktivace, přečtení TR a přečtení registrů deskriptorů; při selhání
+vypíše konec stopy výjimek a resetů virtuálního CPU (QEMU, nikoli
+spuštění privilegovaných instrukcí na hostiteli). Tyto čtyři další
+povinné markery nenahrazují TSS ACTIVE ani skutečný návrat z přerušení.
+
+Diagnostické CI #159 odhalilo skutečnou stránkovou výjimku při zápisu
+supervisoru (0x0003) do druhé CPU stránky s IDT ihned po přepnutí CR3.
+Původní payload připravoval GDT/IDT před přepnutím a ponechával obě
+CPU stránky jen pro čtení. Nativní payload se pokoušel nulovat IDT až
+potom. Skutečné GDT/TSS a IDT se nyní připravují před přepnutím.
+V nativním profilu je pouze první CPU stránka (GDT/TSS) supervisor RW/NX,
+protože LTR zapisuje obsazený bit v GDT; IDT, mapa firmwaru a stránkovací
+tabulky zůstávají supervisor RO/NX, kód RX a pouze dosavadní zásobníky
+RW/NX. Původní profil má stále stejné ochrany. Hostitelská kontrola
+skutečného walkeru ověřuje každou stránku obou profilů a nativní payload
+po přepnutí CR3 ověřuje obě CPU stránky. Kompaktních sedm markerů
+nativního profilu nyní slučuje důkaz vlastní paměti a vlastností CPU,
+uvádí TSS PREPARED před přepnutím a stále vyžaduje TSS ACTIVE (všechny
+kontroly registrů/TSS) a TSS INTERRUPT RETURN. Při chybě zůstává
+diagnostická stopa výjimek QEMU. Ochrana zápisu ani limit jediné stránky
+se nezměnily; lokální sestavení není důkaz spuštění guestu.
+
+CI #160 skončilo dříve: původní payload na Ubuntu překročil nezměněný
+linkerový limit jedné stránky. Nyní je překlad původního profilu úplně
+oddělen od nových pomocných funkcí oprávnění (hostitelský test walkeru
+stále překládá oba profily). Při lokálním porovnání GCC jsou celé RX bajty
+původního payloadu totožné s již ověřeným profilem #159 (3912 bajtů,
+SHA-256 88998b2d9477b064ccc3991c6a3f3bf7740c7f4d5133b195f2fdbf780d26e3b9).
+Nativní payload má lokálně 4024 bajtů; oba profily prošly po 21 kontrolách
+sestavení. Skutečný guest stále vyžaduje kvalifikaci.
+
+CI #161 znovu prošlo všemi pěti původními guest testy, ale nativní RX
+payload na překladači runneru stále překročil jednu stránku. Nativní
+payload nyní vydává společný marker validace paměti, CPU a přípravy
+deskriptorů. Skutečný walker ověřuje oprávnění všech CPU stránek
+**před** přepnutím CR3; payload ověřuje zpětné čtení CR3 a stránky kódu
+a zásobníku, následně skutečná aktivace TSS/IDT ověřuje obsazený bit,
+registry tabulek a návrat přerušení. Neopakuje tutéž kontrolu CPU listů
+po přepnutí. Vyžadováno zůstává šest markerů včetně OWNED MEMORY CPU TSS
+PREPARED, PRIVATE PAGE TABLES ACTIVE, TSS ACTIVE a TSS INTERRUPT RETURN.
+Lokální nativní ELF má nyní 3928 bajtů a původní je bajtově totožný;
+oba kompletní build-only profily prošly po 21 kontrolách. Běh čeká.

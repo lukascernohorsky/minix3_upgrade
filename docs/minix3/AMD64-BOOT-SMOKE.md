@@ -1614,7 +1614,7 @@ sh releasetools/test_amd64_efi_smoke.sh --qemu-native-tss
 
 The first command is compile and host-fixture evidence only, not a boot.
 The second requires QEMU/OVMF and boots a disposable one-vCPU guest
-without network or physical disks. Its seven ordered markers require
+without network or physical disks. Its eleven ordered markers require
 firmware exit, validated owned memory, CPU features, active private
 paging, hardware GDTR/IDTR/CS/SS/TR readback (busy TSS at selector 0x28,
 RSP0 and disabled I/O bitmap), then the actual local ring-0 interrupt
@@ -1634,3 +1634,52 @@ absolute-address negative control has no remaining relocation in either
 ELF but must produce differing bytes. This detects a resolved absolute
 address that would escape a relocation-only check. Both ordinary local
 build-only profiles passed this gate; this is not execution above 4 GiB.
+
+Isolated CI #158 passed the original five-case EFI matrix and the
+architecture-contract job. The native-TSS guest reached private paging
+but did not emit TSS ACTIVE. No activation/interrupt-return success is
+claimed. The diagnostic fixture now records separate preparation,
+activation-return, task-register readback and descriptor-register
+readback markers, and on failure retains the final virtual CPU
+exception/reset trace (QEMU diagnostic output, not host execution).
+These four additional required markers do not replace TSS ACTIVE or
+the actual interrupt-return marker.
+
+Diagnostic CI #159 exposed a real supervisor write page fault (error
+0x0003) at the second CPU page, the IDT, immediately after switching
+CR3. The old payload created GDT/IDT before that switch and kept both
+CPU pages read-only. The native payload had instead attempted to zero
+its IDT afterwards. Initialize actual GDT/TSS and IDT before the private
+switch. In the native profile only the first CPU page (GDT/TSS) is
+supervisor RW/NX because LTR writes the GDT busy bit; IDT, firmware map
+and page tables remain supervisor RO/NX, code remains RX, and only the
+existing stack pages are RW/NX. The default legacy profile retains its
+original permissions. Both profiles' actual page walker host fixtures
+check every page and the native payload verifies the two CPU leaf
+permissions after CR3. Compact seven-marker native sequence now combines
+owned memory and CPU feature evidence, shows TSS PREPARED before the
+private switch and still requires TSS ACTIVE (all register/TSS readback
+checks) and TSS INTERRUPT RETURN. QEMU exception trace remains enabled
+on failure. This does not disable write protection or relax the one-page
+limit; local build-only proof is not guest execution.
+
+CI #160 stopped earlier: Ubuntu's legacy payload exceeded the unchanged
+one-page linker limit. Keep the legacy compiler path entirely separate
+from the new profile's permission/leaf helpers (the host-only walker
+fixture still compiles both). With the local GCC comparison, the complete
+legacy RX bytes are identical to the already qualified #159 legacy payload
+(3912 bytes, SHA-256 88998b2d9477b064ccc3991c6a3f3bf7740c7f4d5133b195f2fdbf780d26e3b9).
+The native payload remains 4024 bytes locally; both build-only profiles
+passed 21 checks each. Actual guest qualification still required.
+
+CI #161 restored all five legacy guest passes, but the native RX payload
+still exceeded one page with the runner's compiler. The native payload
+now folds its validated memory/CPU/descriptor preparation into one marker;
+the exact table walker verifies all CPU-page permissions **before** the
+CR3 switch, the payload reads CR3 back and checks code/stack leaves, then
+the actual TSS/IDT activation verifies busy bit, tables and interrupt
+return. This avoids repeating the already checked CPU leaves after CR3.
+Six native markers remain required, including OWNED MEMORY CPU TSS
+PREPARED, PRIVATE PAGE TABLES ACTIVE, TSS ACTIVE and TSS INTERRUPT RETURN.
+Actual local native ELF is now 3928 bytes and legacy remains byte-identical.
+Both complete build-only profiles passed 21 checks; runtime still pending.
