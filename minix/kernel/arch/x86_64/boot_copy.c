@@ -6,6 +6,7 @@
 #include "native_handoff.h"
 #include "bootstrap_paging.h"
 #include <string.h>
+#include <minix/safecopies.h>
 
 static int
 switch_user(struct proc *p, int enter)
@@ -69,10 +70,10 @@ data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
     endpoint_t to, vir_bytes dst, size_t n)
 {
     struct proc *p=get_cpulocal_var(proc_ptr);
-    if (!p || p!=caller || p!=proc_addr(VM_PROC_NR)) return EFAULT;
+    if (!p || p!=caller || (p!=proc_addr(VM_PROC_NR) && p!=proc_addr(RS_PROC_NR))) return EFAULT;
     if (from==KERNEL && to==p->p_endpoint)
         return copy_vm(p,dst,(void *)src,n,1);
-    if (to==KERNEL && from==p->p_endpoint)
+    if (p==proc_addr(VM_PROC_NR) && to==KERNEL && from==p->p_endpoint)
         return copy_vm(p,src,(void *)dst,n,0);
     return EFAULT;
 }
@@ -108,6 +109,41 @@ amd64_boot_resume(void)
     p->p_reg.psw|=(reg_t)0x200;
     if (switch_user(p,1)!=OK) panic("boot peer switch");
     return &p->p_reg;
+}
+
+/* Only the ordinary fresh-start operations already needed by production
+ * RS. The common dispatch checks the caller's kernel-call privilege mask.
+ * No general process memory access or grant consumption is enabled here. */
+static int
+boot_rs_request_allowed(struct proc *p, const message *m)
+{
+    switch (m->m_type) {
+    case SYS_GETINFO:
+        switch (m->m_lsys_krn_sys_getinfo.request) {
+        case GET_WHOAMI: return OK;
+        case GET_HZ:
+            return m->m_lsys_krn_sys_getinfo.val_len==sizeof(system_hz) ? OK : EINVAL;
+        case GET_IMAGE:
+            /* sys_getimage advertises length zero (legacy full-table API). */
+            if (m->m_lsys_krn_sys_getinfo.val_len!=0 &&
+                m->m_lsys_krn_sys_getinfo.val_len!=sizeof(image)) return EINVAL;
+            return check_range(p,m->m_lsys_krn_sys_getinfo.val_ptr,sizeof(image),1);
+        case GET_MONPARAMS:
+            return m->m_lsys_krn_sys_getinfo.val_len>0 ? OK : EINVAL;
+        default: return ENOTSUP;
+        }
+    case SYS_STATECTL:
+        return m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_FILTERS &&
+            !m->m_lsys_krn_sys_statectl.address &&
+            !m->m_lsys_krn_sys_statectl.length ? OK : ENOTSUP;
+    case SYS_SETGRANT: {
+        int count=m->m_lsys_krn_sys_setgrant.size;
+        if (count<=0 || count>GRANT_MAX_IDX) return EINVAL;
+        return check_range(p,m->m_lsys_krn_sys_setgrant.addr,
+            (size_t)count*sizeof(cp_grant_t),0);
+    }
+    default: return ENOTSUP;
+    }
 }
 
 struct stackframe_s *
@@ -159,28 +195,42 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
             f->bx=0;
         }
     } else {
+        message request;
         if (check_range(p,f->di,sizeof(message),1)!=OK)
             panic("invalid boot kernel call buffer");
-        if (p==rs) {
-            /* The first real RS SEF query is its own identity. The
-             * serialized lane does not yet support other RS kernel
-             * calls. Inspect the complete checked user message first;
-             * the normal kernel call mask/dispatcher still applies. */
-            message request;
-            if (copy_msg_from_user((message *)f->di,&request)!=OK ||
-                request.m_type!=SYS_GETINFO ||
-                request.m_lsys_krn_sys_getinfo.request!=GET_WHOAMI)
-                panic("unsupported early RS kernel call");
-        }
+        if (p==rs &&
+            (copy_msg_from_user((message *)f->di,&request)!=OK ||
+             boot_rs_request_allowed(p,&request)!=OK))
+            panic("unsupported early RS kernel call");
         kernel_call((message *)f->di,p);
         f->retreg=0;
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
         if (p==rs) {
             message reply;
-            extern void amd64_test_real_rs_whoami(struct proc *, const message *);
+            int data_verified=1;
+            extern void amd64_test_real_rs_result(struct proc *, const message *,
+                const message *, int);
             if (copy_msg_from_user((message *)f->di,&reply)!=OK)
                 panic("real RS reply copy");
-            amd64_test_real_rs_whoami(p,&reply);
+            if (request.m_type==SYS_GETINFO && reply.m_type==OK) {
+                switch (request.m_lsys_krn_sys_getinfo.request) {
+                case GET_HZ: {
+                    unsigned hz;
+                    data_verified=copy_vm(p,request.m_lsys_krn_sys_getinfo.val_ptr,
+                        &hz,sizeof(hz),0)==OK && hz==system_hz;
+                    break;
+                }
+                case GET_IMAGE: {
+                    static struct boot_image received[NR_BOOT_PROCS];
+                    data_verified=copy_vm(p,request.m_lsys_krn_sys_getinfo.val_ptr,
+                        received,sizeof(received),0)==OK &&
+                        !memcmp(received,image,sizeof(received));
+                    break;
+                }
+                default: break;
+                }
+            }
+            amd64_test_real_rs_result(p,&request,&reply,data_verified);
         }
 #endif
     }

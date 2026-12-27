@@ -111,19 +111,55 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
 
 #ifdef MINIX_AMD64_REAL_VM_ENTRY
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
-static int real_rs_whoami_done;
+static unsigned rs_boot_progress;
+#define RS_IDENTIFIED 1U
+#define RS_FILTER_RESET 2U
+#define RS_GRANT_READY 4U
+#define RS_CLOCK_READY 8U
+#define RS_IMAGE_READY 16U
+#define RS_METADATA_READY 31U
 void
-amd64_test_real_rs_whoami(struct proc *p, const message *reply)
+amd64_test_real_rs_result(struct proc *p, const message *request,
+    const message *reply, int data_verified)
 {
     if (p!=proc_addr(RS_PROC_NR) || reply->m_source!=SYSTEM ||
-        reply->m_type!=OK || reply->m_krn_lsys_sys_getwhoami.endpt!=p->p_endpoint ||
-        strncmp(reply->m_krn_lsys_sys_getwhoami.name,p->p_name,3) ||
-        reply->m_krn_lsys_sys_getwhoami.privflags!=priv(p)->s_flags ||
-        !(priv(p)->s_flags&ROOT_SYS_PROC) ||
-        reply->m_krn_lsys_sys_getwhoami.initflags!=priv(p)->s_init_flags)
-        panic("real RS identity reply");
-    real_rs_whoami_done=1;
-    direct_print("NATIVE: REAL RS WHOAMI REPLY VERIFIED\n");
+        reply->m_type!=OK || !data_verified)
+        panic("real RS bootstrap reply");
+    switch (request->m_type) {
+    case SYS_GETINFO:
+        switch (request->m_lsys_krn_sys_getinfo.request) {
+        case GET_WHOAMI:
+            if (reply->m_krn_lsys_sys_getwhoami.endpt!=p->p_endpoint ||
+                strncmp(reply->m_krn_lsys_sys_getwhoami.name,p->p_name,3) ||
+                reply->m_krn_lsys_sys_getwhoami.privflags!=priv(p)->s_flags ||
+                !(priv(p)->s_flags&ROOT_SYS_PROC) ||
+                reply->m_krn_lsys_sys_getwhoami.initflags!=priv(p)->s_init_flags)
+                panic("real RS identity reply");
+            rs_boot_progress|=RS_IDENTIFIED;
+            direct_print("NATIVE: REAL RS WHOAMI REPLY VERIFIED\n");
+            break;
+        case GET_HZ: rs_boot_progress|=RS_CLOCK_READY;
+            direct_print("NATIVE: REAL RS CLOCK HZ VERIFIED\n"); break;
+        case GET_IMAGE: rs_boot_progress|=RS_IMAGE_READY;
+            direct_print("NATIVE: REAL RS BOOT IMAGE VERIFIED\n"); break;
+        default: break;
+        }
+        break;
+    case SYS_STATECTL:
+        if (priv(p)->s_ipcf!=NULL) panic("real RS IPC filter state");
+        rs_boot_progress|=RS_FILTER_RESET;
+        direct_print("NATIVE: REAL RS FILTER RESET VERIFIED\n");
+        break;
+    case SYS_SETGRANT:
+        if (priv(p)->s_grant_table!=request->m_lsys_krn_sys_setgrant.addr ||
+            priv(p)->s_grant_entries!=request->m_lsys_krn_sys_setgrant.size ||
+            priv(p)->s_grant_endpoint!=p->p_endpoint)
+            panic("real RS own grant table state");
+        rs_boot_progress|=RS_GRANT_READY;
+        direct_print("NATIVE: REAL RS GRANT TABLE VERIFIED\n");
+        break;
+    default: panic("unqualified RS bootstrap response");
+    }
 }
 #endif
 /* A real linked VM ran through the validated CPL3 gate. Only count
@@ -141,8 +177,8 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
             entered_rs=1;
             direct_print("NATIVE: REAL RS CPL3 KERNEL GATE\n");
         }
-        if (!completed && real_rs_whoami_done)
-            stop("NATIVE: REAL RS WHOAMI RETURNED TO USER");
+        if (!completed && rs_boot_progress==RS_METADATA_READY)
+            stop("NATIVE: REAL RS BOOT METADATA RETURNED TO USER");
         return;
     }
 #endif

@@ -410,3 +410,21 @@ identity and flags in the process's own message, then observes the
 next real RS trap after return to user mode. This is not a full RS
 initialization or general service scheduler. PM/VFS execution,
 full native signal/FPU integration and login remain to be qualified.
+
+Firmware CI #42 completed successfully with the four actual linked
+images, the RS WHOAMI response and the subsequent real RS trap. The
+next serialized boot stage advances actual RS fresh-start metadata:
+own IPC-filter reset through the normal statectl handler, own grant
+table registration through setgrant after validating the complete
+mapped table, and the normal kernel GET_HZ, GET_MONPARAMS and
+GET_IMAGE queries. No other RS kernel calls, generic cross-process
+memory copying, or grant consumption is enabled. The pre-existing
+kernel-call privilege mask and common call handlers remain authoritative;
+kernel-to-RS copies are confined to its own validated user mappings.
+The legacy GET_IMAGE length-zero convention still requires the complete
+known table destination to be writable. The QEMU test requires the
+actual identity, private filter/grant state, copied clock frequency,
+and byte-identical actual boot table, and then a subsequent real user
+trap. Both complete firmware-test kernels linked locally with the
+actual state and grant handlers under both IPC models; hosted
+execution is still pending. This is not yet the full RS startup.

@@ -138,9 +138,13 @@ if [ "$#" -ge 2 ]; then
             sha256sum "$esp/pm" "$esp/vfs"
         fi
         sha256sum "$esp/rs"
-        boot 512 'NATIVE: REAL RS WHOAMI RETURNED TO USER'
+        boot 512 'NATIVE: REAL RS BOOT METADATA RETURNED TO USER'
         grep -Fxq 'NATIVE: REAL RS CPL3 KERNEL GATE' "$out/seen"
         grep -Fxq 'NATIVE: REAL RS WHOAMI REPLY VERIFIED' "$out/seen"
+        grep -Fxq "NATIVE: REAL RS FILTER RESET VERIFIED" "$out/seen"
+        grep -Fxq "NATIVE: REAL RS GRANT TABLE VERIFIED" "$out/seen"
+        grep -Fxq "NATIVE: REAL RS CLOCK HZ VERIFIED" "$out/seen"
+        grep -Fxq "NATIVE: REAL RS BOOT IMAGE VERIFIED" "$out/seen"
         grep -Fxq 'NATIVE: REAL VM AND RS IMAGES ADMITTED' "$out/seen"
         if [ "$#" -eq 5 ]; then
             grep -Fxq "NATIVE: REAL VM RS PM VFS IMAGES ADMITTED" "$out/seen"
