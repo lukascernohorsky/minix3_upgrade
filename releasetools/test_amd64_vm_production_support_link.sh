@@ -169,7 +169,14 @@ check_object "$work/vm-minc.rel"
 "$nmtool" -u -P "$work/vm-minc.rel" > "$work/minc.imports"
 awk '$2=="U"{print $1}' "$work/minc.imports" | sort -u > "$work/minc.strong"
 printf '%s\n' _end _etext pt_bind pt_clearmapcache pt_map_in_range pt_ptalloc_in_range pt_ptmap | sort > "$work/minc.expected"
-cmp "$work/minc.expected" "$work/minc.strong"
+if ! cmp "$work/minc.expected" "$work/minc.strong"; then
+    echo "Unexpected production VM strong imports:" >&2
+    "${CC:-cc}" --version >&2
+    "$target_ld" --version >&2
+    diff -u "$work/minc.expected" "$work/minc.strong" >&2 || :
+    cat "$work/minc.strong" >&2
+    exit 1
+fi
 test "$(wc -l < "$work/strong.after")" -eq 35
 comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
 test "$(wc -l < "$work/minc.resolved")" -eq 28
