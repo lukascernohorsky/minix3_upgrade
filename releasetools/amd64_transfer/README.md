@@ -305,3 +305,11 @@ kernel after actual VM service admission, and continues execution until the
 actual RS issues a validated CPL3 kernel gate. The other services are still
 fixtures; neither successful image construction nor this checkpoint is a
 full boot, RS main-loop qualification, PM/VFS initialization or login.
+
+The first hosted real-RS trial caught a GCC 13 fortified build failure
+in the existing detached-service label formatting. The native-width
+counter can be longer than the 16-byte label. The corrected shared helper
+formats the numeric prefix separately, rejects exhaustion instead of
+publishing a shortened numeric identifier, and copies a bounded label
+suffix. An actual staged-header host regression checks ordinary and
+maximum-width prefix cases; no warning suppression is used.

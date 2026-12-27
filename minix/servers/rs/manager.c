@@ -10,6 +10,7 @@
 #include <sys/exec_elf.h>
 
 #include "inc.h"
+#include "detach_label.h"
 
 #include "kernel/proc.h"
 
@@ -509,7 +510,8 @@ struct rproc *rp;
   /* Publish a new unique label for the system service. */
   rpub->label[RS_MAX_LABEL_LEN-1] = '\0';
   strcpy(label, rpub->label);
-  snprintf(rpub->label, RS_MAX_LABEL_LEN, "%lu.%s", ++detach_counter, label);
+  if (rs_detach_label_format(rpub->label, ++detach_counter, label) != 0)
+      panic("RS: detached service label counter exhausted");
   ds_publish_label(rpub->label, rpub->endpoint, DSF_OVERWRITE);
 
   if(rs_verbose)

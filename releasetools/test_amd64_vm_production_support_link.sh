@@ -373,6 +373,32 @@ C
     fi
 
     rs=minix/servers/rs
+    # Exercise the actual formatting helper against the staged native
+    # headers, including the 64-bit counter limit. Never run RS on host.
+    cat > "$work/rs-label.c" <<'C'
+#include <limits.h>
+#include <string.h>
+#include "detach_label.h"
+int main(void)
+{
+    char out[RS_MAX_LABEL_LEN];
+    if (rs_detach_label_format(out,1,"abcdefghijklmno") ||
+        strcmp(out,"1.abcdefghijklm")) return 1;
+    if (rs_detach_label_format(out,42,"short") || strcmp(out,"42.short")) return 2;
+    if (!rs_detach_label_format(out,0,"short") || strcmp(out,"42.short")) return 3;
+#if ULONG_MAX > 0xffffffffUL
+    if (rs_detach_label_format(out,99999999999999UL,"x") ||
+        strcmp(out,"99999999999999.")) return 4;
+    if (!rs_detach_label_format(out,100000000000000UL,"x") ||
+        strcmp(out,"99999999999999.")) return 5;
+#endif
+    return 0;
+}
+C
+    compile -I"$rs" -Wformat-truncation=2 -c "$work/rs-label.c" -o "$work/rs-label.o"
+    "${CC:-cc}" -m64 -no-pie "$work/rs-label.o" -o "$work/rs-label"
+    "$work/rs-label"
+    echo 'PASS: actual RS detached labels retain full numeric prefix and truncate only suffix'
     mkdir "$work/rs"
     query "$rs" -V '${LDADD}' > "$work/rs.link-order"
     cmp "$work/link-order" "$work/rs.link-order"
