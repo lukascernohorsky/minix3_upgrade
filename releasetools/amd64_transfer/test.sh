@@ -25,7 +25,7 @@ ld -m elf_x86_64 -z max-page-size=4096 --fatal-warnings -T "$arch/kernel.lds" "$
 mkdir "$out/efi"
 for file in "$arch/bootloader/native_loader.c" "$arch/bootloader/native_efi_main.c" "$arch/bootloader/native_efi_finish.c" "$arch/bootloader/native_transfer.S" \
     "$arch/boot_memory.c" "$arch/experimental/bootstrap_memory.c" "$src/string.c"; do
-    compile -fpie -fvisibility=hidden "$file" -o "$out/efi/${file##*/}.o"
+    compile -DMINIX_LOADER_DIAGNOSTICS -fpie -fvisibility=hidden "$file" -o "$out/efi/${file##*/}.o"
 done
 ld -mi386pep --subsystem 10 --entry efi_main --enable-reloc-section --no-insert-timestamp \
     -nostdlib --fatal-warnings "$out"/efi/*.o -o "$esp/EFI/BOOT/BOOTX64.EFI"
@@ -39,7 +39,7 @@ boot() {
         -drive "if=pflash,format=raw,file=$out/vars.fd" -drive "file=fat:rw:$esp,format=raw" &
     pid=$!
     for i in $(seq 1 32); do
-        if grep -Fq "$2" "$out/$1.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
+        if grep -Fq "$2" "$out/$1.log" 2>/dev/null || grep -q "ABORT BEFORE EXIT" "$out/$1.log" || ! kill -0 "$pid"; then break; fi
         sleep 1
     done
     kill "$pid" 2>/dev/null || :
