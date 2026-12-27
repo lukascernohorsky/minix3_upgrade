@@ -112,3 +112,27 @@ It permits imports from libraries and outstanding VM operations. It is
 not an executable server link. The normal VM main loop, live address
 space replacement, timer-driven scheduling, filesystem and login remain
 outside the qualification image.
+
+## Production VM dependency link gate
+
+`releasetools/test_amd64_vm_production_support_link.sh NBMAKE STAGED_HEADERS`
+queries the actual NBMake VM, libsys and libexec source graphs. It compiles
+31 ELF64 VM objects, the 114 selected libsys production units (PCI, live
+update and debug enabled, coverage disabled) and both libexec objects,
+then performs an ELF64 relocatable link in the real service library order
+`-lsys -lexec -lsys`, stopping explicitly before libminc. All direct
+imports supplied by these archives must be resolved. Both 56 and 120-byte
+IPC payloads are staged independently. The host-model result is 35 direct
+imports resolved and 35 remaining strong imports, including the five
+native page-table operations and libminc/runtime symbols. This is not a
+production VM executable or proof that those unresolved operations work.
+
+The native machine fragment supplies `_ipc.S` (including
+`ipc_minix_kerninfo`) and `_do_kernel_call_intr.S` already. The former
+libminc legacy list duplicated these objects and pointed at nonexistent
+AMD64 paths. Native initial-break storage is an eight-byte `_brksize`
+relocation to `_end`, not the legacy four-byte object. The real libminc
+ordered manifest now has 137 native and 264 bitcode graph members for
+AMD64 with no duplicates; i386 remains byte-identical (141/272). Native
+ucontext remains an explicit prerequisite. Do not remove the production
+kernel link guard or substitute test-only service executables.

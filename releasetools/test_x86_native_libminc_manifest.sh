@@ -42,9 +42,9 @@ for bits in 32 64; do
           expected_yes=68384a4036e1ea459298b3b69e1a02eb5546c42620dd1db25c5661f1af3a83b3
           count_no=141; count_yes=272;;
       64) machine=amd64; arch=x86_64; machdesc='Advanced Micro Devices X86-64'; emulation=elf_x86_64
-          expected_no=d7908493b737549e0986e47852ed2ff638c1c2662d6cbad0fa1d38535d10feba
-          expected_yes=5e40374a27788d716601597f9bb76554257beccdd75b624dea5bfc04e4d263c3
-          count_no=138; count_yes=269;;
+          expected_no=f524443cbd13cace439cc35ff16fecc5576eaaa9fca1d42732f86287f4e67803
+          expected_yes=83d60c417996ed6ac18866a13f0aa0b9f2c3a8e8d158b9760cbad99107ee3724
+          count_no=137; count_yes=264;;
     esac
     x86_archive_model
     inc="$headers/ELF$bits"
@@ -65,6 +65,25 @@ for bits in 32 64; do
     done
     test "$(parentmake USE_BITCODE=no -V '${CPPFLAGS.strlcpy.c}')" = -D_LIBC
     echo "PASS: ELF$bits actual libminc production ordered object manifests ($count_no native, $count_yes bitcode graph; no duplicates)"
+    if [ "$bits" = 64 ]; then
+        # Native libc's fragment already defines both gate objects; count
+        # each exactly once and use the real root-level source, not a legacy
+        # sys/ path. The native _ipc.S also defines ipc_minix_kerninfo.
+        for name in brksize _do_kernel_call_intr _ipc; do
+            test "$(grep -Fxc "$name.o" "$work/manifest")" = 1
+            parentmake USE_BITCODE=no -n "$name.o" > "$work/native-command"
+            grep -F "$root/minix/lib/libc/arch/x86_64/$name.S" "$work/native-command" >/dev/null
+        done
+        ! grep -Fxq ipc_minix_kerninfo.o "$work/manifest"
+        test "$(grep -Fxc ucontext.o "$work/manifest")" = 1
+        x86_archive_compile -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -nostdinc \
+            -I"$inc" -isystem "$builtin" -c "$root/minix/lib/libc/arch/x86_64/brksize.S" -o "$work/brksize.o"
+        "${READELF:-readelf}" -sW "$work/brksize.o" > "$work/brksize-symbols"
+        awk '$4=="OBJECT" && $8=="_brksize" && $3==8 {n++} END{exit n!=1}' "$work/brksize-symbols"
+        "${READELF:-readelf}" -rW "$work/brksize.o" > "$work/brksize-relocations"
+        grep -E 'R_X86_64_64[[:space:]].*[[:space:]]_end([[:space:]]|$)' "$work/brksize-relocations" >/dev/null
+        echo "PASS: $label ELF64 native libc gate providers selected once; pointer-width initial break"
+    fi
     src="$work/src$bits"; obj="$work/obj$bits"; mkdir "$src" "$obj"
     cat > "$src/Makefile" <<MAKE
 LIB=minc-arch-sdk

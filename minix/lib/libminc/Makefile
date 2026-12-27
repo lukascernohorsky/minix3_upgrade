@@ -309,8 +309,15 @@ CLEANFILES+= ${f:C/\.o/.bc/}
 .endif # ${USE_BITCODE:Uno} == "yes"
 .endfor
 
-.for f in \
-	brksize.o _do_kernel_call_intr.o ipc_minix_kerninfo.o _ipc.o ucontext.o
+.if ${MACHINE_ARCH} == "x86_64"
+# The native machine fragment supplies brksize, the kernel-call gate and
+# _ipc.S (including ipc_minix_kerninfo). Preserve the outstanding native
+# ucontext prerequisite instead of duplicating those machine objects.
+MINC_ARCH_SYS_OBJECTS=ucontext.o
+.else
+MINC_ARCH_SYS_OBJECTS=brksize.o _do_kernel_call_intr.o ipc_minix_kerninfo.o _ipc.o ucontext.o
+.endif
+.for f in ${MINC_ARCH_SYS_OBJECTS}
 ${f} ${f:C/\.o/.bc/}:	${LIBMINIXCARCHDIR}/sys/${f:C/\.o/.S/}
 ${f} ${f:C/\.o/.go/}:	${LIBMINIXCARCHDIR}/sys/${f:C/\.o/.S/}
 OBJS+=	${f}
