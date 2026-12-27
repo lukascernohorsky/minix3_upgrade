@@ -1520,7 +1520,7 @@ sh releasetools/test_amd64_efi_smoke.sh --qemu-native-tss
 
 První příkaz ověřuje překlad a hostitelské testy, nikoli boot. Druhý
 potřebuje QEMU/OVMF a spustí jednorázový guest s jedním vCPU, bez sítě
-a fyzických disků. Sedm markerů v přesném pořadí vyžaduje ukončení
+a fyzických disků. Jedenáct markerů v přesném pořadí vyžaduje ukončení
 firmwaru, validaci vlastní paměti, vlastností CPU, aktivní privátní
 stránkování, zpětné čtení GDTR/IDTR/CS/SS/TR (obsazená TSS na selektoru
 0x28, RSP0 a vypnutá I/O mapa) a skutečný návrat z lokálního přerušení
@@ -1539,3 +1539,12 @@ bajty RX sekce .text. Nespouštěná negativní kontrola s absolutní adresou
 nemá zbývající relokace ani v jednom ELF, ale musí mít rozdílné bajty.
 Tím lze zachytit absolutní adresu, která by unikla pouhé kontrole relokací.
 Oba lokální build-only profily prošly touto kontrolou; nejde o běh nad 4 GiB.
+
+Izolované CI #158 prošlo původní pětipřípadovou EFI maticí a kontrolou
+architektury. Guest s nativní TSS dosáhl vlastního stránkování, ale
+nevydal TSS ACTIVE. Aktivace a návrat z přerušení nejsou potvrzeny.
+Diagnostický payload nyní samostatně zaznamená přípravu, návrat z
+aktivace, přečtení TR a přečtení registrů deskriptorů; při selhání
+vypíše konec stopy výjimek a resetů virtuálního CPU (QEMU, nikoli
+spuštění privilegovaných instrukcí na hostiteli). Tyto čtyři další
+povinné markery nenahrazují TSS ACTIVE ani skutečný návrat z přerušení.

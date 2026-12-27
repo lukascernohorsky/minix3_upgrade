@@ -37,6 +37,10 @@ MINIX AMD64 EFI SMOKE: EXITED BOOT SERVICES
 MINIX AMD64 ELF64 PAYLOAD: OWNED MEMORY
 MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
+MINIX AMD64 ELF64 PAYLOAD: TSS PREPARED
+MINIX AMD64 ELF64 PAYLOAD: TSS LOAD RETURN
+MINIX AMD64 ELF64 PAYLOAD: TSS TR READBACK
+MINIX AMD64 ELF64 PAYLOAD: TSS TABLE READBACK
 MINIX AMD64 ELF64 PAYLOAD: TSS ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: TSS INTERRUPT RETURN
 EOF
@@ -226,12 +230,16 @@ run_case()
     # No physical disk, network, installer or i386 release; each case uses
     # an independent temporary EFI volume and copied OVMF variable store.
     # Run sequentially with one vCPU and TCG, without requiring KVM.
+    set --
+    if [ "$variant" = native-tss ]; then
+        set -- -d int,cpu_reset -D "$case_dir/cpu.log"
+    fi
     "$qemu" -machine "$machine,accel=tcg" -cpu qemu64 -smp 1 -m "$memory" \
         -display none -monitor none -net none -no-reboot -no-shutdown \
         -drive "if=pflash,format=raw,readonly=on,file=$code" \
         -drive "if=pflash,format=raw,file=$case_dir/vars.fd" \
         -drive "if=ide,format=raw,file=fat:rw:$case_dir/esp" \
-        -serial "file:$case_dir/serial.log" > "$case_dir/qemu.log" 2>&1 &
+        -serial "file:$case_dir/serial.log" "$@" > "$case_dir/qemu.log" 2>&1 &
     qpid=$!
     count=0
     while [ "$count" -lt 90 ]; do
@@ -247,6 +255,10 @@ run_case()
     done
     stop_qemu
     cat "$case_dir/qemu.log" >&2
+    if [ "$variant" = native-tss ] && [ -f "$case_dir/cpu.log" ]; then
+        echo "Last virtual CPU exception/reset diagnostics:" >&2
+        tail -100 "$case_dir/cpu.log" >&2
+    fi
     [ ! -f "$case_dir/serial.log" ] || cat "$case_dir/serial.log" >&2
     echo "FAIL ($label): incomplete or unordered $variant EFI payload evidence" >&2
     return 1

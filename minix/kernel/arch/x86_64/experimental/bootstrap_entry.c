@@ -105,11 +105,19 @@ exercise_cpu_tables(uint64_t area)
         minix_amd64_native_interrupt_gate(&idt[SMOKE_LOCAL_VECTOR],
             (uintptr_t)&smoke_local_interrupt, 0, 0, 0) != 0 ||
         minix_amd64_native_table_pointer(&gdtr, area, sizeof(*gdt)) != 0 ||
-        minix_amd64_native_table_pointer(&idtr, (uintptr_t)idt, SMOKE_PAGE_SIZE) != 0 ||
-        minix_amd64_activate_cpu_tables(&gdtr, &idtr) != 0 ||
-        minix_amd64_read_cpu_tables(&read_gdt, &read_idt) != AMD64_NATIVE_TSS ||
+        minix_amd64_native_table_pointer(&idtr, (uintptr_t)idt, SMOKE_PAGE_SIZE) != 0)
+        return -1;
+    if (serial_marker("TSS PREPARED") != 0 ||
+        minix_amd64_activate_cpu_tables(&gdtr, &idtr) != 0)
+        return -1;
+    if (serial_marker("TSS LOAD RETURN") != 0 ||
+        minix_amd64_read_cpu_tables(&read_gdt, &read_idt) != AMD64_NATIVE_TSS)
+        return -1;
+    if (serial_marker("TSS TR READBACK") != 0 ||
         read_gdt.base != gdtr.base || read_gdt.limit != gdtr.limit ||
-        read_idt.base != idtr.base || read_idt.limit != idtr.limit ||
+        read_idt.base != idtr.base || read_idt.limit != idtr.limit)
+        return -1;
+    if (serial_marker("TSS TABLE READBACK") != 0 ||
         ((volatile struct amd64_native_gdt *)gdt)->tss.low.access != 0x8b ||
         ((volatile struct amd64_native_tss *)tss)->rsp[0] != area ||
         ((volatile struct amd64_native_tss *)tss)->iomap_base != sizeof(*tss))

@@ -1614,7 +1614,7 @@ sh releasetools/test_amd64_efi_smoke.sh --qemu-native-tss
 
 The first command is compile and host-fixture evidence only, not a boot.
 The second requires QEMU/OVMF and boots a disposable one-vCPU guest
-without network or physical disks. Its seven ordered markers require
+without network or physical disks. Its eleven ordered markers require
 firmware exit, validated owned memory, CPU features, active private
 paging, hardware GDTR/IDTR/CS/SS/TR readback (busy TSS at selector 0x28,
 RSP0 and disabled I/O bitmap), then the actual local ring-0 interrupt
@@ -1634,3 +1634,13 @@ absolute-address negative control has no remaining relocation in either
 ELF but must produce differing bytes. This detects a resolved absolute
 address that would escape a relocation-only check. Both ordinary local
 build-only profiles passed this gate; this is not execution above 4 GiB.
+
+Isolated CI #158 passed the original five-case EFI matrix and the
+architecture-contract job. The native-TSS guest reached private paging
+but did not emit TSS ACTIVE. No activation/interrupt-return success is
+claimed. The diagnostic fixture now records separate preparation,
+activation-return, task-register readback and descriptor-register
+readback markers, and on failure retains the final virtual CPU
+exception/reset trace (QEMU diagnostic output, not host execution).
+These four additional required markers do not replace TSS ACTIVE or
+the actual interrupt-return marker.
