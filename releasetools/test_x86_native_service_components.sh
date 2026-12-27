@@ -177,6 +177,7 @@ sh "$root/releasetools/test_x86_native_clock_width.sh" "$headers"
 sh "$root/releasetools/test_x86_native_vm_regionavl.sh" "$headers"
 
 sh "$root/releasetools/test_x86_native_vm_pt64.sh" "$headers"
+sh "$root/releasetools/test_x86_native_boot_image.sh" "$headers"
 sh "$root/releasetools/test_x86_native_boot_memory.sh" "$headers"
 sh "$root/releasetools/test_x86_native_cr3.sh" "$headers"
 sh "$root/releasetools/test_x86_native_vm_service_objects.sh" "$headers"

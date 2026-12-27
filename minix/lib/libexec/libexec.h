@@ -61,6 +61,28 @@ int libexec_pm_newexec(endpoint_t proc_e, struct exec_info *execi);
 typedef int (*libexec_exec_loadfunc_t)(struct exec_info *execi);
 int libexec_load_elf(struct exec_info *execi);
 
+#if defined(__x86_64__) && defined(__LP64__)
+/* Native, fully validated eager boot-image plan. The caller supplies the
+ * complete aligned ELF header/program table and independent plan storage.
+ * No process mutation, allocation, or file reads beyond the header occur.
+ * The plan and its segment array are published only after validation.
+ */
+#define LIBEXEC_NATIVE_MAX_SEGMENTS 256u
+struct libexec_native_segment {
+    vir_bytes base, start, end;
+    off_t file_offset;
+    size_t file_bytes;
+    int prot;
+};
+struct libexec_native_image_plan {
+    vir_bytes pc, load_base, stack_low, stack_high;
+    size_t count;
+    struct libexec_native_segment segment[LIBEXEC_NATIVE_MAX_SEGMENTS];
+};
+int libexec_native_prepare_image(const struct exec_info *,
+    struct libexec_native_image_plan *);
+#endif
+
 /* Default callbacks for kernel. */
 int libexec_copy_memcpy(struct exec_info *execi, off_t offset, vir_bytes vaddr, size_t len);
 int libexec_clear_memset(struct exec_info *execi, vir_bytes vaddr, size_t len);

@@ -64,6 +64,8 @@ check_vm_backend()
         grep -F "$vm_dir/arch/x86_64/pt64_core.c" "$work/pt64-command" >/dev/null
         MAKEOBJDIR="$work/vm-pt64-object" query minix/servers/vm -n pt64_vm_range.o > "$work/pt64-range-command"
         grep -F "$vm_dir/arch/x86_64/pt64_vm_range.c" "$work/pt64-range-command" >/dev/null
+        MAKEOBJDIR="$work/vm-pt64-object" query minix/servers/vm -n pt64_vm_boot_image.o > "$work/pt64-boot-image-command"
+        grep -F "$vm_dir/arch/x86_64/pt64_vm_boot_image.c" "$work/pt64-boot-image-command" >/dev/null
     fi
     mkdir "$work/vm-object-$arch"
     if [ -f "$expected" ]; then
@@ -97,7 +99,7 @@ for arch in i386 x86_64; do
         rs pb regionavl mem_anon mem_directphys mem_anon_contig mem_shared mem_cache cache \
         vfs mem_file fdref acl dma_lease dma_lease_vm > "$work/vm-names"
     if [ "$arch" = x86_64 ]; then
-        printf "%s\n" pt64_core pt64_vm_range >> "$work/vm-names"
+        printf "%s\n" pt64_core pt64_vm_range pt64_vm_boot_image >> "$work/vm-names"
     fi
     sed 's/$/.c/' "$work/vm-names" > "$work/vm-sources"
     sed 's/$/.o/' "$work/vm-names" > "$work/vm-objects"

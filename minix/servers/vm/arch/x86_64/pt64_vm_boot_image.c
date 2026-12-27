@@ -1,0 +1,124 @@
+#include "pt64_vm_boot_image.h"
+#include <sys/mman.h>
+
+/* Ensure the whole eager load can fit before touching a single frame.
+ * Missing paths are admitted; existing leaves or inconsistent owned
+ * tables must never be replaced by a boot image. */
+static int
+check_span(const pt_t *pt, vir_bytes base, vir_bytes end, size_t *count,
+    size_t capacity)
+{
+    size_t pages = (end - base) / VM_PT64_PAGE_SIZE;
+    if (pages > capacity - *count) return ENOMEM;
+    for (vir_bytes va = base; va < end; va += VM_PT64_PAGE_SIZE) {
+        struct vm_pt64_mapping existing;
+        enum vm_pt64_status status = vm_pt64_lookup(&pt->pt_tree, va,
+            &existing);
+        if (status != VM_PT64_MISSING)
+            return status == VM_PT64_OK ? EEXIST : EFAULT;
+    }
+    *count += pages;
+    return OK;
+}
+
+static int
+rollback(pt_t *pt, const struct pt64_vm_boot_ops *ops, void *ctx,
+    const struct pt64_vm_boot_page *pages, size_t used)
+{
+    while (used) {
+        const struct pt64_vm_boot_page *page = &pages[--used];
+        struct vm_pt64_mapping old;
+        /* Never release a frame unless the matching leaf was detached. */
+        if (vm_pt64_lookup(&pt->pt_tree, page->va, &old) != VM_PT64_OK ||
+            old.phys != page->phys || old.prot != page->prot ||
+            vm_pt64_unmap(&pt->pt_tree, page->va, &old) != VM_PT64_OK)
+            return EFAULT;
+        ops->release(ctx, page->phys);
+    }
+    return OK;
+}
+
+static int
+populate(pt_t *pt, const struct pt64_vm_boot_ops *ops, void *ctx,
+    const struct libexec_native_segment *seg, unsigned prot,
+    struct pt64_vm_boot_page *pages, size_t *used)
+{
+    for (vir_bytes va = seg->base; va < seg->end; va += VM_PT64_PAGE_SIZE) {
+        phys_bytes phys;
+        unsigned char *alias;
+        if (ops->alloc(ctx, &phys, &alias) != OK) return ENOMEM;
+        /* Alloc's success contract supplies a writable, owned page. */
+        if (!alias) {
+            ops->release(ctx, phys);
+            return EFAULT;
+        }
+        for (size_t i = 0; i < VM_PT64_PAGE_SIZE; ++i) alias[i] = 0;
+        vir_bytes from = va > seg->start ? va : seg->start;
+        vir_bytes file_end = seg->start + seg->file_bytes;
+        vir_bytes page_end = va + VM_PT64_PAGE_SIZE;
+        vir_bytes to = page_end < file_end ? page_end : file_end;
+        int result = OK;
+        if (to > from)
+            result = ops->read(ctx, seg->file_offset + (off_t)(from - seg->start),
+                alias + (from - va), to - from);
+        /* Remove the writable alias even on a failed read. No target
+         * mapping exists yet, in particular no writable+executable leaf. */
+        ops->end_write(ctx, phys, alias);
+        if (result != OK) {
+            ops->release(ctx, phys);
+            return result;
+        }
+        enum vm_pt64_status mapped = vm_pt64_map(&pt->pt_tree, va, phys, prot);
+        if (mapped != VM_PT64_OK) {
+            ops->release(ctx, phys);
+            return mapped == VM_PT64_NOMEM ? ENOMEM : EFAULT;
+        }
+        pages[(*used)++] = (struct pt64_vm_boot_page){va, phys, prot};
+    }
+    return OK;
+}
+
+int
+pt64_vm_load_boot_image(pt_t *pt, const struct exec_info *execi,
+    const struct pt64_vm_boot_ops *ops, void *ctx,
+    struct libexec_native_image_plan *plan, struct pt64_vm_boot_page *pages,
+    size_t capacity, struct pt64_vm_boot_image *image)
+{
+    if (!pt || pt->state != PT64_VM_INACTIVE) return EBUSY;
+    if (!execi || !ops || !ops->alloc || !ops->end_write || !ops->release ||
+        !ops->read || !plan || !pages || !image || !capacity ||
+        capacity > PT64_VM_BOOT_MAX_PAGES) return EINVAL;
+    int r = libexec_native_prepare_image(execi, plan);
+    if (r != OK) return r;
+    size_t count = 0;
+    for (size_t i = 0; i < plan->count; ++i) {
+        r = check_span(pt, plan->segment[i].base, plan->segment[i].end,
+            &count, capacity);
+        if (r != OK) return r;
+    }
+    r = check_span(pt, plan->stack_low, plan->stack_high, &count, capacity);
+    if (r != OK) return r;
+
+    size_t used = 0;
+    for (size_t i = 0; i < plan->count; ++i) {
+        const struct libexec_native_segment *seg = &plan->segment[i];
+        unsigned prot = VM_PT64_USER;
+        if (seg->prot & PROT_WRITE) prot |= VM_PT64_WRITE;
+        if (seg->prot & PROT_EXEC) prot |= VM_PT64_EXEC;
+        r = populate(pt, ops, ctx, seg, prot, pages, &used);
+        if (r != OK) goto fail;
+    }
+    const struct libexec_native_segment stack = {
+        plan->stack_low, plan->stack_low, plan->stack_high, 0, 0,
+        PROT_READ | PROT_WRITE
+    };
+    r = populate(pt, ops, ctx, &stack, VM_PT64_USER | VM_PT64_WRITE,
+        pages, &used);
+    if (r != OK) goto fail;
+    *image = (struct pt64_vm_boot_image){plan->pc, plan->load_base,
+        plan->stack_low, plan->stack_high, used};
+    return OK;
+fail:
+    if (rollback(pt, ops, ctx, pages, used) != OK) return EFAULT;
+    return r;
+}

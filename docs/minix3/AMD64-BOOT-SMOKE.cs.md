@@ -1683,3 +1683,30 @@ Pouze kompletně ověřené mapovací cesty zapečetí neaktivní strom a předa
 fyzický kořen; chyba nemění stav ani výstup. Volající musí dodat všechna
 živá mapování a zajistit další aliasy. Vazba VMCTL na proces a životní
 cyklus aktivních tabulek, alokátoru a TLB zatím chybí.
+
+### Nativní příprava obrazu zaváděné služby
+
+Produkční `libexec_native_prepare_image` využívá skutečnou kontrolu ELF64
+a vytváří omezený a plně validovaný plán segmentů a zásobníku. Odmítá
+nezarovnanou hlavičku a relokační posun porušující zarovnání segmentu.
+Plán obsahuje přesný rozsah dat ze souboru, nikoli zaokrouhlený posun.
+Optimalizovaný kód ELF32 bez asercí zůstává bajtově totožný.
+
+Graf sestavení AMD64 VM vybírá `pt64_vm_boot_image.c`. Loader ověří
+kapacitu i všechny cílové stránky v neaktivním kořeni, zachová stávající
+mapování jádra, vynuluje každou vlastněnou stránku včetně BSS a okrajů,
+načte pouze příslušná data souboru, ukončí dočasný supervisor RW/NX alias
+a až poté nastaví výsledná uživatelská práva RX, RO/NX nebo RW/NX.
+Počáteční vynulovaný zásobník je RW/NX. Volající dodává oddělené důvěryhodné
+alokátory tabulek a dat, neměnný boot modul, pracovní paměť (nejvýše 16384
+stránek) a odstranění zapisovatelného aliasu. Při chybě načtení nebo alokace
+se odpojí dříve mapované stránky a uvolní vlastněné rámce; při porušení
+invariantů alokátoru se musí celý neaktivní strom zahodit. Neúplný obraz
+se nepublikuje.
+
+Skutečný host test propojuje produkční parser, loader i čtyřúrovňové jádro
+mapování, ověřuje vysoké adresy, přesný obsah a práva RX/RO/RW/NX, nulový
+zásobník, zachování map jádra, chybu čtení, nedostatek stránek a tabulek,
+rollback a odmítnutí zapečetěného stromu. Ověření obou variant IPC.
+Nadále chybí zapojení nativního alokátoru, vazba VMCTL, naplnění zásobníku
+a aktivace služby; nejde o úplný boot ani funkční nativní VM službu.

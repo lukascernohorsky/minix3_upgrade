@@ -1,0 +1,44 @@
+#ifndef MINIX_VM_AMD64_BOOT_IMAGE_H
+#define MINIX_VM_AMD64_BOOT_IMAGE_H
+#include "pt64_vm_range.h"
+#include <libexec.h>
+
+/* Eager native boot-image construction for an externally serialized,
+ * inactive tree. These payload allocator callbacks are independent of
+ * the page-table allocator. A successful alloc owns a new unique frame
+ * and its temporary supervisor RW/NX mapping (not a user mapping). end_write
+ * must remove that temporary mapping before any leaf is made executable.
+ * release relinquishes a frame only after its leaf has been detached.
+ * Neither allocator may return an owned page of the other allocator;
+ * callbacks may not modify the target tree or its inputs/workspace.
+ * read supplies exact file bytes from the same immutable boot module.
+ */
+struct pt64_vm_boot_ops {
+    int (*alloc)(void *, phys_bytes *, unsigned char **);
+    void (*end_write)(void *, phys_bytes, unsigned char *);
+    void (*release)(void *, phys_bytes);
+    int (*read)(void *, off_t, unsigned char *, size_t);
+};
+struct pt64_vm_boot_page {
+    vir_bytes va;
+    phys_bytes phys;
+    unsigned prot;
+};
+struct pt64_vm_boot_image {
+    vir_bytes pc, load_base, stack_low, stack_high;
+    size_t page_count;
+};
+/* Caller-owned disjoint scratch arrays; bounded eager initial image, not
+ * a demand-paging policy. Existing supervisor mappings are preserved.
+ * On success records describe owned mapped frames including zeroed stack.
+ * The image result is unchanged on failure; scratch has no meaning.
+ * The trusted allocator contract guarantees rollback; if the mapping
+ * invariant is broken EFAULT requires discarding the whole inactive tree.
+ * No CR3 binding, actual process publication, or active memory changes.
+ */
+#define PT64_VM_BOOT_MAX_PAGES 16384u
+int pt64_vm_load_boot_image(pt_t *, const struct exec_info *,
+    const struct pt64_vm_boot_ops *, void *,
+    struct libexec_native_image_plan *, struct pt64_vm_boot_page *, size_t,
+    struct pt64_vm_boot_image *);
+#endif

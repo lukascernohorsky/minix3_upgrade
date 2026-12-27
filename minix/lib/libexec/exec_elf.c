@@ -58,6 +58,10 @@ static int elf_unpack(char *exec_hdr,
 {
   if(hdr_len < sizeof(Elf_Ehdr))
 	return ENOEXEC;
+#if ELF_TARG_CLASS == ELFCLASS64
+  if (!exec_hdr || (uintptr_t)exec_hdr % __alignof__(Elf_Ehdr))
+    return ENOEXEC;
+#endif
 
   *hdr = (Elf_Ehdr *) exec_hdr;
   if(!elf_sane(*hdr)) {
@@ -133,7 +137,7 @@ int elf_has_interpreter(char *exec_hdr,		/* executable header */
 /* Current AMD64 backend uses four-level translation. Until a new address
  * layout is qualified, only the canonical lower half is a user image. */
 #define AMD64_EXEC_USER_END (UINT64_C(1) << 47)
-#define AMD64_EXEC_MAX_PHDRS 256
+#define AMD64_EXEC_MAX_PHDRS LIBEXEC_NATIVE_MAX_SEGMENTS
 
 static int
 native_load_span(const Elf_Phdr *ph, vir_bytes load_offset,
@@ -194,7 +198,8 @@ native_load_preflight(const struct exec_info *e, const Elf_Ehdr *hdr,
             (ph->p_flags & (PF_W | PF_X)) == (PF_W | PF_X) ||
             (base < stack_high && stack_low < end) ||
             (ph->p_align > 1 && ((ph->p_align & (ph->p_align - 1)) ||
-             (ph->p_vaddr & (ph->p_align - 1)) != (ph->p_offset & (ph->p_align - 1)))))
+             (ph->p_vaddr & (ph->p_align - 1)) != (ph->p_offset & (ph->p_align - 1)) ||
+             (e->load_offset & (ph->p_align - 1)))))
             return ENOEXEC;
         if ((ph->p_flags & PF_X) && entry >= va && entry - va < ph->p_filesz)
             entry_found = 1;
@@ -209,6 +214,45 @@ native_load_preflight(const struct exec_info *e, const Elf_Ehdr *hdr,
         }
     }
     return entry_found ? OK : ENOEXEC;
+}
+
+int
+libexec_native_prepare_image(const struct exec_info *e,
+    struct libexec_native_image_plan *plan)
+{
+    Elf_Ehdr *hdr;
+    Elf_Phdr *phdr;
+    if (!e || !plan || elf_unpack(e->hdr, e->hdr_len, &hdr, &phdr) != OK ||
+        elf_has_interpreter(e->hdr, e->hdr_len, NULL, 0) != 0 ||
+        native_load_preflight(e, hdr, phdr) != OK)
+        return ENOEXEC;
+
+    /* All spans were validated above. No failing callback or allocation
+     * remains: publish only checked ranges, with the exact file interval
+     * (no aligned-down file read before the segment). */
+    size_t count = 0;
+    vir_bytes lowest = AMD64_EXEC_USER_END;
+    for (size_t i = 0; i < hdr->e_phnum; ++i) {
+        Elf_Phdr *ph = &phdr[i];
+        if (ph->p_type != PT_LOAD || !ph->p_memsz) continue;
+        struct libexec_native_segment *seg = &plan->segment[count++];
+        /* Preflight established every arithmetic bound. */
+        (void)native_load_span(ph, e->load_offset, &seg->base, &seg->end,
+            &seg->start);
+        seg->file_offset = (off_t)ph->p_offset;
+        seg->file_bytes = (size_t)ph->p_filesz;
+        seg->prot = PROT_READ;
+        if (ph->p_flags & PF_W) seg->prot |= PROT_WRITE;
+        if (ph->p_flags & PF_X) seg->prot |= PROT_EXEC;
+        if (seg->base < lowest) lowest = seg->base;
+    }
+    plan->pc = hdr->e_entry + e->load_offset;
+    plan->load_base = lowest;
+    plan->stack_high = e->stack_high & ~(uint64_t)(PAGE_SIZE - 1);
+    plan->stack_low = plan->stack_high -
+        ((e->stack_size + PAGE_SIZE - 1) & ~(uint64_t)(PAGE_SIZE - 1));
+    plan->count = count;
+    return OK;
 }
 #endif
 

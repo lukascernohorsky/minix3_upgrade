@@ -1783,3 +1783,35 @@ Only complete validated owned paths seal the inactive tree and publish the
 physical root; a failed check leaves state and output unchanged. Callers
 must supply all required live mappings and control other aliases. VMCTL
 binding to a process and the active allocator/TLB lifecycle remain pending.
+
+### Native eager boot-service image construction
+
+The production `libexec_native_prepare_image` uses the real ELF64 preflight
+and emits a bounded, fully validated segment and stack plan. The native
+loader rejects an unaligned ELF header and a relocation offset that breaks
+a segment's declared alignment. The plan includes the actual file interval,
+not an aligned-down offset. The ELF32 optimized loader text, excluding source
+line assertions, remains byte-identical.
+
+The AMD64 VM source graph selects `pt64_vm_boot_image.c`. Its eager loader
+consumes the libexec plan, preflights page count and every destination leaf
+in the existing inactive root, and constructs owned user pages without
+replacing supervisor mappings. It zeroes each new page including leading
+and trailing padding and BSS, reads only the file-backed intersection,
+ends the temporary supervisor RW/NX alias, then installs exact final
+user RX, read-only NX or RW/NX permissions. The zeroed initial stack is
+RW/NX. The caller supplies distinct trusted table and payload allocators,
+immutable boot-module bytes, bounded scratch storage (up to 16384 pages),
+and removal of the writable mapping before execution. Errors in image data,
+allocation or table insertion detach previously installed leaves and return
+owned frames; the caller must discard an inactive tree if allocator invariants
+break during rollback. No partially loaded metadata is published.
+
+The actual host fixture runs the production ELF parser, eager VM loader and
+four-level table core with high addresses, independent text/RO/BSS and stack,
+existing supervisor mappings, alias lifetime and exact page bytes. It checks
+conflicts, capacity, malformed ELF, data-read failure, payload and table
+allocation failure, complete rollback and sealed-tree refusal. Both IPC
+profiles exercise the same implementation. Full native allocator integration,
+VMCTL binding, stack population and service activation remain necessary;
+this isolated inactive loader is not a native boot or complete VM service.
