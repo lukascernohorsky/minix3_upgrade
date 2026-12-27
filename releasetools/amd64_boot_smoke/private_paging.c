@@ -110,7 +110,7 @@ smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data
         else if (address == own + SMOKE_PAGE_SIZE)
             expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX) |
                 AMD64_BOOTSTRAP_PTE_USER;
-        else if (address >= layout.data_end-2*SMOKE_PAGE_SIZE)
+        else if (address >= layout.data_end-2*SMOKE_PAGE_SIZE && address < layout.data_end)
             expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX);
 #else
         /* Three distinct extra pages, not page-table storage. */

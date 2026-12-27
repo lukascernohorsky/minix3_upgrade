@@ -196,6 +196,15 @@ if [ "$variant" = native-user ]; then
     "$work/user-paging-test"
     set -- -DMINIX_NATIVE_USER_SMOKE
     if [ "$MINIX_BOOT_PAIR" = 1 ]; then set -- "$@" -DMINIX_BOOT_PAIR; fi
+    if [ "$MINIX_BOOT_PAIR" = 1 ]; then
+        ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+            -I "$arch/include" -I releasetools/amd64_boot_smoke "$@" -DMINIX_NATIVE_TSS_SMOKE \
+            releasetools/amd64_boot_smoke/private_paging.c \
+            "$arch/experimental/bootstrap_owned_layout.c" "$arch/experimental/paging_budget.c" \
+            "$arch/experimental/paging_entry.c" "$arch/experimental/bootstrap_owned_leaf.c" \
+            releasetools/amd64_boot_pair/paging_test.c -o "$work/pair-paging"
+        "$work/pair-paging"
+    fi
 else
     set --
 fi

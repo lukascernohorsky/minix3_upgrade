@@ -318,6 +318,12 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     if (smoke_build_tables(&peer, info->code_base, info->data_base,
         SMOKE_CPU_NATIVE_TSS_RW) != 0)
         halt();
+    for (unsigned i = 0; i < SMOKE_CODE_PAGES; i++) {
+        uint64_t page = info->code_base + i*SMOKE_PAGE_SIZE;
+        uint64_t rx = page | AMD64_BOOTSTRAP_PTE_PRESENT;
+        if (smoke_leaf(&tables, page) != rx || smoke_leaf(&peer, page) != rx)
+            halt();
+    }
     for (unsigned i = 0; i < 6; i++) {
         uint64_t page = layout.data_end - (6-i)*SMOKE_PAGE_SIZE;
         if (!!(smoke_leaf(&tables, page) & AMD64_BOOTSTRAP_PTE_USER) != (i < 2) ||
