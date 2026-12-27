@@ -27,15 +27,15 @@ grep -F 'Advanced Micro Devices X86-64' "$work/elf" >/dev/null
 "${NM:-nm}" -g --defined-only "$work/pt64.o" > "$work/raw-symbols"
 awk '{print $NF}' "$work/raw-symbols" > "$work/unsorted-symbols"
 sort "$work/unsorted-symbols" > "$work/symbols"
-printf '%s\n' vm_pt64_check_range vm_pt64_count_user_pages vm_pt64_init vm_pt64_insert_user_pages vm_pt64_lookup vm_pt64_map vm_pt64_map_range vm_pt64_protect vm_pt64_protect_range vm_pt64_release_empty_tables vm_pt64_reserve_tables vm_pt64_snapshot_user vm_pt64_unmap vm_pt64_unmap_range > "$work/expected-symbols"
+printf '%s\n' vm_pt64_check_range vm_pt64_count_user_pages vm_pt64_init vm_pt64_insert_user_pages vm_pt64_lookup vm_pt64_map vm_pt64_map_range vm_pt64_protect vm_pt64_protect_range vm_pt64_release_empty_tables vm_pt64_replace_user_pages vm_pt64_reserve_tables vm_pt64_snapshot_user vm_pt64_unmap vm_pt64_unmap_range > "$work/expected-symbols"
 cmp "$work/expected-symbols" "$work/symbols"
 "${NM:-nm}" -u "$work/pt64.o" > "$work/undefined"
 [ ! -s "$work/undefined" ]
-echo "PASS: $label ELF64 actual VM four-level construction core, fourteen public functions, no target execution"
+echo "PASS: $label ELF64 actual VM four-level construction core, fifteen public functions, no target execution"
 if [ "$native_archive" = no ]; then
     "${CC:-cc}" -m64 -no-pie -I"$path" "$work/pt64.o" releasetools/test_amd64_vm_pt64.c -o "$work/client"
     "$work/client" > "$work/host-log"
-    [ "$(grep -c '^PASS: ' "$work/host-log")" -eq 19 ]
+    [ "$(grep -c '^PASS: ' "$work/host-log")" -eq 21 ]
     cat "$work/host-log"
 fi
 compile_adapter()

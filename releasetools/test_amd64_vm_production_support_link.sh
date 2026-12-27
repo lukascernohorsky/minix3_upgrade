@@ -111,6 +111,8 @@ cmp "$work/exec.expected" "$work/exec.members"
 check_object "$work/vm-support.rel"
 nmtool=${NM:-nm}
 "$nmtool" -u -P "$work/vm.rel" > "$work/imports.before"
+"$nmtool" -g --defined-only -P "$work/vm.rel" > "$work/vm.defs"
+awk '$1=="pt_map_in_range" && $2=="T" {n++} END{exit n!=1}' "$work/vm.defs"
 "$nmtool" -u -P "$work/vm-support.rel" > "$work/imports.after"
 "$nmtool" -g --defined-only -P "$work/libsys.a" "$work/libexec.a" > "$work/definitions"
 awk '$2=="U"{print $1}' "$work/imports.before" | sort -u > "$work/strong.before"
@@ -174,7 +176,7 @@ awk '$2=="U"{print $1}' "$work/checked.imports" | sort -u > "$work/checked.stron
 check_object "$work/vm-minc.rel"
 "$nmtool" -u -P "$work/vm-minc.rel" > "$work/minc.imports"
 awk '$2=="U"{print $1}' "$work/minc.imports" | sort -u > "$work/minc.strong"
-printf '%s\n' _end _etext pt_bind pt_map_in_range pt_ptmap | sort > "$work/minc.expected"
+printf '%s\n' _end _etext pt_bind pt_ptmap | sort > "$work/minc.expected"
 if ! cmp "$work/minc.expected" "$work/minc.strong"; then
     echo "Unexpected production VM strong imports:" >&2
     "${CC:-cc}" --version >&2
@@ -184,11 +186,11 @@ if ! cmp "$work/minc.expected" "$work/minc.strong"; then
     exit 1
 fi
 cmp "$work/minc.expected" "$work/checked.strong"
-test "$(wc -l < "$work/strong.after")" -eq 33
+test "$(wc -l < "$work/strong.after")" -eq 32
 comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
 test "$(wc -l < "$work/minc.resolved")" -eq 28
-echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 136/139 objects, 28/33 strong imports resolved"
-echo 'NOT FULL LINK: two final linker symbols and three native VM operations remain; context and localtime objects excluded'
+echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 136/139 objects, 28/32 strong imports resolved"
+echo 'NOT FULL LINK: two final linker symbols and two native VM operations remain; inactive range copy only; context and localtime objects excluded'
 cat "$work/minc.strong"
 # Run only a local, ordinary numeric conversion test, not a VM executable.
 cat > "$work/conversion.c" <<'C'
@@ -231,3 +233,50 @@ x86_archive_compile -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 \
     "$work/minc/_errno.o" "$work/minc/errno.o" "$work/minc/ctype_.o" -o "$work/conversion"
 "$work/conversion"
 echo "PASS: host-model production strtol/strtoul, 10 conversion/errno checks"
+
+# Separately try a real final static ELF link using the existing MINIX
+# startup units and exactly the same ordered production support archives.
+# This is a host-linker diagnostic, not native execution or a substitute
+# for the complete target-CSU/libminc build. Never ignore undefined symbols.
+if [ "$native_archive" = no ]; then
+    mkdir "$work/csu"
+    crtcompile() {
+        x86_archive_compile -D__NetBSD__ -D__minix -D_MINIX -D_NETBSD_SOURCE -DELFSIZE=64 \
+            -nostdinc -I"$inc" -isystem "$builtin" -Ilib/csu/common -I"$work/csu" \
+            -ffreestanding -fno-builtin -fno-pie -fno-stack-protector "$@"
+    }
+    sh usr.bin/genassym/genassym.sh -- "${CC:-cc}" -m64 \
+        -D__NetBSD__ -D__minix -D_MINIX -D_NETBSD_SOURCE -DELFSIZE=64 \
+        -nostdinc -I"$inc" -isystem "$builtin" \
+        < lib/csu/common/sysident_assym.cf > "$work/csu/sysident_assym.h"
+    test -s "$work/csu/sysident_assym.h"
+    for obj in crt0 crti crtbegin crtend crtn; do
+        crtcompile -c "lib/csu/arch/x86_64/$obj.S" -o "$work/csu/$obj.o"
+        check_object "$work/csu/$obj.o"
+    done
+    crtcompile -O2 -std=gnu99 -fPIC -c lib/csu/common/crt0-common.c -o "$work/csu/common.o"
+    check_object "$work/csu/common.o"
+    set -- "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+        "$work/csu/crtbegin.o" "$work/vm.rel" "$work/libsys.a" "$work/libexec.a" \
+        "$work/libsys.a" "$work/libminc-partial.a" "$work/csu/crtend.o" "$work/csu/crtn.o"
+    "$target_ld" -m "$emu" -r "$@" -o "$work/csu-vm.rel"
+    check_object "$work/csu-vm.rel"
+    "$nmtool" -g --defined-only -P "$work/csu-vm.rel" > "$work/csu.defs"
+    for symbol in _start __start ___start; do
+        awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/csu.defs"
+    done
+    if "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+        "$@" -o "$work/vm-final.elf" > "$work/final.stdout" 2> "$work/final.stderr"; then
+        echo 'Final VM link succeeded; update this pending-provider gate and qualify the executable' >&2
+        exit 1
+    fi
+    cat "$work/final.stderr"
+    sed -n "s/.*undefined reference to \`\([^']*\)'.*/\1/p" "$work/final.stderr" | sort -u > "$work/final.missing"
+    printf '%s\n' pt_bind pt_ptmap > "$work/final.expected"
+    cmp "$work/final.expected" "$work/final.missing"
+    # Other linker errors are not an expected failure. Allow only the
+    # ordinary undefined-symbol diagnostics and their function context.
+    if grep -Ev '(: in function |undefined reference to |more undefined references to )' "$work/final.stderr"; then exit 1; fi
+    test ! -e "$work/vm-final.elf"
+    echo "PASS: strict ELF64 final-link diagnostic, actual CSU and production archives; only pt_bind and pt_ptmap remain (not a VM executable)"
+fi

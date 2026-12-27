@@ -204,3 +204,29 @@ active page-table changes or production VM link are implied. This is a
 prerequisite for `pt_map_in_range`, not a substitute for kernel-managed
 root lifetime and cross-process transfer. `pt_bind`, `pt_map_in_range`,
 `pt_ptmap`, `_end` and `_etext` remain outstanding in the production link.
+
+### Private range transfer provider
+
+The production AMD64 `pt_map_in_range` now has an implementation for two
+separate, inactive, VM-owned roots. It derives a canonical manifest from
+the entire source hierarchy, filters the requested aligned user range,
+and atomically inserts or replaces the listed destination mappings, leaving
+unlisted leaves and source mappings unchanged. The caller retains payload
+references; table reservations of any private root are excluded. The
+operation uses the native exclusive user-address limit (legacy inclusive
+end for addresses below that limit). Active/sealed/kernel-owned roots
+are still explicitly rejected; live update cannot yet use this provider.
+The host core regression verifies replacement and rollback, including a
+pre-existing mapping and an unlisted mapping. The real production support
+link inventory therefore removes `pt_map_in_range`, but `pt_bind`,
+`pt_ptmap`, `_end` and `_etext` remain. This is not a full VM link and does
+not enable live update or dynamic root activation.
+
+The host qualification now also attempts the actual strict static ELF64
+final link with the in-tree AMD64 CSU start/common, init/fini and constructor
+objects and the normal ordered VM support archives. On both IPC profiles
+56 and 120 the linker reports exactly `pt_bind` and `pt_ptmap`; the final
+linker symbols and startup imports do not appear in its error list. The
+gate requires this precise unresolved inventory and will not produce or
+execute a partial executable, ignore undefined symbols, or declare the
+native release qualified.

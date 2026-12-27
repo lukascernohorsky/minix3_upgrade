@@ -153,4 +153,8 @@ enum vm_pt64_status vm_pt64_snapshot_user(const struct vm_pt64 *,
  * reference. No active address-space operation or refcount transfer. */
 enum vm_pt64_status vm_pt64_insert_user_pages(struct vm_pt64 *,
     const struct vm_pt64_user_page *, size_t, const struct vm_pt64_workspace *);
+/* As for insertion, with replacement of existing leaves at listed VAs.
+ * Unlisted leaves and payload-frame ownership remain unchanged. */
+enum vm_pt64_status vm_pt64_replace_user_pages(struct vm_pt64 *,
+    const struct vm_pt64_user_page *, size_t, const struct vm_pt64_workspace *);
 #endif

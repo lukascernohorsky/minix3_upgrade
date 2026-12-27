@@ -383,3 +383,51 @@ pt_ptalloc_in_range(pt_t *pt, vir_bytes start, vir_bytes end,
         return EINVAL;
     return pt64_vm_reserve_tables(pt,start,end,verify,&space);
 }
+
+/* Present-leaf transfer for two detached VM-owned roots. Preserve the
+ * legacy inclusive end below user_end, but never visit the exclusive
+ * native user address limit. Payload references are retained by the VM
+ * caller: this operation does not allocate, free, or transfer data frames.
+ * The native live-update path must still arrange kernel quiescence and
+ * frame lifetime before using this operation for running services. */
+int
+pt_map_in_range(struct vmproc *src_vmp, struct vmproc *dst_vmp,
+    vir_bytes start, vir_bytes end)
+{
+    static struct vm_pt64_page seen[TABLE_PAGES];
+    static struct vm_pt64_user_page list[WRITE_PAGES];
+    static struct vm_pt64_undo undo[WRITE_PAGES*VM_PT64_UNDO_PER_PAGE];
+    static struct vm_pt64_page allocated[WRITE_PAGES*VM_PT64_ALLOC_PER_PAGE];
+    const struct vm_pt64_workspace space={undo,__arraycount(undo),
+        allocated,__arraycount(allocated)};
+    if (!src_vmp || !dst_vmp || src_vmp==dst_vmp) return EINVAL;
+    struct pt64_vm_arena *src=owned(&src_vmp->vm_pt);
+    struct pt64_vm_arena *dst=owned(&dst_vmp->vm_pt);
+    if (!src || !dst) return EBUSY;
+    if (src==dst || (src->base<dst->end && dst->base<src->end)) return EINVAL;
+    if (!end) end=VM_DATATOP;
+    if (!start || ((start|end)&(VM_PAGE_SIZE-1)) || start>end ||
+        start>=kernel_boot_info.user_end || end>kernel_boot_info.user_end)
+        return EINVAL;
+    size_t count=0;
+    enum vm_pt64_status status=vm_pt64_snapshot_user(&src_vmp->vm_pt.pt_tree,
+        seen,__arraycount(seen),src->count,list,__arraycount(list),&count);
+    if (status!=VM_PT64_OK) return status==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+    size_t n=0;
+    for (size_t i=0;i<count;++i) {
+        const struct vm_pt64_user_page p=list[i];
+        if (p.va<start || p.va>end || p.va>=kernel_boot_info.user_end) continue;
+        if (!p.phys || p.phys>=MINIX_AMD64_BOOT_ALLOC_LIMIT) return EINVAL;
+        /* Existing VM mapping policy: no private table reservation is
+         * payload, even when it belongs to a third inactive root. */
+        for (size_t j=0;j<VMP_NR;++j) {
+            const struct pt64_vm_arena *a=&roots[j].arena;
+            if (a->pages && p.phys>=a->base && p.phys<a->end) return EINVAL;
+        }
+        list[n++]=p;
+    }
+    if (!n) return OK;
+    status=vm_pt64_replace_user_pages(&dst_vmp->vm_pt.pt_tree,list,n,&space);
+    if (status==VM_PT64_OK) return OK;
+    return status==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+}

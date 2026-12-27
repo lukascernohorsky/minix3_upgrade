@@ -421,6 +421,40 @@ test_sparse_insert(uint64_t first)
     puts("PASS: sparse insertion requires sorted retained pages and enough reserved table storage");
 }
 
+static void
+test_sparse_replace(uint64_t first)
+{
+    const struct vm_pt64_user_page list[] = {
+        {LOW_VA, first+VM_PT64_PAGE_SIZE, VM_PT64_USER|VM_PT64_EXEC},
+        {LOW_VA+UINT64_C(0x40000000), first+UINT64_C(0x7000), VM_PT64_USER|VM_PT64_WRITE}
+    };
+    reset();
+    pt.reserved_base=frame(0);
+    pt.reserved_end=frame(POOL_SIZE);
+    assert(vm_pt64_map(&pt,LOW_VA,first,VM_PT64_USER|VM_PT64_WRITE)==VM_PT64_OK);
+    assert(vm_pt64_map(&pt,LOW_VA+UINT64_C(0x4000),first+UINT64_C(0x9000),VM_PT64_USER)==VM_PT64_OK);
+    for (int fail=0;fail<2;++fail) {
+        save_tree();
+        pool.fail_after=fail;
+        assert(vm_pt64_replace_user_pages(&pt,list,2,&workspace)==VM_PT64_NOMEM);
+        assert_unchanged();
+    }
+    pool.fail_after=-1;
+    assert(vm_pt64_replace_user_pages(&pt,list,2,&workspace)==VM_PT64_OK);
+    for (unsigned i=0;i<2;++i) expect_mapping(list[i].va,list[i].phys,list[i].prot);
+    expect_mapping(LOW_VA+UINT64_C(0x4000),first+UINT64_C(0x9000),VM_PT64_USER);
+    expect_missing(LOW_VA+UINT64_C(0x1000));
+    puts("PASS: sparse replacement updates retained leaves atomically and preserves unlisted mappings");
+    reset();
+    pt.reserved_base=frame(0);
+    pt.reserved_end=frame(POOL_SIZE);
+    assert(vm_pt64_map(&pt,LOW_VA,first,VM_PT64_WRITE)==VM_PT64_OK);
+    save_tree();
+    assert(vm_pt64_replace_user_pages(&pt,list,2,&workspace)==VM_PT64_PROTECTION);
+    assert_unchanged();
+    puts("PASS: user replacement preserves existing supervisor mappings");
+}
+
 int
 main(void)
 {
@@ -647,5 +681,6 @@ main(void)
     test_table_reservation(first);
     test_complete_user_count(first);
     test_sparse_insert(first);
+    test_sparse_replace(first);
     return 0;
 }

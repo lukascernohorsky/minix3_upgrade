@@ -652,9 +652,9 @@ vm_pt64_snapshot_user(const struct vm_pt64 *pt, struct vm_pt64_page *seen,
 /* Insert an already retained, canonical user manifest into a disjoint
  * inactive destination arena. The reservation must cover every table
  * allocation; the caller owns all payload references throughout. */
-enum vm_pt64_status
-vm_pt64_insert_user_pages(struct vm_pt64 *pt,
-    const struct vm_pt64_user_page *list, size_t count,
+static enum vm_pt64_status
+apply_user_pages(struct vm_pt64 *pt,
+    const struct vm_pt64_user_page *list, size_t count, int replace,
     const struct vm_pt64_workspace *space)
 {
     if (!ready(pt) || !list || !count || !space ||
@@ -675,8 +675,10 @@ vm_pt64_insert_user_pages(struct vm_pt64 *pt,
             reserved_frame(pt,p->phys) || (i && list[i-1].va>=p->va))
             return VM_PT64_INVALID;
         enum vm_pt64_status status=walk(pt,p->va,&path);
-        if (status==VM_PT64_OK) return VM_PT64_EXISTS;
-        if (status!=VM_PT64_MISSING) return status;
+        if (status==VM_PT64_OK && !replace) return VM_PT64_EXISTS;
+        if (status==VM_PT64_OK &&
+            !(*path.slot[PT64_LEVELS-1]&VM_PT64_PTE_U)) return VM_PT64_PROTECTION;
+        if (status!=VM_PT64_OK && status!=VM_PT64_MISSING) return status;
     }
     /* The complete disjoint table reservation excludes every supplied
      * frame. Non-contiguous payloads cannot be represented by a single
@@ -684,7 +686,7 @@ vm_pt64_insert_user_pages(struct vm_pt64 *pt,
     struct pt64_transaction txn={space,0,0,0,0,1};
     for (size_t i=0;i<count;++i) {
         const struct vm_pt64_user_page *p=&list[i];
-        enum vm_pt64_status status=map_one(pt,p->va,p->phys,p->prot,0,0,&txn);
+        enum vm_pt64_status status=map_one(pt,p->va,p->phys,p->prot,replace,0,&txn);
         if (status==VM_PT64_OK) continue;
         while (txn.undo_count) {
             const struct vm_pt64_undo *undo=&space->undo[--txn.undo_count];
@@ -695,4 +697,20 @@ vm_pt64_insert_user_pages(struct vm_pt64 *pt,
         return status;
     }
     return VM_PT64_OK;
+}
+
+enum vm_pt64_status
+vm_pt64_insert_user_pages(struct vm_pt64 *pt,
+    const struct vm_pt64_user_page *list, size_t count,
+    const struct vm_pt64_workspace *space)
+{
+    return apply_user_pages(pt,list,count,0,space);
+}
+
+enum vm_pt64_status
+vm_pt64_replace_user_pages(struct vm_pt64 *pt,
+    const struct vm_pt64_user_page *list, size_t count,
+    const struct vm_pt64_workspace *space)
+{
+    return apply_user_pages(pt,list,count,1,space);
 }
