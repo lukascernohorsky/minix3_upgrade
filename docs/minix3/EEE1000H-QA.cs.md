@@ -144,6 +144,13 @@ chybné rámce, neúplné a zastaralé vzorky i přechod dvou stránek s maximá
 přesahem. Obnova neaktivní stránky vyžaduje nezávislé potvrzení vlastnictví,
 potvrzení zveřejnění a monotónní identifikátory i po ověřeném resetu.
 Nejde o kvalifikaci skutečného příjmu ani vlastnictví DMA paměti.
+Plán DMA navíc ověřuje šest zarovnaných mapovaných oblastí, společné
+adresové okno (nativní i386 výhradně 32bitové adresy), nepřekrývání,
+nezávislá potvrzení vlastnictví a generace resetu i čistá metadata TX/RX.
+Přesné pořadí dvanácti registrů je pouze datový plán: žádný skutečný
+RXF_VALID, DMA load, bus mastering, aktivace MAC/front či IRQ. Všech 248
+povolených velikostí fronty a napodobená sekvence registrů prošly
+hostitelským testem; fyzické DMA a síť čekají na další kvalifikaci.
 
 Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/minix_x86_usb_bios.img /cesta/SHA256SUMS.raw`. Přijímá běžné raw soubory, nikoli zařízení.
 

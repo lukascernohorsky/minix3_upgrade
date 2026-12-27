@@ -162,8 +162,49 @@ The fixtures cover every length from 0 to 1522 under both raw-end and
 aligned producer samples, the maximum backing-tail record and two-page
 sequence progression. None of this is live hardware reception.
 
+The next bus-integration building block, `ale_dma_plan.c`, joins those TX
+and RX software flows to the pinned NetBSD DMA layout without executing
+any MMIO. It requires the exact Atheros PCI identity and accessible BAR,
+a caller-supplied independently verified cold-reset/ownership epoch and
+quiescent state (PCI memory decode enabled, bus mastering disabled, INTx
+masked, MSI/MSI-X independently inactive, interrupt mask and idle status
+zero, TX/RX queues, MAC and completion-mailbox enables clear). These are
+preconditions, not physical DMA-drain proof. All six mapped regions must
+be independently qualified single-segment, pinned, CPU-exclusive, zeroed
+and pre-synchronized; their distinct lease identifiers must match the
+reset epoch. The plan rejects absent/unaligned/overflowing/overlapping
+physical ranges (including the MMIO BAR), incorrect mapped sizes or a
+region crossing the shared high-word window. It follows the reference's
+page-aligned allocations, includes each RX backing tail, and refuses
+non-pristine or already published TX/RX state. Native i386 planning is
+strictly 32-bit (`phys_bytes`); the explicitly named wire-model entry
+can test common 64-bit high-word encoding only, not qualify native i386
+DMA or an AMD64 driver.
+
+The exact inert register sequence is:
+
+| Order | Register | Width | Planned purpose |
+| --- | --- | --- | --- |
+| 1 | `0x1540` | 32 | Shared high address word |
+| 2 | `0x154c` | 32 | TX descriptor ring low address |
+| 3 | `0x155c` | 32 | Ring entry count |
+| 4–5 | `0x1544`, `0x1548` | 32 | RX page 0/1 low address |
+| 6–8 | `0x1840`, `0x1820`, `0x1824` | 32 | TX CMB and RX CMB 0/1 low address |
+| 9–10 | `0x15f4`, `0x15f5` | 8 | **Deferred** page-valid records |
+| 11 | `0x1558` | 32 | Nominal RX page bytes, excluding backing tail |
+| 12 | `0x1534` | 32 | **Deferred** DMA-block-load record |
+
+These are data records in a software plan, not MMIO instructions to execute.
+The planner has no MMIO executor or hardware/DMA callback and does not
+publish either flow, turn on bus mastering, mark a real page valid, load
+actual DMA blocks, enable IRQs/MAC/queues, or release any DMA ownership.
+Plan revalidation compares the actual layout, lease/reset/page tickets and
+exact ordered fields against the current independently qualified inputs.
+Host tests exercise all 248 legal ring sizes, an inert byte-array register
+map, and rejected layouts/partial states. This is not a hardware test.
+
 Next stage: implement bounded DMA allocation, actual descriptor/page ring
-binding and hardware publication, validated packet copy/receive callbacks, DMA lifetime,
+binding and independently verified hardware publication, packet copy/receive callbacks, DMA lifetime,
 interrupt masking/acknowledgment, netdriver callbacks,
 link negotiation, safe stop/restart and actual packet tests. No DHCP,
 IP traffic or network performance claim is made by this probe.
@@ -209,6 +250,19 @@ vlastnictví. Po nezávisle ověřeném resetu se čekající záznamy zneplatn�
 čísla potvrzení se neopakují. Vstupem jsou výhradně stabilní CPU kopie
 stránky a CMB. Nejde o synchronizaci ani zápis DMA, vymazání skutečné
 schránky CMB, změnu RXF_VALID, uvolnění paměti či fyzický příjem paketů.
+Nové jádro `ale_dma_plan.c` propojuje připravené TX/RX fronty s přesným
+rozložením šesti DMA oblastí podle NetBSD. Kontroluje PCI identitu a BAR,
+nezávisle potvrzený reset a klidový stav, vypnutý bus mastering a přerušení,
+jednosegmentové zarovnané oblasti s odděleným potvrzením výhradního CPU
+vlastnictví, inicializace a synchronizace. Odmítá překryvy, přetečení,
+chybnou velikost, zastaralou generaci a již zveřejněné či nečisté stavy, které
+nesplňují podmínky čerstvé inicializace. Nativní i386 přijímá pouze
+32bitové adresy; 64bitový společný horní registr je testován jen jako
+samostatný model kódování. Výstupem je přesně dvanáct datových položek
+plánu (viz tabulka výše), včetně výslovně odložených osmibitových
+RXF_VALID a DMA_BLOCK_LOAD. Neexistuje kód pro provedení těchto položek
+na hardware. Hostitelský test ověřuje 248 povolených velikostí TX fronty
+a napodobené registry v obyčejném byte poli, nikoli fyzické DMA či síť.
 Ověření vypnutí nově čte zpět masku přerušení a bity aktivace TX/RX front,
 DMA completion mailboxů a MAC před i po časově omezeném čekání na klid.
 Ztracený zápis, nedostupný registr či opětovná aktivace znamenají chybu,

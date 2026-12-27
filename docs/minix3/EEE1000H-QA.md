@@ -149,6 +149,13 @@ runt drops, incomplete/stale sample refusal and two-page maximum-tail
 progression. It requires independently confirmed publication and inactive
 page ownership before recycle, and keeps tickets monotonic across verified
 reset. This is not hardware RX or buffer ownership qualification.
+The staged DMA planner validates all six page-aligned mapped regions,
+shared high-address window (native i386 strictly 32-bit), disjoint extents,
+independently qualified lease/reset generation and pristine TX/RX metadata.
+Its exact 12-register sequence is an inert plan: no real page-valid write,
+DMA load, bus mastering, queue/MAC enable or IRQ. All 248 legal TX ring
+sizes and mock-register sequence pass the host fixture; physical DMA and
+network qualification remain pending.
 
 Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
 
