@@ -29,11 +29,11 @@ echo 'USB storage capacity/transfer fixtures passed'
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$root"
 src=minix/drivers/usb/usb_storage
-awk '/^static unsigned int (current_cbw_tag|last_cbw_tag) / || /^static uint32_t last_cbw_length,/ || /^static int last_cbw_cmd,/ || /^static uint8_t last_cbw_flags;$/ { print }' \
+awk '/^static unsigned int (current_cbw_tag|last_cbw_tag) / || /^static uint32_t last_cbw_length,/ || /^static int last_cbw_cmd,/ || /^static uint8_t last_cbw_flags;$/ || /^static uint64_t request_generation;$/ { print }' \
     "$src/usb_storage.c" > "$work/usb-storage-bot-adapter.inc"
-awk '/^mass_storage_send_scsi_(cbw_out|data_in|data_out|csw_in)\(/ { active=1; print "static int"; count++ }
+awk '/^(mass_storage_request_current|mass_storage_send_scsi_(cbw_out|data_in|data_out|csw_in))\(/ { active=1; print "static int"; count++ }
     active {print} active && /^}/ {active=0}
-    END {if(count!=4 || active)exit 1}' "$src/usb_storage.c" >> "$work/usb-storage-bot-adapter.inc"
+    END {if(count!=5 || active)exit 1}' "$src/usb_storage.c" >> "$work/usb-storage-bot-adapter.inc"
 case "${USB_STORAGE_UBSAN:-0}" in
   0) set -- ;;
   1) set -- -fsanitize=undefined -fno-sanitize-recover=all ;;
@@ -45,14 +45,31 @@ for fixture in bot bot_adapter; do
     "$work/$fixture" > "$work/$fixture.log" || { cat "$work/$fixture.log"; exit 1; }
     tail -1 "$work/$fixture.log"
 done
-awk '/^mass_storage_(get_endpoints|parse_descriptors)\(/ { active=1; print "static int"; count++ }
+awk '/^static uint64_t request_generation;$/ {print}
+    /^mass_storage_(request_current|get_endpoints|parse_descriptors)\(/ { active=1; print "static int"; count++ }
     active {print} active && /^}/ {active=0}
-    END {if(count!=2 || active)exit 1}' "$src/usb_storage.c" > "$work/usb-storage-enum.inc"
+    END {if(count!=3 || active)exit 1}' "$src/usb_storage.c" > "$work/usb-storage-enum.inc"
 shared=minix/drivers/usb/usb2hcd
 "${CC:-cc}" "$@" -std=c99 -Wall -Wextra -Werror -pedantic -I "$src" -I "$shared" -I "$work" \
     "$shared/configuration_descriptor.c" "$shared/mass_storage.c" releasetools/test_usb_storage_enum.c -o "$work/enum"
 "$work/enum" > "$work/enum.log" || { cat "$work/enum.log"; exit 1; }
 tail -1 "$work/enum.log"
+awk '/^#define MAX_PERIPHS/ {active=1} active && /^#endif/ {exit} active {print}' \
+    "$src/usb_storage.h" > "$work/usb-storage-media-types.inc"
+awk '/^mass_storage_(request_current|try_first_open|transfer_restrictions|open)\(/ {active=1; print "static int"; count++}
+    /^static int mass_storage_close\(/ && !/;$/ {active=1; count++}
+    /^mass_storage_transfer\(/ {active=1; print "static ssize_t"; count++}
+    /^mass_storage_(select|part)\(/ {active=1; print "static struct device *"; count++}
+    /^#ifdef MASS_USE_GEOMETRY$/ {legacy_geometry=1}
+    /^#else$/ && legacy_geometry==1 {legacy_geometry=2}
+    /^mass_storage_geometry\(devminor_t minor,/ && legacy_geometry==2 {active=1; geometry=1; print "static void"; count++}
+    /^usb_driver_(connect|disconnect)\(/ {active=1; print "static void"; count++}
+    active && !(geometry && /^#endif/) {print} active && /^}/ {active=0;geometry=0}
+    END {if(count!=11 || active)exit 1}' "$src/usb_storage.c" > "$work/usb-storage-media.inc"
+"${CC:-cc}" "$@" -std=c99 -Wall -Wextra -Werror -pedantic -I "$src" -I "$work" \
+    "$src/scsi.c" "$src/bulk.c" releasetools/test_usb_storage_media.c -o "$work/media"
+"$work/media" > "$work/media.log" || { cat "$work/media.log"; exit 1; }
+tail -1 "$work/media.log"
 case "${USB_STORAGE_TARGET_COMPILE:-0}" in
   0) exit 0 ;;
   1) ;;

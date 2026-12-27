@@ -254,3 +254,11 @@ endpointy a velikosti paketů, společné zveřejnění dvojice až po kontrole.
 Dosavadní limit 128 B zůstává; neúplná konfigurace a selhání požadavku
 zanechají oba endpointy neplatné. Napodobený řídicí přenos a sestavení i386
 nenahrazují fyzický test USB bootu ani řadiče.
+
+Starší USB storage zpřístupňuje pouze skutečně kódovaný rozsah LUN0,
+uchovává kapacitu READ CAPACITY mimo měnitelnou geometrii oddílů, kontroluje
+meze každého otevření a přenosu a opravuje konvenční CHS. Po odpojení
+zneplatní oddíly a kapacitu; stará otevření se musí uzavřít před přijetím
+nového média. Napodobené úspěšné URB se ověřují proti generaci připojení.
+Nejde o kvalifikaci rušení čekajících DDEKit přenosů nebo fyzického hotplug;
+regresní přenosy probíhají jen v paměti, skutečný disk nebyl použit.

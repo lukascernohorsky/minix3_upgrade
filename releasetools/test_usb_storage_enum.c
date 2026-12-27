@@ -20,14 +20,14 @@
 #define MAX_DESCRIPTORS_LEN 128
 
 typedef struct { int ep_num,direction,type,max_packet_size,interval; } urb_ep_config;
-struct device {void *dev; unsigned interfaces;};
-static struct device dev={&dev,1};
+struct device {void *dev; unsigned interfaces; uint64_t generation;};
+static struct device dev={&dev,1,1};
 static struct {struct device *cur_periph;} driver_state={&dev};
 static void *mass_storage_sem;
 struct usb_ctrlrequest {uint8_t bRequestType,bRequest;uint16_t wValue,wIndex,wLength;};
 struct ddekit_usb_urb { void *data,*setup; uint32_t size,actual_length; };
 static uint8_t fixture[1024];
-static unsigned fixture_len, calls, transport_fail;
+static unsigned fixture_len, calls, transport_fail, change_generation;
 static void init_urb(struct ddekit_usb_urb *u,void *d,urb_ep_config *p)
 {
     assert(d==dev.dev && p->direction==DDEKIT_USB_IN && p->ep_num==0 && p->type==DDEKIT_USB_TRANSFER_CTL);
@@ -47,6 +47,7 @@ static int blocking_urb_submit(struct ddekit_usb_urb *u,void *sem,int check)
     if(transport_fail)return EXIT_FAILURE;
     memcpy(u->data,fixture,fixture_len>u->size?u->size:fixture_len);
     u->actual_length=fixture_len;
+    if(change_generation) {++dev.generation;change_generation=0;}
     return EXIT_SUCCESS;
 }
 static int mass_storage_parse_descriptors(const uint8_t *, unsigned int, unsigned int, urb_ep_config *, urb_ep_config *);
@@ -87,6 +88,7 @@ int main(void)
     static const unsigned invalid[]={0,1,7,9,65,128,256,1024,0x0840};
     unsigned i,j,good_len;
     urb_ep_config a,b;
+    request_generation=dev.generation;
     for(i=0;i<5;i++) {
         standard(0x81,2,packets[i],packets[i]);parse(1,1,1,2,packets[i],packets[i]);
     }
@@ -127,6 +129,7 @@ int main(void)
     assert(fixture_len==129 && mass_storage_get_endpoints(&a,&b)!=0);rejected(&a,&b);
     standard(0x81,2,64,64);dev.dev=NULL;i=calls;assert(mass_storage_get_endpoints(&a,&b)!=0 && calls==i);rejected(&a,&b);dev.dev=&dev;
     dev.interfaces=2;assert(mass_storage_get_endpoints(&a,&b)!=0);rejected(&a,&b);
+    dev.interfaces=1;change_generation=1;assert(mass_storage_get_endpoints(&a,&b)!=0);rejected(&a,&b);
     puts("USB storage exact enumeration adapter: claimed default BOT pair, packet sizes, all truncations and atomic failure passed");
     return 0;
 }

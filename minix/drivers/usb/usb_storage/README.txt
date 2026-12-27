@@ -74,3 +74,36 @@ publikuje dvojici až po všech kontrolách. Dosavadní limit 128 B zůstává;
 delší konfigurace se bezpečně odmítne. Buffer požadavku se nuluje. Skutečná
 rychlost, nastavení řadiče a fyzické přenosy nejsou tímto ověřeny, ani tvorba
 bitové masky ve společném DDEKit serveru mimo podporované rozhraní.
+
+LUN0 media admission and geometry:
+- The current BOT CBW always encodes LUN zero, so only disk minor 0,
+  primary minors 1..4 and MINIX subpartition minors 128..143 are exposed.
+  Other drives or negative device minors are rejected before indexing.
+- READ CAPACITY retains an independent media size; mutable DIOCSETP
+  geometry cannot authorize transfers outside that aligned 512-byte media
+  extent. Every open checks a nonempty selected partition, including when
+  the disk is already open. An aligned empty partition retains EOF semantics
+  for an internal transfer, but cannot be opened as an available partition.
+- Conventional synthetic CHS uses 64 heads and 32 sectors, dividing bytes
+  by 512*64*32. Invalid or unqualified geometry reports zero cylinders.
+- Detachment invalidates endpoint, capacity and partition records while
+  preserving the old open count. Existing handles may close, but a newly
+  attached medium cannot be opened or used until those counts drain and a
+  fresh READ CAPACITY succeeds. Attachment epochs guard successful command,
+  data, status and descriptor completions against a changed device.
+  This is not a DDEKit outstanding URB cancellation/drain implementation;
+  disconnect with a transport that never completes may still block and
+  requires separate transport qualification. No physical hotplug is claimed.
+
+LUN0 a geometrie média: příkaz BOT vždy používá LUN 0, proto jsou dostupné
+jen minor 0, primární oddíly 1..4 a pododdíly MINIX 128..143. Jiné disky a
+záporná čísla se odmítají. Kapacita READ CAPACITY je nezávislá na měnitelné
+geometrii DIOCSETP; přenos a každé otevření kontrolují zarovnání a meze
+skutečné kapacity. Prázdný oddíl nelze otevřít, ale platný prázdný rozsah
+zachová EOF. Fiktivní CHS používá správný dělitel 512*64*32, neplatná
+geometrie hlásí nulu válců. Při odpojení zanikne kapacita, oddíly a
+endpointy, počty starých otevření zůstávají pro uzavření; nové médium
+nesmí být použito do jejich uzavření a nového READ CAPACITY. Generace
+připojení kontroluje úspěšné návraty řídicích a datových přenosů. Nejde o
+implementaci rušení či vyprázdnění čekajících DDEKit URB při odpojení;
+skutečný hotplug ani fyzické zápisy nebyly testovány.

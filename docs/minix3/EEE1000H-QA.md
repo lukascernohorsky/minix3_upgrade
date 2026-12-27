@@ -265,3 +265,12 @@ configuration, valid bulk endpoints and packet sizes, and atomic publication.
 The existing 128-byte request limit remains; truncated configurations and
 failed requests leave both endpoints invalid. The mock control transfer and
 strict i386 source build are not a physical USB boot or controller test.
+
+Legacy USB storage now exposes only the actually encoded LUN0 minor range,
+retains immutable READ CAPACITY separately from mutable partition geometry,
+checks bounds on every transfer/open, and reports conventional bounded CHS.
+On disconnect, stale partition/capacity state is invalidated and old open
+counts must close before a new medium can be admitted. Successful mocked
+URB completions are checked against the attachment epoch. This does not
+establish DDEKit outstanding-transfer cancellation or physical hotplug;
+all regression I/O is in-memory and no real disk was accessed.
