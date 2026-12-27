@@ -11,7 +11,15 @@ bus mastering. It reserves exactly one matching PCI controller, refuses
 invalid BAR/capability or active MSI configurations, disables bus mastering
 and INTx before MMIO, then resets the PHY and Ethernet controller, loads
 and validates the station address, and reads PHY identity and link state
-with bounded polls. Any failure is an error, not a successful link probe.
+with bounded polls. Any failure is an error, not a successful link probe. Quiescence now
+requires readback of the interrupt mask and all documented TX/RX queue,
+DMA completion-mailbox and MAC enable fields, both before and after the
+bounded idle poll. A dropped write, inaccessible register or enable field
+that reappears during the idle poll fails the probe; zero idle status alone
+is not enough. PCI cleanup also verifies memory-decode restoration while
+keeping bus mastering disabled and INTx masked. It retains pending cleanup
+when the command-register readback cannot be established. This is still a
+control-plane check, not a proof of PCI DMA drain or safe live driver stop.
 
 On a dedicated test Eee, from the installed image with the new service:
 
@@ -59,7 +67,11 @@ after the probe. PCI bus mastering remains disabled and INTx masked;
 the previous memory decoding state is restored. No automatic startup
 or netconf registration is added. Do not select this for normal networking.
 
-Host regression: `sh releasetools/test_ale_probe.sh`.
+Host regression: `sh releasetools/test_ale_probe.sh`. Set `ALE_UBSAN=1`
+for the host undefined-behavior checks and `ALE_TARGET_COMPILE=1` on an
+x86 Linux compiler host for actual MINIX i386 UP/SMP driver object checks.
+The host fixture exercises the exact MMIO control core and PCI cleanup
+function with fake registers, including failed writes and later retry.
 Physical qualification is still required: QEMU's ordinary Ethernet
 models do not establish AR81xx PHY/DMA compatibility.
 
@@ -121,5 +133,12 @@ a duplexu. Nejde o nastavení MAC ani funkční linku pro provoz paketů;
 síťové rozhraní zatím neposkytuje. Plán velikostí TX a RX front i test
 softwarového počítadla popisují pouze CPU metadata, nic nemapují
 ani neaktivují na zařízení.
+Ověření vypnutí nově čte zpět masku přerušení a bity aktivace TX/RX front,
+DMA completion mailboxů a MAC před i po časově omezeném čekání na klid.
+Ztracený zápis, nedostupný registr či opětovná aktivace znamenají chybu,
+i když registr stavu hlásí klid. PCI úklid kontroluje obnovení původního
+memory decode, vypnutý bus mastering a maskované INTx; při neověřeném
+výsledku zachová stav čekajícího úklidu. Neprokazuje vyprázdnění fyzického
+DMA ani bezpečné zastavení aktivního síťového ovladače.
 Po testu službu zastav; karta zůstává bez PCI bus masteringu a s
 maskovaným přerušením. Test na skutečném Eee zatím neproběhl.

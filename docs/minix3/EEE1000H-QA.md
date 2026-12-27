@@ -128,6 +128,16 @@ Run `sh releasetools/test_acpi_pci_prt.sh` (optionally with
 These tests do not establish the Eee's physical ACPI table, IRQ wiring,
 Ethernet or SATA operation.
 
+The isolated Atheros L1E `ale_probe` now verifies actually disabled
+TX/RX queues, completion mailboxes, MAC and interrupt mask before and after
+the bounded idle wait. It rejects dropped disable writes, inaccessible
+registers or reappearing enable bits and verifies PCI command-register
+restoration. Run `ALE_UBSAN=1 ALE_TARGET_COMPILE=1 sh releasetools/test_ale_probe.sh`
+for fake-register and real i386 UP/SMP object checks. The probe remains
+opt-in and non-networking: no DMA ownership, packet transfer, wired Ethernet
+interface or physical AR81xx qualification is implied. Confirm the exact
+physical PCI ID before following the [probe notes](../../minix/drivers/net/ale_probe/README.md).
+
 Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
 
 The offline USB2 hub-status inventory distinguishes unavailable observations

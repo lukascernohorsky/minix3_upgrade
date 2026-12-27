@@ -123,6 +123,16 @@ Příkaz `sh releasetools/test_acpi_pci_prt.sh` (volitelně s
 `ACPI_PRT_SANITIZE=1`) ověří hostitelské testy a skutečné objekty i386,
 nikoli fyzickou tabulku ACPI, zapojení IRQ, Ethernet ani SATA na Eee.
 
+Izolovaná diagnostika Atheros L1E `ale_probe` nyní čtením zpět ověřuje
+skutečně vypnuté TX/RX fronty, completion mailboxy, MAC a masku přerušení
+před i po časově omezeném čekání na klid. Odmítá ztracené zápisy,
+nedostupné registry a opětovnou aktivaci; ověřuje obnovu PCI command
+registru. Příkaz `ALE_UBSAN=1 ALE_TARGET_COMPILE=1 sh releasetools/test_ale_probe.sh`
+spustí test napodobených registrů a skutečných objektů i386 UP/SMP.
+Diagnostika zůstává ručně spouštěná, bez síťového rozhraní: nejde o DMA,
+přenos paketů ani fyzickou kvalifikaci AR81xx. Nejdříve ověř skutečné PCI ID
+podle [poznámek k diagnostice](../../minix/drivers/net/ale_probe/README.md).
+
 Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/minix_x86_usb_bios.img /cesta/SHA256SUMS.raw`. Přijímá běžné raw soubory, nikoli zařízení.
 
 Offline souhrn stavů USB2 hubu rozlišuje nedostupná pozorování od pozorovaného

@@ -144,17 +144,18 @@ cleanup(void)
 
     if (command_changed) {
         cmd = pci_attr_r16(devind, PCI_CR);
-        if (cmd == 0xffff) {
-            command_changed = 0;
-            return EIO;
-        }
+        if (cmd == 0xffff)
+            return EIO; /* retain pending cleanup for a possible retry */
         cmd &= ~(PCI_CR_MAST_EN | PCI_CR_MEM_EN);
         cmd |= PCI_INTX_DISABLE | (original_command & PCI_CR_MEM_EN);
         pci_attr_w16(devind, PCI_CR, cmd);
         cmd = pci_attr_r16(devind, PCI_CR);
-        if ((cmd & (PCI_CR_MAST_EN | PCI_INTX_DISABLE)) != PCI_INTX_DISABLE)
+        if (cmd == 0xffff ||
+            (cmd & (PCI_CR_MAST_EN | PCI_CR_MEM_EN | PCI_INTX_DISABLE)) !=
+            (PCI_INTX_DISABLE | (original_command & PCI_CR_MEM_EN)))
             error = EIO;
-        command_changed = 0;
+        else
+            command_changed = 0;
     }
     return error;
 }
@@ -332,8 +333,10 @@ static void
 probe_signal(int signo)
 {
     if (signo == SIGTERM) {
-        cleanup();
-        exit(0);
+        int error = cleanup();
+        if (error != OK)
+            printf("ale_probe: cleanup could not be verified (%d)\n", error);
+        exit(error != OK);
     }
 }
 
