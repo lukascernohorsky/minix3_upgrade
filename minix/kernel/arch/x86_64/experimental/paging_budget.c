@@ -21,7 +21,7 @@ amd64_paging_table_budget(uint64_t code, uint64_t data, uint64_t data_end)
 #ifdef MINIX_NATIVE_USER_SMOKE
     if (!amd64_paging_low_page_range(code, AMD64_BOOTSTRAP_CODE_PAGES * AMD64_BOOTSTRAP_PAGE_SIZE))
         return 0;
-    uint32_t second = (code + AMD64_BOOTSTRAP_PAGE_SIZE) >> 21;
+    uint32_t second = (code + (AMD64_BOOTSTRAP_CODE_PAGES-1)*AMD64_BOOTSTRAP_PAGE_SIZE) >> 21;
 #endif
     uint32_t pages = 1;
     for (unsigned level = 1; level < AMD64_PAGING_LEVELS; ++level) {

@@ -6,13 +6,16 @@ export LC_ALL
 cd "$(dirname "$0")/.."
 mode=${1:---build-only}
 variant=legacy
+export MINIX_BOOT_PAIR=0
 case "$mode" in
     --build-only|--qemu|--qemu-matrix) ;;
     --build-native-tss) variant=native-tss; mode=--build-only ;;
     --qemu-native-tss) variant=native-tss; mode=--qemu ;;
+    --build-pair) variant=native-user; mode=--build-only; MINIX_BOOT_PAIR=1 ;;
+    --qemu-pair) variant=native-user; mode=--qemu; MINIX_BOOT_PAIR=1 ;;
     --build-native-user) variant=native-user; mode=--build-only ;;
     --qemu-native-user) variant=native-user; mode=--qemu ;;
-    *) echo "usage: $0 [--build-only|--qemu|--qemu-matrix|--build-native-tss|--qemu-native-tss|--build-native-user|--qemu-native-user]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--build-only|--qemu|--qemu-matrix|--build-native-tss|--qemu-native-tss|--build-native-user|--qemu-native-user|--build-pair|--qemu-pair]" >&2; exit 2 ;;
 esac
 [ "$#" -le 1 ] || exit 2
 work=$(mktemp -d)
@@ -66,6 +69,14 @@ MINIX AMD64 ELF64 PAYLOAD: NATIVE CPU FEATURES
 MINIX AMD64 ELF64 PAYLOAD: PHYSICAL MEMORY ACCOUNTING
 MINIX AMD64 ELF64 PAYLOAD: PRIVATE PAGE TABLES ACTIVE
 MINIX AMD64 ELF64 PAYLOAD: GDT IDT AND LOCAL INTERRUPT RETURN
+EOF
+fi
+if [ "$MINIX_BOOT_PAIR" = 1 ]; then
+    sed -i '/CPL3 TSS STACK AND IRETQ RETURN/d' "$work/expected-markers"
+    cat >> "$work/expected-markers" <<'EOF'
+MINIX AMD64 ELF64 PAYLOAD: TWO PRIVATE USER ROOTS
+MINIX amd64 userland
+AMD64 PAIR: SIX REPLIES AND CLIENT EXIT 0
 EOF
 fi
 # Refuse missing, duplicated or out-of-order expected markers; unrelated
@@ -184,6 +195,16 @@ if [ "$variant" = native-user ]; then
         releasetools/amd64_boot_smoke/user_paging_test.c -o "$work/user-paging-test"
     "$work/user-paging-test"
     set -- -DMINIX_NATIVE_USER_SMOKE
+    if [ "$MINIX_BOOT_PAIR" = 1 ]; then set -- "$@" -DMINIX_BOOT_PAIR; fi
+    if [ "$MINIX_BOOT_PAIR" = 1 ]; then
+        ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+            -I "$arch/include" -I releasetools/amd64_boot_smoke "$@" -DMINIX_NATIVE_TSS_SMOKE \
+            releasetools/amd64_boot_smoke/private_paging.c \
+            "$arch/experimental/bootstrap_owned_layout.c" "$arch/experimental/paging_budget.c" \
+            "$arch/experimental/paging_entry.c" "$arch/experimental/bootstrap_owned_leaf.c" \
+            releasetools/amd64_boot_pair/paging_test.c -o "$work/pair-paging"
+        "$work/pair-paging"
+    fi
 else
     set --
 fi
@@ -217,6 +238,10 @@ grep -Eq 'AddressOfEntryPoint[[:space:]]+0*[1-9a-fA-F][0-9a-fA-F]*' "$work/pe.tx
 grep -Eq 'DIR64' "$work/pe.txt"
 ! grep -q 'DLL Name:' "$work/pe.txt"
 echo 'PASS: separate relocation-free ELF64 payload, native ELF64 loader object and PE32+ EFI application'
+if [ "$MINIX_BOOT_PAIR" = 1 ] && [ -n "${PAIR_OUT:-}" ]; then
+    mkdir -p "$PAIR_OUT/EFI/BOOT"
+    cp "$image" "$PAIR_OUT/EFI/BOOT/BOOTX64.EFI"
+fi
 if [ "$mode" = --build-only ]; then
     echo 'Runtime not requested; EFI entry not yet executed.'
     exit 0
@@ -273,6 +298,9 @@ run_case()
             echo "PASS: ordered native EFI/$variant ELF64 payload markers in QEMU (one vCPU)"
             tr -d "\r" < "$case_dir/serial.log" | grep -Fx -f "$work/expected-markers"
             stop_qemu
+            if [ "$MINIX_BOOT_PAIR" = 1 ] && [ -n "${PAIR_OUT:-}" ]; then
+                cp "$case_dir/serial.log" "$PAIR_OUT/$label.log"
+            fi
             return 0
         fi
         kill -0 "$qpid" 2>/dev/null || break
@@ -293,6 +321,10 @@ run_case()
 # Keep the original one-case runtime entry point. The opt-in matrix
 # builds the same EFI image once and resets firmware state each time.
 run_case q35-default q35 256
+if [ "$MINIX_BOOT_PAIR" = 1 ]; then
+    run_case i440fx-512 pc 512
+    run_case q35-6144 q35 6144
+fi
 if [ "$mode" = --qemu-matrix ]; then
     run_case i440fx-512 pc 512
     run_case q35-2048 q35 2048

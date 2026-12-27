@@ -4,6 +4,11 @@
 #include "paging_budget.h"
 #include "paging_entry.h"
 #include "bootstrap_owned_leaf.h"
+#ifdef MINIX_BOOT_PAIR
+#define ROOT_PAGES (SMOKE_TABLE_PAGES / 2)
+#else
+#define ROOT_PAGES SMOKE_TABLE_PAGES
+#endif
 
 
 static uint64_t *
@@ -24,7 +29,7 @@ add_page(struct smoke_tables *tables, uint64_t address, uint64_t leaf)
     for (unsigned level = AMD64_PAGING_LEVELS; level > 1; --level) {
         uint64_t *slot = &table[amd64_paging_index(address, level)];
         if (*slot == 0) {
-            if (tables->used == SMOKE_TABLE_PAGES)
+            if (tables->used == ROOT_PAGES)
                 return -1;
             uint64_t *next = tables->base + tables->used * AMD64_BOOTSTRAP_ENTRIES_PER_TABLE;
             *slot = amd64_bootstrap_table_entry((uintptr_t)next);
@@ -64,12 +69,16 @@ smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data
         cpu_permissions != SMOKE_CPU_NATIVE_TSS_RW) ||
 #endif
         amd64_bootstrap_owned_layout(code, data, &layout) != 0 ||
-        (uintptr_t)tables->base != layout.table_base)
+        ((uintptr_t)tables->base != layout.table_base
+#ifdef MINIX_BOOT_PAIR
+        && (uintptr_t)tables->base != layout.table_base + ROOT_PAGES * SMOKE_PAGE_SIZE
+#endif
+        ))
         return -1;
     const uint32_t budget = amd64_paging_table_budget(code, data, layout.data_end);
-    if (!budget || budget > SMOKE_TABLE_PAGES)
+    if (!budget || budget > ROOT_PAGES)
         return -1;
-    for (size_t i = 0; i < SMOKE_TABLE_PAGES * AMD64_BOOTSTRAP_ENTRIES_PER_TABLE; ++i)
+    for (size_t i = 0; i < ROOT_PAGES * AMD64_BOOTSTRAP_ENTRIES_PER_TABLE; ++i)
         tables->base[i] = 0;
     tables->used = 1;
     /* Verify every constructed leaf through the same bounded walker.
@@ -92,6 +101,18 @@ smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data
             expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX);
 #endif
 #ifdef MINIX_NATIVE_USER_SMOKE
+#ifdef MINIX_BOOT_PAIR
+        uint64_t own = layout.data_end -
+            ((uintptr_t)tables->base == layout.table_base ? 6 : 4)*SMOKE_PAGE_SIZE;
+        if (address == own)
+            expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RX) |
+                AMD64_BOOTSTRAP_PTE_USER;
+        else if (address == own + SMOKE_PAGE_SIZE)
+            expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX) |
+                AMD64_BOOTSTRAP_PTE_USER;
+        else if (address >= layout.data_end-2*SMOKE_PAGE_SIZE && address < layout.data_end)
+            expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX);
+#else
         /* Three distinct extra pages, not page-table storage. */
         if (address == layout.data_end - 3 * SMOKE_PAGE_SIZE)
             expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RX) | AMD64_BOOTSTRAP_PTE_USER;
@@ -99,6 +120,8 @@ smoke_build_tables(struct smoke_tables *tables, uint64_t code, uint64_t data
             expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX) | AMD64_BOOTSTRAP_PTE_USER;
         else if (address == layout.data_end - SMOKE_PAGE_SIZE)
             expected = amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX);
+#endif
+
 #endif
         if (!expected || add_page(tables, address, expected) != 0 ||
             smoke_leaf(tables, address) != expected)
