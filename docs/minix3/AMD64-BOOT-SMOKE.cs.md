@@ -1617,3 +1617,25 @@ prošel [izolovaným CI #163](https://github.com/lukascernohorsky/minix3_upgrade
 nativního přerušení TSS a úplnou uspořádanou posloupnost značek
 CPL3/TSS/RSP0/IRETQ. Je tím kvalifikován izolovaný přechod, nikoli
 produkční nativní kernel ani reálný systémový proces.
+
+### Nativní předání fyzické paměti při startu
+
+Plánovač paměti jádra AMD64 převádí ověřený inventář konvenční paměti
+firmwaru a explicitně zadané obsazené intervaly na nativní záznamy
+`kinfo_t`, které přijímá VM. Vyhrazuje nultou stránku a všechny stránky
+zasahující do obsazených intervalů a modulů. Vylučuje paměť chráněnou
+proti čtení či zápisu, pouze pro čtení a runtime paměť. Neplatný nebo
+nadměrný vstup odmítne bez změny cíle. Paměť od 4 GiB výše účtuje
+odděleně: jde o omezení stávající bitmapy alokátoru VM, nikoliv AMD64.
+Moduly zatím musí být pod touto hranicí. Volající musí předat všechny
+obsazené intervaly a ověřené vlastnictví paměti firmwaru; paměť boot
+služeb se automaticky neuvolňuje. `mem_high_phys` obsahuje výlučný konec
+nejvyššího přijatého nízkého paměťového intervalu.
+
+Profil `--qemu-native-user` nyní vyžaduje sériový marker
+`NATIVE BOOT MEMORY PLAN` ve správném pořadí. Vytváří jej skutečný
+plánovač z inventáře firmwaru a obsazených oblastí diagnostiky.
+Publikování do `kinfo_t` a kontrola příjemce VM se navíc ověřují
+oproti instalovaným hlavičkám. Jde o předání metadat a izolovanou
+bootovací diagnostiku, ne o aktivní fyzický alokátor nebo spuštění
+nativních systémových služeb.

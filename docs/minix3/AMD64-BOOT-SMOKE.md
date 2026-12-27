@@ -1714,3 +1714,24 @@ passed [isolated CI #163](https://github.com/lukascernohorsky/minix3_upgrade/act
 TSS interrupt return, and the complete ordered CPL3/TSS/RSP0/IRETQ
 marker sequence. This qualifies the isolated transition, not the native
 production kernel or a real system process.
+
+### Native physical boot memory handoff
+
+The AMD64 kernel-side boot memory planner converts the validated conventional
+firmware inventory and explicitly supplied occupied ranges into the same
+native `kinfo_t` records consumed by VM. It reserves page zero and all pages
+intersecting occupied intervals and modules. It excludes write/read protected,
+read-only and runtime memory, rejects malformed or over-capacity input without
+altering the destination, and accounts for memory at or above 4 GiB separately.
+The 4 GiB restriction is the existing physical allocator bitmap limit, not a
+limit of AMD64. Modules must still fit below it. The caller must describe every
+occupied range and provide validated firmware ownership; no boot-services RAM
+is automatically reclaimed. The `mem_high_phys` value is the exclusive end
+of the highest admitted low-memory interval.
+
+The `--qemu-native-user` profile now requires the ordered
+`NATIVE BOOT MEMORY PLAN` serial marker, produced by the actual planner
+using the firmware inventory and owned diagnostic code/data. The standalone
+kernel-side publisher and VM consumer are additionally compiled and tested
+against the installed SDK. This is a metadata handoff and an isolated boot
+diagnostic, not an active physical allocator or native VM/service launch.

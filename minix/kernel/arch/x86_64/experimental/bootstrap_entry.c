@@ -16,6 +16,9 @@
 #include "bootstrap_entry_abi.h"
 #include "bootstrap_cpu_features.h"
 #include "bootstrap_memory_accounting.h"
+#ifdef MINIX_NATIVE_USER_SMOKE
+#include "boot_memory.h"
+#endif
 #include <stddef.h>
 
 /* Share the unchanged serial prefix and suffix to keep the one-page test
@@ -232,6 +235,26 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
 #endif
     uint64_t cpu_area = layout.cpu_base;
 #ifdef MINIX_NATIVE_USER_SMOKE
+    struct amd64_boot_memory_plan plan;
+    const struct minix_amd64_boot_module mod = {info->code_base, info->code_base + SMOKE_CODE_BYTES};
+    const struct amd64_boot_reservation occupied = {info->data_base, layout.data_end};
+    if (amd64_boot_memory_plan(&inventory, cpu.physical_limit, &occupied, 1,
+        &mod, 1, 0, &plan) != 0 || !plan.admitted_pages ||
+        plan.admitted_pages + plan.high_pages + plan.withheld_low_pages != inventory.conventional_pages ||
+        plan.modules[0].mod_start != mod.mod_start || plan.modules[0].mod_end != mod.mod_end ||
+        !plan.map_count || plan.map_count > MINIX_AMD64_BOOT_MAX_RANGES)
+        halt();
+    for (size_t i = 0; i < plan.map_count; ++i) {
+        const uint64_t base = plan.map[i].mm_base_addr, len = plan.map[i].mm_length;
+        if (base < SMOKE_PAGE_SIZE || base >= MINIX_AMD64_BOOT_ALLOC_LIMIT ||
+            !len || len > MINIX_AMD64_BOOT_ALLOC_LIMIT - base ||
+            ((base | len) & (SMOKE_PAGE_SIZE - 1)) ||
+            (base < mod.mod_end && mod.mod_start < base + len) ||
+            (base < occupied.end && occupied.base < base + len))
+            halt();
+    }
+    if (serial_marker("NATIVE BOOT MEMORY PLAN") != 0)
+        halt();
     uint64_t user_code = layout.data_end - 3 * SMOKE_PAGE_SIZE;
     uint64_t user_stack_top = layout.data_end - SMOKE_PAGE_SIZE;
     uint64_t user_start = (uintptr_t)smoke_user_start;

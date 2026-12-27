@@ -66,7 +66,8 @@ if [ "$variant" != legacy ]; then
     set -- "$work/native_cpu_tables.o" "$work/native_activate.o" "$work/memset.o"
     if [ "$variant" = native-user ]; then
         ${CC:-cc} -m64 -I "$arch/include" -I "$fixture" -c "$fixture/user_entry.S" -o "$work/user_entry.o"
-        set -- "$@" "$work/user_entry.o"
+        compile -c "$arch/boot_memory.c" -o "$work/boot_memory.o"
+        set -- "$@" "$work/user_entry.o" "$work/boot_memory.o"
     fi
 else
     compile -c "$fixture/cpu_tables.c" -o "$work/cpu_tables.o"
