@@ -102,7 +102,7 @@ prepare_native_cpu_tables(uint64_t area)
         minix_amd64_native_interrupt_gate(&idt[SMOKE_LOCAL_VECTOR],
             (uintptr_t)&smoke_local_interrupt, 0, 0, 0) != 0)
         return -1;
-    return serial_marker("TSS PREPARED");
+    return serial_marker("OWNED MEMORY CPU TSS PREPARED");
 }
 
 static int
@@ -139,20 +139,6 @@ exercise_cpu_tables(uint64_t area)
 }
 #endif
 
-#ifdef MINIX_NATIVE_TSS_SMOKE
-/* Hardware may set A/D bits. Check the actual permission/address bits,
- * including U/S (must remain clear for every owned page). */
-static __attribute__((noinline)) int
-leaf_matches(const struct smoke_tables *tables, uint64_t address,
-    uint64_t flags)
-{
-    const uint64_t mask = AMD64_BOOTSTRAP_PTE_ADDR | AMD64_BOOTSTRAP_PTE_PRESENT |
-        AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX | UINT64_C(4);
-    uint64_t expected = address | flags;
-    return (smoke_leaf(tables, address) & mask) == expected;
-}
-
-#endif
 __attribute__((noreturn)) void
 payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entry_flags)
 {
@@ -196,14 +182,11 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     struct amd64_bootstrap_cpu_features cpu;
     if (amd64_bootstrap_cpu_probe(&cpu) != 0 ||
         !amd64_bootstrap_cpu_range(&cpu, info->code_base, SMOKE_PAGE_SIZE) ||
-        !amd64_bootstrap_cpu_range(&cpu, info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE) ||
-        serial_marker(
-#ifdef MINIX_NATIVE_TSS_SMOKE
-            "OWNED MEMORY AND CPU FEATURES"
-#else
-            "NATIVE CPU FEATURES"
+        !amd64_bootstrap_cpu_range(&cpu, info->data_base, SMOKE_DATA_PAGES * SMOKE_PAGE_SIZE)
+#ifndef MINIX_NATIVE_TSS_SMOKE
+        || serial_marker("NATIVE CPU FEATURES") != 0
 #endif
-        ) != 0)
+        )
         halt();
 #ifndef MINIX_NATIVE_TSS_SMOKE
     struct amd64_bootstrap_memory_accounting accounting;
@@ -240,25 +223,12 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     uint64_t stack_page;
     __asm__ volatile("mov %%rsp,%0" : "=r"(sp));
     stack_page = sp & ~(SMOKE_PAGE_SIZE - 1);
-#ifdef MINIX_NATIVE_TSS_SMOKE
-    if (!leaf_matches(&tables, info->code_base, AMD64_BOOTSTRAP_PTE_PRESENT) ||
-        !leaf_matches(&tables, stack_page,
-            AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX))
-        halt();
-    if (!leaf_matches(&tables, cpu_area,
-            AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX) ||
-        !leaf_matches(&tables, cpu_area + SMOKE_PAGE_SIZE,
-            AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_NX))
-        halt();
-#endif
-#ifndef MINIX_NATIVE_TSS_SMOKE
     uint64_t mask = AMD64_BOOTSTRAP_PTE_ADDR | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX | UINT64_C(4);
     if ((smoke_leaf(&tables, info->code_base) & mask) !=
             (info->code_base | AMD64_BOOTSTRAP_PTE_PRESENT) ||
         (smoke_leaf(&tables, stack_page) & mask) !=
             (stack_page | AMD64_BOOTSTRAP_PTE_PRESENT | AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX))
         halt();
-#endif
     if (serial_marker("PRIVATE PAGE TABLES ACTIVE") != 0 ||
         exercise_cpu_tables(cpu_area) != 0)
         halt();

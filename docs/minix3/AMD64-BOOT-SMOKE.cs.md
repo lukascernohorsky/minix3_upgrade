@@ -1574,3 +1574,15 @@ původního payloadu totožné s již ověřeným profilem #159 (3912 bajtů,
 SHA-256 88998b2d9477b064ccc3991c6a3f3bf7740c7f4d5133b195f2fdbf780d26e3b9).
 Nativní payload má lokálně 4024 bajtů; oba profily prošly po 21 kontrolách
 sestavení. Skutečný guest stále vyžaduje kvalifikaci.
+
+CI #161 znovu prošlo všemi pěti původními guest testy, ale nativní RX
+payload na překladači runneru stále překročil jednu stránku. Nativní
+payload nyní vydává společný marker validace paměti, CPU a přípravy
+deskriptorů. Skutečný walker ověřuje oprávnění všech CPU stránek
+**před** přepnutím CR3; payload ověřuje zpětné čtení CR3 a stránky kódu
+a zásobníku, následně skutečná aktivace TSS/IDT ověřuje obsazený bit,
+registry tabulek a návrat přerušení. Neopakuje tutéž kontrolu CPU listů
+po přepnutí. Vyžadováno zůstává šest markerů včetně OWNED MEMORY CPU TSS
+PREPARED, PRIVATE PAGE TABLES ACTIVE, TSS ACTIVE a TSS INTERRUPT RETURN.
+Lokální nativní ELF má nyní 3928 bajtů a původní je bajtově totožný;
+oba kompletní build-only profily prošly po 21 kontrolách. Běh čeká.
