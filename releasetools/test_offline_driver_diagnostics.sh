@@ -81,5 +81,6 @@ run 'USB2 production i386/portable core object and report links' env USB2_AMD64_
 run 'USB2 real object-inspector failure propagation' sh releasetools/test_usb2_inspection_status.sh
 run 'Raw artifact checksum verifier' sh releasetools/test_verify_minix_artifact.sh
 run 'BIOS/UEFI USB profile layout verifier' sh releasetools/test_verify_minix_usb_artifact.sh
+run 'Verified USB readback prefix comparison' sh releasetools/test_verify_minix_usb_readback.sh
 run 'Eee PC operator record and BIOS artifact selection' sh releasetools/test_eee1000h_offline_qa.sh
 echo 'All selected offline driver diagnostics passed (no hardware/runtime qualification).'

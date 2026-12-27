@@ -98,6 +98,20 @@ The offline USB2 hub-status inventory distinguishes unavailable observations
 from observed detached ports. It is not a live USB enumeration or proof of
 working Eee PC USB storage.
 
+For a previously captured regular-file readback, verify the image-length
+prefix without hashing unused device capacity:
+
+```sh
+sh releasetools/verify_minix_usb_readback.sh minix_x86_usb_bios.img SHA256SUMS.raw readback.raw
+```
+
+This first checks the original artifact, then compares every original
+byte against the captured prefix. Short or differing captures, an alias
+of the source file, and reader failures are rejected. Extra trailing data
+is ignored. The command does not open the actual USB device and cannot
+establish where the captured file came from. Record PASS for preservation
+only when the operator independently confirms the readback provenance.
+
 ### Offline preflight and operator record
 
 Use `sh releasetools/eee1000h-offline-qa.sh artifact minix_x86_usb_bios.img SHA256SUMS.raw`

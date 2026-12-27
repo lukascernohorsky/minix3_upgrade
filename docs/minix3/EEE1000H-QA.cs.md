@@ -92,6 +92,19 @@ Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/mi
 Offline souhrn stavů USB2 hubu rozlišuje nedostupná pozorování od pozorovaného
 odpojeného portu. Nejde o živou enumeraci ani důkaz funkčního USB úložiště Eee PC.
 
+Již pořízený zpětný výpis USB uložený jako běžný soubor ověř proti
+původnímu obrazu bez započítávání nevyužité kapacity:
+
+```sh
+sh releasetools/verify_minix_usb_readback.sh minix_x86_usb_bios.img SHA256SUMS.raw readback.raw
+```
+
+Příkaz nejprve ověří původní obraz a potom porovná každý jeho bajt se
+začátkem zachyceného souboru. Krátký či odlišný záznam, odkaz na tentýž
+zdrojový soubor a chybu čtení odmítne. Data za délkou obrazu ignoruje.
+Neotevírá skutečné USB zařízení a nemůže určit původ zachyceného souboru.
+PASS pro zachování zdroje zapiš až po nezávislém ověření původu záznamu.
+
 ### Offline kontrola a ruční záznam
 
 `sh releasetools/eee1000h-offline-qa.sh artifact minix_x86_usb_bios.img SHA256SUMS.raw`
