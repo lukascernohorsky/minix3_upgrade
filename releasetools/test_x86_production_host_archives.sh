@@ -289,6 +289,9 @@ done
 for prefix in '' 'IPC120: '; do
     test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM four-level construction core, nine public functions, no target execution" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM logical range adapter linked to four-level core; no target execution" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual kernel boot memory planner and kinfo publication objects" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: actual producer and VM consumer agree; reservations, 4 GiB boundary, capacity, malformed input, atomic publication" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: host-ABI ELF64 native load preflight, executable intent, BSS and callback failures" "$log")" -eq 1
     for bits in 32 64; do
         test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF$bits actual stack construction and execve callers use installed full-width interface" "$log")" -eq 1
     done

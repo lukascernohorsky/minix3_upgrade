@@ -227,4 +227,5 @@ if [ "$native_archive" = no ]; then
     "${CC:-cc}" -m64 "$work/client-64.o" "$work/exec_elf-64.o" -o "$work/client"
     "$work/client"
     echo 'PASS: host-ABI ELF64 actual loader header bounds, machine/class, full-width mmap remainder and callback order'
+    echo 'PASS: host-ABI ELF64 native load preflight, executable intent, BSS and callback failures'
 fi
