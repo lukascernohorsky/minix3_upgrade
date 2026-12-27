@@ -156,6 +156,13 @@ Its exact 12-register sequence is an inert plan: no real page-valid write,
 DMA load, bus mastering, queue/MAC enable or IRQ. All 248 legal TX ring
 sizes and mock-register sequence pass the host fixture; physical DMA and
 network qualification remain pending.
+The dormant preparation layer limits its abstract operations to nine
+32-bit layout-only writes, validates the same quiescent ownership epoch,
+requires immediate and whole-prefix readback, and retains a reverse
+rollback journal even for callbacks that fail after attempting a write.
+It refuses all deferred activation writes and stops on competing writers.
+The 99 per-register fault cases use only a mock bus; the MINIX probe has no
+hardware callback binding to this layer.
 
 Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
 

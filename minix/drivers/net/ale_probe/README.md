@@ -203,6 +203,40 @@ exact ordered fields against the current independently qualified inputs.
 Host tests exercise all 248 legal ring sizes, an inert byte-array register
 map, and rejected layouts/partial states. This is not a hardware test.
 
+The dormant bus preparation layer, `ale_dma_prepare.c`, now extracts a
+separate exact nine-element **32-bit layout-only** subset of the full
+validated plan (address, count and nominal size). It cannot accept
+RXF_VALID, DMA_BLOCK_LOAD, MAC/queue/CMB enable, interrupt or arbitrary
+register writes. Its abstract callbacks are not connected to the MINIX
+probe, nor to any physical device. The mock-bus test is their only user.
+Before and after every attempted write it verifies live PCI command
+(bus mastering off, memory decode on, INTx masked), independently
+reported MSI/MSI-X inactivity, accessible master and idle, interrupt mask,
+and all stopped control fields as in the cold-reset precondition. It also
+revalidates the same captured generation/leases/TX/RX tickets; a newly
+valid but different plan is not permission to continue an old transaction.
+
+Every baseline layout value is captured before touching any register.
+The pinned reference writes these layout registers as dwords but does not
+establish exact readback capability; the dormant binder therefore treats
+inaccessible, floating or nonmatching readback as failure, not evidence
+of physical support. Each attempted write is journaled before invocation
+because a failed callback may still have reached hardware. Immediate and
+whole-prefix verification can detect dropped writes or register aliasing.
+On failure, only the attempted safe-register prefix is restored, in reverse
+order, with the same live checks and exact readback. An uncertain restore
+retains the journal and its remaining prefix; a later retry requires the
+same independently verified reset/lease/ownership context and renewed
+quiescence. An unexpected competing layout writer or externally changed
+applied layout stops all further writes, including rollback, and retains
+conflict evidence for independent reset/ownership recovery. A restored
+journal records attempted fields only; it is not proof of DMA drain,
+actual buffer ownership or readiness. No control register is written by
+this layer and it does not try to repair or re-enable a non-quiescent device.
+The host fixture exercises 99 per-register write/readback and live-state
+fault cases, unsafe-subset rejection, late alias, conflict and stale-epoch
+rollback. None of these tests executes a real bus operation.
+
 Next stage: implement bounded DMA allocation, actual descriptor/page ring
 binding and independently verified hardware publication, packet copy/receive callbacks, DMA lifetime,
 interrupt masking/acknowledgment, netdriver callbacks,
@@ -263,6 +297,21 @@ plánu (viz tabulka výše), včetně výslovně odložených osmibitových
 RXF_VALID a DMA_BLOCK_LOAD. Neexistuje kód pro provedení těchto položek
 na hardware. Hostitelský test ověřuje 248 povolených velikostí TX fronty
 a napodobené registry v obyčejném byte poli, nikoli fyzické DMA či síť.
+Nová neaktivní vrstva `ale_dma_prepare.c` odděluje z plánu přesně devět
+32bitových bezpečných zápisů rozložení adres/počtů/velikostí. Odmítá
+odložené RXF_VALID/DMA_BLOCK_LOAD i zapínací nebo jiné zápisy. Před a po
+každém pokusu o zápis znovu ověřuje stav PCI, vypnuté IRQ včetně
+nezávislého potvrzení MSI/MSI-X, zastavené fronty/MAC, klid a shodnou
+generaci resetu, potvrzení vlastnictví a TX/RX. Nejprve načte původní hodnoty,
+po zápisu vyžaduje jejich ověřitelný readback a nakonec ověří celý rozsah.
+NetBSD sice používá 32bitové zápisy, ale čitelnost těchto registrů výslovně
+neprokazuje, proto je neověřený readback chybou. Pokus o zápis je zaznamenán
+předem; při selhání se bezpečně ověřené původní hodnoty obnovují v opačném
+pořadí. Při neověřeném úklidu zůstává stav čekající na potvrzené obnovení
+stejného vlastnictví a klidu. Konfliktní cizí zápis zastaví i další pokusy o
+obnovu do nezávislého resetu. Zkoušky 99 chybových případů používají pouze
+napodobené callbacky; žádný není připojen ke skutečnému PCI zařízení.
+Nedochází k aktivaci DMA, IRQ, MAC ani k uvolňování paměti.
 Ověření vypnutí nově čte zpět masku přerušení a bity aktivace TX/RX front,
 DMA completion mailboxů a MAC před i po časově omezeném čekání na klid.
 Ztracený zápis, nedostupný registr či opětovná aktivace znamenají chybu,

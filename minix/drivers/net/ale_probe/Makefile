@@ -1,6 +1,6 @@
 # Experimental diagnostic service, not an Ethernet interface.
 PROG= ale_probe
-SRCS= ale_probe.c ale_core.c ale_queue.c ale_tx_wire.c ale_rx_wire.c ale_dma_plan.c
+SRCS= ale_probe.c ale_core.c ale_queue.c ale_tx_wire.c ale_rx_wire.c ale_dma_plan.c ale_dma_prepare.c
 
 FILES=${PROG}.conf
 FILESNAME=${PROG}

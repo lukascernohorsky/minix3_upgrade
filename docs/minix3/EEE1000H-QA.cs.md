@@ -151,6 +151,12 @@ Přesné pořadí dvanácti registrů je pouze datový plán: žádný skutečn�
 RXF_VALID, DMA load, bus mastering, aktivace MAC/front či IRQ. Všech 248
 povolených velikostí fronty a napodobená sekvence registrů prošly
 hostitelským testem; fyzické DMA a síť čekají na další kvalifikaci.
+Neaktivní přípravná vrstva omezuje abstraktní operace na devět
+32bitových zápisů rozložení a ověřuje stejnou generaci, klid a readback
+každého zápisu i celého rozsahu. Zachovává záznam pro zpětné obnovení
+původních hodnot, odmítá aktivační zápisy a zastaví se při konfliktu.
+Test 99 chybových případů používá pouze napodobenou sběrnici; MINIX
+probe nemá tuto vrstvu připojenou ke skutečnému zařízení.
 
 Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/minix_x86_usb_bios.img /cesta/SHA256SUMS.raw`. Přijímá běžné raw soubory, nikoli zařízení.
 
