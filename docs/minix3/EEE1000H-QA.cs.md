@@ -138,6 +138,12 @@ potvrzeného zveřejnění. Kontrola dokončení uvolňuje pouze metadata celýc
 publikovaných paketů. Hostitelský test ověřuje všech 41 760 kombinací indexu
 ve frontách o 32, 256 a 1020 položkách; nejde o běh hardware TX ani ověření
 vlastnictví DMA.
+RX jádro dekóduje skutečný stav RRS a globální sekvenci ze stabilních CPU
+kopií. Ověřuje 3 046 kombinací délky a hranice producenta, označené krátké
+chybné rámce, neúplné a zastaralé vzorky i přechod dvou stránek s maximálním
+přesahem. Obnova neaktivní stránky vyžaduje nezávislé potvrzení vlastnictví,
+potvrzení zveřejnění a monotónní identifikátory i po ověřeném resetu.
+Nejde o kvalifikaci skutečného příjmu ani vlastnictví DMA paměti.
 
 Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/minix_x86_usb_bios.img /cesta/SHA256SUMS.raw`. Přijímá běžné raw soubory, nikoli zařízení.
 

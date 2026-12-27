@@ -285,18 +285,21 @@ ale_tx_packets_retire_prefix(struct ale_tx_packets *queue, uint32_t budget,
 }
 
 
-int
-ale_rx_record_plan_make(uint32_t offset, uint32_t frame_bytes,
+static int
+rx_record_plan(uint32_t offset, uint32_t frame_bytes, int discard,
     struct ale_rx_record_plan *plan)
 {
     struct ale_rx_record_plan result;
 
-    /* Only synthetic or independently qualified ordinary non-jumbo frame
-     * lengths belong here. In particular this is not a NIC status parser.
+    /* Only independently qualified bounded non-jumbo lengths belong here.
+     * A qualified discarded record may be shorter than a valid Ethernet
+     * frame; it still occupies aligned status+payload space, but never
+     * exposes a copy length (including for lengths smaller than the FCS).
      */
     if (plan == NULL || offset >= rx_page_bytes() ||
         offset % ALE_PLAN_RX_ALIGN != 0 ||
-        frame_bytes < ALE_PLAN_MIN_FRAME || frame_bytes > ALE_PLAN_MAX_FRAME)
+        (discard != 0 && discard != 1) ||
+        (!discard && frame_bytes < ALE_PLAN_MIN_FRAME) || frame_bytes > ALE_PLAN_MAX_FRAME)
         return EINVAL;
 
     result.occupied_bytes = round_rx_size(ALE_PLAN_RX_STATUS_BYTES +
@@ -307,11 +310,18 @@ ale_rx_record_plan_make(uint32_t offset, uint32_t frame_bytes,
     result.record_offset = offset;
     result.frame_offset = offset + ALE_PLAN_RX_STATUS_BYTES;
     result.frame_bytes = frame_bytes;
-    result.frame_no_fcs_bytes = frame_bytes - ALE_PLAN_FCS_BYTES;
+    result.frame_no_fcs_bytes = discard ? 0 : frame_bytes - ALE_PLAN_FCS_BYTES;
     result.next_offset = offset + result.occupied_bytes;
     result.page_end = result.next_offset >= rx_page_bytes();
     *plan = result;
     return 0;
+}
+
+int
+ale_rx_record_plan_make(uint32_t offset, uint32_t frame_bytes,
+    struct ale_rx_record_plan *plan)
+{
+    return rx_record_plan(offset, frame_bytes, 0, plan);
 }
 
 int
@@ -336,9 +346,9 @@ valid_rx_cursor(const struct ale_rx_page_cursor *cursor)
         cursor->finished == (cursor->next_offset >= rx_page_bytes());
 }
 
-int
-ale_rx_page_cursor_advance(struct ale_rx_page_cursor *cursor,
-    uint32_t frame_bytes, struct ale_rx_record_plan *plan)
+static int
+rx_cursor_advance(struct ale_rx_page_cursor *cursor,
+    uint32_t frame_bytes, int discard, struct ale_rx_record_plan *plan)
 {
     struct ale_rx_record_plan result;
     int error;
@@ -347,7 +357,7 @@ ale_rx_page_cursor_advance(struct ale_rx_page_cursor *cursor,
         return EINVAL;
     if (cursor->finished)
         return ENOSPC;
-    error = ale_rx_record_plan_make(cursor->next_offset, frame_bytes, &result);
+    error = rx_record_plan(cursor->next_offset, frame_bytes, discard, &result);
     if (error != 0)
         return error;
 
@@ -361,8 +371,15 @@ ale_rx_page_cursor_advance(struct ale_rx_page_cursor *cursor,
 }
 
 
-static int
-valid_rx_pair(const struct ale_rx_page_pair *pair)
+int
+ale_rx_page_cursor_advance(struct ale_rx_page_cursor *cursor,
+    uint32_t frame_bytes, struct ale_rx_record_plan *plan)
+{
+    return rx_cursor_advance(cursor, frame_bytes, 0, plan);
+}
+
+int
+ale_rx_pair_valid(const struct ale_rx_page_pair *pair)
 {
     uint32_t i;
 
@@ -402,17 +419,17 @@ ale_rx_pair_init(struct ale_rx_page_pair *pair)
 }
 
 int
-ale_rx_pair_advance(struct ale_rx_page_pair *pair, uint32_t frame_bytes,
-    struct ale_rx_pair_step *step)
+ale_rx_pair_advance_qualified(struct ale_rx_page_pair *pair,
+    uint32_t frame_bytes, int discard, struct ale_rx_pair_step *step)
 {
     struct ale_rx_pair_step result;
     int error;
 
-    if (step == NULL || !valid_rx_pair(pair))
+    if (step == NULL || !ale_rx_pair_valid(pair))
         return EINVAL;
     result.page = pair->active;
-    error = ale_rx_page_cursor_advance(&pair->pages[pair->active],
-        frame_bytes, &result.record);
+    error = rx_cursor_advance(&pair->pages[pair->active], frame_bytes,
+        discard, &result.record);
     if (error != 0)
         return error;
 
@@ -422,11 +439,18 @@ ale_rx_pair_advance(struct ale_rx_page_pair *pair, uint32_t frame_bytes,
 }
 
 int
+ale_rx_pair_advance(struct ale_rx_page_pair *pair, uint32_t frame_bytes,
+    struct ale_rx_pair_step *step)
+{
+    return ale_rx_pair_advance_qualified(pair, frame_bytes, 0, step);
+}
+
+int
 ale_rx_pair_select_next(struct ale_rx_page_pair *pair)
 {
     uint32_t next;
 
-    if (!valid_rx_pair(pair))
+    if (!ale_rx_pair_valid(pair))
         return EINVAL;
     if (!pair->pages[pair->active].finished)
         return EBUSY;
@@ -447,7 +471,7 @@ ale_rx_pair_reinit_inactive(struct ale_rx_page_pair *pair, uint32_t page)
     /* Reset CPU metadata only after an independent caller has finished
      * bookkeeping. No backing storage, memory or ownership is touched.
      */
-    if (!valid_rx_pair(pair) || page >= ALE_PLAN_RX_PAGES)
+    if (!ale_rx_pair_valid(pair) || page >= ALE_PLAN_RX_PAGES)
         return EINVAL;
     if (page == pair->active || !pair->pages[page].finished)
         return EBUSY;

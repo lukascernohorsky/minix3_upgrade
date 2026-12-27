@@ -132,8 +132,38 @@ These operations never allocate, map, release or change ownership of
 real backing memory. Neither the size plan nor these tests qualify DMA,
 hardware ownership, interrupts or packet transfer.
 
+The RX wire building block, `ale_rx_wire.c`, now decodes the real 16-byte
+little-endian return status preceding each frame. It checks the global
+16-bit sequence (including wrap), 14-bit reported wire length including
+FCS, complete status/payload coverage within the monotonically observed
+producer copy, and 32-byte alignment with the distinct backing tail. The
+producer is a byte extent: alignment padding need not be received data.
+A complete record first becomes pending; a matching one-time retirement
+after the caller copies or discards it advances cursor and sequence.
+Physical error records (including flagged runts shorter than FCS) advance
+only bounded record geometry and have a zero copy length. Checksum-only or
+protocol-length errors remain for software validation; no hardware
+checksum is trusted. VLAN-stripped status is discarded until tag handling
+is available. Untagged or in-band-tagged standard frame bytes are not
+modified. An oversized or inconsistent status requires error recovery,
+not unbounded skipping.
+
+Each initial/recycled page is prepared with a unique ticket and may be
+marked published only after independent bus-layer publication confirmation.
+The decoder refuses unpublished pages, stale tickets, backwards producer
+samples and mismatched sequence/retirement records. It switches only from
+an exhausted page to a published alternate page, and recycling requires an
+exhausted **inactive** page plus independently verified device ownership and
+lifetime. Verified whole-controller reset invalidates pending records while
+preserving ticket progression. The caller must provide CPU-owned stable
+page and CMB copies; this core neither synchronizes DMA, clears a mailbox,
+writes RXF_VALID nor releases or grants ownership of actual buffers.
+The fixtures cover every length from 0 to 1522 under both raw-end and
+aligned producer samples, the maximum backing-tail record and two-page
+sequence progression. None of this is live hardware reception.
+
 Next stage: implement bounded DMA allocation, actual descriptor/page ring
-binding and hardware publication, RX return status handling, DMA lifetime,
+binding and hardware publication, validated packet copy/receive callbacks, DMA lifetime,
 interrupt masking/acknowledgment, netdriver callbacks,
 link negotiation, safe stop/restart and actual packet tests. No DHCP,
 IP traffic or network performance claim is made by this probe.
@@ -166,6 +196,19 @@ pouze nezávisle synchronizovaný vzorek indexu; kontroluje se platný
 publikovaný rozsah, postup indexu a celé dokončené softwarové pakety.
 Částečný paket se neuvolňuje. Nic z toho nezapisuje do DMA, nemění
 vlastnictví paměti ani nespouští síťový provoz.
+Nové RX jádro dekóduje skutečný 16bajtový little-endian stav RRS před
+rámcem, globální 16bitovou sekvenci včetně přetečení, 14bitovou délku s FCS,
+monotónní hranici dostupných bajtů a zarovnání na 32 bajtů včetně přesahu
+stránky. Platný záznam čeká na jednorázové potvrzení zpracování; chybné
+fyzické rámce a označené krátké rámce se účtují bez kopírování, chyby
+kontrolního součtu se ponechávají softwaru. Stav odstraněné VLAN značky se
+zatím zahodí. Každá stránka má jedinečné potvrzení přípravy a ověřeného
+zveřejnění. Přepnutí vyžaduje vyčerpanou aktuální a již zveřejněnou druhou stránku;
+obnovení vyžaduje neaktivní vyčerpanou stránku a nezávislé ověření
+vlastnictví. Po nezávisle ověřeném resetu se čekající záznamy zneplatní a
+čísla potvrzení se neopakují. Vstupem jsou výhradně stabilní CPU kopie
+stránky a CMB. Nejde o synchronizaci ani zápis DMA, vymazání skutečné
+schránky CMB, změnu RXF_VALID, uvolnění paměti či fyzický příjem paketů.
 Ověření vypnutí nově čte zpět masku přerušení a bity aktivace TX/RX front,
 DMA completion mailboxů a MAC před i po časově omezeném čekání na klid.
 Ztracený zápis, nedostupný registr či opětovná aktivace znamenají chybu,

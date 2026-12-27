@@ -143,6 +143,12 @@ from independently acknowledged publication. Completion validation retires
 only whole published packet metadata. The host test includes all 41,760
 consumer-index combinations across 32-, 256- and 1020-entry rings; this still
 does not execute the hardware TX path or establish DMA ownership.
+The RX core now decodes actual RRS status and global sequence from
+CPU-owned snapshots, including 3,046 length/producer combinations, flagged
+runt drops, incomplete/stale sample refusal and two-page maximum-tail
+progression. It requires independently confirmed publication and inactive
+page ownership before recycle, and keeps tickets monotonic across verified
+reset. This is not hardware RX or buffer ownership qualification.
 
 Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
 
