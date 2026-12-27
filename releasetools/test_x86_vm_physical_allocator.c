@@ -20,6 +20,8 @@ finish(int status)
 #endif
     __builtin_unreachable();
 }
+/* Supply the freestanding symbol even with fortified host headers. */
+#undef memset
 void *memset(void *s, int c, size_t n)
 {
     volatile unsigned char *p = s;
