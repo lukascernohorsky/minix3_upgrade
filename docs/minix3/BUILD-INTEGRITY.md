@@ -644,6 +644,30 @@ rollback and permissions. Both IPC-profile host-model staged builds
 compile and link the actual adapter with no unresolved imports and
 exercise prepare, map, COW verification, protection, clear and sealing.
 
+### Native boot-module source adapter
+
+The actual VM boot-process path now validates the complete immutable
+physical module extent and each file interval before calling `sys_physcopy`.
+Previously the first header copy always read 4 KiB even for a shorter
+module, and offset arithmetic used an assertion that could wrap. Both
+i386 and amd64 now read only the available header bytes, validate that
+the module fits libexec's signed file size, and refuse out-of-range
+copies or physical overflow. The native `pt64_vm_load_boot_module`
+adapter feeds those exact bounded physical reads into the production
+inactive ELF64 loader and shared startup frame builder, with argv0 from
+the kernel boot record and independent RX/RO/RW/NX owned payload frames.
+
+The host fixtures compile both target widths with strict warnings and
+exercise exact-end, truncated, negative/large offset, physical overflow,
+file-size overflow and a module source above 4 GiB. Real eager loader
+fixtures verify short/invalid first headers, missing/nonterminated names,
+reader failures before allocation and during payload copy, rollback,
+startup stack argv0, and a sealed tree. Both 56- and 120-byte native IPC
+profiles compile the 25 actual common VM objects per target, including
+`main.c`. These are host-model staged-header checks. The native module
+adapter does not bind CR3 or start a service; full native page-table
+allocation/lifecycle, trusted activation and VM/RS startup remain pending.
+
 ### Native initial user stack
 
 The original common stack builder stored the new stack address in

@@ -54,4 +54,21 @@ int pt64_vm_load_boot_service(pt_t *, const struct exec_info *,
     struct libexec_native_image_plan *, struct pt64_vm_boot_page *, size_t,
     char * const *, char * const *, char *, size_t,
     struct pt64_vm_boot_service *);
+/* Load a trusted kernel boot_image using bounded physical-source reads.
+ * This is the production adapter for the native inactive VM loader, not
+ * a root-binding or process-activation interface. The supplied physical
+ * reader copies only the immutable boot module, and the payload allocator
+ * must retain the existing temporary-alias ownership contract. Header and
+ * stack scratch are independent, aligned caller-owned storage. */
+struct pt64_vm_boot_module_ops {
+    int (*alloc)(void *, phys_bytes *, unsigned char **);
+    void (*end_write)(void *, phys_bytes, unsigned char *);
+    void (*release)(void *, phys_bytes);
+    int (*read_phys)(void *, phys_bytes, unsigned char *, size_t);
+};
+int pt64_vm_load_boot_module(pt_t *, const struct boot_image *,
+    vir_bytes, vir_bytes, const struct pt64_vm_boot_module_ops *, void *,
+    char *, size_t, struct libexec_native_image_plan *,
+    struct pt64_vm_boot_page *, size_t, char *, size_t,
+    struct pt64_vm_boot_service *);
 #endif

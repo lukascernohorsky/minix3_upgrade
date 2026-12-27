@@ -1,6 +1,8 @@
 #include "pt64_vm_boot_image.h"
+#include "boot_module_source.h"
 #include <sys/mman.h>
 #include <lib.h>
+#include <string.h>
 
 /* Ensure the whole eager load can fit before touching a single frame.
  * Missing paths are admitted; existing leaves or inconsistent owned
@@ -177,4 +179,82 @@ pt64_vm_load_boot_service(pt_t *pt, const struct exec_info *execi,
         &next.ps_strings);
     if (r == OK) *service = next;
     return r;
+}
+
+struct boot_module_reader {
+    const struct boot_image *module;
+    const struct pt64_vm_boot_module_ops *ops;
+    void *context;
+};
+
+static int
+module_alloc(void *arg, phys_bytes *phys, unsigned char **alias)
+{
+    struct boot_module_reader *reader = arg;
+    return reader->ops->alloc(reader->context, phys, alias);
+}
+
+static void
+module_end_write(void *arg, phys_bytes phys, unsigned char *alias)
+{
+    struct boot_module_reader *reader = arg;
+    reader->ops->end_write(reader->context, phys, alias);
+}
+
+static void
+module_release(void *arg, phys_bytes phys)
+{
+    struct boot_module_reader *reader = arg;
+    reader->ops->release(reader->context, phys);
+}
+
+static int
+module_read(void *arg, off_t offset, unsigned char *dest, size_t bytes)
+{
+    struct boot_module_reader *reader = arg;
+    phys_bytes source;
+    int r = vm_boot_module_range(reader->module, offset, bytes, &source);
+    if (r != OK || !bytes) return r;
+    return reader->ops->read_phys(reader->context, source, dest, bytes);
+}
+
+int
+pt64_vm_load_boot_module(pt_t *pt, const struct boot_image *module,
+    vir_bytes stack_high, vir_bytes stack_size,
+    const struct pt64_vm_boot_module_ops *ops, void *ctx,
+    char *header, size_t header_capacity,
+    struct libexec_native_image_plan *plan, struct pt64_vm_boot_page *pages,
+    size_t capacity, char *scratch, size_t scratch_capacity,
+    struct pt64_vm_boot_service *service)
+{
+    if (!pt || pt->state != PT64_VM_INACTIVE) return EBUSY;
+    if (!module || !ops || !ops->alloc || !ops->end_write || !ops->release ||
+        !ops->read_phys || !header || !plan || !pages || !scratch || !service ||
+        !header_capacity || header_capacity > VM_PT64_PAGE_SIZE ||
+        ((uintptr_t)header & (_Alignof(Elf_Ehdr) - 1)) ||
+        !capacity || capacity > PT64_VM_BOOT_MAX_PAGES ||
+        !module->proc_name[0] ||
+        !memchr(module->proc_name, 0, sizeof(module->proc_name))) return EINVAL;
+    struct exec_info ex = {0};
+    int r = vm_boot_module_file_size(module, &ex.filesize);
+    if (r != OK) return r;
+    r = vm_boot_module_header_bytes(module, header_capacity, &ex.hdr_len);
+    if (r != OK) return r;
+    struct boot_module_reader reader = {module, ops, ctx};
+    r = module_read(&reader, 0, (unsigned char *)header, ex.hdr_len);
+    if (r != OK) return r;
+    ex.hdr = header;
+    ex.stack_high = stack_high;
+    ex.stack_size = stack_size;
+    ex.proc_e = module->endpoint;
+    char name[PROC_NAME_LEN];
+    memcpy(name, module->proc_name, sizeof name);
+    memcpy(ex.progname, name, sizeof ex.progname);
+    char *argv[] = {name, NULL};
+    char *envp[] = {NULL};
+    const struct pt64_vm_boot_ops image_ops = {
+        module_alloc, module_end_write, module_release, module_read
+    };
+    return pt64_vm_load_boot_service(pt, &ex, &image_ops, &reader,
+        plan, pages, capacity, argv, envp, scratch, scratch_capacity, service);
 }

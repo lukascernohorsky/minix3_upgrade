@@ -36,8 +36,19 @@ for bits in 32 64; do
         count=$((count+1))
     done
     test "$count" = 25
+    compile -O2 -Wall -Wextra -Wconversion -Wshadow -Wstrict-prototypes \
+        -c releasetools/test_vm_boot_module_source.c -o "$work/source.$bits.o"
+    "${READELF:-readelf}" -h "$work/source.$bits.o" > "$work/elf"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
+    grep -F "$machine" "$work/elf" >/dev/null
+    echo "PASS: $label ELF$bits actual VM boot module source bounds; compile-only"
     echo "PASS: $label ELF$bits all 25 actual common VM service objects; no full VM link or execution"
 done
+if [ "$native_archive" = no ]; then
+    "${CC:-cc}" -m64 -no-pie "$work/source.64.o" -o "$work/source"
+    "$work/source"
+    echo 'PASS: actual VM module source bounds, short headers, physical and file overflow host cases'
+fi
 compile -c releasetools/test_x86_native_vm_boot_memory.c -o "$work/boot.o"
 if [ "$native_archive" = no ]; then
     "${CC:-cc}" -m64 -no-pie "$work/boot.o" -o "$work/client"

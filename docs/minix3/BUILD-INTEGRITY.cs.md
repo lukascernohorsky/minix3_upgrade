@@ -555,6 +555,32 @@ Lokálně prošlo 13 skupin ASan/UBSan a čtyři samostatné negativní kontroly
 hostitelský model v obou IPC profilech skutečně přeložil a prolinkoval
 adaptér bez nevyřešených importů a ověřil jeho chování.
 
+### Nativní adaptér zdroje boot modulu
+
+Skutečná obsluha zavádění procesů VM nyní ověřuje celý neměnný fyzický
+rozsah modulu i každou požadovanou část souboru před voláním
+`sys_physcopy`. Dříve se vždy četla 4 KiB hlavička i krátkého modulu
+a výpočet offsetů spoléhal na assert, který nemusel zabránit přetečení.
+Pro i386 i amd64 se nyní čtou jen dostupné bajty hlavičky, ověřuje se
+reprezentovatelnost délky souboru pro libexec a odmítá se čtení mimo
+modul nebo přetečení fyzické adresy. Nativní adaptér
+`pt64_vm_load_boot_module` předává přesně omezené fyzické čtení do
+produkčního neaktivního ELF64 loaderu a konstruktoru počátečního rámce,
+s argv0 z boot záznamu jádra a samostatnými vlastněnými RX/RO/RW/NX
+stránkami obsahu.
+
+Hostitelské testy překládají oba datové modely s přísnými varováními a
+ověřují hranici modulu, zkrácenou hlavičku, záporné i velké offsety,
+přetečení fyzické adresy nebo délky souboru a zdroj nad 4 GiB. Testy
+skutečného loaderu pokrývají krátké/neplatné hlavičky, prázdné nebo
+neukončené jméno, chybu čtení před alokací i během kopírování obsahu,
+vrácení změn, argv0 v počátečním rámci a uzavřený strom. V obou IPC
+profilech 56 a 120 bajtů se překládá 25 skutečných společných objektů
+VM pro každý cíl, včetně `main.c`. Jde o hostitelské kontroly se
+sestavenými cílovými hlavičkami. Adaptér neaktivuje CR3 ani nespouští
+službu; zbývá celý nativní životní cyklus tabulek, důvěryhodná aktivace
+a spuštění VM/RS.
+
 ### Nativní počáteční uživatelský zásobník
 
 Původní stavba zásobníku ukládala virtuální adresu do `int` a pro

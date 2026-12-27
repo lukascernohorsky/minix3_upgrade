@@ -1,4 +1,5 @@
 #include "pt64_vm_boot_image.h"
+#include "boot_module_source.h"
 #include <machine/elf.h>
 #include <sys/mman.h>
 #include <string.h>
@@ -13,6 +14,7 @@
 #define NP 16u
 #define TABLE_BASE UINT64_C(0x100000000)
 #define PAYLOAD_BASE UINT64_C(0x200000000)
+#define MODULE_BASE UINT64_C(0x900000000)
 #define TEXT UINT64_C(0x300000000)
 #define RODATA (TEXT+UINT64_C(0x200000))
 #define DATA (TEXT+UINT64_C(0x400000))
@@ -23,6 +25,9 @@ static uint64_t saved[NT][VM_PT64_ENTRIES];
 static unsigned owned[NT], was_owned[NT], used[NP], writable[NP];
 static unsigned allocs, reads, finishes, releases, bad, fail_read, fail_alloc;
 static unsigned table_allocs, fail_table;
+static unsigned module_reads, fail_module_read;
+static size_t observed_header;
+static _Alignas(16) char module_header[4096];
 static pt_t pt;
 static _Alignas(16) char stack_frame[8192], actual_frame[8192];
 static char long_arg[4501];
@@ -113,6 +118,21 @@ static int read_image(void *arg,off_t off,unsigned char *dest,size_t bytes)
     }
     if(!found) {bad=1;return EINVAL;}
     memcpy(dest,file.data+(size_t)off,bytes); return OK;
+}
+static int read_module(void *arg, phys_bytes source, unsigned char *dest,
+    size_t bytes)
+{
+    ++module_reads;
+    if (fail_module_read && module_reads == fail_module_read) return EIO;
+    if(source < MODULE_BASE || source-MODULE_BASE > sizeof(file.data) ||
+        bytes > sizeof(file.data)-(size_t)(source-MODULE_BASE)) return EINVAL;
+    if (dest == (unsigned char *)module_header) {
+        if (source != MODULE_BASE || bytes > sizeof module_header) return EINVAL;
+        observed_header = bytes;
+        memcpy(dest,file.data,bytes);
+        return OK;
+    }
+    return read_image(arg,(off_t)(source-MODULE_BASE),dest,bytes);
 }
 static int unchanged(void)
 {
@@ -250,6 +270,52 @@ int main(void)
     const struct ps_strings *ps=(const void *)(actual_frame+(service.ps_strings-(STACK-8192)));
     CHECK((uintptr_t)ps->ps_argvstr==service.sp+8 && ps->ps_nargvstr==3 &&
         (uintptr_t)ps->ps_envstr==service.sp+40 && ps->ps_nenvstr==1);
-    CHECK(pt64_vm_seal(&pt)==OK && LOAD(NP)==EBUSY && SERVICE(sizeof stack_frame)==EBUSY && allocs==7);
+    for (size_t i=service.image.page_count;i;--i) {
+        CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
+        release(NULL,pages[i-1].phys);
+    }
+    CHECK(unchanged());
+    allocs=reads=finishes=releases=0;
+    const struct pt64_vm_boot_module_ops module_ops={payload_alloc,end_write,release,read_module};
+    struct boot_image module={0};
+    strcpy(module.proc_name,"rs"); module.start_addr=MODULE_BASE;
+    module.len=sizeof file.data;
+    service=service_sentinel;
+#define MODULE_LOAD() pt64_vm_load_boot_module(&pt,&module,STACK,8192,&module_ops,NULL, \
+    module_header,sizeof module_header,&plan,pages,NP,stack_frame,sizeof stack_frame,&service)
+    module.len=sizeof(Elf_Ehdr)-1;
+    CHECK(MODULE_LOAD()==ENOEXEC && observed_header==module.len &&
+        module_reads==1 && !allocs && SAME_SERVICE && unchanged());
+    module.len=sizeof file.data;
+    module_reads=0; observed_header=0;
+    module.start_addr=UINT64_MAX-8;
+    CHECK(MODULE_LOAD()==EINVAL && !module_reads && SAME_SERVICE && unchanged());
+    module.start_addr=MODULE_BASE;
+    module.proc_name[0]=0;
+    CHECK(MODULE_LOAD()==EINVAL && !module_reads && SAME_SERVICE && unchanged());
+    memset(module.proc_name,'x',sizeof module.proc_name);
+    CHECK(MODULE_LOAD()==EINVAL && !module_reads && SAME_SERVICE && unchanged());
+    strcpy(module.proc_name,"rs");
+    fail_module_read=1;
+    CHECK(MODULE_LOAD()==EIO && module_reads==1 && !allocs && SAME_SERVICE && unchanged());
+    module_reads=0; fail_module_read=3;
+    CHECK(MODULE_LOAD()==EIO && module_reads==3 && allocs==2 && finishes==2 &&
+        releases==2 && SAME_SERVICE && unchanged());
+    allocs=reads=finishes=releases=module_reads=fail_module_read=0;
+    CHECK(MODULE_LOAD()==OK && !bad && observed_header==sizeof module_header &&
+        module_reads==4 && reads==3 && allocs==7 && finishes==7 &&
+        service.image.pc==eh->e_entry && service.image.page_count==7);
+    for (size_t i=0;i<service.image.page_count;++i) {
+        const struct pt64_vm_boot_page *p=&pages[i];
+        if(p->va<STACK-8192 || p->va>=STACK) continue;
+        CHECK(p->prot==(VM_PT64_USER|VM_PT64_WRITE));
+        memcpy(actual_frame+(p->va-(STACK-8192)),payload[index_of(p->phys)],4096);
+    }
+    const uintptr_t *module_words=(const void *)(actual_frame+(service.sp-(STACK-8192)));
+    CHECK(module_words[0]==1 && !module_words[2] && !module_words[3] &&
+        module_words[1]>=service.sp && module_words[1]<STACK &&
+        !strcmp(actual_frame+(module_words[1]-(STACK-8192)),"rs"));
+    CHECK(pt64_vm_seal(&pt)==OK && MODULE_LOAD()==EBUSY && allocs==7);
+    CHECK(LOAD(NP)==EBUSY && SERVICE(sizeof stack_frame)==EBUSY);
     return 0;
 }

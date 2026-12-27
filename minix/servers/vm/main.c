@@ -32,6 +32,7 @@
 #include "util.h"
 #include "vm.h"
 #include "sanitycheck.h"
+#include "boot_module_source.h"
 
 extern int missing_spares;
 
@@ -294,12 +295,12 @@ struct vm_exec_info {
 static int libexec_copy_physcopy(struct exec_info *execi,
 	off_t off, vir_bytes vaddr, size_t len)
 {
-	vir_bytes end;
+	phys_bytes source;
 	struct vm_exec_info *ei = execi->opaque;
-	end = ei->ip->start_addr + ei->ip->len;
-	assert(ei->ip->start_addr + off + len <= end);
-	return sys_physcopy(NONE, ei->ip->start_addr + off,
-		execi->proc_e, vaddr, len, 0);
+	int r = vm_boot_module_range(ei->ip, off, len, &source);
+	if (r != OK || !len)
+		return r;
+	return sys_physcopy(NONE, source, execi->proc_e, vaddr, len, 0);
 }
 
 static void boot_alloc(struct exec_info *execi, off_t vaddr,
@@ -334,6 +335,9 @@ static void exec_bootproc(struct vmproc *vmp, struct boot_image *ip)
 	struct exec_info *execi = &vmexeci.execi;
 	/* libexec need proper alignment for casting to structures */
 	char hdr[VM_PAGE_SIZE] __aligned(8);
+	size_t hdr_len;
+	phys_bytes hdr_source;
+	off_t image_size;
 
 	size_t frame_size = 0;	/* Size of the new initial stack. */
 	int argc = 0;		/* Argument count. */
@@ -349,25 +353,29 @@ static void exec_bootproc(struct vmproc *vmp, struct boot_image *ip)
 
 	memset(&vmexeci, 0, sizeof(vmexeci));
 
+	/* Validate and copy only the actual module header before touching the
+	 * new process address space. The following module may be adjacent. */
+	if (vm_boot_module_file_size(ip, &image_size) != OK ||
+	    vm_boot_module_header_bytes(ip, sizeof(hdr), &hdr_len) != OK ||
+	    vm_boot_module_range(ip, 0, hdr_len, &hdr_source) != OK ||
+	    sys_physcopy(NONE, hdr_source, SELF, (vir_bytes)hdr, hdr_len, 0) != OK)
+		panic("can't look at boot proc header");
+
 	if(pt_new(&vmp->vm_pt) != OK)
 		panic("VM: no new pagetable");
 
 	if(pt_bind(&vmp->vm_pt, vmp) != OK)
 		panic("VM: pt_bind failed");
 
-	if(sys_physcopy(NONE, ip->start_addr, SELF,
-		(vir_bytes) hdr, sizeof(hdr), 0) != OK)
-		panic("can't look at boot proc header");
-
 	execi->stack_high = kernel_boot_info.user_sp;
 	execi->stack_size = DEFAULT_STACK_LIMIT;
 	execi->proc_e = vmp->vm_endpoint;
 	execi->hdr = hdr;
-	execi->hdr_len = sizeof(hdr);
+	execi->hdr_len = hdr_len;
 	strlcpy(execi->progname, ip->proc_name, sizeof(execi->progname));
 	execi->frame_len = 0;
 	execi->opaque = &vmexeci;
-	execi->filesize = ip->len;
+	execi->filesize = image_size;
 
 	vmexeci.ip = ip;
 	vmexeci.vmp = vmp;
