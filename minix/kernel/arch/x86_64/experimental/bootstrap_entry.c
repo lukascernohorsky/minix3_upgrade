@@ -115,6 +115,17 @@ prepare_native_cpu_tables(uint64_t area
     uint64_t ist[AMD64_NATIVE_IST_ENTRIES];
     memset(ist, 0, sizeof(ist));
     memset(idt, 0, SMOKE_PAGE_SIZE);
+#ifdef MINIX_BOOT_CORE
+    extern void amd64_core_fault(void) __attribute__((visibility("hidden")));
+    extern void amd64_core_irq0(void) __attribute__((visibility("hidden")));
+    /* IST1 grows down into the lower half of the reserved setup stack. */
+    ist[0] = area - 2*SMOKE_PAGE_SIZE;
+    for (unsigned i = 0; i < 32; ++i)
+        if (minix_amd64_native_interrupt_gate(&idt[i],
+            (uintptr_t)&amd64_core_fault, 1, 0, 0)) return -1;
+    if (minix_amd64_native_interrupt_gate(&idt[0x20],
+        (uintptr_t)&amd64_core_irq0, 0, 0, 0)) return -1;
+#endif
     if (minix_amd64_native_cpu_tables(gdt, tss, (uintptr_t)tss,
 #ifdef MINIX_NATIVE_USER_SMOKE
         irq_top,

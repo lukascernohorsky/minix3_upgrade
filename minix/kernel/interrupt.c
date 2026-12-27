@@ -124,7 +124,8 @@ void irq_handle(int irq)
 
   /* Check for spurious interrupts. */
   if(hook == NULL) {
-      static int nspurious[NR_IRQ_VECTORS], report_interval = 100;
+      static int nspurious[NR_IRQ_VECTORS], report_interval;
+      if (!report_interval) report_interval = 100;
       nspurious[irq]++;
       if(nspurious[irq] == 1 || !(nspurious[irq] % report_interval)) {
       	printf("irq_handle: spurious irq %d (count: %d); keeping masked\n",
@@ -174,4 +175,3 @@ int disable_irq(const irq_hook_t *hook)
   hw_intr_mask(hook->irq);
   return TRUE;
 }
-

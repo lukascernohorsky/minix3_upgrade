@@ -78,11 +78,13 @@ if [ "$variant" != legacy ]; then
         set -- "$@" "$work/boot_memory.o" "$work/native_cr3.o"
         if [ "${MINIX_BOOT_PAIR:-0}" = 1 ]; then
             if [ -n "${MINIX_CORE_SDK:-}" ]; then
-                for unit in proc table cpulocals clock system usermapped_data arch/x86_64/process arch/x86_64/experimental/boot_pair; do
+                ${CC:-cc} -m64 -c "$arch/experimental/core_irq.S" -o "$work/irq0.o"
+                set -- "$@" "$work/irq0.o"
+                for unit in proc table cpulocals clock interrupt arch/x86_64/pc system usermapped_data arch/x86_64/process arch/x86_64/experimental/boot_pair; do
                     obj="$work/kernel-${unit##*/}.o"
                     ${CC:-cc} -m64 -std=gnu99 "$size_opt" -ffreestanding -fno-builtin -fpie \
                         -mno-red-zone -fno-stack-protector -fno-asynchronous-unwind-tables \
-                        -Werror -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -D__kernel__ \
+                        -Werror -U_FORTIFY_SOURCE -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -D__kernel__ \
                         -nostdinc -I"$MINIX_CORE_SDK/ELF64" -isystem "$(cc -print-file-name=include)" \
                         -Iminix -I"$arch" -I"$arch/include" -I"$fixture" $extra_flags \
                         -c "minix/kernel/$unit.c" -o "$obj"

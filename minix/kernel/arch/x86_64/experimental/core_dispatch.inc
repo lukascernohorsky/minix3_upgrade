@@ -2,6 +2,22 @@
  * The two trusted tasks have no VM, async IPC or interrupt sources. */
 #include "kernel/ipc.h"
 #include <assert.h>
+#include "kernel/clock.h"
+#include "direct_utils.h"
+
+__attribute__((externally_visible)) _Noreturn void amd64_core_fatal(void)
+{
+    stop("AMD64 CORE: CPU EXCEPTION\r\n");
+}
+
+static volatile unsigned ticks;
+static int tick(irq_hook_t *hook)
+{
+    (void)hook;
+    ++ticks;
+    ++kclockinfo.uptime;
+    return 1;
+}
 
 struct proc *amd64_boot_pick(void);
 int amd64_boot_receive(struct proc *, endpoint_t, message *);
@@ -79,6 +95,8 @@ static struct stackframe_s *schedule(void)
     if (rp->p_misc_flags & MF_DELIVERMSG) {
         message *m = &rp->p_delivermsg;
         REQUIRE(m->m_source == task(1-next)->p_endpoint);
+        /* The bootstrap call ABI returns only RAX. The server's
+         * interrupt wrapper preserves RBX, unlike native IPC receive. */
         REQUIRE(!copy_msg_to_user(m, (message *)rp->p_delivermsg_vir));
         rp->p_misc_flags &= ~MF_DELIVERMSG;
         if (next == CLIENT) {
@@ -107,12 +125,18 @@ _Noreturn void boot_pair_start(uintptr_t top)
         priv(rp)->s_proc_nr = rp->p_nr;
         rp->p_seg.p_cr3 = s->root;
         arch_proc_init(rp,s->frame.pc,s->frame.sp,0,i ? "console" : "echo");
-        rp->p_reg.psw = 2; /* keep external IRQs masked */
+        REQUIRE(rp->p_reg.psw == 0x202);
         rp->p_priority = i == SERVER ? 1 : 2;
         RTS_UNSET(rp,RTS_SLOT_FREE);
     }
     REQUIRE(amd64_boot_pick() == task(SERVER));
     serial_write("AMD64 CORE: PROC INIT AND RUN QUEUES\r\n");
+    system_hz = 100;
+    REQUIRE(!intr_init(0) && !init_local_timer(system_hz) &&
+        !register_local_timer_handler(tick));
+    while (ticks < 3)
+        __asm__ volatile ("sti; hlt; cli" ::: "memory");
+    serial_write("AMD64 CORE: PIT IRQ0 ACTIVE\r\n");
     minix_amd64_iret_frame(schedule());
 }
 
@@ -149,7 +173,9 @@ minix_amd64_dispatch_user_frame(struct stackframe_s *f)
         p->sent = 0;
         reply_address = arg;
         rp->p_misc_flags |= MF_REPLY_PEND;
+        reg_t server_bx = task(SERVER)->p_reg.bx;
         REQUIRE(!mini_send(rp,task(SERVER)->p_endpoint,m,NON_BLOCKING));
+        task(SERVER)->p_reg.bx = server_bx;
         REQUIRE(!amd64_boot_receive(rp,task(SERVER)->p_endpoint,m));
         REQUIRE(RTS_ISSET(rp,RTS_RECEIVING));
         struct stackframe_s *frame = schedule();

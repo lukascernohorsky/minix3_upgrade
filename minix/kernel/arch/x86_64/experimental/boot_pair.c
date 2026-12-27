@@ -50,7 +50,11 @@ check(const struct slot *s, const struct stackframe_s *f)
     REQUIRE(active == s->root && f->pc >= s->code && f->pc < s->end &&
         f->sp >= s->code + PAGE && f->sp <= s->code + 2 * PAGE &&
         f->cs == AMD64_NATIVE_UCODE && f->ss == AMD64_NATIVE_UDATA &&
+#ifdef MINIX_BOOT_CORE
+        (f->psw & 0x202) == 0x202 && !(f->psw & ~UINT64_C(0xad7)));
+#else
         (f->psw & 2) && !(f->psw & ~UINT64_C(0x8d7)));
+#endif
 }
 
 static void

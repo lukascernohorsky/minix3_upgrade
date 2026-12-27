@@ -87,6 +87,7 @@ EOF
 fi
 if [ -n "$MINIX_CORE_SDK" ]; then
     sed -i '/TWO PRIVATE USER ROOTS/a AMD64 CORE: PROC INIT AND RUN QUEUES' "$work/expected-markers"
+    sed -i '/PROC INIT AND RUN QUEUES/a AMD64 CORE: PIT IRQ0 ACTIVE' "$work/expected-markers"
     sed -i '/SIX REPLIES/i AMD64 CORE: SIX MINIX IPC ROUND TRIPS' "$work/expected-markers"
 fi
 # Refuse missing, duplicated or out-of-order expected markers; unrelated
