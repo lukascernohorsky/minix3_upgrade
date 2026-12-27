@@ -563,3 +563,81 @@ vm_pt64_release_empty_tables(struct vm_pt64 *pt, struct vm_pt64_page *pages,
     while (count>1) pt->ops.release(pt->opaque,&pages[--count]);
     return VM_PT64_OK;
 }
+
+/* A complete, immutable inventory of a private user-only root is a
+ * prerequisite to a kernel-owned admission snapshot. This does not
+ * activate a root or transfer any frame. */
+static enum vm_pt64_status
+count_user_tree(const struct vm_pt64 *pt, const struct vm_pt64_page *page,
+    unsigned depth, uint64_t prefix, struct vm_pt64_page *seen,
+    size_t capacity, size_t *used, size_t maximum, size_t *leaves,
+    struct vm_pt64_user_page *list)
+{
+    if (!owned_page(pt,page)) return VM_PT64_CORRUPT;
+    for (size_t i=0;i<*used;++i)
+        if (seen[i].phys==page->phys || seen[i].words==page->words)
+            return VM_PT64_CORRUPT;
+    if (*used==capacity) return VM_PT64_NOMEM;
+    seen[(*used)++]=*page;
+    for (size_t i=0;i<VM_PT64_ENTRIES;++i) {
+        uint64_t e=page->words[i];
+        if (!e) continue;
+        if (depth==0 && i>=VM_PT64_ENTRIES/2) return VM_PT64_PROTECTION;
+        uint64_t va=prefix|((uint64_t)i<<(39-9*depth));
+        if (depth==PT64_LEVELS-1) {
+            struct pt64_path path;
+            enum vm_pt64_status status=walk(pt,va,&path);
+            if (status!=VM_PT64_OK) return status;
+            if (!(e&VM_PT64_PTE_U)) return VM_PT64_PROTECTION;
+            if (*leaves==maximum) return VM_PT64_NOMEM;
+            if (list) list[*leaves]=(struct vm_pt64_user_page){
+                va,e&pt->frame_mask,leaf_prot(e)};
+            ++*leaves;
+            continue;
+        }
+        if ((e&~(pt->frame_mask|PT64_PARENT_FLAGS)) ||
+            !(e&VM_PT64_PTE_P) || !(e&VM_PT64_PTE_W))
+            return VM_PT64_CORRUPT;
+        struct vm_pt64_page child={e&pt->frame_mask,
+            pt->ops.resolve(pt->opaque,e&pt->frame_mask)};
+        enum vm_pt64_status status=count_user_tree(pt,&child,depth+1,va,
+            seen,capacity,used,maximum,leaves,list);
+        if (status!=VM_PT64_OK) return status;
+    }
+    return VM_PT64_OK;
+}
+
+enum vm_pt64_status
+vm_pt64_count_user_pages(const struct vm_pt64 *pt, struct vm_pt64_page *seen,
+    size_t capacity, size_t expected_tables, size_t maximum, size_t *out)
+{
+    if (!ready(pt) || !seen || !capacity || !expected_tables ||
+        expected_tables>capacity || !maximum || !out)
+        return VM_PT64_INVALID;
+    size_t used=0, leaves=0;
+    enum vm_pt64_status status=count_user_tree(pt,&pt->root,0,0,
+        seen,capacity,&used,maximum,&leaves,NULL);
+    if (status!=VM_PT64_OK) return status;
+    if (used!=expected_tables) return VM_PT64_CORRUPT;
+    *out=leaves;
+    return VM_PT64_OK;
+}
+
+enum vm_pt64_status
+vm_pt64_snapshot_user(const struct vm_pt64 *pt, struct vm_pt64_page *seen,
+    size_t table_capacity, size_t expected_tables,
+    struct vm_pt64_user_page *list, size_t capacity, size_t *out)
+{
+    size_t count;
+    if (!list || !out) return VM_PT64_INVALID;
+    enum vm_pt64_status status=vm_pt64_count_user_pages(pt,seen,
+        table_capacity,expected_tables,capacity,&count);
+    if (status!=VM_PT64_OK) return status;
+    size_t used=0, leaves=0;
+    status=count_user_tree(pt,&pt->root,0,0,seen,table_capacity,&used,
+        capacity,&leaves,list);
+    if (status!=VM_PT64_OK) return status;
+    if (used!=expected_tables || leaves!=count) return VM_PT64_CORRUPT;
+    *out=leaves;
+    return VM_PT64_OK;
+}

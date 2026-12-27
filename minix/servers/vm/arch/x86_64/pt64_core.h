@@ -135,4 +135,17 @@ enum vm_pt64_status vm_pt64_reserve_tables(struct vm_pt64 *, uint64_t, uint64_t,
 /* Release only a fully empty, validated inactive hierarchy; keep root. */
 enum vm_pt64_status vm_pt64_release_empty_tables(struct vm_pt64 *,
     struct vm_pt64_page *, size_t, size_t);
+struct vm_pt64_user_page {
+    uint64_t va, phys;
+    unsigned prot;
+};
+/* Count every present user leaf in an inactive owned root. Scratch is
+ * caller-owned; the count is published only on complete success. */
+enum vm_pt64_status vm_pt64_count_user_pages(const struct vm_pt64 *,
+    struct vm_pt64_page *, size_t, size_t, size_t, size_t *);
+/* Export sorted private user leaves after complete read-only validation.
+ * Output is valid only on success; callers retain payload ownership. */
+enum vm_pt64_status vm_pt64_snapshot_user(const struct vm_pt64 *,
+    struct vm_pt64_page *, size_t, size_t, struct vm_pt64_user_page *,
+    size_t, size_t *);
 #endif

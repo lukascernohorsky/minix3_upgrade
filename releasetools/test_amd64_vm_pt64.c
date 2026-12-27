@@ -322,6 +322,46 @@ test_table_reservation(uint64_t payload)
     puts("PASS: table reservation allocation failure rolls back and retry succeeds");
 }
 
+static void
+test_complete_user_count(uint64_t payload)
+{
+    struct vm_pt64_page seen[POOL_SIZE];
+    size_t count=0;
+    uint64_t va=LOW_VA+UINT64_C(0x1ff000);
+    reset();
+    assert(vm_pt64_count_user_pages(&pt,seen,POOL_SIZE,pool.active,16,&count)==VM_PT64_OK);
+    assert(count==0);
+    assert(vm_pt64_reserve_tables(&pt,va,va+2*VM_PT64_PAGE_SIZE,0,&workspace)==VM_PT64_OK);
+    assert(vm_pt64_count_user_pages(&pt,seen,POOL_SIZE,pool.active,16,&count)==VM_PT64_OK);
+    assert(count==0);
+    assert(vm_pt64_map(&pt,va,payload,VM_PT64_USER|VM_PT64_WRITE)==VM_PT64_OK);
+    assert(vm_pt64_map(&pt,va+VM_PT64_PAGE_SIZE,payload+VM_PT64_PAGE_SIZE,
+        VM_PT64_USER|VM_PT64_EXEC)==VM_PT64_OK);
+    assert(vm_pt64_count_user_pages(&pt,seen,POOL_SIZE,pool.active,16,&count)==VM_PT64_OK);
+    assert(count==2);
+    struct vm_pt64_user_page list[2];
+    assert(vm_pt64_snapshot_user(&pt,seen,POOL_SIZE,pool.active,list,2,&count)==VM_PT64_OK);
+    assert(count==2 && list[0].va==va && list[0].phys==payload &&
+        list[0].prot==(VM_PT64_USER|VM_PT64_WRITE) &&
+        list[1].va==va+VM_PT64_PAGE_SIZE &&
+        list[1].phys==payload+VM_PT64_PAGE_SIZE &&
+        list[1].prot==(VM_PT64_USER|VM_PT64_EXEC));
+    count=9;
+    assert(vm_pt64_count_user_pages(&pt,seen,POOL_SIZE,pool.active,1,&count)==VM_PT64_NOMEM);
+    assert(count==9);
+    assert(vm_pt64_snapshot_user(&pt,seen,POOL_SIZE,pool.active,list,1,&count)==VM_PT64_NOMEM);
+    assert(count==9 && list[0].va==va && list[1].va==va+VM_PT64_PAGE_SIZE);
+    expect_mapping(va,payload,VM_PT64_USER|VM_PT64_WRITE);
+    expect_mapping(va+VM_PT64_PAGE_SIZE,payload+VM_PT64_PAGE_SIZE,VM_PT64_USER|VM_PT64_EXEC);
+    struct vm_pt64_mapping old;
+    assert(vm_pt64_unmap(&pt,va,&old)==VM_PT64_OK);
+    assert(vm_pt64_count_user_pages(&pt,seen,POOL_SIZE,pool.active,16,&count)==VM_PT64_OK);
+    assert(count==1);
+    assert(vm_pt64_unmap(&pt,va+VM_PT64_PAGE_SIZE,&old)==VM_PT64_OK);
+    check_root_empty();
+    puts("PASS: complete private user snapshot count, empty reservations and bounded capacity");
+}
+
 int
 main(void)
 {
@@ -546,5 +586,6 @@ main(void)
     puts("PASS: deterministic 1024-operation reference model, all 64 slots checked after each operation");
     test_ranges(first);
     test_table_reservation(first);
+    test_complete_user_count(first);
     return 0;
 }

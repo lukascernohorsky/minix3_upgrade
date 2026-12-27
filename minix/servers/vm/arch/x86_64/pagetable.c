@@ -322,18 +322,28 @@ pt_bind_boot(struct vmproc *vmp, const struct pt64_vm_boot_page *pages,
     const struct pt64_vm_boot_service *service)
 {
     static struct pt64_boot_bind req;
-    if (!vmp || !owned(&vmp->vm_pt) || !vmp->vm_boot ||
+    static struct vm_pt64_page seen[TABLE_PAGES];
+    static struct vm_pt64_user_page snapshot[PT64_BOOT_BIND_PAGES];
+    size_t leaves;
+    struct pt64_vm_arena *a;
+    if (!vmp || !(a=owned(&vmp->vm_pt)) || !vmp->vm_boot ||
         vmp->vm_boot->endpoint!=vmp->vm_endpoint ||
         vmp->vm_boot->proc_nr!=vmp->vm_slot || !pages || !service ||
         !service->image.page_count || service->image.page_count>PT64_BOOT_BIND_PAGES)
         return EINVAL;
+    if (vm_pt64_snapshot_user(&vmp->vm_pt.pt_tree,seen,__arraycount(seen),
+        a->count,snapshot,__arraycount(snapshot),&leaves)!=VM_PT64_OK ||
+        leaves!=service->image.page_count) return EINVAL;
     memset(&req,0,sizeof(req));
     req.service=*service;
     for (size_t i=0;i<service->image.page_count;i++) {
         struct vm_pt64_mapping leaf;
+        for (size_t j=0;j<i;++j)
+            if (pages[j].va==pages[i].va) return EINVAL;
         if (vm_pt64_lookup(&vmp->vm_pt.pt_tree,pages[i].va,&leaf)!=VM_PT64_OK ||
             leaf.phys!=pages[i].phys || leaf.prot!=pages[i].prot) return EINVAL;
-        req.pages[i]=pages[i];
+        req.pages[i]=(struct pt64_vm_boot_page){
+            snapshot[i].va,snapshot[i].phys,snapshot[i].prot};
     }
     message m={0};
     m.SVMCTL_WHO=vmp->vm_endpoint;

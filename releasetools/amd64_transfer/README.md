@@ -172,3 +172,17 @@ production link inventory. The other three operations still require a
 coordinated native active-root lifetime and cross-root transfer interface.
 The kernel authorization/ownership guards and full production-link guard
 remain in force.
+
+### Private root manifest for future dynamic admission
+
+The inactive VM backend now inventories the actual complete user-only
+hierarchy using its existing owned-table allocator. It emits a canonical
+virtual-address-ordered list of ordinary payload mappings, verifies the
+complete table count and caller capacity, and excludes supervisor mappings.
+Empty reserved tables are counted as tables, not payload. The current
+production boot-bind request uses this manifest and still checks the
+declared image page list before asking the kernel to admit a separate
+kernel-owned root. No active table editing, new VMCTL, frame ownership
+transfer, or scheduler release is introduced. This is a prerequisite for
+dynamic `pt_bind`; the previous three unresolved operations and final
+link guard remain.
