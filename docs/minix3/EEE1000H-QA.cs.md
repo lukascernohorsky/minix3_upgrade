@@ -87,6 +87,23 @@ UEFI reinstalační ověření nepotvrzují fyzický BIOS reinstall.
 Další kvalifikace USB HID, sítě, zvuku a touchpadu vyžaduje samostatné
 schválené fyzické testy; samotná inventura nedokazuje funkčnost.
 
+Aktivní standardní ovladač klávesnice/myši PS/2 odděluje klasifikaci bajtů
+i8042 od dekódování relativního tříbajtového paketu. Zachovává devítibitový
+pohyb se znaménkem až do -256, potlačí pohyb jen přetečené osy a zachová
+druhou osu i změny tlačítek. Bajt pohybu AUX 0xfa již nespolkne jako
+potvrzení příkazu LED klávesnice. Chybná parita, timeout nebo selhané čtení
+zahodí dotčený neúplný paket; při selhání zápisu zůstane příkaz LED ve
+frontě pro další kontrolu. Orientace relativních os se nemění.
+
+Regresní test s napodobenými přerušeními a sestavením skutečných
+objektů ovladače i386 UP/SMP spustíš příkazem
+`sh releasetools/test_pckbd_ps2.sh`; pro hostitelský UBSan použij
+`PCKBD_UBSAN=1`. Nedokazuje funkčnost fyzického PS/2 zařízení Eee,
+absolutního režimu Elantech ani vícedotykového ovládání. Při samostatném
+fyzickém testu zaznamenej souvislý pohyb, levé/pravé kliknutí a změnu LED
+klávesnice při pohybu touchpadu; nesmí vzniknout skoky kurzoru ani
+zaseknutá tlačítka.
+
 Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/minix_x86_usb_bios.img /cesta/SHA256SUMS.raw`. Přijímá běžné raw soubory, nikoli zařízení.
 
 Offline souhrn stavů USB2 hubu rozlišuje nedostupná pozorování od pozorovaného

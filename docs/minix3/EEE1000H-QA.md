@@ -92,6 +92,22 @@ Subsequent device qualification (USB HID, Ethernet, audio, touchpad)
 requires separate approved physical tests; local inventory does not imply
 functional support.
 
+The active standard PS/2 keyboard/mouse service now separates i8042 byte
+classification from relative three-byte packet decoding. It preserves
+signed ninth-bit motion down to -256, suppresses an overflowed axis while
+retaining the other axis and button changes, and does not swallow an AUX
+motion byte 0xfa as a keyboard LED acknowledgement. Timeout/parity and
+failed reads discard affected partial frames; failed LED writes retain the
+queued command for a later poll. Raw relative axis orientation is unchanged.
+
+Run the CPU-only and mock-interrupt regression plus real i386 UP/SMP
+service-object checks with `sh releasetools/test_pckbd_ps2.sh`; set
+`PCKBD_UBSAN=1` for the host undefined-behavior check. This proves neither
+the Eee's physical PS/2 interface nor Elantech absolute or multitouch
+operation. During separate physical testing record sustained motion,
+left/right clicks and keyboard LEDs while moving the touchpad, with
+no unexpected cursor jumps or stuck buttons.
+
 Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
 
 The offline USB2 hub-status inventory distinguishes unavailable observations

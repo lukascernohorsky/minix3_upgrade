@@ -144,6 +144,7 @@ jobs:
           sh releasetools/test_virtio_pmem_core.sh
           sh releasetools/test_virtio_core_models.sh
           sh releasetools/test_virtio_core_elf_status.sh
+          PCKBD_UBSAN=1 sh releasetools/test_pckbd_ps2.sh
           sh releasetools/test_netbsd11_models.sh
           python3 releasetools/test_minix_accounts.py
           python3 releasetools/test_libc_syslog_ss.py
