@@ -7,6 +7,12 @@ cd "$(dirname "$0")/.."
 mode=${1:---build-only}
 variant=legacy
 export MINIX_BOOT_PAIR=0
+export MINIX_CORE_SDK=
+case "$mode" in
+    --build-core|--qemu-core)
+        MINIX_CORE_SDK=$(cd "${X86_HEADERS_EXPORT_DIR:?provide the staged SDK}" && pwd)
+        mode=${mode%-core}-pair ;;
+esac
 case "$mode" in
     --build-only|--qemu|--qemu-matrix) ;;
     --build-native-tss) variant=native-tss; mode=--build-only ;;
@@ -15,7 +21,7 @@ case "$mode" in
     --qemu-pair) variant=native-user; mode=--qemu; MINIX_BOOT_PAIR=1 ;;
     --build-native-user) variant=native-user; mode=--build-only ;;
     --qemu-native-user) variant=native-user; mode=--qemu ;;
-    *) echo "usage: $0 [--build-only|--qemu|--qemu-matrix|--build-native-tss|--qemu-native-tss|--build-native-user|--qemu-native-user|--build-pair|--qemu-pair]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--build-only|--qemu|--qemu-matrix|--build-native-tss|--qemu-native-tss|--build-native-user|--qemu-native-user|--build-pair|--qemu-pair|--build-core|--qemu-core]" >&2; exit 2 ;;
 esac
 [ "$#" -le 1 ] || exit 2
 work=$(mktemp -d)
@@ -78,6 +84,10 @@ MINIX AMD64 ELF64 PAYLOAD: TWO PRIVATE USER ROOTS
 MINIX amd64 userland
 AMD64 PAIR: SIX REPLIES AND CLIENT EXIT 0
 EOF
+fi
+if [ -n "$MINIX_CORE_SDK" ]; then
+    sed -i '/TWO PRIVATE USER ROOTS/a AMD64 CORE: PROC INIT AND RUN QUEUES' "$work/expected-markers"
+    sed -i '/SIX REPLIES/i AMD64 CORE: SIX MINIX IPC ROUND TRIPS' "$work/expected-markers"
 fi
 # Refuse missing, duplicated or out-of-order expected markers; unrelated
 # firmware diagnostics do not count as evidence. Strip CR from serial lines.
@@ -195,6 +205,7 @@ if [ "$variant" = native-user ]; then
         releasetools/amd64_boot_smoke/user_paging_test.c -o "$work/user-paging-test"
     "$work/user-paging-test"
     set -- -DMINIX_NATIVE_USER_SMOKE
+    if [ -n "$MINIX_CORE_SDK" ]; then set -- "$@" -DMINIX_BOOT_CORE; fi
     if [ "$MINIX_BOOT_PAIR" = 1 ]; then set -- "$@" -DMINIX_BOOT_PAIR; fi
     if [ "$MINIX_BOOT_PAIR" = 1 ]; then
         ${CC:-cc} -m64 -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \

@@ -2,12 +2,19 @@
 #define AMD64_BOOT_PAIR_H
 #include <stdint.h>
 #include <stddef.h>
+#ifdef MINIX_BOOT_CORE
+#include "kernel/kernel.h"
+#include <minix/callnr.h>
+#else
 #include "wire.h"
+#endif
 enum { BOOT_EXIT = 0, BOOT_WRITE, BOOT_RECEIVE, BOOT_PUTC, BOOT_REPLY };
+#ifndef MINIX_BOOT_CORE
 typedef struct {
     int m_source, m_type;
     mess_lc_vfs_readwrite m_lc_vfs_readwrite;
 } __attribute__((aligned(16))) message;
+#endif
 _Static_assert(sizeof(message) == 64 && offsetof(message, m_lc_vfs_readwrite.buf) == 16 &&
     offsetof(message, m_lc_vfs_readwrite.len) == 24, "compact AMD64 write ABI");
 struct delivery {

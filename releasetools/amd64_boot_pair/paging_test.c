@@ -19,7 +19,12 @@ int main(void)
             CHECK(!smoke_build_tables(&t,code,data,SMOKE_CPU_NATIVE_TSS_RW));
             for (unsigned i = 0; i < SMOKE_CODE_PAGES; i++) {
                 uintptr_t va = code + i*SMOKE_PAGE_SIZE;
-                CHECK(smoke_leaf(&t,va) == (va | AMD64_BOOTSTRAP_PTE_PRESENT));
+                uint64_t rx = va | AMD64_BOOTSTRAP_PTE_PRESENT;
+#ifdef MINIX_BOOT_CORE
+                if (i >= AMD64_CORE_RX_PAGES)
+                    rx |= AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX;
+#endif
+                CHECK(smoke_leaf(&t,va) == rx);
             }
             for (unsigned i = 0; i < SMOKE_DATA_PAGES; i++) {
                 uintptr_t va = data + i*SMOKE_PAGE_SIZE;

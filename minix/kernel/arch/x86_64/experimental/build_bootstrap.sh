@@ -39,6 +39,9 @@ if [ "$variant" != legacy ]; then
     if [ "$variant" = native-user ]; then
         extra_flags="$extra_flags -DMINIX_NATIVE_USER_SMOKE"
         if [ "${MINIX_BOOT_PAIR:-0}" = 1 ]; then
+            if [ -n "${MINIX_CORE_SDK:-}" ]; then
+                extra_flags="$extra_flags -DMINIX_BOOT_CORE"
+            fi
             sh releasetools/amd64_boot_pair/build.sh "$work"
             extra_flags="$extra_flags -DMINIX_BOOT_PAIR -Ireleasetools/amd64_boot_pair"
         fi
@@ -74,10 +77,24 @@ if [ "$variant" != legacy ]; then
         compile -c "$arch/native_cr3.c" -o "$work/native_cr3.o"
         set -- "$@" "$work/boot_memory.o" "$work/native_cr3.o"
         if [ "${MINIX_BOOT_PAIR:-0}" = 1 ]; then
-            compile -c "$arch/experimental/boot_pair.c" -o "$work/pair.o"
+            if [ -n "${MINIX_CORE_SDK:-}" ]; then
+                for unit in proc table cpulocals clock system usermapped_data arch/x86_64/process arch/x86_64/experimental/boot_pair; do
+                    obj="$work/kernel-${unit##*/}.o"
+                    ${CC:-cc} -m64 -std=gnu99 "$size_opt" -ffreestanding -fno-builtin -fpie \
+                        -mno-red-zone -fno-stack-protector -fno-asynchronous-unwind-tables \
+                        -Werror -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -D__kernel__ \
+                        -nostdinc -I"$MINIX_CORE_SDK/ELF64" -isystem "$(cc -print-file-name=include)" \
+                        -Iminix -I"$arch" -I"$arch/include" -I"$fixture" $extra_flags \
+                        -c "minix/kernel/$unit.c" -o "$obj"
+                    set -- "$@" "$obj"
+                done
+            else
+                compile -c "$arch/experimental/boot_pair.c" -o "$work/pair.o"
+                set -- "$@" "$work/pair.o"
+            fi
             ${CC:-cc} -m64 -I "$work" -c "$arch/experimental/native_user_frame.S" -o "$work/frame.o"
             ${CC:-cc} -m64 -c releasetools/amd64_boot_pair/return.S -o "$work/return.o"
-            set -- "$@" "$work/modules.o" "$work/pair.o" "$work/frame.o" "$work/return.o"
+            set -- "$@" "$work/modules.o" "$work/frame.o" "$work/return.o"
         else
             set -- "$@" "$work/user_entry.o"
         fi
@@ -106,6 +123,9 @@ if [ "$variant" = native-user ]; then
     link_script="$arch/experimental/bootstrap_user.lds"
     if [ "${MINIX_BOOT_PAIR:-0}" = 1 ]; then
         link_script="$arch/experimental/bootstrap_pair.lds"
+        if [ -n "${MINIX_CORE_SDK:-}" ]; then
+            link_script="$arch/experimental/bootstrap_core.lds"
+        fi
     fi
 fi
 link_payload "$link_script" "$work/payload.elf" "$@"

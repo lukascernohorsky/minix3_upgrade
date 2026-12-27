@@ -5,6 +5,11 @@ uint64_t
 amd64_bootstrap_owned_leaf(const struct amd64_bootstrap_owned_layout *layout,
     uint64_t code, uint64_t data, uint64_t address)
 {
+#ifdef MINIX_BOOT_CORE
+    if (address >= code && address-code >= AMD64_CORE_RX_PAGES*AMD64_BOOTSTRAP_PAGE_SIZE &&
+        address-code < AMD64_BOOTSTRAP_CODE_PAGES*AMD64_BOOTSTRAP_PAGE_SIZE)
+        return amd64_bootstrap_leaf_entry(address, AMD64_BOOTSTRAP_LEAF_RW_NX);
+#endif
     if (address == code
 #ifdef MINIX_BOOT_PAIR
         || (address > code && address-code < AMD64_BOOTSTRAP_CODE_PAGES*AMD64_BOOTSTRAP_PAGE_SIZE &&

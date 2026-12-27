@@ -72,6 +72,9 @@ execute_payload(EFI_HANDLE image_handle, EFI_BOOT_SERVICES *bs)
         ph.p_vaddr != SMOKE_VADDR || ph.p_paddr != SMOKE_VADDR ||
         ph.p_align != SMOKE_PAGE_SIZE || ph.p_offset != SMOKE_PAGE_SIZE ||
         ph.p_filesz == 0 || ph.p_filesz != ph.p_memsz ||
+#ifdef MINIX_BOOT_CORE
+        ph.p_filesz > AMD64_CORE_RX_PAGES * SMOKE_PAGE_SIZE ||
+#endif
         ph.p_filesz > SMOKE_CODE_BYTES || ph.p_offset > size ||
         ph.p_filesz > size - ph.p_offset || eh.e_entry < ph.p_vaddr ||
         eh.e_entry - ph.p_vaddr >= ph.p_filesz)

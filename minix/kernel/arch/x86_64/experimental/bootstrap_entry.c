@@ -321,6 +321,10 @@ payload_entry(const struct smoke_handoff *info, uint64_t entry_sp, uint64_t entr
     for (unsigned i = 0; i < SMOKE_CODE_PAGES; i++) {
         uint64_t page = info->code_base + i*SMOKE_PAGE_SIZE;
         uint64_t rx = page | AMD64_BOOTSTRAP_PTE_PRESENT;
+#ifdef MINIX_BOOT_CORE
+        if (i >= AMD64_CORE_RX_PAGES)
+            rx |= AMD64_BOOTSTRAP_PTE_WRITE | AMD64_BOOTSTRAP_PTE_NX;
+#endif
         if (smoke_leaf(&tables, page) != rx || smoke_leaf(&peer, page) != rx)
             halt();
     }

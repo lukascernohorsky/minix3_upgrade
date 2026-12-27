@@ -1,0 +1,200 @@
+/* Included by the two-root bootstrap only when linked with the kernel.
+ * The two trusted tasks have no VM, async IPC or interrupt sources. */
+#include "kernel/ipc.h"
+#include <assert.h>
+
+struct proc *amd64_boot_pick(void);
+int amd64_boot_receive(struct proc *, endpoint_t, message *);
+static struct pair *active;
+static uintptr_t reply_address;
+static unsigned transactions;
+
+void __assert13(const char *file, int line, const char *fn, const char *expr)
+{
+    serial_write(file);
+    stop(expr);
+}
+void panic(const char *fmt, ...) { stop(fmt); }
+void read_tsc_64(uint64_t *value)
+{
+    uint32_t lo, hi;
+    __asm__ volatile ("rdtsc" : "=a"(lo), "=d"(hi));
+    *value = ((uint64_t)hi << 32) | lo;
+}
+char *strncpy(char *out, const char *s, size_t n)
+{
+    size_t i = 0;
+    while (i < n && s[i]) { out[i] = s[i]; ++i; }
+    while (i < n) out[i++] = 0;
+    return out;
+}
+void *memcpy(void *out, const void *src, size_t n)
+{
+    copy(out, src, n);
+    return out;
+}
+
+static struct proc *task(unsigned slot)
+{
+    return proc_addr(slot == SERVER ? VFS_PROC_NR : 2);
+}
+
+/* No page faults can be serviced here. Only the current private stack
+ * and supervisor buffers supplied internally to the kernel are eligible. */
+static int stack_range(uintptr_t addr, size_t n)
+{
+    uintptr_t base = active->slots[active->current].code + PAGE;
+    return n <= PAGE && addr >= base && addr-base <= PAGE-n;
+}
+int data_copy(endpoint_t from, vir_bytes src, endpoint_t to, vir_bytes dst, size_t n)
+{
+    endpoint_t current = task(active->current)->p_endpoint;
+    if (!((from == current && to == KERNEL && stack_range(src,n)) ||
+        (to == current && from == KERNEL && stack_range(dst,n))))
+        return EFAULT;
+    copy((void *)dst, (void *)src, n);
+    return OK;
+}
+int copy_msg_from_user(message *src, message *dst)
+{
+    if (((uintptr_t)src & 15) || !stack_range((uintptr_t)src,sizeof(*src))) return EFAULT;
+    *dst = *src;
+    return OK;
+}
+int copy_msg_to_user(message *src, message *dst)
+{
+    if (((uintptr_t)dst & 15) || !stack_range((uintptr_t)dst,sizeof(*src))) return EFAULT;
+    *dst = *src;
+    return OK;
+}
+
+static struct stackframe_s *schedule(void)
+{
+    struct proc *rp = amd64_boot_pick();
+    REQUIRE(rp == task(SERVER) || rp == task(CLIENT));
+    unsigned next = rp == task(SERVER) ? SERVER : CLIENT;
+    REQUIRE(proc_is_runnable(rp) && rp->p_seg.p_cr3 == active->slots[next].root);
+    if (active->current != next) select_slot(active, next);
+    get_cpulocal_var(proc_ptr) = rp;
+    if (rp->p_misc_flags & MF_DELIVERMSG) {
+        message *m = &rp->p_delivermsg;
+        REQUIRE(m->m_source == task(1-next)->p_endpoint);
+        REQUIRE(!copy_msg_to_user(m, (message *)rp->p_delivermsg_vir));
+        rp->p_misc_flags &= ~MF_DELIVERMSG;
+        if (next == CLIENT) {
+            REQUIRE(m->m_type > 0 && (size_t)m->m_type == active->pending);
+            rp->p_reg.retreg = m->m_type;
+            active->pending = 0;
+            ++transactions;
+        }
+    }
+    check(&active->slots[next], &rp->p_reg);
+    return &rp->p_reg;
+}
+
+_Noreturn void boot_pair_start(uintptr_t top)
+{
+    for (unsigned i = 0; i < 3; i++)
+        __asm__ volatile ("wrmsr" :: "c"(0xc0000100u+i), "a"(0), "d"(0) : "memory");
+    active = (void *)(top-2*PAGE);
+    proc_init();
+    get_cpulocal_var(proc_ptr) = task(SERVER);
+    for (int i = SERVER; i >= CLIENT; --i) {
+        struct slot *s = &active->slots[i];
+        struct proc *rp = task(i);
+        REQUIRE(isemptyp(rp));
+        rp->p_priv = priv_addr(i);
+        priv(rp)->s_proc_nr = rp->p_nr;
+        rp->p_seg.p_cr3 = s->root;
+        arch_proc_init(rp,s->frame.pc,s->frame.sp,0,i ? "console" : "echo");
+        rp->p_reg.psw = 2; /* keep external IRQs masked */
+        rp->p_priority = i == SERVER ? 1 : 2;
+        RTS_UNSET(rp,RTS_SLOT_FREE);
+    }
+    REQUIRE(amd64_boot_pick() == task(SERVER));
+    serial_write("AMD64 CORE: PROC INIT AND RUN QUEUES\r\n");
+    minix_amd64_iret_frame(schedule());
+}
+
+__attribute__((externally_visible)) struct stackframe_s *
+minix_amd64_dispatch_user_frame(struct stackframe_s *f)
+{
+    struct pair *p = active;
+    REQUIRE((uintptr_t)(f+1) == (uintptr_t)p + 2*PAGE);
+    struct proc *rp = task(p->current);
+    REQUIRE(rp == get_cpulocal_var(proc_ptr) && rp == amd64_boot_pick());
+    check(&p->slots[p->current], f);
+    rp->p_reg = *f;
+    rp->p_reg.retreg = 0;
+    uintptr_t arg = f->di;
+    switch (f->retreg) {
+    case BOOT_RECEIVE:
+        REQUIRE(rp == task(SERVER) && !p->inbox && !(arg & 15) &&
+            stack_range(arg,sizeof(struct delivery)));
+        p->inbox = (void *)arg;
+        REQUIRE(!amd64_boot_receive(rp,task(CLIENT)->p_endpoint,&p->inbox->msg));
+        REQUIRE(RTS_ISSET(rp,RTS_RECEIVING));
+        break;
+    case BOOT_WRITE: {
+        REQUIRE(rp == task(CLIENT) && !p->pending && p->inbox);
+        message *m = (void *)arg;
+        REQUIRE(!(arg & 15) && stack_range(arg,sizeof(*m)) && m->m_type == VFS_WRITE &&
+            m->m_lc_vfs_readwrite.fd == 1 && !m->m_lc_vfs_readwrite.cum_io);
+        size_t n = m->m_lc_vfs_readwrite.len;
+        uintptr_t buf = m->m_lc_vfs_readwrite.buf;
+        unsigned char bytes[128];
+        REQUIRE(n && n <= sizeof(bytes) && stack_range(buf,n));
+        copy(bytes,(void *)buf,n);
+        p->pending = n;
+        p->sent = 0;
+        reply_address = arg;
+        rp->p_misc_flags |= MF_REPLY_PEND;
+        REQUIRE(!mini_send(rp,task(SERVER)->p_endpoint,m,NON_BLOCKING));
+        REQUIRE(!amd64_boot_receive(rp,task(SERVER)->p_endpoint,m));
+        REQUIRE(RTS_ISSET(rp,RTS_RECEIVING));
+        struct stackframe_s *frame = schedule();
+        REQUIRE(p->current == SERVER && stack_range((uintptr_t)p->inbox,sizeof(*p->inbox)));
+        copy(p->inbox->bytes,bytes,n);
+        p->inbox = NULL;
+        return frame;
+    }
+    case BOOT_PUTC: {
+        REQUIRE(rp == task(SERVER) && p->sent < p->pending &&
+            ((arg >= 32 && arg <= 126) || arg == 10));
+        char text[] = {(char)arg,0};
+        REQUIRE(!serial_write(text));
+        p->sent++;
+        break;
+    }
+    case BOOT_REPLY: {
+        REQUIRE(rp == task(SERVER) && p->pending && p->sent == p->pending &&
+            arg == p->pending && task(CLIENT)->p_delivermsg_vir == reply_address);
+        message answer = {0};
+        answer.m_type = arg;
+        REQUIRE(!mini_send(rp,task(CLIENT)->p_endpoint,&answer,FROM_KERNEL|NON_BLOCKING));
+        break;
+    }
+    case BOOT_EXIT:
+        REQUIRE(rp == task(CLIENT) && !arg && transactions == 6 &&
+            !p->pending && RTS_ISSET(task(SERVER),RTS_RECEIVING));
+        RTS_SET(rp,RTS_PROC_STOP);
+        REQUIRE(!amd64_boot_pick());
+        serial_write("AMD64 CORE: SIX MINIX IPC ROUND TRIPS\r\n");
+        stop("AMD64 PAIR: SIX REPLIES AND CLIENT EXIT 0\r\n");
+    default:
+        stop("AMD64 CORE: BAD TRAP\r\n");
+    }
+    return schedule();
+}
+
+/* Only error paths of the async notification code reach these diagnostics.
+ * Abort this single-purpose image rather than continuing after an error. */
+void util_stacktrace(void)
+{
+    stop("AMD64 CORE: INVALID NOTIFICATION TARGET\r\n");
+}
+int printf(const char *format, ...)
+{
+    serial_write("AMD64 CORE: KERNEL DIAGNOSTIC ");
+    stop(format);
+}

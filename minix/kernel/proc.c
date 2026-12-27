@@ -114,7 +114,7 @@ static void set_idle_name(char * name, int n)
 		break;							\
 	}
 
-static message m_notify_buff = { 0, NOTIFY_MESSAGE };
+static message m_notify_buff;
 
 void proc_init(void)
 {
@@ -122,6 +122,7 @@ void proc_init(void)
 	struct priv *sp;
 	int i;
 
+	m_notify_buff.m_type = NOTIFY_MESSAGE;
 	/* Clear the process table. Announce each slot as empty and set up
 	 * mappings for proc_addr() and proc_nr() macros. Do the same for the
 	 * table with privilege structures for the system processes. 
@@ -1978,3 +1979,16 @@ void ser_dump_proc(void)
                 print_proc_recursive(pp);
         }
 }
+
+#ifdef MINIX_BOOT_CORE
+/* Restricted entry points for the native UP bootstrap. */
+struct proc *amd64_boot_pick(void)
+{
+	return pick_proc();
+}
+
+int amd64_boot_receive(struct proc *rp, endpoint_t peer, message *address)
+{
+	return mini_receive(rp, peer, address, 0);
+}
+#endif

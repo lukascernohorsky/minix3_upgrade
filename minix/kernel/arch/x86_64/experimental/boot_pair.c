@@ -99,6 +99,9 @@ boot_pair_prepare(uintptr_t top, uintptr_t root, uintptr_t other, unsigned bits)
     }
 }
 
+#ifdef MINIX_BOOT_CORE
+#include "core_dispatch.inc"
+#else
 _Noreturn void
 boot_pair_start(uintptr_t top)
 {
@@ -182,3 +185,4 @@ minix_amd64_dispatch_user_frame(struct stackframe_s *f)
     check(next, &next->frame);
     return &next->frame;
 }
+#endif
