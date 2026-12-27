@@ -37,3 +37,6 @@ MAGICFLAGS= -magic-disable-mem-functions -magic-disable-malloc-skip
 # an implicit suffix rule can resolve an object. Leave the default target
 # established by minix.service.mk unchanged.
 pagetable.o: ${VM_PAGETABLE_SOURCE}
+.if ${MACHINE_ARCH} == "x86_64"
+pt64_core.o: ${.CURDIR}/arch/x86_64/pt64_core.c
+.endif

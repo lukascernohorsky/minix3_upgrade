@@ -1707,3 +1707,10 @@ the second checked vector. Only the exact ordered final marker
 The local build and host checks do not prove this runtime transition;
 the QEMU workflow must succeed. This is neither a general syscall
 entry nor a complete native MINIX kernel/VM/IPC or userland boot.
+
+The exact #480 candidate (`c8fec765f410fee5c08290b298f946313f3a296e`)
+passed [isolated CI #163](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52035481274),
+2/2 jobs. The actual QEMU log contains five legacy boots, the native
+TSS interrupt return, and the complete ordered CPL3/TSS/RSP0/IRETQ
+marker sequence. This qualifies the isolated transition, not the native
+production kernel or a real system process.

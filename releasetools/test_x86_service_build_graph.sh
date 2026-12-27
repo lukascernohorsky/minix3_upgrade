@@ -58,6 +58,11 @@ check_vm_backend()
     esac
     test "$(query minix/servers/vm -V '${VM_PAGETABLE_SOURCE}')" = "$expected"
     test "$(query minix/servers/vm -V '${VM_PAGETABLE_SRCS}')" = pagetable.c
+    if [ "$arch" = x86_64 ]; then
+        mkdir "$work/vm-pt64-object"
+        MAKEOBJDIR="$work/vm-pt64-object" query minix/servers/vm -n pt64_core.o > "$work/pt64-command"
+        grep -F "$vm_dir/arch/x86_64/pt64_core.c" "$work/pt64-command" >/dev/null
+    fi
     mkdir "$work/vm-object-$arch"
     if [ -f "$expected" ]; then
         MAKEOBJDIR="$work/vm-object-$arch" query minix/servers/vm -n pagetable.o > "$work/backend-command"
@@ -89,6 +94,9 @@ for arch in i386 x86_64; do
     printf '%s\n' main alloc utility exit fork break mmap slaballoc region pagefaults pagetable \
         rs pb regionavl mem_anon mem_directphys mem_anon_contig mem_shared mem_cache cache \
         vfs mem_file fdref acl dma_lease dma_lease_vm > "$work/vm-names"
+    if [ "$arch" = x86_64 ]; then
+        printf "%s\n" pt64_core >> "$work/vm-names"
+    fi
     sed 's/$/.c/' "$work/vm-names" > "$work/vm-sources"
     sed 's/$/.o/' "$work/vm-names" > "$work/vm-objects"
     query minix/servers/vm -V '${SRCS}' > "$work/raw"
@@ -104,7 +112,7 @@ for arch in i386 x86_64; do
           {for(i=1;i<=NF;i++) if(index($i,prefix)==1) {
               if($i==expected) found++; else bad=1
           }} END{exit bad || found!=1}' "$work/vm-flags"
-    echo "PASS: $arch actual VM source graph (25 shared + 1 selected backend; no VM build)"
+    echo "PASS: $arch actual VM source graph (25 shared + selected backend and native-only core where applicable; no VM build)"
     check_vm_backend
     if [ "$arch" = x86_64 ]; then
         for path in arch/x86_64/pagetable.c arch/x86_64/pt_storage.h; do

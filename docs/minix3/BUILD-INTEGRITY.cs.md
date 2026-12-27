@@ -481,3 +481,36 @@ Assembler skutečného i386 pagetable.c před a po přesunu je totožný po
 normalizaci pouze zdrojové cesty v diagnostickém __FILE__. Původní
 zdroj i datová reprezentace zůstávají beze změny.
 Toto oddělení **neimplementuje** nativní čtyřúrovňový backend.
+
+### Nativní čtyřúrovňové konstrukční jádro VM
+
+Skutečný zdrojový graf služby VM pro AMD64 nyní obsahuje
+`arch/x86_64/pt64_core.c`; i386 a ARM zachovávají legacy backend
+bez tohoto objektu. Nové jádro přijímá již vlastněný prázdný kořen
+a explicitní alokátor, vyhledávání a uvolňování vlastněných stránek
+tabulek. Implementuje mapování, vyhledávání, ochranu a odmapování
+kanonických 4 KiB stránek plné nativní adresní šířky včetně fyzických
+adres nad 4 GiB. Chybějící tabulky nejprve vytvoří mimo existující
+strom a při chybě je vrátí bez změny existujících mapování.
+Odmapování odpojí a uvolní prázdné mezistupně; změna ochrany zachovává
+fyzický rámec i accessed/dirty bity. Uživatelské listy jsou pouze
+v dolní polovině, nelze mapovat uživatelskou global stránku, W+X
+ani vlastněný rámec tabulky jako datovou stránku. Nadřazená položka
+může ponechat U/S při změně listu na supervisor-only; list přístup
+uživatelskému režimu zakazuje.
+
+Skutečný hostitelský test stejného zdroje s AddressSanitizerem a
+UndefinedBehaviorSanitizerem pokrývá selhání alokací, sdílené
+mezistupně, vysoké adresy, chybné položky a deterministický model
+1024 operací, při každé kontroluje 64 pozic. Dvě samostatné záporné
+mutace (zúžení adres na 32 bitů a vynechání rollbacku) musí test
+odmítnout. Staged host-model ELF64 objekt má přesně pět symbolů
+a žádné nevyřešené závislosti; nativní kvalifikace jej zahrnuje
+v obou velikostech IPC payloadu.
+
+Jde pouze o neaktivní, zvenku serializované tabulky. Volající musí
+zajistit oprávnění k datovým rámcům, skutečně nové rámce tabulek
+a životní cyklus CR3/TLB. Schází produkční `pagetable.c`,
+`pt_storage.h`, strojové VM rozhraní, kernel VMCTL a napojení
+SMP shootdown. Tyto testy nejsou důkazem běžící produkční služby VM,
+fyzického hardwaru, SMP ani úplného bootu AMD64.

@@ -1610,3 +1610,10 @@ z CPL0. Pouze přesně seřazená závěrečná značka
 Lokální sestavení a hostitelské kontroly nejsou důkazem běhového
 přechodu. Nejde o obecné syscall rozhraní ani úplný boot kernelu,
 VM/IPC a uživatelských služeb MINIXu.
+
+Přesný kandidát #480 (`c8fec765f410fee5c08290b298f946313f3a296e`)
+prošel [izolovaným CI #163](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52035481274),
+2/2 úloh. Skutečný záznam QEMU obsahuje pět legacy bootů, návrat
+nativního přerušení TSS a úplnou uspořádanou posloupnost značek
+CPL3/TSS/RSP0/IRETQ. Je tím kvalifikován izolovaný přechod, nikoli
+produkční nativní kernel ani reálný systémový proces.

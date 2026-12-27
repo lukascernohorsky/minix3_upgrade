@@ -194,7 +194,7 @@ test "$(grep -Fxc 'PASS: i386 production kernel link dependencies include librar
 test "$(grep -Fxc 'PASS: i386 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: x86_64 11 actual production service link dependency manifests (no target link or execution)' "$log")" -eq 1
 for arch in i386 x86_64; do
-    test "$(grep -Fxc "PASS: $arch actual VM source graph (25 shared + 1 selected backend; no VM build)" "$log")" -eq 1
+    test "$(grep -Fxc "PASS: $arch actual VM source graph (25 shared + selected backend and native-only core where applicable; no VM build)" "$log")" -eq 1
     test "$(grep -Fxc "PASS: $arch actual selected VM page-table source path (no cross-architecture fallback)" "$log")" -eq 1
 done
 for bits in 32 64; do
@@ -287,6 +287,7 @@ for marker in \
     test "$(grep -Fxc "$marker" "$log")" -eq 1
 done
 for prefix in '' 'IPC120: '; do
+    test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM four-level construction core, five public functions, no target execution" "$log")" -eq 1
     for bits in 32 64; do
         test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF$bits actual VM region AVL 16 public functions; no target execution" "$log")" -eq 1
     done

@@ -39,6 +39,9 @@ jobs:
       - name: Build native amd64 MINIX libc machine helpers
         shell: sh
         run: sh releasetools/test_amd64_machine_libc.sh
+      - name: Validate native four-level VM inactive mapping core
+        shell: sh
+        run: sh releasetools/test_amd64_vm_pt64.sh
       - name: Validate native build selection and IPC data model
         shell: sh
         run: sh releasetools/test_x86_build_target.sh

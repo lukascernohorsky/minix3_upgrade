@@ -175,3 +175,5 @@ sh "$root/releasetools/test_x86_native_user_return.sh" "$headers"
 sh "$root/releasetools/test_x86_native_clock_width.sh" "$headers"
 
 sh "$root/releasetools/test_x86_native_vm_regionavl.sh" "$headers"
+
+sh "$root/releasetools/test_x86_native_vm_pt64.sh" "$headers"

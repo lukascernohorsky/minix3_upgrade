@@ -555,3 +555,38 @@ The real i386 pagetable.c before/after compiler assembly is identical
 after normalizing only the source path in diagnostic __FILE__ strings.
 The original legacy source and storage semantics are unchanged.
 The native four-level backend is **not implemented** by this split.
+
+### Native four-level VM inactive mapping core
+
+The actual AMD64 VM server source graph now selects
+`arch/x86_64/pt64_core.c` (the i386 and ARM graphs retain their
+selected legacy backend without this object). The new core consumes an
+already owned empty root and explicit allocator/resolve/release callbacks
+for owned table pages. It supports canonical 4 KiB map, lookup, protect
+and unmap at full native address width, including physical frames above
+4 GiB. Allocation is transactional: any missing tables are staged
+before modifying an existing entry; failure releases freshly allocated
+tables without changing the existing mapping. Unmap detaches and
+reclaims empty intermediate pages; protection changes preserve frame
+and accessed/dirty bits. User leaves are lower-half only; no user global
+or W+X mapping, no table frames as payload. Parent U/S may remain set
+when a leaf becomes supervisor-only; the leaf itself denies user access.
+
+There is an actual host regression of the same compiled source with
+address/undefined-behavior sanitizers, including every allocation
+failure depth, shared-prefix rollback, high canonical/physical
+boundaries, malformed entries, cycles, foreign frames and a
+deterministic 1024-operation reference model (all 64 slots checked after
+each operation). Two disposable source mutations (32-bit narrowing and
+omitted rollback) are required to fail the actual fixture. The staged
+ELF64 host-model object exposes exactly five functions with no undefined
+symbols; the native toolchain qualification includes the same object
+in both IPC payload configurations.
+
+The core is restricted to inactive, externally serialized tables. The
+caller must supply authorized data frames, honest unique table
+allocations and the actual active-TLB/CR3 lifetime discipline. Missing
+`pagetable.c`, `pt_storage.h`, machine VM interface, kernel VMCTL and
+SMP shootdown integration remain explicit production blockers.
+No live VM, physical-device, SMP or full AMD64 boot is implied by these
+object or host tests.

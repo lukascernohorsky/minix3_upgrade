@@ -1,0 +1,88 @@
+#ifndef MINIX_VM_PT64_CORE_H
+#define MINIX_VM_PT64_CORE_H
+#include <stdint.h>
+#include <stddef.h>
+
+/* AMD64 VM four-level, 4 KiB page-table construction core.
+ * The caller owns the allocator, root and all table pages. The tree
+ * MUST be inactive and externally serialized: this module does not
+ * switch CR3, invalidate TLBs, or synchronize active CPUs. A later
+ * Caller must establish EFER.NXE and normal four-level paging before activation.
+ * VM backend must enforce that lifecycle before using these operations.
+ * No 32-bit physical/virtual address narrowing, huge pages or LA57.
+ */
+#define VM_PT64_PAGE_SIZE UINT64_C(4096)
+#define VM_PT64_ENTRIES 512u
+#define VM_PT64_PTE_P UINT64_C(0x001)
+#define VM_PT64_PTE_W UINT64_C(0x002)
+#define VM_PT64_PTE_U UINT64_C(0x004)
+#define VM_PT64_PTE_PWT UINT64_C(0x008)
+#define VM_PT64_PTE_PCD UINT64_C(0x010)
+#define VM_PT64_PTE_A UINT64_C(0x020)
+#define VM_PT64_PTE_D UINT64_C(0x040)
+#define VM_PT64_PTE_G UINT64_C(0x100)
+#define VM_PT64_PTE_NX (UINT64_C(1) << 63)
+
+enum vm_pt64_prot {
+    VM_PT64_WRITE = 1u,
+    VM_PT64_EXEC = 2u,
+    VM_PT64_USER = 4u,
+    VM_PT64_GLOBAL = 8u,
+    VM_PT64_NOCACHE = 16u,
+    VM_PT64_WRITETHROUGH = 32u
+};
+enum vm_pt64_status {
+    VM_PT64_OK = 0,
+    VM_PT64_INVALID,
+    VM_PT64_NOMEM,
+    VM_PT64_EXISTS,
+    VM_PT64_MISSING,
+    VM_PT64_CORRUPT
+};
+
+struct vm_pt64_page {
+    uint64_t phys;
+    uint64_t *words;
+};
+/* alloc returns zero only for a newly owned, unique page; resolve accepts
+ * only the allocator's owned TABLE frames (not mapped payload frames).
+ * release relinquishes a detached owned table. Allocator failure leaves
+ * its output and ownership unchanged. No callback may mutate the tree. The allocator must never return a payload frame.
+ */
+struct vm_pt64_ops {
+    int (*alloc)(void *, struct vm_pt64_page *);
+    uint64_t *(*resolve)(void *, uint64_t);
+    void (*release)(void *, const struct vm_pt64_page *);
+};
+struct vm_pt64 {
+    struct vm_pt64_page root;
+    struct vm_pt64_ops ops;
+    void *opaque;
+    uint64_t frame_mask;
+};
+struct vm_pt64_mapping {
+    uint64_t phys;
+    unsigned prot;
+};
+_Static_assert(VM_PT64_ENTRIES * sizeof(uint64_t) == VM_PT64_PAGE_SIZE,
+    "one AMD64 table per page");
+
+/* Bind an already owned, empty root; invalid initialization changes no
+ * state. Physical width is from CPUID (13..52; no encryption bits). */
+enum vm_pt64_status vm_pt64_init(struct vm_pt64 *, struct vm_pt64_page,
+    unsigned phys_bits, const struct vm_pt64_ops *, void *);
+/* Addresses are canonical/aligned; explicit W^X and no user global page.
+ * User leaves are lower-half only. Owned table frames cannot be payload
+ * mappings; the caller must authorize/retain the non-table data frames.
+ * Map never replaces; protect never changes a frame; unmap drops empty
+ * intermediate tables only after detaching them. On failure the tree
+ * and caller's output are unchanged. A successful map does not allocate
+ * or release the mapped data frame itself. */
+enum vm_pt64_status vm_pt64_map(struct vm_pt64 *, uint64_t va,
+    uint64_t phys, unsigned prot);
+enum vm_pt64_status vm_pt64_lookup(const struct vm_pt64 *, uint64_t va,
+    struct vm_pt64_mapping *);
+enum vm_pt64_status vm_pt64_protect(struct vm_pt64 *, uint64_t va, unsigned prot);
+enum vm_pt64_status vm_pt64_unmap(struct vm_pt64 *, uint64_t va,
+    struct vm_pt64_mapping *);
+#endif

@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+[ "$#" -eq 1 ] || { echo "usage: $0 STAGED_HEADERS" >&2; exit 2; }
+headers=$(cd "$1" && pwd -P)
+cd "$(dirname "$0")/.."; root=$PWD
+. "$root/releasetools/x86-native-archive-tools.sh"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+export LC_ALL=C
+x86_archive_mode
+x86_archive_check_input "$headers"
+if [ "$native_archive" = yes ]; then label='actual MINIX Clang'; else label='host-model GCC'; fi
+bits=64
+x86_archive_model
+path=minix/servers/vm/arch/x86_64
+inc="$headers/ELF64"
+x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
+    -nostdinc -I"$inc" -isystem "$builtin" -ffreestanding -fno-builtin \
+    -fno-pie -fno-pic -fno-stack-protector -std=gnu99 -O2 -Werror \
+    -Wformat -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes \
+    -c "$path/pt64_core.c" -o "$work/pt64.o"
+"${READELF:-readelf}" -h "$work/pt64.o" > "$work/elf"
+grep -Eq 'Class:[[:space:]]+ELF64' "$work/elf"
+grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
+grep -F 'Advanced Micro Devices X86-64' "$work/elf" >/dev/null
+"${NM:-nm}" -g --defined-only "$work/pt64.o" > "$work/raw-symbols"
+awk '{print $NF}' "$work/raw-symbols" > "$work/unsorted-symbols"
+sort "$work/unsorted-symbols" > "$work/symbols"
+printf '%s\n' vm_pt64_init vm_pt64_lookup vm_pt64_map vm_pt64_protect vm_pt64_unmap > "$work/expected-symbols"
+cmp "$work/expected-symbols" "$work/symbols"
+"${NM:-nm}" -u "$work/pt64.o" > "$work/undefined"
+[ ! -s "$work/undefined" ]
+echo "PASS: $label ELF64 actual VM four-level construction core, five public functions, no target execution"
+if [ "$native_archive" = no ]; then
+    "${CC:-cc}" -m64 -no-pie -I"$path" "$work/pt64.o" releasetools/test_amd64_vm_pt64.c -o "$work/client"
+    "$work/client" > "$work/host-log"
+    [ "$(grep -c '^PASS: ' "$work/host-log")" -eq 8 ]
+    cat "$work/host-log"
+fi
