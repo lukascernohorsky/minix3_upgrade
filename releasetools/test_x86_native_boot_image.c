@@ -177,7 +177,7 @@ int main(void)
     ph[2].p_memsz=32; ph[2].p_align=1;
     for(size_t i=0;i<5000;++i) file.data[0x123+i]=(unsigned char)(i%251+1);
     memset(file.data+8192,0x5c,64);
-    struct exec_info ex={0}; ex.hdr=(char *)file.data; ex.hdr_len=4096;
+    struct exec_info ex = { .hdr = NULL }; ex.hdr=(char *)file.data; ex.hdr_len=4096;
     ex.filesize=sizeof file.data; ex.stack_size=8192; ex.stack_high=STACK;
     const struct pt64_vm_boot_image sentinel={11,12,13,14,15};
     struct pt64_vm_boot_image image=sentinel;
@@ -282,7 +282,7 @@ int main(void)
     CHECK(unchanged());
     allocs=reads=finishes=releases=0;
     const struct pt64_vm_boot_module_ops module_ops={payload_alloc,end_write,release,read_module};
-    struct boot_image module={0};
+    struct boot_image module = { .proc_nr = 0 };
     strcpy(module.proc_name,"rs"); module.start_addr=MODULE_BASE;
     module.len=sizeof file.data;
     service=service_sentinel;

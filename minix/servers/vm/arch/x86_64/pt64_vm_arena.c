@@ -102,7 +102,7 @@ pt64_vm_arena_create(struct pt64_vm_arena *a, uint64_t base,
     int r = pt64_vm_prepare(&a->pt, root, phys_bits, &ops, a);
     if (r != OK) {
         arena_release(a, &root);
-        *a = (struct pt64_vm_arena){0};
+        *a = (struct pt64_vm_arena){ .count = 0 };
         return r;
     }
     /* Reject every frame of this reservation as a payload, including
@@ -126,6 +126,6 @@ pt64_vm_arena_destroy_empty(struct pt64_vm_arena *a)
     arena_release(a, &root);
     /* Caller can now release the complete original reservation. Empty
      * root only: payload frames must already have been detached/released. */
-    *a = (struct pt64_vm_arena){0};
+    *a = (struct pt64_vm_arena){ .count = 0 };
     return OK;
 }

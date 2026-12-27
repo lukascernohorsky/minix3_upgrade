@@ -36,7 +36,7 @@ for bits in 32 64; do
         count=$((count+1))
     done
     test "$count" = 25
-    compile -O2 -Wall -Wextra -Wconversion -Wshadow -Wstrict-prototypes \
+    compile -O2 -Wall -Wextra -Wmissing-field-initializers -Wconversion -Wshadow -Wstrict-prototypes \
         -c releasetools/test_vm_boot_module_source.c -o "$work/source.$bits.o"
     "${READELF:-readelf}" -h "$work/source.$bits.o" > "$work/elf"
     grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
@@ -44,7 +44,7 @@ for bits in 32 64; do
     echo "PASS: $label ELF$bits actual VM boot module source bounds; compile-only"
     echo "PASS: $label ELF$bits all 25 actual common VM service objects; no full VM link or execution"
     compile -ffunction-sections -fdata-sections -O2 -c "$vm/alloc.c" -o "$work/bitmap.$bits.o"
-    compile -ffunction-sections -fdata-sections -O2 \
+    compile -ffunction-sections -fdata-sections -O2 -Wall -Wextra -Wmissing-field-initializers \
         -c releasetools/test_x86_vm_physical_allocator.c -o "$work/bitmap-client.$bits.o"
     if [ "$native_archive" = no ]; then
         case "$bits" in 32) bitmap_emu=elf_i386;; 64) bitmap_emu=elf_x86_64;; esac
@@ -128,11 +128,11 @@ fi
 # Host-only mapper fixtures model private aliases; the bitmap is actual VM
 # alloc.c, not a second allocator. Native lane still checks exact ELF64 objects.
 for unit in pt64_core pt64_vm_range pt64_vm_arena pt64_vm_reservation; do
-    compile -ffunction-sections -fdata-sections -O2 \
+    compile -ffunction-sections -fdata-sections -O2 -Wall -Wextra -Wmissing-field-initializers \
         -c "$vm/arch/$arch/$unit.c" -o "$work/$unit.o"
 done
 compile -ffunction-sections -fdata-sections -O2 -c "$vm/alloc.c" -o "$work/physical-alloc.o"
-compile -ffunction-sections -fdata-sections -O2 \
+compile -ffunction-sections -fdata-sections -O2 -Wall -Wextra -Wmissing-field-initializers \
     -c releasetools/test_x86_native_vm_reservation.c -o "$work/reservation-client.o"
 "${READELF:-readelf}" -h "$work/pt64_vm_reservation.o" > "$work/elf"
 grep -Eq 'Class:[[:space:]]+ELF64' "$work/elf"

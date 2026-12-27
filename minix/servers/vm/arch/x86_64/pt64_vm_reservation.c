@@ -31,7 +31,7 @@ pt64_vm_reservation_release(struct pt64_vm_reservation *r)
         r->mapped = 0;
     }
     free_mem(r->first, (phys_clicks)r->pages);
-    *r = (struct pt64_vm_reservation){0};
+    *r = (struct pt64_vm_reservation){ .pages = 0 };
     return OK;
 }
 

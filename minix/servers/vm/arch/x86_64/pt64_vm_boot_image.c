@@ -117,7 +117,7 @@ load_boot_image(pt_t *pt, const struct exec_info *execi,
     r = check_span(pt, plan->stack_low, plan->stack_high, &count, capacity);
     if (r != OK) return r;
 
-    struct boot_frame frame = {0};
+    struct boot_frame frame = { .size = 0 };
     vir_bytes psaddr = 0;
     if (sp_out) {
         r = minix_stack_build_at(argv, envp, plan->stack_low,
@@ -235,7 +235,7 @@ pt64_vm_load_boot_module(pt_t *pt, const struct boot_image *module,
         !capacity || capacity > PT64_VM_BOOT_MAX_PAGES ||
         !module->proc_name[0] ||
         !memchr(module->proc_name, 0, sizeof(module->proc_name))) return EINVAL;
-    struct exec_info ex = {0};
+    struct exec_info ex = { .hdr = NULL };
     int r = vm_boot_module_file_size(module, &ex.filesize);
     if (r != OK) return r;
     r = vm_boot_module_header_bytes(module, header_capacity, &ex.hdr_len);

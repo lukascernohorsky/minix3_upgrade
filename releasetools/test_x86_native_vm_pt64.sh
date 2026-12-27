@@ -17,7 +17,7 @@ path=minix/servers/vm/arch/x86_64
 inc="$headers/ELF64"
 x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
     -nostdinc -I"$inc" -isystem "$builtin" -ffreestanding -fno-builtin \
-    -fno-pie -fno-pic -fno-stack-protector -std=gnu99 -O2 -Werror \
+    -fno-pie -fno-pic -fno-stack-protector -std=gnu99 -O2 -Wall -Wextra -Wmissing-field-initializers -Werror \
     -Wformat -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes \
     -c "$path/pt64_core.c" -o "$work/pt64.o"
 "${READELF:-readelf}" -h "$work/pt64.o" > "$work/elf"
@@ -43,7 +43,7 @@ compile_adapter()
     x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
         -nostdinc -I"$inc" -isystem "$builtin" -Iminix/servers/vm -I"$path" \
         -ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector \
-        -std=gnu99 -O2 -Werror -Wformat -Wconversion -Wshadow \
+        -std=gnu99 -O2 -Wall -Wextra -Wmissing-field-initializers -Werror -Wformat -Wconversion -Wshadow \
         -Wstrict-prototypes -Wmissing-prototypes "$@"
 }
 compile_adapter -c "$path/pt64_vm_range.c" -o "$work/adapter.o"

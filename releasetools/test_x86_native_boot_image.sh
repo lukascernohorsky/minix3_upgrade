@@ -20,7 +20,7 @@ compile()
     x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
         -nostdinc -I"$inc" -isystem "$builtin" -Iminix/servers/vm -I"$path" \
         -ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector \
-        -std=gnu99 -O2 -Werror -Wformat -Wconversion -Wshadow \
+        -std=gnu99 -O2 -Wall -Wextra -Wmissing-field-initializers -Werror -Wformat -Wconversion -Wshadow \
         -Wstrict-prototypes -Wmissing-prototypes "$@"
 }
 for src in pt64_core pt64_vm_range pt64_vm_boot_image pt64_vm_arena; do

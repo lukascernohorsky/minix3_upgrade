@@ -64,9 +64,7 @@ int main(void);
 int
 main(void)
 {
-    struct memory memory[NR_MEMS] = {{0}};
-    memory[0].base = 128;
-    memory[0].size = 2*N;
+    struct memory memory[NR_MEMS] = { [0] = { .base = 128, .size = 2*N } };
     mem_init(memory);
     const struct pt64_vm_reservation_ops ops = {map, unmap};
 #define CREATE(n) pt64_vm_reservation_create(&reservation, (n), 48, used, N, &ops, NULL)

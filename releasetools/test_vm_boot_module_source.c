@@ -6,12 +6,10 @@ int main(void);
 int main(void)
 {
     const phys_bytes max=(phys_bytes)-1;
-    struct boot_image module={0};
+    struct boot_image module = { .start_addr = 123, .len = 99 };
     phys_bytes address=19;
     size_t hdr=19;
     off_t size=19;
-    module.start_addr=123;
-    module.len=99;
     CHECK(vm_boot_module_range(&module,0,99,&address)==0 && address==123);
     CHECK(vm_boot_module_range(&module,90,9,&address)==0 && address==213);
     CHECK(vm_boot_module_range(&module,99,0,&address)==0 && address==222);
