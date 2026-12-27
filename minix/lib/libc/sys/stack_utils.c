@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <sys/exec_elf.h>
 #include <sys/exec.h>
 
@@ -124,7 +125,11 @@ void minix_stack_params(const char *path, char * const *argv, char * const *envp
 /*****************************************************************************
  * Generate a stack in the buffer frame, ready to be used.                   *
  *****************************************************************************/
+#if defined(__x86_64__)
+static void stack_fill_at(vir_bytes top, int argc, char * const *argv,
+#else
 void minix_stack_fill(const char *path, int argc, char * const *argv,
+#endif
 	int envc, char * const *envp, size_t stack_size, char *frame,
 	minix_stack_ptr_t *vsp, struct ps_strings **psp)
 {
@@ -138,7 +143,11 @@ void minix_stack_fill(const char *path, int argc, char * const *argv,
 	size_t const min_size = STACK_MIN_SZ;
 
 	/* Virtual address of the stack pointer, in new memory space. */
+#if defined(__x86_64__)
+	*vsp = top - stack_size;
+#else
 	*vsp = minix_get_user_sp() - stack_size;
+#endif
 
 	/* RS and static exec do not populate the reserved ELF auxiliary
 	 * vectors.  AT_NULL is zero: clear the complete frame so crt0 sees
@@ -188,3 +197,65 @@ void minix_stack_fill(const char *path, int argc, char * const *argv,
 #endif
 	(*psp)->ps_nenvstr = envc;
 }
+
+#if defined(__x86_64__)
+void
+minix_stack_fill(const char *path, int argc, char * const *argv,
+    int envc, char * const *envp, size_t stack_size, char *frame,
+    minix_stack_ptr_t *vsp, struct ps_strings **psp)
+{
+    (void)path;
+    stack_fill_at(minix_get_user_sp(), argc, argv, envc, envp,
+        stack_size, frame, vsp, psp);
+}
+
+/* Measure trusted, NULL-terminated vectors without reading strings past
+ * the available frame budget. The builder uses the same layout as execve. */
+static int
+stack_vector_budget(char * const *vec, size_t *bytes, size_t limit,
+    int *count)
+{
+    for (; vec && *vec; ++vec) {
+        if (*count == INT_MAX || limit - *bytes <= sizeof(char *))
+            return E2BIG;
+        size_t remain = limit - *bytes - sizeof(char *);
+        size_t n = 0;
+        while (n < remain && (*vec)[n] != '\0') ++n;
+        if (n == remain) return E2BIG;
+        *bytes += sizeof(char *) + n + 1;
+        ++*count;
+    }
+    return 0;
+}
+
+int
+minix_stack_build_at(char * const *argv, char * const *envp,
+    vir_bytes low, vir_bytes top, char *frame, size_t capacity,
+    minix_stack_ptr_t *vsp, size_t *size, vir_bytes *psaddr)
+{
+    if (!argv || !argv[0] || !frame || !vsp || !size || !psaddr ||
+        ((uintptr_t)frame & (STACK_FRAME_ALIGN - 1)) ||
+        low >= top || top > (UINT64_C(1) << 47) ||
+        (top & (STACK_FRAME_ALIGN - 1)))
+        return EINVAL;
+    size_t limit = capacity;
+    if (top - low < limit) limit = top - low;
+    limit &= ~(STACK_FRAME_ALIGN - 1);
+    /* Keep signed argc+envc and all layout offsets representable. */
+    if (limit > INT_MAX) limit = INT_MAX & ~(STACK_FRAME_ALIGN - 1);
+    size_t bytes = STACK_MIN_SZ;
+    int argc = 0, envc = 0;
+    if (limit < bytes ||
+        stack_vector_budget(argv, &bytes, limit, &argc) != 0 ||
+        stack_vector_budget(envp, &bytes, limit, &envc) != 0)
+        return E2BIG;
+    bytes = (bytes + STACK_FRAME_ALIGN - 1) & ~(STACK_FRAME_ALIGN - 1);
+    minix_stack_ptr_t sp;
+    struct ps_strings *ps;
+    stack_fill_at(top, argc, argv, envc, envp, bytes, frame, &sp, &ps);
+    *vsp = sp;
+    *size = bytes;
+    *psaddr = sp + (vir_bytes)((char *)ps - frame);
+    return 0;
+}
+#endif

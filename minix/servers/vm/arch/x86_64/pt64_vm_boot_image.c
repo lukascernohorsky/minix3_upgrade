@@ -1,5 +1,6 @@
 #include "pt64_vm_boot_image.h"
 #include <sys/mman.h>
+#include <lib.h>
 
 /* Ensure the whole eager load can fit before touching a single frame.
  * Missing paths are admitted; existing leaves or inconsistent owned
@@ -38,10 +39,16 @@ rollback(pt_t *pt, const struct pt64_vm_boot_ops *ops, void *ctx,
     return OK;
 }
 
+struct boot_frame {
+    const char *bytes;
+    size_t size;
+    vir_bytes sp;
+};
+
 static int
 populate(pt_t *pt, const struct pt64_vm_boot_ops *ops, void *ctx,
     const struct libexec_native_segment *seg, unsigned prot,
-    struct pt64_vm_boot_page *pages, size_t *used)
+    const struct boot_frame *frame, struct pt64_vm_boot_page *pages, size_t *used)
 {
     for (vir_bytes va = seg->base; va < seg->end; va += VM_PT64_PAGE_SIZE) {
         phys_bytes phys;
@@ -61,6 +68,13 @@ populate(pt_t *pt, const struct pt64_vm_boot_ops *ops, void *ctx,
         if (to > from)
             result = ops->read(ctx, seg->file_offset + (off_t)(from - seg->start),
                 alias + (from - va), to - from);
+        if (frame) {
+            vir_bytes first = va > frame->sp ? va : frame->sp;
+            vir_bytes last = frame->sp + frame->size;
+            if (page_end < last) last = page_end;
+            for (vir_bytes p = first; p < last; ++p)
+                alias[p - va] = (unsigned char)frame->bytes[p - frame->sp];
+        }
         /* Remove the writable alias even on a failed read. No target
          * mapping exists yet, in particular no writable+executable leaf. */
         ops->end_write(ctx, phys, alias);
@@ -78,11 +92,13 @@ populate(pt_t *pt, const struct pt64_vm_boot_ops *ops, void *ctx,
     return OK;
 }
 
-int
-pt64_vm_load_boot_image(pt_t *pt, const struct exec_info *execi,
+static int
+load_boot_image(pt_t *pt, const struct exec_info *execi,
     const struct pt64_vm_boot_ops *ops, void *ctx,
     struct libexec_native_image_plan *plan, struct pt64_vm_boot_page *pages,
-    size_t capacity, struct pt64_vm_boot_image *image)
+    size_t capacity, char * const *argv, char * const *envp,
+    char *scratch, size_t scratch_capacity,
+    struct pt64_vm_boot_image *image, vir_bytes *sp_out, vir_bytes *ps_out)
 {
     if (!pt || pt->state != PT64_VM_INACTIVE) return EBUSY;
     if (!execi || !ops || !ops->alloc || !ops->end_write || !ops->release ||
@@ -99,13 +115,23 @@ pt64_vm_load_boot_image(pt_t *pt, const struct exec_info *execi,
     r = check_span(pt, plan->stack_low, plan->stack_high, &count, capacity);
     if (r != OK) return r;
 
+    struct boot_frame frame = {0};
+    vir_bytes psaddr = 0;
+    if (sp_out) {
+        r = minix_stack_build_at(argv, envp, plan->stack_low,
+            plan->stack_high, scratch, scratch_capacity, &frame.sp,
+            &frame.size, &psaddr);
+        /* libc reports positive errno; system services use negative errno. */
+        if (r != 0) return -r;
+        frame.bytes = scratch;
+    }
     size_t used = 0;
     for (size_t i = 0; i < plan->count; ++i) {
         const struct libexec_native_segment *seg = &plan->segment[i];
         unsigned prot = VM_PT64_USER;
         if (seg->prot & PROT_WRITE) prot |= VM_PT64_WRITE;
         if (seg->prot & PROT_EXEC) prot |= VM_PT64_EXEC;
-        r = populate(pt, ops, ctx, seg, prot, pages, &used);
+        r = populate(pt, ops, ctx, seg, prot, NULL, pages, &used);
         if (r != OK) goto fail;
     }
     const struct libexec_native_segment stack = {
@@ -113,12 +139,42 @@ pt64_vm_load_boot_image(pt_t *pt, const struct exec_info *execi,
         PROT_READ | PROT_WRITE
     };
     r = populate(pt, ops, ctx, &stack, VM_PT64_USER | VM_PT64_WRITE,
-        pages, &used);
+        sp_out ? &frame : NULL, pages, &used);
     if (r != OK) goto fail;
     *image = (struct pt64_vm_boot_image){plan->pc, plan->load_base,
         plan->stack_low, plan->stack_high, used};
+    if (sp_out) {
+        *sp_out = frame.sp;
+        *ps_out = psaddr;
+    }
     return OK;
 fail:
     if (rollback(pt, ops, ctx, pages, used) != OK) return EFAULT;
+    return r;
+}
+
+int
+pt64_vm_load_boot_image(pt_t *pt, const struct exec_info *execi,
+    const struct pt64_vm_boot_ops *ops, void *ctx,
+    struct libexec_native_image_plan *plan, struct pt64_vm_boot_page *pages,
+    size_t capacity, struct pt64_vm_boot_image *image)
+{
+    return load_boot_image(pt, execi, ops, ctx, plan, pages, capacity,
+        NULL, NULL, NULL, 0, image, NULL, NULL);
+}
+
+int
+pt64_vm_load_boot_service(pt_t *pt, const struct exec_info *execi,
+    const struct pt64_vm_boot_ops *ops, void *ctx,
+    struct libexec_native_image_plan *plan, struct pt64_vm_boot_page *pages,
+    size_t capacity, char * const *argv, char * const *envp,
+    char *scratch, size_t scratch_capacity, struct pt64_vm_boot_service *service)
+{
+    if (!service) return EINVAL;
+    struct pt64_vm_boot_service next;
+    int r = load_boot_image(pt, execi, ops, ctx, plan, pages, capacity,
+        argv, envp, scratch, scratch_capacity, &next.image, &next.sp,
+        &next.ps_strings);
+    if (r == OK) *service = next;
     return r;
 }

@@ -71,5 +71,27 @@ int main(void)
     if (r) return r;
     r=one_case(argv,empty,3,0);
     if (r) return r;
-    return one_case(empty,empty,0,0);
+    r=one_case(empty,empty,0,0);
+    if (r) return r;
+#if defined(__x86_64__)
+    const vir_bytes top=UINT64_C(0x700012340000);
+    minix_stack_ptr_t sp=17;
+    vir_bytes ps=19;
+    size_t size=23;
+    memset(frame,0x5a,sizeof frame);
+    CHECK(minix_stack_build_at(argv,env,top-4096,top,frame,16,&sp,&size,&ps)==E2BIG);
+    CHECK(sp==17 && size==23 && ps==19 && frame[0]==0x5a);
+    CHECK(minix_stack_build_at(empty,env,top-4096,top,frame,sizeof frame,&sp,&size,&ps)==EINVAL);
+    CHECK(minix_stack_build_at(argv,env,top-4096,top+1,frame,sizeof frame,&sp,&size,&ps)==EINVAL);
+    CHECK(minix_stack_build_at(argv,env,top-4096,UINT64_C(0x800000000010),frame,sizeof frame,&sp,&size,&ps)==EINVAL);
+    CHECK(minix_stack_build_at(argv,env,top-16,top,frame,sizeof frame,&sp,&size,&ps)==E2BIG);
+    CHECK(sp==17 && size==23 && ps==19 && frame[0]==0x5a);
+    CHECK(minix_stack_build_at(argv,NULL,top-4096,top,frame,sizeof frame,&sp,&size,&ps)==0);
+    CHECK(sp==top-size && !(sp&15) && ps>=sp && ps+sizeof(struct ps_strings)<=top);
+    CHECK(((uintptr_t *)frame)[0]==3 && ((uintptr_t *)frame)[4]==0 && ((uintptr_t *)frame)[5]==0);
+    const size_t exact=size;
+    CHECK(minix_stack_build_at(argv,NULL,top-exact,top,frame,exact,&sp,&size,&ps)==0 && size==exact);
+    CHECK(minix_stack_build_at(argv,NULL,top-exact,top,frame,exact-1,&sp,&size,&ps)==E2BIG);
+#endif
+    return 0;
 }

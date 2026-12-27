@@ -1708,5 +1708,26 @@ Skutečný host test propojuje produkční parser, loader i čtyřúrovňové j�
 mapování, ověřuje vysoké adresy, přesný obsah a práva RX/RO/RW/NX, nulový
 zásobník, zachování map jádra, chybu čtení, nedostatek stránek a tabulek,
 rollback a odmítnutí zapečetěného stromu. Ověření obou variant IPC.
-Nadále chybí zapojení nativního alokátoru, vazba VMCTL, naplnění zásobníku
+Nadále chybí zapojení nativního alokátoru, vazba VMCTL
 a aktivace služby; nejde o úplný boot ani funkční nativní VM službu.
+
+### Počáteční zásobník nativní služby
+
+Nativní VM nyní prostřednictvím `pt64_vm_load_boot_service` připravuje
+statický startovní rámec pomocí stejného kódu libc jako execve. Explicitní
+vrchol zásobníku nového procesu nahrazuje odvození z adresního prostoru
+volajícího. Rozměr rámce je ověřen vůči pracovní paměti i skutečnému rozsahu
+zásobníku; zůstává 16bajtové zarovnání, nativní argc/argv/envp, ps_strings
+a nulové rezervované pomocné vektory/jméno. Libc vrací kladné errno, VM jej
+převádí na zápornou konvenci systémové služby. Historický i386 zásobník
+a optimalizovaný kód zůstávají beze změny.
+
+Loader kopíruje průnik rámce s každou stránkou před ukončením zapisovatelného
+aliasu a následným mapováním uživatelské stránky RW/NX. PC, SP, adresa
+ps_strings a metadata obrazu se zveřejní pouze po úspěšném načtení.
+Původní varianta s nulovým zásobníkem zůstává pro izolované testy obrazu.
+Host test ověřuje rámec přes dvě stránky nad hranicí 4 GiB, nezávisle
+dekóduje namapovaná argv/envp a ps_strings, kontroluje nulové okraje,
+explicitní vrchol, kapacitu a rollback při pozdním selhání alokace.
+Skutečné spuštění služby a úplný boot AMD64 zatím vyžadují propojení
+s nativním procesem, VM a jádrem.

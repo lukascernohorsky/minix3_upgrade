@@ -1813,5 +1813,28 @@ existing supervisor mappings, alias lifetime and exact page bytes. It checks
 conflicts, capacity, malformed ELF, data-read failure, payload and table
 allocation failure, complete rollback and sealed-tree refusal. Both IPC
 profiles exercise the same implementation. Full native allocator integration,
-VMCTL binding, stack population and service activation remain necessary;
+VMCTL binding and service activation remain necessary;
 this isolated inactive loader is not a native boot or complete VM service.
+
+### Initial native service stack
+
+The native VM also selects the ordinary static startup frame through
+`pt64_vm_load_boot_service`: libc's shared stack filler takes an explicit
+new-process stack top instead of deriving it from the caller's address
+space. The checked entry point bounds the frame against scratch capacity
+and the actual mapped stack range, aligns it to 16 bytes, retains native
+pointer-width argc, argv/envp and ps_strings, and zeroes the unused
+auxiliary/name slots for static startup. It reports positive libc errno;
+VM translates this to its negative system-service errno convention.
+No changes to the historical i386 stack layout or optimized code.
+
+The loader copies precisely the frame/page intersections before removing
+each temporary writable alias and installing user RW/NX stack pages. PC,
+SP and ps_strings addresses are published together with the image metadata
+only after successful loading. The previous zero-stack entry remains
+available for isolated image construction. The host fixture exercises a
+frame crossing two pages at a virtual address above 4 GiB, independently
+decodes argv/envp and ps_strings from mapped bytes, checks exact zero
+padding and no use of the caller's stack top, and verifies scratch bounds
+and late allocation rollback. A full native VM/kernel process binding,
+actual service entry, and complete AMD64 release still require qualification.

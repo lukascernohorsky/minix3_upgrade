@@ -30,6 +30,9 @@ x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
     -nostdinc -I"$inc" -isystem "$builtin" -Iminix -Ilib/libc/include \
     -ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector \
     -std=gnu99 -O2 -Werror -Wformat -c minix/lib/libexec/exec_elf.c -o "$work/exec_elf.o"
+x86_archive_compile -D__NetBSD__ -D_MINIX -nostdinc -I"$inc" -isystem "$builtin" -Ilib/libc/include \
+    -ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector \
+    -std=gnu99 -O2 -Werror -Wformat -c minix/lib/libc/sys/stack_utils.c -o "$work/stack_utils.o"
 compile -c releasetools/test_x86_native_boot_image.c -o "$work/client.o"
 "${READELF:-readelf}" -h "$work/pt64_vm_boot_image.o" > "$work/elf"
 grep -Eq 'Class:[[:space:]]+ELF64' "$work/elf"
@@ -37,16 +40,18 @@ grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
 grep -F 'Advanced Micro Devices X86-64' "$work/elf" >/dev/null
 "${NM:-nm}" -g --defined-only "$work/pt64_vm_boot_image.o" > "$work/symbols"
 awk '{print $NF}' "$work/symbols" > "$work/names"
-printf '%s\n' pt64_vm_load_boot_image > "$work/expected"
+printf '%s\n' pt64_vm_load_boot_image pt64_vm_load_boot_service > "$work/expected"
 cmp "$work/expected" "$work/names"
 if [ "$native_archive" = yes ]; then emu=$emulation; else emu=elf_x86_64; fi
 "$target_ld" -m "$emu" -r "$work/pt64_vm_boot_image.o" "$work/pt64_core.o" \
-    "$work/pt64_vm_range.o" "$work/exec_elf.o" "$work/client.o" -o "$work/joined.o"
+    "$work/pt64_vm_range.o" "$work/exec_elf.o" "$work/stack_utils.o" "$work/client.o" -o "$work/joined.o"
 "${NM:-nm}" -u "$work/joined.o" > "$work/imports"
-if grep -E ' (pt64_vm_|vm_pt64_|libexec_native_)' "$work/imports"; then exit 1; fi
+if grep -E ' (pt64_vm_|vm_pt64_|libexec_native_|minix_stack_)' "$work/imports"; then exit 1; fi
 echo "PASS: $label ELF64 actual native boot-image allocator/loader and VM core linked; no target execution"
+echo "PASS: $label ELF64 actual native boot-service and shared stack ABI linked; no target execution"
 if [ "$native_archive" = no ]; then
     "${CC:-cc}" -m64 -no-pie "$work/joined.o" -o "$work/client"
     "$work/client"
     echo 'PASS: actual host-ABI native eager boot image, independent RX/RO/RW/NX payload and zero stack, rollback and sealed lifecycle'
+    echo "PASS: actual host-ABI service stack across two pages, argc/argv/envp, ps_strings, explicit top and failure rollback"
 fi

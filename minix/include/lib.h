@@ -39,6 +39,14 @@ void minix_stack_params(const char *path, char * const *argv,
 void minix_stack_fill(const char *path, int argc, char * const *argv,
 	int envc, char * const *envp, size_t stack_size, char *frame,
 	minix_stack_ptr_t *vsp, struct ps_strings **psp);
+#if defined(__x86_64__)
+/* Build a bounded initial frame for an explicit new process stack top.
+ * Inputs and aligned scratch are caller-owned, disjoint and immutable
+ * for this call. Returns zero or positive libc errno; results only on success. */
+int minix_stack_build_at(char * const *argv, char * const *envp,
+    vir_bytes low, vir_bytes top, char *frame, size_t capacity,
+    minix_stack_ptr_t *vsp, size_t *size, vir_bytes *psaddr);
+#endif
 
 int __execve(const char *_path, char *const _argv[], char *const
 	_envp[], int _nargs, int _nenvps);

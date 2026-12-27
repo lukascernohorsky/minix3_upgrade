@@ -41,4 +41,17 @@ int pt64_vm_load_boot_image(pt_t *, const struct exec_info *,
     const struct pt64_vm_boot_ops *, void *,
     struct libexec_native_image_plan *, struct pt64_vm_boot_page *, size_t,
     struct pt64_vm_boot_image *);
+struct pt64_vm_boot_service {
+    struct pt64_vm_boot_image image;
+    vir_bytes sp, ps_strings;
+};
+/* Static service start frame with the same ABI as libc execve. Caller
+ * supplies disjoint, aligned scratch and trusted NULL-terminated vectors.
+ * Stack bytes are copied into owned frames before their RW/NX leaves
+ * exist. No publication or process activation; unchanged result on error. */
+int pt64_vm_load_boot_service(pt_t *, const struct exec_info *,
+    const struct pt64_vm_boot_ops *, void *,
+    struct libexec_native_image_plan *, struct pt64_vm_boot_page *, size_t,
+    char * const *, char * const *, char *, size_t,
+    struct pt64_vm_boot_service *);
 #endif

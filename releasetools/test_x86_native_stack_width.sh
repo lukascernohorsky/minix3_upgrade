@@ -35,7 +35,7 @@ if [ "$native_archive" = no ]; then
     echo 'PASS: host-ABI ELF64 actual high stack, argc/argv/envp, ps_strings, aux area and 16-byte alignment'
     for mutant in narrow argc; do
         case "$mutant" in
-            narrow) sed 's/*vsp = minix_get_user_sp() - stack_size;/*vsp = (uint32_t)(minix_get_user_sp() - stack_size);/' minix/lib/libc/sys/stack_utils.c > "$work/$mutant.c";;
+            narrow) sed 's/*vsp = top - stack_size;/*vsp = (uint32_t)(top - stack_size);/' minix/lib/libc/sys/stack_utils.c > "$work/$mutant.c";;
             argc) sed 's/*vsp + STACK_ARGC_BYTES/*vsp + sizeof(int)/' minix/lib/libc/sys/stack_utils.c > "$work/$mutant.c";;
         esac
         cmp -s "$work/$mutant.c" minix/lib/libc/sys/stack_utils.c && exit 1

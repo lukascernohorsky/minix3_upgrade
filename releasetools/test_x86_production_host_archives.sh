@@ -291,7 +291,9 @@ for prefix in '' 'IPC120: '; do
     test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM logical range adapter linked to four-level core; no target execution" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual VM activation preparation and physical root publication" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual native boot-image allocator/loader and VM core linked; no target execution" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual native boot-service and shared stack ABI linked; no target execution" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: actual host-ABI native eager boot image, independent RX/RO/RW/NX payload and zero stack, rollback and sealed lifecycle" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: actual host-ABI service stack across two pages, argc/argv/envp, ps_strings, explicit top and failure rollback" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: actual native VM activation rejects missing roles, wrong frames, COW write and overlapping spans; seals only complete exact mappings" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual kernel boot memory planner and kinfo publication objects" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: host-model GCC ELF64 actual kernel native CR3 selection object and closed client" "$log")" -eq 1

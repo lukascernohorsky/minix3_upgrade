@@ -4,6 +4,9 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <lib.h>
+#include <sys/exec.h>
+#include <sys/exec_elf.h>
 
 #define CHECK(e) do { if (!(e)) { return __LINE__; } } while (0)
 #define NT 32u
@@ -21,6 +24,10 @@ static unsigned owned[NT], was_owned[NT], used[NP], writable[NP];
 static unsigned allocs, reads, finishes, releases, bad, fail_read, fail_alloc;
 static unsigned table_allocs, fail_table;
 static pt_t pt;
+static _Alignas(16) char stack_frame[8192], actual_frame[8192];
+static char long_arg[4501];
+static unsigned user_sp_calls;
+vir_bytes minix_get_user_sp(void) { ++user_sp_calls; return UINT64_C(0x700000000000); }
 static struct libexec_native_image_plan plan, failed_plan;
 static struct pt64_vm_boot_page pages[NP];
 static union { Elf_Ehdr alignment; unsigned char data[16384]; } file;
@@ -196,6 +203,53 @@ int main(void)
     }
     CHECK(vm_pt64_lookup(&pt.pt_tree,UINT64_C(0xffff800000001000),&before)==VM_PT64_OK && before.phys==UINT64_C(0x700000000));
     CHECK(LOAD(NP)==EEXIST && allocs==7 && image.page_count==7);
-    CHECK(pt64_vm_seal(&pt)==OK && LOAD(NP)==EBUSY && allocs==7);
+    /* Detach the successful legacy zero-stack image; test actual
+     * native startup bytes in a fresh inactive tree. */
+    for (size_t i=image.page_count;i;--i) {
+        CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
+        release(NULL,pages[i-1].phys);
+    }
+    CHECK(unchanged());
+    allocs=reads=finishes=releases=0;
+    memset(long_arg,'q',sizeof long_arg-1);
+    char *argv[]={"vm",long_arg,"boot",NULL};
+    char *envp[]={"MODE=boot",NULL};
+    const struct pt64_vm_boot_service service_sentinel={ {1,2,3,4,5},6,7 };
+    struct pt64_vm_boot_service service=service_sentinel;
+#define SAME_SERVICE (memcmp(&service,&service_sentinel,sizeof service)==0)
+#define SERVICE(cap) pt64_vm_load_boot_service(&pt,&ex,&ops,NULL,&plan,pages,NP,argv,envp,stack_frame,(cap),&service)
+    CHECK(SERVICE(4096)==E2BIG && !allocs && SAME_SERVICE && unchanged());
+    CHECK(pt64_vm_load_boot_service(&pt,&ex,&ops,NULL,&plan,pages,NP,argv,envp,stack_frame+1,sizeof stack_frame-1,&service)==EINVAL && !allocs && SAME_SERVICE && unchanged());
+    fail_alloc=7;
+    CHECK(SERVICE(sizeof stack_frame)==ENOMEM && allocs==7 && finishes==6 && releases==6 && SAME_SERVICE && unchanged());
+    allocs=reads=finishes=releases=fail_alloc=0;
+    CHECK(SERVICE(sizeof stack_frame)==OK && !bad && !user_sp_calls &&
+        service.image.pc==eh->e_entry && service.image.page_count==7 &&
+        service.sp>STACK-8192 && service.sp<STACK-4096 && !(service.sp&15) &&
+        service.ps_strings>=service.sp && service.ps_strings+sizeof(struct ps_strings)<=STACK &&
+        allocs==7 && finishes==7 && reads==3);
+    for (size_t i=0;i<service.image.page_count;++i) {
+        const struct pt64_vm_boot_page *p=&pages[i];
+        if(p->va<STACK-8192 || p->va>=STACK) continue;
+        CHECK(p->prot==(VM_PT64_USER|VM_PT64_WRITE));
+        memcpy(actual_frame+(p->va-(STACK-8192)),payload[index_of(p->phys)],4096);
+    }
+    const size_t start=service.sp-(STACK-8192);
+    const size_t frame_size=STACK-service.sp;
+    for (size_t i=0;i<start;++i) CHECK(actual_frame[i]==0);
+    CHECK(!memcmp(actual_frame+start,stack_frame,frame_size));
+    const uintptr_t *words=(const void *)(actual_frame+start);
+    CHECK(words[0]==3 && !words[4] && !words[6]);
+    const size_t strings_begin=7*sizeof(uintptr_t)+PMEF_AUXVECTORS*sizeof(AuxInfo)+PMEF_EXECNAMELEN1;
+    for (size_t i=7*sizeof(uintptr_t);i<strings_begin;++i) CHECK(actual_frame[start+i]==0);
+    for (size_t i=0;i<3;++i) {
+        CHECK(words[i+1]>=service.sp+strings_begin && words[i+1]<STACK);
+        CHECK(!strcmp(actual_frame+(words[i+1]-(STACK-8192)),argv[i]));
+    }
+    CHECK(words[5]>=service.sp+strings_begin && words[5]<STACK && !strcmp(actual_frame+(words[5]-(STACK-8192)),envp[0]));
+    const struct ps_strings *ps=(const void *)(actual_frame+(service.ps_strings-(STACK-8192)));
+    CHECK((uintptr_t)ps->ps_argvstr==service.sp+8 && ps->ps_nargvstr==3 &&
+        (uintptr_t)ps->ps_envstr==service.sp+40 && ps->ps_nenvstr==1);
+    CHECK(pt64_vm_seal(&pt)==OK && LOAD(NP)==EBUSY && SERVICE(sizeof stack_frame)==EBUSY && allocs==7);
     return 0;
 }
