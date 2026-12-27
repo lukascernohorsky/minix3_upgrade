@@ -341,7 +341,7 @@ static void exec_bootproc(struct vmproc *vmp, struct boot_image *ip)
 	char overflow = 0;	/* No overflow yet. */
 	struct ps_strings *psp;
 
-	int vsp = 0;	/* (virtual) Stack pointer in new address space. */
+	minix_stack_ptr_t vsp = 0;	/* (virtual) Stack pointer in new address space. */
 	char *argv[] = { ip->proc_name, NULL };
 	char *envp[] = { NULL };
 	char *path = ip->proc_name;

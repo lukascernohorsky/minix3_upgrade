@@ -178,3 +178,4 @@ sh "$root/releasetools/test_x86_native_vm_regionavl.sh" "$headers"
 
 sh "$root/releasetools/test_x86_native_vm_pt64.sh" "$headers"
 sh "$root/releasetools/test_x86_native_vm_service_objects.sh" "$headers"
+sh "$root/releasetools/test_x86_native_stack_width.sh" "$headers"

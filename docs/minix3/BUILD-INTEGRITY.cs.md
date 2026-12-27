@@ -554,3 +554,17 @@ datových rámců, plnění spustitelných regionů loaderem, kernel VMCTL,
 Lokálně prošlo 13 skupin ASan/UBSan a čtyři samostatné negativní kontroly;
 hostitelský model v obou IPC profilech skutečně přeložil a prolinkoval
 adaptér bez nevyřešených importů a ověřil jeho chování.
+
+### Nativní počáteční uživatelský zásobník
+
+Původní stavba zásobníku ukládala virtuální adresu do `int` a pro
+argc rezervovala `sizeof(int)`, přestože zapisovala celé ukazatelové
+slovo. Na AMD64 tím zkracovala adresy nad 4 GiB a posouvala začátek
+argv/aux o čtyři bajty. Nativní rozhraní nyní používá `vir_bytes`,
+ukazatelovou šířku argc, odpovídající ps_strings a 16bajtové zarovnání.
+i386 drží původní int ABI i rozložení; skutečný optimalizovaný ELF32
+`.text` modulu stack_utils je v lokálním modelu bitově shodný.
+Skutečný ELF64 hostitelský test ověřil vysokou adresu, argv/envp,
+nulované pomocné vektory, ps_strings a hranice; dvě negativní
+mutace byly odmítnuty. ELF32 fixture se prolinkovala bez nevyřešených
+importů, běh na hostu není předpokladem. Nativní CI a plný boot čekají.

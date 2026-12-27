@@ -27,13 +27,18 @@ struct minix_kerninfo *get_minix_kerninfo(void);
 vir_bytes minix_get_user_sp(void);
 
 struct ps_strings; /* forward declaration for minix_stack_fill. */
+#if defined(__x86_64__)
+typedef vir_bytes minix_stack_ptr_t;
+#else
+typedef int minix_stack_ptr_t;
+#endif
 
 void minix_stack_params(const char *path, char * const *argv,
 	char * const *envp, size_t *stack_size, char *overflow, int *argc,
 	int *envc);
 void minix_stack_fill(const char *path, int argc, char * const *argv,
 	int envc, char * const *envp, size_t stack_size, char *frame,
-	int *vsp, struct ps_strings **psp);
+	minix_stack_ptr_t *vsp, struct ps_strings **psp);
 
 int __execve(const char *_path, char *const _argv[], char *const
 	_envp[], int _nargs, int _nenvps);

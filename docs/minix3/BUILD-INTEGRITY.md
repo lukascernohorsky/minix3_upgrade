@@ -643,3 +643,24 @@ These include 2 MiB, 1 GiB and 512 GiB crossings, exact multi-subtree
 rollback and permissions. Both IPC-profile host-model staged builds
 compile and link the actual adapter with no unresolved imports and
 exercise prepare, map, COW verification, protection, clear and sealing.
+
+### Native initial user stack
+
+The original common stack builder stored the new stack address in
+`int` and budgeted `sizeof(int)` for the first argument-count slot
+even though the actual frame writes a pointer-sized word. On AMD64
+this truncated high stack addresses and placed the argv/aux area
+four bytes too early. The native interface now uses `vir_bytes`,
+pointer-width argc, correct argv/envp addresses in ps_strings and
+16-byte frame alignment. i386 retains its historical int ABI and
+four-byte layout; the actual optimized ELF32 stack_utils .text is
+byte-identical to the previous source in the local compiler model.
+
+The installed-header fixture compiles the production stack builder
+and execve on both target models. The ELF64 host client executes the
+actual builder at an address above 4 GiB, verifies argv/envp strings,
+zeroed aux/name space, ps_strings and bounds, with independent
+narrow-address and wrong-argc-slot negative controls. The ELF32
+fixture links without unresolved imports; execution is not assumed
+on hosts lacking 32-bit process support. Actual native target CI
+and full service boot remain pending.
