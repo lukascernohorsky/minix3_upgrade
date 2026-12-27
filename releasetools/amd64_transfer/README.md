@@ -321,3 +321,10 @@ numeric and fixed text, and each fixed-array string is independently
 bounded in the format. This retains full valid descriptions instead of
 suppressing GCC's truncation check or allowing a missing terminator to
 extend past a field.
+
+GCC 13 subsequently emitted the fortified string-copy wrapper in the
+production RS objects. AMD64 libminc now selects the existing NetBSD
+checked-copy implementation alongside checked concatenation and its
+termination dependency. The ordered native/bitcode object manifests
+and the forced checked-wrapper link check cover both providers even on
+compilers that optimize the call away.

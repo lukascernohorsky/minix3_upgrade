@@ -253,12 +253,13 @@ CPPFLAGS.stack_protector.c+= -Dxprintf=printf
 # Compilers can emit checked string operations even in a service build.
 # Use the actual libc implementation and its real termination dependency.
 strcat_chk.o strcat_chk.bc strcat_chk.go: ${LIBCDIR}/ssp/strcat_chk.c
+strcpy_chk.o strcpy_chk.bc strcpy_chk.go: ${LIBCDIR}/ssp/strcpy_chk.c
 _exit.o _exit.bc _exit.go: ${LIBMINIXCDIR}/sys/_exit.c
-OBJS+= strcat_chk.o _exit.o
-CLEANFILES+= strcat_chk.o _exit.o
+OBJS+= strcat_chk.o strcpy_chk.o _exit.o
+CLEANFILES+= strcat_chk.o strcpy_chk.o _exit.o
 .if ${USE_BITCODE:Uno} == "yes"
-OBJS+= strcat_chk.bc _exit.bc
-CLEANFILES+= strcat_chk.bc _exit.bc
+OBJS+= strcat_chk.bc strcpy_chk.bc _exit.bc
+CLEANFILES+= strcat_chk.bc strcpy_chk.bc _exit.bc
 .endif
 .endif
 
