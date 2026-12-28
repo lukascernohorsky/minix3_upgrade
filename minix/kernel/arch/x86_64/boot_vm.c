@@ -486,6 +486,21 @@ amd64_boot_kernel_active(void)
  * switch reloads the edited root before replying in userspace. */
 static unsigned char self_frames[LIMIT/PAGE/8];
 
+/* Verify an actual writable NX page in the live VM self mapping.
+ * Do not return or accept a raw physical address. */
+int
+amd64_boot_vm_self_owned_page(struct proc *p, vir_bytes va)
+{
+    if (!p || p!=initial_vm || p!=get_cpulocal_var(proc_ptr) ||
+        !amd64_boot_kernel_active() || !va || (va&(PAGE-1))) return EPERM;
+    struct vm_pt64_mapping leaf;
+    if (vm_pt64_lookup(&configured->work->arena.pt.pt_tree,va,&leaf)!=VM_PT64_OK ||
+        leaf.prot!=(VM_PT64_USER|VM_PT64_WRITE) || !leaf.phys ||
+        leaf.phys>=LIMIT || (leaf.phys&(PAGE-1))) return EFAULT;
+    uint64_t n=leaf.phys/PAGE;
+    return ((self_frames[n/8]>>(n%8))&1) ? OK : EPERM;
+}
+
 int
 amd64_boot_vm_self_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
     int remove)

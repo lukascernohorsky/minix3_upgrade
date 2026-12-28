@@ -168,6 +168,10 @@ static vir_bytes boot_rs_priv_input;
  * This is not a general peer-copy permission. Clear it on consumption or
  * another delivery, and retain the normal common kernel-call mask. */
 static vir_bytes boot_pm_sigaction_input;
+/* The first normal fork is serialized across actual PM and VM IPC.
+ * Only its parent may supply a page for the VM local clone buffer. */
+static endpoint_t boot_vm_fork_parent=NONE;
+static int boot_vm_fork_slot=-1;
 /* Actual INIT startup sysctl request, not a general MIB peer-copy lane. */
 static struct {
     vir_bytes input, output, aux;
@@ -429,8 +433,24 @@ deliver_boot_message(struct proc *p)
     if (!(p->p_misc_flags&MF_DELIVERMSG)) return OK;
     if (copy_msg_to_user(&p->p_delivermsg,(message *)p->p_delivermsg_vir)!=OK)
         return EFAULT;
+    if (p==proc_addr(VM_PROC_NR)) {
+        boot_vm_fork_parent=NONE;
+        boot_vm_fork_slot=-1;
+        int slot=p->p_delivermsg.VMF_SLOTNO;
+        if (p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint &&
+            p->p_delivermsg.m_type==VM_FORK &&
+            p->p_delivermsg.VMF_ENDPOINT==proc_addr(INIT_PROC_NR)->p_endpoint &&
+            slot>=NR_BOOT_MODULES && slot<NR_PROCS && isemptyp(proc_addr(slot))) {
+            boot_vm_fork_parent=p->p_delivermsg.VMF_ENDPOINT;
+            boot_vm_fork_slot=slot;
+        }
+    }
     if (p==proc_addr(PM_PROC_NR)) {
         boot_pm_sigaction_input=0;
+        if (p->p_delivermsg.m_source==proc_addr(VM_PROC_NR)->p_endpoint) {
+            boot_vm_fork_parent=NONE;
+            boot_vm_fork_slot=-1;
+        }
         if ((boot_init_mib.input || boot_init_mib.output || boot_init_mib.aux) &&
             p->p_delivermsg.m_source==proc_addr(MIB_PROC_NR)->p_endpoint &&
             p->p_delivermsg.m_type==PM_GETEPINFO &&
@@ -867,6 +887,23 @@ boot_mib_copy_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
 }
 
 static int
+boot_vm_fork_copy_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
+    endpoint_t destination, vir_bytes dst, size_t n)
+{
+    struct proc *parent=proc_addr(INIT_PROC_NR), *pm=proc_addr(PM_PROC_NR);
+    if (caller!=proc_addr(VM_PROC_NR) || caller!=get_cpulocal_var(proc_ptr) ||
+        boot_vm_fork_parent!=parent->p_endpoint || boot_vm_fork_slot<NR_BOOT_MODULES ||
+        boot_vm_fork_slot>=NR_PROCS || !isemptyp(proc_addr(boot_vm_fork_slot)) ||
+        source!=parent->p_endpoint || (destination!=SELF && destination!=caller->p_endpoint) ||
+        !RTS_ISSET(parent,RTS_RECEIVING) || parent->p_getfrom_e!=pm->p_endpoint ||
+        !RTS_ISSET(pm,RTS_RECEIVING) || pm->p_getfrom_e!=caller->p_endpoint ||
+        n!=AMD64_BOOTSTRAP_PAGE_SIZE || ((src|dst)&(AMD64_BOOTSTRAP_PAGE_SIZE-1)))
+        return EPERM;
+    if (check_range(parent,src,n,0)!=OK || check_range(caller,dst,n,1)!=OK) return EFAULT;
+    return amd64_boot_vm_self_owned_page(caller,dst);
+}
+
+static int
 boot_service_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
@@ -961,6 +998,11 @@ boot_service_request_allowed(struct proc *p, const message *m)
             (m->m_lsys_krn_sys_copy.dst_endpt==SELF ||
              m->m_lsys_krn_sys_copy.dst_endpt==p->p_endpoint) &&
             !m->m_lsys_krn_sys_copy.flags) return OK;
+        if (p==proc_addr(VM_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
+            m->m_lsys_krn_sys_copy.src_endpt==proc_addr(INIT_PROC_NR)->p_endpoint)
+            return boot_vm_fork_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
+                m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
+                m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if (p==proc_addr(MIB_PROC_NR) && !m->m_lsys_krn_sys_copy.flags)
             return boot_mib_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
                 m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
@@ -1265,6 +1307,14 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
             off+=chunk;
         }
         return OK;
+    }
+    if (caller==proc_addr(VM_PROC_NR) && src->proc_nr_e==proc_addr(INIT_PROC_NR)->p_endpoint) {
+        int r=boot_vm_fork_copy_allowed(caller,src->proc_nr_e,src->offset,
+            dst->proc_nr_e,dst->offset,n);
+        if (r!=OK) return r;
+        r=copy_vm(proc_addr(INIT_PROC_NR),src->offset,page,n,0);
+        if (r!=OK) return r;
+        return copy_vm(caller,dst->offset,page,n,1);
     }
     if (caller==proc_addr(MIB_PROC_NR) &&
         (src->proc_nr_e==proc_addr(INIT_PROC_NR)->p_endpoint ||

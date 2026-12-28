@@ -20,6 +20,11 @@ if [ "$#" -eq 3 ]; then
 else
     partial=no
 fi
+case "${X86_VM_FORK_CLONE_TRIAL:-no}" in
+    no) ;;
+    yes) test "$partial" = yes || exit 2;;
+    *) echo 'X86_VM_FORK_CLONE_TRIAL must be yes or no' >&2; exit 2;;
+esac
 x86_archive_check_input "$headers"
 bits=64; x86_archive_model
 if [ "$native_archive" = yes ]; then label='actual MINIX Clang'; emu=$emulation; else label='host-model GCC'; emu=elf_x86_64; fi
@@ -290,9 +295,20 @@ if [ "$native_archive" = no ]; then
     compile -I"$vm" -I"$vm/arch/x86_64" -DMINIX_AMD64_BOOTSTRAP_VM=1 \
         -c "$vm/rs.c" -o "$work/rs-boot.o"
     check_object "$work/rs-boot.o"
+    if [ "${X86_VM_FORK_CLONE_TRIAL:-no}" = yes ]; then
+        compile -I"$vm" -I"$vm/arch/x86_64" -DMINIX_AMD64_FORK_CLONE_TRIAL=1 \
+            -c "$vm/fork.c" -o "$work/fork-boot.o"
+        check_object "$work/fork-boot.o"
+    fi
     set --
     while IFS= read -r obj; do
         case "$obj" in rs.o) set -- "$@" "$work/rs-boot.o";;
+        fork.o)
+            if [ "${X86_VM_FORK_CLONE_TRIAL:-no}" = yes ]; then
+                set -- "$@" "$work/fork-boot.o"
+            else
+                set -- "$@" "$work/vm/$obj"
+            fi;;
         *) set -- "$@" "$work/vm/$obj";; esac
     done < "$work/vm.objs"
     test "$#" -eq 31
@@ -940,8 +956,16 @@ C
     fixture_large=$(page_count "$work/fixture-large-preflight.out")
     total=$((total+fixture_small+fixture_large))
     reserve=$(awk '$1=="#define" && $2=="AMD64_NATIVE_BOOT_PAYLOAD_PAGES" {sub(/u$/,"",$3); if($3 !~ /^[0-9]+$/ || ++n!=1)exit 2; v=$3} END{if(n!=1)exit 1; print v}' minix/kernel/arch/x86_64/include/native_handoff.h)
-    test "$total" -le "$reserve" || { echo "aggregate boot image pages $total exceed reserve $reserve" >&2; exit 1; }
-    printf 'PASS: actual ten-service + two-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$total" "$tables" "$reserve"
+    # The expanded root plus actual TTY and INIT does not load either
+    # fixture. Keep its hypothetical footprint visible but enforce the
+    # reserve on the precise twelve-image plan below. All legacy fixture
+    # configurations retain their original admission check.
+    if [ -n "${X86_QUALIFICATION_USERLAND:-}" ] && [ "${X86_TTY_LINK:-no}" = yes ]; then
+        printf 'REFERENCE: unused ten-service + two-fixture loader plan needs %s pages; reserve %s pages\n' "$total" "$reserve"
+    else
+        test "$total" -le "$reserve" || { echo "aggregate boot image pages $total exceed reserve $reserve" >&2; exit 1; }
+        printf 'PASS: actual ten-service + two-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$total" "$tables" "$reserve"
+    fi
 fi
 
 # Link the actual PC TTY service only when explicitly requested. A
@@ -1014,8 +1038,12 @@ C
     cat "$work/tty-preflight.out"
     tty_pages=$(page_count "$work/tty-preflight.out")
     tty_total=$((total-fixture_small+tty_pages))
-    test "$tty_total" -le "$reserve" || { echo "eleven-service image pages $tty_total exceed reserve $reserve" >&2; exit 1; }
-    printf 'PASS: actual eleven-service + one-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$tty_total" "$tables" "$reserve"
+    if [ -n "${X86_QUALIFICATION_USERLAND:-}" ]; then
+        printf 'REFERENCE: unused eleven-service + one-fixture loader plan needs %s pages; reserve %s pages\n' "$tty_total" "$reserve"
+    else
+        test "$tty_total" -le "$reserve" || { echo "eleven-service image pages $tty_total exceed reserve $reserve" >&2; exit 1; }
+        printf 'PASS: actual eleven-service + one-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$tty_total" "$tables" "$reserve"
+    fi
     # In the expanded root trial the real installed INIT replaces the
     # large fixture. The staging test has compared every mapped byte and
     # program header to the unstripped ELF used by the firmware.

@@ -667,6 +667,91 @@ pt_verify_boot_regions(struct vmproc *vmp)
     return map_boot_regions_check(vmp,boot_region_snapshot,count);
 }
 
+/* Release only the detached child payload and its own private tables.
+ * Do not release or remap a parent's leaf, even when clone preparation
+ * fails partway through. The caller retains the record until admission. */
+void
+pt_discard_boot_clone(pt_t *child, struct pt64_vm_boot_page *pages, size_t count)
+{
+    if (!child || !owned(child) || !pages || count>PT64_BOOT_BIND_PAGES)
+        panic("VM: invalid detached clone discard");
+    while (count) {
+        struct pt64_vm_boot_page *p=&pages[--count];
+        struct vm_pt64_mapping leaf;
+        if (vm_pt64_lookup(&child->pt_tree,p->va,&leaf)!=VM_PT64_OK ||
+            leaf.phys!=p->phys || leaf.prot!=p->prot ||
+            pt_writemap(NULL,child,p->va,MAP_NONE,VM_PAGE_SIZE,0,WMF_OVERWRITE)!=OK)
+            panic("VM: detached clone ownership invariant");
+        free_mem(p->phys/VM_PAGE_SIZE,1);
+        memset(p,0,sizeof(*p));
+    }
+    pt_free(child);
+}
+
+/* Eager copy of the real quiescent parent into an unpublished, independently
+ * owned tree. VM allocates each payload frame, copies the actual live page
+ * using the existing request-scoped virtual-copy path and retires its RW/NX
+ * alias before the final child leaf is installed. No kernel slot is created
+ * or made runnable here. Keep this separate from dynamic-root admission. */
+int
+pt_clone_boot_root(struct vmproc *parent, pt_t *child,
+    struct pt64_vm_boot_page *pages, size_t capacity, size_t *count)
+{
+    if (!parent || parent!=&vmproc[INIT_PROC_NR] ||
+        parent->vm_pt.state!=PT64_VM_SEALED || !child ||
+        child->state!=PT64_VM_EMPTY || !pages || !count) return EINVAL;
+    size_t nr;
+    int r=pt_boot_region_snapshot(parent,&nr);
+    if (r!=OK) return r;
+    if (!nr || nr>capacity || nr>PT64_BOOT_BIND_PAGES) return E2BIG;
+    r=map_boot_regions_check(parent,boot_region_snapshot,nr);
+    if (r!=OK) return r;
+    r=pt_new(child);
+    if (r!=OK) return r;
+    size_t done=0;
+    for (size_t i=0;i<nr;++i) {
+        const struct vm_pt64_user_page source=boot_region_snapshot[i];
+        phys_bytes pa;
+        void *alias=vm_allocpage(&pa,VMP_SPARE);
+        if (!alias) { r=ENOMEM; goto failed; }
+        /* The bitmap must never hand out any live parent or earlier
+         * detached child frame, not just the current source leaf. */
+        for (size_t j=0;j<nr;++j)
+            if (pa==boot_region_snapshot[j].phys)
+                panic("VM: clone received parent frame");
+        for (size_t j=0;j<done;++j)
+            if (pa==pages[j].phys)
+                panic("VM: clone received duplicate child frame");
+        r=sys_datacopy(parent->vm_endpoint,source.va,SELF,(vir_bytes)alias,VM_PAGE_SIZE);
+        if (r!=OK) {
+            vm_freepages((vir_bytes)alias,1);
+            goto failed;
+        }
+        if (detach_pages((vir_bytes)alias,1)!=pa)
+            panic("VM: clone alias retirement");
+        u32_t flags=PTF_PRESENT|PTF_USER;
+        if (source.prot&VM_PT64_WRITE) flags|=PTF_WRITE;
+        if (source.prot&VM_PT64_EXEC) flags|=PTF_EXEC;
+        r=pt_writemap(NULL,child,source.va,pa,VM_PAGE_SIZE,flags,0);
+        if (r!=OK) {
+            free_mem(pa/VM_PAGE_SIZE,1);
+            goto failed;
+        }
+        pages[done++]=(struct pt64_vm_boot_page){source.va,pa,source.prot};
+        struct vm_pt64_mapping leaf;
+        if (vm_pt64_lookup(&child->pt_tree,source.va,&leaf)!=VM_PT64_OK ||
+            leaf.phys!=pa || leaf.prot!=source.prot) {
+            r=EFAULT;
+            goto failed;
+        }
+    }
+    *count=done;
+    return OK;
+failed:
+    pt_discard_boot_clone(child,pages,done);
+    return r;
+}
+
 /* Common VM calls this after changes to address mappings. Native UP
  * validates and reloads the current VM root in the kernel; never report
  * success when synchronization is unavailable. */

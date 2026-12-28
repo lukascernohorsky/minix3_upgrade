@@ -558,3 +558,30 @@ rebuild was byte-identical to the previous nine application binaries
 (three programs in three profiles); both staged AMD64 sets are identical.
 An inert link-only NX fixture passes and executable-stack metadata fails.
 No runtime proof is implied by these linker checks.
+
+### Detached first-fork clone trial
+
+CI #88 confirmed the expanded real MFS, 158 INIT pages in five regions,
+root console access, signals and MIB, with the first real fork delivered
+and explicitly refused before any child slot was changed. The next
+candidate tests an independently allocated inactive root for that exact
+request. The existing VM allocation and virtual copy interfaces are used
+only for the quiescent INIT parent during the matching PM/VM transaction;
+the kernel checks the active VM-owned writable destination and the common
+kernel-call mask. Each child frame must be distinct from every parent or
+previous child frame; the temporary writable alias is retired before the
+leaf is mapped with its original permissions. Failure releases only owned
+inactive pages after unmapping; the parent is unchanged. The trial
+validates and releases the detached root before returning ENOTSUP: it does
+not yet admit or schedule a child. The original real-child runtime gate
+is retained separately, and the explicit clone trial must report exactly
+the inventory page count from the real VM. This is not a general peer-copy
+permission or a relaxation of ordinary authorization.
+
+The local real twelve-image plans including the expanded root and detached
+clone code are 2771/3072 (IPC56) and 2893/3072 (IPC120). The hypothetical
+wide eleven-service plan with the unused large fixture is 3073 pages; that
+fixture is not loaded in this twelve-image test. The applicable real
+loader plan remains a hard gate, with no reserve increase and no change
+to the original fixture configurations' checks. Both local firmware and
+production kernel/service links pass; guest clone proof remains pending.

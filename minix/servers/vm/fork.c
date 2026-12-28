@@ -25,6 +25,9 @@
 #include "util.h"
 #include "sanitycheck.h"
 #include "region.h"
+#if defined(__x86_64__) && defined(__LP64__) && defined(MINIX_AMD64_FORK_CLONE_TRIAL)
+#include "pt64_vm_boot_image.h"
+#endif
 
 /*===========================================================================*
  *				do_fork					     *
@@ -56,6 +59,19 @@ int do_fork(message *msg)
 #if defined(__x86_64__) && defined(__LP64__)
   /* Active sealed roots cannot yet participate in the common COW
    * fork transaction. Reject before altering either process slot. */
+#ifdef MINIX_AMD64_FORK_CLONE_TRIAL
+  if (vmp==&vmproc[INIT_PROC_NR] && vmp->vm_pt.state==PT64_VM_SEALED) {
+    static struct pt64_vm_boot_page cloned[PT64_BOOT_BIND_PAGES];
+    pt_t detached={0};
+    size_t count;
+    r=pt_clone_boot_root(vmp,&detached,cloned,PT64_BOOT_BIND_PAGES,&count);
+    if (r!=OK) return r;
+    pt_discard_boot_clone(&detached,cloned,count);
+    printf("VM: native INIT detached fork clone verified and released (%u pages)\n",
+        (unsigned)count);
+    return ENOTSUP; /* no dynamic child admission yet */
+  }
+#endif
   if (vmp->vm_pt.state==PT64_VM_SEALED ||
       vmp->vm_pt.state==PT64_VM_KERNEL_OWNED) return ENOTSUP;
 #endif

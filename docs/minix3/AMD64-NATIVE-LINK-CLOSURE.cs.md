@@ -488,3 +488,29 @@ Lokální sestavení GNU ld 2.44 je bajtově totožné s předchozími devíti
 binárkami (tři programy ve třech profilech), včetně obou instalačních
 sad AMD64. Kontrola přijímá neaktivní NX testovací ELF a odmítá metadata
 spustitelného zásobníku; nejde o důkaz běhu v guestu.
+
+### Pokus o oddělený klon prvního fork
+
+CI #88 potvrdilo skutečný rozšířený MFS, 158 stránek INIT v pěti
+oblastech, přístup ke konzoli, signály a MIB, doručení skutečného fork
+požadavku a jeho explicitní odmítnutí před změnou slotu potomka.
+Další kandidát ověřuje nezávislé vytvoření neaktivního kořene pro tento
+konkrétní požadavek. Stávající VM alokace a virtuální kopírování používá
+jen pro čekajícího rodiče INIT během příslušné PM/VM transakce; jádro
+ověřuje aktivní zapisovatelný cíl ve vlastnictví VM a běžnou masku volání.
+Každá stránka potomka se musí lišit od všech rodičovských a již získaných
+stránek potomka; dočasný zapisovatelný alias se odebere před namapováním
+listu s původními právy. Při chybě se po odmapování uvolňují pouze vlastní
+neaktivní stránky, nikoliv stránky rodiče. Pokus kořen ověří a uvolní,
+poté vrátí ENOTSUP: ještě nevytváří ani neplánuje běžícího potomka.
+Původní přísný test skutečného potomka zůstává samostatný; explicitní
+test klonu vyžaduje shodný počet stránek s reálným inventářem VM.
+Nejde o obecné oprávnění ke kopírování mezi procesy.
+
+Lokální skutečné plány dvanácti obrazů s rozšířeným kořenem a kódem
+klonu využijí 2771/3072 (IPC56) a 2893/3072 (IPC120) stránek.
+Hypotetický široký plán jedenácti služeb s nepoužitým velkým testovacím
+obrazem má 3073 stránek; tento obraz se v běhu dvanácti skutečných obrazů
+nenahrává. Přísná kontrola platného plánu zůstává, rezerva se nemění a
+kontroly původních testovacích konfigurací zůstávají. Lokální linkování
+firmwaru, jádra a služeb prošlo; běh klonu v guestu se zatím neověřil.

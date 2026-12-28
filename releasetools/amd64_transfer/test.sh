@@ -39,6 +39,11 @@ if [ "${AMD64_TRANSFER_INIT_REGIONS_CHECK:-no}" = yes ] &&
     echo 'INIT regions trial requires the fork qualification path' >&2
     exit 2
 fi
+if [ "${AMD64_TRANSFER_INIT_CLONE_CHECK:-no}" = yes ] &&
+    [ "${AMD64_TRANSFER_INIT_REGIONS_CHECK:-no}" != yes ]; then
+    echo 'INIT detached clone trial requires the region and real fork request qualification' >&2
+    exit 2
+fi
 tty_qualification_define=
 if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
     [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ] || {
@@ -172,6 +177,11 @@ if [ "$#" -ge 2 ]; then
         for symbol in map_boot_regions_add map_boot_regions_check pt_record_boot_regions pt_verify_boot_regions; do
             test "$(grep -Ec "[[:space:]]T[[:space:]]+$symbol$" "$out/real-vm-region-symbols")" = 1
         done
+        if [ "${AMD64_TRANSFER_INIT_CLONE_CHECK:-no}" = yes ]; then
+            for symbol in pt_clone_boot_root pt_discard_boot_clone; do
+                test "$(grep -Ec "[[:space:]]T[[:space:]]+$symbol$" "$out/real-vm-region-symbols")" = 1
+            done
+        fi
     fi
     readelf -h "$real_vm" > "$out/real-vm-header"
     grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-vm-header"
@@ -338,6 +348,11 @@ if [ "$#" -ge 2 ]; then
                                             if [ "${AMD64_TRANSFER_INIT_REGIONS_CHECK:-no}" = yes ]; then
                                                 boot 512 'NATIVE: REAL INIT REGIONS VERIFIED FORK STILL UNSUPPORTED'
                                                 grep -Eq 'VM: native INIT region inventory verified \([1-9][0-9]* pages, [1-9][0-9]* regions\)' "$out/seen"
+                                                if [ "${AMD64_TRANSFER_INIT_CLONE_CHECK:-no}" = yes ]; then
+                                                    inventory=$(sed -n 's/.*VM: native INIT region inventory verified (\([1-9][0-9]*\) pages, [1-9][0-9]* regions).*/\1/p' "$out/seen")
+                                                    case "$inventory" in ''|*[!0-9]*) exit 1;; esac
+                                                    grep -Fq "VM: native INIT detached fork clone verified and released ($inventory pages)" "$out/seen"
+                                                fi
                                                 for marker in 'REAL INIT MIB ROOT NODE CREATED' 'REAL INIT MIB ROOT PATH NODE CREATED' 'REAL INIT MIB SECURELEVEL READ OK' 'REAL INIT PM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REQUEST DELIVERED' 'REAL INIT VM FORK UNSUPPORTED REPLY' 'REAL INIT PM FORK UNSUPPORTED REPLY' 'REAL INIT POSTROOT SIGNALS AND CLOSE OK'; do
                                                     grep -Fxq "NATIVE: $marker" "$out/seen"
                                                 done

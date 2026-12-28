@@ -49,6 +49,7 @@ _Noreturn void amd64_boot_enter(void);
 struct stackframe_s *amd64_boot_dispatch_kcall(struct stackframe_s *, int);
 int amd64_boot_service_page(uint64_t);
 int amd64_boot_vm_phys_memset(struct proc *, phys_bytes, int, phys_bytes);
+int amd64_boot_vm_self_owned_page(struct proc *, vir_bytes);
 void amd64_randomness_sample(struct k_randomness *, int, uint64_t);
 int amd64_boot_bind_service(struct proc *, const struct pt64_boot_bind *);
 int amd64_boot_service_ready(struct proc *);
