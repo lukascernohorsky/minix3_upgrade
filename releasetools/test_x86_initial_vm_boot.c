@@ -28,6 +28,10 @@ static struct pt64_vm_arena active;
 static struct amd64_boot_vm_workspace workspace;
 static struct amd64_boot_vm boot;
 static struct proc target;
+/* The production VFS mapping entry uses the kernel process table.
+ * Supply its real ABI storage in this isolated host fixture; do not
+ * activate the unrelated VFS slot during first-VM admission tests. */
+struct proc proc[NR_TASKS + NR_PROCS];
 static struct boot_image ip;
 vir_bytes minix_kerninfo_user;
 int kernel_may_alloc;

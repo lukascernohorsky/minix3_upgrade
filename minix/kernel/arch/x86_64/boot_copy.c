@@ -703,7 +703,7 @@ boot_tty_irq_allowed(struct proc *p, const message *m)
     if (id<1 || id>NR_IRQ_HOOKS) return EINVAL;
     const irq_hook_t *hook=&irq_hooks[id-1];
     if (hook->proc_nr_e!=p->p_endpoint ||
-        (hook->irq!=3 && hook->irq!=4) || hook->notify_id!=hook->irq)
+        (hook->irq!=3 && hook->irq!=4) || hook->notify_id!=(irq_id_t)hook->irq)
         return EPERM;
     return OK;
 }

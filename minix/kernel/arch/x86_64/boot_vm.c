@@ -473,10 +473,10 @@ int
 amd64_boot_kernel_active(void)
 {
     uint64_t cr3,flags;
+    if (!prepared || !initial_root_matches(configured,initial_vm)) return 0;
     __asm__ volatile("pushfq; popq %0; mov %%cr3,%1" :
         "=r"(flags),"=r"(cr3) :: "memory");
-    return prepared && initial_root_matches(configured,initial_vm) &&
-        !(flags & 0x200) && cr3==configured->current.base;
+    return !(flags & 0x200) && cr3==configured->current.base;
 }
 
 /* VM owns allocation policy within the normalized boot free map. Only
