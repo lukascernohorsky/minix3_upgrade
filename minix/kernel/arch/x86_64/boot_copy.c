@@ -174,6 +174,12 @@ static struct {
     size_t input_len, output_len, aux_len;
     int create_root, auth_pending;
 } boot_init_mib;
+#ifdef MINIX_AMD64_REAL_INIT_FORK_CHECK
+extern void amd64_test_mib_scope(unsigned, unsigned, unsigned, unsigned);
+#define MIB_TRACE(phase,a,b,c) amd64_test_mib_scope((phase),(a),(b),(c))
+#else
+#define MIB_TRACE(phase,a,b,c) ((void)0)
+#endif
 static vir_bytes boot_diag_input;
 static size_t boot_diag_length;
 /* Serialized call scopes. The existing IPC and safecopy handlers remain
@@ -392,6 +398,7 @@ boot_init_mib_begin(const message *m)
     if (m->m_source!=proc_addr(INIT_PROC_NR)->p_endpoint || m->m_type!=MIB_SYSCTL)
         return;
     const mess_lc_mib_sysctl *req=&m->m_lc_mib_sysctl;
+    MIB_TRACE(1,req->namelen,(unsigned)req->newlen,(unsigned)req->oldlen);
     if ((req->namelen==1 && req->name[0]==CTL_CREATE) ||
         (req->namelen==2 && req->name[1]==CTL_CREATE && req->name[0]>=0)) {
         if (!req->newp || req->newlen!=sizeof(struct sysctlnode) ||
@@ -407,6 +414,7 @@ boot_init_mib_begin(const message *m)
         boot_init_mib.output=req->oldp;
         boot_init_mib.output_len=req->oldlen;
     }
+    MIB_TRACE(2,!!boot_init_mib.input,!!boot_init_mib.output,boot_init_mib.create_root);
 }
 
 static int
@@ -424,6 +432,7 @@ deliver_boot_message(struct proc *p)
             !p->p_delivermsg.m_lsys_pm_getepinfo.ngroups &&
             !p->p_delivermsg.m_lsys_pm_getepinfo.groups)
             boot_init_mib.auth_pending=1;
+        if (boot_init_mib.auth_pending) MIB_TRACE(3,1,0,0);
         if (p->p_delivermsg.m_source==proc_addr(INIT_PROC_NR)->p_endpoint &&
             p->p_delivermsg.m_type==PM_SIGACTION &&
             p->p_delivermsg.m_lc_pm_sig.act &&
@@ -439,6 +448,9 @@ deliver_boot_message(struct proc *p)
         if (boot_init_mib.auth_pending &&
             p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint) {
             boot_init_mib.auth_pending=0;
+            MIB_TRACE(4,(unsigned)p->p_delivermsg.m_type,
+                (unsigned)p->p_delivermsg.m_pm_lsys_getepinfo.euid,
+                !!boot_init_mib.input+2*!!boot_init_mib.output);
             if (p->p_delivermsg.m_type!=1 || p->p_delivermsg.m_pm_lsys_getepinfo.euid!=0)
                 memset(&boot_init_mib,0,sizeof(boot_init_mib));
         } else boot_init_mib_begin(&p->p_delivermsg);
@@ -808,6 +820,12 @@ boot_mib_copy_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
     endpoint_t destination, vir_bytes dst, size_t n)
 {
     struct proc *init=proc_addr(INIT_PROC_NR);
+    MIB_TRACE(5,!!boot_init_mib.input+2*!!boot_init_mib.output+4*!!boot_init_mib.aux,
+        (source==init->p_endpoint ? 1u : 0u)|(destination==init->p_endpoint ? 2u : 0u)|
+        (source==SELF || source==caller->p_endpoint ? 4u : 0u)|
+        (destination==SELF || destination==caller->p_endpoint ? 8u : 0u)|
+        (RTS_ISSET(init,RTS_RECEIVING) && init->p_getfrom_e==caller->p_endpoint ? 16u : 0u),
+        (unsigned)n);
     if (caller!=proc_addr(MIB_PROC_NR) || caller!=get_cpulocal_var(proc_ptr) ||
         !RTS_ISSET(init,RTS_RECEIVING) || init->p_getfrom_e!=caller->p_endpoint ||
         !n || n>AMD64_BOOTSTRAP_PAGE_SIZE) return EPERM;

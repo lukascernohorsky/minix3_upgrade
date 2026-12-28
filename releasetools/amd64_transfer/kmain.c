@@ -434,6 +434,22 @@ static void check_boot_heap_checkpoint(void)
 }
 #endif
 
+#ifdef MINIX_AMD64_REAL_INIT_FORK_CHECK
+void
+amd64_test_mib_scope(unsigned phase, unsigned a, unsigned b, unsigned c)
+{
+    direct_print("NATIVE: INIT MIB SCOPE phase=");
+    rs_hex32(phase);
+    direct_print(" a=");
+    rs_hex32(a);
+    direct_print(" b=");
+    rs_hex32(b);
+    direct_print(" c=");
+    rs_hex32(c);
+    direct_print("\n");
+}
+#endif
+
 void
 amd64_test_real_init_error(struct proc *p, const char *kind, int op, int status)
 {
