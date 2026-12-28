@@ -91,3 +91,13 @@ SATA installation, reboot, login and shell, then full i386 regression.
 ACPI poweroff, SMP and extended xstate are not claimed. A pinned service root
 retirement quarantines its frames; general recycling is not yet available.
 No master/stable change, no new Python build dependency.
+
+### First targeted CI follow-up
+
+Actions run 52297914246 stopped in its strict production BMake link: the
+runner's GNU linker reported the imported AMD64 strncmp assembly had no
+`.note.GNU-stack`. All eight imported string assembly providers now
+declare their non-executable stack explicitly for MINIX, and the archive
+test checks those metadata sections. Both production BMake builds and the
+IPC56 core/context regression passed locally again. The strict linker
+warning policy is unchanged.

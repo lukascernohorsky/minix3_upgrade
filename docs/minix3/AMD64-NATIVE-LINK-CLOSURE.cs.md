@@ -56,3 +56,9 @@ obsluhy IRQ/portů/mapování TTY, běžného životního cyklu adresních prost
 VM včetně fork/exec/page fault, libc ucontext a linku init/getty/shellu.
 Teprve potom vytvořit ISO/IMG, provést čistou SATA instalaci, restart,
 ověřit přihlášení a spustit kompletní regresi i386. Master a stable se nemění.
+
+První cílený CI běh 52297914246 skončil při přísném linkování kvůli
+chybějící sekci `.note.GNU-stack` v převzatém assembleru strncmp.
+Opraveno u všech osmi převzatých řetězcových rutin; kontrola linkeru nebyla
+potlačena. Po opravě znovu lokálně prošly obě varianty produkčního bmake
+kernelu a test IPC56 včetně kontextu.

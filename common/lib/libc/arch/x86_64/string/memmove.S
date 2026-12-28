@@ -2,3 +2,8 @@
 
 #define MEMMOVE
 #include "bcopy.S"
+
+/* These routines never execute data on the stack. */
+#ifdef __minix
+.section .note.GNU-stack,"",@progbits
+#endif

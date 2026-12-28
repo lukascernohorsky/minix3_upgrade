@@ -180,3 +180,8 @@ ENTRY(strlen)
 	ret
 END(strlen)
 #endif
+
+/* These routines never execute data on the stack. */
+#ifdef __minix
+.section .note.GNU-stack,"",@progbits
+#endif

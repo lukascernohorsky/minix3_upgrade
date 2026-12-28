@@ -38,3 +38,8 @@ L6:	xorl	%eax,%eax		/* Perform unsigned comparison	*/
 	subl    %edx,%eax
 	ret
 END(memcmp)
+
+/* These routines never execute data on the stack. */
+#ifdef __minix
+.section .note.GNU-stack,"",@progbits
+#endif

@@ -58,6 +58,13 @@ for source; do
     readelf -h "$obj" > "$work/elf"
     grep -F 'ELF64' "$work/elf" >/dev/null
     grep -F 'Advanced Micro Devices X86-64' "$work/elf" >/dev/null
+    case "$source" in
+        *.S)
+            readelf -SW "$obj" > "$work/sections"
+            awk '$0~/[.]note[.]GNU-stack/ {n++; if($0~/[[:space:]]X[[:space:]]/) bad=1}
+                END{exit n!=1 || bad}' "$work/sections"
+            ;;
+    esac
     objdump -d "$obj" > "$work/disassembly"
     # Native assembly must not silently use user FPU/SIMD state. General
     # register only is enforced for C by the compiler as well as this gate.

@@ -106,3 +106,8 @@ L3:	movzbl	(%rdi),%eax		/* unsigned comparison */
 L4:	xorl	%eax,%eax
 	ret
 END(strncmp)
+
+/* These routines never execute data on the stack. */
+#ifdef __minix
+.section .note.GNU-stack,"",@progbits
+#endif

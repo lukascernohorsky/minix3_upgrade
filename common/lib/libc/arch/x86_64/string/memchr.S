@@ -107,3 +107,8 @@ ENTRY(memchr)
 30:	xorq	%rax,%rax
 	ret
 END(memchr)
+
+/* These routines never execute data on the stack. */
+#ifdef __minix
+.section .note.GNU-stack,"",@progbits
+#endif
