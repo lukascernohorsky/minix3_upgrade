@@ -199,3 +199,19 @@ mappings with guarded thread stacks, wider root lifecycle and page fault
 support, TTY hardware IRQ/port I/O, and production INIT/userland startup.
 Do not enable the release target until the complete runtime and
 installation tests succeed.
+
+The separate host regression of the production VM heap controller passed
+for both IPC configurations. Its host syscall adapter allocates actual
+writable test pages and injects allocation/mapping failures; it checks
+zeroing, preservation of existing data, rollback, shrink and reuse.
+This is not a substitute for kernel/firmware execution.
+
+```sh
+sh releasetools/test_x86_native_vm_heap.sh /tmp/minix-sdk56
+X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_vm_heap.sh /tmp/minix-sdk120
+```
+
+The extended firmware-test kernel also compiled and linked for both
+configured payloads using `AMD64_TRANSFER_BUILD_ONLY=yes` with
+`AMD64_TRANSFER_SEF_CHECK=yes AMD64_TRANSFER_INIT_CHECK=yes` and the ten
+real ELF inputs. Local QEMU/OVMF are unavailable.

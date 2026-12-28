@@ -28,6 +28,7 @@ jobs:
           esac
           case "$GITHUB_REF_NAME" in
             tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-*)
+              sh releasetools/test_x86_native_vm_heap.sh "$RUNNER_TEMP/sdk"
               export AMD64_TRANSFER_INIT_CHECK=yes
               ;;
           esac

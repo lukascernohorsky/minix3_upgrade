@@ -141,3 +141,19 @@ Zbývá nativní halda a anonymní mapování ostatních služeb včetně
 chráněných zásobníků vláken, širší životní cyklus VM a pagefaulty,
 hardware IRQ/port I/O TTY a produkční start INIT/userlandu.
 Brána vydání zůstává uzavřená do úspěšných runtime a instalačních testů.
+
+Samostatná hostitelská regrese produkčního správce haldy VM prošla pro
+obě konfigurace IPC. Adaptér hostitelského syscallu mapuje skutečné
+zapisovatelné testovací stránky a vnáší chyby alokace/mapování. Test
+ověřuje nulování, zachování stávajících dat, rollback, zmenšení a
+opětovné použití. Nenahrazuje běh kernelu a firmwaru.
+
+```sh
+sh releasetools/test_x86_native_vm_heap.sh /tmp/minix-sdk56
+X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_vm_heap.sh /tmp/minix-sdk120
+```
+
+Také rozšířené firmware-test kernely byly sestaveny a slinkovány pro
+obě velikosti payloadu s `AMD64_TRANSFER_BUILD_ONLY=yes`,
+`AMD64_TRANSFER_SEF_CHECK=yes AMD64_TRANSFER_INIT_CHECK=yes` a deseti
+reálnými ELF vstupy. Lokální QEMU/OVMF nejsou dostupné.
