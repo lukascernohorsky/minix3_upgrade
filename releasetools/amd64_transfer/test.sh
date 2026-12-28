@@ -20,6 +20,10 @@ if [ "$#" -eq 13 ] && [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" != yes ]; then
     echo 'Real INIT trial requires the real TTY and preceding service qualifications' >&2
     exit 2
 fi
+if [ "${AMD64_TRANSFER_ROOTFS_CHECK:-no}" = yes ] && [ "$#" -ne 13 ]; then
+    echo 'Root file system trial requires all twelve real boot images' >&2
+    exit 2
+fi
 tty_qualification_define=
 if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
     [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ] || {
@@ -231,6 +235,9 @@ if [ "$#" -ge 2 ]; then
         service_entry=$(awk '/Entry point address:/{print $4}' "$out/real-init-header")
         printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_ENTRY=$service_entry"
+        if [ "${AMD64_TRANSFER_ROOTFS_CHECK:-no}" = yes ]; then
+            real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_ROOTFS_CHECK"
+        fi
     fi
     if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
         [ "$#" -ge 5 ] || { echo "SEF check requires real VM, RS, PM and VFS" >&2; exit 2; }
@@ -295,7 +302,15 @@ if [ "$#" -ge 2 ]; then
                     if [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ]; then
                         if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
                             if [ "$#" -eq 13 ]; then
-                                boot 512 'NATIVE: REAL INIT PID1 ROOT IDENTITY OK'
+                                if [ "${AMD64_TRANSFER_ROOTFS_CHECK:-no}" = yes ]; then
+                                    boot 512 'NATIVE: REAL ROOT MFS AND INIT CONSOLE ACCESS OK'
+                                    grep -Fxq 'NATIVE: REAL INIT PID1 ROOT IDENTITY OK' "$out/seen"
+                                    grep -Fxq 'NATIVE: REAL MFS ROOT READSUPER REPLY OK' "$out/seen"
+                                    grep -Fxq 'NATIVE: REAL MFS CONSOLE LOOKUP REPLY OK' "$out/seen"
+                                    grep -Fxq 'NATIVE: REAL INIT CONSOLE ACCESS REPLY OK' "$out/seen"
+                                else
+                                    boot 512 'NATIVE: REAL INIT PID1 ROOT IDENTITY OK'
+                                fi
                                 grep -Fxq 'NATIVE: TWELVE REAL BOOT IMAGES ADMITTED' "$out/seen"
                                 grep -Fxq 'NATIVE: REAL INIT CPL3 KERNEL GATE' "$out/seen"
                                 grep -Fxq 'NATIVE: REAL INIT UID0 REPLY DELIVERED' "$out/seen"

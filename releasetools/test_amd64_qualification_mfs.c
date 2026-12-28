@@ -82,6 +82,10 @@ int main(int argc,char **argv)
     unsigned service=lookup(1,"service");
     compare_file(lookup(service,"mfs"),argv[2]);
     compare_file(lookup(1,"marker"),argv[3]);
+    const unsigned char *console=inode(lookup(lookup(1,"dev"),"console"));
+    if ((u16(console)&0177777)!=0020600 || u32(console+24)!=0x400)
+        fail("console character device identity");
     puts("PASS: actual MFS directory, direct and indirect file data match fixture inputs");
+    puts("PASS: actual qualification /dev/console character device");
     return 0;
 }

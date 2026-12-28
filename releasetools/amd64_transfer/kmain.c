@@ -1,5 +1,10 @@
 #include <minix/ipcconst.h>
 #include <minix/callnr.h>
+#ifdef MINIX_AMD64_REAL_ROOTFS_CHECK
+#include <minix/vfsif.h>
+#include <minix/dmap.h>
+#include <sys/stat.h>
+#endif
 /* QEMU-only platform and terminal checkpoint for the native kmain path. */
 #include "kernel/kernel.h"
 #include "kernel/clock.h"
@@ -223,6 +228,11 @@ static unsigned tty_policy, tty_irq, tty_notify, tty_handled, tty_in, tty_out;
 static int tty_init_ok, tty_ack, memory_state_ok, tty_state_ok;
 #ifdef MINIX_AMD64_REAL_INIT_ENTRY
 static int init_entered, init_pending, init_uid_ok, init_pid_ok;
+#ifdef MINIX_AMD64_REAL_ROOTFS_CHECK
+static int root_super_pending=-1, root_super_ok, console_lookup_pending=-1;
+static int console_lookup_ok, console_access_pending, console_access_ok;
+static int vfs_vm_op;
+#endif
 #endif
 static unsigned root_read, root_write, root_denied, root_hole;
 static void check_boot_heap_checkpoint(void);
@@ -319,8 +329,19 @@ static void check_boot_heap_checkpoint(void)
                     tty_reported=1;
                     direct_print("NATIVE: REAL TTY UART IRQ3 IRQ4 INIT OK\n");
                 }
-                if (init_entered && init_uid_ok && init_pid_ok)
+                if (init_entered && init_uid_ok && init_pid_ok) {
+#ifdef MINIX_AMD64_REAL_ROOTFS_CHECK
+                    static int init_reported;
+                    if (!init_reported) {
+                        init_reported=1;
+                        direct_print("NATIVE: REAL INIT PID1 ROOT IDENTITY OK\n");
+                    }
+                    if (root_super_ok && console_lookup_ok && console_access_ok)
+                        stop("NATIVE: REAL ROOT MFS AND INIT CONSOLE ACCESS OK");
+#else
                     stop("NATIVE: REAL INIT PID1 ROOT IDENTITY OK");
+#endif
+                }
 #else
                 stop("NATIVE: REAL TTY UART IRQ3 IRQ4 INIT OK");
 #endif
@@ -405,6 +426,73 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
             direct_print("NATIVE: REAL INIT PID1 REPLY DELIVERED\n");
         }
         init_pending=0;
+    }
+#endif
+#ifdef MINIX_AMD64_REAL_ROOTFS_CHECK
+    /* Every marker comes from a delivered production message. Match the
+     * filesystem transaction and verify the actual fixture inode/device. */
+    if (p==proc_addr(MFS_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        TRNS_DEL_ID(m->m_type)==REQ_READSUPER &&
+        m->m_vfs_fs_readsuper.device==DEV_IMGRD &&
+        (m->m_vfs_fs_readsuper.flags&REQ_ISROOT)) {
+        root_super_pending=TRNS_GET_ID(m->m_type);
+        direct_print("NATIVE: REAL VFS ROOT READSUPER REQUEST DELIVERED\n");
+    }
+    if (p==proc_addr(VFS_PROC_NR) && m->m_source==MFS_PROC_NR &&
+        root_super_pending>=0 && TRNS_GET_ID(m->m_type)==root_super_pending) {
+        root_super_pending=-1;
+        if (TRNS_DEL_ID(m->m_type)==OK &&
+            m->m_fs_vfs_readsuper.inode==1 &&
+            S_ISDIR(m->m_fs_vfs_readsuper.mode)) {
+            root_super_ok=1;
+            direct_print("NATIVE: REAL MFS ROOT READSUPER REPLY OK\n");
+        }
+    }
+    if (p==proc_addr(VFS_PROC_NR) && m->m_source==INIT_PROC_NR &&
+        m->m_type==VFS_ACCESS && m->m_lc_vfs_path.mode==0 &&
+        m->m_lc_vfs_path.len==sizeof("/dev/console") &&
+        !memcmp(m->m_lc_vfs_path.buf,"/dev/console",sizeof("/dev/console"))) {
+        console_access_pending=1;
+        direct_print("NATIVE: REAL INIT CONSOLE ACCESS REQUEST DELIVERED\n");
+    }
+    if (root_super_ok && console_access_pending &&
+        p==proc_addr(MFS_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        TRNS_DEL_ID(m->m_type)==REQ_LOOKUP)
+        console_lookup_pending=TRNS_GET_ID(m->m_type);
+    if (p==proc_addr(VFS_PROC_NR) && m->m_source==MFS_PROC_NR &&
+        console_lookup_pending>=0 && TRNS_GET_ID(m->m_type)==console_lookup_pending) {
+        console_lookup_pending=-1;
+        if (TRNS_DEL_ID(m->m_type)==OK &&
+            S_ISCHR(m->m_fs_vfs_lookup.mode) &&
+            m->m_fs_vfs_lookup.device==((TTY_MAJOR<<8)|CONS_MINOR)) {
+            console_lookup_ok=1;
+            direct_print("NATIVE: REAL MFS CONSOLE LOOKUP REPLY OK\n");
+        }
+    }
+    if (p==proc_addr(INIT_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        console_access_pending) {
+        console_access_pending=0;
+        if (m->m_type==OK && root_super_ok && console_lookup_ok) {
+            console_access_ok=1;
+            direct_print("NATIVE: REAL INIT CONSOLE ACCESS REPLY OK\n");
+        }
+    }
+    /* Locate any VM allocation failure in actual VFS startup, without
+     * changing that request or its return value. */
+    if (p==proc_addr(VM_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        (m->m_type==VM_BRK || m->m_type==VM_MMAP)) {
+        vfs_vm_op=m->m_type;
+        direct_print("NATIVE: VFS VM REQUEST 0x");
+        rs_hex32((uint32_t)vfs_vm_op);
+        direct_print("\n");
+    }
+    if (p==proc_addr(VFS_PROC_NR) && m->m_source==VM_PROC_NR && vfs_vm_op) {
+        direct_print("NATIVE: VFS VM REPLY 0x");
+        rs_hex32((uint32_t)vfs_vm_op);
+        direct_print(" result=0x");
+        rs_hex32((uint32_t)m->m_type);
+        direct_print("\n");
+        vfs_vm_op=0;
     }
 #endif
     if (p==proc_addr(RS_PROC_NR) && m->m_source==TTY_PROC_NR &&

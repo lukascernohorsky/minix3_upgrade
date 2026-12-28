@@ -57,6 +57,9 @@ d--755 0 0
   mfs ---755 0 0 mfs.elf
  $
  marker ---644 0 0 marker
+ dev d--755 0 0
+  console c--600 0 0 4 0
+ $
 $
 PROTO
     "$work/mkfs.mfs" -T 1700000000 -B 4096 -l imgrd.mfs proto > layout.txt
