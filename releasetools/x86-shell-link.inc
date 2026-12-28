@@ -73,7 +73,7 @@ cat "$shell/remaining"
 printf '_end\n' > "$shell/expected"
 cmp "$shell/expected" "$shell/remaining"
 elf="$shell/sh.elf"
-"$target_ld" -m "$emu" -static --no-undefined -e _start -Map="$shell/link.map" \
+"$target_ld" -m "$emu" -static --no-undefined -z noexecstack -e _start -Map="$shell/link.map" \
     "$csu/crt0.o" "$csu/crti.o" "$csu/crtbegin.o" "$@" \
     "$csu/crtend.o" "$csu/crtn.o" "$csu/sysident.o" -o "$elf"
 imports "$elf" "$shell/remaining"
@@ -99,6 +99,7 @@ while read -r addr filesz memsz flags extra; do
 done < "$shell/loads"
 test "$code" = yes
 test "$data" = yes
+check_static_segments "$elf"
 check_static_arrays "$elf"
 if [ -n "${X86_INIT_EXPORT_DIR:-}" ]; then
     cp "$elf" "$X86_INIT_EXPORT_DIR/sh.elf"

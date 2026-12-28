@@ -548,3 +548,13 @@ prior root, MIB and INIT-region gates. Observer parser fixtures also
 reject a failed symbol reader. The test does not claim successful
 fork, exec, shell execution, rc completion, getty I/O or login; each
 needs real guest evidence. i386 stable/master is unchanged.
+
+Firmware CI #87 reached the real final shell link on Ubuntu with GNU ld
+warnings about executable-stack assembly notes and then failed the strict
+segment gate. Explicit `-z noexecstack` is now applied to init, sh and getty
+static links. Every final binary must have exactly one RW/NX GNU_STACK,
+no WX LOAD, and no dynamic interpreter/segment. The local GNU ld 2.44
+rebuild was byte-identical to the previous nine application binaries
+(three programs in three profiles); both staged AMD64 sets are identical.
+An inert link-only NX fixture passes and executable-stack metadata fails.
+No runtime proof is implied by these linker checks.

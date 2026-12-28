@@ -115,6 +115,33 @@ check_static_arrays()
     done
     echo "PASS: actual ELF$bits constructor and destructor arrays contain only executable addresses"
 }
+# Make the stack policy independent of GNU ld's historical default
+# for legacy assembler objects missing a GNU-stack note. Reject missing,
+# executable or ambiguous stack flags and WX load mappings in every final ELF.
+check_static_segments()
+{
+    "${READELF:-readelf}" -lW "$1" > "$work/static-program-headers"
+    awk '
+        $1=="INTERP" || $1=="DYNAMIC" {bad=1}
+        $1=="LOAD" || $1=="GNU_STACK" {
+            flags=""
+            for(i=7;i<NF;i++) flags=flags $i
+            if ($1=="LOAD") {
+                loads++
+                if (flags ~ /W/ && flags ~ /E/) bad=1
+            } else {
+                stacks++
+                if (flags!="RW") bad=1
+            }
+        }
+        END {exit bad || loads<2 || stacks!=1}
+    ' "$work/static-program-headers" || {
+        echo "Invalid static program segment or stack flags: $1" >&2
+        cat "$work/static-program-headers" >&2
+        return 1
+    }
+    echo "PASS: actual ELF$bits static application has RW/NX stack and no WX load"
+}
 check_object()
 {
     "${READELF:-readelf}" -h "$1" > "$work/header"
@@ -504,7 +531,7 @@ printf 'CSU startup-linked prefix: %s remaining strong imports\n' "$(wc -l < "$w
 # treating it as a guest execution or complete installed MINIX image.
 # Do not flatten the startup objects in the final link: the GNU linker
 # excludes legacy constructor boundary objects by their input names.
-"$target_ld" -m "$emu" -static --no-undefined -e _start \
+"$target_ld" -m "$emu" -static --no-undefined -z noexecstack -e _start \
     "$csu/crt0.o" "$csu/crti.o" "$csu/crtbegin.o" \
     "$work/init-libc-stage3.rel" "$csu/crtend.o" "$csu/crtn.o" "$csu/sysident.o" \
     -o "$work/init-static" > "$work/final-link.log" 2>&1 || {
@@ -518,6 +545,7 @@ imports "$work/init-static" "$work/final-imports"
 test ! -s "$work/final-imports"
 "${READELF:-readelf}" -l "$work/init-static" > "$work/final-program-headers"
 if grep -Eq 'INTERP|DYNAMIC' "$work/final-program-headers"; then exit 1; fi
+check_static_segments "$work/init-static"
 check_static_arrays "$work/init-static"
 if [ -n "${X86_INIT_EXPORT_DIR:-}" ]; then
     mkdir -p "$X86_INIT_EXPORT_DIR"

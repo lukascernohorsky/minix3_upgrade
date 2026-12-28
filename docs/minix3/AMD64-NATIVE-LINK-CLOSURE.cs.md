@@ -478,3 +478,13 @@ kontroly kořene, MIB a oblastí INIT. Jednotkové testy pozorovatele
 odmítnou také neúspěšné načtení symbolů. Test nedokládá úspěšný fork,
 exec, spuštění shellu, dokončení rc, I/O getty ani přihlášení; k tomu
 je potřeba skutečný běh hostovaného MINIXu. Stabilní i386/master se nemění.
+
+Firmware CI #87 dospělo ke skutečnému finálnímu linkování shellu na
+Ubuntu, ale po hlášení GNU ld o spustitelném zásobníku neprošla přísná
+kontrola segmentů. Statické linky init, sh a getty nyní explicitně
+používají `-z noexecstack`. Každá výsledná binárka musí mít právě jeden
+RW/NX GNU_STACK, žádný WX LOAD ani dynamický interpret/segment.
+Lokální sestavení GNU ld 2.44 je bajtově totožné s předchozími devíti
+binárkami (tři programy ve třech profilech), včetně obou instalačních
+sad AMD64. Kontrola přijímá neaktivní NX testovací ELF a odmítá metadata
+spustitelného zásobníku; nejde o důkaz běhu v guestu.
