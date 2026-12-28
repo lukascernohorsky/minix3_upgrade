@@ -188,6 +188,7 @@ int pt_verify_boot_regions(struct vmproc *);
 int pt_clone_boot_root(struct vmproc *, pt_t *, struct pt64_vm_boot_page *, size_t, size_t *);
 void pt_discard_boot_clone(pt_t *, struct pt64_vm_boot_page *, size_t);
 int pt_commit_boot_fork(struct vmproc *, struct vmproc *);
+int pt_stage_native_exec(struct vmproc *, cp_grant_id_t);
 #endif
 int map_proc_copy(struct vmproc *dst, struct vmproc *src);
 int map_proc_copy_range(struct vmproc *dst, struct vmproc *src, struct

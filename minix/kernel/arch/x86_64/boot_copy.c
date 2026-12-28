@@ -168,6 +168,13 @@ static vir_bytes boot_rs_priv_input;
  * This is not a general peer-copy permission. Clear it on consumption or
  * another delivery, and retain the normal common kernel-call mask. */
 static vir_bytes boot_pm_sigaction_input;
+static endpoint_t boot_pm_sigaction_owner=NONE;
+static struct {
+    endpoint_t owner;
+    vir_bytes path, frame, ps;
+    size_t path_len, frame_len;
+    int forwarded;
+} boot_exec={.owner=NONE};
 /* The first normal fork is serialized across actual PM and VM IPC.
  * Only its parent may supply a page for the VM local clone buffer. */
 static endpoint_t boot_vm_fork_parent=NONE;
@@ -449,6 +456,7 @@ deliver_boot_message(struct proc *p)
     }
     if (p==proc_addr(PM_PROC_NR)) {
         boot_pm_sigaction_input=0;
+        boot_pm_sigaction_owner=NONE;
         if (p->p_delivermsg.m_source==proc_addr(VM_PROC_NR)->p_endpoint) {
             boot_vm_fork_parent=NONE;
             boot_vm_fork_slot=-1;
@@ -462,14 +470,55 @@ deliver_boot_message(struct proc *p)
             !p->p_delivermsg.m_lsys_pm_getepinfo.groups)
             boot_init_mib.auth_pending=1;
         if (boot_init_mib.auth_pending) MIB_TRACE(3,1,0,0);
-        if (p->p_delivermsg.m_source==proc_addr(INIT_PROC_NR)->p_endpoint &&
-            p->p_delivermsg.m_type==PM_SIGACTION &&
-            p->p_delivermsg.m_lc_pm_sig.act &&
-            !p->p_delivermsg.m_lc_pm_sig.oact)
-            boot_pm_sigaction_input=p->p_delivermsg.m_lc_pm_sig.act;
-    } else if (p==proc_addr(INIT_PROC_NR) &&
-        p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint)
+        struct proc *requestor=endpoint_lookup(p->p_delivermsg.m_source);
+        if (requestor && (requestor==proc_addr(INIT_PROC_NR) ||
+            requestor->p_nr>=NR_BOOT_MODULES) && amd64_boot_copy_ready(requestor) &&
+            !(priv(requestor)->s_flags&SYS_PROC) && RTS_ISSET(requestor,RTS_RECEIVING) &&
+            requestor->p_getfrom_e==p->p_endpoint) {
+            if (p->p_delivermsg.m_type==PM_SIGACTION &&
+                p->p_delivermsg.m_lc_pm_sig.act && !p->p_delivermsg.m_lc_pm_sig.oact) {
+                boot_pm_sigaction_owner=requestor->p_endpoint;
+                boot_pm_sigaction_input=p->p_delivermsg.m_lc_pm_sig.act;
+            }
+            if (requestor->p_nr>=NR_BOOT_MODULES && p->p_delivermsg.m_type==PM_EXEC) {
+                const message *m=&p->p_delivermsg;
+                boot_exec.owner=NONE;
+                boot_exec.forwarded=0;
+                if (m->m_lc_pm_exec.namelen>0 &&
+                    m->m_lc_pm_exec.namelen<=PATH_MAX &&
+                    m->m_lc_pm_exec.framelen>0 &&
+                    m->m_lc_pm_exec.framelen<=MINIX_NATIVE_EXEC_STACK_MAX &&
+                    check_range(requestor,m->m_lc_pm_exec.name,m->m_lc_pm_exec.namelen,0)==OK &&
+                    check_range(requestor,m->m_lc_pm_exec.frame,m->m_lc_pm_exec.framelen,0)==OK) {
+                    boot_exec.owner=requestor->p_endpoint;
+                    boot_exec.path=m->m_lc_pm_exec.name;
+                    boot_exec.path_len=m->m_lc_pm_exec.namelen;
+                    boot_exec.frame=m->m_lc_pm_exec.frame;
+                    boot_exec.frame_len=m->m_lc_pm_exec.framelen;
+                    boot_exec.ps=m->m_lc_pm_exec.ps_str;
+                }
+            }
+        }
+    } else if (p->p_endpoint==boot_pm_sigaction_owner &&
+        p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint) {
         boot_pm_sigaction_input=0;
+        boot_pm_sigaction_owner=NONE;
+    }
+    if (p==proc_addr(VFS_PROC_NR) && p->p_delivermsg.m_type==VFS_PM_EXEC &&
+        p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint) {
+        const message *m=&p->p_delivermsg;
+        boot_exec.forwarded=boot_exec.owner!=NONE && m->VFS_PM_ENDPT==boot_exec.owner &&
+            (vir_bytes)m->VFS_PM_PATH==boot_exec.path &&
+            (size_t)m->VFS_PM_PATH_LEN==boot_exec.path_len &&
+            (vir_bytes)m->VFS_PM_FRAME==boot_exec.frame &&
+            (size_t)m->VFS_PM_FRAME_LEN==boot_exec.frame_len &&
+            (vir_bytes)m->VFS_PM_PS_STR==boot_exec.ps;
+    }
+    if (p->p_endpoint==boot_exec.owner &&
+        p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint) {
+        boot_exec.owner=NONE;
+        boot_exec.forwarded=0;
+    }
     if (p==proc_addr(VM_PROC_NR) &&
         (boot_init_mib.input || boot_init_mib.output || boot_init_mib.aux) &&
         p->p_delivermsg.m_source==proc_addr(MIB_PROC_NR)->p_endpoint &&
@@ -842,8 +891,9 @@ static int
 boot_pm_sigaction_copy_allowed(struct proc *caller, endpoint_t source,
     vir_bytes src, endpoint_t destination, vir_bytes dst, size_t n)
 {
-    struct proc *init=proc_addr(INIT_PROC_NR);
-    if (!boot_pm_sigaction_input || caller!=proc_addr(PM_PROC_NR) ||
+    struct proc *init=endpoint_lookup(boot_pm_sigaction_owner);
+    if (!init || !amd64_boot_copy_ready(init) || (priv(init)->s_flags&SYS_PROC) ||
+        !boot_pm_sigaction_input || caller!=proc_addr(PM_PROC_NR) ||
         caller!=get_cpulocal_var(proc_ptr) || source!=init->p_endpoint ||
         destination!=caller->p_endpoint || src!=boot_pm_sigaction_input ||
         n!=sizeof(struct sigaction) ||
@@ -917,6 +967,25 @@ boot_vm_fork_copy_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
         return EPERM;
     if (check_range(parent,src,n,0)!=OK || check_range(caller,dst,n,1)!=OK) return EFAULT;
     return amd64_boot_vm_self_owned_page(caller,dst);
+}
+
+/* Copy only the original path/frame named by the actual PM_EXEC and
+ * its matching forwarded VFS request. Both roots and the entire copy
+ * are validated before the normal kernel copy handler runs. */
+static int
+boot_exec_input_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
+    endpoint_t destination, vir_bytes dst, size_t n)
+{
+    struct proc *from=endpoint_lookup(boot_exec.owner);
+    if (caller!=proc_addr(VFS_PROC_NR) || caller!=get_cpulocal_var(proc_ptr) ||
+        !boot_exec.forwarded || !from || !amd64_boot_copy_ready(from) ||
+        from->p_nr<NR_BOOT_MODULES || source!=from->p_endpoint ||
+        (destination!=SELF && destination!=caller->p_endpoint) ||
+        !RTS_ISSET(from,RTS_RECEIVING) || from->p_getfrom_e!=proc_addr(PM_PROC_NR)->p_endpoint ||
+        !((src==boot_exec.path && n==boot_exec.path_len) ||
+          (src==boot_exec.frame && n==boot_exec.frame_len)) || !n)
+        return EPERM;
+    return check_range(from,src,n,0)==OK && check_range(caller,dst,n,1)==OK ? OK : EFAULT;
 }
 
 static int
@@ -1010,6 +1079,11 @@ boot_service_request_allowed(struct proc *p, const message *m)
     case SYS_SAFECOPYFROM: case SYS_SAFECOPYTO:
         return preflight_grant(p,m);
     case SYS_VIRCOPY:
+        if (p==proc_addr(VFS_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
+            m->m_lsys_krn_sys_copy.src_endpt==boot_exec.owner)
+            return boot_exec_input_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
+                m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
+                m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if ((m->m_lsys_krn_sys_copy.src_endpt==SELF ||
              m->m_lsys_krn_sys_copy.src_endpt==p->p_endpoint) &&
             (m->m_lsys_krn_sys_copy.dst_endpt==SELF ||
@@ -1025,7 +1099,7 @@ boot_service_request_allowed(struct proc *p, const message *m)
                 m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
                 m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if (p==proc_addr(PM_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
-            m->m_lsys_krn_sys_copy.src_endpt==proc_addr(INIT_PROC_NR)->p_endpoint)
+            m->m_lsys_krn_sys_copy.src_endpt==boot_pm_sigaction_owner)
             return boot_pm_sigaction_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
                 m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
                 m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
@@ -1366,15 +1440,30 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
         }
         return r;
     }
-    if (caller==proc_addr(PM_PROC_NR) && src->proc_nr_e==proc_addr(INIT_PROC_NR)->p_endpoint) {
+    if (caller==proc_addr(VFS_PROC_NR) && src->proc_nr_e==boot_exec.owner) {
+        int r=boot_exec_input_allowed(caller,src->proc_nr_e,src->offset,
+            dst->proc_nr_e,dst->offset,n);
+        if (r!=OK) return r;
+        struct proc *from=endpoint_lookup(boot_exec.owner);
+        for (size_t off=0;off<n;) {
+            size_t chunk=n-off<sizeof(page) ? n-off : sizeof(page);
+            r=copy_vm(from,src->offset+off,page,chunk,0);
+            if (r!=OK) return r;
+            r=copy_vm(caller,dst->offset+off,page,chunk,1);
+            if (r!=OK) return r;
+            off+=chunk;
+        }
+        return OK;
+    }
+    if (caller==proc_addr(PM_PROC_NR) && src->proc_nr_e==boot_pm_sigaction_owner) {
         int r=boot_pm_sigaction_copy_allowed(caller,src->proc_nr_e,src->offset,
             dst->proc_nr_e,dst->offset,n);
         if (r!=OK) return r;
         struct sigaction action;
-        r=copy_vm(proc_addr(INIT_PROC_NR),src->offset,&action,sizeof(action),0);
+        r=copy_vm(endpoint_lookup(boot_pm_sigaction_owner),src->offset,&action,sizeof(action),0);
         if (r!=OK) return r;
         r=copy_vm(caller,dst->offset,&action,sizeof(action),1);
-        if (r==OK) boot_pm_sigaction_input=0;
+        if (r==OK) { boot_pm_sigaction_input=0; boot_pm_sigaction_owner=NONE; }
         return r;
     }
     if (src->proc_nr_e==caller->p_endpoint && dst->proc_nr_e==caller->p_endpoint) {

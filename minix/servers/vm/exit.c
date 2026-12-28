@@ -16,6 +16,7 @@
 
 #include <errno.h>
 #include <assert.h>
+#include <limits.h>
 
 #include "glo.h"
 #include "proto.h"
@@ -139,11 +140,24 @@ int do_procctl(message *msg, int transid)
 			if(msg->m_source != RS_PROC_NR
 				&& msg->m_source != VFS_PROC_NR)
 				return EPERM;
+#if defined(__x86_64__) && defined(__LP64__)
+			/* A native active root needs an independently prepared replacement.
+			 * The old image must survive a failed/unsupported exec. */
+			if (vmp->vm_pt.state==PT64_VM_SEALED ||
+			    vmp->vm_pt.state==PT64_VM_KERNEL_OWNED) return ENOTSUP;
+#endif
 			free_proc(vmp);
 			if(pt_new(&vmp->vm_pt) != OK)
 				panic("VMPPARAM_CLEAR: pt_new failed");
 			pt_bind(&vmp->vm_pt, vmp);
 			return OK;
+#if defined(__x86_64__) && defined(__LP64__)
+		case VMPPARAM_NATIVE_EXEC_STAGE:
+			if (msg->m_source!=VFS_PROC_NR || msg->VMPCTL_FLAGS ||
+			    msg->VMPCTL_LEN!=sizeof(struct minix_native_exec_stage) ||
+			    (vir_bytes)msg->VMPCTL_M1>(vir_bytes)INT_MAX) return EPERM;
+			return pt_stage_native_exec(vmp,(cp_grant_id_t)msg->VMPCTL_M1);
+#endif
 		case VMPPARAM_HANDLEMEM:
 		{
 			if(msg->m_source != VFS_PROC_NR)

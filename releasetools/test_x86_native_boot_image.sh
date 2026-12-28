@@ -40,7 +40,7 @@ grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
 grep -F 'Advanced Micro Devices X86-64' "$work/elf" >/dev/null
 "${NM:-nm}" -g --defined-only "$work/pt64_vm_boot_image.o" > "$work/symbols"
 awk '{print $NF}' "$work/symbols" > "$work/names"
-printf '%s\n' pt64_vm_load_boot_image pt64_vm_load_boot_module pt64_vm_load_boot_module_heap pt64_vm_load_boot_service > "$work/expected"
+printf '%s\n' pt64_vm_load_boot_image pt64_vm_load_boot_module pt64_vm_load_boot_module_heap pt64_vm_load_boot_service pt64_vm_load_exec_image > "$work/expected"
 cmp "$work/expected" "$work/names"
 if [ "$native_archive" = yes ]; then emu=$emulation; else emu=elf_x86_64; fi
 "$target_ld" -m "$emu" -r "$work/pt64_vm_boot_image.o" "$work/pt64_core.o" \
@@ -53,6 +53,7 @@ if [ "$native_archive" = no ]; then
     "${CC:-cc}" -m64 -no-pie "$work/joined.o" -o "$work/client"
     "$work/client"
     echo 'PASS: actual host-ABI native eager boot image, independent RX/RO/RW/NX payload and zero stack, rollback and sealed lifecycle'
+    echo "PASS: actual static exec frame rebuild, malformed inputs and allocation rollback"
     echo "PASS: actual host-ABI service stack across two pages, argc/argv/envp, ps_strings, explicit top and failure rollback"
     echo 'PASS: actual native boot module physical source above 4 GiB, bounded header, rollback and argv0 startup'
     echo 'PASS: actual boot module through owned root arena, payload detach and empty-root release'

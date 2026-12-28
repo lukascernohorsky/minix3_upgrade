@@ -311,7 +311,10 @@ int libexec_load_elf(struct exec_info *execi)
 	}
 
 #if ELF_TARG_CLASS == ELFCLASS64
-	if (execi->clearproc && execi->clearproc(execi) != OK) return ENOMEM;
+	if (execi->clearproc) {
+		e=execi->clearproc(execi);
+		if (e!=OK) return e;
+	}
 #else
 	if(execi->clearproc) execi->clearproc(execi);
 #endif

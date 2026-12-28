@@ -24,7 +24,7 @@ compile()
         -ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector \
         -ffunction-sections -fdata-sections -std=gnu99 -O2 -Wall -Wextra -Wmissing-field-initializers -Wformat -Werror "$@"
 }
-for unit in native_vm_lookup arch_do_vmctl native_cr3 process boot_vm boot_copy native_platform; do
+for unit in native_vm_lookup arch_do_vmctl native_cr3 process boot_vm boot_copy native_platform native_context; do
     compile -c "$arch/$unit.c" -o "$work/$unit.o"
 done
 for unit in pt64_core pt64_vm_range pt64_vm_arena pt64_vm_boot_image; do
@@ -39,6 +39,7 @@ for unit in proc table usermapped_data clock; do
         -ffunction-sections -fdata-sections -std=gnu99 -O2 -Werror \
         -c "minix/kernel/$unit.c" -o "$work/$unit.o"
 done
+compile -Wno-unused-parameter -c minix/kernel/system/do_fork.c -o "$work/do_fork.o"
 compile -c minix/lib/libsys/cpuavg.c -o "$work/cpuavg.o"
 compile -c releasetools/test_x86_native_kernel_vm_root.c -o "$work/client.o"
 # SMP is specifically not qualified for root admission or TLB reload.
@@ -52,7 +53,7 @@ else
 fi
 if [ "$native_archive" = yes ]; then mode=$emulation; label='actual MINIX Clang'; else mode=elf_x86_64; label='host-model GCC'; fi
 "$target_ld" -m "$mode" -r "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" \
-    "$work/native_cr3.o" "$work/process.o" "$work/boot_vm.o" "$work/boot_copy.o" \
+    "$work/native_cr3.o" "$work/process.o" "$work/boot_vm.o" "$work/boot_copy.o" "$work/do_fork.o" "$work/native_context.o" \
     "$work/proc.o" "$work/table.o" "$work/usermapped_data.o" "$work/clock.o" "$work/native_platform.o" "$work/cpuavg.o" "$work/pt64_core.o" "$work/pt64_vm_range.o" \
     "$work/pt64_vm_arena.o" "$work/pt64_vm_boot_image.o" "$work/client.o" -o "$work/joined.o"
 "${NM:-nm}" -u "$work/joined.o" > "$work/imports"
@@ -61,7 +62,7 @@ echo "PASS: $label ELF64 actual kernel native VM root, lookup, UMAPPING and VMCT
 if [ "$native_archive" = no ]; then
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections,--wrap=minix_amd64_cr3_switch \
         "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" \
-        "$work/process.o" "$work/boot_vm.o" "$work/boot_copy.o" \
+        "$work/process.o" "$work/boot_vm.o" "$work/boot_copy.o" "$work/do_fork.o" "$work/native_context.o" \
         "$work/proc.o" "$work/table.o" "$work/usermapped_data.o" "$work/clock.o" "$work/native_platform.o" "$work/cpuavg.o" "$work/pt64_core.o" "$work/pt64_vm_range.o" "$work/pt64_vm_arena.o" "$work/pt64_vm_boot_image.o" \
         "$work/client.o" -o "$work/client"
     "$work/client"

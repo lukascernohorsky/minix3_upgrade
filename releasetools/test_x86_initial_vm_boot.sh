@@ -22,7 +22,7 @@ compile()
         -nostdinc -I"$headers/ELF64" -isystem "$builtin" \
         -Iminix -I"$arch/include" -I"$arch" -Iminix/servers/vm -I"$vm" -Ilib/libc/include \
         -ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector \
-        -std=gnu99 -O2 -Wformat -Werror "$@"
+        -ffunction-sections -fdata-sections -std=gnu99 -O2 -Wformat -Werror "$@"
 }
 for unit in native_vm_lookup native_cr3 process boot_vm boot_stack boot_memory boot_memory_publish native_pre_entry; do
     compile -Wall -Wextra -Wmissing-field-initializers -c "$arch/$unit.c" -o "$work/$unit.o"
@@ -44,12 +44,12 @@ echo "PASS: $label ELF64 actual kernel arch_boot_proc linked to physical reserva
 grep -Eq "[[:space:]]U[[:space:]]+__k_unpaged_kmain$" "$work/entry-imports"
 compile -Wall -Wextra -Wmissing-field-initializers -c releasetools/test_x86_native_pre_entry.c -o "$work/pre_entry_client.o"
 if [ "$native_archive" = no ]; then
-    "${CC:-cc}" -m64 -no-pie -Wl,--wrap=minix_amd64_cr3_switch -Wl,-T,"$root/releasetools/x86_host_public_page.lds" "$work/usermapped_data.o" "$work/boot_vm.o" \
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections,--wrap=minix_amd64_cr3_switch -Wl,-T,"$root/releasetools/x86_host_public_page.lds" "$work/usermapped_data.o" "$work/boot_vm.o" \
         "$work/boot_stack.o" "$work/native_vm_lookup.o" "$work/native_cr3.o" "$work/process.o" \
         "$work/pt64_core.o" "$work/pt64_vm_range.o" "$work/pt64_vm_arena.o" \
         "$work/pt64_vm_boot_image.o" "$work/exec_elf.o" "$work/client.o" -o "$work/client"
     "$work/client"
-    "${CC:-cc}" -m64 -no-pie -Wl,--wrap=minix_amd64_cr3_switch -Wl,-T,"$root/releasetools/x86_host_public_page.lds" "$work/usermapped_data.o" "$work/boot_vm.o" \
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections,--wrap=minix_amd64_cr3_switch -Wl,-T,"$root/releasetools/x86_host_public_page.lds" "$work/usermapped_data.o" "$work/boot_vm.o" \
         "$work/boot_stack.o" "$work/native_vm_lookup.o" "$work/native_cr3.o" "$work/process.o" \
         "$work/pt64_core.o" "$work/pt64_vm_range.o" "$work/pt64_vm_arena.o" \
         "$work/pt64_vm_boot_image.o" "$work/exec_elf.o" "$work/native_pre_entry.o" \

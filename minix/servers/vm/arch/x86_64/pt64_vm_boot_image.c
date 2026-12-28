@@ -2,6 +2,10 @@
 #include "boot_module_source.h"
 #include <sys/mman.h>
 #include <lib.h>
+#include <sys/exec.h>
+#include <minix/com.h>
+#include <minix/const.h>
+#include <limits.h>
 #include <string.h>
 
 /* Ensure the whole eager load can fit before touching a single frame.
@@ -95,6 +99,50 @@ populate(pt_t *pt, const struct pt64_vm_boot_ops *ops, void *ctx,
     return OK;
 }
 
+/* Validate the static exec frame copied from the originating process.
+ * No pointer in it is a server pointer. Require the exact libc layout
+ * and static (empty) auxiliary vector before allocating any frame. */
+static int
+validate_exec_frame(const char *bytes, size_t size, vir_bytes psaddr,
+    const struct libexec_native_image_plan *plan, struct boot_frame *frame)
+{
+    if (!bytes || size<3*sizeof(vir_bytes)+sizeof(struct ps_strings) ||
+        size>ARG_MAX || (size&15) || size>plan->stack_high-plan->stack_low)
+        return EINVAL;
+    vir_bytes sp=plan->stack_high-size;
+    if (psaddr<sp || psaddr>plan->stack_high-sizeof(struct ps_strings) ||
+        (psaddr&(sizeof(vir_bytes)-1))) return EINVAL;
+    size_t ps_off=psaddr-sp;
+    struct ps_strings ps;
+    memcpy(&ps,bytes+ps_off,sizeof(ps));
+    if (ps.ps_nargvstr<0 || ps.ps_nenvstr<0) return EINVAL;
+    size_t argc=(size_t)ps.ps_nargvstr, envc=(size_t)ps.ps_nenvstr;
+    if (ps_off<3*sizeof(vir_bytes) ||
+        argc>ps_off/sizeof(vir_bytes)-3 ||
+        envc>ps_off/sizeof(vir_bytes)-3-argc) return EINVAL;
+    size_t words=argc+envc+3, vec_bytes=words*sizeof(vir_bytes);
+    const size_t reserved=PMEF_AUXVECTORS*sizeof(AuxInfo)+PMEF_EXECNAMELEN1;
+    if (reserved>ps_off-vec_bytes ||
+        (vir_bytes)ps.ps_argvstr!=sp+sizeof(vir_bytes) ||
+        (vir_bytes)ps.ps_envstr!=sp+(argc+2)*sizeof(vir_bytes)) return EINVAL;
+    vir_bytes word;
+    memcpy(&word,bytes,sizeof(word));
+    if (word!=argc) return EINVAL;
+    for (size_t i=1;i<words;++i) {
+        memcpy(&word,bytes+i*sizeof(word),sizeof(word));
+        if (i==argc+1 || i==words-1) {
+            if (word) return EINVAL;
+        } else {
+            if (word<sp+vec_bytes+reserved || word>=psaddr ||
+                !memchr(bytes+(word-sp),0,(size_t)(psaddr-word))) return EINVAL;
+        }
+    }
+    for (size_t i=vec_bytes;i<vec_bytes+reserved;++i)
+        if (bytes[i]) return EINVAL;
+    *frame=(struct boot_frame){bytes,size,sp};
+    return OK;
+}
+
 static int
 load_boot_image(pt_t *pt, const struct exec_info *execi,
     const struct pt64_vm_boot_ops *ops, void *ctx,
@@ -102,7 +150,8 @@ load_boot_image(pt_t *pt, const struct exec_info *execi,
     size_t capacity, char * const *argv, char * const *envp,
     char *scratch, size_t scratch_capacity,
     struct pt64_vm_boot_image *image, vir_bytes *sp_out, vir_bytes *ps_out,
-    size_t heap_bytes, struct pt64_vm_boot_heap *heap_out)
+    size_t heap_bytes, struct pt64_vm_boot_heap *heap_out,
+    const char *exec_frame, size_t exec_frame_size, vir_bytes exec_ps)
 {
     if (!pt || pt->state != PT64_VM_INACTIVE) return EBUSY;
     if (!execi || !ops || !ops->alloc || !ops->end_write || !ops->release ||
@@ -140,7 +189,13 @@ load_boot_image(pt_t *pt, const struct exec_info *execi,
 
     struct boot_frame frame = { .size = 0 };
     vir_bytes psaddr = 0;
-    if (sp_out) {
+    if (exec_frame) {
+        if (!sp_out || !ps_out || argv || envp || scratch || scratch_capacity)
+            return EINVAL;
+        r=validate_exec_frame(exec_frame,exec_frame_size,exec_ps,plan,&frame);
+        if (r!=OK) return r;
+        psaddr=exec_ps;
+    } else if (sp_out) {
         r = minix_stack_build_at(argv, envp, plan->stack_low,
             plan->stack_high, scratch, scratch_capacity, &frame.sp,
             &frame.size, &psaddr);
@@ -192,7 +247,7 @@ pt64_vm_load_boot_image(pt_t *pt, const struct exec_info *execi,
     size_t capacity, struct pt64_vm_boot_image *image)
 {
     return load_boot_image(pt, execi, ops, ctx, plan, pages, capacity,
-        NULL, NULL, NULL, 0, image, NULL, NULL, 0, NULL);
+        NULL, NULL, NULL, 0, image, NULL, NULL, 0, NULL,NULL,0,0);
 }
 
 int
@@ -206,8 +261,25 @@ pt64_vm_load_boot_service(pt_t *pt, const struct exec_info *execi,
     struct pt64_vm_boot_service next;
     int r = load_boot_image(pt, execi, ops, ctx, plan, pages, capacity,
         argv, envp, scratch, scratch_capacity, &next.image, &next.sp,
-        &next.ps_strings, 0, NULL);
+        &next.ps_strings, 0, NULL,NULL,0,0);
     if (r == OK) *service = next;
+    return r;
+}
+
+/* This is deliberately separate from root publication. Build the actual
+ * ELF and caller-supplied stack in an independent inactive tree. */
+int
+pt64_vm_load_exec_image(pt_t *pt, const struct exec_info *execi,
+    const struct pt64_vm_boot_ops *ops, void *ctx,
+    struct libexec_native_image_plan *plan, struct pt64_vm_boot_page *pages,
+    size_t capacity, const char *frame, size_t frame_size, vir_bytes psaddr,
+    struct pt64_vm_boot_service *service)
+{
+    if (!service || !frame || !execi || execi->load_offset) return EINVAL;
+    struct pt64_vm_boot_service next;
+    int r=load_boot_image(pt,execi,ops,ctx,plan,pages,capacity,NULL,NULL,
+        NULL,0,&next.image,&next.sp,&next.ps_strings,0,NULL,frame,frame_size,psaddr);
+    if (r==OK) *service=next;
     return r;
 }
 
@@ -289,7 +361,7 @@ pt64_vm_load_boot_module_heap(pt_t *pt, const struct boot_image *module,
     struct pt64_vm_boot_service next;
     r=load_boot_image(pt,&ex,&image_ops,&reader,plan,pages,capacity,
         argv,envp,scratch,scratch_capacity,&next.image,&next.sp,
-        &next.ps_strings,heap_bytes,heap);
+        &next.ps_strings,heap_bytes,heap,NULL,0,0);
     if (r==OK) *service=next;
     return r;
 }

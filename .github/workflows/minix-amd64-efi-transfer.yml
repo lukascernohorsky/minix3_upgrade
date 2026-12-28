@@ -113,6 +113,7 @@ jobs:
                     tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-*) export AMD64_TRANSFER_INIT_FORK_CHECK=yes;;
                   esac
                   case "$GITHUB_REF_NAME" in
+                    tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-login-realchild-execstage-*) export AMD64_TRANSFER_INIT_EXEC_STAGE_CHECK=yes;;
                     tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-login-realchild-*) :;;
                     tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-*) export AMD64_TRANSFER_INIT_REGIONS_CHECK=yes;;
                   esac

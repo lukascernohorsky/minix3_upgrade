@@ -68,8 +68,10 @@ int real_brk(struct vmproc *vmp, vir_bytes v)
 	 * Only these exact boot processes may move the logical break
 	 * within their reserve; enrolled services can extend it with owned pages. */
 	if (vmp->vm_boot_heap_floor || vmp->vm_boot_heap_limit) {
-		if (!vmp->vm_boot || vmp->vm_boot->proc_nr != vmp->vm_slot ||
-		    vmp->vm_boot->endpoint != vmp->vm_endpoint ||
+		if (vmp->vm_slot<0 || vmp->vm_slot>=NR_PROCS || vmp!=&vmproc[vmp->vm_slot] ||
+		    (vmp->vm_slot<NR_BOOT_MODULES ?
+		     (!vmp->vm_boot || vmp->vm_boot->proc_nr!=vmp->vm_slot ||
+		      vmp->vm_boot->endpoint!=vmp->vm_endpoint) : vmp->vm_boot!=NULL) ||
 		    !(vmp->vm_flags & VMF_INUSE) || (vmp->vm_flags & VMF_EXITING) ||
 		    vmp->vm_pt.state != PT64_VM_SEALED ||
 		    !vmp->vm_boot_heap_floor ||

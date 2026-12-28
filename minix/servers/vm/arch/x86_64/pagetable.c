@@ -804,6 +804,71 @@ discard:
     return r;
 }
 
+struct native_exec_reader {
+    cp_grant_id_t grant;
+    size_t bytes;
+};
+
+static int
+native_exec_read(void *arg, off_t off, unsigned char *dst, size_t n)
+{
+    const struct native_exec_reader *reader=arg;
+    if (off<0 || (uint64_t)off>reader->bytes ||
+        n>reader->bytes-(size_t)off) return EINVAL;
+    return sys_safecopyfrom(VFS_PROC_NR,reader->grant,(vir_bytes)off,
+        (vir_bytes)dst,n);
+}
+
+/* Production VFS grants provide the exact checked executable bytes and
+ * the caller's copied frame. A detached trial must leave the existing
+ * process unchanged until the separate root replacement is qualified. */
+int
+pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant)
+{
+    static _Alignas(16) char header[10*VM_PAGE_SIZE],frame[MINIX_NATIVE_EXEC_STACK_MAX];
+    static struct libexec_native_image_plan plan;
+    static struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+    if (!vmp || vmp->vm_slot<NR_BOOT_MODULES || vmp->vm_slot>=NR_PROCS ||
+        vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
+        !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
+        vmp->vm_pt.state!=PT64_VM_SEALED || !GRANT_VALID(grant)) return EINVAL;
+    struct minix_native_exec_stage request;
+    int r=sys_safecopyfrom(VFS_PROC_NR,grant,0,(vir_bytes)&request,sizeof(request));
+    if (r!=OK) return r;
+    if (!GRANT_VALID(request.file_grant) || !GRANT_VALID(request.frame_grant) ||
+        !request.file_size || request.file_size>MINIX_NATIVE_EXEC_FILE_MAX ||
+        !request.frame_size || request.frame_size>sizeof(frame) ||
+        request.stack_top!=kernel_boot_info.user_sp) return EINVAL;
+    struct native_exec_reader reader={request.file_grant,request.file_size};
+    struct exec_info ex={0};
+    ex.hdr=header;
+    ex.hdr_len=request.file_size<sizeof(header) ? request.file_size : sizeof(header);
+    ex.filesize=(off_t)request.file_size;
+    ex.stack_high=request.stack_top;
+    ex.stack_size=MINIX_NATIVE_EXEC_STACK_MAX;
+    r=native_exec_read(&reader,0,(unsigned char *)header,ex.hdr_len);
+    if (r!=OK) return r;
+    r=sys_safecopyfrom(VFS_PROC_NR,request.frame_grant,0,(vir_bytes)frame,
+        request.frame_size);
+    if (r!=OK) return r;
+    pt_t detached={0};
+    r=pt_new(&detached);
+    if (r!=OK) return r;
+    const struct pt64_vm_boot_ops ops={service_alloc,service_detach,service_free,
+        native_exec_read};
+    struct pt64_vm_boot_service next;
+    r=pt64_vm_load_exec_image(&detached,&ex,&ops,&reader,&plan,pages,
+        PT64_BOOT_BIND_PAGES,frame,request.frame_size,request.ps_strings,&next);
+    if (r!=OK) {
+        pt_free(&detached);
+        return r;
+    }
+    pt_discard_boot_clone(&detached,pages,next.image.page_count);
+    printf("VM: native exec image and caller stack verified, detached pages released (%u pages)\n",
+        (unsigned)next.image.page_count);
+    return ENOTSUP; /* old address space and credentials unchanged */
+}
+
 /* Common VM calls this after changes to address mappings. Native UP
  * validates and reloads the current VM root in the kernel; never report
  * success when synchronization is unavailable. */

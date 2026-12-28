@@ -281,6 +281,46 @@ int main(void)
     }
     CHECK(unchanged());
     allocs=reads=finishes=releases=0;
+    /* Use the actual libc-generated frame, not invented argv bytes. The
+     * candidate stack must survive unchanged in a new inactive ELF root. */
+    const vir_bytes exec_ps=service.ps_strings;
+    service=service_sentinel;
+#define EXEC_FRAME() pt64_vm_load_exec_image(&pt,&ex,&ops,NULL,&plan,pages,NP,stack_frame,frame_size,exec_ps,&service)
+    uintptr_t *raw_words=(void *)stack_frame;
+    uintptr_t saved_word=raw_words[0]; raw_words[0]=UINTPTR_MAX;
+    CHECK(EXEC_FRAME()==EINVAL && !allocs && SAME_SERVICE && unchanged());
+    raw_words[0]=saved_word;
+    saved_word=raw_words[1]; raw_words[1]=STACK;
+    CHECK(EXEC_FRAME()==EINVAL && !allocs && SAME_SERVICE && unchanged());
+    raw_words[1]=saved_word;
+    raw_words[4]=service_sentinel.sp;
+    CHECK(EXEC_FRAME()==EINVAL && !allocs && SAME_SERVICE && unchanged());
+    raw_words[4]=0;
+    stack_frame[7*sizeof(uintptr_t)]=1;
+    CHECK(EXEC_FRAME()==EINVAL && !allocs && SAME_SERVICE && unchanged());
+    stack_frame[7*sizeof(uintptr_t)]=0;
+    CHECK(pt64_vm_load_exec_image(&pt,&ex,&ops,NULL,&plan,pages,NP,stack_frame,frame_size,STACK,&service)==EINVAL &&
+        !allocs && SAME_SERVICE && unchanged());
+    fail_alloc=7;
+    CHECK(EXEC_FRAME()==ENOMEM && allocs==7 && finishes==6 && releases==6 &&
+        SAME_SERVICE && unchanged());
+    allocs=reads=finishes=releases=fail_alloc=0;
+    CHECK(EXEC_FRAME()==OK && service.ps_strings==exec_ps &&
+        service.sp==STACK-frame_size && service.image.pc==eh->e_entry &&
+        service.image.page_count==7 && !bad);
+    for (size_t i=0;i<service.image.page_count;++i) {
+        const struct pt64_vm_boot_page *p=&pages[i];
+        if(p->va<STACK-8192 || p->va>=STACK) continue;
+        CHECK(p->prot==(VM_PT64_USER|VM_PT64_WRITE));
+        memcpy(actual_frame+(p->va-(STACK-8192)),payload[index_of(p->phys)],4096);
+    }
+    CHECK(!memcmp(actual_frame+start,stack_frame,frame_size));
+    for (size_t i=service.image.page_count;i;--i) {
+        CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
+        release(NULL,pages[i-1].phys);
+    }
+    CHECK(unchanged());
+    allocs=reads=finishes=releases=0;
     const struct pt64_vm_boot_module_ops module_ops={payload_alloc,end_write,release,read_module};
     struct boot_image module = { .proc_nr = 0 };
     strcpy(module.proc_name,"rs"); module.start_addr=MODULE_BASE;

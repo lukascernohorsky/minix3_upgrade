@@ -805,6 +805,16 @@
 
 #define VMPPARAM_CLEAR		1	/* values for VMPCTL_PARAM */
 #define VMPPARAM_HANDLEMEM	2
+#if defined(__x86_64__) && defined(__LP64__)
+#define VMPPARAM_NATIVE_EXEC_STAGE 3
+#define MINIX_NATIVE_EXEC_FILE_MAX (1024UL*1024UL)
+#define MINIX_NATIVE_EXEC_STACK_MAX (64UL*1024UL)
+/* Grant data, not an IPC payload or a user pointer. */
+struct minix_native_exec_stage {
+    int file_grant, frame_grant;
+    unsigned long file_size, frame_size, stack_top, ps_strings;
+};
+#endif
 
 #define VM_VFS_MMAP             (VM_RQ_BASE+46)
 

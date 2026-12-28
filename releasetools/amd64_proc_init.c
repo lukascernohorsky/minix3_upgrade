@@ -4,7 +4,7 @@
 #include "native_cpu_tables.h"
 
 /* Only emulate the caller name copy. The test target remains stopped. */
-int data_copy(endpoint_t from, vir_bytes src, endpoint_t to, vir_bytes dst, size_t n)
+int __wrap_data_copy(endpoint_t from, vir_bytes src, endpoint_t to, vir_bytes dst, size_t n)
 {
     if (to != KERNEL || n != PROC_NAME_LEN-1) __builtin_trap();
     memcpy((void *)dst, (void *)src, n);

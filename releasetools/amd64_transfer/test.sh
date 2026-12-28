@@ -44,6 +44,12 @@ if [ "${AMD64_TRANSFER_INIT_CLONE_CHECK:-no}" = yes ] &&
     echo 'INIT detached clone trial requires the region and real fork request qualification' >&2
     exit 2
 fi
+if [ "${AMD64_TRANSFER_INIT_EXEC_STAGE_CHECK:-no}" = yes ] &&
+    { [ "${AMD64_TRANSFER_INIT_FORK_CHECK:-no}" != yes ] ||
+      [ "${AMD64_TRANSFER_INIT_REGIONS_CHECK:-no}" = yes ]; }; then
+    echo 'INIT exec stage requires the real child qualification' >&2
+    exit 2
+fi
 tty_qualification_define=
 if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
     [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ] || {
@@ -275,6 +281,9 @@ if [ "$#" -ge 2 ]; then
                 real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_POSTROOT_CHECK"
                 if [ "${AMD64_TRANSFER_INIT_FORK_CHECK:-no}" = yes ]; then
                     real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_FORK_CHECK"
+                    if [ "${AMD64_TRANSFER_INIT_EXEC_STAGE_CHECK:-no}" = yes ]; then
+                        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_EXEC_STAGE_CHECK"
+                    fi
                     if [ "${AMD64_TRANSFER_INIT_REGIONS_CHECK:-no}" = yes ]; then
                         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_REGIONS_CHECK"
                     fi
@@ -358,7 +367,15 @@ if [ "$#" -ge 2 ]; then
                                                     grep -Fxq "NATIVE: $marker" "$out/seen"
                                                 done
                                             else
-                                                boot 512 'NATIVE: REAL INIT FORK CHILD RUNNING OK'
+                                                if [ "${AMD64_TRANSFER_INIT_EXEC_STAGE_CHECK:-no}" = yes ]; then
+                                                    boot 512 'NATIVE: REAL INIT CHILD EXEC STAGED OLD ROOT RETAINED'
+                                                    grep -Eq 'VM: native exec image and caller stack verified, detached pages released \([1-9][0-9]* pages\)' "$out/seen"
+                                                    for marker in 'REAL CHILD EXEC REQUEST DELIVERED' 'REAL CHILD VFS EXEC FORWARDED' 'REAL CHILD VM EXEC STAGE REQUEST' 'REAL CHILD VFS EXEC STAGE REFUSED REPLACEMENT'; do
+                                                        grep -Fxq "NATIVE: $marker" "$out/seen"
+                                                    done
+                                                else
+                                                    boot 512 'NATIVE: REAL INIT FORK CHILD RUNNING OK'
+                                                fi
                                                 for marker in 'REAL INIT MIB ROOT NODE CREATED' 'REAL INIT MIB ROOT PATH NODE CREATED' 'REAL INIT MIB SECURELEVEL READ OK' 'REAL INIT PM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REQUEST DELIVERED' 'REAL INIT FORK SEPARATE ROOT AND LEAVES OK' 'REAL INIT VM FORK REPLY OK' 'REAL INIT VFS FORK REPLY OK' 'REAL INIT FORK PARENT PID REPLY OK' 'REAL INIT FORK CHILD ZERO REPLY OK' 'REAL INIT CHILD IPC DELIVERED' 'REAL INIT POSTROOT SIGNALS AND CLOSE OK'; do
                                                     grep -Fxq "NATIVE: $marker" "$out/seen"
                                                 done

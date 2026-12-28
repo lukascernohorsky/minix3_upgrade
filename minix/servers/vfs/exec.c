@@ -180,11 +180,73 @@ static int vfs_memmap(struct exec_info *execi,
 	return r;
 }
 
+#if defined(__x86_64__) && defined(__LP64__)
+static int
+native_exec_name(endpoint_t ep, vir_bytes path, size_t len, char *dest)
+{
+    if (!path || !len || len>PATH_MAX) return EINVAL;
+    int r=sys_datacopy(ep,path,SELF,(vir_bytes)dest,len);
+    if (r!=OK) return r;
+    return memchr(dest,0,len)==dest+len-1 ? OK : EINVAL;
+}
+
+static int
+native_exec_stage(struct vfs_exec_info *execi, endpoint_t ep,
+    const char *frame, size_t frame_len, vir_bytes ps)
+{
+    if (execi->args.allow_setuid || !execi->vp || execi->vp->v_size<=0 ||
+        (uint64_t)execi->vp->v_size>MINIX_NATIVE_EXEC_FILE_MAX ||
+        !frame_len || frame_len>MINIX_NATIVE_EXEC_STACK_MAX ||
+        elf_has_interpreter(execi->args.hdr,execi->args.hdr_len,NULL,0)!=0)
+        return ENOTSUP;
+    size_t bytes=(size_t)execi->vp->v_size;
+    char *file=malloc(bytes);
+    if (!file) return ENOMEM;
+    int r=OK;
+    for (size_t off=0;off<bytes;) {
+        size_t n=bytes-off<64*1024 ? bytes-off : 64*1024;
+        size_t got=0;
+        off_t pos=0;
+        r=req_readwrite(execi->vp->v_fs_e,execi->vp->v_inode_nr,(off_t)off,
+            READING,VFS_PROC_NR,(vir_bytes)(file+off),n,&pos,&got);
+        if (r!=OK || got!=n || pos!=(off_t)(off+n)) { if (r==OK) r=EIO; goto out; }
+        off+=n;
+    }
+    struct minix_native_exec_stage request={
+        .file_size=bytes,.frame_size=frame_len,.stack_top=execi->args.stack_high,
+        .ps_strings=ps};
+    request.file_grant=cpf_grant_direct(VM_PROC_NR,(vir_bytes)file,bytes,CPF_READ);
+    request.frame_grant=cpf_grant_direct(VM_PROC_NR,(vir_bytes)frame,frame_len,CPF_READ);
+    cp_grant_id_t descriptor=GRANT_INVALID;
+    if (!GRANT_VALID(request.file_grant) || !GRANT_VALID(request.frame_grant)) {
+        r=ENOMEM;
+        goto grants;
+    }
+    descriptor=cpf_grant_direct(VM_PROC_NR,(vir_bytes)&request,sizeof(request),CPF_READ);
+    if (!GRANT_VALID(descriptor)) { r=ENOMEM; goto grants; }
+    message m={0};
+    m.VMPCTL_WHO=ep;
+    m.VMPCTL_PARAM=VMPPARAM_NATIVE_EXEC_STAGE;
+    m.VMPCTL_M1=descriptor;
+    m.VMPCTL_LEN=sizeof(request);
+    r=_taskcall(VM_PROC_NR,VM_PROCCTL,&m);
+    /* A stage-only result cannot be interpreted as a complete exec. */
+    if (r==OK) r=ENOTSUP;
+grants:
+    if (GRANT_VALID(descriptor)) cpf_revoke(descriptor);
+    if (GRANT_VALID(request.frame_grant)) cpf_revoke(request.frame_grant);
+    if (GRANT_VALID(request.file_grant)) cpf_revoke(request.file_grant);
+out:
+    free(file);
+    return r;
+}
+#endif
+
 /*===========================================================================*
  *				pm_exec					     *
  *===========================================================================*/
 int pm_exec(vir_bytes path, size_t path_len, vir_bytes frame, size_t frame_len,
-	vir_bytes *pc, vir_bytes *newsp, vir_bytes *UNUSED(ps_str))
+	vir_bytes *pc, vir_bytes *newsp, vir_bytes *ps_str)
 {
 /* Perform the execve(name, argv, envp) call.  The user library builds a
  * complete stack image, including pointers, args, environ, etc.  The stack
@@ -207,6 +269,11 @@ int pm_exec(vir_bytes path, size_t path_len, vir_bytes frame, size_t frame_len,
   stackhook_t makestack = NULL;
   struct filp *newfilp = NULL;
 
+#if defined(__x86_64__) && defined(__LP64__)
+  const int native_child=_ENDPOINT_P(fp->fp_endpoint)>=NR_BOOT_MODULES;
+#else
+  (void)ps_str;
+#endif
   lock_exec();
 
   /* unset execi values are 0. */
@@ -227,6 +294,12 @@ int pm_exec(vir_bytes path, size_t path_len, vir_bytes frame, size_t frame_len,
   if (frame_len > ARG_MAX)
 	FAILCHECK(ENOMEM); /* stack too big */
 
+#if defined(__x86_64__) && defined(__LP64__)
+  if (native_child) {
+    if (!frame_len || frame_len>MINIX_NATIVE_EXEC_STACK_MAX) FAILCHECK(E2BIG);
+    r=sys_datacopy(fp->fp_endpoint,frame,SELF,(vir_bytes)mbuf,frame_len);
+  } else
+#endif
   r = sys_datacopy_wrapper(fp->fp_endpoint, (vir_bytes) frame, SELF, (vir_bytes) mbuf,
 		   (size_t) frame_len);
   if (r != OK) { /* can't fetch stack (e.g. bad virtual addr) */
@@ -243,7 +316,11 @@ int pm_exec(vir_bytes path, size_t path_len, vir_bytes frame, size_t frame_len,
   execi.args.new_gid = fp->fp_effgid;
 
   /* Get the exec file name. */
-  FAILCHECK(fetch_name(path, path_len, fullpath));
+#if defined(__x86_64__) && defined(__LP64__)
+  if (native_child) { FAILCHECK(native_exec_name(fp->fp_endpoint,path,path_len,fullpath)); }
+  else
+#endif
+  { FAILCHECK(fetch_name(path, path_len, fullpath)); }
   strlcpy(finalexec, fullpath, PATH_MAX);
   strlcpy(firstexec, fullpath, PATH_MAX);
 
@@ -253,6 +330,14 @@ int pm_exec(vir_bytes path, size_t path_len, vir_bytes frame, size_t frame_len,
    * It reads the start of the file.
    */
   Get_read_vp(execi, fullpath, 1, 1, &resolve, fp);
+
+#if defined(__x86_64__) && defined(__LP64__)
+  if (native_child) {
+    if (is_script(&execi) || !ps_str) FAILCHECK(ENOTSUP);
+    r=native_exec_stage(&execi,fp->fp_endpoint,mbuf,frame_len,*ps_str);
+    goto pm_execfinal;
+  }
+#endif
 
   /* If this is a script (i.e. has a #!/interpreter line),
    * retrieve the name of the interpreter and open that
@@ -525,8 +610,8 @@ static int is_script(struct vfs_exec_info *execi)
 /* Is Interpreted script? */
   assert(execi->args.hdr != NULL);
 
-  return(execi->args.hdr[0] == '#' && execi->args.hdr[1] == '!'
-  	&& execi->args.hdr_len >= 2);
+  return(execi->args.hdr_len >= 2 &&
+	 execi->args.hdr[0] == '#' && execi->args.hdr[1] == '!');
 }
 
 /*===========================================================================*
@@ -561,9 +646,14 @@ vir_bytes *vsp;
 
   if (r != OK) return(r);
 
+#if defined(__x86_64__) && defined(__LP64__)
+  if (cum_io>sizeof(buf) || new_pos!=(off_t)cum_io) return EIO;
+  n=(int)cum_io;
+#else
   n = vp->v_size;
   if (n > sizeof(buf))
 	n = sizeof(buf);
+#endif
   if (n < 2) return ENOEXEC;
 
   sp = &(buf[2]);				/* just behind the #! */
@@ -711,8 +801,12 @@ static int read_seg(struct exec_info *execi, off_t off, vir_bytes seg_addr, size
     return(r);
   }
 
-  if (r == OK && cum_io != seg_bytes)
+  if (r == OK && cum_io != seg_bytes) {
 	printf("VFS: read_seg segment has not been read properly\n");
+#if defined(__x86_64__) && defined(__LP64__)
+	return EIO;
+#endif
+  }
 
 	return(r);
 }
@@ -751,6 +845,9 @@ static int map_header(struct vfs_exec_info *execi)
   pos = 0;	/* Read from the start of the file */
 
   /* How much is sensible to read */
+#if defined(__x86_64__) && defined(__LP64__)
+  if (execi->vp->v_size<=0) return ENOEXEC;
+#endif
   execi->args.hdr_len = MIN(execi->vp->v_size, sizeof(hdr));
   execi->args.hdr = hdr;
 
@@ -761,6 +858,9 @@ static int map_header(struct vfs_exec_info *execi)
 	printf("VFS: exec: map_header: req_readwrite failed\n");
 	return(r);
   }
+#if defined(__x86_64__) && defined(__LP64__)
+  if (cum_io!=execi->args.hdr_len || new_pos!=(off_t)cum_io) return EIO;
+#endif
 
   return(OK);
 }

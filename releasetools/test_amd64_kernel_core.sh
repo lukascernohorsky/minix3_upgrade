@@ -59,16 +59,16 @@ else
 fi
 compile minix/lib/libsys/cpuavg.c "$work/cpuavg.o"
 compile releasetools/amd64_proc_init.c "$work/test.o"
-cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue "$work/do_exec.o" "$work/do_fork.o" "$work/cpuavg.o" "$work/test.o" "$work/proc.o" "$work/table.o" "$work/cpulocals.o" "$work/process.o" "$work/do_vmctl.o" "$work/system.o" "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" "$work/boot_vm.o" "$work/pt64_vm_arena.o" "$work/pt64_vm_range.o" "$work/pt64_core.o" "$work/usermapped_data.o" -o "$work/check"
+cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue,--wrap=data_copy "$work/do_exec.o" "$work/do_fork.o" "$work/cpuavg.o" "$work/test.o" "$work/proc.o" "$work/table.o" "$work/cpulocals.o" "$work/process.o" "$work/do_vmctl.o" "$work/system.o" "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" "$work/boot_vm.o" "$work/boot_copy.o" "$work/pt64_vm_arena.o" "$work/pt64_vm_range.o" "$work/pt64_core.o" "$work/usermapped_data.o" -o "$work/check"
 "$work/check"
 echo "PASS: proc_init, slot ownership and 64-bit IPC secondary return and exec registers, native root metadata fork/exec lifecycle, common VMCTL authorization and inhibited release gates"
 sed -e '/const uint32_t forkflags = /d' -e 's/if(forkflags \& PFF_VMINHIBIT)/if(m_ptr->m_lsys_krn_sys_fork.flags \& PFF_VMINHIBIT)/' \
     minix/kernel/system/do_fork.c > "$work/do_fork_old.c"
 ! cmp -s minix/kernel/system/do_fork.c "$work/do_fork_old.c"
 compile "$work/do_fork_old.c" "$work/do_fork_old.o"
-cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue "$work/do_exec.o" \
+cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue,--wrap=data_copy "$work/do_exec.o" \
     "$work/do_fork_old.o" "$work/cpuavg.o" "$work/test.o" "$work/proc.o" "$work/table.o" \
-    "$work/cpulocals.o" "$work/process.o" "$work/do_vmctl.o" "$work/system.o" "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" "$work/boot_vm.o" "$work/pt64_vm_arena.o" "$work/pt64_vm_range.o" "$work/pt64_core.o" "$work/usermapped_data.o" -o "$work/check-old"
+    "$work/cpulocals.o" "$work/process.o" "$work/do_vmctl.o" "$work/system.o" "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" "$work/boot_vm.o" "$work/boot_copy.o" "$work/pt64_vm_arena.o" "$work/pt64_vm_range.o" "$work/pt64_core.o" "$work/usermapped_data.o" -o "$work/check-old"
 if "$work/check-old"; then exit 1; else rc=$?; fi
 test "$rc" = 21
 echo "PASS: actual historical SYS_FORK response overlap loses requested inhibit and creates unrequested inhibit"

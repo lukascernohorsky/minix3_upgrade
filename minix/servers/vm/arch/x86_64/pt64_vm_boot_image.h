@@ -62,6 +62,12 @@ int pt64_vm_load_boot_service(pt_t *, const struct exec_info *,
     struct libexec_native_image_plan *, struct pt64_vm_boot_page *, size_t,
     char * const *, char * const *, char *, size_t,
     struct pt64_vm_boot_service *);
+/* Static exec: copied user frame checked before allocating any pages.
+ * No changes to the old process and no writable+executable mappings. */
+int pt64_vm_load_exec_image(pt_t *, const struct exec_info *,
+    const struct pt64_vm_boot_ops *, void *, struct libexec_native_image_plan *,
+    struct pt64_vm_boot_page *, size_t, const char *, size_t, vir_bytes,
+    struct pt64_vm_boot_service *);
 /* Load a trusted kernel boot_image using bounded physical-source reads.
  * This is the production adapter for the native inactive VM loader, not
  * a root-binding or process-activation interface. The supplied physical

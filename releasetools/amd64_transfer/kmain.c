@@ -248,6 +248,12 @@ static int init_fork_pending, init_fork_slot=-1, init_fork_pid;
 static int init_mib_pending, init_mib_root_ok, init_mib_child_ok, init_mib_level_ok;
 static endpoint_t init_fork_child=NONE;
 static int init_fork_vfs_ok, init_fork_parent_ok, init_fork_child_ok, init_fork_child_running;
+#ifdef MINIX_AMD64_REAL_INIT_EXEC_STAGE_CHECK
+static int init_exec_requested, init_exec_forwarded, init_exec_vm_request;
+static int init_exec_vm_refused, init_exec_vfs_refused, init_exec_done;
+static phys_bytes init_exec_old_root;
+#endif
+
 #ifdef MINIX_AMD64_REAL_INIT_REGIONS_CHECK
 static int init_fork_vm_refused, init_fork_parent_refused;
 #endif
@@ -413,8 +419,14 @@ static void check_boot_heap_checkpoint(void)
 #else
                             if (init_mib_root_ok && init_mib_child_ok && init_mib_level_ok &&
                                 init_fork_vfs_ok && init_fork_parent_ok &&
-                                init_fork_child_ok && init_fork_child_running)
+                                init_fork_child_ok && init_fork_child_running) {
+#ifdef MINIX_AMD64_REAL_INIT_EXEC_STAGE_CHECK
+                                if (init_exec_done)
+                                    stop("NATIVE: REAL INIT CHILD EXEC STAGED OLD ROOT RETAINED");
+#else
                                 stop("NATIVE: REAL INIT FORK CHILD RUNNING OK");
+#endif
+                            }
 #endif
 #else
                             stop("NATIVE: REAL INIT POSTROOT SIGNALS AND CLOSE OK");
@@ -733,6 +745,42 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         init_fork_child_running=1;
         direct_print("NATIVE: REAL INIT CHILD IPC DELIVERED\n");
     }
+#ifdef MINIX_AMD64_REAL_INIT_EXEC_STAGE_CHECK
+    if (init_fork_child_running && p==proc_addr(PM_PROC_NR) &&
+        m->m_source==init_fork_child && m->m_type==PM_EXEC) {
+        init_exec_old_root=proc_addr(init_fork_slot)->p_seg.p_cr3;
+        init_exec_requested=1;
+        direct_print("NATIVE: REAL CHILD EXEC REQUEST DELIVERED\n");
+    }
+    if (init_exec_requested && p==proc_addr(VFS_PROC_NR) &&
+        m->m_source==PM_PROC_NR && m->m_type==VFS_PM_EXEC &&
+        m->VFS_PM_ENDPT==init_fork_child) {
+        init_exec_forwarded=1;
+        direct_print("NATIVE: REAL CHILD VFS EXEC FORWARDED\n");
+    }
+    if (init_exec_forwarded && p==proc_addr(VM_PROC_NR) &&
+        m->m_source==VFS_PROC_NR && m->m_type==VM_PROCCTL &&
+        m->VMPCTL_WHO==init_fork_child && m->VMPCTL_PARAM==VMPPARAM_NATIVE_EXEC_STAGE) {
+        init_exec_vm_request=1;
+        direct_print("NATIVE: REAL CHILD VM EXEC STAGE REQUEST\n");
+    }
+    if (init_exec_vm_request && p==proc_addr(VFS_PROC_NR) &&
+        m->m_source==VM_PROC_NR && m->m_type==ENOTSUP)
+        init_exec_vm_refused=1;
+    if (init_exec_vm_refused && p==proc_addr(PM_PROC_NR) &&
+        m->m_source==VFS_PROC_NR && m->m_type==VFS_PM_EXEC_REPLY &&
+        m->VFS_PM_ENDPT==init_fork_child && m->VFS_PM_STATUS==ENOTSUP) {
+        init_exec_vfs_refused=1;
+        direct_print("NATIVE: REAL CHILD VFS EXEC STAGE REFUSED REPLACEMENT\n");
+    }
+    if (init_exec_vfs_refused && p->p_endpoint==init_fork_child &&
+        m->m_source==PM_PROC_NR && m->m_type==ENOTSUP) {
+        if (!init_exec_old_root || p->p_seg.p_cr3!=init_exec_old_root ||
+            !amd64_boot_root_ready(p))
+            panic("native exec staged image changed old root");
+        init_exec_done=1;
+    }
+#endif
 #endif
     /* Locate any VM allocation failure in actual VFS startup, without
      * changing that request or its return value. */

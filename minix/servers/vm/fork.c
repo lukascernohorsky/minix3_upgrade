@@ -84,7 +84,8 @@ int do_fork(message *msg)
     vmc->vm_pt=saved.vm_pt;
     vmc->vm_total=vmc->vm_total_max=0;
     vmc->vm_minor_page_fault=vmc->vm_major_page_fault=0;
-    vmc->vm_boot_heap_floor=vmc->vm_boot_heap_limit=vmc->vm_boot_heap_brk=0;
+    /* Cloned pages include the parent's initial heap reserve. Keep its
+     * per-process logical break; future growth outside it is not admitted. */
     region_init(&vmc->vm_regions_avl);
     r=pt_commit_boot_fork(vmp,vmc);
     if (r!=OK) { *vmc=saved; return r; }
