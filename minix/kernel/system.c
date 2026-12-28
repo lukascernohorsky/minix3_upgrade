@@ -191,6 +191,7 @@ void system_init(void)
 
 #ifdef MINIX_AMD64_VM_BOOT_TEST
   map(SYS_TIMES, do_times);
+  map(SYS_PRIVCTL, do_privctl);
   map(SYS_STATECTL, do_statectl);
   map(SYS_SETGRANT, do_setgrant);
   map(SYS_PHYSCOPY, do_copy);

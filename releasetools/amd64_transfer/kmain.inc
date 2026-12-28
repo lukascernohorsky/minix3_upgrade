@@ -8,13 +8,14 @@ for file in minix/kernel/main.c \
     minix/kernel/system/do_copy.c \
     minix/kernel/system/do_getinfo.c \
     minix/kernel/system/do_statectl.c minix/kernel/system/do_setgrant.c \
+    minix/kernel/system/do_privctl.c \
     minix/kernel/system/do_vmctl.c \
     "$arch"/arch_do_vmctl.c \
     "$arch"/boot_copy.c \
     "$arch"/native_platform.c \
     "$arch"/native_kcall.S \
     minix/kernel/clock.c \
-    minix/kernel/system/do_vtimer.c minix/kernel/system/do_times.c minix/lib/libtimers/tmrs_exp.c \
+    minix/kernel/system/do_vtimer.c minix/kernel/system/do_times.c minix/lib/libtimers/tmrs_exp.c minix/lib/libtimers/tmrs_clr.c \
     minix/kernel/usermapped_data.c \
     minix/kernel/interrupt.c \
     "$arch"/native_entry.S \

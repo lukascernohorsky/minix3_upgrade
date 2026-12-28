@@ -65,6 +65,8 @@ copy_msg_to_user(message *src, message *dst)
     return copy_vm(get_cpulocal_var(proc_ptr),(vir_bytes)dst,src,sizeof(*src),1);
 }
 
+static vir_bytes boot_rs_priv_input;
+
 int
 data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
     endpoint_t to, vir_bytes dst, size_t n)
@@ -73,7 +75,10 @@ data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
     if (!p || p!=caller || (p!=proc_addr(VM_PROC_NR) && p!=proc_addr(RS_PROC_NR))) return EFAULT;
     if (from==KERNEL && to==p->p_endpoint)
         return copy_vm(p,dst,(void *)src,n,1);
-    if (p==proc_addr(VM_PROC_NR) && to==KERNEL && from==p->p_endpoint)
+    if (to==KERNEL && from==p->p_endpoint &&
+        (p==proc_addr(VM_PROC_NR) ||
+         (p==proc_addr(RS_PROC_NR) && boot_rs_priv_input &&
+          src==boot_rs_priv_input && n==sizeof(struct priv))))
         return copy_vm(p,src,(void *)dst,n,0);
     return EFAULT;
 }
@@ -111,6 +116,19 @@ amd64_boot_resume(void)
     return &p->p_reg;
 }
 
+static struct proc *
+boot_rs_target(struct proc *caller, endpoint_t endpoint)
+{
+    int nr;
+    if (endpoint==SELF) endpoint=caller->p_endpoint;
+    if (!isokendpt(endpoint,&nr) || nr<0 || nr>=NR_BOOT_MODULES)
+        return NULL;
+    struct proc *target=proc_addr(nr);
+    if (!target->p_seg.p_cr3 || RTS_ISSET(target,RTS_BOOTINHIBIT|RTS_VMINHIBIT))
+        return NULL;
+    return target;
+}
+
 /* Only the ordinary fresh-start operations already needed by production
  * RS. The common dispatch checks the caller's kernel-call privilege mask.
  * No general process memory access or grant consumption is enabled here. */
@@ -128,10 +146,38 @@ boot_rs_request_allowed(struct proc *p, const message *m)
             if (m->m_lsys_krn_sys_getinfo.val_len!=0 &&
                 m->m_lsys_krn_sys_getinfo.val_len!=sizeof(image)) return EINVAL;
             return check_range(p,m->m_lsys_krn_sys_getinfo.val_ptr,sizeof(image),1);
+        case GET_PRIV: {
+            struct proc *target=boot_rs_target(p,m->m_lsys_krn_sys_getinfo.val_len2_e);
+            if (!target || !priv(target) || priv(target)->s_proc_nr!=proc_nr(target))
+                return EINVAL;
+            if (m->m_lsys_krn_sys_getinfo.val_len!=0 &&
+                m->m_lsys_krn_sys_getinfo.val_len!=sizeof(struct priv)) return EINVAL;
+            return check_range(p,m->m_lsys_krn_sys_getinfo.val_ptr,sizeof(struct priv),1);
+        }
         case GET_MONPARAMS:
             return m->m_lsys_krn_sys_getinfo.val_len>0 ? OK : EINVAL;
         default: return ENOTSUP;
         }
+    case SYS_TIMES:
+        return (m->m_lsys_krn_sys_times.endpt==SELF ||
+                m->m_lsys_krn_sys_times.endpt==NONE) ? OK : ENOTSUP;
+    case SYS_PRIVCTL: {
+        struct proc *target=boot_rs_target(p,m->m_lsys_krn_sys_privctl.endpt);
+        struct priv requested;
+        vir_bytes address=m->m_lsys_krn_sys_privctl.arg_ptr;
+        if (!(priv(p)->s_flags&ROOT_SYS_PROC) || !target ||
+            target==p || target==proc_addr(VM_PROC_NR) ||
+            !RTS_ISSET(target,RTS_NO_PRIV) || !RTS_ISSET(target,RTS_NO_QUANTUM) ||
+            m->m_lsys_krn_sys_privctl.request!=SYS_PRIV_SET_SYS ||
+            copy_vm(p,address,&requested,sizeof(requested),0)!=OK ||
+            requested.s_id!=static_priv_id(proc_nr(target)) ||
+            (requested.s_flags&(DYN_PRIV_ID|ROOT_SYS_PROC)))
+            return EPERM;
+        /* The normal handler reads this exact caller-owned object once.
+         * Its existing processing and permission checks remain authoritative. */
+        boot_rs_priv_input=address;
+        return OK;
+    }
     case SYS_STATECTL:
         return m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_FILTERS &&
             !m->m_lsys_krn_sys_statectl.address &&
@@ -198,11 +244,16 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         message request;
         if (check_range(p,f->di,sizeof(message),1)!=OK)
             panic("invalid boot kernel call buffer");
+        boot_rs_priv_input=0;
+        if (copy_msg_from_user((message *)f->di,&request)!=OK)
+            panic("invalid boot kernel request");
         if (p==rs &&
-            (copy_msg_from_user((message *)f->di,&request)!=OK ||
-             boot_rs_request_allowed(p,&request)!=OK))
+            (boot_rs_request_allowed(p,&request)!=OK))
             panic("unsupported early RS kernel call");
+        if (p!=rs && request.m_type==SYS_PRIVCTL)
+            panic("unsupported early VM privilege call");
         kernel_call((message *)f->di,p);
+        boot_rs_priv_input=0;
         f->retreg=0;
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
         if (p==rs) {
@@ -218,6 +269,15 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                     unsigned hz;
                     data_verified=copy_vm(p,request.m_lsys_krn_sys_getinfo.val_ptr,
                         &hz,sizeof(hz),0)==OK && hz==system_hz;
+                    break;
+                }
+                case GET_PRIV: {
+                    struct proc *target=boot_rs_target(p,request.m_lsys_krn_sys_getinfo.val_len2_e);
+                    static struct priv observed;
+                    data_verified=target && priv(target) &&
+                        copy_vm(p,request.m_lsys_krn_sys_getinfo.val_ptr,
+                            &observed,sizeof(observed),0)==OK &&
+                        !memcmp(&observed,priv(target),sizeof(observed));
                     break;
                 }
                 case GET_IMAGE: {

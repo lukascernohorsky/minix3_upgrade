@@ -492,3 +492,29 @@ The QEMU trial loads the actual PFS/MFS images and verifies both initial
 entry points, all admitted roots and the established real RS metadata
 return. This is not actual filesystem I/O, complete service startup,
 or login. Memory disk, TTY and init are still fixtures.
+
+Firmware CI #45 passed with the real PFS/MFS images, all nine actual
+service entry points, the measured hosted 2388-page aggregate and
+the real RS metadata milestone. Memory, TTY and init remain fixtures.
+
+The next fresh-start RS stage uses the existing real privilege-control
+handler to assign the static privilege structures of already admitted
+and still inhibited boot slots. The serialized dispatcher only accepts
+this operation from the root RS, only SYS_PRIV_SET_SYS for a real boot
+peer (not RS/VM), with validated own privilege argument, matching
+static ID and no new root/dynamic privilege. The temporary, exact
+caller-owned input copy is authorized only during that dispatch;
+kernel call-mask checks and the common do_privctl handler remain
+authoritative. VM cannot invoke the newly mapped privilege operation
+in this serialized lane. RS may read the actual assigned privilege
+structure for a boot endpoint, and read its own/clock accounting
+through SYS_TIMES; no other privilege changes or generic memory
+copy are enabled. All ten bootstrap peers must be assigned and
+read back with matching actual privilege identity, and remain
+inhibited until the next real scheduling phase. The next gate
+observes a subsequent real RS trap after the full table is returned.
+
+Both actual full firmware-test kernels link locally with the real
+privctl and timer-clear provider, IPC56 and IPC120. Hosted execution
+of this new stage remains required. This is not permission or
+schedule release of the services, nor a complete native boot.

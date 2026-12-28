@@ -112,6 +112,8 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
 #ifdef MINIX_AMD64_REAL_VM_ENTRY
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
 static unsigned rs_boot_progress;
+static uint64_t rs_priv_set, rs_priv_read;
+#define RS_PRIV_TARGETS (((UINT64_C(1)<<NR_BOOT_MODULES)-1) & ~((UINT64_C(1)<<VM_PROC_NR)|(UINT64_C(1)<<RS_PROC_NR)))
 #define RS_IDENTIFIED 1U
 #define RS_FILTER_RESET 2U
 #define RS_GRANT_READY 4U
@@ -138,6 +140,16 @@ amd64_test_real_rs_result(struct proc *p, const message *request,
             rs_boot_progress|=RS_IDENTIFIED;
             direct_print("NATIVE: REAL RS WHOAMI REPLY VERIFIED\n");
             break;
+        case GET_PRIV: {
+            int nr;
+            endpoint_t target=request->m_lsys_krn_sys_getinfo.val_len2_e;
+            if (target==SELF) target=p->p_endpoint;
+            if (!isokendpt(target,&nr) || nr<0 || nr>=NR_BOOT_MODULES)
+                panic("real RS privilege read endpoint");
+            if (rs_priv_set&(UINT64_C(1)<<nr))
+                rs_priv_read|=UINT64_C(1)<<nr;
+            break;
+        }
         case GET_HZ: rs_boot_progress|=RS_CLOCK_READY;
             direct_print("NATIVE: REAL RS CLOCK HZ VERIFIED\n"); break;
         case GET_IMAGE: rs_boot_progress|=RS_IMAGE_READY;
@@ -145,6 +157,23 @@ amd64_test_real_rs_result(struct proc *p, const message *request,
         default: break;
         }
         break;
+    case SYS_TIMES:
+        break;
+    case SYS_PRIVCTL: {
+        int nr;
+        if (request->m_lsys_krn_sys_privctl.request!=SYS_PRIV_SET_SYS ||
+            !isokendpt(request->m_lsys_krn_sys_privctl.endpt,&nr) ||
+            nr<0 || nr>=NR_BOOT_MODULES ||
+            !(RS_PRIV_TARGETS&(UINT64_C(1)<<nr)))
+            panic("real RS privilege target");
+        struct proc *q=proc_addr(nr);
+        if (!priv(q) || priv(q)->s_id!=static_priv_id(nr) ||
+            priv(q)->s_proc_nr!=nr || (priv(q)->s_flags&ROOT_SYS_PROC) ||
+            !RTS_ISSET(q,RTS_NO_PRIV) || !RTS_ISSET(q,RTS_NO_QUANTUM))
+            panic("real RS assigned boot privileges");
+        rs_priv_set|=UINT64_C(1)<<nr;
+        break;
+    }
     case SYS_STATECTL:
         if (priv(p)->s_ipcf!=NULL) panic("real RS IPC filter state");
         rs_boot_progress|=RS_FILTER_RESET;
@@ -170,15 +199,19 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
 {
     static int entered;
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
-    static int admitted, entered_rs;
+    static int admitted, entered_rs, metadata_reported;
     if (p==proc_addr(RS_PROC_NR)) {
         if (!admitted) panic("real RS ran before admission");
         if (!entered_rs) {
             entered_rs=1;
             direct_print("NATIVE: REAL RS CPL3 KERNEL GATE\n");
         }
-        if (!completed && rs_boot_progress==RS_METADATA_READY)
-            stop("NATIVE: REAL RS BOOT METADATA RETURNED TO USER");
+        if (!completed && rs_boot_progress==RS_METADATA_READY && !metadata_reported) {
+            metadata_reported=1;
+            direct_print("NATIVE: REAL RS BOOT METADATA RETURNED TO USER\n");
+        }
+        if (!completed && rs_priv_set==RS_PRIV_TARGETS && rs_priv_read==RS_PRIV_TARGETS)
+            stop("NATIVE: REAL RS ALL BOOT PRIVILEGES RETURNED");
         return;
     }
 #endif

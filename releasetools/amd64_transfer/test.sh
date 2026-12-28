@@ -176,7 +176,8 @@ if [ "$#" -ge 2 ]; then
             fi
         fi
         sha256sum "$esp/rs"
-        boot 512 'NATIVE: REAL RS BOOT METADATA RETURNED TO USER'
+        boot 512 'NATIVE: REAL RS ALL BOOT PRIVILEGES RETURNED'
+        grep -Fxq 'NATIVE: REAL RS BOOT METADATA RETURNED TO USER' "$out/seen"
         grep -Fxq 'NATIVE: REAL RS CPL3 KERNEL GATE' "$out/seen"
         grep -Fxq 'NATIVE: REAL RS WHOAMI REPLY VERIFIED' "$out/seen"
         grep -Fxq "NATIVE: REAL RS FILTER RESET VERIFIED" "$out/seen"
