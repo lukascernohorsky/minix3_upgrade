@@ -15,9 +15,18 @@ jobs:
           persist-credentials: false
       - run: |
           set -eu
+          # Exact suffix opts the isolated rootfs trial into the wide ABI.
+          # All ordinary firmware branches retain the compact default.
+          case "$GITHUB_REF_NAME" in
+            tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-*-ipc120) export X86_IPC_PAYLOAD=120;;
+            *) export X86_IPC_PAYLOAD=56;;
+          esac
           mkdir "$RUNNER_TEMP/nb"
           (cd "$RUNNER_TEMP/nb" && sh "$GITHUB_WORKSPACE/tools/make/configure" && sh buildmake.sh)
           X86_HEADERS_EXPORT_DIR="$RUNNER_TEMP/sdk" sh releasetools/test_x86_native_install_headers.sh "$RUNNER_TEMP/nb/nbmake" --host-check
+          actual_payload=$(awk '$1=="#define" && $2=="MINIX_IPC_CONFIG_PAYLOAD_BYTES" {print $3}' "$RUNNER_TEMP/sdk/ELF64/minix/ipc_abi_config.h")
+          test "$actual_payload" = "$X86_IPC_PAYLOAD"
+          echo "PASS: actual firmware SDK IPC payload $actual_payload"
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends qemu-system-x86 ovmf
           case "$GITHUB_REF_NAME" in
