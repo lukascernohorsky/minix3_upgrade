@@ -234,8 +234,18 @@ static int root_super_pending=-1, root_super_ok, console_lookup_pending=-1;
 static int console_lookup_ok, console_access_pending, console_access_ok;
 static int vfs_vm_op, vfs_guard_pending, vfs_guard_reported;
 static int vfs_active_map, vfs_active_guard, vfs_active_heap;
-void amd64_test_vfs_active_map(int heap, int remove)
+static int mfs_active_map, ds_active_map;
+void amd64_test_boot_active_map(int slot, int heap, int remove)
 {
+    if (slot==MFS_PROC_NR && !heap && !remove && !mfs_active_map) {
+        mfs_active_map=1;
+        direct_print("NATIVE: REAL MFS ACTIVE ANON PAGE MAPPED\n");
+    }
+    if (slot==DS_PROC_NR && !heap && !remove && !ds_active_map) {
+        ds_active_map=1;
+        direct_print("NATIVE: REAL DS ACTIVE ANON PAGE MAPPED\n");
+    }
+    if (slot!=VFS_PROC_NR) return;
     if (heap && !remove && !vfs_active_heap) {
         vfs_active_heap=1;
         direct_print("NATIVE: REAL VFS ACTIVE HEAP PAGE MAPPED\n");

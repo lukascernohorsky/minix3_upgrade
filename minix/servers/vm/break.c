@@ -66,7 +66,7 @@ int real_brk(struct vmproc *vmp, vir_bytes v)
 	 * RW/NX reserve before the kernel admitted these pinned service
 	 * roots. No generic active-root map or demand pager exists yet.
 	 * Only these exact boot processes may move the logical break
-	 * within their reserve, retaining owned pages until root teardown. */
+	 * within their reserve; enrolled services can extend it with owned pages. */
 	if (vmp->vm_boot_heap_floor || vmp->vm_boot_heap_limit) {
 		if (!vmp->vm_boot || vmp->vm_boot->proc_nr != vmp->vm_slot ||
 		    vmp->vm_boot->endpoint != vmp->vm_endpoint ||
@@ -74,7 +74,7 @@ int real_brk(struct vmproc *vmp, vir_bytes v)
 		    vmp->vm_pt.state != PT64_VM_SEALED ||
 		    !vmp->vm_boot_heap_floor ||
 		    v < vmp->vm_boot_heap_floor ||
-		    (vmp!=&vmproc[VFS_PROC_NR] && v > vmp->vm_boot_heap_limit))
+		    (!MINIX_AMD64_BOOT_ALLOC_SERVICE(vmp->vm_slot) && v > vmp->vm_boot_heap_limit))
 			return ENOMEM;
 		/* Verify the live kernel root still matches the sealed record. */
 		int r=pt_bind(&vmp->vm_pt,vmp);
@@ -86,8 +86,8 @@ int real_brk(struct vmproc *vmp, vir_bytes v)
 			    reserved-vmp->vm_boot_heap_brk,1);
 			if (r!=OK) return r;
 		}
-		if (vmp==&vmproc[VFS_PROC_NR]) {
-			r=vm_native_vfs_heap_brk(vmp,v);
+		if (MINIX_AMD64_BOOT_ALLOC_SERVICE(vmp->vm_slot)) {
+			r=vm_native_service_heap_brk(vmp,v);
 			if (r!=OK) return r;
 		}
 		vmp->vm_boot_heap_brk=v;

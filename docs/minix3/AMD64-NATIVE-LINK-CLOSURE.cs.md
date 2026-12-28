@@ -253,3 +253,17 @@ rezervované a nemapované; před uvolněním stránek se mapování odstraní.
 Zatím jde o omezenou podporu počátečního VFS, nikoliv obecné stránkování,
 fork/exec nebo životní cyklus všech procesů. Připojení kořene potvrdí
 teprve úspěšný nový QEMU test.
+
+CI #74 skončilo v hostitelském testu linkování ještě před spuštěním
+hostovaného systému. CI #75 (PR #578) přijalo všech dvanáct skutečných
+obrazů a dosáhlo dřívější kontroly identity INIT, avšak skutečný alokátor
+libc služeb MFS a DS odmítl neúspěšné anonymní mmap. Nový kandidát
+používá stejný nezávisle omezený mechanismus anonymních oblastí
+a rozšíření haldy pro počáteční VFS, DS, MFS a PFS. Každá služba má
+vlastní adresní prostor i evidenci haldy; nové soukromé rámce se nesdílejí.
+Podporuje také stávající požadavek MAP_ANON|MAP_PREALLOC blokové cache
+MFS. Pouze VFS může nahradit začátek existujícího zásobníku nepřístupnou
+ochrannou stránkou. Kvalifikace nyní vyžaduje skutečné mapování MFS a DS,
+původní READSUPER kořene a přístup INIT ke konzoli. Obecná výměna služeb,
+fork/exec, stránkování na požádání, instalace na disk ani přihlášení
+zatím nejsou kvalifikovány.

@@ -323,3 +323,17 @@ verify the real active root. These operations are deliberately limited
 to the initial VFS service until general process root lifetime,
 demand paging and fork/exec are qualified. The new QEMU root gate must
 pass before claiming a mounted root filesystem.
+
+CI #74 stopped in the host root-link fixture before the guest test.
+CI #75 (PR #578) reached the twelve real boot images and the prior
+INIT identity checkpoint, but MFS and DS reported failed anonymous
+mmap calls from their actual libc allocator. The next candidate uses
+the same independently bounded private anonymous and heap-extension
+mechanism for the initial VFS, DS, MFS and PFS slots. Each has its own
+root and heap accounting; no newly allocated private frame is shared.
+The existing MFS block allocator's MAP_ANON|MAP_PREALLOC request is
+also supported. Only VFS may replace an existing stack prefix with an
+unmapped guard. The qualification now requires actual MFS and DS
+mapping events as well as the original root READSUPER and INIT console
+access checks. General service replacement, fork/exec, demand paging,
+physical-disk installation and login remain unqualified.

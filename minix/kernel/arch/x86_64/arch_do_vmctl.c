@@ -31,11 +31,11 @@ arch_do_vmctl(message *m_ptr, struct proc *p)
         return amd64_boot_vm_self_map(p,(uintptr_t)m_ptr->SVMCTL_PTROOT_V,
             m_ptr->SVMCTL_PTROOT,m_ptr->SVMCTL_VALUE,
             m_ptr->SVMCTL_PARAM==VMCTL_AMD64_UNMAP_SELF);
-    case VMCTL_AMD64_MAP_VFS_ANON:
-    case VMCTL_AMD64_UNMAP_VFS_ANON:
-        return amd64_boot_vfs_anon_map(p,(uintptr_t)m_ptr->SVMCTL_PTROOT_V,
+    case VMCTL_AMD64_MAP_BOOT_ANON:
+    case VMCTL_AMD64_UNMAP_BOOT_ANON:
+        return amd64_boot_service_anon_map(p,(uintptr_t)m_ptr->SVMCTL_PTROOT_V,
             m_ptr->SVMCTL_PTROOT,m_ptr->SVMCTL_VALUE,
-            m_ptr->SVMCTL_PARAM==VMCTL_AMD64_UNMAP_VFS_ANON);
+            m_ptr->SVMCTL_PARAM==VMCTL_AMD64_UNMAP_BOOT_ANON);
     case VMCTL_AMD64_CHECK_PAGE: {
         vir_bytes va=(vir_bytes)m_ptr->SVMCTL_PTROOT_V;
         phys_bytes pa;

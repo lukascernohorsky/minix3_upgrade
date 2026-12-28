@@ -204,15 +204,16 @@ static void mmap_file_cont(struct vmproc *vmp, message *replymsg, void *cbarg,
  *				do_mmap			     		     *
  *===========================================================================*/
 #if defined(__x86_64__) && defined(__LP64__)
-/* The first admitted VFS needs ordinary eager anonymous worker stacks.
+/* Initial root-file-system services need ordinary eager anonymous pages.
  * Keep real common regions and backing pages; reserve a real unmapped
- * guard page on MAP_FIXED. Other sealed root mappings remain explicit
+ * guard page on VFS MAP_FIXED. Other sealed root mappings remain explicit
  * unsupported operations until the general VM lifecycle is qualified. */
-static int native_vfs_anon_mmap(struct vmproc *vmp, message *m)
+static int native_service_anon_mmap(struct vmproc *vmp, message *m)
 {
     uint64_t len;
     vir_bytes addr=(vir_bytes)m->m_mmap.addr;
-    if (vmp!=&vmproc[VFS_PROC_NR] || m->m_source!=VFS_PROC_NR ||
+    if (!MINIX_AMD64_BOOT_ALLOC_SERVICE(m->m_source) ||
+        vmp!=&vmproc[m->m_source] ||
         m->m_mmap.fd!=-1 || m->m_mmap.offset ||
         m->m_mmap.forwhom!=SELF ||
         !vm_checked_round_up(m->m_mmap.len, VM_PAGE_SIZE,
@@ -220,15 +221,16 @@ static int native_vfs_anon_mmap(struct vmproc *vmp, message *m)
         return ENOTSUP;
     struct vir_region *vr;
     if (m->m_mmap.prot==(PROT_READ|PROT_WRITE) &&
-        m->m_mmap.flags==(MAP_ANON|MAP_PRIVATE) && !addr) {
-        vr=map_page_region(vmp,MINIX_AMD64_VFS_ANON_BASE,
-            MINIX_AMD64_VFS_ANON_END,len,VR_ANON|VR_WRITABLE,
+        !addr && (m->m_mmap.flags==(MAP_ANON|MAP_PRIVATE) ||
+        (m->m_source==MFS_PROC_NR && m->m_mmap.flags==(MAP_ANON|MAP_PREALLOC)))) {
+        vr=map_page_region(vmp,MINIX_AMD64_BOOT_ANON_BASE,
+            MINIX_AMD64_BOOT_ANON_END,len,VR_ANON|VR_WRITABLE,
             MF_PREALLOC,&mem_type_anon);
         if (!vr) return ENOMEM;
-    } else if (m->m_mmap.prot==PROT_NONE &&
+    } else if (m->m_source==VFS_PROC_NR && m->m_mmap.prot==PROT_NONE &&
         m->m_mmap.flags==(MAP_ANON|MAP_PRIVATE|MAP_FIXED) &&
         len==VM_PAGE_SIZE && !(addr%VM_PAGE_SIZE) &&
-        addr>=MINIX_AMD64_VFS_ANON_BASE && addr<MINIX_AMD64_VFS_ANON_END) {
+        addr>=MINIX_AMD64_BOOT_ANON_BASE && addr<MINIX_AMD64_BOOT_ANON_END) {
         /* A guard replaces the first page of an existing private
          * mapping, never an unrelated region. */
         vr=map_lookup(vmp,addr,NULL);
@@ -275,7 +277,7 @@ int do_mmap(message *m)
 	vmp = &vmproc[n];
 #if defined(__x86_64__) && defined(__LP64__)
 	if (vmp->vm_pt.state==PT64_VM_SEALED)
-		return native_vfs_anon_mmap(vmp,m);
+		return native_service_anon_mmap(vmp,m);
 #endif
 
 	/* "SUSv3 specifies that mmap() should fail if length is 0" */
