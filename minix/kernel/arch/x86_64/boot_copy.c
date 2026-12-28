@@ -317,7 +317,8 @@ boot_ipc_target_ready(struct proc *p)
      * execution in that root is authorized until the independent flag
      * clears. This is needed for PM's early VFS synchronization. */
     return amd64_boot_root_ready(p) && priv(p) &&
-        priv(p)->s_proc_nr==p->p_nr;
+        (p->p_nr>=NR_BOOT_MODULES ? amd64_boot_copy_ready(p) :
+        priv(p)->s_proc_nr==p->p_nr);
 }
 
 static int
@@ -436,6 +437,7 @@ deliver_boot_message(struct proc *p)
     if (p==proc_addr(VM_PROC_NR)) {
         boot_vm_fork_parent=NONE;
         boot_vm_fork_slot=-1;
+        amd64_boot_fork_reset();
         int slot=p->p_delivermsg.VMF_SLOTNO;
         if (p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint &&
             p->p_delivermsg.m_type==VM_FORK &&
@@ -450,6 +452,7 @@ deliver_boot_message(struct proc *p)
         if (p->p_delivermsg.m_source==proc_addr(VM_PROC_NR)->p_endpoint) {
             boot_vm_fork_parent=NONE;
             boot_vm_fork_slot=-1;
+            amd64_boot_fork_reset();
         }
         if ((boot_init_mib.input || boot_init_mib.output || boot_init_mib.aux) &&
             p->p_delivermsg.m_source==proc_addr(MIB_PROC_NR)->p_endpoint &&
@@ -886,14 +889,27 @@ boot_mib_copy_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
     return OK;
 }
 
+int
+amd64_boot_fork_authorized(struct proc *parent, int slot)
+{
+    struct proc *vm=proc_addr(VM_PROC_NR), *pm=proc_addr(PM_PROC_NR);
+    return parent==proc_addr(INIT_PROC_NR) && parent->p_endpoint==boot_vm_fork_parent &&
+        slot==boot_vm_fork_slot && slot>=NR_BOOT_MODULES && slot<NR_PROCS &&
+        isemptyp(proc_addr(slot)) && get_cpulocal_var(proc_ptr)==vm &&
+        amd64_boot_copy_ready(parent) && priv(parent)==priv_addr(USER_PRIV_ID) &&
+        !(priv(parent)->s_flags&SYS_PROC) &&
+        RTS_ISSET(parent,RTS_RECEIVING) && !RTS_ISSET(parent,RTS_SENDING) &&
+        !(parent->p_misc_flags&MF_DELIVERMSG) && parent->p_getfrom_e==pm->p_endpoint &&
+        RTS_ISSET(pm,RTS_RECEIVING) && pm->p_getfrom_e==vm->p_endpoint;
+}
+
 static int
 boot_vm_fork_copy_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
     endpoint_t destination, vir_bytes dst, size_t n)
 {
     struct proc *parent=proc_addr(INIT_PROC_NR), *pm=proc_addr(PM_PROC_NR);
     if (caller!=proc_addr(VM_PROC_NR) || caller!=get_cpulocal_var(proc_ptr) ||
-        boot_vm_fork_parent!=parent->p_endpoint || boot_vm_fork_slot<NR_BOOT_MODULES ||
-        boot_vm_fork_slot>=NR_PROCS || !isemptyp(proc_addr(boot_vm_fork_slot)) ||
+        !amd64_boot_fork_authorized(parent,boot_vm_fork_slot) ||
         source!=parent->p_endpoint || (destination!=SELF && destination!=caller->p_endpoint) ||
         !RTS_ISSET(parent,RTS_RECEIVING) || parent->p_getfrom_e!=pm->p_endpoint ||
         !RTS_ISSET(pm,RTS_RECEIVING) || pm->p_getfrom_e!=caller->p_endpoint ||
@@ -938,16 +954,17 @@ boot_service_request_allowed(struct proc *p, const message *m)
     case SYS_SCHEDCTL: {
         struct proc *target=endpoint_lookup(m->m_lsys_krn_schedctl.endpoint);
         /* PM requests scheduling through SCHED, which claims INIT first. */
-        if (p!=proc_addr(SCHED_PROC_NR) || target!=proc_addr(INIT_PROC_NR) ||
+        if (p!=proc_addr(SCHED_PROC_NR) || (!target || (target!=proc_addr(INIT_PROC_NR) && target->p_nr<NR_BOOT_MODULES)) ||
             !boot_ipc_target_ready(target) || (priv(target)->s_flags&SYS_PROC) ||
-            !RTS_ISSET(target,RTS_NO_QUANTUM) || target->p_scheduler ||
+            !RTS_ISSET(target,RTS_NO_QUANTUM) ||
+            (target->p_scheduler && target->p_scheduler!=p) ||
             m->m_lsys_krn_schedctl.flags!=0)
             return EPERM;
         return OK;
     }
     case SYS_SCHEDULE: {
         struct proc *target=endpoint_lookup(m->m_lsys_krn_schedule.endpoint);
-        if (p!=proc_addr(SCHED_PROC_NR) || target!=proc_addr(INIT_PROC_NR) ||
+        if (p!=proc_addr(SCHED_PROC_NR) || (!target || (target!=proc_addr(INIT_PROC_NR) && target->p_nr<NR_BOOT_MODULES)) ||
             !boot_ipc_target_ready(target) || target->p_scheduler!=p ||
             (priv(target)->s_flags&SYS_PROC) ||
             m->m_lsys_krn_schedule.priority < -1 ||
@@ -1314,7 +1331,10 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
         if (r!=OK) return r;
         r=copy_vm(proc_addr(INIT_PROC_NR),src->offset,page,n,0);
         if (r!=OK) return r;
-        return copy_vm(caller,dst->offset,page,n,1);
+        r=copy_vm(caller,dst->offset,page,n,1);
+        if (r!=OK) return r;
+        return amd64_boot_fork_record(proc_addr(INIT_PROC_NR),src->offset,
+            caller,dst->offset);
     }
     if (caller==proc_addr(MIB_PROC_NR) &&
         (src->proc_nr_e==proc_addr(INIT_PROC_NR)->p_endpoint ||

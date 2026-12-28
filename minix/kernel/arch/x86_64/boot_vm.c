@@ -1,4 +1,4 @@
-#include "kernel/kernel.h"
+#include "kernel/system.h"
 #include "native_boot_vm.h"
 #include "native_handoff.h"
 #include "bootstrap_paging.h"
@@ -485,6 +485,36 @@ amd64_boot_kernel_active(void)
  * A non-PCID switch flushed the VM translations before entry. The next
  * switch reloads the edited root before replying in userspace. */
 static unsigned char self_frames[LIMIT/PAGE/8];
+static struct pt64_vm_boot_page fork_copied[PT64_BOOT_BIND_PAGES];
+static size_t fork_count;
+
+void
+amd64_boot_fork_reset(void)
+{
+    fork_count=0;
+}
+
+int
+amd64_boot_fork_record(struct proc *parent, vir_bytes va, struct proc *vm,
+    vir_bytes alias)
+{
+    if (amd64_boot_vm_self_owned_page(vm,alias)!=OK ||
+        fork_count==PT64_BOOT_BIND_PAGES) return EFAULT;
+    struct vm_pt64_mapping dest;
+    phys_bytes src;
+    uint64_t entry;
+    if (vm_lookup(parent,va,&src,&entry)!=OK ||
+        vm_pt64_lookup(&configured->work->arena.pt.pt_tree,alias,&dest)!=VM_PT64_OK ||
+        (src&~(PAGE-1))==dest.phys) return EFAULT;
+    unsigned prot=AMD64_ROOT_USER;
+    if (entry&AMD64_BOOTSTRAP_PTE_WRITE) prot|=AMD64_ROOT_WRITE;
+    if (!(entry&AMD64_BOOTSTRAP_PTE_NX)) prot|=AMD64_ROOT_EXEC;
+    for (size_t i=0;i<fork_count;++i)
+        if (fork_copied[i].va==va || fork_copied[i].phys==dest.phys) return EEXIST;
+    fork_copied[fork_count++]=(struct pt64_vm_boot_page){va,dest.phys,prot};
+    return OK;
+}
+
 
 /* Verify an actual writable NX page in the live VM self mapping.
  * Do not return or accept a raw physical address. */
@@ -546,6 +576,11 @@ amd64_boot_vm_self_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
                 panic("VM self map rollback");
             return r==VM_PT64_NOMEM ? ENOMEM : EFAULT;
         }
+    }
+    if (!remove) {
+        for (size_t i=0;i<fork_count;++i)
+            if (fork_copied[i].phys>=pa && fork_copied[i].phys-pa<bytes)
+                fork_copied[i].phys=0;
     }
     for (uint64_t off=0;off<bytes;off+=PAGE) {
         uint64_t n=(pa+off)/PAGE;
@@ -655,7 +690,7 @@ static struct service_root {
     int retired;
     vir_bytes service_heap_limit, service_heap_end;
     struct stackframe_s frame;
-} services[NR_BOOT_MODULES];
+} services[NR_PROCS];
 
 int
 amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
@@ -817,10 +852,163 @@ discard:
     return r;
 }
 
+/* Commit one actual PM-requested first-generation user fork. All
+ * allocation and manifest validation precede creation of the kernel
+ * process slot. The common fork handler and ordinary scheduler remain
+ * authoritative; no independent runnable path is introduced. */
+int
+amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
+    endpoint_t *child, vir_bytes *msgaddr)
+{
+    static struct amd64_kernel_root_span manifest[AMD64_ADMISSION_MAX_SPANS];
+    static struct vm_pt64_user_page user[PT64_BOOT_BIND_PAGES];
+    static struct amd64_kernel_user_leaf snapshot[PT64_BOOT_BIND_PAGES+1];
+    static struct vm_pt64_undo undo[PT64_BOOT_BIND_PAGES*VM_PT64_UNDO_PER_PAGE];
+    static struct vm_pt64_page allocated[PT64_BOOT_BIND_PAGES*VM_PT64_ALLOC_PER_PAGE];
+    const struct vm_pt64_workspace space={undo,__arraycount(undo),
+        allocated,__arraycount(allocated)};
+    _Static_assert(PT64_BOOT_BIND_PAGES+AMD64_ROOT_MAX_SPANS<=
+        AMD64_ADMISSION_MAX_SPANS,"service admission capacity");
+    struct amd64_boot_vm *b=configured;
+    if (!req || !child || !msgaddr ||
+        !amd64_boot_fork_authorized(parent,req->child_slot) ||
+        !GET_BIT(priv(initial_vm)->s_k_call_mask,SYS_FORK-KERNEL_CALL))
+        return EPERM;
+    size_t n=req->count, count=b->supervisor_count;
+    if (!n || n>PT64_BOOT_BIND_PAGES || n!=fork_count ||
+        b->next_payload>b->payload_pages ||
+        b->payload_pages-b->next_payload<SERVICE_TABLES) return EINVAL;
+    struct proc *p=proc_addr(req->child_slot);
+    struct service_root *slot=&services[req->child_slot];
+    if (slot->owner || slot->retired || !p->p_seg.fpu_state) return EBUSY;
+    struct amd64_boot_vm_workspace *w=b->work;
+    const struct amd64_kernel_root pr={parent->p_seg.p_cr3,
+        parent->p_seg.p_cr3_v,parent->p_seg.p_cr3_pages,parent->p_seg.p_cr3_phys_bits};
+    size_t parent_count;
+    int r=amd64_kernel_snapshot_user(&pr,w->seen,sizeof(w->seen),snapshot,
+        __arraycount(snapshot),&parent_count);
+    if (r!=OK || parent_count!=n+1 || snapshot[n].va!=b->public_page.user_va ||
+        snapshot[n].phys!=b->public_page.phys || snapshot[n].prot!=AMD64_ROOT_USER)
+        return EFAULT;
+    memcpy(manifest,b->supervisor,count*sizeof(*b->supervisor));
+    int pc=0,sp=0,mail_start=0,mail_end=0;
+    vir_bytes mail=parent->p_delivermsg_vir;
+    if (!mail || mail>=kinfo.user_end || sizeof(message)>kinfo.user_end-mail)
+        return EINVAL;
+    for (size_t i=0;i<n;++i) {
+        const struct pt64_vm_boot_page *q=&req->pages[i];
+        if (!q->va || !q->phys || ((q->va|q->phys)&(PAGE-1)) ||
+            q->va!=snapshot[i].va || q->prot!=snapshot[i].prot ||
+            q->va!=fork_copied[i].va || q->phys!=fork_copied[i].phys ||
+            q->prot!=fork_copied[i].prot || q->phys>=LIMIT ||
+            (q->prot!=AMD64_ROOT_USER && q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_WRITE) &&
+             q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_EXEC))) return EINVAL;
+        uint64_t bit=q->phys/PAGE;
+        if (self_frames[bit/8]&(1u<<(bit%8))) return EBUSY;
+        for (size_t j=0;j<n;++j)
+            if (q->phys==snapshot[j].phys || (j<i && q->phys==req->pages[j].phys))
+                return EEXIST;
+        user[i]=(struct vm_pt64_user_page){q->va,q->phys,q->prot};
+        if (q->prot&AMD64_ROOT_EXEC) pc|=parent->p_reg.pc/PAGE==q->va/PAGE;
+        if (q->prot&AMD64_ROOT_WRITE) {
+            sp|=parent->p_reg.sp/PAGE==q->va/PAGE;
+            mail_start|=mail/PAGE==q->va/PAGE;
+            mail_end|=(mail+sizeof(message)-1)/PAGE==q->va/PAGE;
+        }
+        struct amd64_kernel_root_span *prev=&manifest[count-1];
+        if (prev->prot==q->prot && prev->va+prev->bytes==q->va &&
+            prev->phys+prev->bytes==q->phys) {
+            prev->bytes+=PAGE;
+            continue;
+        }
+        if (count==AMD64_ADMISSION_MAX_SPANS) return E2BIG;
+        manifest[count++]=(struct amd64_kernel_root_span){q->va,q->phys,PAGE,q->prot};
+    }
+    if (!pc || !sp || !mail_start || !mail_end) return EACCES;
+    size_t off=(b->table_pages+b->next_payload)*PAGE;
+    struct pt64_vm_arena *a=&slot->arena;
+    memset(a,0,sizeof(*a));
+    r=pt64_vm_arena_create(a,b->base+off,b->current.physical_bits,
+        (uint64_t *)(b->alias+off),SERVICE_TABLES,slot->used,sizeof(slot->used));
+    if (r!=OK) return r;
+    /* The VM's canonical user list is already checked against the
+     * boot memory map here. Build the supervisor portion as before,
+     * then insert user leaves as one transaction in the owned arena. */
+    for (size_t i=0;i<b->supervisor_count;i++) {
+        const struct amd64_kernel_root_span *m=&manifest[i];
+        for (size_t j=0;j<m->bytes;j+=PAGE) {
+            int status=vm_pt64_map(&a->pt.pt_tree,m->va+j,m->phys+j,m->prot);
+            if (status!=VM_PT64_OK) {
+                r=status==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+                goto discard;
+            }
+        }
+    }
+    int status=vm_pt64_insert_user_pages(&a->pt.pt_tree,user,n,&space);
+    if (status!=VM_PT64_OK) {
+        r=status==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+        goto discard;
+    }
+    if (count==AMD64_ADMISSION_MAX_SPANS) { r=E2BIG; goto discard; }
+    r=map_public_page(&a->pt.pt_tree,&b->public_page,&manifest[count]);
+    if (r!=OK) goto discard;
+    ++count;
+    if (pt64_vm_seal(&a->pt)!=OK) {
+        r=EFAULT;
+        goto discard;
+    }
+    const struct amd64_kernel_root root={
+        a->base,a->words,a->pages,b->current.physical_bits};
+    size_t captured;
+    r=amd64_kernel_snapshot_user(&root,w->seen,sizeof(w->seen),snapshot,
+        __arraycount(snapshot),&captured);
+    if (r!=OK) goto discard;
+    if (captured!=n+1 || snapshot[n].va!=b->public_page.user_va ||
+        snapshot[n].phys!=b->public_page.phys ||
+        snapshot[n].prot!=AMD64_ROOT_USER) { r=EFAULT; goto discard; }
+    for (size_t i=0;i<n;++i)
+        if (snapshot[i].va!=user[i].va || snapshot[i].phys!=user[i].phys ||
+            snapshot[i].prot!=user[i].prot) { r=EFAULT; goto discard; }
+    r=amd64_kernel_validate_root_public(&root,manifest,count,&b->public_page,
+        w->seen,sizeof(w->seen));
+    if (r!=OK) goto discard;
+    message fork={0};
+    fork.m_lsys_krn_sys_fork.endpt=parent->p_endpoint;
+    fork.m_lsys_krn_sys_fork.slot=req->child_slot;
+    fork.m_lsys_krn_sys_fork.flags=PFF_VMINHIBIT;
+    r=do_fork(initial_vm,&fork);
+    if (r!=OK) goto discard;
+    RTS_SET(p,RTS_BOOTINHIBIT);
+    if (p->p_endpoint!=fork.m_krn_lsys_sys_fork.endpt ||
+        fork.m_krn_lsys_sys_fork.msgaddr!=mail ||
+        priv(p)!=priv_addr(USER_PRIV_ID) || (priv(p)->s_flags&SYS_PROC) ||
+        !RTS_ISSET(p,RTS_RECEIVING|RTS_NO_QUANTUM|RTS_VMINHIBIT) ||
+        amd64_kernel_admit_root_public(p,&root,manifest,count,&b->public_page,
+            w->seen,sizeof(w->seen))!=OK)
+        panic("native fork root publication invariant");
+    b->next_payload+=SERVICE_TABLES;
+    for (size_t i=0;i<n;++i) {
+        uint64_t bit=req->pages[i].phys/PAGE;
+        self_frames[bit/8]|=(unsigned char)(1u<<(bit%8));
+    }
+    slot->owner=p;
+    slot->endpoint=p->p_endpoint;
+    slot->frame=p->p_reg;
+    *child=p->p_endpoint;
+    *msgaddr=mail;
+    amd64_boot_fork_reset();
+    RTS_UNSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT);
+    return OK;
+discard:
+    memset(a->words,0,SERVICE_TABLES*PAGE);
+    memset(slot,0,sizeof(*slot));
+    return r;
+}
+
 static int
 service_matches(struct proc *p)
 {
-    if (!p || p->p_nr<0 || p->p_nr>=NR_BOOT_MODULES) return 0;
+    if (!p || p->p_nr<0 || p->p_nr>=NR_PROCS) return 0;
     const struct service_root *slot=&services[p->p_nr];
     return slot->owner==p && slot->endpoint==p->p_endpoint &&
         p->p_seg.p_cr3==slot->arena.base && p->p_seg.p_cr3_v==slot->arena.words &&
@@ -923,7 +1111,7 @@ int
 amd64_boot_root_ready(struct proc *p)
 {
     if (!prepared || !p || !proc_ptr_ok(p) || p->p_nr<0 ||
-        p->p_nr>=NR_BOOT_MODULES || isemptyp(p) ||
+        p->p_nr>=NR_PROCS || isemptyp(p) ||
         (p->p_rts_flags&(RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_NO_ENDPOINT)))
         return 0;
     return p==initial_vm ? initial_root_matches(configured,p) :
@@ -935,7 +1123,9 @@ amd64_boot_copy_ready(struct proc *p)
 {
     return amd64_boot_root_ready(p) && priv(p) &&
         !(p->p_rts_flags&RTS_NO_PRIV) &&
-        priv(p)->s_proc_nr==p->p_nr;
+        (p->p_nr>=NR_BOOT_MODULES ?
+            priv(p)==priv_addr(USER_PRIV_ID) && !(priv(p)->s_flags&SYS_PROC) :
+            priv(p)->s_proc_nr==p->p_nr);
 }
 
 int

@@ -272,8 +272,8 @@ native_pt_target(pt_t *pt, endpoint_t *endpoint, phys_bytes *root)
         if (pt!=&vmp->vm_pt) continue;
         if (!(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
             vmp->vm_slot!=i || vmp->vm_endpoint!=slot->kernel_endpoint ||
-            !vmp->vm_boot || vmp->vm_boot->proc_nr!=i ||
-            vmp->vm_boot->endpoint!=vmp->vm_endpoint)
+            (i<NR_BOOT_MODULES ? (!vmp->vm_boot || vmp->vm_boot->proc_nr!=i ||
+             vmp->vm_boot->endpoint!=vmp->vm_endpoint) : vmp->vm_boot!=NULL))
             return EBUSY;
         *endpoint=slot->kernel_endpoint;
         *root=slot->kernel_root;
@@ -749,6 +749,58 @@ pt_clone_boot_root(struct vmproc *parent, pt_t *child,
     return OK;
 failed:
     pt_discard_boot_clone(child,pages,done);
+    return r;
+}
+
+/* All fallible metadata preparation takes place before kernel commit. */
+int
+pt_commit_boot_fork(struct vmproc *parent, struct vmproc *child)
+{
+    static struct pt64_fork_bind req;
+    static struct vm_pt64_user_page inventory[PT64_BOOT_BIND_PAGES];
+    if (!parent || !child || child->vm_slot<NR_BOOT_MODULES ||
+        child->vm_slot>=NR_PROCS || child!=&vmproc[child->vm_slot] ||
+        child->vm_endpoint!=NONE || child->vm_boot ||
+        child->vm_pt.state!=PT64_VM_EMPTY) return EINVAL;
+    size_t count;
+    memset(&req,0,sizeof(req));
+    int r=pt_clone_boot_root(parent,&child->vm_pt,req.pages,
+        PT64_BOOT_BIND_PAGES,&count);
+    if (r!=OK) return r;
+    for (size_t i=0;i<count;++i)
+        inventory[i]=(struct vm_pt64_user_page){req.pages[i].va,
+            req.pages[i].phys,req.pages[i].prot};
+    r=map_boot_regions_add(child,inventory,count);
+    if (r!=OK) goto discard;
+    struct private_pt *slot=private_slot(&child->vm_pt);
+    if (!slot) { r=EFAULT; goto regions; }
+    req.child_slot=child->vm_slot;
+    req.count=count;
+    message m={0};
+    m.SVMCTL_WHO=parent->vm_endpoint;
+    m.SVMCTL_PARAM=VMCTL_AMD64_FORK_COMMIT;
+    m.SVMCTL_PTROOT_V=&req;
+    m.SVMCTL_VALUE=sizeof(req);
+    r=_kernel_call(SYS_VMCTL,&m);
+    if (r!=OK) goto regions;
+    child->vm_endpoint=m.SVMCTL_WHO;
+    vir_bytes mail=(vir_bytes)m.SVMCTL_PTROOT_V;
+    vmctl_pdbr_t root=0;
+    if (_ENDPOINT_P(child->vm_endpoint)!=child->vm_slot ||
+        sys_vmctl_get_pdbr(child->vm_endpoint,&root)!=OK || !root ||
+        root==child->vm_pt.pt_tree.root.phys || (root&(VM_PAGE_SIZE-1)) ||
+        root>=MINIX_AMD64_BOOT_ALLOC_LIMIT || pt64_vm_seal(&child->vm_pt)!=OK)
+        panic("VM: cannot record native fork root");
+    slot->kernel_root=root;
+    slot->kernel_endpoint=child->vm_endpoint;
+    if (pt_checkrange(&child->vm_pt,mail,sizeof(message),1)!=OK ||
+        pt_checkrange(&parent->vm_pt,mail,sizeof(message),1)!=OK)
+        panic("VM: native fork reply buffer");
+    return OK;
+regions:
+    map_boot_regions_clear(child);
+discard:
+    pt_discard_boot_clone(&child->vm_pt,req.pages,count);
     return r;
 }
 

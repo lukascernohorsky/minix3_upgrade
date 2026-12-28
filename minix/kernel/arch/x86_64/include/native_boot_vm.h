@@ -52,6 +52,11 @@ int amd64_boot_vm_phys_memset(struct proc *, phys_bytes, int, phys_bytes);
 int amd64_boot_vm_self_owned_page(struct proc *, vir_bytes);
 void amd64_randomness_sample(struct k_randomness *, int, uint64_t);
 int amd64_boot_bind_service(struct proc *, const struct pt64_boot_bind *);
+void amd64_boot_fork_reset(void);
+int amd64_boot_fork_authorized(struct proc *, int);
+int amd64_boot_fork_record(struct proc *, vir_bytes, struct proc *, vir_bytes);
+int amd64_boot_commit_fork(struct proc *, const struct pt64_fork_bind *,
+    endpoint_t *, vir_bytes *);
 int amd64_boot_service_ready(struct proc *);
 int amd64_boot_service_anon_map(struct proc *, uint64_t, uint64_t, int, int);
 int amd64_boot_switch_service(struct proc *, int);

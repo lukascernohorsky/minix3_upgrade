@@ -65,7 +65,7 @@ jobs:
           # Generate an ephemeral qualification-only account verifier inside
           # a private runner directory. No password, hash or image is uploaded.
           case "$GITHUB_REF_NAME" in
-            tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-clone-login-*)
+            tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-clone-login-*|tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-login-realchild-*)
               sudo apt-get install -y --no-install-recommends libcrypt-dev
               umask 077
               private=$(mktemp -d "$RUNNER_TEMP/login-private.XXXXXX")
@@ -93,7 +93,8 @@ jobs:
               ;;
           esac
           case "$GITHUB_REF_NAME" in
-            tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-clone-*)
+            tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-login-realchild-*) ;;
+            tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-*)
               export X86_VM_FORK_CLONE_TRIAL=yes AMD64_TRANSFER_INIT_CLONE_CHECK=yes
               ;;
           esac
@@ -112,6 +113,7 @@ jobs:
                     tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-*) export AMD64_TRANSFER_INIT_FORK_CHECK=yes;;
                   esac
                   case "$GITHUB_REF_NAME" in
+                    tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-login-realchild-*) :;;
                     tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-*) export AMD64_TRANSFER_INIT_REGIONS_CHECK=yes;;
                   esac
                   if [ -z "${X86_QUALIFICATION_USERLAND:-}" ]; then

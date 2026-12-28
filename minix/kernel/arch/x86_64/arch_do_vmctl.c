@@ -18,6 +18,21 @@ arch_do_vmctl(message *m_ptr, struct proc *p)
         if (r!=OK) return r;
         return amd64_boot_bind_service(p,&request);
     }
+    case VMCTL_AMD64_FORK_COMMIT: {
+        static struct pt64_fork_bind request;
+        if (m_ptr->SVMCTL_VALUE!=sizeof(request)) return EINVAL;
+        int r=data_copy(VM_PROC_NR,(vir_bytes)m_ptr->SVMCTL_PTROOT_V,
+            KERNEL,(vir_bytes)&request,sizeof(request));
+        if (r!=OK) return r;
+        endpoint_t child;
+        vir_bytes mail;
+        r=amd64_boot_commit_fork(p,&request,&child,&mail);
+        if (r==OK) {
+            m_ptr->SVMCTL_WHO=child;
+            m_ptr->SVMCTL_PTROOT_V=(void *)mail;
+        }
+        return r;
+    }
     case VMCTL_BOOTINHIBIT_CLEAR:
         if (!amd64_boot_service_ready(p)) return ENOTSUP;
         RTS_UNSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT);

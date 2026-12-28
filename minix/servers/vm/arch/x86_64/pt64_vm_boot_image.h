@@ -93,4 +93,9 @@ struct pt64_boot_bind {
     vir_bytes service_heap_limit;
     struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
 };
+struct pt64_fork_bind {
+    int child_slot;
+    uint32_t count;
+    struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+};
 #endif

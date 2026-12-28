@@ -517,8 +517,12 @@ void map_boot_regions_clear(struct vmproc *vmp)
 int map_boot_regions_add(struct vmproc *vmp,
     const struct vm_pt64_user_page *pages, size_t count)
 {
-    if (!vmp || vmp->vm_slot!=INIT_PROC_NR || vmp!=&vmproc[INIT_PROC_NR] ||
-        vmp->vm_endpoint!=INIT_PROC_NR || vmp->vm_pt.state!=PT64_VM_INACTIVE ||
+    if (!vmp || vmp->vm_slot<0 || vmp->vm_slot>=NR_PROCS ||
+        vmp!=&vmproc[vmp->vm_slot] ||
+        !((vmp->vm_slot==INIT_PROC_NR && vmp->vm_endpoint==INIT_PROC_NR) ||
+          (vmp->vm_slot>=NR_BOOT_MODULES && vmp->vm_endpoint==NONE &&
+           !vmp->vm_boot && (vmp->vm_flags&VMF_INUSE))) ||
+        vmp->vm_pt.state!=PT64_VM_INACTIVE ||
         region_search_root(&vmp->vm_regions_avl) || vmp->vm_total ||
         !pages || !count || count>PT64_BOOT_BIND_PAGES)
         return EINVAL;

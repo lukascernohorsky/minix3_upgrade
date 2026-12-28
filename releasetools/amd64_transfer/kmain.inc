@@ -6,7 +6,7 @@ for file in minix/kernel/main.c \
     minix/kernel/cpulocals.c \
     minix/kernel/system.c \
     minix/kernel/system/do_copy.c minix/kernel/system/do_safecopy.c minix/kernel/system/do_memset.c \
-    minix/kernel/system/do_schedctl.c minix/kernel/system/do_schedule.c minix/kernel/system/do_setalarm.c \
+    minix/kernel/system/do_fork.c minix/kernel/system/do_schedctl.c minix/kernel/system/do_schedule.c minix/kernel/system/do_setalarm.c \
     minix/kernel/system/do_getinfo.c \
     minix/kernel/system/do_diagctl.c \
     minix/kernel/system/do_statectl.c minix/kernel/system/do_setgrant.c \
@@ -38,7 +38,7 @@ for file in minix/kernel/main.c \
     "$vm"/arch/x86_64/pt64_vm_range.c \
     "$vm"/arch/x86_64/pt64_vm_arena.c \
     "$vm"/arch/x86_64/pt64_vm_boot_image.c \
-    minix/lib/libexec/exec_elf.c common/lib/libc/arch/x86_64/string/memmove.S "$src/string.c" "$src/kmain.c" "$src/gates.S"; do
+    minix/lib/libexec/exec_elf.c common/lib/libc/arch/x86_64/string/memmove.S common/lib/libc/string/strcat.c "$src/string.c" "$src/kmain.c" "$src/gates.S"; do
     compile -I"$vm" -I"$vm/arch/x86_64" -Ilib/libc/include -ffunction-sections -fdata-sections \
         -mcmodel=kernel -fno-omit-frame-pointer -fno-pie -Wformat -Wformat-security -DMINIX_AMD64_VM_BOOT_TEST ${real_vm_entry_define:-} "$file" -o "$out/native/${file##*/}.o"
 done

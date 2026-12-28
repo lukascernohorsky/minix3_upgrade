@@ -71,6 +71,27 @@ int do_fork(message *msg)
         (unsigned)count);
     return ENOTSUP; /* no dynamic child admission yet */
   }
+#else
+  if (vmp==&vmproc[INIT_PROC_NR] && vmp->vm_pt.state==PT64_VM_SEALED) {
+    if (childproc<NR_BOOT_MODULES || (vmc->vm_flags&VMF_INUSE) ||
+        vmc->vm_pt.state!=PT64_VM_EMPTY) return EINVAL;
+    struct vmproc saved=*vmc;
+    *vmc=*vmp;
+    vmc->vm_slot=childproc;
+    vmc->vm_endpoint=NONE;
+    vmc->vm_boot=NULL;
+    vmc->vm_flags=VMF_INUSE;
+    vmc->vm_pt=saved.vm_pt;
+    vmc->vm_total=vmc->vm_total_max=0;
+    vmc->vm_minor_page_fault=vmc->vm_major_page_fault=0;
+    vmc->vm_boot_heap_floor=vmc->vm_boot_heap_limit=vmc->vm_boot_heap_brk=0;
+    region_init(&vmc->vm_regions_avl);
+    r=pt_commit_boot_fork(vmp,vmc);
+    if (r!=OK) { *vmc=saved; return r; }
+    acl_fork(vmc);
+    msg->VMF_CHILD_ENDPOINT=vmc->vm_endpoint;
+    return OK;
+  }
 #endif
   if (vmp->vm_pt.state==PT64_VM_SEALED ||
       vmp->vm_pt.state==PT64_VM_KERNEL_OWNED) return ENOTSUP;

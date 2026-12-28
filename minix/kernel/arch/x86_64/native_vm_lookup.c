@@ -182,7 +182,7 @@ public_supervisor(const struct amd64_kernel_root_span *s,
 }
 
 static int
-admit_root(struct proc *p, const struct amd64_kernel_root *r,
+validate_root(const struct amd64_kernel_root *r,
     const struct amd64_kernel_root_span *spans, size_t count,
     const struct amd64_kernel_public_page *page,
     unsigned char *seen, size_t seen_bytes)
@@ -190,19 +190,13 @@ admit_root(struct proc *p, const struct amd64_kernel_root *r,
 #ifdef CONFIG_SMP
     return ENOTSUP;
 #endif
-    if (!p || !proc_ptr_ok(p) || p->p_nr<0 || p->p_nr>=NR_PROCS ||
-        isemptyp(p) || !RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT) ||
-        p==get_cpulocal_var(ptproc) || p->p_seg.p_cr3 ||
-        p->p_seg.p_cr3_v || p->p_seg.p_cr3_pages || p->p_seg.p_cr3_phys_bits)
-        return EBUSY;
     if (!geometry(r) || !spans || !count || count>AMD64_ADMISSION_MAX_SPANS ||
         !seen || seen_bytes<r->pages ||
         !interval((uintptr_t)seen,r->pages) ||
         !interval((uintptr_t)spans,count*sizeof(*spans)) ||
         overlap((uintptr_t)seen,r->pages,(uintptr_t)r->words,r->pages*PAGE) ||
         overlap((uintptr_t)seen,r->pages,(uintptr_t)spans,count*sizeof(*spans)) ||
-        overlap((uintptr_t)seen,r->pages,(uintptr_t)r,sizeof(*r)) ||
-        overlap((uintptr_t)seen,r->pages,(uintptr_t)p,sizeof(*p)))
+        overlap((uintptr_t)seen,r->pages,(uintptr_t)r,sizeof(*r)))
         return EINVAL;
     uint64_t limit=UINT64_C(1)<<r->physical_bits;
     size_t total=0;
@@ -252,6 +246,37 @@ admit_root(struct proc *p, const struct amd64_kernel_root *r,
      * leaf-to-manifest mapping injective. Equal cardinality proves
      * coverage without a per-span array on the kernel stack. */
     if (a.matched!=total) return EFAULT;
+    return OK;
+}
+
+int
+amd64_kernel_validate_root_public(const struct amd64_kernel_root *r,
+    const struct amd64_kernel_root_span *spans, size_t count,
+    const struct amd64_kernel_public_page *page,
+    unsigned char *seen, size_t seen_bytes)
+{
+    if (!page) return EINVAL;
+    return validate_root(r,spans,count,page,seen,seen_bytes);
+}
+
+static int
+admit_root(struct proc *p, const struct amd64_kernel_root *r,
+    const struct amd64_kernel_root_span *spans, size_t count,
+    const struct amd64_kernel_public_page *page,
+    unsigned char *seen, size_t seen_bytes)
+{
+#ifdef CONFIG_SMP
+    return ENOTSUP;
+#endif
+    if (!p || !proc_ptr_ok(p) || p->p_nr<0 || p->p_nr>=NR_PROCS ||
+        isemptyp(p) || !RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT) ||
+        p==get_cpulocal_var(ptproc) || p->p_seg.p_cr3 ||
+        p->p_seg.p_cr3_v || p->p_seg.p_cr3_pages || p->p_seg.p_cr3_phys_bits)
+        return EBUSY;
+    if (r && seen && overlap((uintptr_t)seen,r->pages,(uintptr_t)p,sizeof(*p)))
+        return EINVAL;
+    int result=validate_root(r,spans,count,page,seen,seen_bytes);
+    if (result!=OK) return result;
     p->p_seg.p_cr3=r->base;
     p->p_seg.p_cr3_v=r->words;
     p->p_seg.p_cr3_pages=r->pages;

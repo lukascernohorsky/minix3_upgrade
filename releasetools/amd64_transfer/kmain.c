@@ -666,6 +666,25 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         if (m->m_type==OK && _ENDPOINT_P(m->VMF_CHILD_ENDPOINT)==init_fork_slot &&
             proc_addr(init_fork_slot)->p_endpoint==m->VMF_CHILD_ENDPOINT &&
             !isemptyp(proc_addr(init_fork_slot))) {
+            struct proc *parent=proc_addr(INIT_PROC_NR);
+            struct proc *child=proc_addr(init_fork_slot);
+            const vir_bytes probes[]={parent->p_reg.pc,parent->p_reg.sp,
+                parent->p_delivermsg_vir,parent->p_delivermsg_vir+sizeof(message)-1};
+            if (!child->p_seg.p_cr3 || child->p_seg.p_cr3==parent->p_seg.p_cr3 ||
+                priv(child)!=priv(parent) || (priv(child)->s_flags&SYS_PROC) ||
+                !RTS_ISSET(child,RTS_RECEIVING|RTS_NO_QUANTUM))
+                panic("native fork independent root/blocked state");
+            for (size_t i=0;i<__arraycount(probes);++i) {
+                phys_bytes a,b;
+                uint64_t ae,be;
+                if (vm_lookup(parent,probes[i],&a,&ae)!=OK ||
+                    vm_lookup(child,probes[i],&b,&be)!=OK ||
+                    (a/AMD64_BOOTSTRAP_PAGE_SIZE)==(b/AMD64_BOOTSTRAP_PAGE_SIZE) ||
+                    ((ae^be)&(AMD64_BOOTSTRAP_PTE_USER|AMD64_BOOTSTRAP_PTE_WRITE|
+                     AMD64_BOOTSTRAP_PTE_NX)))
+                    panic("native fork code/stack/reply page independence");
+            }
+            direct_print("NATIVE: REAL INIT FORK SEPARATE ROOT AND LEAVES OK\n");
             init_fork_child=m->VMF_CHILD_ENDPOINT;
             direct_print("NATIVE: REAL INIT VM FORK REPLY OK\n");
         } else {
