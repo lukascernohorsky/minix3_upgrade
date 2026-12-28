@@ -64,6 +64,48 @@ compile()
       -fno-builtin -fno-common -fno-pie -fno-pic -fno-stack-protector \
       -std=gnu99 -Wformat -Werror -O2 "$@"
 }
+# GNU ld distinguishes crtbegin/crtend by input filename. Check the
+# final constructor arrays contain only non-null executable addresses,
+# rather than legacy .ctors/.dtors zero or -1 sentinels.
+check_static_arrays()
+{
+    elf=$1
+    "${READELF:-readelf}" -SW "$elf" > "$work/array-sections"
+    "${READELF:-readelf}" -lW "$elf" > "$work/array-segments"
+    awk '$1=="LOAD" && $0~/[[:space:]]R E[[:space:]]/ {print $3,$6}' \
+        "$work/array-segments" > "$work/array-exec"
+    test -s "$work/array-exec"
+    for array in .preinit_array .init_array .fini_array; do
+        if ! awk -v name="$array" '{for(i=1;i<=NF;i++) if($i==name) found=1} END{exit !found}' "$work/array-sections"; then
+            test "$array" != .init_array || return 1
+            continue
+        fi
+        "${OBJCOPY:-objcopy}" --dump-section "$array=$work/array.raw" "$elf" "$work/array-copy"
+        width=$((bits/8))
+        test -s "$work/array.raw"
+        test "$(( $(wc -c < "$work/array.raw") % width ))" -eq 0
+        od -An -v -t "x$width" "$work/array.raw" | tr ' ' '\n' | sed '/^$/d' > "$work/array-entries"
+        test -s "$work/array-entries"
+        while IFS= read -r entry; do
+            case "$entry" in
+                00000000|0000000000000000|ffffffff|ffffffffffffffff)
+                    echo "Invalid constructor sentinel in $elf $array" >&2
+                    return 1;;
+            esac
+            found=no
+            while read -r base length; do
+                if [ "$((0x$entry))" -ge "$((base))" ] &&
+                   [ "$((0x$entry - base))" -lt "$((length))" ]; then found=yes; fi
+            done < "$work/array-exec"
+            test "$found" = yes || {
+                echo "Constructor outside executable segment in $elf $array" >&2
+                return 1
+            }
+        done < "$work/array-entries"
+        rm -f "$work/array.raw" "$work/array-copy"
+    done
+    echo "PASS: actual ELF$bits constructor and destructor arrays contain only executable addresses"
+}
 check_object()
 {
     "${READELF:-readelf}" -h "$1" > "$work/header"
@@ -448,8 +490,12 @@ cat "$work/csu-after"
 printf 'CSU startup-linked prefix: %s remaining strong imports\n' "$(wc -l < "$work/csu-after")"
 # Require a real static final link for either architecture, without
 # treating it as a guest execution or complete installed MINIX image.
+# Do not flatten the startup objects in the final link: the GNU linker
+# excludes legacy constructor boundary objects by their input names.
 "$target_ld" -m "$emu" -static --no-undefined -e _start \
-    "$work/init-csu-prefix.rel" -o "$work/init-static" > "$work/final-link.log" 2>&1 || {
+    "$csu/crt0.o" "$csu/crti.o" "$csu/crtbegin.o" \
+    "$work/init-libc-stage3.rel" "$csu/crtend.o" "$csu/crtn.o" "$csu/sysident.o" \
+    -o "$work/init-static" > "$work/final-link.log" 2>&1 || {
     cat "$work/final-link.log"; exit 1;
 }
 "${READELF:-readelf}" -h "$work/init-static" > "$work/final-header"
@@ -460,6 +506,7 @@ imports "$work/init-static" "$work/final-imports"
 test ! -s "$work/final-imports"
 "${READELF:-readelf}" -l "$work/init-static" > "$work/final-program-headers"
 if grep -Eq 'INTERP|DYNAMIC' "$work/final-program-headers"; then exit 1; fi
+check_static_arrays "$work/init-static"
 if [ -n "${X86_INIT_EXPORT_DIR:-}" ]; then
     mkdir -p "$X86_INIT_EXPORT_DIR"
     cp "$work/init-static" "$X86_INIT_EXPORT_DIR/init.elf"

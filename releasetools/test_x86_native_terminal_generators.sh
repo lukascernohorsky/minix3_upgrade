@@ -84,13 +84,14 @@ for program in yacc lex; do
 done
 test -s "$work/lex/skel.c"
 echo 'PASS: production host nbyacc (14 objects), nblex (21 objects) and actual installation'
-# Booting actual init needs these exact checked-out host generators, not
-# a host yacc/flex substitute. Export a fresh directory only on request.
+# Booting actual init/getty needs these exact checked-out host generators,
+# not host substitutes. Export a fresh directory only on request.
 if [ -n "${X86_INIT_HOST_TOOLS_EXPORT_DIR:-}" ]; then
     mkdir "$X86_INIT_HOST_TOOLS_EXPORT_DIR"
-    cp "$tooldir/bin/nbyacc" "$tooldir/bin/nblex" "$X86_INIT_HOST_TOOLS_EXPORT_DIR/"
-    cmp "$tooldir/bin/nbyacc" "$X86_INIT_HOST_TOOLS_EXPORT_DIR/nbyacc"
-    cmp "$tooldir/bin/nblex" "$X86_INIT_HOST_TOOLS_EXPORT_DIR/nblex"
+    for tool in nbyacc nblex nbperf nbtic; do
+        cp "$tooldir/bin/$tool" "$X86_INIT_HOST_TOOLS_EXPORT_DIR/"
+        cmp "$tooldir/bin/$tool" "$X86_INIT_HOST_TOOLS_EXPORT_DIR/$tool"
+    done
     exit 0
 fi
 for bits in 32 64; do

@@ -147,13 +147,17 @@ grep -Fx __getdents30 "$getty/dirent-consumer.imports" >/dev/null
     "$getty/libc-prefix.rel" "$csu/crtend.o" "$csu/crtn.o" "$csu/sysident.o" \
     -o "$getty/csu-prefix.rel"
 check_object "$getty/csu-prefix.rel"
-"$target_ld" -m "$emu" -static --no-undefined -e _start "$getty/csu-prefix.rel" \
+# Preserve actual CRT input names so .ctors/.dtors markers stay out of arrays.
+"$target_ld" -m "$emu" -static --no-undefined -e _start \
+    "$csu/crt0.o" "$csu/crti.o" "$csu/crtbegin.o" \
+    "$getty/libc-prefix.rel" "$csu/crtend.o" "$csu/crtn.o" "$csu/sysident.o" \
     -o "$getty/static" > "$getty/final-link.log" 2>&1 || { cat "$getty/final-link.log"; exit 1; }
 "${READELF:-readelf}" -h "$getty/static" > "$getty/static-header"
 grep -Eq "Class:[[:space:]]+ELF$bits" "$getty/static-header"
 grep -Eq 'Type:[[:space:]]+EXEC' "$getty/static-header"
 imports "$getty/static" "$getty/static-imports"
 test ! -s "$getty/static-imports"
+check_static_arrays "$getty/static"
 "${READELF:-readelf}" -l "$getty/static" > "$getty/static-segments"
 if grep -Eq 'INTERP|DYNAMIC' "$getty/static-segments"; then exit 1; fi
 if [ -n "${X86_INIT_EXPORT_DIR:-}" ]; then
