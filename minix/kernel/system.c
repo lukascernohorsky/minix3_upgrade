@@ -201,6 +201,8 @@ void system_init(void)
   map(SYS_TIMES, do_times);
   map(SYS_PRIVCTL, do_privctl);
   map(SYS_STATECTL, do_statectl);
+  map(SYS_IRQCTL, do_irqctl);
+  map(SYS_DEVIO, do_devio);
   map(SYS_SETGRANT, do_setgrant);
   map(SYS_PHYSCOPY, do_copy);
   map(SYS_GETINFO, do_getinfo);

@@ -219,8 +219,20 @@ void amd64_test_memory_reset(void)
 }
 #ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
 static unsigned tty_policy, tty_irq, tty_notify, tty_handled, tty_in, tty_out;
-static int tty_init_ok, tty_ack;
+static int tty_init_ok, tty_ack, memory_state_ok, tty_state_ok;
 static void check_boot_heap_checkpoint(void);
+void amd64_test_empty_state_table(struct proc *p)
+{
+    if (p==proc_addr(MEM_PROC_NR) && memory_ack && !memory_state_ok) {
+        memory_state_ok=1;
+        direct_print("NATIVE: REAL MEMORY EMPTY STATE TABLE OK\n");
+    }
+    if (p==proc_addr(TTY_PROC_NR) && tty_ack && !tty_state_ok) {
+        tty_state_ok=1;
+        direct_print("NATIVE: REAL TTY EMPTY STATE TABLE OK\n");
+    }
+    check_boot_heap_checkpoint();
+}
 void amd64_test_real_tty_irq(int irq)
 {
     if (irq==3 || irq==4) tty_irq|=1u<<irq;
@@ -278,7 +290,7 @@ static void check_boot_heap_checkpoint(void)
                 direct_print("NATIVE: REAL PM VFS MFS MEMORY INIT OK\n");
             }
             const unsigned both=(1u<<3)|(1u<<4);
-            if (tty_init_ok && tty_ack &&
+            if (tty_init_ok && tty_ack && memory_state_ok && tty_state_ok &&
                 (tty_policy&tty_irq&tty_notify&tty_handled&tty_in&tty_out&both)==both)
                 stop("NATIVE: REAL TTY UART IRQ3 IRQ4 INIT OK");
 #else

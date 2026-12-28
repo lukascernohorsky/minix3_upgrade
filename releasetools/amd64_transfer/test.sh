@@ -282,6 +282,8 @@ if [ "$#" -ge 2 ]; then
                             grep -Fxq 'NATIVE: REAL TTY UART IRQ4 HANDLED' "$out/seen"
                             grep -Fxq 'NATIVE: REAL TTY FRESH INIT RESPONSE OK' "$out/seen"
                             grep -Fxq 'NATIVE: REAL TTY RS INIT ACK DELIVERED' "$out/seen"
+                            grep -Fxq 'NATIVE: REAL MEMORY EMPTY STATE TABLE OK' "$out/seen"
+                            grep -Fxq 'NATIVE: REAL TTY EMPTY STATE TABLE OK' "$out/seen"
                         else
                             boot 512 'NATIVE: REAL PM VFS MFS MEMORY INIT OK'
                         fi

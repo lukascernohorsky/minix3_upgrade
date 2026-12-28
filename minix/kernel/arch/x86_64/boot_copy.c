@@ -194,6 +194,23 @@ entry_in_table(vir_bytes address, size_t bytes, vir_bytes base,
         (address-base)/entry<count;
 }
 
+/* Ordinary, non-instrumented SEF services publish an empty state table
+ * after their fresh-init acknowledgement. Execute the common handler
+ * for that case only; nonempty live-update metadata is not qualified. */
+static int
+boot_empty_state_table(struct proc *p, const message *m)
+{
+    if (!p || isemptyp(p) || p->p_nr<0 || p->p_nr>=NR_BOOT_MODULES ||
+        p==proc_addr(INIT_PROC_NR) || !amd64_boot_copy_ready(p) ||
+        !priv(p) || priv(p)->s_proc_nr!=p->p_nr ||
+        !(priv(p)->s_flags&SYS_PROC))
+        return EPERM;
+    if (m->m_lsys_krn_sys_statectl.address ||
+        m->m_lsys_krn_sys_statectl.length)
+        return ENOTSUP;
+    return OK;
+}
+
 static int
 preflight_own_ipc_reset(struct proc *p, const message *m)
 {
@@ -608,6 +625,8 @@ boot_rs_request_allowed(struct proc *p, const message *m)
         return OK;
     }
     case SYS_STATECTL:
+        if (m->m_lsys_krn_sys_statectl.request==SYS_STATE_SET_STATE_TABLE)
+            return boot_empty_state_table(p,m);
         return m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_FILTERS &&
             !m->m_lsys_krn_sys_statectl.address &&
             !m->m_lsys_krn_sys_statectl.length ? OK : ENOTSUP;
@@ -754,6 +773,8 @@ boot_service_request_allowed(struct proc *p, const message *m)
     case SYS_STATECTL:
         if (m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_REFS)
             return preflight_own_ipc_reset(p,m);
+        if (m->m_lsys_krn_sys_statectl.request==SYS_STATE_SET_STATE_TABLE)
+            return boot_empty_state_table(p,m);
         return m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_FILTERS &&
             !m->m_lsys_krn_sys_statectl.address &&
             !m->m_lsys_krn_sys_statectl.length ? OK : ENOTSUP;
@@ -926,6 +947,16 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         }
 #endif
 #ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
+        if (request.m_type==SYS_STATECTL &&
+            request.m_lsys_krn_sys_statectl.request==SYS_STATE_SET_STATE_TABLE &&
+            !request.m_lsys_krn_sys_statectl.address &&
+            !request.m_lsys_krn_sys_statectl.length &&
+            init_reply.m_source==SYSTEM && init_reply.m_type==OK) {
+            extern void amd64_test_empty_state_table(struct proc *);
+            if (priv(p)->s_state_table || priv(p)->s_state_entries)
+                panic("native empty state table");
+            amd64_test_empty_state_table(p);
+        }
         if (p==proc_addr(TTY_PROC_NR) && init_reply.m_source==SYSTEM &&
             init_reply.m_type==OK &&
             (request.m_type==SYS_DEVIO || request.m_type==SYS_IRQCTL)) {
