@@ -618,3 +618,40 @@ information fields must be initialized before the address is returned.
 For the native ABI, clock and stack data must reflect the actual kernel
 records, not fixture values. The native mapping, RS initialization and
 full boot remain unqualified until real runtime tests pass.
+
+### Real init dependency prefix
+
+The first ordinary userland service still needs a complete target libc,
+not the minimal libc used by the privileged boot services. The default
+`sbin/init` source now avoids the unavailable, unused machine CPU header
+on native AMD64 only, and the chroot tty configuration pathname buffer
+can hold the entire configured root plus the tty filename.
+
+The separate host-model gate `releasetools/test_x86_init_link_prefix.sh`
+queries the real NBMake init flags and library order, builds the full
+default seven-source libcrypt graph and five actual libutil providers,
+then compiles the necessary common NetBSD/MINIX libc source subset and
+the real architecture-selected string assembly. It supplements the
+compact SDK with explicitly named in-tree network headers rather
+than host headers. It never executes the target program or fills
+unresolved references with dummy implementations.
+
+Run the gate with the corresponding staged profile and actual NBMake:
+
+```sh
+sh releasetools/test_x86_init_link_prefix.sh /path/to/nbmake /path/to/sdk-56 32
+X86_IPC_PAYLOAD=56 sh releasetools/test_x86_init_link_prefix.sh /path/to/nbmake /path/to/sdk-56 64
+X86_IPC_PAYLOAD=120 sh releasetools/test_x86_init_link_prefix.sh /path/to/nbmake /path/to/sdk-120 64
+```
+
+Local GCC 14 host-model results: the ELF32 lane compiled 190 libc
+source/assembly objects, and each ELF64 lane compiled 189, in addition
+to init and its twelve libutil/libcrypt providers. All 86 direct strong
+imports of the initial relocatable prefix were proven defined in the
+next real linked object. The remaining transitive strong imports were
+77 for ELF32 and 76 for each ELF64 profile. They remain printed and
+must not be suppressed. The full AMD64 libc graph is still blocked by
+its missing architecture-specific syscall/ucontext source manifest;
+startup, context/signal ABI, complete executable link, and runtime
+init execution remain unqualified. This does not resolve the shared
+kernel information page or change boot-service admission.

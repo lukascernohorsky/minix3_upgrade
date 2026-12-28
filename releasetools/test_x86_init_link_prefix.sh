@@ -1,0 +1,167 @@
+#!/bin/sh
+# Compile the real init and selected production library objects. This is
+# a relocatable host-model dependency gate, never a bootable executable.
+set -eu
+[ "$#" -eq 3 ] || { echo "usage: $0 NBMAKE STAGED_HEADERS 32|64" >&2; exit 2; }
+nbmake=$(command -v "$1")
+case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
+headers=$(cd "$2" && pwd -P)
+bits=$3
+case "$bits" in
+    32) machine=i386; march=i386; emu=elf_i386; elf_machine="Intel 80386";;
+    64) machine=amd64; march=x86_64; emu=elf_x86_64; elf_machine="Advanced Micro Devices X86-64";;
+    *) exit 2;;
+esac
+cd "$(dirname "$0")/.."; root=$PWD
+. "$root/releasetools/x86-native-archive-tools.sh"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+export LC_ALL=C
+x86_archive_mode
+test "$native_archive" = no
+x86_archive_model
+inc="$headers/ELF$bits"
+grep -Fx "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $MINIX_IPC_PAYLOAD" "$inc/minix/ipc_abi_config.h" >/dev/null
+# The compact service SDK omits these unchanged installed network headers.
+# Supplement only named actual in-tree headers, never host headers.
+# A complete target SDK takes precedence over this private include view.
+for header in altq/if_altq.h net/bpf.h net/dlt.h net/ethertypes.h net/if.h net/if_arp.h net/if_ether.h net/if_media.h net/pfil.h netinet/in.h netinet6/in6.h; do
+    if [ ! -f "$inc/$header" ]; then
+        test -f "sys/$header"
+        mkdir -p "$work/headers/${header%/*}"
+        cp "sys/$header" "$work/headers/$header"
+    fi
+done
+query()
+{
+    directory=$1; shift
+    MAKESYSPATH="$root/share/mk" "$nbmake" -m "$root/share/mk" -C "$root/$directory" \
+      MACHINE="$machine" MACHINE_ARCH="$march" NETBSDSRCDIR="$root" MAKECONF=/dev/null USETOOLS=no \
+      MKARGON2=no MINIX_IPC_PAYLOAD="$MINIX_IPC_PAYLOAD" "$@"
+}
+compile()
+{
+    x86_archive_compile -D__NetBSD__ -D_MINIX -nostdinc -I"$inc" -I"$work/headers" -isystem "$builtin" \
+      -Iminix -Ilib/libc/include -Ilib/libc -Ilib/libc/locale -Ilib/csu/common -Icommon/lib/libc/stdlib \
+      -fno-builtin -fno-common -fno-pie -fno-pic -fno-stack-protector \
+      -std=gnu99 -Wformat -Werror -O2 "$@"
+}
+check_object()
+{
+    "${READELF:-readelf}" -h "$1" > "$work/header"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$work/header"
+    grep -Eq 'Type:[[:space:]]+REL' "$work/header"
+    grep -Eq "Machine:[[:space:]]+$elf_machine" "$work/header"
+}
+test "$(query sbin/init -V '${SRCS}')" = init.c
+test "$(query sbin/init -V '${LDADD}')" = '-lutil -lcrypt'
+query sbin/init -V '${CPPFLAGS}' > "$work/init-flags"
+for def in MFS_DEV_IF_NO_CONSOLE SUPPORT_UTMP SUPPORT_UTMPX ALTSHELL SECURE CHROOT; do
+    grep -F -- "-D$def" "$work/init-flags" >/dev/null
+done
+compile -D_FORTIFY_SOURCE=2 -DMFS_DEV_IF_NO_CONSOLE -DSUPPORT_UTMP -DSUPPORT_UTMPX \
+    -DALTSHELL -DSECURE -DCHROOT -c sbin/init/init.c -o "$work/init.o"
+check_object "$work/init.o"
+query lib/libutil -V '${SRCS}' > "$work/util-raw"
+tr ' ' '\n' < "$work/util-raw" > "$work/util-sources"
+mkdir "$work/util" "$work/crypt" "$work/libc"
+set --
+for name in login_tty logout logoutx logwtmp logwtmpx; do
+    test "$(grep -Fxc "$name.c" "$work/util-sources")" = 1
+    obj="$work/util/$name.o"
+    compile -DLIBC_SCCS -D_FORTIFY_SOURCE=2 -Ilib/libutil -c "lib/libutil/$name.c" -o "$obj"
+    check_object "$obj"; set -- "$@" "$obj"
+done
+"$target_ar" rcs "$work/libutil-subset.a" "$@"
+crypt_sources=$(query lib/libcrypt -V '${SRCS}')
+test "$crypt_sources" = 'crypt.c md5crypt.c bcrypt.c crypt-sha1.c util.c pw_gensalt.c hmac_sha1.c'
+set --; for name in $crypt_sources; do
+    obj="$work/crypt/${name%.c}.o"
+    case "$name" in crypt.c) extra=-Wno-stringop-overflow;; *) extra=;; esac
+    # crypt.c uses the existing per-file GCC exception from libcrypt/Makefile.
+    compile -D_FORTIFY_SOURCE=2 -include "$root/lib/libcrypt/namespace.h" $extra -Ilib/libcrypt -c "lib/libcrypt/$name" -o "$obj"
+    check_object "$obj"; set -- "$@" "$obj"
+done
+"$target_ar" rcs "$work/libcrypt.a" "$@"
+"$target_ld" -m "$emu" -r "$work/init.o" "$work/libutil-subset.a" "$work/libcrypt.a" -o "$work/init-prefix.rel"
+nmtool=${NM:-nm}
+imports()
+{
+    "$nmtool" -u -P "$1" > "$work/raw-symbols"
+    awk '$2=="U"{print $1}' "$work/raw-symbols" | sort -u > "$2"
+}
+imports "$work/init-prefix.rel" "$work/before"
+# Actual common NetBSD and MINIX wrapper sources, selected for init's
+# normal dependencies. Do not call this subset a complete libc.
+set --
+for group in \
+ 'lib/libc/gen alarm execl execv getpass getttyent getpwent utmp utmpx sleep time syslog sysctl sysctlbyname sysctlnametomib waitpid err errx warn verr verrx vwarn ctype_ siglist getprogname warnc warnx vwarnc verrc sysctlgetmibinfo xsyslog syslog_ss raise lockf vis usleep errlist _errno errno arc4random assert' \
+ 'lib/libc/string strsignal __strsignal strtok strdup strerror strerror_r strerror_ss strtok_r' \
+ 'lib/libc/stdlib setenv getenv unsetenv atoi exit getopt _env strtol abort atexit reallocarr qsort malloc' \
+ 'lib/libc/stdio fparseln fclose fflush fopen fread fwrite rewind fprintf vasprintf vsnprintf vfprintf snprintf_ss vsnprintf_ss findfp fgetln fgetstr fseeko stdio flags makebuf refill wsetup fvwrite fwalk funopen' \
+ 'lib/libc/db/btree bt_close bt_conv bt_debug bt_delete bt_get bt_open bt_overflow bt_page bt_put bt_search bt_seq bt_split bt_utils' \
+ 'lib/libc/db/db db dbfile' \
+ 'lib/libc/db/hash hash hash_bigkey hash_buf hash_func hash_log2 hash_page ndbmdatum ndbm' \
+ 'lib/libc/db/mpool mpool' \
+ 'lib/libc/db/recno rec_close rec_delete rec_get rec_open rec_put rec_search rec_seq rec_utils' \
+ 'lib/libc/ssp fgets_chk memcpy_chk' \
+ 'common/lib/libc/string explicit_memset memcmp strlcat strlcpy strncpy strpbrk strcspn' \
+ 'common/lib/libc/stdlib strtoul strtoimax' \
+ 'common/lib/libc/md md5c' \
+ 'common/lib/libc/hash/sha1 sha1' \
+ 'lib/libc/termios tcgetattr tcsetattr' \
+ 'minix/lib/libc/sys access chdir chroot close dup2 execve fork ftruncate getpid getuid gettimeofday kill lseek nanosleep open read setsid sigaction sigprocmask sigsuspend stat wait4 write _exit setitimer loadname sbrk fcntl geteuid poll select syscall __sysctl environ brk stack_utils ioctl connect socket sendto sendmsg vectorio'; do
+    # Split the fixed manifest only, not host or user-provided strings.
+    directory=${group%% *}
+    for name in ${group#* }; do
+        obj="$work/libc/$name.o"
+        test ! -e "$obj"
+        compile -D_LIBC -D__BUILD_LEGACY -D__DBINTERFACE_PRIVATE -c "$directory/$name.c" -o "$obj"
+        check_object "$obj"; set -- "$@" "$obj"
+    done
+done
+cat > "$work/string.mk" <<MAKE
+ARCHDIR=$root/lib/libc/arch/$march
+.include "$root/lib/libc/string/Makefile.inc"
+MAKE
+asm_sources=$("$nbmake" -r -f "$work/string.mk" -V '${SRCS:M*.S}')
+for file in $asm_sources; do
+    src=
+    for directory in "lib/libc/arch/$march/string" lib/libc/string "common/lib/libc/arch/$march/string"; do
+        if [ -f "$directory/$file" ]; then src="$directory/$file"; break; fi
+    done
+    test -n "$src"
+    obj="$work/libc/${file%.S}.o"
+    test ! -e "$obj"
+    compile -D_LIBC -I"common/lib/libc/arch/$march/string" -c "$src" -o "$obj"
+    check_object "$obj"; set -- "$@" "$obj"
+done
+libc_count=$#
+case "$bits" in 32) test "$libc_count" = 190;; 64) test "$libc_count" = 189;; esac
+"$target_ar" rcs "$work/libc-subset.a" "$@"
+"$target_ld" -m "$emu" -r "$work/init-prefix.rel" "$work/libc-subset.a" -o "$work/init-libc-prefix.rel"
+check_object "$work/init-libc-prefix.rel"
+imports "$work/init-libc-prefix.rel" "$work/after"
+comm -23 "$work/before" "$work/after" > "$work/resolved"
+comm -12 "$work/before" "$work/after" > "$work/direct-remaining"
+"$nmtool" -g --defined-only -P "$work/init-libc-prefix.rel" > "$work/defined"
+awk '{print $1}' "$work/defined" | sort -u > "$work/defined-names"
+comm -23 "$work/resolved" "$work/defined-names" > "$work/unaccounted"
+test ! -s "$work/unaccounted"
+test "$(wc -l < "$work/before")" = 86
+test "$(wc -l < "$work/resolved")" = 86
+# Direct prerequisites must be satisfied by real linked objects, not omitted
+# or replaced with fixtures. Other imports stay visible.
+for symbol in MD5Init SHA1Init alarm getttyent __getpwnam50 __getutxline50 open read __stat50 __sigaction14 waitpid; do
+    grep -Fx "$symbol" "$work/resolved" >/dev/null
+done
+test ! -s "$work/direct-remaining"
+test -s "$work/after"
+printf 'ELF%s payload %s: init + 5 libutil + 7 libcrypt + %s libc source objects; %s direct imports resolved; %s remaining strong imports\n' \
+    "$bits" "$MINIX_IPC_PAYLOAD" "$libc_count" "$(wc -l < "$work/resolved")" "$(wc -l < "$work/after")"
+echo "Remaining direct imports:"
+cat "$work/direct-remaining"
+echo "All remaining strong imports:"
+cat "$work/after"
+echo 'PASS: actual init relocatable dependency prefix, not a fully linked native init'

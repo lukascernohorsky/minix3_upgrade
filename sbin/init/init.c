@@ -52,7 +52,9 @@ __RCSID("$NetBSD: init.c,v 1.106 2015/06/16 23:18:55 christos Exp $");
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/mount.h>
+#if !(defined(__minix) && defined(__x86_64__) && defined(__LP64__))
 #include <machine/cpu.h>
+#endif
 
 #include <db.h>
 #include <errno.h>
@@ -1795,7 +1797,7 @@ do_setttyent(void)
 	(void)endttyent();
 #ifdef CHROOT
 	if (did_multiuser_chroot) {
-		char path[PATH_MAX];
+		char path[sizeof(rootdir) + sizeof(_PATH_TTYS)];
 
 		(void)snprintf(path, sizeof(path), "%s/%s", rootdir, _PATH_TTYS);
 
