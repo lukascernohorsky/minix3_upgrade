@@ -2,6 +2,7 @@
 #include "test_x86_initial_vm_boot.c"
 #undef main
 #include "native_pre_entry.h"
+#include "native_stacktrace.h"
 
 #define STATE_PHYS UINT64_C(0x1000000)
 #define STACK_PHYS UINT64_C(0x1800000)
@@ -42,6 +43,8 @@ int main(void)
     handoff.vm_module_alias=module_file;
     memcpy(handoff.params,"rootdev=ram\0",12);
     uint64_t sp=(uintptr_t)boot_stack+sizeof boot_stack-8;
+    uintptr_t trace_low=0,trace_high=0;
+    CHECK(!amd64_native_boot_stack_bounds(sp,&trace_low,&trace_high));
     handoff.version++;
     CHECK(!amd64_kernel_pre_entry(&handoff,&state,sp,2));
     handoff.version--;
@@ -78,7 +81,14 @@ int main(void)
     struct vm_pt64_mapping old;
     CHECK(vm_pt64_unmap(&active.pt.pt_tree,KTEXT+2*P,&old)==VM_PT64_OK);
     switch_calls=0;
+    CHECK(!amd64_native_boot_stack_bounds(sp,&trace_low,&trace_high));
     kinfo_t *prepared=amd64_kernel_pre_entry(&handoff,&state,sp,2);
+    CHECK(amd64_native_boot_stack_bounds(sp,&trace_low,&trace_high) &&
+        trace_low==(uintptr_t)boot_stack && trace_high==trace_low+sizeof boot_stack);
+    CHECK(amd64_native_boot_stack_bounds(trace_low,&trace_low,&trace_high));
+    CHECK(!amd64_native_boot_stack_bounds(trace_high,&trace_low,&trace_high));
+    CHECK(!amd64_native_boot_stack_bounds(trace_low-1,&trace_low,&trace_high));
+
     CHECK(prepared==&state.info && prepared->kmess==&state.messages);
     CHECK(prepared->mods_with_kernel==NR_BOOT_MODULES+1 && prepared->kern_mod==3 &&
         prepared->mmap_size==1 && prepared->memmap[0].mm_length==(TOTAL+4)*P &&
