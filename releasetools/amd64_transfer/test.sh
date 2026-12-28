@@ -1,13 +1,17 @@
 #!/bin/sh
 set -eu
-case "$#" in 1|2|3|5|8|10|11) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS [DS SCHED MIB [PFS MFS [MEMORY]]]]]]" >&2; exit 2;; esac
+case "$#" in 1|2|3|5|8|10|11|12) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS [DS SCHED MIB [PFS MFS [MEMORY [TTY]]]]]]]" >&2; exit 2;; esac
 if [ "${AMD64_TRANSFER_PM_CHECK:-no}" = yes ]; then
-    [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ] && [ "$#" -eq 11 ] ||
-        { echo "PM check requires SEF and ten real service images" >&2; exit 2; }
+    [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ] && [ "$#" -ge 11 ] ||
+        { echo "PM check requires SEF and at least ten real service images" >&2; exit 2; }
 fi
 if [ "${AMD64_TRANSFER_PM_SYNC_CHECK:-no}" = yes ] &&
     [ "${AMD64_TRANSFER_PM_CHECK:-no}" != yes ]; then
     echo "PM synchronization check requires the PM identity check" >&2
+    exit 2
+fi
+if [ "$#" -eq 12 ] && [ "${AMD64_TRANSFER_PM_SYNC_CHECK:-no}" != yes ]; then
+    echo "Real TTY image requires explicit isolated PM/VFS sync trial" >&2
     exit 2
 fi
 sdk=$(cd "$1/ELF64" && pwd)
@@ -188,7 +192,7 @@ if [ "$#" -ge 2 ]; then
             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_${tag}_ENTRY=$service_entry"
         done
     fi
-    if [ "$#" -eq 11 ]; then
+    if [ "$#" -ge 11 ]; then
         real_memory=$(realpath "${11}")
         test -f "$real_memory"
         readelf -h "$real_memory" > "$out/real-memory-header"
@@ -197,6 +201,16 @@ if [ "$#" -ge 2 ]; then
         service_entry=$(awk '/Entry point address:/{print $4}' "$out/real-memory-header")
         printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_MEMORY_ENTRY=$service_entry"
+    fi
+    if [ "$#" -eq 12 ]; then
+        real_tty=$(realpath "${12}")
+        test -f "$real_tty"
+        readelf -h "$real_tty" > "$out/real-tty-header"
+        grep -Eq 'Class:[[:space:]]+ELF64' "$out/real-tty-header"
+        grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-tty-header"
+        service_entry=$(awk '/Entry point address:/{print $4}' "$out/real-tty-header")
+        printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
+        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_TTY_ENTRY=$service_entry"
     fi
     if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
         [ "$#" -ge 5 ] || { echo "SEF check requires real VM, RS, PM and VFS" >&2; exit 2; }
@@ -226,9 +240,13 @@ if [ "$#" -ge 2 ]; then
                     cp "$real_pfs" "$esp/pfs"
                     cp "$real_mfs" "$esp/mfs"
                     sha256sum "$esp/pfs" "$esp/mfs"
-                    if [ "$#" -eq 11 ]; then
+                    if [ "$#" -ge 11 ]; then
                         cp "$real_memory" "$esp/memory"
                         sha256sum "$esp/memory"
+                        if [ "$#" -eq 12 ]; then
+                            cp "$real_tty" "$esp/tty"
+                            sha256sum "$esp/tty"
+                        fi
                     fi
                 fi
             fi
@@ -276,8 +294,11 @@ if [ "$#" -ge 2 ]; then
                 grep -Fxq "NATIVE: SEVEN REAL SERVICE IMAGES ADMITTED" "$out/seen"
                 if [ "$#" -ge 10 ]; then
                     grep -Fxq "NATIVE: NINE REAL SERVICE IMAGES ADMITTED" "$out/seen"
-                    if [ "$#" -eq 11 ]; then
+                    if [ "$#" -ge 11 ]; then
                         grep -Fxq "NATIVE: TEN REAL SERVICE IMAGES ADMITTED" "$out/seen"
+                        if [ "$#" -eq 12 ]; then
+                            grep -Fxq "NATIVE: ELEVEN REAL SERVICE IMAGES ADMITTED" "$out/seen"
+                        fi
                     fi
                 fi
             fi

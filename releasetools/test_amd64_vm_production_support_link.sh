@@ -937,9 +937,10 @@ C
     printf 'PASS: actual ten-service + two-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$total" "$tables" "$reserve"
 fi
 
-# Link the actual PC TTY service only when explicitly requested. It is not
-# substituted for a boot image until native hardware/IRQ and mapping runtime
-# support has been established.
+# Link the actual PC TTY service only when explicitly requested. A
+# separate QEMU-only trial may admit this checked image instead of the
+# RS fixture. Native hardware/IRQ and runtime mapping remain unqualified;
+# no production release or permission change is implied.
 case "${X86_TTY_LINK:-no}" in
 no) ;;
 yes)
@@ -972,6 +973,23 @@ yes)
     if awk '$2=="U"{bad=1} END{exit !bad}' "$work/tty.undefined"; then exit 1; fi
     if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/tty.phdr"; then exit 1; fi
     awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/tty.phdr"
+    # Account for the exact actual TTY ELF rather than the small fixture.
+    tty_size=$(wc -c < "$work/tty.elf" | tr -d ' ')
+    case "$tty_size" in ''|*[!0-9]*) exit 1;; esac
+    sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/tty-preflight.c"
+    head -c 4096 "$work/tty.elf" | od -An -v -tu1 |
+        awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}' >> "$work/tty-preflight.c"
+    sed -n '/^};$/,$p' "$work/rs-preflight.c" |
+        sed "s/\.filesize=[0-9][0-9]*/.filesize=$tty_size/;s/native RS image/native TTY image/" >> "$work/tty-preflight.c"
+    compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections \
+        -c "$work/tty-preflight.c" -o "$work/tty-preflight.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/tty-preflight.o" "$work/boot-loader.o" -o "$work/tty-preflight"
+    "$work/tty-preflight" > "$work/tty-preflight.out"
+    cat "$work/tty-preflight.out"
+    tty_pages=$(page_count "$work/tty-preflight.out")
+    tty_total=$((total-fixture_small+tty_pages))
+    test "$tty_total" -le "$reserve" || { echo "eleven-service image pages $tty_total exceed reserve $reserve" >&2; exit 1; }
+    printf 'PASS: actual eleven-service + one-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$tty_total" "$tables" "$reserve"
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         cp "$work/tty.elf" "$work/tty.header" "$work/tty.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
         (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum tty.elf >> SHA256SUMS)
