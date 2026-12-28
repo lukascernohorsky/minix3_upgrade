@@ -255,12 +255,13 @@ CPPFLAGS.stack_protector.c+= -Dxprintf=printf
 strcat_chk.o strcat_chk.bc strcat_chk.go: ${LIBCDIR}/ssp/strcat_chk.c
 strcpy_chk.o strcpy_chk.bc strcpy_chk.go: ${LIBCDIR}/ssp/strcpy_chk.c
 memmove_chk.o memmove_chk.bc memmove_chk.go: ${LIBCDIR}/ssp/memmove_chk.c
+memcpy_chk.o memcpy_chk.bc memcpy_chk.go: ${LIBCDIR}/ssp/memcpy_chk.c
 _exit.o _exit.bc _exit.go: ${LIBMINIXCDIR}/sys/_exit.c
-OBJS+= strcat_chk.o strcpy_chk.o memmove_chk.o _exit.o
-CLEANFILES+= strcat_chk.o strcpy_chk.o memmove_chk.o _exit.o
+OBJS+= strcat_chk.o strcpy_chk.o memmove_chk.o memcpy_chk.o _exit.o
+CLEANFILES+= strcat_chk.o strcpy_chk.o memmove_chk.o memcpy_chk.o _exit.o
 .if ${USE_BITCODE:Uno} == "yes"
-OBJS+= strcat_chk.bc strcpy_chk.bc memmove_chk.bc _exit.bc
-CLEANFILES+= strcat_chk.bc strcpy_chk.bc memmove_chk.bc _exit.bc
+OBJS+= strcat_chk.bc strcpy_chk.bc memmove_chk.bc memcpy_chk.bc _exit.bc
+CLEANFILES+= strcat_chk.bc strcpy_chk.bc memmove_chk.bc memcpy_chk.bc _exit.bc
 .endif
 .endif
 

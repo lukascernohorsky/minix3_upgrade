@@ -6,7 +6,7 @@
  *   Feb 04, 1994   loadable keymaps  (Marcus Hampel)
  */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <sys/ioctl.h>
 #include <sys/kbdio.h>
 #include <sys/time.h>
@@ -576,7 +576,7 @@ int scode;			/* scan code for a function key */
  *===========================================================================*/
 static void show_key_mappings()
 {
-    int i,s;
+    int i;
 
     printf("\n");
     printf("System information.   Known function key mappings to request debug dumps:\n");

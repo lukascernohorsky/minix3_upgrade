@@ -15,7 +15,8 @@ int type;				/* byte, word, long */
     m_io.m_lsys_krn_sys_devio.port = port;
 
     result = _kernel_call(SYS_DEVIO, &m_io);
-    *value = m_io.m_krn_lsys_sys_devio.value;
+    if (result == 0)
+        *value = m_io.m_krn_lsys_sys_devio.value;
     return(result);
 }
 

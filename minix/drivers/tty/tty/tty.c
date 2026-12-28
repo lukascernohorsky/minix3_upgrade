@@ -23,7 +23,7 @@
  */
 
 #include <assert.h>
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/driver.h>
 #include <termios.h>
 #include <sys/kbdio.h>
@@ -82,6 +82,8 @@ static ssize_t do_read(devminor_t minor, u64_t position, endpoint_t endpt,
 	cp_grant_id_t grant, size_t size, int flags, cdev_id_t id);
 static ssize_t do_write(devminor_t minor, u64_t position, endpoint_t endpt,
 	cp_grant_id_t grant, size_t size, int flags, cdev_id_t id);
+static ssize_t write_output(devminor_t, endpoint_t, cp_grant_id_t,
+    const char *, size_t, int, cdev_id_t);
 static int do_ioctl(devminor_t minor, unsigned long request, endpoint_t endpt,
 	cp_grant_id_t grant, int flags, endpoint_t user_endpt, cdev_id_t id);
 static int do_cancel(devminor_t minor, endpoint_t endpt, cdev_id_t id);
@@ -247,7 +249,7 @@ set_color(tty_t *tp, int color)
 
 	buf[0] = '\033';
 	snprintf(&buf[1], sizeof(buf) - 1, "[1;%dm", color);
-	do_write(tp->tty_minor, 0, KERNEL, (cp_grant_id_t) buf, sizeof(buf),
+	write_output(tp->tty_minor, KERNEL, GRANT_INVALID, buf, sizeof(buf),
 		CDEV_NONBLOCK, 0);
 }
 
@@ -259,7 +261,7 @@ reset_color(tty_t *tp)
 #define SGR_COLOR_RESET	39
 	buf[0] = '\033';
 	snprintf(&buf[1], sizeof(buf) - 1, "[0;%dm", SGR_COLOR_RESET);
-	do_write(tp->tty_minor, 0, KERNEL, (cp_grant_id_t) buf, sizeof(buf),
+	write_output(tp->tty_minor, KERNEL, GRANT_INVALID, buf, sizeof(buf),
 		CDEV_NONBLOCK, 0);
 }
 
@@ -442,8 +444,8 @@ do_new_kmess(void)
 
 		if (kernel_msg_color != 0)
 			set_color(tp, kernel_msg_color);
-		do_write(tp->tty_minor, 0, KERNEL,
-			(cp_grant_id_t) kernel_buf_copy, bytes,
+		write_output(tp->tty_minor, KERNEL, GRANT_INVALID,
+			kernel_buf_copy, bytes,
 			CDEV_NONBLOCK, 0);
 		if (kernel_msg_color != 0)
 			reset_color(tp);
@@ -553,6 +555,15 @@ static ssize_t do_write(devminor_t minor, u64_t UNUSED(position),
 	endpoint_t endpt, cp_grant_id_t grant, size_t size, int flags,
 	cdev_id_t id)
 {
+  /* A client is always represented by a grant, never a local address. */
+  if (endpt == KERNEL)
+	return EINVAL;
+  return write_output(minor, endpt, grant, NULL, size, flags, id);
+}
+
+static ssize_t write_output(devminor_t minor, endpoint_t endpt,
+    cp_grant_id_t grant, const char *local, size_t size, int flags, cdev_id_t id)
+{
 /* A process wants to write on a terminal. */
   tty_t *tp;
   int r;
@@ -568,23 +579,33 @@ static ssize_t do_write(devminor_t minor, u64_t UNUSED(position),
   if (size <= 0)
 	return EINVAL;
 
+  /* Local output must complete synchronously: its buffer may be on
+   * the caller's stack. Never accept a client grant as a local pointer. */
+  if ((local != NULL) != (endpt == KERNEL) ||
+      (local != NULL && !(flags & CDEV_NONBLOCK)))
+	return EINVAL;
+
   /* Copy message parameters to the tty structure. */
   tp->tty_outcaller = endpt;
   tp->tty_outid = id;
   tp->tty_outgrant = grant;
+  tp->tty_outlocal = local;
   assert(tp->tty_outcum == 0);
   tp->tty_outleft = size;
 
   /* Try to write. */
   handle_events(tp);
-  if (tp->tty_outleft == 0)
+  if (tp->tty_outleft == 0) {
+	tp->tty_outlocal = NULL;
 	return EDONTREPLY;	/* already done */
+  }
 
   /* None or not all the bytes could be written. */
   if (flags & CDEV_NONBLOCK) {
 	r = tp->tty_outcum > 0 ? tp->tty_outcum : EAGAIN;
 	tp->tty_outleft = tp->tty_outcum = 0;
 	tp->tty_outcaller = NONE;
+	tp->tty_outlocal = NULL;
 	return r;
   }
 
@@ -814,6 +835,7 @@ static int do_cancel(devminor_t minor, endpoint_t endpt, cdev_id_t id)
 	r = tp->tty_outcum > 0 ? tp->tty_outcum : EAGAIN;
 	tp->tty_outleft = tp->tty_outcum = 0;
 	tp->tty_outcaller = NONE;
+	tp->tty_outlocal = NULL;
   } else if (tp->tty_ioreq != 0 && endpt == tp->tty_iocaller &&
 	id == tp->tty_ioid) {
 	/* Process was waiting for output to drain. */
@@ -1032,7 +1054,7 @@ int count;			/* number of input characters */
  * the number of characters processed.
  */
 
-  int ch, sig, ct;
+  int ch, ct;
   int timeset = FALSE;
 
   for (ct = 0; ct < count; ct++) {

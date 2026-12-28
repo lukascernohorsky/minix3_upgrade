@@ -1,7 +1,7 @@
 # Makefile for arch-dependent TTY code
 .include <bsd.own.mk>
 
-HERE=${.CURDIR}/arch/${MACHINE_ARCH}
+HERE=${.CURDIR}/arch/i386
 .PATH:  ${HERE}
 
 SRCS +=	console.c keyboard.c rs232.c

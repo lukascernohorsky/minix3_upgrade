@@ -76,11 +76,11 @@ check_object "$work/vm.rel"
 source_list "$sys" "$work/sys.sources"
 # Coverage is optional and intentionally disabled; PCI, live update and debug
 # objects are the actual NBMake graph. Their runtime behavior is not tested here.
-test "$(wc -l < "$work/sys.sources")" = 115
+test "$(wc -l < "$work/sys.sources")" = 119
 set --
 while IFS= read -r name; do
     src=
-    for path in "$sys/$name" "$sys/arch/x86_64/$name" "$sys/arch/x86/$name"; do
+    for path in "$sys/$name" "$sys/arch/x86_64/$name" "$sys/arch/x86/$name" "$sys/arch/i386/$name"; do
         if [ -f "$path" ]; then src=$path; break; fi
     done
     test -n "$src"; obj="$work/sys/${name%.c}.o"
@@ -126,10 +126,11 @@ test -s "$work/resolvable"
 for symbol in libexec_native_prepare_image sys_vmctl sys_getinfo sef_startup; do grep -Fxq "$symbol" "$work/resolvable"; done
 comm -12 "$work/resolvable" "$work/strong.after" > "$work/unresolved.support"
 if [ -s "$work/unresolved.support" ]; then cat "$work/unresolved.support" >&2; exit 1; fi
-printf 'PASS: %s ELF64 production VM (payload %s) 31 objects + libsys 115 + libexec 2; %s direct imports resolved\n' "$label" "$MINIX_IPC_PAYLOAD" "$(wc -l < "$work/resolvable" | tr -d ' ')"
+printf 'PASS: %s ELF64 production VM (payload %s) 31 objects + libsys 119 + libexec 2; %s direct imports resolved\n' "$label" "$MINIX_IPC_PAYLOAD" "$(wc -l < "$work/resolvable" | tr -d ' ')"
 printf 'NOT FULL LINK: %s remaining strong imports after actual archive prefix\n' "$(wc -l < "$work/strong.after" | tr -d ' ')"
 cat "$work/strong.after"
 
+case "${X86_TTY_LINK:-no}:$partial" in yes:no) echo "TTY link requires --minc-partial-host" >&2; exit 2;; yes:yes|no:*) ;; *) exit 2;; esac
 [ "$partial" = yes ] || exit 0
 # Compile the actual libminc graph in an isolated object directory. Three
 # still-unavailable objects are deliberately excluded, not replaced by stubs.
@@ -146,13 +147,13 @@ minc_make()
 }
 minc_make -V '${OBJS}' > "$work/minc.raw"
 awk '{ for(i=1;i<=NF;i++) print $i }' "$work/minc.raw" > "$work/minc.full"
-test "$(wc -l < "$work/minc.full")" -eq 141
+test "$(wc -l < "$work/minc.full")" -eq 142
 sort "$work/minc.full" | uniq -d > "$work/dupes"; test ! -s "$work/dupes"
 for obj in _ucontext.o localtime.o ucontext.o; do
     grep -Fxq "$obj" "$work/minc.full"
 done
 awk '!/^(_ucontext|localtime|ucontext)[.]o$/' "$work/minc.full" > "$work/minc.selected"
-test "$(wc -l < "$work/minc.selected")" -eq 138
+test "$(wc -l < "$work/minc.selected")" -eq 139
 set --
 while IFS= read -r obj; do set -- "$@" "$obj"; done < "$work/minc.selected"
 if ! minc_make -j4 "$@" > "$work/minc-build.log" 2>&1; then
@@ -169,7 +170,7 @@ done < "$work/minc.selected"
 cmp "$work/minc.selected" "$work/minc.members"
 # Probe the production checked wrapper closure without replacing it. This
 # separate relocatable check also covers compilers that optimize it away.
-"$target_ld" -m "$emu" -r -u __strcat_chk -u __strcpy_chk -u __memmove_chk "$work/vm.rel" "$work/libsys.a" "$work/libexec.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/vm-checked.rel"
+"$target_ld" -m "$emu" -r -u __strcat_chk -u __strcpy_chk -u __memmove_chk -u __memcpy_chk "$work/vm.rel" "$work/libsys.a" "$work/libexec.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/vm-checked.rel"
 check_object "$work/vm-checked.rel"
 "$nmtool" -u -P "$work/vm-checked.rel" > "$work/checked.imports"
 awk '$2=="U"{print $1}' "$work/checked.imports" | sort -u > "$work/checked.strong"
@@ -190,7 +191,7 @@ cmp "$work/minc.expected" "$work/checked.strong"
 test "$(wc -l < "$work/strong.after")" -eq 31
 comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
 test "$(wc -l < "$work/minc.resolved")" -eq 28
-echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 138/141 objects, 28/31 strong imports resolved"
+echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 139/142 objects, 28/31 strong imports resolved"
 echo 'NOT FULL LINK: two final linker symbols and one native VM operation remains; boot bind and inactive range copy only; context and localtime objects excluded'
 cat "$work/minc.strong"
 # Run only a local, ordinary numeric conversion test, not a VM executable.
@@ -935,3 +936,47 @@ C
     test "$total" -le "$reserve" || { echo "aggregate boot image pages $total exceed reserve $reserve" >&2; exit 1; }
     printf 'PASS: actual ten-service + two-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$total" "$tables" "$reserve"
 fi
+
+# Link the actual PC TTY service only when explicitly requested. It is not
+# substituted for a boot image until native hardware/IRQ and mapping runtime
+# support has been established.
+case "${X86_TTY_LINK:-no}" in
+no) ;;
+yes)
+    tty=minix/drivers/tty/tty
+    test "$(query "$tty" -V '${SRCS}')" = 'console.c keyboard.c rs232.c gop_font.S tty.c tty_output.c'
+    test "$(query "$tty" -V '${LDADD}')" = '-nodefaultlibs -lchardriver -lsys -ltimers -lsys -lminc'
+    mkdir "$work/tty"
+    set --
+    for file in console.c keyboard.c rs232.c gop_font.S tty.c tty_output.c; do
+        case "$file" in tty.c|tty_output.c) src="$tty/$file";; *) src="$tty/arch/i386/$file";; esac
+        obj="$work/tty/${file%.*}.o"
+        compile -D_FORTIFY_SOURCE=2 -I"$tty" -I"$root" \
+            "-DGOP_FONT_FILE=\"$root/etc/fonts/cp437.fnt\"" -c "$src" -o "$obj"
+        check_object "$obj"
+        set -- "$@" "$obj"
+    done
+    "$target_ld" -m "$emu" -r "$@" -o "$work/tty.rel"
+    "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+        -z max-page-size=4096 -z common-page-size=4096 \
+        "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+        "$work/csu/crtbegin.o" "$work/tty.rel" "$work/libchardriver.a" \
+        "$work/libsys.a" "$work/libtimers.a" "$work/libsys.a" \
+        "$work/libminc-partial.a" "$work/csu/crtend.o" "$work/csu/crtn.o" \
+        -o "$work/tty.elf"
+    "${READELF:-readelf}" -h "$work/tty.elf" > "$work/tty.header"
+    "${READELF:-readelf}" -lW "$work/tty.elf" > "$work/tty.phdr"
+    grep -Eq 'Class:[[:space:]]+ELF64' "$work/tty.header"
+    grep -Eq 'Type:[[:space:]]+EXEC' "$work/tty.header"
+    "$nmtool" -u -P "$work/tty.elf" > "$work/tty.undefined"
+    if awk '$2=="U"{bad=1} END{exit !bad}' "$work/tty.undefined"; then exit 1; fi
+    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/tty.phdr"; then exit 1; fi
+    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/tty.phdr"
+    if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
+        cp "$work/tty.elf" "$work/tty.header" "$work/tty.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
+        (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum tty.elf >> SHA256SUMS)
+    fi
+    echo 'PASS: actual host-linked static ELF64 TTY executable, five production C units + font + real libraries; not executed'
+    ;;
+*) echo 'X86_TTY_LINK must be yes or no' >&2; exit 2;;
+esac

@@ -30,6 +30,9 @@
 #define KERN_CALL_VECTOR_UM    34 /* user-mapped equivalent */
 #define IPC_VECTOR_UM          35 /* user-mapped equivalent */
 
+#endif /* __i386__ */
+
+#if defined(__i386__) || defined(__x86_64__)
 /* Hardware interrupt numbers. */
 #ifndef USE_APIC
 #define NR_IRQ_VECTORS    16
@@ -51,6 +54,9 @@
 #define AT_WINI_0_IRQ     14	/* at winchester controller 0 */
 #define AT_WINI_1_IRQ     15	/* at winchester controller 1 */
 
+#endif /* x86 ISA hardware IRQs */
+
+#if defined(__i386__)
 #define VECTOR(irq)    \
        (((irq) < 8 ? IRQ0_VECTOR : IRQ8_VECTOR) + ((irq) & 0x07))
 

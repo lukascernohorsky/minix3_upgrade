@@ -16,7 +16,9 @@
  * and the scrolling function worries about wrapping.
  */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
+#include "minix/include/arch/i386/include/bios.h"
+#include "minix/include/arch/i386/include/ports.h"
 #include <termios.h>
 #include <assert.h>
 #include <sys/ioctl.h>
@@ -290,16 +292,8 @@ int try;
    */
   do {
 	if (count > sizeof(buf)) count = sizeof(buf);
-	if (tp->tty_outcaller == KERNEL) {
-		/* We're trying to print on kernel's behalf */
-		memcpy(buf, (char *) tp->tty_outgrant + tp->tty_outcum, count);
-	} else {
-		if ((result = sys_safecopyfrom(tp->tty_outcaller,
-				tp->tty_outgrant, tp->tty_outcum,
-				(vir_bytes) buf, count)) != OK) {
-			break;
-		}
-	}
+        if ((result = tty_copy_output(tp, buf, count)) != OK)
+            break;
 	tbuf = buf;
 
 	/* Update terminal data structure. */
@@ -336,6 +330,7 @@ int try;
 			result != OK ? result : tp->tty_outcum);
 	tp->tty_outcum = tp->tty_outleft = 0;
 	tp->tty_outcaller = NONE;
+	tp->tty_outlocal = NULL;
   }
 
   return 0;
@@ -1034,7 +1029,6 @@ tty_t *tp;
   u16_t bios_columns, bios_crtbase, bios_fontlines;
   u8_t bios_rows;
   int line;
-  int s;
   static int vdu_initialized = 0;
   static unsigned page_size;
 
@@ -1057,15 +1051,18 @@ tty_t *tp;
       page_size = GOP_PAGE_WORDS;
     } else {
 
-	/* FIXME: How about error checking? What to do on failure??? */
-  	s=sys_readbios(VDU_SCREEN_COLS_ADDR, &bios_columns,
-		VDU_SCREEN_COLS_SIZE);
-  	s=sys_readbios(VDU_CRT_BASE_ADDR, &bios_crtbase,
-		VDU_CRT_BASE_SIZE);
-  	s=sys_readbios( VDU_SCREEN_ROWS_ADDR, &bios_rows,
-		VDU_SCREEN_ROWS_SIZE);
-  	s=sys_readbios(VDU_FONTLINES_ADDR, &bios_fontlines,
-		VDU_FONTLINES_SIZE);
+        /* Never use uninitialized or invalid firmware geometry. */
+        if (sys_readbios(VDU_SCREEN_COLS_ADDR, &bios_columns,
+                VDU_SCREEN_COLS_SIZE) != OK ||
+            sys_readbios(VDU_CRT_BASE_ADDR, &bios_crtbase,
+                VDU_CRT_BASE_SIZE) != OK ||
+            sys_readbios(VDU_SCREEN_ROWS_ADDR, &bios_rows,
+                VDU_SCREEN_ROWS_SIZE) != OK ||
+            sys_readbios(VDU_FONTLINES_ADDR, &bios_fontlines,
+                VDU_FONTLINES_SIZE) != OK ||
+            bios_columns == 0 || bios_fontlines == 0 ||
+            (bios_crtbase != C_6845 && bios_crtbase != M_6845))
+                panic("Invalid or unavailable BIOS console geometry");
 
   	vid_port = bios_crtbase;
   	scr_width = bios_columns;

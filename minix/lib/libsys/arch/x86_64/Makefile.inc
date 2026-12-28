@@ -8,3 +8,8 @@ SRCS+=	clock_core.c
 # no unqualified TSC frequency or hardware timer calibration.
 .PATH: ${.CURDIR}/arch/x86_64
 SRCS+= delay.c
+
+# The PC hardware driver IPC wrappers use the shared MINIX wire layout;
+# the kernel still checks the caller's permissions and operation support.
+.PATH: ${.CURDIR}/arch/i386
+SRCS+= sys_in.c sys_out.c sys_voutb.c sys_readbios.c

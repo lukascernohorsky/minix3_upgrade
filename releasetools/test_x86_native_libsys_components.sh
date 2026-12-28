@@ -35,7 +35,7 @@ for bits in 32 64; do
     x86_archive_model
     case "$bits" in
       32) machine=i386; arch=i386; expected=135; expected_positive=135; machdesc='Intel 80386';;
-      64) machine=amd64; arch=x86_64; expected=118; expected_positive=118; machdesc='Advanced Micro Devices X86-64';;
+      64) machine=amd64; arch=x86_64; expected=122; expected_positive=122; machdesc='Advanced Micro Devices X86-64';;
     esac
     inc="$headers/ELF$bits"
     MAKESYSPATH="$root/share/mk" "$nbmake" -m "$root/share/mk" -C "$root/$dir" \
@@ -58,7 +58,7 @@ for bits in 32 64; do
     count=0; blocked=0
     while IFS= read -r name; do
         src=
-        for path in "$dir/$name" "$dir/arch/$arch/$name" "$dir/arch/x86/$name"; do
+        for path in "$dir/$name" "$dir/arch/$arch/$name" "$dir/arch/x86/$name" "$dir/arch/i386/$name"; do
             if [ -f "$path" ]; then src=$path; break; fi
         done
         test -n "$src" || { echo "Missing real source: $name" >&2; exit 1; }

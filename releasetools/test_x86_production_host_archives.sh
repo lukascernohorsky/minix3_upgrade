@@ -72,6 +72,9 @@ fi
 if ! sh releasetools/test_x86_native_libsys_components.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_tty_production.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_ipc_path.sh "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -163,8 +166,8 @@ test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual SEF state and GETIN
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual SEF state and GETINFO callers; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libsys 118/118 production objects; 0 named native dependencies' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libsys 118/118 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libsys 122/122 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libsys 122/122 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual libsys 135/135 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
@@ -218,7 +221,7 @@ for bits in 32 64; do
     test "$(grep -Fxc "PASS: ELF$bits production libedit 25-object manifest and six generated headers (host GCC archive not qualified)" "$log")" -eq 1
 done
 test "$(grep -Fxc 'PASS: ELF32 actual libminc production ordered object manifests (141 native, 272 bitcode graph; no duplicates)' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (138 native, 269 bitcode graph; no duplicates)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (142 native, 274 bitcode graph; no duplicates)' "$log")" -eq 1
 test "$(grep -Fxc "PASS: host-ABI ELF64 pure production integer square root at all 65535 square boundaries" "$log")" -eq 1
 test "$(grep -Fxc "PASS: host-ABI ELF64 production CPU usage initialization, read-only snapshot, full utilization and idle decay" "$log")" -eq 1
 test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1

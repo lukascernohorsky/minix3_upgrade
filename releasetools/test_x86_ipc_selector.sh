@@ -84,6 +84,14 @@ fi
 if ! X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_libsys_components.sh "$nbmake" "$work/wide" > "$work/wide-libsys.log" 2>&1; then
     cat "$work/wide-libsys.log"; exit 1
 fi
+# The TTY helper regression runs under the host ABI only; the matching
+# production target-compiler qualification is a separate future gate.
+if [ "$native_archive" = no ]; then
+    if ! X86_IPC_PAYLOAD=120 sh releasetools/test_x86_tty_production.sh "$nbmake" "$work/wide" > "$work/wide-tty.log" 2>&1; then
+        cat "$work/wide-tty.log"; exit 1
+    fi
+    sed 's/^/IPC120: /' "$work/wide-tty.log"
+fi
 # Preserve independent evidence without duplicating compact-lane markers.
 for log in wide-stage wide-wire wide-consumers wide-mount wide-path wide-service wide-libsys; do
     sed 's/^/IPC120: /' "$work/$log.log"

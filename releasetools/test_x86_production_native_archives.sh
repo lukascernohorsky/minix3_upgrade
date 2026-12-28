@@ -85,8 +85,8 @@ test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual SEF state and G
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual SEF state and GETINFO callers; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual libsys 118/118 production objects; 0 named native dependencies' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual libsys 118/118 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual libsys 122/122 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual libsys 122/122 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF32 actual libsys 135/135 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: actual MINIX Clang ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: actual MINIX Clang ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
@@ -183,7 +183,7 @@ for bits in 32 64; do
     done
 done
 test "$(grep -Fxc 'PASS: ELF32 actual libminc production ordered object manifests (141 native, 272 bitcode graph; no duplicates)' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (138 native, 269 bitcode graph; no duplicates)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (142 native, 274 bitcode graph; no duplicates)' "$log")" -eq 1
 for marker in \
     "PASS: actual archive recipe two-object build and seven failed ordering/tool/member cases" \
     "PASS: actual MINIX Clang + MINIX binutils ELF32 complete MINIX makecontext declaration" \

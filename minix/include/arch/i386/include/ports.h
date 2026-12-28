@@ -3,7 +3,7 @@
 #ifndef _PORTS_H
 #define _PORTS_H
 
-#if defined(__i386__)
+#if defined(__i386__) || defined(__x86_64__)
 
 /* Miscellaneous ports. */
 #define PCR		0x65	/* Planar Control Register */

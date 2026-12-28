@@ -3,7 +3,7 @@ PROG=	tty
 
 .include "arch/${MACHINE_ARCH}/Makefile.inc"
 
-SRCS +=	tty.c
+SRCS +=	tty.c tty_output.c
 
 DPADD+=	${LIBCHARDRIVER} ${LIBSYS} ${LIBTIMERS}
 LDADD+=	-lchardriver -lsys -ltimers

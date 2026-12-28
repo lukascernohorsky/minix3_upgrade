@@ -235,18 +235,14 @@ rs_write(register tty_t *tp, int try)
 		if (try) return 1;
 
 		/* Copy from user space to the RS232 output buffer. */
-		if (tp->tty_outcaller == KERNEL) {
-			/* We're trying to print on kernel's behalf */
-			memcpy(rs->ohead,
-				(char *) tp->tty_outgrant + tp->tty_outcum,
-				count);
-		} else {
-			if ((r = sys_safecopyfrom(tp->tty_outcaller,
-				tp->tty_outgrant, tp->tty_outcum,
-				(vir_bytes) rs->ohead, count)) != OK) {
-				return 0;
-			}
-		}
+        if ((r = tty_copy_output(tp, rs->ohead, count)) != OK) {
+            if (tp->tty_outcaller != KERNEL)
+                chardriver_reply_task(tp->tty_outcaller, tp->tty_outid, r);
+            tp->tty_outleft = tp->tty_outcum = 0;
+            tp->tty_outcaller = NONE;
+            tp->tty_outlocal = NULL;
+            return 0;
+        }
 
 		/* Perform output processing on the output buffer. */
 		out_process(tp, rs->obuf, rs->ohead, bufend(rs->obuf), &count,
@@ -271,6 +267,7 @@ rs_write(register tty_t *tp, int try)
 					tp->tty_outid, tp->tty_outcum);
 			tp->tty_outcum = 0;
 			tp->tty_outcaller = NONE;
+			tp->tty_outlocal = NULL;
 		}
 
 	}
@@ -281,6 +278,7 @@ rs_write(register tty_t *tp, int try)
 				EIO);
 		tp->tty_outleft = tp->tty_outcum = 0;
 		tp->tty_outcaller = NONE;
+		tp->tty_outlocal = NULL;
 	}
 
 	return 1;

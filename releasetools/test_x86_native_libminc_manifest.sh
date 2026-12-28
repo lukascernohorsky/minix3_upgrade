@@ -42,9 +42,9 @@ for bits in 32 64; do
           expected_yes=68384a4036e1ea459298b3b69e1a02eb5546c42620dd1db25c5661f1af3a83b3
           count_no=141; count_yes=272;;
       64) machine=amd64; arch=x86_64; machdesc='Advanced Micro Devices X86-64'; emulation=elf_x86_64
-          expected_no=88444ddd28e8519261bc94f69daa0e8a6899668f42ceeed23284a0c572d735f4
-          expected_yes=a90432fe43a74e157ad31c5c7b340d71e259fc795d75ef17401936f82170e8b8
-          count_no=141; count_yes=272;;
+          expected_no=50f40c2af16f33c4f26e5bfb99325e4ee6e2ad13023c440503df1bf1d2704c3f
+          expected_yes=769269954c335fb42989808f5ab55e4f4dde840d2502b472476e8a74daac6ceb
+          count_no=142; count_yes=274;;
     esac
     x86_archive_model
     inc="$headers/ELF$bits"
