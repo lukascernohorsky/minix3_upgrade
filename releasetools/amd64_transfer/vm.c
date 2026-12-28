@@ -44,8 +44,10 @@ int vm_check(void)
         sys_getinfo(GET_HZ,(void *)_minix_kerninfo,0,NULL,0)!=EFAULT)
         return 29;
     message probe={0};
-    if (ipc_sendnb(RS_PROC_NR,&probe)!=ENOTREADY ||
-        ipc_sendnb(ANY,&probe)!=EINVAL) return 10;
+    /* No admitted RS root exists yet. The native boot guard must refuse
+     * even nonblocking IPC; do not bypass it just to reach mini_send. */
+    if (ipc_sendnb(RS_PROC_NR,&probe)!=ENOTSUP) return 10;
+    if (ipc_sendnb(ANY,&probe)!=EINVAL) return 30;
     if (!pt_writable(&vmproc[VM_PROC_NR],(vir_bytes)&kernel_boot_info) ||
         pt_checkrange(&vmproc[VM_PROC_NR].vm_pt,0x20000000,1,1)!=EACCES ||
         pt_checkrange(&vmproc[VM_PROC_NR].vm_pt,0x20000000,0x10001,0)!=EFAULT) return 5;
@@ -109,6 +111,10 @@ int vm_check(void)
     if (pages!=total_pages) return 9;
     clear_proc(rs);
     vm_start_boot_services();
+    /* The admitted RS is now a valid IPC target, but the fixture has
+     * not received (it must first send a request to VM). Check the
+     * actual common nonblocking send result after root admission. */
+    if (ipc_sendnb(RS_PROC_NR,&probe)!=ENOTREADY) return 31;
     struct vm_pt64_mapping code;
     if (vm_pt64_lookup(&pt->pt_tree,service.image.pc,&code)!=VM_PT64_OK ||
         vm_mappages(code.phys,1) ||

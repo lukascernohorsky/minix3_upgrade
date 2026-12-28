@@ -62,3 +62,22 @@ chybějící sekci `.note.GNU-stack` v převzatém assembleru strncmp.
 Opraveno u všech osmi převzatých řetězcových rutin; kontrola linkeru nebyla
 potlačena. Po opravě znovu lokálně prošly obě varianty produkčního bmake
 kernelu a test IPC56 včetně kontextu.
+
+Druhý cílený běh [52298690013](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52298690013)
+(job 161739836507) prošel přísným produkčním bmake linkem, sestavením
+deseti kandidátů služeb a EFI předáním při 512 MiB i 6144 MiB RAM. VM
+kvalifikační obraz dosáhl CPL3, funkčního časovače a skutečné informační
+stránky kernelu. Potom selhal na kontrole 10: nativní kontrola dosud
+nepřijatého kořene RS odmítne i neblokující IPC k RS (ENOTSUP), ale
+starý test očekával výsledek společného IPC ENOTREADY. Test nyní
+odděleně vyžaduje ENOTSUP před přijetím kořene, EINVAL pro ANY a
+ENOTREADY po přijetí kořene před výměnou zpráv s RS. Kontroly kořenů
+ani produkčního IPC nebyly vypnuty. Běh nedosáhl reálného VM/RS SEF
+testu ani přihlašovací konzole.
+
+Dříve selhávající hostitelský integrační test
+`test_x86_native_kernel_vm_root.sh` nyní prošel pro oba SDK, včetně
+RO/NX veřejného aliasu, odmítnutí nepřípustného mapování, životního
+cyklu VMCTL a kompilace ELF32 SYS_FORK/VMCTL. SMP není kvalifikováno.
+Upravený firmware test se sestavil a slinkoval s oběma SDK; jeho běh
+je nutno znovu kvalifikovat.

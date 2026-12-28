@@ -23,8 +23,9 @@ four-level CR3 and calls the linked high-half entry with interrupts masked.
    memory, load an ELF64 fixture in the VM slot and build its initial stack.
    The kernel installs its BSP descriptors, reads back GDTR, IDTR and
    TR, and validates every inhibited slot in arch_post_init. The test-only
-   MINIX_AMD64_VM_BOOT_TEST hook runs after IPC name setup.
-   It invokes the same startup queue release as bsp_finish_booting. Initially
+   MINIX_AMD64_VM_BOOT_TEST hook observes the normal bsp_finish_booting
+   initialization, after the common start_boot_processes, timer and FPU
+   setup; it no longer replaces those steps. Initially
    only the admitted VM loses both memory inhibits. The original boot root
    must be active during mapping checks. The test requires pick_proc to
    select VM, validates the user frame, and checks that every other
@@ -81,7 +82,9 @@ The VM-slot image links libc's IPC vector initialization, libsys and the
 server's vm_init_boot_tables. It initializes the slot table, ACLs, region
 state, physical allocator and kernel-owned first root. The test checks
 read-only code, writable data, a guard hole, invalid copy destinations,
-nonblocking IPC to the inhibited RS and a bad endpoint. It maps two RW/NX
+nonblocking IPC to the inhibited RS (ENOTSUP), and a bad endpoint (EINVAL).
+After admitting the RS root but before the request/reply exchange, it
+checks that the common IPC path returns ENOTREADY. It maps two RW/NX
 pages, rejects duplicate and page-table frames, unmaps them and verifies
 allocator accounting. Kernel table edits run on the original boot root
 with the service inactive. The VM owns allocation policy within the boot

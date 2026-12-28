@@ -101,3 +101,27 @@ declare their non-executable stack explicitly for MINIX, and the archive
 test checks those metadata sections. Both production BMake builds and the
 IPC56 core/context regression passed locally again. The strict linker
 warning policy is unchanged.
+
+The second targeted run [52298690013](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52298690013)
+(job 161739836507) passed the strict production bmake link, built all ten
+service candidates, passed the UEFI handoff at 512 MiB and 6144 MiB, and
+reached the VM qualification fixture in CPL3 with advancing PIT time and
+the real public kernel-information page. It then failed VM check 10:
+nonblocking IPC to RS before its root is admitted is deliberately
+rejected by the native boot admission check (ENOTSUP), but the old test
+expected the common IPC result ENOTREADY. The amended test separately
+checks ENOTSUP before root admission, EINVAL for ANY, and ENOTREADY
+after admission before the RS request/reply exchange. No root checks
+or production IPC checks have been disabled. The run did not reach
+its real VM/RS SEF trial or a login prompt.
+
+The previously failing native VM root integration host test now passes
+with both SDKs:
+```sh
+sh releasetools/test_x86_native_kernel_vm_root.sh "$sdk56"
+X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_kernel_vm_root.sh "$sdk120"
+```
+This includes public RO/NX alias protection, invalid mapping refusal,
+VMCTL lifecycle and ELF32 SYS_FORK/VMCTL compilation. SMP is still
+explicitly not qualified. The modified UEFI fixture compiles and links
+with both SDKs; runtime requalification is required.
