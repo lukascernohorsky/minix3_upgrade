@@ -117,6 +117,7 @@ for ram in 512 6144; do
     grep -Fxq "NATIVE: ALL BOOT SLOT ROOTS DISTINCT AND PRIVILEGES OK" "$out/seen"
     grep -Fxq "NATIVE: VM RECEIVE AND RS SENDREC RESUME OK" "$out/seen"
     grep -Fxq "NATIVE: KMAIN VM READY" "$out/seen"
+    grep -Fxq "NATIVE: EFI SERIAL CONSOLE PARAMS VERIFIED" "$out/seen"
     grep -Fxq "NATIVE: PIT IRQ0 AND SYS_TIMES OK" "$out/seen"
     grep -Fxq "NATIVE: FIRST RUNNABLE VM SELECTED" "$out/seen"
     grep -Fxq "NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC PRIVATE ROOT SERVICE ELF OK" "$out/seen"
@@ -298,6 +299,7 @@ if [ "$#" -ge 2 ]; then
                         grep -Fxq "NATIVE: TEN REAL SERVICE IMAGES ADMITTED" "$out/seen"
                         if [ "$#" -eq 12 ]; then
                             grep -Fxq "NATIVE: ELEVEN REAL SERVICE IMAGES ADMITTED" "$out/seen"
+                            grep -Fxq "NATIVE: REAL MEMORY IPC REFERENCES CLEARED" "$out/seen"
                         fi
                     fi
                 fi
@@ -310,5 +312,6 @@ if [ "$#" -ge 2 ]; then
         fi
         boot 512 'NATIVE: REAL VM INITIAL SERVICES ADMITTED'
     fi
+    grep -Fxq 'NATIVE: EFI SERIAL CONSOLE PARAMS VERIFIED' "$out/seen"
     grep -Fxq 'NATIVE: REAL VM CPL3 KERNEL GATE' "$out/seen"
 fi
