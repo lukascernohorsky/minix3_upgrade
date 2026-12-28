@@ -151,7 +151,7 @@ grep -Fx __getdents30 "$getty/dirent-consumer.imports" >/dev/null
     -o "$getty/csu-prefix.rel"
 check_object "$getty/csu-prefix.rel"
 # Preserve actual CRT input names so .ctors/.dtors markers stay out of arrays.
-"$target_ld" -m "$emu" -static --no-undefined -z noexecstack -e _start \
+"$target_ld" -m "$emu" -static --no-undefined $session_ldflags -z noexecstack -e _start \
     "$csu/crt0.o" "$csu/crti.o" "$csu/crtbegin.o" \
     "$getty/libc-prefix.rel" "$csu/crtend.o" "$csu/crtn.o" "$csu/sysident.o" \
     -o "$getty/static" > "$getty/final-link.log" 2>&1 || { cat "$getty/final-link.log"; exit 1; }

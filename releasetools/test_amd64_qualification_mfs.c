@@ -65,7 +65,7 @@ struct item {
 #define DIR(p,n) {p,n,0040755,0,0}
 #define BIN(p,n,a) {p,n,0100755,0,a}
 #define CFG(p,n,a) {p,n,0100644,0,a}
-static const struct item tree[] = {
+static const struct item shell_tree[] = {
     {0,NULL,0,0,0}, DIR(1,"."), DIR(1,"service"), BIN(2,"mfs",2),
     CFG(1,"marker",3), DIR(1,"dev"), {5,"console",0020600,0,0x400},
     {5,"null",0020666,2,0x103}, {5,"tty",0020666,0,0x500},
@@ -78,6 +78,29 @@ static const struct item tree[] = {
     CFG(26,"rc.conf",13), DIR(19,"rc.d"), BIN(28,"minixrc",14),
     DIR(1,"var"), DIR(30,"run"), DIR(1,"tmp")
 };
+/* Separate expected tree. A fifth builder input selects this layout. */
+#define EMPTY(p,n) {p,n,0100644,0,0}
+static const struct item login_tree[] = {
+    {0,NULL,0,0,0}, DIR(1,"."), DIR(1,"service"), BIN(2,"mfs",2),
+    CFG(1,"marker",3), DIR(1,"dev"), {5,"console",0020600,0,0x400},
+    {5,"null",0020666,2,0x103}, {5,"tty",0020666,0,0x500},
+    {5,"ttyc1",0020600,4,0x401}, {5,"ttyc2",0020600,4,0x402},
+    {5,"ttyc3",0020600,4,0x403}, DIR(1,"bin"), BIN(12,"sh",4),
+    BIN(12,"sleep",17), BIN(12,"sysenv",18), BIN(12,"expr",19),
+    BIN(12,"stty",20), DIR(1,"sbin"), BIN(18,"init",5),
+    BIN(18,"rcorder",15), DIR(1,"usr"), DIR(21,"libexec"),
+    BIN(22,"getty",6), DIR(21,"bin"), {24,"login",0104555,0,16},
+    DIR(1,"etc"), CFG(26,"ttys",7), CFG(26,"gettytab",8), BIN(26,"rc",9),
+    CFG(26,"rc.subr",10), CFG(26,"rc.conf",11), BIN(26,"rc.minix",12),
+    DIR(26,"defaults"), CFG(33,"rc.conf",13), DIR(26,"rc.d"),
+    BIN(35,"minixrc",14), CFG(26,"passwd",21), {26,"master.passwd",0100600,0,22},
+    CFG(26,"pwd.db",23), {26,"spwd.db",0100600,0,24}, CFG(26,"group",25),
+    CFG(26,"nsswitch.conf",26), CFG(26,"shells",27),
+    DIR(1,"var"), DIR(44,"run"), EMPTY(45,"utmp"), EMPTY(45,"utmpx"),
+    DIR(44,"log"), EMPTY(48,"wtmp"), EMPTY(48,"wtmpx"), EMPTY(48,"lastlog"),
+    DIR(1,"tmp"), DIR(1,"home"), {53,"bootqa",0040700,1001,0},
+    {1,"root",0040700,0,0}
+};
 static unsigned bit(unsigned map,unsigned n)
 {
     return (image[map*block+n/8] >> (n%8)) & 1;
@@ -89,8 +112,9 @@ static void entry(const unsigned char *p,unsigned n,const char *name)
 }
 int main(int argc,char **argv)
 {
-    if (argc!=4 && argc!=15) fail("expected image, mfs, marker and optional userland inputs");
-    unsigned count=argc==4 ? 6 : sizeof tree/sizeof tree[0]-1;
+    if (argc!=4 && argc!=15 && argc!=28) fail("expected image, mfs, marker and optional userland inputs");
+    const struct item *tree=argc==28 ? login_tree : shell_tree;
+    unsigned count=argc==4 ? 6 : (argc==28 ? sizeof login_tree : sizeof shell_tree)/sizeof *tree-1;
     limit=argc==4 ? 32 : 64;
     FILE *f=fopen(argv[1],"rb");
     if (!f) fail("open");
@@ -109,7 +133,7 @@ int main(int argc,char **argv)
         const struct item *t=&tree[n];
         const unsigned char *i=inode(n);
         unsigned links=1, size=u32(i+8), slots=0;
-        if (u16(i)!=t->mode || u16(i+4) || u16(i+6)!=t->gid) fail(t->name);
+        if (u16(i)!=t->mode || u16(i+4)!=(t->gid==1001 ? 1001 : 0) || u16(i+6)!=t->gid) fail(t->name);
         switch (t->mode&0170000) {
         case 0040000: {
             const unsigned char *p=zone(u32(i+24));
@@ -130,7 +154,8 @@ int main(int argc,char **argv)
             slots=1;
             break;
         case 0100000:
-            compare_file(n,argv[t->value]);
+            if (t->value) compare_file(n,argv[t->value]);
+            else if (size) fail("nonempty accounting file");
             slots=(size+block-1)/block;
             if (slots>7) slots=8;
             break;
@@ -144,7 +169,7 @@ int main(int argc,char **argv)
         if (bit(3,n-4)!=used[n]) fail("zone map");
         if (!used[n]) freeblocks++;
     }
-    if (argc==15 && freeblocks!=16) fail("userland reserve");
+    if (argc!=4 && freeblocks!=16) fail("userland reserve");
     puts("PASS: actual MFS directory, direct and indirect file data match fixture inputs");
     puts("PASS: actual qualification /dev/console character device");
     return 0;

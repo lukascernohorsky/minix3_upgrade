@@ -1,5 +1,104 @@
 # MINIX AMD64 – uzavření linkování kernelu (28. 12. 2026)
 
+## Volitelný kořen s programem login nad #593 (28. 12. 2026)
+
+Na Debianu 13 vzniklo pomocí GCC 14.2 a GNU ld 2.44 devět statických
+MINIX ET_EXEC pro každý profil (i386 IPC56, AMD64 IPC56 a IPC120).
+Jde o hostitelský model. Zbývá MINIX Clang, boot a skutečná systémová
+volání. [Nový manifest](../../releasetools/x86-login-objects.manifest)
+pokrývá rcorder (2), login (3), sleep (1), sysenv (1), expr (1), stty (6)
+a 67 dalších knihovních objektů včetně resolveru a skupin libc, login
+a sockaddr_snprintf z libutil a floor z libm. NBMake generuje copyrightstr.c
+a expr.c. Sestavení sdílí shell, libcrypt, CSU a podporu překladače.
+Před odstraněním nepoužitých sekcí zbývá u všech šesti aplikací pouze
+symbol linkeru _end. Finální testy kontrolují vstup, konstruktory,
+destruktory, importy, NX, W^X, IPC a příslušné funkce libc. Loader ověřil
+všech 18 instalačních ELF64.
+
+| Dvanáct skutečných obrazů včetně 352 stránek tabulek | IPC56 | IPC120 |
+|---|---:|---:|
+| Původní varianta se shellem (1605632 bajtů) | 2765 | 2887 |
+| Varianta s login (2400256 bajtů) | 2944 | 3065 |
+| Zbývá z 3072 stránek s login | 128 | 7 |
+
+Volitelná varianta optimalizuje velikost (-Oz), odstraňuje nepoužité
+sekce a pro C na AMD64 vynechává asynchronní tabulky pro rozvinutí
+zásobníku. Omezuje to trasování. Po každé integraci včetně změn VM
+přepočítejte stránky. IPC120 má rezervu jen 28 KiB. Výchozích 524288
+bajtů zůstává. Pátý argument tvůrce MFS vybírá nový obraz s 586 bloky,
+z toho 16 volnými. Kontrola prochází strom, ověřuje práva, vlastníky,
+čísla zařízení a shodu obsahu souborů. Výpis je v session/manifest.cksum.
+
+Použijte nové cesty a NBMAKE a SDK podle postupu níže. HASHFILE je
+absolutní cesta k soukromému souboru s jediným čerstvým testovacím
+otiskem bcrypt $2a$ s cenou 12–14. Dodržte limit 32 znaků pro getpass.
+Soubor, obrazy a memory.elf uchovávejte neveřejně. Mezi vstupy patří
+i sůl. nbpwd_mkdb -L -p -V 1 vytvoří obě databáze v dočasném adresáři.
+Všechna zděděná hesla jsou zamčená. Test ověřuje root, účet bootqa podle
+jména i UID a skrytí hesla ve veřejné databázi.
+
+```sh
+set -eu
+umask 077
+for p in 56 120; do
+    X86_IPC_PAYLOAD=$p X86_VM_BOOT_EXPORT_DIR="$PWD/base-$p" \
+      sh releasetools/test_amd64_vm_production_support_link.sh \
+      "$NBMAKE" "/tmp/minix-sdk$p" --minc-partial-host
+done
+X86_LOGIN_ROOT=yes X86_LOGIN_HASH_FILE="$HASHFILE" \
+  sh releasetools/test_x86_shell_matrix.sh "$NBMAKE" \
+  /tmp/minix-sdk56 /tmp/minix-sdk120 base-56/mfs.elf base-120/mfs.elf session
+for p in 56 120; do
+    d="$PWD/session/amd64-$p"
+    X86_IPC_PAYLOAD=$p X86_TTY_LINK=yes X86_LOGIN_HASH_FILE="$HASHFILE" \
+      X86_QUALIFICATION_USERLAND="$d/install" X86_VM_BOOT_EXPORT_DIR="$PWD/login-$p" \
+      sh releasetools/test_amd64_vm_production_support_link.sh \
+      "$NBMAKE" "/tmp/minix-sdk$p" --minc-partial-host
+    cmp "$d/imgrd.mfs" "login-$p/imgrd.mfs"
+done
+```
+
+### Závislosti a mezery při startu
+
+1. INIT potřebuje fork, řídicí /dev/console a exec sh /etc/rc autoboot.
+   rc načítá rc.subr a rc.conf s výchozími hodnotami a vyžaduje rc_configured.
+   rc_real_work předává data rourou do rc_postprocess. Potřebuje signály,
+   čekání, přesměrování a /var/run/rc.log. stty nastaví status a sleep
+   běží na pozadí. Pro časová razítka chybí date. Při absenci ps a sysctl
+   skript použije $$ a nulu. rcorder -s nostart řadí /etc/rc.d/*.
+   Instalován je jen minixrc. BEFORE DISKS může vyvolat varování.
+2. load_rc_config a run_rc_command spustí sh /etc/rc.minix start.
+   Selhání volá stop_boot. sysenv načítá parametry a expr vyhodnocuje
+   volby. Pro běžný start zbývá zajistit minix-service s RS, readclock.drv
+   a readclock nebo date, fsck -x /, mount -a s fstab, printroot, rm
+   a devmand. Zápis do utmp a utmpx je povinný. Bez skip_boot_config=1
+   upravuje RS služby rs/vm/pm/sched/vfs/ds/tty/memory/mib/pfs/init
+   a kořenovou službu pomocí mtab, cat, grep a cut.
+3. Podle konfigurace chybí rc.ramdisk pro bootramdisk nebo umount
+   a ramdisk pro uvolnění disku, random a urandom, dd, wc a rc.cd pro CD,
+   mv pro úpravu fstab v EFI, is pro ladicí klávesy, loadkeys pro mapu
+   klávesnice, intr pro jednoho uživatele a cp pro /dev/ram.
+4. ttys povoluje console a ttyc1–3. TTY a VFS musí podporovat řídicí
+   terminály, termios a /dev/tty. getty default používá gettytab
+   a /usr/bin/login -p (04555 root). Před přechodem do shellu bootqa
+   (-sh, UID/GID 1001, /home/bootqa s právy 0700) jsou potřeba soubory
+   NSS, group, shells, spwd.db, crypt, initgroups, setgid a setuid.
+   Evidence přihlášení používá /var/run a /var/log. Issue, MOTD a pošta
+   jsou volitelné.
+
+### Dosud neověřený běh v QEMU
+
+Použijte jeden CPU a -accel tcg -d exec,nochain -D qemu.exec. Spusťte
+`sh releasetools/check_amd64_login_qemu.sh "$d" "$trace" "$phase" qemu.exec`
+zvlášť nad záznamy do fáze rc (15 událostí), console (20) a login (33).
+Důvěryhodný pozorovatel musí poskytovat dokončené operace ve formátu
+test_amd64_login_trace.sh včetně předka rc přes subshelly, globálního
+pořadí exec, úspěšných ukončení, velikostí čtení a efektivních oprávnění.
+Po přihlášení pošlete novou šestimístnou výzvu a vyžadujte výpočet
+součtu s 17. Heslo nezaznamenávejte. Kontrola navíc vyžaduje odpovídající
+pořadí adres bloků CPL3 podle ELF. Proběhly pouze testy parseru.
+Zbývá důvěryhodný pozorovatel, funkční fork/exec a skutečný záznam.
+
 ## Volitelný shell a kořenový systém, 28. 12. 2026
 
 Základem je #587. Hostitelské GCC a GNU binutils na Debianu sestavily ze

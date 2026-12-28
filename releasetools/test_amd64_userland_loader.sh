@@ -23,7 +23,9 @@ compile()
         -std=gnu99 -Wformat -Werror -O2 -ffunction-sections -fdata-sections "$@"
 }
 compile -c minix/lib/libexec/exec_elf.c -o "$work/loader.o"
-for program in init sh getty; do
+programs="init sh getty"
+if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then programs="$programs rcorder login sleep sysenv expr stty"; fi
+for program in $programs; do
     elf="$dir/$program.elf"
     size=$(wc -c < "$elf" | tr -d ' ')
     test "$size" -ge 4096

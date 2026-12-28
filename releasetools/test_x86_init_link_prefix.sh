@@ -5,6 +5,19 @@ set -eu
 [ "$#" -eq 3 ] || [ "$#" -eq 5 ] || {
     echo "usage: $0 NBMAKE STAGED_HEADERS 32|64 [NBYACC NBLEX]" >&2; exit 2;
 }
+session_cflags=; session_ldflags=
+case "${X86_LOGIN_ROOT:-no}" in
+    no) ;;
+    yes)
+        test "${X86_INIT_SHELL:-no}" = yes || exit 2
+        session_cflags="-ffunction-sections -fdata-sections"
+        if [ "$3" = 64 ]; then
+            # Static C-only qualification image. No asynchronous stack tracing.
+            session_cflags="$session_cflags -fno-asynchronous-unwind-tables"
+        fi
+        session_ldflags=--gc-sections;;
+    *) exit 2;;
+esac
 case "${X86_INIT_SHELL:-no}" in
     no) ;;
     yes) test "${X86_INIT_GETTY:-no}" = yes || { echo "Shell requires X86_INIT_GETTY=yes" >&2; exit 2; };;
@@ -71,7 +84,7 @@ compile()
     x86_archive_compile -U_FORTIFY_SOURCE -D__NetBSD__ -D_MINIX -nostdinc -I"$inc" -I"$work/headers" -isystem "$builtin" \
       -Iminix -Ilib/libc/include -Ilib/libc -Ilib/libc/locale -Ilib/csu/common -Icommon/lib/libc/stdlib \
       -fno-builtin -fno-common -fno-pie -fno-pic -fno-stack-protector \
-      -std=gnu99 -Wformat -Werror "$opt" "$@"
+      -std=gnu99 -Wformat -Werror $session_cflags "$opt" "$@"
 }
 # GNU ld distinguishes crtbegin/crtend by input filename. Check the
 # final constructor arrays contain only non-null executable addresses,
@@ -189,7 +202,10 @@ imports()
 imports "$work/init-prefix.rel" "$work/before"
 # Preserve the measured application import set. Optimize the additional
 # libraries and userland for the fixed AMD64 boot payload budget.
-if [ "${X86_INIT_SHELL:-no}" = yes ] && [ "$bits" = 64 ]; then opt=-Os; fi
+if [ "${X86_INIT_SHELL:-no}" = yes ] && [ "$bits" = 64 ]; then
+    opt=-Os
+    if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then opt=-Oz; fi
+fi
 # Query actual MINIX .PATH ordering. These two source names also occur
 # in the inherited libc tree, but are not the production MINIX providers.
 cat > "$work/gen-provider.mk" <<MAKE
@@ -531,7 +547,7 @@ printf 'CSU startup-linked prefix: %s remaining strong imports\n' "$(wc -l < "$w
 # treating it as a guest execution or complete installed MINIX image.
 # Do not flatten the startup objects in the final link: the GNU linker
 # excludes legacy constructor boundary objects by their input names.
-"$target_ld" -m "$emu" -static --no-undefined -z noexecstack -e _start \
+"$target_ld" -m "$emu" -static --no-undefined $session_ldflags -z noexecstack -e _start \
     "$csu/crt0.o" "$csu/crti.o" "$csu/crtbegin.o" \
     "$work/init-libc-stage3.rel" "$csu/crtend.o" "$csu/crtn.o" "$csu/sysident.o" \
     -o "$work/init-static" > "$work/final-link.log" 2>&1 || {
@@ -560,3 +576,4 @@ case "${X86_INIT_GETTY:-no}" in
     *) echo 'X86_INIT_GETTY must be yes or no' >&2; exit 2;;
 esac
 if [ "${X86_INIT_SHELL:-no}" = yes ]; then . "$root/releasetools/x86-shell-link.inc"; fi
+if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then . "$root/releasetools/x86-login-link.inc"; fi
