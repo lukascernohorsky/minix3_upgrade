@@ -284,6 +284,7 @@ if [ "$#" -ge 2 ]; then
                             grep -Fxq 'NATIVE: REAL TTY RS INIT ACK DELIVERED' "$out/seen"
                             grep -Fxq 'NATIVE: REAL MEMORY EMPTY STATE TABLE OK' "$out/seen"
                             grep -Fxq 'NATIVE: REAL TTY EMPTY STATE TABLE OK' "$out/seen"
+                            grep -Fxq 'NATIVE: REAL VM ALL ACTIVE BOOT ROOT PERMISSIONS OK' "$out/seen"
                         else
                             boot 512 'NATIVE: REAL PM VFS MFS MEMORY INIT OK'
                         fi

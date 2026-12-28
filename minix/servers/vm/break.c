@@ -78,6 +78,11 @@ int real_brk(struct vmproc *vmp, vir_bytes v)
 		/* Verify the live kernel root still matches the sealed record. */
 		int r=pt_bind(&vmp->vm_pt,vmp);
 		if (r!=OK) return r;
+		if (v>vmp->vm_boot_heap_brk) {
+			r=pt_checkrange(&vmp->vm_pt,vmp->vm_boot_heap_brk,
+			    v-vmp->vm_boot_heap_brk,1);
+			if (r!=OK) return r;
+		}
 		vmp->vm_boot_heap_brk=v;
 		return OK;
 	}

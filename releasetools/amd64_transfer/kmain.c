@@ -220,7 +220,24 @@ void amd64_test_memory_reset(void)
 #ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
 static unsigned tty_policy, tty_irq, tty_notify, tty_handled, tty_in, tty_out;
 static int tty_init_ok, tty_ack, memory_state_ok, tty_state_ok;
+static unsigned root_read, root_write, root_denied, root_hole;
 static void check_boot_heap_checkpoint(void);
+void amd64_test_vm_root_check(struct proc *p, int write, int result)
+{
+    if (p->p_nr<0 || p->p_nr>=NR_BOOT_MODULES || p->p_nr==VM_PROC_NR)
+        return;
+    unsigned bit=1u<<p->p_nr;
+    if (!write && result==OK) root_read|=bit;
+    if (write && result==OK) root_write|=bit;
+    if (write && result==EACCES) root_denied|=bit;
+    if (!write && result==EFAULT) root_hole|=bit;
+    static int reported;
+    const unsigned all=((1u<<NR_BOOT_MODULES)-1)&~(1u<<VM_PROC_NR);
+    if (!reported && (root_read&root_write&root_denied&root_hole)==all) {
+        reported=1;
+        direct_print("NATIVE: REAL VM ALL ACTIVE BOOT ROOT PERMISSIONS OK\n");
+    }
+}
 void amd64_test_empty_state_table(struct proc *p)
 {
     if (p==proc_addr(MEM_PROC_NR) && memory_ack && !memory_state_ok) {

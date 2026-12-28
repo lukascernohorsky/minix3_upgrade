@@ -305,7 +305,21 @@ static int vm_start_boot_service(struct vmproc *vmp)
 	if (r != OK) return r;
 	r = pt_bind_boot(vmp, pages, &service);
 	if (r != OK) return r;
-	return sys_vmctl(vmp->vm_endpoint, VMCTL_BOOTINHIBIT_CLEAR, 0);
+	r = sys_vmctl(vmp->vm_endpoint, VMCTL_BOOTINHIBIT_CLEAR, 0);
+	if (r != OK) return r;
+	/* Validate the real kernel root before the initial service can be
+	 * released by RS. The VM-private construction arena is not enough. */
+	pt_assert(&vmp->vm_pt);
+	if (pt_checkrange(&vmp->vm_pt, service.image.pc, 1, 0) != OK ||
+	    pt_checkrange(&vmp->vm_pt, service.image.pc, 1, 1) != EACCES ||
+	    pt_checkrange(&vmp->vm_pt, service.image.stack_low,
+	        service.image.stack_high-service.image.stack_low, 1) != OK ||
+	    pt_checkrange(&vmp->vm_pt, service.image.stack_low-VM_PAGE_SIZE,
+	        VM_PAGE_SIZE, 0) != EFAULT ||
+	    pt_checkrange(&vmp->vm_pt, vmp->vm_boot_heap_floor,
+	        vmp->vm_boot_heap_limit-vmp->vm_boot_heap_floor, 1) != OK)
+		return EFAULT;
+	return OK;
 }
 #else
 struct vm_exec_info {

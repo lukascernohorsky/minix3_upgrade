@@ -35,15 +35,24 @@ arch_do_vmctl(message *m_ptr, struct proc *p)
         vir_bytes va=(vir_bytes)m_ptr->SVMCTL_PTROOT_V;
         phys_bytes pa;
         uint64_t entry;
-        if (p->p_nr!=VM_PROC_NR || !p->p_seg.p_cr3 ||
+        /* do_vmctl admits only the VM service. Check the actual pinned
+         * root identity, not a caller-supplied page-table pointer. */
+        if (!amd64_boot_kernel_active() ||
+            get_cpulocal_var(proc_ptr)!=proc_addr(VM_PROC_NR) ||
+            !amd64_boot_root_ready(p) || !p->p_seg.p_cr3 ||
             m_ptr->SVMCTL_PTROOT!=p->p_seg.p_cr3 ||
             (va&(AMD64_BOOTSTRAP_PAGE_SIZE-1)) ||
             (m_ptr->SVMCTL_VALUE!=0 && m_ptr->SVMCTL_VALUE!=1))
             return EINVAL;
-        if (vm_lookup(p,va,&pa,&entry)!=OK) return EFAULT;
-        if (m_ptr->SVMCTL_VALUE && !(entry&AMD64_BOOTSTRAP_PTE_WRITE))
-            return EACCES;
-        return OK;
+        int r=vm_lookup(p,va,&pa,&entry);
+        if (r!=OK) r=EFAULT;
+        else if (m_ptr->SVMCTL_VALUE && !(entry&AMD64_BOOTSTRAP_PTE_WRITE))
+            r=EACCES;
+#ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
+        extern void amd64_test_vm_root_check(struct proc *, int, int);
+        amd64_test_vm_root_check(p,m_ptr->SVMCTL_VALUE,r);
+#endif
+        return r;
     }
     case VMCTL_SETADDRSPACE:
         /* No verified transfer from the running VM's private alias yet. */

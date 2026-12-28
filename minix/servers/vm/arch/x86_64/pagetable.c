@@ -12,6 +12,8 @@
 #include "pt64_vm_range.h"
 #include "pt64_vm_arena.h"
 
+static int native_pt_target(pt_t *, endpoint_t *, phys_bytes *);
+
 int
 pt_checkrange(pt_t *pt, vir_bytes va, size_t bytes, int write)
 {
@@ -22,13 +24,15 @@ pt_checkrange(pt_t *pt, vir_bytes va, size_t bytes, int write)
     vir_bytes page=va&~mask, last=(va+bytes-1)&~mask;
     if (pt->state==PT64_VM_INACTIVE)
         return pt64_vm_check(pt,page,last-page+VM_PAGE_SIZE,write);
-    if (pt!=&vmproc[VM_PROC_NR].vm_pt || pt->state!=PT64_VM_KERNEL_OWNED)
-        return EBUSY;
+    endpoint_t endpoint;
+    phys_bytes root;
+    int r=native_pt_target(pt,&endpoint,&root);
+    if (r!=OK) return r;
     for (;;) {
         message m={0};
-        m.SVMCTL_WHO=SELF;
+        m.SVMCTL_WHO=endpoint;
         m.SVMCTL_PARAM=VMCTL_AMD64_CHECK_PAGE;
-        m.SVMCTL_PTROOT=pt->pt_tree.root.phys;
+        m.SVMCTL_PTROOT=root;
         m.SVMCTL_PTROOT_V=(void *)page;
         m.SVMCTL_VALUE=write;
         int r=_kernel_call(SYS_VMCTL,&m);
@@ -248,6 +252,36 @@ private_slot(pt_t *pt)
     return NULL;
 }
 
+/* The VM's private construction tree is not the active kernel root.
+ * Query only the exact admitted process and recorded kernel root.
+ * No table alias or physical frame is returned by the query. */
+static int
+native_pt_target(pt_t *pt, endpoint_t *endpoint, phys_bytes *root)
+{
+    if (pt==&vmproc[VM_PROC_NR].vm_pt && pt->state==PT64_VM_KERNEL_OWNED) {
+        *endpoint=SELF;
+        *root=pt->pt_tree.root.phys;
+        return *root ? OK : EBUSY;
+    }
+    if (pt->state!=PT64_VM_SEALED) return EBUSY;
+    struct private_pt *slot=private_slot(pt);
+    if (!slot || !slot->kernel_root || slot->kernel_endpoint==NONE)
+        return EBUSY;
+    for (int i=0;i<VMP_NR;i++) {
+        struct vmproc *vmp=&vmproc[i];
+        if (pt!=&vmp->vm_pt) continue;
+        if (!(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
+            vmp->vm_slot!=i || vmp->vm_endpoint!=slot->kernel_endpoint ||
+            !vmp->vm_boot || vmp->vm_boot->proc_nr!=i ||
+            vmp->vm_boot->endpoint!=vmp->vm_endpoint)
+            return EBUSY;
+        *endpoint=slot->kernel_endpoint;
+        *root=slot->kernel_root;
+        return OK;
+    }
+    return EBUSY;
+}
+
 static struct pt64_vm_arena *
 owned(pt_t *pt)
 {
@@ -301,11 +335,13 @@ pt_free(pt_t *pt)
 void
 pt_assert(pt_t *pt)
 {
-    if (pt==&vmproc[VM_PROC_NR].vm_pt && pt->state==PT64_VM_KERNEL_OWNED) {
-        vmctl_pdbr_t root;
-        if (sys_vmctl_get_pdbr(SELF,&root)==OK && root==pt->pt_tree.root.phys)
-            return;
-    } else if (owned(pt)) return;
+    if (owned(pt)) return;
+    endpoint_t endpoint;
+    phys_bytes expected;
+    vmctl_pdbr_t root;
+    if (pt && native_pt_target(pt,&endpoint,&expected)==OK &&
+        sys_vmctl_get_pdbr(endpoint,&root)==OK && root==expected)
+        return;
     panic("VM: unexpected page-table owner");
 }
 
