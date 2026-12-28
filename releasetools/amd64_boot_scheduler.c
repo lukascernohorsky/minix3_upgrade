@@ -6,7 +6,6 @@
 #include <sys/sched.h>
 
 void panic(const char *fmt, ...) { __builtin_trap(); }
-void util_stacktrace(void) { __builtin_trap(); }
 void __assert13(const char *file, int line, const char *func, const char *expr)
 { (void)file; (void)line; (void)func; (void)expr; __builtin_trap(); }
 
@@ -24,6 +23,14 @@ int data_copy_vmcheck(struct proc *p, endpoint_t f, vir_bytes s, endpoint_t t, v
 
 int main(void)
 {
+    struct k_randomness random={0};
+    amd64_randomness_sample(&random,-1,0xdead);
+    if (random.bin[0].r_size) return 22;
+    for (unsigned i=0;i<RANDOM_ELEMENTS+2;++i)
+        amd64_randomness_sample(&random,RANDOM_SOURCES+1,0x123400+i);
+    if (random.bin[1].r_size!=RANDOM_ELEMENTS ||
+        random.bin[1].r_next!=2 || random.bin[1].r_buf[0]!=0x3440 ||
+        random.bin[1].r_buf[1]!=0x3441) return 23;
     proc_init();
     system_hz=100;
     cycles_accounting_init();

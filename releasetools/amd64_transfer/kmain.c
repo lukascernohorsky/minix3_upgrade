@@ -137,6 +137,7 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
         vm_lookup(rs,0x20111000,&large,NULL)==OK)
         panic("large BSS mapping");
     direct_print("NATIVE: ALL BOOT SLOT ROOTS DISTINCT AND PRIVILEGES OK\n");
+    amd64_native_save_context(p);
     RTS_SET(p,RTS_PROC_STOP);
     if (!proc_is_runnable(rs) || amd64_boot_pick()!=rs || rs->p_nextready ||
         !priv(rs) || strncmp(rs->p_name,"rs",3) ||
@@ -420,19 +421,10 @@ void amd64_test_vm_ready(void)
     direct_print("NATIVE: FIRST RUNNABLE VM SELECTED\n");
     /* Arm IRQ0 before the first IRET enables interrupts. */
     vm_initial_sp=p->p_reg.sp;
-    system_init();
-    cpu_identify();
-    machine.processors_count=1;
-    machine.bsp_id=0;
-    machine.apic_enabled=0;
-    cycles_accounting_init();
-    fpu_init();
-    if (boot_cpu_init_timer(system_hz)) panic("PIT startup");
     get_cpulocal_var(proc_ptr)=p;
     if (amd64_kernel_boot_switch_vm(1)!=OK || root()!=p->p_seg.p_cr3 ||
         amd64_kernel_boot_switch_vm(1)==OK || amd64_kernel_boot_switch_vm(0)!=OK)
         panic("VM switch");
-    amd64_boot_enter();
 }
 
 /* Minimal freestanding runtime for this test image. */
@@ -463,10 +455,3 @@ int atoi(const char *s)
     while (*s>='0' && *s<='9') v=v*10+(*s++-'0');
     return (int)v;
 }
-
-/* Unavailable platform paths must not produce successful replies. */
-int arch_phys_map(int i, phys_bytes *a, phys_bytes *n, int *flags)
-{ return ENOTSUP; }
-int arch_phys_map_reply(int i, vir_bytes a) { return ENOTSUP; }
-void util_stacktrace(void) { panic("kernel stack trace"); }
-void proc_stacktrace(struct proc *p) { panic("process stack trace"); }

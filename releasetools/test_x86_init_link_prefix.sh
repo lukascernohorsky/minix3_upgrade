@@ -356,6 +356,14 @@ done
 obj="$work/stage3/atomic.o"
 compile -D_LIBC -Icommon/lib/libc/atomic -c "common/lib/libc/arch/$march/atomic/atomic.S" -o "$obj"
 check_object "$obj"; set -- "$@" "$obj"
+if [ "$bits" = 64 ]; then
+    for source in minix/lib/libc/sys/sigreturn.c "$arch_path/sys/__sigreturn.S"; do
+        name=${source##*/}
+        obj="$work/stage3/${name%.*}.o"
+        compile -D_LIBC -c "$source" -o "$obj"
+        check_object "$obj"; set -- "$@" "$obj"
+    done
+fi
 if [ "$bits" = 32 ]; then
     # The established i386 signal return and arithmetic providers are
     # present in the production manifest; do not copy them to AMD64.
@@ -410,8 +418,8 @@ done
 case "$bits" in
     32) test "$#" = 37; test "$(wc -l < "$work/stage3-resolved")" = 22;
         printf '%s\n' _end > "$work/stage3-expected";;
-    64) test "$#" = 28; test "$(wc -l < "$work/stage3-resolved")" = 17;
-        printf '%s\n' __sigreturn _end > "$work/stage3-expected";;
+    64) test "$#" = 30; test "$(wc -l < "$work/stage3-resolved")" = 18;
+        printf '%s\n' _end > "$work/stage3-expected";;
 esac
 cmp "$work/stage3-expected" "$work/stage3-after"
 test "$(wc -l < "$work/stage3-added")" = 1
@@ -430,41 +438,30 @@ for symbol in _start __start ___start main _libc_init __progname; do
     grep -Fx "$symbol" "$work/csu-defined-names" >/dev/null
 done
 printf '%s\n' _GLOBAL_OFFSET_TABLE_ __fini_array_start __init_array_start __preinit_array_start _end > "$work/csu-expected"
-if [ "$bits" = 64 ]; then printf '%s\n' __sigreturn >> "$work/csu-expected"; fi
 sort "$work/csu-expected" > "$work/csu-expected-sorted"
 cmp "$work/csu-expected-sorted" "$work/csu-after"
 echo "Remaining actual startup-linked strong imports:"
 cat "$work/csu-after"
 printf 'CSU startup-linked prefix: %s remaining strong imports\n' "$(wc -l < "$work/csu-after")"
-# An actual static host-model final-link attempt (never execute the output).
-# ELF32 is a reference for the missing AMD64 signal trampoline: do not
-# substitute its assembly or use unresolved-symbol linker exceptions.
-if [ "$bits" = 32 ]; then
-    "$target_ld" -m "$emu" -static --no-undefined -e _start \
-        "$work/init-csu-prefix.rel" -o "$work/init-static" > "$work/final-link.log" 2>&1 || {
-        cat "$work/final-link.log"; exit 1;
-    }
-    "${READELF:-readelf}" -h "$work/init-static" > "$work/final-header"
-    grep -Eq 'Class:[[:space:]]+ELF32' "$work/final-header"
-    grep -Eq 'Type:[[:space:]]+EXEC' "$work/final-header"
-    grep -Eq 'Machine:[[:space:]]+Intel 80386' "$work/final-header"
-    imports "$work/init-static" "$work/final-imports"
-    test ! -s "$work/final-imports"
-    "${READELF:-readelf}" -l "$work/init-static" > "$work/final-program-headers"
-    if grep -Eq 'INTERP|DYNAMIC' "$work/final-program-headers"; then exit 1; fi
-    echo 'PASS: actual ELF32 static host-model init link (not a MINIX target image or runtime test)'
-else
-    if "$target_ld" -m "$emu" -static --no-undefined -e _start \
-        "$work/init-csu-prefix.rel" -o "$work/init-static" > "$work/final-link.log" 2>&1; then
-        echo 'Unexpectedly successful AMD64 link; requalify the native signal ABI' >&2
-        exit 1
-    fi
-    cat "$work/final-link.log"
-    grep -F 'undefined reference' "$work/final-link.log" > "$work/final-link-undefined"
-    grep -F '__sigreturn' "$work/final-link-undefined" >/dev/null
-    if grep -Fv '__sigreturn' "$work/final-link-undefined"; then exit 1; fi
-    echo 'PASS: actual AMD64 static host-model link is blocked by __sigreturn'
+# Require a real static final link for either architecture, without
+# treating it as a guest execution or complete installed MINIX image.
+"$target_ld" -m "$emu" -static --no-undefined -e _start \
+    "$work/init-csu-prefix.rel" -o "$work/init-static" > "$work/final-link.log" 2>&1 || {
+    cat "$work/final-link.log"; exit 1;
+}
+"${READELF:-readelf}" -h "$work/init-static" > "$work/final-header"
+grep -Eq "Class:[[:space:]]+ELF$bits" "$work/final-header"
+grep -Eq 'Type:[[:space:]]+EXEC' "$work/final-header"
+grep -F "$elf_machine" "$work/final-header" >/dev/null
+imports "$work/init-static" "$work/final-imports"
+test ! -s "$work/final-imports"
+"${READELF:-readelf}" -l "$work/init-static" > "$work/final-program-headers"
+if grep -Eq 'INTERP|DYNAMIC' "$work/final-program-headers"; then exit 1; fi
+if [ -n "${X86_INIT_EXPORT_DIR:-}" ]; then
+    mkdir -p "$X86_INIT_EXPORT_DIR"
+    cp "$work/init-static" "$X86_INIT_EXPORT_DIR/init.elf"
 fi
+echo "PASS: actual ELF$bits static host-model init link (not target execution)"
 # Optional boot-session continuation. The same real selected libc
 # archives are reused; the applications themselves are never combined.
 case "${X86_INIT_GETTY:-no}" in

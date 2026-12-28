@@ -196,6 +196,7 @@ void system_init(void)
   map(SYS_SAFECOPYFROM, do_safecopy_from);
   map(SYS_SAFECOPYTO, do_safecopy_to);
   map(SYS_VIRCOPY, do_copy);
+  map(SYS_MEMSET, do_memset);
   map(SYS_DIAGCTL, do_diagctl);
   map(SYS_TIMES, do_times);
   map(SYS_PRIVCTL, do_privctl);

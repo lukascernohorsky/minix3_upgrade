@@ -125,11 +125,9 @@ done
 printf 'GETTY ELF%s payload %s: 3 application + 9 terminfo + 4 util providers + %s additional actual libc objects (shared init archives)\n' "$bits" "$MINIX_IPC_PAYLOAD" "$#"
 printf 'GETTY remaining strong imports: %s\n' "$(wc -l < "$getty/remaining")"
 cat "$getty/remaining"
-# This dependency inventory is intentionally strict. The native signal
-# trampoline must be qualified separately before changing this gate.
+# Both architectures must close all imports except the final linker boundary.
 case "$bits" in 32) test "$#" -eq 38;; 64) test "$#" -eq 37;; esac
 printf '%s\n' _end > "$getty/expected"
-if [ "$bits" = 64 ]; then printf '%s\n' __sigreturn >> "$getty/expected"; fi
 sort "$getty/expected" > "$getty/expected-sorted"
 cmp "$getty/expected-sorted" "$getty/remaining"
 echo 'PASS: actual getty terminal and inherited signal-mask dependency prefix (no target execution)'
@@ -149,26 +147,17 @@ grep -Fx __getdents30 "$getty/dirent-consumer.imports" >/dev/null
     "$getty/libc-prefix.rel" "$csu/crtend.o" "$csu/crtn.o" "$csu/sysident.o" \
     -o "$getty/csu-prefix.rel"
 check_object "$getty/csu-prefix.rel"
-if [ "$bits" = 32 ]; then
-    "$target_ld" -m "$emu" -static --no-undefined -e _start "$getty/csu-prefix.rel" \
-        -o "$getty/static" > "$getty/final-link.log" 2>&1 || { cat "$getty/final-link.log"; exit 1; }
-    "${READELF:-readelf}" -h "$getty/static" > "$getty/static-header"
-    grep -Eq 'Class:[[:space:]]+ELF32' "$getty/static-header"
-    grep -Eq 'Type:[[:space:]]+EXEC' "$getty/static-header"
-    grep -Eq 'Machine:[[:space:]]+Intel 80386' "$getty/static-header"
-    imports "$getty/static" "$getty/static-imports"
-    test ! -s "$getty/static-imports"
-    "${READELF:-readelf}" -l "$getty/static" > "$getty/static-segments"
-    if grep -Eq 'INTERP|DYNAMIC' "$getty/static-segments"; then exit 1; fi
-    echo 'PASS: actual ELF32 static host-model getty link (not target execution)'
-else
-    if "$target_ld" -m "$emu" -static --no-undefined -e _start "$getty/csu-prefix.rel" \
-        -o "$getty/static" > "$getty/final-link.log" 2>&1; then
-        echo 'Unexpectedly successful AMD64 getty link; requalify the native signal ABI' >&2; exit 1
-    fi
-    cat "$getty/final-link.log"
-    grep -F 'undefined reference' "$getty/final-link.log" > "$getty/final-link-undefined"
-    grep -F __sigreturn "$getty/final-link-undefined" >/dev/null
-    if grep -Fv __sigreturn "$getty/final-link-undefined"; then exit 1; fi
-    echo 'PASS: actual AMD64 static host-model getty link blocked only by __sigreturn'
+"$target_ld" -m "$emu" -static --no-undefined -e _start "$getty/csu-prefix.rel" \
+    -o "$getty/static" > "$getty/final-link.log" 2>&1 || { cat "$getty/final-link.log"; exit 1; }
+"${READELF:-readelf}" -h "$getty/static" > "$getty/static-header"
+grep -Eq "Class:[[:space:]]+ELF$bits" "$getty/static-header"
+grep -Eq 'Type:[[:space:]]+EXEC' "$getty/static-header"
+imports "$getty/static" "$getty/static-imports"
+test ! -s "$getty/static-imports"
+"${READELF:-readelf}" -l "$getty/static" > "$getty/static-segments"
+if grep -Eq 'INTERP|DYNAMIC' "$getty/static-segments"; then exit 1; fi
+if [ -n "${X86_INIT_EXPORT_DIR:-}" ]; then
+    mkdir -p "$X86_INIT_EXPORT_DIR"
+    cp "$getty/static" "$X86_INIT_EXPORT_DIR/getty.elf"
 fi
+echo "PASS: actual ELF$bits static host-model getty link (not target execution)"

@@ -18,10 +18,25 @@ DBG=-O0
 SRCS+=	clock.c cpulocals.c interrupt.c main.c proc.c system.c \
 	table.c utility.c usermapped_data.c
 
-LDADD+=	-ltimers -lsys -lexec 
-
 LINKERSCRIPT= ${.CURDIR}/arch/${MACHINE_ARCH}/kernel.lds
+.if ${MACHINE_ARCH} == "x86_64"
+# No CRT or hosted libc dependency: native entry and support are kernel
+# objects. Include every object in the real final link, not only reachable
+# test sections. Keep the other architectures' linker graph unchanged.
+LIBCRT0=
+LIBCRTI=
+LIBCRTBEGIN=
+LIBCRTEND=
+LIBC=
+DPADD+= ${LINKERSCRIPT}
+kernel: ${OBJS} ${LINKERSCRIPT}
+	${_MKTARGET_LINK}
+	${LD} -m elf_x86_64 -z max-page-size=4096 --no-undefined --fatal-warnings \
+	    -T ${LINKERSCRIPT} ${OBJS} -o ${.TARGET}
+.else
+LDADD+=	-ltimers -lsys -lexec
 DPADD+=	${LIBTIMERS} ${LIBEXEC} ${LINKERSCRIPT}
+.endif
 
 .if ${HAVE_GOLD:U} != ""
 CFLAGS+= -fno-common
@@ -47,7 +62,7 @@ CPPFLAGS+= -I${NETBSDSRCDIR}/minix/include/arch/${MACHINE_ARCH}/include
 
 .include "system/Makefile.inc"
 
-.if ${MKPAE:Uno} != "no"
+.if ${MACHINE_ARCH} != "x86_64" && ${MKPAE:Uno} != "no"
 CPPFLAGS+= -DPAE=1
 .endif
 

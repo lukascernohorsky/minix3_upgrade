@@ -1,4 +1,4 @@
-#include "boot_memory.h"
+#include "include/boot_memory.h"
 
 /* EFI_MEMORY_WP, RP, RO and RUNTIME cannot describe ordinary writable RAM.
  * XP alone is acceptable for physical allocator data; virtual execute

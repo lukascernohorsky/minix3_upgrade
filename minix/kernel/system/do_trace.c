@@ -11,6 +11,9 @@
 
 #include "kernel/system.h"
 #include <sys/ptrace.h>
+#if defined(__x86_64__) && defined(__LP64__)
+#include "native_boot_vm.h"
+#endif
 
 #if USE_TRACE
 
@@ -156,6 +159,20 @@ int do_trace(struct proc * caller, message * m_ptr)
 		SETPSW(rp, tr_data);
 	else
 		*(reg_t *) ((char *) &rp->p_reg + i) = (reg_t) tr_data;
+#elif defined(__x86_64__) && defined(__LP64__)
+    if (!RTS_ISSET(rp,RTS_P_STOP) ||
+        i == offsetof(struct stackframe_s,cs) ||
+        i == offsetof(struct stackframe_s,ss)) return EPERM;
+    if (i == offsetof(struct stackframe_s,pc) &&
+        amd64_boot_context_mapping(rp,(reg_t)tr_data,0)!=OK) return EFAULT;
+    if (i == offsetof(struct stackframe_s,sp) &&
+        amd64_boot_context_mapping(rp,(reg_t)tr_data,1)!=OK) return EFAULT;
+    if (i == offsetof(struct stackframe_s,psw)) {
+        /* Only ordinary arithmetic/status/direction flags may change.
+         * TF is controlled by T_STEP once fault delivery is qualified. */
+        const reg_t mask=UINT64_C(0x8d5)|UINT64_C(0x400);
+        rp->p_reg.psw=(rp->p_reg.psw&~mask)|((reg_t)tr_data&mask);
+    } else *(reg_t *)((char *)&rp->p_reg+i)=(reg_t)tr_data;
 #elif defined(__arm__)
 	if (i == (int) &((struct proc *) 0)->p_reg.psr) {
 		/* only selected bits are changeable */
@@ -177,12 +194,18 @@ int do_trace(struct proc * caller, message * m_ptr)
 	break;
 
   case T_STEP:			/* set trace bit */
+#if defined(__x86_64__) && defined(__LP64__)
+    return ENOTSUP;
+#endif
 	rp->p_misc_flags |= MF_STEP;
 	RTS_UNSET(rp, RTS_P_STOP);
 	m_ptr->m_krn_lsys_sys_trace.data = 0;
 	break;
 
   case T_SYSCALL:		/* trace system call */
+#if defined(__x86_64__) && defined(__LP64__)
+    return ENOTSUP;
+#endif
 	rp->p_misc_flags |= MF_SC_TRACE;
 	RTS_UNSET(rp, RTS_P_STOP);
 	m_ptr->m_krn_lsys_sys_trace.data = 0;

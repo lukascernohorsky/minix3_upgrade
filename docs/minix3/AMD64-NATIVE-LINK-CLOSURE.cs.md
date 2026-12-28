@@ -1,0 +1,58 @@
+# MINIX AMD64 – uzavření linkování kernelu (28. 12. 2026)
+
+Výchozí stav: rozpracovaný PR #552, commit
+`8f207eca82846c97ab624d03c3cf0a0e96e8d09b`.
+Jde o skutečný mezník sestavení kernelu, nikoli o hotovou instalační distribuci.
+
+## Provedené změny
+
+* Standardní start kernelu nyní používá skutečnou inicializaci paměťové mapy,
+  systémových volání, IRQ, časovače, CPU a FPU před vstupem do plánovače.
+  Testovací EFI cesta ji již nenahrazuje.
+* Doplněny nativní funkce pro FXSAVE64, diagnostiku, čekání na přerušení,
+  reset/zastavení CPU, sběr vzorků TSC, informační stránku kernelu,
+  ukončení pevně přiděleného kořene adresního prostoru a kontrolované
+  nulování fyzických stránek VM bez trvalého zapisovatelného aliasu.
+* Nativní návrat ze signálu zachovává SysV red zone, kontroluje stav registrů,
+  segmenty, příznaky, TLS a MXCSR. Přidána skutečná libc trampolína
+  `__sigreturn` a testy obnovy kontextu včetně odmítnutí chybných vstupů.
+  Trasování jednotlivých instrukcí/systémových volání není zatím kvalifikováno.
+* Bmake skládá všechny produkční objekty kernelu přímo do high-half ELF64
+  bez CRT, userland knihoven, ignorování neurčených symbolů či odstraňování
+  nepoužitých sekcí při finálním linku. Zůstává oddělený zákaz vydání celého
+  AMD64 systému přes build.sh, dokud nebude ověřen zbytek systému.
+
+## Ověřené výsledky
+
+| Kontrola | IPC 56/64 B | IPC 120/128 B |
+|---|---|---|
+| Původní neuzavřené symboly | 29 | 29 |
+| Po opravách, před finálním linkem | 2 značky linkeru | 2 značky linkeru |
+| Po finálním linku skutečného kernelu | 0 | 0 |
+| Produkční bmake kernel | PASS | PASS |
+| Hostitelské testy plánovače, metadat a kontextu | PASS | PASS |
+| Sestavení EFI testu, kernelu a VM, bez spuštění | PASS | PASS |
+
+Obě značky (`usermapped_end`, `usermapped_nonglo_start`) poskytuje
+existující linkerový skript. Bmake vytvořil nativní ELF64 kernel bez
+testovacích hooků. ELF má tři segmenty RX/R/RW, bez dynamického interpretu.
+Na i386 prošla kontrola grafu sestavení a kompilace skutečných upravených
+jednotek proc, main, debug, clear, memset a trace. Nativní libc C/assembler
+pro signal return prošly kompilací i relokovatelným linkem. Rozšíření linku
+init v etapách 1–2 prošlo; etapa 3 a getty vyžadují skutečné NetBSD yacc/lex,
+které v tomto prostředí nejsou k dispozici.
+
+Přesné reprodukční příkazy jsou v [anglickém dokumentu](AMD64-NATIVE-LINK-CLOSURE.md).
+Příkazy používají oddělené SDK a výstupy pro obě velikosti IPC, bez nových
+Python závislostí.
+
+## Další postup
+
+V lokálním prostředí není QEMU/OVMF, takže úspěšný boot až k loginu ani
+instalaci nelze prohlásit. Cílené CI pro 10 skutečných boot služeb s kontrolou
+VM SEF a RS je mezník, nikoli přihlašovací konzole (TTY/INIT jsou v tomto testu
+stále kvalifikační náhrady). Následuje vyhodnocení série UEFI, dokončení
+obsluhy IRQ/portů/mapování TTY, běžného životního cyklu adresních prostorů
+VM včetně fork/exec/page fault, libc ucontext a linku init/getty/shellu.
+Teprve potom vytvořit ISO/IMG, provést čistou SATA instalaci, restart,
+ověřit přihlášení a spustit kompletní regresi i386. Master a stable se nemění.

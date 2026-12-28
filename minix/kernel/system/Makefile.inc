@@ -39,6 +39,10 @@ SRCS+= 	\
 	do_schedctl.c \
 	do_statectl.c
 
+.if ${MACHINE_ARCH} == "x86_64"
+SRCS:= ${SRCS:Ndo_mcontext.c:Ndo_sigsend.c:Ndo_sigreturn.c}
+.endif
+
 .if ${MACHINE_ARCH} == "i386"
 SRCS+=  \
 	do_devio.c \

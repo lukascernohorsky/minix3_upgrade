@@ -50,6 +50,26 @@ typedef int sig_atomic_t;
 #include <machine/mcontext.h>
 #endif
 
-/* Legacy MINIX sigcontext/sigreturn require a native kernel protocol. */
+#if defined(__minix) && defined(_NETBSD_SOURCE)
+#include <sys/sigtypes.h>
+#include <machine/stackframe.h>
+#include <machine/fpu.h>
+
+/* MINIX native signal ABI. The kernel saves the complete integer frame,
+ * TLS bases and baseline FXSAVE64 state, including the 128-byte SysV red
+ * zone below the interrupted stack pointer. This is not NetBSD siginfo. */
+#define SC_MAGIC 0xc0ffee64u
+#define SC_AMD64_FPU 1u
+struct sigcontext {
+    sigset_t sc_mask;
+    uint64_t sc_magic, sc_flags;
+    struct stackframe_s sc_reg;
+    uint64_t sc_fs_base, sc_gs_base;
+    union fpu_state_u sc_fpu_state;
+};
+__BEGIN_DECLS
+int sigreturn(struct sigcontext *);
+__END_DECLS
+#endif
 
 #endif /* _AMD64_SIGNAL_H_ */

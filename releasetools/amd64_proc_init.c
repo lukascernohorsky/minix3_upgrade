@@ -14,10 +14,6 @@ void panic(const char *fmt, ...) { __builtin_trap(); }
 void __wrap_enqueue(struct proc *rp) { __builtin_trap(); }
 void __wrap_dequeue(struct proc *rp) { (void)rp; __builtin_trap(); }
 void save_fpu(struct proc *rp) { if (proc_used_fpu(rp)) __builtin_trap(); }
-int arch_phys_map(int i, phys_bytes *a, phys_bytes *len, int *flags)
-{ (void)i; (void)a; (void)len; (void)flags; __builtin_trap(); }
-int arch_phys_map_reply(int i, vir_bytes a)
-{ (void)i; (void)a; __builtin_trap(); }
 void __assert13(const char *file, int line, const char *func, const char *expr);
 void __assert13(const char *file, int line, const char *func, const char *expr)
 { (void)file; (void)line; (void)func; (void)expr; __builtin_trap(); }

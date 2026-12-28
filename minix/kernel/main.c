@@ -117,11 +117,11 @@ void bsp_finish_booting(void)
   /* Kernel may no longer use bits of memory as VM will be running soon */
   kernel_may_alloc = 0;
 
-#if defined(__x86_64__) && defined(__LP64__)
-  amd64_boot_enter();
-#else
-  switch_to_user();
+#if defined(__x86_64__) && defined(MINIX_AMD64_VM_BOOT_TEST)
+  extern void amd64_test_vm_ready(void);
+  amd64_test_vm_ready();
 #endif
+  switch_to_user();
   NOT_REACHABLE;
 }
 
@@ -326,13 +326,6 @@ void kmain(kinfo_t *local_cbi)
   IPCNAME(SENDNB);
   IPCNAME(SENDA);
 
-#if defined(__x86_64__) && defined(MINIX_AMD64_VM_BOOT_TEST)
-  extern __dead void amd64_test_vm_ready(void);
-  get_cpulocal_var(bill_ptr) = get_cpulocal_var_ptr(idle_proc);
-  get_cpulocal_var(proc_ptr) = get_cpulocal_var_ptr(idle_proc);
-  start_boot_processes();
-  amd64_test_vm_ready();
-#endif
 
   /* System and processes initialization */
   memory_init();

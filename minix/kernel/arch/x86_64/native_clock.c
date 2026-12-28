@@ -122,3 +122,26 @@ get_cpu_ticks(unsigned int cpu, uint64_t ticks[MINIX_CPUSTATES])
     for (unsigned i=0;i<MINIX_CPUSTATES;++i)
         ticks[i]=state_cycles[i]/cycles_per_tick;
 }
+
+/* Same raw interrupt-timing ring as the original x86 provider. The
+ * random driver, not this collector, estimates entropy. */
+void
+amd64_randomness_sample(struct k_randomness *rand, int source, uint64_t tsc)
+{
+    if (!rand || source<0) return;
+    unsigned bin=(unsigned)source%RANDOM_SOURCES;
+    struct k_randomness_bin *b=&rand->bin[bin];
+    if (b->r_size<0 || b->r_size>RANDOM_ELEMENTS || b->r_next<0 ||
+        b->r_next>=RANDOM_ELEMENTS) return;
+    b->r_buf[b->r_next]=(rand_t)tsc;
+    if (b->r_size<RANDOM_ELEMENTS) ++b->r_size;
+    b->r_next=(b->r_next+1)%RANDOM_ELEMENTS;
+}
+
+void
+get_randomness(struct k_randomness *rand, int source)
+{
+    uint64_t tsc;
+    read_tsc_64(&tsc);
+    amd64_randomness_sample(rand,source,tsc);
+}

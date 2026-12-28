@@ -43,7 +43,7 @@ MAKE
 test "$(sed -n '1p' "$work/manifest")" = x86_64
 test "$(sed -n '2p' "$work/manifest")" = "$root/minix/lib/libc/arch/x86_64"
 sources=$(sed -n '3p' "$work/manifest")
-test "$sources" = "cpu_helpers.c get_bp.S"
+test "$sources" = "cpu_helpers.c get_bp.S _do_kernel_call_intr.S _ipc.S brksize.S"
 echo 'PASS: native nbmake selects real amd64 MINIX libc machine source manifest'
 
 compile_model()
@@ -156,7 +156,8 @@ if sh build.sh -m amd64 -a x86_64 target-check > "$work/readiness" 2>&1; then
     exit 1
 fi
 grep -Fq 'Native x86-64 MINIX port is not qualified' "$work/readiness"
-grep -Fq 'Missing: minix/lib/libc/arch/x86_64/sys/Makefile.inc' "$work/readiness"
+test -f minix/lib/libc/arch/x86_64/sys/Makefile.inc
+if grep -Fq 'Missing: minix/lib/libc/arch/x86_64/sys/Makefile.inc' "$work/readiness"; then exit 1; fi
 if grep -Fqx 'Missing: minix/lib/libc/arch/x86_64/Makefile.inc' "$work/readiness"; then
     exit 1
 fi

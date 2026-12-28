@@ -39,7 +39,7 @@ makequery x86_64 amd64 "$payload" "$work/obj" -V '${OBJS}' > "$work/objects"
 makequery i386 i386 56 "$work/i386" -V '${AMD64_SUPPORT_SRCS}' > "$work/legacy-sources"
 test ! -s "$work/legacy-sources" || test -z "$(cat "$work/legacy-sources")"
 set -- $(cat "$work/sources")
-test "$#" -eq 18
+test "$#" -eq 19
 for source; do
     test -f "$source"
     object=${source##*/}; object=${object%.*}.o
@@ -51,7 +51,7 @@ for source; do
     case "$source" in *.c) grep -F -- '-mno-red-zone' "$work/command" >/dev/null;; esac
     case "$object" in
         subr_prf.o) for flag in '-Dputchar=kputc' '-DLIBSA_PRINTF_LONGLONG_SUPPORT' '-DLIBSA_PRINTF_WIDTH_SUPPORT'; do grep -F -- "$flag" "$work/command" >/dev/null; done;;
-        strlcpy.o) grep -F -- '-D_LIBC' "$work/command" >/dev/null;;
+        strlcpy.o|strlcat.o) grep -F -- '-D_LIBC' "$work/command" >/dev/null;;
     esac
     makequery x86_64 amd64 "$payload" "$work/obj" "$object" > "$work/build" 2>&1 || { cat "$work/build"; exit 1; }
     obj="$work/obj/$object"
@@ -66,7 +66,7 @@ for source; do
 done
 ar crs "$work/support.a" "$work/obj"/*.o
 ar t "$work/support.a" > "$work/members"
-test "$(wc -l < "$work/members")" -eq 18
+test "$(wc -l < "$work/members")" -eq 19
 ld -m elf_x86_64 -r --whole-archive "$work/support.a" --no-whole-archive -o "$work/support.rel"
 imports()
 {
@@ -87,11 +87,30 @@ imports "$work/linked.rel" > "$work/after"
 comm -13 "$work/before" "$work/after" > "$work/added"
 test ! -s "$work/added"
 comm -23 "$work/before" "$work/after" > "$work/removed"
-printf '%s\n' __assert13 atoi cpuavg_increment cpuavg_init memchr memcmp memcpy memmove memset printf strcat strlcpy strlen strncmp strncpy tmrs_clrtimer tmrs_exptimers tmrs_settimer vprintf | sort > "$work/expected-removed"
+printf '%s\n' __assert13 atoi cpuavg_increment cpuavg_init memchr memcmp memcpy memmove memset printf strcat strlcat strlcpy strlen strncmp strncpy tmrs_clrtimer tmrs_exptimers tmrs_settimer vprintf | sort > "$work/expected-removed"
 cmp "$work/expected-removed" "$work/removed"
 printf 'PASS: actual kernel relocatable support archive resolves %s of %s unresolved imports; %s remain\n' \
     "$(wc -l < "$work/removed")" "$(wc -l < "$work/before")" "$(wc -l < "$work/after")"
 cat "$work/after"
+# The last two imports are actual linker-script boundary symbols. Perform
+# a complete ET_EXEC link without GC or unresolved-symbol relaxations.
+printf '%s\n' usermapped_end usermapped_nonglo_start | cmp - "$work/after"
+ld -m elf_x86_64 -z max-page-size=4096 --no-undefined --fatal-warnings \
+    -T "$root/minix/kernel/arch/x86_64/kernel.lds" "$work/linked.rel" -o "$work/kernel"
+imports "$work/kernel" > "$work/final-imports"
+test ! -s "$work/final-imports"
+readelf -h "$work/kernel" > "$work/header"
+grep -Eq 'Class:[[:space:]]+ELF64' "$work/header"
+grep -Eq 'Type:[[:space:]]+EXEC' "$work/header"
+readelf -lW "$work/kernel" > "$work/segments"
+! grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/segments"
+awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n!=3 || bad}' "$work/segments"
+sh "$root/releasetools/amd64_transfer/check-userinfo-layout.sh" "$work/kernel"
+echo "PASS: actual AMD64 ELF64 kernel complete high-half ET_EXEC link, zero unresolved imports (no guest execution)"
+if [ -n "${AMD64_KERNEL_EXPORT_DIR:-}" ]; then
+    mkdir -p "$AMD64_KERNEL_EXPORT_DIR"
+    cp "$work/kernel" "$work/header" "$work/segments" "$AMD64_KERNEL_EXPORT_DIR/"
+fi
 # Separate, no-libc runtime fixture for the actual archive (Linux x86-64).
 for mode in normal assert; do
     case "$mode" in normal) flag=; expected=0;; assert) flag=-DCHECK_ASSERT; expected=77;; esac

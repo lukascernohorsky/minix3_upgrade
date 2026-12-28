@@ -113,3 +113,34 @@ arch_post_init(void)
             panic("unexpected native boot slot");
     }
 }
+
+/* Only walk frames within the known supervisor interrupt stacks. In
+ * the loader's initial stack, report the immediate return PC only. */
+void
+util_stacktrace(void)
+{
+    uintptr_t fp=(uintptr_t)__builtin_frame_address(0), low=0, high=0;
+    uintptr_t ret=(uintptr_t)__builtin_return_address(0);
+    printf("kernel trace: 0x%lx",(unsigned long)ret);
+    if (fp>=(uintptr_t)ring0 && fp<(uintptr_t)(ring0+sizeof(ring0))) {
+        low=(uintptr_t)ring0;
+        high=low+sizeof(ring0);
+    }
+    for (unsigned i=0;i<__arraycount(emergency);++i) {
+        uintptr_t start=(uintptr_t)emergency[i];
+        if (fp>=start && fp<start+sizeof(emergency[i])) {
+            low=start;
+            high=start+sizeof(emergency[i]);
+        }
+    }
+    for (unsigned i=0;high && i<16;++i) {
+        if (fp<low || fp>high-2*sizeof(uintptr_t) ||
+            fp&(sizeof(uintptr_t)-1)) break;
+        const uintptr_t *frame=(const uintptr_t *)fp;
+        uintptr_t next=frame[0], pc=frame[1];
+        if (i && pc) printf(" 0x%lx",(unsigned long)pc);
+        if (next<=fp) break;
+        fp=next;
+    }
+    printf("\n");
+}

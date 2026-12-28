@@ -42,7 +42,9 @@
 #include <minix/syslib.h>
 
 /* Scheduling and message passing functions */
+#if !defined(__x86_64__) || !defined(__LP64__)
 static void idle(void);
+#endif
 /**
  * Made public for use in clock.c (for user-space scheduling)
 static int mini_send(struct proc *caller_ptr, endpoint_t dst_e, message
@@ -159,6 +161,8 @@ void proc_init(void)
 	}
 }
 
+
+#if !defined(__x86_64__) || !defined(__LP64__)
 static void switch_address_space_idle(void)
 {
 #ifdef CONFIG_SMP
@@ -229,6 +233,8 @@ static void idle(void)
 	 */
 }
 
+#endif /* legacy idle backend */
+
 /*===========================================================================*
  *                              vm_suspend                                *
  *===========================================================================*/
@@ -261,6 +267,12 @@ void vm_suspend(struct proc *caller, const struct proc *target,
 /*===========================================================================*
  *                              delivermsg                                *
  *===========================================================================*/
+#if defined(__x86_64__) && defined(__LP64__)
+void switch_to_user(void)
+{
+	amd64_boot_enter();
+}
+#else
 static void delivermsg(struct proc *rp)
 {
         assert(!RTS_ISSET(rp, RTS_VMREQUEST));
@@ -473,6 +485,8 @@ check_misc_flags:
 	restore_user_context(p);
 	NOT_REACHABLE;
 }
+
+#endif /* native/legacy user-return backend */
 
 /*
  * handler for all synchronous IPC calls
@@ -1920,6 +1934,7 @@ void reset_proc_accounting(struct proc *p)
   p->p_accounting.enter_queue = 0;
 }
 	
+#if !defined(__x86_64__) || !defined(__LP64__)
 void copr_not_available_handler(void)
 {
 	struct proc * p;
@@ -1958,6 +1973,8 @@ void copr_not_available_handler(void)
 	restore_user_context(p);
 	NOT_REACHABLE;
 }
+
+#endif /* legacy lazy FPU exception */
 
 void release_fpu(struct proc * p) {
 	struct proc ** fpu_owner_ptr;

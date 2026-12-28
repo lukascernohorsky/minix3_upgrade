@@ -4,12 +4,14 @@
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
 #include "bootstrap_paging.h"
+#include <string.h>
 
 #define MSR_FS_BASE UINT32_C(0xc0000100)
 #define MSR_GS_BASE UINT32_C(0xc0000101)
 #define MSR_KERNEL_GS_BASE UINT32_C(0xc0000102)
 
 static int context_ready;
+static uint32_t mxcsr_mask;
 
 static uint64_t
 read_msr(uint32_t index)
@@ -43,11 +45,22 @@ fpu_init(void)
     __asm__ volatile("mov %0,%%cr0; mov %1,%%cr4"::"r"(cr0),"r"(cr4):"memory");
     uint32_t mxcsr=0x1f80;
     __asm__ volatile("fninit; ldmxcsr %0"::"m"(mxcsr):"memory");
+    union fpu_state_u initial={0};
+    __asm__ volatile("fxsave64 %0":"=m"(initial.xfp_regs)::"memory");
+    mxcsr_mask=initial.xfp_regs.fp_mxcsr_mask;
+    if (!mxcsr_mask) mxcsr_mask=0xffbf;
+    mxcsr_mask&=0xffff;
     write_msr(MSR_FS_BASE,0);
     write_msr(MSR_GS_BASE,0);
     write_msr(MSR_KERNEL_GS_BASE,0);
     get_cpulocal_var(fpu_presence)=1;
     context_ready=1;
+}
+
+int
+amd64_native_fpu_valid(const union fpu_state_u *f)
+{
+    return context_ready && f && !(f->xfp_regs.fp_mxcsr&~mxcsr_mask);
 }
 
 static int
@@ -61,22 +74,46 @@ context_valid(const struct proc *p)
 void
 amd64_native_save_context(struct proc *p)
 {
-    if (!context_valid(p)) panic("native context save");
+    if (!context_valid(p) || get_cpulocal_var(fpu_owner)!=p)
+        panic("native context save");
     __asm__ volatile("fxsave64 %0":"=m"(p->p_seg.fpu_state->xfp_regs)::"memory");
     p->p_misc_flags|=MF_FPU_INITIALIZED;
     p->p_seg.fs_base=read_msr(MSR_FS_BASE);
     p->p_seg.gs_base=read_msr(MSR_GS_BASE);
     write_msr(MSR_FS_BASE,0);
     write_msr(MSR_GS_BASE,0);
+    get_cpulocal_var(fpu_owner)=NULL;
 }
 
 void
 amd64_native_restore_context(struct proc *p)
 {
-    if (!context_valid(p) || p->p_seg.fs_base>=AMD64_BOOTSTRAP_LOW_END ||
+    if (!context_valid(p) || get_cpulocal_var(fpu_owner) || p->p_seg.fs_base>=AMD64_BOOTSTRAP_LOW_END ||
         p->p_seg.gs_base>=AMD64_BOOTSTRAP_LOW_END)
         panic("native context restore");
+    /* A reused slot or a newly forked process without saved math state
+     * must never load the previous owner's registers. */
+    if (!proc_used_fpu(p)) {
+        memset(p->p_seg.fpu_state,0,sizeof(*p->p_seg.fpu_state));
+        p->p_seg.fpu_state->xfp_regs.fp_control=0x37f;
+        p->p_seg.fpu_state->xfp_regs.fp_mxcsr=0x1f80;
+    }
+    if (!amd64_native_fpu_valid(p->p_seg.fpu_state))
+        panic("invalid saved MXCSR");
     __asm__ volatile("fxrstor64 %0"::"m"(p->p_seg.fpu_state->xfp_regs):"memory");
     write_msr(MSR_FS_BASE,p->p_seg.fs_base);
     write_msr(MSR_GS_BASE,p->p_seg.gs_base);
+    get_cpulocal_var(fpu_owner)=p;
+}
+
+/* Eager entry already saved a blocked/other process. If the hardware
+ * belongs to p, take an actual snapshot without changing its ownership. */
+void
+save_fpu(struct proc *p)
+{
+    if (!context_valid(p)) panic("native FPU process");
+    if (get_cpulocal_var(fpu_owner)==p) {
+        __asm__ volatile("fxsave64 %0":"=m"(p->p_seg.fpu_state->xfp_regs)::"memory");
+        p->p_misc_flags|=MF_FPU_INITIALIZED;
+    }
 }

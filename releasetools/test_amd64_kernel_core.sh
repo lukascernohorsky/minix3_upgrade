@@ -11,18 +11,18 @@ failed=0
 compile() {
     cc -m64 -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -D__kernel__ \
         -std=gnu99 -ffreestanding -U_FORTIFY_SOURCE -O2 -ffunction-sections -fdata-sections -Werror -fno-stack-protector \
-        -fno-builtin -mno-red-zone -mgeneral-regs-only -fno-pie \
+        -fno-builtin -mcmodel=kernel -fno-omit-frame-pointer -mno-red-zone -mgeneral-regs-only -fno-pie \
         -nostdinc -I"$headers" -isystem "$(cc -print-file-name=include)" \
         -Iminix -I"$arch" -I"$arch/include" -Iminix/servers/vm -Iminix/servers/vm/arch/x86_64 -Ilib/libc/include -c "$1" -o "$2"
 }
-# The four pending ABI units remain visible in the unresolved inventory.
+# Native context uses architecture-specific implementations instead of the legacy units.
 calls=$(sed -n '/^\.if/q; s/^[[:space:]]*\(do_[a-z_]*\)\.c.*/system\/\1/p' minix/kernel/system/Makefile.inc)
-for unit in main table cpulocals interrupt clock arch/x86_64/pc arch/x86_64/native_clock arch/x86_64/native_context arch/x86_64/process \
+for unit in main table cpulocals interrupt clock arch/x86_64/pc arch/x86_64/native_clock arch/x86_64/native_context arch/x86_64/native_context_calls arch/x86_64/process \
     arch/x86_64/native_platform arch/x86_64/experimental/native_cpu_tables arch/x86_64/experimental/native_user_return arch/x86_64/boot_copy arch/x86_64/native_vm_lookup arch/x86_64/arch_do_vmctl arch/x86_64/native_cr3 arch/x86_64/boot_vm arch/x86_64/boot_stack arch/x86_64/boot_memory arch/x86_64/boot_memory_publish arch/x86_64/native_pre_entry \
-    proc system utility usermapped_data profile system/do_sprofile $calls; do
+    proc system utility debug usermapped_data profile system/do_sprofile $calls; do
     case "$unit" in
-        system/do_trace|system/do_mcontext|system/do_sigsend|system/do_sigreturn)
-            echo "PENDING: $unit"; continue ;;
+        system/do_mcontext|system/do_sigsend|system/do_sigreturn)
+            echo "AMD64 native context provider replaces $unit"; continue ;;
     esac
     if ! compile "minix/kernel/$unit.c" "$work/${unit##*/}.o"; then
         failed=1
@@ -83,3 +83,9 @@ cc -no-pie -Wl,--gc-sections "$work/scheduler-test.o" "$work/native_clock.o" \
     "$work/tmrs_clr.o" "$work/tmrs_exp.o" "$work/tmrs_set.o" -o "$work/check-scheduler"
 "$work/check-scheduler"
 echo "PASS: actual common SYS_SCHEDCTL/SYS_SCHEDULE/SYS_PRIV_ALLOW, native quantum charges and FIFO rotation (host hardware calibration fixture)"
+compile releasetools/amd64_signal_context.c "$work/signal-test.o"
+cc -no-pie -Wl,--gc-sections "$work/signal-test.o" "$work/native_context_calls.o" \
+    "$work/proc.o" "$work/table.o" "$work/cpulocals.o" "$work/process.o" "$work/cpuavg.o" \
+    "$work/usermapped_data.o" -o "$work/check-signal"
+"$work/check-signal"
+echo "PASS: actual native signal delivery/return and FPU context handlers, SysV alignment/red-zone, rejection and atomic context restoration (host mapping fixture)"

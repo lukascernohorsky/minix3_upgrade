@@ -20,7 +20,8 @@ LDADD+= ${COVLDADD}
 # 1. No default libs
 LDADD:= -nodefaultlibs ${LDADD}
 
-# 2. Services system library
+# 2. Services system library (native kernel provides its own support).
+.if !(${PROG:U} == "kernel" && ${MACHINE_ARCH} == "x86_64")
 LDADD+= -lsys
 DPADD+= ${LIBSYS}
 
@@ -29,6 +30,7 @@ DPADD+= ${LIBSYS}
 LDADD+= -lminc
 DPADD+= ${LIBMINC}
 .endif # empty(${LDADD:M-lc})
+.endif # native kernel
 
 .if ${MACHINE_ARCH} == "earm"
 

@@ -375,6 +375,44 @@ initial_root_matches(const struct amd64_boot_vm *b, const struct proc *p)
         p->p_seg.p_cr3_phys_bits==b->current.physical_bits;
 }
 
+/* The native loader already owns the bootstrap table pool. Validate
+ * the handoff's remaining free map, rather than allocate legacy PDEs. */
+static int memory_initialized;
+void
+memory_init(void)
+{
+    struct amd64_boot_vm *b=configured;
+    if (memory_initialized || prepared || !initial_root_matches(b,initial_vm) ||
+        kinfo.mmap_size<=0 || kinfo.mmap_size>MAXMEMMAP ||
+        kinfo.vm_allocated_bytes<=0 || !b->table_pages || !b->payload_pages)
+        panic("native memory initialization state");
+    uint64_t last=0;
+    struct extent reservation={b->base,(b->table_pages+b->payload_pages)*PAGE};
+    struct extent tables={b->current.base,b->current.pages*PAGE};
+    for (int i=0;i<kinfo.mmap_size;++i) {
+        const struct minix_amd64_boot_memory *m=&kinfo.memmap[i];
+        struct extent free={m->mm_base_addr,m->mm_length};
+        if (!extent_valid(free) || ((free.start|free.bytes)&(PAGE-1)) ||
+            free.start<last || free.start>=LIMIT || free.bytes>LIMIT-free.start ||
+            overlap(free,reservation) || overlap(free,tables))
+            panic("native memory map contains reserved or invalid range");
+        last=free.start+free.bytes;
+        for (size_t j=0;j<b->supervisor_count;++j) {
+            const struct amd64_kernel_root_span *span=&b->supervisor[j];
+            if (overlap(free,(struct extent){span->phys,span->bytes}))
+                panic("native memory map contains supervisor span");
+        }
+    }
+    if (last!=kinfo.mem_high_phys)
+        panic("native memory map high boundary");
+    const struct amd64_native_cr3_request root={
+        b->current.base,b->current.base,b->current.base,
+        b->current.base+b->current.pages*PAGE,b->current.physical_bits};
+    if (minix_amd64_cr3_switch(&root)!=AMD64_NATIVE_CR3_OK)
+        panic("native memory root is not active");
+    memory_initialized=1;
+}
+
 /* Called once under the BSP lock before releasing RTS_PROC_STOP. Never
  * clear an independent reason for blocking, or enqueue from this helper. */
 int
@@ -501,6 +539,88 @@ amd64_boot_vm_self_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
     return OK;
 }
 
+/* Native public kernel page already exists in VM's pinned root.
+ * The legacy enumeration ABI describes that page, and the reply must
+ * identify the exact mapping; it cannot install an arbitrary alias. */
+int
+arch_phys_map(int index, phys_bytes *addr, phys_bytes *len, int *flags)
+{
+    if (index!=0 || !addr || !len || !flags) return EINVAL;
+    if (!amd64_boot_kernel_active() ||
+        get_cpulocal_var(proc_ptr)!=initial_vm) return EPERM;
+    *addr=configured->public_page.phys;
+    *len=PAGE;
+    *flags=VMMF_USER;
+    return OK;
+}
+
+int
+arch_phys_map_reply(int index, vir_bytes va)
+{
+    if (index!=0) return EINVAL;
+    if (!amd64_boot_kernel_active() ||
+        get_cpulocal_var(proc_ptr)!=initial_vm) return EPERM;
+    const struct amd64_kernel_public_page *page=&configured->public_page;
+    phys_bytes pa;
+    uint64_t leaf;
+    if (va!=page->user_va || vm_lookup(initial_vm,va,&pa,&leaf)!=OK ||
+        pa!=page->phys || (leaf&AMD64_BOOTSTRAP_PTE_WRITE) ||
+        !(leaf&AMD64_BOOTSTRAP_PTE_NX)) return EFAULT;
+    return OK;
+}
+
+/* Transient supervisor RW/NX scratch page inside the original VM root.
+ * Only VM may zero RAM from its own free-map pool. Existing VM aliases,
+ * bound service pages and every loader/kernel reservation are excluded.
+ * No writable alias persists when the kernel returns to user mode. */
+#define AMD64_BOOT_SCRATCH UINT64_C(0xffff930000000000)
+int
+amd64_boot_vm_phys_memset(struct proc *caller, phys_bytes start, int pattern,
+    phys_bytes bytes)
+{
+    if (!amd64_boot_kernel_active() || caller!=initial_vm ||
+        caller!=get_cpulocal_var(proc_ptr) || !amd64_boot_copy_ready(caller))
+        return EPERM;
+    if (!bytes) return OK;
+    if (!start || start>=LIMIT || bytes>LIMIT-start) return EFAULT;
+    int covered=0;
+    for (int i=0;i<kinfo.mmap_size;++i) {
+        const struct minix_amd64_boot_memory *m=&kinfo.memmap[i];
+        if (start>=m->mm_base_addr && start-m->mm_base_addr<m->mm_length &&
+            bytes<=m->mm_length-(start-m->mm_base_addr)) covered=1;
+    }
+    if (!covered) return EPERM;
+    uint64_t first=start/PAGE, last=(start+bytes-1)/PAGE;
+    for (uint64_t bit=first;bit<=last;++bit) {
+        if (self_frames[bit/8]&(1u<<(bit%8))) return EBUSY;
+    }
+    struct vm_pt64 *pt=&configured->work->arena.pt.pt_tree;
+    struct vm_pt64_mapping old;
+    if (vm_pt64_lookup(pt,AMD64_BOOT_SCRATCH,&old)!=VM_PT64_MISSING)
+        return EBUSY;
+    while (bytes) {
+        uint64_t page=start&~(uint64_t)(PAGE-1), off=start-page;
+        size_t chunk=PAGE-off;
+        if (bytes<chunk) chunk=(size_t)bytes;
+        int r=vm_pt64_map(pt,AMD64_BOOT_SCRATCH,page,VM_PT64_WRITE);
+        if (r!=VM_PT64_OK) return r==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+        if (amd64_boot_switch_copy(caller,1)!=OK) {
+            if (vm_pt64_unmap(pt,AMD64_BOOT_SCRATCH,&old)!=VM_PT64_OK)
+                panic("native scratch rollback");
+            return EFAULT;
+        }
+        memset((void *)(uintptr_t)(AMD64_BOOT_SCRATCH+off),pattern,chunk);
+        if (amd64_boot_switch_copy(caller,0)!=OK)
+            panic("native scratch root restore");
+        if (vm_pt64_unmap(pt,AMD64_BOOT_SCRATCH,&old)!=VM_PT64_OK ||
+            old.phys!=page || old.prot!=VM_PT64_WRITE)
+            panic("native scratch retirement");
+        start+=chunk;
+        bytes-=chunk;
+    }
+    return OK;
+}
+
 int
 amd64_boot_service_page(uint64_t pa)
 {
@@ -517,6 +637,7 @@ static struct service_root {
     unsigned char used[SERVICE_TABLES];
     struct proc *owner;
     endpoint_t endpoint;
+    int retired;
     struct stackframe_s frame;
 } services[NR_BOOT_MODULES];
 
@@ -539,7 +660,7 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
         !RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT) ||
         !p->p_seg.fpu_state || p->p_seg.p_cr3) return EINVAL;
     struct service_root *slot=&services[p->p_nr];
-    if (slot->owner) return EBUSY;
+    if (slot->owner || slot->retired) return EBUSY;
     const struct boot_image *ip=NULL;
     for (int i=0;i<NR_BOOT_MODULES;i++) {
         const struct boot_image *candidate=&kinfo.boot_procs[NR_TASKS+i];
@@ -745,4 +866,32 @@ amd64_boot_switch_copy(struct proc *p, int enter)
     int r=enter ? minix_amd64_cr3_cross(&kernel,&peer) :
         minix_amd64_cr3_cross(&peer,&kernel);
     return r==AMD64_NATIVE_CR3_OK ? OK : EFAULT;
+}
+
+/* On UP an inactive pinned root can be retired without freeing its
+ * backing frames. The VM's sealed private tree is still owned by VM.
+ * Quarantine these boot frames until the regular lifecycle exists. */
+int
+release_address_space(struct proc *p)
+{
+    if (!p || !proc_ptr_ok(p) || p->p_nr<0 || p->p_nr>=NR_PROCS ||
+        p==initial_vm || p==get_cpulocal_var(proc_ptr) ||
+        !amd64_boot_kernel_active()) return EPERM;
+    if (!p->p_seg.p_cr3) {
+        if (p->p_seg.p_cr3_v || p->p_seg.p_cr3_pages ||
+            p->p_seg.p_cr3_phys_bits) return EFAULT;
+        return OK;
+    }
+    if (!service_matches(p)) return EFAULT;
+    struct service_root *slot=&services[p->p_nr];
+    memset(slot->arena.words,0,SERVICE_TABLES*PAGE);
+    slot->owner=NULL;
+    slot->endpoint=NONE;
+    slot->retired=1;
+    p->p_seg.p_cr3=0;
+    p->p_seg.p_cr3_v=NULL;
+    p->p_seg.p_cr3_pages=0;
+    p->p_seg.p_cr3_phys_bits=0;
+    if (get_cpulocal_var(ptproc)==p) get_cpulocal_var(ptproc)=NULL;
+    return OK;
 }

@@ -32,7 +32,12 @@ int do_clear(struct proc * caller, message * m_ptr)
   }
   rc = proc_addr(exit_p);	/* clean up */
 
+#if defined(__x86_64__) && defined(__LP64__)
+  int status=release_address_space(rc);
+  if (status!=OK) return status;
+#else
   release_address_space(rc);
+#endif
 
   /* Don't clear if already cleared. */
   if(isemptyp(rc)) return OK;

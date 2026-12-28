@@ -1,6 +1,6 @@
 #include <minix/type.h>
 #include <minix/param.h>
-#include "boot_memory.h"
+#include "include/boot_memory.h"
 
 _Static_assert(MINIX_AMD64_BOOT_MAX_RANGES <= MAXMEMMAP,
     "native boot map fits kinfo");

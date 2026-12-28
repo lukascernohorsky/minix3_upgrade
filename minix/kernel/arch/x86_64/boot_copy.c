@@ -40,6 +40,41 @@ check_range(struct proc *p, vir_bytes va, size_t n, int write)
     return OK;
 }
 
+int
+vm_check_range(struct proc *caller, struct proc *target, vir_bytes va,
+    size_t n, int writeflag)
+{
+    if (!caller || caller!=get_cpulocal_var(proc_ptr) ||
+        !amd64_boot_copy_ready(caller) || (writeflag!=0 && writeflag!=1))
+        return EPERM;
+    if ((caller->p_misc_flags&MF_KCALL_RESUME) &&
+        caller->p_vmrequest.vmresult!=OK)
+        return caller->p_vmrequest.vmresult;
+    /* Pinned bootstrap roots do not support general VM fault delivery.
+     * Report a missing page explicitly instead of pretending it exists. */
+    return check_range(target,va,n,writeflag);
+}
+
+int
+vm_memset(struct proc *caller, endpoint_t who, phys_bytes addr, int pattern,
+    phys_bytes n)
+{
+    if (!caller || caller!=get_cpulocal_var(proc_ptr) ||
+        !amd64_boot_copy_ready(caller)) return EPERM;
+    if (who==NONE) return amd64_boot_vm_phys_memset(caller,addr,pattern,n);
+    if (who!=SELF && who!=caller->p_endpoint) return EPERM;
+    if (!n) return OK;
+    if (check_range(caller,addr,n,1)!=OK) return EFAULT;
+    uint64_t cr4;
+    __asm__ volatile("mov %%cr4,%0":"=r"(cr4));
+    if (cr4&(UINT64_C(1)<<21)) return ENOTSUP;
+    if (amd64_boot_switch_copy(caller,1)!=OK) return EFAULT;
+    memset((void *)(uintptr_t)addr,pattern,n);
+    if (amd64_boot_switch_copy(caller,0)!=OK)
+        panic("native memset root restore");
+    return OK;
+}
+
 /* Validate all pages before the first write. The kernel side must be a
  * trusted supervisor object mapped in both roots (including RSP0). */
 static int
@@ -56,6 +91,61 @@ copy_vm(struct proc *p, vir_bytes va, void *kernel, size_t n, int write)
     if (amd64_boot_switch_copy(p,0)!=OK)
         panic("VM copy root restore");
     return OK;
+}
+
+/* These scopes are only usable by PM in a real kernel call. They do
+ * not extend the general SYS_VIRCOPY or safecopy peer privileges. */
+int
+amd64_boot_context_copy(struct proc *caller, struct proc *target,
+    vir_bytes va, void *data, size_t n, int write)
+{
+    if (caller!=proc_addr(PM_PROC_NR) || caller!=get_cpulocal_var(proc_ptr) ||
+        !amd64_boot_copy_ready(caller) || !amd64_boot_copy_ready(target) ||
+        (target!=caller && !RTS_ISSET(target,RTS_PROC_STOP) &&
+         !(RTS_ISSET(target,RTS_RECEIVING) && target->p_getfrom_e==caller->p_endpoint)))
+        return EPERM;
+    return copy_vm(target,va,data,n,write);
+}
+
+int
+amd64_boot_context_mapping(struct proc *p, vir_bytes va, int write)
+{
+    phys_bytes pa;
+    uint64_t entry;
+    if (check_range(p,va,1,write)!=OK ||
+        vm_lookup(p,va,&pa,&entry)!=OK ||
+        (write ? !(entry&AMD64_BOOTSTRAP_PTE_NX) :
+         !!(entry&(AMD64_BOOTSTRAP_PTE_NX|AMD64_BOOTSTRAP_PTE_WRITE))))
+        return EFAULT;
+    return OK;
+}
+
+/* Walk only validated, read-only snapshots of an admitted user stack.
+ * In early startup or while another root is active, report saved registers
+ * without dereferencing any user address. */
+void
+proc_stacktrace(struct proc *p)
+{
+    if (!p || !proc_ptr_ok(p) || p->p_nr<0 || isemptyp(p)) return;
+    printf("%s (%d) PC 0x%lx SP 0x%lx:",p->p_name,p->p_endpoint,
+        (unsigned long)p->p_reg.pc,(unsigned long)p->p_reg.sp);
+    if (amd64_boot_kernel_active() && amd64_boot_copy_ready(p)) {
+        uintptr_t fp=p->p_reg.fp;
+        for (unsigned i=0;i<16;++i) {
+            uintptr_t frame[2];
+            if (fp<p->p_reg.sp || fp&(sizeof(uintptr_t)-1) ||
+                copy_vm(p,fp,frame,sizeof(frame),0)!=OK) break;
+            phys_bytes phys;
+            uint64_t entry;
+            if (vm_lookup(p,frame[1],&phys,&entry)!=OK ||
+                (entry&(AMD64_BOOTSTRAP_PTE_NX|AMD64_BOOTSTRAP_PTE_WRITE)))
+                break;
+            printf(" 0x%lx",(unsigned long)frame[1]);
+            if (frame[0]<=fp) break;
+            fp=frame[0];
+        }
+    }
+    printf("\n");
 }
 
 int
@@ -202,6 +292,7 @@ deliver_boot_message(struct proc *p)
         return EFAULT;
     p->p_delivermsg.m_source=NONE;
     p->p_misc_flags&=~(MF_DELIVERMSG|MF_MSGFAILED);
+    if (!(p->p_misc_flags&MF_CONTEXT_SET)) p->p_reg.retreg=OK;
     return OK;
 }
 
@@ -242,7 +333,7 @@ amd64_boot_resume(void)
             get_cpulocal_var(proc_ptr)=idle;
             get_cpulocal_var(bill_ptr)=idle;
             context_stop(proc_addr(KERNEL));
-            __asm__ volatile("sti; hlt; cli":::"memory");
+            halt_cpu();
             context_stop(idle);
             continue;
         }
@@ -500,6 +591,9 @@ boot_service_request_allowed(struct proc *p, const message *m)
         }
     case SYS_TIMES: case SYS_SETALARM:
         return OK;
+    case SYS_SIGSEND: case SYS_SIGRETURN: case SYS_GETMCONTEXT:
+    case SYS_SETMCONTEXT:
+        return p==proc_addr(PM_PROC_NR) ? OK : EPERM;
     case SYS_SCHEDCTL: {
         struct proc *target=endpoint_lookup(m->m_lsys_krn_schedctl.endpoint);
         /* PM requests scheduling through SCHED, which claims INIT first. */
@@ -525,6 +619,11 @@ boot_service_request_allowed(struct proc *p, const message *m)
             return EPERM;
         return OK;
     }
+    case SYS_MEMSET:
+        if (m->m_lsys_krn_sys_memset.process==NONE)
+            return p==proc_addr(VM_PROC_NR) ? OK : EPERM;
+        return m->m_lsys_krn_sys_memset.process==SELF ||
+            m->m_lsys_krn_sys_memset.process==p->p_endpoint ? OK : EPERM;
     case SYS_STATECTL:
         return m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_FILTERS &&
             !m->m_lsys_krn_sys_statectl.address &&

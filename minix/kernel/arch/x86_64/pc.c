@@ -5,6 +5,7 @@
 #include "direct_utils.h"
 #include "hw_intr.h"
 #include "native_boot_vm.h"
+#include <sys/reboot.h>
 
 #define COM1 0x3f8
 #define MASTER 0x20
@@ -168,4 +169,89 @@ amd64_pit_calibrate_tsc(uint64_t *cycles_per_ms)
     }
     write_port(0x61,(read_port(0x61)&~3u)|(saved&3u));
     return status;
+}
+
+/* The native UP kernel only enters this idle window with IF clear. */
+void
+halt_cpu(void)
+{
+    __asm__ volatile("sti; hlt; cli":::"memory");
+}
+
+/* The firmware boot services have already terminated. Use the supported
+ * PC reset controllers rather than calling an invalid EFI service pointer. */
+static void
+reset_wait(void)
+{
+    for (unsigned i=0;i<1000000;++i)
+        __asm__ volatile("pause");
+}
+
+__dead void
+reset(void)
+{
+    __asm__ volatile("cli":::"memory");
+    hw_intr_disable_all();
+    /* 8042 reset if present and its command buffer becomes available. */
+    for (unsigned attempt=0;attempt<2;++attempt) {
+        unsigned i;
+        for (i=0;i<100000;++i) {
+            unsigned char st=read_port(0x64);
+            if (st==0xff) break;
+            if (!(st&2)) {
+                write_port(0x64,0xfe);
+                break;
+            }
+        }
+        reset_wait();
+    }
+    write_port(0xcf9,0x02);
+    write_port(0xcf9,0x06);
+    reset_wait();
+    unsigned char a20=read_port(0x92);
+    if (a20!=0xff) {
+        write_port(0x92,a20&~1u);
+        write_port(0x92,a20|1u);
+        reset_wait();
+    }
+    /* A null IDT makes an architecturally defined shutdown/triple fault
+     * the final reset fallback. Do not execute arbitrary firmware code. */
+    struct { uint16_t limit; uint64_t base; } __attribute__((packed)) empty={0,0};
+    __asm__ volatile("lidt %0; int3"::"m"(empty):"memory");
+    for (;;) __asm__ volatile("cli; hlt":::"memory");
+}
+
+
+__dead void
+arch_shutdown(int how)
+{
+    __asm__ volatile("cli":::"memory");
+    hw_intr_disable_all();
+    if ((how&RB_POWERDOWN)==RB_POWERDOWN) {
+        /* Native ACPI S5 has not yet been discovered; a safe halted
+         * machine is preferable to writes to guessed ACPI I/O ports. */
+        direct_print("Native ACPI power-off unavailable; CPU halted.\n");
+    } else if (!(how&RB_HALT) || kinfo.minix_panicing) {
+        reset();
+    }
+    for (;;) __asm__ volatile("cli; hlt":::"memory");
+}
+
+/* Early serial diagnostics only. Once the admitted terminal service
+ * owns the console, the clock interrupt must never consume its input. */
+void
+do_ser_debug(void)
+{
+    unsigned char ch;
+    if (!kinfo.do_serial_debug || amd64_boot_copy_ready(proc_addr(TTY_PROC_NR))
+        || !direct_read_char(&ch)) return;
+    serial_debug_active=1;
+    if (ch=='1') ser_dump_proc();
+    else if (ch=='2') {
+        for (unsigned q=0;q<NR_SCHED_QUEUES;++q) {
+            struct proc *p=get_cpulocal_var(run_q_head)[q];
+            if (p) printf("queue %u: %s (%d)\n",q,p->p_name,p->p_endpoint);
+        }
+    }
+    serial_debug_active=0;
 }

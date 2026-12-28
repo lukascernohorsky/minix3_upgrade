@@ -257,7 +257,11 @@ int vm_check_range(struct proc *caller,
 int copy_msg_from_user(message * user_mbuf, message * dst);
 int copy_msg_to_user(message * src, message * user_mbuf);
 void switch_address_space(struct proc * p);
+#if defined(__x86_64__) && defined(__LP64__)
+int release_address_space(struct proc *pr);
+#else
 void release_address_space(struct proc *pr);
+#endif
 
 void enable_fpu_exception(void);
 void disable_fpu_exception(void);
