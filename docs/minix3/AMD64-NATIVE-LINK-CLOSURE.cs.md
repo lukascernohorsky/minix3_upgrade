@@ -104,3 +104,30 @@ QEMU. Následuje rozšíření kontroly skutečných služeb za uvolnění PM,
 produkční IRQ/port I/O, životní cyklus VM a nahrazení zbývajících dvou
 maket, potom login, shell, ISO/IMG a SATA instalace. Plné CI ani
 odstranění brány vydání zatím není odůvodněno.
+
+### Matice statického linkování init/getty
+
+Dosud neověřená třetí linkovací etapa nyní lokálně proběhla pomocí
+hostitelského GCC 14.2, GNU binutils 2.44, skutečného NetBSD nbyacc 1.9
+a nblex 2.5.39 a produkčně instalovaných veřejných hlaviček.
+Nový `releasetools/test_x86_boot_userland_matrix.sh` provádí kontrolu
+všech profilů jedním příkazem a odmítne již existující výstupní adresář.
+
+```sh
+sh releasetools/test_x86_boot_userland_matrix.sh \
+    /cesta/k/nbmake /cesta/k/nbyacc /cesta/k/nblex /tmp/minix-boot-links
+```
+
+Ve všech třech konfiguracích (i386 IPC56, AMD64 IPC56, AMD64 IPC120)
+byly sestaveny skutečné init a getty, včetně generovaného NSS parseru
+a lexeru: šest statických ELF spustitelných souborů, žádné nevyřešené
+symboly, žádný interpret ani dynamický segment, oddělené spustitelné
+a zapisovatelné segmenty a nespustitelný zásobník. Oba AMD64 profily
+mají odlišné binární soubory. Skript zachová hlavičky, ELF a nezávislé
+výsledky readelf/nm. Ověřené relevantní zdroje zahrnují produkční změny
+PR #552 z commitu `f632952d5e4b055672b72699647b5b27493f69c8`.
+
+Jde o statické linkování v hostitelském modelu, nikoli kvalifikaci
+cílového toolchainu, spuštění procesů v MINIXu, přihlášení či instalaci.
+Ještě zbývá kvalifikace produkčního startu VM/RS, konzole a životního
+cyklu procesů. Brána úplného release zůstává zachována.
