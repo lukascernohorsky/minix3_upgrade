@@ -10,6 +10,14 @@ extern struct proc *amd64_boot_pick(void);
 #include <string.h>
 
 static uint64_t original;
+static int vm_self_flush_verified;
+void amd64_test_vm_self_flush(void)
+{
+    if (!amd64_boot_kernel_active())
+        panic("VM TLB test did not restore root");
+    vm_self_flush_verified=1;
+    direct_print("NATIVE: VM SELF TLB ROUNDTRIP VERIFIED\n");
+}
 #ifdef MINIX_AMD64_REAL_TTY_ENTRY
 void amd64_test_real_memory_ipc_blocked(unsigned reason, int nr)
 {
@@ -154,6 +162,7 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
         root()!=original || amd64_kernel_boot_switch_vm(0)==OK)
         panic("VM trap or return");
     if (get_monotonic()<2 || p->p_user_time<2) panic("IRQ0 accounting");
+    if (!vm_self_flush_verified) panic("VM TLB roundtrip missing");
     direct_print("NATIVE: PIT IRQ0 AND SYS_TIMES OK\n");
     direct_print("NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC PRIVATE ROOT SERVICE ELF OK\n");
     direct_print("NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK\n");

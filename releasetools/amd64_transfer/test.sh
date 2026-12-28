@@ -119,6 +119,7 @@ for ram in 512 6144; do
     grep -Fxq "NATIVE: KMAIN VM READY" "$out/seen"
     grep -Fxq "NATIVE: EFI SERIAL CONSOLE PARAMS VERIFIED" "$out/seen"
     grep -Fxq "NATIVE: PIT IRQ0 AND SYS_TIMES OK" "$out/seen"
+    grep -Fxq "NATIVE: VM SELF TLB ROUNDTRIP VERIFIED" "$out/seen"
     grep -Fxq "NATIVE: FIRST RUNNABLE VM SELECTED" "$out/seen"
     grep -Fxq "NATIVE: VM GETINFO ALLOCATOR VMCTL PT INIT SELF MAP IPC PRIVATE ROOT SERVICE ELF OK" "$out/seen"
 done
