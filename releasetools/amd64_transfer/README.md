@@ -589,3 +589,32 @@ Both full firmware-test kernels link locally, and the changed
 common diagnostic handler also compiles against the ELF32 headers.
 The earlier mandatory full RS privilege-return checkpoint remains
 unchanged; no services are released by this change.
+
+### Native kernel-information page
+
+The real RS diagnostic in firmware CI #48 reported that
+`get_minix_kerninfo()` received a null pointer. The common `MINIX_KERNINFO`
+handler correctly returns an error while the kernel has not published an
+address; the native boot path must still provide the mapping. Do not remove
+the libc assertion or substitute a dummy clock.
+
+The historical AMD64 linker layout placed the public information records
+alongside the boot map and kernel diagnostics across four pages. The native
+link now retains only `minix_kerninfo`, `kuserinfo` and `kclockinfo` in the
+dedicated, page-aligned section; the remaining kernel objects stay private.
+The native linker bounds this section to one page and rejects global
+user-mapped code. The firmware test inspects every actual kernel link for
+the three exact records and for isolation from the private objects and
+other sections. The i386 and ARM object declarations retain their historical
+section layout.
+
+This is a prerequisite, not a working shared mapping. The existing native
+root admission rejects overlapping physical spans; adding a general alias
+exception would violate its contract. Publication requires a separately
+validated, kernel-owned read-only and non-executable user mapping for the
+dedicated page, with correct ownership, distinct kernel/user address
+handling and no collision with the ELF image or stack. The boot-time
+information fields must be initialized before the address is returned.
+For the native ABI, clock and stack data must reflect the actual kernel
+records, not fixture values. The native mapping, RS initialization and
+full boot remain unqualified until real runtime tests pass.

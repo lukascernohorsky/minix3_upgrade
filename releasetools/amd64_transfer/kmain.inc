@@ -41,5 +41,6 @@ for file in minix/kernel/main.c \
         -mcmodel=kernel -fno-pie -Wformat -Wformat-security -DMINIX_AMD64_VM_BOOT_TEST ${real_vm_entry_define:-} "$file" -o "$out/native/${file##*/}.o"
 done
 ld -m elf_x86_64 -z max-page-size=4096 --gc-sections -T "$arch/kernel.lds" "$out"/native/*.o -o "$esp/kernel"
+sh "$src/check-userinfo-layout.sh" "$esp/kernel"
 . "$src/vm-link.inc"
 . "$src/user.inc"

@@ -17,10 +17,10 @@ SECTIONS {
     .data : { *(.data .data.* .sdata .sdata.*) } :rw
     . = ALIGN(4096);
     usermapped_start = .;
-    .usermapped_glo : { *(.usermapped_glo) } :rw
+    .usermapped_glo : { KEEP(*(.usermapped_glo)) } :rw
     . = ALIGN(4096);
     usermapped_nonglo_start = .;
-    .usermapped : { *(.usermapped) } :rw
+    .usermapped : { KEEP(*(.usermapped)) } :rw
     . = ALIGN(4096);
     usermapped_end = .;
     .bss : { *(.bss .bss.* .sbss .sbss.*) *(COMMON) } :rw
@@ -28,6 +28,8 @@ SECTIONS {
     _end = .;
     _kern_size = _end - _kern_vir_base;
     /DISCARD/ : { *(.comment) *(.eh_frame*) }
+    ASSERT(SIZEOF(.usermapped_glo) == 0, "native usermapped code is not supported")
+    ASSERT(SIZEOF(.usermapped) <= 4096, "native public info exceeds one dedicated page")
     ASSERT(_kern_size <= 0x10000000, "native kernel exceeds loader window")
     ASSERT(SIZEOF(.text) > 0 && SIZEOF(.rodata) > 0 && SIZEOF(.data) + SIZEOF(.bss) > 0, "native kernel requires RX/R/RW segments")
 }
