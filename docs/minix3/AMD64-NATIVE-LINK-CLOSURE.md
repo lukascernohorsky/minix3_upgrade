@@ -585,3 +585,12 @@ fixture is not loaded in this twelve-image test. The applicable real
 loader plan remains a hard gate, with no reserve increase and no change
 to the original fixture configurations' checks. Both local firmware and
 production kernel/service links pass; guest clone proof remains pending.
+
+CI #89 reached the actual VM clone/release diagnostic for all 158 INIT
+pages, then the explicit fork refusal as expected. The job was red
+because the trace matcher treated two equal inventory reports as a
+malformed number. The checker now requires the initial report, the real
+fork request, the second identical inventory, one matching clone/release
+and the subsequent explicit refusal, in that order. The actual CI trace
+and nine rejected parser-only mutations pass locally; these are not
+evidence of a running child. No production code is changed by this fix.

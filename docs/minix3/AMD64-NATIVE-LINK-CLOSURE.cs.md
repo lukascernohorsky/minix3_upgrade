@@ -514,3 +514,12 @@ obrazem má 3073 stránek; tento obraz se v běhu dvanácti skutečných obrazů
 nenahrává. Přísná kontrola platného plánu zůstává, rezerva se nemění a
 kontroly původních testovacích konfigurací zůstávají. Lokální linkování
 firmwaru, jádra a služeb prošlo; běh klonu v guestu se zatím neověřil.
+
+CI #89 získalo skutečný výpis VM o ověření a uvolnění klonu všech 158
+stránek INIT, poté očekávané explicitní odmítnutí fork. Samotné CI bylo
+červené, protože kontrola záznamu považovala dva stejné inventární výpisy
+za neplatné číslo. Nově vyžaduje v pořadí počáteční inventář, skutečný
+požadavek fork, druhý shodný inventář, jediný shodný klon a jeho uvolnění
+a následné explicitní odmítnutí. Skutečný záznam CI a devět odmítaných
+jednotkových mutací prošly lokálně. Neprokazují běžícího potomka a tato
+oprava nemění produkční kód.

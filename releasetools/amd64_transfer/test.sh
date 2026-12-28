@@ -61,6 +61,9 @@ cleanup() {
 trap cleanup EXIT
 arch=minix/kernel/arch/x86_64
 src=releasetools/amd64_transfer
+if [ "${AMD64_TRANSFER_INIT_CLONE_CHECK:-no}" = yes ]; then
+    sh "$src/test_init_clone_trace.sh"
+fi
 esp=$out/esp
 mkdir -p "$esp/EFI/BOOT"
 compile() {
@@ -349,9 +352,7 @@ if [ "$#" -ge 2 ]; then
                                                 boot 512 'NATIVE: REAL INIT REGIONS VERIFIED FORK STILL UNSUPPORTED'
                                                 grep -Eq 'VM: native INIT region inventory verified \([1-9][0-9]* pages, [1-9][0-9]* regions\)' "$out/seen"
                                                 if [ "${AMD64_TRANSFER_INIT_CLONE_CHECK:-no}" = yes ]; then
-                                                    inventory=$(sed -n 's/.*VM: native INIT region inventory verified (\([1-9][0-9]*\) pages, [1-9][0-9]* regions).*/\1/p' "$out/seen")
-                                                    case "$inventory" in ''|*[!0-9]*) exit 1;; esac
-                                                    grep -Fq "VM: native INIT detached fork clone verified and released ($inventory pages)" "$out/seen"
+                                                    awk -f "$src/check_init_clone.awk" "$out/seen"
                                                 fi
                                                 for marker in 'REAL INIT MIB ROOT NODE CREATED' 'REAL INIT MIB ROOT PATH NODE CREATED' 'REAL INIT MIB SECURELEVEL READ OK' 'REAL INIT PM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REQUEST DELIVERED' 'REAL INIT VM FORK UNSUPPORTED REPLY' 'REAL INIT PM FORK UNSUPPORTED REPLY' 'REAL INIT POSTROOT SIGNALS AND CLOSE OK'; do
                                                     grep -Fxq "NATIVE: $marker" "$out/seen"
