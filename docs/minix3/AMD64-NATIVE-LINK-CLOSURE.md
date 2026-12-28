@@ -362,5 +362,18 @@ VFS's actual guard and brk replies were independently confirmed.
 This qualifies the RAM-disk MFS root and console path lookup, not a
 complete native operating-system release, a physical disk install,
 a console open/read/write transaction, subsequent fork/exec, or login.
-The 120-byte experimental IPC profile built and linked locally but
-has not yet passed this guest root test.
+The 120-byte experimental IPC payload (128-byte total message) also
+passed the same native QEMU root qualification in
+[CI #78](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52339189006)
+on commit `efc657b6447db733c4d63616eb2a50d0d2128354`. Both profiles
+therefore have actual root MFS and console-path evidence.
+
+The optional post-root trial (`AMD64_TRANSFER_INIT_POSTROOT_CHECK=yes`,
+with root qualification enabled) continues real INIT rather than
+stopping at ACCESS. It matches actual PM replies for every initial
+signal registration and SIG_SETMASK, and VFS replies for closing
+file descriptors 0, 1 and 2 (OK or EBADF, as INIT closes even unopened
+descriptors). The old root, service and interrupt assertions still apply.
+This next trial does not substitute for console open/read/write,
+fork/exec/wait, a complete installed filesystem or the login milestone;
+its guest result must be verified separately.

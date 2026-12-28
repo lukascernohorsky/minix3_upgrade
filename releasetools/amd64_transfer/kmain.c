@@ -5,6 +5,9 @@
 #include <minix/dmap.h>
 #include <sys/stat.h>
 #include <sys/mman.h>
+#ifdef MINIX_AMD64_REAL_INIT_POSTROOT_CHECK
+#include <sys/signal.h>
+#endif
 #endif
 /* QEMU-only platform and terminal checkpoint for the native kmain path. */
 #include "kernel/kernel.h"
@@ -232,6 +235,18 @@ static int init_entered, init_pending, init_uid_ok, init_pid_ok;
 #ifdef MINIX_AMD64_REAL_ROOTFS_CHECK
 static int root_super_pending=-1, root_super_ok, console_lookup_pending=-1;
 static int console_lookup_ok, console_access_pending, console_access_ok;
+#ifdef MINIX_AMD64_REAL_INIT_POSTROOT_CHECK
+static int init_post_pm_op, init_post_sig, init_post_close_fd=-1;
+static uint64_t init_post_signals;
+static unsigned init_post_closed;
+static int init_post_mask_ok;
+#define POST_SIGBIT(sig) (UINT64_C(1) << (sig))
+static const uint64_t init_required_signals =
+    POST_SIGBIT(SIGABRT)|POST_SIGBIT(SIGUSR1)|POST_SIGBIT(SIGFPE)|
+    POST_SIGBIT(SIGILL)|POST_SIGBIT(SIGSEGV)|POST_SIGBIT(SIGBUS)|
+    POST_SIGBIT(SIGHUP)|POST_SIGBIT(SIGTERM)|POST_SIGBIT(SIGTSTP)|
+    POST_SIGBIT(SIGALRM)|POST_SIGBIT(SIGTTIN)|POST_SIGBIT(SIGTTOU);
+#endif
 static int vfs_vm_op, vfs_guard_pending, vfs_guard_reported;
 static int vfs_active_map, vfs_active_guard, vfs_active_heap;
 static int vfs_brk_ok;
@@ -364,8 +379,20 @@ static void check_boot_heap_checkpoint(void)
                         init_reported=1;
                         direct_print("NATIVE: REAL INIT PID1 ROOT IDENTITY OK\n");
                     }
-                    if (root_super_ok && console_lookup_ok && console_access_ok)
+                    if (root_super_ok && console_lookup_ok && console_access_ok) {
+#ifdef MINIX_AMD64_REAL_INIT_POSTROOT_CHECK
+                        static int root_reported;
+                        if (!root_reported) {
+                            root_reported=1;
+                            direct_print("NATIVE: REAL ROOT MFS AND INIT CONSOLE ACCESS OK\n");
+                        }
+                        if ((init_post_signals & init_required_signals)==init_required_signals &&
+                            init_post_mask_ok && init_post_closed==7)
+                            stop("NATIVE: REAL INIT POSTROOT SIGNALS AND CLOSE OK");
+#else
                         stop("NATIVE: REAL ROOT MFS AND INIT CONSOLE ACCESS OK");
+#endif
+                    }
 #else
                     stop("NATIVE: REAL INIT PID1 ROOT IDENTITY OK");
 #endif
@@ -505,6 +532,49 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
             direct_print("NATIVE: REAL INIT CONSOLE ACCESS REPLY OK\n");
         }
     }
+
+#ifdef MINIX_AMD64_REAL_INIT_POSTROOT_CHECK
+    if (console_access_ok && p==proc_addr(PM_PROC_NR) && m->m_source==INIT_PROC_NR) {
+        init_post_pm_op=0;
+        if (m->m_type==PM_SIGACTION && m->m_lc_pm_sig.act &&
+            m->m_lc_pm_sig.nr>0 && m->m_lc_pm_sig.nr<64) {
+            init_post_pm_op=PM_SIGACTION;
+            init_post_sig=m->m_lc_pm_sig.nr;
+        } else if (m->m_type==PM_SIGPROCMASK &&
+            m->m_lc_pm_sigset.how==SIG_SETMASK)
+            init_post_pm_op=PM_SIGPROCMASK;
+    }
+    if (p==proc_addr(INIT_PROC_NR) && m->m_source==PM_PROC_NR && init_post_pm_op) {
+        if (m->m_type==OK) {
+            if (init_post_pm_op==PM_SIGACTION) {
+                init_post_signals|=POST_SIGBIT(init_post_sig);
+                if ((init_post_signals & init_required_signals)==init_required_signals)
+                    direct_print("NATIVE: REAL INIT SIGNAL HANDLERS REGISTERED\n");
+            } else {
+                init_post_mask_ok=1;
+                direct_print("NATIVE: REAL INIT SIGNAL MASK SET\n");
+            }
+        } else
+            amd64_test_real_init_error(p,"postroot PM reply",init_post_pm_op,m->m_type);
+        init_post_pm_op=0;
+    }
+    if (console_access_ok && p==proc_addr(VFS_PROC_NR) && m->m_source==INIT_PROC_NR) {
+        init_post_close_fd=-1;
+        if (m->m_type==VFS_CLOSE && m->m_lc_vfs_close.fd>=0 &&
+            m->m_lc_vfs_close.fd<=2)
+            init_post_close_fd=m->m_lc_vfs_close.fd;
+    }
+    if (p==proc_addr(INIT_PROC_NR) && m->m_source==VFS_PROC_NR && init_post_close_fd>=0) {
+        /* INIT deliberately closes descriptors even if they were never opened. */
+        if (m->m_type==OK || m->m_type==EBADF) {
+            init_post_closed|=1u<<init_post_close_fd;
+            if (init_post_closed==7)
+                direct_print("NATIVE: REAL INIT STANDARD DESCRIPTORS CLOSED\n");
+        } else
+            amd64_test_real_init_error(p,"postroot VFS reply",VFS_CLOSE,m->m_type);
+        init_post_close_fd=-1;
+    }
+#endif
     /* Locate any VM allocation failure in actual VFS startup, without
      * changing that request or its return value. */
     if (p==proc_addr(VM_PROC_NR) && m->m_source==VFS_PROC_NR &&

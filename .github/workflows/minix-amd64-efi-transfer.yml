@@ -70,6 +70,9 @@ jobs:
                   case "$GITHUB_REF_NAME" in
                     tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-*) export AMD64_TRANSFER_ROOTFS_CHECK=yes;;
                   esac
+                  case "$GITHUB_REF_NAME" in
+                    tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-*) export AMD64_TRANSFER_INIT_POSTROOT_CHECK=yes;;
+                  esac
                   sudo apt-get install -y --no-install-recommends m4
                   X86_INIT_HOST_TOOLS_EXPORT_DIR="$RUNNER_TEMP/init-tools" sh releasetools/test_x86_native_terminal_generators.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk"
                   X86_INIT_GETTY=yes X86_INIT_EXPORT_DIR="$RUNNER_TEMP/real-init" sh releasetools/test_x86_init_link_prefix.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk" 64 "$RUNNER_TEMP/init-tools/nbyacc" "$RUNNER_TEMP/init-tools/nblex"

@@ -292,5 +292,17 @@ RS, anonymní mapování DS/MFS i skutečné odpovědi brk a ochranného
 mmap VFS. Je kvalifikován kořenový MFS z RAM disku a vyhledání
 konzole, nikoliv úplná nativní release, instalace na fyzickém disku,
 otevření/čtení/zápis konzole, následné fork/exec nebo přihlášení.
-Experimentální 120bajtový payload IPC se sestavil a slinkoval lokálně,
-ale tento běhový test kořene zatím neabsolvoval.
+Experimentální 120bajtový payload IPC (128bajtová celková zpráva)
+prošel stejným nativním testem kořene v QEMU také v
+[CI #78](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52339189006)
+na commitu `efc657b6447db733c4d63616eb2a50d0d2128354`. Oba profily
+mají skutečné ověření kořenového MFS a vyhledání konzole.
+
+Volitelný test po připojení kořene (`AMD64_TRANSFER_INIT_POSTROOT_CHECK=yes`,
+s aktivní kvalifikací kořene) pokračuje skutečným INIT místo ukončení
+při ACCESS. Ověřuje odpovědi PM na všechny výchozí registrace signálů
+a SIG_SETMASK a odpovědi VFS při zavření deskriptorů 0, 1 a 2
+(OK nebo EBADF, INIT zavírá i neotevřené deskriptory). Původní kontroly
+kořene, služeb a přerušení zůstávají povinné. Test nenahrazuje ověření
+otevření/čtení/zápisu konzole, fork/exec/wait, kompletní nainstalovaný
+souborový systém ani přihlášení. Výsledek běhu QEMU je nutné ověřit zvlášť.

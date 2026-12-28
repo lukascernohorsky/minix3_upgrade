@@ -24,6 +24,11 @@ if [ "${AMD64_TRANSFER_ROOTFS_CHECK:-no}" = yes ] && [ "$#" -ne 13 ]; then
     echo 'Root file system trial requires all twelve real boot images' >&2
     exit 2
 fi
+if [ "${AMD64_TRANSFER_INIT_POSTROOT_CHECK:-no}" = yes ] &&
+    [ "${AMD64_TRANSFER_ROOTFS_CHECK:-no}" != yes ]; then
+    echo 'Post-root INIT trial requires the root filesystem qualification' >&2
+    exit 2
+fi
 tty_qualification_define=
 if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
     [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ] || {
@@ -237,6 +242,9 @@ if [ "$#" -ge 2 ]; then
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_ENTRY=$service_entry"
         if [ "${AMD64_TRANSFER_ROOTFS_CHECK:-no}" = yes ]; then
             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_ROOTFS_CHECK"
+            if [ "${AMD64_TRANSFER_INIT_POSTROOT_CHECK:-no}" = yes ]; then
+                real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_POSTROOT_CHECK"
+            fi
         fi
     fi
     if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
@@ -303,7 +311,15 @@ if [ "$#" -ge 2 ]; then
                         if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
                             if [ "$#" -eq 13 ]; then
                                 if [ "${AMD64_TRANSFER_ROOTFS_CHECK:-no}" = yes ]; then
-                                    boot 512 'NATIVE: REAL ROOT MFS AND INIT CONSOLE ACCESS OK'
+                                    if [ "${AMD64_TRANSFER_INIT_POSTROOT_CHECK:-no}" = yes ]; then
+                                        boot 512 'NATIVE: REAL INIT POSTROOT SIGNALS AND CLOSE OK'
+                                        grep -Fxq 'NATIVE: REAL ROOT MFS AND INIT CONSOLE ACCESS OK' "$out/seen"
+                                        grep -Fxq 'NATIVE: REAL INIT SIGNAL HANDLERS REGISTERED' "$out/seen"
+                                        grep -Fxq 'NATIVE: REAL INIT SIGNAL MASK SET' "$out/seen"
+                                        grep -Fxq 'NATIVE: REAL INIT STANDARD DESCRIPTORS CLOSED' "$out/seen"
+                                    else
+                                        boot 512 'NATIVE: REAL ROOT MFS AND INIT CONSOLE ACCESS OK'
+                                    fi
                                     grep -Fxq 'NATIVE: REAL INIT PID1 ROOT IDENTITY OK' "$out/seen"
                                     grep -Fxq 'NATIVE: REAL MFS ROOT READSUPER REPLY OK' "$out/seen"
                                     grep -Fxq 'NATIVE: REAL MFS CONSOLE LOOKUP REPLY OK' "$out/seen"
