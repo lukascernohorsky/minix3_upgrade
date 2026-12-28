@@ -275,3 +275,25 @@ and additionally requires the real MFS VM_BRK reply, MFS fresh SEF
 response and actual RS acknowledgement. Its runtime result is still
 required. MEMORY, TTY hardware and full process lifetime remain
 separate prerequisites, and complete login or install is not claimed.
+
+### Serialized own IPC reset during boot
+
+Firmware CI [#64](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52310305354)
+verified the actual MFS allocation and completed SEF response and RS
+acknowledgement alongside PM/VFS. MEMORY still failed the common
+own-IPC reset used by chardriver startup. The old bootstrap dispatcher
+did not have the lifetime of the registered async tables needed by the
+common cancellation routine.
+
+The bounded native adapter now preflights the live privilege records
+and all known pending, registered async tables for an admitted system
+service's reset of its own IPC references. It retains only those
+validated table records during the serialized common handler and clears
+the temporary scope immediately afterward. Common call masks, per-entry
+cancel semantics and the existing owned-root copy checks remain
+authoritative. No arbitrary peer copy or generic state-control request
+is enabled. Both native kernel links and the extended firmware test
+build pass for both IPC payloads. Runtime proof must include MEMORY's
+actual reset return, its fresh initialization response and RS
+acknowledgement, while preserving the previous PM/VFS/MFS checkpoints.
+TTY's hardware and general VM/IPC lifecycle remain unqualified.

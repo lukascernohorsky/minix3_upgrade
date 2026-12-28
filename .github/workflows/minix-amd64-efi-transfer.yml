@@ -44,6 +44,11 @@ jobs:
               ;;
           esac
           case "$GITHUB_REF_NAME" in
+            tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-*)
+              export AMD64_TRANSFER_MEMORY_RESET_CHECK=yes
+              ;;
+          esac
+          case "$GITHUB_REF_NAME" in
             tests/amd64-efi-transfer-real-vm-*|tests/amd64-efi-transfer-real-rs-*)
               X86_VM_BOOT_EXPORT_DIR="$RUNNER_TEMP/real-vm" sh releasetools/test_amd64_vm_production_support_link.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk" --minc-partial-host
               case "$GITHUB_REF_NAME" in

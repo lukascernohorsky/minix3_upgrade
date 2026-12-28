@@ -11,6 +11,11 @@ if [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" = yes ] && [ "$#" -ne 12 ]; then
     echo 'MFS heap check needs the eleven-real-image initialization trial' >&2
     exit 2
 fi
+if [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ] &&
+    [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" != yes ]; then
+    echo 'MEMORY reset check requires the MFS heap qualification' >&2
+    exit 2
+fi
 sdk=$(cd "$1/ELF64" && pwd)
 out=$(mktemp -d)
 pid=
@@ -212,6 +217,9 @@ if [ "$#" -ge 2 ]; then
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_CHECK"
         if [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" = yes ]; then
             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_BOOT_HEAP_CHECK"
+            if [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ]; then
+                real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_MEMORY_RESET_CHECK"
+            fi
         fi
     fi
     . "$src/kmain.inc"
@@ -251,7 +259,15 @@ if [ "$#" -ge 2 ]; then
         if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
             if [ "${AMD64_TRANSFER_INIT_CHECK:-no}" = yes ]; then
                 if [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" = yes ]; then
-                    boot 512 'NATIVE: REAL PM VFS AND MFS INIT OK'
+                    if [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ]; then
+                        boot 512 'NATIVE: REAL PM VFS MFS MEMORY INIT OK'
+                        grep -Fxq 'NATIVE: REAL PM VFS AND MFS INIT OK' "$out/seen"
+                        grep -Fxq 'NATIVE: REAL MEMORY OWN IPC RESET OK' "$out/seen"
+                        grep -Fxq 'NATIVE: REAL MEMORY FRESH INIT RESPONSE OK' "$out/seen"
+                        grep -Fxq 'NATIVE: REAL MEMORY RS INIT ACK DELIVERED' "$out/seen"
+                    else
+                        boot 512 'NATIVE: REAL PM VFS AND MFS INIT OK'
+                    fi
                     grep -Fxq 'NATIVE: REAL PM VFS BOOT TABLE SYNC OK' "$out/seen"
                     grep -Fxq 'NATIVE: REAL MFS VM BRK REPLY OK' "$out/seen"
                     grep -Fxq 'NATIVE: REAL MFS FRESH INIT RESPONSE OK' "$out/seen"

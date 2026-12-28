@@ -210,10 +210,29 @@ static uint64_t pm_table;
 static int pm_table_end, pm_table_ack;
 #ifdef MINIX_AMD64_REAL_BOOT_HEAP_CHECK
 static int mfs_brk_pending, mfs_brk_ok, mfs_init_ok, mfs_ack;
+#ifdef MINIX_AMD64_REAL_MEMORY_RESET_CHECK
+static int memory_reset_ok, memory_init_ok, memory_ack;
+void amd64_test_memory_reset(void)
+{
+    memory_reset_ok=1;
+    direct_print("NATIVE: REAL MEMORY OWN IPC RESET OK\n");
+}
+#endif
 static void check_boot_heap_checkpoint(void)
 {
-    if (pm_table_ack && mfs_brk_ok && mfs_init_ok && mfs_ack)
+    if (pm_table_ack && mfs_brk_ok && mfs_init_ok && mfs_ack) {
+#ifdef MINIX_AMD64_REAL_MEMORY_RESET_CHECK
+        static int filesystem_reported;
+        if (!filesystem_reported) {
+            filesystem_reported=1;
+            direct_print("NATIVE: REAL PM VFS AND MFS INIT OK\n");
+        }
+        if (memory_reset_ok && memory_init_ok && memory_ack)
+            stop("NATIVE: REAL PM VFS MFS MEMORY INIT OK");
+#else
         stop("NATIVE: REAL PM VFS AND MFS INIT OK");
+#endif
+    }
 }
 #endif
 
@@ -258,6 +277,19 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         direct_print("NATIVE: REAL MFS RS INIT ACK DELIVERED\n");
         check_boot_heap_checkpoint();
     }
+#ifdef MINIX_AMD64_REAL_MEMORY_RESET_CHECK
+    if (p==proc_addr(RS_PROC_NR) && m->m_source==MEM_PROC_NR &&
+        m->m_type==RS_INIT && m->m_rs_init.result==OK) {
+        memory_init_ok=1;
+        direct_print("NATIVE: REAL MEMORY FRESH INIT RESPONSE OK\n");
+    }
+    if (p==proc_addr(MEM_PROC_NR) && m->m_source==RS_PROC_NR &&
+        memory_init_ok && m->m_type==OK) {
+        memory_ack=1;
+        direct_print("NATIVE: REAL MEMORY RS INIT ACK DELIVERED\n");
+        check_boot_heap_checkpoint();
+    }
+#endif
 #endif
     if (p==proc_addr(VFS_PROC_NR) && m->m_source==PM_PROC_NR &&
         m->m_type==VFS_PM_INIT) {

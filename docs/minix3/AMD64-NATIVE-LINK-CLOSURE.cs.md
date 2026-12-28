@@ -210,3 +210,23 @@ runtime scénář kromě PM/VFS vyžaduje skutečnou odpověď VM_BRK službě M
 její úspěšnou čerstvou SEF inicializaci a potvrzení RS. Úspěch tohoto
 běhu je nutné ověřit; plný boot, MEMORY, hardware TTY a kompletní
 životní cyklus procesů zatím nejsou kvalifikovány.
+
+### Serializované vyčištění vlastních odkazů IPC při bootu
+
+Firmware CI [#64](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52310305354)
+ověřilo skutečnou alokaci MFS, její SEF odpověď a potvrzení RS současně
+s PM/VFS. MEMORY stále selhávala při vlastním IPC resetu použitém
+startem chardriver. Původní nativní dispatcher neuchovával po potřebnou
+dobu registrované asynchronní tabulky pro společnou funkci zrušení.
+
+Nativní adaptér předem ověří živé záznamy oprávnění a známé čekající
+registrované asynchronní tabulky při resetu vlastních IPC odkazů
+přijaté systémové služby. Uchová pouze ověřené záznamy po dobu
+serializovaného společného handleru a poté dočasný rozsah zruší.
+Původní masky volání, pravidla rušení jednotlivých zpráv a ověření
+vlastnictví adresních prostorů nadále platí. Neumožňuje libovolné
+kopírování mezi procesy ani obecné stavové požadavky. Oba nativní
+kernely i rozšířený firmware test se sestavily pro oba IPC profily.
+Runtime ověření vyžaduje skutečný úspěšný reset MEMORY, její čerstvou
+SEF odpověď a potvrzení RS při zachování PM/VFS/MFS. Hardware TTY a
+obecný životní cyklus VM/IPC zatím nejsou kvalifikovány.

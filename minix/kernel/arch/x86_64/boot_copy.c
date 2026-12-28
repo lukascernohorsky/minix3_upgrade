@@ -174,6 +174,16 @@ static int grant_access;
 static vir_bytes boot_senda_table;
 static size_t boot_senda_count;
 static vir_bytes boot_ipc_msg;
+/* One synchronous own-IPC reset on the serialized native boot CPU.
+ * The legacy cancel_async clears its registration before scanning;
+ * retain only the prevalidated registered tables for this call. */
+static struct proc *boot_cancel_destination;
+static struct {
+    struct proc *owner;
+    endpoint_t endpoint;
+    vir_bytes table;
+    size_t count;
+} boot_cancel[NR_SYS_PROCS];
 
 static int
 entry_in_table(vir_bytes address, size_t bytes, vir_bytes base,
@@ -185,8 +195,69 @@ entry_in_table(vir_bytes address, size_t bytes, vir_bytes base,
 }
 
 static int
+preflight_own_ipc_reset(struct proc *p, const message *m)
+{
+    if (m->m_lsys_krn_sys_statectl.address ||
+        m->m_lsys_krn_sys_statectl.length ||
+        p->p_nr<0 || p->p_nr>=NR_BOOT_MODULES ||
+        p==proc_addr(INIT_PROC_NR) || !amd64_boot_copy_ready(p) ||
+        !(priv(p)->s_flags&SYS_PROC) || priv(p)->s_proc_nr!=p->p_nr)
+        return EPERM;
+    /* Common clear_ipc_refs visits all live slots. Verify every
+     * privilege bitmap it will touch before allowing any mutation. */
+    for (struct proc *q=BEG_PROC_ADDR;q<END_PROC_ADDR;q++) {
+        if (isemptyp(q)) continue;
+        if (!priv(q) || (unsigned)priv(q)->s_id>=NR_SYS_PROCS) return EBUSY;
+    }
+    size_t total=0;
+    for (unsigned id=0;id<NR_SYS_PROCS;id++) {
+        if (!get_sys_bit(priv(p)->s_asyn_pending,id)) continue;
+        struct priv *sp=priv_addr(id);
+        if (!sp || !isokprocn(sp->s_proc_nr)) return EBUSY;
+        struct proc *src=proc_addr(sp->s_proc_nr);
+        if (isemptyp(src) || priv(src)!=sp || (unsigned)sp->s_id!=id ||
+            !(sp->s_flags&SYS_PROC)) return EBUSY;
+        size_t count=sp->s_asynsize;
+        if (!count) continue; /* common handler consumes stale bit */
+        if (!amd64_boot_copy_ready(src) ||
+            sp->s_asynendpoint!=src->p_endpoint ||
+            count>16*(NR_TASKS+NR_PROCS) ||
+            count>(BOOT_COPY_MAX-total)/sizeof(asynmsg_t))
+            return EBUSY;
+        size_t bytes=count*sizeof(asynmsg_t);
+        vir_bytes base=sp->s_asyntab;
+        if (check_range(src,base,bytes,1)!=OK) return EFAULT;
+        /* Verify that the actual read path works for every registered
+         * entry before cancel_async can clear any queue metadata. */
+        for (size_t i=0;i<count;i++) {
+            asynmsg_t entry;
+            if (copy_vm(src,base+i*sizeof(entry),&entry,sizeof(entry),0)!=OK)
+                return EFAULT;
+        }
+        boot_cancel[id].owner=src;
+        boot_cancel[id].endpoint=src->p_endpoint;
+        boot_cancel[id].table=base;
+        boot_cancel[id].count=count;
+        total+=bytes;
+    }
+    boot_cancel_destination=p;
+    return OK;
+}
+
+static int
 async_entry(struct proc *owner, vir_bytes address, size_t n)
 {
+    if (boot_cancel_destination &&
+        boot_cancel_destination==get_cpulocal_var(proc_ptr) && owner && priv(owner)) {
+        unsigned id=priv(owner)->s_id;
+        /* Scope remains valid when cancel_async temporarily clears
+         * s_asyntab/s_asynsize. Endpoint and ownership never change. */
+        if (id<NR_SYS_PROCS && boot_cancel[id].owner==owner &&
+            boot_cancel[id].endpoint==owner->p_endpoint &&
+            priv(owner)->s_asynendpoint==owner->p_endpoint)
+            return entry_in_table(address,n,boot_cancel[id].table,
+                boot_cancel[id].count,sizeof(asynmsg_t));
+    }
     if (boot_ipc_op==SENDA && owner==get_cpulocal_var(proc_ptr))
         return entry_in_table(address,n,boot_senda_table,boot_senda_count,
             sizeof(asynmsg_t));
@@ -629,6 +700,8 @@ boot_service_request_allowed(struct proc *p, const message *m)
         return m->m_lsys_krn_sys_memset.process==SELF ||
             m->m_lsys_krn_sys_memset.process==p->p_endpoint ? OK : EPERM;
     case SYS_STATECTL:
+        if (m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_REFS)
+            return preflight_own_ipc_reset(p,m);
         return m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_FILTERS &&
             !m->m_lsys_krn_sys_statectl.address &&
             !m->m_lsys_krn_sys_statectl.length ? OK : ENOTSUP;
@@ -756,6 +829,8 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         boot_rs_priv_input=0;
         boot_diag_input=0;
         boot_diag_length=0;
+        boot_cancel_destination=NULL;
+        memset(boot_cancel,0,sizeof(boot_cancel));
         grant_owner=NULL;
         grant_entry=0;
         grant_bytes=0;
@@ -790,6 +865,14 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
             panic("native init reply copy");
         if (init_reply.m_source==SYSTEM)
             amd64_test_real_init_error(p,"KCALL",request.m_type,init_reply.m_type);
+#ifdef MINIX_AMD64_REAL_MEMORY_RESET_CHECK
+        if (p==proc_addr(MEM_PROC_NR) && request.m_type==SYS_STATECTL &&
+            request.m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_REFS &&
+            init_reply.m_source==SYSTEM && init_reply.m_type==OK) {
+            extern void amd64_test_memory_reset(void);
+            amd64_test_memory_reset();
+        }
+#endif
 #endif
         grant_owner=NULL;
         grant_entry=0;
@@ -798,6 +881,8 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         boot_rs_priv_input=0;
         boot_diag_input=0;
         boot_diag_length=0;
+        boot_cancel_destination=NULL;
+        memset(boot_cancel,0,sizeof(boot_cancel));
         f->retreg=0;
 #ifdef MINIX_AMD64_REAL_SEF_CHECK
         if (p==vm && request.m_type==SYS_SAFECOPYFROM &&
