@@ -26,6 +26,23 @@ static __dead void stop(const char *msg)
 
 void panic(const char *msg, ...)
 {
+#ifdef MINIX_AMD64_REAL_PM_SYNC_CHECK
+    if (strlen(msg)==sizeof("CPU exception")-1 &&
+        !memcmp(msg,"CPU exception",sizeof("CPU exception")-1)) {
+        /* Only the known boot slot number, not arbitrary pointers or
+         * process memory. The QEMU exception trace supplies the vector. */
+        const struct proc *current=get_cpulocal_var(proc_ptr);
+        for (unsigned i=0;i<NR_BOOT_MODULES;++i) {
+            if (current==proc_addr(i)) {
+                direct_print("\nNATIVE: FAULT BOOT SLOT 0x");
+                direct_print_char("0123456789abcdef"[(i>>4)&15]);
+                direct_print_char("0123456789abcdef"[i&15]);
+                direct_print("\n");
+                break;
+            }
+        }
+    }
+#endif
     direct_print("\nNATIVE: PANIC ");
     stop(msg);
 }
