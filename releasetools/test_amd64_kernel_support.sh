@@ -36,7 +36,7 @@ makequery()
 # select the sources in the production fragment, exactly once per object.
 makequery x86_64 amd64 "$payload" "$work/obj" -V '${AMD64_SUPPORT_SRCS}' > "$work/sources"
 makequery x86_64 amd64 "$payload" "$work/obj" -V '${OBJS}' > "$work/objects"
-for object in debug.o native_helpers.o native_stacktrace.o; do
+for object in debug.o native_helpers.o native_stacktrace.o native_reset.o; do
     awk -v o="$object" '{for(i=1;i<=NF;i++) if($i==o) count++} END{exit count!=1}' "$work/objects"
 done
 makequery i386 i386 56 "$work/i386" -V '${AMD64_SUPPORT_SRCS}' > "$work/legacy-sources"

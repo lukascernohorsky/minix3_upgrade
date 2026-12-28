@@ -55,7 +55,6 @@ int amd64_boot_switch_copy(struct proc *, int);
 int amd64_boot_kernel_active(void);
 int amd64_boot_root_ready(struct proc *);
 int amd64_boot_copy_ready(struct proc *);
-int amd64_pit_calibrate_tsc(uint64_t *);
 void amd64_native_charge_cycles(struct proc *, uint64_t);
 void amd64_native_save_context(struct proc *);
 void amd64_native_restore_context(struct proc *);
