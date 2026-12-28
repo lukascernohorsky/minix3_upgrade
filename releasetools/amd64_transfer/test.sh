@@ -46,24 +46,40 @@ ld -mi386pep --subsystem 10 --entry efi_main --enable-reloc-section --no-insert-
 # Initial probe boots exercise allocation only. The kmain case replaces vm.
 for name in ds rs pm sched vfs memory tty mib vm pfs mfs init; do cp "$esp/kernel" "$esp/$name"; done
 boot() {
-    : > "$out/$1.log"
+    ram=$1
+    marker=$2
+    : > "$out/$ram.log"
     cp /usr/share/OVMF/OVMF_VARS_4M.fd "$out/vars.fd"
-    qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m "$1" -smp 1 -no-reboot \
-        -display none -net none -monitor none -serial "file:$out/$1.log" \
+    # Diagnostics are limited to the opt-in actual PM/VFS guest run.
+    # Record the emulator's exception vector and instruction pointer;
+    # normal passing boots and negative fixtures retain their old output.
+    shift 2
+    if [ "$marker" = 'NATIVE: REAL PM VFS BOOT SYNCHRONIZATION OK' ]; then
+        set -- -d int -D "$out/exception.trace"
+    fi
+    qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m "$ram" -smp 1 -no-reboot \
+        -display none -net none -monitor none -serial "file:$out/$ram.log" \
         -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
-        -drive "if=pflash,format=raw,file=$out/vars.fd" -drive "file=fat:rw:$esp,format=raw" &
+        -drive "if=pflash,format=raw,file=$out/vars.fd" -drive "file=fat:rw:$esp,format=raw" "$@" &
     pid=$!
     for i in $(seq 1 32); do
-        if grep -Fq "$2" "$out/$1.log" 2>/dev/null || grep -Eq "ABORT BEFORE EXIT|NATIVE: PANIC" "$out/$1.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
+        if grep -Fq "$marker" "$out/$ram.log" 2>/dev/null || grep -Eq "ABORT BEFORE EXIT|NATIVE: PANIC" "$out/$ram.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
         sleep 1
     done
     kill "$pid" 2>/dev/null || :
     wait "$pid" || :
     pid=
-    tr -d '\r' < "$out/$1.log" | grep 'NATIVE:' > "$out/seen" || tail -c 1200 "$out/$1.log"
+    tr -d '\r' < "$out/$ram.log" | grep 'NATIVE:' > "$out/seen" || tail -c 1200 "$out/$ram.log"
     cat "$out/seen"
-    grep -Fxq "$2" "$out/seen"
-    if [ "$2" != "NATIVE: ABORT BEFORE EXIT" ]; then
+    if ! grep -Fxq "$marker" "$out/seen"; then
+        if [ "$marker" = 'NATIVE: REAL PM VFS BOOT SYNCHRONIZATION OK' ] &&
+            [ -s "$out/exception.trace" ]; then
+            echo 'NATIVE: QEMU LAST EXCEPTION VECTORS'
+            grep -E 'check_exception|v=[0-9a-fA-F]+ .*IP=' "$out/exception.trace" | tail -n 16 || :
+        fi
+        return 1
+    fi
+    if [ "$marker" != "NATIVE: ABORT BEFORE EXIT" ]; then
         test "$(grep -Fxc "NATIVE: HIGH HALF ENTRY" "$out/seen")" = 1
         test "$(grep -Fxc "NATIVE: ROOT READY" "$out/seen")" = 1
         if grep -q "ABORT BEFORE EXIT" "$out/seen"; then exit 1; fi
