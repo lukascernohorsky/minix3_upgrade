@@ -176,7 +176,7 @@ main(void)
     CHECK(amd64_kernel_snapshot_user(&full,snapshot_seen,sizeof(snapshot_seen),
         snapshot,__arraycount(snapshot),&snapshot_count)==OK &&
         snapshot_count==boot.next_payload+1);
-    CHECK(snapshot[snapshot_count-1].va==STOP &&
+    CHECK(snapshot[snapshot_count-1].va==STOP+P &&
         snapshot[snapshot_count-1].phys==PUBLIC_PHYS &&
         snapshot[snapshot_count-1].prot==AMD64_ROOT_USER);
     for (size_t i=0;i<snapshot_count;++i) {
@@ -198,9 +198,10 @@ main(void)
         old.phys==supervisor[1].phys && old.prot==VM_PT64_WRITE);
     CHECK(vm_lookup(&target,KTEXT,&phys,&entry)==EFAULT &&
         vm_pt64_lookup(&workspace.arena.pt.pt_tree,(uintptr_t)reserve[0],&old)==VM_PT64_MISSING);
-    CHECK(vm_lookup(&target,STOP,&phys,&entry)==OK && phys==PUBLIC_PHYS &&
+    CHECK(vm_lookup(&target,STOP+P,&phys,&entry)==OK && phys==PUBLIC_PHYS &&
         (entry&AMD64_BOOTSTRAP_PTE_NX) && !(entry&AMD64_BOOTSTRAP_PTE_WRITE));
-    CHECK(vm_lookup(&target,STOP+P,&phys,&entry)==EFAULT);
+    CHECK(vm_lookup(&target,STOP,&phys,&entry)==EFAULT &&
+        vm_lookup(&target,STOP+2*P,&phys,&entry)==EFAULT);
     CHECK(vm_lookup(&target,UTEXT,&phys,&entry)==OK && phys==NEW_BASE+TABLES*P &&
         !(entry&AMD64_BOOTSTRAP_PTE_NX));
     CHECK(reserve[TABLES][0]==0x5a && reserve[TABLES][32]==0);
@@ -237,11 +238,11 @@ main(void)
     CHECK(amd64_kernel_boot_prepare_vm(&target)==EBUSY);
     CHECK(target.p_rts_flags==(RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_PROC_STOP));
     CHECK(amd64_kernel_boot_prepare_vm(&target)==OK && target.p_rts_flags==RTS_PROC_STOP);
-    CHECK(minix_kerninfo_user==STOP+((uintptr_t)&minix_kerninfo-supervisor[2].va));
+    CHECK(minix_kerninfo_user==STOP+P+((uintptr_t)&minix_kerninfo-supervisor[2].va));
     CHECK(minix_kerninfo.kerninfo_magic==KERNINFO_MAGIC &&
         minix_kerninfo.ki_flags==MINIX_KIF_USERINFO &&
-        minix_kerninfo.kuserinfo==(void *)(STOP+((uintptr_t)&kuserinfo-supervisor[2].va)) &&
-        minix_kerninfo.kclockinfo==(void *)(STOP+((uintptr_t)&kclockinfo-supervisor[2].va)) &&
+        minix_kerninfo.kuserinfo==(void *)(STOP+P+((uintptr_t)&kuserinfo-supervisor[2].va)) &&
+        minix_kerninfo.kclockinfo==(void *)(STOP+P+((uintptr_t)&kclockinfo-supervisor[2].va)) &&
         kuserinfo.kui_user_sp==STOP && kuserinfo.kui_size==sizeof(kuserinfo) &&
         !minix_kerninfo.kinfo && !minix_kerninfo.machine && !minix_kerninfo.kmessages &&
         !minix_kerninfo.loadinfo && !minix_kerninfo.minix_ipcvecs && !minix_kerninfo.arm_frclock);

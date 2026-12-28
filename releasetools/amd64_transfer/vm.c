@@ -9,6 +9,7 @@
 #include "pt64_vm_boot_image.h"
 
 extern void __minix_init(void);
+extern struct minix_kerninfo *_minix_kerninfo;
 
 int vm_check(void)
 {
@@ -21,7 +22,17 @@ int vm_check(void)
         return 1;
     vm_init_boot_tables();
     __minix_init();
+    /* Execute the real libc retrieval from CPL3, then read the live
+     * kernel clock directly across two PIT ticks. */
+    if (!_minix_kerninfo || _minix_kerninfo->kerninfo_magic!=KERNINFO_MAGIC ||
+        _minix_kerninfo->ki_flags!=MINIX_KIF_USERINFO ||
+        !_minix_kerninfo->kuserinfo || !_minix_kerninfo->kclockinfo ||
+        _minix_kerninfo->kuserinfo->kui_user_sp!=kernel_boot_info.user_sp ||
+        (vir_bytes)_minix_kerninfo<kernel_boot_info.user_end+4096 ||
+        (vir_bytes)_minix_kerninfo>=kernel_boot_info.user_end+8192)
+        return 28;
     clock_t start,now,user;
+    const clock_t public_start=_minix_kerninfo->kclockinfo->uptime;
     if (sys_times(SELF,NULL,NULL,&start,NULL)!=OK) return 23;
     for (unsigned attempt=0;;attempt++) {
         if (attempt==100000 || sys_times(SELF,&user,NULL,&now,NULL)!=OK)
@@ -29,6 +40,9 @@ int vm_check(void)
         if (now-start>=2 && user>=2) break;
         for (unsigned j=0;j<64;j++) __asm__ volatile ("pause");
     }
+    if (_minix_kerninfo->kclockinfo->uptime-public_start<2 ||
+        sys_getinfo(GET_HZ,(void *)_minix_kerninfo,0,NULL,0)!=EFAULT)
+        return 29;
     message probe={0};
     if (ipc_sendnb(RS_PROC_NR,&probe)!=ENOTREADY ||
         ipc_sendnb(ANY,&probe)!=EINVAL) return 10;

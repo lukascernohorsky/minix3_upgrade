@@ -144,14 +144,15 @@ public_page(const struct amd64_boot_vm *b, const kinfo_t *info,
         !public_object(va,&kuserinfo,sizeof(kuserinfo)) ||
         !public_object(va,&kclockinfo,sizeof(kclockinfo)) ||
         !info->user_end || (info->user_end&(PAGE-1)) ||
-        info->user_end>AMD64_BOOTSTRAP_LOW_END-PAGE)
+        info->user_end>AMD64_BOOTSTRAP_LOW_END-2*PAGE)
         return EINVAL;
+    /* Preserve the unmapped page at the exclusive stack/user limit. */
     for (size_t i=0;i<b->supervisor_count;++i) {
         const struct amd64_kernel_root_span *s=&b->supervisor[i];
         if (s->prot==AMD64_ROOT_WRITE && va>=s->va &&
             va-s->va<s->bytes && PAGE<=s->bytes-(va-s->va)) {
             *out=(struct amd64_kernel_public_page){
-                va,s->phys+(va-s->va),info->user_end};
+                va,s->phys+(va-s->va),info->user_end+PAGE};
             return OK;
         }
     }
@@ -703,8 +704,9 @@ amd64_boot_switch_peer(struct proc *p, int enter)
     struct proc *current=get_cpulocal_var(proc_ptr);
     if (!prepared || !current || !p || p==current ||
         (enter!=0 && enter!=1) ||
-        (current!=proc_addr(VM_PROC_NR) && current!=proc_addr(RS_PROC_NR)) ||
-        (p!=proc_addr(VM_PROC_NR) && p!=proc_addr(RS_PROC_NR)) ||
+        (current!=initial_vm &&
+         (current->p_nr!=RS_PROC_NR || !service_matches(current))) ||
+        (p->p_nr!=VM_PROC_NR && p->p_nr!=RS_PROC_NR) ||
         !proc_ptr_ok(p) || !priv(p) || isemptyp(p) ||
         (p->p_rts_flags&(RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_NO_PRIV|RTS_NO_ENDPOINT)))
         return EINVAL;

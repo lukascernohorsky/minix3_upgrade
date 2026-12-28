@@ -4,6 +4,7 @@
 #include "kernel/clock.h"
 #include "native_boot_vm.h"
 #include "native_user_return.h"
+#include "bootstrap_paging.h"
 extern struct proc *amd64_boot_pick(void);
 #include "direct_utils.h"
 #include <string.h>
@@ -75,6 +76,24 @@ void amd64_test_tables(uint64_t initial)
 
 static vir_bytes vm_initial_sp;
 
+/* Inspect every admitted root, including the guard page and the public
+ * page's effective protections. Do not equate root admission with boot. */
+static void
+check_public_root(struct proc *p)
+{
+    phys_bytes actual, reference;
+    uint64_t leaf;
+    vir_bytes va=kinfo.user_end+AMD64_BOOTSTRAP_PAGE_SIZE;
+    if (minix_kerninfo_user<va ||
+        minix_kerninfo_user-va>=AMD64_BOOTSTRAP_PAGE_SIZE ||
+        vm_lookup(proc_addr(VM_PROC_NR),va,&reference,NULL)!=OK ||
+        vm_lookup(p,va,&actual,&leaf)!=OK || actual!=reference ||
+        (leaf&AMD64_BOOTSTRAP_PTE_WRITE) || !(leaf&AMD64_BOOTSTRAP_PTE_NX) ||
+        vm_lookup(p,kinfo.user_end,&actual,NULL)==OK ||
+        vm_lookup(p,va+AMD64_BOOTSTRAP_PAGE_SIZE,&actual,NULL)==OK)
+        panic("public kernel page or guard mapping");
+}
+
 void test_trap(uint64_t cookie, const uint64_t *frame)
 {
     struct proc *p=proc_addr(VM_PROC_NR);
@@ -108,6 +127,7 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
             (q->p_rts_flags&(RTS_VMINHIBIT|RTS_BOOTINHIBIT)) ||
             (q!=p && q!=rs && !RTS_ISSET(q,RTS_NO_PRIV|RTS_NO_QUANTUM)))
             panic("boot service state");
+        check_public_root(q);
         for (int j=0;j<i;j++)
             if (proc_addr(j)->p_seg.p_cr3==q->p_seg.p_cr3)
                 panic("shared boot root");
@@ -278,6 +298,7 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
         for (int j=0;j<i;++j)
             if (proc_addr(j)->p_seg.p_cr3==q->p_seg.p_cr3)
                 panic("shared real VM boot root");
+        check_public_root(q);
     }
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
     if (!admitted) {
@@ -335,6 +356,7 @@ void amd64_test_vm_ready(void)
         vm_lookup(p,p->p_reg.bx,&pa,NULL)!=OK ||
         vm_lookup(p,kinfo.user_sp,&pa,NULL)==OK)
         panic("VM process or mappings");
+    check_public_root(p);
     direct_print("NATIVE: KMAIN VM READY\n");
     direct_print("NATIVE: FIRST RUNNABLE VM SELECTED\n");
     /* Arm IRQ0 before the first IRET enables interrupts. */
