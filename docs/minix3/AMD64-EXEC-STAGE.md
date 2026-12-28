@@ -96,3 +96,29 @@ The host checks execute the real pure AMD64 helper and the renamed real
 allocator with five failed/invalid queries; no target system calls are
 simulated as successful. The next actual runcom CI must establish whether
 this is sufficient to proceed to startup script reads.
+
+## Private anonymous memory for the admitted static user image
+
+[CI #102](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52395269587)
+verified the page helper and allocator regression, and the actual shell
+advanced to VFS_READLINK and VFS_WRITE. It did not open /etc/rc and later
+aborted. The sealed VM root previously exposed eager anonymous mmap only
+to the original boot-service slots; ordinary user mmap was not supported.
+
+This candidate admits ordinary anonymous private RW/NX page allocation
+for the exact already-admitted native exec root, after normal exec
+completion. VM uses its standard anonymous region allocator, the recorded
+current endpoint/root and a separate bounded user arena. Kernel mapping
+and retirement preserve the existing trusted VM caller, blocked-target,
+frame ownership and root checks, with no change to the original
+boot-service permission or other-system-call rules. Fixed, file-backed,
+shared and third-party mappings remain unsupported in this initial
+native user-root path. The retired old image remains quarantined.
+This is not a general dynamic-root lifetime implementation.
+
+The runcom trial now records a bounded sequence of the actual shell's
+VM and PM request/result codes and verifies the user/write/NX mapping
+of each returned page before accepting an anonymous mmap checkpoint.
+No addresses or file contents are logged. The existing actual read
+checkpoint must still succeed, independently; a successful mmap alone
+does not establish shell script execution, login, or full release.

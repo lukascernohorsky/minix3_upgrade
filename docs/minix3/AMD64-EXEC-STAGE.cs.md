@@ -82,3 +82,28 @@ errno i výstupní ukazatel. Oprávnění MIB a ostatní sysctl se nemění.
 Hostitelská zkouška spouští skutečnou čistou funkci AMD64 a přejmenovaný
 skutečný alokátor s pěti neplatnými výsledky; nepředstírá úspěch cílových
 systémových volání. Teprve nový běh runcom CI ověří čtení skriptu.
+
+## Soukromá anonymní paměť nativního uživatelského obrazu
+
+[CI #102](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52395269587)
+ověřilo opravu velikosti stránky a alokátoru. Skutečný shell postoupil
+k VFS_READLINK a VFS_WRITE, ale neotevřel /etc/rc a následně skončil chybou.
+Dosavadní uzavřený kořen VM umožňoval okamžité anonymní mmap jen původním
+systémovým službám, nikoli běžnému uživatelskému procesu.
+
+Kandidát doplňuje běžné soukromé anonymní stránky RW/NX pro přesný již
+přijatý uživatelský obraz po normálním dokončení exec. VM využívá svůj
+standardní alokátor anonymních regionů, evidovanou identitu procesu a
+jeho kořene a samostatnou omezenou oblast. Jádro při mapování i uvolnění
+zachovává ověření důvěryhodné služby VM, blokovaného cíle, vlastnictví
+stránek i kořene; oprávnění původních systémových služeb ani dalších
+volání se nemění. Pevná, souborová, sdílená a cizí mapování nejsou
+v této etapě podporována. Starý obraz zůstává v karanténě; obecný
+životní cyklus dynamických kořenů ještě není dokončen.
+
+Zkouška runcom nově zaznamená omezený počet skutečných kódů požadavků a
+odpovědí VM a PM procesu shellu. Před potvrzením úspěchu mmap ověří
+uživatelské, zapisovatelné a nespustitelné mapování každé vrácené stránky.
+Adresy ani obsah souborů nezaznamenává. Pořád musí projít i skutečná
+kontrola čtení startovacího skriptu; samotné mmap neprokazuje přihlášení
+nebo úplnou distribuci.

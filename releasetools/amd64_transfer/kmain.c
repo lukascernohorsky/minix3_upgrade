@@ -263,6 +263,9 @@ static int runcom_open_pending, runcom_dup_pending, runcom_fd=-1, runcom_read_ok
 static size_t runcom_read_requested;
 static int shell_vfs_op=-1;
 static unsigned shell_vfs_reports;
+static int shell_vm_op=-1,shell_pm_op=-1,shell_anon_ok;
+static unsigned shell_vm_reports,shell_pm_reports;
+static size_t shell_anon_pages;
 #endif
 #endif
 #endif
@@ -437,7 +440,7 @@ static void check_boot_heap_checkpoint(void)
                                 if (init_exec_done)
 #ifdef MINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
-                                    { if (runcom_read_ok) stop("NATIVE: REAL SHELL RUNCOM READ OK"); }
+                                    { if (shell_anon_ok && runcom_read_ok) stop("NATIVE: REAL SHELL RUNCOM READ OK"); }
 #else
                                     stop("NATIVE: REAL INIT CHILD SHELL STARTED");
 #endif
@@ -809,6 +812,80 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         direct_print("NATIVE: REAL CHILD VFS EXEC REPLY OK\n");
     }
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+    /* Observe real ordinary PM/VM calls by the admitted shell only.
+     * No user addresses, payload data, or system-call modifications. */
+    if (init_exec_done && p==proc_addr(VM_PROC_NR) &&
+        m->m_source==init_fork_child) {
+        shell_vm_op=m->m_type;
+        shell_anon_pages=0;
+        if (m->m_type==VM_MMAP && !m->m_mmap.addr &&
+            m->m_mmap.prot==(PROT_READ|PROT_WRITE) &&
+            m->m_mmap.flags==(MAP_ANON|MAP_PRIVATE) &&
+            m->m_mmap.fd==-1 && !m->m_mmap.offset &&
+            m->m_mmap.forwhom==SELF && m->m_mmap.len>0 &&
+            m->m_mmap.len<=1024*AMD64_BOOTSTRAP_PAGE_SIZE)
+            shell_anon_pages=(m->m_mmap.len+AMD64_BOOTSTRAP_PAGE_SIZE-1)/
+                AMD64_BOOTSTRAP_PAGE_SIZE;
+        if (shell_vm_reports<24) {
+            direct_print("NATIVE: SHELL VM REQUEST 0x");
+            rs_hex32((uint32_t)shell_vm_op);
+            direct_print("\n");
+        }
+    }
+    if (init_exec_done && p->p_endpoint==init_fork_child &&
+        m->m_source==VM_PROC_NR && shell_vm_op>=0) {
+        if (shell_vm_reports++<24) {
+            direct_print("NATIVE: SHELL VM REPLY 0x");
+            rs_hex32((uint32_t)shell_vm_op);
+            direct_print(" result=0x");
+            rs_hex32((uint32_t)m->m_type);
+            direct_print("\n");
+        }
+        if (shell_vm_op==VM_MMAP && shell_anon_pages && m->m_type==OK) {
+            vir_bytes va=(vir_bytes)m->m_mmap.retaddr;
+            if (va<MINIX_AMD64_USER_ANON_BASE || va>=MINIX_AMD64_USER_ANON_END ||
+                va%AMD64_BOOTSTRAP_PAGE_SIZE ||
+                shell_anon_pages>(MINIX_AMD64_USER_ANON_END-va)/
+                    AMD64_BOOTSTRAP_PAGE_SIZE)
+                panic("native user mmap reply shape");
+            for (size_t i=0;i<shell_anon_pages;++i) {
+                phys_bytes pa;
+                uint64_t flags;
+                if (vm_lookup(p,va+i*AMD64_BOOTSTRAP_PAGE_SIZE,&pa,&flags)!=OK ||
+                    !(flags&AMD64_BOOTSTRAP_PTE_USER) ||
+                    !(flags&AMD64_BOOTSTRAP_PTE_WRITE) ||
+                    !(flags&AMD64_BOOTSTRAP_PTE_NX))
+                    panic("native user mmap reply leaf");
+            }
+            if (!shell_anon_ok) {
+                shell_anon_ok=1;
+                direct_print("NATIVE: REAL SHELL ANON MAP REPLY OK\n");
+            }
+            if (runcom_read_ok) check_boot_heap_checkpoint();
+        }
+        shell_vm_op=-1;
+        shell_anon_pages=0;
+    }
+    if (init_exec_done && p==proc_addr(PM_PROC_NR) &&
+        m->m_source==init_fork_child && IS_PM_CALL(m->m_type)) {
+        shell_pm_op=m->m_type;
+        if (shell_pm_reports<24) {
+            direct_print("NATIVE: SHELL PM REQUEST 0x");
+            rs_hex32((uint32_t)shell_pm_op);
+            direct_print("\n");
+        }
+    }
+    if (init_exec_done && p->p_endpoint==init_fork_child &&
+        m->m_source==PM_PROC_NR && shell_pm_op>=0) {
+        if (shell_pm_reports++<24) {
+            direct_print("NATIVE: SHELL PM REPLY 0x");
+            rs_hex32((uint32_t)shell_pm_op);
+            direct_print(" result=0x");
+            rs_hex32((uint32_t)m->m_type);
+            direct_print("\n");
+        }
+        shell_pm_op=-1;
+    }
     /* Observe only the actual runcom process after exec. In this trial
      * the descriptor is followed only across ordinary non-replacing
      * VFS operations. No user pointer or file data is read by this hook. */

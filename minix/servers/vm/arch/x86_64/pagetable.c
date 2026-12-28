@@ -435,25 +435,29 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
         undo,__arraycount(undo),allocated,__arraycount(allocated)
     };
     if (pt && pt->state==PT64_VM_SEALED) {
-        /* Only the explicitly qualified active boot-service arena may be
-         * changed, via the actual kernel-owned root. */
+        /* Active kernel-owned roots are updated only through their
+         * independently admitted private anonymous arenas. */
         endpoint_t ep;
         phys_bytes root;
-        if (!vmp || !MINIX_AMD64_BOOT_ALLOC_SERVICE(vmp->vm_slot) ||
+        if (!vmp || vmp->vm_slot<0 || vmp->vm_slot>=NR_PROCS ||
             vmp!=&vmproc[vmp->vm_slot] || &vmp->vm_pt!=pt ||
-            native_pt_target(pt,&ep,&root)!=OK || ep!=vmp->vm_slot ||
+            native_pt_target(pt,&ep,&root)!=OK || ep!=vmp->vm_endpoint ||
             !bytes || (bytes%VM_PAGE_SIZE) || bytes/VM_PAGE_SIZE>1024 ||
-            va<MINIX_AMD64_BOOT_ANON_BASE || va>=MINIX_AMD64_BOOT_ANON_END ||
-            bytes>MINIX_AMD64_BOOT_ANON_END-va || (va%VM_PAGE_SIZE) ||
-            (wmf&~WMF_OVERWRITE)) return EINVAL;
+            (va%VM_PAGE_SIZE) || (wmf&~WMF_OVERWRITE)) return EINVAL;
+        int user=vm_native_exec_anon_owner(vmp);
+        if (!user && (!MINIX_AMD64_BOOT_ALLOC_SERVICE(vmp->vm_slot) ||
+            ep!=vmp->vm_slot)) return EINVAL;
+        vir_bytes base=user ? MINIX_AMD64_USER_ANON_BASE : MINIX_AMD64_BOOT_ANON_BASE;
+        vir_bytes limit=user ? MINIX_AMD64_USER_ANON_END : MINIX_AMD64_BOOT_ANON_END;
+        if (va<base || va>=limit || bytes>limit-va) return EINVAL;
         message m={0};
         m.SVMCTL_WHO=ep;
         m.SVMCTL_PTROOT_V=(void *)va;
         m.SVMCTL_VALUE=bytes/VM_PAGE_SIZE;
         if (pa==MAP_NONE && !flags) {
-            m.SVMCTL_PARAM=VMCTL_AMD64_UNMAP_BOOT_ANON;
+            m.SVMCTL_PARAM=user ? VMCTL_AMD64_UNMAP_USER_ANON : VMCTL_AMD64_UNMAP_BOOT_ANON;
         } else if (pa!=MAP_NONE && flags==(PTF_PRESENT|PTF_USER|PTF_WRITE)) {
-            m.SVMCTL_PARAM=VMCTL_AMD64_MAP_BOOT_ANON;
+            m.SVMCTL_PARAM=user ? VMCTL_AMD64_MAP_USER_ANON : VMCTL_AMD64_MAP_BOOT_ANON;
             m.SVMCTL_PTROOT=pa;
         } else return ENOTSUP;
         return _kernel_call(SYS_VMCTL,&m);
@@ -1002,6 +1006,23 @@ pt_commit_native_exec(struct vmproc *vmp)
     map_exec_regions_reparent(vmp);
     memset(&exec_pending,0,sizeof(exec_pending));
     return OK;
+}
+
+int
+vm_native_exec_anon_owner(struct vmproc *vmp)
+{
+    endpoint_t ep;
+    phys_bytes root;
+    if (!vmp || !retired_exec_valid || vmp->vm_slot<NR_BOOT_MODULES ||
+        vmp->vm_slot>=NR_PROCS || vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
+        !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
+        retired_exec.vm_slot!=vmp->vm_slot ||
+        retired_exec.vm_endpoint!=vmp->vm_endpoint ||
+        !private_slot(&retired_exec.vm_pt) ||
+        private_slot(&retired_exec.vm_pt)==private_slot(&vmp->vm_pt) ||
+        native_pt_target(&vmp->vm_pt,&ep,&root)!=OK || ep!=vmp->vm_endpoint ||
+        root==private_slot(&retired_exec.vm_pt)->kernel_root) return 0;
+    return pt_bind(&vmp->vm_pt,vmp)==OK;
 }
 
 /* Common VM calls this after changes to address mappings. Native UP

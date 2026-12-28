@@ -248,6 +248,25 @@ static int native_service_anon_mmap(struct vmproc *vmp, message *m)
     m->m_mmap.retaddr=(void *)vr->vaddr;
     return OK;
 }
+/* Regular mmap(NULL, RW, PRIVATE|ANON) for the admitted native exec image.
+ * Neither boot-service guard replacement nor third-party maps are enabled. */
+static int
+native_user_anon_mmap(struct vmproc *vmp, message *m)
+{
+    uint64_t len;
+    if (!vm_native_exec_anon_owner(vmp) || m->m_source!=vmp->vm_endpoint ||
+        m->m_mmap.fd!=-1 || m->m_mmap.offset || m->m_mmap.forwhom!=SELF ||
+        m->m_mmap.addr || m->m_mmap.prot!=(PROT_READ|PROT_WRITE) ||
+        m->m_mmap.flags!=(MAP_ANON|MAP_PRIVATE)) return ENOTSUP;
+    if (!m->m_mmap.len || !vm_checked_round_up(m->m_mmap.len, VM_PAGE_SIZE,
+        1024*VM_PAGE_SIZE,&len)) return EINVAL;
+    struct vir_region *vr=map_page_region(vmp,MINIX_AMD64_USER_ANON_BASE,
+        MINIX_AMD64_USER_ANON_END,len,VR_ANON|VR_WRITABLE,
+        MF_PREALLOC,&mem_type_anon);
+    if (!vr) return ENOMEM;
+    m->m_mmap.retaddr=(void *)vr->vaddr;
+    return OK;
+}
 #endif
 int do_mmap(message *m)
 {
@@ -277,7 +296,8 @@ int do_mmap(message *m)
 	vmp = &vmproc[n];
 #if defined(__x86_64__) && defined(__LP64__)
 	if (vmp->vm_pt.state==PT64_VM_SEALED)
-		return native_service_anon_mmap(vmp,m);
+		return n>=NR_BOOT_MODULES ? native_user_anon_mmap(vmp,m) :
+		    native_service_anon_mmap(vmp,m);
 #endif
 
 	/* "SUSv3 specifies that mmap() should fail if length is 0" */
@@ -641,7 +661,18 @@ int do_munmap(message *m)
 
 	if(addr % VM_PAGE_SIZE)
 		return EFAULT;
- 
+#if defined(__x86_64__) && defined(__LP64__)
+	if (vmp->vm_pt.state==PT64_VM_SEALED && n>=NR_BOOT_MODULES) {
+		if (m->m_type!=VM_MUNMAP || target!=m->m_source ||
+		    !vm_native_exec_anon_owner(vmp)) return ENOTSUP;
+		if (!vm_checked_page_range(addr,m->VMUM_LEN,VM_PAGE_SIZE,
+		    MINIX_AMD64_USER_ANON_END,&base,&rounded) ||
+		    base!=addr || base<MINIX_AMD64_USER_ANON_BASE ||
+		    rounded>1024*VM_PAGE_SIZE) return EINVAL;
+		return map_unmap_range(vmp,addr,(vir_bytes)rounded);
+	}
+#endif
+
 	if(m->m_type == VM_UNMAP_PHYS || m->m_type == VM_SHM_UNMAP) {
 		struct vir_region *vr;
 	        if(!(vr = map_lookup(vmp, addr, NULL))) {

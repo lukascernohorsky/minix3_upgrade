@@ -450,6 +450,12 @@
 #define VMCTL_AMD64_EXEC_DETACH 41
 #define VMCTL_AMD64_EXEC_COMMIT 42
 #define VMCTL_AMD64_EXEC_ABORT 43
+/* Ordinary private anonymous pages of the admitted native exec image.
+ * Only the trusted VM may publish or retire owned pages in this arena. */
+#define VMCTL_AMD64_MAP_USER_ANON 44
+#define VMCTL_AMD64_UNMAP_USER_ANON 45
+#define MINIX_AMD64_USER_ANON_BASE 0x52000000ULL
+#define MINIX_AMD64_USER_ANON_END  0x53000000ULL
 #define MINIX_AMD64_BOOT_ANON_BASE 0x50000000ULL
 #define MINIX_AMD64_BOOT_ANON_END  0x51000000ULL
 #define MINIX_AMD64_BOOT_HEAP_GROWTH (8ULL*1024*1024)

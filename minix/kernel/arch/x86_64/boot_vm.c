@@ -1240,21 +1240,24 @@ service_matches(struct proc *p)
  * request. The inactive native service root remains kernel-owned;
  * no supervisor aliases or permissions change. This bounded arena is
  * intentionally separate from unqualified general process lifecycles. */
-int
-amd64_boot_service_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
-    int remove)
+static int
+root_anon_map(struct proc *p, struct service_root *slot, uint64_t va,
+    uint64_t pa, int pages, int remove, int user)
 {
     static phys_bytes retired[1024];
-    if (!p || !MINIX_AMD64_BOOT_ALLOC_SERVICE(p->p_nr) ||
-        p!=proc_addr(p->p_nr) || !amd64_boot_kernel_active() ||
+    if (!p || !slot || p!=proc_addr(p->p_nr) || slot!=service_slot(p) ||
+        !amd64_boot_kernel_active() ||
         get_cpulocal_var(proc_ptr)!=initial_vm || !service_matches(p) ||
         !RTS_ISSET(p,RTS_RECEIVING) || p->p_getfrom_e!=VM_PROC_NR ||
         (remove!=0 && remove!=1) || pages<1 || pages>1024 ||
         (va&(PAGE-1))) return EINVAL;
-    const struct service_root *slot=service_slot(p);
-    int heap=va>=slot->service_heap_limit && va<slot->service_heap_end;
+    int heap=!user && va>=slot->service_heap_limit && va<slot->service_heap_end;
     uint64_t limit;
-    if (heap) limit=slot->service_heap_end;
+    if (user) {
+        if (va<MINIX_AMD64_USER_ANON_BASE || va>=MINIX_AMD64_USER_ANON_END)
+            return EINVAL;
+        limit=MINIX_AMD64_USER_ANON_END;
+    } else if (heap) limit=slot->service_heap_end;
     else if (va>=MINIX_AMD64_BOOT_ANON_BASE && va<MINIX_AMD64_BOOT_ANON_END)
         limit=MINIX_AMD64_BOOT_ANON_END;
     else return EINVAL;
@@ -1275,7 +1278,7 @@ amd64_boot_service_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
         }
         if (!covered) return EPERM;
     }
-    struct vm_pt64 *pt=&services[p->p_nr].arena.pt.pt_tree;
+    struct vm_pt64 *pt=&slot->arena.pt.pt_tree;
     const unsigned prot=VM_PT64_USER|VM_PT64_WRITE;
     for (int i=0;i<pages;++i) {
         struct vm_pt64_mapping old;
@@ -1322,6 +1325,28 @@ amd64_boot_service_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
     /* The next non-PCID switch reloads this inactive root. No frame
      * is returned to the VM allocator until an unmap has succeeded. */
     return OK;
+}
+
+int
+amd64_boot_service_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
+    int remove)
+{
+    if (!p || !MINIX_AMD64_BOOT_ALLOC_SERVICE(p->p_nr)) return EINVAL;
+    return root_anon_map(p,service_slot(p),va,pa,pages,remove,0);
+}
+
+/* Native ordinary post-exec private anonymous memory. The original boot
+ * service operation remains unchanged. Only the exact admitted user image
+ * can use the separate bounded arena after normal exec completion. */
+int
+amd64_boot_user_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
+    int remove)
+{
+    if (!p || p->p_nr<NR_BOOT_MODULES || p->p_nr>=NR_PROCS ||
+        p!=proc_addr(p->p_nr) || exec_start.pending ||
+        exec_replacement.owner!=p || exec_replacement.endpoint!=p->p_endpoint ||
+        !services[p->p_nr].retired || !amd64_boot_copy_ready(p)) return EINVAL;
+    return root_anon_map(p,&exec_replacement,va,pa,pages,remove,1);
 }
 
 /* Root identity is pinned by admission; the presence of a CR3 value alone

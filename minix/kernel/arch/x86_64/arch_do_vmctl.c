@@ -68,6 +68,11 @@ arch_do_vmctl(message *m_ptr, struct proc *p)
         return amd64_boot_service_anon_map(p,(uintptr_t)m_ptr->SVMCTL_PTROOT_V,
             m_ptr->SVMCTL_PTROOT,m_ptr->SVMCTL_VALUE,
             m_ptr->SVMCTL_PARAM==VMCTL_AMD64_UNMAP_BOOT_ANON);
+    case VMCTL_AMD64_MAP_USER_ANON:
+    case VMCTL_AMD64_UNMAP_USER_ANON:
+        return amd64_boot_user_anon_map(p,(uintptr_t)m_ptr->SVMCTL_PTROOT_V,
+            m_ptr->SVMCTL_PTROOT,m_ptr->SVMCTL_VALUE,
+            m_ptr->SVMCTL_PARAM==VMCTL_AMD64_UNMAP_USER_ANON);
     case VMCTL_AMD64_CHECK_PAGE: {
         vir_bytes va=(vir_bytes)m_ptr->SVMCTL_PTROOT_V;
         phys_bytes pa;
