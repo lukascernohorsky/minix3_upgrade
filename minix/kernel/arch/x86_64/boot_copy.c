@@ -200,6 +200,10 @@ deliver_boot_message(struct proc *p)
     if (!(p->p_misc_flags&MF_DELIVERMSG)) return OK;
     if (copy_msg_to_user(&p->p_delivermsg,(message *)p->p_delivermsg_vir)!=OK)
         return EFAULT;
+#ifdef MINIX_AMD64_REAL_PM_SYNC_CHECK
+    extern void amd64_test_real_pm_vfs_delivery(struct proc *, const message *);
+    amd64_test_real_pm_vfs_delivery(p,&p->p_delivermsg);
+#endif
     p->p_delivermsg.m_source=NONE;
     p->p_misc_flags&=~(MF_DELIVERMSG|MF_MSGFAILED);
     return OK;
@@ -695,6 +699,21 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                 extern void amd64_test_real_vm_sef_grant(void);
                 amd64_test_real_vm_sef_grant();
             }
+        }
+#endif
+#ifdef MINIX_AMD64_REAL_PM_SYNC_CHECK
+        if (p==proc_addr(PM_PROC_NR) && request.m_type==SYS_GETINFO &&
+            request.m_lsys_krn_sys_getinfo.request==GET_IMAGE) {
+            static struct boot_image received[NR_BOOT_PROCS];
+            message reply;
+            extern void amd64_test_real_pm_image(const message *, int);
+            if (copy_msg_from_user((message *)f->di,&reply)!=OK)
+                panic("real PM image reply copy");
+            int verified=reply.m_type==OK &&
+                copy_vm(p,request.m_lsys_krn_sys_getinfo.val_ptr,
+                    received,sizeof(received),0)==OK &&
+                !memcmp(received,image,sizeof(received));
+            amd64_test_real_pm_image(&reply,verified);
         }
 #endif
 #ifdef MINIX_AMD64_REAL_PM_CHECK

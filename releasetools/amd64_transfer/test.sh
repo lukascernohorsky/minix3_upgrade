@@ -5,6 +5,11 @@ if [ "${AMD64_TRANSFER_PM_CHECK:-no}" = yes ]; then
     [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ] && [ "$#" -eq 11 ] ||
         { echo "PM check requires SEF and ten real service images" >&2; exit 2; }
 fi
+if [ "${AMD64_TRANSFER_PM_SYNC_CHECK:-no}" = yes ] &&
+    [ "${AMD64_TRANSFER_PM_CHECK:-no}" != yes ]; then
+    echo "PM synchronization check requires the PM identity check" >&2
+    exit 2
+fi
 sdk=$(cd "$1/ELF64" && pwd)
 out=$(mktemp -d)
 pid=
@@ -184,6 +189,9 @@ if [ "$#" -ge 2 ]; then
     if [ "${AMD64_TRANSFER_PM_CHECK:-no}" = yes ]; then
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_PM_CHECK"
     fi
+    if [ "${AMD64_TRANSFER_PM_SYNC_CHECK:-no}" = yes ]; then
+        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_PM_SYNC_CHECK"
+    fi
     . "$src/kmain.inc"
     cp "$real_vm" "$esp/vm"
     sha256sum "$esp/vm"
@@ -216,7 +224,15 @@ if [ "$#" -ge 2 ]; then
         fi
         if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
             if [ "${AMD64_TRANSFER_PM_CHECK:-no}" = yes ]; then
-                boot 512 'NATIVE: REAL PM SEF STARTUP IDENTITY OK'
+                if [ "${AMD64_TRANSFER_PM_SYNC_CHECK:-no}" = yes ]; then
+                    boot 512 'NATIVE: REAL PM VFS BOOT SYNCHRONIZATION OK'
+                    grep -Fxq 'NATIVE: REAL PM SEF STARTUP IDENTITY OK' "$out/seen"
+                    grep -Fxq 'NATIVE: REAL PM BOOT IMAGE VERIFIED' "$out/seen"
+                    grep -Fxq 'NATIVE: REAL VFS ALL PM BOOT SLOTS RECEIVED' "$out/seen"
+                    grep -Fxq 'NATIVE: REAL PM VFS SYNCHRONIZATION REPLY DELIVERED' "$out/seen"
+                else
+                    boot 512 'NATIVE: REAL PM SEF STARTUP IDENTITY OK'
+                fi
                 grep -Fxq 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK' "$out/seen"
                 grep -Fxq 'NATIVE: REAL PM WHOAMI REPLY VERIFIED' "$out/seen"
             else
