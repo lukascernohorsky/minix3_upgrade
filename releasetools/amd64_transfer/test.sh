@@ -60,6 +60,13 @@ boot() {
         if grep -q "ABORT BEFORE EXIT" "$out/seen"; then exit 1; fi
     fi
 }
+# Opt-in local compiler/linker qualification on hosts without QEMU/OVMF.
+# Default execution retains every existing runtime and negative gate.
+if [ "${AMD64_TRANSFER_BUILD_ONLY:-no}" = yes ]; then
+    . "$src/kmain.inc"
+    echo 'PASS: actual firmware test kernel, VM and EFI application linked (no guest execution)'
+    exit 0
+fi
 boot 512 'NATIVE: CR3 STACK BSS HANDOFF OK'
 boot 6144 'NATIVE: CR3 STACK BSS HANDOFF OK'
 sh releasetools/test_x86_native_vm_service_objects.sh "$1"

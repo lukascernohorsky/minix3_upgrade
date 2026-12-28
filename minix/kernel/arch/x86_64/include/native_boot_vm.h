@@ -33,6 +33,7 @@ struct amd64_boot_vm {
     enum amd64_boot_vm_state state;
     size_t next_payload;
     phys_bytes writable;
+    struct amd64_kernel_public_page public_page;
 };
 /* Kernel-only entry contract, not supplied by a VM message. Current root
  * and its kernel-private table alias must be live, all inputs trusted
@@ -50,6 +51,7 @@ int amd64_boot_service_page(uint64_t);
 int amd64_boot_bind_service(struct proc *, const struct pt64_boot_bind *);
 int amd64_boot_service_ready(struct proc *);
 int amd64_boot_switch_service(struct proc *, int);
+int amd64_boot_switch_peer(struct proc *, int);
 int amd64_boot_kernel_active(void);
 int amd64_kernel_boot_switch_vm(int enter);
 int amd64_kernel_boot_vm_configure(struct amd64_boot_vm *);

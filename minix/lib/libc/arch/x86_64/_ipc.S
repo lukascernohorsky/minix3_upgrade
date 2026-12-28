@@ -9,6 +9,10 @@
 \name:
     pushq %rbx
     movl $\op,%eax
+.if \op == SENDA
+    /* C: (table, count); common kernel ABI: (count, table). */
+    xchgq %rdi,%rsi
+.endif
     int $IPCVEC_INTR
 .if \op == RECEIVE
     testq %rdx,%rdx

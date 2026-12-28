@@ -160,9 +160,31 @@ root_from_proc(const struct proc *p, struct amd64_kernel_root *r)
     return geometry(r);
 }
 
-int
-amd64_kernel_admit_root(struct proc *p, const struct amd64_kernel_root *r,
+/* Only the exact public leaf can overlap physical backing. In particular
+ * neither an extra read-only alias nor any writable/executable user alias
+ * is authorized, even when it targets the same public frame. */
+static int
+public_user(const struct amd64_kernel_root_span *s,
+    const struct amd64_kernel_public_page *page)
+{
+    return page && s->va==page->user_va && s->phys==page->phys &&
+        s->bytes==PAGE && s->prot==AMD64_ROOT_USER;
+}
+
+static int
+public_supervisor(const struct amd64_kernel_root_span *s,
+    const struct amd64_kernel_public_page *page)
+{
+    return page && s->prot==AMD64_ROOT_WRITE && page->kernel_va>=s->va &&
+        page->kernel_va-s->va<s->bytes &&
+        PAGE<=s->bytes-(page->kernel_va-s->va) &&
+        s->phys+(page->kernel_va-s->va)==page->phys;
+}
+
+static int
+admit_root(struct proc *p, const struct amd64_kernel_root *r,
     const struct amd64_kernel_root_span *spans, size_t count,
+    const struct amd64_kernel_public_page *page,
     unsigned char *seen, size_t seen_bytes)
 {
 #ifdef CONFIG_SMP
@@ -184,7 +206,12 @@ amd64_kernel_admit_root(struct proc *p, const struct amd64_kernel_root *r,
         return EINVAL;
     uint64_t limit=UINT64_C(1)<<r->physical_bits;
     size_t total=0;
-    unsigned roles=0;
+    unsigned roles=0, public_users=0, public_supervisors=0;
+    if (page && (!page->kernel_va || !page->phys || !page->user_va ||
+        ((page->kernel_va|page->phys|page->user_va)&(PAGE-1)) ||
+        !interval(page->kernel_va,PAGE) || page->user_va>LOW-PAGE ||
+        page->phys>=limit || PAGE>limit-page->phys))
+        return EINVAL;
     for (size_t i=0;i<count;++i) {
         const struct amd64_kernel_root_span *s=&spans[i];
         if (!s->va || !s->phys || ((s->va|s->phys|s->bytes)&(PAGE-1)) ||
@@ -204,12 +231,19 @@ amd64_kernel_admit_root(struct proc *p, const struct amd64_kernel_root *r,
         default: return EINVAL;
         }
         total+=(size_t)(s->bytes/PAGE);
-        for (size_t j=0;j<i;++j)
-            if (overlap(s->va,s->bytes,spans[j].va,spans[j].bytes) ||
-                overlap(s->phys,s->bytes,spans[j].phys,spans[j].bytes))
+        public_users+=public_user(s,page);
+        public_supervisors+=public_supervisor(s,page);
+        for (size_t j=0;j<i;++j) {
+            const struct amd64_kernel_root_span *q=&spans[j];
+            if (overlap(s->va,s->bytes,q->va,q->bytes)) return EINVAL;
+            if (overlap(s->phys,s->bytes,q->phys,q->bytes) &&
+                !((public_user(s,page) && public_supervisor(q,page)) ||
+                  (public_user(q,page) && public_supervisor(s,page))))
                 return EINVAL;
+        }
     }
-    if (roles!=15) return EINVAL;
+    if (roles!=15 || (page && (public_users!=1 || public_supervisors!=1)))
+        return EINVAL;
     for (size_t i=0;i<r->pages;++i) seen[i]=0;
     struct admission a={ .r=r, .spans=spans, .count=count, .seen=seen };
     int status=admit_table(&a,r->base,0,0,AMD64_ROOT_WRITE|AMD64_ROOT_EXEC|AMD64_ROOT_USER);
@@ -223,6 +257,24 @@ amd64_kernel_admit_root(struct proc *p, const struct amd64_kernel_root *r,
     p->p_seg.p_cr3_pages=r->pages;
     p->p_seg.p_cr3_phys_bits=r->physical_bits;
     return OK;
+}
+
+int
+amd64_kernel_admit_root(struct proc *p, const struct amd64_kernel_root *r,
+    const struct amd64_kernel_root_span *spans, size_t count,
+    unsigned char *seen, size_t seen_bytes)
+{
+    return admit_root(p,r,spans,count,NULL,seen,seen_bytes);
+}
+
+int
+amd64_kernel_admit_root_public(struct proc *p, const struct amd64_kernel_root *r,
+    const struct amd64_kernel_root_span *spans, size_t count,
+    const struct amd64_kernel_public_page *page,
+    unsigned char *seen, size_t seen_bytes)
+{
+    if (!page) return EINVAL;
+    return admit_root(p,r,spans,count,page,seen,seen_bytes);
 }
 
 /* This interface is for trusted, inactive construction/admission and

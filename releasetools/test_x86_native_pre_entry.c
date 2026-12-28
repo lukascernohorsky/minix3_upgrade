@@ -29,13 +29,13 @@ int main(void)
     CHECK(idx==VM_PROC_NR+1);
     handoff.modules[idx]=(struct minix_amd64_boot_module){MOD_BASE,MOD_BASE+sizeof module_file};
     memcpy(handoff.supervisor,supervisor,sizeof supervisor);
-    handoff.supervisor[2]=(struct amd64_kernel_root_span){(uintptr_t)&state,STATE_PHYS,state_bytes,AMD64_ROOT_WRITE};
-    handoff.supervisor[3]=(struct amd64_kernel_root_span){(uintptr_t)boot_stack,STACK_PHYS,sizeof boot_stack,AMD64_ROOT_WRITE};
+    handoff.supervisor[3]=(struct amd64_kernel_root_span){(uintptr_t)&state,STATE_PHYS,state_bytes,AMD64_ROOT_WRITE};
+    handoff.supervisor[4]=(struct amd64_kernel_root_span){(uintptr_t)boot_stack,STACK_PHYS,sizeof boot_stack,AMD64_ROOT_WRITE};
     size_t handoff_bytes=(sizeof(handoff)+P-1)&~(P-1);
     for (size_t off=0;off<handoff_bytes;off+=P)
         CHECK(vm_pt64_map(&active.pt.pt_tree,(uintptr_t)&handoff+off,STACK_PHYS+sizeof boot_stack+off,0)==VM_PT64_OK);
-    handoff.supervisor[4]=(struct amd64_kernel_root_span){(uintptr_t)&handoff,STACK_PHYS+sizeof boot_stack,handoff_bytes,0};
-    handoff.supervisor_count=5;
+    handoff.supervisor[5]=(struct amd64_kernel_root_span){(uintptr_t)&handoff,STACK_PHYS+sizeof boot_stack,handoff_bytes,0};
+    handoff.supervisor_count=6;
     handoff.stack_base=(uintptr_t)boot_stack; handoff.stack_bytes=sizeof boot_stack; handoff.kernel_va=KTEXT;
     handoff.user_sp=STOP; handoff.user_end=STOP;
     handoff.vm_base=NEW_BASE; handoff.vm_alias=reserve[0]; handoff.vm_table_pages=TABLES; handoff.vm_payload_pages=PAYLOAD;
@@ -53,12 +53,12 @@ int main(void)
     failure_call=0;
     CHECK(!amd64_kernel_pre_entry(&handoff,&state,sp+1,2));
     CHECK(!amd64_kernel_pre_entry(&handoff,&state,sp,0x202));
-    handoff.supervisor[2].prot=AMD64_ROOT_EXEC;
+    handoff.supervisor[3].prot=AMD64_ROOT_EXEC;
     CHECK(!amd64_kernel_pre_entry(&handoff,&state,sp,2));
-    handoff.supervisor[2].prot=AMD64_ROOT_WRITE;
-    handoff.supervisor[3].phys+=P;
+    handoff.supervisor[3].prot=AMD64_ROOT_WRITE;
+    handoff.supervisor[4].phys+=P;
     CHECK(!amd64_kernel_pre_entry(&handoff,&state,sp,2));
-    handoff.supervisor[3].phys-=P;
+    handoff.supervisor[4].phys-=P;
     handoff.vm_module_alias+=P;
     CHECK(!amd64_kernel_pre_entry(&handoff,&state,sp,2));
     handoff.vm_module_alias-=P;
@@ -83,7 +83,7 @@ int main(void)
     CHECK(prepared->mods_with_kernel==NR_BOOT_MODULES+1 && prepared->kern_mod==3 &&
         prepared->mmap_size==1 && prepared->memmap[0].mm_length==(TOTAL+4)*P &&
         prepared->user_sp==STOP && prepared->vir_kern_start==KTEXT);
-    CHECK(prepared->kernel_allocated_bytes==(int)(OLDT*P+2*P+state_bytes+sizeof boot_stack+handoff_bytes));
+    CHECK(prepared->kernel_allocated_bytes==(int)(OLDT*P+3*P+state_bytes+sizeof boot_stack+handoff_bytes));
     CHECK(!strcmp(prepared->param_buf,"arch=amd64") &&
         !strcmp(prepared->param_buf+sizeof("arch=amd64"),"board=X86-I586-GENERIC-GENERIC-GENERIC") &&
         !strcmp(prepared->param_buf+sizeof("arch=amd64")+sizeof("board=X86-I586-GENERIC-GENERIC-GENERIC"),"rootdev=ram"));

@@ -18,6 +18,8 @@
 #define UTEXT UINT64_C(0x400000)
 #define UDATA UINT64_C(0x402000)
 #define STOP UINT64_C(0x800000)
+#define PUBLIC_PHYS UINT64_C(0x802000)
+extern char usermapped_nonglo_start[], usermapped_end[];
 static _Alignas(4096) uint64_t old_tables[OLDT][512];
 static unsigned char old_used[OLDT];
 static _Alignas(4096) unsigned char reserve[TOTAL][4096];
@@ -27,7 +29,7 @@ static struct amd64_boot_vm_workspace workspace;
 static struct amd64_boot_vm boot;
 static struct proc target;
 static struct boot_image ip;
-kinfo_t kinfo;
+vir_bytes minix_kerninfo_user;
 int kernel_may_alloc;
 __typeof__(__cpu_local_vars) __cpu_local_vars;
 static unsigned switch_calls, failure_call;
@@ -47,7 +49,8 @@ void __assert13(const char *file, int line, const char *func, const char *expr)
 { (void)file; (void)line; (void)func; (void)expr; __builtin_trap(); }
 static const struct amd64_kernel_root_span supervisor[]={
     {KTEXT,UINT64_C(0x800000),P,AMD64_ROOT_EXEC},
-    {KTEXT+P,UINT64_C(0x801000),P,AMD64_ROOT_WRITE}
+    {KTEXT+P,UINT64_C(0x801000),P,AMD64_ROOT_WRITE},
+    {(uintptr_t)usermapped_nonglo_start,PUBLIC_PHYS,P,AMD64_ROOT_WRITE}
 };
 
 static int
@@ -59,6 +62,10 @@ fresh_boot(void)
     memset(&workspace,0,sizeof workspace);
     memset(&boot,0,sizeof boot);
     memset(&kinfo,0,sizeof kinfo);
+    memset(&minix_kerninfo,0,sizeof minix_kerninfo);
+    memset(&kclockinfo,0,sizeof kclockinfo);
+    kclockinfo.hz=60;
+    minix_kerninfo_user=0;
     memset(&target,0,sizeof target);
     memset(&ip,0,sizeof ip);
     memset(module_file,0,sizeof module_file);
@@ -83,7 +90,8 @@ fresh_boot(void)
     for (size_t i=0;i<sizeof module_file/P;++i)
         if (vm_pt64_map(&active.pt.pt_tree,(uintptr_t)module_file+i*P,MOD_BASE+i*P,0)!=VM_PT64_OK) return 3;
     if (vm_pt64_map(&active.pt.pt_tree,KTEXT,supervisor[0].phys,VM_PT64_EXEC)!=VM_PT64_OK ||
-        vm_pt64_map(&active.pt.pt_tree,KTEXT+P,supervisor[1].phys,VM_PT64_WRITE)!=VM_PT64_OK) return 4;
+        vm_pt64_map(&active.pt.pt_tree,KTEXT+P,supervisor[1].phys,VM_PT64_WRITE)!=VM_PT64_OK ||
+        vm_pt64_map(&active.pt.pt_tree,supervisor[2].va,PUBLIC_PHYS,VM_PT64_WRITE)!=VM_PT64_OK) return 4;
     boot.current=(struct amd64_kernel_root){OLD_BASE,old_tables[0],OLDT,48};
     boot.base=NEW_BASE; boot.alias=reserve[0]; boot.table_pages=TABLES; boot.payload_pages=PAYLOAD;
     boot.module_phys=MOD_BASE; boot.module_bytes=sizeof module_file; boot.module_alias=module_file;
@@ -167,7 +175,10 @@ main(void)
     size_t snapshot_count=0;
     CHECK(amd64_kernel_snapshot_user(&full,snapshot_seen,sizeof(snapshot_seen),
         snapshot,__arraycount(snapshot),&snapshot_count)==OK &&
-        snapshot_count==boot.next_payload);
+        snapshot_count==boot.next_payload+1);
+    CHECK(snapshot[snapshot_count-1].va==STOP &&
+        snapshot[snapshot_count-1].phys==PUBLIC_PHYS &&
+        snapshot[snapshot_count-1].prot==AMD64_ROOT_USER);
     for (size_t i=0;i<snapshot_count;++i) {
         CHECK(snapshot[i].va<AMD64_BOOTSTRAP_LOW_END &&
             (snapshot[i].prot&AMD64_ROOT_USER) && (!i || snapshot[i-1].va<snapshot[i].va));
@@ -187,6 +198,9 @@ main(void)
         old.phys==supervisor[1].phys && old.prot==VM_PT64_WRITE);
     CHECK(vm_lookup(&target,KTEXT,&phys,&entry)==EFAULT &&
         vm_pt64_lookup(&workspace.arena.pt.pt_tree,(uintptr_t)reserve[0],&old)==VM_PT64_MISSING);
+    CHECK(vm_lookup(&target,STOP,&phys,&entry)==OK && phys==PUBLIC_PHYS &&
+        (entry&AMD64_BOOTSTRAP_PTE_NX) && !(entry&AMD64_BOOTSTRAP_PTE_WRITE));
+    CHECK(vm_lookup(&target,STOP+P,&phys,&entry)==EFAULT);
     CHECK(vm_lookup(&target,UTEXT,&phys,&entry)==OK && phys==NEW_BASE+TABLES*P &&
         !(entry&AMD64_BOOTSTRAP_PTE_NX));
     CHECK(reserve[TABLES][0]==0x5a && reserve[TABLES][32]==0);
@@ -223,6 +237,20 @@ main(void)
     CHECK(amd64_kernel_boot_prepare_vm(&target)==EBUSY);
     CHECK(target.p_rts_flags==(RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_PROC_STOP));
     CHECK(amd64_kernel_boot_prepare_vm(&target)==OK && target.p_rts_flags==RTS_PROC_STOP);
+    CHECK(minix_kerninfo_user==STOP+((uintptr_t)&minix_kerninfo-supervisor[2].va));
+    CHECK(minix_kerninfo.kerninfo_magic==KERNINFO_MAGIC &&
+        minix_kerninfo.ki_flags==MINIX_KIF_USERINFO &&
+        minix_kerninfo.kuserinfo==(void *)(STOP+((uintptr_t)&kuserinfo-supervisor[2].va)) &&
+        minix_kerninfo.kclockinfo==(void *)(STOP+((uintptr_t)&kclockinfo-supervisor[2].va)) &&
+        kuserinfo.kui_user_sp==STOP && kuserinfo.kui_size==sizeof(kuserinfo) &&
+        !minix_kerninfo.kinfo && !minix_kerninfo.machine && !minix_kerninfo.kmessages &&
+        !minix_kerninfo.loadinfo && !minix_kerninfo.minix_ipcvecs && !minix_kerninfo.arm_frclock);
+    /* Translation of the public field reaches the actual live clock. */
+    CHECK(vm_lookup(&target,(vir_bytes)minix_kerninfo.kclockinfo,&phys,&entry)==OK &&
+        phys==PUBLIC_PHYS+((uintptr_t)&kclockinfo-supervisor[2].va));
+    kclockinfo.uptime++;
+    CHECK(((struct kclockinfo *)(supervisor[2].va+phys-PUBLIC_PHYS))->uptime==1);
+
     CHECK(amd64_kernel_boot_prepare_vm(&target)==EINVAL);
     CHECK(amd64_kernel_boot_switch_vm(1)==EINVAL);
     target.p_rts_flags=0;

@@ -122,6 +122,76 @@ module_read(void *arg, phys_bytes source, unsigned char *dest, size_t bytes)
 }
 
 
+/* Linker-delimited data only: never expose neighboring kernel data or
+ * derive the shared physical frame from a pointer supplied by VM. */
+extern char usermapped_nonglo_start[], usermapped_end[];
+
+static int
+public_object(uintptr_t start, const void *object, size_t bytes)
+{
+    uintptr_t a=(uintptr_t)object;
+    return a>=start && a-start<PAGE && bytes<=PAGE-(a-start);
+}
+
+static int
+public_page(const struct amd64_boot_vm *b, const kinfo_t *info,
+    struct amd64_kernel_public_page *out)
+{
+    uintptr_t va=(uintptr_t)usermapped_nonglo_start;
+    if (!va || (va&(PAGE-1)) ||
+        (uintptr_t)usermapped_end-va!=PAGE ||
+        !public_object(va,&minix_kerninfo,sizeof(minix_kerninfo)) ||
+        !public_object(va,&kuserinfo,sizeof(kuserinfo)) ||
+        !public_object(va,&kclockinfo,sizeof(kclockinfo)) ||
+        !info->user_end || (info->user_end&(PAGE-1)) ||
+        info->user_end>AMD64_BOOTSTRAP_LOW_END-PAGE)
+        return EINVAL;
+    for (size_t i=0;i<b->supervisor_count;++i) {
+        const struct amd64_kernel_root_span *s=&b->supervisor[i];
+        if (s->prot==AMD64_ROOT_WRITE && va>=s->va &&
+            va-s->va<s->bytes && PAGE<=s->bytes-(va-s->va)) {
+            *out=(struct amd64_kernel_public_page){
+                va,s->phys+(va-s->va),info->user_end};
+            return OK;
+        }
+    }
+    return EFAULT;
+}
+
+static int
+map_public_page(struct vm_pt64 *pt, const struct amd64_kernel_public_page *p,
+    struct amd64_kernel_root_span *span)
+{
+    int r=vm_pt64_map(pt,p->user_va,p->phys,VM_PT64_USER);
+    if (r!=VM_PT64_OK) return r==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+    *span=(struct amd64_kernel_root_span){p->user_va,p->phys,PAGE,AMD64_ROOT_USER};
+    return OK;
+}
+
+static int
+publish_public_page(const struct proc *vm, const struct amd64_kernel_public_page *p)
+{
+    phys_bytes phys;
+    uint64_t leaf;
+    if (minix_kerninfo_user || vm_lookup(vm,p->user_va,&phys,&leaf)!=OK ||
+        phys!=p->phys || (leaf&AMD64_BOOTSTRAP_PTE_WRITE) ||
+        !(leaf&AMD64_BOOTSTRAP_PTE_NX) || !system_hz)
+        return EFAULT;
+    /* All other ABI fields are intentionally absent in the native page.
+     * IPC uses the existing interrupt gate; no executable user mapping. */
+    memset(&minix_kerninfo,0,sizeof(minix_kerninfo));
+    kuserinfo.kui_size=sizeof(kuserinfo);
+    kuserinfo.kui_user_sp=kinfo.user_sp;
+    minix_kerninfo.kuserinfo=(void *)(p->user_va+
+        ((uintptr_t)&kuserinfo-p->kernel_va));
+    minix_kerninfo.kclockinfo=(void *)(p->user_va+
+        ((uintptr_t)&kclockinfo-p->kernel_va));
+    minix_kerninfo.ki_flags=MINIX_KIF_USERINFO;
+    minix_kerninfo.kerninfo_magic=KERNINFO_MAGIC;
+    minix_kerninfo_user=p->user_va+((uintptr_t)&minix_kerninfo-p->kernel_va);
+    return OK;
+}
+
 int
 amd64_kernel_boot_load_vm(struct amd64_boot_vm *b, kinfo_t *info,
     const struct boot_image *ip, struct proc *p)
@@ -214,6 +284,8 @@ amd64_kernel_boot_load_vm(struct amd64_boot_vm *b, kinfo_t *info,
                 return EINVAL;
         }
     }
+    status=public_page(b,info,&b->public_page);
+    if (status!=OK) return status;
     status=reserve_info(info,b->base,bytes);
     if (status!=OK) return status;
     b->state=AMD64_BOOT_VM_RESERVED;
@@ -254,12 +326,17 @@ amd64_kernel_boot_load_vm(struct amd64_boot_vm *b, kinfo_t *info,
             page->va,page->phys,PAGE,page->prot
         };
     }
+    if (count==AMD64_ROOT_MAX_SPANS) { status=E2BIG; goto fail; }
+    status=map_public_page(&w->arena.pt.pt_tree,&b->public_page,&w->manifest[count]);
+    if (status!=OK) goto fail;
+    ++count;
     status=pt64_vm_seal(&w->arena.pt);
     if (status!=OK) goto fail;
     const struct amd64_kernel_root root={
         b->base,(uint64_t *)b->alias,b->table_pages,b->current.physical_bits
     };
-    status=amd64_kernel_admit_root(p,&root,w->manifest,count,w->seen,sizeof(w->seen));
+    status=amd64_kernel_admit_root_public(p,&root,w->manifest,count,
+        &b->public_page,w->seen,sizeof(w->seen));
     if (status!=OK) goto fail;
     arch_proc_init(p,service.image.pc,service.sp,service.ps_strings,(char *)ip->proc_name);
     b->state=AMD64_BOOT_VM_READY;
@@ -324,6 +401,7 @@ amd64_kernel_boot_prepare_vm(struct proc *p)
         vm_lookup(p,p->p_reg.bx,&pa,&e)!=OK ||
         !(e&AMD64_BOOTSTRAP_PTE_NX) || !(e&AMD64_BOOTSTRAP_PTE_WRITE))
         return EFAULT;
+    if (publish_public_page(p,&b->public_page)!=OK) return EFAULT;
     prepared=1;
     p->p_rts_flags &= ~(RTS_BOOTINHIBIT|RTS_VMINHIBIT);
     return OK;
@@ -446,7 +524,7 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
 {
     static struct amd64_kernel_root_span manifest[AMD64_ADMISSION_MAX_SPANS];
     static struct vm_pt64_user_page user[PT64_BOOT_BIND_PAGES];
-    static struct amd64_kernel_user_leaf snapshot[PT64_BOOT_BIND_PAGES];
+    static struct amd64_kernel_user_leaf snapshot[PT64_BOOT_BIND_PAGES+1];
     static struct vm_pt64_undo undo[PT64_BOOT_BIND_PAGES*VM_PT64_UNDO_PER_PAGE];
     static struct vm_pt64_page allocated[PT64_BOOT_BIND_PAGES*VM_PT64_ALLOC_PER_PAGE];
     const struct vm_pt64_workspace space={undo,__arraycount(undo),
@@ -538,6 +616,10 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
         r=status==VM_PT64_NOMEM ? ENOMEM : EFAULT;
         goto discard;
     }
+    if (count==AMD64_ADMISSION_MAX_SPANS) { r=E2BIG; goto discard; }
+    r=map_public_page(&a->pt.pt_tree,&b->public_page,&manifest[count]);
+    if (r!=OK) goto discard;
+    ++count;
     if (pt64_vm_seal(&a->pt)!=OK) {
         r=EFAULT;
         goto discard;
@@ -548,11 +630,14 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
     r=amd64_kernel_snapshot_user(&root,w->seen,sizeof(w->seen),snapshot,
         __arraycount(snapshot),&captured);
     if (r!=OK) goto discard;
-    if (captured!=n) { r=EFAULT; goto discard; }
+    if (captured!=n+1 || snapshot[n].va!=b->public_page.user_va ||
+        snapshot[n].phys!=b->public_page.phys ||
+        snapshot[n].prot!=AMD64_ROOT_USER) { r=EFAULT; goto discard; }
     for (size_t i=0;i<n;++i)
         if (snapshot[i].va!=user[i].va || snapshot[i].phys!=user[i].phys ||
             snapshot[i].prot!=user[i].prot) { r=EFAULT; goto discard; }
-    r=amd64_kernel_admit_root(p,&root,manifest,count,w->seen,sizeof(w->seen));
+    r=amd64_kernel_admit_root_public(p,&root,manifest,count,&b->public_page,
+        w->seen,sizeof(w->seen));
     if (r!=OK) goto discard;
     b->next_payload+=SERVICE_TABLES;
     for (size_t i=0;i<n;i++) {
@@ -606,5 +691,38 @@ amd64_boot_switch_service(struct proc *p, int enter)
         a->base,a->base,a->base,a->end,k->physical_bits};
     int r=enter ? minix_amd64_cr3_cross(&kernel,&service) :
         minix_amd64_cr3_cross(&service,&kernel);
+    return r==AMD64_NATIVE_CR3_OK ? OK : EFAULT;
+}
+
+/* Scoped kernel copy between the two pinned initial service roots. Unlike
+ * a scheduling transition, copying a checked buffer must work while the
+ * peer is blocked in IPC. Never change proc_ptr or make that peer runnable. */
+int
+amd64_boot_switch_peer(struct proc *p, int enter)
+{
+    struct proc *current=get_cpulocal_var(proc_ptr);
+    if (!prepared || !current || !p || p==current ||
+        (enter!=0 && enter!=1) ||
+        (current!=proc_addr(VM_PROC_NR) && current!=proc_addr(RS_PROC_NR)) ||
+        (p!=proc_addr(VM_PROC_NR) && p!=proc_addr(RS_PROC_NR)) ||
+        !proc_ptr_ok(p) || !priv(p) || isemptyp(p) ||
+        (p->p_rts_flags&(RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_NO_PRIV|RTS_NO_ENDPOINT)))
+        return EINVAL;
+    struct amd64_boot_vm *b=configured;
+    const struct amd64_native_cr3_request kernel={
+        b->current.base,b->current.base,b->current.base,
+        b->current.base+b->current.pages*PAGE,b->current.physical_bits};
+    struct amd64_native_cr3_request peer;
+    if (p==initial_vm && initial_root_matches(b,p)) {
+        peer=(struct amd64_native_cr3_request){
+            b->base,b->base,b->base,b->base+b->table_pages*PAGE,
+            b->current.physical_bits};
+    } else if (p->p_nr==RS_PROC_NR && service_matches(p)) {
+        const struct pt64_vm_arena *a=&services[p->p_nr].arena;
+        peer=(struct amd64_native_cr3_request){
+            a->base,a->base,a->base,a->end,b->current.physical_bits};
+    } else return EINVAL;
+    int r=enter ? minix_amd64_cr3_cross(&kernel,&peer) :
+        minix_amd64_cr3_cross(&peer,&kernel);
     return r==AMD64_NATIVE_CR3_OK ? OK : EFAULT;
 }

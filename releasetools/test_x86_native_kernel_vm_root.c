@@ -17,6 +17,11 @@ static struct pt64_vm_arena arena;
 static struct proc target, other;
 static message m;
 __typeof__(__cpu_local_vars) __cpu_local_vars;
+/* Fatal paths must stop this host test, not emulate kernel success. */
+void panic(const char *fmt, ...) { (void)fmt; __builtin_trap(); }
+void __assert13(const char *file, int line, const char *func, const char *expr);
+void __assert13(const char *file, int line, const char *func, const char *expr)
+{ (void)file; (void)line; (void)func; (void)expr; __builtin_trap(); }
 static unsigned switch_calls;
 static int switch_status;
 static struct amd64_native_cr3_request last;
@@ -73,6 +78,31 @@ main(void)
     spans[4].phys=spans[0].phys;
     CHECK(ADMIT()==EINVAL && !target.p_seg.p_cr3); /* phys alias */
     spans[4].phys=UINT64_C(0x500000000);
+    const struct amd64_kernel_public_page public_page={
+        spans[1].va,spans[1].phys,spans[4].va};
+#define ADMIT_PUBLIC(d) amd64_kernel_admit_root_public(&target,&root,spans, \
+        __arraycount(spans),(d),seen,N)
+    spans[4].phys=public_page.phys;
+    CHECK(ADMIT()==EINVAL && !target.p_seg.p_cr3);
+    CHECK(ADMIT_PUBLIC(&public_page)==EFAULT && !target.p_seg.p_cr3);
+    struct vm_pt64_mapping old;
+    CHECK(vm_pt64_unmap(&arena.pt.pt_tree,spans[4].va,&old)==VM_PT64_OK);
+    CHECK(vm_pt64_map(&arena.pt.pt_tree,spans[4].va,spans[4].phys,VM_PT64_USER)==VM_PT64_OK);
+    struct amd64_kernel_public_page wrong=public_page;
+    wrong.user_va+=P;
+    CHECK(ADMIT_PUBLIC(&wrong)==EINVAL && !target.p_seg.p_cr3);
+    spans[4].prot|=AMD64_ROOT_WRITE;
+    CHECK(ADMIT_PUBLIC(&public_page)==EINVAL && !target.p_seg.p_cr3);
+    spans[4].prot=AMD64_ROOT_USER|AMD64_ROOT_EXEC;
+    CHECK(ADMIT_PUBLIC(&public_page)==EINVAL && !target.p_seg.p_cr3);
+    spans[4].prot=AMD64_ROOT_USER;
+    CHECK(ADMIT_PUBLIC(&public_page)==OK && target.p_seg.p_cr3==BASE);
+    arch_proc_reset(&target);
+    CHECK(target.p_rts_flags==flags);
+    CHECK(vm_pt64_unmap(&arena.pt.pt_tree,spans[4].va,&old)==VM_PT64_OK);
+    spans[4].phys=UINT64_C(0x500000000);
+    CHECK(vm_pt64_map(&arena.pt.pt_tree,spans[4].va,spans[4].phys,VM_PT64_USER)==VM_PT64_OK);
+#undef ADMIT_PUBLIC
     uint64_t low=tables[0][0], high=tables[0][256];
     tables[0][0]=UINT64_C(0x700000000)|3;
     CHECK(ADMIT()==EFAULT && !target.p_seg.p_cr3);

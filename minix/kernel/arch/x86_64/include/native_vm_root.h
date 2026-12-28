@@ -32,6 +32,12 @@ struct amd64_kernel_root_span {
     size_t bytes;
     unsigned prot;
 };
+/* Kernel-owned descriptor derived from the dedicated linker page, never
+ * accepted from a VM request. The only permitted physical alias is this
+ * page's supervisor RW/NX mapping and one user RO/NX mapping. */
+struct amd64_kernel_public_page {
+    uint64_t kernel_va, phys, user_va;
+};
 /* Initial UP service only. Verify every reachable leaf belongs exactly
  * to the complete trusted span manifest, every table is owned and
  * unique, and required supervisor/user RX and RW mappings exist.
@@ -40,6 +46,9 @@ struct amd64_kernel_root_span {
  * VM message to register a physical/virtual address pair. */
 int amd64_kernel_admit_root(struct proc *, const struct amd64_kernel_root *,
     const struct amd64_kernel_root_span *, size_t, unsigned char *, size_t);
+int amd64_kernel_admit_root_public(struct proc *, const struct amd64_kernel_root *,
+    const struct amd64_kernel_root_span *, size_t,
+    const struct amd64_kernel_public_page *, unsigned char *, size_t);
 /* Trusted kernel-only snapshot of a serialized inactive root. User leaves
  * are reported in VA order, never supervisor mappings or table frames.
  * Scratch and output must be stable, disjoint kernel-owned storage. */
