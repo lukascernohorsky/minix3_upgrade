@@ -43,6 +43,80 @@ LC_ALL=C awk '
     }' <<EOF_SUB || fail 'Invalid nested MINIX root/home/usr partition layout'
 $sub
 EOF_SUB
+# The clean setup CI uses default 4 KiB MFS V3 on all three partitions.
+# This is a bounded metadata check, not fsck or a general filesystem parser.
+# Disk layout follows minix/usr.sbin/mkfs.mfs/v3/{super.h,type.h,mfsdir.h}
+# and minix/fs/mfs/super.c. Read only the superblock, root inode, its
+# allocation bits and the first two root directory entries.
+verify_mfs() {
+    label=$1; base=$2; extent=$3
+    bytes=$((base * 512))
+    super=$(LC_ALL=C od -An -v -tu1 -j "$((bytes + 1024))" -N 1024 < "$image") || return 1
+    geometry=$(LC_ALL=C awk -v blocks="$((extent / 8))" '
+        { for(i=1;i<=NF;i++){if($i !~ /^[0-9]+$/ || $i>255 || n>=1024) bad=1; b[n++]=$i+0} }
+        function u16(p){return b[p]+256*b[p+1]}
+        function u32(p){return u16(p)+65536*u16(p+2)}
+        function ceildiv(a,d){return int((a+d-1)/d)}
+        END {
+            ninodes=u32(0); imap=u16(6); zmap=u16(8);
+            first=u16(10); zones=u32(20); blocksize=u16(28);
+            inodeblock=2+imap+zmap; data=inodeblock+ceildiv(ninodes,64);
+            if(bad||n!=1024||u16(24)!=19802||blocksize!=4096||
+                u16(12)!=0||b[30]!=0||b[15]!=0||
+                ninodes<1||zones!=blocks||imap<1||imap>32767||zmap<1||zmap>32767||
+                imap!=ceildiv(ninodes+1,32768)||zmap!=ceildiv(zones,32768)||
+                first!=(data>65535?0:data)||data<=4||data>=zones||
+                u32(16)<128||u32(16)>2147483647) exit 1
+            printf "%.0f %.0f %.0f %.0f\n",inodeblock,data,zones,imap
+        }' <<EOF_SUPER
+$super
+EOF_SUPER
+    ) || return 1
+    # Values came from a fixed four-integer output after successful checks.
+    read -r inodeblock first zones imap <<EOF_GEO
+$geometry
+EOF_GEO
+    inode=$(LC_ALL=C od -An -v -tu1 -j "$((bytes + inodeblock * 4096))" -N 64 < "$image") || return 1
+    rootzone=$(LC_ALL=C awk -v first="$first" -v zones="$zones" '
+        { for(i=1;i<=NF;i++){if($i !~ /^[0-9]+$/ || $i>255 || n>=64) bad=1; b[n++]=$i+0} }
+        function u16(p){return b[p]+256*b[p+1]}
+        function u32(p){return u16(p)+65536*u16(p+2)}
+        END {
+            size=u32(8); zone=u32(24)
+            if(bad||n!=64||int(u16(0)/4096)!=4||u16(2)<2||size<128||
+                size%64||size>zones*4096||zone<first||zone>=zones) exit 1
+            printf "%.0f\n",zone
+        }' <<EOF_INODE
+$inode
+EOF_INODE
+    ) || return 1
+    # Bitmap bit zero is reserved, inode 1 is allocated; the zone bitmap
+    # numbers data zones from first-1. Read only the byte that contains the
+    # root's allocation bit rather than traversing arbitrary metadata.
+    imapbyte=$(LC_ALL=C od -An -v -tu1 -j "$((bytes + 8192))" -N 1 < "$image") || return 1
+    bit=$((rootzone - first + 1))
+    zmapbyte=$(LC_ALL=C od -An -v -tu1 -j "$((bytes + (2 + imap) * 4096 + bit / 8))" -N 1 < "$image") || return 1
+    LC_ALL=C awk -v ib="$imapbyte" -v zb="$zmapbyte" -v bit="$((bit % 8))" '
+        BEGIN {
+            if(ib !~ /^[[:space:]]*[0-9]+[[:space:]]*$/ ||
+                zb !~ /^[[:space:]]*[0-9]+[[:space:]]*$/ ||
+                ib+0>255||zb+0>255||ib%4!=3||int(zb/(2^bit))%2!=1) exit 1
+        }' || return 1
+    dir=$(LC_ALL=C od -An -v -tu1 -j "$((bytes + rootzone * 4096))" -N 128 < "$image") || return 1
+    LC_ALL=C awk '
+        { for(i=1;i<=NF;i++){if($i !~ /^[0-9]+$/ || $i>255 || n>=128) bad=1; b[n++]=$i+0} }
+        function u32(p){return b[p]+256*b[p+1]+65536*b[p+2]+16777216*b[p+3]}
+        END {
+            if(bad||n!=128||u32(0)!=1||u32(64)!=1||
+                b[4]!=46||b[5]!=0||b[68]!=46||b[69]!=46||b[70]!=0) exit 1
+        }' <<EOF_DIR || return 1
+$dir
+EOF_DIR
+    printf 'MFS V3 %s: %s blocks, root inode and directory entries verified\n' "$label" "$zones"
+}
+verify_mfs / 2080 262144 || fail 'Invalid installed root MFS V3 metadata'
+verify_mfs /home 264224 131072 || fail 'Invalid installed /home MFS V3 metadata'
+verify_mfs /usr 395296 7860192 || fail 'Invalid installed /usr MFS V3 metadata'
 work=$(mktemp -d "${TMPDIR:-/tmp}/minix-sata-evidence.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -77,4 +151,4 @@ LC_ALL=C dd if="$image" of="$work/readback.img" bs=65536 skip="$((esp_start / 12
 read_size=$(LC_ALL=C wc -c < "$work/readback.img") || exit 1
 [ "$read_size" -eq 67108864 ] || fail 'Short installed-ESP readback'
 cmp -s "$expected" "$work/readback.img" || fail 'Installed SATA ESP differs from current release payload'
-printf '%s\n' 'PASS: installed SATA outer/nested MINIX partitions and complete current-release ESP bytes verified (not a boot test)'
+printf '%s\n' 'PASS: installed SATA outer/nested MINIX partitions, MFS root/home/usr metadata and complete current-release ESP bytes verified (not a boot test)'

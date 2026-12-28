@@ -26,6 +26,29 @@ static void part(unsigned char *p,int boot,int type,uint32_t start,uint32_t coun
 { p[0]=(unsigned char)boot;p[4]=(unsigned char)type;le32(p+8,start);le32(p+12,count); }
 static void write_at(int fd,const void *p,size_t n,uint64_t at)
 { if(pwrite(fd,p,n,(off_t)at)!=(ssize_t)n)exit(1); }
+static void le16(unsigned char *p,uint16_t n)
+{ p[0]=(unsigned char)n;p[1]=(unsigned char)(n>>8); }
+static void mfs(int disk,uint32_t start,uint32_t count)
+{
+    /* Small synthetic, structurally consistent metadata only. The optional
+     * production mkfs test below creates full filesystems independently. */
+    const uint64_t base=(uint64_t)start*SECTOR;
+    uint32_t zones=count/8, ninodes=128, imap=1, zmap=(zones+32767)/32768;
+    uint32_t inodeblock=2+imap+zmap, first=inodeblock+2;
+    unsigned char b[1024]={0};
+    le32(b+0,ninodes);le16(b+6,imap);le16(b+8,zmap);le16(b+10,first);
+    le16(b+14,1);le32(b+16,2147483647);le32(b+20,zones);le16(b+24,0x4d5a);
+    le16(b+28,4096);
+    write_at(disk,b,sizeof b,base+1024);
+    unsigned char reserved=3;
+    write_at(disk,&reserved,1,base+8192);
+    write_at(disk,&reserved,1,base+(2+imap)*4096);
+    memset(b,0,sizeof b);le16(b,040755);le16(b+2,2);
+    le32(b+8,128);le32(b+24,first);
+    write_at(disk,b,64,base+(uint64_t)inodeblock*4096);
+    memset(b,0,sizeof b);le32(b,1);b[4]='.';le32(b+64,1);b[68]='.';b[69]='.';
+    write_at(disk,b,128,base+(uint64_t)first*4096);
+}
 int main(int argc,char **argv)
 {
     if(argc!=3)return 2;
@@ -36,6 +59,7 @@ int main(int argc,char **argv)
     write_at(disk,b,sizeof b,0);memset(b,0,sizeof b);
     part(b+446,128,129,2080,262144);part(b+462,0,129,264224,131072);part(b+478,0,129,395296,7860192);b[510]=85;b[511]=170;
     write_at(disk,b,sizeof b,UINT64_C(1048576));memset(b,0,sizeof b);
+    mfs(disk,2080,262144);mfs(disk,264224,131072);mfs(disk,395296,7860192);
     b[12]=2;b[13]=1;le32(b+32,131072);le32(b+36,1009);memcpy(b+82,"FAT32   ",8);b[510]=85;b[511]=170;
     write_at(esp,b,sizeof b,0);write_at(disk,b,sizeof b,ESP_START);
     unsigned char end=0x5a;write_at(esp,&end,1,ESP_BYTES-1);write_at(disk,&end,1,ESP_START+ESP_BYTES-1);
@@ -49,7 +73,7 @@ byte() { printf '%b' "$3" | dd of="$1" bs=1 seek="$2" conv=notrunc 2>/dev/null; 
 passed=0
 accept() {
     sh "$check" "$@" > "$work/result" 2>&1 || { cat "$work/result" >&2; exit 1; }
-    grep -Fx 'PASS: installed SATA outer/nested MINIX partitions and complete current-release ESP bytes verified (not a boot test)' "$work/result" >/dev/null
+    grep -Fx 'PASS: installed SATA outer/nested MINIX partitions, MFS root/home/usr metadata and complete current-release ESP bytes verified (not a boot test)' "$work/result" >/dev/null
     passed=$((passed+1))
 }
 reject() {
@@ -69,6 +93,30 @@ for spec in 'zero-signature disk 440 \000\000\000\000' 'inactive-minix disk 446 
     case $target in disk) byte "$disk" "$offset" "$value";; esp) byte "$esp" "$offset" "$value";; esac
     reject "$name" "$disk" "$esp"
 done
+# The old checker could accept empty data partitions. Require genuine
+# MFS V3 geometry, root allocation and minimal directory structure.
+base=$((2080 * 512))
+for spec in 'missing-root-mfs 1048 \000' 'wrong-blocksize 1052 \000\002' 'wrong-zone-count 1044 \001' 'wrong-imap 1030 \000' 'wrong-first-zone 1034 \001' 'unsupported-flags 1039 \001' 'wrong-root-mode 16385 \000' 'wrong-root-links 16386 \001' 'wrong-root-size 16392 \001' 'wrong-root-zone 16408 \000\200\000\000' 'root-unallocated 8192 \001' 'zone-unallocated 12288 \001' 'missing-dot 24580 \000' 'missing-dotdot 24644 \000'; do
+    set -- $spec
+    name=$1; offset=$2; value=$3
+    fresh; byte "$disk" "$((base + offset))" "$value"; reject "$name" "$disk" "$esp"
+done
+for start in 264224 395296; do
+    fresh; byte "$disk" "$((start * 512 + 1048))" '\000'
+    reject "missing-mfs-$start" "$disk" "$esp"
+done
+# Optional independent evidence against the actual host-built MINIX
+# mkfs.mfs executable; it formats only the freshly generated inert file.
+if [ -n "${MFS_MKFS:-}" ]; then
+    [ -x "$MFS_MKFS" ] || exit 1
+    fresh
+    for part in '2080 262144' '264224 131072' '395296 7860192'; do
+        set -- $part
+        "$MFS_MKFS" -t -B 4096 -I "$(($1 * 512))" -b "$(($2 / 8))" "$disk" > "$work/mkfs.log" || { cat "$work/mkfs.log" >&2; exit 1; }
+    done
+    accept "$disk" "$esp"
+    echo 'PASS: actual host MINIX mkfs.mfs generated all three MFS V3 filesystems'
+fi
 fresh; byte "$disk" "$((8255488 * 512 + 67108864 - 1))" '\001'; reject final-esp-byte "$disk" "$esp"
 fresh; byte "$esp" "$((67108864-1))" '\002'; reject stale-release-esp "$disk" "$esp"
 fresh; truncate -s 67108863 "$esp"; reject short-esp "$disk" "$esp"

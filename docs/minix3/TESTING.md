@@ -363,3 +363,28 @@ runtime exit acknowledged by the guest. The standalone shell probe can
 also be copied to an installed MINIX guest and run as `sh test_bozohttpd_http.sh`
 without starting a daemon. Guest HTTPS, Lua, networking, concurrent
 requests and a security qualification remain separate, unverified gates.
+
+### Installed MFS evidence
+
+The same clean 4 GiB USB-to-SATA verifier also reads the MFS V3 metadata
+inside all three nested partitions before packaging and after restore.
+For the CI install's default 4096-byte blocks, it checks superblock
+format, exact partition coverage and metadata geometry, the allocated
+root inode, its allocated first directory zone and the `.` / `..`
+entries. The disk stays unopened for writing and is never mounted.
+This bounded check is not a filesystem consistency check, does not
+inspect every file and does not require the clean-unmount flag; the
+independent guest boot and application tests remain mandatory.
+
+The existing `test_verify_minix_installed_sata.sh` includes sparse
+metadata controls. It can also independently exercise an actual
+host-built MINIX `mkfs.mfs` on its own generated temporary
+4 GiB regular file:
+
+```sh
+MFS_MKFS=/absolute/path/to/host/mkfs.mfs sh releasetools/test_verify_minix_installed_sata.sh
+```
+
+This optional fixture formats the three exact extents with the
+production formatter's default inode sizing. It is not a MINIX guest
+installation or a physical SSD test.

@@ -364,3 +364,26 @@ test lze zkopírovat do instalovaného MINIXu a spustit příkazem
 `sh test_bozohttpd_http.sh`, bez spouštění démona. HTTPS, Lua, síťová
 komunikace, souběžné požadavky a bezpečnostní kvalifikace v MINIXu
 zůstávají samostatnými, zatím neověřenými podmínkami.
+
+### Ověření nainstalovaného MFS
+
+Stejný ověřovač čisté instalace USB → SATA (4 GiB) před archivací i po
+obnovení kontroluje metadata MFS V3 uvnitř všech tří vnořených oddílů.
+Pro výchozí blok 4096 bajtů ověřuje formát superbloku, přesnou velikost
+oddílu a geometrii metadat, alokovaný kořenový inode, alokovanou první
+adresářovou zónu i položky `.` a `..`. Disk se nikdy neotevírá k zápisu
+ani nepřipojuje. Nejde o úplnou kontrolu konzistence souborového systému;
+neprochází každý soubor a nevyžaduje příznak čistého odpojení. Nezávislé
+testy bootu a aplikací v hostu zůstávají povinné.
+
+Stávající `test_verify_minix_installed_sata.sh` obsahuje kontroly řídkých
+obrazů metadat. Volitelně lze vyzkoušet také skutečný hostitelský
+`mkfs.mfs` z MINIXu na vlastním nově vytvořeném dočasném 4GiB souboru:
+
+```sh
+MFS_MKFS=/absolutni/cesta/k/host/mkfs.mfs sh releasetools/test_verify_minix_installed_sata.sh
+```
+
+Volitelná kontrola formátuje přesné tři rozsahy výchozím počtem inode
+produkčního formátovače. Nejde o instalaci hosta MINIX ani test fyzického
+SSD.
