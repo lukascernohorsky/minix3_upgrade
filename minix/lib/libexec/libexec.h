@@ -76,6 +76,9 @@ struct libexec_native_segment {
 };
 struct libexec_native_image_plan {
     vir_bytes pc, load_base, stack_low, stack_high;
+    /* Exact unrounded end of the highest writable, non-executable
+     * load segment, or zero when no initial data heap can follow. */
+    vir_bytes heap_floor;
     size_t count;
     struct libexec_native_segment segment[LIBEXEC_NATIVE_MAX_SEGMENTS];
 };

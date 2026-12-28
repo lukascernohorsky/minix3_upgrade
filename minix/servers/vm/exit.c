@@ -41,6 +41,9 @@ void free_proc(struct vmproc *vmp)
 	vmp->vm_bytecopies = 0;
 #endif
 	vmp->vm_region_top = 0;
+#if defined(__x86_64__) && defined(__LP64__)
+	vmp->vm_boot_heap_floor = vmp->vm_boot_heap_limit = vmp->vm_boot_heap_brk = 0;
+#endif
 	reset_vm_rusage(vmp);
 }
 
@@ -53,6 +56,9 @@ void clear_proc(struct vmproc *vmp)
 	vmp->vm_bytecopies = 0;
 #endif
 	vmp->vm_region_top = 0;
+#if defined(__x86_64__) && defined(__LP64__)
+	vmp->vm_boot_heap_floor = vmp->vm_boot_heap_limit = vmp->vm_boot_heap_brk = 0;
+#endif
 	reset_vm_rusage(vmp);
 }
 

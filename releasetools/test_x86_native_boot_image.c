@@ -94,7 +94,7 @@ static int end_write(void *arg,phys_bytes phys,unsigned char *alias)
 }
 static int mapped_payload(phys_bytes phys)
 {
-    const uint64_t va[]={TEXT,TEXT+4096,TEXT+8192,RODATA,DATA,STACK-8192,STACK-4096};
+    const uint64_t va[]={TEXT,TEXT+4096,TEXT+8192,RODATA,DATA,DATA+4096,DATA+8192,STACK-8192,STACK-4096};
     struct vm_pt64_mapping m;
     for(size_t i=0;i<sizeof(va)/sizeof(va[0]);++i)
         if(vm_pt64_lookup(&active_pt->pt_tree,va[i],&m)==VM_PT64_OK && m.phys==phys) return 1;
@@ -326,6 +326,36 @@ int main(void)
         CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
         release(NULL,pages[i-1].phys);
     }
+    CHECK(unchanged());
+    allocs=reads=finishes=releases=module_reads=0;
+    struct pt64_vm_boot_heap heap={1,2};
+    service=service_sentinel;
+#define HEAP_LOAD(n, cap) pt64_vm_load_boot_module_heap(&pt,&module,STACK,8192,&module_ops,NULL, \
+    module_header,sizeof module_header,&plan,pages,(cap),stack_frame,sizeof stack_frame,&service,(n),&heap)
+    CHECK(HEAP_LOAD(8192,8)==ENOMEM && heap.floor==1 && heap.limit==2 &&
+        SAME_SERVICE && !allocs && unchanged());
+    CHECK(HEAP_LOAD(1,NP)==EINVAL && heap.floor==1 && heap.limit==2 &&
+        SAME_SERVICE && !allocs && unchanged());
+    fail_alloc=7;
+    CHECK(HEAP_LOAD(8192,NP)==ENOMEM && heap.floor==1 && heap.limit==2 &&
+        SAME_SERVICE && allocs==7 && releases==6 && unchanged());
+    allocs=reads=finishes=releases=module_reads=fail_alloc=0;
+    CHECK(HEAP_LOAD(8192,NP)==OK && heap.floor==DATA+39 &&
+        heap.limit==DATA+3*4096 && service.image.page_count==9);
+    for (vir_bytes va=DATA+4096;va<heap.limit;va+=4096) {
+        struct vm_pt64_mapping m;
+        CHECK(vm_pt64_lookup(&pt.pt_tree,va,&m)==VM_PT64_OK &&
+            m.prot==(VM_PT64_USER|VM_PT64_WRITE));
+        size_t k=index_of(m.phys);
+        CHECK(k<NP && !writable[k]);
+        for (size_t j=0;j<4096;++j) CHECK(payload[k][j]==0);
+    }
+    CHECK(vm_pt64_lookup(&pt.pt_tree,heap.limit,&before)==VM_PT64_MISSING);
+    for (size_t i=service.image.page_count;i;--i) {
+        CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
+        release(NULL,pages[i-1].phys);
+    }
+    CHECK(unchanged());
     CHECK(vm_pt64_unmap(&pt.pt_tree,UINT64_C(0xffff800000001000),
         &before)==VM_PT64_OK && !bad);
     CHECK(pt64_vm_arena_create(&owned_arena,TABLE_BASE+UINT64_C(0x100000),48,arena_tables[0],NT,

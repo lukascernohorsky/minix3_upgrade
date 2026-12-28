@@ -101,7 +101,8 @@ load_boot_image(pt_t *pt, const struct exec_info *execi,
     struct libexec_native_image_plan *plan, struct pt64_vm_boot_page *pages,
     size_t capacity, char * const *argv, char * const *envp,
     char *scratch, size_t scratch_capacity,
-    struct pt64_vm_boot_image *image, vir_bytes *sp_out, vir_bytes *ps_out)
+    struct pt64_vm_boot_image *image, vir_bytes *sp_out, vir_bytes *ps_out,
+    size_t heap_bytes, struct pt64_vm_boot_heap *heap_out)
 {
     if (!pt || pt->state != PT64_VM_INACTIVE) return EBUSY;
     if (!execi || !ops || !ops->alloc || !ops->end_write || !ops->release ||
@@ -117,6 +118,25 @@ load_boot_image(pt_t *pt, const struct exec_info *execi,
     }
     r = check_span(pt, plan->stack_low, plan->stack_high, &count, capacity);
     if (r != OK) return r;
+    struct pt64_vm_boot_heap heap = {0, 0};
+    vir_bytes heap_base = 0;
+    if (heap_bytes) {
+        if (!heap_out || (heap_bytes & (VM_PT64_PAGE_SIZE-1))) return EINVAL;
+        if (plan->heap_floor) {
+            /* The preflight has checked all image endpoints. Keep a
+             * whole unmapped guard page before the initial stack. */
+            heap_base = (plan->heap_floor+VM_PT64_PAGE_SIZE-1) &
+                ~(vir_bytes)(VM_PT64_PAGE_SIZE-1);
+            if (heap_base>=plan->stack_low ||
+                plan->stack_low-heap_base<=VM_PT64_PAGE_SIZE ||
+                heap_bytes>plan->stack_low-heap_base-VM_PT64_PAGE_SIZE)
+                return ENOMEM;
+            heap.floor=plan->heap_floor;
+            heap.limit=heap_base+heap_bytes;
+            r=check_span(pt,heap_base,heap.limit,&count,capacity);
+            if (r!=OK) return r;
+        }
+    }
 
     struct boot_frame frame = { .size = 0 };
     vir_bytes psaddr = 0;
@@ -137,6 +157,14 @@ load_boot_image(pt_t *pt, const struct exec_info *execi,
         r = populate(pt, ops, ctx, seg, prot, NULL, pages, &used);
         if (r != OK) goto fail;
     }
+    if (heap.limit) {
+        const struct libexec_native_segment reserve = {
+            heap_base, heap_base, heap.limit, 0, 0, PROT_READ | PROT_WRITE
+        };
+        r=populate(pt,ops,ctx,&reserve,VM_PT64_USER|VM_PT64_WRITE,
+            NULL,pages,&used);
+        if (r!=OK) goto fail;
+    }
     const struct libexec_native_segment stack = {
         plan->stack_low, plan->stack_low, plan->stack_high, 0, 0,
         PROT_READ | PROT_WRITE
@@ -150,6 +178,7 @@ load_boot_image(pt_t *pt, const struct exec_info *execi,
         *sp_out = frame.sp;
         *ps_out = psaddr;
     }
+    if (heap_out) *heap_out=heap;
     return OK;
 fail:
     if (rollback(pt, ops, ctx, pages, used) != OK) return EFAULT;
@@ -163,7 +192,7 @@ pt64_vm_load_boot_image(pt_t *pt, const struct exec_info *execi,
     size_t capacity, struct pt64_vm_boot_image *image)
 {
     return load_boot_image(pt, execi, ops, ctx, plan, pages, capacity,
-        NULL, NULL, NULL, 0, image, NULL, NULL);
+        NULL, NULL, NULL, 0, image, NULL, NULL, 0, NULL);
 }
 
 int
@@ -177,7 +206,7 @@ pt64_vm_load_boot_service(pt_t *pt, const struct exec_info *execi,
     struct pt64_vm_boot_service next;
     int r = load_boot_image(pt, execi, ops, ctx, plan, pages, capacity,
         argv, envp, scratch, scratch_capacity, &next.image, &next.sp,
-        &next.ps_strings);
+        &next.ps_strings, 0, NULL);
     if (r == OK) *service = next;
     return r;
 }
@@ -220,13 +249,14 @@ module_read(void *arg, off_t offset, unsigned char *dest, size_t bytes)
 }
 
 int
-pt64_vm_load_boot_module(pt_t *pt, const struct boot_image *module,
+pt64_vm_load_boot_module_heap(pt_t *pt, const struct boot_image *module,
     vir_bytes stack_high, vir_bytes stack_size,
     const struct pt64_vm_boot_module_ops *ops, void *ctx,
     char *header, size_t header_capacity,
     struct libexec_native_image_plan *plan, struct pt64_vm_boot_page *pages,
     size_t capacity, char *scratch, size_t scratch_capacity,
-    struct pt64_vm_boot_service *service)
+    struct pt64_vm_boot_service *service, size_t heap_bytes,
+    struct pt64_vm_boot_heap *heap)
 {
     if (!pt || pt->state != PT64_VM_INACTIVE) return EBUSY;
     if (!module || !ops || !ops->alloc || !ops->end_write || !ops->release ||
@@ -256,6 +286,24 @@ pt64_vm_load_boot_module(pt_t *pt, const struct boot_image *module,
     const struct pt64_vm_boot_ops image_ops = {
         module_alloc, module_end_write, module_release, module_read
     };
-    return pt64_vm_load_boot_service(pt, &ex, &image_ops, &reader,
-        plan, pages, capacity, argv, envp, scratch, scratch_capacity, service);
+    struct pt64_vm_boot_service next;
+    r=load_boot_image(pt,&ex,&image_ops,&reader,plan,pages,capacity,
+        argv,envp,scratch,scratch_capacity,&next.image,&next.sp,
+        &next.ps_strings,heap_bytes,heap);
+    if (r==OK) *service=next;
+    return r;
+}
+
+int
+pt64_vm_load_boot_module(pt_t *pt, const struct boot_image *module,
+    vir_bytes stack_high, vir_bytes stack_size,
+    const struct pt64_vm_boot_module_ops *ops, void *ctx,
+    char *header, size_t header_capacity,
+    struct libexec_native_image_plan *plan, struct pt64_vm_boot_page *pages,
+    size_t capacity, char *scratch, size_t scratch_capacity,
+    struct pt64_vm_boot_service *service)
+{
+    return pt64_vm_load_boot_module_heap(pt,module,stack_high,stack_size,ops,
+        ctx,header,header_capacity,plan,pages,capacity,scratch,scratch_capacity,
+        service,0,NULL);
 }

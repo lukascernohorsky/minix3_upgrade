@@ -85,16 +85,20 @@ int vm_check(void)
         pt_checkrange(pt,base+4095,2,1)!=OK ||
         pt_writemap(rs,pt,base,MAP_NONE,8192,0,WMF_OVERWRITE)!=OK ||
         pt_checkrange(pt,base,1,0)!=EFAULT) return 12;
-    static struct pt64_vm_boot_page loaded[64];
+    static struct pt64_vm_boot_page loaded[128];
     struct pt64_vm_boot_service service;
     if (sys_physcopy(NONE,rs->vm_boot->start_addr+rs->vm_boot->len-1,
             SELF,(vir_bytes)&service,2,0)!=EPERM ||
         sys_physcopy(NONE,pdbr,SELF,(vir_bytes)&service,8,0)!=EPERM) return 13;
-    int result=pt_prepare_service(rs,loaded,64,&service);
+    int result=pt_prepare_service(rs,loaded,__arraycount(loaded),&service);
     if (result!=OK) return 0x10000 | (result&65535);
-    if (service.image.pc!=0x20000000 || service.image.page_count!=19 ||
+    if (service.image.pc!=0x20000000 || service.image.page_count!=19+64 ||
         pt_checkrange(pt,service.image.pc,1,1)!=EACCES ||
-        !pt_writable(rs,service.sp) || !pt_writable(rs,service.ps_strings))
+        !pt_writable(rs,service.sp) || !pt_writable(rs,service.ps_strings) ||
+        !rs->vm_boot_heap_floor || rs->vm_boot_heap_brk!=rs->vm_boot_heap_floor ||
+        !pt_writable(rs,rs->vm_boot_heap_floor) ||
+        !pt_writable(rs,rs->vm_boot_heap_limit-1) ||
+        pt_writable(rs,rs->vm_boot_heap_limit))
         return 14;
     if (sys_vmctl(RS_PROC_NR,VMCTL_BOOTINHIBIT_CLEAR,0)!=ENOTSUP) return 17;
     struct pt64_vm_boot_service bad=service;

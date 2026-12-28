@@ -61,6 +61,27 @@ int do_brk(message *msg)
  *===========================================================================*/
 int real_brk(struct vmproc *vmp, vir_bytes v)
 {
+#if defined(__x86_64__) && defined(__LP64__)
+	/* The native boot loader eagerly allocated and zeroed the private
+	 * RW/NX reserve before the kernel admitted these pinned service
+	 * roots. No generic active-root map or demand pager exists yet.
+	 * Only these exact boot processes may move the logical break
+	 * within their reserve, retaining owned pages until root teardown. */
+	if (vmp->vm_boot_heap_floor || vmp->vm_boot_heap_limit) {
+		if (!vmp->vm_boot || vmp->vm_boot->proc_nr != vmp->vm_slot ||
+		    vmp->vm_boot->endpoint != vmp->vm_endpoint ||
+		    !(vmp->vm_flags & VMF_INUSE) || (vmp->vm_flags & VMF_EXITING) ||
+		    vmp->vm_pt.state != PT64_VM_SEALED ||
+		    !vmp->vm_boot_heap_floor ||
+		    v < vmp->vm_boot_heap_floor || v > vmp->vm_boot_heap_limit)
+			return ENOMEM;
+		/* Verify the live kernel root still matches the sealed record. */
+		int r=pt_bind(&vmp->vm_pt,vmp);
+		if (r!=OK) return r;
+		vmp->vm_boot_heap_brk=v;
+		return OK;
+	}
+#endif
 	if(map_region_extend_upto_v(vmp, v) == OK) {
 		return OK;
 	}

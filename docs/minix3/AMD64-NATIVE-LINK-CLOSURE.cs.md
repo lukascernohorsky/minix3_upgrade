@@ -183,3 +183,30 @@ testovací jádro s jedenácti obrazy prošly sestavením. Prošel také
 manifest závislostí produkčních služeb a jádra i386.
 Nejde dosud o úspěšný boot ani instalaci; synchronizace PM/VFS,
 start MEMORY, hardware TTY a skutečný INIT mají samostatné runtime brány.
+
+### Soukromá počáteční halda systémových služeb
+
+Firmware CI [#63](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52306941703)
+ověřilo skutečné potvrzení tabulky PM/VFS. Současně odhalilo příčinu
+dalšího blokátoru: VM sestavovalo počáteční nativní adresní prostory
+z ELF bez původních regionů využívaných běžným `brk()`. MFS tak
+nemohla alokovat počáteční pole vyrovnávací paměti.
+
+Nativní loader neaktivního obrazu nyní zaznamená přesný konec posledního
+zapisovatelného ELF segmentu a pro počáteční systémové služby předem
+skutečně alokuje soukromou RW/NX rezervu 256 KiB. Stránky jsou nulované,
+ověřené a dočasné mapování je odstraněno před běžným přijetím adresního
+prostoru. Selhání alokace nedokončený obraz vrátí zpět. VM umožní změnit
+logický break pouze v hranicích této rezervy u odpovídajícího ověřeného
+bootovacího adresního prostoru. Stránky zůstávají vlastní službě do jejího
+ukončení; nejde o obecný allocator aktivních adresních prostorů, demand
+paging ani mmap. Počáteční VM má vlastní samostatnou dynamickou haldu;
+i386 zůstává beze změny.
+
+Oba IPC profily prošly skutečnými hostitelskými testy loaderu včetně
+oprávnění stránek, nulování, nedostatečné kapacity a rollbacku. Prošly
+také oba produkční kernely, 11 obrazů služeb a firmware build. Nový
+runtime scénář kromě PM/VFS vyžaduje skutečnou odpověď VM_BRK službě MFS,
+její úspěšnou čerstvou SEF inicializaci a potvrzení RS. Úspěch tohoto
+běhu je nutné ověřit; plný boot, MEMORY, hardware TTY a kompletní
+životní cyklus procesů zatím nejsou kvalifikovány.

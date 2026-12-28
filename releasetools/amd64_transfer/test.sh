@@ -7,6 +7,10 @@ if [ "$#" -eq 12 ]; then
         echo 'Real TTY trial requires the SEF and initialization checks' >&2; exit 2;
     }
 fi
+if [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" = yes ] && [ "$#" -ne 12 ]; then
+    echo 'MFS heap check needs the eleven-real-image initialization trial' >&2
+    exit 2
+fi
 sdk=$(cd "$1/ELF64" && pwd)
 out=$(mktemp -d)
 pid=
@@ -206,6 +210,9 @@ if [ "$#" -ge 2 ]; then
             echo "PM/VFS init check requires at least ten real images and SEF check" >&2; exit 2;
         }
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_CHECK"
+        if [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" = yes ]; then
+            real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_BOOT_HEAP_CHECK"
+        fi
     fi
     . "$src/kmain.inc"
     cp "$real_vm" "$esp/vm"
@@ -243,7 +250,15 @@ if [ "$#" -ge 2 ]; then
         fi
         if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
             if [ "${AMD64_TRANSFER_INIT_CHECK:-no}" = yes ]; then
-                boot 512 'NATIVE: REAL PM VFS BOOT TABLE SYNC OK'
+                if [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" = yes ]; then
+                    boot 512 'NATIVE: REAL PM VFS AND MFS INIT OK'
+                    grep -Fxq 'NATIVE: REAL PM VFS BOOT TABLE SYNC OK' "$out/seen"
+                    grep -Fxq 'NATIVE: REAL MFS VM BRK REPLY OK' "$out/seen"
+                    grep -Fxq 'NATIVE: REAL MFS FRESH INIT RESPONSE OK' "$out/seen"
+                    grep -Fxq 'NATIVE: REAL MFS RS INIT ACK DELIVERED' "$out/seen"
+                else
+                    boot 512 'NATIVE: REAL PM VFS BOOT TABLE SYNC OK'
+                fi
                 grep -Fxq 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK' "$out/seen"
                 grep -Fxq 'NATIVE: REAL PM BOOT TABLE DELIVERED TO VFS' "$out/seen"
                 if [ "$#" -eq 12 ]; then

@@ -232,6 +232,7 @@ libexec_native_prepare_image(const struct exec_info *e,
      * (no aligned-down file read before the segment). */
     size_t count = 0;
     vir_bytes lowest = AMD64_EXEC_USER_END;
+    vir_bytes highest = 0, heap_floor = 0;
     for (size_t i = 0; i < hdr->e_phnum; ++i) {
         Elf_Phdr *ph = &phdr[i];
         if (ph->p_type != PT_LOAD || !ph->p_memsz) continue;
@@ -245,9 +246,15 @@ libexec_native_prepare_image(const struct exec_info *e,
         if (ph->p_flags & PF_W) seg->prot |= PROT_WRITE;
         if (ph->p_flags & PF_X) seg->prot |= PROT_EXEC;
         if (seg->base < lowest) lowest = seg->base;
+        if (seg->end > highest) {
+            highest = seg->end;
+            heap_floor = (seg->prot & PROT_WRITE) && !(seg->prot & PROT_EXEC)
+                ? seg->start + (vir_bytes)ph->p_memsz : 0;
+        }
     }
     plan->pc = hdr->e_entry + e->load_offset;
     plan->load_base = lowest;
+    plan->heap_floor = heap_floor;
     plan->stack_high = e->stack_high & ~(uint64_t)(PAGE_SIZE - 1);
     plan->stack_low = plan->stack_high -
         ((e->stack_size + PAGE_SIZE - 1) & ~(uint64_t)(PAGE_SIZE - 1));

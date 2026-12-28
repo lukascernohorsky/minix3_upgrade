@@ -208,6 +208,14 @@ void amd64_test_real_vm_sef_async(void)
  * cannot satisfy the process table synchronization gate. */
 static uint64_t pm_table;
 static int pm_table_end, pm_table_ack;
+#ifdef MINIX_AMD64_REAL_BOOT_HEAP_CHECK
+static int mfs_brk_pending, mfs_brk_ok, mfs_init_ok, mfs_ack;
+static void check_boot_heap_checkpoint(void)
+{
+    if (pm_table_ack && mfs_brk_ok && mfs_init_ok && mfs_ack)
+        stop("NATIVE: REAL PM VFS AND MFS INIT OK");
+}
+#endif
 
 void
 amd64_test_real_init_error(struct proc *p, const char *kind, int op, int status)
@@ -227,6 +235,30 @@ amd64_test_real_init_error(struct proc *p, const char *kind, int op, int status)
 void
 amd64_test_real_init_delivery(struct proc *p, const message *m)
 {
+#ifdef MINIX_AMD64_REAL_BOOT_HEAP_CHECK
+    if (p==proc_addr(VM_PROC_NR) && m->m_source==MFS_PROC_NR &&
+        m->m_type==VM_BRK) mfs_brk_pending=1;
+    if (p==proc_addr(MFS_PROC_NR) && m->m_source==VM_PROC_NR && mfs_brk_pending) {
+        mfs_brk_pending=0;
+        if (m->m_type==OK && !mfs_brk_ok) {
+            mfs_brk_ok=1;
+            direct_print("NATIVE: REAL MFS VM BRK REPLY OK\n");
+        }
+    }
+    /* The MFS fresh callback allocates both buffer arrays before
+     * sending the SEF response. Observe real delivery and RS reply. */
+    if (p==proc_addr(RS_PROC_NR) && m->m_source==MFS_PROC_NR &&
+        m->m_type==RS_INIT && m->m_rs_init.result==OK) {
+        mfs_init_ok=1;
+        direct_print("NATIVE: REAL MFS FRESH INIT RESPONSE OK\n");
+    }
+    if (p==proc_addr(MFS_PROC_NR) && m->m_source==RS_PROC_NR &&
+        mfs_init_ok && m->m_type==OK) {
+        mfs_ack=1;
+        direct_print("NATIVE: REAL MFS RS INIT ACK DELIVERED\n");
+        check_boot_heap_checkpoint();
+    }
+#endif
     if (p==proc_addr(VFS_PROC_NR) && m->m_source==PM_PROC_NR &&
         m->m_type==VFS_PM_INIT) {
         if (pm_table_end) panic("PM init table after terminator");
@@ -248,7 +280,12 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         pm_table_end && !pm_table_ack) {
         if (m->m_type!=OK) panic("VFS init table reply failed");
         pm_table_ack=1;
+#ifdef MINIX_AMD64_REAL_BOOT_HEAP_CHECK
+        direct_print("NATIVE: REAL PM VFS BOOT TABLE SYNC OK\n");
+        check_boot_heap_checkpoint();
+#else
         stop("NATIVE: REAL PM VFS BOOT TABLE SYNC OK");
+#endif
     }
 }
 #endif

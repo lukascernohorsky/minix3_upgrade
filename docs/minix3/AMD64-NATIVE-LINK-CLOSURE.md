@@ -245,3 +245,33 @@ The i386 production service and kernel dependency manifest gate passes.
 These are not a successful runtime boot or installation. PM/VFS
 synchronization, MEMORY initialization, TTY hardware and actual INIT
 remain separately observable runtime milestones.
+
+### Private bootstrap heaps for initial services
+
+Firmware CI [#63](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52306941703)
+verified the real PM/VFS table acknowledgement. It also exposed a
+specific remaining error: the native VM constructed pinned service
+address spaces from their ELF images, without the legacy VM region
+records used by ordinary `brk()`. MFS therefore could not allocate its
+initial buffer arrays.
+
+The native inactive image loader now records the exact end of the last
+writable ELF load segment and eagerly allocates a private 256 KiB
+RW/NX bootstrap reserve for initial system services. All pages are
+zeroed, validated and detached from the temporary alias before ordinary
+boot-root admission. Allocation failure rolls back the incomplete
+image. VM records the reserve only after image construction and permits
+logical break changes within it only for the corresponding admitted
+sealed boot root. This is intentionally bounded; it retains the pages
+until root teardown and does not implement a general active-root
+allocator, demand paging, or general mmap. The initial VM retains its
+separate dynamic bootstrap heap; i386 is unchanged.
+
+Both IPC payloads passed actual host loader tests, including the new
+heap page permissions, zeroing, undersized capacity and rollback.
+Both production kernels, eleven service links and EFI test builds
+passed. The new opt-in boot heap scenario retains the PM/VFS gate
+and additionally requires the real MFS VM_BRK reply, MFS fresh SEF
+response and actual RS acknowledgement. Its runtime result is still
+required. MEMORY, TTY hardware and full process lifetime remain
+separate prerequisites, and complete login or install is not claimed.

@@ -47,6 +47,12 @@ struct pt64_vm_boot_service {
     struct pt64_vm_boot_image image;
     vir_bytes sp, ps_strings;
 };
+/* A boot-only private RW/NX reserve following actual ELF data. The
+ * kernel receives these real pages through the ordinary boot snapshot.
+ * Logical brk may move inside the reserve, but never maps an active root. */
+struct pt64_vm_boot_heap {
+    vir_bytes floor, limit;
+};
 /* Static service start frame with the same ABI as libc execve. Caller
  * supplies disjoint, aligned scratch and trusted NULL-terminated vectors.
  * Stack bytes are copied into owned frames before their RW/NX leaves
@@ -73,6 +79,11 @@ int pt64_vm_load_boot_module(pt_t *, const struct boot_image *,
     char *, size_t, struct libexec_native_image_plan *,
     struct pt64_vm_boot_page *, size_t, char *, size_t,
     struct pt64_vm_boot_service *);
+int pt64_vm_load_boot_module_heap(pt_t *, const struct boot_image *,
+    vir_bytes, vir_bytes, const struct pt64_vm_boot_module_ops *, void *,
+    char *, size_t, struct libexec_native_image_plan *,
+    struct pt64_vm_boot_page *, size_t, char *, size_t,
+    struct pt64_vm_boot_service *, size_t, struct pt64_vm_boot_heap *);
 /* Serialized bootstrap only. No user pointer or table alias in the request. */
 #define PT64_BOOT_BIND_PAGES 1024u
 struct pt64_boot_bind {

@@ -376,14 +376,24 @@ pt_prepare_service(struct vmproc *vmp, struct pt64_vm_boot_page *pages,
     };
     static _Alignas(16) char header[VM_PAGE_SIZE],stack[VM_PAGE_SIZE];
     static struct libexec_native_image_plan plan;
+    struct pt64_vm_boot_heap heap;
     if (!vmp || !owned(&vmp->vm_pt) || !vmp->vm_boot ||
         vmp->vm_boot->proc_nr!=vmp->vm_slot ||
         vmp->vm_boot->endpoint!=vmp->vm_endpoint ||
         vmp->vm_slot==VM_PROC_NR || !(vmp->vm_flags&VMF_INUSE))
         return EINVAL;
-    return pt64_vm_load_boot_module(&vmp->vm_pt,vmp->vm_boot,
+    /* A real pre-mapped bootstrap reserve, not a general active-root
+     * allocator. Reserve a bounded 256 KiB after the ELF data segment
+     * for the small initial system-service allocations. */
+    int r=pt64_vm_load_boot_module_heap(&vmp->vm_pt,vmp->vm_boot,
         kernel_boot_info.user_sp,64*1024,&ops,NULL,header,sizeof(header),
-        &plan,pages,count,stack,sizeof(stack),result);
+        &plan,pages,count,stack,sizeof(stack),result,256*1024,&heap);
+    if (r==OK) {
+        vmp->vm_boot_heap_floor=heap.floor;
+        vmp->vm_boot_heap_brk=heap.floor;
+        vmp->vm_boot_heap_limit=heap.limit;
+    }
+    return r;
 }
 
 /* One synchronous, VM-internal bootstrap request at a time. No pointer

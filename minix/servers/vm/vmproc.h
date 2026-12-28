@@ -16,6 +16,10 @@ struct vmproc {
 	endpoint_t	vm_endpoint;
 	pt_t		vm_pt;	/* page table data */
 	struct boot_image *vm_boot; /* if boot time process */
+#if defined(__x86_64__) && defined(__LP64__)
+	/* Private, eagerly allocated bootstrap reserve of a pinned image. */
+	vir_bytes vm_boot_heap_floor, vm_boot_heap_limit, vm_boot_heap_brk;
+#endif
 
 	/* Regions in virtual address space. */
 	region_avl vm_regions_avl;

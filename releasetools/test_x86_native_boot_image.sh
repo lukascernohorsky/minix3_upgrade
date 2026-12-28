@@ -40,7 +40,7 @@ grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
 grep -F 'Advanced Micro Devices X86-64' "$work/elf" >/dev/null
 "${NM:-nm}" -g --defined-only "$work/pt64_vm_boot_image.o" > "$work/symbols"
 awk '{print $NF}' "$work/symbols" > "$work/names"
-printf '%s\n' pt64_vm_load_boot_image pt64_vm_load_boot_module pt64_vm_load_boot_service > "$work/expected"
+printf '%s\n' pt64_vm_load_boot_image pt64_vm_load_boot_module pt64_vm_load_boot_module_heap pt64_vm_load_boot_service > "$work/expected"
 cmp "$work/expected" "$work/names"
 if [ "$native_archive" = yes ]; then emu=$emulation; else emu=elf_x86_64; fi
 "$target_ld" -m "$emu" -r "$work/pt64_vm_boot_image.o" "$work/pt64_core.o" \
@@ -56,4 +56,5 @@ if [ "$native_archive" = no ]; then
     echo "PASS: actual host-ABI service stack across two pages, argc/argv/envp, ps_strings, explicit top and failure rollback"
     echo 'PASS: actual native boot module physical source above 4 GiB, bounded header, rollback and argv0 startup'
     echo 'PASS: actual boot module through owned root arena, payload detach and empty-root release'
+    echo 'PASS: actual boot module private zeroed RW/NX heap reservation and failed allocation rollback'
 fi
