@@ -456,3 +456,39 @@ each actual initial entry point and independent admitted roots before
 requiring the same real RS metadata milestone. Memory, TTY, PFS,
 MFS and init are still fixture images; PM/VFS/DS/SCHED/MIB execution
 and complete service startup are not yet qualified.
+
+Firmware CI #44 passed with all seven real service image entry points,
+the measured 2289-page hosted plan inside the 3072-page pool, and the
+real RS boot metadata return.
+
+The next cohort builds actual PFS and MFS (1 and 17 production units)
+plus the real fsdriver, minixfs and bdev archives (6, 2 and 5 units).
+These are ordinary filesystem/protocol clients, not hardware drivers:
+use the common service header rather than importing a fictitious
+AMD64 interrupt header. MFS diagnostics use arguments matching the
+existing long-long format; unlink's read-only name is a pointer, not
+a fixed-size writable array. The superblock's signed 32-bit file-size
+limit is capped at INT32_MAX on both architectures, not LP64 LONG_MAX.
+The existing _SYSTEM definition is guarded. All sixteen modified
+filesystem/library sources also compiled against the actual ELF32 SDK.
+
+The only remaining MFS strong import after the real library prefix was
+micro_delay. The native AMD64 libsys now implements a conservative
+kernel tick-alarm delay instead of assuming TSC calibration. It
+queries actual kernel HZ, rounds up and includes a tick for the unknown
+initial tick fraction, rejects unrepresentable wrap-safe timer lengths
+and propagates errors from the real kernel procedures. This is a coarse
+fallback; native calibrated microsecond timing and timer runtime remain
+to be qualified. Ordinary host tests execute the actual provider with
+controlled kernel/timer dependency fixtures, checking rounding, zero,
+overflow and error propagation. Production library graphs compile all
+118/118 native and unchanged 135/135 legacy units for both IPC models.
+
+Actual static ELF64 PFS and MFS links succeeded with no strong imports;
+native loader preflight pages 56/64 and 81/89 respectively. Actual
+aggregate nine real images plus three remaining fixture plans need
+2389/2491 pages, including service tables, within the 3072-page bound.
+The QEMU trial loads the actual PFS/MFS images and verifies both initial
+entry points, all admitted roots and the established real RS metadata
+return. This is not actual filesystem I/O, complete service startup,
+or login. Memory disk, TTY and init are still fixtures.

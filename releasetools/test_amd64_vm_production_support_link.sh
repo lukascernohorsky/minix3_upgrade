@@ -76,7 +76,7 @@ check_object "$work/vm.rel"
 source_list "$sys" "$work/sys.sources"
 # Coverage is optional and intentionally disabled; PCI, live update and debug
 # objects are the actual NBMake graph. Their runtime behavior is not tested here.
-test "$(wc -l < "$work/sys.sources")" = 114
+test "$(wc -l < "$work/sys.sources")" = 115
 set --
 while IFS= read -r name; do
     src=
@@ -126,7 +126,7 @@ test -s "$work/resolvable"
 for symbol in libexec_native_prepare_image sys_vmctl sys_getinfo sef_startup; do grep -Fxq "$symbol" "$work/resolvable"; done
 comm -12 "$work/resolvable" "$work/strong.after" > "$work/unresolved.support"
 if [ -s "$work/unresolved.support" ]; then cat "$work/unresolved.support" >&2; exit 1; fi
-printf 'PASS: %s ELF64 production VM (payload %s) 31 objects + libsys 114 + libexec 2; %s direct imports resolved\n' "$label" "$MINIX_IPC_PAYLOAD" "$(wc -l < "$work/resolvable" | tr -d ' ')"
+printf 'PASS: %s ELF64 production VM (payload %s) 31 objects + libsys 115 + libexec 2; %s direct imports resolved\n' "$label" "$MINIX_IPC_PAYLOAD" "$(wc -l < "$work/resolvable" | tr -d ' ')"
 printf 'NOT FULL LINK: %s remaining strong imports after actual archive prefix\n' "$(wc -l < "$work/strong.after" | tr -d ' ')"
 cat "$work/strong.after"
 
@@ -742,6 +742,88 @@ C
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf rs.elf pm.elf vfs.elf ds.elf sched.elf mib.elf > SHA256SUMS)
     fi
+    compile -Iminix/lib/libsys/arch/x86_64 -c releasetools/test_amd64_delay.c -o "$work/delay-test.o"
+    "${CC:-cc}" -m64 -no-pie "$work/delay-test.o" "$work/sys/delay.o" -o "$work/delay-test"
+    "$work/delay-test"
+    for name in fsdriver minixfs bdev; do
+        directory=minix/lib/lib$name
+        mkdir "$work/$name"
+        case "$name" in fsdriver) count=6;; minixfs) count=2;; bdev) count=5;; esac
+        source_list "$directory" "$work/$name.sources"
+        test "$(wc -l < "$work/$name.sources")" = "$count"
+        set --
+        while IFS= read -r file; do
+            obj="$work/$name/${file%.c}.o"
+            compile -D_FORTIFY_SOURCE=2 -I"$directory" -c "$directory/$file" -o "$obj"
+            check_object "$obj"; set -- "$@" "$obj"
+        done < "$work/$name.sources"
+        "$target_ar" rcs "$work/lib$name.a" "$@"
+        "$target_ranlib" "$work/lib$name.a"
+    done
+    for name in pfs mfs; do
+        directory=minix/fs/$name
+        mkdir "$work/$name"
+        case "$name" in pfs) count=1; expected='-nodefaultlibs -lfsdriver -lsys -lsys -lminc';; mfs) count=17; expected='-nodefaultlibs -lminixfs -lfsdriver -lbdev -lsys -lsys -lminc';; esac
+        source_list "$directory" "$work/$name.sources"
+        test "$(wc -l < "$work/$name.sources")" = "$count"
+        query "$directory" -V '${LDADD}' > "$work/$name.link-order"
+        test "$(cat "$work/$name.link-order")" = "$expected"
+        set --
+        while IFS= read -r file; do
+            obj="$work/$name/${file%.c}.o"
+            if [ "$name" = mfs ]; then
+                compile -D_FORTIFY_SOURCE=2 -DDEFAULT_NR_BUFS=1024 -I"$directory" -c "$directory/$file" -o "$obj"
+            else
+                compile -D_FORTIFY_SOURCE=2 -I"$directory" -c "$directory/$file" -o "$obj"
+            fi
+            check_object "$obj"; set -- "$@" "$obj"
+        done < "$work/$name.sources"
+        "$target_ld" -m "$emu" -r "$@" -o "$work/$name.rel"
+        case "$name" in
+          pfs) set -- "$work/libfsdriver.a";;
+          mfs) set -- "$work/libminixfs.a" "$work/libfsdriver.a" "$work/libbdev.a";;
+        esac
+        "$target_ld" -m "$emu" -r "$work/$name.rel" "$@" "$work/libsys.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/$name-support.rel"
+        "$nmtool" -u -P "$work/$name-support.rel" > "$work/$name.imports"
+        awk '$2=="U"{print $1}' "$work/$name.imports" | sort -u > "$work/$name.strong"
+        echo "$name STRONG IMPORTS"; cat "$work/$name.strong"
+        "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+            -z max-page-size=4096 -z common-page-size=4096 \
+            "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+            "$work/csu/crtbegin.o" "$work/$name.rel" "$@" "$work/libsys.a" "$work/libsys.a" \
+            "$work/libminc-partial.a" "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/$name.elf"
+        "${READELF:-readelf}" -h "$work/$name.elf" > "$work/$name.header"
+        grep -Eq 'Class:[[:space:]]+ELF64' "$work/$name.header"
+        grep -Eq 'Type:[[:space:]]+EXEC' "$work/$name.header"
+        "$nmtool" -u -P "$work/$name.elf" > "$work/$name.undefined"
+        if awk '$2=="U"{bad=1} END{exit !bad}' "$work/$name.undefined"; then exit 1; fi
+        "$nmtool" -g --defined-only -P "$work/$name.elf" > "$work/$name.defs"
+        for symbol in _start main; do
+            awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/$name.defs"
+        done
+        "${READELF:-readelf}" -lW "$work/$name.elf" > "$work/$name.phdr"
+        if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/$name.phdr"; then exit 1; fi
+        awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/$name.phdr"
+        image_size=$(wc -c < "$work/$name.elf" | tr -d ' ')
+        case "$image_size" in ''|*[!0-9]*) exit 1;; esac
+        sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/$name-preflight.c"
+        head -c 4096 "$work/$name.elf" | od -An -v -tu1 | \
+            awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}' >> "$work/$name-preflight.c"
+        sed -n '/^};$/,$p' "$work/rs-preflight.c" | \
+            sed "s/\.filesize=[0-9][0-9]*/.filesize=$image_size/;s/native RS image/native $name image/" >> "$work/$name-preflight.c"
+        compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections -c "$work/$name-preflight.c" -o "$work/$name-preflight.o"
+        "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/$name-preflight.o" "$work/boot-loader.o" -o "$work/$name-preflight"
+        "$work/$name-preflight" > "$work/$name-preflight.out"
+        cat "$work/$name-preflight.out"
+        echo "PASS: actual host-linked static ELF64 $name executable, $count production units plus real FS libraries and CSU; no strong imports (not executed)"
+        if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
+            cp "$work/$name.elf" "$X86_VM_BOOT_EXPORT_DIR/$name.elf"
+            cp "$work/$name.header" "$work/$name.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
+        fi
+    done
+    if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
+        (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf rs.elf pm.elf vfs.elf ds.elf sched.elf mib.elf pfs.elf mfs.elf > SHA256SUMS)
+    fi
     for fixture in small large; do
         flags=
         if [ "$fixture" = large ]; then flags=-DLARGE_BOOT_IMAGE; fi
@@ -761,7 +843,7 @@ C
         "$work/fixture-$fixture-preflight" > "$work/fixture-$fixture-preflight.out"
         cat "$work/fixture-$fixture-preflight.out"
     done
-    # The actual native transfer test loads seven real images, four
+    # The actual native transfer test loads nine real images, two
     # small peer images and one large init fixture. Every loader plan
     # includes segment and stack pages; VM also reserves service tables.
     page_count()
@@ -771,14 +853,14 @@ C
     total=$(page_count "$work/boot-preflight.out")
     tables=$(awk '/^PASS: native VM image preflight:/ {if ($11 !~ /^[0-9]+$/ || ++n!=1)exit 2; v=$11} END{if(n!=1)exit 1; print v}' "$work/boot-preflight.out")
     total=$((total+tables))
-    for name in rs pm vfs ds sched mib; do
+    for name in rs pm vfs ds sched mib pfs mfs; do
         pages=$(page_count "$work/$name-preflight.out")
         total=$((total+pages))
     done
     fixture_small=$(page_count "$work/fixture-small-preflight.out")
     fixture_large=$(page_count "$work/fixture-large-preflight.out")
-    total=$((total+4*fixture_small+fixture_large))
+    total=$((total+2*fixture_small+fixture_large))
     reserve=$(awk '$1=="#define" && $2=="AMD64_NATIVE_BOOT_PAYLOAD_PAGES" {sub(/u$/,"",$3); if($3 !~ /^[0-9]+$/ || ++n!=1)exit 2; v=$3} END{if(n!=1)exit 1; print v}' minix/kernel/arch/x86_64/include/native_handoff.h)
     test "$total" -le "$reserve" || { echo "aggregate boot image pages $total exceed reserve $reserve" >&2; exit 1; }
-    printf 'PASS: actual seven-service + five-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$total" "$tables" "$reserve"
+    printf 'PASS: actual nine-service + three-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$total" "$tables" "$reserve"
 fi

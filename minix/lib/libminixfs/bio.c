@@ -29,7 +29,7 @@
  *      works fine for raw block I/O as well.
  */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/libminixfs.h>
 #include <minix/fsdriver.h>
 #include <minix/bdev.h>

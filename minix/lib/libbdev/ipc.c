@@ -1,6 +1,6 @@
 /* libbdev - IPC and recovery functions */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/bdev.h>
 #include <assert.h>
 

@@ -1,6 +1,6 @@
 /* libbdev - block device interfacing library, by D.C. van Moolenbroek */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/bdev.h>
 #include <minix/ioctl.h>
 #include <assert.h>

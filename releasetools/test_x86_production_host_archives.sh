@@ -163,8 +163,8 @@ test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual SEF state and GETIN
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual SEF state and GETINFO callers; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libsys 117/117 production objects; 0 named native dependencies' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libsys 117/117 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libsys 118/118 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libsys 118/118 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual libsys 135/135 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1

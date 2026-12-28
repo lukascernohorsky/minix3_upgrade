@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-case "$#" in 1|2|3|5|8) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS [DS SCHED MIB]]]]" >&2; exit 2;; esac
+case "$#" in 1|2|3|5|8|10) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS [DS SCHED MIB [PFS MFS]]]]]" >&2; exit 2;; esac
 sdk=$(cd "$1/ELF64" && pwd)
 out=$(mktemp -d)
 pid=
@@ -127,12 +127,25 @@ if [ "$#" -ge 2 ]; then
             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_${tag}_ENTRY=$service_entry"
         done
     fi
-    if [ "$#" -eq 8 ]; then
+    if [ "$#" -ge 8 ]; then
         real_ds=$(realpath "$6")
         real_sched=$(realpath "$7")
         real_mib=$(realpath "$8")
         for service in ds sched mib; do
             case "$service" in ds) elf=$real_ds; tag=DS;; sched) elf=$real_sched; tag=SCHED;; mib) elf=$real_mib; tag=MIB;; esac
+            test -f "$elf"
+            readelf -h "$elf" > "$out/real-$service-header"
+            grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-$service-header"
+            service_entry=$(awk '/Entry point address:/{print $4}' "$out/real-$service-header")
+            printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
+            real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_${tag}_ENTRY=$service_entry"
+        done
+    fi
+    if [ "$#" -eq 10 ]; then
+        real_pfs=$(realpath "$9")
+        real_mfs=$(realpath "${10}")
+        for service in pfs mfs; do
+            case "$service" in pfs) elf=$real_pfs; tag=PFS;; mfs) elf=$real_mfs; tag=MFS;; esac
             test -f "$elf"
             readelf -h "$elf" > "$out/real-$service-header"
             grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-$service-header"
@@ -150,11 +163,16 @@ if [ "$#" -ge 2 ]; then
             cp "$real_pm" "$esp/pm"
             cp "$real_vfs" "$esp/vfs"
             sha256sum "$esp/pm" "$esp/vfs"
-            if [ "$#" -eq 8 ]; then
+            if [ "$#" -ge 8 ]; then
                 cp "$real_ds" "$esp/ds"
                 cp "$real_sched" "$esp/sched"
                 cp "$real_mib" "$esp/mib"
                 sha256sum "$esp/ds" "$esp/sched" "$esp/mib"
+                if [ "$#" -eq 10 ]; then
+                    cp "$real_pfs" "$esp/pfs"
+                    cp "$real_mfs" "$esp/mfs"
+                    sha256sum "$esp/pfs" "$esp/mfs"
+                fi
             fi
         fi
         sha256sum "$esp/rs"
@@ -168,8 +186,11 @@ if [ "$#" -ge 2 ]; then
         grep -Fxq 'NATIVE: REAL VM AND RS IMAGES ADMITTED' "$out/seen"
         if [ "$#" -ge 5 ]; then
             grep -Fxq "NATIVE: REAL VM RS PM VFS IMAGES ADMITTED" "$out/seen"
-            if [ "$#" -eq 8 ]; then
+            if [ "$#" -ge 8 ]; then
                 grep -Fxq "NATIVE: SEVEN REAL SERVICE IMAGES ADMITTED" "$out/seen"
+                if [ "$#" -eq 10 ]; then
+                    grep -Fxq "NATIVE: NINE REAL SERVICE IMAGES ADMITTED" "$out/seen"
+                fi
             fi
         fi
     else

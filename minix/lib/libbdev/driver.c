@@ -1,6 +1,6 @@
 /* libbdev - driver endpoint management */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/bdev.h>
 #include <minix/ds.h>
 #include <assert.h>

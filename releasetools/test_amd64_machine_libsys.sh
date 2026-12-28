@@ -25,8 +25,8 @@ all:
 MAKE
 (cd minix/lib/libsys; "$nbmake" -r -f "$work/manifest.mk" all) > "$work/manifest"
 test "$(sed -n '1p' "$work/manifest")" = "$root/minix/lib/libsys/arch/x86"
-test "$(sed -n '2p' "$work/manifest")" = clock_core.c
-echo 'PASS: native nbmake selects real amd64 libsys common clock source'
+test "$(sed -n '2p' "$work/manifest")" = "clock_core.c delay.c"
+echo 'PASS: native nbmake selects real amd64 libsys common clock and native delay sources'
 
 cat > "$work/halves.c" <<'C'
 #include <minix/u64.h>

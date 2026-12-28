@@ -1,6 +1,6 @@
 /* PFS - Pipe File Server */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/fsdriver.h>
 #include <minix/vfsif.h>
 #include <minix/rs.h>
