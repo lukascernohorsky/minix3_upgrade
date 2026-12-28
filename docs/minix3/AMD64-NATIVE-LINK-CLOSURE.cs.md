@@ -279,3 +279,18 @@ jádra. Test kořenového souborového systému vyžaduje skutečné úspěšné
 odpovědi brk a mmap ochranné stránky VFS. Značka dynamického rozšíření
 haldy vzniká pouze při skutečném překročení výchozí rezervy.
 Odpověď READSUPER a přístup ke konzoli zůstávají povinné.
+
+**Ověřený milník, 28. 12. 2026:** nativní firmware
+[CI #77](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52337913834)
+prošlo na commitu `73062f4eb80d02d030684677ed074eb6259692ae`.
+Běh v QEMU UEFI AMD64 s 512 MiB používal 56bajtový payload IPC a všech
+dvanáct skutečných bootovacích obrazů. VFS doručilo MFS kořenový
+READSUPER a skutečná odpověď MFS byla úspěšná. INIT (PID 1, UID 0)
+požádalo o přístup k /dev/console, MFS vyhledalo znakové zařízení
+a VFS vrátilo úspěch. Nezávisle byly potvrzeny informace o stroji pro
+RS, anonymní mapování DS/MFS i skutečné odpovědi brk a ochranného
+mmap VFS. Je kvalifikován kořenový MFS z RAM disku a vyhledání
+konzole, nikoliv úplná nativní release, instalace na fyzickém disku,
+otevření/čtení/zápis konzole, následné fork/exec nebo přihlášení.
+Experimentální 120bajtový payload IPC se sestavil a slinkoval lokálně,
+ale tento běhový test kořene zatím neabsolvoval.

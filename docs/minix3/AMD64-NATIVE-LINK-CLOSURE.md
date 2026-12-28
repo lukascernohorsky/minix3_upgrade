@@ -349,3 +349,18 @@ structure with kernel state. The root qualification requires successful
 real VFS brk and guard replies; the independent heap-extension marker
 is emitted only if ordinary startup actually grows beyond the original
 reserve. The root READSUPER reply and console access are still mandatory.
+
+**Verified milestone, 2026-12-28:** native firmware
+[CI #77](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52337913834)
+passed on commit `73062f4eb80d02d030684677ed074eb6259692ae`.
+The 512 MiB QEMU UEFI AMD64 run used the 56-byte IPC payload and all
+twelve real boot images. VFS delivered root READSUPER to MFS and the
+real MFS response succeeded. INIT (PID 1, UID 0) requested access to
+/dev/console, MFS verified the character-device lookup, and VFS
+returned success. RS machine data, DS/MFS anonymous mappings and
+VFS's actual guard and brk replies were independently confirmed.
+This qualifies the RAM-disk MFS root and console path lookup, not a
+complete native operating-system release, a physical disk install,
+a console open/read/write transaction, subsequent fork/exec, or login.
+The 120-byte experimental IPC profile built and linked locally but
+has not yet passed this guest root test.
