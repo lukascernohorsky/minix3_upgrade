@@ -5,7 +5,8 @@
 #include <string.h>
 #include <dirent.h>
 
-ssize_t getdents(int fd, char *buffer, size_t nbytes)
+/* The exported NetBSD interface and MINIX _syscall result are int. */
+int getdents(int fd, char *buffer, size_t nbytes)
 {
   message m;
 

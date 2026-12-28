@@ -5,6 +5,11 @@ set -eu
 [ "$#" -eq 3 ] || [ "$#" -eq 5 ] || {
     echo "usage: $0 NBMAKE STAGED_HEADERS 32|64 [NBYACC NBLEX]" >&2; exit 2;
 }
+case "${X86_INIT_GETTY:-no}" in
+    no) ;;
+    yes) test "$#" -eq 5 || { echo "Getty qualification requires actual NetBSD host tools" >&2; exit 2; };;
+    *) echo "X86_INIT_GETTY must be yes or no" >&2; exit 2;;
+esac
 nbyacc=; nblex=
 if [ "$#" -eq 5 ]; then
     nbyacc=$(command -v "$4")
@@ -460,3 +465,10 @@ else
     if grep -Fv '__sigreturn' "$work/final-link-undefined"; then exit 1; fi
     echo 'PASS: actual AMD64 static host-model link is blocked by __sigreturn'
 fi
+# Optional boot-session continuation. The same real selected libc
+# archives are reused; the applications themselves are never combined.
+case "${X86_INIT_GETTY:-no}" in
+    no) ;;
+    yes) . "$root/releasetools/x86-getty-link-prefix.inc";;
+    *) echo 'X86_INIT_GETTY must be yes or no' >&2; exit 2;;
+esac

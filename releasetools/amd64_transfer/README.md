@@ -733,3 +733,41 @@ The ELF32 result is a static host-model link, **never executed**, not a
 MINIX target image or a new release. Full native libc and signal ABI
 qualification, actual read-only kernel-information publication, RS
 initialization, and full native boot to login still remain open.
+
+### Terminal login bootstrap: actual getty link boundary
+
+To qualify the inherited `getty` alongside `init`, add
+`X86_INIT_GETTY=yes` to each command above. The host tool directory
+containing `nbyacc` and `nblex` must also contain the actual
+`nbperf` and `nbtic` produced by the NetBSD tools build. An explicitly
+requested getty test without the required tools fails, rather than
+silently stopping at an earlier init stage.
+
+The qualification uses all three unchanged production getty sources,
+the nine-object NBMake-built terminfo archive, four actual libutil
+providers, and the same selected libc and CSU objects already used
+by init. It adds the architecture-selected inherited sigsetjmp/siglongjmp
+implementation, which references the existing MINIX sigprocmask
+provider, plus real terminal, directory, database, formatting and
+other ordinary libc dependencies. Omission of either libutil or
+libterminfo is checked separately. Neither target executable is run.
+
+An LP64 portability issue was found in the MINIX getdents provider:
+the public header declares an `int` return, matching the actual
+`_syscall` return type, but the definition used `ssize_t`. The latter
+is only equivalent on i386. The definition now matches the existing
+public API, with unchanged request logic. An independent typed
+consumer and the real provider are compiled; the old and corrected
+i386 objects were byte-identical in the host qualification.
+
+| Host-model getty profile | Extra libc source objects | Final strict static link |
+|---|---:|---|
+| ELF32 / 56 | 38 | Successful ET_EXEC, no undefined symbols or interpreter |
+| ELF64 / 56 | 37 | Fails solely on `__sigreturn` |
+| ELF64 / 120 | 37 | Fails solely on `__sigreturn` |
+
+This establishes the same real remaining signal-return dependency
+for both initial programs. It does not establish a native MINIX
+signal ABI, a working TTY backend, user-mode kernel-information
+publication, a running getty or login prompt. Full AMD64 boot and
+the real kernel/service runtime remain unqualified.
