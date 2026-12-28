@@ -3,12 +3,16 @@
 [English](EEE1000H-QA.md) | **Čeština**
 
 Stav: **TEST NA FYZICKÉM STROJI ZATÍM NEPROBĚHL**. Referenční stable i386:
-[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
-(19/19), commit `d09b02788905222dfb03b734664ea35222aa2b03`.
-Použij [BIOS USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036/artifacts/17916701133),
+[CI #123](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52111467747)
+(19/19), commit `3375d2bb66db34dcae26431893939b9b385214eb`.
+Použij [BIOS USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52111467747/artifacts/17978279830),
 nikoli x64 UEFI. Profil Atom N270/2 GiB prošel emulací; skutečný
 hardware tím ověřen není. Stáhni artefakt před expirací na GitHubu nebo
-použij novější ověřený stable obraz.
+použij novější ověřený stable obraz. BIOS USB ZIP má SHA-256
+`b3a513cbcdc7a2d7ff4d128e6a8f5f93dc0a178ad32a212118dd02f4c3c9c41a`
+(digest archivu GitHub, nikoli raw obrazu) a expiruje 27. 3. 2027.
+Pro jiný běh nahraď v celém protokolu číslo CI, commit, identifikátor
+artefaktu, kontrolní součet i označení markeru. Nemíchej soubory různých běhů.
 
 ## A. Pouze start, bez instalace
 
@@ -63,10 +67,10 @@ nebo RAM-rootu. Jen na nově instalovaném samostatném SSD vytvoř novou
 QA složku (pokud už existuje, skonči):
 
 ```sh
-mkdir /home/minix-qa-117 &&
-printf '%s\n' 'MINIX Eee QA #117' > /home/minix-qa-117/marker &&
-cat /home/minix-qa-117/marker &&
-cksum /home/minix-qa-117/marker &&
+mkdir /home/minix-qa-123 &&
+printf '%s\n' 'MINIX Eee QA #123' > /home/minix-qa-123/marker &&
+cat /home/minix-qa-123/marker &&
+cksum /home/minix-qa-123/marker &&
 sync
 ```
 
@@ -197,3 +201,23 @@ filtrované výstupy HDA/ACPI a profil USB2 audio. V lokální negativní
 kontrole všech šest původních skriptů chybně přijalo neúspěšný návrat.
 Všech šest opravených reportů a devět vložených selhání prošlo v každé
 konfiguraci (30 lokálních případů). Nejde o ověření fyzického hardwaru.
+
+### Samostatná pozorování USB/HID za běhu (volitelná)
+
+Načítání USB přes BIOS nebo funkční vestavěná PS/2 klávesnice neprokazují
+nativní USB/HID službu. Po přihlášení do běžného MINIXu a jen při samostatně
+schválené zkoušce zařízení použij obyčejnou kabelovou USB klávesnici a myš;
+vestavěnou klávesnici ponech dostupnou. Zaznamenej nezávislé výsledky:
+
+| Pozorování | Výsledek | Evidence |
+| --- | --- | --- |
+| Externí klávesnice: písmena, číslice a Backspace (bez spouštění příkazů) | NEPROVEDENO | |
+| Externí klávesnice: Shift a Caps Lock | NEPROVEDENO | |
+| Pohyb a tlačítka myši, pokud je dostupné nativní rozhraní myši | NEPROVEDENO | |
+| Stejná USB klávesnice po běžném odpojení a připojení funguje | NEPROVEDENO | |
+| Vestavěná klávesnice stále reaguje | NEPROVEDENO | |
+
+Klávesnice reagující pouze v BIOSu neprošla testem za běhu. Chybějící či
+nekvalifikované rozhraní označ podle situace NEPROVEDENO nebo SELHALO;
+nezapínej experimentální služby jen kvůli zelenému výsledku. Pozorování
+nemění sedmietapový instalační záznam. Hotplug USB úložiště sem nepatří.
