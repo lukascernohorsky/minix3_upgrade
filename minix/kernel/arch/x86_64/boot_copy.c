@@ -66,6 +66,8 @@ copy_msg_to_user(message *src, message *dst)
 }
 
 static vir_bytes boot_rs_priv_input;
+static vir_bytes boot_rs_diag_input;
+static size_t boot_rs_diag_length;
 
 int
 data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
@@ -78,7 +80,9 @@ data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
     if (to==KERNEL && from==p->p_endpoint &&
         (p==proc_addr(VM_PROC_NR) ||
          (p==proc_addr(RS_PROC_NR) && boot_rs_priv_input &&
-          src==boot_rs_priv_input && n==sizeof(struct priv))))
+          src==boot_rs_priv_input && n==sizeof(struct priv)) ||
+         (p==proc_addr(RS_PROC_NR) && boot_rs_diag_input &&
+          src==boot_rs_diag_input && n==boot_rs_diag_length)))
         return copy_vm(p,src,(void *)dst,n,0);
     return EFAULT;
 }
@@ -178,6 +182,20 @@ boot_rs_request_allowed(struct proc *p, const message *m)
         boot_rs_priv_input=address;
         return OK;
     }
+    case SYS_DIAGCTL: {
+        int length=m->m_lsys_krn_sys_diagctl.len;
+        vir_bytes address=m->m_lsys_krn_sys_diagctl.buf;
+        /* Only the common caller-owned diagnostic byte stream during
+         * serialized startup, never stacktrace or signal registration. */
+        if (m->m_lsys_krn_sys_diagctl.code!=DIAGCTL_CODE_DIAG ||
+            !(priv(p)->s_flags&ROOT_SYS_PROC) || length<1 ||
+            length>DIAG_BUFSIZE ||
+            check_range(p,address,(size_t)length,0)!=OK)
+            return EINVAL;
+        boot_rs_diag_input=address;
+        boot_rs_diag_length=(size_t)length;
+        return OK;
+    }
     case SYS_STATECTL:
         return m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_FILTERS &&
             !m->m_lsys_krn_sys_statectl.address &&
@@ -245,6 +263,8 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         if (check_range(p,f->di,sizeof(message),1)!=OK)
             panic("invalid boot kernel call buffer");
         boot_rs_priv_input=0;
+        boot_rs_diag_input=0;
+        boot_rs_diag_length=0;
         if (copy_msg_from_user((message *)f->di,&request)!=OK)
             panic("invalid boot kernel request");
         if (p==rs) {
@@ -257,10 +277,13 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                 panic("unsupported early RS kernel call");
             }
         }
-        if (p!=rs && request.m_type==SYS_PRIVCTL)
-            panic("unsupported early VM privilege call");
+        if (p!=rs && (request.m_type==SYS_PRIVCTL ||
+            request.m_type==SYS_DIAGCTL))
+            panic("unsupported early VM privilege or diagnostic call");
         kernel_call((message *)f->di,p);
         boot_rs_priv_input=0;
+        boot_rs_diag_input=0;
+        boot_rs_diag_length=0;
         f->retreg=0;
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
         if (p==rs) {

@@ -565,3 +565,27 @@ boot root, in addition to the prior nine. The previously failed RS
 privilege stage is still mandatory and will report rejected operation
 details if it fails. TTY and INIT remain fixtures; successful image
 admission does not establish IPC scheduling, actual MEMORY I/O or login.
+
+Firmware CI #47 passed the actual MEMORY static link, deterministic
+host MFS creation and content checks, and QEMU admission of all ten
+real images (hosted aggregate 2545 pages). It failed later, at
+`SYS_DIAGCTL` (0x62c) from the real RS after metadata return.
+That call is the existing service diagnostic interface, not a
+privilege-table operation. The serialized boot path previously had
+no diagnostic mapping.
+
+The next isolated stage maps the real common do_diagctl handler in
+the firmware-test kernel for the ordinary caller-owned diagnostic
+byte stream only. It accepts only the root RS DIAGCTL_CODE_DIAG
+operation with bounded mapped input; the one exact source/length is
+authorized for that dispatch and cleared immediately afterwards.
+Stacktrace and diagnostic signal registration remain unsupported
+in this serialized RS path, VM cannot use the newly mapped call, and
+kernel call-mask checks still apply. The actual message length is
+already a signed int in the wire structure; the common handler uses
+that type. The test terminal labels actual diagnostic lines and
+verifies the real reply, not a synthesized successful return.
+Both full firmware-test kernels link locally, and the changed
+common diagnostic handler also compiles against the ELF32 headers.
+The earlier mandatory full RS privilege-return checkpoint remains
+unchanged; no services are released by this change.

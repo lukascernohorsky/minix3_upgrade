@@ -17,9 +17,9 @@
  *===========================================================================*/
 int do_diagctl(struct proc * caller, message * m_ptr)
 {
-  vir_bytes len, buf;
+  vir_bytes buf;
   static char mybuf[DIAG_BUFSIZE];
-  int s, i, proc_nr;
+  int len, s, i, proc_nr;
 
   switch (m_ptr->m_lsys_krn_sys_diagctl.code) {
     case DIAGCTL_CODE_DIAG:

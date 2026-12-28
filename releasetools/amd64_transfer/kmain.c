@@ -36,6 +36,23 @@ void __assert13(const char *file, int line, const char *func, const char *expr)
     stop(expr);
 }
 
+void kputc(int c)
+{
+    static int line_start=1;
+    /* Capture actual diagnostic text in the firmware-test terminal. */
+    if (c==END_OF_KMESS) {
+        if (!line_start) direct_print("\n");
+        line_start=1;
+        return;
+    }
+    if (line_start) {
+        direct_print("NATIVE: RS DIAGNOSTIC ");
+        line_start=0;
+    }
+    if (c=='\n') line_start=1;
+    direct_print_char((c=='\n' || (c>=32 && c<127)) ? (char)c : '.');
+}
+
 int printf(const char *fmt, ...)
 {
     direct_print(fmt);
@@ -186,6 +203,11 @@ amd64_test_real_rs_result(struct proc *p, const message *request,
         }
         break;
     case SYS_TIMES:
+        break;
+    case SYS_DIAGCTL:
+        if (request->m_lsys_krn_sys_diagctl.code!=DIAGCTL_CODE_DIAG)
+            panic("unexpected RS diagnostic subtype");
+        direct_print("\nNATIVE: REAL RS DIAGNOSTIC REPLY VERIFIED\n");
         break;
     case SYS_PRIVCTL: {
         int nr;

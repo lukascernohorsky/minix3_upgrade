@@ -7,6 +7,7 @@ for file in minix/kernel/main.c \
     minix/kernel/system.c \
     minix/kernel/system/do_copy.c \
     minix/kernel/system/do_getinfo.c \
+    minix/kernel/system/do_diagctl.c \
     minix/kernel/system/do_statectl.c minix/kernel/system/do_setgrant.c \
     minix/kernel/system/do_privctl.c \
     minix/kernel/system/do_vmctl.c \
