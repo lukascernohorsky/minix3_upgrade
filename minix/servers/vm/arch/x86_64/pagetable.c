@@ -282,6 +282,84 @@ native_pt_target(pt_t *pt, endpoint_t *endpoint, phys_bytes *root)
     return EBUSY;
 }
 
+/* Back VFS heap growth with real private frames. Its initial reserve
+ * stays pinned; extension pages are independently retired before free. */
+#define VFS_HEAP_PAGES (MINIX_AMD64_VFS_HEAP_GROWTH/VM_PAGE_SIZE)
+static phys_bytes vfs_heap_frames[VFS_HEAP_PAGES];
+static size_t vfs_heap_used;
+
+static int
+native_vfs_map_update(endpoint_t ep, vir_bytes va, phys_bytes pa, int pages,
+    int remove)
+{
+    message m={0};
+    m.SVMCTL_WHO=ep;
+    m.SVMCTL_PARAM=remove ? VMCTL_AMD64_UNMAP_VFS_ANON : VMCTL_AMD64_MAP_VFS_ANON;
+    m.SVMCTL_PTROOT_V=(void *)va;
+    m.SVMCTL_PTROOT=pa;
+    m.SVMCTL_VALUE=pages;
+    return _kernel_call(SYS_VMCTL,&m);
+}
+
+static void
+vfs_heap_retire(struct vmproc *vmp, size_t keep)
+{
+    while (vfs_heap_used>keep) {
+        size_t i=vfs_heap_used-1;
+        phys_bytes pa=vfs_heap_frames[i];
+        vir_bytes va=vmp->vm_boot_heap_limit+i*VM_PAGE_SIZE;
+        if (!pa || native_vfs_map_update(vmp->vm_endpoint,va,0,1,1)!=OK)
+            panic("VM: VFS heap retirement rejected");
+        vfs_heap_frames[i]=0;
+        vfs_heap_used--;
+        free_mem(pa/VM_PAGE_SIZE,1);
+    }
+}
+
+int
+vm_native_vfs_heap_brk(struct vmproc *vmp, vir_bytes addr)
+{
+    endpoint_t ep;
+    phys_bytes root;
+    if (vmp!=&vmproc[VFS_PROC_NR] ||
+        native_pt_target(&vmp->vm_pt,&ep,&root)!=OK ||
+        ep!=VFS_PROC_NR || !vmp->vm_boot_heap_limit ||
+        addr<vmp->vm_boot_heap_floor ||
+        (addr>vmp->vm_boot_heap_limit &&
+            addr-vmp->vm_boot_heap_limit>MINIX_AMD64_VFS_HEAP_GROWTH))
+        return ENOMEM;
+    size_t wanted=addr<=vmp->vm_boot_heap_limit ? 0 :
+        (addr-vmp->vm_boot_heap_limit-1)/VM_PAGE_SIZE+1;
+    const size_t old=vfs_heap_used;
+    while (vfs_heap_used<wanted) {
+        phys_bytes pa;
+        void *alias=vm_allocpage(&pa,VMP_SPARE);
+        if (!alias) {
+            vfs_heap_retire(vmp,old);
+            return ENOMEM;
+        }
+        /* vm_allocpage zeroes the frame through VM's own mapping;
+         * remove that writable alias before publishing the VFS leaf. */
+        if (detach_pages((vir_bytes)alias,1)!=pa)
+            panic("VM: VFS heap alias retirement");
+        vir_bytes va=vmp->vm_boot_heap_limit+vfs_heap_used*VM_PAGE_SIZE;
+        int r=native_vfs_map_update(ep,va,pa,1,0);
+        if (r!=OK) {
+            free_mem(pa/VM_PAGE_SIZE,1);
+            vfs_heap_retire(vmp,old);
+            return r;
+        }
+        vfs_heap_frames[vfs_heap_used++]=pa;
+        r=pt_checkrange(&vmp->vm_pt,va,VM_PAGE_SIZE,1);
+        if (r!=OK) {
+            vfs_heap_retire(vmp,old);
+            return r;
+        }
+    }
+    vfs_heap_retire(vmp,wanted);
+    return OK;
+}
+
 static struct pt64_vm_arena *
 owned(pt_t *pt)
 {
@@ -355,6 +433,29 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
     const struct vm_pt64_workspace workspace={
         undo,__arraycount(undo),allocated,__arraycount(allocated)
     };
+    if (pt && pt->state==PT64_VM_SEALED) {
+        /* Only the explicitly qualified active VFS arena may be
+         * changed, via the actual kernel-owned root. */
+        endpoint_t ep;
+        phys_bytes root;
+        if (vmp!=&vmproc[VFS_PROC_NR] || &vmp->vm_pt!=pt ||
+            native_pt_target(pt,&ep,&root)!=OK || ep!=VFS_PROC_NR ||
+            !bytes || (bytes%VM_PAGE_SIZE) || bytes/VM_PAGE_SIZE>1024 ||
+            va<MINIX_AMD64_VFS_ANON_BASE || va>=MINIX_AMD64_VFS_ANON_END ||
+            bytes>MINIX_AMD64_VFS_ANON_END-va || (va%VM_PAGE_SIZE) ||
+            (wmf&~WMF_OVERWRITE)) return EINVAL;
+        message m={0};
+        m.SVMCTL_WHO=ep;
+        m.SVMCTL_PTROOT_V=(void *)va;
+        m.SVMCTL_VALUE=bytes/VM_PAGE_SIZE;
+        if (pa==MAP_NONE && !flags) {
+            m.SVMCTL_PARAM=VMCTL_AMD64_UNMAP_VFS_ANON;
+        } else if (pa!=MAP_NONE && flags==(PTF_PRESENT|PTF_USER|PTF_WRITE)) {
+            m.SVMCTL_PARAM=VMCTL_AMD64_MAP_VFS_ANON;
+            m.SVMCTL_PTROOT=pa;
+        } else return ENOTSUP;
+        return _kernel_call(SYS_VMCTL,&m);
+    }
     if ((vmp && &vmp->vm_pt!=pt) || !owned(pt)) return EBUSY;
     if (!bytes || !va || va>=kernel_boot_info.user_end ||
         bytes>kernel_boot_info.user_end-va ||
@@ -508,6 +609,8 @@ pt_bind_boot(struct vmproc *vmp, const struct pt64_vm_boot_page *pages,
         leaves!=service->image.page_count) return EINVAL;
     memset(&req,0,sizeof(req));
     req.service=*service;
+    if (vmp->vm_slot==VFS_PROC_NR)
+        req.vfs_heap_limit=vmp->vm_boot_heap_limit;
     for (size_t i=0;i<service->image.page_count;i++) {
         struct vm_pt64_mapping leaf;
         for (size_t j=0;j<i;++j)

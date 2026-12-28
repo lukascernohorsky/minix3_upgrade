@@ -4,6 +4,7 @@
 #include <minix/vfsif.h>
 #include <minix/dmap.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
 #endif
 /* QEMU-only platform and terminal checkpoint for the native kmain path. */
 #include "kernel/kernel.h"
@@ -231,7 +232,23 @@ static int init_entered, init_pending, init_uid_ok, init_pid_ok;
 #ifdef MINIX_AMD64_REAL_ROOTFS_CHECK
 static int root_super_pending=-1, root_super_ok, console_lookup_pending=-1;
 static int console_lookup_ok, console_access_pending, console_access_ok;
-static int vfs_vm_op;
+static int vfs_vm_op, vfs_guard_pending, vfs_guard_reported;
+static int vfs_active_map, vfs_active_guard, vfs_active_heap;
+void amd64_test_vfs_active_map(int heap, int remove)
+{
+    if (heap && !remove && !vfs_active_heap) {
+        vfs_active_heap=1;
+        direct_print("NATIVE: REAL VFS ACTIVE HEAP PAGE MAPPED\n");
+    }
+    if (!heap && !remove && !vfs_active_map) {
+        vfs_active_map=1;
+        direct_print("NATIVE: REAL VFS ACTIVE ANON PAGE MAPPED\n");
+    }
+    if (!heap && remove && !vfs_active_guard) {
+        vfs_active_guard=1;
+        direct_print("NATIVE: REAL VFS ACTIVE ANON PAGE UNMAPPED\n");
+    }
+}
 #endif
 #endif
 static unsigned root_read, root_write, root_denied, root_hole;
@@ -482,6 +499,8 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
     if (p==proc_addr(VM_PROC_NR) && m->m_source==VFS_PROC_NR &&
         (m->m_type==VM_BRK || m->m_type==VM_MMAP)) {
         vfs_vm_op=m->m_type;
+        vfs_guard_pending=m->m_type==VM_MMAP && m->m_mmap.prot==PROT_NONE &&
+            (m->m_mmap.flags&MAP_FIXED);
         direct_print("NATIVE: VFS VM REQUEST 0x");
         rs_hex32((uint32_t)vfs_vm_op);
         direct_print("\n");
@@ -492,6 +511,11 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         direct_print(" result=0x");
         rs_hex32((uint32_t)m->m_type);
         direct_print("\n");
+        if (vfs_guard_pending && m->m_type==OK && !vfs_guard_reported) {
+            vfs_guard_reported=1;
+            direct_print("NATIVE: REAL VFS GUARD MMAP REPLY OK\n");
+        }
+        vfs_guard_pending=0;
         vfs_vm_op=0;
     }
 #endif

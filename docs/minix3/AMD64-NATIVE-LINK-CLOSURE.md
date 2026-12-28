@@ -297,3 +297,29 @@ build pass for both IPC payloads. Runtime proof must include MEMORY's
 actual reset return, its fresh initialization response and RS
 acknowledgement, while preserving the previous PM/VFS/MFS checkpoints.
 TTY's hardware and general VM/IPC lifecycle remain unqualified.
+
+### Root file system qualification
+
+Firmware CI #72 (the candidate containing PR #575) admitted all twelve
+actual boot images, ran the real native INIT and verified its UID 0 and
+PID 1 replies. The earlier real TTY interrupt and MEMORY state-table
+checks also passed. This is not a login or installation test.
+
+The extended CI #73 (PR #576) uses a deterministic qualification MFS
+ramdisk with a verified console character device. Its runtime gate
+requires the actual root READSUPER transaction, the returned directory
+inode, MFS lookup of the console device, and a successful VFS access
+reply to INIT. CI #73 stopped before mounting: VFS's anonymous mmap
+requests returned success for lazy regions, and a subsequent real brk
+was refused by the fixed bootstrap heap limit.
+
+The native VFS candidate now uses actual eagerly backed private
+anonymous regions and a separate bounded heap extension. The kernel
+validates each update against the exact admitted, inactive VFS root
+while VFS waits for its VM reply; the existing VM allocator owns the
+payload frames. Map guards remain reserved and unmapped. Removal
+detaches mappings before returning frames. Read-only permission checks
+verify the real active root. These operations are deliberately limited
+to the initial VFS service until general process root lifetime,
+demand paging and fork/exec are qualified. The new QEMU root gate must
+pass before claiming a mounted root filesystem.

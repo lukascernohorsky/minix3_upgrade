@@ -308,6 +308,10 @@ if [ "$#" -ge 2 ]; then
                                     grep -Fxq 'NATIVE: REAL MFS ROOT READSUPER REPLY OK' "$out/seen"
                                     grep -Fxq 'NATIVE: REAL MFS CONSOLE LOOKUP REPLY OK' "$out/seen"
                                     grep -Fxq 'NATIVE: REAL INIT CONSOLE ACCESS REPLY OK' "$out/seen"
+                                    grep -Fxq 'NATIVE: REAL VFS ACTIVE HEAP PAGE MAPPED' "$out/seen"
+                                    grep -Fxq 'NATIVE: REAL VFS ACTIVE ANON PAGE MAPPED' "$out/seen"
+                                    grep -Fxq 'NATIVE: REAL VFS ACTIVE ANON PAGE UNMAPPED' "$out/seen"
+                                    grep -Fxq 'NATIVE: REAL VFS GUARD MMAP REPLY OK' "$out/seen"
                                 else
                                     boot 512 'NATIVE: REAL INIT PID1 ROOT IDENTITY OK'
                                 fi

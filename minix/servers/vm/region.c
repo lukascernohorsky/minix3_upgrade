@@ -479,6 +479,14 @@ struct vir_region *map_page_region(struct vmproc *vmp, vir_bytes minv,
 		if(map_handle_memory(vmp, newregion, 0, length, 1,
 			NULL, 0, 0) != OK) {
 			printf("VM: map_page_region: prealloc failed\n");
+#if defined(__x86_64__) && defined(__LP64__)
+			/* Active mappings may already have been made during
+			 * partial preallocation. Detach first, then free. */
+			if (vmp->vm_pt.state==PT64_VM_SEALED &&
+			    pt_writemap(vmp,&vmp->vm_pt,startv,MAP_NONE,
+			        length,0,WMF_OVERWRITE)!=OK)
+				panic("VM: sealed prealloc rollback");
+#endif
 			map_free(newregion);
 			return NULL;
 		}
@@ -665,6 +673,9 @@ int map_pf(struct vmproc *vmp,
 {
 	struct phys_region *ph;
 	int r = OK;
+#if defined(__x86_64__) && defined(__LP64__)
+	if (region->flags&VR_BOOT_GUARD) return EFAULT;
+#endif
 
 	offset -= offset % VM_PAGE_SIZE;
 

@@ -442,6 +442,13 @@
 #define VMCTL_AMD64_MAP_SELF 35
 #define VMCTL_AMD64_UNMAP_SELF 36
 #define VMCTL_AMD64_BIND_BOOT 37
+/* Initial VFS's actual anonymous stack arena. Never overlaps a boot ELF,
+ * stack, heap reserve or kernel information page. */
+#define VMCTL_AMD64_MAP_VFS_ANON 38
+#define VMCTL_AMD64_UNMAP_VFS_ANON 39
+#define MINIX_AMD64_VFS_ANON_BASE 0x50000000ULL
+#define MINIX_AMD64_VFS_ANON_END  0x51000000ULL
+#define MINIX_AMD64_VFS_HEAP_GROWTH (8ULL*1024*1024)
 #endif
 
 /* Codes and field names for SYS_DIAGCTL. */

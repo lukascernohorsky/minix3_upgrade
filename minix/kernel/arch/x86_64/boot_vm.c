@@ -638,6 +638,7 @@ static struct service_root {
     struct proc *owner;
     endpoint_t endpoint;
     int retired;
+    vir_bytes vfs_heap_limit, vfs_heap_end;
     struct stackframe_s frame;
 } services[NR_BOOT_MODULES];
 
@@ -672,14 +673,32 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
         n>PT64_BOOT_BIND_PAGES || s->image.stack_high!=kinfo.user_sp ||
         s->sp<s->image.stack_low || s->sp>=s->ps_strings ||
         s->ps_strings>=s->image.stack_high) return EINVAL;
+    vir_bytes heap_end=0;
+    if (p->p_nr==VFS_PROC_NR) {
+        if (!req->vfs_heap_limit || (req->vfs_heap_limit&(PAGE-1)) ||
+            req->vfs_heap_limit>=MINIX_AMD64_VFS_ANON_BASE ||
+            MINIX_AMD64_VFS_HEAP_GROWTH>MINIX_AMD64_VFS_ANON_BASE-req->vfs_heap_limit ||
+            req->vfs_heap_limit>=s->image.stack_low ||
+            MINIX_AMD64_VFS_HEAP_GROWTH+PAGE>s->image.stack_low-req->vfs_heap_limit)
+            return EINVAL;
+        heap_end=req->vfs_heap_limit+MINIX_AMD64_VFS_HEAP_GROWTH;
+    } else if (req->vfs_heap_limit) return EINVAL;
     if (b->next_payload>b->payload_pages ||
         b->payload_pages-b->next_payload<SERVICE_TABLES) return ENOMEM;
     struct amd64_boot_vm_workspace *w=b->work;
     memcpy(manifest,b->supervisor,count*sizeof(*b->supervisor));
-    int pc=0,sp=0,ps=0;
+    int pc=0,sp=0,ps=0,heap_tail=0;
     for (size_t i=0;i<n;i++) {
         const struct pt64_vm_boot_page *q=&req->pages[i];
         if (i && req->pages[i-1].va>=q->va) return EINVAL;
+        if (p->p_nr==VFS_PROC_NR) {
+            if ((q->va>=MINIX_AMD64_VFS_ANON_BASE &&
+                 q->va<MINIX_AMD64_VFS_ANON_END) ||
+                (q->va>=req->vfs_heap_limit && q->va<heap_end))
+                return EINVAL;
+            if (q->va==req->vfs_heap_limit-PAGE &&
+                q->prot==(AMD64_ROOT_USER|AMD64_ROOT_WRITE)) heap_tail=1;
+        }
         if (!q->va || !q->phys || ((q->va|q->phys)&(PAGE-1)) ||
             q->va>=kinfo.user_end || PAGE>kinfo.user_end-q->va ||
             q->phys>=LIMIT || (q->prot!=AMD64_ROOT_USER &&
@@ -713,7 +732,8 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
         manifest[count++]=(struct amd64_kernel_root_span){
             q->va,q->phys,PAGE,q->prot};
     }
-    if (!pc || !sp || !ps) return EACCES;
+    if (!pc || !sp || !ps || (p->p_nr==VFS_PROC_NR && !heap_tail))
+        return EACCES;
     size_t off=(b->table_pages+b->next_payload)*PAGE;
     struct pt64_vm_arena *a=&slot->arena;
     memset(a,0,sizeof(*a));
@@ -770,6 +790,8 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
     slot->owner=p;
     slot->endpoint=p->p_endpoint;
     slot->frame=p->p_reg;
+    slot->vfs_heap_limit=req->vfs_heap_limit;
+    slot->vfs_heap_end=heap_end;
     return OK;
 discard:
     /* Admission publishes only on success. No CPU has used this root;
@@ -789,6 +811,93 @@ service_matches(struct proc *p)
         p->p_seg.p_cr3==slot->arena.base && p->p_seg.p_cr3_v==slot->arena.words &&
         p->p_seg.p_cr3_pages==SERVICE_TABLES &&
         p->p_seg.p_cr3_phys_bits==configured->current.physical_bits;
+}
+
+/* An eager, ordinary private anonymous mapping for a blocked VFS
+ * request. The inactive native service root remains kernel-owned;
+ * no supervisor aliases or permissions change. This bounded arena is
+ * intentionally separate from unqualified general process lifecycles. */
+int
+amd64_boot_vfs_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
+    int remove)
+{
+    static phys_bytes retired[1024];
+    if (p!=proc_addr(VFS_PROC_NR) || !amd64_boot_kernel_active() ||
+        get_cpulocal_var(proc_ptr)!=initial_vm || !service_matches(p) ||
+        !RTS_ISSET(p,RTS_RECEIVING) || p->p_getfrom_e!=VM_PROC_NR ||
+        (remove!=0 && remove!=1) || pages<1 || pages>1024 ||
+        (va&(PAGE-1))) return EINVAL;
+    const struct service_root *slot=&services[VFS_PROC_NR];
+    int heap=va>=slot->vfs_heap_limit && va<slot->vfs_heap_end;
+    uint64_t limit;
+    if (heap) limit=slot->vfs_heap_end;
+    else if (va>=MINIX_AMD64_VFS_ANON_BASE && va<MINIX_AMD64_VFS_ANON_END)
+        limit=MINIX_AMD64_VFS_ANON_END;
+    else return EINVAL;
+    uint64_t bytes=(uint64_t)pages*PAGE;
+    if (bytes>limit-va || va>=kinfo.user_end ||
+        bytes>kinfo.user_end-va) return EFAULT;
+    if (remove) {
+        if (pa) return EINVAL;
+    } else {
+        if (!pa || (pa&(PAGE-1)) || pa>=LIMIT || bytes>LIMIT-pa)
+            return EINVAL;
+        int covered=0;
+        for (int i=0;i<kinfo.mmap_size;++i) {
+            const struct minix_amd64_boot_memory *m=&kinfo.memmap[i];
+            if (pa>=m->mm_base_addr &&
+                pa-m->mm_base_addr<m->mm_length &&
+                bytes<=m->mm_length-(pa-m->mm_base_addr)) covered=1;
+        }
+        if (!covered) return EPERM;
+    }
+    struct vm_pt64 *pt=&services[VFS_PROC_NR].arena.pt.pt_tree;
+    const unsigned prot=VM_PT64_USER|VM_PT64_WRITE;
+    for (int i=0;i<pages;++i) {
+        struct vm_pt64_mapping old;
+        int r=vm_pt64_lookup(pt,va+(uint64_t)i*PAGE,&old);
+        retired[i]=0;
+        if (remove) {
+            if (r==VM_PT64_MISSING) continue;
+            if (r!=VM_PT64_OK || old.prot!=prot || !old.phys ||
+                old.phys>=LIMIT) return EFAULT;
+            uint64_t n=old.phys/PAGE;
+            if (!(self_frames[n/8]&(1u<<(n%8)))) return EFAULT;
+            retired[i]=old.phys;
+        } else {
+            uint64_t n=pa/PAGE+i;
+            if (r!=VM_PT64_MISSING || (self_frames[n/8]&(1u<<(n%8))))
+                return EEXIST;
+        }
+    }
+    if (remove) {
+        if (vm_pt64_unmap_range(pt,va,(size_t)pages,1)!=VM_PT64_OK)
+            panic("native VFS anon retirement after preflight");
+        for (int i=0;i<pages;++i) if (retired[i]) {
+            uint64_t n=retired[i]/PAGE;
+            self_frames[n/8]&=(unsigned char)~(1u<<(n%8));
+        }
+    } else {
+        for (int i=0;i<pages;++i) {
+            uint64_t off=(uint64_t)i*PAGE;
+            int r=vm_pt64_map(pt,va+off,pa+off,prot);
+            if (r==VM_PT64_OK) continue;
+            if (i && vm_pt64_unmap_range(pt,va,(size_t)i,0)!=VM_PT64_OK)
+                panic("native VFS anon rollback");
+            return r==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+        }
+        for (int i=0;i<pages;++i) {
+            uint64_t n=pa/PAGE+i;
+            self_frames[n/8]|=(unsigned char)(1u<<(n%8));
+        }
+    }
+#ifdef MINIX_AMD64_REAL_ROOTFS_CHECK
+    extern void amd64_test_vfs_active_map(int, int);
+    amd64_test_vfs_active_map(heap,remove);
+#endif
+    /* The next non-PCID switch reloads this inactive root. No frame
+     * is returned to the VM allocator until an unmap has succeeded. */
+    return OK;
 }
 
 /* Root identity is pinned by admission; the presence of a CR3 value alone

@@ -73,14 +73,21 @@ int real_brk(struct vmproc *vmp, vir_bytes v)
 		    !(vmp->vm_flags & VMF_INUSE) || (vmp->vm_flags & VMF_EXITING) ||
 		    vmp->vm_pt.state != PT64_VM_SEALED ||
 		    !vmp->vm_boot_heap_floor ||
-		    v < vmp->vm_boot_heap_floor || v > vmp->vm_boot_heap_limit)
+		    v < vmp->vm_boot_heap_floor ||
+		    (vmp!=&vmproc[VFS_PROC_NR] && v > vmp->vm_boot_heap_limit))
 			return ENOMEM;
 		/* Verify the live kernel root still matches the sealed record. */
 		int r=pt_bind(&vmp->vm_pt,vmp);
 		if (r!=OK) return r;
-		if (v>vmp->vm_boot_heap_brk) {
+		vir_bytes reserved=v<vmp->vm_boot_heap_limit ? v :
+		    vmp->vm_boot_heap_limit;
+		if (reserved>vmp->vm_boot_heap_brk) {
 			r=pt_checkrange(&vmp->vm_pt,vmp->vm_boot_heap_brk,
-			    v-vmp->vm_boot_heap_brk,1);
+			    reserved-vmp->vm_boot_heap_brk,1);
+			if (r!=OK) return r;
+		}
+		if (vmp==&vmproc[VFS_PROC_NR]) {
+			r=vm_native_vfs_heap_brk(vmp,v);
 			if (r!=OK) return r;
 		}
 		vmp->vm_boot_heap_brk=v;

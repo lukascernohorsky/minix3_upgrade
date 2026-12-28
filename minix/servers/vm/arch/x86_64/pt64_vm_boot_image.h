@@ -88,6 +88,9 @@ int pt64_vm_load_boot_module_heap(pt_t *, const struct boot_image *,
 #define PT64_BOOT_BIND_PAGES 1024u
 struct pt64_boot_bind {
     struct pt64_vm_boot_service service;
+    /* VFS-only end of the actual initial heap, page aligned. The
+     * kernel validates the empty bounded extension before admission. */
+    vir_bytes vfs_heap_limit;
     struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
 };
 #endif

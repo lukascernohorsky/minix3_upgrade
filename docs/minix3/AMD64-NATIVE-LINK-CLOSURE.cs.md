@@ -230,3 +230,26 @@ kernely i rozšířený firmware test se sestavily pro oba IPC profily.
 Runtime ověření vyžaduje skutečný úspěšný reset MEMORY, její čerstvou
 SEF odpověď a potvrzení RS při zachování PM/VFS/MFS. Hardware TTY a
 obecný životní cyklus VM/IPC zatím nejsou kvalifikovány.
+
+### Kvalifikace kořenového souborového systému
+
+Firmware CI #72 (kandidát s PR #575) přijalo všech dvanáct skutečných
+bootovacích obrazů, spustilo nativní INIT a ověřilo odpovědi UID 0 a PID 1.
+Prošly také dřívější kontroly TTY přerušení a stavové tabulky MEMORY.
+Nejde ještě o test přihlášení ani instalace.
+
+Rozšířené CI #73 (PR #576) používá deterministický kvalifikační MFS
+ramdisk s ověřeným znakovým zařízením konzole. Běhová kontrola vyžaduje
+skutečný požadavek READSUPER pro kořen, odpověď s adresářovým inode,
+vyhledání konzolového zařízení v MFS a úspěšnou odpověď VFS procesu INIT.
+CI #73 se zastavilo před připojením: anonymní mmap VFS vracelo úspěch
+pro líně alokované oblasti a následné brk narazilo na pevný limit haldy.
+
+Nový kandidát nativního VFS používá reálně alokované soukromé anonymní
+oblasti a samostatné omezené rozšíření haldy. Jádro kontroluje změny
+vůči přesnému neaktivnímu adresnímu prostoru VFS, zatímco VFS čeká na VM.
+Fyzické stránky vlastní stávající alokátor VM. Ochranné stránky zůstávají
+rezervované a nemapované; před uvolněním stránek se mapování odstraní.
+Zatím jde o omezenou podporu počátečního VFS, nikoliv obecné stránkování,
+fork/exec nebo životní cyklus všech procesů. Připojení kořene potvrdí
+teprve úspěšný nový QEMU test.
