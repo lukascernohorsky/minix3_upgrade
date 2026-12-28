@@ -821,8 +821,79 @@ C
             cp "$work/$name.header" "$work/$name.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
         fi
     done
+    "${CC:-cc}" -std=gnu11 -Wall -Wextra -Werror -Iminix/lib/libsys \
+        releasetools/test_amd64_driver_announce_key.c -o "$work/driver-key"
+    "$work/driver-key"
+    echo 'PASS: actual shared driver announcement key fits exactly and refuses incomplete labels'
+    compile -Iminix/lib/libblockdriver -c releasetools/test_amd64_trace_ticks.c -o "$work/trace-ticks.o"
+    "${CC:-cc}" -m64 -no-pie "$work/trace-ticks.o" -o "$work/trace-ticks"
+    "$work/trace-ticks"
+    echo "PASS: native coarse block trace timing and unavailable sentinel"
+    for name in blockdriver chardriver; do
+        directory=minix/lib/lib$name
+        mkdir "$work/$name"
+        case "$name" in blockdriver) count=7;; chardriver) count=1;; esac
+        source_list "$directory" "$work/$name.sources"
+        test "$(wc -l < "$work/$name.sources")" = "$count"
+        set --
+        while IFS= read -r file; do
+            obj="$work/$name/${file%.c}.o"
+            compile -D_FORTIFY_SOURCE=2 -I"$directory" -c "$directory/$file" -o "$obj"
+            check_object "$obj"; set -- "$@" "$obj"
+        done < "$work/$name.sources"
+        "$target_ar" rcs "$work/lib$name.a" "$@"
+        "$target_ranlib" "$work/lib$name.a"
+    done
+    directory=minix/drivers/storage/memory
+    test "$(query "$directory" -V '${SRCS}')" = 'memory.c imgrd.mfs'
+    test "$(query "$directory" -V '${OBJS}')" = 'memory.o imgrd.o'
+    test "$(query "$directory" -V '${LDADD}')" = '-nodefaultlibs -lblockdriver -lchardriver -lsys -lminc'
+    mkdir "$work/memory"
+    sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory"
+    (cd "$work/memory" && "${OBJCOPY:-objcopy}" -I binary -B i386:x86-64 -O elf64-x86-64 imgrd.mfs imgrd.o)
+    check_object "$work/memory/imgrd.o"
+    compile -D_FORTIFY_SOURCE=2 -I"$directory" -c "$directory/memory.c" -o "$work/memory/memory.o"
+    check_object "$work/memory/memory.o"
+    "$target_ld" -m "$emu" -r "$work/memory/memory.o" "$work/memory/imgrd.o" -o "$work/memory.rel"
+    "$target_ld" -m "$emu" -r "$work/memory.rel" "$work/libblockdriver.a" "$work/libchardriver.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/memory-support.rel"
+    "$nmtool" -u -P "$work/memory-support.rel" > "$work/memory.imports"
+    awk '$2=="U"{print $1}' "$work/memory.imports" | sort -u > "$work/memory.strong"
+    echo "memory STRONG IMPORTS"; cat "$work/memory.strong"
+    "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+        -z max-page-size=4096 -z common-page-size=4096 \
+        "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+        "$work/csu/crtbegin.o" "$work/memory.rel" "$work/libblockdriver.a" "$work/libchardriver.a" \
+        "$work/libsys.a" "$work/libminc-partial.a" "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/memory.elf"
+    "${READELF:-readelf}" -h "$work/memory.elf" > "$work/memory.header"
+    grep -Eq 'Class:[[:space:]]+ELF64' "$work/memory.header"
+    grep -Eq 'Type:[[:space:]]+EXEC' "$work/memory.header"
+    "$nmtool" -u -P "$work/memory.elf" > "$work/memory.undefined"
+    if awk '$2=="U"{bad=1} END{exit !bad}' "$work/memory.undefined"; then exit 1; fi
+    "$nmtool" -g --defined-only -P "$work/memory.elf" > "$work/memory.defs"
+    for symbol in _start main; do
+        awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/memory.defs"
+    done
+    "${READELF:-readelf}" -lW "$work/memory.elf" > "$work/memory.phdr"
+    if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/memory.phdr"; then exit 1; fi
+    awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/memory.phdr"
+    image_size=$(wc -c < "$work/memory.elf" | tr -d ' ')
+    case "$image_size" in ''|*[!0-9]*) exit 1;; esac
+    sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/memory-preflight.c"
+    head -c 4096 "$work/memory.elf" | od -An -v -tu1 |
+        awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}' >> "$work/memory-preflight.c"
+    sed -n '/^};$/,$p' "$work/rs-preflight.c" |
+        sed "s/\.filesize=[0-9][0-9]*/.filesize=$image_size/;s/native RS image/native memory image/" >> "$work/memory-preflight.c"
+    compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections -c "$work/memory-preflight.c" -o "$work/memory-preflight.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/memory-preflight.o" "$work/boot-loader.o" -o "$work/memory-preflight"
+    "$work/memory-preflight" > "$work/memory-preflight.out"
+    cat "$work/memory-preflight.out"
+    echo 'PASS: actual host-linked static ELF64 memory with real block/character libraries and qualification MFS ramdisk; not executed'
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
-        (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf rs.elf pm.elf vfs.elf ds.elf sched.elf mib.elf pfs.elf mfs.elf > SHA256SUMS)
+        cp "$work/memory.elf" "$X86_VM_BOOT_EXPORT_DIR/memory.elf"
+        cp "$work/memory.header" "$work/memory.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
+    fi
+    if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
+        (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf rs.elf pm.elf vfs.elf ds.elf sched.elf mib.elf pfs.elf mfs.elf memory.elf > SHA256SUMS)
     fi
     for fixture in small large; do
         flags=
@@ -843,8 +914,8 @@ C
         "$work/fixture-$fixture-preflight" > "$work/fixture-$fixture-preflight.out"
         cat "$work/fixture-$fixture-preflight.out"
     done
-    # The actual native transfer test loads nine real images, two
-    # small peer images and one large init fixture. Every loader plan
+    # The actual native transfer test loads ten real images, one
+    # small peer image and one large init fixture. Every loader plan
     # includes segment and stack pages; VM also reserves service tables.
     page_count()
     {
@@ -853,14 +924,14 @@ C
     total=$(page_count "$work/boot-preflight.out")
     tables=$(awk '/^PASS: native VM image preflight:/ {if ($11 !~ /^[0-9]+$/ || ++n!=1)exit 2; v=$11} END{if(n!=1)exit 1; print v}' "$work/boot-preflight.out")
     total=$((total+tables))
-    for name in rs pm vfs ds sched mib pfs mfs; do
+    for name in rs pm vfs ds sched mib pfs mfs memory; do
         pages=$(page_count "$work/$name-preflight.out")
         total=$((total+pages))
     done
     fixture_small=$(page_count "$work/fixture-small-preflight.out")
     fixture_large=$(page_count "$work/fixture-large-preflight.out")
-    total=$((total+2*fixture_small+fixture_large))
+    total=$((total+fixture_small+fixture_large))
     reserve=$(awk '$1=="#define" && $2=="AMD64_NATIVE_BOOT_PAYLOAD_PAGES" {sub(/u$/,"",$3); if($3 !~ /^[0-9]+$/ || ++n!=1)exit 2; v=$3} END{if(n!=1)exit 1; print v}' minix/kernel/arch/x86_64/include/native_handoff.h)
     test "$total" -le "$reserve" || { echo "aggregate boot image pages $total exceed reserve $reserve" >&2; exit 1; }
-    printf 'PASS: actual nine-service + three-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$total" "$tables" "$reserve"
+    printf 'PASS: actual ten-service + two-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$total" "$tables" "$reserve"
 fi

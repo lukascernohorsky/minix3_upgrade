@@ -1,6 +1,6 @@
 /* This file implements block level tracing support. */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/blockdriver_mt.h>
 #include <minix/btrace.h>
 #include <sys/ioc_block.h>
@@ -9,6 +9,9 @@
 
 #include "const.h"
 #include "trace.h"
+#if defined(__x86_64__) && defined(__LP64__)
+#include "trace_ticks.h"
+#endif
 
 #define NO_TRACEDEV		((devminor_t) -1)
 #define NO_TIME			((u32_t) -1)
@@ -19,7 +22,12 @@ static btrace_entry *trace_buf	= NULL;
 static size_t trace_size	= 0;
 static size_t trace_pos;
 static size_t trace_next;
+#if defined(__x86_64__) && defined(__LP64__)
+static clock_t trace_ticks;
+static uint32_t trace_hz;
+#else
 static u64_t trace_tsc;
+#endif
 
 /* Pointers to in-progress trace entries for each thread (all worker threads,
  * plus one for the main thread). Each pointer is set to NULL whenever no
@@ -34,15 +42,22 @@ static u32_t trace_gettime(void)
 {
 /* Return the current time, in microseconds since the start of the trace.
  */
-  u64_t tsc;
-
   assert(trace_enabled);
+#if defined(__x86_64__) && defined(__LP64__)
+  clock_t now;
+  /* The shared clock page is not yet qualified for native LP64.
+   * Ask the ordinary kernel accounting interface, not the TSC. */
+  if (sys_times(NONE, NULL, NULL, &now, NULL)!=OK) return NO_TIME;
+  return trace_ticks_elapsed(trace_ticks, now, trace_hz);
+#else
+  u64_t tsc;
 
   read_tsc_64(&tsc);
 
   tsc -= trace_tsc;
 
   return tsc_64_to_micros(tsc);
+#endif
 }
 
 /*===========================================================================*
@@ -111,7 +126,17 @@ int trace_ctl(devminor_t minor, unsigned long request, endpoint_t endpt,
 	case BTCTL_START:
 		if (trace_enabled) return EBUSY;
 
+#if defined(__x86_64__) && defined(__LP64__)
+		/* Establish a real tick baseline before enabling the trace.
+		 * Propagate failure; never invent an uncalibrated frequency. */
+		r = sys_getinfo(GET_HZ, &trace_hz, sizeof(trace_hz), 0, 0);
+		if (r != OK) return r;
+		if (!trace_hz) return EINVAL;
+		r = sys_times(NONE, NULL, NULL, &trace_ticks, NULL);
+		if (r != OK) return r;
+#else
 		read_tsc_64(&trace_tsc);
+#endif
 
 		trace_enabled = TRUE;
 

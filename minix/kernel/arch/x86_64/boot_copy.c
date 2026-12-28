@@ -247,9 +247,16 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         boot_rs_priv_input=0;
         if (copy_msg_from_user((message *)f->di,&request)!=OK)
             panic("invalid boot kernel request");
-        if (p==rs &&
-            (boot_rs_request_allowed(p,&request)!=OK))
-            panic("unsupported early RS kernel call");
+        if (p==rs) {
+            int admission=boot_rs_request_allowed(p,&request);
+            if (admission!=OK) {
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+                extern void amd64_test_real_rs_rejected(const message *, int);
+                amd64_test_real_rs_rejected(&request,admission);
+#endif
+                panic("unsupported early RS kernel call");
+            }
+        }
         if (p!=rs && request.m_type==SYS_PRIVCTL)
             panic("unsupported early VM privilege call");
         kernel_call((message *)f->di,p);

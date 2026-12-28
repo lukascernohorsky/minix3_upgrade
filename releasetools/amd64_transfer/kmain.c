@@ -112,6 +112,34 @@ void test_trap(uint64_t cookie, const uint64_t *frame)
 #ifdef MINIX_AMD64_REAL_VM_ENTRY
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
 static unsigned rs_boot_progress;
+static void rs_hex32(uint32_t value)
+{
+    for (int i=28;i>=0;i-=4) direct_print_char("0123456789abcdef"[(value>>i)&15]);
+}
+/* QEMU diagnostic: operation numbers and status only; no addresses or
+ * privilege contents. The normal kernel authorization is unchanged. */
+void
+amd64_test_real_rs_rejected(const message *request, int admission)
+{
+    direct_print("NATIVE: RS REJECTED type=0x");
+    rs_hex32((uint32_t)request->m_type);
+    direct_print(" status=0x");
+    rs_hex32((uint32_t)admission);
+    if (request->m_type==SYS_GETINFO) {
+        direct_print(" getinfo=0x");
+        rs_hex32((uint32_t)request->m_lsys_krn_sys_getinfo.request);
+        if (request->m_lsys_krn_sys_getinfo.request==GET_PRIV) {
+            direct_print(" endpoint=0x");
+            rs_hex32((uint32_t)request->m_lsys_krn_sys_getinfo.val_len2_e);
+        }
+    } else if (request->m_type==SYS_PRIVCTL) {
+        direct_print(" privctl=0x");
+        rs_hex32((uint32_t)request->m_lsys_krn_sys_privctl.request);
+        direct_print(" endpoint=0x");
+        rs_hex32((uint32_t)request->m_lsys_krn_sys_privctl.endpt);
+    }
+    direct_print("\n");
+}
 static uint64_t rs_priv_set, rs_priv_read;
 #define RS_PRIV_TARGETS (((UINT64_C(1)<<NR_BOOT_MODULES)-1) & ~((UINT64_C(1)<<VM_PROC_NR)|(UINT64_C(1)<<RS_PROC_NR)))
 #define RS_IDENTIFIED 1U
@@ -249,6 +277,11 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
             proc_addr(MFS_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_MFS_ENTRY)
             panic("real PFS or MFS initial entry differs");
         direct_print("NATIVE: NINE REAL SERVICE IMAGES ADMITTED\n");
+#ifdef MINIX_AMD64_REAL_MEMORY_ENTRY
+        if (proc_addr(MEM_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_MEMORY_ENTRY)
+            panic("real MEMORY initial entry differs");
+        direct_print("NATIVE: TEN REAL SERVICE IMAGES ADMITTED\n");
+#endif
 #endif
 #endif
 #endif

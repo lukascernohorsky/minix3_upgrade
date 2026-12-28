@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-case "$#" in 1|2|3|5|8|10) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS [DS SCHED MIB [PFS MFS]]]]]" >&2; exit 2;; esac
+case "$#" in 1|2|3|5|8|10|11) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS [DS SCHED MIB [PFS MFS [MEMORY]]]]]]" >&2; exit 2;; esac
 sdk=$(cd "$1/ELF64" && pwd)
 out=$(mktemp -d)
 pid=
@@ -141,7 +141,7 @@ if [ "$#" -ge 2 ]; then
             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_${tag}_ENTRY=$service_entry"
         done
     fi
-    if [ "$#" -eq 10 ]; then
+    if [ "$#" -ge 10 ]; then
         real_pfs=$(realpath "$9")
         real_mfs=$(realpath "${10}")
         for service in pfs mfs; do
@@ -153,6 +153,16 @@ if [ "$#" -ge 2 ]; then
             printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_${tag}_ENTRY=$service_entry"
         done
+    fi
+    if [ "$#" -eq 11 ]; then
+        real_memory=$(realpath "${11}")
+        test -f "$real_memory"
+        readelf -h "$real_memory" > "$out/real-memory-header"
+        grep -Eq 'Class:[[:space:]]+ELF64' "$out/real-memory-header"
+        grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-memory-header"
+        service_entry=$(awk '/Entry point address:/{print $4}' "$out/real-memory-header")
+        printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
+        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_MEMORY_ENTRY=$service_entry"
     fi
     . "$src/kmain.inc"
     cp "$real_vm" "$esp/vm"
@@ -168,10 +178,14 @@ if [ "$#" -ge 2 ]; then
                 cp "$real_sched" "$esp/sched"
                 cp "$real_mib" "$esp/mib"
                 sha256sum "$esp/ds" "$esp/sched" "$esp/mib"
-                if [ "$#" -eq 10 ]; then
+                if [ "$#" -ge 10 ]; then
                     cp "$real_pfs" "$esp/pfs"
                     cp "$real_mfs" "$esp/mfs"
                     sha256sum "$esp/pfs" "$esp/mfs"
+                    if [ "$#" -eq 11 ]; then
+                        cp "$real_memory" "$esp/memory"
+                        sha256sum "$esp/memory"
+                    fi
                 fi
             fi
         fi
@@ -189,8 +203,11 @@ if [ "$#" -ge 2 ]; then
             grep -Fxq "NATIVE: REAL VM RS PM VFS IMAGES ADMITTED" "$out/seen"
             if [ "$#" -ge 8 ]; then
                 grep -Fxq "NATIVE: SEVEN REAL SERVICE IMAGES ADMITTED" "$out/seen"
-                if [ "$#" -eq 10 ]; then
+                if [ "$#" -ge 10 ]; then
                     grep -Fxq "NATIVE: NINE REAL SERVICE IMAGES ADMITTED" "$out/seen"
+                    if [ "$#" -eq 11 ]; then
+                        grep -Fxq "NATIVE: TEN REAL SERVICE IMAGES ADMITTED" "$out/seen"
+                    fi
                 fi
             fi
         fi

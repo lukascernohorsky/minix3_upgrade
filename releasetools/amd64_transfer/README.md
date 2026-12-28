@@ -518,3 +518,50 @@ Both actual full firmware-test kernels link locally with the real
 privctl and timer-clear provider, IPC56 and IPC120. Hosted execution
 of this new stage remains required. This is not permission or
 schedule release of the services, nor a complete native boot.
+
+Firmware CI #46 reached all nine admitted actual images and the real RS
+metadata return, then stopped at the next rejected early RS kernel call.
+The new QEMU-only diagnostic reports its operation number, status and
+relevant request selector/endpoint. It does not expose addresses or
+privilege contents, and does not change the authorization decision.
+
+## MEMORY as a tenth actual image
+
+The real storage MEMORY service and its NBMake-selected seven
+blockdriver and one chardriver translation units compile and link
+with actual ordered support archives and CSU in both 56- and 120-byte
+payload profiles. Shared driver protocol code uses the common service
+header. The memory transfer callback and in-image addresses use the
+actual target widths; reclamation of the embedded ramdisk leaves
+partially occupied pages alone. Six changed existing sources compiled
+against the actual i386 ELF32 headers too. Driver registration rejects
+a label that cannot fit in full rather than publishing a truncated DS
+key; ordinary host tests verify exact-fit and unavailable cases.
+
+The native block trace uses coarse elapsed kernel ticks until calibrated
+TSC timing is qualified. Starting the optional trace reads actual
+GET_HZ and SYS_TIMES and propagates errors before enabling tracing.
+Subsequent unavailable or unrepresentable timestamps retain the existing
+NO_TIME sentinel. It does not claim microsecond clock resolution.
+The legacy i386 TSC path is retained. The pure elapsed-time conversion
+passes zero, rounding, rollover and unavailable-result checks.
+
+For this explicitly limited image, the real checked-out host mkfs.mfs
+and host compatibility library create a deterministic 512 KiB MFS
+filesystem containing the actual matching MFS executable and a marker.
+A separate read-only checker verifies the directory and exact direct
+and indirect file data, including rejection of a different expected
+marker. This is not the full production ramdisk (no shell, mount tools
+or other required startup utilities), nor a test of native filesystem
+execution. Host objcopy produces the ELF64 imgrd symbol pair; the real
+MEMORY service and not a placeholder executable is linked against it.
+
+Actual local GCC-model static ELF64 MEMORY links have no strong
+imports and pass native loader preflight with 176/187 pages. The
+ten actual images plus two remaining fixture plans use 2546/2659
+pages including 352 service-table pages, within the 3072-page pool.
+The next QEMU trial requires the actual MEMORY entry in its distinct
+boot root, in addition to the prior nine. The previously failed RS
+privilege stage is still mandatory and will report rejected operation
+details if it fails. TTY and INIT remain fixtures; successful image
+admission does not establish IPC scheduling, actual MEMORY I/O or login.

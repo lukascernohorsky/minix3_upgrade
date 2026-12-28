@@ -45,7 +45,8 @@
 
 #include <assert.h>
 
-#include <minix/drivers.h>
+#include <minix/service.h>
+#include "../libsys/driver_announce_key.h"
 #include <minix/chardriver.h>
 #include <minix/ds.h>
 
@@ -115,7 +116,8 @@ void chardriver_announce(void)
   if ((r = ds_retrieve_label_name(label, sef_self())) != OK)
 	panic("chardriver_announce: unable to get own label: %d", r);
 
-  snprintf(key, DS_MAX_KEYLEN, "%s%s", driver_prefix, label);
+  if (driver_announce_key(key,sizeof(key),driver_prefix,label,sizeof(label)) != 0)
+	panic("driver announcement key too long");
   if ((r = ds_publish_u32(key, DS_DRIVER_UP, DSF_OVERWRITE)) != OK)
 	panic("chardriver_announce: unable to publish driver up event: %d", r);
 

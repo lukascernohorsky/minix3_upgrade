@@ -10,7 +10,7 @@
  *   blockdriver_mq_queue:	queue an incoming message for later processing
  */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/blockdriver.h>
 
 #include "const.h"

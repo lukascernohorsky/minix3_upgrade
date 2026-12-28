@@ -2,7 +2,7 @@
  * drivers.
  */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/blockdriver_mt.h>
 
 #include "driver_mt.h"

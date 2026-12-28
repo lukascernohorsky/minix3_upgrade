@@ -16,7 +16,7 @@
  */
 
 #include <assert.h>
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/chardriver.h>
 #include <minix/blockdriver.h>
 #include <sys/ioc_memory.h>
@@ -414,7 +414,7 @@ static struct device *m_block_part(devminor_t minor)
 /*===========================================================================*
  *				m_block_transfer			     *
  *===========================================================================*/
-static int m_block_transfer(
+static ssize_t m_block_transfer(
   devminor_t minor,		/* minor device number */
   int do_write,			/* read or write? */
   u64_t position,		/* offset on device to read or write */
@@ -555,7 +555,7 @@ static int m_block_ioctl(devminor_t minor, unsigned long request,
 	return(EBUSY);
   }
   if(m_vaddrs[minor]) {
-	u32_t a, o;
+	vir_bytes a, o;
 	u64_t size;
 	int r;
 	if(ex64hi(dv->dv_size)) {
@@ -565,11 +565,12 @@ static int m_block_ioctl(devminor_t minor, unsigned long request,
 	a = m_vaddrs[minor];
 	if((o = a % PAGE_SIZE)) {
 		vir_bytes l = PAGE_SIZE - o;
-		a += l;
-		size -= l;
+		if (l >= size) size = 0;
+		else { a += l; size -= l; }
+
 	}
 	size = rounddown(size, PAGE_SIZE);
-	r = munmap((void *) a, size);
+	r = size ? munmap((void *) a, size) : OK;
 	if(r != OK) {
 		printf("memory: WARNING: munmap failed: %d\n", r);
 	}
