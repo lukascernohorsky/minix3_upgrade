@@ -56,7 +56,10 @@ query()
 }
 compile()
 {
-    x86_archive_compile -D__NetBSD__ -D_MINIX -nostdinc -I"$inc" -I"$work/headers" -isystem "$builtin" \
+    # Host GCC may define _FORTIFY_SOURCE by default. Do not interpose
+    # fortified libc wrapper definitions while compiling libc itself;
+    # explicit application/library flags below still re-enable fortify.
+    x86_archive_compile -U_FORTIFY_SOURCE -D__NetBSD__ -D_MINIX -nostdinc -I"$inc" -I"$work/headers" -isystem "$builtin" \
       -Iminix -Ilib/libc/include -Ilib/libc -Ilib/libc/locale -Ilib/csu/common -Icommon/lib/libc/stdlib \
       -fno-builtin -fno-common -fno-pie -fno-pic -fno-stack-protector \
       -std=gnu99 -Wformat -Werror -O2 "$@"
