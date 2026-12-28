@@ -487,6 +487,11 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
         if (proc_addr(MEM_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_MEMORY_ENTRY)
             panic("real MEMORY initial entry differs");
         direct_print("NATIVE: TEN REAL SERVICE IMAGES ADMITTED\n");
+#ifdef MINIX_AMD64_REAL_TTY_ENTRY
+        if (proc_addr(TTY_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_TTY_ENTRY)
+            panic("real TTY initial entry differs");
+        direct_print("NATIVE: ELEVEN REAL SERVICE IMAGES ADMITTED\n");
+#endif
 #endif
 #endif
 #endif
