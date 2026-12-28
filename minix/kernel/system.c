@@ -190,6 +190,9 @@ void system_init(void)
   }
 
 #ifdef MINIX_AMD64_VM_BOOT_TEST
+  /* The first real native exec uses the ordinary PM kernel-call handler.
+   * The call mask and native admission checks remain authoritative. */
+  map(SYS_EXEC, do_exec);
   map(SYS_SCHEDCTL, do_schedctl);
   map(SYS_SCHEDULE, do_schedule);
   map(SYS_SETALARM, do_setalarm);
