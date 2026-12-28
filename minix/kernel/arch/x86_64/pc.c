@@ -4,7 +4,6 @@
 #include "kernel/clock.h"
 #include "direct_utils.h"
 #include "hw_intr.h"
-#include "native_boot_vm.h"
 
 #define COM1 0x3f8
 #define MASTER 0x20

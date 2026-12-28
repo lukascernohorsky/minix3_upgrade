@@ -17,7 +17,7 @@ compile() {
 }
 # The four pending ABI units remain visible in the unresolved inventory.
 calls=$(sed -n '/^\.if/q; s/^[[:space:]]*\(do_[a-z_]*\)\.c.*/system\/\1/p' minix/kernel/system/Makefile.inc)
-for unit in main table cpulocals interrupt clock debug arch/x86_64/pc arch/x86_64/native_clock arch/x86_64/native_context arch/x86_64/native_helpers arch/x86_64/native_stacktrace arch/x86_64/process \
+for unit in main table cpulocals interrupt clock debug arch/x86_64/pc arch/x86_64/native_clock arch/x86_64/native_context arch/x86_64/native_helpers arch/x86_64/native_stacktrace arch/x86_64/native_reset arch/x86_64/process \
     arch/x86_64/native_platform arch/x86_64/experimental/native_cpu_tables arch/x86_64/experimental/native_user_return arch/x86_64/boot_copy arch/x86_64/native_vm_lookup arch/x86_64/arch_do_vmctl arch/x86_64/native_cr3 arch/x86_64/boot_vm arch/x86_64/boot_stack arch/x86_64/boot_memory arch/x86_64/boot_memory_publish arch/x86_64/native_pre_entry \
     proc system utility usermapped_data profile system/do_sprofile $calls; do
     case "$unit" in
@@ -57,6 +57,12 @@ compile releasetools/test_amd64_native_stacktrace.c "$work/trace-test.o"
 cc -no-pie -Wl,--gc-sections "$work/trace-test.o" "$work/native_stacktrace.o" -o "$work/check-trace"
 "$work/check-trace"
 echo "PASS: actual native bounded frame traversal, checked reader refusal and finite trace limit"
+# Test the production PC policy/ordering using inert local port callbacks.
+# The privileged reset/halt routines are never called on the host.
+compile releasetools/test_amd64_pc_shutdown.c "$work/pc-test.o"
+cc -no-pie -Wl,--gc-sections "$work/pc-test.o" "$work/native_reset.o" -o "$work/check-pc"
+"$work/check-pc"
+echo "PASS: actual native PC shutdown mode, reset sequence and poweroff compatibility command (inert port fixture)"
 if [ -n "${NBMAKE:-}" ]; then
     sh releasetools/test_amd64_kernel_support.sh "$NBMAKE" "$(dirname "$headers")" "$work/core.rel"
 else

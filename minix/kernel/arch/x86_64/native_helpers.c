@@ -18,3 +18,9 @@ halt_cpu(void)
      * STI defers recognition until after HLT, avoiding a lost wakeup. */
     __asm__ volatile("sti; hlt; cli" ::: "memory");
 }
+
+void
+arch_pause(void)
+{
+    __asm__ volatile("pause" ::: "memory");
+}
