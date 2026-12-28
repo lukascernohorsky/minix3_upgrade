@@ -345,3 +345,14 @@ pouze od téhož žadatele v deklarované velikosti. Odpověď rozsah zruší;
 obecné kopírování mezi procesy zůstává nepřístupné. Test fork nyní
 vyžaduje také skutečné odpovědi na všechny tři sysctl požadavky.
 Fork ani přihlášení dosud neprošly.
+
+CI #82 znovu potvrdilo inicializaci po připojení kořene, ale MIB vrátilo
+EPERM. Běžné ověření oprávnění MIB požádá synchronně PM před kopírováním
+požadovaného uzlu. Předchozí rozsah požadavku byl chybně zrušen při této
+vnořené odpovědi. Nový kandidát zachovává tentýž požadavek INIT pouze
+při odpovídající odpovědi o PID 1 a efektivním UID 0; jiná či neúspěšná
+odpověď jej zruší. Skutečný alokátor dynamických uzlů MIB využije již
+existující omezenou privátní arénu bootovacích služeb s nezávislým
+vlastnictvím stránek a kontrolou mapování. Obecný přístup mezi procesy
+ani přepis bezpečnostní úrovně se nepovoluje; funkční fork zatím
+nebyl potvrzen.

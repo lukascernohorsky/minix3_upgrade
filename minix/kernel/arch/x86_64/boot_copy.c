@@ -172,7 +172,7 @@ static vir_bytes boot_pm_sigaction_input;
 static struct {
     vir_bytes input, output, aux;
     size_t input_len, output_len, aux_len;
-    int create_root;
+    int create_root, auth_pending;
 } boot_init_mib;
 static vir_bytes boot_diag_input;
 static size_t boot_diag_length;
@@ -417,6 +417,13 @@ deliver_boot_message(struct proc *p)
         return EFAULT;
     if (p==proc_addr(PM_PROC_NR)) {
         boot_pm_sigaction_input=0;
+        if ((boot_init_mib.input || boot_init_mib.output || boot_init_mib.aux) &&
+            p->p_delivermsg.m_source==proc_addr(MIB_PROC_NR)->p_endpoint &&
+            p->p_delivermsg.m_type==PM_GETEPINFO &&
+            p->p_delivermsg.m_lsys_pm_getepinfo.endpt==proc_addr(INIT_PROC_NR)->p_endpoint &&
+            !p->p_delivermsg.m_lsys_pm_getepinfo.ngroups &&
+            !p->p_delivermsg.m_lsys_pm_getepinfo.groups)
+            boot_init_mib.auth_pending=1;
         if (p->p_delivermsg.m_source==proc_addr(INIT_PROC_NR)->p_endpoint &&
             p->p_delivermsg.m_type==PM_SIGACTION &&
             p->p_delivermsg.m_lc_pm_sig.act &&
@@ -425,8 +432,17 @@ deliver_boot_message(struct proc *p)
     } else if (p==proc_addr(INIT_PROC_NR) &&
         p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint)
         boot_pm_sigaction_input=0;
-    if (p==proc_addr(MIB_PROC_NR))
-        boot_init_mib_begin(&p->p_delivermsg);
+    if (p==proc_addr(MIB_PROC_NR)) {
+        /* The ordinary MIB credential query is a nested synchronous
+         * PM call, not the next sysctl request. Preserve only the exact
+         * live INIT request across its matching authenticated reply. */
+        if (boot_init_mib.auth_pending &&
+            p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint) {
+            boot_init_mib.auth_pending=0;
+            if (p->p_delivermsg.m_type!=1 || p->p_delivermsg.m_pm_lsys_getepinfo.euid!=0)
+                memset(&boot_init_mib,0,sizeof(boot_init_mib));
+        } else boot_init_mib_begin(&p->p_delivermsg);
+    }
     else if (p==proc_addr(INIT_PROC_NR) &&
         p->p_delivermsg.m_source==proc_addr(MIB_PROC_NR)->p_endpoint)
         memset(&boot_init_mib,0,sizeof(boot_init_mib));

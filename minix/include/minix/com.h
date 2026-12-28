@@ -442,7 +442,7 @@
 #define VMCTL_AMD64_MAP_SELF 35
 #define VMCTL_AMD64_UNMAP_SELF 36
 #define VMCTL_AMD64_BIND_BOOT 37
-/* Private anonymous arenas in the initial VFS, DS and file servers.
+/* Private anonymous arenas in the initial VFS, DS, MIB and file servers.
  * Never overlap boot ELF, stack, heap reserve or kernel information. */
 #define VMCTL_AMD64_MAP_BOOT_ANON 38
 #define VMCTL_AMD64_UNMAP_BOOT_ANON 39
@@ -450,7 +450,8 @@
 #define MINIX_AMD64_BOOT_ANON_END  0x51000000ULL
 #define MINIX_AMD64_BOOT_HEAP_GROWTH (8ULL*1024*1024)
 #define MINIX_AMD64_BOOT_ALLOC_SERVICE(ep) \
-    ((ep)==VFS_PROC_NR || (ep)==DS_PROC_NR || (ep)==MFS_PROC_NR || (ep)==PFS_PROC_NR)
+    ((ep)==VFS_PROC_NR || (ep)==DS_PROC_NR || (ep)==MIB_PROC_NR || \
+     (ep)==MFS_PROC_NR || (ep)==PFS_PROC_NR)
 #endif
 
 /* Codes and field names for SYS_DIAGCTL. */

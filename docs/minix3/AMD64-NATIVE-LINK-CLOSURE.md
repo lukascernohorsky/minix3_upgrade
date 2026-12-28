@@ -416,3 +416,13 @@ string may be read only from the same requestor and within its declared
 size. The reply clears this scope; generic peer copies remain unavailable.
 The fork trial now also checks the actual replies for these three sysctl
 requests. No fork or login has yet passed.
+
+CI #82 reverified the post-root stage but MIB returned EPERM. The normal
+MIB credential check calls PM synchronously before copying the requested
+node. The previous request scope was incorrectly cleared by the nested
+reply. The next candidate retains the same INIT request only across the
+matching credential reply for PID 1 and effective UID 0; a different or
+failed reply clears it. It also enrolls MIB's real dynamic-node allocator
+in the existing bounded private boot-service arena; the allocator retains
+its independent frame ownership and mapping checks. No generic peer
+access, security-level override or successful fork is claimed.
