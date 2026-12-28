@@ -306,3 +306,15 @@ a SIG_SETMASK a odpovědi VFS při zavření deskriptorů 0, 1 a 2
 kořene, služeb a přerušení zůstávají povinné. Test nenahrazuje ověření
 otevření/čtení/zápisu konzole, fork/exec/wait, kompletní nainstalovaný
 souborový systém ani přihlášení. Výsledek běhu QEMU je nutné ověřit zvlášť.
+
+CI #79 potvrdilo všechny milníky kořenového MFS a vyhledání konzole,
+výchozí masku signálů i odpovědi VFS při zavření deskriptorů 0–2.
+Skutečné požadavky registrace signálů v PM však vrátily ENOTSUP
+z bootovací obsluhy virtuálního kopírování. Kvalifikace po připojení
+kořene tedy dosud neprošla. Další kandidát umožňuje pouze načtení
+vstupu určeného skutečně doručeným požadavkem INIT na registraci
+signálu, když INIT čeká na odpověď PM. Běžná oprávnění kernel call
+zůstávají platná. Oprávnění po spotřebování či ukončení požadavku
+zaniká; nejde o obecné kopírování mezi procesy, doručení/návrat
+signálů ani úplné vytvoření procesu. Produkční jádro a firmware se
+opět slinkovaly v obou IPC profilech; běh QEMU zbývá ověřit.

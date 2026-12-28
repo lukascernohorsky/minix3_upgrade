@@ -11,6 +11,8 @@
 #include <string.h>
 #include <minix/safecopies.h>
 #include <minix/rs.h>
+#include <minix/callnr.h>
+#include <sys/signal.h>
 
 static int
 switch_user(struct proc *p, int enter)
@@ -161,6 +163,10 @@ copy_msg_to_user(message *src, message *dst)
 }
 
 static vir_bytes boot_rs_priv_input;
+/* One input object designated by the actual INIT request delivered to PM.
+ * This is not a general peer-copy permission. Clear it on consumption or
+ * another delivery, and retain the normal common kernel-call mask. */
+static vir_bytes boot_pm_sigaction_input;
 static vir_bytes boot_diag_input;
 static size_t boot_diag_length;
 /* Serialized call scopes. The existing IPC and safecopy handlers remain
@@ -378,6 +384,16 @@ deliver_boot_message(struct proc *p)
     if (!(p->p_misc_flags&MF_DELIVERMSG)) return OK;
     if (copy_msg_to_user(&p->p_delivermsg,(message *)p->p_delivermsg_vir)!=OK)
         return EFAULT;
+    if (p==proc_addr(PM_PROC_NR)) {
+        boot_pm_sigaction_input=0;
+        if (p->p_delivermsg.m_source==proc_addr(INIT_PROC_NR)->p_endpoint &&
+            p->p_delivermsg.m_type==PM_SIGACTION &&
+            p->p_delivermsg.m_lc_pm_sig.act &&
+            !p->p_delivermsg.m_lc_pm_sig.oact)
+            boot_pm_sigaction_input=p->p_delivermsg.m_lc_pm_sig.act;
+    } else if (p==proc_addr(INIT_PROC_NR) &&
+        p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint)
+        boot_pm_sigaction_input=0;
 #ifdef MINIX_AMD64_REAL_INIT_CHECK
     extern void amd64_test_real_init_delivery(struct proc *, const message *);
     amd64_test_real_init_delivery(p,&p->p_delivermsg);
@@ -714,6 +730,22 @@ boot_tty_irq_allowed(struct proc *p, const message *m)
 }
 
 static int
+boot_pm_sigaction_copy_allowed(struct proc *caller, endpoint_t source,
+    vir_bytes src, endpoint_t destination, vir_bytes dst, size_t n)
+{
+    struct proc *init=proc_addr(INIT_PROC_NR);
+    if (!boot_pm_sigaction_input || caller!=proc_addr(PM_PROC_NR) ||
+        caller!=get_cpulocal_var(proc_ptr) || source!=init->p_endpoint ||
+        destination!=caller->p_endpoint || src!=boot_pm_sigaction_input ||
+        n!=sizeof(struct sigaction) ||
+        !RTS_ISSET(init,RTS_RECEIVING) || init->p_getfrom_e!=caller->p_endpoint)
+        return EPERM;
+    if (check_range(init,src,n,0)!=OK || check_range(caller,dst,n,1)!=OK)
+        return EFAULT;
+    return OK;
+}
+
+static int
 boot_service_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
@@ -808,6 +840,11 @@ boot_service_request_allowed(struct proc *p, const message *m)
             (m->m_lsys_krn_sys_copy.dst_endpt==SELF ||
              m->m_lsys_krn_sys_copy.dst_endpt==p->p_endpoint) &&
             !m->m_lsys_krn_sys_copy.flags) return OK;
+        if (p==proc_addr(PM_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
+            m->m_lsys_krn_sys_copy.src_endpt==proc_addr(INIT_PROC_NR)->p_endpoint)
+            return boot_pm_sigaction_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
+                m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
+                m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         return ENOTSUP;
     default: return ENOTSUP;
     }
@@ -1103,6 +1140,17 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
             off+=chunk;
         }
         return OK;
+    }
+    if (caller==proc_addr(PM_PROC_NR) && src->proc_nr_e==proc_addr(INIT_PROC_NR)->p_endpoint) {
+        int r=boot_pm_sigaction_copy_allowed(caller,src->proc_nr_e,src->offset,
+            dst->proc_nr_e,dst->offset,n);
+        if (r!=OK) return r;
+        struct sigaction action;
+        r=copy_vm(proc_addr(INIT_PROC_NR),src->offset,&action,sizeof(action),0);
+        if (r!=OK) return r;
+        r=copy_vm(caller,dst->offset,&action,sizeof(action),1);
+        if (r==OK) boot_pm_sigaction_input=0;
+        return r;
     }
     if (src->proc_nr_e==caller->p_endpoint && dst->proc_nr_e==caller->p_endpoint) {
         if (n>BOOT_COPY_MAX) return E2BIG;

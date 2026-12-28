@@ -377,3 +377,15 @@ descriptors). The old root, service and interrupt assertions still apply.
 This next trial does not substitute for console open/read/write,
 fork/exec/wait, a complete installed filesystem or the login milestone;
 its guest result must be verified separately.
+
+CI #79 delivered all root MFS and console lookup milestones, the initial
+signal mask, and VFS close replies for descriptors 0–2. The real PM
+signal-action requests returned ENOTSUP from the boot virtual-copy
+provider; this left the post-root qualification incomplete. The next
+candidate permits only the input designated by INIT's actual delivered
+signal-action request while INIT is awaiting PM's reply. The ordinary
+kernel-call permissions remain in effect. The scope is consumed or
+cleared with the request; this is not support for general process copies,
+signal delivery/return, or full process creation. Both production kernel
+and firmware links still pass for both IPC profiles; guest qualification
+is pending.
