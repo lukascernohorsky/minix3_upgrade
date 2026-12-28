@@ -170,6 +170,7 @@ jobs:
           # It includes normal and UBSan fixtures, report and object checks,
           # raw artifact verification and operator record validation.
           sh releasetools/test_offline_driver_diagnostics.sh
+          sh releasetools/test_verify_minix_installed_sata.sh
           sh releasetools/test_freebsd_release_check.sh
           sh releasetools/test_host_toolchain_sources.sh
           ALE_UBSAN=1 sh releasetools/test_ale_probe.sh
@@ -828,6 +829,13 @@ jobs:
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/usb-vars.fd"
           python3 releasetools/test_minix_uefi.py --install-to "$work/sata.img" --usb-install \
             minix_x86_usb.img /usr/share/OVMF/OVMF_CODE_4M.fd "$work/usb-vars.fd" "$out/usb-install"
+
+      - name: Verify installed SATA layout, MFS and exact release ESP
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/minix-results"
+          sh releasetools/verify_minix_installed_sata.sh --iso "$RUNNER_TEMP/minix-sata/sata.img" minix_x86_uefi.iso > "$out/usb-installed-layout.log" 2>&1 || { cat "$out/usb-installed-layout.log"; exit 1; }
+          cat "$out/usb-installed-layout.log"
 
       - name: Pack the clean installed SATA snapshot
         shell: bash

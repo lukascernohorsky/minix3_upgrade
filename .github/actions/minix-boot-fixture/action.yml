@@ -42,3 +42,8 @@ runs:
       run: |
         sudo apt-get update
         sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso binutils
+    - name: Verify restored installed SATA layout, MFS and current-release ESP
+      if: inputs.installed == 'true'
+      shell: bash
+      run: |
+        sh releasetools/verify_minix_installed_sata.sh --iso "$RUNNER_TEMP/minix-sata/sata.img" minix_x86_uefi.iso

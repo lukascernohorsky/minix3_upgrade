@@ -303,3 +303,25 @@ lanes, skipped/failed/cancelled jobs and targeted USB. BIOS installed-disk
 checks require live MFS mounts at root, /usr and /home; the UEFI USB
 installer must report bootramdisk=1. Packaging fails if any of the four
 required raw images is absent. These checks were included in the fully successful CI #117 (19/19).
+
+### Installed SATA image evidence (proposed i386 CI gate)
+
+For the clean 4 GiB USB-to-SATA installation, the host verifier reads
+the whole-disk MBR, nested MINIX root/home/usr partition table, MFS V3
+metadata (4096-byte blocks, known geometry, allocated root inode and
+first allocated root directory zone, `.` and `..`) and compares the
+entire 64 MiB installed ESP byte-for-byte with the payload from the
+same release ISO. The check runs before saving the installed snapshot
+and after restoring it for existing runtime/display lanes. It neither
+mounts nor writes the image, opens real devices, nor replaces full fsck,
+guest boot or physical device qualification.
+
+```sh
+sh releasetools/test_verify_minix_installed_sata.sh
+# Optional real host-built MINIX formatter, writing only synthetic fixtures:
+MFS_MKFS=/absolute/path/to/host/mkfs.mfs sh releasetools/test_verify_minix_installed_sata.sh
+```
+
+The test's positive regular-file fixture is not a guest installation.
+The latest stable i386 #123 (19/19) predates this additional gate; it
+must be qualified separately with the next approved full CI.

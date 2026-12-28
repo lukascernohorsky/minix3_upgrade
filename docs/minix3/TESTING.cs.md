@@ -304,3 +304,25 @@ vynechaných větví, přeskočených/selhaných/zrušených úloh a cíleného 
 Po instalaci BIOS se vyžadují skutečné MFS mounty /, /usr a /home;
 UEFI USB instalátor musí hlásit bootramdisk=1. Balení selže při chybějícím
 kterémkoli ze čtyř povinných raw obrazů. Tyto kontroly zahrnovalo plně úspěšné CI #117 (19/19).
+
+### Evidence nainstalovaného SATA obrazu (navržená brána i386 CI)
+
+U čisté instalace USB → SATA (4 GiB) hostitelský ověřovač čte MBR
+celého obrazu, vnořenou tabulku oddílů root/home/usr, metadata MFS V3
+(bloky 4096 bajtů, očekávaná geometrie, alokovaný kořenový inode a jeho
+první alokovaná adresářová zóna, `.` a `..`) a porovnává všech 64 MiB
+nainstalovaného ESP bajt po bajtu s obsahem stejného release ISO.
+Kontrola se provádí před uložením instalačního snapshotu i po obnovení
+pro stávající běhové a obrazové testy. Obraz nepřipojuje ani do něj
+nezapisuje, neotevírá skutečná zařízení a nenahrazuje úplný fsck, boot
+hostovaného systému ani kvalifikaci fyzického zařízení.
+
+```sh
+sh releasetools/test_verify_minix_installed_sata.sh
+# Volitelně skutečný hostitelský formátovač MINIX, zapisující pouze zkušební soubory:
+MFS_MKFS=/absolutni/cesta/k/host/mkfs.mfs sh releasetools/test_verify_minix_installed_sata.sh
+```
+
+Kladný test na běžném souboru není skutečná instalace hostovaného
+systému. Poslední stable i386 #123 (19/19) nové ověření ještě neobsahoval;
+je nutné jej kvalifikovat při příštím schváleném úplném CI.
