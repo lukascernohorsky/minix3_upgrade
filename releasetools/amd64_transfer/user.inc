@@ -6,7 +6,9 @@ for file in "$src/vm.S" "$src/vm.c" "$src/string.c" "$vm/utility.c" "$vm/alloc.c
     minix/lib/libsys/sys_times.c minix/lib/libsys/sys_physcopy.c minix/lib/libsys/sys_memset.c minix/lib/libsys/kernel_call.c minix/lib/libsys/sys_getinfo.c minix/lib/libsys/sys_vmctl.c \
     minix/lib/libc/sys/init.c minix/lib/libc/arch/x86_64/_ipc.S \
     minix/lib/libc/arch/x86_64/_do_kernel_call_intr.S; do
-    compile -U__kernel__ -D_SYSTEM=1 -Ilib/libc/include -iquote "$vm" -iquote "$vm/arch/x86_64" -ffunction-sections \
+    # This independent freestanding fixture has no production allocator.
+    # The real service image is compiled separately without this flag.
+    compile -U__kernel__ -D_SYSTEM=1 -DMINIX_AMD64_VM_BOOT_FIXTURE=1 -Ilib/libc/include -iquote "$vm" -iquote "$vm/arch/x86_64" -ffunction-sections \
         -fdata-sections -fno-pie "$file" -o "$out/user/${file##*/}.o"
 done
 ld -m elf_x86_64 -z max-page-size=4096 --gc-sections --fatal-warnings -T "$src/vm.lds" "$out"/user/*.o -o "$esp/vm"

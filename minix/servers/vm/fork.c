@@ -53,6 +53,12 @@ int do_fork(message *msg)
 
   vmp = &vmproc[proc];		/* parent */
   vmc = &vmproc[childproc];	/* child */
+#if defined(__x86_64__) && defined(__LP64__)
+  /* Active sealed roots cannot yet participate in the common COW
+   * fork transaction. Reject before altering either process slot. */
+  if (vmp->vm_pt.state==PT64_VM_SEALED ||
+      vmp->vm_pt.state==PT64_VM_KERNEL_OWNED) return ENOTSUP;
+#endif
   assert(vmc->vm_slot == childproc);
 
   /* The child is basically a copy of the parent. */

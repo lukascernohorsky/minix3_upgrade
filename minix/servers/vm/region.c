@@ -29,6 +29,9 @@
 #include "memtype.h"
 #include "regionavl.h"
 #include "checked_range.h"
+#if defined(__x86_64__) && defined(__LP64__)
+#include "pt64_vm_boot_image.h"
+#endif
 
 static struct vir_region *map_copy_region(struct vmproc *vmp, struct
 	vir_region *vr);
@@ -446,6 +449,157 @@ USE(newregion,
 /*===========================================================================*
  *				map_page_region				     *
  *===========================================================================*/
+#if defined(__x86_64__) && defined(__LP64__)
+/* The original boot payload frames already belong to the initial root.
+ * These records describe them, rather than allocate or free them. Until
+ * dynamic-root ownership is implemented, a pinned region cannot be COW
+ * copied or faulted in through the common anonymous-memory path. */
+static int boot_pinned_unref(struct phys_region *pr)
+{
+    assert(pr->ph->refcount==0);
+    return OK;
+}
+
+static int boot_pinned_copy(struct vir_region *old, struct vir_region *new)
+{
+    (void)old; (void)new;
+    return ENOTSUP;
+}
+
+static int boot_pinned_writable(struct phys_region *pr)
+{
+    return pr->ph->refcount==1;
+}
+
+static int boot_pinned_flags(struct vir_region *vr)
+{
+    return (vr->flags&VR_BOOT_EXEC) ? PTF_EXEC : 0;
+}
+
+static int boot_pinned_fault(struct vmproc *vmp, struct vir_region *vr,
+    struct phys_region *pr, int write, vfs_callback_t cb, void *state,
+    int len, int *io)
+{
+    (void)vmp; (void)vr; (void)pr; (void)write; (void)cb;
+    (void)state; (void)len; (void)io;
+    return EFAULT;
+}
+
+static mem_type_t boot_pinned_type = {
+    .name="native pinned boot image",
+    .ev_unreference=boot_pinned_unref,
+    .ev_copy=boot_pinned_copy,
+    .ev_pagefault=boot_pinned_fault,
+    .writable=boot_pinned_writable,
+    .pt_flags=boot_pinned_flags,
+};
+
+static unsigned boot_region_flags(unsigned prot)
+{
+    return VR_BOOT_PINNED | ((prot&VM_PT64_WRITE) ? VR_WRITABLE : 0) |
+        ((prot&VM_PT64_EXEC) ? VR_BOOT_EXEC : 0);
+}
+
+/* Roll back metadata only while the original construction root is
+ * inactive. The payload allocator remains its sole physical owner. */
+void map_boot_regions_clear(struct vmproc *vmp)
+{
+    assert(vmp && vmp->vm_pt.state==PT64_VM_INACTIVE);
+    struct vir_region *vr;
+    while ((vr=region_search_root(&vmp->vm_regions_avl))) {
+        assert(vr->def_memtype==&boot_pinned_type);
+        region_remove(&vmp->vm_regions_avl,vr->vaddr);
+        if (map_free(vr)!=OK) panic("VM: native boot metadata rollback");
+    }
+    assert(!vmp->vm_total);
+}
+
+int map_boot_regions_add(struct vmproc *vmp,
+    const struct vm_pt64_user_page *pages, size_t count)
+{
+    if (!vmp || vmp->vm_slot!=INIT_PROC_NR || vmp!=&vmproc[INIT_PROC_NR] ||
+        vmp->vm_endpoint!=INIT_PROC_NR || vmp->vm_pt.state!=PT64_VM_INACTIVE ||
+        region_search_root(&vmp->vm_regions_avl) || vmp->vm_total ||
+        !pages || !count || count>PT64_BOOT_BIND_PAGES)
+        return EINVAL;
+    for (size_t i=0;i<count;++i) {
+        const struct vm_pt64_user_page *page=&pages[i];
+        if (!page->va || !page->phys || ((page->va|page->phys)&(VM_PAGE_SIZE-1)) ||
+            page->va>=kernel_boot_info.user_end ||
+            VM_PAGE_SIZE>kernel_boot_info.user_end-page->va ||
+            page->phys>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
+            !(page->prot&VM_PT64_USER) ||
+            (page->prot&~(VM_PT64_USER|VM_PT64_EXEC|VM_PT64_WRITE)) ||
+            (page->prot&(VM_PT64_EXEC|VM_PT64_WRITE))==(VM_PT64_EXEC|VM_PT64_WRITE) ||
+            (i && page->va<=pages[i-1].va)) return EINVAL;
+        for (size_t j=0;j<i;++j)
+            if (page->phys==pages[j].phys) return EINVAL;
+    }
+    vir_bytes previous_max=vmp->vm_total_max;
+    for (size_t first=0;first<count;) {
+        size_t end=first+1;
+        while (end<count && pages[end].va==pages[end-1].va+VM_PAGE_SIZE &&
+            pages[end].prot==pages[first].prot) ++end;
+        struct vir_region *vr=region_new(vmp,pages[first].va,
+            (end-first)*VM_PAGE_SIZE,boot_region_flags(pages[first].prot),
+            &boot_pinned_type);
+        if (!vr) goto nomem;
+        region_insert(&vmp->vm_regions_avl,vr);
+        for (size_t i=first;i<end;++i) {
+            /* On failed metadata allocation, pb_free(MAP_NONE) cannot
+             * release the already-owned payload frame. Publish its real
+             * physical identity only after linking the reference. */
+            struct phys_block *pb=pb_new(MAP_NONE);
+            if (!pb) goto nomem;
+            if (!pb_reference(pb,(i-first)*VM_PAGE_SIZE,vr,&boot_pinned_type)) {
+                pb_free(pb);
+                goto nomem;
+            }
+            USE(pb,pb->phys=pages[i].phys;);
+        }
+        first=end;
+    }
+    return OK;
+nomem:
+    map_boot_regions_clear(vmp);
+    vmp->vm_total_max=previous_max;
+    return ENOMEM;
+}
+
+int map_boot_regions_check(struct vmproc *vmp,
+    const struct vm_pt64_user_page *pages, size_t count)
+{
+    if (!vmp || vmp!=&vmproc[INIT_PROC_NR] || !pages || !count ||
+        count>PT64_BOOT_BIND_PAGES || vmp->vm_pt.state!=PT64_VM_SEALED ||
+        vmp->vm_total!=count*VM_PAGE_SIZE) return EINVAL;
+    size_t i=0, regions=0;
+    region_iter it;
+    struct vir_region *vr;
+    region_start_iter_least(&vmp->vm_regions_avl,&it);
+    while ((vr=region_get_iter(&it))) {
+        if (i>=count || vr->vaddr!=pages[i].va ||
+            vr->def_memtype!=&boot_pinned_type || vr->parent!=vmp ||
+            !vr->length || vr->length%VM_PAGE_SIZE ||
+            vr->length/VM_PAGE_SIZE>count-i) return EFAULT;
+        for (vir_bytes off=0;off<vr->length;off+=VM_PAGE_SIZE,++i) {
+            struct phys_region *pr=physblock_get(vr,off);
+            if (!pr || !pr->ph || pr->parent!=vr || pr->ph->refcount!=1 ||
+                pr->ph->firstregion!=pr || pr->memtype!=&boot_pinned_type ||
+                vr->vaddr+off!=pages[i].va || pr->ph->phys!=pages[i].phys ||
+                vr->flags!=boot_region_flags(pages[i].prot) ||
+                pt_checkrange(&vmp->vm_pt,pages[i].va,VM_PAGE_SIZE,0)!=OK ||
+                pt_checkrange(&vmp->vm_pt,pages[i].va,VM_PAGE_SIZE,1)!=
+                    ((pages[i].prot&VM_PT64_WRITE) ? OK : EACCES)) return EFAULT;
+        }
+        ++regions;
+        region_incr_iter(&it);
+    }
+    if (i!=count || !regions) return EFAULT;
+    printf("VM: native INIT region inventory verified (%u pages, %u regions)\n",
+        (unsigned)count,(unsigned)regions);
+    return OK;
+}
+#endif
 struct vir_region *map_page_region(struct vmproc *vmp, vir_bytes minv,
 	vir_bytes maxv, vir_bytes length, u32_t flags, int mapflags,
 	mem_type_t *memtype)

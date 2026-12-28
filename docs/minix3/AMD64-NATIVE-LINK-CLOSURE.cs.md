@@ -366,3 +366,22 @@ použijí pouze výstupní buffer deklarovaný skutečným žadatelem. Běžné
 kontroly uzlů a oprávnění v MIB platí nadále. Diagnostika uvádí pouze
 identifikátory operací, příznaky rozsahu, délky a výsledky, nikoliv adresy
 či obsah. Běh fork zatím nebyl potvrzen.
+
+CI #85 potvrdilo skutečné vytvoření obou uzlů sysctl INIT a čtení
+securelevel. Poprvé doručilo skutečný fork požadavek z PM do VM.
+Dosavadní společná obsluha fork se zastavila na aserci, protože nativní
+počáteční proces měl přijatý kořen stránkování, ale nikoli běžné záznamy
+paměťových oblastí VM. Potomek nevznikl.
+
+Další kandidát eviduje seřazené skutečné uživatelské stránky obrazu INIT
+v AVL stromu oblastí VM. Sousední stránky se stejnými právy seskupuje,
+jednotlivé fyzické reference zachovává. Původní vlastník bootovacích
+stránek za ně nadále odpovídá; vrácení metadat je nesmí uvolnit.
+Připnuté záznamy zachovávají zvlášť právo zápisu a spuštění, nepoužívají
+společné COW ani stránkování na požádání a před spuštěním INIT se ověřují
+proti všem skutečným mapováním jádra. Dokud není dokončeno přijímání
+dynamických kořenů a životní cyklus stránek, fork připnutého kořene vrátí
+ENOTSUP ještě před změnou slotů. Izolovaný test oblastí vyžaduje skutečný
+inventář, předchozí kontroly MIB/kořene a skutečné odmítnutí VM/PM.
+Původní test běžícího potomka zůstává samostatný a přísný. Jde o
+předpoklad skutečného fork, nikoli jeho úspěšné dokončení.

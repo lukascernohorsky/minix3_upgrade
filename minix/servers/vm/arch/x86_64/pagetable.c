@@ -632,6 +632,41 @@ pt_bind_boot(struct vmproc *vmp, const struct pt64_vm_boot_page *pages,
     return r;
 }
 
+/* The ordinary VM service owns the region inventory. Keep the low-level
+ * boot binding reusable by the independent firmware fixture, which does
+ * not construct a production VM region allocator. */
+static struct vm_pt64_page boot_region_seen[TABLE_PAGES];
+static struct vm_pt64_user_page boot_region_snapshot[PT64_BOOT_BIND_PAGES];
+
+static int
+pt_boot_region_snapshot(struct vmproc *vmp, size_t *count)
+{
+    if (!vmp || vmp!=&vmproc[INIT_PROC_NR]) return EINVAL;
+    struct private_pt *slot=private_slot(&vmp->vm_pt);
+    if (!slot || vm_pt64_snapshot_user(&vmp->vm_pt.pt_tree,boot_region_seen,
+        __arraycount(boot_region_seen),slot->arena.count,boot_region_snapshot,
+        __arraycount(boot_region_snapshot),count)!=VM_PT64_OK) return EFAULT;
+    return OK;
+}
+
+int
+pt_record_boot_regions(struct vmproc *vmp)
+{
+    size_t count;
+    int r=pt_boot_region_snapshot(vmp,&count);
+    if (r!=OK) return r;
+    return map_boot_regions_add(vmp,boot_region_snapshot,count);
+}
+
+int
+pt_verify_boot_regions(struct vmproc *vmp)
+{
+    size_t count;
+    int r=pt_boot_region_snapshot(vmp,&count);
+    if (r!=OK) return r;
+    return map_boot_regions_check(vmp,boot_region_snapshot,count);
+}
+
 /* Common VM calls this after changes to address mappings. Native UP
  * validates and reloads the current VM root in the kernel; never report
  * success when synchronization is unavailable. */

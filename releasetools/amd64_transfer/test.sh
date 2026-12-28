@@ -34,6 +34,11 @@ if [ "${AMD64_TRANSFER_INIT_FORK_CHECK:-no}" = yes ] &&
     echo 'INIT fork trial requires post-root INIT qualification' >&2
     exit 2
 fi
+if [ "${AMD64_TRANSFER_INIT_REGIONS_CHECK:-no}" = yes ] &&
+    [ "${AMD64_TRANSFER_INIT_FORK_CHECK:-no}" != yes ]; then
+    echo 'INIT regions trial requires the fork qualification path' >&2
+    exit 2
+fi
 tty_qualification_define=
 if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
     [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ] || {
@@ -162,6 +167,12 @@ fi
 if [ "$#" -ge 2 ]; then
     real_vm=$(realpath "$2")
     test -f "$real_vm"
+    if [ "${AMD64_TRANSFER_INIT_REGIONS_CHECK:-no}" = yes ]; then
+        nm --defined-only "$real_vm" > "$out/real-vm-region-symbols"
+        for symbol in map_boot_regions_add map_boot_regions_check pt_record_boot_regions pt_verify_boot_regions; do
+            test "$(grep -Ec "[[:space:]]T[[:space:]]+$symbol$" "$out/real-vm-region-symbols")" = 1
+        done
+    fi
     readelf -h "$real_vm" > "$out/real-vm-header"
     grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-vm-header"
     entry=$(awk '/Entry point address:/{print $4}' "$out/real-vm-header")
@@ -251,6 +262,9 @@ if [ "$#" -ge 2 ]; then
                 real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_POSTROOT_CHECK"
                 if [ "${AMD64_TRANSFER_INIT_FORK_CHECK:-no}" = yes ]; then
                     real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_FORK_CHECK"
+                    if [ "${AMD64_TRANSFER_INIT_REGIONS_CHECK:-no}" = yes ]; then
+                        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_REGIONS_CHECK"
+                    fi
                 fi
             fi
         fi
@@ -321,10 +335,18 @@ if [ "$#" -ge 2 ]; then
                                 if [ "${AMD64_TRANSFER_ROOTFS_CHECK:-no}" = yes ]; then
                                     if [ "${AMD64_TRANSFER_INIT_POSTROOT_CHECK:-no}" = yes ]; then
                                         if [ "${AMD64_TRANSFER_INIT_FORK_CHECK:-no}" = yes ]; then
-                                            boot 512 'NATIVE: REAL INIT FORK CHILD RUNNING OK'
-                                            for marker in 'REAL INIT MIB ROOT NODE CREATED' 'REAL INIT MIB ROOT PATH NODE CREATED' 'REAL INIT MIB SECURELEVEL READ OK' 'REAL INIT PM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REPLY OK' 'REAL INIT VFS FORK REPLY OK' 'REAL INIT FORK PARENT PID REPLY OK' 'REAL INIT FORK CHILD ZERO REPLY OK' 'REAL INIT CHILD IPC DELIVERED' 'REAL INIT POSTROOT SIGNALS AND CLOSE OK'; do
-                                                grep -Fxq "NATIVE: $marker" "$out/seen"
-                                            done
+                                            if [ "${AMD64_TRANSFER_INIT_REGIONS_CHECK:-no}" = yes ]; then
+                                                boot 512 'NATIVE: REAL INIT REGIONS VERIFIED FORK STILL UNSUPPORTED'
+                                                grep -Eq 'VM: native INIT region inventory verified \([1-9][0-9]* pages, [1-9][0-9]* regions\)' "$out/seen"
+                                                for marker in 'REAL INIT MIB ROOT NODE CREATED' 'REAL INIT MIB ROOT PATH NODE CREATED' 'REAL INIT MIB SECURELEVEL READ OK' 'REAL INIT PM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REQUEST DELIVERED' 'REAL INIT VM FORK UNSUPPORTED REPLY' 'REAL INIT PM FORK UNSUPPORTED REPLY' 'REAL INIT POSTROOT SIGNALS AND CLOSE OK'; do
+                                                    grep -Fxq "NATIVE: $marker" "$out/seen"
+                                                done
+                                            else
+                                                boot 512 'NATIVE: REAL INIT FORK CHILD RUNNING OK'
+                                                for marker in 'REAL INIT MIB ROOT NODE CREATED' 'REAL INIT MIB ROOT PATH NODE CREATED' 'REAL INIT MIB SECURELEVEL READ OK' 'REAL INIT PM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REPLY OK' 'REAL INIT VFS FORK REPLY OK' 'REAL INIT FORK PARENT PID REPLY OK' 'REAL INIT FORK CHILD ZERO REPLY OK' 'REAL INIT CHILD IPC DELIVERED' 'REAL INIT POSTROOT SIGNALS AND CLOSE OK'; do
+                                                    grep -Fxq "NATIVE: $marker" "$out/seen"
+                                                done
+                                            fi
                                         else
                                             boot 512 'NATIVE: REAL INIT POSTROOT SIGNALS AND CLOSE OK'
                                         fi

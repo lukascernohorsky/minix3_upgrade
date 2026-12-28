@@ -303,10 +303,23 @@ static int vm_start_boot_service(struct vmproc *vmp)
 	if (r != OK) return r;
 	r = pt_prepare_service(vmp, pages, PT64_BOOT_BIND_PAGES, &service);
 	if (r != OK) return r;
+#ifndef MINIX_AMD64_VM_BOOT_FIXTURE
+	if (vmp->vm_slot==INIT_PROC_NR && (r=pt_record_boot_regions(vmp))!=OK)
+		return r;
+#endif
 	r = pt_bind_boot(vmp, pages, &service);
-	if (r != OK) return r;
+	if (r != OK) {
+#ifndef MINIX_AMD64_VM_BOOT_FIXTURE
+		if (vmp->vm_slot==INIT_PROC_NR) map_boot_regions_clear(vmp);
+#endif
+		return r;
+	}
 	r = sys_vmctl(vmp->vm_endpoint, VMCTL_BOOTINHIBIT_CLEAR, 0);
 	if (r != OK) return r;
+#ifndef MINIX_AMD64_VM_BOOT_FIXTURE
+	if (vmp->vm_slot==INIT_PROC_NR && (r=pt_verify_boot_regions(vmp))!=OK)
+		return r;
+#endif
 	/* Validate the real kernel root before the initial service can be
 	 * released by RS. The VM-private construction arena is not enough. */
 	pt_assert(&vmp->vm_pt);

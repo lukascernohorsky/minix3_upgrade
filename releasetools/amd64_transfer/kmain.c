@@ -248,6 +248,9 @@ static int init_fork_pending, init_fork_slot=-1, init_fork_pid;
 static int init_mib_pending, init_mib_root_ok, init_mib_child_ok, init_mib_level_ok;
 static endpoint_t init_fork_child=NONE;
 static int init_fork_vfs_ok, init_fork_parent_ok, init_fork_child_ok, init_fork_child_running;
+#ifdef MINIX_AMD64_REAL_INIT_REGIONS_CHECK
+static int init_fork_vm_refused, init_fork_parent_refused;
+#endif
 #endif
 #define POST_SIGBIT(sig) (UINT64_C(1) << (sig))
 static const uint64_t init_required_signals =
@@ -403,10 +406,16 @@ static void check_boot_heap_checkpoint(void)
                                 postroot_reported=1;
                                 direct_print("NATIVE: REAL INIT POSTROOT SIGNALS AND CLOSE OK\n");
                             }
+#ifdef MINIX_AMD64_REAL_INIT_REGIONS_CHECK
+                            if (init_mib_root_ok && init_mib_child_ok && init_mib_level_ok &&
+                                init_fork_vm_refused && init_fork_parent_refused)
+                                stop("NATIVE: REAL INIT REGIONS VERIFIED FORK STILL UNSUPPORTED");
+#else
                             if (init_mib_root_ok && init_mib_child_ok && init_mib_level_ok &&
                                 init_fork_vfs_ok && init_fork_parent_ok &&
                                 init_fork_child_ok && init_fork_child_running)
                                 stop("NATIVE: REAL INIT FORK CHILD RUNNING OK");
+#endif
 #else
                             stop("NATIVE: REAL INIT POSTROOT SIGNALS AND CLOSE OK");
 #endif
@@ -660,6 +669,12 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
             init_fork_child=m->VMF_CHILD_ENDPOINT;
             direct_print("NATIVE: REAL INIT VM FORK REPLY OK\n");
         } else {
+#ifdef MINIX_AMD64_REAL_INIT_REGIONS_CHECK
+            if (m->m_type==ENOTSUP) {
+                init_fork_vm_refused=1;
+                direct_print("NATIVE: REAL INIT VM FORK UNSUPPORTED REPLY\n");
+            }
+#endif
             amd64_test_real_init_error(p,"fork VM reply",VM_FORK,m->m_type);
             init_fork_slot=-1;
         }
@@ -679,7 +694,15 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         if (init_fork_vfs_ok && m->m_type==init_fork_pid) {
             init_fork_parent_ok=1;
             direct_print("NATIVE: REAL INIT FORK PARENT PID REPLY OK\n");
-        } else amd64_test_real_init_error(p,"fork PM reply",PM_FORK,m->m_type);
+        } else {
+#ifdef MINIX_AMD64_REAL_INIT_REGIONS_CHECK
+            if (init_fork_vm_refused && m->m_type==ENOTSUP) {
+                init_fork_parent_refused=1;
+                direct_print("NATIVE: REAL INIT PM FORK UNSUPPORTED REPLY\n");
+            }
+#endif
+            amd64_test_real_init_error(p,"fork PM reply",PM_FORK,m->m_type);
+        }
     }
     if (init_fork_vfs_ok && p->p_endpoint==init_fork_child &&
         m->m_source==PM_PROC_NR && m->m_type==OK) {

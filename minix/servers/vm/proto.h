@@ -178,6 +178,14 @@ int map_unmap_region(struct vmproc *vmp, struct vir_region *vr,
 	vir_bytes offset, vir_bytes len);
 int map_unmap_range(struct vmproc *vmp, vir_bytes, vir_bytes);
 int map_free_proc(struct vmproc *vmp);
+#if defined(__x86_64__) && defined(__LP64__)
+struct vm_pt64_user_page;
+int map_boot_regions_add(struct vmproc *, const struct vm_pt64_user_page *, size_t);
+int map_boot_regions_check(struct vmproc *, const struct vm_pt64_user_page *, size_t);
+void map_boot_regions_clear(struct vmproc *);
+int pt_record_boot_regions(struct vmproc *);
+int pt_verify_boot_regions(struct vmproc *);
+#endif
 int map_proc_copy(struct vmproc *dst, struct vmproc *src);
 int map_proc_copy_range(struct vmproc *dst, struct vmproc *src, struct
 	vir_region *start_src_vr, struct vir_region *end_src_vr);

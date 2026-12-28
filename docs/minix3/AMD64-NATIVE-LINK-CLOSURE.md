@@ -436,3 +436,23 @@ read-only inline startup queries using only the actual caller's declared
 output buffer. MIB's own node and authorization semantics remain in
 force. The test trace contains only operation identifiers, scope flags,
 lengths and statuses, not addresses or data. No fork execution is claimed.
+
+CI #85 verified both real INIT sysctl node creations and securelevel
+read, and delivered its first real fork request from PM to VM. The
+ordinary common fork path then asserted because the native initial
+process had an admitted page-table root but no conventional VM region
+records. It did not create a child.
+
+The next candidate records the actual INIT image's sorted user leaves
+in VM's region AVL, grouping contiguous equal-permission pages while
+retaining individual physical references. The existing boot payload
+owner remains responsible for frames; metadata rollback cannot free
+those frames. The pinned records preserve writable and executable
+permissions separately, do not allow common COW or page faults, and
+are checked against every live kernel mapping before INIT starts.
+Until dynamic root admission and frame lifetime are implemented, a
+fork of the sealed root returns ENOTSUP before changing either slot;
+it is not falsely reported as successful. The isolated regions trial
+requires the real inventory, all previous MIB/root checks and the
+actual VM/PM refusal; the existing full child-execution test remains
+strict and independent. This is a prerequisite, not a native fork.
