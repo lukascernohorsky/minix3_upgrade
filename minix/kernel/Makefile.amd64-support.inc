@@ -17,10 +17,12 @@ AMD64_SUPPORT_SRCS= \
     ${AMD64_SUPPORT_STRING}/memcpy.S ${AMD64_SUPPORT_STRING}/memmove.S \
     ${AMD64_SUPPORT_STRING}/memset.S ${AMD64_SUPPORT_STRING}/strlen.S \
     ${AMD64_SUPPORT_STRING}/strcat.S ${AMD64_SUPPORT_LIBC}/strncmp.S \
-    ${AMD64_SUPPORT_COMMON}/strlcpy.c ${AMD64_SUPPORT_COMMON}/strncpy.c \
+    ${AMD64_SUPPORT_COMMON}/strlcpy.c ${AMD64_SUPPORT_COMMON}/strlcat.c \
+    ${AMD64_SUPPORT_COMMON}/strncpy.c \
     ${AMD64_SUPPORT_LIBMINC}/atoi.c ${AMD64_SUPPORT_LIBSA}/printf.c \
     ${AMD64_SUPPORT_LIBSA}/subr_prf.c ${AMD64_SUPPORT_LIBSYS}/assert.c \
-    ${AMD64_SUPPORT_LIBSYS}/cpuavg.c ${AMD64_SUPPORT_TIMERS}/tmrs_set.c \
+    ${AMD64_SUPPORT_LIBSYS}/cpuavg.c ${AMD64_SUPPORT_LIBSYS}/arch/i386/get_randomness.c \
+    ${AMD64_SUPPORT_TIMERS}/tmrs_set.c \
     ${AMD64_SUPPORT_TIMERS}/tmrs_clr.c ${AMD64_SUPPORT_TIMERS}/tmrs_exp.c
 
 .for source in ${AMD64_SUPPORT_SRCS}
@@ -33,4 +35,5 @@ ${source:T:R}.o: ${source}
 # the real kernel kputc(); assertion failure uses the real kernel panic().
 .include "${AMD64_SUPPORT_LIBMINC}/Makefile.printf.inc"
 CPPFLAGS.strlcpy.c+= -D_LIBC
+CPPFLAGS.strlcat.c+= -D_LIBC
 CFLAGS+= -fno-builtin
