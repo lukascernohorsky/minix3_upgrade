@@ -182,6 +182,51 @@ static uint64_t rs_priv_set, rs_priv_read;
 static int vm_sef_grant, vm_sef_async, pm_scheduled, pm_released;
 #ifdef MINIX_AMD64_REAL_PM_CHECK
 static int pm_identified, sef_reported;
+#ifdef MINIX_AMD64_REAL_PM_SYNC_CHECK
+static int pm_image_verified, pm_sync_end, pm_sync_reply, pm_identity_reported;
+static uint64_t vfs_slots;
+
+void
+amd64_test_real_pm_image(const message *reply, int data_verified)
+{
+    if (!pm_identified || reply->m_source!=SYSTEM || reply->m_type!=OK ||
+        !data_verified)
+        panic("real PM image reply");
+    pm_image_verified=1;
+    direct_print("NATIVE: REAL PM BOOT IMAGE VERIFIED\n");
+}
+
+/* Observe actual messages only after the normal copy to the receiving
+ * service has succeeded. No test-generated IPC or authorization changes. */
+void
+amd64_test_real_pm_vfs_delivery(struct proc *p, const message *m)
+{
+    if (p==proc_addr(VFS_PROC_NR) && m->m_source==PM_PROC_NR &&
+        m->m_type==VFS_PM_INIT) {
+        if (!pm_image_verified || pm_sync_end)
+            panic("unexpected PM VFS initialization order");
+        if (m->VFS_PM_ENDPT==NONE) {
+            if (vfs_slots!=((UINT64_C(1)<<NR_BOOT_MODULES)-1))
+                panic("PM VFS initialization slots incomplete");
+            pm_sync_end=1;
+            direct_print("NATIVE: REAL VFS ALL PM BOOT SLOTS RECEIVED\n");
+        } else {
+            int nr=m->VFS_PM_SLOT;
+            if (nr<0 || nr>=NR_BOOT_MODULES ||
+                m->VFS_PM_ENDPT!=proc_addr(nr)->p_endpoint ||
+                m->VFS_PM_PID<=0 || (vfs_slots&(UINT64_C(1)<<nr)))
+                panic("invalid PM VFS boot slot");
+            vfs_slots|=UINT64_C(1)<<nr;
+        }
+    }
+    if (p==proc_addr(PM_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        pm_sync_end && !pm_sync_reply) {
+        if (m->m_type!=OK) panic("real VFS synchronization reply");
+        pm_sync_reply=1;
+        direct_print("NATIVE: REAL PM VFS SYNCHRONIZATION REPLY DELIVERED\n");
+    }
+}
+#endif
 
 void
 amd64_test_real_pm_identity(struct proc *p, const message *reply)
@@ -341,12 +386,25 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
             sef_reported=1;
             direct_print("NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK\n");
         }
-        if (pm_identified)
+        if (pm_identified) {
+#ifdef MINIX_AMD64_REAL_PM_SYNC_CHECK
+            if (!pm_identity_reported) {
+                pm_identity_reported=1;
+                direct_print("NATIVE: REAL PM SEF STARTUP IDENTITY OK\n");
+            }
+#else
             stop("NATIVE: REAL PM SEF STARTUP IDENTITY OK");
+#endif
+        }
 #else
         stop("NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK");
 #endif
     }
+#endif
+#ifdef MINIX_AMD64_REAL_PM_SYNC_CHECK
+    if (p==proc_addr(PM_PROC_NR) && !completed && pm_sync_reply &&
+        pm_identity_reported)
+        stop("NATIVE: REAL PM VFS BOOT SYNCHRONIZATION OK");
 #endif
     static int admitted, entered_rs, metadata_reported;
     if (p==proc_addr(RS_PROC_NR)) {
