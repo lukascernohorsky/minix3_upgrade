@@ -209,6 +209,7 @@ void arch_init(void);
 void arch_boot_proc(struct boot_image *b, struct proc *p);
 #if defined(__x86_64__) && defined(__LP64__)
 int amd64_kernel_boot_prepare_vm(struct proc *);
+_Noreturn void amd64_boot_enter(void);
 #endif
 void cpu_identify(void);
 /* arch dependent FPU initialization per CPU */

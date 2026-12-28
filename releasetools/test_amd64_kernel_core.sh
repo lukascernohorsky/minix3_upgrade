@@ -17,8 +17,8 @@ compile() {
 }
 # The four pending ABI units remain visible in the unresolved inventory.
 calls=$(sed -n '/^\.if/q; s/^[[:space:]]*\(do_[a-z_]*\)\.c.*/system\/\1/p' minix/kernel/system/Makefile.inc)
-for unit in main table cpulocals interrupt clock arch/x86_64/pc arch/x86_64/process \
-    arch/x86_64/native_platform arch/x86_64/experimental/native_cpu_tables arch/x86_64/boot_copy arch/x86_64/native_vm_lookup arch/x86_64/arch_do_vmctl arch/x86_64/native_cr3 arch/x86_64/boot_vm arch/x86_64/boot_stack arch/x86_64/boot_memory arch/x86_64/boot_memory_publish arch/x86_64/native_pre_entry \
+for unit in main table cpulocals interrupt clock arch/x86_64/pc arch/x86_64/native_clock arch/x86_64/native_context arch/x86_64/process \
+    arch/x86_64/native_platform arch/x86_64/experimental/native_cpu_tables arch/x86_64/experimental/native_user_return arch/x86_64/boot_copy arch/x86_64/native_vm_lookup arch/x86_64/arch_do_vmctl arch/x86_64/native_cr3 arch/x86_64/boot_vm arch/x86_64/boot_stack arch/x86_64/boot_memory arch/x86_64/boot_memory_publish arch/x86_64/native_pre_entry \
     proc system utility usermapped_data profile system/do_sprofile $calls; do
     case "$unit" in
         system/do_trace|system/do_mcontext|system/do_sigsend|system/do_sigreturn)
@@ -72,3 +72,14 @@ cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue "$work/do_exec.o" \
 if "$work/check-old"; then exit 1; else rc=$?; fi
 test "$rc" = 21
 echo "PASS: actual historical SYS_FORK response overlap loses requested inhibit and creates unrequested inhibit"
+compile releasetools/amd64_boot_scheduler.c "$work/scheduler-test.o"
+for unit in tmrs_clr tmrs_exp tmrs_set; do
+    compile "minix/lib/libtimers/$unit.c" "$work/$unit.o"
+done
+cc -no-pie -Wl,--gc-sections "$work/scheduler-test.o" "$work/native_clock.o" \
+    "$work/native_platform.o" "$work/proc.o" "$work/table.o" "$work/cpulocals.o" \
+    "$work/process.o" "$work/system.o" "$work/do_schedctl.o" "$work/do_schedule.o" \
+    "$work/do_privctl.o" "$work/cpuavg.o" "$work/clock.o" "$work/usermapped_data.o" \
+    "$work/tmrs_clr.o" "$work/tmrs_exp.o" "$work/tmrs_set.o" -o "$work/check-scheduler"
+"$work/check-scheduler"
+echo "PASS: actual common SYS_SCHEDCTL/SYS_SCHEDULE/SYS_PRIV_ALLOW, native quantum charges and FIFO rotation (host hardware calibration fixture)"

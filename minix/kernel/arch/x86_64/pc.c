@@ -4,6 +4,7 @@
 #include "kernel/clock.h"
 #include "direct_utils.h"
 #include "hw_intr.h"
+#include "native_boot_vm.h"
 
 #define COM1 0x3f8
 #define MASTER 0x20
@@ -132,3 +133,39 @@ void restart_local_timer(void) { if (clock_registered) hw_intr_unmask(0); }
 
 /* Periodic mode rearms in hardware. irq_handle owns the EOI. */
 void arch_timer_int_handler(void) {}
+
+/* PIT channel 2, mode 0, approximately 50 ms. Preserve the speaker
+ * control byte; do not touch channel 0 or use a guessed CPU frequency.
+ * Bound the poll so absent/broken timer hardware fails closed. */
+int
+amd64_pit_calibrate_tsc(uint64_t *cycles_per_ms)
+{
+    enum { COUNT=(PIT_HZ+10)/20, POLLS=10000000 };
+    if (!cycles_per_ms || clock_registered) return EINVAL;
+    unsigned char saved=read_port(0x61);
+    if (saved==0xff) return ENODEV;
+    write_port(0x61,saved&~3u);
+    write_port(0x43,0xb0);
+    write_port(0x42,COUNT&0xff);
+    write_port(0x42,COUNT>>8);
+    int status=EIO;
+    unsigned i;
+    for (i=0;i<POLLS && (read_port(0x61)&0x20);++i) ;
+    if (i<POLLS) {
+        uint64_t start,end;
+        read_tsc_64(&start);
+        write_port(0x61,(saved&~2u)|1u);
+        for (i=0;i<POLLS && !(read_port(0x61)&0x20);++i)
+            __asm__ volatile("pause");
+        read_tsc_64(&end);
+        if (i<POLLS && end>start && end-start<=UINT64_MAX/PIT_HZ) {
+            uint64_t rate=(end-start)*PIT_HZ/(COUNT*UINT64_C(1000));
+            if (rate>=1000 && rate<=UINT64_C(100000000)) {
+                *cycles_per_ms=rate;
+                status=OK;
+            }
+        }
+    }
+    write_port(0x61,(read_port(0x61)&~3u)|(saved&3u));
+    return status;
+}

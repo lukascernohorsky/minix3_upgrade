@@ -178,6 +178,20 @@ amd64_test_real_rs_rejected(const message *request, int admission)
     direct_print("\n");
 }
 static uint64_t rs_priv_set, rs_priv_read;
+#ifdef MINIX_AMD64_REAL_SEF_CHECK
+static int vm_sef_grant, vm_sef_async, pm_scheduled, pm_released;
+void amd64_test_real_vm_sef_grant(void)
+{
+    vm_sef_grant=1;
+    direct_print("NATIVE: REAL VM RS GRANT COPIED\n");
+}
+void amd64_test_real_vm_sef_async(void)
+{
+    if (!vm_sef_grant) panic("VM SEF response before direct grant");
+    vm_sef_async=1;
+    direct_print("NATIVE: REAL VM SEF INIT ASYNC ACCEPTED\n");
+}
+#endif
 #define RS_PRIV_TARGETS (((UINT64_C(1)<<NR_BOOT_MODULES)-1) & ~((UINT64_C(1)<<VM_PROC_NR)|(UINT64_C(1)<<RS_PROC_NR)))
 #define RS_IDENTIFIED 1U
 #define RS_FILTER_RESET 2U
@@ -229,8 +243,40 @@ amd64_test_real_rs_result(struct proc *p, const message *request,
             panic("unexpected RS diagnostic subtype");
         direct_print("\nNATIVE: REAL RS DIAGNOSTIC REPLY VERIFIED\n");
         break;
+#ifdef MINIX_AMD64_REAL_SEF_CHECK
+    case SYS_SCHEDCTL: {
+        int nr;
+        if (!isokendpt(request->m_lsys_krn_schedctl.endpoint,&nr) ||
+            nr<0 || nr>=NR_BOOT_MODULES ||
+            (proc_addr(nr)->p_rts_flags&RTS_NO_QUANTUM) ||
+            !proc_addr(nr)->p_cpu_time_left)
+            panic("RS scheduling did not set a quantum");
+        if (nr==PM_PROC_NR) {
+            pm_scheduled=1;
+            direct_print("NATIVE: REAL RS PM QUANTUM VERIFIED\n");
+        }
+        break;
+    }
+    case SYS_SETALARM:
+    case SYS_SAFECOPYFROM: case SYS_SAFECOPYTO:
+        break;
+#endif
     case SYS_PRIVCTL: {
         int nr;
+#ifdef MINIX_AMD64_REAL_SEF_CHECK
+        if (request->m_lsys_krn_sys_privctl.request==SYS_PRIV_ALLOW) {
+            if (!isokendpt(request->m_lsys_krn_sys_privctl.endpt,&nr) ||
+                nr<0 || nr>=NR_BOOT_MODULES ||
+                RTS_ISSET(proc_addr(nr),RTS_NO_PRIV))
+                panic("RS privilege release did not clear inhibit");
+            if (nr==PM_PROC_NR) {
+                if (!pm_scheduled) panic("PM released without scheduler");
+                pm_released=1;
+                direct_print("NATIVE: REAL RS PM PRIVILEGE RELEASE VERIFIED\n");
+            }
+            break;
+        }
+#endif
         if (request->m_lsys_krn_sys_privctl.request!=SYS_PRIV_SET_SYS ||
             !isokendpt(request->m_lsys_krn_sys_privctl.endpt,&nr) ||
             nr<0 || nr>=NR_BOOT_MODULES ||
@@ -269,6 +315,10 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
 {
     static int entered;
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
+#ifdef MINIX_AMD64_REAL_SEF_CHECK
+    if (completed && vm_sef_grant && vm_sef_async && pm_scheduled && pm_released)
+        stop("NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK");
+#endif
     static int admitted, entered_rs, metadata_reported;
     if (p==proc_addr(RS_PROC_NR)) {
         if (!admitted) panic("real RS ran before admission");
@@ -280,8 +330,17 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
             metadata_reported=1;
             direct_print("NATIVE: REAL RS BOOT METADATA RETURNED TO USER\n");
         }
-        if (!completed && rs_priv_set==RS_PRIV_TARGETS && rs_priv_read==RS_PRIV_TARGETS)
+        if (!completed && rs_priv_set==RS_PRIV_TARGETS && rs_priv_read==RS_PRIV_TARGETS) {
+#ifdef MINIX_AMD64_REAL_SEF_CHECK
+            static int reported;
+            if (!reported) {
+                reported=1;
+                direct_print("NATIVE: REAL RS ALL BOOT PRIVILEGES RETURNED\n");
+            }
+#else
             stop("NATIVE: REAL RS ALL BOOT PRIVILEGES RETURNED");
+#endif
+        }
         return;
     }
 #endif
@@ -362,6 +421,12 @@ void amd64_test_vm_ready(void)
     /* Arm IRQ0 before the first IRET enables interrupts. */
     vm_initial_sp=p->p_reg.sp;
     system_init();
+    cpu_identify();
+    machine.processors_count=1;
+    machine.bsp_id=0;
+    machine.apic_enabled=0;
+    cycles_accounting_init();
+    fpu_init();
     if (boot_cpu_init_timer(system_hz)) panic("PIT startup");
     get_cpulocal_var(proc_ptr)=p;
     if (amd64_kernel_boot_switch_vm(1)!=OK || root()!=p->p_seg.p_cr3 ||
@@ -400,8 +465,6 @@ int atoi(const char *s)
 }
 
 /* Unavailable platform paths must not produce successful replies. */
-void get_cpu_ticks(unsigned int cpu, uint64_t ticks[MINIX_CPUSTATES])
-{ panic("unexpected CPU accounting request"); }
 int arch_phys_map(int i, phys_bytes *a, phys_bytes *n, int *flags)
 { return ENOTSUP; }
 int arch_phys_map_reply(int i, vir_bytes a) { return ENOTSUP; }

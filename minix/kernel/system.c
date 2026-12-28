@@ -190,6 +190,12 @@ void system_init(void)
   }
 
 #ifdef MINIX_AMD64_VM_BOOT_TEST
+  map(SYS_SCHEDCTL, do_schedctl);
+  map(SYS_SCHEDULE, do_schedule);
+  map(SYS_SETALARM, do_setalarm);
+  map(SYS_SAFECOPYFROM, do_safecopy_from);
+  map(SYS_SAFECOPYTO, do_safecopy_to);
+  map(SYS_VIRCOPY, do_copy);
   map(SYS_DIAGCTL, do_diagctl);
   map(SYS_TIMES, do_times);
   map(SYS_PRIVCTL, do_privctl);

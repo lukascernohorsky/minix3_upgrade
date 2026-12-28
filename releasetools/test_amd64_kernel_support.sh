@@ -87,7 +87,7 @@ imports "$work/linked.rel" > "$work/after"
 comm -13 "$work/before" "$work/after" > "$work/added"
 test ! -s "$work/added"
 comm -23 "$work/before" "$work/after" > "$work/removed"
-printf '%s\n' __assert13 atoi cpuavg_init memchr memcmp memcpy memmove memset printf strcat strlcpy strlen strncmp strncpy tmrs_clrtimer tmrs_exptimers tmrs_settimer vprintf | sort > "$work/expected-removed"
+printf '%s\n' __assert13 atoi cpuavg_increment cpuavg_init memchr memcmp memcpy memmove memset printf strcat strlcpy strlen strncmp strncpy tmrs_clrtimer tmrs_exptimers tmrs_settimer vprintf | sort > "$work/expected-removed"
 cmp "$work/expected-removed" "$work/removed"
 printf 'PASS: actual kernel relocatable support archive resolves %s of %s unresolved imports; %s remain\n' \
     "$(wc -l < "$work/removed")" "$(wc -l < "$work/before")" "$(wc -l < "$work/after")"

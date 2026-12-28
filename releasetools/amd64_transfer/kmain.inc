@@ -6,6 +6,7 @@ for file in minix/kernel/main.c \
     minix/kernel/cpulocals.c \
     minix/kernel/system.c \
     minix/kernel/system/do_copy.c minix/kernel/system/do_safecopy.c \
+    minix/kernel/system/do_schedctl.c minix/kernel/system/do_schedule.c minix/kernel/system/do_setalarm.c \
     minix/kernel/system/do_getinfo.c \
     minix/kernel/system/do_diagctl.c \
     minix/kernel/system/do_statectl.c minix/kernel/system/do_setgrant.c \
@@ -16,11 +17,11 @@ for file in minix/kernel/main.c \
     "$arch"/native_platform.c \
     "$arch"/native_kcall.S \
     minix/kernel/clock.c \
-    minix/kernel/system/do_vtimer.c minix/kernel/system/do_times.c minix/lib/libtimers/tmrs_exp.c minix/lib/libtimers/tmrs_clr.c \
+    minix/kernel/system/do_vtimer.c minix/kernel/system/do_times.c minix/lib/libtimers/tmrs_exp.c minix/lib/libtimers/tmrs_clr.c minix/lib/libtimers/tmrs_set.c \
     minix/kernel/usermapped_data.c \
     minix/kernel/interrupt.c \
     "$arch"/native_entry.S \
-    "$arch"/pc.c \
+    "$arch"/pc.c "$arch"/native_clock.c "$arch"/native_context.c minix/lib/libsys/cpuavg.c \
     "$arch"/process.c \
     "$arch"/native_vm_lookup.c \
     "$arch"/native_cr3.c \
@@ -36,7 +37,7 @@ for file in minix/kernel/main.c \
     "$vm"/arch/x86_64/pt64_vm_range.c \
     "$vm"/arch/x86_64/pt64_vm_arena.c \
     "$vm"/arch/x86_64/pt64_vm_boot_image.c \
-    minix/lib/libexec/exec_elf.c "$src/string.c" "$src/kmain.c" "$src/gates.S"; do
+    minix/lib/libexec/exec_elf.c common/lib/libc/arch/x86_64/string/memmove.S "$src/string.c" "$src/kmain.c" "$src/gates.S"; do
     compile -I"$vm" -I"$vm/arch/x86_64" -Ilib/libc/include -ffunction-sections -fdata-sections \
         -mcmodel=kernel -fno-pie -Wformat -Wformat-security -DMINIX_AMD64_VM_BOOT_TEST ${real_vm_entry_define:-} "$file" -o "$out/native/${file##*/}.o"
 done

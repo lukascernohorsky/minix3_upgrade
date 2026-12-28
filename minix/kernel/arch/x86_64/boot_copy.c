@@ -1,8 +1,11 @@
-/* Serialized VM and RS bootstrap. Root and leaf ownership are pinned from
+/* Serialized native boot-service dispatcher. Root and leaf ownership are pinned from
  * admission until the bootstrap dispatcher is retired. No demand paging. */
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
 #include "native_cpu_tables.h"
+#include "native_user_return.h"
+#include "kernel/clock.h"
+#include "hw_intr.h"
 #include "native_handoff.h"
 #include "bootstrap_paging.h"
 #include <string.h>
@@ -13,14 +16,13 @@ static int
 switch_user(struct proc *p, int enter)
 {
     if (p==proc_addr(VM_PROC_NR)) return amd64_kernel_boot_switch_vm(enter);
-    if (p==proc_addr(RS_PROC_NR)) return amd64_boot_switch_service(p,enter);
-    return EINVAL;
+    return amd64_boot_switch_service(p,enter);
 }
 
 static int
 check_range(struct proc *p, vir_bytes va, size_t n, int write)
 {
-    if (!p || (p!=proc_addr(VM_PROC_NR) && p!=proc_addr(RS_PROC_NR)) ||
+    if (!amd64_boot_copy_ready(p) ||
         !amd64_boot_kernel_active() ||
         !va || va>=kinfo.user_end || n>kinfo.user_end-va)
         return EFAULT;
@@ -47,12 +49,11 @@ copy_vm(struct proc *p, vir_bytes va, void *kernel, size_t n, int write)
     uint64_t cr4;
     __asm__ volatile("mov %%cr4,%0":"=r"(cr4));
     if (cr4&(UINT64_C(1)<<21)) return ENOTSUP; /* no SMAP override */
-    int peer=p!=get_cpulocal_var(proc_ptr);
-    if ((peer ? amd64_boot_switch_peer(p,1) : switch_user(p,1))!=OK)
+    if (amd64_boot_switch_copy(p,1)!=OK)
         return EFAULT;
     if (write) memcpy((void *)va,kernel,n);
     else memcpy(kernel,(void *)va,n);
-    if ((peer ? amd64_boot_switch_peer(p,0) : switch_user(p,0))!=OK)
+    if (amd64_boot_switch_copy(p,0)!=OK)
         panic("VM copy root restore");
     return OK;
 }
@@ -70,13 +71,19 @@ copy_msg_to_user(message *src, message *dst)
 }
 
 static vir_bytes boot_rs_priv_input;
-static vir_bytes boot_rs_diag_input;
-static size_t boot_rs_diag_length;
+static vir_bytes boot_diag_input;
+static size_t boot_diag_length;
 /* Serialized call scopes. The existing IPC and safecopy handlers remain
  * authoritative for flags, endpoint generation, masks, and grant rights. */
-static int boot_ipc_op, boot_vm_grant;
+static int boot_ipc_op;
+static struct proc *grant_owner;
+static vir_bytes grant_entry;
+static size_t grant_bytes;
+static int grant_access;
+#define BOOT_COPY_MAX (1024u*1024u)
 static vir_bytes boot_senda_table;
 static size_t boot_senda_count;
+static vir_bytes boot_ipc_msg;
 
 static int
 entry_in_table(vir_bytes address, size_t bytes, vir_bytes base,
@@ -102,7 +109,18 @@ async_entry(struct proc *owner, vir_bytes address, size_t n)
 }
 
 static int
-preflight_senda(struct proc *p, struct proc *peer, vir_bytes table, size_t count)
+boot_ipc_target_ready(struct proc *p)
+{
+    /* A sender may queue to an admitted boot service after RS has
+     * allocated privileges but before RS releases NO_PRIV. No copy or
+     * execution in that root is authorized until the independent flag
+     * clears. This is needed for PM's early VFS synchronization. */
+    return amd64_boot_root_ready(p) && priv(p) &&
+        priv(p)->s_proc_nr==p->p_nr;
+}
+
+static int
+preflight_senda(struct proc *p, vir_bytes table, size_t count)
 {
     if (count>16*(NR_TASKS+NR_PROCS)) return EDOM;
     if (!count) return OK;
@@ -111,42 +129,68 @@ preflight_senda(struct proc *p, struct proc *peer, vir_bytes table, size_t count
         asynmsg_t entry;
         if (copy_vm(p,table+i*sizeof(entry),&entry,sizeof(entry),0)!=OK)
             return EFAULT;
-        if (entry.flags && !(entry.flags&AMF_DONE) &&
-            entry.dst!=peer->p_endpoint) return ENOTSUP;
+        if (entry.flags && !(entry.flags&AMF_DONE)) {
+            struct proc *target=entry.dst==SELF ? p : endpoint_lookup(entry.dst);
+            /* Invalid and kernel endpoints receive their usual common
+             * per-entry error. Do not queue to an unadmitted live slot. */
+            if (target && !iskernelp(target) && !boot_ipc_target_ready(target))
+                return ENOTSUP;
+        }
     }
     return OK;
 }
 
+
+/* The common IPC filter may inspect just m_type before the message is
+ * admitted. Authorize the exact field in the current synchronous buffer
+ * or registered async entry; never silently fail that security check. */
+static int
+ipc_type_field(struct proc *owner, vir_bytes address, size_t bytes)
+{
+    if (bytes!=sizeof(((message *)0)->m_type)) return 0;
+    const size_t field=offsetof(message,m_type);
+    if (owner==get_cpulocal_var(proc_ptr) && boot_ipc_msg &&
+        (boot_ipc_op==SEND || boot_ipc_op==SENDREC || boot_ipc_op==SENDNB) &&
+        address>=boot_ipc_msg && address-boot_ipc_msg==field) return 1;
+    const size_t offset=offsetof(asynmsg_t,msg)+field;
+    return address>=offset && async_entry(owner,address-offset,sizeof(asynmsg_t));
+}
 
 int
 data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
     endpoint_t to, vir_bytes dst, size_t n)
 {
     struct proc *p=get_cpulocal_var(proc_ptr);
-    if (!p || p!=caller || (p!=proc_addr(VM_PROC_NR) && p!=proc_addr(RS_PROC_NR))) return EFAULT;
-    struct proc *peer=p==proc_addr(VM_PROC_NR) ? proc_addr(RS_PROC_NR) :
-        proc_addr(VM_PROC_NR);
+    if (p!=caller || !amd64_boot_copy_ready(p)) return EFAULT;
     if (from==KERNEL && to==p->p_endpoint)
         return copy_vm(p,dst,(void *)src,n,1);
-    /* Common pending asynchronous delivery can update the blocked peer's
-     * registered entry, but cannot address any other peer memory. */
-    if (from==KERNEL && to==peer->p_endpoint && async_entry(peer,dst,n))
-        return copy_vm(peer,dst,(void *)src,n,1);
-    if (to==KERNEL && from==peer->p_endpoint &&
-        (async_entry(peer,src,n) ||
-         (boot_vm_grant && p==proc_addr(VM_PROC_NR) && priv(peer) &&
-          priv(peer)->s_grant_endpoint==peer->p_endpoint &&
-          priv(peer)->s_grant_entries>0 &&
-          entry_in_table(src,n,priv(peer)->s_grant_table,
-             (size_t)priv(peer)->s_grant_entries,sizeof(cp_grant_t)))))
-        return copy_vm(peer,src,(void *)dst,n,0);
-    if (to==KERNEL && from==p->p_endpoint &&
-        (p==proc_addr(VM_PROC_NR) || async_entry(p,src,n) ||
-         (p==proc_addr(RS_PROC_NR) && boot_rs_priv_input &&
-          src==boot_rs_priv_input && n==sizeof(struct priv)) ||
-         (p==proc_addr(RS_PROC_NR) && boot_rs_diag_input &&
-          src==boot_rs_diag_input && n==boot_rs_diag_length)))
-        return copy_vm(p,src,(void *)dst,n,0);
+
+    /* Common pending asynchronous delivery can update a blocked boot
+     * service's registered entry, but not any other peer memory. */
+    if (from==KERNEL) {
+        struct proc *target=endpoint_lookup(to);
+        if (amd64_boot_copy_ready(target) && async_entry(target,dst,n))
+            return copy_vm(target,dst,(void *)src,n,1);
+    }
+    if (to==KERNEL) {
+        struct proc *owner=endpoint_lookup(from);
+        if (!amd64_boot_copy_ready(owner)) return EFAULT;
+        if (async_entry(owner,src,n) || ipc_type_field(owner,src,n))
+            return copy_vm(owner,src,(void *)dst,n,0);
+        if (owner==p &&
+            (p==proc_addr(VM_PROC_NR) ||
+             (p==proc_addr(RS_PROC_NR) && boot_rs_priv_input &&
+              src==boot_rs_priv_input && n==sizeof(struct priv)) ||
+             (boot_diag_input && src==boot_diag_input && n==boot_diag_length)))
+            return copy_vm(p,src,(void *)dst,n,0);
+        if (grant_owner && owner==grant_owner && src==grant_entry &&
+            n==sizeof(cp_grant_t) &&
+            priv(owner)->s_grant_endpoint==owner->p_endpoint &&
+            priv(owner)->s_grant_entries>0 &&
+            entry_in_table(src,n,priv(owner)->s_grant_table,
+                (size_t)priv(owner)->s_grant_entries,sizeof(cp_grant_t)))
+            return copy_vm(owner,src,(void *)dst,n,0);
+    }
     return EFAULT;
 }
 
@@ -161,22 +205,64 @@ deliver_boot_message(struct proc *p)
     return OK;
 }
 
-/* Only the two privileged boot endpoints may run. Both share the same
- * supervisor mappings and TSS stack. A blocking call must save the full
- * frame before another trap can overwrite that stack. */
+/* Common ready queues, including their priority preemption and tail
+ * rotation on quantum expiration. Only pinned boot roots may return to
+ * CPL3. A saved frame lives in each process, never on a shared trap stack. */
 struct stackframe_s *
 amd64_boot_resume(void)
 {
-    struct proc *p=amd64_boot_pick();
-    if (!p || (p!=proc_addr(VM_PROC_NR) && p!=proc_addr(RS_PROC_NR)) ||
-        !proc_is_runnable(p) || !priv(p) || !amd64_boot_kernel_active())
-        panic("no eligible boot peer");
-    get_cpulocal_var(proc_ptr)=p;
-    if (deliver_boot_message(p)!=OK) panic("boot IPC delivery");
-    if (p->p_reg.cs!=AMD64_NATIVE_UCODE || p->p_reg.ss!=AMD64_NATIVE_UDATA ||
-        !p->p_reg.pc || !p->p_reg.sp || p->p_reg.pc>=kinfo.user_end ||
-        p->p_reg.sp>=kinfo.user_end || (p->p_reg.psw&0x37000))
-        panic("bad boot peer frame");
+    struct proc *current=get_cpulocal_var(proc_ptr);
+    struct proc *p;
+    if (!amd64_boot_kernel_active()) panic("native scheduler outside kernel root");
+    if (current && amd64_boot_copy_ready(current) &&
+        proc_is_runnable(current) && !current->p_cpu_time_left &&
+        (priv(current)->s_flags&PREEMPTIBLE))
+        RTS_SET(current,RTS_PREEMPTED);
+    if (current && proc_is_preempted(current)) {
+        amd64_boot_requeue_preempted(current);
+        current=NULL;
+    }
+    if (current && amd64_boot_copy_ready(current) &&
+        proc_is_runnable(current) && !current->p_cpu_time_left)
+        proc_no_time(current);
+
+    for (;;) {
+        /* Respect the current non-preempted runnable process, like the
+         * common switch_to_user(). Otherwise select the real ready queue. */
+        if (current && amd64_boot_copy_ready(current) &&
+            proc_is_runnable(current) && current->p_cpu_time_left &&
+            !(current->p_misc_flags&MF_DELIVERMSG))
+            p=current;
+        else p=amd64_boot_pick();
+        current=NULL;
+        if (!p) {
+            /* Interrupts are enabled only in the kernel-root idle window.
+             * The IRQ entry returns to this loop, not to an idle user root. */
+            struct proc *idle=get_cpulocal_var_ptr(idle_proc);
+            get_cpulocal_var(proc_ptr)=idle;
+            get_cpulocal_var(bill_ptr)=idle;
+            context_stop(proc_addr(KERNEL));
+            __asm__ volatile("sti; hlt; cli":::"memory");
+            context_stop(idle);
+            continue;
+        }
+        if (!proc_is_runnable(p) || !amd64_boot_copy_ready(p))
+            panic("unadmitted process on native ready queue");
+        get_cpulocal_var(proc_ptr)=p;
+        if (p->p_misc_flags&(MF_KCALL_RESUME|MF_SC_DEFER|MF_SC_TRACE|MF_SC_ACTIVE))
+            panic("native deferred kernel or trace context not qualified");
+        if (deliver_boot_message(p)!=OK) panic("boot IPC delivery");
+        if (!p->p_cpu_time_left) proc_no_time(p);
+        if (!proc_is_runnable(p)) {
+            amd64_boot_requeue_preempted(p);
+            continue;
+        }
+        break;
+    }
+    if (!p->p_cpu_time_left ||
+        minix_amd64_user_return_shape(p,&p->p_reg,p->p_endpoint)!=AMD64_USER_RETURN_OK ||
+        p->p_reg.pc>=kinfo.user_end || p->p_reg.sp>=kinfo.user_end)
+        panic("bad boot service frame");
     phys_bytes pa;
     uint64_t leaf;
     if (vm_lookup(p,p->p_reg.pc,&pa,&leaf)!=OK ||
@@ -184,9 +270,47 @@ amd64_boot_resume(void)
         vm_lookup(p,p->p_reg.sp,&pa,&leaf)!=OK ||
         !(leaf&AMD64_BOOTSTRAP_PTE_NX) || !(leaf&AMD64_BOOTSTRAP_PTE_WRITE))
         panic("invalid boot resume mapping");
-    p->p_reg.psw|=(reg_t)0x200;
-    if (switch_user(p,1)!=OK) panic("boot peer switch");
+    p->p_misc_flags&=~MF_CONTEXT_SET;
+    amd64_native_restore_context(p);
+    context_stop(proc_addr(KERNEL));
+    if (switch_user(p,1)!=OK) panic("boot service switch");
     return &p->p_reg;
+}
+
+/* Return from a CPL3 trap to the pinned supervisor root before walking
+ * any user tables; hardware/privilege state is never inferred from CR3. */
+static struct proc *
+capture_user(struct stackframe_s *f)
+{
+    struct proc *p=get_cpulocal_var(proc_ptr);
+    if (!f || !amd64_boot_copy_ready(p) || !proc_is_runnable(p) ||
+        f->cs!=AMD64_NATIVE_UCODE || f->ss!=AMD64_NATIVE_UDATA ||
+        (f->psw&0x37200)!=0x200 || !f->pc || !f->sp ||
+        f->pc>=kinfo.user_end || f->sp>=kinfo.user_end ||
+        switch_user(p,0)!=OK)
+        panic("invalid boot user trap frame");
+    context_stop(p);
+    amd64_native_save_context(p);
+    p->p_reg=*f;
+    return p;
+}
+
+struct stackframe_s *
+amd64_boot_dispatch_irq0(struct stackframe_s *f)
+{
+    if (!f) panic("missing native IRQ0 frame");
+    if (f->cs==AMD64_NATIVE_KCODE) {
+        /* IF can be set in the kernel only while the bootstrap is idle. */
+        if (get_cpulocal_var(proc_ptr)!=get_cpulocal_var_ptr(idle_proc) ||
+            !amd64_boot_kernel_active()) panic("unexpected kernel IRQ0");
+        context_stop_idle();
+        irq_handle(0);
+        context_stop(proc_addr(KERNEL));
+        return f;
+    }
+    capture_user(f);
+    irq_handle(0);
+    return amd64_boot_resume();
 }
 
 static struct proc *
@@ -197,7 +321,7 @@ boot_rs_target(struct proc *caller, endpoint_t endpoint)
     if (!isokendpt(endpoint,&nr) || nr<0 || nr>=NR_BOOT_MODULES)
         return NULL;
     struct proc *target=proc_addr(nr);
-    if (!target->p_seg.p_cr3 || RTS_ISSET(target,RTS_BOOTINHIBIT|RTS_VMINHIBIT))
+    if (!amd64_boot_root_ready(target))
         return NULL;
     return target;
 }
@@ -205,6 +329,8 @@ boot_rs_target(struct proc *caller, endpoint_t endpoint)
 /* Only the ordinary fresh-start operations already needed by production
  * RS. The common dispatch checks the caller's kernel-call privilege mask.
  * No general process memory access or grant consumption is enabled here. */
+static int preflight_grant(struct proc *, const message *);
+
 static int
 boot_rs_request_allowed(struct proc *p, const message *m)
 {
@@ -231,11 +357,47 @@ boot_rs_request_allowed(struct proc *p, const message *m)
             return m->m_lsys_krn_sys_getinfo.val_len>0 ? OK : EINVAL;
         default: return ENOTSUP;
         }
+    case SYS_SETALARM:
+        return OK;
     case SYS_TIMES:
         return (m->m_lsys_krn_sys_times.endpt==SELF ||
                 m->m_lsys_krn_sys_times.endpt==NONE) ? OK : ENOTSUP;
+    case SYS_SCHEDCTL: {
+        struct proc *target=boot_rs_target(p,m->m_lsys_krn_schedctl.endpoint);
+        if (!(priv(p)->s_flags&ROOT_SYS_PROC) || !target ||
+            target==p || target==proc_addr(VM_PROC_NR) ||
+            target==proc_addr(INIT_PROC_NR) || !priv(target) ||
+            priv(target)->s_proc_nr!=target->p_nr ||
+            !(priv(target)->s_flags&SYS_PROC) ||
+            !RTS_ISSET(target,RTS_NO_PRIV|RTS_NO_QUANTUM) ||
+            m->m_lsys_krn_schedctl.flags!=SCHEDCTL_FLAG_KERNEL ||
+            m->m_lsys_krn_schedctl.priority<TASK_Q ||
+            m->m_lsys_krn_schedctl.priority>=NR_SCHED_QUEUES ||
+            m->m_lsys_krn_schedctl.quantum<=0 ||
+            (m->m_lsys_krn_schedctl.cpu!=0 && m->m_lsys_krn_schedctl.cpu!=-1))
+            return EPERM;
+        return OK;
+    }
     case SYS_PRIVCTL: {
         struct proc *target=boot_rs_target(p,m->m_lsys_krn_sys_privctl.endpt);
+        if (m->m_lsys_krn_sys_privctl.request==SYS_PRIV_ALLOW) {
+            if (!(priv(p)->s_flags&ROOT_SYS_PROC) || !target ||
+                target==p || target==proc_addr(VM_PROC_NR) ||
+                !priv(target) || priv(target)->s_proc_nr!=target->p_nr ||
+                !RTS_ISSET(target,RTS_NO_PRIV) ||
+                m->m_lsys_krn_sys_privctl.arg_ptr)
+                return EPERM;
+            if (target==proc_addr(INIT_PROC_NR)) {
+                if ((priv(target)->s_flags&SYS_PROC) ||
+                    (!RTS_ISSET(target,RTS_NO_QUANTUM) &&
+                     (!target->p_cpu_time_left ||
+                      target->p_scheduler!=proc_addr(SCHED_PROC_NR) ||
+                      target->p_cpu!=0))) return EPERM;
+            } else if (!(priv(target)->s_flags&SYS_PROC) ||
+                RTS_ISSET(target,RTS_NO_QUANTUM) || !target->p_cpu_time_left ||
+                target->p_scheduler || target->p_cpu!=0) return EPERM;
+            return OK;
+        }
         struct priv requested;
         vir_bytes address=m->m_lsys_krn_sys_privctl.arg_ptr;
         if (!(priv(p)->s_flags&ROOT_SYS_PROC) || !target ||
@@ -261,8 +423,8 @@ boot_rs_request_allowed(struct proc *p, const message *m)
             length>DIAG_BUFSIZE ||
             check_range(p,address,(size_t)length,0)!=OK)
             return EINVAL;
-        boot_rs_diag_input=address;
-        boot_rs_diag_length=(size_t)length;
+        boot_diag_input=address;
+        boot_diag_length=(size_t)length;
         return OK;
     }
     case SYS_STATECTL:
@@ -275,107 +437,266 @@ boot_rs_request_allowed(struct proc *p, const message *m)
         return check_range(p,m->m_lsys_krn_sys_setgrant.addr,
             (size_t)count*sizeof(cp_grant_t),0);
     }
+    case SYS_SAFECOPYFROM: case SYS_SAFECOPYTO:
+        return preflight_grant(p,m);
     default: return ENOTSUP;
     }
+}
+
+/* Scope a common safecopy call to one registered direct grant. The
+ * common verifier still enforces sequence, grantee, offset, length and
+ * rights. Indirect/magic and soft-fault paths need the general VM path,
+ * so refuse them explicitly rather than weakening verification. */
+static int
+preflight_grant(struct proc *p, const message *m)
+{
+    struct proc *owner=endpoint_lookup(m->m_lsys_kern_safecopy.from_to);
+    cp_grant_id_t id=m->m_lsys_kern_safecopy.gid;
+    size_t bytes=m->m_lsys_kern_safecopy.bytes;
+    if (!(priv(p)->s_flags&SYS_PROC) || owner==p ||
+        !amd64_boot_copy_ready(owner) || !GRANT_VALID(id)) return EPERM;
+    if (bytes>BOOT_COPY_MAX) return E2BIG;
+    struct priv *sp=priv(owner);
+    unsigned idx=GRANT_IDX(id);
+    if (sp->s_grant_endpoint!=owner->p_endpoint || sp->s_grant_entries<=0 ||
+        sp->s_grant_entries>GRANT_MAX_IDX || idx>=(unsigned)sp->s_grant_entries ||
+        !sp->s_grant_table || idx>(UINTPTR_MAX-sp->s_grant_table)/sizeof(cp_grant_t))
+        return EPERM;
+    vir_bytes address=sp->s_grant_table+idx*sizeof(cp_grant_t);
+    cp_grant_t entry;
+    if (copy_vm(owner,address,&entry,sizeof(entry),0)!=OK) return EPERM;
+    if (!(entry.cp_flags&CPF_DIRECT) ||
+        (entry.cp_flags&(CPF_INDIRECT|CPF_MAGIC|CPF_TRY))) return ENOTSUP;
+    grant_owner=owner;
+    grant_entry=address;
+    grant_bytes=bytes;
+    grant_access=m->m_type==SYS_SAFECOPYFROM ? CPF_READ : CPF_WRITE;
+    return OK;
+}
+
+/* Until the whole native call table is qualified, return explicit errors
+ * for unsupported service calls. The common dispatch still performs all
+ * per-service call-mask, endpoint and grant checks on admitted calls. */
+static int
+boot_service_request_allowed(struct proc *p, const message *m)
+{
+    switch (m->m_type) {
+    case SYS_GETINFO:
+        switch (m->m_lsys_krn_sys_getinfo.request) {
+        case GET_WHOAMI: case GET_HZ: case GET_IMAGE: case GET_MONPARAMS:
+        case GET_MACHINE: case GET_KINFO: case GET_PROC: case GET_CPUINFO:
+        case GET_NCPUONLINE: case GET_LOADINFO: case GET_PROC_SNAPSHOT:
+            return (priv(p)->s_flags&SYS_PROC) ? OK : EPERM;
+        case GET_PRIV: {
+            struct proc *q=m->m_lsys_krn_sys_getinfo.val_len2_e==SELF ?
+                p : endpoint_lookup(m->m_lsys_krn_sys_getinfo.val_len2_e);
+            return (priv(p)->s_flags&SYS_PROC) && q && priv(q) ?
+                OK : EPERM;
+        }
+        case GET_CPUTICKS:
+            return (priv(p)->s_flags&SYS_PROC) &&
+                m->m_lsys_krn_sys_getinfo.val_len2_e==0 ? OK : EINVAL;
+        default: return ENOTSUP;
+        }
+    case SYS_TIMES: case SYS_SETALARM:
+        return OK;
+    case SYS_SCHEDCTL: {
+        struct proc *target=endpoint_lookup(m->m_lsys_krn_schedctl.endpoint);
+        /* PM requests scheduling through SCHED, which claims INIT first. */
+        if (p!=proc_addr(SCHED_PROC_NR) || target!=proc_addr(INIT_PROC_NR) ||
+            !boot_ipc_target_ready(target) || (priv(target)->s_flags&SYS_PROC) ||
+            !RTS_ISSET(target,RTS_NO_QUANTUM) || target->p_scheduler ||
+            m->m_lsys_krn_schedctl.flags!=0)
+            return EPERM;
+        return OK;
+    }
+    case SYS_SCHEDULE: {
+        struct proc *target=endpoint_lookup(m->m_lsys_krn_schedule.endpoint);
+        if (p!=proc_addr(SCHED_PROC_NR) || target!=proc_addr(INIT_PROC_NR) ||
+            !boot_ipc_target_ready(target) || target->p_scheduler!=p ||
+            (priv(target)->s_flags&SYS_PROC) ||
+            m->m_lsys_krn_schedule.priority < -1 ||
+            m->m_lsys_krn_schedule.priority >= NR_SCHED_QUEUES ||
+            (m->m_lsys_krn_schedule.quantum<=0 &&
+             m->m_lsys_krn_schedule.quantum!=-1) ||
+            (RTS_ISSET(target,RTS_NO_QUANTUM) &&
+             m->m_lsys_krn_schedule.quantum<=0) ||
+            (m->m_lsys_krn_schedule.cpu!=0 && m->m_lsys_krn_schedule.cpu!=-1))
+            return EPERM;
+        return OK;
+    }
+    case SYS_STATECTL:
+        return m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_FILTERS &&
+            !m->m_lsys_krn_sys_statectl.address &&
+            !m->m_lsys_krn_sys_statectl.length ? OK : ENOTSUP;
+    case SYS_SETGRANT: {
+        int count=m->m_lsys_krn_sys_setgrant.size;
+        if (count<=0 || count>GRANT_MAX_IDX) return EINVAL;
+        return check_range(p,m->m_lsys_krn_sys_setgrant.addr,
+            (size_t)count*sizeof(cp_grant_t),0);
+    }
+    case SYS_DIAGCTL: {
+        int length=m->m_lsys_krn_sys_diagctl.len;
+        vir_bytes address=m->m_lsys_krn_sys_diagctl.buf;
+        if (m->m_lsys_krn_sys_diagctl.code!=DIAGCTL_CODE_DIAG ||
+            !(priv(p)->s_flags&SYS_PROC) || length<1 || length>DIAG_BUFSIZE ||
+            check_range(p,address,(size_t)length,0)!=OK)
+            return EINVAL;
+        boot_diag_input=address;
+        boot_diag_length=(size_t)length;
+        return OK;
+    }
+    case SYS_SAFECOPYFROM: case SYS_SAFECOPYTO:
+        return preflight_grant(p,m);
+    case SYS_VIRCOPY:
+        if ((m->m_lsys_krn_sys_copy.src_endpt==SELF ||
+             m->m_lsys_krn_sys_copy.src_endpt==p->p_endpoint) &&
+            (m->m_lsys_krn_sys_copy.dst_endpt==SELF ||
+             m->m_lsys_krn_sys_copy.dst_endpt==p->p_endpoint) &&
+            !m->m_lsys_krn_sys_copy.flags) return OK;
+        return ENOTSUP;
+    default: return ENOTSUP;
+    }
+}
+
+static int
+boot_sync_admission(struct proc *p, reg_t op, reg_t endpoint, vir_bytes address)
+{
+    if (endpoint!=(reg_t)(endpoint_t)endpoint &&
+        endpoint!=(uint32_t)(endpoint_t)endpoint) return EINVAL;
+    endpoint_t ep=(endpoint_t)endpoint;
+    if (ep==ANY) {
+        if (op!=RECEIVE) return EINVAL;
+    } else {
+        struct proc *target=endpoint_lookup(ep);
+        if (!target) return EDEADSRCDST;
+        if (iskernelp(target)) {
+            /* Only notifications from kernel pseudo-tasks are reachable;
+             * the actual kernel calls use the native interrupt gate. */
+            if (op!=RECEIVE) return ENOTSUP;
+        } else if (!boot_ipc_target_ready(target)) return ENOTSUP;
+    }
+    if (op==NOTIFY) return OK;
+    return check_range(p,address,sizeof(message),op==RECEIVE || op==SENDREC);
 }
 
 struct stackframe_s *
 amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
 {
-    struct proc *p=get_cpulocal_var(proc_ptr);
+    struct proc *p=capture_user(f);
     struct proc *vm=proc_addr(VM_PROC_NR), *rs=proc_addr(RS_PROC_NR);
-    if ((p!=vm && p!=rs) || f->cs!=AMD64_NATIVE_UCODE ||
-        f->ss!=AMD64_NATIVE_UDATA || (f->psw&0x37200)!=0x200 ||
-        f->pc>=kinfo.user_end || f->sp>=kinfo.user_end ||
-        switch_user(p,0)!=OK)
-        panic("invalid boot kernel call frame");
 #ifdef MINIX_AMD64_REAL_VM_ENTRY
     extern void amd64_test_real_vm_progress(struct proc *, int);
     amd64_test_real_vm_progress(p,0);
 #endif
+    f=&p->p_reg;
     if (ipc) {
         reg_t op=f->retreg;
-        struct proc *peer=p==vm ? rs : vm;
-        int receive=op==RECEIVE || op==SENDREC;
-        /* The production VM enters SEF with RECEIVE(ANY). This is only
-         * a receive selector; sending still requires the specific peer.
-         * Keep root, privilege, buffer and readiness checks below. */
+        int admission;
         if (op==SENDA) {
-            int admission=preflight_senda(p,peer,f->si,f->di);
+            admission=preflight_senda(p,f->si,f->di);
             if (admission==OK) {
                 boot_ipc_op=SENDA;
                 boot_senda_count=f->di;
                 boot_senda_table=f->si;
                 admission=do_ipc(op,f->di,f->si);
+#ifdef MINIX_AMD64_REAL_SEF_CHECK
+                if (p==vm && admission==OK) {
+                    for (size_t i=0;i<boot_senda_count;++i) {
+                        asynmsg_t e;
+                        if (copy_vm(p,boot_senda_table+i*sizeof(e),&e,sizeof(e),0)!=OK)
+                            panic("real VM SEF async result");
+                        if (e.dst==rs->p_endpoint && e.msg.m_type==RS_INIT &&
+                            e.msg.m_rs_init.result==OK &&
+                            (e.flags&(AMF_VALID|AMF_NOREPLY))==(AMF_VALID|AMF_NOREPLY) &&
+                            (((e.flags&AMF_DONE) && e.result==OK &&
+                              (rs->p_misc_flags&MF_DELIVERMSG) &&
+                              rs->p_delivermsg.m_source==p->p_endpoint &&
+                              rs->p_delivermsg.m_type==RS_INIT) ||
+                             (!(e.flags&AMF_DONE) &&
+                              priv(p)->s_asyntab==boot_senda_table &&
+                              priv(p)->s_asynsize==boot_senda_count &&
+                              get_sys_bit(priv(rs)->s_asyn_pending,priv(p)->s_id)))) {
+                            extern void amd64_test_real_vm_sef_async(void);
+                            amd64_test_real_vm_sef_async();
+                        }
+                    }
+                }
+#endif
                 boot_ipc_op=0;
                 boot_senda_table=0;
                 boot_senda_count=0;
             }
-            f->retreg=admission;
-        } else if (receive && (((endpoint_t)f->di!=peer->p_endpoint &&
-            !(op==RECEIVE && (endpoint_t)f->di==ANY)) ||
-            !peer->p_seg.p_cr3 || !priv(peer) ||
-            (op==RECEIVE && !proc_is_runnable(peer) &&
-             !get_sys_bit(priv(p)->s_asyn_pending,priv(peer)->s_id)) ||
-            (op==SENDREC && (peer->p_rts_flags!=RTS_RECEIVING ||
-             (peer->p_getfrom_e!=p->p_endpoint && peer->p_getfrom_e!=ANY))))) {
-            f->retreg=(reg_t)ENOTREADY;
-            f->bx=0;
-        } else if (receive && check_range(p,f->si,sizeof(message),1)!=OK) {
-            f->retreg=(reg_t)EFAULT;
-            f->bx=0;
-        } else if (op==MINIX_KERNINFO || op==SENDNB || receive) {
-            reg_t saved_bx=p->p_reg.bx;
-            p->p_reg.bx=0;
-            boot_ipc_op=op;
-            f->retreg=(reg_t)do_ipc(op,f->di,f->si);
-            boot_ipc_op=0;
-            f->bx=p->p_reg.bx;
-            if (!proc_is_runnable(p)) {
-                if (!receive || !RTS_ISSET(p,RTS_RECEIVING) ||
-                    !proc_is_runnable(peer)) panic("unexpected boot IPC wait");
-                p->p_reg=*f;
-                return amd64_boot_resume();
+        } else if (op==MINIX_KERNINFO || op==SEND || op==SENDREC ||
+            op==RECEIVE || op==SENDNB || op==NOTIFY) {
+            admission=op==MINIX_KERNINFO ? OK :
+                boot_sync_admission(p,op,f->di,f->si);
+            if (op==RECEIVE || op==SENDREC || op==MINIX_KERNINFO)
+                f->bx=0;
+            if (admission==OK) {
+                boot_ipc_op=op;
+                boot_ipc_msg=f->si;
+                admission=do_ipc(op,f->di,f->si);
+                boot_ipc_msg=0;
+                boot_ipc_op=0;
             }
-            p->p_reg.bx=saved_bx;
-            if (deliver_boot_message(p)!=OK) panic("immediate boot IPC delivery");
-        } else {
-            f->retreg=(reg_t)ENOTSUP;
-            f->bx=0;
-        }
+        } else admission=EBADCALL;
+        f->retreg=(reg_t)admission;
     } else {
         message request;
         if (check_range(p,f->di,sizeof(message),1)!=OK)
             panic("invalid boot kernel call buffer");
         boot_rs_priv_input=0;
-        boot_rs_diag_input=0;
-        boot_rs_diag_length=0;
+        boot_diag_input=0;
+        boot_diag_length=0;
+        grant_owner=NULL;
+        grant_entry=0;
+        grant_bytes=0;
+        grant_access=0;
         if (copy_msg_from_user((message *)f->di,&request)!=OK)
             panic("invalid boot kernel request");
-        if (p==rs) {
-            int admission=boot_rs_request_allowed(p,&request);
-            if (admission!=OK) {
+        int admission;
+        if (p==rs) admission=boot_rs_request_allowed(p,&request);
+        else if (p==vm && (request.m_type==SYS_VMCTL ||
+            request.m_type==SYS_PHYSCOPY)) admission=OK;
+        else admission=boot_service_request_allowed(p,&request);
+        if (admission==OK)
+            kernel_call((message *)f->di,p);
+        else {
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
+            if (p==rs) {
                 extern void amd64_test_real_rs_rejected(const message *, int);
                 amd64_test_real_rs_rejected(&request,admission);
+            }
 #endif
-                panic("unsupported early RS kernel call");
+            /* An unqualified request is not a successful kernel call. */
+            message reply=request;
+            reply.m_source=SYSTEM;
+            reply.m_type=admission;
+            if (copy_msg_to_user(&reply,(message *)f->di)!=OK)
+                panic("boot rejected kernel reply");
+        }
+        grant_owner=NULL;
+        grant_entry=0;
+        grant_bytes=0;
+        grant_access=0;
+        boot_rs_priv_input=0;
+        boot_diag_input=0;
+        boot_diag_length=0;
+        f->retreg=0;
+#ifdef MINIX_AMD64_REAL_SEF_CHECK
+        if (p==vm && request.m_type==SYS_SAFECOPYFROM &&
+            request.m_lsys_kern_safecopy.from_to==rs->p_endpoint &&
+            request.m_lsys_kern_safecopy.bytes==sizeof(struct rprocpub)*NR_SYS_PROCS) {
+            message reply;
+            if (copy_msg_from_user((message *)f->di,&reply)!=OK)
+                panic("real VM safecopy reply");
+            if (reply.m_source==SYSTEM && reply.m_type==OK) {
+                extern void amd64_test_real_vm_sef_grant(void);
+                amd64_test_real_vm_sef_grant();
             }
         }
-        if (p!=rs && (request.m_type==SYS_PRIVCTL ||
-            request.m_type==SYS_DIAGCTL))
-            panic("unsupported early VM privilege or diagnostic call");
-        /* VM's fresh SEF callback reads RS's published process table via
-         * a real grant. Do not allow arbitrary cross-root virtual copies. */
-        boot_vm_grant=p==vm && request.m_type==SYS_SAFECOPYFROM &&
-            request.m_lsys_kern_safecopy.from_to==rs->p_endpoint &&
-            request.m_lsys_kern_safecopy.bytes<=NR_SYS_PROCS*sizeof(struct rprocpub);
-        kernel_call((message *)f->di,p);
-        boot_vm_grant=0;
-        boot_rs_priv_input=0;
-        boot_rs_diag_input=0;
-        boot_rs_diag_length=0;
-        f->retreg=0;
+#endif
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
         if (p==rs) {
             message reply;
@@ -418,10 +739,7 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
 #ifdef MINIX_AMD64_REAL_VM_ENTRY
     amd64_test_real_vm_progress(p,1);
 #endif
-    if (!proc_is_runnable(p) || p!=get_cpulocal_var(proc_ptr) ||
-        switch_user(p,1)!=OK)
-        panic("boot kernel call cannot resume");
-    return f;
+    return amd64_boot_resume();
 }
 
 int
@@ -461,26 +779,44 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
 {
     unsigned char page[AMD64_BOOTSTRAP_PAGE_SIZE];
     if (!vmcheck || !caller || caller!=get_cpulocal_var(proc_ptr) ||
-        caller!=proc_addr(VM_PROC_NR) || !src || !dst ||
-        dst->proc_nr_e!=caller->p_endpoint) return ENOTSUP;
-    if (boot_vm_grant && src->proc_nr_e==proc_addr(RS_PROC_NR)->p_endpoint) {
-        struct proc *rs=proc_addr(RS_PROC_NR);
-        /* The normal safecopy verifier has already resolved this grant.
-         * Validate both complete ranges before writing any destination. */
-        if (n>NR_SYS_PROCS*sizeof(struct rprocpub) ||
-            check_range(rs,src->offset,n,0)!=OK ||
-            check_range(caller,dst->offset,n,1)!=OK) return EFAULT;
+        !amd64_boot_copy_ready(caller) || !src || !dst)
+        return ENOTSUP;
+    if (grant_owner) {
+        struct proc *from=grant_access==CPF_READ ? grant_owner : caller;
+        struct proc *to=grant_access==CPF_READ ? caller : grant_owner;
+        /* Common verify_grant has resolved the exact direct grant.
+         * Never accept a redirected endpoint or changed copy length. */
+        if (src->proc_nr_e!=from->p_endpoint || dst->proc_nr_e!=to->p_endpoint ||
+            n!=grant_bytes) return EPERM;
+        if (!n) return OK;
+        if (check_range(from,src->offset,n,0)!=OK ||
+            check_range(to,dst->offset,n,1)!=OK) return EFAULT;
         for (size_t off=0;off<n;) {
             size_t chunk=n-off<sizeof(page) ? n-off : sizeof(page);
-            int r=copy_vm(rs,src->offset+off,page,chunk,0);
+            int r=copy_vm(from,src->offset+off,page,chunk,0);
             if (r!=OK) return r;
-            r=copy_vm(caller,dst->offset+off,page,chunk,1);
+            r=copy_vm(to,dst->offset+off,page,chunk,1);
             if (r!=OK) return r;
             off+=chunk;
         }
         return OK;
     }
-    if (src->proc_nr_e!=NONE || n>sizeof(page)) return ENOTSUP;
+    if (src->proc_nr_e==caller->p_endpoint && dst->proc_nr_e==caller->p_endpoint) {
+        if (n>BOOT_COPY_MAX) return E2BIG;
+        if (!n) return OK;
+        if (check_range(caller,src->offset,n,0)!=OK ||
+            check_range(caller,dst->offset,n,1)!=OK) return EFAULT;
+        uint64_t cr4;
+        __asm__ volatile("mov %%cr4,%0":"=r"(cr4));
+        if (cr4&(UINT64_C(1)<<21)) return ENOTSUP;
+        if (amd64_boot_switch_copy(caller,1)!=OK) return EFAULT;
+        memmove((void *)dst->offset,(void *)src->offset,n);
+        if (amd64_boot_switch_copy(caller,0)!=OK) panic("local copy root restore");
+        return OK;
+    }
+    if (caller!=proc_addr(VM_PROC_NR) || src->proc_nr_e!=NONE ||
+        dst->proc_nr_e!=caller->p_endpoint || n>sizeof(page))
+        return ENOTSUP;
     int r=amd64_boot_read_service(src->offset,page,n);
     if (r!=OK) return r;
     return copy_vm(caller,dst->offset,page,n,1);

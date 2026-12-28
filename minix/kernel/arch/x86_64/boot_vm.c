@@ -670,6 +670,28 @@ service_matches(struct proc *p)
         p->p_seg.p_cr3_phys_bits==configured->current.physical_bits;
 }
 
+/* Root identity is pinned by admission; the presence of a CR3 value alone
+ * is not authorization. Initial VM and other boot slots have different
+ * reservation owners. Do not clear any independent runtime inhibit. */
+int
+amd64_boot_root_ready(struct proc *p)
+{
+    if (!prepared || !p || !proc_ptr_ok(p) || p->p_nr<0 ||
+        p->p_nr>=NR_BOOT_MODULES || isemptyp(p) ||
+        (p->p_rts_flags&(RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_NO_ENDPOINT)))
+        return 0;
+    return p==initial_vm ? initial_root_matches(configured,p) :
+        service_matches(p);
+}
+
+int
+amd64_boot_copy_ready(struct proc *p)
+{
+    return amd64_boot_root_ready(p) && priv(p) &&
+        !(p->p_rts_flags&RTS_NO_PRIV) &&
+        priv(p)->s_proc_nr==p->p_nr;
+}
+
 int
 amd64_boot_service_ready(struct proc *p)
 {
@@ -682,7 +704,7 @@ amd64_boot_service_ready(struct proc *p)
 int
 amd64_boot_switch_service(struct proc *p, int enter)
 {
-    if (!service_matches(p) || p!=get_cpulocal_var(proc_ptr) ||
+    if (!amd64_boot_copy_ready(p) || p==initial_vm || p!=get_cpulocal_var(proc_ptr) ||
         (enter!=0 && enter!=1) || (enter && !proc_is_runnable(p))) return EINVAL;
     const struct amd64_kernel_root *k=&configured->current;
     const struct amd64_native_cr3_request kernel={
@@ -695,20 +717,16 @@ amd64_boot_switch_service(struct proc *p, int enter)
     return r==AMD64_NATIVE_CR3_OK ? OK : EFAULT;
 }
 
-/* Scoped kernel copy between the two pinned initial service roots. Unlike
+/* Scoped kernel copy between pinned, admitted boot roots. Unlike
  * a scheduling transition, copying a checked buffer must work while the
- * peer is blocked in IPC. Never change proc_ptr or make that peer runnable. */
+ * owner is blocked in IPC or the caller has been preempted. Never change
+ * proc_ptr or make the owner runnable. */
 int
-amd64_boot_switch_peer(struct proc *p, int enter)
+amd64_boot_switch_copy(struct proc *p, int enter)
 {
     struct proc *current=get_cpulocal_var(proc_ptr);
-    if (!prepared || !current || !p || p==current ||
-        (enter!=0 && enter!=1) ||
-        (current!=initial_vm &&
-         (current->p_nr!=RS_PROC_NR || !service_matches(current))) ||
-        (p->p_nr!=VM_PROC_NR && p->p_nr!=RS_PROC_NR) ||
-        !proc_ptr_ok(p) || !priv(p) || isemptyp(p) ||
-        (p->p_rts_flags&(RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_NO_PRIV|RTS_NO_ENDPOINT)))
+    if (!current || (enter!=0 && enter!=1) ||
+        !amd64_boot_copy_ready(current) || !amd64_boot_copy_ready(p))
         return EINVAL;
     struct amd64_boot_vm *b=configured;
     const struct amd64_native_cr3_request kernel={
@@ -719,7 +737,7 @@ amd64_boot_switch_peer(struct proc *p, int enter)
         peer=(struct amd64_native_cr3_request){
             b->base,b->base,b->base,b->base+b->table_pages*PAGE,
             b->current.physical_bits};
-    } else if (p->p_nr==RS_PROC_NR && service_matches(p)) {
+    } else if (service_matches(p)) {
         const struct pt64_vm_arena *a=&services[p->p_nr].arena;
         peer=(struct amd64_native_cr3_request){
             a->base,a->base,a->base,a->end,b->current.physical_bits};

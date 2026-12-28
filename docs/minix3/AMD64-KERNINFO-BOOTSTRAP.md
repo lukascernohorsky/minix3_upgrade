@@ -2,6 +2,7 @@
 
 Continuation of draft PR #552 and [the TTY checkpoint](AMD64-PRODUCTION-TTY.md).
 This is a native UP bootstrap increment, not a release or a completed boot.
+The next increment is documented in [native bootstrap scheduling and SEF](AMD64-BOOT-SCHEDULING.md).
 
 ## Production changes
 

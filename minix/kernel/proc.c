@@ -1651,7 +1651,7 @@ void enqueue(
 #endif
 
   /* Make note of when this process was added to queue */
-  read_tsc_64(&(get_cpulocal_var(proc_ptr)->p_accounting.enter_queue));
+  read_tsc_64(&rp->p_accounting.enter_queue);
 
 
 #if DEBUG_SANITYCHECKS
@@ -1699,7 +1699,7 @@ static void enqueue_head(struct proc *rp)
   }
 
   /* Make note of when this process was added to queue */
-  read_tsc_64(&(get_cpulocal_var(proc_ptr->p_accounting.enter_queue)));
+  read_tsc_64(&rp->p_accounting.enter_queue);
 
 
   /* Process accounting for scheduling */
@@ -1986,4 +1986,20 @@ struct proc *amd64_boot_pick(void)
 {
 	return pick_proc();
 }
+#if defined(__x86_64__) && defined(__LP64__)
+/* Same ready-queue repair as switch_to_user(), before the native IRET
+ * backend selects an admitted root. Preserve a blocked process's other
+ * inhibit bits and the remaining-quantum preference. */
+void amd64_boot_requeue_preempted(struct proc *p)
+{
+	if (!p || !proc_is_preempted(p)) return;
+	p->p_rts_flags &= ~RTS_PREEMPTED;
+	if (proc_is_runnable(p)) {
+		if (p->p_cpu_time_left)
+			enqueue_head(p);
+		else
+			enqueue(p);
+	}
+}
+#endif
 #endif

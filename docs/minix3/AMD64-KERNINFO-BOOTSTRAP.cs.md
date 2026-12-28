@@ -1,5 +1,7 @@
 # AMD64: informační stránka kernelu a inicializace VM/RS (28. 12. 2026)
 
+Navazující etapa: [nativní plánování startu a SEF](AMD64-BOOT-SCHEDULING.cs.md).
+
 Navazuje na draft PR #552 a [etapu TTY](AMD64-PRODUCTION-TTY.cs.md).
 Jde o nativní přírůstek pro UP, nikoli o dokončený boot či vydání.
 

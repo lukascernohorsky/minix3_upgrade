@@ -117,7 +117,11 @@ void bsp_finish_booting(void)
   /* Kernel may no longer use bits of memory as VM will be running soon */
   kernel_may_alloc = 0;
 
+#if defined(__x86_64__) && defined(__LP64__)
+  amd64_boot_enter();
+#else
   switch_to_user();
+#endif
   NOT_REACHABLE;
 }
 

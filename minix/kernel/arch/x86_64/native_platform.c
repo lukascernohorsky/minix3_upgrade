@@ -22,8 +22,29 @@ void
 read_tsc_64(uint64_t *v)
 {
     unsigned lo,hi;
-    __asm__ volatile("rdtsc":"=a"(lo),"=d"(hi));
+    __asm__ volatile("lfence; rdtsc":"=a"(lo),"=d"(hi));
     *v=((uint64_t)hi<<32)|lo;
+}
+
+void
+cpu_identify(void)
+{
+    unsigned a,b,c,d, family, model;
+    __asm__ volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"0"(0),"2"(0));
+    if (a<1) panic("native CPUID leaf 1 unavailable");
+    /* MINIX machine information ABI vendor values. */
+    cpu_info[0].vendor=(b==0x756e6547 && d==0x49656e69 && c==0x6c65746e) ? 0 :
+        (b==0x68747541 && d==0x69746e65 && c==0x444d4163) ? 2 : 0xff;
+    __asm__ volatile("cpuid":"=a"(a),"=b"(b),"=c"(c),"=d"(d):"0"(1),"2"(0));
+    family=(a>>8)&15;
+    model=(a>>4)&15;
+    if (family==6 || family==15) model|=((a>>16)&15)<<4;
+    if (family==15) family+=(a>>20)&255;
+    cpu_info[0].family=family>255 ? 255 : family;
+    cpu_info[0].model=model;
+    cpu_info[0].stepping=a&15;
+    cpu_info[0].flags[0]=c;
+    cpu_info[0].flags[1]=d;
 }
 
 static uint64_t

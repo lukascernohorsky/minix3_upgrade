@@ -62,11 +62,12 @@ boot() {
 }
 # Opt-in local compiler/linker qualification on hosts without QEMU/OVMF.
 # Default execution retains every existing runtime and negative gate.
-if [ "${AMD64_TRANSFER_BUILD_ONLY:-no}" = yes ]; then
+if [ "${AMD64_TRANSFER_BUILD_ONLY:-no}" = yes ] && [ "$#" -eq 1 ]; then
     . "$src/kmain.inc"
     echo 'PASS: actual firmware test kernel, VM and EFI application linked (no guest execution)'
     exit 0
 fi
+if [ "${AMD64_TRANSFER_BUILD_ONLY:-no}" != yes ]; then
 boot 512 'NATIVE: CR3 STACK BSS HANDOFF OK'
 boot 6144 'NATIVE: CR3 STACK BSS HANDOFF OK'
 sh releasetools/test_x86_native_vm_service_objects.sh "$1"
@@ -99,6 +100,7 @@ rm "$esp/vm"
 boot 256 'NATIVE: ABORT BEFORE EXIT'
 grep -Fxq 'NATIVE: MODULE REJECTED' "$out/seen"
 if grep -q 'HIGH HALF' "$out/seen"; then exit 1; fi
+fi
 
 # Opt-in actual host-linked VM boot candidate. The existing fixtures above
 # remain independent, including their expected negative controls. This
@@ -171,6 +173,10 @@ if [ "$#" -ge 2 ]; then
         printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_MEMORY_ENTRY=$service_entry"
     fi
+    if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
+        [ "$#" -ge 5 ] || { echo "SEF check requires real VM, RS, PM and VFS" >&2; exit 2; }
+        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_SEF_CHECK"
+    fi
     . "$src/kmain.inc"
     cp "$real_vm" "$esp/vm"
     sha256sum "$esp/vm"
@@ -197,7 +203,20 @@ if [ "$#" -ge 2 ]; then
             fi
         fi
         sha256sum "$esp/rs"
-        boot 512 'NATIVE: REAL RS ALL BOOT PRIVILEGES RETURNED'
+        if [ "${AMD64_TRANSFER_BUILD_ONLY:-no}" = yes ]; then
+            echo 'PASS: actual firmware test kernel with real service entry checks linked (no guest execution)'
+            exit 0
+        fi
+        if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
+            boot 512 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK'
+            grep -Fxq 'NATIVE: REAL RS ALL BOOT PRIVILEGES RETURNED' "$out/seen"
+            grep -Fxq 'NATIVE: REAL VM RS GRANT COPIED' "$out/seen"
+            grep -Fxq 'NATIVE: REAL VM SEF INIT ASYNC ACCEPTED' "$out/seen"
+            grep -Fxq 'NATIVE: REAL RS PM QUANTUM VERIFIED' "$out/seen"
+            grep -Fxq 'NATIVE: REAL RS PM PRIVILEGE RELEASE VERIFIED' "$out/seen"
+        else
+            boot 512 'NATIVE: REAL RS ALL BOOT PRIVILEGES RETURNED'
+        fi
         grep -Fxq 'NATIVE: REAL RS BOOT METADATA RETURNED TO USER' "$out/seen"
         grep -Fxq 'NATIVE: REAL RS CPL3 KERNEL GATE' "$out/seen"
         grep -Fxq 'NATIVE: REAL RS WHOAMI REPLY VERIFIED' "$out/seen"
@@ -219,6 +238,10 @@ if [ "$#" -ge 2 ]; then
             fi
         fi
     else
+        if [ "${AMD64_TRANSFER_BUILD_ONLY:-no}" = yes ]; then
+            echo 'PASS: actual firmware test kernel with real VM entry checks linked (no guest execution)'
+            exit 0
+        fi
         boot 512 'NATIVE: REAL VM INITIAL SERVICES ADMITTED'
     fi
     grep -Fxq 'NATIVE: REAL VM CPL3 KERNEL GATE' "$out/seen"
