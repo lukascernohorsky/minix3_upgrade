@@ -389,3 +389,18 @@ cleared with the request; this is not support for general process copies,
 signal delivery/return, or full process creation. Both production kernel
 and firmware links still pass for both IPC profiles; guest qualification
 is pending.
+
+[CI #80](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52345012326)
+passed the actual post-root INIT trial on commit
+`f7967661d526916de95ee815768556fcd8c9ebca` (56-byte payload). All twelve
+initial signal registrations, the mask and standard descriptor closures
+were observed in the real service replies. The wide profile remains
+built and linked but not yet runtime-qualified for this additional stage.
+
+The opt-in `AMD64_TRANSFER_INIT_FORK_CHECK=yes` trial continues through the
+first ordinary INIT fork. It requires the actual PM and VM request,
+matching new kernel endpoint, VFS's fork reply, correct parent PID and
+child zero replies, and the child's subsequent ordinary IPC. A request
+alone cannot satisfy the gate. This is not yet a qualified process
+creation implementation, shell exec, or login. The old post-root and
+root-only test modes remain unchanged.

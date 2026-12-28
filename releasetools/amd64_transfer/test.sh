@@ -29,6 +29,11 @@ if [ "${AMD64_TRANSFER_INIT_POSTROOT_CHECK:-no}" = yes ] &&
     echo 'Post-root INIT trial requires the root filesystem qualification' >&2
     exit 2
 fi
+if [ "${AMD64_TRANSFER_INIT_FORK_CHECK:-no}" = yes ] &&
+    [ "${AMD64_TRANSFER_INIT_POSTROOT_CHECK:-no}" != yes ]; then
+    echo 'INIT fork trial requires post-root INIT qualification' >&2
+    exit 2
+fi
 tty_qualification_define=
 if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
     [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ] || {
@@ -244,6 +249,9 @@ if [ "$#" -ge 2 ]; then
             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_ROOTFS_CHECK"
             if [ "${AMD64_TRANSFER_INIT_POSTROOT_CHECK:-no}" = yes ]; then
                 real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_POSTROOT_CHECK"
+                if [ "${AMD64_TRANSFER_INIT_FORK_CHECK:-no}" = yes ]; then
+                    real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_FORK_CHECK"
+                fi
             fi
         fi
     fi
@@ -312,7 +320,14 @@ if [ "$#" -ge 2 ]; then
                             if [ "$#" -eq 13 ]; then
                                 if [ "${AMD64_TRANSFER_ROOTFS_CHECK:-no}" = yes ]; then
                                     if [ "${AMD64_TRANSFER_INIT_POSTROOT_CHECK:-no}" = yes ]; then
-                                        boot 512 'NATIVE: REAL INIT POSTROOT SIGNALS AND CLOSE OK'
+                                        if [ "${AMD64_TRANSFER_INIT_FORK_CHECK:-no}" = yes ]; then
+                                            boot 512 'NATIVE: REAL INIT FORK CHILD RUNNING OK'
+                                            for marker in 'REAL INIT PM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REPLY OK' 'REAL INIT VFS FORK REPLY OK' 'REAL INIT FORK PARENT PID REPLY OK' 'REAL INIT FORK CHILD ZERO REPLY OK' 'REAL INIT CHILD IPC DELIVERED' 'REAL INIT POSTROOT SIGNALS AND CLOSE OK'; do
+                                                grep -Fxq "NATIVE: $marker" "$out/seen"
+                                            done
+                                        else
+                                            boot 512 'NATIVE: REAL INIT POSTROOT SIGNALS AND CLOSE OK'
+                                        fi
                                         grep -Fxq 'NATIVE: REAL ROOT MFS AND INIT CONSOLE ACCESS OK' "$out/seen"
                                         grep -Fxq 'NATIVE: REAL INIT SIGNAL HANDLERS REGISTERED' "$out/seen"
                                         grep -Fxq 'NATIVE: REAL INIT SIGNAL MASK SET' "$out/seen"

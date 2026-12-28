@@ -240,6 +240,11 @@ static int init_post_pm_op, init_post_sig, init_post_close_fd=-1;
 static uint64_t init_post_signals;
 static unsigned init_post_closed;
 static int init_post_mask_ok;
+#ifdef MINIX_AMD64_REAL_INIT_FORK_CHECK
+static int init_fork_pending, init_fork_slot=-1, init_fork_pid;
+static endpoint_t init_fork_child=NONE;
+static int init_fork_vfs_ok, init_fork_parent_ok, init_fork_child_ok, init_fork_child_running;
+#endif
 #define POST_SIGBIT(sig) (UINT64_C(1) << (sig))
 static const uint64_t init_required_signals =
     POST_SIGBIT(SIGABRT)|POST_SIGBIT(SIGUSR1)|POST_SIGBIT(SIGFPE)|
@@ -387,8 +392,20 @@ static void check_boot_heap_checkpoint(void)
                             direct_print("NATIVE: REAL ROOT MFS AND INIT CONSOLE ACCESS OK\n");
                         }
                         if ((init_post_signals & init_required_signals)==init_required_signals &&
-                            init_post_mask_ok && init_post_closed==7)
+                            init_post_mask_ok && init_post_closed==7) {
+#ifdef MINIX_AMD64_REAL_INIT_FORK_CHECK
+                            static int postroot_reported;
+                            if (!postroot_reported) {
+                                postroot_reported=1;
+                                direct_print("NATIVE: REAL INIT POSTROOT SIGNALS AND CLOSE OK\n");
+                            }
+                            if (init_fork_vfs_ok && init_fork_parent_ok &&
+                                init_fork_child_ok && init_fork_child_running)
+                                stop("NATIVE: REAL INIT FORK CHILD RUNNING OK");
+#else
                             stop("NATIVE: REAL INIT POSTROOT SIGNALS AND CLOSE OK");
+#endif
+                        }
 #else
                         stop("NATIVE: REAL ROOT MFS AND INIT CONSOLE ACCESS OK");
 #endif
@@ -573,6 +590,59 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         } else
             amd64_test_real_init_error(p,"postroot VFS reply",VFS_CLOSE,m->m_type);
         init_post_close_fd=-1;
+    }
+#endif
+#ifdef MINIX_AMD64_REAL_INIT_FORK_CHECK
+    if (init_post_closed==7 && p==proc_addr(PM_PROC_NR) &&
+        m->m_source==INIT_PROC_NR && m->m_type==PM_FORK && !init_fork_pending) {
+        init_fork_pending=1;
+        direct_print("NATIVE: REAL INIT PM FORK REQUEST DELIVERED\n");
+    }
+    if (init_fork_pending && p==proc_addr(VM_PROC_NR) &&
+        m->m_source==PM_PROC_NR && m->m_type==VM_FORK &&
+        m->VMF_ENDPOINT==INIT_PROC_NR &&
+        m->VMF_SLOTNO>=NR_BOOT_MODULES && m->VMF_SLOTNO<NR_PROCS) {
+        init_fork_slot=m->VMF_SLOTNO;
+        direct_print("NATIVE: REAL INIT VM FORK REQUEST DELIVERED\n");
+    }
+    if (init_fork_pending && init_fork_slot>=0 && init_fork_child==NONE &&
+        p==proc_addr(PM_PROC_NR) && m->m_source==VM_PROC_NR) {
+        if (m->m_type==OK && _ENDPOINT_P(m->VMF_CHILD_ENDPOINT)==init_fork_slot &&
+            proc_addr(init_fork_slot)->p_endpoint==m->VMF_CHILD_ENDPOINT &&
+            !isemptyp(proc_addr(init_fork_slot))) {
+            init_fork_child=m->VMF_CHILD_ENDPOINT;
+            direct_print("NATIVE: REAL INIT VM FORK REPLY OK\n");
+        } else {
+            amd64_test_real_init_error(p,"fork VM reply",VM_FORK,m->m_type);
+            init_fork_slot=-1;
+        }
+    }
+    if (init_fork_child!=NONE && p==proc_addr(VFS_PROC_NR) &&
+        m->m_source==PM_PROC_NR && m->m_type==VFS_PM_FORK &&
+        m->VFS_PM_ENDPT==init_fork_child && m->VFS_PM_PENDPT==INIT_PROC_NR &&
+        m->VFS_PM_CPID>1) init_fork_pid=m->VFS_PM_CPID;
+    if (init_fork_pid>1 && p==proc_addr(PM_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        m->m_type==VFS_PM_FORK_REPLY && m->VFS_PM_ENDPT==init_fork_child &&
+        m->VFS_PM_STATUS==OK) {
+        init_fork_vfs_ok=1;
+        direct_print("NATIVE: REAL INIT VFS FORK REPLY OK\n");
+    }
+    if (init_fork_pending && p==proc_addr(INIT_PROC_NR) && m->m_source==PM_PROC_NR) {
+        init_fork_pending=0;
+        if (init_fork_vfs_ok && m->m_type==init_fork_pid) {
+            init_fork_parent_ok=1;
+            direct_print("NATIVE: REAL INIT FORK PARENT PID REPLY OK\n");
+        } else amd64_test_real_init_error(p,"fork PM reply",PM_FORK,m->m_type);
+    }
+    if (init_fork_vfs_ok && p->p_endpoint==init_fork_child &&
+        m->m_source==PM_PROC_NR && m->m_type==OK) {
+        init_fork_child_ok=1;
+        direct_print("NATIVE: REAL INIT FORK CHILD ZERO REPLY OK\n");
+    }
+    if (init_fork_child_ok && p==proc_addr(PM_PROC_NR) &&
+        m->m_source==init_fork_child && m->m_type==PM_SIGACTION) {
+        init_fork_child_running=1;
+        direct_print("NATIVE: REAL INIT CHILD IPC DELIVERED\n");
     }
 #endif
     /* Locate any VM allocation failure in actual VFS startup, without

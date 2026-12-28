@@ -318,3 +318,18 @@ zůstávají platná. Oprávnění po spotřebování či ukončení požadavku
 zaniká; nejde o obecné kopírování mezi procesy, doručení/návrat
 signálů ani úplné vytvoření procesu. Produkční jádro a firmware se
 opět slinkovaly v obou IPC profilech; běh QEMU zbývá ověřit.
+
+[CI #80](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52345012326)
+prošlo skutečnou inicializací INIT po připojení kořene na commitu
+`f7967661d526916de95ee815768556fcd8c9ebca` (56bajtový payload).
+Ve skutečných odpovědích služeb bylo potvrzeno všech dvanáct výchozích
+registrací signálů, maska a zavření standardních deskriptorů. Široký
+profil je sestaven a slinkován, tato další běhová etapa pro něj dosud
+nebyla kvalifikována.
+
+Volitelný test `AMD64_TRANSFER_INIT_FORK_CHECK=yes` pokračuje k prvnímu
+běžnému fork procesu INIT. Vyžaduje skutečné požadavky PM a VM, nový
+odpovídající endpoint v jádře, odpověď VFS, správné PID pro rodiče,
+nulovou odpověď pro potomka a následnou běžnou IPC zprávu potomka.
+Samotný požadavek nestačí. Nejde dosud o kvalifikované vytvoření procesu,
+exec shellu ani přihlášení. Předchozí testy INIT a kořene se nemění.
