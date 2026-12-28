@@ -48,6 +48,24 @@ amd64_native_irq0:
     jmp .Lreturn
 .size amd64_native_irq0,.-amd64_native_irq0
 
+/* Additional master PIC UART lines use the same normalized frame and
+ * scheduler return as IRQ0. No user-callable gate for these vectors. */
+.macro NATIVE_UART_IRQ number
+.globl amd64_native_irq\number
+.type amd64_native_irq\number,@function
+amd64_native_irq\number:
+    MINIX_AMD64_PUSH_GPRS
+    cld
+    movq %rsp,%rdi
+    movl $\number,%esi
+    andq $-16,%rsp
+    call amd64_boot_dispatch_irq
+    jmp .Lreturn
+.size amd64_native_irq\number,.-amd64_native_irq\number
+.endm
+NATIVE_UART_IRQ 3
+NATIVE_UART_IRQ 4
+
 .globl amd64_boot_fault
 amd64_boot_fault:
     cld

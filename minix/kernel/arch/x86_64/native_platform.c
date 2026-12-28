@@ -13,6 +13,7 @@ static _Alignas(16) unsigned char ring0[32768], emergency[3][16384];
 static struct desctableptr_s gdtr, idtr;
 static uint64_t boot_root;
 extern void amd64_boot_fault(void), amd64_native_irq0(void);
+extern void amd64_native_irq3(void), amd64_native_irq4(void);
 #ifdef MINIX_AMD64_VM_BOOT_TEST
 extern void test_gate(void);
 extern void amd64_test_tables(uint64_t);
@@ -70,13 +71,16 @@ prot_init(void)
         /* Double fault, NMI and machine check have independent stacks. */
         unsigned index=i==8 ? 1 : i==2 ? 2 : i==18 ? 3 : 0;
         if (i==AMD64_PIC_VECTOR) entry=amd64_native_irq0;
+        if (i==AMD64_PIC_VECTOR+3) entry=amd64_native_irq3;
+        if (i==AMD64_PIC_VECTOR+4) entry=amd64_native_irq4;
         if (i==KERVEC_INTR) entry=amd64_native_kcall;
         if (i==IPCVEC_INTR) entry=amd64_native_ipc;
 #ifdef MINIX_AMD64_VM_BOOT_TEST
         if (i==0xf4) entry=test_gate;
 #endif
         if (minix_amd64_native_interrupt_gate(&idt[i],(uintptr_t)entry,
-            index,(entry==amd64_boot_fault || entry==amd64_native_irq0) ? 0 : 3,0))
+            index,(entry==amd64_boot_fault || entry==amd64_native_irq0 ||
+                entry==amd64_native_irq3 || entry==amd64_native_irq4) ? 0 : 3,0))
             panic("native IDT construction");
     }
     if (minix_amd64_native_cpu_tables(&gdt,&tss,(uintptr_t)&tss,

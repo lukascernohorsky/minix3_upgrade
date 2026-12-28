@@ -65,6 +65,7 @@ int amd64_boot_context_copy(struct proc *, struct proc *, vir_bytes, void *, siz
 int amd64_boot_context_mapping(struct proc *, vir_bytes, int);
 void amd64_native_restore_context(struct proc *);
 struct stackframe_s *amd64_boot_dispatch_irq0(struct stackframe_s *);
+struct stackframe_s *amd64_boot_dispatch_irq(struct stackframe_s *, int);
 void amd64_boot_requeue_preempted(struct proc *);
 int amd64_kernel_boot_switch_vm(int enter);
 int amd64_kernel_boot_vm_configure(struct amd64_boot_vm *);

@@ -5,6 +5,7 @@
 #include "direct_utils.h"
 #include "hw_intr.h"
 #include "native_boot_vm.h"
+#include "kernel/system.h"
 #include <sys/reboot.h>
 
 #define COM1 0x3f8
@@ -26,6 +27,45 @@ static inline void
 write_port(unsigned short port, unsigned char byte)
 {
     __asm__ volatile ("outb %0,%1" :: "a"(byte), "Nd"(port));
+}
+
+/* Native PC bootstrap supports only the serial TTY byte I/O path.
+ * The ordinary kernel-call mask and narrower configured privileges still
+ * apply; no arbitrary port or wider I/O operation. */
+int
+do_devio(struct proc *caller, message *m)
+{
+    static const int uart[]={0x3f8,0x2f8,0x3e8,0x2e8};
+    if (caller!=proc_addr(TTY_PROC_NR) || !amd64_boot_copy_ready(caller) ||
+        !priv(caller) || priv(caller)->s_proc_nr!=caller->p_nr ||
+        !(priv(caller)->s_flags&SYS_PROC))
+        return EPERM;
+    int port=m->m_lsys_krn_sys_devio.port;
+    int request=m->m_lsys_krn_sys_devio.request;
+    if (request!=DIO_INPUT_BYTE && request!=DIO_OUTPUT_BYTE) return EINVAL;
+    unsigned line;
+    for (line=0;line<__arraycount(uart);line++)
+        if (port>=uart[line] && port<uart[line]+8) break;
+    if (line==__arraycount(uart)) return EPERM;
+    const char *reserved=env_get(SERVARNAME);
+    if (reserved && reserved[0]=='0'+(int)line && !reserved[1])
+        return EBUSY;
+    struct priv *sp=priv(caller);
+    if (sp->s_flags&CHECK_IO_PORT) {
+        if (sp->s_nr_io_range<0 || sp->s_nr_io_range>NR_IO_RANGE) return EPERM;
+        int i;
+        for (i=0;i<sp->s_nr_io_range;i++)
+            if (port>=sp->s_io_tab[i].ior_base && port<=sp->s_io_tab[i].ior_limit)
+                break;
+        if (i==sp->s_nr_io_range) return EPERM;
+    }
+    if (request==DIO_INPUT_BYTE)
+        m->m_krn_lsys_sys_devio.value=read_port((unsigned short)port);
+    else {
+        if (m->m_lsys_krn_sys_devio.value>255) return EINVAL;
+        write_port((unsigned short)port,(unsigned char)m->m_lsys_krn_sys_devio.value);
+    }
+    return OK;
 }
 
 void direct_print_char(char ch)

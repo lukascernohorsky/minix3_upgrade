@@ -228,8 +228,10 @@ void system_init(void)
   /* Device I/O. */
   map(SYS_IRQROUTE, do_irqroute);
   map(SYS_IRQCTL, do_irqctl);  		/* interrupt control operations */
-#if defined(__i386__)
+#if defined(__i386__) || defined(__x86_64__)
   map(SYS_DEVIO, do_devio);   		/* inb, inw, inl, outb, outw, outl */
+#endif
+#if defined(__i386__)
   map(SYS_VDEVIO, do_vdevio);  		/* vector with devio requests */
 #endif
 

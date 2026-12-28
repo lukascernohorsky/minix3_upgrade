@@ -217,6 +217,49 @@ void amd64_test_memory_reset(void)
     memory_reset_ok=1;
     direct_print("NATIVE: REAL MEMORY OWN IPC RESET OK\n");
 }
+#ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
+static unsigned tty_policy, tty_irq, tty_notify, tty_handled, tty_in, tty_out;
+static int tty_init_ok, tty_ack;
+static void check_boot_heap_checkpoint(void);
+void amd64_test_real_tty_irq(int irq)
+{
+    if (irq==3 || irq==4) tty_irq|=1u<<irq;
+}
+void amd64_test_real_tty_call(const message *request, const message *reply)
+{
+    if (request->m_type==SYS_IRQCTL &&
+        request->m_lsys_krn_sys_irqctl.request==IRQ_SETPOLICY) {
+        int irq=request->m_lsys_krn_sys_irqctl.vector;
+        int hook=reply->m_krn_lsys_sys_irqctl.hook_id;
+        if ((irq==3 || irq==4) && hook>0 && hook<=NR_IRQ_HOOKS &&
+            irq_hooks[hook-1].proc_nr_e==TTY_PROC_NR &&
+            irq_hooks[hook-1].irq==irq && irq_hooks[hook-1].notify_id==irq)
+            tty_policy|=1u<<irq;
+    }
+    if (request->m_type==SYS_DEVIO) {
+        int port=request->m_lsys_krn_sys_devio.port;
+        int irq=port>=0x2f8 && port<=0x2ff ? 3 :
+            port>=0x3e8 && port<=0x3ef ? 4 : -1;
+        if (irq==3 || irq==4) {
+            unsigned bit=1u<<irq;
+            if (request->m_lsys_krn_sys_devio.request==DIO_OUTPUT_BYTE)
+                tty_out|=bit;
+            if (request->m_lsys_krn_sys_devio.request==DIO_INPUT_BYTE &&
+                reply->m_krn_lsys_sys_devio.value!=0xff) {
+                tty_in|=bit;
+                /* The real driver reads IIR after a delivered IRQ. */
+                if ((tty_notify&bit) &&
+                    port==(irq==3 ? 0x2fa : 0x3ea) && !(tty_handled&bit)) {
+                    tty_handled|=bit;
+                    direct_print(irq==3 ? "NATIVE: REAL TTY UART IRQ3 HANDLED\n" :
+                        "NATIVE: REAL TTY UART IRQ4 HANDLED\n");
+                }
+            }
+        }
+    }
+    check_boot_heap_checkpoint();
+}
+#endif
 #endif
 static void check_boot_heap_checkpoint(void)
 {
@@ -227,8 +270,21 @@ static void check_boot_heap_checkpoint(void)
             filesystem_reported=1;
             direct_print("NATIVE: REAL PM VFS AND MFS INIT OK\n");
         }
-        if (memory_reset_ok && memory_init_ok && memory_ack)
+        if (memory_reset_ok && memory_init_ok && memory_ack) {
+#ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
+            static int memory_reported;
+            if (!memory_reported) {
+                memory_reported=1;
+                direct_print("NATIVE: REAL PM VFS MFS MEMORY INIT OK\n");
+            }
+            const unsigned both=(1u<<3)|(1u<<4);
+            if (tty_init_ok && tty_ack &&
+                (tty_policy&tty_irq&tty_notify&tty_handled&tty_in&tty_out&both)==both)
+                stop("NATIVE: REAL TTY UART IRQ3 IRQ4 INIT OK");
+#else
             stop("NATIVE: REAL PM VFS MFS MEMORY INIT OK");
+#endif
+        }
 #else
         stop("NATIVE: REAL PM VFS AND MFS INIT OK");
 #endif
@@ -289,6 +345,21 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         direct_print("NATIVE: REAL MEMORY RS INIT ACK DELIVERED\n");
         check_boot_heap_checkpoint();
     }
+#ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
+    if (p==proc_addr(RS_PROC_NR) && m->m_source==TTY_PROC_NR &&
+        m->m_type==RS_INIT && m->m_rs_init.result==OK) {
+        tty_init_ok=1;
+        direct_print("NATIVE: REAL TTY FRESH INIT RESPONSE OK\n");
+    }
+    if (p==proc_addr(TTY_PROC_NR) && m->m_source==RS_PROC_NR &&
+        tty_init_ok && m->m_type==OK) {
+        tty_ack=1;
+        direct_print("NATIVE: REAL TTY RS INIT ACK DELIVERED\n");
+    }
+    if (p==proc_addr(TTY_PROC_NR) && m->m_source==HARDWARE && is_notify(m->m_type))
+        tty_notify|=(unsigned)m->m_notify.interrupts & tty_policy;
+    check_boot_heap_checkpoint();
+#endif
 #endif
 #endif
     if (p==proc_addr(VFS_PROC_NR) && m->m_source==PM_PROC_NR &&
@@ -542,8 +613,16 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
 void amd64_test_vm_ready(void)
 {
     const char *console=env_get("console"), *serial=env_get("serial_only");
-    if (!console || strlen(console)!=sizeof("tty00")-1 ||
-        memcmp(console,"tty00",sizeof("tty00")-1) ||
+#ifdef MINIX_AMD64_TTY_IRQ_TEST
+    const char *reserved=env_get("cttyline");
+    if (!reserved || reserved[0]!='0' || reserved[1])
+        panic("native EFI debug UART reservation");
+    const char expected[]="tty01";
+#else
+    const char expected[]="tty00";
+#endif
+    if (!console || strlen(console)!=sizeof(expected)-1 ||
+        memcmp(console,expected,sizeof(expected)-1) ||
         !serial || strlen(serial)!=1 || serial[0]!='1')
         panic("native EFI serial console parameters");
     direct_print("NATIVE: EFI SERIAL CONSOLE PARAMS VERIFIED\n");

@@ -16,6 +16,13 @@ if [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ] &&
     echo 'MEMORY reset check requires the MFS heap qualification' >&2
     exit 2
 fi
+tty_qualification_define=
+if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
+    [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ] || {
+        echo 'TTY IRQ check requires the MEMORY and MFS initialization checks' >&2; exit 2;
+    }
+    tty_qualification_define=-DMINIX_AMD64_TTY_IRQ_TEST
+fi
 sdk=$(cd "$1/ELF64" && pwd)
 out=$(mktemp -d)
 pid=
@@ -34,7 +41,7 @@ compile() {
         -I"$arch" -I"$arch/bootloader" -Ireleasetools/amd64_boot_smoke \
         -I sys/external/bsd/gnu-efi/dist/inc -fshort-wchar -DGNU_EFI_USE_MS_ABI \
         -ffreestanding -fno-ident -fno-builtin -fno-stack-protector -U_FORTIFY_SOURCE -mno-red-zone \
-        -mgeneral-regs-only -fno-asynchronous-unwind-tables -O2 -Werror -c "$@"
+        -mgeneral-regs-only -fno-asynchronous-unwind-tables -O2 -Werror ${tty_qualification_define} -c "$@"
 }
 compile -fno-pie -mcmodel=kernel "$src/probe.c" -o "$out/probe.o"
 ld -m elf_x86_64 -z max-page-size=4096 --fatal-warnings -T "$arch/kernel.lds" "$out/probe.o" -o "$esp/kernel"
@@ -52,30 +59,35 @@ ld -mi386pep --subsystem 10 --entry efi_main --enable-reloc-section --no-insert-
 # Initial probe boots exercise allocation only. The kmain case replaces vm.
 for name in ds rs pm sched vfs memory tty mib vm pfs mfs init; do cp "$esp/kernel" "$esp/$name"; done
 boot() {
-    : > "$out/$1.log"
+    boot_ram=$1; boot_expected=$2
+    shift 2
+    : > "$out/$boot_ram.log"
+    if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
+        set -- "$@" -serial "file:$out/$boot_ram.tty1.log" -serial "file:$out/$boot_ram.tty2.log"
+    fi
     cp /usr/share/OVMF/OVMF_VARS_4M.fd "$out/vars.fd"
-    qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m "$1" -smp 1 -no-reboot \
-        -display none -net none -monitor none -serial "file:$out/$1.log" \
+    qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m "$boot_ram" -smp 1 -no-reboot \
+        -display none -net none -monitor none -serial "file:$out/$boot_ram.log" "$@" \
         -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
         -drive "if=pflash,format=raw,file=$out/vars.fd" -drive "file=fat:rw:$esp,format=raw" &
     pid=$!
     for i in $(seq 1 32); do
-        if grep -Fq "$2" "$out/$1.log" 2>/dev/null || grep -Eq "ABORT BEFORE EXIT|NATIVE: PANIC" "$out/$1.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
+        if grep -Fq "$boot_expected" "$out/$boot_ram.log" 2>/dev/null || grep -Eq "ABORT BEFORE EXIT|NATIVE: PANIC" "$out/$boot_ram.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
         sleep 1
     done
     kill "$pid" 2>/dev/null || :
     wait "$pid" || :
     pid=
-    tr -d '\r' < "$out/$1.log" | grep 'NATIVE:' > "$out/seen" || tail -c 1200 "$out/$1.log"
+    tr -d '\r' < "$out/$boot_ram.log" | grep 'NATIVE:' > "$out/seen" || tail -c 1200 "$out/$boot_ram.log"
     cat "$out/seen"
-    if ! grep -Fxq "$2" "$out/seen"; then
+    if ! grep -Fxq "$boot_expected" "$out/seen"; then
         # Preserve ordinary service diagnostics, not only the NATIVE
         # checkpoints, when real initialization stops before the gate.
-        echo "Service serial output before missing checkpoint: $2"
-        tail -c 12000 "$out/$1.log"
+        echo "Service serial output before missing checkpoint: $boot_expected"
+        tail -c 12000 "$out/$boot_ram.log"
         return 1
     fi
-    if [ "$2" != "NATIVE: ABORT BEFORE EXIT" ]; then
+    if [ "$boot_expected" != "NATIVE: ABORT BEFORE EXIT" ]; then
         test "$(grep -Fxc "NATIVE: HIGH HALF ENTRY" "$out/seen")" = 1
         test "$(grep -Fxc "NATIVE: ROOT READY" "$out/seen")" = 1
         if grep -q "ABORT BEFORE EXIT" "$out/seen"; then exit 1; fi
@@ -219,6 +231,9 @@ if [ "$#" -ge 2 ]; then
             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_BOOT_HEAP_CHECK"
             if [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ]; then
                 real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_MEMORY_RESET_CHECK"
+                if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
+                    real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_TTY_IRQ_CHECK"
+                fi
             fi
         fi
     fi
@@ -260,7 +275,16 @@ if [ "$#" -ge 2 ]; then
             if [ "${AMD64_TRANSFER_INIT_CHECK:-no}" = yes ]; then
                 if [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" = yes ]; then
                     if [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ]; then
-                        boot 512 'NATIVE: REAL PM VFS MFS MEMORY INIT OK'
+                        if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
+                            boot 512 'NATIVE: REAL TTY UART IRQ3 IRQ4 INIT OK'
+                            grep -Fxq 'NATIVE: REAL PM VFS MFS MEMORY INIT OK' "$out/seen"
+                            grep -Fxq 'NATIVE: REAL TTY UART IRQ3 HANDLED' "$out/seen"
+                            grep -Fxq 'NATIVE: REAL TTY UART IRQ4 HANDLED' "$out/seen"
+                            grep -Fxq 'NATIVE: REAL TTY FRESH INIT RESPONSE OK' "$out/seen"
+                            grep -Fxq 'NATIVE: REAL TTY RS INIT ACK DELIVERED' "$out/seen"
+                        else
+                            boot 512 'NATIVE: REAL PM VFS MFS MEMORY INIT OK'
+                        fi
                         grep -Fxq 'NATIVE: REAL PM VFS AND MFS INIT OK' "$out/seen"
                         grep -Fxq 'NATIVE: REAL MEMORY OWN IPC RESET OK' "$out/seen"
                         grep -Fxq 'NATIVE: REAL MEMORY FRESH INIT RESPONSE OK' "$out/seen"

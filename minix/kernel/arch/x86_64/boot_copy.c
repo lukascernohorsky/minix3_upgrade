@@ -462,21 +462,35 @@ capture_user(struct stackframe_s *f)
 }
 
 struct stackframe_s *
-amd64_boot_dispatch_irq0(struct stackframe_s *f)
+amd64_boot_dispatch_irq(struct stackframe_s *f, int irq)
 {
-    if (!f) panic("missing native IRQ0 frame");
+    if (!f || (irq!=0 && irq!=3 && irq!=4)) panic("invalid native IRQ frame");
     if (f->cs==AMD64_NATIVE_KCODE) {
         /* IF can be set in the kernel only while the bootstrap is idle. */
         if (get_cpulocal_var(proc_ptr)!=get_cpulocal_var_ptr(idle_proc) ||
-            !amd64_boot_kernel_active()) panic("unexpected kernel IRQ0");
+            !amd64_boot_kernel_active()) panic("unexpected kernel IRQ");
         context_stop_idle();
-        irq_handle(0);
+        irq_handle(irq);
+#ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
+        extern void amd64_test_real_tty_irq(int);
+        amd64_test_real_tty_irq(irq);
+#endif
         context_stop(proc_addr(KERNEL));
         return f;
     }
     capture_user(f);
-    irq_handle(0);
+    irq_handle(irq);
+#ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
+    extern void amd64_test_real_tty_irq(int);
+    amd64_test_real_tty_irq(irq);
+#endif
     return amd64_boot_resume();
+}
+
+struct stackframe_s *
+amd64_boot_dispatch_irq0(struct stackframe_s *f)
+{
+    return amd64_boot_dispatch_irq(f,0);
 }
 
 static struct proc *
@@ -644,9 +658,47 @@ preflight_grant(struct proc *p, const message *m)
  * for unsupported service calls. The common dispatch still performs all
  * per-service call-mask, endpoint and grant checks on admitted calls. */
 static int
+boot_tty_irq_allowed(struct proc *p, const message *m)
+{
+    if (p!=proc_addr(TTY_PROC_NR) || !amd64_boot_copy_ready(p) ||
+        !priv(p) || priv(p)->s_proc_nr!=p->p_nr || !(priv(p)->s_flags&SYS_PROC))
+        return EPERM;
+    int request=m->m_lsys_krn_sys_irqctl.request;
+    int id=m->m_lsys_krn_sys_irqctl.hook_id;
+    if (request==IRQ_SETPOLICY) {
+        int irq=m->m_lsys_krn_sys_irqctl.vector;
+        if ((irq!=3 && irq!=4) || id!=irq ||
+            m->m_lsys_krn_sys_irqctl.policy!=IRQ_REENABLE)
+            return EINVAL;
+        struct priv *sp=priv(p);
+        if (sp->s_flags&CHECK_IRQ) {
+            if (sp->s_nr_irq<0 || sp->s_nr_irq>NR_IRQ) return EPERM;
+            int i;
+            for (i=0;i<sp->s_nr_irq;i++) if (sp->s_irq_tab[i]==irq) break;
+            if (i==sp->s_nr_irq) return EPERM;
+        }
+        return OK;
+    }
+    if (request!=IRQ_ENABLE && request!=IRQ_DISABLE && request!=IRQ_RMPOLICY)
+        return EINVAL;
+    if (id<1 || id>NR_IRQ_HOOKS) return EINVAL;
+    const irq_hook_t *hook=&irq_hooks[id-1];
+    if (hook->proc_nr_e!=p->p_endpoint ||
+        (hook->irq!=3 && hook->irq!=4) || hook->notify_id!=hook->irq)
+        return EPERM;
+    return OK;
+}
+
+static int
 boot_service_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
+    case SYS_DEVIO:
+        /* The native provider itself validates exact UART byte I/O and
+         * ownership before accessing the hardware. Common mask stays. */
+        return p==proc_addr(TTY_PROC_NR) ? OK : EPERM;
+    case SYS_IRQCTL:
+        return boot_tty_irq_allowed(p,m);
     case SYS_GETINFO:
         switch (m->m_lsys_krn_sys_getinfo.request) {
         case GET_WHOAMI: case GET_HZ: case GET_IMAGE: case GET_MONPARAMS:
@@ -871,6 +923,14 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
             init_reply.m_source==SYSTEM && init_reply.m_type==OK) {
             extern void amd64_test_memory_reset(void);
             amd64_test_memory_reset();
+        }
+#endif
+#ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
+        if (p==proc_addr(TTY_PROC_NR) && init_reply.m_source==SYSTEM &&
+            init_reply.m_type==OK &&
+            (request.m_type==SYS_DEVIO || request.m_type==SYS_IRQCTL)) {
+            extern void amd64_test_real_tty_call(const message *, const message *);
+            amd64_test_real_tty_call(&request,&init_reply);
         }
 #endif
 #endif
