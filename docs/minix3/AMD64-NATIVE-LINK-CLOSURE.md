@@ -118,10 +118,41 @@ its real VM/RS SEF trial or a login prompt.
 The previously failing native VM root integration host test now passes
 with both SDKs:
 ```sh
-sh releasetools/test_x86_native_kernel_vm_root.sh "$sdk56"
-X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_kernel_vm_root.sh "$sdk120"
+sh releasetools/test_x86_native_kernel_vm_root.sh /tmp/minix-sdk56
+X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_kernel_vm_root.sh /tmp/minix-sdk120
 ```
 This includes public RO/NX alias protection, invalid mapping refusal,
 VMCTL lifecycle and ELF32 SYS_FORK/VMCTL compilation. SMP is still
 explicitly not qualified. The modified UEFI fixture compiles and links
 with both SDKs; runtime requalification is required.
+
+
+### Successful QEMU UEFI checkpoint
+
+[Actions run 52299449375](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52299449375),
+job 161742383282, commit `63ff9d7ac3b2fe029e3c27bd4d7a6cea98514a25`
+(IPC56, Ubuntu 24.04, QEMU q35/TCG, OVMF, one virtual CPU): **PASS**.
+The production NBMake kernel link passed. The independent firmware test
+kernel passed the 512 MiB and 6144 MiB handoff, VM/RS fixture,
+PIT/SYS_TIMES and twelve distinct root checks, and both intentional
+invalid-image/missing-file rejection gates. In the ten-real-image trial
+at 512 MiB, the actual VM and RS services ran in CPL3 and the kernel
+verified the following serial markers:
+
+```text
+NATIVE: REAL RS ALL BOOT PRIVILEGES RETURNED
+NATIVE: REAL RS PM QUANTUM VERIFIED
+NATIVE: REAL RS PM PRIVILEGE RELEASE VERIFIED
+NATIVE: REAL VM RS GRANT COPIED
+NATIVE: REAL VM SEF INIT ASYNC ACCEPTED
+NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK
+```
+
+The trial stops at this verified checkpoint; it does not prove PM/VFS
+have completed SEF, TTY/INIT are production images, or that a user can
+log in. IPC120 has local build and host regression evidence, not this
+QEMU runtime result. Next changes should extend the real service
+qualification past RS release, drive the native hardware IRQ/port I/O
+and VM lifecycle work through production objects, and replace the
+remaining two fixtures before login qualification. No full CI run or
+release gate removal is justified by this checkpoint alone.

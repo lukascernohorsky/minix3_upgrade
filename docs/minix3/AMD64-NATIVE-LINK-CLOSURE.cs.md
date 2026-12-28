@@ -81,3 +81,26 @@ RO/NX veřejného aliasu, odmítnutí nepřípustného mapování, životního
 cyklu VMCTL a kompilace ELF32 SYS_FORK/VMCTL. SMP není kvalifikováno.
 Upravený firmware test se sestavil a slinkoval s oběma SDK; jeho běh
 je nutno znovu kvalifikovat.
+
+
+### Úspěšný mezník QEMU UEFI
+
+[Běh 52299449375](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52299449375),
+job 161742383282, commit `63ff9d7ac3b2fe029e3c27bd4d7a6cea98514a25`
+(IPC56, Ubuntu 24.04, QEMU q35/TCG, OVMF, jedno virtuální CPU): **PASS**.
+Produkční bmake link kernelu prošel. Samostatný firmware test prošel
+předáním řízení při 512 MiB a 6144 MiB, VM/RS testem, PIT/SYS_TIMES,
+kontrolou dvanácti různých kořenů adresních prostorů a oběma očekávanými
+odmítnutími neplatného/chybějícího obrazu. V pokusu s deseti skutečnými
+obrazy při 512 MiB běžely skutečné VM a RS v CPL3. Kernel ověřil
+nastavení kvanta a předání oprávnění PM od RS, kopii grantu z RS do VM
+a úspěšné přijetí asynchronní odpovědi VM SEF. Poslední sériový marker:
+`NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK`.
+
+Test v tomto mezníku končí. Nepotvrzuje dokončenou inicializaci PM/VFS
+ani přihlášení. TTY a INIT jsou ještě kvalifikační obrazy. IPC120
+má lokální ověření sestavení a hostitelské regrese, nikoli tento běh
+QEMU. Následuje rozšíření kontroly skutečných služeb za uvolnění PM,
+produkční IRQ/port I/O, životní cyklus VM a nahrazení zbývajících dvou
+maket, potom login, shell, ISO/IMG a SATA instalace. Plné CI ani
+odstranění brány vydání zatím není odůvodněno.
