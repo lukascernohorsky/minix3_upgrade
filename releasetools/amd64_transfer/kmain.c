@@ -1017,9 +1017,12 @@ amd64_test_real_exec_publish(struct proc *p)
 {
     if (!init_exec_vfs_ok || p->p_endpoint!=init_fork_child ||
         !init_exec_old_root || p->p_seg.p_cr3==init_exec_old_root ||
-        p->p_reg.pc!=MINIX_AMD64_REAL_EXEC_SHELL_ENTRY ||
-        (p->p_name[0]!='s' || p->p_name[1]!='h' || p->p_name[2]) || (priv(p)->s_flags&SYS_PROC))
-        panic("native exec actual shell entry/root identity");
+        (priv(p)->s_flags&SYS_PROC))
+        panic("native exec actual shell root/process identity");
+    if (p->p_reg.pc!=MINIX_AMD64_REAL_EXEC_SHELL_ENTRY)
+        panic("native exec actual shell ELF entry");
+    if (p->p_name[0]!='s' || p->p_name[1]!='h' || p->p_name[2])
+        panic("native exec actual shell process name");
     phys_bytes pa;
     uint64_t flags;
     if (vm_lookup(p,p->p_reg.pc,&pa,&flags)!=OK ||

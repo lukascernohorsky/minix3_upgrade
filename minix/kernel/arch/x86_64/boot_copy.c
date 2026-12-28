@@ -169,6 +169,8 @@ static vir_bytes boot_rs_priv_input;
  * another delivery, and retain the normal common kernel-call mask. */
 static vir_bytes boot_pm_sigaction_input;
 static endpoint_t boot_pm_sigaction_owner=NONE;
+/* One bounded process-name read in the admitted ordinary PM SYS_EXEC. */
+static vir_bytes boot_pm_exec_name;
 static struct {
     endpoint_t owner;
     vir_bytes path, frame, ps;
@@ -387,6 +389,11 @@ data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
         if (!amd64_boot_copy_ready(owner)) return EFAULT;
         if (async_entry(owner,src,n) || ipc_type_field(owner,src,n))
             return copy_vm(owner,src,(void *)dst,n,0);
+        if (owner==p && p==proc_addr(PM_PROC_NR) && boot_pm_exec_name &&
+            src==boot_pm_exec_name && n==PROC_NAME_LEN-1) {
+            boot_pm_exec_name=0;
+            return copy_vm(p,src,(void *)dst,n,0);
+        }
         if (owner==p &&
             (p==proc_addr(VM_PROC_NR) ||
              (p==proc_addr(RS_PROC_NR) && boot_rs_priv_input &&
@@ -1042,11 +1049,16 @@ static int
 boot_service_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
-    case SYS_EXEC:
-        return p==proc_addr(PM_PROC_NR) &&
-            amd64_boot_exec_ready(endpoint_lookup(m->m_lsys_krn_sys_exec.endpt),
+    case SYS_EXEC: {
+        const vir_bytes name=m->m_lsys_krn_sys_exec.name;
+        if (p!=proc_addr(PM_PROC_NR) ||
+            !amd64_boot_exec_ready(endpoint_lookup(m->m_lsys_krn_sys_exec.endpt),
                 m->m_lsys_krn_sys_exec.ip,m->m_lsys_krn_sys_exec.stack,
-                m->m_lsys_krn_sys_exec.ps_str) ? OK : EPERM;
+                m->m_lsys_krn_sys_exec.ps_str)) return EPERM;
+        if (!name || check_range(p,name,PROC_NAME_LEN-1,0)!=OK) return EFAULT;
+        boot_pm_exec_name=name;
+        return OK;
+    }
     case SYS_DEVIO:
         /* The native provider itself validates exact UART byte I/O and
          * ownership before accessing the hardware. Common mask stays. */
@@ -1260,6 +1272,7 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         if (check_range(p,f->di,sizeof(message),1)!=OK)
             panic("invalid boot kernel call buffer");
         boot_rs_priv_input=0;
+        boot_pm_exec_name=0;
         boot_diag_input=0;
         boot_diag_length=0;
         boot_cancel_destination=NULL;
