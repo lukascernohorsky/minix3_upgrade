@@ -5,8 +5,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { block = 4096, blocks = 128, image_size = block * blocks };
-static unsigned char image[image_size];
+enum { block = 4096, maxblocks = 4096 };
+static unsigned char image[block * maxblocks], used[maxblocks];
+static unsigned blocks, limit;
 
 static void fail(const char *what)
 {
@@ -25,26 +26,13 @@ static uint32_t u32(const unsigned char *p)
 static const unsigned char *zone(uint32_t number)
 {
     if (number < 5 || number >= blocks) fail("zone outside fixture");
+    if (used[number]++) fail("zone used twice");
     return image + number * block;
 }
 static const unsigned char *inode(unsigned number)
 {
-    if (!number || number > 32) fail("inode outside fixture");
+    if (!number || number > limit) fail("inode outside fixture");
     return image + 4*block + (number-1)*64;
-}
-static unsigned lookup(unsigned number, const char *name)
-{
-    const unsigned char *i = inode(number);
-    unsigned size = u32(i+8);
-    if ((u16(i)&0170000)!=0040000 || size > block || size%64)
-        fail("directory format");
-    const unsigned char *data = zone(u32(i+24));
-    for (unsigned off=0; off<size; off+=64) {
-        if (memchr(data+off+4,0,60) &&
-            !strcmp((const char *)data+off+4,name)) return u32(data+off);
-    }
-    fail("expected directory entry not found");
-    return 0;
 }
 static void compare_file(unsigned number, const char *path)
 {
@@ -53,13 +41,14 @@ static void compare_file(unsigned number, const char *path)
     unsigned char buf[block];
     FILE *f=fopen(path,"rb");
     if (!f || (u16(i)&0170000)!=0100000 || !size ||
-        size > image_size) fail("file format");
+        size > blocks*block) fail("file format");
+    const unsigned char *indirect = left > 7*block ? zone(u32(i+52)) : NULL;
     for (unsigned k=0; left; ++k) {
         uint32_t z;
         if (k<7) z=u32(i+24+4*k);
         else {
             if (k-7>=block/4) fail("single indirect limit");
-            z=u32(zone(u32(i+24+4*7))+4*(k-7));
+            z=u32(indirect+4*(k-7));
         }
         unsigned n=left>block ? block : left;
         if (fread(buf,1,n,f)!=n || memcmp(buf,zone(z),n))
@@ -68,23 +57,94 @@ static void compare_file(unsigned number, const char *path)
     }
     if (fgetc(f)!=EOF || ferror(f) || fclose(f)) fail("file size mismatch");
 }
+struct item {
+    unsigned parent;
+    const char *name;
+    unsigned mode, gid, value; /* argv index for files, rdev for devices */
+};
+#define DIR(p,n) {p,n,0040755,0,0}
+#define BIN(p,n,a) {p,n,0100755,0,a}
+#define CFG(p,n,a) {p,n,0100644,0,a}
+static const struct item tree[] = {
+    {0,NULL,0,0,0}, DIR(1,"."), DIR(1,"service"), BIN(2,"mfs",2),
+    CFG(1,"marker",3), DIR(1,"dev"), {5,"console",0020600,0,0x400},
+    {5,"null",0020666,2,0x103}, {5,"tty",0020666,0,0x500},
+    {5,"ttyc1",0020600,4,0x401}, {5,"ttyc2",0020600,4,0x402},
+    {5,"ttyc3",0020600,4,0x403}, DIR(1,"bin"), BIN(12,"sh",4),
+    DIR(1,"sbin"), BIN(14,"init",5), DIR(1,"usr"), DIR(16,"libexec"),
+    BIN(17,"getty",6), DIR(1,"etc"), CFG(19,"ttys",7),
+    CFG(19,"gettytab",8), BIN(19,"rc",9), CFG(19,"rc.subr",10),
+    CFG(19,"rc.conf",11), BIN(19,"rc.minix",12), DIR(19,"defaults"),
+    CFG(26,"rc.conf",13), DIR(19,"rc.d"), BIN(28,"minixrc",14),
+    DIR(1,"var"), DIR(30,"run"), DIR(1,"tmp")
+};
+static unsigned bit(unsigned map,unsigned n)
+{
+    return (image[map*block+n/8] >> (n%8)) & 1;
+}
+static void entry(const unsigned char *p,unsigned n,const char *name)
+{
+    if (u32(p)!=n || !memchr(p+4,0,60) || strcmp((const char *)p+4,name))
+        fail("directory name or inode");
+}
 int main(int argc,char **argv)
 {
-    if (argc!=4) fail("usage: IMAGE MFS_ELF MARKER");
+    if (argc!=4 && argc!=15) fail("expected image, mfs, marker and optional userland inputs");
+    unsigned count=argc==4 ? 6 : sizeof tree/sizeof tree[0]-1;
+    limit=argc==4 ? 32 : 64;
     FILE *f=fopen(argv[1],"rb");
-    if (!f || fread(image,1,sizeof image,f)!=sizeof image ||
-        fgetc(f)!=EOF || ferror(f) || fclose(f)) fail("image size");
+    if (!f) fail("open");
+    size_t len=fread(image,1,sizeof image,f);
+    if (len<6*block || len%block || fgetc(f)!=EOF || ferror(f) || fclose(f))
+        fail("image size");
+    blocks=(unsigned)(len/block);
     const unsigned char *s=image+1024;
-    if (u32(s)!=32 || u16(s+6)!=1 || u16(s+8)!=1 ||
-        u16(s+10)!=5 || u16(s+12)!=0 || u32(s+20)!=blocks ||
-        u16(s+24)!=0x4d5a || u16(s+28)!=block)
-        fail("unexpected fixture superblock");
-    unsigned service=lookup(1,"service");
-    compare_file(lookup(service,"mfs"),argv[2]);
-    compare_file(lookup(1,"marker"),argv[3]);
-    const unsigned char *console=inode(lookup(lookup(1,"dev"),"console"));
-    if ((u16(console)&0177777)!=0020600 || u32(console+24)!=0x400)
-        fail("console character device identity");
+    if ((argc==4 && blocks!=128) || u32(s)!=limit || u16(s+6)!=1 ||
+        u16(s+8)!=1 || u16(s+10)!=5 || u16(s+12)!=0 || u32(s+20)!=blocks ||
+        u16(s+24)!=0x4d5a || u16(s+28)!=block || !bit(2,0) || !bit(3,0))
+        fail("unexpected fixture superblock or reserved bits");
+    for (unsigned n=1;n<=limit;n++) {
+        if (bit(2,n)!=(n<=count)) fail("inode map");
+        if (n>count) continue;
+        const struct item *t=&tree[n];
+        const unsigned char *i=inode(n);
+        unsigned links=1, size=u32(i+8), slots=0;
+        if (u16(i)!=t->mode || u16(i+4) || u16(i+6)!=t->gid) fail(t->name);
+        switch (t->mode&0170000) {
+        case 0040000: {
+            const unsigned char *p=zone(u32(i+24));
+            unsigned entries=2;
+            links=2;
+            slots=1;
+            entry(p,n,".");
+            entry(p+64,t->parent,"..");
+            for (unsigned j=2;j<=count;j++) if (tree[j].parent==n) {
+                entry(p+64*entries++,j,tree[j].name);
+                if ((tree[j].mode&0170000)==0040000) links++;
+            }
+            if (size!=entries*64) fail("directory size");
+            break;
+        }
+        case 0020000:
+            if (size || u32(i+24)!=t->value) fail("device identity");
+            slots=1;
+            break;
+        case 0100000:
+            compare_file(n,argv[t->value]);
+            slots=(size+block-1)/block;
+            if (slots>7) slots=8;
+            break;
+        default: fail("type");
+        }
+        if (u16(i+2)!=links) fail("link count");
+        for (;slots<10;slots++) if (u32(i+24+4*slots)) fail("extra zone");
+    }
+    unsigned freeblocks=0;
+    for (unsigned n=5;n<blocks;n++) {
+        if (bit(3,n-4)!=used[n]) fail("zone map");
+        if (!used[n]) freeblocks++;
+    }
+    if (argc==15 && freeblocks!=16) fail("userland reserve");
     puts("PASS: actual MFS directory, direct and indirect file data match fixture inputs");
     puts("PASS: actual qualification /dev/console character device");
     return 0;

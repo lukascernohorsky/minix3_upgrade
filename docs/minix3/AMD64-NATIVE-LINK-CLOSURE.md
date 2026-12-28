@@ -1,5 +1,78 @@
 # AMD64 native kernel link checkpoint (2026-12-28)
 
+## Optional shell and root filesystem, 2026-12-28
+
+Based on #587. Debian host GCC and GNU binutils linked real MINIX application
+sources with staged headers. All three profiles produced static ET_EXEC
+init, sh and getty without strong imports, INTERP or DYNAMIC. The host
+checks cover CSU arrays, shell entry and segment permissions. The separate
+MINIX Clang archive check still applies. No guest program ran here.
+
+| Profile | sh with symbols | installed sh | MFS bytes | 10 services + 2 fixtures, pages / 3072 |
+|---|---:|---:|---:|---:|
+| AMD64 IPC56 | 705144 | 599448 | 1605632 | 2893 |
+| AMD64 IPC120 | 705144 | 599448 | 1605632 | 3005 |
+| i386 IPC56 | 901392 | — | — | — |
+
+The 31 shell objects use all nine generated files. NBMake builds the host
+tools including nbm4, nbyacc, nblex, nbperf and nbtic. The host link uses
+the init compiler profile for libedit and sh, with size optimization for
+AMD64 libraries after the initial import check and for getty and sh.
+See [object manifest](../../releasetools/x86-shell-objects.manifest) for
+both ABIs, including libl (2), libedit (25), terminfo (9) and the additional
+52 libc objects. Each output includes the actual archive lists and sh.map.
+The shell needs no curses or separate libsys symbols. MINIX wrappers use
+the libc IPC implementation. The i386 archives contain compiler-rt helpers.
+The inherited setpgid wrapper has only limited setsid semantics.
+
+```sh
+# NBMAKE and SDKs as in the header setup below. Use new output paths.
+set -eu
+for p in 56 120; do
+    X86_IPC_PAYLOAD=$p X86_VM_BOOT_EXPORT_DIR="$PWD/base-$p" \
+      sh releasetools/test_amd64_vm_production_support_link.sh \
+      "$NBMAKE" "/tmp/minix-sdk$p" --minc-partial-host
+done
+sh releasetools/test_x86_shell_matrix.sh "$NBMAKE" \
+  /tmp/minix-sdk56 /tmp/minix-sdk120 base-56/mfs.elf base-120/mfs.elf root-check
+for p in 56 120; do
+    d="$PWD/root-check/amd64-$p"
+    X86_IPC_PAYLOAD=$p X86_QUALIFICATION_USERLAND="$d/install" \
+      X86_VM_BOOT_EXPORT_DIR="$PWD/expanded-$p" \
+      sh releasetools/test_amd64_vm_production_support_link.sh \
+      "$NBMAKE" "/tmp/minix-sdk$p" --minc-partial-host
+    sh releasetools/check_amd64_embedded_mfs.sh "expanded-$p/memory.elf" "$d/imgrd.mfs"
+done
+```
+
+The default 524288-byte MFS remains available. The optional fourth builder
+argument selects a staged install directory. Use matching MFS service
+inputs for each ABI. The ELF files carry no independent IPC profile tag.
+Install copies omit symbols. The test compares program headers and mapped
+bytes excluding section-directory metadata. Keep unstripped files for PC
+checks. The larger layout has 64 inodes, 4 KiB blocks, single indirection,
+16 free blocks and a 16 MiB builder cap. The loader independently accepted
+all six installed inputs with a test stack of 64 KiB. Recheck the page
+budget with real TTY and INIT before firmware integration. These figures
+do not qualify a twelve-service boot.
+
+The root includes console devices, ttys, gettytab, rc, rc.subr, rc.conf,
+defaults, rc.minix and rc.d/minixrc. Missing pieces include rcorder,
+the full service scripts and utilities, login and account databases.
+After fork and exec work, run
+`sh releasetools/check_amd64_shell_trace.sh USERLAND_DIRECTORY OBSERVER_TRACE`.
+A trusted host observer must supply a filtered trace beginning with
+`QEMU amd64`, then sequence, PID, increasing exec generation, event and two
+arguments. Record exec-commit only after successful image replacement
+(path, parent PID), user-pc at executed instructions (lowercase hex without
+prefix, CPL), and read-done/write-done at completed VFS returns (resolved
+path, positive byte count). Select shell entry and main, an rc read followed
+by parsecmd, then getty entry, main and console output and input.
+The observer is pending. The parser unit tests use synthetic records only.
+The checker cannot authenticate the producer or prove successful rc exit.
+
+## Earlier kernel checkpoint
+
 Base: draft PR #552, commit `8f207eca82846c97ab624d03c3cf0a0e96e8d09b`
 (tree `c233142a6cd707c28b32189115fb5214dc83d22d`). This is a
 native kernel build checkpoint, not a complete or installable MINIX release.
