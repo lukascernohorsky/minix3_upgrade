@@ -11,6 +11,17 @@ extern struct proc *amd64_boot_pick(void);
 
 static uint64_t original;
 #ifdef MINIX_AMD64_REAL_TTY_ENTRY
+void amd64_test_real_memory_ipc_blocked(unsigned reason, int nr)
+{
+    if (reason==1)
+        direct_print("NATIVE: MEMORY IPC RESET BLOCKED BY PENDING ASYNC\n");
+    else if (reason==2) {
+        direct_print("NATIVE: MEMORY IPC RESET BLOCKED BY LIVE SLOT 0x");
+        unsigned slot=(unsigned)nr;
+        for (int i=28;i>=0;i-=4) direct_print_char("0123456789abcdef"[(slot>>i)&15]);
+        direct_print("\n");
+    }
+}
 void amd64_test_real_memory_ipc_reset(const message *reply)
 {
     if (reply->m_source==SYSTEM && reply->m_type==OK)
