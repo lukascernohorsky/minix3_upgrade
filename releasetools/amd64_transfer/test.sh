@@ -44,6 +44,11 @@ if [ "${AMD64_TRANSFER_INIT_CLONE_CHECK:-no}" = yes ] &&
     echo 'INIT detached clone trial requires the region and real fork request qualification' >&2
     exit 2
 fi
+if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ] &&
+    [ "${AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK:-no}" != yes ]; then
+    echo 'Runcom qualification requires the real exec-commit trial' >&2
+    exit 2
+fi
 if [ "${AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK:-no}" = yes ]; then
     export AMD64_TRANSFER_INIT_EXEC_STAGE_CHECK=yes
     test -f "${AMD64_TRANSFER_SHELL_ELF:-}" || {
@@ -296,6 +301,9 @@ if [ "$#" -ge 2 ]; then
                             shell_entry=$(awk '/Entry point address:/{print $4}' "$out/real-shell-header")
                             printf '%s\n' "$shell_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
                             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK -DMINIX_AMD64_REAL_EXEC_SHELL_ENTRY=$shell_entry"
+                            if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ]; then
+                                real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_RUNCOM_CHECK"
+                            fi
                         fi
                     fi
                     if [ "${AMD64_TRANSFER_INIT_REGIONS_CHECK:-no}" = yes ]; then
@@ -382,7 +390,14 @@ if [ "$#" -ge 2 ]; then
                                                 done
                                             else
                                                 if [ "${AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK:-no}" = yes ]; then
-                                                    boot 512 'NATIVE: REAL INIT CHILD SHELL STARTED'
+                                                    if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ]; then
+                                                        boot 512 'NATIVE: REAL SHELL RUNCOM READ OK'
+                                                        for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM READ REPLY OK'; do
+                                                            grep -Fxq "NATIVE: $marker" "$out/seen"
+                                                        done
+                                                    else
+                                                        boot 512 'NATIVE: REAL INIT CHILD SHELL STARTED'
+                                                    fi
                                                     for marker in 'REAL CHILD EXEC REQUEST DELIVERED' 'REAL CHILD VFS EXEC FORWARDED' 'REAL CHILD VM EXEC STAGE REQUEST' 'REAL CHILD VM EXEC IMAGE STAGED OK' 'REAL CHILD PM NEWEXEC RECEIVED' 'REAL CHILD VM EXEC COMMIT REQUEST' 'REAL CHILD VFS EXEC REPLY OK' 'REAL CHILD SYS_EXEC SHELL ENTRY PUBLISHED' 'REAL CHILD SHELL CPL3 KERNEL GATE'; do
                                                         grep -Fxq "NATIVE: $marker" "$out/seen"
                                                     done

@@ -9,6 +9,9 @@
 #include <sys/signal.h>
 #ifdef MINIX_AMD64_REAL_INIT_FORK_CHECK
 #include <sys/sysctl.h>
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+#include <sys/fcntl.h>
+#endif
 #endif
 #endif
 #endif
@@ -255,6 +258,12 @@ static phys_bytes init_exec_old_root;
 #ifdef MINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK
 static int init_exec_vm_staged, init_exec_pm_new, init_exec_vm_commit, init_exec_vfs_ok;
 static int init_exec_published;
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+static int runcom_open_pending, runcom_dup_pending, runcom_fd=-1, runcom_read_ok;
+static size_t runcom_read_requested;
+static int shell_vfs_op=-1;
+static unsigned shell_vfs_reports;
+#endif
 #endif
 #endif
 
@@ -427,7 +436,11 @@ static void check_boot_heap_checkpoint(void)
 #ifdef MINIX_AMD64_REAL_INIT_EXEC_STAGE_CHECK
                                 if (init_exec_done)
 #ifdef MINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+                                    { if (runcom_read_ok) stop("NATIVE: REAL SHELL RUNCOM READ OK"); }
+#else
                                     stop("NATIVE: REAL INIT CHILD SHELL STARTED");
+#endif
 #else
                                     stop("NATIVE: REAL INIT CHILD EXEC STAGED OLD ROOT RETAINED");
 #endif
@@ -795,6 +808,75 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         init_exec_vfs_ok=1;
         direct_print("NATIVE: REAL CHILD VFS EXEC REPLY OK\n");
     }
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+    /* Observe only the actual runcom process after exec. In this trial
+     * the descriptor is followed only across ordinary non-replacing
+     * VFS operations. No user pointer or file data is read by this hook. */
+    if (init_exec_done && p==proc_addr(VFS_PROC_NR) &&
+        m->m_source==init_fork_child && IS_VFS_CALL(m->m_type)) {
+        const int op=m->m_type;
+        shell_vfs_op=op;
+        runcom_open_pending=0;
+        runcom_dup_pending=0;
+        runcom_read_requested=0;
+        if (op==VFS_OPEN && m->m_lc_vfs_path.len==sizeof("/etc/rc") &&
+            (m->m_lc_vfs_path.flags&O_ACCMODE)==O_RDONLY &&
+            !memcmp(m->m_lc_vfs_path.buf,"/etc/rc",sizeof("/etc/rc"))) {
+            runcom_fd=-1;
+            runcom_open_pending=1;
+            direct_print("NATIVE: REAL SHELL RUNCOM OPEN REQUEST\n");
+        } else if (op==VFS_READ && runcom_fd>=0 &&
+            m->m_lc_vfs_readwrite.fd==runcom_fd &&
+            m->m_lc_vfs_readwrite.len>0) {
+            runcom_read_requested=m->m_lc_vfs_readwrite.len;
+            direct_print("NATIVE: REAL SHELL RUNCOM READ REQUEST\n");
+        } else if (op==VFS_FCNTL && runcom_fd>=0 &&
+            m->m_lc_vfs_fcntl.fd==runcom_fd &&
+            (m->m_lc_vfs_fcntl.cmd==F_DUPFD ||
+                m->m_lc_vfs_fcntl.cmd==F_DUPFD_CLOEXEC)) {
+            runcom_dup_pending=1;
+        } else if (op==VFS_CLOSE && m->m_lc_vfs_close.fd!=runcom_fd) {
+            /* Closing an unrelated descriptor preserves this association. */
+        } else if (op!=VFS_FSTAT && op!=VFS_LSEEK &&
+            !(op==VFS_FCNTL && (m->m_lc_vfs_fcntl.cmd==F_GETFD ||
+                m->m_lc_vfs_fcntl.cmd==F_SETFD))) {
+            /* Unrelated requests can close or replace this descriptor.
+             * Fail conservatively rather than correlate a reused fd. */
+            runcom_fd=-1;
+        }
+        if (shell_vfs_reports<24) {
+            direct_print("NATIVE: SHELL VFS REQUEST 0x");
+            rs_hex32((uint32_t)op);
+            direct_print("\n");
+        }
+    }
+    if (init_exec_done && p->p_endpoint==init_fork_child &&
+        m->m_source==VFS_PROC_NR && shell_vfs_op>=0) {
+        if (shell_vfs_reports++<24) {
+            direct_print("NATIVE: SHELL VFS REPLY 0x");
+            rs_hex32((uint32_t)shell_vfs_op);
+            direct_print(" result=0x");
+            rs_hex32((uint32_t)m->m_type);
+            direct_print("\n");
+        }
+        if (runcom_open_pending && m->m_type>=0) {
+            runcom_fd=m->m_type;
+            direct_print("NATIVE: REAL SHELL RUNCOM OPEN REPLY OK\n");
+        }
+        if (runcom_dup_pending && m->m_type>=0)
+            runcom_fd=m->m_type;
+        if (runcom_read_requested>4 && m->m_type>4 &&
+            (size_t)m->m_type<=runcom_read_requested) {
+            runcom_read_ok=1;
+            direct_print("NATIVE: REAL SHELL RUNCOM READ REPLY OK\n");
+        }
+        shell_vfs_op=-1;
+        runcom_open_pending=0;
+        runcom_dup_pending=0;
+        runcom_read_requested=0;
+        if (runcom_read_ok) check_boot_heap_checkpoint();
+    }
+#endif
 #else
     if (init_exec_vm_request && p==proc_addr(VFS_PROC_NR) &&
         m->m_source==VM_PROC_NR && m->m_type==ENOTSUP)
@@ -1039,7 +1121,7 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
 {
     static int entered;
 #ifdef MINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK
-    if (!completed && init_exec_published && p->p_endpoint==init_fork_child) {
+    if (!completed && init_exec_published && !init_exec_done && p->p_endpoint==init_fork_child) {
         if (p->p_seg.p_cr3==init_exec_old_root || !amd64_boot_copy_ready(p))
             panic("native shell did not enter new root");
         init_exec_done=1;

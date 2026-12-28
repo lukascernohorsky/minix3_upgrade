@@ -42,3 +42,26 @@ Test porovnává adresu vstupu se skutečným ELF /bin/sh, požaduje průchod
 běžnou transakcí VFS/PM/VM a následný skutečný vstup do jádra z režimu
 ring 3 s novým prostorem. Do úspěšného QEMU testu jsou lokální linkování
 a kontrola kořenů pouze ověřením sestavení, nikoli startu.
+
+## Provozní výsledky a další samostatný milník
+
+[CI #99](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52380206865)
+a [CI #100](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52381180150)
+ověřily skutečný vstup shellu a následný vstup do jádra z ring 3 s IPC56
+a IPC120 na commitu `9e8ce7a3a29f86b9a6c8631844367b409d3a8fe2`.
+
+Volitelná zkouška runcom (`AMD64_TRANSFER_INIT_RUNCOM_CHECK=yes`
+s profilem skutečného exec-commit) zachovává všechny předchozí kontroly
+a pokračuje za prvním vstupem shellu do jádra. Požaduje skutečné otevření
+`/etc/rc` pouze pro čtení přes VFS, úspěšně vrácený deskriptor,
+odpovídající požadavek na čtení a kladnou odpověď o více než čtyřech
+bajtech, nejvýše do požadované délky. Úvodní čtyřbajtová kontrola
+hlavičky ELF nestačí. Pozorovatel sleduje běžné kopírování deskriptorů
+a při nejasné vazbě ji raději zahodí. Nemění systémová volání,
+oprávnění ani data souboru. Chybějící milník znamená selhání zkoušky;
+diagnostika zaznamenává omezený počet kódů operací a návratových hodnot
+VFS, nikdy hesla ani obsah souboru.
+
+Tento nový milník neprokazuje, že shell zpracoval či dokončil startovací
+skript, že funguje přihlášení nebo že je možné sestavit či nainstalovat
+plnou nativní distribuci AMD64. To jsou samostatné další etapy.

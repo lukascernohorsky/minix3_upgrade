@@ -115,6 +115,7 @@ jobs:
                     tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-*) export AMD64_TRANSFER_INIT_FORK_CHECK=yes;;
                   esac
                   case "$GITHUB_REF_NAME" in
+                    tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-login-realchild-runcom-*) export AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK=yes AMD64_TRANSFER_INIT_RUNCOM_CHECK=yes AMD64_TRANSFER_SHELL_ELF="$X86_QUALIFICATION_USERLAND/sh.elf";;
                     tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-login-realchild-execcommit-*) export AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK=yes AMD64_TRANSFER_SHELL_ELF="$X86_QUALIFICATION_USERLAND/sh.elf";;
                     tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-login-realchild-execstage-*) export AMD64_TRANSFER_INIT_EXEC_STAGE_CHECK=yes;;
                     tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-login-realchild-*) :;;

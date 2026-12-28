@@ -53,3 +53,27 @@ The test compares the final entry address with the actual staged
 real ring-3 kernel entry under the new root. This is stronger than the
 detached staging test, which remains independently selectable. Until
 QEMU succeeds, local links and host root tests are not runtime evidence.
+
+## Runtime evidence and the next distinct checkpoint
+
+[CI #99](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52380206865)
+and [CI #100](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52381180150)
+validated the first actual shell entry and ring-3 kernel gate with IPC56
+and IPC120, respectively, on commit
+`9e8ce7a3a29f86b9a6c8631844367b409d3a8fe2`.
+
+The opt-in runcom trial (`AMD64_TRANSFER_INIT_RUNCOM_CHECK=yes` with
+the real exec-commit profile) retains all the earlier checkpoints and
+continues the real shell beyond its first kernel gate. It requires the
+actual VFS read-only open request for `/etc/rc`, a successful returned
+descriptor, a correlated read request and a positive read reply of more
+than four bytes, bounded by the requested count. The initial four-byte
+ELF magic check alone is not sufficient. The observer follows ordinary
+descriptor duplication and conservatively drops ambiguous associations.
+It does not change system call handling, permissions or file data.
+A missing checkpoint remains a failed trial, with bounded diagnostic
+VFS operation and return codes; no password or file contents are logged.
+
+This new checkpoint is not evidence that the shell parsed or completed
+the startup script, that a login works, or that a native AMD64 release
+can be built or installed. Those remain separate milestones.
