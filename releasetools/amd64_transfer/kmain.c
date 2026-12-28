@@ -1,4 +1,5 @@
 #include <minix/ipcconst.h>
+#include <minix/callnr.h>
 /* QEMU-only platform and terminal checkpoint for the native kmain path. */
 #include "kernel/kernel.h"
 #include "kernel/clock.h"
@@ -220,6 +221,9 @@ void amd64_test_memory_reset(void)
 #ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
 static unsigned tty_policy, tty_irq, tty_notify, tty_handled, tty_in, tty_out;
 static int tty_init_ok, tty_ack, memory_state_ok, tty_state_ok;
+#ifdef MINIX_AMD64_REAL_INIT_ENTRY
+static int init_entered, init_pending, init_uid_ok, init_pid_ok;
+#endif
 static unsigned root_read, root_write, root_denied, root_hole;
 static void check_boot_heap_checkpoint(void);
 void amd64_test_vm_root_check(struct proc *p, int write, int result)
@@ -308,8 +312,19 @@ static void check_boot_heap_checkpoint(void)
             }
             const unsigned both=(1u<<3)|(1u<<4);
             if (tty_init_ok && tty_ack && memory_state_ok && tty_state_ok &&
-                (tty_policy&tty_irq&tty_notify&tty_handled&tty_in&tty_out&both)==both)
+                (tty_policy&tty_irq&tty_notify&tty_handled&tty_in&tty_out&both)==both) {
+#ifdef MINIX_AMD64_REAL_INIT_ENTRY
+                static int tty_reported;
+                if (!tty_reported) {
+                    tty_reported=1;
+                    direct_print("NATIVE: REAL TTY UART IRQ3 IRQ4 INIT OK\n");
+                }
+                if (init_entered && init_uid_ok && init_pid_ok)
+                    stop("NATIVE: REAL INIT PID1 ROOT IDENTITY OK");
+#else
                 stop("NATIVE: REAL TTY UART IRQ3 IRQ4 INIT OK");
+#endif
+            }
 #else
             stop("NATIVE: REAL PM VFS MFS MEMORY INIT OK");
 #endif
@@ -375,6 +390,23 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         check_boot_heap_checkpoint();
     }
 #ifdef MINIX_AMD64_REAL_TTY_IRQ_CHECK
+#ifdef MINIX_AMD64_REAL_INIT_ENTRY
+    if (p==proc_addr(PM_PROC_NR) && m->m_source==INIT_PROC_NR &&
+        (m->m_type==PM_GETUID || m->m_type==PM_GETPID))
+        init_pending=m->m_type;
+    if (p==proc_addr(INIT_PROC_NR) && m->m_source==PM_PROC_NR) {
+        if (init_pending==PM_GETUID && m->m_type==0 &&
+            m->m_pm_lc_getuid.euid==0 && !init_uid_ok) {
+            init_uid_ok=1;
+            direct_print("NATIVE: REAL INIT UID0 REPLY DELIVERED\n");
+        }
+        if (init_pending==PM_GETPID && m->m_type==1 && !init_pid_ok) {
+            init_pid_ok=1;
+            direct_print("NATIVE: REAL INIT PID1 REPLY DELIVERED\n");
+        }
+        init_pending=0;
+    }
+#endif
     if (p==proc_addr(RS_PROC_NR) && m->m_source==TTY_PROC_NR &&
         m->m_type==RS_INIT && m->m_rs_init.result==OK) {
         tty_init_ok=1;
@@ -558,6 +590,14 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
     }
 #endif
     static int admitted, entered_rs, metadata_reported;
+#ifdef MINIX_AMD64_REAL_INIT_ENTRY
+    if (p==proc_addr(INIT_PROC_NR) && !init_entered) {
+        if (!admitted || (priv(p)->s_flags&SYS_PROC))
+            panic("native INIT not admitted as user process");
+        init_entered=1;
+        direct_print("NATIVE: REAL INIT CPL3 KERNEL GATE\n");
+    }
+#endif
     if (p==proc_addr(RS_PROC_NR)) {
         if (!admitted) panic("real RS ran before admission");
         if (!entered_rs) {
@@ -625,6 +665,11 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
         if (proc_addr(TTY_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_TTY_ENTRY)
             panic("real TTY initial entry differs");
         direct_print("NATIVE: ELEVEN REAL SERVICE IMAGES ADMITTED\n");
+#ifdef MINIX_AMD64_REAL_INIT_ENTRY
+        if (proc_addr(INIT_PROC_NR)->p_reg.pc!=MINIX_AMD64_REAL_INIT_ENTRY)
+            panic("real INIT initial entry differs");
+        direct_print("NATIVE: TWELVE REAL BOOT IMAGES ADMITTED\n");
+#endif
 #endif
 #endif
 #endif

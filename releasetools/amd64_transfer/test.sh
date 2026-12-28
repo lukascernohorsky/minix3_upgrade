@@ -1,19 +1,23 @@
 #!/bin/sh
 set -eu
-case "$#" in 1|2|3|5|8|10|11|12) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS [DS SCHED MIB [PFS MFS [MEMORY [TTY]]]]]]]" >&2; exit 2;; esac
-if [ "$#" -eq 12 ]; then
+case "$#" in 1|2|3|5|8|10|11|12|13) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS [DS SCHED MIB [PFS MFS [MEMORY [TTY [INIT]]]]]]]]" >&2; exit 2;; esac
+if [ "$#" -ge 12 ]; then
     test "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes &&
         test "${AMD64_TRANSFER_INIT_CHECK:-no}" = yes || {
         echo 'Real TTY trial requires the SEF and initialization checks' >&2; exit 2;
     }
 fi
-if [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" = yes ] && [ "$#" -ne 12 ]; then
+if [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" = yes ] && [ "$#" -lt 12 ]; then
     echo 'MFS heap check needs the eleven-real-image initialization trial' >&2
     exit 2
 fi
 if [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ] &&
     [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" != yes ]; then
     echo 'MEMORY reset check requires the MFS heap qualification' >&2
+    exit 2
+fi
+if [ "$#" -eq 13 ] && [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" != yes ]; then
+    echo 'Real INIT trial requires the real TTY and preceding service qualifications' >&2
     exit 2
 fi
 tty_qualification_define=
@@ -208,7 +212,7 @@ if [ "$#" -ge 2 ]; then
         printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_MEMORY_ENTRY=$service_entry"
     fi
-    if [ "$#" -eq 12 ]; then
+    if [ "$#" -ge 12 ]; then
         real_tty=$(realpath "${12}")
         test -f "$real_tty"
         readelf -h "$real_tty" > "$out/real-tty-header"
@@ -217,6 +221,16 @@ if [ "$#" -ge 2 ]; then
         service_entry=$(awk '/Entry point address:/{print $4}' "$out/real-tty-header")
         printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_TTY_ENTRY=$service_entry"
+    fi
+    if [ "$#" -eq 13 ]; then
+        real_init=$(realpath "${13}")
+        test -f "$real_init"
+        readelf -h "$real_init" > "$out/real-init-header"
+        grep -Eq 'Class:[[:space:]]+ELF64' "$out/real-init-header"
+        grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-init-header"
+        service_entry=$(awk '/Entry point address:/{print $4}' "$out/real-init-header")
+        printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
+        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_ENTRY=$service_entry"
     fi
     if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
         [ "$#" -ge 5 ] || { echo "SEF check requires real VM, RS, PM and VFS" >&2; exit 2; }
@@ -258,13 +272,17 @@ if [ "$#" -ge 2 ]; then
                     if [ "$#" -ge 11 ]; then
                         cp "$real_memory" "$esp/memory"
                         sha256sum "$esp/memory"
-                        if [ "$#" -eq 12 ]; then
+                        if [ "$#" -ge 12 ]; then
                             cp "$real_tty" "$esp/tty"
                             sha256sum "$esp/tty"
                         fi
                     fi
                 fi
             fi
+        fi
+        if [ "$#" -eq 13 ]; then
+            cp "$real_init" "$esp/init"
+            sha256sum "$esp/init"
         fi
         sha256sum "$esp/rs"
         if [ "${AMD64_TRANSFER_BUILD_ONLY:-no}" = yes ]; then
@@ -276,7 +294,16 @@ if [ "$#" -ge 2 ]; then
                 if [ "${AMD64_TRANSFER_BOOT_HEAP_CHECK:-no}" = yes ]; then
                     if [ "${AMD64_TRANSFER_MEMORY_RESET_CHECK:-no}" = yes ]; then
                         if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
-                            boot 512 'NATIVE: REAL TTY UART IRQ3 IRQ4 INIT OK'
+                            if [ "$#" -eq 13 ]; then
+                                boot 512 'NATIVE: REAL INIT PID1 ROOT IDENTITY OK'
+                                grep -Fxq 'NATIVE: TWELVE REAL BOOT IMAGES ADMITTED' "$out/seen"
+                                grep -Fxq 'NATIVE: REAL INIT CPL3 KERNEL GATE' "$out/seen"
+                                grep -Fxq 'NATIVE: REAL INIT UID0 REPLY DELIVERED' "$out/seen"
+                                grep -Fxq 'NATIVE: REAL INIT PID1 REPLY DELIVERED' "$out/seen"
+                                grep -Fxq 'NATIVE: REAL TTY UART IRQ3 IRQ4 INIT OK' "$out/seen"
+                            else
+                                boot 512 'NATIVE: REAL TTY UART IRQ3 IRQ4 INIT OK'
+                            fi
                             grep -Fxq 'NATIVE: REAL PM VFS MFS MEMORY INIT OK' "$out/seen"
                             grep -Fxq 'NATIVE: REAL TTY UART IRQ3 HANDLED' "$out/seen"
                             grep -Fxq 'NATIVE: REAL TTY UART IRQ4 HANDLED' "$out/seen"
@@ -304,7 +331,7 @@ if [ "$#" -ge 2 ]; then
                 fi
                 grep -Fxq 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK' "$out/seen"
                 grep -Fxq 'NATIVE: REAL PM BOOT TABLE DELIVERED TO VFS' "$out/seen"
-                if [ "$#" -eq 12 ]; then
+                if [ "$#" -ge 12 ]; then
                     grep -Fxq 'NATIVE: ELEVEN REAL SERVICE IMAGES ADMITTED' "$out/seen"
                     grep -Fxq 'NATIVE: EFI SERIAL CONSOLE PARAMS VERIFIED' "$out/seen"
                 fi
