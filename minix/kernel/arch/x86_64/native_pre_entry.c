@@ -1,5 +1,6 @@
 #include "kernel/kernel.h"
 #include "native_pre_entry.h"
+#include "native_stacktrace.h"
 #include "bootstrap_entry_abi.h"
 #include "bootstrap_paging.h"
 #include <string.h>
@@ -9,6 +10,17 @@
 #define LOW AMD64_BOOTSTRAP_LOW_END
 #define LIMIT MINIX_AMD64_BOOT_ALLOC_LIMIT
 static int entered;
+static uintptr_t trace_stack_low,trace_stack_high;
+
+int
+amd64_native_boot_stack_bounds(uintptr_t sp, uintptr_t *low, uintptr_t *high)
+{
+    if (!entered || !low || !high || trace_stack_low>=trace_stack_high || sp<trace_stack_low || sp>=trace_stack_high)
+        return 0;
+    *low=trace_stack_low;
+    *high=trace_stack_high;
+    return 1;
+}
 
 static int
 interval(uint64_t a, uint64_t n)
@@ -185,6 +197,9 @@ amd64_kernel_pre_entry(const struct amd64_native_handoff *h,
         .module_phys=m->mod_start,.module_bytes=mbytes,.module_alias=h->vm_module_alias,
         .supervisor=s->supervisor,.supervisor_count=h->supervisor_count,.work=&s->workspace};
     if (amd64_kernel_boot_vm_configure(&s->vm)!=OK) return NULL;
+    /* Existing validation established the exact owned supervisor stack. */
+    trace_stack_low=h->stack_base;
+    trace_stack_high=h->stack_base+h->stack_bytes;
     entered=1;
     return &s->info;
 }

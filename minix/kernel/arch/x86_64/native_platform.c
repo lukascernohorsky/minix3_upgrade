@@ -3,6 +3,7 @@
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
 #include "native_cpu_tables.h"
+#include "native_stacktrace.h"
 #include <minix/ipcconst.h>
 #include <string.h>
 
@@ -12,6 +13,23 @@ static _Alignas(16) struct gatedesc_s idt[AMD64_NATIVE_IDT_ENTRIES];
 static _Alignas(16) unsigned char ring0[32768], emergency[3][16384];
 static struct desctableptr_s gdtr, idtr;
 static uint64_t boot_root;
+
+int
+amd64_native_stack_bounds(uintptr_t sp, uintptr_t *low, uintptr_t *high)
+{
+    if (!low || !high) return 0;
+    const unsigned char *const stacks[]={ring0,emergency[0],emergency[1],emergency[2]};
+    const size_t bytes[]={sizeof(ring0),sizeof(emergency[0]),sizeof(emergency[1]),sizeof(emergency[2])};
+    for (unsigned i=0;i<__arraycount(stacks);++i) {
+        uintptr_t base=(uintptr_t)stacks[i];
+        if (sp>=base && sp-base<bytes[i]) {
+            *low=base;
+            *high=base+bytes[i];
+            return 1;
+        }
+    }
+    return amd64_native_boot_stack_bounds(sp,low,high);
+}
 extern void amd64_boot_fault(void), amd64_native_irq0(void);
 #ifdef MINIX_AMD64_VM_BOOT_TEST
 extern void test_gate(void);
