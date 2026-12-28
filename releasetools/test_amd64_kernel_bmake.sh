@@ -36,6 +36,21 @@ readelf -lW "$work/kernel" > "$work/segments"
 ! grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/segments"
 awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n!=3 || bad}' "$work/segments"
 sh releasetools/amd64_transfer/check-userinfo-layout.sh "$work/kernel"
+# Check the actual linked fatal exception stubs. The CPU itself supplies
+# an error word for these architectural vectors; other vectors need zero.
+test "$(grep -Ec '[[:space:]]t[[:space:]]amd64_native_exception[0-9]+$' "$work/symbols")" -eq 32
+readelf -sW "$work/kernel" > "$work/exception-symbols"
+awk '$8=="amd64_native_exception_table" {n++; if($3!=256 || $4!="OBJECT") bad=1}
+    END {exit n!=1 || bad}' "$work/exception-symbols"
+for v in $(seq 0 31); do
+    objdump -d --disassemble="amd64_native_exception$v" "$work/kernel" > "$work/stub"
+    awk '/[[:space:]]push[[:space:]]/ {print $NF}' "$work/stub" > "$work/pushes"
+    case "$v" in 8|10|11|12|13|14|17|21|29|30) count=1;; *) count=2;; esac
+    test "$(wc -l < "$work/pushes")" -eq "$count"
+    test "$(tail -n 1 "$work/pushes")" = "\$0x$(printf '%x' "$v")"
+    if [ "$count" = 2 ]; then test "$(head -n 1 "$work/pushes")" = '$0x0'; fi
+done
+echo 'PASS: all 32 linked native fatal exception frames normalized'
 if [ -n "${AMD64_BMAKE_KERNEL_EXPORT_DIR:-}" ]; then
     mkdir -p "$AMD64_BMAKE_KERNEL_EXPORT_DIR"
     cp "$work/kernel" "$work/header" "$work/segments" "$work/build.log" "$AMD64_BMAKE_KERNEL_EXPORT_DIR/"

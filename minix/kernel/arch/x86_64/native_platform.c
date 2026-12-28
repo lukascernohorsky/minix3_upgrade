@@ -3,6 +3,7 @@
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
 #include "native_cpu_tables.h"
+#include "direct_utils.h"
 #include <minix/ipcconst.h>
 #include <string.h>
 
@@ -14,10 +15,54 @@ static struct desctableptr_s gdtr, idtr;
 static uint64_t boot_root;
 extern void amd64_boot_fault(void), amd64_native_irq0(void);
 extern void amd64_native_irq3(void), amd64_native_irq4(void);
+extern void (*const amd64_native_exception_table[32])(void);
 #ifdef MINIX_AMD64_VM_BOOT_TEST
 extern void test_gate(void);
 extern void amd64_test_tables(uint64_t);
 #endif
+
+/* Interrupt/trap entry normalized by native_kcall.S. Only consume
+ * architecturally supplied words. Do not walk a potentially damaged
+ * stack or fetch data at the fault address. */
+struct native_exception_frame {
+    uint64_t vector, error, pc, cs, flags;
+};
+
+static void
+fault_hex(uint64_t v)
+{
+    static const char digits[]="0123456789abcdef";
+    direct_print("0x");
+    for (int i=60;i>=0;i-=4) direct_print_char(digits[(v>>i)&15]);
+}
+
+void
+amd64_native_exception_panic(const struct native_exception_frame *f)
+{
+    direct_print("NATIVE: CPU EXCEPTION vector=");
+    fault_hex(f->vector);
+    direct_print(" error=");
+    fault_hex(f->error);
+    direct_print(" pc=");
+    fault_hex(f->pc);
+    direct_print(" cs=");
+    fault_hex(f->cs);
+    if (f->vector==14) {
+        uint64_t cr2;
+        __asm__ volatile("mov %%cr2,%0":"=r"(cr2));
+        direct_print(" address=");
+        fault_hex(cr2);
+    }
+    const struct proc *current=get_cpulocal_var(proc_ptr);
+    for (int i=0;i<NR_BOOT_MODULES;i++) {
+        if (current!=proc_addr(i)) continue;
+        direct_print(" boot-slot=");
+        fault_hex((unsigned)i);
+        break;
+    }
+    direct_print("\n");
+    panic("CPU exception");
+}
 
 void
 read_tsc_64(uint64_t *v)
@@ -67,7 +112,7 @@ prot_init(void)
     for (unsigned i=0;i<__arraycount(emergency);i++)
         ist[i]=(uintptr_t)(emergency[i]+sizeof(emergency[i]));
     for (unsigned i=0;i<__arraycount(idt);i++) {
-        void (*entry)(void)=amd64_boot_fault;
+        void (*entry)(void)=i<32 ? amd64_native_exception_table[i] : amd64_boot_fault;
         /* Double fault, NMI and machine check have independent stacks. */
         unsigned index=i==8 ? 1 : i==2 ? 2 : i==18 ? 3 : 0;
         if (i==AMD64_PIC_VECTOR) entry=amd64_native_irq0;
@@ -79,7 +124,7 @@ prot_init(void)
         if (i==0xf4) entry=test_gate;
 #endif
         if (minix_amd64_native_interrupt_gate(&idt[i],(uintptr_t)entry,
-            index,(entry==amd64_boot_fault || entry==amd64_native_irq0 ||
+            index,(i<32 || entry==amd64_boot_fault || entry==amd64_native_irq0 ||
                 entry==amd64_native_irq3 || entry==amd64_native_irq4) ? 0 : 3,0))
             panic("native IDT construction");
     }

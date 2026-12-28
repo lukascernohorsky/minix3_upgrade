@@ -66,6 +66,56 @@ amd64_native_irq\number:
 NATIVE_UART_IRQ 3
 NATIVE_UART_IRQ 4
 
+/* Normalize the architectural CPU exception frame for a fatal
+ * diagnostic only. No fault is masked, retried or returned to userland. */
+.macro NATIVE_EXCEPTION number has_error
+.type amd64_native_exception\number,@function
+amd64_native_exception\number:
+.if !\has_error
+    pushq $0
+.endif
+    pushq $\number
+    jmp .Lexception
+.size amd64_native_exception\number,.-amd64_native_exception\number
+.endm
+NATIVE_EXCEPTION 0 0
+NATIVE_EXCEPTION 1 0
+NATIVE_EXCEPTION 2 0
+NATIVE_EXCEPTION 3 0
+NATIVE_EXCEPTION 4 0
+NATIVE_EXCEPTION 5 0
+NATIVE_EXCEPTION 6 0
+NATIVE_EXCEPTION 7 0
+NATIVE_EXCEPTION 8 1
+NATIVE_EXCEPTION 9 0
+NATIVE_EXCEPTION 10 1
+NATIVE_EXCEPTION 11 1
+NATIVE_EXCEPTION 12 1
+NATIVE_EXCEPTION 13 1
+NATIVE_EXCEPTION 14 1
+NATIVE_EXCEPTION 15 0
+NATIVE_EXCEPTION 16 0
+NATIVE_EXCEPTION 17 1
+NATIVE_EXCEPTION 18 0
+NATIVE_EXCEPTION 19 0
+NATIVE_EXCEPTION 20 0
+NATIVE_EXCEPTION 21 1
+NATIVE_EXCEPTION 22 0
+NATIVE_EXCEPTION 23 0
+NATIVE_EXCEPTION 24 0
+NATIVE_EXCEPTION 25 0
+NATIVE_EXCEPTION 26 0
+NATIVE_EXCEPTION 27 0
+NATIVE_EXCEPTION 28 0
+NATIVE_EXCEPTION 29 1
+NATIVE_EXCEPTION 30 1
+NATIVE_EXCEPTION 31 0
+.Lexception:
+    cld
+    movq %rsp,%rdi
+    andq $-16,%rsp
+    call amd64_native_exception_panic
+    ud2
 .globl amd64_boot_fault
 amd64_boot_fault:
     cld
@@ -76,4 +126,41 @@ amd64_boot_fault:
     ud2
 .section .rodata
 fault_text: .asciz "CPU exception"
+.p2align 3
+.globl amd64_native_exception_table
+.type amd64_native_exception_table,@object
+amd64_native_exception_table:
+    .quad amd64_native_exception0
+    .quad amd64_native_exception1
+    .quad amd64_native_exception2
+    .quad amd64_native_exception3
+    .quad amd64_native_exception4
+    .quad amd64_native_exception5
+    .quad amd64_native_exception6
+    .quad amd64_native_exception7
+    .quad amd64_native_exception8
+    .quad amd64_native_exception9
+    .quad amd64_native_exception10
+    .quad amd64_native_exception11
+    .quad amd64_native_exception12
+    .quad amd64_native_exception13
+    .quad amd64_native_exception14
+    .quad amd64_native_exception15
+    .quad amd64_native_exception16
+    .quad amd64_native_exception17
+    .quad amd64_native_exception18
+    .quad amd64_native_exception19
+    .quad amd64_native_exception20
+    .quad amd64_native_exception21
+    .quad amd64_native_exception22
+    .quad amd64_native_exception23
+    .quad amd64_native_exception24
+    .quad amd64_native_exception25
+    .quad amd64_native_exception26
+    .quad amd64_native_exception27
+    .quad amd64_native_exception28
+    .quad amd64_native_exception29
+    .quad amd64_native_exception30
+    .quad amd64_native_exception31
+.size amd64_native_exception_table,.-amd64_native_exception_table
 .section .note.GNU-stack,"",@progbits
