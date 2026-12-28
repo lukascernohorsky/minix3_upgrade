@@ -64,6 +64,27 @@ SHA-256 místních TTY výstupů:
 - 56 B: `1130a65eb43c2ea0e181fd2d5e0e57c4cae4a41f948c7eaa1e73434540f26f43`
 - 120 B: `e49e8baf3de1676e7922353967de2ccbc6dabb55b631e6120372819071466861`
 
+Dodatečné lokální kontroly po otevření draftu:
+
+- `sh build.sh -m i386 target-check`: návrat 0. Pro amd64 očekávaný
+  návrat 1: port není kvalifikován, readiness inventář uvádí chybějící
+  strojové hlavičky memory/ipcconst a fragment libc systémových volání.
+- `test_x86_ipc_selector.sh`: návrat 1. Kontrola profilů build.sh,
+  samostatných výstupů, odmítnutí přepsání SDK cizím ABI a předchozí
+  kontroly wide služeb prošly. Následující hostitelský link testu
+  nativního VM rootu selhal na symbolech `amd64_boot_service_ready`,
+  `data_copy`, `enqueue`, `amd64_boot_vm_self_map`,
+  `amd64_boot_bind_service`. Stejnou chybu (návrat 1) reprodukuje
+  samostatný `X86_IPC_PAYLOAD=120 test_x86_native_kernel_vm_root.sh`.
+  Produkční VMCTL zdroj a testovací skript a klient se od #551
+  nezměnily. Celý selektor tedy není zelený, k novému wide TTY testu
+  přes selektor nedošel; přímý TTY test na wide SDK prošel.
+  Selhání linkování hostitelského testu samo o sobě neprokazuje, že
+  providery chybí v každém cílovém kernelu. Opravit vazbu testu na
+  skutečný produkční kód, nikoli doplnit prázdné implementace.
+- Nativní SMP test dále uvádí chybějící `arch_smp.h`. SMP není
+  kvalifikováno.
+
 Plné CI nebylo ručně spuštěno; celá souhrnná sada ani cílový MINIX
 Clang nebyly lokálně ověřeny.
 

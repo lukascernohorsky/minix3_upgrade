@@ -96,6 +96,36 @@ are diagnostic fingerprints, not published binaries):
 - payload 56: `1130a65eb43c2ea0e181fd2d5e0e57c4cae4a41f948c7eaa1e73434540f26f43`
 - payload 120: `e49e8baf3de1676e7922353967de2ccbc6dabb55b631e6120372819071466861`
 
+Additional local checks after the draft was opened:
+
+```sh
+sh build.sh -m i386 target-check
+sh build.sh -m amd64 target-check
+sh releasetools/test_x86_ipc_selector.sh "$NB" "$WORK/sdk56"
+X86_IPC_PAYLOAD=120 sh releasetools/test_x86_native_kernel_vm_root.sh "$WORK/sdk120"
+```
+
+- i386 target-check: exit 0. AMD64 target-check: expected exit 1
+  (unqualified native port; missing memory/ipcconst machine headers
+  and libc syscall make fragment in readiness inventory).
+- IPC selector: exit 1. Its build.sh profile, separate-root,
+  wrong-SDK install rejection and the preceding wide service checks
+  succeeded. A later host executable link in the existing native VM
+  root qualification fails on unresolved
+  `amd64_boot_service_ready`, `data_copy`, `enqueue`,
+  `amd64_boot_vm_self_map`, `amd64_boot_bind_service`.
+  The isolated 120-byte root test reproduces this failure (exit 1).
+  The corresponding production VMCTL source and its test script and
+  client are unchanged from #551. This is not a successful full
+  selector run, and the newly added wide TTY test was not reached
+  through it; the direct TTY test on the 120-byte SDK passed separately.
+  The failure concerns the host link boundary and does not by itself
+  prove these providers are absent from every target kernel build.
+  Correct the test/production provider boundary using actual code;
+  do not satisfy the link with empty implementations.
+- Native kernel SMP qualification also reports missing `arch_smp.h`.
+  Do not claim SMP qualification.
+
 No full CI was manually triggered for this checkpoint. The aggregate
 archive lane and actual MINIX Clang target lane were not run locally.
 
