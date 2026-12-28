@@ -252,6 +252,10 @@ static int init_fork_vfs_ok, init_fork_parent_ok, init_fork_child_ok, init_fork_
 static int init_exec_requested, init_exec_forwarded, init_exec_vm_request;
 static int init_exec_vm_refused, init_exec_vfs_refused, init_exec_done;
 static phys_bytes init_exec_old_root;
+#ifdef MINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK
+static int init_exec_vm_staged, init_exec_pm_new, init_exec_vm_commit, init_exec_vfs_ok;
+static int init_exec_published;
+#endif
 #endif
 
 #ifdef MINIX_AMD64_REAL_INIT_REGIONS_CHECK
@@ -422,7 +426,11 @@ static void check_boot_heap_checkpoint(void)
                                 init_fork_child_ok && init_fork_child_running) {
 #ifdef MINIX_AMD64_REAL_INIT_EXEC_STAGE_CHECK
                                 if (init_exec_done)
+#ifdef MINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK
+                                    stop("NATIVE: REAL INIT CHILD SHELL STARTED");
+#else
                                     stop("NATIVE: REAL INIT CHILD EXEC STAGED OLD ROOT RETAINED");
+#endif
 #else
                                 stop("NATIVE: REAL INIT FORK CHILD RUNNING OK");
 #endif
@@ -764,6 +772,30 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         init_exec_vm_request=1;
         direct_print("NATIVE: REAL CHILD VM EXEC STAGE REQUEST\n");
     }
+#ifdef MINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK
+    if (init_exec_vm_request && !init_exec_vm_staged && p==proc_addr(VFS_PROC_NR) &&
+        m->m_source==VM_PROC_NR && m->m_type==OK) {
+        init_exec_vm_staged=1;
+        direct_print("NATIVE: REAL CHILD VM EXEC IMAGE STAGED OK\n");
+    }
+    if (init_exec_vm_staged && p==proc_addr(PM_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        m->m_type==PM_EXEC_NEW && m->m_lexec_pm_exec_new.endpt==init_fork_child) {
+        init_exec_pm_new=1;
+        direct_print("NATIVE: REAL CHILD PM NEWEXEC RECEIVED\n");
+    }
+    if (init_exec_pm_new && p==proc_addr(VM_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        m->m_type==VM_PROCCTL && m->VMPCTL_WHO==init_fork_child &&
+        m->VMPCTL_PARAM==VMPPARAM_NATIVE_EXEC_COMMIT) {
+        init_exec_vm_commit=1;
+        direct_print("NATIVE: REAL CHILD VM EXEC COMMIT REQUEST\n");
+    }
+    if (init_exec_vm_commit && p==proc_addr(PM_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        m->m_type==VFS_PM_EXEC_REPLY && m->VFS_PM_ENDPT==init_fork_child &&
+        m->VFS_PM_STATUS==OK) {
+        init_exec_vfs_ok=1;
+        direct_print("NATIVE: REAL CHILD VFS EXEC REPLY OK\n");
+    }
+#else
     if (init_exec_vm_request && p==proc_addr(VFS_PROC_NR) &&
         m->m_source==VM_PROC_NR && m->m_type==ENOTSUP)
         init_exec_vm_refused=1;
@@ -780,6 +812,7 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
             panic("native exec staged image changed old root");
         init_exec_done=1;
     }
+#endif
 #endif
 #endif
     /* Locate any VM allocation failure in actual VFS startup, without
@@ -978,10 +1011,39 @@ amd64_test_real_rs_result(struct proc *p, const message *request,
 /* A real linked VM ran through the validated CPL3 gate. Only count
  * initial-service admission when the actual kernel roots and flags
  * establish completion; no fixture syscall or synthetic marker. */
+#ifdef MINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK
+void
+amd64_test_real_exec_publish(struct proc *p)
+{
+    if (!init_exec_vfs_ok || p->p_endpoint!=init_fork_child ||
+        !init_exec_old_root || p->p_seg.p_cr3==init_exec_old_root ||
+        p->p_reg.pc!=MINIX_AMD64_REAL_EXEC_SHELL_ENTRY ||
+        (p->p_name[0]!='s' || p->p_name[1]!='h' || p->p_name[2]) || (priv(p)->s_flags&SYS_PROC))
+        panic("native exec actual shell entry/root identity");
+    phys_bytes pa;
+    uint64_t flags;
+    if (vm_lookup(p,p->p_reg.pc,&pa,&flags)!=OK ||
+        (flags&(AMD64_BOOTSTRAP_PTE_NX|AMD64_BOOTSTRAP_PTE_WRITE)) ||
+        vm_lookup(p,p->p_reg.sp,&pa,&flags)!=OK ||
+        !(flags&AMD64_BOOTSTRAP_PTE_WRITE) || !(flags&AMD64_BOOTSTRAP_PTE_NX))
+        panic("native exec final shell permissions");
+    init_exec_published=1;
+    direct_print("NATIVE: REAL CHILD SYS_EXEC SHELL ENTRY PUBLISHED\n");
+}
+#endif
 void
 amd64_test_real_vm_progress(struct proc *p, int completed)
 {
     static int entered;
+#ifdef MINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK
+    if (!completed && init_exec_published && p->p_endpoint==init_fork_child) {
+        if (p->p_seg.p_cr3==init_exec_old_root || !amd64_boot_copy_ready(p))
+            panic("native shell did not enter new root");
+        init_exec_done=1;
+        direct_print("NATIVE: REAL CHILD SHELL CPL3 KERNEL GATE\n");
+        check_boot_heap_checkpoint();
+    }
+#endif
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
 #ifdef MINIX_AMD64_REAL_SEF_CHECK
     if (completed && vm_sef_grant && vm_sef_async && pm_scheduled && pm_released) {

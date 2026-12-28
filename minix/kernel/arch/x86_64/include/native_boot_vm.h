@@ -58,6 +58,12 @@ int amd64_boot_fork_record(struct proc *, vir_bytes, struct proc *, vir_bytes);
 int amd64_boot_commit_fork(struct proc *, const struct pt64_fork_bind *,
     endpoint_t *, vir_bytes *);
 int amd64_boot_service_ready(struct proc *);
+void amd64_boot_exec_reset(void);
+int amd64_boot_exec_authorized(struct proc *, int);
+int amd64_boot_exec_detach(struct proc *, vir_bytes, phys_bytes);
+int amd64_boot_commit_exec(struct proc *, const struct pt64_exec_bind *);
+int amd64_boot_exec_ready(struct proc *, vir_bytes, vir_bytes, vir_bytes);
+void amd64_boot_exec_finish(struct proc *);
 int amd64_boot_service_anon_map(struct proc *, uint64_t, uint64_t, int, int);
 int amd64_boot_switch_service(struct proc *, int);
 int amd64_boot_switch_copy(struct proc *, int);

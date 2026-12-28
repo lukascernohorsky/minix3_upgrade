@@ -321,6 +321,20 @@ int main(void)
     }
     CHECK(unchanged());
     allocs=reads=finishes=releases=0;
+    struct pt64_vm_boot_heap exec_heap={1,2};
+    service=service_sentinel;
+#define EXEC_HEAP(cap) pt64_vm_load_exec_image_heap(&pt,&ex,&ops,NULL,&plan,pages,(cap),stack_frame,frame_size,exec_ps,&service,8192,&exec_heap)
+    CHECK(EXEC_HEAP(8)==ENOMEM && !allocs && SAME_SERVICE && unchanged() &&
+        exec_heap.floor==1 && exec_heap.limit==2);
+    CHECK(EXEC_HEAP(NP)==OK && service.image.page_count==9 &&
+        exec_heap.floor==DATA+39 && exec_heap.limit==DATA+3*4096 &&
+        service.ps_strings==exec_ps && service.sp==STACK-frame_size);
+    for (size_t i=service.image.page_count;i;--i) {
+        CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
+        release(NULL,pages[i-1].phys);
+    }
+    CHECK(unchanged());
+    allocs=reads=finishes=releases=0;
     const struct pt64_vm_boot_module_ops module_ops={payload_alloc,end_write,release,read_module};
     struct boot_image module = { .proc_nr = 0 };
     strcpy(module.proc_name,"rs"); module.start_addr=MODULE_BASE;

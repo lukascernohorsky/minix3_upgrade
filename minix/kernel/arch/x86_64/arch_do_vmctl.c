@@ -33,6 +33,23 @@ arch_do_vmctl(message *m_ptr, struct proc *p)
         }
         return r;
     }
+    case VMCTL_AMD64_EXEC_DETACH:
+        if (m_ptr->SVMCTL_VALUE!=1) return EINVAL;
+        return amd64_boot_exec_detach(p,(vir_bytes)m_ptr->SVMCTL_PTROOT_V,
+            m_ptr->SVMCTL_PTROOT);
+    case VMCTL_AMD64_EXEC_COMMIT: {
+        static struct pt64_exec_bind request;
+        if (m_ptr->SVMCTL_VALUE!=sizeof(request)) return EINVAL;
+        int r=data_copy(VM_PROC_NR,(vir_bytes)m_ptr->SVMCTL_PTROOT_V,
+            KERNEL,(vir_bytes)&request,sizeof(request));
+        if (r!=OK) return r;
+        return amd64_boot_commit_exec(p,&request);
+    }
+    case VMCTL_AMD64_EXEC_ABORT:
+        if (!amd64_boot_exec_authorized(p,0) || m_ptr->SVMCTL_VALUE!=0)
+            return EPERM;
+        amd64_boot_exec_reset();
+        return OK;
     case VMCTL_BOOTINHIBIT_CLEAR:
         if (!amd64_boot_service_ready(p)) return ENOTSUP;
         RTS_UNSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT);

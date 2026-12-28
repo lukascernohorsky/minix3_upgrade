@@ -25,3 +25,20 @@ zůstávají zachovány. Hostitelský test ověřuje zachování starého prosto
 při chybě i nové nezávislé stránky při úspěchu. Tento test nepřepíná
 aktivní proces. VFS pro vlastní připnuté buffery používá u stat/read
 běžné přímé granty; pravidla pro cizí buffery zůstávají zachována.
+
+## Kandidát prvního skutečného exec
+
+Profil exec-commit ponechá připravený obraz a metadata VM a provede
+standardní transakci PM newexec pro název procesu a oprávnění. VFS uzavírá
+deskriptory close-on-exec až po výměně adresního prostoru. Jádro přijme
+pouze správně odebrané dočasné RW/NX stránky VM v rámci autentického
+požadavku VFS, ověří úplný seznam nových mapování a zveřejní adresní
+prostor při stále zablokovaném potomkovi. Pouze běžný PM SYS_EXEC nastaví
+očekávané PC, SP a ps_strings a uvolní blokování. Původní prostor a
+stránky jsou zatím v karanténě; opakovaný exec a úplné uvolnění zdrojů
+při ukončení procesu nejsou v této etapě kvalifikovány.
+
+Test porovnává adresu vstupu se skutečným ELF /bin/sh, požaduje průchod
+běžnou transakcí VFS/PM/VM a následný skutečný vstup do jádra z režimu
+ring 3 s novým prostorem. Do úspěšného QEMU testu jsou lokální linkování
+a kontrola kořenů pouze ověřením sestavení, nikoli startu.

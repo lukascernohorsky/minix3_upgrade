@@ -306,9 +306,20 @@ if [ "$native_archive" = no ]; then
             -c "$vm/fork.c" -o "$work/fork-boot.o"
         check_object "$work/fork-boot.o"
     fi
+    if [ "${X86_VM_EXEC_STAGE_TRIAL:-no}" = yes ]; then
+        compile -I"$vm" -I"$vm/arch/x86_64" -DMINIX_AMD64_EXEC_STAGE_TRIAL=1 \
+            -c "$vm/arch/x86_64/pagetable.c" -o "$work/pagetable-stage.o"
+        check_object "$work/pagetable-stage.o"
+    fi
     set --
     while IFS= read -r obj; do
-        case "$obj" in rs.o) set -- "$@" "$work/rs-boot.o";;
+        case "$obj" in pagetable.o)
+            if [ "${X86_VM_EXEC_STAGE_TRIAL:-no}" = yes ]; then
+                set -- "$@" "$work/pagetable-stage.o"
+            else
+                set -- "$@" "$work/vm/$obj"
+            fi;;
+        rs.o) set -- "$@" "$work/rs-boot.o";;
         fork.o)
             if [ "${X86_VM_FORK_CLONE_TRIAL:-no}" = yes ]; then
                 set -- "$@" "$work/fork-boot.o"

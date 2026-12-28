@@ -3,6 +3,7 @@
 #include "native_handoff.h"
 #include "bootstrap_paging.h"
 #include <limits.h>
+#include <sys/exec.h>
 #include <string.h>
 
 #define PAGE AMD64_BOOTSTRAP_PAGE_SIZE
@@ -487,6 +488,28 @@ amd64_boot_kernel_active(void)
 static unsigned char self_frames[LIMIT/PAGE/8];
 static struct pt64_vm_boot_page fork_copied[PT64_BOOT_BIND_PAGES];
 static size_t fork_count;
+static phys_bytes exec_frames[PT64_BOOT_BIND_PAGES];
+static size_t exec_count;
+
+void
+amd64_boot_exec_reset(void)
+{
+    exec_count=0;
+}
+
+int
+amd64_boot_exec_detach(struct proc *target, vir_bytes va, phys_bytes pa)
+{
+    if (!amd64_boot_exec_authorized(target,0) || exec_count==PT64_BOOT_BIND_PAGES ||
+        amd64_boot_vm_self_owned_page(initial_vm,va)!=OK) return EPERM;
+    struct vm_pt64_mapping leaf;
+    if (vm_pt64_lookup(&configured->work->arena.pt.pt_tree,va,&leaf)!=VM_PT64_OK ||
+        leaf.phys!=pa) return EINVAL;
+    for (size_t i=0;i<exec_count;++i) if (exec_frames[i]==pa) return EEXIST;
+    int r=amd64_boot_vm_self_map(initial_vm,va,pa,1,1);
+    if (r==OK) exec_frames[exec_count++]=pa;
+    return r;
+}
 
 void
 amd64_boot_fork_reset(void)
@@ -581,6 +604,9 @@ amd64_boot_vm_self_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
         for (size_t i=0;i<fork_count;++i)
             if (fork_copied[i].phys>=pa && fork_copied[i].phys-pa<bytes)
                 fork_copied[i].phys=0;
+        for (size_t i=0;i<exec_count;++i)
+            if (exec_frames[i]>=pa && exec_frames[i]-pa<bytes)
+                exec_frames[i]=0;
     }
     for (uint64_t off=0;off<bytes;off+=PAGE) {
         uint64_t n=(pa+off)/PAGE;
@@ -691,6 +717,22 @@ static struct service_root {
     vir_bytes service_heap_limit, service_heap_end;
     struct stackframe_s frame;
 } services[NR_PROCS];
+/* The first admitted child may replace its image once. The original
+ * root remains quarantined until repeatable native reclamation exists. */
+static struct service_root exec_replacement;
+static struct {
+    endpoint_t endpoint;
+    vir_bytes pc, sp, ps;
+    int pending;
+} exec_start;
+
+static struct service_root *
+service_slot(struct proc *p)
+{
+    if (exec_replacement.owner==p && exec_replacement.endpoint==p->p_endpoint)
+        return &exec_replacement;
+    return &services[p->p_nr];
+}
 
 int
 amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
@@ -1005,11 +1047,189 @@ discard:
     return r;
 }
 
+/* Commit a fully staged executable only after ordinary PM accepted the
+ * VFS newexec request. All old and new roots remain kernel-owned, and
+ * the target remains blocked until common SYS_EXEC installs its frame. */
+int
+amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
+{
+    static struct amd64_kernel_root_span manifest[AMD64_ADMISSION_MAX_SPANS];
+    static struct vm_pt64_user_page user[PT64_BOOT_BIND_PAGES];
+    static struct amd64_kernel_user_leaf snapshot[PT64_BOOT_BIND_PAGES+1];
+    static struct vm_pt64_undo undo[PT64_BOOT_BIND_PAGES*VM_PT64_UNDO_PER_PAGE];
+    static struct vm_pt64_page allocated[PT64_BOOT_BIND_PAGES*VM_PT64_ALLOC_PER_PAGE];
+    const struct vm_pt64_workspace space={undo,__arraycount(undo),
+        allocated,__arraycount(allocated)};
+    _Static_assert(PT64_BOOT_BIND_PAGES+AMD64_ROOT_MAX_SPANS<=
+        AMD64_ADMISSION_MAX_SPANS,"service admission capacity");
+    struct amd64_boot_vm *b=configured;
+    if (!req || !amd64_boot_exec_authorized(p,1) || exec_start.pending ||
+        exec_replacement.owner || exec_replacement.retired) return EPERM;
+    const struct pt64_vm_boot_service *svc=&req->service;
+    size_t n=svc->image.page_count, count=b->supervisor_count;
+    if (!n || n>PT64_BOOT_BIND_PAGES || n!=exec_count ||
+        svc->image.stack_high!=kinfo.user_sp || svc->sp<svc->image.stack_low ||
+        svc->sp>=svc->ps_strings || svc->ps_strings>=svc->image.stack_high ||
+        sizeof(struct ps_strings)>svc->image.stack_high-svc->ps_strings ||
+        b->next_payload>b->payload_pages ||
+        b->payload_pages-b->next_payload<SERVICE_TABLES) return EINVAL;
+    struct service_root *prior=&services[p->p_nr], *slot=&exec_replacement;
+    if (prior->owner!=p || prior->endpoint!=p->p_endpoint || prior->retired)
+        return EBUSY;
+    struct amd64_boot_vm_workspace *w=b->work;
+    const struct amd64_kernel_root old={p->p_seg.p_cr3,p->p_seg.p_cr3_v,
+        p->p_seg.p_cr3_pages,p->p_seg.p_cr3_phys_bits};
+    size_t old_count;
+    int r=amd64_kernel_snapshot_user(&old,w->seen,sizeof(w->seen),snapshot,
+        __arraycount(snapshot),&old_count);
+    if (r!=OK) return r;
+    memcpy(manifest,b->supervisor,count*sizeof(*b->supervisor));
+    int pc=0,sp=0,ps=0,ps_end=0;
+    for (size_t i=0;i<n;++i) {
+        const struct pt64_vm_boot_page *q=&req->pages[i];
+        if (!q->va || !q->phys || ((q->va|q->phys)&(PAGE-1)) ||
+            (i && req->pages[i-1].va>=q->va) || q->va>=kinfo.user_end ||
+            PAGE>kinfo.user_end-q->va || q->phys>=LIMIT ||
+            (q->prot!=AMD64_ROOT_USER && q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_WRITE) &&
+             q->prot!=(AMD64_ROOT_USER|AMD64_ROOT_EXEC))) return EINVAL;
+        int receipt=0;
+        for (size_t j=0;j<exec_count;++j) receipt+=exec_frames[j]==q->phys;
+        if (receipt!=1) return EPERM;
+        uint64_t bit=q->phys/PAGE;
+        if (self_frames[bit/8]&(1u<<(bit%8))) return EBUSY;
+        for (size_t j=0;j<old_count;++j)
+            if (q->phys==snapshot[j].phys) return EEXIST;
+        for (size_t j=0;j<i;++j)
+            if (q->phys==req->pages[j].phys) return EEXIST;
+        user[i]=(struct vm_pt64_user_page){q->va,q->phys,q->prot};
+        if (q->prot&AMD64_ROOT_EXEC) pc|=svc->image.pc/PAGE==q->va/PAGE;
+        if (q->prot&AMD64_ROOT_WRITE) {
+            sp|=svc->sp/PAGE==q->va/PAGE;
+            ps|=svc->ps_strings/PAGE==q->va/PAGE;
+            ps_end|=(svc->ps_strings+sizeof(struct ps_strings)-1)/PAGE==q->va/PAGE;
+        }
+        struct amd64_kernel_root_span *prev=&manifest[count-1];
+        if (prev->prot==q->prot && prev->va+prev->bytes==q->va &&
+            prev->phys+prev->bytes==q->phys) {
+            prev->bytes+=PAGE;
+            continue;
+        }
+        if (count==AMD64_ADMISSION_MAX_SPANS) return E2BIG;
+        manifest[count++]=(struct amd64_kernel_root_span){q->va,q->phys,PAGE,q->prot};
+    }
+    if (!pc || !sp || !ps || !ps_end) return EACCES;
+    size_t off=(b->table_pages+b->next_payload)*PAGE;
+    struct pt64_vm_arena *a=&slot->arena;
+    memset(a,0,sizeof(*a));
+    r=pt64_vm_arena_create(a,b->base+off,b->current.physical_bits,
+        (uint64_t *)(b->alias+off),SERVICE_TABLES,slot->used,sizeof(slot->used));
+    if (r!=OK) return r;
+    /* The VM's canonical user list is already checked against the
+     * boot memory map here. Build the supervisor portion as before,
+     * then insert user leaves as one transaction in the owned arena. */
+    for (size_t i=0;i<b->supervisor_count;i++) {
+        const struct amd64_kernel_root_span *m=&manifest[i];
+        for (size_t j=0;j<m->bytes;j+=PAGE) {
+            int status=vm_pt64_map(&a->pt.pt_tree,m->va+j,m->phys+j,m->prot);
+            if (status!=VM_PT64_OK) {
+                r=status==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+                goto discard;
+            }
+        }
+    }
+    int status=vm_pt64_insert_user_pages(&a->pt.pt_tree,user,n,&space);
+    if (status!=VM_PT64_OK) {
+        r=status==VM_PT64_NOMEM ? ENOMEM : EFAULT;
+        goto discard;
+    }
+    if (count==AMD64_ADMISSION_MAX_SPANS) { r=E2BIG; goto discard; }
+    r=map_public_page(&a->pt.pt_tree,&b->public_page,&manifest[count]);
+    if (r!=OK) goto discard;
+    ++count;
+    if (pt64_vm_seal(&a->pt)!=OK) {
+        r=EFAULT;
+        goto discard;
+    }
+    const struct amd64_kernel_root root={
+        a->base,a->words,a->pages,b->current.physical_bits};
+    size_t captured;
+    r=amd64_kernel_snapshot_user(&root,w->seen,sizeof(w->seen),snapshot,
+        __arraycount(snapshot),&captured);
+    if (r!=OK) goto discard;
+    if (captured!=n+1 || snapshot[n].va!=b->public_page.user_va ||
+        snapshot[n].phys!=b->public_page.phys ||
+        snapshot[n].prot!=AMD64_ROOT_USER) { r=EFAULT; goto discard; }
+    for (size_t i=0;i<n;++i)
+        if (snapshot[i].va!=user[i].va || snapshot[i].phys!=user[i].phys ||
+            snapshot[i].prot!=user[i].prot) { r=EFAULT; goto discard; }
+    RTS_SET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT);
+    r=amd64_kernel_replace_root_public(p,&old,&root,manifest,count,&b->public_page,
+        w->seen,sizeof(w->seen));
+    if (r!=OK) {
+        RTS_UNSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT);
+        goto discard;
+    }
+    /* No fallible work remains. The previous image is quarantined,
+     * including all still-owned payloads, and cannot be selected again. */
+    prior->owner=NULL;
+    prior->endpoint=NONE;
+    prior->retired=1;
+    b->next_payload+=SERVICE_TABLES;
+    for (size_t i=0;i<n;++i) {
+        uint64_t bit=req->pages[i].phys/PAGE;
+        self_frames[bit/8]|=(unsigned char)(1u<<(bit%8));
+    }
+    slot->owner=p;
+    slot->endpoint=p->p_endpoint;
+    exec_start.endpoint=p->p_endpoint;
+    exec_start.pc=svc->image.pc;
+    exec_start.sp=svc->sp;
+    exec_start.ps=svc->ps_strings;
+    exec_start.pending=1;
+    amd64_boot_exec_reset();
+    return OK;
+discard:
+    memset(a->words,0,SERVICE_TABLES*PAGE);
+    memset(slot,0,sizeof(*slot));
+    return r;
+}
+
+int
+amd64_boot_exec_ready(struct proc *p, vir_bytes pc, vir_bytes sp, vir_bytes ps)
+{
+    return p && get_cpulocal_var(proc_ptr)==proc_addr(PM_PROC_NR) &&
+        exec_start.pending && p==exec_replacement.owner &&
+        p->p_endpoint==exec_start.endpoint && p->p_endpoint==exec_replacement.endpoint &&
+        p->p_seg.p_cr3==exec_replacement.arena.base &&
+        RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_RECEIVING) &&
+        !RTS_ISSET(p,RTS_SENDING) && !(priv(p)->s_flags&SYS_PROC) &&
+        p->p_getfrom_e==proc_addr(PM_PROC_NR)->p_endpoint &&
+        pc==exec_start.pc && sp==exec_start.sp && ps==exec_start.ps;
+}
+
+void
+amd64_boot_exec_finish(struct proc *p)
+{
+    if (!p || get_cpulocal_var(proc_ptr)!=proc_addr(PM_PROC_NR) ||
+        !exec_start.pending || p!=exec_replacement.owner ||
+        p->p_endpoint!=exec_start.endpoint || p->p_seg.p_cr3!=exec_replacement.arena.base ||
+        !RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT) || RTS_ISSET(p,RTS_RECEIVING) ||
+        p->p_reg.pc!=exec_start.pc || p->p_reg.sp!=exec_start.sp ||
+        p->p_reg.bx!=exec_start.ps)
+        panic("native exec frame publication invariant");
+#ifdef MINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK
+    extern void amd64_test_real_exec_publish(struct proc *);
+    amd64_test_real_exec_publish(p);
+#endif
+    exec_start.pending=0;
+    RTS_UNSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT);
+}
+
 static int
 service_matches(struct proc *p)
 {
     if (!p || p->p_nr<0 || p->p_nr>=NR_PROCS) return 0;
-    const struct service_root *slot=&services[p->p_nr];
+    const struct service_root *slot=service_slot(p);
     return slot->owner==p && slot->endpoint==p->p_endpoint &&
         p->p_seg.p_cr3==slot->arena.base && p->p_seg.p_cr3_v==slot->arena.words &&
         p->p_seg.p_cr3_pages==SERVICE_TABLES &&
@@ -1031,7 +1251,7 @@ amd64_boot_service_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
         !RTS_ISSET(p,RTS_RECEIVING) || p->p_getfrom_e!=VM_PROC_NR ||
         (remove!=0 && remove!=1) || pages<1 || pages>1024 ||
         (va&(PAGE-1))) return EINVAL;
-    const struct service_root *slot=&services[p->p_nr];
+    const struct service_root *slot=service_slot(p);
     int heap=va>=slot->service_heap_limit && va<slot->service_heap_end;
     uint64_t limit;
     if (heap) limit=slot->service_heap_end;
@@ -1134,7 +1354,7 @@ amd64_boot_service_ready(struct proc *p)
     return service_matches(p) && amd64_boot_kernel_active() &&
         get_cpulocal_var(proc_ptr)==initial_vm &&
         RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT) &&
-        !memcmp(&p->p_reg,&services[p->p_nr].frame,sizeof(p->p_reg));
+        !memcmp(&p->p_reg,&service_slot(p)->frame,sizeof(p->p_reg));
 }
 
 int
@@ -1145,7 +1365,7 @@ amd64_boot_switch_service(struct proc *p, int enter)
     const struct amd64_kernel_root *k=&configured->current;
     const struct amd64_native_cr3_request kernel={
         k->base,k->base,k->base,k->base+k->pages*PAGE,k->physical_bits};
-    const struct pt64_vm_arena *a=&services[p->p_nr].arena;
+    const struct pt64_vm_arena *a=&service_slot(p)->arena;
     const struct amd64_native_cr3_request service={
         a->base,a->base,a->base,a->end,k->physical_bits};
     int r=enter ? minix_amd64_cr3_cross(&kernel,&service) :
@@ -1174,7 +1394,7 @@ amd64_boot_switch_copy(struct proc *p, int enter)
             b->base,b->base,b->base,b->base+b->table_pages*PAGE,
             b->current.physical_bits};
     } else if (service_matches(p)) {
-        const struct pt64_vm_arena *a=&services[p->p_nr].arena;
+        const struct pt64_vm_arena *a=&service_slot(p)->arena;
         peer=(struct amd64_native_cr3_request){
             a->base,a->base,a->base,a->end,b->current.physical_bits};
     } else return EINVAL;
@@ -1198,7 +1418,7 @@ release_address_space(struct proc *p)
         return OK;
     }
     if (!service_matches(p)) return EFAULT;
-    struct service_root *slot=&services[p->p_nr];
+    struct service_root *slot=service_slot(p);
     memset(slot->arena.words,0,SERVICE_TABLES*PAGE);
     slot->owner=NULL;
     slot->endpoint=NONE;

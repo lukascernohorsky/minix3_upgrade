@@ -807,7 +807,18 @@ discard:
 struct native_exec_reader {
     cp_grant_id_t grant;
     size_t bytes;
+    endpoint_t target;
 };
+
+static struct {
+    struct vmproc vmp;
+    struct pt64_exec_bind bind;
+    struct pt64_vm_boot_heap heap;
+    endpoint_t target;
+    int prepared;
+} exec_pending;
+static struct vmproc retired_exec;
+static int retired_exec_valid;
 
 static int
 native_exec_read(void *arg, off_t off, unsigned char *dst, size_t n)
@@ -819,19 +830,53 @@ native_exec_read(void *arg, off_t off, unsigned char *dst, size_t n)
         (vir_bytes)dst,n);
 }
 
-/* Production VFS grants provide the exact checked executable bytes and
- * the caller's copied frame. A detached trial must leave the existing
- * process unchanged until the separate root replacement is qualified. */
+static int
+native_exec_detach(void *arg, phys_bytes pa, unsigned char *alias)
+{
+    const struct native_exec_reader *reader=arg;
+    vir_bytes va=(vir_bytes)alias;
+    if (va<VM_OWN_MMAPBASE || va>=VM_OWN_MMAPTOP ||
+        (va&(VM_PAGE_SIZE-1))) return EINVAL;
+    size_t i=(va-VM_OWN_MMAPBASE)/VM_PAGE_SIZE;
+    if (backing[i]!=pa || !pa) return EFAULT;
+    message m={0};
+    m.SVMCTL_WHO=reader->target;
+    m.SVMCTL_PARAM=VMCTL_AMD64_EXEC_DETACH;
+    m.SVMCTL_PTROOT_V=alias;
+    m.SVMCTL_PTROOT=pa;
+    m.SVMCTL_VALUE=1;
+    int r=_kernel_call(SYS_VMCTL,&m);
+    if (r!=OK) return r;
+    backing[i]=0;
+    --self_pages;
+    return OK;
+}
+
+static int
+native_exec_abort_receipts(endpoint_t ep)
+{
+    message m={0};
+    m.SVMCTL_WHO=ep;
+    m.SVMCTL_PARAM=VMCTL_AMD64_EXEC_ABORT;
+    return _kernel_call(SYS_VMCTL,&m);
+}
+
+/* Prepare the complete static file, private heap, stack and VM metadata,
+ * while the old live image remains authoritative. */
 int
-pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant)
+pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
+    vir_bytes *pc, vir_bytes *sp)
 {
     static _Alignas(16) char header[10*VM_PAGE_SIZE],frame[MINIX_NATIVE_EXEC_STACK_MAX];
     static struct libexec_native_image_plan plan;
     static struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
-    if (!vmp || vmp->vm_slot<NR_BOOT_MODULES || vmp->vm_slot>=NR_PROCS ||
-        vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
+    static struct vm_pt64_user_page inventory[PT64_BOOT_BIND_PAGES];
+    static struct vm_pt64_page seen[TABLE_PAGES];
+    if (!vmp || !pc || !sp || vmp->vm_slot<NR_BOOT_MODULES ||
+        vmp->vm_slot>=NR_PROCS || vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
         !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
-        vmp->vm_pt.state!=PT64_VM_SEALED || !GRANT_VALID(grant)) return EINVAL;
+        vmp->vm_pt.state!=PT64_VM_SEALED || !GRANT_VALID(grant) ||
+        exec_pending.prepared || retired_exec_valid) return EINVAL;
     struct minix_native_exec_stage request;
     int r=sys_safecopyfrom(VFS_PROC_NR,grant,0,(vir_bytes)&request,sizeof(request));
     if (r!=OK) return r;
@@ -839,7 +884,7 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant)
         !request.file_size || request.file_size>MINIX_NATIVE_EXEC_FILE_MAX ||
         !request.frame_size || request.frame_size>sizeof(frame) ||
         request.stack_top!=kernel_boot_info.user_sp) return EINVAL;
-    struct native_exec_reader reader={request.file_grant,request.file_size};
+    struct native_exec_reader reader={request.file_grant,request.file_size,vmp->vm_endpoint};
     struct exec_info ex={0};
     ex.hdr=header;
     ex.hdr_len=request.file_size<sizeof(header) ? request.file_size : sizeof(header);
@@ -851,22 +896,112 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant)
     r=sys_safecopyfrom(VFS_PROC_NR,request.frame_grant,0,(vir_bytes)frame,
         request.frame_size);
     if (r!=OK) return r;
-    pt_t detached={0};
-    r=pt_new(&detached);
+    memset(&exec_pending,0,sizeof(exec_pending));
+    exec_pending.target=vmp->vm_endpoint;
+    struct vmproc *child=&exec_pending.vmp;
+    *child=*vmp;
+    memset(&child->vm_pt,0,sizeof(child->vm_pt));
+    child->vm_endpoint=NONE;
+    child->vm_flags=VMF_INUSE;
+    child->vm_total=child->vm_total_max=0;
+    child->vm_region_top=0;
+    child->vm_minor_page_fault=child->vm_major_page_fault=0;
+    region_init(&child->vm_regions_avl);
+    r=pt_new(&child->vm_pt);
     if (r!=OK) return r;
-    const struct pt64_vm_boot_ops ops={service_alloc,service_detach,service_free,
+    const struct pt64_vm_boot_ops ops={service_alloc,native_exec_detach,service_free,
         native_exec_read};
-    struct pt64_vm_boot_service next;
-    r=pt64_vm_load_exec_image(&detached,&ex,&ops,&reader,&plan,pages,
-        PT64_BOOT_BIND_PAGES,frame,request.frame_size,request.ps_strings,&next);
+    struct pt64_vm_boot_service *next=&exec_pending.bind.service;
+    r=pt64_vm_load_exec_image_heap(&child->vm_pt,&ex,&ops,&reader,&plan,pages,
+        PT64_BOOT_BIND_PAGES,frame,request.frame_size,request.ps_strings,next,
+        256*1024,&exec_pending.heap);
     if (r!=OK) {
-        pt_free(&detached);
+        pt_free(&child->vm_pt);
+        (void)native_exec_abort_receipts(vmp->vm_endpoint);
         return r;
     }
-    pt_discard_boot_clone(&detached,pages,next.image.page_count);
+    const size_t count=next->image.page_count;
+    struct private_pt *slot=private_slot(&child->vm_pt);
+    size_t observed;
+    if (!slot || vm_pt64_snapshot_user(&child->vm_pt.pt_tree,seen,__arraycount(seen),
+        slot->arena.count,inventory,__arraycount(inventory),&observed)!=VM_PT64_OK ||
+        observed!=count) { r=EFAULT; goto discard; }
+    for (size_t i=0;i<count;++i)
+        exec_pending.bind.pages[i]=(struct pt64_vm_boot_page){inventory[i].va,
+            inventory[i].phys,inventory[i].prot};
+    r=map_exec_regions_add(child,inventory,count);
+    if (r!=OK) goto discard;
+    child->vm_boot_heap_floor=child->vm_boot_heap_brk=exec_pending.heap.floor;
+    child->vm_boot_heap_limit=exec_pending.heap.limit;
+    exec_pending.prepared=1;
+#ifdef MINIX_AMD64_EXEC_STAGE_TRIAL
+    r=pt_abort_native_exec(vmp);
+    if (r!=OK) return r;
     printf("VM: native exec image and caller stack verified, detached pages released (%u pages)\n",
-        (unsigned)next.image.page_count);
-    return ENOTSUP; /* old address space and credentials unchanged */
+        (unsigned)count);
+    return ENOTSUP;
+#else
+    *pc=next->image.pc;
+    *sp=next->sp;
+    return OK;
+#endif
+discard:
+    pt_discard_boot_clone(&child->vm_pt,pages,count);
+    (void)native_exec_abort_receipts(vmp->vm_endpoint);
+    return r;
+}
+
+int
+pt_abort_native_exec(struct vmproc *vmp)
+{
+    if (!vmp || !exec_pending.prepared ||
+        exec_pending.target!=vmp->vm_endpoint) return EINVAL;
+    int r=native_exec_abort_receipts(vmp->vm_endpoint);
+    if (r!=OK) return r;
+    map_boot_regions_clear(&exec_pending.vmp);
+    pt_discard_boot_clone(&exec_pending.vmp.vm_pt,exec_pending.bind.pages,
+        exec_pending.bind.service.image.page_count);
+    memset(&exec_pending,0,sizeof(exec_pending));
+    return OK;
+}
+
+int
+pt_commit_native_exec(struct vmproc *vmp)
+{
+    if (!vmp || !exec_pending.prepared || retired_exec_valid ||
+        exec_pending.target!=vmp->vm_endpoint ||
+        vmp->vm_pt.state!=PT64_VM_SEALED) return EINVAL;
+    struct vmproc *child=&exec_pending.vmp;
+    struct private_pt *slot=private_slot(&child->vm_pt);
+    if (!slot || slot->kernel_root || child->vm_pt.state!=PT64_VM_INACTIVE)
+        return EFAULT;
+    message m={0};
+    m.SVMCTL_WHO=vmp->vm_endpoint;
+    m.SVMCTL_PARAM=VMCTL_AMD64_EXEC_COMMIT;
+    m.SVMCTL_PTROOT_V=&exec_pending.bind;
+    m.SVMCTL_VALUE=sizeof(exec_pending.bind);
+    int r=_kernel_call(SYS_VMCTL,&m);
+    if (r!=OK) return r;
+    vmctl_pdbr_t root=0;
+    /* The kernel now owns the new root and keeps the process inhibited.
+     * GET_PDBR is allowed while inhibited; normal range checks resume
+     * only after PM's ordinary final exec syscall. */
+    if (sys_vmctl_get_pdbr(vmp->vm_endpoint,&root)!=OK || !root ||
+        root==child->vm_pt.pt_tree.root.phys || (root&(VM_PAGE_SIZE-1)) ||
+        root>=MINIX_AMD64_BOOT_ALLOC_LIMIT || pt64_vm_seal(&child->vm_pt)!=OK)
+        panic("VM: native exec root publication");
+    slot->kernel_root=root;
+    slot->kernel_endpoint=vmp->vm_endpoint;
+    /* Retain the old metadata and private table arena, matching the
+     * kernel quarantine. No reclaim until the general lifetime path. */
+    retired_exec=*vmp;
+    map_exec_regions_reparent(&retired_exec);
+    retired_exec_valid=1;
+    *vmp=*child;
+    vmp->vm_endpoint=exec_pending.target;
+    map_exec_regions_reparent(vmp);
+    memset(&exec_pending,0,sizeof(exec_pending));
+    return OK;
 }
 
 /* Common VM calls this after changes to address mappings. Native UP

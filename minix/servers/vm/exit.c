@@ -156,7 +156,21 @@ int do_procctl(message *msg, int transid)
 			if (msg->m_source!=VFS_PROC_NR || msg->VMPCTL_FLAGS ||
 			    msg->VMPCTL_LEN!=sizeof(struct minix_native_exec_stage) ||
 			    (vir_bytes)msg->VMPCTL_M1>(vir_bytes)INT_MAX) return EPERM;
-			return pt_stage_native_exec(vmp,(cp_grant_id_t)msg->VMPCTL_M1);
+		{
+			vir_bytes pc, sp;
+			int r=pt_stage_native_exec(vmp,(cp_grant_id_t)msg->VMPCTL_M1,&pc,&sp);
+			if (r==OK) {
+				msg->VMPCTL_M1=pc;
+				msg->VMPCTL_LEN=sp;
+			}
+			return r;
+		}
+		case VMPPARAM_NATIVE_EXEC_COMMIT:
+		case VMPPARAM_NATIVE_EXEC_ABORT:
+			if (msg->m_source!=VFS_PROC_NR || msg->VMPCTL_FLAGS ||
+			    msg->VMPCTL_M1 || msg->VMPCTL_LEN) return EPERM;
+			return msg->VMPCTL_PARAM==VMPPARAM_NATIVE_EXEC_COMMIT ?
+				pt_commit_native_exec(vmp) : pt_abort_native_exec(vmp);
 #endif
 		case VMPPARAM_HANDLEMEM:
 		{

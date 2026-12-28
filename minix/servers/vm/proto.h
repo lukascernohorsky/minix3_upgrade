@@ -181,6 +181,8 @@ int map_free_proc(struct vmproc *vmp);
 #if defined(__x86_64__) && defined(__LP64__)
 struct vm_pt64_user_page;
 int map_boot_regions_add(struct vmproc *, const struct vm_pt64_user_page *, size_t);
+int map_exec_regions_add(struct vmproc *, const struct vm_pt64_user_page *, size_t);
+void map_exec_regions_reparent(struct vmproc *);
 int map_boot_regions_check(struct vmproc *, const struct vm_pt64_user_page *, size_t);
 void map_boot_regions_clear(struct vmproc *);
 int pt_record_boot_regions(struct vmproc *);
@@ -188,7 +190,9 @@ int pt_verify_boot_regions(struct vmproc *);
 int pt_clone_boot_root(struct vmproc *, pt_t *, struct pt64_vm_boot_page *, size_t, size_t *);
 void pt_discard_boot_clone(pt_t *, struct pt64_vm_boot_page *, size_t);
 int pt_commit_boot_fork(struct vmproc *, struct vmproc *);
-int pt_stage_native_exec(struct vmproc *, cp_grant_id_t);
+int pt_stage_native_exec(struct vmproc *, cp_grant_id_t, vir_bytes *, vir_bytes *);
+int pt_commit_native_exec(struct vmproc *);
+int pt_abort_native_exec(struct vmproc *);
 #endif
 int map_proc_copy(struct vmproc *dst, struct vmproc *src);
 int map_proc_copy_range(struct vmproc *dst, struct vmproc *src, struct

@@ -283,6 +283,24 @@ pt64_vm_load_exec_image(pt_t *pt, const struct exec_info *execi,
     return r;
 }
 
+int
+pt64_vm_load_exec_image_heap(pt_t *pt, const struct exec_info *execi,
+    const struct pt64_vm_boot_ops *ops, void *ctx,
+    struct libexec_native_image_plan *plan, struct pt64_vm_boot_page *pages,
+    size_t capacity, const char *frame, size_t frame_size, vir_bytes psaddr,
+    struct pt64_vm_boot_service *service, size_t heap_bytes,
+    struct pt64_vm_boot_heap *heap)
+{
+    if (!service || !frame || !execi || execi->load_offset || !heap ||
+        !heap_bytes) return EINVAL;
+    struct pt64_vm_boot_service next;
+    int r=load_boot_image(pt,execi,ops,ctx,plan,pages,capacity,NULL,NULL,
+        NULL,0,&next.image,&next.sp,&next.ps_strings,heap_bytes,heap,
+        frame,frame_size,psaddr);
+    if (r==OK) *service=next;
+    return r;
+}
+
 struct boot_module_reader {
     const struct boot_image *module;
     const struct pt64_vm_boot_module_ops *ops;

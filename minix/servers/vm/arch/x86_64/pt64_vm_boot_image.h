@@ -68,6 +68,10 @@ int pt64_vm_load_exec_image(pt_t *, const struct exec_info *,
     const struct pt64_vm_boot_ops *, void *, struct libexec_native_image_plan *,
     struct pt64_vm_boot_page *, size_t, const char *, size_t, vir_bytes,
     struct pt64_vm_boot_service *);
+int pt64_vm_load_exec_image_heap(pt_t *, const struct exec_info *,
+    const struct pt64_vm_boot_ops *, void *, struct libexec_native_image_plan *,
+    struct pt64_vm_boot_page *, size_t, const char *, size_t, vir_bytes,
+    struct pt64_vm_boot_service *, size_t, struct pt64_vm_boot_heap *);
 /* Load a trusted kernel boot_image using bounded physical-source reads.
  * This is the production adapter for the native inactive VM loader, not
  * a root-binding or process-activation interface. The supplied physical
@@ -97,6 +101,10 @@ struct pt64_boot_bind {
     /* End of the actual enrolled service heap, page aligned. The
      * kernel validates the empty bounded extension before admission. */
     vir_bytes service_heap_limit;
+    struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+};
+struct pt64_exec_bind {
+    struct pt64_vm_boot_service service;
     struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
 };
 struct pt64_fork_bind {

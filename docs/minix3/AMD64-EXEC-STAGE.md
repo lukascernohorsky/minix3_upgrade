@@ -33,3 +33,23 @@ root intact and successful replacement exposes independent new leaves;
 no active process or CPU root is switched by that unit test. The actual
 VFS stat/read wrappers now use direct grants for VFS-owned pinned buffers,
 without changing foreign-buffer grant ownership or retry behavior.
+
+## Candidate for the first real exec
+
+The new exec-commit profile retains the staged VM image and its validated
+region metadata, then performs the ordinary PM newexec credential and
+process-name transaction. VFS closes close-on-exec descriptors only
+after VM has committed a new kernel-owned root. The kernel accepts the
+new pages only from the actual VM-owned writable/NX alias retirement
+receipts during the authenticated VFS stage, validates the complete
+replacement manifest, and publishes it while the child remains blocked.
+Only the normal PM SYS_EXEC can install the expected PC/SP/ps_strings
+and release the inhibit flags. The previous root and pages are
+quarantined in this first-transition profile, so repeatable exec and
+exit/reap reclamation are not yet qualified.
+
+The test compares the final entry address with the actual staged
+/bin/sh ELF, requires VFS/PM/VM transaction evidence and a subsequent
+real ring-3 kernel entry under the new root. This is stronger than the
+detached staging test, which remains independently selectable. Until
+QEMU succeeds, local links and host root tests are not runtime evidence.

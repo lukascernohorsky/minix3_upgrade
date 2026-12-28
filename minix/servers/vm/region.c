@@ -514,11 +514,12 @@ void map_boot_regions_clear(struct vmproc *vmp)
     assert(!vmp->vm_total);
 }
 
-int map_boot_regions_add(struct vmproc *vmp,
-    const struct vm_pt64_user_page *pages, size_t count)
+static int map_native_regions_add(struct vmproc *vmp,
+    const struct vm_pt64_user_page *pages, size_t count, int staged)
 {
     if (!vmp || vmp->vm_slot<0 || vmp->vm_slot>=NR_PROCS ||
-        vmp!=&vmproc[vmp->vm_slot] ||
+        (staged ? (vmp==&vmproc[vmp->vm_slot] || vmp->vm_slot<NR_BOOT_MODULES) :
+            vmp!=&vmproc[vmp->vm_slot]) ||
         !((vmp->vm_slot==INIT_PROC_NR && vmp->vm_endpoint==INIT_PROC_NR) ||
           (vmp->vm_slot>=NR_BOOT_MODULES && vmp->vm_endpoint==NONE &&
            !vmp->vm_boot && (vmp->vm_flags&VMF_INUSE))) ||
@@ -568,6 +569,32 @@ nomem:
     map_boot_regions_clear(vmp);
     vmp->vm_total_max=previous_max;
     return ENOMEM;
+}
+
+int map_boot_regions_add(struct vmproc *vmp,
+    const struct vm_pt64_user_page *pages,size_t count)
+{
+    return map_native_regions_add(vmp,pages,count,0);
+}
+
+int map_exec_regions_add(struct vmproc *vmp,
+    const struct vm_pt64_user_page *pages,size_t count)
+{
+    return map_native_regions_add(vmp,pages,count,1);
+}
+
+/* Both the old retired record and the new live record retain valid
+ * region ownership after their serialized vmproc move. */
+void map_exec_regions_reparent(struct vmproc *vmp)
+{
+    region_iter it;
+    struct vir_region *vr;
+    region_start_iter_least(&vmp->vm_regions_avl,&it);
+    while ((vr=region_get_iter(&it))) {
+        assert(vr->def_memtype==&boot_pinned_type);
+        vr->parent=vmp;
+        region_incr_iter(&it);
+    }
 }
 
 int map_boot_regions_check(struct vmproc *vmp,

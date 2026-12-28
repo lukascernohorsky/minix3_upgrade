@@ -192,7 +192,7 @@ native_exec_name(endpoint_t ep, vir_bytes path, size_t len, char *dest)
 
 static int
 native_exec_stage(struct vfs_exec_info *execi, endpoint_t ep,
-    const char *frame, size_t frame_len, vir_bytes ps)
+    const char *frame, size_t frame_len, vir_bytes ps, vir_bytes *pc, vir_bytes *sp)
 {
     if (execi->args.allow_setuid || !execi->vp || execi->vp->v_size<=0 ||
         (uint64_t)execi->vp->v_size>MINIX_NATIVE_EXEC_FILE_MAX ||
@@ -230,8 +230,11 @@ native_exec_stage(struct vfs_exec_info *execi, endpoint_t ep,
     m.VMPCTL_M1=descriptor;
     m.VMPCTL_LEN=sizeof(request);
     r=_taskcall(VM_PROC_NR,VM_PROCCTL,&m);
-    /* A stage-only result cannot be interpreted as a complete exec. */
-    if (r==OK) r=ENOTSUP;
+    if (r==OK) {
+        *pc=(vir_bytes)m.VMPCTL_M1;
+        *sp=(vir_bytes)m.VMPCTL_LEN;
+        if (!*pc || !*sp) r=EFAULT;
+    }
 grants:
     if (GRANT_VALID(descriptor)) cpf_revoke(descriptor);
     if (GRANT_VALID(request.frame_grant)) cpf_revoke(request.frame_grant);
@@ -239,6 +242,14 @@ grants:
 out:
     free(file);
     return r;
+}
+static int
+native_exec_finish(endpoint_t ep, int command)
+{
+    message m={0};
+    m.VMPCTL_WHO=ep;
+    m.VMPCTL_PARAM=command;
+    return _taskcall(VM_PROC_NR,VM_PROCCTL,&m);
 }
 #endif
 
@@ -334,7 +345,20 @@ int pm_exec(vir_bytes path, size_t path_len, vir_bytes frame, size_t frame_len,
 #if defined(__x86_64__) && defined(__LP64__)
   if (native_child) {
     if (is_script(&execi) || !ps_str) FAILCHECK(ENOTSUP);
-    r=native_exec_stage(&execi,fp->fp_endpoint,mbuf,frame_len,*ps_str);
+    r=native_exec_stage(&execi,fp->fp_endpoint,mbuf,frame_len,*ps_str,pc,newsp);
+    if (r!=OK) goto pm_execfinal;
+    execi.args.proc_e=fp->fp_endpoint;
+    execi.args.frame_len=frame_len;
+    execi.args.pc=*pc;
+    r=libexec_pm_newexec(fp->fp_endpoint,&execi.args);
+    if (r==OK)
+        r=native_exec_finish(fp->fp_endpoint,VMPPARAM_NATIVE_EXEC_COMMIT);
+    if (r!=OK) {
+        (void)native_exec_finish(fp->fp_endpoint,VMPPARAM_NATIVE_EXEC_ABORT);
+        goto pm_execfinal;
+    }
+    clo_exec(fp);
+    strlcpy(fp->fp_name,execi.args.progname,PROC_NAME_LEN);
     goto pm_execfinal;
   }
 #endif

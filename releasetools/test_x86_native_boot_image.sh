@@ -40,7 +40,7 @@ grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
 grep -F 'Advanced Micro Devices X86-64' "$work/elf" >/dev/null
 "${NM:-nm}" -g --defined-only "$work/pt64_vm_boot_image.o" > "$work/symbols"
 awk '{print $NF}' "$work/symbols" > "$work/names"
-printf '%s\n' pt64_vm_load_boot_image pt64_vm_load_boot_module pt64_vm_load_boot_module_heap pt64_vm_load_boot_service pt64_vm_load_exec_image > "$work/expected"
+printf '%s\n' pt64_vm_load_boot_image pt64_vm_load_boot_module pt64_vm_load_boot_module_heap pt64_vm_load_boot_service pt64_vm_load_exec_image pt64_vm_load_exec_image_heap > "$work/expected"
 cmp "$work/expected" "$work/names"
 if [ "$native_archive" = yes ]; then emu=$emulation; else emu=elf_x86_64; fi
 "$target_ld" -m "$emu" -r "$work/pt64_vm_boot_image.o" "$work/pt64_core.o" \

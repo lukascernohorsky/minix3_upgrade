@@ -173,7 +173,8 @@ static struct {
     endpoint_t owner;
     vir_bytes path, frame, ps;
     size_t path_len, frame_len;
-    int forwarded;
+    int forwarded, vm_staging, pm_pending, pm_approved;
+    vir_bytes pm_args;
 } boot_exec={.owner=NONE};
 /* The first normal fork is serialized across actual PM and VM IPC.
  * Only its parent may supply a page for the VM local clone buffer. */
@@ -482,8 +483,8 @@ deliver_boot_message(struct proc *p)
             }
             if (requestor->p_nr>=NR_BOOT_MODULES && p->p_delivermsg.m_type==PM_EXEC) {
                 const message *m=&p->p_delivermsg;
+                memset(&boot_exec,0,sizeof(boot_exec));
                 boot_exec.owner=NONE;
-                boot_exec.forwarded=0;
                 if (m->m_lc_pm_exec.namelen>0 &&
                     m->m_lc_pm_exec.namelen<=PATH_MAX &&
                     m->m_lc_pm_exec.framelen>0 &&
@@ -514,10 +515,31 @@ deliver_boot_message(struct proc *p)
             (size_t)m->VFS_PM_FRAME_LEN==boot_exec.frame_len &&
             (vir_bytes)m->VFS_PM_PS_STR==boot_exec.ps;
     }
+    if (p==proc_addr(VM_PROC_NR) && p->p_delivermsg.m_source==VFS_PROC_NR &&
+        p->p_delivermsg.m_type==VM_PROCCTL && boot_exec.forwarded &&
+        p->p_delivermsg.VMPCTL_WHO==boot_exec.owner &&
+        p->p_delivermsg.VMPCTL_PARAM==VMPPARAM_NATIVE_EXEC_STAGE) {
+        boot_exec.vm_staging=1;
+        boot_exec.pm_pending=boot_exec.pm_approved=0;
+        boot_exec.pm_args=0;
+        amd64_boot_exec_reset();
+    }
+    if (p==proc_addr(PM_PROC_NR) && p->p_delivermsg.m_source==VFS_PROC_NR &&
+        p->p_delivermsg.m_type==PM_EXEC_NEW && boot_exec.vm_staging &&
+        p->p_delivermsg.m_lexec_pm_exec_new.endpt==boot_exec.owner) {
+        boot_exec.pm_pending=1;
+        boot_exec.pm_args=p->p_delivermsg.m_lexec_pm_exec_new.ptr;
+    }
+    if (p==proc_addr(VFS_PROC_NR) && boot_exec.pm_pending &&
+        p->p_delivermsg.m_source==PM_PROC_NR) {
+        boot_exec.pm_approved=p->p_delivermsg.m_type==OK && !boot_exec.pm_args;
+        boot_exec.pm_pending=0;
+    }
     if (p->p_endpoint==boot_exec.owner &&
         p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint) {
+        memset(&boot_exec,0,sizeof(boot_exec));
         boot_exec.owner=NONE;
-        boot_exec.forwarded=0;
+        amd64_boot_exec_reset();
     }
     if (p==proc_addr(VM_PROC_NR) &&
         (boot_init_mib.input || boot_init_mib.output || boot_init_mib.aux) &&
@@ -988,10 +1010,43 @@ boot_exec_input_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
     return check_range(from,src,n,0)==OK && check_range(caller,dst,n,1)==OK ? OK : EFAULT;
 }
 
+int
+amd64_boot_exec_authorized(struct proc *p, int commit)
+{
+    return p && get_cpulocal_var(proc_ptr)==proc_addr(VM_PROC_NR) &&
+        p->p_endpoint==boot_exec.owner && p->p_nr>=NR_BOOT_MODULES &&
+        boot_exec.forwarded && boot_exec.vm_staging &&
+        (!commit || boot_exec.pm_approved) && amd64_boot_copy_ready(p) &&
+        !(priv(p)->s_flags&SYS_PROC) && RTS_ISSET(p,RTS_RECEIVING) &&
+        p->p_getfrom_e==PM_PROC_NR;
+}
+
+static int
+boot_exec_pm_args_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
+    endpoint_t destination, vir_bytes dst, size_t n)
+{
+    struct proc *vfs=proc_addr(VFS_PROC_NR);
+    struct proc *owner=endpoint_lookup(boot_exec.owner);
+    if (!owner || !amd64_boot_copy_ready(owner) || !boot_exec.pm_pending ||
+        !boot_exec.pm_args || caller!=proc_addr(PM_PROC_NR) ||
+        caller!=get_cpulocal_var(proc_ptr) || source!=vfs->p_endpoint ||
+        (destination!=SELF && destination!=caller->p_endpoint) ||
+        src!=boot_exec.pm_args || n!=sizeof(struct exec_info) ||
+        !RTS_ISSET(vfs,RTS_RECEIVING) || vfs->p_getfrom_e!=PM_PROC_NR ||
+        !RTS_ISSET(owner,RTS_RECEIVING) || owner->p_getfrom_e!=PM_PROC_NR)
+        return EPERM;
+    return check_range(vfs,src,n,0)==OK && check_range(caller,dst,n,1)==OK ? OK : EFAULT;
+}
+
 static int
 boot_service_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
+    case SYS_EXEC:
+        return p==proc_addr(PM_PROC_NR) &&
+            amd64_boot_exec_ready(endpoint_lookup(m->m_lsys_krn_sys_exec.endpt),
+                m->m_lsys_krn_sys_exec.ip,m->m_lsys_krn_sys_exec.stack,
+                m->m_lsys_krn_sys_exec.ps_str) ? OK : EPERM;
     case SYS_DEVIO:
         /* The native provider itself validates exact UART byte I/O and
          * ownership before accessing the hardware. Common mask stays. */
@@ -1079,6 +1134,11 @@ boot_service_request_allowed(struct proc *p, const message *m)
     case SYS_SAFECOPYFROM: case SYS_SAFECOPYTO:
         return preflight_grant(p,m);
     case SYS_VIRCOPY:
+        if (p==proc_addr(PM_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
+            m->m_lsys_krn_sys_copy.src_endpt==VFS_PROC_NR)
+            return boot_exec_pm_args_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
+                m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
+                m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if (p==proc_addr(VFS_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
             m->m_lsys_krn_sys_copy.src_endpt==boot_exec.owner)
             return boot_exec_input_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
@@ -1215,9 +1275,16 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         else if (p==vm && (request.m_type==SYS_VMCTL ||
             request.m_type==SYS_PHYSCOPY)) admission=OK;
         else admission=boot_service_request_allowed(p,&request);
-        if (admission==OK)
+        if (admission==OK) {
             kernel_call((message *)f->di,p);
-        else {
+            if (p==proc_addr(PM_PROC_NR) && request.m_type==SYS_EXEC) {
+                message reply;
+                if (copy_msg_from_user((message *)f->di,&reply)!=OK)
+                    panic("native exec PM result copy");
+                if (reply.m_source==SYSTEM && reply.m_type==OK)
+                    amd64_boot_exec_finish(endpoint_lookup(request.m_lsys_krn_sys_exec.endpt));
+            }
+        } else {
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
             if (p==rs) {
                 extern void amd64_test_real_rs_rejected(const message *, int);
@@ -1438,6 +1505,16 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
                 boot_init_mib.aux_len=node.sysctl_size;
             }
         }
+        return r;
+    }
+    if (caller==proc_addr(PM_PROC_NR) && src->proc_nr_e==VFS_PROC_NR) {
+        int r=boot_exec_pm_args_allowed(caller,src->proc_nr_e,src->offset,
+            dst->proc_nr_e,dst->offset,n);
+        if (r!=OK) return r;
+        r=copy_vm(proc_addr(VFS_PROC_NR),src->offset,page,n,0);
+        if (r!=OK) return r;
+        r=copy_vm(caller,dst->offset,page,n,1);
+        if (r==OK) boot_exec.pm_args=0;
         return r;
     }
     if (caller==proc_addr(VFS_PROC_NR) && src->proc_nr_e==boot_exec.owner) {
