@@ -238,7 +238,8 @@ static int sef_cb_init_fresh(int UNUSED(type), sef_init_info_t *UNUSED(info))
  system_hz = sys_hz();
 
   /* Initialize user-space scheduling. */
-  sched_init();
+  if ((s = sched_init()) != OK)
+      return s;
 
   return(OK);
 }

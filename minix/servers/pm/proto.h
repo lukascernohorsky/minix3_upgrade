@@ -53,7 +53,7 @@ int do_getsetpriority(void);
 int do_getrusage(void);
 
 /* schedule.c */
-void sched_init(void);
+int sched_init(void);
 int sched_start_user(endpoint_t ep, struct mproc *rmp);
 int sched_nice(struct mproc *rmp, int nice);
 

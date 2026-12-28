@@ -104,3 +104,40 @@ QEMU. Následuje rozšíření kontroly skutečných služeb za uvolnění PM,
 produkční IRQ/port I/O, životní cyklus VM a nahrazení zbývajících dvou
 maket, potom login, shell, ISO/IMG a SATA instalace. Plné CI ani
 odstranění brány vydání zatím není odůvodněno.
+
+### Pokračování produkční inicializace
+
+Počáteční kořen VM vlastní kernel, nejde o zapisovatelnou privátní
+tabulku VM. Vlastní libc `brk()` VM nyní skutečně alokuje haldu přes
+existující rozhraní MAP_SELF/UNMAP_SELF určené výlučně VM. Nuluje nové
+stránky, eviduje jejich fyzické vlastníky, při neúplném růstu provede
+rollback a při zmenšení odpojí mapování před vrácením rámců alokátoru.
+Počáteční halda má limit 64 MiB a je oddělena od stávající 100MiB oblasti
+slab mapování. Kernel stále odmítá kolize i rámce mimo mapu volné RAM.
+Implementace i386 se nemění.
+
+PM předává chybu převzetí plánování INIT místo úspěšné odpovědi SEF.
+VFS kontroluje úplnost tabulky bootovacích procesů (slot, endpoint, PID,
+duplicity, počet) i odeslání synchronizační odpovědi. RS ověřuje
+odpovídající službu a její stav a odečítá čekající inicializaci až po
+úspěšném potvrzení (VM má nadále asynchronní odpověď).
+
+Lokálně prošel hostitelský link produkčních ELF64 služeb včetně TTY pro
+IPC56 a IPC120. Plán deseti služeb a dvou maket potřebuje 2578 a 2692
+stránek, vejde se do rezervy 3072. Všechny změněné společné jednotky
+PM, RS, VFS a VM se zkompilovaly s připravenými hlavičkami i386.
+Nejde o ověření startu i386.
+
+Volitelný režim `AMD64_TRANSFER_INIT_CHECK=yes` vyžaduje SEF kontrolu
+i všech deset skutečných obrazů. Sleduje kernelové doručení všech
+zpráv PM→VFS včetně konce tabulky a potvrzení OK zpět do PM.
+Neúspěšná volání vypisují endpoint, operaci a stav. CI používá prefix
+větve `tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-`.
+Nový marker musí vzniknout reálným během; samotný build nestačí.
+Test ještě používá makety TTY a INIT a končí před další inicializací
+VFS; nejde o login, shell ani instalátor.
+
+Zbývá nativní halda a anonymní mapování ostatních služeb včetně
+chráněných zásobníků vláken, širší životní cyklus VM a pagefaulty,
+hardware IRQ/port I/O TTY a produkční start INIT/userlandu.
+Brána vydání zůstává uzavřená do úspěšných runtime a instalačních testů.

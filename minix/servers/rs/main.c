@@ -785,7 +785,7 @@ static void catch_boot_init_ready(endpoint)
 endpoint_t endpoint;
 {
 /* Block and catch an init ready message from the given source. */
-  int r;
+  int r, slot;
   int ipc_status;
   message m;
   struct rproc *rp;
@@ -798,8 +798,16 @@ endpoint_t endpoint;
   if(m.m_type != RS_INIT) {
       panic("unexpected reply from service: %d", m.m_source);
   }
+  /* Reject stale, duplicate or unregistered responses before
+   * consuming the outstanding boot-initialization count. */
+  if (rs_isokendpt(m.m_source, &slot) != OK ||
+      slot < 0 || slot >= NR_BOOT_MODULES ||
+      (endpoint != ANY && m.m_source != endpoint) ||
+      !(rp = rproc_ptr[slot]) || rp->r_pub->endpoint != m.m_source ||
+      !(rp->r_flags & RS_INITIALIZING))
+      panic("invalid boot init response: %d", m.m_source);
+
   result = m.m_rs_init.result;
-  rp = rproc_ptr[_ENDPOINT_P(m.m_source)];
 
   /* Check result. */
   if(result != OK) {
@@ -811,7 +819,8 @@ endpoint_t endpoint;
    */
   if (m.m_source != VM_PROC_NR) {
       m.m_type = OK;
-      reply(m.m_source, rp, &m);
+      if ((r = ipc_sendnb(m.m_source, &m)) != OK)
+          panic("unable to acknowledge boot init for %d: %d", m.m_source, r);
   }
 
   /* Mark the slot as no longer initializing. */

@@ -393,7 +393,7 @@ static void sef_local_startup(void)
 static int sef_cb_init_fresh(int UNUSED(type), sef_init_info_t *info)
 {
 /* Initialize the virtual file server. */
-  int s, i;
+  int s, i, received = 0;
   struct fproc *rfp;
   message mess;
   struct rprocpub rprocpub[NR_BOOT_PROCS];
@@ -421,6 +421,15 @@ static int sef_cb_init_fresh(int UNUSED(type), sef_init_info_t *info)
 
 	if (NONE == mess.VFS_PM_ENDPT) break;
 
+	/* The endpoint and slot must describe the same boot process. Do
+	 * not index fproc with malformed or duplicate init messages. */
+	if (mess.VFS_PM_SLOT < 0 || mess.VFS_PM_SLOT >= NR_BOOT_MODULES ||
+	    _ENDPOINT_P(mess.VFS_PM_ENDPT) != mess.VFS_PM_SLOT ||
+	    mess.VFS_PM_PID <= 0 ||
+	    fproc[mess.VFS_PM_SLOT].fp_endpoint != NONE)
+		panic("VFS: invalid PM boot process entry");
+
+	received++;
 	rfp = &fproc[mess.VFS_PM_SLOT];
 	rfp->fp_flags = FP_NOFLAGS;
 	rfp->fp_pid = mess.VFS_PM_PID;
@@ -432,8 +441,11 @@ static int sef_cb_init_fresh(int UNUSED(type), sef_init_info_t *info)
 	rfp->fp_effgid = (gid_t) SYS_GID;
 	rfp->fp_umask = ~0;
   } while (TRUE);			/* continue until process NONE */
+  if (received != NR_BOOT_MODULES)
+	panic("VFS: incomplete PM boot process table");
   mess.m_type = OK;			/* tell PM that we succeeded */
-  s = ipc_send(PM_PROC_NR, &mess);		/* send synchronization message */
+  if ((s = ipc_send(PM_PROC_NR, &mess)) != OK)
+	panic("VFS: could not acknowledge PM boot table: %d", s);
 
   system_hz = sys_hz();
 

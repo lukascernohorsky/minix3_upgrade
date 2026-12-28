@@ -90,6 +90,64 @@ self_update(int param, vir_bytes va, phys_bytes pa, int pages)
     return _kernel_call(SYS_VMCTL,&m);
 }
 
+/* The initial VM image owns its data and BSS, but pages after _end
+ * were not loaded. Grow its actual libc heap through the same authoritative
+ * kernel interface as slab mappings. This bounded bootstrap heap is separate
+ * from the allocator's mmap arena; backing records never need malloc. */
+#define BOOT_HEAP_PAGES (64u*1024u*1024u/VM_PAGE_SIZE)
+static phys_bytes heap_backing[BOOT_HEAP_PAGES];
+static size_t heap_pages;
+
+static void
+heap_retire(size_t keep)
+{
+    while (heap_pages>keep) {
+        size_t i=heap_pages-1;
+        phys_bytes pa=heap_backing[i];
+        vir_bytes va=VM_OWN_HEAPBASE+i*VM_PAGE_SIZE;
+        if (!pa || self_update(VMCTL_AMD64_UNMAP_SELF,va,pa,1)!=OK)
+            panic("VM: heap unmap rejected");
+        heap_backing[i]=0;
+        heap_pages--;
+        self_pages--;
+        free_mem(pa/VM_PAGE_SIZE,1);
+    }
+}
+
+int
+vm_native_heap_brk(vir_bytes addr)
+{
+    const vir_bytes base=VM_OWN_HEAPBASE;
+    if (vmproc[VM_PROC_NR].vm_pt.state!=PT64_VM_KERNEL_OWNED ||
+        base<VM_OWN_HEAPSTART || VM_OWN_MMAPBASE<base ||
+        VM_OWN_MMAPTOP>kernel_boot_info.user_sp ||
+        addr<VM_OWN_HEAPSTART || addr>VM_OWN_MMAPBASE)
+        return EINVAL;
+    size_t wanted=addr<=base ? 0 : (addr-base-1)/VM_PAGE_SIZE+1;
+    if (wanted>BOOT_HEAP_PAGES) return ENOMEM;
+    const size_t old=heap_pages;
+    while (heap_pages<wanted) {
+        phys_clicks frame=alloc_vm_self(1);
+        if (frame==NO_MEM) {
+            heap_retire(old);
+            return ENOMEM;
+        }
+        phys_bytes pa=frame*VM_PAGE_SIZE;
+        vir_bytes va=base+heap_pages*VM_PAGE_SIZE;
+        int r=self_update(VMCTL_AMD64_MAP_SELF,va,pa,1);
+        if (r!=OK) {
+            free_mem(frame,1);
+            heap_retire(old);
+            return r;
+        }
+        memset((void *)va,0,VM_PAGE_SIZE);
+        heap_backing[heap_pages++]=pa;
+        self_pages++;
+    }
+    heap_retire(wanted);
+    return OK;
+}
+
 void *
 vm_mappages(phys_bytes pa, int pages)
 {

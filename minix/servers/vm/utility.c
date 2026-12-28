@@ -397,6 +397,16 @@ int _brk(void *addr)
 {
 	/* brk is a special case function to allow vm itself to
 	   allocate memory in it's own (cacheable) HEAP */
+#if defined(__x86_64__)
+	extern char *_brksize;
+	int r = vm_native_heap_brk((vir_bytes)addr);
+	if (r != OK) {
+		errno = r > 0 ? r : -r;
+		return -1;
+	}
+	_brksize = (char *)addr;
+	return 0;
+#else
 	vir_bytes target = roundup((vir_bytes)addr, VM_PAGE_SIZE), v;
 	extern char _end;
 	extern char *_brksize;
@@ -410,15 +420,11 @@ int _brk(void *addr)
 		mem = CLICK2ABS(newpage);
 		if(pt_writemap(vmprocess, &vmprocess->vm_pt,
 			v, mem, VM_PAGE_SIZE,
-#if defined(__x86_64__)
-			  PTF_PRESENT | PTF_USER | PTF_WRITE
-#else
 			  ARCH_VM_PTE_PRESENT
 			| ARCH_VM_PTE_USER
 			| ARCH_VM_PTE_RW
 #if defined(__arm__)
 			| ARM_VM_PTE_CACHED
-#endif
 #endif
 			, 0) != OK) {
 			free_mem(newpage, 1);
@@ -433,6 +439,7 @@ int _brk(void *addr)
         	panic("flushtlb failed");
 
 	return 0;
+#endif
 }
 
 /*===========================================================================*

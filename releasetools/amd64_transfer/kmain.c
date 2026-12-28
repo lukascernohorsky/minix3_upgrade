@@ -193,6 +193,56 @@ void amd64_test_real_vm_sef_async(void)
     direct_print("NATIVE: REAL VM SEF INIT ASYNC ACCEPTED\n");
 }
 #endif
+#ifdef MINIX_AMD64_REAL_INIT_CHECK
+/* Observe only messages actually copied by the native kernel into the
+ * receiving production service. An admitted ELF or a sent message alone
+ * cannot satisfy the process table synchronization gate. */
+static uint64_t pm_table;
+static int pm_table_end, pm_table_ack;
+
+void
+amd64_test_real_init_error(struct proc *p, const char *kind, int op, int status)
+{
+    if (status==OK) return;
+    direct_print("NATIVE: INIT ");
+    direct_print(kind);
+    direct_print(" endpoint=0x");
+    rs_hex32((uint32_t)p->p_endpoint);
+    direct_print(" op=0x");
+    rs_hex32((uint32_t)op);
+    direct_print(" result=0x");
+    rs_hex32((uint32_t)status);
+    direct_print("\n");
+}
+
+void
+amd64_test_real_init_delivery(struct proc *p, const message *m)
+{
+    if (p==proc_addr(VFS_PROC_NR) && m->m_source==PM_PROC_NR &&
+        m->m_type==VFS_PM_INIT) {
+        if (pm_table_end) panic("PM init table after terminator");
+        if (m->VFS_PM_ENDPT==NONE) {
+            if (pm_table!=((UINT64_C(1)<<NR_BOOT_MODULES)-1))
+                panic("PM init table incomplete");
+            pm_table_end=1;
+            direct_print("NATIVE: REAL PM BOOT TABLE DELIVERED TO VFS\n");
+        } else {
+            int nr=m->VFS_PM_SLOT;
+            if (nr<0 || nr>=NR_BOOT_MODULES ||
+                proc_addr(nr)->p_endpoint!=m->VFS_PM_ENDPT ||
+                m->VFS_PM_PID<=0 || (pm_table&(UINT64_C(1)<<nr)))
+                panic("PM init table invalid entry");
+            pm_table|=UINT64_C(1)<<nr;
+        }
+    }
+    if (p==proc_addr(PM_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        pm_table_end && !pm_table_ack) {
+        if (m->m_type!=OK) panic("VFS init table reply failed");
+        pm_table_ack=1;
+        stop("NATIVE: REAL PM VFS BOOT TABLE SYNC OK");
+    }
+}
+#endif
 #define RS_PRIV_TARGETS (((UINT64_C(1)<<NR_BOOT_MODULES)-1) & ~((UINT64_C(1)<<VM_PROC_NR)|(UINT64_C(1)<<RS_PROC_NR)))
 #define RS_IDENTIFIED 1U
 #define RS_FILTER_RESET 2U
@@ -317,8 +367,17 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
     static int entered;
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
 #ifdef MINIX_AMD64_REAL_SEF_CHECK
-    if (completed && vm_sef_grant && vm_sef_async && pm_scheduled && pm_released)
+    if (completed && vm_sef_grant && vm_sef_async && pm_scheduled && pm_released) {
+#ifdef MINIX_AMD64_REAL_INIT_CHECK
+        static int release_reported;
+        if (!release_reported) {
+            release_reported=1;
+            direct_print("NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK\n");
+        }
+#else
         stop("NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK");
+#endif
+    }
 #endif
     static int admitted, entered_rs, metadata_reported;
     if (p==proc_addr(RS_PROC_NR)) {

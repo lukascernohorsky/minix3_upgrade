@@ -290,6 +290,10 @@ deliver_boot_message(struct proc *p)
     if (!(p->p_misc_flags&MF_DELIVERMSG)) return OK;
     if (copy_msg_to_user(&p->p_delivermsg,(message *)p->p_delivermsg_vir)!=OK)
         return EFAULT;
+#ifdef MINIX_AMD64_REAL_INIT_CHECK
+    extern void amd64_test_real_init_delivery(struct proc *, const message *);
+    amd64_test_real_init_delivery(p,&p->p_delivermsg);
+#endif
     p->p_delivermsg.m_source=NONE;
     p->p_misc_flags&=~(MF_DELIVERMSG|MF_MSGFAILED);
     if (!(p->p_misc_flags&MF_CONTEXT_SET)) p->p_reg.retreg=OK;
@@ -740,6 +744,10 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                 boot_ipc_op=0;
             }
         } else admission=EBADCALL;
+#ifdef MINIX_AMD64_REAL_INIT_CHECK
+        extern void amd64_test_real_init_error(struct proc *,const char *,int,int);
+        amd64_test_real_init_error(p,"IPC",(int)op,admission);
+#endif
         f->retreg=(reg_t)admission;
     } else {
         message request;
@@ -775,6 +783,14 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
             if (copy_msg_to_user(&reply,(message *)f->di)!=OK)
                 panic("boot rejected kernel reply");
         }
+#ifdef MINIX_AMD64_REAL_INIT_CHECK
+        message init_reply;
+        extern void amd64_test_real_init_error(struct proc *,const char *,int,int);
+        if (copy_msg_from_user((message *)f->di,&init_reply)!=OK)
+            panic("native init reply copy");
+        if (init_reply.m_source==SYSTEM)
+            amd64_test_real_init_error(p,"KCALL",request.m_type,init_reply.m_type);
+#endif
         grant_owner=NULL;
         grant_entry=0;
         grant_bytes=0;

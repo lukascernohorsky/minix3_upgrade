@@ -156,3 +156,46 @@ qualification past RS release, drive the native hardware IRQ/port I/O
 and VM lifecycle work through production objects, and replace the
 remaining two fixtures before login qualification. No full CI run or
 release gate removal is justified by this checkpoint alone.
+
+### Production initialization continuation
+
+The initial VM root is already kernel-owned, not a writable VM-private
+tree. VM's libc `brk()` now grows its actual heap with the existing
+VM-only MAP_SELF/UNMAP_SELF interface, clears every new page, records its
+physical owner, rolls back incomplete growth, and retires pages before
+returning them to the allocator on shrink. This bootstrap heap is bounded
+to 64 MiB, distinct from the existing 100 MiB slab mapping arena. The
+kernel continues to reject conflicting mappings and non-free-map frames.
+The i386 implementation is unchanged.
+
+PM propagates failure to establish the user scheduler instead of
+returning a successful SEF result. VFS validates the complete boot table
+(slot, endpoint, PID, duplicates, count) and the synchronization send.
+RS validates the responding service's slot, endpoint and initialization
+state, and only consumes an outstanding boot initialization after a
+successful acknowledgement (VM retains its asynchronous response).
+
+Local host-linked production ELF64 service checks, including TTY, pass
+with IPC56 and IPC120. The ten-service-plus-two-fixture loader plan needs
+2578 and 2692 pages respectively, within the 3072-page reservation.
+All changed common PM, RS, VFS and VM translation units also compile
+using the staged native i386 headers. These are compiler/linker checks,
+not actual i386 boot qualification.
+
+The new opt-in `AMD64_TRANSFER_INIT_CHECK=yes` mode (requires SEF check
+and all ten actual images) extends the previous firmware gate.
+It observes the actual delivered PM→VFS messages, verifies every boot
+slot and terminator, and requires delivery of VFS's OK reply to PM.
+Rejected native calls in this trial print endpoint, operation and status.
+The corresponding CI branch prefix is
+`tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-`.
+The new marker must be obtained by execution, not assumed from the
+build. This gate still uses TTY/INIT fixtures and stops before VFS goes
+through its remaining SEF initialization; it is not a shell or installer
+test.
+
+Remaining blockers include the native boot service heap and anonymous
+mappings with guarded thread stacks, wider root lifecycle and page fault
+support, TTY hardware IRQ/port I/O, and production INIT/userland startup.
+Do not enable the release target until the complete runtime and
+installation tests succeed.

@@ -17,7 +17,7 @@
 /*===========================================================================*
  *				init_scheduling				     *
  *===========================================================================*/
-void sched_init(void)
+int sched_init(void)
 {
 	struct mproc *trmp;
 	endpoint_t parent_e;
@@ -44,9 +44,11 @@ void sched_init(void)
 			if (s != OK) {
 				printf("PM: SCHED denied taking over scheduling of %s: %d\n",
 					trmp->mp_name, s);
+				return s;
 			}
 		}
  	}
+	return OK;
 }
 
 /*===========================================================================*

@@ -31,6 +31,7 @@ void alloc_cycle(void);
 void mem_sanitycheck(const char *file, int line);
 #if defined(__x86_64__)
 phys_clicks alloc_vm_self(int pages);
+int vm_native_heap_brk(vir_bytes addr);
 #endif
 phys_clicks alloc_mem(phys_clicks clicks, u32_t flags);
 void memstats(int *nodes, int *pages, int *largest);

@@ -177,6 +177,12 @@ if [ "$#" -ge 2 ]; then
         [ "$#" -ge 5 ] || { echo "SEF check requires real VM, RS, PM and VFS" >&2; exit 2; }
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_SEF_CHECK"
     fi
+    if [ "${AMD64_TRANSFER_INIT_CHECK:-no}" = yes ]; then
+        [ "$#" -eq 11 ] && [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ] || {
+            echo "PM/VFS init check requires ten real images and SEF check" >&2; exit 2;
+        }
+        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_CHECK"
+    fi
     . "$src/kmain.inc"
     cp "$real_vm" "$esp/vm"
     sha256sum "$esp/vm"
@@ -208,7 +214,13 @@ if [ "$#" -ge 2 ]; then
             exit 0
         fi
         if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
-            boot 512 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK'
+            if [ "${AMD64_TRANSFER_INIT_CHECK:-no}" = yes ]; then
+                boot 512 'NATIVE: REAL PM VFS BOOT TABLE SYNC OK'
+                grep -Fxq 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK' "$out/seen"
+                grep -Fxq 'NATIVE: REAL PM BOOT TABLE DELIVERED TO VFS' "$out/seen"
+            else
+                boot 512 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK'
+            fi
             grep -Fxq 'NATIVE: REAL RS ALL BOOT PRIVILEGES RETURNED' "$out/seen"
             grep -Fxq 'NATIVE: REAL VM RS GRANT COPIED' "$out/seen"
             grep -Fxq 'NATIVE: REAL VM SEF INIT ASYNC ACCEPTED' "$out/seen"
