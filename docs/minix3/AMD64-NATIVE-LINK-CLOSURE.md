@@ -156,3 +156,31 @@ qualification past RS release, drive the native hardware IRQ/port I/O
 and VM lifecycle work through production objects, and replace the
 remaining two fixtures before login qualification. No full CI run or
 release gate removal is justified by this checkpoint alone.
+
+### Static init/getty link matrix
+
+The previously unverified third link stage was exercised locally with
+host GCC 14.2, GNU binutils 2.44, actual NetBSD-derived nbyacc 1.9 and
+nblex 2.5.39, and production staged public headers. The new
+`releasetools/test_x86_boot_userland_matrix.sh` runs the whole boundary
+in one invocation and refuses to reuse an existing output directory.
+
+```sh
+sh releasetools/test_x86_boot_userland_matrix.sh \
+    /path/to/nbmake /path/to/nbyacc /path/to/nblex /tmp/minix-boot-links
+```
+
+All three models (i386 IPC56, AMD64 IPC56 and AMD64 IPC120) built both
+actual init and getty using the real generated NSS parser and lexer:
+six static ELF executables, zero undefined symbols, no interpreter or
+dynamic segment, separate executable/writable loads and non-executable
+stack. The two AMD64 IPC profiles produced distinct binaries. The
+script retains the real headers, ELFs and independent readelf/nm
+inspection output. The tested relevant source files include the
+production replacements from PR #552 at
+`f632952d5e4b055672b72699647b5b27493f69c8`.
+
+This is a host-model static link checkpoint, not a released target
+toolchain, guest process launch, login, or installer. The native
+runtime still needs production VM/RS startup, console and process
+lifecycle qualification. No full release gate was removed.
