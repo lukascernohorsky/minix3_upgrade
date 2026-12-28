@@ -530,9 +530,23 @@ boot_service_request_allowed(struct proc *p, const message *m)
         return OK;
     }
     case SYS_STATECTL:
-        return m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_FILTERS &&
-            !m->m_lsys_krn_sys_statectl.address &&
-            !m->m_lsys_krn_sys_statectl.length ? OK : ENOTSUP;
+        if (m->m_lsys_krn_sys_statectl.address ||
+            m->m_lsys_krn_sys_statectl.length) return ENOTSUP;
+        if (m->m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_FILTERS)
+            return OK;
+        /* The normal MEMORY driver announcement clears its stale IPC
+         * references through the existing common kernel operation.
+         * Native bootstrap cannot yet cancel pending asynchronous
+         * sender tables; keep that path refused and preserve the common
+         * call mask and endpoint checks. No supplied target or buffer. */
+        if (m->m_lsys_krn_sys_statectl.request!=SYS_STATE_CLEAR_IPC_REFS ||
+            p!=proc_addr(MEM_PROC_NR) || !amd64_boot_copy_ready(p) ||
+            !(priv(p)->s_flags&SYS_PROC) ||
+            has_pending_asend(p,ANY)!=NULL_PRIV_ID)
+            return ENOTSUP;
+        for (struct proc *q=BEG_PROC_ADDR; q<END_PROC_ADDR; ++q)
+            if (!isemptyp(q) && !priv(q)) return ENOTSUP;
+        return OK;
     case SYS_SETGRANT: {
         int count=m->m_lsys_krn_sys_setgrant.size;
         if (count<=0 || count>GRANT_MAX_IDX) return EINVAL;
@@ -699,6 +713,16 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                 extern void amd64_test_real_vm_sef_grant(void);
                 amd64_test_real_vm_sef_grant();
             }
+        }
+#endif
+#ifdef MINIX_AMD64_REAL_TTY_ENTRY
+        if (p==proc_addr(MEM_PROC_NR) && request.m_type==SYS_STATECTL &&
+            request.m_lsys_krn_sys_statectl.request==SYS_STATE_CLEAR_IPC_REFS) {
+            message reply;
+            extern void amd64_test_real_memory_ipc_reset(const message *);
+            if (copy_msg_from_user((message *)f->di,&reply)!=OK)
+                panic("real MEMORY state reply copy");
+            amd64_test_real_memory_ipc_reset(&reply);
         }
 #endif
 #ifdef MINIX_AMD64_REAL_PM_SYNC_CHECK

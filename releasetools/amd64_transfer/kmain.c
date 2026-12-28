@@ -10,6 +10,14 @@ extern struct proc *amd64_boot_pick(void);
 #include <string.h>
 
 static uint64_t original;
+#ifdef MINIX_AMD64_REAL_TTY_ENTRY
+void amd64_test_real_memory_ipc_reset(const message *reply)
+{
+    if (reply->m_source==SYSTEM && reply->m_type==OK)
+        direct_print("NATIVE: REAL MEMORY IPC REFERENCES CLEARED\n");
+    /* An explicit refusal remains visible to the real driver. */
+}
+#endif
 #ifdef MINIX_AMD64_REAL_VM_ENTRY
 #define TEST_VM_ENTRY MINIX_AMD64_REAL_VM_ENTRY
 #else
@@ -507,6 +515,12 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
 
 void amd64_test_vm_ready(void)
 {
+    const char *console=env_get("console"), *serial=env_get("serial_only");
+    if (!console || strlen(console)!=sizeof("tty00")-1 ||
+        memcmp(console,"tty00",sizeof("tty00")-1) ||
+        !serial || strlen(serial)!=1 || serial[0]!='1')
+        panic("native EFI serial console parameters");
+    direct_print("NATIVE: EFI SERIAL CONSOLE PARAMS VERIFIED\n");
     struct proc *p=proc_addr(VM_PROC_NR);
     for (int i=0;i<NR_BOOT_PROCS-NR_TASKS;++i)
         if (i!=VM_PROC_NR && !RTS_ISSET(proc_addr(i),RTS_BOOTINHIBIT|RTS_VMINHIBIT))

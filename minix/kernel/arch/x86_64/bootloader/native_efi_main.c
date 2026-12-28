@@ -102,6 +102,13 @@ static EFI_STATUS run(EFI_HANDLE image)
     in.vm_table_pages=128;
     in.vm_payload_pages=AMD64_NATIVE_BOOT_PAYLOAD_PAGES;
     in.user_sp=in.user_end=UINT64_C(0x70000000);
+    /* This native EFI loader currently transports the serial console,
+     * not a GOP framebuffer. Tell TTY explicitly instead of falling
+     * through to legacy BIOS VGA discovery on a UEFI boot. A future
+     * validated GOP handoff can select the graphical console. */
+    static const char console_params[]="console=tty00\0serial_only=1\0";
+    _Static_assert(sizeof(console_params)<=sizeof(in.params),"EFI console parameters");
+    memcpy(in.params,console_params,sizeof(console_params));
     serial_write("NATIVE: ALLOCATION READY\r\n");
     return amd64_native_efi_finish(image,bs,&in,(void *)(uintptr_t)in.handoff_va,
         map,AMD64_BOOTSTRAP_MAX_MAP_BYTES);
