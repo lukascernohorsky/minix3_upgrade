@@ -44,8 +44,13 @@ int vm_check(void)
         sys_getinfo(GET_HZ,(void *)_minix_kerninfo,0,NULL,0)!=EFAULT)
         return 29;
     message probe={0};
-    if (ipc_sendnb(RS_PROC_NR,&probe)!=ENOTREADY ||
-        ipc_sendnb(ANY,&probe)!=EINVAL) return 10;
+    /* RS has not yet been admitted to a native root. The production
+     * bootstrap gate now rejects this before common SENDNB dispatch;
+     * ENOTREADY belongs to an admitted, non-receiving destination. */
+    if (sys_vmctl_get_pdbr(RS_PROC_NR,&pdbr)!=OK || pdbr!=0)
+        return 30;
+    if (ipc_sendnb(RS_PROC_NR,&probe)!=ENOTSUP) return 10;
+    if (ipc_sendnb(ANY,&probe)!=EINVAL) return 31;
     if (!pt_writable(&vmproc[VM_PROC_NR],(vir_bytes)&kernel_boot_info) ||
         pt_checkrange(&vmproc[VM_PROC_NR].vm_pt,0x20000000,1,1)!=EACCES ||
         pt_checkrange(&vmproc[VM_PROC_NR].vm_pt,0x20000000,0x10001,0)!=EFAULT) return 5;
