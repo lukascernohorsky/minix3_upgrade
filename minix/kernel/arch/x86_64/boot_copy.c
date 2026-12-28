@@ -697,6 +697,16 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
             }
         }
 #endif
+#ifdef MINIX_AMD64_REAL_PM_CHECK
+        if (p==proc_addr(PM_PROC_NR) && request.m_type==SYS_GETINFO &&
+            request.m_lsys_krn_sys_getinfo.request==GET_WHOAMI) {
+            message reply;
+            extern void amd64_test_real_pm_identity(struct proc *, const message *);
+            if (copy_msg_from_user((message *)f->di,&reply)!=OK)
+                panic("real PM reply copy");
+            amd64_test_real_pm_identity(p,&reply);
+        }
+#endif
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
         if (p==rs) {
             message reply;
