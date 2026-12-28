@@ -2,7 +2,7 @@
 # Produce a deterministic qualification-only MFS filesystem using
 # actual checked-out host compatibility and mkfs.mfs code. No target execution.
 set -eu
-[ "$#" -eq 3 ] || [ "$#" -eq 4 ] || { echo "usage: $0 NBMAKE MFS_ELF OUTPUT_DIRECTORY [USERLAND_DIRECTORY]" >&2; exit 2; }
+[ "$#" -eq 3 ] || [ "$#" -eq 4 ] || [ "$#" -eq 5 ] || { echo "usage: $0 NBMAKE MFS_ELF OUTPUT_DIRECTORY [USERLAND_DIRECTORY [TEST_HASH_FILE]]" >&2; exit 2; }
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 mfs_dir=$(cd "$(dirname "$2")" && pwd -P)
@@ -10,10 +10,17 @@ mfs="$mfs_dir/$(basename "$2")"
 test -f "$mfs"
 out=$(cd "$3" && pwd -P)
 userland=
+hashfile=; apps="sh init getty"
+if [ "$#" -eq 5 ]; then
+    hashfile=$(cd "$(dirname "$5")" && pwd -P)/$(basename "$5")
+    test -f "$hashfile"
+    apps="$apps rcorder login sleep sysenv expr stty"
+    umask 077
+fi
 if [ "$#" -eq 3 ] && [ -n "${X86_QUALIFICATION_USERLAND:-}" ]; then
     set -- "$@" "$X86_QUALIFICATION_USERLAND"
 fi
-if [ "$#" -eq 4 ]; then userland=$(cd "$4" && pwd -P); fi
+if [ "$#" -ge 4 ]; then userland=$(cd "$4" && pwd -P); fi
 for name in imgrd.mfs imgrd.o; do
     if [ -e "$out/$name" ] || [ -L "$out/$name" ]; then exit 1; fi
 done
@@ -45,6 +52,13 @@ run_host binstall COMPATOBJ="$work/compat" HOST_MKDEP_OBJ="$work/host-mkdep" all
 run_host compat HOST_MKDEP_OBJ="$work/host-mkdep" INSTALL_OBJ="$work/binstall" install
 cmp "$work/compat/libnbcompat.a" "$tooldir/lib/libnbcompat.a"
 cmp "$work/compat/nbtool_config.h" "$tooldir/include/compat/nbtool_config.h"
+if [ -n "$hashfile" ]; then
+    mkdir "$work/pwd_mkdb"
+    run_host pwd_mkdb INSTALL="$work/binstall/xinstall" HOST_MKDEP="$work/host-mkdep/host-mkdep" all install
+    "$hostcc" -isystem "$tooldir/include/compat" -isystem "$root/tools/compat" \
+        -DHAVE_NBTOOL_CONFIG_H=1 -D_FILE_OFFSET_BITS=64 -Wall -Wextra -Werror \
+        "$root/releasetools/test_amd64_login_db.c" "$tooldir/lib/libnbcompat.a" -o "$work/check-db"
+fi
 mkfs="$root/minix/usr.sbin/mkfs.mfs"
 "$hostcc" -I"$mkfs/v3" -I"$tooldir/include/compat" -I"$root/tools/compat" \
     -DHAVE_NBTOOL_CONFIG_H=1 -O2 "$mkfs/mkfs.c" "$tooldir/lib/libnbcompat.a" -o "$work/mkfs.mfs"
@@ -63,10 +77,10 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
         if [ -n "${X86_IPC_PAYLOAD:-}" ]; then
             grep -Fx "ELF64 IPC$X86_IPC_PAYLOAD" "$userland/profile" >/dev/null
         fi
-        for program in sh init getty; do
+        for program in $apps; do
             cp "$userland/$program.elf" "$program.elf"
         done
-        for program in sh init getty mfs; do
+        for program in $apps mfs; do
             "${READELF:-readelf}" -hW "$program.elf" > header
             grep -Eq 'Class:[[:space:]]+ELF64' header
             grep -Eq 'Type:[[:space:]]+EXEC' header
@@ -80,7 +94,20 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
         set -- "$@" sh.elf init.elf getty.elf ttys gettytab rc rc.subr rc.conf rc.minix defaults_rc.conf rc.d_minixrc
         # Five metadata blocks, 13 directories, 16 free blocks.
         inodes=64; blocks=34
-        for file in mfs.elf marker sh.elf init.elf getty.elf ttys gettytab rc rc.subr rc.conf rc.minix defaults_rc.conf rc.d_minixrc; do
+        extras=
+        if [ -n "$hashfile" ]; then
+            sh "$root/releasetools/build_amd64_login_accounts.sh" "$tooldir/bin/nbpwd_mkdb" "$hashfile" "$work/accounts"
+            "$work/check-db" "$work/accounts/etc/pwd.db" "$work/accounts/etc/spwd.db" "$hashfile"
+            for name in passwd master.passwd pwd.db spwd.db group; do
+                cp "$work/accounts/etc/$name" .
+            done
+            cp "$root/etc/nsswitch.conf" "$root/etc/shells" .
+            : > empty
+            extras="rcorder.elf login.elf sleep.elf sysenv.elf expr.elf stty.elf passwd master.passwd pwd.db spwd.db group nsswitch.conf shells"
+            set -- "$@" $extras
+            blocks=$((blocks+5))
+        fi
+        for file in mfs.elf marker sh.elf init.elf getty.elf ttys gettytab rc rc.subr rc.conf rc.minix defaults_rc.conf rc.d_minixrc $extras; do
             touch -t 202311142213.20 "$file"
             n=$(( ($(wc -c < "$file") + 4095) / 4096 ))
             test "$n" -gt 0 && test "$n" -le 1031 || exit 1
@@ -140,6 +167,59 @@ PROTO
 PROTO
     fi
     printf ' $\n$\n' >> proto
+    if [ -n "$hashfile" ]; then
+        awk '
+            /^ sbin / { sbin=1 }
+            /^ bin / { bin=1 }
+            /^ usr / { usr=1 }
+            /^ etc / { etc=1 }
+            /^ var / { var=1 }
+            /^ \$$/ && bin {
+                print "  sleep ---755 0 0 sleep.elf"
+                print "  sysenv ---755 0 0 sysenv.elf"
+                print "  expr ---755 0 0 expr.elf"
+                print "  stty ---755 0 0 stty.elf"
+                bin=0
+            }
+            /^ \$$/ && sbin {print "  rcorder ---755 0 0 rcorder.elf"; sbin=0}
+            /^ \$$/ && usr {
+                print "  bin d--755 0 0"
+                print "   login -u-555 0 0 login.elf"
+                print "  $"
+                usr=0
+            }
+            /^ \$$/ && etc {
+                print "  passwd ---644 0 0 passwd"
+                print "  master.passwd ---600 0 0 master.passwd"
+                print "  pwd.db ---644 0 0 pwd.db"
+                print "  spwd.db ---600 0 0 spwd.db"
+                print "  group ---644 0 0 group"
+                print "  nsswitch.conf ---644 0 0 nsswitch.conf"
+                print "  shells ---644 0 0 shells"
+                etc=0
+            }
+            /^ \$$/ && var && !run {
+                print "   utmp ---644 0 0 empty"
+                print "   utmpx ---644 0 0 empty"
+                print "  $"
+                print "  log d--755 0 0"
+                print "   wtmp ---644 0 0 empty"
+                print "   wtmpx ---644 0 0 empty"
+                print "   lastlog ---644 0 0 empty"
+                run=1
+            }
+            /^\$$/ {
+                print " home d--755 0 0"
+                print "  bootqa d--700 1001 1001"
+                print "  $"
+                print " $"
+                print " root d--700 0 0"
+                print " $"
+            }
+            {print}
+        ' proto > login.proto
+        mv login.proto proto
+    fi
     "$work/mkfs.mfs" -T 1700000000 -B 4096 -l imgrd.mfs proto > layout.txt
     "$work/mkfs.mfs" -T 1700000000 -B 4096 repeat.mfs proto
     cmp imgrd.mfs repeat.mfs

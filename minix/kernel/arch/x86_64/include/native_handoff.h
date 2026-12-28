@@ -7,10 +7,11 @@
 #define AMD64_NATIVE_HANDOFF_MAGIC UINT64_C(0x4d494e4958363448)
 #define AMD64_NATIVE_HANDOFF_VERSION 1u
 #define AMD64_NATIVE_STATE_WINDOW (4u*1024u*1024u)
-/* Reserve a bounded boot-private payload pool. The real VM boot image
- * needs up to 689 payload pages with the two current IPC profiles, plus
- * 32 kernel table pages for each remaining initial service. */
-#define AMD64_NATIVE_BOOT_PAYLOAD_PAGES 3072u
+/* Reserve a bounded boot-private payload pool. The expanded login root
+ * and real twelve-image IPC120 plan now require 3071 pages on the local
+ * compiler; 3584 pages (14 MiB) retain 513 pages of headroom for build
+ * variation and the next userland cohort. Exact image gates still apply. */
+#define AMD64_NATIVE_BOOT_PAYLOAD_PAGES 3584u
 #define AMD64_NATIVE_SERVICE_TABLE_PAGES 32u
 #define AMD64_NATIVE_SERVICE_BASE UINT64_C(0xffff920000000000)
 /* Private native loader-to-kernel ABI, not firmware or Multiboot wire data.

@@ -62,6 +62,20 @@ jobs:
               export AMD64_TRANSFER_TTY_IRQ_CHECK=yes
               ;;
           esac
+          # Generate an ephemeral qualification-only account verifier inside
+          # a private runner directory. No password, hash or image is uploaded.
+          case "$GITHUB_REF_NAME" in
+            tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-clone-login-*)
+              sudo apt-get install -y --no-install-recommends libcrypt-dev
+              umask 077
+              private=$(mktemp -d "$RUNNER_TEMP/login-private.XXXXXX")
+              trap 'rm -rf "$private"' EXIT
+              cc -std=c17 -Wall -Wextra -Werror releasetools/amd64_transfer/new_login_test_verifier.c -lcrypt -o "$private/generate"
+              (set -C; "$private/generate" > "$private/verifier")
+              test "$(wc -c < "$private/verifier")" -eq 61
+              export X86_LOGIN_ROOT=yes X86_LOGIN_HASH_FILE="$private/verifier"
+              ;;
+          esac
           # Expanded qualification root: build exact static userland first so
           # MEMORY embeds the matching staged image, not the legacy fixture.
           case "$GITHUB_REF_NAME" in
@@ -72,6 +86,10 @@ jobs:
               export X86_QUALIFICATION_USERLAND="$RUNNER_TEMP/real-init/install"
               sh releasetools/test_amd64_userland_loader.sh "$RUNNER_TEMP/sdk" "$X86_QUALIFICATION_USERLAND"
               sh releasetools/test_amd64_shell_trace.sh "$RUNNER_TEMP/real-init"
+              if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then
+                sh releasetools/test_x86_login_providers.sh "$RUNNER_TEMP/real-init"
+                sh releasetools/test_amd64_login_trace.sh "$RUNNER_TEMP/real-init"
+              fi
               ;;
           esac
           case "$GITHUB_REF_NAME" in

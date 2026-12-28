@@ -5,6 +5,11 @@ set -eu
     echo "usage: $0 NBMAKE SDK56 SDK120 MFS56 MFS120 NEW_DIRECTORY" >&2
     exit 2
 }
+case "${X86_LOGIN_ROOT:-no}" in
+    no) ;;
+    yes) test -f "${X86_LOGIN_HASH_FILE:-}" || exit 2; umask 077;;
+    *) exit 2;;
+esac
 mkdir "$6"
 out=$(cd "$6" && pwd -P)
 here=$(cd "$(dirname "$0")" && pwd -P)
@@ -21,6 +26,9 @@ for lane in i386 amd64-56 amd64-120; do
     X86_IPC_PAYLOAD=$payload X86_INIT_GETTY=yes X86_INIT_SHELL=yes \
         X86_INIT_EXPORT_DIR="$dir" sh "$here/test_x86_init_link_prefix.sh" \
         "$1" "$sdk" "$bits" "$out/tools/nbyacc" "$out/tools/nblex"
+    if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then
+        sh "$here/test_x86_login_providers.sh" "$dir"
+    fi
     grep -Fx "ELF$bits IPC$payload" "$dir/profile"
     for list in "$dir/"*.list "$dir/term-manifest"; do
         awk -v name="${list##*/}" -v arch="ELF$bits" '
@@ -37,7 +45,12 @@ for lane in i386 amd64-56 amd64-120; do
         sh "$here/test_amd64_shell_trace.sh" "$dir"
         sh "$here/stage_amd64_shell_root.sh" "$dir"
         X86_IPC_PAYLOAD=$payload sh "$here/test_amd64_userland_loader.sh" "$sdk" "$dir/install"
-        sh "$here/build_amd64_qualification_ramdisk.sh" "$1" "$mfs" "$dir" "$dir/install"
+        if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then
+            sh "$here/test_amd64_login_trace.sh" "$dir"
+            sh "$here/build_amd64_qualification_ramdisk.sh" "$1" "$mfs" "$dir" "$dir/install" "$X86_LOGIN_HASH_FILE"
+        else
+            sh "$here/build_amd64_qualification_ramdisk.sh" "$1" "$mfs" "$dir" "$dir/install"
+        fi
     fi
 done
 mkdir "$out/small"

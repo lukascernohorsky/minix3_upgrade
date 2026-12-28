@@ -1,5 +1,103 @@
 # AMD64 native kernel link checkpoint (2026-12-28)
 
+## Optional login root on #593 (28 December 2026)
+
+Debian 13 GCC 14.2 and GNU ld 2.44 produced nine static MINIX ET_EXEC
+files per profile (i386 IPC56, AMD64 IPC56 and IPC120). These are host
+model checks. MINIX Clang, firmware boot and guest syscalls remain unverified.
+The [new manifest](../../releasetools/x86-login-objects.manifest) covers
+rcorder (2), login (3), sleep (1), sysenv (1), expr (1), stty (6) and
+67 additional library objects including libc resolver and groups, libutil
+login and sockaddr_snprintf, and libm floor. NBMake generates copyrightstr.c
+and expr.c. Reuse the shell, libcrypt, CSU and compiler helpers below.
+All six unpruned relocatable links require only the linker symbol _end.
+The final checks cover entry, arrays, static imports, NX, W^X, IPC and
+per-program providers. The loader checked all 18 installed AMD64 inputs.
+
+| Twelve real images including 352 table pages | IPC56 | IPC120 |
+|---|---:|---:|
+| Original shell root (1605632 bytes) | 2765 | 2887 |
+| Login root (2400256 bytes) | 2944 | 3065 |
+| Remaining pages out of 3072 with login | 128 | 7 |
+
+The opt-in build uses size optimization (-Oz), section collection and
+omits asynchronous unwind tables for AMD64 C, limiting stack tracing.
+Recheck every integrated image, especially after VM changes. Only 28 KiB
+remain for IPC120. The 524288-byte default is unchanged. The fifth MFS
+builder argument selects the login layout. Its 586 blocks include 16 free.
+The checker walks the tree, validates modes, ownership and device numbers,
+and compares file contents. The matrix writes session/manifest.cksum.
+
+Use fresh paths and the NBMAKE and SDK setup below. Set HASHFILE to an
+absolute private file with one fresh test-only bcrypt $2a$ verifier (cost
+12–14, choose an input within the 32-character getpass limit). Keep the
+file, images and memory ELF private. Identical inputs include the salt.
+nbpwd_mkdb -L -p -V 1 builds both databases inside a temporary prefix.
+All inherited passwords are locked. The test checks root and bootqa,
+including bootqa name and UID keys and public password masking.
+
+```sh
+set -eu
+umask 077
+for p in 56 120; do
+    X86_IPC_PAYLOAD=$p X86_VM_BOOT_EXPORT_DIR="$PWD/base-$p" \
+      sh releasetools/test_amd64_vm_production_support_link.sh \
+      "$NBMAKE" "/tmp/minix-sdk$p" --minc-partial-host
+done
+X86_LOGIN_ROOT=yes X86_LOGIN_HASH_FILE="$HASHFILE" \
+  sh releasetools/test_x86_shell_matrix.sh "$NBMAKE" \
+  /tmp/minix-sdk56 /tmp/minix-sdk120 base-56/mfs.elf base-120/mfs.elf session
+for p in 56 120; do
+    d="$PWD/session/amd64-$p"
+    X86_IPC_PAYLOAD=$p X86_TTY_LINK=yes X86_LOGIN_HASH_FILE="$HASHFILE" \
+      X86_QUALIFICATION_USERLAND="$d/install" X86_VM_BOOT_EXPORT_DIR="$PWD/login-$p" \
+      sh releasetools/test_amd64_vm_production_support_link.sh \
+      "$NBMAKE" "/tmp/minix-sdk$p" --minc-partial-host
+    cmp "$d/imgrd.mfs" "login-$p/imgrd.mfs"
+done
+```
+
+### Startup dependencies and gaps
+
+1. INIT needs fork, controlling /dev/console and exec of sh /etc/rc autoboot.
+   rc sources rc.subr and rc.conf with defaults and requires rc_configured.
+   rc_real_work pipes to rc_postprocess with signals, waits, redirection
+   and /var/run/rc.log. stty sets status, sleep runs in the background.
+   Missing date supplies timestamps. Missing ps and sysctl have fallbacks
+   to $$ and zero. rcorder -s nostart orders /etc/rc.d/*. Only minixrc
+   is installed. BEFORE DISKS can warn about a missing provider.
+2. load_rc_config and run_rc_command dispatch sh /etc/rc.minix start.
+   Failure calls stop_boot. sysenv reads boot settings and expr handles
+   options. Still needed for normal startup are minix-service and RS,
+   readclock.drv and readclock or date, fsck -x /, mount -a with fstab,
+   printroot, rm and devmand. Writable utmp and utmpx are mandatory.
+   Unless skip_boot_config=1, RS edits rs/vm/pm/sched/vfs/ds/tty/memory/
+   mib/pfs/init and the root service using mtab, cat, grep and cut.
+3. Conditional gaps include rc.ramdisk for bootramdisk or umount and
+   ramdisk for release, random and urandom, dd, wc and rc.cd for CD,
+   mv for EFI fstab changes, is for debug keys, loadkeys for keymap,
+   intr for single user and cp for /dev/ram. No full service installation.
+4. ttys enables console and ttyc1–3. TTY and VFS must support controlling
+   terminals, termios and /dev/tty. getty default uses gettytab and
+   /usr/bin/login -p (04555 root). NSS files, group, shells, spwd.db,
+   crypt, initgroups, setgid and setuid precede the bootqa shell (-sh,
+   UID/GID 1001, home /home/bootqa mode 0700). Accounting uses /var/run
+   and /var/log. Issue, MOTD and mail are optional.
+
+### Pending QEMU checks
+
+Use one CPU with -accel tcg -d exec,nochain -D qemu.exec. Run
+`sh releasetools/check_amd64_login_qemu.sh "$d" "$trace" "$phase" qemu.exec`
+on separate filtered observer prefixes for rc (15 events), console (20)
+and login (33). The trusted observer must record completed operations
+in the format of test_amd64_login_trace.sh, including rc ancestry through
+subshells, globally ordered exec generations, successful exits, actual
+read sizes and effective credentials. Supply a fresh six-digit console
+challenge after login and require the shell to compute its value plus 17.
+Never capture the password. The wrapper also requires ordered CPL3 block
+addresses from the matching ELF files. Only parser fixtures ran. The
+trusted observer, working fork/exec and live evidence are outstanding.
+
 ## Optional shell and root filesystem, 2026-12-28
 
 Based on #587. Debian host GCC and GNU binutils linked real MINIX application
@@ -594,3 +692,24 @@ fork request, the second identical inventory, one matching clone/release
 and the subsequent explicit refusal, in that order. The actual CI trace
 and nine rejected parser-only mutations pass locally; these are not
 evidence of a running child. No production code is changed by this fix.
+
+### Integrated login qualification on the verified clone candidate
+
+The separate userland PR #596 is integrated with #595 (CI #90). The
+local Debian 13 GCC 14.2 / GNU ld 2.44 build independently linked all
+27 applications, nine in each of i386 IPC56, AMD64 IPC56 and IPC120.
+All final images retain the explicit RW/NX stack and strict ELF checks.
+Both expanded MFS images are 2400256 bytes and their private account
+databases and filesystem contents passed; the old 524288-byte image
+remains valid. No verifier or account-bearing image is committed.
+
+The actual twelve-service login image plan, including the detached-clone
+VM code, requires 2950 pages (IPC56) and 3071 (IPC120). One page of
+headroom is not a robust budget across compiler versions. The bounded
+AMD64 firmware reservation is increased from 3072 to 3584 pages (12 to
+14 MiB), leaving 634 and 513 pages respectively; the actual loader plan
+still has to fit. This does not change i386. The explicit `shell-clone-login-*`
+firmware test branch builds the expanded image with a freshly generated
+private test verifier, validates the ELF and MFS, and retains the actual
+root, MIB and detached clone gates. It does not exercise login or retain
+a known test password, and no account-bearing artifact is uploaded.

@@ -10,7 +10,9 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 mkdir "$work/install"
-for program in init sh getty; do
+programs="init sh getty"
+if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then programs="$programs rcorder login sleep sysenv expr stty"; fi
+for program in $programs; do
     src=$program.elf
     dst=install/$src
     "${OBJCOPY:-objcopy}" --strip-all "$src" "$dst"

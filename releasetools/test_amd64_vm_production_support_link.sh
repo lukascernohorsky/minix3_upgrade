@@ -13,6 +13,12 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
+if [ -n "${X86_LOGIN_HASH_FILE:-}" ]; then
+    test "${X86_TTY_LINK:-no}" = yes
+    test -n "${X86_QUALIFICATION_USERLAND:-}"
+    test "$#" -eq 3
+    umask 077
+fi
 x86_archive_mode
 if [ "$#" -eq 3 ]; then
     [ "$3" = --minc-partial-host ] && [ "$native_archive" = no ] || exit 2
@@ -866,8 +872,10 @@ C
     test "$(query "$directory" -V '${SRCS}')" = 'memory.c imgrd.mfs'
     test "$(query "$directory" -V '${OBJS}')" = 'memory.o imgrd.o'
     test "$(query "$directory" -V '${LDADD}')" = '-nodefaultlibs -lblockdriver -lchardriver -lsys -lminc'
+    build_memory_root()
+    {
     mkdir "$work/memory"
-    sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory"
+    sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory" "$@"
     (cd "$work/memory" && "${OBJCOPY:-objcopy}" -I binary -B i386:x86-64 -O elf64-x86-64 imgrd.mfs imgrd.o)
     check_object "$work/memory/imgrd.o"
     compile -D_FORTIFY_SOURCE=2 -I"$directory" -c "$directory/memory.c" -o "$work/memory/memory.o"
@@ -919,6 +927,8 @@ C
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum vm-boot.elf rs.elf pm.elf vfs.elf ds.elf sched.elf mib.elf pfs.elf mfs.elf memory.elf > SHA256SUMS)
     fi
+    }
+    build_memory_root
     for fixture in small large; do
         flags=
         if [ "$fixture" = large ]; then flags=-DLARGE_BOOT_IMAGE; fi
@@ -1064,6 +1074,21 @@ C
         full_total=$((tty_total-fixture_large+init_pages))
         test "$full_total" -le "$reserve" || { echo "twelve-service image pages $full_total exceed reserve $reserve" >&2; exit 1; }
         printf 'PASS: actual twelve-service loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$full_total" "$tables" "$reserve"
+        # The login image is only used with the real INIT and TTY. Retain
+        # both earlier fixture gates and the ordinary twelve-service check.
+        if [ -n "${X86_LOGIN_HASH_FILE:-}" ]; then
+            before=$(page_count "$work/memory-preflight.out")
+            mv "$work/memory" "$work/shell-memory"
+            directory=minix/drivers/storage/memory
+            build_memory_root "$X86_QUALIFICATION_USERLAND" "$X86_LOGIN_HASH_FILE"
+            after=$(page_count "$work/memory-preflight.out")
+            login_total=$((full_total-before+after))
+            test "$login_total" -le "$reserve" || {
+                echo "login root requires $login_total pages, reserve $reserve" >&2
+                exit 1
+            }
+            printf 'PASS: login root, twelve real images, %s pages including %s table pages, reserve %s\n' "$login_total" "$tables" "$reserve"
+        fi
     fi
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         cp "$work/tty.elf" "$work/tty.header" "$work/tty.phdr" "$X86_VM_BOOT_EXPORT_DIR/"

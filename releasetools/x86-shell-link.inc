@@ -73,7 +73,7 @@ cat "$shell/remaining"
 printf '_end\n' > "$shell/expected"
 cmp "$shell/expected" "$shell/remaining"
 elf="$shell/sh.elf"
-"$target_ld" -m "$emu" -static --no-undefined -z noexecstack -e _start -Map="$shell/link.map" \
+"$target_ld" -m "$emu" -static --no-undefined $session_ldflags -z noexecstack -e _start -Map="$shell/link.map" \
     "$csu/crt0.o" "$csu/crti.o" "$csu/crtbegin.o" "$@" \
     "$csu/crtend.o" "$csu/crtn.o" "$csu/sysident.o" -o "$elf"
 imports "$elf" "$shell/remaining"
