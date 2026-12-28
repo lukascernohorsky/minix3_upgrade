@@ -46,7 +46,13 @@ __RCSID("$NetBSD: sysconf.c,v 1.45 2024/12/22 23:17:26 riastradh Exp $");
 #include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/resource.h>
+#if defined(__minix)
+/* MINIX consumes the exported VM sysctl ABI, not NetBSD kernel locks. */
+#include <uvm/uvm_param.h>
+#include <uvm/uvm_exp_sysctl.h>
+#else
 #include <uvm/uvm_extern.h>
+#endif
 
 #include <errno.h>
 #include <limits.h>

@@ -107,7 +107,10 @@ void utrace(struct ut *, int);
 #include <sys/types.h>
 #if defined(__NetBSD__)
 # define malloc_minsize               16U
-# ifdef _LIBC
+# if defined(_LIBC) && !defined(__minix)
+/* MINIX does not implement the NetBSD utrace syscall.  Keep the
+ * existing malloc tracing feature on targets that provide it;
+ * neither advertise nor call an unavailable transport on MINIX. */
 #  define HAS_UTRACE
 #  define UTRACE_LABEL "malloc",
 int utrace(const char *, void *, size_t);

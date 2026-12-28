@@ -2,7 +2,16 @@
 # Compile the real init and selected production library objects. This is
 # a relocatable host-model dependency gate, never a bootable executable.
 set -eu
-[ "$#" -eq 3 ] || { echo "usage: $0 NBMAKE STAGED_HEADERS 32|64" >&2; exit 2; }
+[ "$#" -eq 3 ] || [ "$#" -eq 5 ] || {
+    echo "usage: $0 NBMAKE STAGED_HEADERS 32|64 [NBYACC NBLEX]" >&2; exit 2;
+}
+nbyacc=; nblex=
+if [ "$#" -eq 5 ]; then
+    nbyacc=$(command -v "$4")
+    nblex=$(command -v "$5")
+    case "$nbyacc" in /*) ;; *) nbyacc="$PWD/$nbyacc";; esac
+    case "$nblex" in /*) ;; *) nblex="$PWD/$nblex";; esac
+fi
 nbmake=$(command -v "$1")
 case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
 headers=$(cd "$2" && pwd -P)
@@ -92,11 +101,26 @@ imports()
     awk '$2=="U"{print $1}' "$work/raw-symbols" | sort -u > "$2"
 }
 imports "$work/init-prefix.rel" "$work/before"
+# Query actual MINIX .PATH ordering. These two source names also occur
+# in the inherited libc tree, but are not the production MINIX providers.
+cat > "$work/gen-provider.mk" <<MAKE
+ARCHDIR=$root/lib/libc/arch/$march
+NETBSDSRCDIR=$root
+__MINIX=yes
+RUMPRUN=no
+.include "$root/lib/libc/gen/Makefile.inc"
+provider: raise.c getpass.c sysconf.c
+	@printf '%s\n' \${.ALLSRC}
+MAKE
+"$nbmake" -r -f "$work/gen-provider.mk" -C "$root/lib/libc" MACHINE_ARCH="$march" provider > "$work/gen-provider"
+printf '%s\n' "$root/minix/lib/libc/gen/raise.c" "$root/minix/lib/libc/gen/getpass.c" "$root/lib/libc/gen/sysconf.c" > "$work/gen-provider.expected"
+cmp "$work/gen-provider.expected" "$work/gen-provider"
 # Actual common NetBSD and MINIX wrapper sources, selected for init's
 # normal dependencies. Do not call this subset a complete libc.
 set --
 for group in \
- 'lib/libc/gen alarm execl execv getpass getttyent getpwent utmp utmpx sleep time syslog sysctl sysctlbyname sysctlnametomib waitpid err errx warn verr verrx vwarn ctype_ siglist getprogname warnc warnx vwarnc verrc sysctlgetmibinfo xsyslog syslog_ss raise lockf vis usleep errlist _errno errno arc4random assert' \
+ 'lib/libc/gen alarm execl execv getttyent getpwent utmp utmpx sleep time syslog sysctl sysctlbyname sysctlnametomib waitpid err errx warn verr verrx vwarn ctype_ siglist getprogname warnc warnx vwarnc verrc sysctlgetmibinfo xsyslog syslog_ss lockf vis usleep errlist _errno errno arc4random assert' \
+ 'minix/lib/libc/gen getpass raise' \
  'lib/libc/string strsignal __strsignal strtok strdup strerror strerror_r strerror_ss strtok_r' \
  'lib/libc/stdlib setenv getenv unsetenv atoi exit getopt _env strtol abort atexit reallocarr qsort malloc' \
  'lib/libc/stdio fparseln fclose fflush fopen fread fwrite rewind fprintf vasprintf vsnprintf vfprintf snprintf_ss vsnprintf_ss findfp fgetln fgetstr fseeko stdio flags makebuf refill wsetup fvwrite fwalk funopen' \
@@ -139,6 +163,14 @@ for file in $asm_sources; do
 done
 libc_count=$#
 case "$bits" in 32) test "$libc_count" = 190;; 64) test "$libc_count" = 189;; esac
+# The selected allocator's optional NetBSD trace transport is not
+# available on MINIX. Check the real object, not just a preprocessor flag.
+grep -Fx utrace minix/lib/libc/sys/MISSING_SYSCALLS >/dev/null
+"${NM:-nm}" -u -P "$work/libc/malloc.o" > "$work/malloc-imports"
+if grep -Eq '^(_)?utrace[[:space:]]' "$work/malloc-imports"; then
+    echo 'MINIX allocator still imports unavailable utrace' >&2
+    exit 1
+fi
 "$target_ar" rcs "$work/libc-subset.a" "$@"
 "$target_ld" -m "$emu" -r "$work/init-prefix.rel" "$work/libc-subset.a" -o "$work/init-libc-prefix.rel"
 check_object "$work/init-libc-prefix.rel"
@@ -241,8 +273,8 @@ for symbol in __dtoa __localtime_r50 __tzset50 __getdelim __mb_cur_max _SHA256_I
 done
 # Keep the remaining architecture and service dependencies visible.
 case "$bits" in
-    32) expected_resolved=54; expected_added=2; expected_remaining=25;;
-    64) expected_resolved=55; expected_added=0; expected_remaining=21;;
+    32) expected_resolved=52; expected_added=2; expected_remaining=22;;
+    64) expected_resolved=53; expected_added=0; expected_remaining=18;;
 esac
 test "$(wc -l < "$work/stage2-resolved")" = "$expected_resolved"
 test "$(wc -l < "$work/stage2-added")" = "$expected_added"
@@ -250,3 +282,181 @@ test "$(wc -l < "$work/stage2-after")" = "$expected_remaining"
 printf '%s\n' __sigreturn _brksize _minix_ipcvecs minix_get_user_sp __progname __chk_fail > "$work/known-boundary"
 while read -r symbol; do grep -Fx "$symbol" "$work/stage2-after" >/dev/null; done < "$work/known-boundary"
 echo 'PASS: expanded real init dependency link prefix; full native init and boot remain unqualified'
+if [ -z "$nbyacc" ]; then
+    echo 'Stage 3 not requested: provide actual NetBSD yacc and lex tools'
+    exit 0
+fi
+# Build the actual NSS parser and lexer with the production prefix and
+# scanner-buffer adjustment. Neither the parser nor target program is run.
+mkdir "$work/stage3" "$work/nss"
+cat > "$work/nss-provider.mk" <<MAKE
+ARCHDIR=$root/lib/libc/arch/$march
+NETBSDSRCDIR=$root
+__MINIX=yes
+MKHESIOD=no
+USE_INET6=no
+.include "$root/lib/libc/net/Makefile.inc"
+MAKE
+"$nbmake" -r -f "$work/nss-provider.mk" -C "$root/lib/libc" MACHINE_ARCH="$march" -V '${SRCS}' > "$work/nss-declared"
+tr ' ' '\n' < "$work/nss-declared" > "$work/nss-declared-lines"
+for source in nsdispatch.c nslexer.l nsparser.y; do
+    test "$(grep -Fxc "$source" "$work/nss-declared-lines")" = 1
+done
+for variable in LPREFIX YPREFIX; do
+    test "$("$nbmake" -r -f "$work/nss-provider.mk" -C "$root/lib/libc" MACHINE_ARCH="$march" -V "$variable")" = _nsyy
+done
+(
+    cd "$work/nss"
+    "$nbyacc" -d -p _nsyy -b nsparser "$root/lib/libc/net/nsparser.y"
+    mv nsparser.tab.c nsparser.c
+    mv nsparser.tab.h nsparser.h
+    "$nblex" -P_nsyy -t "$root/lib/libc/net/nslexer.l" > nslexer.raw
+    sed -e '/YY_BUF_SIZE/s/16384/1024/' nslexer.raw > nslexer.c
+)
+test -s "$work/nss/nsparser.c" && test -s "$work/nss/nslexer.c" && test -s "$work/nss/nsparser.h"
+set --
+for group in \
+ 'lib/libc/gen sysconf getnetgrent stringlist' \
+ 'lib/libc/net nsdispatch' \
+ 'common/lib/libc/string strcasecmp strncasecmp strstr' \
+ 'lib/libc/stdlib bsearch' \
+ 'lib/libc/dlfcn dlfcn_elf' \
+ 'lib/libc/misc stack_protector initfini' \
+ 'lib/libc/stdio fputc fputs getc putc printf' \
+ 'minix/lib/libc/sys getrlimit pathconf fpathconf mmap init kernel_utils'; do
+    directory=${group%% *}
+    for name in ${group#* }; do
+        obj="$work/stage3/$name.o"
+        compile -D_LIBC -D_NETBSD_SOURCE -D__BUILD_LEGACY -I"$work/nss" \
+          -Ilib/libc/gen -Ilib/libc/misc -Ilibexec/ld.elf_so -c "$directory/$name.c" -o "$obj"
+        check_object "$obj"; set -- "$@" "$obj"
+    done
+done
+for name in nsparser nslexer; do
+    obj="$work/stage3/$name.o"
+    compile -D_LIBC -D_NETBSD_SOURCE -I"$work/nss" -c "$work/nss/$name.c" -o "$obj"
+    check_object "$obj"; set -- "$@" "$obj"
+done
+# Select native MINIX's actual syscall entry/IPC interfaces, not the
+# unrelated NetBSD syscall ABI. No mapped addresses or replies are faked.
+case "$bits" in
+    32) arch_path=minix/lib/libc/arch/i386/sys; asm='_ipc _do_kernel_call_intr brksize ipc_minix_kerninfo';;
+    64) arch_path=minix/lib/libc/arch/x86_64; asm='_ipc _do_kernel_call_intr brksize';;
+esac
+for name in $asm; do
+    obj="$work/stage3/$name.o"
+    compile -D_LIBC -c "$arch_path/$name.S" -o "$obj"
+    check_object "$obj"; set -- "$@" "$obj"
+done
+obj="$work/stage3/atomic.o"
+compile -D_LIBC -Icommon/lib/libc/atomic -c "common/lib/libc/arch/$march/atomic/atomic.S" -o "$obj"
+check_object "$obj"; set -- "$@" "$obj"
+if [ "$bits" = 32 ]; then
+    # The established i386 signal return and arithmetic providers are
+    # present in the production manifest; do not copy them to AMD64.
+    for source in minix/lib/libc/sys/sigreturn.c "$arch_path/__sigreturn.S" common/lib/libc/gen/bswap64.c; do
+        name=${source##*/}
+        obj="$work/stage3/${name%.*}.o"
+        compile -D_LIBC -c "$source" -o "$obj"
+        check_object "$obj"; set -- "$@" "$obj"
+    done
+    cat > "$work/rt-provider.mk" <<MAKE
+NETBSDSRCDIR=$root
+LIBC_MACHINE_ARCH=$march
+LIBC_MACHINE_CPU=$march
+MACHINE_ARCH=$march
+MACHINE_CPU=$march
+HAVE_LIBGCC_EH=yes
+MKPROFILE=no
+__MINIX=yes
+.include "$root/lib/libc/compiler_rt/Makefile.inc"
+MAKE
+    "$nbmake" -r -f "$work/rt-provider.mk" -V '${SRCS}' > "$work/rt-declared"
+    tr ' ' '\n' < "$work/rt-declared" > "$work/rt-declared-lines"
+    for name in divdi3 divmoddi4 moddi3 udivdi3 udivmoddi4; do
+        directory=sys/external/bsd/compiler_rt/dist/lib/builtins
+        case "$name" in
+            divdi3|moddi3|udivdi3) source="$directory/i386/$name.S";;
+            *) source="$directory/$name.c";;
+        esac
+        test "$(grep -Fxc "${source##*/}" "$work/rt-declared-lines")" = 1
+        obj="$work/stage3/$name.o"
+        compile -I"$directory" -c "$source" -o "$obj"
+        check_object "$obj"; set -- "$@" "$obj"
+    done
+fi
+"$target_ar" rcs "$work/libc-stage3.a" "$@"
+"$target_ld" -m "$emu" -r "$work/init-libc-stage2.rel" --start-group "$work/libc-stage3.a" "$work/libc-stage2.a" "$work/libc-subset.a" --end-group -o "$work/init-libc-stage3.rel"
+check_object "$work/init-libc-stage3.rel"
+imports "$work/init-libc-stage3.rel" "$work/stage3-after"
+comm -23 "$work/stage2-after" "$work/stage3-after" > "$work/stage3-resolved"
+comm -13 "$work/stage2-after" "$work/stage3-after" > "$work/stage3-added"
+printf 'Stage 3: %s source objects; %s previous imports resolved; %s new imports; %s remaining\n' "$#" "$(wc -l < "$work/stage3-resolved")" "$(wc -l < "$work/stage3-added")" "$(wc -l < "$work/stage3-after")"
+cat "$work/stage3-resolved"
+echo "Remaining imports:"
+cat "$work/stage3-after"
+"$nmtool" -g --defined-only -P "$work/init-libc-stage3.rel" > "$work/stage3-defined"
+awk '{print $1}' "$work/stage3-defined" | sort -u > "$work/stage3-defined-names"
+comm -23 "$work/stage3-resolved" "$work/stage3-defined-names" > "$work/stage3-unaccounted"
+test ! -s "$work/stage3-unaccounted"
+for symbol in __chk_fail __progname __sysconf _nsdispatch _nsyyparse _nsyylex _minix_ipcvecs minix_get_user_sp _libc_init; do
+    grep -Fx "$symbol" "$work/stage3-defined-names" >/dev/null
+done
+case "$bits" in
+    32) test "$#" = 37; test "$(wc -l < "$work/stage3-resolved")" = 22;
+        printf '%s\n' _end > "$work/stage3-expected";;
+    64) test "$#" = 28; test "$(wc -l < "$work/stage3-resolved")" = 17;
+        printf '%s\n' __sigreturn _end > "$work/stage3-expected";;
+esac
+cmp "$work/stage3-expected" "$work/stage3-after"
+test "$(wc -l < "$work/stage3-added")" = 1
+# Use the actual NBMake CSU all build, then combine the real startup and
+# termination objects with the already selected application dependency graph.
+X86_CSU_EXPORT_DIR="$work/csu" sh "$root/releasetools/test_x86_native_csu_build.sh" "$nbmake" --host-check
+csu="$work/csu/ELF$bits"
+"$target_ld" -m "$emu" -r "$csu/crt0.o" "$csu/crti.o" "$csu/crtbegin.o" \
+    "$work/init-libc-stage3.rel" "$csu/crtend.o" "$csu/crtn.o" "$csu/sysident.o" \
+    -o "$work/init-csu-prefix.rel"
+check_object "$work/init-csu-prefix.rel"
+imports "$work/init-csu-prefix.rel" "$work/csu-after"
+"$nmtool" -g --defined-only -P "$work/init-csu-prefix.rel" > "$work/csu-defined"
+awk '{print $1}' "$work/csu-defined" | sort -u > "$work/csu-defined-names"
+for symbol in _start __start ___start main _libc_init __progname; do
+    grep -Fx "$symbol" "$work/csu-defined-names" >/dev/null
+done
+printf '%s\n' _GLOBAL_OFFSET_TABLE_ __fini_array_start __init_array_start __preinit_array_start _end > "$work/csu-expected"
+if [ "$bits" = 64 ]; then printf '%s\n' __sigreturn >> "$work/csu-expected"; fi
+sort "$work/csu-expected" > "$work/csu-expected-sorted"
+cmp "$work/csu-expected-sorted" "$work/csu-after"
+echo "Remaining actual startup-linked strong imports:"
+cat "$work/csu-after"
+printf 'CSU startup-linked prefix: %s remaining strong imports\n' "$(wc -l < "$work/csu-after")"
+# An actual static host-model final-link attempt (never execute the output).
+# ELF32 is a reference for the missing AMD64 signal trampoline: do not
+# substitute its assembly or use unresolved-symbol linker exceptions.
+if [ "$bits" = 32 ]; then
+    "$target_ld" -m "$emu" -static --no-undefined -e _start \
+        "$work/init-csu-prefix.rel" -o "$work/init-static" > "$work/final-link.log" 2>&1 || {
+        cat "$work/final-link.log"; exit 1;
+    }
+    "${READELF:-readelf}" -h "$work/init-static" > "$work/final-header"
+    grep -Eq 'Class:[[:space:]]+ELF32' "$work/final-header"
+    grep -Eq 'Type:[[:space:]]+EXEC' "$work/final-header"
+    grep -Eq 'Machine:[[:space:]]+Intel 80386' "$work/final-header"
+    imports "$work/init-static" "$work/final-imports"
+    test ! -s "$work/final-imports"
+    "${READELF:-readelf}" -l "$work/init-static" > "$work/final-program-headers"
+    if grep -Eq 'INTERP|DYNAMIC' "$work/final-program-headers"; then exit 1; fi
+    echo 'PASS: actual ELF32 static host-model init link (not a MINIX target image or runtime test)'
+else
+    if "$target_ld" -m "$emu" -static --no-undefined -e _start \
+        "$work/init-csu-prefix.rel" -o "$work/init-static" > "$work/final-link.log" 2>&1; then
+        echo 'Unexpectedly successful AMD64 link; requalify the native signal ABI' >&2
+        exit 1
+    fi
+    cat "$work/final-link.log"
+    grep -F 'undefined reference' "$work/final-link.log" > "$work/final-link-undefined"
+    grep -F '__sigreturn' "$work/final-link-undefined" >/dev/null
+    if grep -Fv '__sigreturn' "$work/final-link-undefined"; then exit 1; fi
+    echo 'PASS: actual AMD64 static host-model link is blocked by __sigreturn'
+fi

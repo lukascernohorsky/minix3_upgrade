@@ -678,3 +678,58 @@ IPC and memory interfaces. The full static executable, correct native
 libc manifest, shared kernel information publication, RS initialization,
 and full boot are still outstanding. These results are not a native
 release or hardware qualification.
+
+### Production provider correction and static final-link boundary
+
+The previous counts describe the earlier selected-source gate; NBMake now
+proves that MINIX's `getpass.c` and `raise.c` override the inherited
+NetBSD files through the real gen manifest's search order. In particular,
+the inherited raise was incorrectly dragging unsupported LWP calls into
+the qualification link. The existing MINIX provider uses its normal
+process-signal API without changing production signal semantics.
+
+Two actual portability corrections are also included. MINIX sysconf
+consumes the existing public UVM sysctl constants and statistics type
+instead of including NetBSD's kernel VM headers and architecture lock
+types. The allocator no longer requests the optional NetBSD utrace
+transport on MINIX, where the syscall is explicitly listed as missing.
+It retains the existing unsupported-option warning and does not provide
+a pretend trace function; non-MINIX tracing remains unchanged.
+
+To include the third dependency stage, supply the existing NetBSD host
+tools as the fourth and fifth arguments:
+
+```sh
+sh releasetools/test_x86_init_link_prefix.sh /path/to/nbmake /path/to/sdk-56 32 /path/to/nbyacc /path/to/nblex
+X86_IPC_PAYLOAD=56 sh releasetools/test_x86_init_link_prefix.sh /path/to/nbmake /path/to/sdk-56 64 /path/to/nbyacc /path/to/nblex
+X86_IPC_PAYLOAD=120 sh releasetools/test_x86_init_link_prefix.sh /path/to/nbmake /path/to/sdk-120 64 /path/to/nbyacc /path/to/nblex
+```
+
+This stage verifies the production NSS manifest and generates the real
+parser/lexer with its actual prefix and scanner buffer rule. It compiles
+ordinary NSS, sysconf and stdio providers, the inherited real *static*
+dynamic-loading fallback (not a functioning dynamic linker), original
+stack-protector and libc initialization, the existing MINIX IPC assembly
+and kernel-information client, actual architecture atomic assembly, and
+the real i386 signal return and compiler-rt arithmetic providers.
+No kernel mapping, permission, signal frame or clock value is fabricated.
+
+| Corrected host-model profile | Stage 1 unresolved | Stage 2 unresolved | Stage 3 added objects | Stage 3 unresolved | Actual static final link |
+|---|---:|---:|---:|---:|---|
+| ELF32 / 56 | 72 | 22 | 37 | 1 | successful ET_EXEC, no undefined symbols or interpreter |
+| ELF64 / 56 | 71 | 18 | 28 | 2 | fails on `__sigreturn` only |
+| ELF64 / 120 | 71 | 18 | 28 | 2 | fails on `__sigreturn` only |
+
+The actual production CSU NBMake all target builds eight objects per
+model. Linking the normal startup/termination objects with the prefix
+then attempting a real host static link resolves the legitimate linker
+symbols (*including* `_end` and the constructor array starts).
+The only remaining real unresolved AMD64 function in this selected
+graph is its missing native signal-return trampoline. The gate requires
+this exact diagnostic and does not ignore undefined references or
+borrow the i386 trampoline.
+
+The ELF32 result is a static host-model link, **never executed**, not a
+MINIX target image or a new release. Full native libc and signal ABI
+qualification, actual read-only kernel-information publication, RS
+initialization, and full native boot to login still remain open.
