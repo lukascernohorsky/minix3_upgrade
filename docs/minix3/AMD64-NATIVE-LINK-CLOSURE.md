@@ -426,3 +426,13 @@ failed reply clears it. It also enrolls MIB's real dynamic-node allocator
 in the existing bounded private boot-service arena; the allocator retains
 its independent frame ownership and mapping checks. No generic peer
 access, security-level override or successful fork is claimed.
+
+CI #83 still failed at MIB; CI #84's test-only transaction trace verified
+that the real credential reply retained the input/output scope and the
+96-byte input copy succeeded. The reply scope was then lost before the
+actual 96-byte output. The next candidate preserves the request across
+MIB's own matching nested VM allocation replies, and handles bounded
+read-only inline startup queries using only the actual caller's declared
+output buffer. MIB's own node and authorization semantics remain in
+force. The test trace contains only operation identifiers, scope flags,
+lengths and statuses, not addresses or data. No fork execution is claimed.

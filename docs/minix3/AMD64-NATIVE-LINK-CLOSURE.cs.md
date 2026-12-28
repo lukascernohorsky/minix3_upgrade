@@ -356,3 +356,13 @@ existující omezenou privátní arénu bootovacích služeb s nezávislým
 vlastnictvím stránek a kontrolou mapování. Obecný přístup mezi procesy
 ani přepis bezpečnostní úrovně se nepovoluje; funkční fork zatím
 nebyl potvrzen.
+
+CI #83 stále selhalo při MIB. Testovací diagnostika CI #84 potvrdila, že
+skutečná odpověď o oprávněních zachovala rozsah vstupu i výstupu a
+96bajtový vstup se úspěšně zkopíroval. Před skutečným 96bajtovým výstupem
+se však rozsah ztratil. Další kandidát jej zachovává také při odpovídajících
+vnořených odpovědích VM alokátoru MIB. Omezené čtecí výchozí dotazy
+použijí pouze výstupní buffer deklarovaný skutečným žadatelem. Běžné
+kontroly uzlů a oprávnění v MIB platí nadále. Diagnostika uvádí pouze
+identifikátory operací, příznaky rozsahu, délky a výsledky, nikoliv adresy
+či obsah. Běh fork zatím nebyl potvrzen.

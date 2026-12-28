@@ -172,7 +172,7 @@ static vir_bytes boot_pm_sigaction_input;
 static struct {
     vir_bytes input, output, aux;
     size_t input_len, output_len, aux_len;
-    int create_root, auth_pending;
+    int create_root, auth_pending, alloc_pending;
 } boot_init_mib;
 #ifdef MINIX_AMD64_REAL_INIT_FORK_CHECK
 extern void amd64_test_mib_scope(unsigned, unsigned, unsigned, unsigned);
@@ -399,6 +399,9 @@ boot_init_mib_begin(const message *m)
         return;
     const mess_lc_mib_sysctl *req=&m->m_lc_mib_sysctl;
     MIB_TRACE(1,req->namelen,(unsigned)req->newlen,(unsigned)req->oldlen);
+    if (req->namelen<=CTL_INLINE_NAME)
+        MIB_TRACE(6,(unsigned)req->name[0],req->namelen>1 ? (unsigned)req->name[1] : 0,
+            !!req->newp+2*!!req->oldp);
     if ((req->namelen==1 && req->name[0]==CTL_CREATE) ||
         (req->namelen==2 && req->name[1]==CTL_CREATE && req->name[0]>=0)) {
         if (!req->newp || req->newlen!=sizeof(struct sysctlnode) ||
@@ -408,9 +411,12 @@ boot_init_mib_begin(const message *m)
         boot_init_mib.output=req->oldp;
         boot_init_mib.output_len=req->oldp ? req->oldlen : 0;
         boot_init_mib.create_root=req->namelen==2;
-    } else if (req->namelen==2 && req->name[0]==CTL_KERN &&
-        req->name[1]==KERN_SECURELVL && !req->newp && !req->newlen &&
-        req->oldp && req->oldlen==sizeof(int)) {
+    } else if (req->namelen>0 && req->namelen<=CTL_INLINE_NAME &&
+        !req->newp && !req->newlen && req->oldp && req->oldlen &&
+        req->oldlen<=AMD64_BOOTSTRAP_PAGE_SIZE) {
+        /* Ordinary read-only startup queries return their data only
+         * into the actual caller-designated result buffer. MIB decides
+         * which node exists and whether the caller can read it. */
         boot_init_mib.output=req->oldp;
         boot_init_mib.output_len=req->oldlen;
     }
@@ -441,6 +447,16 @@ deliver_boot_message(struct proc *p)
     } else if (p==proc_addr(INIT_PROC_NR) &&
         p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint)
         boot_pm_sigaction_input=0;
+    if (p==proc_addr(VM_PROC_NR) &&
+        (boot_init_mib.input || boot_init_mib.output || boot_init_mib.aux) &&
+        p->p_delivermsg.m_source==proc_addr(MIB_PROC_NR)->p_endpoint &&
+        (p->p_delivermsg.m_type==VM_MMAP || p->p_delivermsg.m_type==VM_BRK ||
+         p->p_delivermsg.m_type==VM_MUNMAP) &&
+        RTS_ISSET(proc_addr(INIT_PROC_NR),RTS_RECEIVING) &&
+        proc_addr(INIT_PROC_NR)->p_getfrom_e==proc_addr(MIB_PROC_NR)->p_endpoint) {
+        boot_init_mib.alloc_pending=1;
+        MIB_TRACE(7,(unsigned)p->p_delivermsg.m_type,0,0);
+    }
     if (p==proc_addr(MIB_PROC_NR)) {
         /* The ordinary MIB credential query is a nested synchronous
          * PM call, not the next sysctl request. Preserve only the exact
@@ -453,6 +469,12 @@ deliver_boot_message(struct proc *p)
                 !!boot_init_mib.input+2*!!boot_init_mib.output);
             if (p->p_delivermsg.m_type!=1 || p->p_delivermsg.m_pm_lsys_getepinfo.euid!=0)
                 memset(&boot_init_mib,0,sizeof(boot_init_mib));
+        } else if (boot_init_mib.alloc_pending &&
+            p->p_delivermsg.m_source==proc_addr(VM_PROC_NR)->p_endpoint) {
+            /* MIB malloc uses VM synchronously while processing CTL_CREATE.
+             * The reply is not a new caller request. */
+            boot_init_mib.alloc_pending=0;
+            MIB_TRACE(8,(unsigned)p->p_delivermsg.m_type,0,0);
         } else boot_init_mib_begin(&p->p_delivermsg);
     }
     else if (p==proc_addr(INIT_PROC_NR) &&
