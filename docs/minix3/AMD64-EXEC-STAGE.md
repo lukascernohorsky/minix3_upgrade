@@ -77,3 +77,22 @@ VFS operation and return codes; no password or file contents are logged.
 This new checkpoint is not evidence that the shell parsed or completed
 the startup script, that a login works, or that a native AMD64 release
 can be built or installed. Those remain separate milestones.
+
+## Base page size during native shell startup
+
+[CI #101](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52386141414)
+reached the real shell kernel gate again, but before any runcom file
+request a four-byte MIB copy returned an error. The inherited allocator
+initialized its shift by searching for the unchecked result of
+`getpagesize()`; a failed or non-power-of-two result could not terminate
+that search normally. Native AMD64 MINIX has a fixed base page size
+defined by its public `machine/vmparam.h`. Its `getpagesize()` now uses
+that contract directly (4096 bytes), not a boot-time service query.
+Other architectures retain their original sysctl interface. The
+allocator also returns ENOMEM on an invalid page-size query before
+initialization, preserving retry and posix_memalign's errno and result
+pointer. This does not change MIB permissions or other sysctl behavior.
+The host checks execute the real pure AMD64 helper and the renamed real
+allocator with five failed/invalid queries; no target system calls are
+simulated as successful. The next actual runcom CI must establish whether
+this is sufficient to proceed to startup script reads.

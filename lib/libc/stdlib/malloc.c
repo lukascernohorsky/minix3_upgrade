@@ -485,7 +485,7 @@ extend_pgdir(size_t idx)
 /*
  * Initialize the world
  */
-static void
+static int
 malloc_init(void)
 {
 #ifndef MALLOC_NO_SYSCALLS
@@ -493,6 +493,7 @@ malloc_init(void)
     char b[64];
     size_t i;
     ssize_t j;
+    int pagesize;
 #endif
     int serrno = errno;
 #ifndef MALLOC_NO_SYSCALLS
@@ -500,7 +501,14 @@ malloc_init(void)
     /*
      * Compute page-size related variables.
      */
-    malloc_pagesize = getpagesize();
+    pagesize = getpagesize();
+    /* A failed page-size query must not enter the shift loop. */
+    if (pagesize <= 0 || (size_t)pagesize < 2 * malloc_minsize ||
+        (pagesize & (pagesize - 1)) != 0) {
+        errno = serrno;
+        return 0;
+    }
+    malloc_pagesize = (size_t)pagesize;
 #else
     malloc_pagesize = PAGE_SIZE;
 #endif
@@ -608,6 +616,7 @@ malloc_init(void)
     px = imalloc(sizeof *px);
 
     errno = serrno;
+    return 1;
 }
 
 /*
@@ -1227,7 +1236,12 @@ pubrealloc(void *ptr, size_t size, const char *func)
 	    errno = EINVAL;
 	    return (NULL);
 	}
-	malloc_init();
+	if (!malloc_init()) {
+	    malloc_active = 0;
+	    _MALLOC_UNLOCK();
+	    errno = ENOMEM;
+	    return NULL;
+	}
 	malloc_started = 1;
     }
    
@@ -1276,7 +1290,8 @@ posix_memalign(void **memptr, size_t alignment, size_t size)
     void *result;
 
     if (!malloc_started) {
-	    malloc_init();
+	    if (!malloc_init())
+	        return ENOMEM;
 	    malloc_started = 1;
     }
     /* Make sure that alignment is a large enough power of 2. */

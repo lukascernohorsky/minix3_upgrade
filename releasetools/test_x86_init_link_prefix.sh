@@ -276,6 +276,35 @@ if grep -Eq '^(_)?utrace[[:space:]]' "$work/malloc-imports"; then
     echo 'MINIX allocator still imports unavailable utrace' >&2
     exit 1
 fi
+if [ "$bits" = 64 ]; then
+    cat > "$work/malloc.rename" <<'EOF'
+malloc qa_malloc
+calloc qa_calloc
+free qa_free
+realloc qa_realloc
+posix_memalign qa_posix_memalign
+_malloc_message qa_malloc_message
+_malloc_options qa_malloc_options
+_malloc_prefork qa_malloc_prefork
+_malloc_postfork qa_malloc_postfork
+_malloc_postfork_child qa_malloc_postfork_child
+__errno qa_errno
+_getpagesize qa_getpagesize
+_brk qa_brk
+_sbrk qa_sbrk
+_readlink qa_readlink
+_getprogname qa_getprogname
+issetugid qa_issetugid
+mmap qa_mmap
+munmap qa_munmap
+EOF
+    "${OBJCOPY:-objcopy}" --redefine-syms="$work/malloc.rename" \
+        "$work/libc/malloc.o" "$work/malloc-test.o"
+    "${CC:-cc}" -m64 -std=c99 -Wall -Wextra -Werror -no-pie \
+        releasetools/x86_malloc_pagesize_failure.c "$work/malloc-test.o" \
+        -o "$work/malloc-test"
+    "$work/malloc-test"
+fi
 "$target_ar" rcs "$work/libc-subset.a" "$@"
 "$target_ld" -m "$emu" -r "$work/init-prefix.rel" "$work/libc-subset.a" -o "$work/init-libc-prefix.rel"
 check_object "$work/init-libc-prefix.rel"
@@ -349,6 +378,24 @@ for group in \
         check_object "$obj"; set -- "$@" "$obj"
     done
 done
+# The AMD64 base-page unit must have no runtime service dependency.
+# Execute only the pure helper in a host-model consumer, not target libc.
+imports "$work/next/getpagesize.o" "$work/pagesize-imports"
+case "$bits" in
+    64)
+        test ! -s "$work/pagesize-imports"
+        cat > "$work/pagesize-host.c" <<'C'
+extern int _getpagesize(void);
+int main(void) { return _getpagesize() == 4096 ? 0 : 1; }
+C
+        "${CC:-cc}" -m64 -std=c99 -Wall -Wextra -Werror -no-pie \
+            "$work/pagesize-host.c" "$work/next/getpagesize.o" -o "$work/pagesize-host"
+        "$work/pagesize-host"
+        echo 'PASS: actual AMD64 base page helper returns 4096 without IPC';;
+    32)
+        grep -Eq '^_?sysctl$' "$work/pagesize-imports"
+        echo 'PASS: legacy i386 getpagesize retains sysctl provider';;
+esac
 for name in alloca flt_rounds; do
     obj="$work/next/$name.o"
     compile -D_LIBC -c "lib/libc/arch/$march/gen/$name.S" -o "$obj"

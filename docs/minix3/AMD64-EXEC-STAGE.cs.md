@@ -65,3 +65,20 @@ VFS, nikdy hesla ani obsah souboru.
 Tento nový milník neprokazuje, že shell zpracoval či dokončil startovací
 skript, že funguje přihlášení nebo že je možné sestavit či nainstalovat
 plnou nativní distribuci AMD64. To jsou samostatné další etapy.
+
+## Velikost základní stránky při startu nativního shellu
+
+[CI #101](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52386141414)
+znovu došlo ke skutečnému vstupu shellu do jádra, ale před požadavkem na
+startovací soubor selhalo čtyřbajtové kopírování MIB. Převzatý alokátor
+určoval posun podle nekontrolovaného výsledku `getpagesize()`; při chybě
+nebo velikosti jiné než mocnina dvou nemohlo hledání skončit normálně.
+AMD64 MINIX má pevnou velikost základní stránky z veřejné hlavičky
+`machine/vmparam.h`. Nyní ji jeho `getpagesize()` vrací přímo (4096 bajtů),
+bez závislosti na dostupnosti MIB během startu. Ostatní architektury
+zachovávají původní sysctl. Alokátor při neplatné velikosti vrací ENOMEM
+před inicializací, umožňuje další pokus a u posix_memalign zachovává
+errno i výstupní ukazatel. Oprávnění MIB a ostatní sysctl se nemění.
+Hostitelská zkouška spouští skutečnou čistou funkci AMD64 a přejmenovaný
+skutečný alokátor s pěti neplatnými výsledky; nepředstírá úspěch cílových
+systémových volání. Teprve nový běh runcom CI ověří čtení skriptu.

@@ -43,6 +43,9 @@ __RCSID("$NetBSD: getpagesize.c,v 1.11 2012/06/24 15:26:03 christos Exp $");
 #include <sys/sysctl.h>
 #include <assert.h>
 #include <unistd.h>
+#if defined(__minix) && defined(__x86_64__) && defined(__LP64__)
+#include <machine/vmparam.h>
+#endif
 
 #ifdef __weak_alias
 __weak_alias(getpagesize,_getpagesize)
@@ -51,6 +54,13 @@ __weak_alias(getpagesize,_getpagesize)
 int
 getpagesize(void)
 {
+#if defined(__minix) && defined(__x86_64__) && defined(__LP64__)
+	/* The native MINIX amd64 ABI has one base VM page size.
+	 * Use the same public machine parameter as the VM interface;
+	 * allocation must not depend on availability of the MIB service.
+	 * This is not a huge-page size or a runtime tuning parameter. */
+	return PAGE_SIZE;
+#else
 	static int pagsz;
 
 	if (pagsz == 0) {
@@ -65,4 +75,5 @@ getpagesize(void)
 		_DIAGASSERT(pagsz);
 	}
 	return (pagsz);
+#endif
 }
