@@ -541,11 +541,24 @@ boot_service_request_allowed(struct proc *p, const message *m)
          * call mask and endpoint checks. No supplied target or buffer. */
         if (m->m_lsys_krn_sys_statectl.request!=SYS_STATE_CLEAR_IPC_REFS ||
             p!=proc_addr(MEM_PROC_NR) || !amd64_boot_copy_ready(p) ||
-            !(priv(p)->s_flags&SYS_PROC) ||
-            has_pending_asend(p,ANY)!=NULL_PRIV_ID)
+            !(priv(p)->s_flags&SYS_PROC))
             return ENOTSUP;
-        for (struct proc *q=BEG_PROC_ADDR; q<END_PROC_ADDR; ++q)
-            if (!isemptyp(q) && !priv(q)) return ENOTSUP;
+        if (has_pending_asend(p,ANY)!=NULL_PRIV_ID) {
+#ifdef MINIX_AMD64_REAL_TTY_ENTRY
+            extern void amd64_test_real_memory_ipc_blocked(unsigned, int);
+            amd64_test_real_memory_ipc_blocked(1,p->p_nr);
+#endif
+            return ENOTSUP;
+        }
+        for (struct proc *q=BEG_PROC_ADDR; q<END_PROC_ADDR; ++q) {
+            if (!isemptyp(q) && !priv(q)) {
+#ifdef MINIX_AMD64_REAL_TTY_ENTRY
+                extern void amd64_test_real_memory_ipc_blocked(unsigned, int);
+                amd64_test_real_memory_ipc_blocked(2,q->p_nr);
+#endif
+                return ENOTSUP;
+            }
+        }
         return OK;
     case SYS_SETGRANT: {
         int count=m->m_lsys_krn_sys_setgrant.size;
