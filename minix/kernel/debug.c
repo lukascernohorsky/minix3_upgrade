@@ -250,6 +250,19 @@ void print_proc(struct proc *pp)
 {
 	endpoint_t dep;
 
+#if defined(__x86_64__) && defined(__LP64__)
+	/* The legacy format omitted the native root argument altogether.
+	 * Keep every diagnostic argument the exact width required by printf. */
+	printf("%d: %s %d prio %d time %u/%u cycles 0x%x%08x cpu %2u "
+			"pdbr 0x%llx rts %s misc %s sched %s ",
+		proc_nr(pp), pp->p_name, pp->p_endpoint,
+		pp->p_priority, (unsigned)pp->p_user_time,
+		(unsigned)pp->p_sys_time, (unsigned)ex64hi(pp->p_cycles),
+		(unsigned)ex64lo(pp->p_cycles), pp->p_cpu,
+		(unsigned long long)pp->p_seg.p_cr3,
+		rtsflagstr(pp->p_rts_flags), miscflagstr(pp->p_misc_flags),
+		schedulerstr(pp->p_scheduler));
+#else
 	printf("%d: %s %d prio %d time %d/%d cycles 0x%x%08x cpu %2d "
 			"pdbr 0x%lx rts %s misc %s sched %s ",
 		proc_nr(pp), pp->p_name, pp->p_endpoint, 
@@ -263,6 +276,7 @@ void print_proc(struct proc *pp)
 #endif
 		rtsflagstr(pp->p_rts_flags), miscflagstr(pp->p_misc_flags),
 		schedulerstr(pp->p_scheduler));
+#endif
 
 	print_sigmgr(pp);
 

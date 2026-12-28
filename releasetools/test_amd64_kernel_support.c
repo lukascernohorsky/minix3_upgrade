@@ -9,6 +9,9 @@
 #include <stdlib.h>
 #include <minix/timers.h>
 #include <minix/cpuavg_helpers.h>
+#include <minix/type.h>
+#include <minix/cpu_helpers.h>
+extern void get_randomness(struct k_randomness *, int);
 
 /* The existing MINIX standalone printf interface has no return value. */
 extern void printf(const char *, ...);
@@ -16,6 +19,15 @@ extern void vprintf(const char *, va_list);
 static char output[256];
 static unsigned output_len, flushes, callbacks;
 static int order[8];
+static uint64_t test_tsc;
+static unsigned timestamp_reads;
+/* Only the external clock is controlled by this freestanding fixture;
+ * native high/low conversion and the IRQ sampling implementation are real. */
+void read_tsc_64(uint64_t *ticks)
+{
+    *ticks = test_tsc;
+    timestamp_reads++;
+}
 static int same(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return *a == *b; }
 
 static __attribute__((noreturn)) void finish(int status)
@@ -86,6 +98,8 @@ static __attribute__((unused)) int support_test(void)
         CHECK(strlcpy(text+off,"xy",0)==2 && same(text+off,"ab"),15);
         CHECK(strcat(text+off,"Z")==text+off && same(text+off,"abZ"),16);
         CHECK(strncmp(text+off,"ab\xff",2)==0 && strncmp(text+off,"ab\xff",3)<0,17);
+        CHECK(strlcat(text+off,"xyz",5)==6 && same(text+off,"abZx"),31);
+        CHECK(strlcat(text+off,"!",4)==5 && same(text+off,"abZx"),32);
     }
     CHECK(atoi("42x")==42 && atoi("-123")==-123 && atoi("")==0,18);
     printf("%08x %lld %s", 0x2a, 4294967297LL, "ok");
@@ -107,6 +121,29 @@ static __attribute__((unused)) int support_test(void)
     CHECK(!ca.ca_base && !ca.ca_run && !ca.ca_last && !ca.ca_avg,29);
     cpuavg_increment(&ca,100,100);
     CHECK(ca.ca_base==100 && ca.ca_run>0 && !ca.ca_last && !ca.ca_avg,30);
+    {
+        struct k_randomness samples;
+        uint32_t high=0, low=0;
+        memset(&samples,0,sizeof samples);
+        test_tsc=UINT64_C(0x12345678abcdef01);
+        read_tsc(&high,&low);
+        CHECK(high==UINT32_C(0x12345678) && low==UINT32_C(0xabcdef01),33);
+        for(i=0;i<RANDOM_ELEMENTS;i++) {
+            test_tsc=UINT64_C(0xabcde00000000000)+i;
+            get_randomness(&samples,RANDOM_SOURCES+3);
+            CHECK(samples.bin[3].r_buf[i]==(rand_t)i,34);
+        }
+        CHECK(samples.bin[3].r_size==RANDOM_ELEMENTS &&
+            samples.bin[3].r_next==0 && timestamp_reads==RANDOM_ELEMENTS+1,35);
+        test_tsc=UINT64_C(0x1111222233334444);
+        get_randomness(&samples,RANDOM_SOURCES+3);
+        CHECK(samples.bin[3].r_buf[0]==0 &&
+            timestamp_reads==RANDOM_ELEMENTS+1,36);
+        get_randomness(&samples,4);
+        CHECK(samples.bin[4].r_buf[0]==(rand_t)test_tsc &&
+            samples.bin[4].r_size==1 && samples.bin[4].r_next==1 &&
+            timestamp_reads==RANDOM_ELEMENTS+2,37);
+    }
     return 0;
 }
 void test_main(void)

@@ -4,6 +4,7 @@
 #include "kernel/clock.h"
 #include "native_boot_vm.h"
 #include <sys/sched.h>
+#include <string.h>
 
 void panic(const char *fmt, ...) { __builtin_trap(); }
 void util_stacktrace(void) { __builtin_trap(); }
@@ -101,5 +102,21 @@ int main(void)
     get_cpu_ticks(0,ticks);
     if (ticks[CP_SYS]!=5 || ticks[CP_INTR]!=1 || ticks[CP_IDLE]!=1 ||
         ticks[CP_USER] || ticks[CP_NICE]) return 16;
+
+    /* Diagnostic formatting of a normal synthetic process must preserve
+     * the 64-bit root and following string arguments. No address is read. */
+    struct proc probe = {0};
+    probe.p_nr=42;
+    probe.p_endpoint=42;
+    strcpy(probe.p_name,"probe");
+    probe.p_priority=3;
+    probe.p_user_time=4;
+    probe.p_sys_time=5;
+    probe.p_cycles=UINT64_C(0x1234567800000042);
+    probe.p_cpu=0;
+    probe.p_seg.p_cr3=UINT64_C(0x100000123000);
+    probe.p_rts_flags=RTS_NO_PRIV;
+    probe.p_misc_flags=MF_REPLY_PEND;
+    print_proc(&probe);
     return 0;
 }

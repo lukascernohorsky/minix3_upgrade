@@ -36,10 +36,13 @@ makequery()
 # select the sources in the production fragment, exactly once per object.
 makequery x86_64 amd64 "$payload" "$work/obj" -V '${AMD64_SUPPORT_SRCS}' > "$work/sources"
 makequery x86_64 amd64 "$payload" "$work/obj" -V '${OBJS}' > "$work/objects"
+for object in debug.o native_helpers.o; do
+    awk -v o="$object" '{for(i=1;i<=NF;i++) if($i==o) count++} END{exit count!=1}' "$work/objects"
+done
 makequery i386 i386 56 "$work/i386" -V '${AMD64_SUPPORT_SRCS}' > "$work/legacy-sources"
 test ! -s "$work/legacy-sources" || test -z "$(cat "$work/legacy-sources")"
 set -- $(cat "$work/sources")
-test "$#" -eq 18
+test "$#" -eq 20
 for source; do
     test -f "$source"
     object=${source##*/}; object=${object%.*}.o
@@ -51,7 +54,7 @@ for source; do
     case "$source" in *.c) grep -F -- '-mno-red-zone' "$work/command" >/dev/null;; esac
     case "$object" in
         subr_prf.o) for flag in '-Dputchar=kputc' '-DLIBSA_PRINTF_LONGLONG_SUPPORT' '-DLIBSA_PRINTF_WIDTH_SUPPORT'; do grep -F -- "$flag" "$work/command" >/dev/null; done;;
-        strlcpy.o) grep -F -- '-D_LIBC' "$work/command" >/dev/null;;
+        strlcpy.o|strlcat.o) grep -F -- '-D_LIBC' "$work/command" >/dev/null;;
     esac
     makequery x86_64 amd64 "$payload" "$work/obj" "$object" > "$work/build" 2>&1 || { cat "$work/build"; exit 1; }
     obj="$work/obj/$object"
@@ -66,7 +69,7 @@ for source; do
 done
 ar crs "$work/support.a" "$work/obj"/*.o
 ar t "$work/support.a" > "$work/members"
-test "$(wc -l < "$work/members")" -eq 18
+test "$(wc -l < "$work/members")" -eq 20
 ld -m elf_x86_64 -r --whole-archive "$work/support.a" --no-whole-archive -o "$work/support.rel"
 imports()
 {
@@ -74,11 +77,11 @@ imports()
     awk '$2=="U"{print $1}' "$work/nm" | sort -u
 }
 imports "$work/support.rel" > "$work/support-imports"
-printf '%s\n' kputc panic | cmp - "$work/support-imports"
+printf '%s\n' kputc panic read_tsc | cmp - "$work/support-imports"
 # These diagnostic sinks must be defined by the actual core, not by the
 # semantic fixture below or a userland libsys implementation.
 nm --defined-only -P "$core" > "$work/core-defs"
-for symbol in kputc panic; do
+for symbol in kputc panic read_tsc; do
     awk -v s="$symbol" '$1==s && $2=="T" {count++} END{exit count!=1}' "$work/core-defs"
 done
 imports "$core" > "$work/before"
@@ -87,19 +90,28 @@ imports "$work/linked.rel" > "$work/after"
 comm -13 "$work/before" "$work/after" > "$work/added"
 test ! -s "$work/added"
 comm -23 "$work/before" "$work/after" > "$work/removed"
-printf '%s\n' __assert13 atoi cpuavg_increment cpuavg_init memchr memcmp memcpy memmove memset printf strcat strlcpy strlen strncmp strncpy tmrs_clrtimer tmrs_exptimers tmrs_settimer vprintf | sort > "$work/expected-removed"
+printf '%s\n' __assert13 atoi cpuavg_increment cpuavg_init get_randomness memchr memcmp memcpy memmove memset printf strcat strlcat strlcpy strlen strncmp strncpy tmrs_clrtimer tmrs_exptimers tmrs_settimer vprintf | sort > "$work/expected-removed"
 cmp "$work/expected-removed" "$work/removed"
 printf 'PASS: actual kernel relocatable support archive resolves %s of %s unresolved imports; %s remain\n' \
     "$(wc -l < "$work/removed")" "$(wc -l < "$work/before")" "$(wc -l < "$work/after")"
 cat "$work/after"
 # Separate, no-libc runtime fixture for the actual archive (Linux x86-64).
+# Compile the real native timestamp split helper as well. The privileged
+# halt path is inspected, never executed by the host fixture.
+arch="$root/minix/kernel/arch/x86_64"
+"$work/cc-kernel" -O2 -Werror -I"$root/minix" -I"$arch" -I"$arch/include" \
+    -c "$arch/native_helpers.c" -o "$work/native_helpers.o"
+objdump -d --disassemble=halt_cpu "$work/native_helpers.o" > "$work/halt"
+for insn in sti hlt cli; do
+    grep -Eq "[[:space:]]$insn([[:space:]]|$)" "$work/halt"
+done
 for mode in normal assert; do
     case "$mode" in normal) flag=; expected=0;; assert) flag=-DCHECK_ASSERT; expected=77;; esac
     "$work/cc-kernel" -O2 -Werror $flag -c releasetools/test_amd64_kernel_support.c -o "$work/client.o"
-    ld -m elf_x86_64 -o "$work/client" "$work/client.o" "$work/support.a"
+    ld -m elf_x86_64 -o "$work/client" "$work/client.o" "$work/native_helpers.o" "$work/support.a"
     imports "$work/client" > "$work/client-imports"
     test ! -s "$work/client-imports"
     if "$work/client"; then status=0; else status=$?; fi
     test "$status" -eq "$expected"
 done
-echo 'PASS: freestanding memory/string overlap/alignment, formatting/flush, assertion panic, wraparound timer order and CPU accounting initialization'
+echo 'PASS: freestanding memory/string overlap/alignment, formatting/flush, assertion panic, wraparound timer order, CPU accounting and IRQ timestamp samples'
