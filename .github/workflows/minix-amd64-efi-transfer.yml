@@ -49,6 +49,7 @@ jobs:
           case "$GITHUB_REF_NAME" in
             tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-*)
               sh releasetools/test_x86_native_boot_image.sh "$RUNNER_TEMP/sdk"
+              sh releasetools/test_x86_native_vfs_exec_grants.sh "$RUNNER_TEMP/sdk"
               export AMD64_TRANSFER_BOOT_HEAP_CHECK=yes
               ;;
           esac

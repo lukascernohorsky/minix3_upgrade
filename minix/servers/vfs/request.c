@@ -853,7 +853,17 @@ static int req_readwrite_actual(endpoint_t fs_e, ino_t inode_nr, off_t pos,
   message m;
 
   vmp = find_vmnt(fs_e);
+  if (!(vmp->m_fs_flags & RES_64BIT) && pos>INT_MAX) return EINVAL;
 
+#if defined(__x86_64__) && defined(__LP64__)
+  /* The native VFS owns and pins its own buffers. Use the ordinary
+   * direct grant rather than a magic cross-process or soft-fault grant.
+   * For all other endpoints retain the existing grant ownership path. */
+  if (user_e==VFS_PROC_NR && cpflag==0)
+    grant_id=cpf_grant_direct(fs_e,user_addr,num_of_bytes,
+        rw_flag==READING ? CPF_WRITE : CPF_READ);
+  else
+#endif
   grant_id = cpf_grant_magic(fs_e, user_e, user_addr, num_of_bytes,
 			     (rw_flag==READING ? CPF_WRITE:CPF_READ) | cpflag);
   if (grant_id == -1)
@@ -864,9 +874,6 @@ static int req_readwrite_actual(endpoint_t fs_e, ino_t inode_nr, off_t pos,
   m.m_vfs_fs_readwrite.inode = inode_nr;
   m.m_vfs_fs_readwrite.grant = grant_id;
   m.m_vfs_fs_readwrite.seek_pos = pos;
-  if ((!(vmp->m_fs_flags & RES_64BIT)) && (pos > INT_MAX)) {
-	return EINVAL;
-  }
   m.m_vfs_fs_readwrite.nbytes = num_of_bytes;
 
   /* Send/rec request */
@@ -892,6 +899,11 @@ int req_readwrite(endpoint_t fs_e, ino_t inode_nr, off_t pos,
 {
 	int r;
 
+#if defined(__x86_64__) && defined(__LP64__)
+	if (user_e==VFS_PROC_NR)
+		return req_readwrite_actual(fs_e,inode_nr,pos,rw_flag,user_e,
+			user_addr,num_of_bytes,new_posp,cum_iop,0);
+#endif
 	r = req_readwrite_actual(fs_e, inode_nr, pos, rw_flag, user_e,
 		user_addr, num_of_bytes, new_posp, cum_iop, CPF_TRY);
 
@@ -1096,6 +1108,11 @@ int req_stat_actual(endpoint_t fs_e, ino_t inode_nr, endpoint_t proc_e,
   message m;
 
   /* Grant FS access to copy straight into user provided buffer */
+#if defined(__x86_64__) && defined(__LP64__)
+  if (proc_e==VFS_PROC_NR && cpflag==0)
+    grant_id=cpf_grant_direct(fs_e,buf,sizeof(struct stat),CPF_WRITE);
+  else
+#endif
   grant_id = cpf_grant_magic(fs_e, proc_e, buf, sizeof(struct stat),
 	CPF_WRITE | cpflag);
 
@@ -1124,6 +1141,10 @@ int req_stat(endpoint_t fs_e, ino_t inode_nr, endpoint_t proc_e,
 {
 	int r;
 
+#if defined(__x86_64__) && defined(__LP64__)
+	if (proc_e==VFS_PROC_NR)
+		return req_stat_actual(fs_e,inode_nr,proc_e,buf,0);
+#endif
 	r = req_stat_actual(fs_e, inode_nr, proc_e, buf, CPF_TRY);
 
 	if (r == ERESTART) {

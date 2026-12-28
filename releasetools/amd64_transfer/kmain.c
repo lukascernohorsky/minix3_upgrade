@@ -735,12 +735,12 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
             amd64_test_real_init_error(p,"fork PM reply",PM_FORK,m->m_type);
         }
     }
-    if (init_fork_vfs_ok && p->p_endpoint==init_fork_child &&
+    if (init_fork_vfs_ok && !init_fork_child_ok && p->p_endpoint==init_fork_child &&
         m->m_source==PM_PROC_NR && m->m_type==OK) {
         init_fork_child_ok=1;
         direct_print("NATIVE: REAL INIT FORK CHILD ZERO REPLY OK\n");
     }
-    if (init_fork_child_ok && p==proc_addr(PM_PROC_NR) &&
+    if (init_fork_child_ok && !init_fork_child_running && p==proc_addr(PM_PROC_NR) &&
         m->m_source==init_fork_child && m->m_type==PM_SIGACTION) {
         init_fork_child_running=1;
         direct_print("NATIVE: REAL INIT CHILD IPC DELIVERED\n");

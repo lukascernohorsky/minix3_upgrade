@@ -24,3 +24,12 @@ Set-ID and dynamic linker cases are not qualified by this stage.
 The older host fixtures link the real fork handler only when needed;
 focused boot tests keep their original assertions and do not simulate
 a successful guest execution.
+
+The next candidate also adds an internal, inactive-root replacement
+primitive. It validates expected old root identity and a disjoint new
+root's complete manifest before publishing metadata, preserving process
+registers and inhibit flags. Host tests prove rejection leaves the old
+root intact and successful replacement exposes independent new leaves;
+no active process or CPU root is switched by that unit test. The actual
+VFS stat/read wrappers now use direct grants for VFS-owned pinned buffers,
+without changing foreign-buffer grant ownership or retry behavior.

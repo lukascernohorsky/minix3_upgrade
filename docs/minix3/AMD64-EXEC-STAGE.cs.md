@@ -17,3 +17,11 @@ stránky uvolní; nejde o úspěšný execve. Následuje atomická výměna
 adresního prostoru, zachování identity a platných oprávnění procesu,
 uzavření příslušných deskriptorů přes VFS, dokončení transakce PM a
 skutečný start shellu. Set-ID a dynamické spouštění nejsou ověřeny.
+
+Další kandidát přidává interní výměnu neaktivního adresního prostoru.
+Před zveřejněním metadat kontroluje identitu původního prostoru a úplný
+seznam samostatného nového prostoru; registry a blokování procesu
+zůstávají zachovány. Hostitelský test ověřuje zachování starého prostoru
+při chybě i nové nezávislé stránky při úspěchu. Tento test nepřepíná
+aktivní proces. VFS pro vlastní připnuté buffery používá u stat/read
+běžné přímé granty; pravidla pro cizí buffery zůstávají zachována.

@@ -67,6 +67,7 @@ if [ "$native_archive" = no ]; then
         "$work/client.o" -o "$work/client"
     "$work/client"
     echo 'PASS: actual kernel owned root admission, complete manifest, graph alias/cycle/foreign-frame rejection and inhibited publication'
+    echo 'PASS: actual inactive dynamic root replacement, distinct frames, preserved old root on rejection and preserved process context'
     echo 'PASS: actual dedicated public RO/NX alias accepted; generic, forged-VA, writable and executable aliases refused'
     echo 'PASS: actual kernel 64-bit user lookup, effective W/U/NX, contiguous ranges and canonical overflow'
     echo 'PASS: actual native VMCTL read/UP current-root flush request, forged alias refusal, exec/reset lifecycle; privileged reload wrapped'

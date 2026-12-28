@@ -52,6 +52,14 @@ int amd64_kernel_admit_root_public(struct proc *, const struct amd64_kernel_root
 int amd64_kernel_validate_root_public(const struct amd64_kernel_root *,
     const struct amd64_kernel_root_span *, size_t,
     const struct amd64_kernel_public_page *, unsigned char *, size_t);
+/* Replace a verified, inactive dynamic process root in one metadata
+ * transaction. Caller owns both arenas, must inhibit and serialize the
+ * process, and retains the old root until it can safely retire it.
+ * No activation, privilege change or frame release occurs here. */
+int amd64_kernel_replace_root_public(struct proc *,
+    const struct amd64_kernel_root *, const struct amd64_kernel_root *,
+    const struct amd64_kernel_root_span *, size_t,
+    const struct amd64_kernel_public_page *, unsigned char *, size_t);
 /* Trusted kernel-only snapshot of a serialized inactive root. User leaves
  * are reported in VA order, never supervisor mappings or table frames.
  * Scratch and output must be stable, disjoint kernel-owned storage. */

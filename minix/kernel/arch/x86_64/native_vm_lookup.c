@@ -302,6 +302,55 @@ amd64_kernel_admit_root_public(struct proc *p, const struct amd64_kernel_root *r
     return admit_root(p,r,spans,count,page,seen,seen_bytes);
 }
 
+/* Exec publication is separate from image construction and eventual
+ * register replacement. The old root remains authoritative on every
+ * error; after full validation the four root metadata fields are
+ * published while the process remains inhibited and UP is serialized.
+ * Neither the old table storage nor the new pages are released here. */
+int
+amd64_kernel_replace_root_public(struct proc *p,
+    const struct amd64_kernel_root *old, const struct amd64_kernel_root *next,
+    const struct amd64_kernel_root_span *spans, size_t count,
+    const struct amd64_kernel_public_page *page,
+    unsigned char *seen, size_t seen_bytes)
+{
+#ifdef CONFIG_SMP
+    return ENOTSUP;
+#endif
+    if (!p || !proc_ptr_ok(p) || p->p_nr<NR_BOOT_MODULES ||
+        p->p_nr>=NR_PROCS || isemptyp(p) ||
+        !RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT) ||
+        p==get_cpulocal_var(ptproc)) return EBUSY;
+    if (!geometry(old) || !geometry(next) || !page ||
+        old->physical_bits!=next->physical_bits ||
+        p->p_seg.p_cr3!=old->base || p->p_seg.p_cr3_v!=old->words ||
+        p->p_seg.p_cr3_pages!=old->pages ||
+        p->p_seg.p_cr3_phys_bits!=old->physical_bits)
+        return EINVAL;
+    if (overlap(old->base,old->pages*PAGE,next->base,next->pages*PAGE) ||
+        overlap((uintptr_t)old->words,old->pages*PAGE,
+            (uintptr_t)next->words,next->pages*PAGE) ||
+        !seen || seen_bytes<next->pages ||
+        !interval((uintptr_t)seen,next->pages) ||
+        overlap((uintptr_t)seen,next->pages,(uintptr_t)old->words,old->pages*PAGE) ||
+        overlap((uintptr_t)seen,next->pages,(uintptr_t)old,sizeof(*old)) ||
+        overlap((uintptr_t)seen,next->pages,(uintptr_t)p,sizeof(*p)) ||
+        overlap((uintptr_t)seen,next->pages,(uintptr_t)page,sizeof(*page)))
+        return EINVAL;
+    int r=validate_root(next,spans,count,page,seen,seen_bytes);
+    if (r!=OK) return r;
+    /* The complete new manifest has passed representability checks.
+     * Its frames may not consume the still-owned original table arena. */
+    for (size_t i=0;i<count;++i)
+        if (overlap(spans[i].phys,spans[i].bytes,old->base,old->pages*PAGE))
+            return EINVAL;
+    p->p_seg.p_cr3=next->base;
+    p->p_seg.p_cr3_v=next->words;
+    p->p_seg.p_cr3_pages=next->pages;
+    p->p_seg.p_cr3_phys_bits=next->physical_bits;
+    return OK;
+}
+
 /* This interface is for trusted, inactive construction/admission and
  * future kernel-coordinated migration only. It is not a VMCTL and never
  * exports raw table pointers. Count/validate first, then emit the same

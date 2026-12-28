@@ -3,6 +3,7 @@
 #include "native_vm_root.h"
 #include "bootstrap_paging.h"
 #include "pt64_vm_arena.h"
+#include <string.h>
 
 #define CHECK(e) do { if (!(e)) return __LINE__; } while (0)
 #define N 32u
@@ -14,6 +15,10 @@
 static _Alignas(4096) uint64_t tables[N][512];
 static unsigned char used[N], seen[N];
 static struct pt64_vm_arena arena;
+static _Alignas(4096) uint64_t replacement_tables[N][512];
+static unsigned char replacement_used[N];
+static struct pt64_vm_arena replacement_arena;
+
 static struct proc target, other;
 static message m;
 __typeof__(__cpu_local_vars) __cpu_local_vars;
@@ -97,6 +102,58 @@ main(void)
     CHECK(ADMIT_PUBLIC(&public_page)==EINVAL && !target.p_seg.p_cr3);
     spans[4].prot=AMD64_ROOT_USER;
     CHECK(ADMIT_PUBLIC(&public_page)==OK && target.p_seg.p_cr3==BASE);
+    /* Build genuinely distinct replacement tables and user leaves with
+     * only the verified public RO/NX alias shared. The original slot
+     * remains inhibited throughout; no host CR3 reload is attempted. */
+    struct amd64_kernel_root_span replacement[__arraycount(spans)];
+    memcpy(replacement,spans,sizeof(replacement));
+    replacement[2].phys+=UINT64_C(0x10000000);
+    replacement[3].phys+=UINT64_C(0x10000000);
+    const struct amd64_kernel_root next={BASE+N*P,replacement_tables[0],N,48};
+    CHECK(pt64_vm_arena_create(&replacement_arena,next.base,48,
+        replacement_tables[0],N,replacement_used,N)==OK);
+    for (size_t i=0;i<__arraycount(replacement);++i)
+        for (size_t j=0;j<replacement[i].bytes/P;++j)
+            CHECK(vm_pt64_map(&replacement_arena.pt.pt_tree,replacement[i].va+j*P,
+                replacement[i].phys+j*P,replacement[i].prot)==VM_PT64_OK);
+    CHECK(pt64_vm_seal(&replacement_arena.pt)==OK);
+#define REPLACE(a,b,c,d,e) amd64_kernel_replace_root_public(&target,(a),(b),(c), \
+        __arraycount(spans),(d),(e),N)
+    CHECK(REPLACE(&root,&next,replacement,&public_page,seen)==EBUSY);
+    target.p_nr=NR_BOOT_MODULES;
+    target.p_reg.pc=UTEXT+7;
+    target.p_reg.sp=UDATA+32;
+    const struct stackframe_s frame=target.p_reg;
+    target.p_rts_flags=RTS_RECEIVING|RTS_VMINHIBIT;
+    CHECK(REPLACE(&root,&next,replacement,&public_page,seen)==EBUSY &&
+        target.p_seg.p_cr3==BASE);
+    target.p_rts_flags=flags|RTS_RECEIVING;
+    get_cpulocal_var(ptproc)=&target;
+    CHECK(REPLACE(&root,&next,replacement,&public_page,seen)==EBUSY &&
+        target.p_seg.p_cr3==BASE);
+    get_cpulocal_var(ptproc)=&other;
+    CHECK(REPLACE(&next,&root,spans,&public_page,seen)==EINVAL &&
+        target.p_seg.p_cr3==BASE);
+    CHECK(REPLACE(&root,&root,spans,&public_page,seen)==EINVAL &&
+        target.p_seg.p_cr3==BASE);
+    CHECK(REPLACE(&root,&next,replacement,&public_page,(unsigned char *)tables[0])==EINVAL);
+    replacement[3].bytes=P;
+    CHECK(REPLACE(&root,&next,replacement,&public_page,seen)==EFAULT &&
+        target.p_seg.p_cr3==BASE);
+    replacement[3].bytes=2*P;
+    CHECK(vm_lookup(&target,UTEXT,&phys,&entry)==OK && phys==spans[2].phys);
+    CHECK(REPLACE(&root,&next,replacement,&public_page,seen)==OK &&
+        target.p_seg.p_cr3==next.base && target.p_seg.p_cr3_v==next.words &&
+        target.p_rts_flags==(flags|RTS_RECEIVING) &&
+        !memcmp(&target.p_reg,&frame,sizeof(frame)));
+    CHECK(vm_lookup(&target,UTEXT,&phys,&entry)==OK && phys==replacement[2].phys);
+    CHECK(vm_lookup(&target,UDATA,&phys,&entry)==OK && phys==replacement[3].phys);
+    CHECK(vm_pt64_lookup(&arena.pt.pt_tree,UTEXT,&old)==VM_PT64_OK &&
+        old.phys==spans[2].phys);
+    CHECK(REPLACE(&next,&root,spans,&public_page,seen)==OK && target.p_seg.p_cr3==BASE);
+#undef REPLACE
+    target.p_nr=2;
+    target.p_rts_flags=flags;
     arch_proc_reset(&target);
     CHECK(target.p_rts_flags==flags);
     CHECK(vm_pt64_unmap(&arena.pt.pt_tree,spans[4].va,&old)==VM_PT64_OK);
