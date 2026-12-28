@@ -1,5 +1,79 @@
 # MINIX AMD64 – uzavření linkování kernelu (28. 12. 2026)
 
+## Volitelný shell a kořenový systém, 28. 12. 2026
+
+Základem je #587. Hostitelské GCC a GNU binutils na Debianu sestavily ze
+zdrojů MINIXu s nainstalovanými hlavičkami statické ET_EXEC pro init, sh a getty.
+Ve všech třech variantách jsou bez silných importů a bez INTERP a DYNAMIC.
+Kontroly zahrnují pole konstruktorů CSU, vstup shellu a práva segmentů.
+Samostatné ověření pomocí MINIX Clang zůstává nutné. Běh v hostovaném
+MINIXu zatím nebyl ověřen.
+
+| Profil | sh se symboly | instalovaný sh | MFS v bajtech | 10 služeb + 2 testovací obrazy, stránky / 3072 |
+|---|---:|---:|---:|---:|
+| AMD64 IPC56 | 705144 | 599448 | 1605632 | 2893 |
+| AMD64 IPC120 | 705144 | 599448 | 1605632 | 3005 |
+| i386 IPC56 | 901392 | — | — | — |
+
+NBMake sestaví nbm4, nbyacc, nblex, nbperf a nbtic. Shell využívá 31
+objektů a devět generovaných souborů. Libedit a shell používají profil
+kompilátoru z testu INIT. V režimu AMD64 se po úvodní kontrole importů
+optimalizují knihovny, getty a shell na velikost.
+[Seznam objektů](../../releasetools/x86-shell-objects.manifest) zahrnuje
+libl (2), libedit (25), terminfo (9) a 52 dalších objektů libc.
+Výstup obsahuje seznamy členů archivů a mapu sh.map. Shell nepotřebuje
+symboly curses ani samostatné libsys. Volání MINIXu využívají IPC z libc.
+Archivy i386 obsahují rutiny compiler-rt. Stávající setpgid podporuje
+jen omezený případ odpovídající setsid.
+
+```sh
+# NBMAKE and SDKs as in the header setup below. Use new output paths.
+set -eu
+for p in 56 120; do
+    X86_IPC_PAYLOAD=$p X86_VM_BOOT_EXPORT_DIR="$PWD/base-$p" \
+      sh releasetools/test_amd64_vm_production_support_link.sh \
+      "$NBMAKE" "/tmp/minix-sdk$p" --minc-partial-host
+done
+sh releasetools/test_x86_shell_matrix.sh "$NBMAKE" \
+  /tmp/minix-sdk56 /tmp/minix-sdk120 base-56/mfs.elf base-120/mfs.elf root-check
+for p in 56 120; do
+    d="$PWD/root-check/amd64-$p"
+    X86_IPC_PAYLOAD=$p X86_QUALIFICATION_USERLAND="$d/install" \
+      X86_VM_BOOT_EXPORT_DIR="$PWD/expanded-$p" \
+      sh releasetools/test_amd64_vm_production_support_link.sh \
+      "$NBMAKE" "/tmp/minix-sdk$p" --minc-partial-host
+    sh releasetools/check_amd64_embedded_mfs.sh "expanded-$p/memory.elf" "$d/imgrd.mfs"
+done
+```
+
+Původní MFS má nadále 524288 bajtů. Čtvrtý argument skriptu pro tvorbu
+obrazu vybírá instalační adresář. Pro každý profil použijte odpovídající
+službu MFS. Samotné ELF nemají nezávislou značku IPC. Instalační kopie
+jsou bez symbolů, kontrolují se programové hlavičky a mapované bajty
+kromě údajů o tabulce sekcí. Původní ELF slouží ke kontrole adres.
+Větší MFS má 64 inodů, bloky 4 KiB, jednoduché nepřímé adresování
+a 16 volných bloků. Limit generátoru je 16 MiB. Loader přijal všech šest
+instalačních souborů se zkušebním zásobníkem 64 KiB. Před integrací do
+firmwaru přepočítejte paměť se skutečnými TTY a INIT. Test nedokládá
+boot dvanácti služeb.
+
+Kořen zahrnuje konzolová zařízení, ttys, gettytab, rc, rc.subr, rc.conf,
+výchozí konfiguraci, rc.minix a rc.d/minixrc. Chybí mimo jiné rcorder,
+úplná sada skriptů a utilit, login a databáze účtů.
+Po zprovoznění fork a exec lze použít
+`sh releasetools/check_amd64_shell_trace.sh USERLAND_DIRECTORY OBSERVER_TRACE`.
+Důvěryhodný pozorovatel na hostiteli musí dodat filtrovaný záznam s úvodem
+`QEMU amd64` a poli pořadí, PID, rostoucí generace exec, událost a dva
+argumenty. exec-commit označuje dokončenou výměnu obrazu (cesta, PID rodiče),
+user-pc vykonanou instrukci (malá hexadecimální adresa bez předpony, CPL)
+a read-done/write-done dokončený návrat VFS (rozlišená cesta, kladný počet
+bajtů). Sledujte vstup a main shellu, čtení rc následované parsecmd,
+pak vstup a main getty, zápis a čtení konzole. Pozorovatel dosud chybí.
+Jednotkové testy používají umělé záznamy. Kontrola neověřuje původ
+záznamu ani úspěšné dokončení rc.
+
+## Předchozí kontrola kernelu
+
 Výchozí stav: rozpracovaný PR #552, commit
 `8f207eca82846c97ab624d03c3cf0a0e96e8d09b`.
 Jde o skutečný mezník sestavení kernelu, nikoli o hotovou instalační distribuci.
@@ -385,3 +459,22 @@ ENOTSUP ještě před změnou slotů. Izolovaný test oblastí vyžaduje skuteč
 inventář, předchozí kontroly MIB/kořene a skutečné odmítnutí VM/PM.
 Původní test běžícího potomka zůstává samostatný a přísný. Jde o
 předpoklad skutečného fork, nikoli jeho úspěšné dokončení.
+
+### Integrované ověření dvanácti obrazů a userlandu
+
+Kandidát shellu #590 je spojen s #591 (evidence oblastí INIT ověřená
+firmwarovým CI #86). Skutečné aplikace se hostitelsky linkují pro i386
+IPC56, AMD64 IPC56 i IPC120 bez silných importů; instalovaný shell má
+599448 bajtů. Oba rozšířené MFS mají 1605632 bajtů a původní obraz
+524288 bajtů nadále projde. ELF služby MEMORY se porovnává s jejím
+vlastním vytvořeným MFS, nikoliv s obrazem z jiné binárky MFS.
+Skutečný plán loaderu s TTY a INIT namísto obou testovacích obrazů
+využívá 2765/3072 stránek v IPC56 a 2887/3072 v IPC120, včetně 352
+stránek tabulek služeb. Rezerva se nezvyšuje.
+
+Explicitní přípona testovací větve `fork-regions-shell-*` sestavuje a
+ověřuje userland před linkováním skutečné MEMORY a zachovává dřívější
+kontroly kořene, MIB a oblastí INIT. Jednotkové testy pozorovatele
+odmítnou také neúspěšné načtení symbolů. Test nedokládá úspěšný fork,
+exec, spuštění shellu, dokončení rc, I/O getty ani přihlášení; k tomu
+je potřeba skutečný běh hostovaného MINIXu. Stabilní i386/master se nemění.

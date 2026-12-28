@@ -890,7 +890,13 @@ C
     "$work/memory-preflight" > "$work/memory-preflight.out"
     cat "$work/memory-preflight.out"
     echo 'PASS: actual host-linked static ELF64 memory with real block/character libraries and qualification MFS ramdisk; not executed'
+    if [ -n "${X86_QUALIFICATION_USERLAND:-}" ]; then
+        sh releasetools/check_amd64_embedded_mfs.sh "$work/memory.elf" "$work/memory/imgrd.mfs"
+    fi
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
+        if [ -n "${X86_QUALIFICATION_USERLAND:-}" ]; then
+            cp "$work/memory/imgrd.mfs" "$X86_VM_BOOT_EXPORT_DIR/imgrd.mfs"
+        fi
         cp "$work/memory.elf" "$X86_VM_BOOT_EXPORT_DIR/memory.elf"
         cp "$work/memory.header" "$work/memory.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
     fi
@@ -1010,6 +1016,27 @@ C
     tty_total=$((total-fixture_small+tty_pages))
     test "$tty_total" -le "$reserve" || { echo "eleven-service image pages $tty_total exceed reserve $reserve" >&2; exit 1; }
     printf 'PASS: actual eleven-service + one-fixture loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$tty_total" "$tables" "$reserve"
+    # In the expanded root trial the real installed INIT replaces the
+    # large fixture. The staging test has compared every mapped byte and
+    # program header to the unstripped ELF used by the firmware.
+    if [ -n "${X86_QUALIFICATION_USERLAND:-}" ]; then
+        init_elf="$X86_QUALIFICATION_USERLAND/init.elf"
+        init_size=$(wc -c < "$init_elf" | tr -d ' ')
+        case "$init_size" in ''|*[!0-9]*) exit 1;; esac
+        sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/init-preflight.c"
+        head -c 4096 "$init_elf" | od -An -v -tu1 |
+            awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}' >> "$work/init-preflight.c"
+        sed -n '/^};$/,$p' "$work/rs-preflight.c" |
+            sed "s/\.filesize=[0-9][0-9]*/.filesize=$init_size/;s/native RS image/native INIT image/" >> "$work/init-preflight.c"
+        compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections -c "$work/init-preflight.c" -o "$work/init-preflight.o"
+        "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/init-preflight.o" "$work/boot-loader.o" -o "$work/init-preflight"
+        "$work/init-preflight" > "$work/init-preflight.out"
+        cat "$work/init-preflight.out"
+        init_pages=$(page_count "$work/init-preflight.out")
+        full_total=$((tty_total-fixture_large+init_pages))
+        test "$full_total" -le "$reserve" || { echo "twelve-service image pages $full_total exceed reserve $reserve" >&2; exit 1; }
+        printf 'PASS: actual twelve-service loader plan needs %s pages including %s service-table pages; reserve %s pages\n' "$full_total" "$tables" "$reserve"
+    fi
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         cp "$work/tty.elf" "$work/tty.header" "$work/tty.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
         (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum tty.elf >> SHA256SUMS)

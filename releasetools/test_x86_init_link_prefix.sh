@@ -1,10 +1,15 @@
 #!/bin/sh
-# Compile the real init and selected production library objects. This is
-# a relocatable host-model dependency gate, never a bootable executable.
+# Compile real applications and selected production library objects.
+# Host-model static links do not demonstrate guest execution.
 set -eu
 [ "$#" -eq 3 ] || [ "$#" -eq 5 ] || {
     echo "usage: $0 NBMAKE STAGED_HEADERS 32|64 [NBYACC NBLEX]" >&2; exit 2;
 }
+case "${X86_INIT_SHELL:-no}" in
+    no) ;;
+    yes) test "${X86_INIT_GETTY:-no}" = yes || { echo "Shell requires X86_INIT_GETTY=yes" >&2; exit 2; };;
+    *) exit 2;;
+esac
 case "${X86_INIT_GETTY:-no}" in
     no) ;;
     yes) test "$#" -eq 5 || { echo "Getty qualification requires actual NetBSD host tools" >&2; exit 2; };;
@@ -14,6 +19,9 @@ nbyacc=; nblex=
 if [ "$#" -eq 5 ]; then
     nbyacc=$(command -v "$4")
     nblex=$(command -v "$5")
+    if [ -x "$(dirname "$nblex")/nbm4" ]; then
+        M4=$(cd "$(dirname "$nblex")" && pwd -P)/nbm4; export M4
+    fi
     case "$nbyacc" in /*) ;; *) nbyacc="$PWD/$nbyacc";; esac
     case "$nblex" in /*) ;; *) nblex="$PWD/$nblex";; esac
 fi
@@ -54,6 +62,7 @@ query()
       MACHINE="$machine" MACHINE_ARCH="$march" NETBSDSRCDIR="$root" MAKECONF=/dev/null USETOOLS=no \
       MKARGON2=no MINIX_IPC_PAYLOAD="$MINIX_IPC_PAYLOAD" "$@"
 }
+opt=-O2
 compile()
 {
     # Host GCC may define _FORTIFY_SOURCE by default. Do not interpose
@@ -62,7 +71,7 @@ compile()
     x86_archive_compile -U_FORTIFY_SOURCE -D__NetBSD__ -D_MINIX -nostdinc -I"$inc" -I"$work/headers" -isystem "$builtin" \
       -Iminix -Ilib/libc/include -Ilib/libc -Ilib/libc/locale -Ilib/csu/common -Icommon/lib/libc/stdlib \
       -fno-builtin -fno-common -fno-pie -fno-pic -fno-stack-protector \
-      -std=gnu99 -Wformat -Werror -O2 "$@"
+      -std=gnu99 -Wformat -Werror "$opt" "$@"
 }
 # GNU ld distinguishes crtbegin/crtend by input filename. Check the
 # final constructor arrays contain only non-null executable addresses,
@@ -151,6 +160,9 @@ imports()
     awk '$2=="U"{print $1}' "$work/raw-symbols" | sort -u > "$2"
 }
 imports "$work/init-prefix.rel" "$work/before"
+# Preserve the measured application import set. Optimize the additional
+# libraries and userland for the fixed AMD64 boot payload budget.
+if [ "${X86_INIT_SHELL:-no}" = yes ] && [ "$bits" = 64 ]; then opt=-Os; fi
 # Query actual MINIX .PATH ordering. These two source names also occur
 # in the inherited libc tree, but are not the production MINIX providers.
 cat > "$work/gen-provider.mk" <<MAKE
@@ -519,3 +531,4 @@ case "${X86_INIT_GETTY:-no}" in
     yes) . "$root/releasetools/x86-getty-link-prefix.inc";;
     *) echo 'X86_INIT_GETTY must be yes or no' >&2; exit 2;;
 esac
+if [ "${X86_INIT_SHELL:-no}" = yes ]; then . "$root/releasetools/x86-shell-link.inc"; fi

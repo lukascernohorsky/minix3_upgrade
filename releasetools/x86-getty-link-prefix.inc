@@ -10,14 +10,17 @@ hosttools=$(dirname "$nbyacc")
 test -x "$hosttools/nbperf" && test -x "$hosttools/nbtic"
 test "$(dirname "$nblex")" = "$hosttools"
 # Build the actual nine-member terminfo archive under the same ABI.
+component=lib/libterminfo
+component_obj="$getty/term"
+component_mode=-ffreestanding
 getty_termmake()
 {
-    MAKEOBJDIR="$getty/term" MAKESYSPATH="$root/share/mk" \
+    MAKEOBJDIR="$component_obj" MAKESYSPATH="$root/share/mk" \
       CPPFLAGS="-I$inc -isystem $builtin" \
-      CFLAGS="-m$bits -D__minix -DMINIX_EXPECTED_IPC_PAYLOAD=$MINIX_IPC_PAYLOAD -ffreestanding -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Werror -O2" \
-      "$nbmake" -m "$root/share/mk" -C "$root/lib/libterminfo" \
+      CFLAGS="-m$bits -D__minix -DMINIX_EXPECTED_IPC_PAYLOAD=$MINIX_IPC_PAYLOAD $component_mode -fno-builtin -nostdinc -fno-pie -fno-pic -fno-stack-protector -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -std=gnu99 -Wall -Werror $opt" \
+      "$nbmake" -m "$root/share/mk" -C "$root/$component" \
       MACHINE="$machine" MACHINE_ARCH="$march" NETBSDSRCDIR="$root" \
-      _SRC_TOP_OBJ_="$getty/term" TOOLDIR="$(dirname "$hosttools")" USETOOLS=no MKUNPRIVED=yes MAKECONF=/dev/null \
+      _SRC_TOP_OBJ_="$component_obj" TOOLDIR="$(dirname "$hosttools")" USETOOLS=no MKUNPRIVED=yes MAKECONF=/dev/null \
       CC="${CC:-cc} -m$bits" ACTIVE_CC=gcc AR="$target_ar" RANLIB="$target_ranlib" \
       NM="$nmtool" MKPIC=no MKPROFILE=no MKLINT=no LORDER="sh $root/usr.bin/lorder/lorder.sh" TSORT=tsort \
       TOOL_AWK="$(command -v awk)" TOOL_SED="$(command -v sed)" TOOL_SORT="$(command -v sort)" \

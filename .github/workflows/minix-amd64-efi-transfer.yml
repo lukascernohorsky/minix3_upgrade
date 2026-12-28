@@ -62,6 +62,18 @@ jobs:
               export AMD64_TRANSFER_TTY_IRQ_CHECK=yes
               ;;
           esac
+          # Expanded qualification root: build exact static userland first so
+          # MEMORY embeds the matching staged image, not the legacy fixture.
+          case "$GITHUB_REF_NAME" in
+            tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-shell-*)
+              X86_INIT_HOST_TOOLS_EXPORT_DIR="$RUNNER_TEMP/init-tools" sh releasetools/test_x86_native_terminal_generators.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk"
+              X86_INIT_GETTY=yes X86_INIT_SHELL=yes X86_INIT_EXPORT_DIR="$RUNNER_TEMP/real-init" sh releasetools/test_x86_init_link_prefix.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk" 64 "$RUNNER_TEMP/init-tools/nbyacc" "$RUNNER_TEMP/init-tools/nblex"
+              sh releasetools/stage_amd64_shell_root.sh "$RUNNER_TEMP/real-init"
+              export X86_QUALIFICATION_USERLAND="$RUNNER_TEMP/real-init/install"
+              sh releasetools/test_amd64_userland_loader.sh "$RUNNER_TEMP/sdk" "$X86_QUALIFICATION_USERLAND"
+              sh releasetools/test_amd64_shell_trace.sh "$RUNNER_TEMP/real-init"
+              ;;
+          esac
           case "$GITHUB_REF_NAME" in
             tests/amd64-efi-transfer-real-vm-*|tests/amd64-efi-transfer-real-rs-*)
               X86_VM_BOOT_EXPORT_DIR="$RUNNER_TEMP/real-vm" sh releasetools/test_amd64_vm_production_support_link.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk" --minc-partial-host
@@ -79,9 +91,13 @@ jobs:
                   case "$GITHUB_REF_NAME" in
                     tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-heap-memory-irq-real-init-rootfs-postroot-fork-regions-*) export AMD64_TRANSFER_INIT_REGIONS_CHECK=yes;;
                   esac
-                  sudo apt-get install -y --no-install-recommends m4
-                  X86_INIT_HOST_TOOLS_EXPORT_DIR="$RUNNER_TEMP/init-tools" sh releasetools/test_x86_native_terminal_generators.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk"
-                  X86_INIT_GETTY=yes X86_INIT_EXPORT_DIR="$RUNNER_TEMP/real-init" sh releasetools/test_x86_init_link_prefix.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk" 64 "$RUNNER_TEMP/init-tools/nbyacc" "$RUNNER_TEMP/init-tools/nblex"
+                  if [ -z "${X86_QUALIFICATION_USERLAND:-}" ]; then
+                    sudo apt-get install -y --no-install-recommends m4
+                    X86_INIT_HOST_TOOLS_EXPORT_DIR="$RUNNER_TEMP/init-tools" sh releasetools/test_x86_native_terminal_generators.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk"
+                    X86_INIT_GETTY=yes X86_INIT_EXPORT_DIR="$RUNNER_TEMP/real-init" sh releasetools/test_x86_init_link_prefix.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk" 64 "$RUNNER_TEMP/init-tools/nbyacc" "$RUNNER_TEMP/init-tools/nblex"
+                  else
+                    sh releasetools/check_amd64_embedded_mfs.sh "$RUNNER_TEMP/real-vm/memory.elf" "$RUNNER_TEMP/real-vm/imgrd.mfs"
+                  fi
                   sh releasetools/amd64_transfer/test.sh "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/real-vm/vm-boot.elf" "$RUNNER_TEMP/real-vm/rs.elf" "$RUNNER_TEMP/real-vm/pm.elf" "$RUNNER_TEMP/real-vm/vfs.elf" "$RUNNER_TEMP/real-vm/ds.elf" "$RUNNER_TEMP/real-vm/sched.elf" "$RUNNER_TEMP/real-vm/mib.elf" "$RUNNER_TEMP/real-vm/pfs.elf" "$RUNNER_TEMP/real-vm/mfs.elf" "$RUNNER_TEMP/real-vm/memory.elf" "$RUNNER_TEMP/real-vm/tty.elf" "$RUNNER_TEMP/real-init/init.elf";;
                 tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-*) sh releasetools/amd64_transfer/test.sh "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/real-vm/vm-boot.elf" "$RUNNER_TEMP/real-vm/rs.elf" "$RUNNER_TEMP/real-vm/pm.elf" "$RUNNER_TEMP/real-vm/vfs.elf" "$RUNNER_TEMP/real-vm/ds.elf" "$RUNNER_TEMP/real-vm/sched.elf" "$RUNNER_TEMP/real-vm/mib.elf" "$RUNNER_TEMP/real-vm/pfs.elf" "$RUNNER_TEMP/real-vm/mfs.elf" "$RUNNER_TEMP/real-vm/memory.elf" "$RUNNER_TEMP/real-vm/tty.elf";;
                 tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-*) sh releasetools/amd64_transfer/test.sh "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/real-vm/vm-boot.elf" "$RUNNER_TEMP/real-vm/rs.elf" "$RUNNER_TEMP/real-vm/pm.elf" "$RUNNER_TEMP/real-vm/vfs.elf" "$RUNNER_TEMP/real-vm/ds.elf" "$RUNNER_TEMP/real-vm/sched.elf" "$RUNNER_TEMP/real-vm/mib.elf" "$RUNNER_TEMP/real-vm/pfs.elf" "$RUNNER_TEMP/real-vm/mfs.elf" "$RUNNER_TEMP/real-vm/memory.elf";;

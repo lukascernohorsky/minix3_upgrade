@@ -20,7 +20,6 @@ hostar=$(command -v ar)
 hostawk=$(command -v awk)
 hostsed=$(command -v sed)
 hostsort=$(command -v sort)
-hostm4=$(command -v m4)
 hostostype="$(uname -s)-$(uname -r)-$(uname -m)"
 tooldir="$work/tools"
 mkdir "$tooldir"
@@ -69,6 +68,10 @@ done
 echo 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation'
 # Use the actual checked-out bootstrapping recipes, not system yacc or
 # flex: the inherited grammar and scanner use their production dialect.
+mkdir "$work/m4"
+run_host m4 INSTALL="$work/binstall/xinstall" HOST_MKDEP="$work/host-mkdep/host-mkdep" all install
+hostm4="$tooldir/bin/nbm4"
+test -x "$hostm4"
 for program in yacc lex; do
     run_host "$program" INSTALL="$work/binstall/xinstall" HOST_MKDEP="$work/host-mkdep/host-mkdep" \
         TOOL_M4="$hostm4" TOOL_AWK="$hostawk" TOOL_SED="$hostsed" TOOL_SORT="$hostsort" all install
@@ -88,7 +91,7 @@ echo 'PASS: production host nbyacc (14 objects), nblex (21 objects) and actual i
 # not host substitutes. Export a fresh directory only on request.
 if [ -n "${X86_INIT_HOST_TOOLS_EXPORT_DIR:-}" ]; then
     mkdir "$X86_INIT_HOST_TOOLS_EXPORT_DIR"
-    for tool in nbyacc nblex nbperf nbtic; do
+    for tool in nbyacc nblex nbperf nbtic nbm4; do
         cp "$tooldir/bin/$tool" "$X86_INIT_HOST_TOOLS_EXPORT_DIR/"
         cmp "$tooldir/bin/$tool" "$X86_INIT_HOST_TOOLS_EXPORT_DIR/$tool"
     done
