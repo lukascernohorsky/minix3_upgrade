@@ -165,3 +165,88 @@ cat "$work/direct-remaining"
 echo "All remaining strong imports:"
 cat "$work/after"
 echo 'PASS: actual init relocatable dependency prefix, not a fully linked native init'
+# The next layer is a separate archive: ordinary calendar, formatting,
+# locale and file-library providers. Keep the prior direct-import gate.
+cat > "$work/stage2.mk" <<MAKE
+ARCHDIR=$root/lib/libc/arch/$march
+LIBCDIR=$root/lib/libc
+__MINIX=yes
+RUMPRUN=no
+.include "$root/lib/libc/gdtoa/Makefile.inc"
+.include "$root/lib/libc/time/Makefile.inc"
+.include "$root/lib/libc/arch/$march/gen/Makefile.inc"
+MAKE
+"$nbmake" -r -f "$work/stage2.mk" MACHINE_ARCH="$march" -V '${SRCS}' > "$work/stage2-declared"
+tr ' ' '\n' < "$work/stage2-declared" > "$work/stage2-declared-lines"
+for source in strtof.c strtold_px.c strtopx.c strtod.c dtoa.c ldtoa.c hdtoa.c gdtoa.c dmisc.c gethex.c gmisc.c hd_init.c hexnan.c misc.c smisc.c strtodg.c sum.c ulp.c strtord.c asctime.c difftime.c localtime.c getdate.c strftime.c strptime.c alloca.S flt_rounds.S fpclassifyl.c fpclassifyd_ieee754.c; do
+    test "$(grep -Fxc "$source" "$work/stage2-declared-lines")" = 1
+done
+mkdir "$work/next"
+if [ ! -f "$inc/libintl.h" ]; then
+    mkdir -p "$work/headers"
+    cp lib/libintl/libintl.h "$work/headers/libintl.h"
+fi
+set --
+for group in \
+ 'lib/libc/stdio getdelim fdopen rget fgets fseek mkstemp gettemp' \
+ 'lib/libc/gen isatty getpagesize gethostname signal vwarnx isctype fpclassifyd_ieee754 tolower_ toupper_' \
+ 'lib/libc/string wcschr wcslen' \
+ 'common/lib/libc/string strspn' \
+ 'common/lib/libc/stdlib strtoi' \
+ 'common/lib/libc/gen rb' \
+ 'lib/libc/locale global_locale __mb_cur_max localeconv iswctype_mb multibyte_c90 multibyte_amd1 _wctype _wctrans rune runetable nl_langinfo' \
+ 'lib/libc/time asctime difftime localtime getdate strftime strptime' \
+ 'minix/lib/libc/sys fsync getgid issetugid pread pwrite readlink bind unlink mkdir mknod' \
+ 'lib/libc/net send' \
+ 'lib/libc/citrus citrus_ctype citrus_ctype_fallback citrus_none' \
+ 'common/lib/libc/hash/sha2 sha2' \
+ 'lib/libc/gdtoa strtof strtold_px strtopx strtod dtoa ldtoa hdtoa gdtoa dmisc gethex gmisc hd_init hexnan misc smisc strtodg sum ulp strtord'; do
+    directory=${group%% *}
+    for name in ${group#* }; do
+        obj="$work/next/$name.o"
+        test ! -e "$obj"
+        compile -D_LIBC -D_NETBSD_SOURCE -D__BUILD_LEGACY -DHonor_FLT_ROUNDS \
+          -DUSG_COMPAT -DSUPPORT_POSIX2008 -DWITH_RUNE \
+          -Ilib/libc/gdtoa -I"lib/libc/arch/$march/gdtoa" -Ilib/libc/citrus -Ilib/libc/gen \
+          -c "$directory/$name.c" -o "$obj"
+        check_object "$obj"; set -- "$@" "$obj"
+    done
+done
+for name in alloca flt_rounds; do
+    obj="$work/next/$name.o"
+    compile -D_LIBC -c "lib/libc/arch/$march/gen/$name.S" -o "$obj"
+    check_object "$obj"; set -- "$@" "$obj"
+done
+obj="$work/next/fpclassifyl.o"
+compile -D_LIBC -c "lib/libc/arch/$march/gen/fpclassifyl.c" -o "$obj"
+check_object "$obj"; set -- "$@" "$obj"
+"$target_ar" rcs "$work/libc-stage2.a" "$@"
+"$target_ld" -m "$emu" -r "$work/init-libc-prefix.rel" --start-group "$work/libc-stage2.a" "$work/libc-subset.a" --end-group -o "$work/init-libc-stage2.rel"
+check_object "$work/init-libc-stage2.rel"
+imports "$work/init-libc-stage2.rel" "$work/stage2-after"
+comm -23 "$work/after" "$work/stage2-after" > "$work/stage2-resolved"
+comm -13 "$work/after" "$work/stage2-after" > "$work/stage2-added"
+printf 'Stage 2: %s source objects; %s previous imports resolved; %s new imports; %s remaining\n' "$#" "$(wc -l < "$work/stage2-resolved")" "$(wc -l < "$work/stage2-added")" "$(wc -l < "$work/stage2-after")"
+cat "$work/stage2-resolved"
+echo "Remaining imports:"
+cat "$work/stage2-after"
+test "$#" = 75
+"$nmtool" -g --defined-only -P "$work/init-libc-stage2.rel" > "$work/stage2-defined"
+awk '{print $1}' "$work/stage2-defined" | sort -u > "$work/stage2-defined-names"
+comm -23 "$work/stage2-resolved" "$work/stage2-defined-names" > "$work/stage2-unaccounted"
+test ! -s "$work/stage2-unaccounted"
+# Require real linked providers for each essential dependency family.
+for symbol in __dtoa __localtime_r50 __tzset50 __getdelim __mb_cur_max _SHA256_Init _lc_global_locale _rb_tree_find_node _pread strftime wcrtomb; do
+    grep -Fx "$symbol" "$work/stage2-resolved" >/dev/null
+done
+# Keep the remaining architecture and service dependencies visible.
+case "$bits" in
+    32) expected_resolved=54; expected_added=2; expected_remaining=25;;
+    64) expected_resolved=55; expected_added=0; expected_remaining=21;;
+esac
+test "$(wc -l < "$work/stage2-resolved")" = "$expected_resolved"
+test "$(wc -l < "$work/stage2-added")" = "$expected_added"
+test "$(wc -l < "$work/stage2-after")" = "$expected_remaining"
+printf '%s\n' __sigreturn _brksize _minix_ipcvecs minix_get_user_sp __progname __chk_fail > "$work/known-boundary"
+while read -r symbol; do grep -Fx "$symbol" "$work/stage2-after" >/dev/null; done < "$work/known-boundary"
+echo 'PASS: expanded real init dependency link prefix; full native init and boot remain unqualified'

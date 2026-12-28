@@ -655,3 +655,26 @@ its missing architecture-specific syscall/ucontext source manifest;
 startup, context/signal ABI, complete executable link, and runtime
 init execution remain unqualified. This does not resolve the shared
 kernel information page or change boot-service admission.
+
+The second archive in the same gate adds 75 real providers for calendar
+and timezone APIs, decimal floating-point conversion, stdio and wide
+characters, Citrus C locale data, SHA-256, red-black tree operations,
+and ordinary filesystem wrappers. It checks the NBMake time, gdtoa
+and architecture manifests, includes the actual architecture-selected
+rounding and alloca assembly, and repeats archive selection so newly
+introduced references to the original archive are not lost. The
+LP64 implementation of strcspn is in strspn.c, not the conditional
+ILP32 implementation in strcspn.c.
+
+| Host-model profile | First-stage unresolved | Resolved in second stage | New unresolved | Remaining |
+|---|---:|---:|---:|---:|
+| ELF32, 56-byte payload | 77 | 54 | 2 | 25 |
+| ELF64, 56-byte payload | 76 | 55 | 0 | 21 |
+| ELF64, 120-byte payload | 76 | 55 | 0 | 21 |
+
+Each resolved name must be actually defined by the linked object.
+The remaining imports are printed, including native startup, signal,
+IPC and memory interfaces. The full static executable, correct native
+libc manifest, shared kernel information publication, RS initialization,
+and full boot are still outstanding. These results are not a native
+release or hardware qualification.
