@@ -326,3 +326,25 @@ MFS_MKFS=/absolutni/cesta/k/host/mkfs.mfs sh releasetools/test_verify_minix_inst
 Kladný test na běžném souboru není skutečná instalace hostovaného
 systému. Poslední stable i386 #123 (19/19) nové ověření ještě neobsahoval;
 je nutné jej kvalifikovat při příštím schváleném úplném CI.
+
+### Kompatibilita ATA/IDE task-file
+
+Aktivní služba `at_wini` pro SATA v kompatibilním IDE režimu zachovává
+plné 48bitové LBA a zapisuje vyšší a nižší skupiny rozšířených registrů
+ve správném pořadí. Přijímá logické sektory 512 bajtů (včetně 512e)
+a nativní 4096bajtové logické sektory označí za nepodporované namísto
+předpokládané geometrie 512 bajtů. Změny neprokazují AHCI, fyzickou
+instalaci SSD, dělení disků ani souborové systémy nad 2 TiB.
+
+```sh
+ATA_TASKFILE_UBSAN=1 sh releasetools/test_ata_taskfile.sh
+```
+
+Test sestavuje produkční jádro task-file, provádí běžné kombinace příkazů,
+počtů sektorů a adres, napodobený produkční IDENTIFY, CHS/ATAPI a zápisy
+registrů a překládá skutečné objekty ovladače i386 UP/SMP proti zvolenému
+legacy SDK s 56bajtovým IPC payloadem. Fyzické zařízení neotevírá.
+Na hostech, které neumějí spustit ELF32, výslovně nastav
+`ATA_TASKFILE_ELF32_COMPILE_ONLY=1`; tato volba samostatný aritmetický
+ELF32 test jen slinkuje a neprokazuje jeho spuštění. Úplná CI úloha jej
+musí spustit bez této volby.

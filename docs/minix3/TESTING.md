@@ -325,3 +325,25 @@ MFS_MKFS=/absolute/path/to/host/mkfs.mfs sh releasetools/test_verify_minix_insta
 The test's positive regular-file fixture is not a guest installation.
 The latest stable i386 #123 (19/19) predates this additional gate; it
 must be qualified separately with the next approved full CI.
+
+### ATA/IDE task-file compatibility
+
+The active `at_wini` SATA-in-IDE-compatibility-mode service retains
+full 48-bit LBA values and writes extended task-file high/low register
+groups in order. It accepts logical 512-byte sectors (including 512e),
+and reports unsupported native 4096-byte logical sectors rather than
+assuming a 512-byte geometry. These changes do not qualify AHCI, physical
+SSD installation, partitioning or filesystems above 2 TiB.
+
+```sh
+ATA_TASKFILE_UBSAN=1 sh releasetools/test_ata_taskfile.sh
+```
+
+The test compiles the production task-file core, runs its ordinary opcode,
+sector count and address fixtures plus mocked production IDENTIFY,
+CHS/ATAPI and register I/O sequences, and compiles actual i386 UP/SMP driver
+objects against the selected legacy 56-byte IPC SDK. No physical device
+is opened. On hosts that cannot execute ELF32, explicitly set
+`ATA_TASKFILE_ELF32_COMPILE_ONLY=1`; this only links the separate ELF32
+arithmetic fixture, and is not evidence that it ran. The full CI lane
+must run it without that option.

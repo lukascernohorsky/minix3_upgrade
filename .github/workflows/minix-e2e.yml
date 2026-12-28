@@ -166,6 +166,7 @@ jobs:
           sh releasetools/test_pci_dma_fence.sh
           sh releasetools/test_vm_dma_lease.sh
           sh releasetools/test_at_dma_prdt.sh
+          ATA_TASKFILE_UBSAN=1 sh releasetools/test_ata_taskfile.sh
           # One authoritative offline preflight is also used by local Eee QA.
           # It includes normal and UBSan fixtures, report and object checks,
           # raw artifact verification and operator record validation.
