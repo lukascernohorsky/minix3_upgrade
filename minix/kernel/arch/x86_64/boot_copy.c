@@ -13,6 +13,7 @@
 #include <minix/rs.h>
 #include <minix/callnr.h>
 #include <sys/signal.h>
+#include <sys/sysctl.h>
 
 static int
 switch_user(struct proc *p, int enter)
@@ -167,6 +168,12 @@ static vir_bytes boot_rs_priv_input;
  * This is not a general peer-copy permission. Clear it on consumption or
  * another delivery, and retain the normal common kernel-call mask. */
 static vir_bytes boot_pm_sigaction_input;
+/* Actual INIT startup sysctl request, not a general MIB peer-copy lane. */
+static struct {
+    vir_bytes input, output, aux;
+    size_t input_len, output_len, aux_len;
+    int create_root;
+} boot_init_mib;
 static vir_bytes boot_diag_input;
 static size_t boot_diag_length;
 /* Serialized call scopes. The existing IPC and safecopy handlers remain
@@ -378,6 +385,30 @@ data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
     return EFAULT;
 }
 
+static void
+boot_init_mib_begin(const message *m)
+{
+    memset(&boot_init_mib,0,sizeof(boot_init_mib));
+    if (m->m_source!=proc_addr(INIT_PROC_NR)->p_endpoint || m->m_type!=MIB_SYSCTL)
+        return;
+    const mess_lc_mib_sysctl *req=&m->m_lc_mib_sysctl;
+    if ((req->namelen==1 && req->name[0]==CTL_CREATE) ||
+        (req->namelen==2 && req->name[1]==CTL_CREATE && req->name[0]>=0)) {
+        if (!req->newp || req->newlen!=sizeof(struct sysctlnode) ||
+            (req->oldp && req->oldlen!=sizeof(struct sysctlnode))) return;
+        boot_init_mib.input=req->newp;
+        boot_init_mib.input_len=req->newlen;
+        boot_init_mib.output=req->oldp;
+        boot_init_mib.output_len=req->oldp ? req->oldlen : 0;
+        boot_init_mib.create_root=req->namelen==2;
+    } else if (req->namelen==2 && req->name[0]==CTL_KERN &&
+        req->name[1]==KERN_SECURELVL && !req->newp && !req->newlen &&
+        req->oldp && req->oldlen==sizeof(int)) {
+        boot_init_mib.output=req->oldp;
+        boot_init_mib.output_len=req->oldlen;
+    }
+}
+
 static int
 deliver_boot_message(struct proc *p)
 {
@@ -394,6 +425,11 @@ deliver_boot_message(struct proc *p)
     } else if (p==proc_addr(INIT_PROC_NR) &&
         p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint)
         boot_pm_sigaction_input=0;
+    if (p==proc_addr(MIB_PROC_NR))
+        boot_init_mib_begin(&p->p_delivermsg);
+    else if (p==proc_addr(INIT_PROC_NR) &&
+        p->p_delivermsg.m_source==proc_addr(MIB_PROC_NR)->p_endpoint)
+        memset(&boot_init_mib,0,sizeof(boot_init_mib));
 #ifdef MINIX_AMD64_REAL_INIT_CHECK
     extern void amd64_test_real_init_delivery(struct proc *, const message *);
     amd64_test_real_init_delivery(p,&p->p_delivermsg);
@@ -746,6 +782,35 @@ boot_pm_sigaction_copy_allowed(struct proc *caller, endpoint_t source,
 }
 
 static int
+boot_mib_subrange(vir_bytes base, size_t len, vir_bytes va, size_t n)
+{
+    return base && n && va>=base && va-base<len && n<=len-(va-base);
+}
+
+static int
+boot_mib_copy_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
+    endpoint_t destination, vir_bytes dst, size_t n)
+{
+    struct proc *init=proc_addr(INIT_PROC_NR);
+    if (caller!=proc_addr(MIB_PROC_NR) || caller!=get_cpulocal_var(proc_ptr) ||
+        !RTS_ISSET(init,RTS_RECEIVING) || init->p_getfrom_e!=caller->p_endpoint ||
+        !n || n>AMD64_BOOTSTRAP_PAGE_SIZE) return EPERM;
+    if (source==SELF) source=caller->p_endpoint;
+    if (destination==SELF) destination=caller->p_endpoint;
+    struct proc *from, *to;
+    if (source==init->p_endpoint && destination==caller->p_endpoint &&
+        ((boot_init_mib.input && src==boot_init_mib.input && n==boot_init_mib.input_len) ||
+         boot_mib_subrange(boot_init_mib.aux,boot_init_mib.aux_len,src,n))) {
+        from=init; to=caller;
+    } else if (source==caller->p_endpoint && destination==init->p_endpoint &&
+        boot_mib_subrange(boot_init_mib.output,boot_init_mib.output_len,dst,n)) {
+        from=caller; to=init;
+    } else return EPERM;
+    if (check_range(from,src,n,0)!=OK || check_range(to,dst,n,1)!=OK) return EFAULT;
+    return OK;
+}
+
+static int
 boot_service_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
@@ -840,6 +905,10 @@ boot_service_request_allowed(struct proc *p, const message *m)
             (m->m_lsys_krn_sys_copy.dst_endpt==SELF ||
              m->m_lsys_krn_sys_copy.dst_endpt==p->p_endpoint) &&
             !m->m_lsys_krn_sys_copy.flags) return OK;
+        if (p==proc_addr(MIB_PROC_NR) && !m->m_lsys_krn_sys_copy.flags)
+            return boot_mib_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
+                m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
+                m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if (p==proc_addr(PM_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
             m->m_lsys_krn_sys_copy.src_endpt==proc_addr(INIT_PROC_NR)->p_endpoint)
             return boot_pm_sigaction_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
@@ -1140,6 +1209,36 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
             off+=chunk;
         }
         return OK;
+    }
+    if (caller==proc_addr(MIB_PROC_NR) &&
+        (src->proc_nr_e==proc_addr(INIT_PROC_NR)->p_endpoint ||
+         dst->proc_nr_e==proc_addr(INIT_PROC_NR)->p_endpoint)) {
+        int r=boot_mib_copy_allowed(caller,src->proc_nr_e,src->offset,
+            dst->proc_nr_e,dst->offset,n);
+        if (r!=OK) return r;
+        struct proc *init=proc_addr(INIT_PROC_NR);
+        int input=src->proc_nr_e==init->p_endpoint;
+        r=copy_vm(input ? init : caller,src->offset,page,n,0);
+        if (r!=OK) return r;
+        r=copy_vm(input ? caller : init,dst->offset,page,n,1);
+        if (r==OK && input && src->offset==boot_init_mib.input &&
+            n==sizeof(struct sysctlnode)) {
+            struct sysctlnode node;
+            memcpy(&node,page,sizeof(node));
+            boot_init_mib.input=0;
+            boot_init_mib.input_len=0;
+            /* The second INIT node supplies a bounded initial string.
+             * Follow only this designated object in the same requestor. */
+            if (boot_init_mib.create_root && SYSCTL_VERS(node.sysctl_flags)==SYSCTL_VERSION &&
+                SYSCTL_TYPE(node.sysctl_flags)==CTLTYPE_STRING &&
+                (node.sysctl_flags&CTLFLAG_OWNDATA) &&
+                !memcmp(node.sysctl_name,"root",sizeof("root")) &&
+                node.sysctl_data && node.sysctl_size && node.sysctl_size<=256) {
+                boot_init_mib.aux=(vir_bytes)node.sysctl_data;
+                boot_init_mib.aux_len=node.sysctl_size;
+            }
+        }
+        return r;
     }
     if (caller==proc_addr(PM_PROC_NR) && src->proc_nr_e==proc_addr(INIT_PROC_NR)->p_endpoint) {
         int r=boot_pm_sigaction_copy_allowed(caller,src->proc_nr_e,src->offset,

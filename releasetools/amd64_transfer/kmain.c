@@ -7,6 +7,9 @@
 #include <sys/mman.h>
 #ifdef MINIX_AMD64_REAL_INIT_POSTROOT_CHECK
 #include <sys/signal.h>
+#ifdef MINIX_AMD64_REAL_INIT_FORK_CHECK
+#include <sys/sysctl.h>
+#endif
 #endif
 #endif
 /* QEMU-only platform and terminal checkpoint for the native kmain path. */
@@ -242,6 +245,7 @@ static unsigned init_post_closed;
 static int init_post_mask_ok;
 #ifdef MINIX_AMD64_REAL_INIT_FORK_CHECK
 static int init_fork_pending, init_fork_slot=-1, init_fork_pid;
+static int init_mib_pending, init_mib_root_ok, init_mib_child_ok, init_mib_level_ok;
 static endpoint_t init_fork_child=NONE;
 static int init_fork_vfs_ok, init_fork_parent_ok, init_fork_child_ok, init_fork_child_running;
 #endif
@@ -399,7 +403,8 @@ static void check_boot_heap_checkpoint(void)
                                 postroot_reported=1;
                                 direct_print("NATIVE: REAL INIT POSTROOT SIGNALS AND CLOSE OK\n");
                             }
-                            if (init_fork_vfs_ok && init_fork_parent_ok &&
+                            if (init_mib_root_ok && init_mib_child_ok && init_mib_level_ok &&
+                                init_fork_vfs_ok && init_fork_parent_ok &&
                                 init_fork_child_ok && init_fork_child_running)
                                 stop("NATIVE: REAL INIT FORK CHILD RUNNING OK");
 #else
@@ -593,6 +598,32 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
     }
 #endif
 #ifdef MINIX_AMD64_REAL_INIT_FORK_CHECK
+    if (init_post_closed==7 && p==proc_addr(MIB_PROC_NR) &&
+        m->m_source==INIT_PROC_NR && m->m_type==MIB_SYSCTL) {
+        const mess_lc_mib_sysctl *req=&m->m_lc_mib_sysctl;
+        init_mib_pending=0;
+        if (req->namelen==1 && req->name[0]==CTL_CREATE)
+            init_mib_pending=1;
+        else if (req->namelen==2 && req->name[1]==CTL_CREATE)
+            init_mib_pending=2;
+        else if (req->namelen==2 && req->name[0]==CTL_KERN && req->name[1]==KERN_SECURELVL)
+            init_mib_pending=3;
+    }
+    if (init_mib_pending && p==proc_addr(INIT_PROC_NR) && m->m_source==MIB_PROC_NR) {
+        if (m->m_type==OK) {
+            if (init_mib_pending==1 && m->m_mib_lc_sysctl.oldlen==sizeof(struct sysctlnode)) {
+                init_mib_root_ok=1;
+                direct_print("NATIVE: REAL INIT MIB ROOT NODE CREATED\n");
+            } else if (init_mib_pending==2) {
+                init_mib_child_ok=1;
+                direct_print("NATIVE: REAL INIT MIB ROOT PATH NODE CREATED\n");
+            } else if (init_mib_pending==3 && m->m_mib_lc_sysctl.oldlen==sizeof(int)) {
+                init_mib_level_ok=1;
+                direct_print("NATIVE: REAL INIT MIB SECURELEVEL READ OK\n");
+            }
+        } else amd64_test_real_init_error(p,"startup MIB reply",MIB_SYSCTL,m->m_type);
+        init_mib_pending=0;
+    }
     if (init_post_closed==7 && p==proc_addr(PM_PROC_NR) &&
         m->m_source==INIT_PROC_NR && m->m_type==PM_FORK && !init_fork_pending) {
         init_fork_pending=1;

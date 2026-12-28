@@ -404,3 +404,15 @@ child zero replies, and the child's subsequent ordinary IPC. A request
 alone cannot satisfy the gate. This is not yet a qualified process
 creation implementation, shell exec, or login. The old post-root and
 root-only test modes remain unchanged.
+
+CI #81 reverified the complete post-root signal and descriptor stage,
+then stopped before the first fork after the real MIB service's
+SYS_VIRCOPY calls returned ENOTSUP. The next candidate admits only
+INIT's actual startup sysctl buffers for the two node creations and
+securelevel read. The service's normal MIB permission checks and the
+kernel-call mask remain authoritative. The existing bounded copy path
+checks both mappings and consumes the input scope; an initial root-path
+string may be read only from the same requestor and within its declared
+size. The reply clears this scope; generic peer copies remain unavailable.
+The fork trial now also checks the actual replies for these three sysctl
+requests. No fork or login has yet passed.

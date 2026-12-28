@@ -333,3 +333,15 @@ odpovídající endpoint v jádře, odpověď VFS, správné PID pro rodiče,
 nulovou odpověď pro potomka a následnou běžnou IPC zprávu potomka.
 Samotný požadavek nestačí. Nejde dosud o kvalifikované vytvoření procesu,
 exec shellu ani přihlášení. Předchozí testy INIT a kořene se nemění.
+
+CI #81 znovu potvrdilo celou inicializaci signálů a deskriptorů po
+připojení kořene, poté se ještě před prvním fork zastavilo na odpovědích
+ENOTSUP skutečných volání SYS_VIRCOPY služby MIB. Další kandidát přijímá
+jen vstupní a výstupní buffery skutečných výchozích požadavků INIT na
+vytvoření obou uzlů sysctl a čtení securelevel. Platí standardní kontroly
+oprávnění MIB a maska kernel call. Běžné omezené kopírování ověřuje obě
+mapování a spotřebuje vstupní rozsah. Výchozí řetězec cesty lze číst
+pouze od téhož žadatele v deklarované velikosti. Odpověď rozsah zruší;
+obecné kopírování mezi procesy zůstává nepřístupné. Test fork nyní
+vyžaduje také skutečné odpovědi na všechny tři sysctl požadavky.
+Fork ani přihlášení dosud neprošly.

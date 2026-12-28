@@ -322,7 +322,7 @@ if [ "$#" -ge 2 ]; then
                                     if [ "${AMD64_TRANSFER_INIT_POSTROOT_CHECK:-no}" = yes ]; then
                                         if [ "${AMD64_TRANSFER_INIT_FORK_CHECK:-no}" = yes ]; then
                                             boot 512 'NATIVE: REAL INIT FORK CHILD RUNNING OK'
-                                            for marker in 'REAL INIT PM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REPLY OK' 'REAL INIT VFS FORK REPLY OK' 'REAL INIT FORK PARENT PID REPLY OK' 'REAL INIT FORK CHILD ZERO REPLY OK' 'REAL INIT CHILD IPC DELIVERED' 'REAL INIT POSTROOT SIGNALS AND CLOSE OK'; do
+                                            for marker in 'REAL INIT MIB ROOT NODE CREATED' 'REAL INIT MIB ROOT PATH NODE CREATED' 'REAL INIT MIB SECURELEVEL READ OK' 'REAL INIT PM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REQUEST DELIVERED' 'REAL INIT VM FORK REPLY OK' 'REAL INIT VFS FORK REPLY OK' 'REAL INIT FORK PARENT PID REPLY OK' 'REAL INIT FORK CHILD ZERO REPLY OK' 'REAL INIT CHILD IPC DELIVERED' 'REAL INIT POSTROOT SIGNALS AND CLOSE OK'; do
                                                 grep -Fxq "NATIVE: $marker" "$out/seen"
                                             done
                                         else
