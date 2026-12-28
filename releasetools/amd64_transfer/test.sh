@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 case "$#" in 1|2|3|5|8|10|11) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS [DS SCHED MIB [PFS MFS [MEMORY]]]]]]" >&2; exit 2;; esac
+if [ "${AMD64_TRANSFER_PM_CHECK:-no}" = yes ]; then
+    [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ] && [ "$#" -eq 11 ] ||
+        { echo "PM check requires SEF and ten real service images" >&2; exit 2; }
+fi
 sdk=$(cd "$1/ELF64" && pwd)
 out=$(mktemp -d)
 pid=
@@ -177,6 +181,9 @@ if [ "$#" -ge 2 ]; then
         [ "$#" -ge 5 ] || { echo "SEF check requires real VM, RS, PM and VFS" >&2; exit 2; }
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_SEF_CHECK"
     fi
+    if [ "${AMD64_TRANSFER_PM_CHECK:-no}" = yes ]; then
+        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_PM_CHECK"
+    fi
     . "$src/kmain.inc"
     cp "$real_vm" "$esp/vm"
     sha256sum "$esp/vm"
@@ -208,7 +215,13 @@ if [ "$#" -ge 2 ]; then
             exit 0
         fi
         if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
-            boot 512 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK'
+            if [ "${AMD64_TRANSFER_PM_CHECK:-no}" = yes ]; then
+                boot 512 'NATIVE: REAL PM SEF STARTUP IDENTITY OK'
+                grep -Fxq 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK' "$out/seen"
+                grep -Fxq 'NATIVE: REAL PM WHOAMI REPLY VERIFIED' "$out/seen"
+            else
+                boot 512 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK'
+            fi
             grep -Fxq 'NATIVE: REAL RS ALL BOOT PRIVILEGES RETURNED' "$out/seen"
             grep -Fxq 'NATIVE: REAL VM RS GRANT COPIED' "$out/seen"
             grep -Fxq 'NATIVE: REAL VM SEF INIT ASYNC ACCEPTED' "$out/seen"

@@ -180,6 +180,25 @@ amd64_test_real_rs_rejected(const message *request, int admission)
 static uint64_t rs_priv_set, rs_priv_read;
 #ifdef MINIX_AMD64_REAL_SEF_CHECK
 static int vm_sef_grant, vm_sef_async, pm_scheduled, pm_released;
+#ifdef MINIX_AMD64_REAL_PM_CHECK
+static int pm_identified, sef_reported;
+
+void
+amd64_test_real_pm_identity(struct proc *p, const message *reply)
+{
+    if (p!=proc_addr(PM_PROC_NR) || !pm_scheduled || !pm_released ||
+        reply->m_source!=SYSTEM || reply->m_type!=OK ||
+        reply->m_krn_lsys_sys_getwhoami.endpt!=p->p_endpoint ||
+        strncmp(reply->m_krn_lsys_sys_getwhoami.name,p->p_name,3) ||
+        reply->m_krn_lsys_sys_getwhoami.privflags!=priv(p)->s_flags ||
+        !(priv(p)->s_flags&SYS_PROC) ||
+        (priv(p)->s_flags&ROOT_SYS_PROC) ||
+        reply->m_krn_lsys_sys_getwhoami.initflags!=priv(p)->s_init_flags)
+        panic("real PM identity reply");
+    pm_identified=1;
+    direct_print("NATIVE: REAL PM WHOAMI REPLY VERIFIED\n");
+}
+#endif
 void amd64_test_real_vm_sef_grant(void)
 {
     vm_sef_grant=1;
@@ -316,8 +335,18 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
     static int entered;
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
 #ifdef MINIX_AMD64_REAL_SEF_CHECK
-    if (completed && vm_sef_grant && vm_sef_async && pm_scheduled && pm_released)
+    if (completed && vm_sef_grant && vm_sef_async && pm_scheduled && pm_released) {
+#ifdef MINIX_AMD64_REAL_PM_CHECK
+        if (!sef_reported) {
+            sef_reported=1;
+            direct_print("NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK\n");
+        }
+        if (pm_identified)
+            stop("NATIVE: REAL PM SEF STARTUP IDENTITY OK");
+#else
         stop("NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK");
+#endif
+    }
 #endif
     static int admitted, entered_rs, metadata_reported;
     if (p==proc_addr(RS_PROC_NR)) {
