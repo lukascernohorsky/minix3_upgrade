@@ -19,6 +19,15 @@ extern reg_t get_bp(void);
 void util_stacktrace(void)
 {
 #if USE_SYSDEBUG
+#if defined(__x86_64__) && defined(__LP64__)
+	/* Native AMD64 services may be compiled with omitted frame pointers.
+	 * RBP is then ordinary data, not a dereferenceable frame. Until a
+	 * native unwinder with validated stack bounds is available, report
+	 * the actual immediate caller only; never walk arbitrary memory. */
+	uintptr_t pc=(uintptr_t)__builtin_extract_return_addr(
+	    __builtin_return_address(0));
+	printf("0x%lx (AMD64 full unwind unavailable)\n", (unsigned long)pc);
+#else
 	reg_t bp, pc, hbp;
 
 	bp= get_bp();
@@ -35,6 +44,6 @@ void util_stacktrace(void)
 		bp= hbp;
 	}
 	printf("\n");
+#endif /* native AMD64 */
 #endif /* USE_SYSDEBUG */
 }
-

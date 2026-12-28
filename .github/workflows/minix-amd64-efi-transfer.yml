@@ -33,9 +33,15 @@ jobs:
               ;;
           esac
           case "$GITHUB_REF_NAME" in
+            tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-*)
+              export X86_TTY_LINK=yes
+              ;;
+          esac
+          case "$GITHUB_REF_NAME" in
             tests/amd64-efi-transfer-real-vm-*|tests/amd64-efi-transfer-real-rs-*)
               X86_VM_BOOT_EXPORT_DIR="$RUNNER_TEMP/real-vm" sh releasetools/test_amd64_vm_production_support_link.sh "$RUNNER_TEMP/nb/nbmake" "$RUNNER_TEMP/sdk" --minc-partial-host
               case "$GITHUB_REF_NAME" in
+                tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-sef-init-tty-*) sh releasetools/amd64_transfer/test.sh "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/real-vm/vm-boot.elf" "$RUNNER_TEMP/real-vm/rs.elf" "$RUNNER_TEMP/real-vm/pm.elf" "$RUNNER_TEMP/real-vm/vfs.elf" "$RUNNER_TEMP/real-vm/ds.elf" "$RUNNER_TEMP/real-vm/sched.elf" "$RUNNER_TEMP/real-vm/mib.elf" "$RUNNER_TEMP/real-vm/pfs.elf" "$RUNNER_TEMP/real-vm/mfs.elf" "$RUNNER_TEMP/real-vm/memory.elf" "$RUNNER_TEMP/real-vm/tty.elf";;
                 tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-ten-*) sh releasetools/amd64_transfer/test.sh "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/real-vm/vm-boot.elf" "$RUNNER_TEMP/real-vm/rs.elf" "$RUNNER_TEMP/real-vm/pm.elf" "$RUNNER_TEMP/real-vm/vfs.elf" "$RUNNER_TEMP/real-vm/ds.elf" "$RUNNER_TEMP/real-vm/sched.elf" "$RUNNER_TEMP/real-vm/mib.elf" "$RUNNER_TEMP/real-vm/pfs.elf" "$RUNNER_TEMP/real-vm/mfs.elf" "$RUNNER_TEMP/real-vm/memory.elf";;
                 tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-nine-*) sh releasetools/amd64_transfer/test.sh "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/real-vm/vm-boot.elf" "$RUNNER_TEMP/real-vm/rs.elf" "$RUNNER_TEMP/real-vm/pm.elf" "$RUNNER_TEMP/real-vm/vfs.elf" "$RUNNER_TEMP/real-vm/ds.elf" "$RUNNER_TEMP/real-vm/sched.elf" "$RUNNER_TEMP/real-vm/mib.elf" "$RUNNER_TEMP/real-vm/pfs.elf" "$RUNNER_TEMP/real-vm/mfs.elf";;
                 tests/amd64-efi-transfer-real-rs-pm-vfs-full-images-seven-*) sh releasetools/amd64_transfer/test.sh "$RUNNER_TEMP/sdk" "$RUNNER_TEMP/real-vm/vm-boot.elf" "$RUNNER_TEMP/real-vm/rs.elf" "$RUNNER_TEMP/real-vm/pm.elf" "$RUNNER_TEMP/real-vm/vfs.elf" "$RUNNER_TEMP/real-vm/ds.elf" "$RUNNER_TEMP/real-vm/sched.elf" "$RUNNER_TEMP/real-vm/mib.elf";;

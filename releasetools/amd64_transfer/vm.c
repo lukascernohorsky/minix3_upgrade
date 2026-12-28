@@ -56,6 +56,9 @@ int vm_check(void)
     if (sys_vmctl_get_pdbr(SELF,&pdbr)!=OK || !pdbr ||
         pdbr!=vmproc[VM_PROC_NR].vm_pt.pt_tree.root.phys || (pdbr&4095)) return 3;
     if (pt_bind(&vmproc[VM_PROC_NR].vm_pt,&vmproc[VM_PROC_NR])!=OK) return 25;
+    if (sys_vmctl(SELF,VMCTL_FLUSHTLB,0)!=OK ||
+        sys_vmctl(SELF,VMCTL_FLUSHTLB,1)!=EINVAL)
+        return 32;
     if (sys_getinfo(GET_KINFO,&kernel_boot_info,1,NULL,0)!=E2BIG ||
         sys_getinfo(GET_HZ,(void *)0x20000000,0,NULL,0)!=EFAULT ||
         sys_getinfo(GET_HZ,(void *)(kernel_boot_info.user_sp-1),0,NULL,0)!=EFAULT)

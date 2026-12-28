@@ -157,3 +157,29 @@ Také rozšířené firmware-test kernely byly sestaveny a slinkovány pro
 obě velikosti payloadu s `AMD64_TRANSFER_BUILD_ONLY=yes`,
 `AMD64_TRANSFER_SEF_CHECK=yes AMD64_TRANSFER_INIT_CHECK=yes` a deseti
 reálnými ELF vstupy. Lokální QEMU/OVMF nejsou dostupné.
+
+### Společný kandidát produkční inicializace
+
+Navazující větev vychází z PR #552, commit
+`886d150ab57b6fa14013c3d6d7d7fd154934573a` a zachovává nový skutečný
+řadič haldy VM, kontroly inicializace PM/RS/VFS a produkční link jádra.
+Běh firmware [52303368834](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52303368834)
+(#62) dosáhl reálného SEF VM/RS, ale nedokončil potvrzení tabulky PM/VFS.
+Deset skutečných obrazů stále používalo testovací náhradu TTY; předchozí
+běh druhé vývojové větve ukázal potřebu skutečného obrazu.
+
+Přenesen je dříve ověřený předávací parametr sériové konzole EFI,
+omezený skutečný TLB cyklus pro vlastní adresní prostor počáteční VM
+a diagnostika paniky nativních služeb. Volitelný test 11 skutečných
+obrazů nyní používá skutečný ELF TTY a ponechává požadované kontroly
+SEF/PM/VFS. Neumožňuje neověřené I/O, IRQ, kopírování mezi procesy či
+IPC operace. Při chybě zachová omezený konec sériového výstupu služeb.
+
+Lokálně prošel skutečný link produkčního kernelu přes NBMake i test
+haldy VM pro IPC56 a IPC120. V obou profilech se slinkovalo 11 skutečných
+statických obrazů služeb. Plány loaderu využívají 2624 a 2746 z 3072
+stránek včetně 352 stránek tabulek služeb. EFI i oddělené firmware
+testovací jádro s jedenácti obrazy prošly sestavením. Prošel také
+manifest závislostí produkčních služeb a jádra i386.
+Nejde dosud o úspěšný boot ani instalaci; synchronizace PM/VFS,
+start MEMORY, hardware TTY a skutečný INIT mají samostatné runtime brány.

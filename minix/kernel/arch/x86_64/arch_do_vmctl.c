@@ -55,6 +55,28 @@ arch_do_vmctl(message *m_ptr, struct proc *p)
         if (p->p_nr!=VM_PROC_NR || m_ptr->SVMCTL_VALUE!=0) return EINVAL;
         /* FALLTHROUGH */
     case VMCTL_FLUSHTLB: {
+        /* The native bootstrap captures every VM trap in the pinned
+         * kernel root. The current ptproc/CR3 pair is therefore not a
+         * live VM root, as expected by the legacy flush request. For
+         * the admitted initial VM's own root, make a real checked
+         * round trip via the existing non-PCID CR3 transition and
+         * restore the supervisor root before returning. Do not select
+         * a caller-supplied root or claim a remote/SMP flush. */
+        if (amd64_boot_kernel_active() && p==proc_addr(VM_PROC_NR) &&
+            get_cpulocal_var(proc_ptr)==p) {
+            if (m_ptr->SVMCTL_VALUE!=0 || !amd64_boot_copy_ready(p))
+                return EINVAL;
+            int r=amd64_boot_switch_copy(p,1);
+            if (r!=OK) return r;
+            if (amd64_boot_switch_copy(p,0)!=OK ||
+                !amd64_boot_kernel_active())
+                panic("native VM TLB flush root restore");
+#ifdef MINIX_AMD64_VM_BOOT_TEST
+            extern void amd64_test_vm_self_flush(void);
+            amd64_test_vm_self_flush();
+#endif
+            return OK;
+        }
         struct amd64_native_cr3_request req;
         int status=amd64_kernel_vm_flush_request(p,get_cpulocal_var(ptproc),&req);
         if (status!=OK) return status;

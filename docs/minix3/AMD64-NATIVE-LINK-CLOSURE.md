@@ -215,3 +215,33 @@ The extended firmware-test kernel also compiled and linked for both
 configured payloads using `AMD64_TRANSFER_BUILD_ONLY=yes` with
 `AMD64_TRANSFER_SEF_CHECK=yes AMD64_TRANSFER_INIT_CHECK=yes` and the ten
 real ELF inputs. Local QEMU/OVMF are unavailable.
+
+### Combined production initialization candidate
+
+This continuation starts from PR #552 at
+`886d150ab57b6fa14013c3d6d7d7fd154934573a`, preserving the new VM heap
+controller, PM/RS/VFS initialization validation and production kernel
+link. Firmware run [52303368834](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52303368834)
+(#62) reached the real VM/RS SEF checkpoint but failed before the
+PM/VFS boot table acknowledgement. The ten-image trial still used
+a qualification TTY fixture; a separate earlier trial on the other
+development line demonstrated why a real TTY image is necessary.
+
+The previously tested serial-only EFI handoff, bounded VM own-root TLB
+round-trip and native-width service panic diagnostic are now present on
+this branch. The opt-in eleven-image initialization trial uses the actual
+TTY ELF rather than the fixture, preserving the original SEF/PM/VFS gates.
+The new script requires both initialization options for the actual TTY
+trial. It does not enable unqualified native I/O, IRQ, cross-process memory,
+or IPC operations. On failure it prints a bounded tail of the service
+serial output.
+
+Local actual production NBMake kernel links and the real VM heap test
+pass for IPC56 and IPC120. The eleven real static service images build
+in each profile; their boot loader plans use 2624 and 2746 of 3072 pages,
+including the 352 service-table pages. EFI and the separate firmware
+kernel with all eleven real images compile/link for both profiles.
+The i386 production service and kernel dependency manifest gate passes.
+These are not a successful runtime boot or installation. PM/VFS
+synchronization, MEMORY initialization, TTY hardware and actual INIT
+remain separately observable runtime milestones.

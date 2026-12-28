@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
-case "$#" in 1|2|3|5|8|10|11) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS [DS SCHED MIB [PFS MFS [MEMORY]]]]]]" >&2; exit 2;; esac
+case "$#" in 1|2|3|5|8|10|11|12) ;; *) echo "usage: $0 SDK [VM [RS [PM VFS [DS SCHED MIB [PFS MFS [MEMORY [TTY]]]]]]]" >&2; exit 2;; esac
+if [ "$#" -eq 12 ]; then
+    test "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes &&
+        test "${AMD64_TRANSFER_INIT_CHECK:-no}" = yes || {
+        echo 'Real TTY trial requires the SEF and initialization checks' >&2; exit 2;
+    }
+fi
 sdk=$(cd "$1/ELF64" && pwd)
 out=$(mktemp -d)
 pid=
@@ -53,7 +59,13 @@ boot() {
     pid=
     tr -d '\r' < "$out/$1.log" | grep 'NATIVE:' > "$out/seen" || tail -c 1200 "$out/$1.log"
     cat "$out/seen"
-    grep -Fxq "$2" "$out/seen"
+    if ! grep -Fxq "$2" "$out/seen"; then
+        # Preserve ordinary service diagnostics, not only the NATIVE
+        # checkpoints, when real initialization stops before the gate.
+        echo "Service serial output before missing checkpoint: $2"
+        tail -c 12000 "$out/$1.log"
+        return 1
+    fi
     if [ "$2" != "NATIVE: ABORT BEFORE EXIT" ]; then
         test "$(grep -Fxc "NATIVE: HIGH HALF ENTRY" "$out/seen")" = 1
         test "$(grep -Fxc "NATIVE: ROOT READY" "$out/seen")" = 1
@@ -85,6 +97,8 @@ echo "PASS: firmware-test VM links the native boot binding provider"
 for ram in 512 6144; do
     boot "$ram" "NATIVE: RS FIXTURE CPL3 AND KERNEL RETURN OK"
     grep -Fxq "NATIVE: VM FIXTURE CPL3 AND KERNEL RETURN OK" "$out/seen"
+    grep -Fxq "NATIVE: VM SELF TLB ROUNDTRIP VERIFIED" "$out/seen"
+    grep -Fxq "NATIVE: EFI SERIAL CONSOLE PARAMS VERIFIED" "$out/seen"
     grep -Fxq "NATIVE: ALL BOOT SLOT ROOTS DISTINCT AND PRIVILEGES OK" "$out/seen"
     grep -Fxq "NATIVE: VM RECEIVE AND RS SENDREC RESUME OK" "$out/seen"
     grep -Fxq "NATIVE: KMAIN VM READY" "$out/seen"
@@ -163,7 +177,7 @@ if [ "$#" -ge 2 ]; then
             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_${tag}_ENTRY=$service_entry"
         done
     fi
-    if [ "$#" -eq 11 ]; then
+    if [ "$#" -ge 11 ]; then
         real_memory=$(realpath "${11}")
         test -f "$real_memory"
         readelf -h "$real_memory" > "$out/real-memory-header"
@@ -173,13 +187,23 @@ if [ "$#" -ge 2 ]; then
         printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_MEMORY_ENTRY=$service_entry"
     fi
+    if [ "$#" -eq 12 ]; then
+        real_tty=$(realpath "${12}")
+        test -f "$real_tty"
+        readelf -h "$real_tty" > "$out/real-tty-header"
+        grep -Eq 'Class:[[:space:]]+ELF64' "$out/real-tty-header"
+        grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-tty-header"
+        service_entry=$(awk '/Entry point address:/{print $4}' "$out/real-tty-header")
+        printf '%s\n' "$service_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
+        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_TTY_ENTRY=$service_entry"
+    fi
     if [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ]; then
         [ "$#" -ge 5 ] || { echo "SEF check requires real VM, RS, PM and VFS" >&2; exit 2; }
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_SEF_CHECK"
     fi
     if [ "${AMD64_TRANSFER_INIT_CHECK:-no}" = yes ]; then
-        [ "$#" -eq 11 ] && [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ] || {
-            echo "PM/VFS init check requires ten real images and SEF check" >&2; exit 2;
+        [ "$#" -ge 11 ] && [ "${AMD64_TRANSFER_SEF_CHECK:-no}" = yes ] || {
+            echo "PM/VFS init check requires at least ten real images and SEF check" >&2; exit 2;
         }
         real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_CHECK"
     fi
@@ -201,9 +225,13 @@ if [ "$#" -ge 2 ]; then
                     cp "$real_pfs" "$esp/pfs"
                     cp "$real_mfs" "$esp/mfs"
                     sha256sum "$esp/pfs" "$esp/mfs"
-                    if [ "$#" -eq 11 ]; then
+                    if [ "$#" -ge 11 ]; then
                         cp "$real_memory" "$esp/memory"
                         sha256sum "$esp/memory"
+                        if [ "$#" -eq 12 ]; then
+                            cp "$real_tty" "$esp/tty"
+                            sha256sum "$esp/tty"
+                        fi
                     fi
                 fi
             fi
@@ -218,6 +246,10 @@ if [ "$#" -ge 2 ]; then
                 boot 512 'NATIVE: REAL PM VFS BOOT TABLE SYNC OK'
                 grep -Fxq 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK' "$out/seen"
                 grep -Fxq 'NATIVE: REAL PM BOOT TABLE DELIVERED TO VFS' "$out/seen"
+                if [ "$#" -eq 12 ]; then
+                    grep -Fxq 'NATIVE: ELEVEN REAL SERVICE IMAGES ADMITTED' "$out/seen"
+                    grep -Fxq 'NATIVE: EFI SERIAL CONSOLE PARAMS VERIFIED' "$out/seen"
+                fi
             else
                 boot 512 'NATIVE: REAL VM SEF RESPONSE AND RS PM RELEASE OK'
             fi
@@ -243,7 +275,7 @@ if [ "$#" -ge 2 ]; then
                 grep -Fxq "NATIVE: SEVEN REAL SERVICE IMAGES ADMITTED" "$out/seen"
                 if [ "$#" -ge 10 ]; then
                     grep -Fxq "NATIVE: NINE REAL SERVICE IMAGES ADMITTED" "$out/seen"
-                    if [ "$#" -eq 11 ]; then
+                    if [ "$#" -ge 11 ]; then
                         grep -Fxq "NATIVE: TEN REAL SERVICE IMAGES ADMITTED" "$out/seen"
                     fi
                 fi
