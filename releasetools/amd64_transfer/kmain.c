@@ -234,6 +234,7 @@ static int root_super_pending=-1, root_super_ok, console_lookup_pending=-1;
 static int console_lookup_ok, console_access_pending, console_access_ok;
 static int vfs_vm_op, vfs_guard_pending, vfs_guard_reported;
 static int vfs_active_map, vfs_active_guard, vfs_active_heap;
+static int vfs_brk_ok;
 static int mfs_active_map, ds_active_map;
 void amd64_test_boot_active_map(int slot, int heap, int remove)
 {
@@ -521,6 +522,10 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         direct_print(" result=0x");
         rs_hex32((uint32_t)m->m_type);
         direct_print("\n");
+        if (vfs_vm_op==VM_BRK && m->m_type==OK && !vfs_brk_ok) {
+            vfs_brk_ok=1;
+            direct_print("NATIVE: REAL VFS BRK REPLY OK\n");
+        }
         if (vfs_guard_pending && m->m_type==OK && !vfs_guard_reported) {
             vfs_guard_reported=1;
             direct_print("NATIVE: REAL VFS GUARD MMAP REPLY OK\n");
@@ -612,6 +617,9 @@ amd64_test_real_rs_result(struct proc *p, const message *request,
                 rs_priv_read|=UINT64_C(1)<<nr;
             break;
         }
+        case GET_MACHINE:
+            direct_print("NATIVE: REAL RS MACHINE INFO REPLY VERIFIED\n");
+            break;
         case GET_HZ: rs_boot_progress|=RS_CLOCK_READY;
             direct_print("NATIVE: REAL RS CLOCK HZ VERIFIED\n"); break;
         case GET_IMAGE: rs_boot_progress|=RS_IMAGE_READY;

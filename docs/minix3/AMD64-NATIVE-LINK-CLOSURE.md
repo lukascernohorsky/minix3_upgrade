@@ -337,3 +337,15 @@ unmapped guard. The qualification now requires actual MFS and DS
 mapping events as well as the original root READSUPER and INIT console
 access checks. General service replacement, fork/exec, demand paging,
 physical-disk installation and login remain unqualified.
+
+CI #76 (PR #579) verified actual MFS and DS anonymous allocations,
+MFS initialization, VFS's nine worker threads and the guarded stack
+mapping, then delivered VFS's actual root READSUPER to MFS. RS entered
+its normal main loop and requested GET_MACHINE, which the narrower
+bootstrap dispatcher did not admit. The next candidate admits that
+existing read-only common kernel request for the admitted root system
+service, bounds its real output and compares the transferred machine
+structure with kernel state. The root qualification requires successful
+real VFS brk and guard replies; the independent heap-extension marker
+is emitted only if ordinary startup actually grows beyond the original
+reserve. The root READSUPER reply and console access are still mandatory.

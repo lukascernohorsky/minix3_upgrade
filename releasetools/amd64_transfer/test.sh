@@ -308,7 +308,10 @@ if [ "$#" -ge 2 ]; then
                                     grep -Fxq 'NATIVE: REAL MFS ROOT READSUPER REPLY OK' "$out/seen"
                                     grep -Fxq 'NATIVE: REAL MFS CONSOLE LOOKUP REPLY OK' "$out/seen"
                                     grep -Fxq 'NATIVE: REAL INIT CONSOLE ACCESS REPLY OK' "$out/seen"
-                                    grep -Fxq 'NATIVE: REAL VFS ACTIVE HEAP PAGE MAPPED' "$out/seen"
+                                    # Normal startup may remain inside the admitted heap reserve.
+                                    # The separate extension marker is emitted only when actually used.
+                                    grep -Fxq 'NATIVE: REAL VFS BRK REPLY OK' "$out/seen"
+                                    grep -Fxq 'NATIVE: REAL RS MACHINE INFO REPLY VERIFIED' "$out/seen"
                                     grep -Fxq 'NATIVE: REAL VFS ACTIVE ANON PAGE MAPPED' "$out/seen"
                                     grep -Fxq 'NATIVE: REAL MFS ACTIVE ANON PAGE MAPPED' "$out/seen"
                                     grep -Fxq 'NATIVE: REAL DS ACTIVE ANON PAGE MAPPED' "$out/seen"

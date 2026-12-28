@@ -535,6 +535,11 @@ boot_rs_request_allowed(struct proc *p, const message *m)
     case SYS_GETINFO:
         switch (m->m_lsys_krn_sys_getinfo.request) {
         case GET_WHOAMI: return OK;
+        case GET_MACHINE:
+            if (!(priv(p)->s_flags&ROOT_SYS_PROC) ||
+                (m->m_lsys_krn_sys_getinfo.val_len!=0 &&
+                 m->m_lsys_krn_sys_getinfo.val_len!=sizeof(machine))) return EINVAL;
+            return check_range(p,m->m_lsys_krn_sys_getinfo.val_ptr,sizeof(machine),1);
         case GET_HZ:
             return m->m_lsys_krn_sys_getinfo.val_len==sizeof(system_hz) ? OK : EINVAL;
         case GET_IMAGE:
@@ -998,6 +1003,13 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                 panic("real RS reply copy");
             if (request.m_type==SYS_GETINFO && reply.m_type==OK) {
                 switch (request.m_lsys_krn_sys_getinfo.request) {
+                case GET_MACHINE: {
+                    struct machine observed;
+                    data_verified=copy_vm(p,request.m_lsys_krn_sys_getinfo.val_ptr,
+                        &observed,sizeof(observed),0)==OK &&
+                        !memcmp(&observed,&machine,sizeof(observed));
+                    break;
+                }
                 case GET_HZ: {
                     unsigned hz;
                     data_verified=copy_vm(p,request.m_lsys_krn_sys_getinfo.val_ptr,

@@ -267,3 +267,15 @@ ochrannou stránkou. Kvalifikace nyní vyžaduje skutečné mapování MFS a DS,
 původní READSUPER kořene a přístup INIT ke konzoli. Obecná výměna služeb,
 fork/exec, stránkování na požádání, instalace na disk ani přihlášení
 zatím nejsou kvalifikovány.
+
+CI #76 (PR #579) ověřilo skutečné anonymní alokace MFS a DS,
+inicializaci MFS, devět pracovních vláken VFS a ochranné mapování
+zásobníku. Poté byl MFS doručen skutečný požadavek READSUPER na kořen.
+RS přešlo do běžné hlavní smyčky a požádalo o GET_MACHINE, který užší
+bootovací dispečer dosud nepřijímal. Nový kandidát umožňuje stávající
+čtecí volání společného jádra pro přijatou kořenovou systémovou službu,
+ověřuje velikost výstupu a porovnává přenesenou strukturu se stavem
+jádra. Test kořenového souborového systému vyžaduje skutečné úspěšné
+odpovědi brk a mmap ochranné stránky VFS. Značka dynamického rozšíření
+haldy vzniká pouze při skutečném překročení výchozí rezervy.
+Odpověď READSUPER a přístup ke konzoli zůstávají povinné.
