@@ -19,9 +19,12 @@ compile() {
         -fno-stack-protector -ffunction-sections -fdata-sections -std=gnu99 -Werror -O2 "$@"
 }
 compile -c "$vm/arch/x86_64/pagetable.c" -o "$work/pagetable.o"
+# The expanded native VM also imports the normal direct-grant wrapper.
+# Link the real libsys object; the heap adapter traps unexpected calls.
+compile -Iminix/lib/libsys -c minix/lib/libsys/sys_safecopy.c -o "$work/sys_safecopy.o"
 compile -c releasetools/test_x86_native_vm_heap.c -o "$work/test.o"
 "${CC:-cc}" -m64 -c releasetools/test_x86_native_vm_heap_host.c -o "$work/host.o"
 "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections,--defsym,_end=0x10000000 \
-    "$work/pagetable.o" "$work/test.o" "$work/host.o" -o "$work/test"
+    "$work/pagetable.o" "$work/sys_safecopy.o" "$work/test.o" "$work/host.o" -o "$work/test"
 "$work/test" || { status=$?; echo "VM heap host test failed at line/status $status" >&2; exit 1; }
 echo "PASS: production VM heap controller grows, zeros, shrinks, retries and rolls back (IPC$MINIX_IPC_PAYLOAD, host syscall adapter)"
