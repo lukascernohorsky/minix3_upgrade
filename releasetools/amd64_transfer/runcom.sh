@@ -1,0 +1,65 @@
+#!/bin/sh
+# Host-model qualification using the same service builders as EFI CI.
+set -eu
+umask 077
+# build.sh exports its own make flags. The staged SDK recipes set theirs.
+unset MAKEFLAGS MAKEOBJDIR MAKEOBJDIRPREFIX MACHINE MACHINE_ARCH TOOLDIR USETOOLS BUILDID MINIX_IPC_PAYLOAD MINIX_EXPECTED_IPC_PAYLOAD
+[ "$#" = 2 ] || exit 2
+case "$2" in 56|120) ;; *) exit 2;; esac
+cd "$(dirname "$0")/../.."
+root=$(pwd -P)
+case "$1" in /*) ;; *) exit 2;; esac
+case "$(uname -s)" in
+FreeBSD)
+    case "$(uname -r)" in
+    15.2-RELEASE*|15.[3-9]-RELEASE*|1[6-9].*-RELEASE*) ;;
+    *) echo "FreeBSD 15.2-RELEASE or later required" >&2; exit 2;;
+    esac;;
+esac
+for cmd in cc ld m4 qemu-system-x86_64; do command -v "$cmd" >/dev/null; done
+for rom in CODE VARS; do
+    test -r "${OVMF_DIR:-/usr/share/OVMF}/OVMF_${rom}_4M.fd" ||
+        { echo "Missing OVMF $rom firmware" >&2; exit 2; }
+done
+mkdir -p "$1"
+out=$(cd "$1" && pwd -P)
+case "$out/" in "$root/"*) echo "Use an external -O directory" >&2; exit 2;; esac
+work=$(mktemp -d "$out/amd64-ipc$2.XXXXXXXX")
+echo "AMD64 runcom output $work"
+export X86_IPC_PAYLOAD=$2
+sdk=$work/sdk
+nb=$work/nb/nbmake
+init=$work/init
+vm=$work/services
+mkdir "$work/nb"
+sh releasetools/bootstrap_nbmake.sh "$work/nb"
+X86_HEADERS_EXPORT_DIR="$sdk" sh releasetools/test_x86_native_install_headers.sh "$nb" --host-check
+grep -qx "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $2" "$sdk/ELF64/minix/ipc_abi_config.h"
+sh releasetools/test_amd64_kernel_bmake.sh "$nb" "$sdk"
+sh releasetools/test_x86_native_vfs_exec_grants.sh "$sdk"
+X86_INIT_HOST_TOOLS_EXPORT_DIR="$work/tools" sh releasetools/test_x86_native_terminal_generators.sh "$nb" "$sdk"
+private=$(mktemp -d "$work/private.XXXXXXXX")
+trap 'rm -rf "$private"' EXIT
+trap 'exit 1' HUP INT TERM
+cc -std=c17 -Wall -Wextra -Werror releasetools/amd64_transfer/new_login_test_verifier.c -lcrypt -o "$private/generate"
+"$private/generate" > "$private/verifier"
+test "$(wc -c < "$private/verifier")" -eq 61
+export X86_LOGIN_ROOT=yes X86_LOGIN_HASH_FILE="$private/verifier" X86_TTY_LINK=yes
+export X86_STARTUP_UTILITIES=yes
+X86_INIT_GETTY=yes X86_INIT_SHELL=yes X86_INIT_EXPORT_DIR="$init" \
+    sh releasetools/test_x86_init_link_prefix.sh "$nb" "$sdk" 64 "$work/tools/nbyacc" "$work/tools/nblex"
+sh releasetools/stage_amd64_shell_root.sh "$init"
+export X86_QUALIFICATION_USERLAND="$init/install"
+sh releasetools/test_amd64_userland_loader.sh "$sdk" "$X86_QUALIFICATION_USERLAND"
+X86_VM_BOOT_EXPORT_DIR="$vm" sh releasetools/test_amd64_vm_production_support_link.sh "$nb" "$sdk" --minc-partial-host
+sh releasetools/check_amd64_embedded_mfs.sh "$vm/memory.elf" "$vm/imgrd.mfs"
+export AMD64_TRANSFER_SEF_CHECK=yes AMD64_TRANSFER_INIT_CHECK=yes
+export AMD64_TRANSFER_BOOT_HEAP_CHECK=yes AMD64_TRANSFER_MEMORY_RESET_CHECK=yes
+export AMD64_TRANSFER_TTY_IRQ_CHECK=yes AMD64_TRANSFER_ROOTFS_CHECK=yes
+export AMD64_TRANSFER_INIT_POSTROOT_CHECK=yes AMD64_TRANSFER_INIT_FORK_CHECK=yes
+export AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK=yes AMD64_TRANSFER_INIT_RUNCOM_CHECK=yes
+export AMD64_TRANSFER_SHELL_ELF="$init/install/sh.elf"
+unset AMD64_TRANSFER_BUILD_ONLY AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK
+sh releasetools/amd64_transfer/test.sh "$sdk" "$vm/vm-boot.elf" "$vm/rs.elf" "$vm/pm.elf" \
+    "$vm/vfs.elf" "$vm/ds.elf" "$vm/sched.elf" "$vm/mib.elf" "$vm/pfs.elf" "$vm/mfs.elf" \
+    "$vm/memory.elf" "$vm/tty.elf" "$init/init.elf"

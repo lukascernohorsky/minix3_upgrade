@@ -1561,3 +1561,24 @@ for src in minix/lib/libfsdriver/call.c minix/servers/vfs/request.c \
     echo "i386 IPC consumer compiled: $src"
 done
 echo 'Native build.sh architecture selection and IPC data model checks passed'
+
+# Qualification is a separate, single operation. Dry runs must not create
+# a bootstrap directory or inherit the selected payload from the host.
+for payload in 56 120; do
+    sh build.sh -n -m amd64 -O "$work/out" -V MINIX_IPC_PAYLOAD="$payload" amd64-runcom > "$work/plan"
+    grep -Fq "/amd64_transfer/runcom.sh $work/out $payload" "$work/plan"
+    test ! -e "$work/out"
+done
+reject_runcom()
+{
+    if sh build.sh -n "$@" > "$work/rejected" 2>&1; then
+        echo "accepted invalid runcom command $*" >&2
+        exit 1
+    fi
+    grep -q 'ERROR:' "$work/rejected"
+}
+reject_runcom -m amd64 amd64-runcom
+reject_runcom -m i386 -O "$work/out" amd64-runcom
+reject_runcom -m amd64 -O "$work/out" -V MINIX_IPC_PAYLOAD=64 amd64-runcom
+reject_runcom -m amd64 -O "$work/out" amd64-runcom release
+echo 'PASS: isolated amd64-runcom selection, IPC profiles and negative cases'

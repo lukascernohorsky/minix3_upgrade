@@ -1044,6 +1044,7 @@ Usage: ${progname} [-EhnorUuxy] [-a arch] [-B buildid] [-C cdextras]
                         RELEASEDIR/RELEASEMACHINEDIR/binary/gzimg/target.img.gz.
     params              Display various make(1) parameters.
     target-check        Check MINIX port readiness without building tools.
+    amd64-runcom        Build and test the AMD64 shell startup in QEMU (-O required).
     ipc-profile         Show selected MINIX IPC payload and envelope (no build).
     list-arch           Display a list of valid MACHINE/MACHINE_ARCH values,
                         and exit.  The list may be narrowed by passing glob
@@ -1361,6 +1362,7 @@ parseoptions()
 		sourcesets|\
 		syspkgs|\
 		target-check|\
+		amd64-runcom|\
 		ipc-profile|\
 		tools)
 			;;
@@ -2232,6 +2234,14 @@ main()
 	_args=$@
 	parseoptions "$@"
 	minix_ipc_profile
+	case "${operations# }" in
+	amd64-runcom)
+		[ "${MACHINE}:${MACHINE_ARCH}" = amd64:x86_64 ] || bomb "amd64-runcom requires -m amd64"
+		[ -n "${TOP_objdir}" ] || bomb "amd64-runcom requires an external -O directory"
+		${runcmd} sh "${TOP}/releasetools/amd64_transfer/runcom.sh" "${TOP_objdir}" "${MINIX_IPC_PAYLOAD}" || bomb "AMD64 runcom failed"
+		exit 0 ;;
+	*amd64-runcom*) bomb "amd64-runcom must be used alone." ;;
+	esac
 	if [ "${operations# }" = "ipc-profile" ]; then
 		echo "MINIX IPC profile: ${IPC_ABI_PROFILE}"
 		echo "Payload bytes: ${MINIX_IPC_PAYLOAD}"
