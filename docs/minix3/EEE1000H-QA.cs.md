@@ -340,3 +340,20 @@ paketů a inicializace zůstaly. Použij
 skutečné objekty a částečné ELF32 linky pro UP i SMP. Na fyzickém
 Eee PC ještě ověř Caps Lock/Num Lock a běžné psaní; fyzický test
 tímto nenahrazujeme.
+
+### Seskupený vstup PS/2 a odložené vyprázdnění řadiče
+
+Sdílená obsluha IRQ přečte nejvýše 32 bajtů z obou zdrojů vstupu.
+Potvrzení ACK, RESEND ani spotřebovaný poškozený bajt již neukončí
+celou obsluhu. Chyba I/O řadiče zastaví aktuální čtení. Po dosažení
+limitu naváže jediný časovač po jednom ticku; na prázdném řadiči se
+zastaví a při dalším IRQ nevytváří duplicitní pokračování.
+Čekající zápis LED se zkusí až po zjištění prázdného řadiče,
+s původními pravidly potvrzování a opakování.
+
+Model skutečného ovladače ověřuje klávesnici, myš, ACK a poškozený
+bajt v jednom oznámení, více než dva celé limity bez dalšího IRQ,
+přesnou hranici, souběh IRQ s časovačem i chybu čtení s následnou
+obnovou. Procházejí produkční ELF32 linky UP/SMP a běžné modelové
+testy i UBSan. Skutečné doručení IRQ a časování na fyzickém Eee PC
+zbývá ověřit.

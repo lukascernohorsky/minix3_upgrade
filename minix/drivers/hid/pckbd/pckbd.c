@@ -24,6 +24,8 @@ static struct kbdout {
 static int kbd_watchdog_set = 0;
 static int kbd_alive = 1;
 static minix_timer_t tmr_kbd_wd;
+static minix_timer_t tmr_input;
+static int input_timer_set;
 
 static int irq_hook_id = -1;
 static int aux_irq_hook_id = -1;
@@ -43,6 +45,7 @@ static void pckbd_intr(unsigned int);
 static void pckbd_alarm(clock_t);
 static void kbd_send(void);
 static void kbd_watchdog(int);
+static void pckbd_drain_timer(int);
 
 static struct inputdriver pckbd_tab = {
 	.idr_leds	= pckbd_leds,
@@ -144,7 +147,11 @@ kbd_send(void)
 /*
  * Try to obtain input from the keyboard.
  */
-static int
+enum kbd_scan_result {
+	KBD_SCAN_EMPTY, KBD_SCAN_ERROR, KBD_SCAN_CONSUMED, KBD_SCAN_EVENT
+};
+
+static enum kbd_scan_result
 scan_keyboard(unsigned char *bp, int *isauxp)
 {
 	u32_t b, sb;
@@ -155,38 +162,33 @@ scan_keyboard(unsigned char *bp, int *isauxp)
 		printf("PCKBD: scan sys_inb() failed (1): %d\n", r);
 		ps2_mouse_discard_partial(&aux_mouse);
 		kbd_state = KBD_PREFIX_NONE;
-		return FALSE;
+		return KBD_SCAN_ERROR;
 	}
-	if (!(sb & KB_OUT_FULL)) {
-		if ((kbdout.avail && !kbdout.expect_ack) || kbdout.resend_pending)
-			kbd_send();
-		return FALSE;
-	}
+	if (!(sb & KB_OUT_FULL))
+		return KBD_SCAN_EMPTY;
 	if ((r = sys_inb(KEYBD, &b)) != OK) {
 		printf("PCKBD: scan sys_inb() failed (2): %d\n", r);
 		if (sb & KB_AUX_BYTE)
 			ps2_mouse_discard_partial(&aux_mouse);
 		else
 			kbd_state = KBD_PREFIX_NONE;
-		return FALSE;
+		return KBD_SCAN_ERROR;
 	}
 	kind = pckbd_classify_byte(sb, b, kbdout.expect_ack != 0);
 	if (kind == PCKBD_BYTE_BAD_AUX) {
 		ps2_mouse_discard_partial(&aux_mouse);
-		return FALSE;
+		return KBD_SCAN_CONSUMED;
 	}
 	if (kind == PCKBD_BYTE_BAD_KEYBOARD) {
 		kbd_state = KBD_PREFIX_NONE;
-		return FALSE;
+		return KBD_SCAN_CONSUMED;
 	}
 	if (kind == PCKBD_BYTE_KEYBOARD_ACK) {
 		kbdout.expect_ack = 0;
 		kbdout.resend_pending = 0;
 		kbdout.retries = 0;
 		kbd_alive = 1;
-		micro_delay(KBC_IN_DELAY);
-		kbd_send();
-		return FALSE;
+		return KBD_SCAN_CONSUMED;
 	}
 	if (kind == PCKBD_BYTE_KEYBOARD_RESEND) {
 		if (kbdout.retries >= KBD_RESEND_MAX) {
@@ -198,20 +200,14 @@ scan_keyboard(unsigned char *bp, int *isauxp)
 			printf("PCKBD: LED resend limit reached; disabling LED writes\n");
 		} else {
 			kbdout.resend_pending = 1;
-			micro_delay(KBC_IN_DELAY);
-			kbd_send();
 		}
-		return FALSE;
+		return KBD_SCAN_CONSUMED;
 	}
 	if (bp)
 		*bp = b;
 	if (isauxp)
 		*isauxp = (kind == PCKBD_BYTE_AUX);
-	if ((kbdout.avail && !kbdout.expect_ack) || kbdout.resend_pending) {
-		micro_delay(KBC_IN_DELAY);
-		kbd_send();
-	}
-	return TRUE;
+	return KBD_SCAN_EVENT;
 }
 
 /*
@@ -566,20 +562,44 @@ pckbd_leds(unsigned int leds)
 static void
 pckbd_intr(unsigned int UNUSED(mask))
 {
+	unsigned int n;
 	unsigned char scode;
 	int isaux;
+	enum kbd_scan_result result;
 
-	/* Fetch a character from the keyboard hardware and acknowledge it. */
-	if (!scan_keyboard(&scode, &isaux))
-		return;
-
-	if (!isaux) {
-		/* A keyboard key press or release. */
-		kbd_process(scode);
-	} else {
-		/* A mouse event. */
-		kbdaux_process(scode);
+	/* Process coalesced bytes from either controller source. ACKs and
+	 * invalid consumed bytes must not conceal later input. */
+	for (n = 0; n < KBD_INPUT_BUDGET; n++) {
+		result = scan_keyboard(&scode, &isaux);
+		if (result == KBD_SCAN_ERROR)
+			return;
+		if (result == KBD_SCAN_EMPTY) {
+			if ((kbdout.avail && !kbdout.expect_ack) ||
+			    kbdout.resend_pending)
+				kbd_send();
+			return;
+		}
+		if (result == KBD_SCAN_EVENT) {
+			if (isaux)
+				kbdaux_process(scode);
+			else
+				kbd_process(scode);
+		}
 	}
+	/* Avoid monopolizing the input service. Ensure bytes already
+	 * pending at the budget boundary get another chance, even if
+	 * the controller never delivers another edge. */
+	if (!input_timer_set) {
+		set_timer(&tmr_input, 1, pckbd_drain_timer, 0);
+		input_timer_set = 1;
+	}
+}
+
+static void
+pckbd_drain_timer(int arg __unused)
+{
+	input_timer_set = 0;
+	pckbd_intr(0);
 }
 
 /*
@@ -598,8 +618,9 @@ static int
 pckbd_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
 {
 	int flags = INPUT_DEV_KBD;
-	/* Initialize the watchdog timer. */
+	/* Initialize the watchdog and deferred input timers. */
 	init_timer(&tmr_kbd_wd);
+	init_timer(&tmr_input);
 
 	/* Initialize the keyboard. */
 	int r;

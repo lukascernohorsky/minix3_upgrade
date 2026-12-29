@@ -15,9 +15,12 @@ struct observed {
 	unsigned short page, code;
 	int value, flags;
 };
-static struct observed events[16];
+static struct observed events[128];
 static unsigned event_count;
 static unsigned status, data;
+struct fixture_byte { unsigned status, data; };
+static struct fixture_byte input_bytes[128];
+static unsigned input_pos, input_count, input_timer_count;
 static int status_error, data_error, output_error;
 static unsigned output_count, status_reads, fail_status_at;
 static unsigned last_keyboard_output;
@@ -27,6 +30,8 @@ static unsigned controller_ccb, controller_command, aux_commands;
 static unsigned aux_irq_count;
 static void (*timer_callback)(int);
 static int timer_arg;
+static void (*input_callback)(int);
+static int input_timer_arg;
 
 int
 sys_inb(int port, u32_t *value)
@@ -42,6 +47,10 @@ sys_inb(int port, u32_t *value)
 			return 5;
 		*value = data;
 		status = 0;
+		if (input_pos < input_count) {
+			status = input_bytes[input_pos].status;
+			data = input_bytes[input_pos++].data;
+		}
 	}
 	return OK;
 }
@@ -112,6 +121,12 @@ inputdriver_send_event(int mouse, unsigned short page, unsigned short code,
 void micro_delay(unsigned usecs) { (void)usecs; }
 void set_timer(minix_timer_t *timer, unsigned when, void (*fn)(int), int arg)
 {
+	if (timer == &tmr_input) {
+		assert(when == 1);
+		input_timer_count++;
+		input_callback = fn; input_timer_arg = arg;
+		return;
+	}
 	assert(timer == &tmr_kbd_wd && when == 100);
 	timer_count++;
 	timer_callback = fn;
@@ -170,6 +185,29 @@ event(unsigned index, int mouse, unsigned short page, unsigned short code,
 	assert(events[index].mouse == mouse && events[index].page == page &&
 	    events[index].code == code && events[index].value == value &&
 	    events[index].flags == flags);
+}
+
+static void
+load_burst(const struct fixture_byte *bytes, unsigned count)
+{
+	assert(count && count <= sizeof(input_bytes)/sizeof(input_bytes[0]));
+	assert(input_pos == input_count);
+	memcpy(input_bytes, bytes, count * sizeof(*bytes));
+	input_count = count;
+	input_pos = 1;
+	status = bytes[0].status;
+	data = bytes[0].data;
+	pckbd_intr(0);
+}
+
+static void
+input_timer_fire(void)
+{
+	void (*callback)(int) = input_callback;
+	int arg = input_timer_arg;
+	assert(callback == pckbd_drain_timer && input_timer_set);
+	input_callback = NULL;
+	callback(arg);
 }
 
 int main(void)
@@ -516,6 +554,84 @@ int main(void)
 	keyboard(KB_ACK); keyboard(KB_ACK); timer_fire();
 	assert(!kbdout.expect_ack && !kbd_watchdog_set);
 	puts("PASS: failed resend write and corrupted reply cannot consume the queued transaction");
+
+	/* One notification may cover several keyboard and mouse bytes,
+	 * including a command ACK and a consumed parity-error byte. */
+	event_count = output_count = 0;
+	set_leds(LED_CAPS_LOCK);
+	static const struct fixture_byte combined[] = {
+		{KB_OUT_FULL, KB_ACK},
+		{KB_OUT_FULL, SCAN_EXT0}, {KB_OUT_FULL, 0x4d},
+		{KB_OUT_FULL | KB_AUX_BYTE, 9},
+		{KB_OUT_FULL | KB_AUX_BYTE, 2},
+		{KB_OUT_FULL | KB_AUX_BYTE, 0},
+		{KB_OUT_FULL | KB_PARITY, 0x1e},
+		{KB_OUT_FULL, 0x1e}, {KB_OUT_FULL, 0x9e}
+	};
+	load_burst(combined, sizeof(combined)/sizeof(combined[0]));
+	assert(input_pos == input_count && output_count == 2 &&
+	    last_keyboard_output == LED_CAPS_LOCK && kbdout.expect_ack);
+	assert(event_count == 5 && !input_timer_set);
+	event(0, 0, INPUT_PAGE_KEY, INPUT_KEY_RIGHT_ARROW, INPUT_PRESS, 0);
+	event(1, 1, INPUT_PAGE_BUTTON, INPUT_BUTTON_1, 1, 0);
+	event(2, 1, INPUT_PAGE_GD, INPUT_GD_X, 2, INPUT_FLAG_REL);
+	event(3, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_PRESS, 0);
+	event(4, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_RELEASE, 0);
+	keyboard(KB_ACK); timer_fire();
+	puts("PASS: one IRQ drains interleaved ACK, keyboard, mouse and corrupted input in order");
+
+	/* Two whole budgets plus a partial budget: each invocation is bounded,
+	 * while a dedicated timer drains remaining input without a new IRQ. */
+	struct fixture_byte long_burst[KBD_INPUT_BUDGET * 2 + 4];
+	for (unsigned n=0; n<sizeof(long_burst)/sizeof(long_burst[0]); n++)
+		long_burst[n] = (struct fixture_byte){KB_OUT_FULL,
+		    n%2 ? 0x9e : 0x1e};
+	event_count = input_timer_count = 0;
+	load_burst(long_burst, sizeof(long_burst)/sizeof(long_burst[0]));
+	assert(event_count == KBD_INPUT_BUDGET && input_timer_set &&
+	    input_timer_count == 1);
+	input_timer_fire();
+	assert(event_count == 2*KBD_INPUT_BUDGET && input_timer_set &&
+	    input_timer_count == 2);
+	input_timer_fire();
+	assert(event_count == 2*KBD_INPUT_BUDGET+4 &&
+	    !input_timer_set && input_callback == NULL);
+	for (unsigned n=0; n<event_count; n++)
+		event(n, 0, INPUT_PAGE_KEY, INPUT_KEY_A,
+		    n%2 ? INPUT_RELEASE : INPUT_PRESS, 0);
+	puts("PASS: coalesced input exceeding two budgets drains via deferred timer without dropping events");
+
+	/* At exactly one budget the timer sees an empty port and terminates. */
+	event_count = input_timer_count = 0;
+	load_burst(long_burst, KBD_INPUT_BUDGET);
+	assert(event_count == KBD_INPUT_BUDGET && input_timer_set);
+	input_timer_fire();
+	assert(event_count == KBD_INPUT_BUDGET && !input_timer_set &&
+	    input_timer_count == 1);
+	puts("PASS: deferred continuation stops at empty controller, with no free-running poll");
+
+	/* If a second IRQ arrives before the timer, the already scheduled
+	 * continuation must not be duplicated. */
+	event_count = input_timer_count = 0;
+	load_burst(long_burst, KBD_INPUT_BUDGET+4);
+	assert(event_count == KBD_INPUT_BUDGET && input_timer_count == 1);
+	pckbd_intr(0);
+	assert(event_count == KBD_INPUT_BUDGET+4 && input_timer_count == 1);
+	input_timer_fire();
+	assert(event_count == KBD_INPUT_BUDGET+4 && !input_timer_set &&
+	    input_timer_count == 1);
+	puts("PASS: overlapping IRQ and deferred timer preserve events without duplicate callbacks");
+
+	/* A controller status failure must end the current drain, not spin
+	 * or invent data. */
+	event_count = input_timer_count = 0;
+	status_error = 1;
+	deliver(KB_OUT_FULL, 0x1e);
+	status_error = 0;
+	assert(!event_count && !input_timer_set && !input_timer_count);
+	keyboard(0x1e); keyboard(0x9e);
+	assert(event_count == 2);
+	puts("PASS: controller read error ends drain and later ordinary keys recover");
 
 	/* Repeated explicit RESEND is bounded per byte. Once the device state
 	 * is ambiguous, quarantine LED output, but continue real key input. */

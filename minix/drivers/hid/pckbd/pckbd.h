@@ -36,6 +36,7 @@
 #define KBC_IN_DELAY	7	/* wait 7 microseconds when polling */
 
 #define KBD_OUT_BUFSZ	16	/* Output buffer for data to the keyboard. */
+#define KBD_INPUT_BUDGET 32	/* maximum bytes per IRQ or deferred poll */
 
 #define KBD_SCAN_CODES	0x80
 
