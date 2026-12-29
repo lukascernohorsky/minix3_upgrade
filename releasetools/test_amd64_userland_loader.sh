@@ -25,6 +25,12 @@ compile()
 compile -c minix/lib/libexec/exec_elf.c -o "$work/loader.o"
 programs="init sh getty"
 if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then programs="$programs rcorder login sleep sysenv expr stty"; fi
+case "${X86_STARTUP_UTILITIES:-no}" in
+    no) ;;
+    yes) test "${X86_LOGIN_ROOT:-no}" = yes || exit 2
+         programs="$programs date cat mkdir rm mv chmod hostname sync";;
+    *) exit 2;;
+esac
 for program in $programs; do
     elf="$dir/$program.elf"
     size=$(wc -c < "$elf" | tr -d ' ')

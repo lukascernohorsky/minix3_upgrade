@@ -122,6 +122,13 @@ do_fork(void)
   rmc->mp_child_stime = 0;		/* reset administration */
   rmc->mp_exitstatus = 0;
   rmc->mp_sigstatus = 0;
+  /* Pending signals and active timers belong to the parent only. The
+   * child slot is unused, so reinitialize its copied timer without
+   * modifying the live timer queue. Preserve signal dispositions and mask.
+   */
+  (void) sigemptyset(&rmc->mp_sigpending);
+  (void) sigemptyset(&rmc->mp_ksigpending);
+  tmr_inittimer(&rmc->mp_timer);
   rmc->mp_endpoint = child_ep;		/* passed back by VM */
   for (i = 0; i < NR_ITIMERS; i++)
 	rmc->mp_interval[i] = 0;	/* reset timer intervals */
@@ -216,6 +223,13 @@ do_srv_fork(void)
   rmc->mp_child_stime = 0;		/* reset administration */
   rmc->mp_exitstatus = 0;
   rmc->mp_sigstatus = 0;
+  /* Pending signals and active timers belong to the parent only. The
+   * child slot is unused, so reinitialize its copied timer without
+   * modifying the live timer queue. Preserve signal dispositions and mask.
+   */
+  (void) sigemptyset(&rmc->mp_sigpending);
+  (void) sigemptyset(&rmc->mp_ksigpending);
+  tmr_inittimer(&rmc->mp_timer);
   rmc->mp_endpoint = child_ep;		/* passed back by VM */
   rmc->mp_realuid = m_in.m_lsys_pm_srv_fork.uid;
   rmc->mp_effuid = m_in.m_lsys_pm_srv_fork.uid;

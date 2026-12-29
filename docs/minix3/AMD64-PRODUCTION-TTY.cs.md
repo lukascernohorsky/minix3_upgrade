@@ -124,3 +124,22 @@ Clang nebyly lokálně ověřeny.
 
 Kritéria dokončení zatím nejsou splněna. Tato dokumentace i draft PR
 jsou bodem pro pokračování, nikoli podkladem pro povýšení AMD64 na stable.
+
+## Evidence běžného předání vstupu
+
+TTY připraví dávku vstupu před stávající kopií prostřednictvím grantu.
+Frontu posune pouze po úspěšném předání. Při chybě kopie zachová
+nepředaný vstup a vrátí chybu (nebo skutečný počet bajtů z dřívějších
+úspěšných dávek). Hranice kanonického řádku, EOF a krátká čtení v
+nekanonickém režimu si zachovávají chování. Cesta grantu, endpoint,
+oprávnění a validace zůstávají beze změny.
+
+Test produkčního sestavení kompiluje skutečnou vstupní funkci pro oba
+profily IPC a ověřuje běžné řádky, přechod konce kruhové fronty,
+dočasně nedostupné předání, částečné předání s opakováním, EOF a krátké
+nekanonické čtení. Lokální rozhraní kopie/odpovědi netestuje kernelové
+granty, fyzickou konzoli ani přihlášení v hostovaném systému. Dokončení
+běžného nativního přenosu VFS/TTY zůstává samostatnou podmínkou kvalifikace.
+Lokální běžné testy a testy s UBSan prošly pro IPC56 a IPC120; stejný
+test s původní funkcí selhal při nedostupném předání. Upravený zdroj
+TTY se přeložil i jako ELF32 bez spuštění CI i386.

@@ -97,3 +97,12 @@ user data. Native exit/reap and memory reclamation remain pending.
 Local validation passed all eight cases under UBSan with both IPC
 profiles and compiled the shared `forkexit.c` as an ELF32 object. No
 full i386 CI was run.
+
+Ordinary fork retains the parent's signal mask and dispositions, but not its
+pending signals or active alarm timer. PM now clears the child's pending
+signal sets and initializes the child-slot timer after copying the parent.
+The linked PM host fixture checks sixteen successive ordinary fork cases
+with pending signals and active/inactive timers, including isolation of the
+parent's timer chain and preservation of its accounting. It uses actual PM
+fork bookkeeping and recorded VM/VFS boundaries; it does not prove guest
+timer delivery, actual resource reclamation, complete startup or login.

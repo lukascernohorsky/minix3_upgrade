@@ -649,6 +649,12 @@ C
         "$work/pm-exit-test.o" "$work/pm-wait-production.o" \
         "$work/pm-rusage-production.o" -o "$work/pm-exit-test"
     "$work/pm-exit-test"
+    compile -I"$pm" -ffunction-sections -fdata-sections \
+        -c releasetools/test_amd64_pm_fork_local_state.c -o "$work/pm-fork-state-test.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections \
+        "$work/pm-fork-state-test.o" "$work/pm-wait-production.o" \
+        "$work/pm-rusage-production.o" -o "$work/pm-fork-state-test"
+    "$work/pm-fork-state-test"
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         cp "$work/pm.elf" "$X86_VM_BOOT_EXPORT_DIR/pm.elf"
         cp "$work/pm.header" "$work/pm.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
@@ -1063,6 +1069,14 @@ C
     grep -Eq '^0x[0-9a-f]+ \(AMD64 full unwind unavailable\)$' "$work/stacktrace-host.out"
     echo 'PASS: actual native-width service panic trace reports immediate caller without unverified frame walk'
     tty=minix/drivers/tty/tty
+    # Exercise actual input logic with an ordinary local delivery fixture.
+    compile -I"$tty" -I"$root" -Dmain=tty_service_main -ffunction-sections -fdata-sections \
+        -c "$tty/tty.c" -o "$work/tty-input-production.o"
+    compile -I"$tty" -I"$root" -ffunction-sections -fdata-sections \
+        -c releasetools/test_amd64_tty_input.c -o "$work/tty-input-test.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections \
+        "$work/tty-input-test.o" "$work/tty-input-production.o" -o "$work/tty-input-test"
+    "$work/tty-input-test"
     test "$(query "$tty" -V '${SRCS}')" = 'console.c keyboard.c rs232.c gop_font.S tty.c tty_output.c'
     test "$(query "$tty" -V '${LDADD}')" = '-nodefaultlibs -lchardriver -lsys -ltimers -lsys -lminc'
     mkdir "$work/tty"

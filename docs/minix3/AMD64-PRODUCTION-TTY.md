@@ -172,3 +172,22 @@ archive lane and actual MINIX Clang target lane were not run locally.
 
 The release criteria remain unmet. This document and the associated
 draft are a continuation point, not a request to promote AMD64.
+
+## Ordinary input delivery accounting
+
+TTY input now stages a batch before the existing grant-based copy. The
+queue advances only after successful delivery. On a copy error, the
+driver retains the uncommitted input and replies with the error (or
+the actual byte count of earlier successful batches). Canonical line
+boundaries, EOF and short noncanonical reads retain their behavior.
+The grant route, endpoint, permissions and validation are unchanged.
+
+The production support fixture compiles the real input routine for both
+IPC profiles and exercises ordinary lines, ring wrap, a temporarily
+unavailable delivery, partial delivery and retry, EOF and a short raw
+read. Its local copy/reply boundary does not exercise kernel grants,
+physical console hardware or native guest login. Completion of ordinary
+native VFS/TTY data transfer remains an independent qualification gate.
+Local normal and UBSan fixtures passed for IPC56 and IPC120; the same
+test with the original routine failed its unavailable-delivery case.
+The changed TTY source also compiled as ELF32, without an i386 CI run.

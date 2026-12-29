@@ -87,6 +87,7 @@ typedef struct tty {
 } tty_t;
 
 int tty_copy_output(const tty_t *, void *, size_t);
+void tty_transfer_input(tty_t *);
 
 /* Memory allocated in tty.c, so extern here. */
 extern tty_t tty_table[NR_CONS+NR_RS_LINES];

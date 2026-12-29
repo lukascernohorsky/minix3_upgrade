@@ -61,7 +61,6 @@ struct kmessages kmess;
 
 static void tty_timed_out(int arg);
 static void settimer(tty_t *tty_ptr, int enable);
-static void in_transfer(tty_t *tp);
 static int tty_echo(tty_t *tp, int ch);
 static void rawecho(tty_t *tp, int ch);
 static int back_over(tty_t *tp);
@@ -527,7 +526,7 @@ static ssize_t do_read(devminor_t minor, u64_t UNUSED(position),
   }
 
   /* Anything waiting in the input buffer? Clear it out... */
-  in_transfer(tp);
+  tty_transfer_input(tp);
   /* ...then go back for more. */
   handle_events(tp);
   if (tp->tty_inleft == 0)
@@ -965,7 +964,7 @@ tty_t *tp;			/* TTY to check for events. */
   } while (tp->tty_events);
 
   /* Transfer characters from the input queue to a waiting process. */
-  in_transfer(tp);
+  tty_transfer_input(tp);
 
   /* Reply if enough bytes are available. */
   if (tp->tty_incum >= tp->tty_min && tp->tty_inleft > 0) {
@@ -982,63 +981,64 @@ tty_t *tp;			/* TTY to check for events. */
 /*===========================================================================*
  *				in_transfer				     *
  *===========================================================================*/
-static void in_transfer(tp)
-register tty_t *tp;		/* pointer to terminal to read from */
+void tty_transfer_input(tty_t *tp)
 {
-/* Transfer bytes from the input queue to a process reading from a terminal. */
-
-  int ch;
-  int count;
-  char buf[64], *bp;
+  char buf[64];
 
   /* Force read to succeed if the line is hung up, looks like EOF to reader. */
   if (tp->tty_termios.c_ospeed == B0) tp->tty_min = 0;
-
-  /* Anything to do? */
   if (tp->tty_inleft == 0 || tp->tty_eotct < tp->tty_min) return;
 
-  bp = buf;
   while (tp->tty_inleft > 0 && tp->tty_eotct > 0) {
-	ch = *tp->tty_intail;
+    u16_t *tail = tp->tty_intail;
+    size_t count = 0;
+    int scanned = 0, eot = 0, line_done = 0;
+    int r;
 
-	if (!(ch & IN_EOF)) {
-		/* One character to be delivered to the user. */
-		*bp = ch & IN_CHAR;
-		tp->tty_inleft--;
-		if (++bp == bufend(buf)) {
-			/* Temp buffer full, copy to user space. */
-			sys_safecopyto(tp->tty_incaller,
-				tp->tty_ingrant, tp->tty_incum,
-				(vir_bytes) buf, (vir_bytes) buflen(buf));
-			tp->tty_incum += buflen(buf);
-			bp = buf;
-		}
-	}
+    /* Stage at most one copy batch. Keep the queue unchanged until the
+     * existing authorized grant copy confirms delivery. EOF consumes no
+     * user buffer space; canonical input stops at the first line break. */
+    while (count < sizeof(buf) && count < tp->tty_inleft &&
+        eot < tp->tty_eotct) {
+      int ch = *tail;
+      if (!(ch & IN_EOF)) buf[count++] = ch & IN_CHAR;
+      if (++tail == bufend(tp->tty_inbuf)) tail = tp->tty_inbuf;
+      scanned++;
+      if (ch & IN_EOT) {
+        eot++;
+        if (tp->tty_termios.c_lflag & ICANON) {
+          line_done = 1;
+          break;
+        }
+      }
+    }
 
-	/* Remove the character from the input queue. */
-	if (++tp->tty_intail == bufend(tp->tty_inbuf))
-		tp->tty_intail = tp->tty_inbuf;
-	tp->tty_incount--;
-	if (ch & IN_EOT) {
-		tp->tty_eotct--;
-		/* Don't read past a line break in canonical mode. */
-		if (tp->tty_termios.c_lflag & ICANON) tp->tty_inleft = 0;
-	}
-  }
-
-  if (bp > buf) {
-	/* Leftover characters in the buffer. */
-	count = bp - buf;
-	sys_safecopyto(tp->tty_incaller, tp->tty_ingrant, tp->tty_incum,
-		(vir_bytes) buf, (vir_bytes) count);
-	tp->tty_incum += count;
+    if (count != 0) {
+      r = sys_safecopyto(tp->tty_incaller, tp->tty_ingrant, tp->tty_incum,
+          (vir_bytes)buf, count);
+      if (r != OK) {
+        /* Return only successfully delivered bytes, if any. Preserve the
+         * uncommitted input for a subsequent ordinary read. */
+        chardriver_reply_task(tp->tty_incaller, tp->tty_inid,
+            tp->tty_incum ? (int)tp->tty_incum : r);
+        tp->tty_inleft = tp->tty_incum = 0;
+        tp->tty_incaller = NONE;
+        return;
+      }
+    }
+    tp->tty_intail = tail;
+    tp->tty_incount -= scanned;
+    tp->tty_eotct -= eot;
+    tp->tty_incum += count;
+    tp->tty_inleft -= count;
+    if (line_done) tp->tty_inleft = 0;
   }
 
   /* Usually reply to the reader, possibly even if incum == 0 (EOF). */
   if (tp->tty_inleft == 0) {
-	chardriver_reply_task(tp->tty_incaller, tp->tty_inid, tp->tty_incum);
-	tp->tty_inleft = tp->tty_incum = 0;
-	tp->tty_incaller = NONE;
+    chardriver_reply_task(tp->tty_incaller, tp->tty_inid, tp->tty_incum);
+    tp->tty_inleft = tp->tty_incum = 0;
+    tp->tty_incaller = NONE;
   }
 }
 
@@ -1210,7 +1210,7 @@ int count;			/* number of input characters */
 	if (ch & IN_EOT) tp->tty_eotct++;
 
 	/* Try to finish input if the queue threatens to overflow. */
-	if (tp->tty_incount == buflen(tp->tty_inbuf)) in_transfer(tp);
+	if (tp->tty_incount == buflen(tp->tty_inbuf)) tty_transfer_input(tp);
   }
   return ct;
 }

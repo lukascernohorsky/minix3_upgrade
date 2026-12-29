@@ -94,3 +94,12 @@ zůstávají dalšími etapami.
 Lokálně prošlo všech osm případů pod UBSan v obou IPC profilech a
 společný `forkexit.c` byl přeložen jako ELF32 objekt. Plné CI i386
 nebylo spuštěno.
+
+Běžný fork zachovává masku a obslužné rutiny signálů rodiče, nikoli jeho
+čekající signály ani aktivní časovač alarmu. PM po kopii rodiče vyprázdní
+množiny čekajících signálů potomka a inicializuje jeho časovač. Hostitelská
+zkouška skutečného kódu evidence PM ověřuje šestnáct po sobě jdoucích
+běžných forků s čekajícími signály a aktivním/neaktivním časovačem, včetně
+oddělení fronty časovačů rodiče a zachování jeho účtování. Hranice VM/VFS
+jsou zaznamenány; nejde o důkaz doručení časovače v hostovaném systému,
+skutečného uvolnění zdrojů, úplného startu ani přihlášení.
