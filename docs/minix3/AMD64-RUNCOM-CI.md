@@ -372,3 +372,24 @@ startup sequence rather than treating an incomplete order as success.
 Normal optional-script failures retain their existing handling. The
 local lifecycle tests use inert script recorders to check empty, missing,
 duplicate and valid orders on sh and bash; they do not start a system.
+
+### Service and clock startup status
+
+Native completion CI #20 on 98a0c103 reached ordinary service startup
+in both IPC profiles, then stopped at a rejected RS configuration
+operation. The diagnostic information service /service/is was absent
+and the RTC service could not initialize; the guest used the existing
+fallback date. Neither profile qualified for completed runcom.
+
+Normal boot now leaves diagnostic function-key dumps off unless
+debug_fkeys=1 is explicitly supplied. Zero or an absent parameter
+does not start that optional service; other values are rejected and
+explicitly requested diagnostics must actually start. The qualification
+image still does not contain a native information server.
+
+Required RS configuration checks now stop on the first failure and
+preserve its service name and exit status; the root-service edit is
+also checked. This does not change kernel authorization. Clock startup
+retains the native RTC, firmware and fixed-date fallback order, but
+reports failure if even the last setter fails. The actual helpers
+are covered by 26 inert local cases, not a guest qualification.

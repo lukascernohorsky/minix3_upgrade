@@ -201,3 +201,96 @@ recordcase '/dev/imgrd on / type mfs (rw)
 recordcase '/dev/imgrd on / type /not-a-type (rw)' 1 ''
 recordcase '/dev/imgrd on / type mfs rw' 1 ''
 echo 'PASS: explicit worker completion and actual root mount-table record selection'
+
+# Test the production service startup helpers with inert recorders.
+for fn in start_debug_fkeys configure_boot_services initialize_boot_clock; do
+    extract "$fn" "$root/etc/rc.minix" > "$tmp/$fn"
+    . "$tmp/$fn"
+done
+read_boot_param()
+{
+    test "$1" = debug_fkeys || return 99
+    boot_param_present=$fixture_debug_present
+    boot_param_value=$fixture_debug_value
+    return "$fixture_debug_lookup"
+}
+up()
+{
+    printf '%s\n' "up:$*" >> "$tmp/ops"
+    return "$fixture_up"
+}
+debugcase()
+{
+    fixture_debug_present=$1; fixture_debug_value=$2
+    fixture_debug_lookup=$3; fixture_up=$4
+    : > "$tmp/ops"
+    result=0; start_debug_fkeys 2>"$tmp/error" || result=$?
+    test "$result" = "$5"
+    test "$(cat "$tmp/ops")" = "$6"
+}
+debugcase no '' 0 0 0 ''
+debugcase yes 0 0 0 0 ''
+debugcase yes 1 0 0 0 'up:-n is -period 5HZ'
+debugcase yes 1 0 7 7 'up:-n is -period 5HZ'
+debugcase yes '' 0 0 1 ''
+debugcase yes 2 0 0 1 ''
+debugcase no '' 1 0 1 ''
+
+edit()
+{
+    printf '%s\n' "edit:$1" >> "$tmp/ops"
+    if [ "$1" = "$fixture_fail_label" ]; then return 7; fi
+    return 0
+}
+cat > "$tmp/minix-service" <<'STUB'
+#!/bin/sh
+[ "$#" -eq 5 ] && [ "$1" = -c ] && [ "$2" = edit ] &&
+[ "$3" = /service/mfs ] && [ "$4" = -label ] && [ "$5" = fs_imgrd ] || exit 99
+printf '%s\n' 'edit:root' >> "$FIXTURE_OPS"
+exit "$FIXTURE_ROOT_STATUS"
+STUB
+chmod 0700 "$tmp/minix-service"
+FIXTURE_OPS=$tmp/ops; export FIXTURE_OPS FIXTURE_ROOT_STATUS
+printf '%s\n' '/dev/imgrd on / type mfs (rw)' > "$tmp/mtab"
+labels='rs vm pm sched vfs ds tty memory mib pfs init'
+for fixture_fail_label in $labels; do
+    : > "$tmp/ops"
+    FIXTURE_ROOT_STATUS=0; result=0
+    configure_boot_services "$tmp/mtab" 2>"$tmp/error" || result=$?
+    test "$result" = 7
+    test "$(tail -n1 "$tmp/ops")" = "edit:$fixture_fail_label"
+    grep -Fxq "MINIX boot: cannot configure service $fixture_fail_label (status 7)" "$tmp/error"
+done
+fixture_fail_label=none
+: > "$tmp/ops"
+FIXTURE_ROOT_STATUS=0
+configure_boot_services "$tmp/mtab"
+test "$(wc -l < "$tmp/ops" | tr -d ' ')" = 12
+test "$(tail -n1 "$tmp/ops")" = edit:root
+: > "$tmp/ops"
+FIXTURE_ROOT_STATUS=9; result=0
+configure_boot_services "$tmp/mtab" 2>"$tmp/error" || result=$?
+test "$result" = 9
+grep -Fxq 'MINIX boot: cannot configure root service fs_imgrd (status 9)' "$tmp/error"
+: > "$tmp/mtab"; : > "$tmp/ops"; result=0
+configure_boot_services "$tmp/mtab" 2>"$tmp/error" || result=$?
+test "$result" = 1
+test "$(wc -l < "$tmp/ops" | tr -d ' ')" = 11
+
+readclock() { printf '%s\n' "readclock:$*" >> "$tmp/ops"; return "$fixture_rtc"; }
+efi_fallback_clock() { printf '%s\n' firmware >> "$tmp/ops"; return "$fixture_efi"; }
+date() { printf '%s\n' "date:$*" >> "$tmp/ops"; return "$fixture_date"; }
+clockcase()
+{
+    fixture_up=$1; fixture_rtc=$2; fixture_efi=$3; fixture_date=$4
+    : > "$tmp/ops"; result=0
+    initialize_boot_clock 2>"$tmp/error" || result=$?
+    test "$result" = "$5"
+    test "$(tr '\n' ' ' < "$tmp/ops")" = "$6"
+}
+clockcase 0 0 0 0 0 'up:readclock.drv readclock:-q '
+clockcase 0 1 0 0 0 'up:readclock.drv readclock:-q firmware '
+clockcase 1 0 0 0 0 'up:readclock.drv firmware '
+clockcase 1 0 1 0 0 'up:readclock.drv firmware date:-n 201301010000 '
+clockcase 0 1 1 5 5 'up:readclock.drv readclock:-q firmware date:-n 201301010000 '
+echo 'PASS: explicit debug opt-in, 11 required service failure positions, root status and clock fallback (26 cases)'

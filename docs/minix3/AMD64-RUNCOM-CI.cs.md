@@ -358,3 +358,24 @@ ukončí start chybou; neúplné pořadí tak není považováno za úspěch.
 Zpracování chyb nepovinných skriptů zůstává stejné. Lokální testy
 životního cyklu ověřují prázdné, chybějící, duplicitní a platné pořadí
 pomocí inertních záznamů v sh a bash; nespouštějí systém.
+
+### Stav startu služeb a hodin
+
+Nativní completion CI #20 na 98a0c103 dospělo v obou IPC profilech
+do běžného startu služeb, pak skončilo odmítnutou konfigurací RS.
+Chyběla diagnostická služba /service/is a RTC se neinicializovalo;
+systém použil původní náhradní datum. Runcom neprošel ani v jednom
+profilu.
+
+Běžný boot nyní ponechává diagnostické výpisy funkčních kláves
+vypnuté, dokud není výslovně zadáno debug_fkeys=1. Nula či chybějící
+parametr nepovinnou službu nespouštějí; ostatní hodnoty jsou odmítnuty
+a výslovně vyžádaná diagnostika musí skutečně odstartovat.
+Kvalifikační obraz nadále neobsahuje nativní informační server.
+
+Konfigurace povinných služeb RS nyní skončí při první chybě a zachová
+název služby i návratovou hodnotu; kontroluje se také edit kořenové
+služby. Oprávnění jádra se nemění. Nastavení hodin zachovává pořadí
+nativní RTC, čas firmware a pevné náhradní datum, ale selhání i
+posledního pokusu nezamlčí. Skutečné pomocné funkce ověřuje 26
+inertních lokálních případů, nikoli kvalifikace v hostu MINIX.
