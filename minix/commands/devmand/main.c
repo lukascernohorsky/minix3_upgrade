@@ -57,6 +57,7 @@ enum dev_type {
 };
 
 extern FILE *yyin;
+extern void yyrestart(FILE *);
 
 static struct global_args args = {
 	.path = NULL,
@@ -358,33 +359,43 @@ static void parse_config()
 			continue;
 		}
 		while( (status = readdir_r(dir,&entry,&result)) == 0 ){
-			if (result == NULL){ /* last entry */ 
-				closedir(dir);
-				break;
-			}
+			if (result == NULL) break;
 
 			/* concatenate dir and file name to open it */
-			snprintf(config_file,PATH_MAX, "%s/%s",
-				 dirname,entry.d_name);
+			int len = snprintf(config_file, sizeof(config_file),
+			    "%s/%s", dirname, entry.d_name);
+			if (len < 0 || (size_t)len >= sizeof(config_file)) {
+				fprintf(stderr, "devmand: configuration path too long\n");
+				exit(1);
+			}
 			status = stat(config_file, &stats);
 			if (status == -1){ 
 				error = errno;
 				dbg("Parse configuration Failed to stat file "
 				    "'%s': %s (skipping)\n", config_file,
 				    strerror(error));
+				continue;
 			}
 			if (S_ISREG(stats.st_mode)){
 				dbg("Parsing file %s",config_file);
 				yyin = fopen(config_file, "r");
 
 				if (yyin == NULL) {
-					dbg("Can not open config file:" 
-				 	       " %d.\n", errno);
+					perror(config_file);
+					exit(1);
 				}
-				yyparse();
-				dbg("Done.");
-				fclose(yyin);
+				yyrestart(yyin);
+				int failed = yyparse() != 0 || ferror(yyin);
+				if (fclose(yyin) != 0 || failed) {
+					fprintf(stderr, "devmand: invalid configuration %s\n",
+					    config_file);
+					exit(1);
+				}
 			}
+		}
+		if (closedir(dir) != 0 || status != 0) {
+			fprintf(stderr, "devmand: cannot read %s\n", dirname);
+			exit(1);
 		}
 	}
 	dbg("Parsing configuration directories done... ");
@@ -429,8 +440,11 @@ void create_pid_file()
 		exit(1);
 	} else {
 		fd = fopen("/var/run/devmand.pid","w");
-		fprintf(fd, "%d", getpid());
-		fclose(fd);
+		if (fd == NULL || fprintf(fd, "%d", getpid()) < 0 ||
+		    fclose(fd) != 0) {
+			perror("/var/run/devmand.pid");
+			exit(1);
+		}
 	}
 }
 
@@ -495,9 +509,8 @@ int main(int argc, char *argv[])
 		exit(0);
 	}
 
-	create_pid_file();
-
 	parse_config();
+	create_pid_file();
 	LIST_FOREACH(driver, &drivers, list) {
 		if (driver->upscript) {
 			run_cleanscript(driver);
@@ -939,4 +952,3 @@ static void display_usage(const char *name)
 	       " [{-d|--config-dir} CONFIG_DIR] [-v|--verbose]" 
 	       " [[x||--check-config]\n", name);
 }
-

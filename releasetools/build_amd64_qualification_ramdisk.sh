@@ -129,15 +129,16 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
     if [ -n "$startup_rc" ]; then
         # The first MEMORY link still contains only the small recovery MFS.
         # Copy its loadable segments before the outer login image is linked.
-        services="rs vm pm sched vfs ds tty memory mib pfs"
+        services="rs vm pm sched vfs ds tty memory mib pfs readclock.drv"
         for name in $services; do
             src=$name
             if [ "$name" = vm ]; then src=vm-boot; fi
             "${OBJCOPY:-objcopy}" -S "$mfs_dir/$src.elf" "$name.elf"
         done
         cp "$root/etc/system.conf" .
-        cp "$root/minix/commands/devmand/devmand.cfg" .
-        config_files="system.conf devmand.cfg"
+        cp "$root/etc/devmand/"usb_hub.cfg "$root/etc/devmand/"usb_storage.cfg .
+        cp "$root/etc/devmand/scripts/block" "$root/etc/devmand/scripts/singlechar" .
+        config_files="system.conf usb_hub.cfg usb_storage.cfg block singlechar"
     fi
     set -- imgrd.mfs mfs.elf marker
     if [ -n "$userland" ]; then
@@ -175,7 +176,7 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
                 printf "%s\n" "/dev/imgrd on / type mfs (rw)" > mtab
                 extras="$extras rc.d_DISKS fstab mtab $config_files"
                 for name in $services; do extras="$extras $name.elf"; done
-                blocks=$((blocks+1)) # /etc/devmand
+                blocks=$((blocks+2)) # /etc/devmand and scripts
             fi
             set -- "$@" $extras
             blocks=$((blocks+5))
@@ -325,7 +326,12 @@ PROTO
                      print
                      print "  system.conf ---644 0 0 system.conf"
                      print "  devmand d--755 0 0"
-                     print "   devmand.cfg ---644 0 0 devmand.cfg"
+                     print "   usb_hub.cfg ---644 0 0 usb_hub.cfg"
+                     print "   usb_storage.cfg ---644 0 0 usb_storage.cfg"
+                     print "   scripts d--755 0 0"
+                     print "    block ---755 0 0 block"
+                     print "    singlechar ---755 0 0 singlechar"
+                     print "   $"
                      print "  $"
                      next
                  }
@@ -344,7 +350,9 @@ PROTO
     test "$(od -An -v -tx1 -j 1052 -N 2 imgrd.mfs | tr -d ' \n')" = 0010
     grep -Eq 'Inode[[:space:]]+2: service$' layout.txt
     grep -Eq 'Inode[[:space:]]+3: mfs$' layout.txt
-    grep -Eq 'Inode[[:space:]]+4: marker$' layout.txt
+    marker_inode=4
+    for name in $services; do marker_inode=$((marker_inode+1)); done
+    grep -Eq "Inode[[:space:]]+$marker_inode: marker$" layout.txt
     "$work/check-mfs" "$@"
     if [ -n "$userland" ]; then
         mv sh.elf saved-sh
@@ -374,9 +382,10 @@ PROTO
                 mv "saved-$table" "$table"
             done
             echo "PASS: root mount record substitutions rejected"
-            # The expanded inventory places the actual block device at inode 22.
-            # Corrupt only its minor number in this disposable image, then restore.
-            printf "\000" | dd of=imgrd.mfs bs=1 seek=17752 conv=notrunc 2>/dev/null
+            # The imgrd device follows marker by eight inodes. Corrupt
+            # only its minor number in this disposable image, then restore.
+            dev_offset=$((16384 + (marker_inode+7)*64 + 24))
+            printf "\000" | dd of=imgrd.mfs bs=1 seek="$dev_offset" conv=notrunc 2>/dev/null
             if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
             grep -Fq "device identity" mismatch
             cp repeat.mfs imgrd.mfs

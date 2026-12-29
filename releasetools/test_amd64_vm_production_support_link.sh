@@ -1232,6 +1232,25 @@ C
         # The login image is only used with the real INIT and TTY. Retain
         # both earlier fixture gates and the ordinary twelve-service check.
         if [ -n "${X86_LOGIN_HASH_FILE:-}" ]; then
+            if [ "${X86_STARTUP_UTILITIES:-no}" = yes ]; then
+                rtc=minix/drivers/clock/readclock
+                test "$(query "$rtc" -V '${SRCS}')" = "readclock.c forward.c forward.h arch_readclock.c"
+                mkdir "$work/rtc"
+                for unit in readclock forward arch/i386/arch_readclock; do
+                    obj="$work/rtc/${unit##*/}.o"
+                    compile -D_FORTIFY_SOURCE=2 -I"$rtc" -iquote minix/include/arch/i386/include \
+                        -c "$rtc/$unit.c" -o "$obj"
+                    check_object "$obj"
+                done
+                "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+                    -z max-page-size=4096 -z common-page-size=4096 \
+                    "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+                    "$work/csu/crtbegin.o" "$work/rtc/"*.o --start-group \
+                    "$work/libsys.a" "$work/libtimers.a" "$work/libminc-partial.a" \
+                    --end-group "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/readclock.drv.elf"
+                "$nmtool" -u -P "$work/readclock.drv.elf" > "$work/rtc.undefined"
+                awk '$2=="U"{exit 1}' "$work/rtc.undefined"
+            fi
             before=$(page_count "$work/memory-preflight.out")
             mv "$work/memory" "$work/shell-memory"
             directory=minix/drivers/storage/memory

@@ -113,7 +113,7 @@ static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra,
     enum { dev_insertion=12, insertion=18, sbin_insertion=21, usr_insertion=26, rc_insertion=37, metadata_insertion=44 };
     const unsigned extra=8+ps_extra+root_extra+tools_extra+3*boot_extra;
     const unsigned extended=sbin_extra==5;
-    const unsigned metadata_extra=2*boot_extra+3*extended;
+    const unsigned metadata_extra=2*boot_extra+7*extended;
     const unsigned full_usr=3+2*tools_extra;
     unsigned old_count=sizeof login_tree/sizeof *login_tree;
     if (tools_extra>1 || (tools_extra && !root_extra) ||
@@ -163,16 +163,24 @@ static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra,
         if (extended) {
             const struct item conf=CFG(parent,"system.conf",arg+2);
             const struct item dir=DIR(parent,"devmand");
-            const struct item cfg=CFG(dst+3,"devmand.cfg",arg+3);
+            const struct item hub=CFG(dst+3,"usb_hub.cfg",arg+3);
+            const struct item storage=CFG(dst+3,"usb_storage.cfg",arg+4);
+            const struct item scripts=DIR(dst+3,"scripts");
+            const struct item blk=BIN(dst+6,"block",arg+5);
+            const struct item chr=BIN(dst+6,"singlechar",arg+6);
             startup_tree[dst+2]=conf;
             startup_tree[dst+3]=dir;
-            startup_tree[dst+4]=cfg;
+            startup_tree[dst+4]=hub;
+            startup_tree[dst+5]=storage;
+            startup_tree[dst+6]=scripts;
+            startup_tree[dst+7]=blk;
+            startup_tree[dst+8]=chr;
         }
     }
     unsigned count=old_count+extra+usr_extra+sbin_extra+rc_extra+root_extra+metadata_extra-1;
     if (extended) {
         static const char *const services[]={
-            "rs","vm","pm","sched","vfs","ds","tty","memory","mib","pfs"
+            "rs","vm","pm","sched","vfs","ds","tty","memory","mib","pfs","readclock.drv"
         };
         const unsigned nsvc=sizeof services/sizeof *services;
         if (count+nsvc>=sizeof startup_tree/sizeof *startup_tree)
@@ -184,7 +192,7 @@ static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra,
             startup_tree[n+nsvc]=item;
         }
         for (unsigned n=0;n<nsvc;n++) {
-            const struct item item=BIN(2,services[n],57+n);
+            const struct item item=BIN(2,services[n],60+n);
             startup_tree[4+n]=item;
         }
         count+=nsvc;
@@ -203,12 +211,12 @@ static void entry(const unsigned char *p,unsigned n,const char *name)
 }
 int main(int argc,char **argv)
 {
-    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43 && argc!=46 && argc!=54 && argc!=67) fail("expected image, mfs, marker and optional userland inputs");
+    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43 && argc!=46 && argc!=54 && argc!=71) fail("expected image, mfs, marker and optional userland inputs");
     const struct item *tree=argc==28 ? login_tree : shell_tree;
     unsigned count=argc==4 ? 6 : (argc==28 ? sizeof login_tree : sizeof shell_tree)/sizeof *tree-1;
-    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43 || argc==46 || argc==54 || argc==67) {
+    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43 || argc==46 || argc==54 || argc==71) {
         tree=startup_tree;
-        count=startup_tree_init(argc>=46 ? 5 : argc>=39 ? 3 : 0, argc==67 ? 5 : argc==54 ? 4 : argc>=40 ? 1 : 0,
+        count=startup_tree_init(argc>=46 ? 5 : argc>=39 ? 3 : 0, argc==71 ? 5 : argc==54 ? 4 : argc>=40 ? 1 : 0,
             argc>=41 ? 1 : 0, argc>=42 ? 1 : 0, argc>=43 ? 1 : 0, argc>=46 ? 1 : 0, argc>=54 ? 1 : 0);
     }
     limit=argc==4 ? 32 : argc>=39 ? 128 : 64;

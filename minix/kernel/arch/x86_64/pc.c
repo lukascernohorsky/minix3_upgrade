@@ -29,20 +29,52 @@ write_port(unsigned short port, unsigned char byte)
     __asm__ volatile ("outb %0,%1" :: "a"(byte), "Nd"(port));
 }
 
-/* Native PC bootstrap supports only the serial TTY byte I/O path.
- * The ordinary kernel-call mask and narrower configured privileges still
- * apply; no arbitrary port or wider I/O operation. */
+/* An RTC driver needs a specific RS assignment. Keep the index per
+ * transaction and select it immediately before the data byte, so another
+ * service cannot inherit the selection or access unrelated CMOS bytes. */
+static int
+rtc_byte(struct proc *caller, message *m, int port, int request)
+{
+    static endpoint_t owner=NONE;
+    static int index_reg=-1;
+    struct priv *sp=priv(caller);
+    if (caller->p_nr<NR_BOOT_MODULES || !(sp->s_flags&CHECK_IO_PORT) ||
+        sp->s_nr_io_range!=1 || sp->s_io_tab[0].ior_base!=0x70 ||
+        sp->s_io_tab[0].ior_limit!=0x71) return EPERM;
+    if (port==0x70 && request==DIO_OUTPUT_BYTE) {
+        owner=NONE;
+        switch (m->m_lsys_krn_sys_devio.value) {
+        case 0: case 2: case 4: case 7: case 8: case 9:
+        case 10: case 11: case 13: case 14:
+            index_reg=m->m_lsys_krn_sys_devio.value;
+            owner=caller->p_endpoint;
+            return OK;
+        default: return EPERM;
+        }
+    }
+    if (port!=0x71 || owner!=caller->p_endpoint) return EPERM;
+    owner=NONE;
+    if (request==DIO_OUTPUT_BYTE &&
+        (index_reg>=13 || m->m_lsys_krn_sys_devio.value>255)) return EPERM;
+    write_port(0x70,(unsigned char)index_reg);
+    if (request==DIO_INPUT_BYTE)
+        m->m_krn_lsys_sys_devio.value=read_port(0x71);
+    else write_port(0x71,(unsigned char)m->m_lsys_krn_sys_devio.value);
+    return OK;
+}
+
 int
 do_devio(struct proc *caller, message *m)
 {
     static const int uart[]={0x3f8,0x2f8,0x3e8,0x2e8};
-    if (caller!=proc_addr(TTY_PROC_NR) || !amd64_boot_copy_ready(caller) ||
+    if (!caller || !amd64_boot_copy_ready(caller) ||
         !priv(caller) || priv(caller)->s_proc_nr!=caller->p_nr ||
         !(priv(caller)->s_flags&SYS_PROC))
         return EPERM;
     int port=m->m_lsys_krn_sys_devio.port;
     int request=m->m_lsys_krn_sys_devio.request;
     if (request!=DIO_INPUT_BYTE && request!=DIO_OUTPUT_BYTE) return EINVAL;
+    if (caller!=proc_addr(TTY_PROC_NR)) return rtc_byte(caller,m,port,request);
     unsigned line;
     for (line=0;line<__arraycount(uart);line++)
         if (port>=uart[line] && port<uart[line]+8) break;

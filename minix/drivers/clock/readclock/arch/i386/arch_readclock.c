@@ -25,7 +25,11 @@
 #include <minix/sysutil.h>
 #include <minix/com.h>
 #include <minix/log.h>
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+#include "cmos.h"
+#else
 #include <machine/cmos.h>
+#endif
 
 #include "readclock.h"
 
@@ -77,6 +81,10 @@ arch_setup(struct rtc *r)
 static int
 arch_init(void)
 {
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	/* No BIOS identity mapping on native EFI. Probe the RTC itself. */
+	unsigned char mach_id = 0xff, cmos_state;
+#else
 	int s;
 	unsigned char mach_id, cmos_state;
 
@@ -86,6 +94,7 @@ arch_init(void)
 		return -1;
 	}
 
+#endif
 	if (mach_id == 0xff) {
 		int a = read_register(RTC_REG_A);
 		int b = read_register(RTC_REG_B);

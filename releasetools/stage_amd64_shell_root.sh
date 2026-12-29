@@ -72,7 +72,10 @@ check_elf()
                 dd if="$file" bs=1 skip=48 count=12 2>/dev/null
                 offset=64; size=$((size-64))
             fi
-            dd if="$file" bs=1 skip="$offset" count="$size" 2>/dev/null
+            tail -c "+$((offset+1))" "$file" > "$work/$prefix.tail"
+            head -c "$size" "$work/$prefix.tail" > "$work/$prefix.range"
+            [ "$(wc -c < "$work/$prefix.range")" -eq "$size" ] || exit 1
+            cat "$work/$prefix.range"
         done < "$work/$prefix.loads"
     ) > "$work/$prefix.mapped"
 }

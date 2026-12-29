@@ -15,6 +15,9 @@ test -n "$start" && test -n "$end" && test -n "$base" || exit 1
 test "$((end-start))" -eq "$(wc -c < "$2")"
 test "$((start))" -ge "$((base))"
 "${OBJCOPY:-objcopy}" --dump-section ".data=$work/data" "$1" "$work/copy"
-dd if="$work/data" of="$work/embedded" bs=1 skip="$((start-base))" count="$((end-start))" 2>/dev/null
+# Avoid one system call per byte of an entire multi-megabyte root.
+# cmp against the size-checked image also catches short input.
+tail -c "+$((start-base+1))" "$work/data" > "$work/suffix"
+head -c "$((end-start))" "$work/suffix" > "$work/embedded"
 cmp "$work/embedded" "$2"
 echo 'PASS: embedded memory.elf ramdisk matches checked MFS'

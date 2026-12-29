@@ -1632,9 +1632,12 @@ boot_service_request_allowed(struct proc *p, const message *m)
         return OK;
     }
     case SYS_DEVIO:
-        /* The native provider itself validates exact UART byte I/O and
-         * ownership before accessing the hardware. Common mask stays. */
-        return p==proc_addr(TTY_PROC_NR) ? OK : EPERM;
+        /* do_devio also checks ownership, range, direction and width. */
+        return p==proc_addr(TTY_PROC_NR) ||
+            (p->p_nr>=NR_BOOT_MODULES && priv(p) &&
+             (priv(p)->s_flags&(SYS_PROC|CHECK_IO_PORT))==(SYS_PROC|CHECK_IO_PORT) &&
+             priv(p)->s_nr_io_range==1 && priv(p)->s_io_tab[0].ior_base==0x70 &&
+             priv(p)->s_io_tab[0].ior_limit==0x71) ? OK : EPERM;
     case SYS_IRQCTL:
         return boot_tty_irq_allowed(p,m);
     case SYS_GETINFO:

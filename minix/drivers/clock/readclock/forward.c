@@ -7,7 +7,6 @@
  */
 
 #include <minix/syslib.h>
-#include <minix/drvlib.h>
 #include <minix/sysutil.h>
 #include <minix/log.h>
 #include <minix/rs.h>

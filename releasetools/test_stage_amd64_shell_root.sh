@@ -45,14 +45,14 @@ for profile in 56 120; do
         test -s "$dest/install/$name.elf"
         cmp "$input/$name.elf" "$dest/$name.elf"
     done
-    test "$(find "$dest/install" -type f | wc -l | tr -d ' ')" -eq 33
+    test "$(find "$dest/install" -type f | wc -l | tr -d ' ')" -eq 34
     if sh "$stage" "$dest" > "$work/failure.log" 2>&1; then exit 1; fi
     test -s "$dest/install/sh.elf"
     test ! -e "$dest/.install.lock"
     wrong=$work/wrong-$profile
     copy_profile "$input" "$wrong"
     expect_fail "$wrong" env X86_IPC_PAYLOAD=$other sh "$stage"
-    printf 'PASS: actual IPC%s 32 executable inputs atomically staged; opposite requested profile rejected\n' "$profile"
+    printf 'PASS: actual IPC%s 33 executable inputs atomically staged; opposite requested profile rejected\n' "$profile"
 done
 # Fail a real objcopy invocation only after one ordinary file was stripped.
 # The private test output must disappear, while source files remain identical.

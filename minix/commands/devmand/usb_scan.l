@@ -24,8 +24,8 @@ SPACE           [\032]
 usb_driver         { ECHO; return USB_DRIVER;}
 devprefix          { ECHO; return DEV_PREFIX;}
 devtype            { ECHO; return DEV_TYPE;}
-char               { ECHO; return BLOCK_DEV;}
-block              { ECHO; return CHAR_DEV;}
+char               { ECHO; return CHAR_DEV;}
+block              { ECHO; return BLOCK_DEV;}
 binary             { ECHO; return BINARY;}
 bInterfaceClass    { ECHO; return INTERFACE_CLASS;}
 bInterfaceSubClass { ECHO; return INTERFACE_SUB_CLASS;}
