@@ -13,8 +13,8 @@
 
 /* Number of handled peripherals (USB devices) */
 #define MAX_PERIPHS			(1)
-/* Number of handled disks per driver */
-#define MAX_DRIVES			(4)
+/* Only LUN zero is ever encoded in the BOT command wrapper. */
+#define MAX_DRIVES			(1)
 /* 4 partitions per disk */
 #define PART_PER_DISK			(4)
 /* 4 sub partitions per partition */
@@ -29,6 +29,7 @@
 typedef struct mass_storage_drive {
 
 	struct device disk;			/* disk device */
+	uint64_t media_bytes; /* immutable READ CAPACITY size, not DIOCSETP */
 	struct device part[PART_PER_DISK];	/* partition devices */
 	struct device subpart[SUBPART_PER_DISK];/* sub-partition devices */
 	unsigned long open_ct;			/* opening counter */
@@ -41,6 +42,7 @@ typedef struct mass_storage_periph {
 
 	mass_storage_drive drives[MAX_DRIVES];	/* Possible drive info */
 	struct ddekit_usb_dev * dev;		/* DDEKit device handler */
+	uint64_t generation; /* attachment epoch, never reused */
 	unsigned int interfaces;		/* Interfaces bitmap */
 	urb_ep_config ep_in;			/* Bulk IN endpoint */
 	urb_ep_config ep_out;			/* Bulk OUT endpoint */

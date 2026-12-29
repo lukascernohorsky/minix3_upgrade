@@ -8,7 +8,7 @@ expect()
 {
     rc=$1; shift
     actual=0
-    sh "$qa" "$@" > "$work/log" 2>&1 || actual=$?
+    "${MINIX_QA_SHELL:-sh}" "$qa" "$@" > "$work/log" 2>&1 || actual=$?
     if test "$actual" -ne "$rc"; then cat "$work/log"; exit 1; fi
 }
 expect 3 record NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN
@@ -99,3 +99,36 @@ test -f "$work/od-injected"
 echo 'PASS: real MBR inspector failure rejected after valid output'
 expect 2 artifact "$work/minix_x86_usb.img" "$manifest"
 echo 'PASS: operator record permits incomplete/failure states, rejects false prerequisites and malformed BIOS media'
+# Enumerate all ordinary operator record statuses. Independent expected
+# state rules: no passing runtime observation without login; modifier
+# and replug observations depend on a working external keyboard.
+count=0
+for login in PASS FAIL NOT_RUN; do
+for keyboard in PASS FAIL NOT_RUN; do
+for modifiers in PASS FAIL NOT_RUN; do
+for mouse in PASS FAIL NOT_RUN; do
+for replug in PASS FAIL NOT_RUN; do
+for builtin in PASS FAIL NOT_RUN; do
+    tuple="$login $keyboard $modifiers $mouse $replug $builtin"
+    rest="$keyboard $modifiers $mouse $replug $builtin"
+    case "$tuple" in *FAIL*) expected=1;; *NOT_RUN*) expected=3;; *) expected=0;; esac
+    case "$rest" in *PASS*) test "$login" = PASS || expected=2;; esac
+    if test "$keyboard" != PASS; then
+        case "$modifiers $replug" in *PASS*) expected=2;; esac
+    fi
+    expect "$expected" record-hid $tuple
+    count=$((count+1))
+done
+done
+done
+done
+done
+done
+test "$count" -eq 729
+expect 2 record-hid PASS
+expect 2 record-hid PASS PASS PASS PASS PASS PASS PASS
+expect 2 record-hid PASS pass PASS PASS PASS PASS
+expect 0 record-hid PASS PASS PASS PASS PASS PASS
+grep -Fq 'does not test hardware' "$work/log"
+grep -Fq 'not installation qualification' "$work/log"
+echo "PASS: $count runtime HID operator status combinations and argument/label controls"

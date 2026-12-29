@@ -476,6 +476,53 @@ enum usb2_result usb2_hid_decode_boot_keyboard(const uint8_t *, size_t,
 enum usb2_result usb2_hid_decode_boot_mouse(const uint8_t *, size_t,
 	struct usb2_hid_boot_mouse *);
 
+/* CPU-only boot-class transport profile for a selected descriptor span.
+ * Validate single-transaction interrupt endpoints at the supplied speed.
+ * Periods are requested cadence in 125-us units, not scheduled bus time.
+ * Setup fields describe class requests only; no control transfer, device
+ * configuration, DMA, interrupt polling, or input event is performed.
+ * SET_IDLE is the explicit keyboard policy of zero duration/report ID zero;
+ * SET_REPORT is a one-byte keyboard output request via the control pipe.
+ * An optional interrupt OUT endpoint is described separately, not selected.
+ */
+#define USB2_HID_BOOT_SETUP_SIZE 8U
+#define USB2_HID_BOOT_LED_MASK 0x1fU
+struct usb2_hid_boot_profile {
+    enum usb2_speed speed;
+    struct usb2_hid_boot_candidate candidate;
+    struct usb2_endpoint_descriptor output;
+    uint32_t input_period_uframes, output_period_uframes;
+    uint16_t report_descriptor_length;
+    uint8_t input_report_length, output_present;
+    uint8_t keyboard_requests;
+    uint8_t set_protocol[USB2_HID_BOOT_SETUP_SIZE];
+    uint8_t set_idle[USB2_HID_BOOT_SETUP_SIZE];
+    uint8_t set_report[USB2_HID_BOOT_SETUP_SIZE];
+};
+enum usb2_result usb2_hid_boot_profile(const uint8_t *, size_t,
+    unsigned, unsigned, enum usb2_speed, struct usb2_hid_boot_profile *);
+/* Raw standard HID boot keyboard LED bitmap: bits 0..4 Num, Caps,
+ * Scroll, Compose and Kana. Reject reserved bits rather than guessing.
+ * This is a report byte, not native input-driver LED-state mapping. */
+enum usb2_result usb2_hid_boot_led_report(unsigned, uint8_t *);
+
+/* Stateful mouse button continuity. Relative displacement belongs to
+ * this report alone and is never accumulated across a missing report.
+ * First valid report after reset or failure is a baseline-only snapshot,
+ * with no inferred button additions/removals. No events are delivered.
+ */
+struct usb2_hid_boot_mouse_tracker {
+    uint8_t synchronized, buttons;
+};
+struct usb2_hid_boot_mouse_update {
+    struct usb2_hid_boot_mouse_metadata current;
+    uint8_t baseline_only, buttons_added, buttons_removed;
+};
+void usb2_hid_boot_mouse_tracker_reset(struct usb2_hid_boot_mouse_tracker *);
+enum usb2_result usb2_hid_boot_mouse_tracker_update(
+    struct usb2_hid_boot_mouse_tracker *, const uint8_t *, size_t,
+    struct usb2_hid_boot_mouse_update *);
+
 /* Narrow SCSI transparent Bulk-Only Transport metadata. Inputs are
  * stable CPU-owned bytes, not live controller buffers. The candidate
  * cannot authorize a transfer, device registration or storage access.

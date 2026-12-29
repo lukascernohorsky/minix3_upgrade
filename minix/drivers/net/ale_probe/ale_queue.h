@@ -150,6 +150,11 @@ int ale_rx_page_cursor_advance(struct ale_rx_page_cursor *, uint32_t,
     struct ale_rx_record_plan *);
 
 int ale_rx_pair_init(struct ale_rx_page_pair *);
+int ale_rx_pair_valid(const struct ale_rx_page_pair *);
+/* Discard is 0 for ordinary frame geometry, 1 for a separately qualified
+ * dropped status record (may be shorter than 64 bytes; copy length zero). */
+int ale_rx_pair_advance_qualified(struct ale_rx_page_pair *, uint32_t, int,
+    struct ale_rx_pair_step *);
 int ale_rx_pair_advance(struct ale_rx_page_pair *, uint32_t,
     struct ale_rx_pair_step *);
 int ale_rx_pair_select_next(struct ale_rx_page_pair *);

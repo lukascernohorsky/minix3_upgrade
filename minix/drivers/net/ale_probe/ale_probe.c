@@ -8,6 +8,7 @@
 #include <signal.h>
 #include "ale_probe.h"
 #include "ale_queue.h"
+#include "ale_tx_wire.h"
 
 #define PCI_INTX_DISABLE 0x0400U
 #define PCI_CAP_POWER 0x01U
@@ -144,17 +145,18 @@ cleanup(void)
 
     if (command_changed) {
         cmd = pci_attr_r16(devind, PCI_CR);
-        if (cmd == 0xffff) {
-            command_changed = 0;
-            return EIO;
-        }
+        if (cmd == 0xffff)
+            return EIO; /* retain pending cleanup for a possible retry */
         cmd &= ~(PCI_CR_MAST_EN | PCI_CR_MEM_EN);
         cmd |= PCI_INTX_DISABLE | (original_command & PCI_CR_MEM_EN);
         pci_attr_w16(devind, PCI_CR, cmd);
         cmd = pci_attr_r16(devind, PCI_CR);
-        if ((cmd & (PCI_CR_MAST_EN | PCI_INTX_DISABLE)) != PCI_INTX_DISABLE)
+        if (cmd == 0xffff ||
+            (cmd & (PCI_CR_MAST_EN | PCI_CR_MEM_EN | PCI_INTX_DISABLE)) !=
+            (PCI_INTX_DISABLE | (original_command & PCI_CR_MEM_EN)))
             error = EIO;
-        command_changed = 0;
+        else
+            command_changed = 0;
     }
     return error;
 }
@@ -324,6 +326,8 @@ probe_init(int UNUSED(type), sef_init_info_t *UNUSED(info))
         queue_plan.tx_ring_bytes, queue_plan.tx_max_segments,
         queue_plan.rx_pages, queue_plan.rx_page_bytes,
         queue_plan.rx_backing_bytes, queue_plan.rx_max_record_bytes);
+    printf("ale_probe: CPU TX wire admission cap=%u (hardware publication unavailable)\n",
+        queue_plan.tx_entries - ALE_TX_WIRE_GUARD);
     printf("ale_probe: controller quiescent; DMA and Ethernet unavailable in this stage\n");
     return OK;
 }
@@ -332,8 +336,10 @@ static void
 probe_signal(int signo)
 {
     if (signo == SIGTERM) {
-        cleanup();
-        exit(0);
+        int error = cleanup();
+        if (error != OK)
+            printf("ale_probe: cleanup could not be verified (%d)\n", error);
+        exit(error != OK);
     }
 }
 

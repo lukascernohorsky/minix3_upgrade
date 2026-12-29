@@ -166,13 +166,15 @@ jobs:
           sh releasetools/test_pci_dma_fence.sh
           sh releasetools/test_vm_dma_lease.sh
           sh releasetools/test_at_dma_prdt.sh
+          ATA_TASKFILE_UBSAN=1 sh releasetools/test_ata_taskfile.sh
           # One authoritative offline preflight is also used by local Eee QA.
           # It includes normal and UBSan fixtures, report and object checks,
           # raw artifact verification and operator record validation.
           sh releasetools/test_offline_driver_diagnostics.sh
+          sh releasetools/test_verify_minix_installed_sata.sh
           sh releasetools/test_freebsd_release_check.sh
           sh releasetools/test_host_toolchain_sources.sh
-          ALE_UBSAN=1 sh releasetools/test_ale_probe.sh
+          ALE_UBSAN=1 ALE_TARGET_COMPILE=1 sh releasetools/test_ale_probe.sh
           sh releasetools/test_nvme_identity.sh
           NVME_IDENTITY_UBSAN=1 sh releasetools/test_nvme_identity.sh
           sh releasetools/test_trace_format.sh
@@ -209,6 +211,7 @@ jobs:
             if [[ -f "$probe" ]]; then python3 "$probe"; fi
           done
           sh releasetools/test_usb_storage_limits.sh
+          USB_STORAGE_UBSAN=1 USB_STORAGE_TARGET_COMPILE=1 sh releasetools/test_usb_storage_limits.sh
           sh releasetools/test_xhci_ring.sh
           python3 releasetools/test_apic_idt_layout.py
           python3 releasetools/test_ramdisk_acpi_start.py
@@ -242,12 +245,22 @@ jobs:
             git status --short
             gcc --version
             sudo apt-get update
-            sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils gnu-efi ovmf xorriso
+            sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev libcrypt-dev openssl python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils gnu-efi ovmf xorriso
             test -s /usr/share/OVMF/OVMF_CODE_4M.fd
             test -s /usr/share/OVMF/OVMF_VARS_4M.fd
             qemu-system-x86_64 --version
             dpkg-query -W ovmf gnu-efi
           } 2>&1 | tee "$RUNNER_TEMP/minix-results/00-host.log"
+      - name: Check system startup script syntax
+        shell: bash
+        run: |
+          for src in rc rc.subr rc.conf rc.minix defaults/rc.conf rc.d/minixrc; do
+            sh -n "etc/$src"
+          done
+      - name: Exercise bozohttpd HTTP and TLS on isolated host fixtures
+        shell: bash
+        run: |
+          sh releasetools/test_bozohttpd_host.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/00-bozohttpd-host.log"
       - name: Verify native EFI Multiboot CPU handoff
         shell: bash
         run: |
@@ -421,6 +434,17 @@ jobs:
             reuse+=(-V CONFIG_SMP=yes -V CONFIG_MAX_CPUS=8)
           fi
           /usr/bin/time -p sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no "${reuse[@]}" release 2>&1 | tee "$RUNNER_TEMP/minix-results/02-release.log"
+      - name: Verify staged MINIX HTTP executable and installed alias
+        if: steps.image-cache-check.outputs.reused != 'true'
+        shell: bash
+        run: |
+          dest=../obj.i386/destdir.i386
+          test -x "$dest/usr/libexec/bozohttpd"
+          test -x "$dest/usr/libexec/httpd"
+          cmp "$dest/usr/libexec/bozohttpd" "$dest/usr/libexec/httpd"
+          readelf -h "$dest/usr/libexec/bozohttpd" > "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
+          grep -q "Class:.*ELF32" "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
+          grep -q "Machine:.*Intel 80386" "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
       - name: Verify i386 interrupt masking in the linked kernel
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash
@@ -502,9 +526,11 @@ jobs:
         if: steps.plan.outputs.usb == 'true' || steps.plan.outputs.mbr == 'true' || steps.plan.outputs.gpt_r == 'true' || steps.plan.outputs.gpt_f == 'true'
         shell: bash
         run: |
-          bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso minix_x86_usb.img \
+          MINIX_TEST_INSTALLED_ESP="$PWD/minix_x86_usb_installed_esp.img" \
+            bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso minix_x86_usb.img \
             "${{ steps.build-config.outputs.path }}/bin" 2>&1 | tee "$RUNNER_TEMP/minix-results/usb-build.log"
           test -s minix_x86_usb.img
+          test "$(wc -c < minix_x86_usb_installed_esp.img)" -eq 67108864
 
       - name: Build experimental native BIOS USB installer
         if: steps.plan.outputs.bios_usb == 'true'
@@ -537,7 +563,10 @@ jobs:
             done
           fi
           images=(minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso)
-          if test -s minix_x86_usb.img; then images+=(minix_x86_usb.img); fi
+          if test -s minix_x86_usb.img; then
+            test "$(wc -c < minix_x86_usb_installed_esp.img)" -eq 67108864
+            images+=(minix_x86_usb.img minix_x86_usb_installed_esp.img)
+          fi
           if [[ "${{ steps.plan.outputs.bios_usb }}" == true ]]; then
             test -s minix_x86_usb_bios.img
             images+=(minix_x86_usb_bios.img)
@@ -829,6 +858,13 @@ jobs:
           python3 releasetools/test_minix_uefi.py --install-to "$work/sata.img" --usb-install \
             minix_x86_usb.img /usr/share/OVMF/OVMF_CODE_4M.fd "$work/usb-vars.fd" "$out/usb-install"
 
+      - name: Verify installed SATA layout, MFS and exact USB-embedded installed ESP
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/minix-results"
+          sh releasetools/verify_minix_installed_sata.sh "$RUNNER_TEMP/minix-sata/sata.img" minix_x86_usb_installed_esp.img > "$out/usb-installed-layout.log" 2>&1 || { cat "$out/usb-installed-layout.log"; exit 1; }
+          cat "$out/usb-installed-layout.log"
+
       - name: Pack the clean installed SATA snapshot
         shell: bash
         run: |
@@ -877,7 +913,7 @@ jobs:
           work="$RUNNER_TEMP/minix-sata"
           rc=0
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/sata-vars.fd"
-          python3 releasetools/test_minix_uefi.py --installed --ahci "$work/sata.img" \
+          python3 releasetools/test_minix_uefi.py --installed --ahci --httpd-check "$work/sata.img" \
             /usr/share/OVMF/OVMF_CODE_4M.fd "$work/sata-vars.fd" "$out/usb-installed-ahci" || rc=$?
           # Test newly built VM code, not the known-bad
           # installation artifact used by minix-compiler-runtime.yml.

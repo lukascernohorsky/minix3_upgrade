@@ -2,7 +2,7 @@
  * SCSI commands related implementation
  */
 
-#include <minix/blockdriver.h>				/* SECTOR_SIZE */
+#include "storage_limits.h"
 
 #include <assert.h>
 #include <string.h>					/* strncpy */
@@ -120,8 +120,9 @@ create_write_scsi_cmd(mass_storage_cbw * cbw, scsi_transfer * info)
 {
 	MASS_DEBUG_DUMP;
 
-	if (info == NULL || !info->length || info->length % SECTOR_SIZE ||
-	    info->length / SECTOR_SIZE > 65535)
+	if (info == NULL || !info->length || info->length % USB_STORAGE_SECTOR_SIZE ||
+	    info->length / USB_STORAGE_SECTOR_SIZE > 65535 ||
+	    info->length / USB_STORAGE_SECTOR_SIZE - 1U > UINT32_MAX - info->lba)
 		return EXIT_FAILURE;
 
 	cbw->dCBWDataTransferLength = info->length;
@@ -130,7 +131,7 @@ create_write_scsi_cmd(mass_storage_cbw * cbw, scsi_transfer * info)
 
 	SCSI_SET_WRITE_OP_CODE(cbw->CBWCB);
 	SCSI_SET_WRITE_LBA(cbw->CBWCB, info->lba);
-	SCSI_SET_WRITE_BLEN(cbw->CBWCB, info->length / SECTOR_SIZE);
+	SCSI_SET_WRITE_BLEN(cbw->CBWCB, info->length / USB_STORAGE_SECTOR_SIZE);
 
 	return EXIT_SUCCESS;
 }
@@ -144,8 +145,9 @@ create_read_scsi_cmd(mass_storage_cbw * cbw, scsi_transfer * info)
 {
 	MASS_DEBUG_DUMP;
 
-	if (info == NULL || !info->length || info->length % SECTOR_SIZE ||
-	    info->length / SECTOR_SIZE > 65535)
+	if (info == NULL || !info->length || info->length % USB_STORAGE_SECTOR_SIZE ||
+	    info->length / USB_STORAGE_SECTOR_SIZE > 65535 ||
+	    info->length / USB_STORAGE_SECTOR_SIZE - 1U > UINT32_MAX - info->lba)
 		return EXIT_FAILURE;
 
 	cbw->dCBWDataTransferLength = info->length;
@@ -154,7 +156,7 @@ create_read_scsi_cmd(mass_storage_cbw * cbw, scsi_transfer * info)
 
 	SCSI_SET_READ_OP_CODE(cbw->CBWCB);
 	SCSI_SET_READ_LBA(cbw->CBWCB, info->lba);
-	SCSI_SET_READ_BLEN(cbw->CBWCB, info->length / SECTOR_SIZE);
+	SCSI_SET_READ_BLEN(cbw->CBWCB, info->length / USB_STORAGE_SECTOR_SIZE);
 
 	return EXIT_SUCCESS;
 }
@@ -267,9 +269,15 @@ check_mode_sense_reply(uint8_t * scsi_reply, unsigned * cyl,
  *    check_csw                                                              *
  *===========================================================================*/
 int
-check_csw(mass_storage_csw * csw, unsigned int tag)
+check_csw(const mass_storage_csw * csw, unsigned int tag, int cmd,
+    uint32_t expected, uint32_t actual)
 {
+	uint32_t minimum;
+
 	MASS_DEBUG_DUMP;
+
+	if (csw == NULL)
+		return EXIT_FAILURE;
 
 	if (csw->dCSWTag != tag) {
 		MASS_MSG("CSW tag mismatch!");
@@ -283,6 +291,42 @@ check_csw(mass_storage_csw * csw, unsigned int tag)
 
 	if (CSW_STATUS_GOOD != csw->bCSWStatus) {
 		MASS_MSG("CSW status error (0x%02X)!", csw->bCSWStatus);
+		return EXIT_FAILURE;
+	}
+
+	/* BOT residue is bytes not processed, not necessarily bytes not
+	 * transported. Fixed block and capacity operations require every
+	 * byte; allocation-length replies may contain padding, but their
+	 * meaningful prefix must cover every field the current parser uses.
+	 * The transport still requires exact URB lengths in this driver. */
+	switch (cmd) {
+	case SCSI_TEST_UNIT_READY:
+		if (expected != 0) return EXIT_FAILURE;
+		minimum = 0; break;
+	case SCSI_READ_CAPACITY:
+		if (expected != SCSI_READ_CAPACITY_DATA_LEN) return EXIT_FAILURE;
+		minimum = expected; break;
+	case SCSI_READ:
+	case SCSI_WRITE:
+		if (!expected || expected % USB_STORAGE_SECTOR_SIZE ||
+		    expected / USB_STORAGE_SECTOR_SIZE > 65535) return EXIT_FAILURE;
+		minimum = expected; break;
+	case SCSI_INQUIRY:
+		if (expected != SCSI_INQUIRY_DATA_LEN) return EXIT_FAILURE;
+		minimum = 32; break; /* through product name */
+	case SCSI_REQUEST_SENSE:
+		if (expected != SCSI_REQUEST_SENSE_DATA_LEN) return EXIT_FAILURE;
+		minimum = 14; break; /* through ASC/ASCQ */
+	case SCSI_MODE_SENSE:
+		if (expected != SCSI_MODE_SENSE_FLEX_DATA_LEN) return EXIT_FAILURE;
+		minimum = expected; break; /* optional legacy geometry parser */
+	default:
+		return EXIT_FAILURE;
+	}
+	if (actual > expected || csw->dCSWDataResidue > expected ||
+	    expected - csw->dCSWDataResidue > actual ||
+	    expected - csw->dCSWDataResidue < minimum) {
+		MASS_MSG("CSW transfer length mismatch!");
 		return EXIT_FAILURE;
 	}
 

@@ -13,6 +13,7 @@
 
 #include "at_wini.h"
 #include "dma_prdt.h"
+#include "ata_taskfile.h"
 #include <limits.h>
 
 #include <minix/sysutil.h>
@@ -24,22 +25,17 @@
 
 /* Variables. */
 
-/* Common command block */
-struct command {
-  u8_t	precomp;	/* REG_PRECOMP, etc. */
-  u8_t	count;
-  u8_t	sector;
-  u8_t	cyl_lo;
-  u8_t	cyl_hi;
-  u8_t	ldh;
-  u8_t	command;
-
-  /* The following at for LBA48 */
-  u8_t	count_prev;
-  u8_t	sector_prev;
-  u8_t	cyl_lo_prev;
-  u8_t	cyl_hi_prev;
-};
+/* Keep the architecture-independent task-file encoding in sync with
+ * this service's existing ATA register constants. */
+_Static_assert(SECTOR_SIZE == ATA_TF_SECTOR_BYTES, "ATA logical sector size");
+_Static_assert(MAX_SECS == ATA_TF_MAX_SECTORS, "ATA command count");
+_Static_assert(LDH_DEFAULT == 0xa0 && LDH_DEV == 0x10 && LDH_LBA == 0x40,
+    "ATA device register");
+_Static_assert(CMD_READ == 0x20 && CMD_WRITE == 0x30 &&
+    CMD_READ_DMA == 0xc8 && CMD_WRITE_DMA == 0xca &&
+    CMD_READ_EXT == 0x24 && CMD_WRITE_EXT == 0x34 &&
+    CMD_READ_DMA_EXT == 0x25 && CMD_WRITE_DMA_EXT == 0x35,
+    "ATA read/write commands");
 
 /* Timeouts and max retries. */
 static int timeout_usecs = DEF_TIMEOUT_USECS;
@@ -558,10 +554,7 @@ static struct device *w_part(devminor_t device)
 #define id_byte(n)	(&tmp_buf[2 * (n)])
 #define id_word(n)	(((u16_t) id_byte(n)[0] <<  0) \
 			|((u16_t) id_byte(n)[1] <<  8))
-#define id_longword(n)	(((u32_t) id_byte(n)[0] <<  0) \
-			|((u32_t) id_byte(n)[1] <<  8) \
-			|((u32_t) id_byte(n)[2] << 16) \
-			|((u32_t) id_byte(n)[3] << 24))
+
 
 /*===========================================================================*
  *				check_dma				     *
@@ -686,8 +679,8 @@ static int w_identify(void)
   struct wini *wn = w_wn;
   struct command cmd;
   int s;
-  u16_t w;
-  unsigned long size;
+  struct ata_taskfile_geometry geometry;
+  u64_t size;
   int prev_wakeup;
   int r;
   enum identify_result id_result;
@@ -695,7 +688,7 @@ static int w_identify(void)
   /* IDENTIFY has no task-file parameters; do not program stack garbage. */
   memset(&cmd, 0, sizeof(cmd));
   /* Try to identify the device. */
-  cmd.ldh     = wn->ldhpref;
+  cmd.ldh     = wn->ldhpref & ~LDH_LBA;
   cmd.command = ATA_IDENTIFY;
 
   /* In testing mode, a drive will get ignored at the first timeout. */
@@ -713,51 +706,37 @@ static int w_identify(void)
 	if ((s=sys_insw(wn->base_cmd + REG_DATA, SELF, tmp_buf, SECTOR_SIZE)) != OK)
 		panic("Call to sys_insw() failed: %d", s);
 
-	/* This is an ATA device. */
-	wn->state |= SMART;
-
-	/* Preferred CHS translation mode. */
-	wn->cylinders = id_word(1);
-	wn->heads = id_word(3);
-	wn->sectors = id_word(6);
-	size = (u32_t) wn->cylinders * wn->heads * wn->sectors;
-
-	w= id_word(ID_CAPABILITIES);
-	if ((w & ID_CAP_LBA) && size > 512L*1024*2) {
-		/* Drive is LBA capable and is big enough to trust it to
-		 * not make a mess of it.
-		 */
-		wn->ldhpref |= LDH_LBA;
-		size = id_longword(60);
-
-		w= id_word(ID_CSS);
-		if (size < LBA48_CHECK_SIZE)
-		{
-			/* No need to check for LBA48 */
-		}
-		else if (w & ID_CSS_LBA48) {
-			/* Drive is LBA48 capable (and LBA48 is turned on). */
-			if (id_longword(102)) {
-				/* If no. of sectors doesn't fit in 32 bits,
-				 * trunacte to this. So it's LBA32 for now.
-				 * This can still address devices up to 2TB
-				 * though.
-				 */
-				size = ULONG_MAX;
-			} else {
-				/* Actual number of sectors fits in 32 bits. */
-				size = id_longword(100);
-			}
-			wn->lba48 = 1;
-		}
-
-		check_dma(wn);
+	/* This fixed-sector path must not attach native 4Kn media or
+	 * publish a truncated/inconsistent capacity. */
+	if (ata_taskfile_identify(tmp_buf, SECTOR_SIZE, &geometry) !=
+	    ATA_IDENTIFY_OK) {
+		printf("%s: unsupported ATA IDENTIFY geometry or logical sector size\n",
+		    w_name());
+		wakeup_ticks = prev_wakeup;
+		w_testing = 0;
+		return ERR;
 	}
+	wn->state &= ~ATAPI;
+	wn->state |= SMART;
+	wn->cylinders = geometry.cylinders;
+	wn->heads = geometry.heads;
+	wn->sectors = geometry.sectors_per_track;
+	wn->ldhpref = (wn->ldhpref & ~LDH_LBA) |
+	    (geometry.lba ? LDH_LBA : 0);
+	wn->lba48 = geometry.lba48;
+	wn->dma = 0;
+	size = geometry.sectors;
+	if (geometry.lba)
+		check_dma(wn);
   } else if (id_result != ID_ABSENT &&
 	(cmd.command = ATAPI_IDENTIFY, com_simple(&cmd) == OK &&
 	 w_identify_data() == ID_READY)) {
 	/* An ATAPI device. */
+	wn->state &= ~SMART;
 	wn->state |= ATAPI;
+	wn->ldhpref &= ~LDH_LBA;
+	wn->lba48 = 0;
+	wn->dma = 0;
 
 	/* Device information. */
 	if ((s=sys_insw(wn->base_cmd + REG_DATA, SELF, tmp_buf, 512)) != OK)
@@ -871,7 +850,9 @@ static int w_specify(void)
   	return(ERR);
   }
 
-  if (!(wn->state & ATAPI)) {
+  /* Legacy CHS initialization is not required for LBA devices and
+   * modern SATA SSDs may reject the obsolete geometry command. */
+  if (!(wn->state & ATAPI) && !(wn->ldhpref & LDH_LBA)) {
 	memset(&cmd, 0, sizeof(cmd));
 	/* Specify parameters: precompensation, number of heads and sectors. */
 	cmd.precomp = 0;
@@ -901,74 +882,23 @@ static int w_specify(void)
  *				do_transfer				     *
  *===========================================================================*/
 static int do_transfer(const struct wini *wn, unsigned int count,
-	unsigned int sector, unsigned int do_write, int do_dma)
+	u64_t sector, unsigned int do_write, int do_dma)
 {
-  	struct command cmd;
-	unsigned int sector_high;
-	unsigned secspcyl = wn->heads * wn->sectors;
-	int do_lba48;
+	struct ata_taskfile_geometry geometry = {
+	    .sectors = wn->part[0].dv_size / SECTOR_SIZE,
+	    .cylinders = wn->cylinders,
+	    .heads = wn->heads,
+	    .sectors_per_track = wn->sectors,
+	    .lba = (wn->ldhpref & LDH_LBA) != 0,
+	    .lba48 = wn->lba48 != 0
+	};
+	struct command cmd;
+	bool extended;
 
-	sector_high= 0;	/* For future extensions */
-
-	do_lba48= 0;
-	if (sector >= LBA48_CHECK_SIZE || sector_high != 0)
-	{
-		if (wn->lba48)
-			do_lba48= 1;
-		else if (sector > LBA_MAX_SIZE || sector_high != 0)
-		{
-			/* Strange sector count for LBA device */
-			return EIO;
-		}
-	}
-
-	cmd.precomp = 0;
-	cmd.count   = count;
-	if (do_dma)
-	{
-		cmd.command = do_write ? CMD_WRITE_DMA : CMD_READ_DMA;
-	}
-	else
-		cmd.command = do_write ? CMD_WRITE : CMD_READ;
-
-	if (do_lba48) {
-		if (do_dma)
-		{
-			cmd.command = (do_write ?
-				CMD_WRITE_DMA_EXT : CMD_READ_DMA_EXT);
-		}
-		else
-		{
-			cmd.command = (do_write ?
-				CMD_WRITE_EXT : CMD_READ_EXT);
-		}
-		cmd.count_prev= (count >> 8);
-		cmd.sector  = (sector >>  0) & 0xFF;
-		cmd.cyl_lo  = (sector >>  8) & 0xFF;
-		cmd.cyl_hi  = (sector >> 16) & 0xFF;
-		cmd.sector_prev= (sector >> 24) & 0xFF;
-		cmd.cyl_lo_prev= (sector_high) & 0xFF;
-		cmd.cyl_hi_prev= (sector_high >> 8) & 0xFF;
-		cmd.ldh     = wn->ldhpref;
-
-		return com_out_ext(&cmd);
-	} else if (wn->ldhpref & LDH_LBA) {
-		cmd.sector  = (sector >>  0) & 0xFF;
-		cmd.cyl_lo  = (sector >>  8) & 0xFF;
-		cmd.cyl_hi  = (sector >> 16) & 0xFF;
-		cmd.ldh     = wn->ldhpref | ((sector >> 24) & 0xF);
-	} else {
-  		int cylinder, head, sec;
-		cylinder = sector / secspcyl;
-		head = (sector % secspcyl) / wn->sectors;
-		sec = sector % wn->sectors;
-		cmd.sector  = sec + 1;
-		cmd.cyl_lo  = cylinder & BYTE;
-		cmd.cyl_hi  = (cylinder >> 8) & BYTE;
-		cmd.ldh     = wn->ldhpref | head;
-	}
-
-	return com_out(&cmd);
+	if (!ata_taskfile_plan(&geometry, wn->ldhpref, sector, count,
+	    do_write != 0, do_dma != 0, &cmd, &extended))
+		return EIO;
+	return extended ? com_out_ext(&cmd) : com_out(&cmd);
 }
 
 static int stop_dma(const struct wini *wn)
@@ -1055,7 +985,7 @@ static ssize_t w_transfer(
   struct wini *wn;
   iovec_t *iop, *iov_end = iov + nr_req;
   int r, s, errors, do_dma;
-  unsigned long block;
+  u64_t block;
   u32_t w_status;
   u64_t dv_size;
   unsigned int n, nbytes;
@@ -1072,8 +1002,11 @@ static ssize_t w_transfer(
 	return atapi_transfer(do_write, position, proc_nr, iov, nr_req);
   }
 
-  /* Check disk address. */
-  if ((unsigned)(position % SECTOR_SIZE) != 0) return(EINVAL);
+  /* Validate the partition extent before adding a relative position.
+   * In particular, never narrow the resulting absolute sector to long. */
+  if (!ata_taskfile_partition(wn->part[0].dv_size, w_dv->dv_base, dv_size) ||
+      position % SECTOR_SIZE != 0)
+	return EINVAL;
 
   errors = 0;
 
@@ -1096,7 +1029,9 @@ static ssize_t w_transfer(
 	if (nbytes > dv_size - position)
 		nbytes = (unsigned)(dv_size - position);
 	if (!nbytes || (nbytes & SECTOR_MASK)) return EINVAL;
-	block = (unsigned long)((w_dv->dv_base + position) / SECTOR_SIZE);
+	if (!ata_taskfile_block(wn->part[0].dv_size, w_dv->dv_base, dv_size,
+	    position, &block))
+		return EINVAL;
 
 	do_dma= wn->dma;
 	
@@ -1122,6 +1057,11 @@ static ssize_t w_transfer(
 	 * path does not. Do not underflow an IOV on a DMA fallback. */
 	if (!do_dma && !pio_aligned)
 		return EINVAL;
+	if (!nbytes || (nbytes & SECTOR_MASK)) {
+		if (do_dma) (void)stop_dma(wn);
+		w_command = CMD_IDLE;
+		return EINVAL;
+	}
 	/* Tell the controller to transfer nbytes bytes. */
 	r = do_transfer(wn, (nbytes >> SECTOR_SHIFT), block, do_write, do_dma);
 
@@ -1345,7 +1285,7 @@ static int com_out_ext(struct command *cmd) /* Command block */
   struct wini *wn = w_wn;
   unsigned base_cmd = wn->base_cmd;
   unsigned base_ctl = wn->base_ctl;
-  pvb_pair_t outbyte[11];		/* vector for sys_voutb() */
+  pvb_pair_t outbyte[12];		/* vector for sys_voutb() */
   int s;				/* status for sys_(v)outb() */
 
   if (dma_poisoned || (w_wn->state & IGNORING)) return ERR;
@@ -1374,16 +1314,20 @@ static int com_out_ext(struct command *cmd) /* Command block */
   wn->w_status = STATUS_ADMBSY;
   w_command = cmd->command;
   pv_set(outbyte[0], base_ctl + REG_CTL, 0);
-  pv_set(outbyte[1], base_cmd + REG_COUNT, cmd->count_prev);
-  pv_set(outbyte[2], base_cmd + REG_SECTOR, cmd->sector_prev);
-  pv_set(outbyte[3], base_cmd + REG_CYL_LO, cmd->cyl_lo_prev);
-  pv_set(outbyte[4], base_cmd + REG_CYL_HI, cmd->cyl_hi_prev);
-  pv_set(outbyte[5], base_cmd + REG_COUNT, cmd->count);
-  pv_set(outbyte[6], base_cmd + REG_SECTOR, cmd->sector);
-  pv_set(outbyte[7], base_cmd + REG_CYL_LO, cmd->cyl_lo);
-  pv_set(outbyte[8], base_cmd + REG_CYL_HI, cmd->cyl_hi);
-  pv_set(outbyte[9], base_cmd + REG_COMMAND, cmd->command);
-  if ((s=sys_voutb(outbyte, 10)) != OK)
+  /* ATA48: write the complete high-order task file before rewriting
+   * the low-order bytes. Features are reserved zero for these commands. */
+  pv_set(outbyte[1], base_cmd + REG_PRECOMP, 0);
+  pv_set(outbyte[2], base_cmd + REG_COUNT, cmd->count_prev);
+  pv_set(outbyte[3], base_cmd + REG_SECTOR, cmd->sector_prev);
+  pv_set(outbyte[4], base_cmd + REG_CYL_LO, cmd->cyl_lo_prev);
+  pv_set(outbyte[5], base_cmd + REG_CYL_HI, cmd->cyl_hi_prev);
+  pv_set(outbyte[6], base_cmd + REG_PRECOMP, cmd->precomp);
+  pv_set(outbyte[7], base_cmd + REG_COUNT, cmd->count);
+  pv_set(outbyte[8], base_cmd + REG_SECTOR, cmd->sector);
+  pv_set(outbyte[9], base_cmd + REG_CYL_LO, cmd->cyl_lo);
+  pv_set(outbyte[10], base_cmd + REG_CYL_HI, cmd->cyl_hi);
+  pv_set(outbyte[11], base_cmd + REG_COMMAND, cmd->command);
+  if ((s=sys_voutb(outbyte, 12)) != OK)
   	panic("Couldn't write registers with sys_voutb(): %d", s);
 
   return(OK);

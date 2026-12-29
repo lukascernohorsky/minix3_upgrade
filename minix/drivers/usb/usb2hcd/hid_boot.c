@@ -265,3 +265,169 @@ usb2_hid_decode_boot_mouse_metadata(const uint8_t *data, size_t length,
 	*out = metadata;
 	return USB2_OK;
 }
+
+/* USB 2.0 5.7.3/5.7.4: describe only the single-transaction interrupt
+ * subset. High-speed default alternate zero is limited to 64 bytes;
+ * high bandwidth (additional transactions) is a separate future case.
+ */
+static enum usb2_result
+boot_interrupt_period(const struct usb2_endpoint_descriptor *ep,
+    enum usb2_speed speed, unsigned alternate, unsigned payload,
+    uint32_t *period)
+{
+    unsigned limit;
+    uint32_t requested;
+
+    if (ep->attributes != USB_ENDPOINT_INTERRUPT ||
+        (ep->address & 0x70U) || !(ep->address & 0x0fU) ||
+        !ep->interval || (ep->max_packet_size & 0xf800U))
+        return USB2_UNSUPPORTED;
+    switch (speed) {
+    case USB2_SPEED_LOW:
+        if (ep->interval < 10)
+            return USB2_UNSUPPORTED;
+        limit = 8;
+        requested = (uint32_t)ep->interval * 8U;
+        break;
+    case USB2_SPEED_FULL:
+        limit = 64;
+        requested = (uint32_t)ep->interval * 8U;
+        break;
+    case USB2_SPEED_HIGH:
+        if (ep->interval > 16)
+            return USB2_UNSUPPORTED;
+        limit = alternate ? 1024 : 64;
+        requested = (uint32_t)1 << (ep->interval - 1);
+        break;
+    default:
+        return USB2_INVALID;
+    }
+    if (ep->max_packet_size < payload || ep->max_packet_size > limit)
+        return USB2_UNSUPPORTED;
+    *period = requested;
+    return USB2_OK;
+}
+
+/* Class OUT, interface recipient; all fields are explicit wire octets.
+ * The result is a CPU-owned description, not a transfer descriptor. */
+static void
+boot_setup(uint8_t *setup, uint8_t request, uint16_t value,
+    uint8_t interface, uint16_t length)
+{
+    setup[0] = 0x21;
+    setup[1] = request;
+    setup[2] = value & 0xffU;
+    setup[3] = value >> 8;
+    setup[4] = interface;
+    setup[5] = 0;
+    setup[6] = length & 0xffU;
+    setup[7] = length >> 8;
+}
+
+enum usb2_result
+usb2_hid_boot_profile(const uint8_t *data, size_t length, unsigned number,
+    unsigned alternate, enum usb2_speed speed, struct usb2_hid_boot_profile *out)
+{
+    struct usb2_hid_boot_profile profile = { 0 };
+    struct usb2_hid_class_descriptor hid;
+    struct usb2_endpoint_descriptor endpoint;
+    unsigned i;
+    enum usb2_result result;
+
+    if (!out || (speed != USB2_SPEED_LOW && speed != USB2_SPEED_FULL &&
+        speed != USB2_SPEED_HIGH))
+        return USB2_INVALID;
+    result = usb2_hid_boot_candidate(data, length, number, alternate,
+        &profile.candidate);
+    if (result != USB2_OK)
+        return result;
+    result = usb2_find_hid_class_descriptor(data, length, number, alternate,
+        &hid);
+    if (result != USB2_OK)
+        return result;
+    profile.speed = speed;
+    profile.report_descriptor_length = hid.report_length;
+    profile.input_report_length = profile.candidate.kind ==
+        USB2_HID_BOOT_KEYBOARD ? USB2_HID_BOOT_KEYBOARD_SIZE :
+        USB2_HID_BOOT_MOUSE_SIZE;
+    result = boot_interrupt_period(&profile.candidate.input, speed,
+        alternate, profile.input_report_length, &profile.input_period_uframes);
+    if (result != USB2_OK)
+        return result;
+
+    for (i = 0; i < profile.candidate.interface.endpoints; i++) {
+        result = usb2_find_endpoint(data, length, number, alternate, i,
+            &endpoint);
+        if (result != USB2_OK)
+            return result;
+        if (endpoint.address & 0x80U)
+            continue;
+        /* One optional OUT endpoint, kept descriptive even for a mouse. */
+        if (profile.output_present)
+            return USB2_UNSUPPORTED;
+        result = boot_interrupt_period(&endpoint, speed, alternate, 1,
+            &profile.output_period_uframes);
+        if (result != USB2_OK)
+            return result;
+        profile.output_present = 1;
+        profile.output = endpoint;
+    }
+
+    boot_setup(profile.set_protocol, 0x0b, 0, profile.candidate.interface.number,
+        0); /* SET_PROTOCOL, boot=0 */
+    if (profile.candidate.kind == USB2_HID_BOOT_KEYBOARD) {
+        profile.keyboard_requests = 1;
+        /* SET_IDLE, duration zero (only changes), report ID zero. */
+        boot_setup(profile.set_idle, 0x0a, 0, profile.candidate.interface.number,
+            0);
+        /* SET_REPORT, output type=2, report ID zero, one byte. */
+        boot_setup(profile.set_report, 0x09, 0x0200,
+            profile.candidate.interface.number, 1);
+    }
+    *out = profile;
+    return USB2_OK;
+}
+
+enum usb2_result
+usb2_hid_boot_led_report(unsigned leds, uint8_t *out)
+{
+    if (!out || (leds & ~USB2_HID_BOOT_LED_MASK))
+        return USB2_INVALID;
+    *out = (uint8_t)leds;
+    return USB2_OK;
+}
+
+void
+usb2_hid_boot_mouse_tracker_reset(struct usb2_hid_boot_mouse_tracker *tracker)
+{
+    const struct usb2_hid_boot_mouse_tracker empty = { 0 };
+
+    if (tracker)
+        *tracker = empty;
+}
+
+enum usb2_result
+usb2_hid_boot_mouse_tracker_update(struct usb2_hid_boot_mouse_tracker *tracker,
+    const uint8_t *data, size_t length, struct usb2_hid_boot_mouse_update *out)
+{
+    struct usb2_hid_boot_mouse_update update = { 0 };
+    enum usb2_result result;
+
+    if (!tracker || !out)
+        return USB2_INVALID;
+    result = usb2_hid_decode_boot_mouse_metadata(data, length, &update.current);
+    if (result != USB2_OK) {
+        usb2_hid_boot_mouse_tracker_reset(tracker);
+        return result;
+    }
+    if (tracker->synchronized) {
+        update.buttons_added = update.current.buttons & (uint8_t)~tracker->buttons;
+        update.buttons_removed = tracker->buttons & (uint8_t)~update.current.buttons;
+    } else {
+        update.baseline_only = 1;
+    }
+    tracker->synchronized = 1;
+    tracker->buttons = update.current.buttons;
+    *out = update;
+    return USB2_OK;
+}

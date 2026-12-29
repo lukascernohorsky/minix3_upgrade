@@ -61,6 +61,28 @@ class BIOSUSBPackagerTest(unittest.TestCase):
         # Real shell flow, mocked filesystem and boot code tools. The mock
         # records and validates all inputs; it is not a QEMU or MFS test.
         scripts = dict(TOOLS)
+        # The shared UEFI fixture deliberately requires a packaged ESP.
+        # Legacy BIOS has no ESP: inspect the two BIOS prototypes instead,
+        # while retaining the real builder's checks of sets and boot media.
+        scripts["nbtoproto"] = """test "$#" = 4 && test "$1" = -b && test "$3" = -o
+          cat > "$4"
+          if grep -Fq 'uefi-esp.img' "$4"; then exit 90; fi
+          case "${4##*/}" in
+            proto.root)
+              test ! -e "$2/usr/i386/binary/uefi-esp.img"
+              test -s "$2/usr/i386/binary/sets/SHA512"
+              grep -q '^./usr/i386/binary/sets/minix-base.tgz type=file' "$4"
+              grep -q '^./usr/i386/binary/sets/minix-kernel.tgz type=file' "$4"
+              grep -q '^./usr/i386/binary/sets/SHA512 type=file' "$4"
+              grep -q '^./etc/rc.ramdisk type=file' "$4" ;;
+            proto.boot)
+              test -s "$2/kernel" && test -s "$2/boot_monitor"
+              grep -q '^./kernel type=file' "$4"
+              grep -q '^./boot.cfg type=file' "$4"
+              grep -q '^./boot_monitor type=file' "$4"
+              test "$(grep -c '^./mod[0-9][0-9]_' "$4")" = 12 ;;
+            *) exit 91 ;;
+          esac"""
         scripts["nbmkfs.mfs"] = """case "$*" in
           '-d -x 5 -I 0 '*) truncate -s 1048576 "$6" ;;
           '-d -B 4096 -b 24832 -I 0 '*)

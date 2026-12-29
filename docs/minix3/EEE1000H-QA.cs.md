@@ -3,12 +3,16 @@
 [English](EEE1000H-QA.md) | **Čeština**
 
 Stav: **TEST NA FYZICKÉM STROJI ZATÍM NEPROBĚHL**. Referenční stable i386:
-[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
-(19/19), commit `d09b02788905222dfb03b734664ea35222aa2b03`.
-Použij [BIOS USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036/artifacts/17916701133),
+[CI #123](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52111467747)
+(19/19), commit `3375d2bb66db34dcae26431893939b9b385214eb`.
+Použij [BIOS USB artefakt](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52111467747/artifacts/17978279830),
 nikoli x64 UEFI. Profil Atom N270/2 GiB prošel emulací; skutečný
 hardware tím ověřen není. Stáhni artefakt před expirací na GitHubu nebo
-použij novější ověřený stable obraz.
+použij novější ověřený stable obraz. BIOS USB ZIP má SHA-256
+`b3a513cbcdc7a2d7ff4d128e6a8f5f93dc0a178ad32a212118dd02f4c3c9c41a`
+(digest archivu GitHub, nikoli raw obrazu) a expiruje 27. 3. 2027.
+Pro jiný běh nahraď v celém protokolu číslo CI, commit, identifikátor
+artefaktu, kontrolní součet i označení markeru. Nemíchej soubory různých běhů.
 
 ## A. Pouze start, bez instalace
 
@@ -44,6 +48,12 @@ SSD lze smazat. Žádná existující data ani další připojené disky. Zkontr
 seznam disků v instalátoru a skutečnou kapacitu; nepředpokládej číslo
 zařízení. Při nejasnostech skonči.
 
+Vývojový ovladač `at_wini` pro režim kompatibility ATA/IDE nyní zachovává
+48bitové LBA adresy a přijímá logické sektory 512 bajtů (včetně 512e);
+nativní 4Kn odmítá, aby nedošlo k přístupu s chybnou velikostí sektoru.
+Offline testy neprokazují podporu AHCI, fyzického SSD, oddílů, souborového
+systému ani instalace nad 2 TiB. Ověř skutečný režim řadiče a kapacitu.
+
 Nabootuj ověřené BIOS USB a použij nativní menu `setup`, nikoliv volby
 určené pouze pro UEFI (`-E`, `-G`, `-U`). Postupuj podle
 [návodu k instalaci](INSTALL.cs.md). Zaznamenej vybraný disk/oddíl
@@ -57,10 +67,10 @@ nebo RAM-rootu. Jen na nově instalovaném samostatném SSD vytvoř novou
 QA složku (pokud už existuje, skonči):
 
 ```sh
-mkdir /home/minix-qa-117 &&
-printf '%s\n' 'MINIX Eee QA #117' > /home/minix-qa-117/marker &&
-cat /home/minix-qa-117/marker &&
-cksum /home/minix-qa-117/marker &&
+mkdir /home/minix-qa-123 &&
+printf '%s\n' 'MINIX Eee QA #123' > /home/minix-qa-123/marker &&
+cat /home/minix-qa-123/marker &&
+cksum /home/minix-qa-123/marker &&
 sync
 ```
 
@@ -94,6 +104,20 @@ druhou osu i změny tlačítek. Bajt pohybu AUX 0xfa již nespolkne jako
 potvrzení příkazu LED klávesnice. Chybná parita, timeout nebo selhané čtení
 zahodí dotčený neúplný paket; při selhání zápisu zůstane příkaz LED ve
 frontě pro další kontrolu. Orientace relativních os se nemění.
+Časovač LED se nyní spustí při čekající práci, opakuje pouze dosud
+neodeslané bajty při volném řadiči a sleduje poslední ACK i s prázdnou
+frontou. Plná fronta zahodí jen nový požadavek bez zrušení čekajícího
+ACK. Při chybě čtení či zápisu řadiče, timeoutu nebo chybějící či
+neplatné odpovědi se inicializace ukončí místo pokračování s neznámou
+hodnotou. Čekající odeslaný bajt zůstává chráněn; automatický reset
+zařízení zatím není implementován. Klávesa Pause v přeložené sadě
+set-1 nyní generuje stisk a uvolnění až po kompletní šestibajtové
+sekvenci, nikoli po neúplném prefixu. Při neodpovídajícím či neplatném
+bajtu se neúplný prefix zahodí; následující běžná klávesa či nový
+rozšířený prefix se zpracují standardně. Opakované E0 zachová
+rozšířenou klávesu, potlačení pomocných Shift bajtů Print Screen i
+mapování Ctrl-Break. Pakety myši a potvrzení LED mají nadále oddělené
+obslužné cesty.
 
 Regresní test s napodobenými přerušeními a sestavením skutečných
 objektů ovladače i386 UP/SMP spustíš příkazem
@@ -116,6 +140,13 @@ PCI root nevytváří domnělou IRQ 0. Podrobnosti jsou v
 Příkaz `sh releasetools/test_acpi_pci_prt.sh` (volitelně s
 `ACPI_PRT_SANITIZE=1`) ověří hostitelské testy a skutečné objekty i386,
 nikoli fyzickou tabulku ACPI, zapojení IRQ, Ethernet ani SATA na Eee.
+
+Kandidát ALE L1E obsahuje neaktivní evidenci TX/RX deskriptorů a dokončení,
+rozvržení DMA a správu vlastnictví paměti s testovacími callbacky. Příkaz
+`ALE_UBSAN=1 ALE_TARGET_COMPILE=1 sh releasetools/test_ale_probe.sh` ověří
+funkční testy a skutečné objekty ELF32 UP/SMP a částečné linkování ovladače.
+Neaktivuje DMA ani neprokazuje přenos paketů, vlastnictví fyzického zařízení
+nebo funkčnost na Eee PC.
 
 Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/minix_x86_usb_bios.img /cesta/SHA256SUMS.raw`. Přijímá běžné raw soubory, nikoli zařízení.
 
@@ -191,3 +222,88 @@ filtrované výstupy HDA/ACPI a profil USB2 audio. V lokální negativní
 kontrole všech šest původních skriptů chybně přijalo neúspěšný návrat.
 Všech šest opravených reportů a devět vložených selhání prošlo v každé
 konfiguraci (30 lokálních případů). Nejde o ověření fyzického hardwaru.
+
+### Samostatná pozorování USB/HID za běhu (volitelná)
+
+Načítání USB přes BIOS nebo funkční vestavěná PS/2 klávesnice neprokazují
+nativní USB/HID službu. Po přihlášení do běžného MINIXu a jen při samostatně
+schválené zkoušce zařízení použij obyčejnou kabelovou USB klávesnici a myš;
+vestavěnou klávesnici ponech dostupnou. Zaznamenej nezávislé výsledky:
+
+| Pozorování | Výsledek | Evidence |
+| --- | --- | --- |
+| Externí klávesnice: písmena, číslice a Backspace (bez spouštění příkazů) | NEPROVEDENO | |
+| Externí klávesnice: Shift a Caps Lock | NEPROVEDENO | |
+| Pohyb a tlačítka myši, pokud je dostupné nativní rozhraní myši | NEPROVEDENO | |
+| Stejná USB klávesnice po běžném odpojení a připojení funguje | NEPROVEDENO | |
+| Vestavěná klávesnice stále reaguje | NEPROVEDENO | |
+
+Klávesnice reagující pouze v BIOSu neprošla testem za běhu. Chybějící či
+nekvalifikované rozhraní označ podle situace NEPROVEDENO nebo SELHALO;
+nezapínej experimentální služby jen kvůli zelenému výsledku. Pozorování
+nemění sedmietapový instalační záznam. Hotplug USB úložiště sem nepatří.
+
+Samostatný záznam má pořadí přihlášení root, psaní USB klávesnicí,
+modifikátory, myš, odpojení/připojení, vestavěná klávesnice:
+
+```sh
+sh releasetools/eee1000h-offline-qa.sh record-hid NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN
+```
+
+Pouze skutečně pozorované výsledky nahraď PASS nebo FAIL. Návratový
+kód: 0 = všechny zaznamenané etapy prošly, 1 = selhání, 2 = chybný
+nebo rozporný záznam, 3 = neúplný. Úspěch modifikátorů či opětovného
+připojení vyžaduje funkční psaní USB klávesnicí. Jde pouze o evidenci,
+nikoli test hardwaru ani přijetí instalace.
+
+### Předpoklady přenosu USB2 boot HID (offline)
+
+Společné jádro USB2 boot HID nyní popisuje omezené přerušovací endpointy
+pro zjištěnou rychlost low/full/high, samostatný interval a kapacitu pro
+IN a volitelný OUT. Připravuje pouze popis bajtů požadavků pro volbu boot
+protokolu, klidový režim klávesnice a standardní LED report; změny tlačítek
+myši lze odvodit jen mezi úplnými reporty se známým výchozím stavem.
+Po výpadku stanoví následující úplný report pouze nový výchozí stav.
+Pro hostitelské a ELF32 kontroly spusť
+`USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh` a
+`sh releasetools/test_usb2_i386_compile.sh`. Profil neodesílá požadavky,
+nespouští polling a neposílá nativní vstupní události. Fyzické USB psaní,
+modifikátory, myš a opakované připojení zůstávají NOT RUN. Viz
+[poznámky ovladače USB2](../../minix/drivers/usb/usb2hcd/README.md).
+
+### Předpoklad virtuálního úložiště VirtIO block (offline)
+
+Pro samostatnou cestu virtuálního úložiště spusť
+`sh releasetools/test_virtio_blk_transfer.sh` (volitelně s
+`VIRTIO_BLK_UBSAN=1`). Skutečné vstupní funkce ovladače virtio-blk
+pro přenos a flush pracují s izolovaným diskem v paměti: zápis a čtení
+dvou sektorů, zkrácení čtení na hranici oddílu, přesný přístup k poslednímu
+sektoru, EOF/prázdný požadavek a samostatný flush cache. Test nahrazuje
+mapování a dokončení fronty; produkční ovladač i samostatný test se
+sestaví jako ELF32 v režimu UP a SMP. Na Linuxu schopném spustit ELF32
+lze nastavit `VIRTIO_BLK_RUN_ELF32=1` (případně
+`VIRTIO_BLK_RUNNER=qemu-i386`) a spustit skutečný 32bitový test s cílovými
+hlavičkami.
+
+Nejde o zařízení QEMU, boot MINIXu, fyzický test SATA SSD ani důkaz
+trvalého zápisu cache. Pozdější test virtuálního disku musí spustit
+MINIX, provést běžný zápis a čtení souboru, sync a ověřit stejný soubor
+po restartu z nainstalovaného virtuálního disku.
+
+### Přesný důkaz instalace EFI oddílu z USB na SATA
+
+Sjednocený instalátor USB v režimu `auto`/display sestavuje vlastní
+instalační ESP pro běžný kořen na disku a odpovídající konzoli.
+Sériový režim USB naopak kopíruje instalační ESP z ISO. Setup zapisuje
+přesný vložený obraz a ověřuje každý bajt; souborový systém EFI záměrně
+nemění. Samostatně sestavený obraz z ISO proto není referencí pro
+instalaci z USB v režimu auto/display.
+
+CI převáží přesný soubor z kořene USB v RAM
+`minix_x86_usb_installed_esp.img` společně s USB obrazem v archivu
+s kontrolními součty. Kontrola čisté instalace i obnoveného disku
+porovnává tento obraz a nadále vyžaduje shodu všech 64 MiB bajtů,
+metadata FAT, rozložení MBR/pododdílů a metadata MFS root/home/usr.
+Pro odpovídající USB build použij
+`sh releasetools/verify_minix_installed_sata.sh SATA.img USB-ESP.img`;
+volba `--iso` slouží pouze pro odpovídající obraz z ISO.

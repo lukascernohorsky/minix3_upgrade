@@ -3,12 +3,16 @@
 **English** | [Čeština](EEE1000H-QA.cs.md)
 
 Status: **NOT RUN on physical hardware**. Reference is the stable i386
-[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
-(19/19), commit `d09b02788905222dfb03b734664ea35222aa2b03`.
-Use the [BIOS USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036/artifacts/17916701133),
+[CI #123](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52111467747)
+(19/19), commit `3375d2bb66db34dcae26431893939b9b385214eb`.
+Use the [BIOS USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52111467747/artifacts/17978279830),
 not the x64 UEFI image. It passed the emulated Atom N270/2 GiB profile;
 this does not qualify actual hardware. Download before its GitHub expiry
-or use a newer verified stable artifact.
+or use a newer verified stable artifact. The BIOS USB ZIP has SHA-256
+`b3a513cbcdc7a2d7ff4d128e6a8f5f93dc0a178ad32a212118dd02f4c3c9c41a`
+(GitHub archive digest, not the raw disk digest) and expires 2027-03-27.
+For another run, replace the CI number, commit, artifact identity, checksums
+and marker label throughout the operator record. Do not mix runs.
 
 ## A. Boot only (no installation)
 
@@ -47,6 +51,13 @@ dedicated empty SSD may be erased. No existing data or other attached
 disks. Inspect the installer disk list and actual capacity; do not assume
 a fixed device number. Stop if anything is ambiguous.
 
+The development `at_wini` ATA/IDE compatibility driver now keeps full
+48-bit LBA addresses and explicitly accepts fixed 512-byte logical sectors
+(including 512e); native 4Kn media are rejected rather than accessed with
+wrong sector geometry. These offline tests do not establish AHCI, physical
+SSD, partition-table, filesystem or installation support above 2 TiB.
+Use the actual controller mode and capacity checks for hardware acceptance.
+
 Boot the verified BIOS USB and run the native `setup` menu; do not use
 UEFI-only options `-E`, `-G`, `-U`. Follow the
 [installation guide](INSTALL.md). Record the selected disk/partition and
@@ -60,10 +71,10 @@ SSD, not the USB or RAM-root. Only on the newly installed dedicated disk,
 create a new unique QA directory (stop if it already exists):
 
 ```sh
-mkdir /home/minix-qa-117 &&
-printf '%s\n' 'MINIX Eee QA #117' > /home/minix-qa-117/marker &&
-cat /home/minix-qa-117/marker &&
-cksum /home/minix-qa-117/marker &&
+mkdir /home/minix-qa-123 &&
+printf '%s\n' 'MINIX Eee QA #123' > /home/minix-qa-123/marker &&
+cat /home/minix-qa-123/marker &&
+cksum /home/minix-qa-123/marker &&
 sync
 ```
 
@@ -99,6 +110,19 @@ retaining the other axis and button changes, and does not swallow an AUX
 motion byte 0xfa as a keyboard LED acknowledgement. Timeout/parity and
 failed reads discard affected partial frames; failed LED writes retain the
 queued command for a later poll. Raw relative axis orientation is unchanged.
+The LED watchdog now starts with pending work, retries only unsent bytes
+on a quiet controller and monitors the last ACK even with an empty queue.
+A full LED queue drops the new request without clearing an in-flight ACK.
+Initialization stops on controller read/write failure, busy timeout or
+missing/invalid reply rather than proceeding with an unknown value.
+A stalled sent byte remains pending; automatic hardware reset is not
+implemented. The translated set-1 Pause key now generates a press and
+release only after the complete six-byte sequence, not after a partial
+prefix. A mismatched or invalid byte abandons the incomplete prefix; an
+ordinary following key or a new extended prefix is decoded normally.
+Repeated E0 prefixes retain extended-key decoding, with the existing
+Print Screen synthetic-shift suppression and Ctrl-Break mapping intact.
+Mouse packets and LED ACKs still use their independent paths.
 
 Run the CPU-only and mock-interrupt regression plus real i386 UP/SMP
 service-object checks with `sh releasetools/test_pckbd_ps2.sh`; set
@@ -120,6 +144,13 @@ Run `sh releasetools/test_acpi_pci_prt.sh` (optionally with
 `ACPI_PRT_SANITIZE=1`) for host fixtures and real i386 object qualification.
 These tests do not establish the Eee's physical ACPI table, IRQ wiring,
 Ethernet or SATA operation.
+
+The staged ALE L1E candidate includes inactive TX/RX descriptor and
+completion bookkeeping, DMA layout and backing ownership via host callback
+fixtures. Run `ALE_UBSAN=1 ALE_TARGET_COMPILE=1 sh releasetools/test_ale_probe.sh`
+for functional fixtures and actual ELF32 UP/SMP driver object/partial-link
+checks. These do not activate DMA or establish packet transfer, physical
+device ownership, or Eee PC hardware qualification.
 
 Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
 
@@ -198,3 +229,89 @@ All six previous checkers accepted the injected failure in local negative
 controls. All six corrected real reports and nine failure injections
 passed in each configuration (30 local cases). This does not read hardware
 or establish physical Eee PC compatibility.
+
+### Separate runtime USB/HID observations (optional)
+
+A BIOS USB loader or working built-in PS/2 keyboard does not prove a
+native USB/HID service. After reaching the normal MINIX login, and only
+during a separately approved device test, use an ordinary wired USB
+keyboard and mouse, leaving the built-in keyboard available. Record
+independent results for:
+
+| Observation | Result | Evidence |
+| --- | --- | --- |
+| External keyboard typing letters, digits and Backspace (no command execution) | NOT RUN | |
+| External keyboard Shift and Caps Lock behavior | NOT RUN | |
+| Mouse motion and buttons, where a native mouse interface is available | NOT RUN | |
+| Same keyboard works after an ordinary unplug/replug | NOT RUN | |
+| Built-in keyboard still responds | NOT RUN | |
+
+A keyboard responding only inside BIOS is not a runtime pass. If any
+runtime interface is absent or unqualified, record NOT RUN or FAIL as
+appropriate; do not activate experimental services simply to obtain a
+green result. These device observations do not change the seven-stage
+installation record. USB storage hotplug is not part of this test.
+
+The separate operator record uses the order root login, USB typing,
+modifiers, mouse, replug, built-in keyboard:
+
+```sh
+sh releasetools/eee1000h-offline-qa.sh record-hid NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN
+```
+
+Replace only observations actually made with PASS or FAIL. Exit status:
+0 = all recorded stages passed, 1 = recorded failure, 2 = invalid or
+inconsistent evidence, 3 = incomplete. PASS for modifiers or replug
+requires working USB keyboard typing. This is only an evidence record,
+not a hardware test or installation acceptance.
+
+### USB2 boot HID transport prerequisites (offline)
+
+The shared USB2 boot HID core now describes bounded interrupt endpoints
+at their observed low/full/high speed, preserving separate IN/optional
+OUT cadence and report capacity. It prepares CPU-only descriptions of
+boot protocol selection and standard keyboard idle/LED control reports;
+mouse button continuity is recorded only between complete reports with
+a known baseline. The first valid report after a gap is baseline-only.
+Run `USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh` and
+`sh releasetools/test_usb2_i386_compile.sh` for the host and ELF32 checks.
+The profile sends no requests, starts no polling, and delivers no native
+input events. Physical USB typing, modifiers, mouse and replug remain
+NOT RUN. See the [USB2 driver notes](../../minix/drivers/usb/usb2hcd/README.md).
+
+### VirtIO block virtual storage prerequisite (offline)
+
+For the separate virtual-machine storage path, run
+`sh releasetools/test_virtio_blk_transfer.sh` (optionally with
+`VIRTIO_BLK_UBSAN=1`). The actual virtio-blk driver transfer and flush
+entry points are exercised against a private in-memory disk: two-sector
+write/read, a read clipped at a partition boundary, exact final-sector
+access, EOF/empty request and standalone cache flush. The fixture
+substitutes mapping and queue completion; the production driver and
+freestanding fixture also compile/link as ELF32 in UP and SMP modes.
+On a Linux host capable of executing ELF32, set
+`VIRTIO_BLK_RUN_ELF32=1` (and optionally `VIRTIO_BLK_RUNNER=qemu-i386`)
+to run the genuine 32-bit fixture with target headers.
+
+This is not a QEMU device, a MINIX boot, a real SATA SSD test, or evidence
+of persistent cache flush. Later virtual disk qualification must boot
+MINIX, perform a normal file write/read, sync, and verify the same file
+after restarting from the installed virtual disk.
+
+### Exact USB-to-SATA installed ESP evidence
+
+The unified `auto`/display USB installer builds a separate installed ESP
+that contains the normal storage-root modules and matches its console
+profile. The serial USB profile instead copies the installed ESP from
+the release ISO. Setup writes the exact embedded payload and verifies
+every byte; the EFI filesystem is not intentionally changed by setup.
+A separate ISO-mastered image is therefore not the oracle for an
+auto/display USB installation.
+
+CI transports the exact USB RAM-root member
+`minix_x86_usb_installed_esp.img` together with the USB image in the
+checksummed boot fixture. The clean-install and restored-disk checks
+both use that sidecar and still require identical complete 64 MiB bytes,
+FAT metadata, MBR/subpartition layout and root/home/usr MFS metadata.
+Use `sh releasetools/verify_minix_installed_sata.sh SATA.img USB-ESP.img`
+for a matching USB build; `--iso` is only for the matching ISO payload.

@@ -304,3 +304,119 @@ vynechaných větví, přeskočených/selhaných/zrušených úloh a cíleného 
 Po instalaci BIOS se vyžadují skutečné MFS mounty /, /usr a /home;
 UEFI USB instalátor musí hlásit bootramdisk=1. Balení selže při chybějícím
 kterémkoli ze čtyř povinných raw obrazů. Tyto kontroly zahrnovalo plně úspěšné CI #117 (19/19).
+
+### Evidence nainstalovaného SATA obrazu (navržená brána i386 CI)
+
+U čisté instalace USB → SATA (4 GiB) hostitelský ověřovač čte MBR
+celého obrazu, vnořenou tabulku oddílů root/home/usr, metadata MFS V3
+(bloky 4096 bajtů, očekávaná geometrie, alokovaný kořenový inode a jeho
+první alokovaná adresářová zóna, `.` a `..`) a porovnává všech 64 MiB
+nainstalovaného ESP bajt po bajtu s obsahem stejného release ISO.
+Kontrola se provádí před uložením instalačního snapshotu i po obnovení
+pro stávající běhové a obrazové testy. Obraz nepřipojuje ani do něj
+nezapisuje, neotevírá skutečná zařízení a nenahrazuje úplný fsck, boot
+hostovaného systému ani kvalifikaci fyzického zařízení.
+
+```sh
+sh releasetools/test_verify_minix_installed_sata.sh
+# Volitelně skutečný hostitelský formátovač MINIX, zapisující pouze zkušební soubory:
+MFS_MKFS=/absolutni/cesta/k/host/mkfs.mfs sh releasetools/test_verify_minix_installed_sata.sh
+```
+
+Kladný test na běžném souboru není skutečná instalace hostovaného
+systému. Poslední stable i386 #123 (19/19) nové ověření ještě neobsahoval;
+je nutné jej kvalifikovat při příštím schváleném úplném CI.
+
+### Kompatibilita ATA/IDE task-file
+
+Aktivní služba `at_wini` pro SATA v kompatibilním IDE režimu zachovává
+plné 48bitové LBA a zapisuje vyšší a nižší skupiny rozšířených registrů
+ve správném pořadí. Přijímá logické sektory 512 bajtů (včetně 512e)
+a nativní 4096bajtové logické sektory označí za nepodporované namísto
+předpokládané geometrie 512 bajtů. Změny neprokazují AHCI, fyzickou
+instalaci SSD, dělení disků ani souborové systémy nad 2 TiB.
+
+```sh
+ATA_TASKFILE_UBSAN=1 sh releasetools/test_ata_taskfile.sh
+```
+
+Test sestavuje produkční jádro task-file, provádí běžné kombinace příkazů,
+počtů sektorů a adres, napodobený produkční IDENTIFY, CHS/ATAPI a zápisy
+registrů a překládá skutečné objekty ovladače i386 UP/SMP proti zvolenému
+legacy SDK s 56bajtovým IPC payloadem. Fyzické zařízení neotevírá.
+Na hostech, které neumějí spustit ELF32, výslovně nastav
+`ATA_TASKFILE_ELF32_COMPILE_ONLY=1`; tato volba samostatný aritmetický
+ELF32 test jen slinkuje a neprokazuje jeho spuštění. Úplná CI úloha jej
+musí spustit bez této volby.
+
+### Starší USB mass storage (nativní služba i386)
+
+Starší služba USB storage přes DDEKit sdílí architektonicky nezávislé
+dekodéry USB2 deskriptorů a pomocné funkce BOT/SCSI pro výběr kompletního
+páru bulk IN/OUT přiděleného výchozího rozhraní. Ověřuje dokončení
+příkazu, dat i stavu a používá původní logickou 512bajtovou geometrii
+READ CAPACITY pro LUN0 nezávisle na vybraném oddílu. Odpojení ruší starou
+kapacitu a endpointy; nové médium se identifikuje až po uzavření starých
+otevření. Nativní 4Kn a další LUN nejsou v této službě podporované.
+
+```sh
+sh releasetools/test_usb_storage_limits.sh
+USB_STORAGE_UBSAN=1 USB_STORAGE_TARGET_COMPILE=1 sh releasetools/test_usb_storage_limits.sh
+```
+
+Běžné hostitelské testy spouštějí produkční funkce SCSI/BOT a napodobují
+URB, enumeraci i callbacky média skutečné služby pouze v paměti. Druhý
+příkaz také překládá 12 skutečných objektů ELF32 i386 UP/SMP s legacy
+SDK o 56bajtovém IPC payloadu a ověřuje obě částečná slinkování.
+Příkazy nepřistupují k fyzickému disku. Úprava neimplementuje rušení
+DDEKit URB, které se nikdy nedokončí, a nekvalifikuje fyzický hotplug,
+činnost řadiče ani nativní USB boot na Eee 1000H.
+
+## Funkční test HTTP serveru (bozohttpd)
+
+Importovaný NetBSD `libexec/httpd` je součástí běžného sestavení `libexec`.
+Výsledný program MINIXu je `/usr/libexec/bozohttpd` s aliasem `httpd`;
+produkční makefile připojuje crypt, Lua, math, SSL a crypto. Obě HTTP
+položky v dodávaném `/etc/inetd.conf` zůstávají zakomentované. Testy
+nespouštějí inetd, nevytvářejí naslouchající socket, nemění konfiguraci
+ani neobsluhují vzdáleného klienta. Postfix není součástí (`MKPOSTFIX=no`).
+
+Na sestavovacím hostiteli Ubuntu s překladačem C, make, vývojovými
+knihovnami OpenSSL/libcrypt a příkazem `openssl` spusť:
+
+```sh
+sh releasetools/test_bozohttpd_host.sh
+```
+
+Sestaví se skutečný importovaný kód pomocí přenositelného `Makefile.boot`
+(v tomto profilu hostitele je Lua vypnutá). Test ověří GET a HEAD, stav,
+přesnou délku a typ obsahu i tělo odpovědi a odmítne sedm neškodných
+chybných kontrolních odpovědí. HTTPS využívá soukromý pár Unix socketů,
+nový lokální certifikát, ověření protistrany a jména serveru a TLS 1.2
+nebo novější. Jde o **ověření hostitele, nikoli HTTPS či Lua v MINIXu**.
+
+Úplné nové sestavení navíc kontroluje připravený i386 program ELF32
+spolu s instalačním aliasem. CI instalovaného SATA potom spustí stejný
+shellový HTTP test nad skutečným instalovaným MINIXem v již existujícím
+běhu hostovaného systému; nepřidává nový start VM. Pro opakování na
+jednorázovém obrazu instalovaného systému přidej běžnému UEFI testu
+přepínač `--httpd-check`:
+
+```sh
+cp "$fw_vars" "$work/httpd-vars.fd"
+python3 releasetools/test_minix_uefi.py --installed --ahci --httpd-check \
+  "$work/installed-sata.img" "$fw_code" "$work/httpd-vars.fd" "$work/httpd"
+```
+
+Nahraď `installed-sata.img` skutečným jednorázovým instalačním diskem
+ze stejného sestavení. Úspěch obsahuje `MINIX_BOZOHTTPD_HTTP_OK` a
+potvrzený úspěšný návrat testu z hostovaného systému. Samostatný shellový
+test lze zkopírovat do instalovaného MINIXu a spustit příkazem
+`sh test_bozohttpd_http.sh`, bez spouštění démona. HTTPS, Lua, síťová
+komunikace, souběžné požadavky a bezpečnostní kvalifikace v MINIXu
+zůstávají samostatnými, zatím neověřenými podmínkami.
+
+Hostitelská kontrola navíc ověřuje syntax šesti startovacích skriptů pomocí
+`sh -n`. Prázdná operace v tiché větvi raného času v `etc/rc` opravuje
+původně prázdné tělo podmínky, aniž mění výpis startu. Syntaktická kontrola
+žádný startovací skript nespouští.

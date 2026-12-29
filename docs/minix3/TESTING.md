@@ -303,3 +303,119 @@ lanes, skipped/failed/cancelled jobs and targeted USB. BIOS installed-disk
 checks require live MFS mounts at root, /usr and /home; the UEFI USB
 installer must report bootramdisk=1. Packaging fails if any of the four
 required raw images is absent. These checks were included in the fully successful CI #117 (19/19).
+
+### Installed SATA image evidence (proposed i386 CI gate)
+
+For the clean 4 GiB USB-to-SATA installation, the host verifier reads
+the whole-disk MBR, nested MINIX root/home/usr partition table, MFS V3
+metadata (4096-byte blocks, known geometry, allocated root inode and
+first allocated root directory zone, `.` and `..`) and compares the
+entire 64 MiB installed ESP byte-for-byte with the payload from the
+same release ISO. The check runs before saving the installed snapshot
+and after restoring it for existing runtime/display lanes. It neither
+mounts nor writes the image, opens real devices, nor replaces full fsck,
+guest boot or physical device qualification.
+
+```sh
+sh releasetools/test_verify_minix_installed_sata.sh
+# Optional real host-built MINIX formatter, writing only synthetic fixtures:
+MFS_MKFS=/absolute/path/to/host/mkfs.mfs sh releasetools/test_verify_minix_installed_sata.sh
+```
+
+The test's positive regular-file fixture is not a guest installation.
+The latest stable i386 #123 (19/19) predates this additional gate; it
+must be qualified separately with the next approved full CI.
+
+### ATA/IDE task-file compatibility
+
+The active `at_wini` SATA-in-IDE-compatibility-mode service retains
+full 48-bit LBA values and writes extended task-file high/low register
+groups in order. It accepts logical 512-byte sectors (including 512e),
+and reports unsupported native 4096-byte logical sectors rather than
+assuming a 512-byte geometry. These changes do not qualify AHCI, physical
+SSD installation, partitioning or filesystems above 2 TiB.
+
+```sh
+ATA_TASKFILE_UBSAN=1 sh releasetools/test_ata_taskfile.sh
+```
+
+The test compiles the production task-file core, runs its ordinary opcode,
+sector count and address fixtures plus mocked production IDENTIFY,
+CHS/ATAPI and register I/O sequences, and compiles actual i386 UP/SMP driver
+objects against the selected legacy 56-byte IPC SDK. No physical device
+is opened. On hosts that cannot execute ELF32, explicitly set
+`ATA_TASKFILE_ELF32_COMPILE_ONLY=1`; this only links the separate ELF32
+arithmetic fixture, and is not evidence that it ran. The full CI lane
+must run it without that option.
+
+### Legacy USB mass storage (native i386 service)
+
+The legacy DDEKit USB storage service uses shared machine-independent
+USB2 descriptor and BOT/SCSI helpers to select a complete bulk IN/OUT
+pair for the claimed default interface. It checks command/data/status
+completion and uses READ CAPACITY's original 512-byte logical geometry
+for LUN0 independently of the selected partition. Detach discards the old
+capacity and endpoint state; a newly attached medium must be identified
+after old open counts drain. Native 4Kn and additional LUNs are not
+supported by this legacy service.
+
+```sh
+sh releasetools/test_usb_storage_limits.sh
+USB_STORAGE_UBSAN=1 USB_STORAGE_TARGET_COMPILE=1 sh releasetools/test_usb_storage_limits.sh
+```
+
+These ordinary host fixtures execute production SCSI/BOT helpers and
+mock the actual service's URB, enumeration and media callbacks entirely
+in memory. The second command also builds 12 actual ELF32 i386 UP/SMP
+objects with the legacy 56-byte IPC SDK and verifies both partial links.
+Neither command accesses a physical disk. The work does not implement
+cancellation of DDEKit URBs that never complete and does not qualify
+physical hotplug, controller operation or native USB boot on Eee 1000H.
+
+## HTTP server functional test (bozohttpd)
+
+The imported NetBSD `libexec/httpd` is reached through the normal `libexec`
+build. Its MINIX program is `/usr/libexec/bozohttpd`, with the `httpd`
+alias; the production makefile links crypt, Lua, math, SSL and crypto.
+Both HTTP entries in the shipped `/etc/inetd.conf` remain commented out.
+No test starts inetd, binds a listening socket, modifies the configuration,
+or serves an external client. Postfix is not included (`MKPOSTFIX=no`).
+
+On an Ubuntu build host with a C compiler, make, OpenSSL development files,
+libcrypt development files and the `openssl` command, run:
+
+```sh
+sh releasetools/test_bozohttpd_host.sh
+```
+
+This builds the actual imported source with its portable `Makefile.boot`
+(Lua disabled in this host profile), verifies GET and HEAD status, exact
+content length/type and body behavior, and rejects seven benign incorrect
+response controls. HTTPS uses a private Unix socketpair, a fresh local
+certificate, peer/hostname verification and TLS 1.2 or newer. This is
+**host evidence, not MINIX HTTPS or Lua qualification**.
+
+The complete fresh release additionally verifies the staged i386 ELF32
+executable and its installed alias. The installed SATA CI then exercises the
+same shell HTTP fixture against the actual installed MINIX executable in the
+already existing full guest boot, not a separate boot or a host replacement.
+To repeat on a disposable installed SATA snapshot, use the normal installed
+UEFI harness with the additional `--httpd-check` flag:
+
+```sh
+cp "$fw_vars" "$work/httpd-vars.fd"
+python3 releasetools/test_minix_uefi.py --installed --ahci --httpd-check \
+  "$work/installed-sata.img" "$fw_code" "$work/httpd-vars.fd" "$work/httpd"
+```
+
+Replace `installed-sata.img` with the actual disposable installed disk from
+this build. Success includes `MINIX_BOZOHTTPD_HTTP_OK` and a successful
+runtime exit acknowledged by the guest. The standalone shell probe can
+also be copied to an installed MINIX guest and run as `sh test_bozohttpd_http.sh`
+without starting a daemon. Guest HTTPS, Lua, networking, concurrent
+requests and a security qualification remain separate, unverified gates.
+
+The host checks also parse the six startup scripts with `sh -n`. The no-op
+in the quiet early-clock branch of `etc/rc` fixes its previously empty
+conditional body without changing startup output. Syntax checking does
+not execute any startup script.

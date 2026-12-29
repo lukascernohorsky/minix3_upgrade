@@ -888,3 +888,43 @@ It distinguishes unavailable observations from observed detached ports; counts
 connection, enabled, powered, suspend/reset/overcurrent flags independently;
 and counts speed only for connected, enabled ports. It does not poll ports,
 activate hardware, infer attached-device totals, or set a power budget.
+
+### Boot HID transport profile and button continuity (CPU-only)
+
+`usb2_hid_boot_profile` describes a complete selected boot keyboard or
+mouse interface and its HID descriptor at a caller-provided operating
+speed. It accepts single-transaction interrupt endpoints with enough
+capacity for the fixed 8-byte keyboard or 3-byte mouse report. The low/full
+speed period is expressed in 125-us units from the advertised millisecond
+interval; the high-speed period is decoded from its exponent. Low-speed
+intervals below 10 ms, high bandwidth transactions, high-speed default
+alternate packets over 64 bytes, and endpoints outside this bounded
+profile are not accepted. The optional OUT endpoint has a separate
+period and capacity. These are desired periods, not a periodic schedule.
+
+The returned CPU-owned octets describe boot `SET_PROTOCOL` for the
+selected interface, and keyboard-specific `SET_IDLE` (duration/report ID
+zero) and `SET_REPORT` (one-byte standard LED output). The control
+output description is available even when no interrupt OUT exists.
+`usb2_hid_boot_led_report` accepts the five standard HID LED bits only;
+it does not map MINIX input service LED identifiers. References: USB 2.0
+sections 5.7.3/5.7.4 and HID 1.11 sections 7.2.2, 7.2.4, 7.2.6 and appendix F/G
+([USB-IF HID specification](https://www.usb.org/sites/default/files/documents/hid1_11.pdf)).
+
+`usb2_hid_boot_mouse_tracker_update` provides ordinary report-local
+motion and descriptive changes of the three boot buttons after a known
+baseline. A reset/disconnect or failed report discards continuity; the
+next complete report is baseline-only and no lost transitions are
+inferred. The existing keyboard state tracker retains its independent
+baseline semantics. Both APIs preserve output on a failed report.
+
+Use `USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh` and
+`sh releasetools/test_usb2_i386_compile.sh` for the actual host fixtures,
+ELF32 UP/SMP driver and cross-data-model core object/link checks. The host
+fixture covers the three speeds and all 255 nonzero interval values,
+packet capacity, alternate and composite interface selection, control LED
+fallback and all 64 mouse button-state pairs. Neither the new profile nor
+fixtures send control requests, activate polling, assign devices, or
+publish input events. A real selected configuration, protocol completion,
+transfer ownership/cancellation, interrupt scheduling, input service
+mapping and physical Eee testing remain separate work.

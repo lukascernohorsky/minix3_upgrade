@@ -30,7 +30,7 @@ TOOLS = {
         shift 2
         exec sha512sum --tag "$@"''',
     "nbmtree": "cat",
-    "nbtoproto": 'cat > "$4"',
+    "nbtoproto": 'cat > "$4"; grep -F "./usr/i386/binary/uefi-esp.img type=file" "$4" >/dev/null; cp "$2/usr/i386/binary/uefi-esp.img" "$FIXTURE_PACKAGED_ESP"',
     "nbmkfs.mfs": """case "$*" in
       '-d -x 5 -I 0 '*) truncate -s 1048576 "$6" ;;
       '-d -B 4096 -b 24832 -I 0 '*)
@@ -41,7 +41,8 @@ TOOLS = {
     "i586-elf32-minix-objcopy": 'cp "$4" "$5"',
     "i586-elf32-minix-clang": 'cp "$8" "$6"',
     "xorriso": '''for out do :; done
-        truncate -s 67108864 "$out"''',
+        truncate -s 67108864 "$out"
+        printf I | dd of="$out" bs=1 seek=67108863 conv=notrunc 2>/dev/null''',
 }
 
 
@@ -55,11 +56,15 @@ class PackagerTest(unittest.TestCase):
         self.iso = root / "original.iso"
         self.iso.write_bytes(b"fixture")
         self.output = root / "usb.img"
+        self.sidecar = root / "usb-installed-esp.img"
+        self.packaged = root / "root-member.img"
         self.tools = root / "tools"
         self.tools.mkdir()
         self.env = {**os.environ, "PATH": f"{self.tools}:{os.environ['PATH']}",
                     "CREATE_IMAGE_ONLY": "0", "BUILDSH": "./must-not-build",
-                    "RELEASE_VERSION": "test", "TMPDIR": tmp.name}
+                    "RELEASE_VERSION": "test", "TMPDIR": tmp.name,
+                    "MINIX_TEST_INSTALLED_ESP": str(self.sidecar),
+                    "FIXTURE_PACKAGED_ESP": str(self.packaged)}
         self.env.pop("MINIX_EFI_CONSOLE", None)
         (self.src / "must-not-build").write_text("echo unexpected source build >&2; exit 97\n")
         self.obj = root / "obj.i386"
@@ -112,7 +117,7 @@ class PackagerTest(unittest.TestCase):
         loader = self.src / "releasetools/build_minix_efi.sh"
         loader.write_text("""exec python3 - "$1" "$2" <<'PYEFI'
 import os, struct, sys
-assert os.environ["MINIX_EFI_CONSOLE"] == "auto"
+assert os.environ["MINIX_EFI_CONSOLE"] in ("auto", "display", "serial")
 assert sys.argv[2] in ("installed", "usb")
 data = bytearray(224)
 data[:2] = b"MZ"
@@ -128,7 +133,7 @@ PYEFI
 """)
         self.executable(self.tools / "nbmakefs", """#!/usr/bin/env python3
 from pathlib import Path
-import struct, sys
+import os, struct, sys
 mode = sys.argv[6]
 payload = Path(sys.argv[8]) / "boot/minix_default/mod06_memory"
 if mode == "F=32,c=1":
@@ -137,11 +142,13 @@ if mode == "F=32,c=1":
     Path(sys.argv[7]).touch()
     with Path(sys.argv[7]).open("r+b") as f:
         f.truncate(67108864)
+        f.seek(67108863)
+        f.write(b"A" if os.environ["MINIX_EFI_CONSOLE"] == "auto" else b"D")
     marker = Path(sys.argv[8]).parent / "installed-built"
     marker.touch()
     sys.exit(0)
 assert sys.argv[1:7] == ["-t", "msdos", "-s", sys.argv[4], "-o", "F=32,c=8,hidden_sectors=2048"]
-assert (Path(sys.argv[7]).parent / "installed-built").exists()
+assert (Path(sys.argv[7]).parent / "installed-built").exists() == (os.environ["MINIX_EFI_CONSOLE"] != "serial")
 assert payload.stat().st_size == 101711872
 data = bytearray(512)
 struct.pack_into("<I", data, 28, 2048)
@@ -168,6 +175,35 @@ with open(sys.argv[7], "wb") as f:
             self.assertEqual(struct.unpack_from("<II", mbr, 454), (2048, 8))
             f.seek(2048 * 512 + 82)
             self.assertEqual(f.read(8), b"FAT32   ")
+
+        # Distinct profile sources must survive packaging as the exact
+        # RAM-root member, not the independently mastered ISO payload.
+        self.assertEqual(self.sidecar.stat().st_size, 67108864)
+        self.assertEqual(self.sidecar.read_bytes(), self.packaged.read_bytes())
+        with self.sidecar.open("rb") as f:
+            f.seek(-1, os.SEEK_END)
+            self.assertEqual(f.read(), b"A")
+
+        for profile, marker in (("display", b"D"), ("serial", b"I")):
+            with self.subTest(profile=profile):
+                self.output.unlink()
+                self.sidecar.unlink()
+                self.env["MINIX_EFI_CONSOLE"] = profile
+                result = self.invoke_builder()
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(self.sidecar.read_bytes(), self.packaged.read_bytes())
+                with self.sidecar.open("rb") as f:
+                    f.seek(-1, os.SEEK_END)
+                    self.assertEqual(f.read(), marker)
+
+        # An existing sidecar is never accepted as a fresh build artifact.
+        self.output.unlink()
+        result = self.invoke_builder()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(self.output.exists())
+        with self.sidecar.open("rb") as f:
+            f.seek(-1, os.SEEK_END)
+            self.assertEqual(f.read(), b"I")
 
 
 if __name__ == "__main__":
