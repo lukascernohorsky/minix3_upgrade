@@ -13,6 +13,7 @@
 #include <minix/com.h>
 #include <signal.h>
 #include <sys/time.h>
+#include <stdint.h>
 #include "mproc.h"
 
 /*===========================================================================*
@@ -121,11 +122,10 @@ do_stime(void)
   }
   if ( (s=getuptime(&uptime, &realtime, &boottime)) != OK)
       panic("do_stime couldn't get uptime: %d", s);
+  if (!system_hz) return EINVAL;
+  if (m_in.m_lc_pm_time.sec < INT64_MIN + (time_t)(realtime/system_hz))
+      return EOVERFLOW;
   boottime = m_in.m_lc_pm_time.sec - (realtime/system_hz);
 
-  s= sys_stime(boottime);		/* Tell kernel about boottime */
-  if (s != OK)
-	panic("pm: sys_stime failed: %d", s);
-
-  return(OK);
+  return sys_stime(boottime);
 }

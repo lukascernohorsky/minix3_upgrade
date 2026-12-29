@@ -624,6 +624,15 @@ amd64_test_real_tty_ioctl(struct proc *p)
     }
 }
 void
+amd64_test_real_wall_clock(void)
+{
+    static int reported;
+    if (!reported) {
+        reported=1;
+        direct_print("NATIVE: REAL RUNCOM PM WALL CLOCK UPDATE OK\n");
+    }
+}
+void
 amd64_test_real_boot_param(struct proc *p)
 {
     static int reported;

@@ -51,6 +51,28 @@ free_unused_boot_ramdisk()
     return 0
 }
 
+# The live mount table uses the MINIX mount(8) record format. Read it
+# directly, without depending on an additional grep process during boot.
+read_root_service_record()
+{
+    rootfs=
+    roottype=
+    while read -r dev on point type fs opts rest || [ -n "$dev" ]; do
+        [ "$point" = / ] || continue
+        [ -z "$rootfs" ] || return 1
+        [ "$on" = on ] && [ "$type" = type ] && [ -z "$rest" ] || return 1
+        case "$dev" in /dev/?*) ;; *) return 1 ;; esac
+        case "$opts" in \(*\)) ;; *) return 1 ;; esac
+        name=${dev##*/}
+        case "$name" in ""|*[!A-Za-z0-9_.-]*) return 1 ;; esac
+        case "$fs" in ""|*[!A-Za-z0-9_.-]*) return 1 ;; esac
+        case "$name" in bootramdisk) name=imgrd ;; esac
+        rootfs=fs_$(printf '%.12s' "$name")
+        roottype=$fs
+    done < "$1" || return 1
+    [ -n "$rootfs" ] && [ -n "$roottype" ]
+}
+
 # The normal system boot situation is that init(8) invokes the ramdisk RC
 # script, which invokes the NetBSD rc infrastructure, which in turn calls this
 # script through /etc/rc.d/minixrc.  With a boot ramdisk (x86_ramimage), the
@@ -344,11 +366,11 @@ start)
 	#
 	# Keep a copy around to recover the root FS from crashes
 	#
-	rootline=`cat /etc/mtab | grep "on / "`
-	rootfs=fs_`echo "$rootline" | cut -d' ' -f1 | cut -d'/' -f3`
-	[ "$rootfs" = "fs_bootramdisk" ] && rootfs=fs_imgrd
-	roottype=`echo "$rootline" | cut -d' ' -f5`
-	minix-service -c edit /service/$roottype -label $rootfs
+	if ! read_root_service_record /etc/mtab; then
+	    echo "MINIX boot: cannot identify root service in mount table" >&2
+	    exit 1
+	fi
+	minix-service -c edit "/service/$roottype" -label "$rootfs"
     fi
 
     if [ "$sflag" ]

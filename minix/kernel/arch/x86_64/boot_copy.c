@@ -1603,6 +1603,8 @@ boot_service_request_allowed(struct proc *p, const message *m)
         }
     case SYS_TIMES: case SYS_SETALARM:
         return OK;
+    case SYS_STIME: case SYS_SETTIME:
+        return p==proc_addr(PM_PROC_NR) ? OK : EPERM;
     case SYS_SIGSEND: case SYS_SIGRETURN: case SYS_GETMCONTEXT:
     case SYS_SETMCONTEXT:
         return p==proc_addr(PM_PROC_NR) ? OK : EPERM;
@@ -1866,6 +1868,28 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                 }
             }
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+            if (p==proc_addr(PM_PROC_NR) &&
+                (request.m_type==SYS_STIME || request.m_type==SYS_SETTIME)) {
+                message reply;
+                if (copy_msg_from_user((message *)f->di,&reply)!=OK)
+                    panic("native PM wall clock test result");
+                if (reply.m_source==SYSTEM && reply.m_type==OK) {
+                    int exact=0;
+                    if (request.m_type==SYS_STIME)
+                        exact=get_boottime()==request.m_lsys_krn_sys_stime.boot_time;
+                    else if (request.m_lsys_krn_sys_settime.now && system_hz) {
+                        const time_t sec=request.m_lsys_krn_sys_settime.sec;
+                        const time_t boot=get_boottime();
+                        const clock_t ticks=get_realtime();
+                        exact=sec>=boot && (uint64_t)sec-(uint64_t)boot==ticks/system_hz &&
+                            (uint64_t)request.m_lsys_krn_sys_settime.nsec*system_hz/1000000000U==ticks%system_hz;
+                    }
+                    if (exact) {
+                        extern void amd64_test_real_wall_clock(void);
+                        amd64_test_real_wall_clock();
+                    }
+                }
+            }
             if (tty_ioctl_target) {
                 message reply;
                 if (copy_msg_from_user((message *)f->di,&reply)!=OK)

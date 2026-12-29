@@ -340,3 +340,26 @@ available.
 Guest execution of the new tools, real service configuration and device
 startup, supported clock operations, process enumeration and interactive
 login are still pending. This does not certify full boot or installation.
+
+### Native wall-clock and explicit runcom completion
+
+CI #19 entered the multiuser startup path with real fsck and mount in
+both profiles. The final INIT wait still reported status 1. The observed
+clock error was the native kernel-call admission not yet supporting the
+ordinary PM time requests. The existing common SYS_STIME/SYS_SETTIME
+providers are now reached only by the actual PM service through the
+unchanged common kernel-call privilege mask; PM's existing SUPER_USER
+check remains. The common time handler checks signed adjustment bounds,
+nanoseconds, the actual unsigned clock_t tick range and full HZ ratio,
+and returns errors without wrapping or truncating. Native QEMU completion
+must observe a successful common PM time update and the resulting clock
+state, not merely a successful build.
+
+The rc worker now emits its exact final status explicitly before normal
+exit and retains an abnormal-exit trap. A failed metadata write remains
+an error. The root service name is parsed from the actual mounted-root
+record without an external grep dependency; duplicate, malformed and
+missing root records are rejected. Local lifecycle and clock models touch
+no real clock, process or device. Both actual ELF64 kernels link, and
+affected ELF32 objects compile. Device manager startup, system service
+configuration, process enumeration and actual login are still pending.

@@ -39,3 +39,8 @@ compile -Iminix/servers/vfs -c minix/servers/vfs/device.c -o "$work/vfs-device.o
 compile -Iminix/servers/vfs -c releasetools/test_amd64_tty_vfs_grant.c -o "$work/tty-grant-model.o"
 "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/vfs-device.o" "$work/tty-grant-model.o" -o "$work/tty-grant-model"
 "$work/tty-grant-model"
+compile -D__kernel__ -c minix/kernel/system/do_settime.c -o "$work/settime.o"
+compile -D__kernel__ -c minix/kernel/system/do_stime.c -o "$work/stime.o"
+compile -D__kernel__ -c releasetools/test_amd64_common_settime.c -o "$work/clock-model.o"
+"${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/settime.o" "$work/stime.o" "$work/clock-model.o" -o "$work/clock-model"
+"$work/clock-model"

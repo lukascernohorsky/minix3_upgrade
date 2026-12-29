@@ -155,6 +155,19 @@ rc_start_ordered_scripts()
 }
 
 #
+# Explicitly publish the worker result before leaving the subshell.
+# Missing or failed metadata is still an error, never a successful boot.
+rc_finish()
+{
+    local rc_status="$1"
+    trap - 0
+    if ! print_rc_metadata "exit:$rc_status"; then
+        exit 1
+    fi
+    exit "$rc_status"
+}
+
+#
 # rc_real_work
 #	Do the real work.  Output from this function will be piped into
 #	rc_postprocess(), and some of the output will be marked as
@@ -177,7 +190,7 @@ rc_real_work()
 
 	# Print a metadata line when we exit
 	#
-	trap 'es=$?; print_rc_metadata "exit:$es"; trap "" 0; exit $es' 0
+	trap 'rc_finish "$?"' 0
 
 	#	Set shell to ignore SIGINT, but children will not ignore it.
 	#	Shell catches SIGQUIT and returns to single user.
@@ -233,15 +246,15 @@ rc_real_work()
 	# For testing, allow RC_FILES_OVERRIDE from the environment to
 	# override this.
 	#
-	rc_order_startup_scripts || exit $?
+	rc_order_startup_scripts || rc_finish "$?"
 
 	#
 	# Run the scripts in order.
 	#
-	rc_start_ordered_scripts || exit $?
+	rc_start_ordered_scripts || rc_finish "$?"
 
 	print_rc_metadata "end:$(date)"
-	exit 0
+	rc_finish 0
 )
 
 #

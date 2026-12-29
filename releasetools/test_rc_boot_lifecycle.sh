@@ -16,6 +16,8 @@ extract()
 extract rc_select_worker_pid "$root/etc/rc" > "$tmp/helpers"
 extract rc_start_ordered_scripts "$root/etc/rc" >> "$tmp/helpers"
 extract free_unused_boot_ramdisk "$root/etc/rc.minix" >> "$tmp/helpers"
+extract read_root_service_record "$root/etc/rc.minix" >> "$tmp/helpers"
+extract rc_finish "$root/etc/rc" >> "$tmp/helpers"
 extract minixrc_start "$root/etc/rc.d/minixrc" >> "$tmp/helpers"
 . "$tmp/helpers"
 cat > "$tmp/ps" <<'PS'
@@ -116,3 +118,53 @@ rootcase "/dev/imgrd wrong" 0 0 1 ""
 grep -Fq 'fsck -x / $fflag $fsckopts || exit $?' "$root/etc/rc.minix"
 grep -Fq 'mount -a || exit $?' "$root/etc/rc.minix"
 echo 'PASS: rc optional worker identity, mandatory bridge failure, and safe boot-ramdisk lifecycle'
+# The exact worker completion function writes explicit metadata before exit.
+# No child can turn failed metadata or a nonzero worker status into success.
+finishcase()
+{
+    fixture_status=$1; fixture_metadata=$2
+    : > "$tmp/finish"
+    result=0
+    (
+        print_rc_metadata() {
+            printf '%s\n' "$1" >> "$tmp/finish"
+            return "$fixture_metadata"
+        }
+        trap 'rc_finish "$?"' 0
+        rc_finish "$fixture_status"
+    ) || result=$?
+    test "$result" = "$3"
+    test "$(cat "$tmp/finish")" = "exit:$fixture_status"
+}
+finishcase 0 0 0
+finishcase 7 0 7
+finishcase 0 1 1
+: > "$tmp/finish"
+result=0
+(
+    print_rc_metadata() { printf '%s\n' "$1" >> "$tmp/finish"; }
+    trap 'rc_finish "$?"' 0
+    exit 9
+) || result=$?
+test "$result" = 9
+test "$(cat "$tmp/finish")" = exit:9
+recordcase()
+{
+    printf '%s\n' "$1" > "$tmp/mtab"
+    result=0
+    read_root_service_record "$tmp/mtab" || result=$?
+    test "$result" = "$2"
+    if [ "$result" = 0 ]; then
+        test "$rootfs:$roottype" = "$3"
+    fi
+}
+recordcase '/dev/imgrd on / type mfs (rw)' 0 fs_imgrd:mfs
+recordcase '/dev/bootramdisk on / type mfs (ro)' 0 fs_imgrd:mfs
+recordcase '/dev/c0d0p0s0 on / type mfs (rw)
+/dev/c0d0p0s1 on /home type mfs (rw)' 0 fs_c0d0p0s0:mfs
+recordcase '/dev/imgrd on /home type mfs (rw)' 1 ''
+recordcase '/dev/imgrd on / type mfs (rw)
+/dev/c0d0p0s0 on / type mfs (rw)' 1 ''
+recordcase '/dev/imgrd on / type /not-a-type (rw)' 1 ''
+recordcase '/dev/imgrd on / type mfs rw' 1 ''
+echo 'PASS: explicit worker completion and actual root mount-table record selection'

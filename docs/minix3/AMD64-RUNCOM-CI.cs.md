@@ -327,3 +327,25 @@ Původní menší obrazy zůstávají dostupné.
 Čeká skutečný běh nových nástrojů v hostu MINIX, konfigurace služeb,
 start zařízení, čas, výpis procesů a interaktivní přihlášení.
 Nejedná se o kvalifikaci plného bootu ani instalace.
+
+### Nativní čas a explicitní ukončení runcom
+
+CI #19 se skutečným fsck a mount dospělo u obou profilů do multiuser
+startu. Čekání INIT stále vrátilo stav 1. Zjištěná chyba času spočívala
+v nepodporované běžné operaci PM v nativním vstupu do kernelu.
+Původní společné SYS_STIME/SYS_SETTIME jsou nyní dostupné pouze
+skutečné službě PM přes nezměněnou masku oprávnění kernelových volání;
+původní SUPER_USER kontrola PM zůstává. Zpracování času kontroluje
+rozsah znaménkové korekce, nanosekundy, skutečný neznaménkový rozsah
+clock_t a plný poměr HZ. Při chybě nedochází k přetečení ani ořezu.
+QEMU musí pozorovat skutečnou úspěšnou operaci PM a odpovídající čas,
+nikoli pouze sestavení.
+
+Worker rc nyní explicitně odešle svůj přesný stav před normálním
+ukončením; výjimečné ukončení zachytí trap. Chybný zápis metadat
+zůstává chybou. Jméno kořenové služby se načítá ze skutečného záznamu
+připojeného kořene bez externího grep; duplicita, neplatný nebo
+chybějící záznam jsou odmítnuty. Lokální modely nezasahují hodiny,
+procesy ani zařízení hostitele. Oba skutečné kernely ELF64 jsou
+slinkované, dotčené ELF32 objekty sestavené. Zbývá start správce
+zařízení, konfigurace systémových služeb, výčet procesů a přihlášení.
