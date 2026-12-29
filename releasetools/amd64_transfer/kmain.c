@@ -273,6 +273,14 @@ static unsigned shell_vfs_reports;
 static int shell_vm_op=-1,shell_pm_op=-1,shell_anon_ok;
 static unsigned shell_vm_reports,shell_pm_reports;
 static size_t shell_anon_pages;
+void amd64_test_native_root_recycled(void)
+{
+    static int reported;
+    if (!reported) {
+        reported=1;
+        direct_print("NATIVE: REAL DYNAMIC ROOT RESERVATION REUSED\n");
+    }
+}
 #endif
 #endif
 #endif

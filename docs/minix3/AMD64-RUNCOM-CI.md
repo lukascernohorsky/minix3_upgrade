@@ -55,6 +55,15 @@ validated frame, zeroes the rest, keeps the guard unmapped and rolls back
 failed allocations. The same native loader regression runs before the
 QEMU startup trial for both IPC profiles.
 
+PM rotates the child process slot, so a table reservation tied forever
+to a former slot would exhaust the finite boot reservation even after
+ordinary successful child exits. The kernel now returns validated,
+detached and zeroed dynamic table reservations to a bounded pool.
+Selection is non-consuming until successful publication; rejected
+admission leaves the reservation available. Static boot roots and live
+or quarantined predecessors are never pooled. The completion trial
+requires evidence of actual reuse following normal process cleanup.
+
 A successful completion phase is still not an interactive login or an
 installable system. The subsequent milestones are INIT reading
 `/etc/ttys`, starting real getty, and interactive console login.

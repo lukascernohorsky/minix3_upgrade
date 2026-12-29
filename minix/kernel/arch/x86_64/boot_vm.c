@@ -1,6 +1,7 @@
 #include "kernel/system.h"
 #include "native_boot_vm.h"
 #include "native_handoff.h"
+#include "native_root_pool.h"
 #include "bootstrap_paging.h"
 #include <limits.h>
 #include <sys/exec.h>
@@ -723,6 +724,58 @@ static struct service_root {
  * until that process exits. Other admitted processes have independent
  * slots; the serialized in-flight exec transaction remains singular. */
 static struct service_root exec_replacements[NR_PROCS];
+static size_t released_root_offsets[2*NR_PROCS];
+static struct amd64_native_root_pool released_roots={
+    released_root_offsets,0,__arraycount(released_root_offsets)};
+
+static int
+private_root_offset_valid(const struct amd64_boot_vm *b, size_t off)
+{
+    if (!off || off%PAGE || off/PAGE<b->table_pages ||
+        b->next_payload>b->payload_pages) return 0;
+    const size_t page=off/PAGE-b->table_pages;
+    return page<=b->next_payload && SERVICE_TABLES<=b->next_payload-page;
+}
+
+/* Select but do not consume a reservation until the ordinary root commit
+ * succeeds. Failed admission leaves the reservation available. */
+static int
+private_root_candidate(struct amd64_boot_vm *b, size_t *off)
+{
+    if (b->next_payload>b->payload_pages ||
+        released_roots.count>released_roots.capacity) return EFAULT;
+    if (released_roots.count) {
+        if (!amd64_native_root_pool_peek(&released_roots,off) ||
+            !private_root_offset_valid(b,*off)) return EFAULT;
+        return OK;
+    }
+    if (b->payload_pages-b->next_payload<SERVICE_TABLES) return ENOMEM;
+    if (b->table_pages>SIZE_MAX/PAGE ||
+        b->next_payload>SIZE_MAX/PAGE-b->table_pages) return EFAULT;
+    *off=(b->table_pages+b->next_payload)*PAGE;
+    return OK;
+}
+
+static void
+private_root_commit(struct amd64_boot_vm *b, struct service_root *slot,size_t off)
+{
+    if (slot->private_offset) panic("native dynamic root reservation occupied");
+    if (released_roots.count) {
+        if (!amd64_native_root_pool_take(&released_roots,off))
+            panic("native dynamic root reservation changed");
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+        extern void amd64_test_native_root_recycled(void);
+        amd64_test_native_root_recycled();
+#endif
+    } else {
+        if (b->next_payload>b->payload_pages ||
+            SERVICE_TABLES>b->payload_pages-b->next_payload ||
+            off!=(b->table_pages+b->next_payload)*PAGE)
+            panic("native dynamic root reservation exhausted");
+        b->next_payload+=SERVICE_TABLES;
+    }
+    slot->private_offset=off;
+}
 static struct {
     endpoint_t endpoint;
     vir_bytes pc, sp, ps;
@@ -924,11 +977,10 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
     struct proc *p=proc_addr(req->child_slot);
     struct service_root *slot=&services[req->child_slot];
     struct service_root *replacement=&exec_replacements[req->child_slot];
-    if (slot->owner || slot->retired || replacement->owner ||
-        replacement->retired || !p->p_seg.fpu_state) return EBUSY;
-    if (!n || n>PT64_BOOT_BIND_PAGES || n!=fork_count ||
-        b->next_payload>b->payload_pages ||
-        (!slot->private_offset && b->payload_pages-b->next_payload<SERVICE_TABLES))
+    if (slot->owner || slot->retired || slot->private_offset ||
+        replacement->owner || replacement->retired || replacement->private_offset ||
+        !p->p_seg.fpu_state) return EBUSY;
+    if (!n || n>PT64_BOOT_BIND_PAGES || n!=fork_count)
         return EINVAL;
     struct amd64_boot_vm_workspace *w=b->work;
     const struct amd64_kernel_root pr={parent->p_seg.p_cr3,
@@ -974,8 +1026,9 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
         manifest[count++]=(struct amd64_kernel_root_span){q->va,q->phys,PAGE,q->prot};
     }
     if (!pc || !sp || !mail_start || !mail_end) return EACCES;
-    size_t off=slot->private_offset ? slot->private_offset :
-        (b->table_pages+b->next_payload)*PAGE;
+    size_t off;
+    r=private_root_candidate(b,&off);
+    if (r!=OK) return r;
     struct pt64_vm_arena *a=&slot->arena;
     memset(a,0,sizeof(*a));
     r=pt64_vm_arena_create(a,b->base+off,b->current.physical_bits,
@@ -1036,8 +1089,7 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
         amd64_kernel_admit_root_public(p,&root,manifest,count,&b->public_page,
             w->seen,sizeof(w->seen))!=OK)
         panic("native fork root publication invariant");
-    if (!slot->private_offset) b->next_payload+=SERVICE_TABLES;
-    slot->private_offset=off;
+    private_root_commit(b,slot,off);
     for (size_t i=0;i<n;++i) {
         uint64_t bit=req->pages[i].phys/PAGE;
         self_frames[bit/8]|=(unsigned char)(1u<<(bit%8));
@@ -1077,16 +1129,13 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
         exec_start.pending) return EPERM;
     struct service_root *prior=&services[p->p_nr];
     struct service_root *slot=&exec_replacements[p->p_nr];
-    if (slot->owner || slot->retired) return EPERM;
+    if (slot->owner || slot->retired || slot->private_offset) return EPERM;
     const struct pt64_vm_boot_service *svc=&req->service;
     size_t n=svc->image.page_count, count=b->supervisor_count;
     if (!n || n>PT64_BOOT_BIND_PAGES || n!=exec_count ||
         svc->image.stack_high!=kinfo.user_sp || svc->sp<svc->image.stack_low ||
         svc->sp>=svc->ps_strings || svc->ps_strings>=svc->image.stack_high ||
-        sizeof(struct ps_strings)>svc->image.stack_high-svc->ps_strings ||
-        b->next_payload>b->payload_pages ||
-        (!slot->private_offset &&
-         b->payload_pages-b->next_payload<SERVICE_TABLES)) return EINVAL;
+        sizeof(struct ps_strings)>svc->image.stack_high-svc->ps_strings) return EINVAL;
     if (prior->owner!=p || prior->endpoint!=p->p_endpoint || prior->retired)
         return EBUSY;
     struct amd64_boot_vm_workspace *w=b->work;
@@ -1131,8 +1180,9 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
         manifest[count++]=(struct amd64_kernel_root_span){q->va,q->phys,PAGE,q->prot};
     }
     if (!pc || !sp || !ps || !ps_end) return EACCES;
-    size_t off=slot->private_offset ? slot->private_offset :
-        (b->table_pages+b->next_payload)*PAGE;
+    size_t off;
+    r=private_root_candidate(b,&off);
+    if (r!=OK) return r;
     struct pt64_vm_arena *a=&slot->arena;
     memset(a,0,sizeof(*a));
     r=pt64_vm_arena_create(a,b->base+off,b->current.physical_bits,
@@ -1188,8 +1238,7 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
     prior->owner=NULL;
     prior->endpoint=NONE;
     prior->retired=1;
-    if (!slot->private_offset) b->next_payload+=SERVICE_TABLES;
-    slot->private_offset=off;
+    private_root_commit(b,slot,off);
     for (size_t i=0;i<n;++i) {
         uint64_t bit=req->pages[i].phys/PAGE;
         self_frames[bit/8]|=(unsigned char)(1u<<(bit%8));
@@ -1451,9 +1500,9 @@ amd64_boot_switch_copy(struct proc *p, int enter)
     return r==AMD64_NATIVE_CR3_OK ? OK : EFAULT;
 }
 
-/* On UP an inactive pinned root can be retired without freeing its
- * backing frames. The VM's sealed private tree is still owned by VM.
- * Quarantine these boot frames until the regular lifecycle exists. */
+/* On UP a stopped dynamic process can return its zeroed kernel table
+ * reservation after normal SYS_CLEAR. The VM still owns its construction
+ * tree and payload release. Static boot frames remain quarantined. */
 int
 release_address_space(struct proc *p)
 {
@@ -1473,6 +1522,7 @@ release_address_space(struct proc *p)
     size_t count[2]={0,0};
     struct service_root *roots[2]={slot,&services[p->p_nr]};
     size_t nroots=slot==&exec_replacements[p->p_nr] ? 2 : 1;
+    size_t returned[2]={0,0};
     if (p->p_nr>=NR_BOOT_MODULES) {
         if (slot->retired || get_cpulocal_var(proc_ptr)!=proc_addr(PM_PROC_NR) ||
             !RTS_ISSET(p,RTS_PROC_STOP) || priv(p)!=priv_addr(USER_PRIV_ID) ||
@@ -1483,8 +1533,11 @@ release_address_space(struct proc *p)
         struct amd64_boot_vm *b=configured;
         for (size_t j=0;j<nroots;j++) {
             struct service_root *r=roots[j];
-            if (!r->private_offset || r->arena.base!=b->base+r->private_offset)
+            if (!private_root_offset_valid(b,r->private_offset) ||
+                r->arena.base!=b->base+r->private_offset ||
+                r->arena.words!=(uint64_t *)(b->alias+r->private_offset))
                 return EFAULT;
+            returned[j]=r->private_offset;
             const struct amd64_kernel_root root={r->arena.base,r->arena.words,
                 SERVICE_TABLES,b->current.physical_bits};
             if (amd64_kernel_snapshot_user(&root,b->work->seen,sizeof(b->work->seen),
@@ -1500,6 +1553,8 @@ release_address_space(struct proc *p)
                     !(self_frames[bit/8]&(1u<<(bit%8)))) return EFAULT;
             }
         }
+        if (!amd64_native_root_pool_can_add(&released_roots,returned,nroots))
+            return EFAULT;
     }
     for (size_t j=0;j<nroots;j++) {
         struct service_root *r=roots[j];
@@ -1511,11 +1566,20 @@ release_address_space(struct proc *p)
         r->owner=NULL;
         r->endpoint=NONE;
         r->retired=!r->private_offset;
+        if (r->private_offset) {
+            r->private_offset=0;
+            memset(&r->arena,0,sizeof(r->arena));
+        }
     }
     p->p_seg.p_cr3=0;
     p->p_seg.p_cr3_v=NULL;
     p->p_seg.p_cr3_pages=0;
     p->p_seg.p_cr3_phys_bits=0;
     if (get_cpulocal_var(ptproc)==p) get_cpulocal_var(ptproc)=NULL;
+    /* No live owner or CPU root can refer to these fully cleared
+     * reservations. Publish the entire validated batch together. */
+    if (p->p_nr>=NR_BOOT_MODULES &&
+        !amd64_native_root_pool_add(&released_roots,returned,nroots))
+        panic("native dynamic root reservation release invariant");
     return OK;
 }

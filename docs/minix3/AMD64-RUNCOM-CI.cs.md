@@ -56,6 +56,16 @@ Loader kopíruje pouze ověřený rámec, zbytek vynuluje, ochrannou stránku
 ponechá nezmapovanou a při selhání vrací alokované stránky. Před startem
 QEMU se pro oba IPC profily provádí stejný regresní test loaderu.
 
+PM vybírá sloty potomků postupně, proto by rezervace stránek tabulek
+navždy přidělená dřívějšímu slotu vyčerpala konečnou boot rezervu
+i po řádném ukončení potomků. Ověřené, odpojené a vynulované
+dynamické rezervace tabulek jádro vrací do omezeného fondu.
+Výběr rezervaci spotřebuje až po úspěšném zveřejnění nového obrazu;
+při neúspěchu zůstává dostupná. Statické boot kořeny, živé obrazy
+a dosud uchovávané předchozí obrazy se do fondu nevracejí.
+Test dokončení vyžaduje důkaz skutečného opětovného využití po
+řádném ukončení procesu.
+
 Úspěch této fáze stále neznamená interaktivní přihlášení nebo
 instalovatelný systém. Další milníky jsou načtení `/etc/ttys`
 procesem INIT, skutečné spuštění getty a přihlášení na konzoli.
