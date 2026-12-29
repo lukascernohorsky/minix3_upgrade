@@ -1,0 +1,42 @@
+name: MINIX AMD64 native runcom qualification
+on:
+  push:
+    branches: ['tests/amd64-runcom-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runcom:
+    name: Native runcom IPC ${{ matrix.payload }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        payload: ['56', '120']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install host prerequisites
+        shell: sh
+        run: |
+          set -eu
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends build-essential m4 qemu-system-x86 ovmf libcrypt-dev
+          for command in cc ld m4 qemu-system-x86_64; do command -v "$command"; done
+          test -r /usr/share/OVMF/OVMF_CODE_4M.fd
+          test -r /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Check both architecture contracts and runcom selection
+        shell: sh
+        run: sh releasetools/test_x86_build_target.sh
+      - name: Build and execute the isolated native runcom target
+        shell: sh
+        env:
+          PAYLOAD: ${{ matrix.payload }}
+        run: |
+          set -eu
+          case "$PAYLOAD" in 56|120) ;; *) exit 2;; esac
+          printf 'Qualifying commit %s, AMD64 payload %s\n' "$(git rev-parse HEAD)" "$PAYLOAD"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sh build.sh -m amd64 -a x86_64 -O "$RUNNER_TEMP/amd64-runcom-$PAYLOAD" -V MINIX_IPC_PAYLOAD="$PAYLOAD" amd64-runcom
