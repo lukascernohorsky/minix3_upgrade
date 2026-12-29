@@ -1731,3 +1731,14 @@ dekóduje namapovaná argv/envp a ps_strings, kontroluje nulové okraje,
 explicitní vrchol, kapacitu a rollback při pozdním selhání alokace.
 Skutečné spuštění služby a úplný boot AMD64 zatím vyžadují propojení
 s nativním procesem, VM a jádrem.
+
+### Syntaxe skriptů raného startu
+
+Kvalifikační kořen obsahuje původní `etc/rc`, `rc.subr`, `rc.conf`,
+`rc.minix`, `defaults/rc.conf` a `rc.d/minixrc`. V prvním skriptu zůstalo
+prázdné tělo podmínky po zakomentování výpisu času; záměrně tichou větev
+zachovává prázdná operace shellu. Sestavení ramdisku nyní před vytvořením
+obrazu kontroluje šest přesně připravených skriptů příkazem `sh -n`.
+Jde pouze o syntaktickou kontrolu, ne o spuštění startovacích příkazů,
+úspěšné načtení `/etc/rc` ani ověření přihlášení. Minimální obraz 512 KiB
+startovací skripty neobsahuje a zůstává beze změny.

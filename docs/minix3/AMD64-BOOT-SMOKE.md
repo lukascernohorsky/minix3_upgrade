@@ -1838,3 +1838,14 @@ decodes argv/envp and ps_strings from mapped bytes, checks exact zero
 padding and no use of the caller's stack top, and verifies scratch bounds
 and late allocation rollback. A full native VM/kernel process binding,
 actual service entry, and complete AMD64 release still require qualification.
+
+### Early startup script syntax
+
+The qualification root contains the original `etc/rc`, `rc.subr`, `rc.conf`,
+`rc.minix`, `defaults/rc.conf` and `rc.d/minixrc`. The first had an empty
+conditional body where early clock output was commented out; keep the
+intended silence with a shell no-op. The ramdisk builder now checks the six
+exact staged scripts with `sh -n` before building the image. This is a
+syntax-only check, not execution of startup commands, proof of a successful
+`/etc/rc` read, or login qualification. The minimal 512 KiB image has no
+startup scripts and remains unchanged.

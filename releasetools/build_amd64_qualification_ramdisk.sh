@@ -29,6 +29,23 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C TZ=UTC0
+mkdir "$work/image"
+if [ -n "$userland" ]; then
+    # Check the precise copies that will be installed, not just syntax in
+    # the source tree. No startup script is executed on the build host.
+    for src in ttys gettytab rc rc.subr rc.conf rc.minix defaults/rc.conf rc.d/minixrc; do
+        staged="$work/image/$(echo "$src" | tr / _)"
+        cp "$root/etc/$src" "$staged"
+        case "$src" in
+            ttys|gettytab) ;;
+            *) if ! sh -n "$staged"; then
+                    echo "Invalid shell syntax in staged /etc/$src" >&2
+                    exit 1
+                fi ;;
+        esac
+    done
+    echo "PASS: syntax of six staged startup scripts (no execution)"
+fi
 hostcc=$(command -v cc)
 hostar=$(command -v ar)
 hostostype="$(uname -s)-$(uname -r)-$(uname -m)"
@@ -63,7 +80,6 @@ mkfs="$root/minix/usr.sbin/mkfs.mfs"
 "$hostcc" -I"$mkfs/v3" -I"$tooldir/include/compat" -I"$root/tools/compat" \
     -DHAVE_NBTOOL_CONFIG_H=1 -O2 "$mkfs/mkfs.c" "$tooldir/lib/libnbcompat.a" -o "$work/mkfs.mfs"
  "$hostcc" -std=c11 -O2 -Wall -Wextra -Werror "$root/releasetools/test_amd64_qualification_mfs.c" -o "$work/check-mfs"
-mkdir "$work/image"
 cp "$mfs" "$work/image/mfs.elf"
 printf '%s\n' 'MINIX amd64 qualification only' > "$work/image/marker"
 # -T and -d are mutually exclusive in mkfs; set source timestamp as well.
@@ -87,9 +103,6 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             grep -F 'Advanced Micro Devices X86-64' header >/dev/null
             "${READELF:-readelf}" -lW "$program.elf" > segments
             if grep -Eq 'INTERP|DYNAMIC' segments; then exit 1; fi
-        done
-        for src in ttys gettytab rc rc.subr rc.conf rc.minix defaults/rc.conf rc.d/minixrc; do
-            cp "$root/etc/$src" "$(echo "$src" | tr / _)"
         done
         set -- "$@" sh.elf init.elf getty.elf ttys gettytab rc rc.subr rc.conf rc.minix defaults_rc.conf rc.d_minixrc
         # Five metadata blocks, 13 directories, 16 free blocks.
