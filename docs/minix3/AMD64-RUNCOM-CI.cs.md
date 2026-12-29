@@ -175,3 +175,15 @@ SYS_EXEC uvolní aktivní stav. Ověření grantů, kopírování, endpointů,
 oprávnění procesů ani přijetí obrazu se nemění. Hostitelská regrese
 provádí skutečný kód PM s modelovým transportem VFS a ověřuje pořadí,
 zachování argumentů, čekání a původní odpovědi. i386 dál předává přímo.
+
+
+## Běžný fstat roury
+
+Po úspěšném výpisu adresáře a spuštění rcorder proces potřebuje také
+běžná metadata deskriptoru roury. PFS již implementuje stat. Nativní
+transakce nyní podporuje jeho stávající výsledek pevné délky výhradně
+pro odpovídající běžný fstat, s původním bufferem, délkou a zachováním
+společného ověření endpointu, směru, grantu a rozsahu. Test dokončení
+navíc vyžaduje skutečný úspěšný stat roury procesu rcorder.
+Hostitelský test VFS ověřuje obsluhu PFS stat a běžný retry/revoke,
+nikoli běh hostovaného systému.

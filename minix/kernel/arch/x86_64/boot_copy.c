@@ -654,6 +654,14 @@ deliver_boot_message(struct proc *p)
             boot_pipe_io.op=op;
             boot_pipe_io.grant=io->m_vfs_fs_readwrite.grant;
             boot_pipe_io.bytes=io->m_vfs_fs_readwrite.nbytes;
+        } else if (io->m_source==VFS_PROC_NR &&
+            IS_VFS_FS_TRANSID(TRNS_GET_ID(io->m_type)) && op==REQ_STAT &&
+            GRANT_VALID(io->m_vfs_fs_stat.grant)) {
+            /* The pipe filesystem returns the ordinary stat record
+             * through the same verified request and grant mechanism. */
+            boot_pipe_io.op=REQ_STAT;
+            boot_pipe_io.grant=io->m_vfs_fs_stat.grant;
+            boot_pipe_io.bytes=sizeof(struct stat);
         }
     }
     /* A cold MFS read may consult VM, fetch a RAM disk block and
@@ -1187,8 +1195,10 @@ preflight_grant(struct proc *p, const message *m)
         if (tty) {
             if (entry.cp_flags&CPF_TRY) return ENOTSUP;
         } else if (p==proc_addr(PFS_PROC_NR)) {
-            if (boot_pipe_io.op!=(write ? REQ_WRITE : REQ_READ) ||
-                boot_pipe_io.grant!=id || boot_pipe_io.bytes!=entry.cp_u.cp_magic.cp_len)
+            if (boot_pipe_io.grant!=id ||
+                boot_pipe_io.bytes!=entry.cp_u.cp_magic.cp_len ||
+                (boot_pipe_io.op==REQ_STAT ? write :
+                 boot_pipe_io.op!=(write ? REQ_WRITE : REQ_READ)))
                 return ENOTSUP;
         } else if (p!=proc_addr(MFS_PROC_NR) || write ||
             !boot_mfs_read.active || boot_mfs_read.awaiting_block ||
@@ -1207,7 +1217,13 @@ preflight_grant(struct proc *p, const message *m)
         size_t len=entry.cp_u.cp_magic.cp_len;
         vir_bytes offset=m->m_lsys_kern_safecopy.offset;
         int op=boot_user_io[target->p_nr].op;
-        if (p==proc_addr(MFS_PROC_NR) && boot_mfs_read.op==REQ_GETDENTS) {
+        if (p==proc_addr(PFS_PROC_NR) && boot_pipe_io.op==REQ_STAT) {
+            /* A pipe stat is exactly one fixed-size fstat result.
+             * It has no application path or variable-length data. */
+            if (op!=VFS_FSTAT || start!=base || len!=length ||
+                length!=sizeof(struct stat) || offset!=0 || bytes!=length)
+                return EPERM;
+        } else if (p==proc_addr(MFS_PROC_NR) && boot_mfs_read.op==REQ_GETDENTS) {
             /* Directory data may be returned in several consecutive
              * records, but the grant must describe precisely the
              * original directory syscall's buffer and length. */
@@ -1700,7 +1716,24 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
             request.m_type==SYS_PHYSCOPY)) admission=OK;
         else admission=boot_service_request_allowed(p,&request);
         if (admission==OK) {
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+            struct proc *pipe_stat_target=NULL;
+            if (p==proc_addr(PFS_PROC_NR) && request.m_type==SYS_SAFECOPYTO &&
+                boot_pipe_io.op==REQ_STAT)
+                pipe_stat_target=grant_io_target;
+#endif
             kernel_call((message *)f->di,p);
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+            if (pipe_stat_target) {
+                message reply;
+                if (copy_msg_from_user((message *)f->di,&reply)!=OK)
+                    panic("pipe stat test result");
+                if (reply.m_source==SYSTEM && reply.m_type==OK) {
+                    extern void amd64_test_real_pipe_stat(struct proc *);
+                    amd64_test_real_pipe_stat(pipe_stat_target);
+                }
+            }
+#endif
             if (p==proc_addr(PM_PROC_NR) && request.m_type==SYS_EXEC) {
                 message reply;
                 if (copy_msg_from_user((message *)f->di,&reply)!=OK)

@@ -10,7 +10,7 @@
 #define CHECK(e) do { if (!(e)) return __LINE__; } while (0)
 static struct vmnt mountpoint;
 static int direct,magic,revoke_count,handling,send_count,flags_seen,fail_once;
-static endpoint_t owner_seen;
+static endpoint_t owner_seen, recipient_seen;
 static vir_bytes addr_seen;
 static size_t bytes_seen;
 static int req_seen;
@@ -19,19 +19,21 @@ struct worker_thread *self;
 message m_in={.m_source=INIT_PROC_NR};
 struct vmnt *find_vmnt(endpoint_t fs_e)
 {
-    if (fs_e!=MFS_PROC_NR) __builtin_trap();
+    if (fs_e!=MFS_PROC_NR && fs_e!=PFS_PROC_NR) __builtin_trap();
     return &mountpoint;
 }
 cp_grant_id_t cpf_grant_direct(endpoint_t to, vir_bytes addr, size_t bytes, int flags)
 {
-    if (to!=MFS_PROC_NR) __builtin_trap();
+    if (to!=MFS_PROC_NR && to!=PFS_PROC_NR) __builtin_trap();
+    recipient_seen=to;
     ++direct; owner_seen=VFS_PROC_NR; addr_seen=addr; bytes_seen=bytes; flags_seen=flags;
     return 17;
 }
 cp_grant_id_t cpf_grant_magic(endpoint_t to, endpoint_t owner, vir_bytes addr,
     size_t bytes, int flags)
 {
-    if (to!=MFS_PROC_NR) __builtin_trap();
+    if (to!=MFS_PROC_NR && to!=PFS_PROC_NR) __builtin_trap();
+    recipient_seen=to;
     ++magic; owner_seen=owner; addr_seen=addr; bytes_seen=bytes; flags_seen=flags;
     return 17;
 }
@@ -51,7 +53,8 @@ int vm_vfs_procctl_handlemem(endpoint_t ep, vir_bytes addr, vir_bytes len, int f
 }
 int fs_sendrec(endpoint_t fs_e, message *m)
 {
-    if (fs_e!=MFS_PROC_NR) __builtin_trap();
+    if (fs_e!=MFS_PROC_NR && !(fs_e==PFS_PROC_NR && m->m_type==REQ_STAT)) __builtin_trap();
+    if (fs_e!=recipient_seen) __builtin_trap();
     ++send_count;
     req_seen=m->m_type;
     if (req_seen==REQ_STAT) {
@@ -115,5 +118,15 @@ int main(void)
     CHECK(req_getdents(MFS_PROC_NR,10,128,buffer,4096,&pos,0)==32);
     CHECK(direct==4 && magic==6 && send_count==10 && revoke_count==10 &&
         handling==2 && owner_seen==INIT_PROC_NR && flags_seen==CPF_WRITE && pos==192);
+    CHECK(req_stat(PFS_PROC_NR,10,INIT_PROC_NR,buffer)==OK);
+    CHECK(direct==4 && magic==7 && send_count==11 && revoke_count==11 &&
+        recipient_seen==PFS_PROC_NR && owner_seen==INIT_PROC_NR &&
+        flags_seen==(CPF_WRITE|CPF_TRY) && bytes_seen==sizeof(struct stat) &&
+        req_seen==REQ_STAT);
+    fail_once=1;
+    CHECK(req_stat(PFS_PROC_NR,10,INIT_PROC_NR,buffer)==OK);
+    CHECK(direct==4 && magic==9 && send_count==13 && revoke_count==13 &&
+        recipient_seen==PFS_PROC_NR && owner_seen==INIT_PROC_NR &&
+        flags_seen==CPF_WRITE && handling==3);
     return 0;
 }

@@ -591,6 +591,19 @@ runcom_fs_observe(struct proc *p,const message *m)
         }
     }
 }
+
+void
+amd64_test_real_pipe_stat(struct proc *p)
+{
+    static int reported;
+    if (!reported && p->p_name[0]=='r' && p->p_name[1]=='c' &&
+        p->p_name[2]=='o' && p->p_name[3]=='r' &&
+        p->p_name[4]=='d' && p->p_name[5]=='e' &&
+        p->p_name[6]=='r' && !p->p_name[7]) {
+        reported=1;
+        direct_print("NATIVE: REAL RUNCOM RCORDER PIPE STAT OK\n");
+    }
+}
 static void
 runcom_exec_observe(struct proc *p,const message *m)
 {

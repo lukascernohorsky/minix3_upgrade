@@ -177,3 +177,16 @@ admission checks. The host regression exercises actual PM submission
 with a mocked VFS transport and confirms ordered forwarding, unchanged
 arguments, deferred requests and the original response path.
 The i386 path still forwards directly.
+
+
+## Ordinary pipe fstat
+
+After successful directory enumeration and rcorder exec, the process
+also needs the normal stat metadata for its pipe descriptor. PFS
+already implements the stat operation. The native transaction now
+supports its existing fixed-size result only for the corresponding
+ordinary fstat, with the original buffer, size and common endpoint,
+direction, grant and range verification intact. The completion gate
+also requires an actual successful pipe stat for rcorder.
+The host VFS test exercises the PFS stat wrapper and its normal
+retry/revoke path, not guest execution.
