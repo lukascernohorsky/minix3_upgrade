@@ -194,6 +194,7 @@ void system_init(void)
    * The call mask and native admission checks remain authoritative. */
   map(SYS_EXEC, do_exec);
   map(SYS_RUNCTL, do_runctl);
+  map(SYS_CLEAR, do_clear);
   map(SYS_SCHEDCTL, do_schedctl);
   map(SYS_SCHEDULE, do_schedule);
   map(SYS_SETALARM, do_setalarm);

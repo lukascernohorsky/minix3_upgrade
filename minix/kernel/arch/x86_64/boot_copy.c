@@ -1246,6 +1246,14 @@ static int
 boot_service_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
+    case SYS_CLEAR: {
+        struct proc *target=endpoint_lookup(m->m_lsys_krn_sys_clear.endpt);
+        if (p!=proc_addr(PM_PROC_NR) || !target || target->p_nr<NR_BOOT_MODULES ||
+            !amd64_boot_copy_ready(target) || priv(target)!=priv_addr(USER_PRIV_ID) ||
+            (priv(target)->s_flags&SYS_PROC) || !RTS_ISSET(target,RTS_PROC_STOP))
+            return EPERM;
+        return OK;
+    }
     case SYS_RUNCTL: {
         struct proc *target=endpoint_lookup(m->RC_ENDPT);
         if (p!=proc_addr(PM_PROC_NR) || !target || target->p_nr<NR_BOOT_MODULES ||

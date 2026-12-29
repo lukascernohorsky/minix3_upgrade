@@ -714,6 +714,8 @@ static struct service_root {
     struct proc *owner;
     endpoint_t endpoint;
     int retired;
+    /* Nonzero only for a separately allocated eager fork root. */
+    size_t fork_offset;
     vir_bytes service_heap_limit, service_heap_end;
     struct stackframe_s frame;
 } services[NR_PROCS];
@@ -917,12 +919,13 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
         !GET_BIT(priv(initial_vm)->s_k_call_mask,SYS_FORK-KERNEL_CALL))
         return EPERM;
     size_t n=req->count, count=b->supervisor_count;
-    if (!n || n>PT64_BOOT_BIND_PAGES || n!=fork_count ||
-        b->next_payload>b->payload_pages ||
-        b->payload_pages-b->next_payload<SERVICE_TABLES) return EINVAL;
     struct proc *p=proc_addr(req->child_slot);
     struct service_root *slot=&services[req->child_slot];
     if (slot->owner || slot->retired || !p->p_seg.fpu_state) return EBUSY;
+    if (!n || n>PT64_BOOT_BIND_PAGES || n!=fork_count ||
+        b->next_payload>b->payload_pages ||
+        (!slot->fork_offset && b->payload_pages-b->next_payload<SERVICE_TABLES))
+        return EINVAL;
     struct amd64_boot_vm_workspace *w=b->work;
     const struct amd64_kernel_root pr={parent->p_seg.p_cr3,
         parent->p_seg.p_cr3_v,parent->p_seg.p_cr3_pages,parent->p_seg.p_cr3_phys_bits};
@@ -967,7 +970,8 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
         manifest[count++]=(struct amd64_kernel_root_span){q->va,q->phys,PAGE,q->prot};
     }
     if (!pc || !sp || !mail_start || !mail_end) return EACCES;
-    size_t off=(b->table_pages+b->next_payload)*PAGE;
+    size_t off=slot->fork_offset ? slot->fork_offset :
+        (b->table_pages+b->next_payload)*PAGE;
     struct pt64_vm_arena *a=&slot->arena;
     memset(a,0,sizeof(*a));
     r=pt64_vm_arena_create(a,b->base+off,b->current.physical_bits,
@@ -1028,7 +1032,8 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
         amd64_kernel_admit_root_public(p,&root,manifest,count,&b->public_page,
             w->seen,sizeof(w->seen))!=OK)
         panic("native fork root publication invariant");
-    b->next_payload+=SERVICE_TABLES;
+    if (!slot->fork_offset) b->next_payload+=SERVICE_TABLES;
+    slot->fork_offset=off;
     for (size_t i=0;i<n;++i) {
         uint64_t bit=req->pages[i].phys/PAGE;
         self_frames[bit/8]|=(unsigned char)(1u<<(bit%8));
@@ -1444,10 +1449,41 @@ release_address_space(struct proc *p)
     }
     if (!service_matches(p)) return EFAULT;
     struct service_root *slot=service_slot(p);
+    /* VM_EXIT follows PM's successful SYS_CLEAR. For an eager clone the
+     * only shared leaf is the public page. Validate the complete root
+     * before removing any ownership bits. Never recycle an exec image
+     * or a boot-service reservation through this path. */
+    static struct amd64_kernel_user_leaf leaves[PT64_BOOT_BIND_PAGES+1];
+    size_t count=0;
+    if (p->p_nr>=NR_BOOT_MODULES) {
+        if (!slot->fork_offset || slot!=&services[p->p_nr] || slot->retired ||
+            get_cpulocal_var(proc_ptr)!=proc_addr(PM_PROC_NR) ||
+            !RTS_ISSET(p,RTS_PROC_STOP) || priv(p)!=priv_addr(USER_PRIV_ID) ||
+            (priv(p)->s_flags&SYS_PROC)) return EPERM;
+        struct amd64_boot_vm *b=configured;
+        const struct amd64_kernel_root root={slot->arena.base,slot->arena.words,
+            SERVICE_TABLES,b->current.physical_bits};
+        if (amd64_kernel_snapshot_user(&root,b->work->seen,sizeof(b->work->seen),
+            leaves,__arraycount(leaves),&count)!=OK || count<2 ||
+            leaves[count-1].va!=b->public_page.user_va ||
+            leaves[count-1].phys!=b->public_page.phys ||
+            leaves[count-1].prot!=AMD64_ROOT_USER) return EFAULT;
+        --count;
+        for (size_t i=0;i<count;i++) {
+            phys_bytes pa=leaves[i].phys;
+            uint64_t bit=pa/PAGE;
+            if (!pa || pa>=LIMIT || pa==b->public_page.phys ||
+                !(self_frames[bit/8]&(1u<<(bit%8)))) return EFAULT;
+        }
+    }
     memset(slot->arena.words,0,SERVICE_TABLES*PAGE);
+    for (size_t i=0;i<count;i++) {
+        uint64_t bit=leaves[i].phys/PAGE;
+        self_frames[bit/8]&=(unsigned char)~(1u<<(bit%8));
+    }
     slot->owner=NULL;
     slot->endpoint=NONE;
-    slot->retired=1;
+    slot->retired=!slot->fork_offset;
     p->p_seg.p_cr3=0;
     p->p_seg.p_cr3_v=NULL;
     p->p_seg.p_cr3_pages=0;

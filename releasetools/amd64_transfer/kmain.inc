@@ -6,7 +6,7 @@ for file in minix/kernel/main.c \
     minix/kernel/cpulocals.c \
     minix/kernel/system.c \
     minix/kernel/system/do_copy.c minix/kernel/system/do_safecopy.c minix/kernel/system/do_memset.c \
-    minix/kernel/system/do_fork.c minix/kernel/system/do_runctl.c minix/kernel/system/do_exec.c minix/kernel/system/do_schedctl.c minix/kernel/system/do_schedule.c minix/kernel/system/do_setalarm.c \
+    minix/kernel/system/do_fork.c minix/kernel/system/do_runctl.c minix/kernel/system/do_clear.c minix/kernel/system/do_exec.c minix/kernel/system/do_schedctl.c minix/kernel/system/do_schedule.c minix/kernel/system/do_setalarm.c \
     minix/kernel/system/do_getinfo.c \
     minix/kernel/system/do_diagctl.c \
     minix/kernel/system/do_statectl.c minix/kernel/system/do_setgrant.c \
