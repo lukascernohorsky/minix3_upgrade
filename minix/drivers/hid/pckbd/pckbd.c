@@ -15,6 +15,10 @@ static struct kbdout {
 	int offset;
 	int avail;
 	int expect_ack;
+	unsigned char inflight;
+	unsigned int retries;
+	int resend_pending;
+	int leds_disabled;
 } kbdout;
 
 static int kbd_watchdog_set = 0;
@@ -60,8 +64,8 @@ kbd_watchdog_arm(void)
 }
 
 /*
- * Retry queued writes on a quiet controller, but never resend an in-flight
- * byte without an ACK. Recovery/reset of an unresponsive device is not
+ * Retry queued writes on a quiet controller, but never blindly resend an
+ * in-flight byte without an explicit RESEND. Device recovery/reset is not
  * implemented; retain the transaction and report a stalled keyboard.
  */
 static void
@@ -75,7 +79,7 @@ kbd_watchdog(int arg __unused)
 		printf("PCKBD: watchdog should reset keyboard\n");
 	kbd_alive = 0;
 
-	if (!kbdout.expect_ack)
+	if (!kbdout.expect_ack || kbdout.resend_pending)
 		kbd_send();
 	kbd_watchdog_arm();
 }
@@ -87,12 +91,13 @@ static void
 kbd_send(void)
 {
 	u32_t sb;
+	unsigned char byte;
 	int r;
 
-	if (!kbdout.avail && !kbdout.expect_ack)
+	if (kbdout.leds_disabled || (!kbdout.avail && !kbdout.expect_ack))
 		return;
 	kbd_watchdog_arm();
-	if (kbdout.expect_ack)
+	if (kbdout.expect_ack && !kbdout.resend_pending)
 		return;
 
 	if ((r = sys_inb(KB_STATUS, &sb)) != OK) {
@@ -115,12 +120,20 @@ kbd_send(void)
 	}
 
 	/* Okay, buffer is really empty */
-	if ((r = sys_outb(KEYBD, kbdout.buf[kbdout.offset])) != OK) {
+	byte = kbdout.resend_pending ? kbdout.inflight : kbdout.buf[kbdout.offset];
+	if ((r = sys_outb(KEYBD, byte)) != OK) {
 		printf("PCKBD: send sys_outb() failed: %d\n", r);
 		return;
 	}
-	kbdout.offset++;
-	kbdout.avail--;
+	if (kbdout.resend_pending) {
+		kbdout.retries++;
+		kbdout.resend_pending = 0;
+	} else {
+		kbdout.inflight = byte;
+		kbdout.retries = 0;
+		kbdout.offset++;
+		kbdout.avail--;
+	}
 	kbdout.expect_ack = 1;
 
 	kbd_alive = 1;
@@ -145,7 +158,7 @@ scan_keyboard(unsigned char *bp, int *isauxp)
 		return FALSE;
 	}
 	if (!(sb & KB_OUT_FULL)) {
-		if (kbdout.avail && !kbdout.expect_ack)
+		if ((kbdout.avail && !kbdout.expect_ack) || kbdout.resend_pending)
 			kbd_send();
 		return FALSE;
 	}
@@ -168,16 +181,33 @@ scan_keyboard(unsigned char *bp, int *isauxp)
 	}
 	if (kind == PCKBD_BYTE_KEYBOARD_ACK) {
 		kbdout.expect_ack = 0;
+		kbdout.resend_pending = 0;
+		kbdout.retries = 0;
 		kbd_alive = 1;
 		micro_delay(KBC_IN_DELAY);
 		kbd_send();
+		return FALSE;
+	}
+	if (kind == PCKBD_BYTE_KEYBOARD_RESEND) {
+		if (kbdout.retries >= KBD_RESEND_MAX) {
+			/* Device command state is unknown; do not send another LED
+			 * transaction. Ordinary input routing continues. */
+			kbdout.leds_disabled = 1;
+			kbdout.avail = kbdout.offset = 0;
+			kbdout.expect_ack = kbdout.resend_pending = 0;
+			printf("PCKBD: LED resend limit reached; disabling LED writes\n");
+		} else {
+			kbdout.resend_pending = 1;
+			micro_delay(KBC_IN_DELAY);
+			kbd_send();
+		}
 		return FALSE;
 	}
 	if (bp)
 		*bp = b;
 	if (isauxp)
 		*isauxp = (kind == PCKBD_BYTE_AUX);
-	if (kbdout.avail && !kbdout.expect_ack) {
+	if ((kbdout.avail && !kbdout.expect_ack) || kbdout.resend_pending) {
 		micro_delay(KBC_IN_DELAY);
 		kbd_send();
 	}
@@ -217,6 +247,8 @@ kb_wait(void)
 static void
 set_leds(unsigned char ledmask)
 {
+	if (kbdout.leds_disabled)
+		return;
 	if (kbdout.avail == 0)
 		kbdout.offset = 0;
 	/* If full, drop only the new request. An in-flight byte still owns
@@ -226,7 +258,7 @@ set_leds(unsigned char ledmask)
 		kbdout.buf[kbdout.offset+kbdout.avail+1] = ledmask;
 		kbdout.avail += 2;
 	}
-	if (!kbdout.expect_ack)
+	if (!kbdout.expect_ack || kbdout.resend_pending)
 		kbd_send();
 }
 

@@ -8,6 +8,8 @@
 #define KB_COMMAND	0x64	/* I/O port for commands on AT */
 #define KB_STATUS	0x64	/* I/O port for status on AT */
 #define KB_ACK		0xFA	/* keyboard ack response */
+#define KB_RESEND	0xFE	/* keyboard explicitly requests last byte again */
+#define KBD_RESEND_MAX	3	/* maximum retransmissions per command byte */
 #define KB_AUX_BYTE	0x20	/* Auxiliary Device Output Buffer Full */
 #define KB_OUT_FULL	0x01	/* status bit set when keypress char pending */
 #define KB_IN_FULL	0x02	/* status bit set when not ready to receive */

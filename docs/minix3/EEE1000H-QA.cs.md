@@ -320,3 +320,23 @@ nepřepnuté hodiny, neúspěšný test rozhraní, chybějící odpověď,
 nepotvrzení příkazu a ACK z nesprávného zdroje, plus původní regrese.
 Produkční objekty UP/SMP mají skutečný částečný ELF32 link.
 Nejde o výsledek na fyzickém Eee PC; po bootu ověř klávesnici i touchpad.
+
+### Opakování příkazu LED klávesnice PS/2
+
+Ovladač drží přesný vyslaný bajt příkazu nebo masky LED až do potvrzení.
+Opakování dovolí jen platná odpověď RESEND z klávesnicového portu;
+bajt pohybu myši, poškozená odpověď ani samotný timeout je nezpůsobí.
+Každý bajt lze vyslat znovu nejvýše třikrát. Při vyčerpání limitu
+se do nové inicializace ovladače vypne pouze odesílání LED, aby se další
+příkazy neposílaly do neznámého stavu klávesnice. Běžné události
+klávesnice a myši se nadále zpracovávají.
+
+Model skutečného ovladače ověřuje opakování příkazu a poslední masky,
+novější požadavek přepisující předchozí vyrovnávací paměť, selhání
+zápisu, oddělení zdrojů, chybné odpovědi a vyčerpání limitu včetně
+následujících stisků kláves. Původní úplné kontroly klasifikace,
+paketů a inicializace zůstaly. Použij
+`PCKBD_UBSAN=1 sh releasetools/test_pckbd_ps2.sh`; kontrolují se
+skutečné objekty a částečné ELF32 linky pro UP i SMP. Na fyzickém
+Eee PC ještě ověř Caps Lock/Num Lock a běžné psaní; fyzický test
+tímto nenahrazujeme.

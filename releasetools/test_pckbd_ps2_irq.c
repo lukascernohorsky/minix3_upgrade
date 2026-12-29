@@ -20,6 +20,7 @@ static unsigned event_count;
 static unsigned status, data;
 static int status_error, data_error, output_error;
 static unsigned output_count, status_reads, fail_status_at;
+static unsigned last_keyboard_output;
 static unsigned fail_output_at, timer_count, irq_count;
 static int controller_mode;
 static unsigned controller_ccb, controller_command, aux_commands;
@@ -96,7 +97,8 @@ sys_outb(int port, int value)
 		}
 	} else {
 		assert(port == KEYBD);
-		assert(value == LED_CODE || value == LED_CAPS_LOCK);
+		assert(value == LED_CODE || value == LED_CAPS_LOCK || value == LED_NUM_LOCK);
+		last_keyboard_output = (unsigned)value;
 	}
 	return output_error ? 5 : OK;
 }
@@ -464,6 +466,78 @@ int main(void)
 	event(0, 0, INPUT_PAGE_KEY, INPUT_KEY_PAUSE, INPUT_PRESS, 0);
 	event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_PAUSE, INPUT_RELEASE, 0);
 	puts("PASS: extended Ctrl-Break/Pause mapping remains unchanged");
+
+	/* Explicit keyboard RESEND is not an implicit timeout retransmit.
+	 * The exact byte survives queuing a newer LED request, even when the
+	 * pending buffer is reused after the old final payload was sent. */
+	event_count = 0;
+	output_count = 0;
+	set_leds(LED_CAPS_LOCK);
+	assert(output_count == 1 && last_keyboard_output == LED_CODE &&
+	    kbdout.expect_ack && kbdout.avail == 1);
+	keyboard(KB_RESEND);
+	assert(output_count == 2 && last_keyboard_output == LED_CODE &&
+	    kbdout.retries == 1 && kbdout.avail == 1 && kbdout.expect_ack);
+	/* A mouse movement octet of the same value is not a request. */
+	aux(8); aux(KB_RESEND); aux(0);
+	assert(event_count == 1 && output_count == 2 && kbdout.retries == 1);
+	event(0, 1, INPUT_PAGE_GD, INPUT_GD_X, 254, INPUT_FLAG_REL);
+	keyboard(KB_ACK);
+	assert(output_count == 3 && last_keyboard_output == LED_CAPS_LOCK &&
+	    !kbdout.avail && kbdout.expect_ack && !kbdout.retries);
+	set_leds(LED_NUM_LOCK);
+	assert(output_count == 3 && kbdout.avail == 2);
+	keyboard(KB_RESEND);
+	assert(output_count == 4 && last_keyboard_output == LED_CAPS_LOCK &&
+	    kbdout.retries == 1 && kbdout.avail == 2);
+	keyboard(KB_ACK);
+	assert(output_count == 5 && last_keyboard_output == LED_CODE);
+	keyboard(KB_ACK);
+	assert(output_count == 6 && last_keyboard_output == LED_NUM_LOCK);
+	keyboard(KB_ACK);
+	assert(!kbdout.avail && !kbdout.expect_ack);
+	timer_fire();
+	puts("PASS: explicit resend preserves exact command and payload across newer LED requests and AUX traffic");
+
+	/* Failed transmission leaves the same explicit retry pending; a
+	 * watchdog poll may retry the unsent byte without advancing the queue. */
+	output_count = 0;
+	set_leds(LED_CAPS_LOCK);
+	output_error = 1;
+	keyboard(KB_RESEND);
+	assert(output_count == 2 && kbdout.resend_pending &&
+	    kbdout.retries == 0 && kbdout.avail == 1 && kbdout.expect_ack);
+	output_error = 0;
+	timer_fire();
+	assert(output_count == 3 && !kbdout.resend_pending &&
+	    kbdout.retries == 1 && last_keyboard_output == LED_CODE);
+	deliver(KB_OUT_FULL | KB_PARITY, KB_RESEND);
+	assert(output_count == 3 && kbdout.retries == 1);
+	keyboard(KB_ACK); keyboard(KB_ACK); timer_fire();
+	assert(!kbdout.expect_ack && !kbd_watchdog_set);
+	puts("PASS: failed resend write and corrupted reply cannot consume the queued transaction");
+
+	/* Repeated explicit RESEND is bounded per byte. Once the device state
+	 * is ambiguous, quarantine LED output, but continue real key input. */
+	output_count = event_count = 0;
+	set_leds(LED_CAPS_LOCK);
+	for (unsigned n = 0; n < KBD_RESEND_MAX; n++) {
+		keyboard(KB_RESEND);
+		assert(output_count == n+2 && last_keyboard_output == LED_CODE &&
+		    kbdout.retries == n+1 && kbdout.expect_ack);
+	}
+	keyboard(KB_RESEND);
+	assert(output_count == KBD_RESEND_MAX+1 && kbdout.leds_disabled &&
+	    !kbdout.expect_ack && !kbdout.resend_pending && !kbdout.avail);
+	set_leds(LED_NUM_LOCK);
+	assert(output_count == KBD_RESEND_MAX+1);
+	timer_fire();
+	assert(!kbd_watchdog_set);
+	keyboard(0x1e); keyboard(0x9e);
+	assert(event_count == 2);
+	event(0, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_PRESS, 0);
+	event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_RELEASE, 0);
+	puts("PASS: bounded resend exhaustion quarantines LED output, not ordinary keyboard input");
 
 	return 0;
 }

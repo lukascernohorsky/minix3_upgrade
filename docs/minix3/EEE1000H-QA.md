@@ -329,3 +329,23 @@ missing reply, non-ACK and wrong-source ACK, plus existing keyboard and
 mouse regression cases. Both UP/SMP production objects partially link as
 ELF32. This is not a physical Eee PC result; check the real internal
 keyboard and pointing device after boot.
+
+### PS/2 keyboard LED retransmission
+
+The keyboard driver now retains the exact transmitted command or LED
+mask byte while it awaits acknowledgement. Only a valid keyboard-port
+RESEND reply authorizes retransmission; a mouse motion byte, corrupted
+reply or silent timeout cannot do so. Each byte can be retransmitted at
+most three times. If that limit is exhausted, LED output is disabled
+until driver reinitialization rather than sending new commands into an
+unknown keyboard state. Ordinary keyboard and mouse events still route.
+
+The actual driver host fixture checks command and final-payload resend,
+a newer queued LED request overwriting the old buffer, loss of a write,
+source separation, invalid replies and exhaustion with subsequent key
+events. The existing exhaustive classification, keyboard/mouse packet
+and controller initialization cases remain. Run
+`PCKBD_UBSAN=1 sh releasetools/test_pckbd_ps2.sh`; both UP and SMP
+production ELF32 objects and partial links are checked. On the physical
+Eee PC, still verify Caps Lock/Num Lock changes and real typed keys;
+no physical input qualification is claimed here.
