@@ -1068,7 +1068,7 @@ _start: ret
 .section .note.GNU-stack,"",@progbits
 S
     for fixture in near over; do
-        case "$fixture" in near) fixture_pages=1248;; over) fixture_pages=1536;; esac
+        case "$fixture" in near) fixture_pages=$((${bind_pages%u}-${heap_pages%u}-32));; over) fixture_pages=${bind_pages%u};; esac
         x86_archive_compile -D__NetBSD__ -D_MINIX -DSERVICE_CAPACITY_PAGES="$fixture_pages" \
             -c "$work/service-capacity.S" -o "$work/capacity-$fixture.o"
         "$target_ld" -m "$emu" -z max-page-size=4096 --fatal-warnings \

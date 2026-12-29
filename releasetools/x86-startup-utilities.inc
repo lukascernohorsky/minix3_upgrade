@@ -15,10 +15,10 @@ if [ "$bits" = 64 ] && [ ! -f "$inc/x86/cpu.h" ]; then
     cp sys/arch/x86/include/cpu.h "$work/headers/x86/cpu.h"
 fi
 programs="date cat mkdir rm mv chmod hostname sync id uname fmt sysctl"
-if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk mount umount readclock fsck fsck_mfs minix-service"; fi
+if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk mount umount readclock fsck fsck_mfs minix-service devmand"; fi
 for app in $programs; do
     component=bin/$app
-    case "$app" in id|uname|fmt|cut|wc) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; esac
+    case "$app" in id|uname|fmt|cut|wc) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service|devmand) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; esac
     component_obj="$startup/$app"
     mkdir "$component_obj"
     component_mode=
@@ -29,6 +29,7 @@ for app in $programs; do
         ps) sources="fmt.c keyword.c nlist.c print.c ps.c"; component_mode=-DMINIX_NATIVE_PS_LIVE;;
         fsck) sources="fsck.c fsutil.c preen.c";;
         fsck_mfs) sources="fsck.c";;
+        devmand) sources="main.c usb_scan.l usb.y";;
         minix-service) sources="minix-service.c parse.c util.c";;
         *) sources="$app.c";;
     esac
@@ -39,9 +40,21 @@ for app in $programs; do
     fi
     if [ "$app" = ps ]; then sources="$sources minix_live_kvm.c"; fi
     flags=$(getty_termmake -V '${CPPFLAGS}')
+    if [ "$app" = devmand ]; then
+        (cd "$component_obj" &&
+            "$nbyacc" -d "$root/$component/usb.y" &&
+            "$nblex" -t "$root/$component/usb_scan.l" > usb_scan.c)
+        sources="main.c usb_scan.c y.tab.c"
+        component_mode="-I$component_obj"
+        if [ ! -f "$inc/minix/usb.h" ]; then
+            mkdir -p "$work/headers/minix"
+            cp minix/include/minix/usb.h "$work/headers/minix/"
+        fi
+    fi
     for file in $sources; do
         obj="$component_obj/${file%.c}.o"
         source="$component/$file"
+        case "$app:$file" in devmand:usb_scan.c|devmand:y.tab.c) source="$component_obj/$file";; esac
         if [ "$app:$file" = fmt:head.c ]; then source=usr.bin/mail/head.c; fi
         compile -D_FORTIFY_SOURCE=2 $component_mode $flags -I"$component" -c "$source" -o "$obj"
         check_object "$obj"
@@ -120,7 +133,7 @@ if [ "$bits" = 64 ]; then
       'lib/libc/string stresep' \
       'lib/libc/ssp strcpy_chk' \
       'lib/libc/stdlib system' \
-      'lib/libc/stdio vprintf' \
+      'lib/libc/stdio vprintf fscanf' \
       'lib/libutil getfsspecname opendisk'; do
         set -- $group; dir=$1; shift
         for name; do
@@ -174,6 +187,11 @@ for app in $programs; do
             echo 'Unexpected kernel-file backend in native live ps' >&2
             exit 1
         fi
+    fi
+    if [ "$app" = devmand ]; then
+        for sym in yyparse yylex yywrap; do
+            grep -Eq "^$sym T " "$startup/symbols"
+        done
     fi
     if [ "$app" = printroot ]; then
         # Native dirent.h maps the two calls to the versioned ABI.

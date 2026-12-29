@@ -11,7 +11,7 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
 stage="$root/releasetools/stage_amd64_shell_root.sh"
-programs='init sh getty rcorder login sleep sysenv expr stty date cat mkdir rm mv chmod hostname sync ps printroot ramdisk mount umount readclock id uname fmt cut wc sysctl fsck fsck_mfs minix-service'
+programs='init sh getty rcorder login sleep sysenv expr stty date cat mkdir rm mv chmod hostname sync ps printroot ramdisk mount umount readclock id uname fmt cut wc sysctl fsck fsck_mfs minix-service devmand'
 unset X86_IPC_PAYLOAD
 export X86_LOGIN_ROOT=yes X86_STARTUP_UTILITIES=yes
 copy_profile()
@@ -81,7 +81,7 @@ copy_profile "$source56" "$work/malformed"
 printf 'not an executable\n' > "$work/malformed/sh.elf"
 expect_fail "$work/malformed" sh "$stage"
 # The new utilities are mandatory members of the expanded stage.
-for app in cut wc ramdisk mount umount readclock fsck fsck_mfs minix-service; do
+for app in cut wc ramdisk mount umount readclock fsck fsck_mfs minix-service devmand; do
     dest=$work/missing-$app
     copy_profile "$source56" "$dest"
     rm "$dest/$app.elf"

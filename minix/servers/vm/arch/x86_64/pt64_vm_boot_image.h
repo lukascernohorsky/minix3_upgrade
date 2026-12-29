@@ -100,7 +100,7 @@ int pt64_vm_load_boot_module_heap(pt_t *, const struct boot_image *,
  * copied argc/argv/envp frame. Keep the existing frame and grant limits. */
 #define PT64_NATIVE_EXEC_STACK_BYTES (128UL*1024UL)
 /* MEMORY embeds the MFS root and still needs its own heap and stack. */
-#define PT64_SERVICE_BIND_PAGES 1536u
+#define PT64_SERVICE_BIND_PAGES 2304u
 #define PT64_SERVICE_HEAP_PAGES 64u
 struct pt64_boot_bind {
     struct pt64_vm_boot_service service;

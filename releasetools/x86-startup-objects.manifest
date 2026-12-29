@@ -108,6 +108,7 @@ minix-service.o
 parse.o
 util.o
 [lib64]
+fscanf.o
 configfile.o
 fslib.o
 fstab.o
@@ -127,3 +128,7 @@ posix_spawn_sched.o
 strcpy_chk.o
 statvfs.o
 vprintf.o
+[devmand]
+main.o
+usb_scan.o
+y.tab.o

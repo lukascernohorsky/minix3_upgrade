@@ -101,7 +101,7 @@ static const struct item login_tree[] = {
     DIR(1,"tmp"), DIR(1,"home"), {53,"bootqa",0040700,1001,0},
     {1,"root",0040700,0,0}
 };
-static struct item startup_tree[96];
+static struct item startup_tree[129];
 static const char *const startup_names[] = {
     "date", "cat", "mkdir", "rm", "mv", "chmod", "hostname", "sync", "ps", "printroot", "ramdisk", "mount", "umount", "readclock"
 };
@@ -112,13 +112,14 @@ static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra,
     static const char *const usr_names[] = {"id", "uname", "fmt", "cut", "wc"};
     enum { dev_insertion=12, insertion=18, sbin_insertion=21, usr_insertion=26, rc_insertion=37, metadata_insertion=44 };
     const unsigned extra=8+ps_extra+root_extra+tools_extra+3*boot_extra;
-    const unsigned metadata_extra=2*boot_extra;
+    const unsigned extended=sbin_extra==5;
+    const unsigned metadata_extra=2*boot_extra+3*extended;
     const unsigned full_usr=3+2*tools_extra;
     unsigned old_count=sizeof login_tree/sizeof *login_tree;
     if (tools_extra>1 || (tools_extra && !root_extra) ||
         (usr_extra!=0 && usr_extra!=full_usr) ||
         boot_extra>1 || (boot_extra && !tools_extra) ||
-        (sbin_extra!=0 && sbin_extra!=1+3*boot_extra) || (sbin_extra && usr_extra!=full_usr) ||
+        (sbin_extra!=0 && sbin_extra!=1+3*boot_extra+extended) || (sbin_extra && usr_extra!=full_usr) ||
         ps_extra>1 || (ps_extra && (!sbin_extra || usr_extra!=full_usr)) ||
         rc_extra>1 || (rc_extra && !ps_extra) ||
         root_extra>1 || (root_extra && !rc_extra) ||
@@ -144,7 +145,7 @@ static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra,
         const struct item item=BIN(24+root_extra+extra+sbin_extra,usr_names[n],28+extra+n);
         startup_tree[usr_insertion+root_extra+extra+sbin_extra+n]=item;
     }
-    static const char *const sbin_names[]={"sysctl", "fsck", "fsck_mfs", "minix-service"};
+    static const char *const sbin_names[]={"sysctl", "fsck", "fsck_mfs", "minix-service", "devmand"};
     for (unsigned n=0;n<sbin_extra;n++) {
         const struct item item=BIN(18+root_extra+extra,sbin_names[n],28+extra+usr_extra+n);
         startup_tree[sbin_insertion+root_extra+extra+n]=item;
@@ -159,8 +160,36 @@ static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra,
         const unsigned arg=28+extra+usr_extra+sbin_extra+rc_extra;
         const struct item fstab=CFG(parent,"fstab",arg), mtab=CFG(parent,"mtab",arg+1);
         startup_tree[dst]=fstab; startup_tree[dst+1]=mtab;
+        if (extended) {
+            const struct item conf=CFG(parent,"system.conf",arg+2);
+            const struct item dir=DIR(parent,"devmand");
+            const struct item cfg=CFG(dst+3,"devmand.cfg",arg+3);
+            startup_tree[dst+2]=conf;
+            startup_tree[dst+3]=dir;
+            startup_tree[dst+4]=cfg;
+        }
     }
-    return old_count+extra+usr_extra+sbin_extra+rc_extra+root_extra+metadata_extra-1;
+    unsigned count=old_count+extra+usr_extra+sbin_extra+rc_extra+root_extra+metadata_extra-1;
+    if (extended) {
+        static const char *const services[]={
+            "rs","vm","pm","sched","vfs","ds","tty","memory","mib","pfs"
+        };
+        const unsigned nsvc=sizeof services/sizeof *services;
+        if (count+nsvc>=sizeof startup_tree/sizeof *startup_tree)
+            fail("service inode inventory");
+        /* Insert after MFS, renumbering references to all later parents. */
+        for (unsigned n=count;n>3;n--) {
+            struct item item=startup_tree[n];
+            if (item.parent>3) item.parent+=nsvc;
+            startup_tree[n+nsvc]=item;
+        }
+        for (unsigned n=0;n<nsvc;n++) {
+            const struct item item=BIN(2,services[n],57+n);
+            startup_tree[4+n]=item;
+        }
+        count+=nsvc;
+    }
+    return count;
 }
 
 static unsigned bit(unsigned map,unsigned n)
@@ -174,13 +203,13 @@ static void entry(const unsigned char *p,unsigned n,const char *name)
 }
 int main(int argc,char **argv)
 {
-    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43 && argc!=46 && argc!=54) fail("expected image, mfs, marker and optional userland inputs");
+    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43 && argc!=46 && argc!=54 && argc!=67) fail("expected image, mfs, marker and optional userland inputs");
     const struct item *tree=argc==28 ? login_tree : shell_tree;
     unsigned count=argc==4 ? 6 : (argc==28 ? sizeof login_tree : sizeof shell_tree)/sizeof *tree-1;
-    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43 || argc==46 || argc==54) {
+    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43 || argc==46 || argc==54 || argc==67) {
         tree=startup_tree;
-        count=startup_tree_init(argc>=46 ? 5 : argc>=39 ? 3 : 0, argc==54 ? 4 : argc>=40 ? 1 : 0,
-            argc>=41 ? 1 : 0, argc>=42 ? 1 : 0, argc>=43 ? 1 : 0, argc>=46 ? 1 : 0, argc==54 ? 1 : 0);
+        count=startup_tree_init(argc>=46 ? 5 : argc>=39 ? 3 : 0, argc==67 ? 5 : argc==54 ? 4 : argc>=40 ? 1 : 0,
+            argc>=41 ? 1 : 0, argc>=42 ? 1 : 0, argc>=43 ? 1 : 0, argc>=46 ? 1 : 0, argc>=54 ? 1 : 0);
     }
     limit=argc==4 ? 32 : argc>=39 ? 128 : 64;
     first_zone=4+(limit+63)/64;

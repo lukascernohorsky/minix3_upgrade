@@ -15,7 +15,7 @@ case "${X86_STARTUP_UTILITIES:-no}" in
     yes) test "$#" -eq 5 || exit 2
          startup_bin="date cat mkdir rm mv chmod hostname sync ps printroot ramdisk mount umount readclock"
          startup_usr="id uname fmt cut wc"
-         startup_sbin="sysctl fsck fsck_mfs minix-service"
+         startup_sbin="sysctl fsck fsck_mfs minix-service devmand"
          startup_rc="rc.d/DISKS"
          startup_programs="$startup_bin $startup_usr $startup_sbin";;
     *) exit 2;;
@@ -124,6 +124,21 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
 (
     cd "$work/image"
     inodes=32; blocks=128
+    services=
+    config_files=
+    if [ -n "$startup_rc" ]; then
+        # The first MEMORY link still contains only the small recovery MFS.
+        # Copy its loadable segments before the outer login image is linked.
+        services="rs vm pm sched vfs ds tty memory mib pfs"
+        for name in $services; do
+            src=$name
+            if [ "$name" = vm ]; then src=vm-boot; fi
+            "${OBJCOPY:-objcopy}" -S "$mfs_dir/$src.elf" "$name.elf"
+        done
+        cp "$root/etc/system.conf" .
+        cp "$root/minix/commands/devmand/devmand.cfg" .
+        config_files="system.conf devmand.cfg"
+    fi
     set -- imgrd.mfs mfs.elf marker
     if [ -n "$userland" ]; then
         grep -Ex 'ELF64 IPC(56|120)' "$userland/profile" >/dev/null
@@ -133,7 +148,7 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
         for program in $apps; do
             cp "$userland/$program.elf" "$program.elf"
         done
-        for program in $apps mfs; do
+        for program in $apps mfs $services; do
             "${READELF:-readelf}" -hW "$program.elf" > header
             grep -Eq 'Class:[[:space:]]+ELF64' header
             grep -Eq 'Type:[[:space:]]+EXEC' header
@@ -158,7 +173,9 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             if [ -n "$startup_rc" ]; then
                 printf "%s\n" "/dev/imgrd / mfs rw 0 0" > fstab
                 printf "%s\n" "/dev/imgrd on / type mfs (rw)" > mtab
-                extras="$extras rc.d_DISKS fstab mtab"
+                extras="$extras rc.d_DISKS fstab mtab $config_files"
+                for name in $services; do extras="$extras $name.elf"; done
+                blocks=$((blocks+1)) # /etc/devmand
             fi
             set -- "$@" $extras
             blocks=$((blocks+5))
@@ -297,7 +314,22 @@ PROTO
         if [ -n "$startup_rc" ]; then
             # VFS mounts the existing DEV_IMGRD (major 1, minor 6)
             # as root in this qualification image. No SATA target is assumed.
-            awk '/^  ttyc3 c--600 / {print; print "  imgrd b--600 0 0 1 6"; next}
+            awk -v services="$services" '
+                 /^  mfs ---755 / {
+                     print
+                     n=split(services,names," ")
+                     for (i=1;i<=n;i++) print "  " names[i] " ---755 0 0 " names[i] ".elf"
+                     next
+                 }
+                 /^  mtab ---644 / {
+                     print
+                     print "  system.conf ---644 0 0 system.conf"
+                     print "  devmand d--755 0 0"
+                     print "   devmand.cfg ---644 0 0 devmand.cfg"
+                     print "  $"
+                     next
+                 }
+                 /^  ttyc3 c--600 / {print; print "  imgrd b--600 0 0 1 6"; next}
                  /^   minixrc ---755 / {print; print "   DISKS ---755 0 0 rc.d_DISKS"; next}
                  {print}' login.proto > startup.proto
             mv startup.proto login.proto
@@ -319,7 +351,7 @@ PROTO
         cp init.elf sh.elf
         if "$work/check-mfs" "$@" >/dev/null 2>&1; then exit 1; fi
         mv saved-sh sh.elf
-        for app in $startup_programs; do
+        for app in $startup_programs $services; do
             mv "$app.elf" saved-app
             cp sh.elf "$app.elf"
             if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
@@ -334,7 +366,7 @@ PROTO
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-disks rc.d_DISKS
             echo "PASS: startup dependency file substitution rejected"
-            for table in fstab mtab; do
+            for table in fstab mtab $config_files; do
                 mv "$table" "saved-$table"
                 printf "%s\n" invalid > "$table"
                 if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
@@ -342,17 +374,19 @@ PROTO
                 mv "saved-$table" "$table"
             done
             echo "PASS: root mount record substitutions rejected"
-            # The expanded inventory places the actual block device at inode 12.
+            # The expanded inventory places the actual block device at inode 22.
             # Corrupt only its minor number in this disposable image, then restore.
-            printf "\000" | dd of=imgrd.mfs bs=1 seek=17112 conv=notrunc 2>/dev/null
+            printf "\000" | dd of=imgrd.mfs bs=1 seek=17752 conv=notrunc 2>/dev/null
             if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
             grep -Fq "device identity" mismatch
             cp repeat.mfs imgrd.mfs
             echo "PASS: wrong root block device minor rejected"
         fi
     fi
-    # Inode 6 is the console in both layouts.
-    printf "\000" | dd of=imgrd.mfs bs=1 seek=16704 conv=notrunc 2>/dev/null
+    # Each added service precedes /dev/console in the inode table.
+    console_offset=16704
+    for name in $services; do console_offset=$((console_offset+64)); done
+    printf "\000" | dd of=imgrd.mfs bs=1 seek="$console_offset" conv=notrunc 2>/dev/null
     if "$work/check-mfs" "$@" >/dev/null 2>&1; then exit 1; fi
     mv repeat.mfs imgrd.mfs
     printf "%s\n" "different fixture value" > marker

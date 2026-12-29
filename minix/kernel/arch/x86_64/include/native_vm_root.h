@@ -9,8 +9,8 @@ int amd64_boot_vm_self_map(struct proc *, uint64_t, uint64_t, int, int);
 #define AMD64_ROOT_MAX_TABLES 65536u
 #define AMD64_ROOT_MAX_SPANS 64u
 /* The firmware handoff stays fixed. Service admission also accommodates
- * a fragmented service with up to 6 MiB of mapped payload and heap, one manifest entry per leaf. */
-#define AMD64_ADMISSION_MAX_SPANS (AMD64_ROOT_MAX_SPANS+1536u)
+ * a fragmented service with up to 9 MiB of mapped payload and heap, one manifest entry per leaf. */
+#define AMD64_ADMISSION_MAX_SPANS (AMD64_ROOT_MAX_SPANS+2304u)
 #define AMD64_ROOT_MAX_LEAVES 65536u
 enum amd64_root_prot {
     AMD64_ROOT_WRITE = 1u,
