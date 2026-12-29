@@ -210,7 +210,7 @@ static int boot_rs_update_pending, boot_rs_update_consumed;
 static struct {
     endpoint_t owner;
     vir_bytes descriptor;
-    int captured, request_type, priv_read;
+    int captured, request_type, priv_read, schedule_pending;
     endpoint_t priv_target;
     sys_id_t priv_id;
     struct rs_start start;
@@ -1250,6 +1250,7 @@ static int
 boot_rs_restrict_update(struct proc *rs, struct proc *target, vir_bytes address)
 {
     static struct priv candidate;
+    boot_rs_start.schedule_pending=0;
     if (!boot_rs_edit_active(rs))
         return boot_rs_edit_refused("edit request context not established");
     if (!boot_rs_start.priv_read)
@@ -1308,7 +1309,6 @@ boot_rs_restrict_update(struct proc *rs, struct proc *target, vir_bytes address)
     return OK;
 }
 
-#ifdef MINIX_AMD64_REAL_RS_ENTRY
 static int
 boot_rs_update_applied(struct proc *target, const struct priv *expected)
 {
@@ -1323,7 +1323,43 @@ boot_rs_update_applied(struct proc *target, const struct priv *expected)
     }
     return 1;
 }
+
+/* This is the scheduling part of a completed restrictive RS edit, not
+ * the fresh-service bootstrap admission. The kernel-call result must
+ * have proved the same existing service's privilege update. Consume
+ * that proof once, even on refusal. The common scheduler and existing
+ * kernel-call mask remain authoritative. */
+static int
+boot_rs_edit_schedule(struct proc *rs, struct proc *target, const message *m)
+{
+    boot_rs_start.schedule_pending=0;
+    if (!boot_rs_edit_active(rs) || !target ||
+        target==proc_addr(INIT_PROC_NR) ||
+        target->p_endpoint!=boot_rs_start.priv_target || !priv(target) ||
+        priv(target)->s_id!=boot_rs_start.priv_id ||
+        priv(target)->s_id!=static_priv_id(target->p_nr) ||
+        priv(target)->s_proc_nr!=target->p_nr ||
+        !(priv(target)->s_flags&SYS_PROC) ||
+        RTS_ISSET(target,RTS_NO_PRIV|RTS_NO_QUANTUM) ||
+        target->p_scheduler || !target->p_cpu_time_left ||
+        target->p_cpu!=0 ||
+        boot_rs_start.start.rss_scheduler!=KERNEL ||
+        m->m_lsys_krn_schedctl.flags!=SCHEDCTL_FLAG_KERNEL ||
+        !amd64_rs_edit_schedule_matches(
+            boot_rs_start.start.rss_priority,
+            boot_rs_start.start.rss_quantum,
+            boot_rs_start.start.rss_cpu,
+            m->m_lsys_krn_schedctl.priority,
+            m->m_lsys_krn_schedctl.quantum,
+            m->m_lsys_krn_schedctl.cpu,
+            target->p_cpu,TASK_Q,NR_SCHED_QUEUES))
+        return boot_rs_edit_refused("edit scheduling context or policy mismatch");
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+    extern void amd64_test_rs_edit_stage(const char *);
+    amd64_test_rs_edit_stage("bounded edit scheduling accepted");
 #endif
+    return OK;
+}
 
 /* Only the ordinary fresh-start operations already needed by production
  * RS. The common dispatch checks the caller's kernel-call privilege mask.
@@ -1373,6 +1409,8 @@ boot_rs_request_allowed(struct proc *p, const message *m)
                 m->m_lsys_krn_sys_times.endpt==NONE) ? OK : ENOTSUP;
     case SYS_SCHEDCTL: {
         struct proc *target=boot_rs_target(p,m->m_lsys_krn_schedctl.endpoint);
+        if (boot_rs_start.schedule_pending)
+            return boot_rs_edit_schedule(p,target,m);
         if (!(priv(p)->s_flags&ROOT_SYS_PROC) || !target ||
             target==p || target==proc_addr(VM_PROC_NR) ||
             target==proc_addr(INIT_PROC_NR) || !priv(target) ||
@@ -2123,12 +2161,27 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
 
 #endif
             kernel_call((message *)f->di,p);
+            if (p==rs && boot_rs_edit_active(p) &&
+                request.m_type==SYS_PRIVCTL &&
+                request.m_lsys_krn_sys_privctl.request==SYS_PRIV_UPDATE_SYS) {
+                message reply;
+                struct proc *target=boot_rs_target(p,
+                    request.m_lsys_krn_sys_privctl.endpt);
+                boot_rs_start.schedule_pending=0;
+                if (target && target->p_endpoint==boot_rs_start.priv_target &&
+                    boot_rs_update_consumed &&
+                    copy_msg_from_user((message *)f->di,&reply)==OK &&
+                    reply.m_source==SYSTEM && reply.m_type==OK &&
+                    boot_rs_update_applied(target,&boot_rs_update_snapshot))
+                    boot_rs_start.schedule_pending=1;
+            }
             if (p==rs && boot_rs_edit_active(p) && request.m_type==SYS_GETINFO &&
                 request.m_lsys_krn_sys_getinfo.request==GET_PRIV) {
                 message reply;
                 static struct priv observed;
                 struct proc *target=boot_rs_target(p,request.m_lsys_krn_sys_getinfo.val_len2_e);
                 boot_rs_start.priv_read=0;
+                boot_rs_start.schedule_pending=0;
                 if (target && priv(target) &&
                     copy_msg_from_user((message *)f->di,&reply)==OK &&
                     reply.m_source==SYSTEM && reply.m_type==OK &&

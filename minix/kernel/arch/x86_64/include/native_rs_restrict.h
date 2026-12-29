@@ -21,6 +21,22 @@ amd64_rs_preserve_self_manager(const struct priv *current, struct priv *next,
         next->s_sig_mgr=current->s_sig_mgr;
 }
 
+/* Exact scheduling arguments from the already authenticated ordinary
+ * edit. Native bootstrap supports kernel scheduling on the current CPU
+ * and the range used by the shipped service configuration (up to 500 ms,
+ * no kernel task queue). This does not confer any privilege or permit
+ * migration, a scheduler change or arbitrary scheduling of a peer. */
+static inline int
+amd64_rs_edit_schedule_matches(int configured_priority, int configured_quantum,
+    int configured_cpu, int priority, int quantum, int cpu, int current_cpu,
+    int task_queue, int queues)
+{
+    return priority==configured_priority && quantum==configured_quantum &&
+        cpu==configured_cpu && priority>task_queue && priority<queues &&
+        quantum>0 && quantum<=500 &&
+        (cpu==-1 || cpu==current_cpu);
+}
+
 enum amd64_rs_policy_issue {
     AMD64_RS_POLICY_OK,
     AMD64_RS_POLICY_IDENTITY,

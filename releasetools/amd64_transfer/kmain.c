@@ -1387,8 +1387,16 @@ amd64_test_real_rs_result(struct proc *p, const message *request,
         if (!isokendpt(request->m_lsys_krn_schedctl.endpoint,&nr) ||
             nr<0 || nr>=NR_BOOT_MODULES ||
             (proc_addr(nr)->p_rts_flags&RTS_NO_QUANTUM) ||
-            !proc_addr(nr)->p_cpu_time_left)
-            panic("RS scheduling did not set a quantum");
+            !proc_addr(nr)->p_cpu_time_left ||
+            proc_addr(nr)->p_scheduler ||
+            proc_addr(nr)->p_priority!=request->m_lsys_krn_schedctl.priority ||
+            proc_addr(nr)->p_quantum_size_ms!=
+                (unsigned)request->m_lsys_krn_schedctl.quantum ||
+            (request->m_lsys_krn_schedctl.cpu!=-1 &&
+             proc_addr(nr)->p_cpu!=request->m_lsys_krn_schedctl.cpu))
+            panic("RS scheduling did not apply the requested kernel schedule");
+        if (nr==RS_PROC_NR)
+            direct_print("NATIVE: REAL RS EDIT SCHEDULING VERIFIED\n");
         if (nr==PM_PROC_NR) {
             pm_scheduled=1;
             direct_print("NATIVE: REAL RS PM QUANTUM VERIFIED\n");

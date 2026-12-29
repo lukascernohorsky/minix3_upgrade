@@ -98,7 +98,19 @@ int main(void)
     next=old; next.s_init_flags++;
     amd64_rs_preserve_self_manager(&old,&next,0x10002);
     assert(!amd64_rs_policy_restricts(&old,&next));
-    puts("PASS: native RS policy (13 original cases plus five primary SELF equivalence/refusal cases)");
+    /* The shipped service settings and an inert mismatch matrix:
+     * exact kernel scheduling values only, no priority zero or migration. */
+    assert(amd64_rs_edit_schedule_matches(4,500,-1,4,500,-1,0,0,16));
+    assert(amd64_rs_edit_schedule_matches(1,50,0,1,50,0,0,0,16));
+    assert(!amd64_rs_edit_schedule_matches(4,500,-1,5,500,-1,0,0,16));
+    assert(!amd64_rs_edit_schedule_matches(4,500,-1,4,499,-1,0,0,16));
+    assert(!amd64_rs_edit_schedule_matches(4,500,-1,4,500,0,0,0,16));
+    assert(!amd64_rs_edit_schedule_matches(4,500,1,4,500,1,0,0,16));
+    assert(!amd64_rs_edit_schedule_matches(0,500,0,0,500,0,0,0,16));
+    assert(!amd64_rs_edit_schedule_matches(16,500,0,16,500,0,0,0,16));
+    assert(!amd64_rs_edit_schedule_matches(4,501,0,4,501,0,0,0,16));
+    assert(!amd64_rs_edit_schedule_matches(4,0,0,4,0,0,0,0,16));
+    puts("PASS: native RS policy (13 original cases plus five primary SELF equivalence/refusal cases and ten bounded scheduling argument cases)");
     return 0;
 }
 C

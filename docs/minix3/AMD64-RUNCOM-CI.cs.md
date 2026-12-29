@@ -504,3 +504,15 @@ a oprávnění jádra. Chybějící maska se odlišuje od přítomné nulové ma
 Hostitelský regresní test sestaví skutečný kód producenta i příjemce
 pro obě architektury a ověří přenos s neaktivním záznamovým modelem.
 Úspěšný boot ani konfigurace skutečných služeb zatím nejsou prokázány.
+
+### Plánování již běžící služby při nativním bootu
+
+Dodaná konfigurace služeb mění počáteční prioritu a kvantum. U již
+běžící služby plánované jádrem lze při nativní editaci předat přesně
+ověřené hodnoty až po skutečně úspěšné restriktivní aktualizaci oprávnění
+téže služby. Nemění se maska volání jádra, identita plánovače, příslušnost
+k CPU ani oprávnění ke kopírování paměti. Bootstrap podporuje běžné
+fronty systémových služeb (nikoli jádrovou frontu), kvantum nejvýše
+500 ms a stávající CPU. Operaci vykonává původní plánovač. První spuštění
+a nekvalifikované přechody mezi plánovači zůstávají beze změny.
+Hostitelské kontroly nejsou důkaz úplného multiuser bootu.

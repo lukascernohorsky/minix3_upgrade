@@ -519,3 +519,16 @@ mask is distinct from a present zero mask. The host regression links the
 actual producer and receiver to an inert record-only transport and builds
 both architectures from the staged SDK. This is not a successful boot:
 QEMU still needs to demonstrate service configuration and startup.
+
+### Existing service scheduling during native boot
+
+The shipped service configuration changes initial boot priority/quantum.
+For a kernel-scheduled existing service, a native edit may send its exact
+validated scheduling tuple only after the actual common restrictive
+privilege update succeeds for that same service. This does not change the
+kernel-call permission mask, scheduler identity, CPU affinity or any
+memory/copy permissions. The bootstrap path is bounded to the configured
+normal service queue range (not the kernel task queue), at most 500 ms,
+and the current CPU. The normal scheduler performs the operation. The
+first-start path and unqualified scheduler transitions remain unchanged.
+The host checks do not prove complete multiuser boot.
