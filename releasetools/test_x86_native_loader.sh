@@ -22,7 +22,7 @@ compile()
         -nostdinc -I"$headers/ELF64" -isystem "$builtin" \
         -Iminix -I"$arch/include" -I"$arch" -I"$arch/bootloader" -Iminix/servers/vm -I"$vm" -Ilib/libc/include \
         -ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector \
-        -std=gnu99 -O2 -Wformat -Werror "$@"
+        -ffunction-sections -fdata-sections -std=gnu99 -O2 -Wformat -Werror "$@"
 }
 if [ "$native_archive" = yes ]; then mode=$emulation; label='actual MINIX Clang'; else mode=elf_x86_64; label='host-model GCC'; fi
 compile -c releasetools/amd64_native_loader_layout.S -o "$work/layout.o"
@@ -40,6 +40,7 @@ compile -Wall -Wextra -Wmissing-field-initializers -c "$arch/experimental/bootst
 for unit in pt64_core pt64_vm_range pt64_vm_arena pt64_vm_boot_image; do
     compile -Wall -Wextra -Wmissing-field-initializers -c "$vm/$unit.c" -o "$work/$unit.o"
 done
+compile -c minix/kernel/usermapped_data.c -o "$work/usermapped_data.o"
 compile -c minix/lib/libexec/exec_elf.c -o "$work/exec_elf.o"
 cat > "$work/embed.S" <<ASM
 .section .rodata
@@ -64,7 +65,8 @@ if [ "$native_archive" = no ]; then
       "$work/native_efi_finish.o" "$work/native_transfer.o" "$work/efi-client.o" -o "$work/efi-client"
     "$work/efi-client"
     echo "PASS: actual EFI preparation rejects bad capacity/map/version or invalid input before ExitBootServices"
-    "${CC:-cc}" -m64 -no-pie -Wl,--wrap=minix_amd64_cr3_switch "$work/native_loader.o" \
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections,--wrap=minix_amd64_cr3_switch \
+      -Wl,-T,"$root/releasetools/x86_host_public_page.lds" "$work/usermapped_data.o" "$work/native_loader.o" \
       "$work/boot_memory.o" "$work/bootstrap_memory.o" "$work/boot_memory_publish.o" "$work/native_pre_entry.o" \
       "$work/boot_vm.o" "$work/boot_stack.o" "$work/native_vm_lookup.o" "$work/native_cr3.o" "$work/process.o" \
       "$work/pt64_core.o" "$work/pt64_vm_range.o" "$work/pt64_vm_arena.o" "$work/pt64_vm_boot_image.o" \

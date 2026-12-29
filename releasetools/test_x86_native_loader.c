@@ -16,7 +16,7 @@ static _Alignas(4096) union { struct amd64_native_pre_entry_state s; unsigned ch
 static _Alignas(4096) unsigned char loader_stack[AMD64_NATIVE_STACK_MIN];
 static _Alignas(4096) struct amd64_native_handoff handoff;
 static struct amd64_loader_input in;
-static struct amd64_efi_memory_descriptor descriptors[8];
+static struct amd64_efi_memory_descriptor descriptors[9];
 static uint64_t entry;
 static void region(size_t i,uint32_t type,uint64_t base,size_t bytes)
 { descriptors[i]=(struct amd64_efi_memory_descriptor){.type=type,.physical_start=base,.pages=bytes/P}; }
@@ -60,11 +60,15 @@ int main(void)
     region(5,AMD64_EFI_CONVENTIONAL_MEMORY,NEW_BASE,TOTAL*P+2*P);
     region(6,AMD64_EFI_LOADER_DATA,MOD_BASE,sizeof module_file);
     region(7,AMD64_EFI_LOADER_DATA,OLD_BASE,OLDT*P);
+    region(8,AMD64_EFI_LOADER_DATA,PUBLIC_PHYS,P);
     in.extra[0]=(struct amd64_kernel_root_span){TRANSFER,TRANSFER,P,AMD64_ROOT_EXEC};
     in.extra[1]=(struct amd64_kernel_root_span){(uintptr_t)&state,STATE_PHYS,sizeof state,AMD64_ROOT_WRITE};
     in.extra[2]=(struct amd64_kernel_root_span){(uintptr_t)loader_stack,STACK_PHYS,sizeof loader_stack,AMD64_ROOT_WRITE};
     in.extra[3]=(struct amd64_kernel_root_span){(uintptr_t)&handoff,STACK_PHYS+sizeof loader_stack,hbytes,0};
-    in.extra_count=4; in.transition_phys=TRANSFER; in.transition_bytes=P;
+    /* The host-linked live kernel information page lies outside the
+     * embedded ELF, so publish its real supervisor mapping explicitly. */
+    in.extra[4]=supervisor[2];
+    in.extra_count=5; in.transition_phys=TRANSFER; in.transition_bytes=P;
     in.state_va=(uintptr_t)&state; in.state_bytes=sizeof state; in.handoff_va=(uintptr_t)&handoff;
     in.stack_va=(uintptr_t)loader_stack; in.stack_bytes=sizeof loader_stack;
     in.vm_alias_va=(uintptr_t)reserve; in.vm_module_va=(uintptr_t)module_file;
@@ -88,7 +92,7 @@ int main(void)
     uint64_t sp=(uintptr_t)loader_stack+sizeof loader_stack-8;
     kinfo_t *prepared=amd64_kernel_pre_entry(&handoff,&state.s,sp,2);
     CHECK(prepared==&state.s.info && prepared->memmap[0].mm_base_addr==NEW_BASE);
-    CHECK(prepared->kernel_allocated_bytes==(int)(plan.bytes+OLDT*P+sizeof state+sizeof loader_stack+hbytes+P));
+    CHECK(prepared->kernel_allocated_bytes==(int)(plan.bytes+OLDT*P+sizeof state+sizeof loader_stack+hbytes+2*P));
     kinfo=*prepared;
     arch_boot_proc(&ip,&target);
     CHECK(state.s.vm.state==AMD64_BOOT_VM_READY && target.p_seg.p_cr3==NEW_BASE && target.p_reg.pc==UINT64_C(0x20000004));
