@@ -1265,6 +1265,19 @@ boot_rs_restrict_update(struct proc *rs, struct proc *target, vir_bytes address)
         return boot_rs_edit_refused("existing service identity not verified");
     if (!address || copy_vm(rs,address,&candidate,sizeof(candidate),0)!=OK)
         return boot_rs_edit_refused("checked input unavailable");
+    /* Keep an equivalent SELF/explicit primary manager in its actual
+     * current representation; this changes neither its destination nor
+     * raw live signal configuration. All other policy checks remain. */
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+    endpoint_t requested_manager=candidate.s_sig_mgr;
+#endif
+    amd64_rs_preserve_self_manager(priv(target),&candidate,target->p_endpoint);
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+    if (requested_manager!=candidate.s_sig_mgr) {
+        extern void amd64_test_rs_edit_stage(const char *);
+        amd64_test_rs_edit_stage("equivalent primary signal manager retained");
+    }
+#endif
     /* The transaction cannot increase existing access. */
     enum amd64_rs_policy_issue issue=amd64_rs_policy_issue(priv(target),&candidate);
     if (issue!=AMD64_RS_POLICY_OK) {

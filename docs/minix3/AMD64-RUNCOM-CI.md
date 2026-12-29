@@ -490,3 +490,19 @@ operations keep the same error. Production kernel linkage contains no
 new test observer. The 13 host cases additionally check eight classified
 refusals. These diagnostics are intended only to determine the missing
 production-lifecycle prerequisite in the isolated QEMU run.
+
+### Equivalent primary signal manager representation
+
+CI #22 on 687331dd classified the refusal in both profiles as the
+initialization/signal configuration comparison. The boot configuration
+assigns RS the root service's actual endpoint, while the shipped
+service configuration names the same manager as SELF. MINIX's
+cause_sig() resolves SELF to the target's full endpoint. To keep even
+the raw installed kernel configuration unchanged, the native edit now
+preserves the current primary manager representation when the two
+values name precisely that same existing target. Neither a different
+endpoint, a backup manager nor initialization flags are normalized.
+All other request, identity, common authorization and decreasing-policy
+checks remain unchanged. The pure host fixture adds five cases to the
+13 existing ones, including the full-endpoint distinction. This is a
+candidate for the observed failure, not a confirmed guest result.

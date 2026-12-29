@@ -18,6 +18,8 @@ for h in minix/include/minix/config.h minix/include/minix/const.h; do
 done
 cat >> "$tmp/test.c" <<'C'
 #define SYS_CALL_MASK_SIZE 4
+typedef int endpoint_t;
+#define SELF ((endpoint_t) 123456)
 struct io_range { unsigned ior_base, ior_limit; };
 struct memory_range { unsigned long mr_base, mr_limit; };
 struct priv {
@@ -79,7 +81,24 @@ int main(void)
     next=old; next.s_flags |= CHECK_IRQ;
     next.s_nr_irq=1;
     assert(!amd64_rs_policy_restricts(&old,&next));
-    puts("PASS: native RS ordinary policy predicate retains or restricts only (13 cases; eight classified refusal cases)");
+    /* A synthetic full endpoint exercises identity-equivalent primary
+     * manager representations without any real signal or privilege IPC. */
+    old.s_sig_mgr=0x10002; next=old; next.s_sig_mgr=SELF;
+    amd64_rs_preserve_self_manager(&old,&next,0x10002);
+    assert(next.s_sig_mgr==old.s_sig_mgr && amd64_rs_policy_restricts(&old,&next));
+    old.s_sig_mgr=SELF; next=old; next.s_sig_mgr=0x10002;
+    amd64_rs_preserve_self_manager(&old,&next,0x10002);
+    assert(next.s_sig_mgr==SELF && amd64_rs_policy_restricts(&old,&next));
+    next=old; next.s_sig_mgr=2; /* a different full endpoint */
+    amd64_rs_preserve_self_manager(&old,&next,0x10002);
+    assert(next.s_sig_mgr==2 && !amd64_rs_policy_restricts(&old,&next));
+    next=old; next.s_bak_sig_mgr=0x10002;
+    amd64_rs_preserve_self_manager(&old,&next,0x10002);
+    assert(!amd64_rs_policy_restricts(&old,&next));
+    next=old; next.s_init_flags++;
+    amd64_rs_preserve_self_manager(&old,&next,0x10002);
+    assert(!amd64_rs_policy_restricts(&old,&next));
+    puts("PASS: native RS policy (13 original cases plus five primary SELF equivalence/refusal cases)");
     return 0;
 }
 C

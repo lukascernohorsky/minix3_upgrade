@@ -8,6 +8,19 @@
  * Active IPC peer permissions (including reciprocal permissions) are
  * checked separately against the live process table.
  */
+/* cause_sig() resolves SELF to the target's full endpoint. Preserve
+ * the existing primary representation for that exact equivalence,
+ * rather than changing live state. Other primary endpoints and the
+ * backup manager/initialization flags are not interchangeable. */
+static inline void
+amd64_rs_preserve_self_manager(const struct priv *current, struct priv *next,
+    endpoint_t target)
+{
+    if ((current->s_sig_mgr==target && next->s_sig_mgr==SELF) ||
+        (current->s_sig_mgr==SELF && next->s_sig_mgr==target))
+        next->s_sig_mgr=current->s_sig_mgr;
+}
+
 enum amd64_rs_policy_issue {
     AMD64_RS_POLICY_OK,
     AMD64_RS_POLICY_IDENTITY,

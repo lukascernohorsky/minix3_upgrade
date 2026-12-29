@@ -476,3 +476,19 @@ vracejí stejnou chybu. Produkční jádro nepřidává nový testovací
 pozorovatel. Třináct hostitelských případů nově ověřuje i osm
 klasifikovaných odmítnutí. Diagnostika je určena výhradně k určení
 chybějící podmínky produkčního životního cyklu v izolovaném QEMU.
+
+### Ekvivalentní reprezentace primárního správce signálů
+
+CI #22 na 687331dd klasifikovalo odmítnutí v obou profilech jako
+porovnání inicializační nebo signálové konfigurace. Zaváděcí
+konfigurace přiděluje RS skutečný endpoint kořenové služby, zatímco
+dodaná konfigurace služby označuje téhož správce jako SELF.
+MINIX cause_sig() převádí SELF na úplný endpoint cílového procesu.
+Aby se neměnila ani uložená reprezentace v jádře, nativní aktualizace
+ponechá stávající primární reprezentaci právě tehdy, když oba údaje
+označují stejný existující cíl. Jiný endpoint, záložní správce
+ani inicializační příznaky se nenormalizují. Ostatní kontroly
+požadavku, identity, společných oprávnění a nerozšiřování politiky
+zůstávají nezměněny. Model přidává pět případů ke stávajícím třinácti,
+včetně rozlišení úplných endpointů. Jde o kandidáta opravy zjištěného
+selhání, ne o potvrzený výsledek běhu MINIXu.
