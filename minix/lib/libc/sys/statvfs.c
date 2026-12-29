@@ -22,7 +22,11 @@ int statvfs1(const char *name, struct statvfs *buffer, int flags)
   return(_syscall(VFS_PROC_NR, VFS_STATVFS1, &m));
 }
 
+#ifdef __weak_alias
+int _statvfs(const char *name, struct statvfs *buffer)
+#else
 int statvfs(const char *name, struct statvfs *buffer)
+#endif
 {
   return statvfs1(name, buffer, ST_WAIT);
 }

@@ -65,6 +65,7 @@ __RCSID("$NetBSD: fsutil.c,v 1.26 2015/06/21 04:01:40 dholland Exp $");
 #include "exitvalues.h"
 
 volatile sig_atomic_t returntosingle;
+void (*ckfinish)(int);
 
 static const char *dev = NULL;
 static int hot = 0;

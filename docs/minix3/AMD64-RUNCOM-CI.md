@@ -309,3 +309,34 @@ The missing actual service/FS and hotplug programs in the qualification
 root, supported clock operations, process information and successful
 authenticated login remain further prerequisites. No test success
 criterion is removed.
+
+### Native filesystem startup tools
+
+CI #18 booted both IPC56 and IPC120 through the real runcom checks;
+the corrected service capacity admitted the larger Linux-built root.
+The required MINIX startup bridge correctly returned an error at the
+missing fsck rather than continuing to a misleading multiuser message.
+
+The expanded qualification image now includes actual MINIX mount,
+umount, readclock, minix-service, the imported fsck wrapper and fsck_mfs
+from their production source files. Their real libc/libutil providers,
+including the spawn interfaces, are linked and checked with no strong
+unresolved symbols. The fsck wrapper shares one ckfinish definition
+under -fno-common; fsck_mfs preserves the signed 32-bit on-disk maximum
+file size and uses portable inode, offset and size diagnostic formats.
+The statvfs and fstatvfs public aliases now resolve to real definitions.
+The affected filesystem objects compile on ELF32 and both ELF64 profiles.
+
+Both complete local host-model links, 32-application staging, actual
+loader preflights and negative staging controls passed. The root image
+contains the qualification-specific fstab and mtab for the actual
+mounted /dev/imgrd; it does not claim that a SATA filesystem was installed.
+All application and mount-record replacements are rejected by the MFS
+checker. The deterministic expanded images are 5,419,008 and 5,427,200
+bytes, and the twelve-service plans require 3,794 and 3,921 of the
+unchanged 4,096 reserved pages. The original smaller images remain
+available.
+
+Guest execution of the new tools, real service configuration and device
+startup, supported clock operations, process enumeration and interactive
+login are still pending. This does not certify full boot or installation.

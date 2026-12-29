@@ -20,7 +20,11 @@ int fstatvfs1(int fd, struct statvfs *buffer, int flags)
   return(_syscall(VFS_PROC_NR, VFS_FSTATVFS1, &m));
 }
 
+#ifdef __weak_alias
+int _fstatvfs(int fd, struct statvfs *buffer)
+#else
 int fstatvfs(int fd, struct statvfs *buffer)
+#endif
 {
   return fstatvfs1(fd, buffer, ST_WAIT);
 }

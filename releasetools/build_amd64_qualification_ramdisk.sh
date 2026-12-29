@@ -13,9 +13,9 @@ userland=
 case "${X86_STARTUP_UTILITIES:-no}" in
     no) startup_programs=; startup_bin=; startup_usr=; startup_sbin=; startup_rc=;;
     yes) test "$#" -eq 5 || exit 2
-         startup_bin="date cat mkdir rm mv chmod hostname sync ps printroot ramdisk"
+         startup_bin="date cat mkdir rm mv chmod hostname sync ps printroot ramdisk mount umount readclock"
          startup_usr="id uname fmt cut wc"
-         startup_sbin="sysctl"
+         startup_sbin="sysctl fsck fsck_mfs minix-service"
          startup_rc="rc.d/DISKS"
          startup_programs="$startup_bin $startup_usr $startup_sbin";;
     *) exit 2;;
@@ -155,7 +155,11 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             : > empty
             extras="rcorder.elf login.elf sleep.elf sysenv.elf expr.elf stty.elf passwd master.passwd pwd.db spwd.db group nsswitch.conf shells"
             for app in $startup_programs; do extras="$extras $app.elf"; done
-            if [ -n "$startup_rc" ]; then extras="$extras rc.d_DISKS"; fi
+            if [ -n "$startup_rc" ]; then
+                printf "%s\n" "/dev/imgrd / mfs rw 0 0" > fstab
+                printf "%s\n" "/dev/imgrd on / type mfs (rw)" > mtab
+                extras="$extras rc.d_DISKS fstab mtab"
+            fi
             set -- "$@" $extras
             blocks=$((blocks+5))
             if [ -n "$startup_usr" ]; then inodes=128; blocks=$((blocks+1)); fi
@@ -264,6 +268,10 @@ PROTO
                 print "  group ---644 0 0 group"
                 print "  nsswitch.conf ---644 0 0 nsswitch.conf"
                 print "  shells ---644 0 0 shells"
+                if (startup!="") {
+                    print "  fstab ---644 0 0 fstab"
+                    print "  mtab ---644 0 0 mtab"
+                }
                 etc=0
             }
             /^ \$$/ && var && !run {
@@ -326,6 +334,14 @@ PROTO
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-disks rc.d_DISKS
             echo "PASS: startup dependency file substitution rejected"
+            for table in fstab mtab; do
+                mv "$table" "saved-$table"
+                printf "%s\n" invalid > "$table"
+                if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
+                grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
+                mv "saved-$table" "$table"
+            done
+            echo "PASS: root mount record substitutions rejected"
             # The expanded inventory places the actual block device at inode 12.
             # Corrupt only its minor number in this disposable image, then restore.
             printf "\000" | dd of=imgrd.mfs bs=1 seek=17112 conv=notrunc 2>/dev/null

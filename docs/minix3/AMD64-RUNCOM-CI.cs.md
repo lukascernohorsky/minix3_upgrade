@@ -298,3 +298,32 @@ Hostitelské modely neprovádějí skutečné operace zařízení ani signály.
 Stále je nutné doplnit skutečné servisní, souborové a hotplug nástroje
 do kvalifikačního obrazu, čas, procesové informace a ověřit skutečné
 přihlášení. Žádné původní kritérium úspěchu testu se neodstraňuje.
+
+### Nativní nástroje pro start souborových systémů
+
+CI #18 došlo v obou IPC profilech ke skutečným kontrolám runcom.
+Opravená kapacita služeb přijala i větší obraz sestavený na Linuxu.
+Povinný most MINIX rc správně vrátil chybu na chybějícím fsck, místo
+aby pokračoval k zavádějícímu hlášení multiuser startu.
+
+Rozšířený kvalifikační obraz nyní obsahuje skutečné MINIX mount,
+umount, readclock, minix-service, převzatý wrapper fsck a fsck_mfs
+z jejich produkčních zdrojů. Potřebné skutečné části libc/libutil,
+včetně rozhraní spawn, jsou slinkované bez nevyřešených silných symbolů.
+Wrapper fsck sdílí jedinou definici ckfinish při -fno-common;
+fsck_mfs zachovává 32bitový znaménkový limit velikosti souboru na disku
+a používá přenositelné diagnostické formáty inode, offsetu a velikosti.
+Veřejné aliasy statvfs a fstatvfs mají skutečné definice. Dotčené
+objekty se sestaví pro ELF32 i oba ELF64 profily.
+
+Prošlo lokální sestavení, staging 32 programů, skutečný loader a
+negativní kontroly v obou profilech. Kořenový obraz obsahuje fstab a
+mtab pro opravdu připojený /dev/imgrd; nepředstírá instalaci na SATA.
+Kontrola MFS odmítá záměny programů a záznamů souborových systémů.
+Deterministické obrazy mají 5 419 008 a 5 427 200 bajtů, plán 12 služeb
+vyžaduje 3 794 a 3 921 z nezměněných 4 096 rezervovaných stránek.
+Původní menší obrazy zůstávají dostupné.
+
+Čeká skutečný běh nových nástrojů v hostu MINIX, konfigurace služeb,
+start zařízení, čas, výpis procesů a interaktivní přihlášení.
+Nejedná se o kvalifikaci plného bootu ani instalace.

@@ -15,10 +15,10 @@ if [ "$bits" = 64 ] && [ ! -f "$inc/x86/cpu.h" ]; then
     cp sys/arch/x86/include/cpu.h "$work/headers/x86/cpu.h"
 fi
 programs="date cat mkdir rm mv chmod hostname sync id uname fmt sysctl"
-if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk"; fi
+if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk mount umount readclock fsck fsck_mfs minix-service"; fi
 for app in $programs; do
     component=bin/$app
-    case "$app" in id|uname|fmt|cut|wc) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk) component=minix/commands/$app;; esac
+    case "$app" in id|uname|fmt|cut|wc) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; esac
     component_obj="$startup/$app"
     mkdir "$component_obj"
     component_mode=
@@ -27,9 +27,16 @@ for app in $programs; do
         fmt) sources="fmt.c head.c";;
         sysctl) sources="sysctl.c sysctl_hostops.c";;
         ps) sources="fmt.c keyword.c nlist.c print.c ps.c"; component_mode=-DMINIX_NATIVE_PS_LIVE;;
+        fsck) sources="fsck.c fsutil.c preen.c";;
+        fsck_mfs) sources="fsck.c";;
+        minix-service) sources="minix-service.c parse.c util.c";;
         *) sources="$app.c";;
     esac
-    test "$(getty_termmake -V '${SRCS}')" = "$sources"
+    if [ "$app" = minix-service ]; then
+        test "$(getty_termmake -V '${SRCS.minix-service}')" = "$sources"
+    else
+        test "$(getty_termmake -V '${SRCS}')" = "$sources"
+    fi
     if [ "$app" = ps ]; then sources="$sources minix_live_kvm.c"; fi
     flags=$(getty_termmake -V '${CPPFLAGS}')
     for file in $sources; do
@@ -105,11 +112,33 @@ for group in \
         check_object "$obj"
     done
 done
+if [ "$bits" = 64 ]; then
+    for group in \
+      'minix/lib/libc/sys mount minix_rs stime posix_spawn statvfs' \
+      'minix/lib/libc/gen mtab fslib configfile fsversion stderr' \
+      'lib/libc/gen fstab posix_spawn_fileactions posix_spawn_sched' \
+      'lib/libc/string stresep' \
+      'lib/libc/ssp strcpy_chk' \
+      'lib/libc/stdlib system' \
+      'lib/libc/stdio vprintf' \
+      'lib/libutil getfsspecname opendisk'; do
+        set -- $group; dir=$1; shift
+        for name; do
+            obj="$startup/lib/$name.o"
+            compile -D_LIBC -D_NETBSD_SOURCE -Iminix/fs -Ilib/libc/gen -c "$dir/$name.c" -o "$obj"
+            check_object "$obj"
+        done
+    done
+fi
 startup_extra="$startup/extra.a"
 "$target_ar" rcs "$startup_extra" "$startup/lib/"*.o
 for part in $programs lib; do
     awk -v part="[$part]" '/^\[/{active=($0==part); next} active' \
         "$root/releasetools/x86-startup-objects.manifest" > "$startup/expected"
+    if [ "$part:$bits" = lib:64 ]; then
+        awk '/^\[/{active=($0=="[lib64]"); next} active' "$root/releasetools/x86-startup-objects.manifest" >> "$startup/expected"
+        sort "$startup/expected" -o "$startup/expected"
+    fi
     (cd "$startup/$part" && printf "%s\n" *.o) > "$startup/actual"
     cmp "$startup/expected" "$startup/actual"
 done
