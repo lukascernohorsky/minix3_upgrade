@@ -44,6 +44,7 @@ X86_HEADERS_EXPORT_DIR="$sdk" sh releasetools/test_x86_native_install_headers.sh
 grep -qx "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $2" "$sdk/ELF64/minix/ipc_abi_config.h"
 sh releasetools/test_x86_native_boot_image.sh "$sdk"
 sh releasetools/test_amd64_ps_live.sh "$sdk"
+sh releasetools/test_amd64_printroot.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_root_pool.c -o "$work/root-pool-test"
 "$work/root-pool-test"

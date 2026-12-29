@@ -15,10 +15,10 @@ if [ "$bits" = 64 ] && [ ! -f "$inc/x86/cpu.h" ]; then
     cp sys/arch/x86/include/cpu.h "$work/headers/x86/cpu.h"
 fi
 programs="date cat mkdir rm mv chmod hostname sync id uname fmt sysctl"
-if [ "$bits" = 64 ]; then programs="$programs ps"; fi
+if [ "$bits" = 64 ]; then programs="$programs ps printroot"; fi
 for app in $programs; do
     component=bin/$app
-    case "$app" in id|uname|fmt) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; esac
+    case "$app" in id|uname|fmt) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot) component=minix/commands/printroot;; esac
     component_obj="$startup/$app"
     mkdir "$component_obj"
     component_mode=
@@ -53,6 +53,24 @@ for app in $programs; do
             obj="$component_obj/$name.o"
             compile -D_LIBC -D_NETBSD_SOURCE -Ilib/libc/gen \
               -c "lib/libc/gen/$name.c" -o "$obj"
+            check_object "$obj"
+        done
+    fi
+    if [ "$app" = printroot ]; then
+        # Use the original MINIX filesystem identification providers,
+        # not a synthetic root-device result or host libc substitute.
+        for name in fsversion stderr; do
+            obj="$component_obj/$name.o"
+            compile -D_LIBC -D_NETBSD_SOURCE -Iminix/fs \
+                -c "minix/lib/libc/gen/$name.c" -o "$obj"
+            check_object "$obj"
+        done
+        # Preserve ordinary libc diagnostics and the actual fortified copy.
+        for file in lib/libc/stdio/perror.c lib/libc/ssp/strcpy_chk.c; do
+            name=${file##*/}
+            obj="$component_obj/${name%.c}.o"
+            compile -D_LIBC -D_NETBSD_SOURCE -Ilib/libc/gen -Ilib/libc/stdio \
+                -c "$file" -o "$obj"
             check_object "$obj"
         done
     fi
@@ -127,6 +145,12 @@ for app in $programs; do
             echo 'Unexpected kernel-file backend in native live ps' >&2
             exit 1
         fi
+    fi
+    if [ "$app" = printroot ]; then
+        # Native dirent.h maps the two calls to the versioned ABI.
+        for sym in fsversion __opendir30 __readdir30; do
+            grep -Eq "^$sym [TW] " "$startup/symbols"
+        done
     fi
     start=$(awk '$1=="_start" && $2=="T"{print "0x"$3}' "$startup/symbols")
     test -n "$start" && test -n "$entry" || exit 1

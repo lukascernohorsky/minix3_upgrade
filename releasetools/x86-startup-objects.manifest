@@ -48,6 +48,12 @@ signbitd_ieee754.o
 w_exp.o
 w_log.o
 w_log10.o
+[printroot]
+fsversion.o
+perror.o
+printroot.o
+stderr.o
+strcpy_chk.o
 [lib]
 __getlogin.o
 abs.o

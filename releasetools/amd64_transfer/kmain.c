@@ -1359,6 +1359,17 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
         o->pending=0;
         if (p->p_name[0]=='p' && p->p_name[1]=='s' && !p->p_name[2])
             direct_print("NATIVE: REAL RUNCOM PS CPL3 KERNEL GATE\n");
+        if (p->p_name[0]=='r' && p->p_name[1]=='c' &&
+            p->p_name[2]=='o' && p->p_name[3]=='r' &&
+            p->p_name[4]=='d' && p->p_name[5]=='e' &&
+            p->p_name[6]=='r' && !p->p_name[7])
+            direct_print("NATIVE: REAL RUNCOM RCORDER CPL3 KERNEL GATE\n");
+        if (p->p_name[0]=='p' && p->p_name[1]=='r' &&
+            p->p_name[2]=='i' && p->p_name[3]=='n' &&
+            p->p_name[4]=='t' && p->p_name[5]=='r' &&
+            p->p_name[6]=='o' && p->p_name[7]=='o' &&
+            p->p_name[8]=='t' && !p->p_name[9])
+            direct_print("NATIVE: REAL RUNCOM PRINTROOT CPL3 KERNEL GATE\n");
         if (runcom_exec_completed==0) {
             runcom_first_exec=p->p_endpoint;
             runcom_exec_completed=1;

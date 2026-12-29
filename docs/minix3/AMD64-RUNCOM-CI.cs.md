@@ -99,3 +99,18 @@ obrazu zachovávají původní obsah. Samotné chybějící DISKS však
 nevysvětluje předchozí chybu rcorder v hostovaném systému (lokální
 příkaz i s varováním skončil nulou). Nativní MIB, terminál a další
 kroky startu stále vyžadují skutečný test; kontroly oprávnění zůstávají.
+
+Rozšířený kořen v RAM obsahuje skutečný příkaz MINIX `/bin/printroot`
+s původní funkcí zjišťující verzi souborového systému a skutečnými
+funkcemi libc včetně kontrolovaného kopírování a diagnostiky. Blokové
+zařízení `/dev/imgrd` s oprávněním pouze pro root má major 1, minor 6:
+jde o zařízení, ze kterého VFS v tomto obrazu již připojuje kořen,
+nikoli odhadnutý fyzický SATA disk. Lokální modelový test spouští
+původní algoritmus `printroot -r` nad řízeným seznamem zařízení
+(správný blok, nesprávný typ, chybějící blok a chyby vyhledání)
+bez přístupu ke skutečnému zařízení či čtení superbloku. Kontrola MFS
+ověřuje přesný typ, vlastníka, oprávnění a číslo zařízení a odmítá
+poškozený minor. Starší profily obrazu zůstávají nezávislé. Dokončení
+nově vyžaduje skutečné vstupy rcorder a printroot do CPL3; prokazují
+spuštění, ne úspěšnou identifikaci kořene či instalovatelný systém.
+Chyby MIB a terminálu zůstávají samostatné.

@@ -97,3 +97,18 @@ The missing provider warning alone does not explain the earlier guest
 rcorder failure (the host command returned zero despite the warning).
 Native MIB, terminal and subsequent startup operations still require
 actual guest evidence; no permission checks have been relaxed.
+
+The expanded RAM-root image stages the actual MINIX `/bin/printroot`
+with its existing filesystem-version and libc providers, including the
+fortified copy and diagnostic functions. Its root-only block node
+`/dev/imgrd` is major 1, minor 6, the device already mounted by VFS
+for this RAM image. This is not a guessed physical SATA device. The
+host-model test executes the original `printroot -r` algorithm against
+an ordinary controlled directory/device inventory (matching block,
+wrong type, absent match and lookup failures), refusing any filesystem
+probe; it does not operate on a real device or claim guest execution.
+MFS verification checks the exact new block mode, owner and device
+number and rejects a corrupted minor. Earlier image profiles remain
+independent. Completion now also requires real subsequent rcorder and
+printroot CPL3 gates; those show execution, not successful root identity
+or an installable system. MIB and terminal failures remain separate.

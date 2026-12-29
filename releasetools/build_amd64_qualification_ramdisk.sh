@@ -13,7 +13,7 @@ userland=
 case "${X86_STARTUP_UTILITIES:-no}" in
     no) startup_programs=; startup_bin=; startup_usr=; startup_sbin=; startup_rc=;;
     yes) test "$#" -eq 5 || exit 2
-         startup_bin="date cat mkdir rm mv chmod hostname sync ps"
+         startup_bin="date cat mkdir rm mv chmod hostname sync ps printroot"
          startup_usr="id uname fmt"
          startup_sbin="sysctl"
          startup_rc="rc.d/DISKS"
@@ -285,7 +285,11 @@ PROTO
             {print}
         ' proto > login.proto
         if [ -n "$startup_rc" ]; then
-            awk '/^   minixrc ---755 / {print; print "   DISKS ---755 0 0 rc.d_DISKS"; next} {print}' login.proto > startup.proto
+            # VFS mounts the existing DEV_IMGRD (major 1, minor 6)
+            # as root in this qualification image. No SATA target is assumed.
+            awk '/^  ttyc3 c--600 / {print; print "  imgrd b--600 0 0 1 6"; next}
+                 /^   minixrc ---755 / {print; print "   DISKS ---755 0 0 rc.d_DISKS"; next}
+                 {print}' login.proto > startup.proto
             mv startup.proto login.proto
         fi
         mv login.proto proto
@@ -312,7 +316,7 @@ PROTO
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-app "$app.elf"
         done
-        if [ -n "$startup_programs" ]; then echo "PASS: thirteen startup file substitution controls"; fi
+        if [ -n "$startup_programs" ]; then echo "PASS: fourteen startup file substitution controls"; fi
         if [ -n "$startup_rc" ]; then
             mv rc.d_DISKS saved-disks
             cp rc.d_minixrc rc.d_DISKS
@@ -320,6 +324,13 @@ PROTO
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-disks rc.d_DISKS
             echo "PASS: startup dependency file substitution rejected"
+            # The expanded inventory places the actual block device at inode 12.
+            # Corrupt only its minor number in this disposable image, then restore.
+            printf "\000" | dd of=imgrd.mfs bs=1 seek=17112 conv=notrunc 2>/dev/null
+            if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
+            grep -Fq "device identity" mismatch
+            cp repeat.mfs imgrd.mfs
+            echo "PASS: wrong root block device minor rejected"
         fi
     fi
     # Inode 6 is the console in both layouts.
