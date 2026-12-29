@@ -259,18 +259,25 @@ for fixture_fail_label in $labels; do
     configure_boot_services "$tmp/mtab" 2>"$tmp/error" || result=$?
     test "$result" = 7
     test "$(tail -n1 "$tmp/ops")" = "edit:$fixture_fail_label"
+    grep -Fxq "MINIX boot: configuring service $fixture_fail_label" "$tmp/error"
+    if grep -Fxq "MINIX boot: configured service $fixture_fail_label" "$tmp/error"; then exit 1; fi
     grep -Fxq "MINIX boot: cannot configure service $fixture_fail_label (status 7)" "$tmp/error"
 done
 fixture_fail_label=none
 : > "$tmp/ops"
 FIXTURE_ROOT_STATUS=0
-configure_boot_services "$tmp/mtab"
+configure_boot_services "$tmp/mtab" 2>"$tmp/error"
 test "$(wc -l < "$tmp/ops" | tr -d ' ')" = 12
 test "$(tail -n1 "$tmp/ops")" = edit:root
+test "$(grep -c '^MINIX boot: configuring ' "$tmp/error")" = 12
+test "$(grep -c '^MINIX boot: configured ' "$tmp/error")" = 12
+grep -Fxq 'MINIX boot: configured root service fs_imgrd' "$tmp/error"
 : > "$tmp/ops"
 FIXTURE_ROOT_STATUS=9; result=0
 configure_boot_services "$tmp/mtab" 2>"$tmp/error" || result=$?
 test "$result" = 9
+grep -Fxq 'MINIX boot: configuring root service fs_imgrd' "$tmp/error"
+if grep -Fxq 'MINIX boot: configured root service fs_imgrd' "$tmp/error"; then exit 1; fi
 grep -Fxq 'MINIX boot: cannot configure root service fs_imgrd (status 9)' "$tmp/error"
 : > "$tmp/mtab"; : > "$tmp/ops"; result=0
 configure_boot_services "$tmp/mtab" 2>"$tmp/error" || result=$?

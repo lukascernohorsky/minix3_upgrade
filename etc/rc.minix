@@ -248,8 +248,11 @@ configure_boot_services()
 {
     local label result
     for label in rs vm pm sched vfs ds tty memory mib pfs init; do
+        # Report progress before the synchronous call: a failure inside
+        # the service manager may prevent the caller from returning.
+        printf 'MINIX boot: configuring service %s\n' "$label" >&2
         if edit "$label"; then
-            :
+            printf 'MINIX boot: configured service %s\n' "$label" >&2
         else
             result=$?
             printf 'MINIX boot: cannot configure service %s (status %s)\n' \
@@ -261,7 +264,9 @@ configure_boot_services()
         echo "MINIX boot: cannot identify root service in mount table" >&2
         return 1
     fi
+    printf 'MINIX boot: configuring root service %s\n' "$rootfs" >&2
     if minix-service -c edit "/service/$roottype" -label "$rootfs"; then
+        printf 'MINIX boot: configured root service %s\n' "$rootfs" >&2
         return 0
     else
         result=$?
