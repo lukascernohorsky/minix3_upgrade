@@ -33,6 +33,9 @@
 #include "urb_helper.h"
 #include "scsi.h"
 #include "storage_limits.h"
+#include "media_bounds.h"
+#include "../usb2hcd/usb2.h"
+__CTASSERT(SECTOR_SIZE == USB_STORAGE_SECTOR_SIZE);
 
 
 /*---------------------------*
@@ -82,6 +85,8 @@ static int mass_storage_ioctl(devminor_t, unsigned long, endpoint_t,
 				cp_grant_id_t, endpoint_t);
 static void mass_storage_cleanup(void);
 static struct device * mass_storage_part(devminor_t);
+static struct device * mass_storage_select(devminor_t);
+static int mass_storage_request_current(void);
 static void mass_storage_geometry(devminor_t, struct part_geom *);
 
 /* DDEKit's USB driver callbacks */
@@ -91,10 +96,7 @@ static void usb_driver_disconnect(struct ddekit_usb_dev *);
 
 /* Simplified enumeration method for endpoint resolution */
 static int mass_storage_get_endpoints(urb_ep_config *, urb_ep_config *);
-static int mass_storage_parse_endpoint(usb_descriptor_t *, urb_ep_config *,
-					urb_ep_config *);
-static int mass_storage_parse_descriptors(char *, unsigned int, urb_ep_config *,
-					urb_ep_config *);
+static int mass_storage_parse_descriptors(const uint8_t *, unsigned int, unsigned int, urb_ep_config *, urb_ep_config *);
 
 
 /*---------------------------*
@@ -132,6 +134,10 @@ mass_storage_state driver_state;
  * With this we can check if SCSI reply was meant for SCSI request */
 static unsigned int current_cbw_tag = 0;	/* What shall be send next */
 static unsigned int last_cbw_tag = 0;		/* What was sent recently */
+static uint32_t last_cbw_length, last_data_length;
+static int last_cbw_cmd, last_cbw_pending;
+static uint8_t last_cbw_flags;
+static uint64_t request_generation;
 
 /* Semaphore used to block mass storage thread to
  * allow DDE dispatcher operation */
@@ -224,6 +230,14 @@ main(int argc, char * argv[])
 }
 
 
+static int
+mass_storage_request_current(void)
+{
+	return driver_state.cur_periph != NULL &&
+	    driver_state.cur_periph->dev != NULL && request_generation != 0 &&
+	    driver_state.cur_periph->generation == request_generation;
+}
+
 /*===========================================================================*
  *    mass_storage_send_scsi_cbw_out                                         *
  *===========================================================================*/
@@ -237,6 +251,10 @@ mass_storage_send_scsi_cbw_out(int scsi_cmd, scsi_transfer * info)
 	mass_storage_cbw cbw;
 
 	MASS_DEBUG_DUMP;
+
+	last_cbw_pending = 0;
+	last_data_length = 0;
+	if (!mass_storage_request_current()) return EXIT_FAILURE;
 
 	/* Reset URB and assign given values */
 	init_urb(&urb, driver_state.cur_periph->dev,
@@ -253,8 +271,14 @@ mass_storage_send_scsi_cbw_out(int scsi_cmd, scsi_transfer * info)
 	attach_urb_data(&urb, URB_BUF_TYPE_DATA, &cbw, sizeof(cbw));
 
 	/* Send and wait for response */
-	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN))
+	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN) ||
+	    !mass_storage_request_current())
 		return EXIT_FAILURE;
+
+	last_cbw_length = cbw.dCBWDataTransferLength;
+	last_cbw_cmd = scsi_cmd;
+	last_cbw_flags = cbw.bCBWFlags;
+	last_cbw_pending = 1;
 
 	return EXIT_SUCCESS;
 }
@@ -271,6 +295,10 @@ mass_storage_send_scsi_data_in(void * buf, unsigned int in_len)
 
 	MASS_DEBUG_DUMP;
 
+	if (!mass_storage_request_current() || !last_cbw_pending || last_cbw_flags != CBW_FLAGS_IN ||
+	    last_data_length || !in_len || in_len != last_cbw_length)
+		return EXIT_FAILURE;
+
 	/* Reset URB and assign given values */
 	init_urb(&urb, driver_state.cur_periph->dev,
 		&(driver_state.cur_periph->ep_in));
@@ -279,8 +307,13 @@ mass_storage_send_scsi_data_in(void * buf, unsigned int in_len)
 	attach_urb_data(&urb, URB_BUF_TYPE_DATA, buf, in_len);
 
 	/* Send and wait for response */
-	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN))
+	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN) ||
+	    !mass_storage_request_current()) {
+		last_cbw_pending = 0;
 		return EXIT_FAILURE;
+	}
+
+	last_data_length = urb.actual_length;
 
 	return EXIT_SUCCESS;
 }
@@ -297,6 +330,10 @@ mass_storage_send_scsi_data_out(void * buf, unsigned int out_len)
 
 	MASS_DEBUG_DUMP;
 
+	if (!mass_storage_request_current() || !last_cbw_pending || last_cbw_flags != CBW_FLAGS_OUT ||
+	    last_data_length || !out_len || out_len != last_cbw_length)
+		return EXIT_FAILURE;
+
 	/* Reset URB and assign given values */
 	init_urb(&urb, driver_state.cur_periph->dev,
 		&(driver_state.cur_periph->ep_out));
@@ -305,8 +342,13 @@ mass_storage_send_scsi_data_out(void * buf, unsigned int out_len)
 	attach_urb_data(&urb, URB_BUF_TYPE_DATA, buf, out_len);
 
 	/* Send and wait for response */
-	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN))
+	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN) ||
+	    !mass_storage_request_current()) {
+		last_cbw_pending = 0;
 		return EXIT_FAILURE;
+	}
+
+	last_data_length = urb.actual_length;
 
 	return EXIT_SUCCESS;
 }
@@ -326,6 +368,9 @@ mass_storage_send_scsi_csw_in(void)
 
 	MASS_DEBUG_DUMP;
 
+	if (!mass_storage_request_current() || !last_cbw_pending) return EXIT_FAILURE;
+	last_cbw_pending = 0;
+
 	/* Reset URB and assign given values */
 	init_urb(&urb, driver_state.cur_periph->dev,
 		&(driver_state.cur_periph->ep_in));
@@ -337,11 +382,13 @@ mass_storage_send_scsi_csw_in(void)
 	attach_urb_data(&urb, URB_BUF_TYPE_DATA, &csw, sizeof(csw));
 
 	/* Send and wait for response */
-	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN))
+	if (blocking_urb_submit(&urb, mass_storage_sem, URB_SUBMIT_CHECK_LEN) ||
+	    !mass_storage_request_current())
 		return EXIT_FAILURE;
 
 	/* Check for proper reply */
-	if (check_csw(&csw, last_cbw_tag))
+	if (check_csw(&csw, last_cbw_tag, last_cbw_cmd,
+	    last_cbw_length, last_data_length))
 		return EXIT_FAILURE;
 
 	return EXIT_SUCCESS;
@@ -734,6 +781,12 @@ mass_storage_try_first_open()
 
 	assert(NULL != driver_state.cur_drive);
 
+	if (!mass_storage_request_current()) return EIO;
+	driver_state.cur_drive->media_bytes = 0;
+	driver_state.cur_drive->disk = (struct device){0};
+	memset(driver_state.cur_drive->part, 0, sizeof(driver_state.cur_drive->part));
+	memset(driver_state.cur_drive->subpart, 0, sizeof(driver_state.cur_drive->subpart));
+
 	llba = 0; /* Last logical block address */
 	blen = 0; /* Block length (usually 512B) */
 
@@ -786,6 +839,7 @@ mass_storage_try_first_open()
 
 	driver_state.cur_drive->disk.dv_base = 0;
 	driver_state.cur_drive->disk.dv_size = capacity_bytes;
+	driver_state.cur_drive->media_bytes = capacity_bytes;
 
 	return EXIT_SUCCESS;
 }
@@ -1141,6 +1195,7 @@ static int
 mass_storage_open(devminor_t minor, int UNUSED(access))
 {
 	mass_storage_drive * d;
+	uint64_t generation;
 	int r;
 
 	MASS_DEBUG_DUMP;
@@ -1151,6 +1206,11 @@ mass_storage_open(devminor_t minor, int UNUSED(access))
 
 	/* Copy evaluated current drive for simplified dereference */
 	d = driver_state.cur_drive;
+	generation = driver_state.cur_periph->generation;
+	request_generation = generation;
+	if (!mass_storage_request_current() || d->open_ct == ULONG_MAX ||
+	    (d->open_ct && !d->media_bytes))
+		return ENXIO;
 
 #ifdef MASS_RESET_RECOVERY
 	/* In case of previous CBW mismatch */
@@ -1184,6 +1244,9 @@ mass_storage_open(devminor_t minor, int UNUSED(access))
 			return r;
 		}
 
+		if (!mass_storage_request_current() ||
+		    driver_state.cur_periph->generation != generation) return EIO;
+
 		/* Clear remembered device state for current
 		 * drive before calling partition */
 		memset(&d->part[0],	0, sizeof(d->part));
@@ -1199,15 +1262,24 @@ mass_storage_open(devminor_t minor, int UNUSED(access))
 		if (NULL == (mass_storage_part(minor)))
 			return ENXIO;
 
-		/* Decoded size must be positive or else
-		 * we assume device (partition) is unavailable */
-		if (0 == driver_state.cur_device->dv_size)
-			return ENXIO;
 	}
+
+	/* Every open, not only the first one, validates the selected minor
+	 * against the independently retained capacity. */
+	if (!mass_storage_request_current() ||
+	    driver_state.cur_periph->generation != generation ||
+	    !driver_state.cur_device->dv_size ||
+	    usb_storage_media_extent(d->media_bytes, driver_state.cur_device->dv_base,
+	        driver_state.cur_device->dv_size) != 0)
+		return ENXIO;
 
 	/* Run TEST UNIT READY before further commands
 	 * Some devices refuse to work without this */
 	if (mass_storage_test())
+		return EIO;
+
+	if (!mass_storage_request_current() ||
+	    driver_state.cur_periph->generation != generation)
 		return EIO;
 
 	/* Opening completed */
@@ -1225,7 +1297,7 @@ static int mass_storage_close(devminor_t minor)
 	MASS_DEBUG_DUMP;
 
 	/* Decode minor into drive device information */
-	if (NULL == (mass_storage_part(minor)))
+	if (NULL == (mass_storage_select(minor)))
 		return ENXIO;
 
 	/* If drive hasn't been opened yet */
@@ -1262,6 +1334,12 @@ mass_storage_transfer(devminor_t minor,		/* device minor number */
 
 	/* Decode minor into drive device information */
 	if (NULL == (mass_storage_part(minor)))
+		return ENXIO;
+
+	request_generation = driver_state.cur_periph->generation;
+	if (!mass_storage_request_current() ||
+	    usb_storage_media_extent(driver_state.cur_drive->media_bytes,
+	        driver_state.cur_device->dv_base, driver_state.cur_device->dv_size) != 0)
 		return ENXIO;
 
 	bytes = 0;
@@ -1357,93 +1435,36 @@ static void mass_storage_cleanup(void)
  *    mass_storage_part                                                      *
  *===========================================================================*/
 static struct device *
-mass_storage_part(devminor_t minor)
+mass_storage_select(devminor_t minor)
 {
-	unsigned long sel_drive;
-	unsigned long sel_device;
+	mass_storage_drive *d;
 
-	MASS_DEBUG_DUMP;
-
-	/* Override every time before further decision */
 	driver_state.cur_drive = NULL;
 	driver_state.cur_device = NULL;
 	driver_state.cur_periph = NULL;
-
-	/* Decode 'minor' code to find which device file was used */
-	if (minor < MINOR_d0p0s0) {
-
-		/* No sub-partitions used */
-		sel_drive = minor / DEV_PER_DRIVE;
-		sel_device = minor % DEV_PER_DRIVE;
-
-		/* Only valid minors */
-		if (sel_drive < MAX_DRIVES) {
-			/* Associate minor (device/partition)
-			 * with peripheral number */
-			/* TODO:PERIPH
-			 * Proper peripheral selection based
-			 * on minor should be here: */
-			driver_state.cur_periph = &driver_state.periph[0];
-
-			/* Select drive entry for opening count etc. */
-			driver_state.cur_drive =
-				&(driver_state.cur_periph->drives[sel_drive]);
-
-			/* Select device entry for given device file */
-			/* Device 0 means entire drive.
-			 * Devices 1,2,3,4 mean partitions 0,1,2,3 */
-			if (0 == sel_device)
-				driver_state.cur_device =
-					&(driver_state.cur_drive->disk);
-			else
-				driver_state.cur_device =
-					&(driver_state.cur_drive->part
-								[sel_device-1]);
-		}
-
-	} else {
-
-		/* Shift values accordingly */
-		minor -= MINOR_d0p0s0;
-
-		/* Sub-partitions used */
-		sel_drive = minor / SUBPART_PER_DISK;
-		sel_device = minor % SUBPART_PER_DISK;
-
-		/* Only valid minors */
-		if (sel_drive < MAX_DRIVES) {
-			/* Leave in case of ridiculously high number */
-			if (minor < SUBPART_PER_DISK) {
-				/* Associate minor (device/partition)
-				 * with peripheral number */
-				/* TODO:PERIPH
-				 * Proper peripheral selection based
-				 * on minor should be here: */
-				driver_state.cur_periph =
-						&driver_state.periph[0];
-
-				/* Select drive entry for opening count etc. */
-				driver_state.cur_drive =
-					&(driver_state.cur_periph->drives
-								[sel_drive]);
-				/* Select device entry for given
-				 * sub-partition device file */
-				driver_state.cur_device =
-					&(driver_state.cur_drive->subpart
-								[sel_device]);
-			}
-		}
-	}
-
-	/* Check for success */
-	if (NULL == driver_state.cur_device) {
-		MASS_MSG("Device for minor: %u not found", minor);
-	} else {
-		/* Assign index as well */
-		driver_state.cur_drive->drive_idx = sel_drive;
-	}
-
+	/* All CBWs use LUN zero. Never alias unsupported drive minors. */
+	if (minor < 0 || (minor >= DEV_PER_DRIVE &&
+	    (minor < MINOR_d0p0s0 || minor >= MINOR_d0p0s0 + SUBPART_PER_DISK)))
+		return NULL;
+	driver_state.cur_periph = &driver_state.periph[0];
+	d = &driver_state.cur_periph->drives[0];
+	driver_state.cur_drive = d;
+	d->drive_idx = 0;
+	if (minor == 0)
+		driver_state.cur_device = &d->disk;
+	else if (minor < DEV_PER_DRIVE)
+		driver_state.cur_device = &d->part[minor - 1];
+	else
+		driver_state.cur_device = &d->subpart[minor - MINOR_d0p0s0];
 	return driver_state.cur_device;
+}
+
+static struct device *
+mass_storage_part(devminor_t minor)
+{
+	struct device *dv = mass_storage_select(minor);
+	return dv != NULL && driver_state.cur_periph->dev != NULL &&
+	    (!driver_state.cur_drive->open_ct || driver_state.cur_drive->media_bytes) ? dv : NULL;
 }
 
 
@@ -1464,6 +1485,9 @@ mass_storage_geometry(devminor_t minor, struct part_geom * part)
 	if (NULL == (mass_storage_part(minor)))
 		return;
 
+	request_generation = driver_state.cur_periph->generation;
+	if (!mass_storage_request_current()) return;
+
 	/* SCSI MODE SENSE OUT stage */
 	if (mass_storage_send_scsi_cbw_out(SCSI_MODE_SENSE, NULL))
 		return;
@@ -1483,13 +1507,18 @@ mass_storage_geometry(devminor_t minor, struct part_geom * part)
 		return;
 #else
 static void
-mass_storage_geometry(devminor_t UNUSED(minor), struct part_geom * part)
+mass_storage_geometry(devminor_t minor, struct part_geom * part)
 {
 	MASS_DEBUG_DUMP;
 
-	part->cylinders = part->size / SECTOR_SIZE;
 	part->heads = 64;
 	part->sectors = 32;
+	part->cylinders = 0;
+	if (mass_storage_part(minor) == NULL ||
+	    usb_storage_media_extent(driver_state.cur_drive->media_bytes,
+	        part->base, part->size) != 0)
+		return;
+	part->cylinders = usb_storage_cylinders(part->size);
 #endif
 }
 
@@ -1510,23 +1539,16 @@ usb_driver_completion(void * UNUSED(priv))
  *    usb_driver_connect                                                     *
  *===========================================================================*/
 static void
-usb_driver_connect(struct ddekit_usb_dev * dev,
-		unsigned int interfaces)
+usb_driver_connect(struct ddekit_usb_dev * dev, unsigned int interfaces)
 {
-	MASS_DEBUG_DUMP;
-
-	/* TODO:PERIPH
-	 * Some sort of more complex peripheral assignment should be here */
-	driver_state.cur_periph = &driver_state.periph[0];
-
-	if (NULL != driver_state.cur_periph->dev)
-		panic("Only one peripheral can be connected!");
-
-	/* Hold host information for future use */
-	driver_state.cur_periph->dev = dev;
-	driver_state.cur_periph->interfaces = interfaces;
-	driver_state.cur_periph->ep_in.ep_num = URB_INVALID_EP;
-	driver_state.cur_periph->ep_out.ep_num = URB_INVALID_EP;
+	mass_storage_periph *p = &driver_state.periph[0];
+	if (dev == NULL || p->dev != NULL || p->generation == UINT64_MAX)
+		return;
+	++p->generation;
+	p->dev = dev;
+	p->interfaces = interfaces;
+	p->ep_in = (urb_ep_config){ .ep_num = URB_INVALID_EP };
+	p->ep_out = (urb_ep_config){ .ep_num = URB_INVALID_EP };
 }
 
 
@@ -1534,21 +1556,23 @@ usb_driver_connect(struct ddekit_usb_dev * dev,
  *    usb_driver_disconnect                                                  *
  *===========================================================================*/
 static void
-usb_driver_disconnect(struct ddekit_usb_dev * UNUSED(dev))
+usb_driver_disconnect(struct ddekit_usb_dev *dev)
 {
-	MASS_DEBUG_DUMP;
-
-	/* TODO:PERIPH
-	 * Some sort of peripheral discard should be here */
-	driver_state.cur_periph = &driver_state.periph[0];
-
-	assert(NULL != driver_state.cur_periph->dev);
-
-	/* Clear */
-	driver_state.cur_periph->dev = NULL;
-	driver_state.cur_periph->interfaces = 0;
-	driver_state.cur_periph->ep_in.ep_num = URB_INVALID_EP;
-	driver_state.cur_periph->ep_out.ep_num = URB_INVALID_EP;
+	mass_storage_periph *p = &driver_state.periph[0];
+	mass_storage_drive *d = &p->drives[0];
+	if (dev == NULL || p->dev != dev) return;
+	if (p->generation != UINT64_MAX) ++p->generation;
+	p->dev = NULL;
+	p->interfaces = 0;
+	p->ep_in = (urb_ep_config){ .ep_num = URB_INVALID_EP };
+	p->ep_out = (urb_ep_config){ .ep_num = URB_INVALID_EP };
+	last_cbw_pending = 0;
+	d->media_bytes = 0;
+	d->disk = (struct device){0};
+	memset(d->part, 0, sizeof(d->part));
+	memset(d->subpart, 0, sizeof(d->subpart));
+	/* Preserve open_ct so old handles can close. New media may not
+	 * be opened/used until all old opens have drained. */
 }
 
 
@@ -1571,6 +1595,15 @@ mass_storage_get_endpoints(urb_ep_config * ep_in, urb_ep_config * ep_out)
 	unsigned char descriptors[MAX_DESCRIPTORS_LEN];
 
 	MASS_DEBUG_DUMP;
+
+	/* DDEKit copies the entire buffer, including the request payload. */
+	memset(descriptors, 0, sizeof(descriptors));
+
+	/* No cached pair survives failed or incomplete enumeration. */
+	*ep_in = (urb_ep_config){ .ep_num = URB_INVALID_EP };
+	*ep_out = (urb_ep_config){ .ep_num = URB_INVALID_EP };
+	if (!mass_storage_request_current())
+		return EXIT_FAILURE;
 
 	/* Initialize EP configuration */
 	ep_conf.ep_num = 0;
@@ -1600,188 +1633,70 @@ mass_storage_get_endpoints(urb_ep_config * ep_in, urb_ep_config * ep_out)
 
 	/* Send and wait for response */
 	if (blocking_urb_submit(&urb, mass_storage_sem,
-				URB_SUBMIT_ALLOW_MISMATCH))
+				URB_SUBMIT_ALLOW_MISMATCH) || !mass_storage_request_current())
 		return EXIT_FAILURE;
 
 	/* Check if buffer was supposed to hold more data */
-	if (urb.size < urb.actual_length) {
+	if (urb.size < urb.actual_length || urb.actual_length > sizeof(descriptors)) {
 		MASS_MSG("Too much descriptor data received");
 		return EXIT_FAILURE;
 	}
 
-	return mass_storage_parse_descriptors(urb.data, urb.actual_length,
-						ep_in, ep_out);
+	return mass_storage_parse_descriptors(descriptors, urb.actual_length,
+	    driver_state.cur_periph->interfaces, ep_in, ep_out);
 }
 
-
-/*===========================================================================*
- *    mass_storage_parse_endpoint                                            *
- *===========================================================================*/
-static int
-mass_storage_parse_endpoint(usb_descriptor_t * cur_desc,
-			urb_ep_config * ep_in, urb_ep_config * ep_out)
-{
-	usb_endpoint_descriptor_t * ep_desc;
-
-	urb_ep_config * this_ep;
-
-	MASS_DEBUG_DUMP;
-
-	ep_desc = (usb_endpoint_descriptor_t *)cur_desc;
-
-	/* Only bulk with no other attributes are important */
-	if (UE_BULK == ep_desc->bmAttributes) {
-
-		/* Check for direction */
-		if (UE_DIR_IN == UE_GET_DIR(ep_desc->bEndpointAddress)) {
-
-			this_ep = ep_in;
-			this_ep->direction = DDEKIT_USB_IN;
-
-		} else {
-
-			this_ep = ep_out;
-			this_ep->direction = DDEKIT_USB_OUT;
-		}
-
-		/* Check if it was set before */
-		if (URB_INVALID_EP != this_ep->ep_num) {
-			MASS_MSG("BULK EP already set");
-			return EXIT_FAILURE;
-		}
-
-		/* Assign rest */
-		this_ep->ep_num = UE_GET_ADDR(ep_desc->bEndpointAddress);
-		this_ep->type = DDEKIT_USB_TRANSFER_BLK;
-		this_ep->max_packet_size = UGETW(ep_desc->wMaxPacketSize);
-		this_ep->interval = ep_desc->bInterval;
-	}
-
-	/* EP type other than bulk, is also correct,
-	 * just no parsing is performed */
-	return EXIT_SUCCESS;
-}
 
 /*===========================================================================*
  *    mass_storage_parse_descriptors                                         *
  *===========================================================================*/
 static int
-mass_storage_parse_descriptors(char * desc_buf, unsigned int buf_len,
-				urb_ep_config * ep_in, urb_ep_config * ep_out)
+mass_storage_parse_descriptors(const uint8_t *data, unsigned int length,
+    unsigned int interfaces, urb_ep_config *ep_in, urb_ep_config *ep_out)
 {
-	/* Currently parsed, descriptors */
-	usb_descriptor_t * cur_desc;
-	usb_interface_descriptor_t * ifc_desc;
+	struct usb2_configuration_summary summary;
+	struct usb2_mass_storage_candidate candidate;
+	urb_ep_config input = { .ep_num = URB_INVALID_EP };
+	urb_ep_config output = { .ep_num = URB_INVALID_EP };
+	unsigned int number;
 
-	/* Byte counter for descriptor parsing */
-	unsigned int cur_byte;
-
-	/* Non zero if recently parsed interface is valid for this device */
-	int valid_interface;
-
-	MASS_DEBUG_DUMP;
-
-	/* Parse descriptors to get endpoints */
-	ep_in->ep_num = URB_INVALID_EP;
-	ep_out->ep_num = URB_INVALID_EP;
-	valid_interface = 0;
-	cur_byte = 0;
-
-	while (cur_byte < buf_len) {
-
-		/* Map descriptor to buffer */
-		/* Structure is packed so alignment should not matter */
-		cur_desc = (usb_descriptor_t *)&(desc_buf[cur_byte]);
-
-		/* Check this so we won't be reading
-		 * memory outside the buffer */
-		if ((cur_desc->bLength > 3) &&
-			(cur_byte + cur_desc->bLength <= buf_len)) {
-
-			/* Parse based on descriptor type */
-			switch (cur_desc->bDescriptorType) {
-
-				case UDESC_CONFIG: {
-					if (USB_CONFIG_DESCRIPTOR_SIZE !=
-						cur_desc->bLength) {
-						MASS_MSG("Wrong configuration"
-							" descriptor length");
-						return EXIT_FAILURE;
-					}
-					break;
-				}
-
-				case UDESC_STRING:
-					break;
-
-				case UDESC_INTERFACE: {
-					ifc_desc =
-					 (usb_interface_descriptor_t *)cur_desc;
-
-					if (USB_INTERFACE_DESCRIPTOR_SIZE !=
-						cur_desc->bLength) {
-						MASS_MSG("Wrong interface"
-							" descriptor length");
-						return EXIT_FAILURE;
-					}
-
-					/* Check if following data is meant
-					 * for our interfaces */
-					if ((1 << ifc_desc->bInterfaceNumber) &
-					    driver_state.cur_periph->interfaces)
-						valid_interface = 1;
-					else
-						valid_interface = 0;
-
-					break;
-				}
-
-				case UDESC_ENDPOINT: {
-					if (USB_ENDPOINT_DESCRIPTOR_SIZE !=
-						cur_desc->bLength) {
-						MASS_MSG("Wrong endpoint"
-							" descriptor length");
-						return EXIT_FAILURE;
-					}
-
-					/* Previous interface was,
-					 * what we were looking for */
-					if (valid_interface) {
-						if (EXIT_SUCCESS !=
-						    mass_storage_parse_endpoint(
-						    cur_desc, ep_in, ep_out))
-							return EXIT_FAILURE;
-
-					}
-
-					break;
-				}
-
-				default: {
-					MASS_MSG("Wrong descriptor type");
-					return EXIT_FAILURE;
-				}
-			}
-
-		} else {
-			MASS_MSG("Invalid descriptor length");
-			return EXIT_FAILURE;
-		}
-
-		/* Get next descriptor */
-		cur_byte += cur_desc->bLength;
-	}
-
-	/* Total length should match sum of all descriptors' lengths... */
-	if (cur_byte > buf_len)
+	/* DDEKit add_acl binds exactly one interface and supplies a bitmap.
+	 * The legacy HCD selects configuration index zero, value one, and
+	 * never SET_INTERFACEs an alternate. Never combine endpoints across
+	 * claims, interfaces, configurations or alternate descriptors. */
+	if (ep_in == NULL || ep_out == NULL || ep_in == ep_out)
+		return EXIT_FAILURE;
+	*ep_in = input;
+	*ep_out = output;
+	if (!interfaces || (interfaces & (interfaces - 1U)) ||
+	    usb2_decode_configuration(data, length, &summary) != USB2_OK ||
+	    summary.header.configuration_value != 1)
 		return EXIT_FAILURE;
 
-	/* ...and descriptors should be valid */
-	if ((URB_INVALID_EP == ep_in->ep_num) ||
-		(URB_INVALID_EP == ep_out->ep_num)) {
-		MASS_MSG("Valid bulk endpoints not found");
+	/* Shift the bitmap, not an untrusted descriptor interface number. */
+	for (number = 0; !(interfaces & 1U); ++number)
+		interfaces >>= 1;
+	if (usb2_mass_storage_candidate(data, length, number, 0, &candidate) != USB2_OK)
 		return EXIT_FAILURE;
-	}
 
+	/* The common decoder admits full-speed bulk sizes or 512-byte high
+	 * speed. A single device cannot mix those two speed profiles. The
+	 * controller still owns actual negotiated speed and endpoint setup. */
+	if ((candidate.input.max_packet_size == 512) !=
+	    (candidate.output.max_packet_size == 512))
+		return EXIT_FAILURE;
+
+	input.ep_num = candidate.input.address & 0x0fU;
+	input.direction = DDEKIT_USB_IN;
+	input.type = DDEKIT_USB_TRANSFER_BLK;
+	input.max_packet_size = candidate.input.max_packet_size;
+	input.interval = candidate.input.interval;
+	output.ep_num = candidate.output.address & 0x0fU;
+	output.direction = DDEKIT_USB_OUT;
+	output.type = DDEKIT_USB_TRANSFER_BLK;
+	output.max_packet_size = candidate.output.max_packet_size;
+	output.interval = candidate.output.interval;
+	*ep_in = input;
+	*ep_out = output;
 	return EXIT_SUCCESS;
 }

@@ -348,3 +348,26 @@ Na hostech, které neumějí spustit ELF32, výslovně nastav
 `ATA_TASKFILE_ELF32_COMPILE_ONLY=1`; tato volba samostatný aritmetický
 ELF32 test jen slinkuje a neprokazuje jeho spuštění. Úplná CI úloha jej
 musí spustit bez této volby.
+
+### Starší USB mass storage (nativní služba i386)
+
+Starší služba USB storage přes DDEKit sdílí architektonicky nezávislé
+dekodéry USB2 deskriptorů a pomocné funkce BOT/SCSI pro výběr kompletního
+páru bulk IN/OUT přiděleného výchozího rozhraní. Ověřuje dokončení
+příkazu, dat i stavu a používá původní logickou 512bajtovou geometrii
+READ CAPACITY pro LUN0 nezávisle na vybraném oddílu. Odpojení ruší starou
+kapacitu a endpointy; nové médium se identifikuje až po uzavření starých
+otevření. Nativní 4Kn a další LUN nejsou v této službě podporované.
+
+```sh
+sh releasetools/test_usb_storage_limits.sh
+USB_STORAGE_UBSAN=1 USB_STORAGE_TARGET_COMPILE=1 sh releasetools/test_usb_storage_limits.sh
+```
+
+Běžné hostitelské testy spouštějí produkční funkce SCSI/BOT a napodobují
+URB, enumeraci i callbacky média skutečné služby pouze v paměti. Druhý
+příkaz také překládá 12 skutečných objektů ELF32 i386 UP/SMP s legacy
+SDK o 56bajtovém IPC payloadu a ověřuje obě částečná slinkování.
+Příkazy nepřistupují k fyzickému disku. Úprava neimplementuje rušení
+DDEKit URB, které se nikdy nedokončí, a nekvalifikuje fyzický hotplug,
+činnost řadiče ani nativní USB boot na Eee 1000H.

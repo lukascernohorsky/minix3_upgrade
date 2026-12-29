@@ -347,3 +347,27 @@ is opened. On hosts that cannot execute ELF32, explicitly set
 `ATA_TASKFILE_ELF32_COMPILE_ONLY=1`; this only links the separate ELF32
 arithmetic fixture, and is not evidence that it ran. The full CI lane
 must run it without that option.
+
+### Legacy USB mass storage (native i386 service)
+
+The legacy DDEKit USB storage service uses shared machine-independent
+USB2 descriptor and BOT/SCSI helpers to select a complete bulk IN/OUT
+pair for the claimed default interface. It checks command/data/status
+completion and uses READ CAPACITY's original 512-byte logical geometry
+for LUN0 independently of the selected partition. Detach discards the old
+capacity and endpoint state; a newly attached medium must be identified
+after old open counts drain. Native 4Kn and additional LUNs are not
+supported by this legacy service.
+
+```sh
+sh releasetools/test_usb_storage_limits.sh
+USB_STORAGE_UBSAN=1 USB_STORAGE_TARGET_COMPILE=1 sh releasetools/test_usb_storage_limits.sh
+```
+
+These ordinary host fixtures execute production SCSI/BOT helpers and
+mock the actual service's URB, enumeration and media callbacks entirely
+in memory. The second command also builds 12 actual ELF32 i386 UP/SMP
+objects with the legacy 56-byte IPC SDK and verifies both partial links.
+Neither command accesses a physical disk. The work does not implement
+cancellation of DDEKit URBs that never complete and does not qualify
+physical hotplug, controller operation or native USB boot on Eee 1000H.

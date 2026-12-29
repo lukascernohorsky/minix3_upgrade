@@ -4,6 +4,7 @@
 
 #ifndef _SCSI_H_
 #define _SCSI_H_
+#include <stdint.h>
 
 #if 0
 #include <sys/endian.h>				/* be16dec... */
@@ -21,8 +22,8 @@
 		(base)[3] = ((val) & 0xff);				\
 		}
 #define be32dec(base)							\
-		(((base)[0] << 24) | ((base)[1] << 16) |		\
-		((base)[2] << 8) | (base)[3])
+		(((uint32_t)(base)[0] << 24) | ((uint32_t)(base)[1] << 16) |		\
+		((uint32_t)(base)[2] << 8) | (uint32_t)(base)[3])
 #endif
 
 #include "bulk.h"
@@ -133,6 +134,6 @@ int create_scsi_cmd(mass_storage_cbw *, int, struct scsi_transfer *);
 int check_inquiry_reply(uint8_t *);
 int check_read_capacity_reply(uint8_t *, uint32_t *, uint32_t *);
 int check_mode_sense_reply(uint8_t *, unsigned *, unsigned *, unsigned *);
-int check_csw(mass_storage_csw *, unsigned int);
+int check_csw(const mass_storage_csw *, unsigned int, int, uint32_t, uint32_t);
 
 #endif /* !_SCSI_H_ */

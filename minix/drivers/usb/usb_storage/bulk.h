@@ -4,6 +4,7 @@
 
 #ifndef _BULK_H_
 #define _BULK_H_
+#include <stdint.h>
 
 /*---------------------------*
  *    declared types         *
