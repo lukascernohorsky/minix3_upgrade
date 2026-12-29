@@ -24,4 +24,25 @@ struct minix_proc_snapshot {
 	char p_name[PROC_NAME_LEN];
 };
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+#include <sys/signal.h>
+#include <limits.h>
+
+/* PM -> MIB only. Never transfer signal handlers, stack addresses,
+ * pending messages or other server-private state. */
+struct minix_pm_snapshot {
+	int mp_magic;
+	unsigned mp_flags;
+	pid_t mp_pid, mp_procgrp;
+	int mp_parent, mp_tracer, mp_nice;
+	clock_t mp_started, mp_child_utime, mp_child_stime;
+	uid_t mp_realuid, mp_effuid, mp_svuid;
+	gid_t mp_realgid, mp_effgid, mp_svgid;
+	int mp_ngroups;
+	gid_t mp_sgroups[NGROUPS_MAX];
+	sigset_t mp_ignore, mp_catch, mp_sigmask, mp_sigpending;
+	char mp_name[PROC_NAME_LEN];
+};
+#endif
+
 #endif /* _MINIX_PROC_SNAPSHOT_H */

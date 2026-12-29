@@ -20,6 +20,10 @@
 #include <minix/com.h>
 #include <minix/config.h>
 #include <minix/sysinfo.h>
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+#include <minix/proc_snapshot.h>
+#include <string.h>
+#endif
 #include <minix/type.h>
 #include <minix/ds.h>
 #include <machine/archtypes.h>
@@ -126,6 +130,48 @@ do_getsysinfo(void)
   }
 
   switch(m_in.m_lsys_getsysinfo.what) {
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+  case SI_PROCPUB_TAB: {
+	static struct minix_pm_snapshot table[NR_PROCS];
+	if (who_e != MIB_PROC_NR) return EPERM;
+	if (m_in.m_lsys_getsysinfo.size != sizeof(table)) return EINVAL;
+	memset(table, 0, sizeof(table));
+	for (int i = 0; i < NR_PROCS; i++) {
+		const struct mproc *p = &mproc[i];
+		struct minix_pm_snapshot *s = &table[i];
+		s->mp_magic = p->mp_magic;
+		if (!(p->mp_flags & IN_USE)) continue;
+		if (p->mp_ngroups < 0 || p->mp_ngroups > NGROUPS_MAX)
+			return EINVAL;
+		s->mp_flags = p->mp_flags;
+		s->mp_pid = p->mp_pid;
+		s->mp_procgrp = p->mp_procgrp;
+		s->mp_parent = p->mp_parent;
+		s->mp_tracer = p->mp_tracer;
+		s->mp_nice = p->mp_nice;
+		s->mp_started = p->mp_started;
+		s->mp_child_utime = p->mp_child_utime;
+		s->mp_child_stime = p->mp_child_stime;
+		s->mp_realuid = p->mp_realuid;
+		s->mp_effuid = p->mp_effuid;
+		s->mp_svuid = p->mp_svuid;
+		s->mp_realgid = p->mp_realgid;
+		s->mp_effgid = p->mp_effgid;
+		s->mp_svgid = p->mp_svgid;
+		s->mp_ngroups = p->mp_ngroups;
+		s->mp_ignore = p->mp_ignore;
+		s->mp_catch = p->mp_catch;
+		s->mp_sigmask = p->mp_sigmask;
+		s->mp_sigpending = p->mp_sigpending;
+		memcpy(s->mp_sgroups, p->mp_sgroups,
+		    p->mp_ngroups * sizeof(gid_t));
+		strlcpy(s->mp_name, p->mp_name, sizeof(s->mp_name));
+	}
+	src_addr = (vir_bytes)table;
+	len = sizeof(table);
+	break;
+  }
+#endif
   case SI_PROC_TAB:			/* copy entire process table */
         src_addr = (vir_bytes) mproc;
         len = sizeof(struct mproc) * NR_PROCS;

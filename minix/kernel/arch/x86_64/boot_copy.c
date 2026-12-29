@@ -17,6 +17,7 @@
 #include <minix/safecopies.h>
 #include <minix/rs.h>
 #include <minix/callnr.h>
+#include <minix/sysinfo.h>
 #include <minix/vfsif.h>
 #include <sys/signal.h>
 #include <sys/stat.h>
@@ -238,8 +239,11 @@ static void boot_exec_clear(void)
  * Only its parent may supply a page for the VM local clone buffer. */
 static endpoint_t boot_vm_fork_parent=NONE;
 static int boot_vm_fork_slot=-1;
-/* Actual INIT startup sysctl request, not a general MIB peer-copy lane. */
+/* One synchronous sysctl, including nested accounting queries. */
 static struct {
+    endpoint_t owner, provider;
+    vir_bytes table;
+    size_t table_len;
     vir_bytes input, output, aux;
     size_t input_len, output_len, aux_len;
     int create_root, auth_pending, alloc_pending;
@@ -534,9 +538,26 @@ static void
 boot_init_mib_begin(const message *m)
 {
     memset(&boot_init_mib,0,sizeof(boot_init_mib));
-    if (m->m_source!=proc_addr(INIT_PROC_NR)->p_endpoint || m->m_type!=MIB_SYSCTL)
-        return;
+    struct proc *user=endpoint_lookup(m->m_source);
+    if (m->m_type!=MIB_SYSCTL || !user || !amd64_boot_copy_ready(user) ||
+        (user!=proc_addr(INIT_PROC_NR) && user->p_nr<NR_BOOT_MODULES) ||
+        (priv(user)->s_flags&SYS_PROC)) return;
+    boot_init_mib.owner=user->p_endpoint;
     const mess_lc_mib_sysctl *req=&m->m_lc_mib_sysctl;
+    if (user!=proc_addr(INIT_PROC_NR)) {
+        /* Only the name vector and the user-declared reply are accessible.
+         * MIB retains all node and credential checks. IPC56 cannot inline
+         * a six-component KERN_PROC2 name. No write or CTL_CREATE here. */
+        if (req->newp || req->newlen || !req->namelen ||
+            req->namelen>CTL_MAXNAME || req->oldlen>BOOT_COPY_MAX) return;
+        if (req->namelen>CTL_INLINE_NAME) {
+            boot_init_mib.input=req->namep;
+            boot_init_mib.input_len=req->namelen*sizeof(int);
+        }
+        boot_init_mib.output=req->oldp;
+        boot_init_mib.output_len=req->oldp ? req->oldlen : 0;
+        return;
+    }
     MIB_TRACE(1,req->namelen,(unsigned)req->newlen,(unsigned)req->oldlen);
     if (req->namelen<=CTL_INLINE_NAME)
         MIB_TRACE(6,(unsigned)req->name[0],req->namelen>1 ? (unsigned)req->name[1] : 0,
@@ -568,6 +589,19 @@ deliver_boot_message(struct proc *p)
     if (!(p->p_misc_flags&MF_DELIVERMSG)) return OK;
     if (copy_msg_to_user(&p->p_delivermsg,(message *)p->p_delivermsg_vir)!=OK)
         return EFAULT;
+    /* A provider can only write its own public table to the precise
+     * destination of a blocked MIB getsysinfo call. Both servers also
+     * check the exact ABI size before copying. */
+    const message *msg=&p->p_delivermsg;
+    if (msg->m_source==proc_addr(MIB_PROC_NR)->p_endpoint &&
+        ((p==proc_addr(PM_PROC_NR) && msg->m_type==PM_GETSYSINFO &&
+          msg->m_lsys_getsysinfo.what==SI_PROCPUB_TAB) ||
+         (p==proc_addr(VFS_PROC_NR) && msg->m_type==VFS_GETSYSINFO &&
+          msg->m_lsys_getsysinfo.what==SI_PROCLIGHT_TAB))) {
+        boot_init_mib.provider=p->p_endpoint;
+        boot_init_mib.table=msg->m_lsys_getsysinfo.where;
+        boot_init_mib.table_len=msg->m_lsys_getsysinfo.size;
+    }
     /* Capture only genuine IPC delivered by the common IPC path.
      * User slots are keyed by their current endpoint generation. */
     if (p==proc_addr(VFS_PROC_NR)) {
@@ -923,7 +957,11 @@ deliver_boot_message(struct proc *p)
         /* The ordinary MIB credential query is a nested synchronous
          * PM call, not the next sysctl request. Preserve only the exact
          * live INIT request across its matching authenticated reply. */
-        if (boot_init_mib.auth_pending &&
+        if (boot_init_mib.table_len &&
+            p->p_delivermsg.m_source==boot_init_mib.provider) {
+            boot_init_mib.table_len=0;
+            boot_init_mib.table=0;
+        } else if (boot_init_mib.auth_pending &&
             p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint) {
             boot_init_mib.auth_pending=0;
             MIB_TRACE(4,(unsigned)p->p_delivermsg.m_type,
@@ -939,7 +977,7 @@ deliver_boot_message(struct proc *p)
             MIB_TRACE(8,(unsigned)p->p_delivermsg.m_type,0,0);
         } else boot_init_mib_begin(&p->p_delivermsg);
     }
-    else if (p==proc_addr(INIT_PROC_NR) &&
+    else if (p->p_endpoint==boot_init_mib.owner &&
         p->p_delivermsg.m_source==proc_addr(MIB_PROC_NR)->p_endpoint)
         memset(&boot_init_mib,0,sizeof(boot_init_mib));
 #ifdef MINIX_AMD64_REAL_INIT_CHECK
@@ -1401,6 +1439,20 @@ boot_pm_sigaction_copy_allowed(struct proc *caller, endpoint_t source,
 }
 
 static int
+boot_table_allowed(struct proc *p, endpoint_t source, vir_bytes src,
+    endpoint_t destination, vir_bytes dst, size_t n)
+{
+    struct proc *mib=proc_addr(MIB_PROC_NR);
+    if ((p!=proc_addr(PM_PROC_NR) && p!=proc_addr(VFS_PROC_NR)) ||
+        p!=get_cpulocal_var(proc_ptr) || boot_init_mib.provider!=p->p_endpoint ||
+        (source!=SELF && source!=p->p_endpoint) || destination!=mib->p_endpoint ||
+        !RTS_ISSET(mib,RTS_RECEIVING) || mib->p_getfrom_e!=p->p_endpoint ||
+        !n || n>BOOT_COPY_MAX || n!=boot_init_mib.table_len ||
+        !dst || dst!=boot_init_mib.table) return EPERM;
+    return check_range(p,src,n,0)==OK && check_range(mib,dst,n,1)==OK ? OK : EFAULT;
+}
+
+static int
 boot_mib_subrange(vir_bytes base, size_t len, vir_bytes va, size_t n)
 {
     return base && n && va>=base && va-base<len && n<=len-(va-base);
@@ -1410,7 +1462,8 @@ static int
 boot_mib_copy_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
     endpoint_t destination, vir_bytes dst, size_t n)
 {
-    struct proc *init=proc_addr(INIT_PROC_NR);
+    struct proc *init=endpoint_lookup(boot_init_mib.owner);
+    if (!init || !amd64_boot_copy_ready(init)) return EPERM;
     MIB_TRACE(5,!!boot_init_mib.input+2*!!boot_init_mib.output+4*!!boot_init_mib.aux,
         (source==init->p_endpoint ? 1u : 0u)|(destination==init->p_endpoint ? 2u : 0u)|
         (source==SELF || source==caller->p_endpoint ? 4u : 0u)|
@@ -1667,6 +1720,12 @@ boot_service_request_allowed(struct proc *p, const message *m)
     case SYS_SAFECOPYFROM: case SYS_SAFECOPYTO:
         return preflight_grant(p,m);
     case SYS_VIRCOPY:
+        if ((p==proc_addr(PM_PROC_NR) || p==proc_addr(VFS_PROC_NR)) &&
+            !m->m_lsys_krn_sys_copy.flags &&
+            m->m_lsys_krn_sys_copy.dst_endpt==proc_addr(MIB_PROC_NR)->p_endpoint)
+            return boot_table_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
+                m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
+                m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if (p==proc_addr(VFS_PROC_NR) && m->m_lsys_krn_sys_copy.flags==CP_FLAG_TRY)
             return vfs_path_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
                 m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
@@ -2165,6 +2224,22 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
             boot_user_io[grant_io_target->p_nr].tty_op=0;
         return OK;
     }
+    if ((caller==proc_addr(PM_PROC_NR) || caller==proc_addr(VFS_PROC_NR)) &&
+        dst->proc_nr_e==proc_addr(MIB_PROC_NR)->p_endpoint) {
+        int r=boot_table_allowed(caller,src->proc_nr_e,src->offset,
+            dst->proc_nr_e,dst->offset,n);
+        if (r!=OK) return r;
+        boot_init_mib.table=0;
+        for (size_t off=0;off<n;) {
+            size_t chunk=n-off<sizeof(page) ? n-off : sizeof(page);
+            r=copy_vm(caller,src->offset+off,page,chunk,0);
+            if (r!=OK) return r;
+            r=copy_vm(proc_addr(MIB_PROC_NR),dst->offset+off,page,chunk,1);
+            if (r!=OK) return r;
+            off+=chunk;
+        }
+        return OK;
+    }
     if (caller==proc_addr(VM_PROC_NR) && boot_vm_fork_parent!=NONE &&
         src->proc_nr_e==boot_vm_fork_parent) {
         int r=boot_vm_fork_copy_allowed(caller,src->proc_nr_e,src->offset,
@@ -2179,12 +2254,12 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
             caller,dst->offset);
     }
     if (caller==proc_addr(MIB_PROC_NR) &&
-        (src->proc_nr_e==proc_addr(INIT_PROC_NR)->p_endpoint ||
-         dst->proc_nr_e==proc_addr(INIT_PROC_NR)->p_endpoint)) {
+        (src->proc_nr_e==boot_init_mib.owner ||
+         dst->proc_nr_e==boot_init_mib.owner)) {
         int r=boot_mib_copy_allowed(caller,src->proc_nr_e,src->offset,
             dst->proc_nr_e,dst->offset,n);
         if (r!=OK) return r;
-        struct proc *init=proc_addr(INIT_PROC_NR);
+        struct proc *init=endpoint_lookup(boot_init_mib.owner);
         int input=src->proc_nr_e==init->p_endpoint;
         r=copy_vm(input ? init : caller,src->offset,page,n,0);
         if (r!=OK) return r;

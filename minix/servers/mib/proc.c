@@ -22,7 +22,11 @@ typedef struct proc ixfer_proc_t;
 #include "servers/vfs/const.h"
 #include "servers/vfs/fproc.h"
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+typedef struct minix_pm_snapshot ixfer_mproc_t;
+#else
 typedef struct mproc ixfer_mproc_t;
+#endif
 
 static ixfer_proc_t proc_tab[NR_TASKS + NR_PROCS];
 static ixfer_mproc_t mproc_tab[NR_PROCS];
@@ -101,7 +105,11 @@ update_tables(void)
 	}
 
 	/* Retrieve and check the PM process table. */
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	r = getsysinfo(PM_PROC_NR, SI_PROCPUB_TAB, mproc_tab, sizeof(mproc_tab));
+#else
 	r = getsysinfo(PM_PROC_NR, SI_PROC_TAB, mproc_tab, sizeof(mproc_tab));
+#endif
 	if (r != OK) {
 		printf("MIB: unable to obtain PM process table (%d)\n", r);
 
@@ -238,7 +246,7 @@ static int
 get_lwp_stat(int mslot, uint64_t * wcptr, char * wmptr, size_t wmsz,
 	int32_t * flag)
 {
-	struct mproc *mp;
+	ixfer_mproc_t *mp;
 	struct fproc_light *fp;
 	ixfer_proc_t *kp;
 	const char *wmesg;
@@ -500,7 +508,7 @@ fill_lwp_kern(struct kinfo_lwp * l, int kslot)
 static void
 fill_lwp_user(struct kinfo_lwp * l, int mslot)
 {
-	struct mproc *mp;
+	ixfer_mproc_t *mp;
 	uint32_t estcpu;
 
 	memset(l, 0, sizeof(*l));
@@ -524,7 +532,7 @@ mib_kern_lwp(struct mib_call * call, struct mib_node * node __unused,
 	struct mib_oldp * oldp, struct mib_newp * newp __unused)
 {
 	struct kinfo_lwp lwp;
-	struct mproc *mp;
+	ixfer_mproc_t *mp;
 	size_t copysz;
 	ssize_t off;
 	pid_t pid;
@@ -700,7 +708,7 @@ fill_proc2_kern(struct kinfo_proc2 * p)
 static void
 fill_proc2_user(struct kinfo_proc2 * p, int mslot)
 {
-	struct mproc *mp;
+	ixfer_mproc_t *mp;
 	struct fproc_light *fp;
 	time_t boottime;
 	dev_t tty;
@@ -806,7 +814,7 @@ mib_kern_proc2(struct mib_call * call, struct mib_node * node __unused,
 	struct mib_oldp * oldp, struct mib_newp * newp __unused)
 {
 	struct kinfo_proc2 proc2;
-	struct mproc *mp;
+	ixfer_mproc_t *mp;
 	size_t copysz;
 	ssize_t off;
 	dev_t tty;
@@ -932,9 +940,15 @@ ssize_t
 mib_kern_proc_args(struct mib_call * call, struct mib_node * node __unused,
 	struct mib_oldp * oldp, struct mib_newp * newp __unused)
 {
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	/* The accounting snapshot deliberately has no stack frame capability. */
+	(void)call;
+	(void)oldp;
+	return EPERM;
+#else
 	char vbuf[PAGE_SIZE], sbuf[PAGE_SIZE], obuf[PAGE_SIZE];
 	struct ps_strings pss;
-	struct mproc *mp;
+	ixfer_mproc_t *mp;
 	char *buf, *p, *q, *pptr;
 	vir_bytes vaddr, vpage, spage, paddr, ppage;
 	size_t max, off, olen, oleft, oldlen, bytes, pleft;
@@ -1182,6 +1196,7 @@ mib_kern_proc_args(struct mib_call * call, struct mib_node * node __unused,
 
 	assert(off <= oldlen);
 	return off;
+#endif
 }
 
 /*
@@ -1194,7 +1209,7 @@ mib_minix_proc_list(struct mib_call * call __unused,
 {
 	struct minix_proc_list mpl[NR_PROCS];
 	struct minix_proc_list *mplp;
-	struct mproc *mp;
+	ixfer_mproc_t *mp;
 	unsigned int mslot;
 
 	if (oldp == NULL)

@@ -108,6 +108,11 @@ int do_getsysinfo(void)
   if (len != buf_size)
 	return(EINVAL);
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+  /* The native MIB accounting buffer is pinned in the boot service. */
+  if (what == SI_PROCLIGHT_TAB && who_e == MIB_PROC_NR)
+	return sys_datacopy(SELF, src_addr, who_e, dst_addr, len);
+#endif
   return sys_datacopy_wrapper(SELF, src_addr, who_e, dst_addr, len);
 }
 
