@@ -647,9 +647,15 @@ static struct vm_pt64_user_page boot_region_snapshot[PT64_BOOT_BIND_PAGES];
 static int
 pt_boot_region_snapshot(struct vmproc *vmp, size_t *count)
 {
-    if (!vmp || (vmp!=&vmproc[INIT_PROC_NR] && !vm_native_exec_anon_owner(vmp)))
-        return EINVAL;
+    if (!vmp) return EINVAL;
     struct private_pt *slot=private_slot(&vmp->vm_pt);
+    if (vmp!=&vmproc[INIT_PROC_NR] && !vm_native_exec_anon_owner(vmp)) {
+        if (!slot || !slot->fork_root || vmp->vm_slot<NR_BOOT_MODULES ||
+            vmp->vm_slot>=NR_PROCS || vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
+            !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
+            vmp->vm_pt.state!=PT64_VM_SEALED || pt_bind(&vmp->vm_pt,vmp)!=OK)
+            return EINVAL;
+    }
     if (!slot || vm_pt64_snapshot_user(&vmp->vm_pt.pt_tree,boot_region_seen,
         __arraycount(boot_region_seen),slot->arena.count,boot_region_snapshot,
         __arraycount(boot_region_snapshot),count)!=VM_PT64_OK) return EFAULT;
@@ -711,7 +717,7 @@ pt_clone_boot_root(struct vmproc *parent, pt_t *child,
     int r=pt_boot_region_snapshot(parent,&nr);
     if (r!=OK) return r;
     if (!nr || nr>capacity || nr>PT64_BOOT_BIND_PAGES) return E2BIG;
-    if (parent==&vmproc[INIT_PROC_NR])
+    if (parent==&vmproc[INIT_PROC_NR] || private_slot(&parent->vm_pt)->fork_root)
         r=map_boot_regions_check(parent,boot_region_snapshot,nr);
     else
         r=map_exec_fork_inventory(parent,boot_region_snapshot,&nr,capacity);

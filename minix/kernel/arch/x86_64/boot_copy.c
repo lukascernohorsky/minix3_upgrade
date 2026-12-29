@@ -246,6 +246,11 @@ static struct {
     cp_grant_id_t tty_grant;
 } boot_user_io[NR_PROCS];
 static struct {
+    int op;
+    cp_grant_id_t grant;
+    size_t bytes;
+} boot_pipe_io;
+static struct {
     int active;
     int awaiting_block, block_id, cache_op;
     endpoint_t driver, cache_vm;
@@ -579,6 +584,16 @@ deliver_boot_message(struct proc *p)
         if (user && user->p_nr>=0 && user->p_nr<NR_PROCS &&
             boot_user_io[user->p_nr].endpoint==user->p_endpoint)
             boot_user_io[user->p_nr].tty_op=0;
+    }
+    if (p==proc_addr(PFS_PROC_NR)) {
+        boot_pipe_io.op=0;
+        int op=TRNS_DEL_ID(io->m_type);
+        if (io->m_source==VFS_PROC_NR && IS_VFS_FS_TRANSID(TRNS_GET_ID(io->m_type)) &&
+            (op==REQ_READ || op==REQ_WRITE) && GRANT_VALID(io->m_vfs_fs_readwrite.grant)) {
+            boot_pipe_io.op=op;
+            boot_pipe_io.grant=io->m_vfs_fs_readwrite.grant;
+            boot_pipe_io.bytes=io->m_vfs_fs_readwrite.nbytes;
+        }
     }
     /* A cold MFS read may consult VM, fetch a RAM disk block and
      * publish cache pages before safecopy. Track each nested synchronous
@@ -1067,6 +1082,10 @@ preflight_grant(struct proc *p, const message *m)
             entry.cp_u.cp_magic.cp_who_to!=p->p_endpoint) return ENOTSUP;
         if (tty) {
             if (entry.cp_flags&CPF_TRY) return ENOTSUP;
+        } else if (p==proc_addr(PFS_PROC_NR)) {
+            if (boot_pipe_io.op!=(write ? REQ_WRITE : REQ_READ) ||
+                boot_pipe_io.grant!=id || boot_pipe_io.bytes!=entry.cp_u.cp_magic.cp_len)
+                return ENOTSUP;
         } else if (p!=proc_addr(MFS_PROC_NR) || write ||
             !boot_mfs_read.active || boot_mfs_read.awaiting_block ||
             boot_mfs_read.cache_op || boot_mfs_read.id!=id ||
@@ -1723,7 +1742,7 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
         if (grant_io_target) {
             /* The common verifier resolved the magic grant. Confirm
              * the exact peer, direction, mode and addresses again. */
-            if ((caller!=proc_addr(TTY_PROC_NR) &&
+            if ((caller!=proc_addr(TTY_PROC_NR) && caller!=proc_addr(PFS_PROC_NR) &&
                 (caller!=proc_addr(MFS_PROC_NR) || grant_access!=CPF_WRITE)) ||
                 !!vmcheck==grant_io_try || src->offset!=grant_io_source ||
                 dst->offset!=grant_io_destination ||

@@ -653,7 +653,8 @@ int map_exec_fork_inventory(struct vmproc *vmp, struct vm_pt64_user_page *pages,
 int map_boot_regions_check(struct vmproc *vmp,
     const struct vm_pt64_user_page *pages, size_t count)
 {
-    if (!vmp || vmp!=&vmproc[INIT_PROC_NR] || !pages || !count ||
+    if (!vmp || (vmp!=&vmproc[INIT_PROC_NR] && (vmp->vm_slot<NR_BOOT_MODULES ||
+        vmp->vm_slot>=NR_PROCS || vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot)) || !pages || !count ||
         count>PT64_BOOT_BIND_PAGES || vmp->vm_pt.state!=PT64_VM_SEALED ||
         vmp->vm_total!=count*VM_PAGE_SIZE) return EINVAL;
     size_t i=0, regions=0;
@@ -679,7 +680,7 @@ int map_boot_regions_check(struct vmproc *vmp,
         region_incr_iter(&it);
     }
     if (i!=count || !regions) return EFAULT;
-    printf("VM: native INIT region inventory verified (%u pages, %u regions)\n",
+    if (vmp==&vmproc[INIT_PROC_NR]) printf("VM: native INIT region inventory verified (%u pages, %u regions)\n",
         (unsigned)count,(unsigned)regions);
     return OK;
 }
