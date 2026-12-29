@@ -453,3 +453,22 @@ does not by itself support the full running-service operation. Native
 runtime service management must retain the existing kernel authorization
 and complete the real service lifecycle; no rejection is treated as
 successful boot.
+
+### Restricted native update of an existing boot service
+
+The native initial service path can now pass a tightly scoped, ordinary
+RS edit to the common kernel handler when the existing service's
+effective access is retained or reduced. It is bound to the delivered
+synchronous edit, a successful current privilege read of the same
+existing target, and a one-use immutable checked input. No new kernel
+calls, IPC peer access, identity, signal-manager assignment or effective
+hardware access may be granted by this path. The ordinary kernel-call
+permission checks and common update validator remain authoritative.
+Unsupported or increasing-policy requests still fail closed.
+
+The host preflight tests the pure monotonicity predicate with 13 inert
+records, not live permissions. The QEMU checkpoint requires a successful
+real common update and verifies the effective installed policy; it is
+not an unconditional success marker. This is a conservative stage of
+the native service management port, not general runtime privilege
+management or complete dynamic service creation.

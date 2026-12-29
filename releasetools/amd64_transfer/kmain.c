@@ -1407,6 +1407,16 @@ amd64_test_real_rs_result(struct proc *p, const message *request,
             break;
         }
 #endif
+        if (request->m_lsys_krn_sys_privctl.request==SYS_PRIV_UPDATE_SYS) {
+            endpoint_t target=request->m_lsys_krn_sys_privctl.endpt;
+            if (target==SELF) target=p->p_endpoint;
+            if (!isokendpt(target,&nr) || nr<0 || nr>=NR_BOOT_MODULES ||
+                !priv(proc_addr(nr)) || priv(proc_addr(nr))->s_proc_nr!=nr ||
+                RTS_ISSET(proc_addr(nr),RTS_NO_PRIV))
+                panic("real RS existing privilege update target");
+            direct_print("NATIVE: REAL RS RESTRICTIVE EDIT VERIFIED\n");
+            break;
+        }
         if (request->m_lsys_krn_sys_privctl.request!=SYS_PRIV_SET_SYS ||
             !isokendpt(request->m_lsys_krn_sys_privctl.endpt,&nr) ||
             nr<0 || nr>=NR_BOOT_MODULES ||

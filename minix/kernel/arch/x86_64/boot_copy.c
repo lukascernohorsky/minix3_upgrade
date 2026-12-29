@@ -5,6 +5,7 @@
 #include "native_directory_io.h"
 #include "native_boot_param_io.h"
 #include "native_pm_runctl.h"
+#include "native_rs_restrict.h"
 #include "native_tty_ioctl.h"
 #include "native_cpu_tables.h"
 #include "native_user_return.h"
@@ -202,12 +203,16 @@ copy_msg_to_user(message *src, message *dst)
 }
 
 static vir_bytes boot_rs_priv_input;
+static struct priv boot_rs_update_snapshot;
+static int boot_rs_update_pending, boot_rs_update_consumed;
 /* RS may fetch only the startup descriptor and strings designated by a
  * synchronous requester. RS itself retains its UID and service checks. */
 static struct {
     endpoint_t owner;
     vir_bytes descriptor;
-    int captured;
+    int captured, request_type, priv_read;
+    endpoint_t priv_target;
+    sys_id_t priv_id;
     struct rs_start start;
 } boot_rs_start;
 
@@ -553,6 +558,17 @@ data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
     if (to==KERNEL) {
         struct proc *owner=endpoint_lookup(from);
         if (!amd64_boot_copy_ready(owner)) return EFAULT;
+        if (owner==p && p==proc_addr(RS_PROC_NR) && boot_rs_update_pending &&
+            boot_rs_priv_input && src==boot_rs_priv_input &&
+            n==sizeof(boot_rs_update_snapshot)) {
+            /* The common handler consumes precisely the checked object,
+             * not another mutable copy of userspace memory. */
+            memcpy((void *)dst,&boot_rs_update_snapshot,n);
+            boot_rs_update_consumed=1;
+            boot_rs_update_pending=0;
+            boot_rs_priv_input=0;
+            return OK;
+        }
         if (async_entry(owner,src,n) || ipc_type_field(owner,src,n))
             return copy_vm(owner,src,(void *)dst,n,0);
         if (owner==p && p==proc_addr(PM_PROC_NR) && boot_pm_exec_name &&
@@ -637,6 +653,7 @@ deliver_boot_message(struct proc *p)
         (msg->m_type==RS_UP || msg->m_type==RS_EDIT)) {
         memset(&boot_rs_start,0,sizeof(boot_rs_start));
         boot_rs_start.owner=msg->m_source;
+        boot_rs_start.request_type=msg->m_type;
         boot_rs_start.descriptor=(vir_bytes)msg->m_rs_req.addr;
     } else if (p->p_endpoint==boot_rs_start.owner &&
         msg->m_source==proc_addr(RS_PROC_NR)->p_endpoint)
@@ -1186,6 +1203,78 @@ boot_rs_target(struct proc *caller, endpoint_t endpoint)
     return target;
 }
 
+/* A native edit is restricted to the actual synchronous requester and
+ * the existing service whose privilege snapshot RS just read. */
+static int
+boot_rs_edit_active(struct proc *rs)
+{
+    struct proc *owner=endpoint_lookup(boot_rs_start.owner);
+    return rs==proc_addr(RS_PROC_NR) && priv(rs) &&
+        (priv(rs)->s_flags&ROOT_SYS_PROC) && (priv(rs)->s_flags&SYS_PROC) &&
+        boot_rs_start.request_type==RS_EDIT && boot_rs_start.captured &&
+        owner && owner->p_nr>=NR_BOOT_MODULES && amd64_boot_copy_ready(owner) &&
+        RTS_ISSET(owner,RTS_RECEIVING) && owner->p_getfrom_e==rs->p_endpoint;
+}
+
+static int
+boot_rs_ipc_restricts(const struct proc *target, const struct priv *next)
+{
+    const struct priv *old=priv(target);
+    for (int id=0;id<NR_SYS_PROCS;++id) {
+        /* The common setter clears requests for unused and self slots.
+         * For an existing peer neither direction may gain permission. */
+        if (!get_sys_bit(next->s_ipc_to,id) || id==old->s_id ||
+            id_to_nr(id)==NONE) continue;
+        if (!get_sys_bit(old->s_ipc_to,id) ||
+            ((priv_addr(id)->s_trap_mask & ~((1 << RECEIVE))) &&
+             !get_sys_bit(priv_addr(id)->s_ipc_to,old->s_id))) return 0;
+    }
+    return 1;
+}
+
+static int
+boot_rs_restrict_update(struct proc *rs, struct proc *target, vir_bytes address)
+{
+    static struct priv candidate;
+    if (!boot_rs_edit_active(rs) || !boot_rs_start.priv_read)
+        return EPERM;
+    /* Consume the successful privilege read even on a refused update.
+     * Retrying a different edit requires a new ordinary read. */
+    boot_rs_start.priv_read=0;
+    if (!target || target->p_endpoint!=boot_rs_start.priv_target || !priv(target) ||
+        priv(target)->s_id!=boot_rs_start.priv_id ||
+        priv(target)->s_id!=static_priv_id(target->p_nr) ||
+        priv(target)->s_proc_nr!=target->p_nr ||
+        !(priv(target)->s_flags&SYS_PROC) || RTS_ISSET(target,RTS_NO_PRIV) ||
+        !address || copy_vm(rs,address,&candidate,sizeof(candidate),0)!=OK)
+        return EPERM;
+    /* The transaction cannot increase existing access. */
+    if (!amd64_rs_policy_restricts(priv(target),&candidate) ||
+        !boot_rs_ipc_restricts(target,&candidate))
+        return EPERM;
+    boot_rs_update_snapshot=candidate;
+    boot_rs_update_pending=1;
+    boot_rs_priv_input=address;
+    return OK;
+}
+
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+static int
+boot_rs_update_applied(struct proc *target, const struct priv *expected)
+{
+    if (!target || !priv(target)) return 0;
+    const struct priv *actual=priv(target);
+    if (!amd64_rs_policy_restricts(actual,expected) ||
+        !amd64_rs_policy_restricts(expected,actual)) return 0;
+    for (int id=0;id<NR_SYS_PROCS;++id) {
+        int wanted=id!=actual->s_id && id_to_nr(id)!=NONE &&
+            get_sys_bit(expected->s_ipc_to,id);
+        if (!!get_sys_bit(actual->s_ipc_to,id)!=wanted) return 0;
+    }
+    return 1;
+}
+#endif
+
 /* Only the ordinary fresh-start operations already needed by production
  * RS. The common dispatch checks the caller's kernel-call privilege mask.
  * No general process memory access or grant consumption is enabled here. */
@@ -1268,8 +1357,10 @@ boot_rs_request_allowed(struct proc *p, const message *m)
                 target->p_scheduler || target->p_cpu!=0) return EPERM;
             return OK;
         }
-        struct priv requested;
         vir_bytes address=m->m_lsys_krn_sys_privctl.arg_ptr;
+        if (m->m_lsys_krn_sys_privctl.request==SYS_PRIV_UPDATE_SYS)
+            return boot_rs_restrict_update(p,target,address);
+        struct priv requested;
         if (!(priv(p)->s_flags&ROOT_SYS_PROC) || !target ||
             target==p || target==proc_addr(VM_PROC_NR) ||
             !RTS_ISSET(target,RTS_NO_PRIV) || !RTS_ISSET(target,RTS_NO_QUANTUM) ||
@@ -1939,6 +2030,8 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         if (check_range(p,f->di,sizeof(message),1)!=OK)
             panic("invalid boot kernel call buffer");
         boot_rs_priv_input=0;
+        boot_rs_update_pending=0;
+        boot_rs_update_consumed=0;
         boot_pm_exec_name=0;
         boot_diag_input=0;
         boot_diag_length=0;
@@ -1980,6 +2073,23 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
 
 #endif
             kernel_call((message *)f->di,p);
+            if (p==rs && boot_rs_edit_active(p) && request.m_type==SYS_GETINFO &&
+                request.m_lsys_krn_sys_getinfo.request==GET_PRIV) {
+                message reply;
+                static struct priv observed;
+                struct proc *target=boot_rs_target(p,request.m_lsys_krn_sys_getinfo.val_len2_e);
+                boot_rs_start.priv_read=0;
+                if (target && priv(target) &&
+                    copy_msg_from_user((message *)f->di,&reply)==OK &&
+                    reply.m_source==SYSTEM && reply.m_type==OK &&
+                    copy_vm(p,request.m_lsys_krn_sys_getinfo.val_ptr,
+                        &observed,sizeof(observed),0)==OK &&
+                    !memcmp(&observed,priv(target),sizeof(observed))) {
+                    boot_rs_start.priv_target=target->p_endpoint;
+                    boot_rs_start.priv_id=priv(target)->s_id;
+                    boot_rs_start.priv_read=1;
+                }
+            }
             if (run_slot>=NR_BOOT_MODULES && run_slot<NR_PROCS) {
                 message reply;
                 if (copy_msg_from_user((message *)f->di,&reply)!=OK)
@@ -2116,6 +2226,7 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
 #endif
         reset_grant_scope();
         boot_rs_priv_input=0;
+        boot_rs_update_pending=0;
         boot_diag_input=0;
         boot_diag_length=0;
         boot_cancel_destination=NULL;
@@ -2142,6 +2253,13 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                 const message *, int);
             if (copy_msg_from_user((message *)f->di,&reply)!=OK)
                 panic("real RS reply copy");
+            if (request.m_type==SYS_PRIVCTL &&
+                request.m_lsys_krn_sys_privctl.request==SYS_PRIV_UPDATE_SYS &&
+                reply.m_type==OK) {
+                struct proc *target=boot_rs_target(p,request.m_lsys_krn_sys_privctl.endpt);
+                data_verified=boot_rs_update_consumed &&
+                    boot_rs_update_applied(target,&boot_rs_update_snapshot);
+            }
             if (request.m_type==SYS_GETINFO && reply.m_type==OK) {
                 switch (request.m_lsys_krn_sys_getinfo.request) {
                 case GET_MACHINE: {

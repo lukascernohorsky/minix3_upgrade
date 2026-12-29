@@ -438,3 +438,23 @@ ještě před vykonáním společné aktualizace. Tato podmínka atomického
 zpracování sama plnou aktualizaci běžící služby nezprovozní. Nativní
 správa služeb musí zachovat oprávnění jádra a dokončit skutečný
 životní cyklus; odmítnuté volání se nepovažuje za úspěšný boot.
+
+### Omezená nativní aktualizace existující zaváděcí služby
+
+Nativní zaváděcí cesta nyní umí předat přesně omezenou běžnou
+aktualizaci RS společnému obslužnému kódu jádra, pokud se efektivní
+přístup existující služby zachovává nebo omezuje. Váže se na doručený
+synchronní požadavek, úspěšné načtení současné struktury téhož
+existujícího cíle a jednorázový neměnný ověřený vstup. Touto cestou
+nelze přidat kernelová volání, přístup k dalším IPC protistranám,
+změnit identitu či správce signálů ani rozšířit skutečný přístup
+k hardwaru. Rozhodující zůstávají běžné kontroly oprávnění kernelových
+volání a společný validátor aktualizace. Nepodporované rozšíření
+oprávnění je nadále odmítnuto.
+
+Hostitelský test používá 13 inertních záznamů, ne živá oprávnění.
+Kontrolní bod QEMU vyžaduje skutečnou úspěšnou operaci společného
+handleru a ověřuje výslednou efektivní konfiguraci; nejde o
+bezpodmínečné hlášení úspěchu. Toto je omezená etapa portu správy
+služeb, nikoli obecná správa oprávnění za běhu či úplné vytváření
+dynamických služeb.

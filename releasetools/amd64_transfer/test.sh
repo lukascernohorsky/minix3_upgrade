@@ -452,6 +452,7 @@ if [ "$#" -ge 2 ]; then
                                                                 grep -Fxq "NATIVE: REAL RUNCOM EXEC ROOT RELEASED" "$out/seen"
                                                             fi
                                                             if [ "${AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK:-no}" = yes ]; then
+                                                                grep -Fxq "NATIVE: REAL RS RESTRICTIVE EDIT VERIFIED" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL INIT RUNCOM EXIT ZERO" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RUNCOM REPEATED CHILD EXEC CPL3 OK" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL DYNAMIC ROOT RESERVATION REUSED" "$out/seen"
