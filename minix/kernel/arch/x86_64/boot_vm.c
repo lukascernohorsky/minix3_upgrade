@@ -719,9 +719,10 @@ static struct service_root {
     vir_bytes service_heap_limit, service_heap_end;
     struct stackframe_s frame;
 } services[NR_PROCS];
-/* The first admitted child may replace its image once. The original
- * root remains quarantined until repeatable native reclamation exists. */
-static struct service_root exec_replacement;
+/* One replacement per admitted process. The predecessor stays pinned
+ * until that process exits. Other admitted processes have independent
+ * slots; the serialized in-flight exec transaction remains singular. */
+static struct service_root exec_replacements[NR_PROCS];
 static struct {
     endpoint_t endpoint;
     vir_bytes pc, sp, ps;
@@ -731,8 +732,9 @@ static struct {
 static struct service_root *
 service_slot(struct proc *p)
 {
-    if (exec_replacement.owner==p && exec_replacement.endpoint==p->p_endpoint)
-        return &exec_replacement;
+    struct service_root *replacement=&exec_replacements[p->p_nr];
+    if (replacement->owner==p && replacement->endpoint==p->p_endpoint)
+        return replacement;
     return &services[p->p_nr];
 }
 
@@ -921,7 +923,9 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
     size_t n=req->count, count=b->supervisor_count;
     struct proc *p=proc_addr(req->child_slot);
     struct service_root *slot=&services[req->child_slot];
-    if (slot->owner || slot->retired || !p->p_seg.fpu_state) return EBUSY;
+    struct service_root *replacement=&exec_replacements[req->child_slot];
+    if (slot->owner || slot->retired || replacement->owner ||
+        replacement->retired || !p->p_seg.fpu_state) return EBUSY;
     if (!n || n>PT64_BOOT_BIND_PAGES || n!=fork_count ||
         b->next_payload>b->payload_pages ||
         (!slot->private_offset && b->payload_pages-b->next_payload<SERVICE_TABLES))
@@ -1068,8 +1072,12 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
     _Static_assert(PT64_BOOT_BIND_PAGES+AMD64_ROOT_MAX_SPANS<=
         AMD64_ADMISSION_MAX_SPANS,"service admission capacity");
     struct amd64_boot_vm *b=configured;
-    if (!req || !amd64_boot_exec_authorized(p,1) || exec_start.pending ||
-        exec_replacement.owner || exec_replacement.retired) return EPERM;
+    if (!req || !p || p->p_nr<NR_BOOT_MODULES || p->p_nr>=NR_PROCS ||
+        p!=proc_addr(p->p_nr) || !amd64_boot_exec_authorized(p,1) ||
+        exec_start.pending) return EPERM;
+    struct service_root *prior=&services[p->p_nr];
+    struct service_root *slot=&exec_replacements[p->p_nr];
+    if (slot->owner || slot->retired) return EPERM;
     const struct pt64_vm_boot_service *svc=&req->service;
     size_t n=svc->image.page_count, count=b->supervisor_count;
     if (!n || n>PT64_BOOT_BIND_PAGES || n!=exec_count ||
@@ -1077,9 +1085,8 @@ amd64_boot_commit_exec(struct proc *p, const struct pt64_exec_bind *req)
         svc->sp>=svc->ps_strings || svc->ps_strings>=svc->image.stack_high ||
         sizeof(struct ps_strings)>svc->image.stack_high-svc->ps_strings ||
         b->next_payload>b->payload_pages ||
-        (!exec_replacement.private_offset &&
+        (!slot->private_offset &&
          b->payload_pages-b->next_payload<SERVICE_TABLES)) return EINVAL;
-    struct service_root *prior=&services[p->p_nr], *slot=&exec_replacement;
     if (prior->owner!=p || prior->endpoint!=p->p_endpoint || prior->retired)
         return EBUSY;
     struct amd64_boot_vm_workspace *w=b->work;
@@ -1205,10 +1212,13 @@ discard:
 int
 amd64_boot_exec_ready(struct proc *p, vir_bytes pc, vir_bytes sp, vir_bytes ps)
 {
-    return p && get_cpulocal_var(proc_ptr)==proc_addr(PM_PROC_NR) &&
-        exec_start.pending && p==exec_replacement.owner &&
-        p->p_endpoint==exec_start.endpoint && p->p_endpoint==exec_replacement.endpoint &&
-        p->p_seg.p_cr3==exec_replacement.arena.base &&
+    if (!p || p->p_nr<NR_BOOT_MODULES || p->p_nr>=NR_PROCS ||
+        p!=proc_addr(p->p_nr)) return 0;
+    const struct service_root *slot=&exec_replacements[p->p_nr];
+    return get_cpulocal_var(proc_ptr)==proc_addr(PM_PROC_NR) &&
+        exec_start.pending && p==slot->owner &&
+        p->p_endpoint==exec_start.endpoint && p->p_endpoint==slot->endpoint &&
+        p->p_seg.p_cr3==slot->arena.base &&
         RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT|RTS_RECEIVING) &&
         !RTS_ISSET(p,RTS_SENDING) && !(priv(p)->s_flags&SYS_PROC) &&
         p->p_getfrom_e==proc_addr(PM_PROC_NR)->p_endpoint &&
@@ -1218,9 +1228,13 @@ amd64_boot_exec_ready(struct proc *p, vir_bytes pc, vir_bytes sp, vir_bytes ps)
 void
 amd64_boot_exec_finish(struct proc *p)
 {
-    if (!p || get_cpulocal_var(proc_ptr)!=proc_addr(PM_PROC_NR) ||
-        !exec_start.pending || p!=exec_replacement.owner ||
-        p->p_endpoint!=exec_start.endpoint || p->p_seg.p_cr3!=exec_replacement.arena.base ||
+    if (!p || p->p_nr<NR_BOOT_MODULES || p->p_nr>=NR_PROCS ||
+        p!=proc_addr(p->p_nr)) panic("native exec frame slot invariant");
+    const struct service_root *slot=&exec_replacements[p->p_nr];
+    if (get_cpulocal_var(proc_ptr)!=proc_addr(PM_PROC_NR) ||
+        !exec_start.pending || p!=slot->owner ||
+        p->p_endpoint!=exec_start.endpoint || p->p_endpoint!=slot->endpoint ||
+        p->p_seg.p_cr3!=slot->arena.base ||
         !RTS_ISSET(p,RTS_BOOTINHIBIT|RTS_VMINHIBIT) || RTS_ISSET(p,RTS_RECEIVING) ||
         p->p_reg.pc!=exec_start.pc || p->p_reg.sp!=exec_start.sp ||
         p->p_reg.bx!=exec_start.ps)
@@ -1351,10 +1365,11 @@ amd64_boot_user_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
     int remove)
 {
     if (!p || p->p_nr<NR_BOOT_MODULES || p->p_nr>=NR_PROCS ||
-        p!=proc_addr(p->p_nr) || exec_start.pending ||
-        exec_replacement.owner!=p || exec_replacement.endpoint!=p->p_endpoint ||
+        p!=proc_addr(p->p_nr) || exec_start.pending) return EINVAL;
+    struct service_root *slot=&exec_replacements[p->p_nr];
+    if (slot->owner!=p || slot->endpoint!=p->p_endpoint ||
         !services[p->p_nr].retired || !amd64_boot_copy_ready(p)) return EINVAL;
-    return root_anon_map(p,&exec_replacement,va,pa,pages,remove,1);
+    return root_anon_map(p,slot,va,pa,pages,remove,1);
 }
 
 /* Root identity is pinned by admission; the presence of a CR3 value alone
@@ -1457,7 +1472,7 @@ release_address_space(struct proc *p)
     static struct amd64_kernel_user_leaf leaves[2][PT64_BOOT_BIND_PAGES+1];
     size_t count[2]={0,0};
     struct service_root *roots[2]={slot,&services[p->p_nr]};
-    size_t nroots=slot==&exec_replacement ? 2 : 1;
+    size_t nroots=slot==&exec_replacements[p->p_nr] ? 2 : 1;
     if (p->p_nr>=NR_BOOT_MODULES) {
         if (slot->retired || get_cpulocal_var(proc_ptr)!=proc_addr(PM_PROC_NR) ||
             !RTS_ISSET(p,RTS_PROC_STOP) || priv(p)!=priv_addr(USER_PRIV_ID) ||

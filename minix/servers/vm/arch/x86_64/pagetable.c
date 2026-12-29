@@ -768,6 +768,13 @@ failed:
     return r;
 }
 
+/* Independently retain the predecessor for each admitted process until
+ * normal exit. The single in-flight staging record is still serialized. */
+static struct retired_exec_slot {
+    struct vmproc image;
+    int valid;
+} retired_execs[NR_PROCS];
+
 /* All fallible metadata preparation takes place before kernel commit. */
 int
 pt_commit_boot_fork(struct vmproc *parent, struct vmproc *child)
@@ -777,6 +784,7 @@ pt_commit_boot_fork(struct vmproc *parent, struct vmproc *child)
     if (!parent || !child || child->vm_slot<NR_BOOT_MODULES ||
         child->vm_slot>=NR_PROCS || child!=&vmproc[child->vm_slot] ||
         child->vm_endpoint!=NONE || child->vm_boot ||
+        retired_execs[child->vm_slot].valid ||
         child->vm_pt.state!=PT64_VM_EMPTY) return EINVAL;
     size_t count;
     memset(&req,0,sizeof(req));
@@ -821,9 +829,6 @@ discard:
     return r;
 }
 
-static struct vmproc retired_exec;
-static int retired_exec_valid;
-
 /* PM sends VM_EXIT after SYS_CLEAR. Validate both private construction
  * trees before detaching either. Anonymous pages are owned by the
  * ordinary region allocator, never by the pinned image inventory. */
@@ -837,9 +842,12 @@ pt_release_user_root(struct vmproc *vmp)
         vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
         !(vmp->vm_flags&VMF_INUSE) || !(vmp->vm_flags&VMF_EXITING) ||
         vm_dma_has_owner(vmp->vm_endpoint)) return EBUSY;
-    struct vmproc *images[2]={vmp,&retired_exec};
+    struct retired_exec_slot *retired=&retired_execs[vmp->vm_slot];
+    if (retired->valid && (retired->image.vm_slot!=vmp->vm_slot ||
+        retired->image.vm_endpoint!=vmp->vm_endpoint)) return EFAULT;
+    struct vmproc *images[2]={vmp,&retired->image};
     struct private_pt *slots[2];
-    size_t n=retired_exec_valid && retired_exec.vm_slot==vmp->vm_slot ? 2 : 1;
+    size_t n=retired->valid ? 2 : 1;
     for (size_t j=0;j<n;j++) {
         struct vmproc *image=images[j];
         struct private_pt *slot=slots[j]=private_slot(&image->vm_pt);
@@ -869,8 +877,7 @@ pt_release_user_root(struct vmproc *vmp)
         slots[j]->fork_root=0;
     }
     if (n==2) {
-        memset(&retired_exec,0,sizeof(retired_exec));
-        retired_exec_valid=0;
+        memset(retired,0,sizeof(*retired));
     }
     return OK;
 }
@@ -945,7 +952,7 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
         vmp->vm_slot>=NR_PROCS || vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
         !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
         vmp->vm_pt.state!=PT64_VM_SEALED || !GRANT_VALID(grant) ||
-        exec_pending.prepared || retired_exec_valid) return EINVAL;
+        exec_pending.prepared || retired_execs[vmp->vm_slot].valid) return EINVAL;
     struct minix_native_exec_stage request;
     int r=sys_safecopyfrom(VFS_PROC_NR,grant,0,(vir_bytes)&request,sizeof(request));
     if (r!=OK) return r;
@@ -1037,7 +1044,10 @@ pt_abort_native_exec(struct vmproc *vmp)
 int
 pt_commit_native_exec(struct vmproc *vmp)
 {
-    if (!vmp || !exec_pending.prepared || retired_exec_valid ||
+    if (!vmp || vmp->vm_slot<NR_BOOT_MODULES || vmp->vm_slot>=NR_PROCS ||
+        vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
+        !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
+        !exec_pending.prepared || retired_execs[vmp->vm_slot].valid ||
         exec_pending.target!=vmp->vm_endpoint ||
         vmp->vm_pt.state!=PT64_VM_SEALED) return EINVAL;
     struct vmproc *child=&exec_pending.vmp;
@@ -1063,9 +1073,10 @@ pt_commit_native_exec(struct vmproc *vmp)
     slot->kernel_endpoint=vmp->vm_endpoint;
     /* Retain the old metadata and private table arena, matching the
      * kernel quarantine. No reclaim until the general lifetime path. */
-    retired_exec=*vmp;
-    map_exec_regions_reparent(&retired_exec);
-    retired_exec_valid=1;
+    struct retired_exec_slot *retired=&retired_execs[vmp->vm_slot];
+    retired->image=*vmp;
+    map_exec_regions_reparent(&retired->image);
+    retired->valid=1;
     *vmp=*child;
     vmp->vm_endpoint=exec_pending.target;
     map_exec_regions_reparent(vmp);
@@ -1078,15 +1089,16 @@ vm_native_exec_anon_owner(struct vmproc *vmp)
 {
     endpoint_t ep;
     phys_bytes root;
-    if (!vmp || !retired_exec_valid || vmp->vm_slot<NR_BOOT_MODULES ||
+    if (!vmp || vmp->vm_slot<NR_BOOT_MODULES ||
         vmp->vm_slot>=NR_PROCS || vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
-        !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
-        retired_exec.vm_slot!=vmp->vm_slot ||
-        retired_exec.vm_endpoint!=vmp->vm_endpoint ||
-        !private_slot(&retired_exec.vm_pt) ||
-        private_slot(&retired_exec.vm_pt)==private_slot(&vmp->vm_pt) ||
+        !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING)) return 0;
+    struct retired_exec_slot *retired=&retired_execs[vmp->vm_slot];
+    if (!retired->valid || retired->image.vm_slot!=vmp->vm_slot ||
+        retired->image.vm_endpoint!=vmp->vm_endpoint ||
+        !private_slot(&retired->image.vm_pt) ||
+        private_slot(&retired->image.vm_pt)==private_slot(&vmp->vm_pt) ||
         native_pt_target(&vmp->vm_pt,&ep,&root)!=OK || ep!=vmp->vm_endpoint ||
-        root==private_slot(&retired_exec.vm_pt)->kernel_root) return 0;
+        root==private_slot(&retired->image.vm_pt)->kernel_root) return 0;
     return pt_bind(&vmp->vm_pt,vmp)==OK;
 }
 

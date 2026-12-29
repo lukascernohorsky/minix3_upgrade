@@ -31,11 +31,22 @@ that the startup script completed successfully.
 Set `AMD64_RUNCOM_PHASE=completion` before invoking the same isolated
 build target. In GitHub Actions, a ref named
 `tests/amd64-runcom-completion-*` selects this phase for both profiles.
-It additionally requires the real runcom child to release its address
-space and the original INIT wait for that exact child to report a normal
+It additionally requires two distinct subsequent user processes to enter
+their independently admitted executable images in user mode, the real
+runcom child to release its address space and the original INIT wait for
+that exact child to report a normal
 exit with status zero. An unrelated child, failed wait, stopped child or
 nonzero exit cannot produce the completion marker. The host observer test
 does not replace this runtime evidence.
+
+The early native lifecycle now retains the predecessor of an executable
+per process rather than for the whole system. Each admitted child can
+replace its initial image independently and normal process exit releases
+both its images. The one in-flight staging transaction remains serialized;
+the same process cannot replace an already replaced image until general
+reclamation is implemented. No permission, endpoint, receipt or mapping
+validation is removed. This is a startup milestone, not general exec
+qualification.
 
 A successful completion phase is still not an interactive login or an
 installable system. The subsequent milestones are INIT reading

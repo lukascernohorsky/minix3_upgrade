@@ -1288,6 +1288,28 @@ amd64_test_real_rs_result(struct proc *p, const message *request,
 void
 amd64_test_real_exec_publish(struct proc *p)
 {
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+    if (p->p_endpoint!=init_fork_child) {
+        /* Keep the original INIT-to-shell proof strict. Later ordinary
+         * executions have their own process identities and ELF entries. */
+        if (!init_exec_done || p->p_nr<NR_BOOT_MODULES || p->p_nr>=NR_PROCS ||
+            p!=proc_addr(p->p_nr) || (priv(p)->s_flags&SYS_PROC) ||
+            !p->p_seg.p_cr3 || runcom_execs[p->p_nr].pending)
+            panic("native subsequent exec process identity");
+        phys_bytes pa;
+        uint64_t flags;
+        if (vm_lookup(p,p->p_reg.pc,&pa,&flags)!=OK ||
+            !(flags&AMD64_BOOTSTRAP_PTE_USER) ||
+            (flags&(AMD64_BOOTSTRAP_PTE_NX|AMD64_BOOTSTRAP_PTE_WRITE)) ||
+            vm_lookup(p,p->p_reg.sp,&pa,&flags)!=OK ||
+            !(flags&AMD64_BOOTSTRAP_PTE_USER) ||
+            !(flags&AMD64_BOOTSTRAP_PTE_WRITE) || !(flags&AMD64_BOOTSTRAP_PTE_NX))
+            panic("native subsequent exec final permissions");
+        runcom_execs[p->p_nr]=(struct runcom_exec_observation){
+            p->p_endpoint,p->p_seg.p_cr3,1};
+        return;
+    }
+#endif
     if (!init_exec_vfs_ok || p->p_endpoint!=init_fork_child ||
         !init_exec_old_root || p->p_seg.p_cr3==init_exec_old_root ||
         (priv(p)->s_flags&SYS_PROC))
@@ -1319,6 +1341,24 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
         direct_print("NATIVE: REAL CHILD SHELL CPL3 KERNEL GATE\n");
         check_boot_heap_checkpoint();
     }
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+    if (!completed && p->p_nr>=NR_BOOT_MODULES && p->p_nr<NR_PROCS &&
+        runcom_execs[p->p_nr].pending) {
+        struct runcom_exec_observation *o=&runcom_execs[p->p_nr];
+        if (p->p_endpoint!=o->endpoint || p->p_seg.p_cr3!=o->root ||
+            !amd64_boot_copy_ready(p))
+            panic("native subsequent exec did not enter its admitted root");
+        o->pending=0;
+        if (runcom_exec_completed==0) {
+            runcom_first_exec=p->p_endpoint;
+            runcom_exec_completed=1;
+        } else if (p->p_endpoint!=runcom_first_exec && runcom_exec_completed==1) {
+            runcom_exec_completed=2;
+            direct_print("NATIVE: REAL RUNCOM REPEATED CHILD EXEC CPL3 OK\n");
+            check_boot_heap_checkpoint();
+        }
+    }
+#endif
 #endif
 #ifdef MINIX_AMD64_REAL_RS_ENTRY
 #ifdef MINIX_AMD64_REAL_SEF_CHECK

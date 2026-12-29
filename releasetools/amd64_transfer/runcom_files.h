@@ -98,12 +98,22 @@ static struct runcom_child {
 static struct runcom_child *exiting_child;
 static unsigned pipeline_count;
 static int pipeline_done;
+/* Observe independent real user images only; this does not change PM,
+ * VM, execution or the actual runcom scripts. */
+static struct runcom_exec_observation {
+    endpoint_t endpoint;
+    phys_bytes root;
+    int pending;
+} runcom_execs[NR_PROCS];
+static unsigned runcom_exec_completed;
+static endpoint_t runcom_first_exec=NONE;
 #ifdef MINIX_AMD64_RUNCOM_EXIT_CHECK
 static int shell_exit_pending, shell_released;
 #ifdef MINIX_AMD64_RUNCOM_INIT_WAIT_CHECK
 #include "runcom_wait.h"
 static struct runcom_wait_observation init_runcom_wait;
-#define RUNCOM_COMPLETE (shell_released && init_runcom_wait.complete)
+#define RUNCOM_COMPLETE (shell_released && init_runcom_wait.complete && \
+    runcom_exec_completed>=2)
 #else
 #define RUNCOM_COMPLETE shell_released
 #endif

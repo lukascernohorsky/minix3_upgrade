@@ -32,11 +32,22 @@ nepotvrzuje úspěšný konec celého startovacího skriptu.
 Před spuštěním stejného izolovaného build cíle nastavte
 `AMD64_RUNCOM_PHASE=completion`. V GitHub Actions vybírá tuto fázi
 větev `tests/amd64-runcom-completion-*` pro oba IPC profily.
-Navíc vyžaduje skutečné uvolnění adresního prostoru procesu runcom
-a potvrzení návratového kódu 0 původním procesem INIT při čekání
+Navíc vyžaduje, aby dva různé následné uživatelské procesy skutečně
+vstoupily do svých nezávisle připravených obrazů v uživatelském režimu,
+skutečné uvolnění adresního prostoru procesu runcom a potvrzení
+návratového kódu 0 původním procesem INIT při čekání
 na přesně tohoto potomka. Jiný potomek, neúspěšné čekání, zastavený
 proces ani nenulový návratový kód nemohou vyvolat značku dokončení.
 Lokální test pozorovatele nenahrazuje běhový důkaz.
+
+Nativní životní cyklus nyní uchovává předchozí obraz spustitelného
+procesu samostatně pro každý proces, nikoli společně pro celý systém.
+Každý přijatý potomek může jednou nezávisle nahradit svůj výchozí obraz;
+při běžném ukončení procesu se uvolní oba obrazy. Příprava nadále
+probíhá v jediné serializované transakci. Opakované nahrazení obrazu
+téhož procesu zůstává omezené do dokončení obecného uvolňování.
+Kontrola oprávnění, endpointů, potvrzení ani mapování se neodstraňuje.
+Jde o milník startu, nikoli kvalifikaci všech operací exec.
 
 Úspěch této fáze stále neznamená interaktivní přihlášení nebo
 instalovatelný systém. Další milníky jsou načtení `/etc/ttys`
