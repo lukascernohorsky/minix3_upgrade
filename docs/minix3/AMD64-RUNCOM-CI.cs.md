@@ -238,3 +238,36 @@ Deterministický MFS měl 4 698 112 bajtů (IPC56) a 4 702 208 bajtů
 ze stávající rezervy 4 096. Nezávislou kontrolou prošel i starý
 512KiB obraz a předchozí rozšířené rozložení. Velikosti se mohou lišit
 podle použitého linkeru. Oprávnění ani velikost rezervy se neměnily.
+
+## Pojmenované parametry bootu a běžné operace terminálu
+
+Předchozí CI skončilo v běžném PM delay-stop a hlásilo chyby sysenv
+a stty. Nativní startovací dispatcher zaznamenává skutečně doručený,
+blokující pojmenovaný požadavek PMGETPARAM od běžného uživatelského
+procesu. Přenáší pouze jeho přesný původní popis, omezený klíč a omezenou
+odpověď do uživatelem určeného bufferu. Každá fáze následuje až po
+úspěšném běžném kopírování s nezměněnou kontrolou masky kernel callu,
+endpointu a mapovaného rozsahu. Skutečné PM vyhodnocuje existenci
+parametru a chybu malé kapacity. Historické hromadné čtení ani nastavení
+parametrů nejsou tímto omezeným startovacím rozhraním povoleny.
+
+Běžný RUNCTL v PM může zastavit již zavedený uživatelský proces čekající
+na PM nebo VFS. Obnovení je možné pouze u stejného celého endpointu,
+který skutečně zastavil společný handler; záznam se spotřebuje při
+obnovení nebo uvolnění. Ostatní běžící/odesílající a systémové procesy
+tato podmnožina nepovoluje. Skutečné chybové výsledky zůstávají zachovány.
+
+Běžné nastavení terminálu a dotazy na jeho atributy používají stejný
+ověřovač VFS-to-TTY magic grant jako čtení a zápis. Povolují pouze
+výslovné datové požadavky skutečného ovladače s přesným původním
+požadavkem uživatele, odpovídajícím CDEV ioctl, směrem, velikostí a
+bufferem grantu. Ovládání hardwaru ani jiné ioctl se tím nepovoluje.
+Po úspěšném přenosu se záznam spotřebuje.
+
+Dokončovací zkouška požaduje skutečné značky kopírování named sysenv
+a line discipline stty vedle předchozích kontrol runcom a INIT.
+Hostitelské testy ověřují skutečné PM, RUNCTL, konstruování VFS grantu
+a omezené vstupy v obou IPC profilech bez ovládání reálného procesu či
+zařízení. Běžné ps, další signálové a terminálové funkce, přihlášení
+a instalace stále vyžadují skutečné runtime ověření. Maska oprávnění
+kernel callů se nemění.

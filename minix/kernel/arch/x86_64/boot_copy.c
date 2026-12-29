@@ -3,6 +3,9 @@
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
 #include "native_directory_io.h"
+#include "native_boot_param_io.h"
+#include "native_pm_runctl.h"
+#include "native_tty_ioctl.h"
 #include "native_cpu_tables.h"
 #include "native_user_return.h"
 #include "kernel/clock.h"
@@ -19,6 +22,7 @@
 #include <sys/stat.h>
 #include <sys/mman.h>
 #include <sys/sysctl.h>
+#include <sys/svrctl.h>
 
 static int
 switch_user(struct proc *p, int enter)
@@ -201,6 +205,14 @@ static vir_bytes boot_rs_priv_input;
  * another delivery, and retain the normal common kernel-call mask. */
 static vir_bytes boot_pm_sigaction_input, boot_pm_sigaction_output;
 static endpoint_t boot_pm_sigaction_owner=NONE;
+/* Only the actual delivered, named PMGETPARAM request from the blocked
+ * ordinary user process. No additional cross-process copy operation. */
+static struct amd64_param_scope boot_pm_param;
+/* Ordinary native PM signal stops are recorded by full endpoint.
+ * Only these exact stops may be resumed by the startup dispatcher. */
+static struct amd64_pm_signal_stop boot_pm_signal_stop[NR_PROCS];
+
+
 /* One bounded process-name read in the admitted ordinary PM SYS_EXEC. */
 static vir_bytes boot_pm_exec_name;
 struct boot_exec_scope {
@@ -260,6 +272,7 @@ static struct {
     vir_bytes path;
     size_t path_len;
     cp_grant_id_t tty_grant;
+    unsigned long tty_request;
 } boot_user_io[NR_PROCS];
 static struct {
     int op;
@@ -591,6 +604,14 @@ deliver_boot_message(struct proc *p)
                 result=m->m_lc_vfs_readlink.buf;
                 capacity=m->m_lc_vfs_readlink.bufsize;
                 break;
+            case VFS_IOCTL: {
+                int input;
+                if (amd64_tty_ioctl_info(m->m_lc_vfs_ioctl.req,&capacity,&input)) {
+                    result=m->m_lc_vfs_ioctl.arg;
+                    boot_user_io[user->p_nr].tty_request=m->m_lc_vfs_ioctl.req;
+                }
+                break;
+            }
             }
             if (RTS_ISSET(user,RTS_RECEIVING) && user->p_getfrom_e==p->p_endpoint &&
                 (len || capacity)) {
@@ -636,6 +657,23 @@ deliver_boot_message(struct proc *p)
             rw->count && rw->count==boot_user_io[user->p_nr].length &&
             GRANT_VALID(rw->grant)) {
             boot_user_io[user->p_nr].tty_op=io->m_type;
+            boot_user_io[user->p_nr].tty_grant=rw->grant;
+        }
+    }
+    if (p==proc_addr(TTY_PROC_NR) && io->m_source==VFS_PROC_NR &&
+        io->m_type==CDEV_IOCTL) {
+        const mess_vfs_lchardriver_readwrite *rw=&io->m_vfs_lchardriver_readwrite;
+        struct proc *user=endpoint_lookup(rw->id);
+        size_t bytes;
+        int input;
+        if (user && user->p_nr>=0 && user->p_nr<NR_PROCS &&
+            rw->user==rw->id &&
+            boot_user_io[user->p_nr].endpoint==rw->id &&
+            boot_user_io[user->p_nr].op==VFS_IOCTL &&
+            boot_user_io[user->p_nr].tty_request==rw->request &&
+            amd64_tty_ioctl_info(rw->request,&bytes,&input) &&
+            boot_user_io[user->p_nr].length==bytes && GRANT_VALID(rw->grant)) {
+            boot_user_io[user->p_nr].tty_op=CDEV_IOCTL;
             boot_user_io[user->p_nr].tty_grant=rw->grant;
         }
     }
@@ -753,6 +791,7 @@ deliver_boot_message(struct proc *p)
     if (p==proc_addr(PM_PROC_NR)) {
         boot_pm_sigaction_input=boot_pm_sigaction_output=0;
         boot_pm_sigaction_owner=NONE;
+        amd64_param_clear(&boot_pm_param);
         if (p->p_delivermsg.m_source==proc_addr(VM_PROC_NR)->p_endpoint) {
             boot_vm_fork_parent=NONE;
             boot_vm_fork_slot=-1;
@@ -777,6 +816,13 @@ deliver_boot_message(struct proc *p)
                 boot_pm_sigaction_input=p->p_delivermsg.m_lc_pm_sig.act;
                 boot_pm_sigaction_output=p->p_delivermsg.m_lc_pm_sig.oact;
             }
+            if (p->p_delivermsg.m_type==PM_SVRCTL &&
+                p->p_delivermsg.m_lc_svrctl.request==PMGETPARAM &&
+                priv(requestor)==priv_addr(USER_PRIV_ID) &&
+                !RTS_ISSET(requestor,RTS_SENDING) &&
+                !(requestor->p_misc_flags&MF_DELIVERMSG))
+                amd64_param_begin(&boot_pm_param,requestor->p_endpoint,
+                    p->p_delivermsg.m_lc_svrctl.arg);
             if (requestor->p_nr>=NR_BOOT_MODULES && p->p_delivermsg.m_type==PM_EXEC) {
                 const message *m=&p->p_delivermsg;
                 struct boot_exec_scope *wait=&boot_exec_waiting[requestor->p_nr];
@@ -802,6 +848,10 @@ deliver_boot_message(struct proc *p)
         boot_pm_sigaction_input=boot_pm_sigaction_output=0;
         boot_pm_sigaction_owner=NONE;
     }
+    if (boot_pm_param.phase!=AMD64_PARAM_IDLE &&
+        p->p_endpoint==boot_pm_param.owner &&
+        p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint)
+        amd64_param_clear(&boot_pm_param);
     if (p==proc_addr(VFS_PROC_NR) && p->p_delivermsg.m_type==VFS_PM_EXEC &&
         p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint) {
         const message *m=&p->p_delivermsg;
@@ -1206,7 +1256,8 @@ preflight_grant(struct proc *p, const message *m)
             entry.cp_u.cp_magic.cp_len!=boot_mfs_read.length)
             return ENOTSUP;
         struct proc *target=endpoint_lookup(entry.cp_u.cp_magic.cp_who_from);
-        if (!amd64_boot_copy_ready(target) || (priv(target)->s_flags&SYS_PROC) ||
+        if (!target || target->p_nr<0 || target->p_nr>=NR_PROCS ||
+            !amd64_boot_copy_ready(target) || (priv(target)->s_flags&SYS_PROC) ||
             !RTS_ISSET(target,RTS_RECEIVING) ||
             target->p_getfrom_e!=owner->p_endpoint ||
             boot_user_io[target->p_nr].endpoint!=target->p_endpoint)
@@ -1217,7 +1268,14 @@ preflight_grant(struct proc *p, const message *m)
         size_t len=entry.cp_u.cp_magic.cp_len;
         vir_bytes offset=m->m_lsys_kern_safecopy.offset;
         int op=boot_user_io[target->p_nr].op;
-        if (p==proc_addr(PFS_PROC_NR) && boot_pipe_io.op==REQ_STAT) {
+        if (tty && boot_user_io[target->p_nr].tty_op==CDEV_IOCTL) {
+            /* The actual original ordinary TTY ioctl, matching CDEV ioctl
+             * and exact common VFS-magic grant; no generic device access. */
+            if (op!=VFS_IOCTL || boot_user_io[target->p_nr].tty_grant!=id ||
+                !amd64_tty_ioctl_grant_matches(boot_user_io[target->p_nr].tty_request,
+                    write,base,length,start,len,offset,bytes))
+                return EPERM;
+        } else if (p==proc_addr(PFS_PROC_NR) && boot_pipe_io.op==REQ_STAT) {
             /* A pipe stat is exactly one fixed-size fstat result.
              * It has no application path or variable-length data. */
             if (op!=VFS_FSTAT || start!=base || len!=length ||
@@ -1288,6 +1346,33 @@ boot_tty_irq_allowed(struct proc *p, const message *m)
         (hook->irq!=3 && hook->irq!=4) || hook->notify_id!=(irq_id_t)hook->irq)
         return EPERM;
     return OK;
+}
+
+/* PM remains the authorized service. The ordinary do_copy handler still
+ * validates the endpoints, performs the normal kernel call and reaches
+ * virtual_copy_f, which rechecks this same scope and the mapped pages. */
+static int
+boot_pm_param_copy_allowed(struct proc *caller, endpoint_t source,
+    vir_bytes src, endpoint_t destination, vir_bytes dst, size_t n)
+{
+    if (boot_pm_param.phase==AMD64_PARAM_IDLE ||
+        caller!=proc_addr(PM_PROC_NR) || caller!=get_cpulocal_var(proc_ptr))
+        return EPERM;
+    struct proc *user=endpoint_lookup(boot_pm_param.owner);
+    if (!user || !amd64_boot_copy_ready(user) ||
+        priv(user)!=priv_addr(USER_PRIV_ID) || (priv(user)->s_flags&SYS_PROC) ||
+        !RTS_ISSET(user,RTS_RECEIVING) || RTS_ISSET(user,RTS_SENDING) ||
+        (user->p_misc_flags&MF_DELIVERMSG) || user->p_getfrom_e!=caller->p_endpoint)
+        return EPERM;
+    if (source==SELF) source=caller->p_endpoint;
+    if (destination==SELF) destination=caller->p_endpoint;
+    int input=source==user->p_endpoint && destination==caller->p_endpoint;
+    if (!input && (source!=caller->p_endpoint || destination!=user->p_endpoint))
+        return EPERM;
+    if (!amd64_param_matches(&boot_pm_param,user->p_endpoint,input,
+        input ? src : dst,n,sizeof(struct sysgetenv))) return EPERM;
+    return check_range(input ? user : caller,src,n,0)==OK &&
+        check_range(input ? caller : user,dst,n,1)==OK ? OK : EFAULT;
 }
 
 static int
@@ -1461,12 +1546,27 @@ boot_service_request_allowed(struct proc *p, const message *m)
     }
     case SYS_RUNCTL: {
         struct proc *target=endpoint_lookup(m->RC_ENDPT);
-        if (p!=proc_addr(PM_PROC_NR) || !target || target->p_nr<NR_BOOT_MODULES ||
+        if (p!=proc_addr(PM_PROC_NR) || p!=get_cpulocal_var(proc_ptr) ||
+            !target || target->p_nr<NR_BOOT_MODULES || target->p_nr>=NR_PROCS ||
             !amd64_boot_copy_ready(target) || priv(target)!=priv_addr(USER_PRIV_ID) ||
-            (priv(target)->s_flags&SYS_PROC) || m->RC_ACTION!=RC_STOP || m->RC_FLAGS ||
-            !RTS_ISSET(target,RTS_RECEIVING) || target->p_getfrom_e!=p->p_endpoint)
+            (priv(target)->s_flags&SYS_PROC))
             return EPERM;
-        return OK;
+        int receiving=RTS_ISSET(target,RTS_RECEIVING);
+        int from_pm=target->p_getfrom_e==p->p_endpoint;
+        int stopped=RTS_ISSET(target,RTS_PROC_STOP);
+        if (m->RC_ACTION==RC_STOP && !m->RC_FLAGS)
+            return receiving && from_pm ? OK : EPERM;
+        /* A normal PM signal stop may interrupt a pending PM or VFS
+         * call. Do not admit unrelated running/sending processes here.
+         * The common do_runctl handler sets the actual stop/delay flags. */
+        if (m->RC_ACTION==RC_STOP && m->RC_FLAGS==RC_DELAY)
+            return amd64_pm_delay_waiting(receiving,from_pm ||
+                target->p_getfrom_e==proc_addr(VFS_PROC_NR)->p_endpoint,
+                RTS_ISSET(target,RTS_SENDING),stopped) ? OK : EPERM;
+        if (m->RC_ACTION==RC_RESUME && !m->RC_FLAGS)
+            return amd64_pm_signal_resume_matches(
+                &boot_pm_signal_stop[target->p_nr],target->p_endpoint,stopped) ? OK : EPERM;
+        return EPERM;
     }
     case SYS_EXEC: {
         const vir_bytes name=m->m_lsys_krn_sys_exec.name;
@@ -1595,6 +1695,13 @@ boot_service_request_allowed(struct proc *p, const message *m)
                 m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
                 m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if (p==proc_addr(PM_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
+            boot_pm_param.phase!=AMD64_PARAM_IDLE &&
+            (m->m_lsys_krn_sys_copy.src_endpt==boot_pm_param.owner ||
+             m->m_lsys_krn_sys_copy.dst_endpt==boot_pm_param.owner))
+            return boot_pm_param_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
+                m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
+                m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
+        if (p==proc_addr(PM_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
             boot_pm_sigaction_owner!=NONE &&
             (m->m_lsys_krn_sys_copy.src_endpt==boot_pm_sigaction_owner ||
              m->m_lsys_krn_sys_copy.dst_endpt==boot_pm_sigaction_owner))
@@ -1716,14 +1823,58 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
             request.m_type==SYS_PHYSCOPY)) admission=OK;
         else admission=boot_service_request_allowed(p,&request);
         if (admission==OK) {
+            /* Retain the checked target slot only for the duration of
+             * this real ordinary PM kernel call, never as authorization. */
+            struct proc *run_target=NULL;
+            int32_t run_endpoint=NONE;
+            int run_slot=-1;
+            if (p==proc_addr(PM_PROC_NR) && request.m_type==SYS_RUNCTL)
+                run_target=endpoint_lookup(request.RC_ENDPT);
+            else if (p==proc_addr(PM_PROC_NR) && request.m_type==SYS_CLEAR)
+                run_target=endpoint_lookup(request.m_lsys_krn_sys_clear.endpt);
+            if (run_target) {
+                run_endpoint=run_target->p_endpoint;
+                run_slot=run_target->p_nr;
+            }
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
             struct proc *pipe_stat_target=NULL;
             if (p==proc_addr(PFS_PROC_NR) && request.m_type==SYS_SAFECOPYTO &&
                 boot_pipe_io.op==REQ_STAT)
                 pipe_stat_target=grant_io_target;
+            struct proc *tty_ioctl_target=NULL;
+            if (p==proc_addr(TTY_PROC_NR) && request.m_type==SYS_SAFECOPYTO &&
+                grant_io_target && grant_io_target->p_nr>=0 && grant_io_target->p_nr<NR_PROCS &&
+                boot_user_io[grant_io_target->p_nr].tty_op==CDEV_IOCTL &&
+                boot_user_io[grant_io_target->p_nr].tty_request==TIOCGLINED)
+                tty_ioctl_target=grant_io_target;
+
 #endif
             kernel_call((message *)f->di,p);
+            if (run_slot>=NR_BOOT_MODULES && run_slot<NR_PROCS) {
+                message reply;
+                if (copy_msg_from_user((message *)f->di,&reply)!=OK)
+                    panic("native PM runctl result copy");
+                if (reply.m_source==SYSTEM && reply.m_type==OK) {
+                    struct amd64_pm_signal_stop *record=&boot_pm_signal_stop[run_slot];
+                    if (request.m_type==SYS_CLEAR || request.RC_ACTION==RC_RESUME)
+                        amd64_pm_signal_stop_clear(record,run_endpoint);
+                    else if (request.RC_ACTION==RC_STOP && request.RC_FLAGS==RC_DELAY &&
+                        run_target->p_endpoint==run_endpoint) {
+                        amd64_pm_signal_stopped(record,run_endpoint,1,
+                            RTS_ISSET(run_target,RTS_PROC_STOP));
+                    }
+                }
+            }
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+            if (tty_ioctl_target) {
+                message reply;
+                if (copy_msg_from_user((message *)f->di,&reply)!=OK)
+                    panic("TTY ioctl test result");
+                if (reply.m_source==SYSTEM && reply.m_type==OK) {
+                    extern void amd64_test_real_tty_ioctl(struct proc *);
+                    amd64_test_real_tty_ioctl(tty_ioctl_target);
+                }
+            }
             if (pipe_stat_target) {
                 message reply;
                 if (copy_msg_from_user((message *)f->di,&reply)!=OK)
@@ -1758,6 +1909,25 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
             if (copy_msg_to_user(&reply,(message *)f->di)!=OK)
                 panic("boot rejected kernel reply");
         }
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+        if (p==proc_addr(PM_PROC_NR) && request.m_type==SYS_RUNCTL) {
+            message reply;
+            struct proc *target=endpoint_lookup(request.RC_ENDPT);
+            unsigned state=0;
+            if (target) {
+                state=1u | (RTS_ISSET(target,RTS_RECEIVING)?2u:0u) |
+                    (RTS_ISSET(target,RTS_SENDING)?4u:0u) |
+                    (RTS_ISSET(target,RTS_PROC_STOP)?8u:0u) |
+                    (target->p_getfrom_e==p->p_endpoint?16u:0u) |
+                    (target->p_getfrom_e==proc_addr(VFS_PROC_NR)->p_endpoint?32u:0u);
+            }
+            if (copy_msg_from_user((message *)f->di,&reply)!=OK)
+                panic("native PM runctl diagnostic result");
+            extern void amd64_test_real_runctl(endpoint_t,int,int,unsigned,int);
+            amd64_test_real_runctl(request.RC_ENDPT,request.RC_ACTION,request.RC_FLAGS,
+                state,reply.m_source==SYSTEM?reply.m_type:admission);
+        }
+#endif
 #ifdef MINIX_AMD64_REAL_INIT_CHECK
         message init_reply;
         extern void amd64_test_real_init_error(struct proc *,const char *,int,int);
@@ -1962,6 +2132,13 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
             if (r!=OK) return r;
             off+=chunk;
         }
+        /* The whitelisted TTY ioctl uses one fixed-size transfer.
+         * Do not retain its extra admission after successful delivery. */
+        if (grant_io_target && caller==proc_addr(TTY_PROC_NR) &&
+            grant_io_target->p_nr>=0 && grant_io_target->p_nr<NR_PROCS &&
+            boot_user_io[grant_io_target->p_nr].tty_op==CDEV_IOCTL &&
+            boot_user_io[grant_io_target->p_nr].tty_grant==grant_io_id)
+            boot_user_io[grant_io_target->p_nr].tty_op=0;
         return OK;
     }
     if (caller==proc_addr(VM_PROC_NR) && boot_vm_fork_parent!=NONE &&
@@ -2029,6 +2206,36 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
             r=copy_vm(caller,dst->offset+off,page,chunk,1);
             if (r!=OK) return r;
             off+=chunk;
+        }
+        return OK;
+    }
+    if (caller==proc_addr(PM_PROC_NR) && boot_pm_param.phase!=AMD64_PARAM_IDLE &&
+        (src->proc_nr_e==boot_pm_param.owner || dst->proc_nr_e==boot_pm_param.owner)) {
+        int r=boot_pm_param_copy_allowed(caller,src->proc_nr_e,src->offset,
+            dst->proc_nr_e,dst->offset,n);
+        if (r!=OK) return r;
+        if (n>sizeof(page)) return E2BIG;
+        struct proc *user=endpoint_lookup(boot_pm_param.owner);
+        int input=src->proc_nr_e==boot_pm_param.owner;
+        enum amd64_param_phase phase=boot_pm_param.phase;
+        r=copy_vm(input ? user : caller,src->offset,page,n,0);
+        if (r!=OK) return r;
+        r=copy_vm(input ? caller : user,dst->offset,page,n,1);
+        if (r!=OK) return r;
+        if (phase==AMD64_PARAM_DESCRIPTOR) {
+            struct sysgetenv desc;
+            memcpy(&desc,page,sizeof(desc));
+            amd64_param_descriptor_done(&boot_pm_param,(vir_bytes)desc.key,
+                desc.keylen,(vir_bytes)desc.val,desc.vallen,PMGETPARAM_KEY_MAX,
+                MINIX_BOOT_PARAM_BUF_SIZE);
+        } else if (phase==AMD64_PARAM_KEY) {
+            amd64_param_key_done(&boot_pm_param);
+        } else {
+            amd64_param_clear(&boot_pm_param);
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+            extern void amd64_test_real_boot_param(struct proc *);
+            amd64_test_real_boot_param(user);
+#endif
         }
         return OK;
     }

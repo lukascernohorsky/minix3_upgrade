@@ -562,6 +562,15 @@ amd64_test_real_init_error(struct proc *p, const char *kind, int op, int status)
  * exhaust the filesystem diagnostics before the startup shell lists rc.d.
  * Log operation and return status only, not paths, buffers or addresses. */
 static struct runcom_diag_state runcom_fs_diagnostics;
+static struct runcom_diag_state runctl_diagnostics;
+void
+amd64_test_real_runctl(endpoint_t target,int action,int flags,unsigned state,int result)
+{
+    /* A bounded operation/status signature; no guest addresses or content. */
+    unsigned op=((unsigned)action&255u)<<16 | ((unsigned)flags&255u)<<8 | state;
+    runcom_diag_report_state(&runctl_diagnostics,target,"runcom PM runctl",op,result);
+}
+
 static struct runcom_fs_pending runcom_fs_calls[NR_PROCS];
 static int runcom_getdents_ok;
 static void
@@ -602,6 +611,27 @@ amd64_test_real_pipe_stat(struct proc *p)
         p->p_name[6]=='r' && !p->p_name[7]) {
         reported=1;
         direct_print("NATIVE: REAL RUNCOM RCORDER PIPE STAT OK\n");
+    }
+}
+void
+amd64_test_real_tty_ioctl(struct proc *p)
+{
+    static int reported;
+    if (!reported && p->p_name[0]=='s' && p->p_name[1]=='t' &&
+        p->p_name[2]=='t' && p->p_name[3]=='y' && !p->p_name[4]) {
+        reported=1;
+        direct_print("NATIVE: REAL RUNCOM STTY TERMINAL IOCTL OK\n");
+    }
+}
+void
+amd64_test_real_boot_param(struct proc *p)
+{
+    static int reported;
+    if (!reported && p->p_name[0]=='s' && p->p_name[1]=='y' &&
+        p->p_name[2]=='s' && p->p_name[3]=='e' &&
+        p->p_name[4]=='n' && p->p_name[5]=='v' && !p->p_name[6]) {
+        reported=1;
+        direct_print("NATIVE: REAL RUNCOM SYSENV PARAMETER COPY OK\n");
     }
 }
 static void

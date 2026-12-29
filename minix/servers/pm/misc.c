@@ -318,7 +318,7 @@ int do_svrctl(void)
   case PMSETPARAM:
   case PMGETPARAM: {
       struct sysgetenv sysgetenv;
-      char search_key[64];
+      char search_key[PMGETPARAM_KEY_MAX];
       char *val_start;
       size_t val_len;
       size_t copy_len;

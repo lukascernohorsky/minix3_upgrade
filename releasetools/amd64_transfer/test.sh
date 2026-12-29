@@ -453,6 +453,8 @@ if [ "$#" -ge 2 ]; then
                                                                 grep -Fxq "NATIVE: REAL RUNCOM GETDENTS REPLY OK" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RUNCOM RCORDER CPL3 KERNEL GATE" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RUNCOM RCORDER PIPE STAT OK" "$out/seen"
+                                                                grep -Fxq "NATIVE: REAL RUNCOM SYSENV PARAMETER COPY OK" "$out/seen"
+                                                                grep -Fxq "NATIVE: REAL RUNCOM STTY TERMINAL IOCTL OK" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RUNCOM PRINTROOT CPL3 KERNEL GATE" "$out/seen"
                                                             fi
                                                             for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM PROBE VERIFIED' 'REAL SHELL RUNCOM CONTENT VERIFIED' 'REAL SHELL RUNCOM READ REPLY OK' 'REAL SHELL VERIFIED /etc/rc' 'REAL SHELL VERIFIED /etc/rc.subr' 'REAL SHELL VERIFIED /etc/rc.conf' 'REAL SHELL STARTUP PIPE OK' 'REAL SHELL TWO CHILDREN REAPED'; do

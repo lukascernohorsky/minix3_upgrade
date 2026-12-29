@@ -242,3 +242,40 @@ and 4,702,208 bytes (IPC120); the exact twelve-image loader plans used
 The 512 KiB fixture and previous expanded layout also passed the
 independent checker. These sizes may vary with the supported linker.
 No authorization or memory reserve changes were made.
+
+## Named boot parameters and ordinary terminal startup operations
+
+The earlier CI stopped at the normal PM delay-stop operation and reported
+errors from sysenv and stty. The native startup dispatcher now records a
+blocking, genuinely delivered named PMGETPARAM request from the admitted
+ordinary user endpoint. It permits only the exact original descriptor,
+its bounded key, then the bounded result at that caller's designated
+buffer. Each phase follows a successful common copy with the normal
+kernel call mask, endpoint and mapped-range validation unchanged.
+The actual PM handler and lookup remain authoritative, including absence
+and too-small-buffer errors. The unrelated legacy bulk and parameter-set
+operations are not enabled by this startup scope.
+
+The existing common PM RUNCTL operation can delay-stop ordinary admitted
+users blocked on a PM or VFS call. A resume is admitted only after the
+common handler actually stopped that full endpoint, and the record is
+consumed on resume or clear. Other running/sending or system processes
+are not admitted by this subset. The common handler's actual error
+status is preserved; no fake successful stop or resume is generated.
+
+Ordinary terminal attribute and line-discipline queries/sets use the
+same exact VFS-to-TTY magic-grant verification as read/write. Only the
+explicit terminal data requests supported by the real driver are
+qualified here, with the original user request, matching CDEV ioctl
+and exact grant direction, byte count and caller buffer. Hardware
+control and unrelated ioctls are excluded. The common driver and grant
+checks remain authoritative. The scope is consumed on successful copy.
+
+The completion trial requires actual sysenv named-value and stty
+line-discipline copy markers, in addition to the earlier runcom and
+INIT gates. The host checks exercise actual PM lookup and common
+RUNCTL, the actual VFS grant constructor, and bounded request fixtures
+on both IPC profiles; they never execute a guest or control a real host
+process/device. Ordinary ps process information, general signal and
+terminal behavior, interactive login and installation still require
+actual native results. No permissions are added to the kernel call mask.

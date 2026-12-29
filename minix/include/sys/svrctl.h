@@ -14,6 +14,7 @@ Created:	Feb 15, 1994 by Philip Homburg <philip@cs.vu.nl>
 
 /* PM controls. */
 #define PMGETPARAM	_IOWR('P',  0, struct sysgetenv)
+#define PMGETPARAM_KEY_MAX 64
 #define PMSETPARAM	_IOW('P',  1, struct sysgetenv)
 
 #define OPMGETPARAM	_IOW('M',  5, struct sysgetenv)	/* old, phasing out */
