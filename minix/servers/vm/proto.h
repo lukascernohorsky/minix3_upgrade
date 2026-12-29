@@ -184,6 +184,7 @@ struct vm_pt64_user_page;
 int map_boot_regions_add(struct vmproc *, const struct vm_pt64_user_page *, size_t);
 int map_exec_regions_add(struct vmproc *, const struct vm_pt64_user_page *, size_t);
 void map_exec_regions_reparent(struct vmproc *);
+int map_exec_fork_inventory(struct vmproc *, struct vm_pt64_user_page *, size_t *, size_t);
 int map_boot_regions_check(struct vmproc *, const struct vm_pt64_user_page *, size_t);
 void map_boot_regions_clear(struct vmproc *);
 int pt_record_boot_regions(struct vmproc *);

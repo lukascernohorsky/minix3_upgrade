@@ -597,6 +597,59 @@ void map_exec_regions_reparent(struct vmproc *vmp)
     }
 }
 
+/* The sealed construction tree covers the ELF, heap and stack. Later
+ * anonymous mappings exist only in the live kernel root and VM regions.
+ * Merge these inventories in VA order. The kernel independently compares
+ * every copied VA and protection to its live snapshot before publication. */
+int map_exec_fork_inventory(struct vmproc *vmp, struct vm_pt64_user_page *pages,
+    size_t *count, size_t capacity)
+{
+    static struct vm_pt64_user_page merged[PT64_BOOT_BIND_PAGES];
+    if (!vmp || !vm_native_exec_anon_owner(vmp) || !pages || !count ||
+        !*count || *count>capacity || capacity>PT64_BOOT_BIND_PAGES)
+        return EINVAL;
+    size_t pinned=0, used=0;
+    region_iter it;
+    struct vir_region *vr;
+    region_start_iter_least(&vmp->vm_regions_avl,&it);
+    while ((vr=region_get_iter(&it))) {
+        int anon=vr->def_memtype==&mem_type_anon;
+        if (vr->parent!=vmp || !vr->length || vr->length%VM_PAGE_SIZE ||
+            vr->length/VM_PAGE_SIZE>capacity-used) return EFAULT;
+        if (anon) {
+            if (vr->flags!=(VR_ANON|VR_WRITABLE) ||
+                vr->vaddr<MINIX_AMD64_USER_ANON_BASE ||
+                vr->vaddr>=MINIX_AMD64_USER_ANON_END ||
+                vr->length>MINIX_AMD64_USER_ANON_END-vr->vaddr) return EFAULT;
+        } else if (vr->def_memtype!=&boot_pinned_type) return ENOTSUP;
+        for (vir_bytes off=0;off<vr->length;off+=VM_PAGE_SIZE) {
+            struct phys_region *pr=physblock_get(vr,off);
+            vir_bytes va=vr->vaddr+off;
+            if (!pr || !pr->ph || pr->parent!=vr || pr->ph->refcount!=1 ||
+                pr->ph->firstregion!=pr || pr->memtype!=vr->def_memtype ||
+                !pr->ph->phys || pr->ph->phys>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
+                pr->ph->phys%VM_PAGE_SIZE || (used && merged[used-1].va>=va))
+                return EFAULT;
+            unsigned prot=VM_PT64_USER|VM_PT64_WRITE;
+            if (!anon) {
+                if (pinned>=*count || pages[pinned].va!=va ||
+                    pages[pinned].phys!=pr->ph->phys ||
+                    vr->flags!=boot_region_flags(pages[pinned].prot)) return EFAULT;
+                prot=pages[pinned++].prot;
+            }
+            if (pt_checkrange(&vmp->vm_pt,va,VM_PAGE_SIZE,0)!=OK ||
+                pt_checkrange(&vmp->vm_pt,va,VM_PAGE_SIZE,1)!=
+                    ((prot&VM_PT64_WRITE) ? OK : EACCES)) return EFAULT;
+            merged[used++]=(struct vm_pt64_user_page){va,pr->ph->phys,prot};
+        }
+        region_incr_iter(&it);
+    }
+    if (pinned!=*count || used*VM_PAGE_SIZE!=vmp->vm_total) return EFAULT;
+    memcpy(pages,merged,used*sizeof(*pages));
+    *count=used;
+    return OK;
+}
+
 int map_boot_regions_check(struct vmproc *vmp,
     const struct vm_pt64_user_page *pages, size_t count)
 {

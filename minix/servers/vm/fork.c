@@ -72,7 +72,9 @@ int do_fork(message *msg)
     return ENOTSUP; /* no dynamic child admission yet */
   }
 #else
-  if (vmp==&vmproc[INIT_PROC_NR] && vmp->vm_pt.state==PT64_VM_SEALED) {
+  if (vmp->vm_pt.state==PT64_VM_SEALED &&
+      (vmp==&vmproc[INIT_PROC_NR] || (proc>=NR_BOOT_MODULES &&
+       !vmp->vm_boot && (vmp->vm_flags&VMF_INUSE) && !(vmp->vm_flags&VMF_EXITING)))) {
     if (childproc<NR_BOOT_MODULES || (vmc->vm_flags&VMF_INUSE) ||
         vmc->vm_pt.state!=PT64_VM_EMPTY) return EINVAL;
     struct vmproc saved=*vmc;

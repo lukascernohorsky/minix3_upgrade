@@ -612,7 +612,7 @@ deliver_boot_message(struct proc *p)
         int slot=p->p_delivermsg.VMF_SLOTNO;
         if (p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint &&
             p->p_delivermsg.m_type==VM_FORK &&
-            p->p_delivermsg.VMF_ENDPOINT==proc_addr(INIT_PROC_NR)->p_endpoint &&
+            endpoint_lookup(p->p_delivermsg.VMF_ENDPOINT) &&
             slot>=NR_BOOT_MODULES && slot<NR_PROCS && isemptyp(proc_addr(slot))) {
             boot_vm_fork_parent=p->p_delivermsg.VMF_ENDPOINT;
             boot_vm_fork_slot=slot;
@@ -1167,7 +1167,9 @@ int
 amd64_boot_fork_authorized(struct proc *parent, int slot)
 {
     struct proc *vm=proc_addr(VM_PROC_NR), *pm=proc_addr(PM_PROC_NR);
-    return parent==proc_addr(INIT_PROC_NR) && parent->p_endpoint==boot_vm_fork_parent &&
+    return parent && parent==endpoint_lookup(boot_vm_fork_parent) &&
+        (parent==proc_addr(INIT_PROC_NR) || parent->p_nr>=NR_BOOT_MODULES) &&
+        parent->p_endpoint==boot_vm_fork_parent &&
         slot==boot_vm_fork_slot && slot>=NR_BOOT_MODULES && slot<NR_PROCS &&
         isemptyp(proc_addr(slot)) && get_cpulocal_var(proc_ptr)==vm &&
         amd64_boot_copy_ready(parent) && priv(parent)==priv_addr(USER_PRIV_ID) &&
@@ -1181,7 +1183,7 @@ static int
 boot_vm_fork_copy_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
     endpoint_t destination, vir_bytes dst, size_t n)
 {
-    struct proc *parent=proc_addr(INIT_PROC_NR), *pm=proc_addr(PM_PROC_NR);
+    struct proc *parent=endpoint_lookup(boot_vm_fork_parent), *pm=proc_addr(PM_PROC_NR);
     if (caller!=proc_addr(VM_PROC_NR) || caller!=get_cpulocal_var(proc_ptr) ||
         !amd64_boot_fork_authorized(parent,boot_vm_fork_slot) ||
         source!=parent->p_endpoint || (destination!=SELF && destination!=caller->p_endpoint) ||
@@ -1244,6 +1246,15 @@ static int
 boot_service_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
+    case SYS_RUNCTL: {
+        struct proc *target=endpoint_lookup(m->RC_ENDPT);
+        if (p!=proc_addr(PM_PROC_NR) || !target || target->p_nr<NR_BOOT_MODULES ||
+            !amd64_boot_copy_ready(target) || priv(target)!=priv_addr(USER_PRIV_ID) ||
+            (priv(target)->s_flags&SYS_PROC) || m->RC_ACTION!=RC_STOP || m->RC_FLAGS ||
+            !RTS_ISSET(target,RTS_RECEIVING) || target->p_getfrom_e!=p->p_endpoint)
+            return EPERM;
+        return OK;
+    }
     case SYS_EXEC: {
         const vir_bytes name=m->m_lsys_krn_sys_exec.name;
         if (p!=proc_addr(PM_PROC_NR) ||
@@ -1357,7 +1368,8 @@ boot_service_request_allowed(struct proc *p, const message *m)
              m->m_lsys_krn_sys_copy.dst_endpt==p->p_endpoint) &&
             !m->m_lsys_krn_sys_copy.flags) return OK;
         if (p==proc_addr(VM_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
-            m->m_lsys_krn_sys_copy.src_endpt==proc_addr(INIT_PROC_NR)->p_endpoint)
+            boot_vm_fork_parent!=NONE &&
+            m->m_lsys_krn_sys_copy.src_endpt==boot_vm_fork_parent)
             return boot_vm_fork_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
                 m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
                 m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
@@ -1705,15 +1717,17 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
         }
         return OK;
     }
-    if (caller==proc_addr(VM_PROC_NR) && src->proc_nr_e==proc_addr(INIT_PROC_NR)->p_endpoint) {
+    if (caller==proc_addr(VM_PROC_NR) && boot_vm_fork_parent!=NONE &&
+        src->proc_nr_e==boot_vm_fork_parent) {
         int r=boot_vm_fork_copy_allowed(caller,src->proc_nr_e,src->offset,
             dst->proc_nr_e,dst->offset,n);
         if (r!=OK) return r;
-        r=copy_vm(proc_addr(INIT_PROC_NR),src->offset,page,n,0);
+        struct proc *parent=endpoint_lookup(boot_vm_fork_parent);
+        r=copy_vm(parent,src->offset,page,n,0);
         if (r!=OK) return r;
         r=copy_vm(caller,dst->offset,page,n,1);
         if (r!=OK) return r;
-        return amd64_boot_fork_record(proc_addr(INIT_PROC_NR),src->offset,
+        return amd64_boot_fork_record(parent,src->offset,
             caller,dst->offset);
     }
     if (caller==proc_addr(MIB_PROC_NR) &&

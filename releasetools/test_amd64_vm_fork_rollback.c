@@ -68,7 +68,7 @@ void pt_free(pt_t *pt)
 int pt_commit_boot_fork(struct vmproc *p, struct vmproc *c)
 {
     ++native_calls;
-    EXPECT(scenario == 2 && p == parent && c == child);
+    EXPECT((scenario == 2 || scenario == 4) && p == parent && c == child);
     EXPECT(p->vm_pt.state == PT64_VM_SEALED && c->vm_pt.state == PT64_VM_EMPTY);
     check_staged();
     return ENOMEM;
@@ -94,8 +94,8 @@ static void exercise(int which)
     parent->vm_slot = (int)(parent - vmproc);
     parent->vm_endpoint = parent->vm_slot;
     parent->vm_flags = VMF_INUSE;
-    parent->vm_pt.state = which == 2 ? PT64_VM_SEALED : PT64_VM_INACTIVE;
-    parent->vm_boot = &boot;
+    parent->vm_pt.state = (which == 2 || which == 4) ? PT64_VM_SEALED : PT64_VM_INACTIVE;
+    parent->vm_boot = which == 4 ? NULL : &boot;
     parent->vm_total = 8192;
     parent->vm_total_max = 16384;
     parent->vm_minor_page_fault = 15;
@@ -115,9 +115,9 @@ int main(void)
 {
     int i, j;
     for (i=0;i<8;i++)
-        for (j=0;j<4;j++)
+        for (j=0;j<5;j++)
             exercise(j);
-    EXPECT(root_calls==16 && map_calls==8 && free_calls==8 && native_calls==8);
-    puts("PASS: actual VM fork restores unpublished slot after allocation failures (32 ordinary cases)");
+    EXPECT(root_calls==16 && map_calls==8 && free_calls==8 && native_calls==16);
+    puts("PASS: actual VM fork restores unpublished slot after allocation failures (40 cases including a sealed user parent)");
     return 0;
 }
