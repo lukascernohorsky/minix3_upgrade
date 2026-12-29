@@ -5,11 +5,6 @@
 #include <minix/endpoint.h>
 #include <limits.h>
 
-#define USER_RFLAGS_REQUIRED UINT64_C(0x202) /* fixed bit 1 and IF */
-/* CF, fixed bit, PF, AF, ZF, SF, TF, IF, DF, OF, RF, AC, ID.
- * No IOPL, NT, VM, virtual interrupts or reserved bits. */
-#define USER_RFLAGS_ALLOWED UINT64_C(0x250fd7)
-
 static int
 lower_user(uint64_t address)
 {
@@ -34,8 +29,7 @@ minix_amd64_user_return_shape(const struct proc *rp,
         return AMD64_USER_RETURN_BLOCKED;
     if (frame->cs!=AMD64_NATIVE_UCODE || frame->ss!=AMD64_NATIVE_UDATA)
         return AMD64_USER_RETURN_SELECTOR;
-    if ((frame->psw & USER_RFLAGS_REQUIRED)!=USER_RFLAGS_REQUIRED ||
-        (frame->psw & ~USER_RFLAGS_ALLOWED))
+    if (!amd64_user_flags_valid(frame->psw))
         return AMD64_USER_RETURN_FLAGS;
     if (!lower_user(frame->pc) || !lower_user(frame->sp) ||
         (rp->p_seg.fs_base && !lower_user(rp->p_seg.fs_base)) ||

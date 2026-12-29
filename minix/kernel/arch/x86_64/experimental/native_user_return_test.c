@@ -46,6 +46,8 @@ int main(void)
     CHECK(minix_amd64_user_return_shape(&p,&p.p_reg,endpoint)==AMD64_USER_RETURN_SELECTOR);
     p=saved; p.p_reg.cs|=UINT64_C(1)<<32;
     CHECK(minix_amd64_user_return_shape(&p,&p.p_reg,endpoint)==AMD64_USER_RETURN_SELECTOR);
+    p=saved; p.p_reg.psw=UINT64_C(0x10202); /* interrupted CPL3 with RF */
+    CHECK(minix_amd64_user_return_shape(&p,&p.p_reg,endpoint)==AMD64_USER_RETURN_OK);
     p=saved; p.p_reg.psw=UINT64_C(0x250fd7);
     CHECK(minix_amd64_user_return_shape(&p,&p.p_reg,endpoint)==AMD64_USER_RETURN_OK);
     const uint64_t bad_flags[]={UINT64_C(0x3202),UINT64_C(0x1202),UINT64_C(0x30202),UINT64_C(0x4202),UINT64_C(0x20202),

@@ -4,6 +4,16 @@
 #include "proc_layout.h"
 #include "native_cpu_tables.h"
 
+/* A hardware interrupt can save RF even when it was clear on entry
+ * to user mode. Require IF and bit 1, allow only ordinary user flags
+ * (including RF), and reject IOPL, NT, VM, VIF, VIP and reserved bits. */
+static inline int
+amd64_user_flags_valid(uint64_t flags)
+{
+    return (flags & UINT64_C(0x202))==UINT64_C(0x202) &&
+        !(flags & ~UINT64_C(0x250fd7));
+}
+
 /* Architectural preconditions for a 4-level, non-PCID user IRETQ.
  * The caller still owns scheduler locking, process table lookup, page
  * mappings, GS state and the actual IRET fault handling. This helper
