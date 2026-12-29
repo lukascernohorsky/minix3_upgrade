@@ -38,6 +38,20 @@ static void tell_tracer(struct mproc *child);
 static void tracer_died(struct mproc *child);
 static void cleanup(register struct mproc *rmp);
 
+/* A zero selector is reserved for process group 1 after normalization.
+ * Other negative selectors name a process group; compare by negating
+ * its positive ID, not the supplied selector.  Share the same predicate
+ * for immediate and deferred wait replies.
+ */
+static int
+wait_matches(pid_t selector, const struct mproc *child)
+{
+  if (selector == -1) return TRUE;
+  if (selector > 0) return selector == child->mp_pid;
+  if (selector == 0) return child->mp_procgrp == 1;
+  return child->mp_procgrp > 0 && selector == -child->mp_procgrp;
+}
+
 /*===========================================================================*
  *				do_fork					     *
  *===========================================================================*/
@@ -376,7 +390,7 @@ exit_proc(
 
   /* Keep the process around until VFS is finished with it. */
 
-  rmp->mp_exitstatus = (char) exit_status;
+  rmp->mp_exitstatus = (unsigned char) exit_status;
 
   /* For normal exits, try to notify the parent as soon as possible.
    * For core dumps, notify the parent only once the core dump has been made.
@@ -484,18 +498,24 @@ do_wait4(void)
  */
   register struct mproc *rp;
   vir_bytes addr;
-  int i, pidarg, options, children, waited_for;
+  pid_t pidarg;
+  int i, options, children, waited_for;
 
   /* Set internal variables. */
   pidarg  = m_in.m_lc_pm_wait4.pid;		/* 1st param */
   options = m_in.m_lc_pm_wait4.options;		/* 3rd param */
   addr    = m_in.m_lc_pm_wait4.addr;		/* 4th param */
-  if (pidarg == 0) pidarg = -mp->mp_procgrp;	/* pidarg < 0 ==> proc grp */
+  if (pidarg == 0) {
+	/* Keep group 1 distinct from the any-child selector -1. */
+	if (mp->mp_procgrp <= 0) return ECHILD;
+	if (mp->mp_procgrp > 1) pidarg = -mp->mp_procgrp;
+  }
 
-  /* Is there a child waiting to be collected? At this point, pidarg != 0:
+  /* Is there a child waiting to be collected? The normalized selector:
    *	pidarg  >  0 means pidarg is pid of a specific process to wait for
    *	pidarg == -1 means wait for any child
    *	pidarg  < -1 means wait for any child whose process group = -pidarg
+   *	pidarg == 0 means wait for any child in process group 1
    */
   children = 0;
   for (rp = &mproc[0]; rp < &mproc[NR_PROCS]; rp++) {
@@ -504,8 +524,7 @@ do_wait4(void)
 	if (rp->mp_parent != who_p && (rp->mp_flags & ZOMBIE)) continue;
 
 	/* The value of pidarg determines which children qualify. */
-	if (pidarg  > 0 && pidarg != rp->mp_pid) continue;
-	if (pidarg < -1 && -pidarg != rp->mp_procgrp) continue;
+	if (!wait_matches(pidarg, rp)) continue;
 
 	children++;			/* this child is acceptable */
 
@@ -580,9 +599,7 @@ wait_test(
 
   pidarg = rmp->mp_wpid;		/* who's being waited for? */
   parent_waiting = rmp->mp_flags & WAITING;
-  right_child =				/* child meets one of the 3 tests? */
-  	(pidarg == -1 || pidarg == child->mp_pid ||
-  	 -pidarg == child->mp_procgrp);
+  right_child = wait_matches(pidarg, child);
 
   return (parent_waiting && right_child);
 }

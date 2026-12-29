@@ -24,3 +24,32 @@ fork, COW, dynamic region changes, full exec, exit/reaping and frame
 reuse remain outside this milestone. i386 and the qualified stable
 branch are unchanged. Static kernel, service and firmware links are
 not proof of guest execution; require the dedicated QEMU workflow.
+
+## Parent wait bookkeeping prerequisite
+
+The shared PM code now keeps exit status and signal status as unsigned
+bytes. This preserves the conventional wait status word for all normal
+8-bit exit values and the signal/core flag, without changing the PM
+process-table layout. Immediate `wait4()` lookup and deferred matching
+use the same PID/group predicate. In particular, `waitpid(0)` selects the
+caller's original process group even when that group is 1, rather than
+becoming a wait for any child. `waitpid(-1)` still selects any eligible
+child. No caller/parent/tracer authorization or kernel/VM teardown rule
+is changed.
+
+The host-model production support test now compiles and executes the real
+PM `do_wait4()` and `wait_test()` code against ordinary in-memory child
+records, for both IPC payload profiles. It observes reply status,
+nonblocking and deferred selection, one-time accounting, and preservation
+of the PM slot while VFS cleanup is pending. Actual signal delivery,
+rusage copying, kernel and VM calls are unavailable in this test fixture.
+The real PM executable is separately linked and checked for unresolved
+imports as before. This qualifies the bookkeeping prerequisite, not
+native process teardown, reaping through real IPC, frame reclamation,
+repeated fork/exec, interactive shell, full boot, or the i386 release.
+
+Local validation also passed the ordinary bookkeeping test under UBSan
+for IPC56 and IPC120. A target-layout comparison of the old and new PM
+record size and key field offsets was byte-identical for ELF32/IPC56,
+ELF64/IPC56 and ELF64/IPC120. The shared `forkexit.c`, `signal.c` and
+`trace.c` units compiled as actual ELF32 objects; no full i386 CI was run.

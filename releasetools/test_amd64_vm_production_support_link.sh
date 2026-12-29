@@ -624,6 +624,15 @@ C
     "${CC:-cc}" -m64 -no-pie "$work/pm-ticks.o" -o "$work/pm-ticks"
     "$work/pm-ticks"
     echo 'PASS: actual PM timer conversion uses wrap-safe clock_t limit and rounds up'
+    # Run real PM wait bookkeeping in a host-model fixture. Keep external
+    # IPC, signal dispatch and rusage copying unavailable in this test.
+    compile -I"$pm" -ffunction-sections -fdata-sections \
+        -c "$pm/forkexit.c" -o "$work/pm-wait-production.o"
+    compile -I"$pm" -ffunction-sections -fdata-sections \
+        -c releasetools/test_amd64_pm_wait.c -o "$work/pm-wait-test.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections \
+        "$work/pm-wait-test.o" "$work/pm-wait-production.o" -o "$work/pm-wait-test"
+    "$work/pm-wait-test"
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         cp "$work/pm.elf" "$X86_VM_BOOT_EXPORT_DIR/pm.elf"
         cp "$work/pm.header" "$work/pm.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
