@@ -104,6 +104,7 @@ int	fscale;				/* kernel _fscale variable */
 int	maxslp;				/* kernel _maxslp variable */
 int	uspace;				/* kernel USPACE value */
 
+#ifndef MINIX_NATIVE_PS_LIVE
 #define	kread(x, v) \
 	kvm_read(kd, psnl[x].n_value, (char *)&v, sizeof v) != sizeof(v)
 
@@ -139,6 +140,7 @@ donlist(void)
 	ccpu = (double)xccpu / fscale;
 	return (rval);
 }
+#endif
 
 int
 donlist_sysctl(void)

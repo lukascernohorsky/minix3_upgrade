@@ -64,6 +64,18 @@ admission leaves the reservation available. Static boot roots and live
 or quarantined predecessors are never pooled. The completion trial
 requires evidence of actual reuse following normal process cleanup.
 
+The expanded AMD64 qualification root includes the actual NetBSD-derived
+`ps` formatting and option processing with a native live-only backend.
+It uses the existing authorized KERN_PROC2, KERN_LWP and KERN_PROC_ARGS
+MIB calls, retains real numeric library providers, and explicitly refuses
+kernel memory and dump-file options in this profile. It does not expose
+a raw memory reader or bypass the MIB server. The host-model fixture
+exercises ordinary process records, parent PID, bounded argument data,
+retry and existing permission-denial propagation. The larger real
+root has a bounded 16 MiB boot reservation and a matched VM/kernel
+service manifest limit of 1280 pages; the older MFS layouts are
+still independently checked. Actual guest execution remains a CI gate.
+
 A successful completion phase is still not an interactive login or an
 installable system. The subsequent milestones are INIT reading
 `/etc/ttys`, starting real getty, and interactive console login.

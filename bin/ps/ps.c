@@ -382,11 +382,18 @@ main(int argc, char *argv[])
 	}
 #endif
 
+#ifdef MINIX_NATIVE_PS_LIVE
+	if (nlistf || memf || swapf)
+		errx(1, "kernel memory and dump options are not supported");
+	kd = kvm_openfiles(NULL, NULL, NULL, KVM_NO_FILES, errbuf);
+	donlist_sysctl();
+#else
 	if (memf == NULL) {
 		kd = kvm_openfiles(NULL, NULL, NULL, KVM_NO_FILES, errbuf);
 		donlist_sysctl();
 	} else
 		kd = kvm_openfiles(nlistf, memf, swapf, O_RDONLY, errbuf);
+#endif
 
 	if (kd == 0)
 		errx(1, "%s", errbuf);

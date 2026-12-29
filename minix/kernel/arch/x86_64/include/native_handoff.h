@@ -7,11 +7,11 @@
 #define AMD64_NATIVE_HANDOFF_MAGIC UINT64_C(0x4d494e4958363448)
 #define AMD64_NATIVE_HANDOFF_VERSION 1u
 #define AMD64_NATIVE_STATE_WINDOW (4u*1024u*1024u)
-/* Reserve a bounded boot-private payload pool. The expanded login root
- * and real twelve-image IPC120 plan now require 3071 pages on the local
- * compiler; 3584 pages (14 MiB) retain 513 pages of headroom for build
- * variation and the next userland cohort. Exact image gates still apply. */
-#define AMD64_NATIVE_BOOT_PAYLOAD_PAGES 3584u
+/* Reserve a bounded boot-private payload pool. The prior twelve-image
+ * IPC120 plan used 3578/3584 pages on the Ubuntu compiler, before the
+ * real ps executable was added. 4096 pages (16 MiB) keep finite room for
+ * the expanded root and ordinary initialization. Exact image gates remain. */
+#define AMD64_NATIVE_BOOT_PAYLOAD_PAGES 4096u
 #define AMD64_NATIVE_SERVICE_TABLE_PAGES 32u
 #define AMD64_NATIVE_SERVICE_BASE UINT64_C(0xffff920000000000)
 /* Private native loader-to-kernel ABI, not firmware or Multiboot wire data.

@@ -15,6 +15,7 @@ if [ "$bits" = 64 ] && [ ! -f "$inc/x86/cpu.h" ]; then
     cp sys/arch/x86/include/cpu.h "$work/headers/x86/cpu.h"
 fi
 programs="date cat mkdir rm mv chmod hostname sync id uname fmt sysctl"
+if [ "$bits" = 64 ]; then programs="$programs ps"; fi
 for app in $programs; do
     component=bin/$app
     case "$app" in id|uname|fmt) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; esac
@@ -25,17 +26,36 @@ for app in $programs; do
         date) sources='date.c netdate.c';;
         fmt) sources="fmt.c head.c";;
         sysctl) sources="sysctl.c sysctl_hostops.c";;
+        ps) sources="fmt.c keyword.c nlist.c print.c ps.c"; component_mode=-DMINIX_NATIVE_PS_LIVE;;
         *) sources="$app.c";;
     esac
     test "$(getty_termmake -V '${SRCS}')" = "$sources"
+    if [ "$app" = ps ]; then sources="$sources minix_live_kvm.c"; fi
     flags=$(getty_termmake -V '${CPPFLAGS}')
     for file in $sources; do
         obj="$component_obj/${file%.c}.o"
         source="$component/$file"
         if [ "$app:$file" = fmt:head.c ]; then source=usr.bin/mail/head.c; fi
-        compile -D_FORTIFY_SOURCE=2 $flags -I"$component" -c "$source" -o "$obj"
+        compile -D_FORTIFY_SOURCE=2 $component_mode $flags -I"$component" -c "$source" -o "$obj"
         check_object "$obj"
     done
+    if [ "$app" = ps ]; then
+        # The real NetBSD libm providers use the production POSIX mode,
+        # not host libm or substitute numeric implementations.
+        for name in e_exp e_log e_log10 w_exp w_log w_log10 s_fabs s_scalbn \
+            s_lib_version k_standard s_finite s_copysign s_matherr s_rint; do
+            obj="$component_obj/$name.o"
+            compile -D_NETBSD_SOURCE -D_MULTI_LIBM -D_POSIX_MODE -Ilib/libm/src \
+              -c "lib/libm/src/$name.c" -o "$obj"
+            check_object "$obj"
+        done
+        for name in isnand_ieee754 signbitd_ieee754; do
+            obj="$component_obj/$name.o"
+            compile -D_LIBC -D_NETBSD_SOURCE -Ilib/libc/gen \
+              -c "lib/libc/gen/$name.c" -o "$obj"
+            check_object "$obj"
+        done
+    fi
 done
 # Supplement only the official installed headers absent from the compact SDK.
 for h in netinet/tcp.h; do
@@ -99,6 +119,15 @@ for app in $programs; do
     grep -F "$elf_machine" "$startup/header" >/dev/null
     entry=$(awk '/Entry point address:/{print $4}' "$startup/header")
     "$nmtool" -P "$elf" > "$startup/symbols"
+    if [ "$app" = ps ]; then
+        for sym in kvm_getproc2 kvm_getlwps kvm_getargv2 kvm_getenvv2 exp log log10; do
+            grep -Eq "^$sym [TW] " "$startup/symbols"
+        done
+        if grep -Eq '^kvm_(nlist|read|write) ' "$startup/symbols"; then
+            echo 'Unexpected kernel-file backend in native live ps' >&2
+            exit 1
+        fi
+    fi
     start=$(awk '$1=="_start" && $2=="T"{print "0x"$3}' "$startup/symbols")
     test -n "$start" && test -n "$entry" || exit 1
     test "$((start))" -eq "$((entry))"

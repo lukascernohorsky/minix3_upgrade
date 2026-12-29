@@ -1106,7 +1106,11 @@ getpcpu(const struct kinfo_proc2 *k)
 	static int failure;
 
 	if (!nlistread)
+#ifdef MINIX_NATIVE_PS_LIVE
+		failure = donlist_sysctl();
+#else
 		failure = (kd) ? donlist() : 1;
+#endif
 	if (failure)
 		return (0.0);
 
@@ -1141,7 +1145,11 @@ getpmem(const struct kinfo_proc2 *k)
 	int szptudot;
 
 	if (!nlistread)
+#ifdef MINIX_NATIVE_PS_LIVE
+		failure = donlist_sysctl();
+#else
 		failure = (kd) ? donlist() : 1;
+#endif
 	if (failure)
 		return (0.0);
 

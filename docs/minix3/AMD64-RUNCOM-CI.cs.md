@@ -66,6 +66,18 @@ a dosud uchovávané předchozí obrazy se do fondu nevracejí.
 Test dokončení vyžaduje důkaz skutečného opětovného využití po
 řádném ukončení procesu.
 
+Rozšířený AMD64 testovací kořen obsahuje skutečné převzaté zpracování
+voleb a formátu příkazu `ps` s nativním rozhraním pro běžící systém.
+Používá existující autorizovaná volání MIB KERN_PROC2, KERN_LWP a
+KERN_PROC_ARGS a skutečné matematické funkce. V tomto profilu výslovně
+odmítá volby pro obrazy paměti a kernel dump; nezpřístupňuje čtení
+fyzické paměti ani neobchází kontroly MIB. Lokální modelový test
+ověřuje záznamy procesů, PID rodiče, omezené argumenty, opakování
+dotazu a zachování odmítnutí přístupu. Pro skutečný rozšířený kořen
+je boot rezerva omezena na 16 MiB a shodný limit seznamu stránek služby
+ve VM a kernelu je 1280 stránek; předchozí obrazové varianty se
+stále ověřují samostatně. Skutečné spuštění zůstává podmínkou CI.
+
 Úspěch této fáze stále neznamená interaktivní přihlášení nebo
 instalovatelný systém. Další milníky jsou načtení `/etc/ttys`
 procesem INIT, skutečné spuštění getty a přihlášení na konzoli.

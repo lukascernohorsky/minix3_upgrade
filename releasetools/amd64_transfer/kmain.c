@@ -1357,6 +1357,8 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
             !amd64_boot_copy_ready(p))
             panic("native subsequent exec did not enter its admitted root");
         o->pending=0;
+        if (p->p_name[0]=='p' && p->p_name[1]=='s' && !p->p_name[2])
+            direct_print("NATIVE: REAL RUNCOM PS CPL3 KERNEL GATE\n");
         if (runcom_exec_completed==0) {
             runcom_first_exec=p->p_endpoint;
             runcom_exec_completed=1;

@@ -13,7 +13,7 @@ userland=
 case "${X86_STARTUP_UTILITIES:-no}" in
     no) startup_programs=; startup_bin=; startup_usr=; startup_sbin=;;
     yes) test "$#" -eq 5 || exit 2
-         startup_bin="date cat mkdir rm mv chmod hostname sync"
+         startup_bin="date cat mkdir rm mv chmod hostname sync ps"
          startup_usr="id uname fmt"
          startup_sbin="sysctl"
          startup_programs="$startup_bin $startup_usr $startup_sbin";;
@@ -281,7 +281,7 @@ PROTO
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-app "$app.elf"
         done
-        if [ -n "$startup_programs" ]; then echo "PASS: twelve startup file substitution controls"; fi
+        if [ -n "$startup_programs" ]; then echo "PASS: thirteen startup file substitution controls"; fi
     fi
     # Inode 6 is the console in both layouts.
     printf "\000" | dd of=imgrd.mfs bs=1 seek=16704 conv=notrunc 2>/dev/null
