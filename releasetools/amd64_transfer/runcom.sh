@@ -46,6 +46,7 @@ sh releasetools/test_x86_native_boot_image.sh "$sdk"
 sh releasetools/test_amd64_ps_live.sh "$sdk"
 sh releasetools/test_amd64_printroot.sh
 sh releasetools/test_amd64_rtc_io.sh
+sh releasetools/test_rtc_calendar.sh
 sh releasetools/test_amd64_ramdisk_size.sh
 sh releasetools/test_amd64_wc_stream.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \

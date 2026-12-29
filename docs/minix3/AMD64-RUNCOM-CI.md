@@ -393,3 +393,15 @@ also checked. This does not change kernel authorization. Clock startup
 retains the native RTC, firmware and fixed-date fallback order, but
 reports failure if even the last setter fails. The actual helpers
 are covered by 26 inert local cases, not a guest qualification.
+
+### RTC calendar read reliability
+
+The shared PC RTC driver checks every register read immediately and
+never retries an I/O failure as an unstable sample. The caller's
+calendar is updated only after two matching snapshots and validated
+BCD digits, hours, month length and leap-year day. This retains the
+existing year pivot, Y2K mode and timeout. The native runcom host
+preflight runs the actual decoder and acquisition code against inert
+register fixtures: 936 invalid BCD cases, 16 individual read failures,
+calendar validation, timeout and resampling. No real RTC I/O or
+RS policy change is involved; live RTC startup remains to be verified.

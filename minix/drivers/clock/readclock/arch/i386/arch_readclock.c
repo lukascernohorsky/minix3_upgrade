@@ -83,10 +83,12 @@ arch_init(void)
 {
 #if MINIX_IPC_CONFIG_NATIVE_AMD64
 	/* No BIOS identity mapping on native EFI. Probe the RTC itself. */
-	unsigned char mach_id = 0xff, cmos_state;
+	unsigned char mach_id = 0xff;
+	int cmos_state;
 #else
 	int s;
-	unsigned char mach_id, cmos_state;
+	unsigned char mach_id;
+	int cmos_state;
 
 	if ((s = sys_readbios(MACH_ID_ADDR, &mach_id, sizeof(mach_id))) != OK) {
 		log_warn(&log, "sys_readbios failed: %d.\n", s);
@@ -116,6 +118,8 @@ arch_init(void)
 	}
 
 	cmos_state = read_register(CMOS_STATUS);
+	if (cmos_state < 0)
+		return -1;
 
 	if (cmos_state & (CS_LOST_POWER | CS_BAD_CHKSUM | CS_BAD_TIME)) {
 		log_warn(&log, "CMOS RAM error(s) found...");
@@ -146,79 +150,104 @@ arch_init(void)
 /*                                                                     */
 /***********************************************************************/
 
+/* Decode the six calendar registers as one transaction. Invalid BCD
+ * nibbles and impossible calendar dates must not reach the caller. */
+static int
+rtc_decode_time(struct tm *t, const int raw[6], int mode, int flags)
+{
+    static const int days[] = {31,28,31,30,31,30,31,31,30,31,30,31};
+    int v[6], i, year, full_year, maxday;
+
+    if (mode < 0)
+        return EIO;
+    if ((mode & (RTC_B_SET | RTC_B_24)) != RTC_B_24)
+        return EINVAL;
+    for (i = 0; i < 6; i++) {
+        if (raw[i] < 0 || raw[i] > 255)
+            return EIO;
+        v[i] = raw[i];
+        if ((mode & RTC_B_DM_BCD) == 0) {
+            if ((v[i] & 15) > 9 || (v[i] >> 4) > 9)
+                return EINVAL;
+            v[i] = (v[i] >> 4) * 10 + (v[i] & 15);
+        }
+    }
+    if (v[0] > 59 || v[1] > 59 || v[2] > 23 ||
+        v[3] < 1 || v[4] < 1 || v[4] > 12 || v[5] > 99)
+        return EINVAL;
+    year = v[5];
+    if (year < 80)
+        year += 100;
+    if ((flags & RTCDEV_Y2KBUG) && year < 100)
+        year += 20;
+    full_year = 1900 + year;
+    maxday = days[v[4] - 1];
+    if (v[4] == 2 && full_year % 4 == 0 &&
+        (full_year % 100 != 0 || full_year % 400 == 0))
+        maxday++;
+    if (v[3] > maxday)
+        return EINVAL;
+
+    t->tm_sec = v[0];
+    t->tm_min = v[1];
+    t->tm_hour = v[2];
+    t->tm_mday = v[3];
+    t->tm_mon = v[4] - 1;
+    t->tm_year = year;
+    return OK;
+}
+
 static int
 arch_get_time(struct tm *t, int flags)
 {
-	int osec, n, mode;
-	clock_t start = getticks();
-	unsigned long limit = 3UL * sys_hz();
+    static const int regs[] = {
+        RTC_SEC, RTC_MIN, RTC_HOUR, RTC_MDAY, RTC_MONTH, RTC_YEAR
+    };
+    int raw[6], osec, n, mode, a, i, value, stable;
+    clock_t start = getticks();
+    unsigned long limit = 3UL * sys_hz();
 
-	do {
-		osec = -1;
-		n = 0;
-		do {
-			if ((unsigned long)getticks() - (unsigned long)start >= limit)
-				return ETIMEDOUT;
-			/* Clock update in progress? */
-			if (read_register(RTC_REG_A) & RTC_A_UIP)
-				continue;
+    do {
+        osec = -1;
+        n = 0;
+        do {
+            if ((unsigned long)getticks() - (unsigned long)start >= limit)
+                return ETIMEDOUT;
+            a = read_register(RTC_REG_A);
+            if (a < 0)
+                return EIO;
+            if (a & RTC_A_UIP)
+                continue;
+            value = read_register(RTC_SEC);
+            if (value < 0)
+                return EIO;
+            raw[0] = value;
+            if (value != osec) {
+                osec = value;
+                n++;
+            }
+        } while (n < 2);
 
-			t->tm_sec = read_register(RTC_SEC);
-			if (t->tm_sec != osec) {
-				/* Seconds changed.  First from -1, then because the
-				 * clock ticked, which is what we're waiting for to
-				 * get a precise reading.
-				 */
-				osec = t->tm_sec;
-				n++;
-			}
-		} while (n < 2);
+        for (i = 1; i < 6; i++) {
+            raw[i] = read_register(regs[i]);
+            if (raw[i] < 0)
+                return EIO;
+        }
 
-		/* Read the other registers. */
-		t->tm_min = read_register(RTC_MIN);
-		t->tm_hour = read_register(RTC_HOUR);
-		t->tm_mday = read_register(RTC_MDAY);
-		t->tm_mon = read_register(RTC_MONTH);
-		t->tm_year = read_register(RTC_YEAR);
+        /* Verify that every byte belongs to the same calendar sample.
+         * A read error is not an unstable sample to retry. */
+        stable = 1;
+        for (i = 0; i < 6; i++) {
+            value = read_register(regs[i]);
+            if (value < 0)
+                return EIO;
+            if (value != raw[i])
+                stable = 0;
+        }
+    } while (!stable);
 
-		/* Time stable? */
-	} while (read_register(RTC_SEC) != t->tm_sec
-	    || read_register(RTC_MIN) != t->tm_min
-	    || read_register(RTC_HOUR) != t->tm_hour
-	    || read_register(RTC_MDAY) != t->tm_mday
-	    || read_register(RTC_MONTH) != t->tm_mon
-	    || read_register(RTC_YEAR) != t->tm_year);
-
-	mode = read_register(RTC_REG_B);
-	if (mode < 0 || t->tm_sec < 0 || t->tm_min < 0 || t->tm_hour < 0 ||
-	    t->tm_mday < 0 || t->tm_mon < 0 || t->tm_year < 0)
-		return EIO;
-	if ((mode & RTC_B_DM_BCD) == 0) {
-		/* Convert BCD to binary (default RTC mode). */
-		t->tm_year = bcd_to_dec(t->tm_year);
-		t->tm_mon = bcd_to_dec(t->tm_mon);
-		t->tm_mday = bcd_to_dec(t->tm_mday);
-		t->tm_hour = bcd_to_dec(t->tm_hour);
-		t->tm_min = bcd_to_dec(t->tm_min);
-		t->tm_sec = bcd_to_dec(t->tm_sec);
-	}
-	if (t->tm_sec > 59 || t->tm_min > 59 || t->tm_hour > 23 ||
-	    t->tm_mday < 1 || t->tm_mday > 31 || t->tm_mon < 1 ||
-	    t->tm_mon > 12 || t->tm_year > 99)
-		return EINVAL;
-	t->tm_mon--;		/* Counts from 0. */
-
-	/* Correct the year, good until 2080. */
-	if (t->tm_year < 80)
-		t->tm_year += 100;
-
-	if ((flags & RTCDEV_Y2KBUG) == RTCDEV_Y2KBUG) {
-		/* Clock with Y2K bug, interpret 1980 as 2000, good until 2020. */
-		if (t->tm_year < 100)
-			t->tm_year += 20;
-	}
-
-	return OK;
+    mode = read_register(RTC_REG_B);
+    return rtc_decode_time(t, raw, mode, flags);
 }
 
 static int
@@ -235,7 +264,7 @@ read_register(int reg_addr)
 		    reg_addr);
 		return -1;
 	}
-	return r;
+	return r <= 0xff ? (int)r : -1;
 }
 
 /***********************************************************************/

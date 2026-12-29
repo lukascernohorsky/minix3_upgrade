@@ -379,3 +379,15 @@ služby. Oprávnění jádra se nemění. Nastavení hodin zachovává pořadí
 nativní RTC, čas firmware a pevné náhradní datum, ale selhání i
 posledního pokusu nezamlčí. Skutečné pomocné funkce ověřuje 26
 inertních lokálních případů, nikoli kvalifikace v hostu MINIX.
+
+### Spolehlivé čtení kalendáře RTC
+
+Sdílený ovladač PC RTC kontroluje okamžitě každé čtení registru
+a chybu I/O nezaměňuje za nestabilní vzorek. Kalendář volajícího
+upraví až po dvou shodných vzorcích a ověření BCD číslic, hodin,
+délky měsíce a přestupného dne. Původní přelom roku, režim Y2K
+i časový limit zůstávají. Hostitelská příprava nativního runcom
+testuje skutečný dekodér a čtení pomocí inertních modelů registrů:
+936 chyb BCD, 16 jednotlivých selhání čtení, kontrolu kalendáře,
+časový limit a opakování vzorku. Bez skutečného RTC I/O a změn
+oprávnění RS; živý start RTC zůstává k ověření.
