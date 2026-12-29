@@ -5,6 +5,11 @@ set -eu
 [ "$#" -eq 3 ] || [ "$#" -eq 5 ] || {
     echo "usage: $0 NBMAKE STAGED_HEADERS 32|64 [NBYACC NBLEX]" >&2; exit 2;
 }
+case "${X86_STARTUP_UTILITIES:-no}" in
+    no) ;;
+    yes) test "${X86_LOGIN_ROOT:-no}" = yes && test "$3" = 64 || exit 2;;
+    *) exit 2;;
+esac
 session_cflags=; session_ldflags=
 case "${X86_LOGIN_ROOT:-no}" in
     no) ;;
@@ -624,3 +629,4 @@ case "${X86_INIT_GETTY:-no}" in
 esac
 if [ "${X86_INIT_SHELL:-no}" = yes ]; then . "$root/releasetools/x86-shell-link.inc"; fi
 if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then . "$root/releasetools/x86-login-link.inc"; fi
+if [ "${X86_STARTUP_UTILITIES:-no}" = yes ]; then . "$root/releasetools/x86-startup-utilities.inc"; fi

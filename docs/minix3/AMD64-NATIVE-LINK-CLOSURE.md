@@ -713,3 +713,48 @@ firmware test branch builds the expanded image with a freshly generated
 private test verifier, validates the ELF and MFS, and retains the actual
 root, MIB and detached clone gates. It does not exercise login or retain
 a known test password, and no account-bearing artifact is uploaded.
+
+### Optional expanded startup userland
+
+The native shell reached its actual CPL3 entry in CI #99/#100, and
+the real runcom descriptor open/dup/close in #104/#105. Ordinary
+MFS read into the shell buffer is not yet qualified. To prepare the
+next startup stage without changing the existing boot budget, a separate
+opt-in builds the actual NetBSD-derived `date`, `cat`, `mkdir`, `rm`,
+`mv`, `chmod`, `hostname` and `sync` using the real source Makefiles
+and MINIX libc providers, including the inherited lchmod compatibility
+implementation. It does not claim that their system calls work at
+runtime. No core-service privileges or kernel call masks are changed.
+
+Set `X86_STARTUP_UTILITIES=yes` together with `X86_LOGIN_ROOT=yes`
+and the existing `X86_INIT_GETTY=yes X86_INIT_SHELL=yes` qualification
+settings when invoking `test_x86_init_link_prefix.sh`. With the same
+two root options, run `stage_amd64_shell_root.sh` on its export directory;
+the expanded ramdisk builder requires the existing fifth private
+test-verifier input. The original options and 3-/9-application layouts
+remain unchanged. Do not pass an account-bearing image or private verifier
+to public artifacts.
+
+Each of the eight separate applications has a reviewed object inventory
+(9 real application objects, 23 additional real libc/compat objects)
+and a static ELF64 link with no unresolved imports, exact entry point,
+constructor/destructor checks and RW/NX stack. Both IPC56 and IPC120
+profiles pass. The eight stripped images occupy 1,028,656 bytes (255
+4-KiB data blocks) in either profile. The expanded MFS stores 17 real
+applications and verifies exact file contents, modes, inode/zone maps,
+the device nodes and the free-space reserve. It is an opt-in host-built
+qualification root, not a release image. Its additional memory consumption,
+the process service lifecycle and ordinary execution remain to be verified
+before any firmware/guest qualification. `ps` still needs the actual
+process-info/libkvm path. This change does not remove the native release gate.
+
+Both deterministic expanded MFS images are 3,461,120 bytes, and all
+eight file-substitution controls reject mismatched contents per profile.
+The previous 2,387,968-byte login image and 524,288-byte minimal image
+still pass. The actual twelve-image MEMORY embedding and boot-loader
+plan also pass with 3,266/3,584 pages (IPC56) and 3,386/3,584
+(IPC120), including 352 service-table pages. This is a preflight
+reservation calculation, not measured runtime memory headroom or boot.
+
+The corresponding actual firmware test kernel links for both profiles
+with the expanded root; it is not executed in this host-only step.

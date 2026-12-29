@@ -1,0 +1,94 @@
+# Optional real native startup tools. Keep these separate from the
+# bounded login root until their guest execution is qualified.
+startup="$work/startup"
+mkdir -p "$startup/lib"
+programs="date cat mkdir rm mv chmod hostname sync"
+for app in $programs; do
+    component=bin/$app
+    component_obj="$startup/$app"
+    mkdir "$component_obj"
+    component_mode=
+    case "$app" in
+        date) sources='date.c netdate.c';;
+        *) sources="$app.c";;
+    esac
+    test "$(getty_termmake -V '${SRCS}')" = "$sources"
+    flags=$(getty_termmake -V '${CPPFLAGS}')
+    for file in $sources; do
+        obj="$component_obj/${file%.c}.o"
+        compile -D_FORTIFY_SOURCE=2 $flags -I"$component" -c "$component/$file" -o "$obj"
+        check_object "$obj"
+    done
+done
+# Supplement only the official installed headers absent from the compact SDK.
+for h in netinet/tcp.h; do
+    if [ ! -f "$inc/$h" ]; then
+        mkdir -p "$work/headers/${h%/*}"
+        cp "sys/$h" "$work/headers/$h"
+    fi
+done
+for h in net/gen/in.h net/gen/tcp.h net/gen/tcp_io.h net/gen/udp.h net/gen/udp_io.h; do
+    if [ ! -f "$inc/$h" ]; then
+        mkdir -p "$work/headers/${h%/*}"
+        cp "minix/include/$h" "$work/headers/$h"
+    fi
+done
+# Real additional libraries selected below, using the same staged ABI.
+for group in \
+ 'minix/lib/libc/sys adjtime settimeofday clock_settime __getlogin getsockopt setsockopt rmdir sync vfork fchmod fchown futimens rename' \
+ 'lib/libc/gen getlogin sethostname' \
+ 'lib/libc/net getservbyname getservent recv' \
+ 'lib/libc/stdio setbuf setvbuf' \
+ 'lib/libc/string strmode' \
+ 'lib/libc/stdlib getopt_long' \
+ 'tools/compat lchmod'; do
+    set -- $group; dir=$1; shift
+    for name; do
+        obj="$startup/lib/$name.o"
+        compile -D_LIBC -D_NETBSD_SOURCE -D__BUILD_LEGACY -Ilib/libc/gen -c "$dir/$name.c" -o "$obj"
+        check_object "$obj"
+    done
+done
+startup_extra="$startup/extra.a"
+"$target_ar" rcs "$startup_extra" "$startup/lib/"*.o
+for part in $programs lib; do
+    awk -v part="[$part]" '/^\[/{active=($0==part); next} active' \
+        "$root/releasetools/x86-startup-objects.manifest" > "$startup/expected"
+    (cd "$startup/$part" && printf "%s\n" *.o) > "$startup/actual"
+    cmp "$startup/expected" "$startup/actual"
+done
+"$target_ar" t "$startup_extra" > "$startup/members"
+cmp "$startup/expected" "$startup/members"
+for app in $programs; do
+    set -- "$startup/$app/"*.o --start-group "$work/libutil-subset.a" \
+      "$getty/libutil-extra.a" "$work/libcrypt.a" "$shell/libproviders.a" \
+      "$getty/libc-extra.a" "$work/libc-stage3.a" "$work/libc-stage2.a" \
+      "$work/libc-subset.a" "$extra" "$startup_extra" --end-group
+    "$target_ld" -m "$emu" -r "$@" -o "$startup/$app.rel"
+    imports "$startup/$app.rel" "$startup/$app.imports"
+    echo "$app $(xargs < "$startup/$app.imports")"
+    printf "_end\n" > "$startup/expected"
+    cmp "$startup/expected" "$startup/$app.imports"
+    elf="$startup/$app.elf"
+    "$target_ld" -m "$emu" -static --no-undefined -z noexecstack --gc-sections -e _start \
+        -Map="$startup/$app.map" "$csu/crt0.o" "$csu/crti.o" "$csu/crtbegin.o" \
+        "$@" "$csu/crtend.o" "$csu/crtn.o" "$csu/sysident.o" -o "$elf"
+    imports "$elf" "$startup/remaining"
+    test ! -s "$startup/remaining"
+    "${READELF:-readelf}" -hW "$elf" > "$startup/header"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$startup/header"
+    grep -Eq "Type:[[:space:]]+EXEC" "$startup/header"
+    grep -F "$elf_machine" "$startup/header" >/dev/null
+    entry=$(awk '/Entry point address:/{print $4}' "$startup/header")
+    "$nmtool" -P "$elf" > "$startup/symbols"
+    start=$(awk '$1=="_start" && $2=="T"{print "0x"$3}' "$startup/symbols")
+    test -n "$start" && test -n "$entry" || exit 1
+    test "$((start))" -eq "$((entry))"
+    check_static_arrays "$elf"
+    check_static_segments "$elf"
+    if [ -n "${X86_INIT_EXPORT_DIR:-}" ]; then
+        cp "$elf" "$X86_INIT_EXPORT_DIR/"
+        sed "s|$work/||g" "$startup/$app.map" > "$X86_INIT_EXPORT_DIR/$app.map"
+    fi
+    echo "PASS: static host-model ELF$bits startup $app IPC$MINIX_IPC_PAYLOAD (no target execution)"
+done

@@ -13,6 +13,11 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
+case "${X86_STARTUP_UTILITIES:-no}" in
+    no) ;;
+    yes) test -n "${X86_LOGIN_HASH_FILE:-}" || exit 2;;
+    *) exit 2;;
+esac
 if [ -n "${X86_LOGIN_HASH_FILE:-}" ]; then
     test "${X86_TTY_LINK:-no}" = yes
     test -n "${X86_QUALIFICATION_USERLAND:-}"
@@ -900,7 +905,10 @@ C
     build_memory_root()
     {
     mkdir "$work/memory"
-    sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory" "$@"
+    case "$#" in
+        2) X86_STARTUP_UTILITIES="${X86_STARTUP_UTILITIES:-no}" sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory" "$@";;
+        *) X86_STARTUP_UTILITIES=no sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory" "$@";;
+    esac
     (cd "$work/memory" && "${OBJCOPY:-objcopy}" -I binary -B i386:x86-64 -O elf64-x86-64 imgrd.mfs imgrd.o)
     check_object "$work/memory/imgrd.o"
     compile -D_FORTIFY_SOURCE=2 -I"$directory" -c "$directory/memory.c" -o "$work/memory/memory.o"

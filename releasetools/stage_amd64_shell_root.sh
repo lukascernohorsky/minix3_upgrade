@@ -5,13 +5,20 @@ set -eu
 cd "$1"
 export LC_ALL=C
 grep -Ex 'ELF64 IPC(56|120)' profile >/dev/null
+case "${X86_STARTUP_UTILITIES:-no}" in
+    no) ;;
+    yes) test "${X86_LOGIN_ROOT:-no}" = yes || exit 2;;
+    *) exit 2;;
+esac
+programs="init sh getty"
+if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then programs="$programs rcorder login sleep sysenv expr stty"; fi
+if [ "${X86_STARTUP_UTILITIES:-no}" = yes ]; then programs="$programs date cat mkdir rm mv chmod hostname sync"; fi
+for program in $programs; do test -s "$program.elf" || exit 1; done
 mkdir install
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 mkdir "$work/install"
-programs="init sh getty"
-if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then programs="$programs rcorder login sleep sysenv expr stty"; fi
 for program in $programs; do
     src=$program.elf
     dst=install/$src

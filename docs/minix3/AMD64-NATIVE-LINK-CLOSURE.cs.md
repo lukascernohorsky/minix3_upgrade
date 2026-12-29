@@ -643,3 +643,45 @@ sestaví větší obraz s čerstvě vytvořeným soukromým testovacím otiskem,
 ověří ELF a MFS a zachová skutečné kontroly kořene, MIB a klonu. Nejde
 o ověření přihlášení; žádné testovací heslo se neuchovává ani obraz
 s účty nepublikuje v artefaktech.
+
+### Volitelný rozšířený userland pro start
+
+Nativní shell dosáhl skutečného vstupu v CPL3 v CI #99/#100 a reálného
+otevření/dup/close deskriptorů runcom v #104/#105. Běžné čtení z MFS do
+bufferu shellu stále není kvalifikováno. Pro další etapu připravujeme
+samostatný opt-in, který sestaví původní programy NetBSD `date`, `cat`,
+`mkdir`, `rm`, `mv`, `chmod`, `hostname` a `sync` podle skutečných
+Makefile a poskytovatelů MINIX libc včetně zděděné kompatibility lchmod.
+Neprohlašujeme funkčnost jejich systémových volání za běhu. Neměníme
+oprávnění systémových služeb ani masky kernelových volání.
+
+Nastav `X86_STARTUP_UTILITIES=yes` spolu s `X86_LOGIN_ROOT=yes`
+a stávajícím `X86_INIT_GETTY=yes X86_INIT_SHELL=yes` pro
+`test_x86_init_link_prefix.sh`. Se stejnými dvěma volbami rootu spusť
+`stage_amd64_shell_root.sh` nad jeho exportem; rozšířený builder ramdisku
+vyžaduje stávající pátý vstup se soukromým testovacím verifierem.
+Výchozí volby a obrazy se 3 či 9 programy zůstávají beze změny. Obraz
+s účty ani soukromý verifier nepatří do veřejných artefaktů.
+
+Každý z osmi samostatných programů má seznam objektů (9 aplikačních
+objektů, 23 nově zařazených objektů skutečné libc/compat), statický link
+ELF64 bez nevyřešených symbolů, kontrolu vstupního bodu, konstruktorů,
+destruktorů a RW/NX zásobníku. Oba profily IPC56 i IPC120 prošly.
+Osm stripovaných obrazů zabírá v obou profilech 1 028 656 bajtů (255
+datových bloků po 4 KiB). Rozšířený MFS obsahuje 17 skutečných aplikací
+a kontroluje přesný obsah, práva, mapy inodů a zón, zařízení i rezervu.
+Jde o volitelný kvalifikační root vytvořený na hostu, nikoli release.
+Před ověřením ve firmwaru/hostu je třeba prověřit dodatečnou paměťovou
+režii, životní cyklus procesů a běžné spuštění. Pro `ps` ještě potřebujeme
+skutečná procesní data a libkvm. Bránu plné nativní release neměníme.
+
+Oba deterministické rozšířené obrazy MFS mají 3 461 120 bajtů a osm
+kontrol záměny souborů v každém profilu odmítne chybný obsah. Původní
+login obraz 2 387 968 bajtů a minimální obraz 524 288 bajtů stále projdou.
+Skutečné vložení do MEMORY a plán loaderu dvanácti obrazů projdou s
+3 266/3 584 stranami (IPC56) a 3 386/3 584 (IPC120), včetně 352 stran
+tabulek služeb. Jde o výpočet rezervace před startem, ne změřenou
+rezervu paměti za běhu či ověřený boot.
+
+Skutečný testovací firmware kernel s rozšířeným rootem se slinkoval
+pro oba profily; v této hostitelské etapě se nespouštěl.

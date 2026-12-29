@@ -10,11 +10,17 @@ mfs="$mfs_dir/$(basename "$2")"
 test -f "$mfs"
 out=$(cd "$3" && pwd -P)
 userland=
+case "${X86_STARTUP_UTILITIES:-no}" in
+    no) startup_programs=;;
+    yes) test "$#" -eq 5 || exit 2
+         startup_programs="date cat mkdir rm mv chmod hostname sync";;
+    *) exit 2;;
+esac
 hashfile=; apps="sh init getty"
 if [ "$#" -eq 5 ]; then
     hashfile=$(cd "$(dirname "$5")" && pwd -P)/$(basename "$5")
     test -f "$hashfile"
-    apps="$apps rcorder login sleep sysenv expr stty"
+    apps="$apps rcorder login sleep sysenv expr stty $startup_programs"
     umask 077
 fi
 if [ "$#" -eq 3 ] && [ -n "${X86_QUALIFICATION_USERLAND:-}" ]; then
@@ -117,6 +123,7 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             cp "$root/etc/nsswitch.conf" "$root/etc/shells" .
             : > empty
             extras="rcorder.elf login.elf sleep.elf sysenv.elf expr.elf stty.elf passwd master.passwd pwd.db spwd.db group nsswitch.conf shells"
+            for app in $startup_programs; do extras="$extras $app.elf"; done
             set -- "$@" $extras
             blocks=$((blocks+5))
         fi
@@ -181,7 +188,7 @@ PROTO
     fi
     printf ' $\n$\n' >> proto
     if [ -n "$hashfile" ]; then
-        awk '
+        awk -v startup="$startup_programs" '
             /^ sbin / { sbin=1 }
             /^ bin / { bin=1 }
             /^ usr / { usr=1 }
@@ -192,6 +199,10 @@ PROTO
                 print "  sysenv ---755 0 0 sysenv.elf"
                 print "  expr ---755 0 0 expr.elf"
                 print "  stty ---755 0 0 stty.elf"
+                if (startup!="") {
+                    n=split(startup, names, " ")
+                    for (i=1;i<=n;i++) print "  " names[i] " ---755 0 0 " names[i] ".elf"
+                }
                 bin=0
             }
             /^ \$$/ && sbin {print "  rcorder ---755 0 0 rcorder.elf"; sbin=0}
@@ -248,6 +259,14 @@ PROTO
         cp init.elf sh.elf
         if "$work/check-mfs" "$@" >/dev/null 2>&1; then exit 1; fi
         mv saved-sh sh.elf
+        for app in $startup_programs; do
+            mv "$app.elf" saved-app
+            cp sh.elf "$app.elf"
+            if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
+            grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
+            mv saved-app "$app.elf"
+        done
+        if [ -n "$startup_programs" ]; then echo "PASS: eight startup file substitution controls"; fi
     fi
     # Inode 6 is the console in both layouts.
     printf "\000" | dd of=imgrd.mfs bs=1 seek=16704 conv=notrunc 2>/dev/null

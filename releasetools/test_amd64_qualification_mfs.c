@@ -101,6 +101,28 @@ static const struct item login_tree[] = {
     DIR(1,"tmp"), DIR(1,"home"), {53,"bootqa",0040700,1001,0},
     {1,"root",0040700,0,0}
 };
+static struct item startup_tree[64];
+static const char *const startup_names[] = {
+    "date", "cat", "mkdir", "rm", "mv", "chmod", "hostname", "sync"
+};
+static unsigned startup_tree_init(void)
+{
+    enum { insertion=18, extra=sizeof startup_names/sizeof *startup_names };
+    unsigned old_count=sizeof login_tree/sizeof *login_tree;
+    if (old_count+extra!=sizeof startup_tree/sizeof *startup_tree)
+        fail("startup inode inventory");
+    for (unsigned n=0;n<old_count;n++) {
+        unsigned dst=n<insertion ? n : n+extra;
+        startup_tree[dst]=login_tree[n];
+        if (startup_tree[dst].parent>=insertion) startup_tree[dst].parent+=extra;
+    }
+    for (unsigned n=0;n<extra;n++) {
+        const struct item item=BIN(12,startup_names[n],28+n);
+        startup_tree[insertion+n]=item;
+    }
+    return old_count+extra-1;
+}
+
 static unsigned bit(unsigned map,unsigned n)
 {
     return (image[map*block+n/8] >> (n%8)) & 1;
@@ -112,9 +134,10 @@ static void entry(const unsigned char *p,unsigned n,const char *name)
 }
 int main(int argc,char **argv)
 {
-    if (argc!=4 && argc!=15 && argc!=28) fail("expected image, mfs, marker and optional userland inputs");
+    if (argc!=4 && argc!=15 && argc!=28 && argc!=36) fail("expected image, mfs, marker and optional userland inputs");
     const struct item *tree=argc==28 ? login_tree : shell_tree;
     unsigned count=argc==4 ? 6 : (argc==28 ? sizeof login_tree : sizeof shell_tree)/sizeof *tree-1;
+    if (argc==36) { tree=startup_tree; count=startup_tree_init(); }
     limit=argc==4 ? 32 : 64;
     FILE *f=fopen(argv[1],"rb");
     if (!f) fail("open");
