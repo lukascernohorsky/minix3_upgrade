@@ -12,7 +12,7 @@
 
 #define CHECK(e) do { if (!(e)) { return __LINE__; } } while (0)
 #define NT 32u
-#define NP 16u
+#define NP 64u
 #define TABLE_BASE UINT64_C(0x100000000)
 #define PAYLOAD_BASE UINT64_C(0x200000000)
 #define MODULE_BASE UINT64_C(0x900000000)
@@ -334,6 +334,49 @@ int main(void)
         release(NULL,pages[i-1].phys);
     }
     CHECK(unchanged());
+    allocs=reads=finishes=releases=0;
+    /* The ordinary copied frame is unchanged when the initial user stack
+     * is larger. Check every mapped page and the guard just below it. */
+    ex.stack_size=PT64_NATIVE_EXEC_STACK_BYTES;
+    service=service_sentinel;
+    exec_heap=(struct pt64_vm_boot_heap){1,2};
+    const size_t stack_pages=PT64_NATIVE_EXEC_STACK_BYTES/VM_PT64_PAGE_SIZE;
+    const size_t expected_pages=7+stack_pages;
+    CHECK(EXEC_HEAP(expected_pages-1)==ENOMEM && !allocs &&
+        SAME_SERVICE && unchanged() && exec_heap.floor==1 && exec_heap.limit==2);
+    fail_alloc=(unsigned)expected_pages;
+    CHECK(EXEC_HEAP(NP)==ENOMEM && allocs==expected_pages &&
+        finishes==expected_pages-1 && releases==expected_pages-1 &&
+        SAME_SERVICE && unchanged());
+    allocs=reads=finishes=releases=fail_alloc=0;
+    CHECK(EXEC_HEAP(NP)==OK && service.image.page_count==expected_pages &&
+        service.image.stack_low==STACK-PT64_NATIVE_EXEC_STACK_BYTES &&
+        service.image.stack_high==STACK && service.sp==STACK-frame_size &&
+        service.ps_strings==exec_ps);
+    struct vm_pt64_mapping guard;
+    CHECK(vm_pt64_lookup(&pt.pt_tree,service.image.stack_low-VM_PT64_PAGE_SIZE,
+        &guard)!=VM_PT64_OK);
+    size_t seen_stack=0;
+    for (size_t i=0;i<service.image.page_count;++i) {
+        const struct pt64_vm_boot_page *p=&pages[i];
+        if (p->va<service.image.stack_low || p->va>=STACK) continue;
+        const size_t k=index_of(p->phys);
+        CHECK(k<NP && p->prot==(VM_PT64_USER|VM_PT64_WRITE) && !writable[k]);
+        for (size_t j=0;j<VM_PT64_PAGE_SIZE;++j) {
+            const vir_bytes va=p->va+j;
+            const unsigned char expected=va<service.sp ? 0 :
+                (unsigned char)stack_frame[va-service.sp];
+            CHECK(payload[k][j]==expected);
+        }
+        ++seen_stack;
+    }
+    CHECK(seen_stack==stack_pages);
+    for (size_t i=service.image.page_count;i;--i) {
+        CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
+        release(NULL,pages[i-1].phys);
+    }
+    CHECK(unchanged());
+    ex.stack_size=8192;
     allocs=reads=finishes=releases=0;
     const struct pt64_vm_boot_module_ops module_ops={payload_alloc,end_write,release,read_module};
     struct boot_image module = { .proc_nr = 0 };

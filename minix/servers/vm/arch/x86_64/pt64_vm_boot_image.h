@@ -96,6 +96,9 @@ int pt64_vm_load_boot_module_heap(pt_t *, const struct boot_image *,
     struct pt64_vm_boot_service *, size_t, struct pt64_vm_boot_heap *);
 /* Serialized bootstrap only. No user pointer or table alias in the request. */
 #define PT64_BOOT_BIND_PAGES 1024u
+/* The bounded, eagerly mapped initial user stack is not the maximum
+ * copied argc/argv/envp frame. Keep the existing frame and grant limits. */
+#define PT64_NATIVE_EXEC_STACK_BYTES (128UL*1024UL)
 /* MEMORY embeds the MFS root and still needs its own heap and stack. */
 #define PT64_SERVICE_BIND_PAGES 1152u
 #define PT64_SERVICE_HEAP_PAGES 64u

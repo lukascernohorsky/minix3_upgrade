@@ -48,6 +48,13 @@ reclamation is implemented. No permission, endpoint, receipt or mapping
 validation is removed. This is a startup milestone, not general exec
 qualification.
 
+The initial static user stack is now 128 KiB, independent of the existing
+64 KiB argument-frame limit. Ordinary timezone formatting in the imported
+libc needs more than 64 KiB of stack. The loader still copies only the
+validated frame, zeroes the rest, keeps the guard unmapped and rolls back
+failed allocations. The same native loader regression runs before the
+QEMU startup trial for both IPC profiles.
+
 A successful completion phase is still not an interactive login or an
 installable system. The subsequent milestones are INIT reading
 `/etc/ttys`, starting real getty, and interactive console login.

@@ -966,7 +966,12 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
     ex.hdr_len=request.file_size<sizeof(header) ? request.file_size : sizeof(header);
     ex.filesize=(off_t)request.file_size;
     ex.stack_high=request.stack_top;
-    ex.stack_size=MINIX_NATIVE_EXEC_STACK_MAX;
+    /* Library routines may use more stack than the copied exec frame.
+     * The static user stack is independently bounded and still has an
+     * unmapped guard below it. Do not enlarge either input grant. */
+    _Static_assert(PT64_NATIVE_EXEC_STACK_BYTES>MINIX_NATIVE_EXEC_STACK_MAX,
+        "native runtime stack must exceed argument frame capacity");
+    ex.stack_size=PT64_NATIVE_EXEC_STACK_BYTES;
     r=native_exec_read(&reader,0,(unsigned char *)header,ex.hdr_len);
     if (r!=OK) return r;
     r=sys_safecopyfrom(VFS_PROC_NR,request.frame_grant,0,(vir_bytes)frame,

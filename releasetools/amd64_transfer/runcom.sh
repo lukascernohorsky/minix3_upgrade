@@ -42,6 +42,7 @@ mkdir "$work/nb"
 sh releasetools/bootstrap_nbmake.sh "$work/nb"
 X86_HEADERS_EXPORT_DIR="$sdk" sh releasetools/test_x86_native_install_headers.sh "$nb" --host-check
 grep -qx "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $2" "$sdk/ELF64/minix/ipc_abi_config.h"
+sh releasetools/test_x86_native_boot_image.sh "$sdk"
 sh releasetools/test_amd64_kernel_bmake.sh "$nb" "$sdk"
 sh releasetools/test_x86_native_vfs_exec_grants.sh "$sdk"
 X86_INIT_HOST_TOOLS_EXPORT_DIR="$work/tools" sh releasetools/test_x86_native_terminal_generators.sh "$nb" "$sdk"

@@ -49,6 +49,13 @@ téhož procesu zůstává omezené do dokončení obecného uvolňování.
 Kontrola oprávnění, endpointů, potvrzení ani mapování se neodstraňuje.
 Jde o milník startu, nikoli kvalifikaci všech operací exec.
 
+Počáteční statický uživatelský zásobník má nyní 128 KiB nezávisle
+na stávajícím limitu 64 KiB pro argumentový rámec. Běžné formátování
+časového pásma v převzaté libc potřebuje více než 64 KiB zásobníku.
+Loader kopíruje pouze ověřený rámec, zbytek vynuluje, ochrannou stránku
+ponechá nezmapovanou a při selhání vrací alokované stránky. Před startem
+QEMU se pro oba IPC profily provádí stejný regresní test loaderu.
+
 Úspěch této fáze stále neznamená interaktivní přihlášení nebo
 instalovatelný systém. Další milníky jsou načtení `/etc/ttys`
 procesem INIT, skutečné spuštění getty a přihlášení na konzoli.
