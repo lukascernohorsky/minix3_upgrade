@@ -2,14 +2,40 @@
 
 PATH=/sbin:/usr/sbin:/bin:/usr/bin
 
+# sysenv uses status 2 for an absent parameter and status 1 for a
+# failed lookup. Never confuse a failed PM request with an absent boot
+# parameter, especially when choosing whether to unmount a ramdisk.
+read_boot_param()
+{
+    boot_param_present=no
+    boot_param_value=
+    if boot_param_value=$(sysenv "$1"); then
+        boot_param_present=yes
+        return 0
+    else
+        status=$?
+        boot_param_value=
+        case "$status" in
+            2) return 0 ;;
+            *) printf 'MINIX boot: cannot read boot parameter %s (status %s)\n' \
+                "$1" "$status" >&2
+                return 1 ;;
+        esac
+    fi
+}
+
 # The normal system boot situation is that init(8) invokes the ramdisk RC
 # script, which invokes the NetBSD rc infrastructure, which in turn calls this
 # script through /etc/rc.d/minixrc.  With a boot ramdisk (x86_ramimage), the
 # ramdisk RC is bypassed altogether, but stored as /etc/rc.ramdisk.  We then
 # have to invoke it here (for startup only!) to let it perform its tasks first.
-if sysenv bootramdisk >/dev/null
-then
-	[ "$1" = "start" ] && sh /etc/rc.ramdisk "$@"
+# Shutdown does not need to look up startup parameters.
+if [ "$1" != stop ]; then
+    read_boot_param bootramdisk || exit 1
+    bootramdisk_present=$boot_param_present
+    if [ "$bootramdisk_present" = yes ] && [ "$1" = start ]; then
+        sh /etc/rc.ramdisk "$@" || exit $?
+    fi
 fi
 
 # Same settings as in the default /etc/profile. We do not source this file
@@ -17,7 +43,10 @@ fi
 RC_TZ=/etc/rc.timezone
 
 # Are we booting from CD?
-bootcd="`/bin/sysenv bootcd`"
+if [ "$1" != stop ]; then
+    read_boot_param bootcd || exit 1
+    bootcd=$boot_param_value
+fi
 
 # Set TERM to minix if not present.
 TERM="${TERM-minix}"
@@ -25,7 +54,10 @@ TERM="${TERM-minix}"
 export TERM PATH
 
 # Local variables
-ARCH="`sysenv arch`"
+if [ "$1" != stop ]; then
+    read_boot_param arch || exit 1
+    ARCH=$boot_param_value
+fi
 
 # UEFI GetTime is a fallback when a PC-compatible CMOS RTC is absent.
 # Validate the shape, then let date validate calendar values. If firmware
@@ -148,7 +180,10 @@ edit()
     minix-service $opt edit $binlocation -label $service "$@"
 }
 
-set -- `sysenv bootopt` "$@"
+if [ "$1" != stop ]; then
+    read_boot_param bootopt || exit 1
+    set -- $boot_param_value "$@"
+fi
 while getopts 'saf' opt
 do
     case $opt in
@@ -203,11 +238,13 @@ start)
     # options for fsck. default is -r, which prompts the user for repairs.
     optname=fsckopts
     fsckopts=-p
-    if sysenv $optname >/dev/null
-    then       fsckopts="`sysenv $optname`"
+    read_boot_param "$optname" || exit 1
+    if [ "$boot_param_present" = yes ]; then
+        fsckopts=$boot_param_value
     fi
 
-    if [ "`sysenv debug_fkeys`" != 0 ]
+    read_boot_param debug_fkeys || exit 1
+    if [ "$boot_param_value" != 0 ]
     then
         up -n is -period 5HZ
     fi
@@ -234,7 +271,8 @@ start)
     fi
 
     # Use MFS binary only from kernel image?
-    if [ "`sysenv bin_img`" = 1 ]
+    read_boot_param bin_img || exit 1
+    if [ "$boot_param_value" = 1 ]
     then
         bin_img="-i "
     fi
@@ -248,7 +286,7 @@ start)
     fsck -x / $fflag $fsckopts
     mount -a
 
-    if [ -z "`sysenv bootramdisk`" ]
+    if [ "$bootramdisk_present" = no ]
     then
 	# Unmount and free now defunct ramdisk
 	umount /dev/imgrd > /dev/null || echo "Failed to unmount boot ramdisk"
@@ -262,7 +300,8 @@ start)
     fi
 
     # Edit settings for boot system services
-    if [ "`sysenv skip_boot_config`" != 1 ]
+    read_boot_param skip_boot_config || exit 1
+    if [ "$boot_param_value" != 1 ]
     then
 	edit rs
 	edit vm
@@ -341,7 +380,15 @@ if [ -f /usr/etc/rc ]; then
         exit "$status"
     fi
 fi
-test -f /usr/local/etc/rc && sh /usr/local/etc/rc $action
+if [ -f /usr/local/etc/rc ]; then
+    if sh /usr/local/etc/rc "$action"; then
+        :
+    else
+        status=$?
+        printf 'MINIX startup failure: /usr/local/etc/rc %s exited %s\n' "$action" "$status" >&2
+        exit "$status"
+    fi
+fi
 
 # Any messages?
 if [ "$action" = start ]

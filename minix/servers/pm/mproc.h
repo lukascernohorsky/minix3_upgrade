@@ -103,4 +103,6 @@ EXTERN struct mproc {
 #define TAINTED		0x40000 /* process is 'tainted' */
 #define EVENT_CALL	0x80000	/* waiting for process event subscriber */
 
+#define NATIVE_EXIT_PENDING 0x100000 /* native exit finalization queued */
+
 #define MP_MAGIC	0xC0FFEE0

@@ -187,3 +187,22 @@ společného ověření endpointu, směru, grantu a rozsahu. Test dokončení
 navíc vyžaduje skutečný úspěšný stat roury procesu rcorder.
 Hostitelský test VFS ověřuje obsluhu PFS stat a běžný retry/revoke,
 nikoli běh hostovaného systému.
+
+## Dokončení souběžných ukončení procesů a čtení parametrů startu
+
+Při skutečném startu může skončit jeden potomek, zatímco probíhá příprava
+jiného obrazu. PM odloží pouze poslední fázi ukončení po potvrzení VFS
+a odběratelů událostí, zachová položku procesu i po převzetí návratového
+stavu rodičem a dokončí tato ukončení před dalším čekajícím exec.
+Běžné zastavení plánovače, SYS_CLEAR, VM_EXIT a kontroly vlastnictví
+v jádře zůstávají beze změny. Hostitelský test produkčního PM ověřuje
+pořadí i nezměněné argumenty obou IPC profilů; běh hosta je samostatná
+podmínka.
+
+Startovací skript rozlišuje nepřítomný parametr (stav 2 nástroje sysenv)
+od skutečného selhání čtení. Selhání nemůže zvolit odpojování původního
+ramdisku. Běžné zastavení systému nepotřebuje parametry startu.
+Chyba existujícího lokálního startovacího skriptu se předává dál.
+Kontroly nenahrazují běžné API PM ani nevytvářejí umělý úspěch.
+Dokončení runcom, konzole a interaktivní přihlášení zůstávají podmínkami
+skutečného testu.

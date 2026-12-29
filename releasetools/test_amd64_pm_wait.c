@@ -149,6 +149,26 @@ int main(void)
     CHECK(!(same->mp_flags & ZOMBIE) && procs_in_use == 2);
     CHECK(wait_for(42, WNOHANG) == ECHILD && replies == 1);
 
-    puts("PASS: actual PM wait4 immediate/deferred selection, exit status, accounting and pending VFS bookkeeping");
+    /* The parent may collect status while the final native exit is
+     * queued behind an unrelated in-flight exec. The exact PM slot and
+     * accounting must remain intact until the ordinary exit finalizer. */
+    clear_fixture(1);
+    same = child(9, 43, 1, EXITING | ZOMBIE | PROC_STOPPED |
+        NATIVE_EXIT_PENDING);
+    same->mp_endpoint = 9;
+    same->mp_exitstatus = 3;
+    same->mp_child_utime = 5;
+    CHECK(wait_for(43, 0) == SUSPEND && replies == 1);
+    CHECK(reply_result == 43 &&
+        WEXITSTATUS(mp->mp_reply.m_pm_lc_wait4.status) == 3);
+    CHECK((same->mp_flags & (IN_USE | NATIVE_EXIT_PENDING | TOLD_PARENT)) ==
+        (IN_USE | NATIVE_EXIT_PENDING | TOLD_PARENT));
+    CHECK(!(same->mp_flags & ZOMBIE) && procs_in_use == 2 &&
+        same->mp_endpoint == 9 && same->mp_pid == 43);
+    CHECK(mp->mp_child_utime == 5);
+    CHECK(wait_for(43, WNOHANG) == ECHILD && replies == 1 &&
+        procs_in_use == 2 && mp->mp_child_utime == 5);
+
+    puts("PASS: actual PM wait4 selections, status, accounting, pending VFS and native final-exit bookkeeping");
     return 0;
 }

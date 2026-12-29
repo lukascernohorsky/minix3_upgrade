@@ -52,6 +52,7 @@ cc -std=c17 -Wall -Wextra -Werror -Iminix/servers/pm \
 "$work/exec-queue-test"
 "$work/directory-io-test"
 sh releasetools/test_rcorder_startup.sh
+sh releasetools/test_rc_boot_params.sh
 cc -std=c17 -Wall -Wextra -Werror -Ireleasetools \
     releasetools/test_amd64_runcom_diag.c -o "$work/runcom-diag-test"
 "$work/runcom-diag-test"

@@ -19,7 +19,11 @@ compile()
 }
 compile -c "$pm/exec.c" -o "$work/exec.o"
 compile -c "$pm/main.c" -o "$work/main.o"
+compile -c "$pm/forkexit.c" -o "$work/forkexit.o"
 compile -c releasetools/test_amd64_pm_exec_serial.c -o "$work/model.o"
 "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/exec.o" "$work/model.o" -o "$work/model"
 "$work/model"
-echo "PASS: actual PM native exec FIFO and unchanged request arguments (IPC$MINIX_IPC_PAYLOAD)"
+compile -c releasetools/test_amd64_pm_wait.c -o "$work/wait-model.o"
+"${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/forkexit.o" "$work/wait-model.o" -o "$work/wait-model"
+"$work/wait-model"
+echo "PASS: actual PM native exec/exit serialization, unchanged request arguments (IPC$MINIX_IPC_PAYLOAD)"

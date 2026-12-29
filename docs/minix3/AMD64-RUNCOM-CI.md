@@ -190,3 +190,22 @@ direction, grant and range verification intact. The completion gate
 also requires an actual successful pipe stat for rcorder.
 The host VFS test exercises the PFS stat wrapper and its normal
 retry/revoke path, not guest execution.
+
+## Completion of concurrent process exits and boot-parameter lookup
+
+A real runcom can finish one child while a different executable image
+is still being staged. PM defers only the final exit step after VFS and
+event subscribers complete, retains the process-table entry after the
+parent collects status, and drains completed exits before it forwards
+the next queued native exec. Normal scheduler stop, SYS_CLEAR, VM_EXIT
+and all kernel ownership checks are unchanged. The production PM host
+fixture exercises this ordering and unchanged exec arguments in both
+IPC profiles; guest completion is a separate gate.
+
+The startup script distinguishes an absent boot parameter (sysenv
+status 2) from an actual lookup failure. A failed request cannot select
+the old ramdisk unmount path. The normal stop action does not need startup
+parameters. An installed local startup hook's failure is propagated.
+These checks do not replace the ordinary PM boot-parameter API or
+synthesize success. Full runcom, console and interactive login remain
+runtime qualification milestones.

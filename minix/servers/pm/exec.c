@@ -40,6 +40,7 @@
 #define PM_NATIVE_EXEC_QUEUE_CAPACITY NR_PROCS
 #include "native_exec_queue.h"
 static struct pm_native_exec_queue native_exec_queue;
+static struct pm_native_exec_queue native_exit_queue;
 static message native_exec_waiting[NR_PROCS];
 static endpoint_t native_exec_active=NONE;
 
@@ -60,10 +61,51 @@ static int native_exec_submit(struct mproc *rmp, message *m)
     return SUSPEND;
 }
 
+/* The kernel's ordinary cleanup of a stopped process must not overlap
+ * an unfinished native image transaction. Defer only the final exit
+ * step, after VFS and event subscribers have already completed.
+ * Keep the PM slot reserved even if the parent has collected status. */
+int pm_native_exit_defer(struct mproc *rmp)
+{
+    if (native_exec_active==NONE || (rmp->mp_flags&PRIV_PROC))
+        return 0;
+    const int slot=(int)(rmp-mproc);
+    const unsigned required=IN_USE|EXITING|PROC_STOPPED;
+    if (slot<NR_BOOT_MODULES || slot>=NR_PROCS ||
+        rmp->mp_endpoint==native_exec_active ||
+        (rmp->mp_flags&required)!=required ||
+        (rmp->mp_flags&(VFS_CALL|EVENT_CALL|NATIVE_EXIT_PENDING)) ||
+        !pm_native_exec_enqueue(&native_exit_queue,rmp->mp_endpoint))
+        panic("native exit queue invariant");
+    rmp->mp_flags|=NATIVE_EXIT_PENDING;
+    return 1;
+}
+
+static void native_exit_drain(void)
+{
+    int32_t next;
+    while (pm_native_exec_dequeue(&native_exit_queue,&next)) {
+        int slot;
+        const unsigned required=IN_USE|EXITING|PROC_STOPPED|NATIVE_EXIT_PENDING;
+        if (pm_isokendpt(next,&slot)!=OK ||
+            slot<NR_BOOT_MODULES || slot>=NR_PROCS ||
+            mproc[slot].mp_endpoint!=next ||
+            (mproc[slot].mp_flags&required)!=required ||
+            (mproc[slot].mp_flags&(VFS_CALL|EVENT_CALL|PRIV_PROC)))
+            panic("native exit queue drain invariant");
+        mproc[slot].mp_flags&=~NATIVE_EXIT_PENDING;
+        exit_restart(&mproc[slot]);
+    }
+}
+
 void pm_native_exec_complete(struct mproc *rmp)
 {
     if (native_exec_active!=rmp->mp_endpoint) return;
     native_exec_active=NONE;
+    /* Finalize completed exits before starting another native exec.
+     * The kernel's existing transaction and ownership guards remain
+     * authoritative; do not retry failed sys_clear or vm_exit here. */
+    native_exit_drain();
     int32_t next;
     while (pm_native_exec_dequeue(&native_exec_queue,&next)) {
         int slot;

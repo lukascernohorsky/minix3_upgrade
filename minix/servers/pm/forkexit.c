@@ -450,6 +450,10 @@ void exit_restart(struct mproc *rmp)
  */
   int r;
 
+#if defined(__x86_64__) && defined(__LP64__)
+  if (pm_native_exit_defer(rmp)) return;
+#endif
+
   if((r = sched_stop(rmp->mp_scheduler, rmp->mp_endpoint)) != OK) {
  	/* If the scheduler refuses to give up scheduling, there is
 	 * little we can do, except report it. This may cause problems
@@ -573,7 +577,7 @@ do_wait4(void)
 			waited_for = tell_parent(rp, addr);
 
 			if (waited_for &&
-			    !(rp->mp_flags & (VFS_CALL | EVENT_CALL)))
+			    !(rp->mp_flags & (VFS_CALL | EVENT_CALL | NATIVE_EXIT_PENDING)))
 				cleanup(rp);
 			return(SUSPEND);
 		}
@@ -686,7 +690,7 @@ check_parent(
 	/* The 'try_cleanup' flag merely saves us from having to be really
 	 * careful with statement ordering in exit_proc() and exit_restart().
 	 */
-	if (try_cleanup && !(child->mp_flags & (VFS_CALL | EVENT_CALL)))
+	if (try_cleanup && !(child->mp_flags & (VFS_CALL | EVENT_CALL | NATIVE_EXIT_PENDING)))
 		cleanup(child);
   }
   else {
@@ -828,6 +832,7 @@ cleanup(
 	register struct mproc *rmp	/* tells which process is exiting */
 )
 {
+  assert(!(rmp->mp_flags & NATIVE_EXIT_PENDING));
   /* Release the process table entry and reinitialize some field. */
   rmp->mp_pid = 0;
   rmp->mp_flags = 0;
