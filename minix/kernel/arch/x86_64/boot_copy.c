@@ -18,6 +18,7 @@
 #include <minix/rs.h>
 #include <minix/callnr.h>
 #include <minix/sysinfo.h>
+#include <minix/vm.h>
 #include <minix/vfsif.h>
 #include <sys/signal.h>
 #include <sys/stat.h>
@@ -201,6 +202,48 @@ copy_msg_to_user(message *src, message *dst)
 }
 
 static vir_bytes boot_rs_priv_input;
+/* RS may fetch only the startup descriptor and strings designated by a
+ * synchronous requester. RS itself retains its UID and service checks. */
+static struct {
+    endpoint_t owner;
+    vir_bytes descriptor;
+    int captured;
+    struct rs_start start;
+} boot_rs_start;
+
+static int
+rs_label_matches(const struct rss_label *label, vir_bytes src, size_t n)
+{
+    size_t len=label->l_len;
+    if (len>=RS_MAX_LABEL_LEN) len=RS_MAX_LABEL_LEN-1;
+    return src==(vir_bytes)label->l_addr && n==len;
+}
+
+static int
+boot_rs_copy_allowed(struct proc *rs, endpoint_t source, vir_bytes src,
+    endpoint_t destination, vir_bytes dst, size_t n)
+{
+    struct proc *user=endpoint_lookup(source);
+    if (rs!=proc_addr(RS_PROC_NR) || rs!=get_cpulocal_var(proc_ptr) ||
+        !(priv(rs)->s_flags&ROOT_SYS_PROC) || !user || source!=boot_rs_start.owner ||
+        user->p_nr<NR_BOOT_MODULES || !amd64_boot_copy_ready(user) ||
+        !RTS_ISSET(user,RTS_RECEIVING) || user->p_getfrom_e!=rs->p_endpoint ||
+        (destination!=SELF && destination!=rs->p_endpoint) ||
+        !src || !n || n>AMD64_BOOTSTRAP_PAGE_SIZE) return EPERM;
+    const struct rs_start *r=&boot_rs_start.start;
+    int match=src==boot_rs_start.descriptor && n==sizeof(*r);
+    if (boot_rs_start.captured) {
+        match=(src==(vir_bytes)r->rss_cmd && n==r->rss_cmdlen) ||
+            (src==(vir_bytes)r->rss_ipc && n==r->rss_ipclen) ||
+            (src==(vir_bytes)r->rss_script && n==r->rss_scriptlen) ||
+            (src==(vir_bytes)r->rss_progname && n==r->rss_prognamelen) ||
+            rs_label_matches(&r->rss_label,src,n);
+        for (int i=0;!match && i<r->rss_nr_control && i<RS_NR_CONTROL;i++)
+            match=rs_label_matches(&r->rss_control[i],src,n);
+    }
+    if (!match) return EPERM;
+    return check_range(user,src,n,0)==OK && check_range(rs,dst,n,1)==OK ? OK : EFAULT;
+}
 /* One input object designated by the actual INIT request delivered to PM.
  * This is not a general peer-copy permission. Clear it on consumption or
  * another delivery, and retain the normal common kernel-call mask. */
@@ -589,10 +632,18 @@ deliver_boot_message(struct proc *p)
     if (!(p->p_misc_flags&MF_DELIVERMSG)) return OK;
     if (copy_msg_to_user(&p->p_delivermsg,(message *)p->p_delivermsg_vir)!=OK)
         return EFAULT;
+    const message *msg=&p->p_delivermsg;
+    if (p==proc_addr(RS_PROC_NR) &&
+        (msg->m_type==RS_UP || msg->m_type==RS_EDIT)) {
+        memset(&boot_rs_start,0,sizeof(boot_rs_start));
+        boot_rs_start.owner=msg->m_source;
+        boot_rs_start.descriptor=(vir_bytes)msg->m_rs_req.addr;
+    } else if (p->p_endpoint==boot_rs_start.owner &&
+        msg->m_source==proc_addr(RS_PROC_NR)->p_endpoint)
+        memset(&boot_rs_start,0,sizeof(boot_rs_start));
     /* A provider can only write its own public table to the precise
      * destination of a blocked MIB getsysinfo call. Both servers also
      * check the exact ABI size before copying. */
-    const message *msg=&p->p_delivermsg;
     if (msg->m_source==proc_addr(MIB_PROC_NR)->p_endpoint &&
         ((p==proc_addr(PM_PROC_NR) && msg->m_type==PM_GETSYSINFO &&
           msg->m_lsys_getsysinfo.what==SI_PROCPUB_TAB) ||
@@ -601,6 +652,12 @@ deliver_boot_message(struct proc *p)
         boot_init_mib.provider=p->p_endpoint;
         boot_init_mib.table=msg->m_lsys_getsysinfo.where;
         boot_init_mib.table_len=msg->m_lsys_getsysinfo.size;
+    }
+    if (p==proc_addr(VM_PROC_NR) && msg->m_source==proc_addr(MIB_PROC_NR)->p_endpoint &&
+        msg->m_type==VM_INFO && msg->m_lsys_vm_info.what==VMIW_USAGE) {
+        boot_init_mib.provider=p->p_endpoint;
+        boot_init_mib.table=(vir_bytes)msg->m_lsys_vm_info.ptr;
+        boot_init_mib.table_len=sizeof(struct vm_usage_info);
     }
     /* Capture only genuine IPC delivered by the common IPC path.
      * User slots are keyed by their current endpoint generation. */
@@ -834,7 +891,7 @@ deliver_boot_message(struct proc *p)
         if ((boot_init_mib.input || boot_init_mib.output || boot_init_mib.aux) &&
             p->p_delivermsg.m_source==proc_addr(MIB_PROC_NR)->p_endpoint &&
             p->p_delivermsg.m_type==PM_GETEPINFO &&
-            p->p_delivermsg.m_lsys_pm_getepinfo.endpt==proc_addr(INIT_PROC_NR)->p_endpoint &&
+            p->p_delivermsg.m_lsys_pm_getepinfo.endpt==boot_init_mib.owner &&
             !p->p_delivermsg.m_lsys_pm_getepinfo.ngroups &&
             !p->p_delivermsg.m_lsys_pm_getepinfo.groups)
             boot_init_mib.auth_pending=1;
@@ -948,15 +1005,16 @@ deliver_boot_message(struct proc *p)
         p->p_delivermsg.m_source==proc_addr(MIB_PROC_NR)->p_endpoint &&
         (p->p_delivermsg.m_type==VM_MMAP || p->p_delivermsg.m_type==VM_BRK ||
          p->p_delivermsg.m_type==VM_MUNMAP) &&
-        RTS_ISSET(proc_addr(INIT_PROC_NR),RTS_RECEIVING) &&
-        proc_addr(INIT_PROC_NR)->p_getfrom_e==proc_addr(MIB_PROC_NR)->p_endpoint) {
+        endpoint_lookup(boot_init_mib.owner) &&
+        RTS_ISSET(endpoint_lookup(boot_init_mib.owner),RTS_RECEIVING) &&
+        endpoint_lookup(boot_init_mib.owner)->p_getfrom_e==proc_addr(MIB_PROC_NR)->p_endpoint) {
         boot_init_mib.alloc_pending=1;
         MIB_TRACE(7,(unsigned)p->p_delivermsg.m_type,0,0);
     }
     if (p==proc_addr(MIB_PROC_NR)) {
         /* The ordinary MIB credential query is a nested synchronous
          * PM call, not the next sysctl request. Preserve only the exact
-         * live INIT request across its matching authenticated reply. */
+         * live caller request across its matching authenticated reply. */
         if (boot_init_mib.table_len &&
             p->p_delivermsg.m_source==boot_init_mib.provider) {
             boot_init_mib.table_len=0;
@@ -967,7 +1025,8 @@ deliver_boot_message(struct proc *p)
             MIB_TRACE(4,(unsigned)p->p_delivermsg.m_type,
                 (unsigned)p->p_delivermsg.m_pm_lsys_getepinfo.euid,
                 !!boot_init_mib.input+2*!!boot_init_mib.output);
-            if (p->p_delivermsg.m_type!=1 || p->p_delivermsg.m_pm_lsys_getepinfo.euid!=0)
+            if (p->p_delivermsg.m_type<0 || (boot_init_mib.owner==proc_addr(INIT_PROC_NR)->p_endpoint &&
+                (p->p_delivermsg.m_type!=1 || p->p_delivermsg.m_pm_lsys_getepinfo.euid!=0)))
                 memset(&boot_init_mib,0,sizeof(boot_init_mib));
         } else if (boot_init_mib.alloc_pending &&
             p->p_delivermsg.m_source==proc_addr(VM_PROC_NR)->p_endpoint) {
@@ -975,7 +1034,9 @@ deliver_boot_message(struct proc *p)
              * The reply is not a new caller request. */
             boot_init_mib.alloc_pending=0;
             MIB_TRACE(8,(unsigned)p->p_delivermsg.m_type,0,0);
-        } else boot_init_mib_begin(&p->p_delivermsg);
+        } else {
+            boot_init_mib_begin(&p->p_delivermsg);
+        }
     }
     else if (p->p_endpoint==boot_init_mib.owner &&
         p->p_delivermsg.m_source==proc_addr(MIB_PROC_NR)->p_endpoint)
@@ -1134,6 +1195,11 @@ static int
 boot_rs_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
+    case SYS_VIRCOPY:
+        if (m->m_lsys_krn_sys_copy.flags) return EPERM;
+        return boot_rs_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
+            m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
+            m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
     case SYS_GETINFO:
         switch (m->m_lsys_krn_sys_getinfo.request) {
         case GET_WHOAMI: return OK;
@@ -1443,7 +1509,7 @@ boot_table_allowed(struct proc *p, endpoint_t source, vir_bytes src,
     endpoint_t destination, vir_bytes dst, size_t n)
 {
     struct proc *mib=proc_addr(MIB_PROC_NR);
-    if ((p!=proc_addr(PM_PROC_NR) && p!=proc_addr(VFS_PROC_NR)) ||
+    if ((p!=proc_addr(PM_PROC_NR) && p!=proc_addr(VFS_PROC_NR) && p!=proc_addr(VM_PROC_NR)) ||
         p!=get_cpulocal_var(proc_ptr) || boot_init_mib.provider!=p->p_endpoint ||
         (source!=SELF && source!=p->p_endpoint) || destination!=mib->p_endpoint ||
         !RTS_ISSET(mib,RTS_RECEIVING) || mib->p_getfrom_e!=p->p_endpoint ||
@@ -1723,7 +1789,7 @@ boot_service_request_allowed(struct proc *p, const message *m)
     case SYS_SAFECOPYFROM: case SYS_SAFECOPYTO:
         return preflight_grant(p,m);
     case SYS_VIRCOPY:
-        if ((p==proc_addr(PM_PROC_NR) || p==proc_addr(VFS_PROC_NR)) &&
+        if ((p==proc_addr(PM_PROC_NR) || p==proc_addr(VFS_PROC_NR) || p==proc_addr(VM_PROC_NR)) &&
             !m->m_lsys_krn_sys_copy.flags &&
             m->m_lsys_krn_sys_copy.dst_endpt==proc_addr(MIB_PROC_NR)->p_endpoint)
             return boot_table_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
@@ -2227,7 +2293,20 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
             boot_user_io[grant_io_target->p_nr].tty_op=0;
         return OK;
     }
-    if ((caller==proc_addr(PM_PROC_NR) || caller==proc_addr(VFS_PROC_NR)) &&
+    if (caller==proc_addr(RS_PROC_NR)) {
+        int r=boot_rs_copy_allowed(caller,src->proc_nr_e,src->offset,
+            dst->proc_nr_e,dst->offset,n);
+        if (r!=OK) return r;
+        r=copy_vm(endpoint_lookup(src->proc_nr_e),src->offset,page,n,0);
+        if (r!=OK) return r;
+        r=copy_vm(caller,dst->offset,page,n,1);
+        if (r==OK && !boot_rs_start.captured) {
+            memcpy(&boot_rs_start.start,page,sizeof(boot_rs_start.start));
+            boot_rs_start.captured=1;
+        }
+        return r;
+    }
+    if ((caller==proc_addr(PM_PROC_NR) || caller==proc_addr(VFS_PROC_NR) || caller==proc_addr(VM_PROC_NR)) &&
         dst->proc_nr_e==proc_addr(MIB_PROC_NR)->p_endpoint) {
         int r=boot_table_allowed(caller,src->proc_nr_e,src->offset,
             dst->proc_nr_e,dst->offset,n);

@@ -1387,6 +1387,7 @@ amd64_test_real_rs_result(struct proc *p, const message *request,
         break;
     }
     case SYS_SETALARM:
+    case SYS_VIRCOPY:
     case SYS_SAFECOPYFROM: case SYS_SAFECOPYTO:
         break;
 #endif
