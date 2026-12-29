@@ -563,6 +563,7 @@ amd64_test_real_init_error(struct proc *p, const char *kind, int op, int status)
  * Log operation and return status only, not paths, buffers or addresses. */
 static struct runcom_diag_state runcom_fs_diagnostics;
 static struct runcom_fs_pending runcom_fs_calls[NR_PROCS];
+static int runcom_getdents_ok;
 static void
 runcom_fs_observe(struct proc *p,const message *m)
 {
@@ -580,9 +581,14 @@ runcom_fs_observe(struct proc *p,const message *m)
     } else if (m->m_source==VFS_PROC_NR &&
         p->p_nr>=NR_BOOT_MODULES && p->p_nr<NR_PROCS) {
         int32_t op;
-        if (runcom_fs_replied(&runcom_fs_calls[p->p_nr],p->p_endpoint,&op))
+        if (runcom_fs_replied(&runcom_fs_calls[p->p_nr],p->p_endpoint,&op)) {
             runcom_diag_report_state(&runcom_fs_diagnostics,p->p_endpoint,
                 "runcom ordinary VFS reply",op,m->m_type);
+            if (op==VFS_GETDENTS && m->m_type>0 && !runcom_getdents_ok) {
+                runcom_getdents_ok=1;
+                direct_print("NATIVE: REAL RUNCOM GETDENTS REPLY OK\n");
+            }
+        }
     }
 }
 static void

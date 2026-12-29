@@ -450,6 +450,7 @@ if [ "$#" -ge 2 ]; then
                                                                 grep -Fxq "NATIVE: REAL RUNCOM REPEATED CHILD EXEC CPL3 OK" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL DYNAMIC ROOT RESERVATION REUSED" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RUNCOM PS CPL3 KERNEL GATE" "$out/seen"
+                                                                grep -Fxq "NATIVE: REAL RUNCOM GETDENTS REPLY OK" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RUNCOM RCORDER CPL3 KERNEL GATE" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RUNCOM PRINTROOT CPL3 KERNEL GATE" "$out/seen"
                                                             fi

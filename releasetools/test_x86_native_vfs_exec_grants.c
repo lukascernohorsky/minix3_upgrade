@@ -1,4 +1,4 @@
-/* Host fixture of actual production req_readwrite and req_stat.
+/* Host fixture of actual production req_readwrite, req_stat and req_getdents.
  * The mocked FS transport does not perform native kernel grant checks;
  * it verifies that the wrappers choose the correct grant and retry policy. */
 #include "fs.h"
@@ -14,6 +14,9 @@ static endpoint_t owner_seen;
 static vir_bytes addr_seen;
 static size_t bytes_seen;
 static int req_seen;
+struct fproc *fp;
+struct worker_thread *self;
+message m_in={.m_source=INIT_PROC_NR};
 struct vmnt *find_vmnt(endpoint_t fs_e)
 {
     if (fs_e!=MFS_PROC_NR) __builtin_trap();
@@ -54,6 +57,12 @@ int fs_sendrec(endpoint_t fs_e, message *m)
     if (req_seen==REQ_STAT) {
         if (m->m_vfs_fs_stat.grant!=17 || m->m_vfs_fs_stat.inode!=10)
             __builtin_trap();
+    } else if (req_seen==REQ_GETDENTS) {
+        if (m->m_vfs_fs_getdents.grant!=17 || m->m_vfs_fs_getdents.inode!=10 ||
+            m->m_vfs_fs_getdents.mem_size!=bytes_seen) __builtin_trap();
+        off_t pos=m->m_vfs_fs_getdents.seek_pos;
+        m->m_fs_vfs_getdents.seek_pos=pos+64;
+        m->m_fs_vfs_getdents.nbytes=32;
     } else {
         if ((req_seen!=REQ_READ && req_seen!=REQ_WRITE) ||
             m->m_vfs_fs_readwrite.grant!=17 || m->m_vfs_fs_readwrite.inode!=10)
@@ -66,6 +75,8 @@ int fs_sendrec(endpoint_t fs_e, message *m)
     return OK;
 }
 void panic(const char *msg, ...) { (void)msg; __builtin_trap(); }
+void __assert13(const char *file, int line, const char *function, const char *expr)
+{ (void)file; (void)line; (void)function; (void)expr; __builtin_trap(); }
 int main(void)
 {
     mountpoint.m_fs_flags=RES_64BIT;
@@ -90,5 +101,19 @@ int main(void)
     mountpoint.m_fs_flags=0;
     CHECK(req_readwrite(MFS_PROC_NR,10,(off_t)INT_MAX+1,READING,VFS_PROC_NR,buffer,1,&pos,&bytes)==EINVAL);
     CHECK(direct==3 && magic==3 && revoke_count==6);
+    CHECK(req_getdents(MFS_PROC_NR,10,(off_t)INT_MAX+1,buffer,4096,&pos,0)==EINVAL);
+    CHECK(direct==3 && magic==3 && send_count==6 && revoke_count==6);
+    mountpoint.m_fs_flags=RES_64BIT;
+    CHECK(req_getdents(MFS_PROC_NR,10,0,buffer,4096,&pos,0)==32);
+    CHECK(direct==3 && magic==4 && send_count==7 && revoke_count==7 &&
+        owner_seen==INIT_PROC_NR && flags_seen==(CPF_WRITE|CPF_TRY) &&
+        bytes_seen==4096 && pos==64 && req_seen==REQ_GETDENTS);
+    CHECK(req_getdents(MFS_PROC_NR,10,64,buffer,4096,&pos,1)==32);
+    CHECK(direct==4 && magic==4 && send_count==8 && revoke_count==8 &&
+        owner_seen==VFS_PROC_NR && flags_seen==CPF_WRITE && pos==128);
+    fail_once=1;
+    CHECK(req_getdents(MFS_PROC_NR,10,128,buffer,4096,&pos,0)==32);
+    CHECK(direct==4 && magic==6 && send_count==10 && revoke_count==10 &&
+        handling==2 && owner_seen==INIT_PROC_NR && flags_seen==CPF_WRITE && pos==192);
     return 0;
 }

@@ -148,3 +148,16 @@ requests and matching replies by full endpoint. No filesystem paths,
 addresses or data are recorded; unrelated requests and endpoint reuse
 cannot match an earlier request. Sampling has its own bounded table and
 does not affect permissions, transfers or completion gates.
+
+
+## Ordinary directory enumeration
+
+The native directory-read operation is tracked as its own VFS/MFS
+transaction, with the original caller's exact buffer and length.
+Its record transfers use the common grant verifier and the existing
+endpoint, waiting-caller, direction, grant and range checks. It does
+not admit unrelated operations or modify the kernel permissions.
+The completion test additionally requires a successful actual
+GETDENTS reply; the previous real rcorder/printroot/INIT gates remain.
+An unsupported 32-bit file-system offset is rejected before VFS
+allocates the directory grant, preserving normal cleanup.

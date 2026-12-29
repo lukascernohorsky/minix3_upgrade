@@ -304,6 +304,11 @@ static int req_getdents_actual(
   vmp = find_vmnt(fs_e);
   assert(vmp != NULL);
 
+  if (!(vmp->m_fs_flags & RES_64BIT) && (pos > INT_MAX)) {
+	/* Reject an unsupported directory position before owning a grant. */
+	return EINVAL;
+  }
+
   if (direct) {
 	grant_id = cpf_grant_direct(fs_e, buf, size, CPF_WRITE);
   } else {
@@ -320,11 +325,6 @@ static int req_getdents_actual(
   m.m_vfs_fs_getdents.grant = grant_id;
   m.m_vfs_fs_getdents.mem_size = size;
   m.m_vfs_fs_getdents.seek_pos = pos;
-  if (!(vmp->m_fs_flags & RES_64BIT) && (pos > INT_MAX)) {
-	/* FS does not support 64-bit off_t and 32 bits is not enough */
-	return EINVAL;
-  }
-
   r = fs_sendrec(fs_e, &m);
 
   if (cpf_revoke(grant_id) == GRANT_FAULTED) return(ERESTART);

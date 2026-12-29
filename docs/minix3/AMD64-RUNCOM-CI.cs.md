@@ -149,3 +149,15 @@ podle úplného endpointu. Nevypisuje cesty, adresy ani data; nesouvisející
 požadavek či opětovné použití slotu nelze přiřadit staršímu požadavku.
 Vzorkování má vlastní omezenou tabulku a nemění oprávnění, datové
 přenosy ani podmínky dokončení startu.
+
+
+## Běžné čtení adresářů
+
+Nativní čtení adresáře má vlastní transakci VFS/MFS, svázanou
+s přesným bufferem a délkou původního volání. Přenos záznamů
+nadále ověřuje společný grantový mechanismus a stávající kontroly
+endpointu, čekajícího procesu, směru, grantu a rozsahu. Nezpřístupňuje
+nesouvisející operace ani nemění oprávnění kernelu. Test dokončení
+navíc vyžaduje skutečnou kladnou odpověď GETDENTS; původní kontroly
+rcorder, printroot a INIT zůstávají. Nepodporovaný 32bitový offset FS
+se odmítne ještě před alokací grantu ve VFS.

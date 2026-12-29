@@ -2,6 +2,7 @@
  * admission until the bootstrap dispatcher is retired. No demand paging. */
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
+#include "native_directory_io.h"
 #include "native_cpu_tables.h"
 #include "native_user_return.h"
 #include "kernel/clock.h"
@@ -595,7 +596,8 @@ deliver_boot_message(struct proc *p)
                 }
             }
             if ((p->p_delivermsg.m_type==VFS_READ ||
-                p->p_delivermsg.m_type==VFS_WRITE) && !req->cum_io &&
+                p->p_delivermsg.m_type==VFS_WRITE ||
+                p->p_delivermsg.m_type==VFS_GETDENTS) && !req->cum_io &&
                 RTS_ISSET(user,RTS_RECEIVING) && user->p_getfrom_e==p->p_endpoint &&
                 req->buf && req->buf<kinfo.user_end && req->len &&
                 req->len<=kinfo.user_end-req->buf) {
@@ -702,6 +704,16 @@ deliver_boot_message(struct proc *p)
                     m->m_vfs_fs_rdlink.mem_size;
                 boot_mfs_read.op=op;
                 boot_mfs_read.active=GRANT_VALID(boot_mfs_read.id);
+            } else if (op==REQ_GETDENTS &&
+                GRANT_VALID(m->m_vfs_fs_getdents.grant) &&
+                m->m_vfs_fs_getdents.mem_size>0) {
+                /* A normal directory listing uses its own delivered MFS
+                 * request and the corresponding blocked VFS caller.
+                 * The common grant verifier remains authoritative. */
+                boot_mfs_read.op=REQ_GETDENTS;
+                boot_mfs_read.id=m->m_vfs_fs_getdents.grant;
+                boot_mfs_read.length=m->m_vfs_fs_getdents.mem_size;
+                boot_mfs_read.active=1;
             }
         }
     }
@@ -1161,7 +1173,14 @@ preflight_grant(struct proc *p, const message *m)
         size_t len=entry.cp_u.cp_magic.cp_len;
         vir_bytes offset=m->m_lsys_kern_safecopy.offset;
         int op=boot_user_io[target->p_nr].op;
-        if (p==proc_addr(MFS_PROC_NR) && boot_mfs_read.op!=REQ_READ) {
+        if (p==proc_addr(MFS_PROC_NR) && boot_mfs_read.op==REQ_GETDENTS) {
+            /* Directory data may be returned in several consecutive
+             * records, but the grant must describe precisely the
+             * original directory syscall's buffer and length. */
+            if (op!=VFS_GETDENTS ||
+                !amd64_directory_io_range(base,length,start,len,offset,bytes))
+                return EPERM;
+        } else if (p==proc_addr(MFS_PROC_NR) && boot_mfs_read.op!=REQ_READ) {
             if (start!=base || (boot_mfs_read.op==REQ_STAT ?
                 (op!=VFS_STAT && op!=VFS_LSTAT && op!=VFS_FSTAT) :
                 (boot_mfs_read.op!=REQ_RDLINK || op!=VFS_READLINK))) return EPERM;
