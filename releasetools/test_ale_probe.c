@@ -20,6 +20,8 @@ struct fake {
     int link_latch_low, link_changes, link_flaps;
     int media_changes, control_changes, autoneg_restarts, caps_change;
     int bad_reset, bad_mdio, bad_vpd;
+    uint32_t dropped_write, inaccessible_read, reenable_reg, reenable_mask;
+    unsigned int idle_reads;
 };
 
 static uint32_t read32(void *cookie, uint32_t off)
@@ -28,6 +30,13 @@ static uint32_t read32(void *cookie, uint32_t off)
     uint32_t *p = &f->registers[off/4];
     unsigned int reg;
     assert(off % 4 == 0 && off < ALE_MMIO_MIN);
+    if (off == f->inaccessible_read)
+        return UINT32_MAX;
+    if (off == ALE_IDLE_STATUS) {
+        ++f->idle_reads;
+        if (f->reenable_mask)
+            f->registers[f->reenable_reg / 4] |= f->reenable_mask;
+    }
     if (off == ALE_MASTER_CFG && *p != UINT32_MAX && (*p & MASTER_RESET)) {
         ++f->master_polls;
         if (!f->bad_reset)
@@ -101,7 +110,8 @@ static void write32(void *cookie, uint32_t off, uint32_t value)
     if (off == ALE_DMA_CFG)
         assert(!(value & (DMA_CFG_TXCMB_ENB | DMA_CFG_RXCMB_ENB)));
     if (off == ALE_MDIO) ++f->mdio_calls;
-    f->registers[off / 4] = value;
+    if (off != f->dropped_write)
+        f->registers[off / 4] = value;
 }
 
 static void write16(void *cookie, uint32_t off, uint16_t value)
@@ -123,6 +133,7 @@ static struct ale_io init(struct fake *f)
 {
     struct ale_io io = { f, read32, write32, write16, delay };
     memset(f, 0, sizeof(*f));
+    f->dropped_write = f->inaccessible_read = UINT32_MAX;
     f->phyid1 = 0x004d;
     f->phyid2 = 0xd072;
     f->bmcr = ALE_BMCR_AUTOEN;
@@ -620,6 +631,56 @@ static void test_phy_caps(void)
     assert(!info.phy_caps_valid && !info.phy_ext_sampled);
 }
 
+/* Confirm that a dropped disable write or a reappearing enable cannot
+ * be hidden by a zero idle register. Exercise actual probe entry too. */
+static void test_quiesce_readback(void)
+{
+    static const struct { uint32_t reg, mask; } fields[] = {
+        { ALE_INTR_MASK, 1 }, { ALE_TXQ_CFG, TXQ_CFG_ENB },
+        { ALE_RXQ_CFG, RXQ_CFG_ENB }, { ALE_DMA_CFG, DMA_CFG_TXCMB_ENB },
+        { ALE_DMA_CFG, DMA_CFG_RXCMB_ENB }, { ALE_MAC_CFG, MAC_CFG_TX_ENB },
+        { ALE_MAC_CFG, MAC_CFG_RX_ENB }
+    };
+    struct fake f;
+    struct ale_io io;
+    struct ale_info info, untouched;
+    unsigned int i;
+
+    memset(&untouched, 0xab, sizeof(untouched));
+    for (i = 0; i < sizeof(fields) / sizeof(fields[0]); ++i) {
+        io = init(&f);
+        f.registers[fields[i].reg / 4] |= fields[i].mask;
+        f.dropped_write = fields[i].reg;
+        info = untouched;
+        assert(ale_probe_hw(&io, 0xb0, 0, &info) == EIO);
+        assert(!f.mdio_calls && !f.master_polls);
+        assert(!memcmp(&info, &untouched, sizeof(info)));
+        assert(f.registers[ALE_IDLE_STATUS / 4] == 0);
+        assert(f.registers[fields[i].reg / 4] & fields[i].mask);
+
+        io = init(&f);
+        f.inaccessible_read = fields[i].reg;
+        assert(ale_quiesce(&io) == EIO);
+        assert(!f.mdio_calls);
+
+        io = init(&f);
+        f.reenable_reg = fields[i].reg;
+        f.reenable_mask = fields[i].mask;
+        assert(ale_quiesce(&io) == EIO);
+        assert(f.idle_reads == 1);
+    }
+    io = init(&f);
+    f.registers[ALE_MAC_CFG / 4] |= 0x100;
+    assert(ale_quiesce(&io) == 0);
+    assert(f.registers[ALE_MAC_CFG / 4] == 0x100);
+    assert(ale_quiesce(NULL) == EINVAL);
+    io.read32 = NULL;
+    assert(ale_quiesce(&io) == EINVAL);
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == EINVAL);
+    io = init(&f);
+    assert(ale_probe_hw(&io, 0xb0, 0, NULL) == EINVAL && !f.writes);
+}
+
 int main(void)
 {
     struct fake f;
@@ -753,6 +814,7 @@ int main(void)
     f.registers[ALE_IDLE_STATUS/4] = 1;
     assert(ale_probe_hw(&io, 0xb0, 1, &info) == ETIMEDOUT);
     assert(f.mdio_calls == 0 && f.master_polls == 0);
+    test_quiesce_readback();
     test_queue_plan();
     test_tx_packets();
     test_tx_prefix();

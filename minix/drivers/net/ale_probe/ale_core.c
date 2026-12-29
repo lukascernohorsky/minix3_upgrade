@@ -125,32 +125,66 @@ clear_bits(const struct ale_io *io, uint32_t off, uint32_t mask)
     return 0;
 }
 
+/* Read back the same enable fields we clear. A zero idle indication
+ * alone does not establish that the engine is disabled, and posted PCIe
+ * writes may not have reached a responsive device. */
+static const struct {
+    uint32_t reg, mask;
+} stop_fields[] = {
+    { ALE_TXQ_CFG, TXQ_CFG_ENB },
+    { ALE_RXQ_CFG, RXQ_CFG_ENB },
+    { ALE_DMA_CFG, DMA_CFG_TXCMB_ENB | DMA_CFG_RXCMB_ENB },
+    { ALE_MAC_CFG, MAC_CFG_TX_ENB | MAC_CFG_RX_ENB }
+};
+
+static int
+verify_stopped(const struct ale_io *io)
+{
+    uint32_t value;
+    unsigned int i;
+    int error = 0;
+
+    /* Read also flushes the preceding posted MMIO writes on PCIe. */
+    if (R(ALE_INTR_MASK) != 0)
+        error = EIO;
+    for (i = 0; i < sizeof(stop_fields) / sizeof(stop_fields[0]); ++i) {
+        value = R(stop_fields[i].reg);
+        if (value == UINT32_MAX || (value & stop_fields[i].mask))
+            error = EIO;
+    }
+    return error;
+}
+
 int
 ale_quiesce(const struct ale_io *io)
 {
     int error = 0;
-    uint32_t value = R(ALE_MASTER_CFG);
+    unsigned int i;
 
-    if (value == UINT32_MAX)
+    if (io == NULL || io->read32 == NULL || io->write32 == NULL ||
+        io->delay == NULL)
+        return EINVAL;
+    if (R(ALE_MASTER_CFG) == UINT32_MAX)
         return EIO;
 
     W(ALE_INTR_MASK, 0);
     W(ALE_INTR_STATUS, UINT32_MAX);
-    if (clear_bits(io, ALE_TXQ_CFG, TXQ_CFG_ENB)) error = EIO;
-    if (clear_bits(io, ALE_RXQ_CFG, RXQ_CFG_ENB)) error = EIO;
-    if (clear_bits(io, ALE_DMA_CFG, DMA_CFG_TXCMB_ENB | DMA_CFG_RXCMB_ENB))
-        error = EIO;
-    if (clear_bits(io, ALE_MAC_CFG, MAC_CFG_TX_ENB | MAC_CFG_RX_ENB))
-        error = EIO;
+    for (i = 0; i < sizeof(stop_fields) / sizeof(stop_fields[0]); ++i) {
+        if (clear_bits(io, stop_fields[i].reg, stop_fields[i].mask))
+            error = EIO;
+    }
     W(ALE_INTR_STATUS, UINT32_MAX);
 
-    /* A read also flushes the preceding posted MMIO writes on PCIe. */
-    if (R(ALE_INTR_MASK) != 0)
-        return EIO;
+    if (verify_stopped(io) != 0)
+        error = EIO;
     if (error)
         return error;
-    return poll_clear(io, ALE_IDLE_STATUS, UINT32_MAX, ALE_IDLE_POLLS,
+    error = poll_clear(io, ALE_IDLE_STATUS, UINT32_MAX, ALE_IDLE_POLLS,
         10, NULL);
+    if (error)
+        return error;
+    /* Do not report success if an engine reappears during the idle poll. */
+    return verify_stopped(io);
 }
 
 static int
@@ -530,6 +564,9 @@ ale_probe_hw(const struct ale_io *io, unsigned int revision, int has_vpd,
     uint32_t v;
     int error;
 
+    if (io == NULL || io->read32 == NULL || io->write32 == NULL ||
+        io->write16 == NULL || io->delay == NULL || info == NULL)
+        return EINVAL;
     /* Avoid any writes to a missing/uninitialized controller. */
     v = R(ALE_MASTER_CFG);
     if (v == UINT32_MAX || R(ALE_SRAM_RX_FIFO_LEN) == UINT32_MAX ||

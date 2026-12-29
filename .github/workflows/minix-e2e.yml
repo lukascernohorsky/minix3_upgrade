@@ -174,7 +174,7 @@ jobs:
           sh releasetools/test_verify_minix_installed_sata.sh
           sh releasetools/test_freebsd_release_check.sh
           sh releasetools/test_host_toolchain_sources.sh
-          ALE_UBSAN=1 sh releasetools/test_ale_probe.sh
+          ALE_UBSAN=1 ALE_TARGET_COMPILE=1 sh releasetools/test_ale_probe.sh
           sh releasetools/test_nvme_identity.sh
           NVME_IDENTITY_UBSAN=1 sh releasetools/test_nvme_identity.sh
           sh releasetools/test_trace_format.sh

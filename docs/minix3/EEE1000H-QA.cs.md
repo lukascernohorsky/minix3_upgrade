@@ -117,6 +117,13 @@ Příkaz `sh releasetools/test_acpi_pci_prt.sh` (volitelně s
 `ACPI_PRT_SANITIZE=1`) ověří hostitelské testy a skutečné objekty i386,
 nikoli fyzickou tabulku ACPI, zapojení IRQ, Ethernet ani SATA na Eee.
 
+Kandidát ALE L1E obsahuje neaktivní evidenci TX/RX deskriptorů a dokončení,
+rozvržení DMA a správu vlastnictví paměti s testovacími callbacky. Příkaz
+`ALE_UBSAN=1 ALE_TARGET_COMPILE=1 sh releasetools/test_ale_probe.sh` ověří
+funkční testy a skutečné objekty ELF32 UP/SMP a částečné linkování ovladače.
+Neaktivuje DMA ani neprokazuje přenos paketů, vlastnictví fyzického zařízení
+nebo funkčnost na Eee PC.
+
 Volitelná offline kontrola: `sh releasetools/verify_minix_artifact.sh /cesta/minix_x86_usb_bios.img /cesta/SHA256SUMS.raw`. Přijímá běžné raw soubory, nikoli zařízení.
 
 Offline souhrn stavů USB2 hubu rozlišuje nedostupná pozorování od pozorovaného

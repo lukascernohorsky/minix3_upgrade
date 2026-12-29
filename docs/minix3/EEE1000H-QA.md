@@ -121,6 +121,13 @@ Run `sh releasetools/test_acpi_pci_prt.sh` (optionally with
 These tests do not establish the Eee's physical ACPI table, IRQ wiring,
 Ethernet or SATA operation.
 
+The staged ALE L1E candidate includes inactive TX/RX descriptor and
+completion bookkeeping, DMA layout and backing ownership via host callback
+fixtures. Run `ALE_UBSAN=1 ALE_TARGET_COMPILE=1 sh releasetools/test_ale_probe.sh`
+for functional fixtures and actual ELF32 UP/SMP driver object/partial-link
+checks. These do not activate DMA or establish packet transfer, physical
+device ownership, or Eee PC hardware qualification.
+
 Optional offline checksum tool: `sh releasetools/verify_minix_artifact.sh /path/to/minix_x86_usb_bios.img /path/to/SHA256SUMS.raw`. It accepts regular raw files, never a device.
 
 The offline USB2 hub-status inventory distinguishes unavailable observations
