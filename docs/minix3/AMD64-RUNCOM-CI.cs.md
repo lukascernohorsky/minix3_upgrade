@@ -161,3 +161,17 @@ nesouvisející operace ani nemění oprávnění kernelu. Test dokončení
 navíc vyžaduje skutečnou kladnou odpověď GETDENTS; původní kontroly
 rcorder, printroot a INIT zůstávají. Nepodporovaný 32bitový offset FS
 se odmítne ještě před alokací grantu ve VFS.
+
+## Serializace nativních požadavků exec
+
+Nativní příprava obrazu ve VM nyní tvoří jednu transakci. Nezávislí
+potomci shellu mohou žádat o exec souběžně. PM uchovává běžné AMD64
+požadavky v omezené FIFO frontě, dokud předchozí transakce VFS/VM/PM
+neskončí. Čekající proces zachovává běžné odložení signálů při čekání
+na VFS. Boot pozorování ukládá čekající požadavky podle úplného endpointu,
+takže jiný požadavek nemůže přepsat aktivní transakci. Nečinnou transakci
+zahájí pouze přesně odpovídající předání z PM. Chyba a skutečné dokončení
+SYS_EXEC uvolní aktivní stav. Ověření grantů, kopírování, endpointů,
+oprávnění procesů ani přijetí obrazu se nemění. Hostitelská regrese
+provádí skutečný kód PM s modelovým transportem VFS a ověřuje pořadí,
+zachování argumentů, čekání a původní odpovědi. i386 dál předává přímo.

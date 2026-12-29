@@ -47,6 +47,9 @@ sh releasetools/test_amd64_ps_live.sh "$sdk"
 sh releasetools/test_amd64_printroot.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_directory_io.c -o "$work/directory-io-test"
+cc -std=c17 -Wall -Wextra -Werror -Iminix/servers/pm \
+    releasetools/test_amd64_exec_queue.c -o "$work/exec-queue-test"
+"$work/exec-queue-test"
 "$work/directory-io-test"
 sh releasetools/test_rcorder_startup.sh
 cc -std=c17 -Wall -Wextra -Werror -Ireleasetools \
@@ -57,6 +60,7 @@ cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
 "$work/root-pool-test"
 sh releasetools/test_amd64_kernel_bmake.sh "$nb" "$sdk"
 sh releasetools/test_x86_native_vfs_exec_grants.sh "$sdk"
+sh releasetools/test_amd64_pm_exec_serial.sh "$sdk"
 X86_INIT_HOST_TOOLS_EXPORT_DIR="$work/tools" sh releasetools/test_x86_native_terminal_generators.sh "$nb" "$sdk"
 private=$(mktemp -d "$work/private.XXXXXXXX")
 trap 'rm -rf "$private"' EXIT

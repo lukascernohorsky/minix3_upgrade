@@ -23,6 +23,7 @@
 #include <minix/endpoint.h>
 #include <minix/com.h>
 #include <minix/vm.h>
+#include <minix/boot_proc_count.h>
 #include <signal.h>
 #include <libexec.h>
 #include <sys/ptrace.h>
@@ -30,6 +31,59 @@
 
 #define ESCRIPT	(-2000)	/* Returned by read_header for a #! script. */
 #define PTRSIZE	sizeof(char *) /* Size of pointers in argv[] and envp[]. */
+
+#if defined(__x86_64__) && defined(__LP64__)
+/* The native VM currently stages and commits one image at a time.
+ * Queue ordinary exec requests in PM rather than interleave the
+ * VFS/VM/PM transaction. VFS_CALL on a queued process retains normal
+ * signal deferral; it is cleared only immediately before forwarding. */
+#define PM_NATIVE_EXEC_QUEUE_CAPACITY NR_PROCS
+#include "native_exec_queue.h"
+static struct pm_native_exec_queue native_exec_queue;
+static message native_exec_waiting[NR_PROCS];
+static endpoint_t native_exec_active=NONE;
+
+static int native_exec_submit(struct mproc *rmp, message *m)
+{
+    if (native_exec_active==NONE) {
+        native_exec_active=rmp->mp_endpoint;
+        tell_vfs(rmp,m);
+        return SUSPEND;
+    }
+    const int slot=(int)(rmp-mproc);
+    if (slot<NR_BOOT_MODULES || slot>=NR_PROCS ||
+        (rmp->mp_flags&(VFS_CALL|EVENT_CALL)) ||
+        !pm_native_exec_enqueue(&native_exec_queue,rmp->mp_endpoint))
+        return EBUSY;
+    native_exec_waiting[slot]=*m;
+    rmp->mp_flags|=VFS_CALL;
+    return SUSPEND;
+}
+
+void pm_native_exec_complete(struct mproc *rmp)
+{
+    if (native_exec_active!=rmp->mp_endpoint) return;
+    native_exec_active=NONE;
+    int32_t next;
+    while (pm_native_exec_dequeue(&native_exec_queue,&next)) {
+        int slot;
+        if (pm_isokendpt(next,&slot)!=OK) continue;
+        if (slot<NR_BOOT_MODULES || slot>=NR_PROCS ||
+            mproc[slot].mp_endpoint!=next ||
+            native_exec_waiting[slot].VFS_PM_ENDPT!=next ||
+            native_exec_waiting[slot].m_type!=VFS_PM_EXEC ||
+            !(mproc[slot].mp_flags&VFS_CALL) ||
+            (mproc[slot].mp_flags&(EVENT_CALL|EXITING)))
+            panic("native exec queue invariant");
+        message m=native_exec_waiting[slot];
+        memset(&native_exec_waiting[slot],0,sizeof(m));
+        mproc[slot].mp_flags&=~VFS_CALL;
+        native_exec_active=next;
+        tell_vfs(&mproc[slot],&m);
+        break;
+    }
+}
+#endif
 
 /*===========================================================================*
  *				do_exec					     *
@@ -49,6 +103,10 @@ do_exec(void)
 	m.VFS_PM_FRAME_LEN = m_in.m_lc_pm_exec.framelen;
 	m.VFS_PM_PS_STR = m_in.m_lc_pm_exec.ps_str;
 
+#if defined(__x86_64__) && defined(__LP64__)
+	if (_ENDPOINT_P(mp->mp_endpoint)>=NR_BOOT_MODULES)
+		return native_exec_submit(mp,&m);
+#endif
 	tell_vfs(mp, &m);
 
 	/* Do not reply */

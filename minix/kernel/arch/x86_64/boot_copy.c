@@ -203,13 +203,25 @@ static vir_bytes boot_pm_sigaction_input, boot_pm_sigaction_output;
 static endpoint_t boot_pm_sigaction_owner=NONE;
 /* One bounded process-name read in the admitted ordinary PM SYS_EXEC. */
 static vir_bytes boot_pm_exec_name;
-static struct {
+struct boot_exec_scope {
     endpoint_t owner;
     vir_bytes path, frame, ps;
     size_t path_len, frame_len;
     int forwarded, vm_staging, pm_pending, pm_approved;
     vir_bytes pm_args;
-} boot_exec={.owner=NONE};
+};
+static struct boot_exec_scope boot_exec={.owner=NONE};
+/* Pending metadata is only a request snapshot. It authorizes no copy
+ * until the corresponding exact PM forwarding is delivered while the
+ * serialized native transaction is idle. */
+static struct boot_exec_scope boot_exec_waiting[NR_PROCS];
+
+static void boot_exec_clear(void)
+{
+    memset(&boot_exec,0,sizeof(boot_exec));
+    boot_exec.owner=NONE;
+    amd64_boot_exec_reset();
+}
 /* The first normal fork is serialized across actual PM and VM IPC.
  * Only its parent may supply a page for the VM local clone buffer. */
 static endpoint_t boot_vm_fork_parent=NONE;
@@ -759,20 +771,21 @@ deliver_boot_message(struct proc *p)
             }
             if (requestor->p_nr>=NR_BOOT_MODULES && p->p_delivermsg.m_type==PM_EXEC) {
                 const message *m=&p->p_delivermsg;
-                memset(&boot_exec,0,sizeof(boot_exec));
-                boot_exec.owner=NONE;
+                struct boot_exec_scope *wait=&boot_exec_waiting[requestor->p_nr];
+                memset(wait,0,sizeof(*wait));
+                wait->owner=NONE;
                 if (m->m_lc_pm_exec.namelen>0 &&
                     m->m_lc_pm_exec.namelen<=PATH_MAX &&
                     m->m_lc_pm_exec.framelen>0 &&
                     m->m_lc_pm_exec.framelen<=MINIX_NATIVE_EXEC_STACK_MAX &&
                     check_range(requestor,m->m_lc_pm_exec.name,m->m_lc_pm_exec.namelen,0)==OK &&
                     check_range(requestor,m->m_lc_pm_exec.frame,m->m_lc_pm_exec.framelen,0)==OK) {
-                    boot_exec.owner=requestor->p_endpoint;
-                    boot_exec.path=m->m_lc_pm_exec.name;
-                    boot_exec.path_len=m->m_lc_pm_exec.namelen;
-                    boot_exec.frame=m->m_lc_pm_exec.frame;
-                    boot_exec.frame_len=m->m_lc_pm_exec.framelen;
-                    boot_exec.ps=m->m_lc_pm_exec.ps_str;
+                    wait->owner=requestor->p_endpoint;
+                    wait->path=m->m_lc_pm_exec.name;
+                    wait->path_len=m->m_lc_pm_exec.namelen;
+                    wait->frame=m->m_lc_pm_exec.frame;
+                    wait->frame_len=m->m_lc_pm_exec.framelen;
+                    wait->ps=m->m_lc_pm_exec.ps_str;
                 }
             }
         }
@@ -784,12 +797,22 @@ deliver_boot_message(struct proc *p)
     if (p==proc_addr(VFS_PROC_NR) && p->p_delivermsg.m_type==VFS_PM_EXEC &&
         p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint) {
         const message *m=&p->p_delivermsg;
-        boot_exec.forwarded=boot_exec.owner!=NONE && m->VFS_PM_ENDPT==boot_exec.owner &&
-            (vir_bytes)m->VFS_PM_PATH==boot_exec.path &&
-            (size_t)m->VFS_PM_PATH_LEN==boot_exec.path_len &&
-            (vir_bytes)m->VFS_PM_FRAME==boot_exec.frame &&
-            (size_t)m->VFS_PM_FRAME_LEN==boot_exec.frame_len &&
-            (vir_bytes)m->VFS_PM_PS_STR==boot_exec.ps;
+        struct proc *requestor=endpoint_lookup(m->VFS_PM_ENDPT);
+        if (boot_exec.owner==NONE && requestor &&
+            requestor->p_nr>=NR_BOOT_MODULES && requestor->p_nr<NR_PROCS) {
+            struct boot_exec_scope *wait=&boot_exec_waiting[requestor->p_nr];
+            if (wait->owner==requestor->p_endpoint &&
+                (vir_bytes)m->VFS_PM_PATH==wait->path &&
+                (size_t)m->VFS_PM_PATH_LEN==wait->path_len &&
+                (vir_bytes)m->VFS_PM_FRAME==wait->frame &&
+                (size_t)m->VFS_PM_FRAME_LEN==wait->frame_len &&
+                (vir_bytes)m->VFS_PM_PS_STR==wait->ps) {
+                boot_exec=*wait;
+                boot_exec.forwarded=1;
+                memset(wait,0,sizeof(*wait));
+                wait->owner=NONE;
+            }
+        }
     }
     if (p==proc_addr(VM_PROC_NR) && p->p_delivermsg.m_source==VFS_PROC_NR &&
         p->p_delivermsg.m_type==VM_PROCCTL && boot_exec.forwarded &&
@@ -811,11 +834,22 @@ deliver_boot_message(struct proc *p)
         boot_exec.pm_approved=p->p_delivermsg.m_type==OK && !boot_exec.pm_args;
         boot_exec.pm_pending=0;
     }
-    if (p->p_endpoint==boot_exec.owner &&
+    /* A failed VFS exec has already ended its staging transaction.
+     * Successful exec instead completes at the actual PM SYS_EXEC. */
+    if (p==proc_addr(PM_PROC_NR) && p->p_delivermsg.m_source==VFS_PROC_NR &&
+        p->p_delivermsg.m_type==VFS_PM_EXEC_REPLY &&
+        p->p_delivermsg.VFS_PM_ENDPT==boot_exec.owner &&
+        p->p_delivermsg.VFS_PM_STATUS!=OK)
+        boot_exec_clear();
+    if (p->p_nr>=NR_BOOT_MODULES && p->p_nr<NR_PROCS &&
         p->p_delivermsg.m_source==proc_addr(PM_PROC_NR)->p_endpoint) {
-        memset(&boot_exec,0,sizeof(boot_exec));
-        boot_exec.owner=NONE;
-        amd64_boot_exec_reset();
+        struct boot_exec_scope *wait=&boot_exec_waiting[p->p_nr];
+        if (wait->owner==p->p_endpoint) {
+            memset(wait,0,sizeof(*wait));
+            wait->owner=NONE;
+        }
+        if (p->p_endpoint==boot_exec.owner)
+            boot_exec_clear();
     }
     if (p==proc_addr(VM_PROC_NR) &&
         (boot_init_mib.input || boot_init_mib.output || boot_init_mib.aux) &&
@@ -1671,8 +1705,11 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                 message reply;
                 if (copy_msg_from_user((message *)f->di,&reply)!=OK)
                     panic("native exec PM result copy");
-                if (reply.m_source==SYSTEM && reply.m_type==OK)
+                if (reply.m_source==SYSTEM && reply.m_type==OK) {
                     amd64_boot_exec_finish(endpoint_lookup(request.m_lsys_krn_sys_exec.endpt));
+                    if (request.m_lsys_krn_sys_exec.endpt==boot_exec.owner)
+                        boot_exec_clear();
+                }
             }
         } else {
 #ifdef MINIX_AMD64_REAL_RS_ENTRY

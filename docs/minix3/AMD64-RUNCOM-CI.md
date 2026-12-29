@@ -161,3 +161,19 @@ The completion test additionally requires a successful actual
 GETDENTS reply; the previous real rcorder/printroot/INIT gates remain.
 An unsupported 32-bit file-system offset is rejected before VFS
 allocates the directory grant, preserving normal cleanup.
+
+## Serialized native exec requests
+
+The VM native image staging operation is currently a single transaction.
+Independent shell children can request exec concurrently. PM now keeps a
+bounded FIFO of ordinary AMD64 requests until the previous VFS/VM/PM
+transaction completes. A queued process retains the normal VFS-wait
+signal behavior. The boot observer preserves each pending request by
+its full endpoint; another request cannot replace the active transaction.
+Only an exact matching PM forwarding can begin an idle transaction.
+Failure and genuine SYS_EXEC completion release the active state.
+No change is made to grant, copy, endpoint, process privilege or
+admission checks. The host regression exercises actual PM submission
+with a mocked VFS transport and confirms ordered forwarding, unchanged
+arguments, deferred requests and the original response path.
+The i386 path still forwards directly.
