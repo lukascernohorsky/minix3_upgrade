@@ -1383,6 +1383,13 @@ done
         /^#define CTL_SHORTNAME[[:space:]]/ { active=1; started=1 }
         active && /^typedef struct noxfer_message/ { ended=1; exit }
         active {
+            # One additional native record is declared in its own header.
+            # Register only that exact include and require its normal
+            # _ASSERT_MSG_SIZE below; no general exemption for unknown types.
+            if ($0 == "#include <minix/native_vm_rs_priv.h>") {
+                if (declared["mess_native_vm_rs_priv"]++) bad=1;
+                declarations++;
+            }
             if ($0 ~ /^} mess_[[:alnum:]_]+;$/) {
                 name=$2; sub(/;$/, "", name);
                 if (declared[name]++) bad=1;
@@ -1400,14 +1407,27 @@ done
         }
         END {
             if (!declared["mess_vmctl_request"] || !declared["mess_vmctl_memreq"] ||
-                !declared["mess_vmctl_physmap"]) bad=1;
-            if (!started || !ended || declarations != 253)
+                !declared["mess_vmctl_physmap"] ||
+                !declared["mess_native_vm_rs_priv"]) bad=1;
+            if (!started || !ended || declarations != 254)
                 bad=1;
             for (name in declared)
                 if (tracked[name] != 1) bad=1;
             if (bad) exit 1;
         }
     ' minix/include/minix/ipc.h
+    cat <<'C_RS_VM'
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+_Static_assert(sizeof(mess_native_vm_rs_priv)==56, "actual native RS/VM record");
+_Static_assert(__builtin_offsetof(mess_native_vm_rs_priv,version)==0, "RS/VM version");
+_Static_assert(__builtin_offsetof(mess_native_vm_rs_priv,target)==4, "RS/VM target");
+_Static_assert(__builtin_offsetof(mess_native_vm_rs_priv,system_process)==8, "RS/VM system flag");
+_Static_assert(__builtin_offsetof(mess_native_vm_rs_priv,mask_present)==12, "RS/VM presence");
+_Static_assert(__builtin_offsetof(mess_native_vm_rs_priv,mask)==16, "RS/VM mask");
+_Static_assert(sizeof(((mess_native_vm_rs_priv *)0)->mask)==8, "RS/VM mask width");
+_Static_assert(__builtin_offsetof(mess_native_vm_rs_priv,reserved)==24, "RS/VM reserved");
+#endif
+C_RS_VM
 } > "$work/census.c"
 for bits in 32 64; do
     inc="$work/include"
@@ -1418,7 +1438,7 @@ for bits in 32 64; do
         -c "$work/census.c" -o "$work/census$bits.o"
     "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
 done
-echo 'IPC size census: i386 256/256 fit; amd64 259/259 fit (56-byte payload)'
+echo 'IPC size census: i386 256/256 fit; amd64 260/260 fit (56-byte payload)'
 
 # Compile the complete production header in both data models.
 for bits in 32 64; do
