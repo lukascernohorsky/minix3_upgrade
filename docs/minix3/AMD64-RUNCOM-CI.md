@@ -123,3 +123,19 @@ using no path, user data or addresses. Existing acceptance gates are
 unchanged; the trace is not a new success criterion and makes no
 authorization or production-kernel behavior changes. A host test
 exercises repeated/distinct signatures, overflow and saturation.
+
+
+## Startup ordering status
+
+A nonzero exit from the real `rcorder` command now aborts the startup
+script with the same status, even if rcorder printed a partial list.
+The existing metadata pipe forwards that status to INIT; no startup
+script from the partial list executes. The explicit test override remains
+available after successful ordering only. The local shell regression
+exercises direct glob expansion in two directories (no extra subshell),
+empty-list rejection, PATH lookup, ordering output,
+missing command, error/partial output, and the metadata exit path.
+The expanded RAM-disk builder additionally uses the real host-built
+rcorder with the staged MINIX startup scripts and the same shell function.
+This does not establish that the AMD64 guest can run rcorder; QEMU
+completion still requires the existing native CPL3 and INIT wait gates.

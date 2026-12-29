@@ -125,3 +125,18 @@ nebo adres. Všechny původní podmínky úspěchu zůstávají; diagnostika
 není novým kritériem úspěchu a nemění oprávnění ani chování produkčního
 jádra. Hostitelský test ověřuje opakování, různé signatury, přetečení
 a saturaci.
+
+
+## Návratový stav řazení startovacích skriptů
+
+Nenulový návratový kód skutečného příkazu `rcorder` nyní ukončí
+startovací skript se stejným stavem, i když příkaz vypsal neúplný seznam.
+Stávající metadata jej předají procesu INIT; žádný skript z neúplného
+seznamu se nespustí. Výslovný testovací přepis pořadí zůstává dostupný
+pouze po úspěšném řazení. Lokální regresní test ověřuje expanzi adresářů bez dalšího subshellu, odmítnutí prázdného seznamu,
+vyhledání přes PATH, výstup pořadí, chybějící příkaz, částečný výstup
+při chybě a přenos návratového stavu metadaty. Při sestavení rozšířeného
+RAM disku navíc stejnou funkci ověří skutečný hostitelský rcorder se
+startovacími skripty MINIXu. Tím ještě není prokázán běh rcorder
+v AMD64 hostu; QEMU musí nadále splnit stávající nativní CPL3 a INIT
+kontroly.

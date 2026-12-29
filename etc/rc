@@ -66,6 +66,46 @@ _rc_original_stderr_fd=8; export _rc_original_stderr_fd
 eval "exec ${_rc_original_stdout_fd}>&1"
 eval "exec ${_rc_original_stderr_fd}>&2"
 
+# Obtain the actual startup order before executing any startup script.
+# rcorder may have emitted a partial order before reporting an error.
+# Do not execute it, or report a successful runcom, on a nonzero status.
+#
+rc_order_startup_scripts()
+{
+	local rcd script order_status
+
+	print_rc_metadata "cmd-name:rcorder"
+	# Build the argument vector directly. An empty glob must not be passed
+	# as a literal filename, and a directory is not an rc script.
+	set --
+	for rcd in ${rc_directories:-/etc/rc.d}; do
+		[ -d "$rcd" ] || continue
+		for script in "$rcd"/*; do
+			[ -f "$script" ] || continue
+			set -- "$@" "$script"
+		done
+	done
+	if [ "$#" -eq 0 ]; then
+		files=
+		echo "$0: no startup scripts found" >&2
+		print_rc_metadata "cmd-status:rcorder:1"
+		return 1
+	fi
+	files=$(rcorder -s nostart ${rc_rcorder_flags} "$@")
+	order_status=$?
+	print_rc_metadata "cmd-status:rcorder:$order_status"
+	if [ "$order_status" -ne 0 ]; then
+		files=
+		return "$order_status"
+	fi
+
+	# Preserve the existing explicit test override after successful ordering.
+	if [ -n "${RC_FILES_OVERRIDE}" ]; then
+		files="${RC_FILES_OVERRIDE}"
+	fi
+	return 0
+}
+
 #
 # rc_real_work
 #	Do the real work.  Output from this function will be piped into
@@ -144,16 +184,7 @@ rc_real_work()
 	# For testing, allow RC_FILES_OVERRIDE from the environment to
 	# override this.
 	#
-	print_rc_metadata "cmd-name:rcorder"
-	scripts=$(for rcd in ${rc_directories:-/etc/rc.d}; do
-		test -d ${rcd} && echo ${rcd}/*;
-	done)
-	files=$(rcorder -s nostart ${rc_rcorder_flags} ${scripts})
-	print_rc_metadata "cmd-status:rcorder:$?"
-
-	if [ -n "${RC_FILES_OVERRIDE}" ]; then
-		files="${RC_FILES_OVERRIDE}"
-	fi
+	rc_order_startup_scripts || exit $?
 
 	#
 	# Run the scripts in order.

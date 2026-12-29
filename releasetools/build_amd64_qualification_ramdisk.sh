@@ -102,6 +102,8 @@ if [ -n "$startup_rc" ]; then
         if cmp -s "$work/expected-order" "$work/actual-order"; then exit 1; fi
     fi
     test -s "$work/order-warnings"
+    sh "$root/releasetools/test_rcorder_startup.sh" "$work/rcorder" \
+        "$work/image/rc.d_minixrc" "$work/image/rc.d_DISKS"
     echo "PASS: actual rcorder startup dependency graph in both input orders"
 fi
 if [ -n "$hashfile" ]; then
