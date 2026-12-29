@@ -100,11 +100,11 @@ copy_vm(struct proc *p, vir_bytes va, void *kernel, size_t n, int write)
 
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
 int
-amd64_test_runcom_prefix_matches(struct proc *p, vir_bytes address)
+amd64_test_runcom_prefix_matches(struct proc *p, vir_bytes address, size_t n)
 {
     char bytes[sizeof("#!/bin/sh\n")-1];
-    return copy_vm(p,address,bytes,sizeof(bytes),0)==OK &&
-        !memcmp(bytes,"#!/bin/sh\n",sizeof(bytes));
+    return n && n<=sizeof(bytes) && copy_vm(p,address,bytes,n,0)==OK &&
+        !memcmp(bytes,"#!/bin/sh\n",n);
 }
 #endif
 
@@ -227,6 +227,8 @@ static struct {
 } boot_user_read[NR_PROCS];
 static struct {
     int active;
+    int awaiting_block, block_id;
+    endpoint_t driver;
     cp_grant_id_t id;
     size_t length;
 } boot_mfs_read;
@@ -533,9 +535,29 @@ deliver_boot_message(struct proc *p)
         p->p_delivermsg.m_source==proc_addr(VFS_PROC_NR)->p_endpoint) {
         memset(&boot_user_read[p->p_nr],0,sizeof(boot_user_read[0]));
     }
+    /* A cold MFS read nests a synchronous libbdev request inside the
+     * VFS transaction. Only its corresponding MEMORY reply may resume
+     * that transaction. A cache hit needs no nested IPC at all. */
+    if (p==proc_addr(MEM_PROC_NR) && boot_mfs_read.active &&
+        p->p_delivermsg.m_source==proc_addr(MFS_PROC_NR)->p_endpoint &&
+        (p->p_delivermsg.m_type==BDEV_READ ||
+         p->p_delivermsg.m_type==BDEV_GATHER) &&
+        RTS_ISSET(proc_addr(MFS_PROC_NR),RTS_RECEIVING) &&
+        proc_addr(MFS_PROC_NR)->p_getfrom_e==p->p_endpoint) {
+        boot_mfs_read.awaiting_block=1;
+        boot_mfs_read.driver=p->p_endpoint;
+        boot_mfs_read.block_id=p->p_delivermsg.m_lbdev_lblockdriver_msg.id;
+    }
     if (p==proc_addr(MFS_PROC_NR)) {
         const message *m=&p->p_delivermsg;
-        memset(&boot_mfs_read,0,sizeof(boot_mfs_read));
+        if (boot_mfs_read.awaiting_block && m->m_type==BDEV_REPLY &&
+            m->m_source==boot_mfs_read.driver &&
+            m->m_source==proc_addr(MEM_PROC_NR)->p_endpoint &&
+            m->m_lblockdriver_lbdev_reply.id==boot_mfs_read.block_id &&
+            m->m_lblockdriver_lbdev_reply.status>=0)
+            boot_mfs_read.awaiting_block=0;
+        else
+            memset(&boot_mfs_read,0,sizeof(boot_mfs_read));
         if (m->m_source==proc_addr(VFS_PROC_NR)->p_endpoint &&
             IS_VFS_FS_TRANSID(TRNS_GET_ID(m->m_type)) &&
             TRNS_DEL_ID(m->m_type)==REQ_READ &&
@@ -976,7 +998,8 @@ preflight_grant(struct proc *p, const message *m)
             (entry.cp_flags&~CPF_TRY)!=required ||
             entry.cp_seq!=GRANT_SEQ(id) ||
             entry.cp_u.cp_magic.cp_who_to!=p->p_endpoint ||
-            !boot_mfs_read.active || boot_mfs_read.id!=id ||
+            !boot_mfs_read.active || boot_mfs_read.awaiting_block ||
+            boot_mfs_read.id!=id ||
             entry.cp_u.cp_magic.cp_len!=boot_mfs_read.length)
             return ENOTSUP;
         struct proc *target=endpoint_lookup(entry.cp_u.cp_magic.cp_who_from);

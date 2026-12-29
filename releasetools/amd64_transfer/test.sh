@@ -118,10 +118,10 @@ boot() {
     if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
         set -- "$@" -serial "file:$out/$boot_ram.tty1.log" -serial "file:$out/$boot_ram.tty2.log"
     fi
-    cp /usr/share/OVMF/OVMF_VARS_4M.fd "$out/vars.fd"
+    cp "${OVMF_DIR:-/usr/share/OVMF}/OVMF_VARS_4M.fd" "$out/vars.fd"
     qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m "$boot_ram" -smp 1 -no-reboot \
         -display none -net none -monitor none -serial "file:$out/$boot_ram.log" "$@" \
-        -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+        -drive if=pflash,format=raw,readonly=on,"file=${OVMF_DIR:-/usr/share/OVMF}/OVMF_CODE_4M.fd" \
         -drive "if=pflash,format=raw,file=$out/vars.fd" -drive "file=fat:rw:$esp,format=raw" &
     pid=$!
     for i in $(seq 1 32); do
@@ -407,7 +407,7 @@ if [ "$#" -ge 2 ]; then
                                                             done
                                                         else
                                                             boot 512 'NATIVE: REAL SHELL RUNCOM READ OK'
-                                                            for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM CONTENT VERIFIED' 'REAL SHELL RUNCOM READ REPLY OK'; do
+                                                            for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM PROBE VERIFIED' 'REAL SHELL RUNCOM CONTENT VERIFIED' 'REAL SHELL RUNCOM READ REPLY OK'; do
                                                                 grep -Fxq "NATIVE: $marker" "$out/seen"
                                                             done
                                                         fi

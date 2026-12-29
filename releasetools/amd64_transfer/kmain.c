@@ -260,7 +260,9 @@ static int init_exec_vm_staged, init_exec_pm_new, init_exec_vm_commit, init_exec
 static int init_exec_published;
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
 static int runcom_open_pending, runcom_dup_pending, runcom_fd=-1, runcom_read_ok;
+static int runcom_probe_ok, runcom_first_reply;
 static size_t runcom_read_requested;
+extern int amd64_test_runcom_prefix_matches(struct proc *,vir_bytes,size_t);
 static vir_bytes runcom_read_buffer;
 #ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
 static int runcom_read_replied,runcom_dup_source=-1,runcom_close_pending,runcom_close_ok;
@@ -916,6 +918,7 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
             (m->m_lc_vfs_path.flags&O_ACCMODE)==O_RDONLY &&
             !memcmp(m->m_lc_vfs_path.buf,"/etc/rc",sizeof("/etc/rc"))) {
             runcom_fd=-1;
+            runcom_first_reply=runcom_probe_ok=0;
 #ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
             runcom_read_replied=0;
             runcom_dup_source=-1;
@@ -991,12 +994,24 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         }
         runcom_close_pending=0;
 #endif
-        if (runcom_read_requested>=sizeof("#!/bin/sh\n")-1 &&
+        /* setinputfile checks for ELF before rewinding and buffering.
+         * A later cache hit must never mask a failed initial read. */
+        if (runcom_read_requested && !runcom_first_reply) {
+            runcom_first_reply=1;
+            if (runcom_read_requested==4 && m->m_type==4 &&
+                amd64_test_runcom_prefix_matches(p,runcom_read_buffer,4)) {
+                runcom_probe_ok=1;
+                direct_print("NATIVE: REAL SHELL RUNCOM PROBE VERIFIED\n");
+            } else {
+                direct_print("NATIVE: REAL SHELL RUNCOM PROBE FAILED\n");
+            }
+        }
+        if (runcom_probe_ok && runcom_read_requested>=sizeof("#!/bin/sh\n")-1 &&
             m->m_type>=(int)(sizeof("#!/bin/sh\n")-1) &&
             (size_t)m->m_type<=runcom_read_requested) {
-            extern int amd64_test_runcom_prefix_matches(struct proc *,vir_bytes);
             if (!runcom_read_ok &&
-                amd64_test_runcom_prefix_matches(p,runcom_read_buffer)) {
+                amd64_test_runcom_prefix_matches(p,runcom_read_buffer,
+                    sizeof("#!/bin/sh\n")-1)) {
                 runcom_read_ok=1;
                 direct_print("NATIVE: REAL SHELL RUNCOM CONTENT VERIFIED\n");
                 direct_print("NATIVE: REAL SHELL RUNCOM READ REPLY OK\n");
