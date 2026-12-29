@@ -206,3 +206,35 @@ Chyba existujícího lokálního startovacího skriptu se předává dál.
 Kontroly nenahrazují běžné API PM ani nevytvářejí umělý úspěch.
 Dokončení runcom, konzole a interaktivní přihlášení zůstávají podmínkami
 skutečného testu.
+
+## Další nástroje pro start systému
+
+Rozšířený kvalifikační obraz obsahuje skutečné programy `/usr/bin/cut`
+a `/usr/bin/wc` z NetBSD a původní MINIX `/bin/ramdisk`. Statické
+sestavení používá skutečné knihovní funkce pro široké znaky. MINIX wc
+používá standardní velikost bufferu pro bajty i široké znaky, nikoli
+velikost fyzického I/O, která není součástí uživatelského ABI AMD64.
+Význam počítání včetně stavu vícebajtových znaků mezi čteními zůstává.
+
+Požadavek MIOCRAMSIZE ovladače paměti předává na obou architekturách
+32bitový počet bajtů. Nástroj ověřuje celý desetinný vstup v kilobajtech
+a rozsah převodu ještě před otevřením zařízení, používá přesný
+32bitový argument a hlásí případnou chybu uzavření. Hostitelská zkouška
+skutečného wc ověřuje ASCII a UTF-8 znak na hranici čtení (vyžaduje
+UTF-8 locale). Lokální test
+spouští pouze běžný parser velikosti, nikoli ioctl nebo přístup k zařízení.
+
+Rozšířený obraz obsahuje 26 statických spustitelných souborů. Kontrola
+instalovaných souborů a loaderu zahrnuje každý z nich. Nezávislá kontrola
+MFS ověřuje přesné umístění, režim i obsah, včetně záměny jednotlivých
+souborů. Starší varianty obrazu zachovávají přesný původní inventář.
+Tyto hostitelské kontroly neprokazují spuštění nástrojů v hostovaném
+systému ani dokončení startu a přihlášení.
+
+Lokální hostitelská kvalifikace sestavila všech 26 programů pro každý
+IPC profil, dvanáct skutečných startovacích obrazů i testovací firmware.
+Deterministický MFS měl 4 698 112 bajtů (IPC56) a 4 702 208 bajtů
+(IPC120). Přesný plán dvanácti obrazů potřeboval 3 613 a 3 739 stránek
+ze stávající rezervy 4 096. Nezávislou kontrolou prošel i starý
+512KiB obraz a předchozí rozšířené rozložení. Velikosti se mohou lišit
+podle použitého linkeru. Oprávnění ani velikost rezervy se neměnily.

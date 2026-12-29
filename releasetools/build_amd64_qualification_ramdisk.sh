@@ -13,8 +13,8 @@ userland=
 case "${X86_STARTUP_UTILITIES:-no}" in
     no) startup_programs=; startup_bin=; startup_usr=; startup_sbin=; startup_rc=;;
     yes) test "$#" -eq 5 || exit 2
-         startup_bin="date cat mkdir rm mv chmod hostname sync ps printroot"
-         startup_usr="id uname fmt"
+         startup_bin="date cat mkdir rm mv chmod hostname sync ps printroot ramdisk"
+         startup_usr="id uname fmt cut wc"
          startup_sbin="sysctl"
          startup_rc="rc.d/DISKS"
          startup_programs="$startup_bin $startup_usr $startup_sbin";;
@@ -318,7 +318,7 @@ PROTO
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-app "$app.elf"
         done
-        if [ -n "$startup_programs" ]; then echo "PASS: fourteen startup file substitution controls"; fi
+        if [ -n "$startup_programs" ]; then echo "PASS: all expanded startup file substitution controls"; fi
         if [ -n "$startup_rc" ]; then
             mv rc.d_DISKS saved-disks
             cp rc.d_minixrc rc.d_DISKS

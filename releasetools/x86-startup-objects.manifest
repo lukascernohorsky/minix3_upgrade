@@ -50,10 +50,15 @@ w_log.o
 w_log10.o
 [printroot]
 fsversion.o
-perror.o
 printroot.o
 stderr.o
 strcpy_chk.o
+[cut]
+cut.o
+[wc]
+wc.o
+[ramdisk]
+ramdisk.o
 [lib]
 __getlogin.o
 abs.o
@@ -61,6 +66,8 @@ adjtime.o
 clock_settime.o
 fchmod.o
 fchown.o
+fgetwc.o
+fputwc.o
 futimens.o
 getlogin.o
 getopt_long.o
@@ -68,6 +75,7 @@ getservbyname.o
 getservent.o
 getsockopt.o
 lchmod.o
+perror.o
 recv.o
 rename.o
 rget.o

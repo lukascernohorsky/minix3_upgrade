@@ -101,22 +101,25 @@ static const struct item login_tree[] = {
     DIR(1,"tmp"), DIR(1,"home"), {53,"bootqa",0040700,1001,0},
     {1,"root",0040700,0,0}
 };
-static struct item startup_tree[72];
+static struct item startup_tree[80];
 static const char *const startup_names[] = {
-    "date", "cat", "mkdir", "rm", "mv", "chmod", "hostname", "sync", "ps", "printroot"
+    "date", "cat", "mkdir", "rm", "mv", "chmod", "hostname", "sync", "ps", "printroot", "ramdisk"
 };
 static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra,
-    unsigned ps_extra, unsigned rc_extra, unsigned root_extra)
+    unsigned ps_extra, unsigned rc_extra, unsigned root_extra, unsigned tools_extra)
 {
-    static const char *const usr_names[] = {"id", "uname", "fmt"};
+    static const char *const usr_names[] = {"id", "uname", "fmt", "cut", "wc"};
     enum { dev_insertion=12, insertion=18, sbin_insertion=21, usr_insertion=26, rc_insertion=37 };
-    const unsigned extra=8+ps_extra+root_extra;
+    const unsigned extra=8+ps_extra+root_extra+tools_extra;
+    const unsigned full_usr=3+2*tools_extra;
     unsigned old_count=sizeof login_tree/sizeof *login_tree;
-    if ((usr_extra!=0 && usr_extra!=sizeof usr_names/sizeof *usr_names) ||
-        sbin_extra>1 || (sbin_extra && usr_extra!=3) ||
-        ps_extra>1 || (ps_extra && (!sbin_extra || usr_extra!=3)) ||
+    if (tools_extra>1 || (tools_extra && !root_extra) ||
+        (usr_extra!=0 && usr_extra!=full_usr) ||
+        sbin_extra>1 || (sbin_extra && usr_extra!=full_usr) ||
+        ps_extra>1 || (ps_extra && (!sbin_extra || usr_extra!=full_usr)) ||
         rc_extra>1 || (rc_extra && !ps_extra) ||
         root_extra>1 || (root_extra && !rc_extra) ||
+        (tools_extra && usr_extra!=full_usr) ||
         old_count+extra+usr_extra+sbin_extra+rc_extra+root_extra>sizeof startup_tree/sizeof *startup_tree)
         fail("startup inode inventory");
     for (unsigned n=0;n<old_count;n++) {
@@ -160,12 +163,13 @@ static void entry(const unsigned char *p,unsigned n,const char *name)
 }
 int main(int argc,char **argv)
 {
-    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43) fail("expected image, mfs, marker and optional userland inputs");
+    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43 && argc!=46) fail("expected image, mfs, marker and optional userland inputs");
     const struct item *tree=argc==28 ? login_tree : shell_tree;
     unsigned count=argc==4 ? 6 : (argc==28 ? sizeof login_tree : sizeof shell_tree)/sizeof *tree-1;
-    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43) {
+    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43 || argc==46) {
         tree=startup_tree;
-        count=startup_tree_init(argc>=39 ? 3 : 0, argc>=40 ? 1 : 0, argc>=41 ? 1 : 0, argc>=42 ? 1 : 0, argc==43 ? 1 : 0);
+        count=startup_tree_init(argc==46 ? 5 : argc>=39 ? 3 : 0, argc>=40 ? 1 : 0,
+            argc>=41 ? 1 : 0, argc>=42 ? 1 : 0, argc>=43 ? 1 : 0, argc==46 ? 1 : 0);
     }
     limit=argc==4 ? 32 : argc>=39 ? 128 : 64;
     first_zone=4+(limit+63)/64;

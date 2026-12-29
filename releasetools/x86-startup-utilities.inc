@@ -15,10 +15,10 @@ if [ "$bits" = 64 ] && [ ! -f "$inc/x86/cpu.h" ]; then
     cp sys/arch/x86/include/cpu.h "$work/headers/x86/cpu.h"
 fi
 programs="date cat mkdir rm mv chmod hostname sync id uname fmt sysctl"
-if [ "$bits" = 64 ]; then programs="$programs ps printroot"; fi
+if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk"; fi
 for app in $programs; do
     component=bin/$app
-    case "$app" in id|uname|fmt) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot) component=minix/commands/printroot;; esac
+    case "$app" in id|uname|fmt|cut|wc) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk) component=minix/commands/$app;; esac
     component_obj="$startup/$app"
     mkdir "$component_obj"
     component_mode=
@@ -66,7 +66,7 @@ for app in $programs; do
             check_object "$obj"
         done
         # Preserve ordinary libc diagnostics and the actual fortified copy.
-        for file in lib/libc/stdio/perror.c lib/libc/ssp/strcpy_chk.c; do
+        for file in lib/libc/ssp/strcpy_chk.c; do
             name=${file##*/}
             obj="$component_obj/${name%.c}.o"
             compile -D_LIBC -D_NETBSD_SOURCE -Ilib/libc/gen -Ilib/libc/stdio \
@@ -93,7 +93,7 @@ for group in \
  'minix/lib/libc/sys adjtime settimeofday clock_settime __getlogin getsockopt setsockopt rmdir sync vfork fchmod fchown futimens rename' \
  'lib/libc/gen getlogin sethostname' \
  'lib/libc/net getservbyname getservent recv' \
- 'lib/libc/stdio setbuf setvbuf rget wbuf' \
+ 'lib/libc/stdio setbuf setvbuf rget wbuf fgetwc fputwc perror' \
  'lib/libc/string strmode' \
  'lib/libc/stdlib getopt_long abs strtouq' \
  'lib/libc/ssp strcat_chk' \

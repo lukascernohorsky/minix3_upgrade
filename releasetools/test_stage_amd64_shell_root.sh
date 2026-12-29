@@ -11,7 +11,7 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
 stage="$root/releasetools/stage_amd64_shell_root.sh"
-programs='init sh getty rcorder login sleep sysenv expr stty date cat mkdir rm mv chmod hostname sync ps printroot id uname fmt sysctl'
+programs='init sh getty rcorder login sleep sysenv expr stty date cat mkdir rm mv chmod hostname sync ps printroot ramdisk id uname fmt cut wc sysctl'
 unset X86_IPC_PAYLOAD
 export X86_LOGIN_ROOT=yes X86_STARTUP_UTILITIES=yes
 copy_profile()
@@ -45,14 +45,14 @@ for profile in 56 120; do
         test -s "$dest/install/$name.elf"
         cmp "$input/$name.elf" "$dest/$name.elf"
     done
-    test "$(find "$dest/install" -type f | wc -l | tr -d ' ')" -eq 24
+    test "$(find "$dest/install" -type f | wc -l | tr -d ' ')" -eq 27
     if sh "$stage" "$dest" > "$work/failure.log" 2>&1; then exit 1; fi
     test -s "$dest/install/sh.elf"
     test ! -e "$dest/.install.lock"
     wrong=$work/wrong-$profile
     copy_profile "$input" "$wrong"
     expect_fail "$wrong" env X86_IPC_PAYLOAD=$other sh "$stage"
-    printf 'PASS: actual IPC%s 23 executable inputs atomically staged; opposite requested profile rejected\n' "$profile"
+    printf 'PASS: actual IPC%s 26 executable inputs atomically staged; opposite requested profile rejected\n' "$profile"
 done
 # Fail a real objcopy invocation only after one ordinary file was stripped.
 # The private test output must disappear, while source files remain identical.
@@ -80,6 +80,13 @@ for name in $programs; do cmp "$source56/$name.elf" "$work/tool-failure/$name.el
 copy_profile "$source56" "$work/malformed"
 printf 'not an executable\n' > "$work/malformed/sh.elf"
 expect_fail "$work/malformed" sh "$stage"
+# The three new utilities are mandatory members of the expanded stage.
+for app in cut wc ramdisk; do
+    dest=$work/missing-$app
+    copy_profile "$source56" "$dest"
+    rm "$dest/$app.elf"
+    expect_fail "$dest" sh "$stage"
+done
 copy_profile "$source56" "$work/symlink"
 rm "$work/symlink/sh.elf"
 ln -s "$source56/sh.elf" "$work/symlink/sh.elf"

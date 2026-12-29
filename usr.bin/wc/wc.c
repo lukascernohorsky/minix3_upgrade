@@ -172,11 +172,19 @@ do_mb(wchar_t *wc, const char *p, size_t len, mbstate_t *st,
 	return (r);
 }
 
+/* Userland stream buffering is independent of MINIX physical I/O
+ * limits, which are not part of the native AMD64 machine user ABI. */
+#ifdef __minix
+#define WC_BUFSIZE BUFSIZ
+#else
+#define WC_BUFSIZE MAXBSIZE
+#endif
+
 static void
 cnt(const char *file)
 {
-	u_char buf[MAXBSIZE];
-	wchar_t wbuf[MAXBSIZE];
+	u_char buf[WC_BUFSIZE];
+	wchar_t wbuf[WC_BUFSIZE];
 	struct stat sb;
 	wc_count_t charct, linect, wordct, longest;
 	mbstate_t st;
@@ -209,7 +217,7 @@ cnt(const char *file)
 		 * the word count requires some logic.
 		 */
 		if (doline || dochar) {
-			while ((len = read(fd, buf, MAXBSIZE)) > 0) {
+			while ((len = read(fd, buf, sizeof(buf))) > 0) {
 				if (dochar) {
 					size_t wlen;
 
@@ -245,7 +253,7 @@ cnt(const char *file)
 					charct = sb.st_size;
 				} else {
 					while ((len =
-					    read(fd, buf, MAXBSIZE)) > 0)
+					    read(fd, buf, sizeof(buf))) > 0)
 						charct += len;
 				}
 			}
@@ -257,7 +265,7 @@ cnt(const char *file)
 
 		linelen = 0;
 		gotsp = true;
-		while ((len = read(fd, buf, MAXBSIZE)) > 0) {
+		while ((len = read(fd, buf, sizeof(buf))) > 0) {
 			size_t wlen;
 
 			r = do_mb(wbuf, (char *)buf, (size_t)len, &st, &wlen,

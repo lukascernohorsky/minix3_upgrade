@@ -209,3 +209,36 @@ parameters. An installed local startup hook's failure is propagated.
 These checks do not replace the ordinary PM boot-parameter API or
 synthesize success. Full runcom, console and interactive login remain
 runtime qualification milestones.
+
+## Additional startup utilities
+
+The expanded qualification image also includes the actual NetBSD-derived
+`/usr/bin/cut` and `/usr/bin/wc`, and the ordinary MINIX `/bin/ramdisk`.
+The native static build includes the real wide-character I/O library
+providers. MINIX wc uses the standard stream buffer size for both byte
+and wide-character buffers rather than relying on a kernel physical
+I/O size macro unavailable in the AMD64 user ABI. Counting semantics,
+including multibyte state across reads, are retained.
+
+The existing memory driver's MIOCRAMSIZE request transfers a 32-bit byte
+count on either architecture. The utility checks the complete decimal
+kilobyte input and conversion range before opening the device, uses an
+explicit 32-bit argument, and reports close failures. An actual wc host stream fixture checks ASCII counts and
+UTF-8 split at the read boundary (a UTF-8 host locale is required). A host test
+executes only the ordinary size parser, never an ioctl or device access.
+
+The expanded image has 26 static executables. Staging and loader tests
+cover every one, and the independent MFS checker validates their exact
+directory placement, mode and bytes, including independent substitution
+checks. Older MFS fixture layouts remain accepted only with their exact
+legacy inventories. These host checks do not prove execution of the
+utilities in the guest or successful startup/login.
+
+Local host qualification of this expanded inventory built all 26
+executables for each IPC profile, the twelve real boot images, and the
+firmware test link. The deterministic MFS was 4,698,112 bytes (IPC56)
+and 4,702,208 bytes (IPC120); the exact twelve-image loader plans used
+3,613 and 3,739 pages of the existing 4,096-page reserve, respectively.
+The 512 KiB fixture and previous expanded layout also passed the
+independent checker. These sizes may vary with the supported linker.
+No authorization or memory reserve changes were made.
