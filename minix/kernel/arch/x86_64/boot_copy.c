@@ -101,6 +101,23 @@ copy_vm(struct proc *p, vir_bytes va, void *kernel, size_t n, int write)
 
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
 int
+amd64_test_script_matches(struct proc *p, vir_bytes address,
+    const unsigned char *expected, size_t n)
+{
+    unsigned char buf[128];
+    if (!n || address>=kinfo.user_end || n>kinfo.user_end-address) return 0;
+    while (n) {
+        size_t chunk=n<sizeof(buf) ? n : sizeof(buf);
+        if (copy_vm(p,address,buf,chunk,0)!=OK || memcmp(buf,expected,chunk))
+            return 0;
+        address+=chunk;
+        expected+=chunk;
+        n-=chunk;
+    }
+    return 1;
+}
+
+int
 amd64_test_runcom_prefix_matches(struct proc *p, vir_bytes address, size_t n)
 {
     char bytes[sizeof("#!/bin/sh\n")-1];

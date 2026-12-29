@@ -259,6 +259,7 @@ static phys_bytes init_exec_old_root;
 static int init_exec_vm_staged, init_exec_pm_new, init_exec_vm_commit, init_exec_vfs_ok;
 static int init_exec_published;
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+#include "runcom_files.h"
 static int runcom_open_pending, runcom_dup_pending, runcom_fd=-1, runcom_read_ok;
 static int runcom_probe_ok, runcom_first_reply;
 static size_t runcom_read_requested;
@@ -449,7 +450,7 @@ static void check_boot_heap_checkpoint(void)
 #ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
                                     { if (shell_anon_ok && runcom_close_ok) stop("NATIVE: REAL SHELL RUNCOM DUP AND CLOSE OK"); }
 #else
-                                    { if (shell_anon_ok && runcom_read_ok) stop("NATIVE: REAL SHELL RUNCOM READ OK"); }
+                                    { if (shell_anon_ok && runcom_read_ok && scripts_pipe && !scripts_failed) stop("NATIVE: REAL SHELL RUNCOM FILES OK"); }
 #endif
 #else
                                     stop("NATIVE: REAL INIT CHILD SHELL STARTED");
@@ -907,6 +908,7 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
     if (init_exec_done && p==proc_addr(VFS_PROC_NR) &&
         m->m_source==init_fork_child && IS_VFS_CALL(m->m_type)) {
         const int op=m->m_type;
+        script_request(m);
         shell_vfs_op=op;
         runcom_open_pending=0;
         runcom_dup_pending=0;
@@ -963,6 +965,7 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
     }
     if (init_exec_done && p->p_endpoint==init_fork_child &&
         m->m_source==VFS_PROC_NR && shell_vfs_op>=0) {
+        script_reply(p,shell_vfs_op,m->m_type);
         if (shell_vfs_reports++<24) {
             direct_print("NATIVE: SHELL VFS REPLY 0x");
             rs_hex32((uint32_t)shell_vfs_op);

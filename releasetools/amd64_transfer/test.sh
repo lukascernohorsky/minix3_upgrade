@@ -90,7 +90,7 @@ esp=$out/esp
 mkdir -p "$esp/EFI/BOOT"
 compile() {
     cc -m64 -std=gnu99 -D__NetBSD__ -D__minix -D_MINIX -D_MINIX_SYSTEM=1 -D__kernel__ \
-        -nostdinc -I"$sdk" -isystem "$(cc -print-file-name=include)" -Iminix -I"$arch/include" \
+        -nostdinc -I"$sdk" -isystem "$(cc -print-file-name=include)" -Iminix -I"$out" -I"$arch/include" \
         -I"$arch" -I"$arch/bootloader" -Ireleasetools/amd64_boot_smoke \
         -I sys/external/bsd/gnu-efi/dist/inc -fshort-wchar -DGNU_EFI_USE_MS_ABI \
         -ffreestanding -fno-ident -fno-builtin -fno-stack-protector -U_FORTIFY_SOURCE -mno-red-zone \
@@ -307,6 +307,14 @@ if [ "$#" -ge 2 ]; then
                             printf '%s\n' "$shell_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
                             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK -DMINIX_AMD64_REAL_EXEC_SHELL_ENTRY=$shell_entry"
                             if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ]; then
+                                # Embed independent source bytes in the observer only.
+                                for spec in rc:rc subr:rc.subr conf:rc.conf; do
+                                    file=etc/${spec#*:}
+                                    test -s "$file"
+                                    echo "static const unsigned char script_${spec%:*}[]={"
+                                    od -An -v -tu1 "$file" | awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}'
+                                    echo '};'
+                                done > "$out/runcom_expected.h"
                                 real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_RUNCOM_CHECK"
                                 if [ "${AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK:-no}" = yes ]; then
                                     real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK"
@@ -406,8 +414,8 @@ if [ "$#" -ge 2 ]; then
                                                                 grep -Fxq "NATIVE: $marker" "$out/seen"
                                                             done
                                                         else
-                                                            boot 512 'NATIVE: REAL SHELL RUNCOM READ OK'
-                                                            for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM PROBE VERIFIED' 'REAL SHELL RUNCOM CONTENT VERIFIED' 'REAL SHELL RUNCOM READ REPLY OK'; do
+                                                            boot 512 'NATIVE: REAL SHELL RUNCOM FILES OK'
+                                                            for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM PROBE VERIFIED' 'REAL SHELL RUNCOM CONTENT VERIFIED' 'REAL SHELL RUNCOM READ REPLY OK' 'REAL SHELL VERIFIED /etc/rc' 'REAL SHELL VERIFIED /etc/rc.subr' 'REAL SHELL VERIFIED /etc/rc.conf' 'REAL SHELL STARTUP PIPE OK'; do
                                                                 grep -Fxq "NATIVE: $marker" "$out/seen"
                                                             done
                                                         fi
