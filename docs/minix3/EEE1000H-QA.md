@@ -297,3 +297,21 @@ This is not a QEMU device, a MINIX boot, a real SATA SSD test, or evidence
 of persistent cache flush. Later virtual disk qualification must boot
 MINIX, perform a normal file write/read, sync, and verify the same file
 after restarting from the installed virtual disk.
+
+### Exact USB-to-SATA installed ESP evidence
+
+The unified `auto`/display USB installer builds a separate installed ESP
+that contains the normal storage-root modules and matches its console
+profile. The serial USB profile instead copies the installed ESP from
+the release ISO. Setup writes the exact embedded payload and verifies
+every byte; the EFI filesystem is not intentionally changed by setup.
+A separate ISO-mastered image is therefore not the oracle for an
+auto/display USB installation.
+
+CI transports the exact USB RAM-root member
+`minix_x86_usb_installed_esp.img` together with the USB image in the
+checksummed boot fixture. The clean-install and restored-disk checks
+both use that sidecar and still require identical complete 64 MiB bytes,
+FAT metadata, MBR/subpartition layout and root/home/usr MFS metadata.
+Use `sh releasetools/verify_minix_installed_sata.sh SATA.img USB-ESP.img`
+for a matching USB build; `--iso` is only for the matching ISO payload.

@@ -141,6 +141,13 @@ EOF_OD
 chmod +x "$work/bin/od"
 PATH="$work/bin:$PATH" reject od-producer-failure "$disk" "$esp"
 rm "$work/bin/od"
+# Two independently built profiles may share valid FAT layout but different
+# bytes. The USB sidecar is the exact source for this disk, not the ISO.
+fresh
+cp "$esp" "$work/alternate-esp.img"
+byte "$work/alternate-esp.img" "$((67108864-1))" '\003'
+accept "$disk" "$esp"
+reject different-console-profile "$disk" "$work/alternate-esp.img"
 # Exercise exact release extraction and verification wrapper. Prefer a real
 # tiny fixture ISO if local xorriso is present; otherwise mock extraction
 # only, with the exact current release path and checked exit status.
@@ -149,6 +156,10 @@ if command -v xorriso >/dev/null 2>&1; then
     cp "$esp" "$work/iso-tree/usr/i386/binary/uefi-esp.img"
     xorriso -as mkisofs -R -o "$work/release.iso" "$work/iso-tree" >/dev/null 2>&1
     accept --iso "$disk" "$work/release.iso"
+    cp "$work/alternate-esp.img" "$work/iso-tree/usr/i386/binary/uefi-esp.img"
+    xorriso -as mkisofs -R -o "$work/alternate.iso" "$work/iso-tree" >/dev/null 2>&1
+    reject usb-disk-with-iso-profile --iso "$disk" "$work/alternate.iso"
+    accept "$disk" "$esp"
 else
     printf iso > "$work/release.iso"
     cat > "$work/bin/xorriso" <<'EOF_XORRISO'
@@ -160,6 +171,8 @@ EOF_XORRISO
     chmod +x "$work/bin/xorriso"
     export FIXTURE_ISO="$work/release.iso" FIXTURE_ESP="$esp" XORRISO="$work/bin/xorriso"
     accept --iso "$disk" "$work/release.iso"
+    FIXTURE_ESP="$work/alternate-esp.img" reject usb-disk-with-iso-profile --iso "$disk" "$work/release.iso"
+    accept "$disk" "$esp"
     FIXTURE_XORRISO_FAIL=23 reject extractor-producer-failure --iso "$disk" "$work/release.iso"
     echo 'NOTE: xorriso unavailable; extraction protocol mocked, raw comparison real'
 fi

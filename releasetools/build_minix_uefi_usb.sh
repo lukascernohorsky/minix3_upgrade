@@ -12,6 +12,15 @@ out=$(realpath -m "$2")
 CROSS_TOOLS=$(realpath "$3")
 test -f "$iso"
 test ! -e "$out"
+# Optional, exact installed ESP sidecar for artifact consumers. It must
+# name a new file, not the USB output or an existing file.
+if [[ -n ${MINIX_TEST_INSTALLED_ESP:-} ]]; then
+    test ! -L "$MINIX_TEST_INSTALLED_ESP"
+    MINIX_TEST_INSTALLED_ESP=$(realpath -m "$MINIX_TEST_INSTALLED_ESP")
+    test "$MINIX_TEST_INSTALLED_ESP" != "$out"
+    test ! -e "$MINIX_TEST_INSTALLED_ESP"
+    test ! -L "$MINIX_TEST_INSTALLED_ESP"
+fi
 export MINIX_EFI_CONSOLE=${MINIX_EFI_CONSOLE:-auto}
 set -- # The shared helper must not parse this script's three operands.
 ARCH=i386
@@ -93,3 +102,10 @@ with fat.open("rb") as src, output.open("xb") as dst:
     shutil.copyfileobj(src, dst, 1024 * 1024)
 PYIMG
 mv "$WORK_DIR/usb.img" "$out"
+# The same checked file is a member of the RAM-root filesystem generated
+# above and is what setup -E copies to SATA. Never regenerate an oracle from
+# the ISO when the USB console profile selected a different payload.
+if [[ -n ${MINIX_TEST_INSTALLED_ESP:-} ]]; then
+    cp -n "$ROOT_DIR/$payload" "$MINIX_TEST_INSTALLED_ESP"
+    cmp "$ROOT_DIR/$payload" "$MINIX_TEST_INSTALLED_ESP"
+fi

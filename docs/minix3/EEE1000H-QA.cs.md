@@ -289,3 +289,21 @@ Nejde o zařízení QEMU, boot MINIXu, fyzický test SATA SSD ani důkaz
 trvalého zápisu cache. Pozdější test virtuálního disku musí spustit
 MINIX, provést běžný zápis a čtení souboru, sync a ověřit stejný soubor
 po restartu z nainstalovaného virtuálního disku.
+
+### Přesný důkaz instalace EFI oddílu z USB na SATA
+
+Sjednocený instalátor USB v režimu `auto`/display sestavuje vlastní
+instalační ESP pro běžný kořen na disku a odpovídající konzoli.
+Sériový režim USB naopak kopíruje instalační ESP z ISO. Setup zapisuje
+přesný vložený obraz a ověřuje každý bajt; souborový systém EFI záměrně
+nemění. Samostatně sestavený obraz z ISO proto není referencí pro
+instalaci z USB v režimu auto/display.
+
+CI převáží přesný soubor z kořene USB v RAM
+`minix_x86_usb_installed_esp.img` společně s USB obrazem v archivu
+s kontrolními součty. Kontrola čisté instalace i obnoveného disku
+porovnává tento obraz a nadále vyžaduje shodu všech 64 MiB bajtů,
+metadata FAT, rozložení MBR/pododdílů a metadata MFS root/home/usr.
+Pro odpovídající USB build použij
+`sh releasetools/verify_minix_installed_sata.sh SATA.img USB-ESP.img`;
+volba `--iso` slouží pouze pro odpovídající obraz z ISO.

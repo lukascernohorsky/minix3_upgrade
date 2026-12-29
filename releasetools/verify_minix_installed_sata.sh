@@ -144,7 +144,7 @@ LC_ALL=C awk '
     }' <<EOF_BPB || fail 'Invalid FAT32 installed-ESP boot record'
 $bpb
 EOF_BPB
-# Read entire target ESP and compare exact current ISO payload. Check
+# Read entire target ESP and compare exact current installer payload. Check
 # producer status before using output (no false success via a pipeline).
 [ "$((esp_start % 128))" -eq 0 ] || exit 1
 LC_ALL=C dd if="$image" of="$work/readback.img" bs=65536 skip="$((esp_start / 128))" count=1024 2>"$work/dd.log" || { cat "$work/dd.log" >&2; exit 1; }

@@ -526,9 +526,11 @@ jobs:
         if: steps.plan.outputs.usb == 'true' || steps.plan.outputs.mbr == 'true' || steps.plan.outputs.gpt_r == 'true' || steps.plan.outputs.gpt_f == 'true'
         shell: bash
         run: |
-          bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso minix_x86_usb.img \
+          MINIX_TEST_INSTALLED_ESP="$PWD/minix_x86_usb_installed_esp.img" \
+            bash releasetools/build_minix_uefi_usb.sh minix_x86_uefi.iso minix_x86_usb.img \
             "${{ steps.build-config.outputs.path }}/bin" 2>&1 | tee "$RUNNER_TEMP/minix-results/usb-build.log"
           test -s minix_x86_usb.img
+          test "$(wc -c < minix_x86_usb_installed_esp.img)" -eq 67108864
 
       - name: Build experimental native BIOS USB installer
         if: steps.plan.outputs.bios_usb == 'true'
@@ -561,7 +563,10 @@ jobs:
             done
           fi
           images=(minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso)
-          if test -s minix_x86_usb.img; then images+=(minix_x86_usb.img); fi
+          if test -s minix_x86_usb.img; then
+            test "$(wc -c < minix_x86_usb_installed_esp.img)" -eq 67108864
+            images+=(minix_x86_usb.img minix_x86_usb_installed_esp.img)
+          fi
           if [[ "${{ steps.plan.outputs.bios_usb }}" == true ]]; then
             test -s minix_x86_usb_bios.img
             images+=(minix_x86_usb_bios.img)
@@ -853,11 +858,11 @@ jobs:
           python3 releasetools/test_minix_uefi.py --install-to "$work/sata.img" --usb-install \
             minix_x86_usb.img /usr/share/OVMF/OVMF_CODE_4M.fd "$work/usb-vars.fd" "$out/usb-install"
 
-      - name: Verify installed SATA layout, MFS and exact release ESP
+      - name: Verify installed SATA layout, MFS and exact USB-embedded installed ESP
         shell: bash
         run: |
           out="$RUNNER_TEMP/minix-results"
-          sh releasetools/verify_minix_installed_sata.sh --iso "$RUNNER_TEMP/minix-sata/sata.img" minix_x86_uefi.iso > "$out/usb-installed-layout.log" 2>&1 || { cat "$out/usb-installed-layout.log"; exit 1; }
+          sh releasetools/verify_minix_installed_sata.sh "$RUNNER_TEMP/minix-sata/sata.img" minix_x86_usb_installed_esp.img > "$out/usb-installed-layout.log" 2>&1 || { cat "$out/usb-installed-layout.log"; exit 1; }
           cat "$out/usb-installed-layout.log"
 
       - name: Pack the clean installed SATA snapshot

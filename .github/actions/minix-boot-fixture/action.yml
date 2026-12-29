@@ -21,6 +21,10 @@ runs:
         (cd "$fixture" && sha256sum --check SHA256SUMS)
         tar -xzf "$fixture/images.tar.gz"
         sha256sum --check .ci-fixture-sha256
+        if test -f minix_x86_usb.img; then
+          grep -Eq '^[0-9a-f]{64}  minix_x86_usb_installed_esp\.img$' .ci-fixture-sha256
+          test "$(wc -c < minix_x86_usb_installed_esp.img)" -eq 67108864
+        fi
         mkdir -p "$RUNNER_TEMP/minix-results"
     - uses: actions/download-artifact@v4
       if: inputs.installed == 'true'
@@ -42,8 +46,8 @@ runs:
       run: |
         sudo apt-get update
         sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso binutils
-    - name: Verify restored installed SATA layout, MFS and current-release ESP
+    - name: Verify restored installed SATA layout, MFS and exact USB-embedded installed ESP
       if: inputs.installed == 'true'
       shell: bash
       run: |
-        sh releasetools/verify_minix_installed_sata.sh --iso "$RUNNER_TEMP/minix-sata/sata.img" minix_x86_uefi.iso
+        sh releasetools/verify_minix_installed_sata.sh "$RUNNER_TEMP/minix-sata/sata.img" minix_x86_usb_installed_esp.img
