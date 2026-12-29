@@ -89,7 +89,15 @@ run_case 1 "$tmp/bin" 1 'must-not-hide-error' ''
 run_case 127 "$tmp/empty-bin" 0 '' ''
 rc_directories="$tmp/empty-rc $tmp/not-present"
 run_case 1 "$tmp/bin" 0 '' ''
-echo 'PASS: rcorder PATH, glob, directories/empty list, success/override, error and metadata status (7 cases)'
+grep -Fq "no startup scripts found (1 directories, 1 entries)" "$tmp/output"
+rc_directories="$tmp/not-present"
+run_case 1 "$tmp/bin" 0 '' ''
+grep -Fq "no startup scripts found (0 directories, 0 entries)" "$tmp/output"
+mkdir "$tmp/empty-only"
+rc_directories="$tmp/empty-only"
+run_case 1 "$tmp/bin" 0 '' ''
+grep -Fq "no startup scripts found (1 directories, 0 entries)" "$tmp/output"
+echo 'PASS: rcorder PATH, glob, directories/empty list, success/override, error and metadata status (9 cases)'
 if [ "$#" -eq 3 ]; then
     case "$1" in /*) ;; *) exit 2 ;; esac
     [ -x "$1" ] && [ -f "$2" ] && [ -f "$3" ]

@@ -31,6 +31,21 @@ int main(void)
     state.entries[0].count=UINT32_MAX;
     s=runcom_diag_observe(&state,"KCALL",1,15,-1);
     assert(!s.emit && !s.overflow && s.count==UINT32_MAX);
+    struct runcom_fs_pending pending={0};
+    int32_t op=-1;
+    assert(!runcom_fs_replied(&pending,1,&op) && op==-1);
+    runcom_fs_requested(&pending,1234,100,1);
+    assert(!runcom_fs_replied(&pending,1235,&op) && op==-1);
+    assert(runcom_fs_replied(&pending,1234,&op) && op==100);
+    assert(!runcom_fs_replied(&pending,1234,&op));
+    runcom_fs_requested(&pending,1234,101,1);
+    runcom_fs_requested(&pending,1234,102,0);
+    assert(!runcom_fs_replied(&pending,1234,&op));
+    runcom_fs_requested(&pending,1234,103,1);
+    runcom_fs_requested(&pending,5678,104,1);
+    assert(!runcom_fs_replied(&pending,1234,&op));
+    assert(runcom_fs_replied(&pending,5678,&op) && op==104);
+    puts("PASS: ordinary VFS request correlation, repeat, untracked replacement and endpoint reuse");
     puts("PASS: runcom diagnostics first/distinct signatures, 100000 repeats, bounded overflow and saturation");
     return 0;
 }

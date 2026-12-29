@@ -57,4 +57,25 @@ runcom_diag_observe(struct runcom_diag_state *state, const char *kind,
     *e=(struct runcom_diag_entry){kind,endpoint,op,status,0};
     return runcom_diag_tick(&e->count,0);
 }
+/* A pending ordinary filesystem call is associated with its full process
+ * endpoint, not merely a reusable process slot. Nothing here participates
+ * in syscall dispatch, validation, or the result returned to the caller. */
+struct runcom_fs_pending {
+    int32_t endpoint, op;
+    int valid;
+};
+static inline void
+runcom_fs_requested(struct runcom_fs_pending *p, int32_t endpoint,
+    int32_t op, int selected)
+{
+    *p=(struct runcom_fs_pending){endpoint,op,selected!=0};
+}
+static inline int
+runcom_fs_replied(struct runcom_fs_pending *p, int32_t endpoint, int32_t *op)
+{
+    if (!p->valid || p->endpoint!=endpoint) return 0;
+    *op=p->op;
+    p->valid=0;
+    return 1;
+}
 #endif

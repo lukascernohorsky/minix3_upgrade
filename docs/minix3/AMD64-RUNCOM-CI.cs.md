@@ -140,3 +140,12 @@ RAM disku navíc stejnou funkci ověří skutečný hostitelský rcorder se
 startovacími skripty MINIXu. Tím ještě není prokázán běh rcorder
 v AMD64 hostu; QEMU musí nadále splnit stávající nativní CPL3 a INIT
 kontroly.
+
+
+Při prázdném seznamu skutečný shell vypíše počet rozpoznaných adresářů
+a nalezených položek. Samostatný testovací pozorovatel zaznamenává omezený
+vzorek běžných požadavků VFS stat/fstat/lstat/open/getdents a odpovědí
+podle úplného endpointu. Nevypisuje cesty, adresy ani data; nesouvisející
+požadavek či opětovné použití slotu nelze přiřadit staršímu požadavku.
+Vzorkování má vlastní omezenou tabulku a nemění oprávnění, datové
+přenosy ani podmínky dokončení startu.

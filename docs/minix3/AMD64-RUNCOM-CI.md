@@ -139,3 +139,12 @@ The expanded RAM-disk builder additionally uses the real host-built
 rcorder with the staged MINIX startup scripts and the same shell function.
 This does not establish that the AMD64 guest can run rcorder; QEMU
 completion still requires the existing native CPL3 and INIT wait gates.
+
+
+When the startup list is empty, the real shell reports the number of
+directories recognized and nonliteral matches. The qualification-only
+observer separately samples ordinary VFS stat/fstat/lstat/open/getdents
+requests and matching replies by full endpoint. No filesystem paths,
+addresses or data are recorded; unrelated requests and endpoint reuse
+cannot match an earlier request. Sampling has its own bounded table and
+does not affect permissions, transfers or completion gates.

@@ -72,7 +72,9 @@ eval "exec ${_rc_original_stderr_fd}>&2"
 #
 rc_order_startup_scripts()
 {
-	local rcd script order_status
+	local rcd script order_status directories entries
+	directories=0
+	entries=0
 
 	print_rc_metadata "cmd-name:rcorder"
 	# Build the argument vector directly. An empty glob must not be passed
@@ -80,14 +82,19 @@ rc_order_startup_scripts()
 	set --
 	for rcd in ${rc_directories:-/etc/rc.d}; do
 		[ -d "$rcd" ] || continue
+		directories=$((directories+1))
 		for script in "$rcd"/*; do
+			# A literal unmatched pattern is not an enumerated entry.
+			if [ "$script" != "$rcd/*" ]; then
+				entries=$((entries+1))
+			fi
 			[ -f "$script" ] || continue
 			set -- "$@" "$script"
 		done
 	done
 	if [ "$#" -eq 0 ]; then
 		files=
-		echo "$0: no startup scripts found" >&2
+		echo "$0: no startup scripts found ($directories directories, $entries entries)" >&2
 		print_rc_metadata "cmd-status:rcorder:1"
 		return 1
 	fi

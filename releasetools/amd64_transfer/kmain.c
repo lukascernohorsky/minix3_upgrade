@@ -520,9 +520,10 @@ amd64_test_mib_scope(unsigned phase, unsigned a, unsigned b, unsigned c)
  * deliberately independent of this bounded log. */
 static struct runcom_diag_state runcom_diagnostics;
 static void
-runcom_diag_report(endpoint_t endpoint, const char *kind, int op, int status)
+runcom_diag_report_state(struct runcom_diag_state *state, endpoint_t endpoint,
+    const char *kind, int op, int status)
 {
-    struct runcom_diag_sample sample=runcom_diag_observe(&runcom_diagnostics,
+    struct runcom_diag_sample sample=runcom_diag_observe(state,
         kind,(int32_t)endpoint,(int32_t)op,(int32_t)status);
     if (!sample.emit) return;
     if (sample.overflow) {
@@ -544,6 +545,12 @@ runcom_diag_report(endpoint_t endpoint, const char *kind, int op, int status)
     direct_print("\n");
 }
 
+static void
+runcom_diag_report(endpoint_t endpoint, const char *kind, int op, int status)
+{
+    runcom_diag_report_state(&runcom_diagnostics,endpoint,kind,op,status);
+}
+
 void
 amd64_test_real_init_error(struct proc *p, const char *kind, int op, int status)
 {
@@ -551,6 +558,33 @@ amd64_test_real_init_error(struct proc *p, const char *kind, int op, int status)
 }
 
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+/* Separate bounded sampling: repeated service/exec traffic must not
+ * exhaust the filesystem diagnostics before the startup shell lists rc.d.
+ * Log operation and return status only, not paths, buffers or addresses. */
+static struct runcom_diag_state runcom_fs_diagnostics;
+static struct runcom_fs_pending runcom_fs_calls[NR_PROCS];
+static void
+runcom_fs_observe(struct proc *p,const message *m)
+{
+    if (p==proc_addr(VFS_PROC_NR) && IS_VFS_CALL(m->m_type)) {
+        const endpoint_t ep=m->m_source;
+        const int slot=_ENDPOINT_P(ep);
+        const int op=m->m_type;
+        const int selected=op==VFS_STAT || op==VFS_FSTAT ||
+            op==VFS_LSTAT || op==VFS_GETDENTS || op==VFS_OPEN;
+        if (slot<NR_BOOT_MODULES || slot>=NR_PROCS) return;
+        runcom_fs_requested(&runcom_fs_calls[slot],ep,op,selected);
+        if (selected)
+            runcom_diag_report_state(&runcom_fs_diagnostics,ep,
+                "runcom ordinary VFS request",op,OK);
+    } else if (m->m_source==VFS_PROC_NR &&
+        p->p_nr>=NR_BOOT_MODULES && p->p_nr<NR_PROCS) {
+        int32_t op;
+        if (runcom_fs_replied(&runcom_fs_calls[p->p_nr],p->p_endpoint,&op))
+            runcom_diag_report_state(&runcom_fs_diagnostics,p->p_endpoint,
+                "runcom ordinary VFS reply",op,m->m_type);
+    }
+}
 static void
 runcom_exec_observe(struct proc *p,const message *m)
 {
@@ -882,7 +916,10 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         direct_print("NATIVE: REAL CHILD VFS EXEC REPLY OK\n");
     }
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
-    if (init_exec_done) runcom_exec_observe(p,m);
+    if (init_exec_done) {
+        runcom_exec_observe(p,m);
+        runcom_fs_observe(p,m);
+    }
 #ifdef MINIX_AMD64_RUNCOM_INIT_WAIT_CHECK
     if (init_fork_parent_ok && p==proc_addr(PM_PROC_NR) &&
         m->m_source==INIT_PROC_NR && m->m_type==PM_WAIT4)
