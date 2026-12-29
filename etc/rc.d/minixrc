@@ -20,7 +20,10 @@ minixrc_start()
 	else
 		status=$?
 		printf 'MINIX startup failure: /etc/rc.minix start exited %s\n' "$status" >&2
-		stop_boot
+		# The mandatory rc bridge returns its exact failure to rc_real_work,
+		# which emits final metadata and exits without killing an unrelated
+		# process when ps could not identify the worker.
+		return "$status"
 	fi
 }
 

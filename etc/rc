@@ -114,6 +114,47 @@ rc_order_startup_scripts()
 }
 
 #
+# Select the actual worker identity for the optional metadata flusher.
+# If ps cannot identify it, retain the historical RC_PID fallback only
+# for legacy rc consumers, not for launching an unbounded background loop.
+#
+rc_select_worker_pid()
+{
+    RC_PID=$$
+    rc_worker_known=no
+    candidate=$(/bin/sh -c 'ps -p $$ -o ppid=') || return 0
+    candidate=${candidate#"${candidate%%[![:space:]]*}"}
+    candidate=${candidate%"${candidate##*[![:space:]]}"}
+    case "$candidate" in
+        ''|*[!0-9]*) return 0 ;;
+    esac
+    [ "$candidate" -gt 1 ] 2>/dev/null || return 0
+    [ "$candidate" != "$$" ] || return 0
+    kill -0 "$candidate" >/dev/null 2>&1 || return 0
+    RC_PID=$candidate
+    rc_worker_known=yes
+}
+
+# The MINIX bridge is the mandatory core startup script. Optional
+# NetBSD rc.d service failures still produce their ordinary metadata.
+rc_start_ordered_scripts()
+{
+    for _rc_elem in $files; do
+        print_rc_metadata "cmd-name:$_rc_elem"
+        if run_rc_script "$_rc_elem" start; then
+            status=0
+        else
+            status=$?
+        fi
+        print_rc_metadata "cmd-status:$_rc_elem:$status"
+        case "$_rc_elem" in
+            minixrc|*/minixrc) [ "$status" -eq 0 ] || return "$status" ;;
+        esac
+    done
+    return 0
+}
+
+#
 # rc_real_work
 #	Do the real work.  Output from this function will be piped into
 #	rc_postprocess(), and some of the output will be marked as
@@ -163,8 +204,7 @@ rc_real_work()
 	# fails, or returns the pid of an ephemeral process that exits
 	# before the "kill" command, then we fall back to using "$$".
 	#
-	RC_PID=$(/bin/sh -c 'ps -p $$ -o ppid=') || RC_PID=$$
-	kill -0 $RC_PID >/dev/null 2>&1 || RC_PID=$$
+	rc_select_worker_pid
 
 	#
 	# As long as process $RC_PID is still running, send a "nop"
@@ -173,16 +213,18 @@ rc_real_work()
 	# rc.d scripts that are NOT marked with "KEYWORD: interactive"
 	# nevertheless attempt to print prompts and wait for input.
 	#
-	(
-	    # First detach from tty, to avoid intercepting SIGINFO.
-	    eval "exec ${_rc_original_stdout_fd}<&-"
-	    eval "exec ${_rc_original_stderr_fd}<&-"
-	    exec </dev/null >/dev/null 2>&1
-	    while kill -0 $RC_PID ; do
-		print_rc_metadata "nop"
-		sleep 3
-	    done
-	) &
+	if [ "$rc_worker_known" = yes ]; then
+	    (
+	        # First detach from tty, to avoid intercepting SIGINFO.
+	        eval "exec ${_rc_original_stdout_fd}<&-"
+	        eval "exec ${_rc_original_stderr_fd}<&-"
+	        exec </dev/null >/dev/null 2>&1
+	        while kill -0 "$RC_PID" ; do
+	            print_rc_metadata "nop"
+	            sleep 3
+	        done
+	    ) &
+	fi
 
 	#
 	# Get a list of all rc.d scripts, and use rcorder to choose
@@ -196,11 +238,7 @@ rc_real_work()
 	#
 	# Run the scripts in order.
 	#
-	for _rc_elem in $files; do
-		print_rc_metadata "cmd-name:$_rc_elem"
-		run_rc_script $_rc_elem start
-		print_rc_metadata "cmd-status:$_rc_elem:$?"
-	done
+	rc_start_ordered_scripts || exit $?
 
 	print_rc_metadata "end:$(date)"
 	exit 0

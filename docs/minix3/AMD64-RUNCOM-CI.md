@@ -73,7 +73,7 @@ a raw memory reader or bypass the MIB server. The host-model fixture
 exercises ordinary process records, parent PID, bounded argument data,
 retry and existing permission-denial propagation. The larger real
 root has a bounded 16 MiB boot reservation and a matched VM/kernel
-service manifest limit of 1280 pages; the older MFS layouts are
+service manifest limit (previously 1280 pages); the older MFS layouts are
 still independently checked. Actual guest execution remains a CI gate.
 
 A successful completion phase is still not an interactive login or an
@@ -279,3 +279,33 @@ on both IPC profiles; they never execute a guest or control a real host
 process/device. Ordinary ps process information, general signal and
 terminal behavior, interactive login and installation still require
 actual native results. No permissions are added to the kernel call mask.
+
+## Larger MEMORY image and rc lifecycle
+
+The Ubuntu IPC120 job of CI #17 built a 4,755,456-byte MFS, 13 pages
+larger than the locally qualified IPC120 image. It then stopped in the
+MEMORY loader preflight with the old 1280-page per-service limit: the
+service requires its actual ELF/stack plus 64 heap pages. The separate
+kernel and VM manifest capacity is now a matched 1536 pages; the
+existing address, permission and aggregate 4096-page reservation checks
+are unchanged. The real loader accepts a benign 1266 ELF/stack-page
+fixture plus 64 heap pages, and rejects 1554 plus 64 with an explicit
+capacity diagnostic. This is not a guest executable or relaxed check.
+
+The actual IPC56 run of CI #17 reached the multiuser-startup messages and
+confirmed the sysenv and stty markers and ordinary PM stop calls. It did
+not reach INIT's successful runcom wait. When ps cannot identify the
+subshell, the optional rc metadata flusher is no longer launched with
+the top-level PID as a fallback. The mandatory MINIX rc bridge returns
+and propagates its actual status rather than signaling the assumed
+parent. Optional rc.d errors still have their ordinary logging. The
+root device is checked before any cleanup: an active or unknown
+/dev/imgrd is never detached or freed, and an unsuccessful unmount
+is never followed by a resize. A failed fsck or mount is not reported
+as successful multiuser startup. These host-model tests perform no
+real device operations or process signals.
+
+The missing actual service/FS and hotplug programs in the qualification
+root, supported clock operations, process information and successful
+authenticated login remain further prerequisites. No test success
+criterion is removed.

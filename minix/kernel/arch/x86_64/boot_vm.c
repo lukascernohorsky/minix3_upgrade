@@ -801,7 +801,7 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
     static struct vm_pt64_page allocated[PT64_SERVICE_BIND_PAGES*VM_PT64_ALLOC_PER_PAGE];
     const struct vm_pt64_workspace space={undo,__arraycount(undo),
         allocated,__arraycount(allocated)};
-    _Static_assert(PT64_SERVICE_BIND_PAGES+AMD64_ROOT_MAX_SPANS<=
+    _Static_assert(PT64_SERVICE_BIND_PAGES+AMD64_ROOT_MAX_SPANS==
         AMD64_ADMISSION_MAX_SPANS,"service admission capacity");
     struct amd64_boot_vm *b=configured;
     if (!p || !req || !amd64_boot_kernel_active() ||

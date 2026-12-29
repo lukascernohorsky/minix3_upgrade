@@ -524,7 +524,11 @@ int main(void)
 {
     struct exec_info e={.hdr=(char *)header,.hdr_len=sizeof(header),
         .filesize=$rs_file_size,.stack_high=0x70000000,.stack_size=64*1024};
-    if (libexec_native_prepare_image(&e,&plan)!=0 || !plan.pc || plan.count<2) return 1;
+    int result=libexec_native_prepare_image(&e,&plan);
+    if (result!=0 || !plan.pc || plan.count<2) {
+        printf("native RS image preflight: ELF plan rejected (%d)\n",result);
+        return 1;
+    }
     size_t pages=(plan.stack_high-plan.stack_low)/4096;
     for (size_t i=0;i<plan.count;++i) {
         const struct libexec_native_segment *s=&plan.segment[i];
@@ -533,7 +537,12 @@ int main(void)
     }
     /* The service loader maps heap pages in addition to the ELF and stack.
      * These VM-allocated frames do not consume kernel table reserve. */
-    if (pages + (plan.heap_floor ? $heap_pages : 0) > $bind_pages) return 3;
+    const size_t heap=plan.heap_floor ? $heap_pages : 0;
+    if (pages>$bind_pages || heap>$bind_pages-pages) {
+        printf("native RS image preflight: %lu ELF/stack + %lu heap pages exceed %u-page service manifest\n",
+            (unsigned long)pages,(unsigned long)heap,$bind_pages);
+        return 3;
+    }
     printf("PASS: native RS image preflight: %lu segments, %lu payload pages, entry 0x%lx\\n",
         (unsigned long)plan.count,(unsigned long)pages,(unsigned long)plan.pc);
     return 0;
@@ -1001,8 +1010,13 @@ C
         sed "s/\.filesize=[0-9][0-9]*/.filesize=$image_size/;s/native RS image/native memory image/" >> "$work/memory-preflight.c"
     compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections -c "$work/memory-preflight.c" -o "$work/memory-preflight.o"
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/memory-preflight.o" "$work/boot-loader.o" -o "$work/memory-preflight"
-    "$work/memory-preflight" > "$work/memory-preflight.out"
-    cat "$work/memory-preflight.out"
+    if "$work/memory-preflight" > "$work/memory-preflight.out" 2>&1; then
+        cat "$work/memory-preflight.out"
+    else
+        status=$?
+        cat "$work/memory-preflight.out" >&2
+        exit "$status"
+    fi
     echo 'PASS: actual host-linked static ELF64 memory with real block/character libraries and qualification MFS ramdisk; not executed'
     if [ -n "${X86_QUALIFICATION_USERLAND:-}" ]; then
         sh releasetools/check_amd64_embedded_mfs.sh "$work/memory.elf" "$work/memory/imgrd.mfs"
@@ -1037,6 +1051,49 @@ C
         "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/fixture-$fixture-preflight.o" "$work/boot-loader.o" -o "$work/fixture-$fixture-preflight"
         "$work/fixture-$fixture-preflight" > "$work/fixture-$fixture-preflight.out"
         cat "$work/fixture-$fixture-preflight.out"
+    done
+    # Inert, never-executed ELF fixtures exercise the actual service
+    # image planner around the larger manifest. The compact old 1280-page
+    # ceiling must no longer reject an ordinary image like the hosted
+    # expanded MEMORY, while an image above the new bound still fails.
+    cat > "$work/service-capacity.S" <<'S'
+.section .text.start,"ax"
+.globl _start
+_start: ret
+.section .data,"aw"
+.byte 1
+.section .bss,"aw",@nobits
+.balign 4096
+.skip SERVICE_CAPACITY_PAGES*4096
+.section .note.GNU-stack,"",@progbits
+S
+    for fixture in near over; do
+        case "$fixture" in near) fixture_pages=1248;; over) fixture_pages=1536;; esac
+        x86_archive_compile -D__NetBSD__ -D_MINIX -DSERVICE_CAPACITY_PAGES="$fixture_pages" \
+            -c "$work/service-capacity.S" -o "$work/capacity-$fixture.o"
+        "$target_ld" -m "$emu" -z max-page-size=4096 --fatal-warnings \
+            -T releasetools/amd64_transfer/vm.lds "$work/capacity-$fixture.o" -o "$work/capacity-$fixture.elf"
+        fixture_size=$(wc -c < "$work/capacity-$fixture.elf" | tr -d ' ')
+        sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/capacity-$fixture.c"
+        head -c 4096 "$work/capacity-$fixture.elf" | od -An -v -tu1 | \
+            awk '{for(i=1;i<=NF;i++) printf "%s,", $i; print ""}' >> "$work/capacity-$fixture.c"
+        sed -n '/^};$/,$p' "$work/rs-preflight.c" | \
+            sed "s/\.filesize=[0-9]*/.filesize=$fixture_size/;s/native RS image/native capacity-$fixture image/g" >> "$work/capacity-$fixture.c"
+        compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections \
+            -c "$work/capacity-$fixture.c" -o "$work/capacity-$fixture-model.o"
+        "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/capacity-$fixture-model.o" "$work/boot-loader.o" -o "$work/capacity-$fixture-model"
+        if [ "$fixture" = near ]; then
+            "$work/capacity-$fixture-model" > "$work/capacity-$fixture.out"
+            cat "$work/capacity-$fixture.out"
+            awk -v heap="${heap_pages%u}" -v cap="${bind_pages%u}" '/^PASS: native capacity-near image preflight:/ {if ($8+heap<=1280 || $8+heap>cap)exit 2; ++n} END{if(n!=1)exit 1}' "$work/capacity-$fixture.out"
+        else
+            if "$work/capacity-$fixture-model" > "$work/capacity-$fixture.out" 2>&1; then
+                echo "oversized service image incorrectly accepted" >&2; exit 1
+            else
+                test "$?" -eq 3
+            fi
+            grep -F "exceed ${bind_pages%u}-page service manifest" "$work/capacity-$fixture.out"
+        fi
     done
     # The actual native transfer test loads ten real images, one
     # small peer image and one large init fixture. Every loader plan

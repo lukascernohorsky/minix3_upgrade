@@ -75,7 +75,7 @@ fyzické paměti ani neobchází kontroly MIB. Lokální modelový test
 ověřuje záznamy procesů, PID rodiče, omezené argumenty, opakování
 dotazu a zachování odmítnutí přístupu. Pro skutečný rozšířený kořen
 je boot rezerva omezena na 16 MiB a shodný limit seznamu stránek služby
-ve VM a kernelu je 1280 stránek; předchozí obrazové varianty se
+ve VM a kernelu byl původně 1280 stránek; předchozí obrazové varianty se
 stále ověřují samostatně. Skutečné spuštění zůstává podmínkou CI.
 
 Úspěch této fáze stále neznamená interaktivní přihlášení nebo
@@ -271,3 +271,30 @@ a omezené vstupy v obou IPC profilech bez ovládání reálného procesu či
 zařízení. Běžné ps, další signálové a terminálové funkce, přihlášení
 a instalace stále vyžadují skutečné runtime ověření. Maska oprávnění
 kernel callů se nemění.
+
+## Větší obraz MEMORY a životní cyklus rc
+
+Ubuntu běh IPC120 v CI #17 vytvořil MFS o velikosti 4 755 456 bajtů,
+o 13 stránek více než lokálně kvalifikovaný IPC120 obraz. Poté skončil
+v preflight služby MEMORY s dosavadním limitem 1280 stránek na službu;
+k ELF a zásobníku je nutné připočíst 64 stránek haldy. Souhlasný limit
+manifestu VM a kernelu je nyní 1536 stránek. Ověření rozsahů, oprávnění
+a celkové rezervy 4096 stránek zůstává stejné. Skutečný loader přijímá
+neškodný zkušební ELF se 1266 stránkami ELF/zásobníku a 64 haldy,
+odmítá 1554 + 64 s přesnou diagnostikou kapacity. Zkušební ELF se
+nespouští.
+
+IPC56 v CI #17 skutečně došel k hlášení multiuser startu, ověřil sysenv,
+stty a běžné operace zastavení v PM. Úspěšné čekání INIT zatím chybí.
+Když ps neurčí subshell, volitelný flusher metadat se již nespouští
+s náhradním PID hlavního shellu. Povinný most MINIX rc vrací a předává
+skutečný chybový stav; není nutné signalizovat předpokládaného rodiče.
+Volitelné rc.d skripty zachovávají zaznamenávání chyb. Před uvolněním
+se ověřuje kořenové zařízení: aktivní ani neurčený /dev/imgrd se
+neodpojuje ani neuvolňuje, neúspěšný unmount nevede ke změně velikosti
+ramdisku. Chybný fsck či mount již nepředstírá úspěšný multiuser start.
+Hostitelské modely neprovádějí skutečné operace zařízení ani signály.
+
+Stále je nutné doplnit skutečné servisní, souborové a hotplug nástroje
+do kvalifikačního obrazu, čas, procesové informace a ověřit skutečné
+přihlášení. Žádné původní kritérium úspěchu testu se neodstraňuje.

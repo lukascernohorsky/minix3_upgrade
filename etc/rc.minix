@@ -24,6 +24,33 @@ read_boot_param()
     fi
 }
 
+# The embedded boot image may still be the mounted root. The absence of
+# a parameter is not proof that this device is safe to detach or free.
+# Never resize a mounted/unknown root or a failed unmount.
+free_unused_boot_ramdisk()
+{
+    current_root=$(printroot -r) || {
+        echo "MINIX boot: cannot identify root; not releasing boot ramdisk" >&2
+        return 1
+    }
+    case "$current_root" in
+        /dev/imgrd) return 0 ;;
+        /dev/?*) case "$current_root" in
+                   *[!A-Za-z0-9_./-]*)
+                       echo "MINIX boot: invalid root device; not releasing boot ramdisk" >&2
+                       return 1 ;;
+                 esac ;;
+        *) echo "MINIX boot: invalid root device; not releasing boot ramdisk" >&2
+           return 1 ;;
+    esac
+    if umount /dev/imgrd >/dev/null; then
+        ramdisk 0 /dev/imgrd || echo "Failed to free boot ramdisk" >&2
+    else
+        echo "Failed to unmount boot ramdisk; not freeing it" >&2
+    fi
+    return 0
+}
+
 # The normal system boot situation is that init(8) invokes the ramdisk RC
 # script, which invokes the NetBSD rc infrastructure, which in turn calls this
 # script through /etc/rc.d/minixrc.  With a boot ramdisk (x86_ramimage), the
@@ -282,15 +309,15 @@ start)
         exit 1
     fi
 
-    # fsck + mount using /etc/fstab.
-    fsck -x / $fflag $fsckopts
-    mount -a
+    # fsck + mount using /etc/fstab. The shipped wrapper uses explicit
+    # nonzero error statuses; a failed check must not be followed by a mount.
+    fsck -x / $fflag $fsckopts || exit $?
+    mount -a || exit $?
 
     if [ "$bootramdisk_present" = no ]
     then
-	# Unmount and free now defunct ramdisk
-	umount /dev/imgrd > /dev/null || echo "Failed to unmount boot ramdisk"
-	ramdisk 0 /dev/imgrd || echo "Failed to free boot ramdisk"
+	# Release only an actually unused, successfully detached ramdisk.
+	free_unused_boot_ramdisk || exit $?
     fi
 
     # Initialize files.
