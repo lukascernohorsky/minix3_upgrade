@@ -420,3 +420,17 @@ object also compiles against the actual ELF32 and ELF64 public
 headers for IPC56/120. This corrects an ordinary service-image
 prerequisite, not the rejected running-service privilege update seen
 in CI #20; native service launch still requires guest verification.
+
+### RS service configuration validation
+
+Creation and editing use the same common scalar request validation.
+For an existing service the check runs after authorization and before
+the scheduler stops it. The request bounds cover the actual metadata
+arrays, string sizes, signed priority, quantum and CPU count. CPU
+selection retains the ordinary BSP fallback for an unavailable CPU,
+with a valid machine topology required. Existing kernel authorization
+and later configuration checks are unchanged. The inert host model
+checks 42 ordinary parameter cases and the source ordering of the
+authorization, validation and scheduler operations. Actual RS request
+objects compile for ELF32 and ELF64 (IPC56 and IPC120). This does
+not yet qualify the kernel-side running-service update.

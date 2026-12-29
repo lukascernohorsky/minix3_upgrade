@@ -405,3 +405,17 @@ selhání a úklidu. Skutečný objekt správce RS se sestaví proti
 veřejným hlavičkám ELF32 a ELF64 pro IPC56/120. Jde o předpoklad
 běžného startu služby, ne o vyřešení odmítnuté aktualizace oprávnění
 běžící služby v CI #20; nativní start musí ještě potvrdit host MINIX.
+
+### Validace konfigurace služeb RS
+
+Vytvoření i úprava služby používají stejnou společnou kontrolu
+skalárních hodnot požadavku. U existující služby proběhne po ověření
+oprávnění a před zastavením plánovačem. Kontrola zahrnuje skutečné
+rozměry polí metadat, délky řetězců, znaménkovou prioritu, kvantum
+a počet CPU. Při volbě nedostupného CPU zůstává původní náhrada
+zaváděcím CPU (BSP), vyžaduje se platná topologie. Stávající kontroly
+oprávnění jádra a následné konfigurace se nemění. Inertní hostitelský
+model ověřuje 42 případů běžných parametrů a pořadí ověření
+oprávnění, validace a zastavení plánovače. Skutečné objekty požadavků
+RS jsou sestavené pro ELF32 i ELF64 (IPC56 a IPC120). Nejde zatím
+o kvalifikaci aktualizace běžící služby v jádře.

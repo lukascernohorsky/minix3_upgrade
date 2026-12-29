@@ -329,6 +329,11 @@ int do_edit(message *m_ptr)
   if((r = check_call_permission(m_ptr->m_source, RS_EDIT, rp)) != OK)
       return r;
 
+  /* Validate the ordinary request before stopping a running service.
+   * Authorization and the existing edit/privilege checks are unchanged. */
+  if((r = check_request(&rs_start)) != OK)
+      return r;
+
   if(rs_verbose)
       printf("RS: %s edits settings\n", srv_to_string(rp));
 
@@ -1264,6 +1269,25 @@ int do_fi(message *m_ptr)
  *===========================================================================*/
 static int check_request(struct rs_start *rs_start)
 {
+  /* Check the same scalar bounds for creation and editing before
+   * modifying any service slot. The existing per-field checks remain. */
+  if (rs_start->rss_ipclen == 0 || rs_start->rss_ipclen >= MAX_IPC_LIST ||
+      rs_start->rss_cmdlen == 0 ||
+      (rs_start->rss_nr_irq != RSS_IRQ_ALL &&
+       (rs_start->rss_nr_irq < 0 || rs_start->rss_nr_irq > NR_IRQ ||
+        rs_start->rss_nr_irq > RSS_NR_IRQ)) ||
+      (rs_start->rss_nr_io != RSS_IO_ALL &&
+       (rs_start->rss_nr_io < 0 || rs_start->rss_nr_io > NR_IO_RANGE ||
+        rs_start->rss_nr_io > RSS_NR_IO)) ||
+      rs_start->rss_nr_control < 0 || rs_start->rss_nr_control > RS_NR_CONTROL) {
+      printf("RS: check_request: invalid service metadata bounds\n");
+      return EINVAL;
+  }
+  if (rs_start->rss_cmdlen >= MAX_COMMAND_LEN ||
+      rs_start->rss_prognamelen >= RS_MAX_LABEL_LEN ||
+      rs_start->rss_scriptlen >= MAX_SCRIPT_LEN)
+      return E2BIG;
+
   /* Verify scheduling parameters */
   if (rs_start->rss_scheduler != KERNEL && 
 	(rs_start->rss_scheduler < 0 || 
@@ -1272,28 +1296,32 @@ static int check_request(struct rs_start *rs_start)
 		rs_start->rss_scheduler);
 	return EINVAL;
   }
-  if (rs_start->rss_priority >= NR_SCHED_QUEUES) {
-	printf("RS: check_request: priority %u out of range\n", 
+  if (rs_start->rss_priority < 0 ||
+	rs_start->rss_priority >= NR_SCHED_QUEUES) {
+	printf("RS: check_request: priority %d out of range\n", 
 		rs_start->rss_priority);
 	return EINVAL;
   }
   if (rs_start->rss_quantum <= 0) {
-	printf("RS: check_request: quantum %u out of range\n", 
+	printf("RS: check_request: quantum %d out of range\n", 
 		rs_start->rss_quantum);
 	return EINVAL;
   }
 
-  if (rs_start->rss_cpu == RS_CPU_BSP)
-	  rs_start->rss_cpu = machine.bsp_id;
-  else if (rs_start->rss_cpu == RS_CPU_DEFAULT) {
-	  /* keep the default value */
+  if (rs_start->rss_cpu == RS_CPU_DEFAULT) {
+      /* keep the default value */
+  } else if (rs_start->rss_cpu == RS_CPU_BSP ||
+      (rs_start->rss_cpu >= 0 &&
+       (unsigned)rs_start->rss_cpu >= machine.processors_count)) {
+      if (machine.processors_count == 0 ||
+          machine.bsp_id >= machine.processors_count)
+          return EINVAL;
+      if (rs_start->rss_cpu != RS_CPU_BSP)
+          printf("RS: cpu number %d outside %u CPUs, using BSP\n",
+              rs_start->rss_cpu, machine.processors_count);
+      rs_start->rss_cpu = machine.bsp_id;
   } else if (rs_start->rss_cpu < 0)
-	  return EINVAL;
-  else if (rs_start->rss_cpu > machine.processors_count) {
-	  printf("RS: cpu number %d out of range 0-%d, using BSP\n",
-			  rs_start->rss_cpu, machine.processors_count);
-	  rs_start->rss_cpu = machine.bsp_id;
-  }
+      return EINVAL;
 
   /* Verify signal manager. */
   if (rs_start->rss_sigmgr != SELF && 
