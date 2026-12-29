@@ -25,7 +25,7 @@ neměnnost vstupního adresáře. Zámek po násilném ukončení procesu vyžad
 kontrolu operátora; neodstraňujte zámek při aktivní přípravě.
 
 Pro dříve sestavený odpovídající userland IPC56 a IPC120 z kvalifikace
-nativního startu, obsahující všech 20 běžných ELF souborů:
+nativního startu, obsahující všech 21 běžných ELF souborů:
 
 ```sh
 sh releasetools/test_stage_amd64_shell_root.sh /build/amd64-56 /build/amd64-120
@@ -35,8 +35,8 @@ Test skutečně odstraní symboly na hostiteli, zkontroluje výstupy obou
 profilů a odmítne opačný profil, poškozené či cizí ELF soubory, symbolické
 odkazy, nejednoznačný profil, souběžnou přípravu a běžné selhání nástroje.
 Původní verze při stejném selhání zanechala neúplný výstup. Hostitelská
-kontrola skutečného libexec dále mapuje všech 20 odsymbolizovaných obrazů
-v obou profilech, včetně jedenácti startovacích nástrojů. Matice x86 přiděluje
+kontrola skutečného libexec dále mapuje všech 21 odsymbolizovaných obrazů
+v obou profilech, včetně dvanácti startovacích nástrojů. Matice x86 přiděluje
 volitelné startovací nástroje pouze AMD64, i386 a minimální obraz zachovávají
 původní vstupy. Testy přípravy a loaderu nepotřebují údaje přihlašovacích účtů.
 
@@ -83,3 +83,24 @@ Ve společném kandidátu s opravami MFS a fork VM využila opakovaná skutečn�
 kontrola loaderu rozšířeného kořene 3 366/3 584 a 3 486/3 584 stránek
 (zbývá 218 a 98 stránek). Předchozí izolované hodnoty ponecháváme pro
 porovnání.
+
+### Nativní nástroj sysctl
+
+Volitelná startovací sada AMD64 obsahuje původní aplikaci `/sbin/sysctl`
+převzatou z NetBSD a její nativní zdroj host-ops, se stávajícím rozhraním
+libc/MIB MINIXu. Dočasný pohled na hlavičky používá společné konstanty x86
+a původní síťové deklarace, nikoli hlavičky hostitele nebo náhradní výsledky.
+Doplňující funkce libc pro kontrolovaný řetězec a převod unsigned se překládají
+ze skutečných zdrojů. Nezávislá kontrola obrazu ověřuje `/sbin/sysctl` včetně
+skutečných bajtů programu; starší varianty obrazu mají původní rozložení.
+Dostupnost jednotlivých uzlů MIB a běh programu se musí ověřit v hostujícím
+systému. Výchozí postup při nedostupnosti `kern.boothowto` se nemění.
+
+Lokální sestavení IPC56 i IPC120 spojilo nativní `sysctl` bez
+nevyřešených symbolů. Příprava a nezávislá kontrola plánů načtení
+ověřily všech 21 programů; oba rozšířené obrazy MFS mají 4 046 848
+bajtů včetně zachované rezervy 16 bloků a prošlo všech dvanáct
+běžných kontrol záměny startovacích souborů. Jde o výsledky sestavení
+či kontroly obrazu s testovacími účty, nikoli o skutečný běh sysctl
+nebo úspěšný start hostovaného systému. Kontrola dokončení zůstává
+přísná.

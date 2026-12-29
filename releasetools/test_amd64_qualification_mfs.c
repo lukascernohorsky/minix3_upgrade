@@ -101,34 +101,39 @@ static const struct item login_tree[] = {
     DIR(1,"tmp"), DIR(1,"home"), {53,"bootqa",0040700,1001,0},
     {1,"root",0040700,0,0}
 };
-static struct item startup_tree[67];
+static struct item startup_tree[68];
 static const char *const startup_names[] = {
     "date", "cat", "mkdir", "rm", "mv", "chmod", "hostname", "sync"
 };
-static unsigned startup_tree_init(unsigned usr_extra)
+static unsigned startup_tree_init(unsigned usr_extra, unsigned sbin_extra)
 {
     static const char *const usr_names[] = {"id", "uname", "fmt"};
-    enum { insertion=18, usr_insertion=26, extra=sizeof startup_names/sizeof *startup_names };
+    enum { insertion=18, sbin_insertion=21, usr_insertion=26, extra=sizeof startup_names/sizeof *startup_names };
     unsigned old_count=sizeof login_tree/sizeof *login_tree;
     if ((usr_extra!=0 && usr_extra!=sizeof usr_names/sizeof *usr_names) ||
-        old_count+extra+usr_extra>sizeof startup_tree/sizeof *startup_tree)
+        sbin_extra>1 || (sbin_extra && usr_extra!=3) ||
+        old_count+extra+usr_extra+sbin_extra>sizeof startup_tree/sizeof *startup_tree)
         fail("startup inode inventory");
     for (unsigned n=0;n<old_count;n++) {
-        unsigned dst=n+(n>=insertion ? extra : 0)+(n>=usr_insertion ? usr_extra : 0);
+        unsigned dst=n+(n>=insertion ? extra : 0)+(n>=sbin_insertion ? sbin_extra : 0)+(n>=usr_insertion ? usr_extra : 0);
         unsigned parent=login_tree[n].parent;
         startup_tree[dst]=login_tree[n];
         startup_tree[dst].parent=parent+(parent>=insertion ? extra : 0)+
-            (parent>=usr_insertion ? usr_extra : 0);
+            (parent>=sbin_insertion ? sbin_extra : 0)+(parent>=usr_insertion ? usr_extra : 0);
     }
     for (unsigned n=0;n<extra;n++) {
         const struct item item=BIN(12,startup_names[n],28+n);
         startup_tree[insertion+n]=item;
     }
     for (unsigned n=0;n<usr_extra;n++) {
-        const struct item item=BIN(24+extra,usr_names[n],28+extra+n);
-        startup_tree[usr_insertion+extra+n]=item;
+        const struct item item=BIN(24+extra+sbin_extra,usr_names[n],28+extra+n);
+        startup_tree[usr_insertion+extra+sbin_extra+n]=item;
     }
-    return old_count+extra+usr_extra-1;
+    if (sbin_extra) {
+        const struct item item=BIN(18+extra,"sysctl",28+extra+usr_extra);
+        startup_tree[sbin_insertion+extra]=item;
+    }
+    return old_count+extra+usr_extra+sbin_extra-1;
 }
 
 static unsigned bit(unsigned map,unsigned n)
@@ -142,11 +147,11 @@ static void entry(const unsigned char *p,unsigned n,const char *name)
 }
 int main(int argc,char **argv)
 {
-    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39) fail("expected image, mfs, marker and optional userland inputs");
+    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40) fail("expected image, mfs, marker and optional userland inputs");
     const struct item *tree=argc==28 ? login_tree : shell_tree;
     unsigned count=argc==4 ? 6 : (argc==28 ? sizeof login_tree : sizeof shell_tree)/sizeof *tree-1;
-    if (argc==36 || argc==39) { tree=startup_tree; count=startup_tree_init(argc==39 ? 3 : 0); }
-    limit=argc==4 ? 32 : argc==39 ? 128 : 64;
+    if (argc==36 || argc==39 || argc==40) { tree=startup_tree; count=startup_tree_init(argc>=39 ? 3 : 0, argc==40 ? 1 : 0); }
+    limit=argc==4 ? 32 : argc>=39 ? 128 : 64;
     first_zone=4+(limit+63)/64;
     FILE *f=fopen(argv[1],"rb");
     if (!f) fail("open");

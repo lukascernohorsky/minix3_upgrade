@@ -22,6 +22,9 @@ uname.o
 [fmt]
 fmt.o
 head.o
+[sysctl]
+sysctl.o
+sysctl_hostops.o
 [lib]
 __getlogin.o
 abs.o
@@ -45,7 +48,9 @@ sethostname.o
 setsockopt.o
 settimeofday.o
 setvbuf.o
+strcat_chk.o
 strmode.o
+strtouq.o
 sync.o
 vfork.o
 wbuf.o

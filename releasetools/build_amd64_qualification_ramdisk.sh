@@ -11,11 +11,12 @@ test -f "$mfs"
 out=$(cd "$3" && pwd -P)
 userland=
 case "${X86_STARTUP_UTILITIES:-no}" in
-    no) startup_programs=; startup_bin=; startup_usr=;;
+    no) startup_programs=; startup_bin=; startup_usr=; startup_sbin=;;
     yes) test "$#" -eq 5 || exit 2
          startup_bin="date cat mkdir rm mv chmod hostname sync"
          startup_usr="id uname fmt"
-         startup_programs="$startup_bin $startup_usr";;
+         startup_sbin="sysctl"
+         startup_programs="$startup_bin $startup_usr $startup_sbin";;
     *) exit 2;;
 esac
 hashfile=; apps="sh init getty"
@@ -191,7 +192,7 @@ PROTO
     fi
     printf ' $\n$\n' >> proto
     if [ -n "$hashfile" ]; then
-        awk -v startup="$startup_bin" -v usr_startup="$startup_usr" '
+        awk -v startup="$startup_bin" -v usr_startup="$startup_usr" -v sbin_startup="$startup_sbin" '
             /^ sbin / { sbin=1 }
             /^ bin / { bin=1 }
             /^ usr / { usr=1 }
@@ -208,7 +209,14 @@ PROTO
                 }
                 bin=0
             }
-            /^ \$$/ && sbin {print "  rcorder ---755 0 0 rcorder.elf"; sbin=0}
+            /^ \$$/ && sbin {
+                print "  rcorder ---755 0 0 rcorder.elf"
+                if (sbin_startup!="") {
+                    n=split(sbin_startup, names, " ")
+                    for (i=1;i<=n;i++) print "  " names[i] " ---755 0 0 " names[i] ".elf"
+                }
+                sbin=0
+            }
             /^ \$$/ && usr {
                 print "  bin d--755 0 0"
                 print "   login -u-555 0 0 login.elf"
@@ -273,7 +281,7 @@ PROTO
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-app "$app.elf"
         done
-        if [ -n "$startup_programs" ]; then echo "PASS: eleven startup file substitution controls"; fi
+        if [ -n "$startup_programs" ]; then echo "PASS: twelve startup file substitution controls"; fi
     fi
     # Inode 6 is the console in both layouts.
     printf "\000" | dd of=imgrd.mfs bs=1 seek=16704 conv=notrunc 2>/dev/null

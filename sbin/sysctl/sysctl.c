@@ -92,7 +92,11 @@ __RCSID("$NetBSD: sysctl.c,v 1.156 2015/08/17 06:42:46 knakahara Exp $");
 #include <nfs/nfsproto.h>
 #include <nfs/nfs.h>
 #endif /* !__minix */
+#if defined(__minix) && defined(__x86_64__)
+#include <x86/cpu.h>
+#else
 #include <machine/cpu.h>
+#endif
 
 #include <assert.h>
 #include <ctype.h>
@@ -2444,12 +2448,13 @@ kern_cp_id(HANDLER_ARGS)
 			       sizeof(u_int64_t),
 			       DISPLAY_VALUE);
 	else if (Aflag) {
-		for (i = 0; i < n; i++)
+		for (i = 0; i < n; i++) {
 			(void)snprintf(s, sizeof(s), "%s%s%d", sname, sep, i);
 			tname = s;
 			display_number(&node, tname, &cp_id[i],
 				       sizeof(u_int64_t),
 				       DISPLAY_VALUE);
+		}
 	}
 	else {
 		if (xflag || rflag)

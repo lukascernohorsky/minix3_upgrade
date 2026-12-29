@@ -25,7 +25,7 @@ forcibly terminated process requires operator review; do not remove a lock
 while a publisher is active.
 
 For previously built, matching IPC56 and IPC120 userland directories from
-our native startup qualification, containing all 20 ordinary ELF files:
+our native startup qualification, containing all 21 ordinary ELF files:
 
 ```sh
 sh releasetools/test_stage_amd64_shell_root.sh /build/amd64-56 /build/amd64-120
@@ -35,8 +35,8 @@ This runs real host stripping and inspection, verifies both profile outputs
 and rejects opposite profiles, malformed or foreign ELF files, symlinks,
 ambiguous profile records, concurrent publishers and a normal host-tool
 failure. The earlier stage left incomplete output on the same tool failure.
-The ordinary libexec host preflight also maps all 20 stripped images in
-both profiles, including the eleven startup utilities. The x86 build matrix
+The ordinary libexec host preflight also maps all 21 stripped images in
+both profiles, including the twelve startup utilities. The x86 build matrix
 routes the optional startup tools only into AMD64 lanes; the i386 lane and
 minimal image use their existing inputs. No login account data is needed
 by the staging or loader tests.
@@ -85,3 +85,25 @@ In the combined MFS and VM fork correction candidate, the actual repeated
 expanded-root loader checks used 3,366/3,584 and 3,486/3,584 pages,
 respectively (218 and 98 pages remain). The earlier isolated measurements
 above are retained for comparison.
+
+### Native sysctl utility
+
+The optional AMD64 startup package includes the original NetBSD-derived
+`/sbin/sysctl` and its normal native host-operations source, using the
+existing MINIX libc/MIB interface. The temporary header view uses the
+shared x86 CPU constants and official imported networking declarations;
+no host headers or dummy sysctl responses are used. The existing checked
+string and unsigned conversion libc providers are compiled as real source
+objects. The independent root image inventory verifies `/sbin/sysctl`
+with its actual executable bytes; legacy image variants retain their
+previous layout. Runtime availability of individual MIB nodes and a
+successful invocation must still be verified in the guest. The standard
+configuration fallback for an unavailable `kern.boothowto` is unchanged.
+
+Both IPC56 and IPC120 host builds linked the native `sysctl` with
+zero unresolved imports. The staging and independent load-plan tests
+accepted all 21 executables; the two expanded MFS images each contain
+4,046,848 bytes, including the preserved 16-block reserve, and all twelve
+ordinary startup-file substitution checks passed. These are local build
+and image results with test-only account metadata, not actual execution
+of sysctl or a successful guest startup. CI completion remains strict.

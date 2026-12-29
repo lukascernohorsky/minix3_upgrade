@@ -21,7 +21,7 @@ esac
 case "${X86_LOGIN_ROOT:-no}" in no|yes) ;; *) exit 2;; esac
 programs="init sh getty"
 if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then programs="$programs rcorder login sleep sysenv expr stty"; fi
-if [ "${X86_STARTUP_UTILITIES:-no}" = yes ]; then programs="$programs date cat mkdir rm mv chmod hostname sync id uname fmt"; fi
+if [ "${X86_STARTUP_UTILITIES:-no}" = yes ]; then programs="$programs date cat mkdir rm mv chmod hostname sync id uname fmt sysctl"; fi
 for program in $programs; do
     [ -f "$program.elf" ] && [ ! -L "$program.elf" ] && [ -s "$program.elf" ] || exit 1
 done

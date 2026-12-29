@@ -2,16 +2,29 @@
 # bounded login root until their guest execution is qualified.
 startup="$work/startup"
 mkdir -p "$startup/lib"
-programs="date cat mkdir rm mv chmod hostname sync id uname fmt"
+# sysctl uses the native x86 common CPU constants and real imported
+# networking declarations. The compact SDK takes precedence.
+for h in net/route.h net/radix.h netinet/ip_var.h netinet/tcp.h; do
+    if [ ! -f "$inc/$h" ]; then
+        mkdir -p "$work/headers/${h%/*}"
+        cp "sys/$h" "$work/headers/$h"
+    fi
+done
+if [ "$bits" = 64 ] && [ ! -f "$inc/x86/cpu.h" ]; then
+    mkdir -p "$work/headers/x86"
+    cp sys/arch/x86/include/cpu.h "$work/headers/x86/cpu.h"
+fi
+programs="date cat mkdir rm mv chmod hostname sync id uname fmt sysctl"
 for app in $programs; do
     component=bin/$app
-    case "$app" in id|uname|fmt) component=usr.bin/$app;; esac
+    case "$app" in id|uname|fmt) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; esac
     component_obj="$startup/$app"
     mkdir "$component_obj"
     component_mode=
     case "$app" in
         date) sources='date.c netdate.c';;
         fmt) sources="fmt.c head.c";;
+        sysctl) sources="sysctl.c sysctl_hostops.c";;
         *) sources="$app.c";;
     esac
     test "$(getty_termmake -V '${SRCS}')" = "$sources"
@@ -44,7 +57,8 @@ for group in \
  'lib/libc/net getservbyname getservent recv' \
  'lib/libc/stdio setbuf setvbuf rget wbuf' \
  'lib/libc/string strmode' \
- 'lib/libc/stdlib getopt_long abs' \
+ 'lib/libc/stdlib getopt_long abs strtouq' \
+ 'lib/libc/ssp strcat_chk' \
  'tools/compat lchmod'; do
     set -- $group; dir=$1; shift
     for name; do
