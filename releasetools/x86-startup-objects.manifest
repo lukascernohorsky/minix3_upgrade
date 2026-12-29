@@ -15,8 +15,16 @@ chmod.o
 hostname.o
 [sync]
 sync.o
+[id]
+id.o
+[uname]
+uname.o
+[fmt]
+fmt.o
+head.o
 [lib]
 __getlogin.o
+abs.o
 adjtime.o
 clock_settime.o
 fchmod.o
@@ -30,6 +38,7 @@ getsockopt.o
 lchmod.o
 recv.o
 rename.o
+rget.o
 rmdir.o
 setbuf.o
 sethostname.o
@@ -39,3 +48,4 @@ setvbuf.o
 strmode.o
 sync.o
 vfork.o
+wbuf.o

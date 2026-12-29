@@ -25,7 +25,7 @@ forcibly terminated process requires operator review; do not remove a lock
 while a publisher is active.
 
 For previously built, matching IPC56 and IPC120 userland directories from
-our native startup qualification, containing all 17 ordinary ELF files:
+our native startup qualification, containing all 20 ordinary ELF files:
 
 ```sh
 sh releasetools/test_stage_amd64_shell_root.sh /build/amd64-56 /build/amd64-120
@@ -35,8 +35,8 @@ This runs real host stripping and inspection, verifies both profile outputs
 and rejects opposite profiles, malformed or foreign ELF files, symlinks,
 ambiguous profile records, concurrent publishers and a normal host-tool
 failure. The earlier stage left incomplete output on the same tool failure.
-The ordinary libexec host preflight also maps all 17 stripped images in
-both profiles, including the eight startup utilities. The x86 build matrix
+The ordinary libexec host preflight also maps all 20 stripped images in
+both profiles, including the eleven startup utilities. The x86 build matrix
 routes the optional startup tools only into AMD64 lanes; the i386 lane and
 minimal image use their existing inputs. No login account data is needed
 by the staging or loader tests.
@@ -44,3 +44,44 @@ by the staging or loader tests.
 A complete native `build.sh` distribution, QEMU UEFI login and terminal
 interaction, installation from a prepared ISO/IMG to a clean virtual SATA
 disk, and boot from the installed disk still require separate qualification.
+
+## Native diagnostic commands in the opt-in startup image
+
+The existing NetBSD-derived `id`, `uname` and `fmt` applications are now
+compiled from their real Makefile-selected sources, linked with the native
+CSU/libc archive prefix and installed as `/usr/bin/id`, `/usr/bin/uname`
+and `/usr/bin/fmt`. The latter also provides the formatter used by the rc
+failure report; its shared mail-headline source includes the parser's own
+`def.h` in fmt builds rather than accidentally relying on the unrelated
+POSIX `glob.h` when the imported mail-specific header is absent. The mail
+program branch is unchanged. The ordinary parser machine code is unchanged
+in the tested i386 and both AMD64 data models.
+
+The expanded qualification image requires 128 inodes (two inode-table
+blocks) and retains the 16-block data reserve. The independent filesystem
+checker verifies each new executable at its exact path, permissions and
+byte contents, and all eleven startup file substitution controls. Both IPC
+profiles locally produced deterministic 3,870,720-byte images with a
+synthetic format-only account fixture, never used for authentication. The
+original small image remains 524,288 bytes and the login image without the
+optional tools remains 2,387,968 bytes in this local build. The real compiled
+`id`, `uname` and `fmt` ELF32 source objects also compile on the legacy
+profile; guest execution is still separate.
+
+After an actual login, the next guest qualification must verify `id -u`
+reports the expected login UID, `uname -a` reports MINIX and its native
+machine architecture, and `fmt` correctly formats ordinary text. No guest
+execution, login or successful release is inferred from static linking,
+image inspection or the host libexec mapping model.
+
+The expanded root was also embedded in the real qualification MEMORY
+executable and checked with all twelve real boot images. The local loader
+plan used 3,372/3,584 pages with IPC56 and 3,492/3,584 with IPC120, including
+352 pages of service tables. The current reserve was not enlarged; the
+remaining margins of 212 and 92 pages must be rechecked in every subsequent
+combined build. These are local loader-plan results, not runtime evidence.
+
+In the combined MFS and VM fork correction candidate, the actual repeated
+expanded-root loader checks used 3,366/3,584 and 3,486/3,584 pages,
+respectively (218 and 98 pages remain). The earlier isolated measurements
+above are retained for comparison.

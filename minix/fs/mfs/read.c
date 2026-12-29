@@ -25,7 +25,7 @@ ssize_t fs_readwrite(ino_t ino_nr, struct fsdriver_data *data, size_t nrbytes,
 {
   int r;
   int regular;
-  off_t f_size, bytes_left;
+  off_t f_size;
   size_t off, cum_io, block_size, chunk;
   mode_t mode_word;
   int completed;
@@ -43,21 +43,32 @@ ssize_t fs_readwrite(ino_t ino_nr, struct fsdriver_data *data, size_t nrbytes,
   /* Determine blocksize */
   block_size = rip->i_sp->s_block_size;
   f_size = rip->i_size;
+  if (position < 0) return EINVAL;
 
   /* If this is file i/o, check we can write */
   if (call == FSC_WRITE) {
   	  if(rip->i_sp->s_rd_only) 
 		  return EROFS;
 
-	  /* Check in advance to see if file will grow too big. */
-	  if (position > (off_t) (rip->i_sp->s_max_size - nrbytes))
-		  return(EFBIG);
+          /* A zero-length operation cannot extend the inode. Check growth
+           * before subtracting unsigned request sizes from the file limit. */
+          if (position > rip->i_sp->s_max_size ||
+              nrbytes > (size_t)(rip->i_sp->s_max_size - position))
+              return EFBIG;
+          if (nrbytes == 0) return 0;
 
 	  /* Clear the zone containing present EOF if hole about
 	   * to be created.  This is necessary because all unwritten
 	   * blocks prior to the EOF must read as zeros.
 	   */
 	  if(position > f_size) clear_zone(rip, f_size, 0);
+  } else {
+          /* Bound the request to actual file contents before passing the
+           * remaining size to block-offset and read-ahead calculations. */
+          if (nrbytes == 0) return 0;
+          if (position >= f_size) nrbytes = 0;
+          else if (nrbytes > (size_t)(f_size - position))
+              nrbytes = (size_t)(f_size - position);
   }
 
   cum_io = 0;
@@ -68,11 +79,6 @@ ssize_t fs_readwrite(ino_t ino_nr, struct fsdriver_data *data, size_t nrbytes,
 	  if (chunk > nrbytes)
 		chunk = nrbytes;
 
-	  if (call != FSC_WRITE) {
-		  bytes_left = f_size - position;
-		  if (position >= f_size) break;	/* we are beyond EOF */
-		  if (chunk > (unsigned int) bytes_left) chunk = bytes_left;
-	  }
 	  
 	  /* Read or write 'chunk' bytes. */
 	  r = rw_chunk(rip, ((u64_t)((unsigned long)position)), off, chunk,

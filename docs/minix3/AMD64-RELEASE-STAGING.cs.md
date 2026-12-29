@@ -25,7 +25,7 @@ neměnnost vstupního adresáře. Zámek po násilném ukončení procesu vyžad
 kontrolu operátora; neodstraňujte zámek při aktivní přípravě.
 
 Pro dříve sestavený odpovídající userland IPC56 a IPC120 z kvalifikace
-nativního startu, obsahující všech 17 běžných ELF souborů:
+nativního startu, obsahující všech 20 běžných ELF souborů:
 
 ```sh
 sh releasetools/test_stage_amd64_shell_root.sh /build/amd64-56 /build/amd64-120
@@ -35,11 +35,51 @@ Test skutečně odstraní symboly na hostiteli, zkontroluje výstupy obou
 profilů a odmítne opačný profil, poškozené či cizí ELF soubory, symbolické
 odkazy, nejednoznačný profil, souběžnou přípravu a běžné selhání nástroje.
 Původní verze při stejném selhání zanechala neúplný výstup. Hostitelská
-kontrola skutečného libexec dále mapuje všech 17 odsymbolizovaných obrazů
-v obou profilech, včetně osmi startovacích nástrojů. Matice x86 přiděluje
+kontrola skutečného libexec dále mapuje všech 20 odsymbolizovaných obrazů
+v obou profilech, včetně jedenácti startovacích nástrojů. Matice x86 přiděluje
 volitelné startovací nástroje pouze AMD64, i386 a minimální obraz zachovávají
 původní vstupy. Testy přípravy a loaderu nepotřebují údaje přihlašovacích účtů.
 
 Úplná nativní distribuce `build.sh`, UEFI boot v QEMU k interaktivnímu
 přihlášení, instalace z připraveného ISO/IMG na čistý virtuální SATA disk
 a restart z nainstalovaného disku dosud vyžadují samostatnou kvalifikaci.
+
+## Nativní diagnostické příkazy ve volitelném startovacím obrazu
+
+Původní aplikace `id`, `uname` a `fmt` převzaté z NetBSD se nyní překládají
+ze skutečných zdrojů určených Makefile, linkují s nativním prefixem CSU a
+libc archivu a instalují jako `/usr/bin/id`, `/usr/bin/uname` a `/usr/bin/fmt`.
+Poslední z nich zároveň poskytuje formátovač pro výpis chyb rc. Sdílený zdroj
+pro zpracování hlaviček pošty při překladu fmt používá vlastní `def.h`, místo
+aby se při chybějící specifické hlavičce mailu náhodně našla nesouvisející
+POSIX `glob.h`. Větev mailového programu zůstává nezměněna. Strojový kód
+běžného parseru je v ověřených datových modelech i386 i obou AMD64 stejný.
+
+Rozšířený kvalifikační obraz vyžaduje 128 inodů (dva bloky jejich tabulky)
+a zachovává rezervu 16 datových bloků. Nezávislá kontrola souborového systému
+ověřuje přesné umístění, přístupová práva a bajtový obsah nových aplikací
+včetně všech jedenácti kontrol záměny startovacích souborů. Oba IPC profily
+lokálně vytvořily deterministické obrazy o velikosti 3 870 720 bajtů se
+syntetickým testovacím záznamem formátu účtu, který nebyl použit k ověřování
+identity. Původní malý obraz má stále 524 288 bajtů a obraz přihlášení bez
+volitelných nástrojů má v tomto lokálním sestavení 2 387 968 bajtů. Skutečné
+zdrojové ELF32 objekty `id`, `uname` a `fmt` se překládají také s původním
+profilem; běh hostovaného systému zůstává samostatnou kontrolou.
+
+Po skutečném přihlášení musí další kvalifikační test ověřit, že `id -u`
+vrátí očekávané UID přihlášeného uživatele, `uname -a` vypíše MINIX a jeho
+nativní architekturu a `fmt` správně zformátuje běžný text. Ze statického
+linkování, kontroly obrazu či mapovacího modelu libexec na hostiteli nelze
+odvozovat běh hostovaného systému, přihlášení ani úspěšné vydání.
+
+Rozšířený kořen byl rovněž vložen do skutečného kvalifikačního programu
+MEMORY a ověřen s dvanácti skutečnými bootovacími obrazy. Lokální plán
+loaderu využil 3 372/3 584 stránek při IPC56 a 3 492/3 584 při IPC120,
+včetně 352 stránek tabulek služeb. Současná rezerva nebyla zvětšena;
+zbývajících 212 a 92 stránek je nutné znovu ověřit při každém dalším
+společném sestavení. Jde o výsledky lokálního plánu loaderu, nikoli běhu.
+
+Ve společném kandidátu s opravami MFS a fork VM využila opakovaná skutečná
+kontrola loaderu rozšířeného kořene 3 366/3 584 a 3 486/3 584 stránek
+(zbývá 218 a 98 stránek). Předchozí izolované hodnoty ponecháváme pro
+porovnání.

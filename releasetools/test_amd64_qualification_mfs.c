@@ -7,7 +7,7 @@
 
 enum { block = 4096, maxblocks = 4096 };
 static unsigned char image[block * maxblocks], used[maxblocks];
-static unsigned blocks, limit;
+static unsigned blocks, limit, first_zone;
 
 static void fail(const char *what)
 {
@@ -25,7 +25,7 @@ static uint32_t u32(const unsigned char *p)
 }
 static const unsigned char *zone(uint32_t number)
 {
-    if (number < 5 || number >= blocks) fail("zone outside fixture");
+    if (number < first_zone || number >= blocks) fail("zone outside fixture");
     if (used[number]++) fail("zone used twice");
     return image + number * block;
 }
@@ -101,26 +101,34 @@ static const struct item login_tree[] = {
     DIR(1,"tmp"), DIR(1,"home"), {53,"bootqa",0040700,1001,0},
     {1,"root",0040700,0,0}
 };
-static struct item startup_tree[64];
+static struct item startup_tree[67];
 static const char *const startup_names[] = {
     "date", "cat", "mkdir", "rm", "mv", "chmod", "hostname", "sync"
 };
-static unsigned startup_tree_init(void)
+static unsigned startup_tree_init(unsigned usr_extra)
 {
-    enum { insertion=18, extra=sizeof startup_names/sizeof *startup_names };
+    static const char *const usr_names[] = {"id", "uname", "fmt"};
+    enum { insertion=18, usr_insertion=26, extra=sizeof startup_names/sizeof *startup_names };
     unsigned old_count=sizeof login_tree/sizeof *login_tree;
-    if (old_count+extra!=sizeof startup_tree/sizeof *startup_tree)
+    if ((usr_extra!=0 && usr_extra!=sizeof usr_names/sizeof *usr_names) ||
+        old_count+extra+usr_extra>sizeof startup_tree/sizeof *startup_tree)
         fail("startup inode inventory");
     for (unsigned n=0;n<old_count;n++) {
-        unsigned dst=n<insertion ? n : n+extra;
+        unsigned dst=n+(n>=insertion ? extra : 0)+(n>=usr_insertion ? usr_extra : 0);
+        unsigned parent=login_tree[n].parent;
         startup_tree[dst]=login_tree[n];
-        if (startup_tree[dst].parent>=insertion) startup_tree[dst].parent+=extra;
+        startup_tree[dst].parent=parent+(parent>=insertion ? extra : 0)+
+            (parent>=usr_insertion ? usr_extra : 0);
     }
     for (unsigned n=0;n<extra;n++) {
         const struct item item=BIN(12,startup_names[n],28+n);
         startup_tree[insertion+n]=item;
     }
-    return old_count+extra-1;
+    for (unsigned n=0;n<usr_extra;n++) {
+        const struct item item=BIN(24+extra,usr_names[n],28+extra+n);
+        startup_tree[usr_insertion+extra+n]=item;
+    }
+    return old_count+extra+usr_extra-1;
 }
 
 static unsigned bit(unsigned map,unsigned n)
@@ -134,11 +142,12 @@ static void entry(const unsigned char *p,unsigned n,const char *name)
 }
 int main(int argc,char **argv)
 {
-    if (argc!=4 && argc!=15 && argc!=28 && argc!=36) fail("expected image, mfs, marker and optional userland inputs");
+    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39) fail("expected image, mfs, marker and optional userland inputs");
     const struct item *tree=argc==28 ? login_tree : shell_tree;
     unsigned count=argc==4 ? 6 : (argc==28 ? sizeof login_tree : sizeof shell_tree)/sizeof *tree-1;
-    if (argc==36) { tree=startup_tree; count=startup_tree_init(); }
-    limit=argc==4 ? 32 : 64;
+    if (argc==36 || argc==39) { tree=startup_tree; count=startup_tree_init(argc==39 ? 3 : 0); }
+    limit=argc==4 ? 32 : argc==39 ? 128 : 64;
+    first_zone=4+(limit+63)/64;
     FILE *f=fopen(argv[1],"rb");
     if (!f) fail("open");
     size_t len=fread(image,1,sizeof image,f);
@@ -147,7 +156,7 @@ int main(int argc,char **argv)
     blocks=(unsigned)(len/block);
     const unsigned char *s=image+1024;
     if ((argc==4 && blocks!=128) || u32(s)!=limit || u16(s+6)!=1 ||
-        u16(s+8)!=1 || u16(s+10)!=5 || u16(s+12)!=0 || u32(s+20)!=blocks ||
+        u16(s+8)!=1 || u16(s+10)!=first_zone || u16(s+12)!=0 || u32(s+20)!=blocks ||
         u16(s+24)!=0x4d5a || u16(s+28)!=block || !bit(2,0) || !bit(3,0))
         fail("unexpected fixture superblock or reserved bits");
     for (unsigned n=1;n<=limit;n++) {
@@ -188,8 +197,8 @@ int main(int argc,char **argv)
         for (;slots<10;slots++) if (u32(i+24+4*slots)) fail("extra zone");
     }
     unsigned freeblocks=0;
-    for (unsigned n=5;n<blocks;n++) {
-        if (bit(3,n-4)!=used[n]) fail("zone map");
+    for (unsigned n=first_zone;n<blocks;n++) {
+        if (bit(3,n-(first_zone-1))!=used[n]) fail("zone map");
         if (!used[n]) freeblocks++;
     }
     if (argc!=4 && freeblocks!=16) fail("userland reserve");

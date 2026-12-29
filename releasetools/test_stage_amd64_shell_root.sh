@@ -11,7 +11,7 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
 stage="$root/releasetools/stage_amd64_shell_root.sh"
-programs='init sh getty rcorder login sleep sysenv expr stty date cat mkdir rm mv chmod hostname sync'
+programs='init sh getty rcorder login sleep sysenv expr stty date cat mkdir rm mv chmod hostname sync id uname fmt'
 unset X86_IPC_PAYLOAD
 export X86_LOGIN_ROOT=yes X86_STARTUP_UTILITIES=yes
 copy_profile()
@@ -45,14 +45,14 @@ for profile in 56 120; do
         test -s "$dest/install/$name.elf"
         cmp "$input/$name.elf" "$dest/$name.elf"
     done
-    test "$(find "$dest/install" -type f | wc -l | tr -d ' ')" -eq 18
+    test "$(find "$dest/install" -type f | wc -l | tr -d ' ')" -eq 21
     if sh "$stage" "$dest" > "$work/failure.log" 2>&1; then exit 1; fi
     test -s "$dest/install/sh.elf"
     test ! -e "$dest/.install.lock"
     wrong=$work/wrong-$profile
     copy_profile "$input" "$wrong"
     expect_fail "$wrong" env X86_IPC_PAYLOAD=$other sh "$stage"
-    printf 'PASS: actual IPC%s 17 executable inputs atomically staged; opposite requested profile rejected\n' "$profile"
+    printf 'PASS: actual IPC%s 20 executable inputs atomically staged; opposite requested profile rejected\n' "$profile"
 done
 # Fail a real objcopy invocation only after one ordinary file was stripped.
 # The private test output must disappear, while source files remain identical.

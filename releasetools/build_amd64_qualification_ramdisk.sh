@@ -11,9 +11,11 @@ test -f "$mfs"
 out=$(cd "$3" && pwd -P)
 userland=
 case "${X86_STARTUP_UTILITIES:-no}" in
-    no) startup_programs=;;
+    no) startup_programs=; startup_bin=; startup_usr=;;
     yes) test "$#" -eq 5 || exit 2
-         startup_programs="date cat mkdir rm mv chmod hostname sync";;
+         startup_bin="date cat mkdir rm mv chmod hostname sync"
+         startup_usr="id uname fmt"
+         startup_programs="$startup_bin $startup_usr";;
     *) exit 2;;
 esac
 hashfile=; apps="sh init getty"
@@ -126,6 +128,7 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             for app in $startup_programs; do extras="$extras $app.elf"; done
             set -- "$@" $extras
             blocks=$((blocks+5))
+            if [ -n "$startup_usr" ]; then inodes=128; blocks=$((blocks+1)); fi
         fi
         for file in mfs.elf marker sh.elf init.elf getty.elf ttys gettytab rc rc.subr rc.conf rc.minix defaults_rc.conf rc.d_minixrc $extras; do
             touch -t 202311142213.20 "$file"
@@ -188,7 +191,7 @@ PROTO
     fi
     printf ' $\n$\n' >> proto
     if [ -n "$hashfile" ]; then
-        awk -v startup="$startup_programs" '
+        awk -v startup="$startup_bin" -v usr_startup="$startup_usr" '
             /^ sbin / { sbin=1 }
             /^ bin / { bin=1 }
             /^ usr / { usr=1 }
@@ -209,6 +212,10 @@ PROTO
             /^ \$$/ && usr {
                 print "  bin d--755 0 0"
                 print "   login -u-555 0 0 login.elf"
+                if (usr_startup!="") {
+                    n=split(usr_startup, names, " ")
+                    for (i=1;i<=n;i++) print "   " names[i] " ---755 0 0 " names[i] ".elf"
+                }
                 print "  $"
                 usr=0
             }
@@ -266,7 +273,7 @@ PROTO
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-app "$app.elf"
         done
-        if [ -n "$startup_programs" ]; then echo "PASS: eight startup file substitution controls"; fi
+        if [ -n "$startup_programs" ]; then echo "PASS: eleven startup file substitution controls"; fi
     fi
     # Inode 6 is the console in both layouts.
     printf "\000" | dd of=imgrd.mfs bs=1 seek=16704 conv=notrunc 2>/dev/null

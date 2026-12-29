@@ -655,6 +655,16 @@ C
         "$work/pm-fork-state-test.o" "$work/pm-wait-production.o" \
         "$work/pm-rusage-production.o" -o "$work/pm-fork-state-test"
     "$work/pm-fork-state-test"
+    compile -I"$vm" -I"$vm/arch/x86_64" -ffunction-sections -fdata-sections \
+        -c "$vm/fork.c" -o "$work/vm-fork-rollback-production.o"
+    compile -I"$vm" -I"$vm/arch/x86_64" -ffunction-sections -fdata-sections \
+        -c "$vm/regionavl.c" -o "$work/vm-fork-rollback-avl.o"
+    compile -I"$vm" -I"$vm/arch/x86_64" -ffunction-sections -fdata-sections \
+        -c releasetools/test_amd64_vm_fork_rollback.c -o "$work/vm-fork-rollback-test.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections \
+        "$work/vm-fork-rollback-test.o" "$work/vm-fork-rollback-production.o" \
+        "$work/vm-fork-rollback-avl.o" -o "$work/vm-fork-rollback-test"
+    "$work/vm-fork-rollback-test"
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         cp "$work/pm.elf" "$X86_VM_BOOT_EXPORT_DIR/pm.elf"
         cp "$work/pm.header" "$work/pm.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
@@ -845,6 +855,18 @@ C
         "$target_ar" rcs "$work/lib$name.a" "$@"
         "$target_ranlib" "$work/lib$name.a"
     done
+    # Actual MFS file handling and local fsdriver buffer handling; the
+    # cache fixture is local and never uses native cross-process grants.
+    compile -Iminix/fs/mfs -ffunction-sections -fdata-sections \
+        -c minix/fs/mfs/read.c -o "$work/mfs-file-production.o"
+    compile -Iminix/lib/libfsdriver -ffunction-sections -fdata-sections \
+        -c minix/lib/libfsdriver/utility.c -o "$work/mfs-file-utility.o"
+    compile -Iminix/fs/mfs -ffunction-sections -fdata-sections \
+        -c releasetools/test_amd64_mfs_file_io.c -o "$work/mfs-file-test.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections \
+        "$work/mfs-file-test.o" "$work/mfs-file-production.o" \
+        "$work/mfs-file-utility.o" -o "$work/mfs-file-test"
+    "$work/mfs-file-test"
     for name in pfs mfs; do
         directory=minix/fs/$name
         mkdir "$work/$name"

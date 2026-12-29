@@ -38,7 +38,13 @@ __RCSID("$NetBSD: head.c,v 1.24 2013/01/16 15:21:42 christos Exp $");
 #endif
 #endif /* not lint */
 
+#ifdef FMT_PROG
+/* fmt reuses only the headline parser; the mail program globals are not
+ * part of the installed MINIX fmt component. */
+#include "def.h"
+#else
 #include "rcv.h"
+#endif
 #include "extern.h"
 
 /*

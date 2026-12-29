@@ -106,3 +106,35 @@ with pending signals and active/inactive timers, including isolation of the
 parent's timer chain and preservation of its accounting. It uses actual PM
 fork bookkeeping and recorded VM/VFS boundaries; it does not prove guest
 timer delivery, actual resource reclamation, complete startup or login.
+
+VM's common fork preparation now clears historical resident-page accounting,
+fault counts and the inherited boot-module record before copying regions.
+If page-table allocation or region copying fails, no kernel fork takes
+place and the original unused VM slot is restored, retaining the legacy
+persistent page-directory storage after partial-table cleanup. The actual
+VM fork/AVL host fixture checks 32 ordinary allocation-failure cases in
+the common and existing restricted native INIT fork paths, including a
+slot whose root storage is not yet available for a new allocation. It does not
+publish a kernel process or simulate successful VM access. Native active
+root reclamation, repeated fork/exec of ordinary AMD64 processes and
+full login remain separate guest-runtime qualification requirements.
+
+## Ordinary MFS file I/O accounting
+
+The shared MFS file request path now bounds reads by the actual
+remaining file length before block and read-ahead calculations. A
+zero-length operation cannot extend the inode or modify its timestamps;
+write growth is checked before subtracting unsigned request lengths
+from the filesystem capacity. Existing read-only and grant checks are
+unchanged.
+
+The production support fixture compiles the actual MFS read/write
+routine and actual fsdriver local-buffer helpers. A local in-memory
+cache supplies an ordinary two-block file; checks cover block
+boundaries, short reads at EOF, a sparse hole, zero-length operations,
+normal writes and a write exceeding the file limit. Both IPC profiles
+passed normal and UBSan fixtures, and the original code failed the
+zero-length write accounting check. The changed source also compiled
+as ELF32, without an i386 CI run. This does not qualify cross-process
+grant transfer, real disk access, /etc/rc reading in the guest,
+interactive console, or the end-to-end installation.

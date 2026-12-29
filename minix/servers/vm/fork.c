@@ -36,7 +36,7 @@ int do_fork(message *msg)
 {
   int r, proc, childproc;
   struct vmproc *vmp, *vmc;
-  pt_t origpt;
+  struct vmproc saved;
   vir_bytes msgaddr;
 
   SANITYCHECK(SCL_FUNCTIONS);
@@ -98,21 +98,39 @@ int do_fork(message *msg)
       vmp->vm_pt.state==PT64_VM_KERNEL_OWNED) return ENOTSUP;
 #endif
   assert(vmc->vm_slot == childproc);
+  if (vmc->vm_flags & VMF_INUSE) return EINVAL;
+#if defined(__x86_64__) && defined(__LP64__)
+  if (vmc->vm_pt.state != PT64_VM_EMPTY) return ENOMEM;
+#endif
 
   /* The child is basically a copy of the parent. */
-  origpt = vmc->vm_pt;
+  saved = *vmc;
   *vmc = *vmp;
   vmc->vm_slot = childproc;
   region_init(&vmc->vm_regions_avl);
   vmc->vm_endpoint = NONE;	/* In case someone tries to use it. */
-  vmc->vm_pt = origpt;
+  vmc->vm_pt = saved.vm_pt;
+  vmc->vm_boot = NULL;
+  vmc->vm_flags = VMF_INUSE;
+  /* Copied regions account for their own resident pages. The child
+   * does not inherit the parent's historical usage or fault counts. */
+  vmc->vm_total = vmc->vm_total_max = 0;
+  vmc->vm_minor_page_fault = vmc->vm_major_page_fault = 0;
 
 #if VMSTATS
   vmc->vm_bytecopies = 0;
 #endif
 
   if(pt_new(&vmc->vm_pt) != OK) {
-	return ENOMEM;
+#if defined(__x86_64__) && defined(__LP64__)
+	/* Native allocation failures leave an empty root. */
+	assert(vmc->vm_pt.state == PT64_VM_EMPTY);
+#else
+	/* Legacy pt_new may have allocated a directory and some tables.
+	 * Keep the slot's persistent directory, but release partial tables. */
+	if (vmc->vm_pt.pt_dir) pt_free(&vmc->vm_pt);
+#endif
+	goto rollback;
   }
 
   SANITYCHECK(SCL_DETAIL);
@@ -120,7 +138,7 @@ int do_fork(message *msg)
   if(map_proc_copy(vmc, vmp) != OK) {
 	printf("VM: fork: map_proc_copy failed\n");
 	pt_free(&vmc->vm_pt);
-	return(ENOMEM);
+	goto rollback;
   }
 
   /* Only inherit these flags. */
@@ -156,5 +174,12 @@ int do_fork(message *msg)
 
   SANITYCHECK(SCL_FUNCTIONS);
   return OK;
-}
 
+rollback:
+  /* No kernel process was created. Preserve the architecture-owned
+   * root storage after cleanup, and restore the unused slot metadata. */
+  saved.vm_pt = vmc->vm_pt;
+  *vmc = saved;
+  SANITYCHECK(SCL_FUNCTIONS);
+  return ENOMEM;
+}

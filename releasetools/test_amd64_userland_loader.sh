@@ -28,7 +28,7 @@ if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then programs="$programs rcorder login sle
 case "${X86_STARTUP_UTILITIES:-no}" in
     no) ;;
     yes) test "${X86_LOGIN_ROOT:-no}" = yes || exit 2
-         programs="$programs date cat mkdir rm mv chmod hostname sync";;
+         programs="$programs date cat mkdir rm mv chmod hostname sync id uname fmt";;
     *) exit 2;;
 esac
 for program in $programs; do

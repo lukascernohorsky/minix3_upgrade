@@ -2,21 +2,25 @@
 # bounded login root until their guest execution is qualified.
 startup="$work/startup"
 mkdir -p "$startup/lib"
-programs="date cat mkdir rm mv chmod hostname sync"
+programs="date cat mkdir rm mv chmod hostname sync id uname fmt"
 for app in $programs; do
     component=bin/$app
+    case "$app" in id|uname|fmt) component=usr.bin/$app;; esac
     component_obj="$startup/$app"
     mkdir "$component_obj"
     component_mode=
     case "$app" in
         date) sources='date.c netdate.c';;
+        fmt) sources="fmt.c head.c";;
         *) sources="$app.c";;
     esac
     test "$(getty_termmake -V '${SRCS}')" = "$sources"
     flags=$(getty_termmake -V '${CPPFLAGS}')
     for file in $sources; do
         obj="$component_obj/${file%.c}.o"
-        compile -D_FORTIFY_SOURCE=2 $flags -I"$component" -c "$component/$file" -o "$obj"
+        source="$component/$file"
+        if [ "$app:$file" = fmt:head.c ]; then source=usr.bin/mail/head.c; fi
+        compile -D_FORTIFY_SOURCE=2 $flags -I"$component" -c "$source" -o "$obj"
         check_object "$obj"
     done
 done
@@ -38,9 +42,9 @@ for group in \
  'minix/lib/libc/sys adjtime settimeofday clock_settime __getlogin getsockopt setsockopt rmdir sync vfork fchmod fchown futimens rename' \
  'lib/libc/gen getlogin sethostname' \
  'lib/libc/net getservbyname getservent recv' \
- 'lib/libc/stdio setbuf setvbuf' \
+ 'lib/libc/stdio setbuf setvbuf rget wbuf' \
  'lib/libc/string strmode' \
- 'lib/libc/stdlib getopt_long' \
+ 'lib/libc/stdlib getopt_long abs' \
  'tools/compat lchmod'; do
     set -- $group; dir=$1; shift
     for name; do
