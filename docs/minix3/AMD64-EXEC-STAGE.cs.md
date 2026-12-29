@@ -107,3 +107,24 @@ uživatelské, zapisovatelné a nespustitelné mapování každé vrácené str�
 Adresy ani obsah souborů nezaznamenává. Pořád musí projít i skutečná
 kontrola čtení startovacího skriptu; samotné mmap neprokazuje přihlášení
 nebo úplnou distribuci.
+
+### Nativní ověření vlastnictví deskriptoru VFS
+
+Bootstrap sestavení služby dříve použilo systémovou konvenci errno
+i pro veřejné objekty libmthread. Makefile knihovny používá uživatelskou
+konvenci: kladné návratové chyby. VFS má záporné systémové errno
+a vlastnictví kontroluje podle `-EDEADLK`. Knihovnu sestavujeme bez
+systémových definic, beze změny podmínek mutexu a aserce VFS.
+Produkční linkovací test spouští skutečné objekty mutex a queue
+s hostitelským klientem v konvenci VFS (získání/uvolnění, vlastní a cizí
+zámek a kontrola vlastnictví); nejde o běh plánovače hostovaného MINIXu.
+
+Samostatný volitelný firmware checkpoint
+`AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK=yes` vyžaduje současně
+`AMD64_TRANSFER_INIT_RUNCOM_CHECK=yes`. Pozoruje skutečné otevření
+`/etc/rc`, odpověď na odpovídající čtení (nemusí být úspěšná), úspěšné
+duplikování a úspěšné zavření původního deskriptoru. Platí všechny
+předchozí podmínky bootu. Původní kontrola runcom-read stále vyžaduje
+úspěšné čtení dat; oddělený test deskriptoru neprokazuje předání dat,
+provedení rc, přihlášení ani kompletní release. Běžné čtení souborů
+vyžaduje skutečnou podporu VM, grantů a faultů; tento krok ji neobchází.

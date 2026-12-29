@@ -635,6 +635,14 @@ C
         check_object "$obj"; set -- "$@" "$obj"
     done < "$work/vfs.sources"
     "$target_ld" -m "$emu" -r "$@" -o "$work/vfs.rel"
+    # libmthread is a user library with positive errno returns. VFS itself
+    # uses negative system errno and explicitly negates it for ownership
+    # checks. Preserve the actual library Makefile's compilation domain.
+    query "$mt" -V '${CPPFLAGS}' > "$work/mthread.cppflags"
+    if grep -Eq '(^|[[:space:]])-D(_SYSTEM|_MINIX_SYSTEM)(=|[[:space:]]|$)' "$work/mthread.cppflags"; then
+        echo 'Unexpected system errno flags in production libmthread' >&2
+        exit 1
+    fi
     query "$mt" -V '${SRCS}' > "$work/mthread.raw"
     awk '{for(i=1;i<=NF;i++)print $i}' "$work/mthread.raw" > "$work/mthread.sources"
     test "$(wc -l < "$work/mthread.sources")" = 13
@@ -648,9 +656,9 @@ C
         esac
         obj="$work/mthread/${file%.*}.o"
         case "$file" in
-            *.S) x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
+            *.S) x86_archive_compile -D__NetBSD__ -D_MINIX \
                 -nostdinc -I"$inc" -isystem "$builtin" -I"$mt/arch/x86_64" -c "$input" -o "$obj";;
-            *) compile -D_FORTIFY_SOURCE=2 -I"$mt" -c "$input" -o "$obj";;
+            *) compile -U_SYSTEM -U_MINIX_SYSTEM -D_FORTIFY_SOURCE=2 -I"$mt" -c "$input" -o "$obj";;
         esac
         check_object "$obj"; set -- "$@" "$obj"
     done < "$work/mthread.sources"
@@ -662,6 +670,12 @@ C
         -I"$mt/arch/x86_64" releasetools/test_amd64_mthread_context.c \
         "$work/mthread/context.o" "$work/mthread/switch.o" -lm -o "$work/mthread-test"
     "$work/mthread-test"
+    # Compile a consumer in the actual VFS errno domain and link the
+    # same real mutex and queue objects selected for the service image.
+    compile -I"$mt" -c releasetools/test_amd64_mthread_mutex.c -o "$work/mthread-mutex-test.o"
+    "${CC:-cc}" -m64 -no-pie "$work/mthread-mutex-test.o" \
+        "$work/mthread/mutex.o" "$work/mthread/queue.o" -o "$work/mthread-mutex-test"
+    "$work/mthread-mutex-test"
     query "$vfs" -V '${LDADD}' > "$work/vfs.link-order"
     test "$(cat "$work/vfs.link-order")" = '-nodefaultlibs -lsys -ltimers -lexec -lmthread -lsys -lminc'
     "$target_ld" -m "$emu" -r "$work/vfs.rel" "$work/libsys.a" "$work/libtimers.a" "$work/libexec.a" "$work/libmthread.a" "$work/libsys.a" "$work/libminc-partial.a" -o "$work/vfs-support.rel"

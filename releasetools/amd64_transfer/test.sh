@@ -44,6 +44,11 @@ if [ "${AMD64_TRANSFER_INIT_CLONE_CHECK:-no}" = yes ] &&
     echo 'INIT detached clone trial requires the region and real fork request qualification' >&2
     exit 2
 fi
+if [ "${AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK:-no}" = yes ] &&
+    [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" != yes ]; then
+    echo 'Runcom close qualification requires the real runcom trial' >&2
+    exit 2
+fi
 if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ] &&
     [ "${AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK:-no}" != yes ]; then
     echo 'Runcom qualification requires the real exec-commit trial' >&2
@@ -303,6 +308,9 @@ if [ "$#" -ge 2 ]; then
                             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK -DMINIX_AMD64_REAL_EXEC_SHELL_ENTRY=$shell_entry"
                             if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ]; then
                                 real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_RUNCOM_CHECK"
+                                if [ "${AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK:-no}" = yes ]; then
+                                    real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK"
+                                fi
                             fi
                         fi
                     fi
@@ -391,10 +399,18 @@ if [ "$#" -ge 2 ]; then
                                             else
                                                 if [ "${AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK:-no}" = yes ]; then
                                                     if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ]; then
-                                                        boot 512 'NATIVE: REAL SHELL RUNCOM READ OK'
-                                                        for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM READ REPLY OK'; do
-                                                            grep -Fxq "NATIVE: $marker" "$out/seen"
-                                                        done
+                                                        if [ "${AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK:-no}" = yes ]; then
+                                                            # Separate checkpoint only: a read reply need not be successful.
+                                                            boot 512 'NATIVE: REAL SHELL RUNCOM DUP AND CLOSE OK'
+                                                            for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM READ REPLY OBSERVED' 'REAL SHELL RUNCOM DUP REPLY OK' 'REAL SHELL RUNCOM ORIGINAL CLOSE REQUEST' 'REAL SHELL RUNCOM ORIGINAL CLOSE REPLY OK'; do
+                                                                grep -Fxq "NATIVE: $marker" "$out/seen"
+                                                            done
+                                                        else
+                                                            boot 512 'NATIVE: REAL SHELL RUNCOM READ OK'
+                                                            for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM READ REPLY OK'; do
+                                                                grep -Fxq "NATIVE: $marker" "$out/seen"
+                                                            done
+                                                        fi
                                                     else
                                                         boot 512 'NATIVE: REAL INIT CHILD SHELL STARTED'
                                                     fi

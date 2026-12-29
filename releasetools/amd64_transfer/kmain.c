@@ -261,6 +261,9 @@ static int init_exec_published;
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
 static int runcom_open_pending, runcom_dup_pending, runcom_fd=-1, runcom_read_ok;
 static size_t runcom_read_requested;
+#ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
+static int runcom_read_replied,runcom_dup_source=-1,runcom_close_pending,runcom_close_ok;
+#endif
 static int shell_vfs_op=-1;
 static unsigned shell_vfs_reports;
 static int shell_vm_op=-1,shell_pm_op=-1,shell_anon_ok;
@@ -440,7 +443,11 @@ static void check_boot_heap_checkpoint(void)
                                 if (init_exec_done)
 #ifdef MINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+#ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
+                                    { if (shell_anon_ok && runcom_close_ok) stop("NATIVE: REAL SHELL RUNCOM DUP AND CLOSE OK"); }
+#else
                                     { if (shell_anon_ok && runcom_read_ok) stop("NATIVE: REAL SHELL RUNCOM READ OK"); }
+#endif
 #else
                                     stop("NATIVE: REAL INIT CHILD SHELL STARTED");
 #endif
@@ -861,7 +868,11 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
                 shell_anon_ok=1;
                 direct_print("NATIVE: REAL SHELL ANON MAP REPLY OK\n");
             }
+#ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
+            if (runcom_close_ok) check_boot_heap_checkpoint();
+#else
             if (runcom_read_ok) check_boot_heap_checkpoint();
+#endif
         }
         shell_vm_op=-1;
         shell_anon_pages=0;
@@ -896,10 +907,17 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         runcom_open_pending=0;
         runcom_dup_pending=0;
         runcom_read_requested=0;
+#ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
+        runcom_close_pending=0;
+#endif
         if (op==VFS_OPEN && m->m_lc_vfs_path.len==sizeof("/etc/rc") &&
             (m->m_lc_vfs_path.flags&O_ACCMODE)==O_RDONLY &&
             !memcmp(m->m_lc_vfs_path.buf,"/etc/rc",sizeof("/etc/rc"))) {
             runcom_fd=-1;
+#ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
+            runcom_read_replied=0;
+            runcom_dup_source=-1;
+#endif
             runcom_open_pending=1;
             direct_print("NATIVE: REAL SHELL RUNCOM OPEN REQUEST\n");
         } else if (op==VFS_READ && runcom_fd>=0 &&
@@ -912,6 +930,12 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
             (m->m_lc_vfs_fcntl.cmd==F_DUPFD ||
                 m->m_lc_vfs_fcntl.cmd==F_DUPFD_CLOEXEC)) {
             runcom_dup_pending=1;
+#ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
+        } else if (op==VFS_CLOSE && runcom_fd>=0 && runcom_dup_source>=0 &&
+            m->m_lc_vfs_close.fd==runcom_dup_source && runcom_read_replied) {
+            runcom_close_pending=1;
+            direct_print("NATIVE: REAL SHELL RUNCOM ORIGINAL CLOSE REQUEST\n");
+#endif
         } else if (op==VFS_CLOSE && m->m_lc_vfs_close.fd!=runcom_fd) {
             /* Closing an unrelated descriptor preserves this association. */
         } else if (op!=VFS_FSTAT && op!=VFS_LSEEK &&
@@ -920,6 +944,10 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
             /* Unrelated requests can close or replace this descriptor.
              * Fail conservatively rather than correlate a reused fd. */
             runcom_fd=-1;
+#ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
+            runcom_read_replied=0;
+            runcom_dup_source=-1;
+#endif
         }
         if (shell_vfs_reports<24) {
             direct_print("NATIVE: SHELL VFS REQUEST 0x");
@@ -940,8 +968,26 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
             runcom_fd=m->m_type;
             direct_print("NATIVE: REAL SHELL RUNCOM OPEN REPLY OK\n");
         }
-        if (runcom_dup_pending && m->m_type>=0)
+        if (runcom_dup_pending && m->m_type>=0) {
+#ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
+            if (m->m_type!=runcom_fd && runcom_read_replied) {
+                runcom_dup_source=runcom_fd;
+                direct_print("NATIVE: REAL SHELL RUNCOM DUP REPLY OK\n");
+            }
+#endif
             runcom_fd=m->m_type;
+        }
+#ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
+        if (runcom_read_requested) {
+            runcom_read_replied=1;
+            direct_print("NATIVE: REAL SHELL RUNCOM READ REPLY OBSERVED\n");
+        }
+        if (runcom_close_pending && m->m_type==OK) {
+            runcom_close_ok=1;
+            direct_print("NATIVE: REAL SHELL RUNCOM ORIGINAL CLOSE REPLY OK\n");
+        }
+        runcom_close_pending=0;
+#endif
         if (runcom_read_requested>4 && m->m_type>4 &&
             (size_t)m->m_type<=runcom_read_requested) {
             runcom_read_ok=1;
@@ -951,7 +997,11 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         runcom_open_pending=0;
         runcom_dup_pending=0;
         runcom_read_requested=0;
+#ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
+        if (runcom_close_ok) check_boot_heap_checkpoint();
+#else
         if (runcom_read_ok) check_boot_heap_checkpoint();
+#endif
     }
 #endif
 #else

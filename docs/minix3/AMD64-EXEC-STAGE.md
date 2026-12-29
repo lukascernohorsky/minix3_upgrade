@@ -122,3 +122,27 @@ of each returned page before accepting an anonymous mmap checkpoint.
 No addresses or file contents are logged. The existing actual read
 checkpoint must still succeed, independently; a successful mmap alone
 does not establish shell script execution, login, or full release.
+
+### Native VFS descriptor ownership checkpoint
+
+The bootstrap service build previously applied the system errno convention
+to the public libmthread objects as well as VFS. The library Makefile
+uses the user-domain convention: positive error returns. VFS uses
+negative system errno constants and checks `-EDEADLK` for ownership.
+Build libmthread without the system definitions, keeping the VFS
+assertion and actual mutex semantics unchanged. The production-link gate
+now executes real mutex and queue objects with a VFS-domain host consumer
+covering successful acquire/release, self-owned and other-owned trylock,
+and ownership checks (not a guest scheduler test).
+
+An independent opt-in firmware checkpoint
+`AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK=yes` additionally requires
+`AMD64_TRANSFER_INIT_RUNCOM_CHECK=yes`. It observes the actual shell
+open of `/etc/rc`, a correlated read reply (which need not succeed), an
+actual successful duplicate, and an actual successful close of the
+original descriptor. It retains all earlier boot prerequisites.
+The regular runcom-read checkpoint still requires a successful data read;
+this separate descriptor checkpoint does not certify data delivery, rc
+execution, login or a complete release. The native grant-copy path
+for ordinary file reads still requires real VM-backed fault and
+grant semantics; the descriptor change does not relax them.
