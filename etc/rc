@@ -139,6 +139,18 @@ rc_select_worker_pid()
 # NetBSD rc.d service failures still produce their ordinary metadata.
 rc_start_ordered_scripts()
 {
+    local core_count=0 _rc_elem status
+    # A missing or duplicate mandatory bridge is not a successful boot.
+    # Check the whole order before starting any scripts.
+    for _rc_elem in $files; do
+        case "$_rc_elem" in
+            minixrc|*/minixrc) core_count=$((core_count+1)) ;;
+        esac
+    done
+    if [ "$core_count" -ne 1 ]; then
+        echo "$0: expected one MINIX startup bridge, found $core_count" >&2
+        return 1
+    fi
     for _rc_elem in $files; do
         rc_worker_metadata "cmd-name:$_rc_elem"
         if run_rc_script "$_rc_elem" start; then

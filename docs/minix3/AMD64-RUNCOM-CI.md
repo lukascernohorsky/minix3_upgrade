@@ -363,3 +363,12 @@ missing root records are rejected. Local lifecycle and clock models touch
 no real clock, process or device. Both actual ELF64 kernels link, and
 affected ELF32 objects compile. Device manager startup, system service
 configuration, process enumeration and actual login are still pending.
+
+### Mandatory startup order
+
+Before invoking any rc.d script, the common rc worker requires exactly one
+MINIX startup bridge (minixrc). An absent or repeated bridge aborts the
+startup sequence rather than treating an incomplete order as success.
+Normal optional-script failures retain their existing handling. The
+local lifecycle tests use inert script recorders to check empty, missing,
+duplicate and valid orders on sh and bash; they do not start a system.

@@ -349,3 +349,12 @@ chybějící záznam jsou odmítnuty. Lokální modely nezasahují hodiny,
 procesy ani zařízení hostitele. Oba skutečné kernely ELF64 jsou
 slinkované, dotčené ELF32 objekty sestavené. Zbývá start správce
 zařízení, konfigurace systémových služeb, výčet procesů a přihlášení.
+
+### Povinné pořadí startu
+
+Před spuštěním kteréhokoli rc.d skriptu společný worker rc vyžaduje právě
+jeden startovací skript MINIXu (minixrc). Chybějící či opakovaný skript
+ukončí start chybou; neúplné pořadí tak není považováno za úspěch.
+Zpracování chyb nepovinných skriptů zůstává stejné. Lokální testy
+životního cyklu ověřují prázdné, chybějící, duplicitní a platné pořadí
+pomocí inertních záznamů v sh a bash; nespouštějí systém.

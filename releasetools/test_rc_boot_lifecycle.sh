@@ -73,7 +73,7 @@ run_rc_script()
 {
     printf '%s\n' "$1" >> "$tmp/scripts"
     case "$1" in
-      /etc/rc.d/minixrc) return "$fixture_core_status" ;;
+      minixrc|/etc/rc.d/minixrc) return "$fixture_core_status" ;;
       optional) return 7 ;;
       *) return 0 ;;
     esac
@@ -90,7 +90,26 @@ result=0; rc_start_ordered_scripts || result=$?
 test "$result" = 8
 test "$(wc -l < "$tmp/scripts" | tr -d ' ')" = 2
 grep -Fxq 'cmd-status:/etc/rc.d/minixrc:8' "$tmp/metadata"
+# An incomplete or duplicate startup order cannot reach multiuser.
+# Refuse before calling even the first optional script.
+for invalid in '' 'optional later' 'minixrc optional /etc/rc.d/minixrc'; do
+    files=$invalid
+    : > "$tmp/scripts"; : > "$tmp/metadata"
+    result=0
+    rc_start_ordered_scripts 2>"$tmp/order-error" || result=$?
+    test "$result" = 1
+    test ! -s "$tmp/scripts"
+    test ! -s "$tmp/metadata"
+    grep -Fq 'expected one MINIX startup bridge' "$tmp/order-error"
+done
+# The bare bridge name is accepted, as is its installed pathname.
+files='minixrc later'
+fixture_core_status=0
+rc_start_ordered_scripts
+test "$(cat "$tmp/scripts")" = "$(printf '%s
+' minixrc later)"
 # Core bridge returns exact rc.minix error rather than signaling a PID.
+fixture_core_status=8
 sh() { return "$fixture_core_status"; }
 result=0; minixrc_start 2>"$tmp/bridge" || result=$?
 test "$result" = 8
