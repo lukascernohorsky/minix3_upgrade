@@ -371,3 +371,52 @@ SDK o 56bajtovém IPC payloadu a ověřuje obě částečná slinkování.
 Příkazy nepřistupují k fyzickému disku. Úprava neimplementuje rušení
 DDEKit URB, které se nikdy nedokončí, a nekvalifikuje fyzický hotplug,
 činnost řadiče ani nativní USB boot na Eee 1000H.
+
+## Funkční test HTTP serveru (bozohttpd)
+
+Importovaný NetBSD `libexec/httpd` je součástí běžného sestavení `libexec`.
+Výsledný program MINIXu je `/usr/libexec/bozohttpd` s aliasem `httpd`;
+produkční makefile připojuje crypt, Lua, math, SSL a crypto. Obě HTTP
+položky v dodávaném `/etc/inetd.conf` zůstávají zakomentované. Testy
+nespouštějí inetd, nevytvářejí naslouchající socket, nemění konfiguraci
+ani neobsluhují vzdáleného klienta. Postfix není součástí (`MKPOSTFIX=no`).
+
+Na sestavovacím hostiteli Ubuntu s překladačem C, make, vývojovými
+knihovnami OpenSSL/libcrypt a příkazem `openssl` spusť:
+
+```sh
+sh releasetools/test_bozohttpd_host.sh
+```
+
+Sestaví se skutečný importovaný kód pomocí přenositelného `Makefile.boot`
+(v tomto profilu hostitele je Lua vypnutá). Test ověří GET a HEAD, stav,
+přesnou délku a typ obsahu i tělo odpovědi a odmítne sedm neškodných
+chybných kontrolních odpovědí. HTTPS využívá soukromý pár Unix socketů,
+nový lokální certifikát, ověření protistrany a jména serveru a TLS 1.2
+nebo novější. Jde o **ověření hostitele, nikoli HTTPS či Lua v MINIXu**.
+
+Úplné nové sestavení navíc kontroluje připravený i386 program ELF32
+spolu s instalačním aliasem. CI instalovaného SATA potom spustí stejný
+shellový HTTP test nad skutečným instalovaným MINIXem v již existujícím
+běhu hostovaného systému; nepřidává nový start VM. Pro opakování na
+jednorázovém obrazu instalovaného systému přidej běžnému UEFI testu
+přepínač `--httpd-check`:
+
+```sh
+cp "$fw_vars" "$work/httpd-vars.fd"
+python3 releasetools/test_minix_uefi.py --installed --ahci --httpd-check \
+  "$work/installed-sata.img" "$fw_code" "$work/httpd-vars.fd" "$work/httpd"
+```
+
+Nahraď `installed-sata.img` skutečným jednorázovým instalačním diskem
+ze stejného sestavení. Úspěch obsahuje `MINIX_BOZOHTTPD_HTTP_OK` a
+potvrzený úspěšný návrat testu z hostovaného systému. Samostatný shellový
+test lze zkopírovat do instalovaného MINIXu a spustit příkazem
+`sh test_bozohttpd_http.sh`, bez spouštění démona. HTTPS, Lua, síťová
+komunikace, souběžné požadavky a bezpečnostní kvalifikace v MINIXu
+zůstávají samostatnými, zatím neověřenými podmínkami.
+
+Hostitelská kontrola navíc ověřuje syntax šesti startovacích skriptů pomocí
+`sh -n`. Prázdná operace v tiché větvi raného času v `etc/rc` opravuje
+původně prázdné tělo podmínky, aniž mění výpis startu. Syntaktická kontrola
+žádný startovací skript nespouští.

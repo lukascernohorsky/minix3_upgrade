@@ -245,12 +245,22 @@ jobs:
             git status --short
             gcc --version
             sudo apt-get update
-            sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils gnu-efi ovmf xorriso
+            sudo apt-get install -y build-essential bison flex gawk texinfo zlib1g-dev libncurses-dev libgmp-dev libmpfr-dev libmpc-dev libssl-dev libcrypt-dev openssl python3 perl xz-utils bzip2 qemu-system-x86 qemu-utils gnu-efi ovmf xorriso
             test -s /usr/share/OVMF/OVMF_CODE_4M.fd
             test -s /usr/share/OVMF/OVMF_VARS_4M.fd
             qemu-system-x86_64 --version
             dpkg-query -W ovmf gnu-efi
           } 2>&1 | tee "$RUNNER_TEMP/minix-results/00-host.log"
+      - name: Check system startup script syntax
+        shell: bash
+        run: |
+          for src in rc rc.subr rc.conf rc.minix defaults/rc.conf rc.d/minixrc; do
+            sh -n "etc/$src"
+          done
+      - name: Exercise bozohttpd HTTP and TLS on isolated host fixtures
+        shell: bash
+        run: |
+          sh releasetools/test_bozohttpd_host.sh 2>&1 | tee "$RUNNER_TEMP/minix-results/00-bozohttpd-host.log"
       - name: Verify native EFI Multiboot CPU handoff
         shell: bash
         run: |
@@ -424,6 +434,17 @@ jobs:
             reuse+=(-V CONFIG_SMP=yes -V CONFIG_MAX_CPUS=8)
           fi
           /usr/bin/time -p sh build.sh -O ../obj.i386 -D ../obj.i386/destdir.i386 -m i386 -j "$JOBS" -U -u -V USE_JEMALLOC=no -V HAVE_GOLD=no "${reuse[@]}" release 2>&1 | tee "$RUNNER_TEMP/minix-results/02-release.log"
+      - name: Verify staged MINIX HTTP executable and installed alias
+        if: steps.image-cache-check.outputs.reused != 'true'
+        shell: bash
+        run: |
+          dest=../obj.i386/destdir.i386
+          test -x "$dest/usr/libexec/bozohttpd"
+          test -x "$dest/usr/libexec/httpd"
+          cmp "$dest/usr/libexec/bozohttpd" "$dest/usr/libexec/httpd"
+          readelf -h "$dest/usr/libexec/bozohttpd" > "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
+          grep -q "Class:.*ELF32" "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
+          grep -q "Machine:.*Intel 80386" "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
       - name: Verify i386 interrupt masking in the linked kernel
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash
@@ -887,7 +908,7 @@ jobs:
           work="$RUNNER_TEMP/minix-sata"
           rc=0
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/sata-vars.fd"
-          python3 releasetools/test_minix_uefi.py --installed --ahci "$work/sata.img" \
+          python3 releasetools/test_minix_uefi.py --installed --ahci --httpd-check "$work/sata.img" \
             /usr/share/OVMF/OVMF_CODE_4M.fd "$work/sata-vars.fd" "$out/usb-installed-ahci" || rc=$?
           # Test newly built VM code, not the known-bad
           # installation artifact used by minix-compiler-runtime.yml.

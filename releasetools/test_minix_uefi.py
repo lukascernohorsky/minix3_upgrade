@@ -59,6 +59,16 @@ def runtime_probe_checks(probe, nonce, expected):
     return checks
 
 
+def shell_probe_command(script, argv=()):
+    # The serial canonical input must never contain a physical newline in a
+    # command. Escape backslashes before encoding newlines for POSIX printf.
+    if not script.isascii() or "\x00" in script or "\r" in script:
+        raise ValueError("shell probe must be ASCII with LF line endings")
+    escaped = script.replace("\\", "\\\\").replace("\n", "\\n")
+    return "printf '%b' " + shlex.quote(escaped) + " | sh -s --" + "".join(
+        " " + shlex.quote(arg) for arg in argv)
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 modes = parser.add_mutually_exclusive_group()
 modes.add_argument("--cdrom", action="store_true")
@@ -92,6 +102,8 @@ parser.add_argument("--require-acpi-service", action="store_true",
 parser.add_argument("--keep-cd", type=Path, help="keep installer ISO behind the boot HDD")
 parser.add_argument("--ahci", action="store_true",
                     help="attach the installed HDD through a SATA/AHCI controller")
+parser.add_argument("--httpd-check", action="store_true",
+                    help="test the installed bozohttpd over inherited files (no listener)")
 parser.add_argument("--storage-only", action="store_true",
                     help="verify installed boot, mounts and basic I/O without userland regressions")
 parser.add_argument("--runtime-memory", type=int, choices=(512, 1024, 2048), default=2048,
@@ -206,6 +218,8 @@ if args.usb_install and (not install or reject):
     parser.error("--usb-install requires --install-to without --reject")
 if args.storage_only and not (args.installed or args.usb_root or args.nvme_root):
     parser.error("--storage-only requires installed or native USB/NVMe root")
+if args.httpd_check and (not (args.installed and args.ahci) or args.storage_only or args.runtime_check):
+    parser.error("--httpd-check requires full --installed --ahci checks")
 if args.runtime_check and not (args.installed and args.ahci):
     parser.error("--runtime-check requires --installed --ahci")
 if args.ahci and not args.installed:
@@ -336,6 +350,13 @@ checks.append((
     nonce + "-pw-live", None))
 
 checks.extend(account_checks(nonce))
+
+if args.httpd_check:
+    # Transfer the very same shell body exercised by the host smoke,
+    # using the existing acknowledged console-safe script framing.
+    httpd_probe = (Path(__file__).parent / "test_bozohttpd_http.sh").read_text(encoding="ascii")
+    checks.extend(runtime_probe_checks(shell_probe_command(httpd_probe), nonce,
+                                       r"(?m)^MINIX_BOZOHTTPD_HTTP_OK[ \t]*$"))
 
 if args.storage_only:
     checks = storage_checks
