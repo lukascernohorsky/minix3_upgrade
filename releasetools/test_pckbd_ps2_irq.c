@@ -322,5 +322,76 @@ int main(void)
 	assert(!kbd_watchdog_set && !kbdout.expect_ack && output_count == 9);
 	puts("PASS: normal one-channel controller initializes and completes initial LED transaction");
 
+	controller_mode = 0;
+	event_count = 0;
+	keyboard(SCAN_EXT1); keyboard(SCAN_CTRL); keyboard(SCAN_NUMLOCK);
+	assert(event_count == 0);
+	/* A real keyboard LED ACK handshake and a relative mouse packet do
+	 * not alter the partially collected keyboard Pause sequence. */
+	set_leds(LED_CAPS_LOCK);
+	keyboard(KB_ACK); keyboard(KB_ACK);
+	aux(8); aux(2); aux(0);
+	assert(event_count == 1);
+	event(0, 1, INPUT_PAGE_GD, INPUT_GD_X, 2, INPUT_FLAG_REL);
+	keyboard(SCAN_EXT1); keyboard(SCAN_CTRL | SCAN_RELEASE);
+	assert(event_count == 1);
+	keyboard(SCAN_NUMLOCK | SCAN_RELEASE);
+	assert(event_count == 3);
+	event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_PAUSE, INPUT_PRESS, 0);
+	event(2, 0, INPUT_PAGE_KEY, INPUT_KEY_PAUSE, INPUT_RELEASE, 0);
+	timer_fire();
+	puts("PASS: complete Pause produces a single paired event across AUX/ACK traffic");
+
+	/* No partial Pause may emit an event; decode the first ordinary
+	 * byte following a mismatched prefix as a regular key. */
+	static const unsigned char pause[] = {
+		SCAN_EXT1, SCAN_CTRL, SCAN_NUMLOCK, SCAN_EXT1,
+		SCAN_CTRL | SCAN_RELEASE, SCAN_NUMLOCK | SCAN_RELEASE
+	};
+	for (unsigned n = 1; n < sizeof(pause); n++) {
+		event_count = 0;
+		for (unsigned i = 0; i < n; i++)
+			keyboard(pause[i]);
+		assert(event_count == 0);
+		keyboard(0x1e); keyboard(0x9e);
+		assert(event_count == 2);
+		event(0, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_PRESS, 0);
+		event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_RELEASE, 0);
+	}
+	puts("PASS: all five incomplete Pause prefixes recover at the next ordinary key");
+
+	event_count = 0;
+	keyboard(SCAN_EXT1); keyboard(SCAN_CTRL); keyboard(SCAN_NUMLOCK);
+	deliver(KB_OUT_FULL | KB_PARITY, SCAN_EXT1);
+	keyboard(0x1e); keyboard(0x9e);
+	assert(event_count == 2);
+	event(0, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_PRESS, 0);
+	event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_RELEASE, 0);
+	puts("PASS: invalid keyboard byte discards incomplete Pause without a stuck key");
+
+	event_count = 0;
+	keyboard(SCAN_EXT1); keyboard(SCAN_CTRL);
+	keyboard(SCAN_EXT0); keyboard(0x4d);
+	keyboard(SCAN_EXT0); keyboard(SCAN_EXT0); keyboard(0xcd);
+	assert(event_count == 2);
+	event(0, 0, INPUT_PAGE_KEY, INPUT_KEY_RIGHT_ARROW, INPUT_PRESS, 0);
+	event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_RIGHT_ARROW, INPUT_RELEASE, 0);
+	puts("PASS: repeated E0 and a new E0 after incomplete Pause preserve arrow keys");
+
+	event_count = 0;
+	keyboard(SCAN_EXT0); keyboard(0x2a); keyboard(SCAN_EXT0); keyboard(0x37);
+	keyboard(SCAN_EXT0); keyboard(0xb7); keyboard(SCAN_EXT0); keyboard(0xaa);
+	assert(event_count == 2);
+	event(0, 0, INPUT_PAGE_KEY, INPUT_KEY_PRINT_SCREEN, INPUT_PRESS, 0);
+	event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_PRINT_SCREEN, INPUT_RELEASE, 0);
+	puts("PASS: Print Screen emits only the real paired events, not synthetic Shift");
+
+	event_count = 0;
+	keyboard(SCAN_EXT0); keyboard(0x46); keyboard(SCAN_EXT0); keyboard(0xc6);
+	assert(event_count == 2);
+	event(0, 0, INPUT_PAGE_KEY, INPUT_KEY_PAUSE, INPUT_PRESS, 0);
+	event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_PAUSE, INPUT_RELEASE, 0);
+	puts("PASS: extended Ctrl-Break/Pause mapping remains unchanged");
+
 	return 0;
 }

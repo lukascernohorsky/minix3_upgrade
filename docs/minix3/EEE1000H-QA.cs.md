@@ -110,7 +110,14 @@ frontou. Plná fronta zahodí jen nový požadavek bez zrušení čekajícího
 ACK. Při chybě čtení či zápisu řadiče, timeoutu nebo chybějící či
 neplatné odpovědi se inicializace ukončí místo pokračování s neznámou
 hodnotou. Čekající odeslaný bajt zůstává chráněn; automatický reset
-zařízení zatím není implementován.
+zařízení zatím není implementován. Klávesa Pause v přeložené sadě
+set-1 nyní generuje stisk a uvolnění až po kompletní šestibajtové
+sekvenci, nikoli po neúplném prefixu. Při neodpovídajícím či neplatném
+bajtu se neúplný prefix zahodí; následující běžná klávesa či nový
+rozšířený prefix se zpracují standardně. Opakované E0 zachová
+rozšířenou klávesu, potlačení pomocných Shift bajtů Print Screen i
+mapování Ctrl-Break. Pakety myši a potvrzení LED mají nadále oddělené
+obslužné cesty.
 
 Regresní test s napodobenými přerušeními a sestavením skutečných
 objektů ovladače i386 UP/SMP spustíš příkazem

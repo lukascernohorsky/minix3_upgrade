@@ -116,7 +116,13 @@ A full LED queue drops the new request without clearing an in-flight ACK.
 Initialization stops on controller read/write failure, busy timeout or
 missing/invalid reply rather than proceeding with an unknown value.
 A stalled sent byte remains pending; automatic hardware reset is not
-implemented.
+implemented. The translated set-1 Pause key now generates a press and
+release only after the complete six-byte sequence, not after a partial
+prefix. A mismatched or invalid byte abandons the incomplete prefix; an
+ordinary following key or a new extended prefix is decoded normally.
+Repeated E0 prefixes retain extended-key decoding, with the existing
+Print Screen synthetic-shift suppression and Ctrl-Break mapping intact.
+Mouse packets and LED ACKs still use their independent paths.
 
 Run the CPU-only and mock-interrupt regression plus real i386 UP/SMP
 service-object checks with `sh releasetools/test_pckbd_ps2.sh`; set

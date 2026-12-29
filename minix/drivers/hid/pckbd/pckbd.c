@@ -24,7 +24,12 @@ static minix_timer_t tmr_kbd_wd;
 static int irq_hook_id = -1;
 static int aux_irq_hook_id = -1;
 
-static int kbd_state = 0;
+enum kbd_prefix_state {
+	KBD_PREFIX_NONE = 0,
+	KBD_PREFIX_E0,
+	KBD_PREFIX_PAUSE
+};
+static unsigned int kbd_state = KBD_PREFIX_NONE;
 
 static struct ps2_mouse_state aux_mouse;
 static int aux_available = 0;
@@ -136,7 +141,7 @@ scan_keyboard(unsigned char *bp, int *isauxp)
 	if ((r = sys_inb(KB_STATUS, &sb)) != OK) {
 		printf("PCKBD: scan sys_inb() failed (1): %d\n", r);
 		ps2_mouse_discard_partial(&aux_mouse);
-		kbd_state = 0;
+		kbd_state = KBD_PREFIX_NONE;
 		return FALSE;
 	}
 	if (!(sb & KB_OUT_FULL)) {
@@ -149,7 +154,7 @@ scan_keyboard(unsigned char *bp, int *isauxp)
 		if (sb & KB_AUX_BYTE)
 			ps2_mouse_discard_partial(&aux_mouse);
 		else
-			kbd_state = 0;
+			kbd_state = KBD_PREFIX_NONE;
 		return FALSE;
 	}
 	kind = pckbd_classify_byte(sb, b, kbdout.expect_ack != 0);
@@ -158,7 +163,7 @@ scan_keyboard(unsigned char *bp, int *isauxp)
 		return FALSE;
 	}
 	if (kind == PCKBD_BYTE_BAD_KEYBOARD) {
-		kbd_state = 0;
+		kbd_state = KBD_PREFIX_NONE;
 		return FALSE;
 	}
 	if (kind == PCKBD_BYTE_KEYBOARD_ACK) {
@@ -377,44 +382,60 @@ kb_init(void)
 static void
 kbd_process(unsigned char scode)
 {
+	/* Translated set-1 Pause is a six-byte sequence with no separate
+	 * release packet. Wait for the complete sequence before emitting a
+	 * paired press/release; a truncated prefix cannot leave Pause down. */
+	static const unsigned char pause_tail[] = {
+		SCAN_CTRL, SCAN_NUMLOCK, SCAN_EXT1,
+		SCAN_CTRL | SCAN_RELEASE, SCAN_NUMLOCK | SCAN_RELEASE
+	};
+	unsigned int pos;
 	int press, index, page, code;
+
+	if (kbd_state >= KBD_PREFIX_PAUSE) {
+		pos = kbd_state - KBD_PREFIX_PAUSE;
+		if (pos < sizeof(pause_tail) && scode == pause_tail[pos]) {
+			if (pos + 1 == sizeof(pause_tail)) {
+				kbd_state = KBD_PREFIX_NONE;
+				inputdriver_send_event(FALSE, INPUT_PAGE_KEY,
+				    INPUT_KEY_PAUSE, INPUT_PRESS, 0);
+				inputdriver_send_event(FALSE, INPUT_PAGE_KEY,
+				    INPUT_KEY_PAUSE, INPUT_RELEASE, 0);
+			} else {
+				kbd_state++;
+			}
+			return;
+		}
+		/* A mismatch is not part of Pause; resume ordinary decoding
+		 * with this byte, including a new E0/E1 prefix. */
+		kbd_state = KBD_PREFIX_NONE;
+	}
+
+	/* A repeated prefix starts a new extended key. Do not silently
+	 * consume it as an unmapped escaped scan code. The existing escaped
+	 * table still suppresses Print Screen's synthetic shift bytes. */
+	if (scode == SCAN_EXT0) {
+		kbd_state = KBD_PREFIX_E0;
+		return;
+	}
+	if (scode == SCAN_EXT1) {
+		kbd_state = KBD_PREFIX_PAUSE;
+		return;
+	}
 
 	press = !(scode & SCAN_RELEASE) ? INPUT_PRESS : INPUT_RELEASE;
 	index = scode & ~SCAN_RELEASE;
-
-	switch (kbd_state) {
-	case 1:
+	if (kbd_state == KBD_PREFIX_E0) {
 		page = scanmap_escaped[index].page;
 		code = scanmap_escaped[index].code;
-		break;
-	case 2:
-		kbd_state = (index == SCAN_CTRL) ? 3 : 0;
-		return;
-	case 3:
-		if (index == SCAN_NUMLOCK) {
-			page = INPUT_PAGE_KEY;
-			code = INPUT_KEY_PAUSE;
-			break;
-		}
-		/* FALLTHROUGH */
-	default:
-		switch (scode) {
-		case SCAN_EXT0:
-			kbd_state = 1;
-			return;
-		case SCAN_EXT1:
-			kbd_state = 2;
-			return;
-		}
+	} else {
 		page = scanmap_normal[index].page;
 		code = scanmap_normal[index].code;
-		break;
 	}
+	kbd_state = KBD_PREFIX_NONE;
 
 	if (page)
 		inputdriver_send_event(FALSE /*mouse*/, page, code, press, 0);
-
-	kbd_state = 0;
 }
 
 /*
