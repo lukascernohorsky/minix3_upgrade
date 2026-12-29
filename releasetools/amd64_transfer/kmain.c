@@ -450,7 +450,7 @@ static void check_boot_heap_checkpoint(void)
 #ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
                                     { if (shell_anon_ok && runcom_close_ok) stop("NATIVE: REAL SHELL RUNCOM DUP AND CLOSE OK"); }
 #else
-                                    { if (shell_anon_ok && runcom_read_ok && scripts_pipe && !scripts_failed) stop("NATIVE: REAL SHELL RUNCOM FILES OK"); }
+                                    { if (shell_anon_ok && runcom_read_ok && pipeline_done && !scripts_failed) stop("NATIVE: REAL SHELL RUNCOM FILES OK"); }
 #endif
 #else
                                     stop("NATIVE: REAL INIT CHILD SHELL STARTED");
@@ -823,6 +823,10 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         direct_print("NATIVE: REAL CHILD VFS EXEC REPLY OK\n");
     }
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+    if (init_exec_done && !pipeline_done) {
+        observe_pipeline(p,m,shell_pm_op);
+        if (pipeline_done) check_boot_heap_checkpoint();
+    }
     /* Observe real ordinary PM/VM calls by the admitted shell only.
      * No user addresses, payload data, or system-call modifications. */
     if (init_exec_done && p==proc_addr(VM_PROC_NR) &&

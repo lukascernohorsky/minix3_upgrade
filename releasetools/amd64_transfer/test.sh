@@ -415,7 +415,7 @@ if [ "$#" -ge 2 ]; then
                                                             done
                                                         else
                                                             boot 512 'NATIVE: REAL SHELL RUNCOM FILES OK'
-                                                            for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM PROBE VERIFIED' 'REAL SHELL RUNCOM CONTENT VERIFIED' 'REAL SHELL RUNCOM READ REPLY OK' 'REAL SHELL VERIFIED /etc/rc' 'REAL SHELL VERIFIED /etc/rc.subr' 'REAL SHELL VERIFIED /etc/rc.conf' 'REAL SHELL STARTUP PIPE OK'; do
+                                                            for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM PROBE VERIFIED' 'REAL SHELL RUNCOM CONTENT VERIFIED' 'REAL SHELL RUNCOM READ REPLY OK' 'REAL SHELL VERIFIED /etc/rc' 'REAL SHELL VERIFIED /etc/rc.subr' 'REAL SHELL VERIFIED /etc/rc.conf' 'REAL SHELL STARTUP PIPE OK' 'REAL SHELL TWO CHILDREN REAPED'; do
                                                                 grep -Fxq "NATIVE: $marker" "$out/seen"
                                                             done
                                                         fi

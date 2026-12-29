@@ -88,3 +88,55 @@ script_reply(struct proc *user,int op,int result)
         direct_print("\n");
     }
 }
+
+/* PM serializes VM_EXIT. A wait reply alone does not establish that the
+ * kernel and VM have both released the child's address space. */
+static struct runcom_child {
+    endpoint_t endpoint;
+    int pid, forked, waited, released;
+} pipeline[2];
+static struct runcom_child *exiting_child;
+static unsigned pipeline_count;
+static int pipeline_done;
+
+static void
+observe_pipeline(struct proc *p, const message *m, int op)
+{
+    if (!scripts_pipe || pipeline_done) return;
+    if (p==proc_addr(VFS_PROC_NR) && m->m_source==PM_PROC_NR &&
+        m->m_type==VFS_PM_FORK && m->VFS_PM_PENDPT==init_fork_child &&
+        pipeline_count<2 && m->VFS_PM_CPID>1) {
+        struct runcom_child *c=&pipeline[pipeline_count++];
+        c->endpoint=m->VFS_PM_ENDPT;
+        c->pid=m->VFS_PM_CPID;
+        if (pipeline_count==2 && (pipeline[0].pid==c->pid ||
+            pipeline[0].endpoint==c->endpoint)) panic("duplicate pipeline child");
+    }
+    if (exiting_child && p==proc_addr(PM_PROC_NR) && m->m_source==VM_PROC_NR) {
+        if (m->m_type!=OK) panic("pipeline VM_EXIT failed");
+        exiting_child->released=1;
+        exiting_child=NULL;
+    }
+    for (unsigned i=0;i<pipeline_count;i++) {
+        struct runcom_child *c=&pipeline[i];
+        if (p==proc_addr(VM_PROC_NR) && m->m_source==PM_PROC_NR &&
+            m->m_type==VM_EXIT && m->VME_ENDPOINT==c->endpoint) {
+            if (exiting_child || c->released) panic("duplicate pipeline VM_EXIT");
+            exiting_child=c;
+        }
+        if (p->p_endpoint!=init_fork_child || m->m_source!=PM_PROC_NR ||
+            m->m_type!=c->pid) continue;
+        if (op==PM_FORK) c->forked=1;
+        if (op==PM_WAIT4 && c->forked && !c->waited) {
+            c->waited=1;
+            direct_print("NATIVE: SHELL WAIT STATUS 0x");
+            rs_hex32((uint32_t)m->m_pm_lc_wait4.status);
+            direct_print("\n");
+        }
+    }
+    if (pipeline[0].released && pipeline[1].released &&
+        pipeline[0].waited && pipeline[1].waited) {
+        pipeline_done=1;
+        direct_print("NATIVE: REAL SHELL TWO CHILDREN REAPED\n");
+    }
+}
