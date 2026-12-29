@@ -640,6 +640,15 @@ C
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections \
         "$work/pm-rusage-test.o" "$work/pm-rusage-production.o" -o "$work/pm-rusage-test"
     "$work/pm-rusage-test"
+    # Exercise the actual first-phase exit bookkeeping and VFS message
+    # construction. The host fixture records boundaries only; no running
+    # guest process, kernel stop, VM reclamation or signal is simulated.
+    compile -I"$pm" -ffunction-sections -fdata-sections \
+        -c releasetools/test_amd64_pm_exit_bookkeeping.c -o "$work/pm-exit-test.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections \
+        "$work/pm-exit-test.o" "$work/pm-wait-production.o" \
+        "$work/pm-rusage-production.o" -o "$work/pm-exit-test"
+    "$work/pm-exit-test"
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         cp "$work/pm.elf" "$X86_VM_BOOT_EXPORT_DIR/pm.elf"
         cp "$work/pm.header" "$work/pm.phdr" "$X86_VM_BOOT_EXPORT_DIR/"

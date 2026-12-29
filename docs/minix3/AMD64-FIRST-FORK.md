@@ -73,3 +73,27 @@ Local host-model checks passed the corrected object under UBSan for
 both payload profiles; the same regression failed the original
 conversion at the 4295-tick case. The changed PM utility also compiled
 as ELF32, without starting an i386 CI run.
+
+## First-phase exit bookkeeping prerequisite
+
+PM now obtains the departing process's process-group identity from that
+process, rather than the current message caller. This preserves the
+existing process-group-leader hangup rule when the ordinary PM signal
+handling path initiates exit on behalf of a process in a different group.
+Own-process exit, non-leader handling and authorization are unchanged.
+
+The production support gate uses real `do_exit()`, `exit_proc()` and `tell_vfs()`
+objects in a host-model fixture. Eight ordinary cases cover direct and
+indirect exit, group leaders and other members, and processes already
+stopped or requiring a stop. The test observes the ordering of time
+collection, stop request, VM exit announcement, construction of the VFS
+exit message and parent notification. It checks retained exit/signal status and PM state while
+VFS cleanup is outstanding, reparenting a child to INIT, and the proper
+hangup recipient. Service boundaries are recorded in memory, not executed;
+there is no actual kernel stop, VM teardown, signal delivery, VFS cleanup
+or guest IPC. The fixture refuses to execute a kernel slot clear or copy
+user data. Native exit/reap and memory reclamation remain pending.
+
+Local validation passed all eight cases under UBSan with both IPC
+profiles and compiled the shared `forkexit.c` as an ELF32 object. No
+full i386 CI was run.

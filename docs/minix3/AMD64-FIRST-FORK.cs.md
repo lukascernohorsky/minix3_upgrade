@@ -69,3 +69,28 @@ Lokální hostitelský test opraveného objektu prošel s UBSan pro oba
 profily IPC; stejný regresní test s původním převodem selhal při
 4295 ticích. Upravený pomocný modul PM se přeložil i jako ELF32 bez
 spuštění i386 CI.
+
+## Předpoklad evidence první fáze ukončení
+
+PM nyní získává identitu procesní skupiny z ukončovaného procesu,
+nikoli od aktuálního odesílatele zprávy. Tím zůstává zachováno dosavadní
+pravidlo zaslání hangupu vedoucího procesní skupiny, pokud běžná obsluha
+signálu v PM zahájí ukončení procesu z jiné skupiny. Vlastní ukončení,
+chování ostatních členů skupiny ani oprávnění se nemění.
+
+Kontrola produkčního sestavení používá skutečné objekty `do_exit()`, `exit_proc()`
+a `tell_vfs()` v hostitelském testu. Osm běžných případů pokrývá přímé
+i nepřímé ukončení, vedoucí skupin i ostatní členy a procesy již
+zastavené nebo vyžadující zastavení. Sleduje pořadí získání časů,
+požadavku na zastavení, oznámení VM, sestavení zprávy pro VFS a oznámení
+rodiči. Kontroluje zachování návratového stavu i signálu a stavu PM do dokončení úklidu VFS, předání
+potomka INIT a správného příjemce hangupu. Hranice služeb pouze eviduje
+v paměti, skutečně je neprovádí: nejde o zastavení procesů v jádře,
+ukončení v VM, doručení signálu, úklid VFS ani IPC hostovaného systému.
+Test neumožňuje skutečné uvolnění slotu v jádře nebo kopírování
+uživatelských dat. Nativní ukončení, čekání s IPC a uvolnění paměti
+zůstávají dalšími etapami.
+
+Lokálně prošlo všech osm případů pod UBSan v obou IPC profilech a
+společný `forkexit.c` byl přeložen jako ELF32 objekt. Plné CI i386
+nebylo spuštěno.
