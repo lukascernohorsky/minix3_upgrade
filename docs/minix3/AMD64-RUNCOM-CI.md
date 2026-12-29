@@ -85,3 +85,15 @@ text from the two guest service serial logs already captured by QEMU.
 Missing, empty or linked files are not treated as diagnostic evidence.
 This adds no guest access or network connection and does not change the
 success criterion.
+
+The expanded qualification image also includes the existing NetBSD
+`/etc/rc.d/DISKS` dependency marker referenced by `minixrc`.
+The actual host-built `rcorder` is run against the exact staged pair
+in both input orders: it must emit minixrc before DISKS without a
+diagnostic. No guest startup script is executed on the host. The MFS
+checker verifies the new inode, mode and bytes, and rejects substitution
+of the dependency file. Legacy image profiles retain their inventories.
+The missing provider warning alone does not explain the earlier guest
+rcorder failure (the host command returned zero despite the warning).
+Native MIB, terminal and subsequent startup operations still require
+actual guest evidence; no permission checks have been relaxed.

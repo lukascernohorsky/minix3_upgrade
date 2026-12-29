@@ -11,11 +11,12 @@ test -f "$mfs"
 out=$(cd "$3" && pwd -P)
 userland=
 case "${X86_STARTUP_UTILITIES:-no}" in
-    no) startup_programs=; startup_bin=; startup_usr=; startup_sbin=;;
+    no) startup_programs=; startup_bin=; startup_usr=; startup_sbin=; startup_rc=;;
     yes) test "$#" -eq 5 || exit 2
          startup_bin="date cat mkdir rm mv chmod hostname sync ps"
          startup_usr="id uname fmt"
          startup_sbin="sysctl"
+         startup_rc="rc.d/DISKS"
          startup_programs="$startup_bin $startup_usr $startup_sbin";;
     *) exit 2;;
 esac
@@ -42,7 +43,7 @@ mkdir "$work/image"
 if [ -n "$userland" ]; then
     # Check the precise copies that will be installed, not just syntax in
     # the source tree. No startup script is executed on the build host.
-    for src in ttys gettytab rc rc.subr rc.conf rc.minix defaults/rc.conf rc.d/minixrc; do
+    for src in ttys gettytab rc rc.subr rc.conf rc.minix defaults/rc.conf rc.d/minixrc $startup_rc; do
         staged="$work/image/$(echo "$src" | tr / _)"
         cp "$root/etc/$src" "$staged"
         case "$src" in
@@ -53,7 +54,7 @@ if [ -n "$userland" ]; then
                 fi ;;
         esac
     done
-    echo "PASS: syntax of six staged startup scripts (no execution)"
+    echo "PASS: syntax of staged startup scripts (no execution)"
 fi
 hostcc=$(command -v cc)
 hostar=$(command -v ar)
@@ -78,6 +79,31 @@ run_host binstall COMPATOBJ="$work/compat" HOST_MKDEP_OBJ="$work/host-mkdep" all
 run_host compat HOST_MKDEP_OBJ="$work/host-mkdep" INSTALL_OBJ="$work/binstall" install
 cmp "$work/compat/libnbcompat.a" "$tooldir/lib/libnbcompat.a"
 cmp "$work/compat/nbtool_config.h" "$tooldir/include/compat/nbtool_config.h"
+if [ -n "$startup_rc" ]; then
+    # Use the actual imported rcorder implementation, not a replacement.
+    # Only parse staged script metadata; never execute guest scripts on host.
+    "$hostcc" -isystem "$tooldir/include/compat" -isystem "$root/tools/compat" \
+        -include nbtool_config.h -DMAKE_BOOTSTRAP \
+        "$root/sbin/rcorder/rcorder.c" "$root/sbin/rcorder/hash.c" \
+        "$tooldir/lib/libnbcompat.a" -o "$work/rcorder"
+    printf "%s\n" "$work/image/rc.d_minixrc" "$work/image/rc.d_DISKS" > "$work/expected-order"
+    "$work/rcorder" -s nostart "$work/image/rc.d_minixrc" \
+        "$work/image/rc.d_DISKS" > "$work/actual-order" 2> "$work/order-warnings"
+    cmp "$work/expected-order" "$work/actual-order"
+    test ! -s "$work/order-warnings"
+    "$work/rcorder" -s nostart "$work/image/rc.d_DISKS" \
+        "$work/image/rc.d_minixrc" > "$work/actual-order" 2> "$work/order-warnings"
+    cmp "$work/expected-order" "$work/actual-order"
+    test ! -s "$work/order-warnings"
+    # A missing BEFORE provider is a warning in the imported implementation
+    # even when rcorder exits zero. It must not pass the graph check.
+    if "$work/rcorder" -s nostart "$work/image/rc.d_minixrc" \
+        > "$work/actual-order" 2> "$work/order-warnings"; then
+        if cmp -s "$work/expected-order" "$work/actual-order"; then exit 1; fi
+    fi
+    test -s "$work/order-warnings"
+    echo "PASS: actual rcorder startup dependency graph in both input orders"
+fi
 if [ -n "$hashfile" ]; then
     mkdir "$work/pwd_mkdb"
     run_host pwd_mkdb INSTALL="$work/binstall/xinstall" HOST_MKDEP="$work/host-mkdep/host-mkdep" all install
@@ -127,6 +153,7 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             : > empty
             extras="rcorder.elf login.elf sleep.elf sysenv.elf expr.elf stty.elf passwd master.passwd pwd.db spwd.db group nsswitch.conf shells"
             for app in $startup_programs; do extras="$extras $app.elf"; done
+            if [ -n "$startup_rc" ]; then extras="$extras rc.d_DISKS"; fi
             set -- "$@" $extras
             blocks=$((blocks+5))
             if [ -n "$startup_usr" ]; then inodes=128; blocks=$((blocks+1)); fi
@@ -257,6 +284,10 @@ PROTO
             }
             {print}
         ' proto > login.proto
+        if [ -n "$startup_rc" ]; then
+            awk '/^   minixrc ---755 / {print; print "   DISKS ---755 0 0 rc.d_DISKS"; next} {print}' login.proto > startup.proto
+            mv startup.proto login.proto
+        fi
         mv login.proto proto
     fi
     "$work/mkfs.mfs" -T 1700000000 -B 4096 -l imgrd.mfs proto > layout.txt
@@ -282,6 +313,14 @@ PROTO
             mv saved-app "$app.elf"
         done
         if [ -n "$startup_programs" ]; then echo "PASS: thirteen startup file substitution controls"; fi
+        if [ -n "$startup_rc" ]; then
+            mv rc.d_DISKS saved-disks
+            cp rc.d_minixrc rc.d_DISKS
+            if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
+            grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
+            mv saved-disks rc.d_DISKS
+            echo "PASS: startup dependency file substitution rejected"
+        fi
     fi
     # Inode 6 is the console in both layouts.
     printf "\000" | dd of=imgrd.mfs bs=1 seek=16704 conv=notrunc 2>/dev/null

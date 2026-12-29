@@ -87,3 +87,15 @@ sériových logů služeb, které QEMU již zachytilo. Chybějící, prázdné n
 odkazované soubory nepovažuje za diagnostický důkaz. Tím se nepřidává
 přístup do hostovaného systému ani síťové spojení a nemění se podmínka
 úspěchu.
+
+Rozšířený testovací obraz obsahuje také původní značku závislosti
+NetBSD `/etc/rc.d/DISKS`, na kterou odkazuje `minixrc`.
+Skutečný `rcorder` sestavený pro hostitele kontroluje přesnou
+připravenou dvojici skriptů v obou pořadích vstupu: musí vypsat
+minixrc před DISKS bez diagnostiky. Na hostiteli se žádný startovací
+skript hostovaného systému nespouští. Kontrola MFS ověřuje nový inode,
+oprávnění a obsah a odmítá záměnu souboru závislosti. Starší profily
+obrazu zachovávají původní obsah. Samotné chybějící DISKS však
+nevysvětluje předchozí chybu rcorder v hostovaném systému (lokální
+příkaz i s varováním skončil nulou). Nativní MIB, terminál a další
+kroky startu stále vyžadují skutečný test; kontroly oprávnění zůstávají.
