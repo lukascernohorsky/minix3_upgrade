@@ -20,6 +20,10 @@ static unsigned event_count;
 static unsigned status, data;
 static int status_error, data_error, output_error;
 static unsigned output_count, status_reads, fail_status_at;
+static unsigned fail_output_at, timer_count, irq_count;
+static int controller_mode;
+static void (*timer_callback)(int);
+static int timer_arg;
 
 int
 sys_inb(int port, u32_t *value)
@@ -41,9 +45,22 @@ sys_inb(int port, u32_t *value)
 int
 sys_outb(int port, int value)
 {
-	assert(port == KEYBD);
-	assert(value == LED_CODE || value == LED_CAPS_LOCK);
 	output_count++;
+	if (controller_mode) {
+		assert(port == KB_COMMAND || port == KEYBD);
+		if (output_error || output_count == fail_output_at)
+			return 5;
+		if (port == KB_COMMAND && value == KBC_RD_RAM_CCB) {
+			status = KB_OUT_FULL;
+			data = 0; /* one channel controller */
+		} else if (port == KB_COMMAND && value == 0xAA) {
+			status = KB_OUT_FULL;
+			data = 0x55;
+		}
+	} else {
+		assert(port == KEYBD);
+		assert(value == LED_CODE || value == LED_CAPS_LOCK);
+	}
 	return output_error ? 5 : OK;
 }
 void
@@ -55,8 +72,37 @@ inputdriver_send_event(int mouse, unsigned short page, unsigned short code,
 }
 void micro_delay(unsigned usecs) { (void)usecs; }
 void set_timer(minix_timer_t *timer, unsigned when, void (*fn)(int), int arg)
-{ (void)timer; (void)when; (void)fn; (void)arg; }
+{
+	assert(timer == &tmr_kbd_wd && when == 100);
+	timer_count++;
+	timer_callback = fn;
+	timer_arg = arg;
+}
 unsigned sys_hz(void) { return 100; }
+
+int sys_irqsetpolicy(int irq, int policy, int *hook)
+{
+	assert(controller_mode && irq == KEYBOARD_IRQ &&
+	    policy == IRQ_REENABLE && *hook == KEYBOARD_IRQ);
+	irq_count++;
+	return OK;
+}
+int sys_irqenable(int *hook)
+{
+	assert(controller_mode && *hook == KEYBOARD_IRQ);
+	return OK;
+}
+void panic(const char *fmt, ...) { (void)fmt; abort(); }
+
+static void
+timer_fire(void)
+{
+	void (*callback)(int) = timer_callback;
+	int arg = timer_arg;
+	assert(callback == kbd_watchdog && kbd_watchdog_set);
+	timer_callback = NULL;
+	callback(arg);
+}
 
 static void
 deliver(unsigned s, unsigned b)
@@ -192,6 +238,89 @@ int main(void)
 	keyboard(KB_ACK);
 	assert(!kbdout.expect_ack);
 	puts("PASS: keyboard LED command stays queued on read/write failure and retries");
+
+	assert(kbd_watchdog_set && timer_callback == kbd_watchdog);
+	timer_fire();
+	assert(!kbd_watchdog_set && timer_callback == NULL);
+	puts("PASS: watchdog stops after the final LED ACK");
+
+	/* Busy but otherwise functioning controller: one timer retry makes
+	 * progress without any keyboard IRQ. */
+	status = KB_IN_FULL;
+	output_count = 0;
+	timer_count = 0;
+	set_leds(LED_CAPS_LOCK);
+	assert(output_count == 0 && kbdout.avail == 2 &&
+	    !kbdout.expect_ack && kbd_watchdog_set && timer_count > 0);
+	status = 0;
+	timer_fire();
+	assert(output_count == 1 && kbdout.avail == 1 && kbdout.expect_ack);
+	keyboard(KB_ACK);
+	assert(output_count == 2 && kbdout.avail == 0 && kbdout.expect_ack);
+	timer_count = 0;
+	timer_fire();
+	assert(output_count == 2 && kbdout.expect_ack && kbd_watchdog_set &&
+	    timer_count > 0);
+	keyboard(KB_ACK);
+	timer_fire();
+	assert(!kbd_watchdog_set && !kbdout.expect_ack);
+	puts("PASS: watchdog retries only unsent data and monitors final pending ACK");
+
+	/* Ordinary rapid LED changes while a keyboard byte awaits its ACK. */
+	output_count = 0;
+	for (unsigned n = 0; n < KBD_OUT_BUFSZ / 2; n++)
+		set_leds(LED_CAPS_LOCK);
+	assert(output_count == 1 && kbdout.expect_ack &&
+	    kbdout.offset + kbdout.avail == KBD_OUT_BUFSZ);
+	set_leds(LED_CAPS_LOCK);
+	assert(output_count == 1 && kbdout.expect_ack &&
+	    kbdout.offset + kbdout.avail == KBD_OUT_BUFSZ);
+	for (unsigned n = 0; n < KBD_OUT_BUFSZ; n++)
+		keyboard(KB_ACK);
+	assert(output_count == KBD_OUT_BUFSZ && !kbdout.avail &&
+	    !kbdout.expect_ack);
+	timer_fire();
+	puts("PASS: full LED queue drops new request and preserves ordered ACKs");
+
+	controller_mode = 1;
+	output_count = 0;
+	status_error = 1;
+	assert(!kb_wait() && !kbc_cmd0(KBC_DI_KBD) && kbc_read() == -1);
+	assert(output_count == 0 && kb_init() != OK && irq_count == 0);
+	status_error = 0;
+	status = KB_IN_FULL;
+	assert(!kbc_cmd0(KBC_DI_KBD) && output_count == 0);
+	status = 0;
+	fail_output_at = 1;
+	assert(!kbc_cmd1(KBC_WR_RAM_CCB, 1) && output_count == 1);
+	fail_output_at = 0;
+	fail_status_at = status_reads + 2;
+	assert(!kbc_cmd1(KBC_WR_RAM_CCB, 1) && output_count == 2);
+	fail_status_at = 0;
+	status = KB_OUT_FULL;
+	data_error = 1;
+	assert(kbc_read() == -1);
+	data_error = 0;
+	status = KB_OUT_FULL | KB_PARITY;
+	data = 0x55;
+	assert(kbc_read() == -1);
+	status = KB_OUT_FULL | KB_AUX_BYTE;
+	data = 0x55;
+	assert(kbc_read() == -1);
+	status = KB_OUT_FULL;
+	data = 0x55;
+	assert(kbc_read() == 0x55);
+	puts("PASS: controller read/write failures and busy timeout stop initialization commands");
+
+	status = 0;
+	output_count = 0;
+	assert(kb_init() == OK && irq_count == 1 && output_count == 8 &&
+	    kbdout.expect_ack && kbdout.avail == 1 && kbd_watchdog_set);
+	keyboard(KB_ACK);
+	keyboard(KB_ACK);
+	timer_fire();
+	assert(!kbd_watchdog_set && !kbdout.expect_ack && output_count == 9);
+	puts("PASS: normal one-channel controller initializes and completes initial LED transaction");
 
 	return 0;
 }

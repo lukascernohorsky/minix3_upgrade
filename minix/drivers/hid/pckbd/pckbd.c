@@ -32,6 +32,8 @@ static int aux_available = 0;
 static void pckbd_leds(unsigned int);
 static void pckbd_intr(unsigned int);
 static void pckbd_alarm(clock_t);
+static void kbd_send(void);
+static void kbd_watchdog(int);
 
 static struct inputdriver pckbd_tab = {
 	.idr_leds	= pckbd_leds,
@@ -40,22 +42,37 @@ static struct inputdriver pckbd_tab = {
 };
 
 /*
- * The watchdog timer function, implementing all but the actual reset.
+ * Arm the watchdog when work first becomes pending. A successful write
+ * restarts its interval, giving each keyboard ACK a full second.
+ */
+static void
+kbd_watchdog_arm(void)
+{
+	if (!kbd_watchdog_set) {
+		set_timer(&tmr_kbd_wd, sys_hz(), kbd_watchdog, 0);
+		kbd_watchdog_set = 1;
+	}
+}
+
+/*
+ * Retry queued writes on a quiet controller, but never resend an in-flight
+ * byte without an ACK. Recovery/reset of an unresponsive device is not
+ * implemented; retain the transaction and report a stalled keyboard.
  */
 static void
 kbd_watchdog(int arg __unused)
 {
 	kbd_watchdog_set = 0;
-	if (!kbdout.avail)
+	if (!kbdout.avail && !kbdout.expect_ack)
 		return;	/* Watchdog is no longer needed */
 
 	if (!kbd_alive)
 		printf("PCKBD: watchdog should reset keyboard\n");
 	kbd_alive = 0;
 
-	set_timer(&tmr_kbd_wd, sys_hz(), kbd_watchdog, 0);
-
-	kbd_watchdog_set = 1;
+	if (!kbdout.expect_ack)
+		kbd_send();
+	kbd_watchdog_arm();
 }
 
 /*
@@ -67,8 +84,9 @@ kbd_send(void)
 	u32_t sb;
 	int r;
 
-	if (!kbdout.avail)
+	if (!kbdout.avail && !kbdout.expect_ack)
 		return;
+	kbd_watchdog_arm();
 	if (kbdout.expect_ack)
 		return;
 
@@ -101,12 +119,8 @@ kbd_send(void)
 	kbdout.expect_ack = 1;
 
 	kbd_alive = 1;
-	if (kbd_watchdog_set) {
-		/* Set a watchdog timer for one second. */
-		set_timer(&tmr_kbd_wd, sys_hz(), kbd_watchdog, 0);
-
-		kbd_watchdog_set = 1;
-	}
+	set_timer(&tmr_kbd_wd, sys_hz(), kbd_watchdog, 0);
+	kbd_watchdog_set = 1;
 }
 
 /*
@@ -149,6 +163,7 @@ scan_keyboard(unsigned char *bp, int *isauxp)
 	}
 	if (kind == PCKBD_BYTE_KEYBOARD_ACK) {
 		kbdout.expect_ack = 0;
+		kbd_alive = 1;
 		micro_delay(KBC_IN_DELAY);
 		kbd_send();
 		return FALSE;
@@ -177,8 +192,10 @@ kb_wait(void)
 	unsigned char byte;
 
 	SPIN_FOR(&spin, KBC_WAIT_TIME) {
-		if ((r = sys_inb(KB_STATUS, &status)) != OK)
+		if ((r = sys_inb(KB_STATUS, &status)) != OK) {
 			printf("PCKBD: wait sys_inb() failed: %d\n", r);
+			return FALSE;
+		}
 		if (status & KB_OUT_FULL)
 			(void) scan_keyboard(&byte, &isaux);
 		if (!(status & (KB_IN_FULL | KB_OUT_FULL)))
@@ -197,13 +214,9 @@ set_leds(unsigned char ledmask)
 {
 	if (kbdout.avail == 0)
 		kbdout.offset = 0;
-	if (kbdout.offset + kbdout.avail + 2 > KBD_OUT_BUFSZ) {
-		/*
-		 * The output buffer is full.  Ignore this command.  Reset the
-		 * ACK flag.
-		 */
-		kbdout.expect_ack = 0;
-	} else {
+	/* If full, drop only the new request. An in-flight byte still owns
+	 * its ACK. */
+	if (kbdout.offset + kbdout.avail + 2 <= KBD_OUT_BUFSZ) {
 		kbdout.buf[kbdout.offset+kbdout.avail] = LED_CODE;
 		kbdout.buf[kbdout.offset+kbdout.avail+1] = ledmask;
 		kbdout.avail += 2;
@@ -215,34 +228,39 @@ set_leds(unsigned char ledmask)
 /*
  * Send a command to the keyboard.
  */
-static void
+static int
 kbc_cmd0(int cmd)
 {
 	int r;
 
-	kb_wait();
-	if ((r = sys_outb(KB_COMMAND, cmd)) != OK)
+	if (!kb_wait())
+		return FALSE;
+	if ((r = sys_outb(KB_COMMAND, cmd)) != OK) {
 		printf("PCKBD: cmd0 sys_outb() failed: %d\n", r);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 /*
  * Send a command to the keyboard, including data.
  */
-static void
+static int
 kbc_cmd1(int cmd, int data)
 {
 	int r;
 
-	kb_wait();
-	if ((r = sys_outb(KB_COMMAND, cmd)) != OK)
-		printf("PCKBD: cmd1 sys_outb() failed (1): %d\n", r);
-	kb_wait();
-	if ((r = sys_outb(KEYBD, data)) != OK)
-		printf("PCKBD: cmd1 sys_outb() failed (2): %d\n", r);
+	if (!kbc_cmd0(cmd) || !kb_wait())
+		return FALSE;
+	if ((r = sys_outb(KEYBD, data)) != OK) {
+		printf("PCKBD: cmd1 sys_outb() failed: %d\n", r);
+		return FALSE;
+	}
+	return TRUE;
 }
 
 /*
- * Wait at most one second for a byte from the keyboard or the controller.
+ * Wait at most one second for a controller reply, or return -1.
  */
 static int
 kbc_read(void)
@@ -252,20 +270,24 @@ kbc_read(void)
 	int r;
 
 	SPIN_FOR(&spin, KBC_READ_TIME) {
-		if ((r = sys_inb(KB_STATUS, &status)) != OK)
+		if ((r = sys_inb(KB_STATUS, &status)) != OK) {
 			printf("PCKBD: read sys_inb() failed (1): %d\n", r);
+			return -1;
+		}
 		if (status & KB_OUT_FULL) {
 			micro_delay(KBC_IN_DELAY);
-			if ((r = sys_inb(KEYBD, &byte)) != OK)
-				printf("PCKBD: read sys_inb() failed (2): "
-				    "%d\n", r);
-			if (status & KB_AUX_BYTE)
-				printf("PCKBD: read got aux 0x%x\n", byte);
+			if ((r = sys_inb(KEYBD, &byte)) != OK) {
+				printf("PCKBD: read sys_inb() failed (2): %d\n", r);
+				return -1;
+			}
+			if (status & (KB_TIMEOUT | KB_PARITY | KB_AUX_BYTE))
+				continue; /* not a valid controller reply */
 			return byte;
 		}
 	}
 
-	panic("kbc_read failed to complete");
+	printf("PCKBD: read timeout\n");
+	return -1;
 }
 
 /*
@@ -277,21 +299,25 @@ kb_init(void)
 	int r, ccb;
 
 	/* Disable the keyboard and AUX. */
-	kbc_cmd0(KBC_DI_KBD);
-	kbc_cmd0(KBC_DI_AUX);
+	if (!kbc_cmd0(KBC_DI_KBD) || !kbc_cmd0(KBC_DI_AUX))
+		return EGENERIC;
 
 	/* Discard leftover keystroke. */
 	scan_keyboard(NULL, NULL);
 
 	/* Get the current configuration byte. */
-	kbc_cmd0(KBC_RD_RAM_CCB);
+	if (!kbc_cmd0(KBC_RD_RAM_CCB))
+		return EGENERIC;
 	ccb = kbc_read();
+	if (ccb < 0)
+		return EGENERIC;
 
 	/* If bit 5 is clear, it is a single channel controler for sure.. */
 	aux_available = (ccb & 0x10);
 
 	/* Execute Controller Self Test. */
-	kbc_cmd0(0xAA);
+	if (!kbc_cmd0(0xAA))
+		return EGENERIC;
 	r = kbc_read();
 	if (r != 0x55){
 		printf("PCKBD: Controller self-test failed.\n");
@@ -323,20 +349,23 @@ kb_init(void)
 	}
 
 	/* Enable interrupt(s). */
-	kbc_cmd1(KBC_WR_RAM_CCB, ccb);
+	if (!kbc_cmd1(KBC_WR_RAM_CCB, ccb))
+		return EGENERIC;
 
 	/* Re-enable the keyboard device. */
-	kbc_cmd0(KBC_EN_KBD);
+	if (!kbc_cmd0(KBC_EN_KBD))
+		return EGENERIC;
 
 	if (aux_available != 0) {
 		/* Enable the AUX device. */
-		kbc_cmd0(KBC_EN_AUX);
-		kbc_cmd1(0xD4, 0xF6);
-		kbc_cmd1(0xD4, 0xF4);
+		if (!kbc_cmd0(KBC_EN_AUX) || !kbc_cmd1(0xD4, 0xF6) ||
+		    !kbc_cmd1(0xD4, 0xF4))
+			return EGENERIC;
 	}
 
 	/* Set the initial LED state. */
-	kb_wait();
+	if (!kb_wait())
+		return EGENERIC;
 
 	set_leds(0);
 	return OK;

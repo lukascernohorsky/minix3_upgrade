@@ -110,6 +110,13 @@ retaining the other axis and button changes, and does not swallow an AUX
 motion byte 0xfa as a keyboard LED acknowledgement. Timeout/parity and
 failed reads discard affected partial frames; failed LED writes retain the
 queued command for a later poll. Raw relative axis orientation is unchanged.
+The LED watchdog now starts with pending work, retries only unsent bytes
+on a quiet controller and monitors the last ACK even with an empty queue.
+A full LED queue drops the new request without clearing an in-flight ACK.
+Initialization stops on controller read/write failure, busy timeout or
+missing/invalid reply rather than proceeding with an unknown value.
+A stalled sent byte remains pending; automatic hardware reset is not
+implemented.
 
 Run the CPU-only and mock-interrupt regression plus real i386 UP/SMP
 service-object checks with `sh releasetools/test_pckbd_ps2.sh`; set

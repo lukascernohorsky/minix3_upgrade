@@ -36,7 +36,7 @@ cat > "$work/shim/minix/drivers.h" <<'DRIVERS'
 #define __unused __attribute__((unused))
 #endif
 #define UNUSED(x) x __attribute__((unused))
-#define SPIN_FOR(s,t) for ((void)(s), (void)(t); 0; )
+#define SPIN_FOR(s,t) for (*(s)=0, (void)(t); *(s)<3; ++*(s))
 typedef uint32_t u32_t;
 typedef int spin_t;
 typedef int minix_timer_t;

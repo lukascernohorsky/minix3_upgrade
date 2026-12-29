@@ -104,6 +104,13 @@ druhou osu i změny tlačítek. Bajt pohybu AUX 0xfa již nespolkne jako
 potvrzení příkazu LED klávesnice. Chybná parita, timeout nebo selhané čtení
 zahodí dotčený neúplný paket; při selhání zápisu zůstane příkaz LED ve
 frontě pro další kontrolu. Orientace relativních os se nemění.
+Časovač LED se nyní spustí při čekající práci, opakuje pouze dosud
+neodeslané bajty při volném řadiči a sleduje poslední ACK i s prázdnou
+frontou. Plná fronta zahodí jen nový požadavek bez zrušení čekajícího
+ACK. Při chybě čtení či zápisu řadiče, timeoutu nebo chybějící či
+neplatné odpovědi se inicializace ukončí místo pokračování s neznámou
+hodnotou. Čekající odeslaný bajt zůstává chráněn; automatický reset
+zařízení zatím není implementován.
 
 Regresní test s napodobenými přerušeními a sestavením skutečných
 objektů ovladače i386 UP/SMP spustíš příkazem
