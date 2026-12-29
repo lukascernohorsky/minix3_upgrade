@@ -106,3 +106,6 @@ ${CC:-cc} -std=c99 -O1 -Wall -Wextra -Werror -Wno-unused-parameter \
 # Only commands actually declared NCQ may set SACT.
 sed -n '/^static void port_issue(/,/^}/p' "$src/ahci.c" |
     grep -q 'if (ps->flags & FLAG_NCQ_MODE)'
+# Preserve the existing bounds fixtures, then exercise the normal force-write
+# request/flush contract and complete target source compilation.
+sh "$root/releasetools/test_ahci_forcewrite.sh"

@@ -120,17 +120,21 @@ static int dequeue(device_t *dp, worker_t *wp, message *m_dst,
 /*===========================================================================*
  *				is_transfer_req				     *
  *===========================================================================*/
-static int is_transfer_req(int type)
+static int is_parallel_transfer_req(const message *m)
 {
-/* Return whether the given block device request is a transfer request.
+/* Ordinary transfers can run concurrently. A forced write may need a
+ * device cache flush after the transfer. Give it the same exclusive
+ * barrier as an explicit flush so no other command can remain pending.
  */
 
-  switch (type) {
+  switch (m->m_type) {
   case BDEV_READ:
-  case BDEV_WRITE:
   case BDEV_GATHER:
-  case BDEV_SCATTER:
 	return TRUE;
+
+  case BDEV_WRITE:
+  case BDEV_SCATTER:
+	return !(m->m_lbdev_lblockdriver_msg.flags & BDEV_FORCEWRITE);
 
   default:
 	return FALSE;
@@ -176,10 +180,10 @@ static void *worker_thread(void *param)
 	/* Even if the thread was stopped before, a new message resumes it. */
 	wp->state = STATE_BUSY;
 
-	/* If the request is a transfer request, we acquire the read barrier
-	 * lock. Otherwise, we acquire the write lock.
+	/* Ordinary transfers take a read barrier; forced writes and other
+	 * requests take an exclusive barrier, including any follow-up flush.
 	 */
-	if (is_transfer_req(m.m_type))
+	if (is_parallel_transfer_req(&m))
 		mthread_rwlock_rdlock(&dp->barrier);
 	else
 		mthread_rwlock_wrlock(&dp->barrier);
