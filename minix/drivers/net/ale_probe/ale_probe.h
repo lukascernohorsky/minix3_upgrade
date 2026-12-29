@@ -192,7 +192,16 @@ enum ale_media_state {
     ALE_MEDIA_INACTIVE,
     ALE_MEDIA_UNRESOLVED,
     ALE_MEDIA_UNKNOWN_PHY,
-    ALE_MEDIA_RESOLVED
+    ALE_MEDIA_RESOLVED,
+    ALE_MEDIA_UNAVAILABLE /* sample failed; no current link information */
+};
+
+/* A resolved-link observation, not an instruction to enable the MAC. */
+enum ale_link_event {
+    ALE_LINK_UNCHANGED,
+    ALE_LINK_UP,
+    ALE_LINK_DOWN,
+    ALE_LINK_CHANGED
 };
 
 /* Diagnostic negotiation result; never take this as MAC configuration. */
@@ -241,5 +250,14 @@ int ale_bar_valid(uint32_t raw_lo, uint32_t raw_hi, uint32_t base,
 int ale_quiesce(const struct ale_io *);
 int ale_probe_hw(const struct ale_io *, unsigned int pci_revision, int has_vpd,
     struct ale_info *);
+/* Repeat a diagnostic media sample for a previously identified PHY only.
+ * The caller must serialize MDIO operations and retain its independently
+ * qualified device mapping/lifetime. Matching PHY model IDs do not prove
+ * that a controller has not been reset or an identical PHY replaced.
+ * On an attempted I/O failure: preserve identity, clear media information,
+ * return the errno, and report a lost resolved link at most once.
+ */
+int ale_media_refresh(const struct ale_io *, struct ale_info *,
+    enum ale_link_event *);
 
 #endif
