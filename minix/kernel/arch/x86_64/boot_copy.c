@@ -5,6 +5,7 @@
 #include "native_cpu_tables.h"
 #include "native_user_return.h"
 #include "kernel/clock.h"
+#include "kernel/vm.h"
 #include "hw_intr.h"
 #include "native_handoff.h"
 #include "bootstrap_paging.h"
@@ -12,6 +13,7 @@
 #include <minix/safecopies.h>
 #include <minix/rs.h>
 #include <minix/callnr.h>
+#include <minix/vfsif.h>
 #include <sys/signal.h>
 #include <sys/sysctl.h>
 
@@ -95,6 +97,16 @@ copy_vm(struct proc *p, vir_bytes va, void *kernel, size_t n, int write)
         panic("VM copy root restore");
     return OK;
 }
+
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+int
+amd64_test_runcom_prefix_matches(struct proc *p, vir_bytes address)
+{
+    char bytes[sizeof("#!/bin/sh\n")-1];
+    return copy_vm(p,address,bytes,sizeof(bytes),0)==OK &&
+        !memcmp(bytes,"#!/bin/sh\n",sizeof(bytes));
+}
+#endif
 
 /* These scopes are only usable by PM in a real kernel call. They do
  * not extend the general SYS_VIRCOPY or safecopy peer privileges. */
@@ -203,6 +215,39 @@ static struct proc *grant_owner;
 static vir_bytes grant_entry;
 static size_t grant_bytes;
 static int grant_access;
+/*
+ * A native boot regular-file read is still mediated by VFS and MFS.
+ * The recorded request bounds are an additional restriction on the
+ * common grant verifier; they do not themselves authorize a copy.
+ */
+static struct {
+    endpoint_t endpoint;
+    vir_bytes start;
+    size_t length;
+} boot_user_read[NR_PROCS];
+static struct {
+    int active;
+    cp_grant_id_t id;
+    size_t length;
+} boot_mfs_read;
+static struct proc *grant_read_target;
+static vir_bytes grant_read_source, grant_read_destination;
+static cp_grant_id_t grant_read_id;
+static int grant_read_try, grant_read_fault;
+
+static void
+reset_grant_scope(void)
+{
+    grant_owner=NULL;
+    grant_entry=0;
+    grant_bytes=0;
+    grant_access=0;
+    grant_read_target=NULL;
+    grant_read_source=grant_read_destination=0;
+    grant_read_id=GRANT_INVALID;
+    grant_read_try=grant_read_fault=0;
+}
+
 #define BOOT_COPY_MAX (1024u*1024u)
 static vir_bytes boot_senda_table;
 static size_t boot_senda_count;
@@ -380,6 +425,24 @@ data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
     /* Common pending asynchronous delivery can update a blocked boot
      * service's registered entry, but not any other peer memory. */
     if (from==KERNEL) {
+        /* Only the common safecopy soft-fault notification may write
+         * this exact field of the currently verified VFS grant. */
+        if (grant_read_fault && grant_read_try && grant_owner &&
+            to==grant_owner->p_endpoint &&
+            dst==grant_entry+offsetof(cp_grant_t,cp_faulted) &&
+            n==sizeof(cp_grant_id_t)) {
+            cp_grant_id_t value;
+            memcpy(&value,(const void *)src,sizeof(value));
+            grant_read_fault=0;
+            if (value!=grant_read_id ||
+                priv(grant_owner)->s_grant_endpoint!=grant_owner->p_endpoint ||
+                priv(grant_owner)->s_grant_entries<=0 ||
+                !entry_in_table(grant_entry,sizeof(cp_grant_t),
+                    priv(grant_owner)->s_grant_table,
+                    (size_t)priv(grant_owner)->s_grant_entries,sizeof(cp_grant_t)))
+                return EPERM;
+            return copy_vm(grant_owner,dst,&value,sizeof(value),1);
+        }
         struct proc *target=endpoint_lookup(to);
         if (amd64_boot_copy_ready(target) && async_entry(target,dst,n))
             return copy_vm(target,dst,(void *)src,n,1);
@@ -449,6 +512,39 @@ deliver_boot_message(struct proc *p)
     if (!(p->p_misc_flags&MF_DELIVERMSG)) return OK;
     if (copy_msg_to_user(&p->p_delivermsg,(message *)p->p_delivermsg_vir)!=OK)
         return EFAULT;
+    /* Capture only genuine IPC delivered by the common IPC path.
+     * User slots are keyed by their current endpoint generation. */
+    if (p==proc_addr(VFS_PROC_NR)) {
+        struct proc *user=endpoint_lookup(p->p_delivermsg.m_source);
+        if (user && user->p_nr>=0 && user->p_nr<NR_PROCS &&
+            amd64_boot_copy_ready(user) && !(priv(user)->s_flags&SYS_PROC)) {
+            const mess_lc_vfs_readwrite *req=&p->p_delivermsg.m_lc_vfs_readwrite;
+            memset(&boot_user_read[user->p_nr],0,sizeof(boot_user_read[0]));
+            if (p->p_delivermsg.m_type==VFS_READ && !req->cum_io &&
+                RTS_ISSET(user,RTS_RECEIVING) && user->p_getfrom_e==p->p_endpoint &&
+                req->buf && req->buf<kinfo.user_end && req->len &&
+                req->len<=kinfo.user_end-req->buf) {
+                boot_user_read[user->p_nr].endpoint=user->p_endpoint;
+                boot_user_read[user->p_nr].start=req->buf;
+                boot_user_read[user->p_nr].length=req->len;
+            }
+        }
+    } else if (p->p_nr>=0 && p->p_nr<NR_PROCS &&
+        p->p_delivermsg.m_source==proc_addr(VFS_PROC_NR)->p_endpoint) {
+        memset(&boot_user_read[p->p_nr],0,sizeof(boot_user_read[0]));
+    }
+    if (p==proc_addr(MFS_PROC_NR)) {
+        const message *m=&p->p_delivermsg;
+        memset(&boot_mfs_read,0,sizeof(boot_mfs_read));
+        if (m->m_source==proc_addr(VFS_PROC_NR)->p_endpoint &&
+            IS_VFS_FS_TRANSID(TRNS_GET_ID(m->m_type)) &&
+            TRNS_DEL_ID(m->m_type)==REQ_READ &&
+            GRANT_VALID(m->m_vfs_fs_readwrite.grant)) {
+            boot_mfs_read.active=1;
+            boot_mfs_read.id=m->m_vfs_fs_readwrite.grant;
+            boot_mfs_read.length=m->m_vfs_fs_readwrite.nbytes;
+        }
+    }
     if (p==proc_addr(VM_PROC_NR)) {
         boot_vm_fork_parent=NONE;
         boot_vm_fork_slot=-1;
@@ -850,10 +946,10 @@ boot_rs_request_allowed(struct proc *p, const message *m)
     }
 }
 
-/* Scope a common safecopy call to one registered direct grant. The
- * common verifier still enforces sequence, grantee, offset, length and
- * rights. Indirect/magic and soft-fault paths need the general VM path,
- * so refuse them explicitly rather than weakening verification. */
+/* Scope a common safecopy call to one registered direct grant or the
+ * exact ordinary VFS -> root MFS read transaction. The common verifier
+ * remains authoritative for every admitted call. No indirect grant or
+ * unrelated cross-process copy is enabled by this boot path. */
 static int
 preflight_grant(struct proc *p, const message *m)
 {
@@ -873,7 +969,36 @@ preflight_grant(struct proc *p, const message *m)
     cp_grant_t entry;
     if (copy_vm(owner,address,&entry,sizeof(entry),0)!=OK) return EPERM;
     if (!(entry.cp_flags&CPF_DIRECT) ||
-        (entry.cp_flags&(CPF_INDIRECT|CPF_MAGIC|CPF_TRY))) return ENOTSUP;
+        (entry.cp_flags&(CPF_INDIRECT|CPF_MAGIC|CPF_TRY))) {
+        const int required=CPF_MAGIC|CPF_USED|CPF_VALID|CPF_WRITE;
+        if (owner!=proc_addr(VFS_PROC_NR) || p!=proc_addr(MFS_PROC_NR) ||
+            m->m_type!=SYS_SAFECOPYTO ||
+            (entry.cp_flags&~CPF_TRY)!=required ||
+            entry.cp_seq!=GRANT_SEQ(id) ||
+            entry.cp_u.cp_magic.cp_who_to!=p->p_endpoint ||
+            !boot_mfs_read.active || boot_mfs_read.id!=id ||
+            entry.cp_u.cp_magic.cp_len!=boot_mfs_read.length)
+            return ENOTSUP;
+        struct proc *target=endpoint_lookup(entry.cp_u.cp_magic.cp_who_from);
+        if (!amd64_boot_copy_ready(target) || (priv(target)->s_flags&SYS_PROC) ||
+            !RTS_ISSET(target,RTS_RECEIVING) ||
+            target->p_getfrom_e!=owner->p_endpoint ||
+            boot_user_read[target->p_nr].endpoint!=target->p_endpoint)
+            return EPERM;
+        vir_bytes base=boot_user_read[target->p_nr].start;
+        size_t length=boot_user_read[target->p_nr].length;
+        vir_bytes start=entry.cp_u.cp_magic.cp_start;
+        size_t len=entry.cp_u.cp_magic.cp_len;
+        vir_bytes offset=m->m_lsys_kern_safecopy.offset;
+        if (!length || start<base || start-base>length ||
+            len>length-(start-base) || offset>len || bytes>len-offset)
+            return EPERM;
+        grant_read_target=target;
+        grant_read_source=(vir_bytes)m->m_lsys_kern_safecopy.address;
+        grant_read_destination=start+offset;
+        grant_read_id=id;
+        grant_read_try=!!(entry.cp_flags&CPF_TRY);
+    }
     grant_owner=owner;
     grant_entry=address;
     grant_bytes=bytes;
@@ -1214,6 +1339,10 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
     if (ipc) {
         reg_t op=f->retreg;
         int admission;
+        if (p==proc_addr(MFS_PROC_NR) &&
+            (op==SEND || op==SENDNB || op==SENDREC) &&
+            (endpoint_t)f->di==proc_addr(VFS_PROC_NR)->p_endpoint)
+            memset(&boot_mfs_read,0,sizeof(boot_mfs_read));
         if (op==SENDA) {
             admission=preflight_senda(p,f->si,f->di);
             if (admission==OK) {
@@ -1277,10 +1406,7 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         boot_diag_length=0;
         boot_cancel_destination=NULL;
         memset(boot_cancel,0,sizeof(boot_cancel));
-        grant_owner=NULL;
-        grant_entry=0;
-        grant_bytes=0;
-        grant_access=0;
+        reset_grant_scope();
         if (copy_msg_from_user((message *)f->di,&request)!=OK)
             panic("invalid boot kernel request");
         int admission;
@@ -1345,10 +1471,7 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         }
 #endif
 #endif
-        grant_owner=NULL;
-        grant_entry=0;
-        grant_bytes=0;
-        grant_access=0;
+        reset_grant_scope();
         boot_rs_priv_input=0;
         boot_diag_input=0;
         boot_diag_length=0;
@@ -1456,19 +1579,50 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
     vir_bytes n, int vmcheck)
 {
     unsigned char page[AMD64_BOOTSTRAP_PAGE_SIZE];
-    if (!vmcheck || !caller || caller!=get_cpulocal_var(proc_ptr) ||
+    if (!vmcheck) {
+        /* Only the ordinary CPF_TRY operation admitted above may use
+         * the existing non-VM-check safecopy entry. */
+        if (caller || !grant_read_target || !grant_read_try)
+            return ENOTSUP;
+        caller=get_cpulocal_var(proc_ptr);
+    }
+    if (!caller || caller!=get_cpulocal_var(proc_ptr) ||
         !amd64_boot_copy_ready(caller) || !src || !dst)
         return ENOTSUP;
     if (grant_owner) {
         struct proc *from=grant_access==CPF_READ ? grant_owner : caller;
         struct proc *to=grant_access==CPF_READ ? caller : grant_owner;
-        /* Common verify_grant has resolved the exact direct grant.
-         * Never accept a redirected endpoint or changed copy length. */
+        if (grant_read_target) {
+            /* The common verifier resolved the magic grant. Confirm
+             * the exact peer, direction, mode and addresses again. */
+            if (caller!=proc_addr(MFS_PROC_NR) || grant_access!=CPF_WRITE ||
+                !!vmcheck==grant_read_try || src->offset!=grant_read_source ||
+                dst->offset!=grant_read_destination ||
+                !amd64_boot_copy_ready(grant_read_target) ||
+                !RTS_ISSET(grant_read_target,RTS_RECEIVING) ||
+                grant_read_target->p_getfrom_e!=grant_owner->p_endpoint)
+                return EPERM;
+            to=grant_read_target;
+        }
         if (src->proc_nr_e!=from->p_endpoint || dst->proc_nr_e!=to->p_endpoint ||
             n!=grant_bytes) return EPERM;
         if (!n) return OK;
-        if (check_range(from,src->offset,n,0)!=OK ||
-            check_range(to,dst->offset,n,1)!=OK) return EFAULT;
+        /* All pages must be mapped before the first write. The
+         * ordinary soft-fault contract is preserved on a missing page. */
+        if (check_range(from,src->offset,n,0)!=OK) {
+            if (grant_read_try) {
+                grant_read_fault=1;
+                return EFAULT_SRC;
+            }
+            return EFAULT;
+        }
+        if (check_range(to,dst->offset,n,1)!=OK) {
+            if (grant_read_try) {
+                grant_read_fault=1;
+                return EFAULT_DST;
+            }
+            return EFAULT;
+        }
         for (size_t off=0;off<n;) {
             size_t chunk=n-off<sizeof(page) ? n-off : sizeof(page);
             int r=copy_vm(from,src->offset+off,page,chunk,0);

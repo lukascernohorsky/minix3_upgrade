@@ -261,6 +261,7 @@ static int init_exec_published;
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
 static int runcom_open_pending, runcom_dup_pending, runcom_fd=-1, runcom_read_ok;
 static size_t runcom_read_requested;
+static vir_bytes runcom_read_buffer;
 #ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
 static int runcom_read_replied,runcom_dup_source=-1,runcom_close_pending,runcom_close_ok;
 #endif
@@ -899,7 +900,8 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
     }
     /* Observe only the actual runcom process after exec. In this trial
      * the descriptor is followed only across ordinary non-replacing
-     * VFS operations. No user pointer or file data is read by this hook. */
+     * VFS operations. The first successful file read must also match
+     * the fixed public startup-script prefix in the actual user buffer. */
     if (init_exec_done && p==proc_addr(VFS_PROC_NR) &&
         m->m_source==init_fork_child && IS_VFS_CALL(m->m_type)) {
         const int op=m->m_type;
@@ -924,6 +926,7 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
             m->m_lc_vfs_readwrite.fd==runcom_fd &&
             m->m_lc_vfs_readwrite.len>0) {
             runcom_read_requested=m->m_lc_vfs_readwrite.len;
+            runcom_read_buffer=m->m_lc_vfs_readwrite.buf;
             direct_print("NATIVE: REAL SHELL RUNCOM READ REQUEST\n");
         } else if (op==VFS_FCNTL && runcom_fd>=0 &&
             m->m_lc_vfs_fcntl.fd==runcom_fd &&
@@ -988,10 +991,16 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         }
         runcom_close_pending=0;
 #endif
-        if (runcom_read_requested>4 && m->m_type>4 &&
+        if (runcom_read_requested>=sizeof("#!/bin/sh\n")-1 &&
+            m->m_type>=(int)(sizeof("#!/bin/sh\n")-1) &&
             (size_t)m->m_type<=runcom_read_requested) {
-            runcom_read_ok=1;
-            direct_print("NATIVE: REAL SHELL RUNCOM READ REPLY OK\n");
+            extern int amd64_test_runcom_prefix_matches(struct proc *,vir_bytes);
+            if (!runcom_read_ok &&
+                amd64_test_runcom_prefix_matches(p,runcom_read_buffer)) {
+                runcom_read_ok=1;
+                direct_print("NATIVE: REAL SHELL RUNCOM CONTENT VERIFIED\n");
+                direct_print("NATIVE: REAL SHELL RUNCOM READ REPLY OK\n");
+            }
         }
         shell_vfs_op=-1;
         runcom_open_pending=0;

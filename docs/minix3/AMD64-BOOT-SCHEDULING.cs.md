@@ -26,8 +26,9 @@ Jde o omezenou nativní UP inicializaci, nikoliv hotový AMD64 systém.
   přidělená práva, ale stále je blokována; kopírování její paměti
   tím povoleno není. Scoped kopie do blokovaného či preemptovaného procesu
   jej neuvolní ani nezmění aktuální proces. Přímý safecopy používá standardní
-  ověření grantu, přesné endpointy, délku a stránkové kopie. Nepřímé, magic
-  granty a soft-fault zůstávají explicitně nepodporované do dokončení VM.
+  ověření grantu, přesné endpointy, délku a stránkové kopie. Nepřímé granty a obecná podpora magic/soft-fault
+  zůstávají nepodporované do dokončení VM. Omezený kandidát běžného čtení
+  souboru popisuje [AMD64-EXEC-STAGE.cs.md](AMD64-EXEC-STAGE.cs.md).
 * Kvalifikační kernel registruje reálné handlery SCHEDCTL, SCHEDULE, SETALARM,
   SAFECOPYFROM/TO a VIRCOPY i skutečné knihovní časovače a memmove. Nový
   volitelný SEF test vyžaduje kopii skutečné grantované tabulky RS do VM,

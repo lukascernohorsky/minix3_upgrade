@@ -407,7 +407,7 @@ if [ "$#" -ge 2 ]; then
                                                             done
                                                         else
                                                             boot 512 'NATIVE: REAL SHELL RUNCOM READ OK'
-                                                            for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM READ REPLY OK'; do
+                                                            for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM CONTENT VERIFIED' 'REAL SHELL RUNCOM READ REPLY OK'; do
                                                                 grep -Fxq "NATIVE: $marker" "$out/seen"
                                                             done
                                                         fi

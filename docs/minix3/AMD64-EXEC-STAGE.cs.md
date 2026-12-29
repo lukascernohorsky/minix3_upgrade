@@ -128,3 +128,21 @@ předchozí podmínky bootu. Původní kontrola runcom-read stále vyžaduje
 úspěšné čtení dat; oddělený test deskriptoru neprokazuje předání dat,
 provedení rc, přihlášení ani kompletní release. Běžné čtení souborů
 vyžaduje skutečnou podporu VM, grantů a faultů; tento krok ji neobchází.
+
+### Nativní grant pro čtení běžného souboru (další krok runcom)
+
+Bootstrap AMD64 přijme běžnou transakci čtení VFS/MFS pouze pro
+odpovídající čekající požadavek uživatele a aktuální grant čtení
+kořenového MFS. Zůstává společná kontrola systémového volání i grantu,
+přesná generace endpointů a směr přístupu. Ověří se požadovaný rozsah
+i všechny zdrojové a cílové stránky, zachová se standardní oznámení
+chyby grantu při chybějící stránce. Nepřidáváme nepřímé granty, jiné
+kopie mezi procesy ani dodatečné mapování stránek na vyžádání.
+Původní přímé granty a ABI i386 se nemění.
+
+Kontrola dat runcom nově vyžaduje kladnou odpověď na čtení v požadovaném
+rozsahu a skutečný prefix `#!/bin/sh\n` v přijímacím bufferu shellu.
+Firmware build-only tuto kontrolu sestaví, oddělený test zavření
+deskriptorů zůstává zachován. Jde o kandidáta pro nativní zkoušku QEMU,
+nikoli zatím o důkaz přenosu dat, celého rc, konzole či přihlášení.
+Zbývá kvalifikace plné obsluhy VM faultů a dalších běžných grantů.

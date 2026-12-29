@@ -32,8 +32,9 @@ This is a bounded native UP bootstrap increment, not a full AMD64 system.
   change the current process. The common IPC filters, masks and endpoint checks
   remain in force. Direct safecopy uses the original grant verifier, with
   checked ownership, exact table entry, endpoints and length, and page-bounded
-  copying. Indirect, magic and soft-fault paths remain explicitly unsupported
-  until full native VM fault handling exists.
+  copying. Indirect grants and general magic/soft-fault handling remain unsupported
+  until full native VM fault handling exists. The bounded regular-file read
+  candidate is described in [AMD64-EXEC-STAGE.md](AMD64-EXEC-STAGE.md).
 * The qualification kernel now maps actual SCHEDCTL, SCHEDULE, SETALARM,
   SAFECOPYFROM/TO and VIRCOPY handlers and links the real timer and memmove
   providers. Its optional additional SEF checkpoint verifies the VM's

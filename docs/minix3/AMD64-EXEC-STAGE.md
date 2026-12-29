@@ -146,3 +146,22 @@ this separate descriptor checkpoint does not certify data delivery, rc
 execution, login or a complete release. The native grant-copy path
 for ordinary file reads still requires real VM-backed fault and
 grant semantics; the descriptor change does not relax them.
+
+### Native regular-file read grant (next runcom step)
+
+The AMD64 boot dispatcher admits the ordinary VFS/MFS read transaction
+only for the matching blocked user read request and the currently issued
+root MFS file-read grant. It retains the common kernel call mask and
+grant verifier, exact endpoint generations and access direction, checks
+the requested subrange and all source/destination pages, and preserves
+the common fail-fast grant-fault notification. No indirect grants,
+unrelated peer copies, or on-demand VM fault resolution are introduced.
+The existing direct-grant path and i386 ABI are unchanged.
+
+The runcom data checkpoint now requires both a positive bounded read
+reply and the fixed `#!/bin/sh\n` prefix in the real shell's destination
+buffer. The build-only firmware path compiles the new observation;
+the separate close-only checkpoint remains a descriptor test. This is
+a candidate for the native QEMU test, not yet evidence of actual file
+transfer, complete rc execution, console I/O or login. Full VM fault
+delivery and other normal grant operations still need qualification.
