@@ -307,3 +307,16 @@ metadata FAT, rozložení MBR/pododdílů a metadata MFS root/home/usr.
 Pro odpovídající USB build použij
 `sh releasetools/verify_minix_installed_sata.sh SATA.img USB-ESP.img`;
 volba `--iso` slouží pouze pro odpovídající obraz z ISO.
+
+Inicializace i8042 nyní kontroluje skutečný příznak hodin druhého portu
+místo příznaku vypnutí prvního portu. Po vlastním testu řadiče obnoví
+konfiguraci s vypnutými přerušeními a ověří přepnutí hodin AUX, test
+rozhraní a odpovědi ze správného zdroje, než nastaví jeho IRQ.
+Nedostupný AUX nebo myš nebrání běžné inicializaci klávesnice ani
+počátečnímu nastavení LED. Zpracování ACK klávesnice a relativních
+paketů myši za běhu se nemění. Modelový test zahrnuje jednokanálový
+a funkční dvoukanálový řadič včetně směrování tlačítka a pohybu,
+nepřepnuté hodiny, neúspěšný test rozhraní, chybějící odpověď,
+nepotvrzení příkazu a ACK z nesprávného zdroje, plus původní regrese.
+Produkční objekty UP/SMP mají skutečný částečný ELF32 link.
+Nejde o výsledek na fyzickém Eee PC; po bootu ověř klávesnici i touchpad.

@@ -22,6 +22,8 @@ static int status_error, data_error, output_error;
 static unsigned output_count, status_reads, fail_status_at;
 static unsigned fail_output_at, timer_count, irq_count;
 static int controller_mode;
+static unsigned controller_ccb, controller_command, aux_commands;
+static unsigned aux_irq_count;
 static void (*timer_callback)(int);
 static int timer_arg;
 
@@ -50,12 +52,47 @@ sys_outb(int port, int value)
 		assert(port == KB_COMMAND || port == KEYBD);
 		if (output_error || output_count == fail_output_at)
 			return 5;
-		if (port == KB_COMMAND && value == KBC_RD_RAM_CCB) {
-			status = KB_OUT_FULL;
-			data = 0; /* one channel controller */
-		} else if (port == KB_COMMAND && value == 0xAA) {
-			status = KB_OUT_FULL;
-			data = 0x55;
+		if (port == KB_COMMAND) {
+			controller_command = 0;
+			switch (value) {
+			case KBC_DI_KBD: controller_ccb |= 0x10; break;
+			case KBC_EN_KBD: controller_ccb &= ~0x10; break;
+			case KBC_DI_AUX:
+				if (controller_mode != 1)
+					controller_ccb |= KBC_CCB_AUX_DI;
+				break;
+			case KBC_EN_AUX:
+				if (controller_mode != 1 && controller_mode != 3)
+					controller_ccb &= ~KBC_CCB_AUX_DI;
+				break;
+			case KBC_RD_RAM_CCB:
+				status = KB_OUT_FULL; data = controller_ccb; break;
+			case 0xAA:
+				/* Simulate reset of the controller's configuration. */
+				controller_ccb = 0;
+				status = KB_OUT_FULL; data = 0x55; break;
+			case KBC_TEST_AUX:
+				status = KB_OUT_FULL;
+				data = controller_mode == 4 ? 1 : 0;
+				break;
+			case KBC_WR_RAM_CCB: case KBC_WRITE_AUX:
+				controller_command = value; break;
+			default: assert(0);
+			}
+		} else if (controller_command == KBC_WR_RAM_CCB) {
+			controller_ccb = value;
+			controller_command = 0;
+		} else if (controller_command == KBC_WRITE_AUX) {
+			assert(value == KBC_AUX_DEFAULTS || value == KBC_AUX_REPORT);
+			aux_commands++;
+			controller_command = 0;
+			/* One absent device, one non-ACK, one wrong-source ACK. */
+			if (controller_mode == 5) status = 0;
+			else {
+				data = controller_mode == 6 ? 0xfe : KB_ACK;
+				status = KB_OUT_FULL |
+				    (controller_mode == 7 ? 0 : KB_AUX_BYTE);
+			}
 		}
 	} else {
 		assert(port == KEYBD);
@@ -82,14 +119,16 @@ unsigned sys_hz(void) { return 100; }
 
 int sys_irqsetpolicy(int irq, int policy, int *hook)
 {
-	assert(controller_mode && irq == KEYBOARD_IRQ &&
-	    policy == IRQ_REENABLE && *hook == KEYBOARD_IRQ);
+	assert(controller_mode &&
+	    (irq == KEYBOARD_IRQ || irq == KBD_AUX_IRQ) &&
+	    policy == IRQ_REENABLE && *hook == irq);
 	irq_count++;
+	if (irq == KBD_AUX_IRQ) aux_irq_count++;
 	return OK;
 }
 int sys_irqenable(int *hook)
 {
-	assert(controller_mode && *hook == KEYBOARD_IRQ);
+	assert(controller_mode && (*hook == KEYBOARD_IRQ || *hook == KBD_AUX_IRQ));
 	return OK;
 }
 void panic(const char *fmt, ...) { (void)fmt; abort(); }
@@ -314,13 +353,46 @@ int main(void)
 
 	status = 0;
 	output_count = 0;
-	assert(kb_init() == OK && irq_count == 1 && output_count == 8 &&
+	controller_command = controller_ccb = aux_commands = aux_irq_count = 0;
+	assert(kb_init() == OK && irq_count == 1 && !aux_irq_count &&
+	    !aux_available && aux_commands == 0 && (controller_ccb & KBC_CCB_KBD_IRQ) &&
+	    !(controller_ccb & KBC_CCB_AUX_IRQ) &&
 	    kbdout.expect_ack && kbdout.avail == 1 && kbd_watchdog_set);
+	unsigned init_outputs = output_count;
 	keyboard(KB_ACK);
 	keyboard(KB_ACK);
 	timer_fire();
-	assert(!kbd_watchdog_set && !kbdout.expect_ack && output_count == 9);
+	assert(!kbd_watchdog_set && !kbdout.expect_ack && output_count == init_outputs+1);
 	puts("PASS: normal one-channel controller initializes and completes initial LED transaction");
+
+	for (controller_mode = 2; controller_mode <= 7; controller_mode++) {
+		status = 0;
+		output_count = irq_count = aux_irq_count = aux_commands = 0;
+		controller_command = controller_ccb = 0;
+		assert(kb_init() == OK);
+		assert((controller_ccb & KBC_CCB_KBD_IRQ) != 0);
+		if (controller_mode == 2) {
+			assert(aux_available && aux_irq_count == 1 && irq_count == 2 &&
+			    aux_commands == 2 && (controller_ccb & KBC_CCB_AUX_IRQ) &&
+			    !(controller_ccb & KBC_CCB_AUX_DI));
+		} else {
+			assert(!aux_available && !aux_irq_count && irq_count == 1 &&
+			    !(controller_ccb & KBC_CCB_AUX_IRQ));
+		}
+		keyboard(KB_ACK); keyboard(KB_ACK); timer_fire();
+		assert(!kbd_watchdog_set && !kbdout.expect_ack);
+		if (controller_mode == 2) {
+			memset(&aux_mouse, 0, sizeof(aux_mouse));
+			event_count = 0;
+			aux(9); aux(2); aux(0);
+			aux(8); aux(0); aux(0);
+			assert(event_count == 3);
+			event(0, 1, INPUT_PAGE_BUTTON, INPUT_BUTTON_1, 1, 0);
+			event(1, 1, INPUT_PAGE_GD, INPUT_GD_X, 2, INPUT_FLAG_REL);
+			event(2, 1, INPUT_PAGE_BUTTON, INPUT_BUTTON_1, 0, 0);
+		}
+	}
+	puts("PASS: second-port toggle, interface test and source-specific ACKs; optional failures preserve keyboard");
 
 	controller_mode = 0;
 	event_count = 0;

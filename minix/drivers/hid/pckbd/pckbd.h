@@ -17,8 +17,15 @@
 #define KBC_WR_RAM_CCB	0x60	/* Write controller command byte */
 #define KBC_DI_AUX	0xA7	/* Disable Auxiliary Device */
 #define KBC_EN_AUX	0xA8	/* Enable Auxiliary Device */
+#define KBC_TEST_AUX	0xA9	/* Test auxiliary interface */
+#define KBC_WRITE_AUX	0xD4	/* Send next data byte to auxiliary device */
 #define KBC_DI_KBD	0xAD	/* Disable Keybard Interface */
 #define KBC_EN_KBD	0xAE	/* Enable Keybard Interface */
+#define KBC_CCB_KBD_IRQ	0x01
+#define KBC_CCB_AUX_IRQ	0x02
+#define KBC_CCB_AUX_DI	0x20	/* second port clock disabled */
+#define KBC_AUX_DEFAULTS 0xF6
+#define KBC_AUX_REPORT	0xF4
 #define LED_CODE	0xED	/* command to keyboard to set LEDs */
 
 #define KBC_WAIT_TIME	100000	/* wait this many usecs for a status update */

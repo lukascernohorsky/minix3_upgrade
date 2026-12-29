@@ -268,7 +268,7 @@ kbc_cmd1(int cmd, int data)
  * Wait at most one second for a controller reply, or return -1.
  */
 static int
-kbc_read(void)
+kbc_read_reply(int aux)
 {
 	u32_t byte, status;
 	spin_t spin;
@@ -285,14 +285,55 @@ kbc_read(void)
 				printf("PCKBD: read sys_inb() failed (2): %d\n", r);
 				return -1;
 			}
-			if (status & (KB_TIMEOUT | KB_PARITY | KB_AUX_BYTE))
-				continue; /* not a valid controller reply */
+			if ((status & (KB_TIMEOUT | KB_PARITY)) ||
+			    !!(status & KB_AUX_BYTE) != !!aux)
+				continue; /* not a valid reply from the requested source */
 			return byte;
 		}
 	}
 
 	printf("PCKBD: read timeout\n");
 	return -1;
+}
+
+static int
+kbc_read(void)
+{
+	return kbc_read_reply(FALSE);
+}
+
+/*
+ * Probe the second port while interrupts are disabled and before normal
+ * input routing starts. The first-port disable bit is not evidence of
+ * AUX capability. A controller must actually toggle its second clock
+ * and pass the auxiliary interface test, then acknowledge both commands.
+ * A missing mouse or unresponsive optional interface leaves keyboard
+ * initialization available. Runtime packets are never consumed here.
+ */
+static int
+kb_probe_aux(int ccb)
+{
+	int enabled;
+
+	if (!(ccb & KBC_CCB_AUX_DI))
+		return FALSE;
+	if (!kbc_cmd0(KBC_EN_AUX) || !kbc_cmd0(KBC_RD_RAM_CCB))
+		goto unavailable;
+	enabled = kbc_read();
+	if (enabled < 0 || (enabled & KBC_CCB_AUX_DI))
+		goto unavailable;
+	if (!kbc_cmd0(KBC_TEST_AUX) || kbc_read() != 0)
+		goto unavailable;
+	if (!kbc_cmd1(KBC_WRITE_AUX, KBC_AUX_DEFAULTS) ||
+	    kbc_read_reply(TRUE) != KB_ACK ||
+	    !kbc_cmd1(KBC_WRITE_AUX, KBC_AUX_REPORT) ||
+	    kbc_read_reply(TRUE) != KB_ACK)
+		goto unavailable;
+	return TRUE;
+
+unavailable:
+	(void) kbc_cmd0(KBC_DI_AUX);
+	return FALSE;
 }
 
 /*
@@ -317,8 +358,7 @@ kb_init(void)
 	if (ccb < 0)
 		return EGENERIC;
 
-	/* If bit 5 is clear, it is a single channel controler for sure.. */
-	aux_available = (ccb & 0x10);
+	aux_available = FALSE;
 
 	/* Execute Controller Self Test. */
 	if (!kbc_cmd0(0xAA))
@@ -329,6 +369,18 @@ kb_init(void)
 		return EGENERIC;
 	}
 
+	/* Self-test may reset configuration. Restore the saved settings with
+	 * IRQs off, then verify the actual second-port state after disabling. */
+	ccb &= ~(KBC_CCB_KBD_IRQ | KBC_CCB_AUX_IRQ);
+	if (!kbc_cmd0(KBC_DI_KBD) || !kbc_cmd0(KBC_DI_AUX) ||
+	    !kbc_cmd1(KBC_WR_RAM_CCB, ccb) ||
+	    !kbc_cmd0(KBC_RD_RAM_CCB))
+		return EGENERIC;
+	ccb = kbc_read();
+	if (ccb < 0)
+		return EGENERIC;
+	aux_available = kb_probe_aux(ccb);
+
 	/* Set interrupt handler and enable keyboard IRQ. */
 	irq_hook_id = KEYBOARD_IRQ;	/* id to be returned on interrupt */
 	r = sys_irqsetpolicy(KEYBOARD_IRQ, IRQ_REENABLE, &irq_hook_id);
@@ -338,7 +390,8 @@ kb_init(void)
 		panic("Couldn't enable keyboard IRQs: %d", r);
 
 	/* Activate IRQ bit for the keyboard. */
-	ccb |= 0x1;
+	ccb |= KBC_CCB_KBD_IRQ;
+	ccb &= ~KBC_CCB_AUX_IRQ;
 
 	if (aux_available != 0) {
 		/* Set AUX interrupt handler and enable AUX IRQ. */
@@ -350,7 +403,8 @@ kb_init(void)
 			panic("Couldn't enable AUX IRQs: %d", r);
 
 		/* Activate IRQ for AUX. */
-		ccb |= 0x2;
+		ccb |= KBC_CCB_AUX_IRQ;
+		ccb &= ~KBC_CCB_AUX_DI;
 	}
 
 	/* Enable interrupt(s). */
@@ -360,13 +414,6 @@ kb_init(void)
 	/* Re-enable the keyboard device. */
 	if (!kbc_cmd0(KBC_EN_KBD))
 		return EGENERIC;
-
-	if (aux_available != 0) {
-		/* Enable the AUX device. */
-		if (!kbc_cmd0(KBC_EN_AUX) || !kbc_cmd1(0xD4, 0xF6) ||
-		    !kbc_cmd1(0xD4, 0xF4))
-			return EGENERIC;
-	}
 
 	/* Set the initial LED state. */
 	if (!kb_wait())

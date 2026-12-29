@@ -315,3 +315,17 @@ both use that sidecar and still require identical complete 64 MiB bytes,
 FAT metadata, MBR/subpartition layout and root/home/usr MFS metadata.
 Use `sh releasetools/verify_minix_installed_sata.sh SATA.img USB-ESP.img`
 for a matching USB build; `--iso` is only for the matching ISO payload.
+
+The i8042 initialization now checks the actual second-port clock bit
+rather than the first-port disable bit. After the controller self-test,
+it restores configuration with interrupts off and probes the optional
+AUX clock transition, interface test and source-specific mouse replies
+before installing its IRQ. If the AUX interface or mouse is unavailable,
+the normal keyboard initialization and initial LED handshake continue.
+Runtime keyboard ACK and relative mouse packet routing are unchanged.
+The host fixture covers a single channel, working dual channel with
+actual button/movement routing, stuck clock, failed interface test,
+missing reply, non-ACK and wrong-source ACK, plus existing keyboard and
+mouse regression cases. Both UP/SMP production objects partially link as
+ELF32. This is not a physical Eee PC result; check the real internal
+keyboard and pointing device after boot.
