@@ -17,9 +17,23 @@ extract rc_select_worker_pid "$root/etc/rc" > "$tmp/helpers"
 extract rc_start_ordered_scripts "$root/etc/rc" >> "$tmp/helpers"
 extract free_unused_boot_ramdisk "$root/etc/rc.minix" >> "$tmp/helpers"
 extract read_root_service_record "$root/etc/rc.minix" >> "$tmp/helpers"
+extract rc_worker_metadata "$root/etc/rc" >> "$tmp/helpers"
 extract rc_finish "$root/etc/rc" >> "$tmp/helpers"
 extract minixrc_start "$root/etc/rc.d/minixrc" >> "$tmp/helpers"
 . "$tmp/helpers"
+# The real writer must not depend on process argument visibility.
+(
+    rc_metadata_prefix='rc:1:metadata:'
+    exec 9>"$tmp/direct"
+    rc_worker_metadata start
+    rc_finish 0
+)
+printf '%s\n' rc:1:metadata:start rc:1:metadata:exit:0 >"$tmp/expected"
+cmp "$tmp/expected" "$tmp/direct"
+if (exec 9>&-; rc_metadata_prefix=test; rc_finish 0) 2>/dev/null; then
+    echo "closed metadata descriptor accepted" >&2
+    exit 1
+fi
 cat > "$tmp/ps" <<'PS'
 #!/bin/sh
 printf '%s\n' "$fixture_ps"
@@ -64,7 +78,7 @@ run_rc_script()
       *) return 0 ;;
     esac
 }
-print_rc_metadata() { printf '%s\n' "$1" >> "$tmp/metadata"; }
+rc_worker_metadata() { printf '%s\n' "$1" >> "$tmp/metadata"; }
 files='optional /etc/rc.d/minixrc later'
 fixture_core_status=0
 rc_start_ordered_scripts
@@ -126,7 +140,7 @@ finishcase()
     : > "$tmp/finish"
     result=0
     (
-        print_rc_metadata() {
+        rc_worker_metadata() {
             printf '%s\n' "$1" >> "$tmp/finish"
             return "$fixture_metadata"
         }
@@ -142,7 +156,7 @@ finishcase 0 1 1
 : > "$tmp/finish"
 result=0
 (
-    print_rc_metadata() { printf '%s\n' "$1" >> "$tmp/finish"; }
+    rc_worker_metadata() { printf '%s\n' "$1" >> "$tmp/finish"; }
     trap 'rc_finish "$?"' 0
     exit 9
 ) || result=$?

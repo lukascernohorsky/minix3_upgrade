@@ -9,7 +9,7 @@ trap 'rm -rf "$tmp"' 0
 trap 'exit 1' HUP INT TERM
 LC_ALL=C; export LC_ALL
 # Copy only complete function definitions, never source all of /etc/rc.
-for fn in rc_order_startup_scripts rc_postprocess rc_postprocess_metadata; do
+for fn in rc_worker_metadata rc_finish rc_order_startup_scripts rc_postprocess rc_postprocess_metadata; do
     awk -v fn="$fn" '
         $0==fn "()" { active=1; found++ }
         active { print }
@@ -17,6 +17,8 @@ for fn in rc_order_startup_scripts rc_postprocess rc_postprocess_metadata; do
         END { if (found!=1 || done!=1 || active) exit 1 }
     ' "$root/etc/rc" > "$tmp/$fn"
 done
+. "$tmp/rc_worker_metadata"
+. "$tmp/rc_finish"
 . "$tmp/rc_order_startup_scripts"
 . "$tmp/rc_postprocess"
 . "$tmp/rc_postprocess_metadata"
@@ -47,7 +49,6 @@ rc_silent=false
 rc_failures=
 nl='
 '
-print_rc_metadata() { printf '%s%s\n' "$rc_metadata_prefix" "$1" >&9; }
 rc_log_message() { :; }
 rc_log_flush() { :; }
 yesno_to_truefalse() { :; }
@@ -70,7 +71,7 @@ run_case()
     status=0
     (
         exec 9>&1
-        trap 'es=$?; print_rc_metadata "exit:$es"; trap "" 0; exit "$es"' 0
+        trap 'rc_finish "$?"' 0
         run_order "$path" "$result" "$override"
     ) 2>&1 | rc_postprocess > "$tmp/output" || status=$?
     [ "$status" -eq "$wanted" ] || { cat "$tmp/output"; exit 1; }

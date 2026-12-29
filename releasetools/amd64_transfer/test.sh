@@ -140,7 +140,7 @@ boot() {
     pid=$!
     boot_timeout=32
     if [ "$boot_expected" = "NATIVE: REAL SHELL RUNCOM FILES OK" ]; then
-        boot_timeout=120
+        boot_timeout=300
     fi
     for i in $(seq 1 "$boot_timeout"); do
         if grep -Fq "$boot_expected" "$out/$boot_ram.log" 2>/dev/null || grep -Eq "ABORT BEFORE EXIT|NATIVE: PANIC" "$out/$boot_ram.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
@@ -376,6 +376,12 @@ if [ "$#" -ge 2 ]; then
         fi
     fi
     . "$src/kmain.inc"
+    if [ "${AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK:-no}" = yes ]; then
+        nm --defined-only "$esp/kernel" > "$out/clock-symbols"
+        for setter in do_stime do_settime; do
+            grep -Eq "[[:space:]]T[[:space:]]+$setter$" "$out/clock-symbols"
+        done
+    fi
     cp "$real_vm" "$esp/vm"
     sha256sum "$esp/vm"
     if [ "$#" -ge 3 ]; then

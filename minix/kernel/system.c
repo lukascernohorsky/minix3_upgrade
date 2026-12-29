@@ -204,6 +204,8 @@ void system_init(void)
   map(SYS_MEMSET, do_memset);
   map(SYS_DIAGCTL, do_diagctl);
   map(SYS_TIMES, do_times);
+  map(SYS_STIME, do_stime);
+  map(SYS_SETTIME, do_settime);
   map(SYS_PRIVCTL, do_privctl);
   map(SYS_STATECTL, do_statectl);
   map(SYS_IRQCTL, do_irqctl);

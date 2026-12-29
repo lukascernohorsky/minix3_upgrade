@@ -76,7 +76,7 @@ rc_order_startup_scripts()
 	directories=0
 	entries=0
 
-	print_rc_metadata "cmd-name:rcorder"
+	rc_worker_metadata "cmd-name:rcorder"
 	# Build the argument vector directly. An empty glob must not be passed
 	# as a literal filename, and a directory is not an rc script.
 	set --
@@ -95,12 +95,12 @@ rc_order_startup_scripts()
 	if [ "$#" -eq 0 ]; then
 		files=
 		echo "$0: no startup scripts found ($directories directories, $entries entries)" >&2
-		print_rc_metadata "cmd-status:rcorder:1"
+		rc_worker_metadata "cmd-status:rcorder:1"
 		return 1
 	fi
 	files=$(rcorder -s nostart ${rc_rcorder_flags} "$@")
 	order_status=$?
-	print_rc_metadata "cmd-status:rcorder:$order_status"
+	rc_worker_metadata "cmd-status:rcorder:$order_status"
 	if [ "$order_status" -ne 0 ]; then
 		files=
 		return "$order_status"
@@ -140,18 +140,27 @@ rc_select_worker_pid()
 rc_start_ordered_scripts()
 {
     for _rc_elem in $files; do
-        print_rc_metadata "cmd-name:$_rc_elem"
+        rc_worker_metadata "cmd-name:$_rc_elem"
         if run_rc_script "$_rc_elem" start; then
             status=0
         else
             status=$?
         fi
-        print_rc_metadata "cmd-status:$_rc_elem:$status"
+        rc_worker_metadata "cmd-status:$_rc_elem:$status"
         case "$_rc_elem" in
             minixrc|*/minixrc) [ "$status" -eq 0 ] || return "$status" ;;
         esac
     done
     return 0
+}
+
+# This worker creates fd 9 itself and owns its lifetime. Unlike an
+# independently launched rc.d script, it does not have to rediscover
+# its own pipeline through ps(1) or read a process argument vector.
+# Keep the inherited-descriptor checks in rc.subr for external scripts.
+rc_worker_metadata()
+{
+    command printf "%s%s\n" "$rc_metadata_prefix" "$1" >&9
 }
 
 #
@@ -161,7 +170,7 @@ rc_finish()
 {
     local rc_status="$1"
     trap - 0
-    if ! print_rc_metadata "exit:$rc_status"; then
+    if ! rc_worker_metadata "exit:$rc_status"; then
         exit 1
     fi
     exit "$rc_status"
@@ -180,13 +189,13 @@ rc_real_work()
 (
 	stty status '^T'
 
-	# print_rc_metadata() wants to be able to print to the pipe
+	# rc_worker_metadata() wants to be able to print to the pipe
 	# that goes to our postprocessor, even if its in a context
 	# with redirected output.
 	#
 	_rc_postprocessor_fd=9 ; export _rc_postprocessor_fd
 	_rc_pid=$$ ; export _rc_pid
-	eval "exec ${_rc_postprocessor_fd}>&1"
+	exec 9>&1 || exit 1
 
 	# Print a metadata line when we exit
 	#
@@ -197,10 +206,10 @@ rc_real_work()
 	#
 	trap : INT
 	trap '_msg="Boot interrupted at $(date)";
-	      print_rc_metadata "interrupted:${_msg}";
+	      rc_worker_metadata "interrupted:${_msg}";
 	      exit 1' QUIT
 
-	print_rc_metadata "start:$(date)"
+	rc_worker_metadata "start:$(date)"
 
 	#
 	# The stop_boot() function in rc.subr may kill $RC_PID.  We want
@@ -233,8 +242,8 @@ rc_real_work()
 	        eval "exec ${_rc_original_stderr_fd}<&-"
 	        exec </dev/null >/dev/null 2>&1
 	        while kill -0 "$RC_PID" ; do
-	            print_rc_metadata "nop"
-	            sleep 3
+	            rc_worker_metadata "nop"
+	            sleep 3 || break
 	        done
 	    ) &
 	fi
@@ -253,7 +262,7 @@ rc_real_work()
 	#
 	rc_start_ordered_scripts || rc_finish "$?"
 
-	print_rc_metadata "end:$(date)"
+	rc_worker_metadata "end:$(date)"
 	rc_finish 0
 )
 
