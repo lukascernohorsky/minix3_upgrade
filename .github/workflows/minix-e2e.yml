@@ -29,6 +29,10 @@ on:
         description: Verify both legacy and modern-only VirtIO disk and NIC in QEMU
         type: boolean
         default: false
+      virtio_network:
+        description: Require isolated DHCPv4, static IPv6 and SLAAC on both VirtIO transports
+        type: boolean
+        default: false
       bios_usb:
         description: Experimental native BIOS USB install on a 2 GiB Atom N270 profile
         type: boolean
@@ -48,6 +52,7 @@ env:
   FULL_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   EXTENDED_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
+  VIRTIO_NETWORK_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_network) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-network]'))) && 'true' || 'false' }}
   MINIX_REQUIRE_UEFI_ACPI: '1'
   MINIX_REQUIRE_RTC: '1'
   MINIX_QEMU_IRQ_TRACE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.irq_trace) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-irq-trace]'))) && '1' || '0' }}
@@ -68,6 +73,7 @@ jobs:
       publish_failed: ${{ steps.plan.outputs.publish_failed }}
       bios_usb: ${{ steps.plan.outputs.bios_usb }}
       virtio_runtime: ${{ steps.plan.outputs.virtio_runtime }}
+      virtio_network: ${{ steps.plan.outputs.virtio_network }}
     steps:
       - name: Select CI lanes
         id: plan
@@ -95,7 +101,8 @@ jobs:
             echo "publish=$(if full || ! $targeted; then echo true; else echo false; fi)"
             echo "publish_failed=$REQUEST_FAILED_IMAGES"
             echo "bios_usb=$(if full || [[ "$REQUEST_BIOS_USB" == true ]]; then echo true; else echo false; fi)"
-            echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true ]]; then echo true; else echo false; fi)"
+            echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true || "$VIRTIO_NETWORK_REQUEST" == true ]]; then echo true; else echo false; fi)"
+            echo "virtio_network=$VIRTIO_NETWORK_REQUEST"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -128,6 +135,8 @@ jobs:
         run: |
           python3 -m py_compile releasetools/ci_cache_keys.py releasetools/test_minix_accounts.py releasetools/test_minix_bios.py releasetools/test_minix_uefi.py
           python3 releasetools/test_libc_reallocarray.py
+          sh releasetools/test_virtio_network_probe.sh
+          bash releasetools/test_ci_virtio_selection.sh
           python3 releasetools/test_virtio_lifecycle.py
           python3 releasetools/test_virtio_pci.py
           sh releasetools/test_virtio_modern.sh
@@ -1153,6 +1162,7 @@ jobs:
         shell: bash
         env:
           TRANSPORT: ${{ matrix.transport }}
+          NETWORK_FUNCTIONAL: ${{ needs.build.outputs.virtio_network }}
         run: |
           out="$RUNNER_TEMP/minix-results"
           vars=$(mktemp "$RUNNER_TEMP/virtio-vars.XXXXXX")
@@ -1160,8 +1170,23 @@ jobs:
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
           options=(--virtio --virtio-net)
           if [ "$TRANSPORT" = modern ]; then options+=(--virtio-modern); fi
+          case "$NETWORK_FUNCTIONAL" in
+            true) options+=(--virtio-net-functional) ;;
+            false) ;;
+            *) echo "Invalid network qualification selection" >&2; exit 1 ;;
+          esac
           python3 releasetools/test_minix_uefi.py "${options[@]}" minix_x86_uefi.img \
             /usr/share/OVMF/OVMF_CODE_4M.fd "$vars" "$out"
+          if [ "$NETWORK_FUNCTIONAL" = true ]; then
+            python3 - "$out/uefi-boot-status.json" <<'PYNET'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              result = json.load(f)
+          if (result.get("login") is not True or result.get("virtio_network_functional") !=
+                  "DHCPv4, static IPv6, SLAAC and isolated gateway reachability"):
+              raise SystemExit("Missing completed guest network qualification")
+          PYNET
+          fi
           sha256sum --strict -c .ci-fixture-sha256
       - name: Upload VirtIO diagnostics
         if: always()

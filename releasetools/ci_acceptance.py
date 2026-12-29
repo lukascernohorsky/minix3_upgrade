@@ -13,10 +13,18 @@ LANES = {
 }
 
 
-def evaluate(jobs, full):
+def evaluate(jobs, full, network_requested="false"):
     required = {"build"}
     errors = []
     plan = jobs.get("build", {}).get("outputs", {})
+    if network_requested not in ("true", "false"):
+        errors.append("Invalid network qualification request")
+    if plan.get("virtio_network") != network_requested:
+        errors.append("Network qualification selection differs from request")
+    if network_requested == "true":
+        required.update(LANES["virtio_runtime"])
+        if plan.get("virtio_runtime") != "true":
+            errors.append("Network qualification requires both VirtIO transports")
     if full not in ("true", "false"):
         errors.append("Invalid full-run request")
     for key, names in LANES.items():
@@ -39,7 +47,7 @@ def evaluate(jobs, full):
 
 def main():
     jobs = json.loads(os.environ["RESULTS"])
-    required, errors = evaluate(jobs, os.environ["FULL_CI"])
+    required, errors = evaluate(jobs, os.environ["FULL_CI"], os.environ["VIRTIO_NETWORK_REQUEST"])
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
         print("### MINIX acceptance lanes", file=summary)
         for error in errors:

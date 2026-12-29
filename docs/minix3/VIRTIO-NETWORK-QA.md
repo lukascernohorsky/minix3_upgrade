@@ -55,3 +55,17 @@ fixtures and must not be inferred from SLAAC or an IPv4 ping. Physical
 Ethernet/Wi-Fi are outside this test.
 
 Reference: [QEMU invocation, user-mode network options](https://www.qemu.org/docs/master/system/invocation.html).
+
+## Selecting the additional CI qualification
+
+The existing full CI continues using both VirtIO legacy and modern
+transports. Until this experimental native probe has passed, select the
+additional functional check explicitly: set `virtio_network: true` in
+a manual workflow dispatch, or include `[minix-network]` in the
+integration push commit message. This automatically selects both
+VirtIO runtime lanes even without `virtio_runtime`. The two lanes use
+the same normal boot checks and add `--virtio-net-functional`.
+The actual guest status must confirm DHCPv4, static IPv6 and SLAAC;
+the final acceptance gate independently validates the selected plan.
+The host fixture controls run before building in all cases. With no
+explicit request, existing full/targeted CI behavior is unchanged.

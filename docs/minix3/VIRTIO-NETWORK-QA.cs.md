@@ -53,3 +53,16 @@ další samostatné izolované testovací protějšky; nelze je odvozovat
 z úspěchu SLAAC nebo IPv4 pingu. Fyzická síť a Wi-Fi nejsou součástí.
 
 Reference: [Dokumentace QEMU – user-mode networking](https://www.qemu.org/docs/master/system/invocation.html).
+
+## Výběr rozšířené zkoušky v CI
+
+Stávající plné CI nadále testuje legacy i moderní VirtIO. Dokud nebude
+nová nativní zkouška ověřena, zapíná se výslovně parametrem
+`virtio_network: true` v ručním spuštění workflow nebo značkou
+`[minix-network]` v integračním commitu. Automaticky se vyberou oba
+VirtIO běhy i bez parametru `virtio_runtime`. Původní bootovací
+kontroly zůstanou a přidá se `--virtio-net-functional`.
+Skutečný výsledek hostovaného systému musí potvrdit DHCPv4, statické
+IPv6 a SLAAC; závěrečná akceptace nezávisle ověří výběr testů.
+Lokální testy infrastruktury proběhnou vždy před sestavením. Bez
+výslovného požadavku se stávající plný ani cílený běh nemění.
