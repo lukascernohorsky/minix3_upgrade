@@ -14,12 +14,14 @@ struct fake {
     unsigned int bmsr_reads, ssr_reads, bmcr_reads;
     unsigned int aner_reads, local_reads, partner_reads;
     unsigned int gtcr_reads, gtsr_reads, extsr_reads;
+    unsigned int phyid2_reads;
     uint16_t bmsr, bmcr, ssr, phyid1, phyid2;
     uint16_t aner, local, partner;
     uint16_t gtcr, gtsr, extsr;
     int link_latch_low, link_changes, link_flaps;
     int media_changes, control_changes, autoneg_restarts, caps_change;
     int bad_reset, bad_mdio, bad_vpd;
+    int media_reads_only, identity_changes;
     uint32_t dropped_write, inaccessible_read, reenable_reg, reenable_mask;
     unsigned int idle_reads;
 };
@@ -30,6 +32,7 @@ static uint32_t read32(void *cookie, uint32_t off)
     uint32_t *p = &f->registers[off/4];
     unsigned int reg;
     assert(off % 4 == 0 && off < ALE_MMIO_MIN);
+    if (f->media_reads_only) assert(off == ALE_MDIO);
     if (off == f->inaccessible_read)
         return UINT32_MAX;
     if (off == ALE_IDLE_STATUS) {
@@ -48,7 +51,11 @@ static uint32_t read32(void *cookie, uint32_t off)
         if (*p & MDIO_OP_READ) {
             switch (reg) {
             case ALE_MDIO_PHYID1: *p = f->phyid1; break;
-            case ALE_MDIO_PHYID2: *p = f->phyid2; break;
+            case ALE_MDIO_PHYID2:
+                *p = f->phyid2;
+                if (++f->phyid2_reads == 2 && f->identity_changes)
+                    *p ^= 0x0010U;
+                break;
             case ALE_MDIO_BMCR:
                 ++f->bmcr_reads;
                 *p = f->bmcr;
@@ -101,6 +108,8 @@ static void write32(void *cookie, uint32_t off, uint32_t value)
 {
     struct fake *f = cookie;
     assert(off % 4 == 0 && off < ALE_MMIO_MIN);
+    if (f->media_reads_only)
+        assert(off == ALE_MDIO && (value & MDIO_OP_READ));
     ++f->writes;
     if (off == ALE_INTR_MASK) assert(value == 0);
     if (off == ALE_MAC_CFG)
@@ -117,6 +126,7 @@ static void write32(void *cookie, uint32_t off, uint32_t value)
 static void write16(void *cookie, uint32_t off, uint16_t value)
 {
     struct fake *f = cookie;
+    assert(!f->media_reads_only);
     assert(off == ALE_GPHY_CTRL);
     ++f->writes;
     f->registers[off / 4] = value;
@@ -681,6 +691,107 @@ static void test_quiesce_readback(void)
     assert(ale_probe_hw(&io, 0xb0, 0, NULL) == EINVAL && !f.writes);
 }
 
+static void
+assert_unavailable(const struct ale_info *info)
+{
+    assert(info->media == ALE_MEDIA_UNAVAILABLE && !info->speed_mbps &&
+        !info->full_duplex && info->pause == ALE_PAUSE_UNKNOWN &&
+        info->role_1000t == ALE_1000T_UNKNOWN && !info->phy_status &&
+        !info->phy_control && !info->phy_caps_valid &&
+        !info->phy_ext_sampled && !info->phy_base_caps && !info->phy_ext_caps);
+}
+
+static void
+test_media_refresh(void)
+{
+    struct fake f;
+    struct ale_io io = init(&f);
+    struct ale_info info, original;
+    enum ale_link_event event = ALE_LINK_CHANGED;
+
+    assert(ale_probe_hw(&io, 0xb0, 0, &info) == 0);
+    assert(info.media == ALE_MEDIA_RESOLVED && info.speed_mbps == 1000);
+    original = info;
+    f.media_reads_only = 1;
+
+    assert(ale_media_refresh(&io, &info, &event) == 0);
+    assert(event == ALE_LINK_UNCHANGED && info.speed_mbps == 1000);
+    f.ssr = ALE_ATPHY_SSR_RESOLVED | ALE_ATPHY_SSR_DUPLEX | ALE_ATPHY_SSR_100;
+    assert(ale_media_refresh(&io, &info, &event) == 0);
+    assert(event == ALE_LINK_CHANGED && info.speed_mbps == 100 &&
+        info.role_1000t == ALE_1000T_NOT_APPLICABLE);
+    assert(ale_media_refresh(&io, &info, &event) == 0 &&
+        event == ALE_LINK_UNCHANGED);
+
+    /* A physical link loss clears all negotiated fields. A repeated
+     * down sample is not a second transition. */
+    f.bmsr &= ~ALE_BMSR_LINK;
+    assert(ale_media_refresh(&io, &info, &event) == 0);
+    assert(event == ALE_LINK_DOWN && info.media == ALE_MEDIA_DOWN &&
+        !info.speed_mbps && !info.full_duplex &&
+        info.pause == ALE_PAUSE_UNKNOWN && info.role_1000t == ALE_1000T_UNKNOWN);
+    assert(ale_media_refresh(&io, &info, &event) == 0 &&
+        event == ALE_LINK_UNCHANGED);
+    f.bmsr |= ALE_BMSR_LINK;
+    f.bmsr &= ~ALE_BMSR_ACOMP;
+    assert(ale_media_refresh(&io, &info, &event) == 0);
+    assert(event == ALE_LINK_CHANGED && info.media == ALE_MEDIA_UNRESOLVED &&
+        !info.speed_mbps);
+    assert(ale_media_refresh(&io, &info, &event) == 0 &&
+        event == ALE_LINK_UNCHANGED);
+    f.bmsr |= ALE_BMSR_ACOMP;
+    assert(ale_media_refresh(&io, &info, &event) == 0 && event == ALE_LINK_UP);
+    f.partner &= ~ALE_AN_PAUSE_SYM;
+    assert(ale_media_refresh(&io, &info, &event) == 0 &&
+        event == ALE_LINK_CHANGED && info.pause == ALE_PAUSE_NONE);
+    f.ssr &= ~ALE_ATPHY_SSR_DUPLEX;
+    assert(ale_media_refresh(&io, &info, &event) == 0 &&
+        event == ALE_LINK_CHANGED && !info.full_duplex &&
+        info.pause == ALE_PAUSE_NOT_APPLICABLE);
+
+    f.bmcr |= ALE_BMCR_PDOWN;
+    assert(ale_media_refresh(&io, &info, &event) == 0 &&
+        event == ALE_LINK_DOWN && info.media == ALE_MEDIA_INACTIVE &&
+        !info.speed_mbps && !info.full_duplex);
+    assert(ale_media_refresh(&io, &info, &event) == 0 &&
+        event == ALE_LINK_UNCHANGED);
+    f.bmcr &= ~ALE_BMCR_PDOWN;
+    assert(ale_media_refresh(&io, &info, &event) == 0 && event == ALE_LINK_UP);
+
+    /* A bounded MDIO timeout reports an unavailable observation instead
+     * of carrying the previous negotiated media into another poll. */
+    f.bad_mdio = 1;
+    assert(ale_media_refresh(&io, &info, &event) == ETIMEDOUT &&
+        event == ALE_LINK_DOWN);
+    assert_unavailable(&info);
+    assert(ale_media_refresh(&io, &info, &event) == ETIMEDOUT &&
+        event == ALE_LINK_UNCHANGED);
+    assert_unavailable(&info);
+    f.bad_mdio = 0;
+    assert(ale_media_refresh(&io, &info, &event) == 0 && event == ALE_LINK_UP);
+
+    /* Match captured PHY identity both before and after the sample. */
+    f.phyid2 ^= 0x0010U;
+    assert(ale_media_refresh(&io, &info, &event) == EIO && event == ALE_LINK_DOWN);
+    assert_unavailable(&info);
+    f.phyid2 ^= 0x0010U;
+    assert(ale_media_refresh(&io, &info, &event) == 0 && event == ALE_LINK_UP);
+    f.phyid2_reads = 0;
+    f.identity_changes = 1;
+    assert(ale_media_refresh(&io, &info, &event) == EIO && event == ALE_LINK_DOWN);
+    assert_unavailable(&info);
+    f.identity_changes = 0;
+    assert(ale_media_refresh(&io, &info, &event) == 0 && event == ALE_LINK_UP);
+
+    /* Sampling never replaces the identity or controller's sizing data. */
+    assert(info.phy_id1 == original.phy_id1 && info.phy_id2 == original.phy_id2 &&
+        info.chip == original.chip && info.rx_fifo == original.rx_fifo &&
+        info.tx_fifo == original.tx_fifo && !memcmp(info.mac, original.mac, 6));
+    assert(ale_media_refresh(NULL, &info, &event) == EINVAL && event == ALE_LINK_UP);
+    assert(info.media == ALE_MEDIA_RESOLVED);
+    puts("ALE repeatable link lifecycle: resolved media, transitions, timeout and PHY identity passed");
+}
+
 int main(void)
 {
     struct fake f;
@@ -823,6 +934,7 @@ int main(void)
     test_pause_status();
     test_1000t_role();
     test_phy_caps();
+    test_media_refresh();
     puts("Atheros L1E control-plane and CPU queue-plan host fixtures passed");
     return 0;
 }

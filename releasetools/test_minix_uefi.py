@@ -93,6 +93,8 @@ parser.add_argument("--nvme-root", action="store_true",
 parser.add_argument("--usb-root", action="store_true",
                     help="experimental native USB root, no SATA or RAM-root fallback")
 parser.add_argument("--virtio-net", action="store_true", help="probe one restricted VirtIO NIC")
+parser.add_argument("--virtio-net-functional", action="store_true",
+                    help="also test DHCPv4 and IPv6 SLAAC on a disposable isolated VirtIO snapshot")
 parser.add_argument("--virtio-modern", action="store_true",
                     help="require modern-only VirtIO PCI for selected disk and/or NIC")
 parser.add_argument("--poweroff", action="store_true",
@@ -118,6 +120,12 @@ parser.add_argument("--reject", choices=("confirmation", "partitioned", "mounted
 for field in ("image", "code", "variables", "logdir"):
     parser.add_argument(field, type=Path)
 args = parser.parse_args()
+if args.virtio_net_functional and (not args.virtio_net or args.runtime_check or
+        args.ahci_recovery or args.nvme_root or args.usb_root or args.storage_only or
+        args.keep_cd or args.poweroff or args.httpd_check or args.disk_slot or args.gpt or
+        args.installed or args.ahci or args.check_home or
+        args.usb_install or args.reject):
+    parser.error("--virtio-net-functional requires a standalone VirtIO network snapshot")
 if args.virtio_modern and not (args.virtio or args.virtio_net):
     parser.error("--virtio-modern requires --virtio or --virtio-net")
 virtio_mode = "disable-legacy=on,disable-modern=off" if args.virtio_modern else "disable-modern=on"
@@ -602,6 +610,10 @@ if args.virtio_net:
         'test "$#" = 1 && ifconfig "$1" inet 10.0.2.15 netmask 255.255.255.0 up && '
         f'ping -n -c 1 10.0.2.2 && echo {nonce}-virtio-net',
         nonce + "-virtio-net", None))
+if args.virtio_net_functional:
+    network_probe = (Path(__file__).parent / "qa_virtio_network.sh").read_text()
+    checks.extend(runtime_probe_checks(shell_probe_command(network_probe, (nonce,)), nonce,
+                  r"(?m)^MINIX_VIRTIO_NETWORK_FUNCTIONAL_OK[ \t]*$"))
 if args.cpus > 1 or args.runtime_check == "vm-smp":
     checks.insert(0, (f'n=$(sysctl -n hw.ncpuonline) && echo online="$n" expected={args.cpus} && '
                       f'test "$n" = {args.cpus} && echo {nonce}-smp',
@@ -676,6 +688,9 @@ INSTALL_TIMEOUT = positive_timeout("MINIX_UEFI_INSTALL_TIMEOUT", 900)
 
 
 def command_timeout(check):
+    if args.virtio_net_functional and check[1] == nonce + "-runtime":
+        # Two bounded address acquisitions and DAD in this opt-in probe only.
+        return positive_timeout("MINIX_VIRTIO_NETWORK_TIMEOUT", 180)
     if getattr(args, "nvme_root", False) and check[1] == nonce + "-runtime":
         return positive_timeout("MINIX_NVME_IO_TIMEOUT", 180)
     if args.runtime_check and check[1] == nonce + "-runtime":
@@ -796,7 +811,10 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         *(["-fw_cfg", "name=opt/ovmf/X-PciMmio64Mb,string=0"]
           if args.virtio_modern else []),
         *(["-vga", "none"] if os.environ.get("MINIX_TEST_HEADLESS") == "1" else []),
-        *(["-netdev", "user,id=minixnet,restrict=on",
+        *(["-netdev", ("user,id=minixnet,restrict=on,ipv4=on,ipv6=on,"
+                       "net=10.0.2.0/24,host=10.0.2.2,dhcpstart=10.0.2.42,"
+                       "ipv6-net=fd00:6d69:6e69:78::/64,ipv6-host=fd00:6d69:6e69:78::2"
+                       if args.virtio_net_functional else "user,id=minixnet,restrict=on"),
            "-device", f"virtio-net-pci,netdev=minixnet,{virtio_mode}"]
           if args.virtio_net else ["-nic", "none"]),
         "-smp", str(args.cpus),
@@ -1072,6 +1090,8 @@ if args.ahci_recovery:
         except (RuntimeError, OSError) as error:
             status.update(login=False, reason=str(error))
     recovery_directory.cleanup()
+if args.virtio_net_functional and status["login"]:
+    status["virtio_network_functional"] = "DHCPv4, static IPv6, SLAAC and isolated gateway reachability"
 if args.virtio_modern and status["login"]:
     whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
     expected = []
