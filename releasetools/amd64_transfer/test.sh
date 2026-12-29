@@ -316,6 +316,9 @@ if [ "$#" -ge 2 ]; then
                                     echo '};'
                                 done > "$out/runcom_expected.h"
                                 real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_RUNCOM_CHECK"
+                                if [ "${AMD64_TRANSFER_RUNCOM_EXIT_CHECK:-no}" = yes ]; then
+                                    real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_RUNCOM_EXIT_CHECK"
+                                fi
                                 if [ "${AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK:-no}" = yes ]; then
                                     real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK"
                                 fi
@@ -415,6 +418,9 @@ if [ "$#" -ge 2 ]; then
                                                             done
                                                         else
                                                             boot 512 'NATIVE: REAL SHELL RUNCOM FILES OK'
+                                                            if [ "${AMD64_TRANSFER_RUNCOM_EXIT_CHECK:-no}" = yes ]; then
+                                                                grep -Fxq "NATIVE: REAL RUNCOM EXEC ROOT RELEASED" "$out/seen"
+                                                            fi
                                                             for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM PROBE VERIFIED' 'REAL SHELL RUNCOM CONTENT VERIFIED' 'REAL SHELL RUNCOM READ REPLY OK' 'REAL SHELL VERIFIED /etc/rc' 'REAL SHELL VERIFIED /etc/rc.subr' 'REAL SHELL VERIFIED /etc/rc.conf' 'REAL SHELL STARTUP PIPE OK' 'REAL SHELL TWO CHILDREN REAPED'; do
                                                                 grep -Fxq "NATIVE: $marker" "$out/seen"
                                                             done

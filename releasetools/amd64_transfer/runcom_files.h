@@ -98,6 +98,12 @@ static struct runcom_child {
 static struct runcom_child *exiting_child;
 static unsigned pipeline_count;
 static int pipeline_done;
+#ifdef MINIX_AMD64_RUNCOM_EXIT_CHECK
+static int shell_exit_pending, shell_released;
+#define RUNCOM_COMPLETE shell_released
+#else
+#define RUNCOM_COMPLETE pipeline_done
+#endif
 
 static void
 observe_pipeline(struct proc *p, const message *m, int op)

@@ -86,7 +86,7 @@ SANITYCHECK(SCL_FUNCTIONS);
 #if defined(__x86_64__) && defined(__LP64__)
 	if (vmp->vm_pt.state==PT64_VM_SEALED) {
 		if (msg->m_source!=PM_PROC_NR) return EPERM;
-		int r=pt_release_fork_root(vmp);
+		int r=pt_release_user_root(vmp);
 		if (r!=OK) return r;
 		vm_dma_owner_lost(vmp->vm_endpoint);
 		clear_proc(vmp);

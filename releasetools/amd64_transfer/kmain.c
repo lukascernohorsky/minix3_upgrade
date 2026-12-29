@@ -450,7 +450,7 @@ static void check_boot_heap_checkpoint(void)
 #ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
                                     { if (shell_anon_ok && runcom_close_ok) stop("NATIVE: REAL SHELL RUNCOM DUP AND CLOSE OK"); }
 #else
-                                    { if (shell_anon_ok && runcom_read_ok && pipeline_done && !scripts_failed) stop("NATIVE: REAL SHELL RUNCOM FILES OK"); }
+                                    { if (shell_anon_ok && runcom_read_ok && RUNCOM_COMPLETE && !scripts_failed) stop("NATIVE: REAL SHELL RUNCOM FILES OK"); }
 #endif
 #else
                                     stop("NATIVE: REAL INIT CHILD SHELL STARTED");
@@ -823,6 +823,17 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         direct_print("NATIVE: REAL CHILD VFS EXEC REPLY OK\n");
     }
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+#ifdef MINIX_AMD64_RUNCOM_EXIT_CHECK
+    if (pipeline_done && p==proc_addr(VM_PROC_NR) && m->m_source==PM_PROC_NR &&
+        m->m_type==VM_EXIT && m->VME_ENDPOINT==init_fork_child) shell_exit_pending=1;
+    if (shell_exit_pending && p==proc_addr(PM_PROC_NR) && m->m_source==VM_PROC_NR) {
+        if (m->m_type!=OK) panic("shell VM_EXIT failed");
+        shell_exit_pending=0;
+        shell_released=1;
+        direct_print("NATIVE: REAL RUNCOM EXEC ROOT RELEASED\n");
+        check_boot_heap_checkpoint();
+    }
+#endif
     if (init_exec_done && !pipeline_done) {
         observe_pipeline(p,m,shell_pm_op);
         if (pipeline_done) check_boot_heap_checkpoint();
