@@ -41,3 +41,9 @@ Lokální test pozorovatele nenahrazuje běhový důkaz.
 Úspěch této fáze stále neznamená interaktivní přihlášení nebo
 instalovatelný systém. Další milníky jsou načtení `/etc/ttys`
 procesem INIT, skutečné spuštění getty a přihlášení na konzoli.
+
+Pokud skutečný kontrolní bod chybí, test vypíše také omezený text ze dvou
+sériových logů služeb, které QEMU již zachytilo. Chybějící, prázdné nebo
+odkazované soubory nepovažuje za diagnostický důkaz. Tím se nepřidává
+přístup do hostovaného systému ani síťové spojení a nemění se podmínka
+úspěchu.

@@ -40,3 +40,9 @@ does not replace this runtime evidence.
 A successful completion phase is still not an interactive login or an
 installable system. The subsequent milestones are INIT reading
 `/etc/ttys`, starting real getty, and interactive console login.
+
+When a real checkpoint is missing, the test also prints bounded ordinary
+text from the two guest service serial logs already captured by QEMU.
+Missing, empty or linked files are not treated as diagnostic evidence.
+This adds no guest access or network connection and does not change the
+success criterion.

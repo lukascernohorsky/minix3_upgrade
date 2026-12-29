@@ -122,11 +122,14 @@ ld -mi386pep --subsystem 10 --entry efi_main --enable-reloc-section --no-insert-
     -nostdlib --fatal-warnings "$out"/efi/*.o -o "$esp/EFI/BOOT/BOOTX64.EFI"
 # Initial probe boots exercise allocation only. The kmain case replaces vm.
 for name in ds rs pm sched vfs memory tty mib vm pfs mfs init; do cp "$esp/kernel" "$esp/$name"; done
+. "$src/serial_diagnostics.sh"
 boot() {
     boot_ram=$1; boot_expected=$2
     shift 2
     : > "$out/$boot_ram.log"
     if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
+        : > "$out/$boot_ram.tty1.log"
+        : > "$out/$boot_ram.tty2.log"
         set -- "$@" -serial "file:$out/$boot_ram.tty1.log" -serial "file:$out/$boot_ram.tty2.log"
     fi
     cp "${OVMF_DIR:-/usr/share/OVMF}/OVMF_VARS_4M.fd" "$out/vars.fd"
@@ -153,6 +156,9 @@ boot() {
         # checkpoints, when real initialization stops before the gate.
         echo "Service serial output before missing checkpoint: $boot_expected"
         tail -c 12000 "$out/$boot_ram.log"
+        if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
+            amd64_service_serial_diagnostics "$out/$boot_ram"
+        fi
         return 1
     fi
     if [ "$boot_expected" != "NATIVE: ABORT BEFORE EXIT" ]; then
