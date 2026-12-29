@@ -234,7 +234,7 @@ static vir_bytes grant_entry;
 static size_t grant_bytes;
 static int grant_access;
 /*
- * A native boot regular-file read is still mediated by VFS and MFS.
+ * Native file reads and terminal transfers remain mediated by VFS.
  * The recorded request bounds are an additional restriction on the
  * common grant verifier; they do not themselves authorize a copy.
  */
@@ -242,7 +242,9 @@ static struct {
     endpoint_t endpoint;
     vir_bytes start;
     size_t length;
-} boot_user_read[NR_PROCS];
+    int op, tty_op;
+    cp_grant_id_t tty_grant;
+} boot_user_io[NR_PROCS];
 static struct {
     int active;
     int awaiting_block, block_id, cache_op;
@@ -250,10 +252,10 @@ static struct {
     cp_grant_id_t id;
     size_t length;
 } boot_mfs_read;
-static struct proc *grant_read_target;
-static vir_bytes grant_read_source, grant_read_destination;
-static cp_grant_id_t grant_read_id;
-static int grant_read_try, grant_read_fault;
+static struct proc *grant_io_target;
+static vir_bytes grant_io_source, grant_io_destination;
+static cp_grant_id_t grant_io_id;
+static int grant_io_try, grant_io_fault;
 
 static void
 reset_grant_scope(void)
@@ -262,10 +264,10 @@ reset_grant_scope(void)
     grant_entry=0;
     grant_bytes=0;
     grant_access=0;
-    grant_read_target=NULL;
-    grant_read_source=grant_read_destination=0;
-    grant_read_id=GRANT_INVALID;
-    grant_read_try=grant_read_fault=0;
+    grant_io_target=NULL;
+    grant_io_source=grant_io_destination=0;
+    grant_io_id=GRANT_INVALID;
+    grant_io_try=grant_io_fault=0;
 }
 
 #define BOOT_COPY_MAX (1024u*1024u)
@@ -447,14 +449,14 @@ data_copy_vmcheck(struct proc *caller, endpoint_t from, vir_bytes src,
     if (from==KERNEL) {
         /* Only the common safecopy soft-fault notification may write
          * this exact field of the currently verified VFS grant. */
-        if (grant_read_fault && grant_read_try && grant_owner &&
+        if (grant_io_fault && grant_io_try && grant_owner &&
             to==grant_owner->p_endpoint &&
             dst==grant_entry+offsetof(cp_grant_t,cp_faulted) &&
             n==sizeof(cp_grant_id_t)) {
             cp_grant_id_t value;
             memcpy(&value,(const void *)src,sizeof(value));
-            grant_read_fault=0;
-            if (value!=grant_read_id ||
+            grant_io_fault=0;
+            if (value!=grant_io_id ||
                 priv(grant_owner)->s_grant_endpoint!=grant_owner->p_endpoint ||
                 priv(grant_owner)->s_grant_entries<=0 ||
                 !entry_in_table(grant_entry,sizeof(cp_grant_t),
@@ -539,19 +541,44 @@ deliver_boot_message(struct proc *p)
         if (user && user->p_nr>=0 && user->p_nr<NR_PROCS &&
             amd64_boot_copy_ready(user) && !(priv(user)->s_flags&SYS_PROC)) {
             const mess_lc_vfs_readwrite *req=&p->p_delivermsg.m_lc_vfs_readwrite;
-            memset(&boot_user_read[user->p_nr],0,sizeof(boot_user_read[0]));
-            if (p->p_delivermsg.m_type==VFS_READ && !req->cum_io &&
+            memset(&boot_user_io[user->p_nr],0,sizeof(boot_user_io[0]));
+            if ((p->p_delivermsg.m_type==VFS_READ ||
+                p->p_delivermsg.m_type==VFS_WRITE) && !req->cum_io &&
                 RTS_ISSET(user,RTS_RECEIVING) && user->p_getfrom_e==p->p_endpoint &&
                 req->buf && req->buf<kinfo.user_end && req->len &&
                 req->len<=kinfo.user_end-req->buf) {
-                boot_user_read[user->p_nr].endpoint=user->p_endpoint;
-                boot_user_read[user->p_nr].start=req->buf;
-                boot_user_read[user->p_nr].length=req->len;
+                boot_user_io[user->p_nr].endpoint=user->p_endpoint;
+                boot_user_io[user->p_nr].start=req->buf;
+                boot_user_io[user->p_nr].length=req->len;
+                boot_user_io[user->p_nr].op=p->p_delivermsg.m_type;
             }
         }
     } else if (p->p_nr>=0 && p->p_nr<NR_PROCS &&
         p->p_delivermsg.m_source==proc_addr(VFS_PROC_NR)->p_endpoint) {
-        memset(&boot_user_read[p->p_nr],0,sizeof(boot_user_read[0]));
+        memset(&boot_user_io[p->p_nr],0,sizeof(boot_user_io[0]));
+    }
+    /* CDEV requests are asynchronous. Bind the driver grant to the
+     * blocked user's exact generation and the original VFS direction. */
+    const message *io=&p->p_delivermsg;
+    if (p==proc_addr(TTY_PROC_NR) && io->m_source==VFS_PROC_NR &&
+        (io->m_type==CDEV_READ || io->m_type==CDEV_WRITE)) {
+        const mess_vfs_lchardriver_readwrite *rw=&io->m_vfs_lchardriver_readwrite;
+        struct proc *user=endpoint_lookup(rw->id);
+        if (user && user->p_nr>=0 && user->p_nr<NR_PROCS &&
+            boot_user_io[user->p_nr].endpoint==rw->id &&
+            boot_user_io[user->p_nr].op==(io->m_type==CDEV_READ ? VFS_READ : VFS_WRITE) &&
+            rw->count && rw->count==boot_user_io[user->p_nr].length &&
+            GRANT_VALID(rw->grant)) {
+            boot_user_io[user->p_nr].tty_op=io->m_type;
+            boot_user_io[user->p_nr].tty_grant=rw->grant;
+        }
+    }
+    if (p==proc_addr(VFS_PROC_NR) && io->m_source==TTY_PROC_NR &&
+        io->m_type==CDEV_REPLY) {
+        struct proc *user=endpoint_lookup(io->m_lchardriver_vfs_reply.id);
+        if (user && user->p_nr>=0 && user->p_nr<NR_PROCS &&
+            boot_user_io[user->p_nr].endpoint==user->p_endpoint)
+            boot_user_io[user->p_nr].tty_op=0;
     }
     /* A cold MFS read may consult VM, fetch a RAM disk block and
      * publish cache pages before safecopy. Track each nested synchronous
@@ -1031,12 +1058,16 @@ preflight_grant(struct proc *p, const message *m)
     if (copy_vm(owner,address,&entry,sizeof(entry),0)!=OK) return EPERM;
     if (!(entry.cp_flags&CPF_DIRECT) ||
         (entry.cp_flags&(CPF_INDIRECT|CPF_MAGIC|CPF_TRY))) {
-        const int required=CPF_MAGIC|CPF_USED|CPF_VALID|CPF_WRITE;
-        if (owner!=proc_addr(VFS_PROC_NR) || p!=proc_addr(MFS_PROC_NR) ||
-            m->m_type!=SYS_SAFECOPYTO ||
+        int tty=p==proc_addr(TTY_PROC_NR);
+        int write=m->m_type==SYS_SAFECOPYFROM;
+        int required=CPF_MAGIC|CPF_USED|CPF_VALID|(write ? CPF_READ : CPF_WRITE);
+        if (owner!=proc_addr(VFS_PROC_NR) ||
             (entry.cp_flags&~CPF_TRY)!=required ||
             entry.cp_seq!=GRANT_SEQ(id) ||
-            entry.cp_u.cp_magic.cp_who_to!=p->p_endpoint ||
+            entry.cp_u.cp_magic.cp_who_to!=p->p_endpoint) return ENOTSUP;
+        if (tty) {
+            if (entry.cp_flags&CPF_TRY) return ENOTSUP;
+        } else if (p!=proc_addr(MFS_PROC_NR) || write ||
             !boot_mfs_read.active || boot_mfs_read.awaiting_block ||
             boot_mfs_read.cache_op || boot_mfs_read.id!=id ||
             entry.cp_u.cp_magic.cp_len!=boot_mfs_read.length)
@@ -1045,21 +1076,26 @@ preflight_grant(struct proc *p, const message *m)
         if (!amd64_boot_copy_ready(target) || (priv(target)->s_flags&SYS_PROC) ||
             !RTS_ISSET(target,RTS_RECEIVING) ||
             target->p_getfrom_e!=owner->p_endpoint ||
-            boot_user_read[target->p_nr].endpoint!=target->p_endpoint)
+            boot_user_io[target->p_nr].endpoint!=target->p_endpoint)
             return EPERM;
-        vir_bytes base=boot_user_read[target->p_nr].start;
-        size_t length=boot_user_read[target->p_nr].length;
+        vir_bytes base=boot_user_io[target->p_nr].start;
+        size_t length=boot_user_io[target->p_nr].length;
         vir_bytes start=entry.cp_u.cp_magic.cp_start;
         size_t len=entry.cp_u.cp_magic.cp_len;
         vir_bytes offset=m->m_lsys_kern_safecopy.offset;
+        if (boot_user_io[target->p_nr].op!=(write ? VFS_WRITE : VFS_READ) ||
+            (tty && (boot_user_io[target->p_nr].tty_op!=(write ? CDEV_WRITE : CDEV_READ) ||
+                boot_user_io[target->p_nr].tty_grant!=id || start!=base || len!=length)))
+            return EPERM;
         if (!length || start<base || start-base>length ||
             len>length-(start-base) || offset>len || bytes>len-offset)
             return EPERM;
-        grant_read_target=target;
-        grant_read_source=(vir_bytes)m->m_lsys_kern_safecopy.address;
-        grant_read_destination=start+offset;
-        grant_read_id=id;
-        grant_read_try=!!(entry.cp_flags&CPF_TRY);
+        grant_io_target=target;
+        vir_bytes local=(vir_bytes)m->m_lsys_kern_safecopy.address;
+        grant_io_source=write ? start+offset : local;
+        grant_io_destination=write ? local : start+offset;
+        grant_io_id=id;
+        grant_io_try=!!(entry.cp_flags&CPF_TRY);
     }
     grant_owner=owner;
     grant_entry=address;
@@ -1674,7 +1710,7 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
     if (!vmcheck) {
         /* Only the ordinary CPF_TRY operation admitted above may use
          * the existing non-VM-check safecopy entry. */
-        if (caller || !grant_read_target || !grant_read_try)
+        if (caller || !grant_io_target || !grant_io_try)
             return ENOTSUP;
         caller=get_cpulocal_var(proc_ptr);
     }
@@ -1684,17 +1720,19 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
     if (grant_owner) {
         struct proc *from=grant_access==CPF_READ ? grant_owner : caller;
         struct proc *to=grant_access==CPF_READ ? caller : grant_owner;
-        if (grant_read_target) {
+        if (grant_io_target) {
             /* The common verifier resolved the magic grant. Confirm
              * the exact peer, direction, mode and addresses again. */
-            if (caller!=proc_addr(MFS_PROC_NR) || grant_access!=CPF_WRITE ||
-                !!vmcheck==grant_read_try || src->offset!=grant_read_source ||
-                dst->offset!=grant_read_destination ||
-                !amd64_boot_copy_ready(grant_read_target) ||
-                !RTS_ISSET(grant_read_target,RTS_RECEIVING) ||
-                grant_read_target->p_getfrom_e!=grant_owner->p_endpoint)
+            if ((caller!=proc_addr(TTY_PROC_NR) &&
+                (caller!=proc_addr(MFS_PROC_NR) || grant_access!=CPF_WRITE)) ||
+                !!vmcheck==grant_io_try || src->offset!=grant_io_source ||
+                dst->offset!=grant_io_destination ||
+                !amd64_boot_copy_ready(grant_io_target) ||
+                !RTS_ISSET(grant_io_target,RTS_RECEIVING) ||
+                grant_io_target->p_getfrom_e!=grant_owner->p_endpoint)
                 return EPERM;
-            to=grant_read_target;
+            if (grant_access==CPF_READ) from=grant_io_target;
+            else to=grant_io_target;
         }
         if (src->proc_nr_e!=from->p_endpoint || dst->proc_nr_e!=to->p_endpoint ||
             n!=grant_bytes) return EPERM;
@@ -1702,15 +1740,15 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
         /* All pages must be mapped before the first write. The
          * ordinary soft-fault contract is preserved on a missing page. */
         if (check_range(from,src->offset,n,0)!=OK) {
-            if (grant_read_try) {
-                grant_read_fault=1;
+            if (grant_io_try) {
+                grant_io_fault=1;
                 return EFAULT_SRC;
             }
             return EFAULT;
         }
         if (check_range(to,dst->offset,n,1)!=OK) {
-            if (grant_read_try) {
-                grant_read_fault=1;
+            if (grant_io_try) {
+                grant_io_fault=1;
                 return EFAULT_DST;
             }
             return EFAULT;
