@@ -391,3 +391,17 @@ testuje skutečný dekodér a čtení pomocí inertních modelů registrů:
 936 chyb BCD, 16 jednotlivých selhání čtení, kontrolu kalendáře,
 časový limit a opakování vzorku. Bez skutečného RTC I/O a změn
 oprávnění RS; živý start RTC zůstává k ověření.
+
+### Čtení obrazů služeb RS
+
+Běžné čtení spustitelného souboru v RS nyní získá velikost ze skutečně
+otevřeného běžného souboru, kontroluje převod do nativního typu
+velikosti a načte celý obraz s výsledky typu ssize_t. Přerušené čtení
+opakuje; krátká čtení skládá a při předčasném EOF, změně velikosti
+nebo chybě I/O zahodí privátní buffer bez zveřejnění neúplného obrazu.
+Původní kontroly oprávnění, plánování a spuštění služby se nemění.
+Inertní lokální testy pokrývají krátká čtení, přerušení a 13 případů
+selhání a úklidu. Skutečný objekt správce RS se sestaví proti
+veřejným hlavičkám ELF32 a ELF64 pro IPC56/120. Jde o předpoklad
+běžného startu služby, ne o vyřešení odmítnuté aktualizace oprávnění
+běžící služby v CI #20; nativní start musí ještě potvrdit host MINIX.

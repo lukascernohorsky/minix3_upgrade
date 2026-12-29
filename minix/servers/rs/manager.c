@@ -6,6 +6,7 @@
  */
 
 #include <paths.h>
+#include <stdint.h>
 
 #include <sys/exec_elf.h>
 
@@ -1374,50 +1375,87 @@ struct rproc *rp_dst, *rp_src;
 int read_exec(rp)
 struct rproc *rp;
 {
-  int e, r, fd;
-  char *e_name;
-  struct stat sb;
+  int e, fd;
+  ssize_t n;
+  size_t len, done, count;
+  char *e_name, *image;
+  struct stat sb, after;
 
-  e_name= rp->r_argv[0];
-  if(rs_verbose)
+  if (rp->r_exec != NULL || rp->r_exec_len != 0)
+      return EBUSY;
+  e_name = rp->r_argv[0];
+  if (rs_verbose)
       printf("RS: service '%s' reads exec image from: %s\n", rp->r_pub->label,
           e_name);
 
-  r= stat(e_name, &sb);
-  if (r != 0) 
-      return -errno;
-
-  if (sb.st_size < sizeof(Elf_Ehdr))
-      return ENOEXEC;
-
-  fd= open(e_name, O_RDONLY);
+  /* Read the size of the actual opened executable, not a prior path
+   * lookup. A service image must be an ordinary file. */
+  fd = open(e_name, O_RDONLY | O_NONBLOCK);
   if (fd == -1)
       return -errno;
-
-  rp->r_exec_len= sb.st_size;
-  rp->r_exec= malloc(rp->r_exec_len);
-  if (rp->r_exec == NULL)
-  {
-      printf("RS: read_exec: unable to allocate %zu bytes\n",
-          rp->r_exec_len);
-      close(fd);
-      return ENOMEM;
+  image = NULL;
+  if (fstat(fd, &sb) != 0) {
+      e = -errno;
+      goto failed;
+  }
+  if (!S_ISREG(sb.st_mode) || sb.st_size < 0 ||
+      (uintmax_t)sb.st_size < sizeof(Elf_Ehdr)) {
+      e = ENOEXEC;
+      goto failed;
+  }
+  if ((uintmax_t)sb.st_size > SIZE_MAX) {
+      e = EFBIG;
+      goto failed;
+  }
+  len = (size_t)sb.st_size;
+  image = malloc(len);
+  if (image == NULL) {
+      printf("RS: read_exec: unable to allocate %zu bytes\n", len);
+      e = ENOMEM;
+      goto failed;
   }
 
-  r= read(fd, rp->r_exec, rp->r_exec_len);
-  e= errno;
+  /* read() may return a short count on a valid file. Keep the image
+   * private until every byte has been read; do not narrow ssize_t. */
+  done = 0;
+  while (done < len) {
+      count = len - done;
+      if (count > (size_t)SSIZE_MAX)
+          count = (size_t)SSIZE_MAX;
+      n = read(fd, image + done, count);
+      if (n < 0) {
+          e = -errno;
+          if (e == EINTR)
+              continue;
+          goto failed;
+      }
+      if (n == 0 || (size_t)n > count) {
+          e = EIO;
+          goto failed;
+      }
+      done += (size_t)n;
+  }
+  if (fstat(fd, &after) != 0) {
+      e = -errno;
+      goto failed;
+  }
+  if (after.st_size != sb.st_size) {
+      e = EIO;
+      goto failed;
+  }
+  if (close(fd) != 0) {
+      e = -errno;
+      free(image);
+      return e;
+  }
+  rp->r_exec = image;
+  rp->r_exec_len = len;
+  return OK;
+
+failed:
   close(fd);
-  if (r == rp->r_exec_len)
-      return OK;
-
-  printf("RS: read_exec: read failed %d, errno %d\n", r, e);
-
-  free_exec(rp);
-
-  if (r >= 0)
-      return EIO;
-  else
-      return -e;
+  free(image);
+  return e;
 }
 
 /*===========================================================================*

@@ -405,3 +405,18 @@ preflight runs the actual decoder and acquisition code against inert
 register fixtures: 936 invalid BCD cases, 16 individual read failures,
 calendar validation, timeout and resampling. No real RTC I/O or
 RS policy change is involved; live RTC startup remains to be verified.
+
+### RS executable image reads
+
+The ordinary RS executable reader now obtains the size from the opened
+regular file, checks its representability in the native size type, and
+reads the entire image using ssize_t results. Interrupted reads retry;
+short reads accumulate and premature EOF, size changes and I/O errors
+discard the private buffer without publishing a partial image. The
+existing service authorization, scheduling, and execution checks are
+unchanged. Inert local fixtures cover successful short reads,
+interruptions, and 13 distinct error/cleanup cases. The RS manager
+object also compiles against the actual ELF32 and ELF64 public
+headers for IPC56/120. This corrects an ordinary service-image
+prerequisite, not the rejected running-service privilege update seen
+in CI #20; native service launch still requires guest verification.
