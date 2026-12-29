@@ -738,13 +738,13 @@ int
 amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
 {
     static struct amd64_kernel_root_span manifest[AMD64_ADMISSION_MAX_SPANS];
-    static struct vm_pt64_user_page user[PT64_BOOT_BIND_PAGES];
-    static struct amd64_kernel_user_leaf snapshot[PT64_BOOT_BIND_PAGES+1];
-    static struct vm_pt64_undo undo[PT64_BOOT_BIND_PAGES*VM_PT64_UNDO_PER_PAGE];
-    static struct vm_pt64_page allocated[PT64_BOOT_BIND_PAGES*VM_PT64_ALLOC_PER_PAGE];
+    static struct vm_pt64_user_page user[PT64_SERVICE_BIND_PAGES];
+    static struct amd64_kernel_user_leaf snapshot[PT64_SERVICE_BIND_PAGES+1];
+    static struct vm_pt64_undo undo[PT64_SERVICE_BIND_PAGES*VM_PT64_UNDO_PER_PAGE];
+    static struct vm_pt64_page allocated[PT64_SERVICE_BIND_PAGES*VM_PT64_ALLOC_PER_PAGE];
     const struct vm_pt64_workspace space={undo,__arraycount(undo),
         allocated,__arraycount(allocated)};
-    _Static_assert(PT64_BOOT_BIND_PAGES+AMD64_ROOT_MAX_SPANS<=
+    _Static_assert(PT64_SERVICE_BIND_PAGES+AMD64_ROOT_MAX_SPANS<=
         AMD64_ADMISSION_MAX_SPANS,"service admission capacity");
     struct amd64_boot_vm *b=configured;
     if (!p || !req || !amd64_boot_kernel_active() ||
@@ -762,7 +762,7 @@ amd64_boot_bind_service(struct proc *p, const struct pt64_boot_bind *req)
     const struct pt64_vm_boot_service *s=&req->service;
     size_t n=s->image.page_count, count=b->supervisor_count;
     if (!ip || ip->endpoint!=p->p_endpoint || !ip->len || !n ||
-        n>PT64_BOOT_BIND_PAGES || s->image.stack_high!=kinfo.user_sp ||
+        n>PT64_SERVICE_BIND_PAGES || s->image.stack_high!=kinfo.user_sp ||
         s->sp<s->image.stack_low || s->sp>=s->ps_strings ||
         s->ps_strings>=s->image.stack_high) return EINVAL;
     vir_bytes heap_end=0;

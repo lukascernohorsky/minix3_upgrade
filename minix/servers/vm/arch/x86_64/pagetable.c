@@ -530,7 +530,7 @@ pt_prepare_service(struct vmproc *vmp, struct pt64_vm_boot_page *pages,
      * for the small initial system-service allocations. */
     int r=pt64_vm_load_boot_module_heap(&vmp->vm_pt,vmp->vm_boot,
         kernel_boot_info.user_sp,64*1024,&ops,NULL,header,sizeof(header),
-        &plan,pages,count,stack,sizeof(stack),result,256*1024,&heap);
+        &plan,pages,count,stack,sizeof(stack),result,PT64_SERVICE_HEAP_PAGES*VM_PAGE_SIZE,&heap);
     if (r==OK) {
         vmp->vm_boot_heap_floor=heap.floor;
         vmp->vm_boot_heap_brk=heap.floor;
@@ -601,14 +601,14 @@ pt_bind_boot(struct vmproc *vmp, const struct pt64_vm_boot_page *pages,
 {
     static struct pt64_boot_bind req;
     static struct vm_pt64_page seen[TABLE_PAGES];
-    static struct vm_pt64_user_page snapshot[PT64_BOOT_BIND_PAGES];
+    static struct vm_pt64_user_page snapshot[PT64_SERVICE_BIND_PAGES];
     size_t leaves;
     struct pt64_vm_arena *a;
     if (pending_boot) return EBUSY;
     if (!vmp || !(a=owned(&vmp->vm_pt)) || !vmp->vm_boot ||
         vmp->vm_boot->endpoint!=vmp->vm_endpoint ||
         vmp->vm_boot->proc_nr!=vmp->vm_slot || !pages || !service ||
-        !service->image.page_count || service->image.page_count>PT64_BOOT_BIND_PAGES)
+        !service->image.page_count || service->image.page_count>PT64_SERVICE_BIND_PAGES)
         return EINVAL;
     if (vm_pt64_snapshot_user(&vmp->vm_pt.pt_tree,seen,__arraycount(seen),
         a->count,snapshot,__arraycount(snapshot),&leaves)!=VM_PT64_OK ||

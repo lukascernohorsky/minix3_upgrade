@@ -96,12 +96,15 @@ int pt64_vm_load_boot_module_heap(pt_t *, const struct boot_image *,
     struct pt64_vm_boot_service *, size_t, struct pt64_vm_boot_heap *);
 /* Serialized bootstrap only. No user pointer or table alias in the request. */
 #define PT64_BOOT_BIND_PAGES 1024u
+/* MEMORY embeds the MFS root and still needs its own heap and stack. */
+#define PT64_SERVICE_BIND_PAGES 1152u
+#define PT64_SERVICE_HEAP_PAGES 64u
 struct pt64_boot_bind {
     struct pt64_vm_boot_service service;
     /* End of the actual enrolled service heap, page aligned. The
      * kernel validates the empty bounded extension before admission. */
     vir_bytes service_heap_limit;
-    struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+    struct pt64_vm_boot_page pages[PT64_SERVICE_BIND_PAGES];
 };
 struct pt64_exec_bind {
     struct pt64_vm_boot_service service;

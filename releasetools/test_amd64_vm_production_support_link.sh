@@ -514,6 +514,9 @@ C
     sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/boot-preflight.c" > "$work/rs-preflight.c"
     head -c 4096 "$work/rs.elf" | od -An -v -tu1 | \
         awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}' >> "$work/rs-preflight.c"
+    bind_header="$vm/arch/x86_64/pt64_vm_boot_image.h"
+    bind_pages=$(awk '$2=="PT64_SERVICE_BIND_PAGES" {print $3}' "$bind_header")
+    heap_pages=$(awk '$2=="PT64_SERVICE_HEAP_PAGES" {print $3}' "$bind_header")
     cat >> "$work/rs-preflight.c" <<C
 };
 static struct libexec_native_image_plan plan;
@@ -528,13 +531,14 @@ int main(void)
         if (s->end<=s->base || (s->prot&(PROT_WRITE|PROT_EXEC))==(PROT_WRITE|PROT_EXEC)) return 2;
         pages+=(s->end-s->base)/4096;
     }
-    if (pages>1024) return 3; /* PT64_BOOT_BIND_PAGES; checked below */
+    /* The service loader maps heap pages in addition to the ELF and stack.
+     * These VM-allocated frames do not consume kernel table reserve. */
+    if (pages + (plan.heap_floor ? $heap_pages : 0) > $bind_pages) return 3;
     printf("PASS: native RS image preflight: %lu segments, %lu payload pages, entry 0x%lx\\n",
         (unsigned long)plan.count,(unsigned long)pages,(unsigned long)plan.pc);
     return 0;
 }
 C
-    grep -Fx '#define PT64_BOOT_BIND_PAGES 1024u' "$vm/arch/x86_64/pt64_vm_boot_image.h" >/dev/null
     compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections \
         -c "$work/rs-preflight.c" -o "$work/rs-preflight.o"
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/rs-preflight.o" "$work/boot-loader.o" -o "$work/rs-preflight"

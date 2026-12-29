@@ -293,7 +293,7 @@ struct vmproc *vm_init_boot_proc(endpoint_t ep_nr)
  * once the kernel may have published a root referencing them. */
 static int vm_start_boot_service(struct vmproc *vmp)
 {
-	static struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+	static struct pt64_vm_boot_page pages[PT64_SERVICE_BIND_PAGES];
 	struct pt64_vm_boot_service service;
 	int r;
 
@@ -301,7 +301,7 @@ static int vm_start_boot_service(struct vmproc *vmp)
 		return EINVAL;
 	r = pt_new(&vmp->vm_pt);
 	if (r != OK) return r;
-	r = pt_prepare_service(vmp, pages, PT64_BOOT_BIND_PAGES, &service);
+	r = pt_prepare_service(vmp, pages, PT64_SERVICE_BIND_PAGES, &service);
 	if (r != OK) return r;
 #ifndef MINIX_AMD64_VM_BOOT_FIXTURE
 	if (vmp->vm_slot==INIT_PROC_NR && (r=pt_record_boot_regions(vmp))!=OK)
