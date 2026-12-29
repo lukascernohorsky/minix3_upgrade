@@ -1,0 +1,55 @@
+# i386 – izolované testování sítě VirtIO
+
+Stávající test VirtIO nastavuje statickou IPv4 adresu a provádí ping na
+soukromou virtuální bránu. Výchozí test zůstává beze změny. Nový volitelný
+test jej rozšiřuje na samostatném dočasném obrazu HDD pro legacy i moderní
+PCI VirtIO. Nikdy se nepoužívá fyzický nebo sdílený disk.
+
+## Lokální kontrola testovací infrastruktury
+
+```sh
+sh releasetools/test_virtio_network_probe.sh
+```
+
+Ověřuje běžný průběh i selhání pomocí náhrad příkazů, zarámování sériového
+přenosu a skutečný parser parametrů. Neprobíhá síťová komunikace a výsledky
+nejsou důkazem funkčnosti sítě hostovaného MINIXu.
+
+## Nativní test hostovaného systému
+
+Použij poslední ověřený i386 HDD obraz a stávající OVMF firmware. Pro každý
+běh připrav vlastní kopii proměnných OVMF a samostatný výstupní adresář.
+Spusť stávající `releasetools/test_minix_uefi.py` s parametry
+`--virtio --virtio-net --virtio-net-functional`; pro moderní PCI přidej
+`--virtio-modern`. Doplň čtyři běžné argumenty harnessu (HDD obraz,
+kód OVMF, dočasné proměnné a adresář výsledků).
+
+QEMU používá izolovaný uživatelský backend s `restrict=on`, pevnou
+soukromou IPv4 a ULA IPv6 sítí a přesně určeným začátkem DHCP poolu.
+Bez port forwardingu a bez přístupu k veřejným cílům.
+
+Skutečný MINIX musí splnit:
+
+1. Původní ping ze statické IPv4 adresy na virtuální bránu.
+2. Odstranit statickou adresu, získat od vestavěného DHCPv4 serveru
+   odlišnou adresu 10.0.2.42 a ověřit lease, routu a ping; následně
+   DHCPv4 klienta ukončit s uvolněním adresy.
+3. Nakonfigurovat a otestovat statickou ULA IPv6 adresu, potom ji odstranit.
+   Před SLAAC nesmí existovat adresa z testovacího prefixu.
+4. Získat prostřednictvím dhcpcd a router advertisement použitelnou SLAAC
+   adresu v ohlášeném privátním /64, provést IPv6 ping a klienta ukončit.
+   DHCPv6 je v tomto kroku výslovně vypnut.
+
+Nepoužívá se externí DNS ani běžný skript dhcpcd; pro tento dočasný test jej
+nahrazuje `/usr/bin/true`. Musí projít každý krok a v sériovém protokolu
+musí být skutečný výstup `MINIX_VIRTIO_NETWORK_FUNCTIONAL_OK`.
+Selhání libovolného kroku znamená selhání testu; existující kontrola
+moderního ovladače zůstává povinná. Volitelný test má vlastní omezený čas,
+ostatní časové limity se nemění.
+
+Nativní QEMU běh této nové zkoušky zatím nebyl místně proveden.
+Stavové DHCPv6, DHCP server v MINIXu, DNS, TCP a UDP přes VirtIO vyžadují
+další samostatné izolované testovací protějšky; nelze je odvozovat
+z úspěchu SLAAC nebo IPv4 pingu. Fyzická síť a Wi-Fi nejsou součástí.
+
+Reference: [Dokumentace QEMU – user-mode networking](https://www.qemu.org/docs/master/system/invocation.html).
