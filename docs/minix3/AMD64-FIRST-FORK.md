@@ -53,3 +53,23 @@ for IPC56 and IPC120. A target-layout comparison of the old and new PM
 record size and key field offsets was byte-identical for ELF32/IPC56,
 ELF64/IPC56 and ELF64/IPC120. The shared `forkexit.c`, `signal.c` and
 `trace.c` units compiled as actual ELF32 objects; no full i386 CI was run.
+
+## Process CPU accounting prerequisite
+
+The shared PM resource-usage conversion multiplies ticks in a 64-bit
+intermediate before dividing by the system clock frequency. This avoids
+truncating the existing 32-bit MINIX clock counter during conversion; at
+100 Hz the original calculation was wrong after about 43 seconds.
+The existing clock counter ABI, PM permissions and IPC remain unchanged.
+
+The production support test compiles the actual PM utility object for
+both IPC profiles and checks zero, fractional, boundary and long
+process CPU times with a host-provided clock frequency. It does not
+exercise kernel time collection, cross-process rusage delivery or
+native guest teardown. Ordinary VFS grant data transfer and shell
+startup remain separate, unqualified milestones.
+
+Local host-model checks passed the corrected object under UBSan for
+both payload profiles; the same regression failed the original
+conversion at the 4295-tick case. The changed PM utility also compiled
+as ELF32, without starting an i386 CI run.

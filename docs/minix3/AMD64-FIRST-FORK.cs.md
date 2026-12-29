@@ -49,3 +49,23 @@ Porovnání velikosti původního a nového záznamu PM a offsetů hlavních pol
 bylo bajtově shodné pro ELF32/IPC56, ELF64/IPC56 a ELF64/IPC120.
 Společné jednotky `forkexit.c`, `signal.c` a `trace.c` byly přeloženy jako
 skutečné ELF32 objekty; plné CI i386 nebylo spuštěno.
+
+## Předpoklad evidence času procesoru
+
+Společný převod časů v PM násobí tiky ve 64bitové mezihodnotě před
+dělením frekvencí systémových hodin. Zabrání tím zkrácení stávajícího
+32bitového čítače MINIXu při převodu; při 100 Hz dával původní výpočet
+nesprávný výsledek již po zhruba 43 sekundách. Stávající ABI čítače,
+oprávnění PM ani IPC se nemění.
+
+Test produkčního sestavení kompiluje skutečný objekt pomocných funkcí
+PM pro oba profily IPC a ověřuje nulový, zlomkový, hraniční a dlouhý
+procesorový čas s frekvencí hodin dodanou hostitelem. Netestuje sběr
+času jádrem, předání rusage mezi procesy ani skutečné ukončení procesu
+v hostovaném systému. Přenos dat prostřednictvím grantů VFS a spuštění
+shellu zůstávají samostatnými, dosud nekvalifikovanými milníky.
+
+Lokální hostitelský test opraveného objektu prošel s UBSan pro oba
+profily IPC; stejný regresní test s původním převodem selhal při
+4295 ticích. Upravený pomocný modul PM se přeložil i jako ELF32 bez
+spuštění i386 CI.

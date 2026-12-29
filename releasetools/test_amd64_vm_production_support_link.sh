@@ -633,6 +633,13 @@ C
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections \
         "$work/pm-wait-test.o" "$work/pm-wait-production.o" -o "$work/pm-wait-test"
     "$work/pm-wait-test"
+    compile -I"$pm" -ffunction-sections -fdata-sections \
+        -c "$pm/utility.c" -o "$work/pm-rusage-production.o"
+    compile -I"$pm" -ffunction-sections -fdata-sections \
+        -c releasetools/test_amd64_pm_rusage.c -o "$work/pm-rusage-test.o"
+    "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections \
+        "$work/pm-rusage-test.o" "$work/pm-rusage-production.o" -o "$work/pm-rusage-test"
+    "$work/pm-rusage-test"
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         cp "$work/pm.elf" "$X86_VM_BOOT_EXPORT_DIR/pm.elf"
         cp "$work/pm.header" "$work/pm.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
