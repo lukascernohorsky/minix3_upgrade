@@ -357,3 +357,15 @@ přesnou hranici, souběh IRQ s časovačem i chybu čtení s následnou
 obnovou. Procházejí produkční ELF32 linky UP/SMP a běžné modelové
 testy i UBSan. Skutečné doručení IRQ a časování na fyzickém Eee PC
 zbývá ověřit.
+
+### Plán periodického čtení USB2 boot HID (offline)
+
+Ověřený vstupní profil boot HID vytváří rozestup a fázi rámců pro
+přímé UHCI nebo rozestup, fázi a masku mikrorámců pro vysokorychlostní
+EHCI. Delší intervaly než jeden seznam 1024 rámců jsou výslovně
+nepodporované, přenos přes překladač transakcí v EHCI hubu zatím
+není zahrnut. Skutečné přenositelné jádro prochází 60 036 kombinací
+intervalů/fází, odmítnutím chybných vstupů a linky ELF32 UP/SMP
+i kontrolou obou datových modelů. Nejde o aktivaci USB čtení ani
+doručování vstupu; čeká životní cyklus DMA, nastavení hardwarového
+plánovače, test v MINIXu a na fyzickém Eee.

@@ -367,3 +367,14 @@ new IRQ, the exactly-full boundary, overlapping IRQ/timer and controller
 read failure with later recovery. Both UP/SMP production ELF32 links and
 normal/UBSan model tests pass. Real hardware IRQ delivery and timing
 remain to be checked on the Eee PC; this is not physical validation.
+
+### USB2 boot HID periodic poll planning (offline)
+
+The checked boot-HID input profile now produces direct UHCI frame
+stride/phase or EHCI high-speed frame stride/phase and microframe mask.
+Periods beyond one 1024-frame EHCI list are explicitly unsupported;
+low/full-speed split scheduling through an EHCI hub is not implied.
+The real portable core passes 60,036 interval/phase cases, invalid
+inputs, and ELF32 UP/SMP plus the cross-data-model object link.
+This does not activate USB polling or deliver device input; DMA lifetime,
+hardware schedule setup and native guest/physical testing remain pending.

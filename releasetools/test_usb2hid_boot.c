@@ -181,6 +181,89 @@ check_mouse_continuity(void)
     puts("USB2 HID boot mouse continuity: all 64 button pairs, report-local motion and gap reset passed");
 }
 
+static void
+check_periodic_plans(const uint8_t *keyboard, size_t klen,
+    const uint8_t *mouse, size_t mlen)
+{
+    struct usb2_hid_boot_profile profile;
+    struct usb2_hid_periodic_plan plan, saved;
+    uint8_t cfg[41];
+    uint32_t requested, period, phase, step, frames, mask;
+    unsigned interval, cases = 0, bit;
+    enum usb2_speed speed;
+
+    assert(klen == sizeof(cfg));
+    memcpy(cfg, keyboard, klen);
+    for (speed = USB2_SPEED_LOW; speed <= USB2_SPEED_HIGH; speed++) {
+        for (interval = 1; interval <= 255; interval++) {
+            cfg[33] = cfg[40] = interval;
+            if ((speed == USB2_SPEED_LOW && interval < 10) ||
+                (speed == USB2_SPEED_HIGH && interval > 16))
+                continue;
+            assert(usb2_hid_boot_profile(cfg, klen, 0, 0, speed,
+                &profile) == USB2_OK);
+            requested = profile.input_period_uframes;
+            if (speed == USB2_SPEED_HIGH && requested > 8192) {
+                memset(&plan, 0xa5, sizeof(plan)); saved = plan;
+                assert(usb2_hid_boot_poll_plan(&profile, 0, &plan) ==
+                    USB2_UNSUPPORTED && !memcmp(&saved, &plan, sizeof(plan)));
+                continue;
+            }
+            if (speed == USB2_SPEED_HIGH) {
+                period = requested; step = 1;
+            } else {
+                period = 8; step = 8;
+                while (period * 2 <= requested) period *= 2;
+            }
+            for (phase = 0; phase < period; phase += step) {
+                assert(usb2_hid_boot_poll_plan(&profile, phase, &plan) == USB2_OK);
+                assert(plan.controller == (speed == USB2_SPEED_HIGH ?
+                    USB2_EHCI : USB2_UHCI));
+                assert(plan.report_length == 8 &&
+                    plan.endpoint_address == profile.candidate.input.address &&
+                    plan.requested_uframes == requested &&
+                    plan.scheduled_uframes == period);
+                frames = period < 8 ? 1 : period/8;
+                assert(plan.frame_stride == frames &&
+                    plan.frame_phase == phase/8);
+                assert(USB2_HID_PERIODIC_FRAMES % plan.frame_stride == 0);
+                mask = 0;
+                if (speed == USB2_SPEED_HIGH) {
+                    for (bit = 0; bit < 8; bit++)
+                        if (period < 8 ? bit % period == phase :
+                            bit == phase % 8) mask |= 1U << bit;
+                    assert(mask && mask == plan.start_mask);
+                } else {
+                    assert(!plan.start_mask);
+                }
+                cases++;
+            }
+            saved = plan;
+            assert(usb2_hid_boot_poll_plan(&profile, period, &plan) ==
+                USB2_INVALID && !memcmp(&saved, &plan, sizeof(plan)));
+            if (speed != USB2_SPEED_HIGH)
+                assert(usb2_hid_boot_poll_plan(&profile, 1, &plan) ==
+                    USB2_INVALID && !memcmp(&saved, &plan, sizeof(plan)));
+        }
+    }
+    assert(usb2_hid_boot_profile(mouse, mlen, 0, 0, USB2_SPEED_FULL,
+        &profile) == USB2_OK);
+    assert(usb2_hid_boot_poll_plan(&profile, 0, &plan) == USB2_OK &&
+        plan.report_length == 3 && plan.controller == USB2_UHCI);
+    saved = plan;
+    profile.input_period_uframes++;
+    assert(usb2_hid_boot_poll_plan(&profile, 0, &plan) == USB2_INVALID &&
+        !memcmp(&saved, &plan, sizeof(plan)));
+    profile.input_period_uframes--;
+    profile.candidate.input.address &= 0x7f;
+    assert(usb2_hid_boot_poll_plan(&profile, 0, &plan) == USB2_INVALID);
+    assert(!memcmp(&saved, &plan, sizeof(plan)));
+    assert(usb2_hid_boot_poll_plan(NULL, 0, &plan) == USB2_INVALID);
+    assert(usb2_hid_boot_poll_plan(&profile, 0, NULL) == USB2_INVALID);
+    printf("USB2 HID periodic plan: %u exact interval/phase combinations, refusal and untouched output passed\n",
+        cases);
+}
+
 int main(void)
 {
 	const uint8_t keyboard_config[] = {
@@ -395,5 +478,6 @@ int main(void)
 	check_boot_profiles(keyboard_config, sizeof(keyboard_config),
 	    mouse_config, sizeof(mouse_config), nonboot_config, sizeof(nonboot_config));
 	check_mouse_continuity();
+	check_periodic_plans(keyboard_config, sizeof(keyboard_config), mouse_config, sizeof(mouse_config));
 	return 0;
 }
