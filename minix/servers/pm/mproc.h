@@ -22,13 +22,13 @@ typedef struct sigaction ixfer_sigaction;
 EXTERN ixfer_sigaction mpsigact[NR_PROCS][_NSIG];
 
 EXTERN struct mproc {
-  char mp_exitstatus;		/* storage for status when process exits */
-  char mp_sigstatus;		/* storage for signal # for killed procs */
+  unsigned char mp_exitstatus;		/* storage for status when process exits */
+  unsigned char mp_sigstatus;		/* storage for signal # for killed procs */
   char mp_eventsub;		/* process event subscriber, or NO_EVENTSUB */
   pid_t mp_pid;			/* process id */
   endpoint_t mp_endpoint;	/* kernel endpoint id */
   pid_t mp_procgrp;		/* pid of process group (used for signals) */
-  pid_t mp_wpid;		/* pid this process is waiting for */
+  pid_t mp_wpid;		/* normalized wait selector (0 = group 1) */
   vir_bytes mp_waddr;		/* struct rusage address while waiting */
   int mp_parent;		/* index of parent process */
   int mp_tracer;		/* index of tracer process, or NO_TRACER */
