@@ -24,6 +24,7 @@
 extern struct proc *amd64_boot_pick(void);
 #include "direct_utils.h"
 #include <string.h>
+#include "runcom_diag.h"
 
 static uint64_t original;
 static int vm_self_flush_verified;
@@ -514,20 +515,70 @@ amd64_test_mib_scope(unsigned phase, unsigned a, unsigned b, unsigned c)
 }
 #endif
 
-void
-amd64_test_real_init_error(struct proc *p, const char *kind, int op, int status)
+/* Only the qualification harness samples repeated diagnostic lines.
+ * The existing success/failure observations and kernel behavior are
+ * deliberately independent of this bounded log. */
+static struct runcom_diag_state runcom_diagnostics;
+static void
+runcom_diag_report(endpoint_t endpoint, const char *kind, int op, int status)
 {
-    if (status==OK) return;
+    struct runcom_diag_sample sample=runcom_diag_observe(&runcom_diagnostics,
+        kind,(int32_t)endpoint,(int32_t)op,(int32_t)status);
+    if (!sample.emit) return;
+    if (sample.overflow) {
+        direct_print("NATIVE: INIT diagnostic signature capacity reached, count=0x");
+        rs_hex32(sample.count);
+        direct_print("\n");
+        return;
+    }
     direct_print("NATIVE: INIT ");
     direct_print(kind);
     direct_print(" endpoint=0x");
-    rs_hex32((uint32_t)p->p_endpoint);
+    rs_hex32((uint32_t)endpoint);
     direct_print(" op=0x");
     rs_hex32((uint32_t)op);
     direct_print(" result=0x");
     rs_hex32((uint32_t)status);
+    direct_print(" count=0x");
+    rs_hex32(sample.count);
     direct_print("\n");
 }
+
+void
+amd64_test_real_init_error(struct proc *p, const char *kind, int op, int status)
+{
+    if (status!=OK) runcom_diag_report(p->p_endpoint,kind,op,status);
+}
+
+#ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+static void
+runcom_exec_observe(struct proc *p,const message *m)
+{
+    endpoint_t endpoint=NONE;
+    const char *kind=NULL;
+    int op=m->m_type, status=OK;
+    if (p==proc_addr(PM_PROC_NR) && m->m_type==PM_EXEC) {
+        endpoint=m->m_source; kind="runcom PM exec";
+    } else if (p==proc_addr(VFS_PROC_NR) && m->m_source==PM_PROC_NR &&
+        m->m_type==VFS_PM_EXEC) {
+        endpoint=m->VFS_PM_ENDPT; kind="runcom VFS exec";
+    } else if (p==proc_addr(VM_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        m->m_type==VM_PROCCTL &&
+        (m->VMPCTL_PARAM==VMPPARAM_NATIVE_EXEC_STAGE ||
+         m->VMPCTL_PARAM==VMPPARAM_NATIVE_EXEC_COMMIT ||
+         m->VMPCTL_PARAM==VMPPARAM_NATIVE_EXEC_ABORT)) {
+        endpoint=m->VMPCTL_WHO; op=m->VMPCTL_PARAM;
+        kind="runcom VM exec phase";
+    } else if (p==proc_addr(PM_PROC_NR) && m->m_source==VFS_PROC_NR &&
+        m->m_type==VFS_PM_EXEC_REPLY) {
+        endpoint=m->VFS_PM_ENDPT; status=m->VFS_PM_STATUS;
+        kind="runcom VFS exec result";
+    }
+    if (kind!=NULL && _ENDPOINT_P(endpoint)>=NR_BOOT_MODULES &&
+        _ENDPOINT_P(endpoint)<NR_PROCS)
+        runcom_diag_report(endpoint,kind,op,status);
+}
+#endif
 
 void
 amd64_test_real_init_delivery(struct proc *p, const message *m)
@@ -831,6 +882,7 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         direct_print("NATIVE: REAL CHILD VFS EXEC REPLY OK\n");
     }
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+    if (init_exec_done) runcom_exec_observe(p,m);
 #ifdef MINIX_AMD64_RUNCOM_INIT_WAIT_CHECK
     if (init_fork_parent_ok && p==proc_addr(PM_PROC_NR) &&
         m->m_source==INIT_PROC_NR && m->m_type==PM_WAIT4)

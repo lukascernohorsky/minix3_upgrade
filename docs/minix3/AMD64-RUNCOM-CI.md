@@ -112,3 +112,14 @@ number and rejects a corrupted minor. Earlier image profiles remain
 independent. Completion now also requires real subsequent rcorder and
 printroot CPL3 gates; those show execution, not successful root identity
 or an installable system. MIB and terminal failures remain separate.
+
+The qualification harness reports the first occurrence of each internal
+diagnostic signature and counts at powers of two. The bounded table has
+an explicit overflow count. This prevents a repeated failing call from
+obscuring earlier events or making the job log too large to retrieve.
+The same observer records ordinary subsequent exec request delivery,
+VFS forwarding and result, and VM stage/commit/abort requests by endpoint,
+using no path, user data or addresses. Existing acceptance gates are
+unchanged; the trace is not a new success criterion and makes no
+authorization or production-kernel behavior changes. A host test
+exercises repeated/distinct signatures, overflow and saturation.

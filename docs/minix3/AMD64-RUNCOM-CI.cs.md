@@ -114,3 +114,14 @@ poškozený minor. Starší profily obrazu zůstávají nezávislé. Dokončení
 nově vyžaduje skutečné vstupy rcorder a printroot do CPL3; prokazují
 spuštění, ne úspěšnou identifikaci kořene či instalovatelný systém.
 Chyby MIB a terminálu zůstávají samostatné.
+
+Testovací pozorovatel vypíše první výskyt každé interní diagnostické
+signatury a další při počtech odpovídajících mocninám dvou. Omezená
+tabulka má výslovný čítač přetečení. Opakované neúspěšné volání tak
+nezaplní log a nezakryje dřívější události. Pozorovatel zaznamenává
+běžné další požadavky exec v PM/VFS, výsledek VFS i požadavky
+stage/commit/abort na VM podle endpointu, bez cest, uživatelských dat
+nebo adres. Všechny původní podmínky úspěchu zůstávají; diagnostika
+není novým kritériem úspěchu a nemění oprávnění ani chování produkčního
+jádra. Hostitelský test ověřuje opakování, různé signatury, přetečení
+a saturaci.

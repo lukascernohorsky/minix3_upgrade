@@ -1,0 +1,36 @@
+/* SPDX-License-Identifier: BSD-2-Clause */
+#include <assert.h>
+#include <stdio.h>
+#include "amd64_transfer/runcom_diag.h"
+
+int main(void)
+{
+    struct runcom_diag_state state={0};
+    unsigned emitted=0;
+    for (uint32_t i=1;i<=100000;++i) {
+        struct runcom_diag_sample s=runcom_diag_observe(&state,"KCALL",1,15,-1);
+        assert(s.count==i && !s.overflow);
+        assert(s.emit==((i&(i-1))==0));
+        emitted+=(unsigned)s.emit;
+    }
+    assert(emitted==17 && state.used==1);
+    struct runcom_diag_sample s=runcom_diag_observe(&state,"KCALL",1,15,-2);
+    assert(s.emit && s.count==1 && state.used==2);
+    s=runcom_diag_observe(&state,"stage",1,15,-1);
+    assert(s.emit && s.count==1 && state.used==3);
+    for (unsigned i=3;i<RUNCOM_DIAG_CAPACITY;++i) {
+        s=runcom_diag_observe(&state,"reply",(int32_t)i,0,0);
+        assert(s.emit && s.count==1 && !s.overflow);
+    }
+    s=runcom_diag_observe(&state,"overflow",999,0,0);
+    assert(s.emit && s.overflow && s.count==1);
+    s=runcom_diag_observe(&state,"overflow",999,0,0);
+    assert(s.emit && s.overflow && s.count==2);
+    s=runcom_diag_observe(&state,"overflow",999,0,0);
+    assert(!s.emit && s.overflow && s.count==3);
+    state.entries[0].count=UINT32_MAX;
+    s=runcom_diag_observe(&state,"KCALL",1,15,-1);
+    assert(!s.emit && !s.overflow && s.count==UINT32_MAX);
+    puts("PASS: runcom diagnostics first/distinct signatures, 100000 repeats, bounded overflow and saturation");
+    return 0;
+}

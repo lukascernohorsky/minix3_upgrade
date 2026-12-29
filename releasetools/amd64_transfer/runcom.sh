@@ -45,6 +45,9 @@ grep -qx "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $2" "$sdk/ELF64/minix/ipc_abi_c
 sh releasetools/test_x86_native_boot_image.sh "$sdk"
 sh releasetools/test_amd64_ps_live.sh "$sdk"
 sh releasetools/test_amd64_printroot.sh
+cc -std=c17 -Wall -Wextra -Werror -Ireleasetools \
+    releasetools/test_amd64_runcom_diag.c -o "$work/runcom-diag-test"
+"$work/runcom-diag-test"
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_root_pool.c -o "$work/root-pool-test"
 "$work/root-pool-test"
