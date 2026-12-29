@@ -823,6 +823,28 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         direct_print("NATIVE: REAL CHILD VFS EXEC REPLY OK\n");
     }
 #ifdef MINIX_AMD64_REAL_RUNCOM_CHECK
+#ifdef MINIX_AMD64_RUNCOM_INIT_WAIT_CHECK
+    if (init_fork_parent_ok && p==proc_addr(PM_PROC_NR) &&
+        m->m_source==INIT_PROC_NR && m->m_type==PM_WAIT4)
+        runcom_wait_requested(&init_runcom_wait);
+    if (p==proc_addr(INIT_PROC_NR) && m->m_source==PM_PROC_NR &&
+        init_runcom_wait.pending) {
+        const int status=m->m_pm_lc_wait4.status;
+        const enum runcom_wait_result outcome=runcom_wait_replied(
+            &init_runcom_wait,init_fork_pid,m->m_type,status);
+        if (outcome!=RUNCOM_WAIT_NONE) {
+            direct_print("NATIVE: REAL INIT RUNCOM WAIT STATUS 0x");
+            rs_hex32((uint32_t)status);
+            direct_print("\n");
+        }
+        if (outcome==RUNCOM_WAIT_FAILED)
+            panic("INIT runcom child did not exit successfully");
+        if (outcome==RUNCOM_WAIT_COMPLETE) {
+            direct_print("NATIVE: REAL INIT RUNCOM EXIT ZERO\n");
+            check_boot_heap_checkpoint();
+        }
+    }
+#endif
 #ifdef MINIX_AMD64_RUNCOM_EXIT_CHECK
     if (pipeline_done && p==proc_addr(VM_PROC_NR) && m->m_source==PM_PROC_NR &&
         m->m_type==VM_EXIT && m->VME_ENDPOINT==init_fork_child) shell_exit_pending=1;

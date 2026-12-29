@@ -6,6 +6,13 @@ umask 077
 unset MAKEFLAGS MAKEOBJDIR MAKEOBJDIRPREFIX MACHINE MACHINE_ARCH TOOLDIR USETOOLS BUILDID MINIX_IPC_PAYLOAD MINIX_EXPECTED_IPC_PAYLOAD
 [ "$#" = 2 ] || exit 2
 case "$2" in 56|120) ;; *) exit 2;; esac
+case "${AMD64_RUNCOM_PHASE:-files}" in
+    files) ;;
+    completion)
+        export AMD64_TRANSFER_RUNCOM_EXIT_CHECK=yes
+        export AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK=yes;;
+    *) echo "Invalid AMD64 runcom phase" >&2; exit 2;;
+esac
 cd "$(dirname "$0")/../.."
 root=$(pwd -P)
 case "$1" in /*) ;; *) exit 2;; esac

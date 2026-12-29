@@ -22,3 +22,22 @@ prvního a spouští se jen na výslovně zvolené větvi
 Chyby zkoušky startu se nesmějí ignorovat a původní kontrola připravenosti
 plného vydání zůstává zachována. Úspěch tohoto testu zatím nepotvrzuje
 úplné přihlášení ani instalaci.
+
+## Kontrola dokončení startu
+
+Výchozí fáze `files` ověřuje, že skutečný shell načte soubory rc
+a počká na bezprostřední potomky pipeline. Samotné ukončení potomků
+nepotvrzuje úspěšný konec celého startovacího skriptu.
+
+Před spuštěním stejného izolovaného build cíle nastavte
+`AMD64_RUNCOM_PHASE=completion`. V GitHub Actions vybírá tuto fázi
+větev `tests/amd64-runcom-completion-*` pro oba IPC profily.
+Navíc vyžaduje skutečné uvolnění adresního prostoru procesu runcom
+a potvrzení návratového kódu 0 původním procesem INIT při čekání
+na přesně tohoto potomka. Jiný potomek, neúspěšné čekání, zastavený
+proces ani nenulový návratový kód nemohou vyvolat značku dokončení.
+Lokální test pozorovatele nenahrazuje běhový důkaz.
+
+Úspěch této fáze stále neznamená interaktivní přihlášení nebo
+instalovatelný systém. Další milníky jsou načtení `/etc/ttys`
+procesem INIT, skutečné spuštění getty a přihlášení na konzoli.

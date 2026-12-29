@@ -100,7 +100,13 @@ static unsigned pipeline_count;
 static int pipeline_done;
 #ifdef MINIX_AMD64_RUNCOM_EXIT_CHECK
 static int shell_exit_pending, shell_released;
+#ifdef MINIX_AMD64_RUNCOM_INIT_WAIT_CHECK
+#include "runcom_wait.h"
+static struct runcom_wait_observation init_runcom_wait;
+#define RUNCOM_COMPLETE (shell_released && init_runcom_wait.complete)
+#else
 #define RUNCOM_COMPLETE shell_released
+#endif
 #else
 #define RUNCOM_COMPLETE pipeline_done
 #endif

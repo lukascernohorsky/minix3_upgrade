@@ -49,6 +49,17 @@ if [ "${AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK:-no}" = yes ] &&
     echo 'Runcom close qualification requires the real runcom trial' >&2
     exit 2
 fi
+case "${AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK:-no}" in
+    no) ;;
+    yes)
+        if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" != yes ] ||
+            [ "${AMD64_TRANSFER_RUNCOM_EXIT_CHECK:-no}" != yes ] ||
+            [ "${AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK:-no}" = yes ]; then
+            echo 'INIT wait qualification requires real runcom exit, not the close trial' >&2
+            exit 2
+        fi;;
+    *) echo 'Invalid INIT wait qualification selector' >&2; exit 2;;
+esac
 if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ] &&
     [ "${AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK:-no}" != yes ]; then
     echo 'Runcom qualification requires the real exec-commit trial' >&2
@@ -322,6 +333,9 @@ if [ "$#" -ge 2 ]; then
                                 real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_RUNCOM_CHECK"
                                 if [ "${AMD64_TRANSFER_RUNCOM_EXIT_CHECK:-no}" = yes ]; then
                                     real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_RUNCOM_EXIT_CHECK"
+                                    if [ "${AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK:-no}" = yes ]; then
+                                        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_RUNCOM_INIT_WAIT_CHECK"
+                                    fi
                                 fi
                                 if [ "${AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK:-no}" = yes ]; then
                                     real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK"
@@ -424,6 +438,9 @@ if [ "$#" -ge 2 ]; then
                                                             boot 512 'NATIVE: REAL SHELL RUNCOM FILES OK'
                                                             if [ "${AMD64_TRANSFER_RUNCOM_EXIT_CHECK:-no}" = yes ]; then
                                                                 grep -Fxq "NATIVE: REAL RUNCOM EXEC ROOT RELEASED" "$out/seen"
+                                                            fi
+                                                            if [ "${AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK:-no}" = yes ]; then
+                                                                grep -Fxq "NATIVE: REAL INIT RUNCOM EXIT ZERO" "$out/seen"
                                                             fi
                                                             for marker in 'REAL SHELL RUNCOM OPEN REQUEST' 'REAL SHELL RUNCOM OPEN REPLY OK' 'REAL SHELL RUNCOM READ REQUEST' 'REAL SHELL RUNCOM PROBE VERIFIED' 'REAL SHELL RUNCOM CONTENT VERIFIED' 'REAL SHELL RUNCOM READ REPLY OK' 'REAL SHELL VERIFIED /etc/rc' 'REAL SHELL VERIFIED /etc/rc.subr' 'REAL SHELL VERIFIED /etc/rc.conf' 'REAL SHELL STARTUP PIPE OK' 'REAL SHELL TWO CHILDREN REAPED'; do
                                                                 grep -Fxq "NATIVE: $marker" "$out/seen"

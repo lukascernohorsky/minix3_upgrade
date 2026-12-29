@@ -21,3 +21,22 @@ on explicit `tests/amd64-runcom-*` branches or manual dispatch. The existing
 i386 release workflow is unchanged. The ordinary startup trial must finish
 without ignoring errors; the existing unqualified full-release gate stays
 in place. A passing runcom trial is not yet a full login or installation.
+
+## Completion checkpoint
+
+The default `files` phase proves the real shell reads rc files and reaps
+its immediate pipeline children. Child reaping alone does not establish
+that the startup script completed successfully.
+
+Set `AMD64_RUNCOM_PHASE=completion` before invoking the same isolated
+build target. In GitHub Actions, a ref named
+`tests/amd64-runcom-completion-*` selects this phase for both profiles.
+It additionally requires the real runcom child to release its address
+space and the original INIT wait for that exact child to report a normal
+exit with status zero. An unrelated child, failed wait, stopped child or
+nonzero exit cannot produce the completion marker. The host observer test
+does not replace this runtime evidence.
+
+A successful completion phase is still not an interactive login or an
+installable system. The subsequent milestones are INIT reading
+`/etc/ttys`, starting real getty, and interactive console login.

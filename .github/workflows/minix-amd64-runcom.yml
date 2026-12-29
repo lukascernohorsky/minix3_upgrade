@@ -39,4 +39,11 @@ jobs:
           case "$PAYLOAD" in 56|120) ;; *) exit 2;; esac
           printf 'Qualifying commit %s, AMD64 payload %s\n' "$(git rev-parse HEAD)" "$PAYLOAD"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cc -std=c17 -Wall -Wextra -Werror releasetools/test_amd64_runcom_wait.c -o "$RUNNER_TEMP/runcom-wait"
+          "$RUNNER_TEMP/runcom-wait"
+          case "$GITHUB_REF_NAME" in
+            tests/amd64-runcom-completion-*) export AMD64_RUNCOM_PHASE=completion;;
+            *) export AMD64_RUNCOM_PHASE=files;;
+          esac
+          printf 'AMD64 runcom phase %s\n' "$AMD64_RUNCOM_PHASE"
           sh build.sh -m amd64 -a x86_64 -O "$RUNNER_TEMP/amd64-runcom-$PAYLOAD" -V MINIX_IPC_PAYLOAD="$PAYLOAD" amd64-runcom
