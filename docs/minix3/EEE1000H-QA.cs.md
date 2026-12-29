@@ -270,3 +270,22 @@ Pro hostitelské a ELF32 kontroly spusť
 nespouští polling a neposílá nativní vstupní události. Fyzické USB psaní,
 modifikátory, myš a opakované připojení zůstávají NOT RUN. Viz
 [poznámky ovladače USB2](../../minix/drivers/usb/usb2hcd/README.md).
+
+### Předpoklad virtuálního úložiště VirtIO block (offline)
+
+Pro samostatnou cestu virtuálního úložiště spusť
+`sh releasetools/test_virtio_blk_transfer.sh` (volitelně s
+`VIRTIO_BLK_UBSAN=1`). Skutečné vstupní funkce ovladače virtio-blk
+pro přenos a flush pracují s izolovaným diskem v paměti: zápis a čtení
+dvou sektorů, zkrácení čtení na hranici oddílu, přesný přístup k poslednímu
+sektoru, EOF/prázdný požadavek a samostatný flush cache. Test nahrazuje
+mapování a dokončení fronty; produkční ovladač i samostatný test se
+sestaví jako ELF32 v režimu UP a SMP. Na Linuxu schopném spustit ELF32
+lze nastavit `VIRTIO_BLK_RUN_ELF32=1` (případně
+`VIRTIO_BLK_RUNNER=qemu-i386`) a spustit skutečný 32bitový test s cílovými
+hlavičkami.
+
+Nejde o zařízení QEMU, boot MINIXu, fyzický test SATA SSD ani důkaz
+trvalého zápisu cache. Pozdější test virtuálního disku musí spustit
+MINIX, provést běžný zápis a čtení souboru, sync a ověřit stejný soubor
+po restartu z nainstalovaného virtuálního disku.

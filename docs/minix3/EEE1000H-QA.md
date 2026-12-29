@@ -278,3 +278,22 @@ Run `USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh` and
 The profile sends no requests, starts no polling, and delivers no native
 input events. Physical USB typing, modifiers, mouse and replug remain
 NOT RUN. See the [USB2 driver notes](../../minix/drivers/usb/usb2hcd/README.md).
+
+### VirtIO block virtual storage prerequisite (offline)
+
+For the separate virtual-machine storage path, run
+`sh releasetools/test_virtio_blk_transfer.sh` (optionally with
+`VIRTIO_BLK_UBSAN=1`). The actual virtio-blk driver transfer and flush
+entry points are exercised against a private in-memory disk: two-sector
+write/read, a read clipped at a partition boundary, exact final-sector
+access, EOF/empty request and standalone cache flush. The fixture
+substitutes mapping and queue completion; the production driver and
+freestanding fixture also compile/link as ELF32 in UP and SMP modes.
+On a Linux host capable of executing ELF32, set
+`VIRTIO_BLK_RUN_ELF32=1` (and optionally `VIRTIO_BLK_RUNNER=qemu-i386`)
+to run the genuine 32-bit fixture with target headers.
+
+This is not a QEMU device, a MINIX boot, a real SATA SSD test, or evidence
+of persistent cache flush. Later virtual disk qualification must boot
+MINIX, perform a normal file write/read, sync, and verify the same file
+after restarting from the installed virtual disk.

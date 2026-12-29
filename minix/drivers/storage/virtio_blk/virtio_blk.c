@@ -252,7 +252,7 @@ virtio_blk_transfer(devminor_t minor, int write, u64_t position,
 	struct device *dv;
 	u64_t sector;
 	u64_t end_part;
-	int r, pcnt = sizeof(phys) / sizeof(phys[0]);
+	int r, pcnt = NR_IOREQS;
 
 	iovec_s_t *iv = (iovec_s_t *)iovec;
 	int access = write ? VUA_READ : VUA_WRITE;
@@ -291,11 +291,11 @@ virtio_blk_transfer(devminor_t minor, int write, u64_t position,
 	if (r != OK)
 		return r;
 
-	if (position >= end_part)
+	if (size == 0 || position >= end_part)
 		return 0;
 
 	/* Truncate if the partition is smaller than that */
-	if (position + size > end_part - 1) {
+	if (size > end_part - position) {
 		size = end_part - position;
 
 		/* Fix up later */
@@ -496,9 +496,7 @@ virtio_blk_flush(void)
 	memset(&hdrs_vir[tid], 0, sizeof(hdrs_vir[0]));
 	hdrs_vir[tid].type = VIRTIO_BLK_T_FLUSH;
 
-	/* Let this be a barrier if the host supports it */
-	if (virtio_guest_supports(blk_dev, VIRTIO_BLK_F_BARRIER))
-		hdrs_vir[tid].type |= VIRTIO_BLK_T_BARRIER;
+	/* FLUSH is a standalone command, including on legacy devices. */
 
 	/* Header and status for the queue */
 	phys[0].vp_addr = hdrs_phys + tid * sizeof(hdrs_vir[0]);
