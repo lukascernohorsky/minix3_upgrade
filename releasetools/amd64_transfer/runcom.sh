@@ -60,6 +60,7 @@ sh releasetools/test_rc_boot_params.sh
 sh releasetools/test_rc_boot_lifecycle.sh
 sh releasetools/test_rs_exec_image_read.sh
 sh releasetools/test_rs_request_bounds.sh
+sh releasetools/test_priv_update_validation.sh
 sh releasetools/test_amd64_pm_boot_param.sh "$sdk"
 cc -std=c17 -Wall -Wextra -Werror -Ireleasetools \
     releasetools/test_amd64_runcom_diag.c -o "$work/runcom-diag-test"

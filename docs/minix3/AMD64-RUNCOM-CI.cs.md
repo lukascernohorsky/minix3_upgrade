@@ -419,3 +419,22 @@ model ověřuje 42 případů běžných parametrů a pořadí ověření
 oprávnění, validace a zastavení plánovače. Skutečné objekty požadavků
 RS jsou sestavené pro ELF32 i ELF64 (IPC56 a IPC120). Nejde zatím
 o kvalifikaci aktualizace běžící služby v jádře.
+
+### Atomická validace oprávnění v jádře
+
+Společná implementace jádra nyní ověřuje všechny aktivní počty
+položek přístupových tabulek dříve, než se mění existující struktura
+oprávnění. Při vzniku nové služby ověří stejné meze ještě před
+alokací struktury. Stávající rozhodování o přijetí volání a oprávnění
+volajícího se nemění. Hostitelský test přesného validátoru a aktualizace
+používá inertní struktury: šest odmítnutých konfigurací ponechá celý
+původní modelový cíl nezměněný; platná běžná aktualizace a omezení
+počtu položek projdou. Kontroluje se i validace před alokací nové
+struktury. Skutečné objekty jádra jsou sestavené pro ELF32 i ELF64
+(IPC56 a IPC120).
+
+Odmítnutí v CI #20 nastalo v bootstrapovém přijetí volání AMD64,
+ještě před vykonáním společné aktualizace. Tato podmínka atomického
+zpracování sama plnou aktualizaci běžící služby nezprovozní. Nativní
+správa služeb musí zachovat oprávnění jádra a dokončit skutečný
+životní cyklus; odmítnuté volání se nepovažuje za úspěšný boot.

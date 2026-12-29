@@ -18,6 +18,7 @@
 
 #define PRIV_DEBUG 0
 
+static int validate_priv_update(const struct priv *priv);
 static int update_priv(struct proc *rp, struct priv *priv);
 
 /*===========================================================================*
@@ -96,6 +97,10 @@ int do_privctl(struct proc * caller, message * m_ptr)
 			m_ptr->m_lsys_krn_sys_privctl.arg_ptr, KERNEL,
 			(vir_bytes) &priv, sizeof(priv))) != OK)
 			return r;
+
+        /* Reject an invalid configuration before allocating a slot. */
+        if ((r = validate_priv_update(&priv)) != OK)
+            return r;
 
 		/* See if the caller wants to assign a static privilege id. */
 		if(!(priv.s_flags & DYN_PRIV_ID)) {
@@ -277,11 +282,36 @@ int do_privctl(struct proc * caller, message * m_ptr)
 /*===========================================================================*
  *				update_priv				     *
  *===========================================================================*/
+/* Keep validation independent of the target: a refused request must not
+ * allocate or partially modify a privilege structure. */
+static int validate_priv_update(const struct priv *priv)
+{
+  /* Validate every count before touching the live privilege structure.
+   * In particular, a failed running-service update must leave both
+   * the old flags and all of the old access tables intact. */
+  if ((priv->s_flags & CHECK_IRQ) &&
+      (priv->s_nr_irq < 0 || priv->s_nr_irq > NR_IRQ))
+      return EINVAL;
+  if ((priv->s_flags & CHECK_IO_PORT) &&
+      (priv->s_nr_io_range < 0 || priv->s_nr_io_range > NR_IO_RANGE))
+      return EINVAL;
+  if ((priv->s_flags & CHECK_MEM) &&
+      (priv->s_nr_mem_range < 0 || priv->s_nr_mem_range > NR_MEM_RANGE))
+      return EINVAL;
+
+  return OK;
+}
+
 static int update_priv(struct proc *rp, struct priv *priv)
 {
 /* Update the privilege structure of a given process. */
 
   int i;
+
+  int r;
+
+  if ((r = validate_priv_update(priv)) != OK)
+      return r;
 
   /* Copy flags and signal managers. */
   priv(rp)->s_flags = priv->s_flags;
@@ -291,8 +321,6 @@ static int update_priv(struct proc *rp, struct priv *priv)
 
   /* Copy IRQs. */
   if(priv->s_flags & CHECK_IRQ) {
-  	if (priv->s_nr_irq < 0 || priv->s_nr_irq > NR_IRQ)
-  		return EINVAL;
   	priv(rp)->s_nr_irq= priv->s_nr_irq;
   	for (i= 0; i<priv->s_nr_irq; i++)
   	{
@@ -306,8 +334,6 @@ static int update_priv(struct proc *rp, struct priv *priv)
 
   /* Copy I/O ranges. */
   if(priv->s_flags & CHECK_IO_PORT) {
-  	if (priv->s_nr_io_range < 0 || priv->s_nr_io_range > NR_IO_RANGE)
-  		return EINVAL;
   	priv(rp)->s_nr_io_range= priv->s_nr_io_range;
   	for (i= 0; i<priv->s_nr_io_range; i++)
   	{
@@ -323,8 +349,6 @@ static int update_priv(struct proc *rp, struct priv *priv)
 
   /* Copy memory ranges. */
   if(priv->s_flags & CHECK_MEM) {
-  	if (priv->s_nr_mem_range < 0 || priv->s_nr_mem_range > NR_MEM_RANGE)
-  		return EINVAL;
   	priv(rp)->s_nr_mem_range= priv->s_nr_mem_range;
   	for (i= 0; i<priv->s_nr_mem_range; i++)
   	{

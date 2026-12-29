@@ -434,3 +434,22 @@ checks 42 ordinary parameter cases and the source ordering of the
 authorization, validation and scheduler operations. Actual RS request
 objects compile for ELF32 and ELF64 (IPC56 and IPC120). This does
 not yet qualify the kernel-side running-service update.
+
+### Atomic kernel privilege validation
+
+The common kernel handler now validates all active access-table counts
+before an existing privilege structure can change. A fresh service
+request validates the same bounds before a privilege slot is allocated.
+The ordinary dispatch and caller authorization remain unchanged. The
+host test models the exact validator and updater with inert structures:
+six refused configurations leave the entire original synthetic target
+unchanged; a valid ordinary update and a reduction in entries succeed.
+It also checks validation precedes fresh-service allocation. Actual
+kernel objects compile for ELF32 and ELF64 (IPC56 and IPC120).
+
+The CI #20 rejection occurred in the AMD64 bootstrap admission path,
+before the common update could execute. This atomicity prerequisite
+does not by itself support the full running-service operation. Native
+runtime service management must retain the existing kernel authorization
+and complete the real service lifecycle; no rejection is treated as
+successful boot.
