@@ -5,7 +5,7 @@ import os
 import sys
 
 LANES = {
-    "boot": ["boot"], "mbr": ["mbr-reinstall"],
+    "boot": ["boot", "uefi-primary-install", "uefi-primary-followup"], "mbr": ["mbr-reinstall"],
     "gpt_r": ["gpt-reinstall-r"], "gpt_f": ["gpt-reinstall-f"],
     "usb": ["usb-install", "sata-runtime", "usb-display", "sata-display"],
     "extended": ["extended-runtime"], "bios_usb": ["bios-usb-install"],

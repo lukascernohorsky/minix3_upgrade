@@ -36,6 +36,30 @@ class Acceptance(unittest.TestCase):
                 self.jobs["usb-install"]["result"] = result
                 self.assertTrue(evaluate(self.jobs, "true")[1])
 
+    def test_every_boot_job_is_required_in_full_and_targeted_boot(self):
+        names = {"boot", "uefi-primary-install", "uefi-primary-followup"}
+        self.assertEqual(set(LANES["boot"]), names)
+        for full in ("true", "false"):
+            for name in sorted(names):
+                for result in ("skipped", "cancelled", "failure", "missing"):
+                    with self.subTest(full=full, name=name, result=result):
+                        jobs = copy.deepcopy(self.jobs)
+                        if full == "false":
+                            jobs["build"]["outputs"].update(dict.fromkeys(LANES, "false"))
+                            jobs["build"]["outputs"]["boot"] = "true"
+                            jobs["build"]["outputs"]["publish"] = "false"
+                            for key, lane in LANES.items():
+                                if key != "boot":
+                                    for other in lane:
+                                        jobs[other]["result"] = "skipped"
+                        self.assertFalse(evaluate(jobs, full)[1])
+                        if result == "missing":
+                            del jobs[name]
+                        else:
+                            jobs[name]["result"] = result
+                        self.assertIn("Required job did not succeed: " + name,
+                                      evaluate(jobs, full)[1])
+
     def test_targeted_usb(self):
         self.plan.update(dict.fromkeys(LANES, "false"))
         self.plan["usb"] = "true"
