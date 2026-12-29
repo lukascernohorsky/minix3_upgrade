@@ -458,3 +458,21 @@ handleru a ověřuje výslednou efektivní konfiguraci; nejde o
 bezpodmínečné hlášení úspěchu. Toto je omezená etapa portu správy
 služeb, nikoli obecná správa oprávnění za běhu či úplné vytváření
 dynamických služeb.
+
+### Důvody odmítnutí RS pouze v kvalifikačním běhu
+
+CI #21 na 5c401590 potvrdilo sestavení obou nativních jader a
+samostatnou kontrolu omezení oprávnění. Oba profily QEMU se stále
+zastavily při běžné aktualizaci RS s EPERM před kontrolním bodem
+dokončení. Chyba nepovinného informačního serveru zmizela; hodiny
+nadále používají původní náhradní datum.
+
+Kvalifikační dispatcher nyní uvádí pevnou kategorii důvodu odmítnutí
+aktualizace RS, například kontext a snímek požadavku, cíl a vstup,
+kategorii politiky nebo odmítnutí společným handlerem. Kategorie
+nezveřejňují data cíle, ukazatele, masky ani přístupové tabulky.
+Kontrola politiky má stejné rozhodování a všechny odmítnuté operace
+vracejí stejnou chybu. Produkční jádro nepřidává nový testovací
+pozorovatel. Třináct hostitelských případů nově ověřuje i osm
+klasifikovaných odmítnutí. Diagnostika je určena výhradně k určení
+chybějící podmínky produkčního životního cyklu v izolovaném QEMU.

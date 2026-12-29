@@ -472,3 +472,21 @@ real common update and verifies the effective installed policy; it is
 not an unconditional success marker. This is a conservative stage of
 the native service management port, not general runtime privilege
 management or complete dynamic service creation.
+
+### Qualification-only RS refusal reasons
+
+CI #21 on 5c401590 verified both native kernel links and the pure
+restriction predicate. Both QEMU profiles still stopped at the ordinary
+RS edit with EPERM before the completion checkpoint. The optional
+information-server error is absent; clock startup still used the
+established fallback.
+
+The qualification dispatcher now reports a fixed reason category for an
+RS edit rejection, including transaction/snapshot, target/input,
+policy category, or refusal by the common handler. The categories expose
+no target data, pointers, permission masks or access tables. The policy
+predicate returns the same acceptance decision, and all refused
+operations keep the same error. Production kernel linkage contains no
+new test observer. The 13 host cases additionally check eight classified
+refusals. These diagnostics are intended only to determine the missing
+production-lifecycle prerequisite in the isolated QEMU run.

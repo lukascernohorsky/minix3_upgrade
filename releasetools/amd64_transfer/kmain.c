@@ -1326,6 +1326,15 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
 #define RS_IMAGE_READY 16U
 #define RS_METADATA_READY 31U
 void
+amd64_test_rs_edit_stage(const char *reason)
+{
+    /* Fixed categories from the qualification dispatcher, not user data. */
+    direct_print("NATIVE: RS EDIT CHECK: ");
+    direct_print(reason);
+    direct_print("\n");
+}
+
+void
 amd64_test_real_rs_result(struct proc *p, const message *request,
     const message *reply, int data_verified)
 {

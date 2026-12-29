@@ -1232,12 +1232,28 @@ boot_rs_ipc_restricts(const struct proc *target, const struct priv *next)
     return 1;
 }
 
+/* Qualification-only reason categories. Never print endpoints, pointers,
+ * privilege masks or tables, and never change the returned error. */
+static int
+boot_rs_edit_refused(const char *reason)
+{
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+    extern void amd64_test_rs_edit_stage(const char *);
+    amd64_test_rs_edit_stage(reason);
+#else
+    (void)reason;
+#endif
+    return EPERM;
+}
+
 static int
 boot_rs_restrict_update(struct proc *rs, struct proc *target, vir_bytes address)
 {
     static struct priv candidate;
-    if (!boot_rs_edit_active(rs) || !boot_rs_start.priv_read)
-        return EPERM;
+    if (!boot_rs_edit_active(rs))
+        return boot_rs_edit_refused("edit request context not established");
+    if (!boot_rs_start.priv_read)
+        return boot_rs_edit_refused("current privilege snapshot missing");
     /* Consume the successful privilege read even on a refused update.
      * Retrying a different edit requires a new ordinary read. */
     boot_rs_start.priv_read=0;
@@ -1245,16 +1261,37 @@ boot_rs_restrict_update(struct proc *rs, struct proc *target, vir_bytes address)
         priv(target)->s_id!=boot_rs_start.priv_id ||
         priv(target)->s_id!=static_priv_id(target->p_nr) ||
         priv(target)->s_proc_nr!=target->p_nr ||
-        !(priv(target)->s_flags&SYS_PROC) || RTS_ISSET(target,RTS_NO_PRIV) ||
-        !address || copy_vm(rs,address,&candidate,sizeof(candidate),0)!=OK)
-        return EPERM;
+        !(priv(target)->s_flags&SYS_PROC) || RTS_ISSET(target,RTS_NO_PRIV))
+        return boot_rs_edit_refused("existing service identity not verified");
+    if (!address || copy_vm(rs,address,&candidate,sizeof(candidate),0)!=OK)
+        return boot_rs_edit_refused("checked input unavailable");
     /* The transaction cannot increase existing access. */
-    if (!amd64_rs_policy_restricts(priv(target),&candidate) ||
-        !boot_rs_ipc_restricts(target,&candidate))
-        return EPERM;
+    enum amd64_rs_policy_issue issue=amd64_rs_policy_issue(priv(target),&candidate);
+    if (issue!=AMD64_RS_POLICY_OK) {
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+        switch (issue) {
+        case AMD64_RS_POLICY_IDENTITY: return boot_rs_edit_refused("policy: identity");
+        case AMD64_RS_POLICY_FLAGS: return boot_rs_edit_refused("policy: service flags");
+        case AMD64_RS_POLICY_SIGNAL: return boot_rs_edit_refused("policy: initialization or signal configuration");
+        case AMD64_RS_POLICY_TRAPS: return boot_rs_edit_refused("policy: trap mask");
+        case AMD64_RS_POLICY_CALLS: return boot_rs_edit_refused("policy: kernel call mask");
+        case AMD64_RS_POLICY_IRQ: return boot_rs_edit_refused("policy: IRQ set");
+        case AMD64_RS_POLICY_IO: return boot_rs_edit_refused("policy: I/O set");
+        case AMD64_RS_POLICY_MEM: return boot_rs_edit_refused("policy: memory set");
+        default: break;
+        }
+#endif
+        return boot_rs_edit_refused("requested effective policy not within current policy");
+    }
+    if (!boot_rs_ipc_restricts(target,&candidate))
+        return boot_rs_edit_refused("IPC policy not within current policy");
     boot_rs_update_snapshot=candidate;
     boot_rs_update_pending=1;
     boot_rs_priv_input=address;
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+    extern void amd64_test_rs_edit_stage(const char *);
+    amd64_test_rs_edit_stage("input accepted for common handler");
+#endif
     return OK;
 }
 
@@ -2253,6 +2290,12 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                 const message *, int);
             if (copy_msg_from_user((message *)f->di,&reply)!=OK)
                 panic("real RS reply copy");
+            if (request.m_type==SYS_PRIVCTL &&
+                request.m_lsys_krn_sys_privctl.request==SYS_PRIV_UPDATE_SYS &&
+                admission==OK && reply.m_type!=OK) {
+                extern void amd64_test_rs_edit_stage(const char *);
+                amd64_test_rs_edit_stage("common handler returned failure");
+            }
             if (request.m_type==SYS_PRIVCTL &&
                 request.m_lsys_krn_sys_privctl.request==SYS_PRIV_UPDATE_SYS &&
                 reply.m_type==OK) {

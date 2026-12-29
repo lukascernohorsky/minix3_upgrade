@@ -50,20 +50,28 @@ int main(void)
     assert(!amd64_rs_policy_restricts(&next,&old));
     next=old; next.s_id=5;
     assert(!amd64_rs_policy_restricts(&old,&next));
+    assert(amd64_rs_policy_issue(&old,&next)==AMD64_RS_POLICY_IDENTITY);
     next=old; next.s_proc_nr=5;
     assert(!amd64_rs_policy_restricts(&old,&next));
+    assert(amd64_rs_policy_issue(&old,&next)==AMD64_RS_POLICY_IDENTITY);
     next=old; next.s_sig_mgr=5;
     assert(!amd64_rs_policy_restricts(&old,&next));
+    assert(amd64_rs_policy_issue(&old,&next)==AMD64_RS_POLICY_SIGNAL);
     next=old; next.s_init_flags=2;
     assert(!amd64_rs_policy_restricts(&old,&next));
+    assert(amd64_rs_policy_issue(&old,&next)==AMD64_RS_POLICY_SIGNAL);
     next=old; next.s_flags &= ~CHECK_IRQ;
     assert(!amd64_rs_policy_restricts(&old,&next));
+    assert(amd64_rs_policy_issue(&old,&next)==AMD64_RS_POLICY_FLAGS);
     next=old; next.s_flags |= 2;
     assert(!amd64_rs_policy_restricts(&old,&next));
+    assert(amd64_rs_policy_issue(&old,&next)==AMD64_RS_POLICY_FLAGS);
     next=old; next.s_nr_io_range=NR_IO_RANGE+1;
     assert(!amd64_rs_policy_restricts(&old,&next));
+    assert(amd64_rs_policy_issue(&old,&next)==AMD64_RS_POLICY_IO);
     next=old; next.s_nr_mem_range=-1;
     assert(!amd64_rs_policy_restricts(&old,&next));
+    assert(amd64_rs_policy_issue(&old,&next)==AMD64_RS_POLICY_MEM);
     old.s_flags=1; next=old;
     next.s_flags |= CHECK_IRQ|CHECK_IO_PORT|CHECK_MEM;
     next.s_nr_irq=next.s_nr_io_range=next.s_nr_mem_range=0;
@@ -71,7 +79,7 @@ int main(void)
     next=old; next.s_flags |= CHECK_IRQ;
     next.s_nr_irq=1;
     assert(!amd64_rs_policy_restricts(&old,&next));
-    puts("PASS: native RS ordinary policy predicate retains or restricts only (13 cases)");
+    puts("PASS: native RS ordinary policy predicate retains or restricts only (13 cases; eight classified refusal cases)");
     return 0;
 }
 C
