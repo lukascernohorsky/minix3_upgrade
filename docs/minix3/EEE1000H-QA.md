@@ -3,12 +3,16 @@
 **English** | [Čeština](EEE1000H-QA.cs.md)
 
 Status: **NOT RUN on physical hardware**. Reference is the stable i386
-[CI #117](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036)
-(19/19), commit `d09b02788905222dfb03b734664ea35222aa2b03`.
-Use the [BIOS USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/51951710036/artifacts/17916701133),
+[CI #123](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52111467747)
+(19/19), commit `3375d2bb66db34dcae26431893939b9b385214eb`.
+Use the [BIOS USB artifact](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52111467747/artifacts/17978279830),
 not the x64 UEFI image. It passed the emulated Atom N270/2 GiB profile;
 this does not qualify actual hardware. Download before its GitHub expiry
-or use a newer verified stable artifact.
+or use a newer verified stable artifact. The BIOS USB ZIP has SHA-256
+`b3a513cbcdc7a2d7ff4d128e6a8f5f93dc0a178ad32a212118dd02f4c3c9c41a`
+(GitHub archive digest, not the raw disk digest) and expires 2027-03-27.
+For another run, replace the CI number, commit, artifact identity, checksums
+and marker label throughout the operator record. Do not mix runs.
 
 ## A. Boot only (no installation)
 
@@ -47,6 +51,13 @@ dedicated empty SSD may be erased. No existing data or other attached
 disks. Inspect the installer disk list and actual capacity; do not assume
 a fixed device number. Stop if anything is ambiguous.
 
+The development `at_wini` ATA/IDE compatibility driver now keeps full
+48-bit LBA addresses and explicitly accepts fixed 512-byte logical sectors
+(including 512e); native 4Kn media are rejected rather than accessed with
+wrong sector geometry. These offline tests do not establish AHCI, physical
+SSD, partition-table, filesystem or installation support above 2 TiB.
+Use the actual controller mode and capacity checks for hardware acceptance.
+
 Boot the verified BIOS USB and run the native `setup` menu; do not use
 UEFI-only options `-E`, `-G`, `-U`. Follow the
 [installation guide](INSTALL.md). Record the selected disk/partition and
@@ -60,10 +71,10 @@ SSD, not the USB or RAM-root. Only on the newly installed dedicated disk,
 create a new unique QA directory (stop if it already exists):
 
 ```sh
-mkdir /home/minix-qa-117 &&
-printf '%s\n' 'MINIX Eee QA #117' > /home/minix-qa-117/marker &&
-cat /home/minix-qa-117/marker &&
-cksum /home/minix-qa-117/marker &&
+mkdir /home/minix-qa-123 &&
+printf '%s\n' 'MINIX Eee QA #123' > /home/minix-qa-123/marker &&
+cat /home/minix-qa-123/marker &&
+cksum /home/minix-qa-123/marker &&
 sync
 ```
 
@@ -205,3 +216,38 @@ All six previous checkers accepted the injected failure in local negative
 controls. All six corrected real reports and nine failure injections
 passed in each configuration (30 local cases). This does not read hardware
 or establish physical Eee PC compatibility.
+
+### Separate runtime USB/HID observations (optional)
+
+A BIOS USB loader or working built-in PS/2 keyboard does not prove a
+native USB/HID service. After reaching the normal MINIX login, and only
+during a separately approved device test, use an ordinary wired USB
+keyboard and mouse, leaving the built-in keyboard available. Record
+independent results for:
+
+| Observation | Result | Evidence |
+| --- | --- | --- |
+| External keyboard typing letters, digits and Backspace (no command execution) | NOT RUN | |
+| External keyboard Shift and Caps Lock behavior | NOT RUN | |
+| Mouse motion and buttons, where a native mouse interface is available | NOT RUN | |
+| Same keyboard works after an ordinary unplug/replug | NOT RUN | |
+| Built-in keyboard still responds | NOT RUN | |
+
+A keyboard responding only inside BIOS is not a runtime pass. If any
+runtime interface is absent or unqualified, record NOT RUN or FAIL as
+appropriate; do not activate experimental services simply to obtain a
+green result. These device observations do not change the seven-stage
+installation record. USB storage hotplug is not part of this test.
+
+The separate operator record uses the order root login, USB typing,
+modifiers, mouse, replug, built-in keyboard:
+
+```sh
+sh releasetools/eee1000h-offline-qa.sh record-hid NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN NOT_RUN
+```
+
+Replace only observations actually made with PASS or FAIL. Exit status:
+0 = all recorded stages passed, 1 = recorded failure, 2 = invalid or
+inconsistent evidence, 3 = incomplete. PASS for modifiers or replug
+requires working USB keyboard typing. This is only an evidence record,
+not a hardware test or installation acceptance.
