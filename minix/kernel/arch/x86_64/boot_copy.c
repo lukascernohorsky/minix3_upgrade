@@ -15,6 +15,7 @@
 #include <minix/callnr.h>
 #include <minix/vfsif.h>
 #include <sys/signal.h>
+#include <sys/stat.h>
 #include <sys/mman.h>
 #include <sys/sysctl.h>
 
@@ -243,6 +244,8 @@ static struct {
     vir_bytes start;
     size_t length;
     int op, tty_op;
+    vir_bytes path;
+    size_t path_len;
     cp_grant_id_t tty_grant;
 } boot_user_io[NR_PROCS];
 static struct {
@@ -251,7 +254,7 @@ static struct {
     size_t bytes;
 } boot_pipe_io;
 static struct {
-    int active;
+    int active, op;
     int awaiting_block, block_id, cache_op;
     endpoint_t driver, cache_vm;
     cp_grant_id_t id;
@@ -547,6 +550,50 @@ deliver_boot_message(struct proc *p)
             amd64_boot_copy_ready(user) && !(priv(user)->s_flags&SYS_PROC)) {
             const mess_lc_vfs_readwrite *req=&p->p_delivermsg.m_lc_vfs_readwrite;
             memset(&boot_user_io[user->p_nr],0,sizeof(boot_user_io[0]));
+            const message *m=&p->p_delivermsg;
+            vir_bytes path=0, result=0;
+            size_t len=0, capacity=0;
+            switch (m->m_type) {
+            case VFS_CREAT:
+                path=m->m_lc_vfs_creat.name;
+                len=m->m_lc_vfs_creat.len;
+                break;
+            case VFS_OPEN:
+                path=m->m_lc_vfs_path.name;
+                len=m->m_lc_vfs_path.len;
+                break;
+            case VFS_STAT: case VFS_LSTAT:
+                path=m->m_lc_vfs_stat.name;
+                len=m->m_lc_vfs_stat.len;
+                result=m->m_lc_vfs_stat.buf;
+                capacity=sizeof(struct stat);
+                break;
+            case VFS_FSTAT:
+                result=m->m_lc_vfs_fstat.buf;
+                capacity=sizeof(struct stat);
+                break;
+            case VFS_READLINK:
+                path=m->m_lc_vfs_readlink.name;
+                len=m->m_lc_vfs_readlink.namelen;
+                result=m->m_lc_vfs_readlink.buf;
+                capacity=m->m_lc_vfs_readlink.bufsize;
+                break;
+            }
+            if (RTS_ISSET(user,RTS_RECEIVING) && user->p_getfrom_e==p->p_endpoint &&
+                (len || capacity)) {
+                boot_user_io[user->p_nr].endpoint=user->p_endpoint;
+                boot_user_io[user->p_nr].op=m->m_type;
+                if (path && len && len<=PATH_MAX && path<kinfo.user_end &&
+                    len<=kinfo.user_end-path) {
+                    boot_user_io[user->p_nr].path=path;
+                    boot_user_io[user->p_nr].path_len=len;
+                }
+                if (result && capacity && result<kinfo.user_end &&
+                    capacity<=kinfo.user_end-result) {
+                    boot_user_io[user->p_nr].start=result;
+                    boot_user_io[user->p_nr].length=capacity;
+                }
+            }
             if ((p->p_delivermsg.m_type==VFS_READ ||
                 p->p_delivermsg.m_type==VFS_WRITE) && !req->cum_io &&
                 RTS_ISSET(user,RTS_RECEIVING) && user->p_getfrom_e==p->p_endpoint &&
@@ -643,8 +690,19 @@ deliver_boot_message(struct proc *p)
             TRNS_DEL_ID(m->m_type)==REQ_READ &&
             GRANT_VALID(m->m_vfs_fs_readwrite.grant)) {
             boot_mfs_read.active=1;
+            boot_mfs_read.op=REQ_READ;
             boot_mfs_read.id=m->m_vfs_fs_readwrite.grant;
             boot_mfs_read.length=m->m_vfs_fs_readwrite.nbytes;
+        } else if (m->m_source==VFS_PROC_NR && IS_VFS_FS_TRANSID(TRNS_GET_ID(m->m_type))) {
+            int op=TRNS_DEL_ID(m->m_type);
+            if (op==REQ_STAT || op==REQ_RDLINK) {
+                boot_mfs_read.id=op==REQ_STAT ? m->m_vfs_fs_stat.grant :
+                    m->m_vfs_fs_rdlink.grant;
+                boot_mfs_read.length=op==REQ_STAT ? sizeof(struct stat) :
+                    m->m_vfs_fs_rdlink.mem_size;
+                boot_mfs_read.op=op;
+                boot_mfs_read.active=GRANT_VALID(boot_mfs_read.id);
+            }
         }
     }
     if (p==proc_addr(VM_PROC_NR)) {
@@ -1102,7 +1160,12 @@ preflight_grant(struct proc *p, const message *m)
         vir_bytes start=entry.cp_u.cp_magic.cp_start;
         size_t len=entry.cp_u.cp_magic.cp_len;
         vir_bytes offset=m->m_lsys_kern_safecopy.offset;
-        if (boot_user_io[target->p_nr].op!=(write ? VFS_WRITE : VFS_READ) ||
+        int op=boot_user_io[target->p_nr].op;
+        if (p==proc_addr(MFS_PROC_NR) && boot_mfs_read.op!=REQ_READ) {
+            if (start!=base || (boot_mfs_read.op==REQ_STAT ?
+                (op!=VFS_STAT && op!=VFS_LSTAT && op!=VFS_FSTAT) :
+                (boot_mfs_read.op!=REQ_RDLINK || op!=VFS_READLINK))) return EPERM;
+        } else if (op!=(write ? VFS_WRITE : VFS_READ) ||
             (tty && (boot_user_io[target->p_nr].tty_op!=(write ? CDEV_WRITE : CDEV_READ) ||
                 boot_user_io[target->p_nr].tty_grant!=id || start!=base || len!=length)))
             return EPERM;
@@ -1248,6 +1311,24 @@ boot_vm_fork_copy_allowed(struct proc *caller, endpoint_t source, vir_bytes src,
         return EPERM;
     if (check_range(parent,src,n,0)!=OK || check_range(caller,dst,n,1)!=OK) return EFAULT;
     return amd64_boot_vm_self_owned_page(caller,dst);
+}
+
+/* VFS fetch_name uses sys_datacopy_try. The blocked caller supplies the
+ * entire pathname, including the terminator checked by fetch_name. */
+static int
+vfs_path_allowed(struct proc *vfs, endpoint_t source, vir_bytes src,
+    endpoint_t destination, vir_bytes dst, size_t n)
+{
+    struct proc *u=endpoint_lookup(source);
+    if (vfs!=proc_addr(VFS_PROC_NR) || vfs!=get_cpulocal_var(proc_ptr) ||
+        !u || u->p_nr<0 || u->p_nr>=NR_PROCS || !amd64_boot_copy_ready(u) ||
+        (priv(u)->s_flags&SYS_PROC) || !RTS_ISSET(u,RTS_RECEIVING) ||
+        u->p_getfrom_e!=vfs->p_endpoint ||
+        (destination!=SELF && destination!=vfs->p_endpoint) ||
+        boot_user_io[u->p_nr].endpoint!=source || !n || n>AMD64_BOOTSTRAP_PAGE_SIZE ||
+        src!=boot_user_io[u->p_nr].path || n!=boot_user_io[u->p_nr].path_len)
+        return EPERM;
+    return check_range(u,src,n,0)==OK && check_range(vfs,dst,n,1)==OK ? OK : EFAULT;
 }
 
 /* Copy only the original path/frame named by the actual PM_EXEC and
@@ -1415,6 +1496,10 @@ boot_service_request_allowed(struct proc *p, const message *m)
     case SYS_SAFECOPYFROM: case SYS_SAFECOPYTO:
         return preflight_grant(p,m);
     case SYS_VIRCOPY:
+        if (p==proc_addr(VFS_PROC_NR) && m->m_lsys_krn_sys_copy.flags==CP_FLAG_TRY)
+            return vfs_path_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
+                m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
+                m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if (p==proc_addr(PM_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
             m->m_lsys_krn_sys_copy.src_endpt==VFS_PROC_NR)
             return boot_exec_pm_args_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
@@ -1727,6 +1812,14 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
 {
     unsigned char page[AMD64_BOOTSTRAP_PAGE_SIZE];
     if (!vmcheck) {
+        struct proc *vfs=proc_addr(VFS_PROC_NR);
+        if (!caller && !grant_owner && src && dst && get_cpulocal_var(proc_ptr)==vfs) {
+            int r=vfs_path_allowed(vfs,src->proc_nr_e,src->offset,
+                dst->proc_nr_e,dst->offset,n);
+            if (r!=OK) return r;
+            r=copy_vm(endpoint_lookup(src->proc_nr_e),src->offset,page,n,0);
+            return r==OK ? copy_vm(vfs,dst->offset,page,n,1) : r;
+        }
         /* Only the ordinary CPF_TRY operation admitted above may use
          * the existing non-VM-check safecopy entry. */
         if (caller || !grant_io_target || !grant_io_try)

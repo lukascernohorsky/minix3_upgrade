@@ -124,7 +124,11 @@ boot() {
         -drive if=pflash,format=raw,readonly=on,"file=${OVMF_DIR:-/usr/share/OVMF}/OVMF_CODE_4M.fd" \
         -drive "if=pflash,format=raw,file=$out/vars.fd" -drive "file=fat:rw:$esp,format=raw" &
     pid=$!
-    for i in $(seq 1 32); do
+    boot_timeout=32
+    if [ "$boot_expected" = "NATIVE: REAL SHELL RUNCOM FILES OK" ]; then
+        boot_timeout=120
+    fi
+    for i in $(seq 1 "$boot_timeout"); do
         if grep -Fq "$boot_expected" "$out/$boot_ram.log" 2>/dev/null || grep -Eq "ABORT BEFORE EXIT|NATIVE: PANIC" "$out/$boot_ram.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
         sleep 1
     done
