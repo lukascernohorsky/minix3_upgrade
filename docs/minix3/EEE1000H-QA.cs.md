@@ -255,3 +255,18 @@ kód: 0 = všechny zaznamenané etapy prošly, 1 = selhání, 2 = chybný
 nebo rozporný záznam, 3 = neúplný. Úspěch modifikátorů či opětovného
 připojení vyžaduje funkční psaní USB klávesnicí. Jde pouze o evidenci,
 nikoli test hardwaru ani přijetí instalace.
+
+### Předpoklady přenosu USB2 boot HID (offline)
+
+Společné jádro USB2 boot HID nyní popisuje omezené přerušovací endpointy
+pro zjištěnou rychlost low/full/high, samostatný interval a kapacitu pro
+IN a volitelný OUT. Připravuje pouze popis bajtů požadavků pro volbu boot
+protokolu, klidový režim klávesnice a standardní LED report; změny tlačítek
+myši lze odvodit jen mezi úplnými reporty se známým výchozím stavem.
+Po výpadku stanoví následující úplný report pouze nový výchozí stav.
+Pro hostitelské a ELF32 kontroly spusť
+`USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh` a
+`sh releasetools/test_usb2_i386_compile.sh`. Profil neodesílá požadavky,
+nespouští polling a neposílá nativní vstupní události. Fyzické USB psaní,
+modifikátory, myš a opakované připojení zůstávají NOT RUN. Viz
+[poznámky ovladače USB2](../../minix/drivers/usb/usb2hcd/README.md).

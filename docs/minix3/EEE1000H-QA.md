@@ -264,3 +264,17 @@ Replace only observations actually made with PASS or FAIL. Exit status:
 inconsistent evidence, 3 = incomplete. PASS for modifiers or replug
 requires working USB keyboard typing. This is only an evidence record,
 not a hardware test or installation acceptance.
+
+### USB2 boot HID transport prerequisites (offline)
+
+The shared USB2 boot HID core now describes bounded interrupt endpoints
+at their observed low/full/high speed, preserving separate IN/optional
+OUT cadence and report capacity. It prepares CPU-only descriptions of
+boot protocol selection and standard keyboard idle/LED control reports;
+mouse button continuity is recorded only between complete reports with
+a known baseline. The first valid report after a gap is baseline-only.
+Run `USB2_UBSAN=1 sh releasetools/test_usb2hcd.sh` and
+`sh releasetools/test_usb2_i386_compile.sh` for the host and ELF32 checks.
+The profile sends no requests, starts no polling, and delivers no native
+input events. Physical USB typing, modifiers, mouse and replug remain
+NOT RUN. See the [USB2 driver notes](../../minix/drivers/usb/usb2hcd/README.md).
