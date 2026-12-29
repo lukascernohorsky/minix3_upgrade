@@ -506,3 +506,16 @@ All other request, identity, common authorization and decreasing-policy
 checks remain unchanged. The pure host fixture adds five cases to the
 13 existing ones, including the full-endpoint distinction. This is a
 candidate for the observed failure, not a confirmed guest result.
+
+### Native RS to VM call-mask transport
+
+The native VM configuration request carries the two current 32-bit mask
+words inline in a versioned 56-byte record. This avoids transferring a
+remote pointer or enabling an additional cross-process memory-copy path.
+Both native IPC envelopes use the same record; the i386 protocol is
+unchanged. The sender is explicitly RS, and existing VM ACL dispatch,
+endpoint validation and kernel privilege checks remain in force. A missing
+mask is distinct from a present zero mask. The host regression links the
+actual producer and receiver to an inert record-only transport and builds
+both architectures from the staged SDK. This is not a successful boot:
+QEMU still needs to demonstrate service configuration and startup.

@@ -26,6 +26,10 @@
 
 #include <minix/ipc_payload.h>
 #if MINIX_IPC_CONFIG_NATIVE_AMD64
+#include <minix/native_vm_rs_priv.h>
+_ASSERT_MSG_SIZE(mess_native_vm_rs_priv);
+#endif
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
 /* Native SYS_VMCTL requests and replies. The legacy generic m1/m2
  * layout cannot carry a full-width address or an integer requestor.
  * These records are valid in both native IPC envelope experiments. */
@@ -3172,6 +3176,7 @@ typedef struct noxfer_message {
 		mess_vmctl_request m_vmctl_request;
 		mess_vmctl_memreq m_vmctl_memreq;
 		mess_vmctl_physmap m_vmctl_physmap;
+		mess_native_vm_rs_priv m_native_vm_rs_priv;
 #endif
 		mess_3			m_m3;
 		mess_4			m_m4;

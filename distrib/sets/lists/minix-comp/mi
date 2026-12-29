@@ -1240,6 +1240,7 @@
 ./usr/include/minix/minlib.h                            minix-comp
 ./usr/include/minix/mmio.h                              minix-comp
 ./usr/include/minix/mthread.h                           minix-comp
+./usr/include/minix/native_vm_rs_priv.h                  minix-comp
 ./usr/include/minix/netdriver.h                         minix-comp
 ./usr/include/minix/netsock.h                           minix-comp      obsolete
 ./usr/include/minix/optset.h                            minix-comp

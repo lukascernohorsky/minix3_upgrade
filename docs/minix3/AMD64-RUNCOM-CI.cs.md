@@ -492,3 +492,15 @@ požadavku, identity, společných oprávnění a nerozšiřování politiky
 zůstávají nezměněny. Model přidává pět případů ke stávajícím třinácti,
 včetně rozlišení úplných endpointů. Jde o kandidáta opravy zjištěného
 selhání, ne o potvrzený výsledek běhu MINIXu.
+
+### Nativní předání masky volání z RS do VM
+
+Nativní konfigurační požadavek VM přenáší dvě současná 32bitová slova
+masky přímo ve verzovaném 56bajtovém záznamu. Nepředává vzdálený
+ukazatel a nepřidává další možnost kopírování paměti procesů. Obě
+nativní velikosti IPC používají stejný záznam; protokol i386 se nemění.
+Odesílatelem musí být RS a zůstávají stávající kontroly ACL, endpointu
+a oprávnění jádra. Chybějící maska se odlišuje od přítomné nulové masky.
+Hostitelský regresní test sestaví skutečný kód producenta i příjemce
+pro obě architektury a ověří přenos s neaktivním záznamovým modelem.
+Úspěšný boot ani konfigurace skutečných služeb zatím nejsou prokázány.

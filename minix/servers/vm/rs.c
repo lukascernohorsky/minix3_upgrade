@@ -34,10 +34,21 @@
 int do_rs_set_priv(message *m)
 {
 	int r, n, nr;
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	_Static_assert(sizeof(bitchunk_t)==sizeof(uint32_t), "VM mask word width");
+	_Static_assert(VM_CALL_MASK_SIZE==MINIX_NATIVE_VM_RS_MASK_WORDS, "VM mask wire size");
+	const mess_native_vm_rs_priv *wire = &m->m_native_vm_rs_priv;
+#endif
 	struct vmproc *vmp;
 	bitchunk_t call_mask[VM_CALL_MASK_SIZE], *call_mask_p;
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	if (m->m_source != RS_PROC_NR) return EPERM;
+	if (!minix_native_vm_rs_priv_valid(wire)) return EINVAL;
+	nr = wire->target;
+#else
 	nr = m->VM_RS_NR;
+#endif
 
 	if ((r = vm_isokendpt(nr, &n)) != OK) {
 		printf("do_rs_set_priv: bad endpoint %d\n", nr);
@@ -46,6 +57,15 @@ int do_rs_set_priv(message *m)
 
 	vmp = &vmproc[n];
 
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	if (wire->mask_present) {
+		memcpy(call_mask, wire->mask, sizeof(call_mask));
+		call_mask_p = call_mask;
+	} else {
+		call_mask_p = NULL;
+	}
+	acl_set(vmp, call_mask_p, wire->system_process);
+#else
 	if (m->VM_RS_BUF) {
 		r = sys_datacopy(m->m_source, (vir_bytes) m->VM_RS_BUF, SELF,
 			(vir_bytes) call_mask, sizeof(call_mask));
@@ -61,6 +81,7 @@ int do_rs_set_priv(message *m)
 	}
 
 	acl_set(vmp, call_mask_p, m->VM_RS_SYS);
+#endif
 
 	return OK;
 }
