@@ -816,3 +816,13 @@ procesních slotů, účetnictví a nepředání požadavku VFS při tomto
 odmítnutí RS. Nevytvářejí privilegovaný proces ani neaktivují zařízení
 a nerozšiřují oprávnění. Produkční omezení zůstává do kvalifikace
 úplného životního cyklu služby.
+
+### Vlastnictví slotu RS při neúspěšném startu služby
+
+Nově získaný slot služby nemá před úspěšným fork zveřejněný endpoint ani
+PID. RS při uvolnění odstraní existující záznam z evidence pouze tehdy,
+pokud jej vlastní právě tento slot, při zachování kontroly endpointu a
+rozsahu pole. Pořadí opožděné odpovědi a uvolnění obrazu programu se
+nemění. Sdílený regresní test ověřuje běžné získání, uvolnění i opětovné
+použití slotu. Kontroly přidělování služeb zůstávají zachovány;
+nepodporovaný nativní fork se tímto nemění na úspěšný.

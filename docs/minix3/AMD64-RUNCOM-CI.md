@@ -848,3 +848,14 @@ refusal leaves both process slots, accounting and VFS notifications
 unchanged. No successful privileged child, device activation or expanded
 authority is modeled by these tests. The production restriction remains
 until a complete service lifecycle can be independently qualified.
+
+### RS slot ownership at ordinary service creation failure
+
+A service slot acquired before a successful fork now starts with no
+published endpoint or PID. When releasing a slot, RS only clears the
+existing registry entry if that exact record owns it, with the established
+endpoint validation and array bounds. Late reply and executable-copy
+cleanup retain their original ordering. The shared regression exercises
+ordinary acquire/release and the reuse of an already released slot.
+This preserves the existing service admission controls and does not
+turn the unsupported native service fork into a successful operation.

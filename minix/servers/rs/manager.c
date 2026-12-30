@@ -2144,6 +2144,11 @@ struct rproc **rpp;
 	return ENOMEM;
   }
 
+  /* An acquired slot does not own an endpoint until creation succeeds. */
+  (*rpp)->r_pid = -1;
+  (*rpp)->r_pub->endpoint = NONE;
+  (*rpp)->r_pub->in_use = FALSE;
+
   return OK;
 }
 
@@ -2155,6 +2160,7 @@ struct rproc *rp;
 {
 /* Free a system service slot. */
   struct rprocpub *rpub;
+  int slot;
 
   rpub = rp->r_pub;
 
@@ -2170,7 +2176,12 @@ struct rproc *rp;
   rp->r_flags = 0;
   rp->r_pid = -1;
   rpub->in_use = FALSE;
-  rproc_ptr[_ENDPOINT_P(rpub->endpoint)] = NULL;
+  /* Unpublished or already detached slots have no registry entry to clear.
+   * In particular, failure before srv_fork must not alter another service. */
+  if (rpub->endpoint != NONE &&
+      rs_isokendpt(rpub->endpoint, &slot) == OK &&
+      slot >= 0 && slot < NR_PROCS && rproc_ptr[slot] == rp)
+      rproc_ptr[slot] = NULL;
 }
 
 
