@@ -243,7 +243,7 @@ qualification remains separate.
 
 This operation does **not** release the ordinary AMD64 `tools`, `build`,
 `release` or `target-check` gate. The production VM live-update path and
-full installation/reboot still require qualification. CI #40 passed both
+full installation/reboot still require qualification. CI #42 passed both
 isolated QEMU login/shell profiles, which is not an installation image.
 
 The strict host archive lane also checks native signed/unsigned scheduler
@@ -261,3 +261,13 @@ headers for ELF32, 667 for ELF64, and 18 relative links each. This still
 does not qualify a complete target release or all service drivers.
 Both aggregate archive lanes require the current 15 exported VM core
 functions; the component test compares their exact names and imports.
+
+[Toolchain CI #2](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52701412357)
+built the actual MINIX Clang and passed its ELF32 IPC header check.
+The ELF64 header then failed on the legacy compiler's strict
+missing-field-initializers diagnostic in the existing RS/VM wire encoder.
+All members now have explicit initializers; the wire layout and validation
+are unchanged. The local fixture also verifies zero reserved bytes after
+reuse of a dirty record, and unchanged output on rejected input. The
+actual in-tree compiler must pass the complete native gate before this
+qualification can be declared successful.

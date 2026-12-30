@@ -26,11 +26,15 @@ minix_native_vm_rs_priv_pack(mess_native_vm_rs_priv *wire, int32_t target,
 {
     if (!wire || system_process>1u || (system_process && !mask))
         return 0;
-    *wire=(mess_native_vm_rs_priv){0};
-    wire->version=MINIX_NATIVE_VM_RS_PRIV_VERSION;
-    wire->target=target;
-    wire->system_process=system_process;
-    wire->mask_present=mask!=0;
+    /* Initialize every member explicitly for the in-tree Clang 3.6. */
+    *wire=(mess_native_vm_rs_priv){
+        .version=MINIX_NATIVE_VM_RS_PRIV_VERSION,
+        .target=target,
+        .system_process=system_process,
+        .mask_present=mask!=0,
+        .mask={0},
+        .reserved={0}
+    };
     if (mask) {
         for (unsigned i=0;i<MINIX_NATIVE_VM_RS_MASK_WORDS;i++)
             wire->mask[i]=mask[i];

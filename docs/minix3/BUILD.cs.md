@@ -242,7 +242,7 @@ samostatná etapa.
 
 Operace **neodblokuje** běžné AMD64 `tools`, `build`, `release` ani
 `target-check`. Produkční live-update VM a úplná instalace s následným
-restartem vyžadují další ověření. CI #40 prošlo oběma izolovanými profily
+restartem vyžadují další ověření. CI #42 prošlo oběma izolovanými profily
 přihlášení a shellu v QEMU; to není instalační médium.
 
 Přísná hostitelská kontrola archivů ověřuje také nativní typy polí
@@ -260,3 +260,13 @@ hlaviček pro ELF32, 667 pro ELF64 a po 18 relativních odkazech. Stále
 nejde o ověření úplného vydání systému ani všech ovladačů.
 Obě souhrnné kontroly archivů vyžadují současných 15 exportovaných funkcí
 jádra VM; dílčí test porovnává přesný seznam jmen i importů.
+
+[CI nástrojového řetězce #2](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52701412357)
+sestavilo skutečný Clang pro MINIX a ověřilo jeho hlavičku IPC pro ELF32.
+Hlavička ELF64 následně neprošla přísnou kontrolou inicializace polí
+starého překladače v existujícím kodéru zprávy RS/VM.
+Všechna pole mají nyní explicitní inicializaci; rozložení zprávy ani
+validace se nemění. Místní test navíc ověřuje vynulování rezervovaných
+bajtů při opakovaném použití záznamu a nezměněný výstup při odmítnutí
+vstupu. Úplná nativní kontrola skutečným překladačem musí projít,
+než bude nástrojový řetězec kvalifikován.
