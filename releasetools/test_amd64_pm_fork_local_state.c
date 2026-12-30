@@ -6,9 +6,10 @@
 #include <minix/com.h>
 #include "mproc.h"
 #include <stdio.h>
+#include <string.h>
 
 #define PARENT_SLOT 20
-static int child_slot, vfs_calls, fork_calls;
+static int child_slot, vfs_calls, fork_calls, service_refusal, service_calls;
 static minix_timer_t other_timer;
 static struct mproc *parent;
 
@@ -27,12 +28,19 @@ void panic(const char *fmt, ...)
 void __assert13(const char *file, int line, const char *func, const char *expr)
 { (void)file; (void)line; (void)func; (void)expr; __builtin_trap(); }
 
+void reply(int proc_nr, int result)
+{ (void)proc_nr; (void)result; __builtin_trap(); }
 static void alarm_cb(int arg) { (void)arg; }
 
 int vm_fork(endpoint_t ep, int slot, endpoint_t *child_ep)
 {
     EXPECT(ep == parent->mp_endpoint && slot >= 0 && slot < NR_PROCS);
     EXPECT(!(mproc[slot].mp_flags & IN_USE));
+    if (service_refusal) {
+        EXPECT(ep == RS_PROC_NR);
+        ++service_calls;
+        return ENOTSUP;
+    }
     ++fork_calls;
     child_slot = slot;
     *child_ep = slot;
@@ -112,6 +120,28 @@ static void exercise(int active, int pending)
     EXPECT(child->mp_started == 73);
 }
 
+static void exercise_service_refusal(void)
+{
+    static struct mproc saved[NR_PROCS];
+    int usage = procs_in_use, vfs = vfs_calls;
+    parent = &mproc[RS_PROC_NR];
+    parent->mp_endpoint = RS_PROC_NR;
+    parent->mp_flags = IN_USE | PRIV_PROC;
+    parent->mp_pid = 2;
+    parent->mp_sigact = mpsigact[RS_PROC_NR];
+    who_p = RS_PROC_NR;
+    mp = parent;
+    memcpy(saved, mproc, sizeof(saved));
+    service_refusal = 1;
+    for (unsigned i = 0; i < 16; ++i) {
+        EXPECT(do_srv_fork() == ENOTSUP);
+        EXPECT(!memcmp(saved, mproc, sizeof(saved)));
+        EXPECT(procs_in_use == usage && vfs_calls == vfs);
+    }
+    service_refusal = 0;
+    EXPECT(service_calls == 16);
+    puts("PASS: actual PM RS service fork refuses before publishing child or notifying VFS (16 ordinary cases)");
+}
 int main(void)
 {
     int active, pending, iteration;
@@ -121,6 +151,7 @@ int main(void)
             for (pending = 0; pending <= 1; ++pending)
                 exercise(active, pending);
     EXPECT(fork_calls == 16 && vfs_calls == 16 && procs_in_use == 17);
+    exercise_service_refusal();
     puts("PASS: actual PM ordinary fork keeps pending signals, timer queue and accounting local (16 ordinary cases)");
     return 0;
 }

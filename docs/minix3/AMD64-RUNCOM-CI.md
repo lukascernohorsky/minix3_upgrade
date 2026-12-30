@@ -836,3 +836,15 @@ is dereferenced from these payloads, and no MMIO, interrupt or DMA access
 is authorized by this validation. The QEMU transfer test requires the
 actual resource-table layout marker; the RAM boot and storage release
 guard are unchanged. Host controls use ordinary owned arrays.
+
+### Dynamic RS service startup boundary
+
+Runcom CI 60 verifies the actual firmware resource-table layouts and
+interactive login in both IPC profiles, while the serial console still
+records the existing unsupported service fork (ENOTSUP). In particular,
+a successful login is not proof that new drivers can be started. The
+ordinary host VM/PM regressions now also verify that the existing RS
+refusal leaves both process slots, accounting and VFS notifications
+unchanged. No successful privileged child, device activation or expanded
+authority is modeled by these tests. The production restriction remains
+until a complete service lifecycle can be independently qualified.

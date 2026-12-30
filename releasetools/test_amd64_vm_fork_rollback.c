@@ -88,13 +88,14 @@ static void exercise(int which)
     struct vmproc saved, source;
     message m = {0};
     scenario = which;
-    parent = &vmproc[which == 2 ? INIT_PROC_NR : PARENT_SLOT];
+    parent = &vmproc[which >= 5 ? RS_PROC_NR : (which == 2 ? INIT_PROC_NR : PARENT_SLOT)];
     child = &vmproc[CHILD_SLOT];
     memset(parent, 0, sizeof(*parent));
     parent->vm_slot = (int)(parent - vmproc);
     parent->vm_endpoint = parent->vm_slot;
     parent->vm_flags = VMF_INUSE;
-    parent->vm_pt.state = (which == 2 || which == 4) ? PT64_VM_SEALED : PT64_VM_INACTIVE;
+    parent->vm_pt.state = (which == 2 || which == 4 || which == 5) ? PT64_VM_SEALED :
+        (which == 6 ? PT64_VM_KERNEL_OWNED : PT64_VM_INACTIVE);
     parent->vm_boot = which == 4 ? NULL : &boot;
     parent->vm_total = 8192;
     parent->vm_total_max = 16384;
@@ -106,7 +107,9 @@ static void exercise(int which)
     source = *parent;
     m.VMF_ENDPOINT = parent->vm_endpoint;
     m.VMF_SLOTNO = CHILD_SLOT;
-    EXPECT(do_fork(&m) == ENOMEM);
+    m.VMF_CHILD_ENDPOINT = NONE;
+    EXPECT(do_fork(&m) == (which >= 5 ? ENOTSUP : ENOMEM));
+    EXPECT(m.VMF_CHILD_ENDPOINT == NONE);
     EXPECT(!memcmp(child, &saved, sizeof(saved)));
     EXPECT(!memcmp(parent, &source, sizeof(source)));
 }
@@ -115,9 +118,9 @@ int main(void)
 {
     int i, j;
     for (i=0;i<8;i++)
-        for (j=0;j<5;j++)
+        for (j=0;j<7;j++)
             exercise(j);
     EXPECT(root_calls==16 && map_calls==8 && free_calls==8 && native_calls==16);
-    puts("PASS: actual VM fork restores unpublished slot after allocation failures (40 cases including a sealed user parent)");
+    puts("PASS: actual VM fork restores unpublished slot after allocation failures (56 cases including the existing RS refusal and sealed user parent)");
     return 0;
 }

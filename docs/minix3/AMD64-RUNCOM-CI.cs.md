@@ -805,3 +805,14 @@ pokud mají úplnou obálku. Kontrola nepřistupuje na adresy z obsahu tabulek
 a nepřiděluje MMIO, přerušení ani DMA. Test QEMU vyžaduje skutečný marker
 ověření formátu. Boot z RAM a ochrana vydání instalačního média se nemění.
 Hostitelské kontroly používají běžná vlastní pole.
+
+### Hranice dynamického startu služeb RS
+
+CI 60 ověřuje formáty tabulek firmwaru a interaktivní přihlášení v obou
+profilech IPC. Sériový log ale stále potvrzuje nepodporované vytvoření
+služby (ENOTSUP). Přihlášení tedy samo o sobě neověřuje spouštění
+nových ovladačů. Hostitelské regrese VM/PM nyní ověřují i zachování
+procesních slotů, účetnictví a nepředání požadavku VFS při tomto
+odmítnutí RS. Nevytvářejí privilegovaný proces ani neaktivují zařízení
+a nerozšiřují oprávnění. Produkční omezení zůstává do kvalifikace
+úplného životního cyklu služby.
