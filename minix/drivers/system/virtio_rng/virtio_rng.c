@@ -51,7 +51,7 @@ rng_submit(void)
 		return EBUSY;
 	r = virtio_rng_core_begin(&staging, VIRTIO_RNG_CHUNK_MAX, &ticket);
 	if (r != OK)
-		return r;
+		return EIO;
 
 	memset(dma_buf, 0, VIRTIO_RNG_CHUNK_MAX);
 	buf.vp_addr = dma_phys | 1; /* device-writable; aligned allocation */
@@ -109,7 +109,7 @@ rng_complete(void)
 	r = virtio_rng_core_complete(&staging, ticket, dma_buf, len);
 	explicit_memset(dma_buf, 0, VIRTIO_RNG_CHUNK_MAX);
 	if (r != OK)
-		return r;
+		return EIO;
 	if (len == 0)
 		return OK;
 	r = virtio_rng_core_take(&staging, bytes, sizeof(bytes), &copied);

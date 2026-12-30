@@ -107,7 +107,7 @@ The guest probe starts/stops the service twice, reads 32 bytes from
 in serial output for both instances. The RNG service is not activated
 automatically; bhyve qualification is also pending.
 
-## VirtIO console preparation (not enabled)
+## VirtIO console staging core (historical preparation)
 
 A second CPU-only helper stages raw single-port console bytes in two
 256-byte buffers. The receive path reserves at most the free capacity
@@ -132,7 +132,7 @@ sh releasetools/test_virtio_console_core.sh
 
 This checks independent ingress and egress, partial reads/writes,
 reservation/consumption and stop behavior, plus the actual ELF32 core
-object. A real device service and QEMU/bhyve tests remain future work.
+object. The staging test alone is not device or guest qualification; the separate optional service is described below.
 
 The separate console configuration helper interprets a CPU-owned coherent
 modern/x86 snapshot: port-zero dimensions with the SIZE feature and the
@@ -606,3 +606,65 @@ data and descriptor direction, and a capacity-limited prefix alongside
 the ordinary contiguous, EOF and flush cases. The actual ELF32 UP/SMP
 objects and fixture links are qualified separately from guest execution;
 no persistent-device or physical SSD result is implied.
+
+### Optional single-port console service and PTY adapter
+
+The experimental i386 `virtio_console` service (PCI IDs 1af4:1003 and
+1af4:1043) uses independent legacy/modern RX and TX queues. Each has
+one aligned descriptor and bounded staging. The character-device
+interface uses grants, blocking/nonblocking I/O, cancellation and select
+notifications. A stopped service rejects further I/O; a TX timeout or
+invalid completion stops/resets it before DMA buffers are released.
+An idle RX request is legitimate and is not timed out. No multiport,
+size or emergency-write feature is negotiated. It does not replace the
+boot console.
+
+The optional `vconsole-tty` adapter opens a real PTY slave in the
+existing MINIX PTY service and relays the raw console bidirectionally.
+The PTY provides canonical input, echo and termios; the adapter never
+starts a shell, login, or other application. It prints the slave path
+and must be stopped before the raw service is taken down. No automatic
+node creation or startup is enabled.
+
+```sh
+sh releasetools/test_virtio_console_service.sh
+VIRTIO_CONSOLE_UBSAN=1 sh releasetools/test_virtio_console_service.sh
+```
+
+The host tests use actual service callbacks with queue/grant doubles
+and the actual PTY adapter with a real host PTY. Actual target objects
+compile for i386 UP/SMP and AMD64 56/120; the native link and MINIX
+guest PTY/device operation remain unqualified.
+
+For manual QEMU qualification, append the following to the normal
+standalone installed-image boot command (use a private socket path):
+
+```sh
+-chardev socket,id=vc,path=/tmp/minix-vconsole.sock,server=on,wait=off \
+-device virtio-serial-pci,id=vserial,disable-modern=on \
+-device virtconsole,bus=vserial.0,chardev=vc
+```
+
+For modern-only use `disable-legacy=on,disable-modern=off` instead;
+retain the existing below-4GiB MMIO firmware option for i386.
+Inside the guest, as administrator, on a disposable image:
+
+```sh
+mknod /dev/vconsole c 135 0
+chmod 600 /dev/vconsole
+minix-service up /service/virtio_console -dev /dev/vconsole
+vconsole-tty /dev/vconsole >/tmp/vconsole-pty &
+bridge=$!
+# Once the adapter has printed a slave path:
+tty=$(cat /tmp/vconsole-pty)
+IFS= read -r line < "$tty"
+test "$line" = 'virtio-console-input' && printf '%s\n' virtio-console-output > "$tty"
+kill "$bridge"
+minix-service down virtio_console
+rm /dev/vconsole /tmp/vconsole-pty
+```
+
+From the QEMU host connect to the private socket using `nc -U`,
+send the exact input line and require the output line (not the input
+echo). Repeat service start/stop and test with modern-only as well
+as legacy. This procedure has **not** been run in a MINIX guest or bhyve.

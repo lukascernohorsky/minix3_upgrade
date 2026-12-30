@@ -123,3 +123,10 @@ vlastní svůj pool. Sdílená staging část nedokazuje zastavení hardwaru.
 Ověřený grant s omezenou délkou přenáší dokončené bajty bez rozšíření
 IPC zprávy či přiznání entropie zařízení. Test objektů a guest test
 zůstávají samostatné.
+
+### Připojení VirtIO Console
+
+Oddělené RX/TX fronty a grantové raw znakové rozhraní vlastní volitelný
+ovladač. PTY adaptér využívá line discipline stávající PTY služby
+namísto duplikace terminálového chování v HW ovladači. Nejde o
+přesměrování bootovací konzole ani důkaz funkčnosti v guestu.

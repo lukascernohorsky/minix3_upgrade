@@ -124,3 +124,11 @@ entropy pool. The shared staging core does not assert transport
 quiescence. An authenticated, length-bounded grant transfers completed
 bytes without extending the IPC envelope or crediting device-supplied
 entropy. Target object and guest evidence remain separate.
+
+### VirtIO console attachment
+
+The optional single-port service owns separate RX/TX queues and
+exports grant-based raw character I/O. The optional PTY adapter
+delegates line discipline to the existing PTY service rather than
+reimplementing terminal behavior in the hardware driver. Boot console
+redirection and guest qualification are not implied.

@@ -89,7 +89,7 @@ dva starty a ukončení služby, skutečné doručení do random poolu a
 čtení 32 B z `/dev/urandom` po každém startu. QEMU a bhyve zůstávají
 neověřené.
 
-## Příprava konzole VirtIO (nezapnutá)
+## Staging část konzole VirtIO (historická příprava)
 
 Druhá CPU pomocná část ukládá nezměněné bajty jednoportové konzole
 ve dvou bufferech po 256 bajtech. Příjem rezervuje nejvýše volnou
@@ -589,3 +589,23 @@ rozdělené čtení/zápis, data i směr deskriptorů a omezenou počáteční �
 vedle souvislého přenosu, EOF a FLUSH. Skutečné objekty a linkování
 ELF32 UP/SMP se ověřují samostatně od běhu hostovaného systému;
 nejde o důkaz trvalého zápisu ani funkčnosti fyzického SSD.
+
+### Volitelná jednoportová konzole a PTY adaptér
+
+Experimentální služba i386 `virtio_console` (1af4:1003/1043) využívá
+samostatné RX/TX fronty, zarovnané DMA buffery a grantové znakové
+rozhraní (major 135, minor 0). Podporuje blokující i neblokující I/O,
+zrušení požadavků a oznámení select. Při chybě dokončení či timeoutu TX
+nejprve resetuje zařízení, až poté uvolňuje DMA. Nečinná RX fronta
+není timeout. Nenahrazuje bootovací konzoli.
+
+Volitelný program `vconsole-tty` zpřístupní existující MINIX PTY
+line discipline (kanonický vstup, echo, termios) přes obousměrný
+přenos raw konzole. Vypíše cestu ke slave PTY; nespouští přihlášení
+ani shell. Zařízení a služba nejsou automaticky aktivovány.
+Testy a manuální postup pro legacy/modern QEMU jsou v
+[EN dokumentaci](VIRTIO.md#optional-single-port-console-service-and-pty-adapter).
+Hostitelský test skutečného ovladače s testovacími frontami a granty,
+skutečný host PTY test a objekty ELF32 UP/SMP a ELF64 56/120 jsou
+ověření odlišná od dosud neprovedeného nativního linku a MINIX guest
+testu (QEMU/bhyve).
