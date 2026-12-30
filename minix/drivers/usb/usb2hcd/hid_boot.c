@@ -505,3 +505,26 @@ usb2_hid_boot_poll_plan(const struct usb2_hid_boot_profile *profile,
     *out = plan;
     return USB2_OK;
 }
+
+enum usb2_result
+usb2_hid_boot_poll_map(const struct usb2_hid_boot_profile *profile,
+    uint32_t phase, struct usb2_hid_poll_map *out)
+{
+    struct usb2_hid_periodic_plan plan;
+    enum usb2_result result;
+    unsigned frame;
+    uint8_t mask;
+
+    if (!out)
+        return USB2_INVALID;
+    /* Validate the actual profile and phase before changing any output. */
+    result = usb2_hid_boot_poll_plan(profile, phase, &plan);
+    if (result != USB2_OK)
+        return result;
+    mask = plan.controller == USB2_EHCI ? plan.start_mask : 1;
+    out->plan = plan;
+    for (frame = 0; frame < USB2_HID_PERIODIC_FRAMES; frame++)
+        out->frames[frame] = frame % plan.frame_stride == plan.frame_phase ?
+            mask : 0;
+    return USB2_OK;
+}

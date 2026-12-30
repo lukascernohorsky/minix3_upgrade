@@ -518,6 +518,15 @@ struct usb2_hid_periodic_plan {
 enum usb2_result usb2_hid_boot_poll_plan(
     const struct usb2_hid_boot_profile *, uint32_t,
     struct usb2_hid_periodic_plan *);
+/* CPU-only 1024-frame membership map. UHCI slots contain 0/1; EHCI
+ * slots contain an S-mask (0 means not scheduled). No DMA/link pointers. */
+struct usb2_hid_poll_map {
+    struct usb2_hid_periodic_plan plan;
+    uint8_t frames[USB2_HID_PERIODIC_FRAMES];
+};
+enum usb2_result usb2_hid_boot_poll_map(
+    const struct usb2_hid_boot_profile *, uint32_t,
+    struct usb2_hid_poll_map *);
 /* Raw standard HID boot keyboard LED bitmap: bits 0..4 Num, Caps,
  * Scroll, Compose and Kana. Reject reserved bits rather than guessing.
  * This is a report byte, not native input-driver LED-state mapping. */

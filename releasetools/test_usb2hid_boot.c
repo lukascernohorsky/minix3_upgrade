@@ -187,9 +187,11 @@ check_periodic_plans(const uint8_t *keyboard, size_t klen,
 {
     struct usb2_hid_boot_profile profile;
     struct usb2_hid_periodic_plan plan, saved;
+    struct usb2_hid_poll_map map, oldmap;
+    unsigned frame, active, expected_mask;
     uint8_t cfg[41];
     uint32_t requested, period, phase, step, frames, mask;
-    unsigned interval, cases = 0, bit;
+    unsigned interval, cases = 0, map_cases = 0, bit;
     enum usb2_speed speed;
 
     assert(klen == sizeof(cfg));
@@ -236,6 +238,28 @@ check_periodic_plans(const uint8_t *keyboard, size_t klen,
                 } else {
                     assert(!plan.start_mask);
                 }
+                if (phase == 0 || phase + step == period) {
+                    assert(usb2_hid_boot_poll_map(&profile, phase, &map) == USB2_OK);
+                    assert(map.plan.scheduled_uframes == period);
+                    active = 0;
+                    for (frame = 0; frame < USB2_HID_PERIODIC_FRAMES; frame++) {
+                        expected_mask = 0;
+                        if (speed == USB2_SPEED_HIGH) {
+                            for (bit = 0; bit < 8; bit++)
+                                if ((8U * frame + bit) % period == phase)
+                                    expected_mask |= 1U << bit;
+                        } else if ((8U * frame) % period == phase) {
+                            expected_mask = 1;
+                        }
+                        assert(map.frames[frame] == expected_mask);
+                        active += expected_mask != 0;
+                    }
+                    assert(active == USB2_HID_PERIODIC_FRAMES / frames);
+                    map_cases++;
+                    oldmap = map;
+                    assert(usb2_hid_boot_poll_map(&profile, period, &map) == USB2_INVALID);
+                    assert(!memcmp(&oldmap, &map, sizeof(map)));
+                }
                 cases++;
             }
             saved = plan;
@@ -262,6 +286,8 @@ check_periodic_plans(const uint8_t *keyboard, size_t klen,
     assert(usb2_hid_boot_poll_plan(&profile, 0, NULL) == USB2_INVALID);
     printf("USB2 HID periodic plan: %u exact interval/phase combinations, refusal and untouched output passed\n",
         cases);
+    printf("USB2 HID full frame maps: %u maps, %u frame memberships passed\n",
+        map_cases, map_cases * USB2_HID_PERIODIC_FRAMES);
 }
 
 int main(void)

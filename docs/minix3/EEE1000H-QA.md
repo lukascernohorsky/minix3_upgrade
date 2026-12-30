@@ -378,3 +378,8 @@ The real portable core passes 60,036 interval/phase cases, invalid
 inputs, and ELF32 UP/SMP plus the cross-data-model object link.
 This does not activate USB polling or deliver device input; DMA lifetime,
 hardware schedule setup and native guest/physical testing remain pending.
+
+The HID planning regression also expands the complete 1024-frame CPU
+membership map, comparing it with absolute microframe timing. This is
+not a controller DMA frame-list, bandwidth reservation or physical HID
+polling. The hardware acceptance results remain NOT RUN.

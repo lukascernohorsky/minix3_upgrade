@@ -950,3 +950,12 @@ USB 2.0 interrupt timing and EHCI 1.0 section 4.10.7 provide the cadence
 and microframe conventions ([Intel EHCI specification](https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/ehci-specification-for-usb.pdf)).
 This is planning data only: no QH/TD pointer, bus-master activation,
 hardware scheduling, class request or input injection is performed.
+
+The boot HID periodic plan can now be expanded into a CPU-owned full
+1024-frame membership map. For direct UHCI, a nonzero entry means the
+endpoint is due in that frame. For direct EHCI, a nonzero entry is its
+microframe start-mask. An invalid profile or phase leaves the output
+untouched. This table is not an EHCI/UHCI frame-list or DMA descriptor,
+does not combine endpoints or reserve bus bandwidth, and does not
+activate physical polling. Host tests use absolute microframe arithmetic
+to compare every entry at representative first/last phases.

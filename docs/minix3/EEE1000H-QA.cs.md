@@ -369,3 +369,8 @@ intervalů/fází, odmítnutím chybných vstupů a linky ELF32 UP/SMP
 i kontrolou obou datových modelů. Nejde o aktivaci USB čtení ani
 doručování vstupu; čeká životní cyklus DMA, nastavení hardwarového
 plánovače, test v MINIXu a na fyzickém Eee.
+
+Regrese plánování HID také vytvoří celou CPU mapu 1024 rámců a porovná
+ji s absolutním časováním mikrorámců. Nejde o DMA seznam řadiče,
+rezervaci přenosové kapacity ani fyzické dotazování HID. Výsledky
+hardwarové kvalifikace zůstávají NEPROVEDENO.
