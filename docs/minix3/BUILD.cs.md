@@ -329,3 +329,26 @@ bootu AMD64 a navazujících služeb ACPI/AHCI. Mají nyní odpovídající
 explicitní prototypy; test objektu AHCI zapíná kontrolu chybějících
 prototypů. Hostitelské programy a neověřené ovladače nezapočítáváme
 jako kvalifikované cílovým překladačem ve freestanding režimu.
+
+### Kvalifikace šířky cílové architektury ACPICA (2026-12-30)
+
+[Runcom CI #47](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52727391701)
+a [CI nástrojového řetězce #7](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52727391722)
+prošly po opravě deklarací vstupních bodů. Dalším předpokladem úložiště
+je existující ovladač odvozený od Intel ACPICA. Jeho adaptace MINIXu
+měla pevnou 32bitovou šířku; velikost, nativní celá čísla a typ fyzické
+adresy musí odpovídat cíli. Výběr MINIXu má nyní přednost před makry
+kompatibility hostitele, AMD64 používá existující nativní 64bitovou
+aritmetiku ACPICA a i386 zachovává původní cestu. Pořadí hlaviček OSL
+odstraňuje duplicitní definice booleovských konstant. Oprávnění zařízení
+ani politika startu se nemění.
+
+`releasetools/test_x86_native_acpica.sh NBMAKE STAGED_HEADERS` překládá
+všech 151 produkčních překladových jednotek, ověřuje třídu a architekturu
+ELF, šířky typů i pevný formát hlavičky firmwaru a spojuje objekty do
+relokovatelného objektu. V hostitelském modelu běží pouze čistá nativní
+celočíselná aritmetika. Oba profily IPC ověřují souhrnné hostitelské i
+nativní testy. Jde o důkaz překladu/linku, nikoli živého ACPI, firmwaru,
+PCI či SATA. Aktivace ACPI čeká na samostatnou kvalifikaci životního
+cyklu a pravidel přístupu. Jde o datované úpravy existující adaptace
+MINIXu odvozené od ACPICA, nikoli nahrazení upstream ACPICA.

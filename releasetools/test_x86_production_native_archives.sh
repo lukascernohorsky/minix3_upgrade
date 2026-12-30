@@ -29,9 +29,11 @@ export X86_CSU_EXPORT_DIR="$work/csu" X86_HEADERS_EXPORT_DIR="$work/headers"
 run releasetools/test_x86_native_csu_build.sh "$nbmake"
 run releasetools/test_x86_native_install_headers.sh "$nbmake"
 run releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_native_acpica.sh "$nbmake" "$work/headers"
 ( export X86_IPC_PAYLOAD=120 X86_HEADERS_EXPORT_DIR="$work/ahci-headers120"
   if ! sh releasetools/test_x86_native_install_headers.sh "$nbmake" > "$work/ahci-headers120.log" 2>&1; then cat "$work/ahci-headers120.log"; exit 1; fi
-  run releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/ahci-headers120" )
+  run releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/ahci-headers120"
+  run releasetools/test_x86_native_acpica.sh "$nbmake" "$work/ahci-headers120" )
 run releasetools/test_x86_native_ipc_wire.sh "$work/headers"
 run releasetools/test_x86_ipc_selector.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_ipc_compact.sh "$work/headers"
@@ -229,6 +231,10 @@ for mode in UP SMP; do
         test "$(grep -Fxc "PASS: actual MINIX Clang ELF64 IPC$payload $mode actual production AHCI object and shared PCI/IRQ headers (no device activation)" "$log")" -eq 1
         test "$(grep -Fxc "PASS: actual MINIX Clang ELF64 IPC$payload $mode actual seven PCI objects and single ACL storage (relocatable only)" "$log")" -eq 1
     done
+done
+test "$(grep -Fxc 'PASS: actual MINIX Clang ELF32 IPC56 actual 151 ACPICA objects, native widths and combined relocatable (no device activation)' "$log")" -eq 2
+for payload in 56 120; do
+    test "$(grep -Fxc "PASS: actual MINIX Clang ELF64 IPC$payload actual 151 ACPICA objects, native widths and combined relocatable (no device activation)" "$log")" -eq 1
 done
 echo 'PASS: actual target compiler and linker qualified through both production NBMake archive models'
 echo 'PASS: all required native production component, archive, dependency-link, SDK, terminal and ordinary program qualification markers, including libtimers and libc paths'

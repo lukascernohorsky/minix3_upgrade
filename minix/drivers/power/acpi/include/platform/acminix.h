@@ -133,10 +133,17 @@
 
 #define ACPI_FLUSH_CPU_CACHE()
 
+#if defined(__x86_64__) && !defined(__ILP32__)
+#define ACPI_MACHINE_WIDTH          64
+#elif defined(__i386__)
 #define ACPI_MACHINE_WIDTH          32
+#else
+#error Unsupported MINIX ACPICA target
+#endif
 #define COMPILER_DEPENDENT_INT64    long long
 #define COMPILER_DEPENDENT_UINT64   unsigned long long
 
+#if ACPI_MACHINE_WIDTH == 32
 #ifdef ACPI_LIBRARY
 
 static inline void minix_div_64_by_32(unsigned int h,
@@ -175,6 +182,7 @@ static inline void minix_shr_64(unsigned int *h,
 
 #define ACPI_DIV_64_BY_32(h, l, d, q, r) minix_div_64_by_32(h, l, d, &(q), &(r))
 #define ACPI_SHIFT_RIGHT_64(h, l) minix_shr_64(&(h), &(l))
+#endif /* ACPI_MACHINE_WIDTH == 32 */
 
 
 #ifndef __cdecl

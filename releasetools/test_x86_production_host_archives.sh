@@ -60,9 +60,13 @@ fi
 if ! sh releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_acpica.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 ( export X86_IPC_PAYLOAD=120 X86_HEADERS_EXPORT_DIR="$work/ahci-headers120"
   if ! sh releasetools/test_x86_native_install_headers.sh "$nbmake" --host-check > "$work/ahci-headers120.log" 2>&1; then cat "$work/ahci-headers120.log"; exit 1; fi
-  if ! sh releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/ahci-headers120" >> "$log" 2>&1; then cat "$log"; exit 1; fi )
+  if ! sh releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/ahci-headers120" >> "$log" 2>&1; then cat "$log"; exit 1; fi
+  if ! sh releasetools/test_x86_native_acpica.sh "$nbmake" "$work/ahci-headers120" >> "$log" 2>&1; then cat "$log"; exit 1; fi )
 if ! sh releasetools/test_x86_native_ipc_wire.sh "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -331,4 +335,9 @@ for mode in UP SMP; do
         test "$(grep -Fxc "PASS: host-model GCC ELF64 IPC$payload $mode actual seven PCI objects and single ACL storage (relocatable only)" "$log")" -eq 1
     done
 done
+test "$(grep -Fxc 'PASS: host-model GCC ELF32 IPC56 actual 151 ACPICA objects, native widths and combined relocatable (no device activation)' "$log")" -eq 2
+for payload in 56 120; do
+    test "$(grep -Fxc "PASS: host-model GCC ELF64 IPC$payload actual 151 ACPICA objects, native widths and combined relocatable (no device activation)" "$log")" -eq 1
+done
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual ACPICA native integer arithmetic (no service execution)' "$log")" -eq 2
 echo 'PASS: all required production host archive qualification markers, including libtimers and libc paths'

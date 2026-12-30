@@ -49,14 +49,16 @@
 #include <sys/mman.h>
 #include <stdint.h>
 
+/* Include MINIX definitions first; ACPICA normalizes TRUE and FALSE. */
+#include <minix/driver.h>
+#include <machine/pci_intel.h>
+
 #include "acpi.h"
 #include "accommon.h"
 #include "amlcode.h"
 #include "acparser.h"
 #include "acdebug.h"
 
-#include <minix/driver.h>
-#include <machine/pci_intel.h>
 
 extern struct machine machine;
 

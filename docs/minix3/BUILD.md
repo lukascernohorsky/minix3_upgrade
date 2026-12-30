@@ -334,3 +334,27 @@ AMD64 boot services and the next ACPI/AHCI storage services. These now
 have explicit matching prototypes too; the AHCI object gate explicitly
 enables missing-prototype diagnostics. Hosted programs and unqualified
 drivers are not represented as freestanding-compiler-qualified.
+
+### ACPICA target-width qualification (2026-12-30)
+
+[Runcom CI #47](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52727391701)
+and [toolchain CI #7](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52727391722)
+passed after the entry-point declaration corrections. The next storage
+prerequisite is the existing Intel ACPICA-derived driver. Its MINIX
+platform adaptation used a hard-coded 32-bit machine width; the native
+size, integer and physical address types must match the actual target.
+MINIX target selection now precedes build-host compatibility macros,
+AMD64 selects the existing ACPICA native 64-bit arithmetic path, i386
+retains its legacy path, and the OSL include order avoids duplicate
+boolean definitions. No hardware authorization or startup policy changes.
+
+`releasetools/test_x86_native_acpica.sh NBMAKE STAGED_HEADERS` builds all
+151 production translation units, verifies the ELF class and machine,
+checks native widths and the fixed firmware header layout, and combines
+all objects into a relocatable object. Only the pure native integer math
+is executed in the host-model lane. Both IPC profiles are tested by the
+aggregate host and native archive gates. This is compile/link evidence,
+not proof of live ACPI tables, firmware operation, PCI or SATA access;
+ACPI activation remains disabled pending separate lifecycle and access
+policy qualification. These dated changes to the existing ACPICA-derived
+MINIX adaptation are not a replacement of upstream ACPICA.
