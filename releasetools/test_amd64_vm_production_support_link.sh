@@ -204,11 +204,14 @@ if ! cmp "$work/minc.expected" "$work/minc.strong"; then
     exit 1
 fi
 cmp "$work/minc.expected" "$work/checked.strong"
-test "$(wc -l < "$work/strong.after")" -eq 30
+. "$root/releasetools/amd64_transfer/vm_imports.sh"
+vm_check_import_prefix "$work/strong.after" "$work"
 if grep -Fxq get_bp "$work/strong.after"; then exit 1; fi
 comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
-test "$(wc -l < "$work/minc.resolved")" -eq 27
-echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 139/142 objects, 27/30 strong imports resolved"
+prefix_count=$(wc -l < "$work/strong.after" | tr -d " ")
+resolved_count=$(wc -l < "$work/minc.resolved" | tr -d " ")
+test "$resolved_count" -eq $((prefix_count-3))
+echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 139/142 objects, $resolved_count/$prefix_count strong imports resolved"
 echo 'NOT FULL LINK: two final linker symbols and one native VM operation remains; boot bind and inactive range copy only; context and localtime objects excluded'
 cat "$work/minc.strong"
 # Run only a local, ordinary numeric conversion test, not a VM executable.
