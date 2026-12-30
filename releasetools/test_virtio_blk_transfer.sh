@@ -26,6 +26,7 @@ esac
     -I"$tmp/host" releasetools/test_virtio_blk_transfer.c -o "$tmp/host-test"
 "$tmp/host-test"
 echo 'PASS: actual virtio-blk entry points, memory disk read/write/EOF/flush (host fixture)'
+sh releasetools/test_virtio_blk_open.sh
 
 mkdir -p "$tmp/machine"
 for dir in sys/arch/i386/include minix/include/arch/i386/include; do

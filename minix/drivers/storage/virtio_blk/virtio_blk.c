@@ -135,9 +135,15 @@ virtio_blk_open(devminor_t minor, int access)
 		memset(subpart, 0, sizeof(subpart));
 		part[0].dv_size = blk_config.capacity * VIRTIO_BLK_BLOCK_SIZE;
 		partition(&virtio_blk_dtab, 0, P_PRIMARY, 0 /* ATAPI */);
-		blockdriver_mt_set_workers(0, VIRTIO_BLK_NUM_THREADS);
 	}
 
+	/* A valid minor indexes a static slot, not necessarily a device.
+	 * Reject absent or empty partitions after the first-open scan and
+	 * before changing the worker count or taking an open reference. */
+	if (!dev->dv_size)
+		return ENXIO;
+	if (open_count == 0)
+		blockdriver_mt_set_workers(0, VIRTIO_BLK_NUM_THREADS);
 	open_count++;
 	return OK;
 }

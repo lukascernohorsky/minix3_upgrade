@@ -538,3 +538,14 @@ integer source coordinates that map to a supplied logical index. Sparse
 logical indices can have no matching coordinate; that is reported
 separately. This describes arithmetic buckets only, not calibration,
 a pointer movement or an input event.
+
+### i386 VirtIO block open qualification
+
+Opening an absent or empty partition now returns `ENXIO` after the ordinary
+first-open partition scan, without adding an open reference or expanding the
+worker pool. Valid whole-disk, primary and subpartition opens retain the same
+path; read-only write refusal is unchanged. The production-function fixture
+checks first and repeated opens, changed partition tables, invalid minors and
+worker/reference bookkeeping with inert geometry, separately from actual
+ELF32 driver builds and memory-disk transfer checks. Physical hardware and
+persistent-device operation are not established by this host fixture.

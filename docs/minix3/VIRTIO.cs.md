@@ -538,3 +538,14 @@ Inverzní diagnostická funkce absolutní osy vrací uzavřený interval
 celočíselných souřadnic odpovídajících zadanému logickému indexu.
 Některé indexy nemusí mít žádnou odpovídající souřadnici. Jde pouze
 o aritmetiku, nikoli kalibraci, pohyb ukazatele nebo vstupní událost.
+
+### Ověření otevření zařízení VirtIO Block na i386
+
+Otevření neexistujícího či prázdného oddílu po běžném načtení tabulky oddílů
+nově vrátí `ENXIO`, aniž zvýší počet otevření nebo rozšíří fond vláken.
+Platná otevření celého disku, primárního oddílu a pododdílu zůstávají
+zachována, stejně jako odmítnutí zápisu na zařízení pouze pro čtení.
+Test skutečných funkcí s inertní geometrií ověřuje první i opakované otevření,
+změnu tabulky oddílů, neplatná čísla zařízení a evidenci vláken a otevření.
+Samostatně se sestavují skutečné objekty ELF32 a testuje přenos do paměti;
+nejde o ověření fyzického hardwaru ani trvalého zápisu na disk.
