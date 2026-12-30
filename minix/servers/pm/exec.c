@@ -52,15 +52,27 @@ static struct {
     endpoint_t endpoint;
     vir_bytes frame_addr,frame_len;
     char name[PROC_NAME_LEN];
-    int valid;
+    uid_t effective_uid;
+    gid_t effective_gid;
+    int same_id_marked,valid;
 } native_exec_meta;
+
+static int native_exec_identity_unchanged(const struct mproc *rmp,
+    const struct exec_info *args)
+{
+    if (!args->allow_setuid) return 1;
+    return args->allow_setuid==1 && rmp->mp_tracer==NO_TRACER &&
+        args->new_uid==rmp->mp_effuid && args->new_gid==rmp->mp_effgid &&
+        rmp->mp_realuid==rmp->mp_effuid && rmp->mp_svuid==rmp->mp_effuid &&
+        rmp->mp_realgid==rmp->mp_effgid && rmp->mp_svgid==rmp->mp_effgid;
+}
 
 static int native_exec_stage_metadata(struct mproc *rmp,const struct exec_info *args)
 {
     if (!rmp || native_exec_active!=rmp->mp_endpoint ||
         args->proc_e!=rmp->mp_endpoint || native_exec_meta.valid ||
         (rmp->mp_flags&(IN_USE|VFS_CALL|PRIV_PROC|PARTIAL_EXEC|EXITING))!=(IN_USE|VFS_CALL) ||
-        args->allow_setuid || !args->frame_len ||
+        !native_exec_identity_unchanged(rmp,args) || !args->frame_len ||
         args->frame_len>MINIX_NATIVE_EXEC_STACK_MAX || args->stack_high<args->frame_len)
         return EINVAL;
     native_exec_meta.endpoint=rmp->mp_endpoint;
@@ -68,6 +80,9 @@ static int native_exec_stage_metadata(struct mproc *rmp,const struct exec_info *
     native_exec_meta.frame_len=args->frame_len;
     memcpy(native_exec_meta.name,args->progname,sizeof(native_exec_meta.name));
     native_exec_meta.name[PROC_NAME_LEN-1]='\0';
+    native_exec_meta.effective_uid=rmp->mp_effuid;
+    native_exec_meta.effective_gid=rmp->mp_effgid;
+    native_exec_meta.same_id_marked=args->allow_setuid==1;
     native_exec_meta.valid=1;
     return OK;
 }
@@ -83,12 +98,20 @@ void pm_native_exec_result(struct mproc *rmp,int result)
     if (result==OK) {
         if (!native_exec_meta.valid)
             panic("native exec success without staged metadata");
-        /* This path refuses set-ID executables; preserve effective IDs.
-         * Save them only on successful exec, as in ordinary PM exec. */
+        /* No effective credential changes; even a same-ID marked file
+         * must be tainted, and only after the actual commit succeeds. */
+        if (native_exec_meta.effective_uid!=rmp->mp_effuid ||
+            native_exec_meta.effective_gid!=rmp->mp_effgid ||
+            (native_exec_meta.same_id_marked &&
+                (rmp->mp_tracer!=NO_TRACER || rmp->mp_realuid!=rmp->mp_effuid ||
+                 rmp->mp_svuid!=rmp->mp_effuid || rmp->mp_realgid!=rmp->mp_effgid ||
+                 rmp->mp_svgid!=rmp->mp_effgid)))
+            panic("native exec identity changed during commit");
         rmp->mp_svuid=rmp->mp_effuid;
         rmp->mp_svgid=rmp->mp_effgid;
         rmp->mp_flags&=~TAINTED;
-        if (rmp->mp_effuid!=rmp->mp_realuid || rmp->mp_effgid!=rmp->mp_realgid)
+        if (native_exec_meta.same_id_marked || rmp->mp_effuid!=rmp->mp_realuid ||
+            rmp->mp_effgid!=rmp->mp_realgid)
             rmp->mp_flags|=TAINTED;
         memcpy(rmp->mp_name,native_exec_meta.name,sizeof(rmp->mp_name));
         rmp->mp_frame_addr=native_exec_meta.frame_addr;
@@ -238,6 +261,7 @@ int do_newexec(void)
 	if (who_e==VFS_PROC_NR && proc_n>=NR_BOOT_MODULES) {
 		if (native_exec_active!=rmp->mp_endpoint) return EPERM;
 		r=native_exec_stage_metadata(rmp,&args);
+		/* Never request a VFS credential update on native exec. */
 		mp->mp_reply.m_pm_lexec_exec_new.suid=0;
 		return r;
 	}

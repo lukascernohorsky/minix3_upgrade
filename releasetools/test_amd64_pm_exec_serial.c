@@ -20,7 +20,7 @@ int sys_vircopy(endpoint_t src,vir_bytes s,endpoint_t dst,vir_bytes t,phys_bytes
     memcpy((void *)t,&newexec,sizeof(newexec));
     return OK;
 }
-static message sent[4];
+static message sent[6];
 static unsigned count, exit_count;
 static endpoint_t exited[4];
 static unsigned exit_sent_count[4];
@@ -42,19 +42,24 @@ int pm_isokendpt(endpoint_t ep, int *slot)
 }
 void tell_vfs(struct mproc *rmp,message *m)
 {
-    if (count>=4 || rmp->mp_flags&(VFS_CALL|EVENT_CALL)) __builtin_trap();
+    if (count>=6 || rmp->mp_flags&(VFS_CALL|EVENT_CALL)) __builtin_trap();
     sent[count++]=*m;
     rmp->mp_flags|=VFS_CALL;
 }
-static int stage(unsigned slot,int suid)
+static int stage_ids(unsigned slot,int suid,uid_t uid,gid_t gid)
 {
     who_e=VFS_PROC_NR;memset(&newexec,0,sizeof(newexec));
     newexec.proc_e=mproc[slot].mp_endpoint;newexec.allow_setuid=suid;
+    newexec.new_uid=uid;newexec.new_gid=gid;
     newexec.frame_len=64;newexec.stack_high=0x800000;
     strcpy(newexec.progname,"next");
     memset(&m_in,0,sizeof(m_in));m_in.m_lexec_pm_exec_new.endpt=mproc[slot].mp_endpoint;
     m_in.m_lexec_pm_exec_new.ptr=(vir_bytes)&newexec;
     return do_newexec();
+}
+static int stage(unsigned slot,int suid)
+{
+    return stage_ids(slot,suid,0,0);
 }
 static int submit(unsigned slot,uintptr_t token)
 {
@@ -126,5 +131,34 @@ int main(void)
     CHECK(exit_count==2 && !pm_native_exit_defer(&mproc[e]));
     CHECK(submit(a,4000)==SUSPEND && count==4 &&
         (vir_bytes)sent[3].VFS_PM_PATH==4000);
+    /* The marked path is not a credential transition. Exercise actual
+     * PM stage, abort and commit with nonzero equal identities. */
+    mp=&mproc[a];
+    mp->mp_realuid=mp->mp_effuid=mp->mp_svuid=12;
+    mp->mp_realgid=mp->mp_effgid=mp->mp_svgid=13;
+    mp->mp_tracer=NO_TRACER;mp->mp_flags&=~TAINTED;
+    CHECK(stage_ids(a,1,0,13)==EINVAL);
+    CHECK(stage_ids(a,1,12,0)==EINVAL);
+    CHECK(stage_ids(a,2,12,13)==EINVAL);
+    mp->mp_tracer=1;CHECK(stage_ids(a,1,12,13)==EINVAL);mp->mp_tracer=NO_TRACER;
+    mp->mp_realuid=11;CHECK(stage_ids(a,1,12,13)==EINVAL);mp->mp_realuid=12;
+    mp->mp_realgid=11;CHECK(stage_ids(a,1,12,13)==EINVAL);mp->mp_realgid=13;
+    mp->mp_svuid=11;CHECK(stage_ids(a,1,12,13)==EINVAL);mp->mp_svuid=12;
+    mp->mp_svgid=11;CHECK(stage_ids(a,1,12,13)==EINVAL);mp->mp_svgid=13;
+    CHECK(stage_ids(a,1,12,13)==OK && !mp->mp_reply.m_pm_lexec_exec_new.suid);
+    CHECK(!(mp->mp_flags&TAINTED) && !strcmp(mp->mp_name,"original"));
+    mp->mp_flags&=~VFS_CALL;pm_native_exec_result(mp,EIO);
+    CHECK(!(mp->mp_flags&TAINTED) && !strcmp(mp->mp_name,"original") &&
+        mp->mp_realuid==12 && mp->mp_effuid==12 && mp->mp_svuid==12 &&
+        mp->mp_realgid==13 && mp->mp_effgid==13 && mp->mp_svgid==13);
+    pm_native_exec_complete(mp);
+    CHECK(submit(a,5000)==SUSPEND && count==5);
+    CHECK(stage_ids(a,1,12,13)==OK && !mp->mp_reply.m_pm_lexec_exec_new.suid);
+    CHECK(!(mp->mp_flags&TAINTED));
+    mp->mp_flags&=~VFS_CALL;pm_native_exec_result(mp,OK);
+    CHECK((mp->mp_flags&TAINTED) && !strcmp(mp->mp_name,"next") &&
+        mp->mp_realuid==12 && mp->mp_effuid==12 && mp->mp_svuid==12 &&
+        mp->mp_realgid==13 && mp->mp_effgid==13 && mp->mp_svgid==13);
+    pm_native_exec_complete(mp);
     return 0;
 }

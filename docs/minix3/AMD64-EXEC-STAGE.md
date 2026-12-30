@@ -192,7 +192,7 @@ taint state or the old frame before publication. A normal failed VFS exec
 returns with the original metadata; a failed/ambiguous VM abort is
 fail-closed rather than resuming an uncertain image. After irreversible
 publication an invariant failure is fatal, not an unsafe rollback.
-Set-ID and other unsupported exec modes remain rejected.
+Credential-changing set-ID and other unsupported exec modes remain rejected.
 
 The new host fixtures exercise real retirement/reap code with inert
 owned roots, invalid inventories, failed/duplicate finalization, both
@@ -202,3 +202,15 @@ getty qualification: the isolated console receives only a fixed test
 username, and the kernel must observe the real login ELF enter CPL3 on
 the same process endpoint with a different validated root. No password
 is supplied; this is not authentication or a release/install test.
+
+### Same-identity marked executable (getty to login)
+
+The native static path does not implement credential transitions. An executable
+marked set-ID whose requested IDs already match the caller is eligible only
+after VFS checks the real and effective IDs and PM independently checks all
+real, effective and saved IDs and absence of tracing. No VFS credential update
+is requested. PM records the marked case before commit, preserves the old
+identity and taint on failure, and sets TAINTED only on successful publication.
+Any ID mismatch or malformed marker is rejected; dynamic executables and
+scripts remain outside this path. This is not support for elevating an
+unprivileged process. The actual getty-to-login runtime gate remains mandatory.

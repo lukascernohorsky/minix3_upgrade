@@ -172,7 +172,7 @@ PM před zveřejněním připravuje jméno a rámec, aniž by měnil původní
 efektivní/uložené identity, příznak TAINTED nebo rámec. Při běžné chybě
 exec zůstávají původní metadata; neúspěšné či nejisté zrušení ve VM
 zastaví transakci bezpečně. Po nevratném zveřejnění je porušení
-invarianty fatální, nikoli nebezpečný rollback. Set-ID a ostatní
+invarianty fatální, nikoli nebezpečný rollback. Set-ID měnící identitu a ostatní
 nepodporované způsoby exec zůstávají odmítnuté.
 
 Nové hostitelské testy používají skutečné funkce uvolnění s inertními
@@ -183,3 +183,15 @@ getty: do izolované konzole odešle pouze testovací uživatelské jméno a
 jádro musí pozorovat skutečný vstup ELF login v CPL3 na stejném
 endpointu s odlišným ověřeným kořenem. Heslo se neposílá; nejde o
 autentizaci ani instalační test.
+
+### Označený soubor se shodnou identitou (getty → login)
+
+Nativní statické exec zatím nepodporuje změny identity. Soubor označený set-ID
+je přípustný pouze tehdy, když požadované identity již odpovídají volajícímu:
+VFS ověří reálné a efektivní identity, PM nezávisle i uložené identity a absenci
+trasování. VFS neobdrží pokyn ke změně oprávnění. PM před potvrzením eviduje
+příznak označeného souboru, při chybě zachová původní identitu i TAINTED a při
+úspěšném zveřejnění nastaví TAINTED. Jakákoli odlišná identita či neplatný
+příznak je odmítnut. Dynamické programy a skripty zůstávají mimo tuto cestu.
+Nejde o povýšení práv neprivilegovaného procesu. Skutečný běhový test přechodu
+getty na login nadále zůstává povinný.

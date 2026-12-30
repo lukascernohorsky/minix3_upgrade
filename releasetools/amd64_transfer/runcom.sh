@@ -93,6 +93,7 @@ cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
 "$work/root-pool-test"
 sh releasetools/test_amd64_kernel_bmake.sh "$nb" "$sdk"
 sh releasetools/test_x86_native_vfs_exec_grants.sh "$sdk"
+sh releasetools/test_amd64_vfs_exec_identity.sh
 sh releasetools/test_amd64_pm_exec_serial.sh "$sdk"
 X86_INIT_HOST_TOOLS_EXPORT_DIR="$work/tools" sh releasetools/test_x86_native_terminal_generators.sh "$nb" "$sdk"
 private=$(mktemp -d "$work/private.XXXXXXXX")
