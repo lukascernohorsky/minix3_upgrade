@@ -104,7 +104,7 @@ static struct runcom_exec_observation {
     endpoint_t endpoint;
     phys_bytes root;
     int pending;
-    int getty_entered, login_reexec;
+    int getty_entered, login_reexec, login_entered, auth_shell_reexec;
 } runcom_execs[NR_PROCS];
 static unsigned runcom_exec_completed;
 static endpoint_t runcom_first_exec=NONE;

@@ -17,6 +17,7 @@ boot_expected='NATIVE: REAL SHELL RUNCOM FILES OK'
 export AMD64_TRANSFER_GETTY_CHECK=yes
 # Exercise the getty-only phase first, independently of the caller's phase.
 export AMD64_TRANSFER_LOGIN_REEXEC_CHECK=no
+export AMD64_TRANSFER_AUTH_SHELL_CHECK=no
 if boot_done; then exit 1; fi
 printf '%s\n' "$boot_expected" > "$out/$boot_ram.log"
 if boot_done; then exit 1; fi
@@ -37,6 +38,17 @@ export AMD64_TRANSFER_LOGIN_REEXEC_CHECK=yes
 if boot_done; then exit 1; fi
 printf 'NATIVE: REAL GETTY LOGIN REEXEC CPL3\n' >> "$out/$boot_ram.log"
 boot_done
+export AMD64_TRANSFER_AUTH_SHELL_CHECK=yes
+if boot_done; then exit 1; fi
+printf '%s\n' 'HOST: BOOTQA UID 1001 VERIFIED' > "$out/$boot_ram.tty1.log"
+if boot_done; then exit 1; fi
+printf "%s\n" "HOST: BOOTQA UID 1001 VERIFIED" > "$out/$boot_ram.auth-result"
+if boot_done; then exit 1; fi
+printf 'NATIVE: REAL LOGIN SHELL REEXEC CPL3\n' >> "$out/$boot_ram.log"
+boot_done
+rm -f "$out/$boot_ram.auth-result"
+if boot_done; then exit 1; fi
+export AMD64_TRANSFER_AUTH_SHELL_CHECK=no
 export AMD64_TRANSFER_LOGIN_REEXEC_CHECK=no
 boot_done
 : > "$out/$boot_ram.tty2.log"

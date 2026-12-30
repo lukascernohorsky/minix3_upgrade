@@ -195,3 +195,20 @@ příznak označeného souboru, při chybě zachová původní identitu i TAINTE
 příznak je odmítnut. Dynamické programy a skripty zůstávají mimo tuto cestu.
 Nejde o povýšení práv neprivilegovaného procesu. Skutečný běhový test přechodu
 getty na login nadále zůstává povinný.
+
+### Ověření běžné autentizace a interaktivního shellu
+
+Runcom CI #38 (commit `01c62590a1d4b881af4f575ba0c5293c0999fce6`)
+pro oba IPC profily ověřilo skutečný přechod getty → login s novým
+adresním prostorem v CPL3, bez autentizace. Přísnější volitelný režim
+`AMD64_RUNCOM_PHASE=auth` zachovává všechny předchozí kontroly. Vytvoří
+jednorázový bcrypt verifier a privátní testovací údaj pouze pro existující
+neprivilegovaný účet `bootqa` v dočasném MFS. Údaj předá až při skutečné
+výzvě Password přes izolovanou konzoli QEMU; následné surové konzolové
+výstupy se neukládají. Vyžaduje skutečný milník login → shell v jádře
+(stejný endpoint, nový kořen, skutečný vstup shellu) i výstup běžného
+příkazu `id -u` s hodnotou `1001`. Hostitelská kontrola zaznamená samostatný
+výsledkový soubor výhradně po pozorování tohoto výstupu. Nevzniká výchozí
+heslo, automatické přihlášení, výjimka autentizace, privilegovaný údaj ani
+účet v nainstalovaném systému. Selhání autentizace či absence shellu znamená
+selhání testu; instalace a restart zůstávají samostatnými kontrolami.

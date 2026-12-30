@@ -214,3 +214,21 @@ identity and taint on failure, and sets TAINTED only on successful publication.
 Any ID mismatch or malformed marker is rejected; dynamic executables and
 scripts remain outside this path. This is not support for elevating an
 unprivileged process. The actual getty-to-login runtime gate remains mandatory.
+
+### Ordinary authenticated-shell qualification
+
+Runcom CI #38 (commit `01c62590a1d4b881af4f575ba0c5293c0999fce6`)
+passed both IPC payloads, demonstrating actual getty → login root
+replacement in CPL3, without authenticating. The stronger opt-in
+`AMD64_RUNCOM_PHASE=auth` retains every previous gate. It generates a
+fresh bcrypt verifier and a private, exclusive test credential for the
+existing unprivileged `bootqa` account in the disposable MFS only. It
+sends the credential at the actual Password prompt through the isolated
+QEMU console, suppresses all raw serial logging after that point, and
+requires both the exact login → shell kernel checkpoint (same endpoint,
+new root, actual shell entry) and the ordinary `id -u` output `1001`.
+The host records a separate exclusive result file only after observing
+that output from the interactive console. No default password, automatic
+login, authentication exception, privileged credential or installed
+system account is added. A failing authentication or missing shell
+checkpoint fails closed. Installation and reboot remain separate gates.

@@ -6,17 +6,18 @@ umask 077
 unset MAKEFLAGS MAKEOBJDIR MAKEOBJDIRPREFIX MACHINE MACHINE_ARCH TOOLDIR USETOOLS BUILDID MINIX_IPC_PAYLOAD MINIX_EXPECTED_IPC_PAYLOAD
 [ "$#" = 2 ] || exit 2
 case "$2" in 56|120) ;; *) exit 2;; esac
-unset AMD64_TRANSFER_GETTY_CHECK AMD64_TRANSFER_LOGIN_REEXEC_CHECK
+unset AMD64_TRANSFER_GETTY_CHECK AMD64_TRANSFER_LOGIN_REEXEC_CHECK AMD64_TRANSFER_AUTH_SHELL_CHECK AMD64_TRANSFER_AUTH_SECRET_FILE
 case "${AMD64_RUNCOM_PHASE:-files}" in
     files) ;;
-    completion|getty|reexec)
+    completion|getty|reexec|auth)
         export AMD64_TRANSFER_RUNCOM_EXIT_CHECK=yes
         export AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK=yes
-        if [ "$AMD64_RUNCOM_PHASE" = getty ] || [ "$AMD64_RUNCOM_PHASE" = reexec ]; then
+        if [ "$AMD64_RUNCOM_PHASE" = getty ] || [ "$AMD64_RUNCOM_PHASE" = reexec ] || [ "$AMD64_RUNCOM_PHASE" = auth ]; then
             export AMD64_TRANSFER_GETTY_CHECK=yes
         fi
-        if [ "$AMD64_RUNCOM_PHASE" = reexec ]; then
+        if [ "$AMD64_RUNCOM_PHASE" = reexec ] || [ "$AMD64_RUNCOM_PHASE" = auth ]; then
             export AMD64_TRANSFER_LOGIN_REEXEC_CHECK=yes
+            if [ "$AMD64_RUNCOM_PHASE" = auth ]; then export AMD64_TRANSFER_AUTH_SHELL_CHECK=yes; fi
         fi;;
     *) echo "Invalid AMD64 runcom phase" >&2; exit 2;;
 esac
@@ -100,7 +101,12 @@ private=$(mktemp -d "$work/private.XXXXXXXX")
 trap 'rm -rf "$private"' EXIT
 trap 'exit 1' HUP INT TERM
 cc -std=c17 -Wall -Wextra -Werror releasetools/amd64_transfer/new_login_test_verifier.c -lcrypt -o "$private/generate"
-"$private/generate" > "$private/verifier"
+if [ "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes ]; then
+    "$private/generate" "$private/password" > "$private/verifier"
+    export AMD64_TRANSFER_AUTH_SECRET_FILE="$private/password"
+else
+    "$private/generate" > "$private/verifier"
+fi
 test "$(wc -c < "$private/verifier")" -eq 61
 export X86_LOGIN_ROOT=yes X86_LOGIN_HASH_FILE="$private/verifier" X86_TTY_LINK=yes
 export X86_STARTUP_UTILITIES=yes

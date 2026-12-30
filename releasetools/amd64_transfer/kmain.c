@@ -1601,7 +1601,7 @@ amd64_test_real_exec_publish(struct proc *p)
             panic("native getty actual ELF entry mismatch");
 #endif
         struct runcom_exec_observation *o=&runcom_execs[p->p_nr];
-        int login_reexec=0;
+        int login_reexec=0,auth_shell_reexec=0;
 #ifdef MINIX_AMD64_REAL_LOGIN_REEXEC_CHECK
         if (o->getty_entered && o->endpoint==p->p_endpoint &&
             !memcmp(p->p_name,"login",sizeof("login"))) {
@@ -1611,8 +1611,18 @@ amd64_test_real_exec_publish(struct proc *p)
             login_reexec=1;
         }
 #endif
+#ifdef MINIX_AMD64_REAL_AUTH_SHELL_CHECK
+        if (o->login_entered && o->endpoint==p->p_endpoint &&
+            !memcmp(p->p_name,"sh",sizeof("sh"))) {
+            if (o->root==p->p_seg.p_cr3 ||
+                p->p_reg.pc!=MINIX_AMD64_REAL_EXEC_SHELL_ENTRY)
+                panic("native shell did not replace login root");
+            auth_shell_reexec=1;
+        }
+#endif
         *o=(struct runcom_exec_observation){.endpoint=p->p_endpoint,
-            .root=p->p_seg.p_cr3,.pending=1,.login_reexec=login_reexec};
+            .root=p->p_seg.p_cr3,.pending=1,.login_reexec=login_reexec,
+            .auth_shell_reexec=auth_shell_reexec};
         return;
     }
 #endif
@@ -1661,8 +1671,14 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
             direct_print("NATIVE: REAL GETTY CPL3 KERNEL GATE\n");
         }
 #ifdef MINIX_AMD64_REAL_LOGIN_REEXEC_CHECK
-        if (o->login_reexec)
+        if (o->login_reexec) {
+            o->login_entered=1;
             direct_print("NATIVE: REAL GETTY LOGIN REEXEC CPL3\n");
+        }
+#ifdef MINIX_AMD64_REAL_AUTH_SHELL_CHECK
+        if (o->auth_shell_reexec)
+            direct_print("NATIVE: REAL LOGIN SHELL REEXEC CPL3\n");
+#endif
 #endif
 #endif
         if (p->p_name[0]=='p' && p->p_name[1]=='s' && !p->p_name[2])

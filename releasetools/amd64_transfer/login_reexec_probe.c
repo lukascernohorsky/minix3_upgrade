@@ -1,5 +1,5 @@
-/* Host-only, disposable guest console qualification. Send a fixed
- * username once; never send a password or authenticate. */
+/* Host-only disposable guest console qualification. Default reexec
+ * sends one username; explicit auth uses only a generated bootqa fixture. */
 #define _POSIX_C_SOURCE 200809L
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -12,6 +12,8 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 
 struct prompt_scan {
     char line[128];
@@ -42,6 +44,60 @@ static int login_prompt(struct prompt_scan *s,unsigned char c)
     return n>1;
 }
 
+/* The optional authentication phase only accepts the isolated bootqa
+ * fixture's ordinary prompts, then runs the read-only identity command.
+ * It never logs the raw serial stream after supplying the password. */
+struct auth_scan {
+    char line[128];
+    size_t used;
+    int overflow,step;
+};
+enum auth_event { AUTH_NONE, AUTH_PASSWORD, AUTH_ID, AUTH_DONE };
+static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
+{
+    if (c=='\r' || c=='\n') {
+        int good=s->step==2 && !s->overflow && s->used==4 &&
+            !memcmp(s->line,"1001",4);
+        s->used=0;s->overflow=0;
+        if(good){s->step=3;return AUTH_DONE;}
+        return AUTH_NONE;
+    }
+    if(s->step==3 || s->overflow) return AUTH_NONE;
+    if(s->used==sizeof(s->line)){s->overflow=1;return AUTH_NONE;}
+    s->line[s->used++]=(char)c;
+    if(s->step==0 && s->used==9 && !memcmp(s->line,"Password:",9)) {
+        s->step=1;s->used=0;return AUTH_PASSWORD;
+    }
+    if(s->step==1 && s->used==2 && !memcmp(s->line,"$ ",2)) {
+        s->step=2;s->used=0;return AUTH_ID;
+    }
+    return AUTH_NONE;
+}
+static int read_fixture_password(const char *path,char password[33])
+{
+    int fd=open(path,O_RDONLY|O_NOFOLLOW);
+    if(fd<0) return 0;
+    struct stat st;size_t used=0;int ok=0;
+    if(fstat(fd,&st) || !S_ISREG(st.st_mode) || st.st_uid!=geteuid() ||
+        (st.st_mode&0777)!=0600 || st.st_size!=32) goto done;
+    while(used<32) {
+        ssize_t n=read(fd,password+used,32-used);
+        if(n<0 && errno==EINTR) continue;
+        if(n<=0) goto done;
+        used+=(size_t)n;
+    }
+    for(size_t i=0;i<32;++i)
+        if(!((password[i]>='0'&&password[i]<='9') ||
+            (password[i]>='a'&&password[i]<='f'))) goto done;
+    password[32]='\r';ok=1;
+done:
+    close(fd);return ok;
+}
+static void clear_fixture_password(char password[33])
+{
+    volatile char *p=password;
+    for(size_t i=0;i<33;++i) p[i]=0;
+}
 static int write_all(int fd,const char *p,size_t n)
 {
     while (n) {
@@ -54,6 +110,15 @@ static int write_all(int fd,const char *p,size_t n)
     return 0;
 }
 
+static int publish_auth_result(const char *path)
+{
+    static const char marker[]="HOST: BOOTQA UID 1001 VERIFIED\n";
+    int fd=open(path,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
+    if(fd<0) return 0;
+    int result=write_all(fd,marker,sizeof(marker)-1);
+    int closed=close(fd);
+    return result==0 && closed==0;
+}
 static int selftest(void)
 {
     const char *tests[]={"login:","minix login:","error: login:",
@@ -66,20 +131,30 @@ static int selftest(void)
             if(login_prompt(&s,*p)) {++n;s.sent=1;}
         if(n!=(unsigned)expected[i]) return 1;
     }
+    struct auth_scan auth={0};
+    const char *stream="diagnostic Password:\nPassword:\r\nPassword:\r\n# \r\n$ \r\nid -u\r\n1001\r\n$ ";
+    unsigned seen[4]={0};
+    for(const unsigned char *p=(const unsigned char *)stream;*p;++p)
+        ++seen[auth_prompt(&auth,*p)];
+    if(seen[AUTH_PASSWORD]!=1 || seen[AUTH_ID]!=1 || seen[AUTH_DONE]!=1) return 1;
     puts("PASS: fixed guest login prompt scanner, at most one username");
+    puts("PASS: bootqa prompt and exact identity result, one password and one command");
     return 0;
 }
 
 int main(int argc,char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"--selftest")) return selftest();
-    if(argc!=3) return 2;
+    if(argc!=3 && argc!=5) return 2;
+    const int auth=argc==5;
+    char password[33]={0};
+    if(auth && !read_fixture_password(argv[3],password)) {clear_fixture_password(password);return 2;}
     struct sockaddr_un a={.sun_family=AF_UNIX};
-    if(strlen(argv[1])>=sizeof(a.sun_path)) return 2;
+    if(strlen(argv[1])>=sizeof(a.sun_path)) {clear_fixture_password(password);return 2;}
     strcpy(a.sun_path,argv[1]);
     signal(SIGPIPE,SIG_IGN);
     FILE *log=fopen(argv[2],"ab");
-    if(!log) return 1;
+    if(!log) {clear_fixture_password(password);return 1;}
     int fd=-1;
     const struct timespec delay={0,100000000};
     for(unsigned attempt=0;attempt<100;++attempt) {
@@ -90,8 +165,9 @@ int main(int argc,char **argv)
         fd=-1;
         nanosleep(&delay,NULL);
     }
-    if(fd<0){fclose(log);return 1;}
+    if(fd<0){clear_fixture_password(password);fclose(log);return 1;}
     struct prompt_scan scan={0};
+    struct auth_scan auth_state={0};
     struct pollfd p={.fd=fd,.events=POLLIN};
     time_t start=time(NULL);
     char buf[4096];
@@ -103,15 +179,32 @@ int main(int argc,char **argv)
         if(!r) continue;
         ssize_t n=read(fd,buf,sizeof(buf));
         if(n<0 && errno==EINTR) continue;
-        if(n<=0) {ok=scan.sent;break;}
-        if(fwrite(buf,1,(size_t)n,log)!=(size_t)n || fflush(log)) break;
+        if(n<=0) {ok=auth ? auth_state.step==3 : scan.sent;break;}
+        if((!auth || auth_state.step==0) &&
+            (fwrite(buf,1,(size_t)n,log)!=(size_t)n || fflush(log))) break;
         for(ssize_t i=0;i<n;++i) {
-            if(!login_prompt(&scan,(unsigned char)buf[i])) continue;
-            if(write_all(fd,"root\r",5)<0) goto done;
-            scan.sent=1;
+            if(!scan.sent) {
+                if(!login_prompt(&scan,(unsigned char)buf[i])) continue;
+                if(write_all(fd,auth?"bootqa\r":"root\r",auth?7:5)<0) goto done;
+                scan.sent=1;continue;
+            }
+            if(!auth) continue;
+            enum auth_event event=auth_prompt(&auth_state,(unsigned char)buf[i]);
+            if(event==AUTH_PASSWORD) {
+                if(write_all(fd,password,sizeof(password))<0) goto done;
+                clear_fixture_password(password);
+                if(fputs("\nHOST: BOOTQA PASSWORD SENT\n",log)<0 || fflush(log)) goto done;
+            } else if(event==AUTH_ID) {
+                if(write_all(fd,"id -u\r",6)<0) goto done;
+            } else if(event==AUTH_DONE) {
+                if(!publish_auth_result(argv[4])) goto done;
+                if(fputs("HOST: BOOTQA UID 1001 VERIFIED\n",log)<0 || fflush(log)) goto done;
+                ok=1;
+            }
         }
     }
 done:
+    clear_fixture_password(password);
     close(fd);
     if(fclose(log)) return 1;
     return ok?0:1;

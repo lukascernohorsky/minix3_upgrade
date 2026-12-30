@@ -75,6 +75,12 @@ case "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" in
          [ -f "${AMD64_TRANSFER_LOGIN_ELF:-}" ] || exit 2 ;;
     *) exit 2;;
 esac
+case "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" in
+    no) ;;
+    yes) [ "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" = yes ] &&
+         [ -f "${AMD64_TRANSFER_AUTH_SECRET_FILE:-}" ] || exit 2 ;;
+    *) exit 2;;
+esac
 if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ] &&
 
     [ "${AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK:-no}" != yes ]; then
@@ -157,6 +163,11 @@ boot_done() {
         if [ "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" = yes ]; then
             grep -Fq 'NATIVE: REAL GETTY LOGIN REEXEC CPL3' "$out/$boot_ram.log" || return 1
         fi
+        if [ "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes ]; then
+            grep -Fq 'NATIVE: REAL LOGIN SHELL REEXEC CPL3' "$out/$boot_ram.log" || return 1
+            test -f "$out/$boot_ram.auth-result" || return 1
+            grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$out/$boot_ram.auth-result" || return 1
+        fi
     fi
 }
 boot() {
@@ -170,9 +181,15 @@ boot() {
             [ "$boot_expected" = 'NATIVE: REAL SHELL RUNCOM FILES OK' ]; then
             cc -std=c17 -Wall -Wextra -Werror "$src/login_reexec_probe.c" -o "$out/login-probe"
             "$out/login-probe" --selftest
-            set -- "$@" -chardev "socket,id=loginprobe,path=$out/login.sock,server=on,wait=off" \
-                -serial chardev:loginprobe -serial "file:$out/$boot_ram.tty2.log"
-            "$out/login-probe" "$out/login.sock" "$out/$boot_ram.tty1.log" &
+            if [ "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes ]; then
+                set -- "$@" -chardev "socket,id=loginprobe,path=$out/login.sock,server=on,wait=off" \
+                    -serial chardev:loginprobe -serial null
+                "$out/login-probe" "$out/login.sock" "$out/$boot_ram.tty1.log" "$AMD64_TRANSFER_AUTH_SECRET_FILE" "$out/$boot_ram.auth-result" &
+            else
+                set -- "$@" -chardev "socket,id=loginprobe,path=$out/login.sock,server=on,wait=off" \
+                    -serial chardev:loginprobe -serial "file:$out/$boot_ram.tty2.log"
+                "$out/login-probe" "$out/login.sock" "$out/$boot_ram.tty1.log" &
+            fi
             probe_pid=$!
         else
             set -- "$@" -serial "file:$out/$boot_ram.tty1.log" -serial "file:$out/$boot_ram.tty2.log"
@@ -209,7 +226,11 @@ boot() {
             [ "${AMD64_TRANSFER_GETTY_CHECK:-no}" = yes ] &&
             grep -Fxq "$boot_expected" "$out/seen"; then
             if boot_getty_observed && [ "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" = yes ]; then
-                echo 'Runcom and real getty completed; missing login reexec CPL3 checkpoint'
+                if [ "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes ]; then
+                    echo 'Authentication/interactive shell gate not yet satisfied; see bounded getty and host status markers'
+                else
+                    echo 'Runcom and real getty completed; missing login reexec CPL3 checkpoint'
+                fi
             else
                 echo 'Runcom completed, but the real getty CPL3 entry and console prompt were not both observed'
             fi
@@ -402,6 +423,9 @@ if [ "$#" -ge 2 ]; then
                                     login_entry=$(awk '/Entry point address:/{print $4}' "$out/real-login-header")
                                     printf '%s\n' "$login_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
                                     real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_LOGIN_REEXEC_CHECK -DMINIX_AMD64_REAL_LOGIN_ENTRY=$login_entry"
+                                    if [ "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes ]; then
+                                        real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_AUTH_SHELL_CHECK"
+                                    fi
                                 fi
 
                             fi
@@ -543,7 +567,12 @@ if [ "$#" -ge 2 ]; then
                                                                     echo 'PASS: actual getty entered CPL3 and emitted a console login prompt'
                                                                     if [ "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" = yes ]; then
                                                                         grep -Fxq 'NATIVE: REAL GETTY LOGIN REEXEC CPL3' "$out/seen"
-                                                                        echo 'PASS: actual getty exec replaced its root and entered the login ELF in CPL3; no authentication'
+                                                                        echo 'PASS: actual getty exec replaced its root and entered the login ELF in CPL3'
+                                                                        if [ "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes ]; then
+                                                                            grep -Fxq 'NATIVE: REAL LOGIN SHELL REEXEC CPL3' "$out/seen"
+                                                                            grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$out/512.auth-result"
+                                                                            echo 'PASS: ordinary bootqa login entered real shell and returned UID 1001'
+                                                                        fi
                                                                     fi
 
                                                                 fi
