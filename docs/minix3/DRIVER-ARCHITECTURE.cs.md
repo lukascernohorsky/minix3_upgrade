@@ -147,3 +147,11 @@ VFS a datové granty. Identita z protokolu se kontroluje před předáním
 nativních čísel inode, oprávnění hostitele se nepřebírají. Izolovaný
 export nepovoluje zápis, odkazy, vnořené ani kořenové připojení.
 Hostitelský test protokolu není důkazem provozu v guestu.
+
+### Připojení VirtIO-FS
+
+Volitelný FUSE klient používá společný moderní PCI transport,
+požadavkovou a prioritní frontu pro životní cyklus uzlů. VFS adaptér
+pouze pro čtení omezuje evidenci uzlů a handle, odděluje počty lookup
+od lokálních referencí; nepřebírá oprávnění hostitele a nepodporuje
+měnící operace ani DAX. Provoz s guestem a daemonem čeká na ověření.

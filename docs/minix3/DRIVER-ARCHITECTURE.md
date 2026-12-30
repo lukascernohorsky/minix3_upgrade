@@ -151,3 +151,12 @@ native inode information, and host permissions are not imported.
 The fixed isolated export profile deliberately excludes mutations,
 links, nested mount points and root mounts. Host wire-peer evidence
 does not establish real guest filesystem operation.
+
+### VirtIO-FS attachment
+
+The optional modern-only FUSE client uses the common PCI split queues
+with separate request and high-priority lifetime operations. The
+read-only VFS adapter bounds node and handle state and separates host
+lookup counts from native references. It accepts neither host
+credentials nor mutation operations and does not implement DAX.
+Guest and external daemon interoperability are unqualified.

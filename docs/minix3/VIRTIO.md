@@ -794,3 +794,61 @@ offset reads, read-only rejection, remount, malformed replies, timeout
 and reset-before-free). It compiles the service source against actual
 MINIX headers for i386 UP/SMP and AMD64 56/120; it does not prove a
 guest, a native service link, actual DMA or kernel grant operation.
+
+### VirtIO-FS read-only filesystem service (guest qualification pending)
+
+The optional `virtio_fs` service implements the native FUSE protocol
+over modern VirtIO PCI (device 26). It uses the existing split-queue
+transport, one request queue and one high-priority queue. A fixed
+`minix-ro` tag and exactly one request queue are required. The driver
+negotiates FUSE 7.23–7.31 without optional feature flags. It performs
+INIT, GETATTR, LOOKUP, OPEN/OPENDIR, READ/READDIR, RELEASE/RELEASEDIR,
+FORGET and DESTROY. The high-priority no-reply FORGET chain is reclaimed
+before reuse. Node IDs, generations, native inode identities, lookup
+counts, directory offsets and completion IDs are validated. A bounded
+256-node cache ties local VFS references to server lookup counts;
+release precedes forget, and root/dot-dot remain local. Root-owned 0500
+directories and 0400 regular files are exposed; symlinks, special
+devices, mutations, writable/root mounts, xattrs, timestamps, DAX,
+writeback and nested mountpoints are excluded. The common reset path
+quiesces the device before freeing DMA; RPC timeouts and malformed
+completions fail closed.
+
+The host daemon must independently expose an isolated **read-only**
+directory without sensitive data or links. Launch a compatible
+virtiofsd using its version-specific read-only export option and
+Unix socket. QEMU must use shared guest RAM, and can attach that socket
+with these extra options (adapt the existing launcher and memory size):
+
+```sh
+-chardev socket,id=fs0,path=/private/test/virtiofs.sock \
+-device vhost-user-fs-pci,chardev=fs0,tag=minix-ro,num-request-queues=1
+# Configure share=on on the guest memory backend for vhost-user.
+```
+
+With a built MINIX guest, use:
+```sh
+mkdir -p /mnt/vfs
+mount -r -t virtio_fs none /mnt/vfs
+ls -l /mnt/vfs
+cat /mnt/vfs/test-file
+# Attempt a write (must fail), then:
+umount /mnt/vfs
+```
+Repeat mount/unmount against a disposable guest and compare byte
+contents and metadata to the host. This procedure is **not executed
+in a guest**; a native service link and real daemon interoperability
+remain pending.
+
+```sh
+sh releasetools/test_virtio_fs_core.sh
+sh releasetools/test_virtio_fs_service.sh
+VIRTIO_FS_UBSAN=1 sh releasetools/test_virtio_fs_service.sh
+```
+
+The test exercises the actual VFS callback source against a strict
+host FUSE wire peer, including 64-bit inodes, lookup counts,
+high-priority forget, open/release, read and directory cookies,
+malformed data/completion, timeout, reset and remount. The source
+compiles under actual MINIX headers for i386 UP/SMP and AMD64 56/120.
+These are not actual guest/device/daemon tests.

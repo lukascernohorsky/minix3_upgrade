@@ -663,3 +663,36 @@ fidů, 64bitové QID, pozice v adresáři, čtení od offsetu, odmítnutí
 zápisu, vadné odpovědi a timeout/reset. Kompilace s hlavičkami MINIXu
 pro i386 UP/SMP a AMD64 56/120 prošla; nejde o test skutečného DMA,
 grantů nebo VFS v guestu.
+
+### VirtIO-FS – souborová služba pouze pro čtení (guest kvalifikace čeká)
+
+Volitelná služba `virtio_fs` implementuje nativní FUSE nad moderním
+VirtIO PCI transportem (typ 26). Používá jednu požadavkovou a jednu
+prioritní frontu. Vyžaduje tag `minix-ro` a jednu požadavkovou
+frontu. Vyjednává FUSE 7.23–7.31 a provádí skutečné protokolové
+operace INIT, GETATTR, LOOKUP, OPEN/OPENDIR, READ/READDIR,
+RELEASE/RELEASEDIR, FORGET a DESTROY. Prioritní FORGET bez odpovědi
+čeká na dokončení. Kontrolují se identifikátory, generace, počty
+lookup, pozice adresářů a identita dokončení. Evidence nejvýše
+256 uzlů spojuje reference VFS a serveru, release předchází forget.
+Dot-dot je vyřešen lokálně. Root vlastní adresáře 0500 a soubory 0400.
+Zápis, symlinky, speciální soubory, kořenové či vnořené připojení,
+DAX, xattr, časová metadata a writeback nejsou podporovány.
+Při vadném dokončení či timeoutu reset předchází uvolnění DMA.
+
+Hostitelský daemon musí nezávisle vystavit izolovaný export pouze
+pro čtení. QEMU/virtiofsd potřebují sdílenou paměť guestu.
+[VIRTIO.md](VIRTIO.md#virtio-fs-read-only-filesystem-service-guest-qualification-pending)
+obsahuje konfiguraci, `mount -r -t virtio_fs none /mnt/vfs`,
+výpis, čtení a unmount. Skutečný guest ani nativní link zatím ověřeny nebyly.
+
+```sh
+sh releasetools/test_virtio_fs_core.sh
+sh releasetools/test_virtio_fs_service.sh
+VIRTIO_FS_UBSAN=1 sh releasetools/test_virtio_fs_service.sh
+```
+
+Hostitelský test skutečného kódu ověřuje protokol FUSE, lookup
+a forget, otevření a ukončení, čtení, adresáře, chyby a reset.
+Kompilace i386 UP/SMP i AMD64 56/120 prošla; nejde o důkaz
+skutečného provozu VFS, virtiofsd nebo DMA v guestu.
