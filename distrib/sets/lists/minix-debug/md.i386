@@ -47,6 +47,7 @@
 ./usr/libdata/debug/service/virtio_blk.debug            minix-debug     debug
 ./usr/libdata/debug/service/virtio_console.debug        minix-debug     debug
 ./usr/libdata/debug/service/virtio_fs.debug             minix-debug     debug
+./usr/libdata/debug/service/virtio_gpu.debug             minix-debug     debug
 ./usr/libdata/debug/service/virtio_input.debug             minix-debug     debug
 ./usr/libdata/debug/service/virtio_net.debug            minix-debug     debug
 ./usr/libdata/debug/service/virtio_rng.debug            minix-debug     debug

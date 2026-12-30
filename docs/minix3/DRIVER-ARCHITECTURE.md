@@ -169,3 +169,13 @@ and delegates device ownership and TTY routing to the input server.
 Capability checks, bounded interrupt processing and release of held
 keys/buttons on lost events or reset keep device state separate from
 the input server. Host fixture evidence is not guest qualification.
+
+### VirtIO GPU attachment
+
+The optional 2D framebuffer uses the common modern PCI control queue
+and private resource backing. Existing framebuffer ioctls and grants
+are independent of the wire resource lifetime. Fenced transfers,
+scanout switches, detach and unref guard DMA ownership; device reset
+precedes release on a protocol fault. No physical DMA addresses are
+exported to clients. Host tests and guest probe compilation do not
+establish actual display operation.

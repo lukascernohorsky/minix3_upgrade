@@ -904,3 +904,54 @@ and tablet capabilities, fragmented availability of receive slots,
 repeat, drop recovery, negative relative deltas, absolute endpoints,
 LED status, malformed completion and timeout/reset. Actual source
 objects build for i386 UP/SMP and AMD64 56/120.
+
+### VirtIO GPU 2D framebuffer (guest qualification pending)
+
+The optional `virtio_gpu` character service uses modern VirtIO PCI
+(device 16) with the existing split-queue transport. It discovers an
+enabled scanout, creates a B8G8R8X8 32-bit resource, attaches private
+physical backing, transfers dirty rows to the host, sets the scanout
+and flushes the image. MINIX framebuffer read/write and
+FBIOGET/PUT_VSCREENINFO, FBIOGET_FSCREENINFO and zero-offset
+FBIOPAN_DISPLAY operate through grants. Mode changes allocate a
+replacement resource before switching; allocation failure retains the
+old mode. Fenced commands verify completion before detach/unref or
+DMA backing release. A timeout, error or malformed fence resets the
+device before either resource is freed. The profile is one scanout,
+up to 2048 pixels per dimension and 8 MiB backing, with no mmap of DMA
+memory, panning, 3D, hardware cursor, or automatic hotplug mode
+switching. Existing framebuffer major 19 is used only when manually
+activating this service on i386; the original framebuffer driver is
+not replaced for other architectures.
+
+Add a modern 2D GPU to the QEMU guest:
+```sh
+-device virtio-gpu-pci,disable-legacy=on
+```
+In the built MINIX guest, with a graphical QEMU display selected:
+```sh
+# If not already present:
+mknod /dev/fb0 c 19 0
+chmod 600 /dev/fb0
+minix-service up /service/virtio_gpu -dev /dev/fb0
+# Copy releasetools/virtio_gpu_guest_probe.c into the guest:
+cc -o /tmp/gpu-probe virtio_gpu_guest_probe.c
+/tmp/gpu-probe /dev/fb0
+minix-service down virtio_gpu
+```
+The probe requests 800x600, writes three color bands, checks exact
+guest readback and issues a full flush. Verify that the actual QEMU
+window shows red/green/blue bands. Repeat mode changes and shutdown;
+the probe source compiles but has **not run in a guest**, and the
+native service link/actual scanout remain unqualified.
+
+```sh
+sh releasetools/test_virtio_gpu_core.sh
+sh releasetools/test_virtio_gpu_service.sh
+VIRTIO_GPU_UBSAN=1 sh releasetools/test_virtio_gpu_service.sh
+```
+The actual source is exercised against a host GPU wire peer that
+copies real pixel bytes on transfer and checks flush, fences, mode
+replacement, allocation and grant refusal, detach/unref and reset
+before freeing backing. The service and guest probe compile to
+ELF32 i386 UP/SMP and ELF64 AMD64 56/120.

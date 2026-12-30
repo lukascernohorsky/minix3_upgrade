@@ -725,3 +725,35 @@ VIRTIO_INPUT_UBSAN=1 sh releasetools/test_virtio_input_service.sh
 Hostitelský test skutečného kódu pokrývá klávesnici, myš, tablet,
 opakování, ztracené události, LED, chyby a reset; kompilace
 i386 UP/SMP a AMD64 56/120 prošla.
+
+### VirtIO GPU 2D framebuffer (guest kvalifikace čeká)
+
+Volitelná znaková služba `virtio_gpu` využívá moderní VirtIO PCI (typ
+16) a společné split fronty. Zjišťuje aktivní scanout, vytváří 32bitový
+B8G8R8X8 zdroj, připojuje vlastní fyzickou paměť, přenáší dotčené
+řádky obrazu a provádí flush. Existující framebufferové čtení,
+zápis a ioctl FBIOGET/PUT_VSCREENINFO, FBIOGET_FSCREENINFO a nulový
+FBIOPAN_DISPLAY pracují s granty. Změna módu nejprve alokuje nový
+zdroj; neúspěšná alokace zachová původní mód. Fence potvrzuje
+dokončení před detach/unref a uvolněním backing paměti; chyba nebo
+timeout vede k resetu před uvolněním obou zdrojů. Jeden scanout,
+nejvýše 2048 pixelů na rozměr a 8 MiB; bez mmap DMA, 3D,
+hardwarového kurzoru, panningu a automatické změny módu při hotplug.
+
+Na i386 lze volitelně použít původní framebuffer major 19 a
+`/dev/fb0`. Konfigurace QEMU a spuštění služby jsou v
+[VIRTIO.md](VIRTIO.md#virtio-gpu-2d-framebuffer-guest-qualification-pending).
+`releasetools/virtio_gpu_guest_probe.c` nastaví rozlišení 800x600,
+zapíše barevné pruhy, ověří zpětné čtení a provede flush. Obraz je
+nutné ověřit ve skutečném QEMU okně. Guest test a nativní link
+dosud neproběhly.
+
+```sh
+sh releasetools/test_virtio_gpu_core.sh
+sh releasetools/test_virtio_gpu_service.sh
+VIRTIO_GPU_UBSAN=1 sh releasetools/test_virtio_gpu_service.sh
+```
+Hostitelský test skutečného kódu kontroluje obsah přenesených pixelů,
+flush a fence, změnu módu, odmítnutí grantu a alokace, potvrzené
+detach/unref a reset. Zdroj služby i guest probe se kompilují
+pro i386 UP/SMP a AMD64 56/120.

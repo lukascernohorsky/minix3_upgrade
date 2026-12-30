@@ -32,6 +32,7 @@
 ./etc/system.conf.d/virtio_9p                           minix-base
 ./etc/system.conf.d/virtio_console                      minix-base
 ./etc/system.conf.d/virtio_fs                           minix-base
+./etc/system.conf.d/virtio_gpu                           minix-base
 ./etc/system.conf.d/virtio_input                          minix-base
 ./etc/system.conf.d/virtio_net                          minix-base
 ./etc/system.conf.d/virtio_rng                          minix-base
@@ -76,6 +77,7 @@
 ./service/virtio_blk                                    minix-base
 ./service/virtio_console                                minix-base
 ./service/virtio_fs                                     minix-base
+./service/virtio_gpu                                     minix-base
 ./service/virtio_input                                    minix-base
 ./service/virtio_net                                    minix-base
 ./service/virtio_rng                                    minix-base

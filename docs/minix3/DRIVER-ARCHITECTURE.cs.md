@@ -164,3 +164,13 @@ rozhraní inputdriver. Vlastnictví zařízení a směrování do TTY
 náleží input serveru; kontrolované schopnosti, omezené zpracování
 a uvolnění stisknutých kláves oddělují stav zařízení od systému.
 Hostitelský test nenahrazuje guest kvalifikaci.
+
+### Připojení VirtIO GPU
+
+Volitelný 2D framebuffer používá společnou moderní PCI řídicí frontu
+a vlastní backing paměť zdrojů. Existující framebufferové ioctl
+a granty jsou oddělené od životního cyklu GPU zdroje. Fenced transfer,
+změna scanoutu, detach a unref chrání vlastnictví DMA; při chybě
+reset předchází uvolnění. Klientům se nepředávají fyzické adresy.
+Hostitelské testy a kompilace guest probe nejsou důkazem provozu
+skutečného obrazu.
