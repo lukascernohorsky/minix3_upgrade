@@ -49,6 +49,9 @@ class ReinstallMatrixTests(unittest.TestCase):
         self.assertEqual(LANES['mbr'], ['mbr-reinstall'])
         outputs = dict.fromkeys(LANES, 'false')
         outputs['mbr'] = 'true'
+        # Network qualification is an independent selection output,
+        # not a separate job in LANES.
+        outputs['virtio_network'] = 'false'
         jobs = {'build': {'result': 'success', 'outputs': outputs},
                 'mbr-reinstall': {'result': 'success'}}
         required, errors = evaluate(jobs, 'false')

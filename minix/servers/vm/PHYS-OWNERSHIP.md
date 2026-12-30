@@ -87,7 +87,7 @@ may continue holding it; they must never acquire more pages there.
 Current native VM allocator still covers physical addresses below 4 GiB,
 on **both** i386 and AMD64. Wire-facing addresses/tokens are 64-bit; no
 unchecked narrowing. Current caps: 256 live/retained ranges, 32 distinct
-device BDF generations (tombstones retained), 32 platform apertures,
+device BDF slots (last incarnation tombstones retained), 32 platform apertures,
 64 MiB total balloon capacity including quarantine (2 MiB per allocation),
 1 GiB per external aperture, 64 MiB per Memory transaction, 4 KiB per
 PMEM copy. Apertures and quarantined records are retained for VM
