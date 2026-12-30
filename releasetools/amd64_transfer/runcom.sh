@@ -53,6 +53,9 @@ grep -qx "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $2" "$sdk/ELF64/minix/ipc_abi_c
 sh releasetools/test_x86_native_ahci_driver.sh "$nb" "$sdk"
 sh releasetools/test_ahci_bounds.sh
 sh releasetools/test_ahci_open_close.sh
+sh releasetools/test_ahci_startup.sh
+sh releasetools/test_ahci_quiesce.sh
+sh releasetools/test_x86_acpi_resource_gate.sh
 sh releasetools/test_amd64_ahci_data_probe.sh
 sh releasetools/test_x86_native_boot_image.sh "$sdk"
 sh releasetools/test_amd64_ps_live.sh "$sdk"

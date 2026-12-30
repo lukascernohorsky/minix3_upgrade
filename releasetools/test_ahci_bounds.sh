@@ -76,6 +76,16 @@ int main(void)
 	assert(ahci_bit(31)==UINT32_C(0x80000000));
 	assert(ahci_bit(32)==0);
 	assert(ahci_dma_range(0x1000,4096,4194304));
+	assert(ahci_pci_class_valid(0x01060100));
+	assert(ahci_pci_class_valid(0x010601ff));
+	assert(!ahci_pci_class_valid(0x01060001));
+	assert(!ahci_pci_class_valid(0x02000000));
+	assert(!ahci_pci_class_valid(UINT32_MAX));
+	assert(ahci_dma_aligned(0x1000,4096,4194304,4096));
+	assert(!ahci_dma_aligned(0x1002,4096,4194304,4096));
+	assert(!ahci_dma_aligned(0x1000,4096,4194304,0));
+	assert(!ahci_dma_aligned(UINT32_MAX-1,4,4194304,2));
+	assert(ahci_dma_aligned(0x1002,512,4194304,2));
 	assert(!ahci_dma_range(UINT32_MAX-1,4,4194304));
 	assert(!ahci_dma_range(0,4096,4194304));
 	assert(ahci_port_mask_valid(0x80000000U,32));

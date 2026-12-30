@@ -107,3 +107,21 @@ awk '/^static void ahci_init\(/ { ininit=1 }
      ininit && /ahci_set_master\(devind, 1\)/ { enable=NR }
      ininit && /port_activate\(&port_state\[port\]\)/ { activate=NR }
      ininit && /^}/ { exit !(disable && disable < preflight && preflight < allocate && allocate < enable && enable < activate) }' "$src"
+# The complete production initializer is too hardware-dependent to call
+# here; independently enforce the sequencing in the actual source.
+awk '
+    /^static void ahci_init\(int devind\)$/ { active=1; next }
+    active && /^}/ { active=0; done=1 }
+    active && /if \(ahci_reset\(\) != OK\)/ { reset=NR }
+    active && /panic\("AHCI setup control readback failed"\)/ { masked=NR }
+    active && /sys_irqsetpolicy\(/ { registered=NR; nregister++ }
+    active && /port_prepare\(/ { prepared=NR }
+    active && /port_activate\(/ { activated=NR }
+    active && /sys_irqenable\(/ { enabled=NR; nenable++ }
+    active && /hba_write\(AHCI_HBA_GHC, ghc \| AHCI_HBA_GHC_AE \| AHCI_HBA_GHC_IE\)/ { delivered=NR }
+    END {
+        exit !(done && reset && reset<masked && masked<prepared &&
+            prepared<activated && activated<registered && registered<enabled &&
+            enabled<delivered && nregister==1 && nenable==1)
+    }' "$src"
+echo 'PASS: production IRQ registration and enable follow reset/masking and port preparation'

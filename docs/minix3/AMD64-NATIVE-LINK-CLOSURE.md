@@ -819,3 +819,24 @@ lifecycle is operational in a disposable guest. Next require the real
 AHCI-backed filesystem root and actual installed SATA reboot. The native
 release qualification guard remains in effect; no driver permissions are
 broadened to make this test pass.
+
+### Storage resource admission and teardown
+
+Before admitting storage services to the native AMD64 boot, the legacy
+ACPI-wide physical-memory grant is explicitly refused on AMD64. This is
+a fail-closed qualification state, not a replacement firmware resource
+authority. The legacy i386 behaviour is unchanged. Normal ACPI table and
+device-resource handling still needs a validated firmware inventory and
+independently enforced ownership; do not activate the storage probe by
+granting broad access.
+
+AHCI independently checks the configured SATA/AHCI PCI class after
+reservation and checks the BAR alignment. It enforces DMA buffer alignment
+in release builds in addition to the unchanged 32-bit aperture. Because registering the existing IRQ policy may itself unmask the line,
+both registration and enable follow reset, confirmed hardware masking,
+and preparation and activation of all port resources. Teardown must successfully
+withdraw the IRQ policy before freeing buffers or unmapping registers; an
+unconfirmed withdrawal leaves the backing allocated. These are conservative
+checks of existing interfaces, not proof of DMA isolation or successful
+device activation. The inert fixture and actual object builds are separate
+from the future real device qualification.

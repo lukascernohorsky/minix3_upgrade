@@ -66,9 +66,9 @@ struct port_state {
 	int stuck_cmd, stuck_fis;
 };
 static struct port_state port_state[2];
-static struct { int nr_ports; void *base; size_t size; int hook_id, devind; } hba_state={2,0,0,0,0};
+static struct { int nr_ports; void *base; size_t size; int hook_id, devind, irq_registered; } hba_state={2,0,0,0,0,1};
 static int ahci_shutdown_started, ahci_device_checks;
-static int fails, starts, frees, resets, successes, reset_failure, master_failure, last_fail_state;
+static int fails, starts, frees, resets, successes, reset_failure, master_failure, irq_failure, irq_removed, last_fail_state;
 static unsigned port_read(struct port_state *ps,int reg)
 {
 	return ps->regs[reg];
@@ -102,12 +102,12 @@ static int ahci_reset(void) { ++resets; return reset_failure?EIO:OK; }
 static int ahci_set_master(int devind,int enable) { (void)devind; assert(!enable); return master_failure?EIO:OK; }
 static void port_free(struct port_state *ps)
 {
-	assert(resets==1 && !reset_failure);
+	assert(resets==1 && !reset_failure && !hba_state.irq_registered);
 	assert(!(ps->regs[AHCI_PORT_CMD] & (AHCI_PORT_CMD_CR|AHCI_PORT_CMD_ST|AHCI_PORT_CMD_FR|AHCI_PORT_CMD_FRE)));
 	++frees;
 }
-static int vm_unmap_phys(int e,void *v,size_t n) { (void)e;(void)v;(void)n;return OK; }
-static int sys_irqrmpolicy(int *i) { (void)i;return OK; }
+static int vm_unmap_phys(int e,void *v,size_t n) { (void)e;(void)v;(void)n;assert(!hba_state.irq_registered);return OK; }
+static int sys_irqrmpolicy(int *i) { (void)i;if(irq_failure)return EIO;++irq_removed;return OK; }
 #include "port_dma_unsafe.inc"
 #include "port_stop.inc"
 #include "port_disconnect.inc"
@@ -118,13 +118,14 @@ static int sys_irqrmpolicy(int *i) { (void)i;return OK; }
 static void init(void)
 {
 	memset(port_state,0,sizeof(port_state));
+	hba_state.irq_registered=1;
 	for (int i=0;i<2;i++) {
 		port_state[i].state=STATE_GOOD_DEV;
 		port_state[i].regs[AHCI_PORT_CMD]=AHCI_PORT_CMD_ST|AHCI_PORT_CMD_CR|AHCI_PORT_CMD_FRE|AHCI_PORT_CMD_FR;
 		port_state[i].pending=1;
 		port_state[i].regs[AHCI_PORT_IE]=UINT32_MAX;
 	}
-	fails=starts=frees=resets=successes=reset_failure=master_failure=ahci_shutdown_started=last_fail_state=0;
+	fails=starts=frees=resets=successes=reset_failure=master_failure=irq_failure=irq_removed=ahci_shutdown_started=last_fail_state=0;
 }
 int main(void)
 {
@@ -152,7 +153,11 @@ int main(void)
 	assert(ahci_stop()==EIO && frees==0 && resets==1);
 	init(); master_failure=1;
 	assert(ahci_stop()==EIO && frees==0 && resets==1);
-	init(); assert(ahci_stop()==OK && frees==2 && resets==1);
+	init(); irq_failure=1;
+	assert(ahci_stop()==EIO && frees==0 && resets==1 && !irq_removed);
+	init(); assert(ahci_stop()==OK && frees==2 && resets==1 && irq_removed==1);
+	init(); hba_state.irq_registered=0;
+	assert(ahci_stop()==OK && frees==2 && resets==1 && irq_removed==0);
 	puts("AHCI fatal completion, stop readback and two-phase shutdown fixtures passed");
 	return 0;
 }

@@ -134,6 +134,7 @@ static struct {
 	int devind;		/* reserved PCI device */
 	int irq;		/* IRQ number */
 	int hook_id;		/* IRQ hook ID */
+	int irq_registered;	/* existing policy successfully installed */
 } hba_state;
 
 #define hba_read(r)		(hba_state.base[r])
@@ -1012,8 +1013,8 @@ static int port_get_padbuf(struct port_state *ps, size_t size)
 	ps->pad_size = size;
 	ps->pad_base = alloc_contig(ps->pad_size, 0, &ps->pad_phys);
 
-	if (ps->pad_base != NULL && !ahci_dma_range(ps->pad_phys,
-	    ps->pad_size, 2U * MAX_TRANSFER)) {
+	if (ps->pad_base != NULL && !ahci_dma_aligned(ps->pad_phys,
+	    ps->pad_size, 2U * MAX_TRANSFER, AHCI_TMP_ALIGN)) {
 		free_contig(ps->pad_base, ps->pad_size);
 		ps->pad_base = NULL;
 		return EINVAL;
@@ -1992,26 +1993,30 @@ static void port_alloc(struct port_state *ps)
 	ps->mem_base = alloc_contig(ps->mem_size, AC_ALIGN4K, &ps->mem_phys);
 	if (ps->mem_base == NULL)
 		panic("unable to allocate port memory");
-	if (!ahci_dma_range(ps->mem_phys, ps->mem_size, UINT32_MAX))
-		panic("port memory outside 32-bit DMA aperture");
+	if (!ahci_dma_aligned(ps->mem_phys, ps->mem_size, UINT32_MAX, 4096))
+		panic("invalid port memory range or alignment");
 	memset(ps->mem_base, 0, ps->mem_size);
 
 	ps->cl_base = (u32_t *) ps->mem_base;
 	ps->cl_phys = ps->mem_phys;
-	assert(ps->cl_phys % AHCI_CL_SIZE == 0);
+	if (ps->cl_phys % AHCI_CL_SIZE != 0)
+		panic("invalid AHCI DMA buffer alignment");
 
 	ps->fis_base = (u32_t *) (ps->mem_base + fis_off);
 	ps->fis_phys = ps->mem_phys + fis_off;
-	assert(ps->fis_phys % AHCI_FIS_SIZE == 0);
+	if (ps->fis_phys % AHCI_FIS_SIZE != 0)
+		panic("invalid AHCI DMA buffer alignment");
 
 	ps->tmp_base = (u8_t *) (ps->mem_base + tmp_off);
 	ps->tmp_phys = ps->mem_phys + tmp_off;
-	assert(ps->tmp_phys % AHCI_TMP_ALIGN == 0);
+	if (ps->tmp_phys % AHCI_TMP_ALIGN != 0)
+		panic("invalid AHCI DMA buffer alignment");
 
 	for (i = 0; i < NR_CMDS; i++) {
 		ps->ct_base[i] = ps->mem_base + ct_offs[i];
 		ps->ct_phys[i] = ps->mem_phys + ct_offs[i];
-		assert(ps->ct_phys[i] % AHCI_CT_ALIGN == 0);
+		if (ps->ct_phys[i] % AHCI_CT_ALIGN != 0)
+			panic("invalid AHCI DMA buffer alignment");
 	}
 
 	/* No BAR/ring publication is allowed while either engine is active.
@@ -2158,7 +2163,11 @@ static int ahci_probe(int skip)
 			return -1;
 	}
 
+	/* The PCI service still owns admission and reservation. Independently
+	 * confirm this is the configured AHCI class before touching any BAR. */
 	pci_reserve(devind);
+	if (!ahci_pci_class_valid(pci_attr_r32(devind, PCI_REV)))
+		return -1;
 
 	return devind;
 }
@@ -2221,7 +2230,7 @@ static void ahci_init(int devind)
 	if ((r = pci_get_bar(devind, PCI_BAR_6, &base, &size, &ioflag)) != OK)
 		panic("unable to retrieve BAR: %d", r);
 
-	if (ioflag || !ahci_dma_range(base, size, UINT32_MAX))
+	if (ioflag || !ahci_dma_aligned(base, size, UINT32_MAX, sizeof(u32_t)))
 		panic("invalid AHCI memory BAR");
 
 	/* There must be at least one port, and at most NR_PORTS ports. Limit
@@ -2246,16 +2255,6 @@ static void ahci_init(int devind)
 	if (hba_state.base == MAP_FAILED)
 		panic("unable to map HBA memory");
 
-	/* Retrieve, allocate and enable the controller's IRQ. */
-	hba_state.irq = pci_attr_r8(devind, PCI_ILR);
-	hba_state.hook_id = 0;
-
-	if ((r = sys_irqsetpolicy(hba_state.irq, 0, &hba_state.hook_id)) != OK)
-		panic("unable to register IRQ: %d", r);
-
-	if ((r = sys_irqenable(&hba_state.hook_id)) != OK)
-		panic("unable to enable IRQ: %d", r);
-
 	/* Reset the HBA. */
 	if (ahci_reset() != OK)
 		panic("unable to reset HBA");
@@ -2269,6 +2268,14 @@ static void ahci_init(int devind)
 	if (ghc == UINT32_MAX || !(ghc & AHCI_HBA_GHC_AE) ||
 	    (ghc & (AHCI_HBA_GHC_IE | AHCI_HBA_GHC_HR)))
 		panic("AHCI setup control readback failed");
+
+	/* Validate the existing route before allocation. The actual kernel
+	 * policy is registered later: registration itself may unmask the IRQ. */
+	hba_state.irq = pci_attr_r8(devind, PCI_ILR);
+	if (hba_state.irq == 0xff)
+		panic("AHCI has no routed PCI interrupt");
+	hba_state.hook_id = 0;
+	hba_state.irq_registered = 0;
 
 	/* Limit the maximum number of commands to the controller's value. */
 	/* Note that we currently use only one command anyway. */
@@ -2331,6 +2338,15 @@ static void ahci_init(int devind)
 		if ((mask & ahci_bit(port)) && port_activate(&port_state[port]) != OK)
 			goto failed;
 
+	/* IRQ_SETPOLICY installs and may unmask the hardware line. Register
+	 * only now, with resources prepared and HBA interrupts still masked.
+	 * On failure retain backing and use the same containment path. */
+	if ((r = sys_irqsetpolicy(hba_state.irq, 0, &hba_state.hook_id)) != OK)
+		goto failed;
+	hba_state.irq_registered = 1;
+	if ((r = sys_irqenable(&hba_state.hook_id)) != OK)
+		goto failed;
+
 	/* Connection events can now be delivered, including ones latched
 	 * during link reset. Do not clear the pending status here.
 	 */
@@ -2386,6 +2402,15 @@ static int ahci_stop(void)
 		printf("AHCI: shutdown halt unconfirmed; keep DMA allocations\n");
 		return EIO;
 	}
+	/* Withdraw delivery before freeing buffers or unmapping registers.
+	 * If withdrawal is not confirmed, retain the resources. */
+	if (hba_state.irq_registered) {
+		if ((r = sys_irqrmpolicy(&hba_state.hook_id)) != OK) {
+			printf("AHCI: IRQ withdrawal unconfirmed (%d); keep allocations\n", r);
+			return EIO;
+		}
+		hba_state.irq_registered = 0;
+	}
 	for (port = 0; port < hba_state.nr_ports; port++) {
 		ps = &port_state[port];
 		if (ps->state != STATE_NO_PORT)
@@ -2396,8 +2421,6 @@ static int ahci_stop(void)
 			hba_state.size)) != OK)
 		panic("unable to unmap HBA memory: %d", r);
 
-	if ((r = sys_irqrmpolicy(&hba_state.hook_id)) != OK)
-		panic("unable to deregister IRQ: %d", r);
 	return OK;
 }
 
@@ -2423,6 +2446,10 @@ static void ahci_intr(unsigned int UNUSED(mask))
 	struct port_state *ps;
 	u32_t mask;
 	int r, port;
+
+	/* An already queued notification after policy withdrawal is inert. */
+	if (!hba_state.irq_registered)
+		return;
 
 	/* Handle an interrupt for each port that has the interrupt bit set. */
 	mask = hba_read(AHCI_HBA_IS);

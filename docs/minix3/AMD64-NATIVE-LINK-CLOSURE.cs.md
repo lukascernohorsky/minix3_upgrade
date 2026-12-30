@@ -741,3 +741,20 @@ vyžaduje bezpečné zprovoznění stávající infrastruktury PCI/ACPI/AHCI a
 životního cyklu VM, DMA a přerušení v izolovaném virtuálním stroji.
 Poté se ověřuje skutečný root na SATA a instalace včetně restartu.
 Pojistka sestavení release i existující oprávnění zůstávají zachovány.
+
+### Přidělování a uvolňování prostředků úložiště
+
+AMD64 před spuštěním úložných služeb výslovně odmítá historické plošné
+oprávnění ACPI k fyzické paměti. Jde o konzervativní stav kvalifikace,
+nikoli o již dokončenou náhradu správou prostředků firmwaru. Chování i386
+zůstává beze změny. Pro spuštění je stále nutný ověřený inventář tabulek
+a přidělených prostředků a nezávislé vynucení vlastnictví.
+
+AHCI po rezervaci nezávisle ověřuje nakonfigurovanou třídu PCI SATA/AHCI
+a zarovnání BAR. Kontroluje také zarovnání DMA i v release buildu při
+zachování dosavadního 32bitového adresního rozsahu. Registrace IRQ může sama odmaskovat linku; registrace i povolení proto
+následují až po resetu, ověřeném zamaskování přerušení řadiče a přípravě
+a aktivaci prostředků portů. Při ukončení musí být odregistrování IRQ
+potvrzeno před uvolněním paměti a odmapováním registrů. Pokud potvrzeno
+není, paměť zůstane zachována. Tyto kontroly stávajících rozhraní nejsou
+důkazem nezávislé izolace DMA ani skutečného spuštění ovladače.
