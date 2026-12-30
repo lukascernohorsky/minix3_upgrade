@@ -1445,6 +1445,8 @@ done
 echo 'IPC size census: i386 256/256 fit; amd64 260/260 fit (56-byte payload)'
 sh releasetools/test_amd64_rs_lookup_inline.sh
 sh releasetools/test_amd64_vm_boot_supervisor.sh
+sh releasetools/test_amd64_rs_sched_handoff.sh
+sh releasetools/test_amd64_rs_anon.sh
 
 # Compile the complete production header in both data models.
 for bits in 32 64; do

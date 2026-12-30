@@ -620,3 +620,55 @@ manager, and the one-time fixed transition. Both real production
 kernels and the full architecture contract pass. The qualification
 build records the completion category; the next QEMU run must
 demonstrate successful VM and subsequent service configuration.
+
+### Native SCHED handoff and completed runcom (2026-12-30)
+
+Base: PR #677, `e3ea2121d0a76254906f50417ecc3710b032ce81` (CI #31).
+The native dispatcher formerly admitted SCHEDCTL/SCHEDULE for ordinary
+users only. A successful restrictive RS_EDIT now arms a one-time proof
+of that exact service's real RS -> SCHED SCHEDULING_START IPC. The
+common handlers retain authority over assignment and scheduling; the
+qualification checks the actual scheduler pointer, priority, quantum,
+and runnable quantum state, not just OK replies. Subsequent scheduling
+is scoped to the existing owner. The existing kernel-scheduled service
+path and configuration remain unchanged. INIT's existing shared user
+privilege is restricted without acquiring system-process privilege.
+
+The root MFS edit subsequently exposed two missing operations in RS's
+normal read_exec path: bounded read-only VFS/MFS transfers tied to the
+real blocked requester, and private eager anonymous pages in RS's
+existing sealed root. These use the existing checked VFS grant and VM
+region/backing-page machinery; no cross-process allocation, RWX,
+fixed mapping or write-file authority is added.
+
+Local validation on Linux x86_64, QEMU 10.0.13 TCG / OVMF, separate
+IPC56 and IPC120 SDKs and outputs:
+
+- `sh releasetools/test_x86_build_target.sh`: PASS, including i386 IPC
+  consumer compilation and both new host regressions.
+- Both profiles: real ELF64 kernel and service link checks PASS.
+- Initial `AMD64_RUNCOM_PHASE=completion sh build.sh -m amd64 -a x86_64
+  -O <external-output> -V MINIX_IPC_PAYLOAD=<56|120> amd64-runcom`
+  reached MIB, PFS and INIT configuration, then failed at root MFS's
+  image allocation. After the above RS allocator correction, both
+  staged SDKs were refreshed with the changed com.h; the same kernel,
+  production service build, embedded MFS validation and real transfer
+  test were rerun with the completion flags. Both returned 0.
+- Both actual OVMF guests reported exactly three
+  `NATIVE: RS EDIT CHECK: userspace service scheduling verified`
+  markers, `NATIVE: REAL RS ACTIVE ANON PAGE MAPPED`,
+  `NATIVE: REAL INIT RUNCOM WAIT STATUS 0x00000000`,
+  `NATIVE: REAL INIT RUNCOM EXIT ZERO`, and
+  `NATIVE: REAL SHELL RUNCOM FILES OK`. The completion gate now also
+  requires the scheduler and allocator evidence.
+
+This is a runcom qualification, not an installed or fully qualified
+production system. The existing RTC driver startup still returns
+ENOTSUP from srv_fork (the existing fallback date is used); one live
+console also reported `/var/run/devmand.pid: Not supported` even though
+the asynchronous startup script returned zero. Next: continue past the
+runcom gate, qualify getty/login and fix the dynamic RS service lifecycle
+(fork, privilege setup, transactional exec and cleanup), including RTC
+and devmand. Then qualify the full release media and SATA install/reboot.
+No authentication, BIOS boot, release ISO/IMG or disk restart has been
+demonstrated by this test.

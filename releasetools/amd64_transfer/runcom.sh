@@ -64,6 +64,8 @@ sh releasetools/test_rs_staged_input.sh
 sh releasetools/test_rs_edit_transaction.sh
 sh releasetools/test_priv_update_validation.sh
 sh releasetools/test_amd64_rs_restrict.sh
+sh releasetools/test_amd64_rs_sched_handoff.sh
+sh releasetools/test_amd64_rs_anon.sh
 sh releasetools/test_amd64_vm_rs_priv.sh "$sdk"
 sh releasetools/test_amd64_pm_boot_param.sh "$sdk"
 cc -std=c17 -Wall -Wextra -Werror -Ireleasetools \

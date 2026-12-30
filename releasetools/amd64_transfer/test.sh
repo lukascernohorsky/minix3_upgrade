@@ -454,6 +454,10 @@ if [ "$#" -ge 2 ]; then
                                                             if [ "${AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK:-no}" = yes ]; then
                                                                 grep -Fxq "NATIVE: REAL RS RESTRICTIVE EDIT VERIFIED" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RS EDIT SCHEDULING VERIFIED" "$out/seen"
+                                                                # MIB, PFS and the root MFS must actually acquire SCHED
+                                                                # after their respective restrictive RS edits.
+                                                                test "$(grep -Fxc 'NATIVE: RS EDIT CHECK: userspace service scheduling verified' "$out/seen")" -ge 3
+                                                                grep -Fxq "NATIVE: REAL RS ACTIVE ANON PAGE MAPPED" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL INIT RUNCOM EXIT ZERO" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RUNCOM REPEATED CHILD EXEC CPL3 OK" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL DYNAMIC ROOT RESERVATION REUSED" "$out/seen"

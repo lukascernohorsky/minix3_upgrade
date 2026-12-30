@@ -460,7 +460,7 @@
 #define MINIX_AMD64_BOOT_ANON_END  0x51000000ULL
 #define MINIX_AMD64_BOOT_HEAP_GROWTH (8ULL*1024*1024)
 #define MINIX_AMD64_BOOT_ALLOC_SERVICE(ep) \
-    ((ep)==VFS_PROC_NR || (ep)==DS_PROC_NR || (ep)==MIB_PROC_NR || \
+    ((ep)==RS_PROC_NR || (ep)==VFS_PROC_NR || (ep)==DS_PROC_NR || (ep)==MIB_PROC_NR || \
      (ep)==MFS_PROC_NR || (ep)==PFS_PROC_NR)
 #endif
 

@@ -300,9 +300,13 @@ static const uint64_t init_required_signals =
 static int vfs_vm_op, vfs_guard_pending, vfs_guard_reported;
 static int vfs_active_map, vfs_active_guard, vfs_active_heap;
 static int vfs_brk_ok;
-static int mfs_active_map, ds_active_map;
+static int mfs_active_map, ds_active_map, rs_active_map;
 void amd64_test_boot_active_map(int slot, int heap, int remove)
 {
+    if (slot==RS_PROC_NR && !heap && !remove && !rs_active_map) {
+        rs_active_map=1;
+        direct_print("NATIVE: REAL RS ACTIVE ANON PAGE MAPPED\n");
+    }
     if (slot==MFS_PROC_NR && !heap && !remove && !mfs_active_map) {
         mfs_active_map=1;
         direct_print("NATIVE: REAL MFS ACTIVE ANON PAGE MAPPED\n");

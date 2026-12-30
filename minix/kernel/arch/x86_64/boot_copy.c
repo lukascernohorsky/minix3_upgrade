@@ -264,6 +264,10 @@ static struct {
 } boot_rs_start;
 
 static int boot_rs_edit_refused(const char *);
+static int boot_rs_file_io(struct proc *, int);
+static void boot_rs_sched_delivery(struct proc *, const message *);
+static void boot_rs_sched_result(struct proc *, const message *, vir_bytes);
+
 
 static int
 rs_label_matches(const struct rss_label *label, vir_bytes src, size_t n)
@@ -708,6 +712,7 @@ deliver_boot_message(struct proc *p)
         return EFAULT;
     const message *msg=&p->p_delivermsg;
     boot_vm_note_init(p,msg);
+    boot_rs_sched_delivery(p,msg);
     if (p==proc_addr(RS_PROC_NR) &&
         (msg->m_type==RS_UP || msg->m_type==RS_EDIT)) {
         memset(&boot_rs_start,0,sizeof(boot_rs_start));
@@ -740,7 +745,9 @@ deliver_boot_message(struct proc *p)
     if (p==proc_addr(VFS_PROC_NR)) {
         struct proc *user=endpoint_lookup(p->p_delivermsg.m_source);
         if (user && user->p_nr>=0 && user->p_nr<NR_PROCS &&
-            amd64_boot_copy_ready(user) && !(priv(user)->s_flags&SYS_PROC)) {
+            amd64_boot_copy_ready(user) &&
+            (!(priv(user)->s_flags&SYS_PROC) ||
+             boot_rs_file_io(user,p->p_delivermsg.m_type))) {
             const mess_lc_vfs_readwrite *req=&p->p_delivermsg.m_lc_vfs_readwrite;
             memset(&boot_user_io[user->p_nr],0,sizeof(boot_user_io[0]));
             const message *m=&p->p_delivermsg;
@@ -1262,17 +1269,38 @@ boot_rs_target(struct proc *caller, endpoint_t endpoint)
     return target;
 }
 
-/* A native edit is restricted to the actual synchronous requester and
- * the existing service whose privilege snapshot RS just read. */
+/* An ordinary service operation is restricted to the authenticated
+ * static RS acting on the actual blocked synchronous requester. */
 static int
-boot_rs_edit_active(struct proc *rs)
+boot_rs_start_active(struct proc *rs)
 {
     struct proc *owner=endpoint_lookup(boot_rs_start.owner);
     return rs==proc_addr(RS_PROC_NR) && priv(rs) &&
         (priv(rs)->s_flags&ROOT_SYS_PROC) && (priv(rs)->s_flags&SYS_PROC) &&
-        boot_rs_start.request_type==RS_EDIT && boot_rs_start.captured &&
-        owner && owner->p_nr>=NR_BOOT_MODULES && amd64_boot_copy_ready(owner) &&
+        (boot_rs_start.request_type==RS_EDIT || boot_rs_start.request_type==RS_UP) &&
+        boot_rs_start.captured && owner && owner->p_nr>=NR_BOOT_MODULES && amd64_boot_copy_ready(owner) &&
         RTS_ISSET(owner,RTS_RECEIVING) && owner->p_getfrom_e==rs->p_endpoint;
+}
+
+/* A native privilege edit is additionally tied to its exact RS_EDIT. */
+static int
+boot_rs_edit_active(struct proc *rs)
+{
+    return boot_rs_start.request_type==RS_EDIT && boot_rs_start_active(rs);
+}
+
+/* read_exec() in RS is an ordinary open/fstat/read of a service image.
+ * Capture only this direction of a real RS operation, never write, TTY,
+ * arbitrary peer access, or a separately supplied VFS buffer. The
+ * ordinary VFS/MFS request and grant checks still apply in full. */
+static int
+boot_rs_file_io(struct proc *rs, int op)
+{
+    return (op==VFS_OPEN || op==VFS_FSTAT || op==VFS_READ) &&
+        rs==proc_addr(RS_PROC_NR) && rs->p_endpoint==RS_PROC_NR &&
+        amd64_boot_copy_ready(rs) &&
+        priv(rs)->s_id==static_priv_id(RS_PROC_NR) &&
+        priv(rs)->s_proc_nr==RS_PROC_NR && boot_rs_start_active(rs);
 }
 
 static int
@@ -1305,6 +1333,24 @@ boot_rs_edit_refused(const char *reason)
     return EPERM;
 }
 
+/* INIT is the designated root of the common user privilege record,
+ * not a dynamic process chosen by RS. Editing it must only restrict
+ * this existing record (including the reciprocal IPC checks below).
+ * It must never acquire SYS_PROC or a service scheduling handoff. */
+static int
+boot_rs_edit_identity(struct proc *target)
+{
+    return target && target->p_endpoint==boot_rs_start.priv_target &&
+        priv(target) && priv(target)->s_id==boot_rs_start.priv_id &&
+        priv(target)->s_id==static_priv_id(target->p_nr) &&
+        priv(target)->s_proc_nr==target->p_nr && amd64_boot_copy_ready(target) &&
+        ((priv(target)->s_flags&SYS_PROC) ||
+         (target==proc_addr(INIT_PROC_NR) && target->p_endpoint==INIT_PROC_NR &&
+          priv(target)==priv_addr(USER_PRIV_ID) &&
+          priv(target)->s_sig_mgr==PM_PROC_NR &&
+          target->p_scheduler==proc_addr(SCHED_PROC_NR)));
+}
+
 static int
 boot_rs_restrict_update(struct proc *rs, struct proc *target, vir_bytes address)
 {
@@ -1317,12 +1363,8 @@ boot_rs_restrict_update(struct proc *rs, struct proc *target, vir_bytes address)
     /* Consume the successful privilege read even on a refused update.
      * Retrying a different edit requires a new ordinary read. */
     boot_rs_start.priv_read=0;
-    if (!target || target->p_endpoint!=boot_rs_start.priv_target || !priv(target) ||
-        priv(target)->s_id!=boot_rs_start.priv_id ||
-        priv(target)->s_id!=static_priv_id(target->p_nr) ||
-        priv(target)->s_proc_nr!=target->p_nr ||
-        !(priv(target)->s_flags&SYS_PROC) || RTS_ISSET(target,RTS_NO_PRIV))
-        return boot_rs_edit_refused("existing service identity not verified");
+    if (!boot_rs_edit_identity(target))
+        return boot_rs_edit_refused("existing service or root user identity not verified");
     if (!address || copy_vm(rs,address,&candidate,sizeof(candidate),0)!=OK)
         return boot_rs_edit_refused("checked input unavailable");
     /* Keep an equivalent SELF/explicit primary manager in its actual
@@ -1418,6 +1460,117 @@ boot_rs_edit_schedule(struct proc *rs, struct proc *target, const message *m)
     amd64_test_rs_edit_stage("bounded edit scheduling accepted");
 #endif
     return OK;
+}
+
+/* A scheduler change for a running boot service must originate in the
+ * actual delivered RS SCHEDULING_START after its restrictive privilege edit.
+ * The endpoint and static privilege identity are checked again at each
+ * stage. Once assigned, ordinary scheduling remains scoped by p_scheduler.
+ * No PM-originated request or unrelated SCHEDCTL can acquire a service. */
+enum { RS_SCHED_PROVED=1, RS_SCHED_DELIVERED, RS_SCHED_CLAIMED };
+
+static int
+boot_static_sched_service(struct proc *target)
+{
+    return target && target->p_nr>=0 && target->p_nr<NR_BOOT_MODULES &&
+        target!=proc_addr(RS_PROC_NR) && target!=proc_addr(VM_PROC_NR) &&
+        target!=proc_addr(SCHED_PROC_NR) && target!=proc_addr(INIT_PROC_NR) &&
+        amd64_boot_copy_ready(target) &&
+        priv(target)->s_id==static_priv_id(target->p_nr) &&
+        priv(target)->s_proc_nr==target->p_nr &&
+        (priv(target)->s_flags&SYS_PROC) && target->p_cpu==0;
+}
+
+static int
+boot_rs_sched_context(struct proc *sched, struct proc *target)
+{
+    struct proc *rs=proc_addr(RS_PROC_NR);
+    return sched==proc_addr(SCHED_PROC_NR) &&
+        amd64_boot_copy_ready(sched) &&
+        priv(sched)->s_id==static_priv_id(SCHED_PROC_NR) &&
+        (priv(sched)->s_flags&SYS_PROC) &&
+        boot_rs_edit_active(rs) && RTS_ISSET(rs,RTS_RECEIVING) &&
+        rs->p_getfrom_e==sched->p_endpoint &&
+        boot_static_sched_service(target) &&
+        target->p_endpoint==boot_rs_start.priv_target &&
+        priv(target)->s_id==boot_rs_start.priv_id &&
+        boot_rs_start.start.rss_scheduler==sched->p_endpoint &&
+        (!target->p_scheduler || target->p_scheduler==sched);
+}
+
+static void
+boot_rs_sched_delivery(struct proc *p, const message *m)
+{
+    if (p!=proc_addr(SCHED_PROC_NR) || m->m_source!=RS_PROC_NR ||
+        m->m_type!=SCHEDULING_START ||
+        boot_rs_start.schedule_pending!=RS_SCHED_PROVED)
+        return;
+    /* Consume the proof on this attempt, including mismatches. */
+    boot_rs_start.schedule_pending=0;
+    const mess_lsys_sched_scheduling_start *req=&m->m_lsys_sched_scheduling_start;
+    struct proc *target=endpoint_lookup(req->endpoint);
+    if (!boot_rs_sched_context(p,target) || req->parent!=RS_PROC_NR ||
+        !amd64_rs_edit_schedule_matches(
+            boot_rs_start.start.rss_priority,boot_rs_start.start.rss_quantum,
+            boot_rs_start.start.rss_cpu,req->maxprio,req->quantum,
+            boot_rs_start.start.rss_cpu,target->p_cpu,TASK_Q,NR_SCHED_QUEUES))
+        return;
+    boot_rs_start.schedule_pending=RS_SCHED_DELIVERED;
+}
+
+static int
+boot_rs_sched_claim(struct proc *p, struct proc *target, const message *m)
+{
+    if (boot_rs_start.schedule_pending!=RS_SCHED_DELIVERED ||
+        m->m_lsys_krn_schedctl.flags!=0 || !boot_rs_sched_context(p,target))
+        return EPERM;
+    return OK;
+}
+
+static int
+boot_rs_sched_initial(struct proc *p, struct proc *target, const message *m)
+{
+    return boot_rs_start.schedule_pending==RS_SCHED_CLAIMED &&
+        boot_rs_sched_context(p,target) && target->p_scheduler==p &&
+        m->m_lsys_krn_schedule.priority==boot_rs_start.start.rss_priority &&
+        m->m_lsys_krn_schedule.quantum==boot_rs_start.start.rss_quantum &&
+        m->m_lsys_krn_schedule.cpu==target->p_cpu &&
+        !!m->m_lsys_krn_schedule.niced==
+            (boot_rs_start.start.rss_priority>USER_Q);
+}
+
+static void
+boot_rs_sched_result(struct proc *p, const message *request, vir_bytes reply_addr)
+{
+    if (p!=proc_addr(SCHED_PROC_NR)) return;
+    if (request->m_type==SYS_SCHEDCTL &&
+        boot_rs_start.schedule_pending==RS_SCHED_DELIVERED) {
+        struct proc *target=endpoint_lookup(request->m_lsys_krn_schedctl.endpoint);
+        message reply;
+        if (!boot_rs_sched_context(p,target)) return;
+        boot_rs_start.schedule_pending=0;
+        if (copy_msg_from_user((message *)reply_addr,&reply)==OK &&
+            reply.m_source==SYSTEM && reply.m_type==OK && target->p_scheduler==p)
+            boot_rs_start.schedule_pending=RS_SCHED_CLAIMED;
+    } else if (request->m_type==SYS_SCHEDULE &&
+        boot_rs_start.schedule_pending==RS_SCHED_CLAIMED) {
+        struct proc *target=endpoint_lookup(request->m_lsys_krn_schedule.endpoint);
+        message reply;
+        if (!boot_rs_sched_initial(p,target,request)) return;
+        if (copy_msg_from_user((message *)reply_addr,&reply)==OK &&
+            reply.m_source==SYSTEM && reply.m_type==OK &&
+            !RTS_ISSET(target,RTS_NO_QUANTUM) && target->p_cpu_time_left &&
+            target->p_priority==boot_rs_start.start.rss_priority &&
+            target->p_quantum_size_ms==boot_rs_start.start.rss_quantum &&
+            !!(target->p_misc_flags&MF_NICED)==
+                (boot_rs_start.start.rss_priority>USER_Q)) {
+            boot_rs_start.schedule_pending=0;
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+            extern void amd64_test_rs_edit_stage(const char *);
+            amd64_test_rs_edit_stage("userspace service scheduling verified");
+#endif
+        }
+    }
 }
 
 /* Only the ordinary fresh-start operations already needed by production
@@ -1600,7 +1753,10 @@ preflight_grant(struct proc *p, const message *m)
             return ENOTSUP;
         struct proc *target=endpoint_lookup(entry.cp_u.cp_magic.cp_who_from);
         if (!target || target->p_nr<0 || target->p_nr>=NR_PROCS ||
-            !amd64_boot_copy_ready(target) || (priv(target)->s_flags&SYS_PROC) ||
+            !amd64_boot_copy_ready(target) ||
+            ((priv(target)->s_flags&SYS_PROC) &&
+             (p!=proc_addr(MFS_PROC_NR) || write ||
+              !boot_rs_file_io(target,boot_user_io[target->p_nr].op))) ||
             !RTS_ISSET(target,RTS_RECEIVING) ||
             target->p_getfrom_e!=owner->p_endpoint ||
             boot_user_io[target->p_nr].endpoint!=target->p_endpoint)
@@ -1834,8 +1990,9 @@ vfs_path_allowed(struct proc *vfs, endpoint_t source, vir_bytes src,
     struct proc *u=endpoint_lookup(source);
     if (vfs!=proc_addr(VFS_PROC_NR) || vfs!=get_cpulocal_var(proc_ptr) ||
         !u || u->p_nr<0 || u->p_nr>=NR_PROCS || !amd64_boot_copy_ready(u) ||
-        (priv(u)->s_flags&SYS_PROC) || !RTS_ISSET(u,RTS_RECEIVING) ||
-        u->p_getfrom_e!=vfs->p_endpoint ||
+        ((priv(u)->s_flags&SYS_PROC) &&
+         !boot_rs_file_io(u,boot_user_io[u->p_nr].op)) ||
+        !RTS_ISSET(u,RTS_RECEIVING) || u->p_getfrom_e!=vfs->p_endpoint ||
         (destination!=SELF && destination!=vfs->p_endpoint) ||
         boot_user_io[u->p_nr].endpoint!=source || !n || n>AMD64_BOOTSTRAP_PAGE_SIZE ||
         src!=boot_user_io[u->p_nr].path || n!=boot_user_io[u->p_nr].path_len)
@@ -1971,6 +2128,8 @@ boot_service_request_allowed(struct proc *p, const message *m)
         return p==proc_addr(PM_PROC_NR) ? OK : EPERM;
     case SYS_SCHEDCTL: {
         struct proc *target=endpoint_lookup(m->m_lsys_krn_schedctl.endpoint);
+        if (boot_static_sched_service(target))
+            return boot_rs_sched_claim(p,target,m);
         /* PM requests scheduling through SCHED, which claims INIT first. */
         if (p!=proc_addr(SCHED_PROC_NR) || (!target || (target!=proc_addr(INIT_PROC_NR) && target->p_nr<NR_BOOT_MODULES)) ||
             !boot_ipc_target_ready(target) || (priv(target)->s_flags&SYS_PROC) ||
@@ -1982,10 +2141,16 @@ boot_service_request_allowed(struct proc *p, const message *m)
     }
     case SYS_SCHEDULE: {
         struct proc *target=endpoint_lookup(m->m_lsys_krn_schedule.endpoint);
-        if (p!=proc_addr(SCHED_PROC_NR) || (!target || (target!=proc_addr(INIT_PROC_NR) && target->p_nr<NR_BOOT_MODULES)) ||
-            !boot_ipc_target_ready(target) || target->p_scheduler!=p ||
-            (priv(target)->s_flags&SYS_PROC) ||
+        int system=boot_static_sched_service(target);
+        if (p!=proc_addr(SCHED_PROC_NR) || !target || target->p_scheduler!=p ||
+            (!system && ((target!=proc_addr(INIT_PROC_NR) && target->p_nr<NR_BOOT_MODULES) ||
+             !boot_ipc_target_ready(target) || (priv(target)->s_flags&SYS_PROC))) ||
+            (system && boot_rs_start.schedule_pending==RS_SCHED_CLAIMED &&
+             target->p_endpoint==boot_rs_start.priv_target &&
+             !boot_rs_sched_initial(p,target,m)) ||
             m->m_lsys_krn_schedule.priority < -1 ||
+            (system && m->m_lsys_krn_schedule.priority==TASK_Q) ||
+            (system && m->m_lsys_krn_schedule.quantum>500) ||
             m->m_lsys_krn_schedule.priority >= NR_SCHED_QUEUES ||
             (m->m_lsys_krn_schedule.quantum<=0 &&
              m->m_lsys_krn_schedule.quantum!=-1) ||
@@ -2221,6 +2386,7 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
 
 #endif
             kernel_call((message *)f->di,p);
+            boot_rs_sched_result(p,&request,f->di);
             /* RS main requests machine info after its boot-init loop.
              * Use only the successful ordinary reply as readiness evidence. */
             if (p==rs && request.m_type==SYS_GETINFO &&
@@ -2241,8 +2407,9 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                     boot_rs_update_consumed &&
                     copy_msg_from_user((message *)f->di,&reply)==OK &&
                     reply.m_source==SYSTEM && reply.m_type==OK &&
-                    boot_rs_update_applied(target,&boot_rs_update_snapshot))
-                    boot_rs_start.schedule_pending=1;
+                    boot_rs_update_applied(target,&boot_rs_update_snapshot) &&
+                    (priv(target)->s_flags&SYS_PROC))
+                    boot_rs_start.schedule_pending=RS_SCHED_PROVED;
             }
             if (p==rs && boot_rs_edit_active(p) && request.m_type==SYS_GETINFO &&
                 request.m_lsys_krn_sys_getinfo.request==GET_PRIV) {

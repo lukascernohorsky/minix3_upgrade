@@ -596,3 +596,55 @@ identitu, připravenost, změněného správce i jednorázový pevný přechod.
 Obě skutečná produkční jádra a úplná kontrola architektury prošly.
 Kvalifikační běh vypisuje dosaženou etapu; skutečnou konfiguraci VM
 a dalších služeb musí potvrdit QEMU.
+
+### Nativní předání SCHED a dokončený runcom (2026-12-30)
+
+Výchozí stav: PR #677, `e3ea2121d0a76254906f50417ecc3710b032ce81`
+(CI #31). Nativní dispečer dříve připouštěl SCHEDCTL/SCHEDULE jen
+pro běžné uživatele. Úspěšný restriktivní RS_EDIT nyní připraví
+jednorázový důkaz skutečného IPC RS -> SCHED SCHEDULING_START
+pro přesně tu službu. Společné obsluhy zůstávají autoritativní;
+kvalifikace ověřuje skutečný ukazatel plánovače, prioritu, kvantum
+a stav přiděleného kvanta, ne pouze návrat OK. Další plánování je
+omezené na stávajícího vlastníka. Konfigurace i cesta kernelového
+plánovače zůstávají beze změny. Sdílené uživatelské oprávnění INIT
+lze omezit, aniž by INIT získal oprávnění systémového procesu.
+
+Editace kořenového MFS následně odhalila dvě chybějící operace běžné
+cesty read_exec v RS: omezené čtení přes VFS/MFS svázané se skutečným
+blokovaným žadatelem a privátní anonymní stránky ve stávajícím
+uzavřeném adresním prostoru RS. Používají se existující kontroly grantů
+a mechanismus VM regionů a fyzických stránek; nepovoluje se alokace
+pro cizí proces, RWX, pevné mapování ani zápis souboru.
+
+Lokální ověření: Linux x86_64, QEMU 10.0.13 TCG / OVMF,
+oddělená SDK a výstupy IPC56 a IPC120.
+
+- `sh releasetools/test_x86_build_target.sh`: PASS včetně překladu
+  i386 IPC spotřebitelů a obou nových hostitelských regresí.
+- Oba profily: PASS sestavení skutečného jádra a služeb ELF64.
+- První `AMD64_RUNCOM_PHASE=completion sh build.sh -m amd64 -a x86_64
+  -O <externí-výstup> -V MINIX_IPC_PAYLOAD=<56|120> amd64-runcom`
+  nakonfiguroval MIB, PFS a INIT, ale selhal u alokace obrazu
+  kořenového MFS. Po opravě alokátoru RS byl v obou připravených
+  SDK aktualizován změněný com.h a znovu spuštěny sestavení jádra,
+  služeb, kontrola vloženého MFS a skutečný transfer test
+  s příznaky completion. Oba skončily stavem 0.
+- Obě OVMF VM skutečně zaznamenaly přesně tři
+  `NATIVE: RS EDIT CHECK: userspace service scheduling verified`,
+  `NATIVE: REAL RS ACTIVE ANON PAGE MAPPED`,
+  `NATIVE: REAL INIT RUNCOM WAIT STATUS 0x00000000`,
+  `NATIVE: REAL INIT RUNCOM EXIT ZERO` a
+  `NATIVE: REAL SHELL RUNCOM FILES OK`. Koncová kontrola nyní
+  vyžaduje i důkaz plánování a alokace.
+
+Nejde ještě o kvalifikovaný nainstalovaný produkční systém.
+Start RTC ovladače stále vrací ENOTSUP ze srv_fork (použije se
+existující náhradní datum). Jedna živá konzole také zaznamenala
+`/var/run/devmand.pid: Not supported`, ačkoliv asynchronní skript
+skončil nulou. Další etapa: pokračovat za kontrolu runcom,
+kvalifikovat getty/login, opravit životní cyklus dynamických služeb
+RS (fork, oprávnění, transakční exec a úklid), včetně RTC a devmand.
+Poté kvalifikovat úplné instalační médium a instalaci/restart SATA.
+Tímto testem zatím nebylo ověřeno přihlášení, BIOS boot, vydávací
+ISO/IMG ani restart z disku.
