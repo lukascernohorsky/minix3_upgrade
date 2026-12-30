@@ -33,12 +33,13 @@ build()
             -I"$vm/arch/$mach" "$@"
     }
     objects=
-    for src in "$vm/alloc.c" "$vm/phys_owner.c" "$vm/mmap.c" "$vm/regionavl.c" "$vm/acl.c" releasetools/test_vm_phys_owner.c; do
+    for src in "$vm/alloc.c" "$vm/phys_owner.c" "$vm/mmap.c" "$vm/regionavl.c" "$vm/acl.c" "$vm/dma_lease.c" "$vm/dma_lease_vm.c" releasetools/test_vm_phys_owner.c; do
         obj="$sdk/$(basename "$src" .c).o"
         compile -c "$src" -o "$obj"
         objects="$objects $obj"
     done
     compile -c "$vm/exit.c" -o "$sdk/exit.o"
+    objects="$objects $sdk/exit.o"
     compile -c "$vm/rs.c" -o "$sdk/rs.o"
     emu=elf_i386; [ "$bits" = 32 ] || emu=elf_x86_64
     ld -m "$emu" -e _start --gc-sections -o "$sdk/test" $objects
@@ -62,7 +63,7 @@ build()
     echo "PASS: actual VM bitmap ownership lifecycle host fixture ($profile $mode)"
     if [ "$bits" = 64 ] && [ "$profile" = amd64-56 ]; then
         compile -DHOST_UBSAN -fsanitize=undefined -fno-sanitize-recover=all \
-            "$vm/alloc.c" "$vm/phys_owner.c" "$vm/mmap.c" "$vm/regionavl.c" "$vm/acl.c" \
+            "$vm/alloc.c" "$vm/phys_owner.c" "$vm/mmap.c" "$vm/regionavl.c" "$vm/acl.c" "$vm/dma_lease.c" "$vm/dma_lease_vm.c" "$vm/exit.c" \
             releasetools/test_vm_phys_owner.c -no-pie -Wl,--gc-sections -o "$sdk/ubsan"
         UBSAN_OPTIONS=halt_on_error=1 "$sdk/ubsan"
         echo 'PASS: actual VM physical ownership host fixture with UBSan'

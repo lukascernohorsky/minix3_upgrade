@@ -27,6 +27,62 @@ static void record(uint8_t *p, uint16_t tag, uint64_t value)
 	wire(p + 2, value, 8);
 }
 
+static void control_test(void)
+{
+	struct virtio_balloon_control c;
+	struct virtio_balloon_step step, stale;
+	/* Every ordinary target, free count and confirmed value in a small
+	 * bounded model. This checks planning, not VM allocation or DMA. */
+	for (uint32_t confirmed = 0; confirmed <= 8; ++confirmed) {
+		for (uint32_t target = 0; target <= 12; ++target) {
+			for (uint32_t free_pages = 0; free_pages <= 12; ++free_pages) {
+				uint32_t bounded = target > 8 ? 8 : target;
+				uint32_t wanted = bounded > confirmed ? bounded-confirmed : confirmed-bounded;
+				uint32_t budget = free_pages > 4 ? free_pages-4 : 0;
+				if (bounded > confirmed && wanted > budget) wanted = budget;
+				if (wanted > 3) wanted = 3;
+				assert(virtio_balloon_control_init(&c, 8, 3, 4) == 0);
+				c.confirmed_pages = confirmed; /* synthetic fixture count only */
+				assert(virtio_balloon_control_target(&c, target) == 0);
+				assert(virtio_balloon_control_plan(&c, free_pages, &step) == 0);
+				assert(step.pages == wanted && c.confirmed_pages == confirmed);
+				assert(step.direction == (!wanted ? VIRTIO_BALLOON_IDLE :
+				    bounded > confirmed ? VIRTIO_BALLOON_INFLATE : VIRTIO_BALLOON_DEFLATE));
+				if (wanted) {
+					assert(virtio_balloon_control_plan(&c, free_pages, &stale) == EBUSY);
+					assert(virtio_balloon_control_record(&c, &step, 1) == 0);
+					assert(c.confirmed_pages == (bounded > confirmed ? confirmed+wanted : confirmed-wanted));
+					assert(virtio_balloon_control_record(&c, &step, 1) == EINVAL);
+				} else assert(!step.serial);
+			}
+		}
+	}
+	/* Ordinary target reversal while one proposal is pending. A definite
+	 * refusal keeps the confirmed count; a timeout freezes the controller. */
+	assert(virtio_balloon_control_init(&c, 16, 4, 8) == 0);
+	assert(virtio_balloon_control_target(&c, 12) == 0);
+	assert(virtio_balloon_control_plan(&c, 20, &step) == 0 && step.pages == 4);
+	assert(virtio_balloon_control_target(&c, 0) == 0);
+	assert(virtio_balloon_control_record(&c, &step, 1) == 0 && c.confirmed_pages == 4);
+	assert(virtio_balloon_control_plan(&c, 0, &step) == 0 && step.direction == VIRTIO_BALLOON_DEFLATE);
+	stale = step;
+	assert(virtio_balloon_control_record(&c, &step, 0) == 0 && c.confirmed_pages == 4);
+	assert(virtio_balloon_control_plan(&c, 0, &step) == 0 && step.serial != stale.serial);
+	assert(virtio_balloon_control_record(&c, &stale, 1) == EINVAL && c.confirmed_pages == 4);
+	virtio_balloon_control_stop(&c);
+	assert(virtio_balloon_control_record(&c, &step, 1) == EBUSY && c.confirmed_pages == 4);
+	assert(virtio_balloon_control_plan(&c, 100, &stale) == EBUSY);
+	assert(virtio_balloon_control_target(&c, 100) == EBUSY);
+	assert(c.pending.serial == step.serial && c.confirmed_pages == 4);
+	assert(virtio_balloon_control_init(&c, 16, 4, 8) == 0);
+	assert(virtio_balloon_control_target(&c, UINT32_MAX) == 0 && c.target_pages == 16);
+	assert(virtio_balloon_control_plan(&c, 8, &step) == 0 && step.direction == VIRTIO_BALLOON_IDLE);
+	c.serial = UINT64_MAX;
+	assert(virtio_balloon_control_plan(&c, 100, &step) == EOVERFLOW && c.stopped);
+	assert(!c.confirmed_pages);
+	puts("PASS: Balloon count controller 1521 bounded scenarios, pending/reversal/refusal/stop (no DMA)");
+}
+
 int main(void)
 {
 	struct virtio_balloon_config_metadata config;
@@ -131,6 +187,7 @@ int main(void)
 	    delta.valid == 6 && delta.value[VIRTIO_BALLOON_STAT_SWAP_IN] == 0);
 	assert(virtio_balloon_statistics_decode(NULL, 0, &stats) == 0 &&
 	    stats.valid == 0);
+	control_test();
 	puts("VirtIO balloon CPU-only page-unit and metadata fixtures passed");
 	return 0;
 }
@@ -156,3 +213,25 @@ ln -s "$PWD/sys/sys/stdint.h" "$tmp/stdint.h"
 . releasetools/virtio_verify_elf.sh
 verify_elf "$tmp/balloon32.o" 32 "Intel 80386"
 echo 'VirtIO balloon production core ELF32 compile passed'
+"${CC:-cc}" -m32 -std=gnu99 -ffreestanding -fno-builtin \
+    -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -DCONFIG_SMP -DCONFIG_MAX_CPUS=8 \
+    -I"$tmp" -Iminix/include -Iinclude -Isys -I"$lib" \
+    -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes -Wshadow -Werror \
+    -c "$lib/virtio_balloon_core.c" -o "$tmp/balloon32-smp.o"
+verify_elf "$tmp/balloon32-smp.o" 32 "Intel 80386"
+echo "VirtIO balloon production control core ELF32 SMP compile passed"
+for profile in amd64-56 amd64-120; do
+    sdk="$tmp/$profile"
+    sh releasetools/prepare_x86_model_headers.sh 64 "$sdk"
+    ln -sfn "$PWD/minix/include/minix/ipc_abi/$profile/minix" "$sdk/minix"
+    for mode in UP SMP; do
+        flags=; [ "$mode" != SMP ] || flags='-DCONFIG_SMP -DCONFIG_MAX_CPUS=8'
+        "${CC:-cc}" -m64 -std=gnu99 -ffreestanding -fno-builtin \
+            -D__minix -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 $flags \
+            -I"$sdk" -Iminix/include -Iinclude -Isys -I"$lib" \
+            -Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes -Wshadow -Werror \
+            -c "$lib/virtio_balloon_core.c" -o "$sdk/$mode.o"
+        verify_elf "$sdk/$mode.o" 64 'Advanced Micro Devices X86-64'
+        echo "VirtIO balloon production control core ELF64 $profile $mode compile passed"
+    done
+done

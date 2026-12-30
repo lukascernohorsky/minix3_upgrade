@@ -130,6 +130,8 @@ void
 acl_clear(struct vmproc *vmp)
 {
 	if (vmp->vm_acl != NO_ACL) {
+		/* Do not allow replacement of an ACL to revive a device lease. */
+		vm_device_owner_lost(vmp->vm_endpoint);
 		if (vmp->vm_acl != USER_ACL)
 			UNSET_BIT(acl_inuse, vmp->vm_acl);
 

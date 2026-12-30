@@ -1,4 +1,4 @@
-/* CPU-only VirtIO balloon metadata helpers. MINIX BSD license. */
+/* CPU-only VirtIO balloon metadata and bounded count controller. MINIX BSD license. */
 #include <errno.h>
 #include <string.h>
 
@@ -159,4 +159,106 @@ virtio_balloon_memory_summary(const struct virtio_balloon_statistics *stats,
 	}
 	*summary = result;
 	return 0;
+}
+
+/* The controller owns no resource. It serializes count proposals only. */
+int
+virtio_balloon_control_init(struct virtio_balloon_control *c, uint32_t cap,
+    uint32_t batch, uint32_t floor)
+{
+	if (!c || !cap || cap > VIRTIO_BALLOON_CONTROL_MAX_PAGES ||
+	    !batch || batch > VIRTIO_BALLOON_CONTROL_MAX_BATCH || batch > cap)
+		return EINVAL;
+	memset(c, 0, sizeof(*c));
+	c->cap_pages = cap;
+	c->batch_pages = batch;
+	c->floor_pages = floor;
+	return 0;
+}
+
+static int
+control_valid(const struct virtio_balloon_control *c)
+{
+	return c && c->cap_pages && c->cap_pages <= VIRTIO_BALLOON_CONTROL_MAX_PAGES &&
+	    c->batch_pages && c->batch_pages <= VIRTIO_BALLOON_CONTROL_MAX_BATCH &&
+	    c->batch_pages <= c->cap_pages && c->confirmed_pages <= c->cap_pages &&
+	    c->target_pages <= c->cap_pages;
+}
+
+int
+virtio_balloon_control_target(struct virtio_balloon_control *c, uint32_t target)
+{
+	if (!control_valid(c)) return EINVAL;
+	if (c->stopped) return EBUSY;
+	c->target_pages = target > c->cap_pages ? c->cap_pages : target;
+	return 0;
+}
+
+int
+virtio_balloon_control_plan(struct virtio_balloon_control *c, uint32_t free_pages,
+    struct virtio_balloon_step *out)
+{
+	struct virtio_balloon_step step;
+	uint32_t budget;
+
+	if (!control_valid(c) || !out) return EINVAL;
+	if (c->stopped || c->pending.serial) return EBUSY;
+	memset(&step, 0, sizeof(step));
+	if (c->target_pages > c->confirmed_pages) {
+		step.direction = VIRTIO_BALLOON_INFLATE;
+		step.pages = c->target_pages - c->confirmed_pages;
+		budget = free_pages > c->floor_pages ? free_pages - c->floor_pages : 0;
+		if (step.pages > budget) step.pages = budget;
+	} else if (c->target_pages < c->confirmed_pages) {
+		step.direction = VIRTIO_BALLOON_DEFLATE;
+		step.pages = c->confirmed_pages - c->target_pages;
+	}
+	if (step.pages > c->batch_pages) step.pages = c->batch_pages;
+	if (!step.pages) {
+		step.direction = VIRTIO_BALLOON_IDLE;
+		*out = step;
+		return 0;
+	}
+	if (c->serial == UINT64_MAX) {
+		c->stopped = 1;
+		return EOVERFLOW;
+	}
+	step.serial = ++c->serial;
+	c->pending = step;
+	*out = step;
+	return 0;
+}
+
+int
+virtio_balloon_control_record(struct virtio_balloon_control *c,
+    const struct virtio_balloon_step *step, int committed)
+{
+	if (!control_valid(c) || !step || (committed != 0 && committed != 1))
+		return EINVAL;
+	if (c->stopped) return EBUSY;
+	if (!step->serial || step->serial != c->pending.serial ||
+	    step->direction != c->pending.direction || step->pages != c->pending.pages)
+		return EINVAL;
+	if (committed) {
+		if (step->direction == VIRTIO_BALLOON_INFLATE &&
+		    step->pages <= c->cap_pages - c->confirmed_pages)
+			c->confirmed_pages += step->pages;
+		else if (step->direction == VIRTIO_BALLOON_DEFLATE &&
+		    step->pages <= c->confirmed_pages)
+			c->confirmed_pages -= step->pages;
+		else {
+			c->stopped = 1;
+			return EINVAL;
+		}
+	}
+	memset(&c->pending, 0, sizeof(c->pending));
+	return 0;
+}
+
+void
+virtio_balloon_control_stop(struct virtio_balloon_control *c)
+{
+	/* Preserve counts, serial and outstanding plan for diagnostics. Never
+	 * report reclaimed memory on timeout/reset or owner loss. */
+	if (c) c->stopped = 1;
 }
