@@ -190,6 +190,7 @@ for marker in \
     "PASS: actual MINIX Clang + MINIX binutils ELF64 complete MINIX makecontext declaration" \
     "PASS: actual MINIX Clang + MINIX binutils ELF32 actual DDEKit variadic makecontext declaration (compile-only)" \
     "PASS: actual MINIX Clang + MINIX binutils ELF64 actual DDEKit variadic makecontext declaration (compile-only)" \
+    "PASS: actual MINIX Clang + MINIX binutils ELF64 complete production libmthread archive (13 objects; no execution)" \
     "PASS: actual MINIX Clang + MINIX binutils ELF32 complete production libmthread archive (11 objects; no execution)"; do
     test "$(grep -Fxc "$marker" "$log")" -eq 1
 done
@@ -202,7 +203,7 @@ if grep -F 'PASS: host-ABI' "$log"; then
 fi
 # Every archive has an exact checked manifest and target ELF model.
 for prefix in '' 'IPC120: '; do
-    test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF64 actual VM four-level construction core, nine public functions, no target execution" "$log")" -eq 1
+    test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF64 actual VM four-level construction core, fifteen public functions, no target execution" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF64 actual VM logical range adapter linked to four-level core; no target execution" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF64 actual VM activation preparation and physical root publication" "$log")" -eq 1
     test "$(grep -Fxc "${prefix}PASS: actual MINIX Clang ELF64 actual native boot-image allocator/loader and VM core linked; no target execution" "$log")" -eq 1

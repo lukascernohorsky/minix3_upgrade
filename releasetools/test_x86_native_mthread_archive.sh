@@ -1,7 +1,7 @@
 #!/bin/sh
-# Compile the production i386 thread library and check the public MINIX
-# callback declaration on both models. No context/stack code is executed
-# or claimed to work on amd64.
+# Build the actual production thread archives on both x86 models.
+# Context declarations, archive member inventory, and native symbol closure
+# are qualified without executing target contexts.
 set -eu
 [ "$#" -eq 1 ] || [ "$#" -eq 2 ] || {
     echo "usage: $0 NBMAKE [--host-check]" >&2; exit 2
@@ -75,9 +75,6 @@ for bits in 32 64; do
     grep -Eq "Machine:[[:space:]]+$machdesc" "$work/elf"
     grep -Eq "Type:[[:space:]]+REL" "$work/elf"
     echo "PASS: $label ELF$bits actual DDEKit variadic makecontext declaration (compile-only)"
-    # The real AMD64 thread implementation is still blocked. Do not
-    # bypass its explicit unsupported-platform guard or install a stub.
-    [ "$bits" -eq 32 ] || continue
     if [ "$native_archive" = yes ]; then active_cc=clang; target_objcopy="$binutils/binutils/objcopy"; test -x "$target_objcopy"; else active_cc=gcc; model_cc="$model_cc $model_flags"; target_objcopy=${OBJCOPY:-objcopy}; fi
     obj="$work/obj$bits"; mkdir "$obj"
     mthread_make()
@@ -94,13 +91,19 @@ for bits in 32 64; do
     }
     printf '%s\n' allocate.o attribute.o condition.o event.o key.o misc.o mutex.o \
         pthread_compat.o queue.o rwlock.o scheduler.o > "$work/expected"
+    count=11
+    if [ "$bits" = 64 ]; then
+        printf "%s\n" context.o switch.o >> "$work/expected"
+        count=13
+    fi
+    sort "$work/expected" > "$work/sorted"; mv "$work/sorted" "$work/expected"
     mthread_make -V '${OBJS}' > "$work/raw"
     awk '{for(i=1;i<=NF;i++) print $i}' "$work/raw" | sort > "$work/actual"
     cmp "$work/expected" "$work/actual"
     if ! mthread_make libmthread.a > "$work/compile.log" 2>&1; then
         cat "$work/compile.log"; exit 1
     fi
-    x86_archive_check_compiles "$work/compile.log" 11
+    x86_archive_check_compiles "$work/compile.log" "$count"
     "$target_ar" t "$obj/libmthread.a" > "$work/members"
     sort "$work/members" > "$work/actual"
     cmp "$work/expected" "$work/actual"
@@ -108,9 +111,18 @@ for bits in 32 64; do
         "$target_ar" p "$obj/libmthread.a" "$name" > "$work/member.o"
         cmp "$obj/$name" "$work/member.o"
         "${READELF:-readelf}" -h "$work/member.o" > "$work/elf"
-        grep -Eq 'Class:[[:space:]]+ELF32' "$work/elf"
-        grep -Eq 'Machine:[[:space:]]+Intel 80386' "$work/elf"
+        grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
+        grep -Eq "Machine:[[:space:]]+$machdesc" "$work/elf"
         grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
     done
-    echo "PASS: $label ELF32 complete production libmthread archive (11 objects; no execution)"
+    # Native symbol closure must pass before publishing the archive marker.
+    if [ "$bits" = 64 ]; then
+        "$target_ld" -m "$emulation" -r --whole-archive "$obj/libmthread.a" --no-whole-archive -o "$work/mthread-native.o"
+        "${NM:-nm}" -g -P "$work/mthread-native.o" > "$work/native-symbols"
+        for sym in mthread_native_init mthread_native_swap mthread_native_returned mthread_schedule mthread_suspend; do
+            awk -v sym="$sym" '$1==sym && $2=="T"{ok=1} $1==sym && $2=="U"{bad=1} END{exit bad || !ok}' "$work/native-symbols"
+        done
+        awk '$1=="getcontext" || $1=="setcontext" || $1=="swapcontext" || $1=="makecontext" || $1=="mthread_getcontext"{bad=1} END{exit bad}' "$work/native-symbols"
+    fi
+    echo "PASS: $label ELF$bits complete production libmthread archive ($count objects; no execution)"
 done

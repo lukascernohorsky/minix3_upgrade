@@ -249,3 +249,14 @@ Přísná hostitelská kontrola archivů ověřuje také nativní typy polí
 plánovače. U diagnostického objektu AMD64 vyžaduje výpis bezprostředního
 volajícího bez historického importu `get_bp` pro průchod řetězcem rámců.
 Diagnostické rozhraní i386 zůstává stejné.
+
+Aktualizovaná předběžná kontrola hostitelské kompatibility vyžaduje
+skutečný instalovaný archiv libmthread pro AMD64 s 13 objekty včetně
+nativního kooperativního kontextu a assemblerového přepínání a nezměněný
+archiv s 11 objekty pro i386. Ověřuje uzavření nativních symbolů bez
+historických kontextových importů libc a bez spouštění cílových kontextů.
+Přemístěné částečné SDK kontroluje přesný obsah a odkazy: 708 běžných
+hlaviček pro ELF32, 663 pro ELF64 a po 18 relativních odkazech. Stále
+nejde o ověření úplného vydání systému ani všech ovladačů.
+Obě souhrnné kontroly archivů vyžadují současných 15 exportovaných funkcí
+jádra VM; dílčí test porovnává přesný seznam jmen i importů.

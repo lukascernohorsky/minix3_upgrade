@@ -250,3 +250,14 @@ The strict host archive lane also checks native signed/unsigned scheduler
 fields, and requires the AMD64 diagnostic object to retain only its
 immediate-caller report, without a historical `get_bp` frame-chain import.
 The i386 diagnostic contract is unchanged.
+
+The updated host compatibility preflight requires the real installed
+13-member AMD64 libmthread archive (including its native cooperative
+context and assembly switch), plus the unchanged 11-member i386 archive.
+It checks native symbol closure without requiring the obsolete libc
+context-switch imports or executing target contexts. The relocated
+partial SDK checks the exact byte and link inventory: 708 regular
+headers for ELF32, 663 for ELF64, and 18 relative links each. This still
+does not qualify a complete target release or all service drivers.
+Both aggregate archive lanes require the current 15 exported VM core
+functions; the component test compares their exact names and imports.

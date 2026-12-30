@@ -57,7 +57,10 @@ jobs:
           sh buildmake.sh
           cd "$GITHUB_WORKSPACE"
           sh releasetools/test_x86_native_arch_headers.sh "$RUNNER_TEMP/minix-nbmake/nbmake"
-          sh releasetools/test_native_host_compat.sh "$RUNNER_TEMP/minix-nbmake/nbmake"
+          if ! sh releasetools/test_native_host_compat.sh "$RUNNER_TEMP/minix-nbmake/nbmake" > "$RUNNER_TEMP/minix-host-compat.log" 2>&1; then
+            tail -100 "$RUNNER_TEMP/minix-host-compat.log"; exit 1
+          fi
+          grep "^PASS:" "$RUNNER_TEMP/minix-host-compat.log"
       - name: Preflight actual libsys graph with host Clang 19
         shell: sh
         run: |
@@ -90,6 +93,7 @@ jobs:
         with:
           name: minix-clang-host-logs
           path: |
+            ${{ runner.temp }}/minix-host-compat.log
             ${{ runner.temp }}/minix-toolchain/clang/*.log
             ${{ runner.temp }}/minix-toolchain/clang/elf.*
             ${{ runner.temp }}/minix-toolchain/binutils32/*.log

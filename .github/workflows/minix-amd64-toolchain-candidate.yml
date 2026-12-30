@@ -4,6 +4,10 @@ on:
     branches: ['tests/amd64-runcom-completion-vm-boot-supervisor-20261230']
     paths:
       - 'releasetools/amd64_toolchain.sh'
+      - 'releasetools/test_native_host_compat.sh'
+      - 'releasetools/test_x86_native_mthread_archive.sh'
+      - 'releasetools/test_x86_native_staged_sdk.sh'
+      - 'releasetools/test_x86_production_native_archives.sh'
       - '.github/workflows/minix-amd64-toolchain-candidate.yml'
       - '.github/workflows/minix-amd64-clang-host.yml'
   workflow_dispatch:

@@ -1056,12 +1056,9 @@ CLIENT
         "$obj/asyn-host/client"
         echo "PASS: libasyn ordinary local pipe and caller signal/file flag restoration with host libc"
     fi
-    # libmthread is required before libc by the production build order.
-    # i386 qualifies the full library. AMD64 can qualify ordinary portable
-    # attributes and compatibility objects with the same production Makefile,
-    # but allocate.c still requires native stack setup/reset,
-    # and the native context implementation is not qualified. Do not install
-    # a partial AMD64 libmthread or bypass those architecture gates.
+    # Build and install the actual thread archive on both x86 models.
+    # AMD64 selects its own cooperative context implementation. The
+    # installed SDK is disposable; no MINIX target execution is claimed.
     # Treat installed public headers as system headers, including the legacy
     # standard makecontext callback type; keep source warnings and Werror.
     mtobj="$obj/mthread"
@@ -1087,35 +1084,23 @@ CLIENT
     mtsources=$(mtmake -V '${SRCS}')
     for source in $mtsources; do printf '%s.o\n' "${source%.*}"; done |
         sort > "$obj/mthread-expected"
-    if [ "$machine" = i386 ]; then
-        mtmake libmthread.a
-        mtmake libinstall
-        mtinput="$sdk/usr/lib/libmthread.a"
-        cmp "$mtobj/libmthread.a" "$mtinput"
-        grep -F './usr/lib/libmthread.a ' "$sdk/METALOG" >/dev/null
-        capture_tool_output "$obj/mthread-members.raw" "${AR:-ar}" t "$mtinput"
-        sort "$obj/mthread-members.raw" > "$obj/mthread-members"
-        cmp "$obj/mthread-members" "$obj/mthread-expected"
-        test "$(wc -l < "$obj/mthread-members")" -eq 11
-        "${READELF:-readelf}" -h "$mtinput" > "$obj/mthread-header"
-        "${AR:-ar}" p "$mtinput" pthread_compat.o > "$obj/mthread-compat.o"
-        "${AR:-ar}" p "$mtinput" mutex.o > "$obj/mthread-mutex.o"
-        mtcount=11
-    else
-        # Compile ordinary source objects; native context imports remain unresolved.
-        # Do not compile allocate or override SRCS or fake an archive.
-        for member in attribute.o condition.o event.o key.o mutex.o pthread_compat.o queue.o rwlock.o misc.o scheduler.o; do
-            grep -Fx "$member" "$obj/mthread-expected" >/dev/null
-        done
-        mtmake attribute.o condition.o event.o key.o mutex.o pthread_compat.o queue.o rwlock.o misc.o scheduler.o
-        mtinput="$mtobj/attribute.o"
-        "${READELF:-readelf}" -h "$mtobj/attribute.o" "$mtobj/condition.o" "$mtobj/event.o" "$mtobj/key.o" \
-            "$mtobj/mutex.o" "$mtobj/pthread_compat.o" "$mtobj/queue.o" "$mtobj/rwlock.o" "$mtobj/misc.o" "$mtobj/scheduler.o" > "$obj/mthread-header"
-        cp "$mtobj/pthread_compat.o" "$obj/mthread-compat.o"
-        cp "$mtobj/mutex.o" "$obj/mthread-mutex.o"
-        test ! -e "$sdk/usr/lib/libmthread.a"
-        mtcount=10
-    fi
+    case "$machine" in
+        i386) mtcount=11;;
+        amd64) mtcount=13;;
+    esac
+    test "$(wc -l < "$obj/mthread-expected")" -eq "$mtcount"
+    mtmake libmthread.a
+    mtmake libinstall
+    mtinput="$sdk/usr/lib/libmthread.a"
+    cmp "$mtobj/libmthread.a" "$mtinput"
+    grep -F './usr/lib/libmthread.a ' "$sdk/METALOG" >/dev/null
+    capture_tool_output "$obj/mthread-members.raw" "${AR:-ar}" t "$mtinput"
+    sort "$obj/mthread-members.raw" > "$obj/mthread-members"
+    cmp "$obj/mthread-members" "$obj/mthread-expected"
+    test "$(wc -l < "$obj/mthread-members")" -eq "$mtcount"
+    "${READELF:-readelf}" -h "$mtinput" > "$obj/mthread-header"
+    "${AR:-ar}" p "$mtinput" pthread_compat.o > "$obj/mthread-compat.o"
+    "${AR:-ar}" p "$mtinput" mutex.o > "$obj/mthread-mutex.o"
     awk -v class="ELF$bits" -v mach="$machdesc" -v count="$mtcount" '
         /Class:/ {classes++; if ($NF!=class) bad=1}
         /Machine:/ {machines++; sub(/^.*Machine:[[:space:]]*/, ""); if ($0!=mach) bad=1}
@@ -1169,12 +1154,7 @@ CLIENT
     sort "$obj/mthread-undefined.names" > "$obj/mthread-undefined"
     printf '%s\n' free malloc > "$obj/mthread-expected-undefined"
     cmp "$obj/mthread-undefined" "$obj/mthread-expected-undefined"
-    if [ "$machine" = i386 ]; then
-        echo "PASS: i386 ELF32 production nbmake libmthread archive (11 objects), ordinary attributes and pthread wrapper link"
-    else
-        echo "PASS: amd64 ELF64 production nbmake libmthread compile-only subset (10 objects), ordinary attributes and pthread wrapper link"
-        echo "LIMIT: full AMD64 libmthread needs native stack setup/reset, VM and context implementation; not installed or executed"
-    fi
+    echo "PASS: $machine ELF$bits production nbmake libmthread archive ($mtcount objects), ordinary attributes and pthread wrapper link"
     if [ "$machine" = amd64 ]; then
         # The selected attribute object depends only on ordinary malloc
         # and free. This does not execute target context/scheduler code.
@@ -1183,23 +1163,19 @@ CLIENT
         echo "PASS: amd64 libmthread ordinary thread-attribute lifecycle through host ABI"
     fi
     if [ "$machine" = amd64 ]; then
-        # Independently link the actual ten production objects (compile/link only);
-        # unresolved target runtime and scheduler imports remain genuine.
-        "${LD:-ld}" -m "$emulation" -r "$mtobj/attribute.o" "$mtobj/condition.o" \
-            "$mtobj/event.o" "$mtobj/key.o" "$mtobj/mutex.o" "$mtobj/pthread_compat.o" \
-            "$mtobj/queue.o" "$mtobj/rwlock.o" "$mtobj/misc.o" "$mtobj/scheduler.o" -o "$obj/mthread-portable-linked.o"
-        "${NM:-nm}" -g -P "$obj/mthread-portable-linked.o" > "$obj/mthread-portable-symbols"
+        # Require the actual whole archive to provide the native context
+        # and ordinary APIs, with no imported legacy libc context switch.
+        "${LD:-ld}" -m "$emulation" -r --whole-archive "$mtinput" --no-whole-archive -o "$obj/mthread-native-linked.o"
+        "${NM:-nm}" -g -P "$obj/mthread-native-linked.o" > "$obj/mthread-native-symbols"
         for sym in mthread_cond_init mthread_event_init mthread_key_create \
-            mthread_queue_init mthread_rwlock_init pthread_mutex_trylock mthread_mutex_trylock mthread_getcontext mthread_schedule \
+            mthread_queue_init mthread_rwlock_init pthread_mutex_trylock mthread_mutex_trylock \
+            mthread_native_init mthread_native_swap mthread_native_returned mthread_schedule \
             mthread_suspend mthread_unsuspend mthread_panic_s mthread_stacktrace; do
-            awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} END {exit !ok}' "$obj/mthread-portable-symbols"
+            awk -v sym="$sym" '$1==sym && $2=="T" {ok=1} $1==sym && $2=="U"{bad=1} END {exit bad || !ok}' "$obj/mthread-native-symbols"
         done
-        for sym in getcontext swapcontext; do
-            awk -v sym="$sym" '$1==sym && $2=="U" {ok=1} END {exit !ok}' "$obj/mthread-portable-symbols"
-        done
-        "${NM:-nm}" -u "$obj/mthread-portable-linked.o"
-        echo "PASS: AMD64 ten actual production libmthread objects and ordinary API providers"
-        echo "LIMIT: key runtime requires native thread context; no host key lifecycle claimed"
+        awk '$1=="getcontext" || $1=="setcontext" || $1=="swapcontext" || $1=="makecontext" || $1=="mthread_getcontext"{bad=1} END{exit bad}' "$obj/mthread-native-symbols"
+        "${NM:-nm}" -u "$obj/mthread-native-linked.o"
+        echo "PASS: AMD64 thirteen actual production libmthread objects and native context providers (no target execution)"
     fi
     # Qualify the portable production formatting providers without claiming
     # the complete libutil archive or its system-dependent components.
