@@ -1,5 +1,5 @@
 /*
- * CPU-only modern VirtIO balloon metadata and unit conversion helpers.
+ * CPU-only modern VirtIO balloon metadata and bounded count controller.
  * MINIX BSD license. No allocation, page ownership or balloon operations.
  */
 #ifndef MINIX_LIBVIRTIO_BALLOON_CORE_H
@@ -88,5 +88,39 @@ int virtio_balloon_config_decode(const uint8_t *, size_t,
     struct virtio_balloon_config_metadata *);
 int virtio_balloon_statistics_decode(const uint8_t *, size_t,
     struct virtio_balloon_statistics *);
+
+/* Bounded count-only controller for a future Balloon service. It never
+ * supplies page addresses, maps memory, sends device requests or attests a
+ * fence. Only an independently established VM completion may be recorded.
+ * Start at zero for a fresh, verified empty instance; do not reinitialize
+ * a stopped or uncertain incarnation to recover ownership. */
+#define VIRTIO_BALLOON_CONTROL_MAX_PAGES 16384U /* 64 MiB */
+#define VIRTIO_BALLOON_CONTROL_MAX_BATCH 512U   /* 2 MiB */
+
+enum virtio_balloon_direction {
+	VIRTIO_BALLOON_IDLE = 0, VIRTIO_BALLOON_INFLATE, VIRTIO_BALLOON_DEFLATE
+};
+struct virtio_balloon_step {
+	enum virtio_balloon_direction direction;
+	uint32_t pages;
+	uint64_t serial;
+};
+struct virtio_balloon_control {
+	uint32_t cap_pages, batch_pages, floor_pages, target_pages, confirmed_pages;
+	uint64_t serial;
+	struct virtio_balloon_step pending;
+	int stopped;
+};
+int virtio_balloon_control_init(struct virtio_balloon_control *, uint32_t,
+    uint32_t, uint32_t);
+int virtio_balloon_control_target(struct virtio_balloon_control *, uint32_t);
+/* free_pages is a current independent VM count, not the host report. */
+int virtio_balloon_control_plan(struct virtio_balloon_control *, uint32_t,
+    struct virtio_balloon_step *);
+/* Only call for a definitive, independently verified VM outcome, NOT a
+ * raw device ACK. An uncertain outcome must stop the controller. */
+int virtio_balloon_control_record(struct virtio_balloon_control *,
+    const struct virtio_balloon_step *, int committed);
+void virtio_balloon_control_stop(struct virtio_balloon_control *);
 
 #endif

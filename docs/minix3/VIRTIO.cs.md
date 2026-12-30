@@ -884,3 +884,18 @@ ukončení procesu, finálním úklidu, odebrání ACL a změně oprávnění RS
 Nové ACL neobnovuje starou rezervaci. Hostitelský test ověřuje oba skutečné
 registry a obsluhu oznámení ukončení procesu PM. Nejde o důkaz ukončení
 hardwarového DMA; aktivace Balloon zatím zůstává uzavřená.
+
+### Omezené řízení požadavků Balloon (2026-12-30)
+
+Společná produkční část Balloon dostala řídicí logiku počtů stránek pro
+první experimentální službu: nejvýše 64 MiB celkem, 2 MiB na návrh,
+konfigurovaná rezerva volných stránek a jeden rozpracovaný požadavek s
+monotónním pořadovým číslem. Pouhý požadavek hostitele nemění potvrzený
+počet. Jednoznačné odmítnutí zachová účetnictví, změna cíle se vyrovná
+po dokončení návrhu, nejistý výsledek nebo reset další návrhy zastaví.
+Hostitelský test ověřuje 1 521 běžných omezených scénářů, změnu směru,
+opakování, odmítnutí a zastavení; skutečné cílové objekty se překládají
+pro i386 UP/SMP i AMD64 IPC56/120 UP/SMP. Logika pracuje pouze s počty,
+nikoli s fyzickými adresami, oprávněním k paměti, transportem nebo DMA.
+Aktivace produkční služby je stále podmíněna důvěryhodným potvrzením VM,
+nezávislou ochranou rozsahu a obnovou po chybě.

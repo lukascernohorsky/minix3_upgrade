@@ -1109,3 +1109,20 @@ physical page reservations during PM pre-exit, teardown and ACL revocation.
 A replacement ACL never restores an old reservation. Host fixtures test
 both registries and the actual PM pre-exit handler; these are not evidence
 of DMA drain, and Balloon activation remains gated.
+
+### Bounded Balloon count controller (2026-12-30)
+
+The production common Balloon core now includes an independent count-only
+controller for the first experimental service: a maximum 64 MiB total,
+2 MiB per proposal, a configured free-page floor, one outstanding proposal,
+and monotonic serials. The requested target never changes the confirmed
+count by itself. A definite refusal preserves accounting; a target reversal
+is reconciled after the outstanding operation, and uncertain completion or
+reset stops further proposals while retaining the last confirmed state.
+The host fixture exercises 1,521 bounded normal count scenarios, reversal,
+refusal, repetition and stopped state. Target objects are compiled for i386
+UP/SMP and AMD64 IPC56/120 UP/SMP. The controller handles only counts; it
+has no allocator, physical addresses, device transport, mapping authority
+or fence provider. It does not activate Balloon or establish quiescence.
+Production service registration and real QEMU operation remain gated by
+trusted VM completion, range-specific DMA/alias protection and recovery.
