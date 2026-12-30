@@ -112,7 +112,8 @@ failed reads discard affected partial frames; failed LED writes retain the
 queued command for a later poll. Raw relative axis orientation is unchanged.
 The LED watchdog now starts with pending work, retries only unsent bytes
 on a quiet controller and monitors the last ACK even with an empty queue.
-A full LED queue drops the new request without clearing an in-flight ACK.
+Rapid LED changes replace only the newest unsent mask; transmitted bytes
+retain their exact value through acknowledgement or explicit RESEND.
 Initialization stops on controller read/write failure, busy timeout or
 missing/invalid reply rather than proceeding with an unknown value.
 A stalled sent byte remains pending; automatic hardware reset is not
@@ -315,3 +316,82 @@ both use that sidecar and still require identical complete 64 MiB bytes,
 FAT metadata, MBR/subpartition layout and root/home/usr MFS metadata.
 Use `sh releasetools/verify_minix_installed_sata.sh SATA.img USB-ESP.img`
 for a matching USB build; `--iso` is only for the matching ISO payload.
+
+The i8042 initialization now checks the actual second-port clock bit
+rather than the first-port disable bit. After the controller self-test,
+it restores configuration with interrupts off and probes the optional
+AUX clock transition, interface test and source-specific mouse replies
+before installing its IRQ. If the AUX interface or mouse is unavailable,
+the normal keyboard initialization and initial LED handshake continue.
+Runtime keyboard ACK and relative mouse packet routing are unchanged.
+The host fixture covers a single channel, working dual channel with
+actual button/movement routing, stuck clock, failed interface test,
+missing reply, non-ACK and wrong-source ACK, plus existing keyboard and
+mouse regression cases. Both UP/SMP production objects partially link as
+ELF32. This is not a physical Eee PC result; check the real internal
+keyboard and pointing device after boot.
+
+### PS/2 keyboard LED retransmission
+
+The keyboard driver now retains the exact transmitted command or LED
+mask byte while it awaits acknowledgement. Only a valid keyboard-port
+RESEND reply authorizes retransmission; a mouse motion byte, corrupted
+reply or silent timeout cannot do so. Each byte can be retransmitted at
+most three times. If that limit is exhausted, LED output is disabled
+until driver reinitialization rather than sending new commands into an
+unknown keyboard state. Ordinary keyboard and mouse events still route.
+
+The actual driver host fixture checks command and final-payload resend,
+a newer queued LED request overwriting the old buffer, loss of a write,
+source separation, invalid replies and exhaustion with subsequent key
+events. The existing exhaustive classification, keyboard/mouse packet
+and controller initialization cases remain. Run
+`PCKBD_UBSAN=1 sh releasetools/test_pckbd_ps2.sh`; both UP and SMP
+production ELF32 objects and partial links are checked. On the physical
+Eee PC, still verify Caps Lock/Num Lock changes and real typed keys;
+no physical input qualification is claimed here.
+
+### Coalesced PS/2 input and deferred draining
+
+The shared controller IRQ entry drains up to 32 bytes from either input
+source. A consumed ACK, an explicit resend response or a corrupt
+consumed byte no longer terminates the whole drain. A controller I/O
+failure stops the current drain and schedules one retry for the next
+tick. A failure during that retry without consuming a byte stops rather
+than polling indefinitely. At the budget boundary, the same one-tick
+timer continues draining; it stops at an empty controller and does not
+duplicate an already scheduled continuation if another IRQ arrives.
+Pending keyboard LED writes are attempted only after the drain observes
+an empty controller, with the original ACK and retry rules intact.
+
+The real driver host fixture exercises coalesced keyboard, mouse, ACK and
+corrupted input in one notification, more than two full budgets with no
+new IRQ, the exactly-full boundary, overlapping IRQ/timer and controller
+read failure with deferred recovery, persistent errors, and a distinct
+error after progress. Both UP/SMP production ELF32 links and
+normal/UBSan model tests pass. Real hardware IRQ delivery and timing
+remain to be checked on the Eee PC; this is not physical validation.
+
+### USB2 boot HID periodic poll planning (offline)
+
+The checked boot-HID input profile now produces direct UHCI frame
+stride/phase or EHCI high-speed frame stride/phase and microframe mask.
+Periods beyond one 1024-frame EHCI list are explicitly unsupported;
+low/full-speed split scheduling through an EHCI hub is not implied.
+The real portable core passes 60,036 interval/phase cases, invalid
+inputs, and ELF32 UP/SMP plus the cross-data-model object link.
+This does not activate USB polling or deliver device input; DMA lifetime,
+hardware schedule setup and native guest/physical testing remain pending.
+
+The HID planning regression also expands the complete 1024-frame CPU
+membership map, comparing it with absolute microframe timing. This is
+not a controller DMA frame-list, bandwidth reservation or physical HID
+polling. The hardware acceptance results remain NOT RUN.
+
+The LED regression now reproduces a long burst of ordinary Caps Lock and
+Num Lock changes while either the command or its mask is awaiting ACK.
+Only the latest unsent desired state remains pending; the in-flight mask
+is preserved verbatim on RESEND. A busy controller similarly retains
+one complete newest transaction. The old queue dropped the latest state
+when full, leaving the LEDs stale. Actual IRQ fixtures and strict i386
+UP/SMP object compilation passed; physical LEDs still require testing.

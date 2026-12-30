@@ -1,0 +1,71 @@
+# i386 isolated VirtIO networking qualification
+
+The existing i386 VirtIO smoke lane configures an IPv4 address and pings the
+private QEMU gateway. It remains unchanged by default. The opt-in functional
+probe extends it on a fresh, disposable HDD snapshot for both transitional
+and modern-only VirtIO PCI. The snapshot is never a physical or shared disk.
+
+## Host preflight
+
+```sh
+sh releasetools/test_virtio_network_probe.sh
+```
+
+This checks ordinary control flow with mock commands, including failures,
+serial framing and the real CLI option parser. It performs no network I/O
+and is not evidence that the guest network works.
+
+## Native guest qualification
+
+Reuse the latest verified i386 HDD image and the existing OVMF code and
+private variables image for each separate run. Use the existing
+`releasetools/test_minix_uefi.py` entrypoint with
+`--virtio --virtio-net --virtio-net-functional`. For the modern-only
+transport add `--virtio-modern`. Pass the same four arguments required
+by the existing harness (HDD image, OVMF code, disposable variables,
+output directory), using separate output and variable files.
+
+The opt-in backend uses QEMU user networking with `restrict=on`, a fixed
+private IPv4 and ULA IPv6 subnet and an explicit DHCP start address; no
+forwarding or public destinations. The default path is unchanged.
+
+The actual guest must:
+
+1. Pass the original static IPv4 gateway ping.
+2. Remove that address, obtain the distinct address 10.0.2.42 through
+   the built-in DHCPv4 server, confirm the lease and route, and ping
+   the private gateway. Release the DHCPv4 client.
+3. Configure and ping a static ULA IPv6 gateway, then delete the static
+   address. Reject a preexisting address from the test prefix.
+4. Use dhcpcd router solicitation with DHCPv6 disabled to obtain a
+   usable SLAAC address in the advertised private /64; ping the
+   private IPv6 gateway and release the client.
+
+The test uses no external resolver and overrides the normal dhcpcd hook
+script with the guest's `/usr/bin/true`. All stages must complete and the
+serial transcript must contain `MINIX_VIRTIO_NETWORK_FUNCTIONAL_OK`.
+Failure of any stage fails the probe. Existing modern-driver checks
+remain required. The opt-in probe has a separate bounded timeout;
+other boot/install/runtime deadlines are unchanged.
+
+This is a prepared native test, not yet qualified in QEMU locally.
+DHCPv6 stateful address assignment, a guest DHCP server, DNS, TCP and UDP
+over the virtual network still require separately controlled private
+fixtures and must not be inferred from SLAAC or an IPv4 ping. Physical
+Ethernet/Wi-Fi are outside this test.
+
+Reference: [QEMU invocation, user-mode network options](https://www.qemu.org/docs/master/system/invocation.html).
+
+## Selecting the additional CI qualification
+
+The existing full CI continues using both VirtIO legacy and modern
+transports. Until this experimental native probe has passed, select the
+additional functional check explicitly: set `virtio_network: true` in
+a manual workflow dispatch, or include `[minix-network]` in the
+integration push commit message. This automatically selects both
+VirtIO runtime lanes even without `virtio_runtime`. The two lanes use
+the same normal boot checks and add `--virtio-net-functional`.
+The actual guest status must confirm DHCPv4, static IPv6 and SLAAC;
+the final acceptance gate independently validates the selected plan.
+The host fixture controls run before building in all cases. With no
+explicit request, existing full/targeted CI behavior is unchanged.

@@ -928,3 +928,34 @@ fixtures send control requests, activate polling, assign devices, or
 publish input events. A real selected configuration, protocol completion,
 transfer ownership/cancellation, interrupt scheduling, input service
 mapping and physical Eee testing remain separate work.
+
+### CPU-only periodic polling plan for a boot HID input endpoint
+
+The new planner accepts an already validated boot HID profile. Direct
+low/full-speed UHCI uses whole-frame power-of-two spacing no longer
+than the requested cadence; the chosen phase must be frame-aligned.
+High-speed EHCI uses exact exponent-derived spacing, a nonzero start
+mask and the corresponding frame stride/phase for a 1024-entry periodic
+list. Longer periods are explicitly unsupported by this fixed list
+model. It does not infer a split transaction path for low/full-speed
+devices behind an EHCI hub.
+
+The planner rechecks report length, endpoint direction, interface
+protocol and requested period; rejected input leaves the output intact.
+The 60,036 valid input interval/phase combinations and refusal cases
+exercise the same production metadata implementation with sh/Bash,
+normal and UBSan host runs; the existing actual ELF32 UP/SMP driver
+object links and portable ELF32/ELF64 class-link comparison pass.
+USB 2.0 interrupt timing and EHCI 1.0 section 4.10.7 provide the cadence
+and microframe conventions ([Intel EHCI specification](https://www.intel.com/content/dam/www/public/us/en/documents/technical-specifications/ehci-specification-for-usb.pdf)).
+This is planning data only: no QH/TD pointer, bus-master activation,
+hardware scheduling, class request or input injection is performed.
+
+The boot HID periodic plan can now be expanded into a CPU-owned full
+1024-frame membership map. For direct UHCI, a nonzero entry means the
+endpoint is due in that frame. For direct EHCI, a nonzero entry is its
+microframe start-mask. An invalid profile or phase leaves the output
+untouched. This table is not an EHCI/UHCI frame-list or DMA descriptor,
+does not combine endpoints or reserve bus bandwidth, and does not
+activate physical polling. Host tests use absolute microframe arithmetic
+to compare every entry at representative first/last phases.

@@ -14,3 +14,5 @@ int random_isseeded(void);
 void random_update(int source, rand_t *buf, int count);
 void random_getbytes(void *buf, size_t size);
 void random_putbytes(void *buf, size_t size);
+void random_mixbytes(const void *buf, size_t size);
+void random_virtio_message(message *m, int ipc_status);

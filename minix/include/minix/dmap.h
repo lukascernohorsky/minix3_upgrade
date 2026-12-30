@@ -78,8 +78,10 @@
 #define INPUT_MAJOR		  64	/* 64 = /dev/input (input)            */
 #define USB_BASE_MAJOR		  65	/* 65-133 = USB major range	      */
 #define PCI_MAJOR		 134	/* 134 = /dev/pci (pci)            */
+#define VIRTIO_CONSOLE_MAJOR     135	/* optional raw VirtIO console */
+#define VIRTIO_SCSI_MAJOR        136	/* optional VirtIO SCSI disk */
 
-#define NR_DEVICES   		 135	/* number of (major) devices */
+#define NR_DEVICES   		 137	/* number of (major) devices */
 
 /* Minor device numbers for memory driver. */
 #  define RAM_DEV_OLD  		   0	/* minor device for /dev/ram */

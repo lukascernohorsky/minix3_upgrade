@@ -1,0 +1,103 @@
+#!/bin/sh
+# Run only inside the disposable, restricted QEMU network snapshot.
+set -eu
+umask 077
+case "${1-}" in
+  uefi[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+  *) echo "network probe: invalid snapshot marker" >&2; exit 1 ;;
+esac
+case "$1" in *[!a-z0-9]*) exit 1 ;; esac
+for tool in ifconfig dhcpcd ping ping6 route awk grep sleep; do
+    command -v "$tool" >/dev/null || exit 1
+done
+test -x /usr/bin/true
+interfaces=$(ifconfig -l)
+set -- $(printf "%s\n" "$interfaces" | tr ' ' '\n' | grep -v '^lo[0-9]')
+test "$#" -eq 1
+nic=$1
+case "$nic" in *[!a-zA-Z0-9]*|'') exit 1 ;; esac
+work=$(mktemp -d /tmp/minix-net.XXXXXX)
+family=
+cleanup()
+{
+    if [ -n "$family" ]; then
+        dhcpcd "$family" -k "$nic" >/dev/null 2>&1 || :
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+fail()
+{
+    echo "MINIX network functional probe failed: $*" >&2
+    exit 1
+}
+
+# The existing legacy check already installed 10.0.2.15 statically.
+# Remove it and use a deliberately different address from QEMU DHCP.
+ifconfig "$nic" inet 10.0.2.15 delete
+current=$(ifconfig "$nic" inet)
+if printf "%s\n" "$current" | grep -Eq 'inet[[:space:]]+10\.0\.2\.(15|42)([[:space:]]|$)'; then
+    fail "unexpected IPv4 address before DHCP"
+fi
+cat > "$work/v4.conf" <<'CFG'
+noipv4ll
+noipv6
+script /usr/bin/true
+CFG
+family=-4
+dhcpcd -4 -w -t 25 -f "$work/v4.conf" "$nic" || fail "DHCPv4 acquisition"
+current=$(ifconfig "$nic" inet)
+printf "%s\n" "$current" | grep -Eq 'inet[[:space:]]+10\.0\.2\.42([[:space:]]|$)' || fail "DHCPv4 interface address"
+dhcpcd -4 -U "$nic" > "$work/lease" || fail "DHCPv4 lease read"
+grep -Eq "^ip_address=['\"]?10\.0\.2\.42['\"]?$" "$work/lease" || fail "DHCPv4 lease address"
+current=$(route -n get -inet default)
+printf "%s\n" "$current" | grep -Eq 'gateway:[[:space:]]+10\.0\.2\.2([[:space:]]|$)' || fail "DHCPv4 route"
+ping -n -c 1 10.0.2.2 || fail "DHCPv4 private gateway"
+echo MINIX_VIRTIO_DHCP4_OK
+dhcpcd -4 -k "$nic" || fail "DHCPv4 release"
+family=
+
+# Check static IPv6 on the dedicated ULA subnet, then remove that address.
+# Never connect to a public address or host-forwarded port.
+ifconfig "$nic" inet6 fd00:6d69:6e69:78::15 prefixlen 64 alias
+sleep 2
+current=$(ifconfig "$nic" inet6)
+printf "%s\n" "$current" | grep -Eq 'inet6[[:space:]]+fd00:6d69:6e69:78::15([[:space:]]|$)' || fail "static IPv6 address"
+ping6 -n -c 1 fd00:6d69:6e69:78::2 || fail "static IPv6 private gateway"
+echo MINIX_VIRTIO_STATIC6_OK
+ifconfig "$nic" inet6 fd00:6d69:6e69:78::15 delete
+current=$(ifconfig "$nic" inet6)
+if printf "%s\n" "$current" | grep -Eq 'inet6[[:space:]]+fd00:6d69:6e69:78:'; then
+    fail "unexpected prefix before SLAAC"
+fi
+cat > "$work/v6.conf" <<'CFG'
+noipv4
+nodhcp6
+ipv6rs
+slaac hwaddr
+script /usr/bin/true
+CFG
+family=-6
+dhcpcd -6 -w -t 25 -f "$work/v6.conf" "$nic" || fail "IPv6 router solicitation"
+# A link-local address is not SLAAC evidence; require the dedicated
+# advertised prefix, prefixlen 64 and a usable (not tentative) address.
+attempt=0
+while :; do
+    current=$(ifconfig "$nic" inet6)
+    if printf "%s\n" "$current" | awk '
+      $1 == "inet6" && $2 ~ /^fd00:6d69:6e69:78:/ &&
+      $2 != "fd00:6d69:6e69:78::15" && /prefixlen 64/ &&
+      !/tentative|duplicated|deprecated/ { found=1 }
+      END { exit !found }'; then
+        break
+    fi
+    attempt=$((attempt + 1))
+    test "$attempt" -le 15 || fail "SLAAC prefix not usable"
+    sleep 1
+done
+ping6 -n -c 1 fd00:6d69:6e69:78::2 || fail "SLAAC private gateway"
+echo MINIX_VIRTIO_SLAAC6_OK
+dhcpcd -6 -k "$nic" || fail "IPv6 release"
+family=
+echo MINIX_VIRTIO_NETWORK_FUNCTIONAL_OK

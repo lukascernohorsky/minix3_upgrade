@@ -19,6 +19,7 @@ struct phys_region;
 /* acl.c */
 void acl_init(void);
 int acl_check(struct vmproc *vmp, int call);
+int acl_is_system(const struct vmproc *vmp);
 void acl_set(struct vmproc *vmp, bitchunk_t *mask, int sys_proc);
 void acl_fork(struct vmproc *vmp);
 void acl_clear(struct vmproc *vmp);
@@ -40,6 +41,16 @@ void mem_add_total_pages(int pages);
 #define usedpages_add(a, l) usedpages_add_f(a, l, __FILE__, __LINE__)
 
 void mem_init(struct memory *chunks);
+
+/* Internal physical-page ownership registry and allocator backend. */
+#include "phys_owner.h"
+int vm_phys_device_overlap(uint64_t, uint64_t);
+int vm_phys_balloon_hold(phys_clicks, unsigned);
+int vm_phys_balloon_release(uint64_t, uint64_t);
+int vm_phys_external_hold(uint64_t, uint64_t, int);
+int vm_phys_external_online(uint64_t, uint64_t);
+int vm_phys_external_offline(uint64_t, uint64_t, int);
+int vm_phys_direct_alias(uint64_t, uint64_t);
 
 /* Internal DMA lease allocator: no public VM IPC ABI. */
 #include "dma_lease.h"

@@ -170,6 +170,7 @@ media_name(enum ale_media_state media)
     case ALE_MEDIA_UNRESOLVED: return "unresolved";
     case ALE_MEDIA_UNKNOWN_PHY: return "unknown PHY";
     case ALE_MEDIA_RESOLVED: return "resolved";
+    case ALE_MEDIA_UNAVAILABLE: return "unavailable";
     }
     return "unknown";
 }

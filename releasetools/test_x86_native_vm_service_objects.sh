@@ -14,7 +14,7 @@ x86_archive_mode
 x86_archive_check_input "$headers"
 if [ "$native_archive" = yes ]; then label='actual MINIX Clang'; else label='host-model GCC'; fi
 vm=minix/servers/vm
-units='acl alloc break cache dma_lease dma_lease_vm exit fdref fork main mem_anon mem_anon_contig mem_cache mem_directphys mem_file mem_shared mmap pagefaults pb region regionavl rs slaballoc utility vfs'
+units='acl alloc break cache dma_lease dma_lease_vm phys_owner exit fdref fork main mem_anon mem_anon_contig mem_cache mem_directphys mem_file mem_shared mmap pagefaults pb region regionavl rs slaballoc utility vfs'
 compile()
 {
     x86_archive_compile -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 \
@@ -35,14 +35,14 @@ for bits in 32 64; do
         grep -F "$machine" "$work/elf" >/dev/null
         count=$((count+1))
     done
-    test "$count" = 25
+    test "$count" = 26
     compile -O2 -Wall -Wextra -Wmissing-field-initializers -Wconversion -Wshadow -Wstrict-prototypes \
         -c releasetools/test_vm_boot_module_source.c -o "$work/source.$bits.o"
     "${READELF:-readelf}" -h "$work/source.$bits.o" > "$work/elf"
     grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
     grep -F "$machine" "$work/elf" >/dev/null
     echo "PASS: $label ELF$bits actual VM boot module source bounds; compile-only"
-    echo "PASS: $label ELF$bits all 25 actual common VM service objects; no full VM link or execution"
+    echo "PASS: $label ELF$bits all 26 actual common VM service objects; no full VM link or execution"
     compile -ffunction-sections -fdata-sections -O2 -c "$vm/alloc.c" -o "$work/bitmap.$bits.o"
     compile -ffunction-sections -fdata-sections -O2 -Wall -Wextra -Wmissing-field-initializers \
         -c releasetools/test_x86_vm_physical_allocator.c -o "$work/bitmap-client.$bits.o"
