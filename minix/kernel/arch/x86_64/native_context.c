@@ -45,7 +45,8 @@ fpu_init(void)
     __asm__ volatile("mov %0,%%cr0; mov %1,%%cr4"::"r"(cr0),"r"(cr4):"memory");
     uint32_t mxcsr=0x1f80;
     __asm__ volatile("fninit; ldmxcsr %0"::"m"(mxcsr):"memory");
-    union fpu_state_u initial={0};
+    union fpu_state_u initial;
+    memset(&initial,0,sizeof(initial));
     __asm__ volatile("fxsave64 %0":"=m"(initial.xfp_regs)::"memory");
     mxcsr_mask=initial.xfp_regs.fp_mxcsr_mask;
     if (!mxcsr_mask) mxcsr_mask=0xffbf;

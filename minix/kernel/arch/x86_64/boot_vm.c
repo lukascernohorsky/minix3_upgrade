@@ -1145,7 +1145,8 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
     r=amd64_kernel_validate_root_public(&root,manifest,count,&b->public_page,
         w->seen,sizeof(w->seen));
     if (r!=OK) goto discard;
-    message fork={0};
+    message fork;
+    memset(&fork,0,sizeof(fork));
     fork.m_lsys_krn_sys_fork.endpt=parent->p_endpoint;
     fork.m_lsys_krn_sys_fork.slot=req->child_slot;
     fork.m_lsys_krn_sys_fork.flags=PFF_VMINHIBIT;

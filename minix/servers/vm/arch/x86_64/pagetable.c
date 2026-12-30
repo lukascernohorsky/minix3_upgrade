@@ -29,7 +29,8 @@ pt_checkrange(pt_t *pt, vir_bytes va, size_t bytes, int write)
     int r=native_pt_target(pt,&endpoint,&root);
     if (r!=OK) return r;
     for (;;) {
-        message m={0};
+        message m;
+        memset(&m,0,sizeof(m));
         m.SVMCTL_WHO=endpoint;
         m.SVMCTL_PARAM=VMCTL_AMD64_CHECK_PAGE;
         m.SVMCTL_PTROOT=root;
@@ -85,7 +86,8 @@ static int self_pages;
 static int
 self_update(int param, vir_bytes va, phys_bytes pa, int pages)
 {
-    message m={0};
+    message m;
+    memset(&m,0,sizeof(m));
     m.SVMCTL_WHO=SELF;
     m.SVMCTL_PARAM=param;
     m.SVMCTL_PTROOT_V=(void *)va;
@@ -293,7 +295,8 @@ static int
 native_service_map_update(endpoint_t ep, vir_bytes va, phys_bytes pa, int pages,
     int remove)
 {
-    message m={0};
+    message m;
+    memset(&m,0,sizeof(m));
     m.SVMCTL_WHO=ep;
     m.SVMCTL_PARAM=remove ? VMCTL_AMD64_UNMAP_BOOT_ANON : VMCTL_AMD64_MAP_BOOT_ANON;
     m.SVMCTL_PTROOT_V=(void *)va;
@@ -452,7 +455,8 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
         vir_bytes base=user ? MINIX_AMD64_USER_ANON_BASE : MINIX_AMD64_BOOT_ANON_BASE;
         vir_bytes limit=user ? MINIX_AMD64_USER_ANON_END : MINIX_AMD64_BOOT_ANON_END;
         if (va<base || va>=limit || bytes>limit-va) return EINVAL;
-        message m={0};
+        message m;
+        memset(&m,0,sizeof(m));
         m.SVMCTL_WHO=ep;
         m.SVMCTL_PTROOT_V=(void *)va;
         m.SVMCTL_VALUE=bytes/VM_PAGE_SIZE;
@@ -578,7 +582,8 @@ pt_bind(pt_t *pt, struct vmproc *who)
         !who->vm_boot || who->vm_boot->endpoint!=who->vm_endpoint ||
         who->vm_boot->proc_nr!=who->vm_slot)
         return ENOTSUP;
-    message m={0};
+    message m;
+    memset(&m,0,sizeof(m));
     m.SVMCTL_WHO=who->vm_endpoint;
     m.SVMCTL_PARAM=VMCTL_AMD64_BIND_BOOT;
     m.SVMCTL_PTROOT_V=(void *)pending_boot;
@@ -805,7 +810,8 @@ pt_commit_boot_fork(struct vmproc *parent, struct vmproc *child)
     if (!slot) { r=EFAULT; goto regions; }
     req.child_slot=child->vm_slot;
     req.count=count;
-    message m={0};
+    message m;
+    memset(&m,0,sizeof(m));
     m.SVMCTL_WHO=parent->vm_endpoint;
     m.SVMCTL_PARAM=VMCTL_AMD64_FORK_COMMIT;
     m.SVMCTL_PTROOT_V=&req;
@@ -975,7 +981,8 @@ native_exec_detach(void *arg, phys_bytes pa, unsigned char *alias)
         (va&(VM_PAGE_SIZE-1))) return EINVAL;
     size_t i=(va-VM_OWN_MMAPBASE)/VM_PAGE_SIZE;
     if (backing[i]!=pa || !pa) return EFAULT;
-    message m={0};
+    message m;
+    memset(&m,0,sizeof(m));
     m.SVMCTL_WHO=reader->target;
     m.SVMCTL_PARAM=VMCTL_AMD64_EXEC_DETACH;
     m.SVMCTL_PTROOT_V=alias;
@@ -991,7 +998,8 @@ native_exec_detach(void *arg, phys_bytes pa, unsigned char *alias)
 static int
 native_exec_abort_receipts(endpoint_t ep)
 {
-    message m={0};
+    message m;
+    memset(&m,0,sizeof(m));
     m.SVMCTL_WHO=ep;
     m.SVMCTL_PARAM=VMCTL_AMD64_EXEC_ABORT;
     return _kernel_call(SYS_VMCTL,&m);
@@ -1021,7 +1029,8 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
         !request.frame_size || request.frame_size>sizeof(frame) ||
         request.stack_top!=kernel_boot_info.user_sp) return EINVAL;
     struct native_exec_reader reader={request.file_grant,request.file_size,vmp->vm_endpoint};
-    struct exec_info ex={0};
+    struct exec_info ex;
+    memset(&ex,0,sizeof(ex));
     ex.hdr=header;
     ex.hdr_len=request.file_size<sizeof(header) ? request.file_size : sizeof(header);
     ex.filesize=(off_t)request.file_size;
@@ -1136,7 +1145,8 @@ pt_commit_native_exec(struct vmproc *vmp)
     struct private_pt *slot=private_slot(&child->vm_pt);
     if (!slot || slot->kernel_root || child->vm_pt.state!=PT64_VM_INACTIVE)
         return EFAULT;
-    message m={0};
+    message m;
+    memset(&m,0,sizeof(m));
     m.SVMCTL_WHO=vmp->vm_endpoint;
     m.SVMCTL_PARAM=VMCTL_AMD64_EXEC_COMMIT;
     m.SVMCTL_PTROOT_V=&exec_pending.bind;

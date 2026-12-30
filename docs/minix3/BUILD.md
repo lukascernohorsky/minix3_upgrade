@@ -243,7 +243,7 @@ qualification remains separate.
 
 This operation does **not** release the ordinary AMD64 `tools`, `build`,
 `release` or `target-check` gate. The production VM live-update path and
-full installation/reboot still require qualification. CI #42 passed both
+full installation/reboot still require qualification. CI #43 passed both
 isolated QEMU login/shell profiles, which is not an installation image.
 
 The strict host archive lane also checks native signed/unsigned scheduler
@@ -271,3 +271,13 @@ are unchanged. The local fixture also verifies zero reserved bytes after
 reuse of a dirty record, and unchanged output on rejected input. The
 actual in-tree compiler must pass the complete native gate before this
 qualification can be declared successful.
+
+[Toolchain CI #3](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52706031169)
+then passed the actual in-tree compiler's ELF64 IPC56 header and all
+eight AHCI object checks. It exposed the same old-Clang diagnostic in
+the native kernel fork message initializer. The matching native kernel,
+VM and VFS local aggregate initializers now use explicit byte clearing,
+and two native bookkeeping helpers initialize every named member.
+IPC fields, data-model sizes, lifecycles, authorizations and validation
+remain unchanged. This is a compiler-compatibility correction, not
+evidence of a completed toolchain or disk installation.

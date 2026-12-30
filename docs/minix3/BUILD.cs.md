@@ -242,7 +242,7 @@ samostatná etapa.
 
 Operace **neodblokuje** běžné AMD64 `tools`, `build`, `release` ani
 `target-check`. Produkční live-update VM a úplná instalace s následným
-restartem vyžadují další ověření. CI #42 prošlo oběma izolovanými profily
+restartem vyžadují další ověření. CI #43 prošlo oběma izolovanými profily
 přihlášení a shellu v QEMU; to není instalační médium.
 
 Přísná hostitelská kontrola archivů ověřuje také nativní typy polí
@@ -270,3 +270,13 @@ validace se nemění. Místní test navíc ověřuje vynulování rezervovaných
 bajtů při opakovaném použití záznamu a nezměněný výstup při odmítnutí
 vstupu. Úplná nativní kontrola skutečným překladačem musí projít,
 než bude nástrojový řetězec kvalifikován.
+
+[CI nástrojového řetězce #3](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52706031169)
+poté skutečným překladačem ověřilo hlavičku ELF64 IPC56 a všech osm
+objektů AHCI. Stejná diagnostika starého Clangu se následně objevila
+u inicializace zprávy fork v nativním jádře. Odpovídající lokální agregáty
+v nativním jádře, VM a VFS nyní používají explicitní vynulování bajtů;
+dva pomocné evidenční typy inicializují každé pojmenované pole.
+Pole IPC, velikosti datových modelů, životní cyklus, oprávnění i validace
+zůstávají stejné. Jde o kompatibilitu překladače, nikoli důkaz kompletního
+nástrojového řetězce či instalace na disk.

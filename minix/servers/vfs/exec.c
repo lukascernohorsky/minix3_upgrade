@@ -239,7 +239,8 @@ native_exec_stage(struct vfs_exec_info *execi, const struct fproc *caller, endpo
     }
     descriptor=cpf_grant_direct(VM_PROC_NR,(vir_bytes)&request,sizeof(request),CPF_READ);
     if (!GRANT_VALID(descriptor)) { r=ENOMEM; goto grants; }
-    message m={0};
+    message m;
+    memset(&m,0,sizeof(m));
     m.VMPCTL_WHO=ep;
     m.VMPCTL_PARAM=VMPPARAM_NATIVE_EXEC_STAGE;
     m.VMPCTL_M1=descriptor;
@@ -265,7 +266,8 @@ out:
 static int
 native_exec_finish(endpoint_t ep, int command)
 {
-    message m={0};
+    message m;
+    memset(&m,0,sizeof(m));
     m.VMPCTL_WHO=ep;
     m.VMPCTL_PARAM=command;
     return _taskcall(VM_PROC_NR,VM_PROCCTL,&m);
