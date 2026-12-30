@@ -40,7 +40,11 @@ v obou profilech, včetně dvanácti startovacích nástrojů. Matice x86 přid�
 volitelné startovací nástroje pouze AMD64, i386 a minimální obraz zachovávají
 původní vstupy. Testy přípravy a loaderu nepotřebují údaje přihlašovacích účtů.
 
-Úplná nativní distribuce `build.sh`, UEFI boot v QEMU k interaktivnímu
+Izolované CI AMD64 #39 v obou IPC profilech prokázalo běžné přihlášení
+do nativního shellu a nezávislý výsledek `id -u` 1001. Šlo o dočasný
+připravený obraz, nikoli vydanou instalaci.
+
+Úplná nativní distribuce `build.sh`, UEFI boot z instalačního média k interaktivnímu
 přihlášení, instalace z připraveného ISO/IMG na čistý virtuální SATA disk
 a restart z nainstalovaného disku dosud vyžadují samostatnou kvalifikaci.
 
@@ -104,3 +108,14 @@ běžných kontrol záměny startovacích souborů. Jde o výsledky sestavení
 či kontroly obrazu s testovacími účty, nikoli o skutečný běh sysctl
 nebo úspěšný start hostovaného systému. Kontrola dokončení zůstává
 přísná.
+
+## Instalované architekturní předpoklady
+
+Příprava veřejných hlaviček AMD64 instaluje nativní `machine/ipcconst.h`
+a `machine/memory.h` s přesnými položkami instalační sady. Konstanty
+přerušení IPC pocházejí z architekturní hlavičky, nikoli z duplikátu
+ve společné hlavičce IPC. Paměťové konstanty pouze popisují tradiční
+I/O a nízké fyzické adresy PC; nezajišťují přístup ani dostupnost BIOSu.
+Horní mez fyzické paměti i386 se na AMD64 záměrně nepřebírá. Skutečná
+šířka fyzické adresy a dostupná paměť se určují za běhu. Kvalifikační
+kontrola vydání zůstává aktivní.

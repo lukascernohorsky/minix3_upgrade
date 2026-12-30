@@ -157,11 +157,31 @@ for bits in 32 64; do
 #include <unistd.h>
 #include <locale.h>
 #include <machine/archconst.h>
+#include <machine/memory.h>
+#include <machine/ipcconst.h>
+#include <minix/ipcconst.h>
 #include <sys/exec_elf.h>
 #include <machine/elf.h>
 #include <minix/type.h>
 #include <minix/const.h>
 #include <libexec.h>
+_Static_assert(IO_MEMORY_BEGIN == 0 && IO_MEMORY_END == 0xffff, "physical I/O landmarks");
+_Static_assert(BASE_MEM_END + 1 == UPPER_MEM_BEGIN, "PC low memory landmarks");
+_Static_assert(UPPER_MEM_END + 1 == EXTENDED_MEM_BEGIN, "PC extended memory start");
+_Static_assert(UMA_COLOR_TEXT_BEGIN == 0xb8000, "legacy color text address");
+#if EXPECTED_WIDTH == 8
+_Static_assert(KERVEC_INTR == 0xf0 && IPCVEC_INTR == 0xf1, "AMD64 native trap vectors");
+#ifdef EXTENDED_MEM_END
+#error AMD64 physical ceiling must not be copied from i386
+#endif
+#if defined(KERVEC_UM) || defined(IPCVEC_UM)
+#error AMD64 user-mapped alternate trap vectors are not implemented
+#endif
+#else
+_Static_assert(KERVEC_INTR == 32 && IPCVEC_INTR == 33, "i386 trap vectors unchanged");
+_Static_assert(KERVEC_UM == 34 && IPCVEC_UM == 35, "i386 user-mapped vectors unchanged");
+_Static_assert(EXTENDED_MEM_END == 0xffffffffU, "i386 physical ceiling unchanged");
+#endif
 _Static_assert(sizeof(void *) == EXPECTED_WIDTH, "pointer");
 _Static_assert(sizeof(size_t) == EXPECTED_WIDTH, "size_t");
 _Static_assert(sizeof(uintptr_t) == EXPECTED_WIDTH, "uintptr_t");
@@ -200,6 +220,7 @@ CLIENT
         mv "$inc" "$export_dir/ELF$bits"
         test ! -e "$inc"
     fi
+    echo "PASS: ELF$bits installed native architecture IPC vectors and PC memory landmarks"
     echo "PASS: ELF$bits actual installed machine ELF format matches target class, machine, byte order and version"
     echo "PASS: $label ELF$bits ordinary client from actual installed public header subset (no source fallback)"
 done

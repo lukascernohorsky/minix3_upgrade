@@ -41,7 +41,11 @@ routes the optional startup tools only into AMD64 lanes; the i386 lane and
 minimal image use their existing inputs. No login account data is needed
 by the staging or loader tests.
 
-A complete native `build.sh` distribution, QEMU UEFI login and terminal
+The isolated AMD64 CI #39 boot on both IPC profiles verified ordinary
+login to a native shell and an independent `id -u` result of 1001.
+This was a disposable staged image, not a released installation.
+
+A complete native `build.sh` distribution, release-media UEFI login and terminal
 interaction, installation from a prepared ISO/IMG to a clean virtual SATA
 disk, and boot from the installed disk still require separate qualification.
 
@@ -107,3 +111,14 @@ accepted all 21 executables; the two expanded MFS images each contain
 ordinary startup-file substitution checks passed. These are local build
 and image results with test-only account metadata, not actual execution
 of sysctl or a successful guest startup. CI completion remains strict.
+
+## Installed architecture prerequisites
+
+The AMD64 public header stage now installs the native `machine/ipcconst.h`
+and `machine/memory.h` with exact release-set entries. The IPC gate
+constants are sourced from the architecture header, not duplicated in the
+shared IPC wire header. The memory landmarks describe traditional PC I/O
+and low physical addresses only; they grant no access and do not claim BIOS
+availability. The i386 physical ceiling is intentionally absent on AMD64;
+the actual physical-address width and usable memory are runtime properties.
+The release qualification guard remains in effect.
