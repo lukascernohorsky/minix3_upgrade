@@ -15,6 +15,8 @@ boot_expected='NATIVE: REAL SHELL RUNCOM FILES OK'
 : > "$out/$boot_ram.tty1.log"
 : > "$out/$boot_ram.tty2.log"
 export AMD64_TRANSFER_GETTY_CHECK=yes
+# Exercise the getty-only phase first, independently of the caller's phase.
+export AMD64_TRANSFER_LOGIN_REEXEC_CHECK=no
 if boot_done; then exit 1; fi
 printf '%s\n' "$boot_expected" > "$out/$boot_ram.log"
 if boot_done; then exit 1; fi
