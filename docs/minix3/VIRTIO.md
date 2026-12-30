@@ -1092,3 +1092,14 @@ UBSan). The eight service host fixtures and their target-object checks
 pass. The experimental ownership broker/hardware activation remains
 disabled, and no new service is considered guest-qualified until the
 actual selected runtime checks complete.
+
+### PCI/RS authorization prerequisites for Balloon (2026-12-30)
+
+The existing RS-to-PCI ACL exchange now checks a complete staged record
+before publication. RS checks both rule counts before copying; PCI rejects
+invalid counts, incomplete identity labels and competing endpoint records.
+No device privilege or VM interface is added. Balloon remains inactive:
+independent range-specific DMA/alias quiescence tied to the exact service
+generation and reservation, and safe crash/restart lifecycle, must be
+qualified. Clearing bus master alone cannot prove safe page reclamation.
+The existing USB2 containment experiment is not extended to Balloon.

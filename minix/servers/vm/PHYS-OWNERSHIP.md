@@ -122,3 +122,25 @@ guest and backend tests for all three devices including kill/reset
 during each transition, stale completion and physical persistence
 after host restart. VM recovery, guest operation and persistence have
 not been tested by this change.
+
+### PCI/RS admission prerequisites (2026-12-30)
+
+The existing RS PCI ACL exchange now stages and validates the whole record
+before publication. Both rule counts are bounded before RS copies rules;
+PCI rejects invalid counts, incomplete identity labels and competing records
+for one endpoint, and the existing device-visibility checks refuse invalid
+records. The ordinary boot-service ACL import checks counts as well. This
+is validation of the existing RS-only ACL path, **not** a new VM binding,
+physical mapping or Balloon permission. No driver-facing interface changes.
+
+The existing PCI containment experiment is deliberately restricted to its
+USB2 scope, and its master-disabled result is explicitly *not* a range
+fence. The new VM ownership registry must stay inactive until a trusted
+producer can retain the exact RS service generation and exclusive PCI
+reservation throughout the operation, establish independent range-specific
+DMA/alias quiescence, handle service/VM failure without unsafe reuse, and
+observe matched device completion. An interruption must retain uncertain
+pages. The first operational consumer should be Balloon only, using normal
+free RAM reserved by VM, not caller-provided addresses. A readback of a
+PCI command register, successful host fixture, or asserted driver flag is
+not enough to activate it.

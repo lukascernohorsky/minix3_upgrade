@@ -865,3 +865,15 @@ prochází v obou režimech (ELF32 překlad/link; ELF64 běh a UBSan).
 Hostitelské testy osmi služeb a kontroly cílových objektů prošly.
 Experimentální správce fyzické paměti nemá aktivovanou hardwarovou cestu;
 nové služby vyžadují skutečné ověření vybraných testů v hostovaném systému.
+
+### Předpoklady autorizace PCI/RS pro Balloon (2026-12-30)
+
+Existující předávání ACL z RS do PCI nyní nejprve ověřuje celý záznam a
+teprve potom jej zveřejní. Obě počítadla pravidel se kontrolují před
+kopírováním v RS, PCI odmítne neplatný počet, neúplný identifikátor či
+duplicitní endpoint. Nemění se žádné hardwarové oprávnění ani přístupové
+rozhraní VM. Balloon zůstává vypnutý: potřebujeme nezávislý důkaz ukončení
+předchozí DMA/aliasů, vázaný na konkrétní rezervaci a generaci služby,
+a spolehlivý životní cyklus při pádu či restartu. Vypnutí bus master samo
+není důkazem bezpečného uvolnění stránek. Stávající USB2 experiment se
+na Balloon nerozšiřuje.

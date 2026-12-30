@@ -34,6 +34,7 @@ Created:	Jan 2000 by Philip Homburg <philip@cs.vu.nl>
 #include "kernel/proc.h"
 
 #include "pci.h"
+#include "acl_policy.h"
 #include "cfg_cycle.h"
 
 #define PCI_VENDORSTR_LEN	64
@@ -2052,6 +2053,8 @@ visible(struct rs_pci *aclp, int devind)
 				 * mandatory. Do note that procfs relies
 				 * on being able to see all devices.
 				 */
+	if (!pci_acl_counts_valid(aclp))
+		return FALSE;
 	/* Check whether the caller is allowed to get this device. */
 	for (i= 0; i<aclp->rsp_nr_device; i++)
 	{
@@ -2159,6 +2162,9 @@ map_service(struct rprocpub *rpub)
 {
 /* Map a new service by registering a new acl entry if required. */
 	int i;
+
+	if (!pci_acl_counts_valid(&rpub->pci_acl))
+		return EINVAL;
 
 	/* Stop right now if no pci device or class is found. */
 	if(rpub->pci_acl.rsp_nr_device == 0

@@ -8,6 +8,7 @@
 #include <minix/rs.h>
 
 #include "pci.h"
+#include "acl_policy.h"
 
 int debug = 0;
 struct pci_acl pci_acl[NR_DRIVERS];
@@ -247,7 +248,9 @@ do_slot_name(message *mp)
 static void
 do_set_acl(message *mp)
 {
-	int i, r, gid;
+	unsigned i;
+	int r, gid;
+	struct rs_pci candidate;
 
 	if (mp->m_source != RS_PROC_NR)
 	{
@@ -256,31 +259,24 @@ do_set_acl(message *mp)
 		return;
 	}
 
-	for (i= 0; i<NR_DRIVERS; i++)
-	{
-		if (!pci_acl[i].inuse)
-			break;
-	}
-	if (i >= NR_DRIVERS)
-	{
-		printf("PCI: do_set_acl: table is full\n");
-		reply(mp, ENOMEM);
-		return;
-	}
-
 	gid= mp->m1_i1;
-
-	r= sys_safecopyfrom(mp->m_source, gid, 0, (vir_bytes)&pci_acl[i].acl,
-		sizeof(pci_acl[i].acl));
+	r= sys_safecopyfrom(mp->m_source, gid, 0, (vir_bytes)&candidate,
+		sizeof(candidate));
 	if (r != OK)
 	{
 		printf("PCI: do_set_acl: safecopyfrom failed\n");
 		reply(mp, r);
 		return;
 	}
+	r = pci_acl_stage_slot(pci_acl, NR_DRIVERS, &candidate, &i);
+	if (r != OK) {
+		reply(mp, r);
+		return;
+	}
+	pci_acl[i].acl = candidate;
 	pci_acl[i].inuse= 1;
 	if(debug)
-	  printf("PCI: do_acl: setting ACL for %d ('%s') at entry %d\n",
+	  printf("PCI: do_acl: setting ACL for %d ('%s') at entry %u\n",
 		pci_acl[i].acl.rsp_endpoint, pci_acl[i].acl.rsp_label,
 		i);
 

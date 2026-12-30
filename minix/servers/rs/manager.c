@@ -1742,8 +1742,14 @@ endpoint_t source;
   rpub->devman_id = rs_start->devman_id;
 
   /* Initialize pci settings. */
-  if (rs_start->rss_nr_pci_id > RS_NR_PCI_DEVICE) {
+  if (rs_start->rss_nr_pci_id < 0 ||
+      rs_start->rss_nr_pci_id > RS_NR_PCI_DEVICE) {
       printf("RS: init_slot: too many PCI device IDs\n");
+      return EINVAL;
+  }
+  if (rs_start->rss_nr_pci_class < 0 ||
+      rs_start->rss_nr_pci_class > RS_NR_PCI_CLASS) {
+      printf("RS: init_slot: invalid PCI class count\n");
       return EINVAL;
   }
   rpub->pci_acl.rsp_nr_device = rs_start->rss_nr_pci_id;
@@ -1758,10 +1764,6 @@ endpoint_t source;
               rpub->pci_acl.rsp_device[i].did,
               rpub->pci_acl.rsp_device[i].sub_vid,
               rpub->pci_acl.rsp_device[i].sub_did);
-  }
-  if (rs_start->rss_nr_pci_class > RS_NR_PCI_CLASS) {
-      printf("RS: init_slot: too many PCI class IDs\n");
-      return EINVAL;
   }
   rpub->pci_acl.rsp_nr_class= rs_start->rss_nr_pci_class;
   for (i= 0; i<rpub->pci_acl.rsp_nr_class; i++) {
