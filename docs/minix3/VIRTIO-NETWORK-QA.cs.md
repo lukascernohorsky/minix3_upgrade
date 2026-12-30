@@ -91,3 +91,20 @@ není to důkaz příčiny čekání. Bootovací skript nyní vypisuje před zah
 inicializaci účtování, konfiguraci jednotlivých služeb a kořenové služby.
 Pořadí volání ani autorizace se nemění. Limit 300 sekund i obě ochranné
 zkoušky zůstávají povinné.
+
+CI #133 potvrdilo skutečný zápis DHCP lease v obou režimech VirtIO a jeho
+neprázdný soubor. Při čtení podle názvu rozhraní ale vyhledávání probíhalo
+před otevřením dotazovacích deskriptorů démona. Povinný dotaz na aktivní
+linkovou adresu proto selhal a záložní čtení zkusilo `vio0` místo skutečné
+cesty lease. Režim výpisu nyní otevírá stávající dotazovací deskriptory až
+při nalezení odpovídajícího rozhraní, bez směrovacího listeneru. Výpis podle
+neodpovídajícího názvu souboru je stále bez těchto deskriptorů. Běžný démon
+zachová původní pořadí a všechny kontroly. Hostitelská zkouška používá
+inertní náhrady deskriptorů a kontroluje obě pořadí i úklid při chybě.
+Skutečný výpis DHCP a IPv6 ověří až běh v hostovaném systému.
+
+Dva BIOS testy CI #133 nesprávně vyhodnotily novou informaci o inicializaci
+přihlašovacích záznamů jako fatální chybu. Informace o průběhu používají
+vlastní prefix; klasifikace skutečných chyb, pořadí služeb a časové limity
+zůstávají zachovány. Skutečný klasifikátor ověřuje všech 14 informačních
+řádků a detekci skutečné chyby po každém z nich.

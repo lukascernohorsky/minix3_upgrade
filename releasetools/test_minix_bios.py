@@ -187,6 +187,13 @@ assert startup_error("PM: coredump signal 11")
 assert startup_error("VM: pagefault: SIGSEGV")
 assert startup_error("MINIX boot: cannot initialize login accounting")
 assert not startup_error("MINIX boot: RTC initialization failed; using fallback date")
+# Informational progress stays separate from every fatal "MINIX boot:" marker.
+progress = re.findall(r'echo "(MINIX boot progress:[^"\r\n]+)"',
+                      pathlib.Path("etc/rc.minix").read_text())
+assert len(progress) == 14
+for message in progress:
+    assert not startup_error(message)
+    assert startup_error(message + "\nMINIX boot: cannot initialize login accounting")
 assert not startup_error("Starting daemons: update cron.")
 assert kernel_started("MINIX 3.4.0. Copyright")
 assert not kernel_started("Start MINIX 3")

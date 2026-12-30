@@ -256,42 +256,42 @@ start)
     fi
 
     # Initialize files.
-    echo "MINIX boot: initializing login accounting"
+    echo "MINIX boot progress: initializing login accounting"
     if ! : > /var/run/utmp || ! : > /var/run/utmpx; then
         echo "MINIX boot: cannot initialize login accounting" >&2
         exit 1
     fi
 
     # Edit settings for boot system services
-    echo "MINIX boot: checking boot service configuration"
+    echo "MINIX boot progress: checking boot service configuration"
     if [ "`sysenv skip_boot_config`" != 1 ]
     then
-	echo "MINIX boot: configuring rs"
+	echo "MINIX boot progress: configuring rs"
 	edit rs
-	echo "MINIX boot: configuring vm"
+	echo "MINIX boot progress: configuring vm"
 	edit vm
-	echo "MINIX boot: configuring pm"
+	echo "MINIX boot progress: configuring pm"
 	edit pm
-	echo "MINIX boot: configuring sched"
+	echo "MINIX boot progress: configuring sched"
 	edit sched
-	echo "MINIX boot: configuring vfs"
+	echo "MINIX boot progress: configuring vfs"
 	edit vfs
-	echo "MINIX boot: configuring ds"
+	echo "MINIX boot progress: configuring ds"
 	edit ds
-	echo "MINIX boot: configuring tty"
+	echo "MINIX boot progress: configuring tty"
 	edit tty
-	echo "MINIX boot: configuring memory"
+	echo "MINIX boot progress: configuring memory"
 	edit memory
-	echo "MINIX boot: configuring mib"
+	echo "MINIX boot progress: configuring mib"
 	edit mib
-	echo "MINIX boot: configuring pfs"
+	echo "MINIX boot progress: configuring pfs"
 	edit pfs
-	echo "MINIX boot: configuring init"
+	echo "MINIX boot progress: configuring init"
 	edit init
 	#
 	# Keep a copy around to recover the root FS from crashes
 	#
-	echo "MINIX boot: configuring root filesystem service"
+	echo "MINIX boot progress: configuring root filesystem service"
 	rootline=`cat /etc/mtab | grep "on / "`
 	rootfs=fs_`echo "$rootline" | cut -d' ' -f1 | cut -d'/' -f3`
 	[ "$rootfs" = "fs_bootramdisk" ] && rootfs=fs_imgrd

@@ -97,3 +97,22 @@ check caused the timeout. The boot script now identifies accounting,
 each service configuration step and root service configuration before
 they begin; its service order and authorization behavior are unchanged.
 The 300-second timeout and both refusal checks remain required.
+
+CI #133 confirmed that both VirtIO transports wrote the actual lease and
+reached the required nonempty file assertion. Reading by interface still
+failed: the dump path discovers the named interface before the daemon opens
+its query descriptors. The mandatory active link address query therefore
+uses an uninitialized descriptor, so the existing pathname fallback tries
+`vio0` instead of the real lease pathname. The matched-interface dump path
+now opens only the existing query descriptors, not the routing listener;
+explicit filename dumps without a matching interface do not open them.
+The normal daemon still opens the listener first and retains all interface
+validation. The host test uses inert descriptor stubs and checks both
+orders and failure cleanup. Actual DHCP readback and IPv6 remain to be
+confirmed in the next guest run.
+
+The two BIOS failures in CI #133 reported the new login-accounting progress
+message as a fatal startup error. The boot progress messages now use a
+separate prefix, preserving the original fatal classifier, error messages,
+service ordering and timeout. The actual classifier is tested against all
+14 ordinary progress messages and a real fatal marker following each.
