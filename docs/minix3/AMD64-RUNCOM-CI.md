@@ -672,3 +672,95 @@ runcom gate, qualify getty/login and fix the dynamic RS service lifecycle
 and devmand. Then qualify the full release media and SATA install/reboot.
 No authentication, BIOS boot, release ISO/IMG or disk restart has been
 demonstrated by this test.
+
+### Post-runcom qualification: MFS writes, INIT signals and getty
+
+[CI #32](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52674405987)
+passed both IPC jobs for commit `7d8b7e8450378d6f2b7fa10120c0172c35854ac5`.
+That gate deliberately stopped the qualification kernel only after the
+real INIT runcom child exited with status zero. To observe the next
+real startup steps without modifying /etc/rc, a separate local
+continuation was run in both IPC profiles.
+
+1. The original boot reached multiuser startup, but MFS returned
+   ENOTSUP for ordinary file-write safecopy and PM was refused when
+   it requested a delayed signal stop of the static INIT (endpoint 11).
+2. MFS now admits a magic CPF_READ grant only for its actual VFS
+   REQ_WRITE, the matching ordinary user's blocked VFS_WRITE and the
+   original bounded buffer/direction. RS remains read-only. The common
+   grant verifier and the final pinned root/range checks still apply.
+   Both real continuation guests no longer reported the devmand PID
+   file failure and progressed to its scripts and missing /sys/events.
+3. PM's existing delayed-stop/recorded-resume logic now includes only
+   the exact static INIT with its original user privilege and PM signal
+   manager, not other boot services or INIT's non-signal exit stop.
+   The firmware qualification kernel also links and maps the existing
+   native SYS_SIGSEND, SYS_SIGRETURN, SYS_GETMCONTEXT and
+   SYS_SETMCONTEXT implementations, just as the production kernel does.
+   Both real guests proved a successful INIT delayed stop and resume.
+   They then reached another INIT fork, but INIT raised SIGABRT.
+4. An independent getty gate captured the actual INIT stack candidates
+   and ELF symbols: the PC was in _ipc_sendrec_intr, with abort,
+   wrterror/wrtwarning, malloc_init and pubrealloc on the bounded stack
+   scan. Disassembly of malloc_init identified the failed initial page
+   directory mmap path. INIT needs private anonymous pages before it
+   can maintain login session state. The fix admits INIT's exact sealed
+   root in the existing ordinary-user RW/NX arena; VM merges all new
+   anonymous region pages with the pinned construction inventory for
+   fork, and the kernel independently checks the live parent pages.
+
+5. With that fix both IPC56 and IPC120 reached the same genuine
+   `REAL INIT RUNCOM EXIT ZERO` and `REAL INIT ACTIVE ANON PAGE MAPPED`
+   checkpoints; there was no subsequent allocator SIGABRT. Both then
+   faulted in the initial INIT user stack: vector 14, error 6, address
+   `0x6ffec8dc`, at `0x4221fa` (IPC56) / `0x422260` (IPC120).
+   The actual ELF disassembly identifies libc tzload, which reserves
+   `0x11a68` bytes before local variable writes. This exceeds the
+   existing 64 KiB initial stack. The INIT-only initial stack reserve
+   is now 256 KiB; the bounded, eagerly mapped RW/NX stack and existing
+   guard check are retained. The actual ELF preflight uses the same
+   constant, so the additional pages are included in the budget.
+
+The opt-in next gate is now
+`AMD64_RUNCOM_PHASE=getty sh build.sh -m amd64 -a x86_64 -O <external-output> -V MINIX_IPC_PAYLOAD=<56|120> amd64-runcom`.
+Unlike completion it must observe the actual ELF64 getty entry in a
+new admitted process root, entry into CPL3, and a real serial login
+prompt, in addition to the complete runcom proof. It must fail if any
+of these are missing. It does not authenticate a user: the disposable
+qualification root contains a random verifier without a retained
+password. Authentication and interactive shell verification require a
+separate live console test with an ephemeral private credential.
+
+With the 256 KiB stack, both local OVMF/QEMU TCG guests reached real
+ELF64 getty CPL3 (four entries each) and emitted `Minix/amd64
+(Amnesiac) (console)` followed by `login:` on tty1. This is actual
+interactive-console startup, not authentication. INIT no longer
+faulted in tzload. The serial prompt is immediately followed on the
+same line by INIT's asynchronous utmpx error; the initial end-of-line
+predicate missed it. The corrected predicate requires the actual
+runcom and getty markers plus a line-start console prompt (including an
+optional host name), and passed when evaluated against both captured
+live serial streams. Its host regression includes interleaved diagnostic
+text and rejection of a diagnostic merely mentioning login. Both IPC
+profiles passed the architecture regression script, including i386
+consumer compiles; the separate core/kernel tests passed, with actual
+native ELF64 kernel link and zero unresolved imports. The larger real
+login root boot preflight used 4523/5120 and 4649/5120 pages for IPC56
+and IPC120 respectively. A fresh complete getty gate and actual live
+password authentication remain follow-up qualification; accounting
+records currently fail (utmpx EINVAL), and `init.root` is denied.
+
+Remaining production work includes the RS/PM/VM dynamic service
+fork/privilege/exec/cleanup transaction (RTC still fails at srv_fork),
+the native VFS shebang path (the existing ELF-only native stage rejects
+/etc/devmand/scripts/block), and the real devman event filesystem
+(/sys/events). The asynchronous hotplug startup's zero shell status
+does not qualify those components. The full release-readiness gate
+`sh build.sh -m amd64 -a x86_64 target-check` still correctly returns
+1 (also lists memory.h and ipcconst.h). The strict non-bootstrap VM
+ELF64 final-link diagnostics in both profiles still fail on pt_ptmap
+(native VM live-update root/table ownership); the explicit boot-only
+link is not a full production VM. No toolchain or release media
+is built by that command. Do not remove the gate, mark the bootstrap
+image as a release, or promote either IPC profile without end-to-end
+installation and disk boot tests.

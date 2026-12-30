@@ -648,3 +648,91 @@ RS (fork, oprávnění, transakční exec a úklid), včetně RTC a devmand.
 Poté kvalifikovat úplné instalační médium a instalaci/restart SATA.
 Tímto testem zatím nebylo ověřeno přihlášení, BIOS boot, vydávací
 ISO/IMG ani restart z disku.
+
+### Kvalifikace po runcom: zápis MFS, signály INIT a getty
+
+[CI #32](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52674405987)
+pro commit `7d8b7e8450378d6f2b7fa10120c0172c35854ac5` prošlo v obou
+IPC profilech. Tato kontrola záměrně zastavila kvalifikační jádro až
+po skutečném ukončení potomka runcom v INIT se stavem nula. Proto
+byl v obou profilech proveden samostatný lokální pokračovací běh bez
+úprav /etc/rc.
+
+1. Původní běh dosáhl multiuser startupu, ale MFS vracel ENOTSUP
+   při safecopy pro zápis souboru a PM bylo odmítnuto odložené
+   zastavení statického INIT (endpoint 11) pro doručení signálu.
+2. Magický grant CPF_READ pro MFS při zápisu lze nyní použít pouze
+   při skutečném VFS REQ_WRITE, odpovídajícím blokovaném VFS_WRITE
+   běžného uživatele a v hranicích původního bufferu a směru.
+   RS smí stále pouze číst. Společný verifikátor grantů i závěrečné
+   kontroly připravenosti adresních prostorů a rozsahů zůstávají.
+   Oba skutečné pokračovací běhy již nehlásily chybu PID souboru
+   devmand a postoupily až k jeho skriptům a chybějícímu /sys/events.
+3. Stávající odložené zastavení a evidované obnovení PM nyní zahrnuje
+   pouze přesné statické INIT s původním uživatelským oprávněním
+   a správcem signálů PM; nikoli jiné bootovací služby ani zastavení
+   INIT pro ukončení. Kvalifikační firmware kernel navíc linkuje
+   skutečné nativní obsluhy SYS_SIGSEND, SYS_SIGRETURN, SYS_GETMCONTEXT
+   a SYS_SETMCONTEXT stejně jako produkční jádro. Oba běhy prokázaly
+   úspěšné odložené zastavení a obnovení INIT. Následoval další fork
+   INIT, ale poté INIT vyvolal SIGABRT.
+4. Samostatná getty kvalifikace zaznamenala ověřené kandidáty ze
+   zásobníku INIT. PC bylo v _ipc_sendrec_intr, na zásobníku byly
+   mimo jiné funkce abort, wrterror/wrtwarning, malloc_init a pubrealloc.
+   Disassemblování malloc_init identifikovalo větev chyby prvního
+   mmap adresáře stránek alokátoru. INIT potřebuje privátní anonymní
+   stránky pro stav přihlašovacích relací. Oprava připouští pouze jeho
+   přesný uzavřený adresní prostor do existující uživatelské RW/NX
+   oblasti. VM při forku spojí nové anonymní stránky s inventářem
+   původního obrazu a kernel nezávisle zkontroluje živou mapu rodiče.
+
+5. Po opravě oba IPC profily dosáhly skutečných kontrolních bodů
+   `REAL INIT RUNCOM EXIT ZERO` a `REAL INIT ACTIVE ANON PAGE MAPPED`;
+   předchozí SIGABRT alokátoru se již neobjevil. Následoval page fault
+   INIT (vektor 14, chyba 6, adresa `0x6ffec8dc`, PC `0x4221fa` pro
+   IPC56 a `0x422260` pro IPC120). Disassemblování skutečného ELF
+   prokázalo libc tzload s rezervací `0x11a68` bajtů na zásobníku.
+   To přesahuje původní 64 KiB zásobníku INIT. Nová počáteční rezerva
+   pouze pro INIT je 256 KiB; zůstává omezený RW/NX zásobník i kontrola
+   nezmapované ochranné stránky. Preflight skutečného ELF používá
+   stejnou konstantu a započítává další stránky do rozpočtu.
+
+Další volitelný test:
+`AMD64_RUNCOM_PHASE=getty sh build.sh -m amd64 -a x86_64 -O <externí-výstup> -V MINIX_IPC_PAYLOAD=<56|120> amd64-runcom`.
+Na rozdíl od completion musí kromě důkazu runcom ověřit skutečný
+vstup ELF64 getty v novém adresním prostoru, CPL3 a skutečný výpis
+přihlašovací výzvy na sériové konzoli. Při absenci kteréhokoliv důkazu
+musí selhat. Neověřuje autentizaci: testovací kořen má náhodný verifier
+bez uchovaného hesla. Pro ověření živého přihlášení a interaktivního
+shellu bude potřeba separátní test s dočasným privátním heslem.
+
+S 256 KiB zásobníkem oba lokální hosté OVMF/QEMU TCG dosáhli
+skutečného ELF64 getty v CPL3 (čtyři vstupy v každém profilu) a na tty1
+vypsali `Minix/amd64 (Amnesiac) (console)` a `login:`. Jde o skutečný
+start interaktivní konzole, nikoli autentizaci. INIT už neselhal v tzload.
+Na stejný řádek za prompt se okamžitě připsala asynchronní chyba utmpx
+INIT; původní kontrola konce řádku proto prompt nepoznala. Opravená
+kontrola vyžaduje skutečné značky runcom a getty i prompt na začátku
+řádku konzole (případně s hostname); vyhodnocení nad oběma zachycenými
+živými sériovými výstupy prošlo. Hostitelská regrese zahrnuje proloženou
+hlášku a odmítnutí diagnostiky, která se pouze zmiňuje o login. Oba
+profily prošly architektonickou regresí včetně kompilací i386 konzumentů,
+samostatným kernel/core testem i nativním ELF64 linkem kernelu bez
+nevyřešených importů. Preflight většího přihlašovacího kořene vyžaduje
+4523/5120 a 4649/5120 stránek pro IPC56 a IPC120. Nový úplný průchod
+getty gate a skutečná autentizace heslem zůstávají k ověření; účetní
+záznamy utmpx selhávají (EINVAL) a čtení `init.root` je odmítnuto.
+
+Zbývá produkční transakce dynamických služeb RS/PM/VM (fork,
+oprávnění, exec a úklid; RTC stále končí na srv_fork), nativní VFS
+shebang cesta (současná nativní ELF větev odmítá
+/etc/devmand/scripts/block) a skutečný devman souborový systém událostí
+(/sys/events). Nulový stav asynchronního hotplug skriptu je nekvalifikuje.
+Úplná kontrola připravenosti release
+`sh build.sh -m amd64 -a x86_64 target-check` stále správně vrací 1
+(uvádí též memory.h a ipcconst.h). Striktní ne-bootstrap ELF64 link
+VM obou profilů stále selhává na pt_ptmap (vlastnictví kořenů/tabulek
+nativního live update VM). Výslovný boot-only link není plné produkční
+VM. Tímto příkazem se toolchain ani instalační médium nevytváří. Kontrolu neobcházet, bootstrap obraz
+nevydávat za produkční release a nepovyšovat žádný IPC profil bez
+ověřené instalace a bootu z disku.

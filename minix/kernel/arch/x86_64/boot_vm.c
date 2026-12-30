@@ -1413,8 +1413,19 @@ int
 amd64_boot_user_anon_map(struct proc *p, uint64_t va, uint64_t pa, int pages,
     int remove)
 {
-    if (!p || p->p_nr<NR_BOOT_MODULES || p->p_nr>=NR_PROCS ||
+    if (!p || p->p_nr<0 || p->p_nr>=NR_PROCS ||
         p!=proc_addr(p->p_nr) || exec_start.pending) return EINVAL;
+    /* INIT is the designated static ordinary user process, not a
+     * dynamically selected service. Its anonymous pages use the same
+     * bounded RW/NX user arena and live-root checks as post-exec users. */
+    if (p==proc_addr(INIT_PROC_NR)) {
+        if (p->p_endpoint!=INIT_PROC_NR || !amd64_boot_copy_ready(p) ||
+            priv(p)!=priv_addr(USER_PRIV_ID) ||
+            (priv(p)->s_flags&SYS_PROC) || priv(p)->s_sig_mgr!=PM_PROC_NR)
+            return EPERM;
+        return root_anon_map(p,service_slot(p),va,pa,pages,remove,1);
+    }
+    if (p->p_nr<NR_BOOT_MODULES) return EINVAL;
     struct service_root *slot=&exec_replacements[p->p_nr];
     if (slot->owner!=p || slot->endpoint!=p->p_endpoint ||
         !services[p->p_nr].retired || !amd64_boot_copy_ready(p)) return EINVAL;

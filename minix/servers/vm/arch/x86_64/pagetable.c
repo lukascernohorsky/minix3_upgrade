@@ -446,7 +446,7 @@ pt_writemap(struct vmproc *vmp, pt_t *pt, vir_bytes va, phys_bytes pa,
             native_pt_target(pt,&ep,&root)!=OK || ep!=vmp->vm_endpoint ||
             !bytes || (bytes%VM_PAGE_SIZE) || bytes/VM_PAGE_SIZE>1024 ||
             (va%VM_PAGE_SIZE) || (wmf&~WMF_OVERWRITE)) return EINVAL;
-        int user=vm_native_exec_anon_owner(vmp);
+        int user=vm_native_user_anon_owner(vmp);
         if (!user && (!MINIX_AMD64_BOOT_ALLOC_SERVICE(vmp->vm_slot) ||
             ep!=vmp->vm_slot)) return EINVAL;
         vir_bytes base=user ? MINIX_AMD64_USER_ANON_BASE : MINIX_AMD64_BOOT_ANON_BASE;
@@ -530,8 +530,10 @@ pt_prepare_service(struct vmproc *vmp, struct pt64_vm_boot_page *pages,
     /* A real pre-mapped bootstrap reserve, not a general active-root
      * allocator. Reserve a bounded 256 KiB after the ELF data segment
      * for the small initial system-service allocations. */
+    const vir_bytes stack_bytes=vmp->vm_slot==INIT_PROC_NR ?
+        PT64_NATIVE_INIT_STACK_BYTES : 64*1024;
     int r=pt64_vm_load_boot_module_heap(&vmp->vm_pt,vmp->vm_boot,
-        kernel_boot_info.user_sp,64*1024,&ops,NULL,header,sizeof(header),
+        kernel_boot_info.user_sp,stack_bytes,&ops,NULL,header,sizeof(header),
         &plan,pages,count,stack,sizeof(stack),result,PT64_SERVICE_HEAP_PAGES*VM_PAGE_SIZE,&heap);
     if (r==OK) {
         vmp->vm_boot_heap_floor=heap.floor;
@@ -717,9 +719,12 @@ pt_clone_boot_root(struct vmproc *parent, pt_t *child,
     int r=pt_boot_region_snapshot(parent,&nr);
     if (r!=OK) return r;
     if (!nr || nr>capacity || nr>PT64_BOOT_BIND_PAGES) return E2BIG;
-    if (parent==&vmproc[INIT_PROC_NR] || private_slot(&parent->vm_pt)->fork_root)
+    if (private_slot(&parent->vm_pt)->fork_root)
         r=map_boot_regions_check(parent,boot_region_snapshot,nr);
     else
+        /* INIT can own ordinary private anonymous pages too. The VM
+         * inventory must cover them before cloning; the kernel compares
+         * the result against the complete live parent map. */
         r=map_exec_fork_inventory(parent,boot_region_snapshot,&nr,capacity);
     if (r!=OK) return r;
     r=pt_new(child);
@@ -1105,6 +1110,25 @@ vm_native_exec_anon_owner(struct vmproc *vmp)
         native_pt_target(&vmp->vm_pt,&ep,&root)!=OK || ep!=vmp->vm_endpoint ||
         root==private_slot(&retired->image.vm_pt)->kernel_root) return 0;
     return pt_bind(&vmp->vm_pt,vmp)==OK;
+}
+
+/* The initial ordinary user process has no retired exec image. It is
+ * admitted only by its exact static identity and live sealed root. */
+int
+vm_native_user_anon_owner(struct vmproc *vmp)
+{
+    if (vmp==&vmproc[INIT_PROC_NR]) {
+        endpoint_t ep;
+        phys_bytes root;
+        return vmp->vm_slot==INIT_PROC_NR && vmp->vm_endpoint==INIT_PROC_NR &&
+            vmp->vm_boot && vmp->vm_boot->proc_nr==INIT_PROC_NR &&
+            vmp->vm_boot->endpoint==INIT_PROC_NR &&
+            (vmp->vm_flags&VMF_INUSE) && !(vmp->vm_flags&VMF_EXITING) &&
+            vmp->vm_pt.state==PT64_VM_SEALED &&
+            native_pt_target(&vmp->vm_pt,&ep,&root)==OK && ep==INIT_PROC_NR &&
+            pt_bind(&vmp->vm_pt,vmp)==OK;
+    }
+    return vm_native_exec_anon_owner(vmp);
 }
 
 /* Common VM calls this after changes to address mappings. Native UP

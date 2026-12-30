@@ -60,6 +60,15 @@ case "${AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK:-no}" in
         fi;;
     *) echo 'Invalid INIT wait qualification selector' >&2; exit 2;;
 esac
+case "${AMD64_TRANSFER_GETTY_CHECK:-no}" in
+    no) ;;
+    yes)
+        [ "${AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK:-no}" = yes ] &&
+            [ -f "${AMD64_TRANSFER_GETTY_ELF:-}" ] || {
+            echo 'Getty qualification requires completed runcom and the real staged ELF' >&2; exit 2;
+        };;
+    *) echo 'Invalid getty qualification selector' >&2; exit 2;;
+esac
 if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ] &&
     [ "${AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK:-no}" != yes ]; then
     echo 'Runcom qualification requires the real exec-commit trial' >&2
@@ -123,6 +132,21 @@ ld -mi386pep --subsystem 10 --entry efi_main --enable-reloc-section --no-insert-
 # Initial probe boots exercise allocation only. The kmain case replaces vm.
 for name in ds rs pm sched vfs memory tty mib vm pfs mfs init; do cp "$esp/kernel" "$esp/$name"; done
 . "$src/serial_diagnostics.sh"
+boot_getty_observed() {
+    # Getty emits a prompt without a newline. Another process can write
+    # a diagnostic on the same console while the prompt remains active.
+    # Match the start of the actual prompt, not the end of the line.
+    grep -Fq 'NATIVE: REAL GETTY CPL3 KERNEL GATE' "$out/$boot_ram.log" &&
+        { grep -Eq '^([[:alnum:]_.-]+[[:space:]]+)?login:([[:space:]]|$)' "$out/$boot_ram.tty1.log" ||
+          grep -Eq '^([[:alnum:]_.-]+[[:space:]]+)?login:([[:space:]]|$)' "$out/$boot_ram.tty2.log"; }
+}
+boot_done() {
+    grep -Fq "$boot_expected" "$out/$boot_ram.log" || return 1
+    if [ "$boot_expected" = 'NATIVE: REAL SHELL RUNCOM FILES OK' ] &&
+        [ "${AMD64_TRANSFER_GETTY_CHECK:-no}" = yes ]; then
+        boot_getty_observed
+    fi
+}
 boot() {
     boot_ram=$1; boot_expected=$2
     shift 2
@@ -143,7 +167,7 @@ boot() {
         boot_timeout=300
     fi
     for i in $(seq 1 "$boot_timeout"); do
-        if grep -Fq "$boot_expected" "$out/$boot_ram.log" 2>/dev/null || grep -Eq "ABORT BEFORE EXIT|NATIVE: PANIC" "$out/$boot_ram.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
+        if boot_done || grep -Eq "ABORT BEFORE EXIT|NATIVE: PANIC|NATIVE: RS DIAGNOSTIC .*panic:" "$out/$boot_ram.log" 2>/dev/null || ! kill -0 "$pid"; then break; fi
         sleep 1
     done
     kill "$pid" 2>/dev/null || :
@@ -151,10 +175,16 @@ boot() {
     pid=
     tr -d '\r' < "$out/$boot_ram.log" | grep 'NATIVE:' > "$out/seen" || tail -c 1200 "$out/$boot_ram.log"
     cat "$out/seen"
-    if ! grep -Fxq "$boot_expected" "$out/seen"; then
+    if ! grep -Fxq "$boot_expected" "$out/seen" || ! boot_done; then
         # Preserve ordinary service diagnostics, not only the NATIVE
         # checkpoints, when real initialization stops before the gate.
-        echo "Service serial output before missing checkpoint: $boot_expected"
+        if [ "$boot_expected" = 'NATIVE: REAL SHELL RUNCOM FILES OK' ] &&
+            [ "${AMD64_TRANSFER_GETTY_CHECK:-no}" = yes ] &&
+            grep -Fxq "$boot_expected" "$out/seen"; then
+            echo 'Runcom completed, but the real getty CPL3 entry and console prompt were not both observed'
+        else
+            echo "Service serial output before missing checkpoint: $boot_expected"
+        fi
         tail -c 12000 "$out/$boot_ram.log"
         if [ "${AMD64_TRANSFER_TTY_IRQ_CHECK:-no}" = yes ]; then
             amd64_service_serial_diagnostics "$out/$boot_ram"
@@ -327,6 +357,14 @@ if [ "$#" -ge 2 ]; then
                             shell_entry=$(awk '/Entry point address:/{print $4}' "$out/real-shell-header")
                             printf '%s\n' "$shell_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
                             real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_INIT_EXEC_COMMIT_CHECK -DMINIX_AMD64_REAL_EXEC_SHELL_ENTRY=$shell_entry"
+                            if [ "${AMD64_TRANSFER_GETTY_CHECK:-no}" = yes ]; then
+                                readelf -h "$AMD64_TRANSFER_GETTY_ELF" > "$out/real-getty-header"
+                                grep -Eq 'Class:[[:space:]]+ELF64' "$out/real-getty-header"
+                                grep -Eq 'Type:[[:space:]]+EXEC' "$out/real-getty-header"
+                                getty_entry=$(awk '/Entry point address:/{print $4}' "$out/real-getty-header")
+                                printf '%s\n' "$getty_entry" | grep -Eq '^0x[0-9a-fA-F]+$'
+                                real_vm_entry_define="$real_vm_entry_define -DMINIX_AMD64_REAL_GETTY_CHECK -DMINIX_AMD64_REAL_GETTY_ENTRY=$getty_entry"
+                            fi
                             if [ "${AMD64_TRANSFER_INIT_RUNCOM_CHECK:-no}" = yes ]; then
                                 # Embed independent source bytes in the observer only.
                                 for spec in rc:rc subr:rc.subr conf:rc.conf; do
@@ -459,6 +497,11 @@ if [ "$#" -ge 2 ]; then
                                                                 test "$(grep -Fxc 'NATIVE: RS EDIT CHECK: userspace service scheduling verified' "$out/seen")" -ge 3
                                                                 grep -Fxq "NATIVE: REAL RS ACTIVE ANON PAGE MAPPED" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL INIT RUNCOM EXIT ZERO" "$out/seen"
+                                                                if [ "${AMD64_TRANSFER_GETTY_CHECK:-no}" = yes ]; then
+                                                                    grep -Fxq "NATIVE: REAL GETTY CPL3 KERNEL GATE" "$out/seen"
+                                                                    boot_getty_observed
+                                                                    echo 'PASS: actual getty entered CPL3 and emitted a console login prompt'
+                                                                fi
                                                                 grep -Fxq "NATIVE: REAL RUNCOM REPEATED CHILD EXEC CPL3 OK" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL DYNAMIC ROOT RESERVATION REUSED" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL RUNCOM PS CPL3 KERNEL GATE" "$out/seen"

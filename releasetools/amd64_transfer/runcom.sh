@@ -6,11 +6,15 @@ umask 077
 unset MAKEFLAGS MAKEOBJDIR MAKEOBJDIRPREFIX MACHINE MACHINE_ARCH TOOLDIR USETOOLS BUILDID MINIX_IPC_PAYLOAD MINIX_EXPECTED_IPC_PAYLOAD
 [ "$#" = 2 ] || exit 2
 case "$2" in 56|120) ;; *) exit 2;; esac
+unset AMD64_TRANSFER_GETTY_CHECK
 case "${AMD64_RUNCOM_PHASE:-files}" in
     files) ;;
-    completion)
+    completion|getty)
         export AMD64_TRANSFER_RUNCOM_EXIT_CHECK=yes
-        export AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK=yes;;
+        export AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK=yes
+        if [ "${AMD64_RUNCOM_PHASE}" = getty ]; then
+            export AMD64_TRANSFER_GETTY_CHECK=yes
+        fi;;
     *) echo "Invalid AMD64 runcom phase" >&2; exit 2;;
 esac
 cd "$(dirname "$0")/../.."
@@ -66,6 +70,12 @@ sh releasetools/test_priv_update_validation.sh
 sh releasetools/test_amd64_rs_restrict.sh
 sh releasetools/test_amd64_rs_sched_handoff.sh
 sh releasetools/test_amd64_rs_anon.sh
+sh releasetools/test_amd64_mfs_grant_direction.sh
+sh releasetools/test_amd64_init_anon.sh
+sh releasetools/test_amd64_getty_gate.sh
+cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
+    releasetools/test_amd64_pm_runctl.c -o "$work/pm-runctl-test"
+"$work/pm-runctl-test"
 sh releasetools/test_amd64_vm_rs_priv.sh "$sdk"
 sh releasetools/test_amd64_pm_boot_param.sh "$sdk"
 cc -std=c17 -Wall -Wextra -Werror -Ireleasetools \
@@ -99,6 +109,7 @@ export AMD64_TRANSFER_TTY_IRQ_CHECK=yes AMD64_TRANSFER_ROOTFS_CHECK=yes
 export AMD64_TRANSFER_INIT_POSTROOT_CHECK=yes AMD64_TRANSFER_INIT_FORK_CHECK=yes
 export AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK=yes AMD64_TRANSFER_INIT_RUNCOM_CHECK=yes
 export AMD64_TRANSFER_SHELL_ELF="$init/install/sh.elf"
+export AMD64_TRANSFER_GETTY_ELF="$init/install/getty.elf"
 unset AMD64_TRANSFER_BUILD_ONLY AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK
 sh releasetools/amd64_transfer/test.sh "$sdk" "$vm/vm-boot.elf" "$vm/rs.elf" "$vm/pm.elf" \
     "$vm/vfs.elf" "$vm/ds.elf" "$vm/sched.elf" "$vm/mib.elf" "$vm/pfs.elf" "$vm/mfs.elf" \

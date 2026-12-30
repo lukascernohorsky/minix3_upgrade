@@ -5,6 +5,16 @@
 #ifndef NATIVE_PM_RUNCTL_H
 #define NATIVE_PM_RUNCTL_H
 #include <stdint.h>
+/* Only the static INIT endpoint, in addition to ordinary allocated
+ * user slots, is covered by PM's user signal lifecycle. */
+static inline int
+amd64_pm_runctl_slot(int slot, int endpoint, int first_dynamic, int nr_procs,
+    int init_slot, int pm_supervised)
+{
+    return slot>=0 && slot<nr_procs &&
+        (slot>=first_dynamic ||
+         (slot==init_slot && endpoint==init_slot && pm_supervised));
+}
 struct amd64_pm_signal_stop {
     int32_t endpoint;
     int recorded;

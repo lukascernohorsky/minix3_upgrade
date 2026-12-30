@@ -303,6 +303,11 @@ static int vfs_brk_ok;
 static int mfs_active_map, ds_active_map, rs_active_map;
 void amd64_test_boot_active_map(int slot, int heap, int remove)
 {
+    static int init_active_map;
+    if (slot==INIT_PROC_NR && !heap && !remove && !init_active_map) {
+        init_active_map=1;
+        direct_print("NATIVE: REAL INIT ACTIVE ANON PAGE MAPPED\n");
+    }
     if (slot==RS_PROC_NR && !heap && !remove && !rs_active_map) {
         rs_active_map=1;
         direct_print("NATIVE: REAL RS ACTIVE ANON PAGE MAPPED\n");
@@ -463,7 +468,19 @@ static void check_boot_heap_checkpoint(void)
 #ifdef MINIX_AMD64_REAL_RUNCOM_CLOSE_CHECK
                                     { if (shell_anon_ok && runcom_close_ok) stop("NATIVE: REAL SHELL RUNCOM DUP AND CLOSE OK"); }
 #else
-                                    { if (shell_anon_ok && runcom_read_ok && RUNCOM_COMPLETE && !scripts_failed) stop("NATIVE: REAL SHELL RUNCOM FILES OK"); }
+                                    {
+                                        if (shell_anon_ok && runcom_read_ok && RUNCOM_COMPLETE && !scripts_failed) {
+#ifdef MINIX_AMD64_REAL_GETTY_CHECK
+                                            static int reported;
+                                            if (!reported) {
+                                                reported=1;
+                                                direct_print("NATIVE: REAL SHELL RUNCOM FILES OK\n");
+                                            }
+#else
+                                            stop("NATIVE: REAL SHELL RUNCOM FILES OK");
+#endif
+                                        }
+                                    }
 #endif
 #else
                                     stop("NATIVE: REAL INIT CHILD SHELL STARTED");
@@ -983,6 +1000,33 @@ amd64_test_real_init_delivery(struct proc *p, const message *m)
         runcom_fs_observe(p,m);
     }
 #ifdef MINIX_AMD64_RUNCOM_INIT_WAIT_CHECK
+#ifdef MINIX_AMD64_REAL_GETTY_CHECK
+    if (init_runcom_wait.complete && p==proc_addr(PM_PROC_NR) &&
+        m->m_source==INIT_PROC_NR && m->m_type==PM_KILL &&
+        m->m_lc_pm_sig.nr==SIGABRT) {
+        struct proc *init=proc_addr(INIT_PROC_NR);
+        /* Qualification printf is deliberately minimal. Report only
+         * bounded executable-address candidates from the actual stack,
+         * never raw stack data; optimized userland may omit frames. */
+        direct_print("NATIVE: INIT POSTRUNCOM SIGABRT PC 0x");
+        rs_hex32((uint32_t)(init->p_reg.pc>>32));
+        rs_hex32((uint32_t)init->p_reg.pc);
+        direct_print("\n");
+        for (size_t i=0;i<128;++i) {
+            uint64_t candidate;
+            vir_bytes address=init->p_reg.sp+i*sizeof(candidate);
+            if (address<init->p_reg.sp ||
+                amd64_boot_context_copy(p,init,address,&candidate,sizeof(candidate),0)!=OK)
+                break;
+            if (amd64_boot_context_mapping(init,candidate,0)!=OK)
+                continue;
+            direct_print("NATIVE: INIT SIGABRT STACK CODE CANDIDATE 0x");
+            rs_hex32((uint32_t)(candidate>>32));
+            rs_hex32((uint32_t)candidate);
+            direct_print("\n");
+        }
+    }
+#endif
     if (init_fork_parent_ok && p==proc_addr(PM_PROC_NR) &&
         m->m_source==INIT_PROC_NR && m->m_type==PM_WAIT4)
         runcom_wait_requested(&init_runcom_wait);
@@ -1492,6 +1536,11 @@ amd64_test_real_exec_publish(struct proc *p)
             !(flags&AMD64_BOOTSTRAP_PTE_USER) ||
             !(flags&AMD64_BOOTSTRAP_PTE_WRITE) || !(flags&AMD64_BOOTSTRAP_PTE_NX))
             panic("native subsequent exec final permissions");
+#ifdef MINIX_AMD64_REAL_GETTY_CHECK
+        if (init_runcom_wait.complete && !memcmp(p->p_name,"getty",sizeof("getty")) &&
+            p->p_reg.pc!=MINIX_AMD64_REAL_GETTY_ENTRY)
+            panic("native getty actual ELF entry mismatch");
+#endif
         runcom_execs[p->p_nr]=(struct runcom_exec_observation){
             p->p_endpoint,p->p_seg.p_cr3,1};
         return;
@@ -1536,6 +1585,10 @@ amd64_test_real_vm_progress(struct proc *p, int completed)
             !amd64_boot_copy_ready(p))
             panic("native subsequent exec did not enter its admitted root");
         o->pending=0;
+#ifdef MINIX_AMD64_REAL_GETTY_CHECK
+        if (init_runcom_wait.complete && !memcmp(p->p_name,"getty",sizeof("getty")))
+            direct_print("NATIVE: REAL GETTY CPL3 KERNEL GATE\n");
+#endif
         if (p->p_name[0]=='p' && p->p_name[1]=='s' && !p->p_name[2])
             direct_print("NATIVE: REAL RUNCOM PS CPL3 KERNEL GATE\n");
         if (p->p_name[0]=='r' && p->p_name[1]=='c' &&

@@ -399,7 +399,7 @@ static struct {
     endpoint_t driver, cache_vm;
     cp_grant_id_t id;
     size_t length;
-} boot_mfs_read;
+} boot_mfs_io;
 static struct proc *grant_io_target;
 static vir_bytes grant_io_source, grant_io_destination;
 static cp_grant_id_t grant_io_id;
@@ -876,10 +876,10 @@ deliver_boot_message(struct proc *p)
             boot_pipe_io.bytes=sizeof(struct stat);
         }
     }
-    /* A cold MFS read may consult VM, fetch a RAM disk block and
+    /* A cold MFS read or write may consult VM, fetch a RAM disk block and
      * publish cache pages before safecopy. Track each nested synchronous
      * IPC by its actual delivery. ENOENT is a normal VM cache miss. */
-    if (p==proc_addr(VM_PROC_NR) && boot_mfs_read.active &&
+    if (p==proc_addr(VM_PROC_NR) && boot_mfs_io.active &&
         p->p_delivermsg.m_source==proc_addr(MFS_PROC_NR)->p_endpoint &&
         (p->p_delivermsg.m_type==VM_MAPCACHEPAGE ||
          p->p_delivermsg.m_type==VM_SETCACHEPAGE ||
@@ -891,61 +891,62 @@ deliver_boot_message(struct proc *p)
           p->p_delivermsg.m_mmap.prot==(PROT_READ|PROT_WRITE))) &&
         RTS_ISSET(proc_addr(MFS_PROC_NR),RTS_RECEIVING) &&
         proc_addr(MFS_PROC_NR)->p_getfrom_e==p->p_endpoint) {
-        boot_mfs_read.cache_op=p->p_delivermsg.m_type;
-        boot_mfs_read.cache_vm=p->p_endpoint;
+        boot_mfs_io.cache_op=p->p_delivermsg.m_type;
+        boot_mfs_io.cache_vm=p->p_endpoint;
     }
-    if (p==proc_addr(MEM_PROC_NR) && boot_mfs_read.active &&
+    if (p==proc_addr(MEM_PROC_NR) && boot_mfs_io.active &&
         p->p_delivermsg.m_source==proc_addr(MFS_PROC_NR)->p_endpoint &&
         (p->p_delivermsg.m_type==BDEV_READ ||
          p->p_delivermsg.m_type==BDEV_GATHER) &&
         RTS_ISSET(proc_addr(MFS_PROC_NR),RTS_RECEIVING) &&
         proc_addr(MFS_PROC_NR)->p_getfrom_e==p->p_endpoint) {
-        boot_mfs_read.awaiting_block=1;
-        boot_mfs_read.driver=p->p_endpoint;
-        boot_mfs_read.block_id=p->p_delivermsg.m_lbdev_lblockdriver_msg.id;
+        boot_mfs_io.awaiting_block=1;
+        boot_mfs_io.driver=p->p_endpoint;
+        boot_mfs_io.block_id=p->p_delivermsg.m_lbdev_lblockdriver_msg.id;
     }
     if (p==proc_addr(MFS_PROC_NR)) {
         const message *m=&p->p_delivermsg;
-        if (boot_mfs_read.cache_op && m->m_source==boot_mfs_read.cache_vm &&
+        if (boot_mfs_io.cache_op && m->m_source==boot_mfs_io.cache_vm &&
             m->m_source==proc_addr(VM_PROC_NR)->p_endpoint &&
-            (m->m_type==OK || (boot_mfs_read.cache_op==VM_MAPCACHEPAGE &&
+            (m->m_type==OK || (boot_mfs_io.cache_op==VM_MAPCACHEPAGE &&
                 m->m_type==ENOENT)))
-            boot_mfs_read.cache_op=0;
-        else if (boot_mfs_read.awaiting_block && m->m_type==BDEV_REPLY &&
-            m->m_source==boot_mfs_read.driver &&
+            boot_mfs_io.cache_op=0;
+        else if (boot_mfs_io.awaiting_block && m->m_type==BDEV_REPLY &&
+            m->m_source==boot_mfs_io.driver &&
             m->m_source==proc_addr(MEM_PROC_NR)->p_endpoint &&
-            m->m_lblockdriver_lbdev_reply.id==boot_mfs_read.block_id &&
+            m->m_lblockdriver_lbdev_reply.id==boot_mfs_io.block_id &&
             m->m_lblockdriver_lbdev_reply.status>=0)
-            boot_mfs_read.awaiting_block=0;
+            boot_mfs_io.awaiting_block=0;
         else
-            memset(&boot_mfs_read,0,sizeof(boot_mfs_read));
+            memset(&boot_mfs_io,0,sizeof(boot_mfs_io));
         if (m->m_source==proc_addr(VFS_PROC_NR)->p_endpoint &&
             IS_VFS_FS_TRANSID(TRNS_GET_ID(m->m_type)) &&
-            TRNS_DEL_ID(m->m_type)==REQ_READ &&
+            (TRNS_DEL_ID(m->m_type)==REQ_READ ||
+             TRNS_DEL_ID(m->m_type)==REQ_WRITE) &&
             GRANT_VALID(m->m_vfs_fs_readwrite.grant)) {
-            boot_mfs_read.active=1;
-            boot_mfs_read.op=REQ_READ;
-            boot_mfs_read.id=m->m_vfs_fs_readwrite.grant;
-            boot_mfs_read.length=m->m_vfs_fs_readwrite.nbytes;
+            boot_mfs_io.active=1;
+            boot_mfs_io.op=TRNS_DEL_ID(m->m_type);
+            boot_mfs_io.id=m->m_vfs_fs_readwrite.grant;
+            boot_mfs_io.length=m->m_vfs_fs_readwrite.nbytes;
         } else if (m->m_source==VFS_PROC_NR && IS_VFS_FS_TRANSID(TRNS_GET_ID(m->m_type))) {
             int op=TRNS_DEL_ID(m->m_type);
             if (op==REQ_STAT || op==REQ_RDLINK) {
-                boot_mfs_read.id=op==REQ_STAT ? m->m_vfs_fs_stat.grant :
+                boot_mfs_io.id=op==REQ_STAT ? m->m_vfs_fs_stat.grant :
                     m->m_vfs_fs_rdlink.grant;
-                boot_mfs_read.length=op==REQ_STAT ? sizeof(struct stat) :
+                boot_mfs_io.length=op==REQ_STAT ? sizeof(struct stat) :
                     m->m_vfs_fs_rdlink.mem_size;
-                boot_mfs_read.op=op;
-                boot_mfs_read.active=GRANT_VALID(boot_mfs_read.id);
+                boot_mfs_io.op=op;
+                boot_mfs_io.active=GRANT_VALID(boot_mfs_io.id);
             } else if (op==REQ_GETDENTS &&
                 GRANT_VALID(m->m_vfs_fs_getdents.grant) &&
                 m->m_vfs_fs_getdents.mem_size>0) {
                 /* A normal directory listing uses its own delivered MFS
                  * request and the corresponding blocked VFS caller.
                  * The common grant verifier remains authoritative. */
-                boot_mfs_read.op=REQ_GETDENTS;
-                boot_mfs_read.id=m->m_vfs_fs_getdents.grant;
-                boot_mfs_read.length=m->m_vfs_fs_getdents.mem_size;
-                boot_mfs_read.active=1;
+                boot_mfs_io.op=REQ_GETDENTS;
+                boot_mfs_io.id=m->m_vfs_fs_getdents.grant;
+                boot_mfs_io.length=m->m_vfs_fs_getdents.mem_size;
+                boot_mfs_io.active=1;
             }
         }
     }
@@ -1707,8 +1708,26 @@ boot_rs_request_allowed(struct proc *p, const message *m)
     }
 }
 
+/* A delivered MFS request may read or write ordinary file data. A
+ * write's source must be a regular user blocked on its exact VFS_WRITE;
+ * other MFS operations may only return data to the original caller. */
+static int
+boot_mfs_grant_direction(int op, int user_op, int write, int system)
+{
+    if (write)
+        return !system && op==REQ_WRITE && user_op==VFS_WRITE;
+    switch (op) {
+    case REQ_READ: return user_op==VFS_READ;
+    case REQ_STAT: return user_op==VFS_STAT || user_op==VFS_LSTAT ||
+        user_op==VFS_FSTAT;
+    case REQ_RDLINK: return user_op==VFS_READLINK;
+    case REQ_GETDENTS: return user_op==VFS_GETDENTS;
+    default: return 0;
+    }
+}
+
 /* Scope a common safecopy call to one registered direct grant or the
- * exact ordinary VFS -> root MFS read transaction. The common verifier
+ * exact ordinary VFS -> root MFS I/O transaction. The common verifier
  * remains authoritative for every admitted call. No indirect grant or
  * unrelated cross-process copy is enabled by this boot path. */
 static int
@@ -1746,10 +1765,10 @@ preflight_grant(struct proc *p, const message *m)
                 (boot_pipe_io.op==REQ_STAT ? write :
                  boot_pipe_io.op!=(write ? REQ_WRITE : REQ_READ)))
                 return ENOTSUP;
-        } else if (p!=proc_addr(MFS_PROC_NR) || write ||
-            !boot_mfs_read.active || boot_mfs_read.awaiting_block ||
-            boot_mfs_read.cache_op || boot_mfs_read.id!=id ||
-            entry.cp_u.cp_magic.cp_len!=boot_mfs_read.length)
+        } else if (p!=proc_addr(MFS_PROC_NR) ||
+            !boot_mfs_io.active || boot_mfs_io.awaiting_block ||
+            boot_mfs_io.cache_op || boot_mfs_io.id!=id ||
+            entry.cp_u.cp_magic.cp_len!=boot_mfs_io.length)
             return ENOTSUP;
         struct proc *target=endpoint_lookup(entry.cp_u.cp_magic.cp_who_from);
         if (!target || target->p_nr<0 || target->p_nr>=NR_PROCS ||
@@ -1767,6 +1786,10 @@ preflight_grant(struct proc *p, const message *m)
         size_t len=entry.cp_u.cp_magic.cp_len;
         vir_bytes offset=m->m_lsys_kern_safecopy.offset;
         int op=boot_user_io[target->p_nr].op;
+        if (p==proc_addr(MFS_PROC_NR) &&
+            !boot_mfs_grant_direction(boot_mfs_io.op,op,write,
+                !!(priv(target)->s_flags&SYS_PROC)))
+            return EPERM;
         if (tty && boot_user_io[target->p_nr].tty_op==CDEV_IOCTL) {
             /* The actual original ordinary TTY ioctl, matching CDEV ioctl
              * and exact common VFS-magic grant; no generic device access. */
@@ -1780,17 +1803,16 @@ preflight_grant(struct proc *p, const message *m)
             if (op!=VFS_FSTAT || start!=base || len!=length ||
                 length!=sizeof(struct stat) || offset!=0 || bytes!=length)
                 return EPERM;
-        } else if (p==proc_addr(MFS_PROC_NR) && boot_mfs_read.op==REQ_GETDENTS) {
+        } else if (p==proc_addr(MFS_PROC_NR) && boot_mfs_io.op==REQ_GETDENTS) {
             /* Directory data may be returned in several consecutive
              * records, but the grant must describe precisely the
              * original directory syscall's buffer and length. */
             if (op!=VFS_GETDENTS ||
                 !amd64_directory_io_range(base,length,start,len,offset,bytes))
                 return EPERM;
-        } else if (p==proc_addr(MFS_PROC_NR) && boot_mfs_read.op!=REQ_READ) {
-            if (start!=base || (boot_mfs_read.op==REQ_STAT ?
-                (op!=VFS_STAT && op!=VFS_LSTAT && op!=VFS_FSTAT) :
-                (boot_mfs_read.op!=REQ_RDLINK || op!=VFS_READLINK))) return EPERM;
+        } else if (p==proc_addr(MFS_PROC_NR) &&
+            boot_mfs_io.op!=REQ_READ && boot_mfs_io.op!=REQ_WRITE) {
+            if (start!=base) return EPERM;
         } else if (op!=(write ? VFS_WRITE : VFS_READ) ||
             (tty && (boot_user_io[target->p_nr].tty_op!=(write ? CDEV_WRITE : CDEV_READ) ||
                 boot_user_io[target->p_nr].tty_grant!=id || start!=base || len!=length)))
@@ -2062,15 +2084,19 @@ boot_service_request_allowed(struct proc *p, const message *m)
     case SYS_RUNCTL: {
         struct proc *target=endpoint_lookup(m->RC_ENDPT);
         if (p!=proc_addr(PM_PROC_NR) || p!=get_cpulocal_var(proc_ptr) ||
-            !target || target->p_nr<NR_BOOT_MODULES || target->p_nr>=NR_PROCS ||
-            !amd64_boot_copy_ready(target) || priv(target)!=priv_addr(USER_PRIV_ID) ||
-            (priv(target)->s_flags&SYS_PROC))
+            !target || !amd64_boot_copy_ready(target) ||
+            priv(target)!=priv_addr(USER_PRIV_ID) || (priv(target)->s_flags&SYS_PROC) ||
+            !amd64_pm_runctl_slot(target->p_nr,target->p_endpoint,
+                NR_BOOT_MODULES,NR_PROCS,INIT_PROC_NR,
+                priv(target)->s_sig_mgr==PM_PROC_NR))
             return EPERM;
         int receiving=RTS_ISSET(target,RTS_RECEIVING);
         int from_pm=target->p_getfrom_e==p->p_endpoint;
         int stopped=RTS_ISSET(target,RTS_PROC_STOP);
+        /* Exit/exec stop remains a dynamic-user operation; INIT only
+         * participates in the ordinary caught-signal stop/resume pair. */
         if (m->RC_ACTION==RC_STOP && !m->RC_FLAGS)
-            return receiving && from_pm ? OK : EPERM;
+            return target->p_nr>=NR_BOOT_MODULES && receiving && from_pm ? OK : EPERM;
         /* A normal PM signal stop may interrupt a pending PM or VFS
          * call. Do not admit unrelated running/sending processes here.
          * The common do_runctl handler sets the actual stop/delay flags. */
@@ -2284,7 +2310,7 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
         if (p==proc_addr(MFS_PROC_NR) &&
             (op==SEND || op==SENDNB || op==SENDREC) &&
             (endpoint_t)f->di==proc_addr(VFS_PROC_NR)->p_endpoint)
-            memset(&boot_mfs_read,0,sizeof(boot_mfs_read));
+            memset(&boot_mfs_io,0,sizeof(boot_mfs_io));
         if (op==SENDA) {
             admission=preflight_senda(p,f->si,f->di);
             if (admission==OK) {
@@ -2429,7 +2455,9 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
                     boot_rs_start.priv_read=1;
                 }
             }
-            if (run_slot>=NR_BOOT_MODULES && run_slot<NR_PROCS) {
+            if ((run_slot>=NR_BOOT_MODULES && run_slot<NR_PROCS) ||
+                (run_slot==INIT_PROC_NR && run_endpoint==INIT_PROC_NR &&
+                 request.m_type==SYS_RUNCTL)) {
                 message reply;
                 if (copy_msg_from_user((message *)f->di,&reply)!=OK)
                     panic("native PM runctl result copy");
@@ -2709,11 +2737,18 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
         if (grant_io_target) {
             /* The common verifier resolved the magic grant. Confirm
              * the exact peer, direction, mode and addresses again. */
-            if ((caller!=proc_addr(TTY_PROC_NR) && caller!=proc_addr(PFS_PROC_NR) &&
-                (caller!=proc_addr(MFS_PROC_NR) || grant_access!=CPF_WRITE)) ||
+            if (!amd64_boot_copy_ready(grant_io_target) ||
+                (caller!=proc_addr(TTY_PROC_NR) && caller!=proc_addr(PFS_PROC_NR) &&
+                (caller!=proc_addr(MFS_PROC_NR) ||
+                 !boot_mfs_io.active || boot_mfs_io.awaiting_block ||
+                 boot_mfs_io.cache_op || boot_mfs_io.id!=grant_io_id ||
+                 grant_io_target->p_nr<0 || grant_io_target->p_nr>=NR_PROCS ||
+                 !boot_mfs_grant_direction(boot_mfs_io.op,
+                    boot_user_io[grant_io_target->p_nr].op,
+                    grant_access==CPF_READ,
+                    !!(priv(grant_io_target)->s_flags&SYS_PROC)))) ||
                 !!vmcheck==grant_io_try || src->offset!=grant_io_source ||
                 dst->offset!=grant_io_destination ||
-                !amd64_boot_copy_ready(grant_io_target) ||
                 !RTS_ISSET(grant_io_target,RTS_RECEIVING) ||
                 grant_io_target->p_getfrom_e!=grant_owner->p_endpoint)
                 return EPERM;

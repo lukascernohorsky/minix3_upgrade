@@ -605,7 +605,7 @@ int map_exec_fork_inventory(struct vmproc *vmp, struct vm_pt64_user_page *pages,
     size_t *count, size_t capacity)
 {
     static struct vm_pt64_user_page merged[PT64_BOOT_BIND_PAGES];
-    if (!vmp || !vm_native_exec_anon_owner(vmp) || !pages || !count ||
+    if (!vmp || !vm_native_user_anon_owner(vmp) || !pages || !count ||
         !*count || *count>capacity || capacity>PT64_BOOT_BIND_PAGES)
         return EINVAL;
     size_t pinned=0, used=0;

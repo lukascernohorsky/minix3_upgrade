@@ -1447,6 +1447,12 @@ sh releasetools/test_amd64_rs_lookup_inline.sh
 sh releasetools/test_amd64_vm_boot_supervisor.sh
 sh releasetools/test_amd64_rs_sched_handoff.sh
 sh releasetools/test_amd64_rs_anon.sh
+sh releasetools/test_amd64_mfs_grant_direction.sh
+sh releasetools/test_amd64_init_anon.sh
+sh releasetools/test_amd64_getty_gate.sh
+"${CC:-cc}" -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
+    releasetools/test_amd64_pm_runctl.c -o "$work/pm-runctl-test"
+"$work/pm-runctl-test"
 
 # Compile the complete production header in both data models.
 for bits in 32 64; do

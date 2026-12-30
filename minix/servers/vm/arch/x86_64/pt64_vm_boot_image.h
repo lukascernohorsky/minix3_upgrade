@@ -99,6 +99,9 @@ int pt64_vm_load_boot_module_heap(pt_t *, const struct boot_image *,
 /* The bounded, eagerly mapped initial user stack is not the maximum
  * copied argc/argv/envp frame. Keep the existing frame and grant limits. */
 #define PT64_NATIVE_EXEC_STACK_BYTES (128UL*1024UL)
+/* INIT uses libc timezone conversion, whose tzload frame alone exceeds
+ * 64 KiB. Reserve a bounded initial RW/NX stack with an unmapped guard. */
+#define PT64_NATIVE_INIT_STACK_BYTES 262144u
 /* MEMORY embeds the MFS root and still needs its own heap and stack. */
 #define PT64_SERVICE_BIND_PAGES 2304u
 #define PT64_SERVICE_HEAP_PAGES 64u

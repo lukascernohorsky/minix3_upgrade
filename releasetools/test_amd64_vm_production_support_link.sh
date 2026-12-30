@@ -1219,8 +1219,11 @@ C
         sed -n '1,/static _Alignas(16) unsigned char header\[\]={/p' "$work/rs-preflight.c" > "$work/init-preflight.c"
         head -c 4096 "$init_elf" | od -An -v -tu1 |
             awk '{for(i=1;i<=NF;i++) printf "%s,",$i; print ""}' >> "$work/init-preflight.c"
+        init_stack=$(awk '$2=="PT64_NATIVE_INIT_STACK_BYTES" {sub(/u$/, "", $3); print $3}' "$bind_header")
+        case "$init_stack" in ''|*[!0-9]*) exit 1;; esac
+        test "$init_stack" -ge 131072 && test $((init_stack % 4096)) -eq 0
         sed -n '/^};$/,$p' "$work/rs-preflight.c" |
-            sed "s/\.filesize=[0-9][0-9]*/.filesize=$init_size/;s/native RS image/native INIT image/" >> "$work/init-preflight.c"
+            sed "s/\.filesize=[0-9][0-9]*/.filesize=$init_size/;s/stack_size=64\*1024/stack_size=$init_stack/;s/native RS image/native INIT image/" >> "$work/init-preflight.c"
         compile -Iminix/kernel/arch/x86_64/include -ffunction-sections -fdata-sections -c "$work/init-preflight.c" -o "$work/init-preflight.o"
         "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/init-preflight.o" "$work/boot-loader.o" -o "$work/init-preflight"
         "$work/init-preflight" > "$work/init-preflight.out"

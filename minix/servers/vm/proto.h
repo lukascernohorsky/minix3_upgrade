@@ -34,6 +34,7 @@ phys_clicks alloc_vm_self(int pages);
 int vm_native_heap_brk(vir_bytes addr);
 int vm_native_service_heap_brk(struct vmproc *, vir_bytes);
 int vm_native_exec_anon_owner(struct vmproc *);
+int vm_native_user_anon_owner(struct vmproc *);
 #endif
 phys_clicks alloc_mem(phys_clicks clicks, u32_t flags);
 void memstats(int *nodes, int *pages, int *largest);
