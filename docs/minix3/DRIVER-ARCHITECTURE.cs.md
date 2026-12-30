@@ -138,3 +138,12 @@ oblast. Existující blockdriver a parser oddílů obsluhují požadavky
 MINIXu; do grantů se kopírují pouze ověřená dokončená data. První
 volitelný profil má jeden pevný target/LUN na řadič, nikoli dosud
 kvalifikované guest či fyzické zařízení.
+
+### Připojení VirtIO 9P
+
+Volitelná souborová služba pouze pro čtení vlastní PCI transport,
+DMA buffery, 9P relaci a fidy. Existující fsdriver zajišťuje rozhraní
+VFS a datové granty. Identita z protokolu se kontroluje před předáním
+nativních čísel inode, oprávnění hostitele se nepřebírají. Izolovaný
+export nepovoluje zápis, odkazy, vnořené ani kořenové připojení.
+Hostitelský test protokolu není důkazem provozu v guestu.

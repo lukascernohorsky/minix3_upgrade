@@ -630,3 +630,36 @@ disku není součástí tohoto profilu. Hostitelské testy, UBSan a objekty
 ELF32/64 nejsou důkazem skutečné perzistence ani nativního linku.
 Postup dosud neprovedeného QEMU testu je v
 [EN dokumentaci](VIRTIO.md#optional-virtio-scsi-direct-access-disk-service).
+
+### VirtIO 9P – souborová služba pouze pro čtení (guest kvalifikace čeká)
+
+Volitelná uživatelská služba `virtio_9p` využívá stávající PCI transport
+se split frontou. Vyjednává 9P2000.L a skutečné DMA požadavky attach,
+walk, getattr, lopen, read, readdir a clunk. Rozhraní fsdriver poskytuje
+připojení pouze pro čtení, vyhledávání, metadata, obsah souborů a
+výpis adresářů s pozicemi. Povolený je pouze pevný tag `minix-ro`;
+zápisové nebo kořenové připojení je odmítnuto, žádné měnící RPC není
+implementováno. Adresáře vlastní root s právy 0500, soubory 0400;
+symlinky a speciální soubory nelze otevřít. Dot-dot se řeší lokálně
+uvnitř exportu. Podporováno je nejvýše 256 evidovaných uzlů; oddělené
+fidy pro walk/open; vadná odpověď nebo timeout vede k resetu před
+uvolněním DMA. Časová metadata, xattr a vnořené mountpointy chybí.
+
+Hostitel musí nezávisle exportovat **izolovaný testovací adresář
+pouze pro čtení**, bez citlivých dat a odkazů. Postup QEMU
+(legacy/modern), `mount -r -t virtio_9p none /mnt/p9`,
+`ls`, `cat`, odmítnutí zápisu a `umount` je v anglickém
+[VIRTIO.md](VIRTIO.md#virtio-9p-read-only-filesystem-service-guest-qualification-pending).
+Skutečný guest ani nativní link zatím ověřeny nebyly.
+
+```sh
+sh releasetools/test_virtio_9p_core.sh
+sh releasetools/test_virtio_9p_service.sh
+VIRTIO_9P_UBSAN=1 sh releasetools/test_virtio_9p_service.sh
+```
+
+Hostitelský test skutečného zdroje ověřuje protokol, životní cyklus
+fidů, 64bitové QID, pozice v adresáři, čtení od offsetu, odmítnutí
+zápisu, vadné odpovědi a timeout/reset. Kompilace s hlavičkami MINIXu
+pro i386 UP/SMP a AMD64 56/120 prošla; nejde o test skutečného DMA,
+grantů nebo VFS v guestu.

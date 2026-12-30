@@ -738,3 +738,59 @@ the sector in the host scratch image after QEMU stops (no snapshot
 overlay for this scratch disk). Repeat legacy and modern-only, and
 verify an independent explicit DIOCFLUSH and a failed-target case.
 The procedure is specified but **not run** on MINIX.
+
+### VirtIO 9P read-only filesystem service (guest qualification pending)
+
+The optional `virtio_9p` user service attaches one VirtIO PCI 9P device
+through the existing split-queue transport. It negotiates 9P2000.L and
+uses actual request/response DMA for attach, walk, getattr, lopen,
+read, readdir and clunk. The MINIX fsdriver callbacks implement
+read-only mounting, lookup, metadata, file data and directory cookies.
+The service accepts only the fixed mount tag `minix-ro`, rejects a
+writable or root mount, and never issues a mutation RPC. Device data
+cannot confer local privileges: directories are root-owned 0500,
+files 0400, symlinks/special files cannot be opened, and dot-dot is
+resolved inside the locally tracked export tree. No host paths,
+extended attributes, timestamps, writable mounts or nested mount
+points are provided. One bounded session, 256 tracked nodes, separate
+walking/open fids and bounded RPC polling are used; malformed
+responses or timeouts cause reset before DMA storage is released.
+
+The host must independently export **only an isolated read-only test
+directory**, with no sensitive files or links, e.g.:
+
+```sh
+# Extra QEMU options for legacy transport, after creating the test directory:
+-fsdev local,id=ro,path=/private/test,security_model=none,readonly=on \
+-device virtio-9p-pci,fsdev=ro,mount_tag=minix-ro,disable-modern=on
+# For modern-only: disable-legacy=on,disable-modern=off.
+```
+
+With a built MINIX guest, mount the filesystem as root, using the
+MINIX mount frontend for filesystem service `virtio_9p`:
+```sh
+mkdir -p /mnt/p9
+mount -r -t virtio_9p none /mnt/p9
+ls -l /mnt/p9
+cat /mnt/p9/test-file
+# Verify writing fails; unmount and independently repeat:
+umount /mnt/p9
+```
+
+Guest qualification requires the real host directory listing, exact bytes,
+offset reads, failures for missing/special files and mutations, reset,
+and both PCI transport modes. The commands have **not** been executed
+in a MINIX guest; service linking and guest VFS lifecycle are pending.
+
+```sh
+sh releasetools/test_virtio_9p_core.sh
+sh releasetools/test_virtio_9p_service.sh
+VIRTIO_9P_UBSAN=1 sh releasetools/test_virtio_9p_service.sh
+```
+
+The service fixture exercises the actual source with a strict wire
+peer (including full-width QIDs, fid lifetime, directory cookies,
+offset reads, read-only rejection, remount, malformed replies, timeout
+and reset-before-free). It compiles the service source against actual
+MINIX headers for i386 UP/SMP and AMD64 56/120; it does not prove a
+guest, a native service link, actual DMA or kernel grant operation.

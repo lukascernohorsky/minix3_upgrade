@@ -147,6 +147,8 @@ jobs:
           sh releasetools/test_virtio_console_service.sh
           VIRTIO_CONSOLE_UBSAN=1 sh releasetools/test_virtio_console_service.sh
           sh releasetools/test_virtio_9p_core.sh
+          sh releasetools/test_virtio_9p_service.sh
+          VIRTIO_9P_UBSAN=1 sh releasetools/test_virtio_9p_service.sh
           sh releasetools/test_virtio_scsi_core.sh
           sh releasetools/test_virtio_scsi_service.sh
           VIRTIO_SCSI_UBSAN=1 sh releasetools/test_virtio_scsi_service.sh

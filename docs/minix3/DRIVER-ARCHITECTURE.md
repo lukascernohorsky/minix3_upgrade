@@ -141,3 +141,13 @@ and partition helper handle MINIX disk requests; only validated
 completion data is copied back to grants. One fixed target/LUN per
 controller is the first opt-in profile, not a fully qualified guest
 or physical disk service.
+
+### VirtIO 9P attachment
+
+The opt-in read-only filesystem service owns the 9P session, PCI
+transport, DMA buffers and fids; existing fsdriver handles VFS
+dispatch and data grants. Wire identity is checked before publishing
+native inode information, and host permissions are not imported.
+The fixed isolated export profile deliberately excludes mutations,
+links, nested mount points and root mounts. Host wire-peer evidence
+does not establish real guest filesystem operation.
