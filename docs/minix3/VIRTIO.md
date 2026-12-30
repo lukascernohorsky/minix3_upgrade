@@ -668,3 +668,73 @@ From the QEMU host connect to the private socket using `nc -U`,
 send the exact input line and require the output line (not the input
 echo). Repeat service start/stop and test with modern-only as well
 as legacy. This procedure has **not** been run in a MINIX guest or bhyve.
+
+### Optional VirtIO-SCSI direct-access disk service
+
+The experimental i386 `/service/virtio_scsi` service (PCI IDs
+1af4:1004 and 1af4:1048) attaches one selected target, LUN 0, on
+one controller instance. It uses the common split PCI queues (control,
+event and request 0/1/2), but does not negotiate hotplug or task
+management. Only the request queue is used in this profile. It probes
+a non-removable direct-access disk with INQUIRY, TEST UNIT READY and
+READ CAPACITY(10), falling back to READ CAPACITY(16) on the sentinel.
+The byte count and logical block size are checked before I/O.
+
+Read/write use actual READ(16)/WRITE(16) commands with a bounded 32 KiB
+contiguous bounce area, further limited by device max_sectors. Grant
+copy permissions, descriptor direction, completion length, residual,
+SCSI status, and response are checked. Forced writes set FUA; explicit
+DIOCFLUSH and final dirty close issue SYNCHRONIZE CACHE(10). No failed
+write is silently retried. A 5000-poll timeout (1 ms delays) or invalid
+transport completion resets before releasing DMA buffers. The current
+single-threaded service uses polling; INTx is acknowledged/re-enabled.
+This is not a multiqueue storage or physical SCSI qualification.
+
+Whole-disk major 136/minor 0 is opt-in. The existing partition helper
+handles 512-byte logical blocks; 4Kn disks expose only the whole disk,
+not automatically interpreted partitions. No boot path or default
+service activation is added.
+
+```sh
+sh releasetools/test_virtio_scsi_service.sh
+VIRTIO_SCSI_UBSAN=1 sh releasetools/test_virtio_scsi_service.sh
+```
+
+Actual CDB construction, memory-disk read/write, partition offsets,
+FUA, capacity and flush errors, grant refusal, short result and
+timeout/reset are exercised using host transport doubles. Real
+i386 UP/SMP and AMD64 56/120 objects compile. A native service link
+and real QEMU/bhyve operation are pending.
+
+For guest qualification, create a **disposable** raw scratch disk
+and append the following to the installed-image QEMU launcher:
+
+```sh
+qemu-img create -f raw scsi-scratch.img 32M
+# QEMU extra options:
+-drive file=scsi-scratch.img,format=raw,if=none,id=sd0 \
+-device virtio-scsi-pci,id=scsibus,disable-modern=on \
+-device scsi-hd,bus=scsibus.0,drive=sd0,scsi-id=0,lun=0
+```
+
+For modern-only use `disable-legacy=on,disable-modern=off` and the
+existing below-4GiB MMIO firmware setting for i386. In the guest:
+
+```sh
+mknod /dev/vscsi0 b 136 0
+chmod 600 /dev/vscsi0
+minix-service up /service/virtio_scsi -dev /dev/vscsi0
+# Write and read on the scratch device only; never use the boot disk.
+printf '%s\n' 'virtio-scsi-qualification' >/tmp/scsi-marker
+dd if=/tmp/scsi-marker of=/tmp/scsi-sector bs=512 count=1 conv=sync
+dd if=/tmp/scsi-sector of=/dev/vscsi0 bs=512 count=1
+dd if=/dev/vscsi0 of=/tmp/scsi-read bs=512 count=1
+cmp /tmp/scsi-sector /tmp/scsi-read
+minix-service down virtio_scsi
+```
+
+Check the capacity marker against 32 MiB/512-byte sectors and verify
+the sector in the host scratch image after QEMU stops (no snapshot
+overlay for this scratch disk). Repeat legacy and modern-only, and
+verify an independent explicit DIOCFLUSH and a failed-target case.
+The procedure is specified but **not run** on MINIX.

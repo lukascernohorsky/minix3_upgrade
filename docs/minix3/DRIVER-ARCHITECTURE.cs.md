@@ -130,3 +130,11 @@ Oddělené RX/TX fronty a grantové raw znakové rozhraní vlastní volitelný
 ovladač. PTY adaptér využívá line discipline stávající PTY služby
 namísto duplikace terminálového chování v HW ovladači. Nejde o
 přesměrování bootovací konzole ani důkaz funkčnosti v guestu.
+
+### Připojení VirtIO-SCSI
+
+SCSI příkazy používají společný PCI transport a oddělenou DMA bounce
+oblast. Existující blockdriver a parser oddílů obsluhují požadavky
+MINIXu; do grantů se kopírují pouze ověřená dokončená data. První
+volitelný profil má jeden pevný target/LUN na řadič, nikoli dosud
+kvalifikované guest či fyzické zařízení.

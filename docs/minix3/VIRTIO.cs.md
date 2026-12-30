@@ -609,3 +609,24 @@ Hostitelský test skutečného ovladače s testovacími frontami a granty,
 skutečný host PTY test a objekty ELF32 UP/SMP a ELF64 56/120 jsou
 ověření odlišná od dosud neprovedeného nativního linku a MINIX guest
 testu (QEMU/bhyve).
+
+### Volitelná služba VirtIO-SCSI
+
+Experimentální `virtio_scsi` (1af4:1004/1048) obsluhuje jeden vybraný
+target, LUN 0, na jedné instanci řadiče. Příkazy INQUIRY, TEST UNIT
+READY a READ CAPACITY(10/16) ověřují skutečný disk. Čtení a zápis
+používají READ/WRITE(16), omezenou DMA bounce oblast 32 KiB,
+kontrolu grantů, délky, rezidua a SCSI stavu. Vynucený zápis
+nastavuje FUA; DIOCFLUSH i poslední uzavření po zápisu používají
+SYNCHRONIZE CACHE(10). Chyba se neinterpretuje jako úspěch a zápisy
+se automaticky neopakují. Timeout či neplatné dokončení znamená reset
+před uvolněním DMA paměti. Při čekání se fronta kontroluje pollingem
+s omezeným počtem iterací; INTx zůstává obslouženo.
+
+Volitelný disk má major 136, minor 0. Existující parser oddílů je
+použit pro 512B logické bloky; 4Kn je zpřístupněn jen jako celý disk.
+Podpora hotplug, multiqueue, více současných LUN/targetů a boot z tohoto
+disku není součástí tohoto profilu. Hostitelské testy, UBSan a objekty
+ELF32/64 nejsou důkazem skutečné perzistence ani nativního linku.
+Postup dosud neprovedeného QEMU testu je v
+[EN dokumentaci](VIRTIO.md#optional-virtio-scsi-direct-access-disk-service).

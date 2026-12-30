@@ -32,6 +32,7 @@
 ./etc/system.conf.d/virtio_console                      minix-base
 ./etc/system.conf.d/virtio_net                          minix-base
 ./etc/system.conf.d/virtio_rng                          minix-base
+./etc/system.conf.d/virtio_scsi                         minix-base
 ./etc/system.conf.d/vt6105                              minix-base
 ./service/3c90x                                         minix-base
 ./service/acpi                                          minix-base
@@ -72,6 +73,7 @@
 ./service/virtio_console                                minix-base
 ./service/virtio_net                                    minix-base
 ./service/virtio_rng                                    minix-base
+./service/virtio_scsi                                   minix-base
 ./service/vt6105                                        minix-base
 ./usr/bin/gptsetup                                      minix-base
 ./usr/bin/vconsole-tty                                  minix-base

@@ -132,3 +132,12 @@ exports grant-based raw character I/O. The optional PTY adapter
 delegates line discipline to the existing PTY service rather than
 reimplementing terminal behavior in the hardware driver. Boot console
 redirection and guest qualification are not implied.
+
+### VirtIO-SCSI attachment
+
+SCSI protocol encoding and command execution use the common PCI
+transport and an isolated DMA bounce area. The existing blockdriver
+and partition helper handle MINIX disk requests; only validated
+completion data is copied back to grants. One fixed target/LUN per
+controller is the first opt-in profile, not a fully qualified guest
+or physical disk service.
