@@ -562,3 +562,17 @@ a poslední zavření, úspěšný FLUSH, chybu I/O, chybu zařazení do fronty,
 nepodporovaný FLUSH, opakované zavření a čekající ukončení. Samostatně
 se ověřují skutečné objekty a linkování ELF32 UP/SMP. Nejde o ověření
 trvalého zápisu na fyzickém disku ani o živý test zařízení v QEMU.
+
+### Evidence fyzických úseků při čtení a zápisu
+
+Existující rozhraní `sys_vumap` může jeden virtuální vektor rozdělit na
+více fyzických úseků a při naplnění pole deskriptorů vrátit jen počáteční
+část. VirtIO Block nyní před zařazením ověřuje přesný požadovaný počet
+bajtů přes všechny vrácené úseky a zachovává zarovnání, kapacitu
+deskriptorů a původní oprávnění mapování podle směru čtení/zápisu.
+Neúplné mapování vrátí chybu bez zařazení přenosu a bez hlášení
+nepřenesených bajtů jako dokončených. Test paměťového disku ověřuje
+rozdělené čtení/zápis, data i směr deskriptorů a omezenou počáteční část,
+vedle souvislého přenosu, EOF a FLUSH. Skutečné objekty a linkování
+ELF32 UP/SMP se ověřují samostatně od běhu hostovaného systému;
+nejde o důkaz trvalého zápisu ani funkčnosti fyzického SSD.

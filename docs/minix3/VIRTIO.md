@@ -562,3 +562,17 @@ close, successful flush, legal I/O error, queue submission error, unsupported
 flush, repeated close, and pending shutdown; strict ELF32 UP/SMP objects
 and fixture links are checked independently. This is not a physical disk
 persistence or live QEMU device qualification.
+
+### Physical span accounting for reads and writes
+
+The existing `sys_vumap` interface can split one virtual vector into
+multiple physical spans and return a prefix if the descriptor array fills.
+VirtIO Block now validates the exact requested byte total across the
+returned spans before submission, and preserves alignment, descriptor
+capacity and the original read/write mapping access. A partial mapping
+returns an error without queuing a transfer or reporting untransferred
+bytes as complete. The memory-disk fixture exercises split read/write,
+data and descriptor direction, and a capacity-limited prefix alongside
+the ordinary contiguous, EOF and flush cases. The actual ELF32 UP/SMP
+objects and fixture links are qualified separately from guest execution;
+no persistent-device or physical SSD result is implied.

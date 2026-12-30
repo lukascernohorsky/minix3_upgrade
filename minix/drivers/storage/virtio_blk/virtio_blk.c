@@ -181,25 +181,28 @@ virtio_blk_close(devminor_t minor)
 }
 
 static int
-prepare_bufs(struct vumap_vir *vir, struct vumap_phys *phys, int cnt, int w)
+prepare_bufs(struct vumap_phys *phys, int cnt, vir_bytes requested, int w)
 {
-	for (int i = 0; i < cnt ; i++) {
+	vir_bytes remaining = requested;
 
-		/* So you gave us a byte aligned buffer? Good job! */
-		if (phys[i].vp_addr & 1) {
-			dprintf(("byte aligned %08lx", phys[i].vp_addr));
+	if (cnt <= 0 || cnt > NR_IOREQS)
+		return EINVAL;
+
+	/* sys_vumap may split one virtual vector across physical spans,
+	 * or return only a prefix when the descriptor array fills. Do not
+	 * enqueue anything until every mapped byte has been accounted for. */
+	for (int i = 0; i < cnt; i++) {
+		if ((phys[i].vp_addr & 1) || !phys[i].vp_size ||
+		    phys[i].vp_size > remaining)
 			return EINVAL;
-		}
-
-		/* Check if the buffer is good */
-		if (phys[i].vp_size != vir[i].vv_size) {
-			dprintf(("Non-contig buf %08lx", phys[i].vp_addr));
-			return EINVAL;
-		}
-
-		/* If write, the buffers only need to be read */
-		phys[i].vp_addr |= !w;
+		remaining -= phys[i].vp_size;
 	}
+	if (remaining != 0)
+		return EINVAL;
+
+	/* If write, the buffers only need to be read. */
+	for (int i = 0; i < cnt; i++)
+		phys[i].vp_addr |= !w;
 
 	return OK;
 }
@@ -354,7 +357,7 @@ virtio_blk_transfer(devminor_t minor, int write, u64_t position,
 	phys[0].vp_size = sizeof(hdrs_vir[0]);
 
 	/* Put the physical buffers into phys */
-	if ((r = prepare_bufs(vir, &phys[1], pcnt, write)) != OK)
+	if ((r = prepare_bufs(&phys[1], pcnt, size, write)) != OK)
 		return r;
 
 	/* Put the status at the end */
