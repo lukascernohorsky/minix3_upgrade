@@ -116,3 +116,19 @@ message as a fatal startup error. The boot progress messages now use a
 separate prefix, preserving the original fatal classifier, error messages,
 service ordering and timeout. The actual classifier is tested against all
 14 ordinary progress messages and a real fatal marker following each.
+
+CI #134 proved real DHCPv4 acquisition, decoded lease and gateway ping in
+both VirtIO transport modes (`MINIX_VIRTIO_DHCP4_OK`). The following static
+IPv6 `ifconfig` command printed usage. The actual libc build selected
+`USE_INET6=yes` and IPv6 files but omitted `-DINET6`; consequently the
+numeric IPv6 family in getaddrinfo and getnameinfo was compiled out. Restore
+the feature flag under the same existing feature condition (explicitly
+disabled builds remain disabled). MINIX lwIP has no NetBSD address-selection
+policy sysctl, so its libc uses the existing no-policy return rather than
+inventing an identifier or querying a nonexistent kernel facility. The
+five affected resolver/network source files compile in the native ELF32
+model with the restored flag; the default/enabled/disabled Makefile
+selection is checked independently. The guest probe reports the exact
+static configuration errors and requires a usable address and /64 prefix
+before pinging. Real static IPv6 and SLAAC remain unverified until the next
+full guest CI; no external connectivity or DHCPv6 has been qualified.

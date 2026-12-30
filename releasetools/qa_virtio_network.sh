@@ -86,13 +86,14 @@ family=
 
 # Check static IPv6 on the dedicated ULA subnet, then remove that address.
 # Never connect to a public address or host-forwarded port.
-ifconfig "$nic" inet6 fd00:6d69:6e69:78::15 prefixlen 64 alias
+ifconfig "$nic" inet6 || fail "IPv6 interface status"
+ifconfig "$nic" inet6 fd00:6d69:6e69:78::15 prefixlen 64 alias || fail "static IPv6 configuration"
 sleep 2
-current=$(ifconfig "$nic" inet6)
-printf "%s\n" "$current" | grep -Eq 'inet6[[:space:]]+fd00:6d69:6e69:78::15([[:space:]]|$)' || fail "static IPv6 address"
+current=$(ifconfig "$nic" inet6) || fail "static IPv6 interface status"
+printf "%s\n" "$current" | awk '$1 == "inet6" && $2 == "fd00:6d69:6e69:78::15" && /prefixlen 64/ && !/tentative|duplicated|deprecated/ {found=1} END{exit !found}' || fail "static IPv6 usable address/prefix"
 ping6 -n -c 1 fd00:6d69:6e69:78::2 || fail "static IPv6 private gateway"
 echo MINIX_VIRTIO_STATIC6_OK
-ifconfig "$nic" inet6 fd00:6d69:6e69:78::15 delete
+ifconfig "$nic" inet6 fd00:6d69:6e69:78::15 delete || fail "static IPv6 removal"
 current=$(ifconfig "$nic" inet6)
 if printf "%s\n" "$current" | grep -Eq 'inet6[[:space:]]+fd00:6d69:6e69:78:'; then
     fail "unexpected prefix before SLAAC"

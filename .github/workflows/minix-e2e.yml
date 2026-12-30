@@ -143,6 +143,7 @@ jobs:
           python3 -m py_compile releasetools/ci_cache_keys.py releasetools/test_minix_accounts.py releasetools/test_minix_bios.py releasetools/test_minix_uefi.py
           python3 releasetools/test_libc_reallocarray.py
           sh releasetools/test_virtio_network_probe.sh
+          sh releasetools/test_libc_ipv6_config.sh
           sh releasetools/test_dhcpcd_query_sockets.sh
           DHCPCD_QUERY_UBSAN=1 sh releasetools/test_dhcpcd_query_sockets.sh
           bash releasetools/test_ci_virtio_selection.sh

@@ -50,12 +50,17 @@ case "$cmd:$*" in
     esac ;;
   'ping:-n -c 1 10.0.2.2') [ "$mode" != gateway-failure ] ;;
   'dhcpcd:-4 -k vio0') echo none > "$state/v4"; [ "$mode" != release-failure ] ;;
-  'ifconfig:vio0 inet6 fd00:6d69:6e69:78::15 prefixlen 64 alias') echo static > "$state/v6" ;;
+  'ifconfig:vio0 inet6 fd00:6d69:6e69:78::15 prefixlen 64 alias') [ "$mode" != reject-ipv6-config ]; echo static > "$state/v6" ;;
   'ifconfig:vio0 inet6 fd00:6d69:6e69:78::15 delete') echo none > "$state/v6" ;;
   'ifconfig:vio0 inet6')
     echo 'inet6 fe80::42%vio0 prefixlen 64'
     case "$(cat "$state/v6")" in
-      static) [ "$mode" = static6-failure ] || echo 'inet6 fd00:6d69:6e69:78::15 prefixlen 64' ;;
+      static) case "$mode" in
+        static6-failure) : ;;
+        wrong-static-prefix) echo 'inet6 fd00:6d69:6e69:78::15 prefixlen 48' ;;
+        tentative-static) echo 'inet6 fd00:6d69:6e69:78::15 prefixlen 64 tentative' ;;
+        *) echo 'inet6 fd00:6d69:6e69:78::15 prefixlen 64' ;;
+        esac ;;
       slaac)
         case "$mode" in
           no-slaac) : ;;
@@ -81,7 +86,7 @@ done
 # Only the host mock substitutes a private fixture directory for /var/db.
 test "$(grep -c '^dbdir=/var/db$' releasetools/qa_virtio_network.sh)" -eq 1
 sed 's|^dbdir=/var/db$|dbdir="$FIXTURE_STATE/db"|' releasetools/qa_virtio_network.sh > "$tmp/probe"
-for mode in normal advertised extra-nic wrong-address dhcp-failure wrong-lease wrong-route gateway-failure release-failure static6-failure no-slaac tentative slaac-ping-failure slaac-daemon-failure missing-dir cached-lease missing-lease empty-lease false-success wrong-server wrong-interface wrong-router unexpected-default; do
+for mode in normal advertised extra-nic wrong-address dhcp-failure wrong-lease wrong-route gateway-failure release-failure reject-ipv6-config wrong-static-prefix tentative-static static6-failure no-slaac tentative slaac-ping-failure slaac-daemon-failure missing-dir cached-lease missing-lease empty-lease false-success wrong-server wrong-interface wrong-router unexpected-default; do
     mkdir "$tmp/$mode"
     [ "$mode" = missing-dir ] || mkdir "$tmp/$mode/db"
     [ "$mode" != cached-lease ] || echo fixture > "$tmp/$mode/db/dhcpcd-vio0.lease"
@@ -107,7 +112,7 @@ for mode in normal advertised extra-nic wrong-address dhcp-failure wrong-lease w
     fi
     echo "PASS: host-only network probe fixture $mode"
 done
-echo "PASS: isolated guest probe control flow, 23 ordinary fixtures (not real networking)"
+echo "PASS: isolated guest probe control flow, 26 ordinary fixtures (not real networking)"
 # Exercise the real CLI option parser before any image is opened.
 python3 releasetools/test_minix_uefi.py --help | grep -q -- '--virtio-net-functional'
 for mode in 'missing-nic' cdrom installed storage runtime ahci usb poweroff; do

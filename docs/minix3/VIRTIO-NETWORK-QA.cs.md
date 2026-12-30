@@ -108,3 +108,18 @@ přihlašovacích záznamů jako fatální chybu. Informace o průběhu použív
 vlastní prefix; klasifikace skutečných chyb, pořadí služeb a časové limity
 zůstávají zachovány. Skutečný klasifikátor ověřuje všech 14 informačních
 řádků a detekci skutečné chyby po každém z nich.
+
+CI #134 potvrdilo skutečné DHCPv4, výpis lease i ping na bránu v obou
+režimech VirtIO (`MINIX_VIRTIO_DHCP4_OK`). Následující příkaz ifconfig pro
+statickou IPv6 adresu vypsal nápovědu. Skutečné sestavení libc volilo
+`USE_INET6=yes` a zdroje IPv6, ale vynechalo `-DINET6`; numerické adresy IPv6
+v getaddrinfo a getnameinfo proto nebyly zkompilovány. Příznak se obnoví
+pod stejnou podmínkou volby IPv6; výslovně vypnuté sestavení zůstane
+vypnuté. MINIX lwIP nemá sysctl NetBSD pro politiku výběru adres, takže
+libc použije stávající návrat pro nepřítomnou politiku bez vymyšleného
+identifikátoru či dotazu na neexistující funkci jádra. Pět dotčených zdrojů
+resolveru/sítě se s příznakem kompiluje v nativním modelu ELF32; výchozí,
+zapnutá i vypnutá volba jsou nezávisle kontrolovány v Makefile. Sonda
+hlásí přesnou chybu konfigurace a před pingem vyžaduje použitelnou adresu
+s prefixem /64. Skutečnou statickou IPv6 a SLAAC ověří až další kompletní
+CI v hostovaném systému; externí konektivita ani DHCPv6 nejsou potvrzeny.
