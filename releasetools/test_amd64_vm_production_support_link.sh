@@ -1032,6 +1032,30 @@ C
             awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/storage-$name.phdr"
             echo "PASS: actual host-linked static ELF64 $name executable, $count real units and ordered support libraries; no strong imports (not executed)"
         done
+        # The complete ACPICA object build is the same checked native
+        # inventory as the toolchain gate; this link-only check does not
+        # publish an executable into the boot image.
+        directory=minix/drivers/power/acpi
+        test "$(query "$directory" -V '${LDADD}')" = '-nodefaultlibs -lsys -lsys -lminc'
+        mkdir "$work/acpi-link"
+        X86_ACPICA_LINK_EXPORT_DIR="$work/acpi-link" \
+            sh releasetools/test_x86_native_acpica.sh "$nbmake" "$headers"
+        check_object "$work/acpi-link/acpica.rel"
+        "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+            -z max-page-size=4096 -z common-page-size=4096 \
+            "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+            "$work/csu/crtbegin.o" "$work/acpi-link/acpica.rel" \
+            "$work/libsys.a" "$work/libsys.a" "$work/libminc-partial.a" \
+            "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/acpi-link/acpi.elf"
+        "${READELF:-readelf}" -h "$work/acpi-link/acpi.elf" > "$work/acpi-link/header"
+        grep -Eq 'Class:[[:space:]]+ELF64' "$work/acpi-link/header"
+        grep -Eq 'Type:[[:space:]]+EXEC' "$work/acpi-link/header"
+        "$nmtool" -u -P "$work/acpi-link/acpi.elf" > "$work/acpi-link/undefined"
+        if awk '$2=="U"{bad=1} END{exit !bad}' "$work/acpi-link/undefined"; then exit 1; fi
+        "${READELF:-readelf}" -lW "$work/acpi-link/acpi.elf" > "$work/acpi-link/phdr"
+        if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/acpi-link/phdr"; then exit 1; fi
+        awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/acpi-link/phdr"
+        echo 'PASS: actual host-linked static ELF64 ACPI executable, 151 production units and ordered support libraries; no strong imports (not executed)'
         ;;
     *) echo 'X86_STORAGE_LINK must be yes or no' >&2; exit 2;;
     esac

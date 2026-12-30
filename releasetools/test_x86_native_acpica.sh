@@ -89,6 +89,11 @@ for bits in 32 64; do
         awk -v sym="$sym" '$1==sym && $2=="T" {n++} END{exit n!=1}' "$work/symbols"
     done
     echo "PASS: $label ELF$bits IPC$MINIX_IPC_PAYLOAD actual 151 ACPICA objects, native widths and combined relocatable (no device activation)"
+    if [ "$bits" = 64 ] && [ -n "${X86_ACPICA_LINK_EXPORT_DIR:-}" ]; then
+        test -d "$X86_ACPICA_LINK_EXPORT_DIR"
+        test ! -e "$X86_ACPICA_LINK_EXPORT_DIR/acpica.rel"
+        cp "$obj/combined.rel" "$X86_ACPICA_LINK_EXPORT_DIR/acpica.rel"
+    fi
     # A host-model object is not a native service executable. Only the pure
     # arithmetic translation unit is run with a local ordinary-value fixture.
     if [ "$bits" = 64 ] && [ "$native_archive" = no ]; then

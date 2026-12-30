@@ -685,3 +685,17 @@ rezervu paměti za běhu či ověřený boot.
 
 Skutečný testovací firmware kernel s rozšířeným rootem se slinkoval
 pro oba profily; v této hostitelské etapě se nespouštěl.
+
+### Statické slinkování služby ACPI (2026-12-30)
+
+Stávající kvalifikace úložišť navíc slinkuje skutečných 151 produkčních
+překladových jednotek ACPICA do statické služby ELF64 ACPI, v původním
+pořadí knihoven MINIX a se skutečným CSU. Kontroluje třídu a typ ELF,
+absenci silných nevyřešených symbolů a dynamického loaderu a nepřítomnost
+současně zapisovatelných a spustitelných segmentů. Používá výhradně
+kombinovaný objekt čerstvě vytvořený stávající kontrolou inventáře ACPICA;
+službu neinstaluje ani nespouští. Testy PCI a AHCI zůstávají. Úplná kontrola
+linkování úložišť je součástí stávajícího workflow AMD64 runcom.
+Přístup k firmwaru ACPI, přerušení, autorizace prostředků, přenos SATA,
+instalační médium a boot z nainstalovaného disku čekají na samostatné
+provozní ověření.

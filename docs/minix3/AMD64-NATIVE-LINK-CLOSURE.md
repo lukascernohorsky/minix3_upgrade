@@ -758,3 +758,17 @@ reservation calculation, not measured runtime memory headroom or boot.
 
 The corresponding actual firmware test kernel links for both profiles
 with the expanded root; it is not executed in this host-only step.
+
+### ACPI static service link (2026-12-30)
+
+The existing storage qualification now also links the actual 151 ACPICA
+production translation units into a static ELF64 ACPI service using the
+ordered MINIX service libraries and real CSU. The gate checks ELF class,
+executable type, absence of strong undefined imports and dynamic loader,
+and non-writable executable load segments. It consumes only the combined
+object freshly produced by the existing native ACPICA object-inventory
+check; it does not install or execute the ACPI service. PCI and AHCI
+checks are retained. The complete storage gate runs in the existing
+AMD64 runcom workflow. ACPI firmware access, interrupts, resource
+authorization, SATA transfers, installer media and installed-disk boot
+remain separate runtime qualification requirements.
