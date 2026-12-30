@@ -528,3 +528,11 @@ bez spuštění skutečné služby. Nemění se pravidla přístupu jádra ani
 oprávnění ke kopírování. CI #27 dokončilo konfiguraci RS a při následné
 konfiguraci VM odmítlo kopii; tato úprava zatím není ověřenou opravou
 odmítnutí ani důkazem úspěšného bootu.
+
+Také načtení aktuálního záznamu oprávnění probíhá do lokálního bufferu:
+selhání čtení včetně částečně přepsaného cíle či odmítnutí zastavení
+plánovačem nemění uložený záznam RS. Teprve úspěšné načtení a zastavení
+předají tento záznam stávající cestě úpravy. Nemění se kontroly jádra.
+Regrese skutečného toku `do_edit` pokrývá osm míst selhání před úpravou
+a po sobě jdoucí nezávislé záznamy služeb s neaktivními lokálními funkcemi.
+Pozdější aktualizace jádra a VM tím nejsou atomické; nejde o důkaz bootu.

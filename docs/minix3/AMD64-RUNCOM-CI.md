@@ -545,3 +545,13 @@ No native kernel access policy or copy authority changes. CI #27 reached
 successful RS configuration and then refused a copy during VM
 configuration; this staging change is not yet a demonstrated remedy for
 that refusal or a successful guest boot.
+
+The subsequent current privilege read is also staged in a local record:
+failed reads (including a partially written destination) and a refused
+scheduler stop leave the stored RS record unchanged. Only a successful
+read and stop publish that snapshot to the existing edit path. The
+ordinary common kernel checks are not changed. The actual `do_edit`
+control-flow regression checks eight pre-edit failure positions and
+consecutive independent service records using inert local functions.
+This does not make later kernel/VM updates transactional and does not
+establish native boot success.

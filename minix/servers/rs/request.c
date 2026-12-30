@@ -301,6 +301,7 @@ int do_edit(message *m_ptr)
   struct rprocpub *rpub;
   struct rs_start rs_start;
   struct rs_edit_input input;
+  struct priv snapshot;
   int r;
   char label[RS_MAX_LABEL_LEN];
 
@@ -343,8 +344,9 @@ int do_edit(message *m_ptr)
   if(rs_verbose)
       printf("RS: %s edits settings\n", srv_to_string(rp));
 
-  /* Synch the privilege structure with the kernel. */
-  if ((r = sys_getpriv(&rp->r_priv, rpub->endpoint)) != OK) {
+  /* Stage the current privilege record locally. A failed read or
+   * scheduler stop must not overwrite the live RS record. */
+  if ((r = sys_getpriv(&snapshot, rpub->endpoint)) != OK) {
       printf("RS: do_edit: unable to synch privilege structure: %d\n", r);
       return r;
   }
@@ -354,6 +356,9 @@ int do_edit(message *m_ptr)
       printf("RS: do_edit: scheduler won't give up process: %d\n", r);
       return r;
   }
+
+  /* Publish the successful read only once the scheduler stop succeeds. */
+  rp->r_priv = snapshot;
 
   /* Edit the slot as requested. */
   if((r = edit_slot(rp, &rs_start, &input)) != OK) {

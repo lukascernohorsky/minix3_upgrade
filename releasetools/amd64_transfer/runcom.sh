@@ -61,6 +61,7 @@ sh releasetools/test_rc_boot_lifecycle.sh
 sh releasetools/test_rs_exec_image_read.sh
 sh releasetools/test_rs_request_bounds.sh
 sh releasetools/test_rs_staged_input.sh
+sh releasetools/test_rs_edit_transaction.sh
 sh releasetools/test_priv_update_validation.sh
 sh releasetools/test_amd64_rs_restrict.sh
 sh releasetools/test_amd64_vm_rs_priv.sh "$sdk"
