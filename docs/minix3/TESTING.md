@@ -420,3 +420,16 @@ The host checks also parse the six startup scripts with `sh -n`. The no-op
 in the quiet early-clock branch of `etc/rc` fixes its previously empty
 conditional body without changing startup output. Syntax checking does
 not execute any startup script.
+
+### VirtIO SCSI writeback diagnostics
+
+Full i386 CI 138 verified the network and RNG stages for both PCI
+transports, but the cached write to the dedicated virtual SCSI scratch
+disk reported an I/O error during filesystem writeback and subsequent
+readback failed. A successful dd byte count is not evidence that the disk
+write completed. The driver now identifies the first failing command or
+copy stage, using only operation, result and bounded size/status metadata.
+Existing completion checks, reset ordering and write retry policy are
+unchanged. The host fixture also checks failed ordinary write status
+propagation. Actual device I/O remains unqualified until the guest
+readback succeeds.

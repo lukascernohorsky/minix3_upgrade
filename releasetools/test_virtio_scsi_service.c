@@ -151,6 +151,9 @@ int main(void)
 	assert(!memcmp(disk,user,sizeof(user)));
 	v.iov_size=512;int old=submissions;
 	fail_grant=1;assert(scsi_transfer(0,1,0,42,&v,1,0)==EFAULT&&submissions==old);fail_grant=0;
+    old=submissions; fail_status=1;
+    assert(scsi_transfer(0,1,0,42,&v,1,0)==EIO && device && submissions==old+1 && dirty);
+    fail_status=0;
 	fail_status=1;assert(scsi_transfer(0,0,0,42,&v,1,0)==EIO);fail_status=0;
 	short_data=1;assert(scsi_transfer(0,0,0,42,&v,1,0)==EIO && device);short_data=0;
 	assert(scsi_ioctl(0,DIOCFLUSH,42,7,0)==OK&&flushes==2);

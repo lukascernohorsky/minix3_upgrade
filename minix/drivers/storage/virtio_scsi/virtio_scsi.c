@@ -114,8 +114,11 @@ scsi_command(const uint8_t *cdb, size_t cdb_len, size_t bytes, int write)
 	if (!write && bytes)
 		v[n++] = (struct vumap_phys){bounce_phys | 1, bytes};
 	r = virtio_to_queue(device, REQUEST_QUEUE, v, n, &tag);
-	if (r != OK)
+	if (r != OK) {
+		printf("virtio_scsi: enqueue opcode=%02x bytes=%lu error=%d\n",
+		    (unsigned)cdb[0], (unsigned long)bytes, r);
 		return r;
+	}
 
 	for (unsigned i = 0; i < WAIT_POLLS; i++) {
 		if (virtio_from_queue(device, REQUEST_QUEUE, &cookie, &used) == OK)
@@ -124,6 +127,8 @@ scsi_command(const uint8_t *cdb, size_t cdb_len, size_t bytes, int write)
 	}
 	/* Do not release any potentially DMA-visible memory on timeout
 	 * until the established transport has reset and acknowledged it. */
+	printf("virtio_scsi: timeout opcode=%02x bytes=%lu\n",
+	    (unsigned)cdb[0], (unsigned long)bytes);
 	scsi_stop();
 	return ETIMEDOUT;
 
@@ -134,19 +139,30 @@ completed:
 	if (cookie != &tag || used < RESP_HEADER || used > max_used ||
 	    le32(response) > SENSE_SIZE ||
 	    le32(response) > used - RESP_HEADER || le32(response+4) > bytes) {
+		printf("virtio_scsi: completion opcode=%02x dir=%s bytes=%lu used=%lu max=%lu cookie-ok=%d sense=%lu resid=%lu\n",
+		    (unsigned)cdb[0], write ? "out" : "in", (unsigned long)bytes,
+		    (unsigned long)used, (unsigned long)max_used, cookie == &tag,
+		    (unsigned long)le32(response), (unsigned long)le32(response+4));
 		scsi_stop();
 		return EIO;
 	}
 	/* A transport error/status, short transfer or sense result must
 	 * not be reported as a successful read/write. Never retry writes. */
-	if (response[11] == 3) /* VIRTIO_SCSI_S_BAD_TARGET */
-		return ENXIO;
-	if (response[11] != 0 || response[10] != 0)
-		return EIO;
+	if (response[11] != 0 || response[10] != 0) {
+		printf("virtio_scsi: status opcode=%02x response=%u status=%u resid=%lu\n",
+		    (unsigned)cdb[0], (unsigned)response[11],
+		    (unsigned)response[10], (unsigned long)le32(response+4));
+		return response[11] == 3 ? ENXIO : EIO;
+	}
 	actual = bytes - le32(response+4);
-	if (actual != bytes)
+	if (actual != bytes) {
+		printf("virtio_scsi: short opcode=%02x bytes=%lu actual=%lu\n",
+		    (unsigned)cdb[0], (unsigned long)bytes, (unsigned long)actual);
 		return EIO;
+	}
 	if (!write && actual > used - RESP_HEADER - le32(response)) {
+		printf("virtio_scsi: read coverage opcode=%02x used=%lu actual=%lu\n",
+		    (unsigned)cdb[0], (unsigned long)used, (unsigned long)actual);
 		scsi_stop();
 		return EIO;
 	}
@@ -331,16 +347,20 @@ scsi_transfer(devminor_t minor, int write, u64_t pos, endpoint_t ep,
 				cdb[1] = 0x08; /* FUA: force unit access */
 			be64_store(cdb + 2, pos / block);
 			be32_store(cdb + 10, (uint32_t)(n / block));
-			if (write && (r = copy_grant(ep, &v[i], off, n, 1)) != OK)
+			if (write && (r = copy_grant(ep, &v[i], off, n, 1)) != OK) {
+				printf("virtio_scsi: copy-out bytes=%lu error=%d\n", (unsigned long)n, r);
 				goto out;
+			}
 			/* Even a failed write may have modified media. */
 			if (write)
 				dirty = 1;
 			r = scsi_command(cdb, sizeof(cdb), n, write);
 			if (r != OK)
 				goto out;
-			if (!write && (r = copy_grant(ep, &v[i], off, n, 0)) != OK)
+			if (!write && (r = copy_grant(ep, &v[i], off, n, 0)) != OK) {
+				printf("virtio_scsi: copy-in bytes=%lu error=%d\n", (unsigned long)n, r);
 				goto out;
+			}
 			pos += n;
 			off += n;
 			done += n;

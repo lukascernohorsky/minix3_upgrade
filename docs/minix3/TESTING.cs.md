@@ -421,3 +421,14 @@ Hostitelská kontrola navíc ověřuje syntax šesti startovacích skriptů pomo
 `sh -n`. Prázdná operace v tiché větvi raného času v `etc/rc` opravuje
 původně prázdné tělo podmínky, aniž mění výpis startu. Syntaktická kontrola
 žádný startovací skript nespouští.
+
+### Diagnostika zápisu VirtIO SCSI
+
+Úplné i386 CI 138 ověřilo síť a RNG pro oba transporty PCI, ale při
+vyprazdňování zápisové cache vyhrazeného testovacího virtuálního disku
+SCSI nastala chyba I/O a následné čtení selhalo. Počet bajtů z dd není
+důkaz dokončení zápisu na disk. Ovladač nyní rozlišuje neúspěšnou fázi
+příkazu nebo kopírování pomocí výsledku a velikostí či stavů bez obsahu
+dat. Kontroly dokončení, reset a zákaz opakování zápisu se nemění.
+Hostitelský test ověřuje i předání chyby běžného zápisu. Skutečné I/O
+bude kvalifikováno až po úspěšném čtení v hostovaném systému.
