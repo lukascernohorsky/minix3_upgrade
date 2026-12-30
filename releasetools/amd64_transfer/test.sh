@@ -251,6 +251,11 @@ boot() {
         grep -Fxq "NATIVE: ACPI ROOT TABLE VERIFIED" "$out/seen" || {
             echo "Firmware ACPI root table could not be qualified"; return 1;
         }
+        test "$(grep -Ec "^NATIVE: ACPI CHILD CATALOG (VERIFIED|UNAVAILABLE)$" "$out/seen")" = 1
+        grep -Fxq "NATIVE: ACPI CHILD CATALOG VERIFIED" "$out/seen" || {
+            echo "Firmware ACPI child catalog could not be qualified"; return 1;
+        }
+        test "$(grep -Ec "^NATIVE: ACPI MCFG (PRESENT|ABSENT)$" "$out/seen")" = 1
         if grep -q "ABORT BEFORE EXIT" "$out/seen"; then exit 1; fi
     fi
 }

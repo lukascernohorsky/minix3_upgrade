@@ -799,3 +799,28 @@ QEMU qualification requires the actual firmware root verification marker.
 The RAM boot itself remains independent of ACPI availability; ACPI service
 activation, child-table validation, DMA ownership and the actual SATA
 probe remain separate gates.
+
+### EFI ACPI child catalog preflight
+
+After the root-only stage above, the private EFI preflight checks the
+direct children of the verified XSDT/RSDT, before ExitBootServices and
+without creating any mapping or permission. At most 256 entries,
+1 MiB per table and 4 MiB of total child bytes are accepted. Each
+standard table header and entire declared length must belong to one
+readable ACPI reclaim/NVS interval; the existing root and RSDP ranges
+and previously checked child ranges must be distinct. Every child
+checksum is verified, including unrecognized signatures. The catalog
+requires exactly one FADT (FACP signature) and MADT (APIC), with an
+optional unique MCFG. It reports only success and whether MCFG exists,
+not table addresses. This confirms header identities and checksums,
+not the semantics of the table contents: no internal pointers, AML,
+PCI routing, interrupt programming, driver activation or DMA grant
+is involved. Any unavailable/inconsistent catalog is reported without
+blocking the RAM boot. QEMU transfer qualification requires actual
+root and child-catalog success, plus the optional-MCFG status, without
+changing the release gate or permitting the actual SATA probe.
+
+Ordinary owned-array fixtures check XSDT and RSDT catalogs with and
+without MCFG, the two EFI ACPI region types, required identities,
+checksum errors, incomplete ownership and ambiguous table identities.
+No runtime firmware reads occur in the host fixtures.

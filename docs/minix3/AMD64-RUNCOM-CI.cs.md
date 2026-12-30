@@ -770,3 +770,27 @@ vlastní pole pro XSDT i RSDT a ověřují chybějící či nečitelné oblasti.
 kořenové tabulky firmware. Boot z RAM sám zůstává nezávislý na ACPI;
 aktivace služby ACPI, kontrola jednotlivých tabulek, vlastnictví DMA a
 skutečná SATA sonda zůstávají dalšími podmínkami.
+
+### Předběžná kontrola katalogu podřízených tabulek ACPI v EFI
+
+Na výše uvedenou kontrolu pouze kořene navazuje privátní kontrola
+přímých položek ověřeného XSDT/RSDT před ExitBootServices, bez vytváření
+mapování nebo oprávnění. Připouští nejvýše 256 položek, 1 MiB na tabulku
+a celkem 4 MiB podřízených tabulek. Standardní hlavička a celá
+deklarovaná délka tabulky musí patřit do jediné čitelné oblasti
+ACPI reclaim/NVS; kořen, RSDP a již prověřené podřízené oblasti se
+nesmějí překrývat. Kontrolní součet se ověřuje i u neznámých signatur.
+Katalog vyžaduje právě jednu FADT (signatura FACP) a MADT (APIC),
+nepovinně jedinečnou MCFG. Výstupem je pouze stav kontroly a přítomnost
+MCFG, nikoli adresy tabulek. Jde o kontrolu identit a součtů, nikoli
+významu obsahu tabulek: nesledují se vnitřní ukazatele, neprovádí AML,
+směrování PCI, programování přerušení, aktivace ovladačů ani udělení
+DMA. Chybějící či nekonzistentní katalog je hlášen bez blokování bootu
+z RAM. Kvalifikace QEMU vyžaduje skutečné potvrzení kořene a katalogu
+včetně stavu nepovinné MCFG; nemění se podmínka vydání ani povolení
+skutečné SATA sondy.
+
+Běžné hostitelské testy nad vlastními poli ověřují katalogy XSDT/RSDT
+s MCFG i bez ní, oba typy oblastí EFI ACPI, požadované identity, chyby
+součtů, neúplné vlastnictví a nejednoznačné identity. Hostitelské testy
+nečtou skutečné firmware.

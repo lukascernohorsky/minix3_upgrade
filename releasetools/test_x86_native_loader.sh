@@ -65,6 +65,7 @@ if [ "$native_archive" = no ]; then
       "$work/native_efi_finish.o" "$work/native_transfer.o" "$work/efi-client.o" -o "$work/efi-client"
     "$work/efi-client"
     echo "PASS: actual EFI ACPI root checksum, XSDT/RSDT, absent/unreadable inventory (ordinary owned fixtures)"
+    echo "PASS: actual EFI child catalog FADT/MADT, optional MCFG, checksums and ownership (ordinary owned fixtures)"
     echo "PASS: actual EFI preparation rejects bad capacity/map/version or invalid input before ExitBootServices"
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections,--wrap=minix_amd64_cr3_switch \
       -Wl,-T,"$root/releasetools/x86_host_public_page.lds" "$work/usermapped_data.o" "$work/native_loader.o" \

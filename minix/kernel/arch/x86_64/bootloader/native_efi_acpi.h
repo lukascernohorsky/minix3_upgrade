@@ -6,11 +6,25 @@
  * Private read-only EFI preflight. Only the firmware's ACPI configuration
  * entry is accepted as the root of discovery. The preserved map must
  * describe each entire read as ACPI reclaim or NVS, with readable
- * attributes. No runtime mapping, grant, table enumeration or AML execution.
+ * attributes. No runtime mapping, grant, AML execution, or traversal of
+ * internal table pointers.
  */
 #define EFI_ACPI_ROOT_HEADER_BYTES 36u
 #define EFI_ACPI_ROOT_MAX_BYTES 65536u
 #define EFI_ACPI_RSDP_MAX_BYTES 4096u
+#define EFI_ACPI_CHILD_MAX_COUNT 256u
+#define EFI_ACPI_CHILD_MAX_BYTES (1024u * 1024u)
+#define EFI_ACPI_CATALOG_MAX_BYTES (4u * EFI_ACPI_CHILD_MAX_BYTES)
+
+#define EFI_ACPI_CATALOG_FADT 1u
+#define EFI_ACPI_CATALOG_MADT 2u
+#define EFI_ACPI_CATALOG_MCFG 4u
+
+/* Stack-local metadata for the verified directory. Never in the handoff. */
+struct efi_acpi_directory {
+    uint64_t base, length, rsdp_length;
+    unsigned width;
+};
 
 static inline uint64_t
 efi_acpi_root_pointer(const EFI_SYSTEM_TABLE *st, unsigned *generation)
@@ -81,13 +95,13 @@ efi_acpi_checksums(const unsigned char *p, size_t bytes)
     return sum == 0;
 }
 
-/* Return only a validation result. The root address is not published. */
+/* Only the verified directory itself may supply child identities. */
 static inline int
-efi_acpi_root_valid(const struct amd64_bootstrap_inventory *inv,
-    uint64_t rsdp, unsigned generation)
+efi_acpi_root_directory(const struct amd64_bootstrap_inventory *inv,
+    uint64_t rsdp, unsigned generation, struct efi_acpi_directory *dir)
 {
     const unsigned char *p, *table;
-    uint64_t root, length;
+    uint64_t root, length, rsdp_length = 20;
     unsigned width = 4;
     if ((generation != 1 && generation != 2) ||
         !efi_acpi_bytes_present(inv, rsdp, 20))
@@ -106,6 +120,7 @@ efi_acpi_root_valid(const struct amd64_bootstrap_inventory *inv,
             !efi_acpi_bytes_present(inv, rsdp, length) ||
             !efi_acpi_checksums(p, (size_t)length))
             return 0;
+        rsdp_length = length;
         uint64_t xsdt = efi_acpi_read_le(p + 24, 8);
         if (xsdt) { root = xsdt; width = 8; }
     }
@@ -121,6 +136,83 @@ efi_acpi_root_valid(const struct amd64_bootstrap_inventory *inv,
         (length - EFI_ACPI_ROOT_HEADER_BYTES) % width ||
         !efi_acpi_bytes_present(inv, root, length))
         return 0;
-    return efi_acpi_checksums(table, (size_t)length);
+    if (root < rsdp + rsdp_length && rsdp < root + length) return 0;
+    if (!efi_acpi_checksums(table, (size_t)length)) return 0;
+    *dir = (struct efi_acpi_directory){root, length, rsdp_length, width};
+    return 1;
+}
+
+static inline int
+efi_acpi_root_valid(const struct amd64_bootstrap_inventory *inv,
+    uint64_t rsdp, unsigned generation)
+{
+    struct efi_acpi_directory dir;
+    return efi_acpi_root_directory(inv, rsdp, generation, &dir);
+}
+
+static inline int
+efi_acpi_signature(const unsigned char *p, const char *sig)
+{
+    for (unsigned i = 0; i < 4; ++i)
+        if (p[i] != (unsigned char)sig[i]) return 0;
+    return 1;
+}
+
+/* Return only verification state and table-kind bits, never addresses.
+ * Every child is an entry of the already verified firmware directory.
+ * The checked lengths bound both reads and aggregate checksum work. No
+ * table's internal pointers or payload fields are interpreted. */
+static inline int
+efi_acpi_catalog_valid(const struct amd64_bootstrap_inventory *inv,
+    uint64_t rsdp, unsigned generation, int *root_verified,
+    unsigned *catalog)
+{
+    struct efi_acpi_directory dir;
+    struct { uint64_t base, end; } spans[EFI_ACPI_CHILD_MAX_COUNT];
+    unsigned flags = 0;
+    uint64_t total = 0;
+    *catalog = 0;
+    *root_verified = efi_acpi_root_directory(inv, rsdp, generation, &dir);
+    if (!*root_verified) return 0;
+
+    size_t count = (size_t)(dir.length - EFI_ACPI_ROOT_HEADER_BYTES) /
+        dir.width;
+    if (!count || count > EFI_ACPI_CHILD_MAX_COUNT) return 0;
+    const unsigned char *entries = (const unsigned char *)(uintptr_t)
+        (dir.base + EFI_ACPI_ROOT_HEADER_BYTES);
+    for (size_t i = 0; i < count; ++i) {
+        uint64_t base = efi_acpi_read_le(entries + i * dir.width, dir.width);
+        if (!efi_acpi_bytes_present(inv, base, EFI_ACPI_ROOT_HEADER_BYTES))
+            return 0;
+        const unsigned char *child = (const unsigned char *)(uintptr_t)base;
+        uint64_t bytes = efi_acpi_read_le(child + 4, 4);
+        if (bytes < EFI_ACPI_ROOT_HEADER_BYTES ||
+            bytes > EFI_ACPI_CHILD_MAX_BYTES ||
+            bytes > EFI_ACPI_CATALOG_MAX_BYTES - total ||
+            !efi_acpi_bytes_present(inv, base, bytes))
+            return 0;
+        uint64_t end = base + bytes;
+        if ((base < dir.base + dir.length && dir.base < end) ||
+            (base < rsdp + dir.rsdp_length && rsdp < end))
+            return 0;
+        for (size_t j = 0; j < i; ++j)
+            if (base < spans[j].end && spans[j].base < end) return 0;
+        if (!efi_acpi_checksums(child, (size_t)bytes)) return 0;
+        spans[i].base = base;
+        spans[i].end = end;
+        total += bytes;
+
+        unsigned bit = 0;
+        if (efi_acpi_signature(child, "FACP")) bit = EFI_ACPI_CATALOG_FADT;
+        else if (efi_acpi_signature(child, "APIC")) bit = EFI_ACPI_CATALOG_MADT;
+        else if (efi_acpi_signature(child, "MCFG")) bit = EFI_ACPI_CATALOG_MCFG;
+        if (flags & bit) return 0; /* ambiguous singleton identity */
+        flags |= bit;
+    }
+    if ((flags & (EFI_ACPI_CATALOG_FADT | EFI_ACPI_CATALOG_MADT)) !=
+        (EFI_ACPI_CATALOG_FADT | EFI_ACPI_CATALOG_MADT))
+        return 0;
+    *catalog = flags;
+    return 1;
 }
 #endif
