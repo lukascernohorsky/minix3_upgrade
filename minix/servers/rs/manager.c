@@ -1495,12 +1495,60 @@ struct rproc *rp;
 }
 
 /*===========================================================================*
- *				 edit_slot				     *
+ *				 stage_edit_input				     *
  *===========================================================================*/
-int edit_slot(rp, rs_start, source)
+/* Load all client-owned strings before changing a running service.  Keep
+ * the existing copy operation, endpoints, bounds and authorization path;
+ * a denied or failed transfer must not partially edit live fields. */
+int stage_edit_input(const struct rproc *rp, const struct rs_start *rs_start,
+    endpoint_t source, struct rs_edit_input *input)
+{
+  int r, i;
+  const struct rprocpub *rpub = rp->r_pub;
+
+  if (rs_start->rss_ipclen == 0 || rs_start->rss_ipclen >= sizeof(input->ipc) ||
+      rs_start->rss_nr_control < 0 || rs_start->rss_nr_control > RS_NR_CONTROL)
+      return EINVAL;
+  if (rs_start->rss_cmdlen == 0 || rs_start->rss_cmdlen >= sizeof(input->cmd) ||
+      rs_start->rss_prognamelen >= sizeof(input->progname) ||
+      rs_start->rss_scriptlen >= sizeof(input->script))
+      return E2BIG;
+
+  memset(input, 0, sizeof(*input));
+  r = sys_datacopy(source, (vir_bytes)rs_start->rss_ipc, SELF,
+      (vir_bytes)input->ipc, rs_start->rss_ipclen);
+  if (r != OK) return r;
+  for (i = 0; i < rs_start->rss_nr_control; ++i) {
+      r = copy_label(source, rs_start->rss_control[i].l_addr,
+          rs_start->rss_control[i].l_len, input->control[i],
+          sizeof(input->control[i]));
+      if (r != OK) return r;
+  }
+  r = sys_datacopy(source, (vir_bytes)rs_start->rss_cmd, SELF,
+      (vir_bytes)input->cmd, rs_start->rss_cmdlen);
+  if (r != OK) return r;
+  if (input->cmd[0] != '/') return EINVAL;
+  r = sys_datacopy(source, (vir_bytes)rs_start->rss_progname, SELF,
+      (vir_bytes)input->progname, rs_start->rss_prognamelen);
+  if (r != OK) return r;
+  if (!rpub->label[0] && rs_start->rss_label.l_len > 0) {
+      r = copy_label(source, rs_start->rss_label.l_addr,
+          rs_start->rss_label.l_len, input->label, sizeof(input->label));
+      if (r != OK) return r;
+  }
+  if (rs_start->rss_script != NULL && rs_start->rss_scriptlen > 0 &&
+      !(rpub->sys_flags & SF_CORE_SRV)) {
+      r = sys_datacopy(source, (vir_bytes)rs_start->rss_script, SELF,
+          (vir_bytes)input->script, rs_start->rss_scriptlen);
+      if (r != OK) return r;
+  }
+  return OK;
+}
+
+int edit_slot(rp, rs_start, input)
 struct rproc *rp;
 struct rs_start *rs_start;
-endpoint_t source;
+const struct rs_edit_input *input;
 {
 /* Edit a given slot to override existing settings. */
   struct rprocpub *rpub;
@@ -1512,15 +1560,9 @@ endpoint_t source;
 
   rpub = rp->r_pub;
 
-  /* Update IPC target list. */
-  if (rs_start->rss_ipclen==0 || rs_start->rss_ipclen+1>sizeof(rp->r_ipc_list)){
-      printf("RS: edit_slot: ipc list empty or long for '%s'\n", rpub->label);
-      return EINVAL;
-  }
-  s=sys_datacopy(source, (vir_bytes) rs_start->rss_ipc, 
-      SELF, (vir_bytes) rp->r_ipc_list, rs_start->rss_ipclen);
-  if (s != OK) return(s);
-  rp->r_ipc_list[rs_start->rss_ipclen]= '\0';
+  /* All input strings were loaded with the ordinary checked transfer
+   * before any running service was stopped or slot fields changed. */
+  memcpy(rp->r_ipc_list, input->ipc, rs_start->rss_ipclen + 1);
 
   /* Update IRQs. */
   if(rs_start->rss_nr_irq == RSS_IRQ_ALL) {
@@ -1581,18 +1623,13 @@ endpoint_t source;
 
   /* Update control labels. */
   if(rs_start->rss_nr_control > 0) {
-      int i, s;
+      int i;
       if (rs_start->rss_nr_control > RS_NR_CONTROL) {
           printf("RS: edit_slot: too many control labels\n");
           return EINVAL;
       }
-      for (i=0; i<rs_start->rss_nr_control; i++) {
-          s = copy_label(source, rs_start->rss_control[i].l_addr,
-              rs_start->rss_control[i].l_len, rp->r_control[i],
-              sizeof(rp->r_control[i]));
-          if(s != OK)
-              return s;
-      }
+      for (i=0; i<rs_start->rss_nr_control; i++)
+          memcpy(rp->r_control[i], input->control[i], sizeof(rp->r_control[i]));
       rp->r_nr_control = rs_start->rss_nr_control;
 
       if (rs_verbose) {
@@ -1615,31 +1652,19 @@ endpoint_t source;
   }
 
   /* Update command and arguments. */
-  if (rs_start->rss_cmdlen > MAX_COMMAND_LEN-1) return(E2BIG);
-  s=sys_datacopy(source, (vir_bytes) rs_start->rss_cmd, 
-      SELF, (vir_bytes) rp->r_cmd, rs_start->rss_cmdlen);
-  if (s != OK) return(s);
-  rp->r_cmd[rs_start->rss_cmdlen] = '\0';	/* ensure it is terminated */
-  if (rp->r_cmd[0] != '/') return(EINVAL);	/* insist on absolute path */
+  memcpy(rp->r_cmd, input->cmd, rs_start->rss_cmdlen + 1);
 
   /* Build cmd dependencies (argv). */
   build_cmd_dep(rp);
 
-  /* Copy in the program name. */
-  if (rs_start->rss_prognamelen > sizeof(rpub->proc_name)-1) return(E2BIG);
-  s=sys_datacopy(source, (vir_bytes) rs_start->rss_progname, 
-      SELF, (vir_bytes) rpub->proc_name, rs_start->rss_prognamelen);
-  if (s != OK) return(s);
-  rpub->proc_name[rs_start->rss_prognamelen] = '\0';
+  /* Copy in the validated program name. */
+  memcpy(rpub->proc_name, input->progname, rs_start->rss_prognamelen + 1);
 
   /* Update label if not already set. */
   if(!strcmp(rpub->label, "")) {
       if(rs_start->rss_label.l_len > 0) {
           /* RS_UP caller has supplied a custom label for this service. */
-          int s = copy_label(source, rs_start->rss_label.l_addr,
-              rs_start->rss_label.l_len, rpub->label, sizeof(rpub->label));
-          if(s != OK)
-              return s;
+          memcpy(rpub->label, input->label, sizeof(rpub->label));
           if(rs_verbose)
               printf("RS: edit_slot: using label (custom) '%s'\n", rpub->label);
       } else {
@@ -1658,10 +1683,7 @@ endpoint_t source;
   if (rs_start->rss_scriptlen > MAX_SCRIPT_LEN-1) return(E2BIG);
   if (rs_start->rss_script != NULL && rs_start->rss_scriptlen > 0
       && !(rpub->sys_flags & SF_CORE_SRV)) {
-      s=sys_datacopy(source, (vir_bytes) rs_start->rss_script, 
-          SELF, (vir_bytes) rp->r_script, rs_start->rss_scriptlen);
-      if (s != OK) return(s);
-      rp->r_script[rs_start->rss_scriptlen] = '\0';
+      memcpy(rp->r_script, input->script, rs_start->rss_scriptlen + 1);
       rpub->sys_flags |= SF_USE_SCRIPT;
   }
 
@@ -1752,7 +1774,8 @@ endpoint_t source;
 {
 /* Initialize a slot as requested by the client. */
   struct rprocpub *rpub;
-  int i;
+  int i, r;
+  struct rs_edit_input input;
 
   rpub = rp->r_pub;
 
@@ -1831,7 +1854,9 @@ endpoint_t source;
   rp->r_init_err = ERESTART;                    /* default init error `*/
 
   /* Initialize editable slot settings. */
-  return edit_slot(rp, rs_start, source);
+  r = stage_edit_input(rp, rs_start, source, &input);
+  if (r != OK) return r;
+  return edit_slot(rp, rs_start, &input);
 }
 
 /*===========================================================================*

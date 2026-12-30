@@ -532,3 +532,16 @@ normal service queue range (not the kernel task queue), at most 500 ms,
 and the current CPU. The normal scheduler performs the operation. The
 first-start path and unqualified scheduler transitions remain unchanged.
 The host checks do not prove complete multiuser boot.
+
+### Prepare ordinary RS input before changing a service
+
+RS stages all existing configuration strings in local bounded buffers,
+using the same checked transfers, after the existing call authorization
+and before stopping an existing service. A failed transfer leaves the
+live slot and scheduler untouched. New service initialization uses the
+same staging helper. The local regression covers every staged transfer
+failure, complete input, and invalid metadata; it never runs a service.
+No native kernel access policy or copy authority changes. CI #27 reached
+successful RS configuration and then refused a copy during VM
+configuration; this staging change is not yet a demonstrated remedy for
+that refusal or a successful guest boot.

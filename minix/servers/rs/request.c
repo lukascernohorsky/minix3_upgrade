@@ -300,6 +300,7 @@ int do_edit(message *m_ptr)
   struct rproc *rp;
   struct rprocpub *rpub;
   struct rs_start rs_start;
+  struct rs_edit_input input;
   int r;
   char label[RS_MAX_LABEL_LEN];
 
@@ -334,6 +335,11 @@ int do_edit(message *m_ptr)
   if((r = check_request(&rs_start)) != OK)
       return r;
 
+  /* Do not stop or edit an existing service until its complete input
+   * was successfully read. Transfer and call permissions remain unchanged. */
+  if ((r = stage_edit_input(rp, &rs_start, m_ptr->m_source, &input)) != OK)
+      return r;
+
   if(rs_verbose)
       printf("RS: %s edits settings\n", srv_to_string(rp));
 
@@ -350,7 +356,7 @@ int do_edit(message *m_ptr)
   }
 
   /* Edit the slot as requested. */
-  if((r = edit_slot(rp, &rs_start, m_ptr->m_source)) != OK) {
+  if((r = edit_slot(rp, &rs_start, &input)) != OK) {
       printf("RS: do_edit: unable to edit the existing slot: %d\n", r);
       return r;
   }

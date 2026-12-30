@@ -516,3 +516,15 @@ fronty systémových služeb (nikoli jádrovou frontu), kvantum nejvýše
 500 ms a stávající CPU. Operaci vykonává původní plánovač. První spuštění
 a nekvalifikované přechody mezi plánovači zůstávají beze změny.
 Hostitelské kontroly nejsou důkaz úplného multiuser bootu.
+
+### Příprava běžných vstupů RS před změnou služby
+
+RS načte konfigurační řetězce do lokálních omezených bufferů přes
+stávající kontrolovaný přenos až po kontrole oprávnění volání, avšak
+před zastavením existující služby. Odmítnutý přenos nezmění živý slot ani
+plánovač. Stejnou přípravu používá inicializace nové služby. Lokální
+regrese ověřuje každé selhání přenosu, úplný vstup a neplatná metadata,
+bez spuštění skutečné služby. Nemění se pravidla přístupu jádra ani
+oprávnění ke kopírování. CI #27 dokončilo konfiguraci RS a při následné
+konfiguraci VM odmítlo kopii; tato úprava zatím není ověřenou opravou
+odmítnutí ani důkazem úspěšného bootu.

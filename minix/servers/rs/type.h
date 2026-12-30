@@ -3,6 +3,16 @@
 #ifndef RS_TYPE_H
 #define RS_TYPE_H
 
+/* Local, validated input for an editable service slot. */
+struct rs_edit_input {
+  char ipc[MAX_IPC_LIST];
+  char control[RS_NR_CONTROL][RS_MAX_LABEL_LEN];
+  char cmd[MAX_COMMAND_LEN];
+  char progname[RS_MAX_LABEL_LEN];
+  char label[RS_MAX_LABEL_LEN];
+  char script[MAX_SCRIPT_LEN];
+};
+
 /* Definition of an entry of the boot image priv table. */
 struct boot_image_priv {
   endpoint_t endpoint;         /* process endpoint number */

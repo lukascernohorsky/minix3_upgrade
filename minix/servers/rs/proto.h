@@ -3,6 +3,7 @@
 /* Structs used in prototypes must be declared as such first. */
 struct rproc;
 struct rprocupd;
+struct rs_edit_input;
 
 /* exec.c */
 int srv_execve(int proc_e, char *exec, size_t exec_len, char *progname,
@@ -77,8 +78,10 @@ void share_exec(struct rproc *rp_src, struct rproc *rp_dst);
 void free_exec(struct rproc *rp);
 int init_slot(struct rproc *rp, struct rs_start *rs_start,
 	endpoint_t source);
+int stage_edit_input(const struct rproc *rp, const struct rs_start *rs_start,
+	endpoint_t source, struct rs_edit_input *input);
 int edit_slot(struct rproc *rp, struct rs_start *rs_start,
-	endpoint_t source);
+	const struct rs_edit_input *input);
 int clone_slot(struct rproc *rp, struct rproc **clone_rpp);
 void swap_slot(struct rproc **src_rpp, struct rproc **dst_rpp);
 struct rproc* lookup_slot_by_label(char *label);
