@@ -11,6 +11,10 @@
 ./usr/include/amd64/minix_bootinfo.h		minix-comp
 ./usr/include/amd64/partition.h		minix-comp
 ./usr/include/amd64/pci.h                               minix-comp
+./usr/include/amd64/pci_amd.h                          minix-comp
+./usr/include/amd64/pci_intel.h                        minix-comp
+./usr/include/amd64/pci_sis.h                          minix-comp
+./usr/include/amd64/pci_via.h                          minix-comp
 ./usr/include/amd64/ptrace.h		minix-comp
 ./usr/include/amd64/stackframe.h		minix-comp
 ./usr/include/amd64/vm.h		minix-comp

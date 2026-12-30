@@ -256,8 +256,8 @@ The updated host compatibility preflight requires the real installed
 context and assembly switch), plus the unchanged 11-member i386 archive.
 It checks native symbol closure without requiring the obsolete libc
 context-switch imports or executing target contexts. The relocated
-partial SDK checks the exact byte and link inventory: 710 regular
-headers for ELF32, 667 for ELF64, and 18 relative links each. This still
+partial SDK checks the exact byte and link inventory: 715 regular
+headers for ELF32, 676 for ELF64, and 18 relative links each. This still
 does not qualify a complete target release or all service drivers.
 Both aggregate archive lanes require the current 15 exported VM core
 functions; the component test compares their exact names and imports.
@@ -291,3 +291,32 @@ RDI memory operand and the complete compiler memory constraint. The
 native archive check verifies all four actual production instructions;
 no FPU ownership, MXCSR validation or context policy is changed.
 Full cross-toolchain and disk-install qualification remain separate.
+
+[Toolchain CI #5](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52717259373)
+passed the complete actual cross-compiler and production archive
+qualification. [Runcom CI #45](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52717259255)
+also reached the real login shell for both IPC profiles.
+
+The next storage prerequisite shares the historical AMD/Intel/SiS/VIA PCI
+register definitions across x86 while preserving the original values and
+i386 include paths. The actual NetBSD libpci public header is installed
+through its existing recipe. The PCI service now has one ACL table
+definition rather than two, and the existing 32-bit physical offset is
+converted through uintptr_t without changing the map request ABI or
+granting additional access. The production NBMake test compiles all seven
+PCI objects (including both imported NetBSD units), links them into one
+relocatable object with one ACL table, and retains genuine system imports.
+The i386/AMD64 and UP/SMP tests do not activate PCI, issue hardware
+commands, or qualify disk I/O, installation, or release images.
+
+AMD64 also provides the missing native condition-polling helper through
+the ordinary kernel uptime and GET_HZ, using conservative rounded,
+wrap-safe tick deadlines. A zero timeout still checks once; unavailable
+or invalid clock calibration ends the poll rather than inventing time.
+There is no new TSC calibration or additional hardware permission. The
+runcom build now additionally links real static PCI and AHCI executables
+using the production library order (including libacpi, libchardriver,
+libblockdriver, libsys and the existing partial target libc/CSU). Both
+ELF64 profiles must link without strong imports. These devices are not
+started or added to the existing boot plan; actual SATA I/O and native
+release qualification are still separate milestones.

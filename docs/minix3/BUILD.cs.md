@@ -255,8 +255,8 @@ skutečný instalovaný archiv libmthread pro AMD64 s 13 objekty včetně
 nativního kooperativního kontextu a assemblerového přepínání a nezměněný
 archiv s 11 objekty pro i386. Ověřuje uzavření nativních symbolů bez
 historických kontextových importů libc a bez spouštění cílových kontextů.
-Přemístěné částečné SDK kontroluje přesný obsah a odkazy: 710 běžných
-hlaviček pro ELF32, 667 pro ELF64 a po 18 relativních odkazech. Stále
+Přemístěné částečné SDK kontroluje přesný obsah a odkazy: 715 běžných
+hlaviček pro ELF32, 676 pro ELF64 a po 18 relativních odkazech. Stále
 nejde o ověření úplného vydání systému ani všech ovladačů.
 Obě souhrnné kontroly archivů vyžadují současných 15 exportovaných funkcí
 jádra VM; dílčí test porovnává přesný seznam jmen i importů.
@@ -289,3 +289,30 @@ pro assemblerová primitiva, s pevnou adresou v RDI a úplnou paměťovou
 vazbou překladače. Kontrola nativních archivů ověřuje všechny čtyři
 produkční instrukce; vlastnictví FPU, validace MXCSR a pravidla kontextu
 zůstávají stejné. Úplná kvalifikace překladače a instalace se ověřují zvlášť.
+
+[CI nástrojového řetězce #5](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52717259373)
+prošlo úplnou kvalifikací skutečného cílového překladače a produkčních
+archivů. [Runcom CI #45](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52717259255)
+dosáhlo skutečného přihlašovacího shellu v obou profilech IPC.
+
+Další krok úložiště sdílí původní definice PCI registrů AMD/Intel/SiS/VIA
+pro x86, zachovává jejich hodnoty i původní cesty hlaviček i386. Veřejná
+hlavička libpci z NetBSD se instaluje existujícím pravidlem sestavení.
+Služba PCI má jednu definici tabulky ACL místo dvou a původní 32bitový
+fyzický offset se převádí přes uintptr_t bez změny ABI nebo přidělování
+dalších oprávnění. Produkční test NBMake překládá všech sedm objektů PCI
+včetně dvou převzatých souborů NetBSD a spojí je do relokovatelného
+objektu s jedinou tabulkou ACL a skutečnými systémovými importy.
+Testy i386/AMD64 a UP/SMP neaktivují zařízení PCI, neprovádějí
+hardwarové příkazy a neověřují zápis na disk, instalaci ani obrazy vydání.
+
+AMD64 doplňuje chybějící nativní pomocné čekání na podmínku přes běžný
+uptime jádra a GET_HZ, s konzervativním zaokrouhlením a bezpečným
+přetečením tiků. Nulový timeout stále dovolí jednu kontrolu; nedostupná
+nebo neplatná kalibrace čekání ukončí, nikoli nasimuluje čas.
+Nevzniká nová kalibrace TSC ani další hardwarové oprávnění. Sestavení
+runcom nyní navíc linkuje skutečné statické ELF64 programy PCI a AHCI
+v produkčním pořadí knihoven (libacpi, libchardriver, libblockdriver,
+libsys a existující částečná cílová libc/CSU). V obou profilech IPC musí
+být bez nevyřešených silných importů. Nejsou spuštěny ani přidány do
+plánu bootu; skutečné SATA I/O a úplné vydání zůstávají dalšími etapami.

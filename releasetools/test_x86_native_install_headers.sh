@@ -64,7 +64,7 @@ for bits in 32 64; do
         makeinc sys/arch incinstall >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         makeinc sys/dev includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         makeinc sys/uvm includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
-        for dir in lib/libterminfo lib/libcurses lib/libedit lib/libform lib/libmenu minix/lib/libexec; do
+        for dir in lib/libterminfo lib/libcurses lib/libedit lib/libform lib/libmenu lib/libpci minix/lib/libexec; do
             makeinc "$dir" includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
         done
         makeinc include includes >> "$logfile" 2>&1 || { cat "$logfile"; exit 1; }
@@ -77,6 +77,8 @@ for bits in 32 64; do
     awk '{for(i=1;i<=NF;i++) print "./usr/include/minix/" $i}' "$work/minix-inc" > "$work/expected-set"
     makeinc minix/lib/libexec -V '${INCS}' > "$work/exec-inc"
     test "$(cat "$work/exec-inc")" = libexec.h
+    test "$(makeinc lib/libpci -V '${INCS}')" = pci.h
+    awk '$1=="./usr/include/pci.h" {n++; if($2!="comp-c-include") bad=1} END{exit bad || n!=1}' "$root/distrib/sets/lists/comp/mi"
     printf '%s\n' ./usr/include/libexec.h >> "$work/expected-set"
     awk 'NR==FNR {needed[$1]=1; next}
          $1 in needed {if ($2=="minix-comp" && NF==2) seen[$1]++; else bad=1}
@@ -99,7 +101,7 @@ for bits in 32 64; do
     # hand-selected header sample or assumed total. No source include fallback.
     : > "$work/files"; : > "$work/links"
     for dir in "sys/arch/$machine/include" sys/arch/x86/include sys/sys sys/dev sys/dev/i2c sys/dev/pci sys/uvm include \
-        lib/libterminfo lib/libcurses lib/libedit lib/libedit/readline lib/libform lib/libmenu minix/lib/libexec \
+        lib/libterminfo lib/libcurses lib/libedit lib/libedit/readline lib/libform lib/libmenu lib/libpci minix/lib/libexec \
         minix/include "minix/include/arch/$arch/include" minix/include/ddekit \
         minix/include/ddekit/minix minix/include/libdde minix/include/minix \
         minix/include/net minix/include/net/gen minix/include/sys \

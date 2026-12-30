@@ -116,7 +116,7 @@ X86_INIT_GETTY=yes X86_INIT_SHELL=yes X86_INIT_EXPORT_DIR="$init" \
 sh releasetools/stage_amd64_shell_root.sh "$init"
 export X86_QUALIFICATION_USERLAND="$init/install"
 sh releasetools/test_amd64_userland_loader.sh "$sdk" "$X86_QUALIFICATION_USERLAND"
-X86_VM_BOOT_EXPORT_DIR="$vm" sh releasetools/test_amd64_vm_production_support_link.sh "$nb" "$sdk" --minc-partial-host
+X86_STORAGE_LINK=yes X86_VM_BOOT_EXPORT_DIR="$vm" sh releasetools/test_amd64_vm_production_support_link.sh "$nb" "$sdk" --minc-partial-host
 sh releasetools/check_amd64_embedded_mfs.sh "$vm/memory.elf" "$vm/imgrd.mfs"
 export AMD64_TRANSFER_SEF_CHECK=yes AMD64_TRANSFER_INIT_CHECK=yes
 export AMD64_TRANSFER_BOOT_HEAP_CHECK=yes AMD64_TRANSFER_MEMORY_RESET_CHECK=yes

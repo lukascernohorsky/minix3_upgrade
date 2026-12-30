@@ -172,8 +172,8 @@ test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual SEF state and GETIN
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual SEF state and GETINFO callers; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual VMCTL caller and typed kernel reply encoder; no target execution' "$log")" -eq 1
-test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libsys 122/122 production objects; 0 named native dependencies' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libsys 122/122 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libsys 123/123 production objects; 0 named native dependencies' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libsys 123/123 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF32 actual libsys 135/135 production objects; 0 named native dependencies' "$log")" -eq 1
 test "$(grep -Fxc 'PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
 test "$(grep -Fxc 'IPC120: PASS: host-model GCC ELF64 actual libexec 2/2 production objects and typed metadata fixture; no target execution' "$log")" -eq 1
@@ -325,8 +325,10 @@ done
 test "$(grep -Fxc 'PASS: earm actual selected VM page-table source path (no cross-architecture fallback)' "$log")" -eq 1
 for mode in UP SMP; do
     test "$(grep -Fxc "PASS: host-model GCC ELF32 IPC56 $mode actual production AHCI object and shared PCI/IRQ headers (no device activation)" "$log")" -eq 2
+    test "$(grep -Fxc "PASS: host-model GCC ELF32 IPC56 $mode actual seven PCI objects and single ACL storage (relocatable only)" "$log")" -eq 2
     for payload in 56 120; do
         test "$(grep -Fxc "PASS: host-model GCC ELF64 IPC$payload $mode actual production AHCI object and shared PCI/IRQ headers (no device activation)" "$log")" -eq 1
+        test "$(grep -Fxc "PASS: host-model GCC ELF64 IPC$payload $mode actual seven PCI objects and single ACL storage (relocatable only)" "$log")" -eq 1
     done
 done
 echo 'PASS: all required production host archive qualification markers, including libtimers and libc paths'

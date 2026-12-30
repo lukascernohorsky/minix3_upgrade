@@ -92,7 +92,7 @@ check_object "$work/vm.rel"
 source_list "$sys" "$work/sys.sources"
 # Coverage is optional and intentionally disabled; PCI, live update and debug
 # objects are the actual NBMake graph. Their runtime behavior is not tested here.
-test "$(wc -l < "$work/sys.sources")" = 119
+test "$(wc -l < "$work/sys.sources")" = 120
 set --
 while IFS= read -r name; do
     src=
@@ -142,7 +142,7 @@ test -s "$work/resolvable"
 for symbol in libexec_native_prepare_image sys_vmctl sys_getinfo sef_startup; do grep -Fxq "$symbol" "$work/resolvable"; done
 comm -12 "$work/resolvable" "$work/strong.after" > "$work/unresolved.support"
 if [ -s "$work/unresolved.support" ]; then cat "$work/unresolved.support" >&2; exit 1; fi
-printf 'PASS: %s ELF64 production VM (payload %s) 31 objects + libsys 119 + libexec 2; %s direct imports resolved\n' "$label" "$MINIX_IPC_PAYLOAD" "$(wc -l < "$work/resolvable" | tr -d ' ')"
+printf 'PASS: %s ELF64 production VM (payload %s) 31 objects + libsys 120 + libexec 2; %s direct imports resolved\n' "$label" "$MINIX_IPC_PAYLOAD" "$(wc -l < "$work/resolvable" | tr -d ' ')"
 printf 'NOT FULL LINK: %s remaining strong imports after actual archive prefix\n' "$(wc -l < "$work/strong.after" | tr -d ' ')"
 cat "$work/strong.after"
 
@@ -856,6 +856,9 @@ C
     compile -Iminix/lib/libsys/arch/x86_64 -c releasetools/test_amd64_delay.c -o "$work/delay-test.o"
     "${CC:-cc}" -m64 -no-pie "$work/delay-test.o" "$work/sys/delay.o" -o "$work/delay-test"
     "$work/delay-test"
+    compile -c releasetools/test_amd64_spin.c -o "$work/spin-test.o"
+    "${CC:-cc}" -m64 -no-pie "$work/spin-test.o" "$work/sys/spin.o" -o "$work/spin-test"
+    "$work/spin-test"
     for name in fsdriver minixfs bdev; do
         directory=minix/lib/lib$name
         mkdir "$work/$name"
@@ -967,6 +970,71 @@ C
         "$target_ar" rcs "$work/lib$name.a" "$@"
         "$target_ranlib" "$work/lib$name.a"
     done
+    # Separate storage link gate: use actual source and production library
+    # order, with the existing real partial libc and CSU. Never run these
+    # executables on the host or insert them into the boot service plan.
+    case "${X86_STORAGE_LINK:-no}" in
+    no) ;;
+    yes)
+        directory=minix/lib/libacpi
+        test "$(query "$directory" -V '${SRCS}')" = acpi.c
+        compile -U_SYSTEM -D_FORTIFY_SOURCE=2 -I"$directory" -c "$directory/acpi.c" -o "$work/acpi.o"
+        check_object "$work/acpi.o"
+        "$target_ar" rcs "$work/libacpi.a" "$work/acpi.o"
+        "$target_ranlib" "$work/libacpi.a"
+        for name in pci ahci; do
+            mkdir "$work/storage-$name"
+            case "$name" in
+            pci)
+                directory=minix/drivers/bus/pci
+                count=7
+                order='-nodefaultlibs -lchardriver -lacpi -lsys -lminc'
+                ;;
+            ahci)
+                directory=minix/drivers/storage/ahci
+                count=1
+                order='-nodefaultlibs -lblockdriver -lsys -ltimers -lmthread -lsys -lminc'
+                ;;
+            esac
+            test "$(query "$directory" -V '${LDADD}')" = "$order"
+            source_list "$directory" "$work/storage-$name.sources"
+            test "$(wc -l < "$work/storage-$name.sources")" = "$count"
+            set --
+            while IFS= read -r file; do
+                obj="$work/storage-$name/${file%.c}.o"
+                case "$name/$file" in
+                pci/dev_verbose.c) src=sys/dev/dev_verbose.c;;
+                pci/pci_subr.c) src=sys/dev/pci/pci_subr.c;;
+                *) src=$directory/$file;;
+                esac
+                flags=
+                [ "$name/$file" != pci/pci_subr.c ] || flags=-D_PCI_SERVER
+                compile -D_FORTIFY_SOURCE=2 -I"$directory" -Isys $flags -c "$src" -o "$obj"
+                check_object "$obj"; set -- "$@" "$obj"
+            done < "$work/storage-$name.sources"
+            "$target_ld" -m "$emu" -r "$@" -o "$work/storage-$name.rel"
+            case "$name" in
+            pci) set -- "$work/libchardriver.a" "$work/libacpi.a" "$work/libsys.a" "$work/libminc-partial.a";;
+            ahci) set -- "$work/libblockdriver.a" "$work/libsys.a" "$work/libtimers.a" "$work/libmthread.a" "$work/libsys.a" "$work/libminc-partial.a";;
+            esac
+            "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+                -z max-page-size=4096 -z common-page-size=4096 \
+                "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+                "$work/csu/crtbegin.o" "$work/storage-$name.rel" "$@" \
+                "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/storage-$name.elf"
+            "${READELF:-readelf}" -h "$work/storage-$name.elf" > "$work/storage-$name.header"
+            grep -Eq 'Class:[[:space:]]+ELF64' "$work/storage-$name.header"
+            grep -Eq 'Type:[[:space:]]+EXEC' "$work/storage-$name.header"
+            "$nmtool" -u -P "$work/storage-$name.elf" > "$work/storage-$name.undefined"
+            if awk '$2=="U"{bad=1} END{exit !bad}' "$work/storage-$name.undefined"; then exit 1; fi
+            "${READELF:-readelf}" -lW "$work/storage-$name.elf" > "$work/storage-$name.phdr"
+            if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/storage-$name.phdr"; then exit 1; fi
+            awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/storage-$name.phdr"
+            echo "PASS: actual host-linked static ELF64 $name executable, $count real units and ordered support libraries; no strong imports (not executed)"
+        done
+        ;;
+    *) echo 'X86_STORAGE_LINK must be yes or no' >&2; exit 2;;
+    esac
     directory=minix/drivers/storage/memory
     test "$(query "$directory" -V '${SRCS}')" = 'memory.c imgrd.mfs'
     test "$(query "$directory" -V '${OBJS}')" = 'memory.o imgrd.o'
