@@ -33,6 +33,15 @@ fail()
     exit 1
 }
 
+# The disposable image must start without a cached DHCPv4 lease.
+dbdir=/var/db
+test -d "$dbdir" && test -w "$dbdir" || fail "DHCPv4 lease directory unavailable"
+lease_file="$dbdir/dhcpcd-$nic.lease"
+test ! -e "$lease_file" || fail "unexpected existing IPv4 lease"
+if dhcpcd -4 -U "$nic" > "$work/missing-dump" 2>&1; then
+    fail "missing lease dump reported success"
+fi
+
 # The existing legacy check already installed 10.0.2.15 statically.
 # Remove it and use a deliberately different address from QEMU DHCP.
 ifconfig "$nic" inet 10.0.2.15 delete
@@ -46,13 +55,30 @@ noipv6
 script /usr/bin/true
 CFG
 family=-4
-dhcpcd -4 -w -t 25 -f "$work/v4.conf" "$nic" || fail "DHCPv4 acquisition"
+dhcpcd -4 -d -w -t 25 -f "$work/v4.conf" "$nic" || fail "DHCPv4 acquisition"
 current=$(ifconfig "$nic" inet)
 printf "%s\n" "$current" | grep -Eq 'inet[[:space:]]+10\.0\.2\.42([[:space:]]|$)' || fail "DHCPv4 interface address"
+if ! test -s "$lease_file"; then
+    ls -ld "$dbdir"
+    ls -l "$lease_file" 2>&1 || :
+    fail "DHCPv4 lease file absent or empty"
+fi
 dhcpcd -4 -U "$nic" > "$work/lease" || fail "DHCPv4 lease read"
 grep -Eq "^ip_address=['\"]?10\.0\.2\.42['\"]?$" "$work/lease" || fail "DHCPv4 lease address"
-current=$(route -n get -inet default)
-printf "%s\n" "$current" | grep -Eq 'gateway:[[:space:]]+10\.0\.2\.2([[:space:]]|$)' || fail "DHCPv4 route"
+grep -Eq "^dhcp_server_identifier=['\"]?10\.0\.2\.2['\"]?$" "$work/lease" || fail "DHCPv4 lease server"
+current=$(route -n get -inet 10.0.2.2) || fail "DHCPv4 connected route"
+printf "%s\n" "$current" | awk -v nic="$nic" '$1=="interface:" && $2==nic {found=1} END{exit !found}' || fail "DHCPv4 route interface"
+# A restricted user network can omit the router DHCP option. Verify the
+# actual decoded lease rather than inventing a default route.
+if grep -q '^routers=' "$work/lease"; then
+    grep -Eq "^routers=['\"]?10\.0\.2\.2['\"]?$" "$work/lease" || fail "DHCPv4 advertised router"
+    current=$(route -n get -inet default) || fail "DHCPv4 advertised default"
+    printf "%s\n" "$current" | grep -Eq 'gateway:[[:space:]]+10\.0\.2\.2([[:space:]]|$)' || fail "DHCPv4 route"
+else
+    if route -n get -inet default > "$work/default" 2>&1; then
+        fail "DHCPv4 unexpected default route"
+    fi
+fi
 ping -n -c 1 10.0.2.2 || fail "DHCPv4 private gateway"
 echo MINIX_VIRTIO_DHCP4_OK
 dhcpcd -4 -k "$nic" || fail "DHCPv4 release"

@@ -66,3 +66,28 @@ Skutečný výsledek hostovaného systému musí potvrdit DHCPv4, statické
 IPv6 a SLAAC; závěrečná akceptace nezávisle ověří výběr testů.
 Lokální testy infrastruktury proběhnou vždy před sestavením. Bez
 výslovného požadavku se stávající plný ani cílený běh nemění.
+
+## Navazující opravy CI #132
+
+Oba režimy VirtIO v [CI #132](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52750317793)
+skutečně získaly nabídku i DHCPv4 adresu 10.0.2.42 od 10.0.2.2 a vytvořily
+připojenou trasu. Čtení lease přes dhcpcd -U pak selhalo; příčina absence
+souboru zatím není prokázána a test IPv6 nebyl dosažen. Historická chyba
+návratového kódu -U je opravena pro obě rodiny adres. Test vyžaduje
+existující zapisovatelný adresář, odmítá starý lease a ověřuje neúspěch
+čtení neexistujícího lease. Kladný test vyžaduje neprázdný skutečný soubor,
+dekódovanou adresu a identifikátor serveru, připojenou trasu na vybraném
+rozhraní a ping na privátní bránu. Pokud server oznámí router DHCP, musí
+odpovídat výchozí trasa; bez oznámení se neočekávaná výchozí trasa odmítá.
+Izolace QEMU zůstává zachována. Diagnostika zaznamená skutečný zápis či
+jeho odmítnutí; nevytváří náhradní lease. 23 hostitelských kontrol
+řídicího toku není důkazem provozní funkčnosti hostovaného systému.
+
+Samostatná UEFI kontrola ochrany již rozděleného disku zaznamenala občasné
+vypršení času bootu před přihlášením; ochrana připojeného disku prošla.
+Dočasný diskový obraz zůstal bajtově totožný. Sériový výpis skončil po
+uvolnění bootovacího ramdisku s varováním o zastaralém endpointu plánovače;
+není to důkaz příčiny čekání. Bootovací skript nyní vypisuje před zahájením
+inicializaci účtování, konfiguraci jednotlivých služeb a kořenové služby.
+Pořadí volání ani autorizace se nemění. Limit 300 sekund i obě ochranné
+zkoušky zůstávají povinné.

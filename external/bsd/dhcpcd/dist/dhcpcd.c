@@ -1611,7 +1611,7 @@ main(int argc, char **argv)
 			if (dhcp6_dump(ifp) == -1)
 				i = 1;
 		}
-		if (i == -1)
+		if (i != 0)
 			goto exit_failure;
 		goto exit_success;
 	}

@@ -21,15 +21,33 @@ case "$cmd:$*" in
       static) echo 'inet 10.0.2.15 netmask 0xffffff00' ;;
       lease) if [ "$mode" = wrong-address ]; then echo 'inet 10.0.2.43 netmask 0xffffff00'; else echo 'inet 10.0.2.42 netmask 0xffffff00'; fi ;;
     esac ;;
-  'dhcpcd:-4 -w -t 25 -f '*'/v4.conf vio0')
-    grep -qx noipv4ll "$6"; grep -qx noipv6 "$6"
-    grep -qx 'script /usr/bin/true' "$6"
-    [ "$mode" != dhcp-failure ]; echo lease > "$state/v4" ;;
+  'dhcpcd:-4 -d -w -t 25 -f '*'/v4.conf vio0')
+    grep -qx noipv4ll "$7"; grep -qx noipv6 "$7"
+    grep -qx 'script /usr/bin/true' "$7"
+    [ "$mode" != dhcp-failure ]; echo lease > "$state/v4"
+    case "$mode" in
+      missing-lease) : ;;
+      empty-lease) : > "$state/db/dhcpcd-vio0.lease" ;;
+      *) echo fixture > "$state/db/dhcpcd-vio0.lease" ;;
+    esac ;;
   'dhcpcd:-4 -U vio0')
-    [ "$(cat "$state/v4")" = lease ]
-    if [ "$mode" = wrong-lease ]; then echo "ip_address='10.0.2.43'"; else echo "ip_address='10.0.2.42'"; fi ;;
+    if [ "$(cat "$state/v4")" != lease ]; then
+        [ "$mode" = false-success ]; exit
+    fi
+    if [ "$mode" = wrong-lease ]; then echo "ip_address='10.0.2.43'"; else echo "ip_address='10.0.2.42'"; fi
+    if [ "$mode" = wrong-server ]; then echo "dhcp_server_identifier='10.0.2.3'"; else echo "dhcp_server_identifier='10.0.2.2'"; fi
+    case "$mode" in
+      advertised|wrong-route) echo "routers='10.0.2.2'" ;;
+      wrong-router) echo "routers='10.0.2.3'" ;;
+    esac ;;
+  'route:-n get -inet 10.0.2.2')
+    if [ "$mode" = wrong-interface ]; then echo 'interface: vio1'; else echo 'interface: vio0'; fi ;;
   'route:-n get -inet default')
-    if [ "$mode" = wrong-route ]; then echo 'gateway: 10.0.2.3'; else echo 'gateway: 10.0.2.2'; fi ;;
+    case "$mode" in
+      advertised|unexpected-default) echo 'gateway: 10.0.2.2';;
+      wrong-route) echo 'gateway: 10.0.2.3';;
+      *) exit 1;;
+    esac ;;
   'ping:-n -c 1 10.0.2.2') [ "$mode" != gateway-failure ] ;;
   'dhcpcd:-4 -k vio0') echo none > "$state/v4"; [ "$mode" != release-failure ] ;;
   'ifconfig:vio0 inet6 fd00:6d69:6e69:78::15 prefixlen 64 alias') echo static > "$state/v6" ;;
@@ -60,16 +78,21 @@ chmod +x "$tmp/bin/mock"
 for name in ifconfig dhcpcd route ping ping6 sleep; do
     ln -s mock "$tmp/bin/$name"
 done
-for mode in normal extra-nic wrong-address dhcp-failure wrong-lease wrong-route gateway-failure release-failure static6-failure no-slaac tentative slaac-ping-failure slaac-daemon-failure; do
+# Only the host mock substitutes a private fixture directory for /var/db.
+test "$(grep -c '^dbdir=/var/db$' releasetools/qa_virtio_network.sh)" -eq 1
+sed 's|^dbdir=/var/db$|dbdir="$FIXTURE_STATE/db"|' releasetools/qa_virtio_network.sh > "$tmp/probe"
+for mode in normal advertised extra-nic wrong-address dhcp-failure wrong-lease wrong-route gateway-failure release-failure static6-failure no-slaac tentative slaac-ping-failure slaac-daemon-failure missing-dir cached-lease missing-lease empty-lease false-success wrong-server wrong-interface wrong-router unexpected-default; do
     mkdir "$tmp/$mode"
+    [ "$mode" = missing-dir ] || mkdir "$tmp/$mode/db"
+    [ "$mode" != cached-lease ] || echo fixture > "$tmp/$mode/db/dhcpcd-vio0.lease"
     echo static > "$tmp/$mode/v4"
     echo none > "$tmp/$mode/v6"
-    if PATH="$tmp/bin:$PATH" FIXTURE_STATE="$tmp/$mode" FIXTURE_MODE="$mode"         sh releasetools/qa_virtio_network.sh uefi12345678 > "$tmp/$mode/log" 2>&1; then
+    if PATH="$tmp/bin:$PATH" FIXTURE_STATE="$tmp/$mode" FIXTURE_MODE="$mode"         sh "$tmp/probe" uefi12345678 > "$tmp/$mode/log" 2>&1; then
         rc=0
     else
         rc=$?
     fi
-    if [ "$mode" = normal ]; then
+    if [ "$mode" = normal ] || [ "$mode" = advertised ]; then
         test "$rc" = 0 || { cat "$tmp/$mode/log"; exit 1; }
         for marker in DHCP4 STATIC6 SLAAC6 NETWORK_FUNCTIONAL; do
             grep -qx "MINIX_VIRTIO_${marker}_OK" "$tmp/$mode/log"
@@ -84,7 +107,7 @@ for mode in normal extra-nic wrong-address dhcp-failure wrong-lease wrong-route 
     fi
     echo "PASS: host-only network probe fixture $mode"
 done
-echo "PASS: isolated guest probe control flow, 13 ordinary fixtures (not real networking)"
+echo "PASS: isolated guest probe control flow, 23 ordinary fixtures (not real networking)"
 # Exercise the real CLI option parser before any image is opened.
 python3 releasetools/test_minix_uefi.py --help | grep -q -- '--virtio-net-functional'
 for mode in 'missing-nic' cdrom installed storage runtime ahci usb poweroff; do

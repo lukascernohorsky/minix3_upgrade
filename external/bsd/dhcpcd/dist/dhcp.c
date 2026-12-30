@@ -1157,6 +1157,8 @@ write_lease(const struct interface *ifp, const struct dhcp_message *dhcp)
 
 	/* We don't write BOOTP leases */
 	if (IS_BOOTP(ifp, dhcp)) {
+		logger(ifp->ctx, LOG_DEBUG, "%s: no DHCP lease for BOOTP",
+		    ifp->name);
 		unlink(state->leasefile);
 		return 0;
 	}
@@ -2148,10 +2150,13 @@ dhcp_bind(struct interface *ifp)
 	}
 	state->state = DHS_BOUND;
 	if (!state->lease.frominfo &&
-	    !(ifo->options & (DHCPCD_INFORM | DHCPCD_STATIC)))
+	    !(ifo->options & (DHCPCD_INFORM | DHCPCD_STATIC))) {
 		if (write_lease(ifp, state->new) == -1)
 			logger(ifp->ctx, LOG_ERR,
-			    "%s: write_lease: %m", __func__);
+			    "%s: write_lease `%s': %m", ifp->name, state->leasefile);
+	} else
+		logger(ifp->ctx, LOG_DEBUG, "%s: lease file not written "
+		    "(cached, inform or static binding)", ifp->name);
 
 	ipv4_applyaddr(ifp);
 }
@@ -3077,8 +3082,9 @@ dhcp_dump(struct interface *ifp)
 	    AF_INET, ifp);
 	state->new = read_lease(ifp);
 	if (state->new == NULL) {
-		logger(ifp->ctx, LOG_ERR, "%s: %s: %m",
-		    *ifp->name ? ifp->name : state->leasefile, __func__);
+		logger(ifp->ctx, LOG_ERR, "%s: %s `%s': %m",
+		    *ifp->name ? ifp->name : state->leasefile, __func__,
+		    state->leasefile);
 		return -1;
 	}
 	state->reason = "DUMP";

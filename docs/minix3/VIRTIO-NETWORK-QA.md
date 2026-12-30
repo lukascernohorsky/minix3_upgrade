@@ -69,3 +69,31 @@ The actual guest status must confirm DHCPv4, static IPv6 and SLAAC;
 the final acceptance gate independently validates the selected plan.
 The host fixture controls run before building in all cases. With no
 explicit request, existing full/targeted CI behavior is unchanged.
+
+## CI #132 follow-up
+
+Both legacy and modern jobs in [CI #132](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52750317793)
+received the actual DHCPv4 offer and lease for 10.0.2.42 from 10.0.2.2
+and installed the connected route. Reading the lease with dhcpcd -U then
+failed; the reason for the missing lease file has not yet been established.
+IPv6 qualification was not reached. The historical dump path now returns
+failure on either family's failed read. The guest preflight requires an
+existing writable lease directory, rejects a preexisting lease, and verifies
+the missing-lease dump fails. The positive probe requires a nonempty actual
+lease file, the decoded address and server identifier, the connected route
+on the selected interface and private gateway ping. If the decoded lease
+advertises a router, its default route must match; otherwise an unexpected
+default route is rejected. This respects restricted QEMU networking
+without weakening actual connectivity checks. Debug acquisition and
+lease-path errors identify the next cause without creating fake leases.
+The 23 host-only control-flow fixtures do not establish guest success.
+
+The separate UEFI guard lane also saw an intermittent boot timeout before
+login in the partitioned-target refusal scenario (mounted-target refusal
+passed). The disposable raw target remained byte-identical. The serial
+transcript stopped after boot ramdisk release with a stale scheduler
+endpoint warning. That warning is not evidence that the scheduler
+check caused the timeout. The boot script now identifies accounting,
+each service configuration step and root service configuration before
+they begin; its service order and authorization behavior are unchanged.
+The 300-second timeout and both refusal checks remain required.
