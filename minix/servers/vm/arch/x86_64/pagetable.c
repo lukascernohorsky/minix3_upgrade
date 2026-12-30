@@ -834,13 +834,90 @@ discard:
     return r;
 }
 
-/* PM sends VM_EXIT after SYS_CLEAR. Validate both private construction
- * trees before detaching either. Anonymous pages are owned by the
- * ordinary region allocator, never by the pinned image inventory. */
+/* Inventory the pinned construction image and validate every owned VM
+ * region, including anonymous pages which are absent from this tree.
+ * No object is mutated before complete validation. */
+static int
+pt_release_image_preflight(struct vmproc *image,endpoint_t endpoint,
+    struct pt64_vm_boot_page *pages,size_t *count)
+{
+    static struct vm_pt64_user_page snapshot[PT64_BOOT_BIND_PAGES];
+    struct private_pt *slot=private_slot(&image->vm_pt);
+    size_t pinned;
+    if (!slot || image->vm_pt.state!=PT64_VM_SEALED ||
+        image->vm_endpoint!=endpoint || slot->kernel_endpoint!=endpoint ||
+        !slot->kernel_root || vm_pt64_snapshot_user(&image->vm_pt.pt_tree,
+        boot_region_seen,__arraycount(boot_region_seen),slot->arena.count,
+        snapshot,__arraycount(snapshot),&pinned)!=VM_PT64_OK || !pinned)
+        return EFAULT;
+    for (size_t i=0;i<pinned;i++)
+        pages[i]=(struct pt64_vm_boot_page){snapshot[i].va,snapshot[i].phys,
+            snapshot[i].prot};
+    size_t total=pinned;
+    if (map_retired_exec_inventory(image,snapshot,&total,
+        __arraycount(snapshot),!slot->fork_root)!=OK) return EFAULT;
+    *count=pinned;
+    return OK;
+}
+
+/* The kernel has already retired this exact address space. The regular
+ * region allocator owns anonymous frames; the construction inventory
+ * owns the pinned ELF/stack/heap frames. Keep those owners separate. */
+static void
+pt_release_image(struct vmproc *image,struct pt64_vm_boot_page *pages,
+    size_t count)
+{
+    struct private_pt *slot=private_slot(&image->vm_pt);
+    if (!slot) panic("VM: native exec image owner lost");
+    image->vm_pt.state=PT64_VM_INACTIVE;
+    if (slot->fork_root) map_boot_regions_clear(image);
+    else if (map_free_proc(image)!=OK || image->vm_total)
+        panic("VM: native exec region release");
+    pt_discard_boot_clone(&image->vm_pt,pages,count);
+    slot->kernel_endpoint=NONE;
+    slot->kernel_root=0;
+    slot->fork_root=0;
+}
+
+/* Reap a predecessor only after the current sealed image has become
+ * usable. CHECK_PAGE requires the exact admitted root and no VM/boot
+ * inhibit. Final SYS_EXEC clears that inhibit only after the kernel
+ * has retired the old root and cleared its payload ownership bits.
+ * No new privileged operation, root pointer or frame ID is accepted.
+ * A VM without further traffic can keep one predecessor until exit. */
+void
+pt_reap_native_exec(void)
+{
+    static struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+    for (int i=NR_BOOT_MODULES;i<NR_PROCS;i++) {
+        struct retired_exec_slot *retired=&retired_execs[i];
+        if (!retired->valid) continue;
+        struct vmproc *vmp=&vmproc[i], *old=&retired->image;
+        struct private_pt *live=private_slot(&vmp->vm_pt);
+        struct private_pt *prior=private_slot(&old->vm_pt);
+        if (!live || !prior || live==prior || vmp->vm_slot!=i ||
+            old->vm_slot!=i || vmp->vm_boot || old->vm_boot ||
+            vmp->vm_endpoint!=old->vm_endpoint ||
+            !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
+            vm_dma_has_owner(vmp->vm_endpoint) || live->fork_root ||
+            !prior->kernel_root || live->kernel_root==prior->kernel_root ||
+            pt_bind(&vmp->vm_pt,vmp)!=OK || !vmp->vm_boot_heap_floor ||
+            pt_checkrange(&vmp->vm_pt,vmp->vm_boot_heap_floor,1,0)!=OK)
+            continue;
+        size_t count;
+        if (pt_release_image_preflight(old,vmp->vm_endpoint,pages,&count)!=OK)
+            continue;
+        pt_release_image(old,pages,count);
+        memset(retired,0,sizeof(*retired));
+    }
+}
+
+/* PM sends VM_EXIT after SYS_CLEAR. Any predecessor still present in VM
+ * metadata was retired by final SYS_EXEC, or this is an ordinary fork.
+ * Validate both remaining inventories before freeing either. */
 int
 pt_release_user_root(struct vmproc *vmp)
 {
-    static struct vm_pt64_user_page snapshot[PT64_BOOT_BIND_PAGES];
     static struct pt64_vm_boot_page pages[2][PT64_BOOT_BIND_PAGES];
     size_t count[2];
     if (!vmp || vmp->vm_slot<NR_BOOT_MODULES || vmp->vm_slot>=NR_PROCS ||
@@ -851,39 +928,17 @@ pt_release_user_root(struct vmproc *vmp)
     if (retired->valid && (retired->image.vm_slot!=vmp->vm_slot ||
         retired->image.vm_endpoint!=vmp->vm_endpoint)) return EFAULT;
     struct vmproc *images[2]={vmp,&retired->image};
-    struct private_pt *slots[2];
     size_t n=retired->valid ? 2 : 1;
-    for (size_t j=0;j<n;j++) {
-        struct vmproc *image=images[j];
-        struct private_pt *slot=slots[j]=private_slot(&image->vm_pt);
-        if (!slot || image->vm_pt.state!=PT64_VM_SEALED ||
-            image->vm_endpoint!=vmp->vm_endpoint ||
-            slot->fork_root!=(j==n-1) || slot->kernel_endpoint!=vmp->vm_endpoint ||
-            !slot->kernel_root || (j && slot->kernel_root==slots[0]->kernel_root) ||
-            vm_pt64_snapshot_user(&image->vm_pt.pt_tree,boot_region_seen,
-            __arraycount(boot_region_seen),slot->arena.count,snapshot,
-            __arraycount(snapshot),&count[j])!=VM_PT64_OK || !count[j] ||
-            count[j]*VM_PAGE_SIZE>image->vm_total ||
-            (slot->fork_root && count[j]*VM_PAGE_SIZE!=image->vm_total))
-            return EFAULT;
-        for (size_t i=0;i<count[j];i++)
-            pages[j][i]=(struct pt64_vm_boot_page){snapshot[i].va,snapshot[i].phys,
-                snapshot[i].prot};
-    }
-    for (size_t j=0;j<n;j++) {
-        struct vmproc *image=images[j];
-        image->vm_pt.state=PT64_VM_INACTIVE;
-        if (slots[j]->fork_root) map_boot_regions_clear(image);
-        else if (map_free_proc(image)!=OK || image->vm_total)
-            panic("VM: native exec region release");
-        pt_discard_boot_clone(&image->vm_pt,pages[j],count[j]);
-        slots[j]->kernel_endpoint=NONE;
-        slots[j]->kernel_root=0;
-        slots[j]->fork_root=0;
-    }
-    if (n==2) {
-        memset(retired,0,sizeof(*retired));
-    }
+    struct private_pt *live=private_slot(&vmp->vm_pt);
+    struct private_pt *prior=retired->valid ? private_slot(&retired->image.vm_pt) : NULL;
+    if (!live || (retired->valid && (!prior || prior==live ||
+        prior->kernel_root==live->kernel_root))) return EFAULT;
+    for (size_t j=0;j<n;j++)
+        if (pt_release_image_preflight(images[j],vmp->vm_endpoint,
+            pages[j],&count[j])!=OK) return EFAULT;
+    for (size_t j=0;j<n;j++)
+        pt_release_image(images[j],pages[j],count[j]);
+    if (retired->valid) memset(retired,0,sizeof(*retired));
     return OK;
 }
 
@@ -1003,7 +1058,8 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
         256*1024,&exec_pending.heap);
     if (r!=OK) {
         pt_free(&child->vm_pt);
-        (void)native_exec_abort_receipts(vmp->vm_endpoint);
+        if (native_exec_abort_receipts(vmp->vm_endpoint)!=OK)
+            panic("VM: native exec stage rollback not confirmed");
         return r;
     }
     const size_t count=next->image.page_count;
@@ -1032,8 +1088,9 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
     return OK;
 #endif
 discard:
+    if (native_exec_abort_receipts(vmp->vm_endpoint)!=OK)
+        panic("VM: native exec inventory rollback not confirmed");
     pt_discard_boot_clone(&child->vm_pt,pages,count);
-    (void)native_exec_abort_receipts(vmp->vm_endpoint);
     return r;
 }
 
@@ -1060,6 +1117,21 @@ pt_commit_native_exec(struct vmproc *vmp)
         !exec_pending.prepared || retired_execs[vmp->vm_slot].valid ||
         exec_pending.target!=vmp->vm_endpoint ||
         vmp->vm_pt.state!=PT64_VM_SEALED) return EINVAL;
+    /* Revalidate all old region references before kernel publication. The
+     * image remains live on every failure, including anonymous metadata. */
+    static struct vm_pt64_user_page old_pages[PT64_BOOT_BIND_PAGES];
+    size_t old_count;
+    struct private_pt *oldslot=private_slot(&vmp->vm_pt);
+    if (!oldslot || vm_dma_has_owner(vmp->vm_endpoint) ||
+        pt_boot_region_snapshot(vmp,&old_count)!=OK || !old_count) return EFAULT;
+    memcpy(old_pages,boot_region_snapshot,old_count*sizeof(*old_pages));
+    if (oldslot->fork_root ? map_boot_regions_check(vmp,old_pages,old_count)!=OK :
+        map_exec_fork_inventory(vmp,old_pages,&old_count,__arraycount(old_pages))!=OK)
+        return EFAULT;
+    exec_pending.bind.previous_count=old_count;
+    for (size_t i=0;i<old_count;++i)
+        exec_pending.bind.previous[i]=(struct pt64_vm_boot_page){old_pages[i].va,
+            old_pages[i].phys,old_pages[i].prot};
     struct vmproc *child=&exec_pending.vmp;
     struct private_pt *slot=private_slot(&child->vm_pt);
     if (!slot || slot->kernel_root || child->vm_pt.state!=PT64_VM_INACTIVE)
@@ -1081,8 +1153,8 @@ pt_commit_native_exec(struct vmproc *vmp)
         panic("VM: native exec root publication");
     slot->kernel_root=root;
     slot->kernel_endpoint=vmp->vm_endpoint;
-    /* Retain the old metadata and private table arena, matching the
-     * kernel quarantine. No reclaim until the general lifetime path. */
+    /* Keep all old metadata and private tables until the final register
+     * publication is independently proven by the existing root checks. */
     struct retired_exec_slot *retired=&retired_execs[vmp->vm_slot];
     retired->image=*vmp;
     map_exec_regions_reparent(&retired->image);
@@ -1102,13 +1174,10 @@ vm_native_exec_anon_owner(struct vmproc *vmp)
     if (!vmp || vmp->vm_slot<NR_BOOT_MODULES ||
         vmp->vm_slot>=NR_PROCS || vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
         !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING)) return 0;
-    struct retired_exec_slot *retired=&retired_execs[vmp->vm_slot];
-    if (!retired->valid || retired->image.vm_slot!=vmp->vm_slot ||
-        retired->image.vm_endpoint!=vmp->vm_endpoint ||
-        !private_slot(&retired->image.vm_pt) ||
-        private_slot(&retired->image.vm_pt)==private_slot(&vmp->vm_pt) ||
-        native_pt_target(&vmp->vm_pt,&ep,&root)!=OK || ep!=vmp->vm_endpoint ||
-        root==private_slot(&retired->image.vm_pt)->kernel_root) return 0;
+    struct private_pt *slot=private_slot(&vmp->vm_pt);
+    if (!slot || slot->fork_root ||
+        native_pt_target(&vmp->vm_pt,&ep,&root)!=OK || ep!=vmp->vm_endpoint)
+        return 0;
     return pt_bind(&vmp->vm_pt,vmp)==OK;
 }
 

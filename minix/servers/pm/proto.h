@@ -20,6 +20,7 @@ int do_newexec(void);
 int do_execrestart(void);
 #if defined(__x86_64__) && defined(__LP64__)
 void pm_native_exec_complete(struct mproc *rmp);
+void pm_native_exec_result(struct mproc *, int);
 int pm_native_exit_defer(struct mproc *rmp);
 #endif
 void exec_restart(struct mproc *rmp, int result, vir_bytes pc, vir_bytes sp,

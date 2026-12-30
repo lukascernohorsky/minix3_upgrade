@@ -146,3 +146,40 @@ Firmware build-only tuto kontrolu sestaví, oddělený test zavření
 deskriptorů zůstává zachován. Jde o kandidáta pro nativní zkoušku QEMU,
 nikoli zatím o důkaz přenosu dat, celého rc, konzole či přihlášení.
 Zbývá kvalifikace plné obsluhy VM faultů a dalších běžných grantů.
+
+### Opakovaný nativní exec a uvolnění předchůdce
+
+Časný nativní UP běh používá dva střídavé sloty kořenů ve vlastnictví
+jádra pro každý běžný proces. VM připraví kompletní nový obraz a vypočte
+inventář všech stránek předchůdce včetně soukromých anonymních alokací.
+Před zveřejněním jádro porovná inventář se svou nezávislou procházkou
+živého kořene; při neshodě nebo jiné chybě před zveřejněním zůstane
+původní kořen autoritativní. Původní kontroly původu požadavků VFS/PM
+a oprávnění zůstávají. Nevzniká nové rozhraní pro přístup do paměti
+ani možnost zadat libovolnou adresu kořene.
+
+Teprve úspěšný finální PM SYS_EXEC s přesným zastaveným procesem, novým
+kořenem a rámcem registrů uvolní rezervaci původních tabulek jádra a
+odznačí vlastněné stránky; sdílená veřejná stránka se neuvolňuje. VM
+uchová konstrukční metadata do prokázaného dokončení pomocí stávajících
+kontrol aktuálního kořene a připravenosti stránky, poté předchůdce
+uvolní při další aktivitě VM nebo při ukončení procesu. Připnuté stránky
+obrazu a běžné anonymní alokace mají oddělené vlastníky uvolnění.
+Bez úplného ověření zůstane předchůdce v karanténě; na proces je možný
+nejvýše jeden takový předchůdce.
+
+PM před zveřejněním připravuje jméno a rámec, aniž by měnil původní
+efektivní/uložené identity, příznak TAINTED nebo rámec. Při běžné chybě
+exec zůstávají původní metadata; neúspěšné či nejisté zrušení ve VM
+zastaví transakci bezpečně. Po nevratném zveřejnění je porušení
+invarianty fatální, nikoli nebezpečný rollback. Set-ID a ostatní
+nepodporované způsoby exec zůstávají odmítnuté.
+
+Nové hostitelské testy používají skutečné funkce uvolnění s inertními
+vlastněnými kořeny, chybné inventáře, neúspěšné/duplicitní dokončení,
+obě střídání slotů, oddělené vlastníky stránek a zrušení/úspěch
+metadat PM. Volitelný `AMD64_RUNCOM_PHASE=reexec` rozšiřuje kvalifikaci
+getty: do izolované konzole odešle pouze testovací uživatelské jméno a
+jádro musí pozorovat skutečný vstup ELF login v CPL3 na stejném
+endpointu s odlišným ověřeným kořenem. Heslo se neposílá; nejde o
+autentizaci ani instalační test.

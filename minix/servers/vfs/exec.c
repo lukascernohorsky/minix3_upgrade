@@ -190,6 +190,8 @@ native_exec_name(endpoint_t ep, vir_bytes path, size_t len, char *dest)
     return memchr(dest,0,len)==dest+len-1 ? OK : EINVAL;
 }
 
+static int native_exec_finish(endpoint_t, int);
+
 static int
 native_exec_stage(struct vfs_exec_info *execi, endpoint_t ep,
     const char *frame, size_t frame_len, vir_bytes ps, vir_bytes *pc, vir_bytes *sp)
@@ -233,7 +235,11 @@ native_exec_stage(struct vfs_exec_info *execi, endpoint_t ep,
     if (r==OK) {
         *pc=(vir_bytes)m.VMPCTL_M1;
         *sp=(vir_bytes)m.VMPCTL_LEN;
-        if (!*pc || !*sp) r=EFAULT;
+        if (!*pc || !*sp) {
+            if (native_exec_finish(ep,VMPPARAM_NATIVE_EXEC_ABORT)!=OK)
+                panic("native exec malformed stage rollback");
+            r=EFAULT;
+        }
     }
 grants:
     if (GRANT_VALID(descriptor)) cpf_revoke(descriptor);
@@ -354,7 +360,8 @@ int pm_exec(vir_bytes path, size_t path_len, vir_bytes frame, size_t frame_len,
     if (r==OK)
         r=native_exec_finish(fp->fp_endpoint,VMPPARAM_NATIVE_EXEC_COMMIT);
     if (r!=OK) {
-        (void)native_exec_finish(fp->fp_endpoint,VMPPARAM_NATIVE_EXEC_ABORT);
+        if (native_exec_finish(fp->fp_endpoint,VMPPARAM_NATIVE_EXEC_ABORT)!=OK)
+            panic("native exec rollback not confirmed");
         goto pm_execfinal;
     }
     clo_exec(fp);

@@ -348,6 +348,9 @@ handle_vfs_reply(void)
 	break;
 
   case VFS_PM_EXEC_REPLY:
+#if defined(__x86_64__) && defined(__LP64__)
+	pm_native_exec_result(rmp,m_in.VFS_PM_STATUS);
+#endif
 	exec_restart(rmp, m_in.VFS_PM_STATUS, (vir_bytes)m_in.VFS_PM_PC,
 		(vir_bytes)m_in.VFS_PM_NEWSP,
 		(vir_bytes)m_in.VFS_PM_NEWPS_STR);

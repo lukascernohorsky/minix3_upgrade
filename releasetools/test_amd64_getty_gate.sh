@@ -31,6 +31,11 @@ boot_done
 printf 'login: init: concurrent accounting diagnostic\r\n' > "$out/$boot_ram.tty2.log"
 boot_done
 printf 'minix login: ' > "$out/$boot_ram.tty2.log"
+export AMD64_TRANSFER_LOGIN_REEXEC_CHECK=yes
+if boot_done; then exit 1; fi
+printf 'NATIVE: REAL GETTY LOGIN REEXEC CPL3\n' >> "$out/$boot_ram.log"
+boot_done
+export AMD64_TRANSFER_LOGIN_REEXEC_CHECK=no
 boot_done
 : > "$out/$boot_ram.tty2.log"
 export AMD64_TRANSFER_GETTY_CHECK=no

@@ -115,6 +115,10 @@ struct pt64_boot_bind {
 struct pt64_exec_bind {
     struct pt64_vm_boot_service service;
     struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
+    /* Exact independently enumerated old user leaves, not a root pointer.
+     * Kernel compares this complete inventory before any replacement. */
+    uint32_t previous_count;
+    struct pt64_vm_boot_page previous[PT64_BOOT_BIND_PAGES];
 };
 struct pt64_fork_bind {
     int child_slot;

@@ -165,3 +165,40 @@ the separate close-only checkpoint remains a descriptor test. This is
 a candidate for the native QEMU test, not yet evidence of actual file
 transfer, complete rc execution, console I/O or login. Full VM fault
 delivery and other normal grant operations still need qualification.
+
+### Repeated native exec and retirement
+
+The early UP native path uses two alternating kernel-owned root slots for
+each ordinary process. The VM stages a complete replacement and enumerates
+all predecessor pages, including private anonymous allocations. At
+commit, the kernel compares that inventory to its independently walked
+live root; any mismatch or other pre-publication failure leaves the old
+root authoritative. The existing VFS/PM provenance and permission checks
+are unchanged. No caller-supplied root address or new memory-access
+operation is accepted.
+
+Only successful final PM SYS_EXEC, with the exact inhibited process,
+new root and register frame, retires the old kernel reservation and
+clears its owned-frame bits. The shared public page is excluded. The VM
+keeps the old construction metadata until its existing exact current-root
+and page-readiness checks prove finalization, then reaps on subsequent VM
+traffic or exit. Pinned image pages and ordinary anonymous allocations
+have separate release owners. Both inventories are validated before
+release; a missing proof leaves the predecessor quarantined. No more
+than one predecessor can remain per process.
+
+PM stages name and frame metadata without changing effective/saved IDs,
+taint state or the old frame before publication. A normal failed VFS exec
+returns with the original metadata; a failed/ambiguous VM abort is
+fail-closed rather than resuming an uncertain image. After irreversible
+publication an invariant failure is fatal, not an unsafe rollback.
+Set-ID and other unsupported exec modes remain rejected.
+
+The new host fixtures exercise real retirement/reap code with inert
+owned roots, invalid inventories, failed/duplicate finalization, both
+slot directions, private anonymous versus pinned owners, and PM metadata
+abort/success. An opt-in `AMD64_RUNCOM_PHASE=reexec` extends the existing
+getty qualification: the isolated console receives only a fixed test
+username, and the kernel must observe the real login ELF enter CPL3 on
+the same process endpoint with a different validated root. No password
+is supplied; this is not authentication or a release/install test.

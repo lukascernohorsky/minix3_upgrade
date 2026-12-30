@@ -6,14 +6,17 @@ umask 077
 unset MAKEFLAGS MAKEOBJDIR MAKEOBJDIRPREFIX MACHINE MACHINE_ARCH TOOLDIR USETOOLS BUILDID MINIX_IPC_PAYLOAD MINIX_EXPECTED_IPC_PAYLOAD
 [ "$#" = 2 ] || exit 2
 case "$2" in 56|120) ;; *) exit 2;; esac
-unset AMD64_TRANSFER_GETTY_CHECK
+unset AMD64_TRANSFER_GETTY_CHECK AMD64_TRANSFER_LOGIN_REEXEC_CHECK
 case "${AMD64_RUNCOM_PHASE:-files}" in
     files) ;;
-    completion|getty)
+    completion|getty|reexec)
         export AMD64_TRANSFER_RUNCOM_EXIT_CHECK=yes
         export AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK=yes
-        if [ "${AMD64_RUNCOM_PHASE}" = getty ]; then
+        if [ "$AMD64_RUNCOM_PHASE" = getty ] || [ "$AMD64_RUNCOM_PHASE" = reexec ]; then
             export AMD64_TRANSFER_GETTY_CHECK=yes
+        fi
+        if [ "$AMD64_RUNCOM_PHASE" = reexec ]; then
+            export AMD64_TRANSFER_LOGIN_REEXEC_CHECK=yes
         fi;;
     *) echo "Invalid AMD64 runcom phase" >&2; exit 2;;
 esac
@@ -72,6 +75,9 @@ sh releasetools/test_amd64_rs_sched_handoff.sh
 sh releasetools/test_amd64_rs_anon.sh
 sh releasetools/test_amd64_mfs_grant_direction.sh
 sh releasetools/test_amd64_init_anon.sh
+sh releasetools/test_amd64_exec_retirement.sh
+sh releasetools/test_amd64_exec_vm_reap.sh
+sh releasetools/test_amd64_login_reexec_probe.sh
 sh releasetools/test_amd64_getty_gate.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_pm_runctl.c -o "$work/pm-runctl-test"
@@ -110,6 +116,7 @@ export AMD64_TRANSFER_INIT_POSTROOT_CHECK=yes AMD64_TRANSFER_INIT_FORK_CHECK=yes
 export AMD64_TRANSFER_INIT_EXEC_COMMIT_CHECK=yes AMD64_TRANSFER_INIT_RUNCOM_CHECK=yes
 export AMD64_TRANSFER_SHELL_ELF="$init/install/sh.elf"
 export AMD64_TRANSFER_GETTY_ELF="$init/install/getty.elf"
+export AMD64_TRANSFER_LOGIN_ELF="$init/install/login.elf"
 unset AMD64_TRANSFER_BUILD_ONLY AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK
 sh releasetools/amd64_transfer/test.sh "$sdk" "$vm/vm-boot.elf" "$vm/rs.elf" "$vm/pm.elf" \
     "$vm/vfs.elf" "$vm/ds.elf" "$vm/sched.elf" "$vm/mib.elf" "$vm/pfs.elf" "$vm/mfs.elf" \

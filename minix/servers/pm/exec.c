@@ -44,6 +44,59 @@ static struct pm_native_exec_queue native_exit_queue;
 static message native_exec_waiting[NR_PROCS];
 static endpoint_t native_exec_active=NONE;
 
+/* Native static user exec has a separate unpublished VM image. Unlike
+ * the legacy destructive exec path, neither the process credentials
+ * nor the name/frame metadata need to change until VFS confirms commit.
+ * Only the serialized, exact ordinary VFS transaction may stage this. */
+static struct {
+    endpoint_t endpoint;
+    vir_bytes frame_addr,frame_len;
+    char name[PROC_NAME_LEN];
+    int valid;
+} native_exec_meta;
+
+static int native_exec_stage_metadata(struct mproc *rmp,const struct exec_info *args)
+{
+    if (!rmp || native_exec_active!=rmp->mp_endpoint ||
+        args->proc_e!=rmp->mp_endpoint || native_exec_meta.valid ||
+        (rmp->mp_flags&(IN_USE|VFS_CALL|PRIV_PROC|PARTIAL_EXEC|EXITING))!=(IN_USE|VFS_CALL) ||
+        args->allow_setuid || !args->frame_len ||
+        args->frame_len>MINIX_NATIVE_EXEC_STACK_MAX || args->stack_high<args->frame_len)
+        return EINVAL;
+    native_exec_meta.endpoint=rmp->mp_endpoint;
+    native_exec_meta.frame_addr=args->stack_high-args->frame_len;
+    native_exec_meta.frame_len=args->frame_len;
+    memcpy(native_exec_meta.name,args->progname,sizeof(native_exec_meta.name));
+    native_exec_meta.name[PROC_NAME_LEN-1]='\0';
+    native_exec_meta.valid=1;
+    return OK;
+}
+
+/* Called exclusively for the normal VFS exec reply. The native VFS path
+ * sends failure only before publication (after a successful abort if
+ * staged); a failed abort is fatal rather than resuming ambiguous state. */
+void pm_native_exec_result(struct mproc *rmp,int result)
+{
+    if (native_exec_active!=rmp->mp_endpoint) return;
+    if (native_exec_meta.valid && native_exec_meta.endpoint!=rmp->mp_endpoint)
+        panic("native exec metadata identity");
+    if (result==OK) {
+        if (!native_exec_meta.valid)
+            panic("native exec success without staged metadata");
+        /* This path refuses set-ID executables; preserve effective IDs.
+         * Save them only on successful exec, as in ordinary PM exec. */
+        rmp->mp_svuid=rmp->mp_effuid;
+        rmp->mp_svgid=rmp->mp_effgid;
+        rmp->mp_flags&=~TAINTED;
+        if (rmp->mp_effuid!=rmp->mp_realuid || rmp->mp_effgid!=rmp->mp_realgid)
+            rmp->mp_flags|=TAINTED;
+        memcpy(rmp->mp_name,native_exec_meta.name,sizeof(rmp->mp_name));
+        rmp->mp_frame_addr=native_exec_meta.frame_addr;
+        rmp->mp_frame_len=native_exec_meta.frame_len;
+    }
+    memset(&native_exec_meta,0,sizeof(native_exec_meta));
+}
+
 static int native_exec_submit(struct mproc *rmp, message *m)
 {
     if (native_exec_active==NONE) {
@@ -101,6 +154,7 @@ static void native_exit_drain(void)
 void pm_native_exec_complete(struct mproc *rmp)
 {
     if (native_exec_active!=rmp->mp_endpoint) return;
+    if (native_exec_meta.valid) panic("native exec metadata not finalized");
     native_exec_active=NONE;
     /* Finalize completed exits before starting another native exec.
      * The kernel's existing transaction and ownership guards remain
@@ -179,6 +233,15 @@ int do_newexec(void)
 	r= sys_datacopy(who_e, ptr, SELF, (vir_bytes)&args, sizeof(args));
 	if (r != OK)
 		panic("do_newexec: sys_datacopy failed: %d", r);
+
+#if defined(__x86_64__) && defined(__LP64__)
+	if (who_e==VFS_PROC_NR && proc_n>=NR_BOOT_MODULES) {
+		if (native_exec_active!=rmp->mp_endpoint) return EPERM;
+		r=native_exec_stage_metadata(rmp,&args);
+		mp->mp_reply.m_pm_lexec_exec_new.suid=0;
+		return r;
+	}
+#endif
 
 	allow_setuid = 0;	/* Do not allow setuid execution */
 	rmp->mp_flags &= ~TAINTED;	/* By default not tainted */

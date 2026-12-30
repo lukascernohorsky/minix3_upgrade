@@ -123,6 +123,12 @@ int main(void)
   	if ((r=sef_receive_status(ANY, &msg, &rcv_sts)) != OK)
 		panic("sef_receive_status() error: %d", r);
 
+#if defined(__x86_64__) && defined(__LP64__)
+	/* A subsequent VM event is a safe time to reap finalized exec
+	 * predecessors; the exact active-root check confirms completion. */
+	pt_reap_native_exec();
+#endif
+
 	if (is_ipc_notify(rcv_sts)) {
 		/* Unexpected ipc_notify(). */
 		printf("VM: ignoring ipc_notify() from %d\n", msg.m_source);

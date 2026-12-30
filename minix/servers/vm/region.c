@@ -591,7 +591,10 @@ void map_exec_regions_reparent(struct vmproc *vmp)
     struct vir_region *vr;
     region_start_iter_least(&vmp->vm_regions_avl,&it);
     while ((vr=region_get_iter(&it))) {
-        assert(vr->def_memtype==&boot_pinned_type);
+        /* Only the preflighted pinned and private anonymous regions can
+         * move with an exec image. No mappings or references change. */
+        assert(vr->def_memtype==&boot_pinned_type ||
+            vr->def_memtype==&mem_type_anon);
         vr->parent=vmp;
         region_incr_iter(&it);
     }
@@ -601,12 +604,13 @@ void map_exec_regions_reparent(struct vmproc *vmp)
  * anonymous mappings exist only in the live kernel root and VM regions.
  * Merge these inventories in VA order. The kernel independently compares
  * every copied VA and protection to its live snapshot before publication. */
-int map_exec_fork_inventory(struct vmproc *vmp, struct vm_pt64_user_page *pages,
-    size_t *count, size_t capacity)
+static int map_native_region_inventory(struct vmproc *vmp,
+    struct vm_pt64_user_page *pages, size_t *count, size_t capacity,
+    int check_active, int allow_anon)
 {
     static struct vm_pt64_user_page merged[PT64_BOOT_BIND_PAGES];
-    if (!vmp || !vm_native_user_anon_owner(vmp) || !pages || !count ||
-        !*count || *count>capacity || capacity>PT64_BOOT_BIND_PAGES)
+    if (!vmp || !pages || !count || !*count || *count>capacity ||
+        capacity>PT64_BOOT_BIND_PAGES || vmp->vm_pt.state!=PT64_VM_SEALED)
         return EINVAL;
     size_t pinned=0, used=0;
     region_iter it;
@@ -617,7 +621,7 @@ int map_exec_fork_inventory(struct vmproc *vmp, struct vm_pt64_user_page *pages,
         if (vr->parent!=vmp || !vr->length || vr->length%VM_PAGE_SIZE ||
             vr->length/VM_PAGE_SIZE>capacity-used) return EFAULT;
         if (anon) {
-            if (vr->flags!=(VR_ANON|VR_WRITABLE) ||
+            if (!allow_anon || vr->flags!=(VR_ANON|VR_WRITABLE) ||
                 vr->vaddr<MINIX_AMD64_USER_ANON_BASE ||
                 vr->vaddr>=MINIX_AMD64_USER_ANON_END ||
                 vr->length>MINIX_AMD64_USER_ANON_END-vr->vaddr) return EFAULT;
@@ -637,9 +641,11 @@ int map_exec_fork_inventory(struct vmproc *vmp, struct vm_pt64_user_page *pages,
                     vr->flags!=boot_region_flags(pages[pinned].prot)) return EFAULT;
                 prot=pages[pinned++].prot;
             }
-            if (pt_checkrange(&vmp->vm_pt,va,VM_PAGE_SIZE,0)!=OK ||
+            for (size_t j=0;j<used;++j)
+                if (merged[j].phys==pr->ph->phys) return EFAULT;
+            if (check_active && (pt_checkrange(&vmp->vm_pt,va,VM_PAGE_SIZE,0)!=OK ||
                 pt_checkrange(&vmp->vm_pt,va,VM_PAGE_SIZE,1)!=
-                    ((prot&VM_PT64_WRITE) ? OK : EACCES)) return EFAULT;
+                    ((prot&VM_PT64_WRITE) ? OK : EACCES))) return EFAULT;
             merged[used++]=(struct vm_pt64_user_page){va,pr->ph->phys,prot};
         }
         region_incr_iter(&it);
@@ -648,6 +654,21 @@ int map_exec_fork_inventory(struct vmproc *vmp, struct vm_pt64_user_page *pages,
     memcpy(pages,merged,used*sizeof(*pages));
     *count=used;
     return OK;
+}
+
+int map_exec_fork_inventory(struct vmproc *vmp, struct vm_pt64_user_page *pages,
+    size_t *count, size_t capacity)
+{
+    if (!vm_native_user_anon_owner(vmp)) return EINVAL;
+    return map_native_region_inventory(vmp,pages,count,capacity,1,1);
+}
+
+/* Internal metadata preflight for an image already detached by the
+ * kernel. The caller separately proves retirement before freeing. */
+int map_retired_exec_inventory(struct vmproc *vmp,
+    struct vm_pt64_user_page *pages,size_t *count,size_t capacity,int allow_anon)
+{
+    return map_native_region_inventory(vmp,pages,count,capacity,0,allow_anon);
 }
 
 int map_boot_regions_check(struct vmproc *vmp,

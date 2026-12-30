@@ -1,0 +1,126 @@
+#!/bin/sh
+# Execute the actual VM retirement coordination against inert owned records.
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+cat > "$tmp/test.c" <<'C'
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#define NR_BOOT_MODULES 2
+#define NR_PROCS 4
+#define PT64_BOOT_BIND_PAGES 8
+#define VM_PT64_OK 0
+#define PT64_VM_SEALED 3
+#define PT64_VM_INACTIVE 2
+#define VMF_INUSE 1
+#define VMF_EXITING 2
+#define OK 0
+#define EFAULT (-14)
+#define EBUSY (-16)
+#define NONE (-1)
+#define __arraycount(a) (sizeof(a)/sizeof((a)[0]))
+typedef int endpoint_t;
+typedef uintptr_t vir_bytes;
+typedef uint64_t phys_bytes;
+struct vm_pt64_page {int x;};
+struct vm_pt64_user_page {uint64_t va,phys;unsigned prot;};
+struct pt64_vm_boot_page {uint64_t va,phys;unsigned prot;};
+struct private_pt {struct {size_t count;} arena;int kernel_endpoint,fork_root;uint64_t kernel_root;};
+typedef struct {int state;struct private_pt *slot;int pt_tree;} pt_t;
+struct vmproc {
+    int vm_slot,vm_endpoint,vm_flags;
+    void *vm_boot;
+    unsigned vm_total;
+    uintptr_t vm_boot_heap_floor;
+    pt_t vm_pt;
+};
+static struct vmproc vmproc[NR_PROCS];
+static struct retired_exec_slot {struct vmproc image;int valid;} retired_execs[NR_PROCS];
+static struct private_pt oldslot,newslot;
+static struct vm_pt64_page boot_region_seen[8];
+static int check_ok=1,bind_ok=1,snapshot_ok=1,inventory_ok=1,dma_owner;
+static int release_pinned,release_anon,release_tree;
+#define panic(...) assert(0)
+static struct private_pt *private_slot(pt_t *pt) {return pt->slot;}
+static int vm_dma_has_owner(int ep) {(void)ep;return dma_owner;}
+static int pt_bind(pt_t *pt,struct vmproc *p) {assert(pt==&p->vm_pt);return bind_ok?OK:EFAULT;}
+static int pt_checkrange(pt_t *pt,vir_bytes va,size_t n,int wr)
+{assert(pt==&vmproc[2].vm_pt&&va==0x500000&&n==1&&wr==0);return check_ok?OK:EFAULT;}
+static int vm_pt64_snapshot_user(int *tree,struct vm_pt64_page *seen,
+    size_t sc,size_t arena,struct vm_pt64_user_page *pages,size_t cap,size_t *count)
+{
+    assert(tree&&seen&&sc&&arena&&cap);
+    if(!snapshot_ok)return EFAULT;
+    pages[0]=(struct vm_pt64_user_page){0x400000,0x10000,4};
+    *count=1;return OK;
+}
+static int map_retired_exec_inventory(struct vmproc *p,
+    struct vm_pt64_user_page *pages,size_t *count,size_t cap,int allow_anon)
+{
+    assert(p&&pages[0].va==0x400000&&*count==1&&cap&&allow_anon==!p->vm_pt.slot->fork_root);
+    if(!inventory_ok)return EFAULT;
+    if(allow_anon)*count=2;
+    return OK;
+}
+static void map_boot_regions_clear(struct vmproc *p)
+{assert(p->vm_pt.state==PT64_VM_INACTIVE&&p->vm_pt.slot->fork_root);p->vm_total=0;release_pinned++;}
+static int map_free_proc(struct vmproc *p)
+{assert(p->vm_pt.state==PT64_VM_INACTIVE&&!p->vm_pt.slot->fork_root);p->vm_total=0;release_anon++;return OK;}
+static void pt_discard_boot_clone(pt_t *pt,struct pt64_vm_boot_page *pages,size_t count)
+{assert(pt->state==PT64_VM_INACTIVE&&pages[0].phys==0x10000&&count==1);pt->state=0;release_tree++;}
+C
+extract() {
+    awk -v fn="$1" -v ret="$2" '$0 ~ "^"fn"\\(" {p=1;print ret} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
+}
+extract pt_release_image_preflight 'static int'
+extract pt_release_image 'static void'
+extract pt_reap_native_exec 'void'
+extract pt_release_user_root 'int'
+cat >> "$tmp/test.c" <<'C'
+static void reset(int fork)
+{
+    memset(vmproc,0,sizeof(vmproc));memset(retired_execs,0,sizeof(retired_execs));
+    oldslot=(struct private_pt){.arena={8},.kernel_endpoint=42,.fork_root=fork,.kernel_root=0x200000};
+    newslot=(struct private_pt){.arena={8},.kernel_endpoint=42,.kernel_root=0x300000};
+    vmproc[2]=(struct vmproc){.vm_slot=2,.vm_endpoint=42,.vm_flags=VMF_INUSE,
+        .vm_total=8192,.vm_boot_heap_floor=0x500000,.vm_pt={PT64_VM_SEALED,&newslot,0}};
+    retired_execs[2]=(struct retired_exec_slot){.image={.vm_slot=2,.vm_endpoint=42,
+        .vm_flags=VMF_INUSE,.vm_total=fork?4096:8192,.vm_pt={PT64_VM_SEALED,&oldslot,0}},.valid=1};
+    check_ok=bind_ok=snapshot_ok=inventory_ok=1;dma_owner=0;
+    release_pinned=release_anon=release_tree=0;
+}
+int main(void)
+{
+    for(int fork=0;fork<2;++fork) {
+        reset(fork);
+        check_ok=0;pt_reap_native_exec();
+        assert(retired_execs[2].valid&&!release_tree);
+        check_ok=1;bind_ok=0;pt_reap_native_exec();
+        assert(retired_execs[2].valid&&!release_tree);
+        bind_ok=1;inventory_ok=0;pt_reap_native_exec();
+        assert(retired_execs[2].valid&&!release_tree);
+        inventory_ok=1;dma_owner=1;pt_reap_native_exec();
+        assert(retired_execs[2].valid&&!release_tree);
+        dma_owner=0;vmproc[2].vm_endpoint++;
+        pt_reap_native_exec();assert(retired_execs[2].valid&&!release_tree);
+        vmproc[2].vm_endpoint--;
+        pt_reap_native_exec();
+        assert(!retired_execs[2].valid&&release_tree==1&&release_pinned==fork&&release_anon==!fork);
+        assert(oldslot.kernel_root==0&&newslot.kernel_root==0x300000&&vmproc[2].vm_total==8192);
+        pt_reap_native_exec();assert(release_tree==1);
+        puts("PASS: confirmed active root reaps predecessor exactly once, pinned and anonymous owners separate");
+    }
+    reset(0);vmproc[2].vm_flags|=VMF_EXITING;
+    inventory_ok=0;assert(pt_release_user_root(&vmproc[2])==EFAULT&&!release_tree);
+    inventory_ok=1;
+    assert(pt_release_user_root(&vmproc[2])==OK&&release_tree==2&&release_anon==2&&!retired_execs[2].valid);
+    puts("PASS: exit with predecessor validates both records before releasing either");
+    return 0;
+}
+C
+${CC:-cc} -std=c17 -Wall -Wextra -Werror ${EXEC_RETIRE_TEST_CFLAGS:-} "$tmp/test.c" -o "$tmp/test"
+"$tmp/test"

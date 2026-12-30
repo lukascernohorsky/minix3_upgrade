@@ -1449,6 +1449,9 @@ sh releasetools/test_amd64_rs_sched_handoff.sh
 sh releasetools/test_amd64_rs_anon.sh
 sh releasetools/test_amd64_mfs_grant_direction.sh
 sh releasetools/test_amd64_init_anon.sh
+sh releasetools/test_amd64_exec_retirement.sh
+sh releasetools/test_amd64_exec_vm_reap.sh
+sh releasetools/test_amd64_login_reexec_probe.sh
 sh releasetools/test_amd64_getty_gate.sh
 "${CC:-cc}" -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_pm_runctl.c -o "$work/pm-runctl-test"

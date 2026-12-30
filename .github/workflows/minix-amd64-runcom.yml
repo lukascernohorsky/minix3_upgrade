@@ -42,7 +42,9 @@ jobs:
           cc -std=c17 -Wall -Wextra -Werror releasetools/test_amd64_runcom_wait.c -o "$RUNNER_TEMP/runcom-wait"
           "$RUNNER_TEMP/runcom-wait"
           sh releasetools/test_amd64_serial_diagnostics.sh
+          sh releasetools/test_amd64_login_reexec_probe.sh --socket
           case "$GITHUB_REF_NAME" in
+            tests/amd64-runcom-completion-vm-boot-supervisor-20261230) export AMD64_RUNCOM_PHASE=reexec;;
             tests/amd64-runcom-completion-*) export AMD64_RUNCOM_PHASE=completion;;
             *) export AMD64_RUNCOM_PHASE=files;;
           esac

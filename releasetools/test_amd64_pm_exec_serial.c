@@ -5,10 +5,21 @@
 #include <minix/boot_proc_count.h>
 #include <minix/endpoint.h>
 #include <string.h>
+#include <libexec.h>
+#include <minix/syslib.h>
 #define CHECK(e) do { if (!(e)) return __LINE__; } while (0)
 struct mproc mproc[NR_PROCS];
 struct mproc *mp;
 message m_in;
+int who_e;
+static struct exec_info newexec;
+int sys_vircopy(endpoint_t src,vir_bytes s,endpoint_t dst,vir_bytes t,phys_bytes n,int flags)
+{
+    if(src!=VFS_PROC_NR || dst!=SELF || s!=(vir_bytes)&newexec ||
+        n!=sizeof(newexec) || flags) __builtin_trap();
+    memcpy((void *)t,&newexec,sizeof(newexec));
+    return OK;
+}
 static message sent[4];
 static unsigned count, exit_count;
 static endpoint_t exited[4];
@@ -35,6 +46,16 @@ void tell_vfs(struct mproc *rmp,message *m)
     sent[count++]=*m;
     rmp->mp_flags|=VFS_CALL;
 }
+static int stage(unsigned slot,int suid)
+{
+    who_e=VFS_PROC_NR;memset(&newexec,0,sizeof(newexec));
+    newexec.proc_e=mproc[slot].mp_endpoint;newexec.allow_setuid=suid;
+    newexec.frame_len=64;newexec.stack_high=0x800000;
+    strcpy(newexec.progname,"next");
+    memset(&m_in,0,sizeof(m_in));m_in.m_lexec_pm_exec_new.endpt=mproc[slot].mp_endpoint;
+    m_in.m_lexec_pm_exec_new.ptr=(vir_bytes)&newexec;
+    return do_newexec();
+}
 static int submit(unsigned slot,uintptr_t token)
 {
     mp=&mproc[slot];
@@ -57,7 +78,16 @@ int main(void)
     mproc[e].mp_flags=IN_USE|EXITING|PROC_STOPPED|ZOMBIE;
     CHECK(!pm_native_exit_defer(&mproc[d]));
     CHECK(submit(a,1000)==SUSPEND && count==1);
+    strcpy(mproc[a].mp_name,"original");mproc[a].mp_frame_addr=1234;mproc[a].mp_frame_len=32;
+    mproc[a].mp_svuid=7;mproc[a].mp_svgid=8;mproc[a].mp_effuid=12;mproc[a].mp_effgid=13;
+    mproc[a].mp_flags|=TAINTED;
+    CHECK(stage(a,1)==EINVAL);
+    CHECK(stage(a,0)==OK&&!mp->mp_reply.m_pm_lexec_exec_new.suid);
+    CHECK(stage(a,0)==EINVAL);
+    CHECK(!strcmp(mproc[a].mp_name,"original")&&mproc[a].mp_svuid==7&&mproc[a].mp_svgid==8&&
+        mproc[a].mp_frame_addr==1234&&mproc[a].mp_frame_len==32&&(mproc[a].mp_flags&TAINTED)&&!(mproc[a].mp_flags&PARTIAL_EXEC));
     CHECK(submit(b,2000)==SUSPEND && count==1);
+    CHECK(stage(b,0)==EPERM);
     CHECK(submit(c,3000)==SUSPEND && count==1);
     CHECK((mproc[a].mp_flags&VFS_CALL) && (mproc[b].mp_flags&VFS_CALL) &&
         (mproc[c].mp_flags&VFS_CALL));
@@ -68,6 +98,9 @@ int main(void)
     pm_native_exec_complete(&mproc[c]);
     CHECK(count==1 && !exit_count);
     mproc[a].mp_flags&=~VFS_CALL;
+    pm_native_exec_result(&mproc[a],EIO);
+    CHECK(!strcmp(mproc[a].mp_name,"original")&&mproc[a].mp_svuid==7&&mproc[a].mp_svgid==8&&
+        mproc[a].mp_frame_addr==1234&&mproc[a].mp_frame_len==32&&(mproc[a].mp_flags&TAINTED)&&!(mproc[a].mp_flags&PARTIAL_EXEC));
     pm_native_exec_complete(&mproc[a]);
     CHECK(exit_count==2 && exited[0]==(endpoint_t)d &&
         exited[1]==(endpoint_t)e && exit_sent_count[0]==1 &&
@@ -79,7 +112,12 @@ int main(void)
         (vir_bytes)sent[1].VFS_PM_FRAME==2032 &&
         sent[1].VFS_PM_FRAME_LEN==64 &&
         (vir_bytes)sent[1].VFS_PM_PS_STR==2096);
+    mproc[b].mp_effuid=21;mproc[b].mp_effgid=22;
+    CHECK(stage(b,0)==OK);
     mproc[b].mp_flags&=~VFS_CALL;
+    pm_native_exec_result(&mproc[b],OK);
+    CHECK(!strcmp(mproc[b].mp_name,"next")&&mproc[b].mp_frame_addr==0x800000-64&&
+       mproc[b].mp_frame_len==64&&mproc[b].mp_svuid==21&&mproc[b].mp_svgid==22&&(mproc[b].mp_flags&TAINTED));
     pm_native_exec_complete(&mproc[b]);
     CHECK(count==3 && sent[2].VFS_PM_ENDPT==(endpoint_t)c &&
         (vir_bytes)sent[2].VFS_PM_PATH==3000);
