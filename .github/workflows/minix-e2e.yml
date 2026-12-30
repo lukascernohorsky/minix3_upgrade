@@ -153,6 +153,8 @@ jobs:
           sh releasetools/test_virtio_scsi_service.sh
           VIRTIO_SCSI_UBSAN=1 sh releasetools/test_virtio_scsi_service.sh
           sh releasetools/test_virtio_input_core.sh
+          sh releasetools/test_virtio_input_service.sh
+          VIRTIO_INPUT_UBSAN=1 sh releasetools/test_virtio_input_service.sh
           sh releasetools/test_virtio_gpu_core.sh
           sh releasetools/test_virtio_balloon_core.sh
           sh releasetools/test_virtio_fs_core.sh

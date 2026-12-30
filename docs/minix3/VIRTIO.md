@@ -852,3 +852,55 @@ high-priority forget, open/release, read and directory cookies,
 malformed data/completion, timeout, reset and remount. The source
 compiles under actual MINIX headers for i386 UP/SMP and AMD64 56/120.
 These are not actual guest/device/daemon tests.
+
+### VirtIO input service (guest qualification pending)
+
+The opt-in `virtio_input` user driver attaches modern VirtIO PCI input
+(device 18) using common split queues: receive events and status
+output. `instance=N` selects a PCI instance, with one service per
+device. It reads capability bitmaps and absolute axis ranges, posts
+up to 32 real receive DMA descriptors, and translates advertised
+Linux input codes to MINIX inputdriver USB HID events. The existing
+input server retains ownership of device IDs, keyboard/TTY routing,
+and input character devices. Keyboard keys (including modifiers and
+repeat), mouse buttons, signed relative X/Y and wheel, and absolute
+X/Y projected to 0..65535 are supported. Advertised keyboard LEDs
+use status completions. Invalid lengths or status timeout cause a
+reset before DMA buffers are freed; pressed keys/buttons are released
+on SYN_DROPPED or shutdown. Unrecognized/unadvertised codes, invalid
+axis values and unsupported multitouch/consumer devices are not
+forwarded. A bounded periodic queue poll backs up INTx.
+
+For guest qualification attach distinct QEMU devices, in instance
+order, for example:
+
+```sh
+-device virtio-keyboard-pci,disable-legacy=on
+-device virtio-mouse-pci,disable-legacy=on
+-device virtio-tablet-pci,disable-legacy=on
+```
+
+With a built MINIX guest, start separate services (the instance
+number is the PCI enumeration order, which must be checked):
+```sh
+minix-service up /service/virtio_input -label viokbd -args instance=0
+minix-service up /service/virtio_input -label viomouse -args instance=1
+minix-service up /service/virtio_input -label viotablet -args instance=2
+```
+Verify actual key press/release and modifier behavior via TTY,
+relative and absolute HID records on the configured input mouse
+device, LED changes and a service stop/start. The existing PS/2
+driver is retained. The guest procedure is **not run**, and full
+native service linking/real input server and physical DMA are
+unqualified.
+
+```sh
+sh releasetools/test_virtio_input_core.sh
+sh releasetools/test_virtio_input_service.sh
+VIRTIO_INPUT_UBSAN=1 sh releasetools/test_virtio_input_service.sh
+```
+The strict host fixture runs actual callbacks with keyboard, mouse,
+and tablet capabilities, fragmented availability of receive slots,
+repeat, drop recovery, negative relative deltas, absolute endpoints,
+LED status, malformed completion and timeout/reset. Actual source
+objects build for i386 UP/SMP and AMD64 56/120.

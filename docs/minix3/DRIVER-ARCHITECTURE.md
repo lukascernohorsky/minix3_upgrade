@@ -160,3 +160,12 @@ read-only VFS adapter bounds node and handle state and separates host
 lookup counts from native references. It accepts neither host
 credentials nor mutation operations and does not implement DAX.
 Guest and external daemon interoperability are unqualified.
+
+### VirtIO input attachment
+
+The optional driver owns modern VirtIO event/status queues and DMA
+slots, maps host codes to the existing USB HID inputdriver interface,
+and delegates device ownership and TTY routing to the input server.
+Capability checks, bounded interrupt processing and release of held
+keys/buttons on lost events or reset keep device state separate from
+the input server. Host fixture evidence is not guest qualification.

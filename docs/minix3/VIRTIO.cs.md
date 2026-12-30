@@ -696,3 +696,32 @@ Hostitelský test skutečného kódu ověřuje protokol FUSE, lookup
 a forget, otevření a ukončení, čtení, adresáře, chyby a reset.
 Kompilace i386 UP/SMP i AMD64 56/120 prošla; nejde o důkaz
 skutečného provozu VFS, virtiofsd nebo DMA v guestu.
+
+### VirtIO Input (guest kvalifikace čeká)
+
+Volitelná uživatelská služba `virtio_input` používá moderní VirtIO PCI
+(typ 18), frontu skutečných přijímaných událostí a stavovou frontu.
+`instance=N` vybírá PCI instanci; každé zařízení má vlastní službu.
+Z bitmap schopností a rozsahů os vznikají skutečné HID události pro
+existující MINIX input server: klávesy, modifikátory a opakování,
+tlačítka myši, relativní X/Y a kolečko, absolutní X/Y v rozsahu
+0..65535. Podporované LED používají stavovou frontu. Vadné dokončení
+nebo timeout vede k resetu před uvolněním DMA. Při SYN_DROPPED či
+ukončení se uvolní evidované stisknuté klávesy a tlačítka. Neznámé
+události, neplatné rozsahy, multitouch a nepodporované typy se
+nepředávají; IRQ doplňuje omezené periodické čtení fronty.
+
+Konfigurace QEMU (`virtio-keyboard-pci`, `virtio-mouse-pci`,
+`virtio-tablet-pci`) a spuštění jednotlivých instancí jsou v
+[VIRTIO.md](VIRTIO.md#virtio-input-service-guest-qualification-pending).
+PS/2 driver zůstává zachován. Guest, nativní link i skutečná
+komunikace s input serverem zatím neověřeny.
+
+```sh
+sh releasetools/test_virtio_input_core.sh
+sh releasetools/test_virtio_input_service.sh
+VIRTIO_INPUT_UBSAN=1 sh releasetools/test_virtio_input_service.sh
+```
+Hostitelský test skutečného kódu pokrývá klávesnici, myš, tablet,
+opakování, ztracené události, LED, chyby a reset; kompilace
+i386 UP/SMP a AMD64 56/120 prošla.

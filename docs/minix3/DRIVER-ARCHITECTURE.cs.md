@@ -155,3 +155,12 @@ požadavkovou a prioritní frontu pro životní cyklus uzlů. VFS adaptér
 pouze pro čtení omezuje evidenci uzlů a handle, odděluje počty lookup
 od lokálních referencí; nepřebírá oprávnění hostitele a nepodporuje
 měnící operace ani DAX. Provoz s guestem a daemonem čeká na ověření.
+
+### Připojení VirtIO Input
+
+Volitelný driver vlastní moderní VirtIO fronty událostí a stavů,
+DMA buffery a překlad hostitelských kódů na existující USB HID
+rozhraní inputdriver. Vlastnictví zařízení a směrování do TTY
+náleží input serveru; kontrolované schopnosti, omezené zpracování
+a uvolnění stisknutých kláves oddělují stav zařízení od systému.
+Hostitelský test nenahrazuje guest kvalifikaci.
