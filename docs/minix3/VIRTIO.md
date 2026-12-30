@@ -1041,32 +1041,39 @@ on that branch do not launch the build job. Guest qualification is
 pending until CI reports actual results; the console, FS, input, GPU,
 and sound still require their separate real backend tests.
 
-Remaining devices are not declared functional:
+### Common VM physical ownership prerequisite (implemented; disabled)
 
-* **Balloon:** the existing VM-private DMA lease registry deliberately
-  lacks an authenticated acquisition/reclamation protocol. Driver
-  `alloc_contig()` allocations are released on process exit, so using
-  them as balloon pages without an independent lifetime proof is
-  unsafe. See `minix/servers/vm/DMA-LEASE.md`. VM must retain ownership,
-  bind the balloon identity and generation to PCI/RS, reserve pages
-  without mappings in normal processes, and return them only following
-  verified deflation/quiescence. Crash and restart must not silently
-  recycle inflated pages.
-* **VirtIO Memory:** VM's allocator has no authenticated device
-  hotplug range registration and offline-page migration/lifetime
-  mechanism. A device-provided region must not be inserted into the
-  free bitmap or removed while referenced. Implement ownership of
-  reserved hotplug ranges, exclusion from allocations before unplug,
-  migration or rejection of pinned pages, and rollback around device
-  acknowledgment before binding the actual control path.
-* **Persistent Memory:** ordinary PCI permissions grant the reserved
-  BARs; a PMEM GPA from configuration is not such an authorization.
-  VM's `do_map_phys` uses `sys_privquery_mem` to check the exact range.
-  Do not bypass this by arbitrary PCI map requests, privileged memory
-  service or additional blanket grants. A trusted platform/PCI
-  registration of the separately reserved persistent region is
-  needed before mapping, data transfer, flush and persistence
-  verification. This device must not be presented as a regular disk.
+The VM-private allocator-integrated registry in
+[`PHYS-OWNERSHIP.md`](../../minix/servers/vm/PHYS-OWNERSHIP.md)
+now provides bound service/BDF/incarnation identities, positively
+authorized external aperture records, one-shot operation permits and
+quarantine on ambiguous outcomes. It modifies the real free bitmap and
+blocks overlapping ordinary physical mappings and generic frees.
+There is no public VM IPC call or additional mapping privilege.
 
-All three remain blocked rather than replacing real operation with
-further metadata helpers or weakening memory ownership checks.
+* **Balloon:** reserve ordinary free RAM in VM, fence and scrub before
+  PFN submission, keep it exclusively held until verified deflation,
+  scrub before returning to the allocator.
+* **Memory:** admit a trusted, previously reserved block only after
+  verified PLUG and scrub; withdraw all free pages before UNPLUG,
+  refuse allocated or pinned pages, require range fencing, roll back on
+  definite NACK. If the owner disappears, freeze all its online ranges
+  so even later frees cannot make those frames allocatable.
+* **Persistent Memory:** separately authorized permanent reservation,
+  bounded VM-internal physical copy, dirty/flush lifecycle with
+  independent CPU cache writeback proof. PMEM is never ordinary RAM
+  and is not scrubbed on registration, write or flush.
+
+```sh
+sh releasetools/test_vm_phys_owner.sh
+```
+
+This links actual VM allocator/registry/mapping/ACL sources and compiles
+i386 UP/SMP plus AMD64 IPC 56/120; the host fixture and UBSan check
+ownership transitions, failures, aliases and subsequent allocations.
+The actual hardware paths remain disabled. The missing trusted PCI/RS
+reservation broker, positive platform aperture source, DMA/CPU fence
+and crash/recovery qualification must be implemented before wiring
+device IPC or claiming guest operation. The present allocator retains
+its 4-GiB physical limit on both architectures, and hot removal does not
+migrate live pages. No new driver functionality is claimed.

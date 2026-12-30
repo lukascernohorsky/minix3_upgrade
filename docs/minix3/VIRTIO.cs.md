@@ -813,22 +813,42 @@ nespouštějí build. Dokud CI nedoloží výsledek, jde o neověřené
 guest testy. Console, FS, Input, GPU a Sound potřebují samostatné
 testy reálných backendů.
 
-**Balloon**: VM-private DMA lease je pouze interní evidence bez
-autorizovaného přidělování a vracení po potvrzené deflaci/resetu.
-Použití procesového alloc_contig by při pádu mohlo vrátit stránky
-předčasně. Nutná integrace VM/PCI/RS a evidence vlastnictví s
-generací; při pádu nesmí být nafouknuté stránky znovu přiděleny.
+### Společná správa vlastnictví fyzických stránek ve VM (zatím nezapnutá)
 
-**Memory**: chybí bezpečná registrace hotplug rozsahu v alokátoru VM
-a vyřazení stránek před odebráním, migrace či odmítnutí připnutých
-stránek a rollback při neúspěšném potvrzení zařízení.
+Ve VM nyní existuje společná implementace přímo nad skutečnou
+bitmapou alokátoru. Popis rozhraní a bezpečnostních invariantů je v
+[`PHYS-OWNERSHIP.md`](../../minix/servers/vm/PHYS-OWNERSHIP.md).
+Identita obsahuje úplný endpoint včetně generace, systémové ACL,
+PCI BDF, typ zařízení a generaci rezervace. Oddělená důvěryhodná
+registrace vyhrazuje celý externí rozsah. Konfliktní přímá fyzická
+mapování a běžné uvolnění držených stránek se odmítají.
 
-**Persistent Memory**: oznámený fyzický rozsah není běžný rezervovaný
-PCI BAR; vm_map_phys vyžaduje autorizaci sys_privquery_mem.
-Neobcházet přístup přes libovolné PCI mapování, službu memory ani
-plošné oprávnění. Potřebná důvěryhodná registrace vyhrazeného
-perzistentního rozsahu, teprve poté přístup a reverzibilní flush
-s potvrzením perzistence. Nejde o běžný disk.
+* **Balloon:** rezervace mimo adresní prostor procesu, nezávislé
+  ověření ukončení DMA a vynulování před odesláním PFN; recyklace
+  až po potvrzené deflaci a novém vynulování.
+* **Memory:** přidání do alokátoru až po potvrzení PLUG a vynulování.
+  Před UNPLUG musí být celý blok volný a nezávisle odpojený od
+  předchozích DMA přístupů. Při prokazatelném NACK se stále
+  připojená RAM vrátí do alokátoru. Ztráta vlastníka zmrazí
+  všechny jeho online bloky včetně později uvolněných stránek.
+* **Persistent Memory:** oddělená trvalá rezervace, omezený interní
+  fyzický přenos dat, evidence změn a FLUSH. Potvrzení zařízení
+  nestačí bez nezávislého potvrzení zápisu CPU cache a pořadí
+  operací. PMEM se nikdy nepřidává do běžné RAM ani se nenuluje.
 
-Tyto tři ovladače jsou blokované, nikoli dokončené dalšími
-metadatovými pomocnými funkcemi.
+Každá operace má unikátní ID a jednorázové povolení k odeslání.
+Při nejistém výsledku není vlastnictví automaticky obnoveno.
+Nezavádí se veřejné VM IPC, žádný grant ani plošné oprávnění.
+Hostitelský test linkuje skutečný alokátor, registr, kontrolu
+mapování, AVL a ACL; kompiluje i386 UP/SMP a AMD64 IPC 56/120:
+
+```sh
+sh releasetools/test_vm_phys_owner.sh
+```
+
+Stále chybí důvěryhodný PCI/RS broker, zdroj pozitivně autorizovaných
+platformních rozsahů, skutečná DMA/CPU fence a kvalifikace obnovy
+po pádu. Bez nich se ovladače nezapínají. Současný fyzický alokátor
+je na obou architekturách omezen hranicí 4 GiB; odebrání bloků
+s živými stránkami zatím odmítá, nemigruje je. Hostitelské testy
+nejsou důkazem funkčního zařízení v guestu ani perzistence PMEM.

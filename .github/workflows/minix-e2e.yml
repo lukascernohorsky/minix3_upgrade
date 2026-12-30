@@ -197,6 +197,7 @@ jobs:
           sh releasetools/test_pci_i386_compile.sh
           sh releasetools/test_pci_dma_fence.sh
           sh releasetools/test_vm_dma_lease.sh
+          sh releasetools/test_vm_phys_owner.sh
           sh releasetools/test_at_dma_prdt.sh
           ATA_TASKFILE_UBSAN=1 sh releasetools/test_ata_taskfile.sh
           # One authoritative offline preflight is also used by local Eee QA.
