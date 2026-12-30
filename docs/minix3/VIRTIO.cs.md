@@ -54,27 +54,40 @@ Skript nevytváří TAP ani bridge a nemění síť hostitele.
 Verze bhyve určuje nabízený transport; moderní režim v bhyve zatím nebyl
 ověřen skutečným během.
 
-## Příprava zařízení VirtIO RNG (nezapnuté)
+## Služba VirtIO RNG (volitelná, guest test dosud neproveden)
 
-CPU pomocná část v `libvirtio` rezervuje jeden omezený požadavek,
-přebírá nezávisle dokončenou posloupnost bajtů a vydává pouze tyto
-bajty. Prázdné a krátké dokončení nevytvářejí umělou entropii.
-Každý logický požadavek dostává nenulové rostoucí číslo pouze v rámci
-instance; přijímá se pouze odpovídající dokončení. Neodpovídající
-logické dokončení zastaví pomocnou část bez vydání dat. Číslo není
-oprávněním ani důkazem vlastnictví/dokončení transportu.
-Zastavení pomocné části zahodí uložená data. Tato etapa nezapočítává
-entropii, není napojena na systémový random pool a neobsahuje službu,
-uzel zařízení, přístup k PCI, aktivaci front ani DMA. Budoucí transport
-musí samostatně prokázat dokončení a zastavení zařízení; stav pomocné
-části není důkaz zastavení hardwaru.
+Sestavení i386 instaluje samostatnou uživatelskou službu
+`/service/virtio_rng`, využívající existující legacy/modern PCI transport
+se split frontou a INTx (1af4:1005 a 1af4:1044). Ovladač zařazuje jeden
+zarovnaný zapisovatelný DMA buffer 256 B, ověřuje vlastnictví dokončení a
+počet skutečně předaných bajtů a předává je službě `random` grantem pouze
+pro čtení. Příjemce kontroluje identitu odesílatele podle RS/DS, délku i
+grant. Přimíchává bajty do SHA-256 poolu nula s **nulovým** přiznáním
+entropie. Nemění se požadovaný práh seedování ani stávající zdroje
+náhody jádra; samotné RNG tedy neodblokuje dosud neseedovaný systém.
+
+Ovladač záložně kontroluje frontu jednou za sekundu a omezuje nové
+požadavky na jeden za alarm. Prázdné dokončení nic nepřidává, krátké
+přidá pouze vrácené bajty. Při timeoutu, chybném dokončení či ukončení
+nejprve provede reset transportu a až poté uvolní DMA paměť. Nepotvrzený
+reset není důkaz zastavení DMA. Nemění se rozložení IPC zprávy; služba se
+při běžném bootu automaticky nespouští.
 
 ```sh
+sh releasetools/test_virtio_rng_service.sh
+VIRTIO_RNG_UBSAN=1 sh releasetools/test_virtio_rng_service.sh
 sh releasetools/test_virtio_rng_core.sh
 ```
 
-Test ověřuje běžné čtení, zastavení a produkční objekt ELF32; nejde
-o běhovou zkoušku zařízení RNG v QEMU nebo bhyve.
+Hostitelský test používá skutečný ovladač, příjemce, SHA-256 pool a
+staging s testovací frontou a granty. Produkční objekty se sestaví
+pro i386 UP/SMP i AMD64 IPC 56/120. Není to link celé služby ani
+důkaz provozu v hostovaném systému. Guest test se spustí s nově
+sestaveným HDD obrazem a odpovídajícím OVMF podle [EN postupu](VIRTIO.md#virtio-rng-service-opt-in-guest-qualification-pending)
+(profil `--virtio-rng`, resp. `--virtio-rng --virtio-modern`). Vyžaduje
+dva starty a ukončení služby, skutečné doručení do random poolu a
+čtení 32 B z `/dev/urandom` po každém startu. QEMU a bhyve zůstávají
+neověřené.
 
 ## Příprava konzole VirtIO (nezapnutá)
 

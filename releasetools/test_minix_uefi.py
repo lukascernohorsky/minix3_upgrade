@@ -95,6 +95,8 @@ parser.add_argument("--usb-root", action="store_true",
 parser.add_argument("--virtio-net", action="store_true", help="probe one restricted VirtIO NIC")
 parser.add_argument("--virtio-net-functional", action="store_true",
                     help="also test DHCPv4 and IPv6 SLAAC on a disposable isolated VirtIO snapshot")
+parser.add_argument("--virtio-rng", action="store_true",
+                    help="start, exercise and restart the optional VirtIO entropy service")
 parser.add_argument("--virtio-modern", action="store_true",
                     help="require modern-only VirtIO PCI for selected disk and/or NIC")
 parser.add_argument("--poweroff", action="store_true",
@@ -126,8 +128,11 @@ if args.virtio_net_functional and (not args.virtio_net or args.runtime_check or
         args.installed or args.ahci or args.check_home or
         args.usb_install or args.reject):
     parser.error("--virtio-net-functional requires a standalone VirtIO network snapshot")
-if args.virtio_modern and not (args.virtio or args.virtio_net):
-    parser.error("--virtio-modern requires --virtio or --virtio-net")
+if args.virtio_modern and not (args.virtio or args.virtio_net or args.virtio_rng):
+    parser.error("--virtio-modern requires --virtio, --virtio-net or --virtio-rng")
+if args.virtio_rng and (args.cdrom or args.install_to or args.reinstall or args.ahci_recovery or
+                        args.runtime_check or args.usb_root or args.nvme_root or args.storage_only):
+    parser.error("--virtio-rng requires an installed-system HDD snapshot")
 virtio_mode = "disable-legacy=on,disable-modern=off" if args.virtio_modern else "disable-modern=on"
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
 if args.ahci_recovery:
@@ -614,6 +619,14 @@ if args.virtio_net_functional:
     network_probe = (Path(__file__).parent / "qa_virtio_network.sh").read_text()
     checks.extend(runtime_probe_checks(shell_probe_command(network_probe, (nonce,)), nonce,
                   r"(?m)^MINIX_VIRTIO_NETWORK_FUNCTIONAL_OK[ \t]*$"))
+if args.virtio_rng:
+    for attempt in (1, 2):
+        checks.append((
+            "minix-service up /service/virtio_rng -label virtio_rng && sleep 3 && "
+            'test "$(dd if=/dev/urandom bs=32 count=1 2>/dev/null | wc -c)" -eq 32 && '
+            "minix-service down virtio_rng && "
+            f"echo {nonce}-rng-{attempt}",
+            nonce + f"-rng-{attempt}", None))
 if args.cpus > 1 or args.runtime_check == "vm-smp":
     checks.insert(0, (f'n=$(sysctl -n hw.ncpuonline) && echo online="$n" expected={args.cpus} && '
                       f'test "$n" = {args.cpus} && echo {nonce}-smp',
@@ -817,6 +830,9 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                        if args.virtio_net_functional else "user,id=minixnet,restrict=on"),
            "-device", f"virtio-net-pci,netdev=minixnet,{virtio_mode}"]
           if args.virtio_net else ["-nic", "none"]),
+        *(["-object", "rng-random,id=minixrng,filename=/dev/urandom",
+           "-device", f"virtio-rng-pci,rng=minixrng,{virtio_mode}"]
+          if args.virtio_rng else []),
         "-smp", str(args.cpus),
         *(["-no-shutdown"] if args.runtime_check or args.poweroff else []),
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
@@ -1092,6 +1108,15 @@ if args.ahci_recovery:
     recovery_directory.cleanup()
 if args.virtio_net_functional and status["login"]:
     status["virtio_network_functional"] = "DHCPv4, static IPv6, SLAAC and isolated gateway reachability"
+if args.virtio_rng and status["login"]:
+    whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
+    mode = "modern" if args.virtio_modern else "legacy"
+    if (whole_console.count(f"virtio_rng: ready ({mode} PCI)") < 2 or
+            len(re.findall(r"virtio_rng: delivered [1-9][0-9]* device bytes to random pool",
+                           whole_console)) < 2):
+        status.update(login=False, reason="VirtIO RNG completion/pool-delivery on both starts not observed")
+    else:
+        status["virtio_rng"] = "two starts, device completion and zero-credit pool ingress, read and stop"
 if args.virtio_modern and status["login"]:
     whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
     expected = []
@@ -1102,7 +1127,7 @@ if args.virtio_modern and status["login"]:
     if not all(re.search(marker, whole_console) for marker in expected):
         status.update(login=False, reason="Native modern VirtIO driver marker not observed")
     else:
-        status["virtio_transport"] = "modern-only PCI; requested disk/network checks passed"
+        status["virtio_transport"] = "modern-only PCI; requested device checks passed"
 (logdir / "uefi-boot-status.json").write_text(json.dumps(status, indent=2) + "\n")
 print(json.dumps(status), flush=True)
 if not status["login"]:

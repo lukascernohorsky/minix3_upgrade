@@ -7,7 +7,7 @@ The random number generator collects data from the kernel and compressed
 that data into a seed for a psuedo random number generator.
 */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include "kernel/const.h"
 #include "assert.h"
 
@@ -128,6 +128,15 @@ size_t size;
 	samples += size*8;
 
 	reseed();
+}
+
+void
+random_mixbytes(const void *buf, size_t size)
+{
+	/* Device-controlled bytes may be useful, but their min-entropy
+	 * is not established by the VirtIO protocol. Do not increment
+	 * samples, bypass the seed threshold, or change seeded status. */
+	SHA256_Update(&pool_ctx[0], buf, size);
 }
 
 static void add_sample(source, sample)

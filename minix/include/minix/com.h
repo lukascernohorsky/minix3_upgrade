@@ -32,6 +32,7 @@
  *   0x1800 - 0x18FF	Management Information Base (MIB) requests
  *   0x1900 - 0x19FF	Socket device requests and responses
  *   0x1A00 - 0x1AFF	Network device requests and responses
+ *   0x1B00 - 0x1BFF	Random service entropy ingress
  *
  * Zero and negative values are widely used for OK and error responses.
  */
@@ -1176,5 +1177,11 @@
  *===========================================================================*/
 
 #define SUSPEND 	 -998 	/* status to suspend caller, reply later */
+
+/* Random service entropy ingress. */
+/* RNG service -> random: m1_i1 = read grant, m1_i2 = byte count.
+ * Reply m_type is OK or an error. No entropy estimate is passed. */
+#define RANDOM_VIRTIO_MIX 0x1B00
+#define RANDOM_VIRTIO_MAX 256
 
 #endif /* !_MINIX_COM_H */

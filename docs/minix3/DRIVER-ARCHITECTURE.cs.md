@@ -115,3 +115,11 @@ proti zdrojové verzi.
 Koncepční reference: [návod NetBSD k bus space](https://wiki.netbsd.org/tutorials/bus_space_tutorial/)
 a [driver(9)](https://man.netbsd.org/driver.9). Popisují model ovladačů v jádře
 NetBSD; pro MINIX adaptujeme pouze rozdělení odpovědnosti.
+
+### Připojení VirtIO RNG
+
+Volitelná [služba RNG](VIRTIO.cs.md) vlastní PCI/DMA/IRQ; random service
+vlastní svůj pool. Sdílená staging část nedokazuje zastavení hardwaru.
+Ověřený grant s omezenou délkou přenáší dokončené bajty bez rozšíření
+IPC zprávy či přiznání entropie zařízení. Test objektů a guest test
+zůstávají samostatné.

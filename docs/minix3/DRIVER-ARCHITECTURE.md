@@ -115,3 +115,12 @@ so future upstream comparisons remain reproducible.
 Conceptual references: [NetBSD bus space tutorial](https://wiki.netbsd.org/tutorials/bus_space_tutorial/)
 and [driver(9)](https://man.netbsd.org/driver.9). They describe NetBSD's own
 kernel driver model; adapt only the separation of responsibilities to MINIX.
+
+### VirtIO RNG attachment
+
+The optional [RNG service](VIRTIO.md#virtio-rng-service-opt-in-guest-qualification-pending)
+owns PCI/DMA/IRQ state; the random service retains ownership of its
+entropy pool. The shared staging core does not assert transport
+quiescence. An authenticated, length-bounded grant transfers completed
+bytes without extending the IPC envelope or crediting device-supplied
+entropy. Target object and guest evidence remain separate.

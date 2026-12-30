@@ -55,27 +55,57 @@ The launcher does not create TAP devices, bridges or alter host networking.
 The supplied bhyve version determines which transport its devices expose;
 modern-only bhyve runtime compatibility has not been demonstrated.
 
-## VirtIO entropy device preparation (not enabled)
+## VirtIO RNG service (opt-in, guest qualification pending)
 
-The CPU-only staging core in `libvirtio` reserves one bounded request,
-accepts an independently completed byte sequence and consumes only
-those bytes. Empty and short completions do not fabricate entropy.
-Every logical request gets a nonzero increasing instance-local ticket;
-only its matching completion is accepted. A mismatched logical completion
-stops the helper without publishing data. These tickets do not authorize
-or prove transport ownership or completion. Stopping the staging core
-discards buffered data. There is no entropy
-credit or connection to the system random pool, and no service, device
-node, PCI access, queue activation or DMA in this stage. The future
-transport must independently prove completion and quiescence. It must
-not use this helper's state as proof that hardware is stopped.
+The i386 build installs `/service/virtio_rng`, a separate user-space
+service using the existing legacy/modern PCI split queue and INTx
+transport (device IDs 1af4:1005 and 1af4:1044). It submits one aligned
+256-byte writable DMA buffer, validates completion ownership and byte
+length, and passes only the completed bytes via a read-only grant to
+the current `random` service endpoint. The receiver checks the sender
+against the RS/DS label, validates the grant and length and mixes the
+actual bytes into SHA-256 pool zero with **zero** entropy credit.
+This deliberately cannot make an unseeded system readable on its own:
+the existing seed threshold and kernel entropy sources are unchanged.
+No changes to IPC payload layouts or default boot activation are needed.
+
+The driver polls once per second as an interrupt fallback and limits
+submissions to one per alarm. Empty completions add nothing; partial
+ones add exactly the returned bytes. A stalled request, malformed
+completion or shutdown resets the device before returning DMA memory.
+As for existing VirtIO drivers, an unconfirmed reset is a transport
+fault, not evidence that DMA memory may be reclaimed safely.
+
+Host fixture (actual service, ingress, SHA-256 pool and staging with
+deterministic queue/IPC doubles), UBSan, and actual target objects:
 
 ```sh
+sh releasetools/test_virtio_rng_service.sh
+VIRTIO_RNG_UBSAN=1 sh releasetools/test_virtio_rng_service.sh
 sh releasetools/test_virtio_rng_core.sh
 ```
 
-This checks normal staged reads, stop behavior, and the actual ELF32
-core object. It is not a QEMU/bhyve entropy-device runtime test.
+The service/receiver/random objects compile for i386 UP/SMP and both
+native AMD64 IPC profiles (56/120). This is not a native service link
+or proof of real device operation. The following **unrun** guest checks
+require a newly built i386 HDD image, QEMU and matching OVMF firmware:
+
+```sh
+work=$(mktemp -d)
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/legacy-vars.fd"
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/modern-vars.fd"
+python3 releasetools/test_minix_uefi.py --virtio-rng \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd \
+  "$work/legacy-vars.fd" "$work/legacy"
+python3 releasetools/test_minix_uefi.py --virtio-rng --virtio-modern \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd \
+  "$work/modern-vars.fd" "$work/modern"
+```
+
+The guest probe starts/stops the service twice, reads 32 bytes from
+`/dev/urandom` on each start and requires actual pool-delivery markers
+in serial output for both instances. The RNG service is not activated
+automatically; bhyve qualification is also pending.
 
 ## VirtIO console preparation (not enabled)
 
