@@ -555,3 +555,18 @@ control-flow regression checks eight pre-edit failure positions and
 consecutive independent service records using inert local functions.
 This does not make later kernel/VM updates transactional and does not
 establish native boot success.
+
+### Repeated service configuration: classify copy refusal
+
+CI #28 tested the staged-input and local-snapshot fixes together.
+Both actual guest profiles completed RS configuration and stopped
+while configuring VM with SYS_VIRCOPY returning EPERM. The staging
+fixes do not yet resolve that result. The next qualification run
+reports a fixed, bounded reason category for each existing early
+copy refusal, including missing requester context, invalid input size,
+and descriptor versus staged-field mismatch. Admission conditions,
+short-circuit order, return values and checked ranges are unchanged.
+Only the qualification build reports the category; no addresses,
+payload contents or access rights are printed. The production kernel
+does not contain these test hooks. This is diagnostic evidence, not
+a change in permission or a completed boot.

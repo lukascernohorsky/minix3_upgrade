@@ -536,3 +536,17 @@ předají tento záznam stávající cestě úpravy. Nemění se kontroly jádra
 Regrese skutečného toku `do_edit` pokrývá osm míst selhání před úpravou
 a po sobě jdoucí nezávislé záznamy služeb s neaktivními lokálními funkcemi.
 Pozdější aktualizace jádra a VM tím nejsou atomické; nejde o důkaz bootu.
+
+### Opakovaná konfigurace služeb: kategorie odmítnutí kopie
+
+CI #28 prověřilo společně přípravu vstupů a lokální kopii oprávnění.
+Oba skutečné profily hosta dokončily konfiguraci RS, ale při konfiguraci
+VM skončily na SYS_VIRCOPY s EPERM. Dosavadní opravy tento výsledek
+neodstranily. Další kvalifikační běh vypisuje pevnou kategorii důvodu
+každého původního časného odmítnutí kopie, včetně kontextu žadatele,
+rozsahu velikosti a nesouladu popisovače či připraveného pole.
+Podmínky přijetí, jejich pořadí, návratové hodnoty a kontrolované rozsahy
+se nemění. Kategorie se vypisuje pouze v kvalifikačním sestavení;
+adresy, obsah zpráv ani přístupová oprávnění se nevypisují.
+Produkční jádro neobsahuje testovací výpisy. Jde o diagnostiku, ne o
+změnu oprávnění či dokončený boot.

@@ -216,6 +216,8 @@ static struct {
     struct rs_start start;
 } boot_rs_start;
 
+static int boot_rs_edit_refused(const char *);
+
 static int
 rs_label_matches(const struct rss_label *label, vir_bytes src, size_t n)
 {
@@ -229,12 +231,20 @@ boot_rs_copy_allowed(struct proc *rs, endpoint_t source, vir_bytes src,
     endpoint_t destination, vir_bytes dst, size_t n)
 {
     struct proc *user=endpoint_lookup(source);
-    if (rs!=proc_addr(RS_PROC_NR) || rs!=get_cpulocal_var(proc_ptr) ||
-        !(priv(rs)->s_flags&ROOT_SYS_PROC) || !user || source!=boot_rs_start.owner ||
-        user->p_nr<NR_BOOT_MODULES || !amd64_boot_copy_ready(user) ||
-        !RTS_ISSET(user,RTS_RECEIVING) || user->p_getfrom_e!=rs->p_endpoint ||
-        (destination!=SELF && destination!=rs->p_endpoint) ||
-        !src || !n || n>AMD64_BOOTSTRAP_PAGE_SIZE) return EPERM;
+    if (rs!=proc_addr(RS_PROC_NR) || rs!=get_cpulocal_var(proc_ptr))
+        return boot_rs_edit_refused("copy: RS context");
+    if (!(priv(rs)->s_flags&ROOT_SYS_PROC))
+        return boot_rs_edit_refused("copy: RS identity");
+    if (!user || source!=boot_rs_start.owner)
+        return boot_rs_edit_refused("copy: requester context");
+    if (user->p_nr<NR_BOOT_MODULES || !amd64_boot_copy_ready(user))
+        return boot_rs_edit_refused("copy: requester not ready");
+    if (!RTS_ISSET(user,RTS_RECEIVING) || user->p_getfrom_e!=rs->p_endpoint)
+        return boot_rs_edit_refused("copy: requester is not awaiting reply");
+    if (destination!=SELF && destination!=rs->p_endpoint)
+        return boot_rs_edit_refused("copy: destination context");
+    if (!src || !n || n>AMD64_BOOTSTRAP_PAGE_SIZE)
+        return boot_rs_edit_refused("copy: input bounds");
     const struct rs_start *r=&boot_rs_start.start;
     int match=src==boot_rs_start.descriptor && n==sizeof(*r);
     if (boot_rs_start.captured) {
@@ -246,7 +256,8 @@ boot_rs_copy_allowed(struct proc *rs, endpoint_t source, vir_bytes src,
         for (int i=0;!match && i<r->rss_nr_control && i<RS_NR_CONTROL;i++)
             match=rs_label_matches(&r->rss_control[i],src,n);
     }
-    if (!match) return EPERM;
+    if (!match) return boot_rs_edit_refused(boot_rs_start.captured ?
+        "copy: staged field mismatch" : "copy: descriptor mismatch");
     return check_range(user,src,n,0)==OK && check_range(rs,dst,n,1)==OK ? OK : EFAULT;
 }
 /* One input object designated by the actual INIT request delivered to PM.
@@ -1371,7 +1382,8 @@ boot_rs_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
     case SYS_VIRCOPY:
-        if (m->m_lsys_krn_sys_copy.flags) return EPERM;
+        if (m->m_lsys_krn_sys_copy.flags)
+            return boot_rs_edit_refused("copy: flags");
         return boot_rs_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
             m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
             m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
