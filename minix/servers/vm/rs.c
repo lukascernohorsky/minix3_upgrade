@@ -61,7 +61,7 @@ int do_rs_set_priv(message *m)
 	}
 
 	/* A privilege change invalidates any bound device incarnation. */
-	vm_page_owner_lost(vmp->vm_endpoint);
+	vm_device_owner_lost(vmp->vm_endpoint);
 	acl_set(vmp, call_mask_p, m->VM_RS_SYS);
 
 	return OK;

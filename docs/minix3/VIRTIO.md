@@ -1103,3 +1103,9 @@ independent range-specific DMA/alias quiescence tied to the exact service
 generation and reservation, and safe crash/restart lifecycle, must be
 qualified. Clearing bus master alone cannot prove safe page reclamation.
 The existing USB2 containment experiment is not extended to Balloon.
+
+The shared VM revocation path now retains both legacy DMA leases and
+physical page reservations during PM pre-exit, teardown and ACL revocation.
+A replacement ACL never restores an old reservation. Host fixtures test
+both registries and the actual PM pre-exit handler; these are not evidence
+of DMA drain, and Balloon activation remains gated.

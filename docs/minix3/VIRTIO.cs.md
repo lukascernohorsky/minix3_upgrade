@@ -877,3 +877,10 @@ předchozí DMA/aliasů, vázaný na konkrétní rezervaci a generaci služby,
 a spolehlivý životní cyklus při pádu či restartu. Vypnutí bus master samo
 není důkazem bezpečného uvolnění stránek. Stávající USB2 experiment se
 na Balloon nerozšiřuje.
+
+Společná cesta odvolání oprávnění ve VM nyní ponechává v karanténě
+klasické DMA rezervace i rezervace fyzických stránek při oznámeném
+ukončení procesu, finálním úklidu, odebrání ACL a změně oprávnění RS.
+Nové ACL neobnovuje starou rezervaci. Hostitelský test ověřuje oba skutečné
+registry a obsluhu oznámení ukončení procesu PM. Nejde o důkaz ukončení
+hardwarového DMA; aktivace Balloon zatím zůstává uzavřená.

@@ -144,3 +144,21 @@ pages. The first operational consumer should be Balloon only, using normal
 free RAM reserved by VM, not caller-provided addresses. A readback of a
 PCI command register, successful host fixture, or asserted driver flag is
 not enough to activate it.
+
+### Shared revocation lifecycle (2026-12-30)
+
+VM now uses one internal revocation path for both legacy DMA leases and
+physical page ownership. It runs on actual PM pre-exit, final teardown,
+RS privilege change and direct ACL removal. An ACL replacement does not
+revive the device's previous incarnation. Repeated notifications remain
+idempotent; all uncertain reservations stay retained, and page/accounting
+state is not released merely because an endpoint is stopped or revoked.
+The host fixture links both real registries and the actual PM pre-exit
+handler, including the ACL removal/reassignment and repeated-exit cases.
+The physical array and device actions are fixtures, not a hardware fence.
+
+This completes a shared revocation prerequisite, not actual DMA drain or
+VM crash recovery. The existing containment result is still not a reclaim
+certificate. Balloon stays inactive until the independent range-specific
+fence and restart policy are qualified on the real transport; no workaround
+may assert successful quiescence from a message or process stop alone.

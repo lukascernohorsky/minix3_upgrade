@@ -431,6 +431,46 @@ test(void)
 	CHECK(free_count() == RAM_COUNT-3 && vm_phys_device_overlap(x.base, P));
 	CHECK(vm_page_has_any());
 
+	/* Revoking the actual VM ACL invalidates both private ownership
+	 * registries, even while the endpoint remains alive. Reinstalling
+	 * an ACL cannot revive the previous device incarnation. */
+	struct vm_page_device life = dev(56, 0x16, VM_PAGE_BALLOON);
+	struct vm_page_range life_range;
+	struct dma_lease life_lease;
+	CHECK(vm_page_bind_device(&life) == OK);
+	CHECK(vm_page_balloon_reserve(&life, P, &life_range) == OK);
+	CHECK(vm_dma_lease_acquire(life.endpoint, 0x17, P, &life_lease) == DMA_LEASE_OK);
+	int retained = free_count();
+	acl_clear(&vmproc[56]);
+	CHECK(vm_page_has_owner(life.endpoint) && vm_dma_has_owner(life.endpoint));
+	CHECK(free_count() == retained);
+	CHECK(vm_dma_lease_quarantine(life.endpoint, life_lease.bdf, life_lease.token) == DMA_LEASE_ALREADY);
+	acl_set(&vmproc[56], mask, 1);
+	CHECK(vm_page_query(&life, life_range.handle, &w) == EPERM);
+	CHECK(vm_page_bind_device(&life) == EBUSY);
+	CHECK(free_count() == retained);
+	acl_clear(&vmproc[56]);
+	CHECK(free_count() == retained);
+
+	/* Actual PM pre-exit handler: both registries retain pages even
+	 * before final slot destruction; repetition is harmless. */
+	struct vm_page_device exiting = dev(57, 0x18, VM_PAGE_BALLOON);
+	struct vm_page_range exit_range;
+	struct dma_lease exit_lease;
+	message notice = {0};
+	CHECK(vm_page_bind_device(&exiting) == OK);
+	CHECK(vm_page_balloon_reserve(&exiting, P, &exit_range) == OK);
+	CHECK(vm_dma_lease_acquire(exiting.endpoint, 0x19, P, &exit_lease) == DMA_LEASE_OK);
+	retained = free_count();
+	notice.VMWE_ENDPOINT = exiting.endpoint;
+	CHECK(do_willexit(&notice) == OK);
+	CHECK(vmproc[57].vm_flags & VMF_EXITING);
+	CHECK(vm_dma_lease_quarantine(exiting.endpoint, exit_lease.bdf, exit_lease.token) == DMA_LEASE_ALREADY);
+	CHECK(vm_page_has_owner(exiting.endpoint) && vm_page_query(&exiting, exit_range.handle, &w) != OK);
+	CHECK(do_willexit(&notice) == OK);
+	acl_clear(&vmproc[57]);
+	CHECK(free_count() == retained);
+
 	/* Final check: an accidental generic free is not a reclaim API. */
 	expect_panic = 1;
 	free_mem((phys_clicks)(x.base / P), 1);

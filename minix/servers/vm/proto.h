@@ -61,6 +61,13 @@ enum dma_lease_rc vm_dma_lease_quarantine(endpoint_t owner, uint32_t bdf,
 void vm_dma_owner_lost(endpoint_t owner);
 int vm_dma_has_owner(endpoint_t owner);
 int vm_dma_has_any(void);
+/* Revoke both private registries together. This only quarantines or
+ * retains resources; it is not a hardware quiescence or reclaim proof. */
+static inline void vm_device_owner_lost(endpoint_t owner)
+{
+	vm_dma_owner_lost(owner);
+	vm_page_owner_lost(owner);
+}
 
 /* utility.c */
 void get_mem_chunks(struct memory *mem_chunks);
