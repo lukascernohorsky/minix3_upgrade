@@ -955,3 +955,60 @@ copies real pixel bytes on transfer and checks flush, fences, mode
 replacement, allocation and grant refusal, detach/unref and reset
 before freeing backing. The service and guest probe compile to
 ELF32 i386 UP/SMP and ELF64 AMD64 56/120.
+
+### VirtIO sound PCM service (guest qualification pending)
+
+The optional `virtio_snd` character service uses modern VirtIO PCI
+(device 25) and all four existing split queues (control, event,
+playback TX, capture RX). It obtains stream capabilities and picks
+one supported output/input stream, requests signed 16-bit
+little-endian PCM at 48 kHz, mono or stereo as supported, and
+implements actual PCM_SET_PARAMS, PREPARE, START, STOP and RELEASE
+and full-period message DMA. No shared-memory or optional PCM feature
+is negotiated. One blocking audio client uses the existing minor-0
+`/dev/audio` ABI; supported DSP ioctls include rate, stereo, size,
+bits, sign, max fragment, reset, pause and resume. The fixed period is
+3840 bytes; short aligned playback is padded with silence, capture
+retains completed unused bytes for the next read. Unsupported
+formats and non-frame-aligned sizes are rejected; nonblocking writes
+or capture cache misses return EAGAIN. Capture is not started on a
+write-only open. Mixer, real-time streaming/latency guarantee, DSP
+free-buffer/sample queries, and compressed audio are not provided.
+STOP precedes RELEASE on close; an XRUN event triggers recovery on
+next period. Malformed results, grant errors and timeouts never
+publish unvalidated input; DMA storage is freed only after reset.
+
+For actual qualification, attach a modern QEMU sound device with
+a configured, authorized host audio backend supporting playback and
+capture:
+```sh
+# Use the host audio backend selected for the test:
+-audiodev <backend>,id=audio0
+-device virtio-snd-pci,audiodev=audio0,streams=2,disable-legacy=on
+```
+In the guest (ensure no competing driver owns audio major 13):
+```sh
+# If /dev/audio does not already exist:
+mknod /dev/audio c 13 0
+chmod 600 /dev/audio
+minix-service up /service/virtio_snd -dev /dev/audio
+# Using a user-supplied 48 kHz signed 16-bit stereo raw PCM test file:
+dd if=sample.raw of=/dev/audio bs=3840
+# Using an explicitly authorized test input source:
+dd if=/dev/audio of=/tmp/capture.raw bs=3840 count=50
+minix-service down virtio_snd
+```
+Check host playback/capture channels and sample bytes, both stream
+directions, STOP/RELEASE, and repeated start/stop. The real QEMU
+backend and native service link are **not tested** here; this is a
+blocking initial driver, not a low-latency production sound engine.
+
+```sh
+sh releasetools/test_virtio_snd_core.sh
+sh releasetools/test_virtio_snd_service.sh
+VIRTIO_SND_UBSAN=1 sh releasetools/test_virtio_snd_service.sh
+```
+The host test runs the actual source with a strict wire peer and
+validates PCM data bytes, TX/RX direction, capture caching, XRUN,
+control state, grant failures, malformed events/status and timeout
+reset. Service objects compile for i386 UP/SMP and AMD64 56/120.

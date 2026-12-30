@@ -163,6 +163,8 @@ jobs:
           sh releasetools/test_virtio_fs_service.sh
           VIRTIO_FS_UBSAN=1 sh releasetools/test_virtio_fs_service.sh
           sh releasetools/test_virtio_snd_core.sh
+          sh releasetools/test_virtio_snd_service.sh
+          VIRTIO_SND_UBSAN=1 sh releasetools/test_virtio_snd_service.sh
           sh releasetools/test_virtio_mem_core.sh
           sh releasetools/test_virtio_pmem_core.sh
           sh releasetools/test_virtio_core_models.sh

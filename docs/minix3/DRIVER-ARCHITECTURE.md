@@ -179,3 +179,13 @@ scanout switches, detach and unref guard DMA ownership; device reset
 precedes release on a protocol fault. No physical DMA addresses are
 exported to clients. Host tests and guest probe compilation do not
 establish actual display operation.
+
+### VirtIO sound attachment
+
+The optional PCM service implements the fixed MINIX audio character
+ABI independently of the continuous hardware DMA assumptions of
+libaudiodriver. The common modern PCI transport carries control,
+event, TX and RX messages. The stream state machine verifies
+completions and separates capture from playback; private bounce
+buffers ensure user grants are not DMA targets. Low latency and real
+guest backend behavior are not yet qualified.

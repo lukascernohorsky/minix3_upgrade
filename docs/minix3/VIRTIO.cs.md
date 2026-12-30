@@ -757,3 +757,34 @@ Hostitelský test skutečného kódu kontroluje obsah přenesených pixelů,
 flush a fence, změnu módu, odmítnutí grantu a alokace, potvrzené
 detach/unref a reset. Zdroj služby i guest probe se kompilují
 pro i386 UP/SMP a AMD64 56/120.
+
+### VirtIO Sound PCM (guest kvalifikace čeká)
+
+Volitelná znaková služba `virtio_snd` používá moderní VirtIO PCI
+(typ 25) a čtyři split fronty: control, event, TX a RX. Zjišťuje
+schopnosti streamů, vybírá jednu vstupní a výstupní linku a provádí
+PCM_SET_PARAMS, PREPARE, START, STOP, RELEASE a přenos skutečných
+PCM dat. Základní profil je signed 16 bit LE, 48 kHz, mono/stereo
+dle schopností, jedna blokující aplikace na `/dev/audio` minor 0.
+Perioda 3840 B, kratší zarovnaný výstup se doplní tichem,
+nezpracovaný zbytek vstupní periody zůstává pro další read.
+Záznam se při otevření pouze pro zápis nespouští. Podporovány jsou
+základní DSP ioctl; nepodporované formáty, mixer, komprimovaný zvuk,
+nízkolatenční a bezvýpadkový provoz nejsou součástí tohoto profilu.
+STOP předchází RELEASE, chyby a timeout vedou k bezpečnému resetu
+před uvolněním DMA; XRUN se zpracuje před další periodou.
+
+Konfigurace QEMU a postup testu uživatelem dodaných raw PCM dat
+a autorizovaného vstupního zdroje jsou v
+[VIRTIO.md](VIRTIO.md#virtio-sound-pcm-service-guest-qualification-pending).
+Skutečný guest, hostitelský audio backend a nativní link dosud
+nebyly ověřeny.
+
+```sh
+sh releasetools/test_virtio_snd_core.sh
+sh releasetools/test_virtio_snd_service.sh
+VIRTIO_SND_UBSAN=1 sh releasetools/test_virtio_snd_service.sh
+```
+Hostitelský test skutečného kódu kontroluje PCM bajty, směr TX/RX,
+stav streamů, cache záznamu, XRUN, granty, vady a timeout/reset.
+Kompilace i386 UP/SMP a AMD64 56/120 prošla.

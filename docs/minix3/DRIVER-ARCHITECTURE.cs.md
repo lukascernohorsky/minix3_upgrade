@@ -174,3 +174,12 @@ změna scanoutu, detach a unref chrání vlastnictví DMA; při chybě
 reset předchází uvolnění. Klientům se nepředávají fyzické adresy.
 Hostitelské testy a kompilace guest probe nejsou důkazem provozu
 skutečného obrazu.
+
+### Připojení VirtIO Sound
+
+Volitelná PCM služba implementuje existující znakové audio ABI
+nezávisle na nepřetržitém hardwarovém DMA modelu libaudiodriver.
+Společný moderní PCI transport nese control, event, TX a RX.
+Stavy streamů, kontrola dokončení a privátní DMA buffery oddělují
+vstupní a výstupní operace od grantů aplikací. Nízká latence ani
+reálný provoz s hostitelským audio backendem nejsou kvalifikovány.
