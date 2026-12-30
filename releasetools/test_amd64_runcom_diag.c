@@ -45,6 +45,16 @@ int main(void)
     runcom_fs_requested(&pending,5678,104,1);
     assert(!runcom_fs_replied(&pending,1234,&op));
     assert(runcom_fs_replied(&pending,5678,&op) && op==104);
+    struct runcom_diag_state getty={0};
+    assert(runcom_getty_endpoint_match(1,1234,1234));
+    assert(!runcom_getty_endpoint_match(0,1234,1234));
+    assert(!runcom_getty_endpoint_match(1,1234,1235));
+    s=runcom_diag_observe(&getty,"getty PM exec",1234,14,0);
+    assert(s.emit && !s.overflow && getty.used==1);
+    s=runcom_diag_observe(&getty,"getty VM stage",1234,5,-22);
+    assert(s.emit && !s.overflow && getty.used==2);
+    assert(state.used==RUNCOM_DIAG_CAPACITY);
+    puts("PASS: independent getty diagnostics after saturated runcom, exact endpoint");
     puts("PASS: ordinary VFS request correlation, repeat, untracked replacement and endpoint reuse");
     puts("PASS: runcom diagnostics first/distinct signatures, 100000 repeats, bounded overflow and saturation");
     return 0;

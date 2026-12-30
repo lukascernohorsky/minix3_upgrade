@@ -78,4 +78,9 @@ runcom_fs_replied(struct runcom_fs_pending *p, int32_t endpoint, int32_t *op)
     p->valid=0;
     return 1;
 }
+static inline int
+runcom_getty_endpoint_match(int entered, int32_t recorded, int32_t observed)
+{
+    return entered && recorded==observed;
+}
 #endif

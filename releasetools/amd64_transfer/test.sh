@@ -208,7 +208,11 @@ boot() {
         if [ "$boot_expected" = 'NATIVE: REAL SHELL RUNCOM FILES OK' ] &&
             [ "${AMD64_TRANSFER_GETTY_CHECK:-no}" = yes ] &&
             grep -Fxq "$boot_expected" "$out/seen"; then
-            echo 'Runcom completed, but the real getty CPL3 entry and console prompt were not both observed'
+            if boot_getty_observed && [ "${AMD64_TRANSFER_LOGIN_REEXEC_CHECK:-no}" = yes ]; then
+                echo 'Runcom and real getty completed; missing login reexec CPL3 checkpoint'
+            else
+                echo 'Runcom completed, but the real getty CPL3 entry and console prompt were not both observed'
+            fi
         else
             echo "Service serial output before missing checkpoint: $boot_expected"
         fi
