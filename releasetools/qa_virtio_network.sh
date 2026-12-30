@@ -88,13 +88,35 @@ family=
 # Never connect to a public address or host-forwarded port.
 ifconfig "$nic" inet6 || fail "IPv6 interface status"
 ifconfig "$nic" inet6 fd00:6d69:6e69:78::15 prefixlen 64 alias || fail "static IPv6 configuration"
-sleep 2
-current=$(ifconfig "$nic" inet6) || fail "static IPv6 interface status"
-printf "%s\n" "$current" | awk '$1 == "inet6" && $2 == "fd00:6d69:6e69:78::15" && /prefixlen 64/ && !/tentative|duplicated|deprecated/ {found=1} END{exit !found}' || fail "static IPv6 usable address/prefix"
+# MINIX uses three DAD probes at one-second intervals; the address becomes
+# preferred only on a subsequent timer tick. Wait for that state, not for
+# an arbitrary two-second sleep. No DAD or connectivity check is bypassed.
+attempt=0
+while :; do
+    current=$(ifconfig "$nic" inet6) || fail "static IPv6 interface status"
+    if printf "%s\n" "$current" | awk '
+      $1 == "inet6" && $2 == "fd00:6d69:6e69:78::15" && /prefixlen 64([[:space:]]|$)/ &&
+      !/tentative|duplicated|deprecated|detached/ {found=1}
+      END {exit !found}'; then
+        break
+    fi
+    if printf "%s\n" "$current" | awk '
+      $1 == "inet6" && $2 == "fd00:6d69:6e69:78::15" &&
+      /duplicated|deprecated|detached/ {found=1} END {exit !found}'; then
+        printf "%s\n" "$current" >&2
+        fail "static IPv6 unusable address"
+    fi
+    if [ "$attempt" -ge 8 ]; then
+        printf "%s\n" "$current" >&2
+        fail "static IPv6 usable address/prefix"
+    fi
+    attempt=$((attempt + 1))
+    sleep 1
+done
 ping6 -n -c 1 fd00:6d69:6e69:78::2 || fail "static IPv6 private gateway"
 echo MINIX_VIRTIO_STATIC6_OK
 ifconfig "$nic" inet6 fd00:6d69:6e69:78::15 delete || fail "static IPv6 removal"
-current=$(ifconfig "$nic" inet6)
+current=$(ifconfig "$nic" inet6) || fail "static IPv6 removal status"
 if printf "%s\n" "$current" | grep -Eq 'inet6[[:space:]]+fd00:6d69:6e69:78:'; then
     fail "unexpected prefix before SLAAC"
 fi
@@ -111,16 +133,19 @@ dhcpcd -6 -w -t 25 -f "$work/v6.conf" "$nic" || fail "IPv6 router solicitation"
 # advertised prefix, prefixlen 64 and a usable (not tentative) address.
 attempt=0
 while :; do
-    current=$(ifconfig "$nic" inet6)
+    current=$(ifconfig "$nic" inet6) || fail "SLAAC interface status"
     if printf "%s\n" "$current" | awk '
       $1 == "inet6" && $2 ~ /^fd00:6d69:6e69:78:/ &&
-      $2 != "fd00:6d69:6e69:78::15" && /prefixlen 64/ &&
-      !/tentative|duplicated|deprecated/ { found=1 }
+      $2 != "fd00:6d69:6e69:78::15" && /prefixlen 64([[:space:]]|$)/ &&
+      !/tentative|duplicated|deprecated|detached/ { found=1 }
       END { exit !found }'; then
         break
     fi
     attempt=$((attempt + 1))
-    test "$attempt" -le 15 || fail "SLAAC prefix not usable"
+    if [ "$attempt" -gt 15 ]; then
+        printf "%s\n" "$current" >&2
+        fail "SLAAC prefix not usable"
+    fi
     sleep 1
 done
 ping6 -n -c 1 fd00:6d69:6e69:78::2 || fail "SLAAC private gateway"

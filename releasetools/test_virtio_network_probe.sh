@@ -50,12 +50,26 @@ case "$cmd:$*" in
     esac ;;
   'ping:-n -c 1 10.0.2.2') [ "$mode" != gateway-failure ] ;;
   'dhcpcd:-4 -k vio0') echo none > "$state/v4"; [ "$mode" != release-failure ] ;;
-  'ifconfig:vio0 inet6 fd00:6d69:6e69:78::15 prefixlen 64 alias') [ "$mode" != reject-ipv6-config ]; echo static > "$state/v6" ;;
+  'ifconfig:vio0 inet6 fd00:6d69:6e69:78::15 prefixlen 64 alias') [ "$mode" != reject-ipv6-config ]; echo static > "$state/v6"; echo 0 > "$state/static-reads" ;;
   'ifconfig:vio0 inet6 fd00:6d69:6e69:78::15 delete') echo none > "$state/v6" ;;
   'ifconfig:vio0 inet6')
     echo 'inet6 fe80::42%vio0 prefixlen 64'
     case "$(cat "$state/v6")" in
-      static) case "$mode" in
+      static)
+        reads=$(cat "$state/static-reads")
+        reads=$((reads + 1))
+        echo "$reads" > "$state/static-reads"
+        case "$mode" in
+        delayed-static)
+          if [ "$reads" -le 4 ]; then
+            echo 'inet6 fd00:6d69:6e69:78::15 prefixlen 64 tentative'
+          else
+            echo 'inet6 fd00:6d69:6e69:78::15 prefixlen 64'
+          fi ;;
+        failed-static-status) exit 1 ;;
+        duplicate-static) echo 'inet6 fd00:6d69:6e69:78::15 prefixlen 64 duplicated' ;;
+        detached-static) echo 'inet6 fd00:6d69:6e69:78::15 prefixlen 64 detached' ;;
+        deprecated-static) echo 'inet6 fd00:6d69:6e69:78::15 prefixlen 64 deprecated' ;;
         static6-failure) : ;;
         wrong-static-prefix) echo 'inet6 fd00:6d69:6e69:78::15 prefixlen 48' ;;
         tentative-static) echo 'inet6 fd00:6d69:6e69:78::15 prefixlen 64 tentative' ;;
@@ -69,6 +83,7 @@ case "$cmd:$*" in
         esac ;;
     esac ;;
   'ping6:-n -c 1 fd00:6d69:6e69:78::2')
+    [ "$mode" != static-ping-failure ] || [ "$(cat "$state/v6")" != static ]
     [ "$mode" != slaac-ping-failure ] || [ "$(cat "$state/v6")" != slaac ] ;;
   'dhcpcd:-6 -w -t 25 -f '*'/v6.conf vio0')
     grep -qx noipv4 "$6"; grep -qx nodhcp6 "$6"; grep -qx ipv6rs "$6"
@@ -86,7 +101,7 @@ done
 # Only the host mock substitutes a private fixture directory for /var/db.
 test "$(grep -c '^dbdir=/var/db$' releasetools/qa_virtio_network.sh)" -eq 1
 sed 's|^dbdir=/var/db$|dbdir="$FIXTURE_STATE/db"|' releasetools/qa_virtio_network.sh > "$tmp/probe"
-for mode in normal advertised extra-nic wrong-address dhcp-failure wrong-lease wrong-route gateway-failure release-failure reject-ipv6-config wrong-static-prefix tentative-static static6-failure no-slaac tentative slaac-ping-failure slaac-daemon-failure missing-dir cached-lease missing-lease empty-lease false-success wrong-server wrong-interface wrong-router unexpected-default; do
+for mode in normal advertised delayed-static extra-nic wrong-address dhcp-failure wrong-lease wrong-route gateway-failure release-failure reject-ipv6-config wrong-static-prefix tentative-static duplicate-static detached-static deprecated-static failed-static-status static-ping-failure static6-failure no-slaac tentative slaac-ping-failure slaac-daemon-failure missing-dir cached-lease missing-lease empty-lease false-success wrong-server wrong-interface wrong-router unexpected-default; do
     mkdir "$tmp/$mode"
     [ "$mode" = missing-dir ] || mkdir "$tmp/$mode/db"
     [ "$mode" != cached-lease ] || echo fixture > "$tmp/$mode/db/dhcpcd-vio0.lease"
@@ -97,22 +112,29 @@ for mode in normal advertised extra-nic wrong-address dhcp-failure wrong-lease w
     else
         rc=$?
     fi
-    if [ "$mode" = normal ] || [ "$mode" = advertised ]; then
+    if [ "$mode" = normal ] || [ "$mode" = advertised ] || [ "$mode" = delayed-static ]; then
         test "$rc" = 0 || { cat "$tmp/$mode/log"; exit 1; }
         for marker in DHCP4 STATIC6 SLAAC6 NETWORK_FUNCTIONAL; do
             grep -qx "MINIX_VIRTIO_${marker}_OK" "$tmp/$mode/log"
         done
         test "$(cat "$tmp/$mode/v4")" = none
         test "$(cat "$tmp/$mode/v6")" = none
+        if [ "$mode" = delayed-static ]; then test "$(cat "$tmp/$mode/static-reads")" -eq 5; fi
     else
         test "$rc" != 0
+        case "$mode" in
+          tentative-static|wrong-static-prefix|static6-failure)
+            test "$(cat "$tmp/$mode/static-reads")" -eq 9 ;;
+          duplicate-static|detached-static|deprecated-static|failed-static-status|static-ping-failure)
+            test "$(cat "$tmp/$mode/static-reads")" -eq 1 ;;
+        esac
         if grep -qx MINIX_VIRTIO_NETWORK_FUNCTIONAL_OK "$tmp/$mode/log"; then
             echo "unexpected success marker in $mode" >&2; exit 1
         fi
     fi
     echo "PASS: host-only network probe fixture $mode"
 done
-echo "PASS: isolated guest probe control flow, 26 ordinary fixtures (not real networking)"
+echo "PASS: isolated guest probe control flow, 32 ordinary fixtures (not real networking)"
 # Exercise the real CLI option parser before any image is opened.
 python3 releasetools/test_minix_uefi.py --help | grep -q -- '--virtio-net-functional'
 for mode in 'missing-nic' cdrom installed storage runtime ahci usb poweroff; do

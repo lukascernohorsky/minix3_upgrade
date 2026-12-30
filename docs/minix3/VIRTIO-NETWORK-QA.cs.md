@@ -123,3 +123,17 @@ zapnutá i vypnutá volba jsou nezávisle kontrolovány v Makefile. Sonda
 hlásí přesnou chybu konfigurace a před pingem vyžaduje použitelnou adresu
 s prefixem /64. Skutečnou statickou IPv6 a SLAAC ověří až další kompletní
 CI v hostovaném systému; externí konektivita ani DHCPv6 nejsou potvrzeny.
+
+CI #135 opět potvrdilo skutečné DHCPv4 v obou režimech. Příkaz konfigurace
+statické IPv6 již skončil úspěšně, ale další kontrola použitelnosti adresy
+selhala. Výsledek výpisu po konfiguraci nebyl v logu, proto z tohoto logu
+nelze určit skutečný stav adresy. Původní dvě sekundy jsou kratší než
+sekvence DAD v MINIX lwIP: tři sondy v sekundových intervalech a následný
+tik časovače pro přechod do stavu preferred. Sonda nyní čeká nejvýše osm
+sekund na přesnou použitelnou adresu /64; při duplicitním, zastaralém nebo
+odpojeném stavu ihned selže a při neúspěchu vypíše poslední stav. Nadále
+vyžaduje úspěšný ping na soukromou bránu, odstranění adresy a nezávislou
+kontrolu SLAAC. DAD ani celkové časové limity hostovaného systému se nemění.
+Hostitelské zkoušky pokrývají zpožděné dokončení, trvale nepotvrzenou,
+chybějící či chybnou adresu, chybu výpisu a brány. Skutečná statická IPv6
+a SLAAC zůstávají k ověření v hostovaném systému.

@@ -132,3 +132,18 @@ selection is checked independently. The guest probe reports the exact
 static configuration errors and requires a usable address and /64 prefix
 before pinging. Real static IPv6 and SLAAC remain unverified until the next
 full guest CI; no external connectivity or DHCPv6 has been qualified.
+
+CI #135 again passed the real DHCPv4 checks in both transports. The static
+IPv6 configuration command now returned successfully, but the next
+usable-address assertion failed. Its captured status was not printed,
+so this transcript alone cannot determine the address state. The original
+two-second delay is shorter than MINIX lwIP's configured DAD sequence:
+three probes at one-second timer intervals and a subsequent tick to mark
+the address preferred. The probe now polls the exact /64 address for up
+to eight seconds, fails immediately on duplicate/deprecated/detached
+status, and prints the final status on failure. It still requires a usable
+address and a successful private gateway ping, followed by address removal
+and independent SLAAC qualification. DAD and overall guest timeouts are
+unchanged. The host fixtures cover deferred completion, persistent
+tentative/missing/wrong-prefix addresses, failed status and gateway.
+Actual static IPv6 and SLAAC still require guest confirmation.
