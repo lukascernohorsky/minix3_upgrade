@@ -782,3 +782,17 @@ lookup comparisons, signature handling and table validation. The host-model
 object gate explicitly enables fortification; a native test exercises 18
 ordinary identifier and field-width combinations, without touching firmware.
 No compiler warning, validation, or service permission is disabled.
+
+### AHCI ordinary storage requests
+
+The existing AHCI driver now uses the available physical descriptor capacity
+of its existing authorized mapping call, reserves space for both sector pads,
+and validates the exact requested byte total and original alignment and
+32-bit DMA aperture before submission. A contiguous or fragmented ordinary
+buffer is accepted only when the mapping is complete; incomplete mappings
+still fail. Opening absent or out-of-device partitions fails before the open
+count or worker count is changed. The final close reports an actual supported
+cache-flush failure and retains the existing shutdown check; devices without
+flush capability retain their prior close behavior. These checks do not change
+PCI/VM authorization, device activation or ownership. Native object and inert
+host fixtures qualify the source in both IPC profiles, not actual SATA I/O.

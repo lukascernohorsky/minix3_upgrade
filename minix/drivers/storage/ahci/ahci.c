@@ -1083,14 +1083,15 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
 	 * or a negative error code.
 	 */
 	struct vumap_vir vvec[NR_PRDS];
-	size_t bytes, trail;
-	int i, r, pcount, nr_prds = 0;
+	size_t bytes, trail, remaining;
+	int i, r, pcount, capacity, nr_prds = 0;
 
 	/* Both ends may need padding, including a sector-aligned short
 	 * read with no leading pad. A read spanning two sectors can have
 	 * lead + trail greater than one sector. Allocate a uniform two
 	 * sector buffer so concurrent requests never need to resize it.
 	 */
+	remaining = size;
 	trail = ahci_trailing(ps->sector_size, lead, size);
 	if (lead || trail) {
 		if ((r = port_get_padbuf(ps, 2U * ps->sector_size)) != OK)
@@ -1116,7 +1117,11 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
 		size -= bytes;
 	}
 
-	pcount = i;
+	/* Reserve the actual descriptor capacity, including both pads. */
+	capacity = NR_PRDS - nr_prds - (trail != 0);
+	if (size != 0 || i == 0 || capacity <= 0)
+		return EINVAL;
+	pcount = capacity;
 
 	if ((r = sys_vumap(endpt, vvec, i, 0, write ? VUA_READ : VUA_WRITE,
 			&prdt[nr_prds], &pcount)) != OK) {
@@ -1125,32 +1130,25 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
 		return r;
 	}
 
-	/* SYS_VUMAP may return a successful partial mapping when its
-	 * physical-vector capacity is exhausted. Never issue a command
-	 * using only a prefix of the requested buffers.
-	 */
-	if (pcount <= 0 || pcount != i ||
-	    pcount > NR_PRDS - nr_prds - (trail != 0))
+	/* A virtual vector may map to multiple physical spans. Accept only
+	 * a complete word-aligned mapping, within the original DMA aperture. */
+	if (pcount <= 0 || pcount > capacity)
 		return EINVAL;
 
-	/* Make sure all buffers are physically contiguous and word-aligned. */
 	for (i = 0; i < pcount; i++) {
-		if (vvec[i].vv_size != prdt[nr_prds].vp_size) {
-			dprintf(V_ERR, ("%s: non-contiguous memory from %d\n",
+		bytes = prdt[nr_prds].vp_size;
+		if ((prdt[nr_prds].vp_addr & 1) || (bytes & 1) ||
+		    bytes > remaining ||
+		    !ahci_dma_range(prdt[nr_prds].vp_addr, bytes, MAX_PRD_BYTES)) {
+			dprintf(V_ERR, ("%s: invalid physical span from %d\n",
 				ahci_portname(ps), endpt));
 			return EINVAL;
 		}
-
-		if ((prdt[nr_prds].vp_addr & 1) ||
-		    !ahci_dma_range(prdt[nr_prds].vp_addr,
-		    prdt[nr_prds].vp_size, MAX_PRD_BYTES)) {
-			dprintf(V_ERR, ("%s: bad physical address from %d\n",
-				ahci_portname(ps), endpt));
-			return EINVAL;
-		}
-
+		remaining -= bytes;
 		nr_prds++;
 	}
+	if (remaining != 0)
+		return EINVAL;
 
 	if (trail > 0) {
 		assert(nr_prds < NR_PRDS);
@@ -2704,6 +2702,7 @@ static int ahci_open(devminor_t minor, int access)
 	/* Open a device.
 	 */
 	struct port_state *ps;
+	struct device *dv;
 	int r;
 
 	ps = ahci_get_port(minor);
@@ -2757,8 +2756,6 @@ static int ahci_open(devminor_t minor, int access)
 
 		partition(&ahci_dtab, ps->device * DEV_PER_DRIVE, P_PRIMARY,
 			!!(ps->flags & FLAG_ATAPI));
-
-		blockdriver_mt_set_workers(ps->device, ps->queue_depth);
 	}
 	else {
 		/* If the barrier flag is set, deny new open requests until the
@@ -2768,6 +2765,17 @@ static int ahci_open(devminor_t minor, int access)
 			return ENXIO;
 	}
 
+	/* The first open has populated partition geometry. Absent partitions
+	 * and out-of-device extents are not openable, even on a good disk. */
+	dv = ahci_part(minor);
+	if (dv == NULL || dv->dv_size == 0 ||
+	    !ahci_capacity_valid(ps->lba_count, ps->sector_size, 2, MAX_TRANSFER) ||
+	    !ahci_partition_valid(ps->lba_count * ps->sector_size,
+	        dv->dv_base, dv->dv_size))
+		return ENXIO;
+
+	if (ps->open_count == 0)
+		blockdriver_mt_set_workers(ps->device, ps->queue_depth);
 	ps->open_count++;
 
 	return OK;
@@ -2781,7 +2789,7 @@ static int ahci_close(devminor_t minor)
 	/* Close a device.
 	 */
 	struct port_state *ps;
-	int port;
+	int port, r = OK;
 
 	ps = ahci_get_port(minor);
 
@@ -2803,11 +2811,12 @@ static int ahci_close(devminor_t minor)
 	 */
 	blockdriver_mt_set_workers(ps->device, 1);
 
-	if (ps->state == STATE_GOOD_DEV && !(ps->flags & FLAG_BARRIER)) {
+	if (ps->state == STATE_GOOD_DEV && !(ps->flags & FLAG_BARRIER) &&
+	    (ps->flags & FLAG_HAS_FLUSH)) {
 		dprintf(V_INFO, ("%s: flushing write cache\n",
 			ahci_portname(ps)));
 
-		(void) gen_flush_wcache(ps);
+		r = gen_flush_wcache(ps);
 	}
 
 	/* If the entire driver has been told to terminate, check whether all
@@ -2826,7 +2835,7 @@ static int ahci_close(devminor_t minor)
 		}
 	}
 
-	return OK;
+	return r;
 }
 
 /*===========================================================================*

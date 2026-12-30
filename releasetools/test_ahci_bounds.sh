@@ -32,7 +32,8 @@ struct vumap_vir { union { uintptr_t vv_addr, vv_grant; }; size_t vv_size; };
 typedef struct { uintptr_t vp_addr; size_t vp_size; } prd_t;
 struct port_state { unsigned sector_size; uintptr_t pad_phys; };
 static size_t alloc_size;
-static int partial, alloc_fail, odd_address, wrong_length;
+static int partial, alloc_fail, odd_address, wrong_length, split, mapping_error;
+static int mapping_capacity, mapping_direction;
 static int port_get_padbuf(struct port_state *ps, size_t size)
 {
 	alloc_size=size;
@@ -43,13 +44,25 @@ static int port_get_padbuf(struct port_state *ps, size_t size)
 static int sys_vumap(endpoint_t ep, struct vumap_vir *v, int n,
     int off, int access, prd_t *p, int *count)
 {
-	(void)ep; (void)off; (void)access;
-	assert(n == *count && n > 0);
+	int used = 0;
+	(void)ep; (void)off;
+	mapping_capacity = *count;
+	mapping_direction = access;
+	assert(n > 0 && *count > 0);
+	if (mapping_error) return ENOMEM;
 	for (int i=0; i<n; i++) {
-		p[i].vp_addr=0x100000+(unsigned)i*4096 + odd_address;
-		p[i].vp_size=v[i].vv_size - wrong_length;
+		size_t bytes = v[i].vv_size - wrong_length;
+		if (split && bytes > 2) {
+			assert(used + 2 <= *count);
+			p[used].vp_addr=0x100000+(unsigned)used*4096 + odd_address;
+			p[used++].vp_size=2;
+			bytes -= 2;
+		}
+		assert(used < *count);
+		p[used].vp_addr=0x100000+(unsigned)used*4096 + odd_address;
+		p[used++].vp_size=bytes;
 	}
-	if (partial) --*count;
+	*count = used - partial;
 	return OK;
 }
 #include "prdt.inc"
@@ -84,6 +97,7 @@ int main(void)
 	alloc_size=0;
 	assert(setup_prdt(&ps,SELF,v,2,4,510,0,prdt)==4);
 	assert(alloc_size==1024 && prdt[0].vp_size==510);
+	assert(mapping_capacity==NR_PRDS-2 && mapping_direction==VUA_WRITE);
 	assert(prdt[3].vp_addr==ps.pad_phys+510 && prdt[3].vp_size==510);
 	assert(prdt[3].vp_addr+prdt[3].vp_size<=ps.pad_phys+alloc_size);
 	assert(ahci_trailing(520,0,522)==518);
@@ -95,7 +109,19 @@ int main(void)
 	assert(setup_prdt(&ps,SELF,v,2,4,510,0,prdt)==EINVAL);
 	odd_address=0; wrong_length=1;
 	assert(setup_prdt(&ps,SELF,v,2,4,510,0,prdt)==EINVAL);
-	puts("AHCI capacity, NCQ mask, padding and partial DMA map fixtures passed");
+	wrong_length=0;
+	/* Ordinary fragmented pages from one authorized virtual buffer. */
+	v[0].iov_size=512; split=1;
+	assert(setup_prdt(&ps,SELF,v,1,512,0,1,prdt)==2);
+	assert(mapping_direction==VUA_READ && mapping_capacity==NR_PRDS);
+	assert(prdt[0].vp_size==2 && prdt[1].vp_size==510);
+	assert(setup_prdt(&ps,SELF,v,1,512,0,0,prdt)==2);
+	assert(mapping_direction==VUA_WRITE);
+	partial=1;
+	assert(setup_prdt(&ps,SELF,v,1,512,0,0,prdt)==EINVAL);
+	partial=0; split=0; mapping_error=1;
+	assert(setup_prdt(&ps,SELF,v,1,512,0,0,prdt)==ENOMEM);
+	puts("AHCI capacity, NCQ mask, padding and exact mapped-span fixtures passed");
 	return 0;
 }
 EOT

@@ -7,6 +7,8 @@ on:
       # These exact native source paths are compiled by the candidate gate.
       - 'minix/include/minix/native_vm_rs_priv.h'
       - 'minix/drivers/bus/pci/main.c'
+      - 'minix/drivers/storage/ahci/ahci.c'
+      - 'minix/drivers/storage/ahci/ahci_bounds.h'
       - 'minix/drivers/power/acpi/include/platform/acenv.h'
       - 'minix/drivers/power/acpi/include/platform/acminix.h'
       - 'minix/drivers/power/acpi/osminixxf.c'

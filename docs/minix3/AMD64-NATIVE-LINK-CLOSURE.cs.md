@@ -709,3 +709,16 @@ signaturu i validaci tabulek. Hostitelská kontrola objektů výslovně
 zapíná fortifikaci, nativní zkouška ověřuje 18 běžných kombinací
 identifikátorů a délek polí bez přístupu k firmwaru. Žádné varování,
 validace ani oprávnění služby nejsou oslabeny.
+
+### Běžné úložné požadavky AHCI
+
+Stávající ovladač AHCI využívá dostupnou kapacitu fyzických deskriptorů
+stávajícího autorizovaného mapovacího volání a rezervuje prostor pro obě
+sektorové výplně. Před předáním příkazu ověří úplný počet bajtů, původní
+zarovnání a původní 32bitový DMA rozsah. Běžný souvislý i fragmentovaný
+buffer přijme pouze při úplném mapování. Neexistující nebo mimo disk ležící
+oddíl odmítne před změnou počtu otevření a vláken. Poslední close vrací
+skutečnou chybu podporované operace FLUSH, zachovává kontrolu ukončení a
+předchozí sémantiku zařízení bez této schopnosti. Autorizace PCI/VM,
+aktivace zařízení ani vlastnictví se nemění. Nativní objekty a inertní
+hostitelské zkoušky ověřují zdroj pro oba IPC profily, nikoli skutečné SATA I/O.
