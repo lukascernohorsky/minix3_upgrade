@@ -41,6 +41,8 @@ trap 'exit 1' HUP INT TERM
 export LC_ALL=C TZ=UTC0
 mkdir "$work/image"
 if [ -n "$userland" ]; then
+    . releasetools/amd64_shell_stage_inventory.sh
+    amd64_check_stage_inventory "$userland" $apps
     # Check the precise copies that will be installed, not just syntax in
     # the source tree. No startup script is executed on the build host.
     for src in ttys gettytab rc rc.subr rc.conf rc.minix defaults/rc.conf rc.d/minixrc $startup_rc; do

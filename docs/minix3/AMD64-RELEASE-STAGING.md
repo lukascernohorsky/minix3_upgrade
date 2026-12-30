@@ -122,3 +122,24 @@ and low physical addresses only; they grant no access and do not claim BIOS
 availability. The i386 physical ceiling is intentionally absent on AMD64;
 the actual physical-address width and usable memory are runtime properties.
 The release qualification guard remains in effect.
+
+## Deterministic installation input inventory
+
+Each published shell root stage now contains `inventory.sha256`, generated
+from the exact profile record and each stripped ELF. Records contain SHA-256,
+byte count and fixed filename, with executable names sorted in the C locale.
+The stage writer checks the inventory before publishing it; the ordinary
+loader preflight and qualification ramdisk builder independently regenerate
+it from their expected application lists before using the stage. An absent
+or inconsistent inventory is an error. Re-staging the same immutable
+inputs yields identical inventory bytes. This detects accidental stage drift;
+it does not authenticate a publisher or prove the architecture ABI of
+independently supplied binaries. Neither full release packaging nor SATA
+installation is qualified here.
+
+For ordinary previously built IPC56 and IPC120 login-root sets (without
+the optional startup programs), test the actual staging and inventory path:
+
+```sh
+sh releasetools/test_amd64_shell_stage_inventory.sh /build/amd64-56 /build/amd64-120
+```

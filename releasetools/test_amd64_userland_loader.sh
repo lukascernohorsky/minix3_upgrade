@@ -31,6 +31,8 @@ case "${X86_STARTUP_UTILITIES:-no}" in
          programs="$programs date cat mkdir rm mv chmod hostname sync ps printroot ramdisk mount umount readclock id uname fmt cut wc sysctl fsck fsck_mfs minix-service devmand";;
     *) exit 2;;
 esac
+. releasetools/amd64_shell_stage_inventory.sh
+amd64_check_stage_inventory "$dir" $programs
 for program in $programs; do
     elf="$dir/$program.elf"
     size=$(wc -c < "$elf" | tr -d ' ')

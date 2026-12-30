@@ -119,3 +119,23 @@ I/O a nízké fyzické adresy PC; nezajišťují přístup ani dostupnost BIOSu.
 Horní mez fyzické paměti i386 se na AMD64 záměrně nepřebírá. Skutečná
 šířka fyzické adresy a dostupná paměť se určují za běhu. Kvalifikační
 kontrola vydání zůstává aktivní.
+
+## Deterministický soupis instalačních vstupů
+
+Každá publikovaná příprava kořenového obrazu obsahuje `inventory.sha256`
+vytvořený z přesného záznamu profilu a jednotlivých ELF po odstranění
+symbolů. Záznam obsahuje SHA-256, počet bajtů a pevný název souboru;
+programy jsou seřazeny v prostředí C. Příprava ověřuje soupis před
+publikací; kontrola zavaděče a sestavení kvalifikačního ramdisku jej znovu
+vytvářejí z očekávaných seznamů programů před použitím vstupu. Chybějící
+nebo neshodný soupis je chyba. Opakování ze stejných neměnných vstupů
+vytváří totožný soupis. Jde o kontrolu neúmyslné změny vstupů, nikoli
+podpis vydavatele nebo důkaz ABI jednotlivých binárek. Nejde o ověření
+plného vydání ani instalace SATA.
+
+Pro dříve sestavené běžné vstupy přihlašovacího kořene IPC56 a IPC120
+bez volitelných startovacích programů:
+
+```sh
+sh releasetools/test_amd64_shell_stage_inventory.sh /build/amd64-56 /build/amd64-120
+```

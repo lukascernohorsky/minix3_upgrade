@@ -45,7 +45,12 @@ for profile in 56 120; do
         test -s "$dest/install/$name.elf"
         cmp "$input/$name.elf" "$dest/$name.elf"
     done
-    test "$(find "$dest/install" -type f | wc -l | tr -d ' ')" -eq 34
+    test "$(find "$dest/install" -type f | wc -l | tr -d ' ')" -eq 35
+    ( . "$root/releasetools/amd64_shell_stage_inventory.sh"; amd64_check_stage_inventory "$dest/install" $programs )
+    repeat=$work/repeat-$profile
+    copy_profile "$input" "$repeat"
+    X86_IPC_PAYLOAD=$profile sh "$stage" "$repeat"
+    cmp "$dest/install/inventory.sha256" "$repeat/install/inventory.sha256"
     if sh "$stage" "$dest" > "$work/failure.log" 2>&1; then exit 1; fi
     test -s "$dest/install/sh.elf"
     test ! -e "$dest/.install.lock"

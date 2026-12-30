@@ -3,6 +3,8 @@
 # Publish only a fully checked qualification directory; no target execution.
 set -eu
 [ "$#" -eq 1 ] || { echo "usage: $0 USERLAND_DIRECTORY" >&2; exit 2; }
+here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+. "$here/amd64_shell_stage_inventory.sh"
 cd "$1"
 export LC_ALL=C
 [ -f profile ] && [ ! -L profile ] || exit 1
@@ -92,6 +94,8 @@ for program in $programs; do
     cmp "$work/source.mapped" "$work/installed.mapped"
 done
 printf '%s\n' "$profile" > "$stage/profile"
+amd64_stage_inventory "$stage" $programs > "$stage/inventory.sha256"
+amd64_check_stage_inventory "$stage" $programs
 chmod 0755 "$stage"
 [ ! -e install ] && [ ! -L install ] || exit 1
 mv "$stage" install
