@@ -57,6 +57,12 @@ fi
 if ! X86_HEADERS_EXPORT_DIR="$work/headers" sh releasetools/test_x86_native_install_headers.sh "$nbmake" --host-check >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
+( export X86_IPC_PAYLOAD=120 X86_HEADERS_EXPORT_DIR="$work/ahci-headers120"
+  if ! sh releasetools/test_x86_native_install_headers.sh "$nbmake" --host-check > "$work/ahci-headers120.log" 2>&1; then cat "$work/ahci-headers120.log"; exit 1; fi
+  if ! sh releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/ahci-headers120" >> "$log" 2>&1; then cat "$log"; exit 1; fi )
 if ! sh releasetools/test_x86_native_ipc_wire.sh "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
@@ -317,4 +323,10 @@ for prefix in '' 'IPC120: '; do
     test "$(grep -Fxc "${prefix}PASS: host-ABI ELF64 VM AVL rejects a disposable truncated-comparator negative control" "$log")" -eq 1
 done
 test "$(grep -Fxc 'PASS: earm actual selected VM page-table source path (no cross-architecture fallback)' "$log")" -eq 1
+for mode in UP SMP; do
+    test "$(grep -Fxc "PASS: host-model GCC ELF32 IPC56 $mode actual production AHCI object and shared PCI/IRQ headers (no device activation)" "$log")" -eq 2
+    for payload in 56 120; do
+        test "$(grep -Fxc "PASS: host-model GCC ELF64 IPC$payload $mode actual production AHCI object and shared PCI/IRQ headers (no device activation)" "$log")" -eq 1
+    done
+done
 echo 'PASS: all required production host archive qualification markers, including libtimers and libc paths'

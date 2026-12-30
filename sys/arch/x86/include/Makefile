@@ -16,6 +16,7 @@ INCS=	aout_machdep.h \
 	intr.h intrdefs.h \
 	lock.h lwp_private.h \
 	math.h mutex.h mtrr.h \
+	minix_interrupt.h \
 	pio.h \
 	pmap.h \
 	pmap_pv.h \

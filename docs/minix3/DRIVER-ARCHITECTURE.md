@@ -115,3 +115,24 @@ so future upstream comparisons remain reproducible.
 Conceptual references: [NetBSD bus space tutorial](https://wiki.netbsd.org/tutorials/bus_space_tutorial/)
 and [driver(9)](https://man.netbsd.org/driver.9). They describe NetBSD's own
 kernel driver model; adapt only the separation of responsibilities to MINIX.
+
+### Shared PCI and x86 interrupt headers for AMD64 storage
+
+The original MINIX PCI register definitions now have one public,
+architecture-independent source in `minix/pci_regs.h`. The two
+`machine/pci.h` headers are aliases. The shared x86 interrupt header
+keeps the existing i386 PIC/APIC values and legacy vectors, while the
+AMD64 public header declares the currently implemented sixteen hardware
+IRQs without importing the i386 software-interrupt gates. Installed
+header and release-set manifests contain the new paths exactly once.
+
+The real AHCI production Makefile now compiles its normal `ahci.o`
+with strict format diagnostics against installed ELF32 and ELF64
+headers, including both native AMD64 IPC profiles and UP/SMP settings.
+Its diagnostic format arguments use exact integer widths. The existing
+32-bit PCI BAR safety check is retained before a width-correct pointer
+conversion. The PCI/VM/IRQ imports remain real service dependencies.
+This is compiler qualification, not an activated device or DMA test.
+The AMD64 storage build/boot graph remains unchanged until actual PCI
+service, interrupt and mapping providers and ordinary storage I/O are
+qualified; no installation or reboot is claimed.

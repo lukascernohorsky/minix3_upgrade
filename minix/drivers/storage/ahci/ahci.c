@@ -116,6 +116,7 @@
 #include <sys/ioc_disk.h>
 #include <sys/mman.h>
 #include <assert.h>
+#include <inttypes.h>
 
 #include "ahci.h"
 #include "ahci_bounds.h"
@@ -396,9 +397,9 @@ static int atapi_read_capacity(struct port_state *ps, int cmd)
 	}
 
 	dprintf(V_INFO,
-		("%s: medium detected (%u byte sectors, %llu MB size)\n",
+		("%s: medium detected (%u byte sectors, %" PRIu64 " MB size)\n",
 		ahci_portname(ps), ps->sector_size,
-		ps->lba_count * ps->sector_size / (1024*1024)));
+		((uint64_t)ps->lba_count * ps->sector_size / (1024*1024))));
 
 	return OK;
 }
@@ -1179,8 +1180,8 @@ static ssize_t port_transfer(struct port_state *ps, u64_t pos, u64_t eof,
 	if ((r = sum_iovec(ps, endpt, iovec, nr_req, &size)) != OK)
 		return r;
 
-	dprintf(V_REQ, ("%s: %s for %lu bytes at pos %llx\n",
-		ahci_portname(ps), write ? "write" : "read", size, pos));
+	dprintf(V_REQ, ("%s: %s for %zu bytes at pos %" PRIx64 "\n",
+		ahci_portname(ps), write ? "write" : "read", (size_t)size, (uint64_t)pos));
 
 	assert(ps->state == STATE_GOOD_DEV);
 	assert(ps->flags & FLAG_HAS_MEDIUM);
@@ -1485,9 +1486,9 @@ static void port_id_check(struct port_state *ps, int success)
 		}
 
 		if (ps->flags & FLAG_HAS_MEDIUM)
-			printf(", %u byte sectors, %llu MB size",
+			printf(", %u byte sectors, %" PRIu64 " MB size",
 				ps->sector_size,
-				ps->lba_count * ps->sector_size / (1024*1024));
+				((uint64_t)ps->lba_count * ps->sector_size / (1024*1024)));
 
 		printf("\n");
 	}
@@ -2242,7 +2243,7 @@ static void ahci_init(int devind)
 		panic("unable to disable AHCI bus mastering before setup");
 
 	/* Map the register area into local memory. */
-	hba_state.base = (u32_t *) vm_map_phys(SELF, (void *) base, size);
+	hba_state.base = (u32_t *) vm_map_phys(SELF, (void *)(uintptr_t)base, size);
 	hba_state.size = size;
 	if (hba_state.base == MAP_FAILED)
 		panic("unable to map HBA memory");

@@ -115,3 +115,25 @@ proti zdrojové verzi.
 Koncepční reference: [návod NetBSD k bus space](https://wiki.netbsd.org/tutorials/bus_space_tutorial/)
 a [driver(9)](https://man.netbsd.org/driver.9). Popisují model ovladačů v jádře
 NetBSD; pro MINIX adaptujeme pouze rozdělení odpovědnosti.
+
+### Společné PCI a x86 IRQ hlavičky pro úložiště AMD64
+
+Původní definice PCI registrů MINIXu mají jediný veřejný
+architektonicky nezávislý zdroj `minix/pci_regs.h`. Obě hlavičky
+`machine/pci.h` na něj odkazují. Společná x86 hlavička přerušení
+zachovává původní hodnoty PIC/APIC a vektorů i386, zatímco veřejná
+hlavička AMD64 popisuje současných šestnáct hardwarových IRQ bez
+převzetí historických softwarových bran i386. Instalační seznamy
+hlaviček a vydání obsahují nové cesty právě jednou.
+
+Ze skutečného produkčního Makefile AHCI lze přeložit běžný objekt
+`ahci.o` s přísnou kontrolou formátovacích řetězců proti
+instalovaným hlavičkám ELF32 a ELF64, pro oba nativní profily IPC AMD64
+a varianty UP/SMP. Diagnostické argumenty používají přesné celočíselné
+typy. Původní kontrola rozsahu 32bitového PCI BAR zůstává zachována
+před typově správným převodem na ukazatel. Importy PCI/VM/IRQ
+zůstávají skutečnými závislostmi služeb. Jde o ověření překladu,
+nikoli aktivaci zařízení ani DMA. Produkční start úložiště AMD64
+zůstává nezměněn, dokud nebudou ověřeny skutečné PCI služby,
+poskytovatelé přerušení a mapování a běžný diskový vstup/výstup.
+Instalace ani restart zatím nejsou ověřeny.

@@ -85,12 +85,14 @@ for bits in 32 64; do
          } exit bad}' "$work/expected-set" "$root/distrib/sets/lists/minix-comp/mi"
     if [ "$bits" = 64 ]; then
         makeinc minix/include/arch/x86_64/include -V '${INCS}' > "$work/amd64-inc"
-        awk '{for(i=1;i<=NF;i++) print "./usr/include/amd64/" $i}' "$work/amd64-inc" | sort > "$work/expected-md"
+        { awk '{for(i=1;i<=NF;i++) print "./usr/include/amd64/" $i}' "$work/amd64-inc";
+          printf "%s\n" ./usr/include/x86/minix_interrupt.h; } | sort > "$work/expected-md"
         awk '$1 !~ /^#/ && NF {if ($2!="minix-comp" || NF!=2) bad=1; print $1} END{exit bad}' \
             "$root/distrib/sets/lists/minix-comp/md.amd64" > "$work/raw"
         sort "$work/raw" > "$work/actual-md"
         cmp "$work/expected-md" "$work/actual-md"
     fi
+    awk '$1=="./usr/include/x86/minix_interrupt.h" {n++; if($2!="minix-comp" || NF!=2) bad=1} END{exit bad || n!=1}' "$root/distrib/sets/lists/minix-comp/md.$machine"
     echo "PASS: ELF$bits actual MINIX public header manifest covered exactly once by minix-comp set"
 
     # Assert every file against the actual evaluated leaf manifests, not a
