@@ -106,8 +106,8 @@ zahodí dotčený neúplný paket; při selhání zápisu zůstane příkaz LED 
 frontě pro další kontrolu. Orientace relativních os se nemění.
 Časovač LED se nyní spustí při čekající práci, opakuje pouze dosud
 neodeslané bajty při volném řadiči a sleduje poslední ACK i s prázdnou
-frontou. Plná fronta zahodí jen nový požadavek bez zrušení čekajícího
-ACK. Při chybě čtení či zápisu řadiče, timeoutu nebo chybějící či
+frontou. Rychlé změny LED nahrazují pouze dosud neodeslanou masku;
+odeslaný bajt zůstává stejný až do ACK nebo výslovného RESEND. Při chybě čtení či zápisu řadiče, timeoutu nebo chybějící či
 neplatné odpovědi se inicializace ukončí místo pokračování s neznámou
 hodnotou. Čekající odeslaný bajt zůstává chráněn; automatický reset
 zařízení zatím není implementován. Klávesa Pause v přeložené sadě
@@ -374,3 +374,11 @@ Regrese plánování HID také vytvoří celou CPU mapu 1024 rámců a porovná
 ji s absolutním časováním mikrorámců. Nejde o DMA seznam řadiče,
 rezervaci přenosové kapacity ani fyzické dotazování HID. Výsledky
 hardwarové kvalifikace zůstávají NEPROVEDENO.
+
+Regresní test nyní reprodukuje dlouhou sérii běžných změn Caps Lock
+a Num Lock při čekání příkazu či jeho masky na ACK. Čeká pouze poslední
+dosud neodeslaný požadovaný stav; při RESEND se již vyslaná maska
+nezmění. Také při obsazeném řadiči zůstane jediná nejnovější transakce.
+Původní plná fronta zahodila poslední stav a LED zůstaly zastaralé.
+Testy skutečné obsluhy IRQ a striktní sestavení objektů i386 UP/SMP
+prošly; fyzické LED je ještě potřeba zkoušet.

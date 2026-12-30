@@ -345,21 +345,45 @@ int main(void)
 	assert(!kbd_watchdog_set && !kbdout.expect_ack);
 	puts("PASS: watchdog retries only unsent data and monitors final pending ACK");
 
-	/* Ordinary rapid LED changes while a keyboard byte awaits its ACK. */
+	/* Rapid LED updates before command ACK replace only the unsent
+	 * parameter. After that parameter is sent, RESEND must still resend
+	 * the exact original byte while later desired states coalesce. */
 	output_count = 0;
-	for (unsigned n = 0; n < KBD_OUT_BUFSZ / 2; n++)
-		set_leds(LED_CAPS_LOCK);
-	assert(output_count == 1 && kbdout.expect_ack &&
-	    kbdout.offset + kbdout.avail == KBD_OUT_BUFSZ);
 	set_leds(LED_CAPS_LOCK);
 	assert(output_count == 1 && kbdout.expect_ack &&
-	    kbdout.offset + kbdout.avail == KBD_OUT_BUFSZ);
-	for (unsigned n = 0; n < KBD_OUT_BUFSZ; n++)
-		keyboard(KB_ACK);
-	assert(output_count == KBD_OUT_BUFSZ && !kbdout.avail &&
-	    !kbdout.expect_ack);
+	    last_keyboard_output == LED_CODE);
+	for (unsigned n = 0; n < KBD_OUT_BUFSZ * 4; n++)
+		set_leds(n % 2 ? LED_NUM_LOCK : LED_CAPS_LOCK);
+	keyboard(KB_ACK);
+	assert(output_count == 2 && last_keyboard_output == LED_NUM_LOCK &&
+	    kbdout.expect_ack && !kbdout.avail);
+	for (unsigned n = 0; n < KBD_OUT_BUFSZ * 4; n++)
+		set_leds(n % 2 ? LED_CAPS_LOCK : LED_NUM_LOCK);
+	/* New desired state cannot change the outstanding data byte. */
+	keyboard(KB_RESEND);
+	assert(output_count == 3 && last_keyboard_output == LED_NUM_LOCK &&
+	    kbdout.expect_ack && kbdout.avail == 2);
+	keyboard(KB_ACK);
+	assert(output_count == 4 && last_keyboard_output == LED_CODE);
+	keyboard(KB_ACK);
+	assert(output_count == 5 && last_keyboard_output == LED_CAPS_LOCK);
+	keyboard(KB_ACK);
+	assert(output_count == 5 && !kbdout.avail && !kbdout.expect_ack);
 	timer_fire();
-	puts("PASS: full LED queue drops new request and preserves ordered ACKs");
+	puts("PASS: rapid LED updates converge to newest desired state, preserve in-flight byte and ordered ACKs");
+
+	/* Busy before the initial command: coalesce a pending complete pair. */
+	status = KB_IN_FULL; output_count = 0;
+	for (unsigned n = 0; n < KBD_OUT_BUFSZ * 2; n++)
+		set_leds(n % 2 ? LED_NUM_LOCK : LED_CAPS_LOCK);
+	assert(!output_count && kbdout.avail == 2 && !kbdout.expect_ack);
+	status = 0; timer_fire();
+	assert(output_count == 1 && last_keyboard_output == LED_CODE);
+	keyboard(KB_ACK);
+	assert(output_count == 2 && last_keyboard_output == LED_NUM_LOCK);
+	keyboard(KB_ACK); timer_fire();
+	assert(!kbdout.avail && !kbdout.expect_ack);
+	puts("PASS: busy controller retains only newest unsent complete LED transaction");
 
 	controller_mode = 1;
 	output_count = 0;

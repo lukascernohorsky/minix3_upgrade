@@ -245,14 +245,17 @@ set_leds(unsigned char ledmask)
 {
 	if (kbdout.leds_disabled)
 		return;
-	if (kbdout.avail == 0)
+	/* LED requests are complete desired masks, not independent events.
+	 * Keep the newest unsent mask. If LED_CODE was sent, its pending
+	 * parameter is still safe to update; a transmitted byte remains
+	 * immutable in inflight until its ACK or explicit RESEND. */
+	if (kbdout.avail != 0) {
+		kbdout.buf[kbdout.offset + kbdout.avail - 1] = ledmask;
+	} else {
 		kbdout.offset = 0;
-	/* If full, drop only the new request. An in-flight byte still owns
-	 * its ACK. */
-	if (kbdout.offset + kbdout.avail + 2 <= KBD_OUT_BUFSZ) {
-		kbdout.buf[kbdout.offset+kbdout.avail] = LED_CODE;
-		kbdout.buf[kbdout.offset+kbdout.avail+1] = ledmask;
-		kbdout.avail += 2;
+		kbdout.buf[0] = LED_CODE;
+		kbdout.buf[1] = ledmask;
+		kbdout.avail = 2;
 	}
 	if (!kbdout.expect_ack || kbdout.resend_pending)
 		kbd_send();

@@ -112,7 +112,8 @@ failed reads discard affected partial frames; failed LED writes retain the
 queued command for a later poll. Raw relative axis orientation is unchanged.
 The LED watchdog now starts with pending work, retries only unsent bytes
 on a quiet controller and monitors the last ACK even with an empty queue.
-A full LED queue drops the new request without clearing an in-flight ACK.
+Rapid LED changes replace only the newest unsent mask; transmitted bytes
+retain their exact value through acknowledgement or explicit RESEND.
 Initialization stops on controller read/write failure, busy timeout or
 missing/invalid reply rather than proceeding with an unknown value.
 A stalled sent byte remains pending; automatic hardware reset is not
@@ -383,3 +384,11 @@ The HID planning regression also expands the complete 1024-frame CPU
 membership map, comparing it with absolute microframe timing. This is
 not a controller DMA frame-list, bandwidth reservation or physical HID
 polling. The hardware acceptance results remain NOT RUN.
+
+The LED regression now reproduces a long burst of ordinary Caps Lock and
+Num Lock changes while either the command or its mask is awaiting ACK.
+Only the latest unsent desired state remains pending; the in-flight mask
+is preserved verbatim on RESEND. A busy controller similarly retains
+one complete newest transaction. The old queue dropped the latest state
+when full, leaving the LEDs stale. Actual IRQ fixtures and strict i386
+UP/SMP object compilation passed; physical LEDs still require testing.
