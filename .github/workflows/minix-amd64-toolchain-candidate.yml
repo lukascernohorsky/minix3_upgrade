@@ -4,6 +4,14 @@ on:
     branches: ['tests/amd64-runcom-completion-vm-boot-supervisor-20261230']
     paths:
       - 'releasetools/amd64_toolchain.sh'
+      # These exact native source paths are compiled by the candidate gate.
+      - 'minix/include/minix/native_vm_rs_priv.h'
+      - 'minix/kernel/arch/x86_64/boot_vm.c'
+      - 'minix/kernel/arch/x86_64/native_context.c'
+      - 'minix/kernel/arch/x86_64/include/native_boot_param_io.h'
+      - 'minix/kernel/arch/x86_64/include/native_pm_runctl.h'
+      - 'minix/servers/vfs/exec.c'
+      - 'minix/servers/vm/arch/x86_64/pagetable.c'
       - 'releasetools/test_native_host_compat.sh'
       - 'releasetools/test_x86_native_mthread_archive.sh'
       - 'releasetools/test_x86_native_staged_sdk.sh'
