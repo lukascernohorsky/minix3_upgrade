@@ -1103,6 +1103,10 @@ OFF(mess_rs_req, name, 16, 24);
 WIDTH(mess_rs_req, name);
 OFF(mess_rs_req, subtype, 20, 32);
 FIXED_WIDTH(mess_rs_req, subtype, 32);
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+_Static_assert(__builtin_offsetof(mess_rs_req, inline_name)==36, "native RS lookup name offset");
+_Static_assert(sizeof(((mess_rs_req *)0)->inline_name)==16, "native RS lookup name size");
+#endif
 OFF(mess_sigcalls, map, 0, 0);
 FIXED_WIDTH(mess_sigcalls, map, 128);
 OFF(mess_sigcalls, endpt, 16, 16);
@@ -1439,6 +1443,7 @@ for bits in 32 64; do
     "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
 done
 echo 'IPC size census: i386 256/256 fit; amd64 260/260 fit (56-byte payload)'
+sh releasetools/test_amd64_rs_lookup_inline.sh
 
 # Compile the complete production header in both data models.
 for bits in 32 64; do

@@ -570,3 +570,29 @@ Only the qualification build reports the category; no addresses,
 payload contents or access rights are printed. The production kernel
 does not contain these test hooks. This is diagnostic evidence, not
 a change in permission or a completed boot.
+
+### Native service-name lookup without a peer-memory copy
+
+CI #29 classified the EPERM in both actual profiles as the requester
+context check. The shipped RS entry names its signal manager as SELF;
+VM names its manager as rs, which the ordinary service configuration
+parser resolves using minix_rs_lookup before sending RS_EDIT. The
+legacy lookup transfers a pointer and name length and is not an edit
+transaction. The native lookup now carries a bounded NUL-terminated
+service label directly in the existing reserved message bytes, marked
+with version 1. This removes the need to copy peer memory for a name,
+without changing the common RS lookup or kernel authorization.
+Both 56- and 120-byte profiles retain their message sizes, existing
+field offsets and the ordinary lookup opcode; i386 keeps its original
+protocol. The native receiver rejects malformed versions, pointer
+fields, lengths and inconsistent termination without a remote-copy
+fallback. The common active-service name lookup and ESRCH semantics
+are retained. The producer's local errors use positive libc errno.
+
+The regression executes the actual producer and receiver using an
+inert local label table and no live IPC. It covers sequential labels,
+maximum/invalid lengths and rejected malformed fields in both native
+envelopes. The actual ELF32/ELF64 objects and full architecture gate
+passed. This is a candidate correction for the observed failure:
+the next actual QEMU run must establish whether VM configuration
+and subsequent service startup now progress.

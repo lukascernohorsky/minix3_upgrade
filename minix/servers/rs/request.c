@@ -1161,11 +1161,25 @@ int do_lookup(m_ptr)
 message *m_ptr;
 {
 	static char namebuf[100];
-	int len, r;
+	int len;
+#if !MINIX_IPC_CONFIG_NATIVE_AMD64
+	int r;
+#endif
 	struct rproc *rrp;
 	struct rprocpub *rrpub;
 
 	len = m_ptr->m_rs_req.name_len;
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	_Static_assert(sizeof(m_ptr->m_rs_req.inline_name)==RS_MAX_LABEL_LEN,
+	    "RS lookup label capacity");
+	if (m_ptr->m_rs_req.subtype != RS_LOOKUP_INLINE_VERSION ||
+	    m_ptr->m_rs_req.name || m_ptr->m_rs_req.addr ||
+	    len < 2 || len > RS_MAX_LABEL_LEN ||
+	    m_ptr->m_rs_req.inline_name[len-1] != '\0' ||
+	    memchr(m_ptr->m_rs_req.inline_name, '\0', len-1))
+		return EINVAL;
+	memcpy(namebuf, m_ptr->m_rs_req.inline_name, len);
+#else
 
 	if(len < 2 || len >= sizeof(namebuf)) {
 		printf("RS: len too weird (%d)\n", len);
@@ -1180,6 +1194,7 @@ message *m_ptr;
 	}
 
 	namebuf[len] = '\0';
+#endif
 
 	rrp = lookup_slot_by_label(namebuf);
 	if(!rrp) {

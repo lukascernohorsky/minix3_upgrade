@@ -2527,7 +2527,8 @@ typedef struct {
 	const char	*name;
 	int		subtype;
 #ifdef __LP64__
-	uint8_t padding[20];
+	char inline_name[16]; /* native RS_LOOKUP, including NUL */
+	uint8_t padding[4];
 #else
 	uint8_t padding[32];
 #endif

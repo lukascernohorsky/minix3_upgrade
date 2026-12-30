@@ -550,3 +550,26 @@ se nemění. Kategorie se vypisuje pouze v kvalifikačním sestavení;
 adresy, obsah zpráv ani přístupová oprávnění se nevypisují.
 Produkční jádro neobsahuje testovací výpisy. Jde o diagnostiku, ne o
 změnu oprávnění či dokončený boot.
+
+### Nativní vyhledání služby bez kopie cizí paměti
+
+CI #29 v obou skutečných profilech lokalizovalo EPERM na kontrolu
+kontextu žadatele. Konfigurace RS používá správce signálů SELF,
+zatímco VM jmenuje správce rs; běžný parser konfigurace proto před
+RS_EDIT volá minix_rs_lookup. Původní dotaz předává ukazatel a délku
+jména a není součástí transakce editace. Nativní dotaz nyní přenáší
+omezené jméno služby včetně NUL přímo v rezervovaných bajtech zprávy,
+s označením verze 1. Odpadá kopie cizí paměti pro jméno, bez změny
+běžného vyhledávání RS nebo oprávnění jádra.
+Oba profily 56 a 120 bajtů zachovávají velikost zprávy, původní offsety
+i běžné číslo dotazu, i386 zachovává původní protokol. Příjemce odmítá
+neplatnou verzi, ukazatele, délku nebo ukončení jména bez náhradní
+kopie cizí paměti. Zachováno je vyhledání aktivní služby i ESRCH.
+Lokální chyby v libc používají kladnou hodnotu errno.
+
+Regrese provádí skutečný kód producenta a příjemce s neaktivní
+lokální tabulkou jmen a bez živého IPC. Pokrývá opakované názvy,
+hraniční délky i odmítnutí chybných záznamů v obou profilech.
+Skutečné objekty ELF32/ELF64 a úplná kontrola architektury prošly.
+Jde o kandidátní opravu; její dopad na konfiguraci VM a další boot
+musí potvrdit skutečný běh QEMU.

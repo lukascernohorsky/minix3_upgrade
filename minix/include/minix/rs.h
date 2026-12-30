@@ -56,6 +56,7 @@ Interface to the reincarnation server
 #define RS_NR_PCI_DEVICE	32
 #define RS_NR_PCI_CLASS		 4
 #define RS_MAX_LABEL_LEN	16
+#define RS_LOOKUP_INLINE_VERSION 1 /* native pointer-free lookup request */
 #define RS_MAX_IPCF_STR_LEN	 (RS_MAX_LABEL_LEN+12)
 #define RS_MAX_IPC_FILTERS	 4
 
