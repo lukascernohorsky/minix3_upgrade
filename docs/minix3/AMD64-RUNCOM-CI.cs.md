@@ -754,3 +754,19 @@ SATA sondy.
 
 Diagnostika firmware hlásí PRESENT či EMPTY bez zveřejnění adres;
 kvalifikace QEMU vyžaduje právě jednu takovou značku při úspěšném předání.
+
+### Předběžná kontrola kořenové tabulky ACPI v EFI
+
+Nativní EFI aplikace vybírá jedinečnou standardní konfigurační položku
+ACPI 2.0 (nebo starší ACPI, pokud položka 2.0 není přítomna).
+Ještě v mapování firmware prověřuje signaturu a kontrolní součty RSDP,
+potom signaturu adresáře XSDT/RSDT, omezenou délku, šířku jednotlivých
+položek a kontrolní součet. Každé celé čtení musí náležet do jediné
+nezávisle ověřené čitelné oblasti EFI ACPI reclaim/NVS. Jinou paměť
+nečte ani nemapuje, ovladači neposkytuje žádné adresy ani oprávnění.
+Jednotlivé položky adresáře dále nesleduje. Hostitelské testy používají
+vlastní pole pro XSDT i RSDT a ověřují chybějící či nečitelné oblasti.
+Úspěšné předání v kvalifikačním QEMU vyžaduje skutečnou značku potvrzení
+kořenové tabulky firmware. Boot z RAM sám zůstává nezávislý na ACPI;
+aktivace služby ACPI, kontrola jednotlivých tabulek, vlastnictví DMA a
+skutečná SATA sonda zůstávají dalšími podmínkami.

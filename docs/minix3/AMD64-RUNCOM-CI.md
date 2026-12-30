@@ -782,3 +782,20 @@ isolation or permission to run the SATA probe.
 
 The firmware diagnostics report PRESENT or EMPTY without exposing addresses;
 QEMU qualification requires exactly one such marker per successful transfer.
+
+### EFI ACPI root preflight
+
+The native EFI application selects the unique standard ACPI 2.0
+configuration entry (or the legacy ACPI entry when no 2.0 entry exists).
+While EFI's own mapping remains active, it verifies the RSDP signature
+and checksums, then the selected XSDT/RSDT directory signature, bounded
+length, entry width and checksum. Each entire read must be within one
+independently validated readable EFI ACPI reclaim/NVS interval. Other
+memory is neither read nor mapped; no addresses or authority are
+published to a driver. The root directory entries are not followed.
+Ordinary host fixtures use owned arrays for both XSDT and RSDT and verify
+the absent and unreadable inventory cases. Successful transfer in the
+QEMU qualification requires the actual firmware root verification marker.
+The RAM boot itself remains independent of ACPI availability; ACPI service
+activation, child-table validation, DMA ownership and the actual SATA
+probe remain separate gates.

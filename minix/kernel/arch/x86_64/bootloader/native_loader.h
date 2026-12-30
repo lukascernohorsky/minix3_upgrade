@@ -36,6 +36,8 @@ struct amd64_loader_input {
     const void *efi_map;
     size_t efi_bytes, efi_stride;
     unsigned efi_version;
+    uint64_t acpi_rsdp_candidate;
+    unsigned acpi_generation;
     struct minix_amd64_boot_module modules[MINIX_AMD64_MAX_MODULES];
     size_t module_count, kernel_index;
     struct amd64_kernel_root_span extra[AMD64_ROOT_MAX_SPANS];

@@ -247,6 +247,10 @@ boot() {
         test "$(grep -Fxc "NATIVE: HIGH HALF ENTRY" "$out/seen")" = 1
         test "$(grep -Fxc "NATIVE: ROOT READY" "$out/seen")" = 1
         test "$(grep -Ec "^NATIVE: ACPI MEMORY INVENTORY (PRESENT|EMPTY)$" "$out/seen")" = 1
+        test "$(grep -Ec "^NATIVE: ACPI ROOT TABLE (VERIFIED|UNAVAILABLE)$" "$out/seen")" = 1
+        grep -Fxq "NATIVE: ACPI ROOT TABLE VERIFIED" "$out/seen" || {
+            echo "Firmware ACPI root table could not be qualified"; return 1;
+        }
         if grep -q "ABORT BEFORE EXIT" "$out/seen"; then exit 1; fi
     fi
 }

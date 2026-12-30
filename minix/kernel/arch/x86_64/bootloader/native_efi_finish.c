@@ -1,4 +1,5 @@
 #include "native_efi_finish.h"
+#include "native_efi_acpi.h"
 #ifdef MINIX_LOADER_DIAGNOSTICS
 #include "serial.h"
 #define CHECK_STAGE(s) serial_write("NATIVE: " s "\r\n")
@@ -66,6 +67,10 @@ EFI_STATUS amd64_native_efi_finish(EFI_HANDLE image,EFI_BOOT_SERVICES *bs,
             CHECK_STAGE("ACPI MEMORY INVENTORY PRESENT");
         else
             CHECK_STAGE("ACPI MEMORY INVENTORY EMPTY");
+        if (efi_acpi_root_valid(&handoff->inventory,in->acpi_rsdp_candidate,in->acpi_generation))
+            CHECK_STAGE("ACPI ROOT TABLE VERIFIED");
+        else
+            CHECK_STAGE("ACPI ROOT TABLE UNAVAILABLE");
         CHECK_STAGE("ROOT READY");
         status=bs->ExitBootServices(image,key);
         if (status==EFI_SUCCESS) {

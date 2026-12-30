@@ -1,5 +1,6 @@
 /* Native EFI volume reader. Trusted development ESP, no runtime protocols. */
 #include "native_efi_finish.h"
+#include "native_efi_acpi.h"
 #include <minix/type.h>
 #include <minix/com.h>
 #include <string.h>
@@ -127,6 +128,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image,EFI_SYSTEM_TABLE *st)
     if (!st||!st->BootServices||reloc!=efi_main) return EFI_DEVICE_ERROR;
     bs=st->BootServices;
     memset(&in,0,sizeof(in));
+    in.acpi_rsdp_candidate=efi_acpi_root_pointer(st,&in.acpi_generation);
     used=0;
     port_write(UART+1,0); port_write(UART+3,128); port_write(UART,1);
     port_write(UART+1,0); port_write(UART+3,3); port_write(UART+2,7); port_write(UART+4,3);
