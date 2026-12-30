@@ -11,6 +11,11 @@ for tool in ifconfig dhcpcd ping ping6 route awk grep sleep; do
     command -v "$tool" >/dev/null || exit 1
 done
 test -x /usr/bin/true
+# Actual installed awk must expand POSIX byte classes without aborting.
+printf 'a 1\n' | awk '$1 == "a" && $2 ~ /^[[:digit:]]+$/ && /[[:space:]]/ {ok=1} END {exit !ok}' || {
+    echo "network probe: native awk character-class check failed" >&2
+    exit 1
+}
 interfaces=$(ifconfig -l)
 set -- $(printf "%s\n" "$interfaces" | tr ' ' '\n' | grep -v '^lo[0-9]')
 test "$#" -eq 1

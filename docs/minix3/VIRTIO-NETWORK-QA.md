@@ -147,3 +147,14 @@ and independent SLAAC qualification. DAD and overall guest timeouts are
 unchanged. The host fixtures cover deferred completion, persistent
 tentative/missing/wrong-prefix addresses, failed status and gateway.
 Actual static IPv6 and SLAAC still require guest confirmation.
+
+CI #136 printed the configured usable fd00:6d69:6e69:78::15/64 address
+in both guest modes, but the imported awk aborted during the ordinary
+POSIX character-class check. Its lexer iterated over 259 internal DFA
+slots instead of the non-NUL unsigned-byte domain when calling ctype.
+The bound now uses UCHAR_MAX without changing the DFA capacity or the
+libc range checks. The host regression links the real lexer and buffer
+helpers and checks all 12 character classes, normal and negated, with a
+strict byte-domain classifier. The guest probe also requires real awk
+character classes before running any network checks. The IPv6 gateway
+and SLAAC still need guest confirmation.

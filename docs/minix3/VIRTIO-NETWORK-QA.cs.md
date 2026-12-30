@@ -137,3 +137,13 @@ kontrolu SLAAC. DAD ani celkové časové limity hostovaného systému se neměn
 Hostitelské zkoušky pokrývají zpožděné dokončení, trvale nepotvrzenou,
 chybějící či chybnou adresu, chybu výpisu a brány. Skutečná statická IPv6
 a SLAAC zůstávají k ověření v hostovaném systému.
+
+CI #136 vypsalo nastavenou použitelnou adresu fd00:6d69:6e69:78::15/64
+v obou režimech. Při běžné kontrole POSIX tříd znaků však převzatý awk
+skončil chybou. Lexikální analyzátor pro ctype chybně procházel 259
+interních pozic DFA místo nenulových hodnot unsigned char. Oprava
+používá mez UCHAR_MAX, nemění kapacitu DFA ani kontroly rozsahu libc.
+Hostitelský test linkuje skutečný lexer a pomocné funkce pro buffery,
+ověřuje všech 12 tříd v kladné i negované podobě s kontrolou rozsahu.
+Sonda v hostovaném systému před sítí samostatně vyžaduje funkční POSIX
+třídy znaků v awk. IPv6 brána a SLAAC stále čekají na ověření.
