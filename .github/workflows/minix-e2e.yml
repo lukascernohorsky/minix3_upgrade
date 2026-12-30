@@ -407,6 +407,7 @@ jobs:
           test -x "$nbmake"
           CC=cc sh releasetools/test_i386_shared_build_integrity.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-shared-build-integrity.log"
           CC=cc sh releasetools/test_i386_libsys_helpers.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-libsys-helpers.log"
+          CC=cc sh releasetools/test_libminc_explicit_memset.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-libminc-explicit-memset.log"
           sh releasetools/test_x86_service_build_graph.sh "$nbmake" i386 2>&1 | tee "$RUNNER_TEMP/minix-results/01-shared-build-graph.log"
           sh releasetools/test_i386_curses_fileio.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-curses-fileio.log"
           sh releasetools/test_i386_kernel_generated_headers.sh "$nbmake" 2>&1 | tee "$RUNNER_TEMP/minix-results/01-kernel-generated-headers.log"

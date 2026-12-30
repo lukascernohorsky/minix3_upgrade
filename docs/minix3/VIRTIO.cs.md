@@ -865,3 +865,16 @@ prochází v obou režimech (ELF32 překlad/link; ELF64 běh a UBSan).
 Hostitelské testy osmi služeb a kontroly cílových objektů prošly.
 Experimentální správce fyzické paměti nemá aktivovanou hardwarovou cestu;
 nové služby vyžadují skutečné ověření vybraných testů v hostovaném systému.
+
+### Kvalifikace nativního linku služeb (2026-12-30)
+
+[Plné i386 CI #131](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52738519596)
+prošlo hostitelskými kontrolami a cross-toolchainem, skončilo při linku
+nativní služby random. Existující implementace NetBSD `explicit_memset`
+chyběla v minimální knihovně C pro služby MINIXu. Do produkčního manifestu
+libminc včetně bitcode grafu přidáváme původní společný zdroj; volání
+bezpečného nulování zůstávají zachována. Nový předtest překládá skutečný
+objekt produkčním receptem libminc a ověřuje vyřešení symbolu pro cílové
+objekty random, VirtIO RNG a VirtIO SCSI v obou datových modelech. Běží
+pouze běžný lokální test nulování bufferu, nikoli zařízení v guestu.
+Plné vydání a skutečná kvalifikace v guestu stále zbývají.

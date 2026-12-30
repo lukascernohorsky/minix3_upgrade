@@ -1092,3 +1092,17 @@ UBSan). The eight service host fixtures and their target-object checks
 pass. The experimental ownership broker/hardware activation remains
 disabled, and no new service is considered guest-qualified until the
 actual selected runtime checks complete.
+
+### Native service link qualification (2026-12-30)
+
+[Full i386 CI #131](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52738519596)
+passed host preflight and the cross-toolchain, then stopped at the native
+random service link. The existing NetBSD `explicit_memset` implementation
+was absent from the shared minimal C library used by MINIX services. Add
+its original common source to the libminc production object manifest,
+including the bitcode graph; do not remove or replace the deliberate
+clearing calls. The new host preflight builds the real object from the
+production libminc recipe and requires symbol resolution for random,
+VirtIO RNG and VirtIO SCSI target objects on both data models. It executes
+only a normal local buffer clearing fixture, not a guest device. Full
+release and guest qualification are still required.
