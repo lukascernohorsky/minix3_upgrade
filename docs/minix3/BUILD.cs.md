@@ -352,3 +352,13 @@ nativní testy. Jde o důkaz překladu/linku, nikoli živého ACPI, firmwaru,
 PCI či SATA. Aktivace ACPI čeká na samostatnou kvalifikaci životního
 cyklu a pravidel přístupu. Jde o datované úpravy existující adaptace
 MINIXu odvozené od ACPICA, nikoli nahrazení upstream ACPICA.
+
+[Runcom CI #48](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52736774948)
+prošlo v obou profilech včetně nativního přihlašovacího shellu v CPL3.
+[CI nástrojového řetězce #8](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52736774901)
+došlo až ke kontrole celého ACPICA, kde historický Clang odmítl zkrácenou
+nulovou inicializaci struktury při zpracování PCI směrování. Pojmenovaná
+nulová inicializace zachovává původní stav i logiku směrování. Kontrola
+zdrojů našla obdobnou inicializaci metadat baterie; explicitně používá
+původní nulovou hodnotu neznámé jednotky. Kontrola chybějících položek
+zůstává zapnutá. Jde o opravu překladu, nikoli aktivaci ACPI, PCI či disku.

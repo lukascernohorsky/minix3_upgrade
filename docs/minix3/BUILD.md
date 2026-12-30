@@ -358,3 +358,14 @@ not proof of live ACPI tables, firmware operation, PCI or SATA access;
 ACPI activation remains disabled pending separate lifecycle and access
 policy qualification. These dated changes to the existing ACPICA-derived
 MINIX adaptation are not a replacement of upstream ACPICA.
+
+[Runcom CI #48](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52736774948)
+passed both profiles, including the native login shell in CPL3.
+[Toolchain CI #8](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52736774901)
+reached the complete ACPICA object gate, where the historical Clang rejected
+an abbreviated aggregate zero initializer in the PCI routing callback.
+The named zero initializer preserves the existing state and routing behavior.
+The source audit also found the corresponding battery metadata initializer;
+it now names the existing zero-valued unknown unit. The ACPICA object gate
+explicitly retains missing-field diagnostics. This is a compilation fix,
+not activation of ACPI, PCI or disk functionality.

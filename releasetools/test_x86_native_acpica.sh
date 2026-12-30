@@ -59,7 +59,7 @@ for bits in 32 64; do
     obj="$work/ELF$bits"; mkdir "$obj"
     acpi_make() {
         MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" CPPFLAGS="$baseflags" \
-            CFLAGS="-ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector -std=gnu99 -O2 -Wall -Wextra -Wno-unused-parameter" \
+            CFLAGS="-ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector -std=gnu99 -O2 -Wall -Wextra -Wmissing-field-initializers -Wno-unused-parameter" \
             "$nbmake" -m "$root/share/mk" -C "$driver" MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
             _SRC_TOP_OBJ_="$obj" MAKECONF=/dev/null USETOOLS=no MKUNPRIVED=yes CC="$model_cc $model_flags" ACTIVE_CC="$active_cc" "$@"
     }

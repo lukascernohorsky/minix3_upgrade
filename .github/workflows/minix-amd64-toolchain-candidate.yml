@@ -10,6 +10,8 @@ on:
       - 'minix/drivers/power/acpi/include/platform/acenv.h'
       - 'minix/drivers/power/acpi/include/platform/acminix.h'
       - 'minix/drivers/power/acpi/osminixxf.c'
+      - 'minix/drivers/power/acpi/pci.c'
+      - 'minix/drivers/power/acpi/battery_metadata.c'
       - 'releasetools/test_x86_native_acpica.sh'
       - 'minix/kernel/arch/x86_64/boot_vm.c'
       - 'minix/kernel/arch/x86_64/native_context.c'
