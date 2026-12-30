@@ -699,3 +699,13 @@ linkování úložišť je součástí stávajícího workflow AMD64 runcom.
 Přístup k firmwaru ACPI, přerušení, autorizace prostředků, přenos SATA,
 instalační médium a boot z nainstalovaného disku čekají na samostatné
 provozní ověření.
+
+[Runcom CI #50](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52755538645)
+se zastavilo před spuštěním hostovaného systému při sestavení ACPICA
+s posílenými kontrolami GCC. Šestibajtové OEM ID a osmibajtové OEM Table ID
+jsou pevně široká bajtová pole, nikoli řetězce C. Normalizace kopíruje
+nejvýše šířku pole a kratší vstup doplní nulami; zachovává porovnání,
+signaturu i validaci tabulek. Hostitelská kontrola objektů výslovně
+zapíná fortifikaci, nativní zkouška ověřuje 18 běžných kombinací
+identifikátorů a délek polí bez přístupu k firmwaru. Žádné varování,
+validace ani oprávnění služby nejsou oslabeny.

@@ -56,9 +56,14 @@ for bits in 32 64; do
     # The imported ACPICA diagnostic no-op inline functions have unused named parameters.
     x86_archive_compile $baseflags -DACPI_LIBRARY -ffreestanding -std=gnu99 \
         -Wall -Wextra -Werror -Wno-unused-parameter -fsyntax-only "$work/width.c"
+    # Match the hosted GCC runcom environment, including fixed-field diagnostics.
+    host_fortify=
+    if [ "$native_archive" = no ]; then
+        host_fortify='-D_FORTIFY_SOURCE=2'
+    fi
     obj="$work/ELF$bits"; mkdir "$obj"
     acpi_make() {
-        MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" CPPFLAGS="$baseflags" \
+        MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" CPPFLAGS="$baseflags $host_fortify" \
             CFLAGS="-ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector -std=gnu99 -O2 -Wall -Wextra -Wmissing-field-initializers -Wno-unused-parameter" \
             "$nbmake" -m "$root/share/mk" -C "$driver" MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
             _SRC_TOP_OBJ_="$obj" MAKECONF=/dev/null USETOOLS=no MKUNPRIVED=yes CC="$model_cc $model_flags" ACTIVE_CC="$active_cc" "$@"
@@ -131,5 +136,12 @@ C
         "${CC:-cc}" -m64 -no-pie "$work/math.o" "$obj/utmath.o" -o "$work/math"
         "$work/math"
         echo 'PASS: host-model GCC ELF64 actual ACPICA native integer arithmetic (no service execution)'
+        x86_archive_compile $baseflags -DACPI_LIBRARY -D_FORTIFY_SOURCE=2 -ffreestanding -fno-builtin -O2 \
+            -std=gnu99 -Wall -Wextra -Werror -Wno-unused-parameter \
+            -ffunction-sections -fdata-sections -I"$driver" \
+            -c releasetools/test_acpica_fixed_ids.c -o "$work/fixed-ids.o"
+        "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/fixed-ids.o" -o "$work/fixed-ids"
+        "$work/fixed-ids"
+        echo 'PASS: actual ACPICA fixed IDs, 18 ordinary padding/truncation cases (no firmware access)'
     fi
 done

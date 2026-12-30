@@ -772,3 +772,13 @@ checks are retained. The complete storage gate runs in the existing
 AMD64 runcom workflow. ACPI firmware access, interrupts, resource
 authorization, SATA transfers, installer media and installed-disk boot
 remain separate runtime qualification requirements.
+
+[Runcom CI #50](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52755538645)
+stopped before guest execution in the fortified GCC build of the actual
+ACPICA table lookup. The six-byte OEM ID and eight-byte OEM table ID are
+fixed-width byte fields, not C strings. Their normalization now copies up
+to the field width and zero-pads shorter inputs, retaining the existing
+lookup comparisons, signature handling and table validation. The host-model
+object gate explicitly enables fortification; a native test exercises 18
+ordinary identifier and field-width combinations, without touching firmware.
+No compiler warning, validation, or service permission is disabled.
