@@ -60,3 +60,36 @@ grep -Fq 'options=(--virtio --virtio-net)' "$flow"
 grep -Fq 'true) options+=(--virtio-net-functional)' "$flow"
 grep -Fq 'sha256sum --strict -c .ci-fixture-sha256' "$flow"
 echo 'PASS: 16 exact lane plans, 5 exact result-gate cases, both transport selectors retained'
+# The device qualification gate is separate: all three real-QEMU result
+# markers must be present. These fixtures validate only the gate.
+awk '
+  /<<.PYDEVICE.$/ { active=1; next }
+  active && /^          PYDEVICE$/ { exit }
+  active { sub(/^          /, ""); print }
+' "$flow" > "$tmp/verify-devices.py"
+test -s "$tmp/verify-devices.py"
+printf '%s\n' '{"login":true,"virtio_rng":"two starts, device completion and zero-credit pool ingress, read and stop","virtio_scsi":"guest write/read/close and exact host scratch image persistence","virtio_9p":"two guest mount/read/metadata/unmount cycles, write/link denied"}' > "$tmp/devices.json"
+python3 "$tmp/verify-devices.py" "$tmp/devices.json"
+for remove in login virtio_rng virtio_scsi virtio_9p; do
+    python3 - "$tmp/devices.json" "$remove" > "$tmp/bad.json" <<'PY'
+import json,sys
+with open(sys.argv[1]) as f:
+    data=json.load(f)
+del data[sys.argv[2]]
+print(json.dumps(data))
+PY
+    if python3 "$tmp/verify-devices.py" "$tmp/bad.json" > "$tmp/log" 2>&1; then
+        echo "Missing device qualification accepted: $remove" >&2
+        exit 1
+    fi
+    grep -q 'Missing completed VirtIO service guest qualification' "$tmp/log"
+done
+grep -Fq 'options+=(--virtio-rng --virtio-scsi --virtio-9p)' "$flow"
+grep -Fq "contains(github.event.head_commit.message, '[minix-virtio-devices]')" "$flow"
+for opt in --virtio-scsi --virtio-9p; do
+    if python3 releasetools/test_minix_uefi.py "$opt" --cdrom a b c d >"$tmp/log" 2>&1; then
+        echo "Incompatible device probe accepted: $opt" >&2; exit 1
+    fi
+    grep -q 'optional VirtIO service checks require an installed-system HDD snapshot' "$tmp/log"
+done
+echo 'PASS: device qualification gate and incompatible-media CLI checks'

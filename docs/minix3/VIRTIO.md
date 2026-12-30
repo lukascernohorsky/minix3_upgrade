@@ -1012,3 +1012,61 @@ The host test runs the actual source with a strict wire peer and
 validates PCM data bytes, TX/RX direction, capture caching, XRUN,
 control state, grant failures, malformed events/status and timeout
 reset. Service objects compile for i386 UP/SMP and AMD64 56/120.
+
+## Device-series qualification and remaining ownership blockers
+
+At the eight-service integration checkpoint, the actual RNG, console,
+SCSI, 9P, FS, input, GPU and sound callback sources have passed the
+host transport fixtures (normal and UBSan) and target-object builds
+for i386 UP/SMP and AMD64 IPC 56/120. GCC `-fanalyzer` with the i386
+MINIX headers and warnings-as-errors reported no diagnostics on these
+eight service sources (too-complex diagnostics omitted). Existing
+Block/Network host regressions, PCI/modern transport and lifecycle
+tests, all eleven CPU-only cores, ELF status checks, and existing VM
+DMA lease registry tests were also exercised. The i386 lease wrapper
+compile/link fixture passes after preserving the selected IPC header
+overlay; executing the i386 fixture is unavailable on the current
+host. None of these are actual guest/device qualification.
+
+The optional CI `virtio_devices` input adds real RNG, SCSI and 9P
+probes to the existing legacy/modern VirtIO runtime lanes. It verifies
+the newly linked service executables during the native release build,
+and requires the three independent guest result markers. The SCSI
+drive is disposable and checked byte-for-byte on the host after QEMU
+exits; 9P uses a temporary isolated read-only export and verifies that
+writes and link traversal fail. The candidate branch
+`draft/i386-virtio-devices-20261230` requests this focused CI only
+on commit messages containing `[minix-virtio-devices]`. Normal pushes
+on that branch do not launch the build job. Guest qualification is
+pending until CI reports actual results; the console, FS, input, GPU,
+and sound still require their separate real backend tests.
+
+Remaining devices are not declared functional:
+
+* **Balloon:** the existing VM-private DMA lease registry deliberately
+  lacks an authenticated acquisition/reclamation protocol. Driver
+  `alloc_contig()` allocations are released on process exit, so using
+  them as balloon pages without an independent lifetime proof is
+  unsafe. See `minix/servers/vm/DMA-LEASE.md`. VM must retain ownership,
+  bind the balloon identity and generation to PCI/RS, reserve pages
+  without mappings in normal processes, and return them only following
+  verified deflation/quiescence. Crash and restart must not silently
+  recycle inflated pages.
+* **VirtIO Memory:** VM's allocator has no authenticated device
+  hotplug range registration and offline-page migration/lifetime
+  mechanism. A device-provided region must not be inserted into the
+  free bitmap or removed while referenced. Implement ownership of
+  reserved hotplug ranges, exclusion from allocations before unplug,
+  migration or rejection of pinned pages, and rollback around device
+  acknowledgment before binding the actual control path.
+* **Persistent Memory:** ordinary PCI permissions grant the reserved
+  BARs; a PMEM GPA from configuration is not such an authorization.
+  VM's `do_map_phys` uses `sys_privquery_mem` to check the exact range.
+  Do not bypass this by arbitrary PCI map requests, privileged memory
+  service or additional blanket grants. A trusted platform/PCI
+  registration of the separately reserved persistent region is
+  needed before mapping, data transfer, flush and persistence
+  verification. This device must not be presented as a regular disk.
+
+All three remain blocked rather than replacing real operation with
+further metadata helpers or weakening memory ownership checks.

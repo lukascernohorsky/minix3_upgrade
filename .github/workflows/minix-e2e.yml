@@ -1,7 +1,7 @@
 name: MINIX clean end-to-end build
 on:
   push:
-    branches: ['integration/x86-unified-*', build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id, test/full-e2e]
+    branches: ['integration/x86-unified-*', build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id, test/full-e2e, 'draft/i386-virtio-devices-20261230']
   workflow_dispatch:
     inputs:
       extended_runtime:
@@ -29,6 +29,10 @@ on:
         description: Verify both legacy and modern-only VirtIO disk and NIC in QEMU
         type: boolean
         default: false
+      virtio_devices:
+        description: Qualify RNG, SCSI scratch I/O and isolated 9P along with Block/Network
+        type: boolean
+        default: false
       virtio_network:
         description: Require isolated DHCPv4, static IPv6 and SLAAC on both VirtIO transports
         type: boolean
@@ -52,6 +56,7 @@ env:
   FULL_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   EXTENDED_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
+  VIRTIO_DEVICE_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_devices) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-virtio-devices]'))) && 'true' || 'false' }}
   VIRTIO_NETWORK_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_network) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-network]'))) && 'true' || 'false' }}
   MINIX_REQUIRE_UEFI_ACPI: '1'
   MINIX_REQUIRE_RTC: '1'
@@ -60,6 +65,8 @@ env:
   TZ: UTC
 jobs:
   build:
+    # Do not spend runner time on routine commits on the experimental branch.
+    if: github.event_name != 'push' || github.ref != 'refs/heads/draft/i386-virtio-devices-20261230' || contains(github.event.head_commit.message, '[minix-virtio-devices]')
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -82,7 +89,7 @@ jobs:
           REQUEST_REINSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.reinstall }}
           REQUEST_GPT: ${{ inputs.gpt_reinstall }}
           REQUEST_BIOS_USB: ${{ (github.event_name == 'workflow_dispatch' && inputs.bios_usb) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-bios-usb]')) }}
-          REQUEST_VIRTIO: ${{ (github.event_name == 'workflow_dispatch' && inputs.virtio_runtime) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-virtio]')) }}
+          REQUEST_VIRTIO: ${{ (github.event_name == 'workflow_dispatch' && (inputs.virtio_runtime || inputs.virtio_devices)) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[minix-virtio]') || contains(github.event.head_commit.message, '[minix-virtio-devices]'))) }}
           REQUEST_FAILED_IMAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_failed_images }}
         run: |
           targeted=false
@@ -472,6 +479,17 @@ jobs:
           readelf -h "$dest/usr/libexec/bozohttpd" > "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
           grep -q "Class:.*ELF32" "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
           grep -q "Machine:.*Intel 80386" "$RUNNER_TEMP/minix-results/02-bozohttpd-elf.log"
+      - name: Verify staged native VirtIO services
+        if: steps.image-cache-check.outputs.reused != 'true'
+        shell: bash
+        run: |
+          dest=../obj.i386/destdir.i386
+          for prog in virtio_rng virtio_console virtio_scsi virtio_9p virtio_fs virtio_input virtio_gpu virtio_snd; do
+            test -x "$dest/service/$prog"
+            readelf -h "$dest/service/$prog" > "$RUNNER_TEMP/minix-results/02-$prog-elf.log"
+            grep -q "Class:.*ELF32" "$RUNNER_TEMP/minix-results/02-$prog-elf.log"
+            grep -q "Machine:.*Intel 80386" "$RUNNER_TEMP/minix-results/02-$prog-elf.log"
+          done
       - name: Verify i386 interrupt masking in the linked kernel
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash
@@ -1179,12 +1197,14 @@ jobs:
         env:
           TRANSPORT: ${{ matrix.transport }}
           NETWORK_FUNCTIONAL: ${{ needs.build.outputs.virtio_network }}
+          QUALIFY_DEVICES: ${{ env.VIRTIO_DEVICE_REQUEST }}
         run: |
           out="$RUNNER_TEMP/minix-results"
           vars=$(mktemp "$RUNNER_TEMP/virtio-vars.XXXXXX")
           trap 'rm -f "$vars"' EXIT
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
           options=(--virtio --virtio-net)
+          if [ "$QUALIFY_DEVICES" = true ]; then options+=(--virtio-rng --virtio-scsi --virtio-9p); fi
           if [ "$TRANSPORT" = modern ]; then options+=(--virtio-modern); fi
           case "$NETWORK_FUNCTIONAL" in
             true) options+=(--virtio-net-functional) ;;
@@ -1203,6 +1223,20 @@ jobs:
               raise SystemExit("Missing completed guest network qualification")
           PYNET
           fi
+          if [ "$QUALIFY_DEVICES" = true ]; then
+            python3 - "$out/uefi-boot-status.json" <<'PYDEVICE'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              result = json.load(f)
+          expected = {
+              "virtio_rng": "two starts, device completion and zero-credit pool ingress, read and stop",
+              "virtio_scsi": "guest write/read/close and exact host scratch image persistence",
+              "virtio_9p": "two guest mount/read/metadata/unmount cycles, write/link denied",
+          }
+          if result.get("login") is not True or any(result.get(k) != v for k,v in expected.items()):
+              raise SystemExit("Missing completed VirtIO service guest qualification")
+          PYDEVICE
+          fi
           sha256sum --strict -c .ci-fixture-sha256
       - name: Upload VirtIO diagnostics
         if: always()
@@ -1216,7 +1250,7 @@ jobs:
   acceptance:
     name: Require each selected MINIX test lane
     needs: [build, boot, uefi-primary-install, uefi-primary-followup, mbr-reinstall, gpt-reinstall-r, gpt-reinstall-f, usb-install, sata-runtime, extended-runtime, usb-display, sata-display, bios-usb-install, virtio-runtime]
-    if: always()
+    if: always() && needs.build.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

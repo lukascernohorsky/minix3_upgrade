@@ -788,3 +788,47 @@ VIRTIO_SND_UBSAN=1 sh releasetools/test_virtio_snd_service.sh
 Hostitelský test skutečného kódu kontroluje PCM bajty, směr TX/RX,
 stav streamů, cache záznamu, XRUN, granty, vady a timeout/reset.
 Kompilace i386 UP/SMP a AMD64 56/120 prošla.
+
+## Společná kvalifikace a zbývající blokéry
+
+Osm služeb RNG, Console, SCSI, 9P, FS, Input, GPU a Sound prošlo
+hostitelskými testy skutečného zdroje, UBSan a kompilací i386
+UP/SMP a AMD64 IPC 56/120. GCC `-fanalyzer` s i386 hlavičkami MINIXu
+a chybami při varování nezjistil diagnostiku (bez too-complex
+hlášení). Běžely také hostitelské regrese Block/Network, testy PCI,
+moderního transportu, životního cyklu, všech jedenácti kódovacích
+jader a VM DMA lease registru. Po opravě výběru IPC hlaviček se
+skutečný i386 VM lease wrapper kompiluje a linkuje; jeho spuštění
+na tomto hostu není dostupné. Ani jeden z těchto výsledků není
+kvalifikací skutečného guestu.
+
+Volba CI `virtio_devices` přidává do stávajících legacy/modern
+běhů skutečné guest testy RNG, SCSI a 9P. Při nativním release
+buildu kontroluje spustitelné ELF32 služby. SCSI používá izolovaný
+testovací disk, jehož bajty se kontrolují na hostiteli po ukončení
+QEMU; 9P dočasný read-only export a dva cykly mount/read/unmount.
+Větev `draft/i386-virtio-devices-20261230` spouští tuto cílenou CI
+pouze s označením commitu `[minix-virtio-devices]`; běžné commity
+nespouštějí build. Dokud CI nedoloží výsledek, jde o neověřené
+guest testy. Console, FS, Input, GPU a Sound potřebují samostatné
+testy reálných backendů.
+
+**Balloon**: VM-private DMA lease je pouze interní evidence bez
+autorizovaného přidělování a vracení po potvrzené deflaci/resetu.
+Použití procesového alloc_contig by při pádu mohlo vrátit stránky
+předčasně. Nutná integrace VM/PCI/RS a evidence vlastnictví s
+generací; při pádu nesmí být nafouknuté stránky znovu přiděleny.
+
+**Memory**: chybí bezpečná registrace hotplug rozsahu v alokátoru VM
+a vyřazení stránek před odebráním, migrace či odmítnutí připnutých
+stránek a rollback při neúspěšném potvrzení zařízení.
+
+**Persistent Memory**: oznámený fyzický rozsah není běžný rezervovaný
+PCI BAR; vm_map_phys vyžaduje autorizaci sys_privquery_mem.
+Neobcházet přístup přes libovolné PCI mapování, službu memory ani
+plošné oprávnění. Potřebná důvěryhodná registrace vyhrazeného
+perzistentního rozsahu, teprve poté přístup a reverzibilní flush
+s potvrzením perzistence. Nejde o běžný disk.
+
+Tyto tři ovladače jsou blokované, nikoli dokončené dalšími
+metadatovými pomocnými funkcemi.

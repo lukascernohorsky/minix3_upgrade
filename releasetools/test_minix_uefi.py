@@ -97,6 +97,10 @@ parser.add_argument("--virtio-net-functional", action="store_true",
                     help="also test DHCPv4 and IPv6 SLAAC on a disposable isolated VirtIO snapshot")
 parser.add_argument("--virtio-rng", action="store_true",
                     help="start, exercise and restart the optional VirtIO entropy service")
+parser.add_argument("--virtio-scsi", action="store_true",
+                    help="perform real I/O on an isolated scratch VirtIO-SCSI disk")
+parser.add_argument("--virtio-9p", action="store_true",
+                    help="mount and read a private read-only VirtIO 9P export")
 parser.add_argument("--virtio-modern", action="store_true",
                     help="require modern-only VirtIO PCI for selected disk and/or NIC")
 parser.add_argument("--poweroff", action="store_true",
@@ -128,11 +132,12 @@ if args.virtio_net_functional and (not args.virtio_net or args.runtime_check or
         args.installed or args.ahci or args.check_home or
         args.usb_install or args.reject):
     parser.error("--virtio-net-functional requires a standalone VirtIO network snapshot")
-if args.virtio_modern and not (args.virtio or args.virtio_net or args.virtio_rng):
-    parser.error("--virtio-modern requires --virtio, --virtio-net or --virtio-rng")
-if args.virtio_rng and (args.cdrom or args.install_to or args.reinstall or args.ahci_recovery or
+if args.virtio_modern and not (args.virtio or args.virtio_net or args.virtio_rng or
+                               args.virtio_scsi or args.virtio_9p):
+    parser.error("--virtio-modern requires a selected VirtIO device")
+if (args.virtio_rng or args.virtio_scsi or args.virtio_9p) and (args.cdrom or args.install_to or args.reinstall or args.ahci_recovery or
                         args.runtime_check or args.usb_root or args.nvme_root or args.storage_only):
-    parser.error("--virtio-rng requires an installed-system HDD snapshot")
+    parser.error("optional VirtIO service checks require an installed-system HDD snapshot")
 virtio_mode = "disable-legacy=on,disable-modern=off" if args.virtio_modern else "disable-modern=on"
 image, code, variables, logdir = args.image, args.code, args.variables, args.logdir
 if args.ahci_recovery:
@@ -295,6 +300,20 @@ sockpath.unlink(missing_ok=True)
 qmppath = logdir / "uefi-qmp.sock"
 qmppath.unlink(missing_ok=True)
 nonce = "uefi" + secrets.token_hex(4)
+# Never attach the boot image as a SCSI test target or expose repository data.
+# The daemon/export and scratch disk are created solely for this invocation.
+device_fixture = tempfile.TemporaryDirectory(prefix="minix-virtio-devices-") if (
+    args.virtio_scsi or args.virtio_9p) else None
+scsi_scratch = p9_export = None
+if args.virtio_scsi:
+    scsi_scratch = Path(device_fixture.name) / "scsi.raw"
+    with scsi_scratch.open("xb") as disk:
+        disk.truncate(32 * 1024 * 1024)
+if args.virtio_9p:
+    p9_export = Path(device_fixture.name) / "export"
+    p9_export.mkdir(mode=0o700)
+    (p9_export / "test-file").write_text(nonce + "-p9\n")
+    (p9_export / "link").symlink_to("test-file")
 checks = [
     (f"echo {nonce}-$(id -u)", nonce + "-0", None),
     (f"uname -a && echo {nonce}-u", nonce + "-u", r"(?im)^minix[ \t]+"),
@@ -627,6 +646,31 @@ if args.virtio_rng:
             "minix-service down virtio_rng && "
             f"echo {nonce}-rng-{attempt}",
             nonce + f"-rng-{attempt}", None))
+if args.virtio_scsi:
+    for label, command in (
+        ("scsi-start", "rm -f /dev/vscsi0 && mknod /dev/vscsi0 b 136 0 && "
+         "minix-service up /service/virtio_scsi -dev /dev/vscsi0"),
+        ("scsi-marker", f"printf %s {nonce}-scsi >/tmp/viotest-marker && "
+         "dd if=/tmp/viotest-marker of=/tmp/viotest-sector bs=512 count=1 conv=sync"),
+        ("scsi-write", "dd if=/tmp/viotest-sector of=/dev/vscsi0 bs=512 count=1"),
+        ("scsi-read", "dd if=/dev/vscsi0 of=/tmp/viotest-read bs=512 count=1 && "
+         "cmp /tmp/viotest-sector /tmp/viotest-read"),
+        ("scsi-stop", "minix-service down virtio_scsi"),
+    ):
+        marker = nonce + "-" + label
+        checks.append((command + " && echo " + marker, marker, None))
+if args.virtio_9p:
+    for attempt in (1, 2):
+        for label, command in (
+            ("mount", "mkdir -p /mnt/p9 && mount -r -t virtio_9p none /mnt/p9"),
+            ("metadata", "test -f /mnt/p9/test-file && ls /mnt/p9 | grep '^test-file$'"),
+            ("read", f'test "$(cat /mnt/p9/test-file)" = {nonce}-p9'),
+            ("deny-write", "! (echo forbidden >/mnt/p9/new-file)"),
+            ("deny-link", "! cat /mnt/p9/link"),
+            ("unmount", "umount /mnt/p9"),
+        ):
+            marker = nonce + f"-p9-{attempt}-{label}"
+            checks.append((f"({command}) && echo {marker}", marker, None))
 if args.cpus > 1 or args.runtime_check == "vm-smp":
     checks.insert(0, (f'n=$(sysctl -n hw.ncpuonline) && echo online="$n" expected={args.cpus} && '
                       f'test "$n" = {args.cpus} && echo {nonce}-smp',
@@ -833,6 +877,13 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         *(["-object", "rng-random,id=minixrng,filename=/dev/urandom",
            "-device", f"virtio-rng-pci,rng=minixrng,{virtio_mode}"]
           if args.virtio_rng else []),
+        *(["-drive", f"file={scsi_scratch},format=raw,if=none,id=minixscratch",
+           "-device", f"virtio-scsi-pci,id=minixscsi,{virtio_mode}",
+           "-device", "scsi-hd,bus=minixscsi.0,drive=minixscratch,scsi-id=0,lun=0"]
+          if scsi_scratch else []),
+        *(["-fsdev", f"local,id=minixexport,path={p9_export},security_model=none,readonly=on",
+           "-device", f"virtio-9p-pci,fsdev=minixexport,mount_tag=minix-ro,{virtio_mode}"]
+          if p9_export else []),
         "-smp", str(args.cpus),
         *(["-no-shutdown"] if args.runtime_check or args.poweroff else []),
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
@@ -1117,6 +1168,23 @@ if args.virtio_rng and status["login"]:
         status.update(login=False, reason="VirtIO RNG completion/pool-delivery on both starts not observed")
     else:
         status["virtio_rng"] = "two starts, device completion and zero-credit pool ingress, read and stop"
+if scsi_scratch is not None and status["login"]:
+    payload = (nonce + "-scsi").encode("ascii")
+    with scsi_scratch.open("rb") as disk:
+        actual = disk.read(512)
+        unexpected = any(disk.read(32 * 1024 * 1024))
+    if actual != payload.ljust(512, b"\0") or unexpected:
+        status.update(login=False, reason="VirtIO-SCSI host scratch bytes did not persist exactly")
+    else:
+        status["virtio_scsi"] = "guest write/read/close and exact host scratch image persistence"
+if p9_export is not None and status["login"]:
+    if ((p9_export / "test-file").read_text() != nonce + "-p9\n" or
+            (p9_export / "new-file").exists() or not (p9_export / "link").is_symlink()):
+        status.update(login=False, reason="VirtIO 9P isolated host export unexpectedly changed")
+    else:
+        status["virtio_9p"] = "two guest mount/read/metadata/unmount cycles, write/link denied"
+if device_fixture is not None:
+    device_fixture.cleanup()
 if args.virtio_modern and status["login"]:
     whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
     expected = []
