@@ -23,15 +23,8 @@ compile()
         -std=gnu99 -Wformat -Werror -O2 -ffunction-sections -fdata-sections "$@"
 }
 compile -c minix/lib/libexec/exec_elf.c -o "$work/loader.o"
-programs="init sh getty"
-if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then programs="$programs rcorder login sleep sysenv expr stty"; fi
-case "${X86_STARTUP_UTILITIES:-no}" in
-    no) ;;
-    yes) test "${X86_LOGIN_ROOT:-no}" = yes || exit 2
-         programs="$programs date cat mkdir rm mv chmod hostname sync ps printroot ramdisk mount umount readclock id uname fmt cut wc sysctl fsck fsck_mfs minix-service devmand";;
-    *) exit 2;;
-esac
 . releasetools/amd64_shell_stage_inventory.sh
+programs=$(amd64_stage_programs "${X86_LOGIN_ROOT:-no}" "${X86_STARTUP_UTILITIES:-no}") || exit 2
 amd64_check_stage_inventory "$dir" $programs
 for program in $programs; do
     elf="$dir/$program.elf"

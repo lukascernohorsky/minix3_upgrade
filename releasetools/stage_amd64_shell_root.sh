@@ -15,15 +15,7 @@ case "$profile" in 'ELF64 IPC56'|'ELF64 IPC120') ;; *) exit 1;; esac
 if [ -n "${X86_IPC_PAYLOAD:-}" ]; then
     [ "$profile" = "ELF64 IPC$X86_IPC_PAYLOAD" ] || exit 1
 fi
-case "${X86_STARTUP_UTILITIES:-no}" in
-    no) ;;
-    yes) test "${X86_LOGIN_ROOT:-no}" = yes || exit 2;;
-    *) exit 2;;
-esac
-case "${X86_LOGIN_ROOT:-no}" in no|yes) ;; *) exit 2;; esac
-programs="init sh getty"
-if [ "${X86_LOGIN_ROOT:-no}" = yes ]; then programs="$programs rcorder login sleep sysenv expr stty"; fi
-if [ "${X86_STARTUP_UTILITIES:-no}" = yes ]; then programs="$programs date cat mkdir rm mv chmod hostname sync ps printroot ramdisk mount umount readclock id uname fmt cut wc sysctl fsck fsck_mfs minix-service devmand"; fi
+programs=$(amd64_stage_programs "${X86_LOGIN_ROOT:-no}" "${X86_STARTUP_UTILITIES:-no}") || exit 2
 for program in $programs; do
     [ -f "$program.elf" ] && [ ! -L "$program.elf" ] && [ -s "$program.elf" ] || exit 1
 done

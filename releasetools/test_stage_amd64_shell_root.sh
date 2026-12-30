@@ -51,6 +51,15 @@ for profile in 56 120; do
     copy_profile "$input" "$repeat"
     X86_IPC_PAYLOAD=$profile sh "$stage" "$repeat"
     cmp "$dest/install/inventory.sha256" "$repeat/install/inventory.sha256"
+    (
+        . "$root/releasetools/amd64_shell_stage_inventory.sh"
+        amd64_check_stage_for_root "$dest/install" yes yes sh init getty
+        amd64_check_stage_for_root "$dest/install" yes yes $programs
+        printf "\n" >> "$dest/install/devmand.elf"
+        if amd64_check_stage_for_root "$dest/install" yes yes sh init getty; then exit 1; fi
+        cp "$repeat/install/devmand.elf" "$dest/install/devmand.elf"
+        amd64_check_stage_for_root "$dest/install" yes yes sh init getty
+    )
     if sh "$stage" "$dest" > "$work/failure.log" 2>&1; then exit 1; fi
     test -s "$dest/install/sh.elf"
     test ! -e "$dest/.install.lock"

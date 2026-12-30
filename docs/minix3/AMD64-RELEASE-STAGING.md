@@ -143,3 +143,10 @@ the optional startup programs), test the actual staging and inventory path:
 ```sh
 sh releasetools/test_amd64_shell_stage_inventory.sh /build/amd64-56 /build/amd64-120
 ```
+
+The production runcom build deliberately creates an intermediate three-program
+ramdisk from its full 33-program published stage. The stage profile is now
+passed independently of the selected root subset. Both the intermediate and
+final consumers still verify every published program; a change or missing
+file outside the small subset is rejected. The host profile test uses inert
+bytes for compact, login and full stages, not executable or guest evidence.

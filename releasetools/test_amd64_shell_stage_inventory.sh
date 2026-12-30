@@ -26,6 +26,9 @@ for payload in 56 120; do
     cmp "$a/inventory.sha256" "$b/inventory.sha256"
     # Expected application list can be in either of the actual consumer orders.
     amd64_check_stage_inventory "$a" sh init getty rcorder login sleep sysenv expr stty
+    amd64_check_stage_for_root "$a" yes no sh init getty
+    if amd64_check_stage_for_root "$a" yes no sh cat; then exit 1; fi
+    if amd64_check_stage_for_root "$a" no yes sh; then exit 1; fi
     # Test ordinary accidental changes, no target execution.
     printf '\n' >> "$a/sh.elf"
     if amd64_check_stage_inventory "$a" $programs >/dev/null 2>&1; then exit 1; fi

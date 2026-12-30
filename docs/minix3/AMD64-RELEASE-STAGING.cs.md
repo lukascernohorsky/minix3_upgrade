@@ -139,3 +139,10 @@ bez volitelných startovacích programů:
 ```sh
 sh releasetools/test_amd64_shell_stage_inventory.sh /build/amd64-56 /build/amd64-120
 ```
+
+Produkční sestavení runcom záměrně vytváří mezilehlý ramdisk se třemi
+programy z úplné přípravy 33 programů. Profil publikované přípravy je nyní
+předáván nezávisle na výběru programů kořenového obrazu. Oba spotřebitelé
+ověřují všechny publikované programy a odmítnou změněný či chybějící
+soubor mimo malou podmnožinu. Hostitelská zkouška profilů používá inertní
+bajty, nikoli spustitelné programy nebo důkaz funkčního hosta.

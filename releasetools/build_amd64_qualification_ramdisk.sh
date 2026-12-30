@@ -42,7 +42,10 @@ export LC_ALL=C TZ=UTC0
 mkdir "$work/image"
 if [ -n "$userland" ]; then
     . releasetools/amd64_shell_stage_inventory.sh
-    amd64_check_stage_inventory "$userland" $apps
+    stage_login=no
+    [ -z "$hashfile" ] || stage_login=yes
+    amd64_check_stage_for_root "$userland" "${X86_STAGE_LOGIN_ROOT:-$stage_login}" \
+        "${X86_STAGE_STARTUP_UTILITIES:-${X86_STARTUP_UTILITIES:-no}}" $apps
     # Check the precise copies that will be installed, not just syntax in
     # the source tree. No startup script is executed on the build host.
     for src in ttys gettytab rc rc.subr rc.conf rc.minix defaults/rc.conf rc.d/minixrc $startup_rc; do

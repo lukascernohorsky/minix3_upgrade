@@ -1068,7 +1068,9 @@ C
     mkdir "$work/memory"
     case "$#" in
         2) X86_STARTUP_UTILITIES="${X86_STARTUP_UTILITIES:-no}" sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory" "$@";;
-        *) X86_STARTUP_UTILITIES=no sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory" "$@";;
+        *) X86_STAGE_LOGIN_ROOT="${X86_LOGIN_ROOT:-no}" \
+           X86_STAGE_STARTUP_UTILITIES="${X86_STARTUP_UTILITIES:-no}" \
+           X86_STARTUP_UTILITIES=no sh releasetools/build_amd64_qualification_ramdisk.sh "$nbmake" "$work/mfs.elf" "$work/memory" "$@";;
     esac
     (cd "$work/memory" && "${OBJCOPY:-objcopy}" -I binary -B i386:x86-64 -O elf64-x86-64 imgrd.mfs imgrd.o)
     check_object "$work/memory/imgrd.o"

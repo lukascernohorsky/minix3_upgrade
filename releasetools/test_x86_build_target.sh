@@ -1661,3 +1661,5 @@ reject_toolchain "$work/archive" "$work/link" 'output already exists'
 test ! -e "$work/toolchain"
 grep -qx preserve "$work/existing/marker"
 echo 'PASS: explicit AMD64 toolchain entry point, both-profile intent, safe output and archive rejection'
+
+sh releasetools/test_amd64_stage_profiles.sh
