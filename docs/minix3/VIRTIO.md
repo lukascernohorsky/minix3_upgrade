@@ -549,3 +549,16 @@ checks first and repeated opens, changed partition tables, invalid minors and
 worker/reference bookkeeping with inert geometry, separately from actual
 ELF32 driver builds and memory-disk transfer checks. Physical hardware and
 persistent-device operation are not established by this host fixture.
+
+### Final-close durability status
+
+When the device negotiated FLUSH support, VirtIO Block now propagates a
+failed final-close flush through the block-driver close reply. A failed
+flush does not retain an open reference, prevent worker-pool contraction,
+or prevent a pending driver shutdown. Devices without FLUSH retain normal
+close behavior; an explicit flush still returns `EOPNOTSUPP`.
+The actual driver in-memory regression covers ordinary nonfinal and final
+close, successful flush, legal I/O error, queue submission error, unsupported
+flush, repeated close, and pending shutdown; strict ELF32 UP/SMP objects
+and fixture links are checked independently. This is not a physical disk
+persistence or live QEMU device qualification.

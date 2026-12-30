@@ -549,3 +549,16 @@ Test skutečných funkcí s inertní geometrií ověřuje první i opakované ot
 změnu tabulky oddílů, neplatná čísla zařízení a evidenci vláken a otevření.
 Samostatně se sestavují skutečné objekty ELF32 a testuje přenos do paměti;
 nejde o ověření fyzického hardwaru ani trvalého zápisu na disk.
+
+### Stav zápisu při posledním zavření
+
+Pokud zařízení vyjednalo podporu FLUSH, VirtIO Block nyní předá chybu
+vyprázdnění vyrovnávací paměti při posledním zavření v odpovědi ovladače.
+Selhání neudržuje otevřenou referenci, nebrání zmenšení počtu workerů
+ani požadovanému ukončení ovladače. Zařízení bez FLUSH se zavírají jako
+dříve; výslovný požadavek FLUSH stále vrací `EOPNOTSUPP`.
+Regrese skutečného ovladače nad paměťovým diskem pokrývá ne-poslední
+a poslední zavření, úspěšný FLUSH, chybu I/O, chybu zařazení do fronty,
+nepodporovaný FLUSH, opakované zavření a čekající ukončení. Samostatně
+se ověřují skutečné objekty a linkování ELF32 UP/SMP. Nejde o ověření
+trvalého zápisu na fyzickém disku ani o živý test zařízení v QEMU.

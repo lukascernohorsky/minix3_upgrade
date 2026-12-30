@@ -27,7 +27,7 @@ void partition(struct blockdriver *d,int device,int style,int atapi) {
     if(present){part[1].dv_base=512;part[1].dv_size=2048;
         subpart[0].dv_base=512;subpart[0].dv_size=512;}
 }
-void blockdriver_mt_set_workers(int id,int count) {
+void blockdriver_mt_set_workers(device_id_t id,unsigned int count) {
     assert(!id && count==VIRTIO_BLK_NUM_THREADS && workers==1);
     workers=count;++expansions;
 }

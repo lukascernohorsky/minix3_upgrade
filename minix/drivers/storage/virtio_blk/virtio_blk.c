@@ -152,6 +152,7 @@ static int
 virtio_blk_close(devminor_t minor)
 {
 	struct device *dev = virtio_blk_part(minor);
+	int r = OK;
 
 	/* Check if this device exists */
 	if (!dev)
@@ -164,9 +165,11 @@ virtio_blk_close(devminor_t minor)
 
 	open_count--;
 
-	/* If fully closed, flush the device and set workes to 1 */
+	/* On the final close, report a negotiated FLUSH failure, but always
+	 * release the open reference and shrink the worker pool. */
 	if (open_count == 0) {
-		virtio_blk_flush();
+		if (virtio_guest_supports(blk_dev, VIRTIO_BLK_F_FLUSH))
+			r = virtio_blk_flush();
 		blockdriver_mt_set_workers(0, 1);
 	}
 
@@ -174,7 +177,7 @@ virtio_blk_close(devminor_t minor)
 	if (terminating && open_count == 0)
 		virtio_blk_terminate();
 
-	return OK;
+	return r;
 }
 
 static int
