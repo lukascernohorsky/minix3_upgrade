@@ -5,7 +5,7 @@
 #include <minix/boot_params.h>
 
 #define AMD64_NATIVE_HANDOFF_MAGIC UINT64_C(0x4d494e4958363448)
-#define AMD64_NATIVE_HANDOFF_VERSION 1u
+#define AMD64_NATIVE_HANDOFF_VERSION 2u
 #define AMD64_NATIVE_STATE_WINDOW (4u*1024u*1024u)
 /* Bounded 20 MiB pool for the twelve images, including the installed
  * RS binaries in MEMORY. Keep the aggregate and per-image preflights. */

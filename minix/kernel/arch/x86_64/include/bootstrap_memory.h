@@ -7,8 +7,11 @@
 #define AMD64_EFI_LOADER_CODE 1u
 #define AMD64_EFI_LOADER_DATA 2u
 #define AMD64_EFI_CONVENTIONAL_MEMORY 7u
+#define AMD64_EFI_ACPI_RECLAIM_MEMORY 9u
+#define AMD64_EFI_ACPI_MEMORY_NVS 10u
 #define AMD64_BOOTSTRAP_MAX_MAP_BYTES UINT64_C(65536)
 #define AMD64_BOOTSTRAP_MAX_CONVENTIONAL_REGIONS 64u
+#define AMD64_BOOTSTRAP_MAX_ACPI_REGIONS 64u
 
 /* Standard native firmware descriptor prefix; the actual stride may be
  * larger. This is independent of the experimental handoff structure. */
@@ -29,12 +32,20 @@ struct amd64_bootstrap_region {
     uint64_t attributes;
 };
 
+/* Typed firmware-owned intervals; excluded from allocation and mapping. */
+struct amd64_bootstrap_acpi_region {
+    uint64_t base, end, attributes;
+    uint64_t type;
+};
+
 struct amd64_bootstrap_inventory {
     uint64_t descriptor_count;
     uint64_t conventional_count;
     uint64_t conventional_pages;
     uint64_t region_count;
     struct amd64_bootstrap_region regions[AMD64_BOOTSTRAP_MAX_CONVENTIONAL_REGIONS];
+    uint64_t acpi_region_count;
+    struct amd64_bootstrap_acpi_region acpi_regions[AMD64_BOOTSTRAP_MAX_ACPI_REGIONS];
 };
 
 /* Read-only inventory of an already owned firmware map. The conventional

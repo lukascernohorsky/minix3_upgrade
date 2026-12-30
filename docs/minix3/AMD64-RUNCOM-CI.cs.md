@@ -736,3 +736,21 @@ nativního live update VM). Výslovný boot-only link není plné produkční
 VM. Tímto příkazem se toolchain ani instalační médium nevytváří. Kontrolu neobcházet, bootstrap obraz
 nevydávat za produkční release a nepovyšovat žádný IPC profil bez
 ověřené instalace a bootu z disku.
+
+### Evidence prostředků firmware (privátní AMD64 handoff v2)
+
+Stávající finální paměťová mapa UEFI nyní zachovává typované oblasti
+ACPI reclaim a NVS v omezené a seřazené privátní evidenci vedle běžné
+paměti. Zavaděč již validuje celou mapu deskriptorů. Evidence a nativní
+plánovač paměti nezávisle kontrolují meze, zarovnání, pořadí, typ a
+oddělení od běžné RAM a oblastí vlastněných při bootu. Data se nemapují,
+nerecyklují, nezpřístupňují službám ani nepoužívají k přidělování práv.
+Starou verzi handoff odmítá stávající kontrola verze a velikosti.
+Test skutečného zavaděče a příjemce ověřuje oba typy a nezměněné přidělení
+paměti VM; samostatný test evidence ověřuje řazení, 64bitovou adresu
+a vyčištění zastaralých položek. Jde o předpoklad další práce, nikoli
+o ověřený přístup k tabulkám ACPI, aktivaci ACPI, izolaci DMA či povolení
+SATA sondy.
+
+Diagnostika firmware hlásí PRESENT či EMPTY bez zveřejnění adres;
+kvalifikace QEMU vyžaduje právě jednu takovou značku při úspěšném předání.

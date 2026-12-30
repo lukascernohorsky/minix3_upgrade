@@ -16,7 +16,7 @@ static _Alignas(4096) union { struct amd64_native_pre_entry_state s; unsigned ch
 static _Alignas(4096) unsigned char loader_stack[AMD64_NATIVE_STACK_MIN];
 static _Alignas(4096) struct amd64_native_handoff handoff;
 static struct amd64_loader_input in;
-static struct amd64_efi_memory_descriptor descriptors[9];
+static struct amd64_efi_memory_descriptor descriptors[11];
 static uint64_t entry;
 static void region(size_t i,uint32_t type,uint64_t base,size_t bytes)
 { descriptors[i]=(struct amd64_efi_memory_descriptor){.type=type,.physical_start=base,.pages=bytes/P}; }
@@ -61,6 +61,8 @@ int main(void)
     region(6,AMD64_EFI_LOADER_DATA,MOD_BASE,sizeof module_file);
     region(7,AMD64_EFI_LOADER_DATA,OLD_BASE,OLDT*P);
     region(8,AMD64_EFI_LOADER_DATA,PUBLIC_PHYS,P);
+    region(9,AMD64_EFI_ACPI_MEMORY_NVS,UINT64_C(0x5000000),2*P);
+    region(10,AMD64_EFI_ACPI_RECLAIM_MEMORY,UINT64_C(0x4000000),3*P);
     in.extra[0]=(struct amd64_kernel_root_span){TRANSFER,TRANSFER,P,AMD64_ROOT_EXEC};
     in.extra[1]=(struct amd64_kernel_root_span){(uintptr_t)&state,STATE_PHYS,sizeof state,AMD64_ROOT_WRITE};
     in.extra[2]=(struct amd64_kernel_root_span){(uintptr_t)loader_stack,STACK_PHYS,sizeof loader_stack,AMD64_ROOT_WRITE};
@@ -82,6 +84,11 @@ int main(void)
     in.table_pages=1; CHECK(amd64_loader_prepare(&in,&handoff,&entry)!=0 && !handoff.magic); in.table_pages=OLDT;
     CHECK(amd64_loader_prepare(&in,&handoff,&entry)==0 && entry==plan.entry && handoff.magic==AMD64_NATIVE_HANDOFF_MAGIC);
     CHECK(handoff.vm_base==NEW_BASE && handoff.current.base==OLD_BASE && handoff.current.words==old_tables[0]);
+    CHECK(handoff.inventory.acpi_region_count==2 &&
+        handoff.inventory.acpi_regions[0].base==UINT64_C(0x4000000) &&
+        handoff.inventory.acpi_regions[0].type==AMD64_EFI_ACPI_RECLAIM_MEMORY &&
+        handoff.inventory.acpi_regions[1].base==UINT64_C(0x5000000) &&
+        handoff.inventory.acpi_regions[1].type==AMD64_EFI_ACPI_MEMORY_NVS);
     for(unsigned i=0;i<3;++i) {
         const struct amd64_kernel_load_segment *s=&plan.segment[i];
         CHECK(!memcmp(image_copy+s->va-AMD64_KERNEL_LOAD_BASE,image_start+s->offset,s->filesz));

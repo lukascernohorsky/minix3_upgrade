@@ -20,6 +20,13 @@ int main(void)
         {{ AMD64_EFI_CONVENTIONAL_MEMORY, 0, base + 12 * page, 0, 4, 8 }, 55},
         {{ AMD64_EFI_CONVENTIONAL_MEMORY, 0, base + 26 * page, 0, 4, 1 }, 66}
     };
+    /* Genuine EFI type metadata is recorded without obtaining access. */
+    const struct amd64_efi_memory_descriptor with_acpi[] = {
+        map[0].prefix, map[1].prefix, map[2].prefix, map[3].prefix,
+        map[4].prefix, map[5].prefix,
+        {AMD64_EFI_ACPI_MEMORY_NVS, 0, base + 44 * page, 0, 3, 8},
+        {AMD64_EFI_ACPI_RECLAIM_MEMORY, 0, base + 40 * page, 0, 4, 8}
+    };
     struct amd64_bootstrap_inventory result;
     assert(amd64_bootstrap_inventory(map, sizeof(map), sizeof(map[0]),
         base, page, base + page, 8 * page, &result) == 0);
@@ -50,6 +57,21 @@ int main(void)
         result.regions[1].attributes == 1 &&
         result.regions[2].base == base + 32 * page &&
         result.regions[2].end == base + 37 * page);
+    assert(result.acpi_region_count == 0);
+    assert(!amd64_bootstrap_inventory(with_acpi, sizeof(with_acpi),
+        sizeof(with_acpi[0]), base, page, base + page, 8 * page, &result));
+    assert(result.conventional_pages == 23 && result.region_count == 3);
+    assert(result.acpi_region_count == 2);
+    assert(result.acpi_regions[0].type == AMD64_EFI_ACPI_RECLAIM_MEMORY &&
+        result.acpi_regions[0].base == base + 40 * page &&
+        result.acpi_regions[0].end == base + 44 * page);
+    assert(result.acpi_regions[1].type == AMD64_EFI_ACPI_MEMORY_NVS &&
+        result.acpi_regions[1].base == base + 44 * page &&
+        result.acpi_regions[1].end == base + 47 * page);
+    assert(!amd64_bootstrap_inventory(native, sizeof(native), sizeof(native[0]),
+        base, page, base + page, 8 * page, &result));
+    assert(result.acpi_region_count == 0 && !result.acpi_regions[0].base &&
+        !result.acpi_regions[1].end);
     puts("PASS: native firmware memory inventory (host fixture, no allocation)");
     return 0;
 }

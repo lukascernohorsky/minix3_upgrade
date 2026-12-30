@@ -764,3 +764,21 @@ link is not a full production VM. No toolchain or release media
 is built by that command. Do not remove the gate, mark the bootstrap
 image as a release, or promote either IPC profile without end-to-end
 installation and disk boot tests.
+
+### Firmware resource inventory (private AMD64 handoff v2)
+
+The existing final UEFI memory map now retains typed ACPI reclaim and NVS
+intervals in a bounded, sorted private inventory alongside the conventional
+memory inventory. The loader already checks the full descriptor map. The
+inventory and native allocator independently check interval bounds, page
+alignment, ordering, type and separation from conventional RAM and boot
+ownership; the data is not mapped, reclaimed, exposed to services or used to
+grant privileges. Old handoff versions are rejected by the existing version
+and size check. The production loader/consumer fixture verifies both types
+and the unchanged VM allocation, and the independent metadata fixture
+checks sorting, a 64-bit address and clearing stale entries. This is a
+prerequisite, not a qualified firmware table walker, ACPI activation, DMA
+isolation or permission to run the SATA probe.
+
+The firmware diagnostics report PRESENT or EMPTY without exposing addresses;
+QEMU qualification requires exactly one such marker per successful transfer.
