@@ -722,3 +722,22 @@ skutečnou chybu podporované operace FLUSH, zachovává kontrolu ukončení a
 předchozí sémantiku zařízení bez této schopnosti. Autorizace PCI/VM,
 aktivace zařízení ani vlastnictví se nemění. Nativní objekty a inertní
 hostitelské zkoušky ověřují zdroj pro oba IPC profily, nikoli skutečné SATA I/O.
+
+### Samostatná kvalifikace SATA a flush
+
+Testovací zdroj `releasetools/amd64_ahci_data_probe.c` má oddělený režim
+hostitele a MINIXu. Host vytvoří nový výhradní 16MiB běžný soubor
+s jedinečným 32znakovým hexadecimálním identifikátorem běhu a po ukončení
+hostovaného systému ověří každý bajt. Nativní sonda před zápisem požaduje
+uzel celého blokového zařízení, přesnou velikost a nulový začátek oddílu
+a zkontroluje celý obsah testovacího disku. Zapíše dva sektory, použije
+existující `DIOCFLUSH`, znovu přečte celý obsah a ověří uzavření.
+Úspěch vyžaduje skutečný výsledek hostovaného systému i kontrolu hostitele;
+samotné sestavení ani test běžného souboru nejsou důkazem provozu AHCI.
+
+Volitelná sonda `X86_AHCI_DATA_PROBE=yes` je slinkována vedle nativních
+startovacích nástrojů, ale záměrně není v běžném RAM rootu. Spuštění
+vyžaduje bezpečné zprovoznění stávající infrastruktury PCI/ACPI/AHCI a
+životního cyklu VM, DMA a přerušení v izolovaném virtuálním stroji.
+Poté se ověřuje skutečný root na SATA a instalace včetně restartu.
+Pojistka sestavení release i existující oprávnění zůstávají zachovány.

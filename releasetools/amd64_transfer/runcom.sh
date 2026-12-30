@@ -53,6 +53,7 @@ grep -qx "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $2" "$sdk/ELF64/minix/ipc_abi_c
 sh releasetools/test_x86_native_ahci_driver.sh "$nb" "$sdk"
 sh releasetools/test_ahci_bounds.sh
 sh releasetools/test_ahci_open_close.sh
+sh releasetools/test_amd64_ahci_data_probe.sh
 sh releasetools/test_x86_native_boot_image.sh "$sdk"
 sh releasetools/test_amd64_ps_live.sh "$sdk"
 sh releasetools/test_amd64_printroot.sh
@@ -112,10 +113,24 @@ else
 fi
 test "$(wc -c < "$private/verifier")" -eq 61
 export X86_LOGIN_ROOT=yes X86_LOGIN_HASH_FILE="$private/verifier" X86_TTY_LINK=yes
-export X86_STARTUP_UTILITIES=yes
+export X86_STARTUP_UTILITIES=yes X86_AHCI_DATA_PROBE=yes
 X86_INIT_GETTY=yes X86_INIT_SHELL=yes X86_INIT_EXPORT_DIR="$init" \
     sh releasetools/test_x86_init_link_prefix.sh "$nb" "$sdk" 64 "$work/tools/nbyacc" "$work/tools/nblex"
+# The qualification app is linked but not added to the existing RAM root.
+# Do not run it until a dedicated disposable AHCI disk and the production
+# storage service are independently qualified and present in the guest.
+test -s "$init/ahci_data_probe.elf"
+"${NM:-nm}" -P "$init/ahci_data_probe.elf" > "$work/ahci-probe-symbols"
+for sym in pread pwrite ioctl; do
+    grep -Eq "^$sym [TW] " "$work/ahci-probe-symbols"
+done
+grep -aFq 'MINIX_AHCI_READ_WRITE_FLUSH_OK' "$init/ahci_data_probe.elf"
+if grep -aFq 'HOST_AHCI_COMPLETE_IMAGE_VERIFIED' "$init/ahci_data_probe.elf"; then
+    echo 'Host fixture binary unexpectedly linked for MINIX' >&2
+    exit 1
+fi
 sh releasetools/stage_amd64_shell_root.sh "$init"
+test ! -e "$init/install/ahci_data_probe.elf"
 export X86_QUALIFICATION_USERLAND="$init/install"
 sh releasetools/test_amd64_userland_loader.sh "$sdk" "$X86_QUALIFICATION_USERLAND"
 X86_STORAGE_LINK=yes X86_VM_BOOT_EXPORT_DIR="$vm" sh releasetools/test_amd64_vm_production_support_link.sh "$nb" "$sdk" --minc-partial-host

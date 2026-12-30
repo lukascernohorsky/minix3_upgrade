@@ -796,3 +796,26 @@ cache-flush failure and retains the existing shutdown check; devices without
 flush capability retain their prior close behavior. These checks do not change
 PCI/VM authorization, device activation or ownership. Native object and inert
 host fixtures qualify the source in both IPC profiles, not actual SATA I/O.
+
+### Dedicated SATA data/flush qualification
+
+The test-only source `releasetools/amd64_ahci_data_probe.c` supplies two
+isolation-separated modes. A host binary creates a **new**, exclusive
+16 MiB regular scratch image with a run-specific 32-hex-character nonce.
+The host also verifies every byte after the guest stops. The MINIX binary
+rejects paths other than whole primary-controller disk nodes, requires a
+block device, exact zero-base capacity and the complete expected scratch
+contents before writing. It writes two bounded sectors, requests the
+existing `DIOCFLUSH` ioctl, reads back every byte, and checks close status.
+No host device or real installation disk is used. The runtime marker and
+independent host comparison are both necessary; an object, static link or
+host fixture test is not runtime proof.
+
+The qualification-only binary is compiled and exported with
+`X86_AHCI_DATA_PROBE=yes` alongside native startup applications. It is
+deliberately excluded from the ordinary RAM-root stage. Do not execute it
+until the existing authorized PCI/ACPI/AHCI resource and VM/DMA/IRQ
+lifecycle is operational in a disposable guest. Next require the real
+AHCI-backed filesystem root and actual installed SATA reboot. The native
+release qualification guard remains in effect; no driver permissions are
+broadened to make this test pass.

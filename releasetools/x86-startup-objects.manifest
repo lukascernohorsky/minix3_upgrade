@@ -132,3 +132,5 @@ vprintf.o
 main.o
 usb_scan.o
 y.tab.o
+[ahci_data_probe]
+probe.o

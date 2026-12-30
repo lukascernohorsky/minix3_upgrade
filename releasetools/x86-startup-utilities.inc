@@ -16,6 +16,13 @@ if [ "$bits" = 64 ] && [ ! -f "$inc/x86/cpu.h" ]; then
 fi
 programs="date cat mkdir rm mv chmod hostname sync id uname fmt sysctl"
 if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk mount umount readclock fsck fsck_mfs minix-service devmand"; fi
+# Test-only application, exported outside the boot stage inventory.
+# Its real guest execution is a later storage qualification gate.
+case "${X86_AHCI_DATA_PROBE:-no}" in
+    no) ;;
+    yes) test "$bits" = 64; programs="$programs ahci_data_probe";;
+    *) exit 2;;
+esac
 for app in $programs; do
     component=bin/$app
     case "$app" in id|uname|fmt|cut|wc) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service|devmand) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; esac
@@ -33,7 +40,13 @@ for app in $programs; do
         minix-service) sources="minix-service.c parse.c util.c";;
         *) sources="$app.c";;
     esac
-    if [ "$app" = minix-service ]; then
+    if [ "$app" = ahci_data_probe ]; then
+        # A qualification-only source, not a production installed program.
+        compile -D_NETBSD_SOURCE -D_FORTIFY_SOURCE=2 \
+            -c "$root/releasetools/amd64_ahci_data_probe.c" -o "$component_obj/probe.o"
+        check_object "$component_obj/probe.o"
+        continue
+    elif [ "$app" = minix-service ]; then
         test "$(getty_termmake -V '${SRCS.minix-service}')" = "$sources"
     else
         test "$(getty_termmake -V '${SRCS}')" = "$sources"
