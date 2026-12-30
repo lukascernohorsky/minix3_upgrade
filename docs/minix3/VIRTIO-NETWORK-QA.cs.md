@@ -147,3 +147,16 @@ Hostitelský test linkuje skutečný lexer a pomocné funkce pro buffery,
 ověřuje všech 12 tříd v kladné i negované podobě s kontrolou rozsahu.
 Sonda v hostovaném systému před sítí samostatně vyžaduje funkční POSIX
 třídy znaků v awk. IPv6 brána a SLAAC stále čekají na ověření.
+
+CI #137 v obou režimech potvrdilo skutečné DHCPv4 a statické IPv6 včetně
+pingu na soukromou bránu. Pro SLAAC dorazilo oznámení routeru, ale
+převzatý dhcpcd je záměrně ignoroval, protože izolovaná síť QEMU nabízí
+pouze privátní prefix ULA bez veřejného prefixu či spravované adresy.
+Dokumentovaná volba `ipv6ra_accept_nopublic` je nyní zapnutá výhradně v
+dočasné IPv6 konfiguraci jednorázové testovací sondy. Zdroj démona ani
+výchozí konfigurace systému se nemění. Izolace sítě, přesný prefix ULA
+/64, použitelná nová adresa, odstranění statické adresy a skutečný ping
+na soukromou bránu zůstávají povinné. Hostitelské testy navíc odmítají
+jiný prefix, nesprávnou délku prefixu, původní statickou adresu i
+duplicitní adresu SLAAC. Skutečné SLAAC a celý výsledek ověří až běh QEMU,
+DHCPv6 ani přístup k externí síti se netestují.

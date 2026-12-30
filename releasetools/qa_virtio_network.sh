@@ -125,10 +125,14 @@ current=$(ifconfig "$nic" inet6) || fail "static IPv6 removal status"
 if printf "%s\n" "$current" | grep -Eq 'inet6[[:space:]]+fd00:6d69:6e69:78:'; then
     fail "unexpected prefix before SLAAC"
 fi
+# This test-only network deliberately advertises a ULA, not a public prefix.
+# Use the existing dhcpcd per-invocation option; retain all RA/DAD checks
+# and leave the installed system-wide configuration unchanged.
 cat > "$work/v6.conf" <<'CFG'
 noipv4
 nodhcp6
 ipv6rs
+ipv6ra_accept_nopublic
 slaac hwaddr
 script /usr/bin/true
 CFG

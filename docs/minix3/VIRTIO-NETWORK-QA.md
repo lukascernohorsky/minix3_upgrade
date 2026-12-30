@@ -158,3 +158,17 @@ helpers and checks all 12 character classes, normal and negated, with a
 strict byte-domain classifier. The guest probe also requires real awk
 character classes before running any network checks. The IPv6 gateway
 and SLAAC still need guest confirmation.
+
+CI #137 confirmed real DHCPv4 and static IPv6 (including the private
+gateway ping) in both transports. The router advertisements for SLAAC
+were received, but the imported dhcpcd deliberately ignored them because
+the restricted QEMU network advertises only a Unique Local Address
+prefix, without a managed address or a global prefix. The documented
+`ipv6ra_accept_nopublic` option is now selected solely in the disposable
+probe's temporary IPv6 configuration; neither the daemon source nor the
+installed defaults change. The restricted backend, exact ULA /64,
+usable address, removal of the earlier static address and successful
+private gateway ping are still mandatory. The host fixtures also refuse
+a different prefix, wrong prefix length, the old static address and a
+duplicate SLAAC address. Actual SLAAC and the complete guest result
+remain to be confirmed in QEMU; DHCPv6 and external access are not tested.
