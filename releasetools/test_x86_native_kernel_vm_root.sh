@@ -27,6 +27,18 @@ compile()
 for unit in native_vm_lookup arch_do_vmctl native_cr3 process boot_vm boot_copy native_platform native_context; do
     compile -c "$arch/$unit.c" -o "$work/$unit.o"
 done
+# Verify all four actual production context instructions, not just the
+# experimental assembler primitives. Decode instruction boundaries with
+# objdump; require the exact REX.W and RDI memory operand bytes.
+if [ "$native_archive" = yes ]; then
+    context_objdump="$binutils/binutils/objdump"
+else
+    context_objdump=${OBJDUMP:-objdump}
+fi
+"$context_objdump" -d "$work/native_context.o" > "$work/context-disassembly"
+test "$(grep -Ec ':[[:space:]]+48 0f ae 07[[:space:]]' "$work/context-disassembly")" -eq 3
+test "$(grep -Ec ':[[:space:]]+48 0f ae 0f[[:space:]]' "$work/context-disassembly")" -eq 1
+echo 'PASS: all four production FXSAVE64/FXRSTOR64 REX.W context encodings'
 for unit in pt64_core pt64_vm_range pt64_vm_arena pt64_vm_boot_image; do
     compile -c "$vm/$unit.c" -o "$work/$unit.o"
 done

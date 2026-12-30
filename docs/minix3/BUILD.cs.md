@@ -280,3 +280,12 @@ dva pomocné evidenční typy inicializují každé pojmenované pole.
 Pole IPC, velikosti datových modelů, životní cyklus, oprávnění i validace
 zůstávají stejné. Jde o kompatibilitu překladače, nikoli důkaz kompletního
 nástrojového řetězce či instalace na disk.
+
+[CI nástrojového řetězce #4](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52709276303)
+ověřilo nativní hlavičky, úložné ovladače a řadu objektů VM/jádra,
+poté odmítlo explicitní mnemoniky FXSAVE64/FXRSTOR64 v produkčním
+kontextu. Kontext nyní používá totožné kódování REX.W již ověřené
+pro assemblerová primitiva, s pevnou adresou v RDI a úplnou paměťovou
+vazbou překladače. Kontrola nativních archivů ověřuje všechny čtyři
+produkční instrukce; vlastnictví FPU, validace MXCSR a pravidla kontextu
+zůstávají stejné. Úplná kvalifikace překladače a instalace se ověřují zvlášť.

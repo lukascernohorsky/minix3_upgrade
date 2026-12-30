@@ -281,3 +281,13 @@ and two native bookkeeping helpers initialize every named member.
 IPC fields, data-model sizes, lifecycles, authorizations and validation
 remain unchanged. This is a compiler-compatibility correction, not
 evidence of a completed toolchain or disk installation.
+
+[Toolchain CI #4](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52709276303)
+passed the native header, storage and numerous VM/kernel object checks,
+then rejected the explicit FXSAVE64/FXRSTOR64 mnemonics in the production
+context implementation. The context now uses the same fixed REX.W
+encodings previously verified for the assembly primitives, with a fixed
+RDI memory operand and the complete compiler memory constraint. The
+native archive check verifies all four actual production instructions;
+no FPU ownership, MXCSR validation or context policy is changed.
+Full cross-toolchain and disk-install qualification remain separate.
