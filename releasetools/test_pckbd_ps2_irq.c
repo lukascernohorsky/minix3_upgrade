@@ -274,6 +274,7 @@ int main(void)
 	assert(event_count == 1);
 	event(0, 1, INPUT_PAGE_GD, INPUT_GD_X, 2, INPUT_FLAG_REL);
 	puts("PASS: failed data-port read clears only affected partial frame");
+	if (input_timer_set) input_timer_fire();
 
 	event_count = 0;
 	aux(8); aux(4);
@@ -287,6 +288,7 @@ int main(void)
 	event(0, 1, INPUT_PAGE_GD, INPUT_GD_Y, 2, INPUT_FLAG_REL);
 	event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_PRESS, 0);
 	puts("PASS: failed controller-status read resets both partial streams");
+	if (input_timer_set) input_timer_fire();
 
 	/* Errors cannot consume a queued LED command or set expect_ack without
 	 * a successful write. Retry on the next empty-buffer poll. */
@@ -646,16 +648,68 @@ int main(void)
 	    input_timer_count == 1);
 	puts("PASS: overlapping IRQ and deferred timer preserve events without duplicate callbacks");
 
-	/* A controller status failure must end the current drain, not spin
-	 * or invent data. */
+	/* Transient status or data-port errors must not strand input waiting
+	 * for a physical IRQ edge. Persistent errors never free-run. */
+	for (unsigned fault = 0; fault < 2; fault++) {
+		event_count = input_timer_count = 0;
+		status_error = fault == 0;
+		data_error = fault == 1;
+		load_burst(long_burst, 2);
+		assert(!event_count && input_timer_set && input_timer_count == 1);
+		pckbd_intr(0);
+		assert(!event_count && input_timer_set && input_timer_count == 1);
+		status_error = data_error = 0;
+		input_timer_fire();
+		assert(event_count == 2 && !input_timer_set && input_timer_count == 1);
+		event(0, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_PRESS, 0);
+		event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_RELEASE, 0);
+
+		event_count = input_timer_count = 0;
+		status_error = fault == 0;
+		data_error = fault == 1;
+		load_burst(long_burst, 2);
+		assert(!event_count && input_timer_set && input_timer_count == 1);
+		input_timer_fire();
+		assert(!event_count && !input_timer_set && input_timer_count == 1);
+		status_error = data_error = 0;
+		pckbd_intr(0);
+		assert(event_count == 2 && !input_timer_set);
+		event(0, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_PRESS, 0);
+		event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_RELEASE, 0);
+	}
+	puts("PASS: status/data read error retries once without second IRQ or duplicate timer; permanent errors stop");
+
+	/* A transient error on an ordinary budget continuation may itself
+	 * schedule one retry. A successful retry resumes normal draining. */
+	event_count = input_timer_count = 0;
+	load_burst(long_burst, KBD_INPUT_BUDGET+4);
+	assert(event_count == KBD_INPUT_BUDGET && input_timer_count == 1);
+	data_error = 1;
+	input_timer_fire();
+	assert(event_count == KBD_INPUT_BUDGET && input_timer_set &&
+	    input_timer_count == 2);
+	data_error = 0;
+	input_timer_fire();
+	assert(event_count == KBD_INPUT_BUDGET+4 && !input_timer_set &&
+	    input_timer_count == 2);
+	puts("PASS: budget continuation recovers a transient controller read error");
+
+	/* The retry makes measurable progress before a distinct read error;
+	 * it can retry that error once without duplicating consumed input. */
 	event_count = input_timer_count = 0;
 	status_error = 1;
-	deliver(KB_OUT_FULL, 0x1e);
+	load_burst(long_burst, 2);
+	assert(event_count == 0 && input_timer_count == 1);
 	status_error = 0;
-	assert(!event_count && !input_timer_set && !input_timer_count);
-	keyboard(0x1e); keyboard(0x9e);
-	assert(event_count == 2);
-	puts("PASS: controller read error ends drain and later ordinary keys recover");
+	fail_status_at = status_reads + 2;
+	input_timer_fire();
+	assert(event_count == 1 && input_timer_set && input_timer_count == 2);
+	fail_status_at = 0;
+	input_timer_fire();
+	assert(event_count == 2 && !input_timer_set && input_timer_count == 2);
+	event(0, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_PRESS, 0);
+	event(1, 0, INPUT_PAGE_KEY, INPUT_KEY_A, INPUT_RELEASE, 0);
+	puts("PASS: genuine progress permits one retry for a distinct subsequent read error");
 
 	/* Repeated explicit RESEND is bounded per byte. Once the device state
 	 * is ambiguous, quarantine LED output, but continue real key input. */

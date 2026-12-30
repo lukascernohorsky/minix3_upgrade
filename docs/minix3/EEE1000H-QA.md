@@ -356,7 +356,9 @@ no physical input qualification is claimed here.
 The shared controller IRQ entry drains up to 32 bytes from either input
 source. A consumed ACK, an explicit resend response or a corrupt
 consumed byte no longer terminates the whole drain. A controller I/O
-failure stops the current drain. At the budget boundary, one one-tick
+failure stops the current drain and schedules one retry for the next
+tick. A failure during that retry without consuming a byte stops rather
+than polling indefinitely. At the budget boundary, the same one-tick
 timer continues draining; it stops at an empty controller and does not
 duplicate an already scheduled continuation if another IRQ arrives.
 Pending keyboard LED writes are attempted only after the drain observes
@@ -365,7 +367,8 @@ an empty controller, with the original ACK and retry rules intact.
 The real driver host fixture exercises coalesced keyboard, mouse, ACK and
 corrupted input in one notification, more than two full budgets with no
 new IRQ, the exactly-full boundary, overlapping IRQ/timer and controller
-read failure with later recovery. Both UP/SMP production ELF32 links and
+read failure with deferred recovery, persistent errors, and a distinct
+error after progress. Both UP/SMP production ELF32 links and
 normal/UBSan model tests pass. Real hardware IRQ delivery and timing
 remain to be checked on the Eee PC; this is not physical validation.
 

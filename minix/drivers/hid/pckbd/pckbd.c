@@ -560,10 +560,10 @@ pckbd_leds(unsigned int leds)
 }
 
 /*
- * Process a keyboard interrupt.
+ * Drain controller input, with at most one retry without progress.
  */
 static void
-pckbd_intr(unsigned int UNUSED(mask))
+pckbd_drain_input(int allow_error_retry)
 {
 	unsigned int n;
 	unsigned char scode;
@@ -574,14 +574,24 @@ pckbd_intr(unsigned int UNUSED(mask))
 	 * invalid consumed bytes must not conceal later input. */
 	for (n = 0; n < KBD_INPUT_BUDGET; n++) {
 		result = scan_keyboard(&scode, &isaux);
-		if (result == KBD_SCAN_ERROR)
+		if (result == KBD_SCAN_ERROR) {
+			/* Retry once after a read failure without waiting for
+			 * a fresh IRQ. A persistent failure cannot free-run. */
+			if (allow_error_retry && !input_timer_set) {
+				set_timer(&tmr_input, 1, pckbd_drain_timer, 1);
+				input_timer_set = 1;
+			}
 			return;
+		}
 		if (result == KBD_SCAN_EMPTY) {
 			if ((kbdout.avail && !kbdout.expect_ack) ||
 			    kbdout.resend_pending)
 				kbd_send();
 			return;
 		}
+		/* A consumed byte establishes progress; a subsequent read
+		 * failure may receive its own bounded retry. */
+		allow_error_retry = 1;
 		if (result == KBD_SCAN_EVENT) {
 			if (isaux)
 				kbdaux_process(scode);
@@ -599,10 +609,16 @@ pckbd_intr(unsigned int UNUSED(mask))
 }
 
 static void
-pckbd_drain_timer(int arg __unused)
+pckbd_intr(unsigned int UNUSED(mask))
+{
+	pckbd_drain_input(1);
+}
+
+static void
+pckbd_drain_timer(int error_retry)
 {
 	input_timer_set = 0;
-	pckbd_intr(0);
+	pckbd_drain_input(!error_retry);
 }
 
 /*
