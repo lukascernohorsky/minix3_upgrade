@@ -1534,8 +1534,10 @@ boot_rs_sched_initial(struct proc *p, struct proc *target, const message *m)
     return boot_rs_start.schedule_pending==RS_SCHED_CLAIMED &&
         boot_rs_sched_context(p,target) && target->p_scheduler==p &&
         m->m_lsys_krn_schedule.priority==boot_rs_start.start.rss_priority &&
+        boot_rs_start.start.rss_quantum>0 &&
         m->m_lsys_krn_schedule.quantum==boot_rs_start.start.rss_quantum &&
-        m->m_lsys_krn_schedule.cpu==target->p_cpu &&
+        m->m_lsys_krn_schedule.cpu>=0 &&
+        (unsigned)m->m_lsys_krn_schedule.cpu==target->p_cpu &&
         !!m->m_lsys_krn_schedule.niced==
             (boot_rs_start.start.rss_priority>USER_Q);
 }
@@ -1562,7 +1564,7 @@ boot_rs_sched_result(struct proc *p, const message *request, vir_bytes reply_add
             reply.m_source==SYSTEM && reply.m_type==OK &&
             !RTS_ISSET(target,RTS_NO_QUANTUM) && target->p_cpu_time_left &&
             target->p_priority==boot_rs_start.start.rss_priority &&
-            target->p_quantum_size_ms==boot_rs_start.start.rss_quantum &&
+            target->p_quantum_size_ms==(unsigned)boot_rs_start.start.rss_quantum &&
             !!(target->p_misc_flags&MF_NICED)==
                 (boot_rs_start.start.rss_priority>USER_Q)) {
             boot_rs_start.schedule_pending=0;

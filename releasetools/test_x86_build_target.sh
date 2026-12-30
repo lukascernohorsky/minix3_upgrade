@@ -1619,3 +1619,45 @@ reject_runcom -m i386 -O "$work/out" amd64-runcom
 reject_runcom -m amd64 -O "$work/out" -V MINIX_IPC_PAYLOAD=64 amd64-runcom
 reject_runcom -m amd64 -O "$work/out" amd64-runcom release
 echo 'PASS: isolated amd64-runcom selection, IPC profiles and negative cases'
+
+# Toolchain qualification is explicit, new-output only, and never opens
+# the ordinary native release gate. It always qualifies both IPC profiles.
+sh build.sh -n -m amd64 -a x86_64 -O "$work/toolchain" -j 4 amd64-toolchain > "$work/plan"
+grep -Fq "/releasetools/amd64_toolchain.sh $work/toolchain 4" "$work/plan"
+sh build.sh -n -m amd64 -O "$work/toolchain" amd64-toolchain > "$work/plan"
+grep -Fq "/releasetools/amd64_toolchain.sh $work/toolchain 2" "$work/plan"
+test ! -e "$work/toolchain"
+reject_runcom -m amd64 amd64-toolchain
+reject_runcom -m i386 -O "$work/toolchain" amd64-toolchain
+reject_runcom -m amd64 -O "$work/toolchain" -r amd64-toolchain
+reject_runcom -m amd64 -O "$work/toolchain" -j 0 amd64-toolchain
+reject_runcom -m amd64 -O "$work/toolchain" -j invalid amd64-toolchain
+reject_runcom -m amd64 -O "$work/toolchain" -V MINIX_IPC_PAYLOAD=120 amd64-toolchain
+reject_runcom -m amd64 -O "$work/toolchain" amd64-toolchain release
+reject_runcom -m amd64 -O "$work/toolchain" amd64-runcom amd64-toolchain
+test ! -e "$work/toolchain"
+
+# Exercise the real entry point, not just echoing its dry-run command.
+# An absent or invalid archive, existing output, or source output stops
+# before expensive compiler work. The original directory is untouched.
+printf '%s\n' invalid > "$work/archive"
+mkdir "$work/existing"
+printf '%s\n' preserve > "$work/existing/marker"
+reject_toolchain()
+{
+    if MINIX_BINUTILS_ARCHIVE="$1" sh build.sh -m amd64 -O "$2" amd64-toolchain > "$work/rejected" 2>&1; then
+        echo 'accepted invalid toolchain preflight' >&2; exit 1
+    fi
+    grep -Fq "$3" "$work/rejected"
+}
+reject_toolchain "$work/missing" "$work/toolchain" 'archive missing'
+reject_toolchain "$work/archive" "$work/toolchain" 'SHA-256 mismatch'
+reject_toolchain "$work/archive" "../toolchain-negative-$$" "SHA-256 mismatch"
+test ! -e "../toolchain-negative-$$"
+reject_toolchain "$work/archive" "$work/existing" 'output already exists'
+reject_toolchain "$work/archive" "$PWD" 'outside source tree'
+ln -s "$work/missing" "$work/link"
+reject_toolchain "$work/archive" "$work/link" 'output already exists'
+test ! -e "$work/toolchain"
+grep -qx preserve "$work/existing/marker"
+echo 'PASS: explicit AMD64 toolchain entry point, both-profile intent, safe output and archive rejection'

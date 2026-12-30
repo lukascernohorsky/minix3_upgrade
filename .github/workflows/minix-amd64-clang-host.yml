@@ -3,6 +3,7 @@ on:
   push:
     branches: ['tests/minix-amd64-clang-*']
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -71,34 +72,27 @@ jobs:
             CC=clang-19 X86_HOST_CLANG_PREFLIGHT=yes X86_IPC_PAYLOAD=$payload \
               sh releasetools/test_x86_native_libsys_components.sh "$RUNNER_TEMP/minix-nbmake/nbmake" "$sdk"
           done
-      - name: Build the verified MINIX-target Binutils pair
+      - name: Qualify actual cross-toolchain through build.sh
         shell: sh
         run: |
           set -eu
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           archive="$RUNNER_TEMP/binutils-2.23.2.tar.bz2"
           curl --fail --show-error --location --connect-timeout 20 --max-time 180 --retry 2 \
             https://mirrors.kernel.org/gnu/binutils/binutils-2.23.2.tar.bz2 -o "$archive"
           printf '%s  %s\n' fe914e56fed7a9ec2eb45274b1f2e14b0d8b4f41906a5194eac6883cfe5c1097 "$archive" | sha256sum -c -
-          JOBS=4 sh releasetools/build_x86_minix_binutils.sh 32 "$archive" "$RUNNER_TEMP/minix-binutils32"
-          JOBS=4 sh releasetools/build_x86_minix_binutils.sh 64 "$archive" "$RUNNER_TEMP/minix-binutils64"
-      - name: Configure and build the actual native Clang host compiler
-        shell: sh
-        run: |
-          set -eu
-          X86_BINUTILS32="$RUNNER_TEMP/minix-binutils32/build" \
-            X86_BINUTILS64="$RUNNER_TEMP/minix-binutils64/build" \
-            X86_LLVM_COMPARE_BIN=/usr/lib/llvm-19/bin \
-            JOBS=4 sh releasetools/test_x86_minix_clang_host.sh \
-            "$RUNNER_TEMP/minix-nbmake/nbmake" "$RUNNER_TEMP/minix-clang-host" full
+          MINIX_BINUTILS_ARCHIVE="$archive" X86_LLVM_COMPARE_BIN=/usr/lib/llvm-19/bin \
+            sh build.sh -m amd64 -a x86_64 -O "$RUNNER_TEMP/minix-toolchain" -j 4 amd64-toolchain
       - name: Retain host build logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: minix-clang-host-logs
           path: |
-            ${{ runner.temp }}/minix-clang-host/*.log
-            ${{ runner.temp }}/minix-clang-host/elf.*
-            ${{ runner.temp }}/minix-binutils32/*.log
-            ${{ runner.temp }}/minix-binutils64/*.log
+            ${{ runner.temp }}/minix-toolchain/clang/*.log
+            ${{ runner.temp }}/minix-toolchain/clang/elf.*
+            ${{ runner.temp }}/minix-toolchain/binutils32/*.log
+            ${{ runner.temp }}/minix-toolchain/binutils64/*.log
           if-no-files-found: ignore
           retention-days: 7

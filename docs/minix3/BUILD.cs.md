@@ -218,3 +218,34 @@ Oba skutečné příkazy `freebsd-version` musí úspěšně skončit před test
 STABLE/CURRENT, předběžná vydání a starší verze nekvalifikují test.
 [vmactions v1.6.1](https://github.com/vmactions/freebsd-vm/releases/tag/v1.6.1)
 podporuje 15.2; skutečný běh upravené hostitelské úlohy zatím čeká.
+
+## Experimentální ověření nativního nástrojového řetězce x86
+
+Ve vývojovém kandidátu AMD64 má jednotné sestavovací rozhraní samostatnou
+operaci pro ověření nástrojového řetězce, nikoli vydání systému:
+```sh
+# Použijte již stažený archiv zdrojů Binutils 2.23.2.
+MINIX_BINUTILS_ARCHIVE=/absolutni/cesta/binutils-2.23.2.tar.bz2 \
+  sh build.sh -m amd64 -a x86_64 -O ../novy-minix-toolchain -j 4 amd64-toolchain
+```
+Nadřazený adresář musí existovat a cílový adresář nesmí existovat.
+Skript ověří SHA-256 archivu, sestaví nbmake ze zdrojového stromu,
+oba cílové nástrojové řetězce Binutils a skutečný Clang ze zdrojů
+projektu a vyžaduje úspěch nativních testů komponent a archivů. Nic
+nestahuje, neinstaluje do hostitelského systému a nespouští cílové programy.
+Překladač je společný oběma profilům IPC; nativní testy archivů samostatně
+ověřují ELF32 a ELF64/IPC56 a IPC120. Výchozí profil vstupní operace je
+56. Volitelně lze prostřednictvím `X86_LLVM_COMPARE_BIN` dodat ověřený
+adresář s hostitelským LLVM pro nezávislé srovnání. FreeBSD vyžaduje
+nejméně 15.2-RELEASE a GNU make pro Binutils; jeho nativní ověření je
+samostatná etapa.
+
+Operace **neodblokuje** běžné AMD64 `tools`, `build`, `release` ani
+`target-check`. Produkční live-update VM a úplná instalace s následným
+restartem vyžadují další ověření. CI #40 prošlo oběma izolovanými profily
+přihlášení a shellu v QEMU; to není instalační médium.
+
+Přísná hostitelská kontrola archivů ověřuje také nativní typy polí
+plánovače. U diagnostického objektu AMD64 vyžaduje výpis bezprostředního
+volajícího bez historického importu `get_bp` pro průchod řetězcem rámců.
+Diagnostické rozhraní i386 zůstává stejné.

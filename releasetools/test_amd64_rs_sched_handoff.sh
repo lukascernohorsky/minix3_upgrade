@@ -48,10 +48,13 @@ typedef struct {
 } message;
 struct priv {int s_id,s_proc_nr,s_flags,s_sig_mgr;};
 struct proc {
-    int p_nr,p_endpoint,p_cpu,p_rts_flags,p_getfrom_e,ready;
+    int p_nr,p_endpoint,p_rts_flags,p_getfrom_e,ready;
+    unsigned p_cpu;
     struct priv *p_priv;
     struct proc *p_scheduler;
-    int p_cpu_time_left,p_priority,p_quantum_size_ms,p_misc_flags;
+    uint64_t p_cpu_time_left;
+    char p_priority;
+    unsigned p_quantum_size_ms,p_misc_flags;
 };
 static struct proc procs[NR_BOOT_MODULES];
 static struct priv privs[NR_BOOT_MODULES];
@@ -167,6 +170,11 @@ int main(void)
     reset();claim();run.m_lsys_krn_schedule.quantum++;
     assert(!boot_rs_sched_initial(sched,target,&run));
     reset();claim();run.m_lsys_krn_schedule.cpu++;
+    assert(!boot_rs_sched_initial(sched,target,&run));
+    reset();claim();run.m_lsys_krn_schedule.cpu=-1;
+    assert(!boot_rs_sched_initial(sched,target,&run));
+    reset();claim();boot_rs_start.start.rss_quantum=-1;
+    run.m_lsys_krn_schedule.quantum=-1;
     assert(!boot_rs_sched_initial(sched,target,&run));
     reset();claim();assert(boot_rs_sched_initial(sched,target,&run));
     boot_rs_sched_result(sched,&run,(vir_bytes)&response);

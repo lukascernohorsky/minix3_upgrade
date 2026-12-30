@@ -1,0 +1,14 @@
+name: MINIX AMD64 candidate cross-toolchain
+on:
+  push:
+    branches: ['tests/amd64-runcom-completion-vm-boot-supervisor-20261230']
+    paths:
+      - 'releasetools/amd64_toolchain.sh'
+      - '.github/workflows/minix-amd64-toolchain-candidate.yml'
+      - '.github/workflows/minix-amd64-clang-host.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    uses: ./.github/workflows/minix-amd64-clang-host.yml

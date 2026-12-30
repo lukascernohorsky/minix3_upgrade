@@ -219,3 +219,34 @@ Both actual `freebsd-version` commands must succeed before testing.
 STABLE/CURRENT, prereleases and older releases do not qualify. Upstream
 [vmactions v1.6.1](https://github.com/vmactions/freebsd-vm/releases/tag/v1.6.1)
 supports 15.2; this project's updated host lane still requires execution.
+
+## Experimental native x86 cross-toolchain qualification
+
+On the AMD64 development candidate, the single build entry point now also
+offers a deliberately separate **toolchain qualification**, not a release:
+```sh
+# Use the already downloaded, pinned Binutils 2.23.2 source archive.
+MINIX_BINUTILS_ARCHIVE=/absolute/path/binutils-2.23.2.tar.bz2 \
+  sh build.sh -m amd64 -a x86_64 -O ../new-minix-toolchain -j 4 amd64-toolchain
+```
+The output's parent must exist and the output itself must not exist. The
+script verifies the archive SHA-256, bootstraps the in-tree nbmake,
+builds the MINIX-target Binutils pair, builds the actual in-tree Clang,
+and requires the native component/archive checks. It does not download
+sources, install software on the host or execute target programs. The
+compiler is common to both IPC profiles; the native archive qualification
+checks ELF32 and ELF64/IPC56 and IPC120 independently, using 56 as the
+entry-point default. A verified host LLVM directory can optionally be
+provided as `X86_LLVM_COMPARE_BIN` for independent comparison. FreeBSD
+requires 15.2-RELEASE or later and GNU make for Binutils; native FreeBSD
+qualification remains separate.
+
+This operation does **not** release the ordinary AMD64 `tools`, `build`,
+`release` or `target-check` gate. The production VM live-update path and
+full installation/reboot still require qualification. CI #40 passed both
+isolated QEMU login/shell profiles, which is not an installation image.
+
+The strict host archive lane also checks native signed/unsigned scheduler
+fields, and requires the AMD64 diagnostic object to retain only its
+immediate-caller report, without a historical `get_bp` frame-chain import.
+The i386 diagnostic contract is unchanged.
