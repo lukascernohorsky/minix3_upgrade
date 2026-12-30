@@ -573,3 +573,26 @@ hraniční délky i odmítnutí chybných záznamů v obou profilech.
 Skutečné objekty ELF32/ELF64 a úplná kontrola architektury prošly.
 Jde o kandidátní opravu; její dopad na konfiguraci VM a další boot
 musí potvrdit skutečný běh QEMU.
+
+### Ustavení pevného správce VM po nativní inicializaci
+
+CI #30 v obou profilech dosáhlo skutečné editace VM bez předchozího
+odmítnutí SYS_VIRCOPY. Další chyba nastala při restriktivní aktualizaci
+oprávnění v kategorii inicializace nebo správce signálů. Původní
+bootovací jádro nastavuje VM správce SELF, než se spustí RS.
+Dodávaná konfigurace VM požaduje kořenového správce RS. Nativní
+bootstrap nyní ustaví tohoto pevného správce až po doručení skutečné
+úspěšné inicializační zprávy statického VM do RS a po úspěšné běžné
+odpovědi GET_MACHINE inicializovanému statickému RS (main ji požaduje
+po SEF startupu). Musí odpovídat úplné endpointy, statická ID oprávnění,
+existující role a připravené adresní prostory. Pouze počáteční SELF
+se jednorázově nahradí pevnou hodnotou SRV_SM. Žádný žadatel nevolí
+nového správce a další pole, IPC ani kernel-call oprávnění se nemění.
+Původní kontrola restriktivní editace zůstává beze změny.
+
+Regrese skutečného kódu životního cyklu používá neaktivní lokální záznamy
+a pokrývá předčasnou, neúspěšnou a opakovanou inicializaci, neplatnou
+identitu, připravenost, změněného správce i jednorázový pevný přechod.
+Obě skutečná produkční jádra a úplná kontrola architektury prošly.
+Kvalifikační běh vypisuje dosaženou etapu; skutečnou konfiguraci VM
+a dalších služeb musí potvrdit QEMU.

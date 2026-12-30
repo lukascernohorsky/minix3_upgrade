@@ -596,3 +596,27 @@ envelopes. The actual ELF32/ELF64 objects and full architecture gate
 passed. This is a candidate correction for the observed failure:
 the next actual QEMU run must establish whether VM configuration
 and subsequent service startup now progress.
+
+### Establish the fixed VM supervisor at the end of native bootstrap
+
+CI #30 reached the real VM edit in both profiles without the preceding
+SYS_VIRCOPY refusal. The next failure was the restrictive privilege
+update's signal/initialization category. The original boot kernel gives
+VM a SELF signal manager while RS is being started. The ordinary
+shipped VM configuration selects the root RS supervisor. The native
+bootstrap now establishes that fixed supervisor only after delivery of
+the actual initial static VM's successful SEF init message to RS and
+the successful normal GET_MACHINE reply to the initialized static RS
+(main requests this after SEF startup). Full endpoints, static privilege
+IDs, existing role flags and admitted roots must still match. Only
+the initial SELF representation is replaced, once, by the statically
+defined SRV_SM; no user-supplied manager is accepted and no other
+field, kernel-call or IPC policy is changed. The ordinary edit
+restriction predicate remains byte-for-byte unchanged.
+
+The actual lifecycle regression uses inert local records and covers
+early, failed and repeated init, invalid identity/readiness, changed
+manager, and the one-time fixed transition. Both real production
+kernels and the full architecture contract pass. The qualification
+build records the completion category; the next QEMU run must
+demonstrate successful VM and subsequent service configuration.

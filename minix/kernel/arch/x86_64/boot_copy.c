@@ -202,6 +202,53 @@ copy_msg_to_user(message *src, message *dst)
     return copy_vm(get_cpulocal_var(proc_ptr),(vir_bytes)dst,src,sizeof(*src),1);
 }
 
+/* The initial VM manages its own signals while RS starts. Transfer to
+ * the fixed boot supervisor after the real VM init response and RS startup
+ * have completed, before normal rc service edits. No request chooses the
+ * new manager and the ordinary privilege-update gate is unchanged. */
+_Static_assert(SRV_SM==RS_PROC_NR, "boot supervisor is the static RS");
+static int boot_vm_init_received, boot_vm_supervisor_done;
+
+static int
+boot_static_vm_rs_ready(struct proc *rs)
+{
+    struct proc *vm=proc_addr(VM_PROC_NR);
+    return rs==proc_addr(RS_PROC_NR) && rs->p_endpoint==RS_PROC_NR &&
+        vm->p_endpoint==VM_PROC_NR && priv(rs) && priv(vm) &&
+        priv(rs)->s_proc_nr==RS_PROC_NR &&
+        priv(vm)->s_proc_nr==VM_PROC_NR &&
+        priv(rs)->s_id==static_priv_id(RS_PROC_NR) &&
+        priv(vm)->s_id==static_priv_id(VM_PROC_NR) &&
+        (priv(rs)->s_flags&(ROOT_SYS_PROC|SYS_PROC))==(ROOT_SYS_PROC|SYS_PROC) &&
+        (priv(vm)->s_flags&(VM_SYS_PROC|SYS_PROC))==(VM_SYS_PROC|SYS_PROC) &&
+        !RTS_ISSET(rs,RTS_NO_PRIV) && !RTS_ISSET(vm,RTS_NO_PRIV) &&
+        amd64_boot_copy_ready(rs) && amd64_boot_copy_ready(vm);
+}
+
+static void
+boot_vm_note_init(struct proc *rs, const message *msg)
+{
+    if (rs==proc_addr(RS_PROC_NR) && msg->m_source==VM_PROC_NR &&
+        msg->m_type==RS_INIT && msg->m_rs_init.result==OK &&
+        boot_static_vm_rs_ready(rs))
+        boot_vm_init_received=1;
+}
+
+static void
+boot_vm_finish_supervisor(struct proc *rs)
+{
+    struct proc *vm=proc_addr(VM_PROC_NR);
+    if (!boot_vm_init_received || boot_vm_supervisor_done ||
+        !boot_static_vm_rs_ready(rs) || priv(vm)->s_sig_mgr!=SELF)
+        return;
+    priv(vm)->s_sig_mgr=SRV_SM;
+    boot_vm_supervisor_done=1;
+#ifdef MINIX_AMD64_REAL_RS_ENTRY
+    extern void amd64_test_rs_edit_stage(const char *);
+    amd64_test_rs_edit_stage("VM boot supervisor established");
+#endif
+}
+
 static vir_bytes boot_rs_priv_input;
 static struct priv boot_rs_update_snapshot;
 static int boot_rs_update_pending, boot_rs_update_consumed;
@@ -660,6 +707,7 @@ deliver_boot_message(struct proc *p)
     if (copy_msg_to_user(&p->p_delivermsg,(message *)p->p_delivermsg_vir)!=OK)
         return EFAULT;
     const message *msg=&p->p_delivermsg;
+    boot_vm_note_init(p,msg);
     if (p==proc_addr(RS_PROC_NR) &&
         (msg->m_type==RS_UP || msg->m_type==RS_EDIT)) {
         memset(&boot_rs_start,0,sizeof(boot_rs_start));
@@ -2173,6 +2221,15 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
 
 #endif
             kernel_call((message *)f->di,p);
+            /* RS main requests machine info after its boot-init loop.
+             * Use only the successful ordinary reply as readiness evidence. */
+            if (p==rs && request.m_type==SYS_GETINFO &&
+                request.m_lsys_krn_sys_getinfo.request==GET_MACHINE) {
+                message reply;
+                if (copy_msg_from_user((message *)f->di,&reply)==OK &&
+                    reply.m_source==SYSTEM && reply.m_type==OK)
+                    boot_vm_finish_supervisor(p);
+            }
             if (p==rs && boot_rs_edit_active(p) &&
                 request.m_type==SYS_PRIVCTL &&
                 request.m_lsys_krn_sys_privctl.request==SYS_PRIV_UPDATE_SYS) {
