@@ -156,10 +156,35 @@ static int ordinary_catalog_fixture(void)
     }
     return 0;
 }
+static int ordinary_resource_layout_fixture(void)
+{
+    unsigned char table[256] = {0};
+    CHECK(efi_acpi_resource_table_layout(table,116,EFI_ACPI_CATALOG_FADT));
+    CHECK(efi_acpi_resource_table_layout(table,244,EFI_ACPI_CATALOG_FADT));
+    CHECK(!efi_acpi_resource_table_layout(table,115,EFI_ACPI_CATALOG_FADT));
+    /* Two ordinary subtable records, including a future unknown type.
+     * Only the record envelope is checked at this stage. */
+    table[44]=0; table[45]=8;
+    table[52]=127; table[53]=4;
+    CHECK(efi_acpi_resource_table_layout(table,56,EFI_ACPI_CATALOG_MADT));
+    CHECK(!efi_acpi_resource_table_layout(table,55,EFI_ACPI_CATALOG_MADT));
+    CHECK(!efi_acpi_resource_table_layout(table,43,EFI_ACPI_CATALOG_MADT));
+    memset(table,0,sizeof table);
+    table[54]=0; table[55]=63;
+    table[70]=64; table[71]=127;
+    CHECK(efi_acpi_resource_table_layout(table,60,EFI_ACPI_CATALOG_MCFG));
+    CHECK(efi_acpi_resource_table_layout(table,76,EFI_ACPI_CATALOG_MCFG));
+    CHECK(!efi_acpi_resource_table_layout(table,75,EFI_ACPI_CATALOG_MCFG));
+    CHECK(!efi_acpi_resource_table_layout(table,44,EFI_ACPI_CATALOG_MCFG));
+    table[70]=128;
+    CHECK(!efi_acpi_resource_table_layout(table,76,EFI_ACPI_CATALOG_MCFG));
+    return 0;
+}
 int main(void)
 {
     CHECK(ordinary_acpi_fixture()==0);
     CHECK(ordinary_catalog_fixture()==0);
+    CHECK(ordinary_resource_layout_fixture()==0);
     EFI_BOOT_SERVICES bs;
     memset(&bs,0,sizeof bs);
     bs.GetMemoryMap=mock_map; bs.ExitBootServices=mock_exit;

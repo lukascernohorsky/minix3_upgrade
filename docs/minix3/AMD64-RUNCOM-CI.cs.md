@@ -794,3 +794,14 @@ Běžné hostitelské testy nad vlastními poli ověřují katalogy XSDT/RSDT
 s MCFG i bez ní, oba typy oblastí EFI ACPI, požadované identity, chyby
 součtů, neúplné vlastnictví a nejednoznačné identity. Hostitelské testy
 nečtou skutečné firmware.
+
+### Formát tabulek prostředků EFI
+
+Soukromý katalog firmwaru navíc ověřuje minimální velikost FADT pro
+ACPI 1.0, úplnou posloupnost záznamů MADT a velikost alokačních záznamů
+MCFG včetně pořadí čísla první a poslední sběrnice. Formáty vycházejí
+z importovaných struktur ACPICA. Neznámé typy záznamů MADT jsou přípustné,
+pokud mají úplnou obálku. Kontrola nepřistupuje na adresy z obsahu tabulek
+a nepřiděluje MMIO, přerušení ani DMA. Test QEMU vyžaduje skutečný marker
+ověření formátu. Boot z RAM a ochrana vydání instalačního média se nemění.
+Hostitelské kontroly používají běžná vlastní pole.

@@ -824,3 +824,15 @@ Ordinary owned-array fixtures check XSDT and RSDT catalogs with and
 without MCFG, the two EFI ACPI region types, required identities,
 checksum errors, incomplete ownership and ambiguous table identities.
 No runtime firmware reads occur in the host fixtures.
+
+### EFI resource table layouts
+
+The same private firmware catalog now additionally qualifies the minimum
+ACPI 1.0 FADT size, the complete sequence of MADT subtable envelopes, and
+the MCFG allocation record size and bus-range ordering. The layouts follow
+the imported ACPICA structures. Unknown MADT record types retain ordinary
+forward compatibility when their record envelopes are complete. No address
+is dereferenced from these payloads, and no MMIO, interrupt or DMA access
+is authorized by this validation. The QEMU transfer test requires the
+actual resource-table layout marker; the RAM boot and storage release
+guard are unchanged. Host controls use ordinary owned arrays.

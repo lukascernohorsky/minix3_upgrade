@@ -158,10 +158,50 @@ efi_acpi_signature(const unsigned char *p, const char *sig)
     return 1;
 }
 
+/* Private layout checks on an already verified, complete table.
+ * The fixed sizes follow the imported ACPICA ACPI_TABLE_FADT (v1),
+ * ACPI_TABLE_MADT, ACPI_SUBTABLE_HEADER and ACPI_TABLE_MCFG layouts.
+ * These checks do not follow addresses or grant resource access. */
+#define EFI_ACPI_FADT_V1_BYTES 116u
+#define EFI_ACPI_MADT_FIXED_BYTES 44u
+#define EFI_ACPI_MCFG_FIXED_BYTES 44u
+#define EFI_ACPI_MCFG_RECORD_BYTES 16u
+
+static inline int
+efi_acpi_resource_table_layout(const unsigned char *p, size_t bytes,
+    unsigned kind)
+{
+    switch (kind) {
+    case EFI_ACPI_CATALOG_FADT:
+        return bytes >= EFI_ACPI_FADT_V1_BYTES;
+    case EFI_ACPI_CATALOG_MADT: {
+        if (bytes < EFI_ACPI_MADT_FIXED_BYTES) return 0;
+        size_t at = EFI_ACPI_MADT_FIXED_BYTES;
+        while (at < bytes) {
+            if (bytes - at < 2) return 0;
+            size_t record = p[at + 1];
+            if (record < 2 || record > bytes - at) return 0;
+            at += record;
+        }
+        return 1;
+    }
+    case EFI_ACPI_CATALOG_MCFG:
+        if (bytes < EFI_ACPI_MCFG_FIXED_BYTES + EFI_ACPI_MCFG_RECORD_BYTES ||
+            (bytes - EFI_ACPI_MCFG_FIXED_BYTES) % EFI_ACPI_MCFG_RECORD_BYTES)
+            return 0;
+        for (size_t at = EFI_ACPI_MCFG_FIXED_BYTES; at < bytes;
+            at += EFI_ACPI_MCFG_RECORD_BYTES)
+            if (p[at + 10] > p[at + 11]) return 0;
+        return 1;
+    default:
+        return 1;
+    }
+}
+
 /* Return only verification state and table-kind bits, never addresses.
  * Every child is an entry of the already verified firmware directory.
  * The checked lengths bound both reads and aggregate checksum work. No
- * table's internal pointers or payload fields are interpreted. */
+ * table's internal pointers are followed or resources activated. */
 static inline int
 efi_acpi_catalog_valid(const struct amd64_bootstrap_inventory *inv,
     uint64_t rsdp, unsigned generation, int *root_verified,
@@ -207,6 +247,7 @@ efi_acpi_catalog_valid(const struct amd64_bootstrap_inventory *inv,
         else if (efi_acpi_signature(child, "APIC")) bit = EFI_ACPI_CATALOG_MADT;
         else if (efi_acpi_signature(child, "MCFG")) bit = EFI_ACPI_CATALOG_MCFG;
         if (flags & bit) return 0; /* ambiguous singleton identity */
+        if (!efi_acpi_resource_table_layout(child, (size_t)bytes, bit)) return 0;
         flags |= bit;
     }
     if ((flags & (EFI_ACPI_CATALOG_FADT | EFI_ACPI_CATALOG_MADT)) !=

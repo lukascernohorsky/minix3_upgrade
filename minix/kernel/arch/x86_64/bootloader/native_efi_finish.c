@@ -77,6 +77,7 @@ EFI_STATUS amd64_native_efi_finish(EFI_HANDLE image,EFI_BOOT_SERVICES *bs,
             CHECK_STAGE("ACPI ROOT TABLE UNAVAILABLE");
         if (catalog_verified) {
             CHECK_STAGE("ACPI CHILD CATALOG VERIFIED");
+            CHECK_STAGE("ACPI RESOURCE TABLE LAYOUT VERIFIED");
             if (catalog & EFI_ACPI_CATALOG_MCFG)
                 CHECK_STAGE("ACPI MCFG PRESENT");
             else
