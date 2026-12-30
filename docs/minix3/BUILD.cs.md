@@ -316,3 +316,16 @@ v produkčním pořadí knihoven (libacpi, libchardriver, libblockdriver,
 libsys a existující částečná cílová libc/CSU). V obou profilech IPC musí
 být bez nevyřešených silných importů. Nejsou spuštěny ani přidány do
 plánu bootu; skutečné SATA I/O a úplné vydání zůstávají dalšími etapami.
+
+[Runcom CI #46](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52722887411)
+prošlo v obou profilech IPC včetně kontroly statického linku PCI/AHCI.
+[CI nástrojového řetězce #6](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52722887440)
+ověřilo nativní hlavičky a začalo překládat nové skutečné objekty PCI;
+historický Clang však vyžadoval předchozí prototyp vstupního bodu služby
+ve freestanding režimu. PCI nyní explicitně deklaruje `int main(void)`;
+kontrola varování zůstává zapnutá, ABI ani chování služby se nemění.
+Kontrola zdrojů našla i nedeklarované vstupní body současných služeb
+bootu AMD64 a navazujících služeb ACPI/AHCI. Mají nyní odpovídající
+explicitní prototypy; test objektu AHCI zapíná kontrolu chybějících
+prototypů. Hostitelské programy a neověřené ovladače nezapočítáváme
+jako kvalifikované cílovým překladačem ve freestanding režimu.

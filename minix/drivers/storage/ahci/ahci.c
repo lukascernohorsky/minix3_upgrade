@@ -2968,6 +2968,8 @@ static struct port_state *ahci_get_port(devminor_t minor)
 /*===========================================================================*
  *				main					     *
  *===========================================================================*/
+int main(int argc, char **argv);
+
 int main(int argc, char **argv)
 {
 	/* Driver task.

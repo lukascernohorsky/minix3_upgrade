@@ -320,3 +320,17 @@ libblockdriver, libsys and the existing partial target libc/CSU). Both
 ELF64 profiles must link without strong imports. These devices are not
 started or added to the existing boot plan; actual SATA I/O and native
 release qualification are still separate milestones.
+
+[Runcom CI #46](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52722887411)
+passed both IPC profiles, including the static PCI/AHCI link gate.
+[Toolchain CI #6](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52722887440)
+passed the native header check and began compiling the new real PCI
+object set, but the historical Clang required a previous prototype for
+the freestanding service entry point. PCI now explicitly declares
+`int main(void)`; the warning remains enabled and the service ABI and
+behavior are unchanged.
+The source audit also found undeclared entry points in the existing
+AMD64 boot services and the next ACPI/AHCI storage services. These now
+have explicit matching prototypes too; the AHCI object gate explicitly
+enables missing-prototype diagnostics. Hosted programs and unqualified
+drivers are not represented as freestanding-compiler-qualified.

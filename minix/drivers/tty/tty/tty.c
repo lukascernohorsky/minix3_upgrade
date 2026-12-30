@@ -146,6 +146,8 @@ static void sef_cb_signal_handler(int signo);
 /*===========================================================================*
  *				tty_task				     *
  *===========================================================================*/
+int main(void);
+
 int main(void)
 {
 /* Main routine of the terminal task. */

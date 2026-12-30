@@ -693,6 +693,8 @@ input_startup(void)
 /*
  * Main program of the input server.
  */
+int main(void);
+
 int
 main(void)
 {

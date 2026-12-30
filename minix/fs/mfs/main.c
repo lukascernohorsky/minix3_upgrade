@@ -11,6 +11,8 @@ static void sef_cb_signal_handler(int signo);
 /*===========================================================================*
  *				main                                         *
  *===========================================================================*/
+int main(int argc, char **argv);
+
 int main(int argc, char *argv[])
 {
 /* This is the main routine of this service. */

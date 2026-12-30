@@ -430,6 +430,8 @@ mib_startup(void)
 /*
  * The Management Information Base (MIB) service.
  */
+int main(void);
+
 int
 main(void)
 {

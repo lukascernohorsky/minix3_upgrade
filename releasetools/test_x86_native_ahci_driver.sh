@@ -85,7 +85,7 @@ for bits in 32 64; do
         # C stand-in, alternate source list, or fake MMIO/IRQ providers.
         MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" \
             CPPFLAGS="-nostdinc -D__NetBSD__ -D_MINIX -D_MINIX_SYSTEM=1 -I$inc -isystem $builtin -I$root/minix $flags" \
-            CFLAGS="-ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector -std=gnu99 -Wall -Wextra -Werror -Wformat=2 -O2" \
+            CFLAGS="-ffreestanding -fno-builtin -fno-pie -fno-pic -fno-stack-protector -std=gnu99 -Wall -Wextra -Werror -Wformat=2 -Wmissing-prototypes -O2" \
             "$nbmake" -m "$root/share/mk" -C "$root/minix/drivers/storage/ahci" \
             MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
             _SRC_TOP_OBJ_="$obj" MAKECONF=/dev/null USETOOLS=no MKUNPRIVED=yes \

@@ -136,6 +136,8 @@ static void sef_local_startup()
   sef_startup();
 }
 
+int main(void);
+
 int main(void)
 {
 	int err;

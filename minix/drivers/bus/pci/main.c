@@ -9,6 +9,9 @@
 
 #include "pci.h"
 
+/* Entry point for the freestanding MINIX service. */
+int main(void);
+
 int debug = 0;
 struct pci_acl pci_acl[NR_DRIVERS];
 

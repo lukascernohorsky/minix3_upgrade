@@ -6,6 +6,7 @@ on:
       - 'releasetools/amd64_toolchain.sh'
       # These exact native source paths are compiled by the candidate gate.
       - 'minix/include/minix/native_vm_rs_priv.h'
+      - 'minix/drivers/bus/pci/main.c'
       - 'minix/kernel/arch/x86_64/boot_vm.c'
       - 'minix/kernel/arch/x86_64/native_context.c'
       - 'minix/kernel/arch/x86_64/include/native_boot_param_io.h'
