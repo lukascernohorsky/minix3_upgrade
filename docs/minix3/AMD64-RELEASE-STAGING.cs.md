@@ -180,7 +180,7 @@ sh releasetools/test_amd64_install_stage.sh /build/userland
 sh releasetools/test_amd64_userland_loader.sh --installer /build/sdk /build/userland/install-tools
 ```
 
-Adresář `install-tools` obsahuje osm ověřených ELF vstupů a profil
+Adresář `install-tools` obsahuje deset ověřených ELF vstupů a profil
 ABI/inventář. Nejedná se o kompletní instalovaný strom, sadu release
 ani instalační ISO. Běžný adresář `install` má nezměněný seznam
 programů RAM rootu. Původní Makefile instalují první čtyři programy
@@ -377,3 +377,22 @@ clear/allocate/copy a PM exec restart, zatímco VFS používá nativní
 transakci s připraveným obrazem. Odmítnutí proto zůstává v platnosti.
 Úspěch hostitelských kontrol životního cyklu není důvodem ke změně této
 politiky ani potvrzením připravenosti instalátoru.
+
+Volitelná instalační sada navíc sestavuje původní zdroje `cp` a
+`ln` pod `/bin`. Nativní userland používá skutečné poskytovatele
+metadat a symbolických odkazů ze stromu zdrojů, nikoli náhrady
+hostitele nebo přístup k zařízení. Statické sestavení a staging
+nezakládají kvalifikaci kopírování, symbolického odkazu či instalace
+v běžícím systému.
+
+Nativní AMD64 `cp` čte do uživatelského statického bufferu
+(`BUFSIZ` pro AMD64 MINIX, původní velikost jinde), nevyžaduje tak
+kernelovou definici MAXPHYS. Link kvalifikace zahrnuje skutečné
+`strncat`, `mkfifo`, `symlink`, `utimensat`, `utimens` a existující
+MINIX kompatibilní recept `lchown`. Produkční NBMake recepty všech
+deseti nástrojů prošly ELF32/IPC56 a ELF64/IPC56 i IPC120. Oba ELF64
+profily se staticky slinkovaly bez nevyřešených silných importů a prošly
+kontrolou segmentů, konstruktorů, hostitelským libexec preflight a
+odděleným stagingem dvanácti souborů (deseti ELF, profilu a inventáře).
+Běžný 33položkový RAM root oba nové nástroje neobsahuje.
+Ochrana připravenosti vydání a kvalifikace instalovaného disku zůstává.

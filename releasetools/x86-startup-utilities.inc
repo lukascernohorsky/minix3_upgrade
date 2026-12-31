@@ -21,7 +21,7 @@ if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk mount 
 case "${X86_INSTALL_UTILITIES:-no}" in
     no) ;;
     yes) test "$bits" = 64
-         programs="$programs devsize partition repartition gptsetup mkfs_mfs dd cmp stat";;
+         programs="$programs devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln";;
     *) exit 2;;
 esac
 # Test-only application, exported outside the boot stage inventory.
@@ -38,6 +38,7 @@ for app in $programs; do
     mkdir "$component_obj"
     component_mode=
     case "$app" in
+        cp) sources="cp.c utils.c";;
         dd) sources="args.c conv.c dd.c misc.c position.c conv_tab.c dd_hostops.c";;
         cmp) sources="cmp.c misc.c regular.c special.c";;
         date) sources='date.c netdate.c';;
@@ -171,8 +172,11 @@ fi
 if [ "${X86_INSTALL_UTILITIES:-no}" = yes ]; then
     for group in \
       'common/lib/libc/stdlib strtoull' \
+      'common/lib/libc/string strncat' \
       'lib/libc/stdlib strsuftoll strtoq' \
-      'lib/libc/gen humanize_number' \
+      'lib/libc/gen humanize_number utimens' \
+      'minix/lib/libc/sys mkfifo symlink utimensat' \
+      'tools/compat lchown' \
       'lib/libutil raise_default_signal' \
       'lib/libc/stdio fgetc' \
       'minix/lib/libc/sys sizeup'; do

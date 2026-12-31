@@ -93,7 +93,12 @@ progress(const struct finfo *fi, size_t written)
 int
 copy_file(FTSENT *entp, int dne)
 {
+#if defined(__minix) && defined(__x86_64__)
+	/* The native userland does not expose a kernel MAXPHYS limit. */
+	static char buf[BUFSIZ];
+#else
 	static char buf[MAXBSIZE];
+#endif
 	struct stat to_stat, *fs;
 	int ch, checkch, from_fd, rcount, rval, to_fd, tolnk, wcount;
 	char *p;
@@ -241,7 +246,7 @@ copy_file(FTSENT *entp, int dne)
 		}
 
 		if (use_read) {
-			while ((rcount = read(from_fd, buf, MAXBSIZE)) > 0) {
+			while ((rcount = read(from_fd, buf, sizeof(buf))) > 0) {
 				wcount = write(to_fd, buf, (size_t)rcount);
 				if (rcount != wcount || wcount == -1) {
 					warn("%s", to.p_path);

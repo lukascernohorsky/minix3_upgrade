@@ -145,6 +145,12 @@ gptsetup.o
 [mkfs_mfs]
 mkfs.o
 [installlib64]
+strncat.o
+lchown.o
+mkfifo.o
+symlink.o
+utimens.o
+utimensat.o
 strtoq.o
 raise_default_signal.o
 humanize_number.o
@@ -167,3 +173,8 @@ regular.o
 special.o
 [stat]
 stat.o
+[cp]
+cp.o
+utils.o
+[ln]
+ln.o

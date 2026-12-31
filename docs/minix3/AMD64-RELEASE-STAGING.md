@@ -183,7 +183,7 @@ sh releasetools/test_amd64_install_stage.sh /build/userland
 sh releasetools/test_amd64_userland_loader.sh --installer /build/sdk /build/userland/install-tools
 ```
 
-The `install-tools` directory contains the eight verified ELF inputs
+The `install-tools` directory contains the ten verified ELF inputs
 and their ABI profile/inventory, not a fully installed tree, a release
 set, or an installation ISO. The normal `install` directory has the
 unchanged RAM-root application inventory. The release Makefiles install
@@ -377,3 +377,22 @@ RS image loader still uses the legacy VM clear/allocate/copy and PM exec
 restart sequence, while VFS uses a native staged image transaction. The
 refusal therefore remains in place. Successful host lifecycle checks do
 not justify changing that policy or declaring the installer ready.
+
+The optional installer set additionally builds the original `cp` and
+`ln` sources under `/bin`. Their real in-tree metadata and symlink
+providers are linked in the native userland; no host substitutes or device
+access are used. Static link and stage evidence does not establish a
+successful guest copy, symlink creation or disk installation.
+
+Native AMD64 `cp` now sizes its ordinary buffered read by the static
+userland buffer (`BUFSIZ` on AMD64 MINIX, existing size on other targets)
+rather than relying on a kernel-only MAXPHYS definition. The real
+`strncat`, `mkfifo`, `symlink`, `utimensat`, `utimens` and existing
+MINIX `lchown` compatibility recipe are included by the installer
+link qualification. Production NBMake object recipes for all ten tools
+passed on ELF32/IPC56 and ELF64/IPC56 and IPC120. Both ELF64 profiles
+linked all ten static executables with no strong undefined imports,
+passed executable segment/constructor checks and host libexec preflight,
+and separately staged twelve files (ten ELF, profile, inventory).
+The ordinary 33-application RAM root excludes both new tools.
+The installed-disk and release-readiness guards remain unchanged.
