@@ -2,7 +2,12 @@
 # Produce the exact install inputs while keeping symbol-rich ELFs for QEMU.
 # Publish only a fully checked qualification directory; no target execution.
 set -eu
-[ "$#" -eq 1 ] || { echo "usage: $0 USERLAND_DIRECTORY" >&2; exit 2; }
+destination=install
+if [ "$#" -eq 2 ] && [ "$1" = --installer ]; then
+    destination=install-tools
+    shift
+fi
+[ "$#" -eq 1 ] || { echo "usage: $0 [--installer] USERLAND_DIRECTORY" >&2; exit 2; }
 here=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 . "$here/amd64_shell_stage_inventory.sh"
 cd "$1"
@@ -15,13 +20,17 @@ case "$profile" in 'ELF64 IPC56'|'ELF64 IPC120') ;; *) exit 1;; esac
 if [ -n "${X86_IPC_PAYLOAD:-}" ]; then
     [ "$profile" = "ELF64 IPC$X86_IPC_PAYLOAD" ] || exit 1
 fi
-programs=$(amd64_stage_programs "${X86_LOGIN_ROOT:-no}" "${X86_STARTUP_UTILITIES:-no}") || exit 2
+if [ "$destination" = install-tools ]; then
+    programs=$(amd64_install_programs)
+else
+    programs=$(amd64_stage_programs "${X86_LOGIN_ROOT:-no}" "${X86_STARTUP_UTILITIES:-no}") || exit 2
+fi
 for program in $programs; do
     [ -f "$program.elf" ] && [ ! -L "$program.elf" ] && [ -s "$program.elf" ] || exit 1
 done
 # Serialise publishers in this directory. Keep an existing completed stage.
-[ ! -e install ] && [ ! -L install ] || { echo 'install already exists' >&2; exit 1; }
-lock=.install.lock
+[ ! -e "$destination" ] && [ ! -L "$destination" ] || { echo "$destination already exists" >&2; exit 1; }
+lock=.$destination.lock
 mkdir "$lock" || exit 1
 work=; stage=
 cleanup()
@@ -32,8 +41,8 @@ cleanup()
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-[ ! -e install ] && [ ! -L install ] || exit 1
-stage=$(mktemp -d .install.XXXXXX)
+[ ! -e "$destination" ] && [ ! -L "$destination" ] || exit 1
+stage=$(mktemp -d ".$destination.XXXXXX")
 work=$(mktemp -d)
 readelf=${READELF:-readelf}
 objcopy=${OBJCOPY:-objcopy}
@@ -89,6 +98,6 @@ printf '%s\n' "$profile" > "$stage/profile"
 amd64_stage_inventory "$stage" $programs > "$stage/inventory.sha256"
 amd64_check_stage_inventory "$stage" $programs
 chmod 0755 "$stage"
-[ ! -e install ] && [ ! -L install ] || exit 1
-mv "$stage" install
+[ ! -e "$destination" ] && [ ! -L "$destination" ] || exit 1
+mv "$stage" "$destination"
 stage=

@@ -1,0 +1,63 @@
+#!/bin/sh
+# Compile the normal production Makefile object recipes for both x86
+# data models. No target execution, device or installation access.
+set -eu
+[ "$#" -eq 2 ] || { echo "usage: $0 NBMAKE STAGED_HEADERS" >&2; exit 2; }
+nbmake=$(command -v "$1")
+case "$nbmake" in /*) ;; *) nbmake="$PWD/$nbmake";; esac
+headers=$(cd "$2" && pwd -P)
+cd "$(dirname "$0")/.."; root=$PWD
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+export LC_ALL=C
+. releasetools/x86-native-archive-tools.sh
+x86_archive_mode
+test "$native_archive" = no
+for bits in 32 64; do
+    case "$bits" in
+      32) machine=i386; arch=i386; desc='Intel 80386';;
+      64) machine=amd64; arch=x86_64; desc='Advanced Micro Devices X86-64';;
+    esac
+    x86_archive_model
+    inc="$headers/ELF$bits"
+    grep -Fxq "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $MINIX_IPC_PAYLOAD" "$inc/minix/ipc_abi_config.h"
+    for app in devsize partition repartition gptsetup mkfs_mfs; do
+        component=minix/commands/$app
+        prog=$app
+        bindir=/usr/bin
+        source=$app.c
+        if [ "$app" = mkfs_mfs ]; then
+            component=minix/usr.sbin/mkfs.mfs/v3
+            prog=mkfs.mfsv3
+            bindir=/usr/sbin
+            source=mkfs.c
+        fi
+        obj="$work/$bits-$app"
+        mkdir "$obj"
+        build()
+        {
+            MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" \
+                CPPFLAGS="-nostdinc -I$inc -isystem $builtin -I$root/minix -I$root/$component -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -D_FORTIFY_SOURCE=2" \
+                CFLAGS="-fno-builtin -fno-common -fno-pie -fno-pic -fno-stack-protector -std=gnu99 -Wformat=2 -Werror -O2" \
+                "$nbmake" -m "$root/share/mk" -C "$root/$component" \
+                MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
+                _SRC_TOP_OBJ_="$obj" MAKECONF=/dev/null USETOOLS=no MKUNPRIVED=yes \
+                MINIX_IPC_PAYLOAD="$MINIX_IPC_PAYLOAD" \
+                CC="$model_cc $model_flags" ACTIVE_CC=gcc "$@"
+        }
+        test "$(build -V '${PROG}')" = "$prog"
+        test "$(build -V '${BINDIR}')" = "$bindir"
+        test "$(build -V '${SRCS}')" = "$source"
+        if [ "$app" = mkfs_mfs ]; then
+            test "$(build -V '${SYMLINKS}')" = '/usr/sbin/mkfs.mfsv3 /usr/sbin/newfs_mfs /usr/sbin/mkfs.mfsv3 /sbin/mkfs.mfs'
+        fi
+        object=${source%.c}.o
+        if ! build "$object" > "$work/compile.log" 2>&1; then cat "$work/compile.log"; exit 1; fi
+        "${READELF:-readelf}" -hW "$obj/$object" > "$work/elf"
+        grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
+        grep -Eq "Machine:[[:space:]]+$desc" "$work/elf"
+        grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
+    done
+    printf '%s\n' "PASS: production NBMake ELF$bits IPC$MINIX_IPC_PAYLOAD five installer objects and install paths"
+done

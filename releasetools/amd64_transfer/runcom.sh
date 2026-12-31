@@ -51,6 +51,7 @@ sh releasetools/bootstrap_nbmake.sh "$work/nb"
 X86_HEADERS_EXPORT_DIR="$sdk" sh releasetools/test_x86_native_install_headers.sh "$nb" --host-check
 grep -qx "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $2" "$sdk/ELF64/minix/ipc_abi_config.h"
 sh releasetools/test_x86_native_ahci_driver.sh "$nb" "$sdk"
+sh releasetools/test_x86_native_install_utils.sh "$nb" "$sdk"
 sh releasetools/test_ahci_bounds.sh
 sh releasetools/test_ahci_open_close.sh
 sh releasetools/test_ahci_startup.sh
@@ -73,6 +74,7 @@ cc -std=c17 -Wall -Wextra -Werror -Iminix/servers/pm \
 sh releasetools/test_rcorder_startup.sh
 sh releasetools/test_rc_boot_params.sh
 sh releasetools/test_rc_boot_lifecycle.sh
+sh releasetools/test_setup_media_arch.sh
 sh releasetools/test_rs_exec_image_read.sh
 sh releasetools/test_rs_request_bounds.sh
 sh releasetools/test_rs_staged_input.sh
@@ -116,7 +118,7 @@ else
 fi
 test "$(wc -c < "$private/verifier")" -eq 61
 export X86_LOGIN_ROOT=yes X86_LOGIN_HASH_FILE="$private/verifier" X86_TTY_LINK=yes
-export X86_STARTUP_UTILITIES=yes X86_AHCI_DATA_PROBE=yes
+export X86_STARTUP_UTILITIES=yes X86_AHCI_DATA_PROBE=yes X86_INSTALL_UTILITIES=yes
 X86_INIT_GETTY=yes X86_INIT_SHELL=yes X86_INIT_EXPORT_DIR="$init" \
     sh releasetools/test_x86_init_link_prefix.sh "$nb" "$sdk" 64 "$work/tools/nbyacc" "$work/tools/nblex"
 # The qualification app is linked but not added to the existing RAM root.
@@ -132,7 +134,18 @@ if grep -aFq 'HOST_AHCI_COMPLETE_IMAGE_VERIFIED' "$init/ahci_data_probe.elf"; th
     echo 'Host fixture binary unexpectedly linked for MINIX' >&2
     exit 1
 fi
+# Verify actual ELF64 links for the separate installer tools, without
+# adding them to the qualification login root.
+for app in devsize partition repartition gptsetup mkfs_mfs; do
+    test -s "$init/$app.elf"
+done
+sh releasetools/stage_amd64_shell_root.sh --installer "$init"
+sh releasetools/test_amd64_userland_loader.sh --installer "$sdk" "$init/install-tools"
+sh releasetools/test_amd64_install_stage.sh "$init"
 sh releasetools/stage_amd64_shell_root.sh "$init"
+for app in devsize partition repartition gptsetup mkfs_mfs; do
+    test ! -e "$init/install/$app.elf"
+done
 test ! -e "$init/install/ahci_data_probe.elf"
 export X86_QUALIFICATION_USERLAND="$init/install"
 sh releasetools/test_amd64_userland_loader.sh "$sdk" "$X86_QUALIFICATION_USERLAND"

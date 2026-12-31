@@ -10,6 +10,11 @@ case "${X86_STARTUP_UTILITIES:-no}" in
     yes) test "${X86_LOGIN_ROOT:-no}" = yes && test "$3" = 64 || exit 2;;
     *) exit 2;;
 esac
+case "${X86_INSTALL_UTILITIES:-no}" in
+    no) ;;
+    yes) test "${X86_STARTUP_UTILITIES:-no}" = yes && test "$3" = 64 || exit 2;;
+    *) exit 2;;
+esac
 session_cflags=; session_ldflags=
 case "${X86_LOGIN_ROOT:-no}" in
     no) ;;

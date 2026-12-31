@@ -146,3 +146,65 @@ předáván nezávisle na výběru programů kořenového obrazu. Oba spotřebit
 ověřují všechny publikované programy a odmítnou změněný či chybějící
 soubor mimo malou podmnožinu. Hostitelská zkouška profilů používá inertní
 bajty, nikoli spustitelné programy nebo důkaz funkčního hosta.
+
+## Oddělené nativní instalační nástroje
+
+Společný skript setup volí adresář média podle výsledku nativního MIB
+`uname -m`. Přijímá přesně hodnoty `i386` a `amd64`, vybírá sady
+z `/<machine>/binary/sets` a odpovídající obraz ESP. Nepřechází na
+médium jiné architektury. AMD64 vyžaduje explicitní režim UEFI
+(`-E`, `-G` nebo `-U`) a nekopíruje zaváděcí program pro BIOS.
+Nejde o povolení produkčního vydání AMD64. Kontroly připojených a
+prázdných disků, rozložení, potvrzení, kontrolních součtů archivů
+a zpětného čtení ESP zůstávají beze změny.
+
+Volba `X86_INSTALL_UTILITIES=yes` při kvalifikačním sestavení startup
+userlandu navíc kompiluje a staticky linkuje skutečné zdrojové soubory
+pěti programů vybraných jejich původními Makefile: `devsize`,
+`partition`, `repartition`, `gptsetup` a MFS V3 `mkfs.mfsv3`.
+Doplňuje skutečné funkce libc `strtoull`, `fgetc` a MINIX
+`minix_sizeup`. Dvě diagnostiky mkfs formátují čísla inodů přes
+`uintmax_t`, korektně pro oba datové modely. Těchto pět nástrojů
+záměrně není přidáno do omezeného kvalifikačního RAM rootu
+a kvalifikace je nespouští nad žádným diskovým zařízením.
+
+Po sestavení se samostatné instalační vstupy připraví stejnou
+transakční kontrolou ELF a inventáře:
+
+```sh
+sh releasetools/stage_amd64_shell_root.sh --installer /build/userland
+sh releasetools/test_amd64_install_stage.sh /build/userland
+sh releasetools/test_amd64_userland_loader.sh --installer /build/sdk /build/userland/install-tools
+```
+
+Adresář `install-tools` obsahuje pět ověřených ELF vstupů a profil
+ABI/inventář. Nejedná se o kompletní instalovaný strom, sadu release
+ani instalační ISO. Běžný adresář `install` má nezměněný seznam
+programů RAM rootu. Původní Makefile instalují první čtyři programy
+do `/usr/bin`, mkfs do `/usr/sbin/mkfs.mfsv3` s odkazy
+`/sbin/mkfs.mfs` a `/usr/sbin/newfs_mfs`.
+
+Nezávislá hostitelská kontrola instalovaného disku přijímá také
+`--iso --arch amd64 INSTALLED_SATA_IMAGE RELEASE_ISO` pro porovnání
+ESP v odpovídající cestě Rock Ridge. Původní výchozí i386 a všechny
+kontroly rozložení, MFS a celého obsahu ESP zůstávají zachovány.
+Testy zahrnují odmítnutí nesprávné architektury, chybějící cesty
+a odlišných bajtů ESP. Kontrola je nadále určena pro stávající čistou
+4GiB instalaci MBR, nikoli libovolné rozložení ani instalaci GPT.
+
+Samostatnou kvalifikaci stále vyžaduje provoz privilegovaných služeb,
+přidělení SATA/DMA, kořen na disku, kompletní release přes build.sh,
+instalační médium a restart z instalovaného disku. Tato etapa
+neimplementuje nativní live update VM (`pt_ptmap`) ani dynamický
+fork služeb RS.
+
+Lokální ověření: skutečné objektové recepty NBMake a cílové instalační
+cesty prošly pro ELF32/IPC56, ELF64/IPC56 a ELF64/IPC120. Všech pět
+skutečných ELF64 programů nemá nevyřešené silné symboly a v obou IPC
+profilech prošlo kontrolou konstruktorů a segmentů, samostatným
+deterministickým stagingem a hostitelskou kontrolou plánu nativního
+libexec loaderu. Prošly běžné kontroly ochrany instalátoru a 55 kontrol
+4GiB obrazu, včetně tří souborových systémů MFS vytvořených skutečným
+hostitelským mkfs. Protokol vyjmutí z ISO je místně ověřen jen pomocí
+neaktivní makety, protože chybí xorriso. Nejde o vytvoření ISO
+ani boot instalovaného hostovaného systému.

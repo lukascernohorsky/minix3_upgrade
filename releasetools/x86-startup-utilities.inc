@@ -16,6 +16,14 @@ if [ "$bits" = 64 ] && [ ! -f "$inc/x86/cpu.h" ]; then
 fi
 programs="date cat mkdir rm mv chmod hostname sync id uname fmt sysctl"
 if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk mount umount readclock fsck fsck_mfs minix-service devmand"; fi
+# Real install-time utilities. These are intentionally not part of the
+# bounded RAM-root inventory until storage and the installer are qualified.
+case "${X86_INSTALL_UTILITIES:-no}" in
+    no) ;;
+    yes) test "$bits" = 64
+         programs="$programs devsize partition repartition gptsetup mkfs_mfs";;
+    *) exit 2;;
+esac
 # Test-only application, exported outside the boot stage inventory.
 # Its real guest execution is a later storage qualification gate.
 case "${X86_AHCI_DATA_PROBE:-no}" in
@@ -25,7 +33,7 @@ case "${X86_AHCI_DATA_PROBE:-no}" in
 esac
 for app in $programs; do
     component=bin/$app
-    case "$app" in id|uname|fmt|cut|wc) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service|devmand) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; esac
+    case "$app" in id|uname|fmt|cut|wc) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service|devmand) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; devsize|partition|repartition|gptsetup) component=minix/commands/$app;; mkfs_mfs) component=minix/usr.sbin/mkfs.mfs/v3;; esac
     component_obj="$startup/$app"
     mkdir "$component_obj"
     component_mode=
@@ -36,6 +44,7 @@ for app in $programs; do
         ps) sources="fmt.c keyword.c nlist.c print.c ps.c"; component_mode=-DMINIX_NATIVE_PS_LIVE;;
         fsck) sources="fsck.c fsutil.c preen.c";;
         fsck_mfs) sources="fsck.c";;
+        mkfs_mfs) sources="mkfs.c";;
         devmand) sources="main.c usb_scan.l usb.y";;
         minix-service) sources="minix-service.c parse.c util.c";;
         *) sources="$app.c";;
@@ -69,6 +78,7 @@ for app in $programs; do
         source="$component/$file"
         case "$app:$file" in devmand:usb_scan.c|devmand:y.tab.c) source="$component_obj/$file";; esac
         if [ "$app:$file" = fmt:head.c ]; then source=usr.bin/mail/head.c; fi
+        if [ "$app:$file" = mkfs_mfs:mkfs.c ]; then source="$component/../mkfs.c"; fi
         compile -D_FORTIFY_SOURCE=2 $component_mode $flags -I"$component" -c "$source" -o "$obj"
         check_object "$obj"
     done
@@ -156,6 +166,20 @@ if [ "$bits" = 64 ]; then
         done
     done
 fi
+if [ "${X86_INSTALL_UTILITIES:-no}" = yes ]; then
+    for group in \
+      'common/lib/libc/stdlib strtoull' \
+      'lib/libc/stdio fgetc' \
+      'minix/lib/libc/sys sizeup'; do
+        set -- $group; dir=$1; shift
+        for name; do
+            obj="$startup/lib/$name.o"
+            compile -D_LIBC -D_NETBSD_SOURCE -Ilib/libc/gen -Ilib/libc/stdio \
+                -c "$dir/$name.c" -o "$obj"
+            check_object "$obj"
+        done
+    done
+fi
 startup_extra="$startup/extra.a"
 "$target_ar" rcs "$startup_extra" "$startup/lib/"*.o
 for part in $programs lib; do
@@ -163,6 +187,10 @@ for part in $programs lib; do
         "$root/releasetools/x86-startup-objects.manifest" > "$startup/expected"
     if [ "$part:$bits" = lib:64 ]; then
         awk '/^\[/{active=($0=="[lib64]"); next} active' "$root/releasetools/x86-startup-objects.manifest" >> "$startup/expected"
+        if [ "${X86_INSTALL_UTILITIES:-no}" = yes ]; then
+            awk '/^\[/{active=($0=="[installlib64]"); next} active' \
+                "$root/releasetools/x86-startup-objects.manifest" >> "$startup/expected"
+        fi
         sort "$startup/expected" -o "$startup/expected"
     fi
     (cd "$startup/$part" && printf "%s\n" *.o) > "$startup/actual"

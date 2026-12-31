@@ -1113,7 +1113,7 @@ alloc_inode(int mode, int usrid, int grpid)
 
   num = next_inode++;
   if (num > nrinodes) {
-  	pexit("File system does not have enough inodes (only %llu)", nrinodes);
+    pexit("File system does not have enough inodes (only %ju)", (uintmax_t)nrinodes);
   }
   b = ((num - 1) / inodes_per_block) + inode_offset;
   off = (num - 1) % inodes_per_block;
@@ -1124,8 +1124,8 @@ alloc_inode(int mode, int usrid, int grpid)
 
   get_block(b, inodes);
   if (inodes[off].i_mode) {
-	pexit("allocation new inode %llu with non-zero mode - this cannot happen",
-		num);
+	pexit("allocation new inode %ju with non-zero mode - this cannot happen",
+		(uintmax_t)num);
   }
   inodes[off].i_mode = mode;
   inodes[off].i_uid = usrid;

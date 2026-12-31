@@ -1,7 +1,9 @@
 #!/bin/sh
 # Feed the actual static application headers to MINIX libexec on the host.
 set -eu
-[ "$#" -eq 2 ] || { echo "usage: $0 STAGED_HEADERS USERLAND_DIRECTORY" >&2; exit 2; }
+mode=root
+if [ "$#" -eq 3 ] && [ "$1" = --installer ]; then mode=installer; shift; fi
+[ "$#" -eq 2 ] || { echo "usage: $0 [--installer] STAGED_HEADERS USERLAND_DIRECTORY" >&2; exit 2; }
 inc=$(cd "$1/ELF64" && pwd -P)
 dir=$(cd "$2" && pwd -P)
 cd "$(dirname "$0")/.."
@@ -24,7 +26,11 @@ compile()
 }
 compile -c minix/lib/libexec/exec_elf.c -o "$work/loader.o"
 . releasetools/amd64_shell_stage_inventory.sh
-programs=$(amd64_stage_programs "${X86_LOGIN_ROOT:-no}" "${X86_STARTUP_UTILITIES:-no}") || exit 2
+if [ "$mode" = installer ]; then
+    programs=$(amd64_install_programs)
+else
+    programs=$(amd64_stage_programs "${X86_LOGIN_ROOT:-no}" "${X86_STARTUP_UTILITIES:-no}") || exit 2
+fi
 amd64_check_stage_inventory "$dir" $programs
 for program in $programs; do
     elf="$dir/$program.elf"

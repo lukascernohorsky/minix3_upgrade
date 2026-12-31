@@ -51,6 +51,12 @@ amd64_stage_programs()
     esac
 }
 
+# Separate install-time tool set; not part of any RAM-root profile.
+amd64_install_programs()
+{
+    printf '%s\n' 'devsize partition repartition gptsetup mkfs_mfs'
+}
+
 # The intermediate three-program root still verifies the entire explicitly
 # configured published stage, including files not selected for this root.
 amd64_check_stage_for_root()

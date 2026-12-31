@@ -150,3 +150,66 @@ passed independently of the selected root subset. Both the intermediate and
 final consumers still verify every published program; a change or missing
 file outside the small subset is rejected. The host profile test uses inert
 bytes for compact, login and full stages, not executable or guest evidence.
+
+## Separate native installation utilities
+
+The shared setup script now derives its media directory from the native
+MIB's `uname -m` result, accepting precisely `i386` and `amd64`.
+It selects the corresponding `/<machine>/binary/sets` and ESP payload;
+there is no fallback to another architecture. The AMD64 menu requires an
+explicit UEFI setup mode (`-E`, `-G` or `-U`) and does not copy the
+legacy BIOS boot monitor. This is not authorization to release AMD64
+media. The existing mounted-disk, blank-disk, layout, confirmation,
+archive integrity and ESP readback checks are unchanged.
+
+The optional native startup build, with `X86_INSTALL_UTILITIES=yes`, now
+also compiles and statically links the original Makefile-selected
+`devsize`, `partition`, `repartition`, `gptsetup` and MFS V3
+`mkfs.mfsv3` sources. The missing providers are real in-tree libc
+`strtoull`, `fgetc` and MINIX `minix_sizeup`. The two inode diagnostics
+in mkfs use an explicitly converted `uintmax_t` so their format is correct
+on both data models. These five tools deliberately stay out of the
+bounded RAM-root stage and are not executed against any device by this
+qualification.
+
+After an opt-in native userland build, the same transactional ELF
+stripping and exact inventory checks can prepare a second directory:
+
+```sh
+sh releasetools/stage_amd64_shell_root.sh --installer /build/userland
+sh releasetools/test_amd64_install_stage.sh /build/userland
+sh releasetools/test_amd64_userland_loader.sh --installer /build/sdk /build/userland/install-tools
+```
+
+The `install-tools` directory contains the five verified ELF inputs
+and their ABI profile/inventory, not a fully installed tree, a release
+set, or an installation ISO. The normal `install` directory has the
+unchanged RAM-root application inventory. The release Makefiles install
+the first four under `/usr/bin` and mkfs as `/usr/sbin/mkfs.mfsv3`, with
+the existing `/sbin/mkfs.mfs` and `/usr/sbin/newfs_mfs` links.
+
+The installed disk evidence tool also accepts
+`--iso --arch amd64 INSTALLED_SATA_IMAGE RELEASE_ISO` to compare the
+corresponding Rock Ridge ESP payload. Its original i386 default and
+all raw partition, MFS and complete ESP checks are retained. The host
+matrix tests a wrong architecture, a missing i386 or AMD64 path, and
+byte mismatch. This checker still covers the existing clean 4 GiB
+MBR setup layout, not arbitrary disk layouts or the GPT install mode.
+
+The development RAM boot, real privileged service lifecycle,
+SATA/DMA admission and storage-root initialization, complete build.sh
+release and installation media, and reboot from the installed disk
+are independent runtime/release qualification gates. In particular,
+this tool staging does not implement native VM live update
+(`pt_ptmap`) or dynamic RS service fork.
+
+Local verification: actual NBMake installer object recipes and their
+installation paths pass for ELF32/IPC56, ELF64/IPC56 and ELF64/IPC120.
+All five actual ELF64 executables have no remaining strong imports and
+pass constructor/segment checks, separate deterministic staging and
+the host native libexec load planner in both IPC profiles. The ordinary
+installer guard tests pass, and the 4 GiB host evidence regression
+passes 55 controls, including three MFS filesystems created by the actual
+host mkfs. The local ISO extraction protocol uses an inert fixture
+because xorriso is not installed; no ISO or installed guest boot is
+claimed.

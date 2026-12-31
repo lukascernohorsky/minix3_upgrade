@@ -14,13 +14,14 @@ stage="$root/releasetools/stage_amd64_shell_root.sh"
 programs='init sh getty rcorder login sleep sysenv expr stty date cat mkdir rm mv chmod hostname sync ps printroot ramdisk mount umount readclock id uname fmt cut wc sysctl fsck fsck_mfs minix-service devmand'
 unset X86_IPC_PAYLOAD
 export X86_LOGIN_ROOT=yes X86_STARTUP_UTILITIES=yes
+# Keep the caller's original and repeat destinations distinct.
 copy_profile()
-{
+(
     source=$1; dest=$2
     mkdir "$dest"
     cp "$source/profile" "$dest/"
     for name in $programs; do cp "$source/$name.elf" "$dest/"; done
-}
+)
 check_clean()
 {
     [ ! -e "$1/install" ] && [ ! -L "$1/install" ] && [ ! -e "$1/.install.lock" ]

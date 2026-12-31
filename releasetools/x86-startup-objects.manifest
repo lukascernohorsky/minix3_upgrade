@@ -134,3 +134,17 @@ usb_scan.o
 y.tab.o
 [ahci_data_probe]
 probe.o
+[devsize]
+devsize.o
+[partition]
+partition.o
+[repartition]
+repartition.o
+[gptsetup]
+gptsetup.o
+[mkfs_mfs]
+mkfs.o
+[installlib64]
+fgetc.o
+sizeup.o
+strtoull.o
