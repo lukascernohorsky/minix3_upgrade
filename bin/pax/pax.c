@@ -74,6 +74,9 @@ static int gen_init(void);
 /*
  * Variables that can be accessed by any routine within pax
  */
+#if !HAVE_NBTOOL_CONFIG_H
+int	do_chroot;		/* single definition for native builds */
+#endif
 int	act = ERROR;		/* read/write/append/copy */
 FSUB	*frmt = NULL;		/* archive format type */
 int	cflag;			/* match all EXCEPT pattern/file */
@@ -366,6 +369,20 @@ sig_cleanup(int which_sig)
 	exit(1);
 }
 
+/* Preserve signal dispositions inherited as ignored. Query failure is
+ * fatal and must not inspect an uninitialized previous disposition. */
+static int
+install_cleanup_handler(int signo, const struct sigaction *action)
+{
+	struct sigaction previous;
+
+	if (sigaction(signo, NULL, &previous) < 0)
+		return -1;
+	if (previous.sa_handler == SIG_IGN)
+		return 0;
+	return sigaction(signo, action, NULL);
+}
+
 /*
  * gen_init()
  *	general setup routines. Not all are required, but they really help
@@ -377,7 +394,6 @@ gen_init(void)
 {
 	struct rlimit reslimit;
 	struct sigaction n_hand;
-	struct sigaction o_hand;
 
 	/*
 	 * Really needed to handle large archives. We can run out of memory for
@@ -452,37 +468,20 @@ gen_init(void)
 	n_hand.sa_flags = 0;
 	n_hand.sa_handler = sig_cleanup;
 
-	if ((sigaction(SIGHUP, &n_hand, &o_hand) < 0) &&
-	    (o_hand.sa_handler == SIG_IGN) &&
-	    (sigaction(SIGHUP, &o_hand, &o_hand) < 0))
+	if (install_cleanup_handler(SIGHUP, &n_hand) < 0 ||
+	    install_cleanup_handler(SIGTERM, &n_hand) < 0 ||
+	    install_cleanup_handler(SIGINT, &n_hand) < 0 ||
+	    install_cleanup_handler(SIGQUIT, &n_hand) < 0)
 		goto out;
-
-	if ((sigaction(SIGTERM, &n_hand, &o_hand) < 0) &&
-	    (o_hand.sa_handler == SIG_IGN) &&
-	    (sigaction(SIGTERM, &o_hand, &o_hand) < 0))
-		goto out;
-
-	if ((sigaction(SIGINT, &n_hand, &o_hand) < 0) &&
-	    (o_hand.sa_handler == SIG_IGN) &&
-	    (sigaction(SIGINT, &o_hand, &o_hand) < 0))
-		goto out;
-
-	if ((sigaction(SIGQUIT, &n_hand, &o_hand) < 0) &&
-	    (o_hand.sa_handler == SIG_IGN) &&
-	    (sigaction(SIGQUIT, &o_hand, &o_hand) < 0))
-		goto out;
-
 #ifdef SIGXCPU
-	if ((sigaction(SIGXCPU, &n_hand, &o_hand) < 0) &&
-	    (o_hand.sa_handler == SIG_IGN) &&
-	    (sigaction(SIGXCPU, &o_hand, &o_hand) < 0))
+	if (install_cleanup_handler(SIGXCPU, &n_hand) < 0)
 		goto out;
 #endif
 	n_hand.sa_handler = SIG_IGN;
-	if (sigaction(SIGPIPE, &n_hand, &o_hand) < 0)
+	if (sigaction(SIGPIPE, &n_hand, NULL) < 0)
 		goto out;
 #ifdef SIGXFSZ
-	if (sigaction(SIGXFSZ, &n_hand, &o_hand) < 0)
+	if (sigaction(SIGXFSZ, &n_hand, NULL) < 0)
 		goto out;
 #endif
 	return 0;

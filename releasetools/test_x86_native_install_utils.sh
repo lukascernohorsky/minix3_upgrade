@@ -12,6 +12,7 @@ trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
 . releasetools/x86-native-archive-tools.sh
+sh releasetools/test_pax_native_compat.sh
 x86_archive_mode
 test "$native_archive" = no
 for bits in 32 64; do
@@ -36,12 +37,13 @@ C
             -nostdinc -I"$inc" -isystem "$builtin" -std=gnu99 -Wall -Werror \
             -c "$work/tape.c" -o "$work/tape-$bits-$order.o"
     done
-    for app in devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln; do
+    for app in devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax; do
         component=minix/commands/$app
         prog=$app
         bindir=/usr/bin
         source=$app.c
         case "$app" in
+            pax) component=bin/pax; bindir=/bin; source="ar_io.c ar_subs.c buf_subs.c file_subs.c ftree.c gen_subs.c getoldopt.c options.c pat_rep.c pax.c sel_subs.c tables.c tar.c tty_subs.c getid.c spec.c misc.c pack_dev.c cpio.c";;
             cp) component=bin/cp; bindir=/bin; source="cp.c utils.c";;
             ln) component=bin/ln; bindir=/bin;;
             dd) component=bin/dd; bindir=/bin; source="args.c conv.c dd.c misc.c position.c conv_tab.c dd_hostops.c";;
@@ -85,5 +87,5 @@ C
             grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
         done
     done
-    printf '%s\n' "PASS: production NBMake ELF$bits IPC$MINIX_IPC_PAYLOAD ten installer programs, actual objects and install paths"
+    printf '%s\n' "PASS: production NBMake ELF$bits IPC$MINIX_IPC_PAYLOAD eleven installer programs, actual objects and install paths"
 done

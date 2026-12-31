@@ -31,7 +31,7 @@ copy_inputs "$work/repeat"
 sh "$stage" --installer "$work/repeat"
 cmp "$input/install-tools/inventory.sha256" "$work/repeat/install-tools/inventory.sha256"
 test ! -e "$work/repeat/install"
-test "$(find "$work/repeat/install-tools" -type f | wc -l | tr -d '[:space:]')" = 12
+test "$(find "$work/repeat/install-tools" -type f | wc -l | tr -d '[:space:]')" = 13
 if sh "$stage" --installer "$work/repeat" >/dev/null 2>&1; then exit 1; fi
 amd64_check_stage_inventory "$work/repeat/install-tools" $programs
 copy_inputs "$work/wrong"
@@ -51,4 +51,4 @@ if sh "$stage" --installer "$work/link" >/dev/null 2>&1; then exit 1; fi
 no_stage "$work/link"
 printf '\n' >> "$work/repeat/install-tools/mkfs_mfs.elf"
 if amd64_check_stage_inventory "$work/repeat/install-tools" $programs >/dev/null 2>&1; then exit 1; fi
-printf '%s\n' "PASS: $profile ten actual installer tools separately staged; profile, missing-member, symlink, overwrite and drift controls"
+printf '%s\n' "PASS: $profile eleven actual installer tools separately staged; profile, missing-member, symlink, overwrite and drift controls"

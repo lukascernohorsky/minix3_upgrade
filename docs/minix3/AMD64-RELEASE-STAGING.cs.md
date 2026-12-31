@@ -180,7 +180,7 @@ sh releasetools/test_amd64_install_stage.sh /build/userland
 sh releasetools/test_amd64_userland_loader.sh --installer /build/sdk /build/userland/install-tools
 ```
 
-Adresář `install-tools` obsahuje deset ověřených ELF vstupů a profil
+Adresář `install-tools` obsahuje jedenáct ověřených ELF vstupů a profil
 ABI/inventář. Nejedná se o kompletní instalovaný strom, sadu release
 ani instalační ISO. Běžný adresář `install` má nezměněný seznam
 programů RAM rootu. Původní Makefile instalují první čtyři programy
@@ -396,3 +396,17 @@ kontrolou segmentů, konstruktorů, hostitelským libexec preflight a
 odděleným stagingem dvanácti souborů (deseti ELF, profilu a inventáře).
 Běžný 33položkový RAM root oba nové nástroje neobsahuje.
 Ochrana připravenosti vydání a kvalifikace instalovaného disku zůstává.
+
+Další instalační utilita je skutečný `/bin/pax` se všemi 19 produkčními
+zdroji, včetně společných zdrojů mtree/mknod a původních knihovních
+providerů. Opravena obsluha zděděných ignorovaných signálů bez aliasu
+bufferů sigaction, jediná nativní definice globální proměnné a přesné
+dvoubajtové pole verze ustar bez NUL. NBMake objekty jedenácti nástrojů
+prošly ELF32 IPC56 i ELF64 IPC56/120; oba ELF64 profily jsou slinkované
+bez nevyřešených silných symbolů a samostatný staging má 13 souborů
+(včetně profilu a inventáře). Hostitelský nbpax ověřuje běžný lokální
+nekomprimovaný i komprimovaný archiv (hostitelský gzip), obsah, hardlinky
+a režim; symlink zvlášť bez nepodporované změny jeho metadat. Běžný
+33aplikační RAM root pax neobsahuje. Nativní běh pax/gzip v hostu,
+vybalení release, SATA I/O, instalace a restart stále nejsou kvalifikovány.
+Ochrany release zůstávají beze změny.

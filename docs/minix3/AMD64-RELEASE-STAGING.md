@@ -183,7 +183,7 @@ sh releasetools/test_amd64_install_stage.sh /build/userland
 sh releasetools/test_amd64_userland_loader.sh --installer /build/sdk /build/userland/install-tools
 ```
 
-The `install-tools` directory contains the ten verified ELF inputs
+The `install-tools` directory contains the eleven verified ELF inputs
 and their ABI profile/inventory, not a fully installed tree, a release
 set, or an installation ISO. The normal `install` directory has the
 unchanged RAM-root application inventory. The release Makefiles install
@@ -396,3 +396,18 @@ passed executable segment/constructor checks and host libexec preflight,
 and separately staged twelve files (ten ELF, profile, inventory).
 The ordinary 33-application RAM root excludes both new tools.
 The installed-disk and release-readiness guards remain unchanged.
+
+The next optional installation utility is the real `/bin/pax` with all
+19 production sources (including the shared mtree/mknod sources and
+actual in-tree library providers). Native compilation corrects inherited
+ignored signal handling without aliasing old/new sigaction buffers, the
+single native global definition, and the exact two-byte non-NUL ustar
+version field. Actual NBMake object recipes for eleven tools pass ELF32
+IPC56 and ELF64 IPC56/120; both ELF64 profiles link zero strong undefined
+imports and eleven tools stage separately (13 files including profile
+and inventory). Ordinary checked-out host nbpax tests read/extract a
+local uncompressed and compressed archive (host gzip), compare bytes,
+hard links and mode; separate symlink test avoids unsupported host
+symlink metadata operations. The 33-application RAM root excludes pax.
+Native guest pax and gzip, actual release extraction, SATA I/O and
+installation/restart remain unqualified; release guards unchanged.

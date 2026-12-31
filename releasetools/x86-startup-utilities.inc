@@ -21,7 +21,7 @@ if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk mount 
 case "${X86_INSTALL_UTILITIES:-no}" in
     no) ;;
     yes) test "$bits" = 64
-         programs="$programs devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln";;
+         programs="$programs devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax";;
     *) exit 2;;
 esac
 # Test-only application, exported outside the boot stage inventory.
@@ -38,6 +38,7 @@ for app in $programs; do
     mkdir "$component_obj"
     component_mode=
     case "$app" in
+        pax) sources="ar_io.c ar_subs.c buf_subs.c file_subs.c ftree.c gen_subs.c getoldopt.c options.c pat_rep.c pax.c sel_subs.c tables.c tar.c tty_subs.c getid.c spec.c misc.c pack_dev.c cpio.c";;
         cp) sources="cp.c utils.c";;
         dd) sources="args.c conv.c dd.c misc.c position.c conv_tab.c dd_hostops.c";;
         cmp) sources="cmp.c misc.c regular.c special.c";;
@@ -79,7 +80,11 @@ for app in $programs; do
     for file in $sources; do
         obj="$component_obj/${file%.c}.o"
         source="$component/$file"
-        case "$app:$file" in devmand:usb_scan.c|devmand:y.tab.c) source="$component_obj/$file";; esac
+        case "$app:$file" in
+          devmand:usb_scan.c|devmand:y.tab.c) source="$component_obj/$file";;
+          pax:getid.c|pax:spec.c|pax:misc.c) source="usr.sbin/mtree/$file";;
+          pax:pack_dev.c) source="sbin/mknod/$file";;
+        esac
         if [ "$app:$file" = fmt:head.c ]; then source=usr.bin/mail/head.c; fi
         if [ "$app:$file" = mkfs_mfs:mkfs.c ]; then source="$component/../mkfs.c"; fi
         compile -D_FORTIFY_SOURCE=2 $component_mode $flags -I"$component" -c "$source" -o "$obj"
@@ -175,10 +180,12 @@ if [ "${X86_INSTALL_UTILITIES:-no}" = yes ]; then
       'common/lib/libc/string strncat' \
       'lib/libc/stdlib strsuftoll strtoq' \
       'lib/libc/gen humanize_number utimens' \
-      'minix/lib/libc/sys mkfifo symlink utimensat' \
+      'minix/lib/libc/sys dup mkfifo symlink utimensat lutimes utimes' \
       'tools/compat lchown' \
-      'lib/libutil raise_default_signal' \
-      'lib/libc/stdio fgetc' \
+      'lib/libutil raise_default_signal stat_flags' \
+      'lib/librmt rmtlib' \
+      'lib/libc/stdio fgetc puts' \
+      'lib/libc/ssp memmove_chk' \
       'minix/lib/libc/sys sizeup'; do
         set -- $group; dir=$1; shift
         for name; do
