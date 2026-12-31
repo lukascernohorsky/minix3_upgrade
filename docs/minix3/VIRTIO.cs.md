@@ -891,3 +891,23 @@ Nepřidává nový RPC požadavek ani oprávnění a nemění zákaz zápisu. Ho
 zkouška ověřuje registrovaný callback před připojením, během něj i po odpojení
 bez dalšího RPC. Skutečné připojení/čtení/odpojení v QEMU a nezávislá kontrola
 zápisu na testovací disk zůstávají povinné; síťové timeouty jsou samostatná chyba.
+
+### Stable i386 #145 a životní cyklus VirtIO Input
+
+[Plné i386 CI #145](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52928758711)
+prošlo všemi 25 úlohami. Oba transporty VirtIO Block/Network i RNG/SCSI/9P
+prošly skutečnými zkouškami v QEMU. Prošly také instalace BIOS/UEFI,
+USB/SATA, reinstalace a rozšířené testy včetně SMP. Stable je ověřený
+commit `7c4283b5`; zdroje a hostitelské testy ostatních služeb samy
+nedokládají běh zařízení v hostovaném systému.
+
+Nový kandidát VirtIO Input při úklidu a před novým vyjednáním schopností
+vynuluje typ zařízení, bitmapy, osy i stav zahozeného rámce. Dříve část
+těchto údajů nuloval samotný test, takže při další inicializaci zakrýval
+chybný starý typ zařízení. Nyní skutečná funkce projde postupnou
+inicializací klávesnice, myši, tabletu, samotného kolečka, odmítnutím
+zařízení bez podporovaných schopností a opět klávesnice. Samotné
+ohlášené relativní kolečko je podporovaná schopnost ukazovacího zařízení;
+neohlášené osy se nadále ignorují. Nemění se oprávnění ani pravidla
+front a směrování událostí. Hostitelská zkouška a překlady cílových
+objektů nenahrazují skutečný provoz VirtIO Input v QEMU.

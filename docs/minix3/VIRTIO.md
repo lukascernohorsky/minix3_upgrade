@@ -1120,3 +1120,27 @@ wire request, mount authority or mutation is added. The host fixture exercises
 the registered callback before, during and after mounts and verifies no RPC is
 issued. Full guest mount/read/unmount and independent scratch persistence
 remain required; network timeouts are a separate unresolved issue.
+
+### i386 stable #145 and input service lifecycle
+
+[Full i386 CI #145](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52928758711)
+completed all 25 jobs with no skipped job. Both legacy and modern VirtIO
+Block/Network and RNG/SCSI/9P scopes passed real QEMU operation, including
+the verified isolated SCSI scratch image and two read-only 9P cycles.
+The existing BIOS/UEFI, USB and SATA installation, reinstall, SMP and
+extended tests also passed. The stable revision is the tested commit
+`7c4283b5`; the remaining console/input/GPU/sound/FS service source
+and host tests do not establish guest hardware operation.
+
+In the next input service candidate, the capability bitmaps, axis
+metadata, device-type flags and dropped-frame state are cleared after
+normal device cleanup and before the next capability negotiation.
+Previously the host fixture reset part of this state itself, masking
+stale types in subsequent initializations. Remove that fixture reset;
+the real service now passes consecutive keyboard, mouse, tablet,
+wheel-only and no-capability cases and a fresh keyboard after cleanup.
+An advertised relative wheel alone is a supported pointer capability,
+consistent with the existing wheel event translation. Unadvertised axis
+events are still ignored. No device permissions, queue ownership rules
+or input routing changes are made. The host peer and target object
+checks are not a real QEMU input session.

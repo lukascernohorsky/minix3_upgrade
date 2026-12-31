@@ -30,9 +30,10 @@ uint8_t virtio_sread8(struct virtio_device *d,int off) {
 		if(subselected==EV_KEY) {
 			p[2]=42;
 			if(kind==1){p[8+30/8]|=1U<<(30%8);p[8+42/8]|=1U<<(42%8);}
-			else p[8+BTN_LEFT/8]|=1U<<(BTN_LEFT%8);
+			else if(kind==2||kind==3) p[8+BTN_LEFT/8]|=1U<<(BTN_LEFT%8);
 		} else if(subselected==EV_LED && kind==1){p[2]=1;p[8]=7;}
 		else if(subselected==EV_REL && kind==2){p[2]=2;p[8]=3;p[9]=1;}
+		else if(subselected==EV_REL && kind==4){p[2]=2;p[9]=1;}
 		else if(subselected==EV_ABS && kind==3){p[2]=1;p[8]=3;}
 	} else if(selected==VIRTIO_INPUT_ABS_SELECT) {
 		assert(kind==3 && (subselected==0||subselected==1));
@@ -100,7 +101,7 @@ static void inject(unsigned type,unsigned code,int32_t value,size_t len,int poll
 	assert(!"no event receive descriptor");
 }
 static void setup(unsigned mode){
-	kind=mode;types=0;dropped=0;memset(abs_valid,0,sizeof(abs_valid));
+	kind=mode; /* Exercise the service state across successive init/stop calls. */
 	assert(init(0,NULL)==OK && active==CAPACITY && allocated==1);
 }
 int main(void){
@@ -114,6 +115,7 @@ int main(void){
 	inject(EV_KEY,30,1,8,0);assert(outputs==5);
 	inject(EV_SYN,SYN_REPORT,0,8,0);inject(EV_KEY,30,1,8,0);assert(outputs==6);
 	setleds(1U<<INPUT_LED_CAPSLOCK);assert(led_updates==3);
+	inject(EV_SYN,SYN_DROPPED,0,8,0);
 	stop_device();assert(outputs==7 && !output[6].value && !allocated);
 	setup(2);assert(announced==INPUT_DEV_MOUSE);
 	inject(EV_REL,0,-12,8,0);inject(EV_REL,1,8,8,0);inject(EV_REL,REL_WHEEL,-1,8,0);
@@ -127,7 +129,14 @@ int main(void){
 	assert(outputs==14 && output[12].value==65535 && output[12].flags==INPUT_FLAG_ABS && !output[13].value);
 	inject(EV_ABS,0,-1,8,0);assert(outputs==14);
 	inject(EV_ABS,1,5,7,0);assert(terminated==1 && !device && !allocated);
-	setup(1);led_timeout=1;setleds(0);assert(terminated==2 && !device && !allocated && reset_count==4);
-	puts("PASS: actual input service keyboard/repeat, relative mouse, tablet, LED status, drop recovery, malformed completion, timeout and DMA reset");
+	setup(4);assert(announced==INPUT_DEV_MOUSE);
+	inject(EV_REL,REL_WHEEL,2,8,0);
+	inject(EV_REL,0,5,8,0);inject(EV_ABS,0,10,8,0);
+	assert(outputs==15 && output[14].code==HID_WHEEL && output[14].value==2);
+	stop_device();
+	kind=5;assert(init(0,NULL)==ENOTSUP && !device && !allocated);
+	setup(1);assert(announced==INPUT_DEV_KBD);
+	led_timeout=1;setleds(0);assert(terminated==2 && !device && !allocated && reset_count==5);
+	puts("PASS: actual input service keyboard/repeat, relative mouse, tablet, LED status, drop recovery, fresh capabilities on restart, wheel-only input, timeout and reset");
 	return 0;
 }

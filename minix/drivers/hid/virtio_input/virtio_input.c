@@ -100,6 +100,18 @@ static void release_all(void)
 		buttons[i]=0;
 	}
 }
+/* Metadata is specific to the currently negotiated device.  Do not
+ * carry an old keyboard, axis, or SYN_DROPPED state across a restart. */
+static void clear_capabilities(void)
+{
+	types=0;dropped=0;
+	memset(&keys,0,sizeof(keys));
+	memset(&rel,0,sizeof(rel));
+	memset(&absbits,0,sizeof(absbits));
+	memset(&leds,0,sizeof(leds));
+	memset(axis,0,sizeof(axis));
+	memset(abs_valid,0,sizeof(abs_valid));
+}
 static void stop_device(void)
 {
 	if(device) {
@@ -111,6 +123,7 @@ static void stop_device(void)
 	memset(slots,0,sizeof(slots));active=0;
 	(void)sys_setalarm(0,0);
 	release_all();
+	clear_capabilities();
 }
 static void fault(void)
 {
@@ -137,6 +150,7 @@ static int bitmap(uint8_t type,struct virtio_input_bitmap *b)
 static int capabilities(void)
 {
 	uint8_t p[VIRTIO_INPUT_CONFIG_BYTES];int r;
+	clear_capabilities();
 	if((r=bitmap(EV_KEY,&keys))!=OK || (r=bitmap(EV_REL,&rel))!=OK ||
 	   (r=bitmap(EV_ABS,&absbits))!=OK || (r=bitmap(EV_LED,&leds))!=OK)return r;
 	for(unsigned i=0;i<sizeof(keymap)/sizeof(keymap[0]);i++)
@@ -151,6 +165,7 @@ static int capabilities(void)
 			abs_valid[i]=1;types|=INPUT_DEV_MOUSE;
 		}
 	}
+	if(virtio_input_bitmap_has(&rel,REL_WHEEL))types|=INPUT_DEV_MOUSE;
 	for(unsigned i=0;i<sizeof(buttons);i++)
 		if(virtio_input_bitmap_has(&keys,BTN_LEFT+i))types|=INPUT_DEV_MOUSE;
 	if(virtio_input_bitmap_has(&keys,BTN_TOUCH))types|=INPUT_DEV_MOUSE;
