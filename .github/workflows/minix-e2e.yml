@@ -81,6 +81,8 @@ jobs:
       bios_usb: ${{ steps.plan.outputs.bios_usb }}
       virtio_runtime: ${{ steps.plan.outputs.virtio_runtime }}
       virtio_network: ${{ steps.plan.outputs.virtio_network }}
+      virtio_devices: ${{ steps.plan.outputs.virtio_devices }}
+      virtio_matrix: ${{ steps.plan.outputs.virtio_matrix }}
     steps:
       - name: Select CI lanes
         id: plan
@@ -108,8 +110,16 @@ jobs:
             echo "publish=$(if full || ! $targeted; then echo true; else echo false; fi)"
             echo "publish_failed=$REQUEST_FAILED_IMAGES"
             echo "bios_usb=$(if full || [[ "$REQUEST_BIOS_USB" == true ]]; then echo true; else echo false; fi)"
-            echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true || "$VIRTIO_NETWORK_REQUEST" == true ]]; then echo true; else echo false; fi)"
+            echo "virtio_runtime=$(if full || [[ "$REQUEST_VIRTIO" == true || "$VIRTIO_NETWORK_REQUEST" == true || "$VIRTIO_DEVICE_REQUEST" == true ]]; then echo true; else echo false; fi)"
             echo "virtio_network=$VIRTIO_NETWORK_REQUEST"
+            echo "virtio_devices=$VIRTIO_DEVICE_REQUEST"
+            matrix='[{"transport":"legacy","scope":"network"},{"transport":"modern","scope":"network"}'
+            case "$VIRTIO_DEVICE_REQUEST" in
+              true) matrix="$matrix"',{"transport":"legacy","scope":"devices"},{"transport":"modern","scope":"devices"}' ;;
+              false) ;;
+              *) echo "Invalid device qualification selection" >&2; exit 1 ;;
+            esac
+            echo "virtio_matrix=$matrix]"
           } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
@@ -1185,13 +1195,13 @@ jobs:
           if-no-files-found: warn
 
   virtio-runtime:
-    name: VirtIO block and network (${{ matrix.transport }})
+    name: ${{ matrix.scope == 'devices' && 'VirtIO RNG, SCSI and 9P' || 'VirtIO block and network' }} (${{ matrix.transport }})
     needs: build
     if: needs.build.outputs.virtio_runtime == 'true'
     strategy:
       fail-fast: false
       matrix:
-        transport: [legacy, modern]
+        include: ${{ fromJSON(needs.build.outputs.virtio_matrix) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -1199,28 +1209,37 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/minix-boot-fixture
-      - name: Boot from VirtIO disk and communicate with restricted NIC
+      - name: Boot an independent VirtIO fixture and qualify selected devices
         shell: bash
         env:
           TRANSPORT: ${{ matrix.transport }}
           NETWORK_FUNCTIONAL: ${{ needs.build.outputs.virtio_network }}
-          QUALIFY_DEVICES: ${{ env.VIRTIO_DEVICE_REQUEST }}
+          QUALIFICATION: ${{ matrix.scope }}
         run: |
           out="$RUNNER_TEMP/minix-results"
           vars=$(mktemp "$RUNNER_TEMP/virtio-vars.XXXXXX")
           trap 'rm -f "$vars"' EXIT
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
-          options=(--virtio --virtio-net)
-          if [ "$QUALIFY_DEVICES" = true ]; then options+=(--virtio-rng --virtio-scsi --virtio-9p); fi
-          if [ "$TRANSPORT" = modern ]; then options+=(--virtio-modern); fi
-          case "$NETWORK_FUNCTIONAL" in
-            true) options+=(--virtio-net-functional) ;;
-            false) ;;
-            *) echo "Invalid network qualification selection" >&2; exit 1 ;;
+          options=(--virtio)
+          case "$QUALIFICATION" in
+            network)
+              options+=(--virtio-net)
+              case "$NETWORK_FUNCTIONAL" in
+                true) options+=(--virtio-net-functional) ;;
+                false) ;;
+                *) echo "Invalid network qualification selection" >&2; exit 1 ;;
+              esac ;;
+            devices) options+=(--virtio-rng --virtio-scsi --virtio-9p) ;;
+            *) echo "Invalid VirtIO qualification scope" >&2; exit 1 ;;
+          esac
+          case "$TRANSPORT" in
+            modern) options+=(--virtio-modern) ;;
+            legacy) ;;
+            *) echo "Invalid VirtIO transport" >&2; exit 1 ;;
           esac
           python3 releasetools/test_minix_uefi.py "${options[@]}" minix_x86_uefi.img \
             /usr/share/OVMF/OVMF_CODE_4M.fd "$vars" "$out"
-          if [ "$NETWORK_FUNCTIONAL" = true ]; then
+          if [ "$QUALIFICATION" = network ] && [ "$NETWORK_FUNCTIONAL" = true ]; then
             python3 - "$out/uefi-boot-status.json" <<'PYNET'
           import json, sys
           with open(sys.argv[1]) as f:
@@ -1230,7 +1249,7 @@ jobs:
               raise SystemExit("Missing completed guest network qualification")
           PYNET
           fi
-          if [ "$QUALIFY_DEVICES" = true ]; then
+          if [ "$QUALIFICATION" = devices ]; then
             python3 - "$out/uefi-boot-status.json" <<'PYDEVICE'
           import json, sys
           with open(sys.argv[1]) as f:
@@ -1249,7 +1268,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: minix-virtio-${{ matrix.transport }}-diagnostics
+          name: minix-virtio-${{ matrix.transport }}-${{ matrix.scope }}-diagnostics
           path: ${{ runner.temp }}/minix-results
           if-no-files-found: warn
           overwrite: true

@@ -160,3 +160,19 @@ na soukromou bránu zůstávají povinné. Hostitelské testy navíc odmítají
 jiný prefix, nesprávnou délku prefixu, původní statickou adresu i
 duplicitní adresu SLAAC. Skutečné SLAAC a celý výsledek ověří až běh QEMU,
 DHCPv6 ani přístup k externí síti se netestují.
+
+CI #138 potvrdilo DHCPv4, statické IPv6 a SLAAC v obou režimech VirtIO.
+Následující SCSI I/O selhalo; CI #139 doplnilo protokolování SCSI.
+Sestavení a běžné kontroly BIOS/UEFI prošly, obě úlohy VirtIO však
+vypršely před SCSI (legacy při IPv4 pingu a modern při statickém IPv6
+pingu). Příčina timeoutů ani nová chyba SCSI tím nejsou prokázány.
+
+Při požadavku na kvalifikaci zařízení nyní CI používá dva nezávislé
+nové obrazy pro každý transport: Block a omezenou síť samostatně,
+Block, RNG, SCSI a izolované 9P pouze pro čtení samostatně bez síťové
+karty. Původní síťová sonda, všechny kontroly v hostovaném systému,
+časové limity, ověření zápisu na zkušební disk a kontrolní součty
+artefaktů zůstávají. Souhrnná akceptace vyžaduje přesný výběr matice
+a úspěch všech zvolených částí, jejich diagnostika se však nepodmiňuje
+úspěchem jiné části. Pouze síťové CI nadále využívá dvě úlohy.
+Hostitelské testy ověřují volbu a akceptaci; skutečný QEMU běh je nutný.

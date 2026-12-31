@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Ordinary synthetic CI plans/results, not guest execution."""
 import copy
+import json
 import unittest
 from ci_acceptance import LANES, evaluate
 
@@ -10,6 +11,10 @@ class Acceptance(unittest.TestCase):
         self.plan = dict.fromkeys(LANES, "true")
         self.plan["publish"] = "true"
         self.plan["virtio_network"] = "false"
+        self.plan["virtio_devices"] = "false"
+        self.plan["virtio_matrix"] = json.dumps([
+            {"transport": transport, "scope": "network"}
+            for transport in ("legacy", "modern")])
         self.jobs = {"build": {"outputs": self.plan, "result": "success"}}
         for names in LANES.values():
             for name in names:
@@ -93,6 +98,33 @@ class Acceptance(unittest.TestCase):
         self.assertTrue(evaluate(self.jobs, "true", "invalid")[1])
         del self.plan["virtio_network"]
         self.assertTrue(evaluate(self.jobs, "true", "false")[1])
+
+    def test_device_request_cannot_be_omitted_or_hidden_by_network(self):
+        self.plan["virtio_devices"] = "true"
+        matrix = [{"transport": transport, "scope": scope}
+                  for scope in ("network", "devices")
+                  for transport in ("legacy", "modern")]
+        self.plan["virtio_matrix"] = json.dumps(matrix)
+        for full in ("true", "false"):
+            self.assertFalse(evaluate(self.jobs, full, "false", "true")[1])
+            for status in ("failure", "skipped", "cancelled"):
+                jobs = copy.deepcopy(self.jobs)
+                jobs["virtio-runtime"]["result"] = status
+                self.assertIn("Required job did not succeed: virtio-runtime",
+                              evaluate(jobs, full, "false", "true")[1])
+            for bad in (matrix[:-1], matrix[1:], matrix + matrix[:1], [], None):
+                jobs = copy.deepcopy(self.jobs)
+                jobs["build"]["outputs"]["virtio_matrix"] = json.dumps(bad)
+                self.assertIn("VirtIO qualification matrix differs from required scopes/transports",
+                              evaluate(jobs, full, "false", "true")[1])
+            jobs = copy.deepcopy(self.jobs)
+            jobs["build"]["outputs"]["virtio_devices"] = "false"
+            self.assertTrue(evaluate(jobs, full, "false", "true")[1])
+            jobs = copy.deepcopy(self.jobs)
+            jobs["build"]["outputs"]["virtio_runtime"] = "false"
+            self.assertTrue(evaluate(jobs, full, "false", "true")[1])
+        self.assertTrue(evaluate(self.jobs, "false", "false", "invalid")[1])
+        self.assertTrue(evaluate(self.jobs, "false", "false", "false")[1])
 
     def test_no_lanes_and_bad_request(self):
         self.plan.update(dict.fromkeys(LANES, "false"))

@@ -172,3 +172,21 @@ private gateway ping are still mandatory. The host fixtures also refuse
 a different prefix, wrong prefix length, the old static address and a
 duplicate SLAAC address. Actual SLAAC and the complete guest result
 remain to be confirmed in QEMU; DHCPv6 and external access are not tested.
+
+CI #138 confirmed DHCPv4, static IPv6 and SLAAC on both VirtIO transports.
+The subsequent SCSI scratch I/O failed, so CI #139 added diagnostic
+logging in the SCSI service. That run completed the build and ordinary
+BIOS/UEFI checks, but both VirtIO jobs timed out before reaching SCSI
+(legacy IPv4 gateway ping, modern static IPv6 gateway ping). This does
+not establish a SCSI regression or the cause of the network timeouts.
+
+When device qualification is requested, the CI matrix now uses two
+independent fresh snapshots per transport: one for Block and restricted
+network and one for Block, RNG, SCSI and isolated read-only 9P. The latter
+has no virtual NIC. The existing network probe and all guest checks,
+timeouts, scratch persistence checks and artifact checksums are retained.
+The aggregate acceptance gate requires the exact selected matrix and
+successful results for all selected scopes; one failure does not prevent
+another scope from collecting its diagnostic evidence. The normal
+network-only selection retains two jobs. Host-only planner and gate
+fixtures verify the selections; live qualification still requires QEMU.
