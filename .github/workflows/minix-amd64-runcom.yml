@@ -23,7 +23,7 @@ jobs:
         run: |
           set -eu
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends build-essential m4 qemu-system-x86 ovmf libcrypt-dev
+          sudo apt-get install -y --no-install-recommends build-essential m4 qemu-system-x86 ovmf libcrypt-dev xorriso
           for command in cc ld m4 qemu-system-x86_64; do command -v "$command"; done
           test -r /usr/share/OVMF/OVMF_CODE_4M.fd
           test -r /usr/share/OVMF/OVMF_VARS_4M.fd
@@ -34,6 +34,7 @@ jobs:
         shell: sh
         env:
           PAYLOAD: ${{ matrix.payload }}
+          AMD64_DEV_MEDIA_CHECK: "yes"
         run: |
           set -eu
           case "$PAYLOAD" in 56|120) ;; *) exit 2;; esac

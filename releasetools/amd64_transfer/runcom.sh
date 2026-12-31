@@ -105,11 +105,17 @@ cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_root_pool.c -o "$work/root-pool-test"
 "$work/root-pool-test"
 AMD64_BMAKE_KERNEL_EXPORT_DIR="$work/kernel" sh releasetools/test_amd64_kernel_bmake.sh "$nb" "$sdk"
+AMD64_BMAKE_EFI_EXPORT_DIR="$work/efi" sh releasetools/test_amd64_efi_bmake.sh "$nb" "$sdk"
 bios_probe_status=0
 sh releasetools/test_amd64_bios_transfer.sh "$nb" "$sdk" || bios_probe_status=$?
 sh releasetools/test_x86_native_vfs_exec_grants.sh "$sdk"
 sh releasetools/test_amd64_vfs_exec_identity.sh
 sh releasetools/test_amd64_pm_exec_serial.sh "$sdk"
+case "${AMD64_DEV_MEDIA_CHECK:-no}" in
+    no) ;;
+    yes) export X86_INIT_HOST_MEDIA_TOOLS=yes;;
+    *) exit 2;;
+esac
 X86_INIT_HOST_TOOLS_EXPORT_DIR="$work/tools" sh releasetools/test_x86_native_terminal_generators.sh "$nb" "$sdk"
 private=$(mktemp -d "$work/private.XXXXXXXX")
 trap 'rm -rf "$private"' EXIT
@@ -156,6 +162,14 @@ export X86_QUALIFICATION_USERLAND="$init/install"
 sh releasetools/test_amd64_userland_loader.sh "$sdk" "$X86_QUALIFICATION_USERLAND"
 X86_STORAGE_LINK=yes X86_VM_BOOT_EXPORT_DIR="$vm" sh releasetools/test_amd64_vm_production_support_link.sh "$nb" "$sdk" --minc-partial-host
 sh releasetools/check_amd64_embedded_mfs.sh "$vm/memory.elf" "$vm/imgrd.mfs"
+media_status=0
+if [ "${AMD64_DEV_MEDIA_CHECK:-no}" = yes ]; then
+    sh releasetools/test_amd64_dev_media_inputs.sh "$work/tools/nbmakefs" "$work/efi/BOOTX64.EFI" \
+        "$work/kernel/kernel" "$vm" "$init/init.elf" && \
+    sh releasetools/build_amd64_dev_media.sh "$work/tools/nbmakefs" "$work/efi/BOOTX64.EFI" \
+        "$work/kernel/kernel" "$vm" "$init/init.elf" "$work/dev-media" both \
+        && sh releasetools/test_amd64_dev_media.sh "$work/dev-media" || media_status=$?
+fi
 # Independently boot the real uninstrumented NBMake kernel and twelve
 # services by way of the native BIOS loader. No disk or release image is
 # involved. On the authenticated lane, use only its private job-local
@@ -180,4 +194,8 @@ sh releasetools/amd64_transfer/test.sh "$sdk" "$vm/vm-boot.elf" "$vm/rs.elf" "$v
     "$vm/vfs.elf" "$vm/ds.elf" "$vm/sched.elf" "$vm/mib.elf" "$vm/pfs.elf" "$vm/mfs.elf" \
     "$vm/memory.elf" "$vm/tty.elf" "$init/init.elf" || efi_status=$?
 printf 'Independent BIOS transfer, BIOS real kernel and EFI qualification exit status: %s %s %s\n' "$bios_probe_status" "$bios_status" "$efi_status"
-test "$bios_probe_status" = 0 && test "$bios_status" = 0 && test "$efi_status" = 0
+printf 'Independent development USB and ISO media status: %s\n' "$media_status"
+test "$bios_probe_status" = 0
+test "$bios_status" = 0
+test "$efi_status" = 0
+test "$media_status" = 0

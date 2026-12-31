@@ -893,3 +893,42 @@ routines using inert host boundaries and optionally UBSan. These are
 failure-path repairs, not a qualification of dynamic privileged fork,
 exec, restart, device authorization or VM live update. The existing
 native refusal and release gate remain in place.
+
+CI 65 (commit 8bc10c59960b1ee768bf311a59c327f1bd0053b8) passed both
+IPC profiles. The real BIOS login trial recorded UID 1001, native
+AMD64, RAM file readback and cleanup, and the new session-record minimum
+size, with none of the targeted INIT/MIB/utmpx errors. The independent
+EFI login trial passed as well. RS still reports srv_fork ENOTSUP and
+the strict native VM link still has the pt_ptmap dependency.
+
+### Physical development EFI media
+
+Set `AMD64_DEV_MEDIA_CHECK=yes` with the isolated `build.sh amd64-runcom`
+operation to require the separate development media stage. In addition
+to the existing prerequisites, it needs xorriso. NBMake builds the
+native PE32+ loader with real NetBSD memory providers (without kernel
+test hooks), and the actual host nbpax and nbmakefs sources. The
+development loader selects the second UART for the user console, leaving
+the first for kernel diagnostics. The media builder copies the actual
+unmodified NBMake kernel and twelve boot images from the same isolated
+build root, validates the ELF architecture and service checksums,
+rejects repeated probe images and marks the output as development only.
+
+The USB image has an MBR type-0xef 64 MiB FAT32 ESP at LBA 2048; the
+UEFI-only ISO has an El Torito FAT16 boot image with the same files.
+The build checks the partition bytes and complete FAT image readback,
+and extracts the actual El Torito file and compares it. The QEMU gate
+uses fresh OVMF variables for each boot, attaches only the read-only
+USB or CD image, and requires firmware module loading and a real
+AMD64 RAM-root login prompt. No target SATA disk is attached. This
+stage does not include the full installer, installed-root boot, BIOS
+boot from physical media, or disk persistence. No release artifact
+is published and the existing architecture readiness check is unchanged.
+
+Local host builds of NBMake kernel, loader, real services and login
+userland produced the USB image and the CD FAT16 payload for each IPC
+profile, with exact MBR/ESP readback and target ELF checks. The five
+negative input controls passed for each profile. Local ISO mastering
+and firmware execution require xorriso and QEMU; the new CI gate
+performs them independently and does not infer a runtime pass from
+the local image build.

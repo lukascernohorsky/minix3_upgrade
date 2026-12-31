@@ -107,7 +107,7 @@ static EFI_STATUS run(EFI_HANDLE image)
      * not a GOP framebuffer. Tell TTY explicitly instead of falling
      * through to legacy BIOS VGA discovery on a UEFI boot. A future
      * validated GOP handoff can select the graphical console. */
-#ifdef MINIX_AMD64_TTY_IRQ_TEST
+#if defined(MINIX_AMD64_TTY_IRQ_TEST) || defined(MINIX_AMD64_EFI_SEPARATE_SERIAL)
     /* Qualification uses real separate UARTs: COM1 stays kernel debug,
      * the user console is COM2 and COM3 exercises the second IRQ line. */
     static const char console_params[]="console=tty01\0serial_only=1\0cttyline=0\0";

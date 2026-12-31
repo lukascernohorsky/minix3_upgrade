@@ -860,3 +860,41 @@ rutiny RS s inertními hostitelskými hranicemi a volitelně UBSan.
 Jde o opravy chybových větví, nikoli kvalifikaci dynamického
 privilegovaného fork, exec, restartu, autorizace zařízení nebo VM
 live update. Stávající odmítnutí a ochrana vydání zůstávají zachovány.
+
+CI 65 (commit 8bc10c59960b1ee768bf311a59c327f1bd0053b8) prošlo pro oba
+profily IPC. Skutečný BIOS test přihlášení potvrdil UID 1001, nativní
+AMD64, čtení a odstranění souboru v RAM a novou kontrolu minimální
+velikosti evidence, bez cílených chyb INIT/MIB/utmpx. Prošel také
+nezávislý EFI test přihlášení. RS stále hlásí srv_fork ENOTSUP a v
+přísném nativním linkování VM zůstává závislost pt_ptmap.
+
+### Fyzická vývojová média EFI
+
+Nastavení `AMD64_DEV_MEDIA_CHECK=yes` pro izolovanou operaci
+`build.sh amd64-runcom` vyžaduje samostatnou etapu vývojových médií.
+Vedle dosavadních závislostí potřebuje xorriso. NBMake sestaví nativní
+loader PE32+ se skutečnými paměťovými funkcemi NetBSD (bez testovacích
+háčků jádra) a skutečné hostitelské nástroje nbpax a nbmakefs.
+Vývojový loader používá druhý UART pro uživatelskou konzoli, první
+ponechává diagnostice jádra. Sestavení médií kopíruje skutečné nezměněné
+jádro NBMake a dvanáct bootovacích obrazů ze stejného izolovaného
+sestavení, kontroluje architekturu ELF a součty služeb, odmítá opakované
+obrazy sond a označuje výstup pouze jako vývojový.
+
+USB obraz má 64MiB FAT32 ESP typu 0xef v MBR od LBA 2048; samostatné
+UEFI ISO má FAT16 bootovací obraz El Torito se stejnými soubory.
+Sestavení ověřuje bajty oddílu a úplné zpětné čtení FAT obrazu,
+z ISO extrahuje a porovnává skutečný soubor El Torito. Test QEMU má
+pro každý boot nové proměnné OVMF, připojuje pouze USB nebo CD obraz
+pro čtení a vyžaduje načtení modulů firmwarem a skutečnou výzvu k
+přihlášení AMD64 z RAM. Není připojen cílový SATA disk. Etapa
+nezahrnuje úplný instalátor, boot instalovaného kořene, BIOS boot z
+fyzického média ani persistenci na disku. Nevydává release artefakt
+a nemění stávající ochranu připravenosti portu.
+
+Lokální hostitelská sestavení jádra NBMake, loaderu, skutečných služeb
+a přihlašovacího userlandu vytvořila USB obraz a FAT16 payload CD pro
+oba profily IPC včetně přesného zpětného čtení MBR/ESP a kontrol ELF.
+Pět negativních kontrol vstupů prošlo pro oba profily. Lokální
+mastering ISO a běh firmwaru vyžadují xorriso a QEMU; nová kontrola CI
+je provádí samostatně a neodvozuje úspěch běhu ze sestavení obrazu.
