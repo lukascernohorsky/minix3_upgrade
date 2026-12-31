@@ -27,7 +27,7 @@ static void seal(unsigned char *p,size_t n,size_t at)
 }
 static int ordinary_acpi_fixture(void)
 {
-    struct amd64_bootstrap_inventory inv={0};
+    struct amd64_bootstrap_inventory inv={.descriptor_count = 0};
     EFI_CONFIGURATION_TABLE config[1];
     EFI_SYSTEM_TABLE system;
     unsigned generation;
@@ -89,7 +89,7 @@ static void directory(unsigned char *p, unsigned width,
 }
 static int ordinary_catalog_fixture(void)
 {
-    struct amd64_bootstrap_inventory inv={0};
+    struct amd64_bootstrap_inventory inv={.descriptor_count = 0};
     unsigned char *p=acpi_fixture,*root=p+128,*fadt=p+256;
     unsigned char *madt=p+512,*mcfg=p+768,*ssdt=p+1024;
     uint64_t addr=(uintptr_t)p;

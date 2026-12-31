@@ -284,3 +284,9 @@ inicializátor `.count = 0` zachovává nulovou inicializaci ostatních členů
 podle C a nemění pravidla mapy. Zdroj je nyní výslovným spouštěčem
 kvalifikačního workflow. Kontrola připravenosti běžného release zůstává
 beze změny do skutečné kvalifikace instalovaného disku.
+
+CI #71 prošlo v obou runcom profilech. Cross-toolchain CI #15 překonalo
+inicializátor BIOS a zastavilo na stejném varování starého Clangu u dvou
+struktur v EFI testech. Oba pojmenované inicializátory i odpovídající
+fixture boot paměti zachovávají vynulování všech členů. Testy jsou
+výslovné spouštěče kvalifikace; produkční chování ani kontroly se nemění.

@@ -286,3 +286,9 @@ retains C's zero-initialization of the remaining aggregate and changes no
 map policy. This source is now an explicit candidate-workflow trigger.
 The ordinary release readiness check remains unchanged pending real
 installed-disk qualification.
+
+CI #71 passed both runcom profiles. Cross-toolchain CI #15 proceeded past
+the BIOS initializer and stopped on the same legacy Clang warning in two
+EFI inventory test aggregates. Both named initializers and the matching
+boot-memory fixture retain zero initialization of all fields. The fixtures
+are explicit toolchain triggers; no production behavior or checks changed.

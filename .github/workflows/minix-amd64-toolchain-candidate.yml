@@ -17,6 +17,8 @@ on:
       - 'releasetools/test_x86_native_acpica.sh'
       - 'minix/kernel/arch/x86_64/boot_vm.c'
       - 'minix/kernel/arch/x86_64/bootloader/native_bios_map.c'
+      - 'releasetools/test_x86_native_efi_finish.c'
+      - 'releasetools/test_x86_native_boot_memory.c'
       - 'minix/kernel/arch/x86_64/native_context.c'
       - 'minix/kernel/arch/x86_64/include/native_boot_param_io.h'
       - 'minix/kernel/arch/x86_64/include/native_pm_runctl.h'
