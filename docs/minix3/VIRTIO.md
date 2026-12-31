@@ -1173,3 +1173,13 @@ mount, during a live session and following an existing transport stop,
 without issuing a request to the host. Normal and UBSan tests pass in
 sh and Bash, and the actual ELF32 UP/SMP and ELF64 IPC56/120 objects
 compile. Actual VirtIO-FS guest mounting remains unqualified.
+
+The source inventory gate covers every native fsdriver mount table in
+the filesystem and support-library trees. Nine ordinary tables register
+STATVFS (MFS, EXT2, ISOFS, PTYFS, 9P, VirtIO-FS, PUFFS, SFFS and
+VTreeFS). ProcFS, HGFS and VBFS use the corresponding common tables.
+The sole PFS exception is deliberate: VFS has a separate READSUPER-only
+internal pipe mount and excludes PFS from reported filesystem statistics.
+The preflight fails for a missing or null ordinary callback and runs
+before the real service fixtures. PUFFS and SFFS still require a usable
+backend; static registration does not qualify every filesystem at runtime.

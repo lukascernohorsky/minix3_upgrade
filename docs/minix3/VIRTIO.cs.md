@@ -937,3 +937,12 @@ při připojení a po existujícím zastavení transportu, bez požadavku na
 hostitele. Prošly běhy sh a Bash s UBSan i bez něj a překlady ELF32
 UP/SMP a ELF64 IPC56/120. Skutečné připojení VirtIO-FS v QEMU zatím
 ověřeno není.
+
+Předtest zdrojového kódu prochází všechny tabulky fsdriver pro
+připojování souborových systémů. Devět běžných tabulek registruje
+STATVFS (MFS, EXT2, ISOFS, PTYFS, 9P, VirtIO-FS, PUFFS, SFFS a
+VTreeFS); ProcFS, HGFS a VBFS používají společné tabulky. PFS je
+záměrná výjimka: interní služba rour používá zvláštní cestu READSUPER
+a VFS ji z výpisu statistik vynechává. Chybějící či nulový callback
+běžného FS ukončí předtest chybou. SFFS a PUFFS nadále vyžadují
+funkční backend. Statická kontrola nenahrazuje skutečný provoz.
