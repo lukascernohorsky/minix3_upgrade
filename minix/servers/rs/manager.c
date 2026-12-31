@@ -918,7 +918,8 @@ struct rproc *rp;				/* pointer to service slot */
       r = pci_del_acl(rpub->endpoint);
       if (r != OK && !shutting_down) {
           printf("RS: pci_del_acl call failed (error %d)\n", r);
-          result = r;
+          if (result == OK)
+              result = r;
       }
   }
 #endif /* USE_PCI */
@@ -932,7 +933,7 @@ struct rproc *rp;				/* pointer to service slot */
       }
   }
 
-  if(rs_verbose)
+  if(rs_verbose && result == OK)
       printf("RS: %s unpublished\n", srv_to_string(rp));
 
   return result;

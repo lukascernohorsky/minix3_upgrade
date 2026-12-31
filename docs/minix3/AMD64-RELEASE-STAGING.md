@@ -350,3 +350,30 @@ This does not admit native privileged forks, relax PCI/DMA/IRQ policy
 or qualify a device-manager binding or driver restart in QEMU. The
 native VM/PM/RS service creation transaction and SATA activation remain
 separate prerequisites.
+
+During rollback or ordinary service-down, DS, PCI and DEVMAN withdrawals
+are independent: all are attempted and the first reportable error is
+retained. A later PCI error must not replace an earlier DS error, and
+an unsuccessful withdrawal must not produce the verbose success message.
+The existing shutdown error policy is unchanged. The host fixture checks
+all eight combinations of ordinary withdrawal outcomes and two shutdown
+cases; it does not establish a native service creation or device runtime.
+
+Native service-start acceptance remains separate from the legacy RS path:
+
+- A refused start leaves the original service and unused process slots unchanged.
+- A failed image replacement preserves the previous address-space ownership
+  or completes verified teardown; it cannot report a successful start.
+- The service must not become runnable before its image, registry and
+  required existing service authorizations are consistent.
+- A cleanup failure remains visible and must not be interpreted as proof
+  of termination or permission to reuse resources.
+- Qualification must cover the normal lifecycle and each failure phase,
+  both AMD64 IPC profiles and the existing i386 ABI. Storage acceptance
+  additionally requires real SATA I/O and an independently booted installation.
+
+The current native VM fork refuses the sealed boot RS root. The current
+RS image loader still uses the legacy VM clear/allocate/copy and PM exec
+restart sequence, while VFS uses a native staged image transaction. The
+refusal therefore remains in place. Successful host lifecycle checks do
+not justify changing that policy or declaring the installer ready.

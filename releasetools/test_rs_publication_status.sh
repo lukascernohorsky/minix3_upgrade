@@ -4,6 +4,12 @@ set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+san=
+case ${RS_PUBLICATION_UBSAN:-0} in
+0);;
+1) san="-fsanitize=undefined -fno-sanitize-recover=all";;
+*) exit 2;;
+esac
 cat > "$work/test.c" <<'C'
 #include <assert.h>
 #include <errno.h>
@@ -29,7 +35,7 @@ static int rs_verbose, shutting_down;
 static int ds_publish_status, ds_delete_status, ds_lookup_status, barrier_status, map_status;
 static int pci_set_status, pci_del_status, transport, reply_type, calls, maps, kills, acl_calls;
 static long device_status;
-static int binds,unbinds,published,barriers;
+static int binds,unbinds,published,barriers,ds_deletes,pci_deletes;
 static int setuid(int uid) {assert(uid==0 && published);barriers++;if(barrier_status){errno=barrier_status;return -1;}return 0;}
 static int ds_retrieve_label_endpt(const char *s,endpoint_t *ep) {assert(!strcmp(s,"devman"));*ep=11;return ds_lookup_status;}
 static int ipc_sendrec(int ep,message *m) {
@@ -40,10 +46,10 @@ static int ipc_sendrec(int ep,message *m) {
     m->m_type=reply_type; m->DEVMAN_RESULT=device_status; return OK;
 }
 static int ds_publish_label(const char *s,endpoint_t ep,int flags) {assert(!strcmp(s,"test")&&ep==42&&flags==DSF_OVERWRITE);if(!ds_publish_status)published=1;return ds_publish_status;}
-static int ds_delete_label(const char *s) {assert(!strcmp(s,"test"));return ds_delete_status;}
+static int ds_delete_label(const char *s) {assert(!strcmp(s,"test"));ds_deletes++;return ds_delete_status;}
 static int mapdriver(const char *s,int dev,int *domains,int n) {assert(!strcmp(s,"test")&&dev==5&&domains&&n==0);maps++;return map_status;}
 static int pci_set_acl(struct rs_pci *p) {assert(p->rsp_endpoint==42&&!strcmp(p->rsp_label,"test"));acl_calls++;return pci_set_status;}
-static int pci_del_acl(endpoint_t ep) {assert(ep==42);return pci_del_status;}
+static int pci_del_acl(endpoint_t ep) {assert(ep==42);pci_deletes++;return pci_del_status;}
 static int kill_service(struct rproc *rp,const char *s,int r) {assert(rp&&s&&r!=OK);kills++;return r;}
 static const char *srv_to_string(struct rproc *rp) {assert(rp);return "test";}
 C
@@ -54,7 +60,8 @@ static struct rproc rp={&pub};
 static void reset(void) {
     ds_publish_status=ds_delete_status=ds_lookup_status=barrier_status=map_status=0;
     pci_set_status=pci_del_status=transport=device_status=0;
-    calls=maps=kills=acl_calls=binds=unbinds=published=barriers=0;reply_type=DEVMAN_REPLY;
+    calls=maps=kills=acl_calls=binds=unbinds=published=barriers=ds_deletes=pci_deletes=0;
+    shutting_down=0;reply_type=DEVMAN_REPLY;
 }
 int main(void) {
     reset(); assert(publish_service(&rp)==OK && maps==1 && acl_calls==1 && binds==1 && barriers==1 && !kills);
@@ -76,8 +83,31 @@ int main(void) {
     reset(); device_status=-ENODEV;assert(unpublish_service(&rp)==-ENODEV && unbinds==1);
     reset(); ds_lookup_status=-ENOENT;assert(unpublish_service(&rp)==-ENOENT && !calls);
     reset(); ds_delete_status=-EACCES;device_status=-ENODEV;assert(unpublish_service(&rp)==-EACCES);
+    /* Distinct ordinary cleanup errors must not overwrite an earlier failure;
+     * every independent withdrawal still runs. */
+    for (unsigned failures=0; failures<8; ++failures) {
+        reset();
+        ds_delete_status=(failures&1)?-EACCES:0;
+        pci_del_status=(failures&2)?-EBUSY:0;
+        device_status=(failures&4)?-ENODEV:0;
+        int expected=ds_delete_status?ds_delete_status:
+            pci_del_status?pci_del_status:(int)device_status;
+        assert(unpublish_service(&rp)==expected);
+        assert(ds_deletes==1 && pci_deletes==1 && unbinds==1);
+    }
+    /* Preserve the existing shutdown policy; device failure remains visible. */
+    reset(); shutting_down=1; ds_delete_status=-EACCES; pci_del_status=-EBUSY;
+    assert(unpublish_service(&rp)==OK && ds_deletes==1 && pci_deletes==1 && unbinds==1);
+    reset(); shutting_down=1; ds_delete_status=-EACCES; pci_del_status=-EBUSY; device_status=-ENODEV;
+    assert(unpublish_service(&rp)==-ENODEV && ds_deletes==1 && pci_deletes==1 && unbinds==1);
+    rs_verbose=1;
+    reset(); ds_delete_status=-EACCES;
+    assert(unpublish_service(&rp)==-EACCES);
+    reset(); assert(unpublish_service(&rp)==OK);
     puts("PASS: actual RS publication waits for VFS and propagates PCI, transport, device and unpublish errors");
 }
 C
-"${CC:-cc}" -std=c17 -Wall -Wextra -Werror "$work/test.c" -o "$work/test"
-"$work/test"
+"${CC:-cc}" -std=c17 -Wall -Wextra -Werror $san "$work/test.c" -o "$work/test"
+"$work/test" > "$work/output"
+cat "$work/output"
+test "$(grep -c '^RS: test unpublished$' "$work/output")" -eq 1

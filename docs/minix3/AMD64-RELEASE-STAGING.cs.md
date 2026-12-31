@@ -349,3 +349,31 @@ Tato změna nepovoluje nativní privilegovaný fork, neuvolňuje pravidla
 PCI/DMA/IRQ ani nekvalifikuje vazbu na správce zařízení nebo restart
 ovladače v QEMU. Nativní transakce vytváření služeb VM/PM/RS a
 aktivace SATA zůstávají samostatnými předpoklady.
+
+Při rollbacku nebo běžném ukončení služby se nezávisle provádí odhlášení
+z DS, PCI a DEVMAN; všechny kroky se provedou a zachová se první hlášená
+chyba. Pozdější chyba PCI nesmí přepsat předchozí chybu DS a neúspěšné
+odhlášení nesmí vypsat zprávu o úspěchu. Dosavadní pravidla pro vypínání
+systému se nemění. Hostitelský test kontroluje všech osm kombinací
+výsledků běžného odhlášení a dva případy vypínání; nejde o kvalifikaci
+nativního vytváření služeb ani provozu zařízení.
+
+Kvalifikace nativního spuštění služeb zůstává oddělená od historické cesty RS:
+
+- Odmítnuté spuštění ponechá původní službu a volné sloty beze změny.
+- Neúspěšná výměna obrazu zachová vlastnictví původního adresního prostoru
+  nebo ověřeně dokončí ukončení; nesmí potvrdit úspěšný start.
+- Služba nesmí začít běžet před dosažením konzistence obrazu, registrace
+  a nezbytných stávajících oprávnění služby.
+- Selhání úklidu zůstává viditelné a nesmí se považovat za důkaz ukončení
+  ani za povolení k novému použití prostředků.
+- Kvalifikace musí pokrýt běžný životní cyklus i jednotlivé fáze selhání,
+  oba AMD64 IPC profily a stávající ABI i386. Kvalifikace úložiště navíc
+  vyžaduje skutečné SATA I/O a samostatný start z instalovaného disku.
+
+Současný nativní VM fork odmítá uzavřený zaváděcí adresní prostor RS.
+Zavaděč obrazu RS dosud používá historickou posloupnost VM
+clear/allocate/copy a PM exec restart, zatímco VFS používá nativní
+transakci s připraveným obrazem. Odmítnutí proto zůstává v platnosti.
+Úspěch hostitelských kontrol životního cyklu není důvodem ke změně této
+politiky ani potvrzením připravenosti instalátoru.
