@@ -420,6 +420,16 @@ static int fs_stat(ino_t ino,struct stat *st)
 	if (got.fn_ino_nr!=ino || (got.fn_mode&S_IFMT)!=(node->vfs.fn_mode&S_IFMT))return fault();
 	node->vfs=got;return OK;
 }
+/* VFS requires STATVFS after READSUPER. Report only local read-only
+ * metadata; fsdriver initializes unavailable capacity counts to zero. */
+static int fs_statvfs(struct statvfs *st)
+{
+	if (!mounted)return EINVAL;
+	if (!device)return EIO;
+	st->f_flag=ST_RDONLY|ST_NOTRUNC;
+	st->f_namemax=NAME_MAX;
+	return OK;
+}
 static ssize_t fs_write(ino_t UNUSED(ino),struct fsdriver_data *UNUSED(data),
     size_t UNUSED(bytes),off_t UNUSED(pos),int UNUSED(call))
 {
@@ -434,7 +444,7 @@ static void fs_other(const message *m,int status)
 static struct fsdriver table={
 	.fdr_mount=fs_mount,.fdr_unmount=fs_unmount,.fdr_lookup=fs_lookup,
 	.fdr_putnode=fs_putnode,.fdr_read=fs_read,.fdr_write=fs_write,
-	.fdr_getdents=fs_getdents,.fdr_stat=fs_stat,.fdr_other=fs_other
+	.fdr_getdents=fs_getdents,.fdr_stat=fs_stat,.fdr_statvfs=fs_statvfs,.fdr_other=fs_other
 };
 static int fs_init(int UNUSED(type),sef_init_info_t *UNUSED(info))
 {

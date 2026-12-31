@@ -1160,3 +1160,16 @@ The actual service host peer verifies continued playback, exact cached
 capture readback without another period and normal mono reconfiguration.
 The sh and Bash normal/UBSan tests and ELF32 UP/SMP and ELF64 IPC56/120
 object checks passed; no QEMU audio device has been qualified by this test.
+
+### VirtIO-FS mount status
+
+The read-only FUSE service needs the same standard STATVFS callback as
+the 9P service: VFS requests it after successful READSUPER, and
+libfsdriver otherwise returns ENOSYS. Report the local read-only and
+no-truncation flags and name limit; unknown capacity counts remain zero.
+No host-statistics RPC, extra access or mutation is introduced. The
+ordinary host peer checks the registered callback before and after a
+mount, during a live session and following an existing transport stop,
+without issuing a request to the host. Normal and UBSan tests pass in
+sh and Bash, and the actual ELF32 UP/SMP and ELF64 IPC56/120 objects
+compile. Actual VirtIO-FS guest mounting remains unqualified.

@@ -924,3 +924,16 @@ služby ověřuje pokračování přehrávání, přesné čtení zbývajícího
 bez další periody a normální přechod na mono. Prošly běhy sh a Bash
 s UBSan i bez něj a překlady ELF32 UP/SMP a ELF64 IPC56/120.
 Skutečný provoz zvukového zařízení v QEMU tím není ověřen.
+
+### Stav připojení VirtIO-FS
+
+Služba FUSE pouze pro čtení potřebuje stejný standardní callback
+STATVFS jako 9P. VFS jej vyžaduje po úspěšném READSUPER a jinak
+libfsdriver vrací ENOSYS. Vrací místní příznaky pouze pro čtení
+a bez zkracování názvů a limit délky názvu; neznámé počty zůstanou
+nulové. Nepřidává další RPC, přístup ani změnu souborů. Běžný hostitelský
+test skutečné služby ověřuje registrovaný callback před a po připojení,
+při připojení a po existujícím zastavení transportu, bez požadavku na
+hostitele. Prošly běhy sh a Bash s UBSan i bez něj a překlady ELF32
+UP/SMP a ELF64 IPC56/120. Skutečné připojení VirtIO-FS v QEMU zatím
+ověřeno není.
