@@ -615,7 +615,11 @@ one aligned descriptor and bounded staging. The character-device
 interface uses grants, blocking/nonblocking I/O, cancellation and select
 notifications. A stopped service rejects further I/O; a TX timeout or
 invalid completion stops/resets it before DMA buffers are released.
-An idle RX request is legitimate and is not timed out. No multiport,
+An idle RX request is legitimate and is not timed out. An empty RX
+completion from an IRQ is deferred until the next periodic poll, even
+if a user reads or TX completes meanwhile. Stop/restart clears this
+deferral; the first RX submission of the new instance is not delayed.
+No multiport,
 size or emergency-write feature is negotiated. It does not replace the
 boot console.
 

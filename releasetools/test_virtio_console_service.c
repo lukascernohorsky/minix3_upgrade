@@ -105,6 +105,12 @@ int main(void)
 	bad_copy=0; assert(console_read(0,0,42,7,3,0,4)==3 && !memcmp(guest_rx,"ole",3));
 	assert(q[RXQ].active);
 	finish(RXQ,0); console_intr(0); assert(!q[RXQ].active);
+	/* Empty RX waits for the alarm, even during normal read and TX activity. */
+	assert(console_read(0,0,42,7,1,CDEV_NONBLOCK,12)==EAGAIN);
+	assert(!q[RXQ].active);
+	assert(console_write(0,0,42,7,1,0,13)==1);
+	finish(TXQ,0); console_intr(0);
+	assert(!q[RXQ].active && !q[TXQ].active);
 	console_alarm(0); assert(q[RXQ].active);
 	memset(guest_tx,0x53,CHUNK);
 	assert(console_write(0,0,42,7,CHUNK,0,5)==CHUNK);
@@ -126,7 +132,9 @@ int main(void)
 	restart(); finish(RXQ,CHUNK+1); console_intr(0); assert(device==NULL && reset);
 	restart(); assert(console_write(0,0,42,7,1,0,11)==1);
 	finish(TXQ,1); console_intr(0); assert(device==NULL && reset);
-	restart(); console_stop(); assert(reset && frees==2 && announces==4);
+	restart(); finish(RXQ,0); console_intr(0); assert(!q[RXQ].active);
+	console_stop(); assert(reset && frees==2);
+	restart(); console_stop(); assert(reset && frees==2 && announces==5);
 	puts("PASS: actual console RX/TX, grant I/O, backpressure, cancel/select, timeout and reset (host fixture)");
 	return 0;
 }

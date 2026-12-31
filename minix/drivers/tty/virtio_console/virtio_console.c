@@ -25,7 +25,7 @@ static struct virtio_console_core core;
 static uint8_t *rx_dma, *tx_dma;
 static phys_bytes rx_phys, tx_phys;
 static uint64_t rx_ticket, tx_ticket;
-static int queues, rx_pending, tx_pending;
+static int queues, rx_pending, tx_pending, rx_deferred;
 static unsigned tx_ticks, select_ops;
 static endpoint_t select_endpt;
 static struct request read_req, write_req;
@@ -67,7 +67,7 @@ console_stop(void)
 		virtio_free_device(device);
 		device = NULL;
 	}
-	queues = rx_pending = tx_pending = 0;
+	queues = rx_pending = tx_pending = rx_deferred = 0;
 	virtio_console_core_stop(&core);
 	if (rx_dma != NULL) {
 		free_contig(rx_dma, CHUNK);
@@ -89,7 +89,7 @@ post_rx(void)
 	size_t n;
 	int r;
 
-	if (rx_pending || !virtio_console_core_rx_room(&core))
+	if (rx_pending || rx_deferred || !virtio_console_core_rx_room(&core))
 		return OK;
 	if (virtio_console_core_rx_prepare(&core, CHUNK, &n, &rx_ticket)
 	    != OK || n == 0)
@@ -174,7 +174,9 @@ service_queues(int poll)
 {
 	void *cookie;
 	size_t len;
-	int empty_rx = 0;
+
+	if (poll)
+		rx_deferred = 0;
 
 	if (virtio_from_queue(device, RXQ, &cookie, &len) == OK) {
 		if (!rx_pending || cookie != &rx_ticket ||
@@ -183,7 +185,9 @@ service_queues(int poll)
 		    len) != OK)
 			return EIO;
 		rx_pending = 0;
-		empty_rx = len == 0;
+		/* A zero-byte completion observed outside the periodic poll
+		 * must not be reposted by another IRQ or a user read. */
+		rx_deferred = !poll && len == 0;
 	}
 	if (virtio_from_queue(device, TXQ, &cookie, &len) == OK) {
 		if (!tx_pending || cookie != &tx_ticket || len != 0 ||
@@ -210,7 +214,7 @@ service_queues(int poll)
 	}
 	/* A zero-byte RX completion is not EOF. Avoid an interrupt storm
 	 * by reposting only at the next alarm in that case. */
-	if ((poll || !empty_rx) && post_rx() != OK)
+	if (post_rx() != OK)
 		return EIO;
 	if (post_tx() != OK)
 		return EIO;

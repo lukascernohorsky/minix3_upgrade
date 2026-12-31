@@ -597,7 +597,9 @@ samostatné RX/TX fronty, zarovnané DMA buffery a grantové znakové
 rozhraní (major 135, minor 0). Podporuje blokující i neblokující I/O,
 zrušení požadavků a oznámení select. Při chybě dokončení či timeoutu TX
 nejprve resetuje zařízení, až poté uvolňuje DMA. Nečinná RX fronta
-není timeout. Nenahrazuje bootovací konzoli.
+není timeout. Prázdné RX dokončení při přerušení odloží další RX až
+do periodické kontroly, i při mezilehlém čtení či dokončení TX.
+Při zastavení a restartu se odklad zruší. Nenahrazuje bootovací konzoli.
 
 Volitelný program `vconsole-tty` zpřístupní existující MINIX PTY
 line discipline (kanonický vstup, echo, termios) přes obousměrný
