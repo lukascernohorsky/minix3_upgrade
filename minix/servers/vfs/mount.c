@@ -569,40 +569,54 @@ int unmount(
 /*===========================================================================*
  *				unmount_all				     *
  *===========================================================================*/
-void unmount_all(int force)
+int unmount_all(int final)
 {
-/* Unmount all filesystems.  File systems are mounted on other file systems,
- * so you have to pull off the loose bits repeatedly to get it all undone.
+/* Remove child mounts before their parents. Retry only busy mounts when
+ * progress was made; preserve the first real filesystem/driver error.
+ * A failed mount remains intact for diagnostics rather than causing panic.
  */
-
-  int i;
+  int i, r, status, busy, progress;
   struct vmnt *vmp;
 
-  /* Now unmount the rest */
   for (i = 0; i < NR_MNTS; i++) {
-	/* Unmount at least one. */
+	busy = progress = 0;
+	status = OK;
 	for (vmp = &vmnt[0]; vmp < &vmnt[NR_MNTS]; vmp++) {
-		if (vmp->m_dev != NO_DEV)
-			unmount(vmp->m_dev, NULL);
+		if (vmp->m_dev == NO_DEV) continue;
+		r = unmount(vmp->m_dev, NULL);
+		if (r == OK)
+			progress = 1;
+		else if (r == EBUSY)
+			busy = 1;
+		else if (status == OK)
+			status = r;
 	}
+	if (status != OK) return status;
+	if (!busy) break;
+	if (!progress) return EBUSY;
   }
 
-  if (!force) return;
-
-  /* Verify nothing is locked anymore */
-  check_vnode_locks();
-  check_vmnt_locks();
-  check_filp_locks();
-  check_bsf_lock();
-
-  /* Verify we succesfully unmounted all file systems */
+  /* No success if there are mounts left, even on the last iteration. */
   for (vmp = &vmnt[0]; vmp < &vmnt[NR_MNTS]; vmp++) {
 	if (vmp->m_dev != NO_DEV) {
-		panic("vmp still mounted: %s %d %llx\n", vmp->m_label,
-			vmp->m_fs_e, (unsigned long long)vmp->m_dev);
+		if (final)
+			printf("VFS: still mounted: %s %d %llx\n",
+			    vmp->m_label, vmp->m_fs_e,
+			    (unsigned long long)vmp->m_dev);
+		return EBUSY;
 	}
   }
+
+  if (final) {
+	check_vnode_locks();
+	check_vmnt_locks();
+	check_filp_locks();
+	check_bsf_lock();
+  }
+
+  return OK;
 }
+
 
 /*===========================================================================*
  *                              name_to_dev                                  *

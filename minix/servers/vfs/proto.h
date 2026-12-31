@@ -145,7 +145,7 @@ int mount_fs(dev_t dev, char *mount_dev, char *mount_path,
 	endpoint_t fs_e, int rdonly, char *mount_type,
 	char *mount_label);
 int unmount(dev_t dev, char label[LABEL_MAX]);
-void unmount_all(int force);
+int unmount_all(int final);
 
 /* open.c */
 int do_close(void);

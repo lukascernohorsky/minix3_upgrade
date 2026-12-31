@@ -49,6 +49,7 @@ int do_setmcontext(void);
 
 /* misc.c */
 int do_reboot(void);
+void pm_reboot_reply(int type, endpoint_t requester, int status);
 int do_sysuname(void);
 int do_getsysinfo(void);
 int do_getprocnr(void);

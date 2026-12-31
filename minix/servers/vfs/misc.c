@@ -534,12 +534,15 @@ pm_reboot(void)
  * process context.
  */
   message m_out;
-  int i, r;
+  int i, r, status;
   struct fproc *rfp, *pmfp;
 
   pmfp = fp;
 
-  do_sync();
+  status = do_sync();
+  /* Preparation is non-destructive: no process or mount is removed. */
+  if (job_call_nr == VFS_PM_REBOOT_PREPARE || status != OK)
+	goto reply;
 
   /* Do exit processing for all leftover processes and servers, but don't
    * actually exit them (if they were really gone, PM will tell us about it).
@@ -568,8 +571,13 @@ pm_reboot(void)
 	if (rfp != fp) unlock_proc(rfp);
   }
 
-  do_sync();
-  unmount_all(0 /* Don't force */);
+  if ((status = do_sync()) != OK)
+	goto reply;
+  /* Busy mounts are expected while file servers still hold references.
+   * A real writeback/unmount failure, however, must stop shutdown. */
+  status = unmount_all(0 /* Don't force */);
+  if (status != OK && status != EBUSY)
+	goto reply;
 
   /* Try to exit all processes again including File Servers */
   for (i = 0; i < NR_PROCS; i++) {
@@ -586,13 +594,17 @@ pm_reboot(void)
 	if (rfp != fp) unlock_proc(rfp);
   }
 
-  do_sync();
-  unmount_all(1 /* Force */);
+  if ((status = do_sync()) == OK)
+	status = unmount_all(1 /* final attempt */);
 
-  /* Reply to PM for synchronization */
+reply:
+  /* Reply to PM with the actual outcome, not just synchronization. */
   memset(&m_out, 0, sizeof(m_out));
 
-  m_out.m_type = VFS_PM_REBOOT_REPLY;
+  m_out.m_type = job_call_nr == VFS_PM_REBOOT_PREPARE ?
+	VFS_PM_REBOOT_PREPARE_REPLY : VFS_PM_REBOOT_REPLY;
+  m_out.VFS_PM_ENDPT = job_m_in.VFS_PM_ENDPT;
+  m_out.VFS_PM_STATUS = status;
 
   if ((r = ipc_send(PM_PROC_NR, &m_out)) != OK)
 	panic("pm_reboot: ipc_send failed: %d", r);

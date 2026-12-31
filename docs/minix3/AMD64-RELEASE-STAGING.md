@@ -309,3 +309,26 @@ numeric ID field is sized for the existing decimal format on both word
 sizes. These changes do not activate any driver or install on a disk.
 The separate installer staging and loader plan check remain mandatory,
 and the login RAM-root profile and release readiness guard are unchanged.
+
+### 31 December: checked PM/VFS shutdown transaction
+
+PM now asks VFS to synchronize the mounted filesystems before stopping
+INIT or killing any user processes. The prepare and commit replies carry
+the requesting endpoint and the real VFS status; concurrent, mismatched
+or interrupted requests cannot trigger the destructive phase. PM checks
+the actual INIT stop result. VFS checks each subsequent sync and retries
+busy parent mounts only while unmounting makes progress. A remaining
+mount or filesystem error is returned to PM, not converted into a panic
+or a successful reboot. RTC power-off is requested only after the final
+successful VFS reply.
+
+A failed prepare returns the error to the original caller. A failed
+commit leaves the partially stopped system for diagnostics rather than
+resetting it. Recovery after destructive shutdown and outstanding raw
+block-device close errors still require qualification. The existing
+native INIT stop and kernel abort admission, as well as ACPI S5, are
+not relaxed by this change; native installed-disk reboot remains
+unqualified. The host regression exercises actual PM/VFS control flow
+with injected IPC and I/O results, not a physical or virtual reboot.
+Both AMD64 IPC profiles and the i386 standard ABI compile the changed
+PM/VFS translation units.

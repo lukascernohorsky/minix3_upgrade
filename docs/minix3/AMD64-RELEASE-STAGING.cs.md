@@ -306,3 +306,27 @@ jen do délky skutečného textu a velikost pole ID odpovídá původnímu
 formátu na obou šířkách. Nejde o aktivaci ovladače ani instalaci na disk.
 Inventář a kontrola loaderu zůstávají samostatné, RAM root i podmínka
 připravenosti release jsou nezměněny.
+
+### 31. prosince: ověřované ukončení PM/VFS
+
+PM před zastavením INIT a ukončením uživatelských procesů požádá VFS
+o synchronizaci připojených souborových systémů. Odpovědi přípravné
+i závěrečné fáze nesou endpoint žadatele a skutečný stav VFS; souběžný,
+nesouhlasící ani přerušený požadavek nemůže spustit destruktivní fázi.
+PM kontroluje skutečný výsledek zastavení INIT. VFS kontroluje každou
+další synchronizaci a opakuje odpojování obsazených nadřazených
+souborových systémů jen při dosaženém pokroku. Neodpojený systém
+nebo chyba souborového systému se vrací PM; nepřevádí se na panic
+či úspěšný restart. RTC vypnutí se vyžádá až po úspěšné závěrečné
+odpovědi VFS.
+
+Neúspěšná příprava vrátí chybu volajícímu. Při chybě v závěrečné fázi
+zůstane částečně zastavený systém pro diagnostiku a neresetuje se.
+Obnova po destruktivní fázi a nezpracované chyby uzavření surových
+blokových zařízení ještě vyžadují kvalifikaci. Kontroly nativního
+zastavení INIT a kernelového abortu ani ACPI S5 se touto změnou
+neuvolňují; restart ze skutečně instalovaného disku není ověřen.
+Hostitelský regresní test prověřuje skutečný řídicí tok PM/VFS
+s vkládanými výsledky IPC a I/O, nikoli fyzický či virtuální restart.
+Změněné překladové jednotky PM/VFS se překládají v obou AMD64 IPC
+profilech i standardním ABI i386.

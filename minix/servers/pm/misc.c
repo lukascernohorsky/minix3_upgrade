@@ -245,42 +245,128 @@ int do_getepinfo(void)
 /*===========================================================================*
  *				do_reboot				     *
  *===========================================================================*/
-int
-do_reboot(void)
+/* Only one reboot may be outstanding. Keep the full endpoint, not just
+ * a process slot, across the asynchronous VFS preparation. */
+static enum { REBOOT_IDLE, REBOOT_PREPARING, REBOOT_COMMITTING,
+    REBOOT_TERMINAL } reboot_state;
+static endpoint_t reboot_requester;
+static int abort_flag;
+
+static void
+reboot_vfs_request(int type)
 {
   message m;
 
-  /* Check permission to abort the system. */
+  memset(&m, 0, sizeof(m));
+  m.m_type = type;
+  m.VFS_PM_ENDPT = reboot_requester;
+  tell_vfs(type == VFS_PM_REBOOT_PREPARE ? mp :
+      &mproc[VFS_PROC_NR], &m);
+}
+
+int
+do_reboot(void)
+{
   if (mp->mp_effuid != SUPER_USER) return(EPERM);
 
-  /* See how the system should be aborted. */
-  abort_flag = m_in.m_lc_pm_reboot.how;
+  if (reboot_state != REBOOT_IDLE || mp == &mproc[VFS_PROC_NR] ||
+      (mp->mp_flags & (VFS_CALL | EVENT_CALL)) ||
+      (mproc[VFS_PROC_NR].mp_flags & (VFS_CALL | EVENT_CALL)))
+	return EBUSY;
 
-  /* notify readclock (some arm systems power off via RTC alarms) */
-  /* RB_POWERDOWN includes RB_HALT, which by itself must not arm RTC. */
+  abort_flag = m_in.m_lc_pm_reboot.how;
+  reboot_requester = mp->mp_endpoint;
+  reboot_state = REBOOT_PREPARING;
+  reboot_vfs_request(VFS_PM_REBOOT_PREPARE);
+
+  return SUSPEND;
+}
+
+void
+pm_reboot_reply(int type, endpoint_t requester, int status)
+{
+  struct mproc *saved_mp;
+  int proc_n, r;
+
+  if (requester != reboot_requester ||
+      !((type == VFS_PM_REBOOT_PREPARE_REPLY &&
+	 reboot_state == REBOOT_PREPARING) ||
+	(type == VFS_PM_REBOOT_REPLY &&
+	 reboot_state == REBOOT_COMMITTING))) {
+	printf("PM: ignoring unsolicited reboot reply %d\n", type);
+	return;
+  }
+
+  if (reboot_state == REBOOT_PREPARING) {
+	/* The requester may have exited during the preflight. Never
+	 * commit on behalf of a recycled slot or a dying process. */
+	if (pm_isokendpt(requester, &proc_n) != OK ||
+	    !(mproc[proc_n].mp_flags & VFS_CALL)) {
+		reboot_state = REBOOT_IDLE;
+		return;
+	}
+
+	mproc[proc_n].mp_flags &= ~VFS_CALL;
+	if (mproc[proc_n].mp_flags & EXITING) {
+		reboot_state = REBOOT_IDLE;
+		return;
+	}
+
+	/* Signals deferred during preflight must not cause a shutdown
+	 * on behalf of an interrupted caller. */
+	if (status == OK && (mproc[proc_n].mp_flags &
+	    (PROC_STOPPED | TRACE_STOPPED | TRACE_EXIT)))
+		status = EINTR;
+
+	/* Stop INIT before terminating users. If the kernel cannot
+	 * stop it (including an unqualified native boot), leave the
+	 * running system alone and return the actual error. */
+	if (status == OK)
+		status = sys_stop(INIT_PROC_NR);
+	if (status != OK) {
+		reboot_state = REBOOT_IDLE;
+		reply(proc_n, status);
+		restart_sigs(&mproc[proc_n]);
+		return;
+	}
+
+	reboot_state = REBOOT_COMMITTING;
+
+	/* Preserve the original caller's identity for permission checks.
+	 * VFS is the sender of this reply, not the reboot requester. */
+	saved_mp = mp;
+	mp = &mproc[proc_n];
+	check_sig(-1, SIGKILL, FALSE);
+	mp = saved_mp;
+	reboot_vfs_request(VFS_PM_REBOOT);
+	return;
+  }
+
+  if (!(mproc[VFS_PROC_NR].mp_flags & VFS_CALL))
+	return;
+  mproc[VFS_PROC_NR].mp_flags &= ~VFS_CALL;
+
+  /* At this stage users may already have been killed. Do NOT report
+   * success, reset, or arm RTC power-off on failed final writeback.
+   * Keep PM and the remaining servers alive for diagnostics. */
+  reboot_state = REBOOT_TERMINAL;
+  if (status != OK) {
+	printf("PM: shutdown incomplete, VFS returned %d; not resetting\n",
+	    status);
+	return;
+  }
+
   if ((abort_flag & RB_POWERDOWN) == RB_POWERDOWN) {
 	endpoint_t readclock_ep;
 	if (ds_retrieve_label_endpt("readclock.drv", &readclock_ep) == OK) {
-		message m; /* no params to set, nothing we can do if it fails */
+		message m;
+		memset(&m, 0, sizeof(m));
 		_taskcall(readclock_ep, RTCDEV_PWR_OFF, &m);
 	}
   }
 
-  /* Order matters here. When VFS is told to reboot, it exits all its
-   * processes, and then would be confused if they're exited again by
-   * SIGKILL. So first kill, then reboot.
-   */
-
-  check_sig(-1, SIGKILL, FALSE /* ksig*/); /* kill all users except init */
-  sys_stop(INIT_PROC_NR);		   /* stop init, but keep it around */
-
-  /* Tell VFS to reboot */
-  memset(&m, 0, sizeof(m));
-  m.m_type = VFS_PM_REBOOT;
-
-  tell_vfs(&mproc[VFS_PROC_NR], &m);
-
-  return(SUSPEND);			/* don't reply to caller */
+  if ((r = sys_abort(abort_flag)) != OK)
+	printf("PM: kernel rejected shutdown: %d\n", r);
 }
 
 /*===========================================================================*

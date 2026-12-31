@@ -777,7 +777,7 @@ static void service_pm(void)
 {
 /* Process a request from PM. This function is called from the main thread, and
  * may therefore not block. Any requests that may require blocking the calling
- * thread must be executed in a separate thread. Aside from VFS_PM_REBOOT, all
+ * thread must be executed in a separate thread. Aside from the reboot phases, all
  * requests from PM involve another, target process: for example, PM tells VFS
  * that a process is performing a setuid() call. For some requests however,
  * that other process may not be idle, and in that case VFS must serialize the
@@ -902,13 +902,13 @@ static void service_pm(void)
 	}
 	break;
 
+  case VFS_PM_REBOOT_PREPARE:
   case VFS_PM_REBOOT:
 	/* Reboot requests are not considered postponed PM work and are instead
 	 * handled from a separate worker thread that is associated with PM's
 	 * process. PM makes no regular VFS calls, and thus, from VFS's
 	 * perspective, PM is always idle. Therefore, we can safely do this.
-	 * We do assume that PM sends us only one VFS_PM_REBOOT message at
-	 * once, or ever for that matter. :)
+	 * PM serializes the prepare and commit phases and waits for each reply.
 	 */
 	worker_start(fproc_addr(PM_PROC_NR), pm_reboot, &m_in,
 		FALSE /*use_spare*/);
