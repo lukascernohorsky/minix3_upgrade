@@ -169,6 +169,7 @@ static struct port_state {
 	u32_t sector_size;	/* medium sector size in bytes */
 
 	int open_count;		/* number of times this port is opened */
+	int final_flush_pending; /* failed final-close flush needs retry */
 
 	int device;		/* associated device number, or NO_DEVICE */
 	struct device part[DEV_PER_DRIVE];	/* partition bases and sizes */
@@ -1037,7 +1038,7 @@ static int port_get_padbuf(struct port_state *ps, size_t size)
  *				sum_iovec				     *
  *===========================================================================*/
 static int sum_iovec(struct port_state *ps, endpoint_t endpt,
-	iovec_s_t *iovec, int nr_req, vir_bytes *total)
+	iovec_t *iovec, int nr_req, vir_bytes *total)
 {
 	/* Retrieve the total size of the given I/O vector. Check for alignment
 	 * requirements along the way. Return OK (and the total request size)
@@ -1073,7 +1074,7 @@ static int sum_iovec(struct port_state *ps, endpoint_t endpt,
  *				setup_prdt				     *
  *===========================================================================*/
 static int setup_prdt(struct port_state *ps, endpoint_t endpt,
-	iovec_s_t *iovec, int nr_req, vir_bytes size, vir_bytes lead,
+	iovec_t *iovec, int nr_req, vir_bytes size, vir_bytes lead,
 	int write, prd_t *prdt)
 {
 	/* Convert (the first part of) an I/O vector to a Physical Region
@@ -1108,10 +1109,17 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
 	for (i = 0; i < nr_req && size > 0; i++) {
 		bytes = MIN(iovec[i].iov_size, size);
 
+		/* The blockdriver callback supplies iovec_t for both paths:
+		 * SELF holds a native virtual address, not a 32-bit grant.
+		 * A remote grant must fit its signed wire type exactly. */
+		vvec[i].vv_addr = 0;
 		if (endpt == SELF)
-			vvec[i].vv_addr = (vir_bytes) iovec[i].iov_grant;
-		else
-			vvec[i].vv_grant = iovec[i].iov_grant;
+			vvec[i].vv_addr = iovec[i].iov_addr;
+		else {
+			if (iovec[i].iov_addr > INT32_MAX)
+				return EINVAL;
+			vvec[i].vv_grant = (cp_grant_id_t)iovec[i].iov_addr;
+		}
 
 		vvec[i].vv_size = bytes;
 
@@ -1165,7 +1173,7 @@ static int setup_prdt(struct port_state *ps, endpoint_t endpt,
  *				port_transfer				     *
  *===========================================================================*/
 static ssize_t port_transfer(struct port_state *ps, u64_t pos, u64_t eof,
-	endpoint_t endpt, iovec_s_t *iovec, int nr_req, int write, int flags)
+	endpoint_t endpt, iovec_t *iovec, int nr_req, int write, int flags)
 {
 	/* Perform an I/O transfer on a port.
 	 */
@@ -2096,6 +2104,7 @@ static void port_prepare(struct port_state *ps)
 	ps->flags = FLAG_BUSY;
 	ps->sector_size = 0;
 	ps->open_count = 0;
+	ps->final_flush_pending = 0;
 	ps->pend_mask = 0;
 	for (i = 0; i < NR_CMDS; i++)
 		init_timer(&ps->cmd_info[i].timer);
@@ -2732,7 +2741,11 @@ static int ahci_open(devminor_t minor, int access)
 	struct device *dv;
 	int r;
 
+	if (ahci_exiting || ahci_shutdown_started)
+		return ENXIO;
 	ps = ahci_get_port(minor);
+	if (ps->final_flush_pending)
+		return EIO;
 
 	/* Only one open request can be processed at a time, due to the fact
 	 * that it is an exclusive operation. The thread that handles this call
@@ -2816,11 +2829,12 @@ static int ahci_close(devminor_t minor)
 	/* Close a device.
 	 */
 	struct port_state *ps;
-	int port, r = OK;
+	int port, r;
 
 	ps = ahci_get_port(minor);
 
-	/* Decrease the open count. */
+	/* Do not consume the final open while a fallible flush is pending.
+	 * libbdev removes its open registration only after an OK reply. */
 	if (ps->open_count <= 0) {
 		dprintf(V_ERR, ("%s: closing already-closed port\n",
 			ahci_portname(ps)));
@@ -2828,41 +2842,47 @@ static int ahci_close(devminor_t minor)
 		return EINVAL;
 	}
 
-	ps->open_count--;
-
-	if (ps->open_count > 0)
+	if (ps->open_count > 1) {
+		ps->open_count--;
 		return OK;
-
-	/* The device is now fully closed. That also means that the threads for
-	 * this device are not needed anymore, so we reduce the count to one.
-	 */
-	blockdriver_mt_set_workers(ps->device, 1);
+	}
 
 	if (ps->state == STATE_GOOD_DEV && !(ps->flags & FLAG_BARRIER) &&
 	    (ps->flags & FLAG_HAS_FLUSH)) {
 		dprintf(V_INFO, ("%s: flushing write cache\n",
 			ahci_portname(ps)));
 
-		r = gen_flush_wcache(ps);
+		ps->final_flush_pending = 1;
+		if ((r = gen_flush_wcache(ps)) != OK)
+			return r;
+		ps->final_flush_pending = 0;
+	} else if (ps->final_flush_pending) {
+		/* A removed/failed device is not confirmation of a previously
+		 * failed flush, and a new medium must not satisfy the retry. */
+		return EIO;
 	}
 
-	/* If the entire driver has been told to terminate, check whether all
-	 * devices are now closed. If so, tell libblockdriver to quit after
-	 * replying to the close request.
-	 */
+	/* On termination, verify controller quiescence before acknowledging
+	 * the last close. A failed stop retains DMA ownership and the open
+	 * reference, so a retry can finish shutdown without a false success. */
 	if (ahci_exiting) {
 		for (port = 0; port < hba_state.nr_ports; port++)
-			if (port_state[port].open_count > 0)
+			if (&port_state[port] != ps && port_state[port].open_count > 0)
 				break;
 
 		if (port == hba_state.nr_ports) {
 			if (ahci_stop() != OK)
 				return EIO;
+			ps->open_count--;
+			blockdriver_mt_set_workers(ps->device, 1);
 			blockdriver_mt_terminate();
+			return OK;
 		}
 	}
 
-	return r;
+	ps->open_count--;
+	blockdriver_mt_set_workers(ps->device, 1);
+	return OK;
 }
 
 /*===========================================================================*
@@ -2904,7 +2924,7 @@ static ssize_t ahci_transfer(devminor_t minor, int do_write, u64_t position,
 	pos = dv->dv_base + position;
 	eof = dv->dv_base + dv->dv_size;
 
-	return port_transfer(ps, pos, eof, endpt, (iovec_s_t *) iovec, count,
+	return port_transfer(ps, pos, eof, endpt, iovec, count,
 		do_write, flags);
 }
 

@@ -28,7 +28,7 @@ static unsigned int instance;
 
 static int vnd_open(devminor_t, int);
 static int vnd_close(devminor_t);
-static int vnd_transfer(devminor_t, int, u64_t, endpoint_t, iovec_t *,
+static ssize_t vnd_transfer(devminor_t, int, u64_t, endpoint_t, iovec_t *,
 	unsigned int, int);
 static int vnd_ioctl(devminor_t, unsigned long, endpoint_t, cp_grant_id_t,
 	endpoint_t);
@@ -123,11 +123,25 @@ vnd_close(devminor_t UNUSED(minor))
 }
 
 /*
+ * The backing filesystem is responsible for making the data durable.
+ * An unsuccessful fsync must not become a completed block flush.
+ */
+static int
+vnd_flush(void)
+{
+	if (state.fd == -1)
+		return ENXIO;
+	if (fsync(state.fd) < 0)
+		return -errno;
+	return OK;
+}
+
+/*
  * Copy a number of bytes from or to the caller, to or from the intermediate
  * buffer.  If the given endpoint is SELF, a local memory copy must be made.
  */
 static int
-vnd_copy(iovec_s_t *iov, size_t iov_off, size_t bytes, endpoint_t endpt,
+vnd_copy(iovec_t *iov, size_t iov_off, size_t bytes, endpoint_t endpt,
 	int do_write)
 {
 	struct vscp_vec vvec[SCPVEC_NR], *vvp;
@@ -144,7 +158,7 @@ vnd_copy(iovec_s_t *iov, size_t iov_off, size_t bytes, endpoint_t endpt,
 		chunk = MIN(bytes - off, iov->iov_size - iov_off);
 
 		if (endpt == SELF) {
-			ptr = (char *) iov->iov_grant + iov_off;
+			ptr = (char *) iov->iov_addr + iov_off;
 
 			if (do_write)
 				memcpy(&state.buf[off], ptr, chunk);
@@ -156,7 +170,7 @@ vnd_copy(iovec_s_t *iov, size_t iov_off, size_t bytes, endpoint_t endpt,
 			vvp->v_from = do_write ? endpt : SELF;
 			vvp->v_to = do_write ? SELF : endpt;
 			vvp->v_bytes = chunk;
-			vvp->v_gid = iov->iov_grant;
+			vvp->v_gid = (cp_grant_id_t)iov->iov_addr;
 			vvp->v_offset = iov_off;
 			vvp->v_addr = (vir_bytes) &state.buf[off];
 
@@ -181,8 +195,8 @@ vnd_copy(iovec_s_t *iov, size_t iov_off, size_t bytes, endpoint_t endpt,
  * Advance the given I/O vector, and the offset into its first element, by the
  * given number of bytes.
  */
-static iovec_s_t *
-vnd_advance(iovec_s_t *iov, size_t *iov_offp, size_t bytes)
+static iovec_t *
+vnd_advance(iovec_t *iov, size_t *iov_offp, size_t bytes)
 {
 	size_t iov_off;
 
@@ -208,22 +222,22 @@ vnd_advance(iovec_s_t *iov, size_t *iov_offp, size_t bytes)
 /*
  * Perform data transfer on the selected device.
  */
-static int
+static ssize_t
 vnd_transfer(devminor_t minor, int do_write, u64_t position,
 	endpoint_t endpt, iovec_t *iovt, unsigned int nr_req, int flags)
 {
 	struct device *dv;
-	iovec_s_t *iov;
+	iovec_t *iov;
 	size_t off, chunk, bytes, iov_off;
 	ssize_t r;
 	unsigned int i;
 
-	iov = (iovec_s_t *) iovt;
+	iov = iovt;
 
 	if (state.fd == -1 || (dv = vnd_part(minor)) == NULL)
 		return ENXIO;
 
-	/* Prevent write operations on devices opened as write-only. */
+	/* Prevent write operations on devices opened as read-only. */
 	if (do_write && state.rdonly)
 		return EACCES;
 
@@ -234,11 +248,12 @@ vnd_transfer(devminor_t minor, int do_write, u64_t position,
 	bytes = 0;
 
 	for (i = 0; i < nr_req; i++) {
-		if (iov[i].iov_size == 0 || iov[i].iov_size > LONG_MAX)
+		/* The block reply status is int-wide, even on AMD64. Reject
+		 * nonrepresentable remote grants before any backing-file I/O. */
+		if (iov[i].iov_size == 0 || iov[i].iov_size > INT_MAX - bytes ||
+		    (endpt != SELF && iov[i].iov_addr > INT32_MAX))
 			return EINVAL;
 		bytes += iov[i].iov_size;
-		if (bytes > LONG_MAX)
-			return EINVAL;
 	}
 
 	if (bytes > dv->dv_size - position)
@@ -252,7 +267,7 @@ vnd_transfer(devminor_t minor, int do_write, u64_t position,
 	for (off = 0; off < bytes; off += chunk) {
 		chunk = MIN(bytes - off, VND_BUF_SIZE);
 
-		assert((unsigned int) (iov - (iovec_s_t *) iovt) < nr_req);
+		assert((unsigned int) (iov - iovt) < nr_req);
 
 		/* For reads, read in the data for the chunk; possibly less. */
 		if (!do_write) {
@@ -270,7 +285,7 @@ vnd_transfer(devminor_t minor, int do_write, u64_t position,
 
 		/* Copy the data for this chunk from or to the caller. */
 		if ((r = vnd_copy(iov, iov_off, chunk, endpt, do_write)) < 0) {
-			printf("VND%u: data copy failed (%d)\n", instance, r);
+			printf("VND%u: data copy failed (%zd)\n", instance, r);
 			return r;
 		}
 
@@ -282,7 +297,7 @@ vnd_transfer(devminor_t minor, int do_write, u64_t position,
 			if (r <= 0) {
 				if (r < 0)
 					r = -errno;
-				printf("VND%u: pwrite failed (%d)\n", instance,
+				printf("VND%u: pwrite failed (%zd)\n", instance,
 				    r);
 				return (r < 0) ? r : EIO;
 			}
@@ -294,9 +309,12 @@ vnd_transfer(devminor_t minor, int do_write, u64_t position,
 		position += chunk;
 	}
 
-	/* If force-write is requested, flush the underlying file to disk. */
-	if (do_write && (flags & BDEV_FORCEWRITE))
-		fsync(state.fd);
+	/* Force-write is complete only if the underlying file is synced. */
+	if (do_write && (flags & BDEV_FORCEWRITE)) {
+		int status = vnd_flush();
+		if (status != OK)
+			return status;
+	}
 
 	/* Return the number of bytes transferred. */
 	return off;
@@ -388,6 +406,7 @@ vnd_ioctl(devminor_t UNUSED(minor), unsigned long request, endpoint_t endpt,
 			return r;
 
 		state.fd = r;
+		r = OK;
 
 		/* The target file must be regular. */
 		if (fstat(state.fd, &st) == -1) {
@@ -488,12 +507,7 @@ vnd_ioctl(devminor_t UNUSED(minor), unsigned long request, endpoint_t endpt,
 		    (vir_bytes) &state.openct, sizeof(state.openct));
 
 	case DIOCFLUSH:
-		if (state.fd == -1)
-			return ENXIO;
-
-		fsync(state.fd);
-
-		return OK;
+		return vnd_flush();
 	}
 
 	return ENOTTY;

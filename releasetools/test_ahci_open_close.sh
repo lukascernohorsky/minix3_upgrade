@@ -39,14 +39,14 @@ typedef int devminor_t;
 struct device { uint64_t dv_base, dv_size; };
 struct port_state {
     unsigned flags, state, sector_size, queue_depth;
-    int device, open_count;
+    int device, open_count, final_flush_pending;
     uint64_t lba_count;
     struct { int tid; } cmd_info[1];
     struct device part[5], subpart[16];
 };
 static struct port_state port_state[2];
 static struct { int nr_ports; } hba_state = {2};
-static int ahci_exiting, ahci_dtab;
+static int ahci_exiting, ahci_shutdown_started, ahci_dtab;
 static int worker_count, flushes, flush_result, stops, stop_result, terminated;
 static int partitions, partition_present, medium_result;
 static struct port_state *ahci_get_port(devminor_t m) { (void)m; return &port_state[0]; }
@@ -74,7 +74,7 @@ static void reset(void) {
     port_state[0].sector_size=512; port_state[0].lba_count=1000;
     port_state[0].queue_depth=4; port_state[0].flags=FLAG_HAS_FLUSH;
     worker_count=flushes=flush_result=stops=stop_result=terminated=partitions=0;
-    ahci_exiting=medium_result=partition_present=0;
+    ahci_exiting=ahci_shutdown_started=medium_result=partition_present=0;
 }
 int main(void) {
     struct port_state *p=port_state;
@@ -91,11 +91,26 @@ int main(void) {
     reset(); p->flags=FLAG_ATAPI; assert(ahci_open(0,0)==OK);
     assert(ahci_close(0)==OK && flushes==0);
     reset(); assert(ahci_open(0,0)==OK); flush_result=EIO;
-    assert(ahci_close(0)==EIO && p->open_count==0 && worker_count==1);
+    assert(ahci_close(0)==EIO && p->open_count==1 && worker_count==4);
+    assert(p->final_flush_pending && ahci_open(0,0)==EIO);
+    p->flags |= FLAG_BARRIER;
+    assert(ahci_close(0)==EIO && p->open_count==1 && flushes==1);
+    p->flags &= ~FLAG_BARRIER;
+    flush_result=OK;
+    assert(ahci_close(0)==OK && p->open_count==0 && worker_count==1 && flushes==2);
+    assert(!p->final_flush_pending);
     reset(); assert(ahci_open(0,0)==OK); ahci_exiting=1; flush_result=EIO;
-    assert(ahci_close(0)==EIO && stops==1 && terminated==1);
+    assert(ahci_close(0)==EIO && p->open_count==1 && !stops && !terminated);
+    flush_result=OK;
+    assert(ahci_close(0)==OK && p->open_count==0 && stops==1 && terminated==1);
     reset(); assert(ahci_open(0,0)==OK); ahci_exiting=1; stop_result=EIO;
-    assert(ahci_close(0)==EIO && stops==1 && terminated==0);
+    assert(ahci_close(0)==EIO && p->open_count==1 && worker_count==4 && stops==1 && terminated==0);
+    stop_result=OK;
+    assert(ahci_close(0)==OK && p->open_count==0 && stops==2 && terminated==1);
+    reset(); assert(ahci_open(0,0)==OK); ahci_exiting=1;
+    assert(ahci_open(0,0)==ENXIO);
+    port_state[1].open_count=1;
+    assert(ahci_close(0)==OK && p->open_count==0 && !stops && !terminated);
     puts("AHCI partition opening, final flush and ordinary shutdown checks passed");
     return 0;
 }

@@ -993,3 +993,32 @@ exercises the real MFS, shared cache and VFS paths; it is not SATA
 installation or a disk-reboot test. Dynamic privileged service startup,
 native VM replica ownership transfer, full toolchain/userland builds and
 the release gate remain separate prerequisites.
+
+CI 69 (5e49ce8965da1667b9e0b1fae012bb91647df39a) passed both jobs.
+The ordinary VM link and superblock preservation checks passed, both
+physical UEFI development media reached the RAM-root login prompt, and
+the independent NBMake BIOS kernel authenticated bootqa and verified
+native AMD64 and RAM file readback/cleanup. It still reports
+`RS: srv_fork() failed (error -86)` (ENOTSUP); there is no installed
+SATA root or native release qualification.
+
+### AHCI native partition buffers and final close
+
+The blockdriver interface passes an iovec_t even for local partition
+reads. The old AHCI cast to iovec_s_t truncated a SELF virtual address
+to its 32-bit grant field. AHCI now preserves the full virtual address
+and refuses remote values that do not fit a nonnegative grant ID before
+mapping, retaining the existing physical-span and DMA aperture checks.
+Final close retains the open and workers on failed flush, refuses new
+opens until the outstanding flush is resolved, and requires confirmed
+quiescence before acknowledging the last close during termination.
+A lost medium cannot stand in for a failed flush. VND also uses the
+actual callback and vector widths, rejects unrepresentable grants and
+reply lengths before backing I/O, and propagates real fsync failures
+for flush and force-write; configuration accepts any successfully
+copied file descriptor. Production AHCI/PCI objects compile in both
+UP/SMP configurations for ELF32/IPC56 and ELF64/IPC56, IPC120. VND
+compiles under all three combinations. Host fixtures test the actual
+callbacks, including a high SELF address and failed shutdown retry,
+without enabling a physical device. These are storage prerequisites,
+not a SATA runtime pass.

@@ -81,6 +81,7 @@ sh releasetools/test_rs_service_lifecycle.sh
 sh releasetools/test_vfs_sync_status.sh
 sh releasetools/test_lmfs_writeback_status.sh
 sh releasetools/test_mfs_durable_sync.sh
+sh releasetools/test_vnd_flush_status.sh
 sh releasetools/test_rs_request_bounds.sh
 sh releasetools/test_rs_staged_input.sh
 sh releasetools/test_rs_edit_transaction.sh

@@ -956,3 +956,31 @@ Regrese s injektovanými chybami spouštějí skutečné rutiny MFS, cache a VFS
 nejde o instalaci či restart ze SATA. Dynamický start privilegovaných
 služeb, přenos vlastnictví mezi instancemi VM, úplný build toolchainu a
 userlandu a ochrana release jsou samostatné předpoklady.
+
+CI 69 (5e49ce8965da1667b9e0b1fae012bb91647df39a) prošlo v obou
+úlohách. Běžný link VM a zachování zaváděcí oblasti superbloku prošly,
+obě skutečná vývojová UEFI média dosáhla výzvy k přihlášení z RAM a
+nezávislé BIOS jádro NBMake ověřilo přihlášení bootqa, nativní AMD64
+a čtení i úklid souborů v RAM. Nadále hlásí
+`RS: srv_fork() failed (error -86)` (ENOTSUP); kořen na instalovaném
+SATA ani nativní release nejsou kvalifikovány.
+
+### Nativní buffery oddílů AHCI a poslední zavření
+
+Rozhraní blockdriver předává iovec_t také při lokálním čtení oddílů.
+Dřívější přetypování AHCI na iovec_s_t ořezávalo virtuální adresu
+SELF na 32bitové pole grantu. Oprava zachovává plnou virtuální adresu
+a odmítá vzdálené hodnoty mimo nezáporný rozsah ID grantu ještě před
+mapováním. Kontroly fyzických úseků a rozsahu DMA se nemění.
+Poslední zavření při chybě flush zachová otevřenou referenci a workery,
+odmítá nové otevření do úspěšného dokončení flush a při ukončování
+vyžaduje potvrzené zastavení řadiče. Ztracené médium nenahrazuje
+neúspěšný flush. VND také používá skutečné šířky callbacku a vektoru,
+odmítá nereprezentovatelné granty a délky odpovědi před I/O, předává
+chyby fsync při flush i force-write a akceptuje každý úspěšně
+zkopírovaný deskriptor. Produkční objekty AHCI/PCI se přeložily v
+konfiguracích UP/SMP pro ELF32/IPC56 a ELF64/IPC56, IPC120; VND ve
+všech třech kombinacích. Hostitelské regrese kontrolují skutečné
+callbacky včetně vysoké adresy SELF a opakování neúspěšného ukončení
+bez aktivace fyzického zařízení. Jde o předpoklady SATA, nikoli
+úspěšný běh SATA.

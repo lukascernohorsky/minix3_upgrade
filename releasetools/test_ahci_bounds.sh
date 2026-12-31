@@ -27,13 +27,16 @@ cat > "$tmp/test.c" <<'EOT'
 #define dprintf(...) ((void)0)
 typedef int endpoint_t;
 typedef uintptr_t vir_bytes;
-typedef struct { uintptr_t iov_grant; size_t iov_size; } iovec_s_t;
-struct vumap_vir { union { uintptr_t vv_addr, vv_grant; }; size_t vv_size; };
+typedef int32_t cp_grant_id_t;
+typedef struct { uintptr_t iov_addr; size_t iov_size; } iovec_t;
+struct vumap_vir { union { uintptr_t vv_addr; cp_grant_id_t vv_grant; }; size_t vv_size; };
 typedef struct { uintptr_t vp_addr; size_t vp_size; } prd_t;
 struct port_state { unsigned sector_size; uintptr_t pad_phys; };
 static size_t alloc_size;
 static int partial, alloc_fail, odd_address, wrong_length, split, mapping_error;
-static int mapping_capacity, mapping_direction;
+static int mapping_capacity, mapping_direction, mapping_calls;
+static uintptr_t mapped_address;
+static cp_grant_id_t mapped_grant;
 static int port_get_padbuf(struct port_state *ps, size_t size)
 {
 	alloc_size=size;
@@ -45,7 +48,10 @@ static int sys_vumap(endpoint_t ep, struct vumap_vir *v, int n,
     int off, int access, prd_t *p, int *count)
 {
 	int used = 0;
-	(void)ep; (void)off;
+	(void)off;
+	mapping_calls++;
+	if (ep == SELF) mapped_address = v[0].vv_addr;
+	else mapped_grant = v[0].vv_grant;
 	mapping_capacity = *count;
 	mapping_direction = access;
 	assert(n > 0 && *count > 0);
@@ -69,7 +75,7 @@ static int sys_vumap(endpoint_t ep, struct vumap_vir *v, int n,
 int main(void)
 {
 	struct port_state ps={512,0};
-	iovec_s_t v[2]={{0,2},{0,2}};
+	iovec_t v[2]={{0,2},{0,2}};
 	prd_t prdt[NR_PRDS];
 	uint8_t upper[4]={0xff,0xff,0xff,0xff};
 	assert(ahci_be32(upper)==UINT32_MAX);
@@ -131,7 +137,22 @@ int main(void)
 	assert(setup_prdt(&ps,SELF,v,1,512,0,0,prdt)==EINVAL);
 	partial=0; split=0; mapping_error=1;
 	assert(setup_prdt(&ps,SELF,v,1,512,0,0,prdt)==ENOMEM);
-	puts("AHCI capacity, NCQ mask, padding and exact mapped-span fixtures passed");
+	mapping_error=0;
+	/* A SELF partition-buffer address is not a grant. Preserve all
+	 * 64 address bits while retaining the existing physical DMA bounds. */
+	v[0].iov_addr=(uintptr_t)UINT64_C(0x123456789000);
+	assert(setup_prdt(&ps,SELF,v,1,512,0,0,prdt)==1);
+	assert(mapped_address==v[0].iov_addr);
+	v[0].iov_addr=(uintptr_t)INT32_MAX;
+	assert(setup_prdt(&ps,42,v,1,512,0,0,prdt)==1 && mapped_grant==INT32_MAX);
+	int before=mapping_calls;
+	v[0].iov_addr=(uintptr_t)INT32_MAX+1;
+	assert(setup_prdt(&ps,42,v,1,512,0,0,prdt)==EINVAL && mapping_calls==before);
+	if (sizeof(uintptr_t)>4) {
+		v[0].iov_addr=(uintptr_t)UINT64_C(0x100000001);
+		assert(setup_prdt(&ps,42,v,1,512,0,0,prdt)==EINVAL && mapping_calls==before);
+	}
+	puts("AHCI capacity, NCQ mask, padding, native address width and exact mapped-span fixtures passed");
 	return 0;
 }
 EOT
