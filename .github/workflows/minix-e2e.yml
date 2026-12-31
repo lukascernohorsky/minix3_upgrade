@@ -170,6 +170,7 @@ jobs:
           sh releasetools/test_virtio_console_core.sh
           sh releasetools/test_virtio_console_service.sh
           VIRTIO_CONSOLE_UBSAN=1 sh releasetools/test_virtio_console_service.sh
+          python3 -B releasetools/test_qa_virtio_console.py
           sh releasetools/test_fsdriver_mount_status.sh
           sh releasetools/test_virtio_9p_core.sh
           sh releasetools/test_virtio_9p_service.sh
@@ -510,6 +511,10 @@ jobs:
             grep -q "Class:.*ELF32" "$RUNNER_TEMP/minix-results/02-$prog-elf.log"
             grep -q "Machine:.*Intel 80386" "$RUNNER_TEMP/minix-results/02-$prog-elf.log"
           done
+          test -x "$dest/usr/bin/vconsole-tty"
+          readelf -h "$dest/usr/bin/vconsole-tty" > "$RUNNER_TEMP/minix-results/02-vconsole-tty-elf.log"
+          grep -q "Class:.*ELF32" "$RUNNER_TEMP/minix-results/02-vconsole-tty-elf.log"
+          grep -q "Machine:.*Intel 80386" "$RUNNER_TEMP/minix-results/02-vconsole-tty-elf.log"
       - name: Verify i386 interrupt masking in the linked kernel
         if: steps.image-cache-check.outputs.reused != 'true'
         shell: bash

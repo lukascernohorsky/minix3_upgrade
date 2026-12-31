@@ -20,6 +20,7 @@ from test_minix_accounts import AccountConversation, account_checks
 from minix_qemu_poweroff import verify_poweroff
 from minix_gpt_image import inspect_gpt_image
 from minix_rs_crash_probe import rs_crash_probe
+from qa_virtio_console import guest_plan as console_plan, read_reply as console_reply, RECEIPT as CONSOLE_RECEIPT
 
 # MINIX console canonical input has a 256-entry queue, including the
 # terminating newline.  Keep commands comfortably below MAX_CANON.
@@ -101,6 +102,8 @@ parser.add_argument("--virtio-scsi", action="store_true",
                     help="perform real I/O on an isolated scratch VirtIO-SCSI disk")
 parser.add_argument("--virtio-9p", action="store_true",
                     help="mount and read a private read-only VirtIO 9P export")
+parser.add_argument("--virtio-console", action="store_true",
+                    help="qualify the optional console and PTY over a private socket")
 parser.add_argument("--virtio-modern", action="store_true",
                     help="require modern-only VirtIO PCI for selected disk and/or NIC")
 parser.add_argument("--poweroff", action="store_true",
@@ -133,8 +136,15 @@ if args.virtio_net_functional and (not args.virtio_net or args.runtime_check or
         args.usb_install or args.reject):
     parser.error("--virtio-net-functional requires a standalone VirtIO network snapshot")
 if args.virtio_modern and not (args.virtio or args.virtio_net or args.virtio_rng or
-                               args.virtio_scsi or args.virtio_9p):
+                               args.virtio_scsi or args.virtio_9p or args.virtio_console):
     parser.error("--virtio-modern requires a selected VirtIO device")
+if args.virtio_console and (not args.virtio or args.cdrom or args.install_to or
+        args.reinstall or args.full_reinstall or args.upgrade_from or args.ahci_recovery or
+        args.runtime_check or args.usb_root or args.nvme_root or args.storage_only or
+        args.virtio_net or args.virtio_net_functional or args.virtio_rng or args.virtio_scsi or
+        args.virtio_9p or args.installed or args.ahci or args.usb_install or args.keep_cd or
+        args.poweroff or args.reject or args.check_home or args.gpt or args.disk_slot or args.httpd_check):
+    parser.error("--virtio-console requires a standalone VirtIO HDD snapshot and private console only")
 if (args.virtio_rng or args.virtio_scsi or args.virtio_9p) and (args.cdrom or args.install_to or args.reinstall or args.ahci_recovery or
                         args.runtime_check or args.usb_root or args.nvme_root or args.storage_only):
     parser.error("optional VirtIO service checks require an installed-system HDD snapshot")
@@ -303,8 +313,11 @@ nonce = "uefi" + secrets.token_hex(4)
 # Never attach the boot image as a SCSI test target or expose repository data.
 # The daemon/export and scratch disk are created solely for this invocation.
 device_fixture = tempfile.TemporaryDirectory(prefix="minix-virtio-devices-") if (
-    args.virtio_scsi or args.virtio_9p) else None
+    args.virtio_scsi or args.virtio_9p or args.virtio_console) else None
 scsi_scratch = p9_export = None
+vc_socket = Path(device_fixture.name) / "console.sock" if args.virtio_console else None
+vc_channel = None
+vc_ready, vc_replies = {}, {}
 if args.virtio_scsi:
     scsi_scratch = Path(device_fixture.name) / "scsi.raw"
     with scsi_scratch.open("xb") as disk:
@@ -671,6 +684,9 @@ if args.virtio_9p:
         ):
             marker = nonce + f"-p9-{attempt}-{label}"
             checks.append((f"({command}) && echo {marker}", marker, None))
+if args.virtio_console:
+    vc_checks, vc_ready, vc_replies = console_plan(nonce)
+    checks.extend(vc_checks)
 if args.cpus > 1 or args.runtime_check == "vm-smp":
     checks.insert(0, (f'n=$(sysctl -n hw.ncpuonline) && echo online="$n" expected={args.cpus} && '
                       f'test "$n" = {args.cpus} && echo {nonce}-smp',
@@ -884,6 +900,10 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
         *(["-fsdev", f"local,id=minixexport,path={p9_export},security_model=none,readonly=on",
            "-device", f"virtio-9p-pci,fsdev=minixexport,mount_tag=minix-ro,{virtio_mode}"]
           if p9_export else []),
+        *(["-chardev", f"socket,id=minixvc,path={vc_socket},server=on,wait=off",
+           "-device", f"virtio-serial-pci,id=minixvcserial,{virtio_mode}",
+           "-device", "virtconsole,bus=minixvcserial.0,chardev=minixvc"]
+          if vc_socket is not None else []),
         "-smp", str(args.cpus),
         *(["-no-shutdown"] if args.runtime_check or args.poweroff else []),
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
@@ -1052,6 +1072,19 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                     command, marker, output = checks[index]
                     lines = clean.splitlines()
                     if marker in lines and (output is None or re.search(output, "\n".join(lines[:lines.index(marker)]))):
+                        if marker in vc_ready:
+                            if vc_channel is None:
+                                vc_channel = socket.socket(socket.AF_UNIX)
+                                vc_channel.settimeout(10)
+                                vc_channel.connect(str(vc_socket))
+                            vc_channel.settimeout(10)
+                            vc_channel.sendall(vc_ready[marker])
+                        if marker in vc_replies:
+                            if vc_channel is None:
+                                raise RuntimeError("VirtIO console reply before private socket readiness")
+                            attempt, challenge, reply = vc_replies[marker]
+                            console_reply(vc_channel, challenge, reply)
+                            status.setdefault("virtio_console_roundtrips", []).append(attempt)
                         status["completed_checks"].append(command)
                         finish_timing("PASS")
                         index += 1
@@ -1099,6 +1132,8 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
             status.setdefault("failed_check", checks[index][0])
         finish_timing("FAIL")
     finally:
+        if vc_channel is not None:
+            vc_channel.close()
         if args.runtime_check:
             status["qemu_returncode_before_cleanup"] = proc.poll()
             if not status["login"] and not (logdir / "uefi-timeout-qmp.json").exists():
@@ -1183,6 +1218,14 @@ if p9_export is not None and status["login"]:
         status.update(login=False, reason="VirtIO 9P isolated host export unexpectedly changed")
     else:
         status["virtio_9p"] = "two guest mount/read/metadata/unmount cycles, write/link denied"
+if vc_socket is not None and status["login"]:
+    whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
+    mode = "modern" if args.virtio_modern else "legacy"
+    if (status.get("virtio_console_roundtrips") != [1, 2] or
+            whole_console.count(f"virtio_console: ready ({mode} PCI)") < 2):
+        status.update(login=False, reason="VirtIO console restart and both private socket replies not observed")
+    else:
+        status["virtio_console"] = CONSOLE_RECEIPT
 if device_fixture is not None:
     device_fixture.cleanup()
 if args.virtio_modern and status["login"]:

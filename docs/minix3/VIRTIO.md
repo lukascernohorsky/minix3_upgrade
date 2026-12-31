@@ -1183,3 +1183,27 @@ internal pipe mount and excludes PFS from reported filesystem statistics.
 The preflight fails for a missing or null ordinary callback and runs
 before the real service fixtures. PUFFS and SFFS still require a usable
 backend; static registration does not qualify every filesystem at runtime.
+
+### Isolated guest console qualification
+
+The optional VirtIO Console service and native `vconsole-tty` adapter
+have host relay/object tests. A separate opt-in guest qualification now
+uses the exact qualified i386 CI #146 boot image, restored with its raw
+SHA-256 inventory, rather than starting another full release build.
+The selected legacy/modern VirtIO block snapshot attaches an independent
+private VirtIO console socket, no network or exported host filesystem.
+The guest checks the installed adapter, creates a disposable device,
+starts the service and adapter twice, waits for actual PTY readiness,
+and echoes a distinct response to an independent host challenge.
+The host requires an exact complete response, not the echoed challenge,
+before marking progress. Both clean shutdown cycles and service ready
+markers are mandatory. The boot image is verified unchanged after QEMU.
+
+The new workflow only runs on `tests/i386-virtio-console-qualification-*`.
+It verifies the exact source run and SHA, and independently tests both
+transports. It is not a new required lane in the existing full i386
+matrix. The first run reuses the already-qualified image and does not
+test a new production driver build. Local ordinary command/receipt
+models (including a real private socket pair), argument guards and
+workflow syntax pass; no actual guest qualification is claimed until
+the selected remote jobs complete.

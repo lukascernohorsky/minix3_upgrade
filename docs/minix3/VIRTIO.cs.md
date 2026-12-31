@@ -946,3 +946,24 @@ záměrná výjimka: interní služba rour používá zvláštní cestu READSUPE
 a VFS ji z výpisu statistik vynechává. Chybějící či nulový callback
 běžného FS ukončí předtest chybou. SFFS a PUFFS nadále vyžadují
 funkční backend. Statická kontrola nenahrazuje skutečný provoz.
+
+### Izolovaná kvalifikace konzole v hostu
+
+Volitelná služba VirtIO Console a nativní adaptér `vconsole-tty` mají
+hostitelské testy přenosu a objektů. Samostatná volitelná kvalifikace
+hosta používá přesný obraz i386 CI #146 ověřený SHA-256 místo nového
+úplného buildu. Legacy i modern VirtIO blokový snapshot připojí
+samostatný soukromý socket konzole bez sítě nebo exportu souborového
+systému hostitele. Host ověří instalovaný adaptér, vytvoří dočasné
+zařízení, dvakrát spustí službu a adaptér, počká na skutečný PTY
+a pošle odlišnou odpověď na výzvu. Hostitel vyžaduje úplnou přesnou
+odpověď, nikoli odraz vstupu, a dvě čistá ukončení a značky spuštění.
+Obraz po ukončení QEMU musí být nezměněný.
+
+Nové CI běží pouze na větvi `tests/i386-virtio-console-qualification-*`.
+Ověří přesný zdrojový běh a SHA a samostatně oba transporty; nepatří
+zatím mezi povinné úlohy plné i386 matice. Používá dříve kvalifikovaný
+obraz, nikoli nový build ovladače. Lokální modely příkazů a odpovědí
+(včetně skutečného páru soukromých socketů), odmítnutí kombinací
+parametrů a syntaxe CI prošly. Skutečný běh MINIX hosta se prokáže
+teprve po dokončení vybraných vzdálených úloh.
