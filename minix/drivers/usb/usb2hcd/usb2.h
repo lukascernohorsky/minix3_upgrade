@@ -501,6 +501,32 @@ struct usb2_hid_boot_profile {
 };
 enum usb2_result usb2_hid_boot_profile(const uint8_t *, size_t,
     unsigned, unsigned, enum usb2_speed, struct usb2_hid_boot_profile *);
+
+/* CPU-only, single-endpoint periodic schedule plan. LOW/FULL assumes a
+ * direct UHCI port, not an EHCI transaction translator behind a hub.
+ * No list pointer, DMA ownership, transfer or device activation is set.
+ * frame_stride and frame_phase index a 1024-entry periodic frame list.
+ * For EHCI, start_mask denotes the selected high-speed microframes.
+ */
+#define USB2_HID_PERIODIC_FRAMES 1024U
+struct usb2_hid_periodic_plan {
+    enum usb2_kind controller;
+    uint32_t requested_uframes, scheduled_uframes;
+    uint16_t frame_stride, frame_phase;
+    uint8_t start_mask, report_length, endpoint_address;
+};
+enum usb2_result usb2_hid_boot_poll_plan(
+    const struct usb2_hid_boot_profile *, uint32_t,
+    struct usb2_hid_periodic_plan *);
+/* CPU-only 1024-frame membership map. UHCI slots contain 0/1; EHCI
+ * slots contain an S-mask (0 means not scheduled). No DMA/link pointers. */
+struct usb2_hid_poll_map {
+    struct usb2_hid_periodic_plan plan;
+    uint8_t frames[USB2_HID_PERIODIC_FRAMES];
+};
+enum usb2_result usb2_hid_boot_poll_map(
+    const struct usb2_hid_boot_profile *, uint32_t,
+    struct usb2_hid_poll_map *);
 /* Raw standard HID boot keyboard LED bitmap: bits 0..4 Num, Caps,
  * Scroll, Compose and Kana. Reject reserved bits rather than guessing.
  * This is a report byte, not native input-driver LED-state mapping. */

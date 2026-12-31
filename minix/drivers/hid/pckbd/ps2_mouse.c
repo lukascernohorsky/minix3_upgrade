@@ -21,11 +21,13 @@ pckbd_classify_byte(uint8_t status, uint8_t byte, bool waiting_keyboard_ack)
 		return (status & KB_AUX_BYTE) ? PCKBD_BYTE_BAD_AUX :
 		    PCKBD_BYTE_BAD_KEYBOARD;
 	/* A mouse packet may contain 0xfa anywhere, including in its motion
-	 * bytes. Only the keyboard port may complete its outstanding ACK. */
+	 * bytes. Only the keyboard port may acknowledge or request retransmission. */
 	if (status & KB_AUX_BYTE)
 		return PCKBD_BYTE_AUX;
 	if (waiting_keyboard_ack && byte == KB_ACK)
 		return PCKBD_BYTE_KEYBOARD_ACK;
+	if (waiting_keyboard_ack && byte == KB_RESEND)
+		return PCKBD_BYTE_KEYBOARD_RESEND;
 	return PCKBD_BYTE_KEYBOARD;
 }
 

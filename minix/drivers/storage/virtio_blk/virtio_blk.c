@@ -135,9 +135,15 @@ virtio_blk_open(devminor_t minor, int access)
 		memset(subpart, 0, sizeof(subpart));
 		part[0].dv_size = blk_config.capacity * VIRTIO_BLK_BLOCK_SIZE;
 		partition(&virtio_blk_dtab, 0, P_PRIMARY, 0 /* ATAPI */);
-		blockdriver_mt_set_workers(0, VIRTIO_BLK_NUM_THREADS);
 	}
 
+	/* A valid minor indexes a static slot, not necessarily a device.
+	 * Reject absent or empty partitions after the first-open scan and
+	 * before changing the worker count or taking an open reference. */
+	if (!dev->dv_size)
+		return ENXIO;
+	if (open_count == 0)
+		blockdriver_mt_set_workers(0, VIRTIO_BLK_NUM_THREADS);
 	open_count++;
 	return OK;
 }
@@ -146,6 +152,7 @@ static int
 virtio_blk_close(devminor_t minor)
 {
 	struct device *dev = virtio_blk_part(minor);
+	int r = OK;
 
 	/* Check if this device exists */
 	if (!dev)
@@ -158,9 +165,11 @@ virtio_blk_close(devminor_t minor)
 
 	open_count--;
 
-	/* If fully closed, flush the device and set workes to 1 */
+	/* On the final close, report a negotiated FLUSH failure, but always
+	 * release the open reference and shrink the worker pool. */
 	if (open_count == 0) {
-		virtio_blk_flush();
+		if (virtio_guest_supports(blk_dev, VIRTIO_BLK_F_FLUSH))
+			r = virtio_blk_flush();
 		blockdriver_mt_set_workers(0, 1);
 	}
 
@@ -168,29 +177,32 @@ virtio_blk_close(devminor_t minor)
 	if (terminating && open_count == 0)
 		virtio_blk_terminate();
 
-	return OK;
+	return r;
 }
 
 static int
-prepare_bufs(struct vumap_vir *vir, struct vumap_phys *phys, int cnt, int w)
+prepare_bufs(struct vumap_phys *phys, int cnt, vir_bytes requested, int w)
 {
-	for (int i = 0; i < cnt ; i++) {
+	vir_bytes remaining = requested;
 
-		/* So you gave us a byte aligned buffer? Good job! */
-		if (phys[i].vp_addr & 1) {
-			dprintf(("byte aligned %08lx", phys[i].vp_addr));
+	if (cnt <= 0 || cnt > NR_IOREQS)
+		return EINVAL;
+
+	/* sys_vumap may split one virtual vector across physical spans,
+	 * or return only a prefix when the descriptor array fills. Do not
+	 * enqueue anything until every mapped byte has been accounted for. */
+	for (int i = 0; i < cnt; i++) {
+		if ((phys[i].vp_addr & 1) || !phys[i].vp_size ||
+		    phys[i].vp_size > remaining)
 			return EINVAL;
-		}
-
-		/* Check if the buffer is good */
-		if (phys[i].vp_size != vir[i].vv_size) {
-			dprintf(("Non-contig buf %08lx", phys[i].vp_addr));
-			return EINVAL;
-		}
-
-		/* If write, the buffers only need to be read */
-		phys[i].vp_addr |= !w;
+		remaining -= phys[i].vp_size;
 	}
+	if (remaining != 0)
+		return EINVAL;
+
+	/* If write, the buffers only need to be read. */
+	for (int i = 0; i < cnt; i++)
+		phys[i].vp_addr |= !w;
 
 	return OK;
 }
@@ -345,7 +357,7 @@ virtio_blk_transfer(devminor_t minor, int write, u64_t position,
 	phys[0].vp_size = sizeof(hdrs_vir[0]);
 
 	/* Put the physical buffers into phys */
-	if ((r = prepare_bufs(vir, &phys[1], pcnt, write)) != OK)
+	if ((r = prepare_bufs(&phys[1], pcnt, size, write)) != OK)
 		return r;
 
 	/* Put the status at the end */

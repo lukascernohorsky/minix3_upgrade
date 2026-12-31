@@ -237,6 +237,34 @@ The host fixture exercises 99 per-register write/readback and live-state
 fault cases, unsafe-subset rejection, late alias, conflict and stale-epoch
 rollback. None of these tests executes a real bus operation.
 
+The repeatable media building block `ale_media_refresh` reuses the actual
+qualified PHY sampling core. It takes the previously successful probe
+information and an independently retained, serialized MDIO mapping. It
+reads the captured PHY ID values before and after the sample, never resets
+or configures the PHY, and keeps controller identity and sizing information
+unchanged. An inaccessible or changed PHY ID, MDIO timeout or other failed
+sample clears current media speed, duplex, pause, Gigabit role and cached
+capabilities and returns the underlying error. A down or not-yet-resolved
+link also cannot carry over the previous speed/duplex. Matching PHY ID
+values are only model identity evidence, not proof of an unchanged physical
+device, mapping, reset generation or DMA ownership; those lifetime checks
+remain the caller's independent responsibility.
+
+The associated `ALE_LINK_UP`, `ALE_LINK_DOWN`, `ALE_LINK_CHANGED` and
+`ALE_LINK_UNCHANGED` outcomes distinguish gaining/losing a qualified
+resolved link from changes in its media properties, while suppressing
+duplicate reports for repeated observations. They are diagnostic outcomes,
+not commands, and losing a resolved sample does not necessarily mean the
+physical cable disconnected. The existing one-shot probe shares the
+initialization of sample fields. A future binder can call refresh only
+after its own mapping qualification; the current diagnostic service does
+not poll the device after its one-shot probe. The host fixture exercises
+ordinary link up/down, autonegotiation, speed, duplex, pause and inactive
+transitions, timeouts, recovery and model identity changes, and asserts
+that refresh requests only MDIO reads. Nothing in this layer enables
+interrupts, DMA, TX/RX or network registration. All existing ALE host tests
+and real target ELF32 UP/SMP compile/partial-link checks are retained.
+
 Next stage: implement bounded DMA allocation, actual descriptor/page ring
 binding and independently verified hardware publication, packet copy/receive callbacks, DMA lifetime,
 interrupt masking/acknowledgment, netdriver callbacks,
@@ -360,3 +388,26 @@ PCI funkci na jedinou oblast nejvýše 64 KiB; každá RX oblast potřebuje
 198144 B, zaokrouhleně 200704 B. PCI containment není potvrzením vyprázdnění
 DMA. Proto není připojen skutečný alokátor; testy používají pouze napodobený
 backend a skutečný plánovač. Nejde o aktivní síťový ovladač.
+
+Opakované diagnostické čtení `ale_media_refresh` sdílí skutečné jádro
+kvalifikovaného vzorku PHY. Vyžaduje předchozí úspěšné ověření, nezávisle
+zachované mapování zařízení a serializovaný přístup MDIO. Před i po vzorku
+porovnává původní hodnoty identifikace PHY, nemění konfiguraci ani reset PHY.
+Při chybě čtení, neodpovídající identifikaci nebo timeoutu zneplatní rychlost,
+duplex, pause, gigabitovou roli i uložené schopnosti a vrátí původní chybu.
+Odpojená nebo dosud nevyjednaná linka rovněž nezachovává předchozí rychlost.
+Shodné hodnoty identifikace prokazují pouze model PHY, nikoli zachování
+fyzického zařízení, mapování, generace resetu či vlastnictví DMA; nezávislá
+kontrola životnosti zůstává odpovědností volajícího.
+Výsledky `ALE_LINK_UP`, `ALE_LINK_DOWN`, `ALE_LINK_CHANGED` a
+`ALE_LINK_UNCHANGED` odlišují získání či ztrátu kvalifikované vyjednané linky,
+změnu jejích vlastností a opakovaný neměnný vzorek. Nejde o pokyny pro MAC;
+ztráta kvalifikovaného vzorku nemusí znamenat odpojený kabel. Stávající
+jednorázová diagnostika sdílí inicializaci polí vzorku, ale zařízení po
+jednorázovém ověření dále nečte. Hostitelská kontrola ověřuje běžné změny
+linkového stavu, rychlosti, duplexu, pause, vyjednávání, neaktivní stav,
+chybu čtení, zotavení a změnu identifikace PHY. Ověřuje také, že opakované
+vzorkování vyžaduje pouze čtení MDIO. Žádné DMA, přerušení, TX/RX ani síťová
+registrace nejsou aktivovány. Zůstávají všechny dosavadní ALE kontroly a
+skutečný překlad a částečné linkování ELF32 pro UP a SMP. Fyzický ovladač
+ani síťový provoz dosud kvalifikovány nejsou.

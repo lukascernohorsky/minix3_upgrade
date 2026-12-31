@@ -74,7 +74,8 @@ query "$vm" -V '${LDADD}' > "$work/link-order"
 test "$(cat "$work/link-order")" = '-nodefaultlibs -lsys -lexec -lsys -lminc'
 mkdir "$work/vm" "$work/sys" "$work/exec"
 source_list "$vm" "$work/vm.sources"
-test "$(wc -l < "$work/vm.sources")" = 31
+test "$(wc -l < "$work/vm.sources")" = 32
+test "$(grep -Fxc phys_owner.c "$work/vm.sources")" -eq 1
 query "$vm" -V '${OBJS}' > "$work/vm.rawobjs"
 awk '{for(i=1;i<=NF;i++) print $i}' "$work/vm.rawobjs" > "$work/vm.objs"
 sed 's/\.c$/.o/' "$work/vm.sources" > "$work/vm.expected"
@@ -142,7 +143,7 @@ test -s "$work/resolvable"
 for symbol in libexec_native_prepare_image sys_vmctl sys_getinfo sef_startup; do grep -Fxq "$symbol" "$work/resolvable"; done
 comm -12 "$work/resolvable" "$work/strong.after" > "$work/unresolved.support"
 if [ -s "$work/unresolved.support" ]; then cat "$work/unresolved.support" >&2; exit 1; fi
-printf 'PASS: %s ELF64 production VM (payload %s) 31 objects + libsys 120 + libexec 2; %s direct imports resolved\n' "$label" "$MINIX_IPC_PAYLOAD" "$(wc -l < "$work/resolvable" | tr -d ' ')"
+printf 'PASS: %s ELF64 production VM (payload %s) 32 objects + libsys 120 + libexec 2; %s direct imports resolved\n' "$label" "$MINIX_IPC_PAYLOAD" "$(wc -l < "$work/resolvable" | tr -d ' ')"
 printf 'NOT FULL LINK: %s remaining strong imports after actual archive prefix\n' "$(wc -l < "$work/strong.after" | tr -d ' ')"
 cat "$work/strong.after"
 
@@ -163,13 +164,14 @@ minc_make()
 }
 minc_make -V '${OBJS}' > "$work/minc.raw"
 awk '{ for(i=1;i<=NF;i++) print $i }' "$work/minc.raw" > "$work/minc.full"
-test "$(wc -l < "$work/minc.full")" -eq 142
+test "$(wc -l < "$work/minc.full")" -eq 143
+test "$(grep -Fxc explicit_memset.o "$work/minc.full")" -eq 1
 sort "$work/minc.full" | uniq -d > "$work/dupes"; test ! -s "$work/dupes"
 for obj in _ucontext.o localtime.o ucontext.o; do
     grep -Fxq "$obj" "$work/minc.full"
 done
 awk '!/^(_ucontext|localtime|ucontext)[.]o$/' "$work/minc.full" > "$work/minc.selected"
-test "$(wc -l < "$work/minc.selected")" -eq 139
+test "$(wc -l < "$work/minc.selected")" -eq 140
 set --
 while IFS= read -r obj; do set -- "$@" "$obj"; done < "$work/minc.selected"
 if ! minc_make -j4 "$@" > "$work/minc-build.log" 2>&1; then
@@ -211,7 +213,7 @@ comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
 prefix_count=$(wc -l < "$work/strong.after" | tr -d " ")
 resolved_count=$(wc -l < "$work/minc.resolved" | tr -d " ")
 test "$resolved_count" -eq $((prefix_count-2))
-echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 139/142 objects, $resolved_count/$prefix_count strong imports resolved"
+echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 140/143 objects, $resolved_count/$prefix_count strong imports resolved"
 echo 'Relocatable link: two final linker symbols remain; native VM replication is not implemented; context and localtime objects excluded'
 cat "$work/minc.strong"
 # Run only a local, ordinary numeric conversion test, not a VM executable.
@@ -322,7 +324,7 @@ if [ "$native_archive" = no ]; then
             fi;;
         *) set -- "$@" "$work/vm/$obj";; esac
     done < "$work/vm.objs"
-    test "$#" -eq 31
+    test "$#" -eq 32
     "$target_ld" -m "$emu" -r "$@" -o "$work/vm-boot.rel"
     check_object "$work/vm-boot.rel"
     "$nmtool" -u -P "$work/vm-boot.rel" > "$work/boot.imports"
@@ -397,7 +399,7 @@ C
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/boot-preflight.o" "$work/boot-loader.o" -o "$work/boot-preflight"
     "$work/boot-preflight" > "$work/boot-preflight.out"
     cat "$work/boot-preflight.out"
-    echo "PASS: actual host-linked static ELF64 VM qualification executable, 31 production units + real CSU/libraries; no strong imports (not executed)"
+    echo "PASS: actual host-linked static ELF64 VM qualification executable, 32 production units + real CSU/libraries; no strong imports (not executed)"
     echo "LIMIT: optional native VM live update excluded in this explicit boot qualification profile; dynamic VM and target execution still unqualified"
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         mkdir "$X86_VM_BOOT_EXPORT_DIR"

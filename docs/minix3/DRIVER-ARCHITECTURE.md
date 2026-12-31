@@ -136,3 +136,88 @@ This is compiler qualification, not an activated device or DMA test.
 The AMD64 storage build/boot graph remains unchanged until actual PCI
 service, interrupt and mapping providers and ordinary storage I/O are
 qualified; no installation or reboot is claimed.
+
+### VirtIO RNG attachment
+
+The optional [RNG service](VIRTIO.md#virtio-rng-service-opt-in-guest-qualification-pending)
+owns PCI/DMA/IRQ state; the random service retains ownership of its
+entropy pool. The shared staging core does not assert transport
+quiescence. An authenticated, length-bounded grant transfers completed
+bytes without extending the IPC envelope or crediting device-supplied
+entropy. Target object and guest evidence remain separate.
+
+### VirtIO console attachment
+
+The optional single-port service owns separate RX/TX queues and
+exports grant-based raw character I/O. The optional PTY adapter
+delegates line discipline to the existing PTY service rather than
+reimplementing terminal behavior in the hardware driver. Boot console
+redirection and guest qualification are not implied.
+
+### VirtIO-SCSI attachment
+
+SCSI protocol encoding and command execution use the common PCI
+transport and an isolated DMA bounce area. The existing blockdriver
+and partition helper handle MINIX disk requests; only validated
+completion data is copied back to grants. One fixed target/LUN per
+controller is the first opt-in profile, not a fully qualified guest
+or physical disk service.
+
+### VirtIO 9P attachment
+
+The opt-in read-only filesystem service owns the 9P session, PCI
+transport, DMA buffers and fids; existing fsdriver handles VFS
+dispatch and data grants. Wire identity is checked before publishing
+native inode information, and host permissions are not imported.
+The fixed isolated export profile deliberately excludes mutations,
+links, nested mount points and root mounts. Host wire-peer evidence
+does not establish real guest filesystem operation.
+
+### VirtIO-FS attachment
+
+The optional modern-only FUSE client uses the common PCI split queues
+with separate request and high-priority lifetime operations. The
+read-only VFS adapter bounds node and handle state and separates host
+lookup counts from native references. It accepts neither host
+credentials nor mutation operations and does not implement DAX.
+Guest and external daemon interoperability are unqualified.
+
+### VirtIO input attachment
+
+The optional driver owns modern VirtIO event/status queues and DMA
+slots, maps host codes to the existing USB HID inputdriver interface,
+and delegates device ownership and TTY routing to the input server.
+Capability checks, bounded interrupt processing and release of held
+keys/buttons on lost events or reset keep device state separate from
+the input server. Host fixture evidence is not guest qualification.
+
+### VirtIO GPU attachment
+
+The optional 2D framebuffer uses the common modern PCI control queue
+and private resource backing. Existing framebuffer ioctls and grants
+are independent of the wire resource lifetime. Fenced transfers,
+scanout switches, detach and unref guard DMA ownership; device reset
+precedes release on a protocol fault. No physical DMA addresses are
+exported to clients. Host tests and guest probe compilation do not
+establish actual display operation.
+
+### VirtIO sound attachment
+
+The optional PCM service implements the fixed MINIX audio character
+ABI independently of the continuous hardware DMA assumptions of
+libaudiodriver. The common modern PCI transport carries control,
+event, TX and RX messages. The stream state machine verifies
+completions and separates capture from playback; private bounce
+buffers ensure user grants are not DMA targets. Low latency and real
+guest backend behavior are not yet qualified.
+
+### Synchronization with i386 CI 146 (2026-12-31)
+
+The AMD64 candidate incorporates the qualified i386 master
+`c69c67fec88030175d35212b39153e1acd0c0bc1`. The native VM inventory
+now includes the common physical-page ownership object; the
+libminc manifests include the shared explicit memory-clear provider.
+The structured AMD64 startup still refuses configuration failures,
+while successful service progress uses the non-error prefix understood by the
+i386 BIOS verifier. Neither storage activation nor installed AMD64 SATA
+boot is inferred from this source integration.

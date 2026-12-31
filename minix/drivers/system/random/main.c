@@ -3,7 +3,7 @@
  *     /dev/random	- random number generator
  */
 
-#include <minix/drivers.h>
+#include <minix/service.h>
 #include <minix/chardriver.h>
 #include <minix/type.h>
 
@@ -36,7 +36,8 @@ static struct chardriver r_dtab = {
   .cdr_read	= r_read,	/* read from device */
   .cdr_write	= r_write,	/* write to device (seeding it) */
   .cdr_select	= r_select,	/* select hook */
-  .cdr_alarm	= r_random 	/* get randomness from kernel (alarm) */
+  .cdr_alarm	= r_random, 	/* get randomness from kernel (alarm) */
+  .cdr_other	= random_virtio_message
 };
 
 /* select requestor */

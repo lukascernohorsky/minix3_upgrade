@@ -1181,7 +1181,7 @@ static ssize_t port_transfer(struct port_state *ps, u64_t pos, u64_t eof,
 	vir_bytes size, lead;
 	unsigned int count, nr_prds;
 	u64_t start_lba;
-	int r, cmd;
+	int r, cmd, need_flush;
 
 	/* Get the total request size from the I/O vector. */
 	if ((r = sum_iovec(ps, endpt, iovec, nr_req, &size)) != OK)
@@ -1235,6 +1235,15 @@ static ssize_t port_transfer(struct port_state *ps, u64_t pos, u64_t eof,
 		return EINVAL;
 	}
 
+	/* ATA identification requires cache-flush support even when the
+	 * device has no write-cache capability. If that invariant is absent,
+	 * refuse a non-FUA forced write before issuing any command.
+	 */
+	need_flush = write && (flags & BDEV_FORCEWRITE) &&
+	    !(ps->flags & (FLAG_ATAPI | FLAG_HAS_FUA));
+	if (need_flush && !(ps->flags & FLAG_HAS_FLUSH))
+		return EINVAL;
+
 	/* Create a vector of physical addresses and sizes for the transfer. */
 	nr_prds = r = setup_prdt(ps, endpt, iovec, nr_req, size, lead, write,
 		prdt);
@@ -1252,6 +1261,20 @@ static ssize_t port_transfer(struct port_state *ps, u64_t pos, u64_t eof,
 			!!(flags & BDEV_FORCEWRITE), prdt, nr_prds);
 
 	if (r != OK) return r;
+
+	/* A forced ATA write is not complete until it reaches the medium.
+	 * Native FUA commands already provide this guarantee. Otherwise
+	 * issue the mandatory ATA cache flush after a successful transfer.
+	 * libblockdriver_mt holds its exclusive barrier for forced writes,
+	 * including this follow-up command, so no NCQ tags remain pending.
+	 */
+	if (need_flush) {
+		if (ps->state != STATE_GOOD_DEV || (ps->flags & FLAG_BARRIER))
+			return EIO;
+		assert(ps->pend_mask == 0);
+		if ((r = gen_flush_wcache(ps)) != OK)
+			return r;
+	}
 
 	return size;
 }

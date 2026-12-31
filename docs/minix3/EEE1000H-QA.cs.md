@@ -106,8 +106,8 @@ zahodí dotčený neúplný paket; při selhání zápisu zůstane příkaz LED 
 frontě pro další kontrolu. Orientace relativních os se nemění.
 Časovač LED se nyní spustí při čekající práci, opakuje pouze dosud
 neodeslané bajty při volném řadiči a sleduje poslední ACK i s prázdnou
-frontou. Plná fronta zahodí jen nový požadavek bez zrušení čekajícího
-ACK. Při chybě čtení či zápisu řadiče, timeoutu nebo chybějící či
+frontou. Rychlé změny LED nahrazují pouze dosud neodeslanou masku;
+odeslaný bajt zůstává stejný až do ACK nebo výslovného RESEND. Při chybě čtení či zápisu řadiče, timeoutu nebo chybějící či
 neplatné odpovědi se inicializace ukončí místo pokračování s neznámou
 hodnotou. Čekající odeslaný bajt zůstává chráněn; automatický reset
 zařízení zatím není implementován. Klávesa Pause v přeložené sadě
@@ -307,3 +307,80 @@ metadata FAT, rozložení MBR/pododdílů a metadata MFS root/home/usr.
 Pro odpovídající USB build použij
 `sh releasetools/verify_minix_installed_sata.sh SATA.img USB-ESP.img`;
 volba `--iso` slouží pouze pro odpovídající obraz z ISO.
+
+Inicializace i8042 nyní kontroluje skutečný příznak hodin druhého portu
+místo příznaku vypnutí prvního portu. Po vlastním testu řadiče obnoví
+konfiguraci s vypnutými přerušeními a ověří přepnutí hodin AUX, test
+rozhraní a odpovědi ze správného zdroje, než nastaví jeho IRQ.
+Nedostupný AUX nebo myš nebrání běžné inicializaci klávesnice ani
+počátečnímu nastavení LED. Zpracování ACK klávesnice a relativních
+paketů myši za běhu se nemění. Modelový test zahrnuje jednokanálový
+a funkční dvoukanálový řadič včetně směrování tlačítka a pohybu,
+nepřepnuté hodiny, neúspěšný test rozhraní, chybějící odpověď,
+nepotvrzení příkazu a ACK z nesprávného zdroje, plus původní regrese.
+Produkční objekty UP/SMP mají skutečný částečný ELF32 link.
+Nejde o výsledek na fyzickém Eee PC; po bootu ověř klávesnici i touchpad.
+
+### Opakování příkazu LED klávesnice PS/2
+
+Ovladač drží přesný vyslaný bajt příkazu nebo masky LED až do potvrzení.
+Opakování dovolí jen platná odpověď RESEND z klávesnicového portu;
+bajt pohybu myši, poškozená odpověď ani samotný timeout je nezpůsobí.
+Každý bajt lze vyslat znovu nejvýše třikrát. Při vyčerpání limitu
+se do nové inicializace ovladače vypne pouze odesílání LED, aby se další
+příkazy neposílaly do neznámého stavu klávesnice. Běžné události
+klávesnice a myši se nadále zpracovávají.
+
+Model skutečného ovladače ověřuje opakování příkazu a poslední masky,
+novější požadavek přepisující předchozí vyrovnávací paměť, selhání
+zápisu, oddělení zdrojů, chybné odpovědi a vyčerpání limitu včetně
+následujících stisků kláves. Původní úplné kontroly klasifikace,
+paketů a inicializace zůstaly. Použij
+`PCKBD_UBSAN=1 sh releasetools/test_pckbd_ps2.sh`; kontrolují se
+skutečné objekty a částečné ELF32 linky pro UP i SMP. Na fyzickém
+Eee PC ještě ověř Caps Lock/Num Lock a běžné psaní; fyzický test
+tímto nenahrazujeme.
+
+### Seskupený vstup PS/2 a odložené vyprázdnění řadiče
+
+Sdílená obsluha IRQ přečte nejvýše 32 bajtů z obou zdrojů vstupu.
+Potvrzení ACK, RESEND ani spotřebovaný poškozený bajt již neukončí
+celou obsluhu. Chyba I/O řadiče zastaví aktuální čtení a naplánuje
+jeden pokus po jednom ticku. Opakovaná chyba bez spotřebovaného bajtu
+zpracování ukončí místo nekonečného dotazování. Po dosažení limitu
+naváže stejný časovač po jednom ticku; na prázdném řadiči se
+zastaví a při dalším IRQ nevytváří duplicitní pokračování.
+Čekající zápis LED se zkusí až po zjištění prázdného řadiče,
+s původními pravidly potvrzování a opakování.
+
+Model skutečného ovladače ověřuje klávesnici, myš, ACK a poškozený
+bajt v jednom oznámení, více než dva celé limity bez dalšího IRQ,
+přesnou hranici, souběh IRQ s časovačem i chybu čtení s odloženou
+obnovou, trvalou chybu a další chybu po skutečném pokroku. Procházejí produkční ELF32 linky UP/SMP a běžné modelové
+testy i UBSan. Skutečné doručení IRQ a časování na fyzickém Eee PC
+zbývá ověřit.
+
+### Plán periodického čtení USB2 boot HID (offline)
+
+Ověřený vstupní profil boot HID vytváří rozestup a fázi rámců pro
+přímé UHCI nebo rozestup, fázi a masku mikrorámců pro vysokorychlostní
+EHCI. Delší intervaly než jeden seznam 1024 rámců jsou výslovně
+nepodporované, přenos přes překladač transakcí v EHCI hubu zatím
+není zahrnut. Skutečné přenositelné jádro prochází 60 036 kombinací
+intervalů/fází, odmítnutím chybných vstupů a linky ELF32 UP/SMP
+i kontrolou obou datových modelů. Nejde o aktivaci USB čtení ani
+doručování vstupu; čeká životní cyklus DMA, nastavení hardwarového
+plánovače, test v MINIXu a na fyzickém Eee.
+
+Regrese plánování HID také vytvoří celou CPU mapu 1024 rámců a porovná
+ji s absolutním časováním mikrorámců. Nejde o DMA seznam řadiče,
+rezervaci přenosové kapacity ani fyzické dotazování HID. Výsledky
+hardwarové kvalifikace zůstávají NEPROVEDENO.
+
+Regresní test nyní reprodukuje dlouhou sérii běžných změn Caps Lock
+a Num Lock při čekání příkazu či jeho masky na ACK. Čeká pouze poslední
+dosud neodeslaný požadovaný stav; při RESEND se již vyslaná maska
+nezmění. Také při obsazeném řadiči zůstane jediná nejnovější transakce.
+Původní plná fronta zahodila poslední stav a LED zůstaly zastaralé.
+Testy skutečné obsluhy IRQ a striktní sestavení objektů i386 UP/SMP
+prošly; fyzické LED je ještě potřeba zkoušet.

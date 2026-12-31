@@ -388,6 +388,34 @@ static int map_perm_check(endpoint_t caller, endpoint_t target,
 	return r;
 }
 
+/* Direct physical mappings are not represented in the usual page
+ * reference counts, and may not have faulted any pages in yet. A device
+ * range must not be reserved while any such mapping overlaps it. */
+int
+vm_phys_direct_alias(uint64_t base, uint64_t bytes)
+{
+	for (int i = 0; i < VMP_NR; i++) {
+		struct vmproc *vmp = &vmproc[i];
+		region_iter iter;
+		struct vir_region *vr;
+		if (!(vmp->vm_flags & VMF_INUSE) && i != VMP_EXECTMP)
+			continue;
+		region_start_iter_least(&vmp->vm_regions_avl, &iter);
+		while ((vr = region_get_iter(&iter))) {
+			if (vr->flags & VR_DIRECT) {
+				uint64_t other = vr->param.phys;
+				/* Difference comparisons avoid overflowing end addresses. */
+				if (vr->length && bytes &&
+				    (other <= base ? base - other < vr->length :
+				    other - base < bytes))
+					return 1;
+			}
+			region_incr_iter(&iter);
+		}
+	}
+	return 0;
+}
+
 /*===========================================================================*
  *				do_map_phys		     		     *
  *===========================================================================*/
@@ -439,6 +467,9 @@ int do_map_phys(message *m)
 
 	startaddr -= offset;
 	len = (vir_bytes)rounded;
+	/* Check the entire rounded mapping, not just the requested bytes. */
+	if (vm_phys_device_overlap(startaddr, len))
+		return EPERM;
 
 	if(!(vr = map_page_region(vmp, VM_MMAPBASE, VM_MMAPTOP, len,
 		VR_DIRECT | VR_WRITABLE, 0, &mem_type_directphys))) {

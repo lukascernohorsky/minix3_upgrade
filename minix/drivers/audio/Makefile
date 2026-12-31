@@ -8,6 +8,7 @@ SUBDIR+=	es1370
 SUBDIR+=	es1371
 SUBDIR+=	sb16
 SUBDIR+=	trident
+SUBDIR+=	virtio_snd
 .endif # ${MACHINE_ARCH} == "i386"
 
 .include <bsd.subdir.mk>

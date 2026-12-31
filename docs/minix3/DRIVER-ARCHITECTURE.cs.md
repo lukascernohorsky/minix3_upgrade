@@ -137,3 +137,82 @@ nikoli aktivaci zařízení ani DMA. Produkční start úložiště AMD64
 zůstává nezměněn, dokud nebudou ověřeny skutečné PCI služby,
 poskytovatelé přerušení a mapování a běžný diskový vstup/výstup.
 Instalace ani restart zatím nejsou ověřeny.
+
+### Připojení VirtIO RNG
+
+Volitelná [služba RNG](VIRTIO.cs.md) vlastní PCI/DMA/IRQ; random service
+vlastní svůj pool. Sdílená staging část nedokazuje zastavení hardwaru.
+Ověřený grant s omezenou délkou přenáší dokončené bajty bez rozšíření
+IPC zprávy či přiznání entropie zařízení. Test objektů a guest test
+zůstávají samostatné.
+
+### Připojení VirtIO Console
+
+Oddělené RX/TX fronty a grantové raw znakové rozhraní vlastní volitelný
+ovladač. PTY adaptér využívá line discipline stávající PTY služby
+namísto duplikace terminálového chování v HW ovladači. Nejde o
+přesměrování bootovací konzole ani důkaz funkčnosti v guestu.
+
+### Připojení VirtIO-SCSI
+
+SCSI příkazy používají společný PCI transport a oddělenou DMA bounce
+oblast. Existující blockdriver a parser oddílů obsluhují požadavky
+MINIXu; do grantů se kopírují pouze ověřená dokončená data. První
+volitelný profil má jeden pevný target/LUN na řadič, nikoli dosud
+kvalifikované guest či fyzické zařízení.
+
+### Připojení VirtIO 9P
+
+Volitelná souborová služba pouze pro čtení vlastní PCI transport,
+DMA buffery, 9P relaci a fidy. Existující fsdriver zajišťuje rozhraní
+VFS a datové granty. Identita z protokolu se kontroluje před předáním
+nativních čísel inode, oprávnění hostitele se nepřebírají. Izolovaný
+export nepovoluje zápis, odkazy, vnořené ani kořenové připojení.
+Hostitelský test protokolu není důkazem provozu v guestu.
+
+### Připojení VirtIO-FS
+
+Volitelný FUSE klient používá společný moderní PCI transport,
+požadavkovou a prioritní frontu pro životní cyklus uzlů. VFS adaptér
+pouze pro čtení omezuje evidenci uzlů a handle, odděluje počty lookup
+od lokálních referencí; nepřebírá oprávnění hostitele a nepodporuje
+měnící operace ani DAX. Provoz s guestem a daemonem čeká na ověření.
+
+### Připojení VirtIO Input
+
+Volitelný driver vlastní moderní VirtIO fronty událostí a stavů,
+DMA buffery a překlad hostitelských kódů na existující USB HID
+rozhraní inputdriver. Vlastnictví zařízení a směrování do TTY
+náleží input serveru; kontrolované schopnosti, omezené zpracování
+a uvolnění stisknutých kláves oddělují stav zařízení od systému.
+Hostitelský test nenahrazuje guest kvalifikaci.
+
+### Připojení VirtIO GPU
+
+Volitelný 2D framebuffer používá společnou moderní PCI řídicí frontu
+a vlastní backing paměť zdrojů. Existující framebufferové ioctl
+a granty jsou oddělené od životního cyklu GPU zdroje. Fenced transfer,
+změna scanoutu, detach a unref chrání vlastnictví DMA; při chybě
+reset předchází uvolnění. Klientům se nepředávají fyzické adresy.
+Hostitelské testy a kompilace guest probe nejsou důkazem provozu
+skutečného obrazu.
+
+### Připojení VirtIO Sound
+
+Volitelná PCM služba implementuje existující znakové audio ABI
+nezávisle na nepřetržitém hardwarovém DMA modelu libaudiodriver.
+Společný moderní PCI transport nese control, event, TX a RX.
+Stavy streamů, kontrola dokončení a privátní DMA buffery oddělují
+vstupní a výstupní operace od grantů aplikací. Nízká latence ani
+reálný provoz s hostitelským audio backendem nejsou kvalifikovány.
+
+### Synchronizace s i386 CI 146 (31. 12. 2026)
+
+Kandidát AMD64 zahrnuje ověřený i386 master
+`c69c67fec88030175d35212b39153e1acd0c0bc1`. Produkční seznam VM
+obsahuje i společný objekt evidence vlastnictví fyzických stránek,
+manifesty libminc zahrnují společnou funkci explicitního nulování.
+Strukturovaný start AMD64 zachovává odmítnutí při selhání konfigurace;
+úspěšný postup používá informační prefix rozpoznávaný BIOS testem i386.
+Integrace zdrojů sama nedokazuje aktivaci úložiště ani start nainstalovaného
+AMD64 ze SATA.

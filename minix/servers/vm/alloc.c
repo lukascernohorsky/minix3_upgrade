@@ -33,6 +33,17 @@
 #define NUMBER_PHYSICAL_PAGES (int)(0x100000000ULL/VM_PAGE_SIZE)
 #define PAGE_BITMAP_CHUNKS BITMAP_CHUNKS(NUMBER_PHYSICAL_PAGES)
 static bitchunk_t free_pages_bitmap[PAGE_BITMAP_CHUNKS];
+/* All RAM ever admitted to the allocator, including allocated pages. */
+static bitchunk_t known_ram_bitmap[PAGE_BITMAP_CHUNKS];
+/* Device aperture/balloon pages cannot have ordinary direct mappings.
+ * Held pages must not be allocated or returned by a process teardown.
+ * Frozen online memory may still have live consumers: their later frees
+ * are retained, never made available to another allocation. */
+static bitchunk_t device_pages_bitmap[PAGE_BITMAP_CHUNKS];
+static bitchunk_t hotplug_pages_bitmap[PAGE_BITMAP_CHUNKS];
+static bitchunk_t held_pages_bitmap[PAGE_BITMAP_CHUNKS];
+static bitchunk_t frozen_pages_bitmap[PAGE_BITMAP_CHUNKS];
+static unsigned device_pages;
 #define PAGE_CACHE_MAX 10000
 static int free_page_cache[PAGE_CACHE_MAX];
 static int free_page_cache_size = 0;
@@ -305,6 +316,15 @@ void free_mem(phys_clicks base, phys_clicks clicks)
   if (clicks == 0) return;
 
   assert(CLICK_SIZE == VM_PAGE_SIZE);
+  if (base >= NUMBER_PHYSICAL_PAGES ||
+      clicks > NUMBER_PHYSICAL_PAGES - base)
+      panic("free_mem: invalid physical range");
+  /* Validate the entire range before changing the allocator. */
+  for (phys_clicks i = base; i < base + clicks; i++) {
+      if (GET_BIT(held_pages_bitmap, i) &&
+          !GET_BIT(frozen_pages_bitmap, i))
+          panic("free_mem: device-owned physical page");
+  }
   free_pages(base, clicks);
   return;
 }
@@ -328,6 +348,13 @@ void mem_init(struct memory *chunks)
   total_pages = 0;
 
   memset(free_pages_bitmap, 0, sizeof(free_pages_bitmap));
+  memset(known_ram_bitmap, 0, sizeof(known_ram_bitmap));
+  memset(device_pages_bitmap, 0, sizeof(device_pages_bitmap));
+  memset(hotplug_pages_bitmap, 0, sizeof(hotplug_pages_bitmap));
+  memset(held_pages_bitmap, 0, sizeof(held_pages_bitmap));
+  memset(frozen_pages_bitmap, 0, sizeof(frozen_pages_bitmap));
+  free_page_cache_size = 0;
+  device_pages = 0;
 
   /* Use the chunks of physical memory to allocate holes. */
   for (i=NR_MEMS-1; i>=0; i--) {
@@ -477,18 +504,170 @@ static void free_pages(phys_bytes pageno, int npages)
 {
 	int i, lim = pageno + npages - 1;
 
-#if JUNKFREE
-       if(sys_memset(NONE, 0xa5a5a5a5, VM_PAGE_SIZE * pageno,
-               VM_PAGE_SIZE * npages) != OK)
-                       panic("free_pages: sys_memset failed");
-#endif
-
 	for(i = pageno; i <= lim; i++) {
+		if (GET_BIT(frozen_pages_bitmap, i))
+			continue;
+#if JUNKFREE
+		if (sys_memset(NONE, 0xa5a5a5a5,
+		    (phys_bytes)i * VM_PAGE_SIZE, VM_PAGE_SIZE) != OK)
+			panic("free_pages: sys_memset failed");
+#endif
+		SET_BIT(known_ram_bitmap, i);
 		SET_BIT(free_pages_bitmap, i);
 		if(free_page_cache_size < PAGE_CACHE_MAX) {
 			free_page_cache[free_page_cache_size++] = i;
 		}
 	}
+}
+
+/*
+ * Device ownership backend. Called only by the VM-private registry.
+ * All checks precede bitmap mutations; VM serializes these operations
+ * with its normal allocations, frees and mappings. No allocation uses
+ * a second free list and stale page-cache entries still check page_isfree.
+ */
+static int
+device_range_valid(uint64_t base, uint64_t bytes, unsigned *first,
+    unsigned *count)
+{
+	if (!base || !bytes || base % VM_PAGE_SIZE || bytes % VM_PAGE_SIZE ||
+	    base >= UINT64_C(0x100000000) ||
+	    bytes > UINT64_C(0x100000000) - base ||
+	    bytes > VM_PAGE_OWNER_EXTERNAL_MAX)
+		return EINVAL;
+	*first = (unsigned)(base / VM_PAGE_SIZE);
+	*count = (unsigned)(bytes / VM_PAGE_SIZE);
+	return OK;
+}
+
+int
+vm_phys_device_overlap(uint64_t base, uint64_t bytes)
+{
+	uint64_t last, first;
+	if (!device_pages || !bytes || base >= UINT64_C(0x100000000))
+		return 0;
+	if (bytes > UINT64_C(0x100000000) - base)
+		bytes = UINT64_C(0x100000000) - base;
+	first = base / VM_PAGE_SIZE;
+	last = (base + bytes - 1) / VM_PAGE_SIZE;
+	for (; first <= last; first++)
+		if (GET_BIT(device_pages_bitmap, (unsigned)first))
+			return 1;
+	return 0;
+}
+
+int
+vm_phys_balloon_hold(phys_clicks first, unsigned count)
+{
+	if (!first || first >= NUMBER_PHYSICAL_PAGES || !count ||
+	    count > NUMBER_PHYSICAL_PAGES - first)
+		return EINVAL;
+	for (unsigned i = first; i < first + count; i++)
+		if (!GET_BIT(known_ram_bitmap, i) || page_isfree(i) ||
+		    GET_BIT(device_pages_bitmap, i))
+			return EBUSY;
+	for (unsigned i = first; i < first + count; i++) {
+		SET_BIT(device_pages_bitmap, i);
+		SET_BIT(held_pages_bitmap, i);
+	}
+	device_pages += count;
+	return OK;
+}
+
+int
+vm_phys_balloon_release(uint64_t base, uint64_t bytes)
+{
+	unsigned first, count;
+	int r = device_range_valid(base, bytes, &first, &count);
+	if (r != OK) return r;
+	for (unsigned i = first; i < first + count; i++)
+		if (!GET_BIT(known_ram_bitmap, i) || page_isfree(i) ||
+		    !GET_BIT(device_pages_bitmap, i) ||
+		    GET_BIT(hotplug_pages_bitmap, i) ||
+		    !GET_BIT(held_pages_bitmap, i) ||
+		    GET_BIT(frozen_pages_bitmap, i))
+			return EBUSY;
+	/* Clear before making pages allocatable. If clearing fails,
+	 * leave every page held and do not recycle the record. */
+	r = sys_memset(NONE, 0, (phys_bytes)base, (phys_bytes)bytes);
+	if (r != OK) return r;
+	for (unsigned i = first; i < first + count; i++) {
+		UNSET_BIT(device_pages_bitmap, i);
+		UNSET_BIT(held_pages_bitmap, i);
+	}
+	device_pages -= count;
+	free_mem(first, count);
+	return OK;
+}
+
+int
+vm_phys_external_hold(uint64_t base, uint64_t bytes, int hotplug)
+{
+	unsigned first, count;
+	int r = device_range_valid(base, bytes, &first, &count);
+	if (r != OK) return r;
+	/* This negative check is NOT platform authorization. The caller
+	 * must already have a trusted positive aperture reservation. */
+	for (unsigned i = first; i < first + count; i++)
+		if (GET_BIT(known_ram_bitmap, i) || page_isfree(i) ||
+		    GET_BIT(device_pages_bitmap, i))
+			return EBUSY;
+	for (unsigned i = first; i < first + count; i++) {
+		SET_BIT(device_pages_bitmap, i);
+		SET_BIT(held_pages_bitmap, i);
+		if (hotplug) SET_BIT(hotplug_pages_bitmap, i);
+	}
+	device_pages += count;
+	return OK;
+}
+
+int
+vm_phys_external_online(uint64_t base, uint64_t bytes)
+{
+	unsigned first, count;
+	int r = device_range_valid(base, bytes, &first, &count);
+	if (r != OK) return r;
+	if (total_pages < 0 || count > (unsigned)(INT_MAX - total_pages))
+		return EOVERFLOW;
+	for (unsigned i = first; i < first + count; i++)
+		if (!GET_BIT(hotplug_pages_bitmap, i) ||
+		    !GET_BIT(device_pages_bitmap, i) || page_isfree(i) ||
+		    !GET_BIT(held_pages_bitmap, i) ||
+		    GET_BIT(frozen_pages_bitmap, i))
+			return EBUSY;
+	/* Only after a verified PLUG ACK (or confirmed UNPLUG NACK).
+	 * Do not give the contents of new host pages to users. */
+	r = sys_memset(NONE, 0, (phys_bytes)base, (phys_bytes)bytes);
+	if (r != OK) return r;
+	for (unsigned i = first; i < first + count; i++)
+		UNSET_BIT(held_pages_bitmap, i);
+	free_mem(first, count);
+	total_pages += (int)count;
+	return OK;
+}
+
+int
+vm_phys_external_offline(uint64_t base, uint64_t bytes, int freeze)
+{
+	unsigned first, count;
+	int r = device_range_valid(base, bytes, &first, &count);
+	if (r != OK) return r;
+	if (total_pages < 0 || count > (unsigned)total_pages)
+		return EINVAL;
+	for (unsigned i = first; i < first + count; i++)
+		if (!GET_BIT(hotplug_pages_bitmap, i) ||
+		    !GET_BIT(device_pages_bitmap, i) ||
+		    !GET_BIT(known_ram_bitmap, i) ||
+		    GET_BIT(held_pages_bitmap, i) ||
+		    (!freeze && !page_isfree(i)))
+			return EBUSY;
+	for (unsigned i = first; i < first + count; i++) {
+		UNSET_BIT(free_pages_bitmap, i);
+		SET_BIT(held_pages_bitmap, i);
+		if (freeze) SET_BIT(frozen_pages_bitmap, i);
+	}
+	total_pages -= (int)count;
+	return OK;
 }
 
 /*===========================================================================*

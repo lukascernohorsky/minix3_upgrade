@@ -55,29 +55,59 @@ The launcher does not create TAP devices, bridges or alter host networking.
 The supplied bhyve version determines which transport its devices expose;
 modern-only bhyve runtime compatibility has not been demonstrated.
 
-## VirtIO entropy device preparation (not enabled)
+## VirtIO RNG service (opt-in, guest qualification pending)
 
-The CPU-only staging core in `libvirtio` reserves one bounded request,
-accepts an independently completed byte sequence and consumes only
-those bytes. Empty and short completions do not fabricate entropy.
-Every logical request gets a nonzero increasing instance-local ticket;
-only its matching completion is accepted. A mismatched logical completion
-stops the helper without publishing data. These tickets do not authorize
-or prove transport ownership or completion. Stopping the staging core
-discards buffered data. There is no entropy
-credit or connection to the system random pool, and no service, device
-node, PCI access, queue activation or DMA in this stage. The future
-transport must independently prove completion and quiescence. It must
-not use this helper's state as proof that hardware is stopped.
+The i386 build installs `/service/virtio_rng`, a separate user-space
+service using the existing legacy/modern PCI split queue and INTx
+transport (device IDs 1af4:1005 and 1af4:1044). It submits one aligned
+256-byte writable DMA buffer, validates completion ownership and byte
+length, and passes only the completed bytes via a read-only grant to
+the current `random` service endpoint. The receiver checks the sender
+against the RS/DS label, validates the grant and length and mixes the
+actual bytes into SHA-256 pool zero with **zero** entropy credit.
+This deliberately cannot make an unseeded system readable on its own:
+the existing seed threshold and kernel entropy sources are unchanged.
+No changes to IPC payload layouts or default boot activation are needed.
+
+The driver polls once per second as an interrupt fallback and limits
+submissions to one per alarm. Empty completions add nothing; partial
+ones add exactly the returned bytes. A stalled request, malformed
+completion or shutdown resets the device before returning DMA memory.
+As for existing VirtIO drivers, an unconfirmed reset is a transport
+fault, not evidence that DMA memory may be reclaimed safely.
+
+Host fixture (actual service, ingress, SHA-256 pool and staging with
+deterministic queue/IPC doubles), UBSan, and actual target objects:
 
 ```sh
+sh releasetools/test_virtio_rng_service.sh
+VIRTIO_RNG_UBSAN=1 sh releasetools/test_virtio_rng_service.sh
 sh releasetools/test_virtio_rng_core.sh
 ```
 
-This checks normal staged reads, stop behavior, and the actual ELF32
-core object. It is not a QEMU/bhyve entropy-device runtime test.
+The service/receiver/random objects compile for i386 UP/SMP and both
+native AMD64 IPC profiles (56/120). This is not a native service link
+or proof of real device operation. The following **unrun** guest checks
+require a newly built i386 HDD image, QEMU and matching OVMF firmware:
 
-## VirtIO console preparation (not enabled)
+```sh
+work=$(mktemp -d)
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/legacy-vars.fd"
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$work/modern-vars.fd"
+python3 releasetools/test_minix_uefi.py --virtio-rng \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd \
+  "$work/legacy-vars.fd" "$work/legacy"
+python3 releasetools/test_minix_uefi.py --virtio-rng --virtio-modern \
+  minix_x86_uefi.img /usr/share/OVMF/OVMF_CODE_4M.fd \
+  "$work/modern-vars.fd" "$work/modern"
+```
+
+The guest probe starts/stops the service twice, reads 32 bytes from
+`/dev/urandom` on each start and requires actual pool-delivery markers
+in serial output for both instances. The RNG service is not activated
+automatically; bhyve qualification is also pending.
+
+## VirtIO console staging core (historical preparation)
 
 A second CPU-only helper stages raw single-port console bytes in two
 256-byte buffers. The receive path reserves at most the free capacity
@@ -102,7 +132,7 @@ sh releasetools/test_virtio_console_core.sh
 
 This checks independent ingress and egress, partial reads/writes,
 reservation/consumption and stop behavior, plus the actual ELF32 core
-object. A real device service and QEMU/bhyve tests remain future work.
+object. The staging test alone is not device or guest qualification; the separate optional service is described below.
 
 The separate console configuration helper interprets a CPU-owned coherent
 modern/x86 snapshot: port-zero dimensions with the SIZE feature and the
@@ -538,3 +568,618 @@ integer source coordinates that map to a supplied logical index. Sparse
 logical indices can have no matching coordinate; that is reported
 separately. This describes arithmetic buckets only, not calibration,
 a pointer movement or an input event.
+
+### i386 VirtIO block open qualification
+
+Opening an absent or empty partition now returns `ENXIO` after the ordinary
+first-open partition scan, without adding an open reference or expanding the
+worker pool. Valid whole-disk, primary and subpartition opens retain the same
+path; read-only write refusal is unchanged. The production-function fixture
+checks first and repeated opens, changed partition tables, invalid minors and
+worker/reference bookkeeping with inert geometry, separately from actual
+ELF32 driver builds and memory-disk transfer checks. Physical hardware and
+persistent-device operation are not established by this host fixture.
+
+### Final-close durability status
+
+When the device negotiated FLUSH support, VirtIO Block now propagates a
+failed final-close flush through the block-driver close reply. A failed
+flush does not retain an open reference, prevent worker-pool contraction,
+or prevent a pending driver shutdown. Devices without FLUSH retain normal
+close behavior; an explicit flush still returns `EOPNOTSUPP`.
+The actual driver in-memory regression covers ordinary nonfinal and final
+close, successful flush, legal I/O error, queue submission error, unsupported
+flush, repeated close, and pending shutdown; strict ELF32 UP/SMP objects
+and fixture links are checked independently. This is not a physical disk
+persistence or live QEMU device qualification.
+
+### Physical span accounting for reads and writes
+
+The existing `sys_vumap` interface can split one virtual vector into
+multiple physical spans and return a prefix if the descriptor array fills.
+VirtIO Block now validates the exact requested byte total across the
+returned spans before submission, and preserves alignment, descriptor
+capacity and the original read/write mapping access. A partial mapping
+returns an error without queuing a transfer or reporting untransferred
+bytes as complete. The memory-disk fixture exercises split read/write,
+data and descriptor direction, and a capacity-limited prefix alongside
+the ordinary contiguous, EOF and flush cases. The actual ELF32 UP/SMP
+objects and fixture links are qualified separately from guest execution;
+no persistent-device or physical SSD result is implied.
+
+### Optional single-port console service and PTY adapter
+
+The experimental i386 `virtio_console` service (PCI IDs 1af4:1003 and
+1af4:1043) uses independent legacy/modern RX and TX queues. Each has
+one aligned descriptor and bounded staging. The character-device
+interface uses grants, blocking/nonblocking I/O, cancellation and select
+notifications. A stopped service rejects further I/O; a TX timeout or
+invalid completion stops/resets it before DMA buffers are released.
+An idle RX request is legitimate and is not timed out. An empty RX
+completion from an IRQ is deferred until the next periodic poll, even
+if a user reads or TX completes meanwhile. Stop/restart clears this
+deferral; the first RX submission of the new instance is not delayed.
+No multiport,
+size or emergency-write feature is negotiated. It does not replace the
+boot console.
+
+The optional `vconsole-tty` adapter opens a real PTY slave in the
+existing MINIX PTY service and relays the raw console bidirectionally.
+The PTY provides canonical input, echo and termios; the adapter never
+starts a shell, login, or other application. It prints the slave path
+and must be stopped before the raw service is taken down. No automatic
+node creation or startup is enabled.
+
+```sh
+sh releasetools/test_virtio_console_service.sh
+VIRTIO_CONSOLE_UBSAN=1 sh releasetools/test_virtio_console_service.sh
+```
+
+The host tests use actual service callbacks with queue/grant doubles
+and the actual PTY adapter with a real host PTY. Actual target objects
+compile for i386 UP/SMP and AMD64 56/120; the native link and MINIX
+guest PTY/device operation remain unqualified.
+
+For manual QEMU qualification, append the following to the normal
+standalone installed-image boot command (use a private socket path):
+
+```sh
+-chardev socket,id=vc,path=/tmp/minix-vconsole.sock,server=on,wait=off \
+-device virtio-serial-pci,id=vserial,disable-modern=on \
+-device virtconsole,bus=vserial.0,chardev=vc
+```
+
+For modern-only use `disable-legacy=on,disable-modern=off` instead;
+retain the existing below-4GiB MMIO firmware option for i386.
+Inside the guest, as administrator, on a disposable image:
+
+```sh
+mknod /dev/vconsole c 135 0
+chmod 600 /dev/vconsole
+minix-service up /service/virtio_console -dev /dev/vconsole
+vconsole-tty /dev/vconsole >/tmp/vconsole-pty &
+bridge=$!
+# Once the adapter has printed a slave path:
+tty=$(cat /tmp/vconsole-pty)
+IFS= read -r line < "$tty"
+test "$line" = 'virtio-console-input' && printf '%s\n' virtio-console-output > "$tty"
+kill "$bridge"
+minix-service down virtio_console
+rm /dev/vconsole /tmp/vconsole-pty
+```
+
+From the QEMU host connect to the private socket using `nc -U`,
+send the exact input line and require the output line (not the input
+echo). Repeat service start/stop and test with modern-only as well
+as legacy. This procedure has **not** been run in a MINIX guest or bhyve.
+
+### Optional VirtIO-SCSI direct-access disk service
+
+The experimental i386 `/service/virtio_scsi` service (PCI IDs
+1af4:1004 and 1af4:1048) attaches one selected target, LUN 0, on
+one controller instance. It uses the common split PCI queues (control,
+event and request 0/1/2), but does not negotiate hotplug or task
+management. Only the request queue is used in this profile. It probes
+a non-removable direct-access disk with INQUIRY, TEST UNIT READY and
+READ CAPACITY(10), falling back to READ CAPACITY(16) on the sentinel.
+The byte count and logical block size are checked before I/O.
+
+Read/write use actual READ(16)/WRITE(16) commands with a bounded 32 KiB
+contiguous bounce area, further limited by device max_sectors. Grant
+copy permissions, descriptor direction, completion length, residual,
+SCSI status, and response are checked. Forced writes set FUA; explicit
+DIOCFLUSH and final dirty close issue SYNCHRONIZE CACHE(10). No failed
+write is silently retried. A 5000-poll timeout (1 ms delays) or invalid
+transport completion resets before releasing DMA buffers. The current
+single-threaded service uses polling; INTx is acknowledged/re-enabled.
+This is not a multiqueue storage or physical SCSI qualification.
+
+Whole-disk major 136/minor 0 is opt-in. The existing partition helper
+handles 512-byte logical blocks; 4Kn disks expose only the whole disk,
+not automatically interpreted partitions. No boot path or default
+service activation is added.
+
+```sh
+sh releasetools/test_virtio_scsi_service.sh
+VIRTIO_SCSI_UBSAN=1 sh releasetools/test_virtio_scsi_service.sh
+```
+
+Actual CDB construction, memory-disk read/write, partition offsets,
+FUA, capacity and flush errors, grant refusal, short result and
+timeout/reset are exercised using host transport doubles. Real
+i386 UP/SMP and AMD64 56/120 objects compile. A native service link
+and real QEMU/bhyve operation are pending.
+
+For guest qualification, create a **disposable** raw scratch disk
+and append the following to the installed-image QEMU launcher:
+
+```sh
+qemu-img create -f raw scsi-scratch.img 32M
+# QEMU extra options:
+-drive file=scsi-scratch.img,format=raw,if=none,id=sd0 \
+-device virtio-scsi-pci,id=scsibus,disable-modern=on \
+-device scsi-hd,bus=scsibus.0,drive=sd0,scsi-id=0,lun=0
+```
+
+For modern-only use `disable-legacy=on,disable-modern=off` and the
+existing below-4GiB MMIO firmware setting for i386. In the guest:
+
+```sh
+mknod /dev/vscsi0 b 136 0
+chmod 600 /dev/vscsi0
+minix-service up /service/virtio_scsi -dev /dev/vscsi0
+# Write and read on the scratch device only; never use the boot disk.
+printf '%s\n' 'virtio-scsi-qualification' >/tmp/scsi-marker
+dd if=/tmp/scsi-marker of=/tmp/scsi-sector bs=512 count=1 conv=sync
+dd if=/tmp/scsi-sector of=/dev/vscsi0 bs=512 count=1
+dd if=/dev/vscsi0 of=/tmp/scsi-read bs=512 count=1
+cmp /tmp/scsi-sector /tmp/scsi-read
+minix-service down virtio_scsi
+```
+
+Check the capacity marker against 32 MiB/512-byte sectors and verify
+the sector in the host scratch image after QEMU stops (no snapshot
+overlay for this scratch disk). Repeat legacy and modern-only, and
+verify an independent explicit DIOCFLUSH and a failed-target case.
+The procedure is specified but **not run** on MINIX.
+
+### VirtIO 9P read-only filesystem service (guest qualification pending)
+
+The optional `virtio_9p` user service attaches one VirtIO PCI 9P device
+through the existing split-queue transport. It negotiates 9P2000.L and
+uses actual request/response DMA for attach, walk, getattr, lopen,
+read, readdir and clunk. The MINIX fsdriver callbacks implement
+read-only mounting, lookup, metadata, file data and directory cookies.
+The service accepts only the fixed mount tag `minix-ro`, rejects a
+writable or root mount, and never issues a mutation RPC. Device data
+cannot confer local privileges: directories are root-owned 0500,
+files 0400, symlinks/special files cannot be opened, and dot-dot is
+resolved inside the locally tracked export tree. No host paths,
+extended attributes, timestamps, writable mounts or nested mount
+points are provided. One bounded session, 256 tracked nodes, separate
+walking/open fids and bounded RPC polling are used; malformed
+responses or timeouts cause reset before DMA storage is released.
+
+The host must independently export **only an isolated read-only test
+directory**, with no sensitive files or links, e.g.:
+
+```sh
+# Extra QEMU options for legacy transport, after creating the test directory:
+-fsdev local,id=ro,path=/private/test,security_model=none,readonly=on \
+-device virtio-9p-pci,fsdev=ro,mount_tag=minix-ro,disable-modern=on
+# For modern-only: disable-legacy=on,disable-modern=off.
+```
+
+With a built MINIX guest, mount the filesystem as root, using the
+MINIX mount frontend for filesystem service `virtio_9p`:
+```sh
+mkdir -p /mnt/p9
+mount -r -t virtio_9p none /mnt/p9
+ls -l /mnt/p9
+cat /mnt/p9/test-file
+# Verify writing fails; unmount and independently repeat:
+umount /mnt/p9
+```
+
+Guest qualification requires the real host directory listing, exact bytes,
+offset reads, failures for missing/special files and mutations, reset,
+and both PCI transport modes. The commands have **not** been executed
+in a MINIX guest; service linking and guest VFS lifecycle are pending.
+
+```sh
+sh releasetools/test_virtio_9p_core.sh
+sh releasetools/test_virtio_9p_service.sh
+VIRTIO_9P_UBSAN=1 sh releasetools/test_virtio_9p_service.sh
+```
+
+The service fixture exercises the actual source with a strict wire
+peer (including full-width QIDs, fid lifetime, directory cookies,
+offset reads, read-only rejection, remount, malformed replies, timeout
+and reset-before-free). It compiles the service source against actual
+MINIX headers for i386 UP/SMP and AMD64 56/120; it does not prove a
+guest, a native service link, actual DMA or kernel grant operation.
+
+### VirtIO-FS read-only filesystem service (guest qualification pending)
+
+The optional `virtio_fs` service implements the native FUSE protocol
+over modern VirtIO PCI (device 26). It uses the existing split-queue
+transport, one request queue and one high-priority queue. A fixed
+`minix-ro` tag and exactly one request queue are required. The driver
+negotiates FUSE 7.23–7.31 without optional feature flags. It performs
+INIT, GETATTR, LOOKUP, OPEN/OPENDIR, READ/READDIR, RELEASE/RELEASEDIR,
+FORGET and DESTROY. The high-priority no-reply FORGET chain is reclaimed
+before reuse. Node IDs, generations, native inode identities, lookup
+counts, directory offsets and completion IDs are validated. A bounded
+256-node cache ties local VFS references to server lookup counts;
+release precedes forget, and root/dot-dot remain local. Root-owned 0500
+directories and 0400 regular files are exposed; symlinks, special
+devices, mutations, writable/root mounts, xattrs, timestamps, DAX,
+writeback and nested mountpoints are excluded. The common reset path
+quiesces the device before freeing DMA; RPC timeouts and malformed
+completions fail closed.
+
+The host daemon must independently expose an isolated **read-only**
+directory without sensitive data or links. Launch a compatible
+virtiofsd using its version-specific read-only export option and
+Unix socket. QEMU must use shared guest RAM, and can attach that socket
+with these extra options (adapt the existing launcher and memory size):
+
+```sh
+-chardev socket,id=fs0,path=/private/test/virtiofs.sock \
+-device vhost-user-fs-pci,chardev=fs0,tag=minix-ro,num-request-queues=1
+# Configure share=on on the guest memory backend for vhost-user.
+```
+
+With a built MINIX guest, use:
+```sh
+mkdir -p /mnt/vfs
+mount -r -t virtio_fs none /mnt/vfs
+ls -l /mnt/vfs
+cat /mnt/vfs/test-file
+# Attempt a write (must fail), then:
+umount /mnt/vfs
+```
+Repeat mount/unmount against a disposable guest and compare byte
+contents and metadata to the host. This procedure is **not executed
+in a guest**; a native service link and real daemon interoperability
+remain pending.
+
+```sh
+sh releasetools/test_virtio_fs_core.sh
+sh releasetools/test_virtio_fs_service.sh
+VIRTIO_FS_UBSAN=1 sh releasetools/test_virtio_fs_service.sh
+```
+
+The test exercises the actual VFS callback source against a strict
+host FUSE wire peer, including 64-bit inodes, lookup counts,
+high-priority forget, open/release, read and directory cookies,
+malformed data/completion, timeout, reset and remount. The source
+compiles under actual MINIX headers for i386 UP/SMP and AMD64 56/120.
+These are not actual guest/device/daemon tests.
+
+### VirtIO input service (guest qualification pending)
+
+The opt-in `virtio_input` user driver attaches modern VirtIO PCI input
+(device 18) using common split queues: receive events and status
+output. `instance=N` selects a PCI instance, with one service per
+device. It reads capability bitmaps and absolute axis ranges, posts
+up to 32 real receive DMA descriptors, and translates advertised
+Linux input codes to MINIX inputdriver USB HID events. The existing
+input server retains ownership of device IDs, keyboard/TTY routing,
+and input character devices. Keyboard keys (including modifiers and
+repeat), mouse buttons, signed relative X/Y and wheel, and absolute
+X/Y projected to 0..65535 are supported. Advertised keyboard LEDs
+use status completions. Invalid lengths or status timeout cause a
+reset before DMA buffers are freed; pressed keys/buttons are released
+on SYN_DROPPED or shutdown. Unrecognized/unadvertised codes, invalid
+axis values and unsupported multitouch/consumer devices are not
+forwarded. A bounded periodic queue poll backs up INTx.
+
+For guest qualification attach distinct QEMU devices, in instance
+order, for example:
+
+```sh
+-device virtio-keyboard-pci,disable-legacy=on
+-device virtio-mouse-pci,disable-legacy=on
+-device virtio-tablet-pci,disable-legacy=on
+```
+
+With a built MINIX guest, start separate services (the instance
+number is the PCI enumeration order, which must be checked):
+```sh
+minix-service up /service/virtio_input -label viokbd -args instance=0
+minix-service up /service/virtio_input -label viomouse -args instance=1
+minix-service up /service/virtio_input -label viotablet -args instance=2
+```
+Verify actual key press/release and modifier behavior via TTY,
+relative and absolute HID records on the configured input mouse
+device, LED changes and a service stop/start. The existing PS/2
+driver is retained. The guest procedure is **not run**, and full
+native service linking/real input server and physical DMA are
+unqualified.
+
+```sh
+sh releasetools/test_virtio_input_core.sh
+sh releasetools/test_virtio_input_service.sh
+VIRTIO_INPUT_UBSAN=1 sh releasetools/test_virtio_input_service.sh
+```
+The strict host fixture runs actual callbacks with keyboard, mouse,
+and tablet capabilities, fragmented availability of receive slots,
+repeat, drop recovery, negative relative deltas, absolute endpoints,
+LED status, malformed completion and timeout/reset. Actual source
+objects build for i386 UP/SMP and AMD64 56/120.
+
+### VirtIO GPU 2D framebuffer (guest qualification pending)
+
+The optional `virtio_gpu` character service uses modern VirtIO PCI
+(device 16) with the existing split-queue transport. It discovers an
+enabled scanout, creates a B8G8R8X8 32-bit resource, attaches private
+physical backing, transfers dirty rows to the host, sets the scanout
+and flushes the image. MINIX framebuffer read/write and
+FBIOGET/PUT_VSCREENINFO, FBIOGET_FSCREENINFO and zero-offset
+FBIOPAN_DISPLAY operate through grants. Mode changes allocate a
+replacement resource before switching; allocation failure retains the
+old mode. Fenced commands verify completion before detach/unref or
+DMA backing release. A timeout, error or malformed fence resets the
+device before either resource is freed. The profile is one scanout,
+up to 2048 pixels per dimension and 8 MiB backing, with no mmap of DMA
+memory, panning, 3D, hardware cursor, or automatic hotplug mode
+switching. Existing framebuffer major 19 is used only when manually
+activating this service on i386; the original framebuffer driver is
+not replaced for other architectures.
+
+Add a modern 2D GPU to the QEMU guest:
+```sh
+-device virtio-gpu-pci,disable-legacy=on
+```
+In the built MINIX guest, with a graphical QEMU display selected:
+```sh
+# If not already present:
+mknod /dev/fb0 c 19 0
+chmod 600 /dev/fb0
+minix-service up /service/virtio_gpu -dev /dev/fb0
+# Copy releasetools/virtio_gpu_guest_probe.c into the guest:
+cc -o /tmp/gpu-probe virtio_gpu_guest_probe.c
+/tmp/gpu-probe /dev/fb0
+minix-service down virtio_gpu
+```
+The probe requests 800x600, writes three color bands, checks exact
+guest readback and issues a full flush. Verify that the actual QEMU
+window shows red/green/blue bands. Repeat mode changes and shutdown;
+the probe source compiles but has **not run in a guest**, and the
+native service link/actual scanout remain unqualified.
+
+```sh
+sh releasetools/test_virtio_gpu_core.sh
+sh releasetools/test_virtio_gpu_service.sh
+VIRTIO_GPU_UBSAN=1 sh releasetools/test_virtio_gpu_service.sh
+```
+The actual source is exercised against a host GPU wire peer that
+copies real pixel bytes on transfer and checks flush, fences, mode
+replacement, allocation and grant refusal, detach/unref and reset
+before freeing backing. The service and guest probe compile to
+ELF32 i386 UP/SMP and ELF64 AMD64 56/120.
+
+### VirtIO sound PCM service (guest qualification pending)
+
+The optional `virtio_snd` character service uses modern VirtIO PCI
+(device 25) and all four existing split queues (control, event,
+playback TX, capture RX). It obtains stream capabilities and picks
+one supported output/input stream, requests signed 16-bit
+little-endian PCM at 48 kHz, mono or stereo as supported, and
+implements actual PCM_SET_PARAMS, PREPARE, START, STOP and RELEASE
+and full-period message DMA. No shared-memory or optional PCM feature
+is negotiated. One blocking audio client uses the existing minor-0
+`/dev/audio` ABI; supported DSP ioctls include rate, stereo, size,
+bits, sign, max fragment, reset, pause and resume. The fixed period is
+3840 bytes; short aligned playback is padded with silence, capture
+retains completed unused bytes for the next read. Unsupported
+formats and non-frame-aligned sizes are rejected; nonblocking writes
+or capture cache misses return EAGAIN. Capture is not started on a
+write-only open. Mixer, real-time streaming/latency guarantee, DSP
+free-buffer/sample queries, and compressed audio are not provided.
+STOP precedes RELEASE on close; an XRUN event triggers recovery on
+next period. Malformed results, grant errors and timeouts never
+publish unvalidated input; DMA storage is freed only after reset.
+
+For actual qualification, attach a modern QEMU sound device with
+a configured, authorized host audio backend supporting playback and
+capture:
+```sh
+# Use the host audio backend selected for the test:
+-audiodev <backend>,id=audio0
+-device virtio-snd-pci,audiodev=audio0,streams=2,disable-legacy=on
+```
+In the guest (ensure no competing driver owns audio major 13):
+```sh
+# If /dev/audio does not already exist:
+mknod /dev/audio c 13 0
+chmod 600 /dev/audio
+minix-service up /service/virtio_snd -dev /dev/audio
+# Using a user-supplied 48 kHz signed 16-bit stereo raw PCM test file:
+dd if=sample.raw of=/dev/audio bs=3840
+# Using an explicitly authorized test input source:
+dd if=/dev/audio of=/tmp/capture.raw bs=3840 count=50
+minix-service down virtio_snd
+```
+Check host playback/capture channels and sample bytes, both stream
+directions, STOP/RELEASE, and repeated start/stop. The real QEMU
+backend and native service link are **not tested** here; this is a
+blocking initial driver, not a low-latency production sound engine.
+
+```sh
+sh releasetools/test_virtio_snd_core.sh
+sh releasetools/test_virtio_snd_service.sh
+VIRTIO_SND_UBSAN=1 sh releasetools/test_virtio_snd_service.sh
+```
+The host test runs the actual source with a strict wire peer and
+validates PCM data bytes, TX/RX direction, capture caching, XRUN,
+control state, grant failures, malformed events/status and timeout
+reset. Service objects compile for i386 UP/SMP and AMD64 56/120.
+
+## Device-series qualification and remaining ownership blockers
+
+At the eight-service integration checkpoint, the actual RNG, console,
+SCSI, 9P, FS, input, GPU and sound callback sources have passed the
+host transport fixtures (normal and UBSan) and target-object builds
+for i386 UP/SMP and AMD64 IPC 56/120. GCC `-fanalyzer` with the i386
+MINIX headers and warnings-as-errors reported no diagnostics on these
+eight service sources (too-complex diagnostics omitted). Existing
+Block/Network host regressions, PCI/modern transport and lifecycle
+tests, all eleven CPU-only cores, ELF status checks, and existing VM
+DMA lease registry tests were also exercised. The i386 lease wrapper
+compile/link fixture passes after preserving the selected IPC header
+overlay; executing the i386 fixture is unavailable on the current
+host. None of these are actual guest/device qualification.
+
+The optional CI `virtio_devices` input adds real RNG, SCSI and 9P
+probes to the existing legacy/modern VirtIO runtime lanes. It verifies
+the newly linked service executables during the native release build,
+and requires the three independent guest result markers. The SCSI
+drive is disposable and checked byte-for-byte on the host after QEMU
+exits; 9P uses a temporary isolated read-only export and verifies that
+writes and link traversal fail. The candidate branch
+`draft/i386-virtio-devices-20261230` requests this focused CI only
+on commit messages containing `[minix-virtio-devices]`. Normal pushes
+on that branch do not launch the build job. Guest qualification is
+pending until CI reports actual results; the console, FS, input, GPU,
+and sound still require their separate real backend tests.
+
+### Common VM physical ownership prerequisite (implemented; disabled)
+
+The VM-private allocator-integrated registry in
+[`PHYS-OWNERSHIP.md`](../../minix/servers/vm/PHYS-OWNERSHIP.md)
+now provides bound service/BDF/incarnation identities, positively
+authorized external aperture records, one-shot operation permits and
+quarantine on ambiguous outcomes. It modifies the real free bitmap and
+blocks overlapping ordinary physical mappings and generic frees.
+There is no public VM IPC call or additional mapping privilege.
+
+* **Balloon:** reserve ordinary free RAM in VM, fence and scrub before
+  PFN submission, keep it exclusively held until verified deflation,
+  scrub before returning to the allocator.
+* **Memory:** admit a trusted, previously reserved block only after
+  verified PLUG and scrub; withdraw all free pages before UNPLUG,
+  refuse allocated or pinned pages, require range fencing, roll back on
+  definite NACK. If the owner disappears, freeze all its online ranges
+  so even later frees cannot make those frames allocatable.
+* **Persistent Memory:** separately authorized permanent reservation,
+  bounded VM-internal physical copy, dirty/flush lifecycle with
+  independent CPU cache writeback proof. PMEM is never ordinary RAM
+  and is not scrubbed on registration, write or flush.
+
+```sh
+sh releasetools/test_vm_phys_owner.sh
+```
+
+This links actual VM allocator/registry/mapping/ACL sources and compiles
+i386 UP/SMP plus AMD64 IPC 56/120; the host fixture and UBSan check
+ownership transitions, failures, aliases and subsequent allocations.
+The actual hardware paths remain disabled. The missing trusted PCI/RS
+reservation broker, positive platform aperture source, DMA/CPU fence
+and crash/recovery qualification must be implemented before wiring
+device IPC or claiming guest operation. The present allocator retains
+its 4-GiB physical limit on both architectures, and hot removal does not
+migrate live pages. No new driver functionality is claimed.
+
+### Integrated i386 qualification (2026-12-30)
+
+The device branch includes the prior i386 VirtIO Block span-mapping
+candidate. CI #130 stopped in the freestanding VM ownership fixture
+before the release build: the fortified string call macros expanded
+inside two fixture function definitions. Define those fixture functions
+with parenthesized names, retaining fortified call handling, production
+VM code and all existing checks. The unmodified fixture passes on an
+unfortified host but fails with fortification enabled; the corrected
+fixture passes in both modes (ELF32 compile/link; ELF64 execution and
+UBSan). The eight service host fixtures and their target-object checks
+pass. The experimental ownership broker/hardware activation remains
+disabled, and no new service is considered guest-qualified until the
+actual selected runtime checks complete.
+
+### Native service link qualification (2026-12-30)
+
+[Full i386 CI #131](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52738519596)
+passed host preflight and the cross-toolchain, then stopped at the native
+random service link. The existing NetBSD `explicit_memset` implementation
+was absent from the shared minimal C library used by MINIX services. Add
+its original common source to the libminc production object manifest,
+including the bitcode graph; do not remove or replace the deliberate
+clearing calls. The new host preflight builds the real object from the
+production libminc recipe and requires symbol resolution for random,
+VirtIO RNG and VirtIO SCSI target objects on both data models. It executes
+only a normal local buffer clearing fixture, not a guest device. Full
+release and guest qualification are still required.
+
+### i386 CI #142: initial 9P filesystem status
+
+Both QEMU transports completed the normal SCSI guest write/read comparison
+and service shutdown. Both 9P services attached the isolated export, but VFS
+returned ENOSYS from mount: after successful READSUPER, VFS requires STATVFS,
+and the service table lacked that callback. Implement the standard callback
+using the existing VTreeFS convention, adding read-only and no-truncation
+flags and the name limit. Host filesystem capacity is not disclosed; unknown
+counts remain zero in the existing zero-initialized fsdriver result. No new
+wire request, mount authority or mutation is added. The host fixture exercises
+the registered callback before, during and after mounts and verifies no RPC is
+issued. Full guest mount/read/unmount and independent scratch persistence
+remain required; network timeouts are a separate unresolved issue.
+
+### i386 stable #145 and input service lifecycle
+
+[Full i386 CI #145](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52928758711)
+completed all 25 jobs with no skipped job. Both legacy and modern VirtIO
+Block/Network and RNG/SCSI/9P scopes passed real QEMU operation, including
+the verified isolated SCSI scratch image and two read-only 9P cycles.
+The existing BIOS/UEFI, USB and SATA installation, reinstall, SMP and
+extended tests also passed. The stable revision is the tested commit
+`7c4283b5`; the remaining console/input/GPU/sound/FS service source
+and host tests do not establish guest hardware operation.
+
+In the next input service candidate, the capability bitmaps, axis
+metadata, device-type flags and dropped-frame state are cleared after
+normal device cleanup and before the next capability negotiation.
+Previously the host fixture reset part of this state itself, masking
+stale types in subsequent initializations. Remove that fixture reset;
+the real service now passes consecutive keyboard, mouse, tablet,
+wheel-only and no-capability cases and a fresh keyboard after cleanup.
+An advertised relative wheel alone is a supported pointer capability,
+consistent with the existing wheel event translation. Unadvertised axis
+events are still ignored. No device permissions, queue ownership rules
+or input routing changes are made. The host peer and target object
+checks are not a real QEMU input session.
+
+### Sound format reapplication
+
+Reapplying the current valid mono/stereo format is a no-op, consistent
+with the fixed-format rate and sample-size setters. Previously this
+ordinary ioctl stopped both PCM streams and discarded unread capture
+bytes. A genuine channel change still stops and releases both streams
+before changing the format; unsupported channel requests remain refused.
+The actual service host peer verifies continued playback, exact cached
+capture readback without another period and normal mono reconfiguration.
+The sh and Bash normal/UBSan tests and ELF32 UP/SMP and ELF64 IPC56/120
+object checks passed; no QEMU audio device has been qualified by this test.
+
+### VirtIO-FS mount status
+
+The read-only FUSE service needs the same standard STATVFS callback as
+the 9P service: VFS requests it after successful READSUPER, and
+libfsdriver otherwise returns ENOSYS. Report the local read-only and
+no-truncation flags and name limit; unknown capacity counts remain zero.
+No host-statistics RPC, extra access or mutation is introduced. The
+ordinary host peer checks the registered callback before and after a
+mount, during a live session and following an existing transport stop,
+without issuing a request to the host. Normal and UBSan tests pass in
+sh and Bash, and the actual ELF32 UP/SMP and ELF64 IPC56/120 objects
+compile. Actual VirtIO-FS guest mounting remains unqualified.
+
+The source inventory gate covers every native fsdriver mount table in
+the filesystem and support-library trees. Nine ordinary tables register
+STATVFS (MFS, EXT2, ISOFS, PTYFS, 9P, VirtIO-FS, PUFFS, SFFS and
+VTreeFS). ProcFS, HGFS and VBFS use the corresponding common tables.
+The sole PFS exception is deliberate: VFS has a separate READSUPER-only
+internal pipe mount and excludes PFS from reported filesystem statistics.
+The preflight fails for a missing or null ordinary callback and runs
+before the real service fixtures. PUFFS and SFFS still require a usable
+backend; static registration does not qualify every filesystem at runtime.

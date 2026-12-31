@@ -6,6 +6,7 @@ SUBDIR+=	ahci
 SUBDIR+=	fbd
 SUBDIR+=	filter
 SUBDIR+=	virtio_blk
+SUBDIR+=	virtio_scsi
 .  endif # ${MACHINE_ARCH} == "i386"
 
 .  if ${MACHINE_ARCH} == "earm"

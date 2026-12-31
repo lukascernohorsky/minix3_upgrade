@@ -230,8 +230,8 @@ for bits in 32 64; do
     test "$(grep -Fxc "PASS: host-model GCC ELF$bits production lexer main uses hosted mode with strict prototypes" "$log")" -eq 1
     test "$(grep -Fxc "PASS: ELF$bits production libedit 25-object manifest and six generated headers (host GCC archive not qualified)" "$log")" -eq 1
 done
-test "$(grep -Fxc 'PASS: ELF32 actual libminc production ordered object manifests (141 native, 272 bitcode graph; no duplicates)' "$log")" -eq 1
-test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (142 native, 274 bitcode graph; no duplicates)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: ELF32 actual libminc production ordered object manifests (142 native, 274 bitcode graph; no duplicates)' "$log")" -eq 1
+test "$(grep -Fxc 'PASS: ELF64 actual libminc production ordered object manifests (143 native, 276 bitcode graph; no duplicates)' "$log")" -eq 1
 test "$(grep -Fxc "PASS: host-ABI ELF64 pure production integer square root at all 65535 square boundaries" "$log")" -eq 1
 test "$(grep -Fxc "PASS: host-ABI ELF64 production CPU usage initialization, read-only snapshot, full utilization and idle decay" "$log")" -eq 1
 test "$(grep -Fxc 'PASS: production host libnbcompat (111 objects), nbperf (6 objects), nbtic (3 objects) and actual installation' "$log")" -eq 1

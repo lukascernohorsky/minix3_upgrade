@@ -27,6 +27,9 @@ SRCS+=	hesiod.c
 
 SRCS+=	getaddrinfo.c getnameinfo.c
 .if (${USE_INET6} != "no")
+# The resolver and numeric address functions compile their IPv6 paths
+# conditionally, independently of the source-list selection above.
+CPPFLAGS+=	-DINET6
 SRCS+=	ip6opt.c rthdr.c inet6_scopeid.c
 .endif
 SRCS+=	vars6.c

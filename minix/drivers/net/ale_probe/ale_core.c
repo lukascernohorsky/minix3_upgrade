@@ -437,6 +437,22 @@ read_phy_caps(const struct ale_io *io, struct ale_info *info)
     return 0;
 }
 
+static void
+clear_media(struct ale_info *info)
+{
+    info->phy_status = 0;
+    info->phy_control = 0;
+    info->phy_base_caps = 0;
+    info->phy_ext_caps = 0;
+    info->phy_caps_valid = 0;
+    info->phy_ext_sampled = 0;
+    info->media = ALE_MEDIA_UNAVAILABLE;
+    info->speed_mbps = 0;
+    info->full_duplex = 0;
+    info->pause = ALE_PAUSE_UNKNOWN;
+    info->role_1000t = ALE_1000T_UNKNOWN;
+}
+
 /* Qualify a diagnostic PHY media sample, never change advertisements,
  * restart negotiation, configure the MAC or enable data transfer.
  */
@@ -449,6 +465,7 @@ read_media(const struct ale_io *io, struct ale_info *info)
     unsigned int speed;
     int error;
 
+    clear_media(info);
     if ((error = read_bmsr(io, &info->phy_status, NULL)) != 0 ||
         (error = mdio_operation(io, ALE_MDIO_BMCR, 1,
             &info->phy_control)) != 0)
@@ -554,6 +571,73 @@ read_media(const struct ale_io *io, struct ale_info *info)
     info->pause = pause;
     info->role_1000t = role;
     return 0;
+}
+
+/* Keep link notifications independent from individual status/capability
+ * register changes. Only qualified resolved media describes an up link.
+ */
+static enum ale_link_event
+link_event(const struct ale_info *before, const struct ale_info *after)
+{
+    if (before->media != ALE_MEDIA_RESOLVED &&
+        after->media == ALE_MEDIA_RESOLVED)
+        return ALE_LINK_UP;
+    if (before->media == ALE_MEDIA_RESOLVED &&
+        after->media != ALE_MEDIA_RESOLVED)
+        return ALE_LINK_DOWN;
+    if (before->media != after->media ||
+        (after->media == ALE_MEDIA_RESOLVED &&
+        (before->speed_mbps != after->speed_mbps ||
+        before->full_duplex != after->full_duplex ||
+        before->pause != after->pause ||
+        before->role_1000t != after->role_1000t)))
+        return ALE_LINK_CHANGED;
+    return ALE_LINK_UNCHANGED;
+}
+
+static int
+check_phy_identity(const struct ale_io *io, const struct ale_info *info)
+{
+    uint16_t id1, id2;
+    int error;
+
+    if ((error = mdio_operation(io, ALE_MDIO_PHYID1, 1, &id1)) != 0 ||
+        (error = mdio_operation(io, ALE_MDIO_PHYID2, 1, &id2)) != 0)
+        return error;
+    if (id1 != info->phy_id1 || id2 != info->phy_id2)
+        return EIO;
+    return 0;
+}
+
+int
+ale_media_refresh(const struct ale_io *io, struct ale_info *info,
+    enum ale_link_event *event)
+{
+    struct ale_info result;
+    int error;
+
+    if (io == NULL || io->read32 == NULL || io->write32 == NULL ||
+        io->delay == NULL || info == NULL || event == NULL ||
+        (info->phy_id1 == 0 && info->phy_id2 == 0) ||
+        (info->phy_id1 == 0xffffU && info->phy_id2 == 0xffffU))
+        return EINVAL;
+
+    /* A refresh never resets a controller, changes PHY configuration or
+     * enables data transfer. Check the captured PHY ID values before and
+     * after sampling, and never keep resolved data from a failed sample.
+     * These IDs are model identifiers, not a physical lifetime token.
+     */
+    result = *info;
+    error = check_phy_identity(io, &result);
+    if (error == 0)
+        error = read_media(io, &result);
+    if (error == 0)
+        error = check_phy_identity(io, &result);
+    if (error != 0)
+        clear_media(&result);
+    *event = link_event(info, &result);
+    *info = result;
+    return error;
 }
 
 int

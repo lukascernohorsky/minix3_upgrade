@@ -38,13 +38,13 @@ sort "$work/fragment-order" > "$work/expected"
 for bits in 32 64; do
     case "$bits" in
       32) machine=i386; arch=i386; machdesc='Intel 80386'; emulation=elf_i386
-          expected_no=09b35f8e081d75639379b7089e34a18ac24d5a203f680225d0e9e7aa8fb9713d
-          expected_yes=68384a4036e1ea459298b3b69e1a02eb5546c42620dd1db25c5661f1af3a83b3
-          count_no=141; count_yes=272;;
-      64) machine=amd64; arch=x86_64; machdesc='Advanced Micro Devices X86-64'; emulation=elf_x86_64
-          expected_no=50f40c2af16f33c4f26e5bfb99325e4ee6e2ad13023c440503df1bf1d2704c3f
-          expected_yes=769269954c335fb42989808f5ab55e4f4dde840d2502b472476e8a74daac6ceb
+          expected_no=3cb46716603d4a0b46fefeca8c82b25ab8e4df419bdd2c1a137b8b1fc7f9c5b1
+          expected_yes=7f576b1a1b6632edd8e858629a79c24190c79f7b7930ec90af981333de7ff0d8
           count_no=142; count_yes=274;;
+      64) machine=amd64; arch=x86_64; machdesc='Advanced Micro Devices X86-64'; emulation=elf_x86_64
+          expected_no=b4b1035bf28e089b69889f58d45d1deacadea24fa57f1578933ac9e7fc2f556c
+          expected_yes=8b56216604085b7f4acbdb5bc118cfa932e1c23d51d0979085bb035714e29321
+          count_no=143; count_yes=276;;
     esac
     x86_archive_model
     inc="$headers/ELF$bits"

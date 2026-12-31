@@ -18,9 +18,9 @@
 #define BITMAP_CHUNKS(nr_bits) (((nr_bits)+BITCHUNK_BITS-1)/BITCHUNK_BITS)
 #define MAP_CHUNK(map,bit) (map)[((bit)/BITCHUNK_BITS)]
 #define CHUNK_OFFSET(bit) ((bit)%BITCHUNK_BITS)
-#define GET_BIT(map,bit) ( MAP_CHUNK(map,bit) & (1 << CHUNK_OFFSET(bit) ))
-#define SET_BIT(map,bit) ( MAP_CHUNK(map,bit) |= (1 << CHUNK_OFFSET(bit) ))
-#define UNSET_BIT(map,bit) ( MAP_CHUNK(map,bit) &= ~(1 << CHUNK_OFFSET(bit) ))
+#define GET_BIT(map,bit) ( MAP_CHUNK(map,bit) & ((bitchunk_t)1 << CHUNK_OFFSET(bit) ))
+#define SET_BIT(map,bit) ( MAP_CHUNK(map,bit) |= ((bitchunk_t)1 << CHUNK_OFFSET(bit) ))
+#define UNSET_BIT(map,bit) ( MAP_CHUNK(map,bit) &= ~((bitchunk_t)1 << CHUNK_OFFSET(bit) ))
 
 #if defined(CONFIG_SMP) && defined(__GNUC__)
 #if !defined(__ASSEMBLY__) && !defined(__ASSEMBLER__)

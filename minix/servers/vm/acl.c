@@ -60,6 +60,15 @@ acl_check(struct vmproc *vmp, int call)
 	return OK;
 }
 
+/* An ownership reservation requires an RS-assigned service ACL, not
+ * merely the legacy "no ACL allows all" behavior. */
+int
+acl_is_system(const struct vmproc *vmp)
+{
+	return vmp->vm_acl >= FIRST_SYS_ACL && vmp->vm_acl < NR_SYS_PROCS &&
+	    GET_BIT(acl_inuse, vmp->vm_acl) != 0;
+}
+
 /*
  * Assign a call mask to a process.  User processes share the first ACL entry.
  * System processes are assigned to any of the other slots.  For user

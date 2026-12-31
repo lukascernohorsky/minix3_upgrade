@@ -755,7 +755,8 @@ reorder(struct addrinfo *sentinel, struct servent_data *svd)
 static int
 get_addrselectpolicy(struct policyhead *head)
 {
-#ifdef INET6
+/* MINIX lwIP has no NetBSD address-selection-policy sysctl. */
+#if defined(INET6) && defined(IPV6CTL_ADDRCTLPOLICY)
 	static const int mib[] = { 
 	    CTL_NET, PF_INET6, IPPROTO_IPV6, IPV6CTL_ADDRCTLPOLICY };
 	static const u_int miblen = (u_int)__arraycount(mib);

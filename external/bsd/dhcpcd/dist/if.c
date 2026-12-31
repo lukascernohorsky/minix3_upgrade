@@ -90,13 +90,9 @@ if_free(struct interface *ifp)
 	free(ifp);
 }
 
-int
-if_opensockets(struct dhcpcd_ctx *ctx)
+static int
+if_openquerysockets(struct dhcpcd_ctx *ctx)
 {
-
-	if ((ctx->link_fd = if_openlinksocket()) == -1)
-		return -1;
-
 	ctx->pf_inet_fd = xsocket(PF_INET, SOCK_DGRAM, 0, O_CLOEXEC);
 	if (ctx->pf_inet_fd == -1)
 		return -1;
@@ -114,6 +110,14 @@ if_opensockets(struct dhcpcd_ctx *ctx)
 #endif
 
 	return 0;
+}
+
+int
+if_opensockets(struct dhcpcd_ctx *ctx)
+{
+	if ((ctx->link_fd = if_openlinksocket()) == -1)
+		return -1;
+	return if_openquerysockets(ctx);
 }
 
 int
@@ -343,6 +347,20 @@ if_discover(struct dhcpcd_ctx *ctx, int argc, char * const *argv)
 			if ((argc == 0 || argc == -1) &&
 			    ctx->ifac == 0 && !if_hasconf(ctx, p))
 				continue;
+		}
+
+		/* Lease dumps normally have no daemon sockets. Open only
+		 * the query sockets after matching an interface. An explicit
+		 * pathname dump has no match and needs no sockets. */
+		if ((ctx->options & DHCPCD_DUMPLEASE) &&
+		    ctx->pf_inet_fd == -1) {
+			if (if_openquerysockets(ctx) == -1) {
+				int saved_errno = errno;
+				freeifaddrs(ifaddrs);
+				free(ifs);
+				errno = saved_errno;
+				return NULL;
+			}
 		}
 
 		if (if_vimaster(ctx, p) == 1) {
