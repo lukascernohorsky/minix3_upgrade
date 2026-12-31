@@ -482,6 +482,8 @@ int unmount(
   struct vnode *vp;
   struct vmnt *vmp_i = NULL, *vmp = NULL;
   int count, locks, r;
+  unsigned int old_flags;
+  int old_max_reqs;
 
   /* Find vmnt that is to be unmounted */
   for (vmp_i = &vmnt[0]; vmp_i < &vmnt[NR_MNTS]; ++vmp_i) {
@@ -516,25 +518,30 @@ int unmount(
 	return r;
   }
 
-  /* This FS will now disappear, so stop listing it in statistics. */
-  vmp->m_flags &= ~VMNT_CANSTAT;
+  /* Tell FS to drop all inode references for root inode except 1.
+   * Keep the surviving root and parent mountpoint referenced on failure. */
+  if ((r = vnode_clean_refs(vmp->m_root_node)) != OK) {
+	unlock_vmnt(vmp);
+	return r;
+  }
 
-  /* Tell FS to drop all inode references for root inode except 1. */
-  vnode_clean_refs(vmp->m_root_node);
+  old_flags = vmp->m_flags;
+  old_max_reqs = vmp->m_comm.c_max_reqs;
+  vmp->m_flags &= ~VMNT_CANSTAT;
+  vmp->m_comm.c_max_reqs = 1;
+
+  /* Do not destroy mount state before the filesystem confirms unmount. */
+  if ((r = req_unmount(vmp->m_fs_e)) != OK) {
+	vmp->m_flags = old_flags;
+	vmp->m_comm.c_max_reqs = old_max_reqs;
+	unlock_vmnt(vmp);
+	return r;
+  }
 
   if (vmp->m_mounted_on) {
 	put_vnode(vmp->m_mounted_on);
 	vmp->m_mounted_on = NULL;
   }
-
-  vmp->m_comm.c_max_reqs = 1;	/* Force max concurrent reqs to just one, so
-				 * we won't send any messages after the
-				 * unmount request */
-
-  /* Tell FS to unmount */
-  if ((r = req_unmount(vmp->m_fs_e)) != OK)              /* Not recoverable. */
-	printf("VFS: ignoring failed umount attempt FS endpoint: %d (%d)\n",
-	       vmp->m_fs_e, r);
 
   if (is_nonedev(vmp->m_dev)) free_nonedev(vmp->m_dev);
 

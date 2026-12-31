@@ -968,3 +968,28 @@ compile as ELF32; their AMD64 compilation still needs the native
 machine/lock.h header path. These checks do not qualify persistent
 flush, the final unmount transaction, or shutdown. No device
 authorization or release readiness policy is changed.
+
+### Ordinary native VM link and ordered device flush
+
+CI 68 (b57545e9bb1686f69fa5536228b754db24810a1d) completed both IPC jobs
+successfully. The subsequent ordinary AMD64 VM object set no longer
+depends on the legacy page-table alias operation for an optional VM
+replica: its native replica entry rejects the request before changing
+state. It is not a VM live-update implementation. The strict host link
+requires zero strong undefined symbols in the ELF64 executable, and
+compares its contents against the normal qualification boot ELF. The
+root, privilege, DMA and RS authorization policies remain unchanged.
+
+MFS now requires the driver to complete DIOCFLUSH after successful
+writeback on writable mounted devices, including before committing a clean
+unmount. A failed clean commit, invalidate or close retains the mount
+and root reference; if restoring the dirty marker fails, ordinary
+requests are barred until a durable dirty marker can be restored. Raw
+block fsync also syncs the owning filesystem and requires the actual
+driver flush. The memory driver acknowledges only completed synchronous
+RAM copies, not persistence. The superblock writer preserves the
+partition bootstrap and bytes outside the superblock. Fault injection
+exercises the real MFS, shared cache and VFS paths; it is not SATA
+installation or a disk-reboot test. Dynamic privileged service startup,
+native VM replica ownership transfer, full toolchain/userland builds and
+the release gate remain separate prerequisites.

@@ -23,7 +23,6 @@ memcpy
 memmove
 memset
 minix_stack_build_at
-pt_ptmap
 realloc
 snprintf
 strchr

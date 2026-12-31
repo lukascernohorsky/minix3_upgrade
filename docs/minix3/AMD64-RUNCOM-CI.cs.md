@@ -933,3 +933,26 @@ se přeložily jako ELF32/IPC56 a ELF64/IPC56, IPC120. Callbacky PUFFS se
 přeložily v ELF32; AMD64 sestavení ještě vyžaduje nativní hlavičku
 machine/lock.h. Nejde o kvalifikaci trvalého flush, konečné transakce
 odpojení či shutdown. Autorizace zařízení ani ochrana vydání se nemění.
+
+### Běžný nativní link VM a pořadí skutečného flush zařízení
+
+CI 68 (b57545e9bb1686f69fa5536228b754db24810a1d) prošlo pro oba
+profily IPC. Nová běžná sada objektů AMD64 VM již nepotřebuje
+historické aliasy stránkovacích tabulek kvůli volitelné kopii VM:
+nativní operace kopie odmítá požadavek před změnou stavu. Nejde o
+implementaci live update. Přísný hostitelský link požaduje nulový počet
+silných nedefinovaných symbolů ELF64 a porovnává výsledek s běžným
+kvalifikačním boot ELF. Ochrany kořene, privilegií, DMA a RS se nemění.
+
+MFS po úspěšném zápisu vyžaduje dokončení DIOCFLUSH skutečným ovladačem
+zapisovatelného zařízení, i před potvrzením čistého odpojení. Neúspěšné
+potvrzení čistého příznaku, invalidace nebo zavření zachová mount a
+referenci kořene; pokud selže obnovení špinavého příznaku, běžné požadavky
+jsou odmítány až do jeho trvalého obnovení. Fsync blokového zařízení
+synchronizuje příslušný FS a skutečný ovladač. Paměťový ovladač potvrzuje
+jen dokončené synchronní kopie v RAM, nikoli persistenci. Zápis
+superbloku zachovává zaváděcí oblast oddílu i okolní bajty.
+Regrese s injektovanými chybami spouštějí skutečné rutiny MFS, cache a VFS;
+nejde o instalaci či restart ze SATA. Dynamický start privilegovaných
+služeb, přenos vlastnictví mezi instancemi VM, úplný build toolchainu a
+userlandu a ochrana release jsou samostatné předpoklady.

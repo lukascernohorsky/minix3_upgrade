@@ -806,32 +806,40 @@ static int read_block(struct buf *bp, size_t block_size)
 /*===========================================================================*
  *				lmfs_invalidate				     *
  *===========================================================================*/
-void lmfs_invalidate(
-  dev_t device			/* device whose blocks are to be purged */
-)
+int lmfs_invalidate(dev_t device)
 {
-/* Remove all the blocks belonging to some device from the cache. */
+  struct buf *bp;
+  int r;
+  unsigned int i;
 
-  register struct buf *bp;
+  if (device == NO_DEV) return EINVAL;
 
-  assert(device != NO_DEV);
-
-  for (bp = &buf[0]; bp < &buf[nr_bufs]; bp++) {
-	if (bp->lmfs_dev == device) {
-		assert(bp->data);
-		assert(bp->lmfs_bytes > 0);
-		munmap_t(bp->data, bp->lmfs_bytes);
-		bp->lmfs_dev = NO_DEV;
-		bp->lmfs_bytes = 0;
-		bp->data = NULL;
-	}
+  /* Never discard a dirty or in-use buffer. Check the entire device
+   * before either local or VM cache state is changed. */
+  for (i = 0; i < nr_bufs; i++) {
+	bp = &buf[i];
+	if (bp->lmfs_dev == device &&
+	    (bp->lmfs_count != 0 || !lmfs_isclean(bp)))
+		return EBUSY;
   }
 
-  /* Clear the cache even if VM caching is disabled for the file system:
-   * caching may be disabled as side effect of an error, leaving blocks behind
-   * in the actual VM cache.
-   */
-  vm_clear_cache(device);
+  /* Clear the VM cache even if currently disabled: an earlier successful
+   * cache registration may otherwise leave stale copies behind. */
+  if ((r = vm_clear_cache(device)) != OK)
+	return r;
+
+  for (i = 0; i < nr_bufs; i++) {
+	bp = &buf[i];
+	if (bp->lmfs_dev != device) continue;
+	if (!(bp->lmfs_flags & VMMC_EVICTED)) {
+		assert(bp->data && bp->lmfs_bytes > 0);
+		munmap_t(bp->data, bp->lmfs_bytes);
+	}
+	bp->lmfs_dev = NO_DEV;
+	bp->lmfs_bytes = 0;
+	bp->data = NULL;
+  }
+  return OK;
 }
 
 /*===========================================================================*

@@ -45,7 +45,7 @@ int lmfs_get_block_ino(struct buf **bpp, dev_t dev, block64_t block, int how,
 void lmfs_put_block(struct buf *bp);
 void lmfs_free_block(dev_t dev, block64_t block);
 void lmfs_zero_block_ino(dev_t dev, ino_t ino, u64_t off);
-void lmfs_invalidate(dev_t device);
+int lmfs_invalidate(dev_t device);
 void lmfs_prefetch(dev_t dev, const block64_t *blockset, unsigned int nblocks);
 void lmfs_setquiet(int q);
 void lmfs_set_blockusage(fsblkcnt_t btotal, fsblkcnt_t bused);

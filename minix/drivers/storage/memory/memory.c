@@ -20,6 +20,7 @@
 #include <minix/chardriver.h>
 #include <minix/blockdriver.h>
 #include <sys/ioc_memory.h>
+#include <sys/ioc_disk.h>
 #include <minix/ds.h>
 #include <minix/vm.h>
 #include <machine/param.h>
@@ -523,6 +524,18 @@ static int m_block_ioctl(devminor_t minor, unsigned long request,
   int s;
   void *mem;
   int is_imgrd = 0;
+
+  if (request == DIOCFLUSH) {
+	/* The transfer routine completes its copy into backing memory
+	 * synchronously. No volatile write cache is queued behind it.
+	 * This acknowledges completion in RAM, not persistent storage. */
+	if ((dv = m_block_part(minor)) == NULL)
+		return ENXIO;
+	if (openct[minor] <= 0 || !dv->dv_size || !m_vaddrs[minor] ||
+	    m_vaddrs[minor] == (vir_bytes)MAP_FAILED)
+		return EIO;
+	return OK;
+  }
 
   if (request != MIOCRAMSIZE)
 	return EINVAL;

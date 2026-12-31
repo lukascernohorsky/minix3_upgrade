@@ -250,10 +250,14 @@ int do_rs_update(message *m_ptr)
  *===========================================================================*/
 static int rs_memctl_make_vm_instance(struct vmproc *new_vm_vmp)
 {
-#if defined(__x86_64__) && defined(__LP64__) && defined(MINIX_AMD64_BOOTSTRAP_VM)
-	/* Boot qualification only: native live-update transport is not yet
-	 * implemented. Refuse before pinning memory or changing instance state.
-	 * The normal native build still requires pt_ptmap. */
+#if defined(__x86_64__) && defined(__LP64__)
+	/* The initial native VM runs under a sealed kernel-owned root. A
+	 * second VM instance cannot inherit writable aliases of active
+	 * page tables as on legacy architectures. Until a kernel-mediated
+	 * ownership transfer has been implemented, refuse the optional
+	 * replica operation before pinning or changing instance state.
+	 * This restriction applies to every native build, not only a
+	 * qualification executable. Ordinary service startup is separate. */
 	(void)new_vm_vmp;
 	return ENOTSUP;
 #else

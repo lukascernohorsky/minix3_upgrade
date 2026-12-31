@@ -383,7 +383,7 @@ int lock_vnode(struct vnode *vp, tll_access_t locktype);
 void unlock_vnode(struct vnode *vp);
 void dup_vnode(struct vnode *vp);
 void put_vnode(struct vnode *vp);
-void vnode_clean_refs(struct vnode *vp);
+int vnode_clean_refs(struct vnode *vp);
 void upgrade_vnode_lock(struct vnode *vp);
 
 /* write.c */

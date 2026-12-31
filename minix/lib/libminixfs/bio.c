@@ -261,6 +261,5 @@ lmfs_bflush(dev_t dev)
 		return r;
 
 	/* Then purge any blocks associated with the device. */
-	lmfs_invalidate(dev);
-	return OK;
+	return lmfs_invalidate(dev);
 }

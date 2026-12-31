@@ -102,6 +102,11 @@ struct fsdriver {
 	int (*fdr_bflush)(dev_t dev);
 	void (*fdr_postcall)(void);
 	void (*fdr_other)(const message *m_ptr, int ipc_status);
+	/* Checked unmount leaves the filesystem mounted on failure.
+	 * A server implements either this or the legacy void callback. */
+	int (*fdr_unmount_checked)(void);
+	/* Optional admission check for a recognized VFS request. */
+	int (*fdr_admit)(unsigned int request);
 };
 
 /* Functions defined by libfsdriver. */

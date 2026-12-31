@@ -20,6 +20,7 @@
 
 #include "fs.h"
 #include <fcntl.h>
+#include <sys/ioc_disk.h>
 #include <assert.h>
 #include <unistd.h>
 #include <string.h>
@@ -317,6 +318,19 @@ int do_fsync(void)
 
   if ((rfilp = get_filp(fd, VNODE_READ)) == NULL)
 	return(err_code);
+
+  if (S_ISBLK(rfilp->filp_vno->v_mode)) {
+	struct vnode *vp = rfilp->filp_vno;
+
+	lock_bsf();
+	if (vp->v_bfs_e == NONE || vp->v_sdev == NO_DEV)
+		r = ENXIO;
+	else if ((r = req_sync(vp->v_bfs_e)) == OK)
+		r = bdev_ioctl(vp->v_sdev, who_e, DIOCFLUSH, 0);
+	unlock_bsf();
+	unlock_filp(rfilp);
+	return r;
+  }
 
   dev = rfilp->filp_vno->v_dev;
   unlock_filp(rfilp);

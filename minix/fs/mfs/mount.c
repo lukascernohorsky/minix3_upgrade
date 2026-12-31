@@ -94,8 +94,18 @@ int fs_mount(dev_t dev, unsigned int flags, struct fsdriver_node *root_node,
   /* Mark it dirty */
   if(!superblock.s_rd_only) {
 	  superblock.s_flags &= ~MFSFLAG_CLEAN;
-	  if(write_super(&superblock) != OK)
-		panic("mounting: couldn't write dirty superblock");
+	  if ((r = write_super(&superblock)) != OK ||
+	      (r = fs_flush_device()) != OK) {
+		/* Do not admit a filesystem for writes unless the dirty
+		 * marker has reached its backing device. No user data
+		 * has been changed by this failed mount attempt. */
+		printf("MFS: cannot commit dirty superblock (%d)\n", r);
+		superblock.s_rd_only = TRUE;
+		put_inode(root_ip);
+		bdev_close(fs_dev);
+		superblock.s_dev = NO_DEV;
+		return r;
+	  }
   }
 
   return(r);
@@ -135,43 +145,71 @@ int fs_mountpt(ino_t ino_nr)
 /*===========================================================================*
  *				fs_unmount				     *
  *===========================================================================*/
-void fs_unmount(void)
+/* Restore the dirty marker after an unsuccessful clean commit or close.
+ * The previously synced data is durable; if the dirty marker cannot be
+ * re-established, bar ordinary requests until a retry durably restores
+ * the dirty marker. Do not rely on VFS having changed its mount flags. */
+static void unmount_restore_dirty(void)
 {
-/* Unmount a file system. */
-  int count;
-  struct inode *rip, *root_ip;
+  int r;
 
-  /* See if the mounted device is busy.  Only 1 inode using it should be
-   * open --the root inode-- and that inode only 1 time.  This is an integrity
-   * check only: VFS expects the unmount to succeed either way.
-   */
-  count = 0;
-  for (rip = &inode[0]; rip < &inode[NR_INODES]; rip++) 
-	  if (rip->i_count > 0 && rip->i_dev == fs_dev) count += rip->i_count;
-  if (count != 1)
-	printf("MFS: file system has %d in-use inodes!\n", count);
-
-  if ((root_ip = find_inode(fs_dev, ROOT_INODE)) == NULL)
-	panic("MFS: couldn't find root inode\n");
-   
-  put_inode(root_ip);
-
-  /* force any cached blocks out of memory */
-  fs_sync();
-
-  /* Mark it clean if we're allowed to write _and_ it was clean originally. */
-  if (!superblock.s_rd_only) {
-	superblock.s_flags |= MFSFLAG_CLEAN;
-	write_super(&superblock);
-  }
-
-  /* Close the device the file system lives on. */
-  bdev_close(fs_dev);
-
-  /* Throw out blocks out of the VM cache, to prevent corruption later. */
-  lmfs_invalidate(fs_dev);
-
-  /* Finish off the unmount. */
-  superblock.s_dev = NO_DEV;
+  superblock.s_flags &= ~MFSFLAG_CLEAN;
+  if ((r = write_super(&superblock)) != OK ||
+      (r = fs_flush_device()) != OK) {
+	printf("MFS: unmount rollback failed (%d), recovery required\n", r);
+	mfs_recovery_required = 1;
+  } else
+	mfs_recovery_required = 0;
 }
 
+int fs_unmount(void)
+{
+  int count, r;
+  struct inode *rip, *root_ip;
+
+  /* The mount survives every fallible step; keep the root reference
+   * until the writes, device flush, clean marker and close succeed. */
+  count = 0;
+  for (rip = &inode[0]; rip < &inode[NR_INODES]; rip++)
+	if (rip->i_count > 0 && rip->i_dev == fs_dev) count += rip->i_count;
+  if (count != 1)
+	return EBUSY;
+
+  root_ip = find_inode(fs_dev, ROOT_INODE);
+  if (!root_ip || root_ip->i_count != 1 || root_ip->i_nlinks == NO_LINK)
+	return EIO;
+
+  if ((r = fs_sync()) != OK)
+	return r;
+  if (IN_ISDIRTY(root_ip))
+	return EIO;
+
+  /* All user data and metadata are now written and, for a writable
+   * mounted device, flushed. Only then commit the CLEAN marker. */
+  if (!superblock.s_rd_only) {
+	superblock.s_flags |= MFSFLAG_CLEAN;
+	if ((r = write_super(&superblock)) != OK ||
+	    (r = fs_flush_device()) != OK) {
+		unmount_restore_dirty();
+		return r;
+	}
+  }
+
+  if ((r = lmfs_invalidate(fs_dev)) != OK) {
+	if (!superblock.s_rd_only)
+		unmount_restore_dirty();
+	return r;
+  }
+
+  if ((r = bdev_close(fs_dev)) != OK) {
+	if (!superblock.s_rd_only)
+		unmount_restore_dirty();
+	return r;
+  }
+
+  /* All data is clean and the root is linked: put_inode cannot need
+   * disk I/O. Only now release the remaining reference. */
+  put_inode(root_ip);
+  superblock.s_dev = NO_DEV;
+  return OK;
+}

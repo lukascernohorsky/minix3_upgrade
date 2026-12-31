@@ -194,7 +194,7 @@ awk '$2=="U"{print $1}' "$work/checked.imports" | sort -u > "$work/checked.stron
 check_object "$work/vm-minc.rel"
 "$nmtool" -u -P "$work/vm-minc.rel" > "$work/minc.imports"
 awk '$2=="U"{print $1}' "$work/minc.imports" | sort -u > "$work/minc.strong"
-printf '%s\n' _end _etext pt_ptmap | sort > "$work/minc.expected"
+printf '%s\n' _end _etext | sort > "$work/minc.expected"
 if ! cmp "$work/minc.expected" "$work/minc.strong"; then
     echo "Unexpected production VM strong imports:" >&2
     "${CC:-cc}" --version >&2
@@ -210,9 +210,9 @@ if grep -Fxq get_bp "$work/strong.after"; then exit 1; fi
 comm -23 "$work/strong.after" "$work/minc.strong" > "$work/minc.resolved"
 prefix_count=$(wc -l < "$work/strong.after" | tr -d " ")
 resolved_count=$(wc -l < "$work/minc.resolved" | tr -d " ")
-test "$resolved_count" -eq $((prefix_count-3))
+test "$resolved_count" -eq $((prefix_count-2))
 echo "PASS: host-model ELF64 payload $MINIX_IPC_PAYLOAD; actual partial libminc 139/142 objects, $resolved_count/$prefix_count strong imports resolved"
-echo 'NOT FULL LINK: two final linker symbols and one native VM operation remains; boot bind and inactive range copy only; context and localtime objects excluded'
+echo 'Relocatable link: two final linker symbols remain; native VM replication is not implemented; context and localtime objects excluded'
 cat "$work/minc.strong"
 # Run only a local, ordinary numeric conversion test, not a VM executable.
 cat > "$work/conversion.c" <<'C'
@@ -287,28 +287,15 @@ if [ "$native_archive" = no ]; then
     for symbol in _start __start ___start; do
         awk -v s="$symbol" '$1==s && $2=="T" {n++} END{exit n!=1}' "$work/csu.defs"
     done
-    if "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
-        "$@" -o "$work/vm-final.elf" > "$work/final.stdout" 2> "$work/final.stderr"; then
-        echo 'Final VM link succeeded; update this pending-provider gate and qualify the executable' >&2
-        exit 1
-    fi
-    cat "$work/final.stderr"
-    sed -n "s/.*undefined reference to \`\([^']*\)'.*/\1/p" "$work/final.stderr" | sort -u > "$work/final.missing"
-    printf '%s\n' pt_ptmap > "$work/final.expected"
-    cmp "$work/final.expected" "$work/final.missing"
-    # Other linker errors are not an expected failure. Allow only the
-    # ordinary undefined-symbol diagnostics and their function context.
-    if grep -Ev '(: in function |undefined reference to |more undefined references to )' "$work/final.stderr"; then exit 1; fi
-    test ! -e "$work/vm-final.elf"
-    echo "PASS: strict ELF64 final-link diagnostic, actual CSU and production archives; only pt_ptmap remains (not a VM executable)"
+    "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+        -z max-page-size=4096 -z common-page-size=4096 \
+        "$@" -o "$work/vm-final.elf"
+    "$nmtool" -u -P "$work/vm-final.elf" > "$work/final.undefined"
+    if awk '$2=="U"{bad=1} END{exit !bad}' "$work/final.undefined"; then exit 1; fi
+    echo "PASS: ordinary native VM object set and actual CSU link as ELF64 with zero strong undefined imports (host-link qualification; no VM live update)"
 
-    # Separate explicit boot-only candidate. The normal VM above still
-    # fails for pt_ptmap: do not claim live update or native qualification.
-    # Substitute exactly one real object, compiled with the opt-in policy
-    # that rejects creation of a second VM before changing any state.
-    compile -I"$vm" -I"$vm/arch/x86_64" -DMINIX_AMD64_BOOTSTRAP_VM=1 \
-        -c "$vm/rs.c" -o "$work/rs-boot.o"
-    check_object "$work/rs-boot.o"
+    # Keep explicit experiments isolated; in the normal qualification lane
+    # use the exact same object set and verify the loaded ELF is identical.
     if [ "${X86_VM_FORK_CLONE_TRIAL:-no}" = yes ]; then
         compile -I"$vm" -I"$vm/arch/x86_64" -DMINIX_AMD64_FORK_CLONE_TRIAL=1 \
             -c "$vm/fork.c" -o "$work/fork-boot.o"
@@ -327,7 +314,6 @@ if [ "$native_archive" = no ]; then
             else
                 set -- "$@" "$work/vm/$obj"
             fi;;
-        rs.o) set -- "$@" "$work/rs-boot.o";;
         fork.o)
             if [ "${X86_VM_FORK_CLONE_TRIAL:-no}" = yes ]; then
                 set -- "$@" "$work/fork-boot.o"
@@ -347,6 +333,10 @@ if [ "$native_archive" = no ]; then
         "$work/csu/crtbegin.o" "$work/vm-boot.rel" "$work/libsys.a" "$work/libexec.a" \
         "$work/libsys.a" "$work/libminc-partial.a" "$work/csu/crtend.o" "$work/csu/crtn.o" \
         -o "$work/vm-boot.elf"
+    if [ "${X86_VM_FORK_CLONE_TRIAL:-no}" = no ] && [ "${X86_VM_EXEC_STAGE_TRIAL:-no}" = no ]; then
+        cmp "$work/vm-final.elf" "$work/vm-boot.elf"
+        echo 'PASS: firmware boot candidate is the ordinary native VM link, without replacement RS or VM objects'
+    fi
     "${READELF:-readelf}" -h "$work/vm-boot.elf" > "$work/boot.header"
     grep -Eq 'Class:[[:space:]]+ELF64' "$work/boot.header"
     grep -Eq 'Type:[[:space:]]+EXEC' "$work/boot.header"
@@ -407,7 +397,7 @@ C
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections "$work/boot-preflight.o" "$work/boot-loader.o" -o "$work/boot-preflight"
     "$work/boot-preflight" > "$work/boot-preflight.out"
     cat "$work/boot-preflight.out"
-    echo "PASS: actual host-linked static ELF64 VM boot-only executable, 31 production units + real CSU/libraries; no strong imports (not executed)"
+    echo "PASS: actual host-linked static ELF64 VM qualification executable, 31 production units + real CSU/libraries; no strong imports (not executed)"
     echo "LIMIT: optional native VM live update excluded in this explicit boot qualification profile; dynamic VM and target execution still unqualified"
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         mkdir "$X86_VM_BOOT_EXPORT_DIR"

@@ -774,3 +774,17 @@ for both initial programs. It does not establish a native MINIX
 signal ABI, a working TTY backend, user-mode kernel-information
 publication, a running getty or login prompt. Full AMD64 boot and
 the real kernel/service runtime remain unqualified.
+
+### Ordinary native VM link (after CI 68)
+
+The older link diagnostics above describe earlier commits. The ordinary
+AMD64 VM object set now links without a replacement RS object; optional
+native VM replica creation remains explicitly unsupported, before any
+pinning or state mutation. There is no native writable page-table alias
+implementation and no claim of VM live update. The strict host-link
+gate accepts only the final linker-generated _end and _etext in the
+relocatable aggregate and requires no unresolved strong symbols in the
+actual ELF executable. The normal qualification image must use a
+byte-identical VM executable. Explicit fork/exec experiments remain
+separate. Release readiness and all device authorization gates remain
+unchanged.

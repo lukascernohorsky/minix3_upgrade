@@ -72,7 +72,10 @@ static void sef_cb_signal_handler(int signo)
   /* Only check for termination signal, ignore anything else. */
   if (signo != SIGTERM) return;
 
-  fs_sync();
+  if (fs_sync() != OK) {
+	printf("MFS: termination deferred after failed sync\n");
+	return;
+  }
 
   fsdriver_terminate();
 }

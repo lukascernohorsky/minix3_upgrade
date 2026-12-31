@@ -17,6 +17,7 @@ EXTERN dev_t fs_dev;    	/* The device that is handled by this FS proc.
 
 EXTERN zone_t used_zones;
 
+extern int mfs_recovery_required;
 extern struct fsdriver mfs_table;
 
 #endif

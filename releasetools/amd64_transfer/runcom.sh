@@ -80,6 +80,7 @@ sh releasetools/test_rs_exec_image_read.sh
 sh releasetools/test_rs_service_lifecycle.sh
 sh releasetools/test_vfs_sync_status.sh
 sh releasetools/test_lmfs_writeback_status.sh
+sh releasetools/test_mfs_durable_sync.sh
 sh releasetools/test_rs_request_bounds.sh
 sh releasetools/test_rs_staged_input.sh
 sh releasetools/test_rs_edit_transaction.sh
@@ -92,6 +93,7 @@ sh releasetools/test_amd64_init_anon.sh
 sh releasetools/test_amd64_exec_retirement.sh
 sh releasetools/test_amd64_exec_vm_reap.sh
 sh releasetools/test_amd64_vm_import_prefix.sh
+sh releasetools/test_amd64_vm_replica_gate.sh
 sh releasetools/test_amd64_login_reexec_probe.sh --pipe
 sh releasetools/test_amd64_getty_gate.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \

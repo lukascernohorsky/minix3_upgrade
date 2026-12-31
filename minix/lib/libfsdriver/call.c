@@ -76,7 +76,12 @@ fsdriver_unmount(const struct fsdriver * __restrict fdp,
 	message * __restrict __unused m_out)
 {
 
-	if (fdp->fdr_unmount != NULL)
+	int r;
+
+	if (fdp->fdr_unmount_checked != NULL) {
+		if ((r = fdp->fdr_unmount_checked()) != OK)
+			return r;
+	} else if (fdp->fdr_unmount != NULL)
 		fdp->fdr_unmount();
 
 	/* If we used mmap emulation, clear any cached blocks from VM. */

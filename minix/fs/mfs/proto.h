@@ -27,6 +27,7 @@ struct inode *get_inode(dev_t dev, ino_t numb);
 void put_inode(struct inode *rip);
 void update_times(struct inode *rip);
 void rw_inode(struct inode *rip, int rw_flag);
+int rw_inode_checked(struct inode *rip, int rw_flag);
 
 /* link.c */
 int fs_trunc(ino_t ino_nr, off_t start, off_t end);
@@ -39,11 +40,13 @@ int truncate_inode(struct inode *rip, off_t len);
 
 /* misc.c */
 int fs_sync(void);
+int fs_flush_device(void);
+int fs_admit_request(unsigned int request);
 
 /* mount.c */
 int fs_mount(dev_t dev, unsigned int flags, struct fsdriver_node *root_node,
 	unsigned int *res_flags);
-void fs_unmount(void);
+int fs_unmount(void);
 int fs_mountpt(ino_t ino_nr);
 
 /* open.c */
