@@ -3,6 +3,11 @@
 #include "virtio-rng-fixture/host.h"
 #include <limits.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
+/* MINIX-specific flag absent from the host statvfs ABI. */
+#ifndef ST_NOTRUNC
+#define ST_NOTRUNC 0x40000000UL
+#endif
 #include <dirent.h>
 #define MIN(a,b) ((a)<(b)?(a):(b))
 #define REQ_RDONLY 001

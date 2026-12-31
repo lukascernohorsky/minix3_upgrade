@@ -7,6 +7,7 @@
 #include <minix/virtio.h>
 #include <minix/vfsif.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/dirent.h>
 #include "virtio_9p_core.h"
 
@@ -645,6 +646,22 @@ p9_stat(ino_t ino, struct stat *st)
 	return OK;
 }
 
+/* VFS requires STATVFS immediately after READSUPER during mount.
+ * Like VTreeFS, report only properties of this logical file system;
+ * the backing host's capacity is neither known nor exported. fsdriver
+ * supplies a zero-initialized result, so unavailable counts remain zero. */
+static int
+p9_statvfs(struct statvfs *st)
+{
+	if (!mounted)
+		return EINVAL;
+	if (!device)
+		return EIO;
+	st->f_flag=ST_RDONLY|ST_NOTRUNC;
+	st->f_namemax=NAME_MAX;
+	return OK;
+}
+
 static ssize_t
 p9_write(ino_t UNUSED(ino), struct fsdriver_data *UNUSED(data),
     size_t UNUSED(bytes), off_t UNUSED(pos), int UNUSED(call))
@@ -664,7 +681,8 @@ p9_other(const message *m, int status)
 static struct fsdriver table={
 	.fdr_mount=p9_mount,.fdr_unmount=p9_unmount,.fdr_lookup=p9_lookup,
 	.fdr_putnode=p9_putnode,.fdr_read=p9_read,.fdr_write=p9_write,
-	.fdr_getdents=p9_getdents,.fdr_stat=p9_stat,.fdr_other=p9_other,
+	.fdr_getdents=p9_getdents,.fdr_stat=p9_stat,.fdr_statvfs=p9_statvfs,
+	.fdr_other=p9_other,
 };
 
 static int

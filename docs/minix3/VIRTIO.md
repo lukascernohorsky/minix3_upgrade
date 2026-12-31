@@ -1106,3 +1106,17 @@ production libminc recipe and requires symbol resolution for random,
 VirtIO RNG and VirtIO SCSI target objects on both data models. It executes
 only a normal local buffer clearing fixture, not a guest device. Full
 release and guest qualification are still required.
+
+### i386 CI #142: initial 9P filesystem status
+
+Both QEMU transports completed the normal SCSI guest write/read comparison
+and service shutdown. Both 9P services attached the isolated export, but VFS
+returned ENOSYS from mount: after successful READSUPER, VFS requires STATVFS,
+and the service table lacked that callback. Implement the standard callback
+using the existing VTreeFS convention, adding read-only and no-truncation
+flags and the name limit. Host filesystem capacity is not disclosed; unknown
+counts remain zero in the existing zero-initialized fsdriver result. No new
+wire request, mount authority or mutation is added. The host fixture exercises
+the registered callback before, during and after mounts and verifies no RPC is
+issued. Full guest mount/read/unmount and independent scratch persistence
+remain required; network timeouts are a separate unresolved issue.

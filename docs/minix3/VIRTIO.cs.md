@@ -878,3 +878,16 @@ objekt produkčním receptem libminc a ověřuje vyřešení symbolu pro cílov�
 objekty random, VirtIO RNG a VirtIO SCSI v obou datových modelech. Běží
 pouze běžný lokální test nulování bufferu, nikoli zařízení v guestu.
 Plné vydání a skutečná kvalifikace v guestu stále zbývají.
+
+### i386 CI #142: počáteční statistika souborového systému 9P
+
+Oba transporty QEMU dokončily zápis SCSI, kontrolní čtení a ukončení služby.
+Služba 9P připojila izolovaný export, ale VFS vrátil ENOSYS: po úspěšném
+READSUPER vyžaduje STATVFS, který chyběl v tabulce služby. Standardní callback
+podle existující konvence VTreeFS vrací příznaky pouze pro čtení a bez zkracování
+názvů a limit délky názvu. Kapacitu hostitelského souborového systému nezveřejňuje;
+neznámé počty zůstávají nulové ve struktuře inicializované knihovnou fsdriver.
+Nepřidává nový RPC požadavek ani oprávnění a nemění zákaz zápisu. Hostitelská
+zkouška ověřuje registrovaný callback před připojením, během něj i po odpojení
+bez dalšího RPC. Skutečné připojení/čtení/odpojení v QEMU a nezávislá kontrola
+zápisu na testovací disk zůstávají povinné; síťové timeouty jsou samostatná chyba.
