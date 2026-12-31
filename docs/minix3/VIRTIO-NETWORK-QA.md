@@ -201,3 +201,20 @@ to the descriptors are introduced. The host fixture exercises both
 completion conventions and real readback of its private memory disk.
 Actual guest persistence, 9P and the unrelated network timeouts still
 require QEMU qualification.
+
+### CI #143: ordinary gateway ping timeout diagnostics
+
+Both isolated device lanes now passed the actual RNG start/stop cycles,
+SCSI write/read/close and independent host scratch persistence, and two
+read-only 9P mount/read/metadata/unmount cycles. Both separate network
+lanes booted and passed the preceding 41 checks but stopped after the IPv4
+ping header. Their QMP snapshots show a running guest, a CPU in idle HLT,
+and interrupt activity; the snapshots do not identify the blocked call.
+MINIX's existing `ping -v` mode now reports a bounded 24 records per process
+for send, poll (including requested milliseconds), and receive entry/result.
+The ordinary call order, deadlines, errors and echo reply acceptance do not
+change; errno is preserved. The private network fixture uses verbose mode
+for IPv4 only, retaining the exact same isolated gateway and strict result
+markers. No external traffic or privileged access is added. A quiet run
+emits no new diagnostics. This is diagnostic evidence for the next run,
+not a demonstrated correction of the timeout.

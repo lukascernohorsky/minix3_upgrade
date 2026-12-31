@@ -690,6 +690,27 @@ main(int argc, char *argv[])
 }
 
 
+/* Bounded local diagnostic for MINIX's existing verbose mode.  Preserve
+ * errno so the ordinary socket and timeout result handling is unchanged. */
+#ifdef __minix
+static void
+ping_trace(const char *stage, int value, int error)
+{
+	static unsigned int emitted;
+	int saved_errno = errno;
+
+	if ((pingflags & F_VERBOSE) && emitted < 24) {
+		emitted++;
+		fprintf(stderr, "MINIX ping: %s value=%d error=%d\n",
+		    stage, value, error);
+		fflush(stderr);
+	}
+	errno = saved_errno;
+}
+#else
+#define ping_trace(stage, value, error) ((void)0)
+#endif
+
 static void
 doit(void)
 {
@@ -742,7 +763,9 @@ doit(void)
 
 		fdmaskp[0].fd = s;
 		fdmaskp[0].events = POLLIN;
+		ping_trace("poll-start-ms", (int)(sec * 1000), 0);
 		cc = prog_poll(fdmaskp, 1, (int)(sec * 1000));
+		ping_trace("poll-result", cc, cc < 0 ? errno : 0);
 		if (cc <= 0) {
 			if (cc < 0) {
 				if (errno == EINTR)
@@ -754,9 +777,11 @@ doit(void)
 		}
 
 		fromlen  = sizeof(from);
+		ping_trace("receive-start", 0, 0);
 		cc = prog_recvfrom(s, (char *) packet, packlen,
 			      0, (struct sockaddr *)&from,
 			      &fromlen);
+		ping_trace("receive-result", cc, cc < 0 ? errno : 0);
 		if (cc < 0) {
 			if (errno != EINTR) {
 				jiggle_flush(1);
@@ -910,8 +935,10 @@ pinger(void)
 
 	cc += opack_ip->ip_hl<<2;
 	opack_ip->ip_len = cc;
+	ping_trace("send-start", cc, 0);
 	i = prog_sendto(s, (char *) opack_ip, cc, 0,
 		   (struct sockaddr *)&send_addr, sizeof(struct sockaddr_in));
+	ping_trace("send-result", i, i < 0 ? errno : 0);
 	if (i != cc) {
 		jiggle_flush(1);
 		if (i < 0)

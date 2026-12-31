@@ -632,7 +632,7 @@ if args.virtio_net:
     checks.append((
         'set -- $(ifconfig -l | tr " " "\\n" | grep -v "^lo[0-9]"); '
         'test "$#" = 1 && ifconfig "$1" inet 10.0.2.15 netmask 255.255.255.0 up && '
-        f'ping -n -c 1 10.0.2.2 && echo {nonce}-virtio-net',
+        f'ping -v -n -c 1 10.0.2.2 && echo {nonce}-virtio-net',
         nonce + "-virtio-net", None))
 if args.virtio_net_functional:
     network_probe = (Path(__file__).parent / "qa_virtio_network.sh").read_text()

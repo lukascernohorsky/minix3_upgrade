@@ -186,3 +186,16 @@ Deskriptory ani pravidla opakování zápisu se nemění. Hostitelský test
 ověřuje obě konvence i zpětné čtení z vlastního paměťového disku.
 Skutečný zápis na disk hostovaného systému, 9P a nezávislé síťové
 časové limity ještě vyžadují kvalifikaci v QEMU.
+
+### CI #143: diagnostika timeoutu běžného pingu na bránu
+
+Obě oddělené úlohy zařízení ověřily RNG, skutečný zápis/čtení SCSI včetně
+obsahu disku po vypnutí QEMU a dva cykly připojení/čtení/odpojení 9P.
+Síťové úlohy dokončily předchozích 41 kontrol a skončily po hlavičce
+IPv4 pingu. QMP ukazuje běžící host, nečinné CPU (HLT) a přerušení;
+konkrétní čekající volání z toho nelze určit. Stávající režim `ping -v`
+na MINIXu zaznamená nejvýše 24 záznamů na proces před voláním a po návratu
+send, poll (včetně požadované čekací doby v ms) a receive. Pořadí volání,
+časové limity, errno i kontrola odpovědi se nemění. Izolovaná zkouška IPv4
+používá tento režim a stejnou soukromou bránu; nepřidává nový přístup ani
+externí provoz. Jde o zpřesnění diagnostiky, nikoli potvrzenou opravu timeoutu.

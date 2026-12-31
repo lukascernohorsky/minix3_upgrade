@@ -49,7 +49,7 @@ case "$cmd:$*" in
       wrong-route) echo 'gateway: 10.0.2.3';;
       *) exit 1;;
     esac ;;
-  'ping:-n -c 1 10.0.2.2') [ "$mode" != gateway-failure ] ;;
+  'ping:-v -n -c 1 10.0.2.2') [ "$mode" != gateway-failure ] ;;
   'dhcpcd:-4 -k vio0') echo none > "$state/v4"; [ "$mode" != release-failure ] ;;
   'ifconfig:vio0 inet6 fd00:6d69:6e69:78::15 prefixlen 64 alias') [ "$mode" != reject-ipv6-config ]; echo static > "$state/v6"; echo 0 > "$state/static-reads" ;;
   'ifconfig:vio0 inet6 fd00:6d69:6e69:78::15 delete') echo none > "$state/v6" ;;

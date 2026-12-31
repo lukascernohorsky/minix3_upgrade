@@ -84,7 +84,7 @@ else
         fail "DHCPv4 unexpected default route"
     fi
 fi
-ping -n -c 1 10.0.2.2 || fail "DHCPv4 private gateway"
+ping -v -n -c 1 10.0.2.2 || fail "DHCPv4 private gateway"
 echo MINIX_VIRTIO_DHCP4_OK
 dhcpcd -4 -k "$nic" || fail "DHCPv4 release"
 family=
