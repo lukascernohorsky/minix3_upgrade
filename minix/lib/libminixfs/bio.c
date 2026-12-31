@@ -251,13 +251,16 @@ lmfs_bio(dev_t dev, struct fsdriver_data * data, size_t bytes, off_t pos,
  * This operation is called after a block device is closed and must prevent
  * that stale copies of blocks remain in any cache.
  */
-void
+int
 lmfs_bflush(dev_t dev)
 {
+	int r;
 
-	/* First flush any dirty blocks on this device to disk. */
-	lmfs_flushdev(dev);
+	/* Failed writeback must not discard the only copy of dirty data. */
+	if ((r = lmfs_flushdev(dev)) != OK)
+		return r;
 
 	/* Then purge any blocks associated with the device. */
 	lmfs_invalidate(dev);
+	return OK;
 }

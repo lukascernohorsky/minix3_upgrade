@@ -510,6 +510,12 @@ int unmount(
 	return(EBUSY);    /* can't umount a busy file system */
   }
 
+  /* Do not dismantle a mount whose filesystem reports failed writeback. */
+  if ((r = req_sync(vmp->m_fs_e)) != OK) {
+	unlock_vmnt(vmp);
+	return r;
+  }
+
   /* This FS will now disappear, so stop listing it in statistics. */
   vmp->m_flags &= ~VMNT_CANSTAT;
 

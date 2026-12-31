@@ -218,7 +218,7 @@ register struct super_block *sp; /* pointer to a superblock */
 /*===========================================================================*
  *                              write_super				     *
  *===========================================================================*/
-void write_super(sp)
+int write_super(sp)
 struct super_block *sp; /* pointer to a superblock */
 {
 /* Write a superblock and gdt. */
@@ -237,8 +237,10 @@ struct super_block *sp; /* pointer to a superblock */
 
   r = bdev_write(sp->s_dev, super_block_offset, (char *) sp, SUPER_SIZE_D,
 	BDEV_NOFLAGS);
-  if (r != SUPER_SIZE_D)
+  if (r != SUPER_SIZE_D) {
 	printf("ext2: Warning, failed to write superblock to the disk!\n");
+	return r < 0 ? r : EIO;
+  }
 
   if (group_descriptors_dirty) {
 	/* Locate the appropriate super_block. */
@@ -263,11 +265,13 @@ struct super_block *sp; /* pointer to a superblock */
 		    (char *)ondisk_group_descs + off, chunk, BDEV_NOFLAGS);
 		if (r != (ssize_t)chunk) {
 			printf("Can not write group descriptors\n");
+			return r < 0 ? r : EIO;
 		}
 	}
 
 	group_descriptors_dirty = 0;
   }
+  return OK;
 }
 
 

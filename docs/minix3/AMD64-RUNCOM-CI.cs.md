@@ -913,3 +913,23 @@ skutečné rutiny a kontroluje chyby zámku, požadavku a deskriptoru.
 Jde pouze o propagaci chyb: zpracování selhání zápisu cache MFS,
 skutečný flush zařízení, odpojení a shutdown nadále vyžadují
 koncové ověření trvalého zápisu.
+
+CI 67 (3aa7b2145aefe96914588acda795e6d287b23171) prošlo pro oba
+profily: skutečný UEFI USB a El Torito ISO připojené jen pro čtení
+dosáhly výzvy k přihlášení z RAM, nezávislý BIOS běh ověřil přihlášení
+bootqa a práci se soubory v RAM. Cílový SATA disk nebyl připojen.
+
+### Sdílený zápis souborového systému
+Cache zachovává nezapsané a částečně zapsané bloky jako špinavé, hlásí
+krátký zápis, odmítá jejich opětovné použití či změnu velikosti cache
+po selhání zápisu a hlásí obsazený špinavý blok. Nezávislá zařízení
+dostanou vlastní pokus o zápis. MFS, ext2 a knihovna FS driver nyní
+vracejí chyby cache nebo požadavku; ext2 předává také chyby a krátké
+přenosy superbloku a deskriptorů skupin. VFS před rušením mountu
+kontroluje sync. Hostitelská regrese skutečných rutin ověřuje chybu,
+částečnou a nadměrnou odpověď, opakování, vlastnictví špinavých bloků a
+propagaci chyb callbacků. Změněné MFS, ext2, ISOFS, VFS a sdílené knihovny
+se přeložily jako ELF32/IPC56 a ELF64/IPC56, IPC120. Callbacky PUFFS se
+přeložily v ELF32; AMD64 sestavení ještě vyžaduje nativní hlavičku
+machine/lock.h. Nejde o kvalifikaci trvalého flush, konečné transakce
+odpojení či shutdown. Autorizace zařízení ani ochrana vydání se nemění.

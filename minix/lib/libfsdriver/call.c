@@ -860,7 +860,7 @@ fsdriver_sync(const struct fsdriver * __restrict fdp,
 {
 
 	if (fdp->fdr_sync != NULL)
-		fdp->fdr_sync();
+		return fdp->fdr_sync();
 
 	return OK;
 }
@@ -1012,7 +1012,7 @@ fsdriver_flush(const struct fsdriver * __restrict fdp,
 	dev = m_in->m_vfs_fs_flush.device;
 
 	if (fdp->fdr_bflush != NULL)
-		fdp->fdr_bflush(dev);
+		return fdp->fdr_bflush(dev);
 
 	return OK;
 }

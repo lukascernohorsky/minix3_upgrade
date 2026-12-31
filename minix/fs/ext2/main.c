@@ -92,9 +92,7 @@ static int sef_cb_init_fresh(int UNUSED(type), sef_init_info_t *UNUSED(info))
   init_inode_cache();
 
   /* just a small number before we find out the block size at mount time */
-  lmfs_buf_pool(10);
-
-  return(OK);
+  return lmfs_buf_pool(10);
 }
 
 /*===========================================================================*

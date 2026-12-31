@@ -34,14 +34,14 @@ void rw_inode(struct inode *rip, int rw_flag);
 /* link.c */
 int fs_trunc(ino_t ino_nr, off_t start, off_t end);
 int fs_link(ino_t dir_nr, char *name, ino_t ino_nr);
-int fs_rdlink(ino_t ino_nr, struct fsdriver_data *data, size_t bytes);
+ssize_t fs_rdlink(ino_t ino_nr, struct fsdriver_data *data, size_t bytes);
 int fs_rename(ino_t old_dir_nr, char *old_name, ino_t new_dir_nr,
 	char *new_name);
 int fs_unlink(ino_t dir_nr, char *name, int call);
 int truncate_inode(struct inode *rip, off_t len);
 
 /* misc.c */
-void fs_sync(void);
+int fs_sync(void);
 
 /* mount.c */
 int fs_mount(dev_t dev, unsigned int flags, struct fsdriver_node *root_node,
@@ -87,7 +87,7 @@ int fs_statvfs(struct statvfs *st);
 unsigned int get_block_size(dev_t dev);
 struct super_block *get_super(dev_t dev);
 int read_super(struct super_block *sp);
-void write_super(struct super_block *sp);
+int write_super(struct super_block *sp);
 struct group_desc* get_group_desc(unsigned int bnum);
 
 /* time.c */

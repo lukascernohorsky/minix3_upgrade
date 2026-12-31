@@ -947,3 +947,24 @@ actual routines and tests lock failures, request failures and descriptor
 errors. This is error propagation only: the MFS cache's writeback
 failure handling, actual hardware flush, unmount and shutdown still
 require end-to-end durability qualification.
+
+CI 67 (3aa7b2145aefe96914588acda795e6d287b23171) passed both
+profiles: actual read-only UEFI USB and El Torito ISO each reached the
+RAM-root login prompt, and the independent BIOS runtime authenticated
+bootqa and exercised the RAM filesystem. No SATA target was attached.
+
+### Shared filesystem writeback
+The shared cache retains unsuccessful and partially written blocks as
+dirty, reports short writes, rejects reuse or cache resizing when
+writeback has failed, and reports a busy dirty buffer. Independent
+devices still get a flush attempt. MFS, ext2, and the filesystem driver
+now return cache or request errors; ext2 also propagates short or failed
+superblock and group descriptor transfers. VFS checks sync before
+dismantling a mount. The actual-routine host regression covers failure,
+partial and oversized responses, retry, dirty ownership, and callback
+error propagation. Changed MFS, ext2, ISOFS, VFS and shared libraries
+compile as ELF32/IPC56 and ELF64/IPC56, IPC120. The PUFFS callbacks
+compile as ELF32; their AMD64 compilation still needs the native
+machine/lock.h header path. These checks do not qualify persistent
+flush, the final unmount transaction, or shutdown. No device
+authorization or release readiness policy is changed.

@@ -1447,6 +1447,7 @@ sh releasetools/test_amd64_rs_lookup_inline.sh
 sh releasetools/test_rs_slot_ownership.sh
 sh releasetools/test_rs_service_lifecycle.sh
 sh releasetools/test_vfs_sync_status.sh
+sh releasetools/test_lmfs_writeback_status.sh
 sh releasetools/test_amd64_vm_boot_supervisor.sh
 sh releasetools/test_amd64_rs_sched_handoff.sh
 sh releasetools/test_amd64_rs_anon.sh

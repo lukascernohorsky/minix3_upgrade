@@ -5,7 +5,7 @@
 /*===========================================================================*
  *				fs_sync					     *
  *===========================================================================*/
-void fs_sync(void)
+int fs_sync(void)
 {
 /* Perform the sync() system call.  Flush all the tables. 
  * The order in which the various tables are flushed is critical.  The
@@ -19,5 +19,5 @@ void fs_sync(void)
 	  if(rip->i_count > 0 && IN_ISDIRTY(rip)) rw_inode(rip, WRITING);
 
   /* Write all the dirty blocks to the disk. */
-  lmfs_flushall();
+  return lmfs_flushall();
 }

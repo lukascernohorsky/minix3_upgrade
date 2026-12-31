@@ -230,9 +230,7 @@ static int rw_super(struct super_block *sp, int writing)
   }
 
   put_block(bp);
-  lmfs_flushall();
-
-  return OK;
+  return lmfs_flushall();
 }
 
 /*===========================================================================*

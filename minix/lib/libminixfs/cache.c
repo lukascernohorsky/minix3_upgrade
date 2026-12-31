@@ -51,7 +51,8 @@ static unsigned int bufs_in_use;/* # bufs currently in use (not on free list)*/
 
 static void rm_lru(struct buf *bp);
 static int read_block(struct buf *bp, size_t size);
-static void freeblock(struct buf *bp);
+static int freeblock(struct buf *bp);
+static int flush_all_dirty(void);
 static void cache_heuristic_check(void);
 static void put_block(struct buf *bp, int put_flags);
 
@@ -186,9 +187,12 @@ static void free_unused_blocks(void)
 	printf("libminixfs: freeing; %d blocks in use\n", bufs_in_use);
 	for(bp = &buf[0]; bp < &buf[nr_bufs]; bp++) {
   		if(bp->lmfs_bytes > 0 && bp->lmfs_count == 0) {
-			freed++;
-			bytes += bp->lmfs_bytes;
-			freeblock(bp);
+			int len = bp->lmfs_bytes;
+
+			if (freeblock(bp) == OK) {
+				freed++;
+				bytes += len;
+			}
 		}
 	}
 	printf("libminixfs: freeing; %d blocks, %d bytes\n", freed, bytes);
@@ -251,14 +255,19 @@ static void lowercount(struct buf *bp)
   if(bp->lmfs_count == 0) bufs_in_use--;
 }
 
-static void freeblock(struct buf *bp)
+static int freeblock(struct buf *bp)
 {
+  int r;
   ASSERT(bp->lmfs_count == 0);
   /* If the block taken is dirty, make it clean by writing it to the disk.
    * Avoid hysteresis by flushing all other dirty blocks for the same device.
    */
   if (bp->lmfs_dev != NO_DEV) {
-	if (!lmfs_isclean(bp)) lmfs_flushdev(bp->lmfs_dev);
+	if (!lmfs_isclean(bp)) {
+		r = lmfs_flushdev(bp->lmfs_dev);
+		if (!lmfs_isclean(bp))
+			return r != OK ? r : EIO;
+	}
 	assert(bp->lmfs_bytes > 0);
 	bp->lmfs_dev = NO_DEV;
   }
@@ -271,6 +280,7 @@ static void freeblock(struct buf *bp)
 	bp->lmfs_bytes = 0;
 	bp->data = NULL;
   } else assert(!bp->data);
+  return OK;
 }
 
 /*===========================================================================*
@@ -397,6 +407,19 @@ static int get_block_ino(struct buf **bpp, dev_t dev, block64_t block, int how,
   }
   assert(bp);
 
+  /* Flush before unlinking, so failure leaves the dirty block addressable
+   * and on the LRU chain. A clean alternative may still be available. */
+  if (bp->lmfs_dev != NO_DEV && !lmfs_isclean(bp)) {
+	r = lmfs_flushdev(bp->lmfs_dev);
+	if (!lmfs_isclean(bp)) {
+		for (bp = front; bp != NULL; bp = bp->lmfs_next)
+			if (bp->lmfs_dev == NO_DEV || lmfs_isclean(bp))
+				break;
+		if (bp == NULL)
+			return r != OK ? r : EIO;
+	}
+  }
+
   rm_lru(bp);
 
   /* Remove the block that was just taken from its hash chain. */
@@ -415,7 +438,9 @@ static int get_block_ino(struct buf **bpp, dev_t dev, block64_t block, int how,
 		}
   }
 
-  freeblock(bp);
+  /* The selected buffer is now known to be clean or invalid. */
+  if (freeblock(bp) != OK)
+	panic("libminixfs: clean buffer could not be freed");
 
   bp->lmfs_inode = ino;
   bp->lmfs_inode_offset = ino_off;
@@ -839,7 +864,7 @@ static void sort_blocks(struct buf **bufq, unsigned int bufqsize)
 /*===========================================================================*
  *				rw_scattered				     *
  *===========================================================================*/
-static void rw_scattered(
+static int rw_scattered(
   dev_t dev,			/* major-minor device number */
   struct buf **bufq,		/* pointer to array of buffers */
   unsigned int bufqsize,	/* number of buffers */
@@ -857,7 +882,7 @@ static void rw_scattered(
   unsigned int start_in_use = bufs_in_use, start_bufqsize = bufqsize;
 #endif /* !defined(NDEBUG) */
 
-  if(bufqsize == 0) return;
+  if(bufqsize == 0) return OK;
 
 #if !defined(NDEBUG)
   /* for READING, check all buffers on the list are obtained and held
@@ -891,7 +916,8 @@ static void rw_scattered(
    */
   while (bufqsize > 0) {
 	unsigned int p, nblocks = 0, niovecs = 0;
-	int r;
+	int r, error;
+	size_t requested = 0;
 	for (iop = iovec; nblocks < bufqsize; nblocks++) {
 		vir_bytes vdata, blockrem;
 		bp = bufq[nblocks];
@@ -906,6 +932,7 @@ static void rw_scattered(
 			    blockrem < PAGE_SIZE ? blockrem : PAGE_SIZE;
 			iop->iov_addr = vdata;
 			iop->iov_size = chunk;
+			requested += chunk;
 			vdata += PAGE_SIZE;
 			blockrem -= chunk;
 			iop++;
@@ -927,6 +954,9 @@ static void rw_scattered(
 	/* Harvest the results.  The driver may have returned an error, or it
 	 * may have done less than what we asked for.
 	 */
+	if (r >= 0 && (size_t)r > requested)
+		r = EIO;
+	error = r < 0 ? r : EIO;
 	if (r < 0) {
 		printf("fs cache: I/O error %d on device %d/%d, "
 		    "block %"PRIu64"\n",
@@ -936,9 +966,12 @@ static void rw_scattered(
 		bp = bufq[i];
 		if (r < (ssize_t)bp->lmfs_bytes) {
 			/* Transfer failed. */
-			if (i == 0) {
-				bp->lmfs_dev = NO_DEV;	/* Invalidate block */
-			}
+			/* A short write may have modified part of this block.
+			 * Keep its full data and dirty bit for a later retry. */
+			if (rw_flag == WRITING)
+				return error;
+			if (i == 0)
+				bp->lmfs_dev = NO_DEV;
 			break;
 		}
 		if (rw_flag == READING) {
@@ -963,14 +996,7 @@ static void rw_scattered(
 			bufqsize--;
 		}
 	}
-	if (rw_flag == WRITING && i == 0) {
-		/* We're not making progress, this means we might keep
-		 * looping. Buffers remain dirty if un-written. Buffers are
-		 * lost if invalidate()d or LRU-removed while dirty. This
-		 * is better than keeping unwritable blocks around forever..
-		 */
-		break;
-	}
+
   }
 
 #if !defined(NDEBUG)
@@ -981,6 +1007,7 @@ static void rw_scattered(
 	assert(start_in_use - start_bufqsize == bufs_in_use);
   }
 #endif /* !defined(NDEBUG) */
+  return OK;
 }
 
 /*===========================================================================*
@@ -1135,7 +1162,7 @@ void lmfs_prefetch(dev_t dev, const block64_t *blockset, unsigned int nblocks)
 /*===========================================================================*
  *				lmfs_flushdev				     *
  *===========================================================================*/
-void lmfs_flushdev(dev_t dev)
+int lmfs_flushdev(dev_t dev)
 {
 /* Flush all dirty blocks for one device. */
 
@@ -1143,6 +1170,7 @@ void lmfs_flushdev(dev_t dev)
   static noxfer_buf_ptr_t *dirty;
   static unsigned int dirtylistsize = 0;
   unsigned int ndirty;
+  int busy = 0, r;
 
   if(dirtylistsize != nr_bufs) {
 	if(dirtylistsize > 0) {
@@ -1159,12 +1187,16 @@ void lmfs_flushdev(dev_t dev)
 	 * system may mark the block as dirty before changing its contents, in
 	 * which case the new contents could end up being lost.
 	 */
-	if (!lmfs_isclean(bp) && bp->lmfs_dev == dev && bp->lmfs_count == 0) {
-		dirty[ndirty++] = bp;
+	if (!lmfs_isclean(bp) && bp->lmfs_dev == dev) {
+		if (bp->lmfs_count == 0)
+			dirty[ndirty++] = bp;
+		else
+			busy = 1;
 	}
   }
 
-  rw_scattered(dev, dirty, ndirty, WRITING);
+  r = rw_scattered(dev, dirty, ndirty, WRITING);
+  return r != OK ? r : (busy ? EBUSY : OK);
 }
 
 /*===========================================================================*
@@ -1191,9 +1223,10 @@ static void rm_lru(struct buf *bp)
 /*===========================================================================*
  *				cache_resize				     *
  *===========================================================================*/
-static void cache_resize(size_t blocksize, unsigned int bufs)
+static int cache_resize(size_t blocksize, unsigned int bufs)
 {
   struct buf *bp;
+  int r;
 
   assert(blocksize > 0);
   assert(bufs >= MINBUFS);
@@ -1201,9 +1234,10 @@ static void cache_resize(size_t blocksize, unsigned int bufs)
   for (bp = &buf[0]; bp < &buf[nr_bufs]; bp++)
 	if(bp->lmfs_count != 0) panic("change blocksize with buffer in use");
 
-  lmfs_buf_pool(bufs);
-
+  if ((r = lmfs_buf_pool(bufs)) != OK)
+	return r;
   fs_block_size = blocksize;
+  return OK;
 }
 
 static void cache_heuristic_check(void)
@@ -1225,9 +1259,12 @@ static void cache_heuristic_check(void)
 /*===========================================================================*
  *			lmfs_set_blocksize				     *
  *===========================================================================*/
-void lmfs_set_blocksize(size_t new_block_size)
+int lmfs_set_blocksize(size_t new_block_size)
 {
-  cache_resize(new_block_size, MINBUFS);
+  int r;
+
+  if ((r = cache_resize(new_block_size, MINBUFS)) != OK)
+	return r;
   cache_heuristic_check();
   
   /* Decide whether to use seconday cache or not.
@@ -1239,21 +1276,29 @@ void lmfs_set_blocksize(size_t new_block_size)
 
   if(may_use_vmcache && !(new_block_size % PAGE_SIZE))
 	vmcache = 1;
+
+  return OK;
 }
 
 /*===========================================================================*
  *                              lmfs_buf_pool                                *
  *===========================================================================*/
-void lmfs_buf_pool(int new_nr_bufs)
+int lmfs_buf_pool(int new_nr_bufs)
 {
 /* Initialize the buffer pool. */
   register struct buf *bp;
+  int r;
 
   assert(new_nr_bufs >= MINBUFS);
 
   if(nr_bufs > 0) {
 	assert(buf);
-	lmfs_flushall();
+	if (bufs_in_use != 0)
+		return EBUSY;
+	/* Never release buffers after a failed writeback. Do not recurse into
+	 * cache sizing from here. */
+	if ((r = flush_all_dirty()) != OK)
+		return r;
   	for (bp = &buf[0]; bp < &buf[nr_bufs]; bp++) {
 		if(bp->data) {
 			assert(bp->lmfs_bytes > 0);
@@ -1292,14 +1337,39 @@ void lmfs_buf_pool(int new_nr_bufs)
 
   for (bp = &buf[0]; bp < &buf[nr_bufs]; bp++) bp->lmfs_hash = bp->lmfs_next;
   buf_hash[0] = front;
+  return OK;
 }
 
-void lmfs_flushall(void)
+static int flush_all_dirty(void)
 {
-	struct buf *bp;
-	for(bp = &buf[0]; bp < &buf[nr_bufs]; bp++)
-		if(bp->lmfs_dev != NO_DEV && !lmfs_isclean(bp)) 
-			lmfs_flushdev(bp->lmfs_dev);
+	struct buf *bp, *prev;
+	int r = OK, s;
+
+	if (nr_bufs == 0)
+		return OK;
+
+	/* Visit each device at most once, even when writeback fails. */
+	for (bp = buf; bp < buf + nr_bufs; bp++) {
+		if (bp->lmfs_dev == NO_DEV)
+			continue;
+		for (prev = buf; prev < bp; prev++)
+			if (prev->lmfs_dev == bp->lmfs_dev)
+				break;
+		if (prev != bp)
+			continue;
+		s = lmfs_flushdev(bp->lmfs_dev);
+		if (r == OK && s != OK)
+			r = s;
+	}
+	return r;
+}
+
+int lmfs_flushall(void)
+{
+	int r;
+
+	if ((r = flush_all_dirty()) != OK)
+		return r;
 
 	/* This is the moment where it is least likely (although certainly not
 	 * impossible!) that there are buffers in use, since buffers should not
@@ -1310,6 +1380,7 @@ void lmfs_flushall(void)
 	 * resize the cache from here *only*, thus guaranteeing a clean cache.
 	 */
 	lmfs_change_blockusage(0);
+	return OK;
 }
 
 size_t lmfs_fs_block_size(void)

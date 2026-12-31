@@ -49,7 +49,11 @@ int fs_mount(dev_t dev, unsigned int flags, struct fsdriver_node *root_node,
 	printf("MFS: WARNING: FS 0x%llx unclean, mounting readonly\n", (unsigned long long)fs_dev);
   }
 
-  lmfs_set_blocksize(superblock.s_block_size);
+  if ((r = lmfs_set_blocksize(superblock.s_block_size)) != OK) {
+	superblock.s_dev = NO_DEV;
+	bdev_close(fs_dev);
+	return r;
+  }
 
   /* Compute the current number of used zones, and report it to libminixfs.
    * Note that libminixfs really wants numbers of *blocks*, but this MFS

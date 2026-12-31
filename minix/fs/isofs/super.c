@@ -31,6 +31,7 @@ static int create_vol_pri_desc(struct iso9660_vol_pri_desc *vol_pri, char *buf)
 	struct inode_dir_entry dir_entry;
 	struct dir_extent extent;
 	size_t dummy_offset = 0;
+	int r;
 
 	if (vol_pri->i_count > 0)
 		release_vol_pri_desc(vol_pri);
@@ -44,7 +45,8 @@ static int create_vol_pri_desc(struct iso9660_vol_pri_desc *vol_pri, char *buf)
 	     || (vol_pri->logical_block_size_l < 2048))
 		return EINVAL;
 
-	lmfs_set_blocksize(vol_pri->logical_block_size_l);
+	if ((r = lmfs_set_blocksize(vol_pri->logical_block_size_l)) != OK)
+		return r;
 	lmfs_set_blockusage(vol_pri->volume_space_size_l,
 	    vol_pri->volume_space_size_l);
 
