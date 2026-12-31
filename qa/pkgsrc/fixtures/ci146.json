@@ -1,0 +1,213 @@
+{
+  "workflow_runs": [
+    {
+      "id": 52977315855,
+      "name": "MINIX clean end-to-end build",
+      "status": "completed",
+      "conclusion": "success",
+      "run_number": 146,
+      "head_sha": "c69c67fec88030175d35212b39153e1acd0c0bc1"
+    }
+  ],
+  "jobs": [
+    {
+      "id": 164027680890,
+      "name": "build",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052021952,
+      "name": "GPT USB reinstall R (preserve home)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052021955,
+      "name": "MBR USB reinstall F (format home, secondary disk)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052021977,
+      "name": "UEFI ISO boot and primary installation",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052021986,
+      "name": "Clean USB to SATA installation",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052021994,
+      "name": "UEFI secondary installation and moved disk",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052022009,
+      "name": "MBR USB reinstall R (preserve home)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052022021,
+      "name": "GPT USB reinstall F (format home)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052022031,
+      "name": "Experimental BIOS USB installation (Atom N270, 2 GiB)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052022042,
+      "name": "UEFI HDD boot",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052022045,
+      "name": "USB display and keyboard",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052022051,
+      "name": "BIOS boot and installation",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052022118,
+      "name": "VirtIO block and network (modern)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052022124,
+      "name": "VirtIO RNG, SCSI and 9P (modern)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052022152,
+      "name": "VirtIO RNG, SCSI and 9P (legacy)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164052022231,
+      "name": "VirtIO block and network (legacy)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164057382451,
+      "name": "Installed SATA boot, POSIX and VM checks",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164057382477,
+      "name": "Extended runtime and SMP",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164057382575,
+      "name": "Installed SATA display and keyboard",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164061285156,
+      "name": "Package verified USB image",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164061620397,
+      "name": "UEFI primary installed (ahci)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164061620499,
+      "name": "UEFI primary installed (ide)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164061620523,
+      "name": "UEFI primary installed (guards)",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164068480808,
+      "name": "Require each selected MINIX test lane",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "id": 164068657140,
+      "name": "Package boot images",
+      "run_id": 52977315855,
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "artifacts": [
+    {
+      "id": 18340016693,
+      "name": "minix-images",
+      "expired": false,
+      "expires_at": "2027-03-31T13:57:47Z",
+      "digest": "sha256:4b770c1229929a996b24557fd8030e14240affdef9c9e7c835a18b9bd5fbc0cb",
+      "workflow_run": {
+        "id": 52977315855,
+        "head_sha": "c69c67fec88030175d35212b39153e1acd0c0bc1"
+      }
+    },
+    {
+      "id": 18337434657,
+      "name": "minix-ci-installed-sata",
+      "expired": false,
+      "expires_at": "2027-01-03T14:58:38Z",
+      "digest": "sha256:3c254976dc2940f2b2d8b6aac2cba8a20b98c689da986fb2ea98780d8de162b8",
+      "workflow_run": {
+        "id": 52977315855,
+        "head_sha": "c69c67fec88030175d35212b39153e1acd0c0bc1"
+      }
+    }
+  ]
+}

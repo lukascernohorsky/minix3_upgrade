@@ -16,6 +16,9 @@ def full23:
  ["UEFI HDD boot","UEFI ISO boot and primary installation",
   "UEFI primary installed (ide)","UEFI primary installed (ahci)",
   "UEFI primary installed (guards)"];
+def full25:
+ full23 + ["VirtIO RNG, SCSI and 9P (modern)",
+           "VirtIO RNG, SCSI and 9P (legacy)"];
 def successful_i386:
  select(.name=="MINIX clean end-to-end build" and
         .status=="completed" and .conclusion=="success");
@@ -31,9 +34,9 @@ def check_job_inventory($r; $payload):
          (.conclusion=="success" or .conclusion=="skipped") and
          ((.head_sha // $r.head_sha)==$r.head_sha))]|length)!=($j|length)
       then error("inconsistent or incomplete job metadata")
-    elif (($names-full19)|length)!=0 and (($names-full23)|length)!=0
+    elif (($names-full19)|length)!=0 and (($names-full25)|length)!=0
       then error("unreviewed i386 job inventory")
-    elif ((($names|sort)==(full19|sort) or ($names|sort)==(full23|sort)) and
+    elif ((($names|sort)==(full19|sort) or ($names|sort)==(full23|sort) or ($names|sort)==(full25|sort)) and
           ([$j[]|select(.conclusion=="success")]|length)==($j|length))
       then {state:"full",jobs:($j|length)}
     elif ([$j[]|select(.conclusion=="success")]|length)>0

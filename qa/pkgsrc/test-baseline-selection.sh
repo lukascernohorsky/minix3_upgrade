@@ -23,6 +23,18 @@ for fixture in fixtures/jobs.json "$tmp/split"; do
         expect_fail sh select-minix-baseline.sh fixtures/runs.json "$tmp/bad" "$tmp/fresh-arts"
     done
 done
+# Exact names, identities and outcomes observed in CI #146; only expiration
+# dates are advanced for this deterministic historical fixture.
+jq "{workflow_runs}" fixtures/ci146.json > "$tmp/ci146-runs"
+jq "{jobs,total_count:(.jobs|length)}" fixtures/ci146.json > "$tmp/ci146-jobs"
+jq "{artifacts} | .artifacts[].expires_at=\"2099-01-01T00:00:00Z\"" fixtures/ci146.json > "$tmp/ci146-artifacts"
+sh select-minix-baseline.sh "$tmp/ci146-runs" "$tmp/ci146-jobs" "$tmp/ci146-artifacts" | jq -e '.jobs==25 and .run_number==146 and .installed_sata.id==18337434657' >/dev/null
+for change in '.jobs|=.[0:-1] | .total_count=24' '.jobs |= map(if .name=="VirtIO RNG, SCSI and 9P (modern)" then .conclusion="skipped" else . end)' \
+    '.jobs[0].name="Unknown lane"' '.jobs[1].name=.jobs[0].name' '.jobs[0].run_id=1' '.jobs[0].head_sha="wrong"' \
+    '.jobs[0].conclusion="failure"' '.total_count=100'; do
+    jq "$change" "$tmp/ci146-jobs" > "$tmp/bad"
+    expect_fail sh select-minix-baseline.sh "$tmp/ci146-runs" "$tmp/bad" "$tmp/ci146-artifacts"
+done
 # Model newer successful reduced run and older fully qualified run.
 jq '.workflow_runs += [(.workflow_runs[] | select(.run_number==123 and .name=="MINIX clean end-to-end build") | .id=52111467748 | .run_number=124)]' fixtures/runs.json > "$tmp/runs"
 jq '.jobs[].run_id=52111467748 | .jobs[0].conclusion="skipped"' "$tmp/split" > "$tmp/newjobs"
@@ -33,6 +45,8 @@ set -eu
 [ "$#" -eq 2 ] && [ "$1" = api ]
 case "$2" in
   */workflows/minix-e2e.yml/runs*) cat "$BASELINE_FIXTURE/runs";;
+  */runs/52977315855/jobs*) cat "$BASELINE_FIXTURE/ci146-jobs";;
+  */runs/52977315855/artifacts*) echo ci146-artifact >> "$BASELINE_FIXTURE/calls"; cat "$BASELINE_FIXTURE/ci146-artifacts";;
   */runs/52111467748/jobs*) cat "$BASELINE_FIXTURE/newjobs";;
   */runs/52111467747/jobs*) cat "$BASELINE_FIXTURE/oldjobs";;
   */runs/52111467748/artifacts*) echo newer-artifact >> "$BASELINE_FIXTURE/calls"; cat "$BASELINE_FIXTURE/newarts";;
@@ -63,4 +77,9 @@ jq '.jobs[0].name="Unexpected renamed lane"' "$tmp/newjobs" > "$tmp/bad"; mv "$t
 : > "$tmp/calls"
 expect_fail sh resolve-live-baseline.sh
 test ! -s "$tmp/calls"
-echo 'PASS: full 19/23 matrices, 16 malformed/reduced job controls, newest full and reduced live resolution, no artifact fallback or unknown lane'
+jq -s "{workflow_runs:(.[0].workflow_runs+.[1].workflow_runs)}" "$tmp/runs" "$tmp/ci146-runs" > "$tmp/combined-runs"
+mv "$tmp/combined-runs" "$tmp/runs"
+: > "$tmp/calls"
+sh resolve-live-baseline.sh | jq -e '.run_number==146 and .jobs==25 and .installed_sata.id==18337434657' >/dev/null
+test "$(cat "$tmp/calls")" = ci146-artifact
+echo 'PASS: full 19/23/25 matrices, 24 malformed/reduced job controls, newest full and reduced live resolution, no artifact fallback or unknown lane'
