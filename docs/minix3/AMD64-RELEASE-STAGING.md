@@ -332,3 +332,21 @@ unqualified. The host regression exercises actual PM/VFS control flow
 with injected IPC and I/O results, not a physical or virtual reboot.
 Both AMD64 IPC profiles and the i386 standard ABI compile the changed
 PM/VFS translation units.
+
+### RS publication and device-manager status
+
+Ordinary service starts now defer the existing PM/VFS fork barrier until
+the replacement endpoint has been published in DS. This preserves the
+intended dead-driver recovery ordering without allowing the service to
+run or map before the barrier succeeds. Unpublished replicas retain
+their original synchronization point. Failed privilege assignment and
+barrier calls return the original failure. RS distinguishes successful
+DEVMAN transport from a successful bind/unbind, validates reply type and
+native long status before conversion, and propagates cleanup errors
+before acknowledging service-down. The targeted host test exercises
+the real publication functions with controlled boundary results.
+
+This does not admit native privileged forks, relax PCI/DMA/IRQ policy
+or qualify a device-manager binding or driver restart in QEMU. The
+native VM/PM/RS service creation transaction and SATA activation remain
+separate prerequisites.

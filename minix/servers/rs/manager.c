@@ -17,6 +17,45 @@
 
 static int run_script(struct rproc *rp);
 
+/* Existing nonblocking srv_fork requires a real PM/VFS round trip before
+ * the service can be mapped. libc setuid uses -1/positive errno. */
+static int
+sync_vfs_fork(void)
+{
+  if (setuid(0) == 0) return OK;
+  return errno > 0 ? -errno : EIO;
+}
+
+/* IPC transport success is not a successful device operation. */
+static int
+device_manager_request(struct rprocpub *rpub, int type)
+{
+  message m;
+  endpoint_t ep;
+  int r;
+
+  if ((r = ds_retrieve_label_endpt("devman", &ep)) != OK)
+      return r;
+
+  memset(&m, 0, sizeof(m));
+  m.m_type = type;
+  m.DEVMAN_ENDPOINT = rpub->endpoint;
+  m.DEVMAN_DEVICE_ID = rpub->devman_id;
+  if ((r = ipc_sendrec(ep, &m)) != OK)
+      return r;
+  if (m.m_type != DEVMAN_REPLY)
+      return EPROTO;
+#if LONG_MAX > INT_MAX
+  if (m.DEVMAN_RESULT < INT_MIN || m.DEVMAN_RESULT > INT_MAX)
+      return EPROTO;
+#endif
+  /* The internal error convention is negative, even if a legacy device
+   * provider returned positive errno. Never narrow a native long first. */
+  r = (int)m.DEVMAN_RESULT;
+  return r > 0 ? -r : r;
+}
+
+
 /*===========================================================================*
  *				caller_is_root				     *
  *===========================================================================*/
@@ -538,8 +577,7 @@ struct rproc *rp;
 /*===========================================================================*
  *				create_service				     *
  *===========================================================================*/
-int create_service(rp)
-struct rproc *rp;
+int create_service(struct rproc *rp, int publish_pending)
 {
 /* Create the given system service. */
   int child_proc_nr_e, child_proc_nr_n;		/* child process slot */
@@ -612,7 +650,7 @@ struct rproc *rp;
 	printf("RS: unable to set privilege structure: %d\n", s);
 	cleanup_service(rp);
 	vm_memctl(RS_PROC_NR, VM_RS_MEM_PIN, 0, 0);
-	return ENOMEM;
+	return s;
   }
 
   /* Set the scheduler for this process */
@@ -656,17 +694,16 @@ struct rproc *rp;
         cleanup_service(rp);
         return s;
   }
-  /* The purpose of non-blocking forks is to avoid involving VFS in the forking
-   * process, because VFS may be blocked on a sendrec() to a MFS that is
-   * waiting for a endpoint update for a dead driver. We have just published
-   * that update, but VFS may still be blocked. As a result, VFS may not yet
-   * have received PM's fork message. Hence, if we call mapdriver()
-   * immediately, VFS may not know about the process and thus refuse to add the
-   * driver entry. The following temporary hack works around this by forcing
-   * blocking communication from PM to VFS. Once VFS has been made non-blocking
-   * towards MFS instances, this hack and the big part of srv_fork() can go.
+  /* A normal start publishes its endpoint before waiting on VFS.
+   * In particular, VFS may be waiting for MFS to learn the replacement
+   * endpoint of a dead driver. Unpublished replicas still require the
+   * existing barrier here because they will not take the publish path.
    */
-  setuid(0);
+  if (!publish_pending && (s = sync_vfs_fork()) != OK) {
+      printf("RS: fork synchronization with VFS failed: %d\n", s);
+      cleanup_service(rp);
+      return s;
+  }
 
   /* If this is a RS instance, pin memory. */
   if(rp->r_priv.s_flags & ROOT_SYS_PROC) {
@@ -769,7 +806,7 @@ int clone_service(struct rproc *rp, int instance_flag, int init_flags)
   *replica_link = rp;
 
   /* Create a new replica of the service. */
-  r = create_service(replica_rp);
+  r = create_service(replica_rp, FALSE /* no publication */);
   if(r != OK) {
       *rp_link = NULL;
       return r;
@@ -804,8 +841,6 @@ struct rproc *rp;				/* pointer to service slot */
   int r;
   struct rprocpub *rpub;
   struct rs_pci pci_acl;
-  message m;
-  endpoint_t ep;
 
   rpub = rp->r_pub;
 
@@ -815,21 +850,14 @@ struct rproc *rp;				/* pointer to service slot */
       return kill_service(rp, "ds_publish_label call failed", r);
   }
 
+  /* Publish first so a filesystem waiting on a replacement driver can
+   * receive the endpoint update. Wait for PM's fork message to reach VFS
+   * before mapping or enabling the new service. */
+  if ((r = sync_vfs_fork()) != OK)
+      return kill_service(rp, "service fork synchronization failed", r);
+
   /* If the service is a driver, map it. */
   if (rpub->dev_nr > 0 || rpub->nr_domain > 0) {
-      /* The purpose of non-blocking forks is to avoid involving VFS in the
-       * forking process, because VFS may be blocked on a ipc_sendrec() to a MFS
-       * that is waiting for a endpoint update for a dead driver. We have just
-       * published that update, but VFS may still be blocked. As a result, VFS
-       * may not yet have received PM's fork message. Hence, if we call
-       * mapdriver() immediately, VFS may not know about the process and thus
-       * refuse to add the driver entry. The following temporary hack works
-       * around this by forcing blocking communication from PM to VFS. Once VFS
-       * has been made non-blocking towards MFS instances, this hack and the
-       * big part of srv_fork() can go.
-       */
-      setuid(0);
-
       if ((r = mapdriver(rpub->label, rpub->dev_nr, rpub->domain,
         rpub->nr_domain)) != OK) {
           return kill_service(rp, "couldn't map driver", r);
@@ -851,18 +879,9 @@ struct rproc *rp;				/* pointer to service slot */
 #endif /* USE_PCI */
 
   if (rpub->devman_id != 0) {
-	  r = ds_retrieve_label_endpt("devman",&ep);
-	  
-	  if (r != OK) {
-		return kill_service(rp, "devman not running?", r);
-	  }
-	  m.m_type = DEVMAN_BIND;
-	  m.DEVMAN_ENDPOINT  = rpub->endpoint;
-	  m.DEVMAN_DEVICE_ID = rpub->devman_id;
-	  r = ipc_sendrec(ep, &m);
-	  if (r != OK || m.DEVMAN_RESULT != OK) {
-		 return kill_service(rp, "devman bind device failed", r);
-	  }
+      r = device_manager_request(rpub, DEVMAN_BIND);
+      if (r != OK)
+          return kill_service(rp, "devman bind device failed", r);
   }
 
   if(rs_verbose)
@@ -880,9 +899,6 @@ struct rproc *rp;				/* pointer to service slot */
 /* Unpublish a service. */
   struct rprocpub *rpub;
   int r, result;
-  message m;
-  endpoint_t ep;
-
 
   rpub = rp->r_pub;
   result = OK;
@@ -908,20 +924,12 @@ struct rproc *rp;				/* pointer to service slot */
 #endif /* USE_PCI */
 
   if (rpub->devman_id != 0) {
-	  r = ds_retrieve_label_endpt("devman",&ep);
-  
-	  if (r != OK) {
-		   printf("RS: devman not running?");
-	  } else {
-		m.m_type = DEVMAN_UNBIND;
-		m.DEVMAN_ENDPOINT  = rpub->endpoint;
-		m.DEVMAN_DEVICE_ID = rpub->devman_id;
-		r = ipc_sendrec(ep, &m);
-
-		if (r != OK || m.DEVMAN_RESULT != OK) {
-			 printf("RS: devman unbind device failed");
-		}
-	  }
+      r = device_manager_request(rpub, DEVMAN_UNBIND);
+      if (r != OK) {
+          printf("RS: devman unbind device failed (error %d)\n", r);
+          if (result == OK)
+              result = r;
+      }
   }
 
   if(rs_verbose)
@@ -970,7 +978,7 @@ int start_service(struct rproc *rp, int init_flags)
 
   /* Create and make active. */
   rp->r_priv.s_init_flags |= init_flags;
-  r = create_service(rp);
+  r = create_service(rp, TRUE /* publish next */);
   if(r != OK) {
       return r;
   }
@@ -1145,10 +1153,12 @@ void terminate_service(struct rproc *rp)
       /* See if a late reply has to be sent. */
       r = (rp->r_caller_request == RS_DOWN
           || (rp->r_caller_request == RS_REFRESH && norestart) ? OK : EDEADEPT);
+      /* Do not acknowledge successful RS_DOWN before the unpublish
+       * operation has actually returned. Preserve an earlier failure. */
+      i = unpublish_service(rp);
+      if (r == OK)
+          r = i;
       late_reply(rp, r);
-
-      /* Unpublish the service. */
-      unpublish_service(rp);
 
       /* Cleanup all the instances of the service. */
       get_service_instances(rp, &rps, &nr_rps);

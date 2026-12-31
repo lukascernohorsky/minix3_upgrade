@@ -330,3 +330,22 @@ Hostitelský regresní test prověřuje skutečný řídicí tok PM/VFS
 s vkládanými výsledky IPC a I/O, nikoli fyzický či virtuální restart.
 Změněné překladové jednotky PM/VFS se překládají v obou AMD64 IPC
 profilech i standardním ABI i386.
+
+### Publikace služeb RS a stav správce zařízení
+
+Běžný start služby nyní odkládá existující synchronizaci PM/VFS
+po fork až za zveřejnění náhradního endpointu v DS. Zachovává se tím
+zamýšlené pořadí při obnově nefunkčního ovladače, aniž by se směla
+služba spustit nebo mapovat před úspěchem synchronizace. Nezveřejněné
+repliky zachovávají původní synchronizační bod. Chyba přidělení
+oprávnění či synchronizace se vrací ve skutečné podobě. RS rozlišuje
+úspěch transportu DEVMAN od úspěchu připojení/odpojení zařízení,
+ověřuje typ odpovědi a nativní hodnotu long před konverzí a před
+potvrzením ukončení služby předává chyby odpublikování. Cílený
+hostitelský test používá skutečné publikační funkce s řízenými
+výsledky jejich komunikačních hranic.
+
+Tato změna nepovoluje nativní privilegovaný fork, neuvolňuje pravidla
+PCI/DMA/IRQ ani nekvalifikuje vazbu na správce zařízení nebo restart
+ovladače v QEMU. Nativní transakce vytváření služeb VM/PM/RS a
+aktivace SATA zůstávají samostatnými předpoklady.

@@ -79,6 +79,7 @@ sh releasetools/test_rc_boot_lifecycle.sh
 sh releasetools/test_setup_media_arch.sh
 sh releasetools/test_rs_exec_image_read.sh
 sh releasetools/test_rs_service_lifecycle.sh
+sh releasetools/test_rs_publication_status.sh
 sh releasetools/test_vfs_sync_status.sh
 sh releasetools/test_reboot_transaction.sh
 sh releasetools/test_lmfs_writeback_status.sh

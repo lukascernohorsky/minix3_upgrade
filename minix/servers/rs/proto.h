@@ -59,7 +59,7 @@ void cleanup_service_debug(char *file, int line,
 	detach_service_debug(__FILE__, __LINE__, rp)
 void detach_service_debug(char *file, int line,
 	struct rproc *rp);
-int create_service(struct rproc *rp);
+int create_service(struct rproc *rp, int publish_pending);
 int clone_service(struct rproc *rp, int instance_flag, int init_flags);
 int publish_service(struct rproc *rp);
 int unpublish_service(struct rproc *rp);
