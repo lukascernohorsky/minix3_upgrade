@@ -4,7 +4,7 @@
 #include <minix/type.h>
 #include <minix/com.h>
 #include <string.h>
-#include "serial.h"
+#include "native_boot_serial.h"
 
 #define PG 4096ULL
 #define ROUND(n) (((n)+PG-1)&~(PG-1))

@@ -46,7 +46,8 @@ cp "$tmp/password" "$tmp/bad-mode"; chmod 644 "$tmp/bad-mode"; invalid "$tmp/bad
 ln -s "$tmp/password" "$tmp/link"; invalid "$tmp/link"
 printf '%s' test > "$tmp/short"; chmod 600 "$tmp/short"; invalid "$tmp/short"
 echo 'PASS: private fixture input rejects permissive mode, symlink, short file before socket'
-case "${1:-}" in "") exit 0;; --socket) ;; *) exit 2;; esac
+case "${1:-}" in "") exit 0;; --socket|--pipe) ;; *) exit 2;; esac
+if [ "$1" = --socket ]; then
 cat > "$tmp/server.c" <<'C'
 #define _POSIX_C_SOURCE 200809L
 #include <sys/socket.h>
@@ -91,6 +92,7 @@ C
 ${CC:-cc} -std=c17 -Wall -Wextra -Werror "$tmp/server.c" -o "$tmp/server"
 "$tmp/server" "$tmp/probe" "$tmp/serial.sock" "$tmp/serial.log"
 grep -q '^Minix login:' "$tmp/serial.log"
+fi
 cat > "$tmp/auth-server.c" <<'C'
 #define _POSIX_C_SOURCE 200809L
 #include <sys/socket.h>
@@ -109,30 +111,55 @@ static void input(int fd,char *got,size_t len) {
 static void send_text(int fd,const char *s) {size_t n=strlen(s);assert(write(fd,s,n)==(ssize_t)n);}
 int main(int argc,char **argv) {
     assert(argc==6);
-    struct sockaddr_un a={.sun_family=AF_UNIX};
-    assert(strlen(argv[2])<sizeof(a.sun_path));strcpy(a.sun_path,argv[2]);
-    int fd=socket(AF_UNIX,SOCK_STREAM,0);assert(fd>=0);
-    assert(!bind(fd,(struct sockaddr *)&a,sizeof(a)) && !listen(fd,1));
+    int piped=!strcmp(argv[2],"--stdio"),fd=-1,in[2],out[2];
+    if(piped) {assert(!pipe(in)&&!pipe(out));}
+    else {
+        struct sockaddr_un a={.sun_family=AF_UNIX};
+        assert(strlen(argv[2])<sizeof(a.sun_path));strcpy(a.sun_path,argv[2]);
+        fd=socket(AF_UNIX,SOCK_STREAM,0);assert(fd>=0);
+        assert(!bind(fd,(struct sockaddr *)&a,sizeof(a)) && !listen(fd,1));
+    }
     pid_t pid=fork();assert(pid>=0);
-    if(!pid){execl(argv[1],argv[1],argv[2],argv[3],argv[4],argv[5],(char *)0);_exit(127);}
-    int c=accept(fd,NULL,NULL);assert(c>=0);struct pollfd poller={.fd=c,.events=POLLIN};
+    if(!pid){
+        if(piped){assert(dup2(in[0],STDIN_FILENO)>=0&&dup2(out[1],STDOUT_FILENO)>=0);
+            close(in[0]);close(in[1]);close(out[0]);close(out[1]);}
+        execl(argv[1],argv[1],argv[2],argv[3],argv[4],argv[5],(char *)0);_exit(127);}
+    int c,w;
+    if(piped){close(in[0]);close(out[1]);c=out[0];w=in[1];}
+    else {c=accept(fd,NULL,NULL);assert(c>=0);w=c;}
+    struct pollfd poller={.fd=c,.events=POLLIN};
     char got[33],expected[33];FILE *f=fopen(argv[4],"rb");assert(f);
     assert(fread(expected,1,32,f)==32 && !fclose(f));expected[32]='\r';
-    send_text(c,"login: ");input(c,got,7);assert(!memcmp(got,"bootqa\r",7));
-    send_text(c,"\r\nnot Password:\r\nPass");assert(poll(&poller,1,100)==0);
-    send_text(c,"word:");input(c,got,33);assert(!memcmp(got,expected,33));
+    send_text(w,"login: ");input(c,got,7);assert(!memcmp(got,"bootqa\r",7));
+    send_text(w,"\r\nnot Password:\r\nPass");assert(poll(&poller,1,100)==0);
+    send_text(w,"word:");input(c,got,33);assert(!memcmp(got,expected,33));
     /* Simulate broken echo; the host must never log raw post-password data. */
-    assert(write(c,expected,33)==33);memset(expected,0,sizeof(expected));memset(got,0,sizeof(got));
-    send_text(c,"\r\nPassword:\r\n# \r\n");assert(poll(&poller,1,100)==0);
-    send_text(c,"$ ");input(c,got,6);assert(!memcmp(got,"id -u\r",6));
-    send_text(c,"id -u\r\n10010\r\n1001\r\n$ ");
-    close(c);close(fd);int status;
+    assert(write(w,expected,33)==33);memset(expected,0,sizeof(expected));memset(got,0,sizeof(got));
+    send_text(w,"\r\nPassword:\r\n# \r\n");assert(poll(&poller,1,100)==0);
+    send_text(w,"$ ");
+    if(piped) {
+        const char cmd[]="id -u; uname -m; f=\"$HOME/.bios-qa-$$\"; (umask 077; set -C; echo BIOS_RAM_FILE_OK > \"$f\") && cat \"$f\" && rm \"$f\" && test ! -e \"$f\" && echo BIOS_RAM_CLEANUP_OK\r";
+        char actual[sizeof(cmd)-1];input(c,actual,sizeof(actual));assert(!memcmp(actual,cmd,sizeof(actual)));
+        send_text(w,"10010\r\n1001\r\ni386\r\nBIOS_RAM_FILE_OK\r\n");
+        assert(access(argv[5],F_OK)!=0);
+        send_text(w,"amd64\r\nBIOS_RAM_FILE_OK\r\nBIOS_RAM_CLEANUP_OK\r\n");
+    } else {
+        input(c,got,6);assert(!memcmp(got,"id -u\r",6));
+        send_text(w,"id -u\r\n10010\r\n1001\r\n$ ");
+    }
+    close(c);if(w!=c) close(w);if(fd>=0)close(fd);int status;
     assert(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0);
-    unlink(argv[2]);puts("PASS: isolated console fixture authenticates only generated bootqa path, one read-only identity command");
+    if(!piped)unlink(argv[2]);
+    puts("PASS: isolated console fixture authenticates only generated bootqa path and checks ordered results");
 }
 C
 ${CC:-cc} -std=c17 -Wall -Wextra -Werror "$tmp/auth-server.c" -o "$tmp/auth-server"
-"$tmp/auth-server" "$tmp/probe" "$tmp/auth.sock" "$tmp/auth.log" "$tmp/password" "$tmp/auth-result"
+if [ "$1" = --socket ]; then
+    "$tmp/auth-server" "$tmp/probe" "$tmp/auth.sock" "$tmp/auth.log" "$tmp/password" "$tmp/auth-result"
+else
+    "$tmp/auth-server" "$tmp/probe" --stdio "$tmp/auth.log" "$tmp/password" "$tmp/auth-result"
+    grep -Fxq 'HOST: BOOTQA AMD64 AND RAM FILE VERIFIED' "$tmp/auth-result"
+fi
 grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$tmp/auth-result"
 if grep -Fq -f "$tmp/password" "$tmp/auth.log"; then echo 'fixture password leaked to serial log' >&2; exit 1; fi
 echo 'PASS: raw echo after fixture password suppressed; separate result file required'

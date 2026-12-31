@@ -222,11 +222,47 @@ Both firmware paths are targets for the same native AMD64 system. The
 existing NetBSD-derived BIOS boot chain reaches a 32-bit protected-mode
 Multiboot entry; the isolated native AMD64 EFI chain instead constructs
 the versioned `amd64_native_handoff` and enters the 64-bit kernel.
-The BIOS path needs a native handoff adapter, not an i386 userland or
-kernel. Reuse the BIOS disk/MFS loader, the validated native ELF loader,
-memory inventory and paging logic where appropriate; keep the
-firmware-specific acquisition of memory and ACPI data separate. Require
-the same bounds, page ownership and module checks as the EFI path.
+The BIOS path uses a native handoff adapter, not an i386 userland or
+kernel. The separate `bootloader/Makefile.bios` links the native shim via
+NBMake, using the original NetBSD memory functions, then wraps its low
+entry in an ELF32 Multiboot transport envelope. Only the initial entry
+executes in 32-bit protected mode; after checking CPU support it enables
+long mode and NX. Its temporary identity root is supervisor-only, with
+read-only executable shim text and non-executable writable data. The
+shared ELF64 loader creates the final root with the usual RX/R/RW rules.
+
+The BIOS adapter consumes the exact size-prefixed original Multiboot E820
+records produced by the existing NetBSD BIOS loader, not a native LP64
+Multiboot structure. It rejects truncated, ambiguous, overlapping or
+out-of-range maps and claims. Only complete RAM pages above 1 MiB are
+considered available; unknown types and partial pages are withheld. ACPI
+reclaim and NVS pages remain typed and excluded from allocation. Explicit,
+disjoint owned ranges must be wholly within validated RAM; an occupied
+module, table or native kernel destination cannot be treated as unclaimed
+available RAM. Already copied bootloader metadata is abandoned before
+allocating destinations. No EFI map or ExitBootServices result is invented.
+
+Local QEMU/SeaBIOS direct Multiboot tests pass the actual long-mode entry,
+owned native root, CR3, stack and BSS handoff checks for IPC56 and IPC120.
+Both locally built, **uninstrumented** NBMake production kernels also
+boot with twelve real native service executables and the prior CI-tested
+RAM userland to the `Minix/amd64 ... login:` prompt. This is stronger
+than an ELF link or a handoff probe, but it does not prove authenticated
+production-kernel BIOS login, a BIOS installation medium or SATA boot.
+The new runcom gate additionally requests a real disposable bootqa login,
+UID, `uname -m`, exclusive creation, readback and cleanup of a file in its
+RAM home using separate serial UARTs and local pipes; the password is not
+retained in the logs. Host-only scanner/pipe controls pass. The actual
+authenticated guest result requires its own CI evidence. The existing
+EFI runcom gate is executed independently even if the BIOS runtime fails.
+
+Both production-kernel prompt runs still report RS `srv_fork` ENOTSUP,
+RTC fallback, missing devmand events, an `init.root` permission error and
+utmpx accounting errors. Native BIOS ACPI root discovery/validation, safe
+PCI/AHCI activation, full disk/MFS installation, release-media generation
+and installed-disk boot remain separate blockers. Reuse the existing
+NetBSD BIOS disk/MFS loader for the future actual media path. The BIOS
+installer qualification gate has not been removed.
 
 Qualify the new BIOS loader independently: boot the installation medium
 in QEMU with SeaBIOS, install to a new empty virtual SATA disk, power off,
@@ -234,4 +270,5 @@ remove the installation medium, boot the installed disk to login, verify
 the native machine and file persistence, and test shutdown/reboot. Repeat
 for IPC payloads 56 and 120 and keep the existing UEFI and i386
 regressions. Only then enable the AMD64 BIOS installer and publish a BIOS
-bootable AMD64 release image. No successful BIOS boot is claimed here.
+bootable AMD64 release image. No successful BIOS boot from installation
+media or the installed disk is claimed here.

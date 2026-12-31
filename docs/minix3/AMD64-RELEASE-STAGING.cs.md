@@ -218,11 +218,49 @@ Cílem obou cest firmwaru je stejný nativní systém AMD64. Existující
 zaváděcí řetězec BIOS odvozený z NetBSD předává řízení vstupu Multiboot
 ve 32bitovém chráněném režimu; samostatná nativní cesta AMD64 přes EFI
 vytváří verzovaný `amd64_native_handoff` a vstupuje do 64bitového jádra.
-Cesta BIOS potřebuje adaptér nativního předání řízení, nikoli jádro nebo
-userland i386. Kde je to vhodné, opětovně využít BIOS loader disku/MFS,
-ověřený nativní ELF loader, inventář paměti a stránkování. Získávání
-paměťové mapy a ACPI zůstane specifické pro firmware. Zachovat stejné
-kontroly mezí, vlastnictví stránek a modulů jako u EFI.
+Cesta BIOS používá adaptér nativního předání řízení, nikoli jádro nebo
+userland i386. Samostatný `bootloader/Makefile.bios` přes NBMake linkuje
+nativní zavaděč se skutečnými paměťovými funkcemi NetBSD a poté zabalí
+nízký vstup do přenosové obálky ELF32/Multiboot. Pouze počáteční vstup
+běží v 32bitovém chráněném režimu; po kontrole CPU přejde do Long Mode
+s NX. Dočasné identické mapování je pouze pro supervisor, kód je
+spustitelný jen pro čtení, zapisovatelná data mají NX. Společný ELF64
+loader vytváří konečné mapování s obvyklými právy RX/R/RW.
+
+BIOS adaptér čte původní záznamy Multiboot E820 s prefixem velikosti,
+které vytváří existující BIOS loader NetBSD, nikoli nativní LP64
+strukturu Multiboot. Odmítá zkrácené, nejednoznačné, překrývající se
+či mimorozsahové mapy a intervaly vlastnictví. Dostupné jsou jen celé
+RAM stránky nad 1 MiB; neznámé typy a částečné stránky se vynechávají.
+ACPI reclaim a NVS zůstávají typované a vyloučené z alokace. Explicitní
+nepřekrývající se intervaly vlastnictví musejí být celé uvnitř ověřené
+RAM. Obsazený modul, tabulka nebo cílové stránky jádra nemohou být
+zaměněny za neobsazenou RAM. Po zkopírování potřebných seznamů se
+původní metadata zavaděče nepoužívají. Nejde o předstírání mapy EFI
+ani výsledku ExitBootServices.
+
+Lokální přímý Multiboot test v QEMU se SeaBIOS prošel kontrolami
+skutečného vstupu v Long Mode, vlastněného nativního kořene, CR3,
+zásobníku a BSS pro IPC56 a IPC120. Obě místně sestavená
+**neinstrumentovaná** produkční jádra z NBMake s dvanácti skutečnými
+nativními službami a předchozím kvalifikovaným RAM userlandem dosáhla
+výzvy `Minix/amd64 ... login:`. Jde o více než linkování ELF nebo sondu
+předání řízení, ale nikoli důkaz autentizovaného BIOS loginu produkčního
+jádra, instalačního média ani bootu ze SATA. Nová kontrola runcom navíc
+vyžaduje skutečné přihlášení jednorázového účtu bootqa, UID, `uname -m`,
+výhradní vytvoření, přečtení a odstranění souboru v RAM domově přes
+samostatné UART a lokální roury; heslo se neuchovává v logu. Hostitelské
+kontroly detektoru a rour prošly. Skutečná autentizace hosta potřebuje
+vlastní výsledek CI. Stávající EFI test běží nezávisle i při selhání BIOS.
+
+V obou bězích produkčního jádra přetrvávají hlášení RS `srv_fork`
+ENOTSUP, náhradní datum RTC, nedostupné události devmand, chyba oprávnění
+`init.root` a chyby evidence utmpx. Nativní BIOS vyhledání a ověření
+kořene ACPI, bezpečná aktivace PCI/AHCI, kompletní instalace MFS na disk,
+vytvoření release médií a boot z instalovaného disku jsou další
+samostatné blokátory. Pro budoucí skutečné médium využít stávající BIOS
+loader disku/MFS z NetBSD. Ochrana nekvalifikovaného BIOS instalátoru
+zůstává zachována.
 
 Nový BIOS loader kvalifikovat samostatně: v QEMU se SeaBIOS zavést
 instalační médium, nainstalovat na nový prázdný virtuální SATA disk,
@@ -231,4 +269,5 @@ k přihlášení, ověřit nativní architekturu a persistenci souborů a
 vyzkoušet ukončení a restart. Opakovat pro IPC payload 56 a 120 B,
 zachovat regresní testy UEFI i i386. Až poté povolit AMD64 instalátor
 v režimu BIOS a publikovat zaveditelné produkční médium AMD64 pro BIOS.
-Tento záznam netvrdí úspěšný boot AMD64 přes BIOS.
+Tento záznam netvrdí úspěšný boot AMD64 přes BIOS z instalačního média
+ani z instalovaného disku.

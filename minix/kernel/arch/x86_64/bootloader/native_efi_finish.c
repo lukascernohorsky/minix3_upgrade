@@ -1,7 +1,7 @@
 #include "native_efi_finish.h"
 #include "native_efi_acpi.h"
 #ifdef MINIX_LOADER_DIAGNOSTICS
-#include "serial.h"
+#include "native_boot_serial.h"
 #define CHECK_STAGE(s) serial_write("NATIVE: " s "\r\n")
 #else
 #define CHECK_STAGE(s) ((void)0)

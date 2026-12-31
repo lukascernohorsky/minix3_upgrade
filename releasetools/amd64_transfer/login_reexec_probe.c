@@ -50,19 +50,30 @@ static int login_prompt(struct prompt_scan *s,unsigned char c)
 struct auth_scan {
     char line[128];
     size_t used;
-    int overflow,step;
+    int overflow,step,extended;
 };
 enum auth_event { AUTH_NONE, AUTH_PASSWORD, AUTH_ID, AUTH_DONE };
 static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
 {
     if (c=='\r' || c=='\n') {
-        int good=s->step==2 && !s->overflow && s->used==4 &&
-            !memcmp(s->line,"1001",4);
+        int good=0;
+        if (!s->overflow) {
+            if (s->step==2 && s->used==4 && !memcmp(s->line,"1001",4)) {
+                if (s->extended) s->step=3;
+                else good=1;
+            } else if (s->step==3 && s->used==5 && !memcmp(s->line,"amd64",5)) {
+                s->step=4;
+            } else if (s->step==4 && s->used==16 && !memcmp(s->line,"BIOS_RAM_FILE_OK",16)) {
+                s->step=5;
+            } else if (s->step==5 && s->used==19 && !memcmp(s->line,"BIOS_RAM_CLEANUP_OK",19)) {
+                good=1;
+            }
+        }
         s->used=0;s->overflow=0;
-        if(good){s->step=3;return AUTH_DONE;}
+        if(good){s->step=6;return AUTH_DONE;}
         return AUTH_NONE;
     }
-    if(s->step==3 || s->overflow) return AUTH_NONE;
+    if(s->step==6 || s->overflow) return AUTH_NONE;
     if(s->used==sizeof(s->line)){s->overflow=1;return AUTH_NONE;}
     s->line[s->used++]=(char)c;
     if(s->step==0 && s->used==9 && !memcmp(s->line,"Password:",9)) {
@@ -110,12 +121,14 @@ static int write_all(int fd,const char *p,size_t n)
     return 0;
 }
 
-static int publish_auth_result(const char *path)
+static int publish_auth_result(const char *path,int extended)
 {
     static const char marker[]="HOST: BOOTQA UID 1001 VERIFIED\n";
+    static const char extra[]="HOST: BOOTQA AMD64 AND RAM FILE VERIFIED\n";
     int fd=open(path,O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW,0600);
     if(fd<0) return 0;
     int result=write_all(fd,marker,sizeof(marker)-1);
+    if (!result && extended) result=write_all(fd,extra,sizeof(extra)-1);
     int closed=close(fd);
     return result==0 && closed==0;
 }
@@ -137,8 +150,15 @@ static int selftest(void)
     for(const unsigned char *p=(const unsigned char *)stream;*p;++p)
         ++seen[auth_prompt(&auth,*p)];
     if(seen[AUTH_PASSWORD]!=1 || seen[AUTH_ID]!=1 || seen[AUTH_DONE]!=1) return 1;
+    struct auth_scan bios={.extended=1};
+    const char *bios_stream="Password:\r\n$ \r\n1001\r\ni386\r\nBIOS_RAM_FILE_OK\r\namd64\r\nBIOS_RAM_CLEANUP_OK\r\nBIOS_RAM_FILE_OK\r\nBIOS_RAM_CLEANUP_OK\r\n";
+    memset(seen,0,sizeof(seen));
+    for(const unsigned char *p=(const unsigned char *)bios_stream;*p;++p)
+        ++seen[auth_prompt(&bios,*p)];
+    if(seen[AUTH_PASSWORD]!=1 || seen[AUTH_ID]!=1 || seen[AUTH_DONE]!=1 || bios.step!=6) return 1;
     puts("PASS: fixed guest login prompt scanner, at most one username");
     puts("PASS: bootqa prompt and exact identity result, one password and one command");
+    puts("PASS: BIOS pipe mode also requires native machine and RAM file readback/cleanup results in order");
     return 0;
 }
 
@@ -147,6 +167,8 @@ int main(int argc,char **argv)
     if(argc==2 && !strcmp(argv[1],"--selftest")) return selftest();
     if(argc!=3 && argc!=5) return 2;
     const int auth=argc==5;
+    const int stdio=!strcmp(argv[1],"--stdio");
+    if(stdio&&!auth) return 2;
     char password[33]={0};
     if(auth && !read_fixture_password(argv[3],password)) {clear_fixture_password(password);return 2;}
     struct sockaddr_un a={.sun_family=AF_UNIX};
@@ -155,19 +177,30 @@ int main(int argc,char **argv)
     signal(SIGPIPE,SIG_IGN);
     FILE *log=fopen(argv[2],"ab");
     if(!log) {clear_fixture_password(password);return 1;}
-    int fd=-1;
+    int fd=-1,send_fd=-1;
     const struct timespec delay={0,100000000};
-    for(unsigned attempt=0;attempt<100;++attempt) {
-        fd=socket(AF_UNIX,SOCK_STREAM,0);
-        if(fd<0) break;
-        if(connect(fd,(struct sockaddr *)&a,sizeof(a))==0) break;
-        close(fd);
-        fd=-1;
-        nanosleep(&delay,NULL);
+    if(stdio) { fd=STDIN_FILENO; send_fd=STDOUT_FILENO; }
+    else {
+        for(unsigned attempt=0;attempt<100;++attempt) {
+            fd=socket(AF_UNIX,SOCK_STREAM,0);
+            if(fd<0) break;
+            if(connect(fd,(struct sockaddr *)&a,sizeof(a))==0) break;
+            close(fd);
+            fd=-1;
+            nanosleep(&delay,NULL);
+        }
+        send_fd=fd;
     }
     if(fd<0){clear_fixture_password(password);fclose(log);return 1;}
     struct prompt_scan scan={0};
-    struct auth_scan auth_state={0};
+    struct auth_scan auth_state={.extended=stdio};
+    /* This mode is only for a newly booted disposable RAM image, using
+     * the unprivileged generated account. Exclusive creation protects
+     * an existing path; cleanup touches only our successfully created
+     * file. No real disk, privileged command or persistent claim. */
+    static const char bios_commands[]="id -u; uname -m; f=\"$HOME/.bios-qa-$$\"; "
+        "(umask 077; set -C; echo BIOS_RAM_FILE_OK > \"$f\") && cat \"$f\" && rm \"$f\" && "
+        "test ! -e \"$f\" && echo BIOS_RAM_CLEANUP_OK\r";
     struct pollfd p={.fd=fd,.events=POLLIN};
     time_t start=time(NULL);
     char buf[4096];
@@ -179,33 +212,36 @@ int main(int argc,char **argv)
         if(!r) continue;
         ssize_t n=read(fd,buf,sizeof(buf));
         if(n<0 && errno==EINTR) continue;
-        if(n<=0) {ok=auth ? auth_state.step==3 : scan.sent;break;}
+        if(n<=0) {ok=auth ? auth_state.step==6 : scan.sent;break;}
         if((!auth || auth_state.step==0) &&
             (fwrite(buf,1,(size_t)n,log)!=(size_t)n || fflush(log))) break;
         for(ssize_t i=0;i<n;++i) {
             if(!scan.sent) {
                 if(!login_prompt(&scan,(unsigned char)buf[i])) continue;
-                if(write_all(fd,auth?"bootqa\r":"root\r",auth?7:5)<0) goto done;
+                if(write_all(send_fd,auth?"bootqa\r":"root\r",auth?7:5)<0) goto done;
                 scan.sent=1;continue;
             }
             if(!auth) continue;
             enum auth_event event=auth_prompt(&auth_state,(unsigned char)buf[i]);
             if(event==AUTH_PASSWORD) {
-                if(write_all(fd,password,sizeof(password))<0) goto done;
+                if(write_all(send_fd,password,sizeof(password))<0) goto done;
                 clear_fixture_password(password);
                 if(fputs("\nHOST: BOOTQA PASSWORD SENT\n",log)<0 || fflush(log)) goto done;
             } else if(event==AUTH_ID) {
-                if(write_all(fd,"id -u\r",6)<0) goto done;
+                if(write_all(send_fd,stdio?bios_commands:"id -u\r",stdio?sizeof(bios_commands)-1:6)<0) goto done;
             } else if(event==AUTH_DONE) {
-                if(!publish_auth_result(argv[4])) goto done;
+                if(!publish_auth_result(argv[4],stdio)) goto done;
                 if(fputs("HOST: BOOTQA UID 1001 VERIFIED\n",log)<0 || fflush(log)) goto done;
+                if(stdio && (fputs("HOST: BOOTQA AMD64 AND RAM FILE VERIFIED\n",log)<0 || fflush(log))) goto done;
                 ok=1;
+                if(stdio) goto done;
             }
         }
     }
 done:
     clear_fixture_password(password);
     close(fd);
+    if(send_fd!=fd) close(send_fd);
     if(fclose(log)) return 1;
     return ok?0:1;
 }

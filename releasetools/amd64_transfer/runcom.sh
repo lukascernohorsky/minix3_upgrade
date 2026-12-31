@@ -59,6 +59,7 @@ sh releasetools/test_ahci_quiesce.sh
 sh releasetools/test_x86_acpi_resource_gate.sh
 sh releasetools/test_amd64_ahci_data_probe.sh
 sh releasetools/test_x86_native_boot_image.sh "$sdk"
+sh releasetools/test_x86_native_loader.sh "$sdk"
 sh releasetools/test_amd64_ps_live.sh "$sdk"
 sh releasetools/test_amd64_printroot.sh
 sh releasetools/test_amd64_rtc_io.sh
@@ -88,7 +89,7 @@ sh releasetools/test_amd64_init_anon.sh
 sh releasetools/test_amd64_exec_retirement.sh
 sh releasetools/test_amd64_exec_vm_reap.sh
 sh releasetools/test_amd64_vm_import_prefix.sh
-sh releasetools/test_amd64_login_reexec_probe.sh
+sh releasetools/test_amd64_login_reexec_probe.sh --pipe
 sh releasetools/test_amd64_getty_gate.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_pm_runctl.c -o "$work/pm-runctl-test"
@@ -101,7 +102,9 @@ cc -std=c17 -Wall -Wextra -Werror -Ireleasetools \
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_root_pool.c -o "$work/root-pool-test"
 "$work/root-pool-test"
-sh releasetools/test_amd64_kernel_bmake.sh "$nb" "$sdk"
+AMD64_BMAKE_KERNEL_EXPORT_DIR="$work/kernel" sh releasetools/test_amd64_kernel_bmake.sh "$nb" "$sdk"
+bios_probe_status=0
+sh releasetools/test_amd64_bios_transfer.sh "$nb" "$sdk" || bios_probe_status=$?
 sh releasetools/test_x86_native_vfs_exec_grants.sh "$sdk"
 sh releasetools/test_amd64_vfs_exec_identity.sh
 sh releasetools/test_amd64_pm_exec_serial.sh "$sdk"
@@ -151,6 +154,16 @@ export X86_QUALIFICATION_USERLAND="$init/install"
 sh releasetools/test_amd64_userland_loader.sh "$sdk" "$X86_QUALIFICATION_USERLAND"
 X86_STORAGE_LINK=yes X86_VM_BOOT_EXPORT_DIR="$vm" sh releasetools/test_amd64_vm_production_support_link.sh "$nb" "$sdk" --minc-partial-host
 sh releasetools/check_amd64_embedded_mfs.sh "$vm/memory.elf" "$vm/imgrd.mfs"
+# Independently boot the real uninstrumented NBMake kernel and twelve
+# services by way of the native BIOS loader. No disk or release image is
+# involved. On the authenticated lane, use only its private job-local
+# disposable account, not a real user password. Still run the EFI gate
+# even if this independent BIOS runtime qualification encounters a blocker.
+bios_status=0
+AMD64_BIOS_TRANSFER_KERNEL="$work/kernel/kernel" \
+    AMD64_BIOS_TRANSFER_SERVICES="$vm" AMD64_BIOS_TRANSFER_INIT="$init/init.elf" \
+    AMD64_BIOS_TRANSFER_PASSWORD_FILE="${AMD64_TRANSFER_AUTH_SECRET_FILE:-}" \
+    sh releasetools/test_amd64_bios_transfer.sh "$nb" "$sdk" || bios_status=$?
 export AMD64_TRANSFER_SEF_CHECK=yes AMD64_TRANSFER_INIT_CHECK=yes
 export AMD64_TRANSFER_BOOT_HEAP_CHECK=yes AMD64_TRANSFER_MEMORY_RESET_CHECK=yes
 export AMD64_TRANSFER_TTY_IRQ_CHECK=yes AMD64_TRANSFER_ROOTFS_CHECK=yes
@@ -160,6 +173,9 @@ export AMD64_TRANSFER_SHELL_ELF="$init/install/sh.elf"
 export AMD64_TRANSFER_GETTY_ELF="$init/install/getty.elf"
 export AMD64_TRANSFER_LOGIN_ELF="$init/install/login.elf"
 unset AMD64_TRANSFER_BUILD_ONLY AMD64_TRANSFER_INIT_RUNCOM_CLOSE_CHECK
+efi_status=0
 sh releasetools/amd64_transfer/test.sh "$sdk" "$vm/vm-boot.elf" "$vm/rs.elf" "$vm/pm.elf" \
     "$vm/vfs.elf" "$vm/ds.elf" "$vm/sched.elf" "$vm/mib.elf" "$vm/pfs.elf" "$vm/mfs.elf" \
-    "$vm/memory.elf" "$vm/tty.elf" "$init/init.elf"
+    "$vm/memory.elf" "$vm/tty.elf" "$init/init.elf" || efi_status=$?
+printf 'Independent BIOS transfer, BIOS real kernel and EFI qualification exit status: %s %s %s\n' "$bios_probe_status" "$bios_status" "$efi_status"
+test "$bios_probe_status" = 0 && test "$bios_status" = 0 && test "$efi_status" = 0
