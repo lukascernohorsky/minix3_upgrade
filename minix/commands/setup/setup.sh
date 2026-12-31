@@ -102,10 +102,11 @@ setup_media_arch()
 )
 
 setup_arch=$(setup_media_arch) || exit 1
-# Native AMD64 has no qualified legacy BIOS installer. Require an explicit
-# UEFI operation rather than falling through to the legacy partition menu.
+# Temporary qualification gate: AMD64 can boot through BIOS, but the
+# native BIOS loader/installed-disk path is not yet qualified. Never fall
+# through to the i386 BIOS installer until that path has been verified.
 if [ "$setup_arch" = amd64 ] && [ -z "$uefi_mode" ]; then
-    echo "AMD64 setup requires an explicit UEFI installation mode (-E, -G or -U)." >&2
+    echo "AMD64 BIOS installation is not yet qualified; select an explicit UEFI mode (-E, -G or -U)." >&2
     exit 1
 fi
 uefi_payload=/$setup_arch/binary/uefi-esp.img

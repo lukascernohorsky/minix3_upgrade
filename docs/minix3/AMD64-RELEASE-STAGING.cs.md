@@ -152,8 +152,11 @@ bajty, nikoli spustitelné programy nebo důkaz funkčního hosta.
 Společný skript setup volí adresář média podle výsledku nativního MIB
 `uname -m`. Přijímá přesně hodnoty `i386` a `amd64`, vybírá sady
 z `/<machine>/binary/sets` a odpovídající obraz ESP. Nepřechází na
-médium jiné architektury. AMD64 vyžaduje explicitní režim UEFI
-(`-E`, `-G` nebo `-U`) a nekopíruje zaváděcí program pro BIOS.
+médium jiné architektury. Dokud není kvalifikována nativní cesta AMD64
+přes BIOS, instalátor vyžaduje explicitní režim UEFI (`-E`, `-G` nebo
+`-U`) a nekopíruje původní zaváděcí program i386 pro BIOS. Jde o
+dočasné omezení implementace a kvalifikace, nikoli požadavek architektury
+AMD64 na firmware.
 Nejde o povolení produkčního vydání AMD64. Kontroly připojených a
 prázdných disků, rozložení, potvrzení, kontrolních součtů archivů
 a zpětného čtení ESP zůstávají beze změny.
@@ -208,3 +211,24 @@ libexec loaderu. Prošly běžné kontroly ochrany instalátoru a 55 kontrol
 hostitelským mkfs. Protokol vyjmutí z ISO je místně ověřen jen pomocí
 neaktivní makety, protože chybí xorriso. Nejde o vytvoření ISO
 ani boot instalovaného hostovaného systému.
+
+## Kvalifikace AMD64 pro BIOS i UEFI
+
+Cílem obou cest firmwaru je stejný nativní systém AMD64. Existující
+zaváděcí řetězec BIOS odvozený z NetBSD předává řízení vstupu Multiboot
+ve 32bitovém chráněném režimu; samostatná nativní cesta AMD64 přes EFI
+vytváří verzovaný `amd64_native_handoff` a vstupuje do 64bitového jádra.
+Cesta BIOS potřebuje adaptér nativního předání řízení, nikoli jádro nebo
+userland i386. Kde je to vhodné, opětovně využít BIOS loader disku/MFS,
+ověřený nativní ELF loader, inventář paměti a stránkování. Získávání
+paměťové mapy a ACPI zůstane specifické pro firmware. Zachovat stejné
+kontroly mezí, vlastnictví stránek a modulů jako u EFI.
+
+Nový BIOS loader kvalifikovat samostatně: v QEMU se SeaBIOS zavést
+instalační médium, nainstalovat na nový prázdný virtuální SATA disk,
+vypnout stroj, odpojit instalační médium, spustit instalovaný disk až
+k přihlášení, ověřit nativní architekturu a persistenci souborů a
+vyzkoušet ukončení a restart. Opakovat pro IPC payload 56 a 120 B,
+zachovat regresní testy UEFI i i386. Až poté povolit AMD64 instalátor
+v režimu BIOS a publikovat zaveditelné produkční médium AMD64 pro BIOS.
+Tento záznam netvrdí úspěšný boot AMD64 přes BIOS.

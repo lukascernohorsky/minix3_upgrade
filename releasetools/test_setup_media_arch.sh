@@ -1,5 +1,5 @@
 #!/bin/sh
-# Exercise the real architecture path and early UEFI-only admission in
+# Exercise the real architecture path and temporary AMD64 BIOS admission gate in
 # an inert shell fixture. No commands that access a target disk are run.
 set -eu
 cd "$(dirname "$0")/.."
@@ -28,7 +28,7 @@ for mode in E U G; do
     test "$(run amd64 "$mode")" = '/amd64/binary/sets /amd64/binary/uefi-esp.img'
 done
 if run amd64 '' > "$work/out" 2>&1; then exit 1; fi
-grep -q 'requires an explicit UEFI' "$work/out"
+grep -q 'AMD64 BIOS installation is not yet qualified' "$work/out"
 for arch in x86_64 aarch64 arm '' '../i386' 'i386/amd64' 'amd64 extra'; do
     if run "$arch" E > "$work/out" 2>&1; then exit 1; fi
     grep -q 'Unsupported MINIX' "$work/out"
@@ -37,4 +37,4 @@ if run amd64 E 1 > "$work/out" 2>&1; then exit 1; fi
 # A valid-looking environment variable must not change the actual architecture.
 setup_arch=amd64
 test "$(run i386 E)" = '/i386/binary/sets /i386/binary/uefi-esp.img'
-printf '%s\n' 'PASS: installer selects only native architecture media and requires explicit AMD64 UEFI mode'
+printf '%s\n' 'PASS: installer selects native media and rejects the not-yet-qualified AMD64 BIOS path'

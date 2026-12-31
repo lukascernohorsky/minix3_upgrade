@@ -156,9 +156,11 @@ bytes for compact, login and full stages, not executable or guest evidence.
 The shared setup script now derives its media directory from the native
 MIB's `uname -m` result, accepting precisely `i386` and `amd64`.
 It selects the corresponding `/<machine>/binary/sets` and ESP payload;
-there is no fallback to another architecture. The AMD64 menu requires an
-explicit UEFI setup mode (`-E`, `-G` or `-U`) and does not copy the
-legacy BIOS boot monitor. This is not authorization to release AMD64
+there is no fallback to another architecture. Until the native AMD64 BIOS
+path is qualified, the menu requires an explicit UEFI setup mode (`-E`,
+`-G` or `-U`) and does not copy the legacy i386 BIOS boot monitor. This
+is a temporary implementation/qualification restriction, not a CPU or
+firmware requirement of AMD64. This is not authorization to release AMD64
 media. The existing mounted-disk, blank-disk, layout, confirmation,
 archive integrity and ESP readback checks are unchanged.
 
@@ -213,3 +215,23 @@ passes 55 controls, including three MFS filesystems created by the actual
 host mkfs. The local ISO extraction protocol uses an inert fixture
 because xorriso is not installed; no ISO or installed guest boot is
 claimed.
+
+## AMD64 BIOS and UEFI qualification
+
+Both firmware paths are targets for the same native AMD64 system. The
+existing NetBSD-derived BIOS boot chain reaches a 32-bit protected-mode
+Multiboot entry; the isolated native AMD64 EFI chain instead constructs
+the versioned `amd64_native_handoff` and enters the 64-bit kernel.
+The BIOS path needs a native handoff adapter, not an i386 userland or
+kernel. Reuse the BIOS disk/MFS loader, the validated native ELF loader,
+memory inventory and paging logic where appropriate; keep the
+firmware-specific acquisition of memory and ACPI data separate. Require
+the same bounds, page ownership and module checks as the EFI path.
+
+Qualify the new BIOS loader independently: boot the installation medium
+in QEMU with SeaBIOS, install to a new empty virtual SATA disk, power off,
+remove the installation medium, boot the installed disk to login, verify
+the native machine and file persistence, and test shutdown/reboot. Repeat
+for IPC payloads 56 and 120 and keep the existing UEFI and i386
+regressions. Only then enable the AMD64 BIOS installer and publish a BIOS
+bootable AMD64 release image. No successful BIOS boot is claimed here.
