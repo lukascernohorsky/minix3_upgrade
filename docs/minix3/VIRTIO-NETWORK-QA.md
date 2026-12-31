@@ -218,3 +218,26 @@ for IPv4 only, retaining the exact same isolated gateway and strict result
 markers. No external traffic or privileged access is added. A quiet run
 emits no new diagnostics. This is diagnostic evidence for the next run,
 not a demonstrated correction of the timeout.
+
+### CI #144: targeted qualification completed
+
+[CI #144](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52919844901)
+finished with all 14 selected jobs successful; 10 optional lanes were
+skipped. Both legacy and modern-only VirtIO network jobs completed 113
+guest commands and all 115 timing checks, including DHCPv4, static IPv6,
+SLAAC and the isolated gateway. Both device jobs completed 60 commands
+and all 62 timing checks, including two RNG cycles, SCSI guest write/read/
+close and independently verified host scratch persistence, and two
+read-only 9P mount/read/metadata/unmount cycles with write/link denial.
+BIOS/UEFI boot, the selected installation lanes, aggregate acceptance
+and boot-image packaging succeeded. The previous intermittent network
+timeouts are not established as permanently resolved.
+
+The release candidate must now pass full qualification: extended
+runtime and SMP, clean USB-to-SATA installation, both MBR/GPT
+reinstall modes, BIOS USB and display/keyboard checks, both VirtIO
+transports and both scopes, and final packaging. On this integration
+branch the existing push selectors are `[minix-extended]`,
+`[minix-bios-usb]`, `[minix-network]` and
+`[minix-virtio-devices]`. No stable/master promotion is justified
+by targeted qualification alone.

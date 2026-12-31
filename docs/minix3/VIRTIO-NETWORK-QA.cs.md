@@ -199,3 +199,25 @@ send, poll (včetně požadované čekací doby v ms) a receive. Pořadí volán
 časové limity, errno i kontrola odpovědi se nemění. Izolovaná zkouška IPv4
 používá tento režim a stejnou soukromou bránu; nepřidává nový přístup ani
 externí provoz. Jde o zpřesnění diagnostiky, nikoli potvrzenou opravu timeoutu.
+
+### CI #144: dokončená cílená kvalifikace
+
+[CI #144](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/52919844901)
+dokončilo všech 14 vybraných úloh úspěšně; 10 volitelných úloh bylo
+vynecháno. Oba síťové režimy VirtIO (legacy a modern-only) dokončily
+113 příkazů v hostovaném systému a všech 115 časových kontrol včetně
+DHCPv4, statického IPv6, SLAAC a izolované brány. Obě úlohy zařízení
+dokončily 60 příkazů a všech 62 časových kontrol včetně dvou cyklů RNG,
+zápisu/čtení/uzavření SCSI a nezávislého ověření zápisu na zkušebním
+disku hostitele, i dvou cyklů připojení/čtení/metadat/odpojení 9P pouze
+pro čtení s odmítnutím zápisu a odkazu. Boot BIOS/UEFI, vybrané
+instalace, souhrnná akceptace a balení obrazů prošly. Definitivní
+odstranění dřívějších občasných síťových timeoutů tím není prokázáno.
+
+Následuje plná kvalifikace: rozšířený běh a SMP, čistá instalace
+USB→SATA, oba režimy přeinstalace MBR/GPT, BIOS USB, displej a klávesnice,
+oba transporty a rozsahy VirtIO a finální balení. Stávající volby
+commitu pro tuto integrační větev jsou `[minix-extended]`,
+`[minix-bios-usb]`, `[minix-network]` a
+`[minix-virtio-devices]`. Samotná cílená kvalifikace nestačí
+pro povýšení stable/master.
