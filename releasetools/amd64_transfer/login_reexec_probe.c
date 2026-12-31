@@ -197,10 +197,12 @@ int main(int argc,char **argv)
     /* This mode is only for a newly booted disposable RAM image, using
      * the unprivileged generated account. Exclusive creation protects
      * an existing path; cleanup touches only our successfully created
-     * file. No real disk, privileged command or persistent claim. */
+     * file. The 1560-byte check requires space for three 520-byte utmpx
+     * records (verified by the separate target ABI test). No real disk,
+     * privileged command or persistent claim. */
     static const char bios_commands[]="id -u; uname -m; f=\"$HOME/.bios-qa-$$\"; "
         "(umask 077; set -C; echo BIOS_RAM_FILE_OK > \"$f\") && cat \"$f\" && rm \"$f\" && "
-        "test ! -e \"$f\" && echo BIOS_RAM_CLEANUP_OK\r";
+        "test ! -e \"$f\" && test \"$(wc -c < /var/run/utmpx)\" -ge 1560 && echo BIOS_RAM_CLEANUP_OK\r";
     struct pollfd p={.fd=fd,.events=POLLIN};
     time_t start=time(NULL);
     char buf[4096];

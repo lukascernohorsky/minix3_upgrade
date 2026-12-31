@@ -826,3 +826,37 @@ rozsahu pole. Pořadí opožděné odpovědi a uvolnění obrazu programu se
 nemění. Sdílený regresní test ověřuje běžné získání, uvolnění i opětovné
 použití slotu. Kontroly přidělování služeb zůstávají zachovány;
 nepodporovaný nativní fork se tímto nemění na úspěšný.
+
+### Evidence startu a chybové větve životního cyklu služeb
+
+Omezená nativní kopie pro VFS rozpozná skutečný čekající běžný požadavek
+`F_GETLK`, `F_SETLK` nebo `F_SETLKW`. Připustí pouze celou strukturu
+flock tohoto volajícího, při kontrole generace endpointu a obou
+mapovaných rozsahů. Jen GETLK může po přečtení vrátit strukturu; původní
+kontroly VFS zůstávají. Čtecí CTL_QUERY procesu INIT může přenést
+verzovací deskriptor a omezený výstup skutečného požadavku, nesleduje
+pomocné ukazatele ani nepovoluje CTL_DESTROY. INIT ověřuje skutečnou
+délku kořenového řetězce včetně zakončovacího NUL. Sdílený handler VFS
+kontroluje 64bitové meze před aritmetikou, odemyká pouze zámky vlastního
+PID a ověřuje kapacitu pro dělení před změnou záznamů. Libc utmpx při
+přidání záznamu zamyká i odemyká stejný absolutní rozsah nezávisle na
+změně pozice stdio.
+
+Autentizovaný BIOS test z RAM vyžaduje absenci cílených chyb INIT/MIB
+a evidence přihlášení a po přihlášení velikost /var/run/utmpx alespoň
+jako tři záznamy po 520 bajtech. Jde o kontrolu minimální velikosti,
+nikoli parsování ani důkaz trvalé evidence. Velikost ABI ověřuje překlad
+proti cílovým hlavičkám. Pro oba profily se spouštějí regrese sdíleného
+VFS a omezených tvarů požadavků; sdílený handler se překládá též jako
+ELF32.
+
+RS před alokací ověřuje meze dočasného exec rámce, zachovává vlastnictví
+alokátoru při úspěchu i chybě a před přenosem kontroluje rozsah segmentu.
+Při neúspěšném požadavku PM na ukončení neuvolňuje aktivní slot,
+odmítá neplatné PID služeb a ukončuje obsluhu wait při ECHILD a jiných
+chybách (EINTR opakuje). Dočasný obraz programu uvolní po pokusu o
+loader a chybu pin předává volajícímu. Sdílená regrese používá skutečné
+rutiny RS s inertními hostitelskými hranicemi a volitelně UBSan.
+Jde o opravy chybových větví, nikoli kvalifikaci dynamického
+privilegovaného fork, exec, restartu, autorizace zařízení nebo VM
+live update. Stávající odmítnutí a ochrana vydání zůstávají zachovány.

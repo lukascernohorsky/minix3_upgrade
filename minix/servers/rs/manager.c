@@ -465,11 +465,18 @@ struct rproc *rp;
       }
 
       /* Ask PM to exit the service */
-      if(rp->r_pid == -1) {
-          printf("RS: warning: attempt to kill pid -1!\n");
+      if(rp->r_pid <= 0) {
+          printf("RS: warning: refusing nonpositive service pid\n");
+          return;
       }
       else {
-          srv_kill(rp->r_pid, SIGKILL);
+          s = srv_kill(rp->r_pid, SIGKILL);
+          if (s != OK && s != ESRCH) {
+              /* Keep ownership of the process slot and retry cleanup.
+               * A failed PM request does not prove that the service died. */
+              printf("RS: warning: service termination failed: %d\n", s);
+              return;
+          }
       }
   }
 
@@ -577,10 +584,10 @@ struct rproc *rp;
   if(rs_verbose)
       printf("RS: forking child with srv_fork()...\n");
   child_pid= srv_fork(rp->r_uid, 0);	/* Force group to wheel for now */
-  if(child_pid < 0) {
+  if(child_pid <= 0) {
       printf("RS: srv_fork() failed (error %d)\n", child_pid);
       free_slot(rp);
-      return(child_pid);
+      return(child_pid < 0 ? child_pid : EIO);
   }
 
   /* Get endpoint of the child. */
@@ -636,16 +643,19 @@ struct rproc *rp;
         printf("RS: execing child with srv_execve()...\n");
   s = srv_execve(child_proc_nr_e, rp->r_exec, rp->r_exec_len, rpub->proc_name,
         rp->r_argv, environ);
-  vm_memctl(RS_PROC_NR, VM_RS_MEM_PIN, 0, 0);
+  if(!use_copy) {
+        /* The temporary image is no longer needed, even if exec failed. */
+        free_exec(rp);
+  }
+  {
+      int pin = vm_memctl(RS_PROC_NR, VM_RS_MEM_PIN, 0, 0);
+      if (s == OK && pin != OK) s = pin;
+  }
   if (s != OK) {
         printf("RS: srv_execve failed: %d\n", s);
         cleanup_service(rp);
         return s;
   }
-  if(!use_copy) {
-        free_exec(rp);
-  }
-
   /* The purpose of non-blocking forks is to avoid involving VFS in the forking
    * process, because VFS may be blocked on a sendrec() to a MFS that is
    * waiting for a endpoint update for a dead driver. We have just published
@@ -2027,7 +2037,7 @@ struct rproc* lookup_slot_by_pid(pid_t pid)
   int slot_nr;
   struct rproc *rp;
 
-  if(pid < 0) {
+  if(pid <= 0) {
       return NULL;
   }
 

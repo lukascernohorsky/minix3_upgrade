@@ -77,6 +77,7 @@ sh releasetools/test_rc_boot_params.sh
 sh releasetools/test_rc_boot_lifecycle.sh
 sh releasetools/test_setup_media_arch.sh
 sh releasetools/test_rs_exec_image_read.sh
+sh releasetools/test_rs_service_lifecycle.sh
 sh releasetools/test_rs_request_bounds.sh
 sh releasetools/test_rs_staged_input.sh
 sh releasetools/test_rs_edit_transaction.sh
@@ -96,6 +97,7 @@ cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
 "$work/pm-runctl-test"
 sh releasetools/test_amd64_vm_rs_priv.sh "$sdk"
 sh releasetools/test_amd64_pm_boot_param.sh "$sdk"
+sh releasetools/test_amd64_startup_io.sh "$sdk"
 cc -std=c17 -Wall -Wextra -Werror -Ireleasetools \
     releasetools/test_amd64_runcom_diag.c -o "$work/runcom-diag-test"
 "$work/runcom-diag-test"

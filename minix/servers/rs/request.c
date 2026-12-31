@@ -1076,7 +1076,10 @@ void do_sigchld()
   if(rs_verbose)
      printf("RS: got SIGCHLD signal, cleaning up dead children\n");
 
-  while ( (pid = waitpid(-1, &status, WNOHANG)) != 0 ) {
+  for (;;) {
+      pid = waitpid(-1, &status, WNOHANG);
+      if (pid < 0 && errno == -EINTR) continue;
+      if (pid <= 0) break; /* ECHILD, another error, or no child ready */
       rp = lookup_slot_by_pid(pid);
       if(rp != NULL) {
 

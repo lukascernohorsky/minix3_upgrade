@@ -138,7 +138,7 @@ int main(int argc,char **argv) {
     send_text(w,"\r\nPassword:\r\n# \r\n");assert(poll(&poller,1,100)==0);
     send_text(w,"$ ");
     if(piped) {
-        const char cmd[]="id -u; uname -m; f=\"$HOME/.bios-qa-$$\"; (umask 077; set -C; echo BIOS_RAM_FILE_OK > \"$f\") && cat \"$f\" && rm \"$f\" && test ! -e \"$f\" && echo BIOS_RAM_CLEANUP_OK\r";
+        const char cmd[]="id -u; uname -m; f=\"$HOME/.bios-qa-$$\"; (umask 077; set -C; echo BIOS_RAM_FILE_OK > \"$f\") && cat \"$f\" && rm \"$f\" && test ! -e \"$f\" && test \"$(wc -c < /var/run/utmpx)\" -ge 1560 && echo BIOS_RAM_CLEANUP_OK\r";
         char actual[sizeof(cmd)-1];input(c,actual,sizeof(actual));assert(!memcmp(actual,cmd,sizeof(actual)));
         send_text(w,"10010\r\n1001\r\ni386\r\nBIOS_RAM_FILE_OK\r\n");
         assert(access(argv[5],F_OK)!=0);

@@ -859,3 +859,37 @@ cleanup retain their original ordering. The shared regression exercises
 ordinary acquire/release and the reuse of an already released slot.
 This preserves the existing service admission controls and does not
 turn the unsupported native service fork into a successful operation.
+
+### Startup accounting and service failure paths
+
+The scoped native VFS copy boundary recognizes an actual pending ordinary
+`F_GETLK`, `F_SETLK` or `F_SETLKW` request. It admits only that caller's
+complete flock object, with endpoint generation and both mapped ranges
+checked. Only GETLK may return the object, after reading it; ordinary
+VFS authorization remains in force. INIT's read-only CTL_QUERY can
+transfer the version descriptor and bounded output of the real request;
+it does not follow auxiliary pointers or allow CTL_DESTROY. INIT also
+validates the actual root string length, including its terminating NUL.
+The shared VFS handler checks signed 64-bit bounds before arithmetic,
+restricts unlocks to the requesting PID and reserves split capacity
+before modifying records. The libc utmpx append path now locks and
+unlocks the same absolute range regardless of its stdio offset.
+
+The authenticated BIOS RAM trial requires the absence of the targeted
+INIT/MIB/accounting errors and at least three 520-byte session records'
+worth of data in /var/run/utmpx after login. This is a minimum size check,
+not parsing or proof of persistent accounting. The ABI size is compiled
+against the target headers. Both profiles run shared VFS and scoped
+request regressions; the shared lock handler also compiles as ELF32.
+
+RS bounds its temporary exec frame before allocating it, uses allocator
+ownership on both success and failure, and checks file segment bounds
+before copying. It no longer releases an active slot on a failed PM
+termination request, refuses invalid service PIDs and stops reaping on
+ECHILD or other wait errors (retrying EINTR). Transient executable
+images are released after a loader attempt and pinning failures are
+propagated. The shared lifecycle regression exercises actual RS
+routines using inert host boundaries and optionally UBSan. These are
+failure-path repairs, not a qualification of dynamic privileged fork,
+exec, restart, device authorization or VM live update. The existing
+native refusal and release gate remain in place.

@@ -136,7 +136,10 @@ if [ "$real" = yes ]; then
     grep -Eq '^login:' "$work/console"
     if [ "$auth" = yes ]; then
         cat "$work/auth-result"
-        echo 'PASS: production NBMake kernel authenticated bootqa, verified native AMD64 and RAM file readback/cleanup'
+        if grep -Eq "init: could not (create init.*node|read init[.]root)|init: init[.]root is not a string|init: can.t add utmpx record" "$work/kernel-text" "$work/console"; then
+            echo "Production INIT MIB or session-record initialization failed" >&2; exit 1
+        fi
+        echo 'PASS: production NBMake kernel authenticated bootqa, verified native AMD64, RAM file readback/cleanup and session-record minimum size'
     else
         echo 'PASS: production NBMake kernel with twelve real native services reached the AMD64 login prompt (RAM root, no authentication claimed)'
     fi

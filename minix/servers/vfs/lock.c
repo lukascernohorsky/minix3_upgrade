@@ -56,15 +56,30 @@ int lock_op(int fd, int req, vir_bytes arg)
     default:	return(EINVAL);
   }
 
-  /* Check for overflow. */
-  if (((long) flock.l_start > 0) && ((first + flock.l_start) < first))
-	return(EINVAL);
-  if (((long) flock.l_start < 0) && ((first + flock.l_start) > first))
+  /* off_t is signed 64-bit on both x86 ABIs. Check before adding,
+   * not after signed overflow or truncation through a 32-bit long. */
+  if (first < 0 || flock.l_start < -first ||
+      flock.l_start > INT64_MAX - first || flock.l_len < 0)
 	return(EINVAL);
   first = first + flock.l_start;
-  last = first + flock.l_len - 1;
   if (flock.l_len == 0) last = MAX_FILE_POS;
+  else {
+	if (flock.l_len - 1 > INT64_MAX - first) return(EINVAL);
+	last = first + (flock.l_len - 1);
+  }
   if (last < first) return(EINVAL);
+
+  /* Refuse an unlock needing more split records before altering any
+   * existing range. Free records released by this very request are not
+   * relied upon: all subsequent split allocations must be guaranteed. */
+  if (ltype == F_UNLCK) {
+	int splits = 0;
+	for (flp = &file_lock[0]; flp < &file_lock[NR_LOCKS]; flp++)
+		if (flp->lock_type && flp->lock_vnode == f->filp_vno &&
+		    flp->lock_pid == fp->fp_pid && first > flp->lock_first &&
+		    last < flp->lock_last) splits++;
+	if (splits > NR_LOCKS - nr_locks) return(ENOLCK);
+  }
 
   /* Check if this region conflicts with any existing lock. */
   empty = NULL;
@@ -77,7 +92,8 @@ int lock_op(int fd, int req, vir_bytes arg)
 	if (last < flp->lock_first) continue;	/* new one is in front */
 	if (first > flp->lock_last) continue;	/* new one is afterwards */
 	if (ltype == F_RDLCK && flp->lock_type == F_RDLCK) continue;
-	if (ltype != F_UNLCK && flp->lock_pid == fp->fp_pid) continue;
+	/* An unlock applies only to the requesting process's locks. */
+	if ((ltype == F_UNLCK) != (flp->lock_pid == fp->fp_pid)) continue;
 
 	/* There might be a conflict.  Process it. */
 	conflict = 1;
@@ -138,7 +154,11 @@ int lock_op(int fd, int req, vir_bytes arg)
 		flock.l_type = flp->lock_type;
 		flock.l_whence = SEEK_SET;
 		flock.l_start = flp->lock_first;
-		flock.l_len = flp->lock_last - flp->lock_first + 1;
+		/* A range through the largest representable offset has no
+		 * representable nonzero length when it starts at zero. */
+		flock.l_len = flp->lock_last == INT64_MAX &&
+		    flp->lock_first == 0 ? 0 :
+		    flp->lock_last - flp->lock_first + 1;
 		flock.l_pid = flp->lock_pid;
 
 	} else {

@@ -31,20 +31,19 @@ int srv_execve(int proc_e, char *exec, size_t exec_len, char *progname,
 
 	int r;
 
+	if (!exec || !exec_len || (uintmax_t)exec_len > INT64_MAX ||
+	    !progname || !argv || !argv[0]) return EINVAL;
 	minix_stack_params(argv[0], argv, envp, &frame_size, &overflow,
 		&argc, &envc);
 
-	/* The party is off if there is an overflow. */
-	if (overflow) {
-		errno = E2BIG;
-		return -1;
-	}
+	/* RS returns MINIX status codes to its caller, not libc's -1/errno.
+	 * Bound the stack before the int-sized internal loader argument. */
+	if (overflow || !frame_size || frame_size > ARG_MAX ||
+	    frame_size > INT_MAX) return E2BIG;
 
-	/* Allocate space for the stack frame. */
-	if ((frame = (char *) sbrk(frame_size)) == (char *) -1) {
-		errno = E2BIG;
-		return -1;
-	}
+	/* This is RS's own temporary buffer, not the child's address space.
+	 * Leave management of RS's heap to its allocator on every outcome. */
+	if ((frame = malloc(frame_size)) == NULL) return ENOMEM;
 
 	minix_stack_fill(argv[0], argc, argv, envc, envp, frame_size, frame,
 		&vsp, &psp);
@@ -52,8 +51,7 @@ int srv_execve(int proc_e, char *exec, size_t exec_len, char *progname,
 	r = do_exec(proc_e, exec, exec_len, progname, frame, frame_size,
 		vsp + ((char *)psp - frame));
 
-	/* Failure, return the memory used for the frame and exit. */
-	(void) sbrk(-frame_size);
+	free(frame);
 
 	return r;
 }
@@ -155,7 +153,9 @@ size_t seg_bytes           /* how much is to be transferred? */
 
   int r;
 
-  if (off+seg_bytes > execi->hdr_len) return ENOEXEC;
+  if (off < 0 || (uintmax_t)off > execi->hdr_len ||
+      seg_bytes > execi->hdr_len - (size_t)off) return ENOEXEC;
+  if (!seg_bytes) return OK;
   if((r= sys_datacopy(SELF, ((vir_bytes)execi->hdr)+off,
   	execi->proc_e, seg_addr, seg_bytes)) != OK) {
 	printf("RS: exec read_seg: copy 0x%x bytes into %i at 0x%08lx failed: %i\n",

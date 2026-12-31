@@ -7,6 +7,7 @@
 #include "native_pm_runctl.h"
 #include "native_rs_restrict.h"
 #include "native_tty_ioctl.h"
+#include "native_startup_io.h"
 #include "native_cpu_tables.h"
 #include "native_user_return.h"
 #include "kernel/clock.h"
@@ -387,6 +388,7 @@ static struct {
     size_t path_len;
     cp_grant_id_t tty_grant;
     unsigned long tty_request;
+    int flock_cmd, flock_read;
 } boot_user_io[NR_PROCS];
 static struct {
     int op;
@@ -692,6 +694,14 @@ boot_init_mib_begin(const message *m)
         boot_init_mib.output=req->oldp;
         boot_init_mib.output_len=req->oldp ? req->oldlen : 0;
         boot_init_mib.create_root=req->namelen==2;
+    } else if (amd64_init_mib_query(req,AMD64_BOOTSTRAP_PAGE_SIZE)) {
+        /* Permit the actual read-only name query's version descriptor
+         * and caller-designated result. No auxiliary pointer is followed;
+         * the existing MIB authorization and version checks still apply. */
+        boot_init_mib.input=req->newp;
+        boot_init_mib.input_len=req->newlen;
+        boot_init_mib.output=req->oldp;
+        boot_init_mib.output_len=req->oldlen;
     } else if (req->namelen>0 && req->namelen<=CTL_INLINE_NAME &&
         !req->newp && !req->newlen && req->oldp && req->oldlen &&
         req->oldlen<=AMD64_BOOTSTRAP_PAGE_SIZE) {
@@ -786,6 +796,13 @@ deliver_boot_message(struct proc *p)
                 }
                 break;
             }
+            case VFS_FCNTL:
+                if (amd64_flock_command(m->m_lc_vfs_fcntl.cmd)) {
+                    result=m->m_lc_vfs_fcntl.arg_ptr;
+                    capacity=sizeof(struct flock);
+                    boot_user_io[user->p_nr].flock_cmd=m->m_lc_vfs_fcntl.cmd;
+                }
+                break;
             }
             if (RTS_ISSET(user,RTS_RECEIVING) && user->p_getfrom_e==p->p_endpoint &&
                 (len || capacity)) {
@@ -2024,6 +2041,37 @@ vfs_path_allowed(struct proc *vfs, endpoint_t source, vir_bytes src,
     return check_range(u,src,n,0)==OK && check_range(vfs,dst,n,1)==OK ? OK : EFAULT;
 }
 
+/* Admit only the original blocked caller's exact struct flock. The
+ * common VFS lock handler checks the file descriptor, sharing mode,
+ * ownership and lock conflicts. F_GETLK alone has a write-back, after
+ * the input was successfully read. F_SETLKW may be retried on revival. */
+static int
+vfs_try_copy_allowed(struct proc *vfs, endpoint_t source, vir_bytes src,
+    endpoint_t destination, vir_bytes dst, size_t n)
+{
+    if (vfs!=proc_addr(VFS_PROC_NR) || vfs!=get_cpulocal_var(proc_ptr))
+        return EPERM;
+    if (source==SELF) source=vfs->p_endpoint;
+    if (destination==SELF) destination=vfs->p_endpoint;
+    int input=destination==vfs->p_endpoint && source!=vfs->p_endpoint;
+    if (!input && (source!=vfs->p_endpoint || destination==vfs->p_endpoint))
+        return EPERM;
+    struct proc *u=endpoint_lookup(input ? source : destination);
+    if (!u || u->p_nr<0 || u->p_nr>=NR_PROCS ||
+        boot_user_io[u->p_nr].op!=VFS_FCNTL)
+        return vfs_path_allowed(vfs,source,src,destination,dst,n);
+    if (!amd64_boot_copy_ready(u) || (priv(u)->s_flags&SYS_PROC) ||
+        !RTS_ISSET(u,RTS_RECEIVING) || RTS_ISSET(u,RTS_SENDING) ||
+        (u->p_misc_flags&MF_DELIVERMSG) || u->p_getfrom_e!=vfs->p_endpoint ||
+        boot_user_io[u->p_nr].endpoint!=u->p_endpoint ||
+        !amd64_flock_transfer(boot_user_io[u->p_nr].flock_cmd,input,
+            boot_user_io[u->p_nr].flock_read,boot_user_io[u->p_nr].start,
+            boot_user_io[u->p_nr].length,input ? src : dst,n))
+        return EPERM;
+    return check_range(input ? u : vfs,src,n,0)==OK &&
+        check_range(input ? vfs : u,dst,n,1)==OK ? OK : EFAULT;
+}
+
 /* Copy only the original path/frame named by the actual PM_EXEC and
  * its matching forwarded VFS request. Both roots and the entire copy
  * are validated before the normal kernel copy handler runs. */
@@ -2228,7 +2276,7 @@ boot_service_request_allowed(struct proc *p, const message *m)
                 m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
                 m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if (p==proc_addr(VFS_PROC_NR) && m->m_lsys_krn_sys_copy.flags==CP_FLAG_TRY)
-            return vfs_path_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
+            return vfs_try_copy_allowed(p,m->m_lsys_krn_sys_copy.src_endpt,
                 m->m_lsys_krn_sys_copy.src_addr,m->m_lsys_krn_sys_copy.dst_endpt,
                 m->m_lsys_krn_sys_copy.dst_addr,m->m_lsys_krn_sys_copy.nr_bytes);
         if (p==proc_addr(PM_PROC_NR) && !m->m_lsys_krn_sys_copy.flags &&
@@ -2718,11 +2766,22 @@ virtual_copy_f(struct proc *caller, struct vir_addr *src, struct vir_addr *dst,
     if (!vmcheck) {
         struct proc *vfs=proc_addr(VFS_PROC_NR);
         if (!caller && !grant_owner && src && dst && get_cpulocal_var(proc_ptr)==vfs) {
-            int r=vfs_path_allowed(vfs,src->proc_nr_e,src->offset,
+            int r=vfs_try_copy_allowed(vfs,src->proc_nr_e,src->offset,
                 dst->proc_nr_e,dst->offset,n);
             if (r!=OK) return r;
-            r=copy_vm(endpoint_lookup(src->proc_nr_e),src->offset,page,n,0);
-            return r==OK ? copy_vm(vfs,dst->offset,page,n,1) : r;
+            struct proc *from=endpoint_lookup(src->proc_nr_e);
+            struct proc *to=endpoint_lookup(dst->proc_nr_e);
+            r=copy_vm(from,src->offset,page,n,0);
+            if (r!=OK) return r;
+            r=copy_vm(to,dst->offset,page,n,1);
+            if (r!=OK) return r;
+            struct proc *user=from==vfs ? to : from;
+            if (boot_user_io[user->p_nr].op==VFS_FCNTL) {
+                if (from==vfs) /* one successful F_GETLK writeback */
+                    memset(&boot_user_io[user->p_nr],0,sizeof(boot_user_io[0]));
+                else boot_user_io[user->p_nr].flock_read=1;
+            }
+            return OK;
         }
         /* Only the ordinary CPF_TRY operation admitted above may use
          * the existing non-VM-check safecopy entry. */
