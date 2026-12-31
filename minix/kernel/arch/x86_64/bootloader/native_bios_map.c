@@ -47,7 +47,7 @@ amd64_bios_owned_map(const void *wire,size_t bytes,unsigned physical_bits,
 {
     struct range ranges[AMD64_BIOS_MMAP_MAX_RECORDS];
     struct amd64_bios_claim sorted[AMD64_BIOS_MAX_CLAIMS];
-    struct amd64_bios_map q={0};
+    struct amd64_bios_map q={.count = 0};
     size_t nr=0,next=0;
     if (!wire||!out||!bytes||bytes%AMD64_BIOS_MMAP_RECORD_BYTES||
         bytes/AMD64_BIOS_MMAP_RECORD_BYTES>AMD64_BIOS_MMAP_MAX_RECORDS||

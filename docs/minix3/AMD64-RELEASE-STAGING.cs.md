@@ -271,3 +271,16 @@ zachovat regresní testy UEFI i i386. Až poté povolit AMD64 instalátor
 v režimu BIOS a publikovat zaveditelné produkční médium AMD64 pro BIOS.
 Tento záznam netvrdí úspěšný boot AMD64 přes BIOS z instalačního média
 ani z instalovaného disku.
+
+### 31. prosince: kvalifikace vývojových médií a překladače
+
+Runcom CI #70 prošlo v obou IPC profilech na `c7f3571f8869`: vývojové
+UEFI USB a El Torito ISO dosáhly přihlášení z RAM root; samostatný přímý
+SeaBIOS Multiboot ověřil přihlášení jednorázového účtu, nativní architekturu
+a čtení zapsaného souboru v RAM. Nejde o instalaci na SATA ani o BIOS
+boot z instalačního média. Cross-toolchain CI #14 zastavilo varování
+starého Clangu o inicializaci struktury v `native_bios_map.c`. Explicitní
+inicializátor `.count = 0` zachovává nulovou inicializaci ostatních členů
+podle C a nemění pravidla mapy. Zdroj je nyní výslovným spouštěčem
+kvalifikačního workflow. Kontrola připravenosti běžného release zůstává
+beze změny do skutečné kvalifikace instalovaného disku.

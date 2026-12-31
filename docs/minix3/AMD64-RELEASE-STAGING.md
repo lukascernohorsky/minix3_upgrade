@@ -272,3 +272,17 @@ for IPC payloads 56 and 120 and keep the existing UEFI and i386
 regressions. Only then enable the AMD64 BIOS installer and publish a BIOS
 bootable AMD64 release image. No successful BIOS boot from installation
 media or the installed disk is claimed here.
+
+### 31 December: development-media and compiler qualification
+
+Runcom CI #70 passed both IPC profiles on `c7f3571f8869`: the development
+UEFI USB and El Torito ISO reached the AMD64 RAM-root login prompt; the
+separate direct SeaBIOS Multiboot transport authenticated the disposable
+account and checked the native machine and RAM file readback. This is not
+an installation to SATA, nor a BIOS boot from installation media.
+Cross-toolchain CI #14 stopped at the old Clang aggregate-initializer
+warning in `native_bios_map.c`. The explicit `.count = 0` initializer
+retains C's zero-initialization of the remaining aggregate and changes no
+map policy. This source is now an explicit candidate-workflow trigger.
+The ordinary release readiness check remains unchanged pending real
+installed-disk qualification.
