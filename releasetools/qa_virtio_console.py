@@ -29,10 +29,15 @@ def guest_plan(nonce):
         challenge = f"{nonce}-input-{attempt}"
         reply = f"{nonce}-output-{attempt}"
         add(prefix + "start", "minix-service up /service/virtio_console -dev /dev/vconsole")
+        # NetBSD sh represents a background parenthesized subshell as an
+        # additional job process. Start a simple asynchronous command so $!
+        # is the adapter itself, not a wrapper which dies on SIGTERM.
         add(prefix + "adapter",
             f'vcpath=/tmp/{nonce}-vc-{attempt}; '
-            '(umask 077; exec /usr/bin/vconsole-tty /dev/vconsole >"$vcpath" '
-            '2>"$vcpath.err") & vc_pid=$!; kill -0 "$vc_pid"')
+            'vc_mask=$(umask) && umask 077 && { '
+            '/usr/bin/vconsole-tty /dev/vconsole >"$vcpath" '
+            '2>"$vcpath.err" & vc_pid=$!; '
+            'umask "$vc_mask" && kill -0 "$vc_pid"; }')
         add(prefix + "wait",
             'for n in 1 2 3 4 5 6 7 8 9 10; do test -s "$vcpath" && break; '
             'kill -0 "$vc_pid" || break; sleep 1; done; '

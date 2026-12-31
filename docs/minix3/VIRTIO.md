@@ -1207,3 +1207,14 @@ test a new production driver build. Local ordinary command/receipt
 models (including a real private socket pair), argument guards and
 workflow syntax pass; no actual guest qualification is claimed until
 the selected remote jobs complete.
+
+The initial isolated CI #1 reached real guest login and verified the first
+independent console/PTY round trip in both PCI modes. It failed at the
+stop step: the guest shell reported the asynchronous parenthesized job
+as terminated, so `wait` prevented the remaining cleanup. The probe now
+starts the executable directly as a simple asynchronous command and
+restores the parent shell's umask. The captured PID must be the actual
+adapter; the exit-status-zero requirement and service cleanup remain.
+The ordinary host fixture independently checks PID identity, private
+output permissions and successful SIGTERM/wait. The second guest cycle
+and complete qualification remain pending.

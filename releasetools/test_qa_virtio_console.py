@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Ordinary plan/receipt regression for the private console QEMU lane."""
+import pathlib
+import shlex
+import shutil
 import socket
+import subprocess
+import sys
+import tempfile
 import unittest
 from qa_virtio_console import guest_plan, read_reply
 
@@ -30,6 +36,39 @@ class ConsoleProbeTest(unittest.TestCase):
             self.assertTrue(command.endswith(" && echo " + marker))
         with self.assertRaises(ValueError):
             guest_plan("bad nonce")
+
+    def test_guest_adapter_pid_and_mode(self):
+        command = guest_plan("uefi1234abcd")[0][2][0]
+        # Require a simple asynchronous executable, no background group.
+        self.assertIn('&& { /usr/bin/vconsole-tty /dev/vconsole', command)
+        self.assertNotIn('(umask 077; exec', command)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "pid"
+            helper = pathlib.Path(tmp) / "adapter.py"
+            helper.write_text("import os, signal, time, sys\n"
+                              "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
+                              "print(os.getpid(), flush=True)\n"
+                              "time.sleep(5)\n")
+            plan = command.replace('/tmp/uefi1234abcd-vc-1', shlex.quote(str(path)))
+            plan = plan.replace('/usr/bin/vconsole-tty /dev/vconsole',
+                                shlex.quote(sys.executable) + ' ' + shlex.quote(str(helper)))
+            check = ('umask 022; before=$(umask); ' + plan + '\n'
+                     'test "$(umask)" = "$before" || exit 1\n'
+                     'for n in 1 2 3 4 5; do test -s "$vcpath" && break; sleep 1; done\n'
+                     'test "$(cat "$vcpath")" = "$vc_pid" || exit 2\n'
+                     'kill "$vc_pid" && wait "$vc_pid"\n')
+            for shell in ('sh', 'dash', 'bash'):
+                executable = shutil.which(shell)
+                if executable is None:
+                    continue
+                with self.subTest(shell=shell):
+                    result = subprocess.run([executable, '-c', check], capture_output=True,
+                                            text=True, timeout=8)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                    self.assertEqual(pathlib.Path(str(path) + '.err').stat().st_mode & 0o777, 0o600)
+                    path.unlink()
+                    pathlib.Path(str(path) + '.err').unlink()
 
     def test_exact_reply(self):
         for chunks in (

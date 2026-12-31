@@ -967,3 +967,13 @@ obraz, nikoli nový build ovladače. Lokální modely příkazů a odpovědí
 (včetně skutečného páru soukromých socketů), odmítnutí kombinací
 parametrů a syntaxe CI prošly. Skutečný běh MINIX hosta se prokáže
 teprve po dokončení vybraných vzdálených úloh.
+
+První izolované CI #1 dosáhlo skutečného přihlášení a ověřilo první
+nezávislý obousměrný přenos konzole/PTY v obou režimech PCI. Selhalo
+při ukončení: shell hosta ohlásil ukončenou asynchronní podskupinu,
+a `wait` proto nedovolil pokračovat úklidu. Test nyní spouští binární
+adaptér přímo jako jednoduchý asynchronní příkaz a obnoví umask
+rodičovského shellu. Zachycený PID musí patřit skutečnému adaptéru;
+požadavek na nulový návratový kód a úklid služby zůstává. Hostitelská
+regrese nezávisle ověřuje PID, soukromá oprávnění výstupu a úspěšný
+SIGTERM/wait. Druhý cyklus v hostu a úplná kvalifikace stále čekají.
