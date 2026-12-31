@@ -1,0 +1,49 @@
+name: MINIX pkgsrc native prerequisites
+on:
+  push:
+    branches: ['qa/minix-pkgsrc-proof-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: minix-pkgsrc-prerequisites
+  cancel-in-progress: false
+jobs:
+  native-i386-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Verify host metadata and inert restore model
+        run: |
+          sh qa/pkgsrc/test-overlay.sh
+          sh qa/pkgsrc/test-restore.sh
+      - name: Resolve latest fully qualified installed MINIX
+        run: |
+          sh qa/pkgsrc/resolve-live-baseline.sh > "$RUNNER_TEMP/minix-baseline.json"
+          cat "$RUNNER_TEMP/minix-baseline.json"
+          id=$(jq -er '.installed_sata.id' "$RUNNER_TEMP/minix-baseline.json")
+          case "$id" in ''|*[!0-9]*) exit 1;; esac
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/$id/zip" > "$RUNNER_TEMP/minix-sata.zip"
+          sh qa/pkgsrc/restore-minix-sata.sh "$RUNNER_TEMP/minix-baseline.json" "$RUNNER_TEMP/minix-sata.zip" "$RUNNER_TEMP/minix-sata"
+      - name: Install trusted host QEMU prerequisites
+        run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 ovmf expect
+      - name: Boot installed MINIX offline and probe actual build prerequisites
+        shell: bash
+        run: |
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$RUNNER_TEMP/minix-sata/vars.fd"
+          expect qa/pkgsrc/native-preflight.exp "$RUNNER_TEMP/minix-sata/sata.img" /usr/share/OVMF/OVMF_CODE_4M.fd "$RUNNER_TEMP/minix-sata/vars.fd" 2>&1 | tee "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+          grep -x 'MINIX_PKG_NATIVE_PREREQUISITES_OK (not package build certification)' "$RUNNER_TEMP/minix-pkgsrc-preflight.log"
+      - name: Preserve exact baseline and probe output
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: minix-pkgsrc-prerequisites
+          path: |
+            ${{ runner.temp }}/minix-baseline.json
+            ${{ runner.temp }}/minix-pkgsrc-preflight.log
+          if-no-files-found: warn
+          retention-days: 7
