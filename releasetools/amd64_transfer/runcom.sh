@@ -52,6 +52,7 @@ X86_HEADERS_EXPORT_DIR="$sdk" sh releasetools/test_x86_native_install_headers.sh
 grep -qx "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $2" "$sdk/ELF64/minix/ipc_abi_config.h"
 sh releasetools/test_x86_native_ahci_driver.sh "$nb" "$sdk"
 sh releasetools/test_x86_native_install_utils.sh "$nb" "$sdk"
+sh releasetools/test_install_utility_bytes.sh
 sh releasetools/test_ahci_bounds.sh
 sh releasetools/test_ahci_open_close.sh
 sh releasetools/test_ahci_startup.sh
@@ -152,14 +153,14 @@ if grep -aFq 'HOST_AHCI_COMPLETE_IMAGE_VERIFIED' "$init/ahci_data_probe.elf"; th
 fi
 # Verify actual ELF64 links for the separate installer tools, without
 # adding them to the qualification login root.
-for app in devsize partition repartition gptsetup mkfs_mfs; do
+for app in devsize partition repartition gptsetup mkfs_mfs dd cmp stat; do
     test -s "$init/$app.elf"
 done
 sh releasetools/stage_amd64_shell_root.sh --installer "$init"
 sh releasetools/test_amd64_userland_loader.sh --installer "$sdk" "$init/install-tools"
 sh releasetools/test_amd64_install_stage.sh "$init"
 sh releasetools/stage_amd64_shell_root.sh "$init"
-for app in devsize partition repartition gptsetup mkfs_mfs; do
+for app in devsize partition repartition gptsetup mkfs_mfs dd cmp stat; do
     test ! -e "$init/install/$app.elf"
 done
 test ! -e "$init/install/ahci_data_probe.elf"

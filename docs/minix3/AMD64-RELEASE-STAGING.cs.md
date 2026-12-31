@@ -180,7 +180,7 @@ sh releasetools/test_amd64_install_stage.sh /build/userland
 sh releasetools/test_amd64_userland_loader.sh --installer /build/sdk /build/userland/install-tools
 ```
 
-Adresář `install-tools` obsahuje pět ověřených ELF vstupů a profil
+Adresář `install-tools` obsahuje osm ověřených ELF vstupů a profil
 ABI/inventář. Nejedná se o kompletní instalovaný strom, sadu release
 ani instalační ISO. Běžný adresář `install` má nezměněný seznam
 programů RAM rootu. Původní Makefile instalují první čtyři programy
@@ -290,3 +290,19 @@ inicializátor BIOS a zastavilo na stejném varování starého Clangu u dvou
 struktur v EFI testech. Oba pojmenované inicializátory i odpovídající
 fixture boot paměti zachovávají vynulování všech členů. Testy jsou
 výslovné spouštěče kvalifikace; produkční chování ani kontroly se nemění.
+
+### 31. prosince: pomocné nástroje přenosu a ověření instalace
+
+Po synchronizaci prošlo AMD64 CI #73 pro oba IPC profily i nativní
+cross-toolchain CI #17. Instalátor používá `dd`, `cmp` a
+`stat -f %z` pro kopírování, porovnání a kontrolu velikostí.
+Původní produkční zdroje a seznamy objektů jsou součástí samostatné
+kvalifikace ELF vstupů instalátoru; zachován je i odkaz `readlink`
+na `stat`. MINIXová pásková hlavička zachovává dosavadní kódování
+příkazů bez ohledu na pořadí include; provoz páskové jednotky není ověřen.
+Přímá výměna dvojic bajtů v `dd` již nepoužívá překrývající se
+argumenty `swab` s restrict. `stat` kopíruje nekódovaný prefix
+jen do délky skutečného textu a velikost pole ID odpovídá původnímu
+formátu na obou šířkách. Nejde o aktivaci ovladače ani instalaci na disk.
+Inventář a kontrola loaderu zůstávají samostatné, RAM root i podmínka
+připravenosti release jsou nezměněny.

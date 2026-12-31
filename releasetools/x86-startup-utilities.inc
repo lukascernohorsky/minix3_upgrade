@@ -21,7 +21,7 @@ if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk mount 
 case "${X86_INSTALL_UTILITIES:-no}" in
     no) ;;
     yes) test "$bits" = 64
-         programs="$programs devsize partition repartition gptsetup mkfs_mfs";;
+         programs="$programs devsize partition repartition gptsetup mkfs_mfs dd cmp stat";;
     *) exit 2;;
 esac
 # Test-only application, exported outside the boot stage inventory.
@@ -33,11 +33,13 @@ case "${X86_AHCI_DATA_PROBE:-no}" in
 esac
 for app in $programs; do
     component=bin/$app
-    case "$app" in id|uname|fmt|cut|wc) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service|devmand) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; devsize|partition|repartition|gptsetup) component=minix/commands/$app;; mkfs_mfs) component=minix/usr.sbin/mkfs.mfs/v3;; esac
+    case "$app" in id|uname|fmt|cut|wc|cmp|stat) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service|devmand) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; devsize|partition|repartition|gptsetup) component=minix/commands/$app;; mkfs_mfs) component=minix/usr.sbin/mkfs.mfs/v3;; esac
     component_obj="$startup/$app"
     mkdir "$component_obj"
     component_mode=
     case "$app" in
+        dd) sources="args.c conv.c dd.c misc.c position.c conv_tab.c dd_hostops.c";;
+        cmp) sources="cmp.c misc.c regular.c special.c";;
         date) sources='date.c netdate.c';;
         fmt) sources="fmt.c head.c";;
         sysctl) sources="sysctl.c sysctl_hostops.c";;
@@ -169,12 +171,15 @@ fi
 if [ "${X86_INSTALL_UTILITIES:-no}" = yes ]; then
     for group in \
       'common/lib/libc/stdlib strtoull' \
+      'lib/libc/stdlib strsuftoll strtoq' \
+      'lib/libc/gen humanize_number' \
+      'lib/libutil raise_default_signal' \
       'lib/libc/stdio fgetc' \
       'minix/lib/libc/sys sizeup'; do
         set -- $group; dir=$1; shift
         for name; do
             obj="$startup/lib/$name.o"
-            compile -D_LIBC -D_NETBSD_SOURCE -Ilib/libc/gen -Ilib/libc/stdio \
+            compile -D_LIBC -D_NETBSD_SOURCE -Ilib/libc/gen -Ilib/libc/stdio -Icommon/lib/libc/stdlib \
                 -c "$dir/$name.c" -o "$obj"
             check_object "$obj"
         done

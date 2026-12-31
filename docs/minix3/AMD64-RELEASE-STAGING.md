@@ -183,7 +183,7 @@ sh releasetools/test_amd64_install_stage.sh /build/userland
 sh releasetools/test_amd64_userland_loader.sh --installer /build/sdk /build/userland/install-tools
 ```
 
-The `install-tools` directory contains the five verified ELF inputs
+The `install-tools` directory contains the eight verified ELF inputs
 and their ABI profile/inventory, not a fully installed tree, a release
 set, or an installation ISO. The normal `install` directory has the
 unchanged RAM-root application inventory. The release Makefiles install
@@ -292,3 +292,20 @@ the BIOS initializer and stopped on the same legacy Clang warning in two
 EFI inventory test aggregates. Both named initializers and the matching
 boot-memory fixture retain zero initialization of all fields. The fixtures
 are explicit toolchain triggers; no production behavior or checks changed.
+
+### 31 December: installer data transfer and verification tools
+
+The synchronized AMD64 runcom CI #73 passed both profiles and the native
+cross-toolchain CI #17 passed. The installer uses `dd`, `cmp` and
+`stat -f %z` to copy, compare and verify the sizes of ordinary fixed-size
+regions. Their original production sources and object lists are now
+qualified as separate install-time ELF inputs, with `stat`'s existing
+`readlink` link recipe. The MINIX tape header retains its established
+command encoding in either include order; tape operations are not
+qualified. The `dd` in-place byte-pair conversion does not call the
+restrict-qualified `swab` with overlapping arguments. The ordinary
+`stat` display prefix is copied only up to the available text, and the
+numeric ID field is sized for the existing decimal format on both word
+sizes. These changes do not activate any driver or install on a disk.
+The separate installer staging and loader plan check remain mandatory,
+and the login RAM-root profile and release readiness guard are unchanged.

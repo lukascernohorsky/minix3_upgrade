@@ -134,8 +134,12 @@ struct mtget {
  */
 
 /* mag tape io control commands */
+#ifdef __minix
+#include <sys/ioc_tape.h>
+#else
 #define	MTIOCTOP	_IOW('m', 1, struct mtop)	/* do a mag tape op */
 #define	MTIOCGET	_IOR('m', 2, struct mtget)	/* get tape status */
+#endif
 #define	MTIOCIEOT	_IO('m', 3)			/* ignore EOT error */
 #define	MTIOCEEOT	_IO('m', 4)			/* enable EOT error */
 /*
