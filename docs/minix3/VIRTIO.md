@@ -1148,3 +1148,15 @@ consistent with the existing wheel event translation. Unadvertised axis
 events are still ignored. No device permissions, queue ownership rules
 or input routing changes are made. The host peer and target object
 checks are not a real QEMU input session.
+
+### Sound format reapplication
+
+Reapplying the current valid mono/stereo format is a no-op, consistent
+with the fixed-format rate and sample-size setters. Previously this
+ordinary ioctl stopped both PCM streams and discarded unread capture
+bytes. A genuine channel change still stops and releases both streams
+before changing the format; unsupported channel requests remain refused.
+The actual service host peer verifies continued playback, exact cached
+capture readback without another period and normal mono reconfiguration.
+The sh and Bash normal/UBSan tests and ELF32 UP/SMP and ELF64 IPC56/120
+object checks passed; no QEMU audio device has been qualified by this test.

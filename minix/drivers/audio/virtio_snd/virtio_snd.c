@@ -297,6 +297,8 @@ static int audio_ioctl(devminor_t minor,unsigned long req,endpoint_t ep,
 		if(req==DSPIOBITS)return v==16?OK:EINVAL;
 		if(req==DSPIOSIGN)return v==1?OK:EINVAL;
 		if(v>1 || !channel_supported(v+1,access_mode))return EINVAL;
+		/* Reapplying the current format must not discard pending capture. */
+		if(channels==v+1)return OK;
 		if((r=reset_streams())!=OK)return r;
 		channels=v+1;return OK;
 	default:return ENOTTY;

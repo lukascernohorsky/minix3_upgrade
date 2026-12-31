@@ -913,3 +913,14 @@ ohlášené relativní kolečko je podporovaná schopnost ukazovacího zařízen
 neohlášené osy se nadále ignorují. Nemění se oprávnění ani pravidla
 front a směrování událostí. Hostitelská zkouška a překlady cílových
 objektů nenahrazují skutečný provoz VirtIO Input v QEMU.
+
+### Opakované nastavení formátu zvuku
+
+Opakované nastavení platného stávajícího mono/stereo formátu již
+nezastavuje PCM streamy a nezahazuje nepřečtený záznam. Skutečná změna
+počtu kanálů nadále vyžaduje zastavení a uvolnění obou streamů;
+nepodporované nastavení je stále odmítnuto. Hostitelská zkouška skutečné
+služby ověřuje pokračování přehrávání, přesné čtení zbývajícího záznamu
+bez další periody a normální přechod na mono. Prošly běhy sh a Bash
+s UBSan i bez něj a překlady ELF32 UP/SMP a ELF64 IPC56/120.
+Skutečný provoz zvukového zařízení v QEMU tím není ověřen.
