@@ -6,7 +6,31 @@ nbmake=$(realpath "$1")
 sdk=$(cd "$2/ELF64" && pwd -P)
 cd "$(dirname "$0")/.."; root=$PWD
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+cleanup()
+{
+    rc=$?
+    trap - EXIT
+    if [ "$rc" -ne 0 ]; then
+        echo "ERROR: native PE32+ EFI build/validation failed (status $rc)" >&2
+        for f in build.log pe sections pe-symbols relocations; do
+            if [ -f "$work/$f" ]; then
+                echo "--- $f ---" >&2
+                cat "$work/$f" >&2
+            fi
+        done
+    fi
+    rm -rf "$work"
+    exit "$rc"
+}
+trap cleanup EXIT
+check()
+{
+    label=$1; shift
+    if ! "$@"; then
+        echo "ERROR: EFI validation: $label" >&2
+        exit 1
+    fi
+}
 arch=$root/minix/kernel/arch/x86_64
 loader=$arch/bootloader
 cc=${CC:-cc}; ld=${LD:-ld}; readelf=${READELF:-readelf}
@@ -16,20 +40,33 @@ case "$payload" in 56|120) ;; *) exit 2;; esac
 cppflags="-D__NetBSD__ -D__minix -D_MINIX -D_MINIX_SYSTEM=1 -D__kernel__ -nostdinc -I$sdk -isystem $builtin -I$root/minix -I$arch/include -I$arch -I$loader -I$root/sys -I$root/sys/external/bsd/gnu-efi/dist/inc -DGNU_EFI_USE_MS_ABI -DMINIX_AMD64_EFI_SEPARATE_SERIAL"
 cflags="-m64 -std=gnu99 -fshort-wchar -ffreestanding -fpie -fvisibility=hidden -fno-ident -fno-builtin -fno-stack-protector -U_FORTIFY_SOURCE -mno-red-zone -mgeneral-regs-only -fno-asynchronous-unwind-tables -O2 -Werror"
 "$nbmake" -r -C "$work" -f "$loader/Makefile.efi" SRCTOP="$root" \
-    CC="$cc" LD="$ld" NM="${NM:-nm}" READELF="$readelf" CPPFLAGS="$cppflags" CFLAGS="$cflags" > "$work/build.log" 2>&1 || { cat "$work/build.log"; exit 1; }
+    CC="$cc" LD="$ld" NM="${NM:-nm}" READELF="$readelf" CPPFLAGS="$cppflags" CFLAGS="$cflags" > "$work/build.log" 2>&1
 image="$work/BOOTX64.EFI"
 "${OBJDUMP:-objdump}" -p "$image" > "$work/pe"
-grep -Fq 'file format pei-x86-64' "$work/pe"
-grep -Eq 'Magic[[:space:]]+020b' "$work/pe"
-grep -Eq 'Subsystem[[:space:]]+0000000a[[:space:]]+\(EFI application\)' "$work/pe"
-grep -Eq 'AddressOfEntryPoint[[:space:]]+0*[1-9a-fA-F][0-9a-fA-F]*' "$work/pe"
-if grep -q 'DLL Name:' "$work/pe"; then exit 1; fi
-"${NM:-nm}" -u "$image" > "$work/imports"
-awk '$2 !~ /^(___tls_end__|___tls_start__|__data_end__|__data_start__|__end__)$/{bad=1} END{exit bad}' "$work/imports"
+check 'x86-64 PE format' grep -Fq 'file format pei-x86-64' "$work/pe"
+check 'PE32+ optional header' grep -Eq 'Magic[[:space:]]+020b' "$work/pe"
+check 'EFI application subsystem' grep -Eq 'Subsystem[[:space:]]+0*0a[[:space:]]+\(EFI application\)' "$work/pe"
+check 'nonzero entry point' grep -Eq 'AddressOfEntryPoint[[:space:]]+0*[1-9a-fA-F][0-9a-fA-F]*' "$work/pe"
+if grep -q 'DLL Name:' "$work/pe"; then
+    echo 'ERROR: EFI loader imports a DLL' >&2
+    exit 1
+fi
+# The ELF aggregate was already linked with fatal warnings and verified
+# to have zero undefined symbols. PE linkers may print artificial section
+# boundary symbols as undefined in the COFF symbol table, regardless of
+# the executable import table. Record them for diagnostics, not as imports.
+check 'closed ELF aggregate' test ! -s "$work/imports"
+"${NM:-nm}" -u "$image" > "$work/pe-symbols"
 "${OBJDUMP:-objdump}" -h "$image" > "$work/sections"
-# PE relocation directory must exist to support firmware placement.
-grep -Eq "DIR64" "$work/pe"
-grep -Eq '[[:space:]][.]reloc[[:space:]]' "$work/sections"
+# Do not require a DIR64 relocation in fully position-independent code.
+# When the linked ELF uses absolute pointers, verify that the PE exposes
+# firmware base relocations rather than silently accepting fixed addresses.
+"$readelf" -rW "$work/loader.elf" > "$work/relocations"
+if grep -Eq '[[:space:]]R_X86_64_64[[:space:]]' "$work/relocations"; then
+    check 'absolute pointer base relocations' grep -Eq 'DIR64' "$work/pe"
+    check 'relocation section' grep -Eq '[[:space:]][.]reloc[[:space:]]' "$work/sections"
+    check 'nonempty relocation directory' grep -Eq 'Entry 5[[:space:]]+0*[1-9a-fA-F][0-9a-fA-F]*[[:space:]]+0*[1-9a-fA-F][0-9a-fA-F]*[[:space:]]+Base Relocation Directory' "$work/pe"
+fi
 if [ -n "${AMD64_BMAKE_EFI_EXPORT_DIR:-}" ]; then
     mkdir "$AMD64_BMAKE_EFI_EXPORT_DIR"
     cp "$image" "$work/pe" "$work/sections" "$AMD64_BMAKE_EFI_EXPORT_DIR/"

@@ -281,14 +281,20 @@ int do_fcntl(void)
 int do_sync(void)
 {
   struct vmnt *vmp;
-  int r = OK;
+  int r = OK, s;
 
+  /* Continue syncing unrelated mounts, but preserve the first failure.
+   * In particular, a failed filesystem request is not a successful sync. */
   for (vmp = &vmnt[0]; vmp < &vmnt[NR_MNTS]; ++vmp) {
-	if ((r = lock_vmnt(vmp, VMNT_READ)) != OK)
-		break;
+	s = lock_vmnt(vmp, VMNT_READ);
+	if (s != OK) {
+		if (r == OK) r = s;
+		continue;
+	}
 	if (vmp->m_dev != NO_DEV && vmp->m_fs_e != NONE &&
 		 vmp->m_root_node != NULL) {
-		req_sync(vmp->m_fs_e);
+		s = req_sync(vmp->m_fs_e);
+		if (s != OK && r == OK) r = s;
 	}
 	unlock_vmnt(vmp);
   }
@@ -322,9 +328,10 @@ int do_fsync(void)
 	if (vmp->m_dev != NO_DEV && vmp->m_dev == dev &&
 		vmp->m_fs_e != NONE && vmp->m_root_node != NULL) {
 
-		req_sync(vmp->m_fs_e);
+		r = req_sync(vmp->m_fs_e);
 	}
 	unlock_vmnt(vmp);
+	if (r != OK) break;
   }
 
   return(r);

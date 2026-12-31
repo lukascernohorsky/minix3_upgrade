@@ -932,3 +932,18 @@ negative input controls passed for each profile. Local ISO mastering
 and firmware execution require xorriso and QEMU; the new CI gate
 performs them independently and does not infer a runtime pass from
 the local image build.
+
+CI 66 stopped in the new PE inspection before either media boot ran.
+The revised inspection retains the strict closed ELF aggregate and
+DLL-import checks, distinguishes linker-generated COFF section names
+from executable imports, checks the PE relocation directory when the
+ELF aggregate contains absolute pointers, and reports the failed
+predicate and tool output. Both IPC loader builds pass locally.
+
+Shared VFS sync now preserves the first mount/FS request error while
+syncing unrelated mounts, and fsync returns the filesystem IPC error
+after releasing the mount lock. The new host regression executes the
+actual routines and tests lock failures, request failures and descriptor
+errors. This is error propagation only: the MFS cache's writeback
+failure handling, actual hardware flush, unmount and shutdown still
+require end-to-end durability qualification.

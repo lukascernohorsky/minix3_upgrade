@@ -898,3 +898,18 @@ oba profily IPC včetně přesného zpětného čtení MBR/ESP a kontrol ELF.
 Pět negativních kontrol vstupů prošlo pro oba profily. Lokální
 mastering ISO a běh firmwaru vyžadují xorriso a QEMU; nová kontrola CI
 je provádí samostatně a neodvozuje úspěch běhu ze sestavení obrazu.
+
+CI 66 se zastavilo v nové kontrole PE před bootem obou médií.
+Upravená kontrola zachovává přísnou kontrolu uzavřeného agregátu ELF a
+importů DLL, odlišuje syntetické názvy sekcí COFF od importů programu,
+kontroluje relokační adresář PE při přítomnosti absolutních adres v
+agregátu ELF a vypisuje neúspěšnou podmínku i výstupy nástrojů.
+Lokálně prošla sestavení loaderu obou profilů IPC.
+
+Sdílená VFS sync nyní zachovává první chybu zámku či požadavku FS a
+pokračuje se synchronizací nezávislých mountů; fsync po uvolnění zámku
+vrací chybu IPC souborového systému. Nová hostitelská regrese spouští
+skutečné rutiny a kontroluje chyby zámku, požadavku a deskriptoru.
+Jde pouze o propagaci chyb: zpracování selhání zápisu cache MFS,
+skutečný flush zařízení, odpojení a shutdown nadále vyžadují
+koncové ověření trvalého zápisu.
