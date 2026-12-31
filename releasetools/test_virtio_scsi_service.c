@@ -12,6 +12,7 @@ static uint8_t datbuf[BOUNCE_SIZE] __attribute__((aligned(4096)));
 static struct virtio_device fake;
 static int reset, active, submissions, reads, writes, flushes, fua, announced;
 static int pending_timeout, fail_status, fail_grant, bad_length, short_data, cap16;
+static int total_write_length;
 static unsigned delays, allocs, frees;
 static size_t actual_used;
 static void *submitted_cookie;
@@ -64,7 +65,7 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 	if(bytes) assert(v[data_index].vp_addr==((phys_bytes)datbuf|(writing?0:1)) && bytes<=BOUNCE_SIZE);
 	memset(rspbuf,0,sizeof(rspbuf));
 	active=1; submissions++; submitted_cookie=cookie;
-	actual_used=RESP_SIZE+(writing?0:bytes);
+	actual_used=RESP_SIZE+(!writing||total_write_length?bytes:0);
 	if(fail_status) { rspbuf[10]=2; rspbuf[0]=4; return OK; }
 	if(short_data) { rspbuf[4]=1; return OK; }
 	if(bad_length) { actual_used=RESP_HEADER-1; return OK; }
@@ -149,6 +150,23 @@ int main(void)
 	memset(user,0,sizeof(user));
 	assert(scsi_transfer(0,0,0,42,&v,1,0)==sizeof(user));
 	assert(!memcmp(disk,user,sizeof(user)));
+	/* QEMU includes the outgoing scatter/gather bytes in its used count.
+	 * Verify the same ordinary write, readback and status handling. */
+	total_write_length=1;
+	v.iov_size=4096;
+	for(size_t i=0;i<v.iov_size;i++)user[i]=(uint8_t)(i+42);
+	assert(scsi_transfer(0,1,0,42,&v,1,0)==4096 && device);
+	assert(!memcmp(disk,user,4096));
+	memset(user,0,4096);
+	assert(scsi_transfer(0,0,0,42,&v,1,0)==4096);
+	assert(!memcmp(disk,user,4096));
+	fail_status=1;
+	assert(scsi_transfer(0,1,0,42,&v,1,0)==EIO && device);
+	fail_status=0;
+	short_data=1;
+	assert(scsi_transfer(0,1,0,42,&v,1,0)==EIO && device);
+	short_data=0;
+	total_write_length=0;
 	v.iov_size=512;int old=submissions;
 	fail_grant=1;assert(scsi_transfer(0,1,0,42,&v,1,0)==EFAULT&&submissions==old);fail_grant=0;
     old=submissions; fail_status=1;

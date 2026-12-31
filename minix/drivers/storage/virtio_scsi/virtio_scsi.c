@@ -135,6 +135,13 @@ scsi_command(const uint8_t *cdb, size_t cdb_len, size_t bytes, int write)
 completed:
 	(void)virtio_had_irq(device);
 	virtio_irq_enable(device);
+	/* QEMU virtio-scsi reports the response size plus the submitted
+	 * scatter/gather length in both directions. For data-out accept only
+	 * that exact alternate total, and count just the response as written.
+	 * The outgoing buffer is never treated as device-written data. All
+	 * response, residual, cookie and read-coverage checks still apply. */
+	if (write && bytes != 0 && used == RESP_SIZE + bytes)
+		used = RESP_SIZE;
 	max_used = RESP_SIZE + (write ? 0 : bytes);
 	if (cookie != &tag || used < RESP_HEADER || used > max_used ||
 	    le32(response) > SENSE_SIZE ||

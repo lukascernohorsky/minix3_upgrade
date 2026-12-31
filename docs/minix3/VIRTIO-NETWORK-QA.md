@@ -190,3 +190,14 @@ successful results for all selected scopes; one failure does not prevent
 another scope from collecting its diagnostic evidence. The normal
 network-only selection retains two jobs. Host-only planner and gate
 fixtures verify the selections; live qualification still requires QEMU.
+
+CI #141 reached the independent SCSI tests on both PCI transports. The
+ordinary 4096-byte write returned a completion count of 4204: the
+108-byte response plus the outgoing payload. QEMU counts the scatter/
+gather data length for both transfer directions. Normalize only that
+exact data-out total to the response size; continue checking the cookie,
+response, sense, residual, and read coverage. No write retries or changes
+to the descriptors are introduced. The host fixture exercises both
+completion conventions and real readback of its private memory disk.
+Actual guest persistence, 9P and the unrelated network timeouts still
+require QEMU qualification.

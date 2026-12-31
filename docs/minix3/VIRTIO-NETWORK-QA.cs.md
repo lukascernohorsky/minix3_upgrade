@@ -176,3 +176,13 @@ artefaktů zůstávají. Souhrnná akceptace vyžaduje přesný výběr matice
 a úspěch všech zvolených částí, jejich diagnostika se však nepodmiňuje
 úspěchem jiné části. Pouze síťové CI nadále využívá dvě úlohy.
 Hostitelské testy ověřují volbu a akceptaci; skutečný QEMU běh je nutný.
+
+CI #141 dosáhlo nezávislé zkoušky SCSI v obou režimech PCI. Běžný
+zápis 4096 bajtů vrátil délku dokončení 4204: odpověď o 108 bajtech
+plus odchozí data. QEMU započítává délku přenosu v obou směrech.
+Ovladač upraví pouze tento přesný součet u zápisu na velikost odpovědi;
+kontroly identifikátoru, odpovědi, sense, zbytku a pokrytí čtení zůstávají.
+Deskriptory ani pravidla opakování zápisu se nemění. Hostitelský test
+ověřuje obě konvence i zpětné čtení z vlastního paměťového disku.
+Skutečný zápis na disk hostovaného systému, 9P a nezávislé síťové
+časové limity ještě vyžadují kvalifikaci v QEMU.
