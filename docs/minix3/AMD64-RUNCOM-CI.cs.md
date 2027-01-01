@@ -1555,3 +1555,19 @@ Stávající počet volání i386, požadavek fork a formát IPC se nemění.
 Oba guest testy vyžadují potvrzení validace PM a shodu potvrzení
 uvolnění VM/RS, následovanou ENOTSUP. Jde pouze o koordinovanou
 validaci, nikoli přijetí služby, aktivaci AHCI či instalaci SATA.
+
+### Nativní převzetí zdrojů VFS před publikací
+
+Stávající nativní fork VFS vyvolaný PM připraví zděděné soubory a
+adresáře v soukromém záznamu, zachová zámek slotu potomka a dosavadní
+dědění deskriptorů, identity a terminálu. Podmínka neblokovaného
+rodiče se ověří před zvýšením prvního čítače. Předem se ověří všechny
+přírůstky referencí včetně více deskriptorů jednoho filp a společného
+kořenového/pracovního adresáře. Zvýšení čítačů v hlavním vlákně se
+nepozastavuje. Teprve poté se zveřejní stávající slot potomka;
+pracovní vlákno a zbytkové zprávy rodiče se nedědí. Nové odmítnutí
+kvůli nečinnosti workeru se nepřidává. Hostitelská regrese ověřuje
+platné sdílené i různé reference, přesné čítače a nezměněný slot
+až do převzetí adresářů. Cesta i386 a autorizace fork pouze z PM
+zůstávají beze změny. Jde o běžné vlastnictví zdrojů VFS, nikoli
+přijetí privilegované služby nebo kvalifikaci SATA.

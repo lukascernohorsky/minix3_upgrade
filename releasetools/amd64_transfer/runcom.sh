@@ -150,6 +150,7 @@ sh releasetools/test_x86_native_vfs_exec_grants.sh "$sdk"
 sh releasetools/test_amd64_vfs_exec_identity.sh
 sh releasetools/test_amd64_pm_exec_serial.sh "$sdk"
 sh releasetools/test_amd64_pm_fork_prepare.sh
+sh releasetools/test_amd64_vfs_fork_ownership.sh
 case "${AMD64_DEV_MEDIA_CHECK:-no}" in
     no) ;;
     yes) export X86_INIT_HOST_MEDIA_TOOLS=yes;;

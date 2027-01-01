@@ -1552,3 +1552,20 @@ opcode and IPC layout remain unchanged. Both guest lanes require the PM
 validation receipt and the matching detached VM/RS release receipts,
 followed by ENOTSUP. This is coordinated validation only, not service
 admission, AHCI activation or SATA installation.
+
+### Native VFS inheritance before publication
+
+The existing native PM-driven VFS fork now prepares the inherited file
+and directory references in a private record, preserving the child
+slot's lock and existing descriptor/credential/tty inheritance.
+The parent blocked-state invariant is checked before any reference
+increment. All file and directory counter increments are preflighted,
+including multiple descriptors for one filp and a shared root/cwd.
+The main-thread reference increments do not suspend. Only after all
+increments does the existing child slot become visible; parent worker
+associations and stale pending-message data are not inherited. No new
+worker-idle rejection is added. An inert source-host test checks valid
+shared/distinct references, exact counts, and that the child slot is
+unchanged until directory acquisition completes. The i386 path and
+PM-only fork authorization remain unchanged. This is ordinary VFS
+resource ownership, not privileged service admission or SATA readiness.
