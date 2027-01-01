@@ -59,3 +59,25 @@ metadat, čtení/kopie a velikostí bez obsahu. Lokální reálný service test
 12 600 bajtů včetně krátkého čtení a EOF prošel běžně i pod UBSan, všechny
 čtyři ELF varianty obou architektur a Python 5/5 také. QEMU musí ověřit
 skutečný problém; oprávnění, režim pouze ke čtení ani ABI se nemění.
+
+## CI #155: bounded read response
+
+The native guest read requested 4,096 bytes and received a 12,600-byte
+payload. The driver correctly refused it. virtiofsd 1.10.0's descriptor
+consumer can pass the whole final writable slice to its readv path; see
+`src/descriptor_utils.rs` (`DescriptorChainConsumer::consume` and
+`Writer::write_from_at`). A read request now offers precisely the FUSE
+output header plus the requested payload. The driver still checks actual
+completion length, header length, identity and errors; ordinary metadata,
+read-only export policy and no-reply completions remain unchanged.
+
+The local production service fixture completed the ordinary 12,600-byte
+file through repeated bounded reads, including short reads and EOF, both
+normally and under UBSan. All four native object variants (i386 UP/SMP,
+AMD64 IPC56/120) compiled in both runs. The existing actual QEMU copy,
+byte-count and exact comparisons remain required.
+
+Česky: CI #155 prokázala, že požadavek na 4 096 bajtů obdržel 12 600 bajtů.
+VirtIO-FS proto nyní nabízí pouze požadovanou velikost dat a hlavičku FUSE.
+Kontroly délky, identity a chyb se nemění. Běžný lokální test, UBSan a
+všechny čtyři varianty ELF prošly; funkci musí potvrdit skutečné QEMU.
