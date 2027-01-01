@@ -1279,3 +1279,14 @@ service record independent of the released record. Its endpoint receipt
 is cleared after the existing guarded registry removal. The host test
 covers refusal bookkeeping, reuse and preservation of another owner's
 links. This does not activate a service or change RS/PM/VM admission.
+
+### RS update preparation allocation ownership
+
+The existing state preparation now retains ownership of its temporary
+expression and IPC metadata allocations until all preparation succeeds.
+On an ordinary allocation or copy failure both temporary buffers are
+released and the destination descriptor remains empty. Successful
+preparation transfers the same data to the existing descriptor cleanup;
+grant handling and authorization are unchanged. The inert host test
+checks allocation/copy failure, success and repeat preparation without
+starting any service or changing the native process-creation refusal.

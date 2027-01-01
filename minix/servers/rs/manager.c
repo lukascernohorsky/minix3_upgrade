@@ -220,8 +220,10 @@ int init_state_data(endpoint_t src_e, int prepare_state,
   struct rs_ipc_filter_el (*rs_ipc_filter_els)[IPCF_MAX_ELEMENTS];
   struct rs_ipc_filter_el rs_ipc_filter[IPCF_MAX_ELEMENTS];
   size_t rs_ipc_filter_size = sizeof(rs_ipc_filter);
-  ipc_filter_el_t (*ipcf_els_buff)[IPCF_MAX_ELEMENTS];
-  size_t ipcf_els_buff_size;
+  ipc_filter_el_t (*ipcf_els_buff)[IPCF_MAX_ELEMENTS] = NULL;
+  size_t ipcf_els_buff_size = 0;
+  void *eval = NULL;
+  size_t eval_len = 0, state_size = 0;
 
   dst_rs_state_data->size = 0;
   dst_rs_state_data->eval_addr = NULL;
@@ -237,29 +239,31 @@ int init_state_data(endpoint_t src_e, int prepare_state,
       if(src_rs_state_data->eval_len == 0 || !src_rs_state_data->eval_addr) {
           return EINVAL;
       }
-      dst_rs_state_data->eval_addr = malloc(src_rs_state_data->eval_len+1);
-      dst_rs_state_data->eval_len = src_rs_state_data->eval_len;
-      if(!dst_rs_state_data->eval_addr) {
+      if (src_rs_state_data->eval_len == SIZE_MAX)
+          return E2BIG;
+      eval_len = src_rs_state_data->eval_len;
+      eval = malloc(eval_len+1);
+      if(!eval) {
           return ENOMEM;
       }
       s = sys_datacopy(src_e, (vir_bytes) src_rs_state_data->eval_addr,
-          SELF, (vir_bytes) dst_rs_state_data->eval_addr,
-          dst_rs_state_data->eval_len);
+          SELF, (vir_bytes) eval, eval_len);
       if(s != OK) {
-          return s;
+          goto failed;
       }
-      *((char*)dst_rs_state_data->eval_addr + dst_rs_state_data->eval_len) = '\0';
-      dst_rs_state_data->size = src_rs_state_data->size;
+      *((char*)eval + eval_len) = '\0';
+      state_size = src_rs_state_data->size;
   }
 
   /* Initialize ipc filters. */
   if(src_rs_state_data->ipcf_els_size % rs_ipc_filter_size) {
-      return E2BIG;
+      s = E2BIG;
+      goto failed;
   }
   rs_ipc_filter_els = src_rs_state_data->ipcf_els;
   num_ipc_filters = src_rs_state_data->ipcf_els_size / rs_ipc_filter_size;
   if(!rs_ipc_filter_els) {
-      return OK;
+      goto prepared;
   }
 
   ipcf_els_buff_size = sizeof(ipc_filter_el_t)*IPCF_MAX_ELEMENTS*num_ipc_filters;
@@ -268,14 +272,15 @@ int init_state_data(endpoint_t src_e, int prepare_state,
   }
   ipcf_els_buff = malloc(ipcf_els_buff_size);
   if(!ipcf_els_buff) {
-      return ENOMEM;
+      s = ENOMEM;
+      goto failed;
   }
   memset(ipcf_els_buff, 0, ipcf_els_buff_size);
   for(i=0;i<num_ipc_filters;i++) {
       s = sys_datacopy(src_e, (vir_bytes) rs_ipc_filter_els[i],
           SELF, (vir_bytes) rs_ipc_filter, rs_ipc_filter_size);
       if(s != OK) {
-          return s;
+          goto failed;
       }
       for(j=0;j<IPCF_MAX_ELEMENTS && rs_ipc_filter[j].flags;j++) {
           endpoint_t m_source = 0;
@@ -301,7 +306,8 @@ int init_state_data(endpoint_t src_e, int prepare_state,
                       errno=0;
                       m_source = strtol(rs_ipc_filter[j].m_label, &buff, 10);
                       if(errno || strcmp(buff, "")) {
-                            return ESRCH;
+                            s = ESRCH;
+                            goto failed;
                       }
                   }
               }
@@ -317,11 +323,22 @@ int init_state_data(endpoint_t src_e, int prepare_state,
       ipcf_els_buff[i][0].m_source = RS_PROC_NR;
       ipcf_els_buff[i][0].m_type = VM_RS_UPDATE;
   }
-  dst_rs_state_data->size = src_rs_state_data->size;
+  state_size = src_rs_state_data->size;
+
+prepared:
+  /* Publish both allocations only after preparation succeeds. The existing
+   * update-descriptor cleanup owns them from this point onwards. */
+  dst_rs_state_data->size = state_size;
+  dst_rs_state_data->eval_addr = eval;
+  dst_rs_state_data->eval_len = eval_len;
   dst_rs_state_data->ipcf_els = ipcf_els_buff;
   dst_rs_state_data->ipcf_els_size = ipcf_els_buff_size;
-
   return OK;
+
+failed:
+  free(ipcf_els_buff);
+  free(eval);
+  return s;
 }
 
 /*===========================================================================*

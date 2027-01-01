@@ -1286,3 +1286,13 @@ záznamu vynuluje po stávajícím podmíněném odstranění z registru.
 Host test ověřuje evidenci při odmítnutí, opakované použití a zachování
 odkazů jiného vlastníka. Nejde o aktivaci služby ani změnu autorizace
 RS/PM/VM.
+
+### Vlastnictví alokací při přípravě aktualizace RS
+
+Stávající příprava stavu si ponechává vlastnictví dočasného výrazu
+a metadat IPC až do úspěšného dokončení celé přípravy. Při běžném
+selhání alokace nebo kopírování se oba dočasné buffery uvolní a cílový
+záznam zůstane prázdný. Při úspěchu přebírá stejná data stávající
+mechanismus úklidu záznamu; správa grantů a autorizace se nemění.
+Host test ověřuje chyby alokace/kopírování, úspěch a opakovanou
+přípravu bez spuštění služby a změny odmítnutí nativního založení procesu.
