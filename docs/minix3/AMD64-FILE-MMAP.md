@@ -77,3 +77,29 @@ mapping gate is unchanged: kernel leaf lifetime and independent retirement
 proofs, fault delivery, lazy-region duplication and file mapping teardown
 must be completed together before native activation; writable MAP_SHARED
 also requires a separate coherent writeback contract.
+
+## Ordinary file I/O completion and cancellation
+
+The existing VM file-read continuation must observe the VFS result before
+retrying a page fault. A failed ordinary read goes through the existing
+signal/fault-completion path; an exiting process is not remapped. Memory
+requests retain the full target endpoint rather than a slot pointer, and
+the requester and target are resolved again before a callback continues.
+An empty range touches no pages. Nonempty ranges use the existing checked
+page-alignment helper on both address widths. The common kernel memory
+reply keeps the existing VM admission, blocked-request and deliver-message
+checks; if a target has exited after an ordinary read completed, the
+waiting live requester receives the normal EFAULT result, never success
+based on the former target slot. No new kernel mapping command is added.
+
+`test_vm_file_io_completion.sh` exercises the actual callback bodies and
+common kernel reply block with ordinary isolated host fixtures: 256 VM
+and 128 kernel completion cases in each normal and UBSan build. This is
+not a live kernel fault or a native mapping. The two changed production
+translation units compiled to actual target ELF32 IPC56 and ELF64
+IPC56/120 host-model objects. The established native common VM/VFS
+request queue and cache/COW regressions also pass. The native trap
+entry still cannot deliver resumable file page faults, and the sealed-root
+mapping restriction is not removed. Queue cancellation before initial
+kernel-to-VM dispatch and native root retirement require their own
+lifecycle verification before enabling file-backed native mappings.

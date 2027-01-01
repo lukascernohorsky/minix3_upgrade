@@ -71,3 +71,26 @@ o kvalifikaci skutečných page faultů či SATA. Kontrola nepovoleného mmap v
 uzavřeném kořeni zůstává beze změny. Je nutné společně dokončit evidenci
 životního cyklu nativních listů, bezpečné vyřazení, page faulty, lazy fork a
 rušení mapování; zapisovatelné MAP_SHARED až s koherentním writebackem.
+
+## Dokončení a zrušení běžného souborového I/O
+
+Existující pokračování čtení ve VM nyní nejprve respektuje výsledek VFS,
+až pak opakuje page fault. Selhání běžného čtení používá existující
+signalizační a ukončovací cestu; proces v ukončování již nezíská mapování.
+Požadavek na paměť drží úplný endpoint cíle namísto ukazatele na slot.
+Před pokračováním se znovu ověří cíl i příjemce. Prázdný rozsah nesahá na
+žádné stránky; neprázdný používá kontrolované zarovnání v obou šířkách.
+Společná kernelová odpověď zachovává existující přístup VM, stav blokace
+a kontrolu doručování zprávy. Pokud cíl během běžného čtení skončil,
+živý čekající žadatel dostane EFAULT, nikoli úspěch založený na bývalém
+slotu cíle. Nevzniká nový kernelový příkaz mapování.
+
+`test_vm_file_io_completion.sh` provádí skutečná těla callbacků a bloku
+kernelové odpovědi v izolovaných host fixture: 256 případů VM a 128
+kernelových dokončení v běžném i UBSan sestavení. Nejde o skutečný
+běžící kernel ani nativní page fault. Dvě změněné jednotky se přeložily
+do cílových ELF32 IPC56 a ELF64 IPC56/120 host-model objektů. Předchozí
+regrese fronty VM/VFS a cache/COW prošly. Nativní trap zatím neumí
+obnovit skutečný file page fault, kontrola uzavřeného kořene zůstává.
+Zrušení požadavků před prvním předáním kernel→VM a vyřazení nativního
+kořene potřebují vlastní ověření životního cyklu před aktivací mapování.

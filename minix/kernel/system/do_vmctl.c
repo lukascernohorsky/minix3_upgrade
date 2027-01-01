@@ -104,10 +104,16 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 	case VMCTL_MEMREQ_REPLY:
 		assert(RTS_ISSET(p, RTS_VMREQUEST));
 		assert(p->p_vmrequest.vmresult == VMSUSPEND);
-  		okendpt(p->p_vmrequest.target, &proc_nr);
-		target = proc_addr(proc_nr);
-		p->p_vmrequest.vmresult = m_ptr->SVMCTL_VALUE;
-		assert(p->p_vmrequest.vmresult != VMSUSPEND);
+		assert(m_ptr->SVMCTL_VALUE != VMSUSPEND);
+        /* A normal asynchronous file read can complete after its target
+         * exits. The requesting process is still identified by its exact
+         * live endpoint above. Never report success for a retired target
+         * or derive a pointer to a replacement in that slot. */
+        target = NULL;
+        if (isokendpt(p->p_vmrequest.target, &proc_nr))
+            target = proc_addr(proc_nr);
+        p->p_vmrequest.vmresult = target ? m_ptr->SVMCTL_VALUE : EFAULT;
+        assert(p->p_vmrequest.vmresult != VMSUSPEND);
 
 		switch(p->p_vmrequest.type) {
 		case VMSTYPE_KERNELCALL:
