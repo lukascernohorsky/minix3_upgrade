@@ -6,7 +6,7 @@ umask 077
 unset MAKEFLAGS MAKEOBJDIR MAKEOBJDIRPREFIX MACHINE MACHINE_ARCH TOOLDIR USETOOLS BUILDID MINIX_IPC_PAYLOAD MINIX_EXPECTED_IPC_PAYLOAD
 [ "$#" = 2 ] || exit 2
 case "$2" in 56|120) ;; *) exit 2;; esac
-unset AMD64_TRANSFER_GETTY_CHECK AMD64_TRANSFER_LOGIN_REEXEC_CHECK AMD64_TRANSFER_AUTH_SHELL_CHECK AMD64_TRANSFER_AUTH_SECRET_FILE AMD64_TRANSFER_RS_IMAGE_CHECK
+unset X86_VM_INSTALL_EXPORT_DIR AMD64_TRANSFER_GETTY_CHECK AMD64_TRANSFER_LOGIN_REEXEC_CHECK AMD64_TRANSFER_AUTH_SHELL_CHECK AMD64_TRANSFER_AUTH_SECRET_FILE AMD64_TRANSFER_RS_IMAGE_CHECK
 case "${AMD64_RUNCOM_PHASE:-files}" in
     files) ;;
     completion|getty|reexec|auth)
@@ -212,7 +212,8 @@ export X86_QUALIFICATION_USERLAND="$init/install"
 case "${X86_ARCHIVE_GUEST_CHECK:-no}" in
     no) ;;
     yes) test "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes || exit 2
-         export X86_QUALIFICATION_INSTALL_TOOLS="$init/install-tools";;
+         export X86_QUALIFICATION_INSTALL_TOOLS="$init/install-tools"
+         export X86_VM_INSTALL_EXPORT_DIR="$work/installer-services";;
     *) exit 2;;
 esac
 sh releasetools/test_amd64_userland_loader.sh "$sdk" "$X86_QUALIFICATION_USERLAND"
@@ -237,6 +238,17 @@ AMD64_BIOS_TRANSFER_KERNEL="$work/kernel/kernel" \
     AMD64_BIOS_TRANSFER_PASSWORD_FILE="${AMD64_TRANSFER_AUTH_SECRET_FILE:-}" \
     AMD64_BIOS_ARCHIVE_CHECK="${X86_ARCHIVE_GUEST_CHECK:-no}" \
     sh releasetools/test_amd64_bios_transfer.sh "$nb" "$sdk" || bios_status=$?
+installer_status=0
+if [ "${X86_ARCHIVE_GUEST_CHECK:-no}" = yes ]; then
+    # Fresh BIOS boot with exact same service identities except the MEMORY
+    # module whose checked root contains only the native installer fixture.
+    sh releasetools/check_amd64_embedded_mfs.sh "$X86_VM_INSTALL_EXPORT_DIR/memory.elf" "$X86_VM_INSTALL_EXPORT_DIR/imgrd.mfs"
+    AMD64_BIOS_TRANSFER_KERNEL="$work/kernel/kernel" \
+        AMD64_BIOS_TRANSFER_SERVICES="$X86_VM_INSTALL_EXPORT_DIR" AMD64_BIOS_TRANSFER_INIT="$init/init.elf" \
+        AMD64_BIOS_TRANSFER_PASSWORD_FILE="$AMD64_TRANSFER_AUTH_SECRET_FILE" \
+        AMD64_BIOS_ARCHIVE_CHECK=installer \
+        sh releasetools/test_amd64_bios_transfer.sh "$nb" "$sdk" || installer_status=$?
+fi
 export AMD64_TRANSFER_SEF_CHECK=yes AMD64_TRANSFER_INIT_CHECK=yes
 export AMD64_TRANSFER_BOOT_HEAP_CHECK=yes AMD64_TRANSFER_MEMORY_RESET_CHECK=yes
 export AMD64_TRANSFER_TTY_IRQ_CHECK=yes AMD64_TRANSFER_ROOTFS_CHECK=yes
@@ -254,5 +266,7 @@ printf 'Independent BIOS transfer, BIOS real kernel and EFI qualification exit s
 printf 'Independent development USB and ISO media status: %s\n' "$media_status"
 test "$bios_probe_status" = 0
 test "$bios_status" = 0
+printf 'Independent BIOS installer-only qualification exit status: %s\n' "$installer_status"
+test "$installer_status" = 0
 test "$efi_status" = 0
 test "$media_status" = 0

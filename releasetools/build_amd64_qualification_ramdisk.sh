@@ -34,9 +34,10 @@ if [ "$#" -ge 4 ]; then userland=$(cd "$4" && pwd -P); fi
 # Extra tools are permitted only on the explicit full authenticated RAM
 # root. Earlier small/shell roots in the same build remain unchanged.
 archive_tools=
-case "${X86_ARCHIVE_GUEST_CHECK:-no}" in
+fixture_mode=${X86_ARCHIVE_GUEST_CHECK:-no}
+case "$fixture_mode" in
     no) ;;
-    yes) if [ -n "$hashfile" ]; then
+    yes|installer) if [ -n "$hashfile" ]; then
              test -n "$startup_rc" && test -n "$userland" || exit 2
              archive_tools=$(cd "${X86_QUALIFICATION_INSTALL_TOOLS:?}" && pwd -P)
          fi;;
@@ -171,10 +172,16 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
         done
         archive_apps=
         if [ -n "$archive_tools" ]; then
-            archive_apps="gzip pax mkfs_mfs cmp"
+            case "$fixture_mode" in
+            yes) archive_apps="gzip pax"; fixture_script=archiveqa.sh;;
+            installer) archive_apps="mkfs_mfs cmp"; fixture_script=installerqa.sh;;
+            *) exit 2;;
+            esac
             for app in $archive_apps; do cp "$archive_tools/$app.elf" "$app.elf"; done
-            cp "$root/releasetools/amd64_transfer/archiveqa.sh" archiveqa.sh
-            sh -n archiveqa.sh
+            cp "$root/releasetools/amd64_transfer/$fixture_script" "$fixture_script"
+            sh -n "$fixture_script"
+        fi
+        if [ -n "$archive_tools" ] && [ "$fixture_mode" = installer ]; then
             # Reference filesystem for the actual unprivileged guest
             # formatter. Fixed ordinary payload and complete independent
             # host bytes; no block node, mount or hardware is involved.
@@ -217,7 +224,10 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
                 blocks=$((blocks+2)) # /etc/devmand and scripts
             fi
             if [ -n "$archive_tools" ]; then
-                extras="$extras gzip.elf pax.elf archiveqa.sh mkfs_mfs.elf cmp.elf install-reference.mfs"
+                case "$fixture_mode" in
+                yes) extras="$extras gzip.elf pax.elf archiveqa.sh";;
+                installer) extras="$extras mkfs_mfs.elf cmp.elf installerqa.sh install-reference.mfs";;
+                esac
                 # Ordinary login images reserve 16 free blocks. The archive
                 # fixture additionally needs scratch and restored file data;
                 # retain exactly 24 free blocks (8 extra), no device I/O.
@@ -389,7 +399,18 @@ PROTO
         if [ -n "$archive_tools" ]; then
             # Append a new private fixture directory after all ordinary
             # entries; existing inode indices and paths remain unchanged.
-            awk '/^\$$/ {print " archiveqa d--755 0 0"; print "  gzip ---755 0 0 gzip.elf"; print "  pax ---755 0 0 pax.elf"; print "  run.sh ---644 0 0 archiveqa.sh"; print "  mkfs_mfs ---755 0 0 mkfs_mfs.elf"; print "  cmp ---755 0 0 cmp.elf"; print "  reference.mfs ---644 0 0 install-reference.mfs"; print " $"} {print}' proto > archive.proto
+            awk -v mode="$fixture_mode" '/^\$$/ {
+                print " archiveqa d--755 0 0"
+                if (mode=="yes") {
+                    print "  gzip ---755 0 0 gzip.elf"; print "  pax ---755 0 0 pax.elf"
+                    print "  run.sh ---644 0 0 archiveqa.sh"
+                } else {
+                    print "  mkfs_mfs ---755 0 0 mkfs_mfs.elf"; print "  cmp ---755 0 0 cmp.elf"
+                    print "  run.sh ---644 0 0 installerqa.sh"
+                    print "  reference.mfs ---644 0 0 install-reference.mfs"
+                }
+                print " $"
+            } {print}' proto > archive.proto
             mv archive.proto proto
         fi
     fi
@@ -428,17 +449,19 @@ PROTO
             mv saved-app "$app.elf"
         done
         if [ -n "$archive_tools" ]; then
-            mv archiveqa.sh saved-archiveqa
-            printf '%s\n' 'different fixture script' > archiveqa.sh
+            mv "$fixture_script" saved-archiveqa
+            printf '%s\n' 'different fixture script' > "$fixture_script"
             if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
-            mv saved-archiveqa archiveqa.sh
+            mv saved-archiveqa "$fixture_script"
+            if [ "$fixture_mode" = installer ]; then
             mv install-reference.mfs saved-reference
             cp marker install-reference.mfs
             if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-reference install-reference.mfs
-            echo "PASS: exact archive and installer fixture files verified in RAM root"
+            fi
+            echo "PASS: exact $fixture_mode fixture files verified in RAM root"
         fi
         if [ -n "$startup_programs" ]; then echo "PASS: all expanded startup file substitution controls"; fi
         if [ -n "$startup_rc" ]; then

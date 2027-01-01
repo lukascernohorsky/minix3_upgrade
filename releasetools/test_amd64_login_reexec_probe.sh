@@ -112,7 +112,8 @@ static void send_text(int fd,const char *s) {size_t n=strlen(s);assert(write(fd,
 int main(int argc,char **argv) {
     assert(argc==6);
     int fail_archive=!strcmp(argv[2],"--archive-fail");
-    int archive=fail_archive||!strcmp(argv[2],"--archive-stdio");
+    int installer=!strcmp(argv[2],"--installer-stdio");
+    int archive=fail_archive||!strcmp(argv[2],"--archive-stdio")||installer;
     int piped=archive||!strcmp(argv[2],"--stdio"),fd=-1,in[2],out[2];
     if(piped) {assert(!pipe(in)&&!pipe(out));}
     else {
@@ -151,9 +152,15 @@ int main(int argc,char **argv) {
             send_text(w,"$ ");
             static const char command[]="sh /archiveqa/run.sh\r";
             char rest[sizeof(command)-1];input(c,rest,sizeof(rest));assert(!memcmp(rest,command,sizeof(rest)));
+            if(installer) {
+                send_text(w,"ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_EXEC_OK\r\n");
+                assert(access(argv[5],F_OK)!=0);
+                send_text(w,"ARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n");
+            } else {
             send_text(w,"ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_PAYLOAD_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_RNG_NODE_ABSENT\r\nARCHIVEQA_DECODE_START\r\nARCHIVEQA_DECODE_SIZE_OK\r\nARCHIVEQA_LIST_START\r\nARCHIVEQA_LIST_OK\r\nARCHIVEQA_RESTORE_START\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\n");
             assert(access(argv[5],F_OK)!=0);
-            send_text(w,fail_archive?"ARCHIVEQA_OK\r\nARCHIVEQA_CAUSE_arbitrary\r\nARCHIVEQA_CAUSE_PRINTF_SIZE\r\nARCHIVEQA_OK\r\nARCHIVEQA_FAILED\r\n":"ARCHIVEQA_PRINTF_OK\r\nARCHIVEQA_EXEC_OK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n");
+            send_text(w,fail_archive?"ARCHIVEQA_OK\r\nARCHIVEQA_CAUSE_arbitrary\r\nARCHIVEQA_CAUSE_PRINTF_SIZE\r\nARCHIVEQA_OK\r\nARCHIVEQA_FAILED\r\n":"ARCHIVEQA_PRINTF_OK\r\nARCHIVEQA_EXEC_OK\r\nARCHIVEQA_OK\r\n");
+            }
         }
     } else {
         input(c,got,6);assert(!memcmp(got,"id -u\r",6));
@@ -176,9 +183,12 @@ else
     grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$tmp/archive-result"
     grep -Fxq 'HOST: BOOTQA AMD64 AND RAM FILE VERIFIED' "$tmp/archive-result"
     grep -Fxq 'HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED' "$tmp/archive-result"
-    grep -Fxq 'HOST: BOOTQA NATIVE INSTALLER MFS FIXTURE VERIFIED' "$tmp/archive-result"
+    if grep -Fxq 'HOST: BOOTQA NATIVE INSTALLER MFS FIXTURE VERIFIED' "$tmp/archive-result"; then exit 1; fi
+    "$tmp/auth-server" "$tmp/probe" --installer-stdio "$tmp/installer.log" "$tmp/password" "$tmp/installer-result"
+    grep -Fxq 'HOST: BOOTQA NATIVE INSTALLER MFS FIXTURE VERIFIED' "$tmp/installer-result"
+    if grep -Fxq 'HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED' "$tmp/installer-result"; then exit 1; fi
     grep -Fxq 'HOST: ARCHIVEQA_EXEC_OK' "$tmp/archive.log"
-    grep -Fxq 'HOST: ARCHIVEQA_INSTALL_MFS_OK' "$tmp/archive.log"
+    grep -Fxq 'HOST: ARCHIVEQA_INSTALL_MFS_OK' "$tmp/installer.log"
     grep -Fxq 'HOST: ARCHIVEQA_RNG_NODE_ABSENT' "$tmp/archive.log"
     if grep -Fxq 'HOST: ARCHIVEQA_RNG_NODE_PRESENT' "$tmp/archive.log"; then exit 1; fi
     if grep -Fq -f "$tmp/password" "$tmp/archive.log"; then exit 1; fi

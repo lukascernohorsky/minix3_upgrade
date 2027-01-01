@@ -1192,7 +1192,8 @@ insert_bit(block_t map, bit_t bit)
   get_block(map_block, buf);
   w = boff / FS_BITCHUNK_BITS;
   s = boff % FS_BITCHUNK_BITS;
-  buf[w] |= (1 << s);
+  /* The highest bit of a bitmap chunk is an ordinary allocation. */
+  buf[w] |= ((bitchunk_t)1 << s);
   put_block(map_block, buf);
 
   free(buf);

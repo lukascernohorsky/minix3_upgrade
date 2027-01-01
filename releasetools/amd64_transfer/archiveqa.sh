@@ -419,33 +419,5 @@ cd "$HOME"
 rm -r "$work"
 test ! -e "$work"
 work=
-# The existing archive scratch has been fully reclaimed. This independent
-# installer-tool trial operates only on a fresh private regular RAM file.
-reason=INSTALL_MFS_CREATE
-name=.installqa-$$
-mkdir "$name"
-work=$name
-cd "$work"
-test -x /archiveqa/mkfs_mfs && test -x /archiveqa/cmp
-test -f /archiveqa/reference.mfs && test ! -L /archiveqa/reference.mfs
-printf '%s\n' 'MINIX native installer fixture' > install-payload
-printf '%s\n' boot '8 16' 'd--755 1001 1001' \
-    'marker ---644 1001 1001 install-payload' '$' > install-proto
-test ! -e private.mfs && test ! -L private.mfs
-/archiveqa/mkfs_mfs -T 1700000000 -B 4096 private.mfs install-proto > mkfs.log 2>&1
-reason=INSTALL_MFS_READBACK
-test -f private.mfs && test ! -L private.mfs
-test "$(wc -c < private.mfs)" -eq 32768
-/archiveqa/cmp private.mfs /archiveqa/reference.mfs
-reason=INSTALL_MFS_FSCK
-# No repair options: inspect the regular image and require unchanged bytes.
-/sbin/fsck_mfs private.mfs > fsck.log 2>&1
-/archiveqa/cmp private.mfs /archiveqa/reference.mfs
-echo ARCHIVEQA_INSTALL_MFS_OK
-reason=CLEANUP
-cd "$HOME"
-rm -r "$work"
-test ! -e "$work"
-work=
 trap - 0
 echo ARCHIVEQA_OK

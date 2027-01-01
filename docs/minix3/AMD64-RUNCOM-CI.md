@@ -1670,3 +1670,36 @@ The regular-image MBR/MFS and root-identity trials pass locally in
 both fortified normal and UBSan configurations. Production source,
 native build and service/installation gates are unchanged by this
 test portability correction.
+
+### Independent bounded RAM-root archive and installer boots
+
+CI118 passed the fortified host installation metadata/root-identity
+tests, target utility build/link and actual combined MFS image checker.
+The combined login RAM filesystem was 9,203,712 bytes (IPC56) and
+9,207,808 bytes (IPC120); the MEMORY service required 2295/2306
+ELF/stack pages plus 64 heap pages, legitimately exceeding the
+existing 2304-page per-service manifest. The test stopped before
+guest execution as intended.
+
+Instead of increasing that limit or reducing scratch space, runcom
+now creates two independent authenticated RAM roots: the previous
+gzip/pax archive and ordinary repeated-exec fixture, and a separate
+native mkfs/cmp/read-only-fsck fixture. Both embed the same smaller
+earlier MEMORY service, never each other. Each must independently
+pass the existing service and total boot-memory admission limits,
+retain exactly 24 free MFS blocks, validate the disjoint tool
+inventory, and boot freshly using the same actual kernel, init
+and eleven service images except for the separately linked MEMORY
+module. Both BIOS receipts are required; the ordinary EFI and
+development media trials use the archive root and are unchanged.
+Neither is an installed SATA root or a release.
+
+The actual prototype-generation fragment, real host mkfs and
+independent checker were exercised with ordinary distinct file
+contents for both new shapes, normal and UBSan, with all allocation
+maps and exact free blocks checked. This larger ordinary layout
+also exposed a signed-shift undefined operation when setting the
+highest bit of a bitmap chunk; using the existing unsigned bitmap
+type fixes it without changing disk format. Host console pipe tests
+and independent receipt parser checks both passed. Actual hosted
+native execution of both roots remains required.

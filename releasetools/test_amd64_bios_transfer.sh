@@ -37,7 +37,7 @@ fi
 archive=no
 case "${AMD64_BIOS_ARCHIVE_CHECK:-no}" in
     no) ;;
-    yes) test "$auth" = yes || exit 2; archive=yes;;
+    yes|installer) test "$auth" = yes || exit 2; archive=${AMD64_BIOS_ARCHIVE_CHECK};;
     *) exit 2;;
 esac
 "$nbmake" -r -C "$work" -f "$loader/Makefile.bios" SRCTOP="$root" \
@@ -81,7 +81,7 @@ modules="$work/kernel"
 for name in ds rs pm sched vfs memory tty mib vm pfs mfs init; do modules="$modules,$work/$name"; done
 case "$work" in *,*) exit 2;; esac
 cpu=qemu64
-if [ "$archive" = yes ]; then cpu=qemu64,+rdrand; fi
+if [ "$archive" != no ]; then cpu=qemu64,+rdrand; fi
 set -- -machine pc,accel=tcg -cpu "$cpu" -m 512 -smp 1 -no-reboot \
     -display none -net none -monitor none -serial "file:$work/kernel.log" \
     -kernel "$work/native-bios.elf" -initrd "$modules"
@@ -93,7 +93,7 @@ if [ "$auth" = yes ]; then
     qemu-system-x86_64 "$@" -serial stdio -serial null < "$work/to-guest" > "$work/from-guest" 2> "$work/qemu.log" &
     pid=$!
     probe_mode=--stdio
-    [ "$archive" = no ] || probe_mode=--archive-stdio
+    case "$archive" in yes) probe_mode=--archive-stdio;; installer) probe_mode=--installer-stdio;; esac
     "$work/probe" "$probe_mode" "$work/console.log" "$AMD64_BIOS_TRANSFER_PASSWORD_FILE" "$work/auth-result" > "$work/to-guest" < "$work/from-guest" &
     probe_pid=$!
 elif [ "$real" = yes ]; then
@@ -109,8 +109,11 @@ boot_done() {
     if [ "$auth" = yes ]; then
         grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$work/auth-result" 2>/dev/null &&
             grep -Fxq 'HOST: BOOTQA AMD64 AND RAM FILE VERIFIED' "$work/auth-result" 2>/dev/null &&
-            { [ "$archive" = no ] || { grep -Fxq 'HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED' "$work/auth-result" 2>/dev/null &&
-                grep -Fxq 'HOST: BOOTQA NATIVE INSTALLER MFS FIXTURE VERIFIED' "$work/auth-result" 2>/dev/null; }; }
+            { case "$archive" in
+                no) :;;
+                yes) grep -Fxq 'HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED' "$work/auth-result" 2>/dev/null;;
+                installer) grep -Fxq 'HOST: BOOTQA NATIVE INSTALLER MFS FIXTURE VERIFIED' "$work/auth-result" 2>/dev/null;;
+              esac; }
     else
         grep -Fq "$expected" "$serial_log" 2>/dev/null
     fi
@@ -161,6 +164,7 @@ if [ "$real" = yes ]; then
         echo 'PASS: production NBMake kernel authenticated bootqa, verified native AMD64, RAM file readback/cleanup and session-record minimum size'
         if [ "$archive" = yes ]; then
             echo 'PASS: real AMD64 RAM-root gzip/pax archive round trip and cleanup as bootqa'
+        elif [ "$archive" = installer ]; then
             echo 'PASS: native installer mkfs/cmp and read-only fsck on a private RAM image as bootqa'
         fi
     else

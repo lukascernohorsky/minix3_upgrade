@@ -1409,6 +1409,15 @@ C
             before=$(page_count "$work/memory-preflight.out")
             mv "$work/memory" "$work/shell-memory"
             directory=minix/drivers/storage/memory
+            # The expanded root embeds the smaller earlier MEMORY service.
+            # Both independent variants must use that exact same input:
+            # never recursively embed the archive-enlarged RAM disk.
+            if [ -n "${X86_VM_INSTALL_EXPORT_DIR:-}" ]; then
+                test "${X86_ARCHIVE_GUEST_CHECK:-no}" = yes
+                test -n "${X86_VM_BOOT_EXPORT_DIR:-}"
+                test "$X86_VM_INSTALL_EXPORT_DIR" != "$X86_VM_BOOT_EXPORT_DIR"
+                cp "$work/memory.elf" "$work/shell-memory.elf"
+            fi
             build_memory_root "$X86_QUALIFICATION_USERLAND" "$X86_LOGIN_HASH_FILE"
             after=$(page_count "$work/memory-preflight.out")
             login_total=$((full_total-before+after))
@@ -1417,11 +1426,37 @@ C
                 exit 1
             }
             printf 'PASS: login root, twelve real images, %s pages including %s table pages, reserve %s\n' "$login_total" "$tables" "$reserve"
+            if [ -n "${X86_VM_INSTALL_EXPORT_DIR:-}" ]; then
+                mkdir "$X86_VM_INSTALL_EXPORT_DIR"
+                for name in vm-boot rs pm vfs ds sched mib pfs mfs; do
+                    cp "$X86_VM_BOOT_EXPORT_DIR/$name.elf" "$X86_VM_INSTALL_EXPORT_DIR/$name.elf"
+                done
+                mv "$work/memory" "$work/archive-memory"
+                cp "$work/shell-memory.elf" "$work/memory.elf"
+                (
+                    export X86_ARCHIVE_GUEST_CHECK=installer
+                    export X86_VM_BOOT_EXPORT_DIR="$X86_VM_INSTALL_EXPORT_DIR"
+                    build_memory_root "$X86_QUALIFICATION_USERLAND" "$X86_LOGIN_HASH_FILE"
+                )
+                after=$(page_count "$work/memory-preflight.out")
+                installer_total=$((full_total-before+after))
+                test "$installer_total" -le "$reserve" || {
+                    echo "installer root requires $installer_total pages, reserve $reserve" >&2
+                    exit 1
+                }
+                printf 'PASS: installer-only login root, twelve real images, %s pages including %s table pages, reserve %s\n' "$installer_total" "$tables" "$reserve"
+            fi
         fi
     fi
     if [ -n "${X86_VM_BOOT_EXPORT_DIR:-}" ]; then
         cp "$work/tty.elf" "$work/tty.header" "$work/tty.phdr" "$X86_VM_BOOT_EXPORT_DIR/"
         (cd "$X86_VM_BOOT_EXPORT_DIR" && sha256sum tty.elf >> SHA256SUMS)
+    fi
+    if [ -n "${X86_VM_INSTALL_EXPORT_DIR:-}" ]; then
+        cp "$work/tty.elf" "$X86_VM_INSTALL_EXPORT_DIR/tty.elf"
+        (cd "$X86_VM_INSTALL_EXPORT_DIR" && sha256sum tty.elf >> SHA256SUMS)
+        test "$(wc -l < "$X86_VM_INSTALL_EXPORT_DIR/SHA256SUMS")" -eq 11
+        (cd "$X86_VM_INSTALL_EXPORT_DIR" && sha256sum -c SHA256SUMS)
     fi
     echo 'PASS: actual host-linked static ELF64 TTY executable, five production C units + font + real libraries; not executed'
     ;;

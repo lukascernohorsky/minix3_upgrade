@@ -61,7 +61,18 @@ static const char *const archive_phases[]={"ARCHIVEQA_START","ARCHIVEQA_HOME_OK"
     "ARCHIVEQA_PAYLOAD_OK","ARCHIVEQA_TAR_OK","ARCHIVEQA_GZIP_OK",
     "ARCHIVEQA_RNG_NODE_PRESENT","ARCHIVEQA_DECODE_START","ARCHIVEQA_DECODE_SIZE_OK",
     "ARCHIVEQA_LIST_START","ARCHIVEQA_LIST_OK","ARCHIVEQA_RESTORE_START","ARCHIVEQA_PLAIN_OK",
-    "ARCHIVEQA_PAX_Z_OK","ARCHIVEQA_COMPARE_OK","ARCHIVEQA_PRINTF_OK","ARCHIVEQA_EXEC_OK","ARCHIVEQA_INSTALL_MFS_OK","ARCHIVEQA_OK"};
+    "ARCHIVEQA_PAX_Z_OK","ARCHIVEQA_COMPARE_OK","ARCHIVEQA_PRINTF_OK","ARCHIVEQA_EXEC_OK","ARCHIVEQA_OK"};
+static const char *const installer_phases[]={"ARCHIVEQA_START","ARCHIVEQA_HOME_OK",
+    "ARCHIVEQA_INSTALL_MFS_OK","ARCHIVEQA_OK"};
+static size_t fixture_phase_count(int mode)
+{
+    return mode==2 ? sizeof(installer_phases)/sizeof(*installer_phases) :
+        sizeof(archive_phases)/sizeof(*archive_phases);
+}
+static const char *fixture_phase(int mode,size_t index)
+{
+    return mode==2 ? installer_phases[index] : archive_phases[index];
+}
 /* No arbitrary guest text or status is logged, even on failure. */
 static const char *const archive_causes[]={"ARCHIVEQA_CAUSE_HOME","ARCHIVEQA_CAUSE_CWD",
     "ARCHIVEQA_CAUSE_PAYLOAD_DIR","ARCHIVEQA_CAUSE_PAYLOAD_FD","ARCHIVEQA_CAUSE_PAYLOAD_CREATE",
@@ -150,8 +161,8 @@ static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
                 }
                 /* A diagnostic is terminal for success even if a later marker appears. */
                 if (event==AUTH_NONE && !s->archive_cause &&
-                    s->archive_phase<sizeof(archive_phases)/sizeof(*archive_phases)) {
-                    const char *phase=archive_phases[s->archive_phase];
+                    s->archive_phase<fixture_phase_count(s->archive)) {
+                    const char *phase=fixture_phase(s->archive,s->archive_phase);
                     int matched=s->used==strlen(phase) && !memcmp(s->line,phase,s->used);
                     /* Exact alternate observation, not an authorization or
                      * an entropy result; still require every later phase. */
@@ -162,7 +173,7 @@ static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
                         s->rng_absent=1;
                     }
                     if (matched) {
-                        if (++s->archive_phase==sizeof(archive_phases)/sizeof(*archive_phases)) good=1;
+                        if (++s->archive_phase==fixture_phase_count(s->archive)) good=1;
                         else event=AUTH_ARCHIVE_PHASE;
                     }
                 }
@@ -234,8 +245,8 @@ static int publish_auth_result(const char *path,int extended,int archive)
     if(fd<0) return 0;
     int result=write_all(fd,marker,sizeof(marker)-1);
     if (!result && extended) result=write_all(fd,extra,sizeof(extra)-1);
-    if (!result && archive) result=write_all(fd,archives,sizeof(archives)-1);
-    if (!result && archive) result=write_all(fd,installer,sizeof(installer)-1);
+    if (!result && archive==1) result=write_all(fd,archives,sizeof(archives)-1);
+    if (!result && archive==2) result=write_all(fd,installer,sizeof(installer)-1);
     int closed=close(fd);
     return result==0 && closed==0;
 }
@@ -270,24 +281,31 @@ static int selftest(void)
     if (arch.step!=7) return 1;
     if (auth_prompt(&arch,'$')!=AUTH_NONE || auth_prompt(&arch,' ')!=AUTH_ARCHIVE_START) return 1;
     unsigned done=0, phases=0;
-    const char *receipts="echo ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_PAYLOAD_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_RNG_NODE_ABSENT\r\nARCHIVEQA_DECODE_START\r\nARCHIVEQA_DECODE_SIZE_OK\r\nARCHIVEQA_LIST_START\r\nARCHIVEQA_LIST_OK\r\nARCHIVEQA_RESTORE_START\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\nARCHIVEQA_PRINTF_OK\r\nARCHIVEQA_EXEC_OK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n";
+    const char *receipts="echo ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_PAYLOAD_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_RNG_NODE_ABSENT\r\nARCHIVEQA_DECODE_START\r\nARCHIVEQA_DECODE_SIZE_OK\r\nARCHIVEQA_LIST_START\r\nARCHIVEQA_LIST_OK\r\nARCHIVEQA_RESTORE_START\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\nARCHIVEQA_PRINTF_OK\r\nARCHIVEQA_EXEC_OK\r\nARCHIVEQA_OK\r\n";
     for(const unsigned char *p=(const unsigned char *)receipts;*p;++p) {
         enum auth_event event=auth_prompt(&arch,*p);
         if(event==AUTH_DONE) ++done;
         if(event==AUTH_ARCHIVE_PHASE) ++phases;
     }
-    if(done!=1 || phases!=17 || arch.step!=6 || !arch.rng_absent) return 1;
+    if(done!=1 || phases!=16 || arch.step!=6 || !arch.rng_absent) return 1;
     /* A prior archive-only success does not prove the exec lifecycle. */
     struct auth_scan missing={.extended=1,.archive=1,.step=8,.archive_phase=15};
     for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_OK\r\nARCHIVEQA_EXEC_OK extra\r\n";*p;++p)
         if(auth_prompt(&missing,*p)!=AUTH_NONE) return 1;
     if(missing.archive_phase!=15 || missing.step!=8) return 1;
-    /* Even a valid prior archive and exec completion is insufficient:
-     * missing or non-exact installer MFS receipt must not complete. */
-    struct auth_scan install={.extended=1,.archive=1,.step=8,.archive_phase=16};
-    for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_OK\r\nARCHIVEQA_INSTALL_MFS_OK extra\r\n";*p;++p)
-        if(auth_prompt(&install,*p)!=AUTH_NONE) return 1;
-    if(install.archive_phase!=16 || install.step!=8) return 1;
+    /* Each separate boot proves its own fixture. An unrelated archive
+     * receipt or non-exact installer receipt cannot complete the second. */
+    struct auth_scan install={.extended=1,.archive=2,.step=8};
+    for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_EXEC_OK\r\nARCHIVEQA_OK\r\nARCHIVEQA_INSTALL_MFS_OK extra\r\n";*p;++p)
+        if(auth_prompt(&install,*p)==AUTH_DONE) return 1;
+    if(install.archive_phase!=2 || install.step!=8) return 1;
+    for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n";*p;++p)
+        if(auth_prompt(&install,*p)==AUTH_DONE) break;
+    if(install.step!=6) return 1;
+    struct auth_scan refused={.extended=1,.archive=2,.step=8,.archive_phase=2};
+    for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_CAUSE_INSTALL_MFS_FSCK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n";*p;++p)
+        if(auth_prompt(&refused,*p)==AUTH_DONE) return 1;
+    if(!refused.archive_cause || refused.step!=8) return 1;
     struct auth_scan failed={.extended=1,.archive=1,.step=8};
     unsigned errors=0;
     for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_FAILED\r\n";*p;++p)
@@ -360,7 +378,7 @@ int main(int argc,char **argv)
     if(argc==2 && !strcmp(argv[1],"--selftest")) return selftest();
     if(argc!=3 && argc!=5) return 2;
     const int auth=argc==5;
-    const int archive=!strcmp(argv[1],"--archive-stdio");
+    const int archive=!strcmp(argv[1],"--installer-stdio") ? 2 : !strcmp(argv[1],"--archive-stdio");
     const int stdio=archive||!strcmp(argv[1],"--stdio");
     if(stdio&&!auth) return 2;
     char password[33]={0};
@@ -434,7 +452,7 @@ int main(int argc,char **argv)
                 if(fputs("HOST: BOOTQA RAM CHECKS COMPLETE; STARTING ARCHIVE FIXTURE\n",log)<0 || fflush(log) ||
                     write_all(send_fd,command,sizeof(command)-1)<0) goto done;
             } else if(event==AUTH_ARCHIVE_PHASE) {
-                const char *phase=archive_phases[auth_state.archive_phase-1];
+                const char *phase=fixture_phase(archive,auth_state.archive_phase-1);
                 if(auth_state.rng_absent && !strcmp(phase,"ARCHIVEQA_RNG_NODE_PRESENT"))
                     phase="ARCHIVEQA_RNG_NODE_ABSENT";
                 if(fprintf(log,"HOST: %s\n",phase)<0 || fflush(log)) goto done;
@@ -447,8 +465,8 @@ int main(int argc,char **argv)
                 if(!publish_auth_result(argv[4],stdio,archive)) goto done;
                 if(fputs("HOST: BOOTQA UID 1001 VERIFIED\n",log)<0 || fflush(log)) goto done;
                 if(stdio && (fputs("HOST: BOOTQA AMD64 AND RAM FILE VERIFIED\n",log)<0 || fflush(log))) goto done;
-                if(archive && (fputs("HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED\n",log)<0 || fflush(log))) goto done;
-                if(archive && (fputs("HOST: BOOTQA NATIVE INSTALLER MFS FIXTURE VERIFIED\n",log)<0 || fflush(log))) goto done;
+                if(archive==1 && (fputs("HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED\n",log)<0 || fflush(log))) goto done;
+                if(archive==2 && (fputs("HOST: BOOTQA NATIVE INSTALLER MFS FIXTURE VERIFIED\n",log)<0 || fflush(log))) goto done;
                 ok=1;
                 if(stdio) goto done;
             }

@@ -1664,3 +1664,30 @@ chyby I/O vyžaduje přesný potvrzovací řádek, nikoli pouze nenulový
 návratový kód. Lokální běžné i UBSan testy MBR/MFS a identity kořene
 prošly s Fortify. Produkční kód ani bezpečnostní podmínky se touto
 opravou testu nemění.
+
+### Samostatné RAM obrazy testů archivu a instalátoru
+
+CI118 ověřilo hostitelské instalační testy s Fortify/UBSan, identitu
+kořene, sestavení/linkování nástrojů a skutečný společný MFS obraz.
+Společný RAM filesystem měl 9 203 712 bajtů (IPC56) a 9 207 808 bajtů
+(IPC120); MEMORY požadoval 2295/2306 stránek ELF/zásobníku plus
+64 stránek haldy, což překročilo stávající manifest 2304 stránek.
+Kontrola správně zastavila běh před spuštěním hosta.
+
+Namísto zvýšení limitu či snížení pracovní rezervy vznikají dva
+samostatné přihlašovací RAM obrazy: původní gzip/pax archiv a opakovaný
+exec, zvlášť skutečný nativní mkfs/cmp/fsck pouze pro čtení. Oba obsahují
+tentýž menší předchozí obraz MEMORY, nikoli jeden druhého. Každý
+samostatně musí splnit stávající limity služby a celkové zaváděcí
+paměti, zachovat přesně 24 volných bloků MFS, ověřit oddělený inventář
+a znovu nabootovat v BIOSu. Jádro, init a ostatní služby zůstávají
+stejné. Vyžadují se oba potvrzovací řádky; běžný EFI boot a vývojová
+média nadále využívají archivní kořen. Nejde o instalaci na SATA.
+
+Lokálně prošel skutečný úsek generování prototypu, produkční hostitelský
+mkfs a nezávislá kontrola obou běžných souborových inventářů v normálním
+i UBSan sestavení. Větší běžná struktura odhalila nedefinovaný posun
+znaménkového čísla při nastavení nejvyššího bitu bitmapy. Oprava používá
+stávající bezznaménkový typ bitmapy, formát disku se nemění. Prošly
+také samostatné konzolové testy přes roury a kontrola potvrzovacích
+řádků. Skutečné spuštění obou nativních RAM obrazů čeká na CI.

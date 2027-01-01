@@ -199,7 +199,7 @@ PROTO
         cp "$work/mkfs" "$work/mkfs_mfs"
         cp "$(command -v cmp)" "$work/cmp"
         awk '/^reason=INSTALL_MFS_CREATE$/ {p=1} /^reason=INSTALL_MFS_FSCK$/ {p=0;n++} p {print} END {if(n!=1)exit 1}' \
-            "$root/releasetools/amd64_transfer/archiveqa.sh" | sed "s@/archiveqa/@$work/@g" > fragment
+            "$root/releasetools/amd64_transfer/installerqa.sh" | sed "s@/archiveqa/@$work/@g" > fragment
         sh -eu fragment
         # The fragment runs in a child shell and must have produced the
         # complete ordinary image; independent host cmp repeats readback.
@@ -224,5 +224,6 @@ for mode in normal ubsan; do
     [ "$mode" = normal ] || flags="$flags -fsanitize=undefined -fno-sanitize-recover=all"
     build "$flags"
     trial
+    sh "$root/releasetools/test_amd64_split_fixture_layout.sh" "$work/mkfs"
     echo "PASS: $mode real host partition/MFS insertion, prefix/tail preservation and metadata I/O error status"
 done
