@@ -211,17 +211,17 @@ static void entry(const unsigned char *p,unsigned n,const char *name)
 }
 int main(int argc,char **argv)
 {
-    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43 && argc!=46 && argc!=54 && argc!=71 && argc!=74 && argc!=75) fail("expected image, mfs, marker and optional userland inputs");
+    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43 && argc!=46 && argc!=54 && argc!=71 && argc!=74 && argc!=76) fail("expected image, mfs, marker and optional userland inputs");
     const struct item *tree=argc==28 ? login_tree : shell_tree;
     unsigned count=argc==4 ? 6 : (argc==28 ? sizeof login_tree : sizeof shell_tree)/sizeof *tree-1;
-    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43 || argc==46 || argc==54 || argc==71 || argc==74 || argc==75) {
+    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43 || argc==46 || argc==54 || argc==71 || argc==74 || argc==76) {
         tree=startup_tree;
         count=startup_tree_init(argc>=46 ? 5 : argc>=39 ? 3 : 0, argc>=71 ? 5 : argc==54 ? 4 : argc>=40 ? 1 : 0,
             argc>=41 ? 1 : 0, argc>=42 ? 1 : 0, argc>=43 ? 1 : 0, argc>=46 ? 1 : 0, argc>=54 ? 1 : 0);
     }
-    if (argc==74 || argc==75) {
+    if (argc==74 || argc==76) {
         const unsigned dir=count+1;
-        if (count+(argc==75 ? 5 : 4)>=sizeof startup_tree/sizeof *startup_tree)
+        if (count+(argc==76 ? 6 : 4)>=sizeof startup_tree/sizeof *startup_tree)
             fail("fixture inode inventory");
         const struct item directory=DIR(1,"archiveqa");
         startup_tree[++count]=directory;
@@ -233,11 +233,13 @@ int main(int argc,char **argv)
             startup_tree[++count]=run;
         } else {
             const struct item mkfs=BIN(dir,"mkfs_mfs",71), cmp=BIN(dir,"cmp",72),
-                run=CFG(dir,"run.sh",73), reference=CFG(dir,"reference.mfs",74);
+                run=CFG(dir,"run.sh",73), reference=CFG(dir,"reference.mfs",74),
+                mmap_probe=BIN(dir,"file_mmap",75);
             startup_tree[++count]=mkfs;
             startup_tree[++count]=cmp;
             startup_tree[++count]=run;
             startup_tree[++count]=reference;
+            startup_tree[++count]=mmap_probe;
         }
     }
     limit=argc==4 ? 32 : argc>=39 ? 128 : 64;
@@ -297,7 +299,7 @@ int main(int argc,char **argv)
         if (!used[n]) freeblocks++;
     }
     /* Both validated archive input shapes retain the same scratch budget. */
-    const unsigned runtime_reserve = argc==74 || argc==75 ? 24 : 16;
+    const unsigned runtime_reserve = argc==74 || argc==76 ? 24 : 16;
     if (argc!=4 && freeblocks!=runtime_reserve) fail("userland reserve");
     if (argc!=4) printf("PASS: exact qualification MFS runtime reserve %u free blocks\n", freeblocks);
     puts("PASS: actual MFS directory, direct and indirect file data match fixture inputs");

@@ -101,7 +101,7 @@ main(int argc, char *argv[])
 	}
 	else if ((fd1 = open(file1, O_RDONLY, 0)) < 0) {
 		if (!sflag)
-			warn("%s", file1);
+			warn("open %s", file1);
 		exit(ERR_EXIT);
 	}
 	if (strcmp(file2 = argv[1], "-") == 0) {
@@ -114,7 +114,7 @@ main(int argc, char *argv[])
 	}
 	else if ((fd2 = open(file2, O_RDONLY, 0)) < 0) {
 		if (!sflag)
-			warn("%s", file2);
+			warn("open %s", file2);
 		exit(ERR_EXIT);
 	}
 

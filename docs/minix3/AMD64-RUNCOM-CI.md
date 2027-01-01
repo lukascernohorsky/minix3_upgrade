@@ -1757,3 +1757,28 @@ unchanged backing file. Its host normal and UBSan runs are a sanity
 check only. Both native IPC profiles must execute this same test,
 followed by fork/exec/exit lifecycle and normal file-system regressions;
 until then the existing VM restrictions remain in effect.
+
+
+### Native file-mapping and regular comparison gates
+
+CI123 compiled the file-mapping contract for ELF32/ELF64 and both
+installer RAM guests authenticated, but the normal comparison still
+reported `INSTALL_MFS_CMP_REGULAR_ERROR` in both IPC profiles.
+It has not established a VM or MFS root cause. The new qualification
+candidate links the ordinary mapping test against the actual target
+libraries, embeds it only in the installer qualification root and
+requires its precise native result. The ordinary test now exercises
+fork after descriptor close, private copy isolation in the child,
+and exec/exit with a live mapping. It uses an exclusive disposable
+file in the private directory rather than needing early entropy.
+The independent MFS check still runs after a mapping failure;
+neither check may substitute for the other. The MFS image checker
+requires the exact probe bytes with unchanged runtime reserve and
+boot-memory admission. Normal cmp distinguishes open and read errors,
+and the fixed failure classifier scans the entire diagnostic instead
+of only its first line. No raw guest diagnostics are exported.
+
+These changes qualify test coverage and diagnostics, not production
+file-backed VM support, successful fsck, AHCI or installation. Host
+normal/UBSan mapping tests and the receipt-parser selftest passed;
+native links, both QEMU profiles and i386 regressions still need CI.

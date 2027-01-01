@@ -214,6 +214,9 @@ case "${X86_ARCHIVE_GUEST_CHECK:-no}" in
     no) ;;
     yes) test "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes || exit 2
          export X86_QUALIFICATION_INSTALL_TOOLS="$init/install-tools"
+         test -s "$init/file_mmap_probe.elf"
+         test ! -e "$init/install/file_mmap_probe.elf"
+         export X86_QUALIFICATION_FILE_MMAP="$init/file_mmap_probe.elf"
          export X86_VM_INSTALL_EXPORT_DIR="$work/installer-services";;
     *) exit 2;;
 esac

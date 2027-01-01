@@ -1739,3 +1739,27 @@ bez změny souboru. Hostitelská kontrola normálně a pod UBSan není
 ověřením nativního MINIXu. Stejný test musí projít nativně v obou
 IPC profilech, následován ověřením fork/exec/exit a regresí
 souborového systému. Do té doby zůstávají omezení VM beze změny.
+
+
+### Nativní souborové mmap a běžné porovnání
+
+CI123 sestavilo kontrakt mapování pro ELF32/ELF64. Oba instalační
+RAM systémy se autentizovaly, běžné porovnání však v obou IPC
+profilech skončilo `INSTALL_MFS_CMP_REGULAR_ERROR`. Příčinu ve VM
+nebo MFS tedy dosud neprokázalo. Nový kandidát linkuje běžný test
+mapování se skutečnými cílovými knihovnami, ukládá jej pouze
+do instalačního kvalifikačního kořene a vyžaduje přesný nativní
+výsledek. Test doplňuje fork po zavření deskriptoru, izolaci
+soukromé kopie v potomkovi a exec/exit s živým mapováním.
+Používá výhradně nový dočasný soubor v soukromém adresáři,
+bez požadavku na časnou entropii. Samostatná kontrola MFS běží
+i po chybě mapování; žádná z kontrol nesmí nahradit druhou.
+Kontrola MFS vyžaduje přesné bajty testovacího programu a zachovává
+stávající rezervu i limity zaváděcí paměti. Běžné cmp rozlišuje
+chyby otevření a čtení a klasifikátor prochází celý diagnostický
+soubor namísto prvního řádku. Libovolný výstup hosta se nezveřejňuje.
+
+Jde o rozšíření testu a diagnostiky, nikoli dokončení produkčního
+souborového mmap, úspěšný fsck, AHCI ani instalaci. Lokální normální
+a UBSan test mapování a parser potvrzovacích řádků prošly; nativní
+linkování, QEMU pro oba profily a regrese i386 čekají na CI.

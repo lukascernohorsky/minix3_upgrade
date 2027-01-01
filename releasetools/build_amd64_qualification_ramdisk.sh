@@ -178,6 +178,11 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             *) exit 2;;
             esac
             for app in $archive_apps; do cp "$archive_tools/$app.elf" "$app.elf"; done
+            if [ "$fixture_mode" = installer ]; then
+                test -f "${X86_QUALIFICATION_FILE_MMAP:?}" && test ! -L "$X86_QUALIFICATION_FILE_MMAP"
+                cp "$X86_QUALIFICATION_FILE_MMAP" file_mmap_probe.elf
+                archive_apps="$archive_apps file_mmap_probe"
+            fi
             cp "$root/releasetools/amd64_transfer/$fixture_script" "$fixture_script"
             sh -n "$fixture_script"
         fi
@@ -226,7 +231,7 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             if [ -n "$archive_tools" ]; then
                 case "$fixture_mode" in
                 yes) extras="$extras gzip.elf pax.elf archiveqa.sh";;
-                installer) extras="$extras mkfs_mfs.elf cmp.elf installerqa.sh install-reference.mfs";;
+                installer) extras="$extras mkfs_mfs.elf cmp.elf installerqa.sh install-reference.mfs file_mmap_probe.elf";;
                 esac
                 # Ordinary login images reserve 16 free blocks. The archive
                 # fixture additionally needs scratch and restored file data;
@@ -408,6 +413,7 @@ PROTO
                     print "  mkfs_mfs ---755 0 0 mkfs_mfs.elf"; print "  cmp ---755 0 0 cmp.elf"
                     print "  run.sh ---644 0 0 installerqa.sh"
                     print "  reference.mfs ---644 0 0 install-reference.mfs"
+                    print "  file_mmap ---755 0 0 file_mmap_probe.elf"
                 }
                 print " $"
             } {print}' proto > archive.proto

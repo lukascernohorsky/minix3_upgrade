@@ -6,6 +6,7 @@
 #include <sys/types.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -26,10 +27,24 @@ transfer(int fd, unsigned char *buf, size_t count, int writing)
     return 0;
 }
 
-int
-main(void)
+static int
+wait_ok(pid_t pid)
 {
-    char path[] = ".file-mmap-XXXXXX";
+    int status;
+    pid_t got;
+    if (pid < 0) return 0;
+    do { got = waitpid(pid, &status, 0); } while (got < 0 && errno == EINTR);
+    return got == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+int
+main(int argc, char **argv)
+{
+    if (argc == 2 && !strcmp(argv[1], "--exec-child")) return 0;
+    if (argc != 1) return 2;
+    /* The caller provides a private directory. O_EXCL avoids any RNG
+     * dependency in the early native installer root and refuses reuse. */
+    const char path[] = ".file-mmap-fixture";
     int fd = -1, rc = 1, made = 0;
     unsigned char *expected = NULL, *actual = NULL;
     unsigned char *a = MAP_FAILED, *b = MAP_FAILED;
@@ -44,7 +59,7 @@ main(void)
     for (size_t i = 0; i < 2*n; ++i)
         expected[i] = (unsigned char)((i % 251u + i/n) % 251u);
     stage = "write fixture";
-    fd = mkstemp(path);
+    fd = open(path, O_CREAT|O_EXCL|O_RDWR, 0600);
     if (fd < 0) goto done;
     made = 1;
     if (transfer(fd, expected, 2*n, 1) || fsync(fd)) goto done;
@@ -64,6 +79,13 @@ main(void)
         if (close(fd)) { fd = -1; goto done; }
         fd = -1;
         if (memcmp(a, expected, n) || memcmp(b, expected+n, n)) goto done;
+        stage = "fork after descriptor close";
+        if (round == 0) {
+            pid_t pid = fork();
+            if (pid == 0) _exit(memcmp(a, expected, n) ||
+                memcmp(b, expected+n, n));
+            if (!wait_ok(pid)) goto done;
+        }
         stage = "unmap first";
         if (munmap(a, n)) goto done;
         a = MAP_FAILED;
@@ -80,6 +102,22 @@ main(void)
     a[n-1] ^= 0x33;
     if (a[0] != (unsigned char)(expected[0]^0x55) ||
         a[n-1] != (unsigned char)(expected[n-1]^0x33)) goto done;
+    stage = "fork private copy isolation";
+    pid_t pid = fork();
+    if (pid == 0) {
+        if (a[0] != (unsigned char)(expected[0]^0x55)) _exit(1);
+        a[0] = expected[0];
+        _exit(a[0] != expected[0]);
+    }
+    if (!wait_ok(pid) || a[0] != (unsigned char)(expected[0]^0x55)) goto done;
+    stage = "exec with a live private mapping";
+    pid = fork();
+    if (pid == 0) {
+        char *const child_argv[] = { argv[0], "--exec-child", NULL };
+        execv(argv[0], child_argv);
+        _exit(1);
+    }
+    if (!wait_ok(pid) || a[0] != (unsigned char)(expected[0]^0x55)) goto done;
     stage = "private writes must not change file";
     if (lseek(fd, 0, SEEK_SET) != 0 ||
         transfer(fd, actual, 2*n, 0) ||
@@ -98,6 +136,6 @@ done:
     if (made && unlink(path)) rc = 1;
     free(actual);
     free(expected);
-    if (rc == 0) puts("PASS: file-backed read-only and private mappings, file offsets, close lifetime, unmap and unchanged backing file");
+    if (rc == 0) puts("PASS: file-backed read-only and private mappings, file offsets, close lifetime, fork isolation, exec, unmap and unchanged backing file");
     return rc;
 }

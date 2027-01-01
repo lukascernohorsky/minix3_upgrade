@@ -50,10 +50,10 @@ void
 errmsg(const char *file, off_t byte, off_t line)
 {
 	if (lflag)
-		err(ERR_EXIT, "%s: char %lld, line %lld", file,
+		err(ERR_EXIT, "read %s: char %lld, line %lld", file,
 		    (long long)byte, (long long)line);
 	else
-		err(ERR_EXIT, "%s", file);
+		err(ERR_EXIT, "read %s", file);
 }
 
 void

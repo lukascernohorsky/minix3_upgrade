@@ -28,6 +28,7 @@ echo ARCHIVEQA_START
 [ "$HOME" = /home/bootqa ]
 cd "$HOME"
 PATH=/archiveqa:/bin:/usr/bin; export PATH
+LC_ALL=C; export LC_ALL
 umask 077
 reason=INSTALL_MFS_CREATE
 name=.installqa-$$
@@ -35,6 +36,28 @@ mkdir "$name"
 work=$name
 cd "$work"
 echo ARCHIVEQA_HOME_OK
+# Qualify file mappings independently; a failure must never turn a
+# successful cmp/fsck into an accepted installation. Still run the MFS
+# checks to retain their independent diagnosis in the same CI boot.
+reason=INSTALL_FILE_MMAP
+mmap_ok=no
+test -x /archiveqa/file_mmap
+if /archiveqa/file_mmap > mmap.log 2>&1; then
+    mmap_ok=yes
+    echo ARCHIVEQA_FILE_MMAP_OK
+else
+    detail=
+    IFS= read -r detail < mmap.log || :
+    case "$detail" in
+        *"shared read-only first page"*) echo ARCHIVEQA_FILE_MMAP_FAILED_SHARED;;
+        *"private read-only second page"*) echo ARCHIVEQA_FILE_MMAP_FAILED_PRIVATE;;
+        *"private writable mapping"*|*"private writes must not change file"*) echo ARCHIVEQA_FILE_MMAP_FAILED_WRITE;;
+        *"fork"*|*"exec with a live private mapping"*) echo ARCHIVEQA_FILE_MMAP_FAILED_LIFECYCLE;;
+        *) echo ARCHIVEQA_FILE_MMAP_FAILED_OTHER;;
+    esac
+fi
+rm mmap.log
+reason=INSTALL_MFS_CREATE
 test -x /archiveqa/mkfs_mfs && test -x /archiveqa/cmp
 test -f /archiveqa/reference.mfs && test ! -L /archiveqa/reference.mfs
 printf '%s\n' 'MINIX native installer fixture' > install-payload
@@ -77,17 +100,27 @@ classify_difference() {
 }
 classify_regular_failure() {
     # Only fixed categories leave the guest.
-    detail=
-    IFS= read -r detail < "$2" || :
-    case "$1:$detail" in
-      1:*) reason=INSTALL_MFS_CMP_REGULAR_DIFFER;;
-      2:*'fstat private.mfs:'*) reason=INSTALL_MFS_CMP_FSTAT_PRIVATE;;
-      2:*'fstat /archiveqa/reference.mfs:'*) reason=INSTALL_MFS_CMP_FSTAT_REFERENCE;;
-      2:*'fdopen private.mfs:'*) reason=INSTALL_MFS_CMP_FDOPEN_PRIVATE;;
-      2:*'fdopen /archiveqa/reference.mfs:'*) reason=INSTALL_MFS_CMP_FDOPEN_REFERENCE;;
-      2:*) reason=INSTALL_MFS_CMP_REGULAR_ERROR;;
-      *) reason=INSTALL_MFS_CMP_REGULAR_STATUS;;
+    case "$1" in
+      1) reason=INSTALL_MFS_CMP_REGULAR_DIFFER; return;;
+      2) reason=INSTALL_MFS_CMP_REGULAR_ERROR;;
+      *) reason=INSTALL_MFS_CMP_REGULAR_STATUS; return;;
     esac
+    if ! test -s "$2"; then
+        reason=INSTALL_MFS_CMP_EMPTY_LOG
+        return
+    fi
+    while IFS= read -r detail || [ -n "$detail" ]; do
+        case "$detail" in
+          *'fdopen private.mfs:'*) reason=INSTALL_MFS_CMP_FDOPEN_PRIVATE; return;;
+          *'fdopen /archiveqa/reference.mfs:'*) reason=INSTALL_MFS_CMP_FDOPEN_REFERENCE; return;;
+          *'open private.mfs:'*) reason=INSTALL_MFS_CMP_OPEN_PRIVATE; return;;
+          *'open /archiveqa/reference.mfs:'*) reason=INSTALL_MFS_CMP_OPEN_REFERENCE; return;;
+          *'fstat private.mfs:'*) reason=INSTALL_MFS_CMP_FSTAT_PRIVATE; return;;
+          *'fstat /archiveqa/reference.mfs:'*) reason=INSTALL_MFS_CMP_FSTAT_REFERENCE; return;;
+          *'read private.mfs:'*) reason=INSTALL_MFS_CMP_READ_PRIVATE; return;;
+          *'read /archiveqa/reference.mfs:'*) reason=INSTALL_MFS_CMP_READ_REFERENCE; return;;
+        esac
+    done < "$2"
 }
 reason=INSTALL_MFS_CMP_REGULAR
 if /archiveqa/cmp private.mfs /archiveqa/reference.mfs > cmp.log 2>&1; then
@@ -125,6 +158,8 @@ reason=INSTALL_MFS_FSCK
 /sbin/fsck_mfs private.mfs > fsck.log 2>&1
 /archiveqa/cmp private.mfs /archiveqa/reference.mfs
 echo ARCHIVEQA_INSTALL_MFS_OK
+reason=INSTALL_FILE_MMAP
+[ "$mmap_ok" = yes ]
 reason=CLEANUP
 cd "$HOME"
 rm -r "$work"

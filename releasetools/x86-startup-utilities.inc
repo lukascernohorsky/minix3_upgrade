@@ -21,7 +21,7 @@ if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk mount 
 case "${X86_INSTALL_UTILITIES:-no}" in
     no) ;;
     yes) test "$bits" = 64
-         programs="$programs devsize partition repartition gptsetup cdprobe mkfs_mfs dd cmp stat cp ln pax gzip"
+         programs="$programs devsize partition repartition gptsetup cdprobe mkfs_mfs dd cmp stat cp ln pax gzip file_mmap_probe"
          # These pure compression archives have no IPC imports. The dual-model
          # archive recipes use the compact header profile for both models;
          # scope that selection here, not to the installer or its libc.
@@ -60,7 +60,12 @@ for app in $programs; do
         minix-service) sources="minix-service.c parse.c util.c";;
         *) sources="$app.c";;
     esac
-    if [ "$app" = ahci_data_probe ]; then
+    if [ "$app" = file_mmap_probe ]; then
+        compile -D_NETBSD_SOURCE -D_FORTIFY_SOURCE=2 \
+            -c "$root/releasetools/test_amd64_file_mmap.c" -o "$component_obj/probe.o"
+        check_object "$component_obj/probe.o"
+        continue
+    elif [ "$app" = ahci_data_probe ]; then
         # A qualification-only source, not a production installed program.
         compile -D_NETBSD_SOURCE -D_FORTIFY_SOURCE=2 \
             -c "$root/releasetools/amd64_ahci_data_probe.c" -o "$component_obj/probe.o"

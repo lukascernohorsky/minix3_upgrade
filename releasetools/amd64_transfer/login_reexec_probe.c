@@ -51,11 +51,11 @@ struct auth_scan {
     char line[128];
     size_t used;
     int overflow,step,extended,archive;
-    unsigned archive_phase,archive_cause,rng_absent;
+    unsigned archive_phase,archive_cause,rng_absent,mmap_failure,mfs_after_mmap_failure;
 };
 enum auth_event { AUTH_NONE, AUTH_PASSWORD, AUTH_ID, AUTH_DONE,
     AUTH_ARCHIVE_START, AUTH_ARCHIVE_PHASE, AUTH_ARCHIVE_FAILED, AUTH_BASE_PHASE,
-    AUTH_ARCHIVE_CAUSE };
+    AUTH_ARCHIVE_CAUSE, AUTH_MMAP_FAILURE, AUTH_MFS_AFTER_MMAP_FAILURE };
 /* Only these fixed whole-line receipts may enter the retained auth log. */
 static const char *const archive_phases[]={"ARCHIVEQA_START","ARCHIVEQA_HOME_OK",
     "ARCHIVEQA_PAYLOAD_OK","ARCHIVEQA_TAR_OK","ARCHIVEQA_GZIP_OK",
@@ -63,7 +63,11 @@ static const char *const archive_phases[]={"ARCHIVEQA_START","ARCHIVEQA_HOME_OK"
     "ARCHIVEQA_LIST_START","ARCHIVEQA_LIST_OK","ARCHIVEQA_RESTORE_START","ARCHIVEQA_PLAIN_OK",
     "ARCHIVEQA_PAX_Z_OK","ARCHIVEQA_COMPARE_OK","ARCHIVEQA_PRINTF_OK","ARCHIVEQA_EXEC_OK","ARCHIVEQA_OK"};
 static const char *const installer_phases[]={"ARCHIVEQA_START","ARCHIVEQA_HOME_OK",
-    "ARCHIVEQA_INSTALL_MFS_OK","ARCHIVEQA_OK"};
+    "ARCHIVEQA_FILE_MMAP_OK","ARCHIVEQA_INSTALL_MFS_OK","ARCHIVEQA_OK"};
+static const char *const mmap_failures[]={
+    "ARCHIVEQA_FILE_MMAP_FAILED_SHARED","ARCHIVEQA_FILE_MMAP_FAILED_PRIVATE",
+    "ARCHIVEQA_FILE_MMAP_FAILED_WRITE","ARCHIVEQA_FILE_MMAP_FAILED_LIFECYCLE",
+    "ARCHIVEQA_FILE_MMAP_FAILED_OTHER"};
 static size_t fixture_phase_count(int mode)
 {
     return mode==2 ? sizeof(installer_phases)/sizeof(*installer_phases) :
@@ -138,6 +142,9 @@ static const char *const archive_causes[]={"ARCHIVEQA_CAUSE_HOME","ARCHIVEQA_CAU
     "ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_FSTAT_PRIVATE","ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_FSTAT_REFERENCE",
     "ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_FDOPEN_PRIVATE","ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_FDOPEN_REFERENCE",
     "ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_REGULAR_ERROR","ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_REGULAR_STATUS",
+    "ARCHIVEQA_CAUSE_INSTALL_FILE_MMAP","ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_EMPTY_LOG",
+    "ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_OPEN_PRIVATE","ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_OPEN_REFERENCE",
+    "ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_READ_PRIVATE","ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_READ_REFERENCE",
     "ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_DIFFER","ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_BOOT",
     "ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_SUPER","ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_PAD",
     "ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_BITMAP","ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_INODE_ID",
@@ -173,8 +180,25 @@ static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
                         }
                     }
                 }
+                /* Report the independent mmap observation while still allowing
+                 * the ordinary MFS fixture to report its own failure. */
+                if (event==AUTH_NONE && s->archive==2 && s->archive_phase==2 && !s->mmap_failure) {
+                    for (size_t j=0;j<sizeof(mmap_failures)/sizeof(*mmap_failures);++j) {
+                        if (s->used==strlen(mmap_failures[j]) && !memcmp(s->line,mmap_failures[j],s->used)) {
+                            s->mmap_failure=(unsigned)j+1;
+                            event=AUTH_MMAP_FAILURE;
+                            break;
+                        }
+                    }
+                }
+                if (event==AUTH_NONE && s->archive==2 && s->mmap_failure &&
+                    !s->mfs_after_mmap_failure && s->used==strlen("ARCHIVEQA_INSTALL_MFS_OK") &&
+                    !memcmp(s->line,"ARCHIVEQA_INSTALL_MFS_OK",s->used)) {
+                    s->mfs_after_mmap_failure=1;
+                    event=AUTH_MFS_AFTER_MMAP_FAILURE;
+                }
                 /* A diagnostic is terminal for success even if a later marker appears. */
-                if (event==AUTH_NONE && !s->archive_cause &&
+                if (event==AUTH_NONE && !s->archive_cause && !s->mmap_failure &&
                     s->archive_phase<fixture_phase_count(s->archive)) {
                     const char *phase=fixture_phase(s->archive,s->archive_phase);
                     int matched=s->used==strlen(phase) && !memcmp(s->line,phase,s->used);
@@ -313,13 +337,22 @@ static int selftest(void)
     for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_EXEC_OK\r\nARCHIVEQA_OK\r\nARCHIVEQA_INSTALL_MFS_OK extra\r\n";*p;++p)
         if(auth_prompt(&install,*p)==AUTH_DONE) return 1;
     if(install.archive_phase!=2 || install.step!=8) return 1;
-    for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n";*p;++p)
+    for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_FILE_MMAP_OK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n";*p;++p)
         if(auth_prompt(&install,*p)==AUTH_DONE) break;
     if(install.step!=6) return 1;
     struct auth_scan refused={.extended=1,.archive=2,.step=8,.archive_phase=2};
     for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_CAUSE_INSTALL_MFS_FSCK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n";*p;++p)
         if(auth_prompt(&refused,*p)==AUTH_DONE) return 1;
     if(!refused.archive_cause || refused.step!=8) return 1;
+    struct auth_scan mmap_failed={.extended=1,.archive=2,.step=8,.archive_phase=2};
+    unsigned mmap_events=0;
+    const char *mmap_refusal="ARCHIVEQA_FILE_MMAP_FAILED_SHARED extra\r\nARCHIVEQA_FILE_MMAP_FAILED_SHARED\r\nARCHIVEQA_FILE_MMAP_OK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\nARCHIVEQA_CAUSE_INSTALL_MFS_CMP_READ_PRIVATE\r\n";
+    for (const unsigned char *p=(const unsigned char *)mmap_refusal;*p;++p) {
+        enum auth_event e=auth_prompt(&mmap_failed,*p);
+        if(e==AUTH_DONE) return 1;
+        if(e==AUTH_MMAP_FAILURE) ++mmap_events;
+    }
+    if(mmap_events!=1 || !mmap_failed.mmap_failure || !mmap_failed.mfs_after_mmap_failure || !mmap_failed.archive_cause || mmap_failed.archive_phase!=2) return 1;
     struct auth_scan failed={.extended=1,.archive=1,.step=8};
     unsigned errors=0;
     for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_FAILED\r\n";*p;++p)
@@ -470,6 +503,10 @@ int main(int argc,char **argv)
                 if(auth_state.rng_absent && !strcmp(phase,"ARCHIVEQA_RNG_NODE_PRESENT"))
                     phase="ARCHIVEQA_RNG_NODE_ABSENT";
                 if(fprintf(log,"HOST: %s\n",phase)<0 || fflush(log)) goto done;
+            } else if(event==AUTH_MMAP_FAILURE) {
+                if(fprintf(log,"HOST: %s\n",mmap_failures[auth_state.mmap_failure-1])<0 || fflush(log)) goto done;
+            } else if(event==AUTH_MFS_AFTER_MMAP_FAILURE) {
+                if(fputs("HOST: ARCHIVEQA_INSTALL_MFS_OK (mmap failed; installer not qualified)\n",log)<0 || fflush(log)) goto done;
             } else if(event==AUTH_ARCHIVE_CAUSE) {
                 if(fprintf(log,"HOST: %s\n",archive_causes[auth_state.archive_cause-1])<0 || fflush(log)) goto done;
             } else if(event==AUTH_ARCHIVE_FAILED) {

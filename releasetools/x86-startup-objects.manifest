@@ -134,6 +134,8 @@ usb_scan.o
 y.tab.o
 [ahci_data_probe]
 probe.o
+[file_mmap_probe]
+probe.o
 [devsize]
 devsize.o
 [partition]
