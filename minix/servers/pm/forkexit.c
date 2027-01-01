@@ -261,6 +261,12 @@ do_srv_fork(void)
   if (rmc->mp_tracer != NO_TRACER)
 	sig_proc(rmc, SIGSTOP, TRUE /*trace*/, FALSE /* ksig */);
 
+  /* Return the same generation-qualified endpoint to both branches.
+   * RS must not perform a second, fallible PID-to-endpoint lookup after
+   * the VM child and its PM record already exist. */
+  rmc->mp_reply.m_pm_lsys_srv_fork.endpt = child_ep;
+  rmp->mp_reply.m_pm_lsys_srv_fork.endpt = child_ep;
+
   /* Wakeup the newly created process */
   reply(rmc-mproc, OK);
 

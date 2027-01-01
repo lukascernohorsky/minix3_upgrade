@@ -1182,3 +1182,17 @@ original instance remains owned by its independent cleanup path. The
 hosted regression tests the actual clone and reincarnation functions,
 including allocation and privilege-query failure and repeated startup.
 This does not admit a privileged native fork or weaken any kernel gate.
+
+### Service fork result identity
+
+PM returns the newly created child endpoint (including its generation)
+in the same successful service-fork reply to both parent and child.
+The RS creation and replica paths consume this result directly rather
+than performing a separate PID lookup that could panic after VM and PM
+had already committed the child. The previous libsys interface remains
+available; the IPC message size and existing RS-only authorization are
+unchanged. Host tests use the actual PM implementation and libsys
+wrapper, checking refusal without publication, success with a nonzero
+endpoint generation, and unchanged caller output on error. This is
+transaction bookkeeping, not evidence that native privileged VM fork
+or native service exec is supported.

@@ -621,16 +621,12 @@ int create_service(struct rproc *rp, int publish_pending)
    */
   if(rs_verbose)
       printf("RS: forking child with srv_fork()...\n");
-  child_pid= srv_fork(rp->r_uid, 0);	/* Force group to wheel for now */
+  child_pid= srv_fork_endpoint(rp->r_uid, 0, &child_proc_nr_e);	/* Force group to wheel for now */
   if(child_pid <= 0) {
       printf("RS: srv_fork() failed (error %d)\n", child_pid);
       free_slot(rp);
       return(child_pid < 0 ? child_pid : EIO);
   }
-
-  /* Get endpoint of the child. */
-  if ((s = getprocnr(child_pid, &child_proc_nr_e)) != 0)
-	panic("unable to get child endpoint: %d", s);
 
   /* There is now a child process. Update the system process table. */
   child_proc_nr_n = _ENDPOINT_P(child_proc_nr_e);

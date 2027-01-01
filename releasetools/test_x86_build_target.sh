@@ -1412,8 +1412,9 @@ done
         END {
             if (!declared["mess_vmctl_request"] || !declared["mess_vmctl_memreq"] ||
                 !declared["mess_vmctl_physmap"] ||
-                !declared["mess_native_vm_rs_priv"]) bad=1;
-            if (!started || !ended || declarations != 254)
+                !declared["mess_native_vm_rs_priv"] ||
+                !declared["mess_pm_lsys_srv_fork"]) bad=1;
+            if (!started || !ended || declarations != 255)
                 bad=1;
             for (name in declared)
                 if (tracked[name] != 1) bad=1;
@@ -1442,7 +1443,7 @@ for bits in 32 64; do
         -c "$work/census.c" -o "$work/census$bits.o"
     "${READELF:-readelf}" -h "$work/census$bits.o" | grep -Eq "Class:[[:space:]]+ELF$bits"
 done
-echo 'IPC size census: i386 256/256 fit; amd64 260/260 fit (56-byte payload)'
+echo 'IPC size census: i386 257/257 fit; amd64 261/261 fit (56-byte payload)'
 sh releasetools/test_amd64_rs_lookup_inline.sh
 sh releasetools/test_rs_slot_ownership.sh
 sh releasetools/test_rs_service_lifecycle.sh

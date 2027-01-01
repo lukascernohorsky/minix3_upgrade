@@ -661,7 +661,7 @@ C
         -c releasetools/test_amd64_pm_fork_local_state.c -o "$work/pm-fork-state-test.o"
     "${CC:-cc}" -m64 -no-pie -Wl,--gc-sections \
         "$work/pm-fork-state-test.o" "$work/pm-wait-production.o" \
-        "$work/pm-rusage-production.o" -o "$work/pm-fork-state-test"
+        "$work/pm-rusage-production.o" "$work/sys/srv_fork.o" -o "$work/pm-fork-state-test"
     "$work/pm-fork-state-test"
     compile -I"$vm" -I"$vm/arch/x86_64" -ffunction-sections -fdata-sections \
         -c "$vm/fork.c" -o "$work/vm-fork-rollback-production.o"

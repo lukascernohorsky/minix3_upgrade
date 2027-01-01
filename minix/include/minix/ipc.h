@@ -2430,6 +2430,13 @@ _ASSERT_MSG_SIZE(mess_pm_lsys_getprocnr);
 
 typedef struct {
 	endpoint_t endpt;
+
+	uint8_t padding[52];
+} mess_pm_lsys_srv_fork;
+_ASSERT_MSG_SIZE(mess_pm_lsys_srv_fork);
+
+typedef struct {
+	endpoint_t endpt;
 	unsigned int event;
 
 	uint8_t padding[48];
@@ -3375,6 +3382,7 @@ typedef struct noxfer_message {
 		mess_pm_lexec_exec_new	m_pm_lexec_exec_new;
 		mess_pm_lsys_getepinfo	m_pm_lsys_getepinfo;
 		mess_pm_lsys_getprocnr	m_pm_lsys_getprocnr;
+		mess_pm_lsys_srv_fork	m_pm_lsys_srv_fork;
 		mess_pm_lsys_proc_event	m_pm_lsys_proc_event;
 		mess_pm_lsys_sigs_signal m_pm_lsys_sigs_signal;
 		mess_pm_sched_scheduling_set_nice m_pm_sched_scheduling_set_nice;

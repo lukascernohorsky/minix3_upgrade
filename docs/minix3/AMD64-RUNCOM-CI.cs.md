@@ -1129,3 +1129,16 @@ zůstává ve vlastnictví samostatné ukončovací cesty. Hostovaný test vykon
 skutečné funkce klonování a obnovení při chybě alokace, načtení privilegií
 a opakovaných pokusech o start. Nejde o povolení privilegovaného nativního
 forku; žádné autorizační kontroly kernelu nejsou oslabené.
+
+### Identita výsledku vytvoření služby
+
+PM předává endpoint vytvořeného potomka včetně jeho generace přímo
+v úspěšné odpovědi na srv_fork pro rodiče i potomka. RS při vytváření
+služby a repliky již nemusí provádět samostatný překlad PID na endpoint,
+který mohl ukončit RS po potvrzení vytvoření potomka ve VM a PM.
+Původní rozhraní libsys zůstává dostupné; velikost IPC zprávy ani
+oprávnění výhradně pro RS se nemění. Hostitelské testy skutečné
+implementace PM a obalu libsys ověřují odmítnutí bez publikace,
+úspěšný výsledek s nenulovou generací endpointu a nezměněný výstup
+při chybě. Jde o transakční evidenci, nikoli důkaz podpory nativního
+privilegovaného forku ve VM nebo spuštění nativní služby.
