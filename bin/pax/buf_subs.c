@@ -676,7 +676,8 @@ wr_rdfile(ARCHD *arcn, int ifd, off_t *left)
  *	information on where the file holes are.
  * Return:
  *	0 ok, -1 if archive read failure. if we cannot write the entire file,
- *	we return a 0 but "left" is set to be the amount unwritten
+ *	we return 0 with "left" set to the amount unwritten.
+ *	Positive status means data was consumed but output or CRC failed.
  */
 
 int
@@ -745,22 +746,27 @@ rd_wrfile(ARCHD *arcn, int ofd, off_t *left)
 	 * written. just closing with the file offset moved forward may not put
 	 * a hole at the end of the file.
 	 */
-	if (ofd >= 0 && isem && (arcn->sb.st_size > 0L))
-		file_flush(ofd, fnm, isem);
+	if (size == 0L && ofd >= 0 && isem && arcn->sb.st_size > 0L &&
+	    file_flush(ofd, fnm, isem) < 0)
+		return 1;
 
 	/*
 	 * if we failed from archive read, we do not want to skip
 	 */
-	if ((size > 0L) && (*left == 0L))
+	if ((size > 0L) && (*left == 0L)) {
+		tty_warn(1, "Archive data incomplete for %s", fnm);
 		return -1;
+	}
 
 	/*
 	 * some formats record a crc on file data. If so, then we compare the
 	 * calculated crc to the crc stored in the archive
 	 */
-	if (docrc && (size == 0L) && (arcn->crc != crc))
+	if (docrc && (size == 0L) && (arcn->crc != crc)) {
 		tty_warn(1,"Actual crc does not match expected crc %s",
 		    arcn->name);
+		return 1;
+	}
 	return 0;
 }
 
@@ -771,7 +777,7 @@ rd_wrfile(ARCHD *arcn, int ofd, off_t *left)
  *	destination file so we can properly copy files with holes.
  */
 
-void
+int
 cp_file(ARCHD *arcn, int fd1, int fd2)
 {
 	int cnt;
@@ -797,8 +803,10 @@ cp_file(ARCHD *arcn, int fd1, int fd2)
 	 * if Mflag is set, use the actual mtime instead.
 	 */
 	origsb = arcn->sb;
-	if (Mflag && (fstat(fd1, &origsb) < 0))
+	if (Mflag && (fstat(fd1, &origsb) < 0)) {
 		syswarn(1, errno, "Failed stat on %s", arcn->org_name);
+		return -1;
+	}
 
 	/*
 	 * pass the blocksize of the file being written to the write routine,
@@ -830,27 +838,34 @@ cp_file(ARCHD *arcn, int fd1, int fd2)
 	/*
 	 * check to make sure the copy is valid.
 	 */
-	if (res < 0)
-		syswarn(1, errno, "Failed write during copy of %s to %s",
-			arcn->org_name, arcn->name);
-	else if (cpcnt != arcn->sb.st_size)
+	if (cnt < 0) {
+		syswarn(1, errno, "Failed read during copy of %s", arcn->org_name);
+		return -1;
+	}
+	if (cnt > 0 && res != cnt) {
+		syswarn(1, res < 0 ? errno : EIO, "Failed write during copy of %s to %s",
+		    arcn->org_name, arcn->name);
+		return -1;
+	}
+	if (cpcnt != arcn->sb.st_size) {
 		tty_warn(1, "File %s changed size during copy to %s",
-			arcn->org_name, arcn->name);
-	else if (fstat(fd1, &sb) < 0)
+		    arcn->org_name, arcn->name);
+		return -1;
+	}
+	if (fstat(fd1, &sb) < 0) {
 		syswarn(1, errno, "Failed stat of %s", arcn->org_name);
-	else if (origsb.st_mtime != sb.st_mtime)
+		return -1;
+	}
+	if (origsb.st_mtime != sb.st_mtime) {
 		tty_warn(1, "File %s was modified during copy to %s",
-			arcn->org_name, arcn->name);
+		    arcn->org_name, arcn->name);
+		return -1;
+	}
 
-	/*
-	 * if the last block has a file hole (all zero), we must make sure this
-	 * gets updated in the file. We force the last block of zeros to be
-	 * written. just closing with the file offset moved forward may not put
-	 * a hole at the end of the file.
-	 */
-	if (!no_hole && isem && (arcn->sb.st_size > 0L))
-		file_flush(fd2, fnm, isem);
-	return;
+	/* Complete the final sparse block only after a successful copy. */
+	if (!no_hole && isem && arcn->sb.st_size > 0L)
+		return file_flush(fd2, fnm, isem);
+	return 0;
 }
 
 /*

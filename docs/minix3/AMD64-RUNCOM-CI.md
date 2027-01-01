@@ -1101,3 +1101,22 @@ heap reservations, exact existing page inventory, unmapped guard and
 exec grants are unchanged. The actual loader test checks all zeroed
 RW/NX heap pages, untouched frame, capacity refusal and full rollback
 on allocation failure. This does not yet demonstrate native gzip success.
+
+### Restore qualification
+
+CI 91 passed actual authenticated RAM-root TAR creation and gzip
+compression, integrity verification and decompression for both IPC
+profiles; toolchain 20 also passed. Plain pax extraction was the next
+failure. The fixture now independently checks the decoded archive size
+and listing, separates directory entry from extraction, and reports
+only fixed restore failure categories, including observed absence of a
+random character-device node after signal exit. No weak entropy fallback
+or extraction bypass is provided.
+
+Separately, pax must not publish incomplete temporary files. Actual
+restore/copy tests cover interrupted read/write, checksum mismatch,
+sparse trailing-byte failure, close and rename errors, successful
+publication and the direct hard-link route. Failure retains any existing
+target when a private temporary file is used; direct hard-link writes
+cannot be rolled back atomically. Hosted sanitizer tests remain required.
+This is not yet a qualified native installation.

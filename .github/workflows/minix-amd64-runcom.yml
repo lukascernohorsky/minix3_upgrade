@@ -54,6 +54,8 @@ jobs:
           MINIX_GZIP_SANITIZE=2 sh releasetools/test_minix_gzip_compress.sh
           sh releasetools/test_amd64_gzip_heap_budget.sh
           sh releasetools/test_amd64_archive_gzip_diag.sh
+          MINIX_PAX_RESTORE_SANITIZE=2 sh releasetools/test_minix_pax_restore.sh
+          sh releasetools/test_amd64_archive_pax_diag.sh
           sh releasetools/test_amd64_archive_append_diag.sh
           case "$GITHUB_REF_NAME" in
             tests/amd64-runcom-completion-vm-boot-supervisor-20261230)

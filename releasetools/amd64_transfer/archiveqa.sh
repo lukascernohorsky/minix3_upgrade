@@ -162,13 +162,53 @@ gzip_step TEST -t fixture.tgz
 reason=GZIP_DECODE
 gzip_step DECODE -dc fixture.tgz > decoded.tar
 echo ARCHIVEQA_GZIP_OK
-# Require exact extracted text and bytes.
-reason=PLAIN
+# Confirm the decoded archive is complete and independently readable.
+reason=DECODE_SIZE
+[ "$(wc -c < decoded.tar)" -eq "$(wc -c < fixture.tar)" ]
+reason=DECODE_LIST
+[ "$(LC_ALL=C /archiveqa/pax -f decoded.tar 2> pax-list.log)" = payload ]
+# Retain fixed failure categories, never raw archive diagnostics. Entropy
+# absence on signal exit is a separate observation, not an RNG substitute.
+pax_restore() {
+    stage=$1
+    shift
+    reason=$stage
+    if LC_ALL=C /archiveqa/pax "$@" > pax-restore.log 2>&1; then return 0; else rc=$?; fi
+    case "$rc" in
+        126|127) reason=RESTORE_EXEC;;
+        *) if [ "$rc" -ge 128 ]; then
+               reason=RESTORE_SIGNAL
+               if ! test -c /dev/urandom; then reason=RESTORE_SIGNAL_NO_RNG_NODE; fi
+           fi;;
+    esac
+    if [ "$reason" = "$stage" ]; then
+        while IFS= read -r line; do
+            case "$line" in
+                *'Cannot malloc'*|*'Out of memory'*) reason=RESTORE_MEMORY; break;;
+                *'Cannot create'*) reason=RESTORE_CREATE; break;;
+                *'Cannot close file descriptor'*) reason=RESTORE_CLOSE; break;;
+                *'Cannot rename'*) reason=RESTORE_RENAME; break;;
+                *'Cannot set permissions'*) reason=RESTORE_MODE; break;;
+                *'Access/modification time set failed'*) reason=RESTORE_TIME; break;;
+                *'Failed write'*|*'Incomplete file'*) reason=RESTORE_WRITE; break;;
+                *'Failed open'*|*"Can't open"*) reason=RESTORE_OPEN; break;;
+                *'Archive data incomplete'*|*'does not match expected crc'*) reason=RESTORE_DATA; break;;
+            esac
+        done < pax-restore.log
+    fi
+    return 1
+}
+reason=EXTRACT_DIRS
 mkdir plain out
-(cd plain && /archiveqa/pax -Or -f ../decoded.tar)
+reason=PLAIN_CWD
+cd plain
+pax_restore PLAIN -Or -f ../decoded.tar
+cd ..
 echo ARCHIVEQA_PLAIN_OK
-reason=PAX_Z
-(cd out && /archiveqa/pax -Orz -f ../fixture.tgz)
+reason=PAX_Z_CWD
+cd out
+pax_restore PAX_Z -Orz -f ../fixture.tgz
+cd ..
 echo ARCHIVEQA_PAX_Z_OK
 reason=COMPARE
 for file in plain/payload out/payload; do

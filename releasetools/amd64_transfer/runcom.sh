@@ -107,6 +107,8 @@ sh releasetools/test_minix_cat_write.sh
 sh releasetools/test_minix_gzip_compress.sh
 sh releasetools/test_amd64_gzip_heap_budget.sh
 sh releasetools/test_amd64_archive_gzip_diag.sh
+sh releasetools/test_minix_pax_restore.sh
+sh releasetools/test_amd64_archive_pax_diag.sh
 sh releasetools/test_amd64_archive_append_diag.sh
 sh releasetools/test_amd64_login_reexec_probe.sh --pipe
 sh releasetools/test_amd64_getty_gate.sh

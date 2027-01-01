@@ -1056,3 +1056,20 @@ exec heapu nevejde. Počáteční soukromá rezerva je nyní omezená na
 se nemění. Test skutečného loaderu ověřuje nulované RW/NX stránky heapu,
 nezměněný rámec, odmítnutí nedostatečné kapacity a rollback při chybě
 alokace. Funkční gzip v nativním systému ještě musí ověřit CI.
+
+### Kvalifikace rozbalování
+
+CI 91 v obou IPC profilech skutečně ověřilo vytvoření TAR, kompresi,
+kontrolu integrity gzip a dekompresi v RAM pod běžným uživatelem.
+Toolchain 20 také prošel. Další selhání nastalo až při rozbalování pax.
+Test odděleně kontroluje velikost a obsah seznamu dekomprimovaného TAR,
+vstup do adresáře a pevné kategorie chyb rozbalování; při ukončení
+signálem rozlišuje i pozorovanou absenci znakové jednotky náhody.
+Není použit slabý náhradní zdroj entropie ani obejití rozbalování.
+
+Pax navíc nesmí zveřejnit neúplný dočasný soubor. Testy skutečných funkcí
+pokrývají chyby čtení, zápisu, kontrolního součtu, posledního bajtu
+řídkého souboru, zavření, přejmenování i úspěšný výsledek. Při použití
+dočasného souboru selhání zachovává původní cíl; přímý zápis přes
+hardlink nelze atomicky vrátit. Hostované sanitizery zůstávají povinné.
+Tento průchod zatím nepředstavuje kvalifikovanou nativní instalaci.
