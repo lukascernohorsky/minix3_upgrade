@@ -34,3 +34,28 @@ systémy zachovávají původní výchozí režim a explicitní callbacky.
 Nerozšiřujeme oprávnění VM. Test všech bloků cmp se nemění.
 Lokální testy skutečného dispatch a sestavení obou architektur prošly;
 plnou funkčnost musí potvrdit nový běh QEMU.
+
+## CI #154: ordinary read now reports I/O failure
+
+The exact i386 guest mounted FUSE 7.31 and read ordinary small files. The
+mandatory multi-block comparison no longer page-faults; it now reports
+`Input/output error` for the export. This does not yet identify whether
+metadata, open, transport read, or copyout failed. No driver protocol or
+permission change is justified by that evidence alone.
+
+The next qualification retains every original exact comparison and adds
+metadata and an ordinary `cat` to a new private guest copy, verifying its
+actual byte count before cleanup. The service logs fixed failure stages
+and sizes, never payloads; the private host daemon provides debug receipts.
+The real service fixture checks the 12,600-byte reference, repeated 4 KiB
+reads, a short read and continuation, EOF, exact data and release. Ordinary
+and UBSan local runs and all four real target ELF variants passed; Python
+receipt/fixture tests 5/5 passed. Real QEMU remains the acceptance gate.
+
+Česky: CI #154 již při porovnání velkého souboru nespadla, ale ohlásila
+chybu I/O. Předchozí malé soubory fungují; konkrétní příčina není zatím
+prokázaná. Zachováváme původní cmp a doplňujeme přesnou diagnostiku
+metadat, čtení/kopie a velikostí bez obsahu. Lokální reálný service test
+12 600 bajtů včetně krátkého čtení a EOF prošel běžně i pod UBSan, všechny
+čtyři ELF varianty obou architektur a Python 5/5 také. QEMU musí ověřit
+skutečný problém; oprávnění, režim pouze ke čtení ani ABI se nemění.
