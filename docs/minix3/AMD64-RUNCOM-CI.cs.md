@@ -1073,3 +1073,23 @@ pokrývají chyby čtení, zápisu, kontrolního součtu, posledního bajtu
 dočasného souboru selhání zachovává původní cíl; přímý zápis přes
 hardlink nelze atomicky vrátit. Hostované sanitizery zůstávají povinné.
 Tento průchod zatím nepředstavuje kvalifikovanou nativní instalaci.
+
+### Příprava služby random
+
+CI 92 prošlo novými hostovanými regresními testy pax, ale oba nativní
+hosté skončili po dosažení gzip bez přesného kódu příčiny. Další průchod
+odděluje velikost a seznam dekomprimovaného archivu a vstup do
+rozbalování. Zaznamená přesnou informaci o přítomnosti uzlu random;
+nejde o důkaz dostupnosti entropie.
+
+Skutečný ovladač random se samostatně sestavuje z pěti produkčních
+jednotek a reálných knihoven libsys, libchardriver a libminc. Omezený
+root a dvanáct služeb boot manifestu se nemění. Původní Rijndael při
+striktním sestavení pro 64 bitů selhal na zúžení ukazatele; opravené
+podmínky zarovnání používají uintptr_t. Skutečné testy veřejných
+AES-128/192/256 vektorů ověřují všechna zarovnání. Kanonický MAKEDEV
+inventář se pouze vypíše; skutečný read callback odmítá nenaseedovaný
+ovladač bez kopírování dat. Nevytváříme uzel, neaktivujeme službu,
+neuvolňujeme oprávnění a nepoužíváme slabou náhradní entropii.
+Nativní aktivace a bezpečný zdroj entropie stále vyžadují řádný životní
+cyklus RS/PM/VM.

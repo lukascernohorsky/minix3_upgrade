@@ -151,7 +151,7 @@ int main(int argc,char **argv) {
             send_text(w,"$ ");
             static const char command[]="sh /archiveqa/run.sh\r";
             char rest[sizeof(command)-1];input(c,rest,sizeof(rest));assert(!memcmp(rest,command,sizeof(rest)));
-            send_text(w,"ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_PAYLOAD_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\n");
+            send_text(w,"ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_PAYLOAD_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_RNG_NODE_ABSENT\r\nARCHIVEQA_DECODE_START\r\nARCHIVEQA_DECODE_SIZE_OK\r\nARCHIVEQA_LIST_START\r\nARCHIVEQA_LIST_OK\r\nARCHIVEQA_RESTORE_START\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\n");
             assert(access(argv[5],F_OK)!=0);
             send_text(w,fail_archive?"ARCHIVEQA_OK\r\nARCHIVEQA_CAUSE_arbitrary\r\nARCHIVEQA_CAUSE_PRINTF_SIZE\r\nARCHIVEQA_OK\r\nARCHIVEQA_FAILED\r\n":"ARCHIVEQA_PRINTF_OK\r\nARCHIVEQA_OK\r\n");
         }
@@ -176,6 +176,8 @@ else
     grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$tmp/archive-result"
     grep -Fxq 'HOST: BOOTQA AMD64 AND RAM FILE VERIFIED' "$tmp/archive-result"
     grep -Fxq 'HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED' "$tmp/archive-result"
+    grep -Fxq 'HOST: ARCHIVEQA_RNG_NODE_ABSENT' "$tmp/archive.log"
+    if grep -Fxq 'HOST: ARCHIVEQA_RNG_NODE_PRESENT' "$tmp/archive.log"; then exit 1; fi
     if grep -Fq -f "$tmp/password" "$tmp/archive.log"; then exit 1; fi
     "$tmp/auth-server" "$tmp/probe" --archive-fail "$tmp/archive-fail.log" "$tmp/password" "$tmp/archive-fail-result"
     test ! -e "$tmp/archive-fail-result"

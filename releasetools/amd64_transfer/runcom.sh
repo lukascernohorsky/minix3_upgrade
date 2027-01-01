@@ -51,6 +51,7 @@ sh releasetools/bootstrap_nbmake.sh "$work/nb"
 X86_HEADERS_EXPORT_DIR="$sdk" sh releasetools/test_x86_native_install_headers.sh "$nb" --host-check
 grep -qx "#define MINIX_IPC_CONFIG_PAYLOAD_BYTES $2" "$sdk/ELF64/minix/ipc_abi_config.h"
 sh releasetools/test_x86_native_ahci_driver.sh "$nb" "$sdk"
+sh releasetools/test_x86_native_random_driver.sh "$nb" "$sdk"
 sh releasetools/test_x86_native_install_utils.sh "$nb" "$sdk"
 sh releasetools/test_install_utility_bytes.sh
 sh releasetools/test_ahci_bounds.sh
@@ -109,6 +110,8 @@ sh releasetools/test_amd64_gzip_heap_budget.sh
 sh releasetools/test_amd64_archive_gzip_diag.sh
 sh releasetools/test_minix_pax_restore.sh
 sh releasetools/test_amd64_archive_pax_diag.sh
+sh releasetools/test_amd64_random_stage.sh
+sh releasetools/test_random_aes_alignment.sh
 sh releasetools/test_amd64_archive_append_diag.sh
 sh releasetools/test_amd64_login_reexec_probe.sh --pipe
 sh releasetools/test_amd64_getty_gate.sh
@@ -189,7 +192,7 @@ case "${X86_ARCHIVE_GUEST_CHECK:-no}" in
     *) exit 2;;
 esac
 sh releasetools/test_amd64_userland_loader.sh "$sdk" "$X86_QUALIFICATION_USERLAND"
-X86_STORAGE_LINK=yes X86_VM_BOOT_EXPORT_DIR="$vm" sh releasetools/test_amd64_vm_production_support_link.sh "$nb" "$sdk" --minc-partial-host
+X86_STORAGE_LINK=yes X86_RANDOM_LINK=yes X86_VM_BOOT_EXPORT_DIR="$vm" sh releasetools/test_amd64_vm_production_support_link.sh "$nb" "$sdk" --minc-partial-host
 sh releasetools/check_amd64_embedded_mfs.sh "$vm/memory.elf" "$vm/imgrd.mfs"
 media_status=0
 if [ "${AMD64_DEV_MEDIA_CHECK:-no}" = yes ]; then

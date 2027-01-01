@@ -1067,6 +1067,53 @@ C
         ;;
     *) echo 'X86_STORAGE_LINK must be yes or no' >&2; exit 2;;
     esac
+    # Compile/link the real random driver separately, without enrolling a
+    # service, supplying entropy, adding device nodes or changing admission.
+    case "${X86_RANDOM_LINK:-no}" in
+    no) ;;
+    yes)
+        directory=minix/drivers/system/random
+        test "$(query "$directory" -V '${PROG}')" = random
+        test "$(query "$directory" -V '${LDADD}')" = '-nodefaultlibs -lchardriver -lsys -lsys -lminc'
+        test "$(query "$directory" -V '${FILES}')" = random.conf
+        test "$(query "$directory" -V '${FILESNAME}')" = random
+        test "$(query "$directory" -V '${FILESDIR}')" = /etc/system.conf.d
+        source_list "$directory" "$work/random.sources"
+        test "$(tr '\n' ' ' < "$work/random.sources")" = 'main.c random.c virtio_entropy.c rijndael_api.c rijndael_alg.c '
+        mkdir "$work/random-link"
+        set --
+        while IFS= read -r file; do
+            case "$file" in
+            rijndael_api.c|rijndael_alg.c) src="$directory/aes/$file";;
+            *) src="$directory/$file";;
+            esac
+            obj="$work/random-link/${file%.c}.o"
+            compile -D_FORTIFY_SOURCE=2 -I"$directory" -I"$directory/aes" -c "$src" -o "$obj"
+            check_object "$obj"; set -- "$@" "$obj"
+        done < "$work/random.sources"
+        "$target_ld" -m "$emu" -r "$@" -o "$work/random-link/random.rel"
+        "$target_ld" -m "$emu" -static --no-undefined -e _start -z noexecstack \
+            -z max-page-size=4096 -z common-page-size=4096 \
+            "$work/csu/crt0.o" "$work/csu/common.o" "$work/csu/crti.o" \
+            "$work/csu/crtbegin.o" "$work/random-link/random.rel" \
+            "$work/libchardriver.a" "$work/libsys.a" "$work/libsys.a" "$work/libminc-partial.a" \
+            "$work/csu/crtend.o" "$work/csu/crtn.o" -o "$work/random-link/random.elf"
+        "${READELF:-readelf}" -h "$work/random-link/random.elf" > "$work/random-link/header"
+        grep -Eq 'Class:[[:space:]]+ELF64' "$work/random-link/header"
+        grep -Eq 'Type:[[:space:]]+EXEC' "$work/random-link/header"
+        "$nmtool" -u -P "$work/random-link/random.elf" > "$work/random-link/undefined"
+        if awk '$2=="U"{bad=1} END{exit !bad}' "$work/random-link/undefined"; then exit 1; fi
+        "${READELF:-readelf}" -lW "$work/random-link/random.elf" > "$work/random-link/phdr"
+        if grep -Eq '^[[:space:]]*(INTERP|DYNAMIC)[[:space:]]' "$work/random-link/phdr"; then exit 1; fi
+        awk '$1=="LOAD" {n++; if($0~/W E|W.*E/) bad=1} END{exit n<2 || bad}' "$work/random-link/phdr"
+        "$nmtool" -P "$work/random-link/random.elf" > "$work/random-link/symbols"
+        for sym in random_init random_isseeded random_getbytes sys_getinfo sys_safecopyto chardriver_task; do
+            grep -Eq "^$sym [TW] " "$work/random-link/symbols" || { echo "Missing production random provider: $sym"; exit 1; }
+        done
+        echo 'PASS: actual host-linked static ELF64 random service, five production units and ordered libraries; not enrolled or executed'
+        ;;
+    *) echo 'X86_RANDOM_LINK must be yes or no' >&2; exit 2;;
+    esac
     directory=minix/drivers/storage/memory
     test "$(query "$directory" -V '${SRCS}')" = 'memory.c imgrd.mfs'
     test "$(query "$directory" -V '${OBJS}')" = 'memory.o imgrd.o'

@@ -51,14 +51,16 @@ struct auth_scan {
     char line[128];
     size_t used;
     int overflow,step,extended,archive;
-    unsigned archive_phase,archive_cause;
+    unsigned archive_phase,archive_cause,rng_absent;
 };
 enum auth_event { AUTH_NONE, AUTH_PASSWORD, AUTH_ID, AUTH_DONE,
     AUTH_ARCHIVE_START, AUTH_ARCHIVE_PHASE, AUTH_ARCHIVE_FAILED, AUTH_BASE_PHASE,
     AUTH_ARCHIVE_CAUSE };
 /* Only these fixed whole-line receipts may enter the retained auth log. */
 static const char *const archive_phases[]={"ARCHIVEQA_START","ARCHIVEQA_HOME_OK",
-    "ARCHIVEQA_PAYLOAD_OK","ARCHIVEQA_TAR_OK","ARCHIVEQA_GZIP_OK","ARCHIVEQA_PLAIN_OK",
+    "ARCHIVEQA_PAYLOAD_OK","ARCHIVEQA_TAR_OK","ARCHIVEQA_GZIP_OK",
+    "ARCHIVEQA_RNG_NODE_PRESENT","ARCHIVEQA_DECODE_START","ARCHIVEQA_DECODE_SIZE_OK",
+    "ARCHIVEQA_LIST_START","ARCHIVEQA_LIST_OK","ARCHIVEQA_RESTORE_START","ARCHIVEQA_PLAIN_OK",
     "ARCHIVEQA_PAX_Z_OK","ARCHIVEQA_COMPARE_OK","ARCHIVEQA_PRINTF_OK","ARCHIVEQA_OK"};
 /* No arbitrary guest text or status is logged, even on failure. */
 static const char *const archive_causes[]={"ARCHIVEQA_CAUSE_HOME","ARCHIVEQA_CAUSE_CWD",
@@ -127,7 +129,16 @@ static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
                 if (event==AUTH_NONE && !s->archive_cause &&
                     s->archive_phase<sizeof(archive_phases)/sizeof(*archive_phases)) {
                     const char *phase=archive_phases[s->archive_phase];
-                    if (s->used==strlen(phase) && !memcmp(s->line,phase,s->used)) {
+                    int matched=s->used==strlen(phase) && !memcmp(s->line,phase,s->used);
+                    /* Exact alternate observation, not an authorization or
+                     * an entropy result; still require every later phase. */
+                    if (!strcmp(phase,"ARCHIVEQA_RNG_NODE_PRESENT") &&
+                        s->used==strlen("ARCHIVEQA_RNG_NODE_ABSENT") &&
+                        !memcmp(s->line,"ARCHIVEQA_RNG_NODE_ABSENT",s->used)) {
+                        matched=1;
+                        s->rng_absent=1;
+                    }
+                    if (matched) {
                         if (++s->archive_phase==sizeof(archive_phases)/sizeof(*archive_phases)) good=1;
                         else event=AUTH_ARCHIVE_PHASE;
                     }
@@ -234,13 +245,13 @@ static int selftest(void)
     if (arch.step!=7) return 1;
     if (auth_prompt(&arch,'$')!=AUTH_NONE || auth_prompt(&arch,' ')!=AUTH_ARCHIVE_START) return 1;
     unsigned done=0, phases=0;
-    const char *receipts="echo ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_PAYLOAD_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\nARCHIVEQA_PRINTF_OK\r\nARCHIVEQA_OK\r\n";
+    const char *receipts="echo ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_PAYLOAD_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_RNG_NODE_ABSENT\r\nARCHIVEQA_DECODE_START\r\nARCHIVEQA_DECODE_SIZE_OK\r\nARCHIVEQA_LIST_START\r\nARCHIVEQA_LIST_OK\r\nARCHIVEQA_RESTORE_START\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\nARCHIVEQA_PRINTF_OK\r\nARCHIVEQA_OK\r\n";
     for(const unsigned char *p=(const unsigned char *)receipts;*p;++p) {
         enum auth_event event=auth_prompt(&arch,*p);
         if(event==AUTH_DONE) ++done;
         if(event==AUTH_ARCHIVE_PHASE) ++phases;
     }
-    if(done!=1 || phases!=9 || arch.step!=6) return 1;
+    if(done!=1 || phases!=15 || arch.step!=6 || !arch.rng_absent) return 1;
     struct auth_scan failed={.extended=1,.archive=1,.step=8};
     unsigned errors=0;
     for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_FAILED\r\n";*p;++p)
@@ -341,7 +352,10 @@ int main(int argc,char **argv)
                 if(fputs("HOST: BOOTQA RAM CHECKS COMPLETE; STARTING ARCHIVE FIXTURE\n",log)<0 || fflush(log) ||
                     write_all(send_fd,command,sizeof(command)-1)<0) goto done;
             } else if(event==AUTH_ARCHIVE_PHASE) {
-                if(fprintf(log,"HOST: %s\n",archive_phases[auth_state.archive_phase-1])<0 || fflush(log)) goto done;
+                const char *phase=archive_phases[auth_state.archive_phase-1];
+                if(auth_state.rng_absent && !strcmp(phase,"ARCHIVEQA_RNG_NODE_PRESENT"))
+                    phase="ARCHIVEQA_RNG_NODE_ABSENT";
+                if(fprintf(log,"HOST: %s\n",phase)<0 || fflush(log)) goto done;
             } else if(event==AUTH_ARCHIVE_CAUSE) {
                 if(fprintf(log,"HOST: %s\n",archive_causes[auth_state.archive_cause-1])<0 || fflush(log)) goto done;
             } else if(event==AUTH_ARCHIVE_FAILED) {

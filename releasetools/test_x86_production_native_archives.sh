@@ -29,10 +29,12 @@ export X86_CSU_EXPORT_DIR="$work/csu" X86_HEADERS_EXPORT_DIR="$work/headers"
 run releasetools/test_x86_native_csu_build.sh "$nbmake"
 run releasetools/test_x86_native_install_headers.sh "$nbmake"
 run releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/headers"
+run releasetools/test_x86_native_random_driver.sh "$nbmake" "$work/headers"
 run releasetools/test_x86_native_acpica.sh "$nbmake" "$work/headers"
 ( export X86_IPC_PAYLOAD=120 X86_HEADERS_EXPORT_DIR="$work/ahci-headers120"
   if ! sh releasetools/test_x86_native_install_headers.sh "$nbmake" > "$work/ahci-headers120.log" 2>&1; then cat "$work/ahci-headers120.log"; exit 1; fi
   run releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/ahci-headers120"
+  run releasetools/test_x86_native_random_driver.sh "$nbmake" "$work/ahci-headers120"
   run releasetools/test_x86_native_acpica.sh "$nbmake" "$work/ahci-headers120" )
 run releasetools/test_x86_native_ipc_wire.sh "$work/headers"
 run releasetools/test_x86_ipc_selector.sh "$nbmake" "$work/headers"

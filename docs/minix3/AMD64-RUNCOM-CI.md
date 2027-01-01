@@ -1120,3 +1120,25 @@ publication and the direct hard-link route. Failure retains any existing
 target when a private temporary file is used; direct hard-link writes
 cannot be rolled back atomically. Hosted sanitizer tests remain required.
 This is not yet a qualified native installation.
+
+### Random service preparation
+
+CI 92 passed the new hosted pax restore tests but both native guests
+returned after the gzip milestone without a specific failure receipt.
+The next run distinguishes decoded size, archive listing and entry into
+extraction, and retains only an exact observation of the random device
+node's presence or absence. This observation is not proof of entropy.
+
+The real random service is built in a separate link-only native gate
+from the five production Makefile units and existing real libsys,
+libchardriver and libminc providers. The reduced root and twelve boot
+service manifest remain unchanged. The actual old Rijndael source
+failed strict 64-bit compilation on pointer narrowing; the corrected
+alignment tests use uintptr_t and the real AES-128/192/256 public
+known-answer tests cover every byte alignment. The canonical MAKEDEV
+inventory is tested in print-only mode and the actual read callback
+must refuse an unseeded driver without copying bytes. No device is
+created, no service is enrolled, no authorization or entropy policy
+is relaxed, and no weak fallback is used. Actual native service
+activation and reliable secure entropy still require the proper
+RS/PM/VM lifecycle.

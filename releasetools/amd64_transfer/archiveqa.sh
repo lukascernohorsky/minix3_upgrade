@@ -163,10 +163,22 @@ reason=GZIP_DECODE
 gzip_step DECODE -dc fixture.tgz > decoded.tar
 echo ARCHIVEQA_GZIP_OK
 # Confirm the decoded archive is complete and independently readable.
+# Observe the node, without reading or substituting entropy.
+if test -c /dev/urandom; then echo ARCHIVEQA_RNG_NODE_PRESENT
+else echo ARCHIVEQA_RNG_NODE_ABSENT; fi
 reason=DECODE_SIZE
-[ "$(wc -c < decoded.tar)" -eq "$(wc -c < fixture.tar)" ]
+echo ARCHIVEQA_DECODE_START
+decoded_size=$(wc -c < decoded.tar)
+source_size=$(wc -c < fixture.tar)
+[ "$decoded_size" -eq "$source_size" ]
+echo ARCHIVEQA_DECODE_SIZE_OK
 reason=DECODE_LIST
-[ "$(LC_ALL=C /archiveqa/pax -f decoded.tar 2> pax-list.log)" = payload ]
+echo ARCHIVEQA_LIST_START
+LC_ALL=C /archiveqa/pax -f decoded.tar > members 2> pax-list.log
+IFS= read -r member < members
+[ "$member" = payload ]
+[ "$(wc -l < members)" -eq 1 ]
+echo ARCHIVEQA_LIST_OK
 # Retain fixed failure categories, never raw archive diagnostics. Entropy
 # absence on signal exit is a separate observation, not an RNG substitute.
 pax_restore() {
@@ -202,6 +214,7 @@ reason=EXTRACT_DIRS
 mkdir plain out
 reason=PLAIN_CWD
 cd plain
+echo ARCHIVEQA_RESTORE_START
 pax_restore PLAIN -Or -f ../decoded.tar
 cd ..
 echo ARCHIVEQA_PLAIN_OK

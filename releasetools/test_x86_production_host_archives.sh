@@ -60,12 +60,16 @@ fi
 if ! sh releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
+if ! sh releasetools/test_x86_native_random_driver.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
+    cat "$log"; exit 1
+fi
 if ! sh releasetools/test_x86_native_acpica.sh "$nbmake" "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
 fi
 ( export X86_IPC_PAYLOAD=120 X86_HEADERS_EXPORT_DIR="$work/ahci-headers120"
   if ! sh releasetools/test_x86_native_install_headers.sh "$nbmake" --host-check > "$work/ahci-headers120.log" 2>&1; then cat "$work/ahci-headers120.log"; exit 1; fi
   if ! sh releasetools/test_x86_native_ahci_driver.sh "$nbmake" "$work/ahci-headers120" >> "$log" 2>&1; then cat "$log"; exit 1; fi
+  if ! sh releasetools/test_x86_native_random_driver.sh "$nbmake" "$work/ahci-headers120" >> "$log" 2>&1; then cat "$log"; exit 1; fi
   if ! sh releasetools/test_x86_native_acpica.sh "$nbmake" "$work/ahci-headers120" >> "$log" 2>&1; then cat "$log"; exit 1; fi )
 if ! sh releasetools/test_x86_native_ipc_wire.sh "$work/headers" >> "$log" 2>&1; then
     cat "$log"; exit 1
