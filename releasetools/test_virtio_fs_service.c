@@ -8,7 +8,8 @@ static unsigned reset_count,alloc_count,ready,pending,timeout,bad_unique,bad_dir
 static unsigned lookup_count[5],open_count[5],forgets,releases,destroyed,calls;
 static const char block_line[]="minix-virtio-fs-ordinary-block-0123456789\n";
 #define BLOCK_BYTES ((sizeof(block_line)-1)*300U)
-static size_t block_read_limit,last_read_request;
+static size_t block_read_limit,last_read_request,last_read_capacity;
+static int bad_read_completion;
 static void *completion;
 static size_t response_len;
 static uint64_t handled_unique;
@@ -71,7 +72,9 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 	}
 	assert(v[1].vp_addr&1);
 	uint8_t *out=(uint8_t *)(uintptr_t)(v[1].vp_addr&~(phys_bytes)1);
-	assert(v[1].vp_size==BUFFER_SIZE);
+	size_t capacity=v[1].vp_size;
+	assert(capacity>=OUT_HEADER && capacity<=BUFFER_SIZE);
+	if(op!=F_READ && op!=F_READDIR)assert(capacity==BUFFER_SIZE);
 	uint8_t *body=out+OUT_HEADER;
 	switch(op) {
 	case F_INIT:
@@ -96,14 +99,20 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 		assert((id==2||id==4) && open_count[id] && len==40 && get64(in)==100+id);
 		uint64_t pos=get64(in+8);
 		size_t max=get32(in+16),file_size=id==4?BLOCK_BYTES:5;
-		size_t k=pos>=file_size?0:MIN(max,(size_t)(file_size-pos));
+		/* Model virtiofsd 1.10.0's ordinary readv path: it can
+		 * consume the whole final writable slice, not just max. */
+		size_t limit=id==4?capacity-OUT_HEADER:MIN(max,capacity-OUT_HEADER);
+		size_t k=pos>=file_size?0:MIN(limit,(size_t)(file_size-pos));
 		assert(max>0 && max<=BUFFER_SIZE-OUT_HEADER);
-		last_read_request=max;
+		last_read_request=max;last_read_capacity=capacity;
 		if(id==4 && block_read_limit)k=MIN(k,block_read_limit);
 		response(out,k,0);
 		if(id==4) {
 			for(size_t i=0;i<k;i++)body[i]=block_line[(pos+i)%(sizeof(block_line)-1)];
 		} else if(k)memcpy(body,"hello"+pos,k);
+		/* Only report an invalid length; never write outside the
+		 * advertised buffer, even in this rejected-completion test. */
+		if(bad_read_completion)response_len=capacity+1;
 		break;
 	}
 	case F_READDIR: {
@@ -114,7 +123,8 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 		if(pos<=2)k+=dirent_wire(body+k,2,3,"file");
 		if(pos<=3)k+=dirent_wire(body+k,3,4,"link");
 		if(bad_dir && k)put32(body+16,UINT32_MAX);
-		assert(k<=get32(in+16));response(out,k,0);break;
+		assert(k<=get32(in+16) && k<=capacity-OUT_HEADER);
+		response(out,k,0);break;
 	}
 	case F_RELEASE:case F_RELEASEDIR:
 		assert(id && open_count[id] && len==24 && get64(in)==100+id && !get32(in+8));
@@ -125,6 +135,7 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 		destroyed++;response(out,0,0);break;
 	default:assert(!"unexpected mutation or protocol operation");
 	}
+	assert((op==F_READ && bad_read_completion) || response_len<=capacity);
 	return OK;
 }
 int virtio_from_queue(struct virtio_device *d,int q,void **cookie,size_t *used) {
@@ -214,6 +225,10 @@ int main(void) {
 	assert(fs_stat(f.fn_ino_nr,&st)==OK && st.st_size==BLOCK_BYTES && st.st_ino==f.fn_ino_nr);
 	static char blockbuf[BUFFER_SIZE];
 	struct fsdriver_data bd={.ptr=blockbuf,.size=sizeof(blockbuf)};
+	/* Reproduce the CI request against the backend's ordinary readv path. */
+	assert(fs_read(f.fn_ino_nr,&bd,4096,0,FSC_READ)==4096);
+	assert(last_read_request==4096 && last_read_capacity==OUT_HEADER+4096);
+	for(size_t i=0;i<4096;i++)assert(blockbuf[i]==block_line[i%(sizeof(block_line)-1)]);
 	/* An ordinary short read must not be mistaken for an error or EOF. */
 	block_read_limit=1024;
 	assert(fs_read(f.fn_ino_nr,&bd,4096,0,FSC_READ)==1024);
@@ -231,11 +246,29 @@ int main(void) {
 	}
 	assert(fs_read(f.fn_ino_nr,&bd,4096,BLOCK_BYTES,FSC_READ)==0);
 	assert(fs_read(f.fn_ino_nr,&bd,sizeof(blockbuf),0,FSC_READ)==BLOCK_BYTES);
-	assert(last_read_request==BUFFER_SIZE-OUT_HEADER);
+	assert(last_read_request==BUFFER_SIZE-OUT_HEADER && last_read_capacity==BUFFER_SIZE);
 	for(size_t i=0;i<BLOCK_BYTES;i++)assert(blockbuf[i]==block_line[i%(sizeof(block_line)-1)]);
 	assert(fs_putnode(f.fn_ino_nr,1)==OK && !lookup_count[4] && !find(f.fn_ino_nr));
 	fs_unmount();assert(!alloc_count && !pending && !device);
 
-	puts("PASS: actual VirtIO-FS FUSE mount, lookup, multi-block/short/EOF read, stat, directory, high-priority forget, release, destroy, reset and timeout");
+	/* Reject invalid capacities before queue submission, and an
+	 * over-capacity completion before inspecting/copying its payload. */
+	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==OK);
+	before=calls;
+	size_t untouched=99;
+	assert(submit(REQUEST,0,OUT_HEADER-1,&untouched)==EINVAL);
+	assert(submit(REQUEST,0,BUFFER_SIZE+1,&untouched)==EINVAL);
+	assert(submit(REQUEST,0,OUT_HEADER,NULL)==EINVAL);
+	assert(calls==before && untouched==99 && device);
+	assert(fs_lookup(r.fn_ino_nr,"blocks",&f,&mp)==OK);
+	bad_read_completion=1;
+	memset(blockbuf,0xa5,sizeof(blockbuf));
+	assert(fs_read(f.fn_ino_nr,&bd,4096,0,FSC_READ)==EIO && !device && !alloc_count);
+	for(size_t i=0;i<sizeof(blockbuf);i++)assert((uint8_t)blockbuf[i]==0xa5);
+	bad_read_completion=0;fs_unmount();
+	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==OK);
+	fs_unmount();assert(!alloc_count && !pending && !device);
+
+	puts("PASS: actual VirtIO-FS bounded FUSE replies, multi-block/short/EOF read, stat, directory, release, destroy, reset and timeout");
 	return 0;
 }

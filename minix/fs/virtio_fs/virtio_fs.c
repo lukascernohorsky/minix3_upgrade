@@ -111,15 +111,17 @@ static int prepare(unsigned op,uint64_t id,size_t body)
 	/* Fixed root-only local view, not caller-provided credentials. */
 	return OK;
 }
-static int submit(unsigned queue,size_t body,int reply,size_t *received)
+static int submit(unsigned queue,size_t body,size_t reply_capacity,size_t *received)
 {
 	struct vumap_phys v[2];
 	void *cookie;
 	size_t used=0;
-	int result;
+	int result,reply=reply_capacity!=0;
 	if (!device) return EIO;
+	if (reply && (reply_capacity<OUT_HEADER || reply_capacity>BUFFER_SIZE || !received))
+		return EINVAL;
 	v[0]=(struct vumap_phys){tx_phys,IN_HEADER+body};
-	v[1]=(struct vumap_phys){rx_phys|1,BUFFER_SIZE};
+	v[1]=(struct vumap_phys){rx_phys|1,reply_capacity};
 	if (reply) memset(rx,0,BUFFER_SIZE);
 	result=virtio_to_queue(device,queue,v,reply?2:1,&unique);
 	if (result!=OK) return result;
@@ -135,8 +137,8 @@ complete:
 	if (cookie!=&unique) return fault_at("completion cookie");
 	if (!reply)
 		return used==0?OK:fault_at("no-reply completion");
-	if (used<OUT_HEADER || used>BUFFER_SIZE) {
-		printf("virtio_fs: completion bytes=%zu\n",used);
+	if (used<OUT_HEADER || used>reply_capacity) {
+		printf("virtio_fs: completion bytes=%zu capacity=%zu\n",used,reply_capacity);
 		return fault_at("completion length");
 	}
 	if (get32(rx)!=used || get64(rx+8)!=unique) {
@@ -159,7 +161,7 @@ complete:
 }
 static int request(size_t body,size_t *received)
 {
-	return submit(REQUEST,body,1,received);
+	return submit(REQUEST,body,BUFFER_SIZE,received);
 }
 static int forget(uint64_t id,uint64_t count)
 {
@@ -375,7 +377,10 @@ static int read_rpc(struct node *node,uint64_t pos,size_t bytes,int directory,si
 	if ((r=prepare(directory?F_READDIR:F_READ,node->id,40))!=OK)return r;
 	put64(tx+IN_HEADER,node->fh);put64(tx+IN_HEADER+8,pos);
 	put32(tx+IN_HEADER+16,bytes);
-	if ((r=request(40,n))!=OK)return r;
+	/* Bound the device-writable payload to the FUSE read size.
+	 * virtiofsd 1.10.0 may consume the entire final writable slice
+	 * in its readv path; never offer more than the requested data. */
+	if ((r=submit(REQUEST,40,OUT_HEADER+bytes,n))!=OK)return r;
 	if (*n>bytes) {
 		printf("virtio_fs: read reply bytes=%zu request=%zu\n",*n,bytes);
 		return fault_at("read reply length");
