@@ -1116,3 +1116,16 @@ random dosud nejsou kvalifikovány. Hostované testy ověřují chyby zdroje,
 odmítnutí neúplných/opakujících se dávek, výstup skutečného AES, reset,
 nulový kredit běžných vstupů a bezpečnou obměnu stavu. Nejde o důkaz
 fyzické entropie ani nativního spuštění služby.
+
+### Vlastnictví klonu a neúspěšný restart RS
+
+Při opakovaném startu se nesmí indexovat tabulka procesů dříve, než
+`create_service` skutečně získá a zaregistruje nový endpoint. Klon má
+kanonický endpoint NONE, není publikován a nedědí nevyřízené odpovědi,
+příznaky ukončování ani přechodné vlastnictví obrazu programu. Selhání
+načtení privilegií vrátí chybu bez publikování klonu nebo změny zdrojového
+záznamu. Počet restartů se mění pouze po úspěšném startu, původní instance
+zůstává ve vlastnictví samostatné ukončovací cesty. Hostovaný test vykonává
+skutečné funkce klonování a obnovení při chybě alokace, načtení privilegií
+a opakovaných pokusech o start. Nejde o povolení privilegovaného nativního
+forku; žádné autorizační kontroly kernelu nejsou oslabené.

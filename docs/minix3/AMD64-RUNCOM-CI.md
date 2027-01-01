@@ -1168,3 +1168,17 @@ actual dynamic random admission have not yet been qualified. Host
 fixtures test failed and partial batches, repeat refusal, real AES pool
 output, state reset, zero-credit ingestion, and safe state rotation;
 these are not evidence of physical randomness or native service start.
+
+### RS clone and failed-restart ownership
+
+The existing reincarnation path must not use a process-table index before
+`create_service` has obtained and registered a new endpoint. Clones now
+use the canonical NONE endpoint, remain unpublished and do not inherit
+pending caller replies, termination flags, or transient executable
+ownership. An unsuccessful privilege snapshot returns its error without
+publishing a clone or changing the source privilege record. Restart
+accounting is updated only after successful creation and startup; the
+original instance remains owned by its independent cleanup path. The
+hosted regression tests the actual clone and reincarnation functions,
+including allocation and privilege-query failure and repeated startup.
+This does not admit a privileged native fork or weaken any kernel gate.

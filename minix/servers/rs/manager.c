@@ -1063,12 +1063,15 @@ void reincarnate_service(struct rproc *old_rp)
       return;
   }
 
+  /* The clone is not registered: it has no child endpoint yet.
+   * create_service() installs its registry entry only after a real fork.
+   * The original slot remains owned by the independent cleanup path. */
   rp->r_flags = RS_IN_USE;
-  rproc_ptr[_ENDPOINT_P(rp->r_pub->endpoint)] = NULL;
 
   restarts = rp->r_restarts;
-  start_service(rp, SEF_INIT_FRESH);
-  rp->r_restarts = restarts + 1;
+  r = start_service(rp, SEF_INIT_FRESH);
+  if (r == OK)
+      rp->r_restarts = restarts + 1;
 }
 
 /*===========================================================================*
@@ -1890,6 +1893,7 @@ struct rproc **clone_rpp;
   int r;
   struct rproc *clone_rp;
   struct rprocpub *rpub, *clone_rpub;
+  struct priv source_priv;
 
   /* Allocate a system service slot for the clone. */
   r = alloc_slot(&clone_rp);
@@ -1901,10 +1905,14 @@ struct rproc **clone_rpp;
   rpub = rp->r_pub;
   clone_rpub = clone_rp->r_pub;
 
-  /* Synch the privilege structure of the source with the kernel. */
-  if ((r = sys_getpriv(&(rp->r_priv), rpub->endpoint)) != OK) {
-      panic("unable to synch privilege structure: %d", r);
+  /* Fetch the current privilege structure before changing either slot.
+   * A lost source endpoint is a failed clone, not a fatal RS error.
+   * alloc_slot has not published or marked the new slot in use. */
+  if ((r = sys_getpriv(&source_priv, rpub->endpoint)) != OK) {
+      printf("RS: unable to synch privilege structure: %d\n", r);
+      return r;
   }
+  rp->r_priv = source_priv;
 
   /* Shallow copy. */
   *clone_rp = *rp;
@@ -1912,13 +1920,22 @@ struct rproc **clone_rpp;
 
   /* Deep copy. */
   clone_rp->r_init_err = ERESTART; /* default init error */
-  clone_rp->r_flags &= ~RS_ACTIVE; /* the clone is not active yet */
+  /* No execution, cleanup, or pending caller state belongs to this
+   * new instance. In particular, a failed fork must not reply for the
+   * source instance or touch the process registry. */
+  clone_rp->r_flags = RS_IN_USE;
+  clone_rp->r_caller = NONE;
+  clone_rp->r_caller_request = 0;
   clone_rp->r_pid = -1;            /* no pid yet */
-  clone_rpub->endpoint = -1;       /* no endpoint yet */
+  clone_rpub->endpoint = NONE;     /* no endpoint yet */
+  clone_rpub->in_use = FALSE;      /* not published yet */
   clone_rp->r_pub = clone_rpub;    /* restore pointer to public entry */
   build_cmd_dep(clone_rp);         /* rebuild cmd dependencies */
   if(clone_rpub->sys_flags & SF_USE_COPY) {
-      share_exec(clone_rp, rp);        /* share exec image */
+      share_exec(clone_rp, rp);        /* share explicitly retained image */
+  } else {
+      clone_rp->r_exec = NULL;
+      clone_rp->r_exec_len = 0;
   }
   clone_rp->r_old_rp = NULL;	   /* no old version yet */
   clone_rp->r_new_rp = NULL;	   /* no new version yet */
