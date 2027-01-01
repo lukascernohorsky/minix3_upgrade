@@ -3,10 +3,10 @@
 import unittest
 from unittest.mock import patch, mock_open
 from pathlib import Path
-from qa_virtio_gpu import guest_plan, verify_ppm, qualification, capture_scanout, RECEIPT
+from qa_virtio_gpu import guest_plan, verify_ppm, qualification, capture_scanout, capture_limit, RECEIPT
 
 
-def image(color, width=640, height=480):
+def image(color, width=1024, height=768):
     return f"P6\n{width} {height}\n255\n".encode() + color * 1024 + b"\x00" * ((width * height - 1024) * 3)
 
 
@@ -34,12 +34,36 @@ class GPUFixture(unittest.TestCase):
     def test_scanout(self):
         red = image(b"\xff\x00\x00")
         green = image(b"\x00\xff\x00")
-        self.assertEqual(verify_ppm(red, 1), [640, 480])
-        self.assertEqual(verify_ppm(green, 2), [640, 480])
+        self.assertEqual(verify_ppm(red, 1), [1024, 768])
+        self.assertEqual(verify_ppm(green, 2), [1024, 768])
         for bad in (green, red[:-1], red + b"\x00", red[:-1] + b"\x01",
-                    red.replace(b"640 480", b"9999 480"), red.replace(b"P6", b"P3")):
+                    red.replace(b"1024 768", b"9999 768"), red.replace(b"P6", b"P3")):
             with self.assertRaises(ValueError):
                 verify_ppm(bad, 1)
+
+    def test_fullhd(self):
+        profile = "1920x1080"
+        self.assertEqual(capture_limit(profile), 6220800 + 128)
+        red = image(b"\xff\x00\x00", 1920, 1080)
+        green = image(b"\x00\xff\x00", 1920, 1080)
+        self.assertEqual(len(red), len(b"P6\n1920 1080\n255\n") + 6220800)
+        self.assertEqual(verify_ppm(red, 1, profile), [1920, 1080])
+        self.assertEqual(verify_ppm(green, 2, profile), [1920, 1080])
+        for bad in (green, red[:-1], red + b"\x00", red[:-1] + b"\x01",
+                    image(b"\xff\x00\x00"), red.replace(b"1920 1080", b"1080 1920"),
+                    red.replace(b"1920 1080", b"1919 1080"), red + b"\x00" * 128):
+            with self.assertRaises(ValueError):
+                verify_ppm(bad, 1, profile)
+        with self.assertRaises(ValueError):
+            verify_ppm(red, 1)
+        with self.assertRaises(ValueError):
+            capture_limit("2048x2048")
+        with patch("qa_virtio_gpu._qmp_fixture"), \
+             patch.object(Path, "exists", return_value=False), \
+             patch.object(Path, "is_symlink", return_value=False), \
+             patch.object(Path, "open", mock_open(read_data=red)) as mocked:
+            self.assertEqual(capture_scanout("/private/qmp", "/private/out", 1, profile), [1920, 1080])
+            mocked.return_value.read.assert_called_once_with(6220800 + 129)
 
     def test_capture_request(self):
         raw = image(b"\xff\x00\x00")
@@ -47,7 +71,7 @@ class GPUFixture(unittest.TestCase):
              patch.object(Path, "exists", return_value=False), \
              patch.object(Path, "is_symlink", return_value=False), \
              patch.object(Path, "open", mock_open(read_data=raw)):
-            self.assertEqual(capture_scanout("/private/qmp", "/private/out", 1), [640, 480])
+            self.assertEqual(capture_scanout("/private/qmp", "/private/out", 1), [1024, 768])
             request.assert_called_once_with("/private/qmp", "screendump", "fixture-gpu",
                 {"filename": "/private/out/virtio-gpu-1.ppm", "format": "ppm"}, 10)
         with patch.object(Path, "exists", return_value=True):
@@ -57,10 +81,10 @@ class GPUFixture(unittest.TestCase):
     def test_receipt(self):
         plan, _ = guest_plan(self.nonce)
         completed = [c for c, _, _ in plan]
-        line = "virtio_gpu: scanout 0 640x480 BGRX ready\n"
+        line = "virtio_gpu: scanout 0 1024x768 BGRX ready\n"
         status = {"completed_checks": completed,
-                  "virtio_gpu_captures": [{"attempt": 1, "size": [640, 480]},
-                                           {"attempt": 2, "size": [640, 480]}]}
+                  "virtio_gpu_captures": [{"attempt": 1, "size": [1024, 768]},
+                                           {"attempt": 2, "size": [1024, 768]}]}
         self.assertEqual(qualification(status, line * 2, self.nonce), RECEIPT)
         for incomplete in ({**status, "completed_checks": completed[:-1]},
                            {**status, "virtio_gpu_captures": status["virtio_gpu_captures"][:1]}):
@@ -69,7 +93,14 @@ class GPUFixture(unittest.TestCase):
         with self.assertRaises(ValueError):
             qualification(status, line, self.nonce)
         with self.assertRaises(ValueError):
-            qualification(status, line.replace("640", "800") * 2, self.nonce)
+            qualification(status, line.replace("1024", "800") * 2, self.nonce)
+        hd = {**status, "virtio_gpu_captures": [{"attempt": v, "size": [1920, 1080]} for v in (1, 2)]}
+        hd_line = line.replace("1024x768", "1920x1080")
+        self.assertEqual(qualification(hd, hd_line * 2, self.nonce, "1920x1080"), RECEIPT)
+        with self.assertRaises(ValueError):
+            qualification(status, line * 2, self.nonce, "1920x1080")
+        with self.assertRaises(ValueError):
+            qualification(hd, hd_line * 2, self.nonce)
 
 
 if __name__ == "__main__":

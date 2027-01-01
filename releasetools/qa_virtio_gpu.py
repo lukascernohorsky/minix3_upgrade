@@ -6,7 +6,19 @@ from qa_virtio_input import _qmp_fixture
 RECEIPT = "two private VirtIO GPU pixel transfers, exact guest and scanout readback, clean restart"
 COLORS = {1: b"\xff\x00\x00", 2: b"\x00\xff\x00"}
 PIXELS = 1024
-MAX_BYTES = 6 * 1024 * 1024 + 128
+PROFILES = {"1024x768": (1024, 768), "1920x1080": (1920, 1080)}
+HEADER_LIMIT = 128
+
+
+def geometry(profile):
+    if profile not in PROFILES:
+        raise ValueError("unsupported GPU fixture resolution")
+    return PROFILES[profile]
+
+
+def capture_limit(profile):
+    width, height = geometry(profile)
+    return width * height * 3 + HEADER_LIMIT
 
 
 def guest_plan(nonce):
@@ -41,16 +53,17 @@ def guest_plan(nonce):
     return checks, captures
 
 
-def verify_ppm(data, attempt):
+def verify_ppm(data, attempt, profile="1024x768"):
     """QEMU emits P6, dimensions, maxval and packed RGB on aligned rows."""
-    if attempt not in COLORS or len(data) > MAX_BYTES:
+    if attempt not in COLORS or len(data) > capture_limit(profile):
         raise ValueError("invalid GPU capture")
     match = re.match(rb"P6\n([1-9][0-9]{0,3}) ([1-9][0-9]{0,3})\n255\n", data)
     if not match:
         raise ValueError("unexpected QEMU PPM header")
     width, height = map(int, match.groups())
     total = width * height
-    if width % 4 or width > 2048 or height > 2048 or not PIXELS < total <= 2 * 1024 * 1024:
+    if ((width, height) != geometry(profile) or width % 4 or
+            width > 2048 or height > 2048 or not PIXELS < total <= 2 * 1024 * 1024):
         raise ValueError("unexpected GPU scanout geometry")
     pixels = data[match.end():]
     if len(pixels) != total * 3 or pixels[:PIXELS * 3] != COLORS[attempt] * PIXELS:
@@ -60,28 +73,30 @@ def verify_ppm(data, attempt):
     return [width, height]
 
 
-def capture_scanout(qmp, logdir, attempt):
+def capture_scanout(qmp, logdir, attempt, profile="1024x768"):
     if attempt not in COLORS:
         raise ValueError("unexpected GPU fixture attempt")
+    limit = capture_limit(profile)
     path = Path(logdir).resolve() / f"virtio-gpu-{attempt}.ppm"
     if path.exists() or path.is_symlink():
         raise ValueError("GPU capture destination already exists")
     _qmp_fixture(qmp, "screendump", "fixture-gpu",
                  {"filename": str(path), "format": "ppm"}, 10)
     with path.open("rb") as source:
-        return verify_ppm(source.read(MAX_BYTES + 1), attempt)
+        return verify_ppm(source.read(limit + 1), attempt, profile)
 
 
-def qualification(status, serial, nonce):
+def qualification(status, serial, nonce, profile="1024x768"):
+    expected = list(geometry(profile))
     plan, _ = guest_plan(nonce)
     completed = status.get("completed_checks", [])
     if not all(completed.count(command) == 1 for command, _, _ in plan):
         raise ValueError("VirtIO GPU incomplete guest pixel checks")
     ready = re.findall(r"(?m)^virtio_gpu: scanout 0 ([1-9][0-9]*)x([1-9][0-9]*) BGRX ready\r?$", serial)
-    if len(ready) != 2:
+    if [list(map(int, size)) for size in ready] != [expected, expected]:
         raise ValueError("VirtIO GPU did not start its scanout twice")
     captures = status.get("virtio_gpu_captures", [])
     if ([v.get("attempt") for v in captures] != [1, 2] or
-            [v.get("size") for v in captures] != [list(map(int, size)) for size in ready]):
+            [v.get("size") for v in captures] != [expected, expected]):
         raise ValueError("VirtIO GPU missing actual scanout captures")
     return RECEIPT

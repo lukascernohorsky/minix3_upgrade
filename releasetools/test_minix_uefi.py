@@ -24,7 +24,9 @@ from qa_virtio_console import guest_plan as console_plan, read_reply as console_
 from qa_virtio_input import (guest_plan as keyboard_plan, read_node as keyboard_node,
                             verify_events as keyboard_events, qmp_key, RECEIPT as KEYBOARD_RECEIPT)
 from qa_virtio_fs import guest_plan as fs_plan, qemu_options as fs_qemu_options, qualification as fs_qualification
-from qa_virtio_gpu import guest_plan as gpu_plan, capture_scanout as gpu_capture, qualification as gpu_qualification
+from qa_virtio_gpu import (guest_plan as gpu_plan, capture_scanout as gpu_capture,
+                           qualification as gpu_qualification, geometry as gpu_geometry,
+                           PROFILES as GPU_PROFILES)
 from qa_virtio_snd import guest_plan as snd_plan, qemu_options as snd_qemu_options, qualification as snd_qualification
 from qa_virtio_mouse import (guest_plan as mouse_plan, read_node as mouse_node,
                             verify_events as mouse_events, qmp_mouse, RECEIPT as MOUSE_RECEIPT,
@@ -124,6 +126,8 @@ parser.add_argument("--virtio-snd", action="store_true",
                     help="qualify silent modern VirtIO PCM in a private guest")
 parser.add_argument("--virtio-gpu", action="store_true",
                     help="qualify private modern VirtIO 2D scanout and exact pixels")
+parser.add_argument("--virtio-gpu-resolution", choices=tuple(GPU_PROFILES),
+                    help="exact private GPU scanout resolution (default 1024x768)")
 parser.add_argument("--virtio-modern", action="store_true",
                     help="require modern-only VirtIO PCI for selected disk and/or NIC")
 parser.add_argument("--poweroff", action="store_true",
@@ -176,6 +180,10 @@ if args.virtio_snd and (not args.virtio or not args.virtio_modern or args.cdrom 
         args.usb_install or args.keep_cd or args.poweroff or args.reject or args.check_home or
         args.gpt or args.disk_slot or args.httpd_check):
     parser.error("--virtio-snd requires a standalone modern VirtIO HDD snapshot and private silent PCM only")
+if args.virtio_gpu_resolution and not args.virtio_gpu:
+    parser.error("--virtio-gpu-resolution requires --virtio-gpu")
+gpu_profile = args.virtio_gpu_resolution or "1024x768"
+gpu_width, gpu_height = gpu_geometry(gpu_profile)
 if args.virtio_gpu and (not args.virtio or not args.virtio_modern or args.cdrom or
         args.install_to or args.reinstall or args.full_reinstall or args.upgrade_from or
         args.ahci_recovery or args.runtime_check or args.usb_root or args.nvme_root or
@@ -987,7 +995,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
           if p9_export else []),
         *fs_options,
         *snd_options,
-        *(["-device", "virtio-gpu-pci,id=fixturegpu,max_outputs=1,xres=1024,yres=768,disable-legacy=on,disable-modern=off"]
+        *(["-device", f"virtio-gpu-pci,id=fixturegpu,max_outputs=1,xres={gpu_width},yres={gpu_height},disable-legacy=on,disable-modern=off"]
           if args.virtio_gpu else []),
         *(["-chardev", f"socket,id=minixvc,path={vc_socket},server=on,wait=off",
            "-device", f"virtio-serial-pci,id=minixvcserial,{virtio_mode}",
@@ -1204,7 +1212,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             status.setdefault("virtio_tablet_captures" if args.virtio_tablet else "virtio_mouse_captures", []).append(attempt)
                         if marker in gpu_captures:
                             attempt = gpu_captures[marker]
-                            size = gpu_capture(qmppath, logdir, attempt)
+                            size = gpu_capture(qmppath, logdir, attempt, gpu_profile)
                             status.setdefault("virtio_gpu_captures", []).append({"attempt": attempt, "size": size})
                         status["completed_checks"].append(command)
                         finish_timing("PASS")
@@ -1342,7 +1350,8 @@ if p9_export is not None and status["login"]:
 if args.virtio_gpu and status["login"]:
     whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
     try:
-        status["virtio_gpu"] = gpu_qualification(status, whole_console, nonce)
+        status["virtio_gpu"] = gpu_qualification(status, whole_console, nonce, gpu_profile)
+        status["virtio_gpu_resolution"] = [gpu_width, gpu_height]
     except ValueError as error:
         status.update(login=False, reason=str(error))
 if args.virtio_snd and status["login"]:

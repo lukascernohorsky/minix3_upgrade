@@ -9,16 +9,23 @@ on:
       - 'releasetools/test_qa_virtio_gpu.py'
       - 'releasetools/test_minix_uefi.py'
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Exact private scanout geometry
+        type: choice
+        options: [1024x768, 1920x1080]
+        default: 1024x768
 permissions:
   contents: read
   actions: read
 jobs:
   gpu:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[minix-virtio-gpu]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[minix-virtio-gpu]') || contains(github.event.head_commit.message, '[minix-virtio-gpu-fullhd]')
     runs-on: ubuntu-24.04
     container: debian:13
     timeout-minutes: 30
     env:
+      GPU_PROFILE: ${{ github.event_name == 'workflow_dispatch' && inputs.profile || (contains(github.event.head_commit.message, '[minix-virtio-gpu-fullhd]') && '1920x1080' || '1024x768') }}
       BASE_RUN: '53143322791'
       BASE_SHA: 2902ed9cc471abb26228d5dae98abf152d35119f
       BASE_ARTIFACT_ID: 18405028850
@@ -72,13 +79,17 @@ jobs:
           vars=$(mktemp "$RUNNER_TEMP/virtio-gpu-vars.XXXXXX")
           trap 'rc=$?; rm -f "$vars"; (cd "$fixture" && sha256sum --strict -c gpu-sha256) || rc=1; exit "$rc"' EXIT
           cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
-          python3 -B releasetools/test_minix_uefi.py --virtio --virtio-modern --virtio-gpu "$fixture/minix_x86_uefi.img" \
+          python3 -B releasetools/test_minix_uefi.py --virtio --virtio-modern --virtio-gpu --virtio-gpu-resolution "$GPU_PROFILE" "$fixture/minix_x86_uefi.img" \
             /usr/share/OVMF/OVMF_CODE_4M.fd "$vars" "$out"
-          python3 - "$out/uefi-boot-status.json" <<'PY'
+          python3 - "$out/uefi-boot-status.json" "$GPU_PROFILE" <<'PY'
           import json, sys
           with open(sys.argv[1]) as f:
               result = json.load(f)
+          expected = list(map(int, sys.argv[2].split("x")))
+          captures = result.get("virtio_gpu_captures", [])
           if (result.get("login") is not True or
+              result.get("virtio_gpu_resolution") != expected or
+              captures != [{"attempt": 1, "size": expected}, {"attempt": 2, "size": expected}] or
               result.get("virtio_gpu") != "two private VirtIO GPU pixel transfers, exact guest and scanout readback, clean restart"):
               raise SystemExit("Missing completed guest GPU qualification")
           PY
