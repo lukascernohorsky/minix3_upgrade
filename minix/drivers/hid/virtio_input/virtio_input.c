@@ -249,7 +249,10 @@ static int send_led(unsigned code,unsigned value)
 	if(virtio_to_queue(device,STATUS_QUEUE,&v,1,&led_cookie)!=OK)return EIO;
 	for(unsigned i=0;i<LED_WAIT;i++) {
 		if(virtio_from_queue(device,STATUS_QUEUE,&cookie,&len)==OK)
-			return cookie==&led_cookie && !len?OK:EIO;
+			/* Status is one device-read-only event. QEMU reports its
+			 * fixed consumed size instead of zero bytes written. Neither
+			 * form provides data or a length for a receive buffer. */
+			return cookie==&led_cookie && (len==0 || len==EVENT_BYTES)?OK:EIO;
 		micro_delay(1000);
 	}
 	return ETIMEDOUT;

@@ -1239,3 +1239,16 @@ both private press/release captures and a clean service restart, and
 rechecks the original raw image checksums. The previous historical CI
 #146 reference is not reused as evidence of this repair. Guest
 qualification remains pending the actual successful run.
+
+CI #148 confirmed that a real QEMU modern keyboard now reaches its ready
+announcement (32 event slots); the initial LED synchronization then caused
+repeated service resets before key capture. The QEMU 8.2.2 status handler
+reports the fixed eight-byte device-read-only event as consumed, whereas the
+previous MINIX status completion expected only zero bytes written. Accept
+exactly zero or eight for the matching LED status cookie; neither length is
+used for data access. The receive queue length, cookie, timeout and fault
+handling remain unchanged. The actual service host regression fails before
+this fix on ordinary eight-byte LED completion and passes after it, including
+three successive LED updates in each convention, ordinary key events,
+invalid lengths/cookies, clean stop and restart. Real guest key capture
+remains a separate acceptance gate.

@@ -995,3 +995,15 @@ obnovení obrazové cache a ve stejném CI běhu po běžném UEFI bootu ověř�
 obě soukromé dvojice stisku/uvolnění, restart služby a nezměněný hash
 zdrojového obrazu. Historický obraz CI #146 se nepoužívá jako důkaz nové
 opravy. Skutečná kvalifikace guestu čeká na úspěšný běh.
+
+CI #148 potvrdila, že skutečná moderní klávesnice QEMU již dosáhne stavu
+ready (32 slotů událostí); počáteční synchronizace LED ale vyvolala opakované
+resety před zachycením klávesy. QEMU 8.2.2 hlásí na status frontě osm bajtů
+přečtené pevné události, zatímco MINIX očekával pouze nula zapsaných bajtů.
+Pro potvrzení LED se stejnou identitou požadavku se přijímají pouze délky
+0 nebo 8; žádná délka neurčuje přístup k datům. Kontrola příjmové fronty,
+identity, timeoutu i resetu zůstává beze změny. Hostitelská regrese skutečné
+služby před opravou na běžném osmibajtovém potvrzení selže a po opravě
+prochází včetně tří LED aktualizací obou konvencí, běžných stisků kláves,
+odmítnutých délek/identit a čistého restartu. Skutečné zachycení klávesy
+v hostu zůstává samostatnou kontrolou.

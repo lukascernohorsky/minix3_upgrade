@@ -9,6 +9,8 @@ static struct virtio_device mock_dev;
 static unsigned ready,reset_count,allocated,announced,terminated,kind=1,led_timeout;
 static int config_error;
 static unsigned freed, announce_count;
+static size_t led_completion_len;
+static int led_wrong_cookie;
 static struct {int mouse;unsigned page,code;int value,flags;} output[64];
 static unsigned outputs,led_updates;
 void env_parse(const char *n,const char *f,int x,long *v,long min,long max) {
@@ -61,7 +63,8 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 		assert(!(v->vp_addr&1) && !status.used);
 		uint8_t *p=(uint8_t *)(uintptr_t)v->vp_addr;
 		assert(get16(p)==EV_LED && get16(p+2)<3 && get32(p+4)<=1);
-		status=(struct posted){.p=p,.cookie=cookie,.used=1,.complete=!led_timeout};led_updates++;
+		status=(struct posted){.p=p,.cookie=led_wrong_cookie?&status:cookie,
+		    .len=led_completion_len,.used=1,.complete=!led_timeout};led_updates++;
 		return OK;
 	}
 	assert(q==EVENT_QUEUE && v->vp_addr&1);
@@ -140,6 +143,43 @@ int main(void){
 	assert(freed==old_freed+1 && announce_count==old_announced && outputs==old_outputs);
 	config_error=0;led_timeout=0;setup(1);stop_device();
 	assert(!device && !allocated && !ready && announce_count==old_announced+1 && reset_count==6);
-	puts("PASS: actual input service keyboard/repeat, relative mouse, tablet, LED status, drop recovery, fresh capabilities on restart, wheel-only input, timeout and reset");
+	/* Real QEMU reports the fixed consumed LED descriptor size. */
+	setup(1);
+	led_completion_len=EVENT_BYTES;
+	unsigned old_led_updates=led_updates, old_terminated=terminated;
+	setleds(1U<<INPUT_LED_CAPSLOCK);
+	assert(device && allocated && ready && active==CAPACITY && !status.used);
+	assert(led_updates==old_led_updates+3 && terminated==old_terminated);
+	led_completion_len=0;
+	setleds(0);
+	assert(device && allocated && ready && active==CAPACITY && !status.used);
+	assert(led_updates==old_led_updates+6 && terminated==old_terminated);
+	old_outputs=outputs;
+	inject(EV_KEY,30,1,EVENT_BYTES,0);inject(EV_KEY,30,0,EVENT_BYTES,1);
+	assert(outputs==old_outputs+2 && output[old_outputs].code==INPUT_KEY_A &&
+	    output[old_outputs].value==1 && output[old_outputs+1].value==0);
+	stop_device();
+	static const size_t bad_led_lengths[]={1,EVENT_BYTES-1,EVENT_BYTES+1,SIZE_MAX};
+	for(unsigned i=0;i<sizeof(bad_led_lengths)/sizeof(bad_led_lengths[0]);i++) {
+		setup(1);led_completion_len=bad_led_lengths[i];
+		unsigned old_resets=reset_count;
+		old_terminated=terminated;old_led_updates=led_updates;old_outputs=outputs;
+		setleds(0);
+		assert(!device && !allocated && !ready && !status.used);
+		assert(reset_count==old_resets+1 && terminated==old_terminated+1);
+		assert(led_updates==old_led_updates+1 && outputs==old_outputs);
+	}
+	for(unsigned i=0;i<2;i++) {
+		setup(1);led_wrong_cookie=1;led_completion_len=i?EVENT_BYTES:0;
+		unsigned old_resets=reset_count;
+		old_terminated=terminated;old_led_updates=led_updates;old_outputs=outputs;
+		setleds(0);
+		assert(!device && !allocated && !ready && !status.used);
+		assert(reset_count==old_resets+1 && terminated==old_terminated+1);
+		assert(led_updates==old_led_updates+1 && outputs==old_outputs);
+	}
+	led_wrong_cookie=0;led_completion_len=EVENT_BYTES;
+	setup(1);setleds(0);assert(device && ready && !status.used);stop_device();
+	puts("PASS: actual input service keyboard/repeat, relative mouse, tablet, LED status 0/8, bounded rejection and recovery, drop recovery, fresh capabilities on restart, wheel-only input, timeout and reset");
 	return 0;
 }
