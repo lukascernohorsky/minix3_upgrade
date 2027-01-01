@@ -223,7 +223,7 @@ last_dir(struct lookup *resolve, struct fproc *rfp)
 	}
 
 	/* Remove trailing slashes */
-	while (cp > resolve->l_path && cp[0] == '/') {
+	while (cp != NULL && cp > resolve->l_path && cp[0] == '/') {
 		cp[0]= '\0';
 		cp--;
 	}

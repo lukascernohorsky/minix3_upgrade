@@ -513,3 +513,41 @@ including `ARCHIVEQA_PRINTF_OK` are required; the host pipe also refuses
 success without it. Both production MFS/VM host preflights pass with the
 same 4877/5003-page inventories and unchanged 5120-page limit; the script
 still occupies one block. Actual guest execution and SATA remain pending.
+
+Independent review of the production printf parser found another ordinary
+builtin lifetime defect: the static result variable survives calls in the
+same shell, including numeric-conversion errors and `\\c` stop-output.
+The original actual parser, built with its persistent builtin entrypoint
+on the host, fails a following valid call after an ordinary numeric error.
+Reset the per-call result at entry. The isolated regression requires exact
+output and status from numeric-error → valid string → stop-output → valid
+string in one process. Ordinary and UBSan host runs pass; the full hosted
+ASan/UBSan gate remains required. This is a confirmed shell correctness
+repair, not yet proof that it explains the archive guest failure.
+The same mandatory guest printf phase now also checks an ordinary invalid
+numeric conversion, the exact four-byte stop-output result and the next
+valid formatted file, without retaining its raw error output. Passing the
+host parser does not replace this actual guest check.
+
+CI #85 passed the existing normal login/RAM/getcwd gates, but both native
+BIOS guests reached `ARCHIVEQA_CAUSE_PAYLOAD_CREATE`, before any pax call
+and now even without formatted output. The underlying ordinary nested-file
+creation failure therefore remains independent of the verified printf
+parser defect. The new fixture first checks write access to its actual
+current directory and ordinary descriptor save/restore, then splits relative
+open from writing. If the relative open fails, it attempts separate absolute
+ordinary and exclusive/no-clobber probes strictly for classification; none
+can substitute for the required relative open and exact archive checks.
+All failure receipts remain fixed and raw shell output suppressed. No
+ownership, permission, descriptor, or kernel copy restrictions are relaxed.
+
+The review also confirmed a separate VFS pathname defect on that ordinary
+bare filename: `last_dir` compared a NULL separator pointer relationally
+against its pathname buffer after handling the no-slash case. The actual
+source fragment fails the host ASan invalid-pointer-pair check on `payload`.
+Guard the trailing-slash loop explicitly when the separator is absent;
+normal and UBSan tests pass for bare, relative, repeated slash, absolute,
+root and over-length names. The hosted address/pointer-comparison/leak
+sanitizer remains required (local leak finalization is unavailable). This
+is a real defensive fix without changing access checks, not yet proof that
+it caused the guest file creation failure.

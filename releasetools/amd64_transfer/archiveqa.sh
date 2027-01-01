@@ -30,9 +30,22 @@ echo ARCHIVEQA_HOME_OK
 reason=CWD
 [ "$(pwd -P)" = "$HOME/$work" ]
 TMPDIR=$HOME/$work; export TMPDIR
-# Use the already verified ordinary echo path to construct the archive
-# fixture, without conflating archive qualification with printf output.
+# Distinguish access, descriptor save/restore, relative create and write.
+reason=PAYLOAD_DIR
+[ -w . ]
+reason=PAYLOAD_FD
+true 1>&2
 reason=PAYLOAD_CREATE
+if true > payload; then
+    :
+else
+    if true > "$HOME/$work/absolute-probe"; then reason=PAYLOAD_REL_ONLY
+    elif (set -C; echo probe > "$HOME/$work/noclobber-probe"); then reason=PAYLOAD_TRUNC_OR_PUSH
+    else reason=PAYLOAD_OPEN_ALL
+    fi
+    exit 1
+fi
+reason=PAYLOAD_WRITE
 echo 'MINIX native archive fixture' > payload
 reason=PAYLOAD_SIZE
 [ "$(wc -c < payload)" -eq 29 ]
@@ -40,8 +53,7 @@ reason=PAYLOAD_READ
 IFS= read -r value < payload
 [ "$value" = 'MINIX native archive fixture' ]
 echo ARCHIVEQA_PAYLOAD_OK
-# Keep arbitrary child output in the private disposable directory. Map only
-# known, fixed failure categories to receipts; never print the raw log.
+# Retain raw child output privately; emit only fixed categories.
 reason=PAX_OTHER
 if /archiveqa/pax -w -O -x ustar -b 1024 -f fixture.tar payload > pax.log 2>&1; then
     :
@@ -72,9 +84,7 @@ reason=GZIP
 /archiveqa/gzip -t fixture.tgz
 /archiveqa/gzip -dc fixture.tgz > decoded.tar
 echo ARCHIVEQA_GZIP_OK
-# Both decoded TAR and the native pax gzip pipe must restore the exact
-# ordinary one-line payload. Check bytes as well as command substitution
-# to catch missing or extra trailing newline(s).
+# Require exact extracted text and bytes.
 reason=PLAIN
 mkdir plain out
 (cd plain && /archiveqa/pax -Or -f ../decoded.tar)
@@ -88,8 +98,14 @@ for file in plain/payload out/payload; do
     test "$(cat "$file")" = 'MINIX native archive fixture'
 done
 echo ARCHIVEQA_COMPARE_OK
-# Keep the original formatted payload requirement as a separate mandatory
-# check after the archivers. A successful archive never excuses printf.
+# Formatted output remains a separate required check.
+# Verify persistent builtin state after error and stop-output.
+reason=PRINTF_RESET
+if printf '%d' ordinary > bad-number 2> printf.log; then exit 1
+else test "$?" -eq 1; fi
+printf '%b' 'left\cignored' > escaped
+[ "$(wc -c < escaped)" -eq 4 ]
+[ "$(cat escaped)" = left ]
 reason=PRINTF_WRITE
 printf '%s\n' 'MINIX native archive fixture' > formatted
 reason=PRINTF_SIZE

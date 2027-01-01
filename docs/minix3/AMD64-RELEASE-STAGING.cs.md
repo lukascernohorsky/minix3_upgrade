@@ -505,3 +505,39 @@ uznat konečný úspěch. Hostitelská roura tuto podmínku ověřuje. Obě skut
 MFS/VM hostitelské sestavy prošly se stejnými počty 4877/5003 stránek a
 limitem 5120, skript je nadále v jednom bloku. Skutečný běh v hostu a
 instalace ze SATA ještě čekají.
+
+Nezávislá revize produkčního printf našla další skutečnou chybu vestavěného
+příkazu: statický návratový stav přežíval jednotlivá volání ve stejném
+shellu, včetně chyby číselné konverze a zastavení výstupu pomocí `\\c`.
+Původní skutečný parser s opakovaně volaným builtin vstupem na hostiteli
+selže při následném platném volání. Stav se nyní při vstupu vždy obnoví.
+Regrese ověřuje přesné bajty a stav po číselné chybě, platném řetězci,
+zastavení výstupu a opět platném řetězci v jediném procesu. Běžný hostitelský
+běh i UBSan prošly; hostovaná kontrola ASan/UBSan zůstává povinná. Nelze
+zatím tvrdit, že právě tato chyba způsobila selhání archivační fixture.
+Stejná povinná hostovaná zkouška printf nyní ověřuje i běžnou neplatnou
+číselnou konverzi, přesné čtyři bajty před zastavením výstupu a následný
+platný soubor; syrový chybový výstup se nezaznamenává. Hostitelská zkouška
+parseru tuto kontrolu skutečného hosta nenahrazuje.
+
+CI #85 prošla stávajícími kontrolami přihlášení, RAM a getcwd, ale oba
+nativní BIOS hosté skončili `ARCHIVEQA_CAUSE_PAYLOAD_CREATE` ještě před pax,
+tentokrát i bez formátovaného výstupu. Chyba vytváření souboru v novém
+podadresáři tedy zatím zůstává nezávislá na ověřené chybě parseru printf.
+Další fixture nejprve ověřuje právo zápisu do pracovního adresáře a běžné
+uložení/obnovu deskriptoru, poté odděluje otevření relativní cesty od zápisu.
+Při selhání relativního otevření slouží samostatná absolutní běžná a
+exkluzivní/no-clobber zkouška výhradně ke klasifikaci; nemůže nahradit
+povinnou relativní cestu ani archivační výsledky. Zapisují se jen pevné
+chybové značky a nemění se žádná oprávnění ani omezení kernelu.
+
+Revize rovněž potvrdila samostatnou chybu VFS u běžného názvu bez lomítka:
+`last_dir` po zpracování tohoto případu porovnával relačně NULL ukazatel
+oddělovače s bufferem cesty. Skutečný fragment kódu u názvu `payload`
+selže v hostitelské ASan kontrole dvojic ukazatelů. Smyčka odstraňující
+koncová lomítka nyní výslovně přeskočí chybějící oddělovač; běžná i UBSan
+zkouška projde pro jednoduché, relativní, opakované i absolutní lomítko,
+kořen a příliš dlouhý název. Hostovaná kontrola adres, ukazatelů a úniků
+zůstává povinná (lokální finalizace LeakSanitizer není dostupná). Jde o
+prokazatelnou opravu beze změny přístupových kontrol, nikoli zatím o důkaz
+příčinné souvislosti se selháním vytvoření souboru v hostu.

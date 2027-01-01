@@ -131,6 +131,10 @@ int main(int argc, char *argv[])
 	char ch;
 	int error, o;
 
+	/* Builtins are called repeatedly in the same process. Do not retain
+	 * an earlier numeric error or the stop-output escape flag. */
+	rval = 0;
+
 #if !defined(SHELL) && !defined(BUILTIN)
 	(void)setlocale (LC_ALL, "");
 #endif

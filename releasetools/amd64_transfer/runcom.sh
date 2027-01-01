@@ -99,6 +99,8 @@ sh releasetools/test_amd64_exec_vm_reap.sh
 sh releasetools/test_amd64_vm_import_prefix.sh
 sh releasetools/test_amd64_vm_replica_gate.sh
 sh releasetools/test_minix_getcwd.sh
+sh releasetools/test_minix_printf_builtin.sh
+sh releasetools/test_vfs_last_dir_path.sh
 sh releasetools/test_amd64_login_reexec_probe.sh --pipe
 sh releasetools/test_amd64_getty_gate.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
