@@ -252,6 +252,24 @@ PROTO
             classify_regular_failure 2 comparison
             test "$reason" = "INSTALL_MFS_CMP_${spec##*:}"
         done
+        printf '%s\n' 'cmp: read /archiveqa/reference.mfs: Bad address' > comparison
+        classify_regular_failure 2 comparison
+        test "$reason" = INSTALL_MFS_CMP_READ_REFERENCE_ADDRESS
+        printf '%s\n' 'cmp: read /archiveqa/reference.mfs: Cannot allocate memory' > comparison
+        classify_regular_failure 2 comparison
+        test "$reason" = INSTALL_MFS_CMP_READ_REFERENCE_MEMORY
+        printf '%s\n' 'cmp: read /archiveqa/reference.mfs: Input/output error' > comparison
+        classify_regular_failure 2 comparison
+        test "$reason" = INSTALL_MFS_CMP_READ_REFERENCE_IO
+        printf '%s\n' 'cmp: read /archiveqa/reference.mfs: Bad file descriptor' > comparison
+        classify_regular_failure 2 comparison
+        test "$reason" = INSTALL_MFS_CMP_READ_REFERENCE_BADFD
+        printf '%s\n' 'cmp: read /archiveqa/reference.mfs: Invalid argument' > comparison
+        classify_regular_failure 2 comparison
+        test "$reason" = INSTALL_MFS_CMP_READ_REFERENCE_ARGUMENT
+        printf '%s\n' 'cmp: read /archiveqa/reference.mfs: Operation not supported' > comparison
+        classify_regular_failure 2 comparison
+        test "$reason" = INSTALL_MFS_CMP_READ_REFERENCE_UNSUPPORTED
         : > comparison
         classify_regular_failure 1 comparison
         test "$reason" = INSTALL_MFS_CMP_REGULAR_DIFFER

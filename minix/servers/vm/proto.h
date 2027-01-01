@@ -296,6 +296,8 @@ void rmcache(struct cached_page *cp);
 void clear_cache_bydev(dev_t dev);
 
 /* vfs.c */
+/* FDLOOKUP reserves cbarg for an internal int success/adoption flag:
+ * its callback sets the flag only after handling the duplicated fd. */
 int vfs_request(int reqno, int fd, struct vmproc *vmp, u64_t offset,
 	u32_t len, vfs_callback_t reply_callback, void *cbarg, void *state,
 	int statelen);

@@ -170,7 +170,10 @@ static void mmap_file_cont(struct vmproc *vmp, message *replymsg, void *cbarg,
 	message mmap_reply;
 	int result;
 	int writable = 0;
+	int *handled = cbarg;
 	vir_bytes v = (vir_bytes) MAP_FAILED;
+
+	assert(vmp && handled);
 
 	if(origmsg->m_mmap.prot & PROT_WRITE)
 		writable = 1;
@@ -189,6 +192,10 @@ static void mmap_file_cont(struct vmproc *vmp, message *replymsg, void *cbarg,
 			(u64_t) replymsg->VMV_SIZE_PAGES*PAGE_SIZE,
 			(vir_bytes) origmsg->m_mmap.addr,
 			origmsg->m_mmap.len, &v, 0, writable, 1);
+		/* The queue closes a successful lookup if the region could
+		 * not be installed; successful mappings manage their own
+		 * descriptor references. */
+		if (result == OK) *handled = 1;
 	}
 
 	/* Unblock requesting process. */

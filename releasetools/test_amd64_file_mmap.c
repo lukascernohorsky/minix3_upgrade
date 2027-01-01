@@ -58,11 +58,15 @@ main(int argc, char **argv)
     if (!expected || !actual) goto done;
     for (size_t i = 0; i < 2*n; ++i)
         expected[i] = (unsigned char)((i % 251u + i/n) % 251u);
-    stage = "write fixture";
+    stage = "create fixture";
     fd = open(path, O_CREAT|O_EXCL|O_RDWR, 0600);
     if (fd < 0) goto done;
     made = 1;
-    if (transfer(fd, expected, 2*n, 1) || fsync(fd)) goto done;
+    stage = "write fixture";
+    if (transfer(fd, expected, 2*n, 1)) goto done;
+    stage = "fsync fixture";
+    if (fsync(fd)) goto done;
+    stage = "close fixture";
     if (close(fd)) { fd = -1; goto done; }
     fd = -1;
     for (unsigned round = 0; round < 8; ++round) {
@@ -129,7 +133,12 @@ main(int argc, char **argv)
     fd = -1;
     rc = 0;
 done:
-    if (rc) fprintf(stderr, "file mmap qualification failed: %s\n", stage);
+    if (rc) {
+        /* A direct write avoids relying on stdio allocation to report
+         * a possible allocator or mapping failure. */
+        if (write(STDERR_FILENO, stage, strlen(stage)) != (ssize_t)strlen(stage) ||
+            write(STDERR_FILENO, "\n", 1) != 1) rc = 1;
+    }
     if (a != MAP_FAILED && munmap(a, (size_t)page)) rc = 1;
     if (b != MAP_FAILED && munmap(b, (size_t)page)) rc = 1;
     if (fd >= 0 && close(fd)) rc = 1;

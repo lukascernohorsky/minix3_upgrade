@@ -27,15 +27,17 @@ typedef union {
         u32_t VFS_VMCALL_LENGTH;
         int VMV_REQID;
         endpoint_t VMV_ENDPOINT;
+        int VMV_RESULT, VMV_FD;
     };
     unsigned char raw[IPC_BYTES];
 } message __attribute__((aligned(16)));
 _Static_assert(sizeof(message)==IPC_BYTES, "fixture IPC envelope");
-struct vmproc { endpoint_t vm_endpoint; };
-static struct vmproc vmproc[2]={{0},{9}};
+struct vmproc { endpoint_t vm_endpoint; int vm_flags; };
+static struct vmproc vmproc[2]={{0,0},{9,0}};
 typedef void (*vfs_callback_t)(struct vmproc *,message *,void *,void *);
-enum { OK=0, SUSPEND=-1, VFS_VMCALL=1, VFS_PROC_NR=2, AMF_NOREPLY=4 };
-static int allocs, fail_after=-1, sends;
+enum { OK=0, SUSPEND=-1, VFS_VMCALL=1, VFS_PROC_NR=2, AMF_NOREPLY=4,
+    VMF_EXITING=2, VMVFSREQ_FDLOOKUP=11, VMVFSREQ_FDCLOSE=12 };
+static int allocs, fail_after=-1, sends, endpoint_live=1;
 static message sent;
 static void *slaballoc(size_t n)
 {
@@ -63,7 +65,7 @@ static int asynsend3(endpoint_t ep, message *m, int flags)
 }
 static int vm_isokendpt(endpoint_t ep,int *p)
 {
-    if(ep!=9) return EINVAL;
+    if(ep!=9 || !endpoint_live) return EINVAL;
     *p=1;
     return OK;
 }
@@ -85,13 +87,25 @@ static void ready(struct vmproc *p,message *reply,void *arg,void *state)
     assert(!memcmp(state,&want,sizeof(want)));
     ++called;
 }
-static void reply(void)
+static unsigned lookup_called;
+static int take_lookup;
+static void lookup_done(struct vmproc *p,message *reply,void *arg,void *state)
+{
+    assert(p==&vmproc[1] && arg && state);
+    assert(!memcmp(state,&want,sizeof(want)));
+    if(reply->VMV_RESULT==OK && take_lookup) *(int *)arg=1;
+    ++lookup_called;
+}
+static void reply_with(int result,int fd)
 {
     message m={0};
     m.VMV_REQID=sent.VFS_VMCALL_REQID;
     m.VMV_ENDPOINT=9;
+    m.VMV_RESULT=result;
+    m.VMV_FD=fd;
     assert(do_vfs_reply(&m)==SUSPEND);
 }
+static void reply(void) { reply_with(OK,0); }
 int main(void)
 {
     message source={0};
@@ -117,7 +131,45 @@ int main(void)
     assert(vfs_request(1,3,&vmproc[1],0,0,ready,&want,&want,-1)==EINVAL);
     assert(vfs_request(1,3,&vmproc[1],0,0,ready,&want,&want,(int)STATELEN+1)==EINVAL);
     assert(!allocs && sends==2 && called==1);
-    puts("PASS: real VM VFS queue body, complete IPC callback copy, queue and allocation rollback");
+    /* A rejected successful lookup returns the VFS-owned duplicate
+     * via the request node itself, even when new allocations fail. */
+    assert(vfs_request(VMVFSREQ_FDLOOKUP,3,&vmproc[1],0,0,
+        lookup_done,NULL,&want,sizeof(want))==OK);
+    int prior=sent.VFS_VMCALL_REQID;
+    fail_after=0;
+    reply_with(OK,21);
+    assert(lookup_called==1 && allocs==1 && sent.VFS_VMCALL_REQ==VMVFSREQ_FDCLOSE);
+    assert(sent.VFS_VMCALL_FD==21 && sent.VFS_VMCALL_REQID!=prior);
+    reply();
+    assert(!allocs && !active && !first_queued);
+    fail_after=-1;
+    assert(vfs_request(VMVFSREQ_FDLOOKUP,3,&vmproc[1],0,0,
+        lookup_done,NULL,&want,sizeof(want))==OK);
+    vmproc[1].vm_flags=VMF_EXITING;
+    fail_after=0;
+    reply_with(OK,22);
+    assert(lookup_called==1 && allocs==1 && sent.VFS_VMCALL_FD==22);
+    reply();
+    assert(!allocs && !active && !first_queued);
+    vmproc[1].vm_flags=0;
+    fail_after=-1;
+    assert(vfs_request(VMVFSREQ_FDLOOKUP,3,&vmproc[1],0,0,
+        lookup_done,NULL,&want,sizeof(want))==OK);
+    endpoint_live=0; fail_after=0;
+    reply_with(OK,24);
+    assert(lookup_called==1 && allocs==1 && sent.VFS_VMCALL_FD==24);
+    reply();
+    assert(!allocs && !active && !first_queued);
+    endpoint_live=1; fail_after=-1; take_lookup=1;
+    assert(vfs_request(VMVFSREQ_FDLOOKUP,3,&vmproc[1],0,0,
+        lookup_done,NULL,&want,sizeof(want))==OK);
+    reply_with(OK,23);
+    assert(lookup_called==2 && !allocs && !active && !first_queued);
+    assert(vfs_request(VMVFSREQ_FDLOOKUP,3,&vmproc[1],0,0,
+        lookup_done,NULL,&want,sizeof(want))==OK);
+    reply_with(EINVAL,0);
+    assert(lookup_called==3 && !allocs && !active && !first_queued);
+    puts("PASS: real VM VFS queue body, copied IPC state, allocation rollback and rejected lookup descriptor close");
     return 0;
 }
 C

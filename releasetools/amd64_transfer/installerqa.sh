@@ -47,14 +47,26 @@ if /archiveqa/file_mmap > mmap.log 2>&1; then
     echo ARCHIVEQA_FILE_MMAP_OK
 else
     detail=
-    IFS= read -r detail < mmap.log || :
-    case "$detail" in
-        *"shared read-only first page"*) echo ARCHIVEQA_FILE_MMAP_FAILED_SHARED;;
-        *"private read-only second page"*) echo ARCHIVEQA_FILE_MMAP_FAILED_PRIVATE;;
-        *"private writable mapping"*|*"private writes must not change file"*) echo ARCHIVEQA_FILE_MMAP_FAILED_WRITE;;
-        *"fork"*|*"exec with a live private mapping"*) echo ARCHIVEQA_FILE_MMAP_FAILED_LIFECYCLE;;
-        *) echo ARCHIVEQA_FILE_MMAP_FAILED_OTHER;;
-    esac
+    mmap_failure=OTHER
+    while IFS= read -r detail || [ -n "$detail" ]; do
+        case "$detail" in
+        *"page size"*) mmap_failure=PAGESIZE; break;;
+        *"allocate fixture"*) mmap_failure=ALLOC; break;;
+        *"create fixture"*) mmap_failure=CREATE; break;;
+        *"write fixture"*) mmap_failure=IO_WRITE; break;;
+        *"fsync fixture"*) mmap_failure=FSYNC; break;;
+        *"close fixture"*) mmap_failure=CLOSE; break;;
+        *"open read-only file"*) mmap_failure=OPEN; break;;
+        *"close while mappings remain live"*) mmap_failure=CLOSE_LIVE; break;;
+        *"unmap "*) mmap_failure=UNMAP; break;;
+        *"shared read-only first page"*) mmap_failure=SHARED; break;;
+        *"private read-only second page"*) mmap_failure=PRIVATE; break;;
+        *"private writable mapping"*|*"private writes must not change file"*) mmap_failure=WRITE; break;;
+        *"fork"*|*"exec with a live private mapping"*) mmap_failure=LIFECYCLE; break;;
+        esac
+    done < mmap.log
+    [ -s mmap.log ] || mmap_failure=EMPTY_LOG
+    echo "ARCHIVEQA_FILE_MMAP_FAILED_$mmap_failure"
 fi
 rm mmap.log
 reason=INSTALL_MFS_CREATE
@@ -118,6 +130,12 @@ classify_regular_failure() {
           *'fstat private.mfs:'*) reason=INSTALL_MFS_CMP_FSTAT_PRIVATE; return;;
           *'fstat /archiveqa/reference.mfs:'*) reason=INSTALL_MFS_CMP_FSTAT_REFERENCE; return;;
           *'read private.mfs:'*) reason=INSTALL_MFS_CMP_READ_PRIVATE; return;;
+          *'read /archiveqa/reference.mfs:'*'Bad address'*) reason=INSTALL_MFS_CMP_READ_REFERENCE_ADDRESS; return;;
+          *'read /archiveqa/reference.mfs:'*'Cannot allocate memory'*) reason=INSTALL_MFS_CMP_READ_REFERENCE_MEMORY; return;;
+          *'read /archiveqa/reference.mfs:'*'Input/output error'*) reason=INSTALL_MFS_CMP_READ_REFERENCE_IO; return;;
+          *'read /archiveqa/reference.mfs:'*'Bad file descriptor'*) reason=INSTALL_MFS_CMP_READ_REFERENCE_BADFD; return;;
+          *'read /archiveqa/reference.mfs:'*'Invalid argument'*) reason=INSTALL_MFS_CMP_READ_REFERENCE_ARGUMENT; return;;
+          *'read /archiveqa/reference.mfs:'*'Operation not supported'*) reason=INSTALL_MFS_CMP_READ_REFERENCE_UNSUPPORTED; return;;
           *'read /archiveqa/reference.mfs:'*) reason=INSTALL_MFS_CMP_READ_REFERENCE; return;;
         esac
     done < "$2"

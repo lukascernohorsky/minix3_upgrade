@@ -1814,3 +1814,7 @@ requires a real parser receipt for the additional mmap phase and
 rejects both a missing receipt and an explicit failure followed by
 an MFS success. The updated pipe fixture passes locally; the native
 QEMU gates remain mandatory.
+
+### CI 126: independent native installer findings
+
+Both IPC56 and IPC120 built the real file mmap probe and installer-only RAM root, reached the authenticated shell and reported `ARCHIVEQA_FILE_MMAP_FAILED_OTHER` and `ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_READ_REFERENCE`. The latter narrows the ordinary comparison failure to the buffered reference-file read; the stream comparison still succeeded. It does not establish a VM or MFS root cause. The next probe reports fixed setup, flush and mapping failure stages and reference-read error classes without exposing file contents. The VM VFS queue now retains ownership of a successful FDLOOKUP until the mapping callback accepts it; for an unsuccessful mapping or exiting/disappeared endpoint the existing request allocation is reused for FDCLOSE, including allocation failure conditions. This does not qualify the sealed AMD64 page-table file mapping lifecycle or the existing fdref allocation path. Neither native file mmap nor end-to-end installation is accepted.

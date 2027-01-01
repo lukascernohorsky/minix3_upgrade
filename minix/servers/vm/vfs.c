@@ -20,6 +20,7 @@
 #include <errno.h>
 #include <unistd.h>
 #include <assert.h>
+#include <limits.h>
 #include <sys/param.h>
 
 #include "proto.h"
@@ -68,7 +69,14 @@ static void activate(void)
 		panic("VM: asynsend to VFS failed");
 }
 
-#define ID_MAX LONG_MAX
+/* VM/VFS has one active request. A follow-up close receives its own
+ * request identity, without allocating a second close node. */
+static int next_reqid(void)
+{
+	static int reqid;
+	if (reqid == INT_MAX) reqid = 0;
+	return ++reqid;
+}
 
 /*===========================================================================*
  *                              vfs_request                                 *
@@ -82,13 +90,18 @@ int vfs_request(int reqno, int fd, struct vmproc *vmp, u64_t offset, u32_t len,
  * and then handle the reply as it if were a VM_VFS_REPLY request.
  */
  	message *m;
-	static int reqid = 0;
+	int reqid;
 	struct vfs_request_node *reqnode;
 
 	if (statelen < 0 || (size_t)statelen > STATELEN ||
 	    (statelen != 0 && state == NULL)) return EINVAL;
+	/* FDLOOKUP callbacks receive an internal adoption flag, not an
+	 * arbitrary opaque argument. Only the successful mapping consumes
+	 * the VFS-owned duplicate descriptor. */
+	if (reqno == VMVFSREQ_FDLOOKUP && (!reply_callback || cbarg))
+		return EINVAL;
 
-	reqid++;
+	reqid = next_reqid();
 
 	if(!SLABALLOC(reqnode)) {
 		printf("vfs_request: no memory for request node\n");
@@ -141,10 +154,13 @@ int do_vfs_reply(message *m)
  	vfs_callback_t req_callback;
 	void *cbarg;
 	int n;
+	int lookup, handled = 0;
 	struct vmproc *vmp;
 
 	assert(active);
 	assert(active->req_id == m->VMV_REQID);
+	assert(active->who == m->VMV_ENDPOINT);
+	lookup = active->reqmsg.VFS_VMCALL_REQ == VMVFSREQ_FDLOOKUP;
 
 	/* the endpoint may have exited */
 	if(vm_isokendpt(m->VMV_ENDPOINT, &n) != OK)
@@ -155,12 +171,34 @@ int do_vfs_reply(message *m)
 	cbarg = active->opaque;
 	active = NULL;
 
-	/* Invoke requested reply-callback within VM. */
-	if(req_callback) req_callback(vmp, m, cbarg,
-	    orignode->reqstate ? orignode->reqstate->bytes : NULL);
+	/* A lookup may complete after the requesting process has gone.
+	 * Do not install a mapping or send a reply to that endpoint. A
+	 * successful unused duplicate belongs to VM's VFS descriptor table;
+	 * reuse the original request allocation to close it even under OOM. */
+	if (lookup) {
+		if (vmp && !(vmp->vm_flags & VMF_EXITING) && req_callback)
+			req_callback(vmp, m, &handled,
+			    orignode->reqstate ? orignode->reqstate->bytes : NULL);
+	} else if (req_callback) {
+		req_callback(vmp, m, cbarg,
+		    orignode->reqstate ? orignode->reqstate->bytes : NULL);
+	}
 
 	if (orignode->reqstate) SLABFREE(orignode->reqstate);
-	SLABFREE(orignode);
+	if (lookup && m->VMV_RESULT == OK && !handled) {
+		message *closemsg = &orignode->reqmsg;
+		memset(closemsg, 0, sizeof(*closemsg));
+		orignode->req_id = next_reqid();
+		closemsg->m_type = VFS_VMCALL;
+		closemsg->VFS_VMCALL_REQ = VMVFSREQ_FDCLOSE;
+		closemsg->VFS_VMCALL_FD = m->VMV_FD;
+		closemsg->VFS_VMCALL_REQID = orignode->req_id;
+		closemsg->VFS_VMCALL_ENDPOINT = orignode->who;
+		orignode->callback = NULL;
+		orignode->opaque = NULL;
+		orignode->next = first_queued;
+		first_queued = orignode;
+	} else SLABFREE(orignode);
 
 	/* Send the next request message if any and not re-activated. */
 	if(first_queued && !active)

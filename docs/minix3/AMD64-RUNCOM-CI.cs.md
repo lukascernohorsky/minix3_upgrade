@@ -1794,3 +1794,7 @@ přes roury, jenž stále předával původní sadu potvrzovacích řádků.
 Test nyní vyžaduje nový řádek potvrzení mmap a odmítá jeho chybění
 i výslovnou chybu následovanou úspěchem MFS. Aktualizovaný test přes
 roury lokálně prošel; nativní QEMU kontroly zůstávají povinné.
+
+### CI 126: nezávislé nativní výsledky instalátoru
+
+IPC56 i IPC120 sestavily skutečný test mmap a RAM kořen instalátoru, dosáhly autentizovaného shellu a ohlásily `ARCHIVEQA_FILE_MMAP_FAILED_OTHER` a `ARCHIVEQA_CAUSE_INSTALL_MFS_CMP_READ_REFERENCE`. Druhý výsledek zužuje problém běžného cmp na čtení referenčního souboru přes vyrovnávací paměť; streamované porovnání stále prošlo. Neprokazuje skutečnou příčinu ve VM nebo MFS. Další test hlásí pevné kategorie chyb přípravy, flush, mapování a čtení reference bez zveřejnění obsahu souborů. Fronta VM VFS ponechá vlastnictví deskriptoru z FDLOOKUP do okamžiku jeho převzetí mapováním. Při odmítnutí mapování nebo zániku procesu využije již alokovaný požadavek pro FDCLOSE i při nedostatku paměti. Tím ještě není kvalifikován životní cyklus souborových map v uzavřeném AMD64 kořenu ani alokace fdref. Nativní mmap ani instalace dosud nejsou přijaty.

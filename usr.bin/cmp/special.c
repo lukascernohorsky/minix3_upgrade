@@ -77,6 +77,10 @@ c_special(int fd1, const char *file1, off_t skip1, int fd2, const char *file2, o
 	dfound = 0;
 	for (byte = line = 1;; ++byte) {
 		ch1 = getc(fp1);
+		/* Report the original failing read before a second stream
+		 * can overwrite errno. */
+		if (ch1 == EOF && ferror(fp1))
+			errmsg(file1, byte, line);
 		ch2 = getc(fp2);
 		if (ch1 == EOF || ch2 == EOF)
 			break;
