@@ -492,3 +492,16 @@ i velký buffer, malý buffer a obnovu pracovního adresáře. Plná ASan/UBSan
 kontrola zůstává povinná v CI (lokálně se LeakSanitizer nemůže dokončit v
 omezeném prostředí). Souvislost této chyby se selháním pax v hostu zatím
 není prokázána a nejde o ověření instalace na SATA.
+
+CI #84 potvrdila obě hostitelské zkoušky getcwd (včetně ASan/UBSan s běžnou
+kontrolou úniků), běžné EFI/BIOS přihlášení i práci se souborem v RAM.
+Pevná značka `ARCHIVEQA_CAUSE_PAYLOAD` prokázala selhání ještě před
+spuštěním pax, při vytváření nebo čtení formátovaného souboru. Nejde tedy
+o potvrzenou chybu pax. Fixture nyní vytvoří přesný 29bajtový obsah již
+ověřenou cestou echo, samostatně zkontroluje délku a čtení shellem a po
+úplném nativním archivačním cyklu povinně ověří i původní printf/cat.
+Selhání printf se tedy nepromíjí a bez značky `ARCHIVEQA_PRINTF_OK` nelze
+uznat konečný úspěch. Hostitelská roura tuto podmínku ověřuje. Obě skutečné
+MFS/VM hostitelské sestavy prošly se stejnými počty 4877/5003 stránek a
+limitem 5120, skript je nadále v jednom bloku. Skutečný běh v hostu a
+instalace ze SATA ještě čekají.

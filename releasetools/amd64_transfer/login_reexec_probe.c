@@ -59,14 +59,16 @@ enum auth_event { AUTH_NONE, AUTH_PASSWORD, AUTH_ID, AUTH_DONE,
 /* Only these fixed whole-line receipts may enter the retained auth log. */
 static const char *const archive_phases[]={"ARCHIVEQA_START","ARCHIVEQA_HOME_OK",
     "ARCHIVEQA_PAYLOAD_OK","ARCHIVEQA_TAR_OK","ARCHIVEQA_GZIP_OK","ARCHIVEQA_PLAIN_OK",
-    "ARCHIVEQA_PAX_Z_OK","ARCHIVEQA_COMPARE_OK","ARCHIVEQA_OK"};
+    "ARCHIVEQA_PAX_Z_OK","ARCHIVEQA_COMPARE_OK","ARCHIVEQA_PRINTF_OK","ARCHIVEQA_OK"};
 /* No arbitrary guest text or status is logged, even on failure. */
 static const char *const archive_causes[]={"ARCHIVEQA_CAUSE_HOME","ARCHIVEQA_CAUSE_CWD",
-    "ARCHIVEQA_CAUSE_PAYLOAD","ARCHIVEQA_CAUSE_PAX_OTHER","ARCHIVEQA_CAUSE_PAX_EXEC",
+    "ARCHIVEQA_CAUSE_PAYLOAD_CREATE","ARCHIVEQA_CAUSE_PAYLOAD_SIZE","ARCHIVEQA_CAUSE_PAYLOAD_READ",
+    "ARCHIVEQA_CAUSE_PAX_OTHER","ARCHIVEQA_CAUSE_PAX_EXEC",
     "ARCHIVEQA_CAUSE_PAX_SIGNAL_EXIT","ARCHIVEQA_CAUSE_PAX_CWD","ARCHIVEQA_CAUSE_PAX_SIGNAL",
     "ARCHIVEQA_CAUSE_PAX_MEMORY","ARCHIVEQA_CAUSE_PAX_OPEN","ARCHIVEQA_CAUSE_PAX_STAT",
     "ARCHIVEQA_CAUSE_PAX_WRITE","ARCHIVEQA_CAUSE_PAX_USAGE","ARCHIVEQA_CAUSE_GZIP",
     "ARCHIVEQA_CAUSE_PLAIN","ARCHIVEQA_CAUSE_PAX_Z","ARCHIVEQA_CAUSE_COMPARE",
+    "ARCHIVEQA_CAUSE_PRINTF_WRITE","ARCHIVEQA_CAUSE_PRINTF_SIZE","ARCHIVEQA_CAUSE_PRINTF_READ",
     "ARCHIVEQA_CAUSE_CLEANUP"};
 static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
 {
@@ -207,13 +209,13 @@ static int selftest(void)
     if (arch.step!=7) return 1;
     if (auth_prompt(&arch,'$')!=AUTH_NONE || auth_prompt(&arch,' ')!=AUTH_ARCHIVE_START) return 1;
     unsigned done=0, phases=0;
-    const char *receipts="echo ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_PAYLOAD_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\nARCHIVEQA_OK\r\n";
+    const char *receipts="echo ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_PAYLOAD_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\nARCHIVEQA_PRINTF_OK\r\nARCHIVEQA_OK\r\n";
     for(const unsigned char *p=(const unsigned char *)receipts;*p;++p) {
         enum auth_event event=auth_prompt(&arch,*p);
         if(event==AUTH_DONE) ++done;
         if(event==AUTH_ARCHIVE_PHASE) ++phases;
     }
-    if(done!=1 || phases!=8 || arch.step!=6) return 1;
+    if(done!=1 || phases!=9 || arch.step!=6) return 1;
     struct auth_scan failed={.extended=1,.archive=1,.step=8};
     unsigned errors=0;
     for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_FAILED\r\n";*p;++p)

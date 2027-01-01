@@ -30,9 +30,15 @@ echo ARCHIVEQA_HOME_OK
 reason=CWD
 [ "$(pwd -P)" = "$HOME/$work" ]
 TMPDIR=$HOME/$work; export TMPDIR
-reason=PAYLOAD
-printf '%s\n' 'MINIX native archive fixture' > payload
-[ "$(cat payload)" = 'MINIX native archive fixture' ]
+# Use the already verified ordinary echo path to construct the archive
+# fixture, without conflating archive qualification with printf output.
+reason=PAYLOAD_CREATE
+echo 'MINIX native archive fixture' > payload
+reason=PAYLOAD_SIZE
+[ "$(wc -c < payload)" -eq 29 ]
+reason=PAYLOAD_READ
+IFS= read -r value < payload
+[ "$value" = 'MINIX native archive fixture' ]
 echo ARCHIVEQA_PAYLOAD_OK
 # Keep arbitrary child output in the private disposable directory. Map only
 # known, fixed failure categories to receipts; never print the raw log.
@@ -82,6 +88,15 @@ for file in plain/payload out/payload; do
     test "$(cat "$file")" = 'MINIX native archive fixture'
 done
 echo ARCHIVEQA_COMPARE_OK
+# Keep the original formatted payload requirement as a separate mandatory
+# check after the archivers. A successful archive never excuses printf.
+reason=PRINTF_WRITE
+printf '%s\n' 'MINIX native archive fixture' > formatted
+reason=PRINTF_SIZE
+[ "$(wc -c < formatted)" -eq 29 ]
+reason=PRINTF_READ
+[ "$(cat formatted)" = 'MINIX native archive fixture' ]
+echo ARCHIVEQA_PRINTF_OK
 reason=CLEANUP
 cd "$HOME"
 rm -r "$work"

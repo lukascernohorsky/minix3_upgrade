@@ -498,3 +498,18 @@ checks of exact, overlapping and large buffers, small-buffer failure and
 cwd restoration; the full ASan/UBSan job remains required in CI (local leak
 sanitizer cannot complete under the restricted executor). This is not yet
 proof that the cwd defect was the guest pax failure; nor is it SATA proof.
+
+CI #84 passed both actual host getcwd checks (including ASan/UBSan with
+normal leak detection) and routine EFI/BIOS identity and RAM checks in
+both profiles. The new fixed receipt `ARCHIVEQA_CAUSE_PAYLOAD` showed the
+failure was before invoking pax, in formatted payload creation or readback.
+It is not a confirmed pax defect. The fixture now constructs its exact
+29-byte payload using the already qualified echo path, checks byte count
+and shell read independently, and requires the complete native archive
+round trip before the original exact printf/cat check in a separate
+mandatory phase. This isolates those failures rather than accepting a
+partial archive result or excusing a failed printf. All fixed receipts
+including `ARCHIVEQA_PRINTF_OK` are required; the host pipe also refuses
+success without it. Both production MFS/VM host preflights pass with the
+same 4877/5003-page inventories and unchanged 5120-page limit; the script
+still occupies one block. Actual guest execution and SATA remain pending.
