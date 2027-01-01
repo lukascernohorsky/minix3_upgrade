@@ -1275,3 +1275,14 @@ přípravy uvolní pouze jednou; správa trvalých sdílených kopií zůstává
 stávající. Host test s neaktivními záznamy ověřuje pořadí a vlastnictví,
 nikoli skutečný start služby. Stávající autorizace RS/PM/VM, odmítnutí
 nepodporovaného vytvoření procesu a pravidla SATA/release se nemění.
+
+### Vlastnictví instancí RS při odmítnutí
+
+Uvolnění záznamu služby nyní odstraní vzájemné odkazy replik a verzí
+pouze tehdy, když druhý záznam stále odkazuje na tohoto vlastníka.
+Odmítnutí předběžné validace obrazu nebo založení procesu tak nezanechá
+v existující službě odkaz na uvolněný záznam. Endpoint se v uvolněném
+záznamu vynuluje po stávajícím podmíněném odstranění z registru.
+Host test ověřuje evidenci při odmítnutí, opakované použití a zachování
+odkazů jiného vlastníka. Nejde o aktivaci služby ani změnu autorizace
+RS/PM/VM.

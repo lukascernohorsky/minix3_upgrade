@@ -1269,3 +1269,13 @@ existing ownership path. The host test uses inert records to check
 ordering and ownership, not actual service startup. Existing RS/PM/VM
 authorization, unsupported process-creation refusal and SATA/release
 requirements remain unchanged.
+
+### RS instance ownership on refusal
+
+Release of a service record now clears its reciprocal replica/version
+links only when the other record still refers to this owner. An image
+preflight or process-creation refusal therefore leaves the existing
+service record independent of the released record. Its endpoint receipt
+is cleared after the existing guarded registry removal. The host test
+covers refusal bookkeeping, reuse and preservation of another owner's
+links. This does not activate a service or change RS/PM/VM admission.

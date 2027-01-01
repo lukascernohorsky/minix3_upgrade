@@ -2263,7 +2263,21 @@ struct rproc *rp;
       free_exec(rp);
   }
 
-  /* Mark slot as no longer in use.. */
+  /* Release only reciprocal instance links still owned by this slot.
+   * This also covers a refusal before process creation, when the normal
+   * deferred cleanup has not run. */
+  if (rp->r_next_rp && rp->r_next_rp->r_prev_rp == rp)
+      rp->r_next_rp->r_prev_rp = NULL;
+  if (rp->r_prev_rp && rp->r_prev_rp->r_next_rp == rp)
+      rp->r_prev_rp->r_next_rp = NULL;
+  if (rp->r_new_rp && rp->r_new_rp->r_old_rp == rp)
+      rp->r_new_rp->r_old_rp = NULL;
+  if (rp->r_old_rp && rp->r_old_rp->r_new_rp == rp)
+      rp->r_old_rp->r_new_rp = NULL;
+  rp->r_next_rp = rp->r_prev_rp = NULL;
+  rp->r_new_rp = rp->r_old_rp = NULL;
+
+  /* Mark slot as no longer in use. */
   rp->r_flags = 0;
   rp->r_pid = -1;
   rpub->in_use = FALSE;
@@ -2273,6 +2287,7 @@ struct rproc *rp;
       rs_isokendpt(rpub->endpoint, &slot) == OK &&
       slot >= 0 && slot < NR_PROCS && rproc_ptr[slot] == rp)
       rproc_ptr[slot] = NULL;
+  rpub->endpoint = NONE;
 }
 
 
