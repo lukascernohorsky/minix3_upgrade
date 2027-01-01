@@ -1050,3 +1050,30 @@ a zero return on a nonempty write as an I/O error rather than repeating an
 unproductive write indefinitely; successful partial writes still complete.
 The host fixture exercises 16 failure categories and success continuation;
 these are not replacement native guest results.
+
+Preparation for the ordinary static interpreter path shares the exact
+native copied-frame validator in a private internal header. The VM still
+independently validates before allocating and publishing its candidate
+root. The extracted validator rejects reversed stack bounds, and the
+actual `minix_stack_build_at` round-trip fixture checks interpreter name,
+script path, original nonempty and empty arguments, ordered environment,
+`ps_strings`, input immutability and refusal without publishing output
+when capacity is insufficient. Neither the VFS script admission nor the
+RS service fork/exec authorization is changed by this preparation.
+
+CI 89 confirms an empty file after the failed ordinary shell append in
+both actual BIOS guests; the independent native cat attempt also failed
+without a recognized stdout error. The precise runtime cause is not yet
+established. A separate concrete MFS defect was confirmed by the actual
+source regression: a failed source copy could touch cached file data and
+mark it dirty, or allocate a new block before the source copy succeeded.
+An MFS instance processes one fsdriver request at a time; it now stages
+one admitted chunk in a bounded static buffer sized by the unsigned-short
+on-disk block-size field before obtaining a file block, then copies the
+complete bytes into the cache. An unsuccessful source copy returns its
+existing error with the old file block unchanged and no new allocation.
+The ordinary host fixture requires successful existing, cross-block and
+new-block writes, and unchanged file content on a controlled failed
+source copy. This does not bypass grants or change the device lifecycle.
+The static buffer avoids a large stack frame; both native profile capacity
+checks remain mandatory. No SATA or native archive success is claimed.

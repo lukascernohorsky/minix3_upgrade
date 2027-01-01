@@ -878,6 +878,22 @@ C
         "$work/mfs-file-test.o" "$work/mfs-file-production.o" \
         "$work/mfs-file-utility.o" -o "$work/mfs-file-test"
     "$work/mfs-file-test"
+    case "${MFS_FILE_SANITIZE:-no}" in
+      no) ;;
+      yes)
+        # Hosted host-ABI fixture, not a sanitizer-dependent native MFS.
+        for unit in minix/fs/mfs/read.c minix/lib/libfsdriver/utility.c releasetools/test_amd64_mfs_file_io.c; do
+            name=$(basename "$unit" .c)
+            compile -Iminix/fs/mfs -Iminix/lib/libfsdriver -O1 -g \
+                -fsanitize=address,undefined -fno-sanitize-recover=all \
+                -ffunction-sections -fdata-sections -c "$unit" -o "$work/mfs-sanitized-$name.o"
+        done
+        "${CC:-cc}" -m64 -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all -Wl,--gc-sections \
+            "$work/mfs-sanitized-read.o" "$work/mfs-sanitized-utility.o" \
+            "$work/mfs-sanitized-test_amd64_mfs_file_io.o" -o "$work/mfs-file-sanitized"
+        "$work/mfs-file-sanitized";;
+      *) exit 2;;
+    esac
     for name in pfs mfs; do
         directory=minix/fs/$name
         mkdir "$work/$name"

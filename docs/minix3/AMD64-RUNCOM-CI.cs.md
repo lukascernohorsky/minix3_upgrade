@@ -1011,3 +1011,26 @@ smyčka cat nyní při nulovém výsledku neprázdného zápisu vrací chybu I/O
 namísto nekonečného opakování; úspěšný částečný zápis stále dokončí.
 Hostitelský test ověřuje 16 kategorií selhání a úspěšné pokračování;
 nenahrazuje skutečný běh hosta.
+
+Příprava běžného statického interpretu sdílí přesný validátor kopírovaného
+nativního exec rámce v interní hlavičce. VM nadále samostatně validuje před
+alokací a zveřejněním připravovaného kořene. Vyčleněný validátor odmítá
+obrácené hranice zásobníku a regrese skutečného `minix_stack_build_at`
+ověřuje jméno interpretu, cestu skriptu, původní neprázdný i prázdný
+argument, pořadí prostředí, `ps_strings`, neporušený vstup a odmítnutí
+bez zveřejnění výstupu při nedostatečné kapacitě. Tato příprava nemění
+povolení skriptů ve VFS ani autorizaci fork/exec služeb RS.
+
+CI 89 v obou skutečných BIOS hostech potvrdilo prázdný soubor po selhání
+běžného append; nezávislý pokus s nativním cat také neuspěl, bez rozpoznané
+chyby stdout. Přesná příčina runtime zatím není určena. Regrese skutečného
+zdroje samostatně prokázala chybu MFS: neúspěšná kopie mohla změnit data
+cache a označit blok za špinavý nebo alokovat blok před úspěchem kopie.
+Instance MFS obsluhuje vždy jeden požadavek fsdriver; nově nejprve ukládá
+přijatý chunk do omezeného statického bufferu odpovídajícího poli velikosti
+bloku typu unsigned short. Teprve úspěšně zkopírovaná data vloží do cache.
+Chyba kopie zachová stávající blok a nealokuje nový. Hostitelská regrese
+vyžaduje úspěšný zápis do existujícího, přes hranici i do nového bloku a
+nezměněný obsah při řízené chybě kopie. Granty ani životní cyklus zařízení
+se nemění; statický buffer nezvětšuje stack. Kontroly kapacity obou nativních
+profilů zůstávají povinné. Nejde o potvrzení SATA ani nativního archivu.

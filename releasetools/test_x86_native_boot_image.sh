@@ -54,6 +54,7 @@ if [ "$native_archive" = no ]; then
     "$work/client"
     echo 'PASS: actual host-ABI native eager boot image, independent RX/RO/RW/NX payload and zero stack, rollback and sealed lifecycle'
     echo "PASS: actual static exec frame rebuild, malformed inputs and allocation rollback"
+    echo "PASS: shared native frame validation and bounded inert interpreter argv/env round-trip"
     echo "PASS: actual 128 KiB exec stack, untouched copied frame, unmapped guard and rollback"
     echo "PASS: actual host-ABI service stack across two pages, argc/argv/envp, ps_strings, explicit top and failure rollback"
     echo 'PASS: actual native boot module physical source above 4 GiB, bounded header, rollback and argv0 startup'

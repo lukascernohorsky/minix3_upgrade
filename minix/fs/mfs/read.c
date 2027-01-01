@@ -8,7 +8,13 @@
 #include <sys/param.h>
 #include <sys/dirent.h>
 #include <assert.h>
+#include <limits.h>
 
+
+/* An MFS instance handles one fsdriver request at a time.  The on-disk
+ * s_block_size is an unsigned short, so this bounded staging buffer is
+ * sufficient for any admitted chunk without adding a large stack frame. */
+static unsigned char write_stage[USHRT_MAX];
 
 static struct buf *rahead(struct inode *rip, block_t baseblock, u64_t
 	position, unsigned bytes_ahead);
@@ -146,6 +152,14 @@ int *completed;			/* number of bytes copied */
 
   if (ex64hi(position) != 0)
 	panic("rw_chunk: position too high");
+  /* A failed source copy may have partially modified its destination.
+   * Stage the ordinary grant read before obtaining/allocating a file
+   * block.  Only a complete copy may change cached file bytes. */
+  if (call == FSC_WRITE) {
+	if (!data || chunk > sizeof(write_stage)) return EINVAL;
+	r = fsdriver_copyin(data, buf_off, write_stage, chunk);
+	if (r != OK) return r;
+  }
   b = read_map(rip, (off_t) ex64lo(position), 0);
   dev = rip->i_dev;
   ino = rip->i_num;
@@ -199,8 +213,8 @@ int *completed;			/* number of bytes copied */
 	/* Copy a chunk from the block buffer to user space. */
 	r = fsdriver_copyout(data, buf_off, b_data(bp)+off, chunk);
   } else if (call == FSC_WRITE) {
-	/* Copy a chunk from user space to the block buffer. */
-	r = fsdriver_copyin(data, buf_off, b_data(bp)+off, chunk);
+	/* The complete ordinary source copy succeeded before disk/cache I/O. */
+	memcpy(b_data(bp)+off, write_stage, chunk);
 	MARKDIRTY(bp);
   }
   

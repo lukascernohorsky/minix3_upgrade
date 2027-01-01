@@ -35,6 +35,7 @@ jobs:
         env:
           PAYLOAD: ${{ matrix.payload }}
           AMD64_DEV_MEDIA_CHECK: "yes"
+          MFS_FILE_SANITIZE: "yes"
         run: |
           set -eu
           case "$PAYLOAD" in 56|120) ;; *) exit 2;; esac
