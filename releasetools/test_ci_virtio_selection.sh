@@ -140,11 +140,11 @@ echo 'PASS: device qualification gate and incompatible-media CLI checks'
 GITHUB_REF=refs/heads/test/uefi-usb-installer FULL_CI=false EXTENDED_CI=false \
   REQUEST_VIRTIO=false VIRTIO_NETWORK_REQUEST=false VIRTIO_DEVICE_REQUEST=false \
   REQUEST_REINSTALL=false REQUEST_GPT=off REQUEST_BIOS_USB=false \
-  REQUEST_FAILED_IMAGES=false KEYBOARD_FRESH_REQUEST=true \
+  REQUEST_FAILED_IMAGES=false KEYBOARD_FRESH_REQUEST=true FRESH_IMAGE_REQUEST=true \
   GITHUB_OUTPUT="$tmp/plan" bash "$tmp/plan.sh"
 grep -qx 'boot=true' "$tmp/plan"
 grep -Fq "contains(github.event.head_commit.message, '[minix-virtio-input-fresh]')" "$flow"
-grep -Fq "env.KEYBOARD_FRESH_REQUEST != 'true' && env.FULL_CI != 'true'" "$flow"
+grep -Fq "env.FRESH_IMAGE_REQUEST != 'true' && env.FULL_CI != 'true'" "$flow"
 awk '
   /<<.PYKEYBOARD.$/ { active=1; next }
   active && /^          PYKEYBOARD$/ { exit }
@@ -166,3 +166,20 @@ PY
     grep -q 'Missing completed guest keyboard qualification' "$tmp/log"
 done
 echo 'PASS: fresh-image keyboard lane selection and 5 exact receipt gates'
+
+# A fresh FS request must get an actual build, not reuse prior images or
+# accidentally request keyboard/network/device qualification.
+: > "$tmp/plan"
+GITHUB_REF=refs/heads/test/uefi-usb-installer FULL_CI=false EXTENDED_CI=false \
+  REQUEST_VIRTIO=false VIRTIO_NETWORK_REQUEST=false VIRTIO_DEVICE_REQUEST=false \
+  REQUEST_REINSTALL=false REQUEST_GPT=off REQUEST_BIOS_USB=false \
+  REQUEST_FAILED_IMAGES=false FS_FRESH_REQUEST=true FRESH_IMAGE_REQUEST=true \
+  GITHUB_OUTPUT="$tmp/plan" bash "$tmp/plan.sh"
+grep -qx 'boot=true' "$tmp/plan"
+grep -qx 'virtio_runtime=false' "$tmp/plan"
+grep -Fq "contains(github.event.head_commit.message, '[minix-virtio-fs-fresh]')" "$flow"
+grep -Fq "if: env.FS_FRESH_REQUEST == 'true' && matrix.firmware == 'uefi'" "$flow"
+grep -Fq 'bash releasetools/ci_test_minix_virtio_fs.sh' "$flow"
+bash -n releasetools/ci_test_minix_virtio_fs.sh
+python3 -B releasetools/test_qa_virtio_fs.py
+echo 'PASS: fresh-image VirtIO-FS lane selection and receipt models'

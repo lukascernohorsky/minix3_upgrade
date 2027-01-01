@@ -849,9 +849,20 @@ VirtIO-FS and shared 512 MiB guest RAM. Two guest mount/unmount cycles
 require directory and nested-file lookup, whole-file comparison of
 a multi-page reference, rejected ordinary write and mkdir, detachment,
 two actual driver mount receipts, unchanged export contents and raw disk.
-Use the `[minix-virtio-fs]` commit marker on develop or manual workflow
-dispatch. The actual hosted guest result remains pending; host fixtures
-and ELF32/ELF64 objects alone are not interoperability qualification.
+The first real guest run (VirtIO-FS CI 1) reached the modern PCI
+transport and failed at mount with EPROTO. Its virtiofsd 1.10.0 offers
+FUSE 7.38; the old client rejected any reply above 7.31. Per the
+[FUSE version negotiation rules](https://linux.googlesource.com/linux/kernel/git/torvalds/linux/+/refs/heads/master/include/uapi/linux/fuse.h),
+the lower supported minor is selected instead. The fixed client
+continues to request no optional flags and rejects an unsolicited flag,
+incompatible version, invalid response length or identity. Regression
+tests reproduce the old refusal with a 7.38 peer and exercise both 7.31
+and lower 7.27 negotiation without changing file-access policies.
+
+Use `[minix-virtio-fs-fresh]` on develop for the clean i386 image build
+and real guest test of these production changes. The historical
+`[minix-virtio-fs]` fixture uses the older image and does not qualify
+the new driver. A corrected guest result remains pending.
 
 ```sh
 sh releasetools/test_virtio_fs_core.sh

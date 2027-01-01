@@ -33,6 +33,7 @@ void micro_delay(unsigned us) { assert(us==1000); }
 void *alloc_contig(size_t n,int flags,phys_bytes *p) { void *buf=malloc(n);assert(buf && flags==AC_ALIGN4K);*p=(uintptr_t)buf;alloc_count++;return buf; }
 void free_contig(void *p,size_t n) { assert(!ready && !pending && n==BUFFER_SIZE && alloc_count);free(p);alloc_count--; }
 
+static uint32_t server_minor=38, server_flags;
 static uint64_t host_ino(unsigned id) { return UINT64_C(0x200000000)+id; }
 static void attr(uint8_t *p,unsigned id) {
 	put64(p,host_ino(id));put64(p+8,id==1?0:5);put64(p+16,1);
@@ -72,7 +73,8 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 	switch(op) {
 	case F_INIT:
 		assert(id==0 && len==16 && get32(in)==7 && get32(in+4)==31 && !get32(in+12));
-		response(out,64,0);put32(body,7);put32(body+4,31);put32(body+20,65536);break;
+		response(out,64,0);put32(body,7);put32(body+4,server_minor);
+		put32(body+12,server_flags);put32(body+20,65536);break;
 	case F_GETATTR:
 		assert(id && len==16 && (id==1 || lookup_count[id]));
 		response(out,104,0);attr(body+16,id);break;
@@ -180,6 +182,16 @@ int main(void) {
 	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==OK);
 	timeout=1;assert(fs_lookup(r.fn_ino_nr,"file",&f,&mp)==ETIMEDOUT && !device && !alloc_count);
 	timeout=0;fs_unmount();assert(reset_count==4);
+	server_minor=27;
+	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==OK);
+	fs_unmount();assert(!alloc_count && !device);
+	server_minor=38;server_flags=1;
+	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==EPROTO && !device && !alloc_count);
+	server_flags=0;server_minor=22;
+	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==ENOTSUP && !device && !alloc_count);
+	server_minor=42;
+	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==ENOTSUP && !device && !alloc_count);
+
 	puts("PASS: actual VirtIO-FS FUSE mount, lookup, read, stat, directory, high-priority forget, release, destroy, reset and timeout");
 	return 0;
 }

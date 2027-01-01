@@ -45,4 +45,8 @@ int virtio_fs_config_decode(const uint8_t *, size_t,
 int virtio_fs_init_decode(const uint8_t *, size_t, uint64_t,
     struct virtio_fs_init_metadata *);
 
+/* Select the lower supported minor, with no optional protocol flags. */
+int virtio_fs_init_negotiate(const uint8_t *, size_t, uint64_t,
+    uint32_t, uint32_t *);
+
 #endif

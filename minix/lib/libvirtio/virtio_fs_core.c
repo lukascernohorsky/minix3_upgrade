@@ -94,3 +94,25 @@ virtio_fs_init_decode(const uint8_t *p, size_t len, uint64_t unique,
 	*metadata = result;
 	return 0;
 }
+
+int
+virtio_fs_init_negotiate(const uint8_t *p, size_t len, uint64_t unique,
+    uint32_t client_minor, uint32_t *negotiated)
+{
+	struct virtio_fs_init_metadata info;
+	int r;
+
+	if (negotiated == NULL ||
+	    client_minor < VIRTIO_FS_FUSE_MIN_MINOR ||
+	    client_minor > VIRTIO_FS_FUSE_MAX_MINOR)
+		return EINVAL;
+	if ((r = virtio_fs_init_decode(p, len, unique, &info)) != 0)
+		return r;
+	/* Both peers advertise their maximum, then use the smaller minor.
+	 * This client requested no optional flags; do not activate any. */
+	if (info.flags || info.flags2)
+		return EPROTO;
+
+	*negotiated = info.minor < client_minor ? info.minor : client_minor;
+	return 0;
+}

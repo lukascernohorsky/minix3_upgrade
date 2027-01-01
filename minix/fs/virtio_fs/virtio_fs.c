@@ -257,7 +257,7 @@ fail:
 }
 static int fs_mount(dev_t dev,unsigned flags,struct fsdriver_node *vfs,unsigned *res)
 {
-	struct virtio_fs_init_metadata info;
+	uint32_t minor;
 	size_t n;
 	int r;
 	if (!(flags&REQ_RDONLY) || (flags&REQ_ISROOT))return EROFS;
@@ -266,8 +266,9 @@ static int fs_mount(dev_t dev,unsigned flags,struct fsdriver_node *vfs,unsigned 
 	if ((r=prepare(F_INIT,0,16))!=OK)goto fail;
 	put32(tx+IN_HEADER,VIRTIO_FS_FUSE_MAJOR);put32(tx+IN_HEADER+4,MINOR);
 	if ((r=request(16,&n))!=OK)goto fail;
-	if (virtio_fs_init_decode(rx,n+OUT_HEADER,unique,&info)!=OK ||
-	    info.minor>MINOR) { r=EPROTO;goto fail; }
+	if ((r=virtio_fs_init_negotiate(rx,n+OUT_HEADER,unique,MINOR,&minor))!=OK)
+		goto fail;
+	printf("virtio_fs: negotiated FUSE 7.%u (no optional flags)\n",minor);
 	if ((r=getattr(ROOT_ID,vfs,NULL))!=OK)goto fail;
 	if (!S_ISDIR(vfs->fn_mode)) { r=ENOTDIR;goto fail; }
 	root=&nodes[0];

@@ -101,6 +101,9 @@ def qualification(status, serial, nonce):
     marker = "virtio_fs: read-only export minix-ro mounted"
     if serial.count(marker) != 2:
         raise ValueError("both actual VirtIO-FS mount receipts not observed")
+    negotiated = re.findall(r"virtio_fs: negotiated FUSE 7\.(2[3-9]|3[01]) \(no optional flags\)", serial)
+    if len(negotiated) != 2:
+        raise ValueError("both actual FUSE negotiation receipts not observed")
     return RECEIPT
 
 

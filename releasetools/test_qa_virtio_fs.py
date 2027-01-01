@@ -75,7 +75,8 @@ class VirtioFsFixture(unittest.TestCase):
     def test_receipt_requires_complete_ordered_guest_and_driver(self):
         nonce = "uefi12345678"
         commands = [command for command, _, _ in guest_plan(nonce)]
-        serial = "virtio_fs: read-only export minix-ro mounted\n" * 2
+        serial = ("virtio_fs: negotiated FUSE 7.31 (no optional flags)\n"
+                  "virtio_fs: read-only export minix-ro mounted\n") * 2
         status = {"login": True, "completed_checks": ["ordinary boot"] + commands}
         self.assertEqual(qualification(status, serial, nonce), RECEIPT)
         for failed in (commands[:-1], commands[::-1], commands + commands[:1],

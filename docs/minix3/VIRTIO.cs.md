@@ -706,9 +706,19 @@ pouze nově vytvořený syntetický adresář přes ověřené read-only bind
 připojení. Dva cykly v moderním VirtIO-FS ověřují adresář a vnořený
 soubor, porovnání celého vícestránkového souboru, odmítnutí zápisu
 a vytvoření adresáře, odpojení, dvě potvrzení ze skutečného ovladače
-a nezměněný hostitelský export i diskový obraz. Spuštění samostatně
-značkou `[minix-virtio-fs]` na develop nebo ručním workflow; skutečný
-výsledek guest testu zatím čeká.
+a nezměněný hostitelský export i diskový obraz. První skutečný test
+CI 1 navázal moderní PCI spojení, ale připojení skončilo EPROTO.
+Démon virtiofsd 1.10.0 nabízí FUSE 7.38; původní klient místo sjednání
+nižší podporované verze odmítal odpověď nad 7.31. Oprava vyjedná
+nižší verzi; stále nevyžaduje žádné volitelné příznaky a odmítá
+nevyžádaný příznak, neplatnou verzi, identitu nebo délku odpovědi.
+Regrese prokáže chybu původního kódu pro partnera 7.38 a funkční
+sjednání 7.31 i 7.27. Přístupová pravidla zůstávají stejná.
+
+Značka `[minix-virtio-fs-fresh]` na develop spustí nový i386 build
+a skutečný test nového ovladače. Historický test se značkou
+`[minix-virtio-fs]` používá starší obraz a novou opravu nekvalifikuje.
+Výsledek opraveného guest testu zatím čeká.
 
 ### VirtIO Input (guest kvalifikace čeká)
 

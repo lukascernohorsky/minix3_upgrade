@@ -8,6 +8,7 @@ trap 'exit 1' HUP INT TERM
 lib=minix/lib/libvirtio
 cat > "$tmp/test.c" <<'C'
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include "virtio_fs_core.h"
@@ -70,7 +71,29 @@ int main(void)
 	assert(virtio_fs_init_decode(reply, sizeof(reply), unique, &init) == 0 &&
 	    init.minor == 36 && init.flags == UINT32_C(0x40000021) &&
 	    init.flags2 == 1);
-	puts("VirtIO-fs CPU-only configuration and FUSE INIT metadata fixtures passed");
+	/* A real peer may advertise its own maximum (7.38) while a
+	 * 7.31 client negotiates the lower version, with zero flags. */
+	uint32_t negotiated=0;
+	wire(reply + 20, 38, 4);
+	wire(reply + 28, 0, 4);
+	wire(reply + 48, 0, 4);
+	assert(virtio_fs_init_negotiate(reply,sizeof(reply),unique,31,&negotiated)==0 &&
+	    negotiated==31);
+	wire(reply + 20, 27, 4);
+	assert(virtio_fs_init_negotiate(reply,sizeof(reply),unique,31,&negotiated)==0 &&
+	    negotiated==27);
+	wire(reply + 28, 1, 4);
+	assert(virtio_fs_init_negotiate(reply,sizeof(reply),unique,31,&negotiated)==EPROTO &&
+	    negotiated==27);
+	wire(reply + 28, 0, 4);
+	assert(virtio_fs_init_negotiate(reply,sizeof(reply)-1,unique,31,&negotiated)==EPROTO &&
+	    negotiated==27);
+	assert(virtio_fs_init_negotiate(reply,sizeof(reply),unique+1,31,&negotiated)==EPROTO &&
+	    negotiated==27);
+	wire(reply + 20, 22, 4);
+	assert(virtio_fs_init_negotiate(reply,sizeof(reply),unique,31,&negotiated)==ENOTSUP &&
+	    negotiated==27);
+	puts("VirtIO-fs CPU-only configuration, FUSE INIT metadata and negotiation fixtures passed");
 	return 0;
 }
 C
