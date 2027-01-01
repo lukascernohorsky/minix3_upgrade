@@ -1,18 +1,28 @@
 name: MINIX i386 VirtIO Sound guest qualification
-# Manual-only: use a QEMU version with correct PCM_INFO completion lengths.
+# Opt-in only: use a QEMU version with correct PCM_INFO completion lengths.
 on:
+  push:
+    branches: [develop]
+    paths:
+      - '.github/workflows/minix-i386-virtio-snd-qualification.yml'
+      - 'releasetools/qa_virtio_snd.py'
+      - 'releasetools/test_qa_virtio_snd.py'
+      - 'releasetools/test_minix_uefi.py'
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
   sound:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[minix-virtio-snd]')
     runs-on: ubuntu-24.04
     container: debian:13
     timeout-minutes: 30
     env:
       BASE_RUN: '53143322791'
       BASE_SHA: 2902ed9cc471abb26228d5dae98abf152d35119f
+      BASE_ARTIFACT_ID: 18405028850
+      BASE_ARTIFACT_DIGEST: sha256:867d40d8b03912f308a96a663d6c3f8e77f0a86768ae576ba23e6125ea51cb9c
     steps:
       - name: Install ordinary QEMU prerequisites in isolated Debian job
         shell: bash
@@ -32,9 +42,9 @@ jobs:
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN" --jq .head_sha)" = "$BASE_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN" --jq .conclusion)" = success
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN/artifacts" --jq '.artifacts[] | select(.name == "minix-images" and .expired == false) | [.workflow_run.head_sha, .digest] | @tsv' > "$RUNNER_TEMP/sound-artifact"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN/artifacts" --jq '.artifacts[] | select(.name == "minix-images" and .expired == false) | [.id, .workflow_run.head_sha, .digest] | @tsv' > "$RUNNER_TEMP/sound-artifact"
           test "$(wc -l < "$RUNNER_TEMP/sound-artifact")" -eq 1
-          grep -Ex "$BASE_SHA[[:space:]]sha256:[0-9a-f]{64}" "$RUNNER_TEMP/sound-artifact"
+          grep -Fx "$(printf '%s\t%s\t%s' "$BASE_ARTIFACT_ID" "$BASE_SHA" "$BASE_ARTIFACT_DIGEST")" "$RUNNER_TEMP/sound-artifact"
           python3 -B releasetools/test_qa_virtio_snd.py
       - uses: actions/download-artifact@v4
         with:

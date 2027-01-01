@@ -1,8 +1,8 @@
 # i386 VirtIO Sound guest qualification / Kvalifikace VirtIO Sound
 
-Manual workflow only: `MINIX i386 VirtIO Sound guest qualification`.
+Opt-in workflow (manual or explicit `[minix-virtio-snd]` on develop): `MINIX i386 VirtIO Sound guest qualification`.
 It reuses the exactly identified, successful i386 CI #156 image and checks its
-raw checksum before and after the disposable modern PCI HDD snapshot. The
+artifact identity and published digest, then raw checksum before and after the disposable modern PCI HDD snapshot. The
 workflow refuses a missing or unqualified image. Debian 13 provides a
 separate QEMU >= 9.2; the ordinary main CI QEMU remains unchanged.
 
@@ -24,7 +24,7 @@ physical hardware, or new features such as mixer/event support.
 
 ## Česky
 
-Pouze ručně spuštěný test přesně ověřeného obrazu i386 CI #156 na samostatném
+Pouze výslovně spuštěný test (ručně nebo značkou `[minix-virtio-snd]` v develop) přesně ověřeného obrazu i386 CI #156 na samostatném
 QEMU v Debianu 13 (minimálně QEMU 9.2). Hlavní CI ani oprávnění ovladače se
 nemění. Starší QEMU 8.2.2 při PCM_INFO vykazuje pouze délku 4 bajtů; kontrolu
 úplné odpovědi v MINIXu neoslabujeme. Časovaný backend `none` nepoužívá
