@@ -72,11 +72,13 @@ static void stop_transport(void)
 	if (tx) { free_contig(tx,BUFFER_SIZE);tx=NULL; }
 	if (rx) { free_contig(rx,BUFFER_SIZE);rx=NULL; }
 }
-static int fault(void)
+static int fault_at(const char *stage)
 {
+	printf("virtio_fs: protocol failure at %s\n",stage);
 	stop_transport();
 	return EIO;
 }
+#define fault() fault_at(__func__)
 /* Linux errno is signed negative on the wire, not a local errno. */
 static int wire_error(uint32_t v)
 {
@@ -130,17 +132,27 @@ static int submit(unsigned queue,size_t body,int reply,size_t *received)
 	return ETIMEDOUT;
 complete:
 	(void)virtio_had_irq(device);virtio_irq_enable(device);
-	if (cookie!=&unique) return fault();
+	if (cookie!=&unique) return fault_at("completion cookie");
 	if (!reply)
-		return used==0?OK:fault();
-	if (used<OUT_HEADER || used>BUFFER_SIZE ||
-	    get32(rx)!=used || get64(rx+8)!=unique)
-		return fault();
+		return used==0?OK:fault_at("no-reply completion");
+	if (used<OUT_HEADER || used>BUFFER_SIZE) {
+		printf("virtio_fs: completion bytes=%zu\n",used);
+		return fault_at("completion length");
+	}
+	if (get32(rx)!=used || get64(rx+8)!=unique) {
+		printf("virtio_fs: reply header bytes=%u used=%zu id-match=%d\n",
+		    get32(rx),used,get64(rx+8)==unique);
+		return fault_at("reply header");
+	}
 	if (get32(rx+4)) {
 		uint32_t err=get32(rx+4);
 		if (used!=OUT_HEADER || err<UINT32_MAX-4094U)
-			return fault();
-		return wire_error(err);
+			return fault_at("error reply header");
+		result=wire_error(err);
+		if (result==EIO)
+			printf("virtio_fs: FUSE reply op=%u errno=%u\n",
+			    get32(tx+4),UINT32_C(0)-err);
+		return result;
 	}
 	*received=used-OUT_HEADER;
 	return OK;
@@ -321,6 +333,7 @@ static int fs_lookup(ino_t ino,char *name,struct fsdriver_node *vfs,int *mountpt
 		    (node->vfs.fn_mode&S_IFMT)!=(got.fn_mode&S_IFMT) ||
 		    (S_ISDIR(got.fn_mode) && node->parent!=dir) ||
 		    node->nlookup==UINT64_MAX || node->refs==UINT_MAX) {
+			printf("virtio_fs: lookup identity or reference mismatch\n");
 			(void)forget(id,1);return EIO;
 		}
 		node->nlookup++;node->vfs=got;
@@ -363,7 +376,11 @@ static int read_rpc(struct node *node,uint64_t pos,size_t bytes,int directory,si
 	put64(tx+IN_HEADER,node->fh);put64(tx+IN_HEADER+8,pos);
 	put32(tx+IN_HEADER+16,bytes);
 	if ((r=request(40,n))!=OK)return r;
-	return *n<=bytes?OK:fault();
+	if (*n>bytes) {
+		printf("virtio_fs: read reply bytes=%zu request=%zu\n",*n,bytes);
+		return fault_at("read reply length");
+	}
+	return OK;
 }
 static ssize_t fs_read(ino_t ino,struct fsdriver_data *data,size_t bytes,off_t pos,int call)
 {
@@ -373,9 +390,16 @@ static ssize_t fs_read(ino_t ino,struct fsdriver_data *data,size_t bytes,off_t p
 	if (!node)return ENOENT;
 	if (!S_ISREG(node->vfs.fn_mode))return EISDIR;
 	if (!bytes)return 0;
-	if ((r=read_rpc(node,pos,bytes,0,&n))!=OK)return r;
+	if ((r=read_rpc(node,pos,bytes,0,&n))!=OK) {
+		printf("virtio_fs: read RPC status=%d offset=%llu request=%zu\n",
+		    r,(unsigned long long)pos,bytes);
+		return r;
+	}
 	if (!n)return 0;
 	r=fsdriver_copyout(data,0,rx+OUT_HEADER,n);
+	if (r!=OK)
+		printf("virtio_fs: read copy status=%d offset=%llu bytes=%zu\n",
+		    r,(unsigned long long)pos,n);
 	return r==OK?(ssize_t)n:r;
 }
 static ssize_t fs_getdents(ino_t ino,struct fsdriver_data *data,size_t bytes,off_t *pos)
@@ -417,8 +441,12 @@ static int fs_stat(ino_t ino,struct stat *st)
 {
 	struct node *node=find(ino);struct fsdriver_node got;int r;
 	if (!node)return ENOENT;
-	if ((r=getattr(node->id,&got,st))!=OK)return r;
-	if (got.fn_ino_nr!=ino || (got.fn_mode&S_IFMT)!=(node->vfs.fn_mode&S_IFMT))return fault();
+	if ((r=getattr(node->id,&got,st))!=OK) {
+		printf("virtio_fs: stat getattr status=%d\n",r);
+		return r;
+	}
+	if (got.fn_ino_nr!=ino || (got.fn_mode&S_IFMT)!=(node->vfs.fn_mode&S_IFMT))
+		return fault_at("stat identity");
 	node->vfs=got;return OK;
 }
 /* VFS requires STATVFS after READSUPER. Report only local read-only

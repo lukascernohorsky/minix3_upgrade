@@ -62,7 +62,9 @@ class VirtioFsFixture(unittest.TestCase):
 
     def test_guest_commands(self):
         plan = guest_plan("uefi12345678")
-        self.assertEqual(len(plan), 21)
+        self.assertEqual(len(plan), 25)
+        self.assertEqual(sum("wc -c" in command and "cat " in command for command, _, _ in plan), 2)
+        self.assertEqual(sum("cmp " in command for command, _, _ in plan), 4)
         self.assertEqual(len({marker for _, marker, _ in plan}), len(plan))
         for command, _, _ in plan:
             self.assertLessEqual(len(command.encode("ascii")), 240)

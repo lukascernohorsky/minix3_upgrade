@@ -5,7 +5,10 @@
 #undef main
 static struct virtio_device mock_dev;
 static unsigned reset_count,alloc_count,ready,pending,timeout,bad_unique,bad_dir,bad_tag;
-static unsigned lookup_count[4],open_count[4],forgets,releases,destroyed,calls;
+static unsigned lookup_count[5],open_count[5],forgets,releases,destroyed,calls;
+static const char block_line[]="minix-virtio-fs-ordinary-block-0123456789\n";
+#define BLOCK_BYTES ((sizeof(block_line)-1)*300U)
+static size_t block_read_limit,last_read_request;
 static void *completion;
 static size_t response_len;
 static uint64_t handled_unique;
@@ -36,7 +39,7 @@ void free_contig(void *p,size_t n) { assert(!ready && !pending && n==BUFFER_SIZE
 static uint32_t server_minor=38, server_flags;
 static uint64_t host_ino(unsigned id) { return UINT64_C(0x200000000)+id; }
 static void attr(uint8_t *p,unsigned id) {
-	put64(p,host_ino(id));put64(p+8,id==1?0:5);put64(p+16,1);
+	put64(p,host_ino(id));put64(p+8,id==1?0:id==4?BLOCK_BYTES:5);put64(p+16,1);
 	put32(p+60,id==1?0040777:id==3?0120777:0106777);
 	put32(p+64,1);put32(p+68,1234);put32(p+72,1234);put32(p+80,4096);
 }
@@ -58,7 +61,7 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 	unsigned id=get64(in+16),op=get32(in+4);
 	size_t len=v[0].vp_size-IN_HEADER;
 	in+=IN_HEADER;
-	assert(id<=3);
+	assert(id<=4);
 	calls++;pending=1;completion=cookie;
 	if(timeout)return OK;
 	if(q==HIPRIO) {
@@ -82,16 +85,26 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 		assert(id==1 && len>1 && in[len-1]==0);
 		if(!strcmp((const char*)in,"file"))id=2;
 		else if(!strcmp((const char*)in,"link"))id=3;
+		else if(!strcmp((const char*)in,"blocks"))id=4;
 		else { response(out,0,UINT32_C(0)-2);break; }
 		lookup_count[id]++;
 		response(out,128,0);put64(body,id);put64(body+8,1);attr(body+40,id);break;
 	case F_OPEN: case F_OPENDIR:
-		assert((op==F_OPEN?id==2:id==1) && len==8 && !get32(in));
+		assert((op==F_OPEN?(id==2||id==4):id==1) && len==8 && !get32(in));
 		open_count[id]++;response(out,16,0);put64(body,100+id);break;
 	case F_READ: {
-		assert(id==2 && open_count[id] && len==40 && get64(in)==102);
-		uint64_t pos=get64(in+8);size_t max=get32(in+16),k=pos>=5?0:MIN(max,(size_t)(5-pos));
-		response(out,k,0);if(k)memcpy(body,"hello"+pos,k);break;
+		assert((id==2||id==4) && open_count[id] && len==40 && get64(in)==100+id);
+		uint64_t pos=get64(in+8);
+		size_t max=get32(in+16),file_size=id==4?BLOCK_BYTES:5;
+		size_t k=pos>=file_size?0:MIN(max,(size_t)(file_size-pos));
+		assert(max>0 && max<=BUFFER_SIZE-OUT_HEADER);
+		last_read_request=max;
+		if(id==4 && block_read_limit)k=MIN(k,block_read_limit);
+		response(out,k,0);
+		if(id==4) {
+			for(size_t i=0;i<k;i++)body[i]=block_line[(pos+i)%(sizeof(block_line)-1)];
+		} else if(k)memcpy(body,"hello"+pos,k);
+		break;
 	}
 	case F_READDIR: {
 		assert(id==1 && open_count[id] && len==40 && get64(in)==101);
@@ -107,7 +120,8 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 		assert(id && open_count[id] && len==24 && get64(in)==100+id && !get32(in+8));
 		open_count[id]--;releases++;response(out,0,0);break;
 	case F_DESTROY:
-		assert(!id && !len && !lookup_count[2] && !lookup_count[3] && !open_count[1] && !open_count[2]);
+		assert(!id && !len && !lookup_count[2] && !lookup_count[3] && !lookup_count[4] &&
+		    !open_count[1] && !open_count[2] && !open_count[4]);
 		destroyed++;response(out,0,0);break;
 	default:assert(!"unexpected mutation or protocol operation");
 	}
@@ -193,6 +207,35 @@ int main(void) {
 	server_minor=42;
 	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==ENOTSUP && !device && !alloc_count);
 
-	puts("PASS: actual VirtIO-FS FUSE mount, lookup, read, stat, directory, high-priority forget, release, destroy, reset and timeout");
+	/* Exercise the same 12600-byte ordinary file as the guest fixture. */
+	server_minor=38;
+	assert(fs_mount(0,REQ_RDONLY,&r,&flags)==OK);
+	assert(fs_lookup(r.fn_ino_nr,"blocks",&f,&mp)==OK && f.fn_size==BLOCK_BYTES);
+	assert(fs_stat(f.fn_ino_nr,&st)==OK && st.st_size==BLOCK_BYTES && st.st_ino==f.fn_ino_nr);
+	static char blockbuf[BUFFER_SIZE];
+	struct fsdriver_data bd={.ptr=blockbuf,.size=sizeof(blockbuf)};
+	/* An ordinary short read must not be mistaken for an error or EOF. */
+	block_read_limit=1024;
+	assert(fs_read(f.fn_ino_nr,&bd,4096,0,FSC_READ)==1024);
+	for(size_t i=0;i<1024;i++)assert(blockbuf[i]==block_line[i%(sizeof(block_line)-1)]);
+	block_read_limit=0;
+	assert(fs_read(f.fn_ino_nr,&bd,4096,1024,FSC_READ)==4096);
+	for(size_t i=0;i<4096;i++)assert(blockbuf[i]==block_line[(1024+i)%(sizeof(block_line)-1)]);
+	/* Buffered multi-block read with normal short final block and exact EOF. */
+	for(size_t off=0;off<BLOCK_BYTES;) {
+		size_t expected=MIN(4096U,BLOCK_BYTES-off);
+		assert(fs_read(f.fn_ino_nr,&bd,4096,off,FSC_READ)==(ssize_t)expected);
+		for(size_t i=0;i<expected;i++)
+			assert(blockbuf[i]==block_line[(off+i)%(sizeof(block_line)-1)]);
+		off+=expected;
+	}
+	assert(fs_read(f.fn_ino_nr,&bd,4096,BLOCK_BYTES,FSC_READ)==0);
+	assert(fs_read(f.fn_ino_nr,&bd,sizeof(blockbuf),0,FSC_READ)==BLOCK_BYTES);
+	assert(last_read_request==BUFFER_SIZE-OUT_HEADER);
+	for(size_t i=0;i<BLOCK_BYTES;i++)assert(blockbuf[i]==block_line[i%(sizeof(block_line)-1)]);
+	assert(fs_putnode(f.fn_ino_nr,1)==OK && !lookup_count[4] && !find(f.fn_ino_nr));
+	fs_unmount();assert(!alloc_count && !pending && !device);
+
+	puts("PASS: actual VirtIO-FS FUSE mount, lookup, multi-block/short/EOF read, stat, directory, high-priority forget, release, destroy, reset and timeout");
 	return 0;
 }

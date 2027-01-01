@@ -67,7 +67,7 @@ def guest_plan(nonce):
         marker = nonce + "-fs-" + label
         checks.append((f"({command}) && echo {marker}", marker, None))
 
-    step("prepare", f"mkdir {mount} && test ! -e {reference}")
+    step("prepare", f"mkdir {mount} && test ! -e {reference} && test ! -e {reference}.copy")
     step("reference", f"i=0; while [ \"$i\" -lt {REPEATS} ]; do "
          f"printf '%s\\n' {LINE} || exit 1; i=$((i+1)); done >{reference}")
     for attempt in (1, 2):
@@ -77,6 +77,9 @@ def guest_plan(nonce):
              f"ls {mount} | grep '^blocks$'")
         step(prefix + "read", f'test "$(cat {mount}/test-file)" = minix-virtio-fs-readonly && '
              f'test "$(cat {mount}/nested/item)" = nested-ordinary')
+        step(prefix + "blocks-meta", f"test -f {mount}/blocks && test -s {mount}/blocks")
+        step(prefix + "blocks-size", f'c={reference}.copy; cat {mount}/blocks >"$c" && '
+             f'test "$(wc -c <"$c")" -eq {len(FILES["blocks"])} && rm "$c"')
         step(prefix + "blocks", f"cmp {reference} {mount}/blocks")
         step(prefix + "deny-write", f"! (printf forbidden >{mount}/new-file)")
         step(prefix + "deny-mkdir", f"! mkdir {mount}/new-dir")

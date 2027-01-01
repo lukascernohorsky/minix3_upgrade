@@ -40,7 +40,7 @@ binary=/usr/lib/qemu/virtiofsd
 test -x "$binary"
 "$binary" --version | tee "$out/virtiofsd-version.log"
 sudo --non-interactive timeout --kill-after=5s 20m "$binary" \
-  --sandbox namespace --socket-path "$sock" --shared-dir "$view" \
+  --sandbox namespace --log-level debug --socket-path "$sock" --shared-dir "$view" \
   >"$out/virtiofsd.log" 2>&1 &
 daemon=$!
 for i in $(seq 1 100); do
