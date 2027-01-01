@@ -1621,3 +1621,35 @@ Lokálně prošel hostitelský úsek formátování a porovnání (běžně i UB
 a kontrola rozpoznávání potvrzovacích řádků; skutečné spuštění v MINIXu
 a ověření paměťových omezení čekají na CI. Nejde ještě o provoz skutečného
 AHCI, připojení kořenového SATA filesystému, instalaci ani restart z disku.
+
+### Identita SATA kořene a samostatný nativní EFI profil
+
+Instalační inventář obsahuje nově skutečný dvouobjektový nástroj
+`cdprobe`. Oba x86 datové modely překládají běžné produkční zdroje;
+statické linkování a kontrolovaný AMD64 instalační inventář vyžadují
+všech třináct nástrojů správného IPC profilu. Výběr kořene používá
+podpis disku MBR nebo GUID EFI oddílu GPT, nikoli odhad čísla disku.
+Neúspěšné čtení či uzavření nesmí vytvořit potvrzení výběru kořene.
+Skutečné nástroje partition, gptsetup a cdprobe v běžném i UBSan
+testu ověřily výběr MBR a GPT po přesunu ze slotu 0 do 3; shodné
+identity dvou lokálních obrazů a chyba uzavření jsou odmítnuty.
+Jde pouze o soukromé soubory obrazů. Překlady a částečné linky
+produkčních objektů ELF32 IPC56 a ELF64 IPC56/120 prošly.
+
+Nativní AMD64 EFI loader získává samostatný, zatím pouze sestavovaný
+profil pro instalovaný SATA disk. Identitu načte ze skutečné cesty
+EFI oddílu předané firmwarem a její délku z Device Path Utilities.
+Do existujícího bufferu zaváděcích parametrů vloží podle pevného
+profilu MBR nebo GPT přesný `rootmbr` či `rootesp` a `ahci=yes`;
+zachová pořadí bajtů a sériovou konzoli. Číslo SATA portu není číslem
+MINIX zařízení. Chybějící či jiné úložiště je odmítnuto.
+Běžné i UBSan testy ověřily totožnou identitu i po přesunu portu
+a odmítnutí jiného profilu či příliš malého výstupu.
+
+Skutečné NBMake sestavení PE32+ pro vývojový i instalovaný profil
+lokálně prošlo v IPC56 i IPC120 včetně kontroly importů a relokací.
+Runcom sestaví oba profily. Instalovaný profil zůstává mimo export
+vývojových médií a zatím se nespouští; teprve funkční RS/PCI/AHCI,
+přepnutí kořene z RAM na SATA a přihlášení z instalovaného disku jej
+opravňují k dalšímu plnému ověření. Ochrana produkčního vydání i BIOS
+instalátoru zůstává beze změny.

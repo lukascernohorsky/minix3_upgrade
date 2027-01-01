@@ -142,6 +142,9 @@ partition.o
 repartition.o
 [gptsetup]
 gptsetup.o
+[cdprobe]
+cdprobe.o
+gpt.o
 [mkfs_mfs]
 mkfs.o
 [installlib64]

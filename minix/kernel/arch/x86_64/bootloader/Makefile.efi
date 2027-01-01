@@ -5,6 +5,7 @@ ARCH=${SRCTOP}/minix/kernel/arch/x86_64
 LOADER=${ARCH}/bootloader
 COMMON=${SRCTOP}/common/lib/libc/string
 SOURCES=${LOADER}/native_efi_main.c ${LOADER}/native_efi_finish.c \
+    ${LOADER}/native_efi_identity.c \
     ${LOADER}/native_loader.c ${LOADER}/native_transfer.S \
     ${ARCH}/boot_memory.c ${ARCH}/experimental/bootstrap_memory.c \
     ${COMMON}/memcpy.c ${COMMON}/memset.c ${COMMON}/memcmp.c \

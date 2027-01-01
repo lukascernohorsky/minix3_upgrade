@@ -37,7 +37,7 @@ C
             -nostdinc -I"$inc" -isystem "$builtin" -std=gnu99 -Wall -Werror \
             -c "$work/tape.c" -o "$work/tape-$bits-$order.o"
     done
-    for app in devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax gzip; do
+    for app in devsize partition repartition gptsetup cdprobe mkfs_mfs dd cmp stat cp ln pax gzip; do
         component=minix/commands/$app
         prog=$app
         bindir=/usr/bin
@@ -49,6 +49,7 @@ C
             ln) component=bin/ln; bindir=/bin;;
             dd) component=bin/dd; bindir=/bin; source="args.c conv.c dd.c misc.c position.c conv_tab.c dd_hostops.c";;
             cmp) component=usr.bin/cmp; source="cmp.c misc.c regular.c special.c";;
+            cdprobe) source="cdprobe.c gpt.c";;
             stat) component=usr.bin/stat;;
             gzip) component=usr.bin/gzip
                 component_flags="-I$root/common/dist/zlib -I$root/external/bsd/bzip2/dist -I$root/external/public-domain/xz/dist/src/liblzma/api";;
@@ -93,5 +94,5 @@ C
             grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
         done
     done
-    printf '%s\n' "PASS: production NBMake ELF$bits IPC$MINIX_IPC_PAYLOAD twelve installer programs, actual objects and install paths"
+    printf '%s\n' "PASS: production NBMake ELF$bits IPC$MINIX_IPC_PAYLOAD thirteen installer programs, actual objects and install paths"
 done

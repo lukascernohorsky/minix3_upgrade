@@ -56,6 +56,7 @@ sh releasetools/test_x86_native_random_driver.sh "$nb" "$sdk"
 sh releasetools/test_x86_native_install_utils.sh "$nb" "$sdk"
 sh releasetools/test_install_utility_bytes.sh
 sh releasetools/test_install_durable_metadata.sh
+sh releasetools/test_install_root_identity.sh
 sh releasetools/test_minix_install_sizeup.sh "$sdk"
 sh releasetools/test_minix_partition_geometry.sh "$sdk"
 sh releasetools/test_ahci_bounds.sh
@@ -146,7 +147,9 @@ cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_root_pool.c -o "$work/root-pool-test"
 "$work/root-pool-test"
 AMD64_BMAKE_KERNEL_EXPORT_DIR="$work/kernel" sh releasetools/test_amd64_kernel_bmake.sh "$nb" "$sdk"
+sh releasetools/test_amd64_efi_identity.sh
 AMD64_BMAKE_EFI_EXPORT_DIR="$work/efi" sh releasetools/test_amd64_efi_bmake.sh "$nb" "$sdk"
+AMD64_BMAKE_EFI_PROFILE=installed sh releasetools/test_amd64_efi_bmake.sh "$nb" "$sdk"
 bios_probe_status=0
 sh releasetools/test_amd64_bios_transfer.sh "$nb" "$sdk" || bios_probe_status=$?
 sh releasetools/test_x86_native_vfs_exec_grants.sh "$sdk"
@@ -194,14 +197,14 @@ if grep -aFq 'HOST_AHCI_COMPLETE_IMAGE_VERIFIED' "$init/ahci_data_probe.elf"; th
 fi
 # Verify actual ELF64 links for the separate installer tools, without
 # adding them to the qualification login root.
-for app in devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax gzip; do
+for app in devsize partition repartition gptsetup cdprobe mkfs_mfs dd cmp stat cp ln pax gzip; do
     test -s "$init/$app.elf"
 done
 sh releasetools/stage_amd64_shell_root.sh --installer "$init"
 sh releasetools/test_amd64_userland_loader.sh --installer "$sdk" "$init/install-tools"
 sh releasetools/test_amd64_install_stage.sh "$init"
 sh releasetools/stage_amd64_shell_root.sh "$init"
-for app in devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax gzip; do
+for app in devsize partition repartition gptsetup cdprobe mkfs_mfs dd cmp stat cp ln pax gzip; do
     test ! -e "$init/install/$app.elf"
 done
 test ! -e "$init/install/ahci_data_probe.elf"

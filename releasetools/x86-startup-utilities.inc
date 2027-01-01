@@ -21,7 +21,7 @@ if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk mount 
 case "${X86_INSTALL_UTILITIES:-no}" in
     no) ;;
     yes) test "$bits" = 64
-         programs="$programs devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax gzip"
+         programs="$programs devsize partition repartition gptsetup cdprobe mkfs_mfs dd cmp stat cp ln pax gzip"
          # These pure compression archives have no IPC imports. The dual-model
          # archive recipes use the compact header profile for both models;
          # scope that selection here, not to the installer or its libc.
@@ -39,7 +39,7 @@ case "${X86_AHCI_DATA_PROBE:-no}" in
 esac
 for app in $programs; do
     component=bin/$app
-    case "$app" in id|uname|fmt|cut|wc|cmp|stat|gzip) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service|devmand) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; devsize|partition|repartition|gptsetup) component=minix/commands/$app;; mkfs_mfs) component=minix/usr.sbin/mkfs.mfs/v3;; esac
+    case "$app" in id|uname|fmt|cut|wc|cmp|stat|gzip) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service|devmand) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; devsize|partition|repartition|gptsetup|cdprobe) component=minix/commands/$app;; mkfs_mfs) component=minix/usr.sbin/mkfs.mfs/v3;; esac
     component_obj="$startup/$app"
     mkdir "$component_obj"
     component_mode=
@@ -48,6 +48,7 @@ for app in $programs; do
         cp) sources="cp.c utils.c";;
         dd) sources="args.c conv.c dd.c misc.c position.c conv_tab.c dd_hostops.c";;
         cmp) sources="cmp.c misc.c regular.c special.c";;
+        cdprobe) sources="cdprobe.c gpt.c";;
         date) sources='date.c netdate.c';;
         fmt) sources="fmt.c head.c";;
         sysctl) sources="sysctl.c sysctl_hostops.c";;

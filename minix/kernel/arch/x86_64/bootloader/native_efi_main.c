@@ -1,6 +1,7 @@
 /* Native EFI volume reader. Trusted development ESP, no runtime protocols. */
 #include "native_efi_finish.h"
 #include "native_efi_acpi.h"
+#include "native_efi_identity.h"
 #include <minix/type.h>
 #include <minix/com.h>
 #include <string.h>
@@ -48,6 +49,25 @@ done:
     return bad;
 }
 
+#ifdef MINIX_AMD64_EFI_INSTALLED_PROFILE
+/* Build-only installed profile; ordinary development media never use it.
+ * Firmware supplies the path and its exact length. No arbitrary boot options
+ * or filesystem/disk enumeration fallback are accepted. */
+static int installed_identity(EFI_HANDLE device, char *params, size_t capacity)
+{
+    EFI_GUID device_path=EFI_DEVICE_PATH_PROTOCOL_GUID;
+    EFI_GUID utilities_guid=EFI_DEVICE_PATH_UTILITIES_PROTOCOL_GUID;
+    EFI_DEVICE_PATH_PROTOCOL *path=NULL;
+    EFI_DEVICE_PATH_UTILITIES_PROTOCOL *utils=NULL;
+    if (EFI_ERROR(bs->HandleProtocol(device,&device_path,(void **)&path)) ||
+        !path || !bs->LocateProtocol ||
+        EFI_ERROR(bs->LocateProtocol(&utilities_guid,NULL,(void **)&utils)) ||
+        !utils || !utils->GetDevicePathSize) return -1;
+    return amd64_efi_sata_identity((const uint8_t *)path,
+        utils->GetDevicePathSize(path),params,capacity);
+}
+#endif
+
 static EFI_STATUS run(EFI_HANDLE image)
 {
     EFI_GUID loaded=EFI_LOADED_IMAGE_PROTOCOL_GUID,fs=EFI_SIMPLE_FILE_SYSTEM_PROTOCOL_GUID;
@@ -57,8 +77,17 @@ static EFI_STATUS run(EFI_HANDLE image)
     CHAR16 names[][16]={L"\\kernel",L"\\ds",L"\\rs",L"\\pm",L"\\sched",L"\\vfs",
         L"\\memory",L"\\tty",L"\\mib",L"\\vm",L"\\pfs",L"\\mfs",L"\\init"};
     _Static_assert(sizeof(names)/sizeof(names[0])==NR_BOOT_MODULES+1,"boot image order");
-    if (EFI_ERROR(bs->HandleProtocol(image,&loaded,(void **)&li)) ||
-        EFI_ERROR(bs->HandleProtocol(li->DeviceHandle,&fs,(void **)&volume)) ||
+    if (EFI_ERROR(bs->HandleProtocol(image,&loaded,(void **)&li)) || !li)
+        return EFI_NOT_FOUND;
+#ifdef MINIX_AMD64_EFI_INSTALLED_PROFILE
+    char selector[64];
+    int selector_bytes=installed_identity(li->DeviceHandle,selector,sizeof(selector));
+    if (selector_bytes<0) {
+        serial_write("NATIVE: INSTALLED SATA IDENTITY UNAVAILABLE\r\n");
+        return EFI_UNSUPPORTED;
+    }
+#endif
+    if (EFI_ERROR(bs->HandleProtocol(li->DeviceHandle,&fs,(void **)&volume)) ||
         EFI_ERROR(volume->OpenVolume(volume,&root))) return EFI_NOT_FOUND;
     in.module_count=NR_BOOT_MODULES+1;
     for (size_t i=0;i<in.module_count;i++) if (read_module(root,names[i],i)) {
@@ -116,6 +145,13 @@ static EFI_STATUS run(EFI_HANDLE image)
 #endif
     _Static_assert(sizeof(console_params)<=sizeof(in.params),"EFI console parameters");
     memcpy(in.params,console_params,sizeof(console_params));
+#ifdef MINIX_AMD64_EFI_INSTALLED_PROFILE
+    /* Replace only the final empty field of the fixed console arguments. */
+    if ((size_t)selector_bytes>sizeof(in.params)-(sizeof(console_params)-1))
+        return EFI_INVALID_PARAMETER;
+    memcpy(in.params+sizeof(console_params)-1,selector,(size_t)selector_bytes);
+    serial_write("NATIVE: INSTALLED SATA IDENTITY PREPARED\r\n");
+#endif
     serial_write("NATIVE: ALLOCATION READY\r\n");
     return amd64_native_efi_finish(image,bs,&in,(void *)(uintptr_t)in.handoff_va,
         map,AMD64_BOOTSTRAP_MAX_MAP_BYTES);

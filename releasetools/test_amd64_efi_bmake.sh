@@ -38,6 +38,15 @@ builtin=$("$cc" -print-file-name=include)
 payload=$(awk '$1=="#define" && $2=="MINIX_IPC_CONFIG_PAYLOAD_BYTES" {print $3}' "$sdk/minix/ipc_abi_config.h")
 case "$payload" in 56|120) ;; *) exit 2;; esac
 cppflags="-D__NetBSD__ -D__minix -D_MINIX -D_MINIX_SYSTEM=1 -D__kernel__ -nostdinc -I$sdk -isystem $builtin -I$root/minix -I$arch/include -I$arch -I$loader -I$root/sys -I$root/sys/external/bsd/gnu-efi/dist/inc -DGNU_EFI_USE_MS_ABI -DMINIX_AMD64_EFI_SEPARATE_SERIAL"
+case "${AMD64_BMAKE_EFI_PROFILE:-development}" in
+    development) ;;
+    installed)
+        # Qualification-only build. Never export via the existing RAM-root
+        # media path or advertise an installed-disk boot.
+        [ -z "${AMD64_BMAKE_EFI_EXPORT_DIR:-}" ] || exit 2
+        cppflags="$cppflags -DMINIX_AMD64_EFI_INSTALLED_PROFILE";;
+    *) exit 2;;
+esac
 cflags="-m64 -std=gnu99 -fshort-wchar -ffreestanding -fpie -fvisibility=hidden -fno-ident -fno-builtin -fno-stack-protector -U_FORTIFY_SOURCE -mno-red-zone -mgeneral-regs-only -fno-asynchronous-unwind-tables -O2 -Werror"
 "$nbmake" -r -C "$work" -f "$loader/Makefile.efi" SRCTOP="$root" \
     CC="$cc" LD="$ld" NM="${NM:-nm}" READELF="$readelf" CPPFLAGS="$cppflags" CFLAGS="$cflags" > "$work/build.log" 2>&1
@@ -71,4 +80,8 @@ if [ -n "${AMD64_BMAKE_EFI_EXPORT_DIR:-}" ]; then
     mkdir "$AMD64_BMAKE_EFI_EXPORT_DIR"
     cp "$image" "$work/pe" "$work/sections" "$AMD64_BMAKE_EFI_EXPORT_DIR/"
 fi
-echo "PASS: real NetBSD memory functions and NBMake native PE32+ EFI loader/IPC$payload (build only)"
+if [ "${AMD64_BMAKE_EFI_PROFILE:-development}" = installed ]; then
+    echo "PASS: native PE32+ installed SATA selector loader/IPC$payload (build only, not a released image)"
+else
+    echo "PASS: real NetBSD memory functions and NBMake native PE32+ EFI loader/IPC$payload (build only)"
+fi

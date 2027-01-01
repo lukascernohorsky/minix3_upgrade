@@ -48,8 +48,11 @@ find_mbr(const char *id)
 			perror(path);
 			return 1;
 		}
-		n = read(fd, mbr, sizeof(mbr));
-		close(fd);
+		do { n = read(fd, mbr, sizeof(mbr)); } while (n < 0 && errno == EINTR);
+		if (close(fd) < 0) {
+			perror(path);
+			return 1;
+		}
 		if (n < 512) {
 			fprintf(stderr, "Cannot read MBR on %s\n", path);
 			return 1;
@@ -129,9 +132,10 @@ int main(int argc, char **argv)
 			fflush(stderr);
 
 			fd = open(name, O_RDONLY);
-			if ((fd < 0) && (errno != ENXIO)) {
-				fprintf(stderr, "open '%s' failed: %s\n",
-				        name, strerror(errno));
+			if (fd < 0) {
+				if (errno != ENXIO && errno != ENODEV && errno != ENOENT)
+					fprintf(stderr, "open '%s' failed: %s\n",
+					        name, strerror(errno));
 				continue;
 			}
 
@@ -141,8 +145,11 @@ int main(int argc, char **argv)
 				close(fd);
 				continue;
 			}
-			r = read(fd, pvd, sizeof(pvd));
-			close(fd);
+			do { r = read(fd, pvd, sizeof(pvd)); } while (r < 0 && errno == EINTR);
+			if (close(fd) < 0) {
+				perror(name);
+				continue;
+			}
 			if (r != sizeof(pvd)) {
 				continue;
 			}

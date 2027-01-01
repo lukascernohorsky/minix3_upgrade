@@ -1624,3 +1624,37 @@ and prompt parser tests passed locally (normal and UBSan formatter);
 full guest execution and memory-budget verification require hosted CI.
 This is a writable RAM-file installer-tool trial, not AHCI I/O,
 mounted SATA root, clean disk installation or release qualification.
+
+### Installed SATA root identity, separate native EFI build profile
+
+The native installer inventory now includes the real two-object
+`cdprobe` root locator. Both x86 data models compile the normal sources,
+and the AMD64 static link/stage must include all thirteen installer
+utilities with matching profile and byte inventory. The locator keeps
+MBR/GPT identity resolution by the observed disk signature or ESP GUID;
+read/close failures cannot produce a successful root result. A host test
+uses actual partition, gptsetup and cdprobe tools with ordinary regular
+images and a read-only local device-name adapter: MBR and GPT each
+resolve after moving from slot 0 to slot 3, duplicate local identities
+and failed close are refused. Normal and UBSan passed, along with
+production ELF32 IPC56 and ELF64 IPC56/120 object builds and partial links.
+
+The AMD64 native EFI loader additionally has an explicit, build-only
+installed SATA profile. It obtains the loaded ESP's device path and exact
+length from firmware, accepts only the fixed SATA MBR/GPT ESP identity
+rather than the controller's port number, retains the raw identifier's
+byte order and passes an exact `rootmbr` or `rootesp` plus `ahci=yes` to
+the existing parameter buffer with the unchanged console fields.
+Missing or unrelated storage identity is refused, not substituted with
+a guessed disk. Firmware must provide Device Path Utilities. Normal and
+UBSan valid-data trials prove that moving the SATA port preserves the
+selector and insufficient output or a removable path publishes none.
+
+The actual NBMake development and separate installed PE32+ profiles
+both built locally for IPC56 and IPC120, including the existing
+closed-import and relocation checks. Runcom repeats both builds;
+the installed profile cannot be exported through the development-media
+builder. It is not booted, installed or advertised as release media:
+native RS/PCI/AHCI, real RAM-to-SATA root switching and disk login
+remain separate qualification requirements. No release gate or BIOS
+installer refusal is removed.
