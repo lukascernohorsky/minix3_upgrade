@@ -104,6 +104,8 @@ sh releasetools/test_minix_printf_builtin.sh
 sh releasetools/test_vfs_last_dir_path.sh
 sh releasetools/test_vfs_open_truncation.sh
 sh releasetools/test_minix_sh_output.sh
+sh releasetools/test_minix_sh_format.sh
+MINIX_SH_FORMAT_SANITIZE=1 sh releasetools/test_minix_sh_format.sh
 sh releasetools/test_minix_cat_write.sh
 sh releasetools/test_minix_gzip_compress.sh
 sh releasetools/test_amd64_gzip_heap_budget.sh

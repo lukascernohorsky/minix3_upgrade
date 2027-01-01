@@ -334,13 +334,34 @@ void
 doformat(struct output *dest, const char *f, va_list ap)
 {
 #if	HAVE_VASPRINTF
-	char *s;
+	char *s = NULL;
 
-	vasprintf(&s, f, ap);
-	if (s == NULL)
-		error("Could not allocate formatted output buffer");
+	/* Literal output and an unqualified string need no intermediate
+	 * allocation. In particular, printf's %s conversion uses this path.
+	 * Keep the general libc formatter for all other format strings. */
+	if (strchr(f, '%') == NULL) {
+		outstr(f, dest);
+		return;
+	}
+	if (strcmp(f, "%s") == 0) {
+		va_list copy;
+		const char *str;
+
+		va_copy(copy, ap);
+		str = va_arg(copy, char *);
+		va_end(copy);
+		if (str != NULL) {
+			outstr(str, dest);
+			return;
+		}
+	}
+	if (vasprintf(&s, f, ap) < 0 || s == NULL) {
+		/* Do not invoke the failing formatter again in error(). */
+		out2str("sh: could not format output\n");
+		error(NULL);
+	}
 	outstr(s, dest);
-	free(s);     
+	free(s);
 #else	/* !HAVE_VASPRINTF */
 	static const char digit[] = "0123456789ABCDEF";
 	char c;

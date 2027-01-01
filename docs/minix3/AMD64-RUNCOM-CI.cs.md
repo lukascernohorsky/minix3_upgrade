@@ -1206,3 +1206,19 @@ Lokálně prošel regresní test skutečných dočasných souborů a
 pevného seznamu konzolových značek. Příčina chyby produkčního
 hostovaného běhu ještě není prokázána a přihlášení z instalovaného
 SATA disku zůstává samostatnou podmínkou vydání.
+
+CI #101 na `d7e0c6d1` v obou IPC profilech prokázala běžnou
+exkluzivní tvorbu prázdného souboru v podadresáři, ale při původním
+formátovaném zápisu zůstal výsledek prázdný (`RESTORE_PROBE_EMPTY`).
+Samotné otevření už tedy není vysvětlením. Importovaný shell při každém
+formátování zbytečně alokoval mezivýsledek přes vasprintf, dokonce i
+pro literál a prosté %s. Při chybě formátování navíc volal chybu se
+stejným formátovacím mechanismem. Shell nyní literál a prosté %s vypíše
+přímo do původního výstupního bufferu a obecné formáty stále zpracuje
+libc. Chybný stav obecného formátování se nehlásí rekurzivně.
+Regresní test skutečného těla doformat s řízeným selháním alokace
+selhal na původním kódu a prošel běžně i pod UBSan na opravě. Zůstává
+povinný původní skutečný příkaz printf a pozdější nezávislé formátovací
+testy v hostovaném systému, takže se samotné selhání nepovažuje
+za úspěch. Cíl hostovaného CI je ověřit, zda tato oprava řeší konkrétní
+prázdný výstup; příčina v nativním běhu zatím není definitivně potvrzena.
