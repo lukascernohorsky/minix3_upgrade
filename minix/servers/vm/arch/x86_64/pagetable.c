@@ -762,6 +762,18 @@ pt_discard_boot_clone(pt_t *child, struct pt64_vm_boot_page *pages, size_t count
 {
     if (!child || !owned(child) || !pages || count>PT64_BOOT_BIND_PAGES)
         panic("VM: invalid detached clone discard");
+    /* Validate the complete detached inventory before releasing any
+     * payload frame. The construction root is inactive and serialized. */
+    for (size_t i=0;i<count;++i) {
+        const struct pt64_vm_boot_page *p=&pages[i];
+        struct vm_pt64_mapping leaf;
+        if (vm_pt64_lookup(&child->pt_tree,p->va,&leaf)!=VM_PT64_OK ||
+            leaf.phys!=p->phys || leaf.prot!=p->prot)
+            panic("VM: detached clone ownership invariant");
+        for (size_t j=0;j<i;++j)
+            if (pages[j].va==p->va || pages[j].phys==p->phys)
+                panic("VM: detached clone duplicate ownership");
+    }
     while (count) {
         struct pt64_vm_boot_page *p=&pages[--count];
         struct vm_pt64_mapping leaf;

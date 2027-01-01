@@ -1486,3 +1486,15 @@ samostatné testy. Dokončovací runcom navíc vyžaduje skutečná sériová
 potvrzení uvolnění obrazu a odmítnutí RS v BIOS i EFI hostu při
 stávajícím pokusu o start RTC. Ověření nového kandidáta za běhu
 zatím čeká; PCI/AHCI a instalace SATA rootu stále nejsou aktivní.
+
+### Úplná validace oddělené evidence před rollbackem
+
+Po CI #114 uvolnění odděleného obrazu nejprve ověří úplnou evidenci
+stránek před odstraněním prvního listu či vrácením datové stránky.
+Společnou funkci používá rollback běžného nativního fork/exec i
+samostatné uvolnění obrazu RS. Stávající kontroly jednotlivých listů
+při uvolnění a fatální odmítnutí zůstávají platné. Hostitelská regrese
+používá pouze běžné platné záznamy, vyžaduje všechna ověření před
+prvním odmapováním, kontroluje pořadí uvolnění a vyčištění metadat
+včetně prázdné evidence. Příprava nevytváří endpoint, nepřiděluje
+oprávnění ani neaktivuje službu; instalace SATA stále není ověřena.

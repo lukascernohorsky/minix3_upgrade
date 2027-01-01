@@ -1480,3 +1480,15 @@ runcom completion lane additionally requires the real serial release
 and RS ENOTSUP receipts in its BIOS and EFI guests, from the existing
 RTC service start attempt. Current candidate runtime verification is
 pending; there is still no PCI/AHCI activation or SATA-root install.
+
+### Complete detached inventory validation before rollback
+
+Following CI #114, detached-image release now validates the complete
+inventory before removing any leaf or returning any payload frame.
+This shared helper is used by ordinary native fork/exec rollback and
+independent RS image release. The existing per-leaf release checks and
+fatal refusal remain authoritative. The inert host regression uses
+only ordinary valid records, requires all lookups before the first
+unmap, verifies release order and cleared metadata, and includes the
+empty inventory. This preparation does not create an endpoint, grant
+privileges or activate a service; SATA installation remains unqualified.
