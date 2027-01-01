@@ -1256,3 +1256,16 @@ aggregate 4,917/5,038 pages against the unchanged 5,120-page limit. Actual
 loader checks remain authoritative; ordinary and minimal roots are
 unchanged. This is RAM-root fixture capacity, not SATA/release
 qualification; secure random readiness remains independent.
+
+### Native RS image preflight
+
+After CI #105 the ordinary RAM-root archive fixture is verified in both
+IPC profiles. The next preparatory step separates reading and validating
+the static ELF64 image from process creation. RS reads a temporary image
+(or uses the existing retained copy) and checks it with the real libexec
+parser before `srv_fork_endpoint`. A temporary image is released exactly
+once on refusal or setup failure; retained shared images keep their
+existing ownership path. The host test uses inert records to check
+ordering and ownership, not actual service startup. Existing RS/PM/VM
+authorization, unsupported process-creation refusal and SATA/release
+requirements remain unchanged.

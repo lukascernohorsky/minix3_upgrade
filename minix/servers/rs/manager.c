@@ -577,12 +577,43 @@ struct rproc *rp;
 /*===========================================================================*
  *				create_service				     *
  *===========================================================================*/
+#if defined(__x86_64__) && defined(__LP64__)
+/* A temporary image belongs to this start attempt only. Shared retained
+ * images are managed by the existing SF_USE_COPY/free_slot path. */
+static void
+release_native_service_image(struct rproc *rp, int *temporary)
+{
+  if (*temporary) {
+      free_exec(rp);
+      *temporary = 0;
+  }
+}
+
+static int
+prepare_native_service_image(struct rproc *rp, int use_copy, int *temporary)
+{
+  int r;
+  *temporary = 0;
+  if (!use_copy) {
+      r = read_exec(rp);
+      if (r != OK) return r;
+      *temporary = 1;
+  }
+  r = rs_native_preflight_exec(rp->r_exec, rp->r_exec_len);
+  if (r != OK) release_native_service_image(rp, temporary);
+  return r;
+}
+#endif
+
 int create_service(struct rproc *rp, int publish_pending)
 {
 /* Create the given system service. */
   int child_proc_nr_e, child_proc_nr_n;		/* child process slot */
   pid_t child_pid;				/* child's process id */
   int s, use_copy, has_replica;
+#if defined(__x86_64__) && defined(__LP64__)
+  int temporary = 0;
+#endif
   extern char **environ;
   struct rprocpub *rpub;
 
@@ -615,6 +646,17 @@ int create_service(struct rproc *rp, int publish_pending)
       return(EPERM);
   }
 
+#if defined(__x86_64__) && defined(__LP64__)
+  /* Read and validate before acquiring any child, privileges or resources.
+   * Keep the exact private bytes for the existing exec path. */
+  s = prepare_native_service_image(rp, use_copy, &temporary);
+  if (s != OK) {
+      printf("RS: preparing service image failed: %d\n", s);
+      free_slot(rp);
+      return s;
+  }
+#endif
+
   /* Now fork and branch for parent and child process (and check for error).
    * After fork()ing, we need to pin RS memory again or pagefaults will occur
    * on future writes.
@@ -624,6 +666,9 @@ int create_service(struct rproc *rp, int publish_pending)
   child_pid= srv_fork_endpoint(rp->r_uid, 0, &child_proc_nr_e);	/* Force group to wheel for now */
   if(child_pid <= 0) {
       printf("RS: srv_fork() failed (error %d)\n", child_pid);
+#if defined(__x86_64__) && defined(__LP64__)
+      release_native_service_image(rp, &temporary);
+#endif
       free_slot(rp);
       return(child_pid < 0 ? child_pid : EIO);
   }
@@ -644,6 +689,9 @@ int create_service(struct rproc *rp, int publish_pending)
   if ((s = sys_privctl(child_proc_nr_e, SYS_PRIV_SET_SYS, &rp->r_priv)) != OK
 	|| (s = sys_getpriv(&rp->r_priv, child_proc_nr_e)) != OK) {
 	printf("RS: unable to set privilege structure: %d\n", s);
+#if defined(__x86_64__) && defined(__LP64__)
+	release_native_service_image(rp, &temporary);
+#endif
 	cleanup_service(rp);
 	vm_memctl(RS_PROC_NR, VM_RS_MEM_PIN, 0, 0);
 	return s;
@@ -652,6 +700,9 @@ int create_service(struct rproc *rp, int publish_pending)
   /* Set the scheduler for this process */
   if ((s = sched_init_proc(rp)) != OK) {
 	printf("RS: unable to start scheduling: %d\n", s);
+#if defined(__x86_64__) && defined(__LP64__)
+	release_native_service_image(rp, &temporary);
+#endif
 	cleanup_service(rp);
 	vm_memctl(RS_PROC_NR, VM_RS_MEM_PIN, 0, 0);
 	return s;
@@ -665,6 +716,7 @@ int create_service(struct rproc *rp, int publish_pending)
           printf("RS: %s uses an in-memory copy\n",
               srv_to_string(rp));
   }
+#if !defined(__x86_64__) || !defined(__LP64__)
   else {
       if ((s = read_exec(rp)) != OK) {
           printf("RS: read_exec failed: %d\n", s);
@@ -673,14 +725,19 @@ int create_service(struct rproc *rp, int publish_pending)
           return s;
       }
   }
+#endif
   if(rs_verbose)
         printf("RS: execing child with srv_execve()...\n");
   s = srv_execve(child_proc_nr_e, rp->r_exec, rp->r_exec_len, rpub->proc_name,
         rp->r_argv, environ);
+#if defined(__x86_64__) && defined(__LP64__)
+  release_native_service_image(rp, &temporary);
+#else
   if(!use_copy) {
         /* The temporary image is no longer needed, even if exec failed. */
         free_exec(rp);
   }
+#endif
   {
       int pin = vm_memctl(RS_PROC_NR, VM_RS_MEM_PIN, 0, 0);
       if (s == OK && pin != OK) s = pin;

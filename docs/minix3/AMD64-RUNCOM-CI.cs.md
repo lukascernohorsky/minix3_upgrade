@@ -1263,3 +1263,15 @@ obrazu a zásobníku plus 64 stránek haldy (rezerva 13/2 stránky) a souhrn
 skutečné kontroly loaderu; běžný a minimální kořen zůstávají beze změny.
 Jde pouze o kapacitu RAM-root testu, nikoli kvalifikaci SATA/release;
 bezpečný zdroj entropie zůstává samostatnou podmínkou.
+
+### Předběžná validace nativního obrazu RS
+
+Po CI #105 je běžný RAM-root archivní test ověřen v obou IPC profilech.
+Další přípravná etapa odděluje načtení a validaci statického ELF64 od
+založení procesu. RS načte dočasný obraz (nebo použije existující
+sdílenou kopii) a ověří jej skutečným parserem libexec před voláním
+`srv_fork_endpoint`. Dočasný obraz se při odmítnutí nebo selhání
+přípravy uvolní pouze jednou; správa trvalých sdílených kopií zůstává
+stávající. Host test s neaktivními záznamy ověřuje pořadí a vlastnictví,
+nikoli skutečný start služby. Stávající autorizace RS/PM/VM, odmítnutí
+nepodporovaného vytvoření procesu a pravidla SATA/release se nemění.

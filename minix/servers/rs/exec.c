@@ -18,6 +18,29 @@ static struct exec_loaders {
 	{ NULL }
 };
 
+#if defined(__x86_64__) && defined(__LP64__)
+/* Validate the static native image without allocating a child or executing
+ * any loader callback. Use exactly the existing RS loader's parameters. */
+int
+rs_native_preflight_exec(char *exec, size_t exec_len)
+{
+    struct exec_info execi;
+    static struct libexec_native_image_plan plan;
+    int r;
+
+    if (!exec || !exec_len || (uintmax_t)exec_len > INT64_MAX) return EINVAL;
+    memset(&execi, 0, sizeof(execi));
+    execi.stack_high = minix_get_user_sp();
+    execi.stack_size = DEFAULT_STACK_LIMIT;
+    execi.hdr = exec;
+    execi.filesize = execi.hdr_len = exec_len;
+    memset(&plan, 0, sizeof(plan));
+    r = libexec_native_prepare_image(&execi, &plan);
+    memset(&plan, 0, sizeof(plan));
+    return r;
+}
+#endif
+
 int srv_execve(int proc_e, char *exec, size_t exec_len, char *progname,
 	char **argv, char **envp)
 {

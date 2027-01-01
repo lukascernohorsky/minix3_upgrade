@@ -6,6 +6,9 @@ struct rprocupd;
 struct rs_edit_input;
 
 /* exec.c */
+#if defined(__x86_64__) && defined(__LP64__)
+int rs_native_preflight_exec(char *exec, size_t exec_len);
+#endif
 int srv_execve(int proc_e, char *exec, size_t exec_len, char *progname,
 	char *argv[], char **env);
 
