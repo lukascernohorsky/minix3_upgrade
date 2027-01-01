@@ -28,6 +28,10 @@ on:
       - 'releasetools/test_x86_native_mthread_archive.sh'
       - 'releasetools/test_x86_native_staged_sdk.sh'
       - 'releasetools/test_x86_production_native_archives.sh'
+      - 'releasetools/test_x86_native_compression_archives.sh'
+      - 'common/lib/libc/hash/sha2/sha2.c'
+      - 'common/lib/libc/gen/bswap64.c'
+      - 'external/public-domain/xz/lib/Makefile'
       - '.github/workflows/minix-amd64-toolchain-candidate.yml'
       - '.github/workflows/minix-amd64-clang-host.yml'
   workflow_dispatch:

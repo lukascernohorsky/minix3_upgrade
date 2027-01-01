@@ -411,3 +411,17 @@ hard links and mode; separate symlink test avoids unsupported host
 symlink metadata operations. The 33-application RAM root excludes pax.
 Native guest pax and gzip, actual release extraction, SATA I/O and
 installation/restart remain unqualified; release guards unchanged.
+
+The full production compression manifests now also require the 69-member
+liblzma archive from the in-tree XZ NBMake recipe, alongside zlib (15) and
+bzip2 (7), in ELF32 and ELF64. The demand-linked ordinary XZ SHA256
+client uses the real libc SHA2 and bswap64 providers; SHA2 finalization
+array bounds now agree with the installed declarations without changing
+the ABI. The exact residual allocator imports are `calloc`, `free`, and
+`malloc`; omitting liblzma must leave the requested XZ entry points
+unresolved. The explicit `--host-model` lane uses target headers and host
+tools, with imported fallthrough warnings nonfatal only in that lane.
+Local host ELF64 execution verified XZ SHA256 roundtrip and rejection of
+truncated and damaged streams, without linking the host liblzma. Native
+MINIX Clang/binutils qualification remains a separate required gate. This
+is not an installed gzip executable or guest SATA installation.

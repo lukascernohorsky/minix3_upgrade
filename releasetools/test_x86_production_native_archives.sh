@@ -167,8 +167,8 @@ for bits in 32 64; do
         "PASS: ELF$bits full libm demand client closes through actual numeric and compiler-rt archives; missing-libm control detected"; do
         test "$(grep -Fxc "$marker" "$log")" -eq 1
     done
-    for lib in z bz2; do
-        case "$lib" in z) n=15;; bz2) n=7;; esac
+    for lib in z bz2 lzma; do
+        case "$lib" in z) n=15;; bz2) n=7;; lzma) n=69;; esac
         for marker in \
             "PASS: actual MINIX Clang + MINIX binutils ELF$bits complete production lib$lib archive ($n objects)" \
             "PASS: ELF$bits lib$lib demand client resolves compression providers; exact residual libc imports and missing-library control verified"; do

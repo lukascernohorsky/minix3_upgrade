@@ -410,3 +410,17 @@ a režim; symlink zvlášť bez nepodporované změny jeho metadat. Běžný
 33aplikační RAM root pax neobsahuje. Nativní běh pax/gzip v hostu,
 vybalení release, SATA I/O, instalace a restart stále nejsou kvalifikovány.
 Ochrany release zůstávají beze změny.
+
+Úplné produkční manifesty komprese nyní vyžadují i 69členný archiv
+liblzma z původního NBMake receptu XZ vedle zlib (15) a bzip2 (7),
+v ELF32 i ELF64. Běžný klient XZ SHA256 používá skutečné providery libc
+SHA2 a bswap64; rozměry polí ve finalizaci SHA2 odpovídají instalovaným
+deklaracím beze změny ABI. Přesné zbývající importy alokátoru jsou
+`calloc`, `free` a `malloc`; při vynechání liblzma musejí požadované
+funkce XZ zůstat nevyřešené. Explicitní režim `--host-model` používá
+cílové hlavičky a nástroje hostitele, nepřerušuje kompilaci pouze kvůli
+zděděným fallthrough varováním v tomto režimu. Lokální běh ELF64 na
+hostiteli ověřil kompresi/dekompresi XZ s SHA256 a odmítnutí zkráceného i
+poškozeného proudu bez linkování hostitelské liblzma. Kvalifikace nativním
+MINIX Clang/binutils zůstává samostatnou povinnou kontrolou. Nejde o
+instalovanou utilitu gzip ani instalaci ze SATA v běžícím MINIXu.
