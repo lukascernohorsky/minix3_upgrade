@@ -1404,3 +1404,50 @@ nevyřešených silných symbolů (bez spuštění). Jde o přípravu a vlastnic
 startu služby. Odmítnutí nativního privilegovaného forku a nekompatibilita
 starého loaderu trvají; aktivace PCI/AHCI ani nezávislá instalace a
 restart nejsou prokázány.
+
+### Ukončení dynamického adresního prostoru potvrzené kernelem po CI #112
+
+[Nativní runcom CI #112](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53157502836)
+prošlo 2/2 (IPC56 a IPC120) na `2554ea5df1a801423a513fedb8c6024cd47f627d`.
+Původní nativní cesta VM při ukončení spoléhala na pořadí `SYS_CLEAR`
+a `VM_EXIT` v PM a z něj odvozovala odstranění živého kernelového
+kořene; následně kontrolovala vlastní inventáře stránek. Nativní kernel
+nyní při úspěšném odstranění adresního prostoru zaznamená přesný dynamický
+endpoint včetně generace a předchozí kernelový kořen. Autorizovaná VM
+musí potvrzení ověřit proti uvolněnému kernelovému slotu před uvolněním
+živého obrazu i případného již odstraněného předchůdce a potvrdit dokončení
+až po uvolnění vlastněných stránek a soukromých metadat. Kernel zároveň
+odmítá opakované použití slotu s dosud nepotvrzeným úklidem.
+Jde o interní VMCTL operaci pevné velikosti dostupnou výhradně VM, bez
+exportu adres, mapování paměti, vytváření procesů nebo přidělování
+privilegií. Dosavadní autorizace PM v kernelu i nativní ukončení pouze
+běžných uživatelských procesů zůstávají beze změny. VM odmítá uvolnění
+endpointu s jeho vlastním připraveným exec; nesouvisející transakci nemění.
+Záporné potvrzení ponechá oba inventáře beze změny. Selhání potvrzení po
+nevratném uvolnění je fatální, nikoli důvod k tichému použití nejasného stavu.
+
+Hostitelský regresní test provádí skutečnou kernelovou kontrolu potvrzení
+a koordinaci úklidu VM s neaktivními záznamy procesů a stránek. Ověřuje
+živý slot, jinou generaci a kořen, nevyčištěné položky kernelového kořene,
+cizího volajícího, potvrzení před kontrolou, úspěšný úklid samotného
+obrazu i s předchůdcem, odmítnutí s opakováním a duplicitní potvrzení.
+Prošel běžně i pod UBSan. Nezavádí se oprávnění k vytvoření nativní
+služby; skutečná aktivace PCI/AHCI ani instalace a restart ze SATA zatím
+nejsou kvalifikovány.
+
+Nativní PM také kontroluje vlastníka aktivního VFS exec před kopírováním
+metadat. Dříve mohlo odmítnuté kopírování nebo zastaralý endpoint v
+`PM_EXEC_NEW` vyvolat paniku PM ještě před kontrolou transakce. Nyní PM
+vrací nativní stav bez změny procesových metadat. Požadavek RS musí
+odpovídat živému dynamickému privilegovanému potomkovi RS, se shodným
+endpointem v metadatech, bez změny identity a s neprázdným omezeným
+rámcem argumentů. Restart RS navíc vyžaduje, aby přesný potomek již
+přijal newexec; zastaralé, běžné či nepřipravené cíle odmítne bez jejich
+spuštění nebo signalizace. Jde o zpřesnění stávající cesty PM, nikoli o autorizaci
+kopírování v kernelu nebo startu služby. Původní cesta PM pro i386 se
+nemění. Hostitelské testy skutečného PM prošly pro oba IPC profily včetně
+zastaralého endpointu, cizího vlastníka, odmítnutého kopírování, opakování
+a odmítnutí metadat služby. Kontroly nativního jádra a produkčního
+linkování VM/RS rovněž prošly v IPC56 a IPC120 v hostitelském modelu GCC
+(nejde o běh MINIX). Změněné jednotky PM a společného VMCTL se překládají
+pro ELF32 s vypnutými nativními podmínkami.

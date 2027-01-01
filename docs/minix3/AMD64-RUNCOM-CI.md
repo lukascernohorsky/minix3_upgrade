@@ -1400,3 +1400,49 @@ undefined symbols in the GCC host model in IPC56 and IPC120 (not run).
 This is preparation and ownership, not new service admission. The existing
 native privileged fork refusal and legacy loader incompatibility remain;
 no PCI/AHCI activation or independent install/reboot is claimed.
+
+### Kernel-confirmed dynamic root retirement after CI #112
+
+[Native runcom CI #112](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53157502836)
+passed 2/2 (IPC56 and IPC120) at `2554ea5df1a801423a513fedb8c6024cd47f627d`.
+Previously the native VM exit path relied on the PM ordering of
+`SYS_CLEAR` and `VM_EXIT` to infer that a live kernel root had been
+retired, then validated its own frame inventories. The native kernel now
+records the exact dynamic endpoint and previous kernel root when it
+successfully retires that address space. The authenticated VM must
+check this receipt against the empty kernel slot before freeing either
+the live image or its already retired predecessor, and acknowledge it
+only after all owned pages and private metadata have been released.
+The kernel also refuses reuse of a slot with an outstanding receipt.
+This is a fixed-size, VM-only internal VMCTL operation, with no address
+export, mapping, process creation or privilege grant. The existing
+kernel PM authorization and native ordinary-user-only exit admission are
+unchanged. VM refuses to release an endpoint with its own staged exec
+record; an unrelated transaction is not altered. Negative receipts leave
+both VM inventories intact. An acknowledgement failure after irreversible
+release is fatal rather than silently reusing ambiguous state.
+
+The host regression executes the actual kernel receipt predicate and VM
+retirement coordination with inert process and page records. It covers
+live slots, other generations and roots, incomplete kernel root fields,
+wrong caller, acknowledgement before check, successful single-image and
+predecessor release, denied receipt with retry, and duplicate ack. It
+passes with and without UBSan. No native service creation admission is
+added; actual PCI/AHCI activation and installation/reboot from SATA remain
+unqualified.
+
+Native PM also checks the active VFS exec owner before copying metadata.
+Previously a denied copy or stale endpoint in `PM_EXEC_NEW` could panic
+PM before the transaction validation. It now returns the native status
+without changing process metadata. RS requests must name a live dynamic
+privileged child of RS, with matching metadata endpoint, unchanged
+credentials and a bounded nonempty argument frame. RS restart also
+requires that the exact child already accepted newexec; stale, ordinary
+and unprepared targets are rejected without executing or signaling them.
+This narrows the existing PM path; it does not authorize any kernel copy or service exec.
+The original i386 PM path is unchanged. The actual PM host-model tests
+pass for both IPC profiles, including stale, wrong-owner, denied-copy,
+retry and service metadata rejection cases. The native kernel core and
+VM/RS production link gates also passed for IPC56 and IPC120 in the GCC
+host model (not a MINIX runtime). The altered PM and common VMCTL units
+compile for ELF32 with native gates excluded.

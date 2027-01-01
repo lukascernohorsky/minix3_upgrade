@@ -725,6 +725,15 @@ static struct service_root {
  * until final SYS_EXEC publishes the new register frame. The serialized
  * in-flight exec transaction remains singular. */
 static struct service_root exec_replacements[NR_PROCS];
+/* SYS_CLEAR retires the kernel root before VM_EXIT releases its private
+ * inventory. Keep the exact dead generation and root until VM confirms
+ * that release, so a free kernel slot alone cannot authorize recycling. */
+static struct native_exit_receipt {
+    endpoint_t endpoint;
+    phys_bytes root;
+    int checked;
+} exit_receipts[NR_PROCS];
+
 static size_t released_root_offsets[2*NR_PROCS];
 static struct amd64_native_root_pool released_roots={
     released_root_offsets,0,__arraycount(released_root_offsets)};
@@ -1047,7 +1056,8 @@ amd64_boot_commit_fork(struct proc *parent, const struct pt64_fork_bind *req,
     struct proc *p=proc_addr(req->child_slot);
     struct service_root *slot=&services[req->child_slot];
     struct service_root *replacement=&exec_replacements[req->child_slot];
-    if (slot->owner || slot->retired || slot->private_offset ||
+    if (exit_receipts[req->child_slot].root ||
+        slot->owner || slot->retired || slot->private_offset ||
         replacement->owner || replacement->retired || replacement->private_offset ||
         !p->p_seg.fpu_state) return EBUSY;
     if (!n || n>PT64_BOOT_BIND_PAGES || n!=fork_count)
@@ -1605,6 +1615,31 @@ amd64_boot_switch_copy(struct proc *p, int enter)
     return r==AMD64_NATIVE_CR3_OK ? OK : EFAULT;
 }
 
+/* Only the actual VM may confirm an exact empty dynamic slot. This does
+ * not make a process runnable, permit a copy, or return a physical address.
+ * A failed check or acknowledgment leaves the receipt and slot reuse
+ * guard intact. VM acknowledges after its owned frames have been freed. */
+int
+amd64_boot_exit_receipt(endpoint_t endpoint, phys_bytes root, int ack)
+{
+    int slot=_ENDPOINT_P(endpoint);
+    if (!amd64_boot_kernel_active() ||
+        get_cpulocal_var(proc_ptr)!=initial_vm ||
+        slot<NR_BOOT_MODULES || slot>=NR_PROCS || !root ||
+        (ack!=0 && ack!=1)) return EPERM;
+    struct proc *p=proc_addr(slot);
+    struct native_exit_receipt *receipt=&exit_receipts[slot];
+    if (!isemptyp(p) || p->p_endpoint!=endpoint ||
+        p->p_seg.p_cr3 || p->p_seg.p_cr3_v || p->p_seg.p_cr3_pages ||
+        p->p_seg.p_cr3_phys_bits ||
+        receipt->endpoint!=endpoint || receipt->root!=root) return EBUSY;
+    if (ack) {
+        if (!receipt->checked) return EPERM;
+        memset(receipt,0,sizeof(*receipt));
+    } else receipt->checked=1;
+    return OK;
+}
+
 /* On UP a stopped dynamic process can return its zeroed kernel table
  * reservation after normal SYS_CLEAR. The VM still owns its construction
  * tree and payload release. Static boot frames remain quarantined. */
@@ -1628,14 +1663,19 @@ release_address_space(struct proc *p)
         size_t count;
         struct service_root *other=slot==&services[p->p_nr] ?
             &exec_replacements[p->p_nr] : &services[p->p_nr];
-        if (slot->retired || other->owner || other->retired ||
+        struct native_exit_receipt *receipt=&exit_receipts[p->p_nr];
+        if (receipt->root || slot->retired || other->owner || other->retired ||
             other->private_offset || exec_start.pending ||
             get_cpulocal_var(proc_ptr)!=proc_addr(PM_PROC_NR) ||
             !RTS_ISSET(p,RTS_PROC_STOP) || priv(p)!=priv_addr(USER_PRIV_ID) ||
             (priv(p)->s_flags&SYS_PROC)) return EPERM;
         int r=private_root_retire_preflight(slot,leaves,&count);
         if (r!=OK) return r;
+        /* Capture identity before private_root_retire clears the root.
+         * The receipt is not usable until do_clear marks the slot FREE. */
+        const phys_bytes root=slot->arena.base;
         private_root_retire(slot,leaves,count);
+        *receipt=(struct native_exit_receipt){p->p_endpoint,root,0};
     } else {
         memset(slot->arena.words,0,SERVICE_TABLES*PAGE);
         slot->owner=NULL;

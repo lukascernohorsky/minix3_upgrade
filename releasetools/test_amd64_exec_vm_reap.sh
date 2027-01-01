@@ -53,7 +53,8 @@ static int check_ok=1,bind_ok=1,snapshot_ok=1,inventory_ok=1,dma_owner;
 static int release_pinned,release_anon,release_tree,release_staged;
 static struct private_pt *inventory_fail_slot;
 static unsigned live_preflight,prior_preflight,abort_calls;
-static int abort_result,alias_mode;
+static int abort_result,alias_mode,exit_receipt_result;
+static unsigned exit_checks,exit_acks,expected_release_count;
 #define panic(...) assert(0)
 static struct private_pt *private_slot(pt_t *pt) {return pt->slot;}
 static int vm_dma_has_owner(int ep) {(void)ep;return dma_owner;}
@@ -103,6 +104,13 @@ static void pt_discard_boot_clone(pt_t *pt,struct pt64_vm_boot_page *pages,size_
 }
 static int native_exec_abort_receipts(endpoint_t ep)
 {assert(ep==42);abort_calls++;return abort_result;}
+static int native_exit_receipt(endpoint_t ep,phys_bytes root,int ack)
+{
+    assert(ep==42&&root==0x300000);
+    if (!ack) { assert(!release_tree);exit_checks++;return exit_receipt_result; }
+    assert((unsigned)release_tree==expected_release_count&&exit_checks&&exit_receipt_result==OK&&!exit_acks);
+    exit_acks++;return OK;
+}
 C
 extract() {
     awk -v fn="$1" -v ret="$2" '$0 ~ "^"fn"\\(" {p=1;print ret} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
@@ -125,7 +133,8 @@ static void reset(int fork)
         .vm_flags=VMF_INUSE,.vm_total=fork?4096:8192,.vm_pt={PT64_VM_SEALED,&oldslot,2}},.valid=1};
     check_ok=bind_ok=snapshot_ok=inventory_ok=1;dma_owner=0;
     release_pinned=release_anon=release_tree=release_staged=0;
-    inventory_fail_slot=NULL;live_preflight=prior_preflight=abort_calls=0;abort_result=OK;
+    inventory_fail_slot=NULL;live_preflight=prior_preflight=abort_calls=exit_checks=exit_acks=0;
+    abort_result=exit_receipt_result=OK;expected_release_count=2;
 }
 int main(void)
 {
@@ -161,11 +170,30 @@ int main(void)
         assert(!memcmp(&live,&vmproc[2],sizeof(live))&&!memcmp(&prior,&retired_execs[2],sizeof(prior)));
         assert(!memcmp(&live_root,&newslot,sizeof(live_root))&&!memcmp(&prior_root,&oldslot,sizeof(prior_root)));
         inventory_fail_slot=NULL;
+        /* A valid VM inventory and PM exit flag are not proof of kernel
+         * retirement. Do not free or acknowledge a refused receipt. */
+        assert(!exit_checks&&!exit_acks);
+        exit_receipt_result=EBUSY;
+        assert(pt_release_user_root(&vmproc[2])==EBUSY&&exit_checks==1&&!exit_acks&&!release_tree);
+        assert(!memcmp(&live,&vmproc[2],sizeof(live))&&!memcmp(&prior,&retired_execs[2],sizeof(prior)));
+        assert(!memcmp(&live_root,&newslot,sizeof(live_root))&&!memcmp(&prior_root,&oldslot,sizeof(prior_root)));
+        exit_receipt_result=OK;
         assert(pt_release_user_root(&vmproc[2])==OK&&release_tree==2&&release_anon==2-fork&&release_pinned==fork&&!retired_execs[2].valid);
-        assert(!oldslot.kernel_root&&!newslot.kernel_root);
+        assert(!oldslot.kernel_root&&!newslot.kernel_root&&exit_checks==2&&exit_acks==1);
         assert(pt_release_user_root(&vmproc[2])==EFAULT&&release_tree==2);
     }
-    puts("PASS: exit with predecessor validates both records before releasing either, including second preflight failure and retry");
+    puts("PASS: exit validates both inventories and exact kernel retirement receipt before release; acknowledgement follows release");
+    reset(0);
+    /* Ordinary exit without a predecessor, also refuse while an active
+     * unpublished image belongs to this exact endpoint. */
+    memset(&retired_execs[2],0,sizeof retired_execs[2]);
+    vmproc[2].vm_flags|=VMF_EXITING;expected_release_count=1;
+    exec_pending.target=42;exec_pending.prepared=1;
+    assert(pt_release_user_root(&vmproc[2])==EBUSY&&!exit_checks&&!release_tree);
+    exec_pending.target=43; /* unrelated transaction is not this owner */
+    assert(pt_release_user_root(&vmproc[2])==OK&&release_tree==1&&exit_acks==1);
+    assert(exec_pending.prepared&&exec_pending.target==43);
+    puts("PASS: single-image exit refuses its own pending stage and preserves an unrelated stage");
     for (int fork=0;fork<2;++fork) {
         for (int alias=1;alias<=(fork?2:4);++alias) {
             reset(fork);
@@ -211,3 +239,70 @@ int main(void)
 C
 ${CC:-cc} -std=c17 -Wall -Wextra -Werror ${EXEC_RETIRE_TEST_CFLAGS:-} "$tmp/test.c" -o "$tmp/test"
 "$tmp/test"
+
+# Exercise actual read/ack kernel gate against inert records. There is no
+# host IPC, scheduling, physical memory access or real process creation.
+cat > "$tmp/receipt.c" <<'C'
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdio.h>
+#define NR_BOOT_MODULES 2
+#define NR_PROCS 4
+#define EPERM (-1)
+#define EBUSY (-16)
+#define OK 0
+#define _ENDPOINT_P(x) ((x)%100)
+typedef int endpoint_t;
+typedef uint64_t phys_bytes;
+struct proc { endpoint_t p_endpoint; int empty;
+    struct { phys_bytes p_cr3; void *p_cr3_v; size_t p_cr3_pages; int p_cr3_phys_bits; } p_seg; };
+static struct proc slots[NR_PROCS];
+static struct proc *initial_vm=&slots[1], *current;
+static int active=1;
+static struct native_exit_receipt { endpoint_t endpoint; phys_bytes root; int checked; } exit_receipts[NR_PROCS];
+#define get_cpulocal_var(x) current
+#define proc_addr(n) (&slots[n])
+#define isemptyp(p) ((p)->empty)
+static int amd64_boot_kernel_active(void){ return active; }
+C
+awk '/^amd64_boot_exit_receipt\(/ {print "int";p=1;n++} p{print} p&&/^}/{exit} END{if(n!=1)exit 1}' "$root/minix/kernel/arch/x86_64/boot_vm.c" >> "$tmp/receipt.c"
+cat >> "$tmp/receipt.c" <<'C'
+int main(void)
+{
+    const endpoint_t ep=102;
+    const phys_bytes root=UINT64_C(0x12345000);
+    slots[2].p_endpoint=ep; current=initial_vm;
+    exit_receipts[2]=(struct native_exit_receipt){ep,root,0};
+    struct native_exit_receipt saved=exit_receipts[2];
+    assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY); /* not cleared */
+    slots[2].empty=1;
+    assert(amd64_boot_exit_receipt(ep,root,1)==EPERM); /* no check */
+    assert(amd64_boot_exit_receipt(202,root,0)==EBUSY); /* other generation */
+    assert(amd64_boot_exit_receipt(ep,root+4096,0)==EBUSY);
+    assert(amd64_boot_exit_receipt(101,root,0)==EPERM); /* static slot */
+    assert(amd64_boot_exit_receipt(104,root,0)==EPERM);
+    assert(amd64_boot_exit_receipt(ep,0,0)==EPERM);
+    assert(amd64_boot_exit_receipt(ep,root,2)==EPERM);
+    active=0;assert(amd64_boot_exit_receipt(ep,root,0)==EPERM);active=1;
+    current=&slots[0];assert(amd64_boot_exit_receipt(ep,root,0)==EPERM);current=initial_vm;
+    slots[2].p_seg.p_cr3=root;assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3=0;
+    slots[2].p_seg.p_cr3_v=&slots[2];assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3_v=NULL;
+    slots[2].p_seg.p_cr3_pages=1;assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3_pages=0;
+    slots[2].p_seg.p_cr3_phys_bits=32;assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY);slots[2].p_seg.p_cr3_phys_bits=0;
+    assert(!memcmp(&saved,&exit_receipts[2],sizeof saved));
+    assert(amd64_boot_exit_receipt(ep,root,0)==OK&&exit_receipts[2].checked);
+    assert(amd64_boot_exit_receipt(ep,root,0)==OK); /* retry is harmless */
+    assert(amd64_boot_exit_receipt(ep,root+4096,1)==EBUSY&&exit_receipts[2].root==root);
+    assert(amd64_boot_exit_receipt(ep,root,1)==OK&&!exit_receipts[2].root&&!exit_receipts[2].checked);
+    assert(amd64_boot_exit_receipt(ep,root,1)==EBUSY); /* cannot replay */
+    slots[2].p_endpoint=202;
+    exit_receipts[2]=(struct native_exit_receipt){202,root,0};
+    assert(amd64_boot_exit_receipt(ep,root,0)==EBUSY); /* same root, different generation */
+    assert(amd64_boot_exit_receipt(202,root,0)==OK&&amd64_boot_exit_receipt(202,root,1)==OK);
+    puts("PASS: actual kernel exit receipt requires VM, empty slot, exact generation/root and checked single acknowledgement");
+    return 0;
+}
+C
+${CC:-cc} -std=c17 -Wall -Wextra -Werror ${EXEC_RETIRE_TEST_CFLAGS:-} "$tmp/receipt.c" -o "$tmp/receipt"
+"$tmp/receipt"

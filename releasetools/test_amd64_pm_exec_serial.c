@@ -13,10 +13,14 @@ struct mproc *mp;
 message m_in;
 int who_e;
 static struct exec_info newexec;
+static unsigned metadata_copies;
+static int metadata_copy_result;
 int sys_vircopy(endpoint_t src,vir_bytes s,endpoint_t dst,vir_bytes t,phys_bytes n,int flags)
 {
-    if(src!=VFS_PROC_NR || dst!=SELF || s!=(vir_bytes)&newexec ||
+    if((src!=VFS_PROC_NR && src!=RS_PROC_NR) || dst!=SELF || s!=(vir_bytes)&newexec ||
         n!=sizeof(newexec) || flags) __builtin_trap();
+    metadata_copies++;
+    if (metadata_copy_result!=OK) return metadata_copy_result;
     memcpy((void *)t,&newexec,sizeof(newexec));
     return OK;
 }
@@ -32,6 +36,12 @@ void exit_restart(struct mproc *rmp)
     exit_sent_count[exit_count++]=count;
 }
 void panic(const char *msg,...) { (void)msg; __builtin_trap(); }
+/* Rejected restart must not execute, signal, or reply to a target. */
+int sys_exec(endpoint_t e,vir_bytes sp,vir_bytes name,vir_bytes pc,vir_bytes ps)
+{(void)e;(void)sp;(void)name;(void)pc;(void)ps;__builtin_trap();}
+int sys_kill(endpoint_t e,int sig){(void)e;(void)sig;__builtin_trap();}
+int check_sig(pid_t p,int sig,int ksig){(void)p;(void)sig;(void)ksig;__builtin_trap();}
+void reply(int slot,int result){(void)slot;(void)result;__builtin_trap();}
 int pm_isokendpt(endpoint_t ep, int *slot)
 {
     const int n=_ENDPOINT_P(ep);
@@ -86,13 +96,50 @@ int main(void)
     strcpy(mproc[a].mp_name,"original");mproc[a].mp_frame_addr=1234;mproc[a].mp_frame_len=32;
     mproc[a].mp_svuid=7;mproc[a].mp_svgid=8;mproc[a].mp_effuid=12;mproc[a].mp_effgid=13;
     mproc[a].mp_flags|=TAINTED;
+    /* Native metadata copy errors and stale endpoints must not panic PM
+     * or modify the target. An exact VFS owner can retry after failure. */
+    struct mproc original=mproc[a];
+    metadata_copy_result=EFAULT;
+    CHECK(stage(a,0)==EFAULT && metadata_copies==1);
+    CHECK(!memcmp(&original,&mproc[a],sizeof original));
+    metadata_copy_result=OK;
+    m_in.m_lexec_pm_exec_new.endpt=_ENDPOINT(1,a);
+    CHECK(do_newexec()==EINVAL && metadata_copies==1);
+    who_e=RS_PROC_NR;m_in.m_lexec_pm_exec_new.endpt=a;
+    CHECK(do_newexec()==EPERM && metadata_copies==1);
+    /* Inert service record: a kernel denial of the metadata copy must
+     * be returned to RS without changing the existing PM record. */
+    const unsigned service=e+1;
+    mproc[service].mp_endpoint=service;
+    mproc[service].mp_flags=IN_USE|PRIV_PROC;
+    mproc[service].mp_parent=RS_PROC_NR;
+    struct mproc original_service=mproc[service];
+    m_in.m_lexec_pm_exec_new.endpt=service;
+    metadata_copy_result=EPERM;
+    CHECK(do_newexec()==EPERM&&metadata_copies==2);
+    CHECK(!memcmp(&original_service,&mproc[service],sizeof original_service));
+    metadata_copy_result=OK;
+    /* The copied metadata must name the same target, and must not
+     * request credential changes for a service. */
+    CHECK(do_newexec()==EINVAL&&metadata_copies==3);
+    newexec.proc_e=service;newexec.allow_setuid=1;
+    CHECK(do_newexec()==EINVAL&&metadata_copies==4);
+    CHECK(!memcmp(&original_service,&mproc[service],sizeof original_service));
+    memset(&m_in,0,sizeof m_in);m_in.m_rs_pm_exec_restart.endpt=service;
+    CHECK(do_execrestart()==EPERM); /* no accepted newexec */
+    m_in.m_rs_pm_exec_restart.endpt=_ENDPOINT(1,service);
+    CHECK(do_execrestart()==EINVAL);
+    m_in.m_rs_pm_exec_restart.endpt=a;
+    CHECK(do_execrestart()==EPERM); /* ordinary process */
+    CHECK(!memcmp(&original_service,&mproc[service],sizeof original_service));
     CHECK(stage(a,1)==EINVAL);
     CHECK(stage(a,0)==OK&&!mp->mp_reply.m_pm_lexec_exec_new.suid);
     CHECK(stage(a,0)==EINVAL);
     CHECK(!strcmp(mproc[a].mp_name,"original")&&mproc[a].mp_svuid==7&&mproc[a].mp_svgid==8&&
         mproc[a].mp_frame_addr==1234&&mproc[a].mp_frame_len==32&&(mproc[a].mp_flags&TAINTED)&&!(mproc[a].mp_flags&PARTIAL_EXEC));
     CHECK(submit(b,2000)==SUSPEND && count==1);
-    CHECK(stage(b,0)==EPERM);
+    unsigned before=metadata_copies;
+    CHECK(stage(b,0)==EPERM && metadata_copies==before);
     CHECK(submit(c,3000)==SUSPEND && count==1);
     CHECK((mproc[a].mp_flags&VFS_CALL) && (mproc[b].mp_flags&VFS_CALL) &&
         (mproc[c].mp_flags&VFS_CALL));

@@ -455,6 +455,9 @@
  * Only the trusted VM may publish or retire owned pages in this arena. */
 #define VMCTL_AMD64_MAP_USER_ANON 44
 #define VMCTL_AMD64_UNMAP_USER_ANON 45
+/* VM only: check (value 0) or acknowledge (value 1) a retired dynamic
+ * endpoint and its exact previous kernel root. No memory access granted. */
+#define VMCTL_AMD64_EXIT_RECEIPT 46
 #define MINIX_AMD64_USER_ANON_BASE 0x52000000ULL
 #define MINIX_AMD64_USER_ANON_END  0x53000000ULL
 #define MINIX_AMD64_BOOT_ANON_BASE 0x50000000ULL

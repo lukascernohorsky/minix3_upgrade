@@ -248,18 +248,44 @@ int do_newexec(void)
 		return EPERM;
 
 	proc_e= m_in.m_lexec_pm_exec_new.endpt;
-	if (pm_isokendpt(proc_e, &proc_n) != OK) {
+	r= pm_isokendpt(proc_e, &proc_n);
+	if (r != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+		return r;
+#else
 		panic("do_newexec: got bad endpoint: %d", proc_e);
+#endif
 	}
 	rmp= &mproc[proc_n];
-	ptr= m_in.m_lexec_pm_exec_new.ptr;
-	r= sys_datacopy(who_e, ptr, SELF, (vir_bytes)&args, sizeof(args));
-	if (r != OK)
-		panic("do_newexec: sys_datacopy failed: %d", r);
-
 #if defined(__x86_64__) && defined(__LP64__)
+	/* Validate the owner before asking the kernel to copy metadata. A
+	 * delayed or unrelated newexec has no native copy authorization.
+	 * Return the error instead of turning a rejected copy into a PM panic. */
 	if (who_e==VFS_PROC_NR && proc_n>=NR_BOOT_MODULES) {
 		if (native_exec_active!=rmp->mp_endpoint) return EPERM;
+	} else if (who_e==RS_PROC_NR) {
+		/* RS must not use newexec on boot services, ordinary users or
+		 * an exiting/replaced child. This is not a service-admission gate. */
+		if (proc_n<NR_BOOT_MODULES || rmp->mp_parent!=RS_PROC_NR ||
+		    (rmp->mp_flags&(IN_USE|PRIV_PROC|EXITING|PARTIAL_EXEC))!=(IN_USE|PRIV_PROC))
+			return EPERM;
+	}
+#endif
+	ptr= m_in.m_lexec_pm_exec_new.ptr;
+	r= sys_datacopy(who_e, ptr, SELF, (vir_bytes)&args, sizeof(args));
+	if (r != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+		return r;
+#else
+		panic("do_newexec: sys_datacopy failed: %d", r);
+#endif
+	}
+
+#if defined(__x86_64__) && defined(__LP64__)
+	if (who_e==RS_PROC_NR && (args.proc_e!=rmp->mp_endpoint ||
+	    args.allow_setuid || !args.frame_len || args.frame_len>ARG_MAX ||
+	    args.stack_high<args.frame_len)) return EINVAL;
+	if (who_e==VFS_PROC_NR && proc_n>=NR_BOOT_MODULES) {
 		r=native_exec_stage_metadata(rmp,&args);
 		/* Never request a VFS credential update on native exec. */
 		mp->mp_reply.m_pm_lexec_exec_new.suid=0;
@@ -324,10 +350,23 @@ int do_execrestart(void)
 		return EPERM;
 
 	proc_e = m_in.m_rs_pm_exec_restart.endpt;
-	if (pm_isokendpt(proc_e, &proc_n) != OK) {
+	int r=pm_isokendpt(proc_e, &proc_n);
+	if (r != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+		return r;
+#else
 		panic("do_execrestart: got bad endpoint: %d", proc_e);
+#endif
 	}
 	rmp = &mproc[proc_n];
+#if defined(__x86_64__) && defined(__LP64__)
+	/* No restart before this exact RS child has accepted newexec.
+	 * In particular, a rejected or stale newexec cannot trigger the
+	 * destructive legacy completion path on a different process. */
+	if (proc_n<NR_BOOT_MODULES || rmp->mp_parent!=RS_PROC_NR ||
+	    (rmp->mp_flags&(IN_USE|PRIV_PROC|PARTIAL_EXEC|EXITING))!=(IN_USE|PRIV_PROC|PARTIAL_EXEC))
+		return EPERM;
+#endif
 	result = m_in.m_rs_pm_exec_restart.result;
 	pc = m_in.m_rs_pm_exec_restart.pc;
 	ps_str = m_in.m_rs_pm_exec_restart.ps_str;

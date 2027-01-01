@@ -10,6 +10,9 @@
 #include "kernel/system.h"
 #include "kernel/vm.h"
 #include <assert.h>
+#if defined(__x86_64__) && defined(__LP64__)
+#include "native_boot_vm.h"
+#endif
 
 /*===========================================================================*
  *				do_vmctl				     *
@@ -19,6 +22,15 @@ int do_vmctl(struct proc * caller, message * m_ptr)
   int proc_nr;
 #if defined(__x86_64__) && defined(__LP64__)
   if (!caller || caller->p_nr != VM_PROC_NR) return EPERM;
+  /* A receipt refers to an already cleared endpoint. Never pass it
+   * through the live endpoint lookup or accept a virtual root pointer. */
+  if (m_ptr->SVMCTL_PARAM == VMCTL_AMD64_EXIT_RECEIPT) {
+      if (caller != proc_addr(VM_PROC_NR) || m_ptr->SVMCTL_PTROOT_V ||
+          (m_ptr->SVMCTL_VALUE != 0 && m_ptr->SVMCTL_VALUE != 1))
+          return EPERM;
+      return amd64_boot_exit_receipt(m_ptr->SVMCTL_WHO,
+          m_ptr->SVMCTL_PTROOT, m_ptr->SVMCTL_VALUE);
+  }
 #endif
   endpoint_t ep = m_ptr->SVMCTL_WHO;
   struct proc *p, *rp, **rpp, *target;

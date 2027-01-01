@@ -856,6 +856,14 @@ static struct retired_exec_slot {
     int valid;
 } retired_execs[NR_PROCS];
 
+static struct {
+    struct vmproc vmp;
+    struct pt64_exec_bind bind;
+    struct pt64_vm_boot_heap heap;
+    endpoint_t target;
+    int prepared;
+} exec_pending;
+
 /* All fallible metadata preparation takes place before kernel commit. */
 int
 pt_commit_boot_fork(struct vmproc *parent, struct vmproc *child)
@@ -1005,9 +1013,23 @@ pt_reap_native_exec(void)
     }
 }
 
-/* PM sends VM_EXIT after SYS_CLEAR. Any predecessor still present in VM
- * metadata was retired by final SYS_EXEC, or this is an ordinary fork.
- * Validate both remaining inventories before freeing either. */
+static int
+native_exit_receipt(endpoint_t endpoint, phys_bytes root, int ack)
+{
+    message m;
+    memset(&m,0,sizeof(m));
+    m.SVMCTL_WHO=endpoint;
+    m.SVMCTL_PARAM=VMCTL_AMD64_EXIT_RECEIPT;
+    m.SVMCTL_PTROOT=root;
+    m.SVMCTL_VALUE=ack;
+    return _kernel_call(SYS_VMCTL,&m);
+}
+
+/* PM sends VM_EXIT after SYS_CLEAR. Do not treat delivery alone as proof
+ * the kernel detached this generation's exact live root. A predecessor
+ * was already retired by final SYS_EXEC. Validate both inventories and
+ * check the kernel receipt before freeing either, then acknowledge only
+ * after release. The kernel prevents reusing the endpoint slot until ack. */
 int
 pt_release_user_root(struct vmproc *vmp)
 {
@@ -1017,7 +1039,9 @@ pt_release_user_root(struct vmproc *vmp)
     if (!vmp || vmp->vm_slot<NR_BOOT_MODULES || vmp->vm_slot>=NR_PROCS ||
         vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
         !(vmp->vm_flags&VMF_INUSE) || !(vmp->vm_flags&VMF_EXITING) ||
-        vm_dma_has_owner(vmp->vm_endpoint)) return EBUSY;
+        vm_dma_has_owner(vmp->vm_endpoint) ||
+        (exec_pending.prepared && exec_pending.target==vmp->vm_endpoint))
+        return EBUSY;
     struct retired_exec_slot *retired=&retired_execs[vmp->vm_slot];
     if (retired->valid && (retired->image.vm_slot!=vmp->vm_slot ||
         retired->image.vm_endpoint!=vmp->vm_endpoint)) return EFAULT;
@@ -1030,9 +1054,15 @@ pt_release_user_root(struct vmproc *vmp)
     for (size_t j=0;j<n;j++)
         if (pt_release_image_preflight(images[j],vmp->vm_endpoint,
             pages[j],&count[j],frames,&frame_count,j!=0)!=OK) return EFAULT;
+    const phys_bytes root=live->kernel_root;
+    const endpoint_t endpoint=vmp->vm_endpoint;
+    int r=native_exit_receipt(endpoint,root,0);
+    if (r!=OK) return r;
     for (size_t j=0;j<n;j++)
         pt_release_image(images[j],pages[j],count[j]);
     if (retired->valid) memset(retired,0,sizeof(*retired));
+    if (native_exit_receipt(endpoint,root,1)!=OK)
+        panic("VM: native exit release acknowledgement failed");
     return OK;
 }
 
@@ -1042,13 +1072,6 @@ struct native_exec_reader {
     endpoint_t target;
 };
 
-static struct {
-    struct vmproc vmp;
-    struct pt64_exec_bind bind;
-    struct pt64_vm_boot_heap heap;
-    endpoint_t target;
-    int prepared;
-} exec_pending;
 
 static int
 native_exec_read(void *arg, off_t off, unsigned char *dst, size_t n)
