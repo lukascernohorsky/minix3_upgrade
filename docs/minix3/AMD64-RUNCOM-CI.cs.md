@@ -1195,3 +1195,14 @@ stavem. Libovolný text z konzole se nadále neukládá. Nenulový stav pax
 neznamená úspěch ani při správném obsahu souboru. Náhrada zdrojů entropie,
 změna oprávnění RS/PM/VM ani odstranění podmínky vydání instalačního
 média nejsou součástí tohoto kroku.
+
+CI #100 na `9049435e` došla v IPC56 i IPC120 za výpis archivu
+a skončila přesně v `RESTORE_PROBE_CREATE`, před voláním pax.
+Tento krok rozlišuje ověření aktuálního podadresáře, samostatné
+exkluzivní otevření prázdného souboru při noclobber, jeho odstranění
+a návratový stav původního formátovaného zápisu. Diagnostika úplného,
+částečného nebo prázdného výstupu nikdy nemění selhání na úspěch.
+Lokálně prošel regresní test skutečných dočasných souborů a
+pevného seznamu konzolových značek. Příčina chyby produkčního
+hostovaného běhu ještě není prokázána a přihlášení z instalovaného
+SATA disku zůstává samostatnou podmínkou vydání.

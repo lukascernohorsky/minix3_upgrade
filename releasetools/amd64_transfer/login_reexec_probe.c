@@ -99,6 +99,11 @@ static const char *const archive_causes[]={"ARCHIVEQA_CAUSE_HOME","ARCHIVEQA_CAU
     "ARCHIVEQA_CAUSE_RESTORE_SEEK","ARCHIVEQA_CAUSE_RESTORE_FORMAT","ARCHIVEQA_CAUSE_RESTORE_CLEANUP",
     "ARCHIVEQA_CAUSE_RESTORE_SIGNAL_SETUP","ARCHIVEQA_CAUSE_RESTORE_LOG_CREATE","ARCHIVEQA_CAUSE_RESTORE_EMPTY_LOG","ARCHIVEQA_CAUSE_RESTORE_FILE_CONTENT",
     "ARCHIVEQA_CAUSE_RESTORE_FILE_OK_STATUS","ARCHIVEQA_CAUSE_RESTORE_NO_FILE",
+    "ARCHIVEQA_CAUSE_RESTORE_PROBE_CWD","ARCHIVEQA_CAUSE_RESTORE_PROBE_DIR",
+    "ARCHIVEQA_CAUSE_RESTORE_PROBE_NOCLOBBER_OPEN","ARCHIVEQA_CAUSE_RESTORE_PROBE_OPEN_CLEANUP",
+    "ARCHIVEQA_CAUSE_RESTORE_PROBE_CREATE_ABSENT","ARCHIVEQA_CAUSE_RESTORE_PROBE_COUNT",
+    "ARCHIVEQA_CAUSE_RESTORE_PROBE_EMPTY","ARCHIVEQA_CAUSE_RESTORE_PROBE_PARTIAL",
+    "ARCHIVEQA_CAUSE_RESTORE_PROBE_STATUS_BYTES","ARCHIVEQA_CAUSE_RESTORE_PROBE_STATUS_CONTENT",
     "ARCHIVEQA_CAUSE_RESTORE_PROBE_CREATE","ARCHIVEQA_CAUSE_RESTORE_PROBE_MODE","ARCHIVEQA_CAUSE_RESTORE_PROBE_RENAME",
     "ARCHIVEQA_CAUSE_RESTORE_PROBE_READ","ARCHIVEQA_CAUSE_RESTORE_PROBE_CLEANUP",
     "ARCHIVEQA_CAUSE_PRINTF_RESET","ARCHIVEQA_CAUSE_PRINTF_WRITE","ARCHIVEQA_CAUSE_PRINTF_SIZE","ARCHIVEQA_CAUSE_PRINTF_READ",
@@ -272,6 +277,31 @@ static int selftest(void)
         if(event==AUTH_DONE) return 1;
     }
     if(causes!=1 || !diagnosed.archive_cause || diagnosed.archive_phase!=3) return 1;
+    static const char *const probe_causes[]={
+        "ARCHIVEQA_CAUSE_RESTORE_PROBE_CWD",
+        "ARCHIVEQA_CAUSE_RESTORE_PROBE_DIR",
+        "ARCHIVEQA_CAUSE_RESTORE_PROBE_NOCLOBBER_OPEN",
+        "ARCHIVEQA_CAUSE_RESTORE_PROBE_OPEN_CLEANUP",
+        "ARCHIVEQA_CAUSE_RESTORE_PROBE_CREATE_ABSENT",
+        "ARCHIVEQA_CAUSE_RESTORE_PROBE_COUNT",
+        "ARCHIVEQA_CAUSE_RESTORE_PROBE_EMPTY",
+        "ARCHIVEQA_CAUSE_RESTORE_PROBE_PARTIAL",
+        "ARCHIVEQA_CAUSE_RESTORE_PROBE_STATUS_BYTES",
+        "ARCHIVEQA_CAUSE_RESTORE_PROBE_STATUS_CONTENT",
+    };
+    for(size_t j=0;j<sizeof(probe_causes)/sizeof(*probe_causes);++j) {
+        struct auth_scan probe={.extended=1,.archive=1,.step=8,.archive_phase=11};
+        for(const unsigned char *p=(const unsigned char *)probe_causes[j];*p;++p)
+            if(auth_prompt(&probe,*p)!=AUTH_NONE) return 1;
+        if(auth_prompt(&probe,'!')!=AUTH_NONE || auth_prompt(&probe,'\n')!=AUTH_NONE) return 1;
+        for(const unsigned char *p=(const unsigned char *)probe_causes[j];*p;++p)
+            if(auth_prompt(&probe,*p)!=AUTH_NONE) return 1;
+        if(auth_prompt(&probe,'\n')!=AUTH_ARCHIVE_CAUSE || !probe.archive_cause ||
+            strcmp(archive_causes[probe.archive_cause-1],probe_causes[j])) return 1;
+        for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_OK\r\n";*p;++p)
+            if(auth_prompt(&probe,*p)==AUTH_DONE) return 1;
+        if(probe.archive_phase!=11) return 1;
+    }
     puts("PASS: archive fixture requires exact marker after native identity and RAM checks");
     puts("PASS: fixed guest login prompt scanner, at most one username");
     puts("PASS: bootqa prompt and exact identity result, one password and one command");

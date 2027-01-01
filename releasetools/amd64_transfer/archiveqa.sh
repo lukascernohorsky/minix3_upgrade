@@ -254,8 +254,43 @@ cd plain
 echo ARCHIVEQA_RESTORE_START
 # Exercise ordinary metadata operations in the same private directory
 # before pax creates its temporary file. No privileged operations.
+restore_probe_failure() {
+    # Diagnostic only: a failed builtin stays fatal even with exact bytes.
+    if ! test -f meta-probe; then
+        reason=RESTORE_PROBE_CREATE_ABSENT
+    elif ! count=$(wc -c < meta-probe); then
+        reason=RESTORE_PROBE_COUNT
+    elif [ "$count" -eq 0 ]; then
+        reason=RESTORE_PROBE_EMPTY
+    elif [ "$count" -ne 29 ]; then
+        reason=RESTORE_PROBE_PARTIAL
+    elif [ "$(cat meta-probe)" = 'MINIX native archive fixture' ]; then
+        reason=RESTORE_PROBE_STATUS_BYTES
+    else
+        reason=RESTORE_PROBE_STATUS_CONTENT
+    fi
+    return 1
+}
+reason=RESTORE_PROBE_CWD
+[ "$(pwd -P)" = "$HOME/$work/plain" ]
+reason=RESTORE_PROBE_DIR
+test -w .
+reason=RESTORE_PROBE_NOCLOBBER_OPEN
+test ! -e meta-open-probe
+( set -C; true > meta-open-probe )
+test -f meta-open-probe
+test ! -s meta-open-probe
+reason=RESTORE_PROBE_OPEN_CLEANUP
+/bin/rm meta-open-probe
+test ! -e meta-open-probe
 reason=RESTORE_PROBE_CREATE
-( set -C; printf '%s\n' 'MINIX native archive fixture' > meta-probe )
+test ! -e meta-probe
+if ( set -C; printf '%s\n' 'MINIX native archive fixture' > meta-probe ); then
+    :
+else
+    restore_probe_failure || exit 1
+    exit 1
+fi
 reason=RESTORE_PROBE_MODE
 /bin/chmod 400 meta-probe
 test ! -w meta-probe
