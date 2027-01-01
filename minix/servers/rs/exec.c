@@ -19,16 +19,30 @@ static struct exec_loaders {
 };
 
 #if defined(__x86_64__) && defined(__LP64__)
-/* Validate the static native image without allocating a child or executing
- * any loader callback. Use exactly the existing RS loader's parameters. */
+/* Prepare both the static image and the exact stack frame before any child
+ * or privilege is acquired. The frame remains private to RS until exec. */
+void
+rs_native_release_frame(struct rs_exec_frame *frame)
+{
+    free(frame->bytes);
+    memset(frame, 0, sizeof(*frame));
+}
+
 int
-rs_native_preflight_exec(char *exec, size_t exec_len)
+rs_native_prepare_exec(char *exec, size_t exec_len, char **argv, char **envp,
+    struct rs_exec_frame *frame)
 {
     struct exec_info execi;
     static struct libexec_native_image_plan plan;
+    size_t limit, capacity, len;
+    minix_stack_ptr_t sp;
+    vir_bytes ps;
+    char *bytes;
     int r;
 
-    if (!exec || !exec_len || (uintmax_t)exec_len > INT64_MAX) return EINVAL;
+    if (!frame || frame->bytes || frame->len || frame->ps_str ||
+        !exec || !exec_len || (uintmax_t)exec_len > INT64_MAX ||
+        !argv || !argv[0]) return EINVAL;
     memset(&execi, 0, sizeof(execi));
     execi.stack_high = minix_get_user_sp();
     execi.stack_size = DEFAULT_STACK_LIMIT;
@@ -36,8 +50,48 @@ rs_native_preflight_exec(char *exec, size_t exec_len)
     execi.filesize = execi.hdr_len = exec_len;
     memset(&plan, 0, sizeof(plan));
     r = libexec_native_prepare_image(&execi, &plan);
+    if (r != OK) goto done;
+
+    /* The plan supplies the same page-aligned stack bounds as the loader.
+     * Start with a small allocation; only large valid argument vectors
+     * should consume the full ARG_MAX allowance in RS's own heap. */
+    limit = ARG_MAX;
+    if (limit > INT_MAX) limit = INT_MAX;
+    if (limit > plan.stack_high - plan.stack_low)
+        limit = plan.stack_high - plan.stack_low;
+    capacity = limit < 4096 ? limit : 4096;
+    if (!capacity) { r = E2BIG; goto done; }
+    for (;;) {
+        bytes = malloc(capacity);
+        if (!bytes) { r = ENOMEM; goto done; }
+        r = minix_stack_build_at(argv, envp, plan.stack_low,
+            plan.stack_high, bytes, capacity, &sp, &len, &ps);
+        /* The libc helper returns positive errno, unlike RS. */
+        if (r == 0) {
+            frame->bytes = bytes;
+            frame->len = len;
+            frame->ps_str = ps;
+            break;
+        }
+        free(bytes);
+        r = -r;
+        if (r != E2BIG || capacity == limit) break;
+        capacity = capacity > limit / 2 ? limit : capacity * 2;
+    }
+done:
     memset(&plan, 0, sizeof(plan));
     return r;
+}
+
+int
+rs_native_exec_prepared(int proc_e, char *exec, size_t exec_len, char *progname,
+    const struct rs_exec_frame *frame)
+{
+    if (!frame || !frame->bytes || !frame->len || frame->len > ARG_MAX ||
+        frame->len > INT_MAX || !exec || !exec_len ||
+        (uintmax_t)exec_len > INT64_MAX || !progname) return EINVAL;
+    return do_exec(proc_e, exec, exec_len, progname, frame->bytes,
+        frame->len, frame->ps_str);
 }
 #endif
 

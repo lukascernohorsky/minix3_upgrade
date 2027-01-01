@@ -1371,3 +1371,32 @@ normal and UBSan host runs; the AHCI startup, open/close, quiescence and
 scratch evidence host tests passed too. These are concrete production
 correctness fixes shared by i386 and AMD64, not an admission of native
 privileged fork or a qualification of actual AHCI activation.
+
+### RS initial frame ownership after CI #111
+
+[Native runcom CI #111](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53153529291)
+passed both IPC profiles at `a42b074c0619f5dc2e34be2570bf902e3f9eb134`.
+The native service path previously checked only the ELF image before
+fork; it allocated and constructed the argument/environment frame after
+creating and configuring the child. RS now prepares both before the
+first process acquisition. It uses the validated ELF plan's actual
+stack bounds and the existing bounded native libc stack builder, converting
+positive libc errors to MINIX status codes. Scratch allocations start at
+4 KiB and grow only within the existing stack/ARG_MAX/int limits.
+Failed attempts free scratch, and the successful frame is private to the
+start attempt, passed unchanged to the loader, and released exactly once
+on fork refusal, privilege or scheduler setup failure, and exec completion
+(success or failure). A retained shared executable image is not released
+by this path. The historical i386 path is unchanged.
+
+The host regression exercises actual RS preparation and creation code with
+inert parser, stack-builder, process and IPC adapters, including a failed
+second allocation, exhausted stack budget, zero/negative fork returns,
+privilege and scheduler errors, loader failure and pin failure. It passes
+with and without UBSan. The existing actual libc stack test also passes;
+the changed RS units compile against the installed ELF32 and ELF64 SDK.
+The full eight-unit RS service also links as static ELF64 without strong
+undefined symbols in the GCC host model in IPC56 and IPC120 (not run).
+This is preparation and ownership, not new service admission. The existing
+native privileged fork refusal and legacy loader incompatibility remain;
+no PCI/AHCI activation or independent install/reboot is claimed.

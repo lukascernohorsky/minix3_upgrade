@@ -1374,3 +1374,33 @@ testy startu AHCI, open/close, zastavení a kontrol testovacího obrazu.
 Jde o konkrétní opravy produkčního kódu společné pro i386 a AMD64,
 nikoli o povolení nativního privilegovaného forku nebo kvalifikaci
 skutečného startu AHCI.
+
+### Vlastnictví počátečního rámce RS po CI #111
+
+[Nativní runcom CI #111](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53153529291)
+prošlo v obou IPC profilech na `a42b074c0619f5dc2e34be2570bf902e3f9eb134`.
+Původní nativní cesta služby před forkem ověřovala pouze ELF obraz;
+rámec argumentů a prostředí alokovala a sestavovala až po vytvoření
+potomka a nastavení jeho privilegií. RS nyní připravuje obojí před
+prvním získáním procesového záznamu. Používá skutečné hranice zásobníku
+z ověřeného plánu ELF a existující omezený nativní sestavovač libc;
+kladné chyby libc převádí na stavové kódy MINIX. Pracovní alokace začíná
+na 4 KiB a roste pouze v rámci existujících limitů zásobníku, ARG_MAX a int.
+Neúspěšné pokusy pracovní paměť uvolní. Úspěšný rámec vlastní výhradně
+pokus o start; stejný rámec dostane loader a uvolní se právě jednou při
+odmítnutí forku, chybě privilegií či plánovače a dokončení exec (včetně
+chyby). Zachovaná sdílená kopie ELF se touto cestou neuvolňuje.
+Historická cesta i386 se nemění.
+
+Hostitelský regresní test zkouší skutečný kód přípravy a vytvoření RS
+s neaktivními adaptéry parseru, sestavovače zásobníku, procesů a IPC,
+včetně selhání druhé alokace, vyčerpání limitu zásobníku, nulového nebo
+záporného výsledku forku, chyb privilegií a plánovače, loaderu i připnutí.
+Prošel běžně i pod UBSan. Prošel také existující test skutečného
+sestavovače libc; změněné jednotky RS se překládají proti instalovanému
+SDK ELF32 i ELF64. V obou IPC profilech se v hostitelském modelu GCC
+slinkuje také všech osm produkčních jednotek RS do statického ELF64 bez
+nevyřešených silných symbolů (bez spuštění). Jde o přípravu a vlastnictví, nikoli novou autorizaci
+startu služby. Odmítnutí nativního privilegovaného forku a nekompatibilita
+starého loaderu trvají; aktivace PCI/AHCI ani nezávislá instalace a
+restart nejsou prokázány.

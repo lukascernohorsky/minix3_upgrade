@@ -603,7 +603,8 @@ release_native_service_image(struct rproc *rp, int *temporary)
 }
 
 static int
-prepare_native_service_image(struct rproc *rp, int use_copy, int *temporary)
+prepare_native_service_image(struct rproc *rp, int use_copy, int *temporary,
+    char **envp, struct rs_exec_frame *frame)
 {
   int r;
   *temporary = 0;
@@ -612,7 +613,8 @@ prepare_native_service_image(struct rproc *rp, int use_copy, int *temporary)
       if (r != OK) return r;
       *temporary = 1;
   }
-  r = rs_native_preflight_exec(rp->r_exec, rp->r_exec_len);
+  r = rs_native_prepare_exec(rp->r_exec, rp->r_exec_len, rp->r_argv,
+      envp, frame);
   if (r != OK) release_native_service_image(rp, temporary);
   return r;
 }
@@ -626,6 +628,7 @@ int create_service(struct rproc *rp, int publish_pending)
   int s, use_copy, has_replica;
 #if defined(__x86_64__) && defined(__LP64__)
   int temporary = 0;
+  struct rs_exec_frame frame = {0};
 #endif
   extern char **environ;
   struct rprocpub *rpub;
@@ -662,7 +665,7 @@ int create_service(struct rproc *rp, int publish_pending)
 #if defined(__x86_64__) && defined(__LP64__)
   /* Read and validate before acquiring any child, privileges or resources.
    * Keep the exact private bytes for the existing exec path. */
-  s = prepare_native_service_image(rp, use_copy, &temporary);
+  s = prepare_native_service_image(rp, use_copy, &temporary, environ, &frame);
   if (s != OK) {
       printf("RS: preparing service image failed: %d\n", s);
       free_slot(rp);
@@ -680,6 +683,7 @@ int create_service(struct rproc *rp, int publish_pending)
   if(child_pid <= 0) {
       printf("RS: srv_fork() failed (error %d)\n", child_pid);
 #if defined(__x86_64__) && defined(__LP64__)
+      rs_native_release_frame(&frame);
       release_native_service_image(rp, &temporary);
 #endif
       free_slot(rp);
@@ -703,6 +707,7 @@ int create_service(struct rproc *rp, int publish_pending)
 	|| (s = sys_getpriv(&rp->r_priv, child_proc_nr_e)) != OK) {
 	printf("RS: unable to set privilege structure: %d\n", s);
 #if defined(__x86_64__) && defined(__LP64__)
+	rs_native_release_frame(&frame);
 	release_native_service_image(rp, &temporary);
 #endif
 	cleanup_service(rp);
@@ -714,6 +719,7 @@ int create_service(struct rproc *rp, int publish_pending)
   if ((s = sched_init_proc(rp)) != OK) {
 	printf("RS: unable to start scheduling: %d\n", s);
 #if defined(__x86_64__) && defined(__LP64__)
+	rs_native_release_frame(&frame);
 	release_native_service_image(rp, &temporary);
 #endif
 	cleanup_service(rp);
@@ -741,11 +747,14 @@ int create_service(struct rproc *rp, int publish_pending)
 #endif
   if(rs_verbose)
         printf("RS: execing child with srv_execve()...\n");
-  s = srv_execve(child_proc_nr_e, rp->r_exec, rp->r_exec_len, rpub->proc_name,
-        rp->r_argv, environ);
 #if defined(__x86_64__) && defined(__LP64__)
+  s = rs_native_exec_prepared(child_proc_nr_e, rp->r_exec, rp->r_exec_len,
+        rpub->proc_name, &frame);
+  rs_native_release_frame(&frame);
   release_native_service_image(rp, &temporary);
 #else
+  s = srv_execve(child_proc_nr_e, rp->r_exec, rp->r_exec_len, rpub->proc_name,
+        rp->r_argv, environ);
   if(!use_copy) {
         /* The temporary image is no longer needed, even if exec failed. */
         free_exec(rp);

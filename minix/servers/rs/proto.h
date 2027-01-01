@@ -7,7 +7,17 @@ struct rs_edit_input;
 
 /* exec.c */
 #if defined(__x86_64__) && defined(__LP64__)
-int rs_native_preflight_exec(char *exec, size_t exec_len);
+/* Private RS allocation, owned by a single service creation attempt. */
+struct rs_exec_frame {
+    char *bytes;
+    size_t len;
+    vir_bytes ps_str;
+};
+int rs_native_prepare_exec(char *exec, size_t exec_len, char **argv,
+    char **envp, struct rs_exec_frame *frame);
+void rs_native_release_frame(struct rs_exec_frame *frame);
+int rs_native_exec_prepared(int proc_e, char *exec, size_t exec_len,
+    char *progname, const struct rs_exec_frame *frame);
 #endif
 int srv_execve(int proc_e, char *exec, size_t exec_len, char *progname,
 	char *argv[], char **env);
