@@ -170,6 +170,12 @@ for app in devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax
 done
 test ! -e "$init/install/ahci_data_probe.elf"
 export X86_QUALIFICATION_USERLAND="$init/install"
+case "${X86_ARCHIVE_GUEST_CHECK:-no}" in
+    no) ;;
+    yes) test "${AMD64_TRANSFER_AUTH_SHELL_CHECK:-no}" = yes || exit 2
+         export X86_QUALIFICATION_INSTALL_TOOLS="$init/install-tools";;
+    *) exit 2;;
+esac
 sh releasetools/test_amd64_userland_loader.sh "$sdk" "$X86_QUALIFICATION_USERLAND"
 X86_STORAGE_LINK=yes X86_VM_BOOT_EXPORT_DIR="$vm" sh releasetools/test_amd64_vm_production_support_link.sh "$nb" "$sdk" --minc-partial-host
 sh releasetools/check_amd64_embedded_mfs.sh "$vm/memory.elf" "$vm/imgrd.mfs"
@@ -190,6 +196,7 @@ bios_status=0
 AMD64_BIOS_TRANSFER_KERNEL="$work/kernel/kernel" \
     AMD64_BIOS_TRANSFER_SERVICES="$vm" AMD64_BIOS_TRANSFER_INIT="$init/init.elf" \
     AMD64_BIOS_TRANSFER_PASSWORD_FILE="${AMD64_TRANSFER_AUTH_SECRET_FILE:-}" \
+    AMD64_BIOS_ARCHIVE_CHECK="${X86_ARCHIVE_GUEST_CHECK:-no}" \
     sh releasetools/test_amd64_bios_transfer.sh "$nb" "$sdk" || bios_status=$?
 export AMD64_TRANSFER_SEF_CHECK=yes AMD64_TRANSFER_INIT_CHECK=yes
 export AMD64_TRANSFER_BOOT_HEAP_CHECK=yes AMD64_TRANSFER_MEMORY_RESET_CHECK=yes

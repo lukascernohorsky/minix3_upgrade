@@ -442,3 +442,27 @@ test stack, four load segments), and pass separate stage inventory and
 reproducibility checks. The stripped gzip is 302688 bytes in this host
 model for either profile; the ordinary RAM-root stage and negative
 staging controls pass unchanged.
+
+The authenticated qualification lane optionally adds a separate `/archiveqa`
+fixture directory to the full RAM-root only, using the checked gzip and pax
+installer-stage bytes and a fixed read-only script. The default 33-program
+stage and twelve-tool installer inventory remain unchanged. The ordinary
+bootqa account (UID 1001) creates a private directory in its RAM-backed
+home, writes known text, creates a ustar archive, compresses, validates and
+decodes it with gzip, extracts both the decoded archive and the gzip stream
+through pax, checks the exact text and byte count and removes its files.
+The host serial checker requires the exact archive completion line only
+after the established native identity and RAM-file checks. Host pipe
+regressions verify ordered results and suppression of the fixture password;
+the local environment cannot create AF_UNIX sockets, so the existing
+hosted socket test remains required.
+
+Local real host-model MFS building, byte verification, substitution
+controls and native memory/loader preflight pass on both profiles:
+IPC56 8826880 bytes, 4877/5120 total pages; IPC120 8847360 bytes,
+5003/5120 total pages. MEMORY payload plus its existing 64-page heap
+is 2267 and 2283 pages, respectively, within the unchanged 2304-page
+service limit. An earlier larger fixture exceeded that limit and was
+reduced, not accommodated by increasing the budget. The actual archive
+runtime result on the isolated native BIOS guest remains to be verified;
+this is not evidence of installed SATA runtime, a release, or physical boot.

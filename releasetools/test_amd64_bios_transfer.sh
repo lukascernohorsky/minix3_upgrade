@@ -34,6 +34,12 @@ if [ -n "${AMD64_BIOS_TRANSFER_PASSWORD_FILE:-}" ]; then
     test -f "$AMD64_BIOS_TRANSFER_PASSWORD_FILE"
     auth=yes
 fi
+archive=no
+case "${AMD64_BIOS_ARCHIVE_CHECK:-no}" in
+    no) ;;
+    yes) test "$auth" = yes || exit 2; archive=yes;;
+    *) exit 2;;
+esac
 "$nbmake" -r -C "$work" -f "$loader/Makefile.bios" SRCTOP="$root" \
     CC="$cc" LD="$ld" OBJCOPY="$objcopy" CPPFLAGS="$cppflags" CFLAGS="$cflags" > "$work/build.log" 2>&1 || { cat "$work/build.log"; exit 1; }
 for executable in native-bios64.elf native-bios.elf; do
@@ -84,7 +90,9 @@ if [ "$auth" = yes ]; then
     mkfifo "$work/to-guest" "$work/from-guest"
     qemu-system-x86_64 "$@" -serial stdio -serial null < "$work/to-guest" > "$work/from-guest" 2> "$work/qemu.log" &
     pid=$!
-    "$work/probe" --stdio "$work/console.log" "$AMD64_BIOS_TRANSFER_PASSWORD_FILE" "$work/auth-result" > "$work/to-guest" < "$work/from-guest" &
+    probe_mode=--stdio
+    [ "$archive" = no ] || probe_mode=--archive-stdio
+    "$work/probe" "$probe_mode" "$work/console.log" "$AMD64_BIOS_TRANSFER_PASSWORD_FILE" "$work/auth-result" > "$work/to-guest" < "$work/from-guest" &
     probe_pid=$!
 elif [ "$real" = yes ]; then
     qemu-system-x86_64 "$@" -serial "file:$work/console.log" -serial null > "$work/qemu.log" 2>&1 &
@@ -98,7 +106,8 @@ if [ "$real" = yes ]; then serial_log=$work/console.log; fi
 boot_done() {
     if [ "$auth" = yes ]; then
         grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$work/auth-result" 2>/dev/null &&
-            grep -Fxq 'HOST: BOOTQA AMD64 AND RAM FILE VERIFIED' "$work/auth-result" 2>/dev/null
+            grep -Fxq 'HOST: BOOTQA AMD64 AND RAM FILE VERIFIED' "$work/auth-result" 2>/dev/null &&
+            { [ "$archive" = no ] || grep -Fxq 'HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED' "$work/auth-result" 2>/dev/null; }
     else
         grep -Fq "$expected" "$serial_log" 2>/dev/null
     fi
@@ -140,6 +149,7 @@ if [ "$real" = yes ]; then
             echo "Production INIT MIB or session-record initialization failed" >&2; exit 1
         fi
         echo 'PASS: production NBMake kernel authenticated bootqa, verified native AMD64, RAM file readback/cleanup and session-record minimum size'
+        if [ "$archive" = yes ]; then echo 'PASS: real AMD64 RAM-root gzip/pax archive round trip and cleanup as bootqa'; fi
     else
         echo 'PASS: production NBMake kernel with twelve real native services reached the AMD64 login prompt (RAM root, no authentication claimed)'
     fi

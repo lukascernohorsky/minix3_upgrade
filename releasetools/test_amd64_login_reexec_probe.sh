@@ -111,7 +111,8 @@ static void input(int fd,char *got,size_t len) {
 static void send_text(int fd,const char *s) {size_t n=strlen(s);assert(write(fd,s,n)==(ssize_t)n);}
 int main(int argc,char **argv) {
     assert(argc==6);
-    int piped=!strcmp(argv[2],"--stdio"),fd=-1,in[2],out[2];
+    int archive=!strcmp(argv[2],"--archive-stdio");
+    int piped=archive||!strcmp(argv[2],"--stdio"),fd=-1,in[2],out[2];
     if(piped) {assert(!pipe(in)&&!pipe(out));}
     else {
         struct sockaddr_un a={.sun_family=AF_UNIX};
@@ -139,10 +140,19 @@ int main(int argc,char **argv) {
     send_text(w,"$ ");
     if(piped) {
         const char cmd[]="id -u; uname -m; f=\"$HOME/.bios-qa-$$\"; (umask 077; set -C; echo BIOS_RAM_FILE_OK > \"$f\") && cat \"$f\" && rm \"$f\" && test ! -e \"$f\" && test \"$(wc -c < /var/run/utmpx)\" -ge 1560 && echo BIOS_RAM_CLEANUP_OK\r";
-        char actual[sizeof(cmd)-1];input(c,actual,sizeof(actual));assert(!memcmp(actual,cmd,sizeof(actual)));
+        static const char suffix[]=" && sh /archiveqa/run.sh\r";
+        char actual[sizeof(cmd)-1];
+        size_t prefix=sizeof(cmd)-1-(archive?1:0);
+        input(c,actual,prefix);assert(!memcmp(actual,cmd,prefix));
+        if(archive){char rest[sizeof(suffix)-1];input(c,rest,sizeof(rest));assert(!memcmp(rest,suffix,sizeof(rest)));}
         send_text(w,"10010\r\n1001\r\ni386\r\nBIOS_RAM_FILE_OK\r\n");
         assert(access(argv[5],F_OK)!=0);
         send_text(w,"amd64\r\nBIOS_RAM_FILE_OK\r\nBIOS_RAM_CLEANUP_OK\r\n");
+        if(archive) {
+            send_text(w,"echo ARCHIVEQA_OK\r\n");
+            assert(poll(&poller,1,100)==0 && access(argv[5],F_OK)!=0);
+            send_text(w,"ARCHIVEQA_OK\r\n");
+        }
     } else {
         input(c,got,6);assert(!memcmp(got,"id -u\r",6));
         send_text(w,"id -u\r\n10010\r\n1001\r\n$ ");
@@ -159,6 +169,11 @@ if [ "$1" = --socket ]; then
 else
     "$tmp/auth-server" "$tmp/probe" --stdio "$tmp/auth.log" "$tmp/password" "$tmp/auth-result"
     grep -Fxq 'HOST: BOOTQA AMD64 AND RAM FILE VERIFIED' "$tmp/auth-result"
+    "$tmp/auth-server" "$tmp/probe" --archive-stdio "$tmp/archive.log" "$tmp/password" "$tmp/archive-result"
+    grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$tmp/archive-result"
+    grep -Fxq 'HOST: BOOTQA AMD64 AND RAM FILE VERIFIED' "$tmp/archive-result"
+    grep -Fxq 'HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED' "$tmp/archive-result"
+    if grep -Fq -f "$tmp/password" "$tmp/archive.log"; then exit 1; fi
 fi
 grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$tmp/auth-result"
 if grep -Fq -f "$tmp/password" "$tmp/auth.log"; then echo 'fixture password leaked to serial log' >&2; exit 1; fi

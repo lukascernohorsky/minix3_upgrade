@@ -45,7 +45,8 @@ jobs:
           sh releasetools/test_amd64_serial_diagnostics.sh
           sh releasetools/test_amd64_login_reexec_probe.sh --socket
           case "$GITHUB_REF_NAME" in
-            tests/amd64-runcom-completion-vm-boot-supervisor-20261230) export AMD64_RUNCOM_PHASE=auth;;
+            tests/amd64-runcom-completion-vm-boot-supervisor-20261230)
+              export AMD64_RUNCOM_PHASE=auth X86_ARCHIVE_GUEST_CHECK=yes;;
             tests/amd64-runcom-completion-*) export AMD64_RUNCOM_PHASE=completion;;
             *) export AMD64_RUNCOM_PHASE=files;;
           esac

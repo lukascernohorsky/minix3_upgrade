@@ -211,13 +211,25 @@ static void entry(const unsigned char *p,unsigned n,const char *name)
 }
 int main(int argc,char **argv)
 {
-    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43 && argc!=46 && argc!=54 && argc!=71) fail("expected image, mfs, marker and optional userland inputs");
+    if (argc!=4 && argc!=15 && argc!=28 && argc!=36 && argc!=39 && argc!=40 && argc!=41 && argc!=42 && argc!=43 && argc!=46 && argc!=54 && argc!=71 && argc!=74) fail("expected image, mfs, marker and optional userland inputs");
     const struct item *tree=argc==28 ? login_tree : shell_tree;
     unsigned count=argc==4 ? 6 : (argc==28 ? sizeof login_tree : sizeof shell_tree)/sizeof *tree-1;
-    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43 || argc==46 || argc==54 || argc==71) {
+    if (argc==36 || argc==39 || argc==40 || argc==41 || argc==42 || argc==43 || argc==46 || argc==54 || argc==71 || argc==74) {
         tree=startup_tree;
-        count=startup_tree_init(argc>=46 ? 5 : argc>=39 ? 3 : 0, argc==71 ? 5 : argc==54 ? 4 : argc>=40 ? 1 : 0,
+        count=startup_tree_init(argc>=46 ? 5 : argc>=39 ? 3 : 0, argc>=71 ? 5 : argc==54 ? 4 : argc>=40 ? 1 : 0,
             argc>=41 ? 1 : 0, argc>=42 ? 1 : 0, argc>=43 ? 1 : 0, argc>=46 ? 1 : 0, argc>=54 ? 1 : 0);
+    }
+    if (argc==74) {
+        const unsigned dir=count+1;
+        if (count+4>=sizeof startup_tree/sizeof *startup_tree)
+            fail("archive fixture inode inventory");
+        const struct item directory=DIR(1,"archiveqa"),
+            gzip=BIN(dir,"gzip",71), pax=BIN(dir,"pax",72),
+            run=CFG(dir,"run.sh",73);
+        startup_tree[++count]=directory;
+        startup_tree[++count]=gzip;
+        startup_tree[++count]=pax;
+        startup_tree[++count]=run;
     }
     limit=argc==4 ? 32 : argc>=39 ? 128 : 64;
     first_zone=4+(limit+63)/64;

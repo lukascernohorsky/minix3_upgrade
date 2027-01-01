@@ -441,3 +441,25 @@ včetně testovacího stacku, čtyři segmenty LOAD), kontrolou samostatného
 inventáře a reprodukovatelnosti. Ořezaný gzip má v tomto hostitelském
 modelu pro oba profily 302688 bajtů; běžný staging RAM rootu a negativní
 kontroly stagingu prošly beze změny.
+
+Autentizovaná kvalifikační varianta volitelně přidá do plného RAM rootu
+samostatný adresář `/archiveqa`, jen s ověřenými instalačními binárkami
+gzip a pax a pevným skriptem. Výchozí 33aplikační staging a inventář
+dvanácti instalačních nástrojů zůstávají beze změny. Běžný účet bootqa
+(UID 1001) ve svém RAM domově vytvoří soukromý adresář, zapíše známý text,
+vytvoří archiv ustar, komprimuje, ověří a dekomprimuje gzipem, vybalí
+obyčejný i komprimovaný archiv paxem, ověří text i počet bajtů a uklidí
+své soubory. Kontrola sériového výstupu vyžaduje přesný výsledek až po
+běžném ověření nativní identity a RAM souborů. Modelové testy roury
+ověřily pořadí výsledků a nezapisování testovacího hesla; lokální
+prostředí neumožňuje AF_UNIX sockety, původní CI kontrola zůstává povinná.
+
+Lokální sestavení skutečného MFS v hostitelském modelu, kontrola bajtů,
+negativní substituce souborů a preflight MEMORY/loaderu prošly pro oba
+profily: IPC56 8826880 bajtů, 4877/5120 celkových stránek; IPC120
+8847360 bajtů, 5003/5120 stránek. MEMORY včetně původních 64 stránek
+haldy vyžaduje 2267 a 2283 stránek, v nezměněném limitu 2304. Původní
+větší fixture překročila limit, proto jsme ji zmenšili, nikoli zvýšili
+rozpočet. Skutečný běh archivačního testu v izolovaném nativním BIOS
+hostu ještě musí projít CI; nejde o instalovaný SATA systém, vydání ani
+fyzický boot.

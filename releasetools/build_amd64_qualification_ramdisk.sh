@@ -31,6 +31,17 @@ if [ "$#" -eq 3 ] && [ -n "${X86_QUALIFICATION_USERLAND:-}" ]; then
     set -- "$@" "$X86_QUALIFICATION_USERLAND"
 fi
 if [ "$#" -ge 4 ]; then userland=$(cd "$4" && pwd -P); fi
+# Extra tools are permitted only on the explicit full authenticated RAM
+# root. Earlier small/shell roots in the same build remain unchanged.
+archive_tools=
+case "${X86_ARCHIVE_GUEST_CHECK:-no}" in
+    no) ;;
+    yes) if [ -n "$hashfile" ]; then
+             test -n "$startup_rc" && test -n "$userland" || exit 2
+             archive_tools=$(cd "${X86_QUALIFICATION_INSTALL_TOOLS:?}" && pwd -P)
+         fi;;
+    *) exit 2;;
+esac
 for name in imgrd.mfs imgrd.o; do
     if [ -e "$out/$name" ] || [ -L "$out/$name" ]; then exit 1; fi
 done
@@ -46,6 +57,10 @@ if [ -n "$userland" ]; then
     [ -z "$hashfile" ] || stage_login=yes
     amd64_check_stage_for_root "$userland" "${X86_STAGE_LOGIN_ROOT:-$stage_login}" \
         "${X86_STAGE_STARTUP_UTILITIES:-${X86_STARTUP_UTILITIES:-no}}" $apps
+    if [ -n "$archive_tools" ]; then
+        amd64_check_stage_inventory "$archive_tools" $(amd64_install_programs)
+        cmp "$userland/profile" "$archive_tools/profile"
+    fi
     # Check the precise copies that will be installed, not just syntax in
     # the source tree. No startup script is executed on the build host.
     for src in ttys gettytab rc rc.subr rc.conf rc.minix defaults/rc.conf rc.d/minixrc $startup_rc; do
@@ -154,7 +169,14 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
         for program in $apps; do
             cp "$userland/$program.elf" "$program.elf"
         done
-        for program in $apps mfs $services; do
+        archive_apps=
+        if [ -n "$archive_tools" ]; then
+            archive_apps="gzip pax"
+            for app in $archive_apps; do cp "$archive_tools/$app.elf" "$app.elf"; done
+            cp "$root/releasetools/amd64_transfer/archiveqa.sh" archiveqa.sh
+            sh -n archiveqa.sh
+        fi
+        for program in $apps mfs $services $archive_apps; do
             "${READELF:-readelf}" -hW "$program.elf" > header
             grep -Eq 'Class:[[:space:]]+ELF64' header
             grep -Eq 'Type:[[:space:]]+EXEC' header
@@ -182,6 +204,10 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
                 extras="$extras rc.d_DISKS fstab mtab $config_files"
                 for name in $services; do extras="$extras $name.elf"; done
                 blocks=$((blocks+2)) # /etc/devmand and scripts
+            fi
+            if [ -n "$archive_tools" ]; then
+                extras="$extras gzip.elf pax.elf archiveqa.sh"
+                blocks=$((blocks+1)) # /archiveqa directory
             fi
             set -- "$@" $extras
             blocks=$((blocks+5))
@@ -346,6 +372,12 @@ PROTO
             mv startup.proto login.proto
         fi
         mv login.proto proto
+        if [ -n "$archive_tools" ]; then
+            # Append a new private fixture directory after all ordinary
+            # entries; existing inode indices and paths remain unchanged.
+            awk '/^\$$/ {print " archiveqa d--755 0 0"; print "  gzip ---755 0 0 gzip.elf"; print "  pax ---755 0 0 pax.elf"; print "  run.sh ---644 0 0 archiveqa.sh"; print " $"} {print}' proto > archive.proto
+            mv archive.proto proto
+        fi
     fi
     "$work/mkfs.mfs" -T 1700000000 -B 4096 -l imgrd.mfs proto > layout.txt
     "$work/mkfs.mfs" -T 1700000000 -B 4096 repeat.mfs proto
@@ -364,13 +396,21 @@ PROTO
         cp init.elf sh.elf
         if "$work/check-mfs" "$@" >/dev/null 2>&1; then exit 1; fi
         mv saved-sh sh.elf
-        for app in $startup_programs $services; do
+        for app in $startup_programs $services $archive_apps; do
             mv "$app.elf" saved-app
             cp sh.elf "$app.elf"
             if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-app "$app.elf"
         done
+        if [ -n "$archive_tools" ]; then
+            mv archiveqa.sh saved-archiveqa
+            printf '%s\n' 'different fixture script' > archiveqa.sh
+            if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
+            grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
+            mv saved-archiveqa archiveqa.sh
+            echo "PASS: exact gzip/pax archive fixture files verified in RAM root"
+        fi
         if [ -n "$startup_programs" ]; then echo "PASS: all expanded startup file substitution controls"; fi
         if [ -n "$startup_rc" ]; then
             mv rc.d_DISKS saved-disks
