@@ -109,7 +109,8 @@ boot_done() {
     if [ "$auth" = yes ]; then
         grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$work/auth-result" 2>/dev/null &&
             grep -Fxq 'HOST: BOOTQA AMD64 AND RAM FILE VERIFIED' "$work/auth-result" 2>/dev/null &&
-            { [ "$archive" = no ] || grep -Fxq 'HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED' "$work/auth-result" 2>/dev/null; }
+            { [ "$archive" = no ] || { grep -Fxq 'HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED' "$work/auth-result" 2>/dev/null &&
+                grep -Fxq 'HOST: BOOTQA NATIVE INSTALLER MFS FIXTURE VERIFIED' "$work/auth-result" 2>/dev/null; }; }
     else
         grep -Fq "$expected" "$serial_log" 2>/dev/null
     fi
@@ -158,7 +159,10 @@ if [ "$real" = yes ]; then
             echo "Production INIT MIB or session-record initialization failed" >&2; exit 1
         fi
         echo 'PASS: production NBMake kernel authenticated bootqa, verified native AMD64, RAM file readback/cleanup and session-record minimum size'
-        if [ "$archive" = yes ]; then echo 'PASS: real AMD64 RAM-root gzip/pax archive round trip and cleanup as bootqa'; fi
+        if [ "$archive" = yes ]; then
+            echo 'PASS: real AMD64 RAM-root gzip/pax archive round trip and cleanup as bootqa'
+            echo 'PASS: native installer mkfs/cmp and read-only fsck on a private RAM image as bootqa'
+        fi
     else
         echo 'PASS: production NBMake kernel with twelve real native services reached the AMD64 login prompt (RAM root, no authentication claimed)'
     fi

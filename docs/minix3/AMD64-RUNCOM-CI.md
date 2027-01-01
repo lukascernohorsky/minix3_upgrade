@@ -1601,3 +1601,26 @@ helper and partition geometry executions (ordinary/UBSan) at both IPC widths. Th
 qualification tests without touching a physical disk. This does not
 claim power-loss atomicity, guest AHCI runtime, native installation,
 SATA persistence or removal of the release readiness gate.
+
+### Native installer filesystem trial in the authenticated RAM root
+
+The next BIOS runcom archive lane also stages the already linked native
+`mkfs_mfs` and `cmp` from the exact profile-matched installer inventory,
+and an independently host-formatted 32 KiB MFS reference. Its fixed
+payload is owned by UID/GID 1001. The root checker requires exact bytes
+for each added artifact and retains the prior 24 free-block scratch
+reserve and existing global image limits. The ordinary boot and release
+root stages are unchanged.
+
+After the prior archive and repeat-exec checks and cleanup, bootqa
+creates a fresh private ordinary file using the actual AMD64 formatter,
+requiring its media-test and final flushes, compares every byte with
+the host reference using native cmp, runs the existing native fsck.mfs
+without repair options and compares the image again. Host acceptance
+requires the new exact installer receipt before the final success;
+BIOS boot in both IPC profiles repeats this separately from the prior
+archive checks. The host command fragment, actual host-format reference
+and prompt parser tests passed locally (normal and UBSan formatter);
+full guest execution and memory-budget verification require hosted CI.
+This is a writable RAM-file installer-tool trial, not AHCI I/O,
+mounted SATA root, clean disk installation or release qualification.

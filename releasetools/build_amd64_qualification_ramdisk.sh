@@ -171,10 +171,21 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
         done
         archive_apps=
         if [ -n "$archive_tools" ]; then
-            archive_apps="gzip pax"
+            archive_apps="gzip pax mkfs_mfs cmp"
             for app in $archive_apps; do cp "$archive_tools/$app.elf" "$app.elf"; done
             cp "$root/releasetools/amd64_transfer/archiveqa.sh" archiveqa.sh
             sh -n archiveqa.sh
+            # Reference filesystem for the actual unprivileged guest
+            # formatter. Fixed ordinary payload and complete independent
+            # host bytes; no block node, mount or hardware is involved.
+            printf '%s\n' 'MINIX native installer fixture' > install-payload
+            printf '%s\n' boot '8 16' 'd--755 1001 1001' \
+                'marker ---644 1001 1001 install-payload' '$' > install-proto
+            "$work/mkfs.mfs" -T 1700000000 -B 4096 install-reference.mfs install-proto
+            "$work/mkfs.mfs" -T 1700000000 -B 4096 install-repeat.mfs install-proto
+            cmp install-reference.mfs install-repeat.mfs
+            test "$(wc -c < install-reference.mfs | tr -d ' ')" = 32768
+            rm install-payload install-proto install-repeat.mfs
         fi
         for program in $apps mfs $services $archive_apps; do
             "${READELF:-readelf}" -hW "$program.elf" > header
@@ -206,7 +217,7 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
                 blocks=$((blocks+2)) # /etc/devmand and scripts
             fi
             if [ -n "$archive_tools" ]; then
-                extras="$extras gzip.elf pax.elf archiveqa.sh"
+                extras="$extras gzip.elf pax.elf archiveqa.sh mkfs_mfs.elf cmp.elf install-reference.mfs"
                 # Ordinary login images reserve 16 free blocks. The archive
                 # fixture additionally needs scratch and restored file data;
                 # retain exactly 24 free blocks (8 extra), no device I/O.
@@ -378,7 +389,7 @@ PROTO
         if [ -n "$archive_tools" ]; then
             # Append a new private fixture directory after all ordinary
             # entries; existing inode indices and paths remain unchanged.
-            awk '/^\$$/ {print " archiveqa d--755 0 0"; print "  gzip ---755 0 0 gzip.elf"; print "  pax ---755 0 0 pax.elf"; print "  run.sh ---644 0 0 archiveqa.sh"; print " $"} {print}' proto > archive.proto
+            awk '/^\$$/ {print " archiveqa d--755 0 0"; print "  gzip ---755 0 0 gzip.elf"; print "  pax ---755 0 0 pax.elf"; print "  run.sh ---644 0 0 archiveqa.sh"; print "  mkfs_mfs ---755 0 0 mkfs_mfs.elf"; print "  cmp ---755 0 0 cmp.elf"; print "  reference.mfs ---644 0 0 install-reference.mfs"; print " $"} {print}' proto > archive.proto
             mv archive.proto proto
         fi
     fi
@@ -422,7 +433,12 @@ PROTO
             if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
             grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
             mv saved-archiveqa archiveqa.sh
-            echo "PASS: exact gzip/pax archive fixture files verified in RAM root"
+            mv install-reference.mfs saved-reference
+            cp marker install-reference.mfs
+            if "$work/check-mfs" "$@" >/dev/null 2>mismatch; then exit 1; fi
+            grep -Fq "file content mismatch" mismatch || grep -Fq "file size mismatch" mismatch
+            mv saved-reference install-reference.mfs
+            echo "PASS: exact archive and installer fixture files verified in RAM root"
         fi
         if [ -n "$startup_programs" ]; then echo "PASS: all expanded startup file substitution controls"; fi
         if [ -n "$startup_rc" ]; then

@@ -164,6 +164,29 @@ PROTO
     dd if=disk of=tail bs=4096 skip=17 2>/dev/null
     dd if=partitioned of=expected-tail bs=4096 skip=17 2>/dev/null
     cmp tail expected-tail
+    # Match the exact guest formatter fragment on a local ordinary file.
+    # This host test does not execute the native fsck or target binaries.
+    mkdir -p guest-host
+    (
+        cd guest-host
+        printf '%s\n' 'MINIX native installer fixture' > install-payload
+        printf '%s\n' boot '8 16' 'd--755 1001 1001' \
+            'marker ---644 1001 1001 install-payload' '$' > install-proto
+        rm -f "$work/reference.mfs"
+        "$work/mkfs" -T 1700000000 -B 4096 "$work/reference.mfs" install-proto > out 2> err
+        rm install-payload install-proto
+        cp "$work/mkfs" "$work/mkfs_mfs"
+        cp "$(command -v cmp)" "$work/cmp"
+        awk '/^reason=INSTALL_MFS_CREATE$/ {p=1} /^reason=INSTALL_MFS_FSCK$/ {p=0;n++} p {print} END {if(n!=1)exit 1}' \
+            "$root/releasetools/amd64_transfer/archiveqa.sh" | sed "s@/archiveqa/@$work/@g" > fragment
+        sh -eu fragment
+        # The fragment runs in a child shell and must have produced the
+        # complete ordinary image; independent host cmp repeats readback.
+        set -- .installqa-*/private.mfs
+        test "$#" -eq 1
+        cmp "$1" "$work/reference.mfs"
+        rm -r .installqa-*
+    )
     for mode in flush1 flush2 close-write; do
         cp partitioned failure
         fail env INSTALL_IO_TEST="$mode" "$work/mkfs" -T 1700000000 -B 4096 -I 4096 failure proto

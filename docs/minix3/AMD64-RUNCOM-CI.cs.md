@@ -1600,3 +1600,24 @@ nativního zjišťování velikosti a geometrie oddílů v obou IPC profilech pr
 tyto kontroly zopakuje. Nejde o potvrzení atomického zápisu při výpadku,
 provozu AHCI v hostovaném MINIXu, instalace nebo restartu ze SATA.
 Ochrana produkčního vydání zůstává beze změny.
+
+### Nativní zkouška formátování souborového systému v RAM
+
+Do následujícího BIOS runcom testu s přihlášením jsou přidány skutečné
+nativní nástroje `mkfs_mfs` a `cmp` z ověřeného instalačního inventáře
+stejného IPC profilu a nezávisle vytvořený referenční obraz MFS 32 KiB.
+Obsah má pevně určeného vlastníka UID/GID 1001. Kontrola RAM obrazu
+vyžaduje přesný obsah všech přidaných souborů, ponechává stejnou rezervu
+24 volných bloků pro pracovní soubory a nemění globální limit obrazu.
+Obyčejný zaváděcí ani produkční obraz se nerozšiřuje.
+
+Po předchozích archive/exec testech a úklidu vytvoří bootqa nový
+soukromý běžný soubor pomocí skutečného nativního AMD64 formátovače.
+Vyžaduje potvrzený zápis, porovná celý soubor s hostitelskou referencí
+nativním cmp, spustí existující fsck.mfs pouze ke čtení a znovu porovná
+obraz. Hostitelská kontrola vyžaduje nový přesný potvrzovací řádek
+před konečným úspěchem. BIOS kvalifikace jej provede v obou IPC profilech.
+Lokálně prošel hostitelský úsek formátování a porovnání (běžně i UBSan)
+a kontrola rozpoznávání potvrzovacích řádků; skutečné spuštění v MINIXu
+a ověření paměťových omezení čekají na CI. Nejde ještě o provoz skutečného
+AHCI, připojení kořenového SATA filesystému, instalaci ani restart z disku.
