@@ -1181,3 +1181,17 @@ mimo zprávu používají vlastní přesný vstupní rozsah. Kontroly vlastnictv
 adresářů a oprávnění ve VFS zůstávají platné. Nezavádí se oprávnění
 k zápisu do paměti volajícího. Test archivu hlásí kategorii chyby před
 úklidem a dál vyžaduje obě rozbalení, porovnání obsahu a úspěšný úklid.
+
+### Kvalifikační diagnostika obnovy archivu (2027-01-01)
+
+CI #99 pro `77af7df3` v obou IPC profilech došla po autentizovaném
+přihlášení k úplnému dekódování a výpisu archivu, ale skončila obecným
+`ARCHIVEQA_CAUSE_PLAIN`. Příčina zatím není prokázána. Následující
+kandidát před vlastní obnovou ověří v privátním dočasném adresáři běžnou
+změnu oprávnění, přejmenování, čtení a odstranění souboru. Diagnostika
+pax odlišuje mimo jiné chybu cesty, metadat, čtení, posunu, formátu,
+chybějící či prázdný log a úplný či neúplný výstup s chybným návratovým
+stavem. Libovolný text z konzole se nadále neukládá. Nenulový stav pax
+neznamená úspěch ani při správném obsahu souboru. Náhrada zdrojů entropie,
+změna oprávnění RS/PM/VM ani odstranění podmínky vydání instalačního
+média nejsou součástí tohoto kroku.

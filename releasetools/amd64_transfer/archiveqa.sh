@@ -202,9 +202,23 @@ pax_restore() {
            fi;;
     esac
     if [ "$reason" = "$stage" ]; then
-        while IFS= read -r line; do
+        # A final unterminated diagnostic is useful as well, but never
+        # expose its text to the retained console.
+        if ! test -f pax-restore.log; then
+            reason=RESTORE_LOG_CREATE
+            return 1
+        fi
+        while IFS= read -r line || [ -n "$line" ]; do
             case "$line" in
-                *'Cannot malloc'*|*'Out of memory'*) reason=RESTORE_MEMORY; break;;
+                *'Cannot malloc'*|*'Cannot allocate memory'*|*'Out of memory'*|*'out of memory'*) reason=RESTORE_MEMORY; break;;
+                *'Cannot get working directory'*|*'Cannot chdir to'*|*'Cannot resolve'*|*'Cannot canonicalize'*) reason=RESTORE_PATH; break;;
+                *'Unable to create temporary file'*) reason=RESTORE_CREATE; break;;
+                *'Cannot set file uid/gid'*|*'Cannot set file flags'*) reason=RESTORE_METADATA; break;;
+                *'Failed read on archive'*|*'Unexpected EOF on archive'*|*'Unable to recover'*) reason=RESTORE_READ; break;;
+                *'Forward positioning operation'*|*'Unable to seek archive backwards'*|*'Failed seek'*|*'File seek'*) reason=RESTORE_SEEK; break;;
+                *'Cannot identify format'*|*'unable to determine archive format'*|*'Invalid block size'*) reason=RESTORE_FORMAT; break;;
+                *'Cannot unlink'*|*'Cannot remove incomplete temporary file'*) reason=RESTORE_CLEANUP; break;;
+                *'Unable to set signal mask'*|*'Unable to restore signal mask'*) reason=RESTORE_SIGNAL_SETUP; break;;
                 *'Cannot create'*) reason=RESTORE_CREATE; break;;
                 *'Cannot close file descriptor'*) reason=RESTORE_CLOSE; break;;
                 *'Cannot rename'*) reason=RESTORE_RENAME; break;;
@@ -215,6 +229,21 @@ pax_restore() {
                 *'Archive data incomplete'*|*'does not match expected crc'*) reason=RESTORE_DATA; break;;
             esac
         done < pax-restore.log
+        # A nonzero status is still fatal, even if the member reached
+        # disk. Distinguish silent failure from incomplete publication.
+        if [ "$reason" = "$stage" ]; then
+            if ! test -s pax-restore.log; then
+                reason=RESTORE_EMPTY_LOG
+            elif test -f payload; then
+                reason=RESTORE_FILE_CONTENT
+                if [ "$(wc -c < payload)" -eq 29 ] &&
+                   [ "$(cat payload)" = 'MINIX native archive fixture' ]; then
+                    reason=RESTORE_FILE_OK_STATUS
+                fi
+            else
+                reason=RESTORE_NO_FILE
+            fi
+        fi
     fi
     return 1
 }
@@ -223,6 +252,24 @@ mkdir plain out
 reason=PLAIN_CWD
 cd plain
 echo ARCHIVEQA_RESTORE_START
+# Exercise ordinary metadata operations in the same private directory
+# before pax creates its temporary file. No privileged operations.
+reason=RESTORE_PROBE_CREATE
+( set -C; printf '%s\n' 'MINIX native archive fixture' > meta-probe )
+reason=RESTORE_PROBE_MODE
+/bin/chmod 400 meta-probe
+test ! -w meta-probe
+/bin/chmod 600 meta-probe
+test -w meta-probe
+reason=RESTORE_PROBE_RENAME
+/bin/mv meta-probe meta-renamed
+reason=RESTORE_PROBE_READ
+test ! -e meta-probe
+[ "$(wc -c < meta-renamed)" -eq 29 ]
+[ "$(cat meta-renamed)" = 'MINIX native archive fixture' ]
+reason=RESTORE_PROBE_CLEANUP
+/bin/rm meta-renamed
+test ! -e meta-renamed
 pax_restore PLAIN -Or -f ../decoded.tar || exit 1
 cd ..
 echo ARCHIVEQA_PLAIN_OK
