@@ -1701,3 +1701,16 @@ Další test rozlišuje existenci a velikost běžného souboru od chyby
 porovnání, vyžaduje obě nativní porovnání (běžný i streamovaný soubor)
 a případně hlásí pouze pevnou oblast první odlišnosti. Streamovaná
 diagnostika nemůže nahradit selhání původního porovnání.
+
+CI120 v obou IPC profilech zúžilo chybu instalátoru na
+`INSTALL_MFS_CMP_REGULAR_ONLY`: velikosti obou obrazů a kompletní
+streamované porovnání souhlasily, selhalo běžné cmp dvou souborů.
+Nativní AMD64 VM zatím ověřuje anonymní mapování, nikoli souborové
+mmap. Produkční AMD64 cmp proto přímo používá stávající bufferované
+porovnávání deskriptorů; i386 cesta s mapováním a oprávnění VM se
+nemění. Před fsck pouze pro čtení jsou stále povinná obě úplná
+porovnání obrazu a po fsck kontrola nezměněných dat. Hostitelské
+testy sestavují skutečné cmp normálně i s UBSan, ověřují nepřítomnost
+importů mmap/munmap v AMD64 modelu, rovnost, rozdíly, prázdné soubory,
+posuny a porovnání přes více bloků. Opravu i skutečné fsck musí ještě
+potvrdit nativní host v QEMU.

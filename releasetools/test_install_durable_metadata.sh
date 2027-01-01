@@ -101,6 +101,17 @@ build()
         -c "$root/minix/usr.sbin/mkfs.mfs/mkfs.c" -o "$work/mkfs.o"
     "${CC:-cc}" $flags "$work/partition.o" "$work/io.o" -o "$work/partition"
     "${CC:-cc}" $flags "$work/mkfs.o" "$work/io.o" -o "$work/mkfs"
+    # Use the actual MINIX AMD64 cmp sources, not the host's cmp binary.
+    # Host libc is still distinct; the guest run remains mandatory.
+    "${CC:-cc}" -std=gnu99 -Wall -Wextra -Werror $flags -Dlint -D__minix \
+        -include "$work/host.h" "$root/usr.bin/cmp/cmp.c" \
+        "$root/usr.bin/cmp/regular.c" "$root/usr.bin/cmp/special.c" \
+        "$root/usr.bin/cmp/misc.c" -o "$work/cmp"
+    "${NM:-nm}" -u "$work/cmp" > "$work/cmp-imports"
+    if grep -Eq '(^|[[:space:]])(mmap|munmap)(@|$)' "$work/cmp-imports"; then
+        echo 'AMD64 cmp must not depend on unqualified file mmap' >&2
+        exit 1
+    fi
 }
 fail()
 {
@@ -197,10 +208,24 @@ PROTO
         "$work/mkfs" -T 1700000000 -B 4096 "$work/reference.mfs" install-proto > out 2> err
         rm install-payload install-proto
         cp "$work/mkfs" "$work/mkfs_mfs"
-        cp "$(command -v cmp)" "$work/cmp"
         awk '/^reason=INSTALL_MFS_CREATE$/ {p=1} /^reason=INSTALL_MFS_FSCK$/ {p=0;n++} p {print} END {if(n!=1)exit 1}' \
             "$root/releasetools/amd64_transfer/installerqa.sh" | sed "s@/archiveqa/@$work/@g" > fragment
         sh -eu fragment
+        # Verify an ordinary long comparison across the prior mmap chunk
+        # size, exact equal files, mismatch, list mode and short EOF.
+        dd if=/dev/zero of=long-a bs=4096 count=257 2>/dev/null
+        cp long-a long-b
+        "$work/cmp" long-a long-b
+        printf x | dd of=long-b bs=1 seek=1048576 conv=notrunc 2>/dev/null
+        if "$work/cmp" -l long-a long-b > cmp-list; then exit 1; else test "$?" -eq 1; fi
+        test "$(wc -l < cmp-list)" -eq 1
+        grep -Eq '^ *1048577 +0 +170$' cmp-list
+        printf 'abc' > short-a
+        printf 'abcd' > short-b
+        if "$work/cmp" -s short-a short-b; then exit 1; else test "$?" -eq 1; fi
+        : > empty-a
+        : > empty-b
+        "$work/cmp" empty-a empty-b
         # Exercise the exact fixed diagnostic classifier on ordinary
         # comparison output; no private guest bytes are logged.
         awk '/^classify_difference\(\)/ {p=1} p {print} p&&/^}/ {n++;p=0} END {if(n!=1)exit 1}' \

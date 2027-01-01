@@ -54,6 +54,21 @@ void
 c_regular(int fd1, const char *file1, off_t skip1, off_t len1,
     int fd2, const char *file2, off_t skip2, off_t len2)
 {
+#if (defined(__minix) || defined(__minix__)) && defined(__x86_64__) && defined(__LP64__)
+	/*
+	 * The native AMD64 VM currently qualifies anonymous mappings, not
+	 * file-backed mappings. Compare the real descriptors with the
+	 * existing buffered reader directly until file mmap is qualified.
+	 * Do not change the VM's admission rules or the i386 fast path.
+	 */
+	if (sflag && len1 != len2)
+		exit(DIFF_EXIT);
+	if (skip1 > len1)
+		eofmsg(file1, len1 + 1, 0);
+	if (skip2 > len2)
+		eofmsg(file2, len2 + 1, 0);
+	c_special(fd1, file1, skip1, fd2, file2, skip2);
+#else
 	u_char ch, *p1, *p2;
 	off_t byte, length, line;
 	int dfound;
@@ -115,4 +130,5 @@ c_regular(int fd1, const char *file1, off_t skip1, off_t len1,
 
 mmap_failed:
 	c_special(fd1, file1, skip1, fd2, file2, skip2);
+#endif
 }

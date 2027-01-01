@@ -93,6 +93,19 @@ else
     fi
     exit 1
 fi
+# Qualify the actual ordinary descriptor path on small regular files,
+# including its difference status and offsets, not just identical images.
+reason=INSTALL_MFS_CMP_REGULAR
+printf 'xABC\n' > cmp-left
+printf 'yABC\n' > cmp-right
+/archiveqa/cmp -s private.mfs /archiveqa/reference.mfs
+if /archiveqa/cmp -s cmp-left cmp-right; then
+    exit 1
+else
+    test "$?" -eq 1
+fi
+/archiveqa/cmp cmp-left cmp-right 1 1
+rm cmp-left cmp-right
 reason=INSTALL_MFS_FSCK
 # No repair options: inspect the regular image and require unchanged bytes.
 /sbin/fsck_mfs private.mfs > fsck.log 2>&1

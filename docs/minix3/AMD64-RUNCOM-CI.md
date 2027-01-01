@@ -1715,3 +1715,17 @@ comparison errors, requires both regular and streamed native cmp
 readback, and records only fixed comparison failure regions when
 needed. The original comparison is still mandatory: the streamed
 diagnostic cannot turn a previous failure into success.
+
+CI120 narrowed the installer failure in both IPC profiles to
+`INSTALL_MFS_CMP_REGULAR_ONLY`: both image sizes and the complete
+streamed comparison matched, but ordinary two-file cmp failed.
+The native AMD64 VM admits qualified anonymous maps only and does
+not yet qualify file-backed mmap. The production AMD64 cmp regular
+path now directly uses its existing buffered descriptor comparison;
+the i386 mapped path and all VM permission rules remain unchanged.
+The ordinary and streamed image checks remain mandatory before the
+read-only fsck, and the final unchanged-image check still applies.
+Host checks build the real cmp sources in normal and UBSan modes,
+require no mmap/munmap imports in the AMD64 model, and cover equal,
+different, empty, offset and multi-chunk comparisons. The native
+guest trial must still confirm the correction and actual fsck.
