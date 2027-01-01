@@ -417,6 +417,16 @@ int do_rs_memctl(message *m_ptr)
 	switch(req)
 	{
 	case VM_RS_MEM_PIN:
+#if defined(__x86_64__) && defined(__LP64__)
+		/* Static RS pages are eagerly backed, even with one VM.
+		 * Validate actual ownership before reporting a successful pin. */
+		if (vmp == &vmproc[RS_PROC_NR]) {
+			if (m_ptr->m_source != RS_PROC_NR || ep != RS_PROC_NR ||
+			    m_ptr->VM_RS_CTL_ADDR || m_ptr->VM_RS_CTL_LEN)
+				return EPERM;
+			return pt_verify_rs_memory(vmp);
+		}
+#endif
 		/* Only actually pin RS memory if VM can recover from crashes (saves memory). */
 		if (num_vm_instances <= 1)
 			return OK;

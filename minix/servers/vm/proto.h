@@ -36,6 +36,7 @@ int vm_native_heap_brk(vir_bytes addr);
 int vm_native_service_heap_brk(struct vmproc *, vir_bytes);
 int vm_native_exec_anon_owner(struct vmproc *);
 int vm_native_user_anon_owner(struct vmproc *);
+int vm_native_rs_image(struct vmproc *);
 #endif
 phys_clicks alloc_mem(phys_clicks clicks, u32_t flags);
 void memstats(int *nodes, int *pages, int *largest);
@@ -202,6 +203,7 @@ int map_boot_regions_check(struct vmproc *, const struct vm_pt64_user_page *, si
 void map_boot_regions_clear(struct vmproc *);
 int pt_record_boot_regions(struct vmproc *);
 int pt_verify_boot_regions(struct vmproc *);
+int pt_verify_rs_memory(struct vmproc *);
 int pt_clone_boot_root(struct vmproc *, pt_t *, struct pt64_vm_boot_page *, size_t, size_t *);
 void pt_discard_boot_clone(pt_t *, struct pt64_vm_boot_page *, size_t);
 int pt_release_user_root(struct vmproc *);

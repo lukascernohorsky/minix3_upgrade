@@ -1448,6 +1448,7 @@ sh releasetools/test_amd64_rs_lookup_inline.sh
 sh releasetools/test_rs_slot_ownership.sh
 sh releasetools/test_rs_service_lifecycle.sh
 sh releasetools/test_amd64_libc_entropy.sh
+sh releasetools/test_amd64_rs_inventory.sh
 sh releasetools/test_rs_reincarnate.sh
 sh releasetools/test_rs_publication_status.sh
 sh releasetools/test_vfs_sync_status.sh

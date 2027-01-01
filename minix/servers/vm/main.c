@@ -312,20 +312,21 @@ static int vm_start_boot_service(struct vmproc *vmp)
 	r = pt_prepare_service(vmp, pages, PT64_SERVICE_BIND_PAGES, &service);
 	if (r != OK) return r;
 #ifndef MINIX_AMD64_VM_BOOT_FIXTURE
-	if (vmp->vm_slot==INIT_PROC_NR && (r=pt_record_boot_regions(vmp))!=OK)
+	int track_regions = vmp->vm_slot==INIT_PROC_NR || vmp->vm_slot==RS_PROC_NR;
+	if (track_regions && (r=pt_record_boot_regions(vmp))!=OK)
 		return r;
 #endif
 	r = pt_bind_boot(vmp, pages, &service);
 	if (r != OK) {
 #ifndef MINIX_AMD64_VM_BOOT_FIXTURE
-		if (vmp->vm_slot==INIT_PROC_NR) map_boot_regions_clear(vmp);
+		if (track_regions) map_boot_regions_clear(vmp);
 #endif
 		return r;
 	}
 	r = sys_vmctl(vmp->vm_endpoint, VMCTL_BOOTINHIBIT_CLEAR, 0);
 	if (r != OK) return r;
 #ifndef MINIX_AMD64_VM_BOOT_FIXTURE
-	if (vmp->vm_slot==INIT_PROC_NR && (r=pt_verify_boot_regions(vmp))!=OK)
+	if (track_regions && (r=pt_verify_boot_regions(vmp))!=OK)
 		return r;
 #endif
 	/* Validate the real kernel root before the initial service can be

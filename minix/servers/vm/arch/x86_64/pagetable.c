@@ -651,12 +651,26 @@ pt_bind_boot(struct vmproc *vmp, const struct pt64_vm_boot_page *pages,
 static struct vm_pt64_page boot_region_seen[TABLE_PAGES];
 static struct vm_pt64_user_page boot_region_snapshot[PT64_BOOT_BIND_PAGES];
 
+/* Only the static RS construction image and its exact sealed binding
+ * may use the RS inventory. This confers no ordinary user privileges. */
+int
+vm_native_rs_image(struct vmproc *vmp)
+{
+    if (vmp!=&vmproc[RS_PROC_NR] || vmp->vm_slot!=RS_PROC_NR ||
+        vmp->vm_endpoint!=RS_PROC_NR || !vmp->vm_boot ||
+        vmp->vm_boot->proc_nr!=RS_PROC_NR || vmp->vm_boot->endpoint!=RS_PROC_NR ||
+        !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING)) return 0;
+    if (vmp->vm_pt.state==PT64_VM_INACTIVE) return owned(&vmp->vm_pt)!=NULL;
+    return vmp->vm_pt.state==PT64_VM_SEALED && pt_bind(&vmp->vm_pt,vmp)==OK;
+}
+
 static int
 pt_boot_region_snapshot(struct vmproc *vmp, size_t *count)
 {
     if (!vmp) return EINVAL;
     struct private_pt *slot=private_slot(&vmp->vm_pt);
-    if (vmp!=&vmproc[INIT_PROC_NR] && !vm_native_exec_anon_owner(vmp)) {
+    if (vmp!=&vmproc[INIT_PROC_NR] && !vm_native_rs_image(vmp) &&
+        !vm_native_exec_anon_owner(vmp)) {
         if (!slot || !slot->fork_root || vmp->vm_slot<NR_BOOT_MODULES ||
             vmp->vm_slot>=NR_PROCS || vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
             !(vmp->vm_flags&VMF_INUSE) || (vmp->vm_flags&VMF_EXITING) ||
@@ -685,6 +699,59 @@ pt_verify_boot_regions(struct vmproc *vmp)
     int r=pt_boot_region_snapshot(vmp,&count);
     if (r!=OK) return r;
     return map_boot_regions_check(vmp,boot_region_snapshot,count);
+}
+
+/* Boot-service brk extensions are owned separately from the pinned
+ * construction leaves and the region allocator. Merge them in VA order
+ * without changing any live mapping or accepting a duplicate frame. */
+static int
+rs_heap_inventory(struct vmproc *vmp, struct vm_pt64_user_page *pages,
+    size_t *count, size_t capacity)
+{
+    const vir_bytes limit=vmp->vm_boot_heap_limit, brk=vmp->vm_boot_heap_brk;
+    const size_t used=boot_heap_used[RS_PROC_NR];
+    if (!limit || limit%VM_PAGE_SIZE || !vmp->vm_boot_heap_floor ||
+        limit<vmp->vm_boot_heap_floor || brk<vmp->vm_boot_heap_floor ||
+        used>SERVICE_HEAP_PAGES || used!=(brk<=limit ? 0 :
+            (brk-limit-1)/VM_PAGE_SIZE+1)) return EFAULT;
+    if (*count>capacity || used>capacity-*count) return E2BIG;
+    if (!used) return OK;
+    if (limit>=kernel_boot_info.user_end ||
+        used>(kernel_boot_info.user_end-limit)/VM_PAGE_SIZE) return EFAULT;
+    size_t pos=0;
+    while (pos<*count && pages[pos].va<limit) ++pos;
+    if (pos<*count && pages[pos].va<limit+used*VM_PAGE_SIZE) return EFAULT;
+    for (size_t i=0;i<used;i++) {
+        phys_bytes pa=boot_heap_frames[RS_PROC_NR][i];
+        if (!pa || pa%VM_PAGE_SIZE || pa>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
+            pt_checkrange(&vmp->vm_pt,limit+i*VM_PAGE_SIZE,VM_PAGE_SIZE,1)!=OK)
+            return EFAULT;
+        for (size_t j=0;j<*count;j++)
+            if (pages[j].phys==pa) return EFAULT;
+        for (size_t j=0;j<i;j++)
+            if (boot_heap_frames[RS_PROC_NR][j]==pa) return EFAULT;
+    }
+    memmove(pages+pos+used,pages+pos,(*count-pos)*sizeof(*pages));
+    for (size_t i=0;i<used;i++)
+        pages[pos+i]=(struct vm_pt64_user_page){limit+i*VM_PAGE_SIZE,
+            boot_heap_frames[RS_PROC_NR][i],VM_PT64_USER|VM_PT64_WRITE};
+    *count+=used;
+    return OK;
+}
+
+int
+pt_verify_rs_memory(struct vmproc *vmp)
+{
+    size_t count;
+    if (!vm_native_rs_image(vmp) || vmp->vm_pt.state!=PT64_VM_SEALED)
+        return EINVAL;
+    int r=pt_boot_region_snapshot(vmp,&count);
+    if (r!=OK) return r;
+    r=map_exec_fork_inventory(vmp,boot_region_snapshot,&count,
+        __arraycount(boot_region_snapshot));
+    if (r!=OK) return r;
+    return rs_heap_inventory(vmp,boot_region_snapshot,&count,
+        __arraycount(boot_region_snapshot));
 }
 
 /* Release only the detached child payload and its own private tables.
@@ -732,6 +799,10 @@ pt_clone_boot_root(struct vmproc *parent, pt_t *child,
          * the result against the complete live parent map. */
         r=map_exec_fork_inventory(parent,boot_region_snapshot,&nr,capacity);
     if (r!=OK) return r;
+    if (parent==&vmproc[RS_PROC_NR]) {
+        r=rs_heap_inventory(parent,boot_region_snapshot,&nr,capacity);
+        if (r!=OK) return r;
+    }
     r=pt_new(child);
     if (r!=OK) return r;
     size_t done=0;
@@ -845,7 +916,8 @@ discard:
  * No object is mutated before complete validation. */
 static int
 pt_release_image_preflight(struct vmproc *image,endpoint_t endpoint,
-    struct pt64_vm_boot_page *pages,size_t *count)
+    struct pt64_vm_boot_page *pages,size_t *count,
+    phys_bytes *frames,size_t *frame_count,int compare)
 {
     static struct vm_pt64_user_page snapshot[PT64_BOOT_BIND_PAGES];
     struct private_pt *slot=private_slot(&image->vm_pt);
@@ -862,6 +934,17 @@ pt_release_image_preflight(struct vmproc *image,endpoint_t endpoint,
     size_t total=pinned;
     if (map_retired_exec_inventory(image,snapshot,&total,
         __arraycount(snapshot),!slot->fork_root)!=OK) return EFAULT;
+    /* The merged inventory also contains eager anonymous pages. A
+     * distinct root alone does not establish disjoint frame ownership. */
+    if (!total || total>__arraycount(snapshot)) return EFAULT;
+    if (compare) {
+        for (size_t i=0;i<total;i++)
+            for (size_t j=0;j<*frame_count;j++)
+                if (snapshot[i].phys==frames[j]) return EFAULT;
+    } else {
+        for (size_t i=0;i<total;i++) frames[i]=snapshot[i].phys;
+        *frame_count=total;
+    }
     *count=pinned;
     return OK;
 }
@@ -910,8 +993,12 @@ pt_reap_native_exec(void)
             pt_bind(&vmp->vm_pt,vmp)!=OK || !vmp->vm_boot_heap_floor ||
             pt_checkrange(&vmp->vm_pt,vmp->vm_boot_heap_floor,1,0)!=OK)
             continue;
-        size_t count;
-        if (pt_release_image_preflight(old,vmp->vm_endpoint,pages,&count)!=OK)
+        static phys_bytes frames[PT64_BOOT_BIND_PAGES];
+        size_t count, frame_count;
+        if (pt_release_image_preflight(vmp,vmp->vm_endpoint,pages,&count,
+                frames,&frame_count,0)!=OK ||
+            pt_release_image_preflight(old,vmp->vm_endpoint,pages,&count,
+                frames,&frame_count,1)!=OK)
             continue;
         pt_release_image(old,pages,count);
         memset(retired,0,sizeof(*retired));
@@ -925,7 +1012,8 @@ int
 pt_release_user_root(struct vmproc *vmp)
 {
     static struct pt64_vm_boot_page pages[2][PT64_BOOT_BIND_PAGES];
-    size_t count[2];
+    static phys_bytes frames[PT64_BOOT_BIND_PAGES];
+    size_t count[2], frame_count;
     if (!vmp || vmp->vm_slot<NR_BOOT_MODULES || vmp->vm_slot>=NR_PROCS ||
         vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot ||
         !(vmp->vm_flags&VMF_INUSE) || !(vmp->vm_flags&VMF_EXITING) ||
@@ -941,7 +1029,7 @@ pt_release_user_root(struct vmproc *vmp)
         prior->kernel_root==live->kernel_root))) return EFAULT;
     for (size_t j=0;j<n;j++)
         if (pt_release_image_preflight(images[j],vmp->vm_endpoint,
-            pages[j],&count[j])!=OK) return EFAULT;
+            pages[j],&count[j],frames,&frame_count,j!=0)!=OK) return EFAULT;
     for (size_t j=0;j<n;j++)
         pt_release_image(images[j],pages[j],count[j]);
     if (retired->valid) memset(retired,0,sizeof(*retired));

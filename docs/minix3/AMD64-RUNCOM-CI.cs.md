@@ -1155,3 +1155,19 @@ přístup, EOF i trvalé EAGAIN zařízení vedou k selhání. Vytváření doč
 souborů zůstává povinné. Hostitelský test spouští libc a SHA-256 s řízeným
 I/O v obou IPC profilech. Dynamický start RS a instalované zařízení stále
 vyžadují vlastní ověření.
+
+### Vlastnictví paměti RS a uvolnění předchozího obrazu
+
+VM před navázáním statického RS eviduje jeho obraz a poté ověří pevně
+mapované oblasti proti aktivní tabulce stránek. Při neúspěšném navázání
+vrátí nepublikovaná metadata. Požadavek statického RS na připnutí vlastní
+paměti kontroluje vazbu na tabulku, pevné a anonymní oblasti a samostatně
+spravované rozšíření haldy brk. Odmítá duplicitní fyzické stránky, překryvy
+adres a překročení limitu 1024 stránek pro fork. Anonymní stránky služeb
+zůstávají ve vyhrazeném rozsahu. RS nezískává oprávnění uživatelského
+procesu. Přijetí privilegovaného forku zůstává vypnuté.
+
+Před uvolněním předchozího obrazu po exec i při ukončení procesu se dvěma
+obrazy VM porovná úplné seznamy fyzických stránek včetně anonymních.
+Při sdílené stránce se neuvolní ani jeden obraz. Hostitelské testy pokrývají
+překryvy obou typů stránek, odmítnutí bez uvolnění i opakovaný pokus.

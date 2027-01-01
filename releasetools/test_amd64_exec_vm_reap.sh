@@ -53,7 +53,7 @@ static int check_ok=1,bind_ok=1,snapshot_ok=1,inventory_ok=1,dma_owner;
 static int release_pinned,release_anon,release_tree,release_staged;
 static struct private_pt *inventory_fail_slot;
 static unsigned live_preflight,prior_preflight,abort_calls;
-static int abort_result;
+static int abort_result,alias_mode;
 #define panic(...) assert(0)
 static struct private_pt *private_slot(pt_t *pt) {return pt->slot;}
 static int vm_dma_has_owner(int ep) {(void)ep;return dma_owner;}
@@ -75,7 +75,16 @@ static int map_retired_exec_inventory(struct vmproc *p,
     if(p->vm_pt.slot==&newslot) live_preflight++;
     if(p->vm_pt.slot==&oldslot) prior_preflight++;
     if(!inventory_ok||p->vm_pt.slot==inventory_fail_slot)return EFAULT;
-    if(allow_anon)*count=2;
+    if(allow_anon) {
+        pages[1]=(struct vm_pt64_user_page){0x600000,0x20000+0x1000*(unsigned)p->vm_pt.pt_tree,6};
+        *count=2;
+    }
+    if (p->vm_pt.slot==&oldslot) {
+        if(alias_mode==1) pages[0].phys=0x11000;
+        if(alias_mode==2) pages[0].phys=0x21000;
+        if(alias_mode==3 && allow_anon) pages[1].phys=0x11000;
+        if(alias_mode==4 && allow_anon) pages[1].phys=0x21000;
+    }
     return OK;
 }
 static void map_boot_regions_clear(struct vmproc *p)
@@ -157,6 +166,20 @@ int main(void)
         assert(pt_release_user_root(&vmproc[2])==EFAULT&&release_tree==2);
     }
     puts("PASS: exit with predecessor validates both records before releasing either, including second preflight failure and retry");
+    for (int fork=0;fork<2;++fork) {
+        for (int alias=1;alias<=(fork?2:4);++alias) {
+            reset(fork);
+            alias_mode=alias;
+            pt_reap_native_exec();
+            assert(retired_execs[2].valid && !release_tree && !release_anon && !release_pinned);
+            vmproc[2].vm_flags|=VMF_EXITING;
+            assert(pt_release_user_root(&vmproc[2])==EFAULT);
+            assert(retired_execs[2].valid && !release_tree && !release_anon && !release_pinned);
+            alias_mode=0;
+            assert(pt_release_user_root(&vmproc[2])==OK && release_tree==2);
+        }
+    }
+    puts("PASS: exec reap and exit reject shared pinned/anonymous frames before release and allow a corrected retry");
     reset(0);
     /* A staged exec has no predecessor in its own slot. Keep an
      * unrelated retired record to prove that abort does not reap it. */

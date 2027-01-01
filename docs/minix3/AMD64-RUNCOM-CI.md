@@ -1209,3 +1209,19 @@ or persistent EAGAIN from an existing device still fail closed. No archive
 tool skips temporary file creation. The host test executes libc and SHA-256
 with controlled I/O boundaries for both IPC profiles. Neither that test
 nor the early CPU path qualifies dynamic RS startup or the installed device.
+
+### RS memory ownership and retirement
+
+VM records the static RS construction image before binding and verifies
+its pinned regions against the sealed root. Failed binding rolls back
+the unpublished metadata. A self-pin request from static RS checks
+the current binding, all pinned and anonymous region references and the
+separately owned brk extension, including duplicate physical frames,
+virtual overlap and the 1024-page fork inventory limit. Boot-service
+anonymous pages remain confined to the service arena. No user mapping
+permission is granted to RS. Privileged fork admission remains disabled.
+
+Before reclaiming an exec predecessor or releasing two images on exit,
+VM compares the complete physical inventories including anonymous pages.
+Any shared frame prevents freeing either image. The hosted tests cover
+both pinned and anonymous collisions, refusal without release and retry.

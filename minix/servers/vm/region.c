@@ -521,6 +521,7 @@ static int map_native_regions_add(struct vmproc *vmp,
         (staged ? (vmp==&vmproc[vmp->vm_slot] || vmp->vm_slot<NR_BOOT_MODULES) :
             vmp!=&vmproc[vmp->vm_slot]) ||
         !((vmp->vm_slot==INIT_PROC_NR && vmp->vm_endpoint==INIT_PROC_NR) ||
+          vm_native_rs_image(vmp) ||
           (vmp->vm_slot>=NR_BOOT_MODULES && vmp->vm_endpoint==NONE &&
            !vmp->vm_boot && (vmp->vm_flags&VMF_INUSE))) ||
         vmp->vm_pt.state!=PT64_VM_INACTIVE ||
@@ -612,6 +613,10 @@ static int map_native_region_inventory(struct vmproc *vmp,
     if (!vmp || !pages || !count || !*count || *count>capacity ||
         capacity>PT64_BOOT_BIND_PAGES || vmp->vm_pt.state!=PT64_VM_SEALED)
         return EINVAL;
+    const int rs = vmp==&vmproc[RS_PROC_NR];
+    const vir_bytes base = rs ? MINIX_AMD64_BOOT_ANON_BASE : MINIX_AMD64_USER_ANON_BASE;
+    const vir_bytes limit = rs ? MINIX_AMD64_BOOT_ANON_END : MINIX_AMD64_USER_ANON_END;
+    if (rs && (!check_active || !vm_native_rs_image(vmp))) return EINVAL;
     size_t pinned=0, used=0;
     region_iter it;
     struct vir_region *vr;
@@ -622,9 +627,8 @@ static int map_native_region_inventory(struct vmproc *vmp,
             vr->length/VM_PAGE_SIZE>capacity-used) return EFAULT;
         if (anon) {
             if (!allow_anon || vr->flags!=(VR_ANON|VR_WRITABLE) ||
-                vr->vaddr<MINIX_AMD64_USER_ANON_BASE ||
-                vr->vaddr>=MINIX_AMD64_USER_ANON_END ||
-                vr->length>MINIX_AMD64_USER_ANON_END-vr->vaddr) return EFAULT;
+                vr->vaddr<base || vr->vaddr>=limit ||
+                vr->length>limit-vr->vaddr) return EFAULT;
         } else if (vr->def_memtype!=&boot_pinned_type) return ENOTSUP;
         for (vir_bytes off=0;off<vr->length;off+=VM_PAGE_SIZE) {
             struct phys_region *pr=physblock_get(vr,off);
@@ -659,7 +663,7 @@ static int map_native_region_inventory(struct vmproc *vmp,
 int map_exec_fork_inventory(struct vmproc *vmp, struct vm_pt64_user_page *pages,
     size_t *count, size_t capacity)
 {
-    if (!vm_native_user_anon_owner(vmp)) return EINVAL;
+    if (!vm_native_user_anon_owner(vmp) && !vm_native_rs_image(vmp)) return EINVAL;
     return map_native_region_inventory(vmp,pages,count,capacity,1,1);
 }
 
@@ -674,7 +678,8 @@ int map_retired_exec_inventory(struct vmproc *vmp,
 int map_boot_regions_check(struct vmproc *vmp,
     const struct vm_pt64_user_page *pages, size_t count)
 {
-    if (!vmp || (vmp!=&vmproc[INIT_PROC_NR] && (vmp->vm_slot<NR_BOOT_MODULES ||
+    if (!vmp || (vmp!=&vmproc[INIT_PROC_NR] && !vm_native_rs_image(vmp) &&
+        (vmp->vm_slot<NR_BOOT_MODULES ||
         vmp->vm_slot>=NR_PROCS || vmp!=&vmproc[vmp->vm_slot] || vmp->vm_boot)) || !pages || !count ||
         count>PT64_BOOT_BIND_PAGES || vmp->vm_pt.state!=PT64_VM_SEALED ||
         vmp->vm_total!=count*VM_PAGE_SIZE) return EINVAL;
@@ -701,6 +706,8 @@ int map_boot_regions_check(struct vmproc *vmp,
         region_incr_iter(&it);
     }
     if (i!=count || !regions) return EFAULT;
+    if (vmp==&vmproc[RS_PROC_NR]) printf("VM: native RS region inventory verified (%u pages, %u regions)\n",
+        (unsigned)count,(unsigned)regions);
     if (vmp==&vmproc[INIT_PROC_NR]) printf("VM: native INIT region inventory verified (%u pages, %u regions)\n",
         (unsigned)count,(unsigned)regions);
     return OK;
