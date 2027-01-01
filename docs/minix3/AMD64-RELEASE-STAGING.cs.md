@@ -541,3 +541,18 @@ kořen a příliš dlouhý název. Hostovaná kontrola adres, ukazatelů a únik
 zůstává povinná (lokální finalizace LeakSanitizer není dostupná). Jde o
 prokazatelnou opravu beze změny přístupových kontrol, nikoli zatím o důkaz
 příčinné souvislosti se selháním vytvoření souboru v hostu.
+
+Obě IPC větve CI #86 prošly běžnými i hostovanými instrumentovanými
+regresemi getcwd, printf a názvů VFS; skutečný host navíc překonal vytvoření
+relativního souboru (`true > payload`) a selhal až s pevnou značkou
+`ARCHIVEQA_CAUSE_PAYLOAD_WRITE`. Je nutné rozlišit zkrácení existujícího
+souboru od následného zápisu. Revize potvrdila dvě samostatné chyby VFS:
+`common_open` ignoroval chybu `truncate_vnode` a při již existující cestě
+úklidu neúspěšného otevření nevymazal dříve nastavenou značku close-on-exec.
+Regrese skutečného zdrojového kódu nejprve selže na běžné simulované chybě
+filesystemu a po pouhé opravě zkrácení na ponechané značce. Nyní se předává
+chyba stávajícím úklidem a značka se maže jen při běžném nesuspendovaném
+neúspěchu; kontrola přístupu, úspěšné i suspendované deskriptory se nemění.
+Běžná i UBSan zkouška prochází. Povinná skutečná hostovaná fixture odděluje
+zkrácení prázdného souboru, přidání přesné délky a přepsání s přesným čtením.
+Příčinná souvislost s chybou zápisu v hostu dosud není prokázána.

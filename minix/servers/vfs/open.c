@@ -152,7 +152,7 @@ int common_open(char path[PATH_MAX], int oflags, mode_t omode, int for_exec)
 				if ((r = forbidden(fp, vp, W_BIT)) != OK)
 					break;
 				upgrade_vnode_lock(vp);
-				truncate_vnode(vp, 0);
+				r = truncate_vnode(vp, 0);
 			}
 			break;
 		   case S_IFDIR:
@@ -281,6 +281,7 @@ int common_open(char path[PATH_MAX], int oflags, mode_t omode, int for_exec)
   if (r != OK) {
 	if (r != SUSPEND) {
 		fp->fp_filp[fd] = NULL;
+		FD_CLR(fd, &fp->fp_cloexec_set);
 		filp->filp_count = 0;
 		filp->filp_vno = NULL;
 		put_vnode(vp);

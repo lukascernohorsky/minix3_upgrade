@@ -551,3 +551,20 @@ root and over-length names. The hosted address/pointer-comparison/leak
 sanitizer remains required (local leak finalization is unavailable). This
 is a real defensive fix without changing access checks, not yet proof that
 it caused the guest file creation failure.
+
+CI #86's two IPC lanes passed the normal and hosted instrumented
+getcwd, printf and VFS pathname regressions, and the actual guest progressed
+past ordinary relative creation (`true > payload`) to the fixed
+`ARCHIVEQA_CAUSE_PAYLOAD_WRITE`. Existing-file truncation and the subsequent
+write must therefore be distinguished. Review independently confirmed two
+VFS correctness defects: `common_open` discarded `truncate_vnode`'s error
+on an existing regular file, and the existing failed-open cleanup did not
+clear the descriptor's previously installed close-on-exec flag. The actual
+source regression fails first on an injected ordinary filesystem error and,
+with just the truncation fix applied, on the stale flag. Propagate the
+existing error and clear the flag only on the existing non-suspended
+rollback path, preserving permission checks, successful descriptors and
+suspended calls. Ordinary and UBSan tests pass; full hosted instrumentation
+is still required. The guest fixture now independently requires existing
+empty-file truncation, append with exact length and overwrite with exact
+readback. This is not yet a confirmed root cause of the guest write failure.

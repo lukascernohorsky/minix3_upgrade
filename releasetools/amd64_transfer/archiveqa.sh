@@ -45,7 +45,13 @@ else
     fi
     exit 1
 fi
-reason=PAYLOAD_WRITE
+# Separate truncation of an existing empty file from writing to it.
+reason=PAYLOAD_EXIST_TRUNC
+true > payload
+reason=PAYLOAD_APPEND
+echo 'MINIX native archive fixture' >> payload
+[ "$(wc -c < payload)" -eq 29 ]
+reason=PAYLOAD_OVERWRITE
 echo 'MINIX native archive fixture' > payload
 reason=PAYLOAD_SIZE
 [ "$(wc -c < payload)" -eq 29 ]
