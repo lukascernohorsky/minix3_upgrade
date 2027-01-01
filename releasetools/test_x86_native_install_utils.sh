@@ -94,5 +94,14 @@ C
             grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
         done
     done
+    # Compile the ordinary file mmap acceptance program against each
+    # actual target header model; execution remains a separate guest gate.
+    "$model_cc" $model_flags -D__NetBSD__ -D__minix -D_MINIX -D_NETBSD_SOURCE \
+        -nostdinc -I"$inc" -isystem "$builtin" -std=gnu99 -Wall -Wextra -Werror \
+        -c "$root/releasetools/test_amd64_file_mmap.c" -o "$work/file-mmap-$bits.o"
+    "${READELF:-readelf}" -hW "$work/file-mmap-$bits.o" > "$work/elf"
+    grep -Eq "Class:[[:space:]]+ELF$bits" "$work/elf"
+    grep -Eq "Machine:[[:space:]]+$desc" "$work/elf"
+    printf '%s\n' "PASS: native file mmap contract compiled ELF$bits IPC$MINIX_IPC_PAYLOAD (not executed)"
     printf '%s\n' "PASS: production NBMake ELF$bits IPC$MINIX_IPC_PAYLOAD thirteen installer programs, actual objects and install paths"
 done

@@ -135,12 +135,12 @@ main(int argc, char *argv[])
 
 	if (!special) {
 		if (fstat(fd1, &sb1))
-			err(ERR_EXIT, "%s", file1);
+			err(ERR_EXIT, "fstat %s", file1);
 		if (!S_ISREG(sb1.st_mode))
 			special = 1;
 		else {
 			if (fstat(fd2, &sb2))
-				err(ERR_EXIT, "%s", file2);
+				err(ERR_EXIT, "fstat %s", file2);
 			if (!S_ISREG(sb2.st_mode))
 				special = 1;
 		}

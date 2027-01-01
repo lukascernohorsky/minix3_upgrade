@@ -1729,3 +1729,31 @@ Host checks build the real cmp sources in normal and UBSan modes,
 require no mmap/munmap imports in the AMD64 model, and cover equal,
 different, empty, offset and multi-chunk comparisons. The native
 guest trial must still confirm the correction and actual fsck.
+
+CI121 reproduced `INSTALL_MFS_CMP_REGULAR_ONLY` in both profiles even
+with the real buffered regular cmp path. Therefore unsupported file
+mmap is not a proven explanation of the remaining regular-compare
+failure. The ordinary comparison is still mandatory; fixed diagnostic
+categories now distinguish its exit status and descriptor-stat/open
+operations without exporting guest output.
+
+Native file-backed mmap is a separate development milestone. The
+existing i386 mapped-file implementation can be reused, but the
+AMD64 sealed root admits only qualified anonymous user regions and
+its fork/exec/retirement inventory currently recognizes those plus
+the pinned image. File mappings must participate in the same live
+region accounting, file-reference lifetime, normal page-fault
+handling, unmap and process cleanup; private writable mappings must
+not modify the file. Do not remove the sealed-root admission guard
+or treat an anonymous snapshot as MAP_SHARED. The common VM currently
+rejects writable MAP_SHARED even on i386, so that extension requires
+its own coherence and writeback milestone.
+
+`releasetools/test_amd64_file_mmap.c` defines the first ordinary
+file-mapping acceptance contract: shared read-only and private
+read-only mappings with nonzero file offsets, live mappings after
+descriptor close, repeated unmaps, and private writable mapping with
+unchanged backing file. Its host normal and UBSan runs are a sanity
+check only. Both native IPC profiles must execute this same test,
+followed by fork/exec/exit lifecycle and normal file-system regressions;
+until then the existing VM restrictions remain in effect.

@@ -1714,3 +1714,28 @@ testy sestavují skutečné cmp normálně i s UBSan, ověřují nepřítomnost
 importů mmap/munmap v AMD64 modelu, rovnost, rozdíly, prázdné soubory,
 posuny a porovnání přes více bloků. Opravu i skutečné fsck musí ještě
 potvrdit nativní host v QEMU.
+
+CI121 zopakovalo `INSTALL_MFS_CMP_REGULAR_ONLY` v obou profilech
+i se skutečnou bufferovanou cestou cmp. Nepodporované souborové mmap
+tedy není prokázanou příčinou zbývající chyby běžného porovnání.
+Původní porovnání zůstává povinné; pevné kategorie nově rozlišují
+návratový stav a operaci nad deskriptorem, bez zveřejnění výstupu hosta.
+
+Nativní souborové mmap je samostatný vývojový milník. Lze navázat
+na implementaci i386, ale uzavřený adresní prostor AMD64 zatím
+povoluje jen ověřené anonymní oblasti a inventář fork/exec/ukončení
+rozpoznává pouze tyto oblasti a připnutý obraz. Souborové oblasti
+musí zachovat správnou evidenci stránek, životnost odkazu na soubor,
+obsluhu výpadku stránky, unmap a uvolnění při ukončení procesu.
+Soukromý zapisovatelný mapping nesmí měnit soubor. Nelze odstranit
+stávající autorizační podmínku ani zaměnit MAP_SHARED za anonymní
+kopii. Společná VM odmítá zapisovatelný MAP_SHARED rovněž na i386;
+jeho doplnění potřebuje vlastní ověření koherence a zápisu.
+
+`releasetools/test_amd64_file_mmap.c` definuje první běžnou sadu
+přejímacích testů: sdílené a soukromé mapování pro čtení s posunem,
+životnost po zavření deskriptoru, opakovaný unmap a soukromý zápis
+bez změny souboru. Hostitelská kontrola normálně a pod UBSan není
+ověřením nativního MINIXu. Stejný test musí projít nativně v obou
+IPC profilech, následován ověřením fork/exec/exit a regresí
+souborového systému. Do té doby zůstávají omezení VM beze změny.

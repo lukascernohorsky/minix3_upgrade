@@ -1,0 +1,103 @@
+/*
+ * Ordinary regular-file mmap acceptance test for native x86 MINIX.
+ * Run as an unprivileged user in a private writable test directory.
+ * Uses only its own disposable regular file and standard VM interfaces.
+ */
+#include <sys/types.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int
+transfer(int fd, unsigned char *buf, size_t count, int writing)
+{
+    while (count != 0) {
+        ssize_t n = writing ? write(fd, buf, count) : read(fd, buf, count);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return -1;
+        buf += n;
+        count -= (size_t)n;
+    }
+    return 0;
+}
+
+int
+main(void)
+{
+    char path[] = ".file-mmap-XXXXXX";
+    int fd = -1, rc = 1, made = 0;
+    unsigned char *expected = NULL, *actual = NULL;
+    unsigned char *a = MAP_FAILED, *b = MAP_FAILED;
+    const char *stage = "page size";
+    long page = sysconf(_SC_PAGESIZE);
+    if (page <= 0 || page > 65536) goto done;
+    size_t n = (size_t)page;
+    stage = "allocate fixture";
+    expected = malloc(2*n);
+    actual = malloc(2*n);
+    if (!expected || !actual) goto done;
+    for (size_t i = 0; i < 2*n; ++i)
+        expected[i] = (unsigned char)((i % 251u + i/n) % 251u);
+    stage = "write fixture";
+    fd = mkstemp(path);
+    if (fd < 0) goto done;
+    made = 1;
+    if (transfer(fd, expected, 2*n, 1) || fsync(fd)) goto done;
+    if (close(fd)) { fd = -1; goto done; }
+    fd = -1;
+    for (unsigned round = 0; round < 8; ++round) {
+        stage = "open read-only file";
+        fd = open(path, O_RDONLY);
+        if (fd < 0) goto done;
+        stage = "shared read-only first page";
+        a = mmap(NULL, n, PROT_READ, MAP_SHARED, fd, 0);
+        if (a == MAP_FAILED || memcmp(a, expected, n)) goto done;
+        stage = "private read-only second page";
+        b = mmap(NULL, n, PROT_READ, MAP_PRIVATE, fd, (off_t)n);
+        if (b == MAP_FAILED || memcmp(b, expected+n, n)) goto done;
+        stage = "close while mappings remain live";
+        if (close(fd)) { fd = -1; goto done; }
+        fd = -1;
+        if (memcmp(a, expected, n) || memcmp(b, expected+n, n)) goto done;
+        stage = "unmap first";
+        if (munmap(a, n)) goto done;
+        a = MAP_FAILED;
+        stage = "unmap second";
+        if (munmap(b, n)) goto done;
+        b = MAP_FAILED;
+    }
+    stage = "private writable mapping";
+    fd = open(path, O_RDONLY);
+    if (fd < 0) goto done;
+    a = mmap(NULL, n, PROT_READ|PROT_WRITE, MAP_PRIVATE, fd, 0);
+    if (a == MAP_FAILED || memcmp(a, expected, n)) goto done;
+    a[0] ^= 0x55;
+    a[n-1] ^= 0x33;
+    if (a[0] != (unsigned char)(expected[0]^0x55) ||
+        a[n-1] != (unsigned char)(expected[n-1]^0x33)) goto done;
+    stage = "private writes must not change file";
+    if (lseek(fd, 0, SEEK_SET) != 0 ||
+        transfer(fd, actual, 2*n, 0) ||
+        memcmp(expected, actual, 2*n)) goto done;
+    stage = "unmap private";
+    if (munmap(a, n)) goto done;
+    a = MAP_FAILED;
+    if (close(fd)) { fd = -1; goto done; }
+    fd = -1;
+    rc = 0;
+done:
+    if (rc) fprintf(stderr, "file mmap qualification failed: %s\n", stage);
+    if (a != MAP_FAILED && munmap(a, (size_t)page)) rc = 1;
+    if (b != MAP_FAILED && munmap(b, (size_t)page)) rc = 1;
+    if (fd >= 0 && close(fd)) rc = 1;
+    if (made && unlink(path)) rc = 1;
+    free(actual);
+    free(expected);
+    if (rc == 0) puts("PASS: file-backed read-only and private mappings, file offsets, close lifetime, unmap and unchanged backing file");
+    return rc;
+}

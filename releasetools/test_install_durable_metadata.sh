@@ -237,6 +237,22 @@ PROTO
             classify_difference comparison
             test "$reason" = "INSTALL_MFS_CMP_$2"
         done
+        awk '/^classify_regular_failure\(\)/ {p=1} p {print} p&&/^}/ {n++;p=0} END {if(n!=1)exit 1}' \
+            "$root/releasetools/amd64_transfer/installerqa.sh" > regular-classifier
+        . ./regular-classifier
+        for spec in 'fstat private.mfs:FSTAT_PRIVATE' 'fstat /archiveqa/reference.mfs:FSTAT_REFERENCE' \
+            'fdopen private.mfs:FDOPEN_PRIVATE' 'fdopen /archiveqa/reference.mfs:FDOPEN_REFERENCE'; do
+            printf 'cmp: %s: ordinary error\n' "${spec%:*}" > comparison
+            classify_regular_failure 2 comparison
+            test "$reason" = "INSTALL_MFS_CMP_${spec##*:}"
+        done
+        : > comparison
+        classify_regular_failure 1 comparison
+        test "$reason" = INSTALL_MFS_CMP_REGULAR_DIFFER
+        classify_regular_failure 2 comparison
+        test "$reason" = INSTALL_MFS_CMP_REGULAR_ERROR
+        classify_regular_failure 3 comparison
+        test "$reason" = INSTALL_MFS_CMP_REGULAR_STATUS
         # The fragment runs in a child shell and must have produced the
         # complete ordinary image; independent host cmp repeats readback.
         set -- .installqa-*/private.mfs

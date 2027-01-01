@@ -75,6 +75,20 @@ classify_difference() {
         else reason=INSTALL_MFS_CMP_TAIL; fi;;
     esac
 }
+classify_regular_failure() {
+    # Only fixed categories leave the guest.
+    detail=
+    IFS= read -r detail < "$2" || :
+    case "$1:$detail" in
+      1:*) reason=INSTALL_MFS_CMP_REGULAR_DIFFER;;
+      2:*'fstat private.mfs:'*) reason=INSTALL_MFS_CMP_FSTAT_PRIVATE;;
+      2:*'fstat /archiveqa/reference.mfs:'*) reason=INSTALL_MFS_CMP_FSTAT_REFERENCE;;
+      2:*'fdopen private.mfs:'*) reason=INSTALL_MFS_CMP_FDOPEN_PRIVATE;;
+      2:*'fdopen /archiveqa/reference.mfs:'*) reason=INSTALL_MFS_CMP_FDOPEN_REFERENCE;;
+      2:*) reason=INSTALL_MFS_CMP_REGULAR_ERROR;;
+      *) reason=INSTALL_MFS_CMP_REGULAR_STATUS;;
+    esac
+}
 reason=INSTALL_MFS_CMP_REGULAR
 if /archiveqa/cmp private.mfs /archiveqa/reference.mfs > cmp.log 2>&1; then
     # Require the ordinary stream readback too, retaining the regular result.
@@ -85,7 +99,7 @@ if /archiveqa/cmp private.mfs /archiveqa/reference.mfs > cmp.log 2>&1; then
 else
     regular_status=$?
     if /bin/cat private.mfs | /archiveqa/cmp - /archiveqa/reference.mfs > cmp-stream.log 2>&1; then
-        reason=INSTALL_MFS_CMP_REGULAR_ONLY
+        classify_regular_failure "$regular_status" cmp.log
     elif [ "$regular_status" -eq 1 ]; then
         classify_difference cmp-stream.log
     else
