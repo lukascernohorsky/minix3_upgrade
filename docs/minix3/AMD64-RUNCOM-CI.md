@@ -1703,3 +1703,15 @@ highest bit of a bitmap chunk; using the existing unsigned bitmap
 type fixes it without changing disk format. Host console pipe tests
 and independent receipt parser checks both passed. Actual hosted
 native execution of both roots remains required.
+
+CI119 independently passed both RAM-root memory manifests:
+the installer-only loader totals were 4832 (IPC56) and 4952 (IPC120)
+pages against the unchanged 5120-page reserve. The ordinary archive
+BIOS, EFI boot and development media succeeded. Both independent
+installer BIOS guests authenticated, completed native formatting,
+and stopped during the subsequent exact readback comparison. The
+next fixture distinguishes regular-file existence and size from
+comparison errors, requires both regular and streamed native cmp
+readback, and records only fixed comparison failure regions when
+needed. The original comparison is still mandatory: the streamed
+diagnostic cannot turn a previous failure into success.

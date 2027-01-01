@@ -42,10 +42,57 @@ printf '%s\n' boot '8 16' 'd--755 1001 1001' \
     'marker ---644 1001 1001 install-payload' '$' > install-proto
 test ! -e private.mfs && test ! -L private.mfs
 /archiveqa/mkfs_mfs -T 1700000000 -B 4096 private.mfs install-proto > mkfs.log 2>&1
-reason=INSTALL_MFS_READBACK
+# Retain fixed failure categories, not arbitrary terminal output. The
+# regular cmp path and its ordinary stream fallback are independently
+# informative; neither may replace a failed required comparison.
+reason=INSTALL_MFS_FILE
 test -f private.mfs && test ! -L private.mfs
+reason=INSTALL_MFS_PRIVATE_SIZE
 test "$(wc -c < private.mfs)" -eq 32768
-/archiveqa/cmp private.mfs /archiveqa/reference.mfs
+reason=INSTALL_MFS_REFERENCE_SIZE
+test "$(wc -c < /archiveqa/reference.mfs)" -eq 32768
+classify_difference() {
+    reason=INSTALL_MFS_CMP_DIFFER
+    IFS= read -r detail < "$1" || return 0
+    case "$detail" in
+      *' differ: char '*', line '*)
+        byte=${detail#* differ: char }
+        byte=${byte%%,*}
+        case "$byte" in ''|*[!0-9]*|0*) return 0;; esac
+        [ "${#byte}" -le 5 ] && [ "$byte" -le 32768 ] || return 0
+        if [ "$byte" -le 1024 ]; then reason=INSTALL_MFS_CMP_BOOT
+        elif [ "$byte" -le 2048 ]; then reason=INSTALL_MFS_CMP_SUPER
+        elif [ "$byte" -le 8192 ]; then reason=INSTALL_MFS_CMP_PAD
+        elif [ "$byte" -le 16384 ]; then reason=INSTALL_MFS_CMP_BITMAP
+        elif [ "$byte" -le 20480 ]; then
+            field=$(((byte-16385)%64))
+            if [ "$field" -lt 8 ]; then reason=INSTALL_MFS_CMP_INODE_ID
+            elif [ "$field" -lt 12 ]; then reason=INSTALL_MFS_CMP_INODE_SIZE
+            elif [ "$field" -lt 24 ]; then reason=INSTALL_MFS_CMP_INODE_TIME
+            else reason=INSTALL_MFS_CMP_INODE_ZONE; fi
+        elif [ "$byte" -le 24576 ]; then reason=INSTALL_MFS_CMP_DIRECTORY
+        elif [ "$byte" -le 28672 ]; then reason=INSTALL_MFS_CMP_PAYLOAD
+        else reason=INSTALL_MFS_CMP_TAIL; fi;;
+    esac
+}
+reason=INSTALL_MFS_CMP_REGULAR
+if /archiveqa/cmp private.mfs /archiveqa/reference.mfs > cmp.log 2>&1; then
+    # Require the ordinary stream readback too, retaining the regular result.
+    reason=INSTALL_MFS_CMP_STREAM
+    /bin/cat private.mfs | /archiveqa/cmp - /archiveqa/reference.mfs > cmp-stream.log 2>&1 || {
+        classify_difference cmp-stream.log; exit 1;
+    }
+else
+    regular_status=$?
+    if /bin/cat private.mfs | /archiveqa/cmp - /archiveqa/reference.mfs > cmp-stream.log 2>&1; then
+        reason=INSTALL_MFS_CMP_REGULAR_ONLY
+    elif [ "$regular_status" -eq 1 ]; then
+        classify_difference cmp-stream.log
+    else
+        reason=INSTALL_MFS_CMP_ERROR
+    fi
+    exit 1
+fi
 reason=INSTALL_MFS_FSCK
 # No repair options: inspect the regular image and require unchanged bytes.
 /sbin/fsck_mfs private.mfs > fsck.log 2>&1

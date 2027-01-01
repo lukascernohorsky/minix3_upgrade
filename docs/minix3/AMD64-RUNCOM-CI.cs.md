@@ -1691,3 +1691,13 @@ znaménkového čísla při nastavení nejvyššího bitu bitmapy. Oprava použ�
 stávající bezznaménkový typ bitmapy, formát disku se nemění. Prošly
 také samostatné konzolové testy přes roury a kontrola potvrzovacích
 řádků. Skutečné spuštění obou nativních RAM obrazů čeká na CI.
+
+CI119 nezávisle splnilo paměťové manifesty obou RAM obrazů:
+celkem instalátor 4832 (IPC56) a 4952 (IPC120) stránek oproti
+nezměněné rezervě 5120. Běžný BIOS archiv, EFI boot a vývojová média
+uspěly. Oba samostatné instalační BIOS testy prošly přihlášením
+a nativním formátováním, poté se zastavily při kontrole čtení.
+Další test rozlišuje existenci a velikost běžného souboru od chyby
+porovnání, vyžaduje obě nativní porovnání (běžný i streamovaný soubor)
+a případně hlásí pouze pevnou oblast první odlišnosti. Streamovaná
+diagnostika nemůže nahradit selhání původního porovnání.

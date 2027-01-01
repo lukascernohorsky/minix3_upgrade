@@ -201,6 +201,17 @@ PROTO
         awk '/^reason=INSTALL_MFS_CREATE$/ {p=1} /^reason=INSTALL_MFS_FSCK$/ {p=0;n++} p {print} END {if(n!=1)exit 1}' \
             "$root/releasetools/amd64_transfer/installerqa.sh" | sed "s@/archiveqa/@$work/@g" > fragment
         sh -eu fragment
+        # Exercise the exact fixed diagnostic classifier on ordinary
+        # comparison output; no private guest bytes are logged.
+        awk '/^classify_difference\(\)/ {p=1} p {print} p&&/^}/ {n++;p=0} END {if(n!=1)exit 1}' \
+            "$root/releasetools/amd64_transfer/installerqa.sh" > classifier
+        . ./classifier
+        for spec in '1025 SUPER' '8193 BITMAP' '16400 INODE_TIME' '20481 DIRECTORY' '24577 PAYLOAD'; do
+            set -- $spec
+            printf 'stdin reference differ: char %s, line 1\n' "$1" > comparison
+            classify_difference comparison
+            test "$reason" = "INSTALL_MFS_CMP_$2"
+        done
         # The fragment runs in a child shell and must have produced the
         # complete ordinary image; independent host cmp repeats readback.
         set -- .installqa-*/private.mfs
