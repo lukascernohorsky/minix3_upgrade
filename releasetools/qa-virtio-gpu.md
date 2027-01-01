@@ -1,6 +1,8 @@
 # i386 VirtIO GPU guest qualification / Kvalifikace VirtIO GPU
 
-Manual workflow `MINIX i386 VirtIO GPU guest qualification` reuses exactly
+Opt-in workflow `MINIX i386 VirtIO GPU guest qualification` (manual dispatch,
+or a develop push with `[minix-virtio-gpu]` and a matching test-path change)
+reuses exactly
 i386 CI #156, run 53143322791, SHA 2902ed9cc471abb26228d5dae98abf152d35119f,
 artifact 18405028850. It checks the artifact identity/digest and verifies the
 original raw HDD image before and after the disposable modern PCI snapshot.
@@ -27,7 +29,8 @@ existing C guest probe remains available for separate mode-setting work.
 
 ## Česky
 
-Ručně spouštěná kvalifikace přesného obrazu CI #156 na soukromém QEMU
+Volitelná kvalifikace (ruční spuštění nebo push do develop se značkou
+`[minix-virtio-gpu]` a změnou testovacího souboru) přesného obrazu CI #156 na soukromém QEMU
 bez sítě a fyzické grafické karty. Před a po testu se ověří hash původního
 obrazu. Test vytvoří jen vlastní dočasný uzel, ověří zápis/čtení 4096 B,
 porovná přesně 1024 červených pixelů a černý zbytek pomocí privátního QMP

@@ -1,12 +1,20 @@
 name: MINIX i386 VirtIO GPU guest qualification
-# Manual only: exact qualified image with private 2D scanout.
+# Opt-in only: exact qualified image with private 2D scanout.
 on:
+  push:
+    branches: [develop]
+    paths:
+      - '.github/workflows/minix-i386-virtio-gpu-qualification.yml'
+      - 'releasetools/qa_virtio_gpu.py'
+      - 'releasetools/test_qa_virtio_gpu.py'
+      - 'releasetools/test_minix_uefi.py'
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
   gpu:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[minix-virtio-gpu]')
     runs-on: ubuntu-24.04
     container: debian:13
     timeout-minutes: 30
