@@ -24,6 +24,7 @@ from qa_virtio_console import guest_plan as console_plan, read_reply as console_
 from qa_virtio_input import (guest_plan as keyboard_plan, read_node as keyboard_node,
                             verify_events as keyboard_events, qmp_key, RECEIPT as KEYBOARD_RECEIPT)
 from qa_virtio_fs import guest_plan as fs_plan, qemu_options as fs_qemu_options, qualification as fs_qualification
+from qa_virtio_snd import guest_plan as snd_plan, qemu_options as snd_qemu_options, qualification as snd_qualification
 from qa_virtio_mouse import (guest_plan as mouse_plan, read_node as mouse_node,
                             verify_events as mouse_events, qmp_mouse, RECEIPT as MOUSE_RECEIPT,
                             tablet_plan, tablet_node, tablet_events, qmp_tablet, TABLET_RECEIPT)
@@ -118,6 +119,8 @@ parser.add_argument("--virtio-mouse", action="store_true",
                     help="qualify optional modern VirtIO relative mouse in a private guest")
 parser.add_argument("--virtio-tablet", action="store_true",
                     help="qualify optional modern VirtIO absolute tablet in a private guest")
+parser.add_argument("--virtio-snd", action="store_true",
+                    help="qualify silent modern VirtIO PCM in a private guest")
 parser.add_argument("--virtio-modern", action="store_true",
                     help="require modern-only VirtIO PCI for selected disk and/or NIC")
 parser.add_argument("--poweroff", action="store_true",
@@ -150,7 +153,7 @@ if args.virtio_net_functional and (not args.virtio_net or args.runtime_check or
         args.usb_install or args.reject):
     parser.error("--virtio-net-functional requires a standalone VirtIO network snapshot")
 if args.virtio_modern and not (args.virtio or args.virtio_net or args.virtio_rng or
-                               args.virtio_scsi or args.virtio_9p or args.virtio_fs or args.virtio_console or args.virtio_input or args.virtio_mouse or args.virtio_tablet):
+                               args.virtio_scsi or args.virtio_9p or args.virtio_fs or args.virtio_console or args.virtio_input or args.virtio_mouse or args.virtio_tablet or args.virtio_snd):
     parser.error("--virtio-modern requires a selected VirtIO device")
 if args.virtio_fs and (not args.virtio or not args.virtio_modern or args.cdrom or
         args.install_to or args.reinstall or args.full_reinstall or args.upgrade_from or
@@ -161,6 +164,22 @@ if args.virtio_fs and (not args.virtio or not args.virtio_modern or args.cdrom o
         args.usb_install or args.keep_cd or args.poweroff or args.reject or args.check_home or
         args.gpt or args.disk_slot or args.httpd_check):
     parser.error("--virtio-fs requires a standalone modern VirtIO HDD snapshot and private read-only socket")
+if args.virtio_snd and (not args.virtio or not args.virtio_modern or args.cdrom or
+        args.install_to or args.reinstall or args.full_reinstall or args.upgrade_from or
+        args.ahci_recovery or args.runtime_check or args.usb_root or args.nvme_root or
+        args.storage_only or args.virtio_net or args.virtio_net_functional or args.virtio_rng or
+        args.virtio_scsi or args.virtio_9p or args.virtio_console or args.virtio_input or
+        args.virtio_mouse or args.virtio_tablet or args.virtio_fs or args.installed or args.ahci or
+        args.usb_install or args.keep_cd or args.poweroff or args.reject or args.check_home or
+        args.gpt or args.disk_slot or args.httpd_check):
+    parser.error("--virtio-snd requires a standalone modern VirtIO HDD snapshot and private silent PCM only")
+snd_options = []
+if args.virtio_snd:
+    try:
+        version = subprocess.check_output(["qemu-system-x86_64", "--version"], text=True, timeout=5)
+        snd_options = snd_qemu_options(version)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        parser.error(str(error))
 fs_options = []
 if args.virtio_fs:
     try:
@@ -725,6 +744,8 @@ if args.virtio_9p:
             checks.append((f"({command}) && echo {marker}", marker, None))
 if args.virtio_fs:
     checks.extend(fs_plan(nonce))
+if args.virtio_snd:
+    checks.extend(snd_plan(nonce))
 if args.virtio_console:
     vc_checks, vc_ready, vc_replies = console_plan(nonce)
     checks.extend(vc_checks)
@@ -949,6 +970,7 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
            "-device", f"virtio-9p-pci,fsdev=minixexport,mount_tag=minix-ro,{virtio_mode}"]
           if p9_export else []),
         *fs_options,
+        *snd_options,
         *(["-chardev", f"socket,id=minixvc,path={vc_socket},server=on,wait=off",
            "-device", f"virtio-serial-pci,id=minixvcserial,{virtio_mode}",
            "-device", "virtconsole,bus=minixvcserial.0,chardev=minixvc"]
@@ -1295,6 +1317,12 @@ if p9_export is not None and status["login"]:
         status.update(login=False, reason="VirtIO 9P isolated host export unexpectedly changed")
     else:
         status["virtio_9p"] = "two guest mount/read/metadata/unmount cycles, write/link denied"
+if args.virtio_snd and status["login"]:
+    whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
+    try:
+        status["virtio_snd"] = snd_qualification(status, whole_console, nonce)
+    except ValueError as error:
+        status.update(login=False, reason=str(error))
 if args.virtio_fs and status["login"]:
     whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
     try:

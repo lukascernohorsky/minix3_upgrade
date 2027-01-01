@@ -1,0 +1,81 @@
+name: MINIX i386 VirtIO Sound guest qualification
+# Manual-only: use a QEMU version with correct PCM_INFO completion lengths.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sound:
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 30
+    env:
+      BASE_RUN: '53143322791'
+      BASE_SHA: 2902ed9cc471abb26228d5dae98abf152d35119f
+    steps:
+      - name: Install ordinary QEMU prerequisites in isolated Debian job
+        shell: bash
+        run: |
+          set -euo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git gh python3 qemu-system-x86 qemu-utils ovmf
+          qemu-system-x86_64 --version
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm exact qualified image and local silent PCM plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN" --jq .head_sha)" = "$BASE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN" --jq .conclusion)" = success
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN/artifacts" --jq '.artifacts[] | select(.name == "minix-images" and .expired == false) | [.workflow_run.head_sha, .digest] | @tsv' > "$RUNNER_TEMP/sound-artifact"
+          test "$(wc -l < "$RUNNER_TEMP/sound-artifact")" -eq 1
+          grep -Ex "$BASE_SHA[[:space:]]sha256:[0-9a-f]{64}" "$RUNNER_TEMP/sound-artifact"
+          python3 -B releasetools/test_qa_virtio_snd.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: minix-images
+          run-id: 53143322791
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/minix-sound-image
+      - name: Restore and verify unchanged raw boot fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/minix-sound-image"
+          gzip -t minix_x86_uefi.img.gz
+          grep -Ex '[0-9a-f]{64}  minix_x86_uefi\.img' SHA256SUMS.raw > sound-sha256
+          test "$(wc -l < sound-sha256)" -eq 1
+          gzip -dc minix_x86_uefi.img.gz | dd of=minix_x86_uefi.img bs=1M conv=sparse status=none
+          sha256sum --strict -c sound-sha256
+      - name: Verify silent playback and capture twice
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/minix-sound-image"
+          out="$RUNNER_TEMP/minix-sound-results"
+          mkdir -p "$out"
+          vars=$(mktemp "$RUNNER_TEMP/virtio-sound-vars.XXXXXX")
+          trap 'rm -f "$vars"' EXIT
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
+          python3 -B releasetools/test_minix_uefi.py --virtio --virtio-modern --virtio-snd "$fixture/minix_x86_uefi.img" \
+            /usr/share/OVMF/OVMF_CODE_4M.fd "$vars" "$out"
+          python3 - "$out/uefi-boot-status.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              result = json.load(f)
+          if (result.get("login") is not True or
+              result.get("virtio_snd") != "two private VirtIO Sound PCM playback/capture cycles and clean restart"):
+              raise SystemExit("Missing completed guest sound qualification")
+          PY
+          (cd "$fixture" && sha256sum --strict -c sound-sha256)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: minix-virtio-sound-diagnostics
+          path: ${{ runner.temp }}/minix-sound-results
+          if-no-files-found: warn
