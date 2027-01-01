@@ -1764,6 +1764,7 @@ static int atapi_transfer(
   errors = fresh = 0;
 
   while (nr_req > 0 && !fresh) {
+	ssize_t command_start_total = total;
 	int do_dma = wn->dma && w_atapi_dma;
 	/* The Minix block size is smaller than the CD block size, so we
 	 * may have to read extra before or after the good data.
@@ -1934,6 +1935,15 @@ static int atapi_transfer(
 				panic("Call to sys_insw() failed: %d", s);
 			count -= chunk;
 		}
+	}
+
+	/* Command completion without any requested data cannot make
+	 * progress on this read. Charge it to the existing retry budget,
+	 * just like an ordinary failed packet. Partial reads still advance. */
+	if (r == OK && nr_req > 0 && !fresh && total == command_start_total) {
+		if (errors == max_errors - 1)
+			printf("%s: ATAPI completion without read progress\n", w_name());
+		r = ERR;
 	}
 
 	if (r < 0) {

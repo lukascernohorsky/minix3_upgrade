@@ -14,7 +14,7 @@ if [ "${ATA_TASKFILE_UBSAN:-0}" = 1 ]; then
   "$tmp/core-ubsan"
 fi
 # Generate test-only excerpts of exact production functions and register definitions.
-awk '$1 == "#define" && $2 ~ /^(REG_|LDH_|STATUS_|CMD_|ATA_IDENTIFY$|ATAPI_IDENTIFY$|SMART$|INITIALIZED$|IDENTIFIED$|ATAPI$|DEAF$|IGNORING$)/ { print $1, $2, $3 }' "$src/at_wini.h" > "$tmp/ata-registers.inc"
+awk '$1 == "#define" && $2 ~ /^(REG_|LDH_|STATUS_|CMD_|ATA_IDENTIFY$|ATAPI_IDENTIFY$|SMART$|INITIALIZED$|IDENTIFIED$|ATAPI$|DEAF$|IGNORING$|DMA_ST_INT$|SCSI_READ10$|ATAPI_PACKETSIZE$|MAX_ERRORS$)/ { print $1, $2, $3 }' "$src/at_wini.h" > "$tmp/ata-registers.inc"
 for pair in 'w_specify(void):specify' 'w_identify(void):identify' 'com_out_ext(struct command *cmd) /* Command block */:ext' 'do_transfer(const struct wini *wn, unsigned int count,:transfer'; do
   signature=${pair%:*}; name=${pair##*:}
   awk -v signature="static int $signature" 'index($0,signature)==1 && $0 !~ /;$/ { active=1 } active {print} active && /^}/ {done=1; exit} END{if(!done)exit 1}' "$src/at_wini.c" > "$tmp/ata-$name.inc"
@@ -24,6 +24,15 @@ $cc $hostflags -I"$src" -I"$tmp" releasetools/test_ata_taskfile_driver.c "$src/a
 if [ "${ATA_TASKFILE_UBSAN:-0}" = 1 ]; then
   $cc $hostflags -fsanitize=undefined -fno-sanitize-recover=all -I"$src" -I"$tmp" releasetools/test_ata_taskfile_driver.c "$src/ata_taskfile.c" -o "$tmp/service-ubsan"
   "$tmp/service-ubsan"
+fi
+# The ATAPI PIO loop uses the same production error budget for a completed
+# packet that transferred no requested bytes. Extract its exact function body.
+awk '/^static int atapi_transfer\($/ {active=1} active {print} active && /^}/ {done=1; exit} END{if(!done)exit 1}' "$src/at_wini.c" > "$tmp/ata-atapi-transfer.inc"
+$cc $hostflags -I"$tmp" releasetools/test_atapi_transfer_driver.c -o "$tmp/atapi-transfer"
+"$tmp/atapi-transfer"
+if [ "${ATA_TASKFILE_UBSAN:-0}" = 1 ]; then
+  $cc $hostflags -fsanitize=undefined -fno-sanitize-recover=all -I"$tmp" releasetools/test_atapi_transfer_driver.c -o "$tmp/atapi-transfer-ubsan"
+  "$tmp/atapi-transfer-ubsan"
 fi
 mkdir "$tmp/machine"
 for dir in sys/arch/i386/include minix/include/arch/i386/include; do
