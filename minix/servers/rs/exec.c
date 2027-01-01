@@ -41,11 +41,11 @@ rs_native_prepare_exec(char *exec, size_t exec_len, char **argv, char **envp,
     int r;
 
     if (!frame || frame->bytes || frame->len || frame->ps_str ||
-        !exec || !exec_len || (uintmax_t)exec_len > INT64_MAX ||
+        !exec || !exec_len || exec_len > MINIX_NATIVE_EXEC_FILE_MAX ||
         !argv || !argv[0]) return EINVAL;
     memset(&execi, 0, sizeof(execi));
     execi.stack_high = minix_get_user_sp();
-    execi.stack_size = DEFAULT_STACK_LIMIT;
+    execi.stack_size = MINIX_NATIVE_EXEC_RUNTIME_STACK;
     execi.hdr = exec;
     execi.filesize = execi.hdr_len = exec_len;
     memset(&plan, 0, sizeof(plan));
@@ -54,8 +54,9 @@ rs_native_prepare_exec(char *exec, size_t exec_len, char **argv, char **envp,
 
     /* The plan supplies the same page-aligned stack bounds as the loader.
      * Start with a small allocation; only large valid argument vectors
-     * should consume the full ARG_MAX allowance in RS's own heap. */
-    limit = ARG_MAX;
+     * should consume the bounded native frame allowance in RS's own heap. */
+    limit = MINIX_NATIVE_EXEC_STACK_MAX;
+    if (limit > ARG_MAX) limit = ARG_MAX;
     if (limit > INT_MAX) limit = INT_MAX;
     if (limit > plan.stack_high - plan.stack_low)
         limit = plan.stack_high - plan.stack_low;
@@ -80,6 +81,51 @@ rs_native_prepare_exec(char *exec, size_t exec_len, char **argv, char **envp,
     }
 done:
     memset(&plan, 0, sizeof(plan));
+    return r;
+}
+
+/* The VM receives only read grants for the exact prepared image/frame.
+ * No PM reservation or privilege is requested until detached service
+ * admission exists. The synchronous VM transaction always releases its
+ * private image before returning. Revoke every allocated grant before
+ * the caller can release or reuse the backing storage. */
+int
+rs_native_stage_service(char *exec, size_t exec_len,
+    const struct rs_exec_frame *frame)
+{
+    if (!exec || !exec_len || exec_len>MINIX_NATIVE_EXEC_FILE_MAX ||
+        !frame || !frame->bytes || !frame->len ||
+        frame->len>MINIX_NATIVE_EXEC_STACK_MAX) return EINVAL;
+
+    struct minix_native_exec_stage req={
+        .file_grant=GRANT_INVALID,.frame_grant=GRANT_INVALID,
+        .file_size=exec_len,.frame_size=frame->len,
+        .stack_top=minix_get_user_sp(),.ps_strings=frame->ps_str};
+    cp_grant_id_t descriptor=GRANT_INVALID;
+    int r=ENOMEM;
+    req.file_grant=cpf_grant_direct(VM_PROC_NR,(vir_bytes)exec,exec_len,CPF_READ);
+    if (!GRANT_VALID(req.file_grant)) goto out;
+    req.frame_grant=cpf_grant_direct(VM_PROC_NR,(vir_bytes)frame->bytes,frame->len,CPF_READ);
+    if (!GRANT_VALID(req.frame_grant)) goto out;
+    descriptor=cpf_grant_direct(VM_PROC_NR,(vir_bytes)&req,sizeof(req),CPF_READ);
+    if (!GRANT_VALID(descriptor)) goto out;
+    message m;
+    memset(&m,0,sizeof(m));
+    m.VMPCTL_WHO=RS_PROC_NR;
+    m.VMPCTL_PARAM=VMPPARAM_NATIVE_RS_IMAGE;
+    m.VMPCTL_M1=descriptor;
+    m.VMPCTL_LEN=sizeof(req);
+    r=_taskcall(VM_PROC_NR,VM_PROCCTL,&m);
+    /* There is no activation receipt. Never interpret success here as
+     * permission to enter the destructive legacy fork/exec path. */
+    if (r==OK) r=EIO;
+out:
+    if (GRANT_VALID(descriptor) && cpf_revoke(descriptor)!=0)
+        panic("RS: native image descriptor revoke failed");
+    if (GRANT_VALID(req.frame_grant) && cpf_revoke(req.frame_grant)!=0)
+        panic("RS: native image frame revoke failed");
+    if (GRANT_VALID(req.file_grant) && cpf_revoke(req.file_grant)!=0)
+        panic("RS: native image file revoke failed");
     return r;
 }
 

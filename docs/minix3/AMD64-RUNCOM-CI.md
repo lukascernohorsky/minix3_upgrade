@@ -1446,3 +1446,37 @@ retry and service metadata rejection cases. The native kernel core and
 VM/RS production link gates also passed for IPC56 and IPC120 in the GCC
 host model (not a MINIX runtime). The altered PM and common VMCTL units
 compile for ELF32 with native gates excluded.
+
+### Detached native RS service image construction (after CI #113)
+
+Runcom [#113](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53160884751)
+qualified both IPC profiles at `e69fdff1eb9ed50b833c6935e3c526f9997a8cf7`;
+the cross-toolchain [#24](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53160884807)
+also passed. That baseline is still RAM-root boot, not SATA installation.
+
+An authorized RS start now passes the actual prepared ELF64 file and
+initial frame to VM using three short-lived read-only direct grants.
+VM accepts the new `VM_PROCCTL` operation only from the exact boot RS
+endpoint with its live sealed root, zero flags and the exact descriptor
+size. The existing VFS-only native exec stage/commit/abort authorization
+is unchanged. Both paths use the same 1 MiB file and 64 KiB frame limits
+and 128 KiB initial stack; the detached image has the existing 512 KiB
+heap and per-image page bound. VM loads the real static ELF into a new
+private page-table arena, retires each writable staging alias, checks
+the frame ABI, and discards the matching detached leaves and empty
+arena on refusal. On a failed grant/read/allocation nothing is
+published. RS revokes all acquired grants and releases the temporary
+file/frame even on refusal. The existing retained-image ownership
+path is unchanged.
+
+This is construction and rollback, not service activation. Until a
+separate PM/kernel service-admission transaction exists, VM returns
+ENOTSUP after release, and RS cannot interpret even an unexpected OK
+as a receipt or proceed to the legacy fork/exec. No new service
+endpoint, privilege, DMA allocation or device/driver access is granted.
+The host tests exercise actual dispatch/input/orchestration against
+inert adapters and the separate real loader/rollback tests. The
+runcom completion lane additionally requires the real serial release
+and RS ENOTSUP receipts in its BIOS and EFI guests, from the existing
+RTC service start attempt. Current candidate runtime verification is
+pending; there is still no PCI/AHCI activation or SATA-root install.

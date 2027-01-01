@@ -664,10 +664,18 @@ int create_service(struct rproc *rp, int publish_pending)
 
 #if defined(__x86_64__) && defined(__LP64__)
   /* Read and validate before acquiring any child, privileges or resources.
-   * Keep the exact private bytes for the existing exec path. */
+   * Transfer exact private bytes to the detached native VM loader. */
   s = prepare_native_service_image(rp, use_copy, &temporary, environ, &frame);
   if (s != OK) {
       printf("RS: preparing service image failed: %d\n", s);
+      free_slot(rp);
+      return s;
+  }
+  s = rs_native_stage_service(rp->r_exec, rp->r_exec_len, &frame);
+  if (s != OK) {
+      printf("RS: native service image transaction stopped: %d\n", s);
+      rs_native_release_frame(&frame);
+      release_native_service_image(rp, &temporary);
       free_slot(rp);
       return s;
   }

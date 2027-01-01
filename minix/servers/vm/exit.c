@@ -164,6 +164,11 @@ int do_procctl(message *msg, int transid)
 			pt_bind(&vmp->vm_pt, vmp);
 			return OK;
 #if defined(__x86_64__) && defined(__LP64__)
+		case VMPPARAM_NATIVE_RS_IMAGE:
+			if (msg->m_source!=RS_PROC_NR || msg->VMPCTL_WHO!=RS_PROC_NR ||
+			    msg->VMPCTL_FLAGS || msg->VMPCTL_LEN!=sizeof(struct minix_native_exec_stage) ||
+			    (vir_bytes)msg->VMPCTL_M1>(vir_bytes)INT_MAX) return EPERM;
+			return pt_stage_native_rs_image(vmp,(cp_grant_id_t)msg->VMPCTL_M1);
 		case VMPPARAM_NATIVE_EXEC_STAGE:
 			if (msg->m_source!=VFS_PROC_NR || msg->VMPCTL_FLAGS ||
 			    msg->VMPCTL_LEN!=sizeof(struct minix_native_exec_stage) ||

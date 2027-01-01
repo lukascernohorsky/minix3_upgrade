@@ -1451,3 +1451,38 @@ a odmítnutí metadat služby. Kontroly nativního jádra a produkčního
 linkování VM/RS rovněž prošly v IPC56 a IPC120 v hostitelském modelu GCC
 (nejde o běh MINIX). Změněné jednotky PM a společného VMCTL se překládají
 pro ELF32 s vypnutými nativními podmínkami.
+
+### Samostatná konstrukce nativního obrazu služby RS (po CI #113)
+
+Runcom [#113](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53160884751)
+ověřilo oba IPC profily na commitu `e69fdff1eb9ed50b833c6935e3c526f9997a8cf7`;
+prošlo také cross-toolchain [#24](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53160884807).
+Tento výchozí stav je stále boot z RAM rootu, nikoli instalace na SATA.
+
+Autorizovaný start služby RS nyní předává skutečný připravený ELF64
+soubor a počáteční zásobníkový rámec do VM třemi dočasnými přímými
+granty pouze pro čtení. VM přijme novou operaci `VM_PROCCTL` výhradně
+od přesného bootovacího endpointu RS s živým uzavřeným adresním
+prostorem, nulovými příznaky a přesnou velikostí deskriptoru. Dosavadní
+autorizace transakčního exec pouze pro VFS zůstává beze změny. Obě
+cesty mají stejný limit souboru 1 MiB, rámce 64 KiB a počátečního
+zásobníku 128 KiB; samostatný obraz používá stávající limit heapu
+512 KiB a počtu stránek. VM načítá skutečný statický ELF do nové
+soukromé hierarchie tabulek stránek, odstraňuje zapisovatelné
+dočasné aliasy, ověřuje ABI rámce a při odmítnutí uvolní odpovídající
+oddělené listy i prázdnou hierarchii. Při chybě grantu, čtení nebo
+alokace se nic nepublikuje. RS ruší všechny získané granty a uvolní
+dočasný soubor i rámec i při odmítnutí. Vlastnictví trvalých kopií
+obrazů se nemění.
+
+Jde o konstrukci a rollback, nikoli aktivaci služby. Dokud nebude
+existovat samostatná transakce přijetí služby v PM a kernelu, vrací VM
+po uvolnění ENOTSUP a RS nesmí ani neočekávané OK použít jako
+potvrzení přijetí a vstoupit do starého fork/exec. Nepřiděluje se
+endpoint, oprávnění, DMA ani přístup k zařízení/ovladači. Hostitelské
+testy vykonávají skutečný dispatch, vstupní validaci a řízení
+transakce s neaktivními adaptéry; skutečný loader a rollback mají
+samostatné testy. Dokončovací runcom navíc vyžaduje skutečná sériová
+potvrzení uvolnění obrazu a odmítnutí RS v BIOS i EFI hostu při
+stávajícím pokusu o start RTC. Ověření nového kandidáta za běhu
+zatím čeká; PCI/AHCI a instalace SATA rootu stále nejsou aktivní.

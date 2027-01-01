@@ -2,6 +2,7 @@
 #define MINIX_VM_AMD64_BOOT_IMAGE_H
 #include "pt64_vm_range.h"
 #include <libexec.h>
+#include <minix/com.h>
 
 /* Eager native boot-image construction for an externally serialized,
  * inactive tree. These payload allocator callbacks are independent of
@@ -98,7 +99,7 @@ int pt64_vm_load_boot_module_heap(pt_t *, const struct boot_image *,
 #define PT64_BOOT_BIND_PAGES 1024u
 /* The bounded, eagerly mapped initial user stack is not the maximum
  * copied argc/argv/envp frame. Keep the existing frame and grant limits. */
-#define PT64_NATIVE_EXEC_STACK_BYTES (128UL*1024UL)
+#define PT64_NATIVE_EXEC_STACK_BYTES MINIX_NATIVE_EXEC_RUNTIME_STACK
 /* Ordinary static programs such as gzip need more than the original
  * 256 KiB eager reserve (about 399 KiB before allocator overhead).
  * Retain the per-image page bound and separate unmapped stack guard. */

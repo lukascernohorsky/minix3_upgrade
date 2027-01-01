@@ -826,8 +826,11 @@
 #define VMPPARAM_NATIVE_EXEC_STAGE 3
 #define VMPPARAM_NATIVE_EXEC_COMMIT 4
 #define VMPPARAM_NATIVE_EXEC_ABORT 5
+/* Detached RS image construction; no endpoint or privilege admission. */
+#define VMPPARAM_NATIVE_RS_IMAGE 6
 #define MINIX_NATIVE_EXEC_FILE_MAX (1024UL*1024UL)
 #define MINIX_NATIVE_EXEC_STACK_MAX (64UL*1024UL)
+#define MINIX_NATIVE_EXEC_RUNTIME_STACK (128UL*1024UL)
 /* Grant data, not an IPC payload or a user pointer. */
 struct minix_native_exec_stage {
     int file_grant, frame_grant;

@@ -145,6 +145,10 @@ if [ "$real" = yes ]; then
     boot_done
     grep -Fq 'Minix/amd64 ' "$work/console"
     grep -Eq '^login:' "$work/console"
+    if [ "${AMD64_TRANSFER_RS_IMAGE_CHECK:-no}" = yes ]; then
+        grep -Eq 'VM: independent native RS service image released \([1-9][0-9]* pages\)' "$work/kernel-text" "$work/console"
+        grep -Fq "RS: native service image transaction stopped: -86" "$work/kernel-text" "$work/console"
+    fi
     if [ "$auth" = yes ]; then
         cat "$work/auth-result"
         if grep -Eq "init: could not (create init.*node|read init[.]root)|init: init[.]root is not a string|init: can.t add utmpx record" "$work/kernel-text" "$work/console"; then

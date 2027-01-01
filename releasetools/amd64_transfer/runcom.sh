@@ -6,12 +6,13 @@ umask 077
 unset MAKEFLAGS MAKEOBJDIR MAKEOBJDIRPREFIX MACHINE MACHINE_ARCH TOOLDIR USETOOLS BUILDID MINIX_IPC_PAYLOAD MINIX_EXPECTED_IPC_PAYLOAD
 [ "$#" = 2 ] || exit 2
 case "$2" in 56|120) ;; *) exit 2;; esac
-unset AMD64_TRANSFER_GETTY_CHECK AMD64_TRANSFER_LOGIN_REEXEC_CHECK AMD64_TRANSFER_AUTH_SHELL_CHECK AMD64_TRANSFER_AUTH_SECRET_FILE
+unset AMD64_TRANSFER_GETTY_CHECK AMD64_TRANSFER_LOGIN_REEXEC_CHECK AMD64_TRANSFER_AUTH_SHELL_CHECK AMD64_TRANSFER_AUTH_SECRET_FILE AMD64_TRANSFER_RS_IMAGE_CHECK
 case "${AMD64_RUNCOM_PHASE:-files}" in
     files) ;;
     completion|getty|reexec|auth)
         export AMD64_TRANSFER_RUNCOM_EXIT_CHECK=yes
         export AMD64_TRANSFER_RUNCOM_INIT_WAIT_CHECK=yes
+        export AMD64_TRANSFER_RS_IMAGE_CHECK=yes
         if [ "$AMD64_RUNCOM_PHASE" = getty ] || [ "$AMD64_RUNCOM_PHASE" = reexec ] || [ "$AMD64_RUNCOM_PHASE" = auth ]; then
             export AMD64_TRANSFER_GETTY_CHECK=yes
         fi
@@ -82,6 +83,7 @@ sh releasetools/test_rc_boot_lifecycle.sh
 sh releasetools/test_setup_media_arch.sh
 sh releasetools/test_rs_exec_image_read.sh
 sh releasetools/test_amd64_rs_native_image.sh
+sh releasetools/test_amd64_rs_vm_image.sh
 sh releasetools/test_rs_service_lifecycle.sh
 sh releasetools/test_rs_publication_status.sh
 sh releasetools/test_vfs_sync_status.sh

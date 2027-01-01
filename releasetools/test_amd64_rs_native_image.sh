@@ -26,6 +26,18 @@ struct rs_exec_frame { char *bytes; size_t len; vir_bytes ps_str; };
 #define EINVAL (-22)
 #define ENOEXEC (-8)
 #define ENOTSUP (-86)
+#define MINIX_NATIVE_EXEC_FILE_MAX (1024UL*1024UL)
+#define MINIX_NATIVE_EXEC_STACK_MAX 8192UL
+#define MINIX_NATIVE_EXEC_RUNTIME_STACK 16384UL
+#define VM_PROC_NR 3
+#define VM_PROCCTL 44
+#define VMPPARAM_NATIVE_RS_IMAGE 6
+#define CPF_READ 1
+#define GRANT_INVALID (-1)
+#define GRANT_VALID(g) ((g)>=0)
+typedef int cp_grant_id_t;
+typedef struct { long VMPCTL_WHO,VMPCTL_PARAM,VMPCTL_M1,VMPCTL_LEN,VMPCTL_FLAGS; } message;
+struct minix_native_exec_stage { int file_grant,frame_grant; unsigned long file_size,frame_size,stack_top,ps_strings; };
 #define SF_USE_COPY 1
 #define SF_NEED_REPL 2
 #define SF_NEED_COPY 4
@@ -74,6 +86,42 @@ static void free_exec(struct rproc *rp)
     assert(rp->r_exec==bytes && rp->r_exec_len==sizeof bytes);
     releases++; rp->r_exec=NULL; rp->r_exec_len=0;
 }
+static int use_vm_stage, vm_stage_result, grant_fail;
+static unsigned grants, grant_attempts, revoked, vm_calls;
+static vir_bytes grant_addr[3];
+static size_t grant_size[3];
+static cp_grant_id_t cpf_grant_direct(int to,vir_bytes addr,size_t size,int access)
+{
+    assert(to==VM_PROC_NR && addr && size && access==CPF_READ);
+    if (++grant_attempts==(unsigned)grant_fail) return GRANT_INVALID;
+    assert(grants<3); grant_addr[grants]=addr; grant_size[grants]=size;
+    return (int)grants++;
+}
+static int cpf_revoke(cp_grant_id_t g)
+{
+    assert(grants>revoked && g==(int)(grants-revoked-1));
+    revoked++; return 0;
+}
+static void panic(const char *msg) { fprintf(stderr,"%s\n",msg); abort(); }
+static int _taskcall(int dst,int call,message *m)
+{
+    assert(dst==VM_PROC_NR && call==VM_PROCCTL && m->VMPCTL_WHO==RS_PROC_NR &&
+        m->VMPCTL_PARAM==VMPPARAM_NATIVE_RS_IMAGE && m->VMPCTL_M1==2 &&
+        m->VMPCTL_LEN==(long)sizeof(struct minix_native_exec_stage) && !m->VMPCTL_FLAGS);
+    assert(grants==3 && !revoked);
+    const struct minix_native_exec_stage *req=(const void *)grant_addr[2];
+    assert(req->file_grant==0 && req->frame_grant==1 && req->file_size==grant_size[0] &&
+        req->frame_size==grant_size[1] && req->stack_top==0x80000000u &&
+        req->ps_strings==0x7fffffe0u && (char *)grant_addr[1]==prepared &&
+        grant_size[2]==sizeof(*req));
+    vm_calls++; return vm_stage_result;
+}
+static int actual_stage(char *,size_t,const struct rs_exec_frame *);
+static int rs_native_stage_service(char *file,size_t size,const struct rs_exec_frame *frame)
+{
+    if (!use_vm_stage) return OK; /* synthetic continuation: legacy setup regressions */
+    return actual_stage(file,size,frame);
+}
 static int actual_prepare(char *,size_t,char **,char **,struct rs_exec_frame *);
 static int rs_native_prepare_exec(char *p,size_t n,char **argv,char **envp,struct rs_exec_frame *frame)
 {
@@ -118,18 +166,18 @@ static int libexec_native_prepare_image(const struct exec_info *e,struct libexec
 {
     assert((e->hdr==bytes && e->hdr_len==sizeof bytes)||(e->hdr==retained && e->hdr_len==sizeof retained));
     assert(e->filesize==(off_t)e->hdr_len);
-    assert(e->stack_high==0x80000000u && e->stack_size==DEFAULT_STACK_LIMIT);
+    assert(e->stack_high==0x80000000u && e->stack_size==MINIX_NATIVE_EXEC_RUNTIME_STACK);
     for(size_t i=0;i<sizeof(plan->bytes);i++) assert(!plan->bytes[i]);
     assert(!plan->stack_low&&!plan->stack_high);
     memset(plan->bytes,0x7f,sizeof plan->bytes);
-    plan->stack_high=0x80000000u; plan->stack_low=plan->stack_high-DEFAULT_STACK_LIMIT;
+    plan->stack_high=0x80000000u; plan->stack_low=plan->stack_high-MINIX_NATIVE_EXEC_RUNTIME_STACK;
     parse_calls++;return validate_result;
 }
 static int minix_stack_build_at(char **argv,char **envp,vir_bytes low,vir_bytes high,
     char *buf,size_t cap,minix_stack_ptr_t *sp,size_t *len,vir_bytes *ps)
 {
     (void)envp;
-    assert(argv && argv[0] && high==0x80000000u && low==high-DEFAULT_STACK_LIMIT);
+    assert(argv && argv[0] && high==0x80000000u && low==high-MINIX_NATIVE_EXEC_RUNTIME_STACK);
     assert(cap<=DEFAULT_STACK_LIMIT && buf); builds++;
     if (build_result) return build_result;
     if(cap<required_capacity) return -E2BIG;
@@ -144,12 +192,12 @@ static int do_exec(int ep,char *data,size_t sz,char *program,char *frame,int len
 C
 # Compile actual native preparation/release/exec wrappers. The existing
 # native-stack test independently exercises the real libc stack builder.
-printf '%s\n' '#define malloc frame_malloc' '#define free frame_free' '#define rs_native_prepare_exec actual_prepare' >> "$tmp/test.c"
-for spec in rs_native_release_frame:void rs_native_prepare_exec:int rs_native_exec_prepared:int; do
+printf '%s\n' '#define malloc frame_malloc' '#define free frame_free' '#define rs_native_prepare_exec actual_prepare' '#define rs_native_stage_service actual_stage' >> "$tmp/test.c"
+for spec in rs_native_release_frame:void rs_native_prepare_exec:int rs_native_stage_service:int rs_native_exec_prepared:int; do
     name=${spec%:*}; ret=${spec#*:}
     awk -v n="$name" -v ret="$ret" '$0 ~ "^" n "\\(" {print ret;p=1;c++} p{print} p&&/^}/{exit} END{if(c!=1)exit 1}' "$root/minix/servers/rs/exec.c" >> "$tmp/test.c"
 done
-printf '%s\n' '#undef rs_native_prepare_exec' '#undef malloc' '#undef free' >> "$tmp/test.c"
+printf '%s\n' '#undef rs_native_prepare_exec' '#undef rs_native_stage_service' '#undef malloc' '#undef free' >> "$tmp/test.c"
 for spec in release_native_service_image:void prepare_native_service_image:int; do
     name=${spec%:*}; ret=${spec#*:}
     awk -v n="$name" -v ret="$ret" '$0 ~ "^" n "\\(" {print "static " ret;p=1;c++} p{print} p&&/^}/{exit} END{if(c!=1)exit 1}' "$root/minix/servers/rs/manager.c" >> "$tmp/test.c"
@@ -171,6 +219,8 @@ static void reset(int copy)
     reads=validations=releases=slot_frees=forks=privileges=schedules=cleanups=pins=0;
     frame_allocs=frame_frees=alloc_attempts=execs=builds=0;
     build_result=alloc_fail=exec_result=pin_result=getpriv_result=0;required_capacity=64;prepared=NULL;
+    use_vm_stage=grant_fail=0; vm_stage_result=ENOTSUP;
+    assert(grants==revoked); grants=revoked=grant_attempts=vm_calls=0;
 }
 static void refused(int status)
 {
@@ -224,7 +274,19 @@ int main(void)
     reset(1);fork_result=77;
     assert(create_service(&rp,TRUE)==OK&&execs==1&&!cleanups&&pins==1&&!releases);
     assert(frame_allocs==frame_frees&&rp.r_exec==retained);
-    puts("PASS: actual AMD64 RS image and bounded frame preparation before fork; exact frame consumed and allocation released on refusal/setup/exec/pin failure");
+    for (int fail=1;fail<=3;++fail) {
+        reset(0); use_vm_stage=1; grant_fail=fail; refused(ENOMEM);
+        assert(!forks && grants==(unsigned)(fail-1) && grants==revoked &&
+            grant_attempts==(unsigned)fail && !vm_calls && releases==1);
+    }
+    reset(0); use_vm_stage=1; refused(ENOTSUP);
+    assert(grants==3 && revoked==3 && vm_calls==1 && !forks && releases==1);
+    reset(1); use_vm_stage=1; vm_stage_result=EIO; refused(EIO);
+    assert(grants==3 && revoked==3 && vm_calls==1 && !forks && !releases &&
+        rp.r_exec==retained);
+    reset(0); use_vm_stage=1; vm_stage_result=OK; refused(EIO);
+    assert(grants==3 && revoked==3 && vm_calls==1 && !forks && releases==1);
+    puts("PASS: actual AMD64 RS image and bounded frame, grant failure/refusal cleanup; legacy setup/exec/pin regression via inert adapters");
     return 0;
 }
 C

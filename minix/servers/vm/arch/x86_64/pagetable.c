@@ -1070,8 +1070,15 @@ struct native_exec_reader {
     cp_grant_id_t grant;
     size_t bytes;
     endpoint_t target;
+    endpoint_t source;
 };
 
+/* Single-threaded VM image construction workspace. No file or frame grant
+ * survives the synchronous request. Neither transaction retains these buffers. */
+static _Alignas(16) char native_image_header[10*VM_PAGE_SIZE],
+    native_image_frame[MINIX_NATIVE_EXEC_STACK_MAX];
+static struct libexec_native_image_plan native_image_plan;
+static struct pt64_vm_boot_page native_image_pages[PT64_BOOT_BIND_PAGES];
 
 static int
 native_exec_read(void *arg, off_t off, unsigned char *dst, size_t n)
@@ -1079,7 +1086,7 @@ native_exec_read(void *arg, off_t off, unsigned char *dst, size_t n)
     const struct native_exec_reader *reader=arg;
     if (off<0 || (uint64_t)off>reader->bytes ||
         n>reader->bytes-(size_t)off) return EINVAL;
-    return sys_safecopyfrom(VFS_PROC_NR,reader->grant,(vir_bytes)off,
+    return sys_safecopyfrom(reader->source,reader->grant,(vir_bytes)off,
         (vir_bytes)dst,n);
 }
 
@@ -1116,15 +1123,83 @@ native_exec_abort_receipts(endpoint_t ep)
     return _kernel_call(SYS_VMCTL,&m);
 }
 
+/* Both callers pass their own fixed identity, never an endpoint contained
+ * in the grant descriptor. Kernel safecopy still validates each direct
+ * grant independently, even if a file read fails partway through. */
+static int
+native_image_input(endpoint_t source, endpoint_t target, cp_grant_id_t grant,
+    struct minix_native_exec_stage *request, struct native_exec_reader *reader,
+    struct exec_info *ex)
+{
+    int r=sys_safecopyfrom(source,grant,0,(vir_bytes)request,sizeof(*request));
+    if (r!=OK) return r;
+    if (!GRANT_VALID(request->file_grant) || !GRANT_VALID(request->frame_grant) ||
+        !request->file_size || request->file_size>MINIX_NATIVE_EXEC_FILE_MAX ||
+        !request->frame_size || request->frame_size>sizeof(native_image_frame) ||
+        request->stack_top!=kernel_boot_info.user_sp) return EINVAL;
+    *reader=(struct native_exec_reader){request->file_grant,request->file_size,
+        target,source};
+    memset(ex,0,sizeof(*ex));
+    ex->hdr=native_image_header;
+    ex->hdr_len=request->file_size<sizeof(native_image_header) ?
+        request->file_size : sizeof(native_image_header);
+    ex->filesize=(off_t)request->file_size;
+    ex->stack_high=request->stack_top;
+    _Static_assert(PT64_NATIVE_EXEC_STACK_BYTES>MINIX_NATIVE_EXEC_STACK_MAX,
+        "native runtime stack must exceed argument frame capacity");
+    ex->stack_size=PT64_NATIVE_EXEC_STACK_BYTES;
+    r=native_exec_read(reader,0,(unsigned char *)native_image_header,ex->hdr_len);
+    if (r!=OK) return r;
+    return sys_safecopyfrom(source,request->frame_grant,0,
+        (vir_bytes)native_image_frame,request->frame_size);
+}
+
+/* Construct a real independent image, not a clone of privileged RS.
+ * Until kernel service admission has a separate ownership receipt, no
+ * process record or root is published. Every request (including a lost
+ * reply) leaves no private root, detached frame, or executable grant. */
+int
+pt_stage_native_rs_image(struct vmproc *rs, cp_grant_id_t grant)
+{
+    if (!vm_native_rs_image(rs) || rs->vm_pt.state!=PT64_VM_SEALED)
+        return EPERM;
+    if (!GRANT_VALID(grant)) return EINVAL;
+    if (exec_pending.prepared) return EBUSY;
+
+    struct minix_native_exec_stage request;
+    struct native_exec_reader reader;
+    struct exec_info ex;
+    int r=native_image_input(RS_PROC_NR,NONE,grant,&request,&reader,&ex);
+    if (r!=OK) return r;
+    pt_t image={0};
+    struct pt64_vm_boot_service next;
+    struct pt64_vm_boot_heap heap;
+    r=pt_new(&image);
+    if (r!=OK) return r;
+    const struct pt64_vm_boot_ops ops={service_alloc,service_detach,service_free,
+        native_exec_read};
+    r=pt64_vm_load_exec_image_heap(&image,&ex,&ops,&reader,&native_image_plan,
+        native_image_pages,PT64_BOOT_BIND_PAGES,native_image_frame,
+        request.frame_size,request.ps_strings,&next,PT64_NATIVE_EXEC_HEAP_BYTES,&heap);
+    if (r!=OK) {
+        pt_free(&image);
+        return r;
+    }
+    const size_t count=next.image.page_count;
+    pt_discard_boot_clone(&image,native_image_pages,count);
+    printf("VM: independent native RS service image released (%u pages)\n",
+        (unsigned)count);
+    /* Unlike ordinary VFS exec, service admission requires new PM/kernel
+     * ownership and authorization. Never pass a staged image to srv_fork. */
+    return ENOTSUP;
+}
+
 /* Prepare the complete static file, private heap, stack and VM metadata,
  * while the old live image remains authoritative. */
 int
 pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
     vir_bytes *pc, vir_bytes *sp)
 {
-    static _Alignas(16) char header[10*VM_PAGE_SIZE],frame[MINIX_NATIVE_EXEC_STACK_MAX];
-    static struct libexec_native_image_plan plan;
-    static struct pt64_vm_boot_page pages[PT64_BOOT_BIND_PAGES];
     static struct vm_pt64_user_page inventory[PT64_BOOT_BIND_PAGES];
     static struct vm_pt64_page seen[TABLE_PAGES];
     if (!vmp || !pc || !sp || vmp->vm_slot<NR_BOOT_MODULES ||
@@ -1133,29 +1208,9 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
         vmp->vm_pt.state!=PT64_VM_SEALED || !GRANT_VALID(grant) ||
         exec_pending.prepared || retired_execs[vmp->vm_slot].valid) return EINVAL;
     struct minix_native_exec_stage request;
-    int r=sys_safecopyfrom(VFS_PROC_NR,grant,0,(vir_bytes)&request,sizeof(request));
-    if (r!=OK) return r;
-    if (!GRANT_VALID(request.file_grant) || !GRANT_VALID(request.frame_grant) ||
-        !request.file_size || request.file_size>MINIX_NATIVE_EXEC_FILE_MAX ||
-        !request.frame_size || request.frame_size>sizeof(frame) ||
-        request.stack_top!=kernel_boot_info.user_sp) return EINVAL;
-    struct native_exec_reader reader={request.file_grant,request.file_size,vmp->vm_endpoint};
+    struct native_exec_reader reader;
     struct exec_info ex;
-    memset(&ex,0,sizeof(ex));
-    ex.hdr=header;
-    ex.hdr_len=request.file_size<sizeof(header) ? request.file_size : sizeof(header);
-    ex.filesize=(off_t)request.file_size;
-    ex.stack_high=request.stack_top;
-    /* Library routines may use more stack than the copied exec frame.
-     * The static user stack is independently bounded and still has an
-     * unmapped guard below it. Do not enlarge either input grant. */
-    _Static_assert(PT64_NATIVE_EXEC_STACK_BYTES>MINIX_NATIVE_EXEC_STACK_MAX,
-        "native runtime stack must exceed argument frame capacity");
-    ex.stack_size=PT64_NATIVE_EXEC_STACK_BYTES;
-    r=native_exec_read(&reader,0,(unsigned char *)header,ex.hdr_len);
-    if (r!=OK) return r;
-    r=sys_safecopyfrom(VFS_PROC_NR,request.frame_grant,0,(vir_bytes)frame,
-        request.frame_size);
+    int r=native_image_input(VFS_PROC_NR,vmp->vm_endpoint,grant,&request,&reader,&ex);
     if (r!=OK) return r;
     memset(&exec_pending,0,sizeof(exec_pending));
     exec_pending.target=vmp->vm_endpoint;
@@ -1173,8 +1228,8 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
     const struct pt64_vm_boot_ops ops={service_alloc,native_exec_detach,service_free,
         native_exec_read};
     struct pt64_vm_boot_service *next=&exec_pending.bind.service;
-    r=pt64_vm_load_exec_image_heap(&child->vm_pt,&ex,&ops,&reader,&plan,pages,
-        PT64_BOOT_BIND_PAGES,frame,request.frame_size,request.ps_strings,next,
+    r=pt64_vm_load_exec_image_heap(&child->vm_pt,&ex,&ops,&reader,&native_image_plan,native_image_pages,
+        PT64_BOOT_BIND_PAGES,native_image_frame,request.frame_size,request.ps_strings,next,
         PT64_NATIVE_EXEC_HEAP_BYTES,&exec_pending.heap);
     if (r!=OK) {
         pt_free(&child->vm_pt);
@@ -1210,7 +1265,7 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
 discard:
     if (native_exec_abort_receipts(vmp->vm_endpoint)!=OK)
         panic("VM: native exec inventory rollback not confirmed");
-    pt_discard_boot_clone(&child->vm_pt,pages,count);
+    pt_discard_boot_clone(&child->vm_pt,native_image_pages,count);
     return r;
 }
 
