@@ -999,3 +999,15 @@ spouští skutečné rutiny s krátkým, neúspěšným, přerušeným i úspě�
 zápisem; nativní host musí také odmítnout zápis na deskriptor pro čtení
 a poté správně pokračovat. Brány archivů, přihlášení, paměti a SATA
 zůstávají beze změny.
+
+CI 88 potvrdilo běžné otevření pro append a sanitizovanou regresi výstupu
+shellu. V obou skutečných BIOS hostech však následné echo vrátilo nenulový
+status. Zatím nevíme, zda byly bajty zapsány. Diagnostika při tomto přesném
+selhání zkontroluje počet a obsah bez převodu chyby na úspěch. Prázdný
+neúspěšný zápis navíc porovná s nativním `cat` veřejného pevného markeru
+z RAM kořene a samostatným zápisem v potomkovi shellu do soukromých
+dočasných souborů. Do logu se zapisují výhradně pevné kategorie. Skutečná
+smyčka cat nyní při nulovém výsledku neprázdného zápisu vrací chybu I/O
+namísto nekonečného opakování; úspěšný částečný zápis stále dokončí.
+Hostitelský test ověřuje 16 kategorií selhání a úspěšné pokračování;
+nenahrazuje skutečný běh hosta.

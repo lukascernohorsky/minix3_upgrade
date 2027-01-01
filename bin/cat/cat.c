@@ -311,9 +311,15 @@ raw_cat(int rfd)
 		}
 	}
 	while ((nr = read(rfd, buf, bsize)) > 0)
-		for (off = 0; nr; nr -= nw, off += nw)
-			if ((nw = write(wfd, buf + off, (size_t)nr)) < 0)
+		for (off = 0; nr; nr -= nw, off += nw) {
+			nw = write(wfd, buf + off, (size_t)nr);
+			if (nw <= 0) {
+				/* A nonempty write must make progress. */
+				if (nw == 0)
+					errno = EIO;
 				err(EXIT_FAILURE, "stdout");
+			}
+		}
 	if (nr < 0) {
 		warn("%s", filename);
 		rval = EXIT_FAILURE;

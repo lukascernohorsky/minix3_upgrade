@@ -49,7 +49,46 @@ true > payload
 reason=PAYLOAD_APPEND_OPEN
 true >> payload
 reason=PAYLOAD_APPEND
-echo 'MINIX native archive fixture' >> payload
+if echo 'MINIX native archive fixture' >> payload; then
+    :
+else
+    # Failure remains fatal. Check bytes independently of builtin status.
+    reason=PAYLOAD_APPEND_COUNT
+    count=$(wc -c < payload) || exit 1
+    if [ "$count" -eq 29 ]; then
+        reason=PAYLOAD_APPEND_STATUS_BYTES
+        [ "$(cat payload)" = 'MINIX native archive fixture' ] || reason=PAYLOAD_APPEND_STATUS_CONTENT
+    elif [ "$count" -ne 0 ]; then
+        reason=PAYLOAD_APPEND_PARTIAL
+    else
+        reason=PAYLOAD_APPEND_CAT_OPEN
+        true >> cat-probe || exit 1
+        reason=PAYLOAD_APPEND_CAT
+        if detail=$(LC_ALL=C /bin/cat /marker 2>&1 >>cat-probe); then
+            reason=PAYLOAD_APPEND_CAT_READBACK
+            if [ "$(wc -c < cat-probe)" -eq 31 ] &&
+               [ "$(cat cat-probe)" = 'MINIX amd64 qualification only' ]; then
+                reason=PAYLOAD_APPEND_CAT_OK
+                if (set -C; echo 'MINIX native archive fixture' > fresh-probe) &&
+                   [ "$(wc -c < fresh-probe)" -eq 29 ] &&
+                   [ "$(cat fresh-probe)" = 'MINIX native archive fixture' ]; then
+                    reason=PAYLOAD_APPEND_CHILD_OK
+                fi
+            fi
+        else
+            case "$detail" in
+                *'stdout: Bad address'*) reason=PAYLOAD_APPEND_CAT_ADDRESS;;
+                *'stdout: Operation not supported'*) reason=PAYLOAD_APPEND_CAT_UNSUPPORTED;;
+                *'stdout: Operation not permitted'*|*'stdout: Permission denied'*) reason=PAYLOAD_APPEND_CAT_PERMISSION;;
+                *'stdout: Input/output error'*) reason=PAYLOAD_APPEND_CAT_IO;;
+                *'stdout: No space left on device'*) reason=PAYLOAD_APPEND_CAT_SPACE;;
+                *'stdout: Read-only file system'*) reason=PAYLOAD_APPEND_CAT_READONLY;;
+                *'stdout: Invalid argument'*) reason=PAYLOAD_APPEND_CAT_ARGUMENT;;
+            esac
+        fi
+    fi
+    exit 1
+fi
 reason=PAYLOAD_APPEND_SIZE
 [ "$(wc -c < payload)" -eq 29 ]
 reason=PAYLOAD_OVERWRITE

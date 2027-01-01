@@ -49,6 +49,8 @@ jobs:
           VFS_PATH_SANITIZE=2 sh releasetools/test_vfs_last_dir_path.sh
           VFS_OPEN_SANITIZE=2 sh releasetools/test_vfs_open_truncation.sh
           MINIX_SH_OUTPUT_SANITIZE=2 sh releasetools/test_minix_sh_output.sh
+          MINIX_CAT_SANITIZE=2 sh releasetools/test_minix_cat_write.sh
+          sh releasetools/test_amd64_archive_append_diag.sh
           case "$GITHUB_REF_NAME" in
             tests/amd64-runcom-completion-vm-boot-supervisor-20261230)
               export AMD64_RUNCOM_PHASE=auth X86_ARCHIVE_GUEST_CHECK=yes;;

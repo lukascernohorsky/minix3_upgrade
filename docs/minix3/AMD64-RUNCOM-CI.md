@@ -1037,3 +1037,16 @@ redirections. The host test exercises actual routines with short, failed,
 interrupted and successful writes; the native guest must also reject the
 ordinary write to a read-only descriptor and continue correctly. Existing
 archive, login, memory and SATA qualification gates remain unchanged.
+
+CI 88 confirmed the ordinary append open and the shell output regression
+under sanitizers, but the following echo returned nonzero in both native
+BIOS guests. We do not yet know whether bytes were written. On that exact
+failure the new diagnostic checks byte count and content without converting
+failure into success. An empty failed write is additionally compared with
+a native `cat` of the fixed, public RAM-root marker and a separate ordinary
+child-shell write, all into private disposable files. Only fixed diagnostic
+categories enter the retained host log. The actual cat raw loop now treats
+a zero return on a nonempty write as an I/O error rather than repeating an
+unproductive write indefinitely; successful partial writes still complete.
+The host fixture exercises 16 failure categories and success continuation;
+these are not replacement native guest results.
