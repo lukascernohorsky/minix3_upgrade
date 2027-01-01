@@ -33,7 +33,8 @@ typedef struct {
 #define VMSF_ONCE 1
 #define PBF_INCACHE 1
 #define MAP_NONE UINT64_MAX
-struct phys_block { uint64_t phys; int refcount, flags; void *firstregion; };
+typedef uint32_t u32_t;
+struct phys_block { uint64_t phys; u32_t refcount; int flags; void *firstregion; };
 struct cached_page { int flags; struct phys_block *page; };
 enum {REQ_READ=1,REQ_WRITE,REQ_STAT,REQ_RDLINK,REQ_GETDENTS};
 enum {VFS_READ=10,VFS_WRITE,VFS_STAT,VFS_LSTAT,VFS_FSTAT,VFS_READLINK,VFS_GETDENTS};
@@ -41,6 +42,8 @@ C
 awk '/^boot_mfs_grant_direction\(/ {p=1;print "static int"} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/kernel/arch/x86_64/boot_copy.c" >> "$tmp/test.c"
 awk '/^boot_mfs_nested_vm_request\(/ {p=1;print "static int"} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/kernel/arch/x86_64/boot_copy.c" >> "$tmp/test.c"
 awk '/^boot_mfs_nested_vm_reply\(/ {p=1;print "static int"} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/kernel/arch/x86_64/boot_copy.c" >> "$tmp/test.c"
+awk '/^static inline int pb_mapping_refs_match\(/ {p=1} p{print} p&&/^}/{found=1;p=0} END{if(!found)exit 1}' "$root/minix/servers/vm/region.h" >> "$tmp/test.c"
+awk '/^static inline int pb_cache_only\(/ {p=1} p{print} p&&/^}/{found=1;p=0} END{if(!found)exit 1}' "$root/minix/servers/vm/region.h" >> "$tmp/test.c"
 awk '/^static int native_mfs_cache_reusable\(/ {p=1} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/servers/vm/mem_cache.c" >> "$tmp/test.c"
 cat >> "$tmp/test.c" <<'C'
 int main(void)

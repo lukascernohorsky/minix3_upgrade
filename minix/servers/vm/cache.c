@@ -8,6 +8,7 @@
 
 #include <assert.h>
 #include <string.h>
+#include <stdint.h>
 
 #include <minix/hash.h>
 
@@ -223,6 +224,7 @@ int addcache(dev_t dev, u64_t dev_off, ino_t ino, u64_t ino_off, int flags,
 		printf("VM: already in cache\n");
 		return EINVAL;
 	}
+	if (pb->refcount == UINT32_MAX) return EOVERFLOW;
 
         if(!SLABALLOC(hb)) {
                 printf("VM: no memory for cache node\n");
@@ -295,7 +297,7 @@ int cache_freepages(int pages)
 	for(cp = lru_oldest; cp && freed < pages; cp = newercp) {
 		newercp = cp->newer;
 		assert(cp->page->refcount >= 1);
-		if(cp->page->refcount == 1) {
+		if(pb_cache_only(cp->page)) {
 			rmcache(cp);
 			freed++;
 			skips = 0;

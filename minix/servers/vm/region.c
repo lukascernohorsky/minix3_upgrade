@@ -52,7 +52,7 @@ static void map_printregion(struct vir_region *vr)
 	printf("\t\tphysblocks:\n");
 	for(i = 0; i < vr->length/VM_PAGE_SIZE; i++) {
 		if(!(ph=vr->physblocks[i])) continue;
-		printf("\t\t@ %lx (refs %d): phys 0x%lx, %s\n",
+		printf("\t\t@ %lx (refs %u): phys 0x%lx, %s\n",
 			(vr->vaddr + ph->offset),
 			ph->ph->refcount, ph->ph->phys,
 		pt_writable(vr->parent, vr->vaddr + ph->offset) ? "W" : "R");
@@ -219,16 +219,17 @@ void map_sanitycheck(const char *file, int line)
 		}
 		}
 		MYASSERT(!(vr->vaddr % VM_PAGE_SIZE));,	
-		if(pr->ph->flags & PBF_INCACHE) pr->ph->seencount++;
-		if(pr->ph->refcount != pr->ph->seencount) {
+        /* seencount contains only actual regions, not cache ownership.
+         * Do not change it during the per-mapping verification pass. */
+		if(!pb_mapping_refs_match(pr->ph, pr->ph->seencount)) {
 			map_printmap(vmp);
 			printf("ph in vr %p: 0x%lx  refcount %u "
-				"but seencount %u\n", 
+				"but mapping count %u\n",
 				vr, pr->offset,
 				pr->ph->refcount, pr->ph->seencount);
 		}
 		{
-			int n_others = 0;
+			u32_t n_others = 0;
 			struct phys_region *others;
 			if(pr->ph->refcount > 0) {
 				MYASSERT(pr->ph->firstregion);
@@ -244,10 +245,9 @@ void map_sanitycheck(const char *file, int line)
 				MYASSERT(others->ph == pr->ph);
 				n_others++;
 			}
-			if(pr->ph->flags & PBF_INCACHE) n_others++;
-			MYASSERT(pr->ph->refcount == n_others);
+			MYASSERT(pb_mapping_refs_match(pr->ph, n_others));
 		}
-		MYASSERT(pr->ph->refcount == pr->ph->seencount);
+		MYASSERT(pb_mapping_refs_match(pr->ph, pr->ph->seencount));
 		MYASSERT(!(pr->offset % VM_PAGE_SIZE)););
 	ALLREGIONS(,MYASSERT(map_sanitycheck_pt(vmp, vr, pr) == OK));
 }
@@ -633,8 +633,8 @@ static int map_native_region_inventory(struct vmproc *vmp,
         for (vir_bytes off=0;off<vr->length;off+=VM_PAGE_SIZE) {
             struct phys_region *pr=physblock_get(vr,off);
             vir_bytes va=vr->vaddr+off;
-            if (!pr || !pr->ph || pr->parent!=vr || pr->ph->refcount!=1 ||
-                pr->ph->firstregion!=pr || pr->memtype!=vr->def_memtype ||
+            if (!pb_exclusive_mapping(pr) || pr->parent!=vr ||
+                pr->memtype!=vr->def_memtype ||
                 !pr->ph->phys || pr->ph->phys>=MINIX_AMD64_BOOT_ALLOC_LIMIT ||
                 pr->ph->phys%VM_PAGE_SIZE || (used && merged[used-1].va>=va))
                 return EFAULT;
@@ -694,8 +694,8 @@ int map_boot_regions_check(struct vmproc *vmp,
             vr->length/VM_PAGE_SIZE>count-i) return EFAULT;
         for (vir_bytes off=0;off<vr->length;off+=VM_PAGE_SIZE,++i) {
             struct phys_region *pr=physblock_get(vr,off);
-            if (!pr || !pr->ph || pr->parent!=vr || pr->ph->refcount!=1 ||
-                pr->ph->firstregion!=pr || pr->memtype!=&boot_pinned_type ||
+            if (!pb_exclusive_mapping(pr) || pr->parent!=vr ||
+                pr->memtype!=&boot_pinned_type ||
                 vr->vaddr+off!=pages[i].va || pr->ph->phys!=pages[i].phys ||
                 vr->flags!=boot_region_flags(pages[i].prot) ||
                 pt_checkrange(&vmp->vm_pt,pages[i].va,VM_PAGE_SIZE,0)!=OK ||

@@ -28,11 +28,33 @@ struct phys_block {
 
 	/* first in list of phys_regions that reference this block */
 	struct phys_region	*firstregion;	
-	u8_t			refcount;	/* Refcount of these pages */
+	u32_t			refcount;	/* Mapping refs + one cache owner */
 	u8_t			flags;
 };
 
 #define PBF_INCACHE		0x01
+
+/* Cache membership owns precisely one reference, separate from the
+ * mapping list. Verify the count without modifying the observation. */
+static inline int pb_mapping_refs_match(const struct phys_block *pb,
+    u32_t mappings)
+{
+    u32_t cache = !!(pb->flags & PBF_INCACHE);
+    return pb->refcount >= cache && pb->refcount - cache == mappings;
+}
+
+static inline int pb_cache_only(const struct phys_block *pb)
+{
+    return (pb->flags & PBF_INCACHE) && !pb->firstregion &&
+        pb_mapping_refs_match(pb, 0);
+}
+
+static inline int pb_exclusive_mapping(const struct phys_region *pr)
+{
+    return pr && pr->ph && !(pr->ph->flags & PBF_INCACHE) &&
+        pr->ph->firstregion == pr && !pr->next_ph_list &&
+        pb_mapping_refs_match(pr->ph, 1);
+}
 
 typedef struct vir_region {
 	vir_bytes	vaddr;	/* virtual address, offset from pagetable */

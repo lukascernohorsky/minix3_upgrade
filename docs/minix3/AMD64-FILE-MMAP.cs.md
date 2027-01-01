@@ -42,3 +42,32 @@ munmap, neplatné vstupy a úklid prostředků. Zachovat regresi i386.
 Úplný obraz MFS, cmp/fsck a instalace na SATA zůstávají samostatnými
 podmínkami přijetí. Do master/stable nezačleňovat před ověřením celé
 instalace a opakovaného bootu z disku.
+
+## Explicitní vlastnictví stránek po CI #128
+
+CI [#128](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53196755619)
+v obou IPC profilech došlo až ke skutečnému opakovanému exec login shellu.
+Instalátor vykázal `ARCHIVEQA_INSTALL_MFS_OK` a poté selhal u
+`ARCHIVEQA_FILE_MMAP_FAILED_SHARED`. Výsledek MFS a mmap jsou samostatné
+podmínky; nejde o kvalifikovanou instalaci na SATA.
+
+Společná VM nyní při ověřování rozlišuje reference skutečných mapování a
+jedinou vlastnickou referenci cache. Opakované kontroly nemění zjištěný
+počet mapování a stránku vlastněnou pouze cache nelze zaměnit za výhradní
+mapování. Nativní inventář připnutých a anonymních stránek nadále vyžaduje
+výhradní vlastnictví. COW alokuje soukromou anonymní stránku, nepřebírá
+referenci souborové cache; cache i mapování lze rušit v obou pořadích.
+Interní čítač referencí byl rozšířen a navýšení nemůže tiše přetéct.
+
+`test_vm_file_page_ownership.sh` používá skutečné procedury fyzických bloků,
+cache a COW s izolovanými běžnými host fixture alokace a kopírování: 32
+životních cyklů v běžném a UBSan sestavení. Test souborového mmap nově
+ověřuje dvě mapování stejné stránky, dosud nepoužité mapování při close/fork
+a zachování druhého po unmap prvního. Host testy smlouvy, fronty VFS a MFS
+prošly. Čtyři změněné jednotky VM se sestavily pro i386 IPC56 a AMD64
+IPC56/120 (12 cílových ELF objektů host-model); region.c také s volitelnými
+kontrolami konzistence v dočasné kopii ve všech třech profilech. Nejedná se
+o kvalifikaci skutečných page faultů či SATA. Kontrola nepovoleného mmap v
+uzavřeném kořeni zůstává beze změny. Je nutné společně dokončit evidenci
+životního cyklu nativních listů, bezpečné vyřazení, page faulty, lazy fork a
+rušení mapování; zapisovatelné MAP_SHARED až s koherentním writebackem.

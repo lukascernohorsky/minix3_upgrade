@@ -99,8 +99,7 @@ static int cache_lowshrink(struct vir_region *vr, vir_bytes len)
 static int native_mfs_cache_reusable(const struct cached_page *hb)
 {
 	return hb && !(hb->flags & VMSF_ONCE) && hb->page &&
-	    (hb->page->flags & PBF_INCACHE) &&
-	    hb->page->refcount == 1 && !hb->page->firstregion &&
+	    pb_cache_only(hb->page) &&
 	    hb->page->phys != MAP_NONE;
 }
 #endif

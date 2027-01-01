@@ -61,6 +61,8 @@ void pb_free(struct phys_block *pb)
 void pb_link(struct phys_region *newphysr, struct phys_block *newpb,
 	vir_bytes offset, struct vir_region *parent)
 {
+	if (newpb->refcount == UINT32_MAX)
+		panic("VM: physical block reference count exhausted");
 USE(newphysr,
 	newphysr->offset = offset;
 	newphysr->ph = newpb;

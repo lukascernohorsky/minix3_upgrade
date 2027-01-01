@@ -47,7 +47,7 @@ main(int argc, char **argv)
     const char path[] = ".file-mmap-fixture";
     int fd = -1, rc = 1, made = 0;
     unsigned char *expected = NULL, *actual = NULL;
-    unsigned char *a = MAP_FAILED, *b = MAP_FAILED;
+    unsigned char *a = MAP_FAILED, *b = MAP_FAILED, *peer = MAP_FAILED;
     const char *stage = "page size";
     long page = sysconf(_SC_PAGESIZE);
     if (page <= 0 || page > 65536) goto done;
@@ -76,6 +76,11 @@ main(int argc, char **argv)
         stage = "shared read-only first page";
         a = mmap(NULL, n, PROT_READ, MAP_SHARED, fd, 0);
         if (a == MAP_FAILED || memcmp(a, expected, n)) goto done;
+        stage = "second read-only view of the same file page";
+        peer = mmap(NULL, n, PROT_READ, MAP_SHARED, fd, 0);
+        if (peer == MAP_FAILED) goto done;
+        /* Leave peer untouched until after close/fork, so the lazy
+         * view and the already populated view share one backing file. */
         stage = "private read-only second page";
         b = mmap(NULL, n, PROT_READ, MAP_PRIVATE, fd, (off_t)n);
         if (b == MAP_FAILED || memcmp(b, expected+n, n)) goto done;
@@ -87,12 +92,15 @@ main(int argc, char **argv)
         if (round == 0) {
             pid_t pid = fork();
             if (pid == 0) _exit(memcmp(a, expected, n) ||
-                memcmp(b, expected+n, n));
+                memcmp(peer, expected, n) || memcmp(b, expected+n, n));
             if (!wait_ok(pid)) goto done;
         }
         stage = "unmap first";
         if (munmap(a, n)) goto done;
         a = MAP_FAILED;
+        stage = "remaining shared view after first unmap";
+        if (memcmp(peer, expected, n) || munmap(peer, n)) goto done;
+        peer = MAP_FAILED;
         stage = "unmap second";
         if (munmap(b, n)) goto done;
         b = MAP_FAILED;
@@ -141,6 +149,7 @@ done:
     }
     if (a != MAP_FAILED && munmap(a, (size_t)page)) rc = 1;
     if (b != MAP_FAILED && munmap(b, (size_t)page)) rc = 1;
+    if (peer != MAP_FAILED && munmap(peer, (size_t)page)) rc = 1;
     if (fd >= 0 && close(fd)) rc = 1;
     if (made && unlink(path)) rc = 1;
     free(actual);
