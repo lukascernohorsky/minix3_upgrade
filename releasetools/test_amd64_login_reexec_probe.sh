@@ -111,7 +111,8 @@ static void input(int fd,char *got,size_t len) {
 static void send_text(int fd,const char *s) {size_t n=strlen(s);assert(write(fd,s,n)==(ssize_t)n);}
 int main(int argc,char **argv) {
     assert(argc==6);
-    int archive=!strcmp(argv[2],"--archive-stdio");
+    int fail_archive=!strcmp(argv[2],"--archive-fail");
+    int archive=fail_archive||!strcmp(argv[2],"--archive-stdio");
     int piped=archive||!strcmp(argv[2],"--stdio"),fd=-1,in[2],out[2];
     if(piped) {assert(!pipe(in)&&!pipe(out));}
     else {
@@ -124,7 +125,7 @@ int main(int argc,char **argv) {
     if(!pid){
         if(piped){assert(dup2(in[0],STDIN_FILENO)>=0&&dup2(out[1],STDOUT_FILENO)>=0);
             close(in[0]);close(in[1]);close(out[0]);close(out[1]);}
-        execl(argv[1],argv[1],argv[2],argv[3],argv[4],argv[5],(char *)0);_exit(127);}
+        execl(argv[1],argv[1],fail_archive?"--archive-stdio":argv[2],argv[3],argv[4],argv[5],(char *)0);_exit(127);}
     int c,w;
     if(piped){close(in[0]);close(out[1]);c=out[0];w=in[1];}
     else {c=accept(fd,NULL,NULL);assert(c>=0);w=c;}
@@ -140,25 +141,27 @@ int main(int argc,char **argv) {
     send_text(w,"$ ");
     if(piped) {
         const char cmd[]="id -u; uname -m; f=\"$HOME/.bios-qa-$$\"; (umask 077; set -C; echo BIOS_RAM_FILE_OK > \"$f\") && cat \"$f\" && rm \"$f\" && test ! -e \"$f\" && test \"$(wc -c < /var/run/utmpx)\" -ge 1560 && echo BIOS_RAM_CLEANUP_OK\r";
-        static const char suffix[]=" && sh /archiveqa/run.sh\r";
-        char actual[sizeof(cmd)-1];
-        size_t prefix=sizeof(cmd)-1-(archive?1:0);
-        input(c,actual,prefix);assert(!memcmp(actual,cmd,prefix));
-        if(archive){char rest[sizeof(suffix)-1];input(c,rest,sizeof(rest));assert(!memcmp(rest,suffix,sizeof(rest)));}
+        char actual[sizeof(cmd)-1];input(c,actual,sizeof(actual));assert(!memcmp(actual,cmd,sizeof(actual)));
         send_text(w,"10010\r\n1001\r\ni386\r\nBIOS_RAM_FILE_OK\r\n");
         assert(access(argv[5],F_OK)!=0);
         send_text(w,"amd64\r\nBIOS_RAM_FILE_OK\r\nBIOS_RAM_CLEANUP_OK\r\n");
         if(archive) {
             send_text(w,"echo ARCHIVEQA_OK\r\n");
             assert(poll(&poller,1,100)==0 && access(argv[5],F_OK)!=0);
-            send_text(w,"ARCHIVEQA_OK\r\n");
+            send_text(w,"$ ");
+            static const char command[]="sh /archiveqa/run.sh\r";
+            char rest[sizeof(command)-1];input(c,rest,sizeof(rest));assert(!memcmp(rest,command,sizeof(rest)));
+            send_text(w,"ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\n");
+            assert(access(argv[5],F_OK)!=0);
+            send_text(w,fail_archive?"ARCHIVEQA_FAILED\r\n":"ARCHIVEQA_OK\r\n");
         }
     } else {
         input(c,got,6);assert(!memcmp(got,"id -u\r",6));
         send_text(w,"id -u\r\n10010\r\n1001\r\n$ ");
     }
     close(c);if(w!=c) close(w);if(fd>=0)close(fd);int status;
-    assert(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==0);
+    assert(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==(fail_archive?1:0));
+    if(fail_archive)assert(access(argv[5],F_OK)!=0);
     if(!piped)unlink(argv[2]);
     puts("PASS: isolated console fixture authenticates only generated bootqa path and checks ordered results");
 }
@@ -174,6 +177,10 @@ else
     grep -Fxq 'HOST: BOOTQA AMD64 AND RAM FILE VERIFIED' "$tmp/archive-result"
     grep -Fxq 'HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED' "$tmp/archive-result"
     if grep -Fq -f "$tmp/password" "$tmp/archive.log"; then exit 1; fi
+    "$tmp/auth-server" "$tmp/probe" --archive-fail "$tmp/archive-fail.log" "$tmp/password" "$tmp/archive-fail-result"
+    test ! -e "$tmp/archive-fail-result"
+    grep -Fxq 'HOST: ARCHIVE FIXTURE FAILED BEFORE COMPLETION' "$tmp/archive-fail.log"
+    if grep -Fq -f "$tmp/password" "$tmp/archive-fail.log"; then exit 1; fi
 fi
 grep -Fxq 'HOST: BOOTQA UID 1001 VERIFIED' "$tmp/auth-result"
 if grep -Fq -f "$tmp/password" "$tmp/auth.log"; then echo 'fixture password leaked to serial log' >&2; exit 1; fi

@@ -466,3 +466,18 @@ service limit. An earlier larger fixture exceeded that limit and was
 reduced, not accommodated by increasing the budget. The actual archive
 runtime result on the isolated native BIOS guest remains to be verified;
 this is not evidence of installed SATA runtime, a release, or physical boot.
+
+CI #82 built both bounded archive fixture roots and passed ordinary EFI
+bootqa login in both profiles. The independent BIOS authentication/archive
+check did not receive its final ordered archive result before its timeout;
+no guest archive success is claimed. The raw post-password serial data
+remains suppressed. The test now sends the original BIOS identity and RAM
+check command unchanged, waits for its exact receipts and the next shell
+prompt, then sends a separate short archive command. An ordered set of
+whole-line, fixed archive milestones and an explicit failure receipt are
+recorded without logging arbitrary guest text or credentials. Finishing
+the test still requires every preceding milestone and the final exact
+success marker. The read-only script remains within the same single MFS
+block; memory limits and existing firmware/identity/rollback checks are
+unchanged. The host pipe and scanner fixtures pass, including premature
+marker rejection and the separate command sequence.

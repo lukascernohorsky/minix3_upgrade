@@ -21,6 +21,7 @@ cat > "$tmp/test.c" <<'C'
 #define OK 0
 #define EFAULT (-14)
 #define EBUSY (-16)
+#define EINVAL (-22)
 #define NONE (-1)
 #define __arraycount(a) (sizeof(a)/sizeof((a)[0]))
 typedef int endpoint_t;
@@ -40,10 +41,19 @@ struct vmproc {
 };
 static struct vmproc vmproc[NR_PROCS];
 static struct retired_exec_slot {struct vmproc image;int valid;} retired_execs[NR_PROCS];
-static struct private_pt oldslot,newslot;
+static struct private_pt oldslot,newslot,stagedslot;
+static struct {
+    struct vmproc vmp;
+    struct {struct pt64_vm_boot_page pages[8];struct {struct {size_t page_count;} image;} service;} bind;
+    endpoint_t target;
+    int prepared;
+} exec_pending;
 static struct vm_pt64_page boot_region_seen[8];
 static int check_ok=1,bind_ok=1,snapshot_ok=1,inventory_ok=1,dma_owner;
-static int release_pinned,release_anon,release_tree;
+static int release_pinned,release_anon,release_tree,release_staged;
+static struct private_pt *inventory_fail_slot;
+static unsigned live_preflight,prior_preflight,abort_calls;
+static int abort_result;
 #define panic(...) assert(0)
 static struct private_pt *private_slot(pt_t *pt) {return pt->slot;}
 static int vm_dma_has_owner(int ep) {(void)ep;return dma_owner;}
@@ -55,23 +65,35 @@ static int vm_pt64_snapshot_user(int *tree,struct vm_pt64_page *seen,
 {
     assert(tree&&seen&&sc&&arena&&cap);
     if(!snapshot_ok)return EFAULT;
-    pages[0]=(struct vm_pt64_user_page){0x400000,0x10000,4};
+    pages[0]=(struct vm_pt64_user_page){0x400000,0x10000+0x1000*(unsigned)*tree,4};
     *count=1;return OK;
 }
 static int map_retired_exec_inventory(struct vmproc *p,
     struct vm_pt64_user_page *pages,size_t *count,size_t cap,int allow_anon)
 {
     assert(p&&pages[0].va==0x400000&&*count==1&&cap&&allow_anon==!p->vm_pt.slot->fork_root);
-    if(!inventory_ok)return EFAULT;
+    if(p->vm_pt.slot==&newslot) live_preflight++;
+    if(p->vm_pt.slot==&oldslot) prior_preflight++;
+    if(!inventory_ok||p->vm_pt.slot==inventory_fail_slot)return EFAULT;
     if(allow_anon)*count=2;
     return OK;
 }
 static void map_boot_regions_clear(struct vmproc *p)
-{assert(p->vm_pt.state==PT64_VM_INACTIVE&&p->vm_pt.slot->fork_root);p->vm_total=0;release_pinned++;}
+{
+    assert(p->vm_pt.state==PT64_VM_INACTIVE);
+    if(p==&exec_pending.vmp) {assert(p->vm_pt.slot==&stagedslot);release_staged++;}
+    else {assert(p->vm_pt.slot->fork_root);release_pinned++;}
+    p->vm_total=0;
+}
 static int map_free_proc(struct vmproc *p)
 {assert(p->vm_pt.state==PT64_VM_INACTIVE&&!p->vm_pt.slot->fork_root);p->vm_total=0;release_anon++;return OK;}
 static void pt_discard_boot_clone(pt_t *pt,struct pt64_vm_boot_page *pages,size_t count)
-{assert(pt->state==PT64_VM_INACTIVE&&pages[0].phys==0x10000&&count==1);pt->state=0;release_tree++;}
+{
+    assert(pt->state==PT64_VM_INACTIVE&&pages[0].phys==0x10000+0x1000*(unsigned)pt->pt_tree&&count==1);
+    pt->state=0;release_tree++;
+}
+static int native_exec_abort_receipts(endpoint_t ep)
+{assert(ep==42);abort_calls++;return abort_result;}
 C
 extract() {
     awk -v fn="$1" -v ret="$2" '$0 ~ "^"fn"\\(" {p=1;print ret} p{print} p&&/^}/{found=1;exit} END{if(!found)exit 1}' "$root/minix/servers/vm/arch/x86_64/pagetable.c" >> "$tmp/test.c"
@@ -80,18 +102,21 @@ extract pt_release_image_preflight 'static int'
 extract pt_release_image 'static void'
 extract pt_reap_native_exec 'void'
 extract pt_release_user_root 'int'
+extract pt_abort_native_exec 'int'
 cat >> "$tmp/test.c" <<'C'
 static void reset(int fork)
 {
     memset(vmproc,0,sizeof(vmproc));memset(retired_execs,0,sizeof(retired_execs));
+    memset(&exec_pending,0,sizeof(exec_pending));
     oldslot=(struct private_pt){.arena={8},.kernel_endpoint=42,.fork_root=fork,.kernel_root=0x200000};
     newslot=(struct private_pt){.arena={8},.kernel_endpoint=42,.kernel_root=0x300000};
     vmproc[2]=(struct vmproc){.vm_slot=2,.vm_endpoint=42,.vm_flags=VMF_INUSE,
-        .vm_total=8192,.vm_boot_heap_floor=0x500000,.vm_pt={PT64_VM_SEALED,&newslot,0}};
+        .vm_total=8192,.vm_boot_heap_floor=0x500000,.vm_pt={PT64_VM_SEALED,&newslot,1}};
     retired_execs[2]=(struct retired_exec_slot){.image={.vm_slot=2,.vm_endpoint=42,
-        .vm_flags=VMF_INUSE,.vm_total=fork?4096:8192,.vm_pt={PT64_VM_SEALED,&oldslot,0}},.valid=1};
+        .vm_flags=VMF_INUSE,.vm_total=fork?4096:8192,.vm_pt={PT64_VM_SEALED,&oldslot,2}},.valid=1};
     check_ok=bind_ok=snapshot_ok=inventory_ok=1;dma_owner=0;
-    release_pinned=release_anon=release_tree=0;
+    release_pinned=release_anon=release_tree=release_staged=0;
+    inventory_fail_slot=NULL;live_preflight=prior_preflight=abort_calls=0;abort_result=OK;
 }
 int main(void)
 {
@@ -114,11 +139,50 @@ int main(void)
         pt_reap_native_exec();assert(release_tree==1);
         puts("PASS: confirmed active root reaps predecessor exactly once, pinned and anonymous owners separate");
     }
-    reset(0);vmproc[2].vm_flags|=VMF_EXITING;
-    inventory_ok=0;assert(pt_release_user_root(&vmproc[2])==EFAULT&&!release_tree);
-    inventory_ok=1;
-    assert(pt_release_user_root(&vmproc[2])==OK&&release_tree==2&&release_anon==2&&!retired_execs[2].valid);
-    puts("PASS: exit with predecessor validates both records before releasing either");
+    for(int fork=0;fork<2;++fork) {
+        reset(fork);vmproc[2].vm_flags|=VMF_EXITING;
+        struct vmproc live=vmproc[2];struct retired_exec_slot prior=retired_execs[2];
+        struct private_pt live_root=newslot,prior_root=oldslot;
+        inventory_ok=0;assert(pt_release_user_root(&vmproc[2])==EFAULT&&!release_tree);
+        assert(live_preflight==1&&!prior_preflight);
+        inventory_ok=1;inventory_fail_slot=&oldslot;
+        assert(pt_release_user_root(&vmproc[2])==EFAULT);
+        assert(live_preflight==2&&prior_preflight==1);
+        assert(!release_tree&&!release_anon&&!release_pinned);
+        assert(!memcmp(&live,&vmproc[2],sizeof(live))&&!memcmp(&prior,&retired_execs[2],sizeof(prior)));
+        assert(!memcmp(&live_root,&newslot,sizeof(live_root))&&!memcmp(&prior_root,&oldslot,sizeof(prior_root)));
+        inventory_fail_slot=NULL;
+        assert(pt_release_user_root(&vmproc[2])==OK&&release_tree==2&&release_anon==2-fork&&release_pinned==fork&&!retired_execs[2].valid);
+        assert(!oldslot.kernel_root&&!newslot.kernel_root);
+        assert(pt_release_user_root(&vmproc[2])==EFAULT&&release_tree==2);
+    }
+    puts("PASS: exit with predecessor validates both records before releasing either, including second preflight failure and retry");
+    reset(0);
+    /* A staged exec has no predecessor in its own slot. Keep an
+     * unrelated retired record to prove that abort does not reap it. */
+    retired_execs[3]=retired_execs[2];
+    retired_execs[3].image.vm_slot=3;retired_execs[3].image.vm_endpoint=43;
+    oldslot.kernel_endpoint=43;memset(&retired_execs[2],0,sizeof retired_execs[2]);
+    stagedslot=(struct private_pt){.arena={8},.kernel_endpoint=NONE};
+    exec_pending.target=42;exec_pending.prepared=1;
+    exec_pending.vmp=(struct vmproc){.vm_slot=2,.vm_endpoint=NONE,.vm_total=4096,
+        .vm_pt={PT64_VM_INACTIVE,&stagedslot,3}};
+    exec_pending.bind.pages[0]=(struct pt64_vm_boot_page){0x400000,0x13000,4};
+    exec_pending.bind.service.image.page_count=1;
+    unsigned char pending[sizeof exec_pending];memcpy(pending,&exec_pending,sizeof pending);
+    struct vmproc live=vmproc[2];struct retired_exec_slot prior=retired_execs[3];
+    struct vmproc wrong={.vm_endpoint=43};
+    assert(pt_abort_native_exec(NULL)==EINVAL&&pt_abort_native_exec(&wrong)==EINVAL&&!abort_calls);
+    abort_result=EFAULT;
+    assert(pt_abort_native_exec(&vmproc[2])==EFAULT&&abort_calls==1);
+    assert(!release_tree&&!release_staged&&!memcmp(pending,&exec_pending,sizeof pending));
+    assert(!memcmp(&live,&vmproc[2],sizeof live)&&!retired_execs[2].valid&&!memcmp(&prior,&retired_execs[3],sizeof prior));
+    abort_result=OK;
+    assert(pt_abort_native_exec(&vmproc[2])==OK&&abort_calls==2);
+    assert(!exec_pending.prepared&&release_staged==1&&release_tree==1&&!release_anon&&!release_pinned);
+    assert(!memcmp(&live,&vmproc[2],sizeof live)&&!retired_execs[2].valid&&!memcmp(&prior,&retired_execs[3],sizeof prior));
+    assert(pt_abort_native_exec(&vmproc[2])==EINVAL&&abort_calls==2&&release_staged==1&&release_tree==1);
+    puts("PASS: staged exec abort waits for kernel acknowledgement, preserves other images and frees only once");
     return 0;
 }
 C

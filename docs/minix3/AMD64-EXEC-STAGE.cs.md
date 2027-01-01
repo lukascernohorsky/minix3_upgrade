@@ -212,3 +212,15 @@ výsledkový soubor výhradně po pozorování tohoto výstupu. Nevzniká výcho
 heslo, automatické přihlášení, výjimka autentizace, privilegovaný údaj ani
 účet v nainstalovaném systému. Selhání autentizace či absence shellu znamená
 selhání testu; instalace a restart zůstávají samostatnými kontrolami.
+
+Regresní zkouška úklidu VM nyní používá oddělené neaktivní testovací
+záznamy živého, předchozího a připraveného obrazu s různými identitami
+stránek. Selhání *druhé* kontroly inventáře při ukončení procesu nesmí
+uvolnit první obraz ani změnit oba záznamy; úspěšný opakovaný pokus
+uvolní každého vlastníka jednou. Zkouška provádí i skutečnou koordinaci
+`pt_abort_native_exec`: odmítnuté potvrzení zachová připravený obraz a
+nesouvisející záznamy, potvrzené zrušení uvolní pouze připravený obraz
+jednou a opakovaný či zastaralý požadavek je odmítnut. Běžný hostitelský
+test i UBSan prošly. Jde o ověření vlastnictví a rollbacku stávající
+transakce, nikoli změnu oprávnění nebo důkaz skutečné aktivace AHCI a
+instalace.

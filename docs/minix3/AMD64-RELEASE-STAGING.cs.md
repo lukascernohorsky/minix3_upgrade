@@ -463,3 +463,16 @@ větší fixture překročila limit, proto jsme ji zmenšili, nikoli zvýšili
 rozpočet. Skutečný běh archivačního testu v izolovaném nativním BIOS
 hostu ještě musí projít CI; nejde o instalovaný SATA systém, vydání ani
 fyzický boot.
+
+CI #82 sestavila obě paměťově omezené fixture a v obou IPC profilech
+prošla běžným EFI přihlášením bootqa. Nezávislá BIOS autentizace a kontrola
+archivu však před timeoutem nezískala konečný očekávaný výsledek; běh
+archivu v hostu není potvrzen. Surový výstup po zadání hesla se nadále
+nezaznamenává. Zkouška nyní pošle původní příkaz identity a RAM beze změny,
+vyčká na jeho potvrzení a nový shell prompt a teprve poté pošle oddělený
+krátký příkaz archivu. Ukládají se pouze přesné pevně definované výstupy
+jednotlivých etap a případná pevná chybová značka, nikoli libovolný text
+a hesla. Úspěch stále vyžaduje všechny etapy ve správném pořadí a konečnou
+značku. Skript se vejde do stejného jednoho MFS bloku; paměťové limity a
+předchozí kontroly firmware, identity i rollbacku se nemění. Hostitelské
+zkoušky roury a scanneru prošly včetně odmítnutí předčasné značky.

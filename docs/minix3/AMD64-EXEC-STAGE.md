@@ -232,3 +232,16 @@ that output from the interactive console. No default password, automatic
 login, authentication exception, privileged credential or installed
 system account is added. A failing authentication or missing shell
 checkpoint fails closed. Installation and reboot remain separate gates.
+
+The VM retirement fixture now uses distinct independent inert live,
+retired and staged records and page identities. It checks that failure
+of the *second* exit inventory preflight cannot release the first image
+or mutate either record; retry with valid inventories consumes each
+owner once, and repeated cleanup releases nothing. It also executes the
+actual `pt_abort_native_exec` coordination: a refused acknowledgement
+leaves the staged image and unrelated records unchanged, a confirmed
+abort discards only the staged image once, and stale or repeat calls
+remain failures. The ordinary and UBSan host-only fixtures pass. This
+adds rollback/ownership evidence for the existing transaction; service
+admission and device access checks are not changed, and this is not
+proof of dynamic AHCI service activation or installation.

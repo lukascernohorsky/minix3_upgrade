@@ -51,30 +51,45 @@ struct auth_scan {
     char line[128];
     size_t used;
     int overflow,step,extended,archive;
+    unsigned archive_phase;
 };
-enum auth_event { AUTH_NONE, AUTH_PASSWORD, AUTH_ID, AUTH_DONE };
+enum auth_event { AUTH_NONE, AUTH_PASSWORD, AUTH_ID, AUTH_DONE,
+    AUTH_ARCHIVE_START, AUTH_ARCHIVE_PHASE, AUTH_ARCHIVE_FAILED, AUTH_BASE_PHASE };
+/* Only these fixed whole-line receipts may enter the retained auth log. */
+static const char *const archive_phases[]={"ARCHIVEQA_START","ARCHIVEQA_HOME_OK",
+    "ARCHIVEQA_TAR_OK","ARCHIVEQA_GZIP_OK","ARCHIVEQA_PLAIN_OK",
+    "ARCHIVEQA_PAX_Z_OK","ARCHIVEQA_COMPARE_OK","ARCHIVEQA_OK"};
 static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
 {
     if (c=='\r' || c=='\n') {
         int good=0;
+        enum auth_event event=AUTH_NONE;
         if (!s->overflow) {
             if (s->step==2 && s->used==4 && !memcmp(s->line,"1001",4)) {
-                if (s->extended) s->step=3;
+                if (s->extended) {s->step=3;if(s->archive)event=AUTH_BASE_PHASE;}
                 else good=1;
             } else if (s->step==3 && s->used==5 && !memcmp(s->line,"amd64",5)) {
-                s->step=4;
+                s->step=4;if(s->archive)event=AUTH_BASE_PHASE;
             } else if (s->step==4 && s->used==16 && !memcmp(s->line,"BIOS_RAM_FILE_OK",16)) {
-                s->step=5;
+                s->step=5;if(s->archive)event=AUTH_BASE_PHASE;
             } else if (s->step==5 && s->used==19 && !memcmp(s->line,"BIOS_RAM_CLEANUP_OK",19)) {
-                if (s->archive) s->step=7;
+                if (s->archive) {s->step=7;event=AUTH_BASE_PHASE;}
                 else good=1;
-            } else if (s->step==7 && s->archive && s->used==12 && !memcmp(s->line,"ARCHIVEQA_OK",12)) {
-                good=1;
+            } else if (s->step==8 && s->archive) {
+                if (s->used==16 && !memcmp(s->line,"ARCHIVEQA_FAILED",16)) {
+                    event=AUTH_ARCHIVE_FAILED;
+                } else if (s->archive_phase<sizeof(archive_phases)/sizeof(*archive_phases)) {
+                    const char *phase=archive_phases[s->archive_phase];
+                    if (s->used==strlen(phase) && !memcmp(s->line,phase,s->used)) {
+                        if (++s->archive_phase==sizeof(archive_phases)/sizeof(*archive_phases)) good=1;
+                        else event=AUTH_ARCHIVE_PHASE;
+                    }
+                }
             }
         }
         s->used=0;s->overflow=0;
         if(good){s->step=6;return AUTH_DONE;}
-        return AUTH_NONE;
+        return event;
     }
     if(s->step==6 || s->overflow) return AUTH_NONE;
     if(s->used==sizeof(s->line)){s->overflow=1;return AUTH_NONE;}
@@ -84,6 +99,10 @@ static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
     }
     if(s->step==1 && s->used==2 && !memcmp(s->line,"$ ",2)) {
         s->step=2;s->used=0;return AUTH_ID;
+    }
+    if(s->archive && s->used==2 && !memcmp(s->line,"$ ",2)) {
+        if (s->step==7) {s->step=8;s->used=0;return AUTH_ARCHIVE_START;}
+        if (s->step==8) {s->used=0;return AUTH_ARCHIVE_FAILED;}
     }
     return AUTH_NONE;
 }
@@ -166,10 +185,20 @@ static int selftest(void)
     for (const unsigned char *p=(const unsigned char *)before;*p;++p)
         if (auth_prompt(&arch,*p)==AUTH_DONE) return 1;
     if (arch.step!=7) return 1;
-    unsigned done=0;
-    for (const unsigned char *p=(const unsigned char *)"ARCHIVEQA_OK\r\n";*p;++p)
-        if (auth_prompt(&arch,*p)==AUTH_DONE) ++done;
-    if (done!=1 || arch.step!=6) return 1;
+    if (auth_prompt(&arch,'$')!=AUTH_NONE || auth_prompt(&arch,' ')!=AUTH_ARCHIVE_START) return 1;
+    unsigned done=0, phases=0;
+    const char *receipts="echo ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\nARCHIVEQA_OK\r\n";
+    for(const unsigned char *p=(const unsigned char *)receipts;*p;++p) {
+        enum auth_event event=auth_prompt(&arch,*p);
+        if(event==AUTH_DONE) ++done;
+        if(event==AUTH_ARCHIVE_PHASE) ++phases;
+    }
+    if(done!=1 || phases!=7 || arch.step!=6) return 1;
+    struct auth_scan failed={.extended=1,.archive=1,.step=8};
+    unsigned errors=0;
+    for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_FAILED\r\n";*p;++p)
+        if(auth_prompt(&failed,*p)==AUTH_ARCHIVE_FAILED) ++errors;
+    if(errors!=1) return 1;
     puts("PASS: archive fixture requires exact marker after native identity and RAM checks");
     puts("PASS: fixed guest login prompt scanner, at most one username");
     puts("PASS: bootqa prompt and exact identity result, one password and one command");
@@ -246,11 +275,20 @@ int main(int argc,char **argv)
                 clear_fixture_password(password);
                 if(fputs("\nHOST: BOOTQA PASSWORD SENT\n",log)<0 || fflush(log)) goto done;
             } else if(event==AUTH_ID) {
-                if (archive) {
-                    static const char command[]=" && sh /archiveqa/run.sh\r";
-                    if(write_all(send_fd,bios_commands,sizeof(bios_commands)-2)<0 ||
-                        write_all(send_fd,command,sizeof(command)-1)<0) goto done;
-                } else if(write_all(send_fd,stdio?bios_commands:"id -u\r",stdio?sizeof(bios_commands)-1:6)<0) goto done;
+                if(archive && (fputs("HOST: BOOTQA SHELL PROMPT VERIFIED\n",log)<0 || fflush(log))) goto done;
+                if(write_all(send_fd,stdio?bios_commands:"id -u\r",stdio?sizeof(bios_commands)-1:6)<0) goto done;
+            } else if(event==AUTH_BASE_PHASE) {
+                const char *phase=auth_state.step==3?"UID VERIFIED":auth_state.step==4?"AMD64 VERIFIED":auth_state.step==5?"RAM FILE VERIFIED":"RAM CLEANUP VERIFIED";
+                if(fprintf(log,"HOST: BOOTQA %s\n",phase)<0 || fflush(log)) goto done;
+            } else if(event==AUTH_ARCHIVE_START) {
+                static const char command[]="sh /archiveqa/run.sh\r";
+                if(fputs("HOST: BOOTQA RAM CHECKS COMPLETE; STARTING ARCHIVE FIXTURE\n",log)<0 || fflush(log) ||
+                    write_all(send_fd,command,sizeof(command)-1)<0) goto done;
+            } else if(event==AUTH_ARCHIVE_PHASE) {
+                if(fprintf(log,"HOST: %s\n",archive_phases[auth_state.archive_phase-1])<0 || fflush(log)) goto done;
+            } else if(event==AUTH_ARCHIVE_FAILED) {
+                if(fputs("HOST: ARCHIVE FIXTURE FAILED BEFORE COMPLETION\n",log)<0 || fflush(log)) goto done;
+                goto done;
             } else if(event==AUTH_DONE) {
                 if(!publish_auth_result(argv[4],stdio,archive)) goto done;
                 if(fputs("HOST: BOOTQA UID 1001 VERIFIED\n",log)<0 || fflush(log)) goto done;
