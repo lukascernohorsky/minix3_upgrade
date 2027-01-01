@@ -12,6 +12,13 @@ printf '%s\n' 'MINIX native archive fixture' > payload
 sh -eu fragment > result
 grep -Fxq ARCHIVEQA_EXEC_OK result
 test "$(cat payload)" = 'MINIX native archive fixture'
+# Test the exact recursive command separately with wrong identity values.
+# A literal dollar sign must never be treated as an actual process ID.
+awk '/^code=/{p=1} p{print} /^fi.$/ && p{exit}' fragment > code-only
+. ./code-only
+for wrong_pid in '$' 0; do
+    if /bin/sh -c "$code" "$code" "$wrong_pid" 0 3<payload; then exit 1; fi
+done
 printf '%s\n' 'different fixture' > payload
 if sh -eu fragment > bad-result; then exit 1; fi
 if grep -Fxq ARCHIVEQA_EXEC_OK bad-result; then exit 1; fi
