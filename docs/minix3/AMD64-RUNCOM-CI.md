@@ -1505,3 +1505,19 @@ legacy service fork paths and i386 remain unchanged. The source-host
 regression exercises the ordinary entry point on inert records and
 checks ordinary failure and success; no privileged launch or new
 publication receipt is introduced by this preparation.
+
+### Detached service rollback receipt consumed by RS
+
+The existing native RS-image VM_PROCCTL operation now returns only an
+operation-specific released-page count in its existing LEN field after
+complete release. M1 and FLAGS are zero; earlier refusals return zero
+receipt fields. No address, endpoint allocation, privilege or new IPC
+layout is introduced. Both IPC widths already contain these long
+fields. RS validates the synchronous receipt and logs confirmation only
+after revoking every temporary grant. A zero count is an earlier refusal,
+not confirmation; unexpected success or an inconsistent receipt remains
+an error. A complete release still returns ENOTSUP and cannot start a
+service. BIOS and EFI qualification now require matching VM and RS
+release counts in addition to the prior refusal. This establishes only
+rollback ownership across RS and VM, not admission, AHCI activation or
+SATA installation.

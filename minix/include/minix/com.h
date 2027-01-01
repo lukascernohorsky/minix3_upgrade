@@ -826,8 +826,11 @@
 #define VMPPARAM_NATIVE_EXEC_STAGE 3
 #define VMPPARAM_NATIVE_EXEC_COMMIT 4
 #define VMPPARAM_NATIVE_EXEC_ABORT 5
-/* Detached RS image construction; no endpoint or privilege admission. */
+/* Detached RS image construction; no endpoint or privilege admission.
+ * ENOTSUP reply: M1/FLAGS zero, LEN is released page count (zero if
+ * preparation refused before complete release). No address is returned. */
 #define VMPPARAM_NATIVE_RS_IMAGE 6
+#define MINIX_NATIVE_RS_RELEASE_MAX_PAGES 1024UL
 #define MINIX_NATIVE_EXEC_FILE_MAX (1024UL*1024UL)
 #define MINIX_NATIVE_EXEC_STACK_MAX (64UL*1024UL)
 #define MINIX_NATIVE_EXEC_RUNTIME_STACK (128UL*1024UL)

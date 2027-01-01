@@ -102,6 +102,7 @@ rs_native_stage_service(char *exec, size_t exec_len,
         .file_size=exec_len,.frame_size=frame->len,
         .stack_top=minix_get_user_sp(),.ps_strings=frame->ps_str};
     cp_grant_id_t descriptor=GRANT_INVALID;
+    size_t released=0;
     int r=ENOMEM;
     req.file_grant=cpf_grant_direct(VM_PROC_NR,(vir_bytes)exec,exec_len,CPF_READ);
     if (!GRANT_VALID(req.file_grant)) goto out;
@@ -119,6 +120,15 @@ rs_native_stage_service(char *exec, size_t exec_len,
     /* There is no activation receipt. Never interpret success here as
      * permission to enter the destructive legacy fork/exec path. */
     if (r==OK) r=EIO;
+    else if (r==ENOTSUP) {
+        /* Only the exact synchronous rollback receipt proves release.
+         * A zero count is an earlier refusal, not completion. */
+        if (m.VMPCTL_WHO!=RS_PROC_NR || m.VMPCTL_PARAM!=VMPPARAM_NATIVE_RS_IMAGE ||
+            m.VMPCTL_M1 || m.VMPCTL_FLAGS ||
+            (vir_bytes)m.VMPCTL_LEN>MINIX_NATIVE_RS_RELEASE_MAX_PAGES)
+            r=EIO;
+        else released=(size_t)m.VMPCTL_LEN;
+    }
 out:
     if (GRANT_VALID(descriptor) && cpf_revoke(descriptor)!=0)
         panic("RS: native image descriptor revoke failed");
@@ -126,6 +136,9 @@ out:
         panic("RS: native image frame revoke failed");
     if (GRANT_VALID(req.file_grant) && cpf_revoke(req.file_grant)!=0)
         panic("RS: native image file revoke failed");
+    if (released)
+        printf("RS: native service image release confirmed (%u pages)\n",
+            (unsigned)released);
     return r;
 }
 

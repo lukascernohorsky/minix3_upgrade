@@ -1511,3 +1511,17 @@ Historické cesty fork služeb i i386 zůstávají beze změny. Hostitelská
 regrese vykonává skutečný vstupní bod na neaktivních záznamech a ověřuje
 běžné selhání i úspěch; příprava nespouští privilegovanou službu ani
 nezavádí nové potvrzení publikace procesu.
+
+### Potvrzení rollbacku oddělené služby zpracované RS
+
+Stávající nativní operace RS-image VM_PROCCTL vrací po úplném uvolnění
+pouze počet uvolněných stránek ve stávajícím poli LEN. M1 a FLAGS jsou
+nulová; dřívější odmítnutí vrací nulová pole potvrzení. Nepřidává se
+adresa, přidělení endpointu, oprávnění ani nový formát IPC. Oba IPC
+profily tato pole typu long již obsahují. RS ověří synchronní potvrzení
+a zaznamená je až po zrušení všech dočasných grantů. Nulový počet je
+dřívější odmítnutí, nikoli potvrzení; neočekávaný úspěch nebo nesoulad
+zůstává chybou. Úplné uvolnění stále vrací ENOTSUP a službu nespustí.
+BIOS i EFI test nově vyžaduje shodné počty potvrzené VM a RS kromě
+předchozího odmítnutí. Jde pouze o vlastnictví při rollbacku mezi RS a
+VM, nikoli přijetí služby, aktivaci AHCI či instalaci SATA.

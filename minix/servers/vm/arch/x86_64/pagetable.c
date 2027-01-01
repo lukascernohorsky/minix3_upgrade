@@ -1171,8 +1171,13 @@ native_image_input(endpoint_t source, endpoint_t target, cp_grant_id_t grant,
  * process record or root is published. Every request (including a lost
  * reply) leaves no private root, detached frame, or executable grant. */
 int
-pt_stage_native_rs_image(struct vmproc *rs, cp_grant_id_t grant)
+pt_stage_native_rs_image(struct vmproc *rs, cp_grant_id_t grant,
+    size_t *released)
 {
+    _Static_assert(MINIX_NATIVE_RS_RELEASE_MAX_PAGES==PT64_BOOT_BIND_PAGES,
+        "release receipt must match detached inventory bound");
+    if (!released) return EINVAL;
+    *released=0;
     if (!vm_native_rs_image(rs) || rs->vm_pt.state!=PT64_VM_SEALED)
         return EPERM;
     if (!GRANT_VALID(grant)) return EINVAL;
@@ -1199,6 +1204,7 @@ pt_stage_native_rs_image(struct vmproc *rs, cp_grant_id_t grant)
     }
     const size_t count=next.image.page_count;
     pt_discard_boot_clone(&image,native_image_pages,count);
+    *released=count;
     printf("VM: independent native RS service image released (%u pages)\n",
         (unsigned)count);
     /* Unlike ordinary VFS exec, service admission requires new PM/kernel

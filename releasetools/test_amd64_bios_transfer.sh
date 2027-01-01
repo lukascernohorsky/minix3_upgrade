@@ -147,6 +147,8 @@ if [ "$real" = yes ]; then
     grep -Eq '^login:' "$work/console"
     if [ "${AMD64_TRANSFER_RS_IMAGE_CHECK:-no}" = yes ]; then
         grep -Eq 'VM: independent native RS service image released \([1-9][0-9]* pages\)' "$work/kernel-text" "$work/console"
+        grep -Eq 'RS: native service image release confirmed \([1-9][0-9]* pages\)' "$work/kernel-text" "$work/console"
+        test "$(sed -n 's/.*VM: independent native RS service image released (\([1-9][0-9]*\) pages).*/\1/p' "$work/kernel-text" "$work/console" | sort -u)" = "$(sed -n 's/.*RS: native service image release confirmed (\([1-9][0-9]*\) pages).*/\1/p' "$work/kernel-text" "$work/console" | sort -u)"
         grep -Fq "RS: native service image transaction stopped: -86" "$work/kernel-text" "$work/console"
     fi
     if [ "$auth" = yes ]; then

@@ -33,6 +33,7 @@ cat > "$tmp/test.c" <<'C'
 #define PT64_BOOT_BIND_PAGES 1024
 #define VM_PAGE_SIZE 4096
 #define VMPPARAM_NATIVE_RS_IMAGE 6
+#define MINIX_NATIVE_RS_RELEASE_MAX_PAGES 1024UL
 typedef uintptr_t vir_bytes;
 typedef uintptr_t phys_bytes;
 typedef int endpoint_t, cp_grant_id_t;
@@ -144,31 +145,38 @@ static message valid(void)
 {
     return (message){RS_PROC_NR,RS_PROC_NR,VMPPARAM_NATIVE_RS_IMAGE,7,sizeof(input),0};
 }
+static void empty_reply(const message *m)
+{
+    assert(!m->VMPCTL_M1 && !m->VMPCTL_LEN && !m->VMPCTL_FLAGS);
+}
 int main(void)
 {
     reset(); message m=valid();
-    m.m_source=VFS_PROC_NR; assert(dispatch(&rs,&m)==EPERM && !copies);
-    m=valid();m.VMPCTL_WHO=VFS_PROC_NR;assert(dispatch(&rs,&m)==EPERM && !copies);
-    m=valid();m.VMPCTL_FLAGS=1;assert(dispatch(&rs,&m)==EPERM && !copies);
-    m=valid();m.VMPCTL_LEN--;assert(dispatch(&rs,&m)==EPERM && !copies);
-    m=valid();m.VMPCTL_M1=-1;assert(dispatch(&rs,&m)==EPERM && !copies);
-    m=valid();assert(dispatch(&other,&m)==EPERM && !copies);
-    rs.vm_pt.state=1;assert(dispatch(&rs,&m)==EPERM && !copies);
-    rs.vm_pt.state=PT64_VM_SEALED;exec_pending.prepared=1;
-    assert(dispatch(&rs,&m)==EBUSY && !copies);exec_pending.prepared=0;
-    input.file_size=MINIX_NATIVE_EXEC_FILE_MAX+1;assert(dispatch(&rs,&m)==EINVAL && copies==1 && !roots);
-    reset();input.frame_size=MINIX_NATIVE_EXEC_STACK_MAX+1;assert(dispatch(&rs,&m)==EINVAL && copies==1 && !roots);
-    reset(); input.file_grant=-1;assert(dispatch(&rs,&m)==EINVAL && copies==1 && !roots);
-    reset(); input.stack_top--;assert(dispatch(&rs,&m)==EINVAL && copies==1 && !roots);
+    m.m_source=VFS_PROC_NR; assert(dispatch(&rs,&m)==EPERM && !copies); empty_reply(&m);
+    m=valid();m.VMPCTL_WHO=VFS_PROC_NR;assert(dispatch(&rs,&m)==EPERM && !copies); empty_reply(&m);
+    m=valid();m.VMPCTL_FLAGS=1;assert(dispatch(&rs,&m)==EPERM && !copies); empty_reply(&m);
+    m=valid();m.VMPCTL_LEN--;assert(dispatch(&rs,&m)==EPERM && !copies); empty_reply(&m);
+    m=valid();m.VMPCTL_M1=-1;assert(dispatch(&rs,&m)==EPERM && !copies); empty_reply(&m);
+    m=valid();assert(dispatch(&other,&m)==EPERM && !copies); empty_reply(&m);
+    m=valid();rs.vm_pt.state=1;assert(dispatch(&rs,&m)==EPERM && !copies); empty_reply(&m);
+    m=valid();rs.vm_pt.state=PT64_VM_SEALED;exec_pending.prepared=1;
+    assert(dispatch(&rs,&m)==EBUSY && !copies);empty_reply(&m);exec_pending.prepared=0;
+    m=valid();input.file_size=MINIX_NATIVE_EXEC_FILE_MAX+1;assert(dispatch(&rs,&m)==EINVAL && copies==1 && !roots); empty_reply(&m);
+    reset();m=valid();input.frame_size=MINIX_NATIVE_EXEC_STACK_MAX+1;assert(dispatch(&rs,&m)==EINVAL && copies==1 && !roots); empty_reply(&m);
+    reset();m=valid();input.file_grant=-1;assert(dispatch(&rs,&m)==EINVAL && copies==1 && !roots); empty_reply(&m);
+    reset();m=valid();input.stack_top--;assert(dispatch(&rs,&m)==EINVAL && copies==1 && !roots); empty_reply(&m);
     for(int i=1;i<=3;i++) {
-        reset();copy_fail=i;assert(dispatch(&rs,&m)==EFAULT && copies==(unsigned)i && !roots);
+        reset();m=valid();copy_fail=i;assert(dispatch(&rs,&m)==EFAULT && copies==(unsigned)i && !roots); empty_reply(&m);
     }
-    reset();root_fail=1;assert(dispatch(&rs,&m)==ENOMEM && copies==3 && !roots);
-    reset();copy_fail=4;assert(dispatch(&rs,&m)==EFAULT && roots==1 && frees==1 && loads==1 && !discards);
-    reset();loader_fail=1;assert(dispatch(&rs,&m)==ENOMEM && roots==1 && frees==1 && loads==1 && !discards);
+    reset();m=valid();root_fail=1;assert(dispatch(&rs,&m)==ENOMEM && copies==3 && !roots); empty_reply(&m);
+    reset();m=valid();copy_fail=4;assert(dispatch(&rs,&m)==EFAULT && roots==1 && frees==1 && loads==1 && !discards); empty_reply(&m);
+    reset();m=valid();loader_fail=1;assert(dispatch(&rs,&m)==ENOMEM && roots==1 && frees==1 && loads==1 && !discards); empty_reply(&m);
     for(int i=0;i<4;i++) {
-        reset();assert(dispatch(&rs,&m)==ENOTSUP && roots==1 && frees==1 && loads==1 && discards==1);
+        reset();m=valid();assert(dispatch(&rs,&m)==ENOTSUP && roots==1 && frees==1 && loads==1 && discards==1);
         assert(rs.vm_pt.state==PT64_VM_SEALED && !exec_pending.prepared);
+        assert(!m.VMPCTL_M1 && m.VMPCTL_LEN==3 && !m.VMPCTL_FLAGS);
+        reset();m=valid();copy_fail=1;assert(dispatch(&rs,&m)==EFAULT && !roots);
+        empty_reply(&m);
     }
     puts("PASS: native RS VM descriptor authorization, bounded read grants, detached image construction and refusal cleanup");
     return 0;

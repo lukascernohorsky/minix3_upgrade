@@ -32,6 +32,7 @@ struct rs_exec_frame { char *bytes; size_t len; vir_bytes ps_str; };
 #define VM_PROC_NR 3
 #define VM_PROCCTL 44
 #define VMPPARAM_NATIVE_RS_IMAGE 6
+#define MINIX_NATIVE_RS_RELEASE_MAX_PAGES 1024UL
 #define CPF_READ 1
 #define GRANT_INVALID (-1)
 #define GRANT_VALID(g) ((g)>=0)
@@ -87,6 +88,8 @@ static void free_exec(struct rproc *rp)
     releases++; rp->r_exec=NULL; rp->r_exec_len=0;
 }
 static int use_vm_stage, vm_stage_result, grant_fail;
+static long release_count;
+static int receipt_echo;
 static unsigned grants, grant_attempts, revoked, vm_calls;
 static vir_bytes grant_addr[3];
 static size_t grant_size[3];
@@ -114,7 +117,9 @@ static int _taskcall(int dst,int call,message *m)
         req->frame_size==grant_size[1] && req->stack_top==0x80000000u &&
         req->ps_strings==0x7fffffe0u && (char *)grant_addr[1]==prepared &&
         grant_size[2]==sizeof(*req));
-    vm_calls++; return vm_stage_result;
+    vm_calls++;
+    if (!receipt_echo) { m->VMPCTL_M1=m->VMPCTL_FLAGS=0; m->VMPCTL_LEN=release_count; }
+    return vm_stage_result;
 }
 static int actual_stage(char *,size_t,const struct rs_exec_frame *);
 static int rs_native_stage_service(char *file,size_t size,const struct rs_exec_frame *frame)
@@ -219,7 +224,7 @@ static void reset(int copy)
     reads=validations=releases=slot_frees=forks=privileges=schedules=cleanups=pins=0;
     frame_allocs=frame_frees=alloc_attempts=execs=builds=0;
     build_result=alloc_fail=exec_result=pin_result=getpriv_result=0;required_capacity=64;prepared=NULL;
-    use_vm_stage=grant_fail=0; vm_stage_result=ENOTSUP;
+    use_vm_stage=grant_fail=receipt_echo=0; vm_stage_result=ENOTSUP; release_count=3;
     assert(grants==revoked); grants=revoked=grant_attempts=vm_calls=0;
 }
 static void refused(int status)
@@ -281,6 +286,12 @@ int main(void)
     }
     reset(0); use_vm_stage=1; refused(ENOTSUP);
     assert(grants==3 && revoked==3 && vm_calls==1 && !forks && releases==1);
+    reset(0); use_vm_stage=1; release_count=0; refused(ENOTSUP);
+    assert(grants==revoked && !forks);
+    reset(0); use_vm_stage=1; release_count=MINIX_NATIVE_RS_RELEASE_MAX_PAGES+1; refused(EIO);
+    assert(grants==revoked && !forks);
+    reset(0); use_vm_stage=1; receipt_echo=1; refused(EIO);
+    assert(grants==revoked && !forks);
     reset(1); use_vm_stage=1; vm_stage_result=EIO; refused(EIO);
     assert(grants==3 && revoked==3 && vm_calls==1 && !forks && !releases &&
         rp.r_exec==retained);
@@ -291,4 +302,6 @@ int main(void)
 }
 C
 "${CC:-cc}" -std=c17 -Wall -Wextra -Werror ${RS_NATIVE_IMAGE_TEST_CFLAGS:-} "$tmp/test.c" -o "$tmp/test"
-"$tmp/test"
+"$tmp/test" > "$tmp/result"
+cat "$tmp/result"
+test "$(grep -c '^RS: native service image release confirmed (3 pages)$' "$tmp/result")" -eq 1
