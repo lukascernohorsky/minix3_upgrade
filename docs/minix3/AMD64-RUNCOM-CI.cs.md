@@ -1242,3 +1242,15 @@ diagnostický bit. Všech 16 kombinací je povoleno v pevném seznamu
 značek, lokálně testováno, dočasné soubory se uklidí. Ani čtyři
 úspěšné alternativy nepromění neúspěšnou původní operaci na úspěch.
 Nejde o kvalifikaci instalovaného SATA systému.
+
+### Kapacita archivního RAM testu po CI #103
+
+CI #103 v obou IPC profilech prokázalo vyčerpání kvalifikačního MFS RAM
+zařízení (`No space on device 1/6`). Volitelný archivní kořen nyní vyhrazuje
+přesně 64 volných bloků po 4 KiB místo běžných 16; běžný a minimální kořen,
+seznam souborů i limit loaderu 5 120 stránek zůstávají nedotčeny. Nezávislá
+kontrola MFS ověřuje přesný počet a odmítá původní příliš malý archivní obraz.
+CI #103 naměřilo 4 909/5 030 stránek (IPC56/120); 48 dodatečných bloků dává
+předpoklad 4 957/5 078, rozhodující však zůstává skutečná kontrola loaderu.
+Jde pouze o kapacitu RAM-root testu, nikoli kvalifikaci SATA/release;
+bezpečný zdroj entropie zůstává samostatnou podmínkou.

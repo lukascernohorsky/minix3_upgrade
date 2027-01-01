@@ -207,7 +207,10 @@ touch -t 202311142213.20 "$work/image/mfs.elf" "$work/image/marker"
             fi
             if [ -n "$archive_tools" ]; then
                 extras="$extras gzip.elf pax.elf archiveqa.sh"
-                blocks=$((blocks+1)) # /archiveqa directory
+                # Ordinary login images reserve 16 free blocks. The archive
+                # fixture additionally needs scratch and restored file data;
+                # retain exactly 64 free blocks (48 extra), no device I/O.
+                blocks=$((blocks+1+48)) # /archiveqa directory + reserve
             fi
             set -- "$@" $extras
             blocks=$((blocks+5))
@@ -391,6 +394,16 @@ PROTO
     for name in $services; do marker_inode=$((marker_inode+1)); done
     grep -Eq "Inode[[:space:]]+$marker_inode: marker$" layout.txt
     "$work/check-mfs" "$@"
+    if [ -n "$archive_tools" ]; then
+        # Same exact input tree with the former 16-block runtime reserve
+        # must fail the independent archive-specific geometry check.
+        awk 'NR==2 {$1-=48} {print}' proto > undersized.proto
+        "$work/mkfs.mfs" -T 1700000000 -B 4096 undersized.mfs undersized.proto
+        if (shift; "$work/check-mfs" undersized.mfs "$@") >/dev/null 2>mismatch; then exit 1; fi
+        grep -Fq 'qualification MFS: userland reserve' mismatch
+        rm undersized.mfs undersized.proto
+        echo 'PASS: archive MFS rejects old 16-block runtime reserve'
+    fi
     if [ -n "$userland" ]; then
         mv sh.elf saved-sh
         cp init.elf sh.elf

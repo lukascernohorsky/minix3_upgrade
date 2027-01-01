@@ -287,7 +287,10 @@ int main(int argc,char **argv)
         if (bit(3,n-(first_zone-1))!=used[n]) fail("zone map");
         if (!used[n]) freeblocks++;
     }
-    if (argc!=4 && freeblocks!=16) fail("userland reserve");
+    /* argc==74 is the already validated archive-only input shape. */
+    const unsigned runtime_reserve = argc==74 ? 64 : 16;
+    if (argc!=4 && freeblocks!=runtime_reserve) fail("userland reserve");
+    if (argc!=4) printf("PASS: exact qualification MFS runtime reserve %u free blocks\n", freeblocks);
     puts("PASS: actual MFS directory, direct and indirect file data match fixture inputs");
     puts("PASS: actual qualification /dev/console character device");
     return 0;

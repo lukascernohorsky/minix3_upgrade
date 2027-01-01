@@ -1236,3 +1236,15 @@ The same VFS checks on ownership, directories and permissions apply.
 No new write-back range is granted. The archive test reports a fixed
 failure category before attempting cleanup and still requires both
 restores, content comparison and successful cleanup.
+
+### Archive fixture RAM capacity after CI #103
+
+Both IPC profiles reported `No space on device 1/6` during the private
+archive test. The opt-in archive root now reserves exactly 64 free 4 KiB
+blocks rather than the ordinary 16; the ordinary and minimal roots, file
+inventory and 5,120-page loader admission limit remain unchanged. The
+independent checker validates the exact reserve and rejects the former
+undersized archive image. CI #103 measured 4,909/5,030 pages (IPC56/120);
+48 extra blocks predict 4,957/5,078 pages, but the actual linker/loader gate
+remains authoritative. This is RAM-root fixture capacity, not SATA/release
+qualification; secure random readiness remains independent.
