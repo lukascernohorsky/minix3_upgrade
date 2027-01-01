@@ -33,10 +33,10 @@ typedef union {
 } message __attribute__((aligned(16)));
 _Static_assert(sizeof(message)==IPC_BYTES, "fixture IPC envelope");
 struct vmproc { endpoint_t vm_endpoint; int vm_flags; };
-static struct vmproc vmproc[2]={{0,0},{9,0}};
+static struct vmproc vmproc[2]={{10,0},{9,0}};
 typedef void (*vfs_callback_t)(struct vmproc *,message *,void *,void *);
 enum { OK=0, SUSPEND=-1, VFS_VMCALL=1, VFS_PROC_NR=2, AMF_NOREPLY=4,
-    VMF_EXITING=2, VMVFSREQ_FDLOOKUP=11, VMVFSREQ_FDCLOSE=12 };
+    VMF_EXITING=2, VMVFSREQ_FDLOOKUP=11, VMVFSREQ_FDCLOSE=12, VMVFSREQ_FDIO=13 };
 static int allocs, fail_after=-1, sends, endpoint_live=1;
 static message sent;
 static void *slaballoc(size_t n)
@@ -65,6 +65,7 @@ static int asynsend3(endpoint_t ep, message *m, int flags)
 }
 static int vm_isokendpt(endpoint_t ep,int *p)
 {
+    if(ep==10) { *p=0; return OK; }
     if(ep!=9 || !endpoint_live) return EINVAL;
     *p=1;
     return OK;
@@ -113,12 +114,24 @@ static void reply_with(int result,int fd)
 {
     message m={0};
     m.VMV_REQID=sent.VFS_VMCALL_REQID;
-    m.VMV_ENDPOINT=9;
+    m.VMV_ENDPOINT=sent.VFS_VMCALL_ENDPOINT;
     m.VMV_RESULT=result;
     m.VMV_FD=fd;
     assert(do_vfs_reply(&m)==SUSPEND);
 }
 static void reply(void) { reply_with(OK,0); }
+static unsigned cancelled;
+static int retired;
+static void cancelled_read(struct vmproc *p,message *reply,void *arg,void *state)
+{
+    assert(p==(retired?NULL:&vmproc[1]));
+    assert(reply->VMV_RESULT==EFAULT && reply->VMV_ENDPOINT==9);
+    assert(arg==&want && state && !memcmp(state,&want,sizeof(want)));
+    ++cancelled;
+    /* A callback may enqueue ordinary work for another live process. */
+    assert(vfs_request(VMVFSREQ_FDIO,50,&vmproc[0],0,1,
+        NULL,NULL,NULL,0)==OK);
+}
 int main(void)
 {
     message source={0};
@@ -212,7 +225,37 @@ int main(void)
     assert(sent.VFS_VMCALL_REQ==VMVFSREQ_FDCLOSE && sent.VFS_VMCALL_FD==30);
     reply();
     assert(!allocs && !active && !first_queued && !last_queued);
-    puts("PASS: real VM VFS FIFO, full callback state, descriptor adoption and reserved final close under allocation failure");
+    /* Do not dispatch queued reads/lookups for a process that has exited.
+     * Preserve an unrelated live request and the descriptor close, and
+     * place any callback-enqueued work after existing queued requests. */
+    for (retired=0; retired<=1; ++retired) {
+        fail_after=-1;
+        int before=sends;
+        unsigned prior_lookup=lookup_called, prior_cancelled=cancelled;
+        assert(vfs_request(VMVFSREQ_FDIO,40,&vmproc[0],0,1,NULL,NULL,NULL,0)==OK);
+        assert(vfs_request(VMVFSREQ_FDLOOKUP,3,&vmproc[1],0,0,
+            lookup_done,NULL,&want,sizeof(want))==OK);
+        assert(vfs_request(VMVFSREQ_FDIO,41,&vmproc[1],0,1,
+            cancelled_read,&want,&want,sizeof(want))==OK);
+        struct vfs_request_node *close=vfs_close_reserve();
+        assert(close);
+        vfs_close_reserved(close,41,9);
+        assert(vfs_request(VMVFSREQ_FDIO,42,&vmproc[0],0,1,NULL,NULL,NULL,0)==OK);
+        if (retired) endpoint_live=0;
+        else vmproc[1].vm_flags=VMF_EXITING;
+        assert(sends==before+1 && sent.VFS_VMCALL_FD==40);
+        reply();
+        assert(lookup_called==prior_lookup && cancelled==prior_cancelled+1);
+        assert(sends==before+2 && sent.VFS_VMCALL_REQ==VMVFSREQ_FDCLOSE && sent.VFS_VMCALL_FD==41);
+        reply();
+        assert(sends==before+3 && sent.VFS_VMCALL_FD==42 && sent.VFS_VMCALL_ENDPOINT==10);
+        reply();
+        assert(sends==before+4 && sent.VFS_VMCALL_FD==50 && sent.VFS_VMCALL_ENDPOINT==10);
+        reply();
+        assert(!allocs && !active && !first_queued && !last_queued);
+        endpoint_live=1; vmproc[1].vm_flags=0;
+    }
+    puts("PASS: real VM VFS FIFO, full callback state, descriptor adoption, reserved final close and cancellation of unsent I/O");
     return 0;
 }
 C

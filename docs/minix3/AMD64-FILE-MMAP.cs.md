@@ -94,3 +94,16 @@ regrese fronty VM/VFS a cache/COW prošly. Nativní trap zatím neumí
 obnovit skutečný file page fault, kontrola uzavřeného kořene zůstává.
 Zrušení požadavků před prvním předáním kernel→VM a vyřazení nativního
 kořene potřebují vlastní ověření životního cyklu před aktivací mapování.
+
+Fronta VM/VFS nově ruší dosud neodeslané vyhledání deskriptoru či čtení,
+pokud původní endpoint již skončil nebo se ukončuje. Neodeslané vyhledání
+nemá duplicitní deskriptor k uzavření; zrušené čtení dokončí existující
+callback s EFAULT pro živého žadatele. Rezervovaná uzavření zůstávají
+ve FIFO pořadí i po zániku vlastníka; odeslaný požadavek dokončí běžná
+odpověď. Nová práce z callbacku se připojí bez rekurzivního dispatch a
+zrušení nepotřebuje novou alokaci. Host regrese pokrývá obě situace
+ukončení, živé požadavky dalšího procesu, pořadí uzavření, práci přidanou
+callbackem a prázdnou frontu v obou IPC profilech s UBSan i bez něj.
+Původní fronta tento nový test nesplní. Skutečné vfs.c se přeložilo do
+ELF32 IPC56 a ELF64 IPC56/120. Nativní page fault, uvolnění sdílených listů
+ani souborové mmap uzavřeného kořene tím ještě nejsou aktivovány.

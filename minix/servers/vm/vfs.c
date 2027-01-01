@@ -57,17 +57,54 @@ _Static_assert(sizeof(union vfs_request_state) <= 200, "VFS callback slab size")
 _Static_assert(sizeof(((union vfs_request_state *)0)->bytes) >= sizeof(message),
     "complete IPC callback state must fit");
 
+/* Dispatch only work whose original process still exists. Reserved
+ * descriptor closes are independent of that process, and must always
+ * reach VFS in FIFO order. Cancellation never touches an active request:
+ * its eventual reply owns the descriptor and callback completion. */
+static int dispatching;
 static void activate(void)
 {
 	assert(!active);
-	assert(first_queued);
+	/* A local cancellation callback may enqueue additional work. Keep
+	 * it behind the existing FIFO rather than nesting dispatch. */
+	if (dispatching) return;
+	dispatching = 1;
+	while (!active && first_queued) {
+		struct vfs_request_node *node = first_queued;
+		int req = node->reqmsg.VFS_VMCALL_REQ;
+		first_queued = node->next;
+		if (!first_queued) last_queued = NULL;
+		node->next = NULL;
 
-	active = first_queued;
-	first_queued = first_queued->next;
-	if (!first_queued) last_queued = NULL;
+		if (req == VMVFSREQ_FDLOOKUP || req == VMVFSREQ_FDIO) {
+			int slot;
+			struct vmproc *vmp = NULL;
+			if (vm_isokendpt(node->who, &slot) == OK)
+				vmp = &vmproc[slot];
+			if (!vmp || (vmp->vm_flags & VMF_EXITING)) {
+				/* Unsent lookups have no duplicate to close. An
+				 * unsent read may still have a live requestor
+				 * waiting for an ordinary error completion. */
+				if (req == VMVFSREQ_FDIO && node->callback) {
+					message reply;
+					memset(&reply, 0, sizeof(reply));
+					reply.VMV_REQID = node->req_id;
+					reply.VMV_ENDPOINT = node->who;
+					reply.VMV_RESULT = EFAULT;
+					node->callback(vmp, &reply, node->opaque,
+					    node->reqstate ? node->reqstate->bytes : NULL);
+				}
+				if (node->reqstate) SLABFREE(node->reqstate);
+				SLABFREE(node);
+				continue;
+			}
+		}
 
-	if(asynsend3(VFS_PROC_NR, &active->reqmsg, AMF_NOREPLY) != OK)
-		panic("VM: asynsend to VFS failed");
+		active = node;
+		if (asynsend3(VFS_PROC_NR, &active->reqmsg, AMF_NOREPLY) != OK)
+			panic("VM: asynsend to VFS failed");
+	}
+	dispatching = 0;
 }
 
 /* VM/VFS has one active request. A follow-up close receives its own

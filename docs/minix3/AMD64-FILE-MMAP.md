@@ -103,3 +103,17 @@ entry still cannot deliver resumable file page faults, and the sealed-root
 mapping restriction is not removed. Queue cancellation before initial
 kernel-to-VM dispatch and native root retirement require their own
 lifecycle verification before enabling file-backed native mappings.
+
+The VM/VFS FIFO now cancels an unsent lookup or file read if its original
+endpoint has retired or is exiting. A never-issued lookup has no duplicate
+to close. A cancelled read completes its existing callback with EFAULT so a
+still-live requester can finish normally. Reserved descriptor closes remain
+in FIFO order even after the owning endpoint exits; in-flight requests keep
+their normal reply and ownership path. Callback-enqueued work is appended
+without recursive dispatch. There is no new allocation for cancellation.
+The host queue regression covers both exit states, unrelated live reads,
+reserved close order, callback-enqueued work and empty final allocations
+in both message widths with normal and UBSan builds; the old queue fails
+the new ordinary lifecycle check. The actual vfs.c compiles into ELF32
+IPC56 and ELF64 IPC56/120 objects. This does not yet deliver native faults,
+retire native shared leaves or activate sealed-root file mappings.
