@@ -1252,3 +1252,27 @@ this fix on ordinary eight-byte LED completion and passes after it, including
 three successive LED updates in each convention, ordinary key events,
 invalid lengths/cookies, clean stop and restart. Real guest key capture
 remains a separate acceptance gate.
+
+### Independent modern relative mouse guest qualification
+
+CI #149 verified two private modern keyboard press/release captures and a
+clean service restart in its actual UEFI HDD guest. The next qualification
+reuses that exact freshly built CI fixture only after the source run's
+successful conclusion (all ten selected jobs, including packaging, passed)
+and exact SHA have been verified. The optional
+`[minix-virtio-mouse]` marker on develop (or `profile=mouse` in the input
+workflow) avoids another full build; the packaged source artifact must
+still exist, and gzip integrity and the exact raw SHA-256 are required.
+
+Use `--virtio --virtio-modern --virtio-mouse` on a standalone disposable
+HDD snapshot. A single modern VirtIO relative mouse is attached, without
+additional network or host exports. Two independent starts must identify
+exactly one newly available individual `/dev/mouseN`, complete the fixed
+private QEMU movement/left-button vector and capture exactly four 20-byte
+ABI records (signed X/Y, press/release, matching device ID and flags) on
+each start. Both instances must close, stop and return to the original
+node inventory. The source boot image is verified unchanged afterwards.
+The host receipt tests reject incomplete, wrong-device or reordered
+records, invalid nodes and failed monitor replies. This is a new pending
+actual guest acceptance gate, not tablet, wheel or physical hardware
+qualification. No production authorization or driver behavior changes.

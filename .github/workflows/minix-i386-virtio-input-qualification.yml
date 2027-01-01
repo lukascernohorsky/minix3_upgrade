@@ -1,4 +1,4 @@
-name: MINIX i386 VirtIO keyboard guest qualification
+name: MINIX i386 VirtIO input guest qualification
 # Opt-in test using the exact previously qualified raw i386 guest image.
 on:
   push:
@@ -7,14 +7,22 @@ on:
       - '.github/workflows/minix-i386-virtio-input-qualification.yml'
       - 'releasetools/qa_virtio_input.py'
       - 'releasetools/test_qa_virtio_input.py'
+      - 'releasetools/qa_virtio_mouse.py'
+      - 'releasetools/test_qa_virtio_mouse.py'
       - 'releasetools/test_minix_uefi.py'
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Private input device qualification
+        type: choice
+        options: [keyboard, mouse]
+        default: keyboard
 permissions:
   contents: read
   actions: read
 jobs:
   keyboard:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[minix-virtio-input]')
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'keyboard') || contains(github.event.head_commit.message, '[minix-virtio-input]')
     name: VirtIO keyboard (modern-only)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -84,4 +92,78 @@ jobs:
         with:
           name: minix-virtio-keyboard-diagnostics
           path: ${{ runner.temp }}/minix-keyboard-results
+          if-no-files-found: warn
+  mouse:
+    if: (github.event_name == 'workflow_dispatch' && inputs.profile == 'mouse') || contains(github.event.head_commit.message, '[minix-virtio-mouse]')
+    name: VirtIO relative mouse (modern-only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      BASE_RUN: '53087546324'
+      BASE_SHA: 91c434bbdfe27dba73a585a11ddb821b58a861a6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Confirm exact qualified source image and mouse plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN" --jq .head_sha)" = "$BASE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN" --jq .conclusion)" = success
+          python3 -B releasetools/test_qa_virtio_input.py
+          python3 -B releasetools/test_qa_virtio_mouse.py
+      - uses: actions/download-artifact@v4
+        with:
+          name: minix-images
+          run-id: 53087546324
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/minix-mouse-image
+      - name: Restore and verify unchanged raw boot fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/minix-mouse-image"
+          cd "$fixture"
+          gzip -t minix_x86_uefi.img.gz
+          grep -Ex '[0-9a-f]{64}  minix_x86_uefi\.img' SHA256SUMS.raw > mouse-sha256
+          test "$(wc -l < mouse-sha256)" -eq 1
+          gzip -dc minix_x86_uefi.img.gz | dd of=minix_x86_uefi.img bs=1M conv=sparse status=none
+          sha256sum --strict -c mouse-sha256
+      - name: Install ordinary QEMU prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf
+      - name: Verify the guest mouse and private input events twice
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/minix-mouse-image"
+          out="$RUNNER_TEMP/minix-mouse-results"
+          mkdir -p "$out"
+          vars=$(mktemp "$RUNNER_TEMP/virtio-mouse-vars.XXXXXX")
+          trap 'rm -f "$vars"' EXIT
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
+          python3 -B releasetools/test_minix_uefi.py --virtio --virtio-modern --virtio-mouse "$fixture/minix_x86_uefi.img" \
+            /usr/share/OVMF/OVMF_CODE_4M.fd "$vars" "$out"
+          python3 - "$out/uefi-boot-status.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              result = json.load(f)
+          nodes = result.get("virtio_mouse_nodes", {})
+          if (result.get("login") is not True or
+              result.get("virtio_mouse_captures") != [1, 2] or
+              set(nodes) != {"1", "2"} or
+              not all(type(v) is int and v in range(4) for v in nodes.values()) or
+              result.get("virtio_mouse") != "two private VirtIO mouse movement/button captures and clean restart"):
+              raise SystemExit("Missing completed guest mouse qualification")
+          PY
+          (cd "$fixture" && sha256sum --strict -c mouse-sha256)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: minix-virtio-mouse-diagnostics
+          path: ${{ runner.temp }}/minix-mouse-results
           if-no-files-found: warn

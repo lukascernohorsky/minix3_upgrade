@@ -65,10 +65,8 @@ def verify_events(lines, node, hid):
         raise RuntimeError(f"unexpected private keyboard events: {actual!r}")
 
 
-def qmp_key(path, key, timeout=5):
-    """Send only the fixture's known key through its private QEMU socket."""
-    if key not in ("a", "b"):
-        raise ValueError("unexpected fixture key")
+def _qmp_fixture(path, name, request_id, arguments, timeout):
+    """Bounded internal transport for the fixed, private guest fixtures."""
     deadline = time.monotonic() + timeout
     pending = b""
     received = 0
@@ -118,4 +116,11 @@ def qmp_key(path, key, timeout=5):
         if "QMP" not in receive():
             raise RuntimeError("missing keyboard QMP greeting")
         command("qmp_capabilities", "fixture-capabilities")
-        command("send-key", "fixture-key", {"keys": [{"type": "qcode", "data": key}], "hold-time": 50})
+        command(name, request_id, arguments)
+
+
+def qmp_key(path, key, timeout=5):
+    """Send only the fixture's known key through its private QEMU socket."""
+    if key not in ("a", "b"):
+        raise ValueError("unexpected fixture key")
+    _qmp_fixture(path, "send-key", "fixture-key", {"keys": [{"type": "qcode", "data": key}], "hold-time": 50}, timeout)

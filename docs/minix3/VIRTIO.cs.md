@@ -1007,3 +1007,26 @@ služby před opravou na běžném osmibajtovém potvrzení selže a po opravě
 prochází včetně tří LED aktualizací obou konvencí, běžných stisků kláves,
 odmítnutých délek/identit a čistého restartu. Skutečné zachycení klávesy
 v hostu zůstává samostatnou kontrolou.
+
+### Samostatná kvalifikace moderní relativní myši
+
+CI #149 úspěšně ověřila dvě soukromá zachycení stisku/uvolnění kláves a
+čistý restart služby ve skutečném UEFI HDD hostu. Následující test používá
+přesný nový obraz tohoto CI pouze po ověření úspěšného výsledku celého
+výchozího běhu (všech deset vybraných jobů včetně balení prošlo) a jeho SHA.
+Volitelný marker `[minix-virtio-mouse]` ve
+větvi develop (nebo `profile=mouse` ve workflow) nepotřebuje další plný
+build. Zabalený obraz musí stále existovat; ověřuje se integrita gzip i
+přesný SHA-256 rozbaleného obrazu.
+
+`--virtio --virtio-modern --virtio-mouse` připojí jedinou moderní
+relativní VirtIO myš k jednorázovému HDD snapshotu bez další sítě či
+exportu hostitele. Oba starty musí najít právě jeden nový samostatný
+`/dev/mouseN`, zachytit pevnou soukromou QEMU sekvenci pohybu X/Y a
+stisku/uvolnění levého tlačítka jako čtyři přesné 20bajtové záznamy
+včetně identity a příznaků. Po obou cyklech musí služba skončit a obnovit
+původní inventář uzlů; kontrolní součet obrazu zůstane nezměněn.
+Hostitelské regrese odmítají neúplná, nesprávná nebo přeuspořádaná data,
+chybné uzly a chybové odpovědi monitoru. Skutečná kvalifikace myši v
+hostu dosud čeká; tablet, kolečko a fyzický hardware nejsou součástí.
+Oprávnění a produkční chování ovladače se nemění.
