@@ -1243,14 +1243,23 @@ značek, lokálně testováno, dočasné soubory se uklidí. Ani čtyři
 úspěšné alternativy nepromění neúspěšnou původní operaci na úspěch.
 Nejde o kvalifikaci instalovaného SATA systému.
 
-### Kapacita archivního RAM testu po CI #103
+### Kapacita archivního RAM testu po CI #103 a #104
 
 CI #103 v obou IPC profilech prokázalo vyčerpání kvalifikačního MFS RAM
-zařízení (`No space on device 1/6`). Volitelný archivní kořen nyní vyhrazuje
-přesně 64 volných bloků po 4 KiB místo běžných 16; běžný a minimální kořen,
-seznam souborů i limit loaderu 5 120 stránek zůstávají nedotčeny. Nezávislá
-kontrola MFS ověřuje přesný počet a odmítá původní příliš malý archivní obraz.
-CI #103 naměřilo 4 909/5 030 stránek (IPC56/120); 48 dodatečných bloků dává
-předpoklad 4 957/5 078, rozhodující však zůstává skutečná kontrola loaderu.
+zařízení (`No space on device 1/6`) během soukromého archivního testu
+s 16 volnými bloky po 4 KiB. CI #104 vytvořilo deterministické archivní
+obrazy se 64 volnými bloky (9 089 024/9 093 120 bajtů, IPC56/120), ale
+služba memory vyžadovala 2 267/2 278 stránek obrazu a zásobníku plus
+64 stránek haldy, což překročilo nezměněný limit 2 304 stránek na službu.
+
+Volitelný archivní kořen nyní vyhrazuje přesně 24 volných bloků (o osm
+více než běžných 16). Test odstraňuje ověřené pracovní soubory ihned, jakmile
+přestanou být potřebné, a zachovává oba rozbalené soubory pro závěrečné
+přesné porovnání. Nezávislá kontrola MFS ověřuje přesnou archivní rezervu
+a odmítá původní archivní obraz se 16 volnými bloky. Předpokládané velikosti
+obrazu jsou 8 925 184/8 929 280 bajtů, služba memory 2 227/2 238 stránek
+obrazu a zásobníku plus 64 stránek haldy (rezerva 13/2 stránky) a souhrn
+4 917/5 038 proti nezměněnému limitu 5 120 stránek. Rozhodující jsou
+skutečné kontroly loaderu; běžný a minimální kořen zůstávají beze změny.
 Jde pouze o kapacitu RAM-root testu, nikoli kvalifikaci SATA/release;
 bezpečný zdroj entropie zůstává samostatnou podmínkou.

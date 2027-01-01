@@ -187,6 +187,16 @@ IFS= read -r member < members
 [ "$member" = payload ]
 [ "$(wc -l < members)" -eq 1 ]
 echo ARCHIVEQA_LIST_OK
+# Keep only files still needed by later checks. Every deletion is from
+# this private fixture and a failure remains fatal.
+archive_discard() {
+    reason=CLEANUP
+    test "$#" -gt 0 || return 1
+    for file in "$@"; do test -f "$file" && test ! -L "$file" || return 1; done
+    /bin/rm "$@" || return 1
+    for file in "$@"; do test ! -e "$file" && test ! -L "$file" || return 1; done
+}
+archive_discard fixture.tar members pax.log gzip.log pax-list.log || exit 1
 # Retain fixed failure categories, never raw archive diagnostics. Entropy
 # absence on signal exit is a separate observation, not an RNG substitute.
 pax_restore() {
@@ -351,12 +361,20 @@ reason=RESTORE_PROBE_CLEANUP
 /bin/rm meta-renamed
 test ! -e meta-renamed
 pax_restore PLAIN -Or -f ../decoded.tar || exit 1
+reason=COMPARE
+restore_diag_exact payload
+archive_discard pax-restore.log || exit 1
 cd ..
+archive_discard decoded.tar || exit 1
 echo ARCHIVEQA_PLAIN_OK
 reason=PAX_Z_CWD
 cd out
 pax_restore PAX_Z -Orz -f ../fixture.tgz || exit 1
+reason=COMPARE
+restore_diag_exact payload
+archive_discard pax-restore.log || exit 1
 cd ..
+archive_discard fixture.tgz || exit 1
 echo ARCHIVEQA_PAX_Z_OK
 reason=COMPARE
 for file in plain/payload out/payload; do
@@ -369,9 +387,12 @@ echo ARCHIVEQA_COMPARE_OK
 reason=PRINTF_RESET
 if printf '%d' ordinary > bad-number 2> printf.log; then exit 1
 else test "$?" -eq 1; fi
+archive_discard bad-number printf.log || exit 1
+reason=PRINTF_RESET
 printf '%b' 'left\cignored' > escaped
 [ "$(wc -c < escaped)" -eq 4 ]
 [ "$(cat escaped)" = left ]
+archive_discard escaped || exit 1
 reason=PRINTF_WRITE
 printf '%s\n' 'MINIX native archive fixture' > formatted
 reason=PRINTF_SIZE

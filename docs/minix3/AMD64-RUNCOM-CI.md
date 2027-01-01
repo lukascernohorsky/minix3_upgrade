@@ -1237,14 +1237,22 @@ No new write-back range is granted. The archive test reports a fixed
 failure category before attempting cleanup and still requires both
 restores, content comparison and successful cleanup.
 
-### Archive fixture RAM capacity after CI #103
+### Archive fixture RAM capacity after CI #103 and #104
 
-Both IPC profiles reported `No space on device 1/6` during the private
-archive test. The opt-in archive root now reserves exactly 64 free 4 KiB
-blocks rather than the ordinary 16; the ordinary and minimal roots, file
-inventory and 5,120-page loader admission limit remain unchanged. The
-independent checker validates the exact reserve and rejects the former
-undersized archive image. CI #103 measured 4,909/5,030 pages (IPC56/120);
-48 extra blocks predict 4,957/5,078 pages, but the actual linker/loader gate
-remains authoritative. This is RAM-root fixture capacity, not SATA/release
+CI #103 confirmed `No space on device 1/6` in both IPC profiles during the
+private archive fixture with 16 free 4 KiB MFS blocks. CI #104 built the
+deterministic 64-free-block archive images (9,089,024/9,093,120 bytes,
+IPC56/120), but the memory service required 2,267/2,278 image/stack pages
+plus 64 heap pages, exceeding the unchanged 2,304-page per-service limit.
+
+The opt-in archive root now reserves exactly 24 free blocks (eight extra
+over the ordinary 16). The fixture removes verified scratch files as
+soon as they are no longer needed, retaining both restored payloads for
+the final exact comparison. The independent MFS checker validates the
+archive-specific reserve and rejects the former 16-block archive image.
+Predicted image sizes are 8,925,184/8,929,280 bytes, memory service
+2,227/2,238 image/stack pages plus 64 heap (13/2 pages of margin), and
+aggregate 4,917/5,038 pages against the unchanged 5,120-page limit. Actual
+loader checks remain authoritative; ordinary and minimal roots are
+unchanged. This is RAM-root fixture capacity, not SATA/release
 qualification; secure random readiness remains independent.
