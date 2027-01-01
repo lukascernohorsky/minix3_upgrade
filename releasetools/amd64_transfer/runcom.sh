@@ -55,6 +55,9 @@ sh releasetools/test_x86_native_ahci_driver.sh "$nb" "$sdk"
 sh releasetools/test_x86_native_random_driver.sh "$nb" "$sdk"
 sh releasetools/test_x86_native_install_utils.sh "$nb" "$sdk"
 sh releasetools/test_install_utility_bytes.sh
+sh releasetools/test_install_durable_metadata.sh
+sh releasetools/test_minix_install_sizeup.sh "$sdk"
+sh releasetools/test_minix_partition_geometry.sh "$sdk"
 sh releasetools/test_ahci_bounds.sh
 sh releasetools/test_ahci_open_close.sh
 sh releasetools/test_ahci_startup.sh

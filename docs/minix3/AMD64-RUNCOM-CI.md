@@ -1569,3 +1569,35 @@ shared/distinct references, exact counts, and that the child slot is
 unchanged until directory acquisition completes. The i386 path and
 PM-only fork authorization remain unchanged. This is ordinary VFS
 resource ownership, not privileged service admission or SATA readiness.
+
+### Installer metadata: exact transfer and durable completion
+
+A clean installation must not advance after an incomplete partition
+table or filesystem write. The production MBR partition utility now
+rejects short metadata reads/writes, propagates its first I/O error
+through close, and requires successful `fsync` before reporting success.
+Only regular image files may use synthetic geometry; a device must
+return actual geometry and the resulting MBR sector range must fit its
+32-bit fields. GPT remains the path for larger layouts.
+
+The production MFS formatter now requires a successful descriptor-scoped
+flush after its last-block media check and once more after creating all
+metadata and payload, followed by checked close. A failed geometry query
+must not be treated as an empty image: native libc size discovery returns
+regular-file length or real device geometry, preserves the first error,
+and closes its descriptor on each path. The formatter no longer opens
+a redundant descriptor while obtaining the native device size. Insertion
+prints its byte count only after successful final flush and close.
+
+The ordinary host fixture uses the actual partition and mkfs sources to
+create an MBR in a private 128 KiB regular image, then insert a 64 KiB
+MFS with a file. The result is byte-identical to the independently
+formatted image; independent inode/directory and payload readback
+checks the file. The MBR/boot prefix and disk tail are preserved, and
+the host test checks failures from short transfers, flush and close.
+Both ordinary and UBSan runs passed, together with actual MINIX
+ELF32 IPC56 and ELF64 IPC56/120 compilation and native-header size
+helper and partition geometry executions (ordinary/UBSan) at both IPC widths. The runcom gate repeats these
+qualification tests without touching a physical disk. This does not
+claim power-loss atomicity, guest AHCI runtime, native installation,
+SATA persistence or removal of the release readiness gate.

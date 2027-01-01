@@ -64,6 +64,27 @@ int npart;
 #define EXPAND_FLAG	0x01	/* Add the remaining sectors to this one */
 #define EXIST_FLAG	0x02	/* Use existing partition */
 
+/* Short metadata transfers are failures even when the syscall returns
+ * a nonnegative byte count. Preserve the first error across close. */
+static int metadata_transfer(ssize_t actual, size_t expected)
+{
+	if (actual == (ssize_t) expected) return 0;
+	if (actual >= 0) errno = EIO;
+	return -1;
+}
+
+static void metadata_close(int f, int failed)
+{
+	int saved = errno;
+	int r = close(f);
+
+	if (failed) {
+		errno = saved;
+		fatal(device);
+	}
+	if (r < 0) fatal(device);
+}
+
 void find_exist(struct part_entry *exist, int sysind, int nr)
 {
 	int f;
@@ -74,16 +95,11 @@ void find_exist(struct part_entry *exist, int sysind, int nr)
 	struct part_entry *cur;
 	char *nr_s[] = { "", "second ", "third ", "fourth" };
 
-	if ((f= open(device, O_RDONLY)) < 0
-
-		|| lseek(f, (off_t) PART_TABLE_OFF, SEEK_SET) == -1
-
-		|| read(f, oldtable, sizeof(oldtable)) < 0
-
-		|| read(f, &signature, sizeof(signature)) < 0
-
-		|| close(f) < 0
-	) fatal(device);
+	if ((f= open(device, O_RDONLY)) < 0) fatal(device);
+	metadata_close(f,
+	    lseek(f, (off_t) PART_TABLE_OFF, SEEK_SET) == -1 ||
+	    metadata_transfer(read(f, oldtable, sizeof(oldtable)), sizeof(oldtable)) < 0 ||
+	    metadata_transfer(read(f, &signature, sizeof(signature)), sizeof(signature)) < 0);
 
 	minlow= 0;
 	n= 0;
@@ -136,16 +152,15 @@ void write_table(void)
 	assert(sizeof(struct part_entry) == 16);
 	assert(sizeof(newtable) == 64);
 
-	if ((f= open(device, O_WRONLY)) < 0
-
-		|| lseek(f, (off_t) PART_TABLE_OFF, SEEK_SET) == -1
-
-		|| write(f, newtable, sizeof(newtable)) < 0
-
-		|| write(f, &signature, sizeof(signature)) < 0
-
-		|| close(f) < 0
-	) fatal(device);
+	if ((f= open(device, O_WRONLY)) < 0) fatal(device);
+	/* Keep the existing boot area and on-disk table layout. A successful
+	 * return means both exact writes, the device flush, and close passed.
+	 * An I/O error can leave incomplete metadata; do not claim rollback. */
+	metadata_close(f,
+	    lseek(f, (off_t) PART_TABLE_OFF, SEEK_SET) == -1 ||
+	    metadata_transfer(write(f, newtable, sizeof(newtable)), sizeof(newtable)) < 0 ||
+	    metadata_transfer(write(f, &signature, sizeof(signature)), sizeof(signature)) < 0 ||
+	    fsync(f) < 0);
 }
 
 void sec2dos(unsigned long sec, unsigned char *dos)
@@ -303,41 +318,55 @@ void geometry(void)
 {
 	int fd;
 	struct stat sb;
+	uint64_t base = 0, bytes = 0;
 
 	if ((fd= open(device, O_RDONLY)) < 0) fatal(device);
+	if (fstat(fd, &sb) < 0) metadata_close(fd, 1);
 
+	if (S_ISREG(sb.st_mode)) {
+		/* Regular files are the only synthetic geometry source. */
+		if (sb.st_size < SECTOR_SIZE) {
+			errno = EINVAL;
+			metadata_close(fd, 1);
+		}
+		bytes = (uint64_t)sb.st_size;
+		heads = 64;
+		sectors = 32;
+		if (bytes / SECTOR_SIZE > UINT32_MAX) {
+			errno = EINVAL;
+			metadata_close(fd, 1);
+		}
+		cylinders = (int)((bytes-1) / SECTOR_SIZE / (sectors*heads) + 1);
+	} else {
 #ifdef __minix
-	struct part_geom geometry;
+		struct part_geom geometry;
 
-
-	/* Get the geometry of the drive, and the device's base and size. */
-	if (ioctl(fd, DIOCGETP, &geometry) < 0)
-	{
-		/* Use the same fake geometry as part. */
-		if (fstat(fd, &sb) < 0)
-			fatal(device);
-		geometry.base= ((u64_t)(0));
-		geometry.size= ((u64_t)(sb.st_size));
-		geometry.sectors= 32;
-		geometry.heads= 64;
-		geometry.cylinders= (sb.st_size-1)/SECTOR_SIZE/
-			(geometry.sectors*geometry.heads) + 1;
-	}
-	primary.lowsec= (unsigned long)(geometry.base / SECTOR_SIZE);
-	primary.size  = (unsigned long)(geometry.size / SECTOR_SIZE);
-	cylinders= geometry.cylinders;
-	heads= geometry.heads;
-	sectors= geometry.sectors;
+		if (ioctl(fd, DIOCGETP, &geometry) < 0)
+			metadata_close(fd, 1);
+		base = geometry.base;
+		bytes = geometry.size;
+		cylinders = geometry.cylinders;
+		heads = geometry.heads;
+		sectors = geometry.sectors;
 #else
-	if (fstat(fd, &sb) < 0) fatal(device);
-	primary.lowsec= 0;
-	primary.size= sb.st_size / SECTOR_SIZE;
-	heads= 64;
-	sectors= 32;
-	cylinders= (sb.st_size-1) / SECTOR_SIZE / (sectors*heads) + 1;
+		errno = EINVAL;
+		metadata_close(fd, 1);
+		/* metadata_close does not return on error. */
+		return;
 #endif
-
-	close(fd);
+	}
+	/* The MBR fields and the distributor's end-sector arithmetic must
+	 * fit the existing 32-bit on-disk format. Use GPT for larger disks. */
+	if (base % SECTOR_SIZE || bytes % SECTOR_SIZE ||
+	    bytes < SECTOR_SIZE || base / SECTOR_SIZE > UINT32_MAX ||
+	    bytes / SECTOR_SIZE > UINT32_MAX - base / SECTOR_SIZE ||
+	    heads <= 0 || sectors <= 0) {
+		errno = EINVAL;
+		metadata_close(fd, 1);
+	}
+	primary.lowsec = (uint32_t)(base / SECTOR_SIZE);
+	primary.size = (uint32_t)(bytes / SECTOR_SIZE);
+	metadata_close(fd, 0);
 
 	/* Is this a primary partition table?  If so then pad partitions. */
 	pad= (!mflag && primary.lowsec == 0);

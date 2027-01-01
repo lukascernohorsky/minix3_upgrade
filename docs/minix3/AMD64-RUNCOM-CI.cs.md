@@ -1571,3 +1571,32 @@ platné sdílené i různé reference, přesné čítače a nezměněný slot
 až do převzetí adresářů. Cesta i386 a autorizace fork pouze z PM
 zůstávají beze změny. Jde o běžné vlastnictví zdrojů VFS, nikoli
 přijetí privilegované služby nebo kvalifikaci SATA.
+
+### Metadata instalátoru: přesný přenos a potvrzený zápis
+
+Čistá instalace nesmí pokračovat po neúplném zápisu tabulky oddílů nebo
+souborového systému. Produkční nástroj MBR `partition` nově odmítá krátké
+čtení a zápis metadat, zachovává první chybu při uzavření a vyžaduje
+úspěšné `fsync` před návratem úspěchu. Náhradní geometrie je možná pouze
+u běžného souboru obrazu. Zařízení musí vrátit skutečnou geometrii a
+rozsah sektorů musí odpovídat 32bitovým polím MBR; větší disky vyžadují GPT.
+
+Produkční `mkfs.mfs` vyžaduje potvrzený zápis posledního zkušebního bloku
+a druhý potvrzený zápis po vytvoření všech metadat a obsahu, včetně
+kontroly uzavření. Selhání dotazu na geometrii nelze zaměnit za prázdný
+obraz. Nativní libc vrací délku běžného souboru nebo skutečnou geometrii
+zařízení, zachovává první chybu a uzavírá deskriptor. Formátovač již
+neotevírá druhý zbytečný deskriptor. Při vkládání MFS vypíše počet
+zapsaných bajtů až po úspěšném závěrečném potvrzení zápisu a uzavření.
+
+Hostitelský test používá skutečný produkční kód obou nástrojů na
+soukromém souboru disku 128 KiB. Vytvoří MBR, vloží 64 KiB MFS se
+souborem, porovná jej bajt po bajtu se samostatně vytvořeným obrazem,
+nezávisle načte inode, adresář a obsah souboru,
+ověří zachování zaváděcí oblasti i konce disku a kontroluje běžné
+chyby krátkého přenosu, potvrzení zápisu a uzavření. Běžný i UBSan běh,
+kompilace skutečných objektů ELF32 IPC56 a ELF64 IPC56/120 i kontrola
+nativního zjišťování velikosti a geometrie oddílů v obou IPC profilech prošly. Runcom
+tyto kontroly zopakuje. Nejde o potvrzení atomického zápisu při výpadku,
+provozu AHCI v hostovaném MINIXu, instalace nebo restartu ze SATA.
+Ochrana produkčního vydání zůstává beze změny.
