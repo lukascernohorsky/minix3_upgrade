@@ -1022,3 +1022,18 @@ compiles under all three combinations. Host fixtures test the actual
 callbacks, including a high SELF address and failed shutdown retry,
 without enabling a physical device. These are storage prerequisites,
 not a SATA runtime pass.
+
+### Ordinary shell output completion
+
+CI 87 confirmed the existing empty regular-file truncation in both BIOS
+guests, but the next append and byte-count check failed. The specific
+cause has not yet been established. The fixture now distinguishes append
+open, output, byte count and ordinary read-only descriptor write rejection.
+The imported shell previously marked only negative writes as output
+errors and returned successful builtin status even on buffered write
+failure. The completion path now detects incomplete writes, preserves
+nonzero builtin status and consumes the output error before restoring
+redirections. The host test exercises actual routines with short, failed,
+interrupted and successful writes; the native guest must also reject the
+ordinary write to a read-only descriptor and continue correctly. Existing
+archive, login, memory and SATA qualification gates remain unchanged.

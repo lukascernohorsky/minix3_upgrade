@@ -984,3 +984,18 @@ všech třech kombinacích. Hostitelské regrese kontrolují skutečné
 callbacky včetně vysoké adresy SELF a opakování neúspěšného ukončení
 bez aktivace fyzického zařízení. Jde o předpoklady SATA, nikoli
 úspěšný běh SATA.
+
+### Dokončení běžného výstupu shellu
+
+CI 87 v obou BIOS hostech potvrdilo zkrácení existujícího prázdného
+souboru, selhal však následující append a kontrola počtu bajtů. Přesná
+příčina zatím není určena. Test nově odděluje otevření pro append,
+výstup, počet bajtů a odmítnutí běžného zápisu na deskriptor otevřený
+jen pro čtení. Převzatý shell označoval pouze záporný výsledek zápisu
+za chybu a vracel úspěch builtinu i při selhání bufferovaného výstupu.
+Dokončení nově rozpozná neúplný zápis, zachová nenulový status builtinu
+a zpracuje chybu výstupu před obnovením deskriptorů. Hostitelská regrese
+spouští skutečné rutiny s krátkým, neúspěšným, přerušeným i úspěšným
+zápisem; nativní host musí také odmítnout zápis na deskriptor pro čtení
+a poté správně pokračovat. Brány archivů, přihlášení, paměti a SATA
+zůstávají beze změny.

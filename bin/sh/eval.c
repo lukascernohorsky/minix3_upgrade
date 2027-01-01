@@ -1039,7 +1039,7 @@ normal_fork:
 					e == EXEXEC ? exerrno : 2;
 		}
 		handler = savehandler;
-		flushall();
+		exitstatus = finish_builtin_output(exitstatus);
 		out1 = &output;
 		out2 = &errout;
 		freestdout();

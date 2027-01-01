@@ -30,7 +30,6 @@ echo ARCHIVEQA_HOME_OK
 reason=CWD
 [ "$(pwd -P)" = "$HOME/$work" ]
 TMPDIR=$HOME/$work; export TMPDIR
-# Distinguish access, descriptor save/restore, relative create and write.
 reason=PAYLOAD_DIR
 [ -w . ]
 reason=PAYLOAD_FD
@@ -45,11 +44,13 @@ else
     fi
     exit 1
 fi
-# Separate truncation of an existing empty file from writing to it.
 reason=PAYLOAD_EXIST_TRUNC
 true > payload
+reason=PAYLOAD_APPEND_OPEN
+true >> payload
 reason=PAYLOAD_APPEND
 echo 'MINIX native archive fixture' >> payload
+reason=PAYLOAD_APPEND_SIZE
 [ "$(wc -c < payload)" -eq 29 ]
 reason=PAYLOAD_OVERWRITE
 echo 'MINIX native archive fixture' > payload
@@ -58,6 +59,9 @@ reason=PAYLOAD_SIZE
 reason=PAYLOAD_READ
 IFS= read -r value < payload
 [ "$value" = 'MINIX native archive fixture' ]
+reason=PAYLOAD_WRITE_STATUS
+true 3<payload 1>&3
+if echo should-fail 3<payload 1>&3; then exit 1; fi
 echo ARCHIVEQA_PAYLOAD_OK
 # Retain raw child output privately; emit only fixed categories.
 reason=PAX_OTHER

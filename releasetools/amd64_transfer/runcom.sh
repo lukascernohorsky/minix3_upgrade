@@ -102,6 +102,7 @@ sh releasetools/test_minix_getcwd.sh
 sh releasetools/test_minix_printf_builtin.sh
 sh releasetools/test_vfs_last_dir_path.sh
 sh releasetools/test_vfs_open_truncation.sh
+sh releasetools/test_minix_sh_output.sh
 sh releasetools/test_amd64_login_reexec_probe.sh --pipe
 sh releasetools/test_amd64_getty_gate.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \

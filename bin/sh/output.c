@@ -223,10 +223,26 @@ flushout(struct output *dest)
 
 	if (dest->buf == NULL || dest->nextc == dest->buf || dest->fd < 0)
 		return;
-	if (xwrite(dest->fd, dest->buf, dest->nextc - dest->buf) < 0)
+	if (xwrite(dest->fd, dest->buf, dest->nextc - dest->buf) !=
+	    dest->nextc - dest->buf)
 		dest->flags |= OUTPUT_ERR;
 	dest->nextc = dest->buf;
 	dest->nleft = dest->bufsize;
+}
+
+
+/* Complete a builtin before restoring its file descriptors.  An ordinary
+ * write failure (including a short write) cannot be reported as success. */
+int
+finish_builtin_output(int status)
+{
+	flushall();
+	if (status == 0 && ((output.flags | errout.flags | memout.flags) & OUTPUT_ERR))
+		status = 1;
+	output.flags &= ~OUTPUT_ERR;
+	errout.flags &= ~OUTPUT_ERR;
+	memout.flags &= ~OUTPUT_ERR;
+	return status;
 }
 
 
