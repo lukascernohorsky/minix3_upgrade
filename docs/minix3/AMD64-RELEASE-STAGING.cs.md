@@ -424,3 +424,20 @@ hostiteli ověřil kompresi/dekompresi XZ s SHA256 a odmítnutí zkráceného i
 poškozeného proudu bez linkování hostitelské liblzma. Kvalifikace nativním
 MINIX Clang/binutils zůstává samostatnou povinnou kontrolou. Nejde o
 instalovanou utilitu gzip ani instalaci ze SATA v běžícím MINIXu.
+
+Další volitelnou instalační utilitou je `/usr/bin/gzip` s kompletním
+produkčním receptem `gzip.c` a všemi třemi skutečnými kompresními archivy.
+Nepoužívá zmenšenou variantu, vypnuté dekompresory, kompresní knihovny
+hostitele ani náhradu stdio. Produkční recepty kompresních knihoven jsou
+kvalifikovány pro oba datové modely s kompaktními hlavičkami (bez IPC
+importů); gzip i jeho libc používají zvolený IPC profil. Samostatný
+instalační staging vyžaduje dvanáct ELF64 programů a čtrnáct souborů
+včetně profilu a inventáře; běžný 33aplikační RAM root se nemění. Staging
+nedokládá běh v MINIXu ani instalaci na SATA.
+Lokální produkční NBMake kompilace objektů prošla pro ELF32/IPC56 a
+ELF64/IPC56 i IPC120. Oba statické ELF64 programy z hostitelského modelu
+nemají nevyřešené symboly a prošly skutečným libexec preflight (95 stránek
+včetně testovacího stacku, čtyři segmenty LOAD), kontrolou samostatného
+inventáře a reprodukovatelnosti. Ořezaný gzip má v tomto hostitelském
+modelu pro oba profily 302688 bajtů; běžný staging RAM rootu a negativní
+kontroly stagingu prošly beze změny.

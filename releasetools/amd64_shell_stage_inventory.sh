@@ -54,7 +54,7 @@ amd64_stage_programs()
 # Separate install-time tool set; not part of any RAM-root profile.
 amd64_install_programs()
 {
-    printf '%s\n' 'devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax'
+    printf '%s\n' 'devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax gzip'
 }
 
 # The intermediate three-program root still verifies the entire explicitly

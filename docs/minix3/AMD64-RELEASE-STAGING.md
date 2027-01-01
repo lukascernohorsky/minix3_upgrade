@@ -425,3 +425,20 @@ Local host ELF64 execution verified XZ SHA256 roundtrip and rejection of
 truncated and damaged streams, without linking the host liblzma. Native
 MINIX Clang/binutils qualification remains a separate required gate. This
 is not an installed gzip executable or guest SATA installation.
+
+The next optional installer binary is `/usr/bin/gzip`, with the complete
+production `gzip.c` recipe and all three real compression archives. No
+small-build, disabled decompressor, host compression library or substitute
+stdio implementation is used. The production library recipes are data-model
+qualified with the compact header profile (no IPC imports); gzip itself and
+its libc use the selected IPC profile. The separate installer stage now
+requires twelve ELF64 executables and fourteen files including profile and
+inventory; the normal 33-application RAM root remains unchanged. This
+stage does not qualify execution in the MINIX guest or installation to SATA.
+Local production NBMake object compilation passed for ELF32/IPC56 and
+ELF64/IPC56 and IPC120. Both ELF64 host-model static executables have
+zero undefined symbols, pass the real libexec preflight (95 pages with
+test stack, four load segments), and pass separate stage inventory and
+reproducibility checks. The stripped gzip is 302688 bytes in this host
+model for either profile; the ordinary RAM-root stage and negative
+staging controls pass unchanged.

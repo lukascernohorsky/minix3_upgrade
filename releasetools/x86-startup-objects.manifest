@@ -145,6 +145,8 @@ gptsetup.o
 [mkfs_mfs]
 mkfs.o
 [installlib64]
+basename.o
+futimes.o
 memmove_chk.o
 puts.o
 dup.o
@@ -205,3 +207,5 @@ spec.o
 tables.o
 tar.o
 tty_subs.o
+[gzip]
+gzip.o

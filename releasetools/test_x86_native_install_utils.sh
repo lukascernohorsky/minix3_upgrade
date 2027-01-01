@@ -37,11 +37,12 @@ C
             -nostdinc -I"$inc" -isystem "$builtin" -std=gnu99 -Wall -Werror \
             -c "$work/tape.c" -o "$work/tape-$bits-$order.o"
     done
-    for app in devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax; do
+    for app in devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax gzip; do
         component=minix/commands/$app
         prog=$app
         bindir=/usr/bin
         source=$app.c
+        component_flags=
         case "$app" in
             pax) component=bin/pax; bindir=/bin; source="ar_io.c ar_subs.c buf_subs.c file_subs.c ftree.c gen_subs.c getoldopt.c options.c pat_rep.c pax.c sel_subs.c tables.c tar.c tty_subs.c getid.c spec.c misc.c pack_dev.c cpio.c";;
             cp) component=bin/cp; bindir=/bin; source="cp.c utils.c";;
@@ -49,6 +50,8 @@ C
             dd) component=bin/dd; bindir=/bin; source="args.c conv.c dd.c misc.c position.c conv_tab.c dd_hostops.c";;
             cmp) component=usr.bin/cmp; source="cmp.c misc.c regular.c special.c";;
             stat) component=usr.bin/stat;;
+            gzip) component=usr.bin/gzip
+                component_flags="-I$root/common/dist/zlib -I$root/external/bsd/bzip2/dist -I$root/external/public-domain/xz/dist/src/liblzma/api";;
         esac
         if [ "$app" = mkfs_mfs ]; then
             component=minix/usr.sbin/mkfs.mfs/v3
@@ -61,7 +64,7 @@ C
         build()
         {
             MAKEOBJDIR="$obj" MAKESYSPATH="$root/share/mk" \
-                CPPFLAGS="-nostdinc -I$inc -isystem $builtin -I$root/minix -I$root/$component -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -D_FORTIFY_SOURCE=2" \
+                CPPFLAGS="-nostdinc -I$inc -isystem $builtin -I$root/minix -I$root/$component -D__NetBSD__ -D_MINIX -D_NETBSD_SOURCE -D_FORTIFY_SOURCE=2 $component_flags" \
                 CFLAGS="-fno-builtin -fno-common -fno-pie -fno-pic -fno-stack-protector -std=gnu99 -Wformat=2 -Werror -O2" \
                 "$nbmake" -m "$root/share/mk" -C "$root/$component" \
                 MACHINE="$machine" MACHINE_ARCH="$arch" NETBSDSRCDIR="$root" \
@@ -72,6 +75,9 @@ C
         test "$(build -V '${PROG}')" = "$prog"
         test "$(build -V '${BINDIR}')" = "$bindir"
         test "$(build -V '${SRCS}')" = "$source"
+        if [ "$app" = gzip ]; then
+            test "$(build -V '${LDADD}')" = '-lz -lbz2 -llzma'
+        fi
         if [ "$app" = stat ]; then
             test "$(build -V '${LINKS}')" = "/usr/bin/stat /usr/bin/readlink"
         fi
@@ -87,5 +93,5 @@ C
             grep -Eq 'Type:[[:space:]]+REL' "$work/elf"
         done
     done
-    printf '%s\n' "PASS: production NBMake ELF$bits IPC$MINIX_IPC_PAYLOAD eleven installer programs, actual objects and install paths"
+    printf '%s\n' "PASS: production NBMake ELF$bits IPC$MINIX_IPC_PAYLOAD twelve installer programs, actual objects and install paths"
 done

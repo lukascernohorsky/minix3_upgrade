@@ -16,6 +16,12 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 export LC_ALL=C
+archive_dir=${X86_COMPRESSION_EXPORT_DIR:-}
+if [ -n "$archive_dir" ]; then
+    [ "$manifest_only" = no ] || exit 2
+    mkdir "$archive_dir"
+    archive_dir=$(cd "$archive_dir" && pwd -P)
+fi
 if [ "$manifest_only" = no ]; then
     if [ "$host_model" = yes ]; then
         [ "${X86_NATIVE_NBMAKE_ARCHIVES:-no}" = no ] || exit 2
@@ -214,6 +220,9 @@ for bits in 32 64; do
             awk -v sym="$sym" '$1==sym && $2=="U"{ok=1} END{exit !ok}' "$work/without.imports"
         done
         echo "PASS: ELF$bits lib$lib demand client resolves compression providers; exact residual libc imports and missing-library control verified"
+        if [ -n "$archive_dir" ]; then
+            cp "$obj/lib$lib.a" "$archive_dir/lib$lib.$bits.a"
+        fi
         if [ "$host_model:$bits:$lib" = yes:64:lzma ]; then
             # Only these verified host ABI-compatible providers are executed.
             # This is not a guest binary or a MINIX runtime qualification.
@@ -224,3 +233,5 @@ for bits in 32 64; do
         fi
     done
 done
+
+if [ -n "$archive_dir" ]; then x86_archive_export; fi

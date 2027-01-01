@@ -21,7 +21,13 @@ if [ "$bits" = 64 ]; then programs="$programs ps printroot cut wc ramdisk mount 
 case "${X86_INSTALL_UTILITIES:-no}" in
     no) ;;
     yes) test "$bits" = 64
-         programs="$programs devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax";;
+         programs="$programs devsize partition repartition gptsetup mkfs_mfs dd cmp stat cp ln pax gzip"
+         # These pure compression archives have no IPC imports. The dual-model
+         # archive recipes use the compact header profile for both models;
+         # scope that selection here, not to the installer or its libc.
+         (export X86_IPC_PAYLOAD=56 MINIX_IPC_PAYLOAD=56 MINIX_EXPECTED_IPC_PAYLOAD=56
+          sh "$root/releasetools/test_x86_native_string_manifest.sh" "$nbmake" "$startup/compression-string"
+          X86_COMPRESSION_EXPORT_DIR="$startup/compression" sh "$root/releasetools/test_x86_native_compression_archives.sh" --host-model "$nbmake" "$startup/compression-string");;
     *) exit 2;;
 esac
 # Test-only application, exported outside the boot stage inventory.
@@ -33,7 +39,7 @@ case "${X86_AHCI_DATA_PROBE:-no}" in
 esac
 for app in $programs; do
     component=bin/$app
-    case "$app" in id|uname|fmt|cut|wc|cmp|stat) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service|devmand) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; devsize|partition|repartition|gptsetup) component=minix/commands/$app;; mkfs_mfs) component=minix/usr.sbin/mkfs.mfs/v3;; esac
+    case "$app" in id|uname|fmt|cut|wc|cmp|stat|gzip) component=usr.bin/$app;; sysctl) component=sbin/sysctl;; printroot|ramdisk|mount|umount|readclock|minix-service|devmand) component=minix/commands/$app;; fsck) component=sbin/fsck;; fsck_mfs) component=minix/commands/fsck.mfs;; devsize|partition|repartition|gptsetup) component=minix/commands/$app;; mkfs_mfs) component=minix/usr.sbin/mkfs.mfs/v3;; esac
     component_obj="$startup/$app"
     mkdir "$component_obj"
     component_mode=
@@ -65,6 +71,10 @@ for app in $programs; do
         test "$(getty_termmake -V '${SRCS}')" = "$sources"
     fi
     if [ "$app" = ps ]; then sources="$sources minix_live_kvm.c"; fi
+    if [ "$app" = gzip ]; then
+        test "$(getty_termmake -V '${LDADD}')" = '-lz -lbz2 -llzma'
+        component_mode="-I$root/common/dist/zlib -I$root/external/bsd/bzip2/dist -I$root/external/public-domain/xz/dist/src/liblzma/api"
+    fi
     flags=$(getty_termmake -V '${CPPFLAGS}')
     if [ "$app" = devmand ]; then
         (cd "$component_obj" &&
@@ -186,7 +196,8 @@ if [ "${X86_INSTALL_UTILITIES:-no}" = yes ]; then
       'lib/librmt rmtlib' \
       'lib/libc/stdio fgetc puts' \
       'lib/libc/ssp memmove_chk' \
-      'minix/lib/libc/sys sizeup'; do
+      'minix/lib/libc/sys sizeup futimes' \
+      'lib/libc/gen basename'; do
         set -- $group; dir=$1; shift
         for name; do
             obj="$startup/lib/$name.o"
@@ -218,7 +229,13 @@ for app in $programs; do
     set -- "$startup/$app/"*.o --start-group "$work/libutil-subset.a" \
       "$getty/libutil-extra.a" "$work/libcrypt.a" "$shell/libproviders.a" \
       "$getty/libc-extra.a" "$work/libc-stage3.a" "$work/libc-stage2.a" \
-      "$work/libc-subset.a" "$extra" "$startup_extra" --end-group
+      "$work/libc-subset.a" "$extra" "$startup_extra"
+    if [ "$app" = gzip ]; then
+        for library in z bz2 lzma; do
+            set -- "$@" "$startup/compression/lib$library.$bits.a"
+        done
+    fi
+    set -- "$@" --end-group
     "$target_ld" -m "$emu" -r "$@" -o "$startup/$app.rel"
     imports "$startup/$app.rel" "$startup/$app.imports"
     echo "$app $(xargs < "$startup/$app.imports")"
@@ -244,6 +261,14 @@ for app in $programs; do
             echo 'Unexpected kernel-file backend in native live ps' >&2
             exit 1
         fi
+    fi
+    if [ "$app" = gzip ]; then
+        for sym in crc32 deflate inflate BZ2_bzDecompress lzma_stream_decoder lzma_code lzma_end SHA256_Init; do
+            grep -Eq "^$sym [TW] " "$startup/symbols"
+        done
+        for library in z bz2 lzma; do
+            grep -F "$startup/compression/lib$library.$bits.a(" "$startup/$app.map" >/dev/null
+        done
     fi
     if [ "$app" = devmand ]; then
         for sym in yyparse yylex yywrap; do
