@@ -24,7 +24,8 @@ from qa_virtio_console import guest_plan as console_plan, read_reply as console_
 from qa_virtio_input import (guest_plan as keyboard_plan, read_node as keyboard_node,
                             verify_events as keyboard_events, qmp_key, RECEIPT as KEYBOARD_RECEIPT)
 from qa_virtio_mouse import (guest_plan as mouse_plan, read_node as mouse_node,
-                            verify_events as mouse_events, qmp_mouse, RECEIPT as MOUSE_RECEIPT)
+                            verify_events as mouse_events, qmp_mouse, RECEIPT as MOUSE_RECEIPT,
+                            tablet_plan, tablet_node, tablet_events, qmp_tablet, TABLET_RECEIPT)
 
 # MINIX console canonical input has a 256-entry queue, including the
 # terminating newline.  Keep commands comfortably below MAX_CANON.
@@ -112,6 +113,8 @@ parser.add_argument("--virtio-input", action="store_true",
                     help="qualify optional modern VirtIO keyboard in a private guest")
 parser.add_argument("--virtio-mouse", action="store_true",
                     help="qualify optional modern VirtIO relative mouse in a private guest")
+parser.add_argument("--virtio-tablet", action="store_true",
+                    help="qualify optional modern VirtIO absolute tablet in a private guest")
 parser.add_argument("--virtio-modern", action="store_true",
                     help="require modern-only VirtIO PCI for selected disk and/or NIC")
 parser.add_argument("--poweroff", action="store_true",
@@ -144,23 +147,23 @@ if args.virtio_net_functional and (not args.virtio_net or args.runtime_check or
         args.usb_install or args.reject):
     parser.error("--virtio-net-functional requires a standalone VirtIO network snapshot")
 if args.virtio_modern and not (args.virtio or args.virtio_net or args.virtio_rng or
-                               args.virtio_scsi or args.virtio_9p or args.virtio_console or args.virtio_input or args.virtio_mouse):
+                               args.virtio_scsi or args.virtio_9p or args.virtio_console or args.virtio_input or args.virtio_mouse or args.virtio_tablet):
     parser.error("--virtio-modern requires a selected VirtIO device")
 if args.virtio_console and (not args.virtio or args.cdrom or args.install_to or
         args.reinstall or args.full_reinstall or args.upgrade_from or args.ahci_recovery or
         args.runtime_check or args.usb_root or args.nvme_root or args.storage_only or
         args.virtio_net or args.virtio_net_functional or args.virtio_rng or args.virtio_scsi or
-        args.virtio_9p or args.virtio_input or args.virtio_mouse or args.installed or args.ahci or args.usb_install or args.keep_cd or
+        args.virtio_9p or args.virtio_input or args.virtio_mouse or args.virtio_tablet or args.installed or args.ahci or args.usb_install or args.keep_cd or
         args.poweroff or args.reject or args.check_home or args.gpt or args.disk_slot or args.httpd_check):
     parser.error("--virtio-console requires a standalone VirtIO HDD snapshot and private console only")
-if (args.virtio_input or args.virtio_mouse) and (not args.virtio or not args.virtio_modern or
-        (args.virtio_input and args.virtio_mouse) or args.cdrom or args.install_to or
+if (args.virtio_input or args.virtio_mouse or args.virtio_tablet) and (not args.virtio or not args.virtio_modern or
+        sum((args.virtio_input, args.virtio_mouse, args.virtio_tablet)) != 1 or args.cdrom or args.install_to or
         args.reinstall or args.full_reinstall or args.upgrade_from or args.ahci_recovery or
         args.runtime_check or args.usb_root or args.nvme_root or args.storage_only or
         args.virtio_net or args.virtio_net_functional or args.virtio_rng or args.virtio_scsi or
         args.virtio_9p or args.virtio_console or args.installed or args.ahci or args.usb_install or args.keep_cd or
         args.poweroff or args.reject or args.check_home or args.gpt or args.disk_slot or args.httpd_check):
-    parser.error("--virtio-input/--virtio-mouse requires a standalone modern VirtIO HDD snapshot and one private input device only")
+    parser.error("--virtio-input/--virtio-mouse/--virtio-tablet requires a standalone modern VirtIO HDD snapshot and one private input device only")
 if (args.virtio_rng or args.virtio_scsi or args.virtio_9p) and (args.cdrom or args.install_to or args.reinstall or args.ahci_recovery or
                         args.runtime_check or args.usb_root or args.nvme_root or args.storage_only):
     parser.error("optional VirtIO service checks require an installed-system HDD snapshot")
@@ -708,8 +711,9 @@ if args.virtio_console:
 if args.virtio_input:
     vk_checks, vk_inject, vk_captures, vk_nodes = keyboard_plan(nonce)
     checks.extend(vk_checks)
-if args.virtio_mouse:
-    vm_checks, vm_inject, vm_captures, vm_nodes = mouse_plan(nonce)
+if args.virtio_mouse or args.virtio_tablet:
+    pointer_plan = tablet_plan if args.virtio_tablet else mouse_plan
+    vm_checks, vm_inject, vm_captures, vm_nodes = pointer_plan(nonce)
     checks.extend(vm_checks)
 if args.cpus > 1 or args.runtime_check == "vm-smp":
     checks.insert(0, (f'n=$(sysctl -n hw.ncpuonline) && echo online="$n" expected={args.cpus} && '
@@ -932,6 +936,8 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
           if args.virtio_input else []),
         *(["-device", "virtio-mouse-pci,disable-legacy=on,disable-modern=off"]
           if args.virtio_mouse else []),
+        *(["-device", "virtio-tablet-pci,disable-legacy=on,disable-modern=off"]
+          if args.virtio_tablet else []),
         "-smp", str(args.cpus),
         *(["-no-shutdown"] if args.runtime_check or args.poweroff else []),
         "-drive", f"if=pflash,format=raw,readonly=on,file={code}",
@@ -1126,15 +1132,15 @@ with (logdir / "uefi-qemu.log").open("wb") as qlog, \
                             status.setdefault("virtio_keyboard_captures", []).append(attempt)
                         if marker in vm_nodes:
                             attempt = vm_nodes[marker]
-                            vm_selected[attempt] = mouse_node(lines[:lines.index(marker)])
+                            vm_selected[attempt] = (tablet_node if args.virtio_tablet else mouse_node)(lines[:lines.index(marker)])
                         if marker in vm_inject:
-                            qmp_mouse(qmppath, vm_inject[marker])
+                            (qmp_tablet if args.virtio_tablet else qmp_mouse)(qmppath, vm_inject[marker])
                         if marker in vm_captures:
                             attempt = vm_captures[marker]
                             if attempt not in vm_selected:
                                 raise RuntimeError("VirtIO mouse capture before new node selection")
-                            mouse_events(lines[:lines.index(marker)], vm_selected[attempt], attempt)
-                            status.setdefault("virtio_mouse_captures", []).append(attempt)
+                            (tablet_events if args.virtio_tablet else mouse_events)(lines[:lines.index(marker)], vm_selected[attempt], attempt)
+                            status.setdefault("virtio_tablet_captures" if args.virtio_tablet else "virtio_mouse_captures", []).append(attempt)
                         status["completed_checks"].append(command)
                         finish_timing("PASS")
                         index += 1
@@ -1292,6 +1298,14 @@ if args.virtio_mouse and status["login"]:
     else:
         status["virtio_mouse_nodes"] = vm_selected
         status["virtio_mouse"] = MOUSE_RECEIPT
+if args.virtio_tablet and status["login"]:
+    whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
+    if (status.get("virtio_tablet_captures") != [1, 2] or
+            len(re.findall(r"virtio_input: instance 0 ready, types 0x2, [1-9][0-9]* event slots", whole_console)) < 2):
+        status.update(login=False, reason="VirtIO tablet restart and both private event captures not observed")
+    else:
+        status["virtio_tablet_nodes"] = vm_selected
+        status["virtio_tablet"] = TABLET_RECEIPT
 if device_fixture is not None:
     device_fixture.cleanup()
 if args.virtio_modern and status["login"]:

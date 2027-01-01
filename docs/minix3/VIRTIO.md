@@ -1273,6 +1273,21 @@ ABI records (signed X/Y, press/release, matching device ID and flags) on
 each start. Both instances must close, stop and return to the original
 node inventory. The source boot image is verified unchanged afterwards.
 The host receipt tests reject incomplete, wrong-device or reordered
-records, invalid nodes and failed monitor replies. This is a new pending
-actual guest acceptance gate, not tablet, wheel or physical hardware
-qualification. No production authorization or driver behavior changes.
+records, invalid nodes and failed monitor replies. The actual QEMU mouse
+qualification passed CI 2; wheel and physical hardware remain unqualified.
+No production authorization or driver behavior changes.
+
+### Independent modern absolute tablet qualification
+
+The relative mouse qualification completed successfully in QEMU CI 2.
+The opt-in `[minix-virtio-tablet]` marker (or workflow `profile=tablet`)
+reuses the exact qualified CI 149 image and verifies the raw SHA-256
+before and after the test. `--virtio --virtio-modern --virtio-tablet`
+attaches one modern-only VirtIO tablet to an isolated HDD snapshot.
+Two fixed QEMU vectors in 0..32767 must produce MINIX coordinates in
+0..65535: (0,65535) and (32768,16384), plus a left-button press/release.
+Each cycle requires one new `/dev/mouseN`, exactly four complete
+20-byte records, identity and absolute flags, and restoration of the
+original node inventory after stopping the service. No driver or
+authorization changes; actual QEMU tablet qualification is still
+pending. Wheel, multitouch and physical hardware are not qualified.

@@ -1028,5 +1028,19 @@ včetně identity a příznaků. Po obou cyklech musí služba skončit a obnovi
 původní inventář uzlů; kontrolní součet obrazu zůstane nezměněn.
 Hostitelské regrese odmítají neúplná, nesprávná nebo přeuspořádaná data,
 chybné uzly a chybové odpovědi monitoru. Skutečná kvalifikace myši v
-hostu dosud čeká; tablet, kolečko a fyzický hardware nejsou součástí.
+QEMU prošla v CI #2; kolečko a fyzický hardware zůstávají neověřené.
 Oprávnění a produkční chování ovladače se nemění.
+
+### Samostatná kvalifikace moderního absolutního tabletu
+
+Volitelný marker `[minix-virtio-tablet]` (nebo workflow `profile=tablet`)
+používá stejný přesný úspěšně kvalifikovaný obraz CI #149 a ověřuje
+jeho SHA-256 před i po testu. `--virtio --virtio-modern --virtio-tablet`
+připojí jeden moderní VirtIO tablet v izolovaném HDD snapshotu. Dva
+pevné vektory QEMU v rozsahu 0..32767 se ověřují jako souřadnice MINIX
+v rozsahu 0..65535: (0,65535) a (32768,16384), spolu se stiskem a
+uvolněním tlačítka. Každý cyklus musí vrátit právě jeden nový
+`/dev/mouseN`, čtyři přesné 20bajtové záznamy a čistý návrat inventáře
+po restartu služby. Test ovladač ani oprávnění nemění; skutečný QEMU
+průchod tabletu zatím čeká. Kolečko, multitouch a fyzický hardware se
+tím nekvalifikují.
