@@ -384,8 +384,8 @@ static struct {
     vir_bytes start;
     size_t length;
     int op, tty_op;
-    vir_bytes path;
-    size_t path_len;
+    vir_bytes path, second_path;
+    size_t path_len, second_len;
     cp_grant_id_t tty_grant;
     unsigned long tty_request;
     int flock_cmd, flock_read;
@@ -714,6 +714,49 @@ boot_init_mib_begin(const message *m)
     MIB_TRACE(2,!!boot_init_mib.input,!!boot_init_mib.output,boot_init_mib.create_root);
 }
 
+/* VFS fetches both rename names independently, even for short names.
+ * Record only complete input ranges from the delivered request. Neither
+ * range is a destination for a grant or a write-back. */
+static void
+boot_vfs_metadata_paths(struct proc *user, const message *m)
+{
+    vir_bytes first, second=0;
+    size_t len, len2=0;
+    int slot=user->p_nr;
+    if (slot<0 || slot>=NR_PROCS || user->p_endpoint!=m->m_source ||
+        (priv(user)->s_flags&SYS_PROC) || !RTS_ISSET(user,RTS_RECEIVING) ||
+        user->p_getfrom_e!=proc_addr(VFS_PROC_NR)->p_endpoint) return;
+    switch (m->m_type) {
+    case VFS_RENAME:
+        first=m->m_lc_vfs_link.name1;
+        len=m->m_lc_vfs_link.len1;
+        second=m->m_lc_vfs_link.name2;
+        len2=m->m_lc_vfs_link.len2;
+        if (!second || !len2 || len2>PATH_MAX || second>=kinfo.user_end ||
+            len2>kinfo.user_end-second) return;
+        break;
+    case VFS_UTIMENS:
+        first=(vir_bytes)m->m_vfs_utimens.name;
+        len=m->m_vfs_utimens.len;
+        break;
+    case VFS_CHMOD:
+        first=m->m_lc_vfs_path.name;
+        len=m->m_lc_vfs_path.len;
+        if (minix_ipc_path_is_inline(len)) return;
+        break;
+    default:
+        return;
+    }
+    if (!first || !len || len>PATH_MAX || first>=kinfo.user_end ||
+        len>kinfo.user_end-first) return;
+    boot_user_io[slot].endpoint=user->p_endpoint;
+    boot_user_io[slot].op=m->m_type;
+    boot_user_io[slot].path=first;
+    boot_user_io[slot].path_len=len;
+    boot_user_io[slot].second_path=second;
+    boot_user_io[slot].second_len=len2;
+}
+
 static int
 deliver_boot_message(struct proc *p)
 {
@@ -764,6 +807,9 @@ deliver_boot_message(struct proc *p)
             vir_bytes path=0, result=0;
             size_t len=0, capacity=0;
             switch (m->m_type) {
+            case VFS_RENAME: case VFS_UTIMENS: case VFS_CHMOD:
+                boot_vfs_metadata_paths(user,m);
+                break;
             case VFS_CREAT:
                 path=m->m_lc_vfs_creat.name;
                 len=m->m_lc_vfs_creat.len;
@@ -2036,7 +2082,9 @@ vfs_path_allowed(struct proc *vfs, endpoint_t source, vir_bytes src,
         !RTS_ISSET(u,RTS_RECEIVING) || u->p_getfrom_e!=vfs->p_endpoint ||
         (destination!=SELF && destination!=vfs->p_endpoint) ||
         boot_user_io[u->p_nr].endpoint!=source || !n || n>AMD64_BOOTSTRAP_PAGE_SIZE ||
-        src!=boot_user_io[u->p_nr].path || n!=boot_user_io[u->p_nr].path_len)
+        !((src==boot_user_io[u->p_nr].path && n==boot_user_io[u->p_nr].path_len) ||
+          (boot_user_io[u->p_nr].op==VFS_RENAME &&
+           src==boot_user_io[u->p_nr].second_path && n==boot_user_io[u->p_nr].second_len)))
         return EPERM;
     return check_range(u,src,n,0)==OK && check_range(vfs,dst,n,1)==OK ? OK : EFAULT;
 }

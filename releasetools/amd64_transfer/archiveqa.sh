@@ -7,11 +7,19 @@ reason=HOME
 cleanup() {
     rc=$?
     trap - 0
-    if [ -n "$work" ]; then cd "$HOME" && rm -r "$work" || rc=1; fi
+    # Report the failing stage before cleanup can disturb the terminal
+    # or change shell variables. Start on a fresh line after child exits.
     if [ "$rc" -ne 0 ]; then
+        echo
         echo "ARCHIVEQA_CAUSE_$reason"
-        echo ARCHIVEQA_FAILED
     fi
+    if [ -n "$work" ]; then
+        cd "$HOME" && rm -r "$work" || {
+            if [ "$rc" -eq 0 ]; then echo ARCHIVEQA_CAUSE_CLEANUP; fi
+            rc=1
+        }
+    fi
+    if [ "$rc" -ne 0 ]; then echo ARCHIVEQA_FAILED; fi
     exit "$rc"
 }
 trap cleanup 0
@@ -215,12 +223,12 @@ mkdir plain out
 reason=PLAIN_CWD
 cd plain
 echo ARCHIVEQA_RESTORE_START
-pax_restore PLAIN -Or -f ../decoded.tar
+pax_restore PLAIN -Or -f ../decoded.tar || exit 1
 cd ..
 echo ARCHIVEQA_PLAIN_OK
 reason=PAX_Z_CWD
 cd out
-pax_restore PAX_Z -Orz -f ../fixture.tgz
+pax_restore PAX_Z -Orz -f ../fixture.tgz || exit 1
 cd ..
 echo ARCHIVEQA_PAX_Z_OK
 reason=COMPARE

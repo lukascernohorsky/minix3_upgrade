@@ -1171,3 +1171,13 @@ Před uvolněním předchozího obrazu po exec i při ukončení procesu se dvě
 obrazy VM porovná úplné seznamy fyzických stránek včetně anonymních.
 Při sdílené stránce se neuvolní ani jeden obraz. Hostitelské testy pokrývají
 překryvy obou typů stránek, odmítnutí bez uvolnění i opakovaný pokus.
+
+### Metadata a zveřejnění rozbaleného souboru
+
+Nativní VFS načítá oba názvy při přejmenování samostatně i pro krátké
+cesty. Jádro eviduje oba omezené vstupní rozsahy z doručeného požadavku
+spolu s generací endpointu volajícího. Nastavení časů a chmod s cestou
+mimo zprávu používají vlastní přesný vstupní rozsah. Kontroly vlastnictví,
+adresářů a oprávnění ve VFS zůstávají platné. Nezavádí se oprávnění
+k zápisu do paměti volajícího. Test archivu hlásí kategorii chyby před
+úklidem a dál vyžaduje obě rozbalení, porovnání obsahu a úspěšný úklid.

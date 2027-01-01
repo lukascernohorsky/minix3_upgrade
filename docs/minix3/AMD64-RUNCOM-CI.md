@@ -1225,3 +1225,14 @@ Before reclaiming an exec predecessor or releasing two images on exit,
 VM compares the complete physical inventories including anonymous pages.
 Any shared frame prevents freeing either image. The hosted tests cover
 both pinned and anonymous collisions, refusal without release and retry.
+
+### Archive metadata and publication
+
+Native VFS fetches the two rename names separately, even for short
+names. The kernel now records both bounded input ranges from a single
+delivered rename request, together with the caller endpoint generation.
+Timestamp updates and non-inline chmod use their own exact input range.
+The same VFS checks on ownership, directories and permissions apply.
+No new write-back range is granted. The archive test reports a fixed
+failure category before attempting cleanup and still requires both
+restores, content comparison and successful cleanup.
