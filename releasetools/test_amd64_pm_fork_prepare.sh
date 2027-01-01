@@ -13,6 +13,7 @@ cat > "$tmp/test.c" <<'C'
 #include <stdio.h>
 #include <string.h>
 typedef int pid_t, endpoint_t;
+typedef unsigned uid_t, gid_t;
 #define NR_PROCS 8
 #define LAST_FEW 2
 #define NR_ITIMERS 3
@@ -32,18 +33,26 @@ typedef int pid_t, endpoint_t;
 #define TRUE 1
 #define FALSE 0
 #define VFS_PM_FORK 42
+#define VFS_PM_SRV_FORK 43
+#define RS_PROC_NR 2
 #define OK 0
 #define SUSPEND (-999)
 typedef struct { int m_type, VFS_PM_ENDPT, VFS_PM_PENDPT, VFS_PM_CPID;
- int VFS_PM_REUID, VFS_PM_REGID; } message;
+ int VFS_PM_REUID, VFS_PM_REGID;
+ struct { uid_t uid; gid_t gid; } m_lsys_pm_srv_fork;
+ struct { endpoint_t endpt; } m_pm_lsys_srv_fork;
+} message;
+static message m_in;
 struct timer { void *tmr_next, *tmr_func; int tmr_exp_time, tmr_arg; };
 struct mproc {
  unsigned mp_flags, mp_trace_flags;
  int mp_eventsub, mp_pid, mp_endpoint, mp_started, mp_parent, mp_tracer;
- int mp_realuid, mp_effuid, mp_svuid, mp_realgid, mp_effgid, mp_svgid;
+ uid_t mp_realuid, mp_effuid, mp_svuid;
+ gid_t mp_realgid, mp_effgid, mp_svgid;
  int mp_scheduler, mp_child_utime, mp_child_stime, mp_exitstatus, mp_sigstatus;
  int mp_sigpending, mp_ksigpending, mp_sigtrace, mp_sigmask;
  int *mp_sigact; struct timer mp_timer; int mp_interval[NR_ITIMERS];
+ message mp_reply;
 };
 static struct mproc mproc[NR_PROCS], saved[NR_PROCS], *mp;
 static int mpsigact[NR_PROCS][4], saved_sigact[NR_PROCS][4];
@@ -72,13 +81,15 @@ static void tell_vfs(struct mproc *p, message *m) {
  m->VFS_PM_CPID==p->mp_pid && m->VFS_PM_REUID==-1 && m->VFS_PM_REGID==-1);
  ++vfs_calls; p->mp_flags|=VFS_CALL;
 }
+static void reply(int slot,int result) { (void)slot; (void)result; abort(); }
 static int traces;
 static void sig_proc(struct mproc *p,int sig,int trace,int ksig) {
  assert(p==&mproc[slot_seen] && sig==SIGSTOP && trace && !ksig); ++traces;
 }
 C
-for name in prepare_native_user_fork do_fork; do
-    awk -v n="$name" '$0 ~ "^" n "\\(" {print (n=="do_fork" ? "int" : "static void");p=1;c++} p{print} p&&/^}/{exit} END{if(c!=1)exit 1}' "$root/minix/servers/pm/forkexit.c" >> "$tmp/test.c"
+sed -n '/^static struct mproc native_service_fork_candidate;$/p' "$root/minix/servers/pm/forkexit.c" >> "$tmp/test.c"
+for name in prepare_native_user_fork prepare_native_service_fork do_fork do_srv_fork; do
+    awk -v n="$name" '$0 ~ "^" n "\\(" {print (n=="do_fork" || n=="do_srv_fork" ? "int" : "static void");p=1;c++} p{print} p&&/^}/{exit} END{if(c!=1)exit 1}' "$root/minix/servers/pm/forkexit.c" >> "$tmp/test.c"
 done
 cat >> "$tmp/test.c" <<'C'
 static void reset(int trace) {
@@ -121,7 +132,43 @@ int main(void) {
   assert(p->mp_sigact==mpsigact[slot_seen] && p->mp_sigact[0]==42);
   assert(!p->mp_timer.tmr_next && !p->mp_timer.tmr_func && !p->mp_interval[1]);
  }
+ /* Native service path: no successful privileged fork is simulated.
+  * Compare the private metadata to the established ordinary field
+  * expectations, then exercise only the existing authorized refusal. */
+ for(int trace=0;trace<2;++trace) {
+  reset(trace);
+  mp->mp_endpoint=RS_PROC_NR; mp->mp_flags|=PRIV_PROC;
+  struct mproc candidate={0};
+  prepare_native_service_fork(&candidate,mp,who_p,1002,1003);
+  assert(candidate.mp_endpoint==NONE && !candidate.mp_pid && !candidate.mp_started && !candidate.mp_sigact);
+  assert(candidate.mp_flags==(IN_USE|PRIV_PROC|DELAY_CALL));
+  assert(candidate.mp_realuid==1002 && candidate.mp_effuid==1002 && candidate.mp_svuid==1002);
+  assert(candidate.mp_realgid==1003 && candidate.mp_effgid==1003 && candidate.mp_svgid==1003);
+  assert(candidate.mp_parent==who_p && candidate.mp_scheduler==7);
+  assert(candidate.mp_tracer==(trace?5:NO_TRACER) && candidate.mp_sigtrace==(trace?5:0));
+  assert(!candidate.mp_child_utime && !candidate.mp_child_stime && !candidate.mp_exitstatus && !candidate.mp_sigstatus);
+  assert(!candidate.mp_sigpending && !candidate.mp_ksigpending && candidate.mp_sigmask==6);
+  assert(!candidate.mp_timer.tmr_next && !candidate.mp_timer.tmr_func && !candidate.mp_interval[1]);
+  memcpy(saved,mproc,sizeof(saved));
+  memcpy(saved_sigact,mpsigact,sizeof(saved_sigact));
+  for(int repeat=0;repeat<3;++repeat) {
+   cleared=timer_init=vm_calls=vfs_calls=ticks=pids=traces=0;
+   m_in.m_lsys_pm_srv_fork.uid=1002+repeat;
+   m_in.m_lsys_pm_srv_fork.gid=1003+repeat;
+   vm_status=ENOTSUP;
+   assert(do_srv_fork()==ENOTSUP && vm_calls==1 && procs_in_use==1);
+   assert(memcmp(mproc,saved,sizeof(saved))==0);
+   assert(memcmp(mpsigact,saved_sigact,sizeof(saved_sigact))==0);
+   assert(!vfs_calls && !ticks && !pids && !traces);
+   const unsigned char *scratch=(const unsigned char *)&native_service_fork_candidate;
+   for(size_t n=0;n<sizeof(native_service_fork_candidate);++n) assert(!scratch[n]);
+  }
+ }
+ reset(0);
+ assert(do_srv_fork()==EPERM && !vm_calls && !cleared && !timer_init);
  puts("PASS: actual PM ordinary fork prepares metadata before VM and preserves rollback/accounting");
+ puts("PASS: native RS-only fork prepares private metadata; authorized refusal leaves live records untouched");
+
  return 0;
 }
 C

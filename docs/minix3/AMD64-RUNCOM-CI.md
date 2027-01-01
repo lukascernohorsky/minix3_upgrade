@@ -1521,3 +1521,17 @@ service. BIOS and EFI qualification now require matching VM and RS
 release counts in addition to the prior refusal. This establishes only
 rollback ownership across RS and VM, not admission, AHCI activation or
 SATA installation.
+
+### Private PM metadata for the existing RS-only fork request
+
+The existing native RS-only PM fork path now prepares a private child
+metadata record before the VM request. The legacy identity assignments,
+flags, tracer, scheduler, timer, and signal semantics are preserved;
+the temporary record has no endpoint or PID and does not own a live
+slot or signal-action table. VM refusal clears all scratch bytes without
+changing the actual PM table or accounting. The existing post-VM path
+would copy the same metadata only after its existing VM success boundary;
+no new publication path, privilege grant or authorization is added.
+The host regression checks the prepared fields and repeated authorized
+refusal only, not a synthetic successful privileged launch. The VM gate
+and i386 legacy path remain unchanged.

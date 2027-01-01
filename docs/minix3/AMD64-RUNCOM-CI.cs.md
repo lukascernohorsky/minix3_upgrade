@@ -1525,3 +1525,17 @@ zůstává chybou. Úplné uvolnění stále vrací ENOTSUP a službu nespustí.
 BIOS i EFI test nově vyžaduje shodné počty potvrzené VM a RS kromě
 předchozího odmítnutí. Jde pouze o vlastnictví při rollbacku mezi RS a
 VM, nikoli přijetí služby, aktivaci AHCI či instalaci SATA.
+
+### Soukromá metadata PM pro stávající požadavek fork pouze z RS
+
+Stávající nativní cesta PM fork povolená pouze RS nově připraví soukromý
+záznam potomka před požadavkem na VM. Dosavadní identita, příznaky,
+tracer, scheduler, časovače a signály zůstávají zachovány; dočasný
+záznam nemá endpoint ani PID a nevlastní skutečný slot ani tabulku
+obsluh signálů. Odmítnutí VM vyčistí všechny dočasné bajty bez změny
+skutečné tabulky PM či účtování. Stávající cesta po úspěchu VM by
+zkopírovala stejná metadata až za dosavadní hranicí úspěchu VM; žádná
+nová cesta publikace, oprávnění ani autorizace nevzniká. Hostitelská
+regrese ověřuje připravené hodnoty a opakované autorizované odmítnutí,
+nikoli syntetické úspěšné spuštění privilegované služby. Odmítající
+kontrola VM a historická cesta i386 zůstávají beze změny.

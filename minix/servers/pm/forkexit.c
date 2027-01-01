@@ -84,6 +84,41 @@ prepare_native_user_fork(struct mproc *candidate, const struct mproc *parent,
   for (int i = 0; i < NR_ITIMERS; i++)
       candidate->mp_interval[i] = 0;
 }
+
+static struct mproc native_service_fork_candidate;
+
+/* Service metadata preparation uses only the existing RS-only request
+ * values. It cannot reserve a slot, allocate a PID or assign an endpoint. */
+static void
+prepare_native_service_fork(struct mproc *candidate, const struct mproc *parent,
+    int parent_slot, uid_t uid, gid_t gid)
+{
+  assert(parent->mp_endpoint == RS_PROC_NR);
+  assert(parent->mp_eventsub == NO_EVENTSUB);
+  *candidate = *parent;
+  candidate->mp_sigact = NULL;
+  candidate->mp_endpoint = NONE;
+  candidate->mp_pid = 0;
+  candidate->mp_started = 0;
+  candidate->mp_parent = parent_slot;
+  if (!(candidate->mp_trace_flags & TO_TRACEFORK)) {
+      candidate->mp_tracer = NO_TRACER;
+      candidate->mp_trace_flags = 0;
+      (void) sigemptyset(&candidate->mp_sigtrace);
+  }
+  candidate->mp_flags &= (IN_USE|PRIV_PROC|DELAY_CALL);
+  candidate->mp_child_utime = 0;
+  candidate->mp_child_stime = 0;
+  candidate->mp_exitstatus = 0;
+  candidate->mp_sigstatus = 0;
+  (void) sigemptyset(&candidate->mp_sigpending);
+  (void) sigemptyset(&candidate->mp_ksigpending);
+  tmr_inittimer(&candidate->mp_timer);
+  candidate->mp_realuid = candidate->mp_effuid = candidate->mp_svuid = uid;
+  candidate->mp_realgid = candidate->mp_effgid = candidate->mp_svgid = gid;
+  for (int i = 0; i < NR_ITIMERS; i++)
+      candidate->mp_interval[i] = 0;
+}
 #endif
 
 /*===========================================================================*
@@ -231,7 +266,10 @@ do_srv_fork(void)
   int s;
   pid_t new_pid;
   static unsigned int next_child = 0;
-  int i, n = 0;
+  int n = 0;
+#if !defined(__x86_64__) || !defined(__LP64__)
+  int i;
+#endif
   endpoint_t child_ep;
   message m;
 
@@ -260,13 +298,30 @@ do_srv_fork(void)
   if(next_child >= NR_PROCS || (mproc[next_child].mp_flags & IN_USE))
 	panic("do_fork finds wrong child slot: %d", next_child);
 
+#if defined(__x86_64__) && defined(__LP64__)
+  prepare_native_service_fork(&native_service_fork_candidate, rmp, who_p,
+      m_in.m_lsys_pm_srv_fork.uid, m_in.m_lsys_pm_srv_fork.gid);
+#endif
   if((s=vm_fork(rmp->mp_endpoint, next_child, &child_ep)) != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+      memset(&native_service_fork_candidate, 0, sizeof(native_service_fork_candidate));
+#endif
 	return s;
   }
 
   rmc = &mproc[next_child];
   /* Set up the child and its memory map; copy its 'mproc' slot from parent. */
   procs_in_use++;
+#if defined(__x86_64__) && defined(__LP64__)
+  /* Same existing publication path, only reached after VM succeeds.
+   * The private candidate does not authorize or acquire a process. */
+  *rmc = native_service_fork_candidate;
+  memset(&native_service_fork_candidate, 0, sizeof(native_service_fork_candidate));
+  rmc->mp_sigact = mpsigact[next_child];
+  memcpy(rmc->mp_sigact, rmp->mp_sigact, sizeof(mpsigact[next_child]));
+  rmc->mp_endpoint = child_ep;
+  rmc->mp_started = getticks();
+#else
   *rmc = *rmp;			/* copy parent's process slot to child's */
   rmc->mp_sigact = mpsigact[next_child];	/* restore mp_sigact ptr */
   memcpy(rmc->mp_sigact, rmp->mp_sigact, sizeof(mpsigact[next_child]));
@@ -301,6 +356,7 @@ do_srv_fork(void)
   rmc->mp_started = getticks();		/* remember start time, for ps(1) */
 
   assert(rmc->mp_eventsub == NO_EVENTSUB);
+#endif
 
   /* Find a free pid for the child and put it in the table. */
   new_pid = get_free_pid();
