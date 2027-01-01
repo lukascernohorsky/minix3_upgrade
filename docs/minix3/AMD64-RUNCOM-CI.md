@@ -1142,3 +1142,29 @@ created, no service is enrolled, no authorization or entropy policy
 is relaxed, and no weak fallback is used. Actual native service
 activation and reliable secure entropy still require the proper
 RS/PM/VM lifecycle.
+
+### Entropy policy and installed seed rotation
+
+The production random code mixes ordinary writes, saved state and the
+existing authenticated VirtIO ingress without assigning entropy credit.
+Boot no longer writes public binaries or the date to seed the device.
+On AMD64, the existing timing estimator contributes to the pools but
+cannot establish a seed: the driver requires a complete 256-bit batch
+from a trusted CPU/hypervisor RDSEED implementation, or its RDRAND
+CSPRNG when RDSEED is unavailable. CPUID gates instruction execution;
+short, failed and repeated-word batches cannot seed the generator.
+Neither instruction is silently substituted by timestamps or static data.
+The legacy i386 timing estimator remains in use, but ordinary writes no
+longer establish seeded status on either architecture.
+
+The installed startup waits for a successful 32-byte device read before
+network startup, then rotates state only after collecting a complete
+1024-byte seed in a private temporary file and renaming it. The prior
+file is preserved if reading or publication fails. Shutdown uses the
+same rotation. A VM which exposes neither trusted instruction must
+continue returning EAGAIN; this includes configurations of QEMU that do
+not provide those features. Explicitly trusted virtual entropy and
+actual dynamic random admission have not yet been qualified. Host
+fixtures test failed and partial batches, repeat refusal, real AES pool
+output, state reset, zero-credit ingestion, and safe state rotation;
+these are not evidence of physical randomness or native service start.

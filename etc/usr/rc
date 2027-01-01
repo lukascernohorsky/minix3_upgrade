@@ -104,6 +104,22 @@ up()
     fi
 }
 
+# Publish only a complete private seed; never truncate the previous state
+# before a successful read from the real random driver.
+save_random_state()
+(
+    seed=$1
+    umask 077
+    [ ! -d "$seed" ] || exit 1
+    seed_tmp=$(mktemp "${seed%/*}/.random.dat.XXXXXX") || exit 1
+    trap 'rm -f "$seed_tmp"' EXIT
+    trap 'exit 1' HUP INT TERM
+    dd if=/dev/random of="$seed_tmp" bs=1024 count=1 2>/dev/null || exit 1
+    [ "$(stat -f %z "$seed_tmp")" = 1024 ] || exit 1
+    chmod 600 "$seed_tmp" || exit 1
+    mv -f "$seed_tmp" "$seed" || exit 1
+)
+
 # Print a list of labels of detected PCI ethernet hardware devices.
 get_pci_eth_labels()
 {
@@ -230,19 +246,30 @@ start)
     # CD boot already started and verified random in /etc/rc.minix.
     # Do not start it again or credit public ISO contents as entropy.
     if [ -z "$bootcd" ]; then
-	    up -n random -dev /dev/random -period 3HZ
+	    up random -dev /dev/random -period 3HZ
 
-	    # load random number generator
-	    if [ -f $RANDOM_FILE ]
-	    then
-	    	cat < $RANDOM_FILE >/dev/random
-	    	# overwrite $RANDOM_FILE. We don't want to use this data again
-	    	dd if=/dev/random of=$RANDOM_FILE bs=1024 count=1 2> /dev/null
-	    else
-		# We couldn't find the old state to restart from, so use a binary
-		# file and the current date instead, even if this is less than ideal.
-		cat /bin/sh >> /dev/urandom
-		date >> /dev/urandom
+	    # Mix saved state, but do not assume that a file is fresh entropy.
+	    # Never substitute a public binary or the current date.
+	    if [ -f "$RANDOM_FILE" ] && [ ! -L "$RANDOM_FILE" ]; then
+		cat < "$RANDOM_FILE" >/dev/random ||
+		    echo "MINIX startup: cannot mix saved random state" >&2
+	    fi
+
+	    # Networking and state rotation require a real, seeded driver.
+	    entropy_tries=0
+	    while :; do
+		entropy_bytes=$(dd if=/dev/urandom bs=32 count=1 2>/dev/null | wc -c)
+		[ "$entropy_bytes" -eq 32 ] && break
+		entropy_tries=$((entropy_tries + 1))
+		if [ "$entropy_tries" -ge 300 ]; then
+		    echo "MINIX startup: random service has no usable entropy" >&2
+		    exit 1
+		fi
+		sleep 1
+	    done
+	    if grep ' \/usr .*rw.*' /etc/mtab >/dev/null; then
+		save_random_state "$RANDOM_FILE" ||
+		    echo "MINIX startup: cannot rotate random state" >&2
 	    fi
     fi
 
@@ -465,16 +492,12 @@ start)
     test -f /usr/etc/daily && sh /usr/etc/daily boot &
 ;;
 stop)
-    	# Save random data, if /usr is mounted rw.
-	if grep ' \/usr .*rw.*' /etc/mtab >/dev/null
-	then
-	  if dd if=/dev/random of=$RANDOM_FILE.new bs=1024 count=1 2>/dev/null
-    	  then
-    		mv $RANDOM_FILE.new $RANDOM_FILE
-	  else
-		echo 'Failed to save random data.'
-	  fi
-	fi
+    # Save random state only when /usr is mounted read-write.
+    if grep ' \/usr .*rw.*' /etc/mtab >/dev/null; then
+	save_random_state "$RANDOM_FILE" ||
+	    echo 'Failed to save random data.' >&2
+    fi
+
 esac
 # Preserve the original exit status rather than hiding a failure.
 status=$?

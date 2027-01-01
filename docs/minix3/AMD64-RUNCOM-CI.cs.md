@@ -1093,3 +1093,26 @@ ovladač bez kopírování dat. Nevytváříme uzel, neaktivujeme službu,
 neuvolňujeme oprávnění a nepoužíváme slabou náhradní entropii.
 Nativní aktivace a bezpečný zdroj entropie stále vyžadují řádný životní
 cyklus RS/PM/VM.
+
+### Politika entropie a obnova uloženého seedu
+
+Produkční random promíchává běžné zápisy, uložený stav a dosavadní
+autorizovaný vstup VirtIO bez přidělování entropického kreditu. Start již
+nepoužívá veřejný binární soubor ani datum jako zdroj entropie. Na AMD64
+se časové vzorky pouze promíchávají; inicializace vyžaduje úplnou
+256bitovou dávku z důvěryhodného RDSEED procesoru či hypervizoru, případně
+z jeho RDRAND CSPRNG, pokud RDSEED není dostupné. Instrukce se volají
+pouze při podpoře CPUID, zkrácená, neúspěšná nebo opakující se dávka se
+neuznává. Na i386 zůstává dosavadní časový odhad, běžné zápisy však už
+nemohou inicializovat generátor na žádné z obou architektur.
+
+Start nainstalovaného systému vyčká na úspěšné načtení 32 bajtů před
+startem sítě. Stav obmění až po úplném načtení 1024 bajtů do soukromého
+dočasného souboru a přejmenování; při chybě zůstane starý soubor. Při
+vypnutí se používá shodný postup. VM bez důvěryhodné instrukce nadále
+vrací EAGAIN, včetně konfigurací QEMU bez podpory těchto instrukcí.
+Explicitně důvěryhodný virtuální zdroj a skutečná dynamická aktivace
+random dosud nejsou kvalifikovány. Hostované testy ověřují chyby zdroje,
+odmítnutí neúplných/opakujících se dávek, výstup skutečného AES, reset,
+nulový kredit běžných vstupů a bezpečnou obměnu stavu. Nejde o důkaz
+fyzické entropie ani nativního spuštění služby.

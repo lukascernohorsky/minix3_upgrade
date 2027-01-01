@@ -125,8 +125,57 @@ static void expect_pool(const uint8_t *data,size_t len)
 	assert(!memcmp(a,b,sizeof(a)));
 	assert(samples==0 && !random_isseeded());
 }
+#if defined(__x86_64__) && defined(__LP64__)
+/* Deterministic host fixtures test only the private batch acceptance path;
+ * these values never enter a production driver or guest. */
+static unsigned seed_calls, seed_mode;
+static int test_seed_word(uint64_t *word)
+{
+	++seed_calls;
+	if (seed_mode==0 || (seed_mode==1 && seed_calls>2)) return 0;
+	if (seed_mode==2) { *word=7; return 1; }
+	if (seed_mode==3 && (seed_calls%2)) return 0;
+	*word=0x3040506070809000ULL + seed_calls;
+	return 1;
+}
+static void test_seed_policy(void)
+{
+	unsigned char zeros[1024]={0}, output[32], again[32];
+	random_init();
+	/* Neither public writes nor timing can establish initial AMD64 seed. */
+	for(unsigned i=0;i<16;++i)random_mixbytes(zeros,sizeof(zeros));
+	for(unsigned i=0;i<1024;++i)add_sample(0,(unsigned long)(i*127U+i*i));
+	assert(!random_isseeded() && samples==0);
+	seed_mode=0; seed_calls=0;
+	assert(!random_seed_from_source(test_seed_word) && seed_calls==HARDWARE_SEED_ATTEMPTS);
+	assert(!random_isseeded() && reseed_count==0 && samples==0);
+	seed_mode=1; seed_calls=0;
+	assert(!random_seed_from_source(test_seed_word) && seed_calls==2+HARDWARE_SEED_ATTEMPTS);
+	assert(!random_isseeded() && reseed_count==0 && samples==0);
+	seed_mode=2; seed_calls=0;
+	assert(!random_seed_from_source(test_seed_word) && seed_calls==2);
+	assert(!random_isseeded() && reseed_count==0 && samples==0);
+	seed_mode=3; seed_calls=0;
+	assert(random_seed_from_source(test_seed_word) && seed_calls==8);
+	assert(random_isseeded() && reseed_count==1 && samples==0);
+	random_getbytes(output,sizeof(output));
+	random_getbytes(again,sizeof(again));
+	assert(memcmp(output,again,sizeof(output)) && memcmp(output,zeros,sizeof(output)));
+	seed_mode=0; seed_calls=0;
+	assert(!random_seed_from_source(test_seed_word));
+	assert(random_isseeded() && reseed_count==1);
+	seed_mode=3; seed_calls=0;
+	assert(random_seed_from_source(test_seed_word) && reseed_count==2);
+	random_init();
+	assert(!random_isseeded() && samples==0 && reseed_count==0);
+	puts("PASS: AMD64 seed policy, zero-credit writes/timing, bounded source failure, partial/repeated sample refusal, reseed/reset and real AES output (host fixture)");
+}
+#endif
 int main(void)
 {
+#if defined(__x86_64__) && defined(__LP64__)
+	test_seed_policy();
+#endif
 	uint8_t input[256];
 	message m={.m_source=55,.m_type=RANDOM_VIRTIO_MIX,.m1_i1=3,.m1_i2=8};
 	for(size_t i=0;i<sizeof(input);i++) input[i]=(uint8_t)(i+17);

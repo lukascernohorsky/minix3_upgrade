@@ -21,7 +21,9 @@ esac
 "${CC:-cc}" -std=gnu99 -ffunction-sections -fdata-sections -Wl,--gc-sections \
     -include stdint.h -DHAVE_SYS_ENDIAN_H=1 -I"$tmp/host" -Iminix/lib/libvirtio \
     $san releasetools/test_virtio_rng_service.c minix/lib/libvirtio/virtio_rng_core.c \
-    common/lib/libc/hash/sha2/sha2.c -o "$tmp/host-test"
+    common/lib/libc/hash/sha2/sha2.c \
+    minix/drivers/system/random/aes/rijndael_api.c \
+    minix/drivers/system/random/aes/rijndael_alg.c -o "$tmp/host-test"
 "$tmp/host-test"
 . releasetools/virtio_verify_elf.sh
 build_objects()

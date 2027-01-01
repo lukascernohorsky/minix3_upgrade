@@ -135,6 +135,7 @@ static ssize_t r_read(devminor_t minor, u64_t UNUSED(position),
 	chunk = MIN(size - offset, RANDOM_BUF_SIZE);
 	random_getbytes(random_buf, chunk);
 	r = sys_safecopyto(endpt, grant, offset, (vir_bytes)random_buf, chunk);
+	explicit_memset(random_buf, 0, chunk);
 	if (r != OK) {
 		printf("random: sys_safecopyto failed for proc %d, grant %d\n",
 			endpt, grant);
@@ -167,7 +168,8 @@ static ssize_t r_write(devminor_t minor, u64_t UNUSED(position),
 			" grant %d\n", endpt, grant);
 		return r;
 	}
-	random_putbytes(random_buf, chunk);
+	random_mixbytes(random_buf, chunk);
+	explicit_memset(random_buf, 0, chunk);
   }
 
   return size;
@@ -245,6 +247,8 @@ static void r_random(clock_t UNUSED(stamp))
   u32_t hi, lo;
   rand_t r;
   int nextperiod = random_isseeded() ? KRANDOM_PERIOD*500 : KRANDOM_PERIOD;
+
+  random_refresh_entropy();
 
   if (!random_isseeded()) {
 	/* Recovery must not wait for each individual bin to become full.

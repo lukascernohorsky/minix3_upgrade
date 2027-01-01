@@ -39,6 +39,7 @@ typedef uint64_t u64_t;
 typedef int endpoint_t,cp_grant_id_t,cdev_id_t;
 typedef uintptr_t vir_bytes;
 static char random_buf[RANDOM_BUF_SIZE];
+static void *explicit_memset(void *p,int c,size_t n){volatile unsigned char *v=p;for(size_t i=0;i<n;++i)v[i]=(unsigned char)c;return p;}
 static int seeded,fail_copy;
 static unsigned draws,copies;
 static size_t received;
@@ -58,10 +59,12 @@ int main(void){
     seeded=1;assert(r_read(0,0,42,7,0,0,0)==0&&!draws&&!copies);
     assert(r_read(0,0,42,7,sizeof(destination),0,0)==(ssize_t)sizeof(destination));
     assert(draws==3&&copies==3&&received==sizeof(destination));
+    for(size_t i=0;i<sizeof(random_buf);i++)assert(!random_buf[i]);
     for(size_t i=0;i<sizeof(destination);i++)assert(destination[i]==0x55);
     draws=copies=0;received=0;fail_copy=1;
     assert(r_read(0,0,42,7,sizeof(destination),0,0)==EIO);
     assert(draws==2&&copies==2&&received==1024);
+    for(size_t i=0;i<sizeof(random_buf);i++)assert(!random_buf[i]);
     puts("PASS: actual random read refuses unseeded and invalid minor; bounded ordinary copy contract");
     return 0;
 }

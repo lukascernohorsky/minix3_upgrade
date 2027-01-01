@@ -58,6 +58,9 @@ jobs:
           sh releasetools/test_amd64_archive_pax_diag.sh
           MINIX_RANDOM_STAGE_SANITIZE=2 sh releasetools/test_amd64_random_stage.sh
           MINIX_AES_ALIGN_SANITIZE=2 sh releasetools/test_random_aes_alignment.sh
+          VIRTIO_RNG_UBSAN=1 sh releasetools/test_virtio_rng_service.sh
+          python3 releasetools/test_random_bins.py
+          sh releasetools/test_random_state.sh
           sh releasetools/test_amd64_archive_append_diag.sh
           case "$GITHUB_REF_NAME" in
             tests/amd64-runcom-completion-vm-boot-supervisor-20261230)
