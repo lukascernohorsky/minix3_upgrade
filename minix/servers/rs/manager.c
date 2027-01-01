@@ -476,23 +476,19 @@ struct rproc *rp;
           printf("RS: %s marked for cleanup at %s:%d\n", srv_to_string(rp),
               file, line);
 
-      /* Unlink service the first time. */
-      if(rp->r_next_rp) {
+      /* Like free_slot, withdraw only reciprocal links that are still
+       * owned by this slot. A delayed cleanup must not unlink a newer
+       * independent replica or update instance. */
+      if (rp->r_next_rp && rp->r_next_rp->r_prev_rp == rp)
           rp->r_next_rp->r_prev_rp = NULL;
-          rp->r_next_rp = NULL;
-      }
-      if(rp->r_prev_rp) {
+      if (rp->r_prev_rp && rp->r_prev_rp->r_next_rp == rp)
           rp->r_prev_rp->r_next_rp = NULL;
-          rp->r_prev_rp = NULL;
-      }
-      if(rp->r_new_rp) {
+      if (rp->r_new_rp && rp->r_new_rp->r_old_rp == rp)
           rp->r_new_rp->r_old_rp = NULL;
-          rp->r_new_rp = NULL;
-      }
-      if(rp->r_old_rp) {
+      if (rp->r_old_rp && rp->r_old_rp->r_new_rp == rp)
           rp->r_old_rp->r_new_rp = NULL;
-          rp->r_old_rp = NULL;
-      }
+      rp->r_next_rp = rp->r_prev_rp = NULL;
+      rp->r_new_rp = rp->r_old_rp = NULL;
       rp->r_flags |= RS_DEAD;
 
       /* Make sure the service can no longer run and unblock IPC callers. */

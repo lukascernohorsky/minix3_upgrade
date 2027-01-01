@@ -116,7 +116,10 @@
 #include <sys/ioc_disk.h>
 #include <sys/mman.h>
 #include <assert.h>
+#include <ctype.h>
+#include <errno.h>
 #include <inttypes.h>
+#include <stdlib.h>
 
 #include "ahci.h"
 #include "ahci_bounds.h"
@@ -242,6 +245,7 @@ static void port_timeout(int arg);
 static void port_disconnect(struct port_state *ps);
 
 static char *ahci_portname(struct port_state *ps);
+static int ahci_set_mapping(u32_t mask);
 static int ahci_open(devminor_t minor, int access);
 static int ahci_close(devminor_t minor);
 static ssize_t ahci_transfer(devminor_t minor, int do_write, u64_t position,
@@ -2338,6 +2342,11 @@ static void ahci_init(int devind)
 	if (!ahci_port_mask_valid(mask, hba_state.nr_ports))
 		panic("AHCI implemented ports exceed mapped register window");
 
+	/* Resolve a unique device-to-port map before allocating or exposing
+	 * DMA buffers. Never substitute a different disk for bad settings. */
+	if ((r = ahci_set_mapping(mask)) != OK)
+		panic("AHCI invalid port mapping: %d", r);
+
 	/* Preflight all implemented command/FIS engines before publishing
 	 * any DMA addresses; HR readback alone is not proof of halt.
 	 */
@@ -2354,7 +2363,6 @@ static void ahci_init(int devind)
 	}
 
 	for (port = 0; port < hba_state.nr_ports; port++) {
-		port_state[port].device = NO_DEVICE;
 		port_state[port].state = STATE_NO_PORT;
 
 		if (mask & (ahci_bit(port)))
@@ -2548,54 +2556,71 @@ static void ahci_get_params(void)
 /*===========================================================================*
  *				ahci_set_mapping			     *
  *===========================================================================*/
-static void ahci_set_mapping(void)
+static int ahci_set_mapping(u32_t mask)
 {
-	/* Construct a mapping from device nodes to port numbers.
-	 */
-	char key[16], val[32], *p;
-	unsigned int port;
-	int i, j;
+	/* A worker/device number must identify exactly one implemented port,
+	 * and each mapped port must have exactly one reverse device number.
+	 * Stage the full map before updating either direction. */
+	char key[16], val[128], *p, *end;
+	int map[MAX_DRIVES];
+	u32_t used = 0;
+	unsigned long port;
+	int i, j, r;
 
-	/* Start off with a mapping that includes implemented ports only, in
-	 * order. We choose this mapping over an identity mapping to maximize
-	 * the chance that the user will be able to access the first MAX_DRIVES
-	 * devices. Note that we can only do this after initializing the HBA.
-	 */
-	for (i = j = 0; i < NR_PORTS && j < MAX_DRIVES; i++)
-		if (port_state[i].state != STATE_NO_PORT)
-			ahci_map[j++] = i;
+	r = snprintf(key, sizeof(key), "ahci%d_map", ahci_instance);
+	if (r < 0 || (size_t)r >= sizeof(key))
+		return EINVAL;
+	r = env_get_param(key, val, sizeof(val));
+	for (i = 0; i < MAX_DRIVES; i++)
+		map[i] = NO_PORT;
 
-	for ( ; j < MAX_DRIVES; j++)
-		ahci_map[j] = NO_PORT;
-
-	/* See if the user specified a custom mapping. Unlike all other
-	 * configuration options, this is a per-instance setting.
-	 */
-	strlcpy(key, "ahci0_map", sizeof(key));
-	key[4] += ahci_instance;
-
-	if (env_get_param(key, val, sizeof(val)) == OK) {
-		/* Parse the mapping, which is assumed to be a comma-separated
-		 * list of zero-based port numbers.
-		 */
+	if (r == ESRCH) {
+		/* No override: include implemented ports in ascending order. */
+		for (i = j = 0; i < NR_PORTS && j < MAX_DRIVES; i++)
+			if (mask & ahci_bit(i))
+				map[j++] = i;
+	} else if (r == OK) {
 		p = val;
-
-		for (i = 0; i < MAX_DRIVES; i++) {
-			if (*p) {
-				port = (unsigned int) strtoul(p, &p, 0);
-
-				if (*p) p++;
-
-				ahci_map[i] = port % NR_PORTS;
-			}
-			else ahci_map[i] = NO_PORT;
+		/* An explicit empty list leaves every device unassigned. */
+		while (isspace((unsigned char)*p))
+			p++;
+		for (i = 0; *p; i++) {
+			if (i >= MAX_DRIVES || !isdigit((unsigned char)*p))
+				return EINVAL;
+			errno = 0;
+			port = strtoul(p, &end, 0);
+			if (errno || end == p || port >= NR_PORTS ||
+			    !(mask & ahci_bit((unsigned)port)) ||
+			    (used & ahci_bit((unsigned)port)))
+				return EINVAL;
+			map[i] = (int)port;
+			used |= ahci_bit((unsigned)port);
+			p = end;
+			while (isspace((unsigned char)*p))
+				p++;
+			if (!*p)
+				break;
+			if (*p++ != ',')
+				return EINVAL;
+			while (isspace((unsigned char)*p))
+				p++;
+			if (!*p)
+				return EINVAL;
 		}
+	} else {
+		/* Missing and unreadable/truncated settings are not equivalent. */
+		return r;
 	}
 
-	/* Create a reverse mapping. */
-	for (i = 0; i < MAX_DRIVES; i++)
-		if ((j = ahci_map[i]) != NO_PORT)
-			port_state[j].device = i;
+	for (i = 0; i < NR_PORTS; i++)
+		port_state[i].device = NO_DEVICE;
+	for (i = 0; i < MAX_DRIVES; i++) {
+		ahci_map[i] = map[i];
+		if (map[i] != NO_PORT)
+			port_state[map[i]].device = i;
+	}
+
+	return OK;
 }
 
 /*===========================================================================*
@@ -2618,9 +2643,6 @@ static int sef_cb_init_fresh(int type, sef_init_info_t *UNUSED(info))
 
 	/* Initialize the device we found. */
 	ahci_init(devind);
-
-	/* Create a mapping from device nodes to port numbers. */
-	ahci_set_mapping();
 
 	/* Announce that we are up. */
 	blockdriver_announce(type);

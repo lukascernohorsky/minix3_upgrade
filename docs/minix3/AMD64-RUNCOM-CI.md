@@ -1336,3 +1336,38 @@ root and installer stage. No RS/PM/VM gate, boot limit or installer
 protection is changed. Actual PCI/AHCI activation, flush on a MINIX
 guest, clean installation and independent BIOS/UEFI SATA login remain
 unverified.
+
+### RS cleanup ownership and AHCI port identity (after CI #110)
+
+[CI #110](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53150674001)
+passed IPC56 and IPC120 for `c32132fae41a3affe0ac7e37be38ad47bc64b26f`,
+including the hosted probe and installed-image controls. It still does
+not constitute an actual native SATA installation.
+
+Review of the actual AHCI device mapping confirmed that a repeated
+port in an explicit setting could produce two device numbers for one
+port while the reverse mapping identified only one of them. The real
+old routine reproduced the inconsistency in an inert host fixture.
+The driver now validates a temporary forward map against the actual
+implemented-port mask before allocating port buffers or enabling PCI
+bus mastering. It rejects duplicate or unimplemented ports, malformed
+lists, overflow, excess entries, and failed/truncated parameter reads.
+Only an absent parameter selects the original ascending implemented-port
+default. A valid explicit mapping preserves the supplied order and
+existing numeric base syntax; an explicit empty list maps no devices.
+The full instance number is used in the configuration key. Both
+directions are installed together only after complete validation.
+Existing startup tests execute this actual routine and check that no
+part of the map changes on refusal. No PCI authorization or DMA bounds
+are relaxed.
+
+The actual deferred RS cleanup previously cleared a peer's instance link
+without checking whether the reciprocal link still referred to this
+record. The new inert test failed against the old source. The cleanup
+now removes only reciprocal links still owned by the retiring record,
+as the existing free-slot path already does. The same test also checks
+ordinary reciprocal removal and repeat cleanup behavior. It passed both
+normal and UBSan host runs; the AHCI startup, open/close, quiescence and
+scratch evidence host tests passed too. These are concrete production
+correctness fixes shared by i386 and AMD64, not an admission of native
+privileged fork or a qualification of actual AHCI activation.

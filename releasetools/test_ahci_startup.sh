@@ -98,15 +98,109 @@ EOT
 ${CC:-cc} -std=c99 -O1 -Wall -Wextra -Werror -fsanitize=undefined \
     -fno-sanitize-recover=all -I"$tmp" "$tmp/test.c" -o "$tmp/test"
 "$tmp/test"
-# Keep the setup ordering visible in qualification: preflight all ports and
-# initialize backing memory before enabling master access.
+# Execute the actual mapping routine with an inert controller port mask.
+awk '/^static int ahci_set_mapping\(u32_t mask\)$/ { on=1 }
+     on { print }
+     on && /^}/ { exit }' "$src" > "$tmp/mapping.inc"
+test -s "$tmp/mapping.inc"
+cat > "$tmp/mapping.c" <<'EOT'
+#include <assert.h>
+#include <ctype.h>
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "ahci_bounds.h"
+typedef uint32_t u32_t;
+#define NR_PORTS 32
+#define MAX_DRIVES 8
+#define NO_DEVICE (-1)
+#define NO_PORT (-1)
+#define OK 0
+static int ahci_instance, ahci_map[MAX_DRIVES];
+static struct { int device; } port_state[NR_PORTS];
+static const char *setting, *key_expected="ahci0_map";
+static int param_status;
+static int env_get_param(const char *key,char *value,int max_len)
+{
+	assert(!strcmp(key,key_expected));
+	if (param_status != OK) return param_status;
+	assert(setting);
+	if (strlen(setting)+1>(size_t)max_len) return E2BIG;
+	strcpy(value,setting);
+	return OK;
+}
+#include "mapping.inc"
+static void check(const int *wanted)
+{
+	for (int i=0;i<MAX_DRIVES;i++) assert(ahci_map[i]==wanted[i]);
+	for (int p=0;p<NR_PORTS;p++) {
+		int d=NO_DEVICE;
+		for (int i=0;i<MAX_DRIVES;i++)
+			if (wanted[i]==p) {
+				assert(d==NO_DEVICE);
+				d=i;
+			}
+		assert(port_state[p].device==d);
+	}
+}
+static void reject(const char *value,u32_t mask,int expected)
+{
+	int old_map[MAX_DRIVES], old_reverse[NR_PORTS];
+	memcpy(old_map,ahci_map,sizeof old_map);
+	for (int i=0;i<NR_PORTS;i++) old_reverse[i]=port_state[i].device;
+	setting=value;
+	assert(ahci_set_mapping(mask)==expected);
+	assert(!memcmp(ahci_map,old_map,sizeof old_map));
+	for (int i=0;i<NR_PORTS;i++) assert(port_state[i].device==old_reverse[i]);
+}
+int main(void)
+{
+	const u32_t sparse=ahci_bit(0)|ahci_bit(4)|ahci_bit(31);
+	const int def[MAX_DRIVES]={0,4,31,-1,-1,-1,-1,-1};
+	const int reverse[MAX_DRIVES]={31,0,4,-1,-1,-1,-1,-1};
+	const int empty[MAX_DRIVES]={-1,-1,-1,-1,-1,-1,-1,-1};
+	const int first8[MAX_DRIVES]={0,1,2,3,4,5,6,7};
+	param_status=ESRCH;
+	assert(ahci_set_mapping(sparse)==OK); check(def);
+	assert(ahci_set_mapping(UINT32_MAX)==OK); check(first8);
+	param_status=OK;
+	setting=" 0x1f , 0 , 04 ";
+	assert(ahci_set_mapping(sparse)==OK); check(reverse);
+	const char *invalid[]={"0,0","0,4,0","32","99999999999999999999999999",
+	    "-1","+0","3","0,3","garbage","0:4","0,,4","0,","0 4","0,4,31,",NULL};
+	for (const char **p=invalid; *p; p++)
+		reject(*p,sparse,EINVAL);
+	reject("0,1,2,3,4,5,6,7,8",UINT32_MAX,EINVAL);
+	setting="0,1,2,3,4,5,6,7";
+	assert(ahci_set_mapping(UINT32_MAX)==OK); check(first8);
+	param_status=EIO; reject(NULL,sparse,EIO);
+	param_status=E2BIG; reject(NULL,sparse,E2BIG);
+	param_status=OK;
+	char too_long[256]; memset(too_long,'1',sizeof too_long-1); too_long[sizeof too_long-1]=0;
+	reject(too_long,sparse,E2BIG);
+	setting=""; assert(ahci_set_mapping(sparse)==OK); check(empty);
+	ahci_instance=255; key_expected="ahci255_map"; setting="31,0,4";
+	assert(ahci_set_mapping(sparse)==OK); check(reverse);
+	param_status=ESRCH;
+	assert(ahci_set_mapping(0)==OK); check(empty);
+	puts("PASS: actual AHCI device/port mapping is unique, complete, and unchanged on invalid settings");
+}
+EOT
+${CC:-cc} -std=c99 -O1 -Wall -Wextra -Werror -fsanitize=undefined \
+    -fno-sanitize-recover=all -I"$tmp" -I"$(dirname "$src")" "$tmp/mapping.c" -o "$tmp/mapping"
+"$tmp/mapping"
+# Keep the setup ordering visible in qualification: validate the map and
+# preflight all ports before initializing backing memory/master access.
 awk '/^static void ahci_init\(/ { ininit=1 }
      ininit && /ahci_set_master\(devind, 0\)/ && !disable { disable=NR }
+     ininit && /ahci_set_mapping\(mask\)/ { mapping=NR }
      ininit && /port engine still active after reset/ { preflight=NR }
      ininit && /port_prepare\(&port_state\[port\]\)/ { allocate=NR }
      ininit && /ahci_set_master\(devind, 1\)/ { enable=NR }
      ininit && /port_activate\(&port_state\[port\]\)/ { activate=NR }
-     ininit && /^}/ { exit !(disable && disable < preflight && preflight < allocate && allocate < enable && enable < activate) }' "$src"
+     ininit && /^}/ { exit !(disable && disable < mapping && mapping < preflight && preflight < allocate && allocate < enable && enable < activate) }' "$src"
 # The complete production initializer is too hardware-dependent to call
 # here; independently enforce the sequencing in the actual source.
 awk '

@@ -109,7 +109,24 @@ int main(void) {
   do_sigchld(); assert(event_index==4 && frees==3);
   do_sigchld(); assert(event_index==5 && frees==3);
   assert(scripts==0 && detaches==0 && stops==4);
+  /* Cleanup can be delayed while an independently owned relation is
+   * replaced. Only remove the reciprocal links of this slot. */
+  struct rproc other={0};
+  reset();
+  rproc[0].r_next_rp=rproc[0].r_prev_rp=rproc[0].r_new_rp=rproc[0].r_old_rp=&rproc[1];
+  rproc[1].r_next_rp=rproc[1].r_prev_rp=rproc[1].r_new_rp=rproc[1].r_old_rp=&other;
+  cleanup_service_debug("test",6,&rproc[0]);
+  assert(!rproc[0].r_next_rp && !rproc[0].r_prev_rp && !rproc[0].r_new_rp && !rproc[0].r_old_rp);
+  assert(rproc[1].r_next_rp==&other && rproc[1].r_prev_rp==&other &&
+      rproc[1].r_new_rp==&other && rproc[1].r_old_rp==&other);
+  reset();
+  rproc[0].r_next_rp=rproc[0].r_prev_rp=rproc[0].r_new_rp=rproc[0].r_old_rp=&rproc[1];
+  rproc[1].r_next_rp=rproc[1].r_prev_rp=rproc[1].r_new_rp=rproc[1].r_old_rp=&rproc[0];
+  cleanup_service_debug("test",7,&rproc[0]);
+  assert(!rproc[0].r_next_rp && !rproc[0].r_prev_rp && !rproc[0].r_new_rp && !rproc[0].r_old_rp);
+  assert(!rproc[1].r_next_rp && !rproc[1].r_prev_rp && !rproc[1].r_new_rp && !rproc[1].r_old_rp);
   puts("PASS: actual RS cleanup retains live records after failed termination; SIGCHLD handles EINTR, ECHILD, no child and other errors");
+  puts("PASS: actual RS deferred cleanup removes reciprocal links only");
   return 0;
 }
 C

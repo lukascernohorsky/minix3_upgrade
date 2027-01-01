@@ -1340,3 +1340,37 @@ běžného RAM rootu ani instalační sady. Podmínky RS/PM/VM, bootovací
 limity ani ochrany instalátoru se nemění. Skutečná aktivace PCI/AHCI,
 flush v MINIX guestu, čistá instalace a nezávislé přihlášení z SATA
 v BIOS/UEFI zůstávají neověřené.
+
+### Vlastnictví při úklidu RS a identita AHCI portů po CI #110
+
+[CI #110](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53150674001)
+prošlo v IPC56 i IPC120 pro `c32132fae41a3affe0ac7e37be38ad47bc64b26f`,
+včetně hostovaných kontrol sondy a instalovaného obrazu. Stále nejde
+o skutečnou nativní instalaci na SATA.
+
+Revize skutečného mapování AHCI potvrdila, že opakovaný port v explicitním
+nastavení mohl vytvořit dvě čísla zařízení pro jeden port, zatímco
+zpětné mapování evidovalo jen jedno. Skutečná původní funkce chybu
+reprodukovala v neaktivním hostitelském testu. Ovladač nyní před alokací
+bufferů portů a povolením PCI bus masteringu validuje dočasnou mapu
+proti skutečné masce implementovaných portů. Odmítá duplicitní a
+neimplementované porty, chybné seznamy, přetečení, nadbytečné položky
+i neúspěšné nebo zkrácené načtení parametru. Pouze chybějící parametr
+zvolí původní výchozí vzestupné pořadí implementovaných portů.
+Platná explicitní mapa zachovává zadané pořadí a dosavadní číselné
+soustavy; explicitní prázdný seznam nepřiřadí žádné zařízení.
+Klíč konfigurace používá celé číslo instance. Oba směry mapy se
+zapíší až po úplné validaci. Stávající test startu spouští skutečnou
+funkci a ověřuje, že odmítnutí nezmění žádnou část mapy. Autorizace
+PCI ani omezení DMA se nemění.
+
+Skutečný odložený úklid RS dříve rušil odkaz druhé instance bez ověření,
+zda její zpětný odkaz stále patří uklízenému záznamu. Nový neaktivní
+test na původním kódu prokazatelně selhal. Úklid nyní ruší pouze
+vzájemné odkazy stále vlastněné uklízeným záznamem, stejně jako již
+existující uvolnění slotu. Test ověřuje také běžné odstranění vzájemných
+odkazů a opakovaný úklid. Prošel běžně i pod UBSan; prošly i hostitelské
+testy startu AHCI, open/close, zastavení a kontrol testovacího obrazu.
+Jde o konkrétní opravy produkčního kódu společné pro i386 a AMD64,
+nikoli o povolení nativního privilegovaného forku nebo kvalifikaci
+skutečného startu AHCI.
