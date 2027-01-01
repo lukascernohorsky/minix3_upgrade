@@ -1222,3 +1222,23 @@ povinný původní skutečný příkaz printf a pozdější nezávislé formáto
 testy v hostovaném systému, takže se samotné selhání nepovažuje
 za úspěch. Cíl hostovaného CI je ověřit, zda tato oprava řeší konkrétní
 prázdný výstup; příčina v nativním běhu zatím není definitivně potvrzena.
+
+CI #102 na `a853fc4e` přes opravenou běžnou formátovací cestu opět
+v obou IPC profilech vytvořila prázdný soubor
+(`RESTORE_PROBE_EMPTY`). Oprava hostitelského doformat tedy sama
+nevysvětluje nativní selhání. Nový kombinovaný hostitelský test
+zkompiloval skutečné importované zdroje SHELL printf, NetBSD getopt
+a celé shellové output.c, nikoli parser s C stdio náhradou.
+S hostitelskou kompatibilní vrstvou ověřil přesných 29 bajtů
+v rodiči i potomkovi, odmítnutí zápisu do deskriptoru otevřeného
+jen pro čtení a následný úspěšný zápis, běžně i pod UBSan.
+
+Po původním fatálním selhání v hostovaném systému teď pevná diagnostika
+rozliší stav podřízeného procesu nebo čtyři nezávislé zápisy v tomtéž
+privátním adresáři: echo v potomkovi, printf s konverzí v rodiči,
+literální printf v potomkovi a externí cat. Pouze přesný obsah o
+29 bajtech se správným stavem příkazu platí jako jednotlivý úspěšný
+diagnostický bit. Všech 16 kombinací je povoleno v pevném seznamu
+značek, lokálně testováno, dočasné soubory se uklidí. Ani čtyři
+úspěšné alternativy nepromění neúspěšnou původní operaci na úspěch.
+Nejde o kvalifikaci instalovaného SATA systému.

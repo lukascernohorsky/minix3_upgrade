@@ -271,6 +271,38 @@ restore_probe_failure() {
     fi
     return 1
 }
+# A failed original write remains fatal; compare ordinary alternatives in
+# the same disposable directory with distinct files. Never export raw data.
+restore_diag_exact() {
+    test -f "$1" && [ "$(wc -c < "$1")" -eq 29 ] &&
+        [ "$(/bin/cat "$1")" = 'MINIX native archive fixture' ]
+}
+restore_diag_remove() {
+    if test -e "$1"; then /bin/rm "$1" || return 1; fi
+    test ! -e "$1"
+}
+restore_empty_matrix() {
+    reason=RESTORE_EMPTY_DIAG_CLEANUP
+    e=0 p=0 l=0 c=0
+    test ! -e diag-echo || return 1
+    if ( set -C; echo 'MINIX native archive fixture' > diag-echo ) 2>/dev/null &&
+       restore_diag_exact diag-echo; then e=1; fi
+    restore_diag_remove diag-echo || return 1
+    test ! -e diag-parent || return 1
+    if printf '%s\n' 'MINIX native archive fixture' > diag-parent 2>/dev/null &&
+       restore_diag_exact diag-parent; then p=1; fi
+    restore_diag_remove diag-parent || return 1
+    test ! -e diag-literal || return 1
+    if ( set -C; printf 'MINIX native archive fixture\n' > diag-literal ) 2>/dev/null &&
+       restore_diag_exact diag-literal; then l=1; fi
+    restore_diag_remove diag-literal || return 1
+    test ! -e diag-cat || return 1
+    if /bin/cat ../payload > diag-cat 2>/dev/null &&
+       restore_diag_exact diag-cat; then c=1; fi
+    restore_diag_remove diag-cat || return 1
+    reason=RESTORE_EMPTY_E${e}_P${p}_L${l}_C${c}
+    return 0
+}
 reason=RESTORE_PROBE_CWD
 [ "$(pwd -P)" = "$HOME/$work/plain" ]
 reason=RESTORE_PROBE_DIR
@@ -288,7 +320,20 @@ test ! -e meta-probe
 if ( set -C; printf '%s\n' 'MINIX native archive fixture' > meta-probe ); then
     :
 else
-    restore_probe_failure || exit 1
+    original_rc=$?
+    restore_probe_failure || :
+    if [ "$reason" = RESTORE_PROBE_EMPTY ]; then
+        case "$original_rc" in
+            1) restore_empty_matrix || :;;
+            2) reason=RESTORE_PROBE_CHILD_ERROR;;
+            126|127) reason=RESTORE_PROBE_CHILD_EXEC;;
+            *) if [ "$original_rc" -ge 128 ]; then
+                   reason=RESTORE_PROBE_CHILD_SIGNAL
+               else
+                   reason=RESTORE_PROBE_CHILD_OTHER
+               fi;;
+        esac
+    fi
     exit 1
 fi
 reason=RESTORE_PROBE_MODE

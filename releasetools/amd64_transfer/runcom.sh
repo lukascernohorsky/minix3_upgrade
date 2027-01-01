@@ -104,6 +104,8 @@ sh releasetools/test_minix_printf_builtin.sh
 sh releasetools/test_vfs_last_dir_path.sh
 sh releasetools/test_vfs_open_truncation.sh
 sh releasetools/test_minix_sh_output.sh
+sh releasetools/test_minix_sh_printf_combined.sh
+MINIX_SH_OUTPUT_SANITIZE=1 sh releasetools/test_minix_sh_printf_combined.sh
 sh releasetools/test_minix_sh_format.sh
 MINIX_SH_FORMAT_SANITIZE=1 sh releasetools/test_minix_sh_format.sh
 sh releasetools/test_minix_cat_write.sh
@@ -116,6 +118,7 @@ sh releasetools/test_amd64_random_stage.sh
 sh releasetools/test_random_aes_alignment.sh
 sh releasetools/test_amd64_archive_append_diag.sh
 sh releasetools/test_amd64_archive_restore_probe.sh
+sh releasetools/test_amd64_archive_empty_matrix.sh
 sh releasetools/test_amd64_login_reexec_probe.sh --pipe
 sh releasetools/test_amd64_getty_gate.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
