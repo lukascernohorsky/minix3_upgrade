@@ -476,3 +476,19 @@ a hesla. Úspěch stále vyžaduje všechny etapy ve správném pořadí a kone�
 značku. Skript se vejde do stejného jednoho MFS bloku; paměťové limity a
 předchozí kontroly firmware, identity i rollbacku se nemění. Hostitelské
 zkoušky roury a scanneru prošly včetně odmítnutí předčasné značky.
+
+CI #83 v obou IPC profilech skutečně potvrdila běžné BIOS přihlášení,
+UID/architekturu i zápis a úklid souboru v RAM, poté dosáhla
+`ARCHIVEQA_HOME_OK`, ale selhala před `ARCHIVEQA_TAR_OK`. EFI přihlášení
+prošlo. Další fixture ověřuje fyzický pracovní adresář a známý obsah souboru
+samostatně před spuštěním pax, používá soukromý dočasný adresář a zaznamená
+výhradně pevně vyjmenované příčiny selhání, ne surový výstup programu.
+Po chybové značce se již žádná pozdější značka úspěchu neuzná. Revize
+skutečné MINIX libc našla samostatnou chybu při přesunu cesty na začátek
+bufferu: `strcpy` kopírovalo překrývající se oblasti. ASan ji zachytil na
+běžném vnořeném adresáři se čtyřmi volnými bajty; nyní se používá `memmove`.
+Běžná hostitelská a UBSan zkouška skutečné funkce prošla pro přesný, překrytý
+i velký buffer, malý buffer a obnovu pracovního adresáře. Plná ASan/UBSan
+kontrola zůstává povinná v CI (lokálně se LeakSanitizer nemůže dokončit v
+omezeném prostředí). Souvislost této chyby se selháním pax v hostu zatím
+není prokázána a nejde o ověření instalace na SATA.

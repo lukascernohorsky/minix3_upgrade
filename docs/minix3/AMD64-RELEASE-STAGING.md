@@ -481,3 +481,20 @@ success marker. The read-only script remains within the same single MFS
 block; memory limits and existing firmware/identity/rollback checks are
 unchanged. The host pipe and scanner fixtures pass, including premature
 marker rejection and the separate command sequence.
+
+CI #83 obtained the ordinary BIOS login, UID/machine and RAM file/cleanup
+receipts in both IPC profiles, then reached `ARCHIVEQA_HOME_OK` but failed
+before `ARCHIVEQA_TAR_OK`. EFI login still passed. The next fixture checks
+physical cwd and the known payload independently before invoking pax, uses
+a private temporary directory, and emits only enumerated fixed failure
+categories, never raw child output. A failure category prevents any later
+success marker from being accepted; all earlier checks remain mandatory.
+Review of the actual MINIX libc cwd traversal found a separate concrete
+ordinary-buffer defect: shifting the path to the beginning of its caller's
+buffer used `strcpy` on overlapping ranges. ASan detected the overlap on a
+normal nested directory with only four spare bytes. `memmove` now preserves
+that layout. The production traversal passed native host ordinary and UBSan
+checks of exact, overlapping and large buffers, small-buffer failure and
+cwd restoration; the full ASan/UBSan job remains required in CI (local leak
+sanitizer cannot complete under the restricted executor). This is not yet
+proof that the cwd defect was the guest pax failure; nor is it SATA proof.

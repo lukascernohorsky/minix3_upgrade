@@ -51,14 +51,23 @@ struct auth_scan {
     char line[128];
     size_t used;
     int overflow,step,extended,archive;
-    unsigned archive_phase;
+    unsigned archive_phase,archive_cause;
 };
 enum auth_event { AUTH_NONE, AUTH_PASSWORD, AUTH_ID, AUTH_DONE,
-    AUTH_ARCHIVE_START, AUTH_ARCHIVE_PHASE, AUTH_ARCHIVE_FAILED, AUTH_BASE_PHASE };
+    AUTH_ARCHIVE_START, AUTH_ARCHIVE_PHASE, AUTH_ARCHIVE_FAILED, AUTH_BASE_PHASE,
+    AUTH_ARCHIVE_CAUSE };
 /* Only these fixed whole-line receipts may enter the retained auth log. */
 static const char *const archive_phases[]={"ARCHIVEQA_START","ARCHIVEQA_HOME_OK",
-    "ARCHIVEQA_TAR_OK","ARCHIVEQA_GZIP_OK","ARCHIVEQA_PLAIN_OK",
+    "ARCHIVEQA_PAYLOAD_OK","ARCHIVEQA_TAR_OK","ARCHIVEQA_GZIP_OK","ARCHIVEQA_PLAIN_OK",
     "ARCHIVEQA_PAX_Z_OK","ARCHIVEQA_COMPARE_OK","ARCHIVEQA_OK"};
+/* No arbitrary guest text or status is logged, even on failure. */
+static const char *const archive_causes[]={"ARCHIVEQA_CAUSE_HOME","ARCHIVEQA_CAUSE_CWD",
+    "ARCHIVEQA_CAUSE_PAYLOAD","ARCHIVEQA_CAUSE_PAX_OTHER","ARCHIVEQA_CAUSE_PAX_EXEC",
+    "ARCHIVEQA_CAUSE_PAX_SIGNAL_EXIT","ARCHIVEQA_CAUSE_PAX_CWD","ARCHIVEQA_CAUSE_PAX_SIGNAL",
+    "ARCHIVEQA_CAUSE_PAX_MEMORY","ARCHIVEQA_CAUSE_PAX_OPEN","ARCHIVEQA_CAUSE_PAX_STAT",
+    "ARCHIVEQA_CAUSE_PAX_WRITE","ARCHIVEQA_CAUSE_PAX_USAGE","ARCHIVEQA_CAUSE_GZIP",
+    "ARCHIVEQA_CAUSE_PLAIN","ARCHIVEQA_CAUSE_PAX_Z","ARCHIVEQA_CAUSE_COMPARE",
+    "ARCHIVEQA_CAUSE_CLEANUP"};
 static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
 {
     if (c=='\r' || c=='\n') {
@@ -78,7 +87,18 @@ static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
             } else if (s->step==8 && s->archive) {
                 if (s->used==16 && !memcmp(s->line,"ARCHIVEQA_FAILED",16)) {
                     event=AUTH_ARCHIVE_FAILED;
-                } else if (s->archive_phase<sizeof(archive_phases)/sizeof(*archive_phases)) {
+                } else if (!s->archive_cause) {
+                    for (size_t j=0;j<sizeof(archive_causes)/sizeof(*archive_causes);++j) {
+                        if (s->used==strlen(archive_causes[j]) && !memcmp(s->line,archive_causes[j],s->used)) {
+                            s->archive_cause=(unsigned)j+1;
+                            event=AUTH_ARCHIVE_CAUSE;
+                            break;
+                        }
+                    }
+                }
+                /* A diagnostic is terminal for success even if a later marker appears. */
+                if (event==AUTH_NONE && !s->archive_cause &&
+                    s->archive_phase<sizeof(archive_phases)/sizeof(*archive_phases)) {
                     const char *phase=archive_phases[s->archive_phase];
                     if (s->used==strlen(phase) && !memcmp(s->line,phase,s->used)) {
                         if (++s->archive_phase==sizeof(archive_phases)/sizeof(*archive_phases)) good=1;
@@ -187,18 +207,27 @@ static int selftest(void)
     if (arch.step!=7) return 1;
     if (auth_prompt(&arch,'$')!=AUTH_NONE || auth_prompt(&arch,' ')!=AUTH_ARCHIVE_START) return 1;
     unsigned done=0, phases=0;
-    const char *receipts="echo ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\nARCHIVEQA_OK\r\n";
+    const char *receipts="echo ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_PAYLOAD_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\nARCHIVEQA_OK\r\n";
     for(const unsigned char *p=(const unsigned char *)receipts;*p;++p) {
         enum auth_event event=auth_prompt(&arch,*p);
         if(event==AUTH_DONE) ++done;
         if(event==AUTH_ARCHIVE_PHASE) ++phases;
     }
-    if(done!=1 || phases!=7 || arch.step!=6) return 1;
+    if(done!=1 || phases!=8 || arch.step!=6) return 1;
     struct auth_scan failed={.extended=1,.archive=1,.step=8};
     unsigned errors=0;
     for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_FAILED\r\n";*p;++p)
         if(auth_prompt(&failed,*p)==AUTH_ARCHIVE_FAILED) ++errors;
     if(errors!=1) return 1;
+    struct auth_scan diagnosed={.extended=1,.archive=1,.step=8,.archive_phase=3};
+    unsigned causes=0;
+    const char *diagnostics="ARCHIVEQA_CAUSE_arbitrary\r\nARCHIVEQA_CAUSE_PAX_CWD extra\r\nARCHIVEQA_CAUSE_PAX_CWD\r\nARCHIVEQA_CAUSE_PAX_OPEN\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_OK\r\nARCHIVEQA_FAILED\r\n";
+    for (const unsigned char *p=(const unsigned char *)diagnostics;*p;++p) {
+        enum auth_event event=auth_prompt(&diagnosed,*p);
+        if(event==AUTH_ARCHIVE_CAUSE) ++causes;
+        if(event==AUTH_DONE) return 1;
+    }
+    if(causes!=1 || !diagnosed.archive_cause || diagnosed.archive_phase!=3) return 1;
     puts("PASS: archive fixture requires exact marker after native identity and RAM checks");
     puts("PASS: fixed guest login prompt scanner, at most one username");
     puts("PASS: bootqa prompt and exact identity result, one password and one command");
@@ -286,6 +315,8 @@ int main(int argc,char **argv)
                     write_all(send_fd,command,sizeof(command)-1)<0) goto done;
             } else if(event==AUTH_ARCHIVE_PHASE) {
                 if(fprintf(log,"HOST: %s\n",archive_phases[auth_state.archive_phase-1])<0 || fflush(log)) goto done;
+            } else if(event==AUTH_ARCHIVE_CAUSE) {
+                if(fprintf(log,"HOST: %s\n",archive_causes[auth_state.archive_cause-1])<0 || fflush(log)) goto done;
             } else if(event==AUTH_ARCHIVE_FAILED) {
                 if(fputs("HOST: ARCHIVE FIXTURE FAILED BEFORE COMPLETION\n",log)<0 || fflush(log)) goto done;
                 goto done;
