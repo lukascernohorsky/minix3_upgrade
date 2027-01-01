@@ -8,6 +8,9 @@
 #include "kernel/system.h"
 
 #include <minix/endpoint.h>
+#if defined(__x86_64__) && defined(__LP64__)
+#include "native_boot_vm.h"
+#endif
 
 #if USE_CLEAR
 
@@ -51,6 +54,9 @@ int do_clear(struct proc * caller, message * m_ptr)
   }
 
   /* Remove the process' ability to send and receive messages */
+#if defined(__x86_64__) && defined(__LP64__)
+  amd64_boot_forget_pagefault(rc);
+#endif
   clear_endpoint(rc);
 
   /* Turn off any alarm timers at the clock. */   

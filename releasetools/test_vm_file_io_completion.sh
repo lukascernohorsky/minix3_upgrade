@@ -51,7 +51,7 @@ static struct vir_region region={4096,8192,VR_WRITABLE,&mem_type_mappedfile};
 typedef void (*vfs_callback_t)(struct vmproc *,message *,void *,void *);
 static union {uint64_t align; unsigned char bytes[200];} saved;
 static vfs_callback_t pending;
-static int delay, maps, kills, clears, replies, sends, result;
+static int delay, maps, kills, clears, replies, sends, result, reject_completion;
 static endpoint_t replied;
 static int vm_isokendpt(endpoint_t ep,int *p)
 {
@@ -66,8 +66,25 @@ static int map_pf(struct vmproc *p,struct vir_region *r,vir_bytes off,int wr,vfs
 {assert(p==&vmproc[0] && r==&region && off<region.length && !wr); ++maps;int res=queue_io(cb,state,size);*io=(res==SUSPEND);return res;}
 static int map_handle_memory(struct vmproc *p,struct vir_region *r,vir_bytes off,vir_bytes len,int wr,vfs_callback_t cb,void *state,int size)
 {assert(p==&vmproc[0] && r==&region && off<region.length && len==VM_PAGE_SIZE && !wr);++maps;return queue_io(cb,state,size);}
+#if !MINIX_IPC_CONFIG_NATIVE_AMD64
 static int sys_kill(endpoint_t ep,int sig){assert(ep==1 && sig==SIGSEGV);++kills;return OK;}
-static int sys_vmctl(endpoint_t ep,int cmd,int val){replied=ep;if(cmd==VMCTL_CLEAR_PAGEFAULT){assert(ep==1 && val==0);++clears;}else{assert(cmd==VMCTL_MEMREQ_REPLY);result=val;++replies;}return OK;}
+#endif
+static int sys_vmctl(endpoint_t ep,int cmd,int val)
+{
+    replied=ep;
+    if(cmd==VMCTL_CLEAR_PAGEFAULT){
+        assert(ep==1);
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+        assert(val==0 || val==EFAULT);
+        if(!val && reject_completion) return EFAULT;
+        if(val==EFAULT) ++kills;
+#else
+        assert(val==0);
+#endif
+        ++clears;
+    }else{assert(cmd==VMCTL_MEMREQ_REPLY);result=val;++replies;}
+    return OK;
+}
 static void pt_clearmapcache(void){}
 static void sys_diagctl_stacktrace(endpoint_t ep){(void)ep;}
 static int asynsend3(endpoint_t ep,message *m,int flag){assert(ep==VFS_PROC_NR && flag==AMF_NOREPLY);++sends;result=m->m_type;return OK;}
@@ -87,7 +104,7 @@ static void complete(struct vmproc *target,int status)
 static void reset(void)
 {
     assert(!pending); vmproc[0].vm_flags=VMF_INUSE; vmproc[2].vm_flags=VMF_INUSE;
-    delay=maps=kills=clears=replies=sends=result=0; replied=NONE;
+    delay=maps=kills=clears=replies=sends=result=reject_completion=0; replied=NONE;
 }
 int main(void)
 {
@@ -114,17 +131,28 @@ int main(void)
         assert(handle_memory_start(&vmproc[0],4096,4096,0,KERNEL,3,0,1)==SUSPEND);
         vmproc[2].vm_flags=0;complete(&vmproc[0],OK);assert(maps==1 && !replies);
         reset(); assert(handle_memory_start(&vmproc[0],4097,0,0,NONE,NONE,0,0)==OK && !maps);
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+        reset(); reject_completion=1; handle_pagefault(1,4096,0,0);
+        assert(maps==1 && clears==1 && kills==1);
+#endif
     }
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    puts("PASS: native file read, cancellation and rejected fault completion (288 cases)");
+#else
     puts("PASS: ordinary asynchronous file read, cancellation, exact reply and empty range (256 cases)");
+#endif
     return 0;
 }
 C
 # The actual callbacks historically have unused callback arguments.
-for flags in '' '-fsanitize=undefined -fno-sanitize-recover=all'; do
-    ${CC:-cc} -std=c17 -Wall -Wextra -Werror -Wno-unused-parameter -O2 $flags \
-        -I"$root/minix/servers/vm" "$work/test.c" -o "$work/test"
-    "$work/test" > "$work/ordinary.log"
-    tail -1 "$work/ordinary.log"
+for native in 0 1; do
+    for flags in '' '-fsanitize=undefined -fno-sanitize-recover=all'; do
+        ${CC:-cc} -std=c17 -Wall -Wextra -Werror -Wno-unused-parameter -O2 $flags \
+            -DMINIX_IPC_CONFIG_NATIVE_AMD64="$native" \
+            -I"$root/minix/servers/vm" "$work/test.c" -o "$work/test"
+        "$work/test" > "$work/ordinary.log"
+        tail -1 "$work/ordinary.log"
+    done
 done
 cat > "$work/kernel.c" <<'C'
 #include <assert.h>

@@ -107,3 +107,30 @@ callbackem a prázdnou frontu v obou IPC profilech s UBSan i bez něj.
 Původní fronta tento nový test nesplní. Skutečné vfs.c se přeložilo do
 ELF32 IPC56 a ELF64 IPC56/120. Nativní page fault, uvolnění sdílených listů
 ani souborové mmap uzavřeného kořene tím ještě nejsou aktivovány.
+
+## Nativní předání a dokončení datového page faultu
+
+Vstup AMD64 zachovává všechny obecné registry a oddělí rámec PC/CS/flags/SP/SS
+od vektoru a chybového kódu. Nová cesta je pouze pro již přijaté dynamické
+uživatelské procesy pod správou PM a běžný datový page fault; ostatní
+výjimky zachovávají stávající ochranu. Jádro přepne na svůj kořen, uloží
+skutečný rozšířený kontext, proces zablokuje a předá VM zprávu s příznakem
+FROM_KERNEL. Dokončení znovu ověří úplný endpoint, kořen a skutečné
+oprávnění stránky, teprve poté připustí návrat. Neúspěšné dokončení
+zachová blokaci až do zařazení existujícího signálu SIGSEGV od jádra pro PM.
+Stávající volání správce signálů zůstávají omezená na PM a jím spravované
+čekající signály; další zastavení vyžaduje evidovaný neúspěšný page fault.
+Při exitu se evidovaný požadavek přesného endpointu zruší. Nevznikl nový
+příkaz mapování, další oprávnění ke kořeni ani povolení souborového mmap.
+Ostatní architektury zachovávají dosavadní ABI dokončení.
+
+Lokální test skutečného rámce a těl předání/dokončení prošel 160 běžnými
+životními cykly s UBSan i bez něj. Společný model callbacků prošel 256
+legacy a 288 nativními případy v obou sestaveních. Skutečný integrační
+test inicializace procesu a VMCTL se slinkoval a prošel; nečekaný signál
+v tomto izolovaném testu by vyvolal chybu. Změněné jednotky se přeložily
+do cílových ELF32 a ELF64 objektů pro IPC56/120, assembler odkazuje na
+skutečný dispatcher. Nejde zatím o ověřený skutečný nativní návrat po
+page faultu. Kontrola souborového mmap zůstává uzavřená, než se dokončí
+vlastnictví sdílených listů, COW a lazy fork/exec/unmap. Nové testy jsou
+součástí stávajícího runcom CI.

@@ -46,9 +46,15 @@ int do_vmctl(struct proc * caller, message * m_ptr)
 
   switch(m_ptr->SVMCTL_PARAM) {
 	case VMCTL_CLEAR_PAGEFAULT:
+#if defined(__x86_64__) && defined(__LP64__)
+        if (caller!=proc_addr(VM_PROC_NR) || m_ptr->SVMCTL_PTROOT ||
+            m_ptr->SVMCTL_PTROOT_V || m_ptr->m_vmctl_request.reserved) return EINVAL;
+        return amd64_boot_complete_pagefault(p,m_ptr->SVMCTL_VALUE);
+#else
 		assert(RTS_ISSET(p,RTS_PAGEFAULT));
 		RTS_UNSET(p, RTS_PAGEFAULT);
 		return OK;
+#endif
 	case VMCTL_MEMREQ_GET:
 		/* Send VM the information about the memory request. We can
 		 * not simply send the first request on the list, because IPC

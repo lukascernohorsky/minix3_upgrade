@@ -79,10 +79,17 @@ static void handle_memory_continue(struct vmproc *vmp, message *m, void *arg, vo
 static void pagefault_failed(endpoint_t ep)
 {
     int r;
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+    /* Native VM can complete only the recorded hardware fault; the
+     * kernel queues the corresponding signal to the existing PM. */
+    if ((r=sys_vmctl(ep, VMCTL_CLEAR_PAGEFAULT, EFAULT)) != OK)
+        panic("do_pagefaults: native failure completion: %d", r);
+#else
     if ((r=sys_kill(ep, SIGSEGV)) != OK)
         panic("sys_kill failed: %d", r);
     if ((r=sys_vmctl(ep, VMCTL_CLEAR_PAGEFAULT, 0)) != OK)
         panic("do_pagefaults: sys_vmctl failed: %d", ep);
+#endif
 }
 
 static void handle_pagefault(endpoint_t ep, vir_bytes addr, u32_t err, int retry)
@@ -156,8 +163,11 @@ static void handle_pagefault(endpoint_t ep, vir_bytes addr, u32_t err, int retry
         pt_clearmapcache();
 
 	/* Pagefault is handled, so now reactivate the process. */
-	if((s=sys_vmctl(ep, VMCTL_CLEAR_PAGEFAULT, 0 /*unused*/)) != OK)
-		panic("do_pagefaults: sys_vmctl failed: %d", ep);
+	s=sys_vmctl(ep, VMCTL_CLEAR_PAGEFAULT, 0);
+#if MINIX_IPC_CONFIG_NATIVE_AMD64
+	if (s==EFAULT) { pagefault_failed(ep); return; }
+#endif
+	if (s!=OK) panic("do_pagefaults: sys_vmctl failed: %d", ep);
 }
 
 
@@ -263,6 +273,9 @@ static void handle_memory_final(struct hm_state *state, int result)
  *===========================================================================*/
 void do_pagefaults(message *m)
 {
+	int slot;
+	if (vm_isokendpt(m->m_source,&slot)!=OK ||
+	    (vmproc[slot].vm_flags&VMF_EXITING)) return;
 	handle_pagefault(m->m_source, m->VPF_ADDR, m->VPF_FLAGS, 0);
 }
 

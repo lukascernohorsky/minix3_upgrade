@@ -117,3 +117,36 @@ in both message widths with normal and UBSan builds; the old queue fails
 the new ordinary lifecycle check. The actual vfs.c compiles into ELF32
 IPC56 and ELF64 IPC56/120 objects. This does not yet deliver native faults,
 retire native shared leaves or activate sealed-root file mappings.
+
+## Native data-fault delivery and completion
+
+The AMD64 data page fault entry now preserves all general registers and
+normalizes the hardware PC/CS/flags/SP/SS frame separately from the vector
+and error words. Only already admitted, PM-supervised dynamic user data
+faults reach this path; the existing fatal path remains for supervisor or
+other unqualified exceptions. Capture switches back to the pinned kernel
+root and saves the real extended context before putting the exact process
+into the existing page-fault blocked state. The kernel publishes a
+VM_PAGEFAULT message using FROM_KERNEL, not a user IPC command. VM cannot
+resume a blocked instruction on an absent or insufficiently writable leaf:
+completion uses the existing effective kernel root walk and exact endpoint
+and root receipt. A failed completion keeps the process blocked until the
+kernel queues the existing PM-managed SIGSEGV. PM's existing signal manager
+calls remain scoped to PM and its owned pending signals, and the extra
+stop cases require the actual recorded failed fault. Exit discards the
+exact receipt. No new map command, root authority or file mapping admission
+was added. Other architectures retain their previous completion ABI.
+
+The local native-frame and real publication/completion body regression
+passes 160 ordinary lifecycles in each of the normal and UBSan builds.
+The common callback model passes 256 legacy and 288 native cases in each
+build, including normal failure after the kernel rejects a completion.
+The real kernel process-initialization/VMCTL integration fixture also
+links and passes, with a trap if unexpected signal delivery is invoked
+in that non-running fixture. Actual target ELF32/ELF64 host-model builds
+cover the changed VM and kernel units in IPC56/120; the native assembly
+imports the real dispatcher. The existing runcom now runs these controls.
+This is not yet a live native fault-resume receipt. The file-backed mapping
+admission remains closed pending shared leaf ownership, COW and lazy
+fork/exec/unmap integration; the next CI must verify the real boot and
+existing file mapping acceptance without relaxing any gate.

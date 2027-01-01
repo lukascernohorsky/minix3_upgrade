@@ -1,5 +1,5 @@
 /* Serialized native boot-service dispatcher. Root and leaf ownership are pinned from
- * admission until the bootstrap dispatcher is retired. No demand paging. */
+ * admission until the bootstrap dispatcher is retired. */
 #include "kernel/kernel.h"
 #include "native_boot_vm.h"
 #include "native_directory_io.h"
@@ -10,6 +10,7 @@
 #include "native_startup_io.h"
 #include "native_cpu_tables.h"
 #include "native_user_return.h"
+#include "native_pagefault.h"
 #include "kernel/clock.h"
 #include "kernel/vm.h"
 #include "hw_intr.h"
@@ -323,6 +324,7 @@ static struct amd64_param_scope boot_pm_param;
 /* Ordinary native PM signal stops are recorded by full endpoint.
  * Only these exact stops may be resumed by the startup dispatcher. */
 static struct amd64_pm_signal_stop boot_pm_signal_stop[NR_PROCS];
+static struct amd64_native_fault_record boot_pagefault[NR_PROCS];
 
 
 /* One bounded process-name read in the admitted ordinary PM SYS_EXEC. */
@@ -1330,6 +1332,97 @@ capture_user(struct stackframe_s *f)
     return p;
 }
 
+/* Keep the fault attached to the exact admitted process and its root.
+ * The VM must prove successful installation through the existing root
+ * walk before a blocked instruction can be resumed. Failed ordinary
+ * reads use the existing PM signal path, not an unrestricted kill call. */
+static int
+boot_pagefault_user(struct proc *p)
+{
+    return p && p->p_nr>=NR_BOOT_MODULES && p->p_nr<NR_PROCS &&
+        amd64_boot_copy_ready(p) && priv(p)==priv_addr(USER_PRIV_ID) &&
+        !(priv(p)->s_flags&SYS_PROC) && priv(p)->s_sig_mgr==PM_PROC_NR;
+}
+
+static int
+boot_pagefault_signal_pending(struct proc *p)
+{
+    return boot_pagefault_user(p) && RTS_ISSET(p,RTS_SIG_PENDING) &&
+        amd64_native_fault_matches(&boot_pagefault[p->p_nr],p->p_endpoint,
+            p->p_seg.p_cr3,AMD64_NATIVE_FAULT_SIGNAL);
+}
+
+void
+amd64_boot_forget_pagefault(struct proc *p)
+{
+    if (p && p->p_nr>=NR_BOOT_MODULES && p->p_nr<NR_PROCS)
+        amd64_native_fault_forget(&boot_pagefault[p->p_nr],p->p_endpoint);
+}
+
+int
+amd64_boot_complete_pagefault(struct proc *p, int result)
+{
+    if (!amd64_boot_kernel_active() || !boot_pagefault_user(p) ||
+        !RTS_ISSET(p,RTS_PAGEFAULT) || RTS_ISSET(p,RTS_SENDING) ||
+        (result!=OK && result!=EFAULT)) return EINVAL;
+    struct amd64_native_fault_record *r=&boot_pagefault[p->p_nr];
+    if (!amd64_native_fault_matches(r,p->p_endpoint,p->p_seg.p_cr3,
+            AMD64_NATIVE_FAULT_WAIT)) return EINVAL;
+    if (result==OK) {
+        phys_bytes pa;
+        uint64_t leaf;
+        if (r->address>=kinfo.user_end || vm_lookup(p,r->address,&pa,&leaf)!=OK ||
+            ((r->error&AMD64_NATIVE_PF_WRITE) && !(leaf&AMD64_BOOTSTRAP_PTE_WRITE)))
+            return EFAULT; /* Still blocked, VM must report failure. */
+        amd64_native_fault_forget(r,p->p_endpoint);
+    } else {
+        r->phase=AMD64_NATIVE_FAULT_SIGNAL;
+        cause_sig(p->p_nr,SIGSEGV); /* SIG_PENDING blocks before fault clear. */
+    }
+    RTS_UNSET(p,RTS_PAGEFAULT);
+    return OK;
+}
+
+static void
+boot_publish_pagefault(struct proc *p, uint64_t address, uint64_t error)
+{
+    struct amd64_native_fault_record *r=&boot_pagefault[p->p_nr];
+    if (r->phase!=AMD64_NATIVE_FAULT_NONE && r->endpoint==p->p_endpoint)
+        panic("duplicate native page fault");
+    *r=(struct amd64_native_fault_record){p->p_endpoint,p->p_seg.p_cr3,
+        address,error,AMD64_NATIVE_FAULT_WAIT};
+    RTS_SET(p,RTS_PAGEFAULT);
+    if (address>=kinfo.user_end) {
+        if (amd64_boot_complete_pagefault(p,EFAULT)!=OK)
+            panic("native user fault completion");
+    } else {
+        message m;
+        memset(&m,0,sizeof(m));
+        m.m_source=p->p_endpoint;
+        m.m_type=VM_PAGEFAULT;
+        m.VPF_ADDR=address;
+        m.VPF_FLAGS=(u32_t)error;
+        if (mini_send(p,VM_PROC_NR,&m,FROM_KERNEL)!=OK)
+            panic("native VM page fault delivery");
+    }
+}
+
+struct stackframe_s *
+amd64_boot_dispatch_pagefault(const struct amd64_native_fault_frame *fault)
+{
+    uint64_t address;
+    __asm__ volatile("mov %%cr2,%0":"=r"(address)::"memory");
+    struct stackframe_s frame;
+    struct proc *p=get_cpulocal_var(proc_ptr), *vm=proc_addr(VM_PROC_NR);
+    if (!amd64_native_fault_normalize(fault,AMD64_NATIVE_UCODE,
+            AMD64_NATIVE_UDATA,&frame) || !boot_vm_supervisor_done ||
+        !boot_pagefault_user(p) || !amd64_boot_copy_ready(vm))
+        panic("unqualified native user page fault");
+    p=capture_user(&frame);
+    boot_publish_pagefault(p,address,fault->error);
+    return amd64_boot_resume();
+}
+
 struct stackframe_s *
 amd64_boot_dispatch_irq(struct stackframe_s *f, int irq)
 {
@@ -2213,6 +2306,15 @@ static int
 boot_service_request_allowed(struct proc *p, const message *m)
 {
     switch (m->m_type) {
+    case SYS_GETKSIG:
+        /* Existing signal-manager handler also checks each target's manager. */
+        return p==proc_addr(PM_PROC_NR) && p->p_endpoint==PM_PROC_NR ? OK : EPERM;
+    case SYS_ENDKSIG: {
+        struct proc *target=endpoint_lookup(m->m_sigcalls.endpt);
+        return p==proc_addr(PM_PROC_NR) && p->p_endpoint==PM_PROC_NR &&
+            target && priv(target) && priv(target)->s_sig_mgr==PM_PROC_NR &&
+            RTS_ISSET(target,RTS_SIG_PENDING) ? OK : EPERM;
+    }
     case SYS_CLEAR: {
         struct proc *target=endpoint_lookup(m->m_lsys_krn_sys_clear.endpt);
         if (p!=proc_addr(PM_PROC_NR) || !target || target->p_nr<NR_BOOT_MODULES ||
@@ -2236,14 +2338,17 @@ boot_service_request_allowed(struct proc *p, const message *m)
         /* Exit/exec stop remains a dynamic-user operation; INIT only
          * participates in the ordinary caught-signal stop/resume pair. */
         if (m->RC_ACTION==RC_STOP && !m->RC_FLAGS)
-            return target->p_nr>=NR_BOOT_MODULES && receiving && from_pm ? OK : EPERM;
+            return target->p_nr>=NR_BOOT_MODULES && ((receiving && from_pm) ||
+                boot_pagefault_signal_pending(target)) ? OK : EPERM;
         /* A normal PM signal stop may interrupt a pending PM or VFS
          * call. Do not admit unrelated running/sending processes here.
          * The common do_runctl handler sets the actual stop/delay flags. */
         if (m->RC_ACTION==RC_STOP && m->RC_FLAGS==RC_DELAY)
-            return amd64_pm_delay_waiting(receiving,from_pm ||
+            return (amd64_pm_delay_waiting(receiving,from_pm ||
                 target->p_getfrom_e==proc_addr(VFS_PROC_NR)->p_endpoint,
-                RTS_ISSET(target,RTS_SENDING),stopped) ? OK : EPERM;
+                RTS_ISSET(target,RTS_SENDING),stopped) ||
+                (boot_pagefault_signal_pending(target) &&
+                 !RTS_ISSET(target,RTS_SENDING) && !stopped)) ? OK : EPERM;
         if (m->RC_ACTION==RC_RESUME && !m->RC_FLAGS)
             return amd64_pm_signal_resume_matches(
                 &boot_pm_signal_stop[target->p_nr],target->p_endpoint,stopped) ? OK : EPERM;
@@ -2552,6 +2657,17 @@ amd64_boot_dispatch_kcall(struct stackframe_s *f, int ipc)
 
 #endif
             kernel_call((message *)f->di,p);
+            if (p==proc_addr(PM_PROC_NR) && request.m_type==SYS_ENDKSIG) {
+                struct proc *target=endpoint_lookup(request.m_sigcalls.endpt);
+                message reply;
+                if (boot_pagefault_user(target) &&
+                    amd64_native_fault_matches(&boot_pagefault[target->p_nr],
+                        target->p_endpoint,target->p_seg.p_cr3,AMD64_NATIVE_FAULT_SIGNAL) &&
+                    copy_msg_from_user((message *)f->di,&reply)==OK &&
+                    reply.m_source==SYSTEM && reply.m_type==OK &&
+                    !RTS_ISSET(target,RTS_SIG_PENDING))
+                    amd64_boot_forget_pagefault(target);
+            }
             boot_rs_sched_result(p,&request,f->di);
             /* RS main requests machine info after its boot-init loop.
              * Use only the successful ordinary reply as readiness evidence. */

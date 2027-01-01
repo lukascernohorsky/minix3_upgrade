@@ -137,8 +137,14 @@ int main(void)
 		continue;
 	}
 	who_e = msg.m_source;
-	if(vm_isokendpt(who_e, &caller_slot) != OK)
+	if(vm_isokendpt(who_e, &caller_slot) != OK) {
+		/* A delivered kernel fault may outlive its original endpoint.
+		 * Never interpret the recycled slot as a new requester. */
+		if (msg.m_type==VM_PAGEFAULT &&
+		    IPC_STATUS_FLAGS_TEST(rcv_sts, IPC_FLG_MSG_FROM_KERNEL))
+			continue;
 		panic("invalid caller %d", who_e);
+	}
 
 	/* We depend on this being false for the initialized value. */
 	assert(!IS_VFS_FS_TRANSID(transid));

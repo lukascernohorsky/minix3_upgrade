@@ -13,6 +13,9 @@ int __wrap_data_copy(endpoint_t from, vir_bytes src, endpoint_t to, vir_bytes ds
 void panic(const char *fmt, ...) { __builtin_trap(); }
 void __wrap_enqueue(struct proc *rp) { __builtin_trap(); }
 void __wrap_dequeue(struct proc *rp) { (void)rp; __builtin_trap(); }
+/* This fixture exercises proc initialization and rejected VMCTL requests,
+ * never actual fault signal delivery. Fail if that path is reached. */
+void __wrap_cause_sig(proc_nr_t nr,int signo) { (void)nr; (void)signo; __builtin_trap(); }
 void save_fpu(struct proc *rp) { if (proc_used_fpu(rp)) __builtin_trap(); }
 void __assert13(const char *file, int line, const char *func, const char *expr);
 void __assert13(const char *file, int line, const char *func, const char *expr)

@@ -48,7 +48,7 @@ if grep -Eq " (amd64_kernel_pre_entry|__k_unpaged_kmain|arch_do_vmctl|arch_boot_
 nm --defined-only "$work/core.rel" | grep -E ' T (__k_unpaged_)?kmain$'
 nm --defined-only "$work/core.rel" > "$work/core-symbols"
 if grep -Eq " (test_gate|amd64_test_tables|amd64_test_vm_ready)$" "$work/core-imports"; then exit 1; fi
-for symbol in amd64_native_irq0 boot_cpu_init_timer timer_int_handler amd64_boot_enter amd64_boot_resume prot_init arch_init arch_post_init read_tsc_64 amd64_boot_fault minix_amd64_activate_cpu_tables amd64_native_kernel_entry amd64_native_ipc amd64_native_kcall amd64_boot_dispatch_kcall amd64_kernel_pre_entry amd64_kernel_boot_vm_configure arch_boot_proc; do
+for symbol in amd64_native_irq0 boot_cpu_init_timer timer_int_handler amd64_boot_enter amd64_boot_resume prot_init arch_init arch_post_init read_tsc_64 amd64_boot_fault minix_amd64_activate_cpu_tables amd64_native_kernel_entry amd64_native_ipc amd64_native_kcall amd64_boot_dispatch_kcall amd64_boot_dispatch_pagefault amd64_boot_complete_pagefault amd64_kernel_pre_entry amd64_kernel_boot_vm_configure arch_boot_proc; do
     test "$(grep -Ec "[[:space:]]T[[:space:]]+$symbol$" "$work/core-symbols")" -eq 1
 done
 echo "PASS: actual ELF64 relocatable kernel entry, pre-entry, initial VM configuration and core symbols resolved"
@@ -59,14 +59,14 @@ else
 fi
 compile minix/lib/libsys/cpuavg.c "$work/cpuavg.o"
 compile releasetools/amd64_proc_init.c "$work/test.o"
-cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue,--wrap=data_copy "$work/do_exec.o" "$work/do_fork.o" "$work/cpuavg.o" "$work/test.o" "$work/proc.o" "$work/table.o" "$work/cpulocals.o" "$work/process.o" "$work/do_vmctl.o" "$work/system.o" "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" "$work/boot_vm.o" "$work/boot_copy.o" "$work/pt64_vm_arena.o" "$work/pt64_vm_range.o" "$work/pt64_core.o" "$work/usermapped_data.o" -o "$work/check"
+cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue,--wrap=data_copy,--wrap=cause_sig "$work/do_exec.o" "$work/do_fork.o" "$work/cpuavg.o" "$work/test.o" "$work/proc.o" "$work/table.o" "$work/cpulocals.o" "$work/process.o" "$work/do_vmctl.o" "$work/system.o" "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" "$work/boot_vm.o" "$work/boot_copy.o" "$work/pt64_vm_arena.o" "$work/pt64_vm_range.o" "$work/pt64_core.o" "$work/usermapped_data.o" -o "$work/check"
 "$work/check"
 echo "PASS: proc_init, slot ownership and 64-bit IPC secondary return and exec registers, native root metadata fork/exec lifecycle, common VMCTL authorization and inhibited release gates"
 sed -e '/const uint32_t forkflags = /d' -e 's/if(forkflags \& PFF_VMINHIBIT)/if(m_ptr->m_lsys_krn_sys_fork.flags \& PFF_VMINHIBIT)/' \
     minix/kernel/system/do_fork.c > "$work/do_fork_old.c"
 ! cmp -s minix/kernel/system/do_fork.c "$work/do_fork_old.c"
 compile "$work/do_fork_old.c" "$work/do_fork_old.o"
-cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue,--wrap=data_copy "$work/do_exec.o" \
+cc -no-pie -Wl,--gc-sections,--wrap=enqueue,--wrap=dequeue,--wrap=data_copy,--wrap=cause_sig "$work/do_exec.o" \
     "$work/do_fork_old.o" "$work/cpuavg.o" "$work/test.o" "$work/proc.o" "$work/table.o" \
     "$work/cpulocals.o" "$work/process.o" "$work/do_vmctl.o" "$work/system.o" "$work/native_vm_lookup.o" "$work/arch_do_vmctl.o" "$work/native_cr3.o" "$work/boot_vm.o" "$work/boot_copy.o" "$work/pt64_vm_arena.o" "$work/pt64_vm_range.o" "$work/pt64_core.o" "$work/usermapped_data.o" -o "$work/check-old"
 if "$work/check-old"; then exit 1; else rc=$?; fi
