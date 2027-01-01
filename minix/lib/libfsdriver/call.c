@@ -5,6 +5,14 @@
 
 static int fsdriver_vmcache;	/* have we used the VM cache? */
 
+/* The default is retained for existing device-less file systems. */
+static int
+fsdriver_can_emulate_peek(const struct fsdriver *fdp, dev_t dev)
+{
+	return major(dev) == NONE_MAJOR &&
+	    !(fdp->fdr_flags & FSDRIVER_NO_EMULATED_PEEK);
+}
+
 /*
  * Process a READSUPER request from VFS.
  */
@@ -47,7 +55,7 @@ fsdriver_readsuper(const struct fsdriver * __restrict fdp,
 	if (r == OK) {
 		/* This one we can set on the file system's behalf. */
 		if ((fdp->fdr_peek != NULL && fdp->fdr_bpeek != NULL) ||
-		    major(dev) == NONE_MAJOR)
+		    fsdriver_can_emulate_peek(fdp, dev))
 			res_flags |= RES_HASPEEK;
 
 		m_out->m_fs_vfs_readsuper.inode = root_node.fn_ino_nr;
@@ -292,7 +300,7 @@ fsdriver_peek(const struct fsdriver * __restrict fdp,
 		return EINVAL;
 
 	if (fdp->fdr_peek == NULL) {
-		if (major(fsdriver_device) != NONE_MAJOR)
+		if (!fsdriver_can_emulate_peek(fdp, fsdriver_device))
 			return ENOSYS;
 
 		/*

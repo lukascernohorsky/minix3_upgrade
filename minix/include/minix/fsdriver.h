@@ -49,6 +49,10 @@ struct fsdriver_dentry {
 #define FSC_UNLINK	0		/* unlink call */
 #define FSC_RMDIR	1		/* rmdir call */
 
+/* File systems without the required VM cache support can decline
+ * the automatic deviceless PEEK emulation. Explicit callbacks remain valid. */
+#define FSDRIVER_NO_EMULATED_PEEK 0x01U
+
 /* Function call table for file system services. */
 struct fsdriver {
 	int (*fdr_mount)(dev_t dev, unsigned int flags,
@@ -102,6 +106,7 @@ struct fsdriver {
 	void (*fdr_bflush)(dev_t dev);
 	void (*fdr_postcall)(void);
 	void (*fdr_other)(const message *m_ptr, int ipc_status);
+	unsigned int fdr_flags;
 };
 
 /* Functions defined by libfsdriver. */

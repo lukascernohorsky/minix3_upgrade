@@ -132,6 +132,7 @@ ssize_t fsdriver_dentry_add(struct fsdriver_dentry *d,ino_t i,const char *n,size
 ssize_t fsdriver_dentry_finish(struct fsdriver_dentry *d) { return d->data_off; }
 
 int main(void) {
+	assert(table.fdr_flags==FSDRIVER_NO_EMULATED_PEEK && !table.fdr_peek && !table.fdr_bpeek);
 	struct fsdriver_node r,f,x;
 	unsigned flags=0;int mp;
 	char buf[128]={0};

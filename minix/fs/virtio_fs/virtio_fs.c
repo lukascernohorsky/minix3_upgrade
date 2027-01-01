@@ -445,7 +445,8 @@ static void fs_other(const message *m,int status)
 static struct fsdriver table={
 	.fdr_mount=fs_mount,.fdr_unmount=fs_unmount,.fdr_lookup=fs_lookup,
 	.fdr_putnode=fs_putnode,.fdr_read=fs_read,.fdr_write=fs_write,
-	.fdr_getdents=fs_getdents,.fdr_stat=fs_stat,.fdr_statvfs=fs_statvfs,.fdr_other=fs_other
+	.fdr_getdents=fs_getdents,.fdr_stat=fs_stat,.fdr_statvfs=fs_statvfs,.fdr_other=fs_other,
+	.fdr_flags=FSDRIVER_NO_EMULATED_PEEK
 };
 static int fs_init(int UNUSED(type),sef_init_info_t *UNUSED(info))
 {
