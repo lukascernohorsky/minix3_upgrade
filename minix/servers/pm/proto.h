@@ -29,6 +29,9 @@ void exec_restart(struct mproc *rmp, int result, vir_bytes pc, vir_bytes sp,
 /* forkexit.c */
 int do_fork(void);
 int do_srv_fork(void);
+#if defined(__x86_64__) && defined(__LP64__)
+int do_native_rs_preflight(void);
+#endif
 int do_exit(void);
 void exit_proc(struct mproc *rmp, int exit_status, int dump_core);
 void exit_restart(struct mproc *rmp);

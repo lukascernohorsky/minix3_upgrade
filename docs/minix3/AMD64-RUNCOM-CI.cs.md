@@ -1539,3 +1539,19 @@ nová cesta publikace, oprávnění ani autorizace nevzniká. Hostitelská
 regrese ověřuje připravené hodnoty a opakované autorizované odmítnutí,
 nikoli syntetické úspěšné spuštění privilegované služby. Odmítající
 kontrola VM a historická cesta i386 zůstávají beze změny.
+
+### Samostatný nativní validační požadavek RS na PM
+
+Stávající autorizovaný start RS nyní kontroluje přípravu metadat PM a
+aktuální kapacitu volných záznamů samostatným nativním požadavkem PM
+před předáním odděleného obrazu do VM. Požadavek používá stávající
+rozložení zprávy uid/gid; odpověď obsahuje stav a výslovně žádný
+endpoint. Přijímá se pouze přesný autentizovaný aktivní záznam RS.
+Soukromá metadata se před návratem vyčistí; zjištění volného záznamu
+není rezervací. Operace nezískává PID, skutečný slot PM, proces kernelu,
+kořen VM, vztah VFS ani oprávnění. Starší PM odlišný požadavek odmítne
+místo interpretace jako fork; RS nemá historickou náhradní cestu.
+Stávající počet volání i386, požadavek fork a formát IPC se nemění.
+Oba guest testy vyžadují potvrzení validace PM a shodu potvrzení
+uvolnění VM/RS, následovanou ENOTSUP. Jde pouze o koordinovanou
+validaci, nikoli přijetí služby, aktivaci AHCI či instalaci SATA.

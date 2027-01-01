@@ -15,6 +15,7 @@ cat > "$tmp/test.c" <<'C'
 typedef int pid_t, endpoint_t;
 typedef unsigned uid_t, gid_t;
 #define NR_PROCS 8
+#define NR_BOOT_MODULES 3
 #define LAST_FEW 2
 #define NR_ITIMERS 3
 #define NONE (-1)
@@ -28,6 +29,7 @@ typedef unsigned uid_t, gid_t;
 #define WAITING 16
 #define ALARM_ON 32
 #define VFS_CALL 64
+#define EXITING 128
 #define TO_TRACEFORK 1
 #define SIGSTOP 17
 #define TRUE 1
@@ -56,7 +58,7 @@ struct mproc {
 };
 static struct mproc mproc[NR_PROCS], saved[NR_PROCS], *mp;
 static int mpsigact[NR_PROCS][4], saved_sigact[NR_PROCS][4];
-static int who_p, procs_in_use, vm_status, slot_seen, vm_calls, vfs_calls, ticks, pids;
+static int who_e, who_p, procs_in_use, vm_status, slot_seen, vm_calls, vfs_calls, ticks, pids;
 static int cleared, timer_init;
 static void panic(const char *msg, ...) { (void)msg; abort(); }
 static int sigemptyset(int *s) { *s=0; ++cleared; return 0; }
@@ -88,8 +90,8 @@ static void sig_proc(struct mproc *p,int sig,int trace,int ksig) {
 }
 C
 sed -n '/^static struct mproc native_service_fork_candidate;$/p' "$root/minix/servers/pm/forkexit.c" >> "$tmp/test.c"
-for name in prepare_native_user_fork prepare_native_service_fork do_fork do_srv_fork; do
-    awk -v n="$name" '$0 ~ "^" n "\\(" {print (n=="do_fork" || n=="do_srv_fork" ? "int" : "static void");p=1;c++} p{print} p&&/^}/{exit} END{if(c!=1)exit 1}' "$root/minix/servers/pm/forkexit.c" >> "$tmp/test.c"
+for name in prepare_native_user_fork prepare_native_service_fork do_fork do_srv_fork do_native_rs_preflight; do
+    awk -v n="$name" '$0 ~ "^" n "\\(" {print (n=="do_fork" || n=="do_srv_fork" || n=="do_native_rs_preflight" ? "int" : "static void");p=1;c++} p{print} p&&/^}/{exit} END{if(c!=1)exit 1}' "$root/minix/servers/pm/forkexit.c" >> "$tmp/test.c"
 done
 cat >> "$tmp/test.c" <<'C'
 static void reset(int trace) {
@@ -166,6 +168,33 @@ int main(void) {
  }
  reset(0);
  assert(do_srv_fork()==EPERM && !vm_calls && !cleared && !timer_init);
+ /* The distinct validate-only entry has no VM call, no process
+  * creation and no lasting reservation. The normal reply contains no
+  * endpoint. Compare every live record apart from that reply. */
+ reset(0); who_e=who_p=RS_PROC_NR;
+ mproc[who_p]=*mp; memset(mp,0,sizeof(*mp)); mp=&mproc[who_p];
+ mp->mp_endpoint=RS_PROC_NR; mp->mp_flags|=PRIV_PROC;
+ memcpy(saved,mproc,sizeof(saved));
+ memset(&saved[who_p].mp_reply,0,sizeof(saved[who_p].mp_reply));
+ saved[who_p].mp_reply.m_pm_lsys_srv_fork.endpt=NONE;
+ memcpy(saved_sigact,mpsigact,sizeof(saved_sigact));
+ for(int repeat=0;repeat<3;++repeat) {
+  m_in.m_lsys_pm_srv_fork.uid=1002+repeat;
+  m_in.m_lsys_pm_srv_fork.gid=1003+repeat;
+  assert(do_native_rs_preflight()==OK && procs_in_use==1);
+  assert(!vm_calls && !vfs_calls && !ticks && !pids && !traces);
+  assert(memcmp(mproc,saved,sizeof(saved))==0);
+  assert(memcmp(mpsigact,saved_sigact,sizeof(saved_sigact))==0);
+  const unsigned char *scratch=(const unsigned char *)&native_service_fork_candidate;
+  for(size_t n=0;n<sizeof(native_service_fork_candidate);++n) assert(!scratch[n]);
+ }
+ who_e=1; assert(do_native_rs_preflight()==EPERM && !vm_calls);
+ who_e=RS_PROC_NR; mp->mp_eventsub=1;
+ assert(do_native_rs_preflight()==EINVAL && !vm_calls);
+ mp->mp_eventsub=NO_EVENTSUB; procs_in_use=NR_PROCS;
+ assert(do_native_rs_preflight()==EAGAIN && !vm_calls);
+ procs_in_use=NR_PROCS-1;
+ assert(do_native_rs_preflight()==EAGAIN && !vm_calls);
  puts("PASS: actual PM ordinary fork prepares metadata before VM and preserves rollback/accounting");
  puts("PASS: native RS-only fork prepares private metadata; authorized refusal leaves live records untouched");
 

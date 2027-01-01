@@ -575,6 +575,7 @@ if [ "$#" -ge 2 ]; then
                                                                 grep -Fxq "NATIVE: REAL RS ACTIVE ANON PAGE MAPPED" "$out/seen"
                                                                 grep -Fxq "NATIVE: REAL INIT RUNCOM EXIT ZERO" "$out/seen"
                                                                 if [ "${AMD64_TRANSFER_RS_IMAGE_CHECK:-no}" = yes ]; then
+                                                                    grep -Fq 'RS: native service PM preflight validated' "$out/seen"
                                                                     grep -Eq 'VM: independent native RS service image released \([1-9][0-9]* pages\)' "$out/seen"
                                                                     grep -Eq 'RS: native service image release confirmed \([1-9][0-9]* pages\)' "$out/seen"
                                                                     test "$(sed -n 's/.*VM: independent native RS service image released (\([1-9][0-9]*\) pages).*/\1/p' "$out/seen" | sort -u)" = "$(sed -n 's/.*RS: native service image release confirmed (\([1-9][0-9]*\) pages).*/\1/p' "$out/seen" | sort -u)"

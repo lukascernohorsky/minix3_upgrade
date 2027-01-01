@@ -30,6 +30,10 @@ struct rs_exec_frame { char *bytes; size_t len; vir_bytes ps_str; };
 #define MINIX_NATIVE_EXEC_STACK_MAX 8192UL
 #define MINIX_NATIVE_EXEC_RUNTIME_STACK 16384UL
 #define VM_PROC_NR 3
+#define PM_PROC_NR 1
+#define PM_NATIVE_RS_PREFLIGHT 48
+#define NONE (-3)
+#define ENOSYS (-78)
 #define VM_PROCCTL 44
 #define VMPPARAM_NATIVE_RS_IMAGE 6
 #define MINIX_NATIVE_RS_RELEASE_MAX_PAGES 1024UL
@@ -37,7 +41,10 @@ struct rs_exec_frame { char *bytes; size_t len; vir_bytes ps_str; };
 #define GRANT_INVALID (-1)
 #define GRANT_VALID(g) ((g)>=0)
 typedef int cp_grant_id_t;
-typedef struct { long VMPCTL_WHO,VMPCTL_PARAM,VMPCTL_M1,VMPCTL_LEN,VMPCTL_FLAGS; } message;
+typedef struct { long VMPCTL_WHO,VMPCTL_PARAM,VMPCTL_M1,VMPCTL_LEN,VMPCTL_FLAGS;
+ struct { uid_t uid; gid_t gid; } m_lsys_pm_srv_fork;
+ struct { int endpt; } m_pm_lsys_srv_fork;
+} message;
 struct minix_native_exec_stage { int file_grant,frame_grant; unsigned long file_size,frame_size,stack_top,ps_strings; };
 #define SF_USE_COPY 1
 #define SF_NEED_REPL 2
@@ -88,6 +95,8 @@ static void free_exec(struct rproc *rp)
     releases++; rp->r_exec=NULL; rp->r_exec_len=0;
 }
 static int use_vm_stage, vm_stage_result, grant_fail;
+static int pm_result, pm_endpoint;
+static unsigned pm_calls;
 static long release_count;
 static int receipt_echo;
 static unsigned grants, grant_attempts, revoked, vm_calls;
@@ -108,6 +117,11 @@ static int cpf_revoke(cp_grant_id_t g)
 static void panic(const char *msg) { fprintf(stderr,"%s\n",msg); abort(); }
 static int _taskcall(int dst,int call,message *m)
 {
+    if (dst==PM_PROC_NR) {
+        assert(call==PM_NATIVE_RS_PREFLIGHT && m->m_lsys_pm_srv_fork.uid==1001 &&
+            !m->m_lsys_pm_srv_fork.gid && !grants && !vm_calls);
+        ++pm_calls; m->m_pm_lsys_srv_fork.endpt=pm_endpoint; return pm_result;
+    }
     assert(dst==VM_PROC_NR && call==VM_PROCCTL && m->VMPCTL_WHO==RS_PROC_NR &&
         m->VMPCTL_PARAM==VMPPARAM_NATIVE_RS_IMAGE && m->VMPCTL_M1==2 &&
         m->VMPCTL_LEN==(long)sizeof(struct minix_native_exec_stage) && !m->VMPCTL_FLAGS);
@@ -120,6 +134,12 @@ static int _taskcall(int dst,int call,message *m)
     vm_calls++;
     if (!receipt_echo) { m->VMPCTL_M1=m->VMPCTL_FLAGS=0; m->VMPCTL_LEN=release_count; }
     return vm_stage_result;
+}
+static int actual_preflight(uid_t, gid_t);
+static int rs_native_preflight_service(uid_t uid,gid_t gid)
+{
+    if (!use_vm_stage) return OK;
+    return actual_preflight(uid,gid);
 }
 static int actual_stage(char *,size_t,const struct rs_exec_frame *);
 static int rs_native_stage_service(char *file,size_t size,const struct rs_exec_frame *frame)
@@ -197,12 +217,12 @@ static int do_exec(int ep,char *data,size_t sz,char *program,char *frame,int len
 C
 # Compile actual native preparation/release/exec wrappers. The existing
 # native-stack test independently exercises the real libc stack builder.
-printf '%s\n' '#define malloc frame_malloc' '#define free frame_free' '#define rs_native_prepare_exec actual_prepare' '#define rs_native_stage_service actual_stage' >> "$tmp/test.c"
-for spec in rs_native_release_frame:void rs_native_prepare_exec:int rs_native_stage_service:int rs_native_exec_prepared:int; do
+printf '%s\n' '#define malloc frame_malloc' '#define free frame_free' '#define rs_native_prepare_exec actual_prepare' '#define rs_native_stage_service actual_stage' '#define rs_native_preflight_service actual_preflight' >> "$tmp/test.c"
+for spec in rs_native_release_frame:void rs_native_prepare_exec:int rs_native_stage_service:int rs_native_preflight_service:int rs_native_exec_prepared:int; do
     name=${spec%:*}; ret=${spec#*:}
     awk -v n="$name" -v ret="$ret" '$0 ~ "^" n "\\(" {print ret;p=1;c++} p{print} p&&/^}/{exit} END{if(c!=1)exit 1}' "$root/minix/servers/rs/exec.c" >> "$tmp/test.c"
 done
-printf '%s\n' '#undef rs_native_prepare_exec' '#undef rs_native_stage_service' '#undef malloc' '#undef free' >> "$tmp/test.c"
+printf '%s\n' '#undef rs_native_prepare_exec' '#undef rs_native_stage_service' '#undef rs_native_preflight_service' '#undef malloc' '#undef free' >> "$tmp/test.c"
 for spec in release_native_service_image:void prepare_native_service_image:int; do
     name=${spec%:*}; ret=${spec#*:}
     awk -v n="$name" -v ret="$ret" '$0 ~ "^" n "\\(" {print "static " ret;p=1;c++} p{print} p&&/^}/{exit} END{if(c!=1)exit 1}' "$root/minix/servers/rs/manager.c" >> "$tmp/test.c"
@@ -225,6 +245,7 @@ static void reset(int copy)
     frame_allocs=frame_frees=alloc_attempts=execs=builds=0;
     build_result=alloc_fail=exec_result=pin_result=getpriv_result=0;required_capacity=64;prepared=NULL;
     use_vm_stage=grant_fail=receipt_echo=0; vm_stage_result=ENOTSUP; release_count=3;
+    pm_result=OK; pm_endpoint=NONE; pm_calls=0;
     assert(grants==revoked); grants=revoked=grant_attempts=vm_calls=0;
 }
 static void refused(int status)
@@ -279,13 +300,19 @@ int main(void)
     reset(1);fork_result=77;
     assert(create_service(&rp,TRUE)==OK&&execs==1&&!cleanups&&pins==1&&!releases);
     assert(frame_allocs==frame_frees&&rp.r_exec==retained);
+    reset(0); use_vm_stage=1; pm_result=ENOSYS; refused(ENOSYS);
+    assert(pm_calls==1 && !grants && !vm_calls && !forks);
+    reset(0); use_vm_stage=1; pm_endpoint=42; refused(EIO);
+    assert(pm_calls==1 && !grants && !vm_calls && !forks);
+    reset(0); use_vm_stage=1; pm_result=EPERM; refused(EPERM);
+    assert(pm_calls==1 && !grants && !vm_calls && !forks);
     for (int fail=1;fail<=3;++fail) {
         reset(0); use_vm_stage=1; grant_fail=fail; refused(ENOMEM);
         assert(!forks && grants==(unsigned)(fail-1) && grants==revoked &&
             grant_attempts==(unsigned)fail && !vm_calls && releases==1);
     }
     reset(0); use_vm_stage=1; refused(ENOTSUP);
-    assert(grants==3 && revoked==3 && vm_calls==1 && !forks && releases==1);
+    assert(pm_calls==1 && grants==3 && revoked==3 && vm_calls==1 && !forks && releases==1);
     reset(0); use_vm_stage=1; release_count=0; refused(ENOTSUP);
     assert(grants==revoked && !forks);
     reset(0); use_vm_stage=1; release_count=MINIX_NATIVE_RS_RELEASE_MAX_PAGES+1; refused(EIO);

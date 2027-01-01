@@ -21,6 +21,9 @@
 #include <sys/wait.h>
 #include <assert.h>
 #include <minix/callnr.h>
+#if defined(__x86_64__) && defined(__LP64__)
+#include <minix/boot_proc_count.h>
+#endif
 #include <minix/com.h>
 #include <minix/sched.h>
 #include <minix/vm.h>
@@ -118,6 +121,47 @@ prepare_native_service_fork(struct mproc *candidate, const struct mproc *parent,
   candidate->mp_realgid = candidate->mp_effgid = candidate->mp_svgid = gid;
   for (int i = 0; i < NR_ITIMERS; i++)
       candidate->mp_interval[i] = 0;
+}
+
+/* Validate the already authorized RS request without reserving or
+ * publishing any process. This separate opcode cannot become a fork
+ * on older PM implementations. No candidate survives the reply. */
+int
+do_native_rs_preflight(void)
+{
+  if (who_e != RS_PROC_NR || who_p != RS_PROC_NR ||
+      mp != &mproc[RS_PROC_NR] || mp->mp_endpoint != RS_PROC_NR ||
+      (mp->mp_flags & (IN_USE|PRIV_PROC|EXITING)) != (IN_USE|PRIV_PROC))
+      return EPERM;
+
+  /* Only the status and explicit no-endpoint reply are meaningful. */
+  memset(&mp->mp_reply, 0, sizeof(mp->mp_reply));
+  mp->mp_reply.m_pm_lsys_srv_fork.endpt = NONE;
+  if (mp->mp_eventsub != NO_EVENTSUB) return EINVAL;
+  if (procs_in_use >= NR_PROCS ||
+      (procs_in_use >= NR_PROCS-LAST_FEW && mp->mp_effuid != 0))
+      return EAGAIN;
+  int slot;
+  for (slot=NR_BOOT_MODULES; slot<NR_PROCS; ++slot)
+      if (!(mproc[slot].mp_flags & IN_USE)) break;
+  if (slot==NR_PROCS) return EAGAIN;
+
+  prepare_native_service_fork(&native_service_fork_candidate, mp, who_p,
+      m_in.m_lsys_pm_srv_fork.uid, m_in.m_lsys_pm_srv_fork.gid);
+  /* Verify private preparation without claiming that the observed
+   * free slot has been reserved or that VM/kernel can create it. */
+  const struct mproc *candidate=&native_service_fork_candidate;
+  int r=(candidate->mp_endpoint==NONE && !candidate->mp_pid &&
+      !candidate->mp_started && !candidate->mp_sigact &&
+      candidate->mp_parent==who_p &&
+      candidate->mp_realuid==m_in.m_lsys_pm_srv_fork.uid &&
+      candidate->mp_effuid==candidate->mp_realuid &&
+      candidate->mp_svuid==candidate->mp_realuid &&
+      candidate->mp_realgid==m_in.m_lsys_pm_srv_fork.gid &&
+      candidate->mp_effgid==candidate->mp_realgid &&
+      candidate->mp_svgid==candidate->mp_realgid) ? OK : EIO;
+  memset(&native_service_fork_candidate, 0, sizeof(native_service_fork_candidate));
+  return r;
 }
 #endif
 

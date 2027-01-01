@@ -1535,3 +1535,20 @@ no new publication path, privilege grant or authorization is added.
 The host regression checks the prepared fields and repeated authorized
 refusal only, not a synthetic successful privileged launch. The VM gate
 and i386 legacy path remain unchanged.
+
+### Distinct native RS-to-PM validation-only request
+
+An existing authorized RS start now checks PM metadata preparation and
+current free-record capacity via a distinct native-only PM opcode before
+transferring the detached image to VM. The request uses the existing
+uid/gid message layout; the reply is status plus an explicit no-endpoint
+value. Only the exact authenticated active RS record is accepted.
+The private metadata is cleared before returning; the observation of a
+free record is not a reservation. No PID, actual PM slot, kernel process,
+VM root, VFS relationship or privilege is acquired by this operation.
+Older PM implementations reject the distinct opcode rather than treating
+it as fork; RS has no legacy fallback. Existing i386 call count, fork
+opcode and IPC layout remain unchanged. Both guest lanes require the PM
+validation receipt and the matching detached VM/RS release receipts,
+followed by ENOTSUP. This is coordinated validation only, not service
+admission, AHCI activation or SATA installation.

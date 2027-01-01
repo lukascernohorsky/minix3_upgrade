@@ -84,6 +84,23 @@ done:
     return r;
 }
 
+/* A distinct PM opcode validates metadata/capacity only. An older PM
+ * returns ENOSYS; never translate this operation into srv_fork. */
+int
+rs_native_preflight_service(uid_t uid, gid_t gid)
+{
+    message m;
+    memset(&m, 0, sizeof(m));
+    m.m_lsys_pm_srv_fork.uid=uid;
+    m.m_lsys_pm_srv_fork.gid=gid;
+    int r=_taskcall(PM_PROC_NR,PM_NATIVE_RS_PREFLIGHT,&m);
+    if (r==OK) {
+        if (m.m_pm_lsys_srv_fork.endpt!=NONE) return EIO;
+        printf("RS: native service PM preflight validated\n");
+    }
+    return r;
+}
+
 /* The VM receives only read grants for the exact prepared image/frame.
  * No PM reservation or privilege is requested until detached service
  * admission exists. The synchronous VM transaction always releases its
