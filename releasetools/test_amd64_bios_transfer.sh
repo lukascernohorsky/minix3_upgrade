@@ -80,7 +80,9 @@ fi
 modules="$work/kernel"
 for name in ds rs pm sched vfs memory tty mib vm pfs mfs init; do modules="$modules,$work/$name"; done
 case "$work" in *,*) exit 2;; esac
-set -- -machine pc,accel=tcg -cpu qemu64 -m 512 -smp 1 -no-reboot \
+cpu=qemu64
+if [ "$archive" = yes ]; then cpu=qemu64,+rdrand; fi
+set -- -machine pc,accel=tcg -cpu "$cpu" -m 512 -smp 1 -no-reboot \
     -display none -net none -monitor none -serial "file:$work/kernel.log" \
     -kernel "$work/native-bios.elf" -initrd "$modules"
 if [ "$auth" = yes ]; then

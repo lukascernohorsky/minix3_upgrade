@@ -197,7 +197,9 @@ boot() {
 
     fi
     cp "${OVMF_DIR:-/usr/share/OVMF}/OVMF_VARS_4M.fd" "$out/vars.fd"
-    qemu-system-x86_64 -machine q35,accel=tcg -cpu qemu64 -m "$boot_ram" -smp 1 -no-reboot \
+    cpu=qemu64
+    if [ "${X86_ARCHIVE_GUEST_CHECK:-no}" = yes ]; then cpu=qemu64,+rdrand; fi
+    qemu-system-x86_64 -machine q35,accel=tcg -cpu "$cpu" -m "$boot_ram" -smp 1 -no-reboot \
         -display none -net none -monitor none -serial "file:$out/$boot_ram.log" "$@" \
         -drive if=pflash,format=raw,readonly=on,"file=${OVMF_DIR:-/usr/share/OVMF}/OVMF_CODE_4M.fd" \
         -drive "if=pflash,format=raw,file=$out/vars.fd" -drive "file=fat:rw:$esp,format=raw" &

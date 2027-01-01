@@ -128,89 +128,22 @@ random_mixbytes(const void *buf, size_t size)
 }
 
 #if defined(__x86_64__) && defined(__LP64__)
-/* RDSEED supplies conditioned entropy; RDRAND supplies CSPRNG output.
- * Both require a trusted CPU (or trusted hypervisor implementation).
- * Unlike timing and arbitrary writes, a complete batch can seed the pool.
- * Never execute either instruction without its CPUID feature bit.
- */
-#define HARDWARE_SEED_ATTEMPTS 10
-enum hardware_seed_source { SEED_NONE, SEED_RDSEED, SEED_RDRAND };
-static enum hardware_seed_source
-hardware_seed_available(void)
-{
-	unsigned int a, b, c, d;
-	__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
-	    : "0"(0), "2"(0));
-	unsigned int max_leaf = a;
-	if (max_leaf >= 7) {
-		__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
-		    : "0"(7), "2"(0));
-		if (b & (1U << 18))
-			return SEED_RDSEED;
-	}
-	if (max_leaf >= 1) {
-		__asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
-		    : "0"(1), "2"(0));
-		if (c & (1U << 30))
-			return SEED_RDRAND;
-	}
-	return SEED_NONE;
-}
+#include "../../../../common/lib/libc/gen/minix_amd64_seed.h"
 
-static int
-rdseed_word(uint64_t *word)
-{
-	unsigned char ok;
-	uint64_t value;
-	__asm__ volatile("rdseed %0; setc %1" : "=&r"(value), "=qm"(ok)
-	    : : "cc");
-	if (ok)
-		*word = value;
-	return ok;
-}
-
-static int
-rdrand_word(uint64_t *word)
-{
-	unsigned char ok;
-	uint64_t value;
-	__asm__ volatile("rdrand %0; setc %1" : "=&r"(value), "=qm"(ok)
-	    : : "cc");
-	if (ok)
-		*word = value;
-	return ok;
-}
-
-/* Do not credit partial batches, a failed instruction or repeated words.
- * This check is not a software entropy estimator: credit relies on the
- * trusted CPU/hypervisor implementation. Bound the total work for each alarm.
- */
 static int
 random_seed_from_source(int (*read_word)(uint64_t *))
 {
-	uint64_t seed[SHA256_DIGEST_LENGTH / sizeof(uint64_t)] = {0};
-	unsigned i, j, attempt;
-	int result = 0;
+	uint8_t seed[SHA256_DIGEST_LENGTH];
 
-	for (i = 0; i < sizeof(seed) / sizeof(seed[0]); ++i) {
-		for (attempt = 0; attempt < HARDWARE_SEED_ATTEMPTS; ++attempt)
-			if (read_word(&seed[i]))
-				break;
-		if (attempt == HARDWARE_SEED_ATTEMPTS)
-			goto out;
-		for (j = 0; j < i; ++j)
-			if (seed[j] == seed[i])
-				goto out;
-	}
+	if (!amd64_seed_batch(seed, read_word))
+		return 0;
 	/* A complete fresh 256-bit seed permits a real reseed. The previous
 	 * secret and the mixed pool data are retained by the existing KDF. */
 	random_mixbytes(seed, sizeof(seed));
 	samples = MIN_SAMPLES;
 	reseed();
-	result = 1;
-out:
 	explicit_memset(seed, 0, sizeof(seed));
-	return result;
+	return 1;
 }
 #endif
 
@@ -218,16 +151,9 @@ void
 random_refresh_entropy(void)
 {
 #if defined(__x86_64__) && defined(__LP64__)
-	switch (hardware_seed_available()) {
-	case SEED_RDSEED:
-		(void)random_seed_from_source(rdseed_word);
-		break;
-	case SEED_RDRAND:
-		(void)random_seed_from_source(rdrand_word);
-		break;
-	case SEED_NONE:
-		break;
-	}
+	int (*reader)(uint64_t *) = amd64_seed_reader();
+	if (reader != NULL)
+		(void)random_seed_from_source(reader);
 #endif
 }
 

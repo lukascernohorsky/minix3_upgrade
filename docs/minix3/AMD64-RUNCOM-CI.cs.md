@@ -1142,3 +1142,16 @@ implementace PM a obalu libsys ověřují odmítnutí bez publikace,
 úspěšný výsledek s nenulovou generací endpointu a nezměněný výstup
 při chybě. Jde o transakční evidenci, nikoli důkaz podpory nativního
 privilegovaného forku ve VM nebo spuštění nativní služby.
+
+### Entropie při časném rozbalování archivu
+
+Omezený RAM root nemá uzel pro náhodná data. Pouze na AMD64 a při chybě
+ENOENT při otevírání /dev/urandom může libc inicializovat arc4random
+úplnou 256bitovou dávkou ze stejného zdroje CPU jako ovladač random.
+To vyžaduje důvěryhodný procesor nebo hypervizor. Pro ověření archivů
+QEMU výslovně zpřístupňuje RDRAND. Ostatní bootovací sondy zachovávají
+původní CPU. Chybějící zdroj CPU, neúplná nebo opakovaná slova, odmítnutý
+přístup, EOF i trvalé EAGAIN zařízení vedou k selhání. Vytváření dočasných
+souborů zůstává povinné. Hostitelský test spouští libc a SHA-256 s řízeným
+I/O v obou IPC profilech. Dynamický start RS a instalované zařízení stále
+vyžadují vlastní ověření.

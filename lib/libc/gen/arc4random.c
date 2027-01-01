@@ -60,6 +60,9 @@ __RCSID("$NetBSD: arc4random.c,v 1.50.2.1 2026/06/27 19:17:28 martin Exp $");
 #include <sys/endian.h>
 #if defined(__minix)
 #include <sys/fcntl.h>
+#if defined(__x86_64__) && defined(__LP64__)
+#include "../../../common/lib/libc/gen/minix_amd64_seed.h"
+#endif
 #endif
 #include <sys/mman.h>
 #include <sys/sysctl.h>
@@ -558,7 +561,18 @@ arc4random_prng_addrandom(struct arc4random_prng *prng, const void *data,
 	do {
 		fd = open("/dev/urandom", O_RDONLY);
 	} while (fd == -1 && errno == EINTR);
-	if (fd == -1)
+#if defined(__x86_64__) && defined(__LP64__)
+	/* The early RAM root may not yet contain a random device. Only
+	 * ENOENT admits a full CPU seed. Never mask a driver error, a
+	 * permission failure or a partial read with a second source. */
+	if (fd == -1 && errno == ENOENT) {
+		int (*reader)(uint64_t *) = amd64_seed_reader();
+		if (reader == NULL || !amd64_seed_batch(buf, reader))
+			abort();
+		off = sizeof buf;
+	}
+#endif
+	if (fd == -1 && off == 0)
 		abort();
 	while (off < sizeof buf) {
 		n = read(fd, buf + off, sizeof buf - off);
@@ -579,7 +593,8 @@ arc4random_prng_addrandom(struct arc4random_prng *prng, const void *data,
 		}
 		off += (size_t)n;
 	}
-	(void)close(fd);
+	if (fd != -1)
+		(void)close(fd);
 	buflen = off;
 #else
 	if (sysctl(mib, (u_int)__arraycount(mib), buf, &buflen, NULL, 0) == -1)

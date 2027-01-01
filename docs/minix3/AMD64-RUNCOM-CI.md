@@ -1196,3 +1196,16 @@ wrapper, checking refusal without publication, success with a nonzero
 endpoint generation, and unchanged caller output on error. This is
 transaction bookkeeping, not evidence that native privileged VM fork
 or native service exec is supported.
+
+### Early archive restoration and entropy
+
+The reduced RAM root has no random node. On AMD64 only, when opening
+/dev/urandom returns ENOENT, libc can seed its existing arc4random PRNG
+with a full 256-bit batch from the same CPU source as the random driver.
+This requires a trusted CPU or hypervisor. The archive QEMU configuration
+explicitly exposes RDRAND. Other boot probes retain their existing CPU.
+A missing CPU source, incomplete or repeated words, access denial, EOF
+or persistent EAGAIN from an existing device still fail closed. No archive
+tool skips temporary file creation. The host test executes libc and SHA-256
+with controlled I/O boundaries for both IPC profiles. Neither that test
+nor the early CPU path qualifies dynamic RS startup or the installed device.
