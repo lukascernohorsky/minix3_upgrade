@@ -60,6 +60,8 @@ sh releasetools/test_ahci_startup.sh
 sh releasetools/test_ahci_quiesce.sh
 sh releasetools/test_x86_acpi_resource_gate.sh
 sh releasetools/test_amd64_ahci_data_probe.sh
+sh releasetools/test_amd64_ahci_guest_probe.sh
+sh releasetools/test_verify_minix_installed_sata.sh
 sh releasetools/test_x86_native_boot_image.sh "$sdk"
 sh releasetools/test_x86_native_loader.sh "$sdk"
 sh releasetools/test_amd64_ps_live.sh "$sdk"
@@ -177,6 +179,7 @@ for sym in pread pwrite ioctl; do
     grep -Eq "^$sym [TW] " "$work/ahci-probe-symbols"
 done
 grep -aFq 'MINIX_AHCI_READ_WRITE_FLUSH_OK' "$init/ahci_data_probe.elf"
+grep -aFq 'MINIX_AHCI_PERSISTED_READ_OK' "$init/ahci_data_probe.elf"
 if grep -aFq 'HOST_AHCI_COMPLETE_IMAGE_VERIFIED' "$init/ahci_data_probe.elf"; then
     echo 'Host fixture binary unexpectedly linked for MINIX' >&2
     exit 1

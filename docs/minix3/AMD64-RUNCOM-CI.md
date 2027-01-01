@@ -1303,3 +1303,36 @@ before accepting archive completion. This probes ordinary user process
 lifecycle, not post-stage injected rollback, privileged service creation,
 or SATA/release readiness. The fixture still occupies four MFS blocks;
 existing fixed memory and free-block limits are unchanged.
+
+### Independent SATA persistence evidence (after CI #109)
+
+Native runcom CI [#109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53145086135)
+qualified commit `d0578291574a75ce87681379ef02e0b9f6277575` in IPC56 and IPC120.
+This is the native RAM-root login and ordinary repeat-exec baseline,
+not an installed-disk qualification. Dynamic service admission remains
+unsupported; the BIOS installer refusal is unchanged.
+
+The actual disposable AHCI probe now also accepts
+`--verify-only /dev/c0dN NONCE` in the MINIX guest. It opens the whole
+device read-only with the existing no-symlink rule, independently checks
+the exact 16 MiB geometry, then compares every byte with the previously
+written fixture. Only a successful comparison and close emits
+`MINIX_AHCI_PERSISTED_READ_OK`. No sector write or flush is issued in this
+mode. The separate ordinary write/flush run must still succeed and emit
+`MINIX_AHCI_READ_WRITE_FLUSH_OK`; a later read-only receipt cannot replace
+a failed flush. For a persistence claim a future QEMU test must use the
+same verified disposable image and nonce across two independent guest
+boots, including host comparison of the complete image after QEMU exits.
+Neither marker alone establishes that a reboot occurred.
+
+Both IPC runcom jobs now require the ordinary host fixture, the actual
+guest branch exercised against inert file adapters (not MINIX runtime),
+and the installed-SATA host checker regressions. Local execution passed
+all three groups, including 54 installed-SATA evidence controls; local
+xorriso was unavailable, so ISO extraction alone used the existing
+protocol stub. The hosted jobs must repeat the real extraction check.
+The probe remains separately linked and absent from the ordinary RAM
+root and installer stage. No RS/PM/VM gate, boot limit or installer
+protection is changed. Actual PCI/AHCI activation, flush on a MINIX
+guest, clean installation and independent BIOS/UEFI SATA login remain
+unverified.

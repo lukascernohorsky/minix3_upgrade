@@ -87,13 +87,22 @@ int main(int argc, char **argv)
 #ifdef __minix
     struct part_geom geom;
     const char *device;
-    int rc = 1;
+    const char *nonce;
+    int rc = 1, verify_only = 0;
+    /* A fresh guest can independently verify the already-written fixture
+     * without opening the device for writing or issuing a flush. */
+    if (argc == 4 && !strcmp(argv[1], "--verify-only")) {
+        verify_only = 1;
+        ++argv;
+        --argc;
+    }
     /* Only the whole disk in the isolated guest, no partition or alias. */
     if (argc != 3 || !valid_nonce(argv[2])) return 2;
     device = argv[1];
+    nonce = argv[2];
     if (strlen(device) != 9 || memcmp(device, "/dev/c0d", 8) ||
         device[8] < '0' || device[8] > '7') return 2;
-    fd = open(device, O_RDWR | O_NOFOLLOW);
+    fd = open(device, (verify_only ? O_RDONLY : O_RDWR) | O_NOFOLLOW);
     if (fd < 0) { perror("AHCI scratch open"); return 1; }
     if (fstat(fd, &st) < 0 || !S_ISBLK(st.st_mode) ||
         ioctl(fd, DIOCGETP, &geom) < 0 || geom.base != 0 ||
@@ -101,18 +110,28 @@ int main(int argc, char **argv)
         fputs("AHCI scratch geometry not verified\n", stderr);
         return finish(fd, 1);
     }
-    if (check_contents(fd, 0, argv[2])) {
+    if (verify_only) {
+        if (check_contents(fd, 1, nonce)) {
+            fputs("AHCI persisted scratch bytes not verified\n", stderr);
+            return finish(fd, 1);
+        }
+        rc = finish(fd, 0);
+        if (!rc && (puts("MINIX_AHCI_PERSISTED_READ_OK") == EOF ||
+            fflush(stdout) == EOF)) rc = 1;
+        return rc;
+    }
+    if (check_contents(fd, 0, nonce)) {
         fputs("AHCI scratch initial bytes not verified\n", stderr);
         return finish(fd, 1);
     }
     /* All 16 MiB were checked before the first write. Two ordinary
      * sector writes and a real existing block device flush ioctl. */
-    expected(FIRST_WRITE, 1, argv[2], buf);
+    expected(FIRST_WRITE, 1, nonce, buf);
     if (write_sector(fd, FIRST_WRITE, buf)) {
         fputs("AHCI first scratch write failed\n", stderr);
         return finish(fd, 1);
     }
-    expected(LAST_WRITE, 1, argv[2], buf);
+    expected(LAST_WRITE, 1, nonce, buf);
     if (write_sector(fd, LAST_WRITE, buf)) {
         fputs("AHCI final scratch write failed\n", stderr);
         return finish(fd, 1);
@@ -121,11 +140,12 @@ int main(int argc, char **argv)
         perror("AHCI scratch DIOCFLUSH");
         return finish(fd, 1);
     }
-    if (check_contents(fd, 1, argv[2]))
+    if (check_contents(fd, 1, nonce))
         fputs("AHCI scratch post-flush bytes not verified\n", stderr);
     else rc = 0;
     rc = finish(fd, rc);
-    if (!rc && fputs("MINIX_AHCI_READ_WRITE_FLUSH_OK\n", stdout) < 0) rc = 1;
+    if (!rc && (puts("MINIX_AHCI_READ_WRITE_FLUSH_OK") == EOF ||
+        fflush(stdout) == EOF)) rc = 1;
     return rc;
 #else
     /* Host mode can never write an existing path, block device or symlink.

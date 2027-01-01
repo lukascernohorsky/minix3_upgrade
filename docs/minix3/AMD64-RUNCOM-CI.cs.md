@@ -1308,3 +1308,35 @@ uznáním výsledku vyžaduje přesný dodatečný marker. Jde o životní cyklu
 běžného uživatelského procesu, nikoli vynucený rollback po přípravě,
 založení privilegované služby nebo kvalifikaci SATA/release. Skript
 stále zabírá čtyři bloky MFS; limity paměti a volných bloků se nemění.
+
+### Nezávislé ověření trvalosti SATA po CI #109
+
+Nativní runcom CI [#109](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53145086135)
+ověřilo commit `d0578291574a75ce87681379ef02e0b9f6277575` v IPC56 i IPC120.
+Jde o výchozí stav s přihlášením z RAM rootu a opakovaným běžným exec,
+nikoli o kvalifikaci instalovaného disku. Dynamické přijetí služby
+zůstává nepodporované; odmítnutí BIOS instalátoru se nemění.
+
+Skutečná sonda pro jednorázový AHCI test nyní v MINIX guestu přijímá také
+`--verify-only /dev/c0dN NONCE`. Celé zařízení otevře jen pro čtení se
+stávajícím zákazem symlinků, nezávisle zkontroluje přesnou 16MiB geometrii
+a každý bajt porovná s dříve zapsaným testovacím obrazem. Jen po úspěšném
+porovnání a uzavření vydá `MINIX_AHCI_PERSISTED_READ_OK`. Tento režim
+nezapisuje sektory ani nevyvolá flush. Samostatný běžný běh se zápisem
+a flush musí nadále uspět a vydat `MINIX_AHCI_READ_WRITE_FLUSH_OK`;
+výsledek čtení nemůže nahradit neúspěšný flush. Pro důkaz trvalosti musí
+budoucí QEMU test použít stejný ověřený jednorázový obraz a nonce ve dvou
+nezávislých startech a po ukončení QEMU porovnat celý obraz na hostiteli.
+Samotné značky neprokazují, že k restartu došlo.
+
+Obě IPC úlohy runcom nyní vyžadují běžný hostitelský test, skutečnou
+větev guestu spuštěnou nad neaktivními souborovými adaptéry (nikoli
+běh MINIX) a regresní kontroly hostitelského ověřovače instalovaného
+SATA. Lokálně prošly všechny tři skupiny, včetně 54 kontrol důkazů
+instalovaného SATA; xorriso nebylo dostupné, proto pouze extrakce ISO
+použila stávající náhradu protokolu. V hostovaném CI se musí zopakovat
+skutečná extrakce. Sonda se stále linkuje odděleně a není součástí
+běžného RAM rootu ani instalační sady. Podmínky RS/PM/VM, bootovací
+limity ani ochrany instalátoru se nemění. Skutečná aktivace PCI/AHCI,
+flush v MINIX guestu, čistá instalace a nezávislé přihlášení z SATA
+v BIOS/UEFI zůstávají neověřené.
