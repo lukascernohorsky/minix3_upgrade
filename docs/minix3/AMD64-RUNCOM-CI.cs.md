@@ -1653,3 +1653,14 @@ vývojových médií a zatím se nespouští; teprve funkční RS/PCI/AHCI,
 přepnutí kořene z RAM na SATA a přihlášení z instalovaného disku jej
 opravňují k dalšímu plnému ověření. Ochrana produkčního vydání i BIOS
 instalátoru zůstává beze změny.
+
+CI117 sestavilo všech třináct instalačních nástrojů v obou IPC
+profilech, ale zastavilo se na hostitelském UBSan testu krátkého
+čtení, kde se očekávaný průchod testovacím rozhraním spolehlivě
+neprojevil. Hostitelské testy proto překládají skutečné produkční
+zdrojové jednotky s explicitními testovacími adaptéry až za systémovými
+deklaracemi. Fortify i UBSan zůstávají zapnuté a každý test běžné
+chyby I/O vyžaduje přesný potvrzovací řádek, nikoli pouze nenulový
+návratový kód. Lokální běžné i UBSan testy MBR/MFS a identity kořene
+prošly s Fortify. Produkční kód ani bezpečnostní podmínky se touto
+opravou testu nemění.

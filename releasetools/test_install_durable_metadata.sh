@@ -22,6 +22,19 @@ cat > "$work/host.h" <<'C'
 #ifndef __UNCONST
 #define __UNCONST(a) ((void *)(unsigned long)(const void *)(a))
 #endif
+#ifdef INSTALL_TEST_ADAPTERS
+/* Include the real declarations first. Compiler-specific fortified
+ * aliases must not route ordinary fixture I/O around this boundary. */
+#include <unistd.h>
+int fixture_fsync(int);
+int fixture_close(int);
+ssize_t fixture_read(int,void *,size_t);
+ssize_t fixture_write(int,const void *,size_t);
+#define fsync fixture_fsync
+#define close fixture_close
+#define read fixture_read
+#define write fixture_write
+#endif
 C
 cat > "$work/io.c" <<'C'
 #include <sys/types.h>
@@ -31,46 +44,48 @@ cat > "$work/io.c" <<'C'
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-int __real_fsync(int);
-int __real_close(int);
-ssize_t __real_read(int,void *,size_t);
-ssize_t __real_write(int,const void *,size_t);
 static int mode(const char *want)
 {
     const char *selected=getenv("INSTALL_IO_TEST");
     return selected && !strcmp(selected,want);
 }
-int __wrap_fsync(int fd)
+static void injected(void)
+{
+    fprintf(stderr,"fixture injected %s\n",getenv("INSTALL_IO_TEST"));
+}
+int fixture_fsync(int fd)
 {
     static unsigned calls;
     ++calls;
     fprintf(stderr,"fixture flush %u\n",calls);
     if ((mode("flush1") && calls==1) || (mode("flush2") && calls==2)) {
-        errno=EIO; return -1;
+        injected(); errno=EIO; return -1;
     }
-    return __real_fsync(fd);
+    return fsync(fd);
 }
-int __wrap_close(int fd)
+int fixture_close(int fd)
 {
     int flags=fcntl(fd,F_GETFL);
-    int r=__real_close(fd);
+    int r=close(fd);
     if (r==0 && fd>2 && flags>=0 && (flags&O_ACCMODE)!=O_RDONLY &&
-        mode("close-write")) { errno=EIO; return -1; }
+        mode("close-write")) { injected(); errno=EIO; return -1; }
     return r;
 }
-ssize_t __wrap_read(int fd,void *buf,size_t n)
+ssize_t fixture_read(int fd,void *buf,size_t n)
 {
     if (fd>2 && ((mode("short-table-read") && n==64) ||
-                 (mode("short-signature-read") && n==2)))
-        return __real_read(fd,buf,n-1);
-    return __real_read(fd,buf,n);
+                 (mode("short-signature-read") && n==2))) {
+        injected(); return read(fd,buf,n-1);
+    }
+    return read(fd,buf,n);
 }
-ssize_t __wrap_write(int fd,const void *buf,size_t n)
+ssize_t fixture_write(int fd,const void *buf,size_t n)
 {
     if (fd>2 && ((mode("short-table-write") && n==64) ||
-                 (mode("short-signature-write") && n==2)))
-        return __real_write(fd,buf,n-1);
-    return __real_write(fd,buf,n);
+                 (mode("short-signature-write") && n==2))) {
+        injected(); return write(fd,buf,n-1);
+    }
+    return write(fd,buf,n);
 }
 C
 # Native target-header/object qualification is separate from these local
@@ -78,12 +93,14 @@ C
 build()
 {
     flags=$1
-    wrap="-Wl,--wrap=fsync,--wrap=close,--wrap=read,--wrap=write"
-    "${CC:-cc}" -std=gnu99 -O2 $flags -include "$work/host.h" \
-        "$root/minix/commands/partition/partition.c" "$work/io.c" $wrap -o "$work/partition"
-    "${CC:-cc}" -std=gnu99 -O2 $flags -include "$work/host.h" \
+    "${CC:-cc}" -std=gnu99 -O2 $flags -c "$work/io.c" -o "$work/io.o"
+    "${CC:-cc}" -std=gnu99 -O2 $flags -DINSTALL_TEST_ADAPTERS=1 -include "$work/host.h" \
+        -c "$root/minix/commands/partition/partition.c" -o "$work/partition.o"
+    "${CC:-cc}" -std=gnu99 -O2 $flags -DINSTALL_TEST_ADAPTERS=1 -include "$work/host.h" \
         -I"$root/minix/usr.sbin/mkfs.mfs/v3" \
-        "$root/minix/usr.sbin/mkfs.mfs/mkfs.c" "$work/io.c" $wrap -o "$work/mkfs"
+        -c "$root/minix/usr.sbin/mkfs.mfs/mkfs.c" -o "$work/mkfs.o"
+    "${CC:-cc}" $flags "$work/partition.o" "$work/io.o" -o "$work/partition"
+    "${CC:-cc}" $flags "$work/mkfs.o" "$work/io.o" -o "$work/mkfs"
 }
 fail()
 {
@@ -91,6 +108,10 @@ fail()
         echo "unexpected installer success: $*" >&2
         exit 1
     fi
+    # A nonzero program exit cannot pass unless the exact intended fault
+    # actually reached the real code under test.
+    test "$1" = env
+    grep -Fxq "fixture injected ${2#INSTALL_IO_TEST=}" err
 }
 trial()
 (
@@ -199,8 +220,8 @@ PROTO
     done
 )
 for mode in normal ubsan; do
-    flags=
-    [ "$mode" = normal ] || flags='-fsanitize=undefined -fno-sanitize-recover=all'
+    flags='-D_FORTIFY_SOURCE=2'
+    [ "$mode" = normal ] || flags="$flags -fsanitize=undefined -fno-sanitize-recover=all"
     build "$flags"
     trial
     echo "PASS: $mode real host partition/MFS insertion, prefix/tail preservation and metadata I/O error status"

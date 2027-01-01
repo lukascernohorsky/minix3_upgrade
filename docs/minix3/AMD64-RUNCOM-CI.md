@@ -1658,3 +1658,15 @@ builder. It is not booted, installed or advertised as release media:
 native RS/PCI/AHCI, real RAM-to-SATA root switching and disk login
 remain separate qualification requirements. No release gate or BIOS
 installer refusal is removed.
+
+CI117 built all thirteen installer object sets for both IPC profiles
+but stopped in the hosted UBSan short-read fixture: the expected
+test-linked interception was not reliably observed. The host fixtures
+now compile the actual production translation units with explicit
+test-only syscall adapters, after their system declarations, and retain
+fortification and UBSan. Each required ordinary I/O failure additionally
+needs its exact injection receipt, not merely a nonzero program exit.
+The regular-image MBR/MFS and root-identity trials pass locally in
+both fortified normal and UBSan configurations. Production source,
+native build and service/installation gates are unchanged by this
+test portability correction.

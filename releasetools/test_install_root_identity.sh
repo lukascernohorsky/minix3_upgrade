@@ -1,12 +1,20 @@
 #!/bin/sh
 # Actual read-only root locator on ordinary private image files, never a
-# physical device. Link wrappers map the fixed device names to fixtures.
+# physical device. Test-only adapters map the fixed device names to fixtures.
 set -eu
 cd "$(dirname "$0")/.."
 root=$PWD
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
+cat > "$work/adapter.h" <<'C'
+#include <fcntl.h>
+#include <unistd.h>
+int fixture_open(const char *,int,...);
+int fixture_close(int);
+#define open fixture_open
+#define close fixture_close
+C
 cat > "$work/io.c" <<'C'
 #include <sys/types.h>
 #include <errno.h>
@@ -15,10 +23,8 @@ cat > "$work/io.c" <<'C'
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-int __real_open(const char *,int,...);
-int __real_close(int);
 static int watched=-1;
-int __wrap_open(const char *path,int flags,...)
+int fixture_open(const char *path,int flags,...)
 {
     char local[1024];
     const char *dir=getenv("ROOT_ID_FIXTURE");
@@ -32,23 +38,30 @@ int __wrap_open(const char *path,int flags,...)
         int n=snprintf(local,sizeof(local),"%s/offline.img",dir);
         if(n<0 || (size_t)n>=sizeof(local) || strcmp(path,local)) {errno=EPERM;return -1;}
     }
-    int fd=__real_open(local,flags);
+    int fd=open(local,flags);
     if(fd>=0 && getenv("ROOT_ID_CLOSE_FAIL")) watched=fd;
     return fd;
 }
-int __wrap_close(int fd)
+int fixture_close(int fd)
 {
-    int r=__real_close(fd);
-    if (r==0 && fd==watched) { watched=-1; errno=EIO; return -1; }
+    int r=close(fd);
+    if (r==0 && fd==watched) {
+        watched=-1;
+        fputs("fixture injected close failure\n",stderr);
+        errno=EIO; return -1;
+    }
     return r;
 }
 C
 for mode in normal ubsan; do
-    flags=
-    [ "$mode" = normal ] || flags='-fsanitize=undefined -fno-sanitize-recover=all'
-    "${CC:-cc}" -std=gnu99 -O2 $flags -I"$root/minix/include" \
-      minix/commands/cdprobe/cdprobe.c minix/commands/cdprobe/gpt.c "$work/io.c" \
-      -Wl,--wrap=open,--wrap=close -o "$work/cdprobe"
+    flags='-D_FORTIFY_SOURCE=2'
+    [ "$mode" = normal ] || flags="$flags -fsanitize=undefined -fno-sanitize-recover=all"
+    "${CC:-cc}" -std=gnu99 -O2 $flags -c "$work/io.c" -o "$work/io.o"
+    for src in cdprobe gpt; do
+        "${CC:-cc}" -std=gnu99 -O2 $flags -I"$root/minix/include" -include "$work/adapter.h" \
+            -c "minix/commands/cdprobe/$src.c" -o "$work/$src.o"
+    done
+    "${CC:-cc}" $flags "$work/cdprobe.o" "$work/gpt.o" "$work/io.o" -o "$work/cdprobe"
     "${CC:-cc}" -std=gnu99 -O2 $flags -I"$root/minix/include" \
       minix/commands/gptsetup/gptsetup.c -o "$work/gptsetup"
     "${CC:-cc}" -std=gnu99 -O2 $flags minix/commands/partition/partition.c -o "$work/partition"
@@ -59,6 +72,9 @@ for mode in normal ubsan; do
             echo "unexpected root-locator success: $*" >&2; exit 1
         fi
         test ! -s "$work/out"
+        if [ "$1" = env ]; then
+            grep -Fxq 'fixture injected close failure' "$work/err"
+        fi
     }
     # Clean MBR with real partition tool and exact ordinary disk identity.
     rm -f "$work"/slot*.img "$work/offline.img"
