@@ -107,6 +107,10 @@ build()
         -include "$work/host.h" "$root/usr.bin/cmp/cmp.c" \
         "$root/usr.bin/cmp/regular.c" "$root/usr.bin/cmp/special.c" \
         "$root/usr.bin/cmp/misc.c" -o "$work/cmp"
+    # Exercise the identical mapping program in the extracted shell fixture,
+    # still using host libc; target link and execution are separate gates.
+    "${CC:-cc}" -std=gnu99 -Wall -Wextra -Werror -O2 $flags \
+        "$root/releasetools/test_amd64_file_mmap.c" -o "$work/file_mmap"
     "${NM:-nm}" -u "$work/cmp" > "$work/cmp-imports"
     if grep -Eq '(^|[[:space:]])(mmap|munmap)(@|$)' "$work/cmp-imports"; then
         echo 'AMD64 cmp must not depend on unqualified file mmap' >&2
@@ -241,14 +245,19 @@ PROTO
             "$root/releasetools/amd64_transfer/installerqa.sh" > regular-classifier
         . ./regular-classifier
         for spec in 'fstat private.mfs:FSTAT_PRIVATE' 'fstat /archiveqa/reference.mfs:FSTAT_REFERENCE' \
-            'fdopen private.mfs:FDOPEN_PRIVATE' 'fdopen /archiveqa/reference.mfs:FDOPEN_REFERENCE'; do
-            printf 'cmp: %s: ordinary error\n' "${spec%:*}" > comparison
+            'fdopen private.mfs:FDOPEN_PRIVATE' 'fdopen /archiveqa/reference.mfs:FDOPEN_REFERENCE' \
+            'open private.mfs:OPEN_PRIVATE' 'open /archiveqa/reference.mfs:OPEN_REFERENCE' \
+            'read private.mfs:READ_PRIVATE' 'read /archiveqa/reference.mfs:READ_REFERENCE'; do
+            printf '\nother diagnostic\ncmp: %s: ordinary error' "${spec%:*}" > comparison
             classify_regular_failure 2 comparison
             test "$reason" = "INSTALL_MFS_CMP_${spec##*:}"
         done
         : > comparison
         classify_regular_failure 1 comparison
         test "$reason" = INSTALL_MFS_CMP_REGULAR_DIFFER
+        classify_regular_failure 2 comparison
+        test "$reason" = INSTALL_MFS_CMP_EMPTY_LOG
+        printf 'unclassified error\n' > comparison
         classify_regular_failure 2 comparison
         test "$reason" = INSTALL_MFS_CMP_REGULAR_ERROR
         classify_regular_failure 3 comparison

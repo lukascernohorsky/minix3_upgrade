@@ -1782,3 +1782,25 @@ These changes qualify test coverage and diagnostics, not production
 file-backed VM support, successful fsck, AHCI or installation. Host
 normal/UBSan mapping tests and the receipt-parser selftest passed;
 native links, both QEMU profiles and i386 regressions still need CI.
+
+
+CI124 compiled the extended mapping program against actual ELF32
+and ELF64 target headers in both IPC profiles, then stopped at the
+host installer script fragment: it had not staged the new executable.
+The host fixture now builds the identical source using host libc and
+requires its successful run; the independent synthetic MFS layout
+test includes the new member and continues to enforce exact reserve.
+Both complete real host partition/MFS trials, including I/O fault
+injection, Fortify and UBSan, passed locally after this correction.
+
+A further common VM prerequisite is fixed before enabling file maps:
+the asynchronous VFS request queue used a fixed 70-byte callback
+state although IPC120 mmap passes a complete 128-byte message.
+The queue now allocates aligned callback state separately from the
+request node, bounds the copy, and releases both allocations upon
+reply or allocation failure. Compile-time checks keep both objects
+within the existing slab limit, without changing that allocator or
+VM admission rules. An isolated host test executes the actual queue
+body with 64- and 128-byte message envelopes, verifies copied state,
+queued completion and allocation rollback, and passes normal/UBSan.
+Native VM compilation and runtime validation remain separate.

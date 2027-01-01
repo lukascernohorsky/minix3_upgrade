@@ -28,17 +28,33 @@
 #include "region.h"
 #include "sanitycheck.h"
 
-#define STATELEN 70
+/* Existing pagefault contexts fit in 70 bytes. A complete message
+ * must fit as well in either IPC profile. Keep callback data separate
+ * from the request node so neither allocation exceeds the VM slab
+ * allocator's supported object size. The message member also preserves
+ * the alignment required by callbacks that recover a message. */
+#define STATELEN (sizeof(message) > 70 ? sizeof(message) : 70)
+union vfs_request_state {
+	message alignment;
+	char bytes[STATELEN];
+};
 
 static struct vfs_request_node {
 	message			reqmsg;
-	char			reqstate[STATELEN];
+	union vfs_request_state *reqstate;
 	void			*opaque;
 	endpoint_t		who;
 	int			req_id;
 	vfs_callback_t		callback;
 	struct vfs_request_node	*next;
 } *first_queued, *active;
+
+/* slaballoc rounds each object to eight bytes, and its largest usable
+ * object class is 200 bytes. Message-aligned types are multiples of 16. */
+_Static_assert(sizeof(struct vfs_request_node) <= 200, "VFS request slab size");
+_Static_assert(sizeof(union vfs_request_state) <= 200, "VFS callback slab size");
+_Static_assert(sizeof(((union vfs_request_state *)0)->bytes) >= sizeof(message),
+    "complete IPC callback state must fit");
 
 static void activate(void)
 {
@@ -69,13 +85,24 @@ int vfs_request(int reqno, int fd, struct vmproc *vmp, u64_t offset, u32_t len,
 	static int reqid = 0;
 	struct vfs_request_node *reqnode;
 
-	reqid++;
+	if (statelen < 0 || (size_t)statelen > STATELEN ||
+	    (statelen != 0 && state == NULL)) return EINVAL;
 
-	assert(statelen <= STATELEN);
+	reqid++;
 
 	if(!SLABALLOC(reqnode)) {
 		printf("vfs_request: no memory for request node\n");
 		return ENOMEM;
+	}
+
+	reqnode->reqstate = NULL;
+	if (statelen != 0) {
+		if (!SLABALLOC(reqnode->reqstate)) {
+			SLABFREE(reqnode);
+			return ENOMEM;
+		}
+		memset(reqnode->reqstate, 0, sizeof(*reqnode->reqstate));
+		memcpy(reqnode->reqstate->bytes, state, (size_t)statelen);
 	}
 
 	m = &reqnode->reqmsg;
@@ -93,7 +120,6 @@ int vfs_request(int reqno, int fd, struct vmproc *vmp, u64_t offset, u32_t len,
 	reqnode->next = first_queued;
 	reqnode->callback = reply_callback;
 	reqnode->opaque = cbarg;
-	if(state) memcpy(reqnode->reqstate, state, statelen);
 	first_queued = reqnode;
 
 	/* Send the request message if none pending. */
@@ -130,8 +156,10 @@ int do_vfs_reply(message *m)
 	active = NULL;
 
 	/* Invoke requested reply-callback within VM. */
-	if(req_callback) req_callback(vmp, m, cbarg, orignode->reqstate);
+	if(req_callback) req_callback(vmp, m, cbarg,
+	    orignode->reqstate ? orignode->reqstate->bytes : NULL);
 
+	if (orignode->reqstate) SLABFREE(orignode->reqstate);
 	SLABFREE(orignode);
 
 	/* Send the next request message if any and not re-activated. */

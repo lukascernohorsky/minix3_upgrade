@@ -35,7 +35,7 @@ for fixture_mode in yes installer; do
         for app in $services; do extras="$extras $app.elf"; done
         case "$fixture_mode" in
             yes) extras="$extras gzip.elf pax.elf archiveqa.sh";;
-            installer) extras="$extras mkfs_mfs.elf cmp.elf installerqa.sh install-reference.mfs";;
+            installer) extras="$extras mkfs_mfs.elf cmp.elf installerqa.sh install-reference.mfs file_mmap_probe.elf";;
         esac
         set -- "$@" $extras
         # Same fixed metadata/directory/reserve accounting as the builder;
@@ -52,10 +52,11 @@ for fixture_mode in yes installer; do
             yes)
                 grep -Fq '  gzip ---755 0 0 gzip.elf' proto
                 grep -Fq '  pax ---755 0 0 pax.elf' proto
-                if grep -Eq 'mkfs_mfs|reference.mfs|installerqa.sh' proto; then exit 1; fi;;
+                if grep -Eq 'mkfs_mfs|reference.mfs|installerqa.sh|file_mmap' proto; then exit 1; fi;;
             installer)
                 grep -Fq '  mkfs_mfs ---755 0 0 mkfs_mfs.elf' proto
                 grep -Fq '  reference.mfs ---644 0 0 install-reference.mfs' proto
+                grep -Fq '  file_mmap ---755 0 0 file_mmap_probe.elf' proto
                 if grep -Eq 'gzip.elf|pax.elf|archiveqa.sh' proto; then exit 1; fi;;
         esac
     )

@@ -76,6 +76,7 @@ sh releasetools/test_rtc_calendar.sh
 sh releasetools/test_amd64_ramdisk_size.sh
 sh releasetools/test_amd64_wc_stream.sh
 sh releasetools/test_amd64_file_mmap.sh
+sh releasetools/test_vm_vfs_request_state.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_directory_io.c -o "$work/directory-io-test"
 cc -std=c17 -Wall -Wextra -Werror -Iminix/servers/pm \

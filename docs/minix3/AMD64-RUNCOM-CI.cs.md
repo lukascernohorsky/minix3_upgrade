@@ -1763,3 +1763,25 @@ Jde o rozšíření testu a diagnostiky, nikoli dokončení produkčního
 souborového mmap, úspěšný fsck, AHCI ani instalaci. Lokální normální
 a UBSan test mapování a parser potvrzovacích řádků prošly; nativní
 linkování, QEMU pro oba profily a regrese i386 čekají na CI.
+
+
+CI124 sestavilo rozšířený kontrakt mapování proti skutečným hlavičkám
+ELF32/ELF64 v obou IPC profilech, poté se zastavilo na hostitelském
+výřezu instalačního skriptu: nový program v něm nebyl připraven.
+Hostitelský test nyní sestavuje shodný zdroj s hostitelskou libc a
+vyžaduje jeho úspěšný běh. Nezávislý test rozložení MFS obsahuje nový
+soubor a nadále vyžaduje přesnou rezervu. Obě kompletní hostitelské
+zkoušky partition/MFS včetně poruch I/O, Fortify a UBSan lokálně
+po opravě prošly.
+
+Před povolením souborových map je opravena další překážka společné
+VM: asynchronní fronta VFS používala pevný 70bajtový stav callbacku,
+zatímco mmap při IPC120 předává celou 128bajtovou zprávu. Zarovnaný
+stav callbacku je nyní alokován samostatně od uzlu požadavku,
+kopírování je ohraničeno a obě alokace se uvolňují po odpovědi nebo
+při selhání alokace. Statické kontroly zachovávají existující limit
+slab alokátoru, bez změny jeho pravidel nebo oprávnění VM. Izolovaný
+hostitelský test spouští skutečné tělo fronty s obálkami zpráv
+64/128 bajtů a ověřuje kopii stavu, dokončení fronty a rollback
+alokací. Prošel normálně i pod UBSan; nativní sestavení a běh
+VM jsou nadále samostatné podmínky.
