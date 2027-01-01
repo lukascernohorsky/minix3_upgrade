@@ -25,3 +25,24 @@ uzlů. Stávající klávesnice se nepočítají jako nově připojené zaříze
 Kontroluje se totožnost původního obrazu před a po běhu. Modelové testy
 nejsou důkazem skutečného běhu hostovaného MINIXu. Fyzická zařízení,
 myš, tablet, LED ani legacy transport nejsou tímto testem kvalifikovány.
+
+CI #147 reached an ordinary UEFI login and passed its normal checks, but
+QEMU 8.2.2 rejected the first modern keyboard service initialization with
+EINVAL. The QEMU device advertises eight header bytes plus the largest
+configured payload, not necessarily the maximum-size 136-byte structure;
+unsupported selections may return an all-zero header. The typed query now
+bounds the reported payload against the actual advertised region and
+preserves a full zero-padded caller snapshot. All-zero empty replies are
+normalized to the requested selector; mismatched nonempty replies and
+truncated payloads are rejected. Only the existing typed select/subselect
+writes are allowed, only before DRIVER_OK. The ordinary guest test must
+still pass on a fresh image before keyboard restart is qualified.
+
+CI #147 prošla běžným UEFI přihlášením, ale první inicializace moderní
+klávesnice QEMU 8.2.2 skončila EINVAL. QEMU zveřejňuje osm bajtů hlavičky
+plus největší konfigurovaná data, ne vždy maximálních 136 bajtů.
+Nepodporovaný dotaz může vrátit nulovou hlavičku. Typovaný dotaz nyní
+ověřuje velikost dat vůči skutečnému rozsahu, zachová plnou nulově
+vyplněnou odpověď volajícímu a odmítá chybné nebo zkrácené neprázdné
+odpovědi. Oprávnění a obecný zákaz konfiguračních zápisů se nemění.
+Skutečný nový obraz a běh klávesnice v QEMU musejí ještě projít.

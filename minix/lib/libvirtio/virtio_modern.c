@@ -300,10 +300,18 @@ input_snapshot(struct virtio_modern *t, uint8_t select, uint8_t sub,
 			return r;
 		p[i] = (uint8_t)value;
 	}
-	if (p[0] != select || p[1] != sub)
-		return EIO;
 	size = p[2];
-	if (size > VIRTIO_INPUT_PAYLOAD_MAX)
+	/* A device may report an unsupported selection as an all-zero
+	 * configuration. Only an empty response may omit the selector echo. */
+	if (p[0] == 0 && p[1] == 0 && size == 0) {
+		p[0] = select;
+		p[1] = sub;
+	} else if (p[0] != select || p[1] != sub)
+		return EIO;
+	/* PCI may advertise less than the maximum 128-byte payload. Check
+	 * the entire reported extent before reading any payload bytes. */
+	if (size > VIRTIO_INPUT_PAYLOAD_MAX || reg->length < 8 ||
+	    size > reg->length - 8)
 		return EINVAL;
 	width = select == VIRTIO_INPUT_ABS_SELECT ? 4 : 1;
 	if (width == 4 && size != 0 && size != 20)
@@ -335,10 +343,10 @@ virtio_modern_input_config_query(struct virtio_modern *t, uint8_t select,
 	    (sub == 1 || sub == 2 || sub == 3 || sub == 17)) ||
 	    (select == VIRTIO_INPUT_ABS_SELECT && sub <= 1)))
 		return EINVAL;
+	/* The fixed header is eight bytes; absent ABS data needs no payload
+	 * access. The caller still receives a full zero-padded snapshot. */
 	if (!access_ok(&t->layout.device, 0, 1) ||
-	    !access_ok(&t->layout.device, VIRTIO_INPUT_CONFIG_BYTES - 1, 1) ||
-	    (select == VIRTIO_INPUT_ABS_SELECT &&
-	    !access_ok(&t->layout.device, 8, 4)))
+	    !access_ok(&t->layout.device, 7, 1))
 		return EINVAL;
 	if ((r = virtio_modern_status(t, &status)) != 0)
 		return r;
