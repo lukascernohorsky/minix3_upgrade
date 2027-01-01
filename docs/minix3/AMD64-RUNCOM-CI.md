@@ -1492,3 +1492,16 @@ only ordinary valid records, requires all lookups before the first
 unmap, verifies release order and cleared metadata, and includes the
 empty inventory. This preparation does not create an endpoint, grant
 privileges or activate a service; SATA installation remains unqualified.
+
+### Private ordinary PM fork metadata preparation
+
+The native ordinary-user fork path now prepares a private child metadata
+record before requesting VM fork. The real PM slot, signal-action table,
+PID allocator, accounting and VFS remain untouched until the existing
+VM operation succeeds. The scratch record has no endpoint or PID and
+is cleared on both outcomes. Existing ordinary identity, flags, tracer,
+scheduler, timer, signal and accounting behavior is preserved. The
+legacy service fork paths and i386 remain unchanged. The source-host
+regression exercises the ordinary entry point on inert records and
+checks ordinary failure and success; no privileged launch or new
+publication receipt is introduced by this preparation.

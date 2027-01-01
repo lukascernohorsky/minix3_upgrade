@@ -52,6 +52,40 @@ wait_matches(pid_t selector, const struct mproc *child)
   return child->mp_procgrp > 0 && selector == -child->mp_procgrp;
 }
 
+#if defined(__x86_64__) && defined(__LP64__)
+/* Prepare regular-user metadata privately, before VM can create a child.
+ * This is not a reservation or publication receipt. The real slot,
+ * signal-action table, PID, endpoint and accounting are untouched here. */
+static void
+prepare_native_user_fork(struct mproc *candidate, const struct mproc *parent,
+    int parent_slot)
+{
+  assert(!(parent->mp_flags & PRIV_PROC));
+  assert(parent->mp_eventsub == NO_EVENTSUB);
+  *candidate = *parent;
+  candidate->mp_sigact = NULL;
+  candidate->mp_endpoint = NONE;
+  candidate->mp_pid = 0;
+  candidate->mp_started = 0;
+  candidate->mp_parent = parent_slot;
+  if (!(candidate->mp_trace_flags & TO_TRACEFORK)) {
+      candidate->mp_tracer = NO_TRACER;
+      candidate->mp_trace_flags = 0;
+      (void) sigemptyset(&candidate->mp_sigtrace);
+  }
+  candidate->mp_flags &= (IN_USE|DELAY_CALL|TAINTED);
+  candidate->mp_child_utime = 0;
+  candidate->mp_child_stime = 0;
+  candidate->mp_exitstatus = 0;
+  candidate->mp_sigstatus = 0;
+  (void) sigemptyset(&candidate->mp_sigpending);
+  (void) sigemptyset(&candidate->mp_ksigpending);
+  tmr_inittimer(&candidate->mp_timer);
+  for (int i = 0; i < NR_ITIMERS; i++)
+      candidate->mp_interval[i] = 0;
+}
+#endif
+
 /*===========================================================================*
  *				do_fork					     *
  *===========================================================================*/
@@ -88,8 +122,21 @@ do_fork(void)
   if(next_child >= NR_PROCS || (mproc[next_child].mp_flags & IN_USE))
 	panic("do_fork finds wrong child slot: %d", next_child);
 
+#if defined(__x86_64__) && defined(__LP64__)
+  /* PM handles requests serially. Keep the private scratch off its stack,
+   * and clear it immediately on both outcomes. The legacy service-origin
+   * regular fork path below is unchanged. */
+  static struct mproc candidate;
+  const int prepared = !(rmp->mp_flags & PRIV_PROC);
+  if (prepared)
+      prepare_native_user_fork(&candidate, rmp, who_p);
+#endif
+
   /* Memory part of the forking. */
   if((s=vm_fork(rmp->mp_endpoint, next_child, &child_ep)) != OK) {
+#if defined(__x86_64__) && defined(__LP64__)
+      if (prepared) memset(&candidate, 0, sizeof(candidate));
+#endif
 	return s;
   }
 
@@ -98,6 +145,17 @@ do_fork(void)
   rmc = &mproc[next_child];
   /* Set up the child and its memory map; copy its 'mproc' slot from parent. */
   procs_in_use++;
+#if defined(__x86_64__) && defined(__LP64__)
+  if (prepared) {
+      *rmc = candidate;
+      memset(&candidate, 0, sizeof(candidate));
+      rmc->mp_sigact = mpsigact[next_child];
+      memcpy(rmc->mp_sigact, rmp->mp_sigact, sizeof(mpsigact[next_child]));
+      rmc->mp_endpoint = child_ep;
+      rmc->mp_started = getticks();
+  } else
+#endif
+  {
   *rmc = *rmp;			/* copy parent's process slot to child's */
   rmc->mp_sigact = mpsigact[next_child];	/* restore mp_sigact ptr */
   memcpy(rmc->mp_sigact, rmp->mp_sigact, sizeof(mpsigact[next_child]));
@@ -135,6 +193,7 @@ do_fork(void)
   rmc->mp_started = getticks();		/* remember start time, for ps(1) */
 
   assert(rmc->mp_eventsub == NO_EVENTSUB);
+  }
 
   /* Find a free pid for the child and put it in the table. */
   new_pid = get_free_pid();

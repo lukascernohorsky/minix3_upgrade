@@ -1498,3 +1498,16 @@ používá pouze běžné platné záznamy, vyžaduje všechna ověření před
 prvním odmapováním, kontroluje pořadí uvolnění a vyčištění metadat
 včetně prázdné evidence. Příprava nevytváří endpoint, nepřiděluje
 oprávnění ani neaktivuje službu; instalace SATA stále není ověřena.
+
+### Soukromá příprava metadat běžného fork v PM
+
+Nativní fork běžného uživatele připraví soukromý záznam metadat potomka
+před požadavkem na VM. Skutečný slot PM, tabulka obsluh signálů,
+přidělování PID, účtování a VFS zůstávají nedotčeny až do úspěchu
+stávající operace VM. Dočasný záznam nemá endpoint ani PID a po obou
+výsledcích se vyčistí. Dosavadní identita běžného procesu, příznaky,
+tracer, scheduler, časovače, signály a účtování zůstávají zachovány.
+Historické cesty fork služeb i i386 zůstávají beze změny. Hostitelská
+regrese vykonává skutečný vstupní bod na neaktivních záznamech a ověřuje
+běžné selhání i úspěch; příprava nespouští privilegovanou službu ani
+nezavádí nové potvrzení publikace procesu.
