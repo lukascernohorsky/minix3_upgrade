@@ -699,6 +699,17 @@ a forget, otevření a ukončení, čtení, adresáře, chyby a reset.
 Kompilace i386 UP/SMP i AMD64 56/120 prošla; nejde o důkaz
 skutečného provozu VFS, virtiofsd nebo DMA v guestu.
 
+Samostatné opt-in CI `minix-i386-virtio-fs-qualification.yml` používá
+přesný obraz z CI 149 (commit `91c434bb`) se SHA před i po běhu.
+Hostitelský démon virtiofsd zachovává namespace sandbox a exportuje
+pouze nově vytvořený syntetický adresář přes ověřené read-only bind
+připojení. Dva cykly v moderním VirtIO-FS ověřují adresář a vnořený
+soubor, porovnání celého vícestránkového souboru, odmítnutí zápisu
+a vytvoření adresáře, odpojení, dvě potvrzení ze skutečného ovladače
+a nezměněný hostitelský export i diskový obraz. Spuštění samostatně
+značkou `[minix-virtio-fs]` na develop nebo ručním workflow; skutečný
+výsledek guest testu zatím čeká.
+
 ### VirtIO Input (guest kvalifikace čeká)
 
 Volitelná uživatelská služba `virtio_input` používá moderní VirtIO PCI

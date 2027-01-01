@@ -839,10 +839,19 @@ cat /mnt/vfs/test-file
 # Attempt a write (must fail), then:
 umount /mnt/vfs
 ```
-Repeat mount/unmount against a disposable guest and compare byte
-contents and metadata to the host. This procedure is **not executed
-in a guest**; a native service link and real daemon interoperability
-remain pending.
+The opt-in i386 workflow `minix-i386-virtio-fs-qualification.yml`
+uses the exact qualified CI 149 image (commit `91c434bb`), verifies
+the raw image before and after the snapshot, and starts the packaged
+virtiofsd with its namespace sandbox intact. The host exports only a
+synthetic directory through a separately verified read-only bind mount;
+no user files, links or network are exposed. QEMU attaches modern-only
+VirtIO-FS and shared 512 MiB guest RAM. Two guest mount/unmount cycles
+require directory and nested-file lookup, whole-file comparison of
+a multi-page reference, rejected ordinary write and mkdir, detachment,
+two actual driver mount receipts, unchanged export contents and raw disk.
+Use the `[minix-virtio-fs]` commit marker on develop or manual workflow
+dispatch. The actual hosted guest result remains pending; host fixtures
+and ELF32/ELF64 objects alone are not interoperability qualification.
 
 ```sh
 sh releasetools/test_virtio_fs_core.sh
