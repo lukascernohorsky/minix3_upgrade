@@ -109,7 +109,7 @@ awk '
   active { sub(/^          /, ""); print }
 ' "$flow" > "$tmp/verify-devices.py"
 test -s "$tmp/verify-devices.py"
-printf '%s\n' '{"login":true,"virtio_rng":"two starts, device completion and zero-credit pool ingress, read and stop","virtio_scsi":"guest write/read/close and exact host scratch image persistence","virtio_9p":"two guest mount/read/metadata/unmount cycles, write/link denied"}' > "$tmp/devices.json"
+printf '%s\n' '{"login":true,"virtio_rng":"two starts, device completion and zero-credit pool ingress, read and stop","virtio_scsi":"guest write/read/close and exact host scratch image persistence","virtio_9p":"two guest mount/read/metadata/unmount cycles, multi-block cmp, write/link denied"}' > "$tmp/devices.json"
 python3 "$tmp/verify-devices.py" "$tmp/devices.json"
 for remove in login virtio_rng virtio_scsi virtio_9p; do
     python3 - "$tmp/devices.json" "$remove" > "$tmp/bad.json" <<'PY'
@@ -183,3 +183,18 @@ grep -Fq 'bash releasetools/ci_test_minix_virtio_fs.sh' "$flow"
 bash -n releasetools/ci_test_minix_virtio_fs.sh
 python3 -B releasetools/test_qa_virtio_fs.py
 echo 'PASS: fresh-image VirtIO-FS lane selection and receipt models'
+
+# 9P multi-block acceptance is a fresh production image, both device transports.
+: > "$tmp/plan"
+GITHUB_REF=refs/heads/develop FULL_CI=false EXTENDED_CI=false \
+  REQUEST_VIRTIO=true VIRTIO_NETWORK_REQUEST=false VIRTIO_DEVICE_REQUEST=true \
+  REQUEST_REINSTALL=false REQUEST_GPT=off REQUEST_BIOS_USB=false \
+  REQUEST_FAILED_IMAGES=false FRESH_IMAGE_REQUEST=true \
+  GITHUB_OUTPUT="$tmp/plan" bash "$tmp/plan.sh"
+grep -qx 'boot=true' "$tmp/plan"
+grep -qx 'virtio_runtime=true' "$tmp/plan"
+grep -qx 'virtio_devices=true' "$tmp/plan"
+grep -Fq '"transport":"legacy","scope":"devices"' "$tmp/plan"
+grep -Fq '"transport":"modern","scope":"devices"' "$tmp/plan"
+grep -Fq "contains(github.event.head_commit.message, '[minix-virtio-9p-fresh]')" "$flow"
+echo 'PASS: fresh-image 9P multi-block lane selection in both transports'

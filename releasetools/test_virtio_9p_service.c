@@ -9,6 +9,9 @@ static unsigned bad_mount, bad_dir, calls, clunks;
 static void *completion;
 static size_t response_len;
 static unsigned fids[1024];
+#define BLOCK_BYTES 12600U
+static const char block_line[] = "minix-virtio-9p-ordinary-block-0123456789\n";
+static uint8_t block_byte(size_t pos) { return block_line[pos % (sizeof(block_line)-1)]; }
 
 struct virtio_device *
 virtio_setup_device(unsigned id,const char *name,void *feat,int n,int dev,int indirect)
@@ -60,7 +63,7 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 		assert(file && len==19 && get64(in+11)==VIRTIO_9P_METADATA_MASK);
 		response(out,RGETATTR,160,in);put64(out+7,VIRTIO_9P_METADATA_MASK);qid(out+15,file);
 		put32(out+28,file==1?0040777:file==3?0120777:0106777);
-		put32(out+32,123);put32(out+36,123);put64(out+40,1);put64(out+56,file==1?0:5);
+		put32(out+32,123);put32(out+36,123);put64(out+40,1);put64(out+56,file==1?0:file==4?BLOCK_BYTES:5);
 		put64(out+64,4096);put64(out+72,1);break;
 	case TWALK: {
 		unsigned nf=get32(in+11);assert(file && nf<1024 && !fids[nf]);
@@ -68,15 +71,21 @@ int virtio_to_queue(struct virtio_device *d,int q,struct vumap_phys *v,size_t n,
 		assert(file==1 && get16(in+15)==1 && len==19U+get16(in+17));
 		if (len==23 && !memcmp(in+19,"file",4)) file=2;
 		else if (len==23 && !memcmp(in+19,"link",4)) file=3;
+		else if (len==25 && !memcmp(in+19,"blocks",6)) file=4;
 		else { response(out,RLERROR,11,in);put32(out+7,2);break; }
 		fids[nf]=file;response(out,RWALK,22,in);put16(out+7,1);qid(out+9,file);break;
 	}
 	case TLOPEN:
 		assert(file && len==15 && !get32(in+11));response(out,RLOPEN,24,in);qid(out+7,file);put32(out+20,0);break;
 	case TREAD: {
-		assert(file==2 && len==23);
-		uint64_t pos=get64(in+11);size_t count=get32(in+19),k=pos>=5?0:MIN(count,(size_t)(5-pos));
-		response(out,RREAD,11+k,in);put32(out+7,k);if(k)memcpy(out+11,"hello"+pos,k);break;
+		assert((file==2 || file==4) && len==23);
+		uint64_t pos=get64(in+11);size_t count=get32(in+19),bytes=file==4?BLOCK_BYTES:5;
+		size_t k=pos>=bytes?0:MIN(count,bytes-(size_t)pos);
+		assert(count<=4096-11 && k<=v[1].vp_size-11);
+		response(out,RREAD,11+k,in);put32(out+7,k);
+		if(file==4)for(size_t i=0;i<k;i++)out[11+i]=block_byte((size_t)pos+i);
+		else if(k)memcpy(out+11,"hello"+pos,k);
+		break;
 	}
 	case TREADDIR: {
 		assert(file==1 && len==23);
@@ -112,7 +121,7 @@ ssize_t fsdriver_dentry_add(struct fsdriver_dentry *d,ino_t i,const char *n,size
 ssize_t fsdriver_dentry_finish(struct fsdriver_dentry *d) { return d->data_off; }
 
 int main(void) {
-	struct fsdriver_node r,f,x;
+	struct fsdriver_node r,f,x,b;
 	unsigned flags=0;int mp;
 	char buf[128]={0};
 	struct fsdriver_data data={.ptr=buf,.size=sizeof(buf)};
@@ -125,6 +134,7 @@ int main(void) {
 	assert(p9_mount(0,0,&r,&flags)==EROFS && !calls);
 	assert(p9_mount(0,REQ_RDONLY|REQ_ISROOT,&r,&flags)==EROFS && !calls);
 	assert(table.fdr_statvfs != NULL);
+	assert(table.fdr_flags==FSDRIVER_NO_EMULATED_PEEK && table.fdr_peek==NULL);
 	memset(&sv,0,sizeof(sv));
 	assert(table.fdr_statvfs(&sv)==EINVAL);
 	assert(p9_mount(0,REQ_RDONLY,&r,&flags)==OK && flags==RES_64BIT && S_ISDIR(r.fn_mode));
@@ -140,6 +150,22 @@ int main(void) {
 	assert(p9_read(f.fn_ino_nr,&data,2,2,FSC_READ)==2 && !memcmp(buf,"ll",2));
 	assert(p9_read(f.fn_ino_nr,&data,5,5,FSC_READ)==0);
 	assert(p9_stat(f.fn_ino_nr,&st)==OK && st.st_size==5 && st.st_ino==f.fn_ino_nr);
+	assert(p9_lookup(r.fn_ino_nr,"blocks",&b,&mp)==OK && !mp);
+	assert(p9_stat(b.fn_ino_nr,&st)==OK && st.st_size==BLOCK_BYTES);
+	uint8_t block_buf[4096];size_t offset=0;
+	struct fsdriver_data block_data={.ptr=(char *)block_buf,.size=sizeof(block_buf)};
+	while(offset<BLOCK_BYTES){
+		memset(block_buf,0xaa,sizeof(block_buf));
+		ssize_t n=p9_read(b.fn_ino_nr,&block_data,sizeof(block_buf),(off_t)offset,FSC_READ);
+		assert(n==(ssize_t)MIN((size_t)(4096-11),BLOCK_BYTES-offset));
+		for(size_t i=0;i<(size_t)n;i++)assert(block_buf[i]==block_byte(offset+i));
+		for(size_t i=(size_t)n;i<sizeof(block_buf);i++)assert(block_buf[i]==0xaa);
+		offset+=(size_t)n;
+	}
+	assert(offset==BLOCK_BYTES && p9_read(b.fn_ino_nr,&block_data,sizeof(block_buf),(off_t)offset,FSC_READ)==0);
+	before=calls;
+	assert(p9_read(b.fn_ino_nr,&block_data,sizeof(block_buf),0,FSC_PEEK)==EINVAL && calls==before);
+	assert(p9_putnode(b.fn_ino_nr,1)==OK && !find_node(b.fn_ino_nr));
 	assert(p9_write(f.fn_ino_nr,&data,1,0,FSC_WRITE)==EROFS);
 	assert(p9_lookup(r.fn_ino_nr,"link",&x,&mp)==EACCES);
 	assert(p9_lookup(r.fn_ino_nr,"missing",&x,&mp)==ENOENT);

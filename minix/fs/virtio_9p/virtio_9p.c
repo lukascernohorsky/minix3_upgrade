@@ -683,6 +683,8 @@ static struct fsdriver table={
 	.fdr_putnode=p9_putnode,.fdr_read=p9_read,.fdr_write=p9_write,
 	.fdr_getdents=p9_getdents,.fdr_stat=p9_stat,.fdr_statvfs=p9_statvfs,
 	.fdr_other=p9_other,
+	/* No VM cache authority: use ordinary reads, not emulated mmap/PEEK. */
+	.fdr_flags=FSDRIVER_NO_EMULATED_PEEK,
 };
 
 static int

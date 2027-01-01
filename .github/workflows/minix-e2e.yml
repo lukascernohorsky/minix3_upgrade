@@ -60,11 +60,11 @@ env:
   FULL_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   EXTENDED_CI: ${{ github.ref == 'refs/heads/test/full-e2e' || inputs.full == true || inputs.extended_runtime == true || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-extended]')) }}
   CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
-  VIRTIO_DEVICE_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_devices) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-virtio-devices]'))) && 'true' || 'false' }}
+  VIRTIO_DEVICE_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_devices) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[minix-virtio-devices]') || contains(github.event.head_commit.message, '[minix-virtio-9p-fresh]')))) && 'true' || 'false' }}
   VIRTIO_NETWORK_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_network) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-network]'))) && 'true' || 'false' }}
   KEYBOARD_FRESH_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_keyboard) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-virtio-input-fresh]'))) && 'true' || 'false' }}
   FS_FRESH_REQUEST: ${{ ((github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-virtio-fs-fresh]'))) && 'true' || 'false' }}
-  FRESH_IMAGE_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_keyboard) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[minix-virtio-input-fresh]') || contains(github.event.head_commit.message, '[minix-virtio-fs-fresh]')))) && 'true' || 'false' }}
+  FRESH_IMAGE_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_keyboard) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[minix-virtio-input-fresh]') || contains(github.event.head_commit.message, '[minix-virtio-fs-fresh]') || contains(github.event.head_commit.message, '[minix-virtio-9p-fresh]')))) && 'true' || 'false' }}
   MINIX_REQUIRE_UEFI_ACPI: '1'
   MINIX_REQUIRE_RTC: '1'
   MINIX_QEMU_IRQ_TRACE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.irq_trace) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-irq-trace]'))) && '1' || '0' }}
@@ -73,7 +73,7 @@ env:
 jobs:
   build:
     # Do not spend runner time on routine commits on the experimental branch.
-    if: github.event_name != 'push' || (github.ref == 'refs/heads/develop' && (contains(github.event.head_commit.message, '[minix-virtio-input-fresh]') || contains(github.event.head_commit.message, '[minix-virtio-fs-fresh]'))) || (github.ref != 'refs/heads/develop' && (github.ref != 'refs/heads/draft/i386-virtio-devices-20261230' || contains(github.event.head_commit.message, '[minix-virtio-devices]')))
+    if: github.event_name != 'push' || (github.ref == 'refs/heads/develop' && (contains(github.event.head_commit.message, '[minix-virtio-input-fresh]') || contains(github.event.head_commit.message, '[minix-virtio-fs-fresh]') || contains(github.event.head_commit.message, '[minix-virtio-9p-fresh]'))) || (github.ref != 'refs/heads/develop' && (github.ref != 'refs/heads/draft/i386-virtio-devices-20261230' || contains(github.event.head_commit.message, '[minix-virtio-devices]')))
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -98,7 +98,7 @@ jobs:
           REQUEST_REINSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.reinstall }}
           REQUEST_GPT: ${{ inputs.gpt_reinstall }}
           REQUEST_BIOS_USB: ${{ (github.event_name == 'workflow_dispatch' && inputs.bios_usb) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-bios-usb]')) }}
-          REQUEST_VIRTIO: ${{ (github.event_name == 'workflow_dispatch' && (inputs.virtio_runtime || inputs.virtio_devices)) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[minix-virtio]') || contains(github.event.head_commit.message, '[minix-virtio-devices]'))) }}
+          REQUEST_VIRTIO: ${{ (github.event_name == 'workflow_dispatch' && (inputs.virtio_runtime || inputs.virtio_devices)) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[minix-virtio]') || contains(github.event.head_commit.message, '[minix-virtio-devices]') || contains(github.event.head_commit.message, '[minix-virtio-9p-fresh]'))) }}
           REQUEST_FAILED_IMAGES: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_failed_images }}
         run: |
           targeted=false
@@ -180,6 +180,7 @@ jobs:
           python3 -B releasetools/test_qa_virtio_console.py
           python3 -B releasetools/test_qa_virtio_input.py
           sh releasetools/test_fsdriver_mount_status.sh
+          python3 -B releasetools/test_qa_virtio_9p.py
           sh releasetools/test_virtio_9p_core.sh
           sh releasetools/test_virtio_9p_service.sh
           VIRTIO_9P_UBSAN=1 sh releasetools/test_virtio_9p_service.sh
@@ -1314,7 +1315,7 @@ jobs:
           expected = {
               "virtio_rng": "two starts, device completion and zero-credit pool ingress, read and stop",
               "virtio_scsi": "guest write/read/close and exact host scratch image persistence",
-              "virtio_9p": "two guest mount/read/metadata/unmount cycles, write/link denied",
+              "virtio_9p": "two guest mount/read/metadata/unmount cycles, multi-block cmp, write/link denied",
           }
           if result.get("login") is not True or any(result.get(k) != v for k,v in expected.items()):
               raise SystemExit("Missing completed VirtIO service guest qualification")

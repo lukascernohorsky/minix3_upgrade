@@ -23,6 +23,8 @@ from minix_rs_crash_probe import rs_crash_probe
 from qa_virtio_console import guest_plan as console_plan, read_reply as console_reply, RECEIPT as CONSOLE_RECEIPT
 from qa_virtio_input import (guest_plan as keyboard_plan, read_node as keyboard_node,
                             verify_events as keyboard_events, qmp_key, RECEIPT as KEYBOARD_RECEIPT)
+from qa_virtio_9p import (create_export as p9_create_export, verify_export as p9_verify_export,
+                          guest_plan as p9_plan, qualification as p9_qualification)
 from qa_virtio_fs import guest_plan as fs_plan, qemu_options as fs_qemu_options, qualification as fs_qualification
 from qa_virtio_gpu import (guest_plan as gpu_plan, capture_scanout as gpu_capture,
                            qualification as gpu_qualification, geometry as gpu_geometry,
@@ -402,9 +404,7 @@ if args.virtio_scsi:
         disk.truncate(32 * 1024 * 1024)
 if args.virtio_9p:
     p9_export = Path(device_fixture.name) / "export"
-    p9_export.mkdir(mode=0o700)
-    (p9_export / "test-file").write_text(nonce + "-p9\n")
-    (p9_export / "link").symlink_to("test-file")
+    p9_create_export(p9_export, nonce)
 checks = [
     (f"echo {nonce}-$(id -u)", nonce + "-0", None),
     (f"uname -a && echo {nonce}-u", nonce + "-u", r"(?im)^minix[ \t]+"),
@@ -751,17 +751,7 @@ if args.virtio_scsi:
         marker = nonce + "-" + label
         checks.append((command + " && echo " + marker, marker, None))
 if args.virtio_9p:
-    for attempt in (1, 2):
-        for label, command in (
-            ("mount", "mkdir -p /mnt/p9 && mount -r -t virtio_9p none /mnt/p9"),
-            ("metadata", "test -f /mnt/p9/test-file && ls /mnt/p9 | grep '^test-file$'"),
-            ("read", f'test "$(cat /mnt/p9/test-file)" = {nonce}-p9'),
-            ("deny-write", "! (echo forbidden >/mnt/p9/new-file)"),
-            ("deny-link", "! cat /mnt/p9/link"),
-            ("unmount", "umount /mnt/p9"),
-        ):
-            marker = nonce + f"-p9-{attempt}-{label}"
-            checks.append((f"({command}) && echo {marker}", marker, None))
+    checks.extend(p9_plan(nonce))
 if args.virtio_fs:
     checks.extend(fs_plan(nonce))
 gpu_captures = {}
@@ -1342,11 +1332,12 @@ if scsi_scratch is not None and status["login"]:
     else:
         status["virtio_scsi"] = "guest write/read/close and exact host scratch image persistence"
 if p9_export is not None and status["login"]:
-    if ((p9_export / "test-file").read_text() != nonce + "-p9\n" or
-            (p9_export / "new-file").exists() or not (p9_export / "link").is_symlink()):
-        status.update(login=False, reason="VirtIO 9P isolated host export unexpectedly changed")
-    else:
-        status["virtio_9p"] = "two guest mount/read/metadata/unmount cycles, write/link denied"
+    whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
+    try:
+        p9_verify_export(p9_export, nonce)
+        status["virtio_9p"] = p9_qualification(status, whole_console, nonce)
+    except (OSError, ValueError) as error:
+        status.update(login=False, reason=str(error))
 if args.virtio_gpu and status["login"]:
     whole_console = (logdir / "uefi-serial.log").read_text(errors="replace")
     try:
