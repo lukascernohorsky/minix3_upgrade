@@ -1309,6 +1309,18 @@ virtio_sread64(struct virtio_device *dev, i32_t offset)
 }
 
 int
+virtio_input_config_query(struct virtio_device *dev, u8_t select, u8_t sub,
+    u8_t *out, size_t len)
+{
+	if (dev == NULL || out == NULL)
+		return EINVAL;
+	if (!dev->modern || dev->subdevid != 18)
+		return ENOTSUP;
+	return virtio_modern_input_config_query(&dev->transport, select, sub,
+	    out, len);
+}
+
+int
 virtio_config_mac(struct virtio_device *dev, u8_t mac[6])
 {
 	if (dev->modern)

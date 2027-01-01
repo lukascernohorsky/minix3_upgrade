@@ -12,6 +12,7 @@ cat > "$tmp/test.c" <<'C'
 #include <stdio.h>
 #include <string.h>
 #include "virtio_modern.h"
+#include "virtio_input_core.h"
 
 struct fake {
     uint8_t mem[0x1200];
@@ -22,12 +23,25 @@ struct fake {
     uint16_t kicked_queue;
     uint32_t kicked_offset;
     int reject, stuck, generation_changes;
+    int input_mode, fail_read, fail_write, ignore_sub, fail_status;
+    unsigned input_reads, input_writes;
 };
 static int read_reg(void *ctx,unsigned bar,uint32_t off,unsigned width,uint32_t *v)
 {
     struct fake *f=ctx;
     assert(bar==4 && off+width<=sizeof(f->mem));
     assert(width==1||width==2||width==4);
+    if(f->input_mode && off>=0x200 && off<0x288) {
+        unsigned idx=off-0x200;
+        assert(idx<3 || (idx>=8 && idx+width<=8U+f->mem[0x202]));
+        assert(width==(idx>=8 && f->mem[0x200]==VIRTIO_INPUT_ABS_SELECT?4U:1U));
+        f->input_reads++;
+        if(f->fail_read) return EIO;
+        *v=0;for(unsigned i=0;i<width;i++) *v|=(uint32_t)f->mem[off+i]<<(8*i);
+        if(f->generation_changes){if(f->generation_changes>0)f->generation_changes--;f->mem[0x15]++;}
+        if(f->fail_status)f->mem[0x14]=64;
+        return 0;
+    }
     if(off==0x04 && width==4) *v=f->offered[f->feature_sel];
     else if(off==0x12 && width==2) *v=2;
     else if(off==0x18 && width==2) *v=f->max[f->queue];
@@ -48,6 +62,12 @@ static int write_reg(void *ctx,unsigned bar,uint32_t off,unsigned width,uint32_t
     struct fake *f=ctx;
     assert(bar==4 && off+width<=sizeof(f->mem));
     f->writes++;
+    if(f->input_mode && off>=0x200 && off<0x288) {
+        assert(width==1 && (off==0x200||off==0x201));f->input_writes++;
+        if(f->fail_write)return EIO;
+        if(!f->ignore_sub || off!=0x201)f->mem[off]=(uint8_t)v;
+        return 0;
+    }
     if(off==0x00 && width==4) {assert(v<=1);f->feature_sel=v;}
     else if(off==0x08 && width==4) {assert(v<=1);f->guest_sel=v;}
     else if(off==0x0c && width==4) f->accepted[f->guest_sel]=v;
@@ -84,6 +104,57 @@ static void setup(struct virtio_modern *t,struct fake *f)
     f->max[0]=f->max[1]=256;f->notify[0]=3;f->notify[1]=7;
     f->offered[0]=(1U<<28)|(1U<<9);
     f->offered[1]=3; /* version 1 + ACCESS_PLATFORM (not negotiated) */
+}
+static void input_config(void)
+{
+    struct virtio_modern t;struct fake f;
+    uint8_t out[VIRTIO_INPUT_CONFIG_BYTES], original[VIRTIO_INPUT_CONFIG_BYTES];
+    setup(&t,&f);f.input_mode=1;t.layout.device.length=VIRTIO_INPUT_CONFIG_BYTES;
+    f.mem[0x14]=11;f.mem[0x202]=3;
+    memset(f.mem+0x203,0xff,VIRTIO_INPUT_CONFIG_BYTES-3);
+    f.mem[0x208]=0x12;f.mem[0x209]=0x34;f.mem[0x20a]=0x56;
+    memset(out,0xa5,sizeof(out));
+    f.generation_changes=1;
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,1,out,sizeof(out))==0);
+    assert(out[0]==VIRTIO_INPUT_BITS_SELECT&&out[1]==1&&out[2]==3&&out[8]==0x12&&out[10]==0x56);
+    for(unsigned i=3;i<8;i++)assert(!out[i]);
+    for(unsigned i=11;i<sizeof(out);i++)assert(!out[i]);
+    assert(f.input_writes==2&&f.input_reads==24);
+    f.mem[0x202]=0;
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,17,out,sizeof(out))==0&&out[2]==0);
+    for(unsigned i=3;i<sizeof(out);i++)assert(!out[i]);
+    f.mem[0x202]=20;
+    for(unsigned i=0;i<20;i++)f.mem[0x208+i]=(uint8_t)(i+1);
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_ABS_SELECT,0,out,sizeof(out))==0);
+    for(unsigned i=0;i<20;i++)assert(out[8+i]==i+1);
+    for(unsigned i=28;i<sizeof(out);i++)assert(!out[i]);
+    memcpy(original,out,sizeof(out));
+    unsigned writes=f.input_writes;
+    assert(virtio_modern_input_config_query(&t,0x01,0,out,sizeof(out))==EINVAL);
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_ABS_SELECT,2,out,sizeof(out))==EINVAL);
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,4,out,sizeof(out))==EINVAL);
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,1,out,3)==EINVAL);
+    t.layout.device.length=135;
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,1,out,sizeof(out))==EINVAL);
+    t.layout.device.length=136;f.mem[0x14]=15;
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,1,out,sizeof(out))==EINVAL);
+    assert(f.input_writes==writes&&!memcmp(out,original,sizeof(out)));
+    f.mem[0x14]=11;f.mem[0x202]=129;
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,1,out,sizeof(out))==EINVAL);
+    f.mem[0x202]=19;
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_ABS_SELECT,0,out,sizeof(out))==EINVAL);
+    f.mem[0x202]=1;f.ignore_sub=1;
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,17,out,sizeof(out))==EIO);
+    f.ignore_sub=0;f.fail_read=1;
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,1,out,sizeof(out))==EIO);
+    f.fail_read=0;f.fail_write=1;
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,1,out,sizeof(out))==EIO);
+    f.fail_write=0;f.generation_changes=-1;
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,1,out,sizeof(out))==EAGAIN);
+    f.generation_changes=0;f.fail_status=1;
+    assert(virtio_modern_input_config_query(&t,VIRTIO_INPUT_BITS_SELECT,1,out,sizeof(out))==EIO);
+    assert(!memcmp(out,original,sizeof(out)));
+    puts("Typed modern Input config snapshots, field widths and error cleanup passed");
 }
 int main(void)
 {
@@ -127,6 +198,7 @@ int main(void)
     assert(virtio_modern_negotiate(&t,0,&offered,&selected)==ENOTSUP);
     setup(&t,&f);f.max[0]=0;
     assert(virtio_modern_queue_size(&t,0,&size)==EINVAL);
+    input_config();
     puts("Modern VirtIO negotiation, queue, notify, config and reset fixtures passed");
     return 0;
 }

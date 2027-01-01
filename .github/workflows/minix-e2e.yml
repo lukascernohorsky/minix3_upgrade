@@ -1,7 +1,7 @@
 name: MINIX clean end-to-end build
 on:
   push:
-    branches: ['integration/x86-unified-*', build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id, test/full-e2e, 'draft/i386-virtio-devices-20261230']
+    branches: ['integration/x86-unified-*', build-e2e, test/uefi-usb-installer, fix/vm-unmap-prefix, fix/uefi-boot-disk, fix/signal-runtime, feat/uefi-root-id, test/full-e2e, 'draft/i386-virtio-devices-20261230', develop]
   workflow_dispatch:
     inputs:
       extended_runtime:
@@ -37,6 +37,10 @@ on:
         description: Require isolated DHCPv4, static IPv6 and SLAAC on both VirtIO transports
         type: boolean
         default: false
+      virtio_keyboard:
+        description: Qualify modern VirtIO keyboard using a newly built i386 image
+        type: boolean
+        default: false
       bios_usb:
         description: Experimental native BIOS USB install on a 2 GiB Atom N270 profile
         type: boolean
@@ -58,6 +62,7 @@ env:
   CLEAN_BUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.clean }}
   VIRTIO_DEVICE_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_devices) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-virtio-devices]'))) && 'true' || 'false' }}
   VIRTIO_NETWORK_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_network) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-network]'))) && 'true' || 'false' }}
+  KEYBOARD_FRESH_REQUEST: ${{ ((github.event_name == 'workflow_dispatch' && inputs.virtio_keyboard) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-virtio-input-fresh]'))) && 'true' || 'false' }}
   MINIX_REQUIRE_UEFI_ACPI: '1'
   MINIX_REQUIRE_RTC: '1'
   MINIX_QEMU_IRQ_TRACE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.irq_trace) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[minix-irq-trace]'))) && '1' || '0' }}
@@ -66,7 +71,7 @@ env:
 jobs:
   build:
     # Do not spend runner time on routine commits on the experimental branch.
-    if: github.event_name != 'push' || github.ref != 'refs/heads/draft/i386-virtio-devices-20261230' || contains(github.event.head_commit.message, '[minix-virtio-devices]')
+    if: github.event_name != 'push' || (github.ref == 'refs/heads/develop' && contains(github.event.head_commit.message, '[minix-virtio-input-fresh]')) || (github.ref != 'refs/heads/develop' && (github.ref != 'refs/heads/draft/i386-virtio-devices-20261230' || contains(github.event.head_commit.message, '[minix-virtio-devices]')))
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -101,7 +106,7 @@ jobs:
           yesif() { if "$@"; then echo true; else echo false; fi; }
           full() { [[ "$FULL_CI" == true ]]; }
           {
-            echo "boot=$(if full || ! $targeted; then echo true; else echo false; fi)"
+            echo "boot=$(if full || [[ "${KEYBOARD_FRESH_REQUEST:-false}" == true ]] || ! $targeted; then echo true; else echo false; fi)"
             echo "usb=$(if full || $targeted; then echo true; else echo false; fi)"
             echo "mbr=$(if full || [[ "$REQUEST_REINSTALL" == true ]]; then echo true; else echo false; fi)"
             echo "gpt_r=$(if full || [[ "$REQUEST_GPT" == R || "$REQUEST_GPT" == both ]]; then echo true; else echo false; fi)"
@@ -171,6 +176,7 @@ jobs:
           sh releasetools/test_virtio_console_service.sh
           VIRTIO_CONSOLE_UBSAN=1 sh releasetools/test_virtio_console_service.sh
           python3 -B releasetools/test_qa_virtio_console.py
+          python3 -B releasetools/test_qa_virtio_input.py
           sh releasetools/test_fsdriver_mount_status.sh
           sh releasetools/test_virtio_9p_core.sh
           sh releasetools/test_virtio_9p_service.sh
@@ -346,7 +352,7 @@ jobs:
           echo "path=$(realpath -m "../obj.i386/tooldir.$(uname -s)-$(uname -r)-$(uname -m)")" >> "$GITHUB_OUTPUT"
       - name: Restore exact compatible images
         id: image-cache
-        if: ${{ env.FULL_CI != 'true' && inputs.bios_usb != true && inputs.reinstall != true && (inputs.gpt_reinstall == 'off' || inputs.gpt_reinstall == '') && env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' }}
+        if: ${{ env.KEYBOARD_FRESH_REQUEST != 'true' && env.FULL_CI != 'true' && inputs.bios_usb != true && inputs.reinstall != true && (inputs.gpt_reinstall == 'off' || inputs.gpt_reinstall == '') && env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' }}
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -362,7 +368,8 @@ jobs:
         id: image-cache-check
         shell: bash
         run: |
-          if [ '${{ steps.image-cache.outputs.cache-hit }}' = true ] &&
+          if [ "$KEYBOARD_FRESH_REQUEST" != true ] &&
+             [ '${{ steps.image-cache.outputs.cache-hit }}' = true ] &&
              test "$(cat .ci-image-key 2>/dev/null)" = '${{ steps.build-config.outputs.images_key }}' &&
              test -s minix_x86.img && test -s minix_x86.iso && test -s minix_x86_uefi.img && test -s minix_x86_uefi.iso &&
              test -s .ci-image-manifest &&
@@ -578,7 +585,7 @@ jobs:
           sha256sum minix_x86.img minix_x86.iso minix_x86_uefi.img minix_x86_uefi.iso > .ci-image-manifest
           find .ci-boot-modules -type f -print0 | sort -z | xargs -0 -r sha256sum >> .ci-image-manifest
       - name: Save exact images before runtime tests
-        if: ${{ env.FULL_CI != 'true' && inputs.bios_usb != true && inputs.reinstall != true && (inputs.gpt_reinstall == 'off' || inputs.gpt_reinstall == '') && env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' && steps.image-cache-check.outputs.reused != 'true' && steps.image-cache.outputs.cache-hit != 'true' }}
+        if: ${{ env.KEYBOARD_FRESH_REQUEST != 'true' && env.FULL_CI != 'true' && inputs.bios_usb != true && inputs.reinstall != true && (inputs.gpt_reinstall == 'off' || inputs.gpt_reinstall == '') && env.CLEAN_BUILD != 'true' && github.ref != 'refs/heads/test/uefi-usb-installer' && github.ref != 'refs/heads/fix/vm-unmap-prefix' && github.ref != 'refs/heads/fix/signal-runtime' && steps.image-cache-check.outputs.reused != 'true' && steps.image-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v4
         continue-on-error: true
         with:
@@ -706,6 +713,32 @@ jobs:
           cat "$RUNNER_TEMP/minix-results/uefi-test.log"
           printf 'UEFI HDD exit=%s\n' "$uefi_status"
           exit "$uefi_status"
+      - name: Verify native keyboard on the newly built i386 image
+        if: env.KEYBOARD_FRESH_REQUEST == 'true' && matrix.firmware == 'uefi'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum --strict -c .ci-fixture-sha256
+          out="$RUNNER_TEMP/minix-results/virtio-keyboard"
+          mkdir -p "$out"
+          vars=$(mktemp "$RUNNER_TEMP/virtio-keyboard-vars.XXXXXX")
+          trap 'rm -f "$vars"' EXIT
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd "$vars"
+          python3 -B releasetools/test_minix_uefi.py --virtio --virtio-modern --virtio-input minix_x86_uefi.img \
+            /usr/share/OVMF/OVMF_CODE_4M.fd "$vars" "$out"
+          python3 - "$out/uefi-boot-status.json" <<'PYKEYBOARD'
+          import json, sys
+          with open(sys.argv[1]) as f:
+              result = json.load(f)
+          nodes = result.get("virtio_keyboard_nodes", {})
+          if (result.get("login") is not True or
+              result.get("virtio_keyboard_captures") != [1, 2] or
+              set(nodes) != {"1", "2"} or
+              not all(type(v) is int and v in range(4) for v in nodes.values()) or
+              result.get("virtio_input") != "two private VirtIO keyboard press/release captures and clean restart"):
+              raise SystemExit("Missing completed guest keyboard qualification")
+          PYKEYBOARD
+          sha256sum --strict -c .ci-fixture-sha256
       - name: Symbolize MINIX kernel boot timeouts
         if: ${{ failure() && !cancelled() && steps.boot-test.outcome == 'failure' }}
         shell: bash

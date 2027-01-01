@@ -1218,3 +1218,24 @@ adapter; the exit-status-zero requirement and service cleanup remain.
 The ordinary host fixture independently checks PID identity, private
 output permissions and successful SIGTERM/wait. The second guest cycle
 and complete qualification remain pending.
+
+### Modern Input configuration and fresh-image keyboard qualification
+
+The first isolated modern keyboard boot of the CI #146 reference image
+identified a configuration-interface mismatch before the input service
+became ready. The transport now has a typed initialization-only Input
+query for the existing verified device configuration region. It selects
+only supported capability/axis queries, reads the defined field widths
+and declared payload, checks coherent snapshots, and publishes output
+only on success. General modern device-specific writes remain refused.
+The ordinary transport and service fixtures check status, field widths,
+errors and cleanup without accessing physical devices.
+
+The opt-in `[minix-virtio-input-fresh]` develop CI marker (or the explicit
+`virtio_keyboard` workflow-dispatch input) builds a fresh i386 image,
+disables cached-image restore, and exercises the modern keyboard in the
+same run's verified UEFI fixture after the normal boot test. It requires
+both private press/release captures and a clean service restart, and
+rechecks the original raw image checksums. The previous historical CI
+#146 reference is not reused as evidence of this repair. Guest
+qualification remains pending the actual successful run.

@@ -7,7 +7,8 @@ struct posted {uint8_t *p;void *cookie;size_t len;int used,complete;};
 static struct posted event[CAPACITY],status;
 static struct virtio_device mock_dev;
 static unsigned ready,reset_count,allocated,announced,terminated,kind=1,led_timeout;
-static int selected,subselected;
+static int config_error;
+static unsigned freed, announce_count;
 static struct {int mouse;unsigned page,code;int value,flags;} output[64];
 static unsigned outputs,led_updates;
 void env_parse(const char *n,const char *f,int x,long *v,long min,long max) {
@@ -18,13 +19,10 @@ struct virtio_device *virtio_setup_device(unsigned id,const char *name,void *fea
 	return &mock_dev;
 }
 int virtio_is_modern(struct virtio_device *d) {assert(d==&mock_dev);return 1;}
-void virtio_swrite8(struct virtio_device *d,int off,uint8_t v) {
-	assert(d==&mock_dev && (off==0||off==1));
-	if(off==0)selected=v;else subselected=v;
-}
-uint8_t virtio_sread8(struct virtio_device *d,int off) {
+int virtio_input_config_query(struct virtio_device *d,uint8_t selected,uint8_t subselected,uint8_t *out,size_t len) {
 	uint8_t p[VIRTIO_INPUT_CONFIG_BYTES]={0};
-	assert(d==&mock_dev && off>=0 && off<(int)sizeof(p));
+	assert(d==&mock_dev && len==sizeof(p) && out);
+	if(config_error)return config_error;
 	p[0]=selected;p[1]=subselected;
 	if(selected==VIRTIO_INPUT_BITS_SELECT) {
 		if(subselected==EV_KEY) {
@@ -39,7 +37,7 @@ uint8_t virtio_sread8(struct virtio_device *d,int off) {
 		assert(kind==3 && (subselected==0||subselected==1));
 		p[2]=20;put32(p+8,0);put32(p+12,32767);
 	}
-	return p[off];
+	memcpy(out,p,sizeof(p));return OK;
 }
 int virtio_alloc_queues(struct virtio_device *d,int n){assert(d==&mock_dev && n==2);return OK;}
 void virtio_device_ready(struct virtio_device *d){assert(d==&mock_dev);ready=1;}
@@ -49,7 +47,7 @@ void virtio_free_queues(struct virtio_device *d){
 	assert(d==&mock_dev);ready=0;reset_count++;
 	memset(event,0,sizeof(event));memset(&status,0,sizeof(status));
 }
-void virtio_free_device(struct virtio_device *d){assert(d==&mock_dev && !ready);}
+void virtio_free_device(struct virtio_device *d){assert(d==&mock_dev && !ready);freed++;}
 void *alloc_contig(size_t n,int flags,phys_bytes *p){
 	void *buf=malloc(n);assert(buf && flags==AC_ALIGN4K);*p=(uintptr_t)buf;allocated++;return buf;
 }
@@ -85,7 +83,7 @@ int virtio_from_queue(struct virtio_device *d,int q,void **cookie,size_t *len){
 	}
 	return ENOENT;
 }
-void inputdriver_announce(unsigned t){announced=t;}
+void inputdriver_announce(unsigned t){announced=t;announce_count++;}
 void inputdriver_terminate(void){terminated++;}
 void inputdriver_send_event(int mouse,unsigned short page,unsigned short code,int value,int flags){
 	assert(outputs<sizeof(output)/sizeof(output[0]));
@@ -137,6 +135,11 @@ int main(void){
 	kind=5;assert(init(0,NULL)==ENOTSUP && !device && !allocated);
 	setup(1);assert(announced==INPUT_DEV_KBD);
 	led_timeout=1;setleds(0);assert(terminated==2 && !device && !allocated && reset_count==5);
+	unsigned old_freed=freed, old_announced=announce_count, old_outputs=outputs;
+	config_error=EIO;kind=1;assert(init(0,NULL)==EIO && !device && !allocated && !ready && reset_count==5);
+	assert(freed==old_freed+1 && announce_count==old_announced && outputs==old_outputs);
+	config_error=0;led_timeout=0;setup(1);stop_device();
+	assert(!device && !allocated && !ready && announce_count==old_announced+1 && reset_count==6);
 	puts("PASS: actual input service keyboard/repeat, relative mouse, tablet, LED status, drop recovery, fresh capabilities on restart, wheel-only input, timeout and reset");
 	return 0;
 }

@@ -131,15 +131,10 @@ static void fault(void)
 	stop_device();
 	inputdriver_terminate();
 }
-/* Select before reading, verify both snapshots including selector/subselect.
- * Configuration is consumed only during initialization. */
+/* Configuration is consumed only during initialization. */
 static int config(uint8_t select,uint8_t sub,uint8_t *p)
 {
-	uint8_t check[VIRTIO_INPUT_CONFIG_BYTES];
-	virtio_swrite8(device,0,select);virtio_swrite8(device,1,sub);
-	for(unsigned i=0;i<VIRTIO_INPUT_CONFIG_BYTES;i++)p[i]=virtio_sread8(device,i);
-	for(unsigned i=0;i<VIRTIO_INPUT_CONFIG_BYTES;i++)check[i]=virtio_sread8(device,i);
-	return !memcmp(p,check,sizeof(check)) && p[0]==select && p[1]==sub?OK:EIO;
+	return virtio_input_config_query(device,select,sub,p,VIRTIO_INPUT_CONFIG_BYTES);
 }
 static int bitmap(uint8_t type,struct virtio_input_bitmap *b)
 {

@@ -19,7 +19,6 @@ void inputdriver_terminate(void);
 void inputdriver_task(struct inputdriver *);
 void env_parse(const char *,const char *,int,long *,long,long);
 void env_setargs(int,char **);
-uint8_t virtio_sread8(struct virtio_device *,int);
-void virtio_swrite8(struct virtio_device *,int,uint8_t);
+int virtio_input_config_query(struct virtio_device *,uint8_t,uint8_t,uint8_t *,size_t);
 void micro_delay(unsigned);
 #endif

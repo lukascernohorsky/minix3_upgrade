@@ -6,6 +6,7 @@
 #ifndef MINIX_LIBVIRTIO_MODERN_H
 #define MINIX_LIBVIRTIO_MODERN_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include "virtio_pci.h"
 
@@ -33,6 +34,8 @@ int virtio_modern_notify(struct virtio_modern *, uint32_t, uint16_t);
 int virtio_modern_isr(struct virtio_modern *, uint8_t *);
 int virtio_modern_config_read(struct virtio_modern *, uint32_t, unsigned,
     uint64_t *);
+int virtio_modern_input_config_query(struct virtio_modern *, uint8_t, uint8_t,
+    uint8_t *, size_t);
 int virtio_modern_config_mac(struct virtio_modern *, uint8_t[6]);
 
 #endif

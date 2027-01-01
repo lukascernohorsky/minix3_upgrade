@@ -134,3 +134,35 @@ for opt in --virtio-scsi --virtio-9p; do
     grep -q 'optional VirtIO service checks require an installed-system HDD snapshot' "$tmp/log"
 done
 echo 'PASS: device qualification gate and incompatible-media CLI checks'
+# A keyboard-only request must still build the current source, not restore
+# the historical CI #146 artifact, and include the UEFI job in acceptance.
+: > "$tmp/plan"
+GITHUB_REF=refs/heads/test/uefi-usb-installer FULL_CI=false EXTENDED_CI=false \
+  REQUEST_VIRTIO=false VIRTIO_NETWORK_REQUEST=false VIRTIO_DEVICE_REQUEST=false \
+  REQUEST_REINSTALL=false REQUEST_GPT=off REQUEST_BIOS_USB=false \
+  REQUEST_FAILED_IMAGES=false KEYBOARD_FRESH_REQUEST=true \
+  GITHUB_OUTPUT="$tmp/plan" bash "$tmp/plan.sh"
+grep -qx 'boot=true' "$tmp/plan"
+grep -Fq "contains(github.event.head_commit.message, '[minix-virtio-input-fresh]')" "$flow"
+grep -Fq "env.KEYBOARD_FRESH_REQUEST != 'true' && env.FULL_CI != 'true'" "$flow"
+awk '
+  /<<.PYKEYBOARD.$/ { active=1; next }
+  active && /^          PYKEYBOARD$/ { exit }
+  active { sub(/^          /, ""); print }
+' "$flow" > "$tmp/verify-keyboard.py"
+test -s "$tmp/verify-keyboard.py"
+printf '%s\n' '{"login":true,"virtio_keyboard_captures":[1,2],"virtio_keyboard_nodes":{"1":0,"2":0},"virtio_input":"two private VirtIO keyboard press/release captures and clean restart"}' > "$tmp/keyboard.json"
+python3 "$tmp/verify-keyboard.py" "$tmp/keyboard.json"
+for remove in login virtio_keyboard_captures virtio_keyboard_nodes virtio_input; do
+    python3 - "$tmp/keyboard.json" "$remove" > "$tmp/bad.json" <<'PY'
+import json,sys
+with open(sys.argv[1]) as f:data=json.load(f)
+del data[sys.argv[2]]
+print(json.dumps(data))
+PY
+    if python3 "$tmp/verify-keyboard.py" "$tmp/bad.json" > "$tmp/log" 2>&1; then
+        echo "Missing keyboard qualification accepted: $remove" >&2; exit 1
+    fi
+    grep -q 'Missing completed guest keyboard qualification' "$tmp/log"
+done
+echo 'PASS: fresh-image keyboard lane selection and 5 exact receipt gates'

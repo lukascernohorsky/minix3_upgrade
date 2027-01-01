@@ -977,3 +977,21 @@ rodičovského shellu. Zachycený PID musí patřit skutečnému adaptéru;
 požadavek na nulový návratový kód a úklid služby zůstává. Hostitelská
 regrese nezávisle ověřuje PID, soukromá oprávnění výstupu a úspěšný
 SIGTERM/wait. Druhý cyklus v hostu a úplná kvalifikace stále čekají.
+
+### Konfigurace moderního Input a kvalifikace klávesnice z nového obrazu
+
+První izolovaný boot moderní klávesnice ze zreferencovaného obrazu CI
+#146 odhalil nesoulad konfiguračního rozhraní ještě před připraveností
+služby Input. Typovaný dotaz je určen pouze pro inicializaci ověřené
+konfigurační oblasti vstupního zařízení. Zpracovává definované šířky polí,
+deklarovaný payload a soulad snímků; výstup zveřejní jen při úspěchu.
+Obecné zápisy do moderní konfigurace zůstávají odmítnuté. Transportní
+i servisní zkoušky kontrolují běžné operace a chybové stavy bez fyzického
+zařízení.
+
+Volitelný marker `[minix-virtio-input-fresh]` na develop (nebo explicitní
+vstup workflow_dispatch `virtio_keyboard`) sestaví nový i386 obraz bez
+obnovení obrazové cache a ve stejném CI běhu po běžném UEFI bootu ověří
+obě soukromé dvojice stisku/uvolnění, restart služby a nezměněný hash
+zdrojového obrazu. Historický obraz CI #146 se nepoužívá jako důkaz nové
+opravy. Skutečná kvalifikace guestu čeká na úspěšný běh.

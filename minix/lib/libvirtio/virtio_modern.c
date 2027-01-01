@@ -1,8 +1,10 @@
 /* Native VirtIO PCI 1.x MMIO transport. MINIX BSD license. */
 #include <errno.h>
 #include <stddef.h>
+#include <string.h>
 
 #include "virtio_modern.h"
+#include "virtio_input_core.h"
 
 enum {
 	DEVICE_FEATURE_SELECT = 0x00, DEVICE_FEATURE = 0x04,
@@ -276,6 +278,90 @@ virtio_modern_config_mac(struct virtio_modern *t, uint8_t mac[6])
 				mac[i] = temp[i];
 			return 0;
 		}
+	}
+	return EAGAIN;
+}
+
+
+/* Input selection is the only device-specific write this interface allows.
+ * Read only the fields defined by the selected payload, not reserved bytes. */
+static int
+input_snapshot(struct virtio_modern *t, uint8_t select, uint8_t sub,
+    uint8_t p[VIRTIO_INPUT_CONFIG_BYTES])
+{
+	const struct virtio_pci_region *reg = &t->layout.device;
+	uint32_t value;
+	unsigned width, size;
+	int r;
+
+	memset(p, 0, VIRTIO_INPUT_CONFIG_BYTES);
+	for (unsigned i = 0; i < 3; i++) {
+		if ((r = rd(t, reg, i, 1, &value)) != 0)
+			return r;
+		p[i] = (uint8_t)value;
+	}
+	if (p[0] != select || p[1] != sub)
+		return EIO;
+	size = p[2];
+	if (size > VIRTIO_INPUT_PAYLOAD_MAX)
+		return EINVAL;
+	width = select == VIRTIO_INPUT_ABS_SELECT ? 4 : 1;
+	if (width == 4 && size != 0 && size != 20)
+		return EINVAL;
+	for (unsigned i = 0; i < size; i += width) {
+		if ((r = rd(t, reg, 8 + i, width, &value)) != 0)
+			return r;
+		for (unsigned j = 0; j < width; j++)
+			p[8 + i + j] = (uint8_t)(value >> (8 * j));
+	}
+	return 0;
+}
+
+/* Device initialization only, before DRIVER_OK. No arbitrary register
+ * offset or payload write; a failed query never publishes a snapshot. */
+int
+virtio_modern_input_config_query(struct virtio_modern *t, uint8_t select,
+    uint8_t sub, uint8_t *out, size_t len)
+{
+	const uint8_t init_status = STATUS_ACK | STATUS_DRIVER | STATUS_FEATURES_OK;
+	uint8_t first[VIRTIO_INPUT_CONFIG_BYTES], second[VIRTIO_INPUT_CONFIG_BYTES];
+	uint8_t status;
+	uint32_t before, after;
+	int r;
+
+	if (t == NULL || out == NULL || len != sizeof(first))
+		return EINVAL;
+	if (!((select == VIRTIO_INPUT_BITS_SELECT &&
+	    (sub == 1 || sub == 2 || sub == 3 || sub == 17)) ||
+	    (select == VIRTIO_INPUT_ABS_SELECT && sub <= 1)))
+		return EINVAL;
+	if (!access_ok(&t->layout.device, 0, 1) ||
+	    !access_ok(&t->layout.device, VIRTIO_INPUT_CONFIG_BYTES - 1, 1) ||
+	    (select == VIRTIO_INPUT_ABS_SELECT &&
+	    !access_ok(&t->layout.device, 8, 4)))
+		return EINVAL;
+	if ((r = virtio_modern_status(t, &status)) != 0)
+		return r;
+	if (status != init_status)
+		return EINVAL;
+	if ((r = wr(t, &t->layout.device, 0, 1, select)) != 0 ||
+	    (r = wr(t, &t->layout.device, 1, 1, sub)) != 0)
+		return r;
+	for (unsigned n = 0; n < POLL_LIMIT; n++) {
+		if ((r = CR(t, CONFIG_GENERATION, 1, &before)) != 0)
+			return r;
+		if ((r = input_snapshot(t, select, sub, first)) != 0 ||
+		    (r = input_snapshot(t, select, sub, second)) != 0 ||
+		    (r = CR(t, CONFIG_GENERATION, 1, &after)) != 0)
+			return r;
+		if (before != after || memcmp(first, second, sizeof(first)))
+			continue;
+		if ((r = virtio_modern_status(t, &status)) != 0)
+			return r;
+		if (status != init_status)
+			return EIO;
+		memcpy(out, first, sizeof(first));
+		return 0;
 	}
 	return EAGAIN;
 }
