@@ -112,7 +112,9 @@ static void send_text(int fd,const char *s) {size_t n=strlen(s);assert(write(fd,
 int main(int argc,char **argv) {
     assert(argc==6);
     int fail_archive=!strcmp(argv[2],"--archive-fail");
-    int installer=!strcmp(argv[2],"--installer-stdio");
+    int fail_mmap=!strcmp(argv[2],"--installer-fail");
+    int missing_mmap=!strcmp(argv[2],"--installer-missing");
+    int installer=fail_mmap||missing_mmap||!strcmp(argv[2],"--installer-stdio");
     int archive=fail_archive||!strcmp(argv[2],"--archive-stdio")||installer;
     int piped=archive||!strcmp(argv[2],"--stdio"),fd=-1,in[2],out[2];
     if(piped) {assert(!pipe(in)&&!pipe(out));}
@@ -126,7 +128,7 @@ int main(int argc,char **argv) {
     if(!pid){
         if(piped){assert(dup2(in[0],STDIN_FILENO)>=0&&dup2(out[1],STDOUT_FILENO)>=0);
             close(in[0]);close(in[1]);close(out[0]);close(out[1]);}
-        execl(argv[1],argv[1],fail_archive?"--archive-stdio":argv[2],argv[3],argv[4],argv[5],(char *)0);_exit(127);}
+        execl(argv[1],argv[1],fail_archive?"--archive-stdio":installer?"--installer-stdio":argv[2],argv[3],argv[4],argv[5],(char *)0);_exit(127);}
     int c,w;
     if(piped){close(in[0]);close(out[1]);c=out[0];w=in[1];}
     else {c=accept(fd,NULL,NULL);assert(c>=0);w=c;}
@@ -155,7 +157,13 @@ int main(int argc,char **argv) {
             if(installer) {
                 send_text(w,"ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_EXEC_OK\r\n");
                 assert(access(argv[5],F_OK)!=0);
-                send_text(w,"ARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n");
+                if(fail_mmap) {
+                    send_text(w,"ARCHIVEQA_FILE_MMAP_FAILED_SHARED\r\nARCHIVEQA_FILE_MMAP_OK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_CAUSE_INSTALL_FILE_MMAP\r\nARCHIVEQA_OK\r\nARCHIVEQA_FAILED\r\n");
+                } else if(missing_mmap) {
+                    send_text(w,"ARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n");
+                } else {
+                    send_text(w,"ARCHIVEQA_FILE_MMAP_OK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n");
+                }
             } else {
             send_text(w,"ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_PAYLOAD_OK\r\nARCHIVEQA_TAR_OK\r\nARCHIVEQA_GZIP_OK\r\nARCHIVEQA_RNG_NODE_ABSENT\r\nARCHIVEQA_DECODE_START\r\nARCHIVEQA_DECODE_SIZE_OK\r\nARCHIVEQA_LIST_START\r\nARCHIVEQA_LIST_OK\r\nARCHIVEQA_RESTORE_START\r\nARCHIVEQA_PLAIN_OK\r\nARCHIVEQA_PAX_Z_OK\r\nARCHIVEQA_COMPARE_OK\r\n");
             assert(access(argv[5],F_OK)!=0);
@@ -167,8 +175,8 @@ int main(int argc,char **argv) {
         send_text(w,"id -u\r\n10010\r\n1001\r\n$ ");
     }
     close(c);if(w!=c) close(w);if(fd>=0)close(fd);int status;
-    assert(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==(fail_archive?1:0));
-    if(fail_archive)assert(access(argv[5],F_OK)!=0);
+    assert(waitpid(pid,&status,0)==pid&&WIFEXITED(status)&&WEXITSTATUS(status)==((fail_archive||fail_mmap||missing_mmap)?1:0));
+    if(fail_archive||fail_mmap||missing_mmap)assert(access(argv[5],F_OK)!=0);
     if(!piped)unlink(argv[2]);
     puts("PASS: isolated console fixture authenticates only generated bootqa path and checks ordered results");
 }
@@ -189,6 +197,15 @@ else
     if grep -Fxq 'HOST: BOOTQA NATIVE ARCHIVE FIXTURE VERIFIED' "$tmp/installer-result"; then exit 1; fi
     grep -Fxq 'HOST: ARCHIVEQA_EXEC_OK' "$tmp/archive.log"
     grep -Fxq 'HOST: ARCHIVEQA_INSTALL_MFS_OK' "$tmp/installer.log"
+    grep -Fxq 'HOST: ARCHIVEQA_FILE_MMAP_OK' "$tmp/installer.log"
+    "$tmp/auth-server" "$tmp/probe" --installer-fail "$tmp/installer-fail.log" "$tmp/password" "$tmp/installer-fail-result"
+    test ! -e "$tmp/installer-fail-result"
+    grep -Fxq 'HOST: ARCHIVEQA_FILE_MMAP_FAILED_SHARED' "$tmp/installer-fail.log"
+    grep -Fxq 'HOST: ARCHIVEQA_INSTALL_MFS_OK (mmap failed; installer not qualified)' "$tmp/installer-fail.log"
+    grep -Fxq 'HOST: ARCHIVEQA_CAUSE_INSTALL_FILE_MMAP' "$tmp/installer-fail.log"
+    "$tmp/auth-server" "$tmp/probe" --installer-missing "$tmp/installer-missing.log" "$tmp/password" "$tmp/installer-missing-result"
+    test ! -e "$tmp/installer-missing-result"
+    if grep -Fq 'HOST: BOOTQA NATIVE INSTALLER MFS FIXTURE VERIFIED' "$tmp/installer-missing.log"; then exit 1; fi
     grep -Fxq 'HOST: ARCHIVEQA_RNG_NODE_ABSENT' "$tmp/archive.log"
     if grep -Fxq 'HOST: ARCHIVEQA_RNG_NODE_PRESENT' "$tmp/archive.log"; then exit 1; fi
     if grep -Fq -f "$tmp/password" "$tmp/archive.log"; then exit 1; fi

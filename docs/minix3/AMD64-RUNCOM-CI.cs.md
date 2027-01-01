@@ -1785,3 +1785,12 @@ hostitelský test spouští skutečné tělo fronty s obálkami zpráv
 64/128 bajtů a ověřuje kopii stavu, dokončení fronty a rollback
 alokací. Prošel normálně i pod UBSan; nativní sestavení a běh
 VM jsou nadále samostatné podmínky.
+
+
+CI125 prošlo kompletními hostitelskými kontrolami formátování,
+porovnání a rozložení i všemi čtyřmi izolovanými testy fronty VFS
+v obou IPC úlohách. Zastavilo se na hostitelském testu konzoly
+přes roury, jenž stále předával původní sadu potvrzovacích řádků.
+Test nyní vyžaduje nový řádek potvrzení mmap a odmítá jeho chybění
+i výslovnou chybu následovanou úspěchem MFS. Aktualizovaný test přes
+roury lokálně prošel; nativní QEMU kontroly zůstávají povinné.

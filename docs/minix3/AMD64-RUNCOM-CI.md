@@ -1804,3 +1804,13 @@ VM admission rules. An isolated host test executes the actual queue
 body with 64- and 128-byte message envelopes, verifies copied state,
 queued completion and allocation rollback, and passes normal/UBSan.
 Native VM compilation and runtime validation remain separate.
+
+
+CI125 passed the complete revised host formatter/comparison and
+layout checks and all four isolated VFS queue cases in each IPC job.
+It then stopped in the host console pipe fixture because that fixture
+still supplied the old installer receipt sequence. The pipe test now
+requires a real parser receipt for the additional mmap phase and
+rejects both a missing receipt and an explicit failure followed by
+an MFS success. The updated pipe fixture passes locally; the native
+QEMU gates remain mandatory.
