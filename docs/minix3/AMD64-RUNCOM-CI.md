@@ -1290,3 +1290,16 @@ preparation transfers the same data to the existing descriptor cleanup;
 grant handling and authorization are unchanged. The inert host test
 checks allocation/copy failure, success and repeat preparation without
 starting any service or changing the native process-creation refusal.
+
+### Ordinary guest repeat-exec and refusal
+
+The opt-in authenticated bootqa archive fixture additionally requires a
+same-process shell exec chain through four successful image replacements.
+Every replacement checks the original PID; the last reads the unchanged
+fixture through inherited descriptor 3. A separate child must report the
+ordinary missing-executable exit status 127; the parent must still read
+identical fixture data. The host requires the exact additional receipt
+before accepting archive completion. This probes ordinary user process
+lifecycle, not post-stage injected rollback, privileged service creation,
+or SATA/release readiness. The fixture still occupies four MFS blocks;
+existing fixed memory and free-block limits are unchanged.

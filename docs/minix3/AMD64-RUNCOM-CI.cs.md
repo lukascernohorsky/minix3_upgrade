@@ -1296,3 +1296,15 @@ záznam zůstane prázdný. Při úspěchu přebírá stejná data stávající
 mechanismus úklidu záznamu; správa grantů a autorizace se nemění.
 Host test ověřuje chyby alokace/kopírování, úspěch a opakovanou
 přípravu bez spuštění služby a změny odmítnutí nativního založení procesu.
+
+### Opakovaný exec a odmítnutí běžného procesu v guestu
+
+Volitelný archivní test přihlášeného uživatele bootqa nově vyžaduje čtyři
+úspěšné náhrady obrazu shellu v témže procesu. Každá náhrada kontroluje
+původní PID; poslední čte nezměněná data ze zděděného deskriptoru 3.
+Samostatný potomek musí při chybějícím spustitelném souboru skončit
+běžným stavem 127; rodič musí stále přečíst totožná data. Host před
+uznáním výsledku vyžaduje přesný dodatečný marker. Jde o životní cyklus
+běžného uživatelského procesu, nikoli vynucený rollback po přípravě,
+založení privilegované služby nebo kvalifikaci SATA/release. Skript
+stále zabírá čtyři bloky MFS; limity paměti a volných bloků se nemění.

@@ -123,6 +123,7 @@ sh releasetools/test_amd64_archive_restore_probe.sh
 sh releasetools/test_amd64_archive_empty_matrix.sh
 sh releasetools/test_amd64_archive_scratch.sh
 sh releasetools/test_amd64_login_reexec_probe.sh --pipe
+sh releasetools/test_amd64_archive_exec.sh
 sh releasetools/test_amd64_getty_gate.sh
 cc -std=c17 -Wall -Wextra -Werror -Iminix/kernel/arch/x86_64/include \
     releasetools/test_amd64_pm_runctl.c -o "$work/pm-runctl-test"

@@ -400,6 +400,20 @@ reason=PRINTF_SIZE
 reason=PRINTF_READ
 [ "$(cat formatted)" = 'MINIX native archive fixture' ]
 echo ARCHIVEQA_PRINTF_OK
+reason=EXEC_REPEAT
+code='test "$" = "$1" || exit 1
+if [ "$2" -eq 0 ]; then
+    IFS= read -r line <&3 && test "$line" = "MINIX native archive fixture"
+else
+    exec /bin/sh -c "$0" "$0" "$1" "$(($2-1))"
+fi'
+/bin/sh -c 'exec /bin/sh -c "$1" "$1" "$" 3' sh "$code" 3<payload
+reason=EXEC_FAILURE
+test ! -e ./absent-exec
+if /bin/sh -c 'exec ./absent-exec' 2>/dev/null; then exit 1
+else test "$?" -eq 127; fi
+test "$(cat payload)" = 'MINIX native archive fixture'
+echo ARCHIVEQA_EXEC_OK
 reason=CLEANUP
 cd "$HOME"
 rm -r "$work"
