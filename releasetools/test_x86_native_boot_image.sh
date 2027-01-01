@@ -56,6 +56,7 @@ if [ "$native_archive" = no ]; then
     echo "PASS: actual static exec frame rebuild, malformed inputs and allocation rollback"
     echo "PASS: shared native frame validation and bounded inert interpreter argv/env round-trip"
     echo "PASS: actual 128 KiB exec stack, untouched copied frame, unmapped guard and rollback"
+    echo "PASS: actual bounded 512 KiB ordinary exec heap, every page zeroed RW/NX, guard and rollback"
     echo "PASS: actual host-ABI service stack across two pages, argc/argv/envp, ps_strings, explicit top and failure rollback"
     echo 'PASS: actual native boot module physical source above 4 GiB, bounded header, rollback and argv0 startup'
     echo 'PASS: actual boot module through owned root arena, payload detach and empty-root release'

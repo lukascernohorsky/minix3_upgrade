@@ -128,10 +128,39 @@ else
     exit 1
 fi
 echo ARCHIVEQA_TAR_OK
-reason=GZIP
-/archiveqa/gzip -c fixture.tar > fixture.tgz
-/archiveqa/gzip -t fixture.tgz
-/archiveqa/gzip -dc fixture.tgz > decoded.tar
+# Classify gzip failure at the exact required operation, without retaining
+# arbitrary guest output in the host authentication log.
+gzip_step() {
+    stage=$1
+    shift
+    reason=GZIP_${stage}
+    if LC_ALL=C /archiveqa/gzip "$@" 2> gzip.log; then return 0; else rc=$?; fi
+    case "$rc" in
+        126|127) reason=GZIP_EXEC;;
+        *) if [ "$rc" -ge 128 ]; then reason=GZIP_SIGNAL_EXIT; fi;;
+    esac
+    if [ "$reason" = "GZIP_$stage" ]; then
+        while IFS= read -r line; do
+            case "$line" in
+                *'malloc failed'*|*'memory allocation error'*) reason=GZIP_MEMORY; break;;
+                *'deflateInit2 failed'*|*'failed to inflateInit'*) reason=GZIP_INIT; break;;
+                *'deflate failed'*|*'deflateEnd failed'*) reason=GZIP_CODEC; break;;
+                *"can't stat"*|*'could not stat input'*) reason=GZIP_STAT; break;;
+                *"can't open"*) reason=GZIP_OPEN; break;;
+                *'unexpected end of file'*|*'truncated input'*|*'invalid compressed'*) reason=GZIP_DATA; break;;
+                *'error writing to output'*|*'write:'*) reason=GZIP_WRITE; break;;
+                *'read:'*|*"can't read"*) reason=GZIP_READ; break;;
+                *'snprintf'*) reason=GZIP_FORMAT; break;;
+            esac
+        done < gzip.log
+    fi
+    return 1
+}
+reason=GZIP_COMPRESS
+gzip_step COMPRESS -c fixture.tar > fixture.tgz
+gzip_step TEST -t fixture.tgz
+reason=GZIP_DECODE
+gzip_step DECODE -dc fixture.tgz > decoded.tar
 echo ARCHIVEQA_GZIP_OK
 # Require exact extracted text and bytes.
 reason=PLAIN

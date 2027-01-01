@@ -1064,7 +1064,7 @@ pt_stage_native_exec(struct vmproc *vmp, cp_grant_id_t grant,
     struct pt64_vm_boot_service *next=&exec_pending.bind.service;
     r=pt64_vm_load_exec_image_heap(&child->vm_pt,&ex,&ops,&reader,&plan,pages,
         PT64_BOOT_BIND_PAGES,frame,request.frame_size,request.ps_strings,next,
-        256*1024,&exec_pending.heap);
+        PT64_NATIVE_EXEC_HEAP_BYTES,&exec_pending.heap);
     if (r!=OK) {
         pt_free(&child->vm_pt);
         if (native_exec_abort_receipts(vmp->vm_endpoint)!=OK)

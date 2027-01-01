@@ -529,7 +529,7 @@ gz_compress(int in, int out, off_t *gsizep, const char *origname, uint32_t mtime
 	char *outbufp, *inbufp;
 	off_t in_tot = 0, out_tot = 0;
 	ssize_t in_size;
-	int i, error;
+	int i, error, initialized = 0;
 	uLong crc;
 #ifdef SMALL
 	static char header[] = { GZIP_MAGIC0, GZIP_MAGIC1, Z_DEFLATED, 0,
@@ -567,7 +567,7 @@ gz_compress(int in, int out, off_t *gsizep, const char *origname, uint32_t mtime
 		     (mtime >> 24) & 0xff,
 		     numflag == 1 ? 4 : numflag == 9 ? 2 : 0,
 		     OS_CODE, origname);
-	if (i >= BUFLEN)     
+	if (i < 0 || i >= BUFLEN)
 		/* this need PATH_MAX > BUFLEN ... */
 		maybe_err("snprintf");
 	if (*origname)
@@ -585,12 +585,13 @@ gz_compress(int in, int out, off_t *gsizep, const char *origname, uint32_t mtime
 		goto out;
 	}
 
+	initialized = 1;
 	crc = crc32(0L, Z_NULL, 0);
 	for (;;) {
 		if (z.avail_out == 0) {
 			if (write(out, outbufp, BUFLEN) != BUFLEN) {
 				maybe_warn("write");
-				out_tot = -1;
+				in_tot = -1;
 				goto out;
 			}
 
@@ -640,7 +641,7 @@ gz_compress(int in, int out, off_t *gsizep, const char *origname, uint32_t mtime
 		w = write(out, outbufp, len);
 		if (w == -1 || (size_t)w != len) {
 			maybe_warn("write");
-			out_tot = -1;
+			in_tot = -1;
 			goto out;
 		}
 		out_tot += len;
@@ -651,7 +652,9 @@ gz_compress(int in, int out, off_t *gsizep, const char *origname, uint32_t mtime
 			break;
 	}
 
-	if (deflateEnd(&z) != Z_OK) {
+	error = deflateEnd(&z);
+	initialized = 0;
+	if (error != Z_OK) {
 		maybe_warnx("deflateEnd failed");
 		in_tot = -1;
 		goto out;
@@ -679,12 +682,14 @@ gz_compress(int in, int out, off_t *gsizep, const char *origname, uint32_t mtime
 		out_tot += i;
 
 out:
+	if (initialized)
+		(void)deflateEnd(&z);
 	if (inbufp != NULL)
 		free(inbufp);
 	if (outbufp != NULL)
 		free(outbufp);
 	if (gsizep)
-		*gsizep = out_tot;
+		*gsizep = in_tot == -1 ? -1 : out_tot;
 	return in_tot;
 }
 
@@ -1197,8 +1202,9 @@ file_compress(char *file, char *outfile, size_t outsize)
 	int in;
 	int out;
 	off_t size, insize;
+	struct stat isb;
 #ifndef SMALL
-	struct stat isb, osb;
+	struct stat osb;
 	const suffixes_t *suff;
 #endif
 
@@ -1208,16 +1214,20 @@ file_compress(char *file, char *outfile, size_t outsize)
 		return -1;
 	}
 
+	if (fstat(in, &isb) != 0) {
+		maybe_warn("could not stat input: %s", file);
+		close(in);
+		return -1;
+	}
+
 	if (cflag == 0) {
 #ifndef SMALL
-		if (fstat(in, &isb) == 0) {
-			if (isb.st_nlink > 1 && fflag == 0) {
-				maybe_warnx("%s has %d other link%s -- "
-					    "skipping", file, isb.st_nlink - 1,
-					    isb.st_nlink == 1 ? "" : "s");
-				close(in);
-				return -1;
-			}
+		if (isb.st_nlink > 1 && fflag == 0) {
+			maybe_warnx("%s has %d other link%s -- "
+			    "skipping", file, isb.st_nlink - 1,
+			    isb.st_nlink == 1 ? "" : "s");
+			close(in);
+			return -1;
 		}
 
 		if (fflag == 0 && (suff = check_suffix(file, 0))
@@ -1247,7 +1257,7 @@ file_compress(char *file, char *outfile, size_t outsize)
 		out = open(outfile, O_WRONLY | O_CREAT | O_EXCL, 0600);
 		if (out == -1) {
 			maybe_warn("could not create output: %s", outfile);
-			fclose(stdin);
+			close(in);
 			return -1;
 		}
 	} else
@@ -1266,6 +1276,8 @@ file_compress(char *file, char *outfile, size_t outsize)
 	 */
 	if (cflag != 0)
 		return insize == -1 ? -1 : size;
+	if (insize == -1)
+		goto bad_outfile;
 
 #ifndef SMALL
 	if (fstat(out, &osb) != 0) {
@@ -1282,22 +1294,23 @@ file_compress(char *file, char *outfile, size_t outsize)
 
 	copymodes(out, &isb, outfile);
 #endif
-	if (close(out) == -1)
+	if (close(out) == -1) {
 		maybe_warn("couldn't close output");
+		goto remove_outfile;
+	}
 
 	/* output is good, ok to delete input */
 	unlink_input(file, &isb);
 	return size;
 
-#ifndef SMALL
     bad_outfile:
 	if (close(out) == -1)
 		maybe_warn("couldn't close output");
 
+    remove_outfile:
 	maybe_warnx("leaving original %s", file);
 	unlink(outfile);
-	return size;
-#endif
+	return -1;
 }
 
 /* uncompress the given file and remove the original */

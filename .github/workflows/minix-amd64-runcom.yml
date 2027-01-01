@@ -23,7 +23,7 @@ jobs:
         run: |
           set -eu
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends build-essential m4 qemu-system-x86 ovmf libcrypt-dev xorriso
+          sudo apt-get install -y --no-install-recommends build-essential m4 qemu-system-x86 ovmf libcrypt-dev zlib1g-dev xorriso
           for command in cc ld m4 qemu-system-x86_64; do command -v "$command"; done
           test -r /usr/share/OVMF/OVMF_CODE_4M.fd
           test -r /usr/share/OVMF/OVMF_VARS_4M.fd
@@ -51,6 +51,9 @@ jobs:
           VFS_OPEN_SANITIZE=2 sh releasetools/test_vfs_open_truncation.sh
           MINIX_SH_OUTPUT_SANITIZE=2 sh releasetools/test_minix_sh_output.sh
           MINIX_CAT_SANITIZE=2 sh releasetools/test_minix_cat_write.sh
+          MINIX_GZIP_SANITIZE=2 sh releasetools/test_minix_gzip_compress.sh
+          sh releasetools/test_amd64_gzip_heap_budget.sh
+          sh releasetools/test_amd64_archive_gzip_diag.sh
           sh releasetools/test_amd64_archive_append_diag.sh
           case "$GITHUB_REF_NAME" in
             tests/amd64-runcom-completion-vm-boot-supervisor-20261230)

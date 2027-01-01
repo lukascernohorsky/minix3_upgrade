@@ -1034,3 +1034,25 @@ vyžaduje úspěšný zápis do existujícího, přes hranici i do nového bloku
 nezměněný obsah při řízené chybě kopie. Granty ani životní cyklus zařízení
 se nemění; statický buffer nezvětšuje stack. Kontroly kapacity obou nativních
 profilů zůstávají povinné. Nejde o potvrzení SATA ani nativního archivu.
+
+### Navazující kontrola archivů
+
+Nativní CI 90 v obou IPC profilech po opravě MFS ověřilo zápis souboru
+a skutečné vytvoření TAR. Další selhání nastalo v souhrnné fázi gzip,
+nikoli v již prokázané konkrétní chybě komprese. Test nyní rozlišuje
+kompresi, kontrolu integrity a dekompresi a ukládá jen pevné povolené kódy
+příčin. Nezávisle opravené produkční funkce gzip musí při chybě zápisu
+vrátit chybu, uvolnit inicializovaný zlib, načíst metadata také pro stdout
+a zachovat originál po neúspěšném zápisu výsledku. Lokální testy ověřují
+chyby zápisu, kontrolního konce, metadat a zavření, přesný čas v hlavičce
+stdout i skutečný průchod gzip. Hostované ASan/UBSan zůstávají povinné.
+Úspěch archivu v RAM není kvalifikací SATA ani instalace.
+
+Skutečný zdroj zlib při běžném nastavení gzip požaduje 268096 bajtů
+v pěti alokacích, další dva buffery gzip mají každý 65536 bajtů. Celkem
+399168 bajtů před režií alokátoru se do dosavadních 256 KiB běžného
+exec heapu nevejde. Počáteční soukromá rezerva je nyní omezená na
+512 KiB; rezervace služeb, inventář stránek, ochranná stránka i granty
+se nemění. Test skutečného loaderu ověřuje nulované RW/NX stránky heapu,
+nezměněný rámec, odmítnutí nedostatečné kapacity a rollback při chybě
+alokace. Funkční gzip v nativním systému ještě musí ověřit CI.

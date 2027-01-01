@@ -1077,3 +1077,27 @@ new-block writes, and unchanged file content on a controlled failed
 source copy. This does not bypass grants or change the device lifecycle.
 The static buffer avoids a large stack frame; both native profile capacity
 checks remain mandatory. No SATA or native archive success is claimed.
+
+### Archive I/O follow-up
+
+Native runcom CI 90 (both IPC profiles) reached the verified payload and
+actual TAR creation after the MFS staged-copy repair; the next failure was
+the combined gzip step, not a proven compression-code defect. The archive
+gate now distinguishes compression, integrity test and decoding, retaining
+only allowlisted fixed failure categories. Independently, the actual gzip
+compression functions must return failure on failed output, release the
+initialized zlib stream, obtain input metadata even in stdout mode and
+retain the original on unsuccessful file publication. Ordinary local
+fixture tests exercise write/trailer, metadata and close failures, exact
+stdout timestamp and actual gzip round trips; hosted ASan/UBSan remains
+required. RAM archive qualification does not certify SATA or installation.
+
+The checked-in zlib compressor with gzip's normal window and memory level
+requests 268096 bytes in five allocations, plus two 65536-byte gzip
+buffers: 399168 bytes before allocator overhead. The prior 256 KiB
+ordinary exec heap cannot accommodate that workload. A bounded 512 KiB
+initial private heap now leaves sufficient measured headroom; service
+heap reservations, exact existing page inventory, unmapped guard and
+exec grants are unchanged. The actual loader test checks all zeroed
+RW/NX heap pages, untouched frame, capacity refusal and full rollback
+on allocation failure. This does not yet demonstrate native gzip success.

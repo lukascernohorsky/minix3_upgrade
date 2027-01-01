@@ -13,7 +13,7 @@
 
 #define CHECK(e) do { if (!(e)) { return __LINE__; } } while (0)
 #define NT 32u
-#define NP 64u
+#define NP 192u
 #define TABLE_BASE UINT64_C(0x100000000)
 #define PAYLOAD_BASE UINT64_C(0x200000000)
 #define MODULE_BASE UINT64_C(0x900000000)
@@ -418,6 +418,41 @@ int main(void)
         ++seen_stack;
     }
     CHECK(seen_stack==stack_pages);
+    for (size_t i=service.image.page_count;i;--i) {
+        CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
+        release(NULL,pages[i-1].phys);
+    }
+    CHECK(unchanged());
+    allocs=reads=finishes=releases=0;
+    /* Exercise the actual ordinary exec heap capacity, without executing
+     * an image or altering grant, root or privilege admission. */
+    const size_t heap_pages=PT64_NATIVE_EXEC_HEAP_BYTES/VM_PT64_PAGE_SIZE;
+    const size_t full_pages=5+stack_pages+heap_pages;
+    service=service_sentinel;
+    exec_heap=(struct pt64_vm_boot_heap){1,2};
+#define EXEC_FULL_HEAP(cap) pt64_vm_load_exec_image_heap(&pt,&ex,&ops,NULL,&plan,pages,(cap),stack_frame,frame_size,exec_ps,&service,PT64_NATIVE_EXEC_HEAP_BYTES,&exec_heap)
+    CHECK(full_pages<=NP && EXEC_FULL_HEAP(full_pages-1)==ENOMEM &&
+        !allocs && SAME_SERVICE && unchanged() && exec_heap.floor==1 && exec_heap.limit==2);
+    fail_alloc=(unsigned)full_pages;
+    CHECK(EXEC_FULL_HEAP(NP)==ENOMEM && allocs==full_pages &&
+        finishes==full_pages-1 && releases==full_pages-1 &&
+        SAME_SERVICE && unchanged() && exec_heap.floor==1 && exec_heap.limit==2);
+    allocs=reads=finishes=releases=fail_alloc=0;
+    CHECK(EXEC_FULL_HEAP(NP)==OK && service.image.page_count==full_pages &&
+        exec_heap.floor==DATA+39 && exec_heap.limit==DATA+VM_PT64_PAGE_SIZE+PT64_NATIVE_EXEC_HEAP_BYTES &&
+        service.sp==STACK-frame_size && service.ps_strings==exec_ps);
+    CHECK(vm_pt64_lookup(&pt.pt_tree,exec_heap.limit,&guard)!=VM_PT64_OK &&
+        vm_pt64_lookup(&pt.pt_tree,service.image.stack_low-VM_PT64_PAGE_SIZE,&guard)!=VM_PT64_OK);
+    size_t seen_heap=0;
+    for (size_t i=0;i<service.image.page_count;++i) {
+        const struct pt64_vm_boot_page *p=&pages[i];
+        if(p->va<DATA+VM_PT64_PAGE_SIZE || p->va>=exec_heap.limit) continue;
+        const size_t k=index_of(p->phys);
+        CHECK(k<NP && p->prot==(VM_PT64_USER|VM_PT64_WRITE) && !writable[k]);
+        for (size_t j=0;j<VM_PT64_PAGE_SIZE;++j) CHECK(payload[k][j]==0);
+        ++seen_heap;
+    }
+    CHECK(seen_heap==heap_pages);
     for (size_t i=service.image.page_count;i;--i) {
         CHECK(vm_pt64_unmap(&pt.pt_tree,pages[i-1].va,&before)==VM_PT64_OK);
         release(NULL,pages[i-1].phys);
