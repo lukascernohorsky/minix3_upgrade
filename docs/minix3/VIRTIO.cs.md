@@ -1065,3 +1065,17 @@ uvolněním tlačítka. Každý cyklus musí vrátit právě jeden nový
 po restartu služby. Test ovladač ani oprávnění nemění; skutečný QEMU
 průchod tabletu zatím čeká. Kolečko, multitouch a fyzický hardware se
 tím nekvalifikují.
+
+### Kvalifikace konzole v trvalé vývojové větvi
+
+Test konzole/PTY se nově vybírá značkou `[minix-virtio-console]`
+při změně workflow nebo testu ve větvi `develop` nebo ručně v této
+větvi. Nevyžaduje dočasnou větev ani další plný i386 build. Používá
+úspěšný CI #161 (běh 53164509373, zdroj 5d2450debc6ed7b9ed124d17fb6244a109482ef6),
+artefakt 18414664253 s přesným publikovaným digestem
+`sha256:f7aad482840d5ef9826420b847db340507a1e0e901a22b355a777e0bfff28328`.
+Oba transporty musí splnit nezměněný požadavek na dvě úplná předání dat,
+čistý restart služby/PTY a shodu SHA-256 původního obrazu před a po běhu
+soukromého snapshotu. Jde o připravenou hostovanou kvalifikaci již
+sestaveného i386 obrazu, nikoliv důkaz úspěšného průchodu v QEMU.
+Ovladače, oprávnění ani chování AMD64 se nemění.

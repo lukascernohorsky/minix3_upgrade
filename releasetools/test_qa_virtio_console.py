@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Ordinary plan/receipt regression for the private console QEMU lane."""
+import json
 import pathlib
+import re
 import shlex
 import shutil
 import socket
@@ -8,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from qa_virtio_console import guest_plan, read_reply
+from qa_virtio_console import guest_plan, read_reply, RECEIPT
 
 
 class FakeChannel:
@@ -84,6 +86,39 @@ class ConsoleProbeTest(unittest.TestCase):
         with left, right:
             right.sendall(b"input\r\nreply\r\n")
             read_reply(left, b"input", b"reply")
+
+    def test_exact_workflow_guest_result_gate(self):
+        # Exercise the actual CI receipt check, not a copied model of it.
+        workflow = (pathlib.Path(__file__).resolve().parent.parent / ".github"
+                    / "workflows"
+                    / "minix-i386-virtio-console-qualification.yml")
+        text = workflow.read_text(encoding="utf-8")
+        matches = re.findall(r"^          python3 - .* <<'PY'\n(.*?)^          PY$",
+                             text, re.MULTILINE | re.DOTALL)
+        self.assertEqual(len(matches), 1)
+        verifier = "\n".join(line[10:] for line in matches[0].splitlines())
+        ordinary = {"login": True,
+                    "virtio_console_roundtrips": [1, 2],
+                    "virtio_console": RECEIPT}
+        variants = [ordinary, dict(ordinary, login=False),
+                    dict(ordinary, virtio_console_roundtrips=[1]),
+                    dict(ordinary, virtio_console_roundtrips=[2, 1]),
+                    dict(ordinary, virtio_console=""),
+                    {}]
+        with tempfile.TemporaryDirectory() as tmp:
+            result = pathlib.Path(tmp) / "status.json"
+            for index, value in enumerate(variants):
+                with self.subTest(value=value):
+                    result.write_text(json.dumps(value), encoding="utf-8")
+                    check = subprocess.run(
+                        [sys.executable, "-c", verifier, str(result)],
+                        capture_output=True, text=True, timeout=5)
+                    if index == 0:
+                        self.assertEqual(check.returncode, 0, check.stderr)
+                    else:
+                        self.assertNotEqual(check.returncode, 0)
+                        self.assertIn("Missing completed guest console qualification",
+                                      check.stderr)
 
     def test_not_echo_or_partial_reply(self):
         for chunks in (

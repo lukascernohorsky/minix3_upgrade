@@ -1311,3 +1311,19 @@ Each cycle requires one new `/dev/mouseN`, exactly four complete
 original node inventory after stopping the service. No driver or
 authorization changes; actual QEMU tablet qualification is still
 pending. Wheel, multitouch and physical hardware are not qualified.
+
+### Console qualification on the permanent development branch
+
+The console/PTY plan is now explicitly selectable with
+`[minix-virtio-console]` on `develop` when its workflow or probe changes,
+or manually on that branch. It no longer needs a temporary test branch
+or another full i386 build. The selected fixture is the successful
+CI #161 (run 53164509373, source 5d2450debc6ed7b9ed124d17fb6244a109482ef6),
+artifact 18414664253, with exact published digest
+`sha256:f7aad482840d5ef9826420b847db340507a1e0e901a22b355a777e0bfff28328`.
+Both transports must pass the unchanged two-round-trip and clean
+service/PTY restart requirements, with the original raw image SHA-256
+verified before and after the private snapshot. This is a staged
+hosted qualification of an already built i386 image, not evidence that
+the two guest cycles have passed. Driver, authorization and AMD64
+behavior are unchanged.

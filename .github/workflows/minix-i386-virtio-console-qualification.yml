@@ -1,14 +1,20 @@
 name: MINIX i386 VirtIO console guest qualification
-# Use exact already-qualified i386 image for the isolated console experiment.
+# Opt-in only: use exact already-qualified i386 image for the isolated console experiment.
 on:
   push:
-    branches: ['tests/i386-virtio-console-qualification-*']
+    branches: [develop]
+    paths:
+      - '.github/workflows/minix-i386-virtio-console-qualification.yml'
+      - 'releasetools/qa_virtio_console.py'
+      - 'releasetools/test_qa_virtio_console.py'
+      - 'releasetools/test_minix_uefi.py'
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 jobs:
   console:
+    if: github.ref == 'refs/heads/develop' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[minix-virtio-console]'))
     name: VirtIO console and PTY (${{ matrix.transport }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -17,8 +23,10 @@ jobs:
       matrix:
         transport: [legacy, modern]
     env:
-      BASE_RUN: '52977315855'
-      BASE_SHA: c69c67fec88030175d35212b39153e1acd0c0bc1
+      BASE_RUN: '53164509373'
+      BASE_SHA: 5d2450debc6ed7b9ed124d17fb6244a109482ef6
+      BASE_ARTIFACT_ID: 18414664253
+      BASE_ARTIFACT_DIGEST: sha256:f7aad482840d5ef9826420b847db340507a1e0e901a22b355a777e0bfff28328
       TRANSPORT: ${{ matrix.transport }}
     steps:
       - uses: actions/checkout@v4
@@ -32,11 +40,14 @@ jobs:
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN" --jq .head_sha)" = "$BASE_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN" --jq .conclusion)" = success
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$BASE_RUN/artifacts" --jq '.artifacts[] | select(.name == "minix-images" and .expired == false) | [.id, .workflow_run.head_sha, .digest] | @tsv' > "$RUNNER_TEMP/console-artifact"
+          test "$(wc -l < "$RUNNER_TEMP/console-artifact")" -eq 1
+          grep -Fx "$(printf '%s\t%s\t%s' "$BASE_ARTIFACT_ID" "$BASE_SHA" "$BASE_ARTIFACT_DIGEST")" "$RUNNER_TEMP/console-artifact"
           python3 -B releasetools/test_qa_virtio_console.py
       - uses: actions/download-artifact@v4
         with:
           name: minix-images
-          run-id: 52977315855
+          run-id: 53164509373
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/minix-console-image
       - name: Restore and verify unchanged raw boot fixture
@@ -45,6 +56,7 @@ jobs:
           set -euo pipefail
           fixture="$RUNNER_TEMP/minix-console-image"
           cd "$fixture"
+          gzip -t minix_x86_uefi.img.gz
           grep -Ex '[0-9a-f]{64}  minix_x86_uefi\.img' SHA256SUMS.raw > console-sha256
           test "$(wc -l < console-sha256)" -eq 1
           gzip -dc minix_x86_uefi.img.gz | dd of=minix_x86_uefi.img bs=1M conv=sparse status=none
