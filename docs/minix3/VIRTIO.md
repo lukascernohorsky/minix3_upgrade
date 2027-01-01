@@ -1327,3 +1327,30 @@ verified before and after the private snapshot. This is a staged
 hosted qualification of an already built i386 image, not evidence that
 the two guest cycles have passed. Driver, authorization and AMD64
 behavior are unchanged.
+
+### Verified native device results and wheel qualification
+
+The previous guest results were rechecked against their actual job
+receipts: modern absolute tablet CI #3 (run 53104505551) completed both
+private captures and cleanup; sound CI #1 (run 53150588623) completed
+both PCM playback/capture cycles and clean restart; i386 CI #156
+(run 53143322791) completed two private read-only VirtIO-FS
+mount/read/metadata/unmount cycles. Console CI #3 (run 53191353900)
+passed both legacy and modern jobs, each with two actual guest console
+and PTY exchanges and clean restart/cleanup and verified unchanged
+raw image. These are QEMU guests, not physical hardware tests.
+
+The next isolated modern relative mouse qualification extends each
+previous movement/button vector with a single ordinary wheel movement
+(up on the first start, down on the second). QEMU 8.2.2's
+[virtio-input-hid implementation](https://github.com/qemu/qemu/blob/v8.2.2/hw/input/virtio-input-hid.c)
+reports one signed relative wheel event on a wheel press; the existing
+MINIX driver translates the REL_WHEEL event to HID General Desktop
+Wheel (0x38). Require five complete records per mouse start, with
+original movement/button values, exact device identity, signed wheel
+value and relative flag, then unchanged close/stop/node inventory.
+The tablet qualification remains four records. The mouse lane now
+reuses exact CI161 image source and published artifact digest used by
+the successful Console lanes, with gzip and unchanged raw hash checks.
+The ordinary host receipt/QMP fixture passes; the actual wheel guest
+result is pending. No new driver functionality or authorization change.

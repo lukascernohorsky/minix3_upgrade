@@ -2,8 +2,9 @@
 import re
 from qa_virtio_input import EVENT, _qmp_fixture
 
-RECEIPT = "two private VirtIO mouse movement/button captures and clean restart"
+RECEIPT = "two private VirtIO mouse movement/button/wheel captures and clean restart"
 VECTORS = {1: (7, -3), 2: (-5, 4)}
+WHEEL_VALUES = {1: 1, 2: -1}
 TABLET_RECEIPT = "two private VirtIO tablet absolute movement/button captures and clean restart"
 TABLET_VECTORS = {1: (0, 32767), 2: (16384, 8192)}
 # Independent expected MINIX absolute coordinates, from QEMU's 0..0x7fff
@@ -37,7 +38,8 @@ def _guest_plan(nonce, tablet):
         nodes[marker] = attempt
         marker = add(prefix + "ready", f'mcap=/tmp/{nonce}-{profile}-{attempt}; exec 3< "/dev/mouse$mouse"')
         inject[marker] = attempt
-        marker = add(prefix + "capture", f'dd bs=20 count=4 <&3 > "$mcap" 2>/dev/null && test "$(wc -c < "$mcap")" -eq 80 && echo VIRTIO_{tag}_BYTES && od -An -v -tx1 "$mcap"')
+        record_count = 4 if tablet else 5
+        marker = add(prefix + "capture", f'dd bs=20 count={record_count} <&3 > "$mcap" 2>/dev/null && test "$(wc -c < "$mcap")" -eq {20 * record_count} && echo VIRTIO_{tag}_BYTES && od -An -v -tx1 "$mcap"')
         captures[marker] = attempt
         add(prefix + "close", 'exec 3<&-; rm "$mcap"')
         add(prefix + "stop", f"minix-service down vio{profile}")
@@ -77,8 +79,9 @@ def _verify_events(lines, node, attempt, tablet):
     if lines.count(marker) != 1:
         raise RuntimeError("missing/ambiguous mouse record block")
     parts = " ".join(lines[lines.index(marker) + 1:]).split()
-    if len(parts) != 4 * EVENT.size or not all(re.fullmatch(r"[0-9a-fA-F]{2}", x) for x in parts):
-        raise RuntimeError("expected exactly four complete mouse records")
+    record_count = 4 if tablet else 5
+    if len(parts) != record_count * EVENT.size or not all(re.fullmatch(r"[0-9a-fA-F]{2}", x) for x in parts):
+        raise RuntimeError(f"expected exactly {record_count} complete pointer records")
     actual = list(EVENT.iter_unpack(bytes(int(x, 16) for x in parts)))
     x, y = expected_vectors[attempt]
     flags = 0 if tablet else 4
@@ -86,6 +89,9 @@ def _verify_events(lines, node, attempt, tablet):
     devid = node + 6
     expected = [(1, 0x30, x, flags, devid, 0, 0), (1, 0x31, y, flags, devid, 0, 0),
                 (9, 1, 1, 0, devid, 0, 0), (9, 1, 0, 0, devid, 0, 0)]
+    if not tablet:
+        # MINIX maps REL_WHEEL to HID General Desktop Wheel (0x38).
+        expected.append((1, 0x38, WHEEL_VALUES[attempt], 4, devid, 0, 0))
     if actual != expected:
         raise RuntimeError(f"unexpected private mouse events: {actual!r}")
 
@@ -99,14 +105,17 @@ def tablet_events(lines, node, attempt):
 
 
 def qmp_mouse(path, attempt, timeout=5):
-    """Send only the selected fixed virtual relative movement/button vector."""
+    """Send the selected fixed virtual movement, button and wheel vector."""
     if type(attempt) is not int or attempt not in VECTORS:
         raise ValueError("unexpected mouse fixture attempt")
     x, y = VECTORS[attempt]
+    wheel = "wheel-up" if WHEEL_VALUES[attempt] > 0 else "wheel-down"
     events = [{"type": "rel", "data": {"axis": "x", "value": x}},
               {"type": "rel", "data": {"axis": "y", "value": y}},
               {"type": "btn", "data": {"button": "left", "down": True}},
-              {"type": "btn", "data": {"button": "left", "down": False}}]
+              {"type": "btn", "data": {"button": "left", "down": False}},
+              {"type": "btn", "data": {"button": wheel, "down": True}},
+              {"type": "btn", "data": {"button": wheel, "down": False}}]
     _qmp_fixture(path, "input-send-event", "fixture-mouse", {"events": events}, timeout)
 
 def qmp_tablet(path, attempt, timeout=5):

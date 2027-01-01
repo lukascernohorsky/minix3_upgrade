@@ -1079,3 +1079,28 @@ Oba transporty musí splnit nezměněný požadavek na dvě úplná předání d
 soukromého snapshotu. Jde o připravenou hostovanou kvalifikaci již
 sestaveného i386 obrazu, nikoliv důkaz úspěšného průchodu v QEMU.
 Ovladače, oprávnění ani chování AMD64 se nemění.
+
+### Ověřené výsledky nativních zařízení a kvalifikace kolečka
+
+Byly znovu ověřeny skutečné výsledky hostovaných úloh: moderní
+absolutní tablet CI #3 (53104505551) dokončil oba privátní záznamy
+a úklid; Sound CI #1 (53150588623) dokončil oba cykly PCM přehrávání
+a záznamu i restart; i386 CI #156 (53143322791) dokončilo dva
+privátní cykly VirtIO-FS pouze pro čtení včetně metadat a odpojení.
+Console CI #3 (53191353900) prošlo v legacy i modern PCI, v každé
+úloze dvě skutečná spojení konzoly a PTY, restart služby a úklid
+i kontrola nezměněného obrazu. Jde o QEMU, nikoli fyzický hardware.
+
+Navazující izolovaná moderní myš rozšiřuje předchozí pohyb a stisk
+tlačítka o jeden běžný krok kolečka (nahoru při prvním spuštění,
+dolů při druhém). QEMU 8.2.2 při stisku generuje relativní krok
+se znaménkem; existující MINIX ovladač překládá REL_WHEEL na
+HID General Desktop Wheel (0x38). Na jeden cyklus požadujeme pět
+celých záznamů, původní pohyb a tlačítko, identitu zařízení,
+znaménkovou hodnotu kolečka a relativní příznak, následně nezměněné
+ověření zavření, ukončení služby a inventáře uzlů. Tablet má
+nadále čtyři záznamy. Myš používá přesný ověřený obraz CI161
+s publikovaným hashem artefaktu, kontrolou gzip a nezměněného
+raw hashe. Běžné hostitelské testy QMP a záznamů uspěly;
+skutečný výsledek kolečka musí ještě potvrdit CI. Bez změny
+ovladače nebo oprávnění.
