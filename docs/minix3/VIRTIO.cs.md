@@ -1101,6 +1101,9 @@ znaménkovou hodnotu kolečka a relativní příznak, následně nezměněné
 ověření zavření, ukončení služby a inventáře uzlů. Tablet má
 nadále čtyři záznamy. Myš používá přesný ověřený obraz CI161
 s publikovaným hashem artefaktu, kontrolou gzip a nezměněného
-raw hashe. Běžné hostitelské testy QMP a záznamů uspěly;
-skutečný výsledek kolečka musí ještě potvrdit CI. Bez změny
-ovladače nebo oprávnění.
+raw hashe. Skutečné CI #9 (53198757761, úloha 164740809207)
+potvrdilo oba směry kolečka, přihlášení a čistý restart, obraz zůstal
+nezměněný. Hostitelské testy QMP nově ověřují fragmentovaný a slučovaný
+JSON/CRLF stream i skutečnou výměnu přes lokální anonymní socketpair pro
+klávesnici, myš a tablet. Všech 14 hostitelských testů prošlo; fyzický
+hardware, ovladač ani oprávnění se nemění.

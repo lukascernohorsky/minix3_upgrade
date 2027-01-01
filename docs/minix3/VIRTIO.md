@@ -1352,5 +1352,10 @@ value and relative flag, then unchanged close/stop/node inventory.
 The tablet qualification remains four records. The mouse lane now
 reuses exact CI161 image source and published artifact digest used by
 the successful Console lanes, with gzip and unchanged raw hash checks.
-The ordinary host receipt/QMP fixture passes; the actual wheel guest
-result is pending. No new driver functionality or authorization change.
+The actual wheel guest CI #9 (run 53198757761, job 164740809207)
+confirmed both signed wheel captures and clean restart after actual login;
+the raw source image remained unchanged. The shared input QMP host tests
+now also verify ordinary fragmented and coalesced JSON/CRLF streams and
+local anonymous socketpair exchange for keyboard, mouse and tablet.
+All 14 host tests pass; no physical hardware or new driver/authorization
+change is claimed.

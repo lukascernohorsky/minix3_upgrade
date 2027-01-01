@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Ordinary plan, event ABI, and virtual QMP regression tests."""
 import json
+import socket
+import threading
 import unittest
 from unittest.mock import patch
 from qa_virtio_input import EVENT, guest_plan, qmp_key, read_node, verify_events
@@ -23,6 +25,22 @@ class FakeQMP:
         return b"" if msg is None else (json.dumps(msg).encode() + b"\n")
     def sendall(self, request):
         self.requests.append(json.loads(request))
+
+
+class ChunkedQMP(FakeQMP):
+    """Ordinary stream peer with bounded, arbitrarily split receive chunks."""
+    def __init__(self, chunks):
+        super().__init__([])
+        self.chunks = iter(chunks)
+        self.pending = b""
+
+    def recv(self, count):
+        while not self.pending:
+            self.pending = next(self.chunks, b"")
+            if not self.pending:
+                return b""
+        chunk, self.pending = self.pending[:count], self.pending[count:]
+        return chunk
 
 
 class InputProbeTest(unittest.TestCase):
@@ -79,6 +97,90 @@ class InputProbeTest(unittest.TestCase):
             with patch("socket.socket",return_value=FakeQMP(messages)):
                 with self.assertRaises((RuntimeError, ValueError)):
                     qmp_key("private-qmp",value)
+
+
+    def test_qmp_stream_boundaries(self):
+        # The QMP connection is a byte stream, not one JSON message per recv.
+        # Exercise the actual transport shared by all three input profiles.
+        from qa_virtio_mouse import qmp_mouse, qmp_tablet
+        for send, value, request_id in (
+            (qmp_key, "a", "fixture-key"),
+            (qmp_mouse, 1, "fixture-mouse"),
+            (qmp_tablet, 2, "fixture-tablet"),
+        ):
+            messages = [
+                {"QMP": {}},
+                {"event": "test-event"},
+                {"return": {}, "id": "fixture-capabilities"},
+                {"event": "test-event"},
+                {"return": {}, "id": request_id},
+            ]
+            raw = b"".join(json.dumps(msg).encode() + b"\r\n" for msg in messages)
+            # Complete frames can be coalesced, split at every byte or use
+            # arbitrary intermediate chunk lengths (including CR/LF boundaries).
+            for width in (1, 2, 7, 31, len(raw)):
+                with self.subTest(profile=request_id, width=width):
+                    fake = ChunkedQMP(raw[i:i + width] for i in range(0, len(raw), width))
+                    with patch("socket.socket", return_value=fake):
+                        send("private-qmp", value)
+                    self.assertEqual([msg["id"] for msg in fake.requests],
+                                     ["fixture-capabilities", request_id])
+
+    def test_qmp_socketpair(self):
+        # Real local sockets: no guest, filesystem socket or external service.
+        # Only the connection factory is adapted to the preconnected pair.
+        from qa_virtio_mouse import qmp_mouse, qmp_tablet
+        for send, value, request_id in (
+            (qmp_key, "b", "fixture-key"),
+            (qmp_mouse, 2, "fixture-mouse"),
+            (qmp_tablet, 1, "fixture-tablet"),
+        ):
+            with self.subTest(profile=request_id):
+                client, peer = socket.socketpair()
+                with client, peer:
+                    peer.settimeout(2)
+                    requests, errors = [], []
+
+                    def transmit(*messages):
+                        peer.sendall(b"".join(json.dumps(msg).encode() + b"\r\n"
+                                              for msg in messages))
+
+                    def serve():
+                        try:
+                            with peer.makefile("rb") as stream:
+                                transmit({"QMP": {}})
+                                requests.append(json.loads(stream.readline()))
+                                transmit({"event": "test-event"},
+                                         {"return": {}, "id": "fixture-capabilities"})
+                                requests.append(json.loads(stream.readline()))
+                                transmit({"event": "test-event"},
+                                         {"return": {}, "id": request_id})
+                        except Exception as exc:
+                            errors.append(exc)
+
+                    class ConnectedQMP:
+                        def __enter__(self):
+                            return self
+                        def __exit__(self, *_):
+                            client.close()
+                        def connect(self, path):
+                            if path != "private-qmp":
+                                raise ValueError("unexpected local fixture identity")
+                        def __getattr__(self, name):
+                            return getattr(client, name)
+
+                    thread = threading.Thread(target=serve, daemon=True)
+                    thread.start()
+                    try:
+                        with patch("socket.socket", return_value=ConnectedQMP()):
+                            send("private-qmp", value, timeout=2)
+                    finally:
+                        client.close()
+                        thread.join(timeout=3)
+                    self.assertFalse(thread.is_alive(), "local QMP peer did not finish")
+                    self.assertEqual(errors, [])
+                    self.assertEqual([msg["id"] for msg in requests],
+                                     ["fixture-capabilities", request_id])
 
 
 if __name__ == "__main__":
