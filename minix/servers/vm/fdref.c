@@ -16,9 +16,9 @@
  *    same dev/inode the same process already has referenced. we could
  *    decide to close the new reference and use an existing one, so 
  *    references to the same file aren't fd-limited.
- *  - if a file-mapped region is copied, we have to create a new
- *    fdref object, as the source process might disappear; we have to
- *    use the new process' fd for it.
+ *  - if a file-mapped region is copied, share its VM-owned file
+ *    descriptor and retain the reference independently of either
+ *    process. The final reference queues the reserved close.
  */
 
 #include <assert.h>
@@ -90,11 +90,16 @@ void fdref_sanitycheck(void)
 	}
 }
 
-struct fdref *fdref_new(struct vmproc *owner, ino_t ino, dev_t dev, int fd)
+static struct fdref *fdref_new(ino_t ino, dev_t dev, int fd)
 {
 	struct fdref *nfdref;
 
 	if(!SLABALLOC(nfdref)) return NULL;
+	nfdref->close_request = vfs_close_reserve();
+	if (!nfdref->close_request) {
+		SLABFREE(nfdref);
+		return NULL;
+	}
 
 	nfdref->fd = fd;
 	nfdref->refcount = 0;
@@ -117,6 +122,7 @@ void fdref_deref(struct vir_region *region)
 {
 	struct fdref *ref = region->param.file.fdref;
 	int fd;
+	struct vfs_request_node *close_request;
 
 	assert(ref);
 	assert(ref->refcount > 0);
@@ -137,41 +143,34 @@ void fdref_deref(struct vir_region *region)
 		r->next = ref->next;
 	}
 
+	/* This storage was allocated before any region could adopt
+	 * the descriptor, so even final unmap during OOM can close it. */
+	close_request = ref->close_request;
+	assert(close_request);
 	SLABFREE(ref);
-	ref = NULL;
-	
-	/* If the last reference has disappeared, free the
-	 * ref object and asynchronously close the fd in VFS.
-	 *
-	 * We don't need a callback as a close failing, although
-	 * unexpected, isn't a problem and can't be handled. VFS
-	 * will print a diagnostic.
-	 */
-	if(vfs_request(VMVFSREQ_FDCLOSE, fd, region->parent,
-		0, 0, NULL, NULL, NULL, 0) != OK) {
-		panic("fdref_deref: could not send close request");
-	}
+	vfs_close_reserved(close_request, fd, region->parent->vm_endpoint);
 }
 
-struct fdref *fdref_dedup_or_new(struct vmproc *owner,
-	ino_t ino, dev_t dev, int fd, int mayclose)
+struct fdref *fdref_dedup_or_new(ino_t ino, dev_t dev, int fd,
+	int mayclose, int *adopted)
 {
 	struct fdref *fr;
 
+	assert(!mayclose || adopted);
+	if (adopted) *adopted = 0;
 	for(fr = fdrefs; fr; fr = fr->next) {
 		if(ino == fr->ino && dev == fr->dev) {
 			if(fd == fr->fd) {
+				if (adopted) *adopted = 1;
 				return fr;
 			}
-			if(!mayclose) continue;
-			if(vfs_request(VMVFSREQ_FDCLOSE, fd, owner,
-				0, 0, NULL, NULL, NULL, 0) != OK) {
-				printf("fdref_dedup_or_new: could not close\n");
-			}
-			return fr;
+			/* The original FDLOOKUP request still owns the
+			 * duplicate. Reuse it for close, not another allocation. */
+			if(mayclose) return fr;
 		}
 	}
 
-	return fdref_new(owner, ino, dev, fd);
+	fr = fdref_new(ino, dev, fd);
+	if (fr && adopted) *adopted = 1;
+	return fr;
 }
-

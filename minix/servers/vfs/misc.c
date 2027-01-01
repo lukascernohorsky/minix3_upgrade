@@ -365,6 +365,14 @@ int dupvm(struct fproc *rfp, int pfd, int *vmfd, struct filp **newfilp)
 		return EBADF;
 	}
 
+	/* Both read-only and private writable file maps need read
+	 * access to the original descriptor. A cached inode or a
+	 * previously acquired readable descriptor must not grant it. */
+	if (!(f->filp_mode & R_BIT)) {
+		unlock_filp(f);
+		return EACCES;
+	}
+
 	if(!(f->filp_vno->v_vmnt->m_fs_flags & RES_HASPEEK)) {
 		unlock_filp(f);
 #if 0	/* Noisy diagnostic for mmap() by ld.so */

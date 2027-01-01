@@ -757,6 +757,52 @@ boot_vfs_metadata_paths(struct proc *user, const message *m)
     boot_user_io[slot].second_len=len2;
 }
 
+/* MFS may recycle a buffer between two chunks of one genuine
+ * filesystem request. These are nested calls by MFS itself, not
+ * permission to access another process or to use an arbitrary grant.
+ * VM independently validates the actual cache or unmap operation. */
+static int
+boot_mfs_nested_vm_request(const message *m)
+{
+    switch (m->m_type) {
+    case VM_MAPCACHEPAGE:
+    case VM_SETCACHEPAGE:
+    case VM_FORGETCACHEPAGE:
+        return 1;
+    case VM_MMAP:
+        return !m->m_mmap.addr && m->m_mmap.fd==-1 &&
+            !m->m_mmap.offset &&
+            m->m_mmap.flags==(MAP_PREALLOC|MAP_ANON) &&
+            m->m_mmap.prot==(PROT_READ|PROT_WRITE);
+    case VM_MUNMAP: {
+        vir_bytes va=(vir_bytes)m->VMUM_ADDR;
+        vir_bytes bytes=m->VMUM_LEN;
+        return va>=MINIX_AMD64_BOOT_ANON_BASE &&
+            va<MINIX_AMD64_BOOT_ANON_END && bytes &&
+            !(va%AMD64_BOOTSTRAP_PAGE_SIZE) &&
+            !(bytes%AMD64_BOOTSTRAP_PAGE_SIZE) &&
+            bytes<=MINIX_AMD64_BOOT_ANON_END-va;
+    }
+    default:
+        return 0;
+    }
+}
+
+/* A cache miss or allocation failure can lead to normal MFS buffer
+ * recycling and retry. Complete only an already tracked VM transaction
+ * with the expected sender (checked by the caller). Do not carry a
+ * pending scope through an unrecognized message. */
+static int
+boot_mfs_nested_vm_reply(int op, int result)
+{
+    if (result==OK) return 1;
+    if (op==VM_MAPCACHEPAGE)
+        return result==ENOENT || result==ENOMEM || result==ENOSYS;
+    if (op==VM_SETCACHEPAGE || op==VM_MMAP)
+        return result==ENOMEM || result==ENOSYS;
+    return 0;
+}
+
 static int
 deliver_boot_message(struct proc *p)
 {
@@ -944,14 +990,8 @@ deliver_boot_message(struct proc *p)
      * IPC by its actual delivery. ENOENT is a normal VM cache miss. */
     if (p==proc_addr(VM_PROC_NR) && boot_mfs_io.active &&
         p->p_delivermsg.m_source==proc_addr(MFS_PROC_NR)->p_endpoint &&
-        (p->p_delivermsg.m_type==VM_MAPCACHEPAGE ||
-         p->p_delivermsg.m_type==VM_SETCACHEPAGE ||
-         (p->p_delivermsg.m_type==VM_MMAP &&
-          !p->p_delivermsg.m_mmap.addr &&
-          p->p_delivermsg.m_mmap.fd==-1 &&
-          !p->p_delivermsg.m_mmap.offset &&
-          p->p_delivermsg.m_mmap.flags==(MAP_PREALLOC|MAP_ANON) &&
-          p->p_delivermsg.m_mmap.prot==(PROT_READ|PROT_WRITE))) &&
+        !boot_mfs_io.awaiting_block && !boot_mfs_io.cache_op &&
+        boot_mfs_nested_vm_request(&p->p_delivermsg) &&
         RTS_ISSET(proc_addr(MFS_PROC_NR),RTS_RECEIVING) &&
         proc_addr(MFS_PROC_NR)->p_getfrom_e==p->p_endpoint) {
         boot_mfs_io.cache_op=p->p_delivermsg.m_type;
@@ -959,8 +999,11 @@ deliver_boot_message(struct proc *p)
     }
     if (p==proc_addr(MEM_PROC_NR) && boot_mfs_io.active &&
         p->p_delivermsg.m_source==proc_addr(MFS_PROC_NR)->p_endpoint &&
+        !boot_mfs_io.awaiting_block && !boot_mfs_io.cache_op &&
         (p->p_delivermsg.m_type==BDEV_READ ||
-         p->p_delivermsg.m_type==BDEV_GATHER) &&
+         p->p_delivermsg.m_type==BDEV_GATHER ||
+         p->p_delivermsg.m_type==BDEV_WRITE ||
+         p->p_delivermsg.m_type==BDEV_SCATTER) &&
         RTS_ISSET(proc_addr(MFS_PROC_NR),RTS_RECEIVING) &&
         proc_addr(MFS_PROC_NR)->p_getfrom_e==p->p_endpoint) {
         boot_mfs_io.awaiting_block=1;
@@ -971,8 +1014,7 @@ deliver_boot_message(struct proc *p)
         const message *m=&p->p_delivermsg;
         if (boot_mfs_io.cache_op && m->m_source==boot_mfs_io.cache_vm &&
             m->m_source==proc_addr(VM_PROC_NR)->p_endpoint &&
-            (m->m_type==OK || (boot_mfs_io.cache_op==VM_MAPCACHEPAGE &&
-                m->m_type==ENOENT)))
+            boot_mfs_nested_vm_reply(boot_mfs_io.cache_op,m->m_type))
             boot_mfs_io.cache_op=0;
         else if (boot_mfs_io.awaiting_block && m->m_type==BDEV_REPLY &&
             m->m_source==boot_mfs_io.driver &&

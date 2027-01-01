@@ -26,6 +26,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <fcntl.h>
+#include <stdint.h>
 
 #include "glo.h"
 #include "proto.h"
@@ -86,7 +87,8 @@ static struct vir_region *mmap_region(struct vmproc *vmp, vir_bytes addr,
 static int mmap_file(struct vmproc *vmp,
 	int vmfd, off_t file_offset, int flags,
 	ino_t ino, dev_t dev, u64_t filesize, vir_bytes addr, vir_bytes len,
-	vir_bytes *retaddr, u16_t clearend, int writable, int mayclosefd)
+	vir_bytes *retaddr, u16_t clearend, int writable, int mayclosefd,
+	int *adopted)
 {
 /* VFS has replied to a VMVFSREQ_FDLOOKUP request. */
 	struct vir_region *vr;
@@ -99,6 +101,8 @@ static int mmap_file(struct vmproc *vmp,
 
 	/* File offsets are signed; align the length plus intra-page offset
 	 * without wrapping the guest's virtual address width. */
+	/* File regions cannot be prefaulted before a file reference exists. */
+	if (flags & MAP_PREALLOC) return EINVAL;
 	if (file_offset < 0)
 		return EINVAL;
 	page_offset = file_offset % VM_PAGE_SIZE;
@@ -107,6 +111,8 @@ static int mmap_file(struct vmproc *vmp,
 		return EINVAL;
 	file_offset -= page_offset;
 	len = (vir_bytes)rounded;
+	if ((u64_t)file_offset > INT64_MAX || len > (u64_t)INT64_MAX-(u64_t)file_offset)
+		return EINVAL;
 
 	/* All numbers should be page-aligned now. */
 	assert(!(len % VM_PAGE_SIZE));
@@ -128,11 +134,11 @@ static int mmap_file(struct vmproc *vmp,
 		vrflags, &mem_type_mappedfile, 0))) {
 		result = ENOMEM;
 	} else {
-		*retaddr = vr->vaddr + page_offset;
-		result = OK;
-
-		mappedfile_setfile(vmp, vr, vmfd,
-			file_offset, dev, ino, clearend, 1, mayclosefd);
+		result = mappedfile_setfile(vr, vmfd,
+			file_offset, dev, ino, clearend, 1, mayclosefd, adopted);
+		if (result != OK)
+			map_discard_unbacked_file_region(vr);
+		else *retaddr = vr->vaddr + page_offset;
 	}
 
 	return result;
@@ -154,13 +160,18 @@ int do_vfs_mmap(message *m)
 	if((r=vm_isokendpt(m->m_vm_vfs_mmap.who, &n)) != OK)
 		panic("bad ep %d from vfs", m->m_vm_vfs_mmap.who);
 	vmp = &vmproc[n];
+#if defined(__x86_64__) && defined(__LP64__)
+	/* Do not publish a file region into a sealed root before native
+	 * page-fault dispatch and leaf ownership are available. */
+	if (vmp->vm_pt.state == PT64_VM_SEALED) return ENOTSUP;
+#endif
 
 	return mmap_file(vmp, m->m_vm_vfs_mmap.fd, m->m_vm_vfs_mmap.offset,
 		MAP_PRIVATE | MAP_FIXED,
 		m->m_vm_vfs_mmap.ino, m->m_vm_vfs_mmap.dev,
 		(u64_t) LONG_MAX * VM_PAGE_SIZE,
 		m->m_vm_vfs_mmap.vaddr, m->m_vm_vfs_mmap.len, &v,
-		clearend, flags, 0);
+		clearend, flags, 0, NULL);
 }
 
 static void mmap_file_cont(struct vmproc *vmp, message *replymsg, void *cbarg,
@@ -191,11 +202,9 @@ static void mmap_file_cont(struct vmproc *vmp, message *replymsg, void *cbarg,
 			replymsg->VMV_INO, replymsg->VMV_DEV,
 			(u64_t) replymsg->VMV_SIZE_PAGES*PAGE_SIZE,
 			(vir_bytes) origmsg->m_mmap.addr,
-			origmsg->m_mmap.len, &v, 0, writable, 1);
-		/* The queue closes a successful lookup if the region could
-		 * not be installed; successful mappings manage their own
-		 * descriptor references. */
-		if (result == OK) *handled = 1;
+			origmsg->m_mmap.len, &v, 0, writable, 1, handled);
+		/* Deduplication or an allocation failure leaves the new
+		 * duplicate with the FDLOOKUP queue for closing. */
 	}
 
 	/* Unblock requesting process. */

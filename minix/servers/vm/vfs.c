@@ -48,7 +48,7 @@ static struct vfs_request_node {
 	int			req_id;
 	vfs_callback_t		callback;
 	struct vfs_request_node	*next;
-} *first_queued, *active;
+} *first_queued, *last_queued, *active;
 
 /* slaballoc rounds each object to eight bytes, and its largest usable
  * object class is 200 bytes. Message-aligned types are multiples of 16. */
@@ -64,6 +64,7 @@ static void activate(void)
 
 	active = first_queued;
 	first_queued = first_queued->next;
+	if (!first_queued) last_queued = NULL;
 
 	if(asynsend3(VFS_PROC_NR, &active->reqmsg, AMF_NOREPLY) != OK)
 		panic("VM: asynsend to VFS failed");
@@ -76,6 +77,43 @@ static int next_reqid(void)
 	static int reqid;
 	if (reqid == INT_MAX) reqid = 0;
 	return ++reqid;
+}
+
+/* FIFO is required for descriptor lifetime: an already queued FDIO
+ * must finish before the last reference queues FDCLOSE. */
+static void enqueue(struct vfs_request_node *node)
+{
+	node->next = NULL;
+	if (last_queued) last_queued->next = node;
+	else first_queued = node;
+	last_queued = node;
+	if (!active) activate();
+}
+
+/* Reserve the last-reference close when acquiring the file descriptor.
+ * Once a region holds the descriptor, teardown cannot require memory. */
+struct vfs_request_node *vfs_close_reserve(void)
+{
+	struct vfs_request_node *node;
+	if (!SLABALLOC(node)) return NULL;
+	memset(node, 0, sizeof(*node));
+	return node;
+}
+
+void vfs_close_reserved(struct vfs_request_node *node, int fd, endpoint_t who)
+{
+	message *m;
+	assert(node && !node->reqstate);
+	memset(node, 0, sizeof(*node));
+	node->req_id = next_reqid();
+	node->who = who;
+	m = &node->reqmsg;
+	m->m_type = VFS_VMCALL;
+	m->VFS_VMCALL_REQ = VMVFSREQ_FDCLOSE;
+	m->VFS_VMCALL_FD = fd;
+	m->VFS_VMCALL_REQID = node->req_id;
+	m->VFS_VMCALL_ENDPOINT = who;
+	enqueue(node);
 }
 
 /*===========================================================================*
@@ -96,8 +134,8 @@ int vfs_request(int reqno, int fd, struct vmproc *vmp, u64_t offset, u32_t len,
 	if (statelen < 0 || (size_t)statelen > STATELEN ||
 	    (statelen != 0 && state == NULL)) return EINVAL;
 	/* FDLOOKUP callbacks receive an internal adoption flag, not an
-	 * arbitrary opaque argument. Only the successful mapping consumes
-	 * the VFS-owned duplicate descriptor. */
+	 * arbitrary opaque argument. Only adoption of the actual descriptor consumes
+	 * the VFS-owned duplicate; deduplication leaves it here to close. */
 	if (reqno == VMVFSREQ_FDLOOKUP && (!reply_callback || cbarg))
 		return EINVAL;
 
@@ -130,14 +168,9 @@ int vfs_request(int reqno, int fd, struct vmproc *vmp, u64_t offset, u32_t len,
 
 	reqnode->who = vmp->vm_endpoint;
 	reqnode->req_id = reqid;
-	reqnode->next = first_queued;
 	reqnode->callback = reply_callback;
 	reqnode->opaque = cbarg;
-	first_queued = reqnode;
-
-	/* Send the request message if none pending. */
-	if(!active)
-		activate();
+	enqueue(reqnode);
 
 	return OK;
 }
@@ -186,18 +219,7 @@ int do_vfs_reply(message *m)
 
 	if (orignode->reqstate) SLABFREE(orignode->reqstate);
 	if (lookup && m->VMV_RESULT == OK && !handled) {
-		message *closemsg = &orignode->reqmsg;
-		memset(closemsg, 0, sizeof(*closemsg));
-		orignode->req_id = next_reqid();
-		closemsg->m_type = VFS_VMCALL;
-		closemsg->VFS_VMCALL_REQ = VMVFSREQ_FDCLOSE;
-		closemsg->VFS_VMCALL_FD = m->VMV_FD;
-		closemsg->VFS_VMCALL_REQID = orignode->req_id;
-		closemsg->VFS_VMCALL_ENDPOINT = orignode->who;
-		orignode->callback = NULL;
-		orignode->opaque = NULL;
-		orignode->next = first_queued;
-		first_queued = orignode;
+		vfs_close_reserved(orignode, m->VMV_FD, orignode->who);
 	} else SLABFREE(orignode);
 
 	/* Send the next request message if any and not re-activated. */

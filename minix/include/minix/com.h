@@ -853,7 +853,13 @@ struct minix_native_exec_stage {
 
 /* not handled as a normal VM call, thus at the end of the reserved rage */
 #define VM_PAGEFAULT		(VM_RQ_BASE+0xff)
-#	define VPF_ADDR		m1_i1
+/* Keep the existing i386 wire offset. Native VM faults must not
+ * truncate CR2 to the legacy signed 32-bit integer field. */
+#if defined(__x86_64__) && defined(__LP64__)
+# define VPF_ADDR       m1_ull1
+#else
+# define VPF_ADDR       m1_i1
+#endif
 #	define VPF_FLAGS	m1_i2
 
 /* Basic vm calls allowed to every process. */

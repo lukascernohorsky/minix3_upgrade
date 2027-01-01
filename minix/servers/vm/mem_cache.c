@@ -91,6 +91,20 @@ static int cache_lowshrink(struct vir_region *vr, vir_bytes len)
         return OK;
 }
 
+#if defined(__x86_64__) && defined(__LP64__)
+/* The native kernel's anonymous arena owns one mapping per frame.
+ * A cache-only page (no live mappings) can be returned to MFS without
+ * creating a second physical alias. The general shared file-cache leaf
+ * mechanism must later use explicit per-frame alias accounting. */
+static int native_mfs_cache_reusable(const struct cached_page *hb)
+{
+	return hb && !(hb->flags & VMSF_ONCE) && hb->page &&
+	    (hb->page->flags & PBF_INCACHE) &&
+	    hb->page->refcount == 1 && !hb->page->firstregion &&
+	    hb->page->phys != MAP_NONE;
+}
+#endif
+
 int
 do_mapcache(message *msg)
 {
@@ -98,10 +112,14 @@ do_mapcache(message *msg)
 	uint64_t dev_off = msg->m_vmmcp.dev_offset;
 	off_t ino_off = msg->m_vmmcp.ino_offset;
 	int n;
-	phys_bytes bytes = msg->m_vmmcp.pages * VM_PAGE_SIZE;
+	phys_bytes bytes = (phys_bytes)msg->m_vmmcp.pages * VM_PAGE_SIZE;
 	phys_bytes alloc_bytes;
+	vir_bytes minv = VM_MMAPBASE, maxv = VM_MMAPTOP;
 	struct vir_region *vr;
 	struct vmproc *caller;
+#if defined(__x86_64__) && defined(__LP64__)
+	int native_mfs = 0;
+#endif
 	vir_bytes offset;
 	int io = 0;
 
@@ -114,6 +132,21 @@ do_mapcache(message *msg)
 	caller = &vmproc[n];
 
 	if(bytes < VM_PAGE_SIZE) return EINVAL;
+#if defined(__x86_64__) && defined(__LP64__)
+	if (caller->vm_pt.state == PT64_VM_SEALED) {
+		/* Do not allocate an unreachable common mmap-region in a
+		 * sealed root. Only ordinary root MFS's bounded cache arena
+		 * can reuse a frame which VM's cache alone references. */
+		if (caller != &vmproc[MFS_PROC_NR] ||
+		    msg->m_source != MFS_PROC_NR ||
+		    !msg->m_vmmcp.pages || msg->m_vmmcp.pages > 1024 ||
+		    bytes/VM_PAGE_SIZE != msg->m_vmmcp.pages)
+			return ENOTSUP;
+		native_mfs = 1;
+		minv = MINIX_AMD64_BOOT_ANON_BASE;
+		maxv = MINIX_AMD64_BOOT_ANON_END;
+	}
+#endif
 
 	alloc_bytes = bytes;
 #ifdef _MINIX_MAGIC
@@ -127,7 +160,7 @@ do_mapcache(message *msg)
 	 */
 	alloc_bytes += VM_PAGE_SIZE;
 #endif
-	if (!(vr = map_page_region(caller, VM_MMAPBASE, VM_MMAPTOP,
+	if (!(vr = map_page_region(caller, minv, maxv,
 	    alloc_bytes, VR_ANON | VR_WRITABLE, 0, &mem_type_cache))) {
 		printf("VM: map_page_region failed\n");
 		return ENOMEM;
@@ -146,8 +179,13 @@ do_mapcache(message *msg)
 
 		if(!(hb = find_cached_page_bydev(dev, dev_off + offset,
 		    msg->m_vmmcp.ino, ino_off + offset, 1)) ||
-		    (hb->flags & VMSF_ONCE)) {
-			map_unmap_region(caller, vr, 0, bytes);
+		    (hb->flags & VMSF_ONCE)
+#if defined(__x86_64__) && defined(__LP64__)
+		    || (native_mfs && !native_mfs_cache_reusable(hb))
+#endif
+		    ) {
+			if (map_unmap_region(caller, vr, 0, bytes) != OK)
+				panic("VM: cache miss region rollback");
 			return ENOENT;
 		}
 
@@ -158,7 +196,8 @@ do_mapcache(message *msg)
 		assert(offset < vr->length);
 
 		if(map_pf(caller, vr, offset, 1, NULL, NULL, 0, &io) != OK) {
-			map_unmap_region(caller, vr, 0, bytes);
+			if (map_unmap_region(caller, vr, 0, bytes) != OK)
+				panic("VM: cache page publication rollback");
 			printf("VM: map_pf failed\n");
 			return ENOMEM;
 		}
@@ -203,7 +242,7 @@ do_setcache(message *msg)
 	int n;
 	struct vmproc *caller;
 	phys_bytes offset;
-	phys_bytes bytes = msg->m_vmmcp.pages * VM_PAGE_SIZE;
+	phys_bytes bytes = (phys_bytes)msg->m_vmmcp.pages * VM_PAGE_SIZE;
 
 	if(bytes < VM_PAGE_SIZE) return EINVAL;
 
@@ -250,7 +289,8 @@ do_setcache(message *msg)
 		}
 
 		if(phys_region->memtype != &mem_type_anon &&
-			phys_region->memtype != &mem_type_anon_contig) {
+			phys_region->memtype != &mem_type_anon_contig &&
+			phys_region->memtype != &mem_type_cache) {
 			printf("VM: error: no reasonable memory type\n");
 			return EFAULT;
 		}

@@ -179,25 +179,24 @@ static int mappedfile_writable(struct phys_region *pr)
 int mappedfile_copy(struct vir_region *vr, struct vir_region *newvr)
 {
 	assert(vr->param.file.inited);
-	mappedfile_setfile(newvr->parent, newvr, vr->param.file.fdref->fd,
-		vr->param.file.offset,
-		vr->param.file.fdref->dev, vr->param.file.fdref->ino,
-		vr->param.file.clearend, 0, 0);
-	assert(newvr->param.file.inited);
+	/* Inherit the exact open file description, not another lookup. */
+	assert(!newvr->param.file.inited);
+	newvr->param.file = vr->param.file;
+	fdref_ref(vr->param.file.fdref, newvr);
 
 	return OK;
 }
 
-int mappedfile_setfile(struct vmproc *owner,
-	struct vir_region *region, int fd, u64_t offset,
-	dev_t dev, ino_t ino, u16_t clearend, int prefill, int mayclosefd)
+int mappedfile_setfile(struct vir_region *region, int fd, u64_t offset,
+	dev_t dev, ino_t ino, u16_t clearend, int prefill, int mayclosefd,
+	int *adopted)
 {
 	vir_bytes vaddr;
 	struct fdref *newref;
 
-	newref = fdref_dedup_or_new(owner, ino, dev, fd, mayclosefd);
-
-	assert(newref);
+	if (dev == NO_DEV) return EINVAL;
+	newref = fdref_dedup_or_new(ino, dev, fd, mayclosefd, adopted);
+	if (!newref) return ENOMEM;
 	assert(!region->param.file.inited);
 	assert(dev != NO_DEV);
 	fdref_ref(newref, region);
@@ -238,6 +237,10 @@ int mappedfile_setfile(struct vmproc *owner,
 			break;
 		}
 		if(map_ph_writept(region->parent, region, pr) != OK) {
+			/* No successful cache leaf was published. Drop the reference;
+			 * a subsequent genuine fault may retry. */
+			pb_unreferenced(region, pr, 1);
+			SLABFREE(pr);
 			printf("mappedfile_setfile: map_ph_writept failed\n");
 			break;
 		}

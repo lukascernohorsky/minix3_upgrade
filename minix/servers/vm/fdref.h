@@ -15,12 +15,15 @@
 #include <minix/syslib.h>
 #include <minix/const.h>
 
+struct vfs_request_node;
+
 struct fdref {
 	int             fd;
 	int             refcount;
 	dev_t   dev;
 	ino_t   ino;
 	struct fdref	*next;
+	struct vfs_request_node *close_request; /* reserved before adoption */
 	int counting;	/* sanity check */
 };
 

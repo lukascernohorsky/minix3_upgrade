@@ -851,6 +851,20 @@ int map_free(struct vir_region *region)
 	return free_region(region, 1);
 }
 
+/* The descriptor could not be adopted. This newly inserted region
+ * has never had any physical page or memory-type resource, so do not
+ * touch the page table or run the mapped-file destructor. */
+void map_discard_unbacked_file_region(struct vir_region *region)
+{
+	assert(region && region->def_memtype == &mem_type_mappedfile &&
+	    !region->param.file.inited);
+	for (vir_bytes off=0; off<region->length; off+=VM_PAGE_SIZE)
+		assert(!physblock_get(region, off));
+	region_remove(&region->parent->vm_regions_avl, region->vaddr);
+	if (free_region(region, 0)!=OK)
+		panic("VM: unbacked file region rollback");
+}
+
 /*========================================================================*
  *				map_free_proc				  *
  *========================================================================*/

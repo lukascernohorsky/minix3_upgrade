@@ -163,6 +163,7 @@ int main(void)
 		if (!IPC_STATUS_FLAGS_TEST(rcv_sts, IPC_FLG_MSG_FROM_KERNEL)) {
 			printf("VM: process %d faked VM_PAGEFAULT "
 					"message!\n", msg.m_source);
+			continue; /* only the kernel may publish a fault */
 		}
 		do_pagefaults(&msg);
 		/*

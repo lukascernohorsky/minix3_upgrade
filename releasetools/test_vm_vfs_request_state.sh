@@ -75,9 +75,22 @@ C
 # omit only real MINIX includes for this explicitly isolated host model.
 awk '/^#define STATELEN / {p=1;n++} p {print} END {if(n!=1)exit 1}' \
     "$root/minix/servers/vm/vfs.c" > "$work/queue.inc"
+# Test real fdref acquisition/dedup/teardown using the same queue.
+awk '/^struct fdref \{/ {p=1;n++} p {print} p&&/^};/ {p=0} END {if(n!=1)exit 1}' \
+    "$root/minix/servers/vm/fdref.h" > "$work/fdref.inc"
+printf '%s\n' 'static struct fdref *fdrefs;' >> "$work/fdref.inc"
+awk '/^static struct fdref \*fdref_new\(/ {p=1;n++} p {print} END {if(n!=1)exit 1}' \
+    "$root/minix/servers/vm/fdref.c" >> "$work/fdref.inc"
 cat > "$work/test.c" <<'C'
+#include <sys/types.h>
 #include "model.h"
 #include "queue.inc"
+struct fdref;
+struct vir_region {
+    struct vmproc *parent;
+    struct { struct { struct fdref *fdref; } file; } param;
+};
+#include "fdref.inc"
 static unsigned called;
 static message want;
 static void ready(struct vmproc *p,message *reply,void *arg,void *state)
@@ -169,7 +182,37 @@ int main(void)
         lookup_done,NULL,&want,sizeof(want))==OK);
     reply_with(EINVAL,0);
     assert(lookup_called==3 && !allocs && !active && !first_queued);
-    puts("PASS: real VM VFS queue body, copied IPC state, allocation rollback and rejected lookup descriptor close");
+    /* Reserving the descriptor's final close is itself fallible, and
+     * the FDLOOKUP owner remains responsible if either object fails. */
+    int adopted=9;
+    fail_after=0;
+    assert(!fdref_dedup_or_new(123,456,30,1,&adopted) && !adopted && !allocs);
+    fail_after=1;
+    assert(!fdref_dedup_or_new(123,456,30,1,&adopted) && !adopted && !allocs);
+    fail_after=-1;
+    struct fdref *fr=fdref_dedup_or_new(123,456,30,1,&adopted);
+    assert(fr && adopted && allocs==2 && !fr->refcount);
+    struct vir_region a={.parent=&vmproc[1]}, b={.parent=&vmproc[1]};
+    fdref_ref(fr,&a);
+    fail_after=0;
+    assert(fdref_dedup_or_new(123,456,31,1,&adopted)==fr && !adopted);
+    fdref_ref(fr,&b);
+    fdref_deref(&a);
+    assert(fr->refcount==1 && allocs==2 && !a.param.file.fdref);
+    fail_after=-1;
+    /* Queued I/O must not be overtaken by a reserved final close. */
+    assert(vfs_request(1,8,&vmproc[1],0,0,NULL,NULL,NULL,0)==OK);
+    assert(vfs_request(2,30,&vmproc[1],0,1,NULL,NULL,NULL,0)==OK);
+    fail_after=0;
+    fdref_deref(&b);
+    assert(!fdrefs && !b.param.file.fdref && allocs==3);
+    reply();
+    assert(sent.VFS_VMCALL_REQ==2 && sent.VFS_VMCALL_FD==30);
+    reply();
+    assert(sent.VFS_VMCALL_REQ==VMVFSREQ_FDCLOSE && sent.VFS_VMCALL_FD==30);
+    reply();
+    assert(!allocs && !active && !first_queued && !last_queued);
+    puts("PASS: real VM VFS FIFO, full callback state, descriptor adoption and reserved final close under allocation failure");
     return 0;
 }
 C
@@ -180,3 +223,45 @@ for bytes in 64 128; do
         "$work/test"
     done
 done
+
+# Exercise the exact historical/native page-fault aliases in com.h and
+# the real generic message record. Freestanding ELF32/ELF64 objects
+# require neither a 32-bit glibc nor a runnable 32-bit host.
+awk '/^typedef struct \{/ {p=1;buf=$0 "\n";next} p {buf=buf $0 "\n"} p&&/^} mess_1;/ {printf "%s",buf;n++;p=0} p&&/^} / {p=0} END {if(n!=1)exit 1}' \
+    "$root/minix/include/minix/ipc.h" > "$work/mess1.inc"
+cat > "$work/pf.c" <<'C'
+typedef __UINT64_TYPE__ uint64_t;
+typedef __UINT8_TYPE__ uint8_t;
+#include "mess1.inc"
+typedef struct { mess_1 m_m1; } message;
+#define m1_ull1 m_m1.m1ull1
+#define m1_i1 m_m1.m1i1
+#define m1_i2 m_m1.m1i2
+#include "minix/com.h"
+#if defined(__x86_64__) && defined(__LP64__)
+_Static_assert(sizeof(((message *)0)->VPF_ADDR)==8,"native CR2 width");
+#else
+_Static_assert(sizeof(((message *)0)->VPF_ADDR)==4,"legacy PF address unchanged");
+#endif
+_Static_assert(sizeof(((message *)0)->VPF_FLAGS)==4,"PF flags width");
+int main(void)
+{
+    message m={0};
+#if defined(__x86_64__) && defined(__LP64__)
+    m.VPF_ADDR=0x100000abcULL;
+    if (m.VPF_ADDR!=0x100000abcULL) return 1;
+#else
+    m.VPF_ADDR=0x10000abc;
+    if (m.VPF_ADDR!=0x10000abc) return 1;
+#endif
+    m.VPF_FLAGS=7;
+    return m.VPF_FLAGS!=7;
+}
+C
+for bits in 32 64; do
+    "${CC:-cc}" -m"$bits" -ffreestanding -std=gnu99 -Wall -Wextra -Werror \
+        -I"$root/minix/include" -I"$work" -c "$work/pf.c" -o "$work/pf-$bits.o"
+done
+"${CC:-cc}" -m64 "$work/pf-64.o" -o "$work/pf"
+"$work/pf"
+echo 'PASS: actual page-fault message field retains i386 width and native 64-bit addresses'

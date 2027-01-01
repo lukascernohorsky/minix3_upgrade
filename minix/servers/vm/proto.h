@@ -232,6 +232,7 @@ void printregionstats(struct vmproc *vmp);
 void map_setparent(struct vmproc *vmp);
 u32_t vrallocflags(u32_t flags);
 int map_free(struct vir_region *region);
+void map_discard_unbacked_file_region(struct vir_region *region);
 struct phys_region *physblock_get(struct vir_region *region, vir_bytes offset);
 void physblock_set(struct vir_region *region, vir_bytes offset,
 	struct phys_region *newphysr);
@@ -297,21 +298,23 @@ void clear_cache_bydev(dev_t dev);
 
 /* vfs.c */
 /* FDLOOKUP reserves cbarg for an internal int success/adoption flag:
- * its callback sets the flag only after handling the duplicated fd. */
+ * its callback sets the flag only if the duplicated fd is adopted. */
 int vfs_request(int reqno, int fd, struct vmproc *vmp, u64_t offset,
 	u32_t len, vfs_callback_t reply_callback, void *cbarg, void *state,
 	int statelen);
 int do_vfs_reply(message *m);
+struct vfs_request_node;
+struct vfs_request_node *vfs_close_reserve(void);
+void vfs_close_reserved(struct vfs_request_node *, int fd, endpoint_t who);
 
 /* mem_file.c */
-int mappedfile_setfile(struct vmproc *owner, struct vir_region *region,
+int mappedfile_setfile(struct vir_region *region,
 	int fd, u64_t offset,
-	dev_t dev, ino_t ino, u16_t clearend, int prefill, int mayclose);
+	dev_t dev, ino_t ino, u16_t clearend, int prefill, int mayclose, int *adopted);
 
 /* fdref.c */
-struct fdref *fdref_new(struct vmproc *owner, ino_t ino, dev_t dev, int fd);
-struct fdref *fdref_dedup_or_new(struct vmproc *owner, ino_t ino, dev_t dev,
-	int fd, int mayclose);
+struct fdref *fdref_dedup_or_new(ino_t ino, dev_t dev, int fd,
+	int mayclose, int *adopted);
 void fdref_ref(struct fdref *ref, struct vir_region *region);
 void fdref_deref(struct vir_region *region);
 void fdref_sanitycheck(void);
