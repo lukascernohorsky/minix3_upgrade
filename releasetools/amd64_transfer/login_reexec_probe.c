@@ -52,10 +52,12 @@ struct auth_scan {
     size_t used;
     int overflow,step,extended,archive;
     unsigned archive_phase,archive_cause,rng_absent,mmap_failure,mfs_after_mmap_failure;
+    unsigned mmap_stage,mmap_errno,mmap_exit;
 };
 enum auth_event { AUTH_NONE, AUTH_PASSWORD, AUTH_ID, AUTH_DONE,
     AUTH_ARCHIVE_START, AUTH_ARCHIVE_PHASE, AUTH_ARCHIVE_FAILED, AUTH_BASE_PHASE,
-    AUTH_ARCHIVE_CAUSE, AUTH_MMAP_FAILURE, AUTH_MFS_AFTER_MMAP_FAILURE };
+    AUTH_ARCHIVE_CAUSE, AUTH_MMAP_FAILURE, AUTH_MFS_AFTER_MMAP_FAILURE,
+    AUTH_MMAP_STAGE, AUTH_MMAP_ERRNO, AUTH_MMAP_EXIT };
 /* Only these fixed whole-line receipts may enter the retained auth log. */
 static const char *const archive_phases[]={"ARCHIVEQA_START","ARCHIVEQA_HOME_OK",
     "ARCHIVEQA_PAYLOAD_OK","ARCHIVEQA_TAR_OK","ARCHIVEQA_GZIP_OK",
@@ -77,6 +79,59 @@ static const char *const mmap_failures[]={
     "ARCHIVEQA_FILE_MMAP_FAILED_CLOSE_LIVE",
     "ARCHIVEQA_FILE_MMAP_FAILED_UNMAP",
     "ARCHIVEQA_FILE_MMAP_FAILED_EMPTY_LOG","ARCHIVEQA_FILE_MMAP_FAILED_OTHER"};
+static const char *const mmap_stages[]={
+    "ARCHIVEQA_FILE_MMAP_STAGE_PAGE_SIZE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_ALLOC",
+    "ARCHIVEQA_FILE_MMAP_STAGE_CREATE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_WRITE_FIXTURE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_FSYNC",
+    "ARCHIVEQA_FILE_MMAP_STAGE_CLOSE_FIXTURE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_OPEN",
+    "ARCHIVEQA_FILE_MMAP_STAGE_SEEK_BEFORE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_SHARED_CALL",
+    "ARCHIVEQA_FILE_MMAP_STAGE_SHARED_READ",
+    "ARCHIVEQA_FILE_MMAP_STAGE_PEER_CALL",
+    "ARCHIVEQA_FILE_MMAP_STAGE_PRIVATE_CALL",
+    "ARCHIVEQA_FILE_MMAP_STAGE_PRIVATE_READ",
+    "ARCHIVEQA_FILE_MMAP_STAGE_SEEK_AFTER",
+    "ARCHIVEQA_FILE_MMAP_STAGE_CLOSE_LIVE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_READ_AFTER_CLOSE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_FORK_SHARED",
+    "ARCHIVEQA_FILE_MMAP_STAGE_UNMAP_FIRST",
+    "ARCHIVEQA_FILE_MMAP_STAGE_PEER_READ",
+    "ARCHIVEQA_FILE_MMAP_STAGE_UNMAP_PEER",
+    "ARCHIVEQA_FILE_MMAP_STAGE_UNMAP_SECOND",
+    "ARCHIVEQA_FILE_MMAP_STAGE_SPAN_OPEN",
+    "ARCHIVEQA_FILE_MMAP_STAGE_SPAN_CALL",
+    "ARCHIVEQA_FILE_MMAP_STAGE_SPAN_READ_FIRST",
+    "ARCHIVEQA_FILE_MMAP_STAGE_SPAN_CLOSE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_SPAN_UNMAP_PREFIX",
+    "ARCHIVEQA_FILE_MMAP_STAGE_SPAN_READ_RETAINED",
+    "ARCHIVEQA_FILE_MMAP_STAGE_SPAN_UNMAP_RETAINED",
+    "ARCHIVEQA_FILE_MMAP_STAGE_COW_OPEN",
+    "ARCHIVEQA_FILE_MMAP_STAGE_COW_CALL",
+    "ARCHIVEQA_FILE_MMAP_STAGE_COW_READ",
+    "ARCHIVEQA_FILE_MMAP_STAGE_COW_WRITE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_FORK_PRIVATE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_EXEC_PRIVATE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_FILE_READBACK",
+    "ARCHIVEQA_FILE_MMAP_STAGE_UNMAP_PRIVATE",
+    "ARCHIVEQA_FILE_MMAP_STAGE_CLEANUP",
+};
+/* No arbitrary guest data: parse only canonical bounded positive decimal. */
+static unsigned
+mmap_number(const struct auth_scan *s,const char *prefix,unsigned maximum)
+{
+    size_t n=strlen(prefix);
+    if (s->used<=n || s->used>n+3 || memcmp(s->line,prefix,n) ||
+        s->line[n]<'1' || s->line[n]>'9') return 0;
+    unsigned value=0;
+    for (;n<s->used;++n) {
+        if (s->line[n]<'0' || s->line[n]>'9') return 0;
+        value=value*10+(unsigned)(s->line[n]-'0');
+    }
+    return value<=maximum ? value : 0;
+}
 static size_t fixture_phase_count(int mode)
 {
     return mode==2 ? sizeof(installer_phases)/sizeof(*installer_phases) :
@@ -205,6 +260,25 @@ static enum auth_event auth_prompt(struct auth_scan *s,unsigned char c)
                             break;
                         }
                     }
+                }
+                if (event==AUTH_NONE && s->archive==2 && s->mmap_failure &&
+                    !s->mfs_after_mmap_failure && !s->mmap_exit) {
+                    if (!s->mmap_stage && !s->mmap_errno) {
+                        for (size_t j=0;j<sizeof(mmap_stages)/sizeof(*mmap_stages);++j) {
+                            if (s->used==strlen(mmap_stages[j]) &&
+                                !memcmp(s->line,mmap_stages[j],s->used)) {
+                                s->mmap_stage=(unsigned)j+1;
+                                event=AUTH_MMAP_STAGE;
+                                break;
+                            }
+                        }
+                    }
+                    if (event==AUTH_NONE && s->mmap_stage && !s->mmap_errno &&
+                        (s->mmap_errno=mmap_number(s,"ARCHIVEQA_FILE_MMAP_ERRNO_",999)))
+                        event=AUTH_MMAP_ERRNO;
+                    if (event==AUTH_NONE &&
+                        (s->mmap_exit=mmap_number(s,"ARCHIVEQA_FILE_MMAP_EXIT_",255)))
+                        event=AUTH_MMAP_EXIT;
                 }
                 if (event==AUTH_NONE && s->archive==2 && s->mmap_failure &&
                     !s->mfs_after_mmap_failure && s->used==strlen("ARCHIVEQA_INSTALL_MFS_OK") &&
@@ -361,13 +435,17 @@ static int selftest(void)
     if(!refused.archive_cause || refused.step!=8) return 1;
     struct auth_scan mmap_failed={.extended=1,.archive=2,.step=8,.archive_phase=2};
     unsigned mmap_events=0;
-    const char *mmap_refusal="ARCHIVEQA_FILE_MMAP_FAILED_SHARED extra\r\nARCHIVEQA_FILE_MMAP_FAILED_SHARED\r\nARCHIVEQA_FILE_MMAP_OK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\nARCHIVEQA_CAUSE_INSTALL_MFS_CMP_READ_PRIVATE\r\n";
+    const char *mmap_refusal="ARCHIVEQA_FILE_MMAP_FAILED_SHARED extra\r\nARCHIVEQA_FILE_MMAP_FAILED_SHARED\r\nARCHIVEQA_FILE_MMAP_STAGE_SHARED_READ\r\nARCHIVEQA_FILE_MMAP_EXIT_139\r\nARCHIVEQA_FILE_MMAP_OK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\nARCHIVEQA_CAUSE_INSTALL_MFS_CMP_READ_PRIVATE\r\n";
     for (const unsigned char *p=(const unsigned char *)mmap_refusal;*p;++p) {
         enum auth_event e=auth_prompt(&mmap_failed,*p);
         if(e==AUTH_DONE) return 1;
         if(e==AUTH_MMAP_FAILURE) ++mmap_events;
     }
-    if(mmap_events!=1 || !mmap_failed.mmap_failure || !mmap_failed.mfs_after_mmap_failure || !mmap_failed.archive_cause || mmap_failed.archive_phase!=2) return 1;
+    if(mmap_events!=1 || !mmap_failed.mmap_failure || !mmap_failed.mmap_stage ||
+        strcmp(mmap_stages[mmap_failed.mmap_stage-1],"ARCHIVEQA_FILE_MMAP_STAGE_SHARED_READ") ||
+        mmap_failed.mmap_errno || mmap_failed.mmap_exit!=139 ||
+        !mmap_failed.mfs_after_mmap_failure || !mmap_failed.archive_cause ||
+        mmap_failed.archive_phase!=2) return 1;
     struct auth_scan failed={.extended=1,.archive=1,.step=8};
     unsigned errors=0;
     for(const unsigned char *p=(const unsigned char *)"ARCHIVEQA_FAILED\r\n";*p;++p)
@@ -520,6 +598,12 @@ int main(int argc,char **argv)
                 if(fprintf(log,"HOST: %s\n",phase)<0 || fflush(log)) goto done;
             } else if(event==AUTH_MMAP_FAILURE) {
                 if(fprintf(log,"HOST: %s\n",mmap_failures[auth_state.mmap_failure-1])<0 || fflush(log)) goto done;
+            } else if(event==AUTH_MMAP_STAGE) {
+                if(fprintf(log,"HOST: %s\n",mmap_stages[auth_state.mmap_stage-1])<0 || fflush(log)) goto done;
+            } else if(event==AUTH_MMAP_ERRNO) {
+                if(fprintf(log,"HOST: ARCHIVEQA_FILE_MMAP_ERRNO_%u\n",auth_state.mmap_errno)<0 || fflush(log)) goto done;
+            } else if(event==AUTH_MMAP_EXIT) {
+                if(fprintf(log,"HOST: ARCHIVEQA_FILE_MMAP_EXIT_%u\n",auth_state.mmap_exit)<0 || fflush(log)) goto done;
             } else if(event==AUTH_MFS_AFTER_MMAP_FAILURE) {
                 if(fputs("HOST: ARCHIVEQA_INSTALL_MFS_OK (mmap failed; installer not qualified)\n",log)<0 || fflush(log)) goto done;
             } else if(event==AUTH_ARCHIVE_CAUSE) {

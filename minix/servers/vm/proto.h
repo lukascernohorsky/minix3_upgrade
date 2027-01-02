@@ -218,7 +218,11 @@ int pt_stage_native_rs_image(struct vmproc *, cp_grant_id_t, size_t *);
 int pt_commit_native_exec(struct vmproc *);
 int pt_abort_native_exec(struct vmproc *);
 void pt_reap_native_exec(void);
+const struct vmproc *pt_native_retired_metadata_at(size_t slot);
 #endif
+/* Metadata-only census; not a live endpoint or page-table lookup. */
+size_t vm_metadata_image_count(void);
+const struct vmproc *vm_metadata_image_at(size_t index);
 int map_proc_copy(struct vmproc *dst, struct vmproc *src);
 int map_proc_copy_range(struct vmproc *dst, struct vmproc *src, struct
 	vir_region *start_src_vr, struct vir_region *end_src_vr);

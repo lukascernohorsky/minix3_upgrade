@@ -79,6 +79,7 @@ sh releasetools/test_rtc_calendar.sh
 sh releasetools/test_amd64_ramdisk_size.sh
 sh releasetools/test_amd64_wc_stream.sh
 sh releasetools/test_amd64_file_mmap.sh
+sh releasetools/test_vm_metadata_census.sh
 sh releasetools/test_vm_vfs_request_state.sh
 sh releasetools/test_vm_positional_peek.sh
 sh releasetools/test_fsdriver_builtin_peek.sh

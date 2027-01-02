@@ -626,3 +626,47 @@ skutečné společné objekty VM se přeložily jako ELF32 a ELF64 s oběma
 profily IPC. Změna nepovoluje veřejné nativní mmap; koherence sdílené
 cache, fork/COW a životní cyklus uvolňování zůstávají samostatnými
 předpoklady. Nativní boot a instalační brána čekají na ověření.
+
+## Evidence metadat odložených adresních prostorů
+
+Odložený adresní prostor po exec drží reference regionů a souborů až do
+jejich uvolnění stávající cestou. Diagnostická evidence nyní prochází
+běžné aktivní záznamy procesů i platné odložené prostory; nezahrnuje
+nezveřejněný nativní exec staging. Předchůdce je pro tuto evidenci viditelný
+až po převedení aktivního záznamu procesu. Během úklidu zůstávají jeho
+dosud neuvolněné regiony započítány i po odpojení kořene. Evidence
+souborových referencí a počty mapování fyzických bloků ve VM používají
+stejný průchod obrazy pouze pro čtení. Dosavadní diagnostika živých PTE
+ani výpis mapování se nad odloženými prostory nespouštějí. Běžný vlastník
+cache představuje jednu další referenci nezávislou na seznamu mapování.
+Izolovaný hostitelský test skutečných těl funkcí evidence a uvolňování
+prošel 128 běžnými cykly v každém režimu, bez UBSan i s ním. Ověřuje obě
+pořadí uvolnění, cache i bez cache, stabilní prázdný slot, právě jedno
+závěrečné rezervované zavření souboru a žádnou kontrolu živých PTE nad
+odloženým prostorem. Chování jádra, brána veřejného nativního mmap a
+kontroly výhradního vlastnictví se nemění. Skutečná nativní kvalifikace
+zatím čeká.
+
+
+### CI #141: přesná diagnostika souborového mapování instalátoru
+
+Oba profily IPC56 a IPC120 v CI #141 selhaly na stejném potvrzení
+`ARCHIVEQA_FILE_MMAP_FAILED_SHARED`. Vývojové ISO i USB nabootovaly
+do přihlášení, prošel archivní test i kontrola zásobníků statických služeb.
+Samostatný test MFS prošel. Původní první fáze společného mapování
+nerozlišovala odmítnutí volání `mmap()` od nesouladu obsahu a neuchovávala
+errno. Kontrola zdrojového kódu ukazuje, že uzavřené nativní uživatelské
+adresní prostory úmyslně povolují jen stávající anonymní mapování;
+podmínkou zůstává dokončení životního cyklu souborového mapování.
+
+Test instalátoru nyní zaznamenává pevnou fázi před každým běžným
+voláním či přístupem, zvlášť volání a čtení sdíleného mapování, soukromé
+mapování, close, fork, exec, COW a unmap. Při skutečném selhání systémového
+volání hned zaznamená kladné číselné errno, odděleně od nesouladu obsahu;
+samostatně zaznamená návratový stav procesu. Přerušení při čtení zachová
+poslední fázi bez vymyšleného errno. Host si ponechává pouze celé řádky
+povolených fází a omezená kanonická čísla po potvrzení selhání mmap;
+ostatní sériový výstup se neuchovává a selhání se nemůže změnit v úspěch.
+Testuje se běžné mapování hostitele i řízený návrat nedostupného API,
+skutečný shellový klasifikátor a konzolová cesta. Jde pouze o diagnostiku;
+produkční podmínky se nemění.

@@ -46,27 +46,81 @@ if /archiveqa/file_mmap > mmap.log 2>&1; then
     mmap_ok=yes
     echo ARCHIVEQA_FILE_MMAP_OK
 else
+    mmap_status=$?
     detail=
     mmap_failure=OTHER
+    mmap_phase=
+    mmap_errno=
+    # Forward only the last exact phase and a bounded positive errno.
+    # A returned failure and a process terminated during a read are distinct.
     while IFS= read -r detail || [ -n "$detail" ]; do
         case "$detail" in
-        *"page size"*) mmap_failure=PAGESIZE; break;;
-        *"allocate fixture"*) mmap_failure=ALLOC; break;;
-        *"create fixture"*) mmap_failure=CREATE; break;;
-        *"write fixture"*) mmap_failure=IO_WRITE; break;;
-        *"fsync fixture"*) mmap_failure=FSYNC; break;;
-        *"close fixture"*) mmap_failure=CLOSE; break;;
-        *"open read-only file"*) mmap_failure=OPEN; break;;
-        *"close while mappings remain live"*) mmap_failure=CLOSE_LIVE; break;;
-        *"unmap "*) mmap_failure=UNMAP; break;;
-        *"shared read-only first page"*) mmap_failure=SHARED; break;;
-        *"private read-only second page"*) mmap_failure=PRIVATE; break;;
-        *"private writable mapping"*|*"private writes must not change file"*) mmap_failure=WRITE; break;;
-        *"fork"*|*"exec with a live private mapping"*) mmap_failure=LIFECYCLE; break;;
+        MMAPQA_STAGE_PAGE_SIZE) mmap_phase=PAGE_SIZE; mmap_errno=; continue;;
+        MMAPQA_STAGE_ALLOC) mmap_phase=ALLOC; mmap_errno=; continue;;
+        MMAPQA_STAGE_CREATE) mmap_phase=CREATE; mmap_errno=; continue;;
+        MMAPQA_STAGE_WRITE_FIXTURE) mmap_phase=WRITE_FIXTURE; mmap_errno=; continue;;
+        MMAPQA_STAGE_FSYNC) mmap_phase=FSYNC; mmap_errno=; continue;;
+        MMAPQA_STAGE_CLOSE_FIXTURE) mmap_phase=CLOSE_FIXTURE; mmap_errno=; continue;;
+        MMAPQA_STAGE_OPEN) mmap_phase=OPEN; mmap_errno=; continue;;
+        MMAPQA_STAGE_SEEK_BEFORE) mmap_phase=SEEK_BEFORE; mmap_errno=; continue;;
+        MMAPQA_STAGE_SHARED_CALL) mmap_phase=SHARED_CALL; mmap_errno=; continue;;
+        MMAPQA_STAGE_SHARED_READ) mmap_phase=SHARED_READ; mmap_errno=; continue;;
+        MMAPQA_STAGE_PEER_CALL) mmap_phase=PEER_CALL; mmap_errno=; continue;;
+        MMAPQA_STAGE_PRIVATE_CALL) mmap_phase=PRIVATE_CALL; mmap_errno=; continue;;
+        MMAPQA_STAGE_PRIVATE_READ) mmap_phase=PRIVATE_READ; mmap_errno=; continue;;
+        MMAPQA_STAGE_SEEK_AFTER) mmap_phase=SEEK_AFTER; mmap_errno=; continue;;
+        MMAPQA_STAGE_CLOSE_LIVE) mmap_phase=CLOSE_LIVE; mmap_errno=; continue;;
+        MMAPQA_STAGE_READ_AFTER_CLOSE) mmap_phase=READ_AFTER_CLOSE; mmap_errno=; continue;;
+        MMAPQA_STAGE_FORK_SHARED) mmap_phase=FORK_SHARED; mmap_errno=; continue;;
+        MMAPQA_STAGE_UNMAP_FIRST) mmap_phase=UNMAP_FIRST; mmap_errno=; continue;;
+        MMAPQA_STAGE_PEER_READ) mmap_phase=PEER_READ; mmap_errno=; continue;;
+        MMAPQA_STAGE_UNMAP_PEER) mmap_phase=UNMAP_PEER; mmap_errno=; continue;;
+        MMAPQA_STAGE_UNMAP_SECOND) mmap_phase=UNMAP_SECOND; mmap_errno=; continue;;
+        MMAPQA_STAGE_SPAN_OPEN) mmap_phase=SPAN_OPEN; mmap_errno=; continue;;
+        MMAPQA_STAGE_SPAN_CALL) mmap_phase=SPAN_CALL; mmap_errno=; continue;;
+        MMAPQA_STAGE_SPAN_READ_FIRST) mmap_phase=SPAN_READ_FIRST; mmap_errno=; continue;;
+        MMAPQA_STAGE_SPAN_CLOSE) mmap_phase=SPAN_CLOSE; mmap_errno=; continue;;
+        MMAPQA_STAGE_SPAN_UNMAP_PREFIX) mmap_phase=SPAN_UNMAP_PREFIX; mmap_errno=; continue;;
+        MMAPQA_STAGE_SPAN_READ_RETAINED) mmap_phase=SPAN_READ_RETAINED; mmap_errno=; continue;;
+        MMAPQA_STAGE_SPAN_UNMAP_RETAINED) mmap_phase=SPAN_UNMAP_RETAINED; mmap_errno=; continue;;
+        MMAPQA_STAGE_COW_OPEN) mmap_phase=COW_OPEN; mmap_errno=; continue;;
+        MMAPQA_STAGE_COW_CALL) mmap_phase=COW_CALL; mmap_errno=; continue;;
+        MMAPQA_STAGE_COW_READ) mmap_phase=COW_READ; mmap_errno=; continue;;
+        MMAPQA_STAGE_COW_WRITE) mmap_phase=COW_WRITE; mmap_errno=; continue;;
+        MMAPQA_STAGE_FORK_PRIVATE) mmap_phase=FORK_PRIVATE; mmap_errno=; continue;;
+        MMAPQA_STAGE_EXEC_PRIVATE) mmap_phase=EXEC_PRIVATE; mmap_errno=; continue;;
+        MMAPQA_STAGE_FILE_READBACK) mmap_phase=FILE_READBACK; mmap_errno=; continue;;
+        MMAPQA_STAGE_UNMAP_PRIVATE) mmap_phase=UNMAP_PRIVATE; mmap_errno=; continue;;
+        MMAPQA_STAGE_CLEANUP) mmap_phase=CLEANUP; mmap_errno=; continue;;
+        MMAPQA_ERRNO_*)
+            number=${detail#MMAPQA_ERRNO_}
+            case "$number" in
+            [1-9]|[1-9][0-9]|[1-9][0-9][0-9]) mmap_errno=$number;;
+            esac
+            continue;;
+        esac
+        [ "$mmap_failure" = OTHER ] || continue
+        case "$detail" in
+        *"page size"*) mmap_failure=PAGESIZE;;
+        *"allocate fixture"*) mmap_failure=ALLOC;;
+        *"create fixture"*) mmap_failure=CREATE;;
+        *"write fixture"*) mmap_failure=IO_WRITE;;
+        *"fsync fixture"*) mmap_failure=FSYNC;;
+        *"close fixture"*) mmap_failure=CLOSE;;
+        *"open read-only file"*) mmap_failure=OPEN;;
+        *"close while mappings remain live"*) mmap_failure=CLOSE_LIVE;;
+        *"unmap "*) mmap_failure=UNMAP;;
+        *"shared read-only first page"*) mmap_failure=SHARED;;
+        *"private read-only second page"*) mmap_failure=PRIVATE;;
+        *"private writable mapping"*|*"private writes must not change file"*) mmap_failure=WRITE;;
+        *"fork"*|*"exec with a live private mapping"*) mmap_failure=LIFECYCLE;;
         esac
     done < mmap.log
     [ -s mmap.log ] || mmap_failure=EMPTY_LOG
     echo "ARCHIVEQA_FILE_MMAP_FAILED_$mmap_failure"
+    [ -z "$mmap_phase" ] || echo "ARCHIVEQA_FILE_MMAP_STAGE_$mmap_phase"
+    [ -z "$mmap_errno" ] || echo "ARCHIVEQA_FILE_MMAP_ERRNO_$mmap_errno"
+    echo "ARCHIVEQA_FILE_MMAP_EXIT_$mmap_status"
 fi
 rm mmap.log
 reason=INSTALL_MFS_CREATE

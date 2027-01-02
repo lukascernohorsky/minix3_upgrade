@@ -642,3 +642,48 @@ objects compile for ELF32 and ELF64 with both staged IPC header profiles.
 This change does not enable public native mmap; shared-cache coherence,
 fork/COW and retirement remain separate prerequisites. Native boot and
 the installer acceptance gate must still be verified.
+
+## Retired image metadata census
+
+A retired exec image retains its region and file references until the
+existing retirement path releases them. The diagnostic metadata census
+now traverses both ordinary in-use process records and valid retired
+images; it does not count the unpublished native exec staging record.
+The predecessor becomes visible to this census only after transferring
+the active process record. During teardown, its remaining regions
+continue to be counted until they are removed, even after root detachment.
+The VM file-reference census and physical-block mapping counts use this
+same read-only image enumeration. The existing live PTE diagnostic and
+map printing never operate on retired images. The normal cache owner
+remains one additional reference, independent of the mapping list.
+An isolated host fixture using the actual census and release function
+bodies passed 128 ordinary lifecycles in each of normal and UBSan modes,
+covering both release orders, cached and uncached ownership, a stable
+empty mapping slot, one final reserved file close, and no retired live
+PTE check. No kernel behavior, public native file mmap gate or ownership
+exclusivity check is changed. Actual native qualification remains pending.
+
+
+### CI #141: exact installer file-mapping diagnosis
+
+CI #141 failed both IPC56 and IPC120 at the same ordinary
+`ARCHIVEQA_FILE_MMAP_FAILED_SHARED` receipt. Both booted development ISO
+and USB to login, completed the archive fixture and checked the static
+service stack policy. The independent MFS test passed. The old first
+shared stage combined a failed `mmap()` call and a content comparison;
+it did not preserve the errno. Static inspection shows that sealed
+native user roots deliberately admit only the existing anonymous
+mapping path, so a supported file-map lifecycle is still a prerequisite.
+
+The installer probe now records a fixed phase before each ordinary
+call or access, including distinct shared-call, shared-read, private,
+close, fork, exec, COW and unmap phases. It records a positive numeric
+errno immediately when a syscall actually fails, separate from a
+content mismatch; a child exit status is recorded independently. An
+interrupted read can retain the last phase without inventing an errno.
+The host retains only whole-line allowlisted phases and canonical
+bounded numbers after the existing failed-mmap receipt; unrelated
+serial text is not retained and a failure can never become success.
+Ordinary host mapping and a controlled unavailable-API return are
+tested, including the actual shell classifier and console receipt
+path. This is diagnostic only; production admission is unchanged.

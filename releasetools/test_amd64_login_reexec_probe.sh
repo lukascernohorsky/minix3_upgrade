@@ -158,7 +158,7 @@ int main(int argc,char **argv) {
                 send_text(w,"ARCHIVEQA_OK\r\nARCHIVEQA_START\r\nARCHIVEQA_HOME_OK\r\nARCHIVEQA_EXEC_OK\r\n");
                 assert(access(argv[5],F_OK)!=0);
                 if(fail_mmap) {
-                    send_text(w,"ARCHIVEQA_FILE_MMAP_FAILED_SHARED\r\nARCHIVEQA_FILE_MMAP_OK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_CAUSE_INSTALL_FILE_MMAP\r\nARCHIVEQA_OK\r\nARCHIVEQA_FAILED\r\n");
+                    send_text(w,"ARCHIVEQA_FILE_MMAP_FAILED_SHARED\r\nARCHIVEQA_FILE_MMAP_STAGE_SHARED_CALL\r\nARCHIVEQA_FILE_MMAP_ERRNO_86\r\nARCHIVEQA_FILE_MMAP_EXIT_1\r\nARCHIVEQA_FILE_MMAP_OK\r\nARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_CAUSE_INSTALL_FILE_MMAP\r\nARCHIVEQA_OK\r\nARCHIVEQA_FAILED\r\n");
                 } else if(missing_mmap) {
                     send_text(w,"ARCHIVEQA_INSTALL_MFS_OK\r\nARCHIVEQA_OK\r\n");
                 } else {
@@ -201,6 +201,9 @@ else
     "$tmp/auth-server" "$tmp/probe" --installer-fail "$tmp/installer-fail.log" "$tmp/password" "$tmp/installer-fail-result"
     test ! -e "$tmp/installer-fail-result"
     grep -Fxq 'HOST: ARCHIVEQA_FILE_MMAP_FAILED_SHARED' "$tmp/installer-fail.log"
+    grep -Fxq 'HOST: ARCHIVEQA_FILE_MMAP_STAGE_SHARED_CALL' "$tmp/installer-fail.log"
+    grep -Fxq 'HOST: ARCHIVEQA_FILE_MMAP_ERRNO_86' "$tmp/installer-fail.log"
+    grep -Fxq 'HOST: ARCHIVEQA_FILE_MMAP_EXIT_1' "$tmp/installer-fail.log"
     grep -Fxq 'HOST: ARCHIVEQA_INSTALL_MFS_OK (mmap failed; installer not qualified)' "$tmp/installer-fail.log"
     grep -Fxq 'HOST: ARCHIVEQA_CAUSE_INSTALL_FILE_MMAP' "$tmp/installer-fail.log"
     "$tmp/auth-server" "$tmp/probe" --installer-missing "$tmp/installer-missing.log" "$tmp/password" "$tmp/installer-missing-result"

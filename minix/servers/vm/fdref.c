@@ -36,7 +36,6 @@ static struct fdref *fdrefs;
 
 void fdref_sanitycheck(void)
 {
-	struct vmproc *vmp;
 	region_iter v_iter;
 	struct fdref *fr;
 	static int prevopen = 0;
@@ -62,11 +61,14 @@ void fdref_sanitycheck(void)
 		fr->counting = 0;
 	}
 
-	for(vmp = vmproc; vmp < &vmproc[VMP_NR]; vmp++) {
+	/* Retired images still own their file references until teardown.
+	 * A local AVL root copy keeps the traversal metadata-only. */
+	for(size_t i=0; i<vm_metadata_image_count(); i++) {
+		const struct vmproc *image=vm_metadata_image_at(i);
 		struct vir_region *vr;
-                if(!(vmp->vm_flags & VMF_INUSE))
-			continue;
-		region_start_iter_least(&vmp->vm_regions_avl, &v_iter);
+		if (!image) continue;
+		region_avl entries=image->vm_regions_avl;
+		region_start_iter_least(&entries, &v_iter);
 		while((vr = region_get_iter(&v_iter))) {
 			if(vr->def_memtype == &mem_type_mappedfile && vr->param.file.inited) {
 				vr->param.file.fdref->counting++;

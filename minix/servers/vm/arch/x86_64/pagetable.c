@@ -898,6 +898,19 @@ static struct retired_exec_slot {
     int valid;
 } retired_execs[NR_PROCS];
 
+/* A retired image remains a metadata owner while map_free_proc removes
+ * its regions. Never use this accessor for live endpoint or root calls. */
+const struct vmproc *
+pt_native_retired_metadata_at(size_t slot)
+{
+    if (slot<NR_BOOT_MODULES || slot>=NR_PROCS || !retired_execs[slot].valid)
+        return NULL;
+    const struct vmproc *image=&retired_execs[slot].image;
+    assert(image->vm_slot==(int)slot && (image->vm_flags&VMF_INUSE) &&
+        !image->vm_boot);
+    return image;
+}
+
 static struct {
     struct vmproc vmp;
     struct pt64_exec_bind bind;
@@ -1392,10 +1405,12 @@ pt_commit_native_exec(struct vmproc *vmp)
     struct retired_exec_slot *retired=&retired_execs[vmp->vm_slot];
     retired->image=*vmp;
     map_exec_regions_reparent(&retired->image);
-    retired->valid=1;
     *vmp=*child;
     vmp->vm_endpoint=exec_pending.target;
     map_exec_regions_reparent(vmp);
+    /* Count this predecessor only after the active record stops owning
+     * its regions. The VM main loop serializes this metadata move. */
+    retired->valid=1;
     memset(&exec_pending,0,sizeof(exec_pending));
     return OK;
 }

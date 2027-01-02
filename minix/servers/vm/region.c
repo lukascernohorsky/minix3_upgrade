@@ -40,6 +40,29 @@ void map_region_init(void)
 {
 }
 
+/* Census includes the ordinary process table and, natively, valid retired
+ * exec images. The separate unpublished exec staging record is not an
+ * admitted or retired mapped-file owner. Never dispatch kernel work here. */
+size_t vm_metadata_image_count(void)
+{
+#if defined(__x86_64__) && defined(__LP64__)
+    return VMP_NR + NR_PROCS;
+#else
+    return VMP_NR;
+#endif
+}
+
+const struct vmproc *vm_metadata_image_at(size_t index)
+{
+    if (index<VMP_NR)
+        return (vmproc[index].vm_flags&VMF_INUSE) ? &vmproc[index] : NULL;
+#if defined(__x86_64__) && defined(__LP64__)
+    return pt_native_retired_metadata_at(index-VMP_NR);
+#else
+    return NULL;
+#endif
+}
+
 static void map_printregion(struct vir_region *vr)
 {
 	unsigned int i;
@@ -170,41 +193,37 @@ static int map_sanitycheck_pt(struct vmproc *vmp,
  *===========================================================================*/
 void map_sanitycheck(const char *file, int line)
 {
-	struct vmproc *vmp;
-
-/* Macro for looping over all physical blocks of all regions of
- * all processes.
- */
-#define ALLREGIONS(regioncode, physcode)			\
-	for(vmp = vmproc; vmp < &vmproc[VMP_NR]; vmp++) {	\
-		vir_bytes voffset;				\
-		region_iter v_iter;				\
-		struct vir_region *vr;				\
-		if(!(vmp->vm_flags & VMF_INUSE))		\
-			continue;				\
-		region_start_iter_least(&vmp->vm_regions_avl, &v_iter);	\
-		while((vr = region_get_iter(&v_iter))) {	\
-			struct phys_region *pr;			\
-			regioncode;				\
-			for(voffset = 0; voffset < vr->length; \
-				voffset += VM_PAGE_SIZE) {	\
-				if(!(pr = physblock_get(vr, voffset))) 	\
-					continue;	\
-				physcode;			\
-			}					\
-			region_incr_iter(&v_iter);		\
-		}						\
-	}
+/* Metadata passes count both active and retired images. The iterator
+ * traverses a shallow copy of the AVL root, so no retired tree is changed. */
+#define ALLREGIONS(retired, regioncode, physcode) \
+    for (size_t scan=0; scan<((retired) ? vm_metadata_image_count() : VMP_NR); ++scan) { \
+        const struct vmproc *image=vm_metadata_image_at(scan); \
+        vir_bytes voffset; \
+        region_iter v_iter; \
+        struct vir_region *vr; \
+        if (!image) continue; \
+        region_avl entries=image->vm_regions_avl; \
+        region_start_iter_least(&entries, &v_iter); \
+        while ((vr=region_get_iter(&v_iter))) { \
+            struct phys_region *pr; \
+            regioncode; \
+            for (voffset=0; voffset<vr->length; voffset+=VM_PAGE_SIZE) { \
+                if (!(pr=physblock_get(vr,voffset))) continue; \
+                physcode; \
+            } \
+            region_incr_iter(&v_iter); \
+        } \
+    }
 
 #define MYSLABSANE(s) MYASSERT(slabsane_f(__FILE__, __LINE__, s, sizeof(*(s))))
 	/* Basic pointers check. */
-	ALLREGIONS(MYSLABSANE(vr),MYSLABSANE(pr); MYSLABSANE(pr->ph);MYSLABSANE(pr->parent));
-	ALLREGIONS(/* MYASSERT(vr->parent == vmp) */,MYASSERT(pr->parent == vr););
+	ALLREGIONS(1,MYSLABSANE(vr),MYSLABSANE(pr); MYSLABSANE(pr->ph);MYSLABSANE(pr->parent));
+	ALLREGIONS(1,if (scan>=VMP_NR) MYASSERT(vr->parent==image);,MYASSERT(pr->parent == vr););
 
 	/* Do counting for consistency check. */
-	ALLREGIONS(;,USE(pr->ph, pr->ph->seencount = 0;););
-	ALLREGIONS(;,MYASSERT(pr->offset == voffset););
-	ALLREGIONS(;,USE(pr->ph, pr->ph->seencount++;);
+	ALLREGIONS(1,;,USE(pr->ph, pr->ph->seencount = 0;););
+	ALLREGIONS(1,;,MYASSERT(pr->offset == voffset););
+	ALLREGIONS(1,;,USE(pr->ph, pr->ph->seencount++;);
 		if(pr->ph->seencount == 1) {
 			if(pr->memtype->ev_sanitycheck)
 				pr->memtype->ev_sanitycheck(pr, file, line);
@@ -212,7 +231,7 @@ void map_sanitycheck(const char *file, int line)
 	);
 
 	/* Do consistency check. */
-	ALLREGIONS({ struct vir_region *nextvr = getnextvr(vr);
+	ALLREGIONS(1,{ struct vir_region *nextvr = getnextvr(vr);
 		if(nextvr) {
 			MYASSERT(vr->vaddr < nextvr->vaddr);
 			MYASSERT(vr->vaddr + vr->length <= nextvr->vaddr);
@@ -222,7 +241,8 @@ void map_sanitycheck(const char *file, int line)
         /* seencount contains only actual regions, not cache ownership.
          * Do not change it during the per-mapping verification pass. */
 		if(!pb_mapping_refs_match(pr->ph, pr->ph->seencount)) {
-			map_printmap(vmp);
+			/* Printing a retired map can itself ask about live PTEs. */
+			if (scan<VMP_NR) map_printmap(&vmproc[scan]);
 			printf("ph in vr %p: 0x%lx  refcount %u "
 				"but mapping count %u\n",
 				vr, pr->offset,
@@ -249,7 +269,9 @@ void map_sanitycheck(const char *file, int line)
 		}
 		MYASSERT(pb_mapping_refs_match(pr->ph, pr->ph->seencount));
 		MYASSERT(!(pr->offset % VM_PAGE_SIZE)););
-	ALLREGIONS(,MYASSERT(map_sanitycheck_pt(vmp, vr, pr) == OK));
+	/* Only active images are eligible for the existing live PTE check. */
+	ALLREGIONS(0,,MYASSERT(map_sanitycheck_pt(&vmproc[scan], vr, pr) == OK));
+#undef ALLREGIONS
 }
 
 #endif
