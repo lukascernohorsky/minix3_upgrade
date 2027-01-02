@@ -223,12 +223,19 @@ proc native_checks {media} {
         if {$ready} {set ready [check gmake-recipe-id {grep -qx 'gmake_recipe=e5f3d0589d536f650cd0ccf2f0c0c5a7bf1f1241' "$qa/media/GMAKE.txt"}]}
         if {$ready} {set ready [check gmake-workdir {gmakeqa=$(sh "$qa/media/tcl-workspace.sh" "$qa" "$prefix" gmake) && test -d "$gmakeqa"}]}
         if {$ready} {set ready [check gmake-unpack {cd "$gmakeqa" && tar xf "$qa/media/gmake.tar" && cd make-4.4.1}]}
+        # Upstream posix_spawn also needs confstr, which configure does not
+        # check. Use its documented fork/exec option only after measuring
+        # unavailable confstr and verifying the real fork/exec baseline.
+        if {$ready} {set ready [check gmake-confstr-probe {gmake_confstr=$(sh "$qa/media/probe-gmake-confstr.sh") && case "$gmake_confstr" in yes|no) :;; *) false;; esac}]}
         if {$ready} {set ready [check gmake-configure-prefix {set -- --prefix="$prefix" --program-prefix=g --disable-nls}]}
         if {$ready} {set ready [check gmake-configure-options {set -- "$@" --without-libintl-prefix --without-libiconv-prefix --without-guile ac_cv_func_getloadavg_setgid=no}]}
+        if {$ready} {set ready [check gmake-configure-spawn {case "$gmake_confstr" in no) set -- "$@" --disable-posix-spawn;; yes) :;; *) false;; esac}]}
         if {$ready} {
             set timeout 900
             set ready [check gmake-configure {CC=cc sh ./configure "$@"}]
         }
+        if {$ready} {set ready [check gmake-configure-spawn-header {grep -E '^(#define USE_POSIX_SPAWN 1|/[*] #undef USE_POSIX_SPAWN [*]/)$' src/config.h}]}
+        if {$ready} {set ready [check gmake-configure-fallback {test "$gmake_confstr" = yes || grep -Fx '/* #undef USE_POSIX_SPAWN */' src/config.h}]}
         if {$ready} {
             set timeout 1800
             set ready [check gmake-native-bootstrap {sh ./build.sh}]

@@ -339,3 +339,42 @@ mode 0755. The native proof remains pending; the serial plan has 136 full
 commands, still max 210 bytes including result markers. The locked Perl
 5.44.0 recipe has a MINIX Configure patch and extra dependency/patch
 requirements; it remains a separate next prerequisite for OpenSSL 3.6.5.
+
+Targeted [CI #11](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53280874468),
+job `165003068973`, source `2fceb82b183d63f15f94dec264d90324897ab2a0`,
+repeated the successful native zlib and curl staged dependency closure.
+Native GNU make 4.4.1 configured successfully and its upstream bootstrap
+compiled all sources under native Clang 3.6. Configure reported
+`posix_spawn`, synchronous spawn failures and working `vfork`; the final
+native link nevertheless failed with undefined `confstr` at
+`src/job.c:2433/2437`. No native GNU make installation or consumer success
+is claimed. The existing installed-prerequisite gate remains unchanged.
+
+The locked GNU make source calls `confstr(_CS_PATH,...)` only in its
+`USE_POSIX_SPAWN` branch; configure tests `posix_spawn` but does not check
+`confstr` itself, so an invented `ac_cv_func_confstr` cache value would not
+repair this. Upstream explicitly documents `--disable-posix-spawn`, which
+selects its existing fork/exec implementation and leaves its normal
+`AC_FUNC_FORK` detection in place. The new small source-media probe first
+compiles and runs a real ordinary fork/exec/wait baseline; failure is a
+fatal prerequisite error. Only afterward does it test the declaration,
+compile, link and actual `confstr(_CS_PATH)` result. The measured `no`
+appends the documented option; measured `yes` retains upstream automatic
+spawn configuration. The generated `USE_POSIX_SPAWN` header is recorded
+and must be undefined after a `no`. No libc symbol or upstream code is
+replaced, and compiler and runtime errors stay visible.
+
+The host regression verified the real available API, a controlled link
+failure of only the optional `confstr` object, and refusal to continue
+with a broken baseline. Actual GNU make was built and installed with its
+normal selected spawn implementation and with the measured optional-link
+failure selecting the documented fallback. Both real installed consumers
+passed the same parallel/recursive, pattern/order-only, incremental C
+build and failure-propagation tests. The normal host binary imported
+`confstr`; the fallback binary imported neither `confstr` nor `posix_spawn`.
+The real serialized configure argument plan was checked for both decisions
+and a path containing spaces. The source-media checksum includes the new
+probe and the upstream archive remains unchanged. The 140-command
+complete serial plan remains bounded at 210 bytes including result
+markers. Native proof of the fallback, Perl and OpenSSL 3 still awaits
+qualification.

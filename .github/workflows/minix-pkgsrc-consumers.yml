@@ -35,6 +35,7 @@ jobs:
         run: |
           tclsh qa/pkgsrc/test-native-preflight.tcl
           sh qa/pkgsrc/test-probe-pkgconf-readlink.sh
+          sh qa/pkgsrc/test-probe-gmake-confstr.sh
       - name: Checkout the exact upstream pkgsrc bootstrap sources
         uses: actions/checkout@v6
         with:

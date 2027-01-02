@@ -34,7 +34,7 @@ native_checks source.iso
 set allCommands $commands
 set fullCount $count
 assert {$fullCount > $baselineCount && [llength $receipts] == 8} "missing successful complete-plan receipts"
-foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-readlink-feature pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-configure-readlink pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags pkgconf-relative-parent pkgconf-absolute-parent tcl-source-id tcl-recipe-id tcl-workdir tcl-unpack tcl-configure-args tcl-configure tcl-native-build tcl-stage tcl-stage-profile tcl-stage-metadata tcl-stage-interpreter tcl-sdk-source tcl-sdk-flags tcl-sdk-build tcl-sdk-run zlib-source-id zlib-recipe-id zlib-tree-id zlib-workdir zlib-unpack zlib-native-build zlib-stage zlib-stage-version zlib-stage-metadata-path zlib-stage-libdir zlib-stage-includedir zlib-sdk-source zlib-sdk-build zlib-sdk-run zlib-pc-sdk-flags zlib-pc-sdk-args zlib-pc-sdk-build zlib-pc-sdk-run tls-tool-inventory base-openssl-inventory curl-source-id curl-recipe-id curl-workdir curl-unpack curl-configure-core curl-configure-resolver curl-configure-compression curl-configure-http curl-configure-optional curl-configure-docs curl-configure curl-libtool-shell curl-native-build curl-stage curl-stage-version curl-stage-pc-file curl-cli-fixture curl-cli-run curl-cli-compare curl-sdk-source curl-sdk-flags curl-sdk-args curl-sdk-build curl-sdk-run curl-stage-pkgconf curl-stage-pkgconf-path curl-stage-pkgconf-closure curl-pc-sdk-flags curl-pc-sdk-args curl-pc-sdk-build curl-pc-sdk-run gmake-source-id gmake-recipe-id gmake-workdir gmake-unpack gmake-configure-prefix gmake-configure-options gmake-configure gmake-native-bootstrap gmake-bootstrap-version gmake-stage gmake-stage-mode gmake-stage-version gmake-stage-consumer bootstrap-medium-unmount guest-alive} {
+foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-readlink-feature pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-configure-readlink pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags pkgconf-relative-parent pkgconf-absolute-parent tcl-source-id tcl-recipe-id tcl-workdir tcl-unpack tcl-configure-args tcl-configure tcl-native-build tcl-stage tcl-stage-profile tcl-stage-metadata tcl-stage-interpreter tcl-sdk-source tcl-sdk-flags tcl-sdk-build tcl-sdk-run zlib-source-id zlib-recipe-id zlib-tree-id zlib-workdir zlib-unpack zlib-native-build zlib-stage zlib-stage-version zlib-stage-metadata-path zlib-stage-libdir zlib-stage-includedir zlib-sdk-source zlib-sdk-build zlib-sdk-run zlib-pc-sdk-flags zlib-pc-sdk-args zlib-pc-sdk-build zlib-pc-sdk-run tls-tool-inventory base-openssl-inventory curl-source-id curl-recipe-id curl-workdir curl-unpack curl-configure-core curl-configure-resolver curl-configure-compression curl-configure-http curl-configure-optional curl-configure-docs curl-configure curl-libtool-shell curl-native-build curl-stage curl-stage-version curl-stage-pc-file curl-cli-fixture curl-cli-run curl-cli-compare curl-sdk-source curl-sdk-flags curl-sdk-args curl-sdk-build curl-sdk-run curl-stage-pkgconf curl-stage-pkgconf-path curl-stage-pkgconf-closure curl-pc-sdk-flags curl-pc-sdk-args curl-pc-sdk-build curl-pc-sdk-run gmake-source-id gmake-recipe-id gmake-workdir gmake-unpack gmake-confstr-probe gmake-configure-prefix gmake-configure-options gmake-configure-spawn gmake-configure gmake-configure-spawn-header gmake-configure-fallback gmake-native-bootstrap gmake-bootstrap-version gmake-stage gmake-stage-mode gmake-stage-version gmake-stage-consumer bootstrap-medium-unmount guest-alive} {
     assert {[dict exists $allCommands $name]} "missing $name"
 }
 # The production formatter also refuses a future regression before sending.
@@ -91,6 +91,15 @@ native_checks source.iso
 assert {[dict exists $commands curl-sdk-run] && ![dict exists $commands curl-pc-sdk-build] && ![dict exists $commands curl-pc-sdk-run]} "consumer executed after failed pkgconf closure"
 assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost closure cleanup/liveness"
 assert {[llength $receipts] == 6} "incorrect receipts after failed pkgconf closure"
+# A missing baseline/feature receipt is not a fallback selection.
+set commands [dict create]
+set receipts {}
+set count 0
+set failName gmake-confstr-probe
+native_checks source.iso
+assert {![dict exists $commands gmake-configure] && ![dict exists $commands gmake-native-bootstrap] && ![dict exists $commands gmake-stage-consumer]} "GNU make attempted after failed API baseline"
+assert {[dict exists $commands bootstrap-medium-unmount] && [dict exists $commands guest-alive]} "lost GNU make probe cleanup/liveness"
+assert {[llength $receipts] == 7} "incorrect receipts after failed GNU make API probe"
 # GNU make bootstrap failure cannot claim the core build-tool receipt.
 set commands [dict create]
 set receipts {}
@@ -152,6 +161,30 @@ try {
         }
     }
     assert {[exec sh -c $script sh $qa] eq [string trimright $expected \n]} "failed configure did not emit failure receipt"
+    # Exercise GNU make's exact emitted option plan for both measured API
+    # results. Keep configure automatic on yes; append only the documented
+    # --disable-posix-spawn option after a successful no result.
+    set f [open [file join $qa configure] w]
+    puts $f {printf '%s\n' "CC=$CC" "$@"}
+    close $f
+    foreach feature {yes no} {
+        set f [open [file join $qa media probe-gmake-confstr.sh] w]
+        puts $f "printf '%s\\n' $feature"
+        close $f
+        set script {qa=$1; prefix="$qa/prefix"; cd "$qa" || exit 1}
+        append script \n
+        set expected ""
+        foreach name {gmake-confstr-probe gmake-configure-prefix gmake-configure-options gmake-configure-spawn gmake-configure} {
+            lassign [dict get $allCommands $name] marker line
+            append script [string trimright $line \r] \n
+            if {$name eq "gmake-configure"} {
+                append expected "CC=cc\n--prefix=$qa/prefix\n--program-prefix=g\n--disable-nls\n--without-libintl-prefix\n--without-libiconv-prefix\n--without-guile\nac_cv_func_getloadavg_setgid=no\n"
+                if {$feature eq "no"} {append expected "--disable-posix-spawn\n"}
+            }
+            append expected ${marker}_PASS \n
+        }
+        assert {[exec sh -c $script sh $qa] eq [string trimright $expected \n]} "GNU make feature-dependent options or receipt mismatch"
+    }
 } finally {
     file delete -force $tmp
 }

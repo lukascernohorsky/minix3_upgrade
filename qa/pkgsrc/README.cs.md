@@ -301,3 +301,41 @@ režim 0755. Nativní ověření čeká; sériový plán má 136 úplných pří
 nejvýše 210 bajtů včetně potvrzení. Připnutý recept Perl 5.44.0 má patch
 Configure pro MINIX a další závislosti a patche; zůstává samostatným
 následujícím předpokladem OpenSSL 3.6.5.
+
+Cílená [CI #11](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53280874468),
+úloha `165003068973`, commit `2fceb82b183d63f15f94dec264d90324897ab2a0`,
+zopakovala úspěšnou nativní úplnost dočasných závislostí zlib a curl.
+Nativní GNU make 4.4.1 se úspěšně nakonfiguroval a jeho upstream bootstrap
+přeložil všechny zdroje nativním Clangem 3.6. Configure oznámilo
+`posix_spawn`, synchronní selhání spawn a funkční `vfork`; závěrečné
+linkování přesto selhalo na chybějícím `confstr` v `src/job.c:2433/2437`.
+Instalace ani nativní spotřebitelský test GNU make zatím potvrzeny nejsou.
+Původní povinné předpoklady instalovaného systému zůstávají beze změny.
+
+Připnutý GNU make volá `confstr(_CS_PATH,...)` pouze ve větvi
+`USE_POSIX_SPAWN`; configure ověřuje `posix_spawn`, nikoli samotné `confstr`,
+takže vymyšlená cache hodnota `ac_cv_func_confstr` by chybu neopravila.
+Upstream dokumentuje volbu `--disable-posix-spawn`, která zvolí jeho
+existující implementaci fork/exec a ponechá běžnou detekci `AC_FUNC_FORK`.
+Malá nová zkouška z čtecího média nejdřív přeloží a spustí skutečný běžný
+fork/exec/wait; jeho neúspěch je konečná chyba předpokladu. Teprve poté
+ověří deklaraci, překlad, linkování a skutečný výsledek
+`confstr(_CS_PATH)`. Změřené `no` přidá dokumentovanou volbu; změřené
+`yes` ponechá obvyklé automatické rozhodnutí configure. Výsledná hlavička
+`USE_POSIX_SPAWN` se zaznamená a po `no` musí být symbol nedefinovaný.
+Nenahrazuje se libc ani upstream kód a diagnostika překladače i běhu
+zůstává viditelná.
+
+Hostitelská regrese ověřila skutečné dostupné API, řízené selhání linkování
+pouze volitelného objektu `confstr` a odmítnutí pokračovat při nefunkčním
+základním testu. Skutečný GNU make se sestavil a nainstaloval s běžnou
+automaticky zvolenou implementací spawn i s řízeným nedostupným odkazem
+na volitelné API, který zvolil dokumentovanou náhradní větev. Oba skutečné
+instalované programy prošly shodnou paralelní a rekurzivní zkouškou,
+pattern/order-only pravidly, inkrementálním překladem C a kontrolou
+přenosu chyby. Běžný hostitelský binární soubor importuje `confstr`,
+náhradní neimportuje `confstr` ani `posix_spawn`. Přesný sériový plán
+argumentů configure se ověřil pro obě rozhodnutí i cestu s mezerami.
+Součet čtecího média zahrnuje novou zkoušku a upstream archiv se nemění.
+Plán 140 úplných příkazů zůstává omezený na nejvýše 210 bajtů včetně
+potvrzení. Nativní ověření náhradní větve, Perl a OpenSSL 3 zatím čekají.
