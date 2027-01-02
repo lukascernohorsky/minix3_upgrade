@@ -1213,6 +1213,9 @@ int map_pf(struct vmproc *vmp,
 	SANITYCHECK(SCL_FUNCTIONS);
 
 	ph=physblock_get(region,offset);
+	/* A resident leaf may already be visible. A failed COW must never
+	 * remove its region reference or recycle its frame. */
+	int had_resident = ph && ph->ph->phys != MAP_NONE;
 #if defined(__x86_64__) && defined(__LP64__)
 	/* The initial VM's private anonymous active-root map operation is
 	 * transactional: it installs a missing leaf or leaves it absent.
@@ -1266,17 +1269,16 @@ int map_pf(struct vmproc *vmp,
 			return SUSPEND;
 		}
 
+		if(r == MAP_PF_PUBLISHED) {
+			r = OK;
+			goto published;
+		}
 		if(r != OK) {
-#if 0
-			printf("map_pf: pagefault in %s failed\n", ph->memtype->name);
-#endif
-			if(ph) {
+			/* The candidate COW has not replaced a resident leaf.
+			 * Only a previously absent slot may be discarded here. */
+			if(!had_resident) {
 				pb_unreferenced(region, ph, 1);
-#if defined(__x86_64__) && defined(__LP64__)
-				/* No native private leaf was published. Remove the
-				 * temporary reference record as well as its block. */
-				if (native_anon) SLABFREE(ph);
-#endif
+				SLABFREE(ph);
 			}
 			return r;
 		}
@@ -1291,22 +1293,23 @@ int map_pf(struct vmproc *vmp,
 
 	if((r = map_ph_writept(vmp, region, ph)) != OK) {
 		printf("map_pf: writept failed\n");
-#if defined(__x86_64__) && defined(__LP64__)
-		if (native_anon) {
-			/* Only a newly allocated private slot can reach
-			 * this branch. Confirm the leaf is still absent
-			 * before returning the frame and metadata to their
-			 * allocators. Never recycle uncertain ownership. */
+		if (!had_resident &&
+		    (region->def_memtype == &mem_type_anon ||
+		     region->def_memtype == &mem_type_mappedfile)) {
+			/* Verify no effective leaf was installed before returning
+			 * new anonymous or file backing to its owner. A resident
+			 * predecessor must never be unwound here. */
 			if (pt_checkrange(&vmp->vm_pt,region->vaddr+offset,
 			    VM_PAGE_SIZE,0)!=EFAULT)
-				panic("VM: native anonymous publication rollback");
+				panic("VM: private/file publication rollback");
 			pb_unreferenced(region,ph,1);
 			SLABFREE(ph);
 		}
-#endif
 		return r;
 	}
 
+published:
+	assert(ph && ph->ph && ph->ph->phys != MAP_NONE);
 	SANITYCHECK(SCL_FUNCTIONS);
 
 #if SANITYCHECKS

@@ -274,7 +274,8 @@ void pb_unreferenced(struct vir_region *region, struct phys_region *pr, int rm);
 void pb_link(struct phys_region *newphysr, struct phys_block *newpb,
         vir_bytes offset, struct vir_region *parent);
 int mem_cow(struct vir_region *region,
-        struct phys_region *ph, phys_bytes new_page_cl, phys_bytes new_page);
+        struct phys_region *ph, phys_bytes new_page_cl, phys_bytes new_page,
+        unsigned clearend);
 
 /* mem_directphys.c */
 void phys_setphys(struct vir_region *vr, phys_bytes startaddr);

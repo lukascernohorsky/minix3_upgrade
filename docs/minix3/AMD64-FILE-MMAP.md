@@ -386,3 +386,43 @@ runtime segments. The actual host-linked MFS service in each native
 profile shrinks from 144408 to 117488 bytes (36 to 29 MFS data blocks)
 with identical validated load geometry and contents. The expanded
 boot images themselves still require qualification in CI. No SATA or mmap success is claimed.
+
+## Transactional private page replacement and retry
+
+CI [#134](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53225521719)
+(258d599702d56f897f6989ec86805c45735f52c7) removes the IPC120
+archive capacity blocker: both IPC56 and IPC120 execute the expanded
+archive tests and reach the independent installer RAM-root checks.
+Both still report `ARCHIVEQA_FILE_MMAP_FAILED_SHARED` and
+`ARCHIVEQA_INSTALL_MFS_OK (mmap failed; installer not qualified)`;
+there is no qualified installer or native shared file mapping.
+
+The ordinary VM COW path now copies into an independent candidate,
+clears a private file's partial tail before publication, and preserves
+the old region reference until the new single leaf is successfully
+installed. Allocation, physical-copy, tail-clear and page-table
+failures discard only the candidate; a resident predecessor remains
+owned. A completed COW reports its internal publication to `map_pf`,
+which does not attempt a second leaf update. An absent anonymous or
+file-backed publication is unwound only after checking that its leaf
+is absent. One-use file-cache records are discarded before COW can
+perform allocations that evict their metadata; the mapping retains its
+own physical reference. The existing anonymous shared-region path
+keeps the placeholder until its source page has actually resolved, so
+source allocation failure does not unwind a dangling pointer.
+
+The host ownership fixture combines actual `map_pf`, physical-block,
+COW and cache bodies with a controlled file-fault adapter, and runs 32
+cycles of six distinct failure stages (allocation of frame, block and
+staging metadata, copy, tail clear, leaf publication), successful
+replacement and independent cache/mapping retirement. The actual
+anonymous shared-fault body is exercised through 32 source-allocation
+failures, including an already reserved nonresident source slot.
+Both normal and UBSan runs pass, as do the ordinary anonymous
+publication and native data-fault host tests. Production VM units
+`pb`, `region`, `mem_file`, `mem_anon` and `mem_shared` compile against
+staged ELF32 IPC56 and ELF64 IPC56/120 headers. No target execution is
+implied by these host tests. The native kernel's restricted sealed-root
+mapping still refuses a present leaf replacement and user cache alias;
+its authorized multi-leaf ownership and exact resumable kernel-copy
+transaction are prerequisites for opening the native mmap gates.

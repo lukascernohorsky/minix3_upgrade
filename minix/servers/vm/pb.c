@@ -135,10 +135,20 @@ void pb_unreferenced(struct vir_region *region, struct phys_region *pr, int rm)
 	if(rm) physblock_set(region, pr->offset, NULL);
 }
 
+/* Copy and initialize an independent candidate. Publish its single leaf
+ * before dropping the predecessor's region reference: allocation, copy,
+ * tail clear and table failures must leave the previous leaf and owner
+ * intact. An unpublished candidate is never on a region or cache list. */
 int mem_cow(struct vir_region *region,
-        struct phys_region *ph, phys_bytes new_page_cl, phys_bytes new_page)
+        struct phys_region *ph, phys_bytes new_page_cl, phys_bytes new_page,
+        unsigned clearend)
 {
         struct phys_block *pb;
+        struct phys_region *staged;
+        int r;
+
+        assert(ph->ph->phys != MAP_NONE);
+        assert(clearend < VM_PAGE_SIZE);
 
         if(new_page == MAP_NONE) {
                 u32_t allocflags;
@@ -150,21 +160,61 @@ int mem_cow(struct vir_region *region,
                 new_page = CLICK2ABS(new_page_cl);
         }
 
-	assert(ph->ph->phys != MAP_NONE);
-
-        if(sys_abscopy(ph->ph->phys, new_page, VM_PAGE_SIZE) != OK) {
-                panic("VM: abscopy failed\n");
-                return EFAULT;
+        r = sys_abscopy(ph->ph->phys, new_page, VM_PAGE_SIZE);
+        if (r != OK) goto release;
+        if (clearend) {
+                r = sys_memset(NONE, 0, new_page+VM_PAGE_SIZE-clearend,
+                    clearend);
+                if (r != OK) goto release;
         }
 
         if(!(pb = pb_new(new_page))) {
-                free_mem(new_page_cl, 1);
+                r = ENOMEM;
+                goto release;
+        }
+
+        /* map_ph_writept derives permissions from the candidate reference.
+         * The real region and predecessor still own the old leaf until
+         * a successful return. For one page the page-table writers either
+         * install the leaf or return an error before changing that leaf. */
+        if (!SLABALLOC(staged)) {
+                pb_free(pb);
                 return ENOMEM;
+        }
+        USE(staged,
+                *staged = *ph;
+                staged->ph = pb;
+                staged->memtype = &mem_type_anon;
+                staged->next_ph_list = NULL;
+        );
+        USE(pb,
+                pb->refcount = 1;
+                pb->firstregion = staged;
+        );
+        r = map_ph_writept(region->parent, region, staged);
+        USE(pb,
+                pb->refcount = 0;
+                pb->firstregion = NULL;
+        );
+        if (r != OK) {
+                SLABFREE(staged);
+                pb_free(pb);
+                return r;
         }
 
         pb_unreferenced(region, ph, 0);
         pb_link(ph, pb, ph->offset, region);
-	ph->memtype = &mem_type_anon;
+        USE(ph,
+                ph->memtype = &mem_type_anon;
+#if SANITYCHECKS
+                ph->written = staged->written;
+#endif
+        );
+        SLABFREE(staged);
 
-        return OK;
+        return MAP_PF_PUBLISHED;
+
+release:
+        free_mem(new_page_cl, 1);
+        return r;
 }

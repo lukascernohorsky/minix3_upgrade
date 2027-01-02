@@ -56,39 +56,18 @@ static int mappedfile_unreference(struct phys_region *pr)
 	return OK;
 }
 
-static int cow_block(struct vmproc *vmp, struct vir_region *region,
+static int cow_block(struct vir_region *region,
 	struct phys_region *ph, u16_t clearend)
 {
-	int r;
-
-	if((r=mem_cow(region, ph, MAP_NONE, MAP_NONE)) != OK) {
-		printf("mappedfile_pagefault: COW failed\n");
-		return r;
-	}
-
-	/* After COW we are a normal piece of anonymous memory. */
-	ph->memtype = &mem_type_anon;
-
-	if(clearend) {
-		phys_bytes phaddr = ph->ph->phys, po = VM_PAGE_SIZE-clearend;
-		assert(clearend < VM_PAGE_SIZE);
-		phaddr += po;
-		if(sys_memset(NONE, 0, phaddr, clearend) != OK) {
-			panic("cow_block: clearend failed\n");
-		}
-	}
-
-	return OK;
+	/* A private tail must be cleared before the new leaf is published. */
+	return mem_cow(region, ph, MAP_NONE, MAP_NONE, clearend);
 }
 
 static int mappedfile_pagefault(struct vmproc *vmp, struct vir_region *region,
 	struct phys_region *ph, int write, vfs_callback_t cb,
 	void *state, int statelen, int *io)
 {
-	u32_t allocflags;
 	int procfd = region->param.file.fdref->fd;
-
-	allocflags = vrallocflags(region->flags);
 
 	assert(ph->ph->refcount > 0);
 	assert(region->param.file.inited);
@@ -118,23 +97,23 @@ static int mappedfile_pagefault(struct vmproc *vmp, struct vir_region *region,
 		 * but relies on VM requests to VFS being fully serialized.
 		 */
 		if(cp && (!cb || !(cp->flags & VMSF_ONCE))) {
-			int result = OK;
 			pb_unreferenced(region, ph, 0);
 			pb_link(ph, cp->page, ph->offset, region);
 
-			if(roundup(ph->offset+region->param.file.clearend,
-				VM_PAGE_SIZE) >= region->length) {
-				result = cow_block(vmp, region, ph,
-					region->param.file.clearend);
-			} else if(result == OK && write) {
-				result = cow_block(vmp, region, ph, 0);
-			}
-
-			/* Discard one-use pages after mapping them in. */
-			if (result == OK && (cp->flags & VMSF_ONCE))
+			/* The mapping reference now owns the frame independently.
+			 * Drop a one-use cache entry before COW can allocate and
+			 * evict cache records. Never retain cp across allocation. */
+			if (cp->flags & VMSF_ONCE)
 				rmcache(cp);
 
-			return result;
+			if(roundup(ph->offset+region->param.file.clearend,
+				VM_PAGE_SIZE) >= region->length)
+				return cow_block(region, ph,
+					region->param.file.clearend);
+			if(write)
+				return cow_block(region, ph, 0);
+
+			return OK;
 		}
 
 		if(!cb) {
@@ -161,7 +140,7 @@ static int mappedfile_pagefault(struct vmproc *vmp, struct vir_region *region,
 		return OK;
 	}
 
-	return cow_block(vmp, region, ph, 0);
+	return cow_block(region, ph, 0);
 }
 
 static int mappedfile_sanitycheck(struct phys_region *pr, const char *file, int line)

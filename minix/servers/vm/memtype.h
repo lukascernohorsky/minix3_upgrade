@@ -6,6 +6,10 @@ struct vmproc;
 struct vir_region;
 struct phys_region;
 
+/* Internal page-fault callback result: COW already installed its new leaf
+ * before releasing the predecessor. map_pf must not publish it again. */
+#define MAP_PF_PUBLISHED (-10001)
+
 typedef void (*vfs_callback_t)(struct vmproc *vmp, message *m,
         void *, void *);
 

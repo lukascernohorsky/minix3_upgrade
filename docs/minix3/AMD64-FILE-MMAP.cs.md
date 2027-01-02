@@ -373,3 +373,43 @@ slinkovaná MFS služba je v obou nativních profilech zmenšena ze
 geometrie a obsahu segmentů. Rozšířené boot obrazy samotné vyžadují
 další ověření v CI. Dokončení SATA
 ani mmap tím zatím nelze tvrdit.
+
+## Transakční výměna soukromé stránky a opakování požadavku
+
+CI [#134](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53225521719)
+(258d599702d56f897f6989ec86805c45735f52c7) již překonává velikostní
+překážku archivního kořene IPC120: oba profily IPC56 a IPC120
+spouštějí rozšířené archivní testy a dosáhnou samostatné instalační
+kontroly RAM kořene. Oba stále hlásí `ARCHIVEQA_FILE_MMAP_FAILED_SHARED`
+a `ARCHIVEQA_INSTALL_MFS_OK (mmap failed; installer not qualified)`.
+Instalátor ani nativní sdílené souborové mapování nejsou kvalifikovány.
+
+Běžná COW cesta VM nyní kopíruje do nezávislé kandidátní stránky,
+vynuluje soukromý konec souborové stránky před zveřejněním a drží
+původní regionovou referenci do úspěšného nahrazení jediného listu.
+Při chybě alokace, fyzického kopírování, vynulování nebo zápisu
+stránkové tabulky se odstraní pouze kandidát; rezidentní předchůdce
+zůstává vlastněn. Dokončená COW hlásí vnitřní zveřejnění `map_pf`,
+které neprovádí druhý zápis listu. Při chybě zveřejnění dosud
+nerezidentní anonymní nebo souborové stránky se backing vrací až po
+ověření nepřítomnosti listu. Jednorázový záznam souborové cache se
+uvolní před alokacemi COW, které by mohly samy uvolnit jeho metadata;
+mapování si ponechává vlastní fyzickou referenci. Stávající anonymní
+sdílený region uchová zástupný blok do skutečného vyřešení zdrojové
+stránky, takže při chybě její alokace neodkazuje úklid na uvolněnou paměť.
+
+Host fixture používá skutečná těla `map_pf`, fyzických bloků, COW a
+cache s řízeným adaptérem souborového faultu. Ověřuje 32 cyklů šesti
+různých chyb (alokace rámce, bloku a pomocných metadat, kopie,
+vynulování konce, zveřejnění listu), následnou úspěšnou výměnu a
+nezávislé uvolnění cache a mapování. Skutečné tělo anonymního
+sdíleného faultu projde 32 chybami alokace zdroje, i s již rezervovanou
+nerezidentní zdrojovou stránkou. Prošly běžné i UBSan varianty, test
+anonymního zveřejnění a host test nativního datového faultu.
+Produkční jednotky VM `pb`, `region`, `mem_file`, `mem_anon` a
+`mem_shared` se přeložily proti hlavičkám ELF32 IPC56 a ELF64
+IPC56/120. Jde o host testy, nikoli spuštění na cílovém MINIXu.
+Omezené mapování uzavřeného nativního kořene stále odmítá výměnu
+přítomného listu i uživatelský alias cache; autorizované vlastnictví
+více listů a přesná obnovitelná transakce kernelového kopírování
+zůstávají podmínkami otevření bran nativního mmap.

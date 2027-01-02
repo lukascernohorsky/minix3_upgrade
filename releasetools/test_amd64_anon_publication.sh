@@ -16,6 +16,7 @@ cat > "$work/test.c" <<'C'
 #include <string.h>
 #define OK 0
 #define SUSPEND (-100)
+#define MAP_PF_PUBLISHED (-10001)
 #define VM_PAGE_SIZE UINT64_C(4096)
 #define MAP_NONE UINT64_MAX
 #define NO_MEM UINT64_MAX
@@ -61,7 +62,7 @@ struct vir_region {
 };
 static struct vmproc process={{PT64_VM_SEALED}};
 static struct vir_region region;
-static mem_type_t mem_type_anon;
+static mem_type_t mem_type_anon,mem_type_mappedfile;
 static unsigned metadata,attempts,allocated,released,publishes;
 static int frame,leaf,fail_alloc,fail_publish;
 static void *meta_alloc(size_t bytes)
@@ -98,8 +99,8 @@ static phys_bytes alloc_mem(int pages,u32_t flags)
     if(fail_alloc)return NO_MEM;
     assert(!frame);frame=1;++allocated;return 2;
 }
-static int mem_cow(struct vir_region *r,struct phys_region *pr,phys_bytes c,phys_bytes p)
-{(void)r;(void)pr;(void)c;(void)p;assert(0);return EFAULT;}
+static int mem_cow(struct vir_region *r,struct phys_region *pr,phys_bytes c,phys_bytes p,unsigned clearend)
+{(void)r;(void)pr;(void)c;(void)p;(void)clearend;assert(0);return EFAULT;}
 static int pt_checkrange(void *pt,vir_bytes va,size_t n,int wr)
 {
     assert(pt==&process.vm_pt&&va==region.vaddr&&n==VM_PAGE_SIZE&&(wr==0||wr==1));

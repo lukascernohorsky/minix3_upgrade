@@ -93,7 +93,7 @@ static int anon_pagefault(struct vmproc *vmp, struct vir_region *region,
 
         assert(region->flags & VR_WRITABLE);
 
-	return mem_cow(region, ph, new_page_cl, new_page);
+	return mem_cow(region, ph, new_page_cl, new_page, 0);
 }
 
 static int anon_sanitycheck(struct phys_region *pr, const char *file, int line)
