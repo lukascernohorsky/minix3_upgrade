@@ -128,11 +128,21 @@ static void rmhash_bydev(struct cached_page *p,struct cached_page **h) {assert(*
 static void rmhash_byino(struct cached_page *p,struct cached_page **h) {assert(*h==p);*h=NULL;}
 static void lru_add(struct cached_page *p) {(void)p;}
 static void lru_rm(struct cached_page *p) {(void)p;}
+/* The ordinary addcache wrapper now uses the common publication body.
+ * The separate canonical replacement fixture executes its replace path. */
+void rmcache(struct cached_page *);
+static struct cached_page *find_cached_page_bydev(dev_t dev,u64_t off,
+    ino_t ino,u64_t ino_off,int touch)
+{
+    (void)ino;(void)ino_off;(void)touch;
+    struct cached_page *p=cache_hash_bydev[0];
+    return p && p->dev==dev && p->dev_offset==off ? p : NULL;
+}
 C
 awk '/^struct[[:space:]]+phys_block \*pb_new\(/ {p=1;n++} p{print} END{if(n!=1)exit 1}' "$root/minix/servers/vm/pb.c" >> "$work/test.c"
 awk '/^int map_pf\(struct vmproc/{p=1} p{print} p&&/^}/{exit}' "$root/minix/servers/vm/region.c" >> "$work/test.c"
 awk '/^static int shared_pagefault\(struct vmproc/{n++;if(n==2)p=1} p{print} p&&/^}/{exit} END{if(n!=2)exit 1}' "$root/minix/servers/vm/mem_shared.c" >> "$work/test.c"
-awk '/^int addcache\(/ {p=1;n++} /^int cache_freepages\(/ {p=0} p{print} END{if(n!=1)exit 1}' "$root/minix/servers/vm/cache.c" >> "$work/test.c"
+awk '/^int cache_has_file_refs\(/ {p=1;n++} /^int cache_freepages\(/ {p=0} p{print} END{if(n!=1)exit 1}' "$root/minix/servers/vm/cache.c" >> "$work/test.c"
 cat >> "$work/test.c" <<'C'
 static int mapped_fault(struct vmproc *vmp,struct vir_region *r,
     struct phys_region *pr,int write,vfs_callback_t cb,void *state,int len,int *io)
