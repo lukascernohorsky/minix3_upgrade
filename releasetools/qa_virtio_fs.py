@@ -3,19 +3,23 @@ from pathlib import Path
 import re
 import stat
 
-RECEIPT = "two private VirtIO-FS read-only mount/offset/EOF/directory/unmount cycles"
+RECEIPT = "two private VirtIO-FS read-only mount/offset/EOF/directory/independent-open/unmount cycles"
 LINE = "minix-virtio-fs-ordinary-block-0123456789"
 REPEATS = 300
 FILES = {"test-file": b"minix-virtio-fs-readonly\n",
          "blocks": ((LINE + "\n") * REPEATS).encode("ascii"),
-         "nested/item": b"nested-ordinary\n"}
+         "nested/item": b"nested-ordinary\n",
+         "nested/left/item": b"left-ordinary\n",
+         "nested/right/item": b"right-ordinary\n",
+         "cursor": b"alpha\nbeta\ngamma\n",
+         "empty": b""}
 SEEK_TAIL = "seek-tail"
 FILES["seek"] = b"".join(f"{i:01024d}".encode("ascii") for i in range(8)) + SEEK_TAIL.encode("ascii")
 DIR_COUNT = 128
 DIR_NAME = "item-%03d-ordinary-directory-entry"
 FILES.update({("many/" + DIR_NAME % i): f"ordinary item {i}\n".encode("ascii")
               for i in range(DIR_COUNT)})
-DIRS = {"nested", "many"}
+DIRS = {"nested", "nested/left", "nested/right", "many"}
 
 
 def create_export(root):
@@ -89,6 +93,14 @@ def guest_plan(nonce):
              f"ls {mount} | grep '^blocks$'")
         step(prefix + "read", f'test "$(cat {mount}/test-file)" = minix-virtio-fs-readonly && '
              f'test "$(cat {mount}/nested/item)" = nested-ordinary')
+        step(prefix + "nested-distinct", f'cd {mount} && test "$(cat nested/left/item)" = left-ordinary && '
+             f'test "$(cat nested/right/item)" = right-ordinary')
+        step(prefix + "independent-open", f'cd {mount} && exec 3<cursor 4<cursor && '
+             'read a <&3 && read b <&4 && read c <&3 && read d <&4 && test "$a/$b/$c/$d" = alpha/alpha/beta/beta')
+        step(prefix + "reopen", f'cd {mount} && exec 3<cursor && read a <&3 && '
+             'read b <&3 && read c <&3 && test "$a/$b/$c" = alpha/beta/gamma')
+        step(prefix + "empty-read", f'cd {mount} && test -f empty && test ! -s empty && '
+             'test "$(wc -c <empty)" -eq 0')
         step(prefix + "blocks-meta", f"test -f {mount}/blocks && test -s {mount}/blocks")
         step(prefix + "blocks-size", f'c={reference}.copy; cat {mount}/blocks >"$c" && '
              f'test "$(wc -c <"$c")" -eq {len(FILES["blocks"])} && rm "$c"')

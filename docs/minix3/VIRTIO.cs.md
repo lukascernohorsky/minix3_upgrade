@@ -1158,3 +1158,22 @@ explicitní kombinace `[minix-extended]`, `[minix-clean]`,
 `[minix-virtio-devices]`, `[minix-network]`, `[minix-virtio-input-fresh]`
 a `[minix-virtio-fs-fresh]` v commit zprávě. Čistý marker platí pouze
 na develop; běžné commity stále nespouštějí plný build.
+
+### Nezávislé pozice otevřených souborů VirtIO-FS
+
+Cílený běh moderního VirtIO-FS využívá přesný úspěšný
+[i386 CI #169](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53228367020)
+(27a9454a4bc0cb8eaa997a782528b5be90433d5d, všech 25 úloh prošlo),
+artefakt vydání `18440424035` s publikovaným otiskem
+`sha256:b51aa68e0d7b9b4a222a6bb8b18735734dcdc34e91a7e45d9f12cf07cb279757`.
+Soukromý export obsahuje prázdný běžný soubor, třířádkový soubor a dvě
+odlišné stejnojmenné položky ve vnořených adresářích. Na každém ze dvou
+připojení pouze pro čtení musejí dva samostatně otevřené deskriptory téhož
+souboru oba vrátit první řádek a nezávisle poté druhý; po uzavření
+deskriptorů shellu a opětovném otevření musejí vrátit všechny tři řádky od
+začátku. Čtení prázdného souboru musí vrátit nula bajtů a vnořené soubory
+svůj odlišný obsah. Předchozí kontroly přesných bajtů, offsetu, EOF a výpisu
+adresáře, obou připojení, hostitelského exportu jen pro čtení a SHA-256
+původního obrazu zůstávají povinné. Použije se stávající marker develop
+`[minix-virtio-fs]` bez dalšího plného sestavení. Skutečné QEMU ověření
+nových běžných operací zatím čeká; produkční ovladač se nemění.

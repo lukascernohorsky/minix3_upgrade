@@ -66,7 +66,7 @@ import json, sys
 with open(sys.argv[1]) as f:
     result = json.load(f)
 if (result.get("login") is not True or
-    result.get("virtio_fs") != "two private VirtIO-FS read-only mount/offset/EOF/directory/unmount cycles" or
+    result.get("virtio_fs") != "two private VirtIO-FS read-only mount/offset/EOF/directory/independent-open/unmount cycles" or
     result.get("virtio_transport") != "modern-only PCI; requested device checks passed"):
     raise SystemExit("Missing completed guest VirtIO-FS qualification")
 PY

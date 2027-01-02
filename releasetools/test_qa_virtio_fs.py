@@ -3,6 +3,7 @@
 from pathlib import Path
 import os
 import re
+import shlex
 import stat
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -64,7 +65,7 @@ class VirtioFsFixture(unittest.TestCase):
 
     def test_guest_commands(self):
         plan = guest_plan("uefi12345678")
-        self.assertEqual(len(plan), 40)
+        self.assertEqual(len(plan), 48)
         self.assertEqual(sum("wc -c" in command and "cat " in command for command, _, _ in plan), 2)
         self.assertEqual(sum("cmp " in command for command, _, _ in plan), 10)
         self.assertEqual(len({marker for _, marker, _ in plan}), len(plan))
@@ -113,6 +114,28 @@ class VirtioFsFixture(unittest.TestCase):
                             ["dd", *args.split()], stdin=source,
                             capture_output=True, check=True)
                         self.assertEqual(result.stdout, refs[label + "-reference"])
+
+    def test_independent_open_and_ordinary_nested_reads(self):
+        nonce = "uefi12345678"
+        labels = ("nested-distinct", "independent-open", "reopen", "empty-read")
+        self.assertNotEqual(FILES["nested/left/item"], FILES["nested/right/item"])
+        self.assertEqual(FILES["empty"], b"")
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "export"
+            create_export(root)
+            done = []
+            for command, marker, _ in guest_plan(nonce):
+                if marker.endswith(labels):
+                    # Only substitute the private mount path; execute the
+                    # actual shell descriptor/read commands on the fixture.
+                    local = command.replace(f"/mnt/{nonce}-fs", shlex.quote(str(root)))
+                    result = subprocess.run(
+                        ["sh", "-c", local], capture_output=True, check=True)
+                    self.assertEqual(result.stdout, (marker + "\n").encode("ascii"))
+                    done.append(marker)
+            self.assertEqual(done, [f"{nonce}-fs-{i}-{label}"
+                                    for i in (1, 2) for label in labels])
+            self.assertTrue(verify_export(root))
 
     def test_receipt_requires_complete_ordered_guest_and_driver(self):
         nonce = "uefi12345678"

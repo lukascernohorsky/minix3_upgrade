@@ -20,10 +20,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      BASE_RUN: '53143322791'
-      BASE_SHA: 2902ed9cc471abb26228d5dae98abf152d35119f
-      BASE_ARTIFACT_ID: 18405028850
-      BASE_ARTIFACT_DIGEST: sha256:867d40d8b03912f308a96a663d6c3f8e77f0a86768ae576ba23e6125ea51cb9c
+      BASE_RUN: '53228367020'
+      BASE_SHA: 27a9454a4bc0cb8eaa997a782528b5be90433d5d
+      BASE_ARTIFACT_ID: 18440424035
+      BASE_ARTIFACT_DIGEST: sha256:b51aa68e0d7b9b4a222a6bb8b18735734dcdc34e91a7e45d9f12cf07cb279757
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,7 +43,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: minix-images
-          run-id: 53143322791
+          run-id: ${{ env.BASE_RUN }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/minix-fs-image
       - name: Restore and verify unchanged raw boot fixture

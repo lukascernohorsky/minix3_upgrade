@@ -1410,3 +1410,23 @@ branch, an explicit commit message combines `[minix-extended]`,
 `[minix-clean]`, `[minix-virtio-devices]`, `[minix-network]`,
 `[minix-virtio-input-fresh]` and `[minix-virtio-fs-fresh]`. The clean
 marker applies only on develop. Routine commits still avoid a full run.
+
+### VirtIO-FS independent open-file positions
+
+The targeted modern-only VirtIO-FS lane now selects the exact successful
+[i386 CI #169](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53228367020)
+(27a9454a4bc0cb8eaa997a782528b5be90433d5d, all 25 jobs passed),
+release artifact `18440424035` with published digest
+`sha256:b51aa68e0d7b9b4a222a6bb8b18735734dcdc34e91a7e45d9f12cf07cb279757`.
+The ordinary private export includes a regular empty file, a three-line
+file and two distinct same-name items in nested directories. On each of
+two read-only mounts, two separately opened descriptors of the same file
+must both return the first line and then independently return the second;
+closing the shell's descriptors and reopening must return all three lines
+from the beginning. Reading the empty file must return zero bytes and the
+two nested files must retain their respective content. The previous exact
+block/offset/EOF/directory comparisons, both mount receipts, read-only host
+export and original boot-image SHA-256 checks remain mandatory. Use the
+existing develop marker `[minix-virtio-fs]` without a full release rebuild.
+These are ordinary read-only guest checks; actual QEMU qualification of the
+new operations is pending and no production driver changes are made.
