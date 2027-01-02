@@ -61,6 +61,9 @@ proc native_checks {media} {
         if {$ready} {set ready [check pkgconf-source-id {grep -qx 'pkgconf_version=3.0.11' "$qa/media/PKGCONF.txt"}]}
         if {$ready} {set ready [check pkgconf-recipe-id {grep -qx 'pkgconf_recipe=1201c72202d5a3c3bd42df65422939c7a8b33962' "$qa/media/PKGCONF.txt"}]}
         if {$ready} {set ready [check pkgconf-unpack {cd "$qa" && tar xf media/pkgconf.tar && cd pkgconf-3.0.11}]}
+        # Select the existing upstream readlink fallback only when ordinary
+        # readlink works but readlinkat cannot compile/link/run correctly.
+        if {$ready} {set ready [check pkgconf-readlink-feature {readlinkat=$(sh "$qa/media/probe-pkgconf-readlink.sh") && case "$readlinkat" in yes|no) :;; *) false;; esac}]}
         # The MINIX serial input line is bounded; keep each configure argument
         # as a shell positional parameter and preserve its quoting via "$@".
         if {$ready} {set ready [check pkgconf-prefix {prefix="$qa/prefix"; pkgdirs="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"}]}
@@ -68,8 +71,9 @@ proc native_checks {media} {
         if {$ready} {set ready [check pkgconf-configure-system {set -- "$@" --with-system-libdir=/usr/lib --with-system-includedir=/usr/include}]}
         if {$ready} {
             set timeout 600
-            set ready [check pkgconf-configure {MAKE="$prefix/bin/bmake" sh ./configure "$@"}]
+            set ready [check pkgconf-configure {ac_cv_have_decl_readlinkat="$readlinkat" MAKE="$prefix/bin/bmake" sh ./configure "$@"}]
         }
+        if {$ready} {set ready [check pkgconf-configure-readlink {case "$readlinkat" in yes) n=1;; no) n=0;; esac; grep -qx "#define HAVE_DECL_READLINKAT $n" libpkgconf/config.h}]}
         if {$ready} {
             set timeout 900
             set ready [check pkgconf-native-build {"$qa/prefix/bin/bmake"}]
@@ -87,6 +91,13 @@ proc native_checks {media} {
         if {$ready} {set ready [check pkgconf-constraint {"$qa/prefix/bin/pkg-config" --exists 'native-smoke >= 1.2' && ! "$qa/prefix/bin/pkg-config" --exists 'native-smoke >= 2.0'}]}
         if {$ready} {set ready [check pkgconf-compiler-source {printf '%s\n' 'int main(void){return MINIX_PKGCONF_SMOKE != 123;}' > fixture.c}]}
         if {$ready} {set ready [check pkgconf-compiler-flags {cc $("$qa/prefix/bin/pkg-config" --cflags native-smoke) fixture.c -o fixture && ./fixture}]}
+        # Exercise the actual upstream symlink resolver in either selected
+        # feature path, comparing the file's parent rather than the link's.
+        if {$ready} {set ready [check pkgconf-link-fixture {targetdir="$prefix/lib/pkgconfig/qa-target" && mkdir "$targetdir" && cp "$pc" "$targetdir/linked.pc"}]}
+        if {$ready} {set ready [check pkgconf-relative-link {ln -s qa-target/linked.pc "$prefix/lib/pkgconfig/native-relative.pc"}]}
+        if {$ready} {set ready [check pkgconf-absolute-link {ln -s "$targetdir/linked.pc" "$prefix/lib/pkgconfig/native-absolute.pc"}]}
+        if {$ready} {set ready [check pkgconf-relative-parent {test "$("$prefix/bin/pkg-config" --variable=pcfiledir native-relative)" = "$targetdir"}]}
+        if {$ready} {set ready [check pkgconf-absolute-parent {test "$("$prefix/bin/pkg-config" --variable=pcfiledir native-absolute)" = "$targetdir"}]}
         if {$ready} {native_receipt "MINIX_PKGCONF_STAGED_PREFIX_OK (not installed pkgsrc)"}
         # Return to the ordinary guest before the final liveness check. The
         # disposable SATA snapshot still discards all temporary-prefix writes.

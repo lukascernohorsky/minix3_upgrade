@@ -120,3 +120,39 @@ actual shell success/failure receipts and argv with a path containing spaces.
 A failed configure still prevents later build/stage claims and runs cleanup
 and liveness checks. This repairs the test harness; native pkgconf remains
 pending and installed-prerequisite checks remain mandatory.
+
+Targeted [CI #6](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53258151424),
+job `164930722097`, source `d8d0c0afe6f02ddab6e32b098b0098d19354eb3f`,
+confirmed the repaired serial receipts and native bmake staged prefix.
+Native pkgconf source setup and configure passed, and the compiler produced
+all pkgconf objects and its static library; final linking failed at
+`libpkgconf/pkg.c:102` with undefined `readlinkat`. The medium unmounted,
+final guest liveness passed, and the host ISO hash remained unchanged. This
+is not a successful native pkgconf build or installation.
+
+The locked pkgconf 3.0.11 configure checks only `AC_CHECK_DECLS(readlinkat)`.
+MINIX exposes that declaration in `include/unistd.h`, but its libc build
+uses the native wrappers (including `minix/lib/libc/sys/readlink.c`) rather
+than NetBSD's syscall assembly. The missing link symbol in CI #6 confirms
+that the declaration alone does not establish availability. Upstream
+`libpkgconf/pkg.c` already has an ordinary full-path `readlink` fallback,
+with no change of process working directory. We preserve the upstream
+archive unmodified and copy a small source-repository probe into the same
+read-only ISO, recording its SHA-256 alongside the archived source. The
+probe first compiles and executes an ordinary `readlink` fixture; failure
+there is fatal, not an optional feature result. Only after that succeeds
+can a failed compile, link or runtime check for `readlinkat` select the
+upstream fallback via `ac_cv_have_decl_readlinkat=no`; a working API selects
+`yes`. The emitted native config header must match that measured choice.
+The real libc API remains a separate future system task, not a fake wrapper
+or a disabled prerequisite.
+
+Both upstream paths were built and installed in private prefixes on the
+host using the exact bmake 20240909 and pkgconf 3.0.11 source. Version,
+ordinary `.pc` queries, version bounds, compiler flag compile/run, and
+relative/absolute `.pc` symlink parent resolution passed; the respective
+binaries imported `readlinkat` or `readlink`. The host API probe regression
+also checks actual available API, controlled optional link failure, and a
+broken baseline that cannot emit a feature result. The serial plan now has
+57 full checks, still at most 210 bytes including result markers. The new
+native proof remains pending, as do the original installed prerequisites.

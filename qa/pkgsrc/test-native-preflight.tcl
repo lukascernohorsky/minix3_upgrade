@@ -34,7 +34,7 @@ native_checks source.iso
 set allCommands $commands
 set fullCount $count
 assert {$fullCount > $baselineCount && [llength $receipts] == 3} "missing successful complete-plan receipts"
-foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags bootstrap-medium-unmount guest-alive} {
+foreach name {bmake-installed-target pkgconf-source-id pkgconf-recipe-id pkgconf-readlink-feature pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure pkgconf-configure-readlink pkgconf-native-build pkgconf-stage pkgconf-fixture pkgconf-fixture-flags pkgconf-compiler-source pkgconf-compiler-flags pkgconf-relative-parent pkgconf-absolute-parent bootstrap-medium-unmount guest-alive} {
     assert {[dict exists $allCommands $name]} "missing $name"
 }
 # The production formatter also refuses a future regression before sending.
@@ -60,18 +60,21 @@ assert {[llength $receipts] == 2} "incorrect receipts after failed configure"
 set tmp [exec mktemp -d /tmp/minix-serial-plan.XXXXXX]
 try {
     set qa [file join $tmp {qa with spaces}]
-    file mkdir [file join $qa prefix lib pkgconfig]
+    file mkdir [file join $qa prefix lib pkgconfig] [file join $qa media]
+    set f [open [file join $qa media probe-pkgconf-readlink.sh] w]
+    puts $f {printf '%s\n' no}
+    close $f
     set f [open [file join $qa configure] w]
-    puts $f {printf '%s\n' "MAKE=$MAKE" "$@"}
+    puts $f {printf '%s\n' "MAKE=$MAKE" "readlinkat=$ac_cv_have_decl_readlinkat" "$@"}
     close $f
     set script {qa=$1; cd "$qa" || exit 1}
     append script \n
     set expected ""
-    foreach name {pkgconf-prefix pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure} {
+    foreach name {pkgconf-readlink-feature pkgconf-prefix pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure} {
         lassign [dict get $allCommands $name] marker line
         append script [string trimright $line \r] \n
         if {$name eq "pkgconf-configure"} {
-            append expected "MAKE=$qa/prefix/bin/bmake\n--prefix=$qa/prefix\n--disable-shared\n--enable-static\n--with-pkg-config-dir=$qa/prefix/lib/pkgconfig:$qa/prefix/share/pkgconfig\n--with-system-libdir=/usr/lib\n--with-system-includedir=/usr/include\n"
+            append expected "MAKE=$qa/prefix/bin/bmake\nreadlinkat=no\n--prefix=$qa/prefix\n--disable-shared\n--enable-static\n--with-pkg-config-dir=$qa/prefix/lib/pkgconfig:$qa/prefix/share/pkgconfig\n--with-system-libdir=/usr/lib\n--with-system-includedir=/usr/include\n"
         }
         append expected ${marker}_PASS \n
     }
@@ -93,7 +96,7 @@ try {
     set script {qa=$1; cd "$qa" || exit 1}
     append script \n
     set expected ""
-    foreach name {pkgconf-prefix pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure} {
+    foreach name {pkgconf-readlink-feature pkgconf-prefix pkgconf-configure-prefix pkgconf-configure-system pkgconf-configure} {
         lassign [dict get $allCommands $name] marker line
         append script [string trimright $line \r] \n
         if {$name eq "pkgconf-configure"} {

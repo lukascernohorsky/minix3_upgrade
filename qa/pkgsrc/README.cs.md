@@ -90,3 +90,39 @@ mezery. Po neúspěšné konfiguraci se nespouští sestavení ani instalace, al
 odpojení média a kontrola funkčnosti hosta zůstávají. Jde o opravu testu;
 nativní pkgconf a povinné předpoklady instalovaného systému zůstávají
 neověřené.
+
+Cílená [CI #6](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53258151424),
+úloha `164930722097`, commit `d8d0c0afe6f02ddab6e32b098b0098d19354eb3f`,
+potvrdila opravená sériová potvrzení a nativní dočasný prefix bmake.
+Příprava zdrojů a configure pkgconf prošly, vznikly všechny objektové
+soubory a statická knihovna. Závěrečné linkování selhalo v
+`libpkgconf/pkg.c:102` na chybějícím symbolu `readlinkat`. Odpojení média,
+závěrečná kontrola systému i kontrolní součet ISO prošly. Nativní sestavení
+ani instalace pkgconf zatím neprošly.
+
+Připnutý pkgconf 3.0.11 v configure ověřuje pouze deklaraci
+`AC_CHECK_DECLS(readlinkat)`. MINIX deklaraci nabízí v `include/unistd.h`,
+ale sestavuje vlastní libc obálky (včetně `minix/lib/libc/sys/readlink.c`),
+nikoli NetBSD syscall assembler. CI #6 dokládá, že deklarace neznamená
+existující symbol. Upstream `libpkgconf/pkg.c` už obsahuje náhradní větev
+s běžným `readlink` celé cesty bez změny pracovního adresáře procesu.
+Upstream archiv zůstává beze změny. Malá kontrola API z tohoto repozitáře
+se kopíruje na stejné čtecí ISO a její SHA-256 se eviduje vedle zdroje.
+Nejprve se přeloží a spustí zkouška běžného `readlink`. Její neúspěch je
+konečná chyba, nikoli výsledek volitelné funkce. Teprve její úspěch a
+neúspěšný překlad, linkování či běh `readlinkat` dovolí použít existující
+náhradní větev přes `ac_cv_have_decl_readlinkat=no`; funkční API zvolí
+`yes`. Výsledná nativní konfigurační hlavička se musí shodovat se změřenou
+volbou. Doplnění skutečného libc API zůstává samostatný systémový úkol,
+nikoli falešná obálka či vypnutí povinné kontroly.
+
+Na hostiteli se obě větve z přesného bmake 20240909 a pkgconf 3.0.11
+sestavily a nainstalovaly do izolovaných prefixů. Prošly verze, běžné `.pc`
+dotazy, meze verzí, překlad a běh C programu s příznaky překladače i
+vyhodnocení nadřazeného adresáře relativních a absolutních symbolických
+odkazů na `.pc`. Binární soubory skutečně importují příslušné `readlinkat`
+nebo `readlink`. Hostitelská regrese API ověřuje skutečnou funkční větev,
+řízené selhání volitelného linkování i odmítnutí nefunkčního základního
+překladu. Plán obsahuje 57 úplných kontrol, každá nejvýše 210 bajtů včetně
+potvrzení. Nativní ověření nových kontrol i původní povinné předpoklady
+instalovaného systému zůstávají otevřené.
