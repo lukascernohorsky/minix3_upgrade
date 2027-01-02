@@ -71,3 +71,30 @@ is evidence only for a temporary native bmake executable, not installed
 pkgsrc. All original prerequisite checks, including C17, remain required;
 no package or IDE build is certified. The guest has no NIC, no host mount,
 and a disposable SATA snapshot. Host ISO checksum is rechecked afterward.
+
+Targeted native prerequisites [CI #4](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53246011885),
+job `164892097399`, source `6ffbc878a9f7096ca4c879412a44cbad475fc188`, actually
+booted that i386 SATA artifact. The read-only ISO mounted, the exact bmake
+20240909 sources configured and compiled under native Clang, and the version
+and ordinary target returned the expected values (`MINIX_BMAKE_NATIVE_BOOTSTRAP_SMOKE_OK`).
+The ISO checksum remained unchanged. The overall preflight correctly failed:
+C17, installed bmake, pkg-config and tclsh were not available; curl, OpenSSL
+and Tk version checks were consequently unestablished. A temporary built
+binary is not a pkgsrc installation.
+
+The next candidate stages bmake and the bootstrap mk files under a fresh
+private prefix and verifies both its default `.SYSPATH` and a target from a
+separate consumer directory, without `-r`. The same locked pkgsrc checkout
+pins `devel/pkgconf` recipe tree `1201c72202d5a3c3bd42df65422939c7a8b33962`
+(version 3.0.11). A host-only HTTPS fetch of the declared distfile must pass
+its exact 628730-byte size, SHA-512 and BLAKE2s digests before decompression;
+the resulting plain tar also has an exact checked SHA-256. The guest builds
+pkgconf with staged bmake, installs it in the private prefix with a static
+libpkgconf, creates the `pkg-config` alias, checks version and default `.pc`
+lookup (including an unsatisfied version constraint), and compiles/runs a
+small C program using the returned C flags. These ordinary staged-prefix
+checks run independently of the original installed-prerequisite gate; they
+do not invoke actual pkgsrc bootstrap or claim a native pkgsrc installation.
+The host build/staged consumer path has been tested; native execution of
+these new checks remains pending. The read-only ISO is unmounted and
+rechecked; no guest network or host directory sharing is introduced.

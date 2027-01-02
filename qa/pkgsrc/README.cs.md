@@ -45,3 +45,26 @@ bmake; úspěch tohoto nezávislého testu ještě neznamená instalaci pkgsrc.
 Všechny dřívější kontroly závislostí včetně C17 zůstávají povinné.
 Hostitelské ISO se znovu ověří po testu, hostitelské složky ani síť se
 nesdílejí a SATA obraz je jednorázový snapshot.
+
+Cílená nativní kontrola [CI #4](https://github.com/lukascernohorsky/minix3_upgrade/actions/runs/53246011885),
+úloha `164892097399`, commit `6ffbc878a9f7096ca4c879412a44cbad475fc188`,
+skutečně nabootovala uvedený i386 SATA obraz. ISO bylo připojeno pouze pro
+čtení, přesný bmake 20240909 se nativně nakonfiguroval, přeložil Clangem a
+ověřil verzi i běžnou úlohu (`MINIX_BMAKE_NATIVE_BOOTSTRAP_SMOKE_OK`).
+Kontrolní součet ISO se nezměnil. Celý test správně neprošel: chybí C17,
+instalovaný bmake, pkg-config a tclsh. Verze curl, OpenSSL a Tk proto zatím
+nebylo možné ověřit. Dočasný přeložený binární soubor není instalace pkgsrc.
+
+Další kandidát přesune bootstrap mk soubory a bmake do nového izolovaného
+prefixu, ověří výchozí `.SYSPATH` a úlohu v odděleném adresáři bez `-r`.
+Stejný připnutý strom pkgsrc určuje recept `devel/pkgconf` ve stromu
+`1201c72202d5a3c3bd42df65422939c7a8b33962` (verze 3.0.11). Hostitel stáhne
+přesný archiv přes HTTPS a ověří velikost 628730 bajtů, SHA-512 i BLAKE2s;
+rozbalený tar má navíc přesně ověřené SHA-256. V MINIXu se pkgconf sestaví
+pomocí tohoto bmake, nainstaluje do izolovaného prefixu se statickou
+libpkgconf, vytvoří se alias `pkg-config` a ověří verze, výchozí hledání
+`.pc` souboru, nesplněná podmínka verze i překlad a spuštění malého C programu
+s vrácenými příznaky překladače. Tyto kontroly nejsou instalace ani plný
+bootstrap pkgsrc a nenahrazují dřívější povinné předpoklady. Hostitelská
+varianta byla ověřena, nativní běh nových kontrol zatím čeká. ISO se po
+zkoušce odpojí a zkontroluje; síť ani hostitelské adresáře se nesdílejí.
